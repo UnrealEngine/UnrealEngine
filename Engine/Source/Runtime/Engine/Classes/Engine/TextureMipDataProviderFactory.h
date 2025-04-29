@@ -39,4 +39,9 @@ public:
 	* even without loading from disk at all, so streaming can be enabled for their textures.
 	*/
 	virtual bool WillProvideMipDataWithoutDisk() const { return false; }
+
+	/**
+	  * Return whether the mip data provided by this provider is in "offline processed" format (i.e. pre-tiled specifically for the target platform)
+	  */
+	virtual bool ShouldAllowPlatformTiling(const UTexture* Owner) const { return false; }
 };

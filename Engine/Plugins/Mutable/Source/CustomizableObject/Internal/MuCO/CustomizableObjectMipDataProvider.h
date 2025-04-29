@@ -184,6 +184,8 @@ public:
 		return true;
 	}
 
+	virtual bool ShouldAllowPlatformTiling(const UTexture* Owner) const override;
+
 	// Todo: Simplify by replacing the reference to the Instance with some static parametrization or hash with enough info to reconstruct the texture
 	UPROPERTY(Transient)
 	TObjectPtr<UCustomizableObjectInstance> CustomizableObjectInstance = nullptr;

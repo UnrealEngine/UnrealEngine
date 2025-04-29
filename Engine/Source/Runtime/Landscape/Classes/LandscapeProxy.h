@@ -1215,6 +1215,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 	//~ Begin UObject Interface.
+#if WITH_EDITOR
+	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+#endif // WITH_EDITOR
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void Serialize(FArchive& Ar) override;
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
@@ -1688,6 +1691,10 @@ private:
 #endif
 
 	void PostLoadFixupLandscapeGuidsIfInstanced();
+
+#if WITH_EDITOR
+	void InstallOrUpdateTextureUserDatas(const ITargetPlatform* TargetPlatform);
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 public:

@@ -220,13 +220,16 @@ bool FTextureStreamIn::DoUploadNewMips(const FContext& Context)
 
 bool FTextureStreamIn::DoPostprocessGPUMipData(const FContext& Context)
 {
+	const int32 MipOffset = !!(MipAllocator->GetIntermediateTextureRHI()->GetFlags() & TexCreate_Virtual) ? 0 : PendingFirstLODIdx;
+	const int32 NumMips = CurrentFirstLODIdx - PendingFirstLODIdx;
+
 	for (TUniquePtr<FTextureMipDataProvider>& MipDataProvider : MipDataProviders)
 	{
 		check(MipDataProvider);
 		if (MipDataProvider->GetNextTickState() == FTextureMipDataProvider::ETickState::PostprocessGPUMipData
 			&& IsSameThread(MipDataProvider->GetNextTickThread(), Context.CurrentThread))
 		{
-			if (!MipDataProvider->PostprocessGPUMipData(Context, MipAllocator->GetIntermediateTextureRHI(), SyncOptions))
+			if (!MipDataProvider->PostprocessGPUMipData(Context, MipAllocator->GetIntermediateTextureRHI(), PendingFirstLODIdx - MipOffset, NumMips, SyncOptions))
 			{
 				return false;
 			}

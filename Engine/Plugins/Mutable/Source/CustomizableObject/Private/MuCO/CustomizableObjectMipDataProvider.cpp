@@ -18,6 +18,12 @@
 
 #define UE_MUTABLE_MIPDATA_PROVIDER_UPDATE_IMAGE_REGION		TEXT("Task_Mutable_UpdateImage")
 
+bool MutableTextureUsesOfflineProcessedData();
+bool UMutableTextureMipDataProviderFactory::ShouldAllowPlatformTiling(const UTexture* Owner) const
+{
+	return MutableTextureUsesOfflineProcessedData();
+}
+
 UMutableTextureMipDataProviderFactory::UMutableTextureMipDataProviderFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

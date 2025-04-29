@@ -2553,9 +2553,12 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		ensure(RenderData && RenderData->LODRenderData.Num() > 0);
 		ensure(SkeletalMesh->GetLODNum() > 0);
 
-		for (FSkeletalMeshLODRenderData& LODResource : RenderData->LODRenderData)
+		if(RenderData)
 		{
-			UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
+			for (FSkeletalMeshLODRenderData& LODResource : RenderData->LODRenderData)
+			{
+				UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
+			}
 		}
 
 		if (OperationData->bUseMeshCache)
@@ -3327,6 +3330,14 @@ namespace
 	}
 }
 
+bool MutableTextureUsesOfflineProcessedData()
+{
+#if PLATFORM_DESKTOP || PLATFORM_ANDROID || PLATFORM_IOS
+	return true;
+#else
+	return false;
+#endif
+}
 
 void SetTexturePropertiesFromMutableImageProps(UTexture2D* Texture, const FMutableModelImageProperties& Props, bool bNeverStream)
 {
@@ -3339,14 +3350,10 @@ void SetTexturePropertiesFromMutableImageProps(UTexture2D* Texture, const FMutab
 	{
 		Texture->NeverStream = bNeverStream;
 	}
-
-#if !PLATFORM_ANDROID && !PLATFORM_IOS
-	Texture->bNotOfflineProcessed = true;
-#endif
-
 #else
 	Texture->NeverStream = bNeverStream;
 #endif
+	Texture->bNotOfflineProcessed = !MutableTextureUsesOfflineProcessedData();
 
 	Texture->SRGB = Props.SRGB;
 	Texture->Filter = Props.Filter;

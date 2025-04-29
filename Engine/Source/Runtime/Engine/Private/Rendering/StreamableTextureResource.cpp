@@ -55,6 +55,28 @@ bool CanCreateWithPartiallyResidentMips(ETextureCreateFlags TexCreateFlags)
 #endif
 }
 
+static bool ShouldAllowPlatformTiling(UTexture* Texture)
+{
+	UTextureAllMipDataProviderFactory* AllMipProvider = nullptr;
+	const TArray<UAssetUserData*>* UserDataArray = Texture->GetAssetUserDataArray();
+
+	bool bTextureDataIsTiled = !Texture->bNotOfflineProcessed;
+	if (UTextureMipDataProviderFactory* MipProvider = Texture->GetAssetUserData<UTextureMipDataProviderFactory>())
+	{
+		// If an UTextureAllMipDataProviderFactory is provided, the original texture data is unused, and all
+		// texture data will come from the provider, and should always determine if the data is offline processed
+		// or not.
+		bool ProviderDataIsTiled = MipProvider->ShouldAllowPlatformTiling(Texture);
+		if (MipProvider->IsA<UTextureAllMipDataProviderFactory>())
+		{
+			return ProviderDataIsTiled;
+		}
+		ensureMsgf(ProviderDataIsTiled == bTextureDataIsTiled, TEXT("A mip provider must provide texture data in the same layout as the texture itself."));
+	}
+	
+	return bTextureDataIsTiled;
+}
+
 /** Scoped debug info that provides the texture name to memory allocation and crash callstacks. */
 class FStreamableTextureScopedDebugInfo : public FScopedDebugInfo
 {
@@ -122,23 +144,20 @@ FStreamableTextureResource::FStreamableTextureResource(UTexture* InOwner, const 
 	SizeY = Mip0.SizeY;
 	SizeZ = Mip0.SizeZ;
 
-	UTextureAllMipDataProviderFactory* AllMipProvider = InOwner->GetAssetUserData<UTextureAllMipDataProviderFactory>();
-	const bool bNotOfflineProcessed = (AllMipProvider != nullptr) ? (!AllMipProvider->IsDataOfflineProcessed(InOwner)) : (InOwner->bNotOfflineProcessed);
-
 	MipFadeSetting = (LODGroup == TEXTUREGROUP_Lightmap || LODGroup == TEXTUREGROUP_Shadowmap) ? MipFade_Slow : MipFade_Normal;
-	CreationFlags = (InOwner->SRGB ? TexCreate_SRGB : TexCreate_None)  | (bNotOfflineProcessed ? TexCreate_None : TexCreate_OfflineProcessed) | TexCreate_ShaderResource | (InOwner->bNoTiling ? TexCreate_NoTiling : TexCreate_None);
+	CreationFlags = 
+		  (InOwner->SRGB ? TexCreate_SRGB : TexCreate_None)
+		| (ShouldAllowPlatformTiling(InOwner) ? TexCreate_OfflineProcessed : TexCreate_None)
+		| TexCreate_ShaderResource 
+		| (InOwner->bNoTiling ? TexCreate_NoTiling : TexCreate_None);
 
 	if (InPostInitState.MaxNumLODs > 1)
 	{
 		CreationFlags |= TexCreate_Streamable;
 	}
 
-	// Whether the virtual update path is enabled for this texture. This allows to map / unmap top mip memory in an out.
-	// Whether the texture will be created with TexCreate_Virtual depends on the requested mip count and "r.VirtualTextureReducedMemory"
-	// TODO: Remove the bHasNoMipProvider filter here, once virtual mip support is added to the Mip Provider streaming path
-	const bool bHasNoMipProvider = (InOwner->GetAssetUserData<UTextureMipDataProviderFactory>() == nullptr);
-	bUsePartiallyResidentMips = bHasNoMipProvider && bAllowPartiallyResidentMips && InPostInitState.bSupportsStreaming && CanCreateWithPartiallyResidentMips(CreationFlags);
-	 
+	bUsePartiallyResidentMips = bAllowPartiallyResidentMips && InPostInitState.bSupportsStreaming && CanCreateWithPartiallyResidentMips(CreationFlags);
+
 	STAT(LODGroupStatName = TextureGroupStatFNames[LODGroup]);
 	STAT(bIsNeverStream = InOwner->NeverStream);
 }

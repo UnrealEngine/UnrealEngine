@@ -64,6 +64,7 @@ private:
 	/** Texture streaming command classes that need to be friends in order to call Update/FinalizeMipCount.	*/
 	friend class UTexture2D;
 	friend class FTexture2DUpdate;
+	friend class FTexture2DMipAllocator_Virtual;
 
 	/** Resource memory allocated by the owner for serialize bulk mip data into								*/
 	FTexture2DResourceMem* ResourceMem;

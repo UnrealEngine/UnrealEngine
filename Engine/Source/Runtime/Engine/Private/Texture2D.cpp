@@ -34,6 +34,7 @@
 #include "Streaming/TextureStreamIn.h"
 #include "Streaming/Texture2DMipAllocator_AsyncCreate.h"
 #include "Streaming/Texture2DMipAllocator_AsyncReallocate.h"
+#include "Streaming/Texture2DMipAllocator_Virtual.h"
 #include "Streaming/Texture2DMipDataProvider_DDC.h"
 #include "Streaming/Texture2DMipDataProvider_IO.h"
 #include "Engine/TextureMipDataProviderFactory.h"
@@ -1958,8 +1959,11 @@ bool UTexture2D::StreamIn(int32 NewMipCount, bool bHighPrio)
 				DefaultMipDataProvider = new FTexture2DMipDataProvider_IO(this, bHighPrio);
 			}
 
-			// FTexture2DMipAllocator_Virtual?
-			if (GRHISupportsAsyncTextureCreation)
+			if (Texture2DResource->bUsePartiallyResidentMips)
+			{
+				MipAllocator = new FTexture2DMipAllocator_Virtual(this);
+			}
+			else if (GRHISupportsAsyncTextureCreation)
 			{
 				MipAllocator = new FTexture2DMipAllocator_AsyncCreate(this);
 			}

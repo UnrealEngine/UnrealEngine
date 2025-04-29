@@ -33,3 +33,10 @@ FTextureMipDataProvider::FTextureMipDataProvider(const UTexture* Texture, ETickS
 	, NextTickThread(InTickThread) 
 {
 }
+
+bool FTextureMipDataProvider::PostprocessGPUMipData(const FTextureUpdateContext& Context, const FTextureRHIRef& TextureRHI, int32 FirstMip, int32 NumMips, const FTextureUpdateSyncOptions& SyncOptions)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return PostprocessGPUMipData(Context, TextureRHI, SyncOptions);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}

@@ -2192,6 +2192,7 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 			}
 			OverrideFactory->SetupEdgeFixup(EdgeFixup);
 		}
+
 	}
 	else
 	{
@@ -2203,6 +2204,11 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 			OverrideFactory = nullptr;
 		}
 	}
+
+#if WITH_EDITOR
+	// The EdgeFixup will always require linear texture data and should not apply per platform offline processing
+	HeightmapTexture->bNotOfflineProcessed = (EdgeFixup != nullptr);
+#endif // WITH_EDITOR
 
 	// double check we've achieved the desired relationships..
 	if (EdgeFixup)
@@ -2219,6 +2225,42 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 
 	return EdgeFixup;
 }
+
+#if WITH_EDITOR
+void ALandscapeProxy::InstallOrUpdateTextureUserDatas(const ITargetPlatform* TargetPlatform)
+{
+	FName IniPlatformName = *TargetPlatform->IniPlatformName();
+
+	int32 HeightmapCompressionMode = 0;
+	if (IConsoleVariable* PlatformCVar = CVarLandscapeHeightmapCompressionMode->GetPlatformValueVariable(IniPlatformName).Get())
+	{
+		PlatformCVar->GetValue(HeightmapCompressionMode);
+	}
+	else
+	{
+		CVarLandscapeHeightmapCompressionMode->GetValue(HeightmapCompressionMode);
+	}
+
+	int32 HeightmapCompressionMipThreshold = 32;
+	if (IConsoleVariable* PlatformCVar = CVarLandscapeHeightmapCompressionMipThreshold->GetPlatformValueVariable(IniPlatformName).Get())
+	{
+		PlatformCVar->GetValue(HeightmapCompressionMipThreshold);
+	}
+	else
+	{
+		CVarLandscapeHeightmapCompressionMipThreshold->GetValue(HeightmapCompressionMipThreshold);
+	}
+
+	const bool bShouldCompressHeightmap = (HeightmapCompressionMode > 0);
+	const bool bIsStreamingProxy = this->IsA<ALandscapeStreamingProxy>();
+	const bool bUseEdgeFixups = bIsStreamingProxy;
+	const bool bUpdateSnapshotNow = true;
+	for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
+	{
+		LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bShouldCompressHeightmap, bUpdateSnapshotNow, HeightmapCompressionMipThreshold);
+	}
+}
+#endif // WITH_EDITOR
 
 void ULandscapeComponent::OnRegister()
 {
@@ -3760,7 +3802,14 @@ void ALandscapeProxy::OnFeatureLevelChanged(ERHIFeatureLevel::Type NewFeatureLev
 
 	UpdateRenderingMethod();
 }
+
+void ALandscapeProxy::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	InstallOrUpdateTextureUserDatas(TargetPlatform);
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
+}
 #endif
+
 
 void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
@@ -3865,36 +3914,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 	if (ObjectSaveContext.IsCooking())
 	{
-		FName IniPlatformName = *ObjectSaveContext.GetTargetPlatform()->IniPlatformName();
-
-		int32 HeightmapCompressionMode = 0;
-		if (IConsoleVariable* PlatformCVar = CVarLandscapeHeightmapCompressionMode->GetPlatformValueVariable(IniPlatformName).Get())
-		{
-			PlatformCVar->GetValue(HeightmapCompressionMode);
-		}
-		else
-		{
-			CVarLandscapeHeightmapCompressionMode->GetValue(HeightmapCompressionMode);
-		}
-
-		int32 HeightmapCompressionMipThreshold = 32;
-		if (IConsoleVariable* PlatformCVar = CVarLandscapeHeightmapCompressionMipThreshold->GetPlatformValueVariable(IniPlatformName).Get())
-		{
-			PlatformCVar->GetValue(HeightmapCompressionMipThreshold);
-		}
-		else
-		{
-			CVarLandscapeHeightmapCompressionMipThreshold->GetValue(HeightmapCompressionMipThreshold);
-		}
-
-		const bool bShouldCompressHeightmap = (HeightmapCompressionMode > 0);
-		const bool bIsStreamingProxy = this->IsA<ALandscapeStreamingProxy>();
-		const bool bUseEdgeFixups = bIsStreamingProxy;
-		const bool bUpdateSnapshotNow = true;
-		for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
-		{
-			LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bShouldCompressHeightmap, bUpdateSnapshotNow, HeightmapCompressionMipThreshold);
-		}
+		InstallOrUpdateTextureUserDatas(ObjectSaveContext.GetTargetPlatform());
 	}
 #endif // WITH_EDITOR
 }
