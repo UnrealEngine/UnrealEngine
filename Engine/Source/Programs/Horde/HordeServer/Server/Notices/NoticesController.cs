@@ -129,7 +129,19 @@ namespace HordeServer.Server.Notices
 					userInfo = (await _userCollection.GetCachedUserAsync(notice.UserId, cancellationToken))?.ToThinApiResponse();
 				}
 
-				messages.Add(new GetNoticeResponse() { Id = notice.Id.ToString(), Active = true, Message = notice.Message, CreatedByUser = userInfo });
+				DateTime? startTime = null;
+				if (notice.StartTime != null)
+				{
+					startTime = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(notice.StartTime.Value, "UTC");
+				}
+				DateTime? finishTime = null;
+				if (notice.FinishTime != null)
+				{
+					finishTime = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(notice.FinishTime.Value, "UTC");
+				}
+				bool active = _clock.UtcNow >= (startTime ?? DateTime.MinValue) && _clock.UtcNow < (finishTime ?? DateTime.MaxValue);
+
+				messages.Add(new GetNoticeResponse() { Id = notice.Id.ToString(), Active = active, StartTime = startTime, FinishTime = finishTime, Message = notice.Message, CreatedByUser = userInfo });
 			}
 
 			// Add any status notices for admins

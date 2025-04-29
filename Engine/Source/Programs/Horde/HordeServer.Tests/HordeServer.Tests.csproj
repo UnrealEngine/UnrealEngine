@@ -62,6 +62,7 @@
 
   <ItemGroup>
     <Folder Include="Resources\" />
+    <Folder Include="Server\Notices\" />
   </ItemGroup>
 
 </Project>
