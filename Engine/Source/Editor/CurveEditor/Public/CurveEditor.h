@@ -257,16 +257,6 @@ public:
 	/** Snap time to the first selected key */
 	void SnapToSelectedKey();
 
-	/** Step to next or previous key from the current time */
-	void StepToNextKey();
-	void StepToPreviousKey();
-
-	/** Step forward/backward, jump to start/end */
-	void StepForward();
-	void StepBackward();
-	void JumpToStart();
-	void JumpToEnd();
-
 	/** Selection range for ie. looping playback */
 	void SetSelectionRangeStart();
 	void SetSelectionRangeEnd();

@@ -126,12 +126,6 @@ public:
 	TSharedPtr<FUICommandInfo> TranslateSelectedKeysRight;
 
 	// Time Management
-	TSharedPtr<FUICommandInfo> StepToNextKey;
-	TSharedPtr<FUICommandInfo> StepToPreviousKey;
-	TSharedPtr<FUICommandInfo> StepForward;
-	TSharedPtr<FUICommandInfo> StepBackward;
-	TSharedPtr<FUICommandInfo> JumpToStart;
-	TSharedPtr<FUICommandInfo> JumpToEnd;
 	TSharedPtr<FUICommandInfo> ScrubTime;
 
 	// Selection Range
