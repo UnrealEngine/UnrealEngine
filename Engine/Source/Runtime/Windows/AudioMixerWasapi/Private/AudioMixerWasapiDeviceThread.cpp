@@ -89,7 +89,7 @@ namespace Audio
 		bIsRunning = false;
 		if (OutputStreamTimeoutsDetected > 0)
 		{
-			UE_LOG(LogAudioMixerWasapi, Error, TEXT("FAudioMixerWasapiRunnable::Stop render stream reported %d timeouts"), OutputStreamTimeoutsDetected);
+			UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRunnable::Stop render stream reported %d timeouts"), OutputStreamTimeoutsDetected);
 		}
 	}
 

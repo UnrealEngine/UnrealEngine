@@ -164,6 +164,22 @@ namespace Audio
 		{
 			return;
 		}
+
+		// If the device we're currently using was removed and it's not the system default... then switch to the new default audio device.
+		// If it is the system default device, then OnDefaultRenderDeviceChanged() will be called to handle this.
+		if (AudioStreamInfo.DeviceInfo.DeviceId == DeviceId && !AudioStreamInfo.DeviceInfo.bIsSystemDefault &&
+			(InState == EAudioDeviceState::Disabled || InState == EAudioDeviceState::NotPresent || InState == EAudioDeviceState::Unplugged))
+		{
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::OnDeviceStateChanged: Audio device not available [%s], falling back to other windows default device. InState=%d, bIsRenderDevice=%d, InstanceID=%d"), 
+				*WasapiWinNotificationClient->GetFriendlyName(DeviceId), (int32)InState, (int32)bIsRenderDevice, InstanceID);
+
+			// Ignore if not listening for events. This means the user has specified a specific device
+			// to use and is not interested in following the current system default device.
+			if (GetIsListeningForDeviceEvents())
+			{
+				RequestDeviceSwap(TEXT(""), /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceStateChanged"));
+			}
+		}
 		
 		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifySubsystem = UAudioDeviceNotificationSubsystem::Get())
 		{

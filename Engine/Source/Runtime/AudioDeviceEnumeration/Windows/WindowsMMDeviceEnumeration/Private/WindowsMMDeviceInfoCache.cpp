@@ -701,13 +701,16 @@ namespace Audio
 	{
 		FReadScopeLock ReadLock(CacheMutationLock);
 
-		TArray<FCacheEntry> ActiveDevices;
-		for (const auto& Entry : Cache)
+		if (!InDeviceID.IsNone())
 		{
-			// HardwareId is used for DeviceId with aggregate devices
-			if (Entry.Value.HardwareId == InDeviceID)
+			TArray<FCacheEntry> ActiveDevices;
+			for (const auto& Entry : Cache)
 			{
-				return true;
+				// HardwareId is used for DeviceId with aggregate devices
+				if (Entry.Value.HardwareId == InDeviceID)
+				{
+					return true;
+				}
 			}
 		}
 

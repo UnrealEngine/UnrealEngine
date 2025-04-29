@@ -936,10 +936,11 @@ namespace Audio
 			);
 
 			// Set up the context for this device swap
-			InitializeDeviceSwapContext(DeviceID, InReason);
-
-			// Set the flag indicating we wish to begin a device swap
-			AudioStreamInfo.StreamState = EAudioOutputStreamState::SwappingDevice;
+			if (InitializeDeviceSwapContext(DeviceID, InReason))
+			{
+				// Set the flag indicating we wish to begin a device swap
+				AudioStreamInfo.StreamState = EAudioOutputStreamState::SwappingDevice;
+			}
 		
 			DeviceSwapCriticalSection.Unlock();
 
@@ -1032,7 +1033,7 @@ namespace Audio
 				
 				if (!PreDeviceSwap())
 				{
-					UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PreDeviceSwap() failed"));
+					UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PreDeviceSwap() failed"));
 					return bDidStopGeneratingAudio;
 				}
 				

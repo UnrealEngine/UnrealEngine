@@ -79,10 +79,7 @@ namespace Audio
 		
 		if (MainRenderStreamDevice.IsValid())
 		{
-			bool bCloseSucceeded = MainRenderStreamDevice->CloseAudioStream();
-			MainRenderStreamDevice.Reset();
-
-			return bCloseSucceeded;
+			return MainRenderStreamDevice->CloseAudioStream();
 		}
 
 		return false;

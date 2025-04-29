@@ -3,8 +3,17 @@
 #include "AudioMixerWasapiRenderStream.h"
 
 #include "AudioMixerWasapiLog.h"
+#include "HAL/IConsoleManager.h"
 #include "WasapiAudioUtils.h"
 #include "WindowsMMStringUtils.h"
+
+static int32 UseDefaultQualitySRC_CVar = 0;
+FAutoConsoleVariableRef CVarUseDefaultQualitySRC(
+	TEXT("au.Wasapi.UseDefaultQualitySRC"),
+	UseDefaultQualitySRC_CVar,
+	TEXT("Enable Wasapi default SRC quality.\n")
+	TEXT("0: Not Enabled, 1: Enabled"),
+	ECVF_Default);
 
 namespace Audio
 {
@@ -40,19 +49,7 @@ namespace Audio
 			UE_LOG(LogAudioMixerWasapi, Error, TEXT("OpenAudioStream failed IMMDevice::Activate %s"), *AudioClientErrorToFString(Result));
 			return false;
 		}
-
-		AudioClientProperties AudioProps = { 0 };
-		AudioProps.cbSize = sizeof(AudioClientProperties);
-		AudioProps.bIsOffload = false;
-		AudioProps.eCategory = AudioCategory_Media;
-
-		Result = TempAudioClient->SetClientProperties(&AudioProps);
-		if (FAILED(Result))
-		{
-			UE_LOG(LogAudioMixerWasapi, Error, TEXT("OpenAudioStream failed IAudioClient3::SetClientProperties %s"), *AudioClientErrorToFString(Result));
-			return false;
-		}
-
+		
 		WAVEFORMATEX* MixFormat = nullptr;
 		Result = TempAudioClient->GetMixFormat(&MixFormat);
 		if (FAILED(Result) || !MixFormat)
@@ -113,6 +110,11 @@ namespace Audio
 		if (InParams.SampleRate != InParams.HardwareDeviceInfo.SampleRate)
 		{
 			Flags |= AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM;
+			if (UseDefaultQualitySRC_CVar)
+			{
+				Flags |= AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+			}
+			
 			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("Sample rate mismatch. Engine sample rate: %d Device sample rate: %d"), InParams.SampleRate, InParams.HardwareDeviceInfo.SampleRate);
 			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("Device level sample rate conversion will be used."));
 		}
@@ -271,7 +273,7 @@ namespace Audio
 
 		if (CallbackBufferErrors > 0)
 		{
-			UE_LOG(LogAudioMixerWasapi, Error, TEXT("FAudioMixerWasapiRenderStream::StopAudioStream render stream reported %d callback buffer errors"), CallbackBufferErrors);
+			UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRenderStream::StopAudioStream render stream reported %d callback buffer errors (can be normal if preceded by device swap)."), CallbackBufferErrors);
 			CallbackBufferErrors = 0;
 		}
 
