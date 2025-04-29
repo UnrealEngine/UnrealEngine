@@ -87622,7 +87622,7 @@
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Modifiers/LensModifier/Inputs/ToggleFocusMode.uasset" Hash="bdc55058c8a68c1cae0fee535de30295772bbf4e" />
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Modifiers/LensModifier/Inputs/TrackedActorLabel.uasset" Hash="58d337cf2bf98dbd0c847b55abefed88c074338a" />
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Modifiers/LensModifier/Inputs/TrackingFocusOffsetAxis.uasset" Hash="674cca4d18f0b6ac969df130477b3bfb572134c5" />
-    <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Modifiers/LensModifier/LensModifier.uasset" Hash="13d94ec0a6b808f8b08b2585a47c368ffc1a526c" />
+    <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Modifiers/LensModifier/LensModifier.uasset" Hash="f25ebe83a63c652094bfcbe8e50408296b144895" />
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Modifiers/MaskAndOverlayModifier/Dependencies/OverlaySelection.uasset" Hash="e12bc16ec976033756d1c346ad61944390c52796" />
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Modifiers/MaskAndOverlayModifier/Input/CustomAspectRatio.uasset" Hash="c59025ed8d595596a1f03c893e6697b830068165" />
     <File Name="Engine/Plugins/VirtualProduction/VirtualCamera/Content/Modifiers/MaskAndOverlayModifier/Input/MaskAndOverlayMappingContext.uasset" Hash="c106f51f1bf8817ba8ff771ccdb900233f57b992" />
@@ -115568,7 +115568,6 @@
     <Blob Hash="13d809e135b46c30d636983629e583e9dd2a915d" Size="1460" PackHash="13686fed6d3e6ff022c7244d583ca4c08feb7bd9" PackOffset="1851950" />
     <Blob Hash="13d842a30c861abc297ddd2795ee2ed0f816fa8b" Size="1574" PackHash="0dddf8962d7963d484930f06ecb8854f253b8ea0" PackOffset="8" />
     <Blob Hash="13d8719feb51b3e4c6035e745755210095935ccc" Size="250160" PackHash="83283fd2c8fe96829bcc83b03a0c373a5c1ddc78" PackOffset="8" />
-    <Blob Hash="13d94ec0a6b808f8b08b2585a47c368ffc1a526c" Size="5929747" PackHash="f790811338bdc262494b263dc4cd0a26116221c1" PackOffset="8" />
     <Blob Hash="13d956571c4a07cb9450e3ba257a169535a4e254" Size="609" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="1367603" />
     <Blob Hash="13da6c99ff8cfad64e55f54ef968e4e65379094c" Size="1018624" PackHash="5769ac0eb2ba5a402e4ab6812e844291cd0f1754" PackOffset="948232" />
     <Blob Hash="13dacdc5064d596d2ff40ec0bac1065ff8920103" Size="3462" PackHash="52ceed5707b3bcd65c21089f4ab419364fe5d929" PackOffset="12842" />
@@ -176033,6 +176032,7 @@
     <Blob Hash="f25cb78505cec2057b80208bc5ff026b0913213f" Size="5801" PackHash="a59a07b4baff35e7e3f4b6b062c843b014be71cb" PackOffset="727400" />
     <Blob Hash="f25cd0374ac284edc9f2036826f7bbda68a27834" Size="145584" PackHash="0fb5990c6d0459f86badc02005ae6a5999c05ff7" PackOffset="178472" />
     <Blob Hash="f25de78136ecb8998e9ff46f7ed19ed5c40bf645" Size="1470" PackHash="73d5b57c899a20e4c9fb4fba9bb8acaa0180003f" PackOffset="8353" />
+    <Blob Hash="f25ebe83a63c652094bfcbe8e50408296b144895" Size="5940552" PackHash="67033c1ebc5b232e73a99f09e8a3083080fffc1b" PackOffset="8" />
     <Blob Hash="f26060b924947b71c919bb5f0fcf51c357a1241c" Size="732" PackHash="af27ed7765bb813f63309a083e5d439a68e3c64e" PackOffset="3457" />
     <Blob Hash="f260e035f36d6b61a554505aaec28a950ffe46f5" Size="7263" PackHash="fe88a53ce1d03f5b6da72060785e7c4134ac6cd2" PackOffset="159571" />
     <Blob Hash="f26236d6e7fa1467efc71526a7c90bc803a8ca9e" Size="935" PackHash="b8b543dfe6bbc314ec72cfe78c8c5fbd5e1e2305" PackOffset="1587310" />
@@ -183559,6 +183559,7 @@
     <Pack Hash="66f718abbe83342f80f36cf4d2cdeb7310a0c2db" Size="31410" CompressedSize="29765" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="66f75f917a9e4c09cd36274012ca27d7497ea0ff" Size="2093576" CompressedSize="900626" RemotePath="UnrealEngine-33809424" />
     <Pack Hash="66fce169b160f3c4cb868bda8653b37692b5692b" Size="2097042" CompressedSize="944724" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="67033c1ebc5b232e73a99f09e8a3083080fffc1b" Size="5940560" CompressedSize="698070" RemotePath="UnrealEngine-42074220" />
     <Pack Hash="672efdf8db488c19df69826b786d50d91e5b8b00" Size="4786168" CompressedSize="1129369" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="6733882ea8be1caccea87625a1e9cc00c7d51d6c" Size="3274" CompressedSize="1193" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="6764726eac35bfd0726b61001dc55124c1281708" Size="2095674" CompressedSize="307634" RemotePath="UnrealEngine-39449980" />
@@ -188922,7 +188923,6 @@
     <Pack Hash="f7716347a20e4c71315abf44c50b7bd9bebbbc1f" Size="3649390" CompressedSize="443601" RemotePath="UnrealEngine-41765219" />
     <Pack Hash="f77203f5758dd1353c6be6ae81dcdf1108e945cd" Size="2097067" CompressedSize="830436" RemotePath="UnrealEngine-30299535" />
     <Pack Hash="f78c070998f228427714e1368143862455bfbd9c" Size="2096293" CompressedSize="640650" RemotePath="UnrealEngine-33808901" />
-    <Pack Hash="f790811338bdc262494b263dc4cd0a26116221c1" Size="5929755" CompressedSize="697836" RemotePath="UnrealEngine-41757051" />
     <Pack Hash="f7964a85fead74d078163e91ce096e5811e438fe" Size="9722876" CompressedSize="1317373" RemotePath="UnrealEngine-40998740" />
     <Pack Hash="f7adb5cb5837dc287b20b8315b540f58af4adc70" Size="2095246" CompressedSize="1094349" RemotePath="UnrealEngine-41615898" />
     <Pack Hash="f7af14eabffadaabad4a018729e06945d120f6fd" Size="34480" CompressedSize="10360" RemotePath="UnrealEngine-35209496" />
