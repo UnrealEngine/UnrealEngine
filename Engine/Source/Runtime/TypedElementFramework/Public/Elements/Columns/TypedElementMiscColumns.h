@@ -58,8 +58,6 @@ struct FTypedElementRowReferenceColumn final : public FEditorDataStorageColumn
 
 /**
  * A name for this row.
- * 
- * This can be used as a dynamic column to specify names for multiple items in a row.
  */
 USTRUCT(meta = (DisplayName = "Name"))
 struct FNameColumn final : public FEditorDataStorageColumn
@@ -68,4 +66,13 @@ struct FNameColumn final : public FEditorDataStorageColumn
 
 	UPROPERTY(meta = (Searchable))
 	FName Name;
+};
+
+/**
+ * Tag used to mark a row as "favorite" in TEDS - which can then be used to filter in table views.
+ */
+USTRUCT(meta = (DisplayName = "Favorite"))
+struct FFavoriteTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
 };

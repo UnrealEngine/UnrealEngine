@@ -800,7 +800,7 @@ public:
 	virtual void UnregisterIsFolderShowPrivateContentToggleableDelegate() = 0;
 
 	/** Register a delegate to be called when the Favorites changes. */
-	virtual FDelegateHandle RegisterOnFavoritesChangedHandler(FSimpleDelegate OnFavoritesChanged) = 0;
+	virtual FDelegateHandle RegisterOnFavoritesChangedHandler(FOnFavoritesChanged::FDelegate InOnFavoritesChanged) = 0;
 
 	/** Unregister a previously-registered handler for when Favorites changes. */
 	virtual void UnregisterOnFavoritesChangedDelegate(FDelegateHandle Handle) = 0;
@@ -831,6 +831,9 @@ public:
 	/** Toggle the Favorite status of the given folder list */
 	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) = 0;
 
+	/** Iterate through each favorite folder and call the delegate */
+	virtual void ForEachFavoriteFolder(TFunctionRef<void(const FContentBrowserItemPath&)> InDelegate) = 0;
+
 	/** Sets the Content Browser filter layout to either vertical or horizontal */
 	virtual void SetFilterLayout(EFilterBarLayout InFilterBarLayout) = 0;
 
@@ -858,4 +861,8 @@ public:
 	/** Delegate fired when a new content source factory is registered/unregistered */
 	DECLARE_MULTICAST_DELEGATE(FOnContentSourceFactoriesChanged)
 	virtual FOnContentSourceFactoriesChanged& OnContentSourceFactoriesChanged() = 0;
+	
+	/** Register a delegate to be called when the Favorites changes. */
+	UE_DEPRECATED(5.7, "Use the overload that takes in an FOnFavoritesChanged delegate")
+	virtual FDelegateHandle RegisterOnFavoritesChangedHandler(FSimpleDelegate OnFavoritesChanged) = 0;
 };

@@ -111,6 +111,8 @@ void FTedsAssetDataModule::InitAssetRegistryStorage()
 
 	AssetDataCBDataSource = MakeUnique<Private::FTedsAssetDataCBDataSource>(MutableDataStorage);
 	AssetRegistryStorage = MakeUnique<Private::FTedsAssetData>(MutableDataStorage);
+	
+	OnAssetRegistryStorageInitDelegate.Broadcast();
 }
 
 void FTedsAssetDataModule::EnableAssetDataMetadataStorage()
@@ -129,4 +131,8 @@ void FTedsAssetDataModule::DisableAssetDataMetadataStorage()
 	}
 }
 
+FSimpleMulticastDelegate& FTedsAssetDataModule::OnAssetRegistryStorageInit()
+{
+	return OnAssetRegistryStorageInitDelegate;
+}
 }// namespace UE::Editor::AssetData

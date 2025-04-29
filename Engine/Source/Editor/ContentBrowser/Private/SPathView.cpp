@@ -2735,7 +2735,8 @@ void SFavoritePathView::Construct(const FArguments& InArgs)
 	// Bind the favorites menu to update after folder changes
 	AssetViewUtils::OnFolderPathChanged().AddSP(this, &SFavoritePathView::FixupFavoritesFromExternalChange); 
 
-	OnFavoritesChangedHandle = FContentBrowserSingleton::Get().RegisterOnFavoritesChangedHandler(FSimpleDelegate::CreateSP(this, &SFavoritePathView::OnFavoriteAdded));
+	OnFavoritesChangedHandle = FContentBrowserSingleton::Get().RegisterOnFavoritesChangedHandler(
+		FOnFavoritesChanged::FDelegate::CreateSP(this, &SFavoritePathView::OnFavoriteAdded));
 
 	SPathView::Construct(InArgs);
 }
@@ -2916,7 +2917,7 @@ TSharedRef<ITableRow> SFavoritePathView::GenerateTreeRow(TSharedPtr<FTreeItem> T
 		];
 }
 
-void SFavoritePathView::OnFavoriteAdded()
+void SFavoritePathView::OnFavoriteAdded(const FContentBrowserItemPath&, bool)
 {
 	if (!bIsLoadingSettings)
 	{

@@ -6,6 +6,8 @@
 
 #include "AssetProcessors.generated.h"
 
+struct FContentBrowserItemPath;
+
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
@@ -26,4 +28,9 @@ public:
 protected:
 
 	void OnSetFolderColor(const FString& Path, UE::Editor::DataStorage::ICoreProvider* DataStorage);
+	void OnFavoritesChanged(const FContentBrowserItemPath& ItemPath, bool bAdded, UE::Editor::DataStorage::ICoreProvider* DataStorage);
+	void OnAssetDataStorageEnabled(UE::Editor::DataStorage::ICoreProvider* DataStorage);
+
+protected:
+	FDelegateHandle OnFavoritesChangedDelegateHandle;
 };

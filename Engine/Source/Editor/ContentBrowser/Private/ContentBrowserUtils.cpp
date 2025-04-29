@@ -1019,7 +1019,7 @@ void ContentBrowserUtils::AddFavoriteFolder(const FContentBrowserItemPath& Folde
 		UContentBrowserConfig::Get()->SaveEditorConfig();
 	}
 
-	FContentBrowserSingleton::Get().BroadcastFavoritesChanged();
+	FContentBrowserSingleton::Get().BroadcastFavoritesChanged(FolderPath, true);
 }
 
 void ContentBrowserUtils::RemoveFavoriteFolder(const FContentBrowserItemPath& FolderPath)
@@ -1041,7 +1041,7 @@ void ContentBrowserUtils::RemoveFavoriteFolder(const FContentBrowserItemPath& Fo
 		UContentBrowserConfig::Get()->SaveEditorConfig();
 	}
 
-	FContentBrowserSingleton::Get().BroadcastFavoritesChanged();
+	FContentBrowserSingleton::Get().BroadcastFavoritesChanged(FolderPath, false);
 }
 
 void ContentBrowserUtils::RemoveFavoriteFolder(const FString& FolderPath, bool bFlushConfig)

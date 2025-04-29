@@ -8,6 +8,7 @@
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserDataModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -17,6 +18,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "String/LexFromString.h"
 #include "TedsAlerts.h"
+#include "TedsAssetDataModule.h"
 
 #define LOCTEXT_NAMESPACE "UTedsAssetDataFactory"
 
@@ -204,11 +206,19 @@ void UTedsAssetDataFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& 
 	{
 		return;
 	}
+	
+	if (UE::Editor::AssetData::FTedsAssetDataModule* TedsAssetDataModule = FModuleManager::Get().GetModulePtr<UE::Editor::AssetData::FTedsAssetDataModule>("TedsAssetData"))
+	{
+		TedsAssetDataModule->OnAssetRegistryStorageInit().AddUObject(this, &UTedsAssetDataFactory::OnAssetDataStorageEnabled, &DataStorage);
+	}
 
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
 		ContentBrowserModule->GetOnSetFolderColor().AddUObject(this, &UTedsAssetDataFactory::OnSetFolderColor, &DataStorage);
 	}
+	
+	OnFavoritesChangedDelegateHandle = IContentBrowserSingleton::Get().RegisterOnFavoritesChangedHandler(
+		FOnFavoritesChanged::FDelegate::CreateUObject(this, &UTedsAssetDataFactory::OnFavoritesChanged, &DataStorage));
 }
 
 void UTedsAssetDataFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
@@ -216,6 +226,12 @@ void UTedsAssetDataFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& 
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
 		ContentBrowserModule->GetOnSetFolderColor().RemoveAll(this);
+		IContentBrowserSingleton::Get().UnregisterOnFavoritesChangedDelegate(OnFavoritesChangedDelegateHandle);
+	}
+	
+	if (UE::Editor::AssetData::FTedsAssetDataModule* TedsAssetDataModule = FModuleManager::Get().GetModulePtr<UE::Editor::AssetData::FTedsAssetDataModule>("TedsAssetData"))
+	{
+		TedsAssetDataModule->OnAssetRegistryStorageInit().RemoveAll(this);
 	}
 }
 
@@ -228,6 +244,29 @@ void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, UE::Editor::Da
 	{
 		DataStorage->AddColumn<FUpdatedPathTag>(Row);
 	}
+}
+
+void UTedsAssetDataFactory::OnFavoritesChanged(const FContentBrowserItemPath& ItemPath, bool bAdded, UE::Editor::DataStorage::ICoreProvider* DataStorage)
+{
+	if (ItemPath.HasInternalPath())
+	{
+		const UE::Editor::DataStorage::FMapKey PathKey = UE::Editor::DataStorage::FMapKey(ItemPath.GetInternalPathName());
+		const UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(PathKey);
+
+		if (DataStorage->IsRowAvailable(Row))
+		{
+			bAdded ? DataStorage->AddColumn<FFavoriteTag>(Row) : DataStorage->RemoveColumn<FFavoriteTag>(Row);
+		}
+	}
+	
+}
+
+void UTedsAssetDataFactory::OnAssetDataStorageEnabled(UE::Editor::DataStorage::ICoreProvider* DataStorage)
+{
+	IContentBrowserSingleton::Get().ForEachFavoriteFolder([DataStorage, this](const FContentBrowserItemPath& Path)
+	{
+		OnFavoritesChanged(Path, true, DataStorage);
+	});
 }
 
 #undef LOCTEXT_NAMESPACE

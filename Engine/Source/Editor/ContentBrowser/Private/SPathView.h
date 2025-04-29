@@ -611,7 +611,7 @@ public:
 private:
 	virtual TSharedRef<ITableRow> GenerateTreeRow(TSharedPtr<FTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable) override;
 
-	void OnFavoriteAdded();
+	void OnFavoriteAdded(const FContentBrowserItemPath& ChangedItem, bool bAdded);
 
 	/** Handles updating the view when content items are changed */
 	virtual void HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUpdate> InUpdatedItems) override;

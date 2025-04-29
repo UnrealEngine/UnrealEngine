@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/UniquePtr.h"
 
@@ -27,6 +28,7 @@ public:
 	bool IsTedsAssetRegistryStorageEnabled() const;
 	void EnableAssetDataMetadataStorage();
 	void DisableAssetDataMetadataStorage();
+	FSimpleMulticastDelegate& OnAssetRegistryStorageInit();
 
 	/**
 	 * Process now any pending event that might make the Teds database out of sync with the asset registry.
@@ -39,6 +41,7 @@ private:
 
 	TUniquePtr<Private::FTedsAssetDataCBDataSource> AssetDataCBDataSource;
 	TUniquePtr<Private::FTedsAssetData> AssetRegistryStorage;
+	FSimpleMulticastDelegate OnAssetRegistryStorageInitDelegate;
 };
 
 } // namespace UE::Editor::AssetData

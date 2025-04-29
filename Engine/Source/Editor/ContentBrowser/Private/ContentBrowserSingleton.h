@@ -116,6 +116,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void SetPrivateContentPermissionListDirty() override;
 	virtual void RegisterIsFolderShowPrivateContentToggleableDelegate(FIsFolderShowPrivateContentToggleableDelegate InIsFolderShowPrivateContentToggleableDelegate) override;
 	virtual void UnregisterIsFolderShowPrivateContentToggleableDelegate() override;
+	virtual FDelegateHandle RegisterOnFavoritesChangedHandler(FOnFavoritesChanged::FDelegate InOnFavoritesChanged) override;
+	UE_DEPRECATED(5.7, "Use the overload that takes in an FOnFavoritesChanged delegate")
 	virtual FDelegateHandle RegisterOnFavoritesChangedHandler(FSimpleDelegate OnFavoritesChanged) override;
 	virtual void UnregisterOnFavoritesChangedDelegate(FDelegateHandle Handle) override;
 	virtual TArray<FString> GetAliasesForPath(const FSoftObjectPath& InPath) const override;
@@ -125,6 +127,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsAssetViewDoneFiltering() override;
 	virtual void SetSearchText(const FText& NewText) override;
 	virtual void ToggleFolderFavorite(const TArray<FString>& FolderPaths) override;
+	virtual void ForEachFavoriteFolder(TFunctionRef<void(const FContentBrowserItemPath&)> InDelegate) override;
 	virtual void SetFilterLayout(EFilterBarLayout InFilterBarLayout) override;
 	virtual TSharedPtr<SWidget> GetActiveFilterContainer() override;
 	virtual EFilterBarLayout GetFilterLayout() override;
@@ -135,7 +138,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual FOnContentSourceFactoriesChanged& OnContentSourceFactoriesChanged() override;
 
 	/** Broadcast that the favorites have changed. */
-	void BroadcastFavoritesChanged() const;
+	void BroadcastFavoritesChanged(const FContentBrowserItemPath& ChangedItem, bool bAdded) const;
 
 	/** Gets the content browser singleton as a FContentBrowserSingleton */
 	static FContentBrowserSingleton& Get();
@@ -227,8 +230,7 @@ private:
 	FShowPrivateContentState ShowPrivateContentState;
 	FShowPrivateContentState ShowEpicInternalContentState;
 
-	DECLARE_MULTICAST_DELEGATE(FOnFavoritesChangedDelegate);
-	FOnFavoritesChangedDelegate OnFavoritesChanged;
+	FOnFavoritesChanged OnFavoritesChanged;
 
 	TMap<FName, FContentSourceFactory> ContentSourceFactories;
 	FOnContentSourceFactoriesChanged ContentSourceFactoriesChangedEvent;
