@@ -474,7 +474,7 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Ap
 			}
 		}
 
-		if (Actor->IsEditorOnly() || bHasEditorOnlyComponent)
+		if (Actor->IsEditorOnly() || Actor->bIsEditorPreviewActor || bHasEditorOnlyComponent)
 		{
 			FMovieGraphActorQueryEntry& VisibleActorEntry = VisibleActors.AddDefaulted_GetRef();
 			VisibleActorEntry.ActorToMatch = Actor;
