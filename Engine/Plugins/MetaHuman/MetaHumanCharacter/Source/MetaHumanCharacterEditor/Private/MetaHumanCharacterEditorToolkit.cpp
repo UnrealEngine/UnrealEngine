@@ -699,14 +699,6 @@ void FMetaHumanCharacterEditorToolkit::OnLightRotationChanged(float InRotation)
 	{
 		AActor* Actor = *It;
 
-		for (UActorComponent* Comp : Actor->GetComponents())
-		{
-			if (UPrimitiveComponent* Prim = Cast<UPrimitiveComponent>(Comp))
-			{
-				UE_LOG(LogTemp, Warning, TEXT("Actor: %s Comp: %s bAffectDynamicIndirectLighting: %d"), *Actor->GetName(), *Prim->GetName(), Prim->bAffectDynamicIndirectLighting);
-			}
-		}
-
 		if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
 		{
 			IMetaHumanCharacterEnvironmentLightRig::Execute_SetRotation(Actor, InRotation);
