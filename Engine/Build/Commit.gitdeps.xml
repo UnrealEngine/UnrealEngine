@@ -189,7 +189,6 @@
     <File Name="Engine/Binaries/ThirdParty/AppLocalDependencies/Win64/x64/DirectX/X3DAudio1_7.dll" Hash="466f80be26352f8331900a6da5b0a18dc7b39c0e" />
     <File Name="Engine/Binaries/ThirdParty/AppLocalDependencies/Win64/x64/DirectX/XAPOFX1_5.dll" Hash="6edf107e02bf7db7193d1d724cfd2ea5beb3fa8c" />
     <File Name="Engine/Binaries/ThirdParty/AppLocalDependencies/Win64/x64/DirectX/XAudio2_7.dll" Hash="a4113b07de75a83cf1481ea92a3b98e7c1778783" />
-    <File Name="Engine/Binaries/ThirdParty/AppLocalDependencies/Win64/x64/DirectX/xinput1_3.dll" Hash="87e86a7c783f607697a4880e7e063ab87bf63034" />
     <File Name="Engine/Binaries/ThirdParty/AppLocalDependencies/Win64/x64/Microsoft.VC.CRT/concrt140.dll" Hash="5e9d5e53c9d7962569e2a5d822a32cd0b7ebd5c7" />
     <File Name="Engine/Binaries/ThirdParty/AppLocalDependencies/Win64/x64/Microsoft.VC.CRT/msvcp140.dll" Hash="67bd76111b4ab8f4c0692919153dde2e7c8070f1" />
     <File Name="Engine/Binaries/ThirdParty/AppLocalDependencies/Win64/x64/Microsoft.VC.CRT/msvcp140_1.dll" Hash="5eca73d3429e82815649eff3e697bfa8dd6ff286" />
@@ -146897,7 +146896,6 @@
     <Blob Hash="87e5e3dfa624a55558f6265bbb77254057d03a0c" Size="3627441" PackHash="48cb57543f2713c5a8dfc0291491bbc4fab14070" PackOffset="8" />
     <Blob Hash="87e5f77531892d5b6e10e0f8cd9e54543bd950f9" Size="32021" PackHash="1bf118a3c31234cf31a4fe1fb9ca4898a05ce2de" PackOffset="662935" />
     <Blob Hash="87e85dc796a25ef0229ad3fd2a146d38b654b5b2" Size="140" PackHash="4ec8632462b94b720264dabcac6102bc5e35b1d6" PackOffset="8" />
-    <Blob Hash="87e86a7c783f607697a4880e7e063ab87bf63034" Size="107368" PackHash="192f02137ad207596c82bfdae2172c9d6eb2867f" PackOffset="1326464" />
     <Blob Hash="87e8b397346cdab17c52afeba1f758b8a7c3aedc" Size="125440" PackHash="16e413a37ae6f08eb8dfab5d5674df95d4b4b9e8" PackOffset="1859592" />
     <Blob Hash="87e92d38afa865ffbb0c221178d9efcd1f5ab068" Size="120" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="393052" />
     <Blob Hash="87e9411db6e4e0afd8b3d8cb160b1d8ddbe31c8e" Size="558368" PackHash="5e900e3b713b9ee03c1cfddb577854e678bc860d" PackOffset="479732" />
