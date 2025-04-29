@@ -85,7 +85,7 @@ public:
     void Solve(State& State, float priorWeight = 1.0f, const int iterations = 2) const;
 
     struct FitToTargetOptions {
-        float regularization{0};
+        float regularization{0.5};
         bool optimizeEdges{false};
         bool fitRigidAndScale{false};
         bool fitSkeleton{true};
@@ -97,6 +97,7 @@ public:
     void SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
                               float& scale,
                               Affine<float, 3, 3>& transform,
+                              Eigen::Vector3<float>& modelTranslation,
                               const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
                               const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints,
                               const FitToTargetOptions& fitToTargetOptions,

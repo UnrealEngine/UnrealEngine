@@ -16,6 +16,36 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
+Eigen::Matrix3Xf RemoveConcavePoints(const Eigen::Matrix3Xf& inputPoints, const Eigen::Vector3f& normal)
+{
+    std::vector<int> indicesToKeep(inputPoints.cols());
+    std::iota(indicesToKeep.begin(), indicesToKeep.end(), 0);
+
+    Eigen::Vector3f v0 = inputPoints.col(indicesToKeep[0]);
+    Eigen::Vector3f v1 = inputPoints.col(indicesToKeep[1]);
+    Eigen::Vector3f v2 = inputPoints.col(indicesToKeep[2]);
+    size_t i = 1;
+    while (i + 2 < indicesToKeep.size())
+    {
+        v2 = inputPoints.col(indicesToKeep[i + 1]);
+        const Eigen::Vector3f e0 = (v1 - v0).normalized();
+        const Eigen::Vector3f e1 = (v2 - v1).normalized();
+        if (e0.cross(e1).dot(normal) > 0.0f)
+        {
+            i++;
+            v0 = v1;
+            v1 = v2;
+        }
+        else
+        {
+            indicesToKeep.erase(indicesToKeep.begin() + i);
+            v1 = v2;
+        }
+    }
+
+    return inputPoints(Eigen::all, indicesToKeep);
+}
+
 BodyMeasurement BodyMeasurement::CreateSemanticMeasurement(const std::string& name, const Eigen::VectorXf& weights)
 {
     BodyMeasurement bodyMeasurement;
@@ -348,6 +378,8 @@ void BodyMeasurement::UpdateVisualizationMeasurementPoints(const Eigen::Matrix3X
                     resampledPoints.col(resampling * previous + j) = projectToPlane(closestFaceCoord.bc.Evaluate<3>(vertices));
                 }
             }
+
+            resampledPoints = RemoveConcavePoints(resampledPoints, m_normal);
             resampledPoints.rightCols(1) = vertices.col(m_vertexIDs[0]);
             measurementPoints = resampledPoints;
         }
