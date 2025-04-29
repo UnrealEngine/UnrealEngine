@@ -85,7 +85,7 @@ void FMetaHumanMediaSourceCustomization::Setup(IDetailLayoutBuilder& InDetailBui
 		AddRow(CreateCategory, LOCTEXT("AudioTrackFormat", "Audio Format"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::AudioTrackFormat));
 	}
 
-	AddRow(CreateCategory, LOCTEXT("Filtered", "Filtered"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::Filtered), bIsAdvanced,
+	AddRow(CreateCategory, LOCTEXT("Filtered", "Filter Format List"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::Filtered), bIsAdvanced,
 		LOCTEXT("FilteredTooltip", "Filter the formats to show only the most relevant ones"));
 	AddRow(CreateCategory, LOCTEXT("StartTimeout", "Start Timeout"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::StartTimeout), bIsAdvanced,
 		LOCTEXT("StartTimeoutTooltip", "Timeout for waiting for media to open"));

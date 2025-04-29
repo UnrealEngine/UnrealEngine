@@ -386,7 +386,7 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 						.AutoWidth()
 						[
 							SNew(STextBlock)
-							.Text(LOCTEXT("Filtered", "Filtered"))
+							.Text(LOCTEXT("Filtered", "Filter Format List"))
 							.ToolTipText(LOCTEXT("FilteredTooltip", "Filter the formats to show only the most relevant ones"))
 							.Visibility(this, &SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility)
 							.MinDesiredWidth(FirstColWidth)
