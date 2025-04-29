@@ -8,21 +8,18 @@ DEFINE_STAT(STAT_RigMapperGetRigMapper);
 DEFINE_STAT(STAT_RigMapperLoadDefinition);
 
 
-class FRigMapperDefinitionsSingleton
-{
-public:
-	static FRigMapperDefinitionsSingleton& Get();
-	bool GetRigMapper(const TObjectPtr<const URigMapperDefinition>& InDefinition, FacialRigMapping::FRigMapper& OutRigMapper);
-private:
-	FRigMapperDefinitionsSingleton() = default;
-	virtual ~FRigMapperDefinitionsSingleton() = default;
-	TMap<FSoftObjectPath, FacialRigMapping::FRigMapper> RigMappers;
-};
 FRigMapperDefinitionsSingleton& FRigMapperDefinitionsSingleton::Get()
 {
 	static FRigMapperDefinitionsSingleton SingletonInstance;
 	return SingletonInstance;
 }
+
+void FRigMapperDefinitionsSingleton::ClearFromCache(const TObjectPtr<const URigMapperDefinition>& InDefinition)
+{
+	// remove the rig mapper from the cache if it exists
+	RigMappers.Remove(InDefinition);
+}
+
 bool FRigMapperDefinitionsSingleton::GetRigMapper(const TObjectPtr<const URigMapperDefinition>& InDefinition, FacialRigMapping::FRigMapper& OutRigMapper)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RigMapperGetRigMapper);

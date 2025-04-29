@@ -72,4 +72,21 @@ private:
 	TArray<FIndexCache> IndexCache;
 };
 
+/*
+* A singleton class which stores a cache of FRigMappers initialized from URigMapperDefinitions, for speed
+*/
+class FRigMapperDefinitionsSingleton
+{
+public:
+	static FRigMapperDefinitionsSingleton& Get();
+	bool GetRigMapper(const TObjectPtr<const URigMapperDefinition>& InDefinition, FacialRigMapping::FRigMapper& OutRigMapper);
+
+	/* clear rig mapper from the cache if it exists*/
+	void ClearFromCache(const TObjectPtr<const URigMapperDefinition>& InDefinition);
+private:
+	FRigMapperDefinitionsSingleton() = default;
+	virtual ~FRigMapperDefinitionsSingleton() = default;
+	TMap<FSoftObjectPath, FacialRigMapping::FRigMapper> RigMappers;
+};
+
 #undef UE_API

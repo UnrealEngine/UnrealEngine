@@ -3,6 +3,7 @@
 #include "RigMapperDefinition.h"
 
 #include "RigMapper.h"
+#include "RigMapperProcessor.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonTypes.h"
 #include "Dom/JsonValue.h"
@@ -773,6 +774,10 @@ bool URigMapperDefinition::Validate()
 void URigMapperDefinition::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// if the definition exists in the global cache, delete it so that the editor doesn't get out of sync with the cache
+	FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);
+
 	OnRigMapperDefinitionUpdated.Broadcast();
 
 	SetDefinitionValid(false);
