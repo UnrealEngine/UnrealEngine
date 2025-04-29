@@ -1636,8 +1636,8 @@ public:
 	const uint8* GetResourceData() const { return ResourceData.GetView().GetData(); }
 	uint32 GetNumChannels() { return NumChannels; }
 
-	ENGINE_API void SetSampleRate(const int32 InSampleRate) { SampleRate = static_cast<float>(InSampleRate); }
-	ENGINE_API void SetNumFrames(const int32 InNumFrames) { NumFrames = InNumFrames; }
+	void SetSampleRate(const int32 InSampleRate) { SampleRate = static_cast<float>(InSampleRate); }
+	void SetNumFrames(const int32 InNumFrames) { NumFrames = InNumFrames; }
 
 private:
 	ENGINE_API void DiscardZerothChunkData();

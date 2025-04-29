@@ -5,6 +5,12 @@
 #include "HAL/PlatformTime.h"
 #include "VerseVM/VVMVerseHangDetection.h"
 
+UE::FScriptTimeLimiter& UE::FScriptTimeLimiter::Get()
+{
+	thread_local FScriptTimeLimiter TimeLimiterSingleton;
+	return TimeLimiterSingleton;
+}
+
 void UE::FScriptTimeLimiter::StartTimer()
 {
 	check(IsInGameThread());

@@ -118,7 +118,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsExperimental() { return false; }
 
 	/** Override if the node could generate primitives .*/
-	DATAFLOWCORE_API virtual bool HasPrimitives() const
+	virtual bool HasPrimitives() const
 	{
 		return false;
 	}

@@ -47,8 +47,8 @@ static constexpr float SubtitleMinDuration = 0.05f;
 /**
  *  Base class for subtitle data being attached to assets
  */
-UCLASS(BlueprintType)
-class ENGINE_API USubtitleAssetUserData : public UAssetUserData
+UCLASS(MinimalAPI, BlueprintType)
+class USubtitleAssetUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 

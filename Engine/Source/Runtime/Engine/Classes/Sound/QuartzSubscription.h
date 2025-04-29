@@ -99,7 +99,7 @@ protected:
 	UE_API void SetNotificationAnticipationAmountMusicalDuration(const EQuartzCommandQuantization Duration,  const double Multiplier);
 
 	UE_API void QuartzUnsubscribe();
-	UE_API virtual bool ShouldUnsubscribe() { return false; } 
+	virtual bool ShouldUnsubscribe() { return false; } 
 
 private:
 	struct FMetronomeDelegateGameThreadData

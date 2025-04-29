@@ -10,14 +10,10 @@ namespace UE
 class FScriptTimeLimiter
 {
 public:
-	COREUOBJECT_API FScriptTimeLimiter() = default;
+	FScriptTimeLimiter() = default;
 
 	/** @return Reference to the thread-local singleton ScriptTimeLimiter */
-	COREUOBJECT_API static FScriptTimeLimiter& Get()
-	{
-		thread_local FScriptTimeLimiter TimeLimiterSingleton;
-		return TimeLimiterSingleton;
-	}
+	COREUOBJECT_API static FScriptTimeLimiter& Get();
 
 	/** 
 	 * The timer is started when the first (outermost) call to StartTimer occurs.

@@ -301,7 +301,7 @@ public:
 	ENGINE_API virtual void OnRep_ReplicateMovement();
 
 #if WITH_EDITOR
-	ENGINE_API virtual bool ShouldDuplicateInPIE() const { return !bIgnoreInPIE; }
+	virtual bool ShouldDuplicateInPIE() const { return !bIgnoreInPIE; }
 #endif
 
 private:
