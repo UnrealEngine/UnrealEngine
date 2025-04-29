@@ -3038,8 +3038,7 @@ bool FEditorViewportClient::SupportsPreviewResolutionFraction() const
 	// Don't do preview screen percentage in certain cases.
 	if (EngineShowFlags.VisualizeBuffer 
 		|| EngineShowFlags.MeshEdges
-		|| EngineShowFlags.VisualizeNanite 
-		|| EngineShowFlags.VisualizeVirtualShadowMap 
+		|| EngineShowFlags.VisualizeNanite
 		|| IsVisualizeCalibrationMaterialEnabled())
 	{
 		return false;
