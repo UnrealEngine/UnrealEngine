@@ -3404,8 +3404,7 @@ namespace HeterogeneousVolumes
 			UniformBufferParameters->TextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		}
 
-		TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricShadowMapUniformBuffer = GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
-		return AdaptiveVolumetricShadowMapUniformBuffer;
+		return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 	}
 
 	void DestroyAdaptiveVolumetricShadowMapUniformBuffer(
@@ -3440,7 +3439,14 @@ namespace HeterogeneousVolumes
 	{
 		if (ViewState && ShouldCompositeHeterogeneousVolumesWithTranslucency())
 		{
-			return ViewState->AdaptiveVolumetricCameraMapUniformBuffer;
+			if (ViewState->AdaptiveVolumetricCameraMapUniformBuffer != nullptr)
+			{
+				return ViewState->AdaptiveVolumetricCameraMapUniformBuffer;
+			}
+			else if (ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters != nullptr)
+			{
+				return GraphBuilder.CreateUniformBuffer(ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters);
+			}
 		}
 		
 		return CreateEmptyAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder);

@@ -142,13 +142,8 @@ namespace HeterogeneousVolumes
 
 	bool SupportsOverlappingVolumes()
 	{
-#if 1
-		// UE-268733: SupportOverlappingVolumes current causes crash
-		return false;
-#else
-		return ShouldCompositeHeterogeneousVolumesWithTranslucency() &&
+		return (GetTranslucencyCompositingMode() == ETranslucencyCompositingMode::VolumetricShadowMap) &&
 			(CVarHeterogeneousVolumesSupportOverlappingVolumes.GetValueOnRenderThread() != 0);
-#endif
 	}
 
 	bool UseExistenceMask()
@@ -965,6 +960,8 @@ FAdaptiveVolumetricShadowMapParameters GetAdaptiveVolumetricShadowMapParametersF
 		Parameters.LinkedListBuffer = UniformBuffer->GetParameters()->LinkedListBuffer;
 		Parameters.IndirectionBuffer = UniformBuffer->GetParameters()->IndirectionBuffer;
 		Parameters.SampleBuffer = UniformBuffer->GetParameters()->SampleBuffer;
+		Parameters.RadianceTexture = UniformBuffer->GetParameters()->RadianceTexture;
+		Parameters.TextureSampler = UniformBuffer->GetParameters()->TextureSampler;
 	}
 
 	return Parameters;

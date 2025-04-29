@@ -1591,6 +1591,7 @@ namespace HeterogeneousVolumes
 			FSceneViewState* ViewState = Views[ViewIndex].ViewState;
 			if (ViewState)
 			{
+				ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters = nullptr;
 				DestroyAdaptiveVolumetricShadowMapUniformBuffer(ViewState->AdaptiveVolumetricCameraMapUniformBuffer);
 
 				for (auto Itr = ViewState->AdaptiveVolumetricShadowMapUniformBufferMap.begin(); Itr != ViewState->AdaptiveVolumetricShadowMapUniformBufferMap.end(); ++Itr)
