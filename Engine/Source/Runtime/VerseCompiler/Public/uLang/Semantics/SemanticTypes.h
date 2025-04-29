@@ -453,7 +453,27 @@ public:
     }
 
     // Needed for map insertion
-    operator CTypeBase const* () const { return _SuperType; }
+    struct Key
+    {
+        const CTypeBase* SuperType;
+
+        friend bool operator==(const Key& Left, const Key& Right)
+        {
+            return Left.SuperType == Right.SuperType;
+        }
+
+        friend bool operator!=(const Key& Left, const Key& Right)
+        {
+            return Left.SuperType != Right.SuperType;
+        }
+
+        friend bool operator<(const Key& Left, const Key& Right)
+        {
+            return Left.SuperType < Right.SuperType;
+        }
+    };
+
+    operator Key() const { return {_SuperType}; }
 
     virtual CUTF8String AsCodeRecursive(
         ETypeSyntaxPrecedence OuterPrecedence,

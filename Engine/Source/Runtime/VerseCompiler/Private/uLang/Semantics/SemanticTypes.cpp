@@ -764,7 +764,7 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         {
             return InstSuperFlowType;
         }
-        CFlowType& Result = Program.CreateFlowType(Polarity, Program.GetOrCreateCastableType(*InstSuperFlowType->GetChild()));
+        CFlowType& Result = Program.CreateFlowType(Polarity, &Program.GetOrCreateCastableType(*InstSuperFlowType->GetChild()));
         MergeFlowEdges(Result, *InstSuperFlowType);
         return &Result;
     }

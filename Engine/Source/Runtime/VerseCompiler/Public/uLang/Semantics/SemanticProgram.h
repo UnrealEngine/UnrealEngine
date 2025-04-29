@@ -669,7 +669,7 @@ private:
     TURefSet<CTypeType, CTypeType::Key> _TypeTypes;
 
     // Castable types
-    TURefSet<CCastableType, const CTypeBase*> _CastableTypes;
+    TURefSet<CCastableType, CCastableType::Key> _CastableTypes;
 
     // Named argument types
     TURefSet<CNamedType, CNamedType::Key> _NamedTypes;
