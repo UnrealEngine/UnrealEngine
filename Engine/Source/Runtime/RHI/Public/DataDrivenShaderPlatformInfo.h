@@ -130,13 +130,10 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsIndependentSamplers : 1;
 	uint32 bSupportsWorkGraphs : 1;
 	uint32 bSupportsWorkGraphsTier1_1 : 1;
-#if WITH_EDITOR
-	uint32 bCanUsePreviewPlatformForMaterialValidation : 1;
-#endif
+	uint32 bSupportsDLSSShaders : 1;
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
-	uint32 bSupportsDLSSShaders : 1;
 
 	FGenericDataDrivenShaderPlatformInfo()
 	{
@@ -851,14 +848,6 @@ public:
 		return Infos[Platform].bSupportsWorkGraphsTier1_1;
 	}
 
-#if WITH_EDITOR
-	static FORCEINLINE_DEBUGGABLE const bool CanUseForMaterialValidation(const FStaticShaderPlatform Platform)
-	{
-		check(IsValid(Platform));
-		return Infos[Platform].bCanUsePreviewPlatformForMaterialValidation || !Infos[Platform].bIsPreviewPlatform;
-	}
-#endif
-
 	static FORCEINLINE_DEBUGGABLE const bool GetSupportsDLSSShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
@@ -874,6 +863,7 @@ public:
 	RHI_API static void UpdatePreviewPlatforms();
 	RHI_API static FText GetFriendlyName(const FStaticShaderPlatform Platform);
 	RHI_API static const EShaderPlatform GetPreviewShaderPlatformParent(const FStaticShaderPlatform Platform);
+	RHI_API static const bool CanUseForMaterialValidation(const FStaticShaderPlatform Platform);
 
 	RHI_API static TMap<FString, TFunction<bool(const FStaticShaderPlatform Platform)>> PropertyToShaderPlatformFunctionMap;
 #endif
