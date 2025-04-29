@@ -221,6 +221,8 @@ protected:
 	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta) override;
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
 	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit) override;
+	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType InShutdownType) override;
 	virtual void OnTick(float InDeltaTime) override;
 	virtual void OnBeginDrag(const FRay& InRay) override;
 	virtual void OnUpdateDrag(const FRay& InRay) override;

@@ -1433,7 +1433,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharac
 
 	if (OutDna.IsValid())
 	{
-		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
+		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), InFaceDNAReader->GetBlendShapeChannelCount() > 0);
 		InCharacter->MarkPackageDirty();
 	}
 
@@ -1642,7 +1642,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 	}
 
 	// reset the bulk data
-	InCharacter->SetFaceDNABuffer({});
+	InCharacter->SetFaceDNABuffer({}, /*bInHasFaceDNABlendshapes*/ false);
 	InCharacter->MarkPackageDirty();
 
 	// delete morph targets if there are any
@@ -1807,7 +1807,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		if (OutDna.IsValid())
 		{
 			// Store the DNA into the character asset
-			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
+			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
 			Character->MarkPackageDirty();
 
             TUniquePtr<FAutoRigCommandChange> Change = MakeUnique<FAutoRigCommandChange>(
@@ -3349,7 +3349,7 @@ void UMetaHumanCharacterEditorSubsystem::SetMetaHumanBodyType(TNotNull<const UMe
 	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
 
-bool UMetaHumanCharacterEditorSubsystem::IsFixedBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter)
+bool UMetaHumanCharacterEditorSubsystem::IsFixedBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	return InCharacter->HasBodyDNA() || (CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody);

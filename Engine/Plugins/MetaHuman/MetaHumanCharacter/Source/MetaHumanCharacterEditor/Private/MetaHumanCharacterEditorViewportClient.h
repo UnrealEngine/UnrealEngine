@@ -39,8 +39,8 @@ public:
 
 	void SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget);
 
-	void ClearViewportMessage();
-	void SetViewportMessage(const FText& InText);
+	void ClearShortcuts();
+	void SetShortcuts(const TArray<TPair<FText, FText>>& InShortcuts);
 
 private:
 
@@ -51,6 +51,15 @@ private:
 	struct FPostProcessSettings PostProcessSettings;
 
 	void SetTransmissionForAllLights(bool bTransmissionEnabled);
+
+	struct FDrawInfoOptions
+	{
+		FIntPoint TopCenter;
+		bool bTitleLeft = true;
+		int32 Padding = 2;
+	};
+
+	void DrawInfos(FCanvas* InCanvas, const FText& Title, const TArray<TPair<FText, FText>>& Infos, const FDrawInfoOptions& InDrawInfoOptions) const;
 
 private:
 	/** Flag whether an initial viewport camera framing has been performed. */
@@ -64,4 +73,7 @@ private:
 
 	/** Viewport message. */
 	FText ViewportMessage;
+
+	/** Shortcuts */
+	TArray<TPair<FText, FText>> Shortcuts;
 };

@@ -35,16 +35,16 @@ public:
 
 public:
 
-	TSharedPtr<FUICommandInfo> DebugExportFaceSkelMesh;
-	TSharedPtr<FUICommandInfo> DebugExportBodySkelMesh;
-	TSharedPtr<FUICommandInfo> DebugSaveFaceState;
-	TSharedPtr<FUICommandInfo> DebugSaveFaceStateToDNA;
-	TSharedPtr<FUICommandInfo> DebugDumpFaceStateDataForAR;
-	TSharedPtr<FUICommandInfo> DebugSaveBodyState;
-	TSharedPtr<FUICommandInfo> DebugSaveFaceDNA;
-	TSharedPtr<FUICommandInfo> DebugSaveBodyDNA;
-	TSharedPtr<FUICommandInfo> DebugSaveFaceTextures;
-	TSharedPtr<FUICommandInfo> DebugSaveEyePreset;
+	TSharedPtr<FUICommandInfo> ExportFaceSkelMesh;
+	TSharedPtr<FUICommandInfo> ExportBodySkelMesh;
+	TSharedPtr<FUICommandInfo> SaveFaceState;
+	TSharedPtr<FUICommandInfo> SaveFaceStateToDNA;
+	TSharedPtr<FUICommandInfo> DumpFaceStateDataForAR;
+	TSharedPtr<FUICommandInfo> SaveBodyState;
+	TSharedPtr<FUICommandInfo> SaveFaceDNA;
+	TSharedPtr<FUICommandInfo> SaveBodyDNA;
+	TSharedPtr<FUICommandInfo> SaveFaceTextures;
+	TSharedPtr<FUICommandInfo> SaveEyePreset;
 };
 
 class FMetaHumanCharacterEditorToolCommands : public TInteractiveToolCommands<FMetaHumanCharacterEditorToolCommands>

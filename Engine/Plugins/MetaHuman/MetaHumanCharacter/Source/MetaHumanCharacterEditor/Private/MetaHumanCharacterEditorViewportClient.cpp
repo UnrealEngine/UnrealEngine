@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 #include "PreviewScene.h"
 #include "SceneView.h"
 #include "ContentStreaming.h"
@@ -14,6 +15,9 @@
 #include "Components/LightComponent.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewportClient"
+
 FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorModeTools* InModeTools, 
 	FPreviewScene* InPreviewScene,
@@ -319,46 +323,132 @@ void FMetaHumanCharacterViewportClient::SetViewportWidget(const TWeakPtr<SEditor
 	EditorViewportWidget = InEditorViewportWidget;
 }
 
+void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText& Title, const TArray<TPair<FText, FText>>& Infos, const FDrawInfoOptions& InDrawInfoOptions) const
+{
+	const int32 X = InDrawInfoOptions.TopCenter.X;
+	int32 Y = InDrawInfoOptions.TopCenter.Y;
+	const int32 Padding = InDrawInfoOptions.Padding;
+
+	FCanvasTextItem TextItem(FVector2D(X, Y), Title, GEngine->GetLargeFont(), FLinearColor::White);
+	if (InDrawInfoOptions.bTitleLeft)
+	{
+		TextItem.SetColor(FLinearColor::Transparent);
+		InCanvas->DrawItem(TextItem);
+		TextItem.SetColor(FLinearColor::White);
+		TextItem.Position.X -= TextItem.DrawnSize.X;
+		InCanvas->DrawItem(TextItem);
+	}
+	else
+	{
+		InCanvas->DrawItem(TextItem);
+	}
+
+	Y += TextItem.DrawnSize.Y + Padding;
+
+	for (const TPair<FText, FText>& Info : Infos)
+	{
+		FText Key = FText::Format(FText::FromString(TEXT("{0}: ")), Info.Get<0>());
+		FCanvasTextItem TextItemKey(FVector2D(X, Y), Key, GEngine->GetSmallFont(), FLinearColor::Transparent);
+		
+		InCanvas->DrawItem(TextItemKey);
+		TextItemKey.Position.X -= TextItemKey.DrawnSize.X;
+		TextItemKey.SetColor(FLinearColor::Gray);
+		InCanvas->DrawItem(TextItemKey);
+
+		FCanvasTextItem TextItemValue(FVector2D(X, Y), Info.Get<1>(), GEngine->GetSmallFont(), FLinearColor::Gray);
+		InCanvas->DrawItem(TextItemValue);
+
+		Y += TextItem.DrawnSize.Y + Padding;
+	}
+}
+
 void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 {
 	FEditorViewportClient::Draw(InViewport, InCanvas);
 
 	if (InCanvas)
 	{
-		if (WeakCharacter.Get())
+		const UMetaHumanCharacter* Character = WeakCharacter.Get();
+		const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		if (Character && Subsystem)
 		{
-			FString Text = TEXT("RigState: Unavailable");
-			FLinearColor Color = FLinearColor::White;
-			if (WeakCharacter.Get()->HasFaceDNA())
-			{
-				Text = TEXT("RigState: Preview");
-			}
-			const int32 X = InViewport->GetSizeXY().X - 200;
-			const int32 Y = 20;
-
-			FCanvasTextItem TextItem(FVector2D(X, Y), FText::FromString(Text), GEngine->GetLargeFont(), Color);
-			TextItem.Scale = FVector2D(1.5f, 1.5f); 
-			InCanvas->DrawItem(TextItem);
-		}
-
-		if (!ViewportMessage.IsEmpty())
-		{
-			FLinearColor Color = FLinearColor::Gray;
 			const int32 X = 20;
 			const int32 Y = 20;
 
-			FCanvasTextItem TextItem(FVector2D(X, Y), ViewportMessage, GEngine->GetLargeFont(), Color);
-			InCanvas->DrawItem(TextItem);
+			TArray<TPair<FText, FText>> StatusInfos;
+			FText RigStateTextKey = LOCTEXT("RigStateUnrigged", "Rig State");
+			FText RigStateTextValue = LOCTEXT("RigStateUnrigged", "Unrigged");
+			FLinearColor Color = FLinearColor::White;
+			if (Character->HasFaceDNA())
+			{
+				if (Character->HasFaceDNABlendshapes())
+				{
+					RigStateTextValue = LOCTEXT("RigStateJointsAndBlendshapes", "Joints and Blend Shapes");
+				}
+				else
+				{
+					RigStateTextValue = LOCTEXT("RigStateJointsOnly", "Joints Only");
+				}
+			}
+			else if (Subsystem->GetRiggingState(Character) == EMetaHumanCharacterRigState::RigPending)
+			{
+				RigStateTextValue = LOCTEXT("RigStatePending", "Pending");
+			}
+
+			StatusInfos.Add(TPair<FText, FText>(RigStateTextKey, RigStateTextValue));
+
+			FText FaceTextKey = LOCTEXT("FaceTextureInfoKey", "Face Texture");
+			FText FaceTextValue = LOCTEXT("FaceTextureInfoUnavailable", "Unavailable");
+			FInt32Point FaceResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor);
+			if (FaceResolution.X > 0)
+			{
+				FaceTextValue = FText::FromString(FString::FromInt(FaceResolution.X / 1024).Append(TEXT("k")));
+			}
+			StatusInfos.Add(TPair<FText, FText>(FaceTextKey, FaceTextValue));
+
+			FText BodyTextKey = LOCTEXT("BodyTextureInfoKey", "Body Texture");
+			FText BodyTextValue = LOCTEXT("BodyTextureInfoUnavailable", "Unavailable");
+			FInt32Point BodyResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Basecolor);
+			if (BodyResolution.X > 0)
+			{
+				BodyTextValue = FText::FromString(FString::FromInt(BodyResolution.X / 1024).Append(TEXT("k")));
+			}
+			StatusInfos.Add(TPair<FText, FText>(BodyTextKey, BodyTextValue));
+
+			FText BodyTypeTextKey = LOCTEXT("BodyTypeKey", "Body Type");
+			FText BodyTypeTextValue = LOCTEXT("BodyTypeValue", "Parameteric");
+			if (Subsystem->IsFixedBodyType(Character))
+			{
+				BodyTypeTextValue = LOCTEXT("BodyTypeValue", "Fixed");
+			}
+			StatusInfos.Add(TPair<FText, FText>(BodyTypeTextKey, BodyTypeTextValue));
+			
+			FDrawInfoOptions DrawInfoOptions;
+			DrawInfoOptions.bTitleLeft = true;
+			DrawInfoOptions.TopCenter.X = 100;
+			DrawInfoOptions.TopCenter.Y = 20;
+			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status"), StatusInfos, DrawInfoOptions);
+		}
+
+		if (!Shortcuts.IsEmpty())
+		{
+			FDrawInfoOptions DrawInfoOptions;
+			DrawInfoOptions.bTitleLeft = false;
+			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X - 120;
+			DrawInfoOptions.TopCenter.Y = 20;
+			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Shortcuts"), Shortcuts, DrawInfoOptions);
 		}
 	}
 }
 
-void FMetaHumanCharacterViewportClient::ClearViewportMessage()
+void FMetaHumanCharacterViewportClient::ClearShortcuts()
 {
-	ViewportMessage = FText();
+	Shortcuts.Reset();
 }
 
-void FMetaHumanCharacterViewportClient::SetViewportMessage(const FText& InText)
+void FMetaHumanCharacterViewportClient::SetShortcuts(const TArray<TPair<FText, FText>>& InShortcuts)
 {
-	ViewportMessage = InText;
+	Shortcuts = InShortcuts;
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -174,7 +174,7 @@ void UMetaHumanCharacterEditorMeshEditingTool::Shutdown(EToolShutdownType InShut
 	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
 	if (MetaHumanCharacterViewportClient)
 	{
-		MetaHumanCharacterViewportClient->ClearViewportMessage();
+		MetaHumanCharacterViewportClient->ClearShortcuts();
 	}
 
 }
@@ -411,7 +411,7 @@ void UMetaHumanCharacterEditorMeshBlendTool::Setup()
 	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
 	if (MetaHumanCharacterViewportClient)
 	{
-		MetaHumanCharacterViewportClient->SetViewportMessage(LOCTEXT("MeshBlendTool", "Hold SHIFT to blend all regions."));
+		MetaHumanCharacterViewportClient->SetShortcuts({ {LOCTEXT("MeshBlendToolShortcutKey", "SHIFT"), LOCTEXT("MeshBlendToolShortcutValue", "blend all features")} });
 	}
 }
 

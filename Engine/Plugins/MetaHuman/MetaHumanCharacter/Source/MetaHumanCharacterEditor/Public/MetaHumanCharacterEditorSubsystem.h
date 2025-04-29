@@ -1145,7 +1145,7 @@ public:
 	/**
 	* Is the body a fixed body type, either imported from dna as a whole rig, or a fixed compatibility body
 	*/
-	bool IsFixedBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	bool IsFixedBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 	/**
 	 * Returns the list of body region gizmo positions from the character's state

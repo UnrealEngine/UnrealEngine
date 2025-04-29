@@ -1157,7 +1157,7 @@ public:
 	/**
 	 * Stores Face DNA in a compressed buffer. 
 	 */
-	void SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer);
+	void SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer, bool bInHasFaceDNABlendshapes);
 
 	/**
 	 * Returns true if the character has a face DNA stored in it
@@ -1168,6 +1168,11 @@ public:
 	 * Returns a buffer with the Face DNA from the internal bulk data
 	 */
 	[[nodiscard]] TArray<uint8> GetFaceDNABuffer() const;
+
+	/**
+	 * Returns true if the character has blendshapes in the attached face DNA.
+	 */
+	bool HasFaceDNABlendshapes() const;
 
 	/**
 	 * Stores the Body State data in a compressed buffer
@@ -1216,6 +1221,11 @@ public:
 	void StoreSynthesizedFaceTexture(EFaceTextureType InTextureType, const FImage& InTextureData);
 
 	/**
+	 * Gets the synthesized face texture resolution.
+	 */
+	FInt32Point GetSynthesizedFaceTexturesResolution(EFaceTextureType InFaceTextureType) const;
+
+	/**
 	 * Stores high res body texture data to be serialized
 	 */
 	void StoreHighResBodyTexture(EBodyTextureType InTextureType, const FImage& InTextureData);
@@ -1239,6 +1249,12 @@ public:
 	 * Gets a future that can be used to obtain the actual body texture data
 	 */
 	[[nodiscard]] TFuture<FSharedBuffer> GetHighResBodyTextureDataAsync(EBodyTextureType InTextureType) const;
+
+	/**
+	 * Gets the synthesized body texture resolution.
+	 */
+	FInt32Point GetSynthesizedBodyTexturesResolution(EBodyTextureType InBodyTextureType) const;
+
 
 	/** Gets the Character's internal Collection */
 	[[nodiscard]] TObjectPtr<UMetaHumanCollection> GetMutableInternalCollection();
@@ -1367,6 +1383,10 @@ private:
 
 	// Stores the Character Face DNA (optional)
 	UE::Serialization::FEditorBulkData FaceDNABulkData;
+
+	// Stores whether the face DNA contains blendshapes
+	UPROPERTY()
+	bool bHasFaceDNABlendshapes = false;
 
 	// Stores the Character Body State
 	UE::Serialization::FEditorBulkData BodyStateBulkData;

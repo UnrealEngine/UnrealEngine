@@ -8,6 +8,7 @@
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
@@ -664,6 +665,27 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::TranslateManipulator(in
 // -----------------------------------------------------
 // FaceSculptTool implementation -----------------------
 // -----------------------------------------------------
+
+void UMetaHumanCharacterEditorFaceSculptTool::Setup()
+{
+	Super::Setup();
+
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	if (MetaHumanCharacterViewportClient)
+	{
+		MetaHumanCharacterViewportClient->SetShortcuts({ {LOCTEXT("FaceSculptToolShortcutKey", "CTRL"), LOCTEXT("FaceSculptToolShortcutValue", "toggle markers")} });
+	}
+}
+
+void UMetaHumanCharacterEditorFaceSculptTool::Shutdown(EToolShutdownType InShutdownType)
+{
+	Super::Shutdown(InShutdownType);
+
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	MetaHumanCharacterViewportClient->ClearShortcuts();
+}
 
 void UMetaHumanCharacterEditorFaceSculptTool::InitStateChangeTransactor()
 {

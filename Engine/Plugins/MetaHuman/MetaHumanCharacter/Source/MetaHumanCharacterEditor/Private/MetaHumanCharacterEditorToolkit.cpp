@@ -502,8 +502,8 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 					FToolMenuSection& DataSection = InMenu->AddSection(TEXT("MetaHumanCharacterDataActions"), LOCTEXT("MetaHumanCharacterDataActionsSection", "MetaHuman Character Data"));
 
 					// Meshes
-					DataSection.AddMenuEntry(DataCommands.DebugExportFaceSkelMesh);
-					DataSection.AddMenuEntry(DataCommands.DebugExportBodySkelMesh);
+					DataSection.AddMenuEntry(DataCommands.ExportFaceSkelMesh);
+					DataSection.AddMenuEntry(DataCommands.ExportBodySkelMesh);
 
 					// Identity state
 					//DataSection.AddMenuEntry(DataCommands.DebugSaveFaceState);
@@ -512,14 +512,14 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 					//DataSection.AddMenuEntry(DataCommands.DebugSaveBodyState);
 
 					// DNA
-					DataSection.AddMenuEntry(DataCommands.DebugSaveFaceDNA);
-					DataSection.AddMenuEntry(DataCommands.DebugSaveBodyDNA);
+					DataSection.AddMenuEntry(DataCommands.SaveFaceDNA);
+					DataSection.AddMenuEntry(DataCommands.SaveBodyDNA);
 
 					// Textures
-					DataSection.AddMenuEntry(DataCommands.DebugSaveFaceTextures);
+					DataSection.AddMenuEntry(DataCommands.SaveFaceTextures);
 
 					// Presets
-					DataSection.AddMenuEntry(DataCommands.DebugSaveEyePreset);
+					DataSection.AddMenuEntry(DataCommands.SaveEyePreset);
 				}
 			}
 		}));
@@ -582,43 +582,43 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 
 	// Add the debug menu if enabled
 	{
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportFaceSkelMesh,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().ExportFaceSkelMesh,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportFaceSkelMesh),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugExportBodySkelMesh,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().ExportBodySkelMesh,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::ExportBodySkelMesh),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanExportPreviewSkelMeshes));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceDNA,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveFaceDNA,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceDNA),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveFaceDNA));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveBodyDNA,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveBodyDNA,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveBodyDNA),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveBodyDNA));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceState,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveFaceState,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceState),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceStateToDNA,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveFaceStateToDNA,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceStateToDNA),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugDumpFaceStateDataForAR,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DumpFaceStateDataForAR,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::DumpFaceStateDataForAR),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveBodyState,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveBodyState,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveBodyState),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveFaceTextures,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveFaceTextures,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceTextures),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveTextures));
 		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().DebugSaveEyePreset,
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveEyePreset,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveEyePreset),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveEyePreset));
 	}

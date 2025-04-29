@@ -232,9 +232,10 @@ FSharedBuffer UMetaHumanCharacter::GetFaceStateData() const
 	return UE::MetaHuman::GetBufferBulkData(FaceStateBulkData);
 }
 
-void UMetaHumanCharacter::SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer)
+void UMetaHumanCharacter::SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer, bool bInHasFaceDNABlendshapes)
 {
 	FaceDNABulkData.UpdatePayload(FSharedBuffer::MakeView(InFaceDNABuffer.GetData(), InFaceDNABuffer.Num()));
+	bHasFaceDNABlendshapes = bInHasFaceDNABlendshapes;
 #if WITH_EDITOR
 	OnRiggingStateChanged.Broadcast();
 #endif
@@ -257,6 +258,11 @@ TArray<uint8> UMetaHumanCharacter::GetFaceDNABuffer() const
 	}
 
 	return {};
+}
+
+bool UMetaHumanCharacter::HasFaceDNABlendshapes() const
+{
+	return bHasFaceDNABlendshapes;
 }
 
 void UMetaHumanCharacter::SetBodyStateData(const FSharedBuffer& InBodyStateData)
@@ -320,6 +326,15 @@ void UMetaHumanCharacter::StoreSynthesizedFaceTexture(EFaceTextureType InTexture
 	MarkPackageDirty();
 }
 
+FInt32Point UMetaHumanCharacter::GetSynthesizedFaceTexturesResolution(EFaceTextureType InFaceTextureType) const
+{
+	if (const TObjectPtr<class UTexture2D>* Texture = SynthesizedFaceTextures.Find(InFaceTextureType))
+	{
+		return FInt32Point(Texture->Get()->GetSizeX(), Texture->Get()->GetSizeY());
+	}
+	return FInt32Point(0, 0);
+}
+
 void UMetaHumanCharacter::StoreHighResBodyTexture(EBodyTextureType InTextureType, const FImage& InTextureData)
 {
 	FMetaHumanCharacterTextureInfo& TextureInfo = HighResBodyTexturesInfo.FindOrAdd(InTextureType);
@@ -343,6 +358,14 @@ void UMetaHumanCharacter::ResetUnreferencedHighResBodyTextureData()
 	}
 }
 
+FInt32Point UMetaHumanCharacter::GetSynthesizedBodyTexturesResolution(EBodyTextureType InBodyTextureType) const
+{
+	if (const TObjectPtr<class UTexture2D>* Texture = BodyTextures.Find(InBodyTextureType))
+	{
+		return FInt32Point(Texture->Get()->GetSizeX(), Texture->Get()->GetSizeY());
+	}
+	return FInt32Point(0, 0);
+}
 
 TFuture<FSharedBuffer> UMetaHumanCharacter::GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const
 {
