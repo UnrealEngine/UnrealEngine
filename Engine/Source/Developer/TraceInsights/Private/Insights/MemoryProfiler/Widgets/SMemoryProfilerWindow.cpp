@@ -412,6 +412,7 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 		TabManagerPtr->RegisterTabSpawner(FMemoryProfilerTabs::TimingViewID, FOnSpawnTab::CreateRaw(this, &SMemoryProfilerWindow::SpawnTab_TimingView))
 			.SetDisplayName(LOCTEXT("TimingViewTabTitle", "Timing View"))
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView"))
+			.SetTooltipText(LOCTEXT("TimingViewTabToolTip", "Opens the Timing View."))
 			.SetGroup(Group);
 	}
 
@@ -420,6 +421,7 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 		TabManagerPtr->RegisterTabSpawner(FMemoryProfilerTabs::MemInvestigationViewID, FOnSpawnTab::CreateRaw(this, &SMemoryProfilerWindow::SpawnTab_MemInvestigationView))
 			.SetDisplayName(LOCTEXT("MemInvestigationViewTabTitle", "Investigation"))
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemInvestigationView"))
+			.SetTooltipText(LOCTEXT("MemInvestigationViewTabToolTip", "Opens the Memory Investigation panel.\n\nIt analyses the detailed trace data about memory allocations.\nSee documentation about \"-trace=memalloc\" or \"-trace=memory\"."))
 			.SetGroup(Group);
 	}
 
@@ -428,6 +430,7 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 		TabManagerPtr->RegisterTabSpawner(FMemoryProfilerTabs::MemTagTreeViewID, FOnSpawnTab::CreateRaw(this, &SMemoryProfilerWindow::SpawnTab_MemTagTreeView))
 			.SetDisplayName(LOCTEXT("MemTagTreeViewTabTitle", "Memory Tags"))
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemTagTreeView"))
+			.SetTooltipText(LOCTEXT("MemTagTreeViewTabToolTip", "Opens the Memory Tags (LLM) panel.\n\nIt analyses the per-frame trace data emitted by the Low-Level Memory Tracker system (LLM).\nSee documentation about LLM_ALLOW_ASSETS_TAGS macro and\nabout \"-llm -llmtagsets=assets,assetclasses\" command line parameters."))
 			.SetGroup(Group);
 	}
 
@@ -436,6 +439,7 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 		TabManagerPtr->RegisterTabSpawner(FMemoryProfilerTabs::ModulesViewID, FOnSpawnTab::CreateRaw(this, &SMemoryProfilerWindow::SpawnTab_ModulesView))
 			.SetDisplayName(LOCTEXT("ModulesViewTabTitle", "Modules"))
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView"))
+			.SetTooltipText(LOCTEXT("TimingViewTabToolTip", "Opens the Modules panel."))
 			.SetGroup(Group);
 	}
 }

@@ -166,6 +166,8 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.HighlightEvents.ToolBar", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Visualizer", Icon20x20));
 	Set("Icons.ResetHighlight.ToolBar", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Reject", Icon20x20));
 
+	Set("Icons.TimeMarker", new IMAGE_BRUSH_SVG("TimeMarker", Icon16x16));
+
 	//////////////////////////////////////////////////
 
 	Set("Icons.FindFirst.ToolBar", new IMAGE_BRUSH_SVG("ControlsFirst", Icon20x20));
@@ -220,12 +222,12 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.AddMemTagGraphs", new CORE_IMAGE_BRUSH_SVG("Starship/Common/plus", Icon16x16));
 	Set("Icons.RemoveMemTagGraphs", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Delete", Icon16x16));
 
-	Set("Icons.TagSet.Systems", new CORE_IMAGE_BRUSH_SVG("Starship/Common/File", Icon16x16));
-	Set("Icons.TagSet.Assets", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/FileLined", Icon16x16));
-	Set("Icons.TagSet.AssetClasses", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon16x16));
+	Set("Icons.TagSet.Systems", new IMAGE_BRUSH_SVG("MemTagSet_Systems", Icon16x16));
+	Set("Icons.TagSet.Assets", new IMAGE_BRUSH_SVG("MemTagSet_Assets", Icon16x16));
+	Set("Icons.TagSet.AssetClasses", new IMAGE_BRUSH_SVG("MemTagSet_AssetClasses", Icon16x16));
 
-	Set("Icons.BudgetSettings", new CORE_IMAGE_BRUSH_SVG("Starship/Common/file-tree", Icon16x16));
-	Set("Icons.TimeMarkerSettings", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Timeline", Icon16x16));
+	Set("Icons.BudgetSettings", new IMAGE_BRUSH_SVG("BudgetSettings", Icon16x16));
+	Set("Icons.TimeMarkerSettings", new IMAGE_BRUSH_SVG("TimeMarkerSettings", Icon16x16));
 
 	//////////////////////////////////////////////////
 	// Tasks
@@ -279,12 +281,12 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.NetEvent.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
 
 	Set("Icons.MemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTags", Icon12x12));
-	Set("Icons.SystemMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTags", Icon12x12));
-	Set("Icons.AssetMemTag.TreeItem", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/FileLined", Icon12x12));
-	Set("Icons.ClassMemTag.TreeItem", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon12x12));
-	Set("Icons.UObject.TreeItem", new CORE_IMAGE_BRUSH_SVG("Starship/Common/File", Icon12x12));
+	Set("Icons.SystemMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTag_System_12", Icon12x12));
+	Set("Icons.AssetMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTag_Asset_12", Icon12x12));
+	Set("Icons.ClassMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTag_Class_12", Icon12x12));
+	Set("Icons.UObject.TreeItem", new IMAGE_BRUSH_SVG("UObject_12", Icon12x12));
 
-	Set("Icons.HasGraph.TreeItem", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Stop", FVector2D(8.0f, 12.0f)));
+	Set("Icons.HasGraph.TreeItem", new IMAGE_BRUSH_SVG("RoundedBullet", Icon12x12));
 
 	//////////////////////////////////////////////////
 	// Trace Control
