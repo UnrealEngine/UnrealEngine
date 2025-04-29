@@ -495,7 +495,8 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 				Section.AddMenuEntry(Commands.DownloadHighResTextures4k);
 				Section.AddMenuEntry(Commands.DownloadHighResTextures8k);
 				Section.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
-				Section.AddMenuEntry(Commands.CreateCombinedSkelMesh);
+				Section.AddMenuEntry(Commands.AutoRigFaceBlendShapes);
+				//Section.AddMenuEntry(Commands.CreateCombinedSkelMesh);
 				
 				// Add the data menu
 				{

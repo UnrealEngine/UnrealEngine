@@ -233,6 +233,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("Viewport.Icons.Hair"), new IMAGE_BRUSH(TEXT("UI/Viewport/ViewportHideHair"), Icon16));
 	Set(TEXT("Viewport.Icons.LOD"), new IMAGE_BRUSH(TEXT("UI/Viewport/ViewportLOD"), Icon16));
 	Set(TEXT("Viewport.Icons.Quality"), new IMAGE_BRUSH(TEXT("UI/Viewport/ViewportQuality"), Icon16));
+	Set(TEXT("Viewport.Icons.Keyboard"), new IMAGE_BRUSH_SVG(TEXT("UI/Icons/Keyboard"), Icon16));
 
 	Set(TEXT("Viewport.LightScenarios.Studio"), new IMAGE_BRUSH(TEXT("UI/Viewport/Studio/Studio"), Icon256));
 	Set(TEXT("Viewport.LightScenarios.Split"), new IMAGE_BRUSH(TEXT("UI/Viewport/Studio/Split"), Icon256));

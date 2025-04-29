@@ -978,6 +978,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	bool bAlwaysUseHairCards = false;
+
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	bool bShowViewportOverlays = true;
 };
 
 UENUM()

@@ -64,6 +64,32 @@ TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
 			RightSection.AddEntry(CreateCameraSelectionSubmenu());
 			RightSection.AddEntry(CreateLODSubmenu());
 			RightSection.AddEntry(CreateRenderingQualitySubmenu());
+			RightSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+				NAME_None,
+				FToolUIActionChoice(FUIAction(
+					FExecuteAction::CreateLambda([this]()
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							if (MetaHumanCharacter)
+							{
+								MetaHumanCharacter->ViewportSettings.bShowViewportOverlays = !MetaHumanCharacter->ViewportSettings.bShowViewportOverlays;
+							}
+						}),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateLambda([this]()
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							if (MetaHumanCharacter)
+							{
+								return MetaHumanCharacter->ViewportSettings.bShowViewportOverlays ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+							}
+							return ECheckBoxState::Unchecked;
+						})
+				)),
+				TAttribute<FText>{},
+				LOCTEXT("ViewportToolbarToggleViewport", "Toggle Viewport Overlay"),
+				FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Keyboard")
+				));
 		}
 	}
 

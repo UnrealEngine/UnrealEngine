@@ -370,7 +370,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 	{
 		const UMetaHumanCharacter* Character = WeakCharacter.Get();
 		const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-		if (Character && Subsystem)
+		if (Character && Subsystem && Character->ViewportSettings.bShowViewportOverlays)
 		{
 			const int32 X = 20;
 			const int32 Y = 20;
@@ -425,8 +425,8 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			
 			FDrawInfoOptions DrawInfoOptions;
 			DrawInfoOptions.bTitleLeft = true;
-			DrawInfoOptions.TopCenter.X = 100;
-			DrawInfoOptions.TopCenter.Y = 20;
+			DrawInfoOptions.TopCenter.X = 100 * InCanvas->GetDPIScale();
+			DrawInfoOptions.TopCenter.Y = 20 * InCanvas->GetDPIScale();
 			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status"), StatusInfos, DrawInfoOptions);
 		}
 
@@ -434,8 +434,8 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 		{
 			FDrawInfoOptions DrawInfoOptions;
 			DrawInfoOptions.bTitleLeft = false;
-			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X - 120;
-			DrawInfoOptions.TopCenter.Y = 20;
+			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale() - 120 * InCanvas->GetDPIScale();
+			DrawInfoOptions.TopCenter.Y = 20 * InCanvas->GetDPIScale();
 			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Shortcuts"), Shortcuts, DrawInfoOptions);
 		}
 	}
@@ -449,6 +449,51 @@ void FMetaHumanCharacterViewportClient::ClearShortcuts()
 void FMetaHumanCharacterViewportClient::SetShortcuts(const TArray<TPair<FText, FText>>& InShortcuts)
 {
 	Shortcuts = InShortcuts;
+}
+
+void FMetaHumanCharacterViewportClient::MouseMove(FViewport* InViewport, int32 X, int32 Y)
+{
+	FEditorViewportClient::MouseMove(InViewport, X, Y);
+	PreviousMousePosition.Reset();
+	NextMousePosition.Reset();
+}
+
+void FMetaHumanCharacterViewportClient::ProcessAccumulatedPointerInput(FViewport* InViewport)
+{
+	if (PreviousMousePosition.IsSet() && NextMousePosition.IsSet() && InViewport->KeyState(EKeys::LeftMouseButton) && InViewport->KeyState(EKeys::L) && InViewport->GetSizeXY().X > 0)
+	{
+		UMetaHumanCharacter* Character = WeakCharacter.Get();
+		const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		if (Character && Subsystem)
+		{
+			float LightRotation = Character->ViewportSettings.LightRotation;
+			int32 Delta = NextMousePosition.GetValue().X - PreviousMousePosition.GetValue().X;
+			if (Delta != 0)
+			{
+				LightRotation += float(Delta) / float(InViewport->GetSizeXY().X) * 360.0f;
+				if (LightRotation > 180.0f) LightRotation -= 360.0f;
+				Subsystem->UpdateLightRotation(Character, LightRotation);
+				Invalidate();
+			}
+		}
+	}
+	PreviousMousePosition = NextMousePosition;
+
+	FEditorViewportClient::ProcessAccumulatedPointerInput(InViewport);
+}
+void FMetaHumanCharacterViewportClient::CapturedMouseMove(FViewport* InViewport, int32 X, int32 Y)
+{
+	if (InViewport->KeyState(EKeys::LeftMouseButton) && InViewport->KeyState(EKeys::L) && InViewport->GetSizeXY().X > 0)
+	{
+		if (!PreviousMousePosition.IsSet()) PreviousMousePosition = FInt32Point(X, Y);
+		NextMousePosition = FInt32Point(X, Y);
+	}
+	else
+	{
+		PreviousMousePosition.Reset();
+		NextMousePosition.Reset();
+		FEditorViewportClient::CapturedMouseMove(InViewport, X, Y);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

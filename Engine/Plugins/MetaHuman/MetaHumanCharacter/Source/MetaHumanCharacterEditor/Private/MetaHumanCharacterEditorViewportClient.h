@@ -27,6 +27,9 @@ public:
 	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
 	virtual bool ShouldOrbitCamera() const override;
 	virtual void Draw(FViewport* InViewport, FCanvas* InCanvas) override;
+	virtual void MouseMove(FViewport* InViewport, int32 X, int32 Y) override;
+	virtual void CapturedMouseMove(FViewport* InViewport, int32 X, int32 Y) override;
+	virtual void ProcessAccumulatedPointerInput(FViewport* InViewport) override;
 	//~End FEditorViewportClientInterface
 
 	TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> WeakCharacterActor;
@@ -76,4 +79,8 @@ private:
 
 	/** Shortcuts */
 	TArray<TPair<FText, FText>> Shortcuts;
+
+	/** Previous mouse position */
+	TOptional<FInt32Point> PreviousMousePosition;
+	TOptional<FInt32Point> NextMousePosition;
 };
