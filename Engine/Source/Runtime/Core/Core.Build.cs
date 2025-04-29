@@ -42,7 +42,11 @@ public class Core : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"DerivedDataCache",
-				"TargetPlatform"
+				"TargetPlatform",
+
+				"Json",
+				"RSA"
+
 			}
 			);
 
@@ -289,6 +293,9 @@ public class Core : ModuleRules
 		PrivateDefinitions.Add("PLATFORM_COMPILER_OPTIMIZATION_PG_PROFILING=" + (Target.bPGOProfile ? "1" : "0"));
 
 		PrivateDefinitions.Add("UE_DEFINE_LEGACY_MATH_CONSTANT_MACRO_NAMES=0");
+
+		PrivateDependencyModuleNames.Add("AtomicQueue");
+		PrivateDependencyModuleNames.Add("AutoRTFM");
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
