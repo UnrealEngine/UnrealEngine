@@ -347,19 +347,7 @@ namespace SolveControlsTestData
 		{ "CTRL_expressions_tongueTwistLeft", 0 },
 		{ "CTRL_expressions_tongueTwistRight", 0 },
 		{ "CTRL_expressions_tongueUp", 0 },
-		{ "CTRL_expressions_tongueWide", 0.062844 },
-		{ "head_qw", 0 },
-		{ "head_qx", 0 },
-		{ "head_qy", 0 },
-		{ "head_qz", 0 },
-		{ "neck_01_qw", 0 },
-		{ "neck_01_qx", 0 },
-		{ "neck_01_qy", 0 },
-		{ "neck_01_qz", 0 },
-		{ "neck_02_qw", 0 },
-		{ "neck_02_qx", 0 },
-		{ "neck_02_qy", 0 },
-		{ "neck_02_qz", 0 }
+		{ "CTRL_expressions_tongueWide", 0.062844 }
 	};
 }
 
@@ -793,19 +781,7 @@ namespace MinControlsTestData
 		{ "CTRL_expressions_tongueTwistLeft", 0 },
 		{ "CTRL_expressions_tongueTwistRight", 1 },
 		{ "CTRL_expressions_tongueUp", 0 },
-		{ "CTRL_expressions_tongueWide", 0 },
-		{ "head_qw", 0 },
-		{ "head_qx", 0 },
-		{ "head_qy", 0 },
-		{ "head_qz", 0 },
-		{ "neck_01_qw", 0 },
-		{ "neck_01_qx", 0 },
-		{ "neck_01_qy", 0 },
-		{ "neck_01_qz", 0 },
-		{ "neck_02_qw", 0 },
-		{ "neck_02_qx", 0 },
-		{ "neck_02_qy", 0 },
-		{ "neck_02_qz", 0 }
+		{ "CTRL_expressions_tongueWide", 0 }
 	};
 }
 
@@ -1239,19 +1215,7 @@ namespace MaxControlsTestData
 		{ "CTRL_expressions_tongueTwistLeft", 1 },
 		{ "CTRL_expressions_tongueTwistRight", 0 },
 		{ "CTRL_expressions_tongueUp", 1 },
-		{ "CTRL_expressions_tongueWide", 1 },
-		{ "head_qw", 0 },
-		{ "head_qx", 0 },
-		{ "head_qy", 0 },
-		{ "head_qz", 0 },
-		{ "neck_01_qw", 0 },
-		{ "neck_01_qx", 0 },
-		{ "neck_01_qy", 0 },
-		{ "neck_01_qz", 0 },
-		{ "neck_02_qw", 0 },
-		{ "neck_02_qx", 0 },
-		{ "neck_02_qy", 0 },
-		{ "neck_02_qz", 0 }
+		{ "CTRL_expressions_tongueWide", 1 }
 	};
 }
 
@@ -1685,19 +1649,7 @@ namespace ControlsHalfTestData
 		{ "CTRL_expressions_tongueTwistLeft", 0.5 },
 		{ "CTRL_expressions_tongueTwistRight", 0 },
 		{ "CTRL_expressions_tongueUp", 0.5 },
-		{ "CTRL_expressions_tongueWide", 0.5 },
-		{ "head_qw", 0 },
-		{ "head_qx", 0 },
-		{ "head_qy", 0 },
-		{ "head_qz", 0 },
-		{ "neck_01_qw", 0 },
-		{ "neck_01_qx", 0 },
-		{ "neck_01_qy", 0 },
-		{ "neck_01_qz", 0 },
-		{ "neck_02_qw", 0 },
-		{ "neck_02_qx", 0 },
-		{ "neck_02_qy", 0 },
-		{ "neck_02_qz", 0 }
+		{ "CTRL_expressions_tongueWide", 0.5 }
 	};
 }
 #endif

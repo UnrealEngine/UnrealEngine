@@ -7,7 +7,7 @@
 namespace 
 {
 constexpr int32 NumGuiControls = 174;
-constexpr int32 NumRawControls = 263;
+constexpr int32 NumRawControls = 251;
 using GuiControlsArray = TArray<float, TFixedAllocator<NumGuiControls>>;
 using RawControlsArray = TArray<float, TFixedAllocator<NumRawControls>>;
 
@@ -449,19 +449,7 @@ const TArray<FString> DefaultRawControlNames = {
 	"CTRL_expressions_tonguePress",
 	"CTRL_expressions_tongueRoll",
 	"CTRL_expressions_tongueThick",
-	"CTRL_expressions_tongueThin",
-	"head_qw",
-	"head_qx",
-	"head_qy",
-	"head_qz",
-	"neck_01_qw",
-	"neck_01_qx",
-	"neck_01_qy",
-	"neck_01_qz",
-	"neck_02_qw",
-	"neck_02_qx",
-	"neck_02_qy",
-	"neck_02_qz"
+	"CTRL_expressions_tongueThin"
 };
 
 const TArray<GuiToRawControlInfo> GuiToRawMappings = {
