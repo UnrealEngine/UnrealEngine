@@ -4758,8 +4758,8 @@ TSharedRef<SWidget> FSequencer::OnCreateTransportSetPlaybackStart()
 		.IsFocusable(false)
 		[
 			SNew(SImage)
-			.ColorAndOpacity(FLinearColor::Green)
-			.Image(FAppStyle::Get().GetBrush("Sequencer.Transport.SetPlayStart"))
+				.ColorAndOpacity_Lambda([this]() { return Settings->GetPlaybackRangeStartColor(); })
+				.Image(FAppStyle::Get().GetBrush("Sequencer.Transport.SetPlayStart"))
 		];
 }
 
@@ -4809,7 +4809,7 @@ TSharedRef<SWidget> FSequencer::OnCreateTransportSetPlaybackEnd()
 		.IsFocusable(false)
 		[
 			SNew(SImage)
-			.ColorAndOpacity(FLinearColor::Red)
+			.ColorAndOpacity_Lambda([this]() { return Settings->GetPlaybackRangeEndColor(); })
 			.Image(FAppStyle::Get().GetBrush("Sequencer.Transport.SetPlayEnd"))
 		];
 }

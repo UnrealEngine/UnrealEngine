@@ -41,7 +41,7 @@ FSubSectionPainterResult FSubSectionPainterUtil::PaintSection(TSharedPtr<const I
 
 	const ESlateDrawEffect DrawEffects = InPainter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
-	PaintSectionBounds(SectionObject, *InnerSequence, InPainter, DrawEffects);
+	PaintSectionBounds(Sequencer, SectionObject, *InnerSequence, InPainter, DrawEffects);
 
 	UMovieScene* MovieScene = InnerSequence->GetMovieScene();
 	const int32 NumTracks = MovieScene->GetPossessableCount() + MovieScene->GetSpawnableCount() + MovieScene->GetTracks().Num();
@@ -122,7 +122,7 @@ FSubSectionPainterResult FSubSectionPainterUtil::PaintSection(TSharedPtr<const I
 	return FSSPR_Success;
 }
 
-void FSubSectionPainterUtil::PaintSectionBounds(const UMovieSceneSubSection& SectionObject, const UMovieSceneSequence& InnerSequence, FSequencerSectionPainter& InPainter, ESlateDrawEffect DrawEffects)
+void FSubSectionPainterUtil::PaintSectionBounds(TSharedPtr<const ISequencer> Sequencer, const UMovieSceneSubSection& SectionObject, const UMovieSceneSequence& InnerSequence, FSequencerSectionPainter& InPainter, ESlateDrawEffect DrawEffects)
 {
 	const uint8        GhostAlpha        = static_cast<uint8>(255 * InPainter.GhostAlpha);
 	const FFrameNumber SectionStartFrame = SectionObject.GetInclusiveStartFrame();
@@ -134,6 +134,10 @@ void FSubSectionPainterUtil::PaintSectionBounds(const UMovieSceneSubSection& Sec
 	const TRange<FFrameTime> SectionTimeRange = UE::MovieScene::ConvertToFrameTimeRange(SectionObject.GetRange());
 	const int32              SectionSize      = UE::MovieScene::DiscreteSize(SectionObject.GetRange());
 
+	int32 LayerId = InPainter.LayerId;
+	const int32 LineLayerIdOffset = 10; // Draw the boundary lines on a layer after the dimmed boxes
+	const int32 BoxLayerIdOffset = 5; // Draw the dimmed boxes on a layer before the boundary lines
+	InPainter.LayerId = LayerId + LineLayerIdOffset + BoxLayerIdOffset + 1;
 
 	TOptional<FFrameTime> FirstTime, LastTime;
 	auto PaintDashedLine = [&](FFrameTime InTime, FColor Tint, float LineNudge)
@@ -162,7 +166,7 @@ void FSubSectionPainterUtil::PaintSectionBounds(const UMovieSceneSubSection& Sec
 		constexpr float DashLengthPx = 3.f;
 		FSlateDrawElement::MakeDashedLines(
 			InPainter.DrawElements,
-			InPainter.LayerId++,
+			LayerId + LineLayerIdOffset,
 			InPainter.SectionGeometry.ToPaintGeometry(),
 			MoveTemp(NewVector),
 			DrawEffects,
@@ -171,8 +175,6 @@ void FSubSectionPainterUtil::PaintSectionBounds(const UMovieSceneSubSection& Sec
 			DashLengthPx
 		);
 	};
-
-
 
 	auto PaintLine = [&](FFrameTime InTime, FColor Tint, float LineNudge)
 	{
@@ -193,7 +195,7 @@ void FSubSectionPainterUtil::PaintSectionBounds(const UMovieSceneSubSection& Sec
 		// add green line for playback start
 		FSlateDrawElement::MakeBox(
 			InPainter.DrawElements,
-			InPainter.LayerId++,
+			LayerId + LineLayerIdOffset,
 			InPainter.SectionGeometry.ToPaintGeometry(
 				FVector2f(1.0f, InPainter.SectionGeometry.Size.Y),
 				FSlateLayoutTransform(FVector2f(Offset, 0.f))
@@ -205,31 +207,33 @@ void FSubSectionPainterUtil::PaintSectionBounds(const UMovieSceneSubSection& Sec
 	};
 
 
-	FColor GreenTint(32, 128, 32, GhostAlpha);	// 120, 75, 50 (HSV)
-	FColor RedTint(128, 32, 32, GhostAlpha);	// 0,   75, 50 (HSV)
+	FLinearColor PlaybackRangeStartColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeStartColor();
+	FLinearColor PlaybackRangeEndColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeEndColor();
+
+	FColor RedTint(192, 48, 48, GhostAlpha);	// 0,   75, 75 (HSV)
 	FLinearColor SectionTint = InPainter.GetSectionColor().LinearRGBToHSV();
 	SectionTint.B *= 0.1f;
 	SectionTint = SectionTint.HSVToLinearRGB();
 
-	auto PaintBoundary = [PaintDashedLine, SectionTint](FFrameTime Time)
+	auto PaintBoundary = [PaintDashedLine, SectionTint, LayerId](FFrameTime Time)
 	{
 		PaintDashedLine(Time, SectionTint.ToFColor(true), 0.f);
 		return true;
 	};
 
-	if (!OuterToInnerTransform.ExtractBoundariesWithinRange(SectionStartFrame, SectionStartFrame+SectionSize, PaintBoundary))
+	if (!OuterToInnerTransform.ExtractBoundariesWithinRange(SectionStartFrame, SectionStartFrame + SectionSize, PaintBoundary))
 	{
 		// Just use the playback range
 		TOptional<FFrameTime> StartBound = InnerToOuterTransform.TryTransformTime(MovieScene->GetPlaybackRange().GetLowerBoundValue());
-		TOptional<FFrameTime> EndBound   = InnerToOuterTransform.TryTransformTime(MovieScene->GetPlaybackRange().GetUpperBoundValue());
+		TOptional<FFrameTime> EndBound = InnerToOuterTransform.TryTransformTime(MovieScene->GetPlaybackRange().GetUpperBoundValue());
 
 		if (StartBound)
 		{
-			PaintLine(StartBound.GetValue(), GreenTint, 0.f);
+			PaintLine(StartBound.GetValue(), PlaybackRangeStartColor.CopyWithNewOpacity(GhostAlpha).ToFColor(true), 0.f);
 		}
 		if (EndBound)
 		{
-			PaintLine(EndBound.GetValue(), RedTint, 1.f);
+			PaintLine(EndBound.GetValue(), PlaybackRangeEndColor.CopyWithNewOpacity(GhostAlpha).ToFColor(true), 1.f);
 		}
 	}
 
@@ -250,7 +254,7 @@ void FSubSectionPainterUtil::PaintSectionBounds(const UMovieSceneSubSection& Sec
 
 			FSlateDrawElement::MakeBox(
 				InPainter.DrawElements,
-				InPainter.LayerId++,
+				LayerId + BoxLayerIdOffset,
 				InPainter.SectionGeometry.ToPaintGeometry(
 					FVector2f(InPainter.SectionGeometry.Size.X * WidthFactor-1, InPainter.SectionGeometry.Size.Y),
 					FSlateLayoutTransform()
@@ -280,7 +284,7 @@ void FSubSectionPainterUtil::PaintSectionBounds(const UMovieSceneSubSection& Sec
 
 			FSlateDrawElement::MakeBox(
 				InPainter.DrawElements,
-				InPainter.LayerId++,
+				LayerId + BoxLayerIdOffset,
 				InPainter.SectionGeometry.ToPaintGeometry(
 					FVector2f(InPainter.SectionGeometry.Size.X * WidthFactor-1, InPainter.SectionGeometry.Size.Y),
 					FSlateLayoutTransform(FVector2f(Offset, 0.f))

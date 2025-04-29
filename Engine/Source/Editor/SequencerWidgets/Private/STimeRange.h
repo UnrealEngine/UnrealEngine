@@ -14,7 +14,11 @@ class STimeRange : public ITimeSlider
 {
 public:
 	SLATE_BEGIN_ARGS(STimeRange)
-		: _ShowWorkingRange(true), _ShowViewRange(false), _ShowPlaybackRange(true)
+		: _ShowWorkingRange(true)
+		, _ShowViewRange(false)
+		, _ShowPlaybackRange(true)
+		, _PlaybackRangeStartColor(FLinearColor::Red)
+		, _PlaybackRangeEndColor(FLinearColor::Green)
 	{}
 		/** Whether to show the working range */
 		SLATE_ATTRIBUTE( TSharedPtr<INumericTypeInterface<double>>, NumericTypeInterface )
@@ -30,6 +34,10 @@ public:
 		SLATE_ARGUMENT( bool, EnableViewRange )
 		/** Whether to enable the playback range */
 		SLATE_ARGUMENT( bool, EnablePlaybackRange )
+		/** The color of the playback start indicator */
+		SLATE_ARGUMENT( FLinearColor, PlaybackRangeStartColor )
+		/** The color of the playback end indicator */
+		SLATE_ARGUMENT( FLinearColor, PlaybackRangeEndColor )
 		/* Content to display inside the time range */
 		SLATE_DEFAULT_SLOT( FArguments, CenterContent )
 	SLATE_END_ARGS()
@@ -79,4 +87,7 @@ protected:
 
 private:
 	TSharedPtr<ITimeSliderController> TimeSliderController;
+
+	FLinearColor PlaybackRangeStartColor;
+	FLinearColor PlaybackRangeEndColor;
 };

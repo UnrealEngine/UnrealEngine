@@ -57,6 +57,8 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	KeyAreaHeightWithCurves = SequencerLayoutConstants::KeyAreaHeight;
 	bDeleteKeysWhenTrimming = true;
 	bDisableSectionsAfterBaking = true;
+	PlaybackRangeStartColor = FLinearColor(0.1f, 0.5f, 0.1f, 1.0f);
+	PlaybackRangeEndColor = FLinearColor(0.5f, 0.01f, 0.01f, 1.0f);
 	MarkedFrameColor = FLinearColor(0.f, 1.f, 1.f, 0.4f);
 	bCleanPlaybackMode = true;
 	bActivateRealtimeViewports = true;
@@ -852,6 +854,34 @@ void USequencerSettings::SetDisableSectionsAfterBaking(bool bInDisableSectionsAf
 	if (bDisableSectionsAfterBaking != bInDisableSectionsAfterBaking)
 	{
 		bDisableSectionsAfterBaking = bInDisableSectionsAfterBaking;
+		SaveConfig();
+	}
+}
+
+FLinearColor USequencerSettings::GetPlaybackRangeStartColor() const
+{
+	return PlaybackRangeStartColor;
+}
+
+void USequencerSettings::SetPlaybackRangeStartColor(const FLinearColor& InPlaybackRangeStartColor)
+{
+	if (PlaybackRangeStartColor != InPlaybackRangeStartColor)
+	{
+		PlaybackRangeStartColor = InPlaybackRangeStartColor;
+		SaveConfig();
+	}
+}
+
+FLinearColor USequencerSettings::GetPlaybackRangeEndColor() const
+{
+	return PlaybackRangeEndColor;
+}
+
+void USequencerSettings::SetPlaybackRangeEndColor(const FLinearColor& InPlaybackRangeEndColor)
+{
+	if (PlaybackRangeEndColor != InPlaybackRangeEndColor)
+	{
+		PlaybackRangeEndColor = InPlaybackRangeEndColor;
 		SaveConfig();
 	}
 }

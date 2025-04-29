@@ -38,6 +38,8 @@ template <typename NumericType> struct INumericTypeInterface;
 void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITimeSliderController> InTimeSliderController )
 {
 	TimeSliderController = InTimeSliderController;
+	PlaybackRangeStartColor = InArgs._PlaybackRangeStartColor;
+	PlaybackRangeEndColor = InArgs._PlaybackRangeEndColor;
 
 	TSharedRef<SWidget> WorkingRangeStart = SNullWidget::NullWidget, WorkingRangeEnd = SNullWidget::NullWidget;
 	if (InArgs._ShowWorkingRange)
@@ -169,7 +171,7 @@ void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITi
 				SNew(SBorder)
 				.Padding(0.f)
 				.BorderImage(nullptr)
-				.ForegroundColor(FLinearColor::Green)
+				.ForegroundColor(PlaybackRangeStartColor)
 				[
 					PlaybackRangeStart
 				]
@@ -225,7 +227,7 @@ void STimeRange::Construct( const STimeRange::FArguments& InArgs, TSharedRef<ITi
 				SNew(SBorder)
 				.Padding(0.f)
 				.BorderImage(nullptr)
-				.ForegroundColor(FLinearColor::Red)
+				.ForegroundColor(PlaybackRangeEndColor)
 				[
 					PlaybackRangeEnd
 				]

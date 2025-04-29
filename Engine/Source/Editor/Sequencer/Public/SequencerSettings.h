@@ -404,6 +404,16 @@ public:
 	/** Set whether to disable sections when baking, as opposed to deleting */
 	void SetDisableSectionsAfterBaking(bool bInDisableSectionsAfterBaking);
 
+	/** Set the playback range start color */
+	FLinearColor GetPlaybackRangeStartColor() const;
+	/** Set the playback range start color */
+	void SetPlaybackRangeStartColor(const FLinearColor& InColor);
+
+	/** Set the playback range end color */
+	FLinearColor GetPlaybackRangeEndColor() const;
+	/** Set the playback range end color */
+	void SetPlaybackRangeEndColor(const FLinearColor& InColor);
+
 	/** @return the default marked frame color */
 	FLinearColor GetMarkedFrameColor() const;
 	/** Set the default marked frame color */
@@ -771,6 +781,14 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = Timeline)
 	bool bDisableSectionsAfterBaking;
 	
+	/** PLayback range start color */
+	UPROPERTY(config, EditAnywhere, Category = Timeline)
+	FLinearColor PlaybackRangeStartColor;
+
+	/** PLayback range end color */
+	UPROPERTY(config, EditAnywhere, Category = Timeline)
+	FLinearColor PlaybackRangeEndColor;
+
 	/** Default marked frame color */
 	UPROPERTY(config, EditAnywhere, Category = Timeline)
 	FLinearColor MarkedFrameColor;

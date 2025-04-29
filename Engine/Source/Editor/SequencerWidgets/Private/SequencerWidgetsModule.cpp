@@ -54,6 +54,8 @@ public:
 		.EnableWorkingRange(!!(InArgs.EnableRanges & EShowRange::WorkingRange))
 		.EnableViewRange(!!(InArgs.EnableRanges & EShowRange::ViewRange))
 		.EnablePlaybackRange(!!(InArgs.EnableRanges & EShowRange::PlaybackRange))
+		.PlaybackRangeStartColor(InArgs.PlaybackRangeStartColor)
+		.PlaybackRangeEndColor(InArgs.PlaybackRangeEndColor)
 		[
 			Content
 		];

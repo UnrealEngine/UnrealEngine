@@ -29,13 +29,17 @@ struct FTimeRangeArgs
 		EShowRange InShowRanges,
 		TSharedRef<ITimeSliderController> InController,
 		TAttribute<EVisibility> InVisibilityDelegate,
-		TAttribute<TSharedPtr<INumericTypeInterface<double>>> InNumericTypeInterface
-		)
+		TAttribute<TSharedPtr<INumericTypeInterface<double>>> InNumericTypeInterface,
+		FLinearColor InPlaybackRangeStartColor = FLinearColor::Green,
+		FLinearColor InPlaybackRangeEndColor = FLinearColor::Red
+	)
 		: ShowRanges(InShowRanges)
 		, EnableRanges(InShowRanges)
 		, Controller(InController)
 		, VisibilityDelegate(InVisibilityDelegate)
 		, NumericTypeInterface(InNumericTypeInterface)
+		, PlaybackRangeStartColor(InPlaybackRangeStartColor)
+		, PlaybackRangeEndColor(InPlaybackRangeEndColor)
 	{
 	}
 
@@ -44,13 +48,17 @@ struct FTimeRangeArgs
 		EShowRange InEnableRanges,
 		TSharedRef<ITimeSliderController> InController,
 		TAttribute<EVisibility> InVisibilityDelegate,
-		TAttribute<TSharedPtr<INumericTypeInterface<double>>> InNumericTypeInterface
+		TAttribute<TSharedPtr<INumericTypeInterface<double>>> InNumericTypeInterface,
+		FLinearColor InPlaybackRangeStartColor = FLinearColor::Green,
+		FLinearColor InPlaybackRangeEndColor = FLinearColor::Red
 		)
 		: ShowRanges(InShowRanges)
 		, EnableRanges(InEnableRanges)
 		, Controller(InController)
 		, VisibilityDelegate(InVisibilityDelegate)
 		, NumericTypeInterface(InNumericTypeInterface)
+		, PlaybackRangeStartColor(InPlaybackRangeStartColor)
+		, PlaybackRangeEndColor(InPlaybackRangeEndColor)
 	{
 	}
 
@@ -64,6 +72,10 @@ struct FTimeRangeArgs
 	TAttribute<EVisibility> VisibilityDelegate;
 	/** Numeric type interface to use for frame<->time conversion */
 	TAttribute<TSharedPtr<INumericTypeInterface<double>>> NumericTypeInterface;
+	/** Playback range start color */
+	FLinearColor PlaybackRangeStartColor = FLinearColor::Green;
+	/** Playback range end color */
+	FLinearColor PlaybackRangeEndColor = FLinearColor::Red;
 };
 
 /**

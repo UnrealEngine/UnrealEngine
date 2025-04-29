@@ -345,8 +345,8 @@ int32 SCinematicTransportRange::OnPaint(const FPaintArgs& Args, const FGeometry&
 			LayerId+1,
 			AllottedGeometry.ToPaintGeometry(FVector2f(BrushWidth, TrackHeight), FSlateLayoutTransform(FVector2f(AllottedGeometry.GetLocalSize().X*PlaybackStartLerp, TrackOffsetY))),
 			FLevelSequenceEditorStyle::Get()->GetBrush("LevelSequenceEditor.CinematicViewportRangeStart"),
-			DrawEffects,
-			FColor(32, 128, 32)	// 120, 75, 50 (HSV)
+			DrawEffects, 
+			Sequencer->GetSequencerSettings()->GetPlaybackRangeStartColor().ToFColor(true)
 		);
 
 		FSlateDrawElement::MakeBox(
@@ -355,7 +355,7 @@ int32 SCinematicTransportRange::OnPaint(const FPaintArgs& Args, const FGeometry&
 			AllottedGeometry.ToPaintGeometry(FVector2f(BrushWidth, TrackHeight), FSlateLayoutTransform(FVector2f(AllottedGeometry.GetLocalSize().X*PlaybackEndLerp - BrushWidth, TrackOffsetY))),
 			FLevelSequenceEditorStyle::Get()->GetBrush("LevelSequenceEditor.CinematicViewportRangeEnd"),
 			DrawEffects,
-			FColor(128, 32, 32)	// 0, 75, 50 (HSV)
+			Sequencer->GetSequencerSettings()->GetPlaybackRangeEndColor().ToFColor(true)
 		);
 	}
 
