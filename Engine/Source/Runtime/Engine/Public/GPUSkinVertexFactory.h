@@ -290,8 +290,7 @@ public:
 		uint32 CurrentBuffer = 0;
 		uint32 PreviousRevisionNumber = 0;
 		uint32 CurrentRevisionNumber = 0;
-		
-		static TConsoleVariableData<int32>* MaxBonesVar;
+
 		static uint32 MaxGPUSkinBones;
 
 		bool GetPreviousForRead(bool bPrevious) const
