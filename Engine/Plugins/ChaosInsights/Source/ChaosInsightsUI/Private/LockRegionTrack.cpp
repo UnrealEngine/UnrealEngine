@@ -95,7 +95,7 @@ namespace ChaosInsights
 			return true;
 		}
 
-		return Session.GetName().IsEqual(TimingView->GetName());
+		return &Session == TimingView;
 	}
 
 	INSIGHTS_IMPLEMENT_RTTI(FLockRegionsTrack);
