@@ -45,7 +45,7 @@ bool UBlueprintMapLibrary::GenericMap_Find(const void* TargetMap, const FMapProp
 			}
 			else
 			{
-				MapProperty->ValueProp->ClearValue(OutValuePtr);
+				MapProperty->ValueProp->InitializeValue(OutValuePtr);
 			}
 		}
 		return FoundValuePtr != nullptr;
