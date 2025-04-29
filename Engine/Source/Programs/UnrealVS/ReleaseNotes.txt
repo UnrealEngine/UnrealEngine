@@ -1,3 +1,8 @@
+1.84.9.0
+* Display errors during test discovery in the Tests output log.
+* Don't run AutoSDK when executing tests from the Test Explorer.
+* Fix hang when debugging multiple tests from the Test Explorer.
+
 1.84.8.4
 * Fix a potential crash in the UbaVisualizer on start up
 
