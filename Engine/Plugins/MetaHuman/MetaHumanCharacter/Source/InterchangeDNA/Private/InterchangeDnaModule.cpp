@@ -92,6 +92,7 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 				PipeAsset->CommonMeshesProperties->bRecomputeNormals = false;
 
 				PipeAsset->MeshPipeline->bCreatePhysicsAsset = false;
+				PipeAsset->MeshPipeline->MorphThresholdPosition = 0.00001f; // Default theshold for morph target deltas in Interchange mesh pipeline is 0.015 which is too low for DNA blend shapes.
 
 				// TODO: For now we recognize Face and Body DNAs so we need to add a way to determine what DNA we are importing.
 				USkeleton* PluginSkeleton = nullptr;
