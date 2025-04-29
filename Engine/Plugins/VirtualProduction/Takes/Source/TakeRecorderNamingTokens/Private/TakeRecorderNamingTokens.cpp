@@ -113,7 +113,7 @@ void UTakeRecorderNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 					FString AssetName = Sequence->GetName();
 					
 					const UTakePreset* TransientPreset = Subsystem->GetTransientPreset();
-					if (TransientPreset && Sequence == TransientPreset->GetLevelSequence() && TakeMetaData)
+					if (TransientPreset && Sequence == TransientPreset->GetLevelSequence() && TakeMetaData.IsValid())
 					{
 						// Working with the transient preset... try to generate the most correct takeName.
 						// Depending on when this is read, it may not match the actual takeName (Sequencer asset's name)
@@ -154,7 +154,7 @@ void UTakeRecorderNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 		TEXT("actor"),
 		LOCTEXT("TokenActor", "Actor"),
 		FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([this]{
-			if (Context && Context->Actor)
+			if (Context && Context->Actor.IsValid())
 			{
 				return FText::FromString(Context->Actor->GetActorLabel());
 			}
@@ -191,7 +191,7 @@ void UTakeRecorderNamingTokens::OnPreEvaluate_Implementation(const FNamingTokens
 
 	// Use either provided take meta-data (manually evaluated from take recorder), or locate the most recent (global operation)
 	TakeMetaData = (Context && Context->TakeMetaData != nullptr) ?
-		Context->TakeMetaData : TObjectPtr<UTakeMetaData>(UTakeMetaData::GetMostRecentMetaData());
+		Context->TakeMetaData : TWeakObjectPtr<UTakeMetaData>(UTakeMetaData::GetMostRecentMetaData());
 	if (TakeMetaData == nullptr)
 	{
 		// Create metadata which computes its data from available information.
@@ -230,7 +230,7 @@ void UTakeRecorderNamingTokens::OnPostEvaluate_Implementation()
 
 FDateTime UTakeRecorderNamingTokens::GetCurrentDateTime_Implementation() const
 {
-	const FDateTime TakeTimestamp = TakeMetaData ? TakeMetaData->GetTimestamp() : FDateTime(0);
+	const FDateTime TakeTimestamp = TakeMetaData.IsValid() ? TakeMetaData->GetTimestamp() : FDateTime(0);
 	return TakeTimestamp == FDateTime(0) ? Super::GetCurrentDateTime_Implementation() : TakeTimestamp;
 }
 

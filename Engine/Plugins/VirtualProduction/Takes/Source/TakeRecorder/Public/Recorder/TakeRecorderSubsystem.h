@@ -380,6 +380,9 @@ private:
 	
 	/** Handles the UTakePresetSettings::RecordTargetClass changing: Recreates the transient level sequence if recording a transaction. */
 	void OnTakePresetSettingsChanged();
+
+	/** Callback when the engine is attempting to force delete objects. */
+	void OnPreForceDeleteObjects(const TArray<UObject*>& InObjects);
 	
 private:
 	/** Last data used for initialization. */
@@ -403,7 +406,7 @@ private:
 
 	/** The last recorded level sequence. */
 	UPROPERTY()
-	TObjectPtr<ULevelSequence> LastRecordedLevelSequence;
+	TWeakObjectPtr<ULevelSequence> LastRecordedLevelSequence;
 
 	/** Take meta-data cached from the level sequence if it exists. */
 	UPROPERTY()
@@ -442,6 +445,7 @@ private:
 	
 	FDelegateHandle OnAssetRegistryFilesLoadedHandle;
 	FDelegateHandle OnRecordingInitializedHandle, OnRecordingStoppedHandle, OnRecordingFinishedHandle, OnRecordingCancelledHandle;
+	FDelegateHandle OnPreForceDeleteObjectsHandle;
 	
 	/** Whether we should auto apply the next available take number when asset discovery has finished or not */
 	bool bAutoApplyTakeNumber;

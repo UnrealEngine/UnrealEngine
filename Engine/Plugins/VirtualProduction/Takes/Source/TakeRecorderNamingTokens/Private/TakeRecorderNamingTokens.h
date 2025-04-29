@@ -32,7 +32,7 @@ protected:
 private:
 	/** Cached metadata for this run. */
 	UPROPERTY(Transient)
-	TObjectPtr<const UTakeMetaData> TakeMetaData;
+	TWeakObjectPtr<const UTakeMetaData> TakeMetaData;
 
 	/** Cached context for this run. This isn't available globally and requires a context passed to it. */
 	UPROPERTY(Transient)

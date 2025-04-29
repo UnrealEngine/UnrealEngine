@@ -23,11 +23,11 @@ class UTakeRecorderNamingTokensContext : public UObject
 public:
 	/** MetaData specifically for this context. Setting this prevents having to perform a global lookup. */
 	UPROPERTY(Transient)
-	TObjectPtr<const UTakeMetaData> TakeMetaData;
+	TWeakObjectPtr<const UTakeMetaData> TakeMetaData;
 	
 	/** The specific actor for this context. @todo NamingTokens - Determine if we should be retrieving the {actor} a different way. */
 	UPROPERTY(Transient)
-	TObjectPtr<const AActor> Actor;
+	TWeakObjectPtr<const AActor> Actor;
 	
 	/** The audio device channel for this context. @todo NamingTokens - Determine if we should be retrieving the {channel} a different way. */
 	UPROPERTY(Transient)

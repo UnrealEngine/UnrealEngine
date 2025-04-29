@@ -62,6 +62,11 @@ void UTakeRecorderSubsystem::Deinitialize()
 
 	UTakeMetaData::OnTakeSlateChanged().RemoveAll(this);
 	UTakeMetaData::OnTakeNumberChanged().RemoveAll(this);
+
+	UTakePresetSettings::Get()->OnSettingsChanged().RemoveAll(this);
+	
+	FEditorDelegates::OnPreForceDeleteObjects.Remove(OnPreForceDeleteObjectsHandle);
+	OnPreForceDeleteObjectsHandle.Reset();
 	
 	if (const FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 	{
@@ -248,9 +253,9 @@ bool UTakeRecorderSubsystem::CanReviewLastRecording() const
 
 bool UTakeRecorderSubsystem::ReviewLastRecording()
 {
-	if (LastRecordedLevelSequence)
+	if (LastRecordedLevelSequence.IsValid())
 	{
-		SuppliedLevelSequence = LastRecordedLevelSequence;
+		SuppliedLevelSequence = LastRecordedLevelSequence.Get();
 		LastRecordedLevelSequence = nullptr;
 		return true;
 	}
@@ -782,7 +787,7 @@ ULevelSequence* UTakeRecorderSubsystem::GetRecordIntoLevelSequence() const
 
 ULevelSequence* UTakeRecorderSubsystem::GetLastRecordedLevelSequence() const
 {
-	return LastRecordedLevelSequence;
+	return LastRecordedLevelSequence.Get();
 }
 
 UTakePreset* UTakeRecorderSubsystem::GetTransientPreset() const
@@ -903,6 +908,13 @@ void UTakeRecorderSubsystem::CacheMetaData()
 	if (NewMetaDataThisTick != TakeMetaData)
 	{
 		TakeMetaData = NewMetaDataThisTick;
+
+		if (!OnPreForceDeleteObjectsHandle.IsValid())
+		{
+			// Since this is a strong reference, we need to be able to clear it if the user is attempting to remove it, but let's not always
+			// hook this event since the subsystem won't be active for general UE operation.
+			OnPreForceDeleteObjectsHandle = FEditorDelegates::OnPreForceDeleteObjects.AddUObject(this, &UTakeRecorderSubsystem::OnPreForceDeleteObjects);
+		}
 	}
 
 	//Set MovieScene Display Rate to the Preset Frame Rate.
@@ -969,6 +981,12 @@ void UTakeRecorderSubsystem::OnAssetRegistryFilesLoaded()
 
 void UTakeRecorderSubsystem::OnRecordingInitialized(UTakeRecorder* Recorder)
 {
+	if (!bHasTargetSequenceBeenSet)
+	{
+		// Not initialized, take recorder triggered outside of the subsystem.
+		SetTargetSequence();
+	}
+	
 	// This needs to be stored with a strong ptr before our panels refresh, otherwise the weak sequencer ref will be lost during initialize.
 	RecordingLevelSequence = Recorder->GetSequence();
 	// Recache the meta-data here since we know that the sequence has probably changed as a result of the recording being started
@@ -1016,7 +1034,7 @@ void UTakeRecorderSubsystem::OnRecordingFinished(UTakeRecorder* Recorder)
 	Recorder->OnRecordingFinished().Remove(OnRecordingFinishedHandle);
 
 	GetOnRecordingFinishedEvent().Broadcast(Recorder);
-	TakeRecorderFinished.Broadcast(LastRecordedLevelSequence);
+	TakeRecorderFinished.Broadcast(LastRecordedLevelSequence.Get());
 }
 
 void UTakeRecorderSubsystem::OnRecordingCancelled(UTakeRecorder* Recorder)
@@ -1109,6 +1127,30 @@ void UTakeRecorderSubsystem::OnTakePresetSettingsChanged()
 	if (!GIsTransacting)
 	{
 		ClearPendingTake();
+	}
+}
+
+void UTakeRecorderSubsystem::OnPreForceDeleteObjects(const TArray<UObject*>& InObjects)
+{
+	// Take meta data is cached as a strong reference, but can prevent us from deleting owning level sequences.
+	// We need to keep a strong reference to it for Take Recorder functionality, especially in the panel, and it should persist
+	// even with the panel closed. Listening for a force delete allows us to safely clear the reference.
+	const ULevelSequence* LevelSequence = GetLevelSequence();
+	if (!LevelSequence && LastRecordedLevelSequence.IsValid())
+	{
+		LevelSequence = LastRecordedLevelSequence.Get();
+	}
+	if (LevelSequence && TakeMetaData && InObjects.Contains(LevelSequence)
+		&& LevelSequence->FindMetaData<UTakeMetaData>() == TakeMetaData)
+	{
+		if (IsRecording())
+		{
+			// Need to cancel or we will be in a bad state. TakeRecorder will tick but be without a level sequence.
+			CancelRecording(false);
+		}
+		TakeMetaData = nullptr;
+		FEditorDelegates::OnPreForceDeleteObjects.Remove(OnPreForceDeleteObjectsHandle);
+		OnPreForceDeleteObjectsHandle.Reset();
 	}
 }
 
