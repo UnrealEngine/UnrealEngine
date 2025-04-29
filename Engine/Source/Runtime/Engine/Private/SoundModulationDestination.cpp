@@ -137,7 +137,18 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Modulation Parameter %s not found while Initializing Modulation Destination. Using default parameter instead."), *InParameterName.ToString());
+			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+			{
+				if (const FAudioDevice* AudioDevice = AudioDeviceManager->GetAudioDeviceRaw(InDeviceId))
+				{
+					if (AudioDevice->IsModulationPluginEnabled())
+					{
+						// Even with Modulation enabled, we could not find the parameter, so likely user error
+						UE_LOG(LogAudio, Warning, TEXT("Modulation Parameter %s not found while Initializing Modulation Destination. Using default parameter instead."), *InParameterName.ToString());
+					}
+				}
+			}
+			
 			DestinationData->Parameter = Audio::GetDefaultModulationParameter();
 		}
 
