@@ -59,6 +59,7 @@ namespace uba
 
 		void SetForceFullMaintenance();
 
+		void PrintStatusLine(const tchar* additionalInfo);
 		bool RunMaintenance(bool force, bool allowSave, const Function<bool()>& shouldExit);
 
 		bool ShouldShutdown();
@@ -112,7 +113,8 @@ namespace uba
 
 		UnorderedSet<CasKey> m_trackedDeletes;
 
-		Atomic<bool> m_shutdownRequested = false;
+		Atomic<bool> m_shutdownRequested;
+		Atomic<u64> m_totalEntryCount;
 
 		u64 m_maintenanceReserveSize = 0;
 		u64 m_bucketCasTableMaxSize = 0;
@@ -128,6 +130,8 @@ namespace uba
 
 		bool m_shouldWipe = false;
 		bool m_forceAllSteps = false;
+
+		StringKey m_statusLineKey;
 
 		CacheServer(const CacheServer&) = delete;
 		CacheServer& operator=(const CacheServer&) = delete;

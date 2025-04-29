@@ -358,8 +358,9 @@ namespace uba
 			UBA_ASSERT(insres.second);
 			auto& cacheEntries = insres.first->second;
 			cacheEntries.ReadFromDisk(logger, reader, databaseVersion, storage, m_casKeyTable);
-			outStats.totalCacheEntryCount += cacheEntries.entries.size();
+			totalEntryCount += cacheEntries.entries.size();
 		}
+		outStats.totalCacheEntryCount += totalEntryCount;
 		return true;
 	}
 
@@ -599,6 +600,37 @@ namespace uba
 	void CacheServer::SetForceFullMaintenance()
 	{
 		m_forceAllSteps = true;
+	}
+
+	void CacheServer::PrintStatusLine(const tchar* additionalInfo)
+	{
+		SCOPED_READ_LOCK(m_storage.m_casLookupLock, lookupLock);
+		u64 totalCasCount = m_storage.m_casLookup.size();
+		lookupLock.Leave();
+
+		SCOPED_FUTEX(m_storage.m_accessLock, accessLock);
+		u64 totalCasSize = m_storage.m_casTotalBytes;
+		accessLock.Leave();
+
+		SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
+		u64 bucketCount = m_buckets.size();
+		u32 maxPathTable = 0;
+		u32 maxKeyTable = 0;
+		for (auto& kv : m_buckets)
+		{
+			maxPathTable = Max(maxPathTable, kv.second.m_pathTable.GetSize());
+			maxKeyTable = Max(maxKeyTable, kv.second.m_casKeyTable.GetSize());
+		}
+		bucketsLock.Leave();
+
+		StringBuffer<> text;
+		text.Appendf(TC("CasFiles: %s (%s) Buckets: %llu Entries: %s MaxPathTable: %s MaxKeyTable: %s%s"), CountToText(totalCasCount).str, BytesToText(totalCasSize).str, bucketCount, CountToText(m_totalEntryCount).str, BytesToText(maxPathTable).str, BytesToText(maxKeyTable).str, additionalInfo);
+
+		StringKey statusLineKey = ToStringKeyNoCheck(text.data, text.count);
+		if (statusLineKey == m_statusLineKey)
+			return;
+		m_statusLineKey = statusLineKey;
+		m_logger.Log(LogEntryType_Info, text);
 	}
 
 	bool CacheServer::RunMaintenance(bool force, bool allowSave, const Function<bool()>& shouldExit)
@@ -1366,6 +1398,7 @@ namespace uba
 			saveDbEvent.IsSet();
 		}
 
+		m_totalEntryCount = totalEntryCount.load();
 		u64 oldestTime = oldest ? GetFileTimeAsTime(now - (m_creationTime + oldest)) : 0;
 		u64 longestUnused = oldestUsedTime ? GetFileTimeAsTime(now - (m_creationTime + oldestUsedTime)) : 0;
 		u64 duration = GetTime() - startTime;
@@ -1788,6 +1821,7 @@ namespace uba
 		if (hasAllContent)
 		{
 			cacheEntries.entries.emplace_front(std::move(newEntry));
+			++m_totalEntryCount;
 		}
 		else
 		{
@@ -1839,6 +1873,7 @@ namespace uba
 				return true;
 
 		cacheEntries.entries.emplace_front(std::move(entry));
+		++m_totalEntryCount;
 		return true;
 	}
 

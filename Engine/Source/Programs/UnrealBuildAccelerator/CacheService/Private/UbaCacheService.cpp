@@ -27,6 +27,7 @@ namespace uba
 	const tchar*	Version = GetVersionString();
 	u32				DefaultCapacityGb = 500;
 	u32				DefaultExpiration = 3*24*60*60;
+	u32				DefaultReportIntervalSeconds = 5*60; // Five minutes
 	const tchar*	DefaultRootDir = []() {
 		static tchar buf[256];
 		if (IsWindows)
@@ -61,6 +62,7 @@ namespace uba
 		logger.Info(TC("  -crash                  Force a crash (for testing)"));
 		logger.Info(TC("  -nosignalhandler        Will not hook up signal handler"));
 		logger.Info(TC("  -maxworkers=<number>    Max number of workers used by cache server. Defaults to \"%u\""), DefaultWorkerCount);
+		logger.Info(TC("  -reportinterval=<sec>   How often the service should report status. Defaults to \"%s\""), TimeToText(MsToTime(DefaultReportIntervalSeconds*1000)).str);
 #if PLATFORM_LINUX
 		logger.Info(TC("  -fork                   Will handle segfaults and restart"));
 #endif
@@ -122,6 +124,7 @@ namespace uba
 		bool shouldCrash = false;
 		u32 expirationTimeSeconds = DefaultExpiration;
 		u32 maxWorkerCount = DefaultWorkerCount;
+		u32 reportIntervalSeconds = DefaultReportIntervalSeconds;
 		TString configFile;
 
 		#if PLATFORM_LINUX
@@ -202,6 +205,11 @@ namespace uba
 			{
 				if (!value.Parse(maxWorkerCount))
 					return PrintHelp(TC("Invalid value for -maxworkers"));
+			}
+			else if (name.Equals(TCV("-reportinterval")))
+			{
+				if (!value.Parse(reportIntervalSeconds))
+					return PrintHelp(TC("Invalid value for -reportinterval"));
 			}
 			else if (name.Equals(TCV("-nomaintenance")))
 			{
@@ -499,17 +507,21 @@ namespace uba
 			if (!networkServer.StartListen(networkBackend, port, listenIp.data))
 				return false;
 
+			u64 lastUpdateTime = GetTime();
+
 			while (!ShouldExit() && !cacheServer.ShouldShutdown())
 			{
 				Sleep(1000);
 
 				bool force = false;
+				StringBuffer<> statusInfo;
 
 				#if PLATFORM_LINUX
 				struct statvfs stat;
 				if (statvfs(g_rootDir.data, &stat) != 0)
 				{
 					u64 available = stat.f_bsize * stat.f_bavail;
+					statusInfo.Append(TC(" FreeDisk: ")).Append(BytesToText(available).str);
 					if (available < 1024ull * 1024 * 1024)
 					{
 						logger.Warning(TC("Running low on disk space. Only %s available. Will force maintenance"), BytesToText(available).str);
@@ -517,6 +529,13 @@ namespace uba
 					}
 				}
 				#endif
+
+				u64 currentTime = GetTime();
+				if (TimeToMs(currentTime - lastUpdateTime) > reportIntervalSeconds*1000)
+				{
+					lastUpdateTime = currentTime;
+					cacheServer.PrintStatusLine(statusInfo.data);
+				}
 
 				if (maintenanceEnabled)
 					if (!cacheServer.RunMaintenance(force, allowSave, ShouldExit))

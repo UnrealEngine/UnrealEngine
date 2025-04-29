@@ -21,8 +21,8 @@ namespace uba
 		CompactCasKeyTable m_casKeyTable;
 
 		u64 m_id;
-		u64 totalEntryCount;
-		u64 totalEntrySize;
+		u64 totalEntryCount = 0;
+		u64 totalEntrySize = 0;
 		Atomic<bool> hasDeletedEntries;
 		Atomic<bool> needsSave;
 
