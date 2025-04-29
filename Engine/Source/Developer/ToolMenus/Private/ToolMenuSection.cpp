@@ -37,6 +37,7 @@ void FToolMenuSection::InitGeneratedSectionCopy(const FToolMenuSection& Source, 
 	Alignment = Source.Alignment;
 	Visibility = Source.Visibility;
 	ResizeParams = Source.ResizeParams;
+	Sorter = Source.Sorter;
 }
 
 bool FToolMenuSection::IsRegistering() const

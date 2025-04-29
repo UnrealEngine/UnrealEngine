@@ -144,6 +144,9 @@ public:
 
 	/** Section-level resize parameters. */
 	FMenuEntryResizeParams ResizeParams;
+	
+	/** A sorting function for blocks within this section. Blocks are sorted after all entries have been added. */
+	FToolMenuSectionSorter Sorter;
 
 private:
 

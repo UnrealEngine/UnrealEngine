@@ -514,8 +514,8 @@ FToolMenuEntry UE::AnimationEditor::CreateShowSubmenu()
 		FNewToolMenuDelegate::CreateLambda(
 			[](UToolMenu* Submenu) -> void
 			{
-				UE::AnimationEditor::FillShowSubmenu(Submenu);
 				AddSceneElementsSection(Submenu);
+				UE::AnimationEditor::FillShowSubmenu(Submenu);
 			}
 		)
 	);
@@ -542,11 +542,10 @@ void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewpor
 				if (bInShowViewportStatsToggle)
 				{
 					FToolMenuSection& UnnamedSection = InMenu->AddSection(NAME_None);
+					UnnamedSection.AddSeparator(NAME_None);
 					UnnamedSection.AddMenuEntry(
 						FEditorViewportCommands::Get().ToggleStats, LOCTEXT("ViewportStatsLabel", "Viewport Stats")
 					);
-
-					UnnamedSection.AddSeparator(NAME_None);
 				}
 
 				// Only include helpful show flags.
@@ -927,13 +926,6 @@ void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu)
 		)
 	);
 
-	Section.Blocks.Sort(
-		[](const FToolMenuEntry& A, const FToolMenuEntry& B)
-		{
-			return A.Label.Get().ToLower().ToString() < B.Label.Get().ToLower().ToString();
-		}
-	);
-
 	Section.AddDynamicEntry(
 		"AdvancedSubMenu",
 		FNewToolMenuSectionDelegate::CreateLambda(
@@ -949,6 +941,20 @@ void UE::AnimationEditor::AddSceneElementsSection(UToolMenu* InMenu)
 			}
 		)
 	);
+	
+	Section.Sorter.BindLambda([](const FToolMenuEntry& A, const FToolMenuEntry& B, const FToolMenuContext& Context)
+	{
+		if (A.Name == "AdvancedSubMenu")
+		{
+			return false;
+		}
+		if (B.Name == "AdvancedSubMenu")
+		{
+			return true;
+		}
+		
+		return A.Label.Get().CompareTo(B.Label.Get()) < 0;
+	});
 }
 
 FToolMenuEntry UE::AnimationEditor::CreateLODSubmenu()

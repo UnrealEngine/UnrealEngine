@@ -1149,7 +1149,7 @@ void UToolMenus::ApplyCustomizationAndProfiles(UToolMenu* GeneratedMenu)
 			}
 		}
 	}
-
+	
 	// Apply the customization for the menu (if any)
 	FCustomizedToolMenuHierarchy CustomizationHierarchy = GeneratedMenu->GetMenuCustomizationHierarchy();
 	if (CustomizationHierarchy.Hierarchy.Num() != 0 || CustomizationHierarchy.RuntimeHierarchy.Num() != 0)
@@ -1312,6 +1312,17 @@ void UToolMenus::AssembleMenuHierarchy(UToolMenu* GeneratedMenu, const TArray<UT
 		AssembleMenu(GeneratedMenu, FoundParent);
 	}
 
+	for (FToolMenuSection& Section : GeneratedMenu->Sections)
+	{
+		if (Section.Sorter.IsBound())
+		{
+			Section.Blocks.StableSort([&Section](const FToolMenuEntry& A, const FToolMenuEntry& B)
+			{
+				return Section.Sorter.Execute(A, B, Section.Context);
+			});
+		}
+	}
+	
 	ApplyCustomizationAndProfiles(GeneratedMenu);
 }
 
