@@ -47,7 +47,7 @@ struct TableStruct_metahuman_5fservice_5fapi_2eproto {
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::AuxiliaryParseTableField aux[]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
-  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[7]
+  static const ::PROTOBUF_NAMESPACE_ID::internal::ParseTable schema[8]
     PROTOBUF_SECTION_VARIABLE(protodesc_cold);
   static const ::PROTOBUF_NAMESPACE_ID::internal::FieldMetadata field_metadata[];
   static const ::PROTOBUF_NAMESPACE_ID::internal::SerializationTable serialization_table[];
@@ -73,6 +73,9 @@ extern ParametersDefaultTypeInternal _Parameters_default_instance_;
 class Quality;
 struct QualityDefaultTypeInternal;
 extern QualityDefaultTypeInternal _Quality_default_instance_;
+class UEVersion;
+struct UEVersionDefaultTypeInternal;
+extern UEVersionDefaultTypeInternal _UEVersion_default_instance_;
 class Vertex;
 struct VertexDefaultTypeInternal;
 extern VertexDefaultTypeInternal _Vertex_default_instance_;
@@ -84,6 +87,7 @@ template<> ::metahuman_service_api::Head* Arena::CreateMaybeMessage<::metahuman_
 template<> ::metahuman_service_api::Mesh* Arena::CreateMaybeMessage<::metahuman_service_api::Mesh>(Arena*);
 template<> ::metahuman_service_api::Parameters* Arena::CreateMaybeMessage<::metahuman_service_api::Parameters>(Arena*);
 template<> ::metahuman_service_api::Quality* Arena::CreateMaybeMessage<::metahuman_service_api::Quality>(Arena*);
+template<> ::metahuman_service_api::UEVersion* Arena::CreateMaybeMessage<::metahuman_service_api::UEVersion>(Arena*);
 template<> ::metahuman_service_api::Vertex* Arena::CreateMaybeMessage<::metahuman_service_api::Vertex>(Arena*);
 PROTOBUF_NAMESPACE_CLOSE
 namespace metahuman_service_api {
@@ -141,15 +145,15 @@ inline bool RefinementLevel_Parse(
     RefinementLevel_descriptor(), name, value);
 }
 enum ExportLayers : int {
-  EXPORT_LAYER_UNKNOWN = 0,
-  EXPORT_LAYER_NONE = 1,
-  EXPORT_LAYER_RBF = 2,
+  EXPORT_LAYERS_UNKNOWN = 0,
+  EXPORT_LAYERS_NONE = 1,
+  EXPORT_LAYERS_RBF = 2,
   ExportLayers_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
   ExportLayers_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
 };
 bool ExportLayers_IsValid(int value);
-constexpr ExportLayers ExportLayers_MIN = EXPORT_LAYER_UNKNOWN;
-constexpr ExportLayers ExportLayers_MAX = EXPORT_LAYER_RBF;
+constexpr ExportLayers ExportLayers_MIN = EXPORT_LAYERS_UNKNOWN;
+constexpr ExportLayers ExportLayers_MAX = EXPORT_LAYERS_RBF;
 constexpr int ExportLayers_ARRAYSIZE = ExportLayers_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* ExportLayers_descriptor();
@@ -1310,6 +1314,160 @@ class Quality final :
 };
 // -------------------------------------------------------------------
 
+class UEVersion final :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:metahuman_service_api.UEVersion) */ {
+ public:
+  inline UEVersion() : UEVersion(nullptr) {}
+  ~UEVersion() override;
+  explicit constexpr UEVersion(::PROTOBUF_NAMESPACE_ID::internal::ConstantInitialized);
+
+  UEVersion(const UEVersion& from);
+  UEVersion(UEVersion&& from) noexcept
+    : UEVersion() {
+    *this = ::std::move(from);
+  }
+
+  inline UEVersion& operator=(const UEVersion& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline UEVersion& operator=(UEVersion&& from) noexcept {
+    if (this == &from) return *this;
+    if (GetOwningArena() == from.GetOwningArena()
+  #ifdef PROTOBUF_FORCE_COPY_IN_MOVE
+        && GetOwningArena() != nullptr
+  #endif  // !PROTOBUF_FORCE_COPY_IN_MOVE
+    ) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  static const UEVersion& default_instance() {
+    return *internal_default_instance();
+  }
+  static inline const UEVersion* internal_default_instance() {
+    return reinterpret_cast<const UEVersion*>(
+               &_UEVersion_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    6;
+
+  friend void swap(UEVersion& a, UEVersion& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(UEVersion* other) {
+    if (other == this) return;
+    if (GetOwningArena() == other->GetOwningArena()) {
+      InternalSwap(other);
+    } else {
+      ::PROTOBUF_NAMESPACE_ID::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(UEVersion* other) {
+    if (other == this) return;
+    GOOGLE_DCHECK(GetOwningArena() == other->GetOwningArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  inline UEVersion* New() const final {
+    return new UEVersion();
+  }
+
+  UEVersion* New(::PROTOBUF_NAMESPACE_ID::Arena* arena) const final {
+    return CreateMaybeMessage<UEVersion>(arena);
+  }
+  using ::PROTOBUF_NAMESPACE_ID::Message::CopyFrom;
+  void CopyFrom(const UEVersion& from);
+  using ::PROTOBUF_NAMESPACE_ID::Message::MergeFrom;
+  void MergeFrom(const UEVersion& from);
+  private:
+  static void MergeImpl(::PROTOBUF_NAMESPACE_ID::Message* to, const ::PROTOBUF_NAMESPACE_ID::Message& from);
+  public:
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  ::PROTOBUF_NAMESPACE_ID::uint8* _InternalSerialize(
+      ::PROTOBUF_NAMESPACE_ID::uint8* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _cached_size_.Get(); }
+
+  private:
+  void SharedCtor();
+  void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(UEVersion* other);
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "metahuman_service_api.UEVersion";
+  }
+  protected:
+  explicit UEVersion(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                       bool is_message_owned = false);
+  private:
+  static void ArenaDtor(void* object);
+  inline void RegisterArenaDtor(::PROTOBUF_NAMESPACE_ID::Arena* arena);
+  public:
+
+  static const ClassData _class_data_;
+  const ::PROTOBUF_NAMESPACE_ID::Message::ClassData*GetClassData() const final;
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kMajorFieldNumber = 1,
+    kMinorFieldNumber = 2,
+  };
+  // uint32 major = 1;
+  void clear_major();
+  ::PROTOBUF_NAMESPACE_ID::uint32 major() const;
+  void set_major(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::uint32 _internal_major() const;
+  void _internal_set_major(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  public:
+
+  // uint32 minor = 2;
+  void clear_minor();
+  ::PROTOBUF_NAMESPACE_ID::uint32 minor() const;
+  void set_minor(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  private:
+  ::PROTOBUF_NAMESPACE_ID::uint32 _internal_minor() const;
+  void _internal_set_minor(::PROTOBUF_NAMESPACE_ID::uint32 value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:metahuman_service_api.UEVersion)
+ private:
+  class _Internal;
+
+  template <typename T> friend class ::PROTOBUF_NAMESPACE_ID::Arena::InternalHelper;
+  typedef void InternalArenaConstructable_;
+  typedef void DestructorSkippable_;
+  ::PROTOBUF_NAMESPACE_ID::uint32 major_;
+  ::PROTOBUF_NAMESPACE_ID::uint32 minor_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+  friend struct ::TableStruct_metahuman_5fservice_5fapi_2eproto;
+};
+// -------------------------------------------------------------------
+
 class AutorigRequest final :
     public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:metahuman_service_api.AutorigRequest) */ {
  public:
@@ -1358,7 +1516,7 @@ class AutorigRequest final :
                &_AutorigRequest_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    6;
+    7;
 
   friend void swap(AutorigRequest& a, AutorigRequest& b) {
     a.Swap(&b);
@@ -1432,6 +1590,7 @@ class AutorigRequest final :
     kHeadFieldNumber = 1,
     kParametersFieldNumber = 4,
     kQualityFieldNumber = 5,
+    kUeVersionFieldNumber = 6,
     kHighFrequencyIndexFieldNumber = 2,
     kToTargetScaleFieldNumber = 3,
   };
@@ -1453,7 +1612,7 @@ class AutorigRequest final :
       ::metahuman_service_api::Head* head);
   ::metahuman_service_api::Head* unsafe_arena_release_head();
 
-  // .metahuman_service_api.Parameters parameters = 4;
+  // optional .metahuman_service_api.Parameters parameters = 4;
   bool has_parameters() const;
   private:
   bool _internal_has_parameters() const;
@@ -1489,6 +1648,24 @@ class AutorigRequest final :
       ::metahuman_service_api::Quality* quality);
   ::metahuman_service_api::Quality* unsafe_arena_release_quality();
 
+  // .metahuman_service_api.UEVersion ue_version = 6;
+  bool has_ue_version() const;
+  private:
+  bool _internal_has_ue_version() const;
+  public:
+  void clear_ue_version();
+  const ::metahuman_service_api::UEVersion& ue_version() const;
+  PROTOBUF_MUST_USE_RESULT ::metahuman_service_api::UEVersion* release_ue_version();
+  ::metahuman_service_api::UEVersion* mutable_ue_version();
+  void set_allocated_ue_version(::metahuman_service_api::UEVersion* ue_version);
+  private:
+  const ::metahuman_service_api::UEVersion& _internal_ue_version() const;
+  ::metahuman_service_api::UEVersion* _internal_mutable_ue_version();
+  public:
+  void unsafe_arena_set_allocated_ue_version(
+      ::metahuman_service_api::UEVersion* ue_version);
+  ::metahuman_service_api::UEVersion* unsafe_arena_release_ue_version();
+
   // int32 high_frequency_index = 2;
   void clear_high_frequency_index();
   ::PROTOBUF_NAMESPACE_ID::int32 high_frequency_index() const;
@@ -1514,12 +1691,14 @@ class AutorigRequest final :
   template <typename T> friend class ::PROTOBUF_NAMESPACE_ID::Arena::InternalHelper;
   typedef void InternalArenaConstructable_;
   typedef void DestructorSkippable_;
+  ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   ::metahuman_service_api::Head* head_;
   ::metahuman_service_api::Parameters* parameters_;
   ::metahuman_service_api::Quality* quality_;
+  ::metahuman_service_api::UEVersion* ue_version_;
   ::PROTOBUF_NAMESPACE_ID::int32 high_frequency_index_;
   float to_target_scale_;
-  mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   friend struct ::TableStruct_metahuman_5fservice_5fapi_2eproto;
 };
 // ===================================================================
@@ -2755,6 +2934,50 @@ inline void Quality::set_export_layers(::metahuman_service_api::ExportLayers val
 
 // -------------------------------------------------------------------
 
+// UEVersion
+
+// uint32 major = 1;
+inline void UEVersion::clear_major() {
+  major_ = 0u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 UEVersion::_internal_major() const {
+  return major_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 UEVersion::major() const {
+  // @@protoc_insertion_point(field_get:metahuman_service_api.UEVersion.major)
+  return _internal_major();
+}
+inline void UEVersion::_internal_set_major(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  
+  major_ = value;
+}
+inline void UEVersion::set_major(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  _internal_set_major(value);
+  // @@protoc_insertion_point(field_set:metahuman_service_api.UEVersion.major)
+}
+
+// uint32 minor = 2;
+inline void UEVersion::clear_minor() {
+  minor_ = 0u;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 UEVersion::_internal_minor() const {
+  return minor_;
+}
+inline ::PROTOBUF_NAMESPACE_ID::uint32 UEVersion::minor() const {
+  // @@protoc_insertion_point(field_get:metahuman_service_api.UEVersion.minor)
+  return _internal_minor();
+}
+inline void UEVersion::_internal_set_minor(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  
+  minor_ = value;
+}
+inline void UEVersion::set_minor(::PROTOBUF_NAMESPACE_ID::uint32 value) {
+  _internal_set_minor(value);
+  // @@protoc_insertion_point(field_set:metahuman_service_api.UEVersion.minor)
+}
+
+// -------------------------------------------------------------------
+
 // AutorigRequest
 
 // .metahuman_service_api.Head head = 1;
@@ -2887,18 +3110,18 @@ inline void AutorigRequest::set_to_target_scale(float value) {
   // @@protoc_insertion_point(field_set:metahuman_service_api.AutorigRequest.to_target_scale)
 }
 
-// .metahuman_service_api.Parameters parameters = 4;
+// optional .metahuman_service_api.Parameters parameters = 4;
 inline bool AutorigRequest::_internal_has_parameters() const {
-  return this != internal_default_instance() && parameters_ != nullptr;
+  bool value = (_has_bits_[0] & 0x00000001u) != 0;
+  PROTOBUF_ASSUME(!value || parameters_ != nullptr);
+  return value;
 }
 inline bool AutorigRequest::has_parameters() const {
   return _internal_has_parameters();
 }
 inline void AutorigRequest::clear_parameters() {
-  if (GetArenaForAllocation() == nullptr && parameters_ != nullptr) {
-    delete parameters_;
-  }
-  parameters_ = nullptr;
+  if (parameters_ != nullptr) parameters_->Clear();
+  _has_bits_[0] &= ~0x00000001u;
 }
 inline const ::metahuman_service_api::Parameters& AutorigRequest::_internal_parameters() const {
   const ::metahuman_service_api::Parameters* p = parameters_;
@@ -2916,14 +3139,14 @@ inline void AutorigRequest::unsafe_arena_set_allocated_parameters(
   }
   parameters_ = parameters;
   if (parameters) {
-    
+    _has_bits_[0] |= 0x00000001u;
   } else {
-    
+    _has_bits_[0] &= ~0x00000001u;
   }
   // @@protoc_insertion_point(field_unsafe_arena_set_allocated:metahuman_service_api.AutorigRequest.parameters)
 }
 inline ::metahuman_service_api::Parameters* AutorigRequest::release_parameters() {
-  
+  _has_bits_[0] &= ~0x00000001u;
   ::metahuman_service_api::Parameters* temp = parameters_;
   parameters_ = nullptr;
 #ifdef PROTOBUF_FORCE_COPY_IN_RELEASE
@@ -2939,13 +3162,13 @@ inline ::metahuman_service_api::Parameters* AutorigRequest::release_parameters()
 }
 inline ::metahuman_service_api::Parameters* AutorigRequest::unsafe_arena_release_parameters() {
   // @@protoc_insertion_point(field_release:metahuman_service_api.AutorigRequest.parameters)
-  
+  _has_bits_[0] &= ~0x00000001u;
   ::metahuman_service_api::Parameters* temp = parameters_;
   parameters_ = nullptr;
   return temp;
 }
 inline ::metahuman_service_api::Parameters* AutorigRequest::_internal_mutable_parameters() {
-  
+  _has_bits_[0] |= 0x00000001u;
   if (parameters_ == nullptr) {
     auto* p = CreateMaybeMessage<::metahuman_service_api::Parameters>(GetArenaForAllocation());
     parameters_ = p;
@@ -2969,9 +3192,9 @@ inline void AutorigRequest::set_allocated_parameters(::metahuman_service_api::Pa
       parameters = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
           message_arena, parameters, submessage_arena);
     }
-    
+    _has_bits_[0] |= 0x00000001u;
   } else {
-    
+    _has_bits_[0] &= ~0x00000001u;
   }
   parameters_ = parameters;
   // @@protoc_insertion_point(field_set_allocated:metahuman_service_api.AutorigRequest.parameters)
@@ -3067,9 +3290,101 @@ inline void AutorigRequest::set_allocated_quality(::metahuman_service_api::Quali
   // @@protoc_insertion_point(field_set_allocated:metahuman_service_api.AutorigRequest.quality)
 }
 
+// .metahuman_service_api.UEVersion ue_version = 6;
+inline bool AutorigRequest::_internal_has_ue_version() const {
+  return this != internal_default_instance() && ue_version_ != nullptr;
+}
+inline bool AutorigRequest::has_ue_version() const {
+  return _internal_has_ue_version();
+}
+inline void AutorigRequest::clear_ue_version() {
+  if (GetArenaForAllocation() == nullptr && ue_version_ != nullptr) {
+    delete ue_version_;
+  }
+  ue_version_ = nullptr;
+}
+inline const ::metahuman_service_api::UEVersion& AutorigRequest::_internal_ue_version() const {
+  const ::metahuman_service_api::UEVersion* p = ue_version_;
+  return p != nullptr ? *p : reinterpret_cast<const ::metahuman_service_api::UEVersion&>(
+      ::metahuman_service_api::_UEVersion_default_instance_);
+}
+inline const ::metahuman_service_api::UEVersion& AutorigRequest::ue_version() const {
+  // @@protoc_insertion_point(field_get:metahuman_service_api.AutorigRequest.ue_version)
+  return _internal_ue_version();
+}
+inline void AutorigRequest::unsafe_arena_set_allocated_ue_version(
+    ::metahuman_service_api::UEVersion* ue_version) {
+  if (GetArenaForAllocation() == nullptr) {
+    delete reinterpret_cast<::PROTOBUF_NAMESPACE_ID::MessageLite*>(ue_version_);
+  }
+  ue_version_ = ue_version;
+  if (ue_version) {
+    
+  } else {
+    
+  }
+  // @@protoc_insertion_point(field_unsafe_arena_set_allocated:metahuman_service_api.AutorigRequest.ue_version)
+}
+inline ::metahuman_service_api::UEVersion* AutorigRequest::release_ue_version() {
+  
+  ::metahuman_service_api::UEVersion* temp = ue_version_;
+  ue_version_ = nullptr;
+#ifdef PROTOBUF_FORCE_COPY_IN_RELEASE
+  auto* old =  reinterpret_cast<::PROTOBUF_NAMESPACE_ID::MessageLite*>(temp);
+  temp = ::PROTOBUF_NAMESPACE_ID::internal::DuplicateIfNonNull(temp);
+  if (GetArenaForAllocation() == nullptr) { delete old; }
+#else  // PROTOBUF_FORCE_COPY_IN_RELEASE
+  if (GetArenaForAllocation() != nullptr) {
+    temp = ::PROTOBUF_NAMESPACE_ID::internal::DuplicateIfNonNull(temp);
+  }
+#endif  // !PROTOBUF_FORCE_COPY_IN_RELEASE
+  return temp;
+}
+inline ::metahuman_service_api::UEVersion* AutorigRequest::unsafe_arena_release_ue_version() {
+  // @@protoc_insertion_point(field_release:metahuman_service_api.AutorigRequest.ue_version)
+  
+  ::metahuman_service_api::UEVersion* temp = ue_version_;
+  ue_version_ = nullptr;
+  return temp;
+}
+inline ::metahuman_service_api::UEVersion* AutorigRequest::_internal_mutable_ue_version() {
+  
+  if (ue_version_ == nullptr) {
+    auto* p = CreateMaybeMessage<::metahuman_service_api::UEVersion>(GetArenaForAllocation());
+    ue_version_ = p;
+  }
+  return ue_version_;
+}
+inline ::metahuman_service_api::UEVersion* AutorigRequest::mutable_ue_version() {
+  ::metahuman_service_api::UEVersion* _msg = _internal_mutable_ue_version();
+  // @@protoc_insertion_point(field_mutable:metahuman_service_api.AutorigRequest.ue_version)
+  return _msg;
+}
+inline void AutorigRequest::set_allocated_ue_version(::metahuman_service_api::UEVersion* ue_version) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  if (message_arena == nullptr) {
+    delete ue_version_;
+  }
+  if (ue_version) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+        ::PROTOBUF_NAMESPACE_ID::Arena::InternalHelper<::metahuman_service_api::UEVersion>::GetOwningArena(ue_version);
+    if (message_arena != submessage_arena) {
+      ue_version = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, ue_version, submessage_arena);
+    }
+    
+  } else {
+    
+  }
+  ue_version_ = ue_version;
+  // @@protoc_insertion_point(field_set_allocated:metahuman_service_api.AutorigRequest.ue_version)
+}
+
 #ifdef __GNUC__
   #pragma GCC diagnostic pop
 #endif  // __GNUC__
+// -------------------------------------------------------------------
+
 // -------------------------------------------------------------------
 
 // -------------------------------------------------------------------

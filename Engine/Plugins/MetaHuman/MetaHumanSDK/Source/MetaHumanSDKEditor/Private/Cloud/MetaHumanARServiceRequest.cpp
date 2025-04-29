@@ -3,6 +3,7 @@
 #include "Cloud/MetaHumanCloudServicesSettings.h"
 #include "Cloud/MetaHumanZlib.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/EngineVersion.h"
 #include "DNAUtils.h"
 #include "DNACommon.h"
 #include "DNAReader.h"
@@ -144,18 +145,23 @@ namespace UE::MetaHuman
 			switch (SolveParameters.ExportLayers)
 			{
 			case EExportLayers::Rbf:
-				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYER_RBF);
+				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYERS_RBF);
 				break;
 			case EExportLayers::None:
-				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYER_NONE);
+				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYERS_NONE);
 				break;
 			case EExportLayers::Default:
 			default:
-				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYER_UNKNOWN);
+				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYERS_UNKNOWN);
 				break;
 			}
 
 			ProtoRequest.set_allocated_quality(Quality);
+
+			MH_ARS_ALLOCATE_MESSAGE(UEVersion, UEVersion);
+			UEVersion->set_minor(FEngineVersion::Current().GetMinor());
+			UEVersion->set_major(FEngineVersion::Current().GetMajor());
+			ProtoRequest.set_allocated_ue_version(UEVersion);
 			
 			const size_t SizeOfProtoRequest = ProtoRequest.ByteSizeLong();
 			TArray<uint8> ProtoRequestData;
