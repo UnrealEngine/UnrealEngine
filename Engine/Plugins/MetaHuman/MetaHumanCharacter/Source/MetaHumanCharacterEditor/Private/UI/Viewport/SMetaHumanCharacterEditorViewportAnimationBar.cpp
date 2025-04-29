@@ -125,16 +125,21 @@ EPlaybackMode::Type SMetaHumanCharacterEditorViewportAnimationBar::GetPlaybackMo
 {
 	if (AMetaHumanInvisibleDrivingActor* InvisibleDrivingActor = GetInvisibleDrivingActor())
 	{
-		if (InvisibleDrivingActor->IsAnimationPlaying())
+		switch(InvisibleDrivingActor->GetAnimationPlayState())
 		{
-			return EPlaybackMode::PlayingForward;
-		}
-		else
-		{
-			return EPlaybackMode::Stopped;
+			case EMetaHumanCharacterAnimationPlayState::PlayingForward :
+				return EPlaybackMode::PlayingForward;
+				break;
+			case EMetaHumanCharacterAnimationPlayState::PlayingBackwards:
+				return EPlaybackMode::PlayingReverse;
+				break;
+			case EMetaHumanCharacterAnimationPlayState::Paused:
+				return EPlaybackMode::Stopped;
+				break;
+			default:
+				return EPlaybackMode::Stopped;
 		}
 	}
-
 	return EPlaybackMode::Type();
 }
 
@@ -211,13 +216,17 @@ FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward()
 {
 	if (AMetaHumanInvisibleDrivingActor* InvisibleDrivingActor = GetInvisibleDrivingActor())
 	{
-		if(InvisibleDrivingActor->IsAnimationPlaying())
+		switch (InvisibleDrivingActor->GetAnimationPlayState())
 		{
+		case EMetaHumanCharacterAnimationPlayState::PlayingForward:
 			InvisibleDrivingActor->PauseAnimation();
-		}
-		else
-		{
+			break;
+		case EMetaHumanCharacterAnimationPlayState::PlayingBackwards:
 			InvisibleDrivingActor->PlayAnimation();
+			break;
+		case EMetaHumanCharacterAnimationPlayState::Paused:
+			InvisibleDrivingActor->PlayAnimation();
+			break;
 		}
 	}
 	return FReply::Handled();
@@ -225,11 +234,21 @@ FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward()
 
 FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward()
 {
-	return FReply::Handled();
-}
-
-FReply SMetaHumanCharacterEditorViewportAnimationBar::OnClick_PreviewPlaybackMode()
-{
+	if (AMetaHumanInvisibleDrivingActor* InvisibleDrivingActor = GetInvisibleDrivingActor())
+	{
+		switch (InvisibleDrivingActor->GetAnimationPlayState())
+		{
+		case EMetaHumanCharacterAnimationPlayState::PlayingForward:
+			InvisibleDrivingActor->PlayAnimationReverse();
+			break;
+		case EMetaHumanCharacterAnimationPlayState::PlayingBackwards:
+			InvisibleDrivingActor->PauseAnimation();
+			break;
+		case EMetaHumanCharacterAnimationPlayState::Paused:
+			InvisibleDrivingActor->PlayAnimationReverse();
+			break;
+		}
+	}
 	return FReply::Handled();
 }
 

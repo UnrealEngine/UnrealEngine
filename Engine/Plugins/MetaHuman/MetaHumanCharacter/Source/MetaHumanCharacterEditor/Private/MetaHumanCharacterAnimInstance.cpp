@@ -10,6 +10,21 @@ void UMetaHumanCharacterAnimInstance::PlayAnimation()
 {
 	bIsAnimationPlaying = true;
 	bIsPaused = false;
+
+	if(PlayRate < 0) 
+	{
+		PlayRate = - PlayRate;
+	}
+}
+
+void UMetaHumanCharacterAnimInstance::PlayReverseAnimation()
+{
+	bIsAnimationPlaying = true;
+	bIsPaused = false;
+	if(PlayRate > 0)
+	{
+		PlayRate = - PlayRate;
+	}
 }
 
 void UMetaHumanCharacterAnimInstance::PauseAnimation()
@@ -40,7 +55,14 @@ void UMetaHumanCharacterAnimInstance::EndScrubbingAnimation()
 
 void UMetaHumanCharacterAnimInstance::SetAnimationPlayRate(float InNewPlayRate)
 {
-	PlayRate = InNewPlayRate;
+	if(PlayRate < 0 )
+	{
+		PlayRate = -InNewPlayRate;
+	}
+	else
+	{
+		PlayRate = InNewPlayRate;
+	}
 }
 
 float UMetaHumanCharacterAnimInstance::GetAnimationLenght() const

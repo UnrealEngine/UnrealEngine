@@ -36,7 +36,6 @@ private:
 	// Notifiers 
 	FReply OnClick_Forward();
 	FReply OnClick_Backward();
-	FReply OnClick_PreviewPlaybackMode();
 
 	TSharedRef<SWidget> OnCreateStopButtonWidget();
 };

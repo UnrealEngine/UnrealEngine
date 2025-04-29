@@ -122,6 +122,14 @@ void AMetaHumanInvisibleDrivingActor::PlayAnimation() const
 	}
 }
 
+void AMetaHumanInvisibleDrivingActor::PlayAnimationReverse() const
+{
+	if (UMetaHumanCharacterAnimInstance* PreviewAnimInstance = GetPreviewAnimInstance())
+	{
+		PreviewAnimInstance->PlayReverseAnimation();
+	}
+}
+
 void AMetaHumanInvisibleDrivingActor::PauseAnimation() const
 {
 	if (UMetaHumanCharacterAnimInstance* PreviewAnimInstance = GetPreviewAnimInstance())
@@ -179,13 +187,25 @@ float AMetaHumanInvisibleDrivingActor::GetAnimationLength() const
 	return 0.0f;
 }
 
-bool AMetaHumanInvisibleDrivingActor::IsAnimationPlaying() const
+EMetaHumanCharacterAnimationPlayState AMetaHumanInvisibleDrivingActor::GetAnimationPlayState() const
 {
 	if (UMetaHumanCharacterAnimInstance* PreviewAnimInstance = GetPreviewAnimInstance())
 	{
-		return PreviewAnimInstance->bIsAnimationPlaying && !PreviewAnimInstance->bIsPaused;
+		if(PreviewAnimInstance->bIsAnimationPlaying && !PreviewAnimInstance->bIsPaused)
+		{
+			if(PreviewAnimInstance->PlayRate < 0)
+			{
+				return EMetaHumanCharacterAnimationPlayState::PlayingBackwards;
+			}
+			else
+			{
+				return EMetaHumanCharacterAnimationPlayState::PlayingForward;
+			}
+
+		}
+
 	}
-	return false;
+	return EMetaHumanCharacterAnimationPlayState::Paused;
 }
 
 float AMetaHumanInvisibleDrivingActor::GetCurrentPlayTime() const

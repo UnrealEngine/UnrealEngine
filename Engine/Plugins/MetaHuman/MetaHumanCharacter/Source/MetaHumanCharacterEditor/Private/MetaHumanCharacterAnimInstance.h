@@ -38,6 +38,7 @@ public:
 	int32 NumberOfKeys;
 
 	void PlayAnimation();
+	void PlayReverseAnimation();
 	void StopAnimation();
 	void PauseAnimation();
 	void BeginScrubbingAnimation();

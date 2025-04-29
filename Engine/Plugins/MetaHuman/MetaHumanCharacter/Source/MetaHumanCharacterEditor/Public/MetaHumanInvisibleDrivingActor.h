@@ -6,7 +6,12 @@
 
 #include "MetaHumanInvisibleDrivingActor.generated.h"
 
-enum class EMetaHumanCharacterAnimationPlayState : uint8;
+enum class EMetaHumanCharacterAnimationPlayState : uint8
+{
+	PlayingForward = 0,
+	PlayingBackwards,
+	Paused
+};
 
 UCLASS(Transient, NotPlaceable, Blueprintable)
 class AMetaHumanInvisibleDrivingActor : public ASkeletalMeshActor
@@ -22,6 +27,7 @@ public:
 	void InitLiveLinkAnimInstance();
 
 	void PlayAnimation() const;
+	void PlayAnimationReverse() const;
 	void PauseAnimation() const;
 	void StopAnimation() const;
 	void ScrubAnimation(float NormalizedTime) const;
@@ -29,7 +35,7 @@ public:
 	void EndAnimationScrubbing() const;
 	void SetAnimationPlayRate(float NewPlayRate) const;
 	float GetAnimationLength() const;
-	bool IsAnimationPlaying() const;
+	EMetaHumanCharacterAnimationPlayState GetAnimationPlayState() const;
 	float GetCurrentPlayTime() const;
 	int32 GetNumberOfAnimationKeys() const;
 
