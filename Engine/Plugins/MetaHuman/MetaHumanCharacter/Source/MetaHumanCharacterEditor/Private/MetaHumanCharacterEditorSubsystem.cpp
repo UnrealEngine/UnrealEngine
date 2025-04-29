@@ -4010,7 +4010,9 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	for (int32 ItemIndex = 0; ItemIndex < PresetItems.Num(); ItemIndex++)
 	{
 		const FMetaHumanCharacterPaletteItem& PresetItem = PresetItems[ItemIndex];
-		if (PresetItem.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
+		if (PresetItem.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character
+			|| PresetItem.SlotName == NAME_None
+			|| !PresetItem.WardrobeItem)
 		{
 			continue;
 		}
@@ -4018,6 +4020,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		CopyItem.DisplayName = PresetItem.DisplayName;
 		CopyItem.SlotName = PresetItem.SlotName;
 		CopyItem.Variation = PresetItem.Variation;
+
 		if (PresetItem.WardrobeItem->IsExternal())
 		{
 			CopyItem.WardrobeItem = PresetItem.WardrobeItem;
