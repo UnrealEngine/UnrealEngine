@@ -16,6 +16,7 @@
 #define UE_API TOOLMENUS_API
 
 class UToolMenu;
+struct FToolMenuEntry;
 struct FToolMenuSection;
 struct FToolMenuCustomWidgetContext;
 
