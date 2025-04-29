@@ -59,7 +59,10 @@ struct FAssetThumbnailConfig
 		, bForceGenericThumbnail( false )
 		, bAllowHintText( true )
 		, bAllowRealTimeOnHovered( true )
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, bAllowAssetSpecificThumbnailOverlay( false )
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		, AllowAssetSpecificThumbnailOverlay( false )
 		, ClassThumbnailBrushOverride( NAME_None )
 		, ThumbnailLabel( EThumbnailLabel::ClassName )
 		, HighlightedText( FText::GetEmpty() )
@@ -67,10 +70,10 @@ struct FAssetThumbnailConfig
 		, AssetTypeColorOverride()
 		, Padding(0)
 		, AssetSystemInfoProvider(nullptr)
-		, bAllowAssetStatusThumbnailOverlay( false )
-		, bShowAssetChip(true)
-		, bUseRoundAssetChip(true)
-		, bSmallAssetChipBorder(false)
+		, AllowAssetStatusThumbnailOverlay( false )
+		, ShowAssetChip(true)
+		, UseRoundAssetChip(true)
+		, SmallAssetChipBorder(false)
 		, AssetChipBorderImageOverride()
 		, bCanDisplayEditModePrimitiveTools(false)
 		, IsEditModeVisible()
@@ -78,11 +81,21 @@ struct FAssetThumbnailConfig
 	{
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAssetThumbnailConfig(const FAssetThumbnailConfig&) = default;
+	FAssetThumbnailConfig& operator=(const FAssetThumbnailConfig&) = default;
+	FAssetThumbnailConfig(FAssetThumbnailConfig&&) = default;
+	FAssetThumbnailConfig& operator=(FAssetThumbnailConfig&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	bool bAllowFadeIn;
 	bool bForceGenericThumbnail;
 	bool bAllowHintText;
 	bool bAllowRealTimeOnHovered;
+	UE_DEPRECATED(5.6, "Use the TAttribute version to have the visibility dynamic")
 	bool bAllowAssetSpecificThumbnailOverlay;
+	/** Whether to show the asset play button or not */
+	TAttribute< bool > AllowAssetSpecificThumbnailOverlay;
 	FName ClassThumbnailBrushOverride;
 	EThumbnailLabel::Type ThumbnailLabel;
 	TAttribute< FText > HighlightedText;
@@ -93,10 +106,14 @@ struct FAssetThumbnailConfig
 	EThumbnailColorStripOrientation ColorStripOrientation = EThumbnailColorStripOrientation::HorizontalBottomEdge;
 	TSharedPtr<IAssetSystemInfoProvider> AssetSystemInfoProvider;
 	TAttribute<TSharedPtr<IToolTip>> TooltipOverride;
-	bool bAllowAssetStatusThumbnailOverlay;
-	bool bShowAssetChip;
-	bool bUseRoundAssetChip;
-	bool bSmallAssetChipBorder;
+	/** Whether to show the asset status or not */
+	TAttribute< bool > AllowAssetStatusThumbnailOverlay;
+	/** Whether to show the asset chip or not */
+	TAttribute< bool > ShowAssetChip;
+	/** Whether to use the Round asset chip version or the pointy one */
+	TAttribute< bool > UseRoundAssetChip;
+	/** Whether to use the small asset chip version, this includes the small border as well even if ShowAssetChip is set to false */
+	TAttribute< bool > SmallAssetChipBorder;
 	/** Border override brush needs to have an OutlineWidth of 2 if normal size or 1 if small size  */
 	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
 	bool bCanDisplayEditModePrimitiveTools;

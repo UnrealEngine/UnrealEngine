@@ -84,10 +84,10 @@ TSharedRef<SWidget> SHyperlinkAssetPreviewWidget::GetThumbnailWidget() const
 	ThumbnailConfig.bAllowHintText = false;
 	ThumbnailConfig.bAllowRealTimeOnHovered = false;
 	ThumbnailConfig.bForceGenericThumbnail = !AssetData.IsValid();
-	ThumbnailConfig.bAllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
+	ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
 	ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::ClassName;
 	ThumbnailConfig.GenericThumbnailSize = 64.f;
-	ThumbnailConfig.bShowAssetChip = true;
+	ThumbnailConfig.ShowAssetChip = true;
 
 	if (AssetThumbnailTooltip->GetAssetData() != AssetData)
 	{

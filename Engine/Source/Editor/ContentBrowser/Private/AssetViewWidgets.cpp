@@ -1868,18 +1868,20 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 		ThumbnailConfig.bAllowFadeIn = true;
 		ThumbnailConfig.bAllowHintText = InArgs._AllowThumbnailHintLabel;
 		ThumbnailConfig.bForceGenericThumbnail = AssetItem->GetItem().GetItemTemporaryReason() == EContentBrowserItemFlags::Temporary_Creation;
-		ThumbnailConfig.bAllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
+		ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
 		ThumbnailConfig.ThumbnailLabel = InArgs._ThumbnailLabel;
 		ThumbnailConfig.HighlightedText = InArgs._HighlightText;
 		ThumbnailConfig.HintColorAndOpacity = InArgs._ThumbnailHintColorAndOpacity;
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
+			ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetActionOverlay, ThumbnailConfig.bForceGenericThumbnail);
 			ThumbnailConfig.GenericThumbnailSize = MakeAttributeSP(this, &SAssetListItem::GetGenericThumbnailSize);
 			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
-			ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
+			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetStatusOverlay, ThumbnailConfig.bForceGenericThumbnail);
+			ThumbnailConfig.ShowAssetChip = MakeAttributeSP(this, &SAssetListItem::ShouldUseAssetChip);
 			ThumbnailConfig.AlwaysExpandTooltip = MakeAttributeSP(this, &SAssetListItem::ShouldExpandTooltip);
-			ThumbnailConfig.bShowAssetChip = true;
+			ThumbnailConfig.SmallAssetChipBorder = MakeAttributeSP(this, &SAssetListItem::ShouldUseSmallAssetChip);
 		}
 
 		if(!AssetItem->GetItem().IsSupported())
@@ -2014,7 +2016,16 @@ FText SAssetListItem::GetAssetTagText(FName InTag) const
 
 int32 SAssetListItem::GetWidgetSwitcherIndex() const
 {
-	return CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() >= EThumbnailSize::Large ? 1 : 0;
+	constexpr int32 RealThumbnailIndex = 1;
+	constexpr int32 IconThumbnailIndex = 0;
+
+	if (IsFolder())
+	{
+		return CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() >= EThumbnailSize::Medium ? RealThumbnailIndex : IconThumbnailIndex;
+	}
+
+	// Always show thumbnails for assets
+	return RealThumbnailIndex;
 }
 
 TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn(const FName& ColumnName, FIsSelected InIsSelected)
@@ -2128,6 +2139,27 @@ int32 SAssetListItem::GetGenericThumbnailSize() const
 		static int32 GenericThumbnailSizes[(int32)EThumbnailSize::MAX] = { 24, 32, 64, 128, 160, 200 };
 		return GenericThumbnailSizes[ThumbnailSizeIdx];
 	}
+}
+
+bool SAssetListItem::ShouldAllowAssetStatusOverlay(bool bForceGenericThumbnail) const
+{
+	return !bForceGenericThumbnail && CurrentThumbnailSize.Get() >= EThumbnailSize::XLarge;
+}
+
+bool SAssetListItem::ShouldAllowAssetActionOverlay(bool bForceGenericThumbnail) const
+{
+	return !bForceGenericThumbnail && CurrentThumbnailSize.Get() >= EThumbnailSize::Large;
+}
+
+bool SAssetListItem::ShouldUseAssetChip() const
+{
+	return CurrentThumbnailSize.Get() >= EThumbnailSize::Medium;
+}
+
+bool SAssetListItem::ShouldUseSmallAssetChip() const
+{
+	// Small asset chip includes the small border version
+	return CurrentThumbnailSize.Get() <= EThumbnailSize::Medium;
 }
 
 TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName& ColumnName, FIsSelected InIsSelected)
@@ -2345,7 +2377,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		ThumbnailConfig.bAllowHintText = InArgs._AllowThumbnailHintLabel;
 		ThumbnailConfig.bAllowRealTimeOnHovered = false; // we use our own OnMouseEnter/Leave for logical asset item
 		ThumbnailConfig.bForceGenericThumbnail = AssetItem->GetItem().GetItemTemporaryReason() == EContentBrowserItemFlags::Temporary_Creation;
-		ThumbnailConfig.bAllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
+		ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
 		ThumbnailConfig.ThumbnailLabel = InArgs._ThumbnailLabel;
 		ThumbnailConfig.HighlightedText = InArgs._HighlightText;
 		ThumbnailConfig.HintColorAndOpacity = InArgs._ThumbnailHintColorAndOpacity;
@@ -2354,8 +2386,8 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
 			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
-			ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
-			ThumbnailConfig.bShowAssetChip = true;
+			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = true;
+			ThumbnailConfig.ShowAssetChip = true;
 			ThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SAssetTileItem::GetAssetAreaOverlayBackgroundImage);
 			ThumbnailConfig.bCanDisplayEditModePrimitiveTools = CanDisplayPrimitiveTools();
 			ThumbnailConfig.AlwaysExpandTooltip = MakeAttributeSP(this, &SAssetTileItem::ShouldExpandTooltip);

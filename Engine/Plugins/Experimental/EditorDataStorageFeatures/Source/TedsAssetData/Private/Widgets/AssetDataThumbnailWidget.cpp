@@ -349,7 +349,7 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 		// TODO: AssetItem->GetItem().GetItemTemporaryReason() == EContentBrowserItemFlags::Temporary_Creation;
 		// This was the previous check to assign bForceGenericThumbnail, for now it will use the Generic if the AssetData is not valid
 		ThumbnailConfig.bForceGenericThumbnail = !AssetDataToUse.IsValid();
-		ThumbnailConfig.bAllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
+		ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = !ThumbnailConfig.bForceGenericThumbnail;
 		ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::ClassName;
 
 		if (DataStorage->HasColumns<FSizeValueColumn_Experimental>(WidgetRow))
@@ -365,9 +365,9 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 		UE::Editor::DataStorage::FMetaDataEntryView bAllowAssetStatusThumbnailOverlayMeta = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailStatusMetaDataName());
 		if (bAllowAssetStatusThumbnailOverlayMeta.IsSet() && bAllowAssetStatusThumbnailOverlayMeta.IsType<bool>())
 		{
-			ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = *bAllowAssetStatusThumbnailOverlayMeta.TryGetExact<bool>();
+			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = *bAllowAssetStatusThumbnailOverlayMeta.TryGetExact<bool>();
 		}
-		ThumbnailConfig.bShowAssetChip = true;
+		ThumbnailConfig.ShowAssetChip = true;
 		// TODO: If we are able to change the thumbnail in Teds view we would need to bind this to make it work
 		// ThumbnailConfig.bCanDisplayEditModePrimitiveTools = false;
 		ThumbnailConfig.IsEditModeVisible = ParentWidgetBinder.BindData(&FThumbnailEditModeColumn_Experimental::IsEditModeToggled, [] (bool IsEditModeToggled)

@@ -95,6 +95,8 @@ public:
 		, _GenericThumbnailSize(64)
 		, _AllowAssetStatusThumbnailOverlay(false)
 		, _ShowAssetChip(false)
+		, _UseRoundAssetChip(true)
+		, _SmallAssetChipBorder(false)
 		, _AssetChipBorderImageOverride()
 		, _AlwaysExpandTooltip(false)
 		, _ColorStripOrientation(EThumbnailColorStripOrientation::HorizontalBottomEdge)
@@ -106,7 +108,7 @@ public:
 		SLATE_ARGUMENT(bool, AllowFadeIn)
 		SLATE_ARGUMENT(bool, ForceGenericThumbnail)
 		SLATE_ARGUMENT(bool, AllowHintText)
-		SLATE_ARGUMENT(bool, AllowAssetSpecificThumbnailOverlay)
+		SLATE_ATTRIBUTE(bool, AllowAssetSpecificThumbnailOverlay)
 		SLATE_ARGUMENT(bool, AllowRealTimeOnHovered)
 		SLATE_ARGUMENT(EThumbnailLabel::Type, Label)
 		SLATE_ATTRIBUTE(FText, HighlightedText)
@@ -116,11 +118,11 @@ public:
 		SLATE_ARGUMENT(FMargin, Padding)
 		SLATE_ATTRIBUTE(int32, GenericThumbnailSize)
 		SLATE_ARGUMENT(TSharedPtr<IAssetSystemInfoProvider>, AssetSystemInfoProvider)
-		SLATE_ARGUMENT(bool, AllowAssetStatusThumbnailOverlay)
+		SLATE_ATTRIBUTE(bool, AllowAssetStatusThumbnailOverlay)
 		SLATE_ATTRIBUTE(TSharedPtr<IToolTip>, TooltipOverride)
-		SLATE_ARGUMENT(bool, ShowAssetChip)
-		SLATE_ARGUMENT(bool, UseRoundAssetChip)
-		SLATE_ARGUMENT(bool, SmallAssetChipBorder)
+		SLATE_ATTRIBUTE(bool, ShowAssetChip)
+		SLATE_ATTRIBUTE(bool, UseRoundAssetChip)
+		SLATE_ATTRIBUTE(bool, SmallAssetChipBorder)
 		SLATE_ATTRIBUTE(const FSlateBrush*, AssetChipBorderImageOverride)
 		SLATE_ARGUMENT(bool, CanDisplayEditModePrimitiveTools)
 		SLATE_ATTRIBUTE(EVisibility, IsEditModeVisible)
@@ -147,12 +149,15 @@ public:
 		GenericThumbnailSize = InArgs._GenericThumbnailSize;
 		ColorStripOrientation = InArgs._ColorStripOrientation;
 		AssetSystemInfoProvider = InArgs._AssetSystemInfoProvider;
-		bShowAssetChip = InArgs._ShowAssetChip;
+		AllowAssetSpecificThumbnailOverlay = InArgs._AllowAssetSpecificThumbnailOverlay;
+		AllowAssetStatusThumbnailOverlay = InArgs._AllowAssetStatusThumbnailOverlay;
 		AssetChipBorderImageOverride = InArgs._AssetChipBorderImageOverride;
+		ShowAssetChip = InArgs._ShowAssetChip;
+		UseRoundAssetChip = InArgs._UseRoundAssetChip;
+		SmallAssetChipBorder = InArgs._SmallAssetChipBorder;
 		EditModeVisibility = InArgs._IsEditModeVisible;
 		AlwaysExpandTooltip = InArgs._AlwaysExpandTooltip;
 		AssetThumbnail->OnAssetDataChanged().AddSP(this, &SAssetThumbnail::OnAssetDataChanged);
-
 		const FAssetData& AssetData = AssetThumbnail->GetAssetData();
 
 		UClass* Class = FindObjectSafe<UClass>(AssetData.AssetClassPath);
@@ -312,57 +317,40 @@ public:
 		TSharedRef<SWidget> ContentWidget = OverlayWidget;
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			if (bShowAssetChip)
+			if (ShowAssetChip.IsSet() && SmallAssetChipBorder.IsSet() && UseRoundAssetChip.IsSet())
 			{
-				FString ThumbnailBorder = TEXT(".AssetBorder");
-				if (InArgs._SmallAssetChipBorder)
-				{
-					ThumbnailBorder = TEXT(".AssetBorderSmall");
-				}
-
-				FString ChipBorder = InArgs._UseRoundAssetChip ?
-					InArgs._SmallAssetChipBorder ? TEXT(".AssetTileViewWhiteChipBorderSmall") : TEXT(".AssetTileViewWhiteChipBorder")
-					: InArgs._SmallAssetChipBorder ? TEXT(".AssetTileViewWhiteChipSharpBorderSmall") : TEXT(".AssetTileViewWhiteChipSharpBorder");
-
-				FString Chip = InArgs._UseRoundAssetChip ?
-					InArgs._SmallAssetChipBorder ? TEXT(".AssetTileViewWhiteChipSmall") : TEXT(".AssetTileViewWhiteChip")
-					: InArgs._SmallAssetChipBorder ? TEXT(".AssetTileViewWhiteChipSharpSmall") : TEXT(".AssetTileViewWhiteChipSharp");
-
 				// The asset color chip
 				LayeredImage = SNew(SLayeredImage)
-					.Image(FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*ChipBorder).Get()))
+					.Image(this, &SAssetThumbnail::GetChipBorderBrush)
 					.ColorAndOpacity(FStyleColors::Secondary);
-				LayeredImage->AddLayer(FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*Chip).Get()), AssetColor);
 
-				// Need this to be negative for the Overlay so that it overlaps with the actual border which will keep the ratio correct and won't let the thumbnail over the limits.
-				const FMargin SmallAssetChipMarginOverlay(-1.f);
-				// Asset chip margin
-				const FMargin AssetChipMargin(0.f);
-				const FMargin SmallAssetChipMargin(1.f);
+				TAttribute<const FSlateBrush*> ChipBrushAttribute = TAttribute<const FSlateBrush*>::CreateSP(this, &SAssetThumbnail::GetChipBrush);
+				LayeredImage->AddLayer(ChipBrushAttribute, AssetColor);
+				LayeredImage->SetVisibility(TAttribute<EVisibility>::CreateSP(this, &SAssetThumbnail::GetChipVisibility));
 
 				OverlayWidget->AddSlot()
 					.HAlign(HAlign_Right)
 					.VAlign(VAlign_Top)
-					.Padding(InArgs._SmallAssetChipBorder ? SmallAssetChipMarginOverlay : -2.f)
+					.Padding(TAttribute<FMargin>::CreateSP(this, &SAssetThumbnail::GetChipMargin))
 					[
 						LayeredImage.ToSharedRef()
 					];
 
 				// Image overlay to match the Hovered/Selected status, by design only part of the chip should be highlighted
 				const TSharedRef<SImage> OverlayImage = SNew(SImage)
-					.Image(FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*ThumbnailBorder).Get()))
+					.Image(this, &SAssetThumbnail::GetThumbnailBorderBrush)
 					.Visibility(EVisibility::HitTestInvisible);
 
 				OverlayWidget->AddSlot()
-				.Padding(InArgs._SmallAssetChipBorder ? SmallAssetChipMarginOverlay : -2.f)
+				.Padding(TAttribute<FMargin>::CreateSP(this, &SAssetThumbnail::GetChipMargin))
 				[
 					OverlayImage
 				];
 
 				// Border used to contain the Thumbnail in the ratio
 				const TSharedRef<SBorder> OverlayBorder = SNew(SBorder)
-					.Padding(InArgs._SmallAssetChipBorder ? SmallAssetChipMargin : 2.f)
-					.BorderImage(FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*ThumbnailBorder).Get()));
+					.Padding(TAttribute<FMargin>::CreateSP(this, &SAssetThumbnail::GetOverlayBorderMargin))
+					.BorderImage(this, &SAssetThumbnail::GetThumbnailBorderBrush);
 
 
 				if (AssetChipBorderImageOverride.IsSet())
@@ -412,7 +400,7 @@ public:
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			if (InArgs._AllowAssetStatusThumbnailOverlay && AssetDefinition)
+			if (AllowAssetStatusThumbnailOverlay.IsSet() && AssetDefinition)
 			{
 				const TSharedPtr<FAssetStatusAssetDataInfoProvider> AssetDataInfoProvider = MakeShared<FAssetStatusAssetDataInfoProvider>(AssetData);
 				AssetDefinition->GetAssetStatusInfo(AssetDataInfoProvider, OverlayInfo);
@@ -464,7 +452,7 @@ public:
 			}
 		}
 
-		if( InArgs._AllowAssetSpecificThumbnailOverlay && AssetTypeActions.IsValid() )
+		if (AllowAssetSpecificThumbnailOverlay.IsSet())
 		{
 			FAssetActionThumbnailOverlayInfo OutThumbnailInfo;
 			// Skip ALL older overlay if the new style is enabled
@@ -473,32 +461,6 @@ public:
 				if (AssetDefinition && AssetDefinition->GetThumbnailActionOverlay(AssetData, OutThumbnailInfo))
 				{
 					constexpr int32 OverlayZOrder = 1;
-					if (OutThumbnailInfo.ActionImageWidget.IsValid())
-					{
-						constexpr float PaddingFromTopLeftBorder = 4.f;
-						constexpr float TopLeftImageSize = 20.f;
-						constexpr float BorderPaddingToActionImageWidget = 4.f;
-
-						OverlayWidget->AddSlot()
-						.ZOrder(OverlayZOrder)
-						.VAlign(VAlign_Top)
-						.HAlign(HAlign_Left)
-						.Padding(PaddingFromTopLeftBorder, PaddingFromTopLeftBorder, 0.f, 0.f)
-						[
-							SNew(SBox)
-							.WidthOverride(TopLeftImageSize)
-							.HeightOverride(TopLeftImageSize)
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush(Style, ".AssetThumbnailBar"))
-								.Padding(BorderPaddingToActionImageWidget)
-								.Visibility_Lambda([this] () { return IsHovered() || (EditModeVisibility.IsSet() && EditModeVisibility.Get().IsVisible()) ? EVisibility::Collapsed : EVisibility::Visible; })
-								[
-									OutThumbnailInfo.ActionImageWidget.ToSharedRef()
-								]
-							]
-						];
-					}
 
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					if (OutThumbnailInfo.ActionButtonWidget.IsValid())
@@ -539,7 +501,11 @@ public:
 						ActionButton->SetToolTipText(OutThumbnailInfo.ActionButtonArgs._ToolTipText);
 						ActionButton->SetToolTip(OutThumbnailInfo.ActionButtonArgs._ToolTip);
 						ActionButton->SetCursor(EMouseCursor::Default);
-						ActionButton->SetContent(OutThumbnailInfo.ActionImageWidget.ToSharedRef());
+						TSharedRef<SWidget> ActionImageWidget = OutThumbnailInfo.ActionImageWidget.IsValid()
+							? OutThumbnailInfo.ActionImageWidget.ToSharedRef()
+							: SNew(SImage).Image(FAppStyle::GetBrush("ContentBrowser.AssetAction.PlayIcon"));
+
+						ActionButton->SetContent(ActionImageWidget);
 
 						constexpr float CenterImageSize = 32.f;
 
@@ -558,12 +524,13 @@ public:
 					}
 				}
 			}
-			else
+			else if (AssetTypeActions.IsValid())
 			{
 				// Does the asset provide an additional thumbnail overlay?
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				TSharedPtr<SWidget> AssetSpecificThumbnailOverlay = AssetTypeActions->GetThumbnailOverlay(AssetData);
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				AssetSpecificThumbnailOverlay->SetVisibility(AllowAssetSpecificThumbnailOverlay.Get() ? EVisibility::Visible : EVisibility::Collapsed);
 				if( AssetSpecificThumbnailOverlay.IsValid() )
 				{
 					OverlayWidget->AddSlot()
@@ -939,15 +906,66 @@ private:
 		];
 	}
 
+	const FSlateBrush* GetThumbnailBorderBrush() const
+	{
+		FString ThumbnailBorder = TEXT(".AssetBorder");
+		if (SmallAssetChipBorder.Get())
+		{
+			ThumbnailBorder = TEXT(".AssetBorderSmall");
+		}
+		return FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*ThumbnailBorder).Get());
+	}
+
+	const FSlateBrush* GetChipBorderBrush() const
+	{
+		const FString ChipBorder = UseRoundAssetChip.Get() ?
+			SmallAssetChipBorder.Get() ? TEXT(".AssetTileViewWhiteChipBorderSmall") : TEXT(".AssetTileViewWhiteChipBorder") :
+			SmallAssetChipBorder.Get() ? TEXT(".AssetTileViewWhiteChipSharpBorderSmall") : TEXT(".AssetTileViewWhiteChipSharpBorder");
+
+		return FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*ChipBorder).Get());
+	}
+
+	const FSlateBrush* GetChipBrush() const
+	{
+		const FString Chip = UseRoundAssetChip.Get() ?
+			SmallAssetChipBorder.Get() ? TEXT(".AssetTileViewWhiteChipSmall") : TEXT(".AssetTileViewWhiteChip") :
+			SmallAssetChipBorder.Get() ? TEXT(".AssetTileViewWhiteChipSharpSmall") : TEXT(".AssetTileViewWhiteChipSharp");
+
+		return FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*Chip).Get());
+	}
+
+	EVisibility GetChipVisibility() const
+	{
+		return ShowAssetChip.Get() ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	FMargin GetChipMargin() const
+	{
+		// Need this to be negative for the Overlay so that it overlaps with the actual border which will keep the ratio correct and won't let the thumbnail over the limits.
+		const FMargin SmallAssetChipMarginOverlay(-1.f);
+		return SmallAssetChipBorder.Get() ? SmallAssetChipMarginOverlay : FMargin(-2.f);
+	}
+
+	FMargin GetOverlayBorderMargin() const
+	{
+		// Asset chip margin
+		const FMargin SmallAssetChipMargin(1.f);
+		return SmallAssetChipBorder.Get() ? SmallAssetChipMargin : FMargin(2.f);
+	}
+
 	EVisibility GetStatusBorderVisibility() const
 	{
-		for (const FAssetDisplayInfo& AssetStatus : OverlayInfo)
+		// If not allowed hide it
+		if (AllowAssetStatusThumbnailOverlay.Get())
 		{
-			if (AssetStatus.IsVisible.IsSet() && AssetStatus.IsVisible.Get().IsVisible())
+			for (const FAssetDisplayInfo& AssetStatus : OverlayInfo)
 			{
-				if (!EditModeVisibility.IsSet() || !EditModeVisibility.Get().IsVisible())
+				if (AssetStatus.IsVisible.IsSet() && AssetStatus.IsVisible.Get().IsVisible())
 				{
-					return EVisibility::Visible;
+					if (!EditModeVisibility.IsSet() || !EditModeVisibility.Get().IsVisible())
+					{
+						return EVisibility::Visible;
+					}
 				}
 			}
 		}
@@ -956,7 +974,7 @@ private:
 
 	EVisibility GetActionButtonVisibility() const
 	{
-		return IsHovered() && (!EditModeVisibility.IsSet() || !EditModeVisibility.Get().IsVisible()) ? EVisibility::Visible : EVisibility::Collapsed;
+		return IsHovered() && AllowAssetSpecificThumbnailOverlay.Get() && (!EditModeVisibility.IsSet() || !EditModeVisibility.Get().IsVisible()) ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	TSharedRef<SWidget> CreateStatusWidget(int32 StatusIndex, const FAssetDisplayInfo& InStatusInfo) const
@@ -1489,11 +1507,14 @@ private:
 	TArray<FAssetDisplayInfo> OverlayInfo;
 	TArray<TSharedPtr<SWidget>> Statuses;
 	TSharedPtr<IAssetSystemInfoProvider> AssetSystemInfoProvider;
-	bool bShowAssetChip;
+	TAttribute<bool> ShowAssetChip;
+	TAttribute<bool> SmallAssetChipBorder;
+	TAttribute<bool> UseRoundAssetChip;
 	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
 	TAttribute<EVisibility> EditModeVisibility;
 	TAttribute<bool> AlwaysExpandTooltip;
-
+	TAttribute<bool> AllowAssetSpecificThumbnailOverlay;
+	TAttribute<bool> AllowAssetStatusThumbnailOverlay;
 	bool bAllowHintText;
 	bool bAllowRealTimeOnHovered;
 
@@ -1665,6 +1686,12 @@ void FAssetThumbnail::SetAsset( const FAssetData& InAssetData )
 
 TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailConfig& InConfig )
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const TAttribute<bool> AssetThumbnailOverlayAttribute = InConfig.AllowAssetSpecificThumbnailOverlay.IsSet() ?
+		                                                        InConfig.AllowAssetSpecificThumbnailOverlay :
+		                                                        InConfig.bAllowAssetSpecificThumbnailOverlay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	TSharedPtr<SWidget> ThumbnailWidget = nullptr;
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
@@ -1680,18 +1707,18 @@ TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailC
 			.AllowHintText(InConfig.bAllowHintText)
 			.AllowRealTimeOnHovered(InConfig.bAllowRealTimeOnHovered)
 			.ClassThumbnailBrushOverride(InConfig.ClassThumbnailBrushOverride)
-			.AllowAssetSpecificThumbnailOverlay(InConfig.bAllowAssetSpecificThumbnailOverlay)
+			.AllowAssetSpecificThumbnailOverlay(AssetThumbnailOverlayAttribute)
 			.AssetTypeColorOverride(InConfig.AssetTypeColorOverride)
 			.Padding(InConfig.Padding)
 			.GenericThumbnailSize(InConfig.GenericThumbnailSize)
 			.AssetSystemInfoProvider(InConfig.AssetSystemInfoProvider)
 			.TooltipOverride(InConfig.TooltipOverride)
-			.AllowAssetStatusThumbnailOverlay(InConfig.bAllowAssetStatusThumbnailOverlay)
-			.ShowAssetChip(InConfig.bShowAssetChip)
-			.UseRoundAssetChip(InConfig.bUseRoundAssetChip)
+			.AllowAssetStatusThumbnailOverlay(InConfig.AllowAssetStatusThumbnailOverlay)
+			.ShowAssetChip(InConfig.ShowAssetChip)
+			.UseRoundAssetChip(InConfig.UseRoundAssetChip)
 			.CanDisplayEditModePrimitiveTools(InConfig.bCanDisplayEditModePrimitiveTools)
 			.IsEditModeVisible(InConfig.IsEditModeVisible)
-			.SmallAssetChipBorder(InConfig.bSmallAssetChipBorder)
+			.SmallAssetChipBorder(InConfig.SmallAssetChipBorder)
 			.AssetChipBorderImageOverride(InConfig.AssetChipBorderImageOverride)
 			.AlwaysExpandTooltip(InConfig.AlwaysExpandTooltip)
 			.ColorStripOrientation(InConfig.ColorStripOrientation);
@@ -1710,7 +1737,7 @@ TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailC
 			.AllowHintText(InConfig.bAllowHintText)
 			.AllowRealTimeOnHovered(InConfig.bAllowRealTimeOnHovered)
 			.ClassThumbnailBrushOverride(InConfig.ClassThumbnailBrushOverride)
-			.AllowAssetSpecificThumbnailOverlay(InConfig.bAllowAssetSpecificThumbnailOverlay)
+			.AllowAssetSpecificThumbnailOverlay(AssetThumbnailOverlayAttribute)
 			.AssetTypeColorOverride(InConfig.AssetTypeColorOverride)
 			.Padding(InConfig.Padding)
 			.GenericThumbnailSize(InConfig.GenericThumbnailSize)

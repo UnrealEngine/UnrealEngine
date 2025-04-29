@@ -470,6 +470,18 @@ protected:
 	/** Generic ThumbnailSize for the Thumbnail */
 	int32 GetGenericThumbnailSize() const;
 
+	/** Get if AssetStatus should be visible */
+	bool ShouldAllowAssetStatusOverlay(bool bForceGenericThumbnail) const;
+
+	/** Get if AssetAction should be visible */
+	bool ShouldAllowAssetActionOverlay(bool bForceGenericThumbnail) const;
+
+	/** Get if the AssetChip should be visible */
+	bool ShouldUseAssetChip() const;
+
+	/** Get if the small AssetChip should be used instead of the standard size one */
+	bool ShouldUseSmallAssetChip() const;
+
 private:
 	/** New Style columns generation */
 	TSharedRef<SWidget> GenerateWidgetForColumnNewStyle(const FName& ColumnName, FIsSelected InIsSelected);

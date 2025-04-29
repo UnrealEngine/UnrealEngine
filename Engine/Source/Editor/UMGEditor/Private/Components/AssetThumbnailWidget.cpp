@@ -17,7 +17,7 @@ FAssetThumbnailConfig FAssetThumbnailWidgetSettings::ToThumbnailConfig() const
 	Result.bForceGenericThumbnail				= bForceGenericThumbnail;
 	Result.bAllowHintText						= bAllowHintText;
 	Result.bAllowRealTimeOnHovered				= bAllowRealTimeOnHovered;
-	Result.bAllowAssetSpecificThumbnailOverlay	= bAllowAssetSpecificThumbnailOverlay;
+	Result.AllowAssetSpecificThumbnailOverlay	= bAllowAssetSpecificThumbnailOverlay;
 	Result.ThumbnailLabel						= static_cast<EThumbnailLabel::Type>(ThumbnailLabel);
 	Result.HighlightedText						= TAttribute<FText>::CreateLambda([Delegate = HighlightedTextDelegate]()
 	{

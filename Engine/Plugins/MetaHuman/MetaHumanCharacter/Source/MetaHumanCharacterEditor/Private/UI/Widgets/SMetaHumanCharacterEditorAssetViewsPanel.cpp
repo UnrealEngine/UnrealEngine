@@ -351,10 +351,10 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateThumbnailWidget()
 		FAssetThumbnailConfig ThumbnailConfig;
 		ThumbnailConfig.bAllowFadeIn = true;
 		ThumbnailConfig.bAllowRealTimeOnHovered = false; // we use our own OnMouseEnter/Leave for logical asset item
-		ThumbnailConfig.bAllowAssetSpecificThumbnailOverlay = true;
-		ThumbnailConfig.bUseRoundAssetChip = true;
-		ThumbnailConfig.bShowAssetChip = true;
-		ThumbnailConfig.bAllowAssetStatusThumbnailOverlay = true;
+		ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = true;
+		ThumbnailConfig.UseRoundAssetChip = true;
+		ThumbnailConfig.ShowAssetChip = true;
+		ThumbnailConfig.AllowAssetStatusThumbnailOverlay = true;
 		ThumbnailConfig.AssetChipBorderImageOverride = TAttribute<const FSlateBrush*>::CreateSP(this, &SMetaHumanCharacterAssetViewItem::GetAssetAreaOverlayBackgroundImage);
 
 		ThumbnailWidget = 

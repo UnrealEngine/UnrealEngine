@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #include "SAssetGroupItemView.h"
 
 #include "MetaHumanAssetReport.h"
@@ -204,7 +204,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 
 		// Create the thumbnails for the asset preview pane
 		FAssetThumbnailConfig Config;
-		Config.bShowAssetChip = false;
+		Config.ShowAssetChip = false;
 		ThumbnailPool = MakeShared<FAssetThumbnailPool>(256, true);
 		AssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), SmallThumbnailSize, SmallThumbnailSize, ThumbnailPool);
 		LargeAssetThumbnail = MakeShared<FAssetThumbnail>(FAssetData(), LargeThumbnailSize, LargeThumbnailSize, ThumbnailPool);

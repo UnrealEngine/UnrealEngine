@@ -5839,7 +5839,7 @@ float SAssetView::GetListViewItemHeight() const
 
 FMargin SAssetView::GetListViewItemPadding() const
 {
-	return UE::Editor::ContentBrowser::IsNewStyleEnabled() && GetThumbnailSize() >= EThumbnailSize::Large
+	return UE::Editor::ContentBrowser::IsNewStyleEnabled()
 		? FMargin(0.f, (float)ListViewThumbnailPadding)
 		: FMargin(0.f);
 }
