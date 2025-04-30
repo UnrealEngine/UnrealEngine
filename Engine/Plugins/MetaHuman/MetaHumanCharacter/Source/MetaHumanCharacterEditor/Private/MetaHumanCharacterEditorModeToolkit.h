@@ -54,9 +54,6 @@ private:
 	/** Creates the widget used to display custom warnings. */
 	TSharedRef<SWidget> MakeCustomWarningsWidget();
 
-	/** Creates the widget used to display the face editing tools as an overlay in the viewport. */
-	TSharedRef<SWidget> MakeFaceEditingToolsOverlayWidget();
-
 	/** Creates the tool palettes and register them in the FToolkitBuilder.  */
 	void RegisterPalettes();
 
@@ -90,12 +87,6 @@ private:
 
 	/** Contains the widget container for the Active Tool view */
 	TSharedPtr<SWidget> ActiveToolViewWidget;
-
-	/** Contains the widget container for the Accept/Cancel buttons for tools */
-	TSharedPtr<SWidget> AcceptOrCancelOverlayWidget;
-
-	/** Contains the widget container for the vertical toolbar with face editing tools */
-	TSharedPtr<SWidget> FaceEditingToolsOverlayWidget;
 
 	/** Custom warning */
 	FText CustomWarning;

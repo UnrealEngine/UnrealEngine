@@ -241,18 +241,6 @@ void FMetaHumanCharacterEditorToolkit::CreateEditorModeManager()
 	StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager)->SetPreviewScene(PreviewScene.Get());
 }
 
-void FMetaHumanCharacterEditorToolkit::AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 InZOrder)
-{
-	TSharedPtr<SMetaHumanCharacterEditorViewport> ViewportWidget = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(ViewportTabContent->GetFirstViewport());
-	ViewportWidget->AddOverlayWidget(InViewportOverlayWidget, InZOrder);
-}
-
-void FMetaHumanCharacterEditorToolkit::RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget)
-{
-	TSharedPtr<SMetaHumanCharacterEditorViewport> ViewportWidget = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(ViewportTabContent->GetFirstViewport());
-	ViewportWidget->RemoveOverlayWidget(InViewportOverlayWidget);
-}
-
 void FMetaHumanCharacterEditorToolkit::SaveAsset_Execute()
 {
 	if (HasActiveTool())

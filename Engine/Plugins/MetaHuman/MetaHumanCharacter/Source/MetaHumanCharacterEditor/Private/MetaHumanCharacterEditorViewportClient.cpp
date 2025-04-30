@@ -397,23 +397,37 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 
 			StatusInfos.Add(TPair<FText, FText>(RigStateTextKey, RigStateTextValue));
 
-			FText FaceTextKey = LOCTEXT("FaceTextureInfoKey", "Face Texture");
-			FText FaceTextValue = LOCTEXT("FaceTextureInfoUnavailable", "Unavailable");
+			FText TextureSourcesKey = LOCTEXT("TextureSourcesKey", "Texture Sources");
 			FInt32Point FaceResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor);
+			FInt32Point BodyResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Basecolor);
+			
+			FText TextureSourcesAvailable = LOCTEXT("TextureSourcesUnavailable", "Available");
+			FText TextureSourcesUnavailable = LOCTEXT("TextureSourcesUnavailable", "Unavailable");
+			FText FaceTextValue = TextureSourcesUnavailable;
+			FText BodyTextValue = TextureSourcesUnavailable;
 			if (FaceResolution.X > 0)
 			{
 				FaceTextValue = FText::FromString(FString::FromInt(FaceResolution.X / 1024).Append(TEXT("k")));
 			}
-			StatusInfos.Add(TPair<FText, FText>(FaceTextKey, FaceTextValue));
-
-			FText BodyTextKey = LOCTEXT("BodyTextureInfoKey", "Body Texture");
-			FText BodyTextValue = LOCTEXT("BodyTextureInfoUnavailable", "Unavailable");
-			FInt32Point BodyResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Basecolor);
 			if (BodyResolution.X > 0)
 			{
 				BodyTextValue = FText::FromString(FString::FromInt(BodyResolution.X / 1024).Append(TEXT("k")));
 			}
-			StatusInfos.Add(TPair<FText, FText>(BodyTextKey, BodyTextValue));
+			FText TextureSourcesValue = FText::FormatOrdered(FTextFormat::FromString(TEXT("{0} ({1}), {2} ({3})")), FaceTextValue, LOCTEXT("TextureSourcesFaceKey", "face"), BodyTextValue, LOCTEXT("TextureSourcesBodyKey", "body"));
+			const TSharedRef<FMetaHumanCharacterEditorData>* MetaHumanCharacterEditorData = Subsystem->GetMetaHumanCharacterEditorData(Character);
+			if (MetaHumanCharacterEditorData)
+			{
+				if (MetaHumanCharacterEditorData->Get().SkinSettings.IsSet() && MetaHumanCharacterEditorData->Get().SkinSettings.GetValue().bEnableTextureOverrides)
+				{
+					TextureSourcesValue = LOCTEXT("TextureSourcesOverriden", "Overrides");
+				}
+			}
+			else if (Character->SkinSettings.bEnableTextureOverrides)
+			{
+				TextureSourcesValue = LOCTEXT("TextureSourcesOverriden", "Overrides");
+			}
+			StatusInfos.Add(TPair<FText, FText>(TextureSourcesKey, TextureSourcesValue));
+
 
 			FText BodyTypeTextKey = LOCTEXT("BodyTypeKey", "Body Type");
 			FText BodyTypeTextValue = LOCTEXT("BodyTypeValue", "Parameteric");
@@ -425,7 +439,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			
 			FDrawInfoOptions DrawInfoOptions;
 			DrawInfoOptions.bTitleLeft = true;
-			DrawInfoOptions.TopCenter.X = 100 * InCanvas->GetDPIScale();
+			DrawInfoOptions.TopCenter.X = 120 * InCanvas->GetDPIScale();
 			DrawInfoOptions.TopCenter.Y = 20 * InCanvas->GetDPIScale();
 			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status"), StatusInfos, DrawInfoOptions);
 		}

@@ -21,6 +21,7 @@
 #include "SScrubControlPanel.h"
 #include "ITransportControl.h" 
 #include "SWarningOrErrorBox.h"
+#include "Widgets/Text/SRichTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -110,11 +111,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportAnimationBar::MakeAnimation
 			SNew(SBox)
 				.Padding(2.f)
 				[
-					SNew(SWarningOrErrorBox)
+					SNew(SRichTextBlock)
 						.AutoWrapText(false)
-						.MessageStyle(EMessageStyle::Warning)
 						.Visibility(this, &SMetaHumanCharacterEditorViewportAnimationBar::WarningVisibility)
-						.Message(LOCTEXT("AnimationDisableWhenUnrigged", "Animation Preview requires a rig to play. Create a Rig to enable it."))
+						.Text(LOCTEXT("AnimationDisableWhenUnrigged", "Playback disabled on unrigged Assets. Create a Rig to enable"))
 				]
 		];
 

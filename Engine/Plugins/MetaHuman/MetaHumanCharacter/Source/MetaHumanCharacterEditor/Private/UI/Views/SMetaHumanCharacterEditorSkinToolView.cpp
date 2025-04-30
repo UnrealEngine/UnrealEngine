@@ -304,7 +304,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		.Padding(2.f, 0.f)
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(TEXT("Geometry HF Delta"), HighFrequencyDeltaProperty, FaceEvaluationProperties)
+			CreatePropertySpinBoxWidget(TEXT("Texture Position Offset"), HighFrequencyDeltaProperty, FaceEvaluationProperties)
 		];
 	
 

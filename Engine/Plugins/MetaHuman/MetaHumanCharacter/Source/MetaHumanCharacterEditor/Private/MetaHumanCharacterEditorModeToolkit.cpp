@@ -107,9 +107,6 @@ void FMetaHumanCharacterEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& 
 
 	ToolsContext->OnToolNotificationMessage.AddSP(this, &FMetaHumanCharacterEditorModeToolkit::PostNotification);
 	ToolsContext->OnToolWarningMessage.AddSP(this, &FMetaHumanCharacterEditorModeToolkit::PostWarning);
-
-	// Add the face editing tools overlay widget in the viewport
-	GetToolkitHost()->AddViewportOverlayWidget(MakeFaceEditingToolsOverlayWidget());
 }
 
 FName FMetaHumanCharacterEditorModeToolkit::GetToolkitFName() const
@@ -152,11 +149,6 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 	// Sorting order matters. First we need to activate optional subtools, then to create the tool widget.
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
-
-	if (AcceptOrCancelOverlayWidget.IsValid() && IsHosted())
-	{
-		GetToolkitHost()->AddViewportOverlayWidget(AcceptOrCancelOverlayWidget.ToSharedRef());
-	}
 }
 
 void FMetaHumanCharacterEditorModeToolkit::OnToolEnded(UInteractiveToolManager* InManager, UInteractiveTool* InTool)
@@ -167,11 +159,6 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolEnded(UInteractiveToolManager* 
 
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
-
-	if (AcceptOrCancelOverlayWidget.IsValid() && IsHosted())
-	{
-		GetToolkitHost()->RemoveViewportOverlayWidget(AcceptOrCancelOverlayWidget.ToSharedRef());
-	}
 
 	InTool->OnPropertySetsModified.RemoveAll(this);
 }
@@ -413,45 +400,6 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeActiveToolViewWidg
 			+ SVerticalBox::Slot()
 			[
 				SAssignNew(ActiveToolViewWidget, SVerticalBox)
-			]
-		];
-}
-
-TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeFaceEditingToolsOverlayWidget()
-{
-	const bool bForceSmallIcons = true;
-	FVerticalToolBarBuilder ToolbarBuilder{ GetToolkitCommands(), FMultiBoxCustomization::None, TSharedPtr<FExtender>(), bForceSmallIcons };
-	ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
-
-	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
-
-	ToolbarBuilder.AddToolBarButton(Commands.ResetFaceTool);
-	ToolbarBuilder.AddWidget(SNew(SSpacer).Size(FVector2D(1, 1)));
-	ToolbarBuilder.AddToolBarButton(Commands.BeginFaceBlendTool);
-	ToolbarBuilder.AddWidget(SNew(SSpacer).Size(FVector2D(1, 1)));
-	ToolbarBuilder.AddToolBarButton(Commands.BeginFaceMoveTool);
-	ToolbarBuilder.AddWidget(SNew(SSpacer).Size(FVector2D(1, 1)));
-	ToolbarBuilder.AddToolBarButton(Commands.BeginFaceSculptTool);
-	
-	
-
-	return SAssignNew(FaceEditingToolsOverlayWidget, SVerticalBox)
-		+ SVerticalBox::Slot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Top)
-		.Padding(FMargin{ 2.0, 200.0, 0.0, 0.0 })
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::Get().GetBrush("EditorViewport.OverlayBrush"))
-			.Padding(FMargin{ 3.0, 6.0, 3.0, 6.0 })
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(FMargin{ 0.0, 0.0, 0.0, 0.0 })
-				[
-					ToolbarBuilder.MakeWidget()
-				]
 			]
 		];
 }

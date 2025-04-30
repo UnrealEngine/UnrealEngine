@@ -42,8 +42,6 @@ public:
 	virtual FName GetToolkitFName() const;
 	virtual FText GetBaseToolkitName() const;
 	virtual void CreateEditorModeManager() override;
-	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 InZOrder = INDEX_NONE) override;
-	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
 	virtual void SaveAsset_Execute() override;
 	virtual void InitToolMenuContext(struct FToolMenuContext& InMenuContext) override;
 	//~End FBaseAssetToolkit interface

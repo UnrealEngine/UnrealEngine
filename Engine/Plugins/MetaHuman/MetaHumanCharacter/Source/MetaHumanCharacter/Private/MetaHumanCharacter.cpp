@@ -329,9 +329,9 @@ void UMetaHumanCharacter::StoreSynthesizedFaceTexture(EFaceTextureType InTexture
 
 FInt32Point UMetaHumanCharacter::GetSynthesizedFaceTexturesResolution(EFaceTextureType InFaceTextureType) const
 {
-	if (const TObjectPtr<class UTexture2D>* Texture = SynthesizedFaceTextures.Find(InFaceTextureType))
+	if (const FMetaHumanCharacterTextureInfo* Info = SynthesizedFaceTexturesInfo.Find(InFaceTextureType))
 	{
-		return FInt32Point(Texture->Get()->GetSizeX(), Texture->Get()->GetSizeY());
+		return FInt32Point(Info->SizeX, Info->SizeY);
 	}
 	return FInt32Point(0, 0);
 }

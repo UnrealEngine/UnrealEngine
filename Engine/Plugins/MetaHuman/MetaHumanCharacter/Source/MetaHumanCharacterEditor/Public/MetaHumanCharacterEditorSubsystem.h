@@ -398,6 +398,8 @@ public:
 	/** Runs the editor pipeline (Preview quality) for the given character. Use whenever changes are made that should be reflected in the preview */
 	void RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter);
 
+	/** Gets a readonly view on the character editor data */
+	const TSharedRef<FMetaHumanCharacterEditorData>* GetMetaHumanCharacterEditorData(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 private:
 	/**
 	 * Initializes the editing state for a Character without registering it.

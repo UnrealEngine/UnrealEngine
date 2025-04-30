@@ -281,7 +281,7 @@ FToolMenuEntry CreateEnvironmentSubmenu()
 				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"Environment",
 					Label,
-					LOCTEXT("EnvironmentSubmenuTooltip", "Environment Options"),
+					LOCTEXT("EnvironmentSubmenuTooltip", "Select environment"),
 					FNewToolMenuDelegate::CreateLambda(
 						[](UToolMenu* Submenu) -> void
 						{
@@ -360,7 +360,7 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"Camera",
 					Label,
-					LOCTEXT("CameraSelectionSubmenuTooltip", "Camera selection options"),
+					LOCTEXT("CameraSelectionSubmenuTooltip", "Select camera framing"),
 					FNewToolMenuDelegate::CreateLambda(
 						[](UToolMenu* Submenu) -> void
 						{
@@ -489,7 +489,7 @@ FToolMenuEntry CreateLODSubmenu()
 				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"LOD",
 					Label,
-					LOCTEXT("LODSubmenuTooltip", "LOD selection options"),
+					LOCTEXT("LODSubmenuTooltip", "Select LOD"),
 					FNewToolMenuDelegate::CreateLambda(
 						[](UToolMenu* Submenu) -> void
 						{
@@ -567,7 +567,7 @@ FToolMenuEntry CreateRenderingQualitySubmenu()
 				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"RenderingQuality",
 					Label,
-					LOCTEXT("RenderingQualitySubmenuTooltip", "Rendering quality selection options"),
+					LOCTEXT("RenderingQualitySubmenuTooltip", "Select rendering quality"),
 					FNewToolMenuDelegate::CreateLambda(
 						[](UToolMenu* Submenu) -> void
 						{
@@ -645,7 +645,7 @@ FToolMenuEntry CreatePreviewMaterialSubmenu()
 				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"PreviewMaterial",
 					Label,
-					LOCTEXT("MaterialSubmenuLabelTooltip", "Select preview material."),
+					LOCTEXT("MaterialSubmenuLabelTooltip", "Select preview material"),
 					FNewToolMenuDelegate::CreateLambda(
 						[](UToolMenu* Submenu) -> void
 						{
@@ -656,6 +656,50 @@ FToolMenuEntry CreatePreviewMaterialSubmenu()
 					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Clay")
 				);
 				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+			}
+		)
+	);
+}
+
+FToolMenuEntry CreateViewportOverlayToggle()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicViewportOverlayToggle",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>());
+				InDynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+					NAME_None,
+					FToolUIActionChoice(FUIAction(
+						FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									if (UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+									{
+										MetaHumanCharacter->ViewportSettings.bShowViewportOverlays = !MetaHumanCharacter->ViewportSettings.bShowViewportOverlays;
+									}
+								}
+							}),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+							{
+								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+								{
+									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+									if (MetaHumanCharacter)
+									{
+										return MetaHumanCharacter->ViewportSettings.bShowViewportOverlays ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+									}
+								}
+								return ECheckBoxState::Unchecked;
+							})
+					)),
+					TAttribute<FText>{},
+					LOCTEXT("ViewportToolbarToggleViewport", "Toggle viewport overlay"),
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Keyboard")
+				));
 			}
 		)
 	);

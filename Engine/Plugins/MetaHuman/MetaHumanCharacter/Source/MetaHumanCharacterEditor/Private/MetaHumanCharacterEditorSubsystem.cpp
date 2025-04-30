@@ -330,6 +330,11 @@ void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(TN
 		InCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections());
 }
 
+const TSharedRef<FMetaHumanCharacterEditorData>* UMetaHumanCharacterEditorSubsystem::GetMetaHumanCharacterEditorData(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+{
+	return CharacterDataMap.Find(InCharacter);
+}
+
 bool UMetaHumanCharacterEditorSubsystem::IsTickable() const
 {
 	// Only tick if we are waiting on texture data from being loaded
