@@ -41,7 +41,6 @@
 namespace UE::MetaHuman::Private
 {
 	static const FName GenericSlotName = FName(TEXT("Others"));
-	static const FName VirtualFolderName = FName(TEXT("Individual Assets"));
 
 	static constexpr float TileSize = 128.f;
 	static constexpr float ThumbnailSize = 112.f;
@@ -551,6 +550,11 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 
 	for (const FMetaHumanCharacterAssetsSection& Section : Sections)
 	{
+		if (Section.bPureVirtual)
+		{
+			continue;
+		}
+
 		FMetaHumanCharacterAssetObserver::Get().StartObserving(FName(Section.ContentDirectoryToMonitor.Path));
 		SubscriberHandle = FMetaHumanCharacterAssetObserver::Get().SubscribeToObserver(
 			FName(Section.ContentDirectoryToMonitor.Path),
@@ -1144,7 +1148,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 	// Add individual assets section
 	FMetaHumanCharacterAssetsSection IndividualAssetsSection;
 	IndividualAssetsSection.SlotName = SlotName;
-	IndividualAssetsSection.ContentDirectoryToMonitor.Path = VirtualFolderName.ToString();
 	IndividualAssetsSection.ClassesToFilter = VirtualFolderClassesToFilter;
 	IndividualAssetsSection.bPureVirtual = true;
 	Sections.Add(IndividualAssetsSection);
@@ -1176,9 +1179,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 				return Section.bPureVirtual;
 			});
 
-	bool bHasVirtualFolder = true;
 	if (bShowSingleFolder)
 	{
+		const bool bHasVirtualFolder = true;
 		// Add a single asset view for all sections
 		AssetViewsBox->AddSlot()
 			.Padding(-6.f, -4.f)
@@ -1204,9 +1207,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 		// Gather all sections before iterating
 		for (const FMetaHumanCharacterAssetsSection& Section : Sections)
 		{
+			const bool bHasVirtualFolder = Section.bPureVirtual;
 			const FString FolderName = Section.ContentDirectoryToMonitor.Path;
-			const FSlateBrush* FolderIcon = FolderName != VirtualFolderName ? FAppStyle::Get().GetBrush(TEXT("Icons.FolderClosed")) : nullptr;
-			bHasVirtualFolder = FolderName == VirtualFolderName;
+			const FSlateBrush* FolderIcon = bHasVirtualFolder ? nullptr : FAppStyle::Get().GetBrush(TEXT("Icons.FolderClosed"));
 
 			AssetViewsBox->AddSlot()
 				.Padding(-6.f, -4.f)

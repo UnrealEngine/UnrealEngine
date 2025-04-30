@@ -53,9 +53,6 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorWardrobeToolView"
 
-FName SMetaHumanCharacterEditorWardrobeToolView::VirtualFolderName = FName(TEXT("Individual Assets"));
-FName SMetaHumanCharacterEditorWardrobeToolView::SkeletalMeshSlotName = FName(TEXT("SkeletalMesh"));
-
 static bool GMHWardrobeItemAssetThumbnailLoadAssetsFallback = false;
 static FAutoConsoleVariableRef CCvarMHWardrobeItemAssetThumbnailLoadAssetsFallback(
 	TEXT("MH.Editor.WardrobeItems.Thumbnails.LoadAssetsFallback"),
@@ -401,13 +398,6 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 		Sections.AddUnique(InSection);
 	}
 
-	FMetaHumanCharacterAssetsSection SkelMeshClothingSection;
-	SkelMeshClothingSection.ClassesToFilter = { USkeletalMesh::StaticClass() };
-	SkelMeshClothingSection.ContentDirectoryToMonitor.Path = VirtualFolderName.ToString();
-	SkelMeshClothingSection.SlotName = SkeletalMeshSlotName;
-	SkelMeshClothingSection.bPureVirtual = true;
-	Sections.AddUnique(SkelMeshClothingSection);
-
 	// Filter valid section settings
 	TArray<FName> SpecificationSlotNames;
 	InSpec->Slots.GetKeys(SpecificationSlotNames);
@@ -459,34 +449,32 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorWardrobeToolVi
 
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& Section) const
 {
-	bool bIsCompatible = false;
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
 	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
 	const UObject* AssetObject = Item.IsValid() ? Item->AssetData.GetAsset() : nullptr;
 	if (!IsValid(Collection) || !IsValid(AssetObject))
 	{
-		return bIsCompatible;
+		return false;
 	}
 
 	const UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(AssetObject);
 	if (!IsValid(WardrobeItem))
 	{
-		return bIsCompatible;
+		return false;
 	}
 
-	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(Item->SlotName);
-	if (PipelineSlot && WardrobeItem->PrincipalAsset.IsValid())
+	if (const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(Item->SlotName))
 	{
-		const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-		const FAssetData PrincipalAssetData = AssetRegistry.GetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath());
-		bIsCompatible = PipelineSlot->SupportsAsset(PrincipalAssetData);
+		const FAssetData PrincipalAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath());
+		return PipelineSlot->SupportsAsset(PrincipalAssetData);
 	}
-	else if (Item->SlotName == NAME_None)
+	
+	if (Item->SlotName == NAME_None)
 	{
-		bIsCompatible = true;
+		return true;
 	}
 
-	return bIsCompatible;
+	return false;
 }
 
 bool SMetaHumanCharacterEditorWardrobeToolView::IsItemChecked(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
@@ -696,7 +684,7 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 		return Items;
 	}
 
-	if (InSection.ContentDirectoryToMonitor.Path == VirtualFolderName.ToString())
+	if (InSection.bPureVirtual)
 	{
 		Items.Append(GetWardrobeIndividualAssets(SlotName));
 		return Items;
@@ -883,13 +871,13 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 			{
 				for (const TSharedRef<FMetaHumanCharacterAssetViewItem>& Item : Kvp.Value)
 				{
-					const FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
-
 					switch (WearRequest)
 					{
 						case EWearRequest::Wear:
 						{
 							TryPrepareItem(Item);
+							const FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
+
 							if (Instance->TryAddSlotSelection(SlotSelectionItem))
 							{
 								bCollectionUpdated = true;
@@ -899,6 +887,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 						}
 						case EWearRequest::Unwear:
 						{
+							const FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
 							if (Instance->TryRemoveSlotSelection(SlotSelectionItem))
 							{
 								bCollectionUpdated = true;
@@ -908,6 +897,8 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 						case EWearRequest::Toggle:
 						{
 							TryPrepareItem(Item);
+							const FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
+
 							if (!Instance->TryRemoveSlotSelection(SlotSelectionItem))
 							{
 								// If the item couldn't be removed, adding it should succeed

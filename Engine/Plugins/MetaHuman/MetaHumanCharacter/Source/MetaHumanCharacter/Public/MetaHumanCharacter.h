@@ -47,6 +47,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterAssetsSection
 	TArray<TSubclassOf<UObject>> ClassesToFilter;
 
 	/** True if this section should be considered a pure virtual folder */
+	UPROPERTY()
 	bool bPureVirtual = false;
 
 	bool operator==(const FMetaHumanCharacterAssetsSection& Other) const
