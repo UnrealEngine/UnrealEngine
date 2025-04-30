@@ -440,12 +440,6 @@ protected:
 												  const FString& InTargetFolderName,
 												  TNotNull<UObject*> InOuterForGeneratedAssets) const;
 
-	/**
-	 * Returns true if the asset type is supported.
-	 * If not supported references to the asset are going to be nulled in unpacked assets
-	 */
-	virtual bool IsAssetSupported(UObject* InObject) const;
-
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 

@@ -49,6 +49,7 @@
 #include "ObjectTools.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/EngineVersion.h"
+#include "BlueprintCompilationManager.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
@@ -505,7 +506,7 @@ UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetMetaHum
 
 void FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(TNotNull<UObject*> InObject)
 {
-	TNotNull<UPackage*> DestPackage = InObject->GetOutermost();
+	TNotNull<UPackage*> DestPackage = InObject->GetPackage();
 	FMetaData& DestMetadata = DestPackage->GetMetaData();
 
 	const FName VersionTag("MHAssetVersion");
@@ -517,7 +518,8 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 	const TSet<UObject*>& InDependencies, 
 	const FString& InDependencyRootPath, 
 	TSet<UObject*>& InOutObjectsToReplaceWithin, 
-	TMap<UObject*, UObject*>& OutDuplicatedDependencies)
+	TMap<UObject*, UObject*>& OutDuplicatedDependencies,
+	TFunction<bool(const UObject*)> InIsAssetSupported)
 {
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
@@ -529,6 +531,14 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 	// Perform the duplication of each collected dependency
 	for (UObject* DependencyAsset : InDependencies)
 	{
+		if (!InIsAssetSupported(DependencyAsset))
+		{
+			// If the asset is not supported by the pipeline, set the duplicated dependency to nullptr so any references to it can be updated
+			OutDuplicatedDependencies.Emplace(DependencyAsset, nullptr);
+
+			continue;
+		}
+
 		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DuplicatingDependency", "Duplicating '{0}'"), FText::FromName(DependencyAsset->GetFName())));
 
 		FString RelativePath;
@@ -551,10 +561,10 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 		UObject* DuplicatedDependency = DuplicateObject(DependencyAsset, TargetPackage, NAME_None);
 		NewAssets.Add(TStrongObjectPtr<UObject>(DuplicatedDependency));
 
+		// Set the MH version for the new asset
 		FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(DuplicatedDependency);
 
 		DuplicatedDependency->MarkPackageDirty();
-
 		AssetRegistry.AssetCreated(DuplicatedDependency);
 
 		OutDuplicatedDependencies.Emplace(DependencyAsset, DuplicatedDependency);
@@ -603,6 +613,18 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 	}
 
 	ObjectTools::ForceReplaceReferences(ReplaceRequests, InOutObjectsToReplaceWithin);
+
+	// Compile duplicated BPs as needed
+	for (UObject* DuplicatedObject : DuplicatedDependenciesArray)
+	{
+		if (UBlueprint* DuplicatedBP = Cast<UBlueprint>(DuplicatedObject))
+		{
+			const FBPCompileRequest Request(DuplicatedBP, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
+			FBlueprintCompilationManager::CompileSynchronously(Request);
+			DuplicatedBP->PreEditChange(nullptr);
+			DuplicatedBP->PostEditChange();
+		}
+	}
 }
 
 void FMetaHumanCharacterEditorBuild::ReportMessageLogErrors(bool bWasSuccessful, const FText& InSuccessMessageText, const FText& FailureMessageText)
@@ -825,7 +847,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 				});
 
 			TMap<UObject*, UObject*> DuplicatedDependencies;
-			DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies);
+			DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies, [](const UObject* Obj) { return true; });
 		}
 
 		const FText SuccessMessageText = LOCTEXT("CharacterAssemblySucceeded", "MetaHuman Character assembly succeeded");

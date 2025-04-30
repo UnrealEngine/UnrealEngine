@@ -7,6 +7,7 @@
 #include "UObject/SoftObjectPtr.h"
 #include "Containers/Set.h"
 #include "Containers/Map.h"
+#include "Templates/Function.h"
 #include "MetaHumanTypesEditor.h"
 
 #include "MetaHumanCharacterBuild.generated.h"
@@ -108,12 +109,14 @@ struct FMetaHumanCharacterEditorBuild
 	 * @param InDependencyRootPath new root folder for the dependencies to be copied
 	 * @param InOutObjectsToReplaceWithin set with all objects that reference the dependencies and need to resolve their references
 	 * @param OutDuplicatedDependencies map for every dependency to its new referenced object
+	 * @param InIsAssetSupported Callable to check if an asset should be duplicated
 	 */
 	METAHUMANCHARACTEREDITOR_API static void DuplicateDepedenciesToNewRoot(
 		const TSet<UObject*>& InDependencies,
 		const FString& InDependencyRootPath,
 		TSet<UObject*>& InOutObjectsToReplaceWithin,
-		TMap<UObject*, UObject*>& OutDuplicatedDependencies);
+		TMap<UObject*, UObject*>& OutDuplicatedDependencies,
+		TFunction<bool(const UObject*)> InIsAssetSupported);
 
 	/**
 	 * Helper returning the latest Actor BP version used in the plugin

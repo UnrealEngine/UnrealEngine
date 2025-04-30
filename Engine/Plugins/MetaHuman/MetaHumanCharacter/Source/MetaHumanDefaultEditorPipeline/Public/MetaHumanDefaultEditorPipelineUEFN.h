@@ -35,7 +35,6 @@ public:
 protected:
 
 	//~Begin UMetaHumanDefaultPipelineLegacy interface
-	virtual bool IsAssetSupported(UObject* InObject) const override;
 	virtual TNotNull<USkeleton*> GenerateSkeleton(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets,
 												  TNotNull<USkeleton*> InBaseSkeleton,
 												  const FString& InTargetFolderName,

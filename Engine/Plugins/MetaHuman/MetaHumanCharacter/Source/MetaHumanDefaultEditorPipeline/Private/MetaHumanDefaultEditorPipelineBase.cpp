@@ -1656,11 +1656,6 @@ TNotNull<USkeleton*> UMetaHumanDefaultEditorPipelineBase::GenerateSkeleton(FMeta
 	return InBaseSkeleton;
 }
 
-bool UMetaHumanDefaultEditorPipelineBase::IsAssetSupported(UObject* InObject) const
-{
-	return true;
-}
-
 void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets) const
 {
 	// Get the face material set before removing LODs so unused materials can be removed later

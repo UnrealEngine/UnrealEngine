@@ -618,17 +618,6 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 	return true;
 }
 
-bool UMetaHumanDefaultEditorPipelineUEFN::IsAssetSupported(UObject* InObject) const
-{
-	// AnimBlueprints are not supported in UEFN
-	if (InObject->IsA<UAnimBlueprint>())
-	{
-		return false;
-	}
-
-	return true;
-}
-
 TNotNull<USkeleton*> UMetaHumanDefaultEditorPipelineUEFN::GenerateSkeleton(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets,
 																		   TNotNull<USkeleton*> InBaseSkeleton,
 																		   const FString& InTargetFolderName,
@@ -826,7 +815,17 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(const FMetaHu
 
 	// Keep track of dependencies already duplicated
 	TMap<UObject*, UObject*> DuplicatedDependencies;
-	FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(CollectedDependencies, CommonFolderPath, ObjectsToReplaceWithin, DuplicatedDependencies);
+	FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(CollectedDependencies, CommonFolderPath, ObjectsToReplaceWithin, DuplicatedDependencies, 
+		[](const UObject* InObject)
+		{
+			// AnimBlueprints are not supported in UEFN
+			if (InObject->IsA<UAnimBlueprint>())
+			{
+				return false;
+			}
+
+			return true;
+		});
 
 	// Notify the pipeline that the common dependencies have been unpacked for further processing
 	// Convert the map to have const pointers as keys
