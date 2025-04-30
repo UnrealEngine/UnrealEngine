@@ -1,32 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RewindDebuggerModule.h"
-
-
+#include "AnimInstanceHelpers.h"
+#include "BlueprintDoubleClickHandler.h"
 #include "Engine/Selection.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "IAnimationBlueprintEditorModule.h"
+#include "Kismet2/DebuggerCommands.h"
+#include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyTraceMenu.h"
 #include "RewindDebugger.h"
-#include "RewindDebuggerStyle.h"
 #include "RewindDebuggerCommands.h"
+#include "RewindDebuggerStyle.h"
 #include "SRewindDebugger.h"
-#include "SRewindDebuggerDetails.h"
+#include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "AnimInstanceHelpers.h"
-#include "BlueprintDoubleClickHandler.h"
-#include "PropertyTraceMenu.h"
-#include "ToolMenus.h"
-#include "LevelEditor.h"
-#include "Kismet2/DebuggerCommands.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerModule"
 
 const FName FRewindDebuggerModule::MainTabName("RewindDebugger2");
 const FName FRewindDebuggerModule::DetailsTabName("RewindDebuggerDetails2");
+const FName FRewindDebuggerModule::MainMenuName("RewindDebugger.MainMenu");
+const FName FRewindDebuggerModule::TrackContextMenuName("RewindDebugger.TrackContextMenu");
 
 TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs)
 {
@@ -199,20 +198,20 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 	}
 	
 	RewindDebuggerWidget = SNew(SRewindDebugger, CommandList.ToSharedRef(), MajorTab, SpawnTabArgs.GetOwnerWindow())
-								.DebugTargetActor({ DebuggerInstance->GetDebugTargetActorProperty(), URewindDebuggerSettings::Get().DebugTargetActor})
+								.DebuggedObjectName({ DebuggerInstance->GetDebugTargetActorProperty(), URewindDebuggerSettings::Get().DebugTargetActor})
 								.RecordingDuration(DebuggerInstance->GetRecordingDurationProperty())
-								.DebugComponents(&DebuggerInstance->GetDebugTracks())
+								.Tracks(&DebuggerInstance->GetTracks())
 								.TraceTime(DebuggerInstance->GetTraceTimeProperty())
 								.OnScrubPositionChanged_Raw(DebuggerInstance,&FRewindDebugger::ScrubToTime)
 								.OnViewRangeChanged_Raw(DebuggerInstance,&FRewindDebugger::SetCurrentViewRange)
-								.OnComponentDoubleClicked_Raw(DebuggerInstance, &FRewindDebugger::ComponentDoubleClicked)
-								.OnComponentSelectionChanged_Raw(DebuggerInstance, &FRewindDebugger::ComponentSelectionChanged)
-								.BuildComponentContextMenu_Raw(DebuggerInstance, &FRewindDebugger::BuildComponentContextMenu)
+								.OnTrackDoubleClicked_Raw(DebuggerInstance, &FRewindDebugger::TrackDoubleClicked)
+								.OnTrackSelectionChanged_Raw(DebuggerInstance, &FRewindDebugger::TrackSelectionChanged)
+								.BuildTrackContextMenu_Raw(DebuggerInstance, &FRewindDebugger::BuildTrackContextMenu)
 								.TrackTypes_Lambda([]() { return FRewindDebugger::Instance()->GetTrackTypes(); })
 								.ScrubTime_Lambda([]() { return FRewindDebugger::Instance()->GetScrubTime(); });
 
-	DebuggerInstance->OnTrackCursor(FRewindDebugger::FOnTrackCursor::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::TrackCursor));
-	DebuggerInstance->OnComponentListChanged(FRewindDebugger::FOnComponentListChanged::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::RefreshDebugComponents));
+	DebuggerInstance->SetTrackCursorDelegate(FRewindDebugger::FOnTrackCursor::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::TrackCursor));
+	DebuggerInstance->SetTrackListChangedDelegate(FRewindDebugger::FOnTrackListChanged::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::RefreshTracks));
 
 	MajorTab->SetContent(RewindDebuggerWidget.ToSharedRef());
 
@@ -224,8 +223,8 @@ static FBlueprintDoubleClickHandler BlueprintDoubleClickHandler;
 
 void FRewindDebuggerModule::StartupModule()
 {
-	UToolMenus::Get()->RegisterMenu("RewindDebugger.MainMenu");
-	UToolMenus::Get()->RegisterMenu("RewindDebugger.ComponentContextMenu");
+	UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::MainMenuName);
+	UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::TrackContextMenuName);
 
 	FRewindDebuggerStyle::Initialize();
 	FRewindDebuggerCommands::Register();
@@ -245,7 +244,7 @@ void FRewindDebuggerModule::StartupModule()
 				.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsDebugCategory());
 
 			LevelEditorTabManager->RegisterTabSpawner(
-				DetailsTabName, FOnSpawnTab::CreateRaw(this, &FRewindDebuggerModule::SpawnRewindDebuggerDetailsTab))
+				DetailsTabName, FOnSpawnTab::CreateStatic(&FRewindDebuggerModule::SpawnRewindDebuggerDetailsTab))
 				.SetDisplayName(LOCTEXT("DetailsTabTitle", "Rewind Debugger Details"))
 				.SetIcon(FSlateIcon("RewindDebuggerStyle", "RewindDebugger.RewindDetailsIcon"))
 				.SetTooltipText(LOCTEXT("DetailsWindowTooltipText", "Opens Rewind Debugger Details Window."))
@@ -270,7 +269,7 @@ void FRewindDebuggerModule::StartupModule()
 
 	FPropertyTraceMenu::Register();
 	FAnimInstanceMenu::Register();
-	FRewindDebugger::RegisterComponentContextMenu();
+	FRewindDebugger::RegisterTrackContextMenu();
 	FRewindDebugger::RegisterToolBar();
 }
 

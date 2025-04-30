@@ -1,24 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SRewindDebugger.h"
-
 #include "ActorPickerMode.h"
 #include "Editor.h"
-#include "IGameplayProvider.h"
-#include "IRewindDebuggerTrackCreator.h"
-#include "LocalizationDescriptor.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IGameplayProvider.h"
 #include "Insights/IUnrealInsightsModule.h"
+#include "IRewindDebuggerTrackCreator.h"
+#include "Kismet2/DebuggerCommands.h"
+#include "LocalizationDescriptor.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
-#include "RewindDebuggerStyle.h"
 #include "RewindDebuggerCommands.h"
-#include "SSimpleTimeSlider.h"
-#include "SceneOutlinerPublicTypes.h"
+#include "RewindDebuggerModule.h"
+#include "RewindDebuggerSettings.h"
+#include "RewindDebuggerStyle.h"
 #include "SceneOutlinerModule.h"
 #include "Selection.h"
+#include "SSimpleTimeSlider.h"
 #include "Styling/SlateIconFinder.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -26,37 +27,28 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
-#include "Widgets/Layout/SExpandableArea.h"
-#include "Widgets/Layout/SScrollBox.h"
-#include "Kismet2/DebuggerCommands.h"
-#include "RewindDebuggerSettings.h"
 #include "Widgets/Input/STextComboBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 
 #define LOCTEXT_NAMESPACE "SRewindDebugger"
 
-SRewindDebugger::SRewindDebugger() 
-	: SCompoundWidget()
-	, ViewRange(0,10)
+SRewindDebugger::SRewindDebugger()
+	: ViewRange(0, 10)
 	, Commands(FRewindDebuggerCommands::Get())
-	, DebugComponents(nullptr)
 	, Settings(URewindDebuggerSettings::Get())
-{ 
-}
-
-SRewindDebugger::~SRewindDebugger() 
 {
 }
 
-void SRewindDebugger::TrackCursor(bool bReverse)
+void SRewindDebugger::TrackCursor(const bool bReverse)
 {
-	float ScrubTime = ScrubTimeAttribute.Get();
+	const float ScrubTime = ScrubTimeAttribute.Get();
 	TRange<double> CurrentViewRange = ViewRange;
-	float ViewSize = CurrentViewRange.GetUpperBoundValue() - CurrentViewRange.GetLowerBoundValue();
+	const float ViewSize = CurrentViewRange.GetUpperBoundValue() - CurrentViewRange.GetLowerBoundValue();
 
-	static const double LeadingEdgeSize = 0.05;
-	static const double TrailingEdgeThreshold = 0.01;
+	static constexpr double LeadingEdgeSize = 0.05;
+	static constexpr double TrailingEdgeThreshold = 0.01;
 
-	if(bReverse)
+	if (bReverse)
 	{
 		// playing in reverse (cursor moving left)
 		if (ScrubTime < CurrentViewRange.GetLowerBoundValue() + ViewSize * LeadingEdgeSize)
@@ -96,9 +88,9 @@ void SRewindDebugger::SetViewRange(TRange<double> NewRange)
 
 void SRewindDebugger::ToggleHideTrackType(const FName& TrackType)
 {
-	int32 Index = Settings.HiddenTrackTypes.Find(TrackType);
+	const int32 Index = Settings.HiddenTrackTypes.Find(TrackType);
 
-	if (Index >=0)
+	if (Index >= 0)
 	{
 		Settings.HiddenTrackTypes.RemoveAtSwap(Index);
 	}
@@ -106,7 +98,7 @@ void SRewindDebugger::ToggleHideTrackType(const FName& TrackType)
 	{
 		Settings.HiddenTrackTypes.Add(TrackType);
 	}
-	RefreshDebugComponents();
+	RefreshTracks();
 }
 
 bool SRewindDebugger::ShouldHideTrackType(const FName& TrackType) const
@@ -118,7 +110,7 @@ bool SRewindDebugger::ShouldHideTrackType(const FName& TrackType) const
 void SRewindDebugger::ToggleDisplayEmptyTracks()
 {
 	Settings.bShowEmptyObjectTracks = !Settings.bShowEmptyObjectTracks;
-	RefreshDebugComponents();
+	RefreshTracks();
 }
 
 bool SRewindDebugger::ShouldDisplayEmptyTracks() const
@@ -129,75 +121,76 @@ bool SRewindDebugger::ShouldDisplayEmptyTracks() const
 FReply SRewindDebugger::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FInputChord KeyEventAsInputChord = FInputChord(InKeyEvent.GetKey(), EModifierKey::FromBools(InKeyEvent.IsControlDown(), InKeyEvent.IsAltDown(), InKeyEvent.IsShiftDown(), InKeyEvent.IsCommandDown()));
-	FReply bReply = FReply::Unhandled();
+	FReply Reply = FReply::Unhandled();
 
 	// Handle Rewind Debugger VCR Commands
 	if (CommandList->ProcessCommandBindings(InKeyEvent))
 	{
-		bReply = FReply::Handled();
+		Reply = FReply::Handled();
 	}
 
 	// Prevent bubbling up shortcut for "ReversePlay"
 	if (Commands.ReversePlay->HasDefaultChord(KeyEventAsInputChord) && !IsPIESimulating.Get())
 	{
-		bReply = FReply::Handled();
+		Reply = FReply::Handled();
 	}
 
-	return bReply;
+	return Reply;
 }
 
-void SRewindDebugger::SetDebugTargetActor(AActor* Actor)
+void SRewindDebugger::SetDebuggedObject(const UObject* Object)
 {
-	FString ActorLabel = Actor->GetActorLabel();
 	// Spawned actors have a "RewindDebugger: " prefix on their label
-	if (ActorLabel.StartsWith("RewindDebugger: "))
+	const AActor* Actor = Cast<AActor>(Object);
+	if (Actor != nullptr && Actor->GetActorLabel().StartsWith("RewindDebugger: "))
 	{
+		FString ActorLabel = Actor->GetActorLabel();
 		ActorLabel.RemoveFromStart("RewindDebugger: ");
-		DebugTargetActor.Set(ActorLabel);
+		DebuggedObjectName.Set(ActorLabel);
 	}
 	else
 	{
-		DebugTargetActor.Set(Actor->GetName());
+		DebuggedObjectName.Set(Object->GetName());
 	}
 }
 
-TSharedRef<SWidget> SRewindDebugger::MakeSelectActorMenu()
+TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	MenuBuilder.AddSearchWidget();
 
 	// Menu entry for each actor selected in the scene
+	MenuBuilder.BeginSection("From Selection Section", LOCTEXT("FromSelection", "From Scene Selection"));
+
 	TArray<AActor*> SelectedActors;
 	GEditor->GetSelectedActors()->GetSelectedObjects(SelectedActors);
-
-	MenuBuilder.BeginSection("From Selection Section", LOCTEXT("FromSelection", "From Scene Selection"));
 	if (SelectedActors.Num() > 0)
 	{
-		for(AActor* SelectedActor : SelectedActors)
+		for (AActor* SelectedActor : SelectedActors)
 		{
 			FText SelectedLabel = FText::FromString(SelectedActor->GetActorLabel());
 			FSlateIcon ActorIcon = FSlateIconFinder::FindIconForClass(SelectedActors[0]->GetClass());
 
-			MenuBuilder.AddMenuEntry(SelectedLabel, FText(), ActorIcon, FExecuteAction::CreateLambda([this, SelectedActor]{
+			MenuBuilder.AddMenuEntry(SelectedLabel, FText(), ActorIcon, FExecuteAction::CreateLambda([this, SelectedActor] {
 				FSlateApplication::Get().DismissAllMenus();
-				SetDebugTargetActor(SelectedActor);
-			}));
+				SetDebuggedObject(SelectedActor);
+				}));
 		}
 	}
 	else
 	{
 		MenuBuilder.AddMenuEntry(LOCTEXT("No scene selection", "No scene selection"),
-		 LOCTEXT("SceneSelectionToolTip", "If you select an object in the scene, then it will be listed here"),
-		 FSlateIcon(),
-		  FUIAction(FExecuteAction(),
-		  	FCanExecuteAction::CreateLambda([](){return false;})));
+			LOCTEXT("SceneSelectionToolTip", "If you select an object in the scene, then it will be listed here"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction(),
+				FCanExecuteAction::CreateLambda([]() {return false; })));
 	}
 	MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection("From Recording Section", LOCTEXT("FromRecording", "From Recording:"));
 
-	if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
 		if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 		{
@@ -205,33 +198,32 @@ TSharedRef<SWidget> SRewindDebugger::MakeSelectActorMenu()
 			const IGameplayProvider* GameplayProvider = Session->ReadProvider<IGameplayProvider>("GameplayProvider");
 
 			const FClassInfo* ActorClassInfo = GameplayProvider->FindClassInfo(*AActor::StaticClass()->GetPathName());
-			
-			GameplayProvider->EnumerateObjects([this, &MenuBuilder, GameplayProvider, ActorClassInfo](const FObjectInfo& ObjectInfo)
-			{
-				if (GameplayProvider->IsSubClassOf(ObjectInfo.ClassId, ActorClassInfo->Id))
-				{
-					FString ActorName = ObjectInfo.Name;
-					FText SelectedLabel = FText::FromString(ActorName);
-					FSlateIcon ActorIcon = GameplayProvider->FindIconForClass(ObjectInfo.ClassId);
-					const FClassInfo& ClassInfo = GameplayProvider->GetClassInfo(ObjectInfo.ClassId);
 
-					MenuBuilder.AddMenuEntry(SelectedLabel, FText(), ActorIcon, FExecuteAction::CreateLambda([this, ActorName]()
+			GameplayProvider->EnumerateObjects([this, &MenuBuilder, GameplayProvider, ActorClassInfo](const FObjectInfo& ObjectInfo)
+				{
+					if (GameplayProvider->IsSubClassOf(ObjectInfo.ClassId, ActorClassInfo->Id))
 					{
-						FSlateApplication::Get().DismissAllMenus();
-						DebugTargetActor.Set(ActorName);
-					}));
-				}
-			});
+						const FString Name = ObjectInfo.Name;
+						const FText SelectedLabel = FText::FromString(Name);
+						const FSlateIcon Icon = GameplayProvider->FindIconForClass(ObjectInfo.ClassId);
+
+						MenuBuilder.AddMenuEntry(SelectedLabel, FText(), Icon, FExecuteAction::CreateLambda([this, Name]()
+							{
+								FSlateApplication::Get().DismissAllMenus();
+								DebuggedObjectName.Set(Name);
+							}));
+					}
+				});
 		}
 		else
 		{
 			MenuBuilder.AddMenuEntry(LOCTEXT("No recording loaded", "No recording loaded"),
-			 LOCTEXT("NoRecordingToolTip", "Start or load a recording, and the recorded actors will be listed here"),
-			 FSlateIcon(),
-			  FUIAction(FExecuteAction(),
-				FCanExecuteAction::CreateLambda([](){return false;})));
-        }
-		
+				LOCTEXT("NoRecordingToolTip", "Start or load a recording, and the recorded actors will be listed here"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction(),
+					FCanExecuteAction::CreateLambda([]() {return false; })));
+		}
+
 	}
 
 	return MenuBuilder.MakeWidget();
@@ -241,39 +233,39 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 {
 	OnScrubPositionChanged = InArgs._OnScrubPositionChanged;
 	OnViewRangeChanged = InArgs._OnViewRangeChanged;
-	OnComponentSelectionChanged = InArgs._OnComponentSelectionChanged;
-	BuildComponentContextMenu = InArgs._BuildComponentContextMenu;
+	OnTrackSelectionChanged = InArgs._OnTrackSelectionChanged;
+	BuildTrackContextMenu = InArgs._BuildTrackContextMenu;
 	TrackTypesAttribute = InArgs._TrackTypes;
 	ScrubTimeAttribute = InArgs._ScrubTime;
-	DebugComponents = InArgs._DebugComponents;
+	Tracks = InArgs._Tracks;
 	TraceTime.Initialize(InArgs._TraceTime);
 	RecordingDuration.Initialize(InArgs._RecordingDuration);
-	DebugTargetActor.Initialize(InArgs._DebugTargetActor);
+	DebuggedObjectName.Initialize(InArgs._DebuggedObjectName);
 	IsPIESimulating = InArgs._IsPIESimulating;
 	CommandList = InCommandList;
 
-	TrackFilterBox = SNew(SSearchBox).HintText(LOCTEXT("Filter Tracks","Filter Tracks")).OnTextChanged_Lambda([this](const FText&)
-	{
-		RefreshDebugComponents();
-	});
-	
-	TSharedPtr<SScrollBar> ScrollBar = SNew(SScrollBar);
-	FToolMenuContext ToolMenuContext(CommandList);
+	TrackFilterBox = SNew(SSearchBox).HintText(LOCTEXT("Filter Tracks", "Filter Tracks")).OnTextChanged_Lambda([this](const FText&)
+		{
+			RefreshTracks();
+		});
 
-	ComponentTreeView =	SNew(SRewindDebuggerComponentTree)
+	const TSharedPtr<SScrollBar> ScrollBar = SNew(SScrollBar);
+	const FToolMenuContext ToolMenuContext(CommandList);
+
+	TrackTreeView = SNew(SRewindDebuggerTrackTree)
 		.ExternalScrollBar(ScrollBar)
 		.OnExpansionChanged_Lambda([this]()
-		{
-			if (!bInExpansionChanged)
 			{
-				bInExpansionChanged = true;
-				TimelinesView->RestoreExpansion();
-				bInExpansionChanged = false;
-			}
-		})
-		.OnScrolled_Lambda([this](double ScrollOffset){ TimelinesView->ScrollTo(ScrollOffset); })
-		.DebugComponents(InArgs._DebugComponents)
-		.OnMouseButtonDoubleClick(InArgs._OnComponentDoubleClicked)
+				if (!bInExpansionChanged)
+				{
+					bInExpansionChanged = true;
+					TimelinesView->RestoreExpansion();
+					bInExpansionChanged = false;
+				}
+			})
+		.OnScrolled_Lambda([this](double ScrollOffset) { TimelinesView->ScrollTo(ScrollOffset); })
+		.Tracks(InArgs._Tracks)
+		.OnMouseButtonDoubleClick(InArgs._OnTrackDoubleClicked)
 		.OnContextMenuOpening(this, &SRewindDebugger::OnContextMenuOpening)
 		.OnSelectionChanged_Lambda(
 			[this](TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedItem, ESelectInfo::Type SelectInfo)
@@ -282,31 +274,31 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 				{
 					bInSelectionChanged = true;
 					TimelinesView->SetSelection(SelectedItem);
-					ComponentSelectionChanged(SelectedItem, SelectInfo);
+					OnSelectedTrackChanged(SelectedItem, SelectInfo);
 					bInSelectionChanged = false;
 				}
 			});
 
-	 TimelinesView = SNew(SRewindDebuggerTimelines)
+	TimelinesView = SNew(SRewindDebuggerTimelines)
 		.ExternalScrollbar(ScrollBar)
 		.OnExpansionChanged_Lambda(
-				[this]()
+			[this]()
+			{
+				if (!bInExpansionChanged)
 				{
-					if (!bInExpansionChanged)
-					{
-						bInExpansionChanged = true;
-						ComponentTreeView->RestoreExpansion();
-						bInExpansionChanged = false;
-					}
-				})
-		.OnScrolled_Lambda([this](double ScrollOffset){ ComponentTreeView->ScrollTo(ScrollOffset); })
-		.DebugComponents(InArgs._DebugComponents)
-		.ViewRange_Lambda([this](){return ViewRange;})
+					bInExpansionChanged = true;
+					TrackTreeView->RestoreExpansion();
+					bInExpansionChanged = false;
+				}
+			})
+		.OnScrolled_Lambda([this](double ScrollOffset) { TrackTreeView->ScrollTo(ScrollOffset); })
+		.Tracks(InArgs._Tracks)
+		.ViewRange_Lambda([this]() {return ViewRange; })
 		.ClampRange_Lambda(
-			 [this]()
-			 {
-				 return TRange<double>(0.0f, RecordingDuration.Get());
-			 })
+			[this]()
+			{
+				return TRange<double>(0.0f, RecordingDuration.Get());
+			})
 		.OnViewRangeChanged(this, &SRewindDebugger::SetViewRange)
 		.ScrubPosition(ScrubTimeAttribute)
 		.OnScrubPositionChanged_Lambda(
@@ -314,7 +306,7 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 			{
 				if (bIsScrubbing)
 				{
-					OnScrubPositionChanged.ExecuteIfBound( NewScrubTime, bIsScrubbing );
+					OnScrubPositionChanged.ExecuteIfBound(NewScrubTime, bIsScrubbing);
 				}
 			})
 		.OnSelectionChanged_Lambda(
@@ -323,167 +315,167 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 				if (!bInSelectionChanged)
 				{
 					bInSelectionChanged = true;
-					ComponentTreeView->SetSelection(SelectedItem);
-					ComponentSelectionChanged(SelectedItem, SelectInfo);
+					TrackTreeView->SetSelection(SelectedItem);
+					OnSelectedTrackChanged(SelectedItem, SelectInfo);
 					bInSelectionChanged = false;
 				}
 			});
 
-	
-	TSharedRef<SWidget> ToolBar = UToolMenus::Get()->GenerateWidget("RewindDebugger.ToolBar", ToolMenuContext);
+
+	const TSharedRef<SWidget> ToolBar = UToolMenus::Get()->GenerateWidget("RewindDebugger.ToolBar", ToolMenuContext);
 
 	ChildSlot
-	[
-		SNew(SVerticalBox)
-		 + SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SVerticalBox)
-			+SVerticalBox::Slot().MaxHeight(48)
-			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot().AutoWidth()
+				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(SComboButton)
-						.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-						.OnGetMenuContent(this, &SRewindDebugger::MakeMainMenu)
-						.ButtonContent()
-					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("ClassIcon.CameraComponent"))
-					]
-				]
-				+SHorizontalBox::Slot().FillWidth(1.0)
-				[
-					ToolBar
-				]
-			]
-		]
-		 + SVerticalBox::Slot().FillHeight(1.0)
-		 [
-			SNew(SSplitter)
-			+SSplitter::Slot().MinSize(280).Value(0)
-			[
-				SNew(SVerticalBox)
-				+SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot() .FillWidth(1.0f)
-					[
-						// SNew(SRewindDebuggerTargetSelector)
-						SNew(SComboButton)
-						.OnGetMenuContent(this, &SRewindDebugger::MakeSelectActorMenu)
-						.ButtonContent()
+					SNew(SVerticalBox)
+						+ SVerticalBox::Slot().MaxHeight(48)
 						[
 							SNew(SHorizontalBox)
-							+SHorizontalBox::Slot().AutoWidth().Padding(3)
-							[
-								SNew(SImage)
-								.Image_Lambda([this]
-									{
-										if (DebugComponents != nullptr && DebugComponents->Num()>0)
-										{
-											return (*DebugComponents)[0]->GetIcon().GetIcon();
-										}
+								+ SHorizontalBox::Slot().AutoWidth()
+								[
+									SNew(SComboButton)
+										.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+										.OnGetMenuContent(this, &SRewindDebugger::MakeMainMenu)
+										.ButtonContent()
+										[
+											SNew(SImage)
+												.Image(FAppStyle::Get().GetBrush("ClassIcon.CameraComponent"))
+										]
+								]
+								+ SHorizontalBox::Slot().FillWidth(1.0)
+								[
+									ToolBar
+								]
+						]
+				]
+				+ SVerticalBox::Slot().FillHeight(1.0)
+				[
+					SNew(SSplitter)
+						+ SSplitter::Slot().MinSize(280).Value(0)
+						[
+							SNew(SVerticalBox)
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									SNew(SHorizontalBox)
+										+ SHorizontalBox::Slot().FillWidth(1.0f)
+										[
+											// SNew(SRewindDebuggerTargetSelector)
+											SNew(SComboButton)
+												.OnGetMenuContent(this, &SRewindDebugger::MakeObjectSelectionMenu)
+												.ButtonContent()
+												[
+													SNew(SHorizontalBox)
+														+ SHorizontalBox::Slot().AutoWidth().Padding(3)
+														[
+															SNew(SImage)
+																.Image_Lambda([this]
+																	{
+																		if (Tracks != nullptr && Tracks->Num() > 0)
+																		{
+																			return (*Tracks)[0]->GetIcon().GetIcon();
+																		}
 
-										return FSlateIconFinder::FindIconForClass(AActor::StaticClass()).GetIcon();
-									}
-								)
-							]
-							+SHorizontalBox::Slot().Padding(3)
-							[
-								SNew(STextBlock)
-								.Text_Lambda([this](){
-									if (DebugComponents == nullptr || DebugComponents->Num()==0)
-									{
-										return LOCTEXT("Select Actor", "Debug Target Actor");
-									}
+																		return FSlateIconFinder::FindIconForClass(AActor::StaticClass()).GetIcon();
+																	}
+																)
+														]
+														+ SHorizontalBox::Slot().Padding(3)
+														[
+															SNew(STextBlock)
+																.Text_Lambda([this]() {
+																if (Tracks == nullptr || Tracks->Num() == 0)
+																{
+																	return LOCTEXT("Select Actor", "Debug Target Actor");
+																}
 
-									FText ReadableName = (*DebugComponents)[0]->GetDisplayName();
+																FText ReadableName = (*Tracks)[0]->GetDisplayName();
 #if OBJECT_TRACE_ENABLED
-									if (UObject* Object = FObjectTrace::GetObjectFromId((*DebugComponents)[0]->GetObjectId()))
-									{
-										if (AActor* Actor = Cast<AActor>(Object))
-										{
-											ReadableName = FText::FromString(Actor->GetActorLabel());
-										}
-									}
+																if (UObject* Object = FObjectTrace::GetObjectFromId((*Tracks)[0]->GetObjectId()))
+																{
+																	if (const AActor* Actor = Cast<AActor>(Object))
+																	{
+																		ReadableName = FText::FromString(Actor->GetActorLabel());
+																	}
+																}
 #endif // OBJECT_TRACE_ENABLED
 
-									return ReadableName;
-								} )
-							]
+																return ReadableName;
+																	})
+														]
+												]
+										]
+										+ SHorizontalBox::Slot().AutoWidth().HAlign(HAlign_Right)
+										[
+											SNew(SButton)
+												.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+												.OnClicked(this, &SRewindDebugger::OnSelectActorClicked)
+												.ToolTipText(LOCTEXT("SelectActorTooltip", "Select Target Actor in Scene"))
+												[
+													SNew(SImage)
+														.Image(FRewindDebuggerStyle::Get().GetBrush("RewindDebugger.SelectActor"))
+												]
+										]
+										+ SHorizontalBox::Slot().AutoWidth()
+										[
+											SNew(SComboButton)
+												.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+												.OnGetMenuContent(this, &SRewindDebugger::MakeFilterMenu)
+												.ButtonContent()
+												[
+													SNew(SImage)
+														.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
+												]
+										]
+								]
+								+ SVerticalBox::Slot().FillHeight(1.0f)
+								[
+									TrackTreeView.ToSharedRef()
+								]
 						]
-					]
-					+SHorizontalBox::Slot().AutoWidth().HAlign(HAlign_Right)
-					[
-						SNew(SButton)
-							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-							.OnClicked(this, &SRewindDebugger::OnSelectActorClicked)
-							.ToolTipText(LOCTEXT("SelectActorTooltip", "Select Target Actor in Scene"))
+						+ SSplitter::Slot()
 						[
-							SNew(SImage)
-							.Image(FRewindDebuggerStyle::Get().GetBrush("RewindDebugger.SelectActor"))
+							SNew(SVerticalBox)
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									SNew(SSimpleTimeSlider)
+										.DesiredSize({ 100,24 })
+										.ClampRangeHighlightSize(0.15f)
+										.ClampRangeHighlightColor(FLinearColor::Red.CopyWithNewOpacity(0.5f))
+										.ScrubPosition(ScrubTimeAttribute)
+										.ViewRange_Lambda([this]() { return ViewRange; })
+										.OnViewRangeChanged(this, &SRewindDebugger::SetViewRange)
+										.ClampRange_Lambda(
+											[this]()
+											{
+												return TRange<double>(0.0f, RecordingDuration.Get());
+											})
+										.OnScrubPositionChanged_Lambda(
+											[this](double NewScrubTime, bool bIsScrubbing)
+											{
+												if (bIsScrubbing)
+												{
+													OnScrubPositionChanged.ExecuteIfBound(NewScrubTime, bIsScrubbing);
+												}
+											})
+								]
+								+ SVerticalBox::Slot().FillHeight(1.0f)
+								[
+									SNew(SOverlay)
+										+ SOverlay::Slot()
+										[
+											TimelinesView.ToSharedRef()
+										]
+										+ SOverlay::Slot().HAlign(EHorizontalAlignment::HAlign_Right)
+										[
+											ScrollBar.ToSharedRef()
+										]
+
+								]
 						]
-					]
-					+SHorizontalBox::Slot().AutoWidth()
-					[
-						SNew(SComboButton)
-							.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
-							.OnGetMenuContent(this, &SRewindDebugger::MakeFilterMenu)
-							.ButtonContent()
-						[
-							SNew(SImage)
-							.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
-						]
-					]
 				]
-				+SVerticalBox::Slot().FillHeight(1.0f)
-				[
-					ComponentTreeView.ToSharedRef()
-				]
-			]
-			+SSplitter::Slot() 
-			[
-				SNew(SVerticalBox)
-				+SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SSimpleTimeSlider)
-						.DesiredSize({100,24})
-						.ClampRangeHighlightSize(0.15f)
-						.ClampRangeHighlightColor(FLinearColor::Red.CopyWithNewOpacity(0.5f))
-						.ScrubPosition(ScrubTimeAttribute)
-						.ViewRange_Lambda([this](){ return ViewRange; })
-						.OnViewRangeChanged(this, &SRewindDebugger::SetViewRange)
-						.ClampRange_Lambda(
-								[this]()
-								{ 
-									return TRange<double>(0.0f,RecordingDuration.Get());
-								})	
-						.OnScrubPositionChanged_Lambda(
-							[this](double NewScrubTime, bool bIsScrubbing)
-									{
-										if (bIsScrubbing)
-										{
-											OnScrubPositionChanged.ExecuteIfBound( NewScrubTime, bIsScrubbing );
-										}
-									})
-				]
-				+SVerticalBox::Slot().FillHeight(1.0f)
-				[
-					SNew(SOverlay)
-					+ SOverlay::Slot()
-					[				
-						TimelinesView.ToSharedRef()
-					]
-					+SOverlay::Slot().HAlign(EHorizontalAlignment::HAlign_Right)
-					[
-						ScrollBar.ToSharedRef()
-					]
-					
-				]
-			]
-		]
-	];
+		];
 }
 
 bool FilterTrack(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const FString& FilterString, bool bRemoveNoData, const TArray<FName>& FilteredTrackTypes, bool bParentFilterPassed = false)
@@ -493,66 +485,65 @@ bool FilterTrack(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const 
 		Track->SetIsVisible(false);
 		return false;
 	}
-	
-	const bool bStringFilterEmpty =  FilterString.IsEmpty();
+
+	const bool bStringFilterEmpty = FilterString.IsEmpty();
 	const bool bStringFilterPassed = bParentFilterPassed || bStringFilterEmpty || Track->GetDisplayName().ToString().Contains(FilterString);
 
 	const bool bThisFilterPassed = (!bStringFilterEmpty && bStringFilterPassed);
 
-
 	bool bAnyChildVisible = false;
 	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, FilterString, bRemoveNoData, FilteredTrackTypes](TSharedPtr<RewindDebugger::FRewindDebuggerTrack> ChildTrack)
-	{
-		const bool bChildIsVisible = FilterTrack(ChildTrack, FilterString, bRemoveNoData, FilteredTrackTypes, bThisFilterPassed);
-		bAnyChildVisible |= bChildIsVisible;
-	});
+		{
+			const bool bChildIsVisible = FilterTrack(ChildTrack, FilterString, bRemoveNoData, FilteredTrackTypes, bThisFilterPassed);
+			bAnyChildVisible |= bChildIsVisible;
+		});
 
-	bool bVisible = bAnyChildVisible || ((!bRemoveNoData || Track->HasDebugData()) && bStringFilterPassed);
+	const bool bVisible = bAnyChildVisible || ((!bRemoveNoData || Track->HasDebugData()) && bStringFilterPassed);
 
 	Track->SetIsVisible(bVisible);
 	return bVisible;
 }
 
-void SRewindDebugger::RefreshDebugComponents()
+void SRewindDebugger::RefreshTracks()
 {
-	if (DebugComponents)
+	if (Tracks)
 	{
-		for(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& DebugComponent : *DebugComponents)
+		for (TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& DebugComponent : *Tracks)
 		{
 			FilterTrack(DebugComponent, TrackFilterBox->GetText().ToString(), !ShouldDisplayEmptyTracks(), Settings.HiddenTrackTypes);
 		}
 	}
-	
-	ComponentTreeView->Refresh();
+
+	TrackTreeView->Refresh();
 	TimelinesView->Refresh();
 }
 
 TSharedRef<SWidget> SRewindDebugger::MakeMainMenu()
 {
-	return UToolMenus::Get()->GenerateWidget("RewindDebugger.MainMenu", FToolMenuContext());
+	return UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::MainMenuName, FToolMenuContext());
 }
 
 TSharedRef<SWidget> SRewindDebugger::MakeFilterMenu()
 {
 	FMenuBuilder Builder(true, nullptr);
 	Builder.AddWidget(TrackFilterBox.ToSharedRef(), FText(), true, false);
-	
+
 	Builder.BeginSection("TrackTypes", LOCTEXT("Track Types", "Track Types"));
 
 	const TArrayView<RewindDebugger::FRewindDebuggerTrackType> TrackTypes = TrackTypesAttribute.Get();
 
-	for(const RewindDebugger::FRewindDebuggerTrackType& TrackType : TrackTypes)
+	for (const RewindDebugger::FRewindDebuggerTrackType& TrackType : TrackTypes)
 	{
 		Builder.AddMenuEntry(
 			TrackType.DisplayName,
-			FText::Format(LOCTEXT("FilterTrackToolTip", "Show tracks of type {0}"), {TrackType.DisplayName}),
+			FText::Format(LOCTEXT("FilterTrackToolTip", "Show tracks of type {0}"), { TrackType.DisplayName }),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([this,TrackType](){ ToggleHideTrackType(TrackType.Name); }),
+			FUIAction(FExecuteAction::CreateLambda([this, TrackType]() { ToggleHideTrackType(TrackType.Name); }),
 				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this,TrackType]() { return !ShouldHideTrackType(TrackType.Name); })),
+				FIsActionChecked::CreateLambda([this, TrackType]() { return !ShouldHideTrackType(TrackType.Name); })),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
-		);	
+		);
 	}
 
 	Builder.AddSeparator();
@@ -568,37 +559,36 @@ TSharedRef<SWidget> SRewindDebugger::MakeFilterMenu()
 		NAME_None,
 		EUserInterfaceActionType::ToggleButton
 	);
-	
+
 	return Builder.MakeWidget();
 }
 
-void SRewindDebugger::ComponentSelectionChanged(TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedItem, ESelectInfo::Type SelectInfo)
+void SRewindDebugger::OnSelectedTrackChanged(TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedItem, ESelectInfo::Type SelectInfo)
 {
 	if (SelectedComponent)
 	{
 		SelectedComponent->SetIsSelected(false);
 	}
-	
+
 	SelectedComponent = SelectedItem;
-	
+
 	if (SelectedComponent)
 	{
 		SelectedComponent->SetIsSelected(true);
 	}
-	
 
-	OnComponentSelectionChanged.ExecuteIfBound(SelectedItem);
+	OnTrackSelectionChanged.ExecuteIfBound(SelectedItem);
 }
 
 TSharedPtr<SWidget> SRewindDebugger::OnContextMenuOpening()
 {
-	return BuildComponentContextMenu.Execute();
+	return BuildTrackContextMenu.Execute();
 }
 
 FReply SRewindDebugger::OnSelectActorClicked()
 {
-	FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
-	
+	const FActorPickerModeModule& ActorPickerMode = FModuleManager::Get().GetModuleChecked<FActorPickerModeModule>("ActorPickerMode");
+
 	const bool bShouldForceEject = GEditor->PlayWorld && !GEditor->bIsSimulatingInEditor;
 	if (bShouldForceEject)
 	{
@@ -607,19 +597,17 @@ FReply SRewindDebugger::OnSelectActorClicked()
 	}
 
 	ActorPickerMode.BeginActorPickingMode(
-		FOnGetAllowedClasses(), 
+		FOnGetAllowedClasses(),
 		FOnShouldFilterActor(),
-		FOnActorSelected::CreateLambda([this, bShouldForceEject](AActor* InActor)
-		{
-			SetDebugTargetActor(InActor);
-			if (bShouldForceEject && GEditor->bIsSimulatingInEditor)
+		FOnActorSelected::CreateLambda([this, bShouldForceEject](const AActor* InActor)
 			{
-				// If we force ejected PIE, revert this after actor selection.
-				GEditor->RequestToggleBetweenPIEandSIE();
-			}
-		}));
-
-
+				SetDebuggedObject(InActor);
+				if (bShouldForceEject && GEditor->bIsSimulatingInEditor)
+				{
+					// If we force ejected PIE, revert this after actor selection.
+					GEditor->RequestToggleBetweenPIEandSIE();
+				}
+			}));
 
 	return FReply::Handled();
 }

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Framework/Docking/TabManager.h"
 #include "RewindDebuggerCamera.h"
@@ -19,10 +18,12 @@ public:
 	virtual void ShutdownModule() override;
 
 	TSharedRef<SDockTab> SpawnRewindDebuggerTab(const FSpawnTabArgs& SpawnTabArgs);
-	TSharedRef<SDockTab> SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs);
+	static TSharedRef<SDockTab> SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs);
 
 	static const FName MainTabName;
 	static const FName DetailsTabName;
+	static const FName MainMenuName;
+	static const FName TrackContextMenuName;
 
 private:
 	TSharedPtr<SRewindDebugger> RewindDebuggerWidget;

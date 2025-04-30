@@ -13,21 +13,23 @@ class UFont;
 class FRewindDebuggerVLog : public IRewindDebuggerExtension
 {
 public:
-	FRewindDebuggerVLog();
 	void OnShowDebugInfo(UCanvas* Canvas, APlayerController* Player);
 	virtual ~FRewindDebuggerVLog();
 
-	virtual FString GetName() { return TEXT("FRewindDebuggerVLog"); }
+	virtual FString GetName()
+	{
+		return TEXT("FRewindDebuggerVLog");
+	}
 
 	void Initialize();
-	void MakeCategoriesMenu(UToolMenu* Menu);
-	void MakeLogLevelMenu(UToolMenu* Menu);
-	void ToggleCategory(const FName& Category);
-	bool IsCategoryActive(const FName& Category);
+	void MakeCategoriesMenu(UToolMenu* Menu) const;
+	void MakeLogLevelMenu(UToolMenu* Menu) const;
+	static void ToggleCategory(const FName& Category);
+	static bool IsCategoryActive(const FName& Category);
 
-	ELogVerbosity::Type GetMinLogVerbosity() const;
-	void SetMinLogVerbosity(ELogVerbosity::Type Value);
-	
+	static ELogVerbosity::Type GetMinLogVerbosity();
+	static void SetMinLogVerbosity(ELogVerbosity::Type Value);
+
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
 
 private:
@@ -40,11 +42,10 @@ private:
 	TWeakObjectPtr<AVLogRenderingActor> VLogActor;
 
 	TSet<uint64> ObjectsVisited;
-	int32 ScreenTextY;
+	int32 ScreenTextY = 0;
 
 	FDelegateHandle DelegateHandle;
 	UFont* MonospaceFont = nullptr;
 
 	TArray<FVisualLogEntry> ImmediateRenderQueue;
 };
-

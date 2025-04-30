@@ -1,9 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PropertyTraceMenu.h"
-#include "Modules/ModuleManager.h"
 #include "IGameplayInsightsModule.h"
+#include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
+#include "RewindDebuggerModule.h"
 #include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerComponentHelpers"
@@ -12,11 +13,11 @@ void FPropertyTraceMenu::Register()
 {
 #if OBJECT_TRACE_ENABLED
 
-	UToolMenu* Menu = UToolMenus::Get()->FindMenu("RewindDebugger.ComponentContextMenu");
+	UToolMenu* Menu = UToolMenus::Get()->FindMenu(FRewindDebuggerModule::TrackContextMenuName);
 	FToolMenuSection& Section = Menu->FindOrAddSection("Object");
-	FToolMenuEntry& Entry = Section.AddDynamicEntry("AssetManagerEditorViewCommands", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	Section.AddDynamicEntry("AssetManagerEditorViewCommands", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
-		UComponentContextMenuContext* Context = InSection.FindContext<UComponentContextMenuContext>();
+		URewindDebuggerTrackContextMenuContext* Context = InSection.FindContext<URewindDebuggerTrackContextMenuContext>();
 		if (Context && Context->SelectedObject.IsValid())
 		{
 			InSection.AddMenuEntry(

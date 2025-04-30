@@ -2,12 +2,16 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "Math/Vector.h"
+#include "Math/Rotator.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Containers/Timelines.h"
 
 struct FClassInfo
-{	
+{
 	uint64 Id = 0;
 	uint64 SuperId = 0;
 	const TCHAR* Name = nullptr;
@@ -15,7 +19,7 @@ struct FClassInfo
 };
 
 struct FObjectInfo
-{	
+{
 	uint64 Id = 0;
 	uint64 OuterId = 0;
 	uint64 ClassId = 0;

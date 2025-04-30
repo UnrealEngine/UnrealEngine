@@ -59,7 +59,7 @@ public:
 	TArray<FName> HiddenTrackTypes;
 
 	
-	//** Currently selected target actor's name */
+	/** Currently selected target actor's name */
 	UPROPERTY(Config)
 	FString DebugTargetActor;
 	

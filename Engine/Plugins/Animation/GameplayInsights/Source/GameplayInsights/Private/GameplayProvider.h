@@ -3,11 +3,12 @@
 #pragma once
 
 #include "IGameplayProvider.h"
-#include "Model/PointTimeline.h"
 #include "Containers/Map.h"
-#include "Templates/SharedPointer.h"
 #include "Containers/StringView.h"
+#include "Math/TransformVectorized.h"
 #include "Model/IntervalTimeline.h"
+#include "Model/PointTimeline.h"
+#include "Templates/SharedPointer.h"
 
 namespace TraceServices { class IAnalysisSession; }
 
@@ -47,34 +48,32 @@ public:
 	virtual double GetRecordingDuration() const override;
 	virtual FSlateIcon FindIconForClass(uint64 ClassId) const override;
 
-
 	/** Add a class message */
 	void AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName);
 
 	/** Add an object message */
 	void AppendObject(uint64 InObjectId, uint64 InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName);
 
-	
 	/** Add an object transform */
 	void AppendObjectTransform(uint64 InObjectId, double InProfileTime, double InRecordingTime, const FTransform& Transform);
-	
+
 	/** Add an object create message */
 	void AppendObjectLifetimeBegin(uint64 InObjectId, double InProfileTime, double InRecordingTime);
-	
+
 	/** Add an object destroy message */
 	void AppendObjectLifetimeEnd(uint64 InObjectId, double InProfileTime, double InRecordingTime);	
 
 	/** Add an object event message */
 	void AppendObjectEvent(uint64 InObjectId, double InTime, const TCHAR* InEvent);
-	
+
 	/** Add a Controller Attach message */
 	void AppendPawnPossess(uint64 InControllerId, uint64 InPawnId, double InTime);
 
 	/** Add a view message */
-	void AppendView(uint64 InObjectId, double InTime, const FVector& InPosition, const FRotator& InRotation, float InFov, float InAspectRatio);
+	void AppendView(uint64 InPlayerId, double InTime, const FVector& InPosition, const FRotator& InRotation, float InFov, float InAspectRatio);
 
 	/** Add a world message */
-	void AppendWorld(uint64 InObjectId, int32 InPIEInstanceId, uint8 InType, uint8 InNetMode, bool bInIsSimulating);
+	void AppendWorld(uint64 InWorldId, int32 InPIEInstanceId, uint8 InType, uint8 InNetMode, bool bInIsSimulating);
 
 	/** Add a recording info message */
 	void AppendRecordingInfo(uint64 InWorldId, double InProfileTime, uint32 InRecordingIndex, uint32 InFrameIndex, double InElapsedTime);
@@ -82,10 +81,10 @@ public:
 	/** Add a class property string ID message */
 	void AppendClassPropertyStringId(uint32 InStringId, const FStringView& InString);
 
-	/** Add a properties start message */
+	/** Add a 'properties start' message */
 	void AppendPropertiesStart(uint64 InObjectId, double InTime, uint64 InEventId, double InRecordingTime);
 
-	/** Add a properties end message */
+	/** Add a 'properties end' message */
 	void AppendPropertiesEnd(uint64 InObjectId, double InTime);
 
 	/** Add a property value message */
@@ -140,14 +139,14 @@ private:
 		uint64 ControllerId = 0;
 		uint64 PawnId = 0;
 	};
-	
+
 	struct FObjectTransformMessage
-   	{
-   		uint64 ObjectId = 0;
+	{
+		uint64 ObjectId = 0;
 		double RecordingTime;
-   		FTransform Transform;
-   	};
-	
+		FTransform Transform;
+	};
+
 	struct FObjectExistsMessage
 	{
 		uint64 ObjectId = 0;
@@ -185,10 +184,10 @@ private:
 
 	// Timeline containing intervals where a controller is attached to a pawn
 	TraceServices::TIntervalTimeline<FPawnPossessMessage> PawnPossession;
-	
+
 	// Timeline containing intervals where an object exists
 	TraceServices::TIntervalTimeline<FObjectExistsMessage> ObjectLifetimes;
-	
+
 	// Timeline containing intervals where an object exists - In Rewind Debugger recording time units, to avoid excessive conversions
 	TraceServices::TIntervalTimeline<FObjectExistsMessage> ObjectRecordingLifetimes;
 
@@ -197,18 +196,18 @@ private:
 
 	// map from object id to index in ObjectLifetimes, for lookup when objects are destroyed
 	TMap<uint64, uint64> ActiveObjectLifetimes;
-	
+
 	// map from object id to index in ObjectRecordingLifetimes, for lookup
 	TMap<uint64, uint64> ActiveObjectRecordingLifetimes;
 
 	/** Whether we have any data */
-	bool bHasAnyData;
-	
+	bool bHasAnyData = false;
+
 	/** Whether we have any data */
 	double RecordingDuration = 0.0;
 
 	/** Whether we have any object properties */
-	bool bHasObjectProperties;
+	bool bHasObjectProperties = false;
 
 	/** MultiMap from parent object to sub objects, to avoid slow reverse lookups */
 	TMultiMap<uint64, uint64> ObjectHierarchy;

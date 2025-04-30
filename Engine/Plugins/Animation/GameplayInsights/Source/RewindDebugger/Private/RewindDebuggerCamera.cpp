@@ -8,6 +8,7 @@
 #include "Insights/IUnrealInsightsModule.h"
 #include "IRewindDebugger.h"
 #include "LevelEditor.h"
+#include "RewindDebuggerModule.h"
 #include "Modules/ModuleManager.h"
 #include "SLevelViewport.h"
 #include "ToolMenu.h"
@@ -18,12 +19,13 @@
 
 FRewindDebuggerCamera::FRewindDebuggerCamera()
 	: bLastPositionValid(false)
+	, LastPosition()
 {
 }
 
 void FRewindDebuggerCamera::Initialize()
 {
-	UToolMenu* Menu = UToolMenus::Get()->FindMenu("RewindDebugger.MainMenu");
+	UToolMenu* Menu = UToolMenus::Get()->FindMenu(FRewindDebuggerModule::MainMenuName);
 
 	Menu->AddSection("Camera Mode", LOCTEXT("Camera Mode","Camera Mode"));
 	Menu->AddMenuEntry("Camera Mode",

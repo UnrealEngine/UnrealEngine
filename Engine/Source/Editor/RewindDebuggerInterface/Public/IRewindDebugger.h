@@ -1,42 +1,39 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "TraceServices/Model/Frames.h"
 #include "IRewindDebugger.generated.h"
 
-// IRewindDebugger
-//
-// Public interface to rewind debugger
-
 REWINDDEBUGGERINTERFACE_API DECLARE_LOG_CATEGORY_EXTERN(LogRewindDebugger, Log, All);
 
-namespace TraceServices
-{
-	class IAnalysisSession;
-}
-
-struct FDebugObjectInfo
-{
-	FDebugObjectInfo(uint64 Id, const FString& Name): ObjectId(Id), ObjectName(Name), bExpanded(true)
-	{
-	}
-
-	uint64 ObjectId;
-	FString ObjectName;
-	bool bExpanded;
-
-	TArray<TSharedPtr<FDebugObjectInfo>> Children;
-};
-
+namespace TraceServices { class IAnalysisSession; }
 namespace RewindDebugger
 {
 	class FRewindDebuggerTrack;
 	class FPropertiesTrack;
 }
+class IGameplayProvider;
+struct FObjectInfo;
+
+struct FDebugObjectInfo
+{
+	FDebugObjectInfo() = default;
+	FDebugObjectInfo(const uint64 Id, const FString& Name): ObjectId(Id), ObjectName(Name), bExpanded(true)
+	{
+	}
+
+	uint64 ObjectId = 0;
+	FString ObjectName;
+	bool bExpanded = false;
+
+	TArray<TSharedPtr<FDebugObjectInfo>> Children;
+};
 
 UCLASS()
-class REWINDDEBUGGERINTERFACE_API UComponentContextMenuContext : public UObject
+class REWINDDEBUGGERINTERFACE_API URewindDebuggerTrackContextMenuContext : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -45,8 +42,14 @@ public:
 	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedTrack;
 };
 
-class SPropertiesDebugViewBase;
+class REWINDDEBUGGERINTERFACE_API UE_DEPRECATED(5.7, "Use URewindDebuggerTrackContextMenuContext instead") UComponentContextMenuContext : public URewindDebuggerTrackContextMenuContext
+{
+};
 
+/**
+ * IRewindDebugger
+ * Public interface to rewind debugger
+ */
 class REWINDDEBUGGERINTERFACE_API IRewindDebugger
 {
 public:
@@ -54,64 +57,77 @@ public:
 
 	virtual ~IRewindDebugger();
 
-	// get the time the debugger is scrubbed to, in seconds since the capture started (or the recording duration while the game is running)
+	/** @return the time the debugger is scrubbed to, in seconds since the capture started (or the recording duration while the game is running) */
 	virtual double CurrentTraceTime() const = 0;
-	
-	// get the time the debugger is scrubbed to, in seconds since the recording started
+
+	/** @return the time the debugger is scrubbed to, in seconds since the recording started */
 	virtual double GetScrubTime() const = 0;
 
-	// current visible range in trace/profiler units (same units as CurrentTraceTime)
+	/** @return the current visible range in trace/profiler units (same units as CurrentTraceTime) */
 	virtual const TRange<double>& GetCurrentTraceRange() const = 0;
-	
-	// current visible range in Rewind Debugger recording time units
+
+	/** @return the current visible range in Rewind Debugger recording time units */
 	virtual const TRange<double>& GetCurrentViewRange() const = 0;
 
-	// get the current analysis session
+	/** @return the current analysis session */
 	virtual const TraceServices::IAnalysisSession* GetAnalysisSession() const = 0;
 
-	// get insights id for the selected target actor
+	/** @return insights id for the selected target actor */
 	virtual uint64 GetTargetActorId() const = 0;
 
-	// get a list of all components of the selected target actor (with the actor as the first element in the list)
-	virtual TArray<TSharedPtr<FDebugObjectInfo>>& GetDebugComponents() = 0;
+	/** @return list of all components of the selected target actor (with the actor as the first element in the list)*/
+	virtual TArray<TSharedPtr<FDebugObjectInfo>>& GetDebuggedObjects() = 0;
 
-	// check if the given object id is a debug component, or a child or a debug component
-	virtual bool IsContainedByDebugComponent(uint64 ObjectId) const = 0;
-	
-	// returns the currently selected debug component
-	virtual TSharedPtr<FDebugObjectInfo> GetSelectedComponent() const = 0;
+	UE_DEPRECATED(5.7, "Use GetDebuggedObjects instead")
+	virtual TArray<TSharedPtr<FDebugObjectInfo>>& GetDebugComponents() final
+	{
+		return GetDebuggedObjects();
+	}
 
-	// returns the currently selected track
+	/** @return Whether the given object id is one of the object currently debugged, or one of its children. */
+	virtual bool IsObjectCurrentlyDebugged(uint64 InObjectId) const = 0;
+
+	UE_DEPRECATED(5.7, "Use IsObjectCurrentlyDebugged instead")
+	virtual bool IsContainedByDebugComponent(uint64 InObjectId) const final
+	{
+		return IsObjectCurrentlyDebugged(InObjectId);
+	}
+
+	/** @return the currently selected debug object */
+	virtual TSharedPtr<FDebugObjectInfo> GetSelectedObject() const = 0;
+
+	/** @return the currently selected track */
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> GetSelectedTrack() const = 0;
-	
-	// get posiotion of the selected target actor (returns true if position is valid)
+
+	/** @return position of the selected target actor (returns true if position is valid) */
 	virtual bool GetTargetActorPosition(FVector& OutPosition) const = 0;
 
-	// get the world that the debugger is replaying in
+	/** @return the world that the debugger is replaying in */
 	virtual UWorld* GetWorldToVisualize() const = 0;
 
-	// returns true if recording is active
+	/** @return whether the recording is active */
 	virtual bool IsRecording() const = 0;
 
-	// returns true if we have loaded a trace file from disk
+	/** @return whether a trace file is loaded from disk */
 	virtual bool IsTraceFileLoaded() const = 0;
 
-	// returns true if PIE is running and not paused
+	/** @return PIE is running and not paused */
 	virtual bool IsPIESimulating() const = 0;
 
-	// returns the length of the current recording
+	/** @return the length of the current recording */
 	virtual double GetRecordingDuration() const = 0;
 
-	// opens the Rewind Debugger details panel tab
+	/** Opens the Rewind Debugger details panel tab */
 	virtual void OpenDetailsPanel() = 0;
-	
-	virtual const struct FObjectInfo* FindOwningActorInfo(const class IGameplayProvider* GameplayProvider, uint64 ObjectId) const = 0;
+
+	/** @return the object information of the first object inheriting from AActor in the outer chain of ObjectId */
+	virtual const FObjectInfo* FindOwningActorInfo(const IGameplayProvider* GameplayProvider, uint64 ObjectId) const = 0;
 
 	virtual bool ShouldDisplayWorld(uint64 WorldId) = 0;
 
-	// get the current IRewindDebugger instance
+	/** @return the current IRewindDebugger instance */
 	static IRewindDebugger* Instance();
-	
+
 protected:
 	static IRewindDebugger* InternalInstance;
 };

@@ -10,7 +10,7 @@
 
 #include "ObjectTrace.generated.h"
 
-// World subsystem used to track world info
+/** World subsystem used to track world info */
 UCLASS()
 class UObjectTraceWorldSubsystem : public UWorldSubsystem
 {
@@ -28,11 +28,11 @@ class UObjectTraceWorldSubsystem : public UWorldSubsystem
 #endif
 
 public:
-	// The frame index incremented each tick
+	/** The frame index incremented each tick */
 	uint16 FrameIndex;
-	// Trace Recording identifier  (set by RewindDebugger or 0)
+	/** Trace Recording identifier  (set by RewindDebugger or 0) */
 	uint16 RecordingIndex;
-	// Elapsed time since recording started  (or since start of game if RewindDebugger didn't start the trace)
+	/** Elapsed time since recording started  (or since start of game if RewindDebugger didn't start the trace) */
 	double ElapsedTime;
 };
 
@@ -50,7 +50,7 @@ struct FObjectTrace
 
 	/** Shut down object tracing */
 	ENGINE_API static void Destroy();
-	
+
 	/** Reset Caches so a new trace can be started*/
 	ENGINE_API static void Reset();
 
@@ -62,19 +62,19 @@ struct FObjectTrace
 
 	/** Helper function to output an object transform */
 	ENGINE_API static void OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType);
-	
-	/** Helper function to output object create event */
+
+	/** Helper function to output object creation event */
 	ENGINE_API static void OutputObjectLifetimeBegin(const UObject* InObject);
-	
-	/** Helper function to output object create event */
+
+	/** Helper function to output object destruction event */
 	ENGINE_API static void OutputObjectLifetimeEnd(const UObject* InObject);
 
 	/** Helper function to output camera information for a player */
-	ENGINE_API static void OutputView(const UObject* LocalPlayer, const FSceneView* View);
+	ENGINE_API static void OutputView(const UObject* InPlayer, const FSceneView* InView);
 
 	/** Helper function to output an object event */
 	ENGINE_API static void OutputObjectEvent(const UObject* InObject, const TCHAR* InEvent);
-	
+
 	/** Helper function to output controller attach event */
 	ENGINE_API static void OutputPawnPossess(const UObject* InController, const UObject* InPawn);
 
@@ -107,7 +107,6 @@ struct FObjectTrace
 
 	/** Helper function to output a world */
 	ENGINE_API static void OutputWorld(const UWorld* InWorld);
-
 };
 
 #define TRACE_CLASS(Class) \
@@ -122,19 +121,19 @@ struct FObjectTrace
 #if TRACE_FILTERING_ENABLED
 
 #define TRACE_OBJECT_EVENT(Object, Event) \
-	if(CAN_TRACE_OBJECT(Object)) { UNCONDITIONAL_TRACE_OBJECT_EVENT(Object, Event); }
+	if (CAN_TRACE_OBJECT(Object)) { UNCONDITIONAL_TRACE_OBJECT_EVENT(Object, Event); }
 
 #define TRACE_OBJECT_TRANSFORM(Object, Transform, Teleport) \
-	if(CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectTransform(Object, Transform, Teleport); }
-	
+	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectTransform(Object, Transform, Teleport); }
+
 #define TRACE_OBJECT_LIFETIME_BEGIN(Object) \
-	if(CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeBegin(Object); }
+	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeBegin(Object); }
 
 #define TRACE_OBJECT_LIFETIME_END(Object) \
-	if(CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeEnd(Object); }
+	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeEnd(Object); }
 
 #define TRACE_PAWN_POSSESS(Controller, Pawn)\
-	if(CAN_TRACE_OBJECT(Controller) && (Pawn==nullptr || (CAN_TRACE_OBJECT(Pawn)))) FObjectTrace::OutputPawnPossess(Controller, Pawn);
+	if (CAN_TRACE_OBJECT(Controller) && (Pawn==nullptr || (CAN_TRACE_OBJECT(Pawn)))) FObjectTrace::OutputPawnPossess(Controller, Pawn);
 
 #else
 
@@ -167,14 +166,14 @@ struct FObjectTrace
 	static UObject* GetObjectFromId(uint64 id) { return nullptr; }
 };
 
-#define TRACE_CLASS(Class)
-#define TRACE_OBJECT(Object)
-#define TRACE_OBJECT_TRANSFORM(Object, Transform, Teleport)
-#define TRACE_OBJECT_EVENT(Object, Event)
-#define TRACE_WORLD(World)
-#define TRACE_PAWN_POSSESS(Controller, Pawn)
-#define TRACE_VIEW(Player, View)
-#define TRACE_OBJECT_LIFETIME_BEGIN(Object)
-#define TRACE_OBJECT_LIFETIME_END(Object)
+#define TRACE_CLASS(...)
+#define TRACE_OBJECT(...)
+#define TRACE_OBJECT_TRANSFORM(...)
+#define TRACE_OBJECT_EVENT(...)
+#define TRACE_WORLD(...)
+#define TRACE_PAWN_POSSESS(...)
+#define TRACE_VIEW(...)
+#define TRACE_OBJECT_LIFETIME_BEGIN(...)
+#define TRACE_OBJECT_LIFETIME_END(...)
 
 #endif

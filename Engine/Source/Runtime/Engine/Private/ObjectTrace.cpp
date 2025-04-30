@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ObjectTrace.h"
-#include "Misc/ScopeRWLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ObjectTrace)
 
 #if OBJECT_TRACE_ENABLED
-
+#include "Misc/ScopeRWLock.h"
 #include "SceneView.h"
 #if WITH_EDITOR
 #include "Editor.h"
@@ -37,7 +36,6 @@ UE_TRACE_EVENT_BEGIN(Object, ObjectLifetimeBegin2)
 	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64, Id)
 UE_TRACE_EVENT_END()
-
 
 UE_TRACE_EVENT_BEGIN(Object, ObjectTransform)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
@@ -138,21 +136,21 @@ static FDelegateHandle WorldTickStartHandle;
 
 static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
 {
-	if(InTickType == LEVELTICK_All)
+	if (InTickType == LEVELTICK_All)
 	{
 		if (!InWorld->IsPaused())
 		{
-			if(UObjectTraceWorldSubsystem* Subsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(InWorld))
+			if (UObjectTraceWorldSubsystem* Subsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(InWorld))
 			{
 				Subsystem->FrameIndex++;
 				Subsystem->ElapsedTime += InDeltaSeconds;
 
 				UE_TRACE_LOG(Object, RecordingInfo, ObjectChannel)
-		            << RecordingInfo.WorldId(FObjectTrace::GetObjectId(InWorld))
+					<< RecordingInfo.WorldId(FObjectTrace::GetObjectId(InWorld))
 					<< RecordingInfo.Cycle(FPlatformTime::Cycles64())
 					<< RecordingInfo.ElapsedTime(Subsystem->ElapsedTime)
 					<< RecordingInfo.FrameIndex(Subsystem->FrameIndex)
-					<< RecordingInfo.RecordingIndex(Subsystem->RecordingIndex); 
+					<< RecordingInfo.RecordingIndex(Subsystem->RecordingIndex);
 			}
 		}
 	}
@@ -191,7 +189,7 @@ void FObjectTrace::Destroy()
 void FObjectTrace::Reset()
 {
 	GObjectIdAnnotations.RemoveAllAnnotations();
-	
+
 	UE_AUTORTFM_OPEN
 	{
 		FRWScopeLock ScopeLock(GObjectTracedSetLock, SLT_Write);
@@ -210,7 +208,7 @@ uint64 FObjectTrace::GetObjectId(const UObject* InObject)
 		static uint64 CurrentId = 1;
 
 		FObjectIdAnnotation Annotation = GObjectIdAnnotations.GetAnnotation(InObjectInner);
-		if(Annotation.Id == 0)
+		if (Annotation.Id == 0)
 		{
 			Annotation.Id = CurrentId++;
 			GObjectIdAnnotations.AddAnnotation(InObjectInner, MoveTemp(Annotation));
@@ -221,11 +219,11 @@ uint64 FObjectTrace::GetObjectId(const UObject* InObject)
 
 	uint64 Id = 0;
 	uint64 OuterId = 0;
-	if(InObject)
+	if (InObject)
 	{
 		Id = GetObjectIdInner(InObject);
 
-		if(const UObject* Outer = InObject->GetOuter())
+		if (const UObject* Outer = InObject->GetOuter())
 		{
 			OuterId = GetObjectIdInner(Outer);
 		}
@@ -243,13 +241,13 @@ UObject* FObjectTrace::GetObjectFromId(uint64 Id)
 	{
 		return nullptr;
 	}
-	
+
 	return GObjectIdAnnotations.Find(FindAnnotation);
 }
 
 void FObjectTrace::ResetWorldElapsedTime(const UWorld* World)
 {
-	if(UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
+	if (UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
 	{
 		WorldSubsystem->ElapsedTime = 0;
 	}
@@ -257,7 +255,7 @@ void FObjectTrace::ResetWorldElapsedTime(const UWorld* World)
 
 double FObjectTrace::GetWorldElapsedTime(const UWorld* World)
 {
-	if(UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
+	if (const UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
 	{
 		return WorldSubsystem->ElapsedTime;
 	}
@@ -266,11 +264,11 @@ double FObjectTrace::GetWorldElapsedTime(const UWorld* World)
 
 double FObjectTrace::GetObjectWorldElapsedTime(const UObject* InObject)
 {
-	if(InObject != nullptr)
+	if (InObject != nullptr)
 	{
-		if(UWorld* World = InObject->GetWorld())
+		if (const UWorld* World = InObject->GetWorld())
 		{
-			if(UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
+			if (const UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
 			{
 				return WorldSubsystem->ElapsedTime;
 			}
@@ -282,15 +280,15 @@ double FObjectTrace::GetObjectWorldElapsedTime(const UObject* InObject)
 
 void FObjectTrace::SetWorldRecordingIndex(const UWorld* World, uint16 Index)
 {
-	if(UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
+	if (UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
 	{
 		WorldSubsystem->RecordingIndex = Index;
 	}
 }
 
-uint16 FObjectTrace::GetWorldRecordingIndex(const UWorld* World)
+uint16 FObjectTrace::GetWorldRecordingIndex(const UWorld* InWorld)
 {
-	if(UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
+	if (const UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(InWorld))
 	{
 		return WorldSubsystem->RecordingIndex;
 	}
@@ -299,11 +297,11 @@ uint16 FObjectTrace::GetWorldRecordingIndex(const UWorld* World)
 
 uint16 FObjectTrace::GetObjectWorldRecordingIndex(const UObject* InObject)
 {
-	if(InObject != nullptr)
+	if (InObject != nullptr)
 	{
-		if(UWorld* World = InObject->GetWorld())
+		if (const UWorld* World = InObject->GetWorld())
 		{
-			if(UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
+			if (const UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
 			{
 				return WorldSubsystem->RecordingIndex;
 			}
@@ -315,11 +313,11 @@ uint16 FObjectTrace::GetObjectWorldRecordingIndex(const UObject* InObject)
 
 uint16 FObjectTrace::GetObjectWorldTickCounter(const UObject* InObject)
 {
-	if(InObject != nullptr)
+	if (InObject != nullptr)
 	{
-		if(UWorld* World = InObject->GetWorld())
+		if (const UWorld* World = InObject->GetWorld())
 		{
-			if(UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
+			if (const UObjectTraceWorldSubsystem* WorldSubsystem = UWorld::GetSubsystem<UObjectTraceWorldSubsystem>(World))
 			{
 				return WorldSubsystem->FrameIndex;
 			}
@@ -331,12 +329,12 @@ uint16 FObjectTrace::GetObjectWorldTickCounter(const UObject* InObject)
 
 void FObjectTrace::OutputClass(const UClass* InClass)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InClass == nullptr)
 	{
 		return;
 	}
-	uint64 ObjectId = GetObjectId(InClass);
+	const uint64 ObjectId = GetObjectId(InClass);
 	if (!AddObjectToTracedSet(ObjectId))
 	{
 		return;
@@ -344,9 +342,9 @@ void FObjectTrace::OutputClass(const UClass* InClass)
 
 	OutputClass(InClass->GetSuperClass());
 
-	FString ClassPathName = InClass->GetPathName();
+	const FString ClassPathName = InClass->GetPathName();
 	TCHAR ClassName[FName::StringBufferSize];
-	uint32 ClassNameLength = InClass->GetFName().ToString(ClassName);
+	const uint32 ClassNameLength = InClass->GetFName().ToString(ClassName);
 
 	UE_TRACE_LOG(Object, Class, ObjectChannel)
 		<< Class.Id(ObjectId)
@@ -357,7 +355,7 @@ void FObjectTrace::OutputClass(const UClass* InClass)
 
 void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InPlayer == nullptr)
 	{
 		return;
@@ -369,10 +367,10 @@ void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 	}
 
 	const FIntRect& ViewRect = InView->CameraConstrainedViewRect;
-	float AspectRatio = (float)ViewRect.Width()/(float)ViewRect.Height();
+	const float AspectRatio = static_cast<float>(ViewRect.Width()) / static_cast<float>(ViewRect.Height());
 
-	FMatrix ProjMatrix = InView->ViewMatrices.GetProjectionMatrix();
-	float Fov = atan(1.0 / ProjMatrix.M[0][0]) * 2.0 * 180.0 / UE_DOUBLE_PI;
+	const FMatrix ProjMatrix = InView->ViewMatrices.GetProjectionMatrix();
+	const float Fov = atan(1.0 / ProjMatrix.M[0][0]) * 2.0 * 180.0 / UE_DOUBLE_PI;
 
 	UE_TRACE_LOG(Object, View, ObjectChannel)
 		<< View.Cycle(FPlatformTime::Cycles64())
@@ -389,13 +387,13 @@ void FObjectTrace::OutputView(const UObject* InPlayer, const FSceneView* InView)
 
 void FObjectTrace::OutputObject(const UObject* InObject)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InObject == nullptr)
 	{
 		return;
 	}
 
-	if(InObject->HasAnyFlags(RF_ClassDefaultObject))
+	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return;
 	}
@@ -404,8 +402,8 @@ void FObjectTrace::OutputObject(const UObject* InObject)
 	{
 		return;
 	}
-	
-	uint64 ObjectId = GetObjectId(InObject);
+
+	const uint64 ObjectId = GetObjectId(InObject);
 	if (!AddObjectToTracedSet(ObjectId))
 	{
 		return;
@@ -417,8 +415,8 @@ void FObjectTrace::OutputObject(const UObject* InObject)
 	TRACE_CLASS(InObject->GetClass());
 
 	TCHAR ObjectName[FName::StringBufferSize];
-	uint32 ObjectNameLength = InObject->GetFName().ToString(ObjectName);
-	FString ObjectPathName = InObject->GetPathName();
+	const uint32 ObjectNameLength = InObject->GetFName().ToString(ObjectName);
+	const FString ObjectPathName = InObject->GetPathName();
 
 	UE_TRACE_LOG(Object, Object, ObjectChannel)
 		<< Object.Id(ObjectId)
@@ -430,18 +428,18 @@ void FObjectTrace::OutputObject(const UObject* InObject)
 	UE_TRACE_LOG(Object, ObjectLifetimeBegin2, ObjectChannel)
 		<< ObjectLifetimeBegin2.Cycle(FPlatformTime::Cycles64())
 		<< ObjectLifetimeBegin2.RecordingTime(FObjectTrace::GetWorldElapsedTime(InObject->GetWorld()))
-		<< ObjectLifetimeBegin2.Id(GetObjectId(InObject));
+		<< ObjectLifetimeBegin2.Id(ObjectId);
 }
 
 void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InObject == nullptr)
 	{
 		return;
 	}
 
-	if(InObject->HasAnyFlags(RF_ClassDefaultObject))
+	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return;
 	}
@@ -463,13 +461,13 @@ void FObjectTrace::OutputObjectTransform(const UObject* InObject, const FTransfo
 
 void FObjectTrace::OutputObjectEvent(const UObject* InObject, const TCHAR* InEvent)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InObject == nullptr)
 	{
 		return;
 	}
 
-	if(InObject->HasAnyFlags(RF_ClassDefaultObject))
+	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return;
 	}
@@ -500,7 +498,7 @@ void FObjectTrace::OutputObjectLifetimeEnd(const UObject* InObject)
 		return;
 	}
 
-	if(InObject->HasAnyFlags(RF_ClassDefaultObject))
+	if (InObject->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return;
 	}
@@ -520,7 +518,7 @@ void FObjectTrace::OutputObjectLifetimeEnd(const UObject* InObject)
 
 void FObjectTrace::OutputPawnPossess(const UObject* InController, const UObject* InPawn)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InController == nullptr)
 	{
 		return;
@@ -531,7 +529,7 @@ void FObjectTrace::OutputPawnPossess(const UObject* InController, const UObject*
 	{
 		TRACE_OBJECT(InPawn);
 	}
-	
+
 	UE_TRACE_LOG(Object, PawnPossess, ObjectChannel)
 		<< PawnPossess.Cycle(FPlatformTime::Cycles64())
 		<< PawnPossess.ControllerId(GetObjectId(InController))
@@ -540,7 +538,7 @@ void FObjectTrace::OutputPawnPossess(const UObject* InController, const UObject*
 
 void FObjectTrace::OutputWorld(const UWorld* InWorld)
 {
-	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(ObjectChannel);
 	if (!bChannelEnabled || InWorld == nullptr)
 	{
 		return;
@@ -560,8 +558,8 @@ void FObjectTrace::OutputWorld(const UWorld* InWorld)
 	UE_TRACE_LOG(Object, World, ObjectChannel)
 		<< World.Id(GetObjectId(InWorld))
 		<< World.PIEInstanceId(InWorld->GetOutermost()->GetPIEInstanceID())
-		<< World.Type((uint8)InWorld->WorldType)
-		<< World.NetMode((uint8)InWorld->GetNetMode())
+		<< World.Type(static_cast<uint8>(InWorld->WorldType))
+		<< World.NetMode(static_cast<uint8>(InWorld->GetNetMode()))
 		<< World.IsSimulating(bIsSimulating);
 
 	// Trace object AFTER world info so we don't risk world info not being present in the trace

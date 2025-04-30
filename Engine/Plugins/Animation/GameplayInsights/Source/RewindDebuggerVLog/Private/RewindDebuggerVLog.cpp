@@ -22,11 +22,6 @@
 
 TAutoConsoleVariable<int32> CVarRewindDebuggerVLogUseActor(TEXT("a.RewindDebugger.VisualLogs.UseActor"), 0, TEXT("Use actor based debug renderer for visual logs"));
 
-FRewindDebuggerVLog::FRewindDebuggerVLog()
-{
-
-}
-
 void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Player)
 {
 	ScreenTextY = 60;
@@ -56,19 +51,16 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 				const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*Session);
 				TraceServices::FFrame CurrentFrame;
 
-				if(FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, CurrentFrame))
+				if (FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentTraceTime, CurrentFrame))
 				{
 					if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
 					{
-						AddLogEntries(RewindDebugger->GetDebugComponents(), CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas);
+						AddLogEntries(RewindDebugger->GetDebuggedObjects(), CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas);
 					}
 				}
 			}
 		}
 	}
-
-
-	
 }
 
 FRewindDebuggerVLog::~FRewindDebuggerVLog()
@@ -80,7 +72,7 @@ void FRewindDebuggerVLog::Initialize()
 {
 	UToolMenu* Menu = UToolMenus::Get()->FindMenu("RewindDebugger.ToolBar");
 
-	FToolMenuSection& NewSection = Menu->AddSection("Visual Logger", LOCTEXT("Visual Logger","Visual Logger"));
+	FToolMenuSection& NewSection = Menu->AddSection("Visual Logger", LOCTEXT("Visual Logger", "Visual Logger"));
 
 	NewSection.AddSeparator("VisualLogger");
 
@@ -89,15 +81,14 @@ void FRewindDebuggerVLog::Initialize()
 		FUIAction(),
 		FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerVLog::MakeCategoriesMenu),
 		LOCTEXT("VLog Categories", "VLog Categories")
-		));
-	
+	));
+
 	NewSection.AddEntry(FToolMenuEntry::InitComboButton(
 		"VLog Level",
 		FUIAction(),
 		FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerVLog::MakeLogLevelMenu),
 		LOCTEXT("VLog Level", "VLog Level")));
-		
-		
+
 	FVisualLoggerTraceDevice& TraceDevice = FVisualLoggerTraceDevice::Get();
 	TraceDevice.ImmediateRenderDelegate.BindRaw(this, &FRewindDebuggerVLog::ImmediateRender);
 
@@ -117,7 +108,7 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 {
 	if (CVarRewindDebuggerVLogUseActor.GetValueOnAnyThread())
 	{
-		// old actor based codepath
+		// old actor based code path
 		if (AVLogRenderingActor* RenderingActor = GetRenderingActor())
 		{
 			RenderingActor->AddLogEntry(Entry);
@@ -126,7 +117,7 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 	else
 	{
 		UWorld* World = IRewindDebugger::Instance()->GetWorldToVisualize();
-		FVisualLogEntryRenderer::RenderLogEntry(World,Entry, &MatchCategoryFilters, Canvas, GEngine->GetMediumFont(), MonospaceFont, ScreenTextY);
+		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, Canvas, GEngine->GetMediumFont(), MonospaceFont, ScreenTextY);
 
 	}
 }
@@ -137,7 +128,7 @@ void FRewindDebuggerVLog::ImmediateRender(const UObject* Object, const FVisualLo
 	if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
 		uint64 ObjectId = FObjectTrace::GetObjectId(Object);
-		if (RewindDebugger->IsContainedByDebugComponent(ObjectId))
+		if (RewindDebugger->IsObjectCurrentlyDebugged(ObjectId))
 		{
 			ImmediateRenderQueue.Add(Entry);
 		}
@@ -157,7 +148,7 @@ void FRewindDebuggerVLog::ToggleCategory(const FName& Category)
 
 }
 
-ELogVerbosity::Type FRewindDebuggerVLog::GetMinLogVerbosity() const
+ELogVerbosity::Type FRewindDebuggerVLog::GetMinLogVerbosity()
 {
 	return static_cast<ELogVerbosity::Type>(URewindDebuggerVLogSettings::Get().DisplayVerbosity);
 }
@@ -168,15 +159,15 @@ void FRewindDebuggerVLog::SetMinLogVerbosity(ELogVerbosity::Type Value)
 
 }
 
-void FRewindDebuggerVLog::MakeLogLevelMenu(UToolMenu* Menu)
+void FRewindDebuggerVLog::MakeLogLevelMenu(UToolMenu* Menu) const
 {
 	FToolMenuSection& Section = Menu->AddSection("Levels");
 
-	for(ELogVerbosity::Type LogVerbosityLevel = ELogVerbosity::All; LogVerbosityLevel > 0; LogVerbosityLevel = static_cast<ELogVerbosity::Type>(LogVerbosityLevel-1))
+	for (ELogVerbosity::Type LogVerbosityLevel = ELogVerbosity::All; LogVerbosityLevel > 0; LogVerbosityLevel = static_cast<ELogVerbosity::Type>(LogVerbosityLevel - 1))
 	{
 		FString Name = ToString(LogVerbosityLevel);
 		FText Label(FText::FromString(Name));
-		
+
 		Section.AddMenuEntry(FName(Name),
 			Label,
 			FText(),
@@ -184,14 +175,14 @@ void FRewindDebuggerVLog::MakeLogLevelMenu(UToolMenu* Menu)
 			FUIAction(
 				FExecuteAction::CreateLambda([LogVerbosityLevel, this]() { SetMinLogVerbosity(LogVerbosityLevel); }),
 				FCanExecuteAction(),
-				FGetActionCheckState::CreateLambda( [LogVerbosityLevel, this]() { return GetMinLogVerbosity() == LogVerbosityLevel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; } )
+				FGetActionCheckState::CreateLambda([LogVerbosityLevel, this]() { return GetMinLogVerbosity() == LogVerbosityLevel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 			),
 			EUserInterfaceActionType::Check
-			);
+		);
 	}
 }
 
-void FRewindDebuggerVLog::MakeCategoriesMenu(UToolMenu* Menu)
+void FRewindDebuggerVLog::MakeCategoriesMenu(UToolMenu* Menu) const
 {
 	FToolMenuSection& Section = Menu->AddSection("Categories");
 	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
@@ -201,41 +192,42 @@ void FRewindDebuggerVLog::MakeCategoriesMenu(UToolMenu* Menu)
 		if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
 		{
 			VisualLoggerProvider->EnumerateCategories([&Section, this](const FName& Category)
-			{
-				Section.AddMenuEntry(Category,
-					FText::FromName(Category),
-					FText(),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([Category, this]() { ToggleCategory(Category); }),
-						FCanExecuteAction(),
-						FGetActionCheckState::CreateLambda( [Category, this]() { return IsCategoryActive(Category) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; } )
-					),
-					EUserInterfaceActionType::Check
+				{
+					Section.AddMenuEntry(Category,
+						FText::FromName(Category),
+						FText(),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateLambda([Category, this]() { ToggleCategory(Category); }),
+							FCanExecuteAction(),
+							FGetActionCheckState::CreateLambda([Category, this]() { return IsCategoryActive(Category) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						),
+						EUserInterfaceActionType::Check
 					);
-			});
+				});
 		}
 	}
 }
 
 void FRewindDebuggerVLog::AddLogEntries(const TArray<TSharedPtr<FDebugObjectInfo>>& Components, float StartTime, float EndTime, const IVisualLoggerProvider* VisualLoggerProvider, UCanvas* Canvas)
 {
-	for(const TSharedPtr<FDebugObjectInfo>& ComponentInfo : Components)
+	for (const TSharedPtr<FDebugObjectInfo>& ComponentInfo : Components)
 	{
-		if (!ObjectsVisited.Contains(ComponentInfo->ObjectId))
+		const uint64 ObjectId = ComponentInfo->ObjectId;
+		if (!ObjectsVisited.Contains(ObjectId))
 		{
-			ObjectsVisited.Add(ComponentInfo->ObjectId);
-			VisualLoggerProvider->ReadVisualLogEntryTimeline(ComponentInfo->ObjectId, [this,StartTime, EndTime, Canvas](const IVisualLoggerProvider::VisualLogEntryTimeline &TimelineData)
-			{
-				TimelineData.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, Canvas](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& LogEntry)
+			ObjectsVisited.Add(ObjectId);
+			VisualLoggerProvider->ReadVisualLogEntryTimeline(ObjectId, [this, StartTime, EndTime, Canvas](const IVisualLoggerProvider::VisualLogEntryTimeline& TimelineData)
 				{
-					if (InStartTime >= StartTime && InStartTime <= EndTime)
-					{
-						RenderLogEntry(LogEntry, Canvas);
-					}
-					return TraceServices::EEventEnumerate::Continue;
+					TimelineData.EnumerateEvents(StartTime, EndTime, [this, StartTime, EndTime, Canvas](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& LogEntry)
+						{
+							if (InStartTime >= StartTime && InStartTime <= EndTime)
+							{
+								RenderLogEntry(LogEntry, Canvas);
+							}
+							return TraceServices::EEventEnumerate::Continue;
+						});
 				});
-			});
 		}
 
 		AddLogEntries(ComponentInfo->Children, StartTime, EndTime, VisualLoggerProvider, Canvas);
