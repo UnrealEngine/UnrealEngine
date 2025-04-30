@@ -666,9 +666,7 @@ bool STG_EditorViewport::SetPreviewAsset(UObject* InAsset)
 			if (ComponentClass->IsChildOf(UMeshComponent::StaticClass()))
 			{
 				PreviewMeshComponent = NewObject<UMeshComponent>(GetTransientPackage(), ComponentClass, NAME_None, RF_Transient);
-
 				FComponentAssetBrokerage::AssignAssetToComponent(PreviewMeshComponent, InAsset);
-
 				PreviewPrimType = TPT_None;
 			}
 		}
@@ -687,10 +685,22 @@ bool STG_EditorViewport::SetPreviewAsset(UObject* InAsset)
 	}
 	if (IsValid(TextureGraphPtr))
 	{
-		TextureGraphPtr->SetEditorMesh(Cast<UStaticMeshComponent>(PreviewMeshComponent), PreviewScene->GetWorld()).then([this]()
+		try
 		{
-			this->InitRenderModes(TextureGraphPtr);
-		});
+			TextureGraphPtr->SetEditorMesh(Cast<UStaticMeshComponent>(PreviewMeshComponent), PreviewScene->GetWorld())
+				.then([this]()
+					{
+						this->InitRenderModes(TextureGraphPtr);
+					})
+				.fail([this]()
+					{
+						int a = 10;
+					});
+		}
+		catch (...)
+		{
+			int a = 10;
+		}
 	}
 	return (PreviewMeshComponent != nullptr);
 }

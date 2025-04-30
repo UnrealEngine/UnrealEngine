@@ -47,7 +47,6 @@ void UMixSettings::SetTarget(size_t index, TargetTextureSetPtr& target)
 #if WITH_EDITOR
 AsyncActionResultPtr UMixSettings::SetEditorMesh(AActor* actor)
 {
-
 	return cti::make_continuable<ActionResultPtr>([this, actor](auto&& promise) mutable
 		{
 			RenderMesh_EditorScenePtr editorMesh(new RenderMesh_EditorScene(actor));
@@ -67,7 +66,6 @@ AsyncActionResultPtr UMixSettings::SetEditorMesh(AActor* actor)
 
 AsyncActionResultPtr UMixSettings::SetEditorMesh(UStaticMeshComponent* meshComponent, UWorld* world)
 {
-
 	return cti::make_continuable<ActionResultPtr>([this, meshComponent, world](auto&& promise) mutable
 		{
 			RenderMesh_EditorPtr editorMesh(new RenderMesh_Editor(meshComponent, world));

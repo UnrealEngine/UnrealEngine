@@ -40,7 +40,7 @@ AsyncActionResultPtr RenderMesh_Editor::Load()
 
 	//_meshActor->GetComponents<UStaticMeshComponent>(MeshComponents);
 	if (MeshComponents.Num() <= 0)
-		return cti::make_exceptional_continuable<ActionResultPtr>(std::make_exception_ptr(std::runtime_error("No mesh components found on actor")));
+		return cti::make_ready_continuable(std::make_shared<ActionResult>());
 
 	return cti::make_continuable<ActionResultPtr>([this](auto&& promise)
 		{
