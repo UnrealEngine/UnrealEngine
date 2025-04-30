@@ -85,7 +85,7 @@ public:
 
 	[[nodiscard]] FORCEINLINE SizeType ViewNum() const
 	{
-		return ElementView.Num();
+		return FMath::Min(NumElements, ElementView.Num());
 	}
 
 	[[nodiscard]] FORCEINLINE ElementType& operator[](SizeType Index) const
