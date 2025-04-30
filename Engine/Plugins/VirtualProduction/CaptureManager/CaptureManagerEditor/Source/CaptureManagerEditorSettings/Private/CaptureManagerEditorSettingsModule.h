@@ -4,6 +4,8 @@
 
 #include "Modules/ModuleManager.h"
 
+class FSlateStyleSet;
+
 class FCaptureManagerEditorSettingsModule : public IModuleInterface
 {
 public:
@@ -14,4 +16,6 @@ private:
 
 	void PostEngineInit();
 	void EnginePreExit();
+
+	TSharedPtr<FSlateStyleSet> StyleSet;
 };

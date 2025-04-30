@@ -38,6 +38,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "CaptureManagerStyle",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "CaptureManagerTakeMetadata",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

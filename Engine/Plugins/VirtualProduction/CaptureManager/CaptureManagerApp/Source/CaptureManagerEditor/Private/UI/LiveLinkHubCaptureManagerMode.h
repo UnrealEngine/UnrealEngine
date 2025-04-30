@@ -9,12 +9,12 @@
 #include "Framework/Docking/TabManager.h"
 #include "Templates/SharedPointer.h"
 
-#include "Style/CaptureManagerTabStyle.h"
-
 #include "Async/CaptureTimerManager.h"
 
 #include "IMessageContext.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
+
+#include "CaptureManagerStyle.h"
 
 
 class FCommunicationManager;
@@ -31,7 +31,7 @@ public:
 	//~ Begin FLiveLinkHubApplicationMode interface
 	virtual FSlateIcon GetModeIcon() const override
 	{
-		return FSlateIcon(FCaptureManagerTabStyle::Get().GetStyleSetName(), TEXT("CaptureManager.Tabs.CaptureManager"));
+		return FSlateIcon(FCaptureManagerStyle::Get().GetStyleSetName(), TEXT("CaptureManagerIcon"));
 	}
 
 	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() override;

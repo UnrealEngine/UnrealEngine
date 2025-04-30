@@ -5,19 +5,19 @@
 #include "CoreMinimal.h"
 #include "Styling/SlateStyle.h"
 
-/** A Style set for Footage Retrieval window */
-class FCaptureManagerTabStyle : public FSlateStyleSet
+/** A style set for Capture Manager */
+class CAPTUREMANAGERSTYLE_API FCaptureManagerStyle : public FSlateStyleSet
 {
 public:
 
 	virtual const FName& GetStyleSetName() const override;
-	static const FCaptureManagerTabStyle& Get();
+	static const FCaptureManagerStyle& Get();
 
 	static void ReloadTextures();
 
 private:
 
-	FCaptureManagerTabStyle();
+	FCaptureManagerStyle();
 
 	static FName StyleName;
 };

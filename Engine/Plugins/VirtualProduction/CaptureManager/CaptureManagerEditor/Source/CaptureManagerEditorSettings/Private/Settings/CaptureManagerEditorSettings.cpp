@@ -17,7 +17,8 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Styling/SlateTypes.h"
-#include "Styling/SlateStyle.h"
+#include "CaptureManagerStyle.h"
+
 
 #define LOCTEXT_NAMESPACE "CaptureManagerEditorSettings"
 
@@ -138,7 +139,7 @@ void UCaptureManagerEditorSettings::Initialize()
 		Section.AddMenuEntry("IngestServer",
 			LOCTEXT("IngestServerLabel", "Ingest Server"),
 			LOCTEXT("IngestServerTooltip", "Launch the Capture Manager Ingest Server."),
-			FSlateIcon("LiveLinkStyle", "LiveLinkClient.Common.Icon.Small"),
+			FSlateIcon(FCaptureManagerStyle::Get().GetStyleSetName(), "CaptureManagerIcon"),
 			FUIAction(FExecuteAction::CreateLambda([this, &LiveLinkHubExportServerModule]() {
 				if (!LiveLinkHubExportServerModule.IsExportServerRunning())
 				{

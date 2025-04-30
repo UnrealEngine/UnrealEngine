@@ -10,7 +10,6 @@
 #include "UI/TakeVirtualAsset.h"
 
 #include "Styling/SlateStyleRegistry.h"
-#include "UI/Style/CaptureManagerTabStyle.h"
 #include "UI/IngestJobSettingsCustomization.h"
 
 #include "IngestManagement/UIngestJobSettings.h"
@@ -24,15 +23,11 @@ void FCaptureManagerEditorModule::StartupModule()
 	IModularFeatures::Get().RegisterModularFeature(ILiveLinkHubApplicationModeFactory::ModularFeatureName, this);
 	UThumbnailManager::Get().RegisterCustomRenderer(UTakeVirtualAsset::StaticClass(), UTakeThumbnailRenderer::StaticClass());
 
-	FSlateStyleRegistry::RegisterSlateStyle(FCaptureManagerTabStyle::Get());
-
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditorModule.RegisterCustomClassLayout(
 		UIngestJobSettingsBase::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FIngestJobSettingsCustomization::MakeInstance)
 	);
-
-	FCaptureManagerTabStyle::ReloadTextures();
 }
 
 void FCaptureManagerEditorModule::ShutdownModule()
@@ -41,8 +36,6 @@ void FCaptureManagerEditorModule::ShutdownModule()
 	{
 		UThumbnailManager::Get().UnregisterCustomRenderer(UTakeThumbnailRenderer::StaticClass());
 	}
-
-	FSlateStyleRegistry::UnRegisterSlateStyle(FCaptureManagerTabStyle::Get());
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditorModule.UnregisterCustomClassLayout(UIngestJobSettingsBase::StaticClass()->GetFName());

@@ -31,6 +31,7 @@ public class CaptureManagerEditor : ModuleRules
 			"Engine",
 			"CaptureUtils",
 			"CaptureManagerTakeMetadata",
+			"CaptureManagerStyle",
 			"OutputLog",			
 			"CaptureDataCore",
 			"CaptureManagerSettings",

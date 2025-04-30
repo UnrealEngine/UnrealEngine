@@ -21,6 +21,7 @@ public class CaptureManagerEditorSettings : ModuleRules
 		{
 			"Engine",
 			"DeveloperSettings",
+			"CaptureManagerStyle",
 			"ContentBrowserData",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHubExportServer",
