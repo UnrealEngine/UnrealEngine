@@ -8,6 +8,10 @@
 #include "Widgets/BindingEntry/SMVVMBaseRow.h"
 #include "Widgets/SMVVMFieldSelectorMenu.h"
 
+namespace UE::MVVM
+{
+class SBindingsList;
+}
 
 namespace UE::MVVM::BindingEntry
 {
@@ -21,7 +25,7 @@ public:
 	SLATE_BEGIN_ARGS(SConditionRow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry);
+	void Construct(const FArguments& Args, SBindingsList* BindingsList, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry);
 
 protected:
 	virtual TSharedRef<SWidget> BuildRowWidget() override;
@@ -60,9 +64,6 @@ private:
 	FReply HandleFieldSelectorDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bCondition);
 
 	FReply HandleFieldSelectorOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bCondition);
-
-	TSharedRef<SWidget> HandleContextMenu() const;
-	void HandleShowBlueprintGraph() const;
 
 	void OnConditionOperationSelectionChanged(FName ValueName, ESelectInfo::Type);
 	FText GetCurrentConditionOperationLabel() const;

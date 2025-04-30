@@ -50,9 +50,9 @@ namespace UE::MVVM::BindingEntry
 		}
 	}
 
-void SConditionRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry)
+void SConditionRow::Construct(const FArguments& Args, SBindingsList* InBindingsList, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry)
 {
-	SBaseRow::Construct(SBaseRow::FArguments(), OwnerTableView, InBlueprintEditor, InBlueprint, InEntry);
+	SBaseRow::Construct(SBaseRow::FArguments(), InBindingsList, OwnerTableView, InBlueprintEditor, InBlueprint, InEntry);
 
 	TSharedPtr<SWidget> ChildContent = ChildSlot.DetachWidget();
 	ChildSlot
@@ -253,17 +253,7 @@ TSharedRef<SWidget> SConditionRow::BuildRowWidget()
 			.HAlign(HAlign_Left)
 			.AutoWidth()
 			[
-				SNew(SComboButton)
-				.ContentPadding(FMargin(2.f, 0.0f))
-				.ComboButtonStyle(&FMVVMEditorStyle::Get().GetWidgetStyle<FComboButtonStyle>("NoStyleComboButton"))
-				.HasDownArrow(false)
-				.OnGetMenuContent(this, &SConditionRow::HandleContextMenu)
-				.ButtonContent()
-				[
-					SNew(SImage)
-					.Image(FMVVMEditorStyle::Get().GetBrush("Icon.Ellipsis"))
-					.DesiredSizeOverride(FVector2D(6.0, 24.0))
-				]
+				BuildContextMenuButton()
 			]
 		]
 	];
@@ -637,42 +627,6 @@ FReply SConditionRow::HandleFieldSelectorDrop(const FGeometry& MyGeometry, const
 FReply SConditionRow::HandleFieldSelectorOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bCondition)
 {
 	return BindingEntry::FRowHelper::DragOverFieldSelector(GetBlueprint(), DragDropEvent, bCondition);
-}
-
-TSharedRef<SWidget> SConditionRow::HandleContextMenu() const
-{
-	TSharedPtr<FBindingEntry> Entry = GetEntry();
-	FMenuBuilder MenuBuilder = BindingEntry::FRowHelper::CreateContextMenu(GetBlueprint(), GetBlueprintView(), MakeArrayView(&Entry, 1));
-	
-	{
-		MenuBuilder.BeginSection("Developer", LOCTEXT("Developer", "Developer"));
-
-		UMVVMBlueprintViewCondition* Condition = GetCondition();
-		if (GetDefault<UMVVMDeveloperProjectSettings>()->bShowDeveloperGenerateGraphSettings)
-		{
-			bool bCanShowGraph = Condition && Condition->GetWrapperGraph();
-
-			FUIAction ShowGraphAction;
-			ShowGraphAction.ExecuteAction = FExecuteAction::CreateSP(this, &SConditionRow::HandleShowBlueprintGraph);
-			ShowGraphAction.CanExecuteAction = FCanExecuteAction::CreateLambda([bCanShowGraph]() { return bCanShowGraph; });
-			MenuBuilder.AddMenuEntry(LOCTEXT("ShowGraph", "Show event graph")
-				, LOCTEXT("ShowGraphTooltip", "Show the Blueprint graph that represent the event."
-					" The graph is always generated but may not be visible to the user.")
-				, FSlateIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon")
-				, ShowGraphAction);
-		}
-
-		MenuBuilder.EndSection();
-	}
-
-	return MenuBuilder.MakeWidget();
-}
-
-
-void SConditionRow::HandleShowBlueprintGraph() const
-{
-	TSharedPtr<FBindingEntry> Entry = GetEntry();
-	BindingEntry::FRowHelper::ShowBlueprintGraph(GetBlueprintEditor().Get(), GetBlueprint(), GetBlueprintView(), MakeArrayView(&Entry, 1));
 }
 
 } // namespace

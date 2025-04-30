@@ -11,6 +11,11 @@
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
 
+namespace UE::MVVM
+{
+class SBindingsList;
+}
+
 namespace UE::MVVM::BindingEntry
 {
 
@@ -23,7 +28,7 @@ public:
 	SLATE_BEGIN_ARGS(SBaseRow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry);
+	void Construct(const FArguments& Args, SBindingsList* BindingsList, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry);
 
 	TSharedPtr<FBindingEntry> GetEntry() const
 	{
@@ -42,11 +47,16 @@ public:
 protected:
 	virtual TSharedRef<SWidget> BuildRowWidget() = 0;
 	virtual const ANSICHAR* GetTableRowStyle() const = 0;
+	virtual TSharedRef<SWidget> BuildContextMenuButton();
 
 private:
+	TSharedRef<SWidget> HandleContextMenu() const;
+	void HandleShowBlueprintGraph() const;
+
 	TSharedPtr<FBindingEntry> BindingEntry;
 	TWeakObjectPtr<UWidgetBlueprint> WeakBlueprint;
 	TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor;
+	SBindingsList* BindingsList;
 };
 
 } // namespace UE::MVVM

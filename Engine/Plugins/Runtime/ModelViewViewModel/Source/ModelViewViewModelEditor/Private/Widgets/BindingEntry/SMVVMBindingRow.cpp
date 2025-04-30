@@ -57,13 +57,13 @@ namespace Private
 
 } // namespace
 
-void SBindingRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry)
+void SBindingRow::Construct(const FArguments& Args, SBindingsList* InBindingsList, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry)
 {
 	static IConsoleVariable* CVarDefaultExecutionMode = IConsoleManager::Get().FindConsoleVariable(TEXT("MVVM.DefaultExecutionMode"));
 	ensure(CVarDefaultExecutionMode);
 	DefaultExecutionMode = CVarDefaultExecutionMode ? (EMVVMExecutionMode)CVarDefaultExecutionMode->GetInt() : EMVVMExecutionMode::DelayedWhenSharedElseImmediate;
 
-	SBaseRow::Construct(SBaseRow::FArguments(), OwnerTableView, InBlueprintEditor, InBlueprint, InEntry);
+	SBaseRow::Construct(SBaseRow::FArguments(), InBindingsList, OwnerTableView, InBlueprintEditor, InBlueprint, InEntry);
 
 	TSharedPtr<SWidget> ChildContent = ChildSlot.DetachWidget();
 	ChildSlot
@@ -229,17 +229,7 @@ TSharedRef<SWidget> SBindingRow::BuildRowWidget()
 			.HAlign(HAlign_Left)
 			.AutoWidth()
 			[
-				SNew(SComboButton)
-				.ContentPadding(FMargin(2.f, 0.0f))
-				.ComboButtonStyle(&FMVVMEditorStyle::Get().GetWidgetStyle<FComboButtonStyle>("NoStyleComboButton"))
-				.HasDownArrow(false)
-				.OnGetMenuContent(this, &SBindingRow::HandleContextMenu)
-				.ButtonContent()
-				[
-					SNew(SImage)
-					.Image(FMVVMEditorStyle::Get().GetBrush("Icon.Ellipsis"))
-					.DesiredSizeOverride(FVector2D(6.0, 24.0))
-				]
+				BuildContextMenuButton()
 			]
 		]
 	];
@@ -762,41 +752,6 @@ void SBindingRow::OnBindingModeSelectionChanged(FName ValueName, ESelectInfo::Ty
 		UMVVMEditorSubsystem* Subsystem = GetEditorSubsystem();
 		Subsystem->SetBindingTypeForBinding(GetBlueprint(), *ViewBinding, NewMode);
 	}
-}
-
-TSharedRef<SWidget> SBindingRow::HandleContextMenu() const
-{
-	TSharedPtr<FBindingEntry> Entry = GetEntry();
-	FMenuBuilder MenuBuilder = BindingEntry::FRowHelper::CreateContextMenu(GetBlueprint(), GetBlueprintView(), MakeArrayView(&Entry, 1));
-
-	{
-		MenuBuilder.BeginSection("Developer", LOCTEXT("Developer", "Developer"));
-
-		FMVVMBlueprintViewBinding* ViewBinding = GetThisViewBinding();
-		if (GetDefault<UMVVMDeveloperProjectSettings>()->bShowDeveloperGenerateGraphSettings)
-		{
-			bool bCanShowGraph = ViewBinding && (ViewBinding->Conversion.GetConversionFunction(true) != nullptr || ViewBinding->Conversion.GetConversionFunction(false) != nullptr);
-
-			FUIAction ShowGraphAction;
-			ShowGraphAction.ExecuteAction = FExecuteAction::CreateSP(this, &SBindingRow::HandleShowBlueprintGraph);
-			ShowGraphAction.CanExecuteAction = FCanExecuteAction::CreateLambda([bCanShowGraph]() { return bCanShowGraph; });
-			MenuBuilder.AddMenuEntry(LOCTEXT("ShowGraph", "Show binding graph")
-				, LOCTEXT("ShowGraphTooltip", "Show the Blueprint graph that represent the binding."
-					" The graph is always generated but may not be visible to the user.")
-				, FSlateIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon")
-				, ShowGraphAction);
-		}
-
-		MenuBuilder.EndSection();
-	}
-
-	return MenuBuilder.MakeWidget();
-}
-
-void SBindingRow::HandleShowBlueprintGraph() const
-{
-	TSharedPtr<FBindingEntry> Entry = GetEntry();
-	BindingEntry::FRowHelper::ShowBlueprintGraph(GetBlueprintEditor().Get(), GetBlueprint(), GetBlueprintView(), MakeArrayView(&Entry, 1));
 }
 
 } // namespace

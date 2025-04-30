@@ -697,6 +697,39 @@ void FRowHelper::PasteEntries(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintV
 	}
 }
 
+bool FRowHelper::HasBlueprintGraph(UMVVMBlueprintView* BlueprintView, const TSharedPtr<FBindingEntry> Entry)
+{
+	if (!Entry.IsValid())
+	{
+		return false;
+	}
+
+	if (Entry->GetRowType() == FBindingEntry::ERowType::Binding)
+	{
+		if (FMVVMBlueprintViewBinding* ViewBinding = Entry->GetBinding(BlueprintView))
+		{
+			UMVVMBlueprintViewConversionFunction* ConversionFunctionA = ViewBinding->Conversion.GetConversionFunction(true);
+			UMVVMBlueprintViewConversionFunction* ConversionFunctionB = ViewBinding->Conversion.GetConversionFunction(false);
+			return ConversionFunctionA != nullptr || ConversionFunctionB != nullptr;
+		}
+	}
+	else if (Entry->GetRowType() == FBindingEntry::ERowType::Event)
+	{
+		if (UMVVMBlueprintViewEvent* Event = Entry->GetEvent())
+		{
+			return Event->GetWrapperGraph() != nullptr;
+		}
+	}
+	else if (Entry->GetRowType() == FBindingEntry::ERowType::Condition)
+	{
+		if (UMVVMBlueprintViewCondition* Condition = Entry->GetCondition())
+		{
+			return Condition->GetWrapperGraph() != nullptr;
+		}
+	}
+	return false;
+}
+
 void FRowHelper::ShowBlueprintGraph(FBlueprintEditor* BlueprintEditor, UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintView* BlueprintView, TArrayView<const TSharedPtr<FBindingEntry>> Entries)
 {
 	auto ShowGraph = [WidgetBlueprint, BlueprintEditor](UEdGraph* Graph)
@@ -1031,7 +1064,11 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 			MenuBuilder.AddMenuEntry(LOCTEXT("RemoveBinding", "Remove"),
 				LOCTEXT("RemoveBindingTooltip", "Remove bindings or events."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-				RemoveAction);
+				RemoveAction,
+				NAME_None,
+				EUserInterfaceActionType::Button,
+				NAME_None,
+				LOCTEXT("DELETE", "DELETE"));
 
 			FUIAction DuplicateAction;
 			DuplicateAction.ExecuteAction = FExecuteAction::CreateStatic(&Private::HandleDuplicateEntries, WidgetBlueprint, View, CopiedEntries, OnSelectionChanged);
@@ -1043,7 +1080,7 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				NAME_None,
 				EUserInterfaceActionType::Button,
 				NAME_None,
-				LOCTEXT("CRTL-D", "CRTL-D"));
+				LOCTEXT("CRTL+D", "CRTL+D"));
 
 			FUIAction CopyAction;
 			CopyAction.ExecuteAction = FExecuteAction::CreateStatic(&Private::HandleCopyEntries, WidgetBlueprint, View, CopiedEntries);
@@ -1055,7 +1092,7 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				NAME_None,
 				EUserInterfaceActionType::Button,
 				NAME_None,
-				LOCTEXT("CRTL-C", "CRTL-C"));
+				LOCTEXT("CRTL+C", "CRTL+C"));
 
 			FUIAction PasteAction;
 			PasteAction.ExecuteAction = FExecuteAction::CreateStatic(&Private::HandlePasteEntries, WidgetBlueprint, View, CopiedEntries);
@@ -1068,7 +1105,7 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 				NAME_None,
 				EUserInterfaceActionType::Button,
 				NAME_None,
-				LOCTEXT("CRTL-V", "CRTL-V"));
+				LOCTEXT("CRTL+V", "CRTL+V"));
 
 		}
 

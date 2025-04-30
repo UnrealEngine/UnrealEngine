@@ -6,6 +6,12 @@
 #include "Types/MVVMBindingSource.h"
 #include "Widgets/BindingEntry/SMVVMBaseRow.h"
 
+
+namespace UE::MVVM
+{
+class SBindingsList;
+}
+
 namespace UE::MVVM::BindingEntry
 {
 
@@ -18,7 +24,7 @@ public:
 	SLATE_BEGIN_ARGS(SGroupRow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry);
+	void Construct(const FArguments& Args, SBindingsList* BindingsList, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry);
 
 protected:
 	virtual TSharedRef<SWidget> BuildRowWidget() override;

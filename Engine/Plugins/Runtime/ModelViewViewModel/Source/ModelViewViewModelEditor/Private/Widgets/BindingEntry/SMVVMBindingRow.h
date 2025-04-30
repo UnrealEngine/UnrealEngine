@@ -10,6 +10,10 @@
 
 struct FMVVMBlueprintViewBinding;
 
+namespace UE::MVVM
+{
+class SBindingsList;
+}
 
 namespace UE::MVVM::BindingEntry
 {
@@ -23,7 +27,7 @@ public:
 	SLATE_BEGIN_ARGS(SBindingRow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry);
+	void Construct(const FArguments& Args, SBindingsList* BindingsList, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedPtr<FWidgetBlueprintEditor>& InBlueprintEditor, UWidgetBlueprint* InBlueprint, const TSharedPtr<FBindingEntry>& InEntry);
 
 protected:
 	virtual TSharedRef<SWidget> BuildRowWidget() override;
@@ -90,9 +94,6 @@ private:
 	TSharedRef<SWidget> GenerateBindingModeWidget(FName ValueName) const;
 
 	void OnBindingModeSelectionChanged(FName ValueName, ESelectInfo::Type);
-
-	TSharedRef<SWidget> HandleContextMenu() const;
-	void HandleShowBlueprintGraph() const;
 
 private:
 	TArray<TSharedPtr<FText>> ErrorItems;
