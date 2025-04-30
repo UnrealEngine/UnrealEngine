@@ -817,12 +817,13 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendToolBar()
 	}
 }
 
+// TODO: This feature is now disabled. Fix or extract any code related to warning triangle in future engine version
 EVisibility FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconVisibility() const
 {
-	FText InvalidatedText = IdentityStateValidator->GetInvalidationStateToolTip();
-
-	EVisibility Visibility = InvalidatedText.IsEmpty () ? EVisibility::Hidden : EVisibility::Visible;
-	return Visibility;
+	return EVisibility::Hidden;
+	//FText InvalidatedText = IdentityStateValidator->GetInvalidationStateToolTip();
+	//EVisibility Visibility = InvalidatedText.IsEmpty () ? EVisibility::Hidden : EVisibility::Visible;
+	//return Visibility;
 }
 
 FText FMetaHumanIdentityAssetEditorToolkit::GetIdentityInvalidationWarningIconTooltip() const
