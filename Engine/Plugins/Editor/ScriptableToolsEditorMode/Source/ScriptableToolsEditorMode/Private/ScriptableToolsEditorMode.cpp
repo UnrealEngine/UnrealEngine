@@ -371,10 +371,16 @@ void UScriptableToolsEditorMode::InitializeModeContexts()
 	ViewportWidgetAPI = NewObject<UScriptableToolViewportWidgetAPI>();
 	ViewportWidgetAPI->Initialize(
 		[this](TSharedRef<SWidget> InOverlaidWidget) {
-			Toolkit->GetToolkitHost()->AddViewportOverlayWidget(InOverlaidWidget);
+			if (Toolkit.IsValid() && Toolkit->IsHosted())
+			{
+				Toolkit->GetToolkitHost()->AddViewportOverlayWidget(InOverlaidWidget);
+			}
 		},
 		[this](TSharedRef<SWidget> InOverlaidWidget) {
-			Toolkit->GetToolkitHost()->RemoveViewportOverlayWidget(InOverlaidWidget);
+			if (Toolkit.IsValid() && Toolkit->IsHosted())
+			{
+				Toolkit->GetToolkitHost()->RemoveViewportOverlayWidget(InOverlaidWidget);
+			}
 		}
 		);
 	AddContextObject(ViewportWidgetAPI);
