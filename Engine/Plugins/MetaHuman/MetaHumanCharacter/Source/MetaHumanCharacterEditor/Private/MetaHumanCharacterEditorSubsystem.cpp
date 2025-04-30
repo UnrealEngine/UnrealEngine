@@ -514,9 +514,18 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 			});
 	}
 
-	FEditorDataForCharacterCreationParams EditorDataForCharacterCreationParams = { .bBlockUntilComplete = false, .bCreateMeshFromDNA = false, .OuterForGeneratedAssets = this };
-	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(
-		InCharacter, EditorDataForCharacterCreationParams, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures, FaceTextureSynthesizerLoadTask);
+	const FEditorDataForCharacterCreationParams EditorDataForCharacterCreationParams =
+	{ 
+		.bBlockUntilComplete = false,
+		.bCreateMeshFromDNA = false,
+		.OuterForGeneratedAssets = this,
+		.PreviewMaterial = InCharacter->PreviewMaterialType,
+	};
+	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(InCharacter,
+																						   EditorDataForCharacterCreationParams,
+																						   InCharacter->SynthesizedFaceTextures,
+																						   InCharacter->BodyTextures,
+																						   FaceTextureSynthesizerLoadTask);
 
 	if (CharacterData.IsValid())
 	{
@@ -733,7 +742,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 
 	// Apply the preview material type in the actor so it spawns with the correct preview materials
 	// and update all the skin material parameters
-	UpdateActorsSkinPreviewMaterial(CharacterData, InCharacter->PreviewMaterialType);
+	UpdateActorsSkinPreviewMaterial(CharacterData, InParams.PreviewMaterial);
 
 	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
 	bool bTexturesHaveBeenRegenerated = false;
@@ -968,9 +977,17 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 
 	OutGeneratedAssets = FMetaHumanCharacterGeneratedAssets();
 
-	FEditorDataForCharacterCreationParams EditorDataForCharacterCreationParams = { .bBlockUntilComplete = true, .bCreateMeshFromDNA = true, .OuterForGeneratedAssets = InOuterForGeneratedAssets };
-	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(
-		InCharacter, EditorDataForCharacterCreationParams, OutGeneratedAssets.SynthesizedFaceTextures, OutGeneratedAssets.BodyTextures);
+	const FEditorDataForCharacterCreationParams EditorDataForCharacterCreationParams =
+	{ 
+		.bBlockUntilComplete = true,
+		.bCreateMeshFromDNA = true,
+		.OuterForGeneratedAssets = InOuterForGeneratedAssets,
+		.PreviewMaterial = EMetaHumanCharacterSkinPreviewMaterial::Editable,
+	};
+	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(InCharacter,
+																						   EditorDataForCharacterCreationParams,
+																						   OutGeneratedAssets.SynthesizedFaceTextures,
+																						   OutGeneratedAssets.BodyTextures);
 
 	if (!CharacterData.IsValid())
 	{

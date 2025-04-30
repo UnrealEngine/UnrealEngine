@@ -328,6 +328,9 @@ struct FEditorDataForCharacterCreationParams
 
 	/** An outer package that should be used for created skeletal meshes */
 	TNotNull<UObject*> OuterForGeneratedAssets = GetTransientPackage();
+
+	/** The preview material type to be used */
+	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterial  = EMetaHumanCharacterSkinPreviewMaterial::Default;
 };
 
 
