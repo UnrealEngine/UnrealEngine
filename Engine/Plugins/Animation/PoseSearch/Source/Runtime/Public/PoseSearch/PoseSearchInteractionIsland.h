@@ -154,9 +154,13 @@ struct FInteractionIsland
 #endif // ENABLE_ANIM_DEBUG
 
 private:
+#if ENABLE_ANIM_DEBUG
+	static void LogTickDependencies(const TConstArrayView<TWeakObjectPtr<UActorComponent>> TickActorComponents, int32 InteractionIslandIndex);
+#endif // ENABLE_ANIM_DEBUG
+
 	void AddTickDependencies(UActorComponent* TickActorComponent, bool bInIsMainActor);
 	void RemoveTickDependencies(bool bValidateTickDependencies);
-	IInteractionIslandDependency* FindCustomDependency(UActorComponent* InTickComponent) const;
+	static IInteractionIslandDependency* FindCustomDependency(UActorComponent* InTickComponent);
 
 	const UObject* GetMainAnimContext() const;
 	const AActor* GetMainActor() const;
