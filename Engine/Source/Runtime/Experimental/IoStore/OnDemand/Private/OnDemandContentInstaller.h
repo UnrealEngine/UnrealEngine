@@ -73,8 +73,19 @@ class FOnDemandContentInstaller
 		uint64										LastProgressCycles = 0;
 		uint64										StartTimeCycles = FPlatformTime::Cycles64();
 		int32										Priority = 0; 
+		uint32										SeqNo = 0;
 		std::atomic_bool							bHttpRequestsIssued{false};
 	};
+
+	static bool ByInstallPriority(const FInstallRequestState& LHS, const FInstallRequestState& RHS)
+	{
+		if (LHS.Priority == RHS.Priority)
+		{
+			return LHS.SeqNo < RHS.SeqNo;
+		}
+
+		return LHS.Priority > RHS.Priority;
+	}
 
 public:
 									FOnDemandContentInstaller(FOnDemandIoStore& IoStore, FOnDemandHttpThread& HttpClient);
@@ -89,6 +100,8 @@ public:
 
 private:
 	void							ProcessRequest(FInstallRequestState& RequestState);
+	void							TryStartDownloadChunks();
+	void							StartDownloadChunks(FInstallRequestState& RequestState, bool bRemoveAlreadyCachedChunks);
 	void							ProcessDownloadedChunk(
 										FInstallRequestState& RequestState,
 										FChunkHttpRequestHandle& HttpRequest,
@@ -97,18 +110,22 @@ private:
 										FIoBuffer&& Chunk);
 	void							NotifyProgress(FInstallRequestState& RequestState);
 	void							CompleteRequest(FInstallRequestState& RequestState);
+	void							Shutdown();
 
 	using FInstallRequestStateMap	= TMap<FSharedInternalInstallRequest, FInstallRequestState*>;
 	using FRequestStateAllocator	= TSingleThreadedSlabAllocator<FInstallRequestState>;
 
-	FOnDemandIoStore&			IoStore;
-	FOnDemandHttpThread&		HttpClient;
-	UE::Tasks::FPipe			ProcessPipe;
-	UE::Tasks::FPipe			HttpCompletionPipe;
+	FOnDemandIoStore&				IoStore;
+	FOnDemandHttpThread&			HttpClient;
+	UE::Tasks::FPipe				InstallerPipe;
 
-	FMutex						Mutex;
-	FInstallRequestStateMap		RequestStateByHandle;
-	FRequestStateAllocator		RequestStateAllocator;
+	FMutex							Mutex;
+	FInstallRequestStateMap			RequestStateByHandle;
+	FRequestStateAllocator			RequestStateAllocator;
+	TArray<FInstallRequestState*>	RequestQueue;
+	FInstallRequestState*			CurrentRequest = nullptr;
+	uint32							NextInstallSeqNo = 0;
+	std::atomic_bool				bShuttingDown{false};
 };
 
 } // namespace UE::IoStore
