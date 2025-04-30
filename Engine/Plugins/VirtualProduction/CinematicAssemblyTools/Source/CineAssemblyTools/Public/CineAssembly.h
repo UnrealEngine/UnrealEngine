@@ -15,7 +15,7 @@ class UMovieSceneSubSection;
 /** 
  * A cinematic building block that associates a level sequence with a level
  */
-UCLASS(BlueprintType, HideCategories=Animation)
+UCLASS(MinimalAPI, BlueprintType, HideCategories=Animation)
 class UCineAssembly : public ULevelSequence
 {
 	GENERATED_BODY()
@@ -26,76 +26,82 @@ public:
 	friend class SCineAssemblyConfigWindow;
 
 	//~ Begin ULevelSquence Interface
-	virtual void Initialize() override;
+	CINEASSEMBLYTOOLS_API virtual void Initialize() override;
 	//~ End ULevelSquence Interface
 
 	//~ Begin UObject Interface
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+
+#if WITH_EDITOR
 	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 	virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	/** Get the base schema for this assembly */
-	const UCineAssemblySchema* GetSchema() const;
+	CINEASSEMBLYTOOLS_API const UCineAssemblySchema* GetSchema() const;
 
 	/** Set the base schema for this assembly, only if one is not already set */
-	void SetSchema(UCineAssemblySchema* InSchema);
+	CINEASSEMBLYTOOLS_API void SetSchema(UCineAssemblySchema* InSchema);
 
+#if WITH_EDITOR
 	/** Creates one or more subsequence assets, parented to this assembly, based on the schema */
-	void CreateSubAssemblies();
+	CINEASSEMBLYTOOLS_API void CreateSubAssemblies();
+#endif
 
 	/** Get the target level associated with this assembly */
-	UFUNCTION(BlueprintPure, Category = "Shot Management")
-	TSoftObjectPtr<UWorld> GetLevel();
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API TSoftObjectPtr<UWorld> GetLevel();
 
 	/** Set the target level associated with this assembly */
-	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void SetLevel(TSoftObjectPtr<UWorld> InLevel);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetLevel(TSoftObjectPtr<UWorld> InLevel);
 
 	/** Get the note text associated with this assembly */
-	UFUNCTION(BlueprintPure, Category = "Shot Management")
-	FString GetNoteText();
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FString GetNoteText();
 
 	/** Set the note text associated with this assembly */
-	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void SetNoteText(FString InNote);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetNoteText(FString InNote);
 
 	/** Append to the note text associated with this assembly */
-	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void AppendToNoteText(FString InNote);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void AppendToNoteText(FString InNote);
 
 	/** Get all of the metadata for this assembly as a formatted JSON string */
-	UFUNCTION(BlueprintPure, Category = "Shot Management")
-	FString GetFullMetadataString() const;
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API FString GetFullMetadataString() const;
 
 	/** Add a string as metadata to this assembly */
-	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void SetMetadataAsString(FString InKey, FString InValue);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetMetadataAsString(FString InKey, FString InValue);
 
 	/** Add a boolean as metadata to this assembly */
-	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void SetMetadataAsBool(FString InKey, bool InValue);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetMetadataAsBool(FString InKey, bool InValue);
 
 	/** Add a double-precision floating point number as metadata to this assembly */
-	UFUNCTION(BlueprintCallable, Category = "Shot Management")
-	void SetMetadataAsNumber(FString InKey, double InValue);
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetMetadataAsNumber(FString InKey, double InValue);
 
 	/** Get the metadata value for the input key as a string (if it exists) */
-	UFUNCTION(BlueprintPure, Category = "Shot Management", meta = (ReturnDisplayName = "FoundKey"))
-	bool GetMetadataAsString(FString InKey, FString& OutValue) const;
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
+	CINEASSEMBLYTOOLS_API bool GetMetadataAsString(FString InKey, FString& OutValue) const;
 
 	/** Get the metadata value for the input key as a boolean (if it exists) */
-	UFUNCTION(BlueprintPure, Category = "Shot Management", meta = (ReturnDisplayName = "FoundKey"))
-	bool GetMetadataAsBool(FString InKey, bool& OutValue) const;
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
+	CINEASSEMBLYTOOLS_API bool GetMetadataAsBool(FString InKey, bool& OutValue) const;
 
 	/** Get the metadata value for the input key as a double-precision floating-point number (if it exists) */
-	UFUNCTION(BlueprintPure, Category = "Shot Management", meta = (ReturnDisplayName = "FoundKey"))
-	bool GetMetadataAsNumber(FString InKey, double& OutValue) const;
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
+	CINEASSEMBLYTOOLS_API bool GetMetadataAsNumber(FString InKey, double& OutValue) const;
 
 private:
 	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
-	void ChangeSchema(UCineAssemblySchema* InSchema);
+	CINEASSEMBLYTOOLS_API void ChangeSchema(UCineAssemblySchema* InSchema);
 
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
@@ -121,7 +127,7 @@ public:
 	FString AssemblyNote;
 
 	/** Reference to another assembly asset that is the parent of this assembly */
-	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/ShotsEditor.CineAssembly"))
+	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/CineAssemblyTools.CineAssembly"))
 	FSoftObjectPath ParentAssembly;
 
 	/** The ID of the Cinematic Production that this assembly is associated with */
@@ -141,7 +147,7 @@ public:
 	TArray<TObjectPtr<UMovieSceneSubSection>> SubAssemblies;
 
 	/** The asset registry tag that contains the assembly type information */
-	static const FName AssetRegistryTag_AssemblyType;
+	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_AssemblyType;
 
 private:
 	/** The schema that was used as a base when creating this assembly (can be null if no schema was used) */

@@ -2,9 +2,13 @@
 
 #include "CineAssemblySchema.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetToolsModule.h"
 #include "Modules/ModuleManager.h"
+
+#if WITH_EDITOR
+#include "AssetToolsModule.h"
+#endif
 
 const FSoftObjectPath UCineAssemblySchema::DefaultThumbnailPath = FSoftObjectPath(TEXT("/CinematicAssemblyTools/DefaultSchemaThumbnail.DefaultSchemaThumbnail"));
 
@@ -34,6 +38,7 @@ void UCineAssemblySchema::PostLoad()
 	UpdateThumbnailBrush();
 }
 
+#if WITH_EDITOR
 void UCineAssemblySchema::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
@@ -43,6 +48,7 @@ void UCineAssemblySchema::PostEditChangeProperty(struct FPropertyChangedEvent& P
 		UpdateThumbnailBrush();
 	}
 }
+#endif
 
 const FSlateBrush* UCineAssemblySchema::GetThumbnailBrush() const
 {
@@ -54,6 +60,7 @@ bool UCineAssemblySchema::SupportsRename() const
 	return bSupportsRename;
 }
 
+#if WITH_EDITOR
 void UCineAssemblySchema::RenameAsset()
 {
 	// The default behavior for schema assets is to not allow renaming from Content Browser.
@@ -72,6 +79,7 @@ void UCineAssemblySchema::RenameAsset()
 
 	bSupportsRename = false;
 }
+#endif
 
 void UCineAssemblySchema::UpdateThumbnailBrush()
 {

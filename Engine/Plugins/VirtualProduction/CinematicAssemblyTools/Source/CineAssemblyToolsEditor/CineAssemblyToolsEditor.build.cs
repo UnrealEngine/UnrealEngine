@@ -2,9 +2,9 @@
 
 namespace UnrealBuildTool.Rules
 {
-	public class ShotsEditor : ModuleRules
+	public class CineAssemblyToolsEditor : ModuleRules
 	{
-		public ShotsEditor(ReadOnlyTargetRules Target) : base(Target)
+		public CineAssemblyToolsEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.AddRange(
 				new string[]
@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"AssetRegistry",
 					"AssetTools",
+					"CineAssemblyTools",
 					"ClassViewer",
 					"ContentBrowser",
 					"ContentBrowserData",

@@ -4,6 +4,7 @@
 
 #include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
+#include "CineAssemblyToolsStyle.h"
 #include "ClassViewerFilter.h"
 #include "Factories/Factory.h"
 #include "Framework/Application/MenuStack.h"
@@ -11,7 +12,6 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ProductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
-#include "ShotsEditorStyle.h"
 #include "Styling/StyleColors.h"
 #include "UI/SActiveProductionCombo.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -20,7 +20,7 @@
 
 #define LOCTEXT_NAMESPACE "SAssetNamingPanel"
 
-namespace UE::Shots::AssetNaming::Private
+namespace UE::CineAssemblyTools::AssetNaming::Private
 {
 	// Filter for all classes that have a registered asset definition
 	// This roughly approximates anything that the user can create in the content browser, and that they might want to assign a default name
@@ -57,7 +57,7 @@ namespace UE::Shots::AssetNaming::Private
 
 void SAssetNamingPanel::Construct(const FArguments& InArgs)
 {
-	using namespace UE::Shots::AssetNaming::Private;
+	using namespace UE::CineAssemblyTools::AssetNaming::Private;
 
 	// Subscribe to be notified when the Production Settings active productions has changed
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
@@ -123,7 +123,7 @@ void SAssetNamingPanel::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("AssetNamingTitle", "Production Settings"))
-										.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
+										.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
 								]
 
 							// Heading
@@ -133,7 +133,7 @@ void SAssetNamingPanel::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("AssetNamingHeading", "Asset Naming"))
-										.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
+										.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
 								]
 
 							// Info Text
@@ -254,7 +254,7 @@ void SAssetNamingRow::Construct(const FArguments& Args, const TSharedRef<STableV
 
 TSharedRef<SWidget> SAssetNamingRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	using namespace UE::Shots::AssetNaming::Private;
+	using namespace UE::CineAssemblyTools::AssetNaming::Private;
 
 	if (ColumnName == ClassColumnName)
 	{
@@ -303,7 +303,7 @@ TSharedRef<SWidget> SAssetNamingRow::GenerateWidgetForColumn(const FName& Column
 			.Padding(1.0f, 0.0f, 0.0f, 1.0f)
 			[
 				SNew(SButton)
-					.ButtonStyle(FShotsEditorStyle::Get(), "ProductionWizard.PanelButton")
+					.ButtonStyle(FCineAssemblyToolsStyle::Get(), "ProductionWizard.PanelButton")
 					.ContentPadding(FMargin(0.0f, 0.0f))
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
@@ -393,7 +393,7 @@ FReply SAssetNamingRow::SummonEditMenu(const FGeometry& MyGeometry, const FPoint
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("RenameAction", "Rename"),
 			LOCTEXT("RenameActionToolTip", "Change the default name for this asset type"),
-			FSlateIcon(FShotsEditorStyle::StyleName, "Icons.AssetNaming"),
+			FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
 			FUIAction(FExecuteAction::CreateLambda([this]()
 				{
 					FSlateApplication::Get().SetKeyboardFocus(EditableTextBlock.ToSharedRef());

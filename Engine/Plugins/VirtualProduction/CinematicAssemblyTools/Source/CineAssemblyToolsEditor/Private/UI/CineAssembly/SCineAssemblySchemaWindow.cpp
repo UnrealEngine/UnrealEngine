@@ -6,13 +6,13 @@
 #include "AssetViewUtils.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchemaFactory.h"
+#include "CineAssemblyToolsStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
-#include "ShotsEditorStyle.h"
 #include "Styling/StyleColors.h"
 #include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
@@ -71,7 +71,7 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssembl
 		.SupportsMinimize(false)
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 				[
 					SNew(SVerticalBox)
 
@@ -114,12 +114,12 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssembl
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 {
 	return SNew(SBorder)
-		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
 		.Padding(8.0f)
 		.VAlign(VAlign_Top)
 		[
 			SNew(SSegmentedControl<int32>)
-				.Style(&FShotsEditorStyle::Get().GetWidgetStyle<FSegmentedControlStyle>("PrimarySegmentedControl"))
+				.Style(&FCineAssemblyToolsStyle::Get().GetWidgetStyle<FSegmentedControlStyle>("PrimarySegmentedControl"))
 				.MaxSegmentsPerLine(1)
 				.Value_Lambda([this]()
 				{ 
@@ -132,7 +132,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 
 				+ SSegmentedControl<int32>::Slot(0)
 				.Text(LOCTEXT("AssetTab", "Asset"))
-				.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Shot").GetIcon())
+				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Shot").GetIcon())
 				.HAlign(HAlign_Left)
 
 				+ SSegmentedControl<int32>::Slot(1)
@@ -167,7 +167,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 		.AutoHeight()
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 				.Padding(16.0f)
 				[
 					SNew(SHorizontalBox)
@@ -273,7 +273,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeAssetTabContent()
 
 				+ SSegmentedControl<int32>::Slot(0)
 				.Text(LOCTEXT("OverviewTab", "Overview"))
-				.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Animation").GetIcon())
+				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Animation").GetIcon())
 
 				+ SSegmentedControl<int32>::Slot(1)
 				.Text(LOCTEXT("DetailsTab", "Details"))
@@ -281,7 +281,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeAssetTabContent()
 
 				+ SSegmentedControl<int32>::Slot(2)
 				.Text(LOCTEXT("DataTab", "Data"))
-				.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.DataAsset").GetIcon())
+				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.DataAsset").GetIcon())
 		]
 
 		+ SVerticalBox::Slot()
@@ -295,7 +295,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeAssetTabContent()
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeOverviewWidget()
 {
 	return SNew(SBorder)
-		.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.PanelNoBorder"))
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
 		.Padding(16.0f)
 		[
 			SNew(SVerticalBox)
@@ -311,7 +311,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeOverviewWidget()
 					.HeightOverride(300.0f)
 						[
 							SNew(SBorder)
-								.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+								.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.Background"))
 								.HAlign(HAlign_Center)
 								.VAlign(VAlign_Center)
 								[
@@ -430,7 +430,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 		.FillHeight(1.0f)
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
 				[
 					TreeView.ToSharedRef()
 				]
@@ -469,7 +469,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 		.FillHeight(1.0f)
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
 				[
 					SAssignNew(AssetListView, SListView<TSharedPtr<FString>>)
 						.ListItemsSource(&AssetListItems)
@@ -484,7 +484,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 
 	return SNew(SBorder)
 		.Padding(16.0f)
-		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 		[
 			SNew(SVerticalBox)
 
@@ -494,7 +494,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 				[
 					SNew(STextBlock)
 						.Text(LOCTEXT("ContentHierarchyTitle", "Content Hierarchy"))
-						.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
+						.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
 				]
 
 			+ SVerticalBox::Slot()
@@ -600,7 +600,7 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateAssetRow(TSharedPtr<F
 
 	Row->SetContent(SNew(SBorder)
 		.Padding(8.0f)
-		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 		[
 			SNew(SHorizontalBox)
 
@@ -609,7 +609,7 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateAssetRow(TSharedPtr<F
 				.VAlign(VAlign_Center)
 				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 				[
-					SNew(SImage).Image(FShotsEditorStyle::Get().GetBrush("Icons.Sequencer"))
+					SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"))
 				]
 
 			+ SHorizontalBox::Slot()
@@ -623,7 +623,7 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateAssetRow(TSharedPtr<F
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					SNew(SImage).Image(FShotsEditorStyle::Get().GetBrush("Icons.DragHandle"))
+					SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.DragHandle"))
 				]
 		]);
 
@@ -658,7 +658,7 @@ TSharedPtr<SWidget> SCineAssemblySchemaWindow::MakeAssetListContextMenu()
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("RenameAsset", "Rename"),
 			LOCTEXT("RenameAssetToolTip", "Rename"),
-			FSlateIcon(FShotsEditorStyle::StyleName, "Icons.AssetNaming"),
+			FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
 			FUIAction(FExecuteAction::CreateSP(this, &SCineAssemblySchemaWindow::EnterEditMode, SelectedItem)),
 			NAME_None,
 			EUserInterfaceActionType::Button
@@ -701,12 +701,12 @@ TSharedRef<ITableRow> SCineAssemblySchemaWindow::OnGenerateTreeRow(TSharedPtr<FS
 
 	if (TreeItem->Type == FSchemaTreeItem::EItemType::Folder)
 	{
-		Icon->SetImage(FShotsEditorStyle::Get().GetBrush("Icons.Folder"));
+		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"));
 		Icon->SetColorAndOpacity(FAppStyle::Get().GetSlateColor("ContentBrowser.DefaultFolderColor"));
 	}
 	else
 	{
-		Icon->SetImage(FShotsEditorStyle::Get().GetBrush("Icons.Sequencer"));
+		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"));
 		Icon->SetColorAndOpacity(FLinearColor::White);
 	}
 
@@ -803,7 +803,7 @@ TSharedPtr<SWidget> SCineAssemblySchemaWindow::MakeContentTreeContextMenu()
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("RenameAction", "Rename"),
 				LOCTEXT("RenameActionToolTip", "Rename"),
-				FSlateIcon(FShotsEditorStyle::StyleName, "Icons.AssetNaming"),
+				FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
 				FUIAction(
 					FExecuteAction::CreateLambda([SelectedTreeItem]()
 						{
@@ -1296,7 +1296,7 @@ TSharedPtr<SWidget> FSchemaAssetDragDrop::GetDefaultDecorator() const
 {
 	return SNew(SBorder)
 		.Padding(8.0f)
-		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 		[
 			SNew(SHorizontalBox)
 
@@ -1305,7 +1305,7 @@ TSharedPtr<SWidget> FSchemaAssetDragDrop::GetDefaultDecorator() const
 				.VAlign(VAlign_Center)
 				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 				[
-					SNew(SImage).Image(FShotsEditorStyle::Get().GetBrush("Icons.Sequencer"))
+					SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"))
 				]
 
 			+ SHorizontalBox::Slot()

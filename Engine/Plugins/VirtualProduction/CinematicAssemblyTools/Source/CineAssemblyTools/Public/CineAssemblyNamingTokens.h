@@ -19,7 +19,7 @@ public:
 };
 
 /* Naming Tokens related to Cinematic Assemblies */
-UCLASS(NotBlueprintable)
+UCLASS(MinimalAPI, NotBlueprintable)
 class UCineAssemblyNamingTokens : public UNamingTokens
 {
 	GENERATED_BODY()
@@ -35,13 +35,13 @@ public:
 
 	UCineAssemblyNamingTokens();
 
-	static FString TokenNamespace;
+	static CINEASSEMBLYTOOLS_API FString TokenNamespace;
 
 	/** Utility function that will evaluate the input string with the naming tokens subsystem and return the result evaluated text using the input assembly */
-	static FText GetResolvedText(const FString& InStringToEvaluate, UCineAssembly* InAssembly);
+	static CINEASSEMBLYTOOLS_API FText GetResolvedText(const FString& InStringToEvaluate, UCineAssembly* InAssembly);
 
 	/** Adds a metadata token with the same name as the input key which will return the result of value of that metadata if found in the Cine Assembly */
-	void AddMetadataToken(const FString& InTokenKey);
+	CINEASSEMBLYTOOLS_API void AddMetadataToken(const FString& InTokenKey);
 
 private:
 	/** Runs the input Token evaluation function, which takes a Cine Assembly as input and outputs FText */

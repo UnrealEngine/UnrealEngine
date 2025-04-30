@@ -8,6 +8,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IContentBrowserSingleton.h"
 #include "Modules/ModuleManager.h"
+#include "MovieScene.h"
+#include "MovieSceneToolsProjectSettings.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyFactory"
@@ -40,6 +42,16 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	// Procedural assembly creation that does not use the configuration window will hit this path
 	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(InParent, Name, Flags);
 	NewAssembly->Initialize();
+
+	if (UMovieScene* MovieScene = NewAssembly->GetMovieScene())
+	{
+		const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+
+		const FFrameRate TickResolution = MovieScene->GetTickResolution();
+		const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
+		const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
+		MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
+	}
 
 	return NewAssembly;
 }
@@ -111,6 +123,17 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 
 	// Do the same setup that ULevelSequence assets do when they are created
 	ConfiguredAssembly->Initialize();
+
+	if (UMovieScene* MovieScene = ConfiguredAssembly->GetMovieScene())
+	{
+		const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+
+		const FFrameRate TickResolution = MovieScene->GetTickResolution();
+		const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
+		const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
+		MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
+	}
+
 	ConfiguredAssembly->CreateSubAssemblies();
 
 	// Refresh the content browser to make any new assets and folders are immediately visible

@@ -2,8 +2,8 @@
 
 #include "SProductionWizard.h"
 
+#include "CineAssemblyToolsStyle.h"
 #include "ProductionSettings.h"
-#include "ShotsEditorStyle.h"
 #include "UI/SNamingTokensPanel.h"
 #include "UI/SAssetNamingPanel.h"
 #include "UI/SFolderHierarchyPanel.h"
@@ -23,7 +23,7 @@ void SProductionWizard::Construct(const FArguments& InArgs)
 		[
 			SNew(SBorder)
 				.Padding(0.f)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 				[
 					SNew(SVerticalBox)
 
@@ -190,13 +190,13 @@ TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
 	// Build the Revision Control menu entry, including its content panel
 	TSharedPtr<FProductionWizardMenuEntry> RevisionControlMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	RevisionControlMenuEntry->Label = LOCTEXT("RevisionControlMenuLabel", "Revision Control");
-	RevisionControlMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.RevisionControl");
+	RevisionControlMenuEntry->Icon = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.RevisionControl");
 	RevisionControlMenuEntry->Panel = SNew(SRevisionControlPanel);
 
 	// Build the Productions menu entry, including its content panel
 	TSharedPtr<FProductionWizardMenuEntry> ProductionMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	ProductionMenuEntry->Label = LOCTEXT("ProductionsMenuLabel", "Productions");
-	ProductionMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Productions");
+	ProductionMenuEntry->Icon = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Productions");
 	ProductionMenuEntry->Panel = SNew(SProductionListPanel);
 
 	UserMenuEntries.Add(MoveTemp(RevisionControlMenuEntry));
@@ -205,25 +205,25 @@ TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
 	// Build the Sequencer Settings menu entry, including its content panel
 	TSharedPtr<FProductionWizardMenuEntry> SequencerSettingsMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	SequencerSettingsMenuEntry->Label = LOCTEXT("SequencerSettingsMenuLabel", "Sequencer Settings");
-	SequencerSettingsMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Sequencer");
+	SequencerSettingsMenuEntry->Icon = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Sequencer");
 	SequencerSettingsMenuEntry->Panel = SNew(SSequencerSettingsPanel);
 
 	// Build the Naming Tokens menu entry, including its content panel
 	TSharedPtr<FProductionWizardMenuEntry> NamingTokensMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	NamingTokensMenuEntry->Label = LOCTEXT("NamingTokensMenuLabel", "Naming Tokens");
-	NamingTokensMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.NamingTokens");
+	NamingTokensMenuEntry->Icon = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.NamingTokens");
 	NamingTokensMenuEntry->Panel = SNew(SNamingTokensPanel);
 
 	// Build the Asset Naming menu entry, including its content panel
 	TSharedPtr<FProductionWizardMenuEntry> AssetNamingMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	AssetNamingMenuEntry->Label = LOCTEXT("AssetNamingMenuLabel", "Asset Naming");
-	AssetNamingMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.AssetNaming");
+	AssetNamingMenuEntry->Icon = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming");
 	AssetNamingMenuEntry->Panel = SNew(SAssetNamingPanel);
 
 	// Build the Folder Hierarchy menu entry, including its content panel
 	TSharedPtr<FProductionWizardMenuEntry> FolderHierarchyMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	FolderHierarchyMenuEntry->Label = LOCTEXT("FolderHierarchyMenuLabel", "Folder Hierarchy");
-	FolderHierarchyMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Folder");
+	FolderHierarchyMenuEntry->Icon = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Folder");
 	FolderHierarchyMenuEntry->Panel = SNew(SFolderHierarchyPanel);
 
 	ProductionMenuEntries.Add(SequencerSettingsMenuEntry);
@@ -250,7 +250,7 @@ TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
 	ContentPanelSlot->AttachWidget(UserMenuEntries[0]->Panel.ToSharedRef());
 
 	return SNew(SBorder)
-		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
 		.Padding(16.0f)
 		[
 			SNew(SVerticalBox)

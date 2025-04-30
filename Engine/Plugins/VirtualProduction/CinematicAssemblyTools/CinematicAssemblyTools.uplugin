@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Cinematic Assembly Tools",
-	"Description": "Shot management tools for creating and editing linear content",
+	"Description": "Cinematic pipeline tools for shot management and linear content creation",
 	"Category": "Virtual Production",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -15,12 +15,15 @@
 	"IsExperimentalVersion": true,
 	"Hidden": false,
 	"Installed": false,
-	"SupportedPrograms": [ "LiveLinkHub" ],
 	"Modules": [
 		{
-			"Name": "ShotsEditor",
+			"Name": "CineAssemblyTools",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CineAssemblyToolsEditor",
 			"Type": "Editor",
-			"ProgramAllowlist": [ "LiveLinkHub" ],
 			"LoadingPhase": "Default"
 		}
 	],

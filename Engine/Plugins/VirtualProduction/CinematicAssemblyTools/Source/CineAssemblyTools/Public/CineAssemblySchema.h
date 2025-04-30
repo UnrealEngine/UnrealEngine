@@ -37,7 +37,7 @@ struct FAssemblyMetadataDesc
 	FSoftClassPath AssetClass;
 
 	/** For CineAssembly types, the schema type to restrict the value of this metadata field to */
-	UPROPERTY(EditAnywhere, Category = "Metadata", meta = (AllowedClasses="/Script/ShotsEditor.CineAssemblySchema", EditCondition = "Type == ECineAssemblyMetadataType::CineAssembly", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Metadata", meta = (AllowedClasses="/Script/CineAssemblyTools.CineAssemblySchema", EditCondition = "Type == ECineAssemblyMetadataType::CineAssembly", EditConditionHides))
 	FSoftObjectPath SchemaType;
 
 	/** The default value for this metadata field */
@@ -47,7 +47,7 @@ struct FAssemblyMetadataDesc
 /**
  * A template object for building different Cine Assembly types
  */
-UCLASS()
+UCLASS(MinimalAPI)
 class UCineAssemblySchema : public UObject
 {
 	GENERATED_BODY()
@@ -58,17 +58,22 @@ public:
 	//~ Begin UObject overrides
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
+
+#if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 	//~ End UObject overrides
 
 	/** Returns the thumbnail brush used by this schema */
-	const FSlateBrush* GetThumbnailBrush() const;
+	CINEASSEMBLYTOOLS_API const FSlateBrush* GetThumbnailBrush() const;
 
 	/** Whether or not this schema can be renamed */
-	bool SupportsRename() const;
+	CINEASSEMBLYTOOLS_API bool SupportsRename() const;
 
+#if WITH_EDITOR
 	/** Renames the underlying schema asset */
-	void RenameAsset();
+	CINEASSEMBLYTOOLS_API void RenameAsset();
+#endif
 
 private:
 	/** Updates the thumbnail brush resource */
@@ -95,7 +100,7 @@ public:
 	FString DefaultAssemblyPath;
 
 	/** Restricts assemblies made from this schema to using this Schema when picking a Parent Assembly */
-	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/ShotsEditor.CineAssemblySchema"))
+	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/CineAssemblyTools.CineAssemblySchema"))
 	FSoftObjectPath ParentSchema;
 
 	/** The thumbnail image to use for this schema and assemblies built from this schema */

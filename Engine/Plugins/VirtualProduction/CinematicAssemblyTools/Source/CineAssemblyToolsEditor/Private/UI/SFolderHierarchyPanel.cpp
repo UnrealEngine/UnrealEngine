@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
+#include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserItem.h"
 #include "DirectoryPlaceholder.h"
@@ -14,7 +15,6 @@
 #include "HAL/FileManager.h"
 #include "Misc/MessageDialog.h"
 #include "ProductionSettings.h"
-#include "ShotsEditorStyle.h"
 #include "Styling/StyleColors.h"
 #include "UI/SActiveProductionCombo.h"
 #include "Widgets/Images/SLayeredImage.h"
@@ -92,7 +92,7 @@ void SFolderHierarchyPanel::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("FolderHierarchyTitle", "Production Settings"))
-										.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
+										.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
 								]
 
 							// Heading
@@ -102,7 +102,7 @@ void SFolderHierarchyPanel::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("FolderHierarchyHeading", "Folder Hierarchy"))
-										.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
+										.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
 								]
 
 							// Info Text 1
@@ -219,7 +219,7 @@ void SFolderHierarchyPanel::Construct(const FArguments& InArgs)
 														.AutoWidth()
 														.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 														[
-															SNew(SImage).Image(FShotsEditorStyle::Get().GetBrush("Icons.Initialize"))
+															SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Initialize"))
 														]
 
 													+ SHorizontalBox::Slot()
@@ -250,7 +250,7 @@ TSharedRef<ITableRow> SFolderHierarchyPanel::OnGenerateRow(TSharedPtr<FTemplateF
 {
 	TSharedRef<SLayeredImage> FolderIcon = SNew(SLayeredImage)
 		.ColorAndOpacity(FAppStyle::Get().GetSlateColor("ContentBrowser.DefaultFolderColor"))
-		.Image(FShotsEditorStyle::Get().GetBrush("Icons.Folder"));
+		.Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"));
 
 	FolderIcon->AddLayer(TAttribute<const FSlateBrush*>::CreateSP(this, &SFolderHierarchyPanel::GetFolderIconBadge, TreeItem));
 
@@ -384,7 +384,7 @@ TSharedPtr<SWidget> SFolderHierarchyPanel::OnContextMenuOpening()
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("RenameAction", "Rename"),
 				LOCTEXT("RenameActionToolTip", "Rename template folder"),
-				FSlateIcon(FShotsEditorStyle::StyleName, "Icons.AssetNaming"),
+				FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
 				FUIAction(
 					FExecuteAction::CreateLambda([SelectedTreeItem]()
 						{
@@ -894,12 +894,12 @@ const FSlateBrush* SFolderHierarchyPanel::GetFolderIconBadge(TSharedPtr<FTemplat
 {
 	if (TreeItem->Status == ETemplateFolderStatus::MissingCreate)
 	{
-		const FSlateBrush* WarningBrush = FSlateIcon(FShotsEditorStyle::StyleName, "Badges.FolderNew").GetIcon();
+		const FSlateBrush* WarningBrush = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Badges.FolderNew").GetIcon();
 		return WarningBrush;
 	}
 	else if (TreeItem->Status == ETemplateFolderStatus::MissingDoNotCreate)
 	{
-		const FSlateBrush* WarningBrush = FSlateIcon(FShotsEditorStyle::StyleName, "Badges.FolderRename").GetIcon();
+		const FSlateBrush* WarningBrush = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Badges.FolderRename").GetIcon();
 		return WarningBrush;
 	}
 	return nullptr;

@@ -3,12 +3,9 @@
 #include "CineAssembly.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetToolsModule.h"
-#include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
 #include "HAL/FileManager.h"
 #include "MovieScene.h"
-#include "MovieSceneToolsProjectSettings.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Serialization/JsonReader.h"
@@ -16,6 +13,10 @@
 #include "Serialization/JsonWriter.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/AssetRegistryTagsContext.h"
+
+#if WITH_EDITOR
+#include "AssetToolsModule.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "CineAssembly"
 
@@ -29,13 +30,6 @@ UCineAssembly::UCineAssembly()
 void UCineAssembly::Initialize()
 {
 	Super::Initialize();
-
-	const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-
-	const FFrameRate TickResolution = MovieScene->GetTickResolution();
-	const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
-	const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
-	MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
 }
 
 const UCineAssemblySchema* UCineAssembly::GetSchema() const
@@ -123,6 +117,7 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 	}
 }
 
+#if WITH_EDITOR
 void UCineAssembly::CreateSubAssemblies()
 {
 	if (!BaseSchema || !SubAssemblies.IsEmpty())
@@ -190,15 +185,18 @@ void UCineAssembly::CreateSubAssemblies()
 		AssetTools.CreateUniqueAssetName(PackagePath / SubAssemblyName.Resolved.ToString(), TEXT(""), UniquePackageName, UniqueAssetName);
 
 		const FString SubAssemblyPath = FPaths::GetPath(UniquePackageName);
-		UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, SubAssemblyPath, UCineAssembly::StaticClass(), NewObject<UCineAssemblyFactory>()));
-		
+		UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, SubAssemblyPath, UCineAssembly::StaticClass(), nullptr));
 		if (SubAssembly)
 		{
+			SubAssembly->Initialize();
+
+			const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+			SubAssembly->GetMovieScene()->SetPlaybackRange(PlaybackRange);
+
 			SubAssembly->Level = Level;
 			SubAssembly->ParentAssembly = this;
 			SubAssembly->Production = Production;
 
-			const TRange<FFrameNumber> PlaybackRange = SubAssembly->GetMovieScene()->GetPlaybackRange();
 			const FFrameNumber StartFrame = PlaybackRange.GetLowerBoundValue();
 			const int32 Duration = PlaybackRange.Size<FFrameNumber>().Value;
 
@@ -207,6 +205,7 @@ void UCineAssembly::CreateSubAssemblies()
 		}
 	}
 }
+#endif
 
 void UCineAssembly::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
@@ -225,6 +224,8 @@ void UCineAssembly::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 		}
 	}
 }
+
+#if WITH_EDITOR
 
 void UCineAssembly::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
 {
@@ -247,6 +248,8 @@ void UCineAssembly::PostEditChangeProperty(struct FPropertyChangedEvent& Propert
 		UpdateInstanceMetadata();
 	}
 }
+
+#endif
 
 void UCineAssembly::Serialize(FArchive& Ar)
 {

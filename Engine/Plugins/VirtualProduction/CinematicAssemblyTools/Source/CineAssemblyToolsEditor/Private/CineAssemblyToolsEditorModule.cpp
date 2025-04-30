@@ -6,6 +6,7 @@
 #include "CineAssemblySchema.h"
 #include "CineAssemblyCustomization.h"
 #include "CineAssemblyMetadataCustomization.h"
+#include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -15,7 +16,6 @@
 #include "ProductionSettings.h"
 #include "ProductionSettingsCustomization.h"
 #include "PropertyEditorModule.h"
-#include "ShotsEditorStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
 #include "UI/SProductionWizard.h"
@@ -25,11 +25,11 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "TakeRecorder/CineAssemblyTakeRecorderIntegration.h"
 
-#define LOCTEXT_NAMESPACE "ShotsEditorModule"
+#define LOCTEXT_NAMESPACE "CineAssemblyToolsEditorModule"
 
 static const FName ProductionWizardTabName("ProductionWizard");
 
-class FShotsEditorModule : public IModuleInterface
+class FCineAssemblyToolsEditorModule : public IModuleInterface
 {
 public:
 
@@ -55,9 +55,9 @@ private:
 	FDelegateHandle OnSequenceSetHandle;
 };
 
-void FShotsEditorModule::StartupModule()
+void FCineAssemblyToolsEditorModule::StartupModule()
 {
-	FShotsEditorStyle::Get();
+	FCineAssemblyToolsStyle::Get();
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -77,7 +77,7 @@ void FShotsEditorModule::StartupModule()
 	);
 
 	// Add a new entry to the Tools->Cinematics menu to spawn the Production Wizard
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(ProductionWizardTabName, FOnSpawnTab::CreateRaw(this, &FShotsEditorModule::SpawnProductionWizard))
+	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(ProductionWizardTabName, FOnSpawnTab::CreateRaw(this, &FCineAssemblyToolsEditorModule::SpawnProductionWizard))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCinematicsCategory())
 		.SetTooltipText(LOCTEXT("ProductionWizardTabTooltip", "Open the Production Wizard"))
 		.SetDisplayName(LOCTEXT("ProductionWizardTabTitle", "Production Wizard"))
@@ -90,10 +90,10 @@ void FShotsEditorModule::StartupModule()
 			TakeRecorderIntegration = MakeUnique<FCineAssemblyTakeRecorderIntegration>();
 		});
 
-	OnSequenceSetHandle = UMoviePipelineExecutorJob::OnSequenceSetEvent().AddRaw(this, &FShotsEditorModule::OnSequenceSet);
+	OnSequenceSetHandle = UMoviePipelineExecutorJob::OnSequenceSetEvent().AddRaw(this, &FCineAssemblyToolsEditorModule::OnSequenceSet);
 }
 
-void FShotsEditorModule::ShutdownModule()
+void FCineAssemblyToolsEditorModule::ShutdownModule()
 {
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	TakeRecorderIntegration.Reset();
@@ -106,7 +106,7 @@ void FShotsEditorModule::ShutdownModule()
 	UMoviePipelineExecutorJob::OnSequenceSetEvent().Remove(OnSequenceSetHandle);
 }
 
-TSharedRef<SDockTab> FShotsEditorModule::SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs)
+TSharedRef<SDockTab> FCineAssemblyToolsEditorModule::SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs)
 {
 	return SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
@@ -115,7 +115,7 @@ TSharedRef<SDockTab> FShotsEditorModule::SpawnProductionWizard(const FSpawnTabAr
 		];
 }
 
-void FShotsEditorModule::RegisterMenus()
+void FCineAssemblyToolsEditorModule::RegisterMenus()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
@@ -154,7 +154,7 @@ void FShotsEditorModule::RegisterMenus()
 						LOCTEXT("OpenInAssetEditor", "Edit Properties"),
 						LOCTEXT("OpenInAssetEditorTooltip", "Edit Properties"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
-						FUIAction(FExecuteAction::CreateRaw(this, &FShotsEditorModule::OpenAssemblyForEdit, CineAssembly)),
+						FUIAction(FExecuteAction::CreateRaw(this, &FCineAssemblyToolsEditorModule::OpenAssemblyForEdit, CineAssembly)),
 						EUserInterfaceActionType::None
 					);
 				}
@@ -163,7 +163,7 @@ void FShotsEditorModule::RegisterMenus()
 	}
 }
 
-void FShotsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly)
+void FCineAssemblyToolsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly)
 {
 	TSharedRef<SCineAssemblyEditWidget> CineAssemblyWidget = SNew(SCineAssemblyEditWidget, Assembly);
 
@@ -179,7 +179,7 @@ void FShotsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly)
 	FSlateApplication::Get().AddWindow(EditWindow);
 }
 
-void FShotsEditorModule::OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence)
+void FCineAssemblyToolsEditorModule::OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence)
 {
 	if (Job)
 	{
@@ -194,6 +194,6 @@ void FShotsEditorModule::OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSeq
 	}
 }
 
-IMPLEMENT_MODULE(FShotsEditorModule, ShotsEditor);
+IMPLEMENT_MODULE(FCineAssemblyToolsEditorModule, CineAssemblyToolsEditor);
 
 #undef LOCTEXT_NAMESPACE

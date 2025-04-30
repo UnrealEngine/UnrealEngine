@@ -4,6 +4,7 @@
 
 #include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
+#include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "IContentBrowserSingleton.h"
@@ -12,7 +13,6 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "UObject/Package.h"
-#include "ShotsEditorStyle.h"
 #include "STemplateStringEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
@@ -62,7 +62,7 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 		.SupportsMinimize(false)
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 				[
 					SNew(SVerticalBox)
 
@@ -149,7 +149,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
 		});
 
 	return SNew(SBorder)
-		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 		.Padding(16.0f)
 		[
 			ContentBrowserModule.Get().CreateAssetPicker(Config)
@@ -207,7 +207,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 
 				+ SSegmentedControl<int32>::Slot(0)
 				.Text(LOCTEXT("OverviewTab", "Overview"))
-				.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Animation").GetIcon())
+				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Animation").GetIcon())
 
 				+ SSegmentedControl<int32>::Slot(1)
 				.Text(LOCTEXT("DetailsTab", "Details"))
@@ -219,7 +219,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 
 				+ SSegmentedControl<int32>::Slot(3)
 				.Text(LOCTEXT("NotesTab", "Notes"))
-				.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Notes").GetIcon())
+				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Notes").GetIcon())
 		]
 
 		+ SVerticalBox::Slot()
@@ -233,7 +233,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 		.AutoHeight()
 		[
 			SNew(SBorder)
-			.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+			.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 			.Padding(16.0f)
 				[
 					SNew(SHorizontalBox)
@@ -283,7 +283,7 @@ void SCineAssemblyConfigWindow::EvaluateTokenString(FTemplateString& StringToEva
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeOverviewWidget()
 {
 	return SNew(SBorder)
-		.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 		.Padding(16.0f)
 		[
 			SNew(SVerticalBox)
@@ -295,7 +295,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeOverviewWidget()
 				.MaxHeight(300.0f)
 				[
 					SNew(SBorder)
-						.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+						.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.Background"))
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
 						[
@@ -386,14 +386,14 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeHierarchyWidget()
 		.AutoHeight()
 		[
 			SNew(STextBlock)
-				.Text(LOCTEXT("HierarchyInstructions", "The following hierarchy will be created as defined by the shot type."))
+				.Text(LOCTEXT("HierarchyInstructions", "The following content will be created as defined by the selected Schema."))
 				.AutoWrapText(true)
 		]
 
 		+ SVerticalBox::Slot()
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
 				.Padding(8.0f)
 				[
 					HierarchyTreeView.ToSharedRef()
@@ -517,12 +517,12 @@ TSharedRef<ITableRow> SCineAssemblyConfigWindow::OnGenerateTreeRow(TSharedPtr<FH
 
 	if (TreeItem->Type == FHierarchyTreeItem::EItemType::Folder)
 	{
-		Icon->SetImage(FShotsEditorStyle::Get().GetBrush("Icons.Folder"));
+		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"));
 		Icon->SetColorAndOpacity(FAppStyle::Get().GetSlateColor("ContentBrowser.DefaultFolderColor"));
 	}
 	else
 	{
-		Icon->SetImage(FShotsEditorStyle::Get().GetBrush("Icons.Sequencer"));
+		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"));
 		Icon->SetColorAndOpacity(FLinearColor::White);
 	}
 
@@ -568,18 +568,18 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeNotesWidget()
 		.AutoHeight()
 		[
 			SNew(STextBlock)
-				.Text(LOCTEXT("NoteInstructions", "The following notes will be stored on the shot. This can also be edited later."))
+				.Text(LOCTEXT("NoteInstructions", "The following notes will be saved with the assembly. This can also be edited later."))
 				.AutoWrapText(true)
 		]
 
 		+ SVerticalBox::Slot()
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.Background"))
 				.Padding(16.0f)
 				[
 					SNew(SMultiLineEditableText)
-						.HintText(LOCTEXT("NoteHintText", "What initial notes do you have about this shot?\nYou can always add more later."))
+						.HintText(LOCTEXT("NoteHintText", "Assembly Notes"))
 						.Text_Lambda([this]()
 						{ 
 							return FText::FromString(CineAssemblyToConfigure->AssemblyNote); 
@@ -656,7 +656,7 @@ void SCineAssemblyEditWidget::Construct(const FArguments& InArgs, UCineAssembly*
 	ChildSlot
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.PanelNoBorder"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
 				.Padding(8.0f)
 				[
 					SNew(SScrollBox)
@@ -676,7 +676,7 @@ void SCineAssemblyEditWidget::Construct(const FArguments& InArgs, UCineAssembly*
 
 								+ SSegmentedControl<int32>::Slot(0)
 								.Text(LOCTEXT("OverviewTab", "Overview"))
-								.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Animation").GetIcon())
+								.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Animation").GetIcon())
 
 								+ SSegmentedControl<int32>::Slot(1)
 								.Text(LOCTEXT("DetailsTab", "Details"))
@@ -711,7 +711,7 @@ TSharedRef<SWidget> SCineAssemblyEditWidget::MakeOverviewWidget()
 		.MaxHeight(300.0f)
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.Background"))
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[
@@ -763,11 +763,11 @@ TSharedRef<SWidget> SCineAssemblyEditWidget::MakeOverviewWidget()
 		.FillContentHeight(1.0f)
 		[
 			SNew(SBorder)
-				.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.Background"))
 				.Padding(16.0f)
 				[
 					SNew(SMultiLineEditableText)
-						.HintText(LOCTEXT("NoteHintText", "What initial notes do you have about this shot?\nYou can always add more later."))
+						.HintText(LOCTEXT("NoteHintText", "Assembly Notes"))
 						.Text_Lambda([this]()
 							{
 								return FText::FromString(CineAssembly->AssemblyNote);

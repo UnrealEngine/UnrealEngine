@@ -3,12 +3,12 @@
 #include "SNamingTokensPanel.h"
 
 #include "Algo/Reverse.h"
+#include "CineAssemblyToolsStyle.h"
 #include "Engine/Engine.h"
 #include "GlobalNamingTokens.h"
 #include "NamingTokenData.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "ProductionSettings.h"
-#include "ShotsEditorStyle.h"
 #include "UI/SActiveProductionCombo.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -82,7 +82,7 @@ void SNamingTokensPanel::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("NamingTokensTitle", "Production Settings"))
-										.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
+										.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
 								]
 
 							// Heading
@@ -92,7 +92,7 @@ void SNamingTokensPanel::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("NamingTokensHeading", "Naming Tokens"))
-										.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
+										.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
 								]
 
 							// Info Text

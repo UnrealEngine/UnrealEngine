@@ -2,9 +2,9 @@
 
 #include "SRevisionControlPanel.h"
 
+#include "CineAssemblyToolsStyle.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
-#include "ShotsEditorStyle.h"
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -18,7 +18,7 @@ void SRevisionControlPanel::Construct(const FArguments& InArgs)
 	TSharedRef<SLayeredImage> SourceControlIcon =
 		SNew(SLayeredImage)
 		.ColorAndOpacity(FSlateColor::UseForeground())
-		.Image(FShotsEditorStyle::Get().GetBrush("Icons.RevisionControl"));
+		.Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.RevisionControl"));
 
 	SourceControlIcon->AddLayer(TAttribute<const FSlateBrush*>::CreateStatic(&SRevisionControlPanel::GetSourceControlIconBadge));
 
@@ -37,7 +37,7 @@ void SRevisionControlPanel::Construct(const FArguments& InArgs)
 						[
 							SNew(STextBlock)
 								.Text(LOCTEXT("RevisionControlTitle", "User Setup"))
-								.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
+								.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
 						]
 
 					// Heading
@@ -47,7 +47,7 @@ void SRevisionControlPanel::Construct(const FArguments& InArgs)
 						[
 							SNew(STextBlock)
 								.Text(LOCTEXT("RevisionControlHeading", "Revision Control"))
-								.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
+								.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
 						]
 
 					// Info Text 1
@@ -121,12 +121,12 @@ const FSlateBrush* SRevisionControlPanel::GetSourceControlIconBadge()
 	{
 		if (!SourceControlModule.GetProvider().IsAvailable())
 		{
-			static const FSlateBrush* WarningBrush = FSlateIcon(FShotsEditorStyle::StyleName, "Badges.RevisionControlWarning").GetIcon();
+			static const FSlateBrush* WarningBrush = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Badges.RevisionControlWarning").GetIcon();
 			return WarningBrush;
 		}
 		else
 		{
-			static const FSlateBrush* ConnectedBrush = FSlateIcon(FShotsEditorStyle::StyleName, "Badges.RevisionControlConnected").GetIcon();
+			static const FSlateBrush* ConnectedBrush = FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Badges.RevisionControlConnected").GetIcon();
 			return ConnectedBrush;
 		}
 	}

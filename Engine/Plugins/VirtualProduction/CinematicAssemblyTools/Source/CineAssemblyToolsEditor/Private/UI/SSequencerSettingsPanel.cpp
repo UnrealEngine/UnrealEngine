@@ -2,9 +2,9 @@
 
 #include "SSequencerSettingsPanel.h"
 
+#include "CineAssemblyToolsStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ProductionSettings.h"
-#include "ShotsEditorStyle.h"
 #include "UI/SActiveProductionCombo.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
@@ -95,7 +95,7 @@ void SSequencerSettingsPanel::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("SequencerSettingsTitle", "Production Settings"))
-										.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
+										.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
 								]
 
 								// Heading
@@ -105,7 +105,7 @@ void SSequencerSettingsPanel::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 										.Text(LOCTEXT("SequencerSettingsHeading", "Sequencer Settings"))
-										.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
+										.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
 								]
 
 								// Info Text
@@ -114,7 +114,7 @@ void SSequencerSettingsPanel::Construct(const FArguments& InArgs)
 								.Padding(0.0f, 0.0f, 0.0f, 16.0f)
 								[
 									SNew(STextBlock)
-										.Text(LOCTEXT("SequencerSettingsInfoText", "Configure basic settings that apply to all level sequences and shots."))
+										.Text(LOCTEXT("SequencerSettingsInfoText", "Configure basic settings that apply to all Level Sequences and Cinematic Assemblies."))
 								]
 
 								// Frame Rate setting

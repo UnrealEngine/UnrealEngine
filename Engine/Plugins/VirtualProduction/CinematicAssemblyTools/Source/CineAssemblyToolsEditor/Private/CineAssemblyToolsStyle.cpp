@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ShotsEditorStyle.h"
+#include "CineAssemblyToolsStyle.h"
 
 #include "Interfaces/IPluginManager.h"
 #include "Styling/CoreStyle.h"
@@ -9,15 +9,15 @@
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
 
-FName FShotsEditorStyle::StyleName("ShotsEditorStyle");
+FName FCineAssemblyToolsStyle::StyleName("CineAssemblyToolsStyle");
 
-FShotsEditorStyle& FShotsEditorStyle::Get()
+FCineAssemblyToolsStyle& FCineAssemblyToolsStyle::Get()
 {
-	static FShotsEditorStyle Inst;
+	static FCineAssemblyToolsStyle Inst;
 	return Inst;
 }
 
-FShotsEditorStyle::FShotsEditorStyle()
+FCineAssemblyToolsStyle::FCineAssemblyToolsStyle()
 	: FSlateStyleSet(StyleName)
 {
 	// Icons
@@ -103,7 +103,7 @@ FShotsEditorStyle::FShotsEditorStyle()
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 
-FShotsEditorStyle::~FShotsEditorStyle()
+FCineAssemblyToolsStyle::~FCineAssemblyToolsStyle()
 {
 	FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 }

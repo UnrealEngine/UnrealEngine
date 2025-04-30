@@ -3,6 +3,7 @@
 #include "SProductionListPanel.h"
 
 #include "Algo/Contains.h"
+#include "CineAssemblyToolsStyle.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
@@ -12,7 +13,6 @@
 #include "Layout/WidgetPath.h"
 #include "Misc/MessageDialog.h"
 #include "ProductionSettings.h"
-#include "ShotsEditorStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
@@ -55,7 +55,7 @@ void SProductionListPanel::Construct(const FArguments& InArgs)
 						[
 							SNew(STextBlock)
 								.Text(LOCTEXT("ProductionsTitle", "User Setup"))
-								.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
+								.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.TitleFont"))
 						]
 
 						// Heading
@@ -65,7 +65,7 @@ void SProductionListPanel::Construct(const FArguments& InArgs)
 						[
 							SNew(STextBlock)
 								.Text(LOCTEXT("ProductionsHeading", "Productions"))
-								.Font(FShotsEditorStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
+								.Font(FCineAssemblyToolsStyle::Get().GetFontStyle("ProductionWizard.HeadingFont"))
 						]
 
 						// Info Text
@@ -230,9 +230,9 @@ TSharedRef<ITableRow> SProductionListPanel::OnGenerateProductionRow(TSharedPtr<F
 				[
 					SNew(SButton)
 						.OnClicked(this, &SProductionListPanel::ExportProduction, InItem)
-						.ButtonStyle(FShotsEditorStyle::Get(), "ProductionWizard.RecessedButton")
+						.ButtonStyle(FCineAssemblyToolsStyle::Get(), "ProductionWizard.RecessedButton")
 						[
-							SNew(SImage).Image(FShotsEditorStyle::Get().GetBrush("Icons.Export"))
+							SNew(SImage).Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Export"))
 						]
 				]
 
@@ -241,7 +241,7 @@ TSharedRef<ITableRow> SProductionListPanel::OnGenerateProductionRow(TSharedPtr<F
 				.VAlign(VAlign_Center)
 				[
 					SNew(SButton)
-						.ButtonStyle(FShotsEditorStyle::Get(), "ProductionWizard.RecessedButton")
+						.ButtonStyle(FCineAssemblyToolsStyle::Get(), "ProductionWizard.RecessedButton")
 						.OnClicked_Lambda(OnDeleteProduction, InItem->ProductionID)
 						[
 							SNew(SImage).Image(FAppStyle::Get().GetBrush("Icons.Delete"))
@@ -383,7 +383,7 @@ void SProductionListButton::Construct(const FArguments& InArgs)
 	ProductionID.Assign(*this, InArgs._ProductionID);
 
 	SButton::Construct(SButton::FArguments());
-	SetButtonStyle(&FShotsEditorStyle::Get().GetWidgetStyle<FButtonStyle>("ProductionWizard.RecessedButton"));
+	SetButtonStyle(&FCineAssemblyToolsStyle::Get().GetWidgetStyle<FButtonStyle>("ProductionWizard.RecessedButton"));
 
 	auto OnProductionButtonClicked = [](FGuid InProductionID) -> FReply
 		{
@@ -504,7 +504,7 @@ FReply SProductionListButton::OnMouseButtonDown(const FGeometry& MyGeometry, con
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("RenameProduction", "Rename"),
 			LOCTEXT("RenameProductionToolTip", "Rename production"),
-			FSlateIcon(FShotsEditorStyle::StyleName, "Icons.AssetNaming"),
+			FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.AssetNaming"),
 			FUIAction(FExecuteAction::CreateSP(this, &SProductionListButton::EnterEditMode)),
 			NAME_None,
 			EUserInterfaceActionType::Button

@@ -5,17 +5,17 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 
-/** Slate style set that defines all the styles for the shots editor tools */
-class FShotsEditorStyle : public FSlateStyleSet
+/** Slate style set that defines all the styles for the Cinematic Assembly Tools */
+class FCineAssemblyToolsStyle : public FSlateStyleSet
 {
 public:
 	static FName StyleName;
 
 	/** Access the singleton instance for this style set */
-	static FShotsEditorStyle& Get();
+	static FCineAssemblyToolsStyle& Get();
 
 private:
 
-	FShotsEditorStyle();
-	~FShotsEditorStyle();
+	FCineAssemblyToolsStyle();
+	~FCineAssemblyToolsStyle();
 };

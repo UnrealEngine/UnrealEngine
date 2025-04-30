@@ -20,7 +20,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogProductionSettings, Log, All)
 
-namespace UE::Shots::ProductionSettings::Private
+namespace UE::CineAssemblyTools::ProductionSettings::Private
 {
 	constexpr int32 TopDownHBiasValue = -100;
 	constexpr int32 BottomUpHBiasValue = 100;
@@ -190,7 +190,7 @@ void UProductionSettings::OverrideSubsequenceHierarchicalBias()
 {
 	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
-		using namespace UE::Shots::ProductionSettings::Private;
+		using namespace UE::CineAssemblyTools::ProductionSettings::Private;
 		const int32 HierarchicalBiasValue = (ActiveProduction->SubsequencePriority == ESubsequencePriority::TopDown) ? TopDownHBiasValue : BottomUpHBiasValue;
 
 		// Write the new HBias value to the MovieScene SubSection section of the editor per project config file
@@ -471,7 +471,7 @@ int32 UProductionSettings::GetActiveStartFrame() const
 
 ESubsequencePriority UProductionSettings::GetActiveSubsequencePriority() const
 {
-	using namespace UE::Shots::ProductionSettings::Private;
+	using namespace UE::CineAssemblyTools::ProductionSettings::Private;
 
 	if (const FCinematicProduction* ActiveProduction = GetActiveProductionPtr())
 	{
