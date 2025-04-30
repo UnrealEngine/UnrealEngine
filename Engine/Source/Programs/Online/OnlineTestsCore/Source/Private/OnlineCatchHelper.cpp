@@ -297,6 +297,13 @@ void OnlineTestBase::RunToCompletion(bool bLogout) const
 	REQUIRE(Driver.AddPipeline(MoveTemp(*Pipeline), TestContext)); // If this fails, we were unable to find the subsystem that is being passed by GetService
 	Pipeline = nullptr;
 	Driver.RunToCompletion();
+
+	if (bLogout)
+	{
+		// This is to fix "XXX online services is still been referenced after shutting down". Also need to 
+		// make sure to not cache online services shared ptr or interface ptr in your test case scope
+		DestroyCurrentServiceModule();
+	}
 }
 
 TArray<OnlineAutoReg::FApplicableServicesConfig> OnlineAutoReg::GetApplicableServices()

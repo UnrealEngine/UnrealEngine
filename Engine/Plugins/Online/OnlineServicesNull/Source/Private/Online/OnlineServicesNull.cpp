@@ -48,6 +48,21 @@ void FOnlineServicesNull::RegisterComponents()
 	FOnlineServicesCommon::RegisterComponents();
 }
 
+void FOnlineServicesNull::PreShutdown()
+{
+	FOnlineServicesCommon::PreShutdown();
+
+	Components.Unregister<FAchievementsNull>();
+	Components.Unregister<FAuthNull>();
+	Components.Unregister<FPresenceNull>();
+	Components.Unregister<FLeaderboardsNull>();
+	Components.Unregister<FLobbiesNull>();
+	Components.Unregister<FStatsNull>();
+	Components.Unregister<FTitleFileNull>();
+	Components.Unregister<FUserFileNull>();
+	Components.Unregister<FSessionsNull>();
+}
+
 TOnlineResult<FGetResolvedConnectString> FOnlineServicesNull::GetResolvedConnectString(FGetResolvedConnectString::Params&& Params)
 {
 	if(Params.LobbyId.IsValid())

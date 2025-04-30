@@ -16,6 +16,7 @@ public:
 	UE_API FOnlineServicesNull(FName InInstanceName, FName InInstanceConfigName);
 	UE_API virtual void RegisterComponents() override;
 	UE_API virtual void Initialize() override;
+	UE_API virtual void PreShutdown() override;
 	UE_API virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
 	virtual EOnlineServices GetServicesProvider() const override { return EOnlineServices::Null; }
 

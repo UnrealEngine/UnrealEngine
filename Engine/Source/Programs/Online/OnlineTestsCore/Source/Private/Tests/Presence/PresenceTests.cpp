@@ -45,7 +45,7 @@ PRESENCE_TEST_CASE("Ensure UpdatePresence works on multiple users and can then b
 	TArray<TSharedRef<const FUserPresence>> OutPresences;
 
 	GetLoginPipeline({ AccountIdA, AccountIdB })
-		.EmplaceLambda([&](const IOnlineServicesPtr& Type)
+		.EmplaceLambda([&AccountIdA, &AccountIdB, &AccountIds](const IOnlineServicesPtr& Type)
 		{
 			AccountIds.Add(AccountIdA);
 			AccountIds.Add(AccountIdB);
@@ -53,13 +53,12 @@ PRESENCE_TEST_CASE("Ensure UpdatePresence works on multiple users and can then b
 		.EmplaceStep<FUpdatePresenceHelper>(AccountIdA, GetGenericPresenceA(AccountIdA))
 		.EmplaceStep<FUpdatePresenceHelper>(AccountIdB, GetGenericPresenceB(AccountIdB))
 		.EmplaceStep<FBatchQueryPresenceHelper>(AccountIdA, AccountIds, OutPresences)
-		.EmplaceLambda([&](const IOnlineServicesPtr& Type)
+		.EmplaceLambda([&AccountIdA, &AccountIdB, &OutPresences](const IOnlineServicesPtr& Type)
 		{
 			REQUIRE(OutPresences.Num() == 2);
 			CheckPresenceAreEqual(*OutPresences[0], *GetGenericPresenceA(AccountIdA));
 			CheckPresenceAreEqual(*OutPresences[1], *GetGenericPresenceB(AccountIdB));
 		});
-
 
 	RunToCompletion();
 }
@@ -102,8 +101,7 @@ PRESENCE_TEST_CASE("Ensure QueryPresence's bListenToChanges mod fires the event 
 	TSharedPtr<const FUserPresence> OutPresence;
 	bool bReceivedPresence = false;
 
-	IPresencePtr Ptr = GetSubsystem()->GetPresenceInterface();
-	auto Handle = Ptr->OnPresenceUpdated().Add([&](const FPresenceUpdated& Event) mutable
+	auto Handle = GetSubsystem()->GetPresenceInterface()->OnPresenceUpdated().Add([&](const FPresenceUpdated& Event) mutable
 	{
 		if (Event.UpdatedPresence->AccountId == AccountIdB)
 		{
@@ -136,8 +134,7 @@ PRESENCE_TEST_CASE("Ensure BatchQueryPresence's bListenToChanges mod fires the e
 
 	bool bReceivedPresence = false;
 
-	IPresencePtr Ptr = GetSubsystem()->GetPresenceInterface();
-	auto Handle = Ptr->OnPresenceUpdated().Add([&](const FPresenceUpdated& Event)
+	auto Handle = GetSubsystem()->GetPresenceInterface()->OnPresenceUpdated().Add([&](const FPresenceUpdated& Event)
 	{
 		if (Event.UpdatedPresence->AccountId == AccountIdB)
 		{
