@@ -1610,7 +1610,8 @@ void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, b
 	// Set dependencies equal to the global AssetRegistry dependencies plus a dependency on
 	// each generated package.
 	COTFS.AssetRegistry->GetDependencies(PackageData.GetPackageName(), OutPackageDependencies,
-		UE::AssetRegistry::EDependencyCategory::Package);
+		UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
+
 	OutPackageDependencies.Reserve(PackagesToGenerate.Num());
 	for (FCookGenerationInfo& GeneratedInfo : GetPackagesToGenerate())
 	{
