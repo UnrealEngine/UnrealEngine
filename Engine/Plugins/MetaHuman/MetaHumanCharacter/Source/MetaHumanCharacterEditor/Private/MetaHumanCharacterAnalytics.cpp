@@ -12,20 +12,29 @@
 #include "Logging/StructuredLog.h"
 
 namespace UE::MetaHuman::Analytics
-{		
+{
 	namespace
 	{
 		const FString EventNamePrefix = TEXT("Editor.MetaHumanCharacter.");
 
-		void StartRecordEvent(TArray<FAnalyticsEventAttribute>& EventAttributes, UMetaHumanCharacter* InMetaHumanCharacter)
+		FString AnonymizeString(const FString& String)
 		{
-			// Like FString UMetaHumanIdentity::GetHashedIdentityAssetID() 
+			FSHA1 Sha1;
+			Sha1.UpdateWithString(*String, String.Len());
+			const FSHAHash HashedName = Sha1.Finalize();
+			return HashedName.ToString();
+		}
+
+		FString AnonymizeName(const FName& Name)
+		{
+			return AnonymizeString(Name.ToString());
+		}
+
+		void StartRecordEvent(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
+		{
 			FPrimaryAssetId PrimaryAssetId(InMetaHumanCharacter->GetClass()->GetFName(), InMetaHumanCharacter->GetFName());
-			FString PrimaryAssetIdStr = PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString();
-			FSHA1 PrimaryAssetIdSha1;
-			PrimaryAssetIdSha1.UpdateWithString(*PrimaryAssetIdStr, PrimaryAssetIdStr.Len());
-			const FSHAHash IdentityIDHash = PrimaryAssetIdSha1.Finalize();
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CharacterId"), IdentityIDHash.ToString()));
+			const FString PrimaryAssetIdStr = PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString();
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CharacterId"), AnonymizeString(PrimaryAssetId.PrimaryAssetType.GetName().ToString() / PrimaryAssetId.PrimaryAssetName.ToString())));
 		}
 
 		void FinishRecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& EventAttributes)
@@ -35,7 +44,7 @@ namespace UE::MetaHuman::Analytics
 			FEngineAnalytics::GetProvider().RecordEvent(FullEventName, EventAttributes);
 		}
 
-		void RecordBodyTypeInformation(TArray<FAnalyticsEventAttribute>& EventAttributes, UMetaHumanCharacter* InMetaHumanCharacter)
+		void RecordBodyTypeInformation(TArray<FAnalyticsEventAttribute>& EventAttributes, const UMetaHumanCharacter* InMetaHumanCharacter)
 		{
 			if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
 			{
@@ -53,90 +62,88 @@ namespace UE::MetaHuman::Analytics
 		}
 	}
 
-#define MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS()\
+#define NO_ANALYTICS_CIRCUIT_BREAK()\
 if (!FEngineAnalytics::IsAvailable()) return
 
-	void RecordNewCharacterEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+#define BEGIN_RECORD_EVENT(EventName,FuncName,...)\
+void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, __VA_ARGS__)\
+{\
+	const FString EventNameStr = TEXT(#EventName);\
+	if (!FEngineAnalytics::IsAvailable()) return;\
+	TArray<FAnalyticsEventAttribute> EventAttributes;\
+	StartRecordEvent(EventAttributes, InMetaHumanCharacter);
+
+
+#define END_RECORD_EVENT()\
+FinishRecordEvent(EventNameStr, EventAttributes);\
+}
+
+#define DEFINE_RECORD_EVENT(EventName,FuncName)\
+void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)\
+{\
+	const FString EventNameStr = TEXT(#EventName);\
+	if (!FEngineAnalytics::IsAvailable()) return;\
+	TArray<FAnalyticsEventAttribute> EventAttributes;\
+	StartRecordEvent(EventAttributes, InMetaHumanCharacter);\
+	FinishRecordEvent(EventNameStr, EventAttributes);\
+}
+
+	DEFINE_RECORD_EVENT(New, NewCharacter);
+	DEFINE_RECORD_EVENT(OpenEditor, OpenCharacterEditor);
+
+	BEGIN_RECORD_EVENT(Build, BuildPipelineCharacter, const TSubclassOf<UMetaHumanCharacterPipeline> InMaybePipeline)
 	{
-		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
-
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
-		FinishRecordEvent(TEXT("New"), EventAttributes);
-	}
-
-	void RecordOpenCharacterEditorEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
-	{
-		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
-
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);		
-		FinishRecordEvent(TEXT("OpenEditor"), EventAttributes);
-	}
-
-	void RecordBuildPipelineCharacterEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const TSubclassOf<UMetaHumanCharacterPipeline> InMaybePipeline)
-	{
-		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
-
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
-		if (InMaybePipeline!=nullptr)
+		if (InMaybePipeline != nullptr)
 		{
-			FSHA1 PrimaryAssetIdSha1;
-			PrimaryAssetIdSha1.UpdateWithString(*InMaybePipeline->GetPathName(), InMaybePipeline->GetPathName().Len());
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("PipelineID"), PrimaryAssetIdSha1.Finalize().ToString()));
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("PipelineID"), AnonymizeString(InMaybePipeline->GetPathName())));
 		}
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HasSynthesisedTextures"), InMetaHumanCharacter->HasSynthesizedTextures()));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HasHighResolutionTextures"), InMetaHumanCharacter->HasHighResolutionTextures()));
 
 		RecordBodyTypeInformation(EventAttributes, InMetaHumanCharacter);
-		FinishRecordEvent(TEXT("Build"), EventAttributes);
 	}
+	END_RECORD_EVENT();
 
-	void RecordRequestAutorigEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, UE::MetaHuman::ERigType RigType)
+	BEGIN_RECORD_EVENT(Autorig, RequestAutorig, UE::MetaHuman::ERigType RigType)
 	{
-		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
-
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("RigType"), static_cast<int32>(RigType)));
-		RecordBodyTypeInformation(EventAttributes, InMetaHumanCharacter);
-		FinishRecordEvent(TEXT("Autorig"), EventAttributes);
+		RecordBodyTypeInformation(EventAttributes, InMetaHumanCharacter);		
 	}
+	END_RECORD_EVENT();
 
-	void RecordRequestHighResolutionTexturesEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, ERequestTextureResolution RequestTextureResolution)
+	BEGIN_RECORD_EVENT(HighResolutionTextures, RequestHighResolutionTextures, ERequestTextureResolution RequestTextureResolution)
 	{
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Resolution"), static_cast<int32>(RequestTextureResolution)));
-		FinishRecordEvent(TEXT("HighResolutionTextures"), EventAttributes);
+	}
+	END_RECORD_EVENT();
+
+	DEFINE_RECORD_EVENT(SaveFaceDNA, SaveFaceDNA);
+	DEFINE_RECORD_EVENT(SaveBodyDNA, SaveBodyDNA);
+	DEFINE_RECORD_EVENT(SaveHighResolutionTextures, SaveHighResolutionTextures);
+	DEFINE_RECORD_EVENT(ImportFaceDNA, ImportFaceDNA);
+	DEFINE_RECORD_EVENT(CreateMeshFromDNA, CreateMeshFromDNA);
+	
+	
+	void RecordWardrobeItemEventImpl(TArray<FAnalyticsEventAttribute>& EventAttributes, const FName& SlotName, const FName& AssetName)
+	{
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("AssetName"), AnonymizeName(AssetName)));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SlotName"), SlotName.ToString())); //< this doesn't need to be anonymized since it's something *we* have defined
+	}
+	
+	void RecordWardrobeItemWornEvent(const FName& SlotName, const FName& AssetName)
+	{
+		NO_ANALYTICS_CIRCUIT_BREAK();
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		RecordWardrobeItemEventImpl(EventAttributes, SlotName, AssetName);
+		FinishRecordEvent(TEXT("WardrobeItemWorn"), EventAttributes);
 	}
 
-	void RecordSaveFaceDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+	void RecordWardrobeItemPreparedEvent(const FName& SlotName, const FName& AssetName)
 	{
-		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
-
+		NO_ANALYTICS_CIRCUIT_BREAK();
 		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
-		FinishRecordEvent(TEXT("SaveFaceDNA"), EventAttributes);
-	}
-
-	void RecordSaveBodyDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
-	{
-		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
-
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
-		FinishRecordEvent(TEXT("SaveBodyDNA"), EventAttributes);
-	}
-
-	void RecordSaveHighResolutionTexturesEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
-	{
-		MH_CLOUD_CIRCUIT_BREAK_NO_ANALYTICS();
-
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
-		FinishRecordEvent(TEXT("SaveHighResolutionTextures"), EventAttributes);
+		RecordWardrobeItemEventImpl(EventAttributes, SlotName, AssetName);
+		FinishRecordEvent(TEXT("WardrobeItemPrepared"), EventAttributes);
 	}
 }
 

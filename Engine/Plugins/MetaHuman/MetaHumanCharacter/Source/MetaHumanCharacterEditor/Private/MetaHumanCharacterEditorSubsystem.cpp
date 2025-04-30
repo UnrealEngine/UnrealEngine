@@ -593,6 +593,11 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		OutBodyMesh = DuplicateObject(BodyArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
 	}
 
+	if (bFaceMeshCreatedFromDNA)
+	{
+		UE::MetaHuman::Analytics::RecordCreateMeshFromDNAEvent(InCharacter);
+	}
+
 	check(OutFaceMesh && OutBodyMesh);
 }
 
@@ -3820,6 +3825,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 
 	if (bSuccess)
 	{
+		UE::MetaHuman::Analytics::RecordImportFaceDNAEvent(InMetaHumanCharacter);
+
 		return EImportErrorCode::Success;
 	}
 	return EImportErrorCode::FittingError;

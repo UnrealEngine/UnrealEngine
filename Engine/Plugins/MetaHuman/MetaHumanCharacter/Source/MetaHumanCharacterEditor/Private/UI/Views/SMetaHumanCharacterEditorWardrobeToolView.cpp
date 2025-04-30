@@ -45,6 +45,8 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Editor/EditorEngine.h"
 
+#include "MetaHumanCharacterAnalytics.h"
+
 extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorWardrobeToolView"
@@ -801,10 +803,13 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 	TNotNull<UMetaHumanCharacterInstance*> Instance = Collection->GetMutableDefaultInstance();
 	bool bCollectionUpdated = false;
 
+#define RECORD_WARDROBE_ITEM_WORN_EVENT()\
+	UE::MetaHuman::Analytics::RecordWardrobeItemWornEvent(SlotName, Item->AssetData.GetAsset()->GetFName())
+
 	for (const TPair<FName, TArray<TSharedRef<FMetaHumanCharacterAssetViewItem>>>& Kvp : ItemsPerSlot)
 	{
 		const FName SlotName = Kvp.Key;
-
+		
 		if (const FMetaHumanCharacterPipelineSlot* SlotSpec = Specification->Slots.Find(SlotName))
 		{
 			if (SlotSpec->bAllowsMultipleSelection)
@@ -821,6 +826,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 							if (Instance->TryAddSlotSelection(SlotSelectionItem))
 							{
 								bCollectionUpdated = true;
+								RECORD_WARDROBE_ITEM_WORN_EVENT();
 							}
 							break;
 						}
@@ -846,6 +852,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 								else
 								{
 									bCollectionUpdated = true;
+									RECORD_WARDROBE_ITEM_WORN_EVENT();
 								}
 							}
 							else
@@ -868,7 +875,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 						TryPrepareItem(Item);
 						Instance->SetSingleSlotSelection(SlotName, Item->PaletteItemKey);
 						bCollectionUpdated = true;
-
+						RECORD_WARDROBE_ITEM_WORN_EVENT();
 						break;
 					}
 					case EWearRequest::Unwear:
@@ -902,6 +909,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 						{
 							TryPrepareItem(Item);
 							Instance->SetSingleSlotSelection(SlotName, Item->PaletteItemKey);
+							RECORD_WARDROBE_ITEM_WORN_EVENT();
 						}
 
 						bCollectionUpdated = true;
@@ -999,6 +1007,8 @@ void SMetaHumanCharacterEditorWardrobeToolView::PrepareAsset(TSharedPtr<FMetaHum
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to prepare asset {WardrobeItem}", GetFullNameSafe(WardrobeItem));
 	}
+
+	UE::MetaHuman::Analytics::RecordWardrobeItemPreparedEvent(Item->SlotName, Item->AssetData.GetAsset()->GetFName());
 }
 
 void SMetaHumanCharacterEditorWardrobeToolView::UnprepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
