@@ -40,11 +40,11 @@ public:
 
 	// @return the box extent, scaled by the component scale.
 	UFUNCTION(BlueprintCallable, Category="Components|Box")
-	ENGINE_API FVector GetScaledBoxExtent() const;
+	FVector GetScaledBoxExtent() const;
 
 	// @return the box extent, ignoring component scale.
 	UFUNCTION(BlueprintCallable, Category="Components|Box")
-	ENGINE_API FVector GetUnscaledBoxExtent() const;
+	FVector GetUnscaledBoxExtent() const;
 
 	//~ Begin UPrimitiveComponent Interface.
 	ENGINE_API virtual bool IsZeroExtent() const override;
@@ -64,7 +64,7 @@ public:
 	FORCEINLINE void InitBoxExtent(const FVector& InBoxExtent) { BoxExtent = InBoxExtent; }
 
 #if WITH_EDITOR
-	ENGINE_API FEngineShowFlags GetShowFlags() const { return ShowFlags; }
+	FEngineShowFlags GetShowFlags() const { return ShowFlags; }
 	ENGINE_API void SetShowFlags(const FEngineShowFlags& InShowFlags);
 #endif // WITH_EDITOR
 };

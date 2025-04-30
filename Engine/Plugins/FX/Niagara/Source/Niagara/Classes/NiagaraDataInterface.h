@@ -903,9 +903,9 @@ public:
 	UE_DEPRECATED(5.3, "Please update your code to use IsUsedWithGPUScript")
 	bool IsUsedByGPUEmitter() const { return bUsedWithGPUScript; }
 	UE_DEPRECATED(5.3, "Please update your code to use IsUsedWithCPUScript")
-	NIAGARA_API bool IsUsedWithCPUEmitter() const { return bUsedWithCPUScript; }
+	bool IsUsedWithCPUEmitter() const { return bUsedWithCPUScript; }
 	UE_DEPRECATED(5.3, "Please update your code to use IsUsedWithGPUScript")
-	NIAGARA_API bool IsUsedWithGPUEmitter() const { return bUsedWithGPUScript; }
+	bool IsUsedWithGPUEmitter() const { return bUsedWithGPUScript; }
 
 	/** Used to determine if we need to create CPU resources for the emitter. */
 	bool IsUsedWithCPUScript() const { return bUsedWithCPUScript; }

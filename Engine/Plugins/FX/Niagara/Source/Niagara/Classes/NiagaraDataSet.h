@@ -195,7 +195,7 @@ public:
 
 
 private:
-	NIAGARA_API FORCEINLINE void CheckUsage(bool bReadOnly)const;
+	FORCEINLINE void CheckUsage(bool bReadOnly)const;
 
 	FORCEINLINE int32 GetSafeComponentBufferSize(int32 RequiredSize) const
 	{
