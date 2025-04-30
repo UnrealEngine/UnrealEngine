@@ -15,6 +15,7 @@
 #define LOCTEXT_NAMESPACE "K2Node_SceneStateEventBase"
 
 const FLazyName UK2Node_SceneStateEventBase::PN_EventStream = TEXT("EventStream");
+const FLazyName UK2Node_SceneStateEventBase::PN_WorldContextObject = TEXT("WorldContextObject");
 
 FText UK2Node_SceneStateEventBase::GetSchemaDisplayNameText() const
 {
@@ -82,7 +83,8 @@ bool UK2Node_SceneStateEventBase::IsEventDataPin(const UEdGraphPin* InPin) const
 	return InPin->PinName != UEdGraphSchema_K2::PN_Execute &&
 		InPin->PinName != UEdGraphSchema_K2::PN_Then &&
 		InPin->PinName != UEdGraphSchema_K2::PN_ReturnValue &&
-		InPin->PinName != UK2Node_SceneStateEventBase::PN_EventStream;
+		InPin->PinName != UK2Node_SceneStateEventBase::PN_EventStream &&
+		InPin->PinName != UK2Node_SceneStateEventBase::PN_WorldContextObject;
 }
 
 void UK2Node_SceneStateEventBase::CreateEventDataPins(TConstArrayView<UEdGraphPin*> InPinsToSearch)

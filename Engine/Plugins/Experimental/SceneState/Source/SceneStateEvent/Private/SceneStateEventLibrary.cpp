@@ -2,8 +2,10 @@
 
 #include "SceneStateEventLibrary.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Engine/World.h"
 #include "ISceneStateEventHandlerProvider.h"
 #include "SceneStateEvent.h"
+#include "SceneStateEventLog.h"
 #include "SceneStateEventSchema.h"
 #include "SceneStateEventSchemaHandle.h"
 #include "SceneStateEventStream.h"
@@ -17,9 +19,15 @@ bool USceneStateEventLibrary::PushEvent(USceneStateEventStream* InEventStream, F
 	return UE::SceneState::PushEvent(InEventStream, InEventSchemaHandle, MoveTemp(InEventData));
 }
 
-bool USceneStateEventLibrary::BroadcastEvent(FSceneStateEventSchemaHandle InEventSchemaHandle, FInstancedStruct InEventData)
+bool USceneStateEventLibrary::BroadcastEvent(UObject* WorldContextObject, FSceneStateEventSchemaHandle InEventSchemaHandle, FInstancedStruct InEventData)
 {
-	return UE::SceneState::BroadcastEvent(InEventSchemaHandle, MoveTemp(InEventData));
+	if (const UWorld* World = UE::SceneState::GetContextWorld(WorldContextObject))
+	{
+		return UE::SceneState::BroadcastEvent(World, InEventSchemaHandle, MoveTemp(InEventData));
+	}
+
+	UE_LOG(LogSceneStateEvent, Error, TEXT("BroadcastEvent failed. Could not find a valid world from context object '%s'"), *GetFullNameSafe(WorldContextObject));
+	return false;
 }
 
 bool USceneStateEventLibrary::EventDataToStruct(const FInstancedStruct& InEventData, int32& OutStructValue)

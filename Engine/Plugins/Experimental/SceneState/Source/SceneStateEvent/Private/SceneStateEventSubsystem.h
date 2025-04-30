@@ -17,11 +17,14 @@ class USceneStateEventSubsystem : public UEngineSubsystem
 public:
 	static USceneStateEventSubsystem* Get();
 
+	/** Adds the given event stream to the list of actively registered event streams */
 	void RegisterEventStream(USceneStateEventStream* InEventStream);
 
+	/** Removes the given event stream from the list of actively registered event streams */
 	void UnregisterEventStream(USceneStateEventStream* InEventStream);
 
-	void ForEachEventStream(TFunctionRef<void(USceneStateEventStream&)> InCallable);
+	/** Iterates all valid event streams that are actively registered */
+	void ForEachEventStream(TFunctionRef<void(USceneStateEventStream*)> InCallable);
 
 private:
 	UPROPERTY()

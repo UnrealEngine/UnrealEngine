@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RemoteControl/AvaSceneStateRCEventBehaviorNode.h"
+#include "AvaSceneStateLog.h"
+#include "Engine/World.h"
 #include "RemoteControl/AvaSceneStateRCEventBehavior.h"
 #include "SceneStateEventUtils.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -20,12 +22,21 @@ bool UAvaSceneStateRCEventBehaviorNode::Execute(URCBehaviour* InBehavior) const
 
 bool UAvaSceneStateRCEventBehaviorNode::IsSupported(URCBehaviour* InBehavior) const
 {
-	return InBehavior && InBehavior->IsA<UAvaSceneStateRCEventBehavior>();
+	return InBehavior
+		&& InBehavior->IsA<UAvaSceneStateRCEventBehavior>()
+		&& UE::SceneState::GetContextWorld(InBehavior);
 }
 
 void UAvaSceneStateRCEventBehaviorNode::OnPassed(URCBehaviour* InBehavior) const
 {
-	UE::SceneState::BroadcastEvent(Event);
+	if (const UWorld* World = UE::SceneState::GetContextWorld(InBehavior))
+	{
+		UE::SceneState::BroadcastEvent(World, Event);
+	}
+	else
+	{
+		UE_LOG(LogAvaSceneState, Error, TEXT("BroadcastEvent failed. Behavior node %s could not find a valid world."), *GetFullName())
+	}
 }
 
 UClass* UAvaSceneStateRCEventBehaviorNode::GetBehaviourClass() const

@@ -19,13 +19,13 @@ void USceneStateEventSubsystem::UnregisterEventStream(USceneStateEventStream* In
 	EventStreams.Remove(InEventStream);
 }
 
-void USceneStateEventSubsystem::ForEachEventStream(TFunctionRef<void(USceneStateEventStream&)> InCallable)
+void USceneStateEventSubsystem::ForEachEventStream(TFunctionRef<void(USceneStateEventStream*)> InCallable)
 {
 	for (USceneStateEventStream* EventStream : EventStreams)
 	{
 		if (EventStream)
 		{
-			InCallable(*EventStream);
+			InCallable(EventStream);
 		}
 	}
 }

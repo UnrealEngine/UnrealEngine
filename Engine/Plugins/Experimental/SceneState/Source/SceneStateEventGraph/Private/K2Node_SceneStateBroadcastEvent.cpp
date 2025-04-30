@@ -28,6 +28,12 @@ void UK2Node_SceneStateBroadcastEvent::AllocateDefaultPins()
 	CreatePin(EGPD_Output
 		, UEdGraphSchema_K2::PC_Exec
 		, UEdGraphSchema_K2::PN_Then);
+
+	// Add World Context object pin
+	CreatePin(EGPD_Input
+		, UEdGraphSchema_K2::PC_Object
+		, UObject::StaticClass()
+		, UK2Node_SceneStateEventBase::PN_WorldContextObject);
 }
 
 FText UK2Node_SceneStateBroadcastEvent::GetNodeTitle(ENodeTitleType::Type InTitleType) const
@@ -66,6 +72,13 @@ void UK2Node_SceneStateBroadcastEvent::ExpandNode(FKismetCompilerContext& InComp
 		EventSchemaHandlePin->DefaultValue = GetSchemaHandleStringValue();
 	}
 
+	// Move the World context object pin
+	if (!ConnectPinsToIntermediate(InCompilerContext, BroadcastEventNode, UK2Node_SceneStateEventBase::PN_WorldContextObject, TEXT("WorldContextObject")))
+	{
+		InCompilerContext.MessageLog.Error(*LOCTEXT("EventScopeConnectError", "ICE: Error connecting World Context Object Pin @@").ToString()
+			, this);
+	}
+	
 	FNodeExpansionContext Context = {
 		.CompilerContext = InCompilerContext,
 		.SourceGraph = InSourceGraph,

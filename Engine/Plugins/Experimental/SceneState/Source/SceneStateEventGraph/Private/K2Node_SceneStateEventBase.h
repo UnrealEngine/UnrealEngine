@@ -12,7 +12,9 @@ class UK2Node_SceneStateEventBase : public UK2Node
 	GENERATED_BODY()
 
 protected:
+	/** Common Pin Names */
 	static const FLazyName PN_EventStream;
+	static const FLazyName PN_WorldContextObject;
 
 	FText GetSchemaDisplayNameText() const;
 
