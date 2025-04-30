@@ -14,6 +14,8 @@
 #include "ContentBrowserDelegates.h"
 #include "IContentBrowserSingleton.h"
 
+#include "TUniqueObjectPtr.h"
+
 #include "IngestManagement/IngestJobSettingsManager.h"
 #include "IngestManagement/IngestPipelineManager.h"
 
@@ -33,7 +35,7 @@ class SIngestJobProcessor;
 class STakesView : public SCompoundWidget
 {
 public:
-	DECLARE_DELEGATE_TwoParams(FOnAddTakesToIngestQueue, const TArray<TStrongObjectPtr<UTakeVirtualAsset>>&, const UIngestJobSettingsBase&);
+	DECLARE_DELEGATE_TwoParams(FOnAddTakesToIngestQueue, const TArray<TObjectPtr<UTakeVirtualAsset>>&, const UIngestJobSettingsBase&);
 	DECLARE_DELEGATE(FOnRefreshTakes);
 
 	SLATE_BEGIN_ARGS(STakesView) {}
@@ -60,7 +62,7 @@ private:
 	FReply OnAddToQueueButtonClicked();
 	TSharedRef<SWidget> OnGeneratePipelineNameWidget(TSharedRef<FText> InText);
 	void OnPipelineSelectionChanged(TSharedPtr<FText> InText, ESelectInfo::Type InSelectType);
-	TArray<TStrongObjectPtr<UTakeVirtualAsset>> GetSelectedTakeAssets() const;
+	TArray<TObjectPtr<UTakeVirtualAsset>> GetSelectedTakeAssets() const;
 
 	TUniquePtr<FGetCurrentSelectionDelegate> GetCurrentSelectionDelegate;
 	TSharedPtr<SPositiveActionButton> RefreshButton;
@@ -91,22 +93,24 @@ private:
 	void CreateTakesView();
 	TWeakPtr<FCaptureManagerPanelController> PanelController;
 
-	TMap<FGuid, TArray<TStrongObjectPtr<UTakeVirtualAsset>>> CaptureDeviceTakesMap;
+	TMap<FGuid, TArray<TUniqueObjectPtr<UTakeVirtualAsset>>> CaptureDeviceTakesMap;
 	TWeakObjectPtr<ULiveLinkDevice> SelectedItem;
 
 	FRefreshAssetViewDelegate RefreshTakesViewDelegate;
 	FSyncToAssetsDelegate SyncToDevicesDelegate;
 
 	TArray<FAssetData> CreateTakeAssetsDataForCaptureDevice(TOptional<FString> InCaptureDeviceName = TOptional<FString>());
-	TArray<FAssetData> CreateTakeAssetsData(const TArray<TStrongObjectPtr<UTakeVirtualAsset>>& InSelectedCaptureDevicesTakesArray);
+	TArray<FAssetData> CreateTakeAssetsData(const TArray<TObjectPtr<UTakeVirtualAsset>>& InSelectedCaptureDevicesTakesArray);
 
 	EImageRotation ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const;
-	void AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettingsBase& InJobPreset);
-	void RefreshTakes();
+	void AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettingsBase& InJobPreset);
+	void Refresh();
+	void RefreshSingleTake(TObjectPtr<ULiveLinkDevice> InDevice);
+	void RefreshAllTakes();
 	void UpdateTakeListCallback(TArray<UE::CaptureManager::FTakeId> InTakeIds, FGuid InCaptureDeviceId);
 	void ResetTakesCache(FGuid InCaptureDeviceId);
 
-	TArray<TStrongObjectPtr<UTakeVirtualAsset>> MakeTakeObjects(FGuid InCaptureDeviceId,
+	TArray<TUniqueObjectPtr<UTakeVirtualAsset>> MakeTakeObjects(FGuid InCaptureDeviceId,
 																TOptional<TArray<UE::CaptureManager::FTakeId>> InTakeIds = TOptional<TArray<UE::CaptureManager::FTakeId>>());
 	TOptional<FTakeThumbnail> CreateThumbnail(const FTakeThumbnailData& InThumbnailData);
 

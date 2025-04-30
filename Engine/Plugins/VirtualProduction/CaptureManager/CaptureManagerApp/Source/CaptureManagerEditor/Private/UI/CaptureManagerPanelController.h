@@ -53,6 +53,7 @@ public:
 	TSharedRef<UE::CaptureManager::FIngestJobSettingsManager> GetIngestJobSettingsManager() const;
 
 	TObjectPtr<ULiveLinkDevice> GetCaptureDevice(FGuid InDeviceId) const;
+	TArray<TObjectPtr<ULiveLinkDevice>> GetCaptureDevices() const;
 
 private:
 

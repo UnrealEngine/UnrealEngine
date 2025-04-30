@@ -165,6 +165,27 @@ TObjectPtr<ULiveLinkDevice> FCaptureManagerPanelController::GetCaptureDevice(FGu
 	return nullptr;
 }
 
+TArray<TObjectPtr<ULiveLinkDevice>> FCaptureManagerPanelController::GetCaptureDevices() const
+{
+	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+
+	TArray<TObjectPtr<ULiveLinkDevice>> CaptureDevices;
+
+	for (const TPair<FGuid, TObjectPtr<ULiveLinkDevice>>& DevicePair : Subsystem->GetDeviceMap())
+	{
+		TObjectPtr<ULiveLinkDevice> Device = DevicePair.Value;
+
+		if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
+		{
+			continue;
+		}
+		
+		CaptureDevices.Add(MoveTemp(Device));
+	}
+
+	return CaptureDevices;
+}
+
 void FCaptureManagerPanelController::OnDeviceAdded(FGuid InDeviceId, ULiveLinkDevice* InDevice)
 {
 	if (!InDevice->Implements<ULiveLinkDeviceCapability_Ingest>())
