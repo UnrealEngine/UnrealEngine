@@ -2164,6 +2164,9 @@ private:
 	/** Platform mouse movement event count. */
 	uint64 PlatformMouseMovementEvents = 0;
 
+	/** The location of the cursor the last time OnMouseMove was called */
+	FVector2f LastPlatformCursorPosition = FVector2f::ZeroVector;
+
 	/** Constant delta time used on every Slate widget Tick if CVarSlateUseFixedDeltaTime is enabled. */
 	static SLATE_API double FixedDeltaTime;
 	/**
