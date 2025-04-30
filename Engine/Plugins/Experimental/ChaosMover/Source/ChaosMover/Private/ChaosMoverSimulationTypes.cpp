@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/ChaosMoverSimulation.h"
 
 void FChaosMoverSimulationDefaultInputs::Reset()
 {
@@ -15,4 +16,10 @@ void FChaosMoverSimulationDefaultInputs::Reset()
 	OwningActor = nullptr;
 	World = nullptr;
 	CollisionChannel = ECC_Pawn;
+}
+
+FMoverDataCollection& UE::ChaosMover::GetDebugSimData(UChaosMoverSimulation* Simulation)
+{
+	check(Simulation);
+	return Simulation->GetDebugSimData();
 }

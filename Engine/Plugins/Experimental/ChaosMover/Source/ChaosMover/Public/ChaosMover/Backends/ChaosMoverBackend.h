@@ -18,6 +18,9 @@ namespace Chaos
 {
 	class FCharacterGroundConstraint;
 	class FCharacterGroundConstraintProxy;
+
+	class FJointConstraint;
+	class FJointConstraintPhysicsProxy;
 }
 
 UCLASS(Within = MoverComponent)
@@ -64,6 +67,10 @@ protected:
 	virtual void DeinitSimulation();
 	virtual void CreatePhysics();
 	virtual void DestroyPhysics();
+	void CreateCharacterGroundConstraint();
+	void DestroyCharacterGroundConstraint();
+	void CreatePathTargetConstraint();
+	void DestroyPathTargetConstraint();
 
 	virtual void GenerateInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
 
@@ -74,6 +81,7 @@ protected:
 
 	UMoverComponent& GetMoverComponent() const;
 	Chaos::FPhysicsSolver* GetPhysicsSolver() const;
+	Chaos::FPhysicsObject* GetPhysicsObject() const;
 	Chaos::FPBDRigidParticle* GetControlledParticle() const;
 	FMoverTimeStep GetMoverTimeStep(double DeltaTimeInSeconds, int32 NetworkPhysicsTickOffset) const;
 
@@ -96,7 +104,14 @@ protected:
 	TObjectPtr<UChaosMoverSimulation> Simulation;
 
 	UE::Mover::FSimulationOutputRecord SimOutputRecord;
+
+	// Character ground constraint, for moving on ground like characters
 	TUniquePtr<Chaos::FCharacterGroundConstraint> CharacterGroundConstraint;
+
+	// Path target constraint, for moving along a path
+	FPhysicsConstraintHandle PathTargetConstraintHandle;
+	FConstraintInstance PathTargetConstraintInstance;
+	FPhysicsUserData PathTargetConstraintPhysicsUserData;
 
 	bool bIsUsingAsyncPhysics = false;
 	bool bWantsDestroySim = false;

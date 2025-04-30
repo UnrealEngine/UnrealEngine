@@ -301,7 +301,7 @@ void UMoverNetworkPhysicsLiaisonComponent::PerformProcessInputs_Internal(int32 P
 	}
 	
 	// This will only do something if CVD is actively tracing and the mover info CVD data channel checked
-	FMoverCVDRuntimeTrace::TraceMoverData(&GetMoverComponent(), &Input.InputCmd, &Input.SyncState);
+	UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(&GetMoverComponent(), &Input.InputCmd, &Input.SyncState);
 }
 
 bool UMoverNetworkPhysicsLiaisonComponent::CanSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input) const

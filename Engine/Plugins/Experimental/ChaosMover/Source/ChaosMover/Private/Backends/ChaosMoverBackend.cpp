@@ -14,19 +14,17 @@
 #include "MovementModeStateMachine.h"
 #include "NetworkChaosMoverData.h"
 #include "PBDRigidsSolver.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Physics/NetworkPhysicsComponent.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
+#include "PhysicsProxy/JointConstraintProxy.h"
+#include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
-#if WITH_CHAOS_VISUAL_DEBUGGER
-#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
-#include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverBackend)
 
 UChaosMoverBackendComponent::UChaosMoverBackendComponent()
+	: PathTargetConstraintPhysicsUserData(&PathTargetConstraintInstance)
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
@@ -56,35 +54,46 @@ void UChaosMoverBackendComponent::InitializeComponent()
 		ImmediateModeTransition = NewObject<UImmediateMovementModeTransition>(&GetMoverComponent(), TEXT("ImmediateModeTransition"));
 
 		// Create NetworkPhysicsComponent
-		if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() && bIsUsingAsyncPhysics)
+		if ((World->GetNetMode() != ENetMode::NM_Standalone) && Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled())
 		{
-			NetworkPhysicsComponent = NewObject<UNetworkPhysicsComponent>(GetOwner(), TEXT("PhysMover_NetworkPhysicsComponent"));
-
-			// This isn't technically a DSO component, but set it net addressable as though it is
-			NetworkPhysicsComponent->SetNetAddressable();
-			NetworkPhysicsComponent->SetIsReplicated(true);
-			NetworkPhysicsComponent->RegisterComponent();
-			if (!NetworkPhysicsComponent->HasBeenInitialized())
+			if (!bIsUsingAsyncPhysics)
 			{
-				NetworkPhysicsComponent->InitializeComponent();
+				// Verify that the Project Settings have bTickPhysicsAsync turned on.
+				// It's easy to waste time forgetting that, since they are off by default.
+				UE_LOG(LogChaosMover, Warning, TEXT("Chaos Mover Backend only supports networking with Physics Async. Networked Physics will not work well. Turn on 'Project Settings > Engine - Physics > Tick Physics Async', or play in Standalone Mode"));
+				// This is important enough that we break for developers debugging in editor
+				UE_DEBUG_BREAK();
 			}
-			NetworkPhysicsComponent->Activate(true);
-
-			// Register network data for recording and rewind/resim
-			NetworkPhysicsComponent->CreateDataHistory<UE::ChaosMover::FNetworkDataTraits>(this);
-
-			if (NetworkPhysicsComponent->HasServerWorld())
+			else
 			{
-				if (APawn* PawnOwner = Cast<APawn>(GetOwner()))
+				NetworkPhysicsComponent = NewObject<UNetworkPhysicsComponent>(GetOwner(), TEXT("PhysMover_NetworkPhysicsComponent"));
+
+				// This isn't technically a DSO component, but set it net addressable as though it is
+				NetworkPhysicsComponent->SetNetAddressable();
+				NetworkPhysicsComponent->SetIsReplicated(true);
+				NetworkPhysicsComponent->RegisterComponent();
+				if (!NetworkPhysicsComponent->HasBeenInitialized())
 				{
-					// When we're owned by a pawn, keep an eye on whether it's currently player-controlled or not
-					PawnOwner->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &ThisClass::HandleOwningPawnControllerChanged_Server);
-					HandleOwningPawnControllerChanged_Server(PawnOwner, nullptr, PawnOwner->Controller);
+					NetworkPhysicsComponent->InitializeComponent();
 				}
-				else
+				NetworkPhysicsComponent->Activate(true);
+
+				// Register network data for recording and rewind/resim
+				NetworkPhysicsComponent->CreateDataHistory<UE::ChaosMover::FNetworkDataTraits>(this);
+
+				if (NetworkPhysicsComponent->HasServerWorld())
 				{
-					// If the owner isn't a pawn, there's no chance of player input happening, so inputs to the PT are always produced on the server
-					NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
+					if (APawn* PawnOwner = Cast<APawn>(GetOwner()))
+					{
+						// When we're owned by a pawn, keep an eye on whether it's currently player-controlled or not
+						PawnOwner->ReceiveControllerChangedDelegate.AddUniqueDynamic(this, &ThisClass::HandleOwningPawnControllerChanged_Server);
+						HandleOwningPawnControllerChanged_Server(PawnOwner, nullptr, PawnOwner->Controller);
+					}
+					else
+					{
+						// If the owner isn't a pawn, there's no chance of player input happening, so inputs to the PT are always produced on the server
+						NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
+					}
 				}
 			}
 		}
@@ -105,25 +114,47 @@ void UChaosMoverBackendComponent::UninitializeComponent()
 
 void UChaosMoverBackendComponent::CreatePhysics()
 {
+	// Prevent the character particle from sleeping
+	Chaos::FPhysicsSolver* Solver = GetPhysicsSolver();
+	Chaos::FPBDRigidParticle* ControlledParticle = GetControlledParticle();
+	Chaos::FSingleParticlePhysicsProxy* ControlledParticleProxy = ControlledParticle ? static_cast<Chaos::FSingleParticlePhysicsProxy*>(ControlledParticle->GetProxy()) : nullptr;
+	if (ControlledParticleProxy)
+	{
+		ControlledParticle->SetSleepType(Chaos::ESleepType::NeverSleep);
+	}
+
+	// Create all possible constraints...
+	// ... a character ground constraint, for constraint based character-like movement on ground
+	CreateCharacterGroundConstraint();
+	// ... a path target constraint, for constraint based pathed movement
+	CreatePathTargetConstraint();
+}
+
+void UChaosMoverBackendComponent::DestroyPhysics()
+{
+	// Destroy all constraints
+	DestroyCharacterGroundConstraint();
+	DestroyPathTargetConstraint();
+}
+
+void UChaosMoverBackendComponent::CreateCharacterGroundConstraint()
+{
 	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
-		if (Chaos::FPBDRigidParticle* Particle = GetControlledParticle())
+		if (Chaos::FPBDRigidParticle* ControlledParticle = GetControlledParticle())
 		{
-			if (Chaos::FSingleParticlePhysicsProxy* Proxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(Particle->GetProxy()))
+			if (Chaos::FSingleParticlePhysicsProxy* ControlledParticleProxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(ControlledParticle->GetProxy()))
 			{
+				// Create the character ground constraint, for character-like movement on ground
 				CharacterGroundConstraint = MakeUnique<Chaos::FCharacterGroundConstraint>();
-				CharacterGroundConstraint->Init(Proxy);
-
+				CharacterGroundConstraint->Init(ControlledParticleProxy);
 				Solver->RegisterObject(CharacterGroundConstraint.Get());
-
-				// Prevent the character particle from sleeping
-				Particle->SetSleepType(Chaos::ESleepType::NeverSleep);
 			}
 		}
 	}
 }
 
-void UChaosMoverBackendComponent::DestroyPhysics()
+void UChaosMoverBackendComponent::DestroyCharacterGroundConstraint()
 {
 	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
@@ -132,6 +163,49 @@ void UChaosMoverBackendComponent::DestroyPhysics()
 			// Note: Proxy gets destroyed when the constraint is deregistered and that deletes the constraint
 			Solver->UnregisterObject(CharacterGroundConstraint.Release());
 		}
+	}
+}
+
+void UChaosMoverBackendComponent::CreatePathTargetConstraint()
+{
+	const UMoverComponent& MoverComp = GetMoverComponent();
+	if (Chaos::FPhysicsObject* PhysicsObject = GetPhysicsObject())
+	{
+		const FTransform ComponentWorldTransform = MoverComp.GetUpdatedComponent()->GetComponentTransform();
+		// Create the constraint via FChaosEngineInterface directly because it allows jointing a "real" object with a point in space (it creates a dummy particle for us)
+		FPhysicsConstraintHandle Handle = FChaosEngineInterface::CreateConstraint(PhysicsObject, nullptr, FTransform::Identity, FTransform::Identity);
+
+		bool bIsConstraintValid = false;
+		if (Handle.IsValid() && ensure(Handle->IsType(Chaos::EConstraintType::JointConstraintType)))
+		{
+			if (Chaos::FJointConstraint* Constraint = static_cast<Chaos::FJointConstraint*>(Handle.Constraint))
+			{
+				// Since we didn't use the ConstraintInstance to actually create the constraint (it requires both bodies exist, see comment above), link everything up manually
+				PathTargetConstraintHandle = Handle;						
+				PathTargetConstraintInstance.ConstraintHandle = PathTargetConstraintHandle;
+				Constraint->SetUserData(&PathTargetConstraintPhysicsUserData/*has a (void*)FConstraintInstanceBase*/);
+				bIsConstraintValid = true;
+
+				if (Chaos::FPBDRigidParticle* EndpointParticle = Constraint->GetPhysicsBodies()[1]->GetParticle<Chaos::EThreadContext::External>()->CastToRigidParticle())
+				{
+					EndpointParticle->SetX(ComponentWorldTransform.GetLocation());
+					EndpointParticle->SetR(ComponentWorldTransform.GetRotation());
+				}
+			}
+		}
+
+		if (!bIsConstraintValid)
+		{
+			FChaosEngineInterface::ReleaseConstraint(Handle);
+		}
+	}
+}
+
+void UChaosMoverBackendComponent::DestroyPathTargetConstraint()
+{
+	if (PathTargetConstraintHandle.IsValid())
+	{
+		FChaosEngineInterface::ReleaseConstraint(PathTargetConstraintHandle);
 	}
 }
 
@@ -173,14 +247,17 @@ UMoverComponent& UChaosMoverBackendComponent::GetMoverComponent() const
 	return *GetOuterUMoverComponent();
 }
 
+Chaos::FPhysicsObject* UChaosMoverBackendComponent::GetPhysicsObject() const
+{
+	IPhysicsComponent* PhysicsComponent = Cast<IPhysicsComponent>(GetMoverComponent().GetUpdatedComponent());
+	return PhysicsComponent ? PhysicsComponent->GetPhysicsObjectByName(NAME_None) : nullptr;
+}
+
 Chaos::FPBDRigidParticle* UChaosMoverBackendComponent::GetControlledParticle() const
 {
-	if (IPhysicsComponent* PhysicsComponent = Cast<IPhysicsComponent>(GetMoverComponent().GetUpdatedComponent()))
+	if (Chaos::FPhysicsObject* PhysicsObject = GetPhysicsObject())
 	{
-		if (Chaos::FPhysicsObject* PhysObj = PhysicsComponent->GetPhysicsObjectByName(NAME_None))
-		{
-			return FPhysicsObjectExternalInterface::LockRead(PhysObj)->GetRigidParticle(PhysObj);
-		}
+		return FPhysicsObjectExternalInterface::LockRead(PhysicsObject)->GetRigidParticle(PhysicsObject);
 	}
 
 	return nullptr;
@@ -204,13 +281,9 @@ void UChaosMoverBackendComponent::InitSimulation()
 	Params.NullMovementMode = TWeakObjectPtr<UNullMovementMode>(NullMovementMode.Get());
 	Params.StartingMovementMode = MoverComp.StartingMovementMode;
 	Params.CharacterConstraintProxy = CharacterGroundConstraint ? CharacterGroundConstraint->GetProxy<Chaos::FCharacterGroundConstraintProxy>() : nullptr;
-	if (IPhysicsComponent* PhysicsComponent = Cast<IPhysicsComponent>(MoverComp.GetUpdatedComponent()))
-	{
-		if (Chaos::FPhysicsObjectHandle PhysObj = PhysicsComponent->GetPhysicsObjectByName(NAME_None))
-		{
-			Params.PhysicsObject = PhysObj;
-		}
-	}
+	Params.PathTargetConstraintProxy = PathTargetConstraintHandle.IsValid() ? PathTargetConstraintHandle->GetProxy<Chaos::FJointConstraintPhysicsProxy>() : nullptr;
+	Params.PathTargetKinematicEndPointProxy = Params.PathTargetConstraintProxy && Params.PathTargetConstraintProxy->GetConstraint() ? Params.PathTargetConstraintProxy->GetConstraint()->GetKinematicEndPoint() : nullptr;
+	Params.PhysicsObject = GetPhysicsObject();
 	Params.Solver = GetPhysicsSolver();
 	Params.World = GetWorld();
 	
@@ -398,16 +471,6 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInSeconds)
 		TransformSyncState.MoveDirectionIntent = TransformSyncState.GetCapturedMovementBaseQuat().UnrotateVector(TransformSyncState.MoveDirectionIntent);
 	}
 
-	// Send the latest physics thread data to CVD
-	// Note we are sending the latest physics results, not the interpolated results
-#if WITH_CHAOS_VISUAL_DEBUGGER
-	if (FChaosVisualDebuggerTrace::IsTracing())
-	{
-		const UE::ChaosMover::FSimulationOutputData& LatestOutput = SimOutputRecord.GetLatest();
-		FMoverCVDRuntimeTrace::TraceMoverData(&MoverComp, &InterpolatedOutput.LastUsedInputCmd, &InterpolatedOutput.SyncState, &Simulation->GetLocalSimInput());
-	}
-#endif
-
 	// This eventually will process any events queued by the simulation during the async tick.
 	// For now it's just movement mode activation, deactivation and transition callbacks.
 	FlushModeChangeEvents();
@@ -425,7 +488,8 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInSeconds)
 */
 void UChaosMoverBackendComponent::FlushModeChangeEvents()
 {
-	const TArray<UE::ChaosMover::FMovementModeChangeEvent>& QueuedModeChangeEvents = Simulation->GetQueuedModeChangeEvents();
+	TArray<UE::ChaosMover::FMovementModeChangeEvent> QueuedModeChangeEvents;
+	Simulation->GetAndClearQueuedModeChangeEvents(QueuedModeChangeEvents);
 	UMoverComponent& MoverComp = GetMoverComponent();
 
 	for (int Idx = QueuedModeChangeEvents.Num() - 1; Idx >= 0; --Idx)
@@ -447,7 +511,5 @@ void UChaosMoverBackendComponent::FlushModeChangeEvents()
 		// Signal movement mode change event
 		MoverComp.OnMovementModeChanged.Broadcast(MovementModeChangeEvent.PreviousMovementModeName, MovementModeChangeEvent.NextMovementModeName);
 	}
-
-	Simulation->ClearQueuedModeChangeEvents();
 }
 

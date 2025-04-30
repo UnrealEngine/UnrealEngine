@@ -89,12 +89,11 @@ void UPathedPhysicsMovementMode::OnProcessInput_Internal(int32 PhysicsStep, floa
 	{
 		CachedInputs = Inputs->Props;
 
-		const FPathedPhysicsMovementState& StartingState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FPathedPhysicsMovementState>();
-		const FMutablePathedMovementProperties& CurProps = StartingState.MutableProps;
+		FPathedPhysicsMovementState& StartMoveState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FPathedPhysicsMovementState>();
+		const FMutablePathedMovementProperties& CurProps = StartMoveState.MutableProps;
 		
 		if (CachedInputs.IsMoving() != CurProps.IsMoving())
 		{
-			FPathedPhysicsMovementState& StartMoveState = Input.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FPathedPhysicsMovementState>();
 			const float PlaybackDuration = GetPlaybackDuration();
 			if (StartMoveState.MutableProps.bIsInReverse && StartMoveState.LastStopPlaybackTime == 0.f)
 			{

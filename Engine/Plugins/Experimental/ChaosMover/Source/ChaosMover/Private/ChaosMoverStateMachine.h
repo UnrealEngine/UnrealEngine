@@ -7,20 +7,12 @@
 #include "InstantMovementEffect.h"
 #include "MovementMode.h"
 #include "Templates/SubclassOf.h"
+#include "ChaosMover/ChaosMoverSimulationTypes.h"
 
 class UChaosMoverSimulation;
 
 namespace UE::ChaosMover
 {
-	/** Mode change event structure, used to postpone callbacks to gameplay code when a mode has changed */
-	struct FMovementModeChangeEvent
-	{
-		FName PreviousMovementModeName;
-		TWeakObjectPtr<UBaseMovementMode> PreviousMovementMode;
-		FName NextMovementModeName;
-		TWeakObjectPtr<UBaseMovementMode> NextMovementMode;
-	};
-
 	class CHAOSMOVER_API FMoverStateMachine
 	{
 	public:
@@ -44,6 +36,7 @@ namespace UE::ChaosMover
 		void UnregisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition);
 		void ClearAllGlobalTransitions();
 
+		FName GetDefaultModeName() const;
 		void SetDefaultMode(FName NewDefaultModeName);
 
 		void QueueNextMode(FName DesiredNextModeName, bool bShouldReenter = false);
@@ -66,9 +59,6 @@ namespace UE::ChaosMover
 		void QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move);
 
 		void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Effect);
-
-		const TArray<FMovementModeChangeEvent>& GetQueuedModeChangeEvents() const;
-		void ClearQueuedModeChangeEvents();
 
 		void SetOwnerActorName(const FString& InOwnerActorName);
 		void SetOwnerActorLocalNetRole(ENetRole InOwnerActorLocalNetRole);
@@ -94,9 +84,6 @@ namespace UE::ChaosMover
 
 		/** Effects that are queued to be applied to the simulation at the start of the next sim subtick or at the end of this tick */
 		TArray<TSharedPtr<FInstantMovementEffect>> QueuedInstantEffects;
-
-		/** This queue is used to record movement mode transitions and postpone the execution of their callbacks */
-		TArray<FMovementModeChangeEvent> QueuedModeChangeEvents;
 
 		TWeakObjectPtr<UChaosMoverSimulation> Simulation;
 

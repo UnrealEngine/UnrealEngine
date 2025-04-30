@@ -14,6 +14,7 @@
 #include "MoverDeveloperSettings.h"
 #include "MoverLog.h"
 #include "Templates/SubclassOf.h"
+#include "Framework/Threading.h"
 
 namespace UE::ChaosMover
 {
@@ -27,6 +28,9 @@ namespace UE::ChaosMover
 
 	void FMoverStateMachine::Init(const FInitParams& Params)
 	{
+		Chaos::EnsureIsInGameThreadContext();
+
+		// Careful, this is called from the GT
 		ImmediateMovementModeTransitionWeakPtr = Params.ImmediateMovementModeTransition;
 		NullMovementModeWeakPtr = Params.NullMovementMode;
 		Simulation = Params.Simulation;
@@ -84,6 +88,11 @@ namespace UE::ChaosMover
 		check(Modes.Contains(NewDefaultModeName));
 
 		DefaultModeName = NewDefaultModeName;
+	}
+
+	FName FMoverStateMachine::GetDefaultModeName() const
+	{
+		return DefaultModeName;
 	}
 
 	void FMoverStateMachine::RegisterGlobalTransition(TWeakObjectPtr<UBaseMovementModeTransition> Transition)
@@ -488,24 +497,18 @@ namespace UE::ChaosMover
 						UE_LOG(LogChaosMover, Verbose, TEXT("AdvanceToNextMode: %s (%s) from %s to %s"),
 							*OwnerActorName, *UEnum::GetValueAsString(OwnerActorLocalNetRole), *CurrentModeName.ToString(), *NextModeName.ToString());
 
+						// Notify the simulation of a mode change so it can react accordingly
 						TWeakObjectPtr<UBaseMovementMode> PreviousMovementMode = FoundPreviousMovementMode ? *FoundPreviousMovementMode : TWeakObjectPtr<UBaseMovementMode>();
-						QueuedModeChangeEvents.Add({ PreviousModeName, PreviousMovementMode, CurrentModeName, *FoundNextMovementMode });
+						if (TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin())
+						{
+							SimStrongObjPtr->OnMovementModeChanged(PreviousModeName, PreviousMovementMode, CurrentModeName, *FoundNextMovementMode);
+						}
 					}
 				}
 			}
 
 			ClearQueuedMode();
 		}
-	}
-
-	const TArray<FMovementModeChangeEvent>& FMoverStateMachine::GetQueuedModeChangeEvents() const
-	{
-		return QueuedModeChangeEvents;
-	}
-
-	void FMoverStateMachine::ClearQueuedModeChangeEvents()
-	{
-		QueuedModeChangeEvents.Empty();
 	}
 
 	void FMoverStateMachine::FlushQueuedMovesToGroup(FLayeredMoveGroup& Group)

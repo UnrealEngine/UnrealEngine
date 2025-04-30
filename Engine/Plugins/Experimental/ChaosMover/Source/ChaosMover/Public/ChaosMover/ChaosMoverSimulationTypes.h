@@ -10,10 +10,13 @@
 
 namespace Chaos
 {
+	class FPBDJointSettings;
 	class FCharacterGroundConstraintSettings;
 }
 
 struct FConstraintProfileProperties;
+class UChaosMoverSimulation;
+class UBaseMovementMode;
 
 namespace UE::ChaosMover
 {
@@ -30,6 +33,19 @@ namespace UE::ChaosMover
 	};
 
 	using FSimulationOutputData = ::UE::Mover::FSimulationOutputData;
+
+	/** Mode change event structure, used to postpone callbacks to gameplay code when a mode has changed */
+	struct FMovementModeChangeEvent
+	{
+		FName PreviousMovementModeName;
+		TWeakObjectPtr<UBaseMovementMode> PreviousMovementMode;
+		FName NextMovementModeName;
+		TWeakObjectPtr<UBaseMovementMode> NextMovementMode;
+	};
+
+	// Util function to be able to get the debug sim data collection from a UChaosMoverSimulation from another plugin,
+	// without including ChaosMoverSimulation.h
+	CHAOSMOVER_API FMoverDataCollection& GetDebugSimData(UChaosMoverSimulation* Simulation);
 
 } // namespace UE::ChaosMover
 
@@ -126,6 +142,7 @@ public:
 	virtual bool ShouldCharacterRemainUpright() const = 0;
 };
 
+// Interface for mover modes moving on ground like characters, using a character ground constraint
 UINTERFACE(MinimalAPI)
 class UChaosCharacterConstraintMovementModeInterface : public UInterface
 {
@@ -138,20 +155,25 @@ class IChaosCharacterConstraintMovementModeInterface
 
 public:
 	virtual bool ShouldEnableConstraint() const = 0;
-	virtual  void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const = 0;
+	virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraintSettings& ConstraintSettings) const = 0;
 };
 
+// Interface for mover modes moving on a path, with a constraint or kinematically
 UINTERFACE(MinimalAPI)
-class UChaosConstraintMovementModeInterface : public UInterface
+class UChaosPathedMovementModeInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class IChaosConstraintMovementModeInterface
+class IChaosPathedMovementModeInterface
 {
 	GENERATED_BODY()
 
 public:
-	virtual bool ShouldEnableConstraint() const = 0;
-	virtual const FConstraintProfileProperties& GetConstraintProperties() const = 0;
+
+	// Whether the simulation should use a constraint to move the actor along the path, or moving the actor kinematically
+	virtual bool ShouldUseConstraint() const = 0;
+
+	// Constraint settings of the joint constraint, only valid when ShouldUseConstraint() is true
+	virtual const Chaos::FPBDJointSettings& GetConstraintSettings() const = 0;
 };

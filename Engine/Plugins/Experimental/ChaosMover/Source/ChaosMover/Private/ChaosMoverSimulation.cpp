@@ -6,6 +6,8 @@
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/ContactModification.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "ChaosMover/ChaosMovementMode.h"
 #include "ChaosMover/ChaosMovementModeTransition.h"
 #include "ChaosMover/ChaosMoverLog.h"
@@ -20,7 +22,16 @@
 #include "MoverSimulationTypes.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
+#include "Chaos/PBDJointConstraintData.h"
 #include "UObject/UObjectGlobals.h"
+#include "Chaos/ChaosEngineInterface.h"
+#include "Chaos/KinematicTargets.h"
+#include "Engine/World.h"
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
+#include "ChaosVisualDebugger/MoverCVDRuntimeTrace.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverSimulation)
 
@@ -39,6 +50,11 @@ FMoverDataCollection& UChaosMoverSimulation::GetLocalSimInput_Mutable()
 	Chaos::EnsureIsInGameThreadContext();
 
 	return LocalSimInput;
+}
+
+FMoverDataCollection& UChaosMoverSimulation::GetDebugSimData()
+{
+	return DebugSimData;
 }
 
 const UBaseMovementMode* UChaosMoverSimulation::GetCurrentMovementMode() const
@@ -79,8 +95,13 @@ void UChaosMoverSimulation::BuildNetStateData(FMoverSyncState& OutNetSyncState) 
 
 void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 {
+	// Only the Gameplay Thread is allowed to Init the chaos mover simulation
+	Chaos::EnsureIsInGameThreadContext();
+
 	MovementMixerWeakPtr = InitParams.MovementMixer.Get();
 	CharacterConstraintProxy = InitParams.CharacterConstraintProxy;
+	PathTargetConstraintProxy = InitParams.PathTargetConstraintProxy;
+	PathTargetKinematicEndPointProxy = InitParams.PathTargetKinematicEndPointProxy;
 	PhysicsObject = InitParams.PhysicsObject;
 	Solver = InitParams.Solver;
 	World = InitParams.World;
@@ -95,29 +116,27 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 
 	for (const TPair<FName, TWeakObjectPtr<UBaseMovementMode>>& Element : InitParams.ModesToRegister)
 	{
-		if (Element.Value.Get() == nullptr)
+		const FName& ModeName = Element.Key;
+		TWeakObjectPtr<UBaseMovementMode> Mode = Element.Value;
+
+		if (Mode.Get() == nullptr)
 		{
-			UE_LOG(LogChaosMover, Warning, TEXT("Invalid Movement Mode type '%s' detected. Mover actor will not function correctly."), *Element.Key.ToString());
+			UE_LOG(LogChaosMover, Warning, TEXT("Invalid Movement Mode type '%s' detected. Mover actor will not function correctly."), *ModeName.ToString());
 			continue;
 		}
 
-		if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(Element.Value.Get()))
+		if (UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(Mode.Get()))
 		{
 			ChaosMode->SetSimulation(this);
 		}
 
-		StateMachine.RegisterMovementMode(Element.Key, Element.Value);
-	}
-
-	if (InitParams.StartingMovementMode != NAME_None)
-	{
-		StateMachine.SetDefaultMode(InitParams.StartingMovementMode);
-		StateMachine.SetModeImmediately(InitParams.StartingMovementMode);
+		bool bIsDefaultMode = (InitParams.StartingMovementMode == ModeName);
+		StateMachine.RegisterMovementMode(ModeName, Mode, bIsDefaultMode);
 	}
 
 	for (const TWeakObjectPtr<UBaseMovementModeTransition>& Transition : InitParams.TransitionsToRegister)
 	{
-		if (UChaosMovementModeTransition* ChaosTransition= Cast<UChaosMovementModeTransition>(Transition.Get()))
+		if (UChaosMovementModeTransition* ChaosTransition = Cast<UChaosMovementModeTransition>(Transition.Get()))
 		{
 			ChaosTransition->SetSimulation(this);
 		}
@@ -165,7 +184,7 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 			if (ChaosMode->IgnoredCollisionMode == EChaosMoverIgnoredCollisionMode::DisableCollisionsWithIgnored)
 			{
 				Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
-				const FChaosMoverSimulationDefaultInputs* SimInputs = InputData.LocalInputParams.AuxStateCollection.FindDataByType<FChaosMoverSimulationDefaultInputs>();
+				const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
 				if (SimInputs)
 				{
 					Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
@@ -249,10 +268,10 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 	}
 
 	// Update the sync state from the current physics state
-	FMoverDefaultSyncState& DefaultSyncState = CurrentSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
-	if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = UChaosMoverSimulation::GetControlledParticle())
+	FMoverDefaultSyncState& PreSimDefaultSyncState = CurrentSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
 	{
-		DefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
+		PreSimDefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
 	}
 
 	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
@@ -281,21 +300,21 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverTimeStep& TimeStep, con
 void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
 	FChaosMoverCharacterSimState& CharacterSimState = InternalSimData.FindOrAddMutableDataByType<FChaosMoverCharacterSimState>();
-	const FMoverDefaultSyncState* DefaultSyncState = OutputData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	check(DefaultSyncState);
+	FMoverDefaultSyncState* PostSimDefaultSyncState = OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	check(PostSimDefaultSyncState);
 
-	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = UChaosMoverSimulation::GetControlledParticle())
+	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
 	{
 		// Store the delta position and rotation locally
-		FRotator DeltaRotation = DefaultSyncState->GetOrientation_WorldSpace() - FRotator(ParticleHandle->GetR());
+		FRotator DeltaRotation = PostSimDefaultSyncState->GetOrientation_WorldSpace() - FRotator(ParticleHandle->GetR());
 		FRotator Winding, Remainder;
 		DeltaRotation.GetWindingAndRemainder(Winding, Remainder);
 
-		CharacterSimState.TargetDeltaPosition = DefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
+		CharacterSimState.TargetDeltaPosition = PostSimDefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
 		CharacterSimState.TargetDeltaFacing = FMath::DegreesToRadians(Remainder.Yaw);
 
 		// Set the particle velocity to hit the target sync state transform
-		ParticleHandle->SetV(DefaultSyncState->GetVelocity_WorldSpace());
+		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
 		const float DeltaTimeSeconds = TimeStep.StepMs * 0.001f;
 		if (DeltaTimeSeconds > UE_SMALL_NUMBER)
 		{
@@ -304,7 +323,7 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 			if (!CharacterMode.ShouldCharacterRemainUpright())
 			{
 				FVector PreviousUp = ParticleHandle->GetR().RotateVector(FVector::UpVector).GetSafeNormal();
-				FVector TargetUp = DefaultSyncState->GetOrientation_WorldSpace().Quaternion().RotateVector(FVector::UpVector).GetSafeNormal();
+				FVector TargetUp = PostSimDefaultSyncState->GetOrientation_WorldSpace().Quaternion().RotateVector(FVector::UpVector).GetSafeNormal();
 				AngularVelocity += (PreviousUp.Cross(TargetUp).GetSafeNormal() * FMath::Acos(TargetUp.Dot(PreviousUp))) / DeltaTimeSeconds;
 			}
 
@@ -316,6 +335,15 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 		CharacterSimState.TargetDeltaPosition = FVector::ZeroVector;
 		CharacterSimState.TargetDeltaFacing = 0.0f;
 	}
+
+	// Update the movement base
+	check(Blackboard.Get());
+	FFloorCheckResult FloorResult;
+	bool FoundLastFloorResult = Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
+	bool FoundFloor = FoundLastFloorResult && FloorResult.bBlockingHit;
+	// Note: We want to record the movement base but we don't record the transform
+	// so don't use this to get a relative transform for the sync state
+	PostSimDefaultSyncState->SetMovementBase(FoundFloor ? FloorResult.HitResult.GetComponent() : nullptr);
 }
 
 void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -340,16 +368,6 @@ void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCh
 		return;
 	}
 
-	// Update the constraint settings if the mode changes
-	// TODO - Add an initialize for this so we don't have to set it every frame
-	//if (CurrentSyncState.MovementMode != OutputData.SyncState.MovementMode)
-	{
-		Chaos::FCharacterGroundConstraintSettings& Settings = ConstraintHandle->GetSettings_Mutable();
-		CharacterConstraintMode.UpdateConstraintSettings(Settings);
-	}
-
-	FMoverDefaultSyncState* DefaultSyncState = OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
-	check(DefaultSyncState);
 	check(Blackboard.Get());
 
 	FFloorCheckResult FloorResult;
@@ -398,15 +416,10 @@ void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCh
 			FloorResult.FloorDist,
 			WalkableSlopeCosine
 			});
-
-		// Note: We want to record the movement base but we don't record the transform
-		// so don't use this to get a relative transform for the sync state
-		DefaultSyncState->SetMovementBase(FloorResult.HitResult.GetComponent());
 	}
 	else
 	{
 		ConstraintHandle->SetGroundParticle(nullptr);
-		DefaultSyncState->SetMovementBase(nullptr);
 		ConstraintHandle->SetData({
 			ConstraintHandle->GetSettings().VerticalAxis,
 			Chaos::FVec3::ZeroVector,
@@ -414,6 +427,64 @@ void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCh
 			1.0e10,
 			0.5f
 			});
+	}
+}
+
+void UChaosMoverSimulation::PostSimulationTickPathedMovement(const IChaosPathedMovementModeInterface& ConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
+{
+	Chaos::FPBDJointConstraintHandle* ConstraintHandle = nullptr;
+	if (PathTargetConstraintProxy && PathTargetConstraintProxy->IsInitialized())
+	{
+		ConstraintHandle = PathTargetConstraintProxy->GetHandle();
+	}
+	if (!ConstraintHandle)
+	{
+		return;
+	}
+
+	if (ConstraintMode.ShouldUseConstraint())
+	{
+		if (!ConstraintHandle->IsEnabled())
+		{
+			EnablePathTargetConstraint();
+		}
+
+		if (!IsControlledParticleDynamic())
+		{
+			SetControlledParticleDynamic();
+		}
+	}
+	else if (!ConstraintMode.ShouldUseConstraint())
+	{
+		if (ConstraintHandle->IsEnabled())
+		{
+			DisablePathTargetConstraint();
+		}
+
+		if (!IsControlledParticleKinematic())
+		{
+			SetControlledParticleKinematic();
+		}
+	}
+
+	const FMoverDefaultSyncState* PostSimDefaultSyncState = OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	check(PostSimDefaultSyncState);
+	check(Solver);
+	Chaos::FPBDRigidsEvolution& Evolution = *Solver->GetEvolution();
+
+	// We always update the path target end point, even when the controlled particle is not constrained.
+	// That way we don't leave a particle behind and don't risk having it very far and whip lashing when re-enabling the constraint.
+	Chaos::FKinematicGeometryParticleHandle* EndpointParticleHandle = (ConstraintHandle && PathTargetKinematicEndPointProxy) ? PathTargetKinematicEndPointProxy->GetHandle_LowLevel()->CastToKinematicParticle() : nullptr;
+	if (EndpointParticleHandle)
+	{	
+		Evolution.SetParticleKinematicTarget(EndpointParticleHandle, Chaos::FKinematicTarget::MakePositionTarget(PostSimDefaultSyncState->GetTransform_WorldSpace()));
+	}
+	if (IsControlledParticleKinematic())
+	{
+		if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
+		{
+			Evolution.SetParticleKinematicTarget(ParticleHandle, Chaos::FKinematicTarget::MakePositionTarget(PostSimDefaultSyncState->GetTransform_WorldSpace()));
+		}
 	}
 }
 
@@ -435,23 +506,109 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 		{
 			DisableCharacterConstraint();
 		}
+
+		if (IChaosPathedMovementModeInterface* ConstraintMode = Cast<IChaosPathedMovementModeInterface>(CurrentModePtr.Get()))
+		{
+			PostSimulationTickPathedMovement(*ConstraintMode, TimeStep, OutputData);
+		}
+		else
+		{
+			DisablePathTargetConstraint();
+		}
 	}
 
 	CurrentSyncState = OutputData.SyncState;
+
+	// Send Debug Data to the Chaos Visual Debugger
+	TraceMoverData(OutputData);
+}
+
+void UChaosMoverSimulation::TraceMoverData(const UE::ChaosMover::FSimulationOutputData& OutputData)
+{
+	// Send the latest physics thread data to CVD
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	if (FChaosVisualDebuggerTrace::IsTracing())
+	{
+		static FName NAME_LocalSimImput("LocalSimImput");
+		static FName NAME_InternalSimData("InternalSimData");
+		static FName NAME_DebugSimData("DebugSimData");
+
+		UE::MoverUtils::NamedDataCollections LocalSimDataCollections (
+			{				
+				{ NAME_LocalSimImput, &LocalSimInput},
+				{ NAME_InternalSimData, &InternalSimData},
+				{ NAME_DebugSimData, &DebugSimData}
+			});
+
+		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		const Chaos::FGeometryParticleHandle* ParticleHandle = PhysicsObject? Interface.GetParticle(PhysicsObject) : nullptr;
+		int32 ParticleID = ParticleHandle ? ParticleHandle->UniqueIdx().Idx : INDEX_NONE;
+
+		int32 SolverID = CVD_TRACE_GET_SOLVER_ID_FROM_WORLD(World);
+
+		UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(SolverID, ParticleID, &OutputData.LastUsedInputCmd, &OutputData.SyncState, &LocalSimDataCollections);
+	}
+#endif
 }
 
 void UChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
 {
 }
 
-const TArray<UE::ChaosMover::FMovementModeChangeEvent>& UChaosMoverSimulation::GetQueuedModeChangeEvents() const
+void UChaosMoverSimulation::OnMovementModeChanged(FName PreviousMovementModeName, TWeakObjectPtr<UBaseMovementMode> PreviousMovementMode, FName NextMovementModeName, TWeakObjectPtr<UBaseMovementMode> NextMovementMode)
 {
-	return StateMachine.GetQueuedModeChangeEvents();
+	// Queue a mode changed event so it can be processed on the game thread to notify gameplay
+	EnqueueModeChangeEvent(/*FMovementModeChangeEvent*/{ PreviousMovementModeName, PreviousMovementMode, NextMovementModeName, NextMovementMode });
+
+	TStrongObjectPtr<UBaseMovementMode> NextModePtr = NextMovementMode.Pin();
+	TStrongObjectPtr<UBaseMovementMode> PreviousModePtr = PreviousMovementMode.Pin();
+
+	if (IChaosCharacterConstraintMovementModeInterface* NextCharacterConstraintMode = Cast<IChaosCharacterConstraintMovementModeInterface>(NextModePtr.Get()))
+	{
+		bool IsCharacterConstraintInitialized = (CharacterConstraintProxy != nullptr) && CharacterConstraintProxy->IsInitialized();
+		Chaos::FCharacterGroundConstraintHandle* ConstraintHandle = IsCharacterConstraintInitialized ? CharacterConstraintProxy->GetPhysicsThreadAPI() : nullptr;
+		if (ConstraintHandle)
+		{
+			Chaos::FCharacterGroundConstraintSettings& Settings = ConstraintHandle->GetSettings_Mutable();
+			NextCharacterConstraintMode->UpdateConstraintSettings(Settings);
+
+			// Character ground constraint modes currently assume moving a dynamic particle and using a character ground constraint
+			// Revise if we start supporting moving a character kinematically
+			if (!IsControlledParticleDynamic())
+			{
+				SetControlledParticleDynamic();
+			}
+		}
+	}
+
+	if (IChaosPathedMovementModeInterface* NextPathTargetConstraintMode = Cast<IChaosPathedMovementModeInterface>(NextModePtr.Get()))
+	{
+		bool IsPathTargetConstraintInitialized = (PathTargetConstraintProxy != nullptr) && PathTargetConstraintProxy->IsInitialized();
+		Chaos::FPBDJointConstraintHandle* ConstraintHandle = IsPathTargetConstraintInitialized ? PathTargetConstraintProxy->GetHandle() : nullptr;
+		if (ConstraintHandle)
+		{
+			ConstraintHandle->SetSettings(NextPathTargetConstraintMode->GetConstraintSettings());
+		}
+	}
 }
 
-void UChaosMoverSimulation::ClearQueuedModeChangeEvents()
+void UChaosMoverSimulation::EnqueueModeChangeEvent(const UE::ChaosMover::FMovementModeChangeEvent& MovementModeChangeEvent)
 {
-	return StateMachine.ClearQueuedModeChangeEvents();
+	// FinalizeFrame and the next physics tick can be concurrent so this was not thread safe
+	// This mutex lock is just temporary to prevent crashes
+	// TODO: Implement a lockless solution (output the mode changed events as part of sim output instead)
+	FRWScopeLock Lock(ModeChangedEventsLock, SLT_Write);
+	QueuedModeChangeEvents.Add(MovementModeChangeEvent);
+}
+
+void UChaosMoverSimulation::GetAndClearQueuedModeChangeEvents(TArray<UE::ChaosMover::FMovementModeChangeEvent>& OutModeChangedEvents)
+{
+	// FinalizeFrame and the next physics tick can be concurrent so this was not thread safe
+	// This mutex lock is just temporary to prevent crashes
+	// TODO: Implement a lockless solution (output the mode changed events as part of sim output instead)
+	FRWScopeLock Lock(ModeChangedEventsLock, SLT_ReadOnly);
+	OutModeChangedEvents = QueuedModeChangeEvents;
+	QueuedModeChangeEvents.Empty();
 }
 
 Chaos::FPBDRigidParticleHandle* UChaosMoverSimulation::GetControlledParticle() const
@@ -464,12 +621,52 @@ Chaos::FPBDRigidParticleHandle* UChaosMoverSimulation::GetControlledParticle() c
 	return nullptr;
 }
 
+void UChaosMoverSimulation::SetControlledParticleDynamic()
+{
+	if (Chaos::FPBDRigidParticleHandle* ControlledParticle = GetControlledParticle())
+	{
+		check(Solver);
+		Chaos::FPBDRigidsEvolution& Evolution = *Solver->GetEvolution();
+		Evolution.SetParticleObjectState(ControlledParticle, Chaos::EObjectStateType::Dynamic);
+	}
+}
+
+void UChaosMoverSimulation::SetControlledParticleKinematic()
+{
+	if (Chaos::FPBDRigidParticleHandle* ControlledParticle = GetControlledParticle())
+	{
+		check(Solver);
+		Chaos::FPBDRigidsEvolution& Evolution = *Solver->GetEvolution();
+		Evolution.SetParticleObjectState(ControlledParticle, Chaos::EObjectStateType::Kinematic);
+
+		if (const Chaos::TPBDRigidParticleHandleImp<Chaos::FReal, 3, true>* ControlledRigidParticle = ControlledParticle->CastToRigidParticle())
+		{
+			if (ControlledRigidParticle->UpdateKinematicFromSimulation() == true)
+			{
+				// Should we instead call SetUpdateKinematicFromSimulation on the GT when some of the modes may animate kinematically?
+				UE_LOG(LogChaosMover, Warning, TEXT("The updated component for %s is not set to Update Kinematic from Simulation but is being moved kinematically"), *GetClass()->GetName());
+			}
+		}
+	}
+}
+
+bool UChaosMoverSimulation::IsControlledParticleDynamic() const
+{
+	const Chaos::FPBDRigidParticleHandle* ControlledParticle = GetControlledParticle();
+	return ControlledParticle ? ControlledParticle->IsDynamic() : false;
+}
+
+bool UChaosMoverSimulation::IsControlledParticleKinematic() const
+{
+	const Chaos::FPBDRigidParticleHandle* ControlledParticle = GetControlledParticle();
+	return ControlledParticle ? ControlledParticle->IsKinematic() : false;
+}
+
 void UChaosMoverSimulation::EnableCharacterConstraint()
 {
-	Chaos::FCharacterGroundConstraintHandle* ConstraintHandle;
 	if (CharacterConstraintProxy && CharacterConstraintProxy->IsInitialized())
 	{
-		ConstraintHandle = CharacterConstraintProxy->GetPhysicsThreadAPI();
+		Chaos::FCharacterGroundConstraintHandle* ConstraintHandle = CharacterConstraintProxy->GetPhysicsThreadAPI();
 
 		if (ConstraintHandle->GetCharacterParticle())
 		{
@@ -480,12 +677,33 @@ void UChaosMoverSimulation::EnableCharacterConstraint()
 
 void UChaosMoverSimulation::DisableCharacterConstraint()
 {
-	Chaos::FCharacterGroundConstraintHandle* ConstraintHandle;
 	if (CharacterConstraintProxy && CharacterConstraintProxy->IsInitialized())
 	{
-		ConstraintHandle = CharacterConstraintProxy->GetPhysicsThreadAPI();
+		Chaos::FCharacterGroundConstraintHandle* ConstraintHandle = CharacterConstraintProxy->GetPhysicsThreadAPI();
 
 		ConstraintHandle->SetEnabled(false);
+	}
+}
+
+void UChaosMoverSimulation::EnablePathTargetConstraint()
+{
+	if (PathTargetConstraintProxy && PathTargetConstraintProxy->IsInitialized())
+	{
+		if (Chaos::FPBDJointConstraintHandle* ConstraintHandle = PathTargetConstraintProxy->GetHandle())
+		{
+			ConstraintHandle->SetConstraintEnabled(true);
+		}
+	}
+}
+
+void UChaosMoverSimulation::DisablePathTargetConstraint()
+{
+	if (PathTargetConstraintProxy && PathTargetConstraintProxy->IsInitialized())
+	{
+		if (Chaos::FPBDJointConstraintHandle* ConstraintHandle = PathTargetConstraintProxy->GetHandle())
+		{
+			ConstraintHandle->SetConstraintEnabled(false);
+		}
 	}
 }
 
@@ -519,7 +737,6 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueInstantMovementEffect)
 
 	P_NATIVE_END;
 }
-
 
 void UChaosMoverSimulation::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
 {
