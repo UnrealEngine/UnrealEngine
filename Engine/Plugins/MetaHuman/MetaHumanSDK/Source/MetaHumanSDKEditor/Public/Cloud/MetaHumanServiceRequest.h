@@ -61,6 +61,8 @@ namespace UE::MetaHuman
 
 		// initialise auth services environment and (if needed) extra data
 		void METAHUMANSDKEDITOR_API InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> EnvData);
+		// shut down the auth environment cleanly (can only be called *once*)
+		void METAHUMANSDKEDITOR_API ShutdownAuthEnvironment();
 		// checks if a user is logged in
 		void METAHUMANSDKEDITOR_API CheckHasLoggedInUserAsync(FOnCheckHasLoggedInUserCompleteDelegate&& OnCheckHasLoggedInUserCompleteDelegate);
 		// log in to the active service auth environment - this function is intended for test purposes

@@ -19,6 +19,7 @@
 
 #include "Logging/StructuredLog.h"
 #include "Async/Async.h"
+#include "Misc/Optional.h"
 
 #include "JsonDomBuilder.h"
 #include "Editor.h"
@@ -26,7 +27,6 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanServiceClient"
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanServiceClient, Log, All)
-#define METAHUMAN_CLOUD_ENABLE_AUTHENTICATION 1
 
 namespace UE::MetaHuman
 {
@@ -55,19 +55,24 @@ namespace UE::MetaHuman
 
 	namespace ServiceAuthentication
 	{
-		TAtomic<bool> bLoggedIn = false;
-		TAtomic<bool> bAuthBusy = false;
+		std::atomic<bool> bInitialised = false;
+		std::atomic<bool> bLoginStatusChecked = false;
+		std::atomic<bool> bLoggedIn;
+		std::atomic<bool> bAuthBusy = false;
+		std::atomic<bool> bShuttingDown = false;
 		TSharedPtr<Authentication::FClient> AuthClient;
 		TSharedPtr<TArray<uint8>> InternalNonProdData;
-
+		
 		void CompleteLogin(bool bLoginStatus)
-		{			
+		{
+			bLoginStatusChecked = true;
 			bLoggedIn = bLoginStatus;
 			bAuthBusy = false;
 		}
 
 		void CheckCreateClient()
 		{
+			check(bInitialised);
 			if (!AuthClient.IsValid())
 			{
 				const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
@@ -78,44 +83,78 @@ namespace UE::MetaHuman
 
 		void InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> NonProdData)
 		{
-			if (AuthClient.IsValid() || bAuthBusy)
+			check(!bShuttingDown);
+			if (bInitialised)
 			{
-				// ok to call multiple times
+				// ok to call multiple times for now
 				return;
 			}
 
 			InternalNonProdData = NonProdData;
+			bLoginStatusChecked = false;
+			bLoggedIn = false;
+			bShuttingDown = false;
+			bInitialised = true;
+		}
 
-#if 0
-			// it's a minor speedup doing this on initialisation but it causes warnings which adds noise to automated tests so disable for now
-			bAuthBusy = true;
-			AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([](bool bUserLoggedIn)
+		void ShutdownAuthEnvironment()
+		{
+			if (!bInitialised)
+			{
+				return;
+			}
+			bool bNotShuttingDown = false;
+			if (bShuttingDown.compare_exchange_weak(bNotShuttingDown, true))
+			{
+				const bool bAuthWasBusy = bAuthBusy.exchange(true);
+				if (bAuthWasBusy)
 				{
-					CompleteLogin(bUserLoggedIn);
-				}));
-#endif
+					UE_LOGFMT(LogMetaHumanServiceClient, Warning, "Shutting down auth environment while authentication operation is in progress");
+				}
+				AuthClient.Reset();
+				bInitialised = false;
+				bShuttingDown = false;
+			}
 		}
 
 		void CheckHasLoggedInUserAsync(FOnCheckHasLoggedInUserCompleteDelegate&& OnCheckHasLoggedInUserCompleteDelegate)
 		{
 			CheckCreateClient();
 
-			// start a task for this in case some other auth job is in progress
-			AsyncTask(ENamedThreads::Type::GameThread, [OnCheckHasLoggedInUserCompleteDelegate]()
+			if (bLoginStatusChecked)
+			{
+				OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn);
+			}
+			else
+			{
+				bool bNotBusy = false;
+				if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
 				{
-					bool bNotBusy = false;
-					while(bAuthBusy.CompareExchange(bNotBusy, true)==false)
-					{
-						FPlatformProcess::Sleep(0.25f);
-					}
-					// this is very defensive; it is *possible* that bLoggedIn could be set to a value that is no longer corresponding to the true log in state (if a token has expired, for example) so we 
-					// can't rely on that cached value
-					AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate](bool bUserLoggedIn)
+					AuthClient->HasLoggedInUser(FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda([OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)](bool bUserLoggedIn)
 						{
 							CompleteLogin(bUserLoggedIn);
-							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn.Load());
+							bAuthBusy = false;
+							OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn);
 						}));
-				});
+				}
+				else
+				{
+					AsyncTask(ENamedThreads::Type::AnyBackgroundThreadNormalTask, [OnCheckHasLoggedInUserCompleteDelegate = Forward<FOnCheckHasLoggedInUserCompleteDelegate>(OnCheckHasLoggedInUserCompleteDelegate)] () mutable
+					{
+						while (!bShuttingDown && bAuthBusy)
+						{
+							FPlatformProcess::Sleep(0.75f);
+						}
+						if (!bShuttingDown)
+						{
+							// move to the game task since most of the delegates for this deal with UI or Rendering in some form
+							AsyncTask(ENamedThreads::Type::GameThread, [OnCheckHasLoggedInUserCompleteDelegate = MoveTemp(OnCheckHasLoggedInUserCompleteDelegate)]() {
+								OnCheckHasLoggedInUserCompleteDelegate.ExecuteIfBound(bLoggedIn);
+							});
+						}
+					});
+				}
+			}
 		}
 
 		void LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate)
@@ -123,7 +162,7 @@ namespace UE::MetaHuman
 			CheckCreateClient();
 
 			bool bNotBusy = false;
-			if (bAuthBusy.CompareExchange(bNotBusy, true))
+			if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
 			{				
 				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([LogoutCompleteDelegate = MoveTemp(OnLogoutCompleteDelegate)](TSharedRef<Authentication::FClient>)
 					{
@@ -138,7 +177,7 @@ namespace UE::MetaHuman
 			CheckCreateClient();
 
 			bool bNotBusy = false;
-			if (!bLoggedIn && bAuthBusy.CompareExchange(bNotBusy, true))
+			if (!bLoggedIn && bAuthBusy.compare_exchange_strong(bNotBusy, true))
 			{
 				// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
 				AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([LoginCompleteDelegate = MoveTemp(OnLoginCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
@@ -161,13 +200,11 @@ namespace UE::MetaHuman
 			{
 				bWasSet = AuthClient->SetAuthHeaderForUserBlocking(Request.ToSharedRef());
 			}
-#if METAHUMAN_CLOUD_ENABLE_AUTHENTICATION
 			if (!bWasSet)
 			{
 				// force authentication by sending an invalid token
 				Request->SetHeader(TEXT("Authorization"), TEXT("Bearer TOKEN"));
 			}
-#endif
 		}
 	}
 	using namespace ServiceAuthentication;
@@ -369,7 +406,7 @@ namespace UE::MetaHuman
 					CheckCreateClient();
 
 					bool bNotBusy = false;
-					if (bAuthBusy.CompareExchange(bNotBusy, true))
+					if (bAuthBusy.compare_exchange_strong(bNotBusy, true))
 					{
 						// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
 						
@@ -394,26 +431,30 @@ namespace UE::MetaHuman
 						const auto StartWaitTime = FPlatformTime::Seconds();
 						AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Owner, Request, Context, EndWaitTime = StartWaitTime + Settings->AuthTimeout, AuthPollInterval = Settings->AuthPollInterval]()
 							{
-								while (bAuthBusy.Load() && FPlatformTime::Seconds() < EndWaitTime)
+								while (!bShuttingDown && bAuthBusy && FPlatformTime::Seconds() < EndWaitTime)
 								{
 									// authentication is measured in seconds, so 1/2 second is a reasonable interval to wait between checks
 									FPlatformProcess::Sleep(AuthPollInterval);
 								}
-								if (!bAuthBusy.Load())
+								if (!bShuttingDown)
 								{
-									// if we've not timed out we can try again and re-issue the request (the token is probably valid)
-									SetAuthHeader(Request);
-									Request->ProcessRequest();
+									if (!bAuthBusy)
+									{
+										// if we've not timed out we can try again and re-issue the request (the token is probably valid)
+										SetAuthHeader(Request);
+										Request->ProcessRequest();
+									}
+									else
+									{
+										// timed out
+										AsyncTask(ENamedThreads::GameThread, [Owner, Context]()
+											{
+												// make sure the caller can take some action
+												Owner->OnRequestFailed(EMetaHumanServiceRequestResult::Timeout, Context);
+											});
+									}
 								}
-								else
-								{
-									// timed out
-									AsyncTask(ENamedThreads::GameThread, [Owner, Context]()
-										{
-											// make sure the caller can take some action
-											Owner->OnRequestFailed(EMetaHumanServiceRequestResult::Timeout, Context);
-										});
-								}
+								// else shutting down
 							});
 					}
 				}

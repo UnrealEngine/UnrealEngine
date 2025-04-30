@@ -20,9 +20,6 @@
 #include "DerivedDataValueId.h"
 #include "Settings/EditorProjectSettings.h"
 
-#define METAHUMAN_CLOUD_USE_VERSIONED 1
-#define METAHUMAN_CLOUD_ENABLE_AUTHORIZATION 0
-
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanTextureSynthesisRequest, Log, All)
 
 namespace UE::MetaHuman
@@ -65,7 +62,7 @@ namespace UE::MetaHuman
 
 		using FFaceRequestContext = TRequestContext<EFaceTextureType>;
 		using FBodyRequestContext = TRequestContext<EBodyTextureType>;
-
+		
 		enum ERequestCategory
 		{
 			Face,
@@ -163,9 +160,6 @@ namespace UE::MetaHuman
 						TextureRequests.Add(Request);
 					}
 
-#if METAHUMAN_CLOUD_ENABLE_AUTHORIZATION
-					// we can't requrest TS until we've authenticated (which currently happens for autorigging)
-					// so we need to issue a check to see if the user is logged in before kicking off TS requests
 					ServiceAuthentication::CheckHasLoggedInUserAsync(ServiceAuthentication::FOnCheckHasLoggedInUserCompleteDelegate::CreateLambda(
 						[
 							TextureRequests = MoveTemp(TextureRequests),
@@ -187,13 +181,7 @@ namespace UE::MetaHuman
 								// user is not logged in; we need to inform the user that they need to log in
 								OnUnauthorizedDelegate.ExecuteIfBound();
 							}
-					}));
-#else
-					for (TSharedPtr<TRequestContext> Request : TextureRequests)
-					{
-						ExecuteRequestAsyncFunc.Execute(Request);
-					}
-#endif
+						}));
 				}
 				return {};
 			}
@@ -211,7 +199,7 @@ namespace UE::MetaHuman
 
 		ERequestCategory RequestCategory;
 		int32 CompletedRequestCount = 0;
-		TAtomic<bool> bHasFailure = false;
+		std::atomic<bool> bHasFailure = false;
 	};
 
 	TSharedRef<FFaceTextureSynthesisServiceRequest> FTextureSynthesisServiceRequestBase::CreateRequest(const FFaceTextureRequestCreateParams& Params)
@@ -236,11 +224,7 @@ namespace UE::MetaHuman
 	{
 		check(Context.IsValid());
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();		
-#if METAHUMAN_CLOUD_USE_VERSIONED
 		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/" + MH_CLOUD_TEXTURE_SERVICE_API_VERSION + "/versions/" + FString::FromInt(FEngineVersion::Current().GetMajor()) + "." + FString::FromInt(FEngineVersion::Current().GetMinor()) + "/areas";
-#else
-		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/v1";
-#endif
 		if (!DoBuildRequestImpl(RequestUrl, HttpRequest, Context))
 		{
 			return false;
@@ -259,7 +243,7 @@ namespace UE::MetaHuman
 		FTextureRequestContextBase* RequestDetails = reinterpret_cast<FTextureRequestContextBase*>(Context.Get());
 		++Impl->CompletedRequestCount;
 		bool bHasFailure = false;
-		if (Impl->bHasFailure.CompareExchange(bHasFailure, true))
+		if (Impl->bHasFailure.compare_exchange_weak(bHasFailure, true))
 		{
 			// only invoke this once - subsequent failures (and successes) are quieted
 			FMetaHumanServiceRequestBase::OnRequestFailed(Result, Context);
@@ -302,18 +286,7 @@ namespace UE::MetaHuman
 	{
 		check(Context.IsValid());
 		FFaceRequestContext* RequestDetails = reinterpret_cast<FFaceRequestContext*>(Context.Get());
-#if METAHUMAN_CLOUD_USE_VERSIONED
-		/*
-		/v1/versions/5.6/areas/face/textureTypes/cavity/highFrequencyIds/61/animatedMaps/0/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/0/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/1/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/2/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/3/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/0/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/1/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/2/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/3/resolutions/2k
-		*/
+		
 		InOutRequestUrl += "/face/textureTypes";
 		int32 AnimatedMapIndex = 0;
 		bool bSupportedTextureType = true;
@@ -346,32 +319,6 @@ namespace UE::MetaHuman
 		InOutRequestUrl += "/highFrequencyIds/" + FString::FromInt(HighFrequencyIndex);
 		InOutRequestUrl += "/animatedMaps/" + FString::FromInt(AnimatedMapIndex);
 		InOutRequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
-#else
-		InOutRequestUrl += "/highFrequencyIds/" + FString::FromInt(RequestDetails->Index) + "/maps/";
-		int32 MapId = 0;
-		switch (RequestDetails->Type)
-		{
-		case EFaceTextureType::Basecolor:
-		case EFaceTextureType::Basecolor_Animated_CM1:
-		case EFaceTextureType::Basecolor_Animated_CM2:
-		case EFaceTextureType::Basecolor_Animated_CM3:
-			MapId = static_cast<int32>(RequestDetails->Type);
-			InOutRequestUrl += FString::FromInt(MapId) + "/textureTypes/albedo";
-			break;
-		case EFaceTextureType::Normal:
-		case EFaceTextureType::Normal_Animated_WM1:
-		case EFaceTextureType::Normal_Animated_WM2:
-		case EFaceTextureType::Normal_Animated_WM3:
-			MapId = (static_cast<int32>(RequestDetails->Type) - static_cast<int32>(EFaceTextureType::Normal));
-			InOutRequestUrl += FString::FromInt(MapId) + "/textureTypes/normal";
-			break;
-		case EFaceTextureType::Cavity:
-			InOutRequestUrl += FString::FromInt(MapId) + "/textureTypes/cavity";
-			break;
-		default:;
-		}		
-		InOutRequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
-#endif
 
 		return true;
 	}
@@ -449,19 +396,7 @@ namespace UE::MetaHuman
 	{
 		check(Context.IsValid());
 		FBodyRequestContext* RequestDetails = reinterpret_cast<FBodyRequestContext*>(Context.Get());
-		/*
-			/v1/versions/5.6/areas/body/textureTypes/normal/surfaceMaps/13/resolutions/2k
-			/v1/versions/5.6/areas/body/textureTypes/cavity/surfaceMaps/13/resolutions/2k
-			/v1/versions/5.6/areas/body/textureTypes/albedo/tones/2/resolutions/2k
-			/v1/versions/5.6/areas/body/textureTypes/underwear/subTypes/albedo/resolutions/2k
-			/v1/versions/5.6/areas/body/textureTypes/underwear/subTypes/mask/resolutions/2k
-			/v1/versions/5.6/areas/chest/textureTypes/normal/surfaceMaps/13/resolutions/2k
-			/v1/versions/5.6/areas/chest/textureTypes/cavity/surfaceMaps/13/resolutions/2k
-			/v1/versions/5.6/areas/chest/textureTypes/albedo/tones/2/resolutions/2k
-			/v1/versions/5.6/areas/chest/textureTypes/underwear/subTypes/albedo/resolutions/2k
-			/v1/versions/5.6/areas/chest/textureTypes/underwear/subTypes/normal/resolutions/2k
-		*/
-
+		
 		bool bSupportedTextureType = true;
 		switch (RequestDetails->Type)
 		{

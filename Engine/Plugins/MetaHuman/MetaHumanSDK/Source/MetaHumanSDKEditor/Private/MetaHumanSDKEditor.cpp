@@ -45,6 +45,7 @@ public:
 			SettingsModule->UnregisterSettings("Project", "Plugins", "MetaHumanSDK");
 		}
 
+		ServiceAuthentication::ShutdownAuthEnvironment();
 		FMetaHumanAssetUpdateHandler::Shutdown();
 		FMetaHumanManager::Shutdown();
 	}

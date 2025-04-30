@@ -2377,11 +2377,6 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 	}
 }
 
-namespace
-{
-	const FText UnauthorizedMessage = LOCTEXT("DownloadLoginFailedMessage", "User not logged in, please autorig before downloading high res textures");
-}
-
 void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey)
 {
 	check(CharacterCloudRequests.Contains(InCharacterKey));
@@ -2396,11 +2391,10 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed(E
 	}
 	else
 	{
-		Message = UnauthorizedMessage;
+		Message = LOCTEXT("DownloadLoginFailedMessage", "User not logged in, please autorig before downloading source face textures");
 	}
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail);
 	FSlateNotificationManager::Get().CancelProgressNotification(CloudRequests.TextureSynthesisProgressHandle);
-
 
 	// always try to stop the "spinner"
 	if (TSharedPtr<SNotificationItem> TextureSynthesisNotificationItem = CloudRequests.TextureSynthesisNotificationItem.Pin())
@@ -2510,7 +2504,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFail
 	}
 	else
 	{
-		Message = UnauthorizedMessage;
+		Message = LOCTEXT("DownloadBodyLoginFailedMessage", "User not logged in, please autorig before downloading source body textures");
 	}
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail);
 	FSlateNotificationManager::Get().CancelProgressNotification(CloudRequests.BodyTextureProgressHandle);
