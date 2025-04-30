@@ -413,6 +413,7 @@ struct FStateTreeActiveStates
 		NumStates = static_cast<uint8>(NewNum);
 	}
 
+	/* Returns the corresponding state handle for the active state ID. */
 	FStateTreeStateHandle FindStateHandle(UE::StateTree::FActiveStateID StateId) const
 	{
 		for (int32 Index = (int32)NumStates - 1; Index >= 0; Index--)
@@ -424,6 +425,20 @@ struct FStateTreeActiveStates
 		}
 
 		return FStateTreeStateHandle::Invalid;
+	}
+
+	/* Returns the corresponding state ID for the active state handle. */
+	UE::StateTree::FActiveStateID FindStateID(FStateTreeStateHandle StateHandle) const
+	{
+		for (int32 Index = (int32)NumStates - 1; Index >= 0; Index--)
+		{
+			if (States[Index] == StateHandle)
+			{
+				return StateIDs[Index];
+			}
+		}
+
+		return UE::StateTree::FActiveStateID::Invalid;
 	}
 
 	/** Returns true of the array contains specified state. */

@@ -5,7 +5,7 @@
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeNodeBase.h"
 #include "UObject/ObjectMacros.h"
-#include "StateTreeExecutionContext.h"
+#include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeNodeBlueprintBase.generated.h"
 
 #define UE_API STATETREEMODULE_API

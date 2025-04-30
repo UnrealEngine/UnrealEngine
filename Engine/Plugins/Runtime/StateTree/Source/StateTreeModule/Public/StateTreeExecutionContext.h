@@ -11,6 +11,9 @@
 #include "Debugger/StateTreeTrace.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "StateTreeAsyncExecutionContext.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 #define UE_API STATETREEMODULE_API
 
@@ -27,6 +30,15 @@ struct FStateTreeTransitionRequest;
 struct FStateTreeInstanceDebugId;
 struct FStateTreeWeakExecutionContext;
 
+namespace UE::StateTree::ExecutionContext
+{
+	UE_API bool MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeInstanceStorage& Storage);
+	UE_API EStateTreeRunStatus GetPriorityRunStatus(EStateTreeRunStatus A, EStateTreeRunStatus B);
+	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeFinishTaskType FinishTask);
+	UE_API EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishTask);
+	UE_API UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeRunStatus InStatus);
+	UE_API EStateTreeRunStatus CastToRunStatus(UE::StateTree::ETaskCompletionStatus InStatus);
+}
 /**
  * Delegate used by the execution context to collect external data views for a given StateTree asset.
  * The caller is expected to iterate over the ExternalDataDescs array, find the matching external data,
@@ -1275,122 +1287,6 @@ private:
 
 private:
 	FStateTreeExecutionContext ExecutionContext;
-};
-
-/**
- * Minimal context to send events, trigger transitions and broadcast delegates. This can be saved and use outside of the current stack.
- * You are responsible to make SendEvent threadsafe if needed.
- *
- *		ThreadSafeAsyncCallback.AddLambda(
- *			[MyTag, WeakContext = Context.MakeWeakExecutionContext]()
- *			{
- *				if (WeakContext.SendEvent(MyTag))
- *				{
- *					...
- *				}
- *			});
- */
-struct FStateTreeWeakExecutionContext
-{
-public:
-	FStateTreeWeakExecutionContext() = default;
-	UE_API explicit FStateTreeWeakExecutionContext(const FStateTreeExecutionContext& Context);
-
-public:
-	/** @return The owner of the context */
-	TStrongObjectPtr<UObject> GetOwner() const
-	{
-		return Owner.Pin();
-	}
-
-	/** @return the StateTree asset in use. */
-	TStrongObjectPtr<const UStateTree> GetStateTree() const
-	{
-		return StateTree.Pin();
-	}
-
-	/**
-	 * Sends event for the StateTree.
-	 * @return false if the context is not valid and the event could not be sent.
-	 */
-	UE_API bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
-
-	/**
-	 * Requests transition to a state.
-	 * If called during transition processing (e.g. from FStateTreeTaskBase::TriggerTransitions()) the transition
-	 * is attempted to be activated immediately (it can fail e.g. because of preconditions on a target state).
-	 * If called outside the transition handling, the request is buffered and handled at the beginning of next transition processing.
-	 * @param TargetState The state to transition to.
-	 * @param Priority The priority of the transition.
-	 * @param Fallback of the transition if it fails to select the target state.
-	 * @return false if the context is not valid and the request failed.
-	 */
-	UE_API bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None) const;
-
-	/**
-	 * Broadcasts the delegate.
-	 * It executes bound delegates immediately and triggers bound transitions (when transitions are evaluated).
-	 * @return false if the context is not valid and the broadcast failed.
-	 */
-	UE_API bool BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const;
-
-	/**
-	 * Registers the delegate to the listener.
-	 * If the listener was previously registered, then unregister it first before registering it again with the new delegate callback.
-	 * The listener is bound to a dispatcher in the editor.
-	 * @return false if the context is not valid and the bind failed.
-	 */
-	UE_API bool BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use the version without FStateTreeWeakTaskRef")
-	UE_API bool BindDelegate(const FStateTreeWeakTaskRef& Task, const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.6, "Use UnbindDelegate")
-	/** Removes Delegate Listener. */
-	UE_API bool RemoveDelegateListener(const FStateTreeDelegateListener& Listener) const;
-
-	/** 
-	 * Unregisters the callback bound to the listener.
-	 * @return false if the context is not valid and the unbind failed.
-	 */
-	UE_API bool UnbindDelegate(const FStateTreeDelegateListener& Listener) const;
-
-	/**
-	 * Finishes a task.
-	 * If called during tick processing, then the state completes immediately.
-	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
-	 */
-	UE_API bool FinishTask(EStateTreeFinishTaskType FinishType) const;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use the version without FStateTreeWeakTaskRef.")
-	UE_API bool FinishTask(const FStateTreeWeakTaskRef& Task, EStateTreeFinishTaskType FinishType) const;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	/**
-	 * Updates the scheduled tick of a previous request.
-	 * @return false if the context is not valid.
-	 */
-	UE_API bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const;
-
-private:
-	static UE_API void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
-
-	/**
-	 * check if the recorded Frame ID and/or State ID is still active
-	 * @return if the recorded Frame ID and/or(global or state) State ID is still active, or if the FrameID is invalid(created outside the ExecContext loop)
-	 */
-	UE_API bool IsFrameOrStateActive(const FStateTreeExecutionState& Exec) const;
-
-	TWeakObjectPtr<UObject> Owner;
-	TWeakObjectPtr<const UStateTree> StateTree;
-	TWeakPtr<FStateTreeInstanceStorage> Storage;
-
-	UE::StateTree::FActiveFrameID FrameID;
-	UE::StateTree::FActiveStateID StateID;
-	FStateTreeIndex16 NodeIndex;
 };
 
 #undef UE_API

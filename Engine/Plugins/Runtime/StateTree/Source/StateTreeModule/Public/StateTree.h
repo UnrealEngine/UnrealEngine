@@ -14,6 +14,9 @@
 
 class UUserDefinedStruct;
 
+template<bool>
+struct TStateTreeStrongExecutionContext;
+
 /** Custom serialization version for StateTree Asset */
 struct FStateTreeCustomVersion
 {
@@ -432,6 +435,8 @@ private:
 	friend struct FStateTreeMinimalExecutionContext;
 	friend struct FStateTreeReadOnlyExecutionContext;
 	friend struct FStateTreeWeakExecutionContext;
+	friend struct TStateTreeStrongExecutionContext<true>;
+
 #if WITH_EDITORONLY_DATA
 	friend struct FStateTreeCompiler;
 #endif
