@@ -50,6 +50,17 @@ UPlatformSettings* UPlatformSettingsManager::GetSettingsForPlatform(TSubclassOf<
 	return Result;
 }
 
+FName UPlatformSettingsManager::GetCurrentPlatformName() const
+{
+#if WITH_EDITOR
+	if (GIsEditor && !SimulatedEditorPlatform.IsNone())
+	{
+		return SimulatedEditorPlatform;
+	}
+#endif
+	return IniPlatformName;
+}
+
 UPlatformSettings* UPlatformSettingsManager::CreateSettingsObjectForPlatform(TSubclassOf<UPlatformSettings> SettingsClass, FName TargetIniPlatformName) const
 {
 	const FString PlatformSettingsName = SettingsClass->GetName() + TEXT("_") + TargetIniPlatformName.ToString();

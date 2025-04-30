@@ -55,6 +55,8 @@ public:
 	// Returns the platform settings for the specified class for the specified platform
 	DEVELOPERSETTINGS_API UPlatformSettings* GetSettingsForPlatform(TSubclassOf<UPlatformSettings> SettingsClass, FName DesiredPlatformIniName) const;
 
+	DEVELOPERSETTINGS_API FName GetCurrentPlatformName() const;
+
 #if WITH_EDITOR
 	// Gets the simulated platform
 	static FName GetEditorSimulatedPlatform() { return SimulatedEditorPlatform; }
