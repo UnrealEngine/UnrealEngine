@@ -307,6 +307,11 @@ public:
 			+ ActiveInstances->Map.Num()*sizeof(FPackageStreamInstancedPackage);
 	}
 
+	void SetCollectingGarbage(bool bInCollectingGarbage)
+	{
+		bCollectingGarbage = bInCollectingGarbage;
+	}
+
 	/**
 	 * When package A loads B loads C, and we don't want to tell the cooker about B (because it is e.g. an
 	 * insetanced package), we need to calculate the reason that A loaded C by merging the reason A loaded B with
@@ -355,6 +360,11 @@ private:
 	bool bSubscribed = false;
 
 	// End Data ReadOnlyWhileSubscribed
+
+	// Begin Data ReadWrite from scheduler thread only
+	bool bCollectingGarbage = false;
+
+	// End Data ReadWrite from scheduler thread only
 };
 
 } // namespace UE::Cook

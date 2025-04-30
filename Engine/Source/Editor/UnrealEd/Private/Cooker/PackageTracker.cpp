@@ -218,14 +218,19 @@ void FPackageTracker::OnCreatePackage(FName PackageName)
 	PackageStream.Add({ PackageName, MoveTemp(Instigator), EPackageStreamEvent::PackageLoad });
 }
 
-void FPackageTracker::NotifyUObjectDeleted(const class UObjectBase* Object, int32 Index)
+void FPackageTracker::NotifyUObjectDeleted(const class UObjectBase* ObjectBase, int32 Index)
 {
-	if (Object->GetClass() == UPackage::StaticClass())
+	if (ObjectBase->GetClass() == UPackage::StaticClass())
 	{
-		UPackage* Package = const_cast<UPackage*>(static_cast<const UPackage*>(Object));
+		UPackage* Package = const_cast<UPackage*>(static_cast<const UPackage*>(ObjectBase));
 
 		FWriteScopeLock ScopeLock(Lock);
 		LoadedPackages.Remove(Package);
+	}
+	if (!bCollectingGarbage)
+	{
+		const UObject* Object = static_cast<const UObject*>(ObjectBase);
+		COTFS.PackageDatas->CachedCookedPlatformDataObjectsOnDestroyedOutsideOfGC(Object);
 	}
 }
 

@@ -3224,6 +3224,11 @@ void FPackageDatas::CachedCookedPlatformDataObjectsPostGarbageCollect(
 	}
 }
 
+void FPackageDatas::CachedCookedPlatformDataObjectsOnDestroyedOutsideOfGC(const UObject* DestroyedObject)
+{
+	CachedCookedPlatformDataObjects.Remove(DestroyedObject);
+}
+
 void FCachedCookedPlatformDataState::AddRefFrom(FPackageData* PackageData)
 {
 	// Most objects will only be referenced by a single package.

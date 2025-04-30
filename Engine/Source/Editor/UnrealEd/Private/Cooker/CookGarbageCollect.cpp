@@ -619,6 +619,7 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 {
 	using namespace UE::Cook;
 
+	PackageTracker->SetCollectingGarbage(true);
 	if (!IsInSession())
 	{
 		return;
@@ -815,6 +816,8 @@ void UCookOnTheFlyServer::CookerAddReferencedObjects(FReferenceCollector& Collec
 void UCookOnTheFlyServer::PostGarbageCollect()
 {
 	using namespace UE::Cook;
+
+	PackageTracker->SetCollectingGarbage(false);
 
 	NumObjectsHistory.AddInstance(GUObjectArray.GetObjectArrayNumMinusAvailable());
 	VirtualMemoryHistory.AddInstance(FPlatformMemory::GetStats().UsedVirtual);

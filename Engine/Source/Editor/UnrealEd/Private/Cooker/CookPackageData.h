@@ -1432,6 +1432,7 @@ public:
 
 	FMapOfCachedCookedPlatformDataState& GetCachedCookedPlatformDataObjects();
 	void CachedCookedPlatformDataObjectsPostGarbageCollect(const TSet<UObject*>& SaveQueueObjectsThatStillExist);
+	void CachedCookedPlatformDataObjectsOnDestroyedOutsideOfGC(const UObject* DestroyedObject);
 
 private:
 	/**
