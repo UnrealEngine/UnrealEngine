@@ -57,6 +57,8 @@ public class LiveLinkHubTarget : TargetRules
 
 			"LiveLinkOpenVR",
 
+			"LiveLinkOpenTrackIO",
+			
 			"CaptureManagerApp",
 			"CaptureManagerDevices",
 			"MediaIOFramework",
