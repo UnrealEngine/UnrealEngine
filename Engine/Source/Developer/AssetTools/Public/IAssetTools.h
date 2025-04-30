@@ -702,7 +702,7 @@ public:
 	virtual void UnregisterSanitizeNameDelegate(const FName OwnerName) = 0;
 
 	/** Get the default name for the supplied class (if one is registered) to use when creating new assets of that type */
-	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class) const = 0;
+	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class) = 0;
 	/** Register a default name for the supplied class to use when creating new assets of that type */
 	virtual void RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName) = 0;
 	/** Remove any previously registered name for the supplied class */

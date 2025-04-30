@@ -2,6 +2,7 @@
 
 #include "Modules/ModuleManager.h"
 
+#include "AssetToolsModule.h"
 #include "CineAssembly.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblyCustomization.h"
@@ -13,6 +14,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "MoviePipelineQueue.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "ProductionSettings.h"
 #include "ProductionSettingsCustomization.h"
 #include "PropertyEditorModule.h"
@@ -39,9 +41,8 @@ public:
 	//~ End IModuleInterface interface
 
 private:
-	/** Manages all integration of Cinematic Assembly Tools with Take Recorder. */
-	TUniquePtr<FCineAssemblyTakeRecorderIntegration> TakeRecorderIntegration;
-	
+	void OnPostEngineInit();
+
 	TSharedRef<SDockTab> SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs);
 	void RegisterMenus();
 
@@ -52,6 +53,9 @@ private:
 	void OpenAssemblyForEdit(UCineAssembly* Assembly);
 
 private:
+	/** Manages all integration of Cinematic Assembly Tools with Take Recorder. */
+	TUniquePtr<FCineAssemblyTakeRecorderIntegration> TakeRecorderIntegration;
+
 	FDelegateHandle OnSequenceSetHandle;
 };
 
@@ -85,12 +89,25 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 
 	RegisterMenus();
 
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]() 
-		{
-			TakeRecorderIntegration = MakeUnique<FCineAssemblyTakeRecorderIntegration>();
-		});
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCineAssemblyToolsEditorModule::OnPostEngineInit);
 
 	OnSequenceSetHandle = UMoviePipelineExecutorJob::OnSequenceSetEvent().AddRaw(this, &FCineAssemblyToolsEditorModule::OnSequenceSet);
+}
+
+void FCineAssemblyToolsEditorModule::OnPostEngineInit()
+{
+	TakeRecorderIntegration = MakeUnique<FCineAssemblyTakeRecorderIntegration>();
+
+	// Register with the asset tools module so that default asset names can be evaluated for tokens before being used to create new assets
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	AssetTools.RegisterSanitizeNameDelegate("CineAssemblyToolsEditorModule", FSanitizeName::CreateLambda([](FString& NameToSanitize)
+		{
+			if (UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>())
+			{
+				FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(NameToSanitize);
+				NameToSanitize = Result.EvaluatedText.ToString();
+			}
+		}));
 }
 
 void FCineAssemblyToolsEditorModule::ShutdownModule()
@@ -104,6 +121,11 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(ProductionWizardTabName);
 
 	UMoviePipelineExecutorJob::OnSequenceSetEvent().Remove(OnSequenceSetHandle);
+
+	if (FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
+	{
+		AssetToolsModule->Get().UnregisterSanitizeNameDelegate("CineAssemblyToolsEditorModule");
+	}
 }
 
 TSharedRef<SDockTab> FCineAssemblyToolsEditorModule::SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs)

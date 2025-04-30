@@ -160,7 +160,7 @@ public:
 	virtual bool SanitizeName(FString& NameToSanitize) override;
 	virtual void RegisterSanitizeNameDelegate(const FName OwnerName, FSanitizeName Delegate) override;
 	virtual void UnregisterSanitizeNameDelegate(const FName OwnerName) override;
-	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class) const override;
+	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class) override;
 	virtual void RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName) override;
 	virtual void UnregisterDefaultAssetNameForClass(const UClass* Class) override;
 	virtual void RegisterCanMigrateAsset(const FName OwnerName, UE::AssetTools::FCanMigrateAsset Delegate) override;

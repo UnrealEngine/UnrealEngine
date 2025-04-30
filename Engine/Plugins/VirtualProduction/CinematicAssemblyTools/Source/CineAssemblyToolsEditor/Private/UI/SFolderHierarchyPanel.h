@@ -131,6 +131,9 @@ private:
 	/** Returns the status text to display next to the input tree item in its row in the tree view */
 	FText GetFolderStatusText(TSharedPtr<FTemplateFolderTreeItem> TreeItem) const;
 
+	/** Returns true if the path already exists in the asset registry */
+	bool DoesPathExist(const FString& Path) const;
+
 private:
 	/* Root path of the template folder tree */
 	static FName RootPath;

@@ -9,11 +9,14 @@
 #include "ContentBrowserItem.h"
 #include "DirectoryPlaceholder.h"
 #include "DirectoryPlaceholderUtils.h"
+#include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IContentBrowserDataModule.h"
 #include "HAL/FileManager.h"
 #include "Misc/MessageDialog.h"
+#include "NamingTokensEngineSubsystem.h"
+#include "ObjectTools.h"
 #include "ProductionSettings.h"
 #include "Styling/StyleColors.h"
 #include "UI/SActiveProductionCombo.h"
@@ -440,8 +443,6 @@ void SFolderHierarchyPanel::BuildTreeFromProductionTemplate()
 	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
 	if (ActiveProduction.IsSet())
 	{
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
 		// Sort the folder paths from the active production's template alphabetically to put them in the order they should appear in the tree
 		TArray<FFolderTemplate> ProductionTemplate = ActiveProduction.GetValue().TemplateFolders;
 		CachedInitialState = ProductionTemplate;
@@ -460,7 +461,7 @@ void SFolderHierarchyPanel::BuildTreeFromProductionTemplate()
 				TSharedPtr<FTemplateFolderTreeItem> NewItem = MakeShared<FTemplateFolderTreeItem>();
 				NewItem->Path.SetPathFromString(FolderTemplate.InternalPath, EContentBrowserPathType::Internal);
 
-				if (AssetRegistryModule.Get().PathExists(NewItem->Path.GetInternalPathString()))
+				if (DoesPathExist(NewItem->Path.GetInternalPathString()))
 				{
 					NewItem->Status = ETemplateFolderStatus::Exists;
 				}
@@ -484,8 +485,6 @@ void SFolderHierarchyPanel::BuildTreeFromProductionTemplate()
 
 FReply SFolderHierarchyPanel::OnAddFolderToTemplate()
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
 	// Get the parent item for the new template folder being added (this can be the root folder if no parent is currently selected)
 	// The TreeView uses single selection mode, so at most one item can ever be selected by the user
 	TSharedPtr<FTemplateFolderTreeItem> SelectedTreeItem = RootItem;
@@ -502,7 +501,7 @@ FReply SFolderHierarchyPanel::OnAddFolderToTemplate()
 	const FString NewFolderName = CreateUniqueFolderName(SelectedTreeItem->Path);
 	NewFolder->Path.SetPathFromString(ParentPath / NewFolderName, EContentBrowserPathType::Internal);
 
-	if (AssetRegistryModule.Get().PathExists(NewFolder->Path.GetInternalPathString()))
+	if (DoesPathExist(NewFolder->Path.GetInternalPathString()))
 	{
 		NewFolder->Status = ETemplateFolderStatus::Exists;
 	}
@@ -574,8 +573,11 @@ bool SFolderHierarchyPanel::IsValidFolderName(const FText& InText, FText& OutErr
 		return false;
 	}
 
+	// These characters are actually valid, because we want to support naming tokens
+	const FString FolderNameWithoutTokenChars = InText.ToString().Replace(TEXT(":"), TEXT(""));
+
 	// Check for invalid characters
-	if (!AssetViewUtils::IsValidFolderName(InText.ToString(), OutErrorMessage))
+	if (!AssetViewUtils::IsValidFolderName(FolderNameWithoutTokenChars, OutErrorMessage))
 	{
 		return false;
 	}
@@ -656,7 +658,7 @@ void SFolderHierarchyPanel::SetTemplateFolderName(const FText& InText, ETextComm
 	SetChildrenPathRecursive(TreeItem, NewPath);
 
 	// Now that the path has changed, check again if this item exists, and update the status accordingly
-	if (AssetRegistryModule.Get().PathExists(NewPath))
+	if (DoesPathExist(NewPath))
 	{
 		TreeItem->Status = ETemplateFolderStatus::Exists;
 	}
@@ -730,7 +732,16 @@ void SFolderHierarchyPanel::CreateFolderFromTemplateRecursive(TSharedPtr<FTempla
 	if (TreeItem->Status == ETemplateFolderStatus::MissingCreate)
 	{
 		const FString PathToCreate = TreeItem->Path.GetInternalPathString();
-		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(PathToCreate);
+
+		// Evaluate any tokens found in the template path
+		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(PathToCreate);	
+		const FString ResolvedPath = Result.EvaluatedText.ToString();
+
+		// Sanitize the name, in case any tokens were not able to be resolved
+		const FString SanitizedPath = ObjectTools::SanitizeInvalidChars(ResolvedPath, INVALID_LONGPACKAGE_CHARACTERS);
+	
+		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(SanitizedPath);
 		const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
 
 		// Create the directory on disk, then add its path to the asset registry so it appears in Content Browser
@@ -740,7 +751,7 @@ void SFolderHierarchyPanel::CreateFolderFromTemplateRecursive(TSharedPtr<FTempla
 			if (IFileManager::Get().MakeDirectory(*AbsoluteFilePath, bCreateParentFoldersIfMissing))
 			{
 				FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-				AssetRegistryModule.Get().AddPath(PathToCreate);
+				AssetRegistryModule.Get().AddPath(SanitizedPath);
 			}
 		}
 
@@ -772,8 +783,6 @@ void SFolderHierarchyPanel::RemoveFolderFromTemplateRecursive(TSharedPtr<FTempla
 
 void SFolderHierarchyPanel::SetChildrenPathRecursive(TSharedPtr<FTemplateFolderTreeItem> TreeItem, const FString& NewPath)
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
 	UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
 
 	for (TSharedPtr<FTemplateFolderTreeItem>& Child : TreeItem->Children)
@@ -786,7 +795,7 @@ void SFolderHierarchyPanel::SetChildrenPathRecursive(TSharedPtr<FTemplateFolderT
 		Child->Path.SetPathFromString(NewChildPath, EContentBrowserPathType::Internal);
 
 		// Now that the path has changed, check again if this item exists, and update the status accordingly
-		if (AssetRegistryModule.Get().PathExists(NewChildPath))
+		if (DoesPathExist(NewChildPath))
 		{
 			Child->Status = ETemplateFolderStatus::Exists;
 		}
@@ -888,6 +897,17 @@ bool SFolderHierarchyPanel::IsFolderEmpty(TSharedPtr<FTemplateFolderTreeItem> Tr
 	}
 
 	return bIsEmpty;
+}
+
+bool SFolderHierarchyPanel::DoesPathExist(const FString& Path) const 
+{
+	// Evaluate any tokens found in the template path before checking if the folder already exists
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	const FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(Path);
+	const FString ResolvedPath = Result.EvaluatedText.ToString();
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	return AssetRegistryModule.Get().PathExists(ResolvedPath);
 }
 
 const FSlateBrush* SFolderHierarchyPanel::GetFolderIconBadge(TSharedPtr<FTemplateFolderTreeItem> TreeItem) const

@@ -6578,11 +6578,15 @@ void UAssetToolsImpl::UnregisterSanitizeNameDelegate(const FName OwnerName)
 	SanitizeNameDelegates.Remove(OwnerName);
 }
 
-TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Class) const
+TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Class)
 {
-	if (const FString* AssetName = DefaultNewAssetNames.Find(Class))
+	if (FString* AssetName = DefaultNewAssetNames.Find(Class))
 	{
-		return *AssetName;
+		FString DefaultAssetName = *AssetName;
+		SanitizeName(DefaultAssetName);
+
+		FString SantizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultAssetName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
+		return SantizedDefaultName;
 	}
 
 	return TOptional<FString>();
@@ -6590,8 +6594,7 @@ TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Cl
 
 void UAssetToolsImpl::RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName)
 {
-	FString SantizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
-	DefaultNewAssetNames.Add(Class, SantizedDefaultName);
+	DefaultNewAssetNames.Add(Class, DefaultName);
 }
 
 void UAssetToolsImpl::UnregisterDefaultAssetNameForClass(const UClass* Class)
