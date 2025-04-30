@@ -1119,7 +1119,7 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
 	/**
 	 * Utility to remove metadata for a given asset
 	 */
-	void RemoveAssetMetadata(TNotNull<const UObject*> InAsset);
+	bool RemoveAssetMetadata(TNotNull<const UObject*> InAsset);
 };
 
 /**

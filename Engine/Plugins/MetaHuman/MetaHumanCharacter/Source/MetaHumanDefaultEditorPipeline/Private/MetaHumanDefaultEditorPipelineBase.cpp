@@ -497,6 +497,18 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 			return false;
 		}
 		GeneratedAssets.BodyMesh->SetMaterials(BodyMeshMaterials);
+
+		// Remove source textures after baking
+		for (EBodyTextureType TextureType : TEnumRange<EBodyTextureType>())
+		{
+			UTexture2D* TextureToRemove = GeneratedAssets.BodyTextures[TextureType];
+			if (GeneratedAssets.RemoveAssetMetadata(TextureToRemove))
+			{
+				// Clean up textures that have been generated with metadata
+				GeneratedAssets.BodyTextures.Remove(TextureType);
+				TextureToRemove->MarkAsGarbage();
+			}
+		}
 	}
 
 	return true;

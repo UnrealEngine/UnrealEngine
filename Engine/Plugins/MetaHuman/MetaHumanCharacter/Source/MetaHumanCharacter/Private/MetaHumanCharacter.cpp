@@ -64,14 +64,15 @@ namespace UE::MetaHuman
 	}
 }
 
-void FMetaHumanCharacterGeneratedAssets::RemoveAssetMetadata(TNotNull<const UObject*> InAsset)
+bool FMetaHumanCharacterGeneratedAssets::RemoveAssetMetadata(TNotNull<const UObject*> InAsset)
 {
-	Metadata.RemoveAll(
+	const int NumRemoved = Metadata.RemoveAll(
 		[InAsset](const FMetaHumanGeneratedAssetMetadata& Candidate)
 		{
 			return Candidate.Object == InAsset;
 		}
 	);
+	return NumRemoved > 0;
 }
 
 void FMetaHumanCharacterSkinTextureSet::Append(const FMetaHumanCharacterSkinTextureSet& InOther)
