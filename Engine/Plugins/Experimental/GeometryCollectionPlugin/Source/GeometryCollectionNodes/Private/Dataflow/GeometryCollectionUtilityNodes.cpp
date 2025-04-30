@@ -119,6 +119,50 @@ namespace UE::Dataflow::Convex
 			}
 		}
 	}
+
+	static void SphereCoveringDebugDrawProc(IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDataflowSphereCovering& OutSpheres, const FDataflowNodeSphereCoveringDebugDrawSettings& SphereCoveringDebugDrawRenderSettings)
+	{
+		constexpr int32 CMaxNumberOfSpheres = 500;
+		using namespace UE::Geometry;
+
+		const int32 NumSpheres = OutSpheres.Spheres.Num();
+		if (NumSpheres > 0)
+		{
+			DataflowRenderingInterface.SetLineWidth(SphereCoveringDebugDrawRenderSettings.LineWidthMultiplier);
+			if (SphereCoveringDebugDrawRenderSettings.RenderType == EDataflowDebugDrawRenderType::Shaded)
+			{
+				DataflowRenderingInterface.SetShaded(true);
+				DataflowRenderingInterface.SetTranslucent(SphereCoveringDebugDrawRenderSettings.bTranslucent);
+				DataflowRenderingInterface.SetWireframe(true);
+			}
+			else
+			{
+				DataflowRenderingInterface.SetShaded(false);
+				DataflowRenderingInterface.SetWireframe(true);
+			}
+			DataflowRenderingInterface.SetWorldPriority();
+			DataflowRenderingInterface.SetColor(SphereCoveringDebugDrawRenderSettings.Color);
+
+			int32 N = 1;
+			if (NumSpheres > CMaxNumberOfSpheres)
+			{
+				N = NumSpheres / CMaxNumberOfSpheres;
+			}
+
+			for (int32 Idx = 0; Idx < NumSpheres; ++Idx)
+			{
+				if (Idx % N == 0)
+				{
+					if (SphereCoveringDebugDrawRenderSettings.bRandomizeColor)
+					{
+						DataflowRenderingInterface.SetColor(UE::Dataflow::Convex::GetRandomColor(SphereCoveringDebugDrawRenderSettings.ColorRandomSeed + 7, Idx));
+					}
+
+					DataflowRenderingInterface.DrawSphere(OutSpheres.Spheres.GetCenter(Idx), OutSpheres.Spheres.GetRadius(Idx));
+				}
+			}
+		}
+	}
 }
 
 FCreateLeafConvexHullsDataflowNode::FCreateLeafConvexHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -213,6 +257,13 @@ void FCreateLeafConvexHullsDataflowNode::DebugDraw(UE::Dataflow::FContext& Conte
 			const FManagedArrayCollection& InCollection = Output->GetValue(Context, Collection);
 			const FDataflowTransformSelection& InOptionalSelectionFilter = GetValue(Context, &OptionalSelectionFilter);
 			UE::Dataflow::Convex::DebugDrawProc(DataflowRenderingInterface, InCollection, bRandomizeColor, ColorRandomSeed, InOptionalSelectionFilter);
+		}
+
+		if (const FDataflowOutput* SphereCoveringOutput = FindOutput(&SphereCovering))
+		{
+			const FDataflowSphereCovering& OutSpheres = SphereCoveringOutput->GetValue(Context, SphereCovering);
+
+			UE::Dataflow::Convex::SphereCoveringDebugDrawProc(DataflowRenderingInterface, OutSpheres, SphereCoveringDebugDrawRenderSettings);
 		}
 	}
 }
@@ -494,6 +545,13 @@ void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::DebugDraw(UE::Dataflo
 
 			UE::Dataflow::Convex::DebugDrawProc(DataflowRenderingInterface, InCollection, bRandomizeColor, ColorRandomSeed, InOptionalSelectionFilter);
 		}
+
+		if (const FDataflowOutput* SphereCoveringOutput = FindOutput(&SphereCovering))
+		{
+			const FDataflowSphereCovering& OutSpheres = SphereCoveringOutput->GetValue(Context, SphereCovering);
+
+			UE::Dataflow::Convex::SphereCoveringDebugDrawProc(DataflowRenderingInterface, OutSpheres, SphereCoveringDebugDrawRenderSettings);
+		}
 	}
 }
 #endif
@@ -616,6 +674,13 @@ void FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::DebugDraw(UE::Dat
 			const FDataflowTransformSelection& InOptionalSelectionFilter = GetValue(Context, &OptionalSelectionFilter);
 
 			UE::Dataflow::Convex::DebugDrawProc(DataflowRenderingInterface, InCollection, bRandomizeColor, ColorRandomSeed, InOptionalSelectionFilter);
+		}
+
+		if (const FDataflowOutput* SphereCoveringOutput = FindOutput(&SphereCovering))
+		{
+			const FDataflowSphereCovering& OutSpheres = SphereCoveringOutput->GetValue(Context, SphereCovering);
+
+			UE::Dataflow::Convex::SphereCoveringDebugDrawProc(DataflowRenderingInterface, OutSpheres, SphereCoveringDebugDrawRenderSettings);
 		}
 	}
 }
@@ -752,6 +817,13 @@ void FMergeConvexHullsDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, I
 			const FDataflowTransformSelection& InOptionalSelectionFilter = GetValue<FDataflowTransformSelection>(Context, &OptionalSelectionFilter);
 
 			UE::Dataflow::Convex::DebugDrawProc(DataflowRenderingInterface, InCollection, bRandomizeColor, ColorRandomSeed, InOptionalSelectionFilter);
+		}
+
+		if (const FDataflowOutput* SphereCoveringOutput = FindOutput(&SphereCovering))
+		{
+			const FDataflowSphereCovering& OutSpheres = SphereCoveringOutput->GetValue(Context, SphereCovering);
+
+			UE::Dataflow::Convex::SphereCoveringDebugDrawProc(DataflowRenderingInterface, OutSpheres, SphereCoveringDebugDrawRenderSettings);
 		}
 	}
 }

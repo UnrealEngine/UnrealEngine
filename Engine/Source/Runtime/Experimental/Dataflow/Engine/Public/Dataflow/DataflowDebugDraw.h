@@ -92,16 +92,49 @@ struct FDataflowNodeDebugDrawSettings
 	UPROPERTY(EditAnywhere, Category = "Debug Draw")
 	EDataflowDebugDrawRenderType RenderType = EDataflowDebugDrawRenderType::Wireframe;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (EditCondition = "RenderType==EDataflowDebugDrawRenderType::Shaded"));
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (EditCondition = "RenderType==EDataflowDebugDrawRenderType::Shaded", EditConditionHides));
 	bool bTranslucent = true;
 
 	UPROPERTY(EditAnywhere, Category = "Debug Draw");
 	FLinearColor Color = FLinearColor::Gray;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (UIMin = "0.1", UIMax = "10.0", ClampMin = "0.1", ClampMax = "10.0"));
+	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ClampMin = "0.1", ClampMax = "10.0"));
 	float LineWidthMultiplier = 1.f;
 
 	DATAFLOWENGINE_API void SetDebugDrawSettings(IDataflowDebugDrawInterface& DataflowRenderingInterface) const;
+};
+
+/**
+ * SphereCovering DebugDraw basic common settings
+ */
+USTRUCT()
+struct FDataflowNodeSphereCoveringDebugDrawSettings
+{
+	GENERATED_USTRUCT_BODY()
+
+	/** Display sphere covering */
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering")
+	bool bDisplaySphereCovering = false;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering")
+	EDataflowDebugDrawRenderType RenderType = EDataflowDebugDrawRenderType::Wireframe;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (EditCondition = "RenderType==EDataflowDebugDrawRenderType::Shaded", EditConditionHides));
+	bool bTranslucent = true;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
+	FLinearColor Color = FLinearColor::Red;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (ClampMin = "0.1", ClampMax = "10.0"));
+	float LineWidthMultiplier = .25f;
+
+	/** Randomize color per sphere */
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering")
+	bool bRandomizeColor = false;
+
+	/** Random seed */
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (ClampMin = "0", EditCondition = "bRandomizeColor==true", EditConditionHides))
+	int32 ColorRandomSeed = 0;
 };
 
 static void SetWireframeRender(IDataflowDebugDrawInterface& DataflowRenderingInterface)
