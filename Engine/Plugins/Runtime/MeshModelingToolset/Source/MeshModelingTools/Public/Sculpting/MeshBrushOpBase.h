@@ -105,7 +105,16 @@ public:
 	bool bIsStrengthPressureEnabled = true;
 };
 
+/** Mesh Sculpting Brush Stroke Behaviors */
+UENUM()
+enum class EMeshSculptStrokeType : uint8
+{
+	Spacing = 0,
+	Airbrush = 1,
+	Dots = 2,
 
+	LastValue UMETA(Hidden)
+};
 
 class FMeshSculptBrushOp
 {
@@ -257,10 +266,25 @@ public:
 		return false;
 	}
 
+	UE_DEPRECATED(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const
 	{
 		return false;
 	}
+
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeBehavior) const
+	{
+		switch (StrokeBehavior)
+		{
+		case EMeshSculptStrokeType::Airbrush:
+		case EMeshSculptStrokeType::Dots:
+			return true;
+		case EMeshSculptStrokeType::Spacing:
+			return false;
+		default:
+			return false;
+		}
+	} 
 };
 
 

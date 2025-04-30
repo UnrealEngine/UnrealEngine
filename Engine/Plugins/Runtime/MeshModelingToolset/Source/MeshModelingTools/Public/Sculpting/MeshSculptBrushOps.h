@@ -51,6 +51,20 @@ public:
 	{
 		return true;
 	}
+
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeBehavior) const override
+	{
+		switch (StrokeBehavior)
+		{
+		case EMeshSculptStrokeType::Airbrush:
+		case EMeshSculptStrokeType::Dots:
+		case EMeshSculptStrokeType::Spacing:
+			return true;
+		default:
+			return false;
+		}
+	}
+
 	virtual bool UsesAlpha() const override
 	{
 		return true;
@@ -138,6 +152,18 @@ public:
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;
+	}
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeBehavior) const override
+	{
+		switch (StrokeBehavior)
+		{
+		case EMeshSculptStrokeType::Airbrush:
+		case EMeshSculptStrokeType::Dots:
+		case EMeshSculptStrokeType::Spacing:
+			return true;
+		default:
+			return false;
+		}
 	}
 	virtual bool UsesAlpha() const override
 	{
@@ -236,6 +262,18 @@ public:
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;
+	}
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeBehavior) const override
+	{
+		switch (StrokeBehavior)
+		{
+		case EMeshSculptStrokeType::Airbrush:
+		case EMeshSculptStrokeType::Dots:
+		case EMeshSculptStrokeType::Spacing:
+			return true;
+		default:
+			return false;
+		}
 	}
 	virtual bool UsesAlpha() const override
 	{

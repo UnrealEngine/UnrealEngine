@@ -866,7 +866,7 @@ void UMeshSculptToolBase::UpdateStampPendingState()
 	}
 
 	// if brush does not support variable spacing, we only use flow
-	if (GetActiveBrushOp()->SupportsVariableSpacing() == false)
+	if (GetActiveBrushOp()->SupportsStrokeType(EMeshSculptStrokeType::Spacing) == false)
 	{
 		bIsStampPending = bFlowStampPending;
 		return;
