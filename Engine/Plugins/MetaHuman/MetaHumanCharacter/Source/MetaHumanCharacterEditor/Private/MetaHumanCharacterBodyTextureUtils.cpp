@@ -170,10 +170,8 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 		RGBBias[2] = FMath::Pow(LinearColorSkinTone.B, 2.2) * 256;
 
 		FVector3f RGBGain = InFaceTextureSynthesizer.GetBodyAlbedoGain(SkinUVFromUI);
-		float ShowTopUnderwearParamValue = InSkinProperties.bShowTopUnderwear ? 1.0f : 0.0f;
-
 		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-			[&RGBBias, &RGBGain, ShowTopUnderwearParamValue](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+			[&RGBBias, &RGBGain](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{
 				Material->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
 				Material->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
@@ -181,13 +179,6 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 				Material->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
 				Material->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
 				Material->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
-
-				Material->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
-				
-				// Mask for Microtiling normal
-				float MicroMaskStrength = ShowTopUnderwearParamValue > 0.0f ? 1.0f : 0.0f;
-				Material->SetScalarParameterValue(TEXT("Micro MaskC Strength"), MicroMaskStrength);
-
 			}
 		);
 
@@ -197,14 +188,22 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 		InBodyMID->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
 		InBodyMID->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
 		InBodyMID->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
-
-		InBodyMID->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
-
-		// Mask for Microtiling normal
-		float MicroMaskStrength = ShowTopUnderwearParamValue > 0.0f ? 1.0f : 0.0f;
-		InBodyMID->SetScalarParameterValue(TEXT("Micro MaskB Strength"), MicroMaskStrength);
 	}
 
+	// Set underwear and micro mask params
+	float ShowTopUnderwearParamValue = InSkinProperties.bShowTopUnderwear ? 1.0f : 0.0f;
+	float MicroMaskStrength = ShowTopUnderwearParamValue > 0.0f ? 1.0f : 0.0f;
+	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[ShowTopUnderwearParamValue, MicroMaskStrength](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
+			Material->SetScalarParameterValue(TEXT("Micro MaskC Strength"), MicroMaskStrength);
+		}
+	);
+
+	InBodyMID->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
+	InBodyMID->SetScalarParameterValue(TEXT("Micro MaskB Strength"), MicroMaskStrength);
+	
 	for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : InBodyTextures)
 	{
 		const EBodyTextureType TextureType = BodyTexturePair.Key;
@@ -212,11 +211,13 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 
 		const FName TextureParameterName = FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(TextureType);
 
+		// Update body and face materials - underwear mask is set on both 
 		if (TextureType <= EBodyTextureType::Body_Underwear_Mask)
 		{
 			InBodyMID->SetTextureParameterValue(TextureParameterName, Texture);
 		}
-		else
+
+		if (TextureType >= EBodyTextureType::Body_Underwear_Mask)
 		{
 			InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>([&TextureParameterName, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{
