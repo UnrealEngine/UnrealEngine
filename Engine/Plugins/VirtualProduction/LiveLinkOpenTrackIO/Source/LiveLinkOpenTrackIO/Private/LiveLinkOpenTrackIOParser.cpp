@@ -403,6 +403,7 @@ bool GetHeaderAndPayloadFromBytes(TArrayView<const uint8> Bytes, FOpenTrackIOHea
 	const uint32 HeaderSize = sizeof(FLiveLinkOpenTrackIODatagramHeader);
 	if (!IsHeaderValid(Bytes))
 	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Invalid OpenTrackIO Header Received."));
 		return false;		
 	}
 
