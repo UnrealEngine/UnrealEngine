@@ -204,6 +204,8 @@ private:
 
 	// Find/create the level set renderer singleton actor as required. Return whether the found or created actor.
 	TObjectPtr<UTextureRenderTarget2D> GetSharedFFTOceanPatchNormalRTFromSubsystem(UWorld* World);
+
+	FBoxSphereBounds InitializeCaptureDI(const FName &DIName, TArray<AActor*> RawActorPtrArray);
 };
 
 UCLASS(MinimalAPI, BlueprintType, HideCategories = (Physics, Replication, Input, Collision))
