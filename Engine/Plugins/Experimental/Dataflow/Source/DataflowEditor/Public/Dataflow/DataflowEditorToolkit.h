@@ -105,6 +105,9 @@ public:
 	UDataflowSubGraph* GetSubGraph(FName SubGraphName) const;
 
 	const FString& GetDebugDrawOverlayString() const;
+	
+	/** Get the toolkit evaluation mode */
+	const EDataflowEditorEvaluationMode& GetEvaluationMode() const { return EvaluationMode; }
 
 protected:
 

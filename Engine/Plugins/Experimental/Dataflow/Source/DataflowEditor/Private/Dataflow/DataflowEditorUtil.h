@@ -55,6 +55,6 @@ namespace UE::Dataflow
 
 	/** This function fills the managed array collection linked to the rendering facade from the callbacks.
 	 * Returns true if the resulting collection should be directly rendered of false if the collection will be used to generate a primitive component */
-	bool RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const UDataflowEdNode& Node, const UDataflowBaseContent& EditorContent);
+	bool RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const UDataflowEdNode& Node, const UDataflowBaseContent& EditorContent, const bool bEvaluateOutputs);
 	void GetViewModesForNode(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, TArray<FName>& OutValidViewModeNames);
 }

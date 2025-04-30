@@ -142,7 +142,7 @@ namespace UE::Dataflow
 		return false;
 	}
 
-	bool RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const UDataflowEdNode& Node, const UDataflowBaseContent& EditorContent)
+	bool RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const UDataflowEdNode& Node, const UDataflowBaseContent& EditorContent, const bool bEvaluateOutputs)
 	{
 		const TObjectPtr<UDataflow>& DataflowAsset = EditorContent.GetDataflowAsset();
 		const IDataflowConstructionViewMode* ConstructionViewMode = EditorContent.GetConstructionViewMode();
@@ -159,7 +159,7 @@ namespace UE::Dataflow
 					{
 						if (TSharedPtr<const FDataflowNode> NodeTarget = Graph->FindBaseNode(FName(Node.GetName())))
 						{
-							Factory->RenderNodeOutput(RenderingFacade, FGraphRenderingState{ Node.GetDataflowNodeGuid(), NodeTarget.Get(), Parameter, *DataflowContext, *ConstructionViewMode });
+							Factory->RenderNodeOutput(RenderingFacade, FGraphRenderingState{ Node.GetDataflowNodeGuid(), NodeTarget.Get(), Parameter, *DataflowContext, *ConstructionViewMode, bEvaluateOutputs });
 							bHasPrimitives = bHasPrimitives || NodeTarget->HasPrimitives();
 						}
 					}

@@ -21,7 +21,8 @@ namespace UE::Dataflow
 
 	struct FGraphRenderingState 
 	{
-		FGraphRenderingState(const FGuid InGuid, const FDataflowNode* InNode, const FRenderingParameter& InParameters, UE::Dataflow::FContext& InContext, const UE::Dataflow::IDataflowConstructionViewMode& ViewMode)
+		FGraphRenderingState(const FGuid InGuid, const FDataflowNode* InNode, const FRenderingParameter& InParameters, UE::Dataflow::FContext& InContext,
+			const UE::Dataflow::IDataflowConstructionViewMode& ViewMode, const bool bInEvaluateOutputs = true)
 			: NodeGuid(InGuid)
 			, Node(InNode)
 			, RenderName(InParameters.Name)
@@ -29,6 +30,7 @@ namespace UE::Dataflow
 			, RenderOutputs(InParameters.Outputs)
 			, Context(InContext)
 			, ViewMode(ViewMode)
+			, bEvaluateOutputs(bInEvaluateOutputs)
 		{}
 
 		const FGuid& GetGuid() const { return NodeGuid; }
@@ -43,7 +45,7 @@ namespace UE::Dataflow
 			{
 				if (const FDataflowOutput* Output = Node->FindOutput(OutputName))
 				{
-					if (Context.IsThreaded())
+					if (Context.IsThreaded() || !bEvaluateOutputs)
 					{
 						return Output->ReadValue<T>(Context, Default);
 					}
@@ -66,6 +68,9 @@ namespace UE::Dataflow
 		UE::Dataflow::FContext& Context;
 
 		const UE::Dataflow::IDataflowConstructionViewMode& ViewMode;
+
+		/** Boolean to check if we need to reevaluate the outputs or read the cached value */
+		bool bEvaluateOutputs = true;
 	};
 
 

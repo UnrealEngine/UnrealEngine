@@ -6,6 +6,7 @@
 #include "Dataflow/CollectionRenderingPatternUtility.h"
 #include "Dataflow/DataflowEditorCollectionComponent.h"
 #include "Dataflow/DataflowEditor.h"
+#include "Dataflow/DataflowEditorToolkit.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowEditorStyle.h"
 #include "Dataflow/DataflowRenderingFactory.h"
@@ -13,6 +14,7 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Selection.h"
 #include "AssetViewerSettings.h"
+#include "DataflowEditorOptions.h"
 #include "Dataflow/DataflowPrimitiveNode.h"
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "Selection/GeometrySelector.h"
@@ -166,6 +168,9 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 	// The preview scene for the construction view will be
 	// cleared and rebuilt from scratch. This will generate a 
 	// list of UPrimitiveComponents for rendering.
+
+	const FDataflowEditorToolkit* EditorToolkit = DataflowEditor ? static_cast<FDataflowEditorToolkit*>(DataflowEditor->GetInstanceInterface()) : nullptr;
+	const bool bEvaluateOutputs = EditorToolkit ? (EditorToolkit->GetEvaluationMode() != EDataflowEditorEvaluationMode::Manual) : true;
 	
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
@@ -180,8 +185,8 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 					TSharedPtr<FManagedArrayCollection> RenderCollection(new FManagedArrayCollection);
 					GeometryCollection::Facades::FRenderingFacade RenderingFacade(*RenderCollection);
 					RenderingFacade.DefineSchema();
-
-					const bool bHasPrimitves = UE::Dataflow::RenderNodeOutput(RenderingFacade, *Target, *EditorContent);
+					
+					const bool bHasPrimitves = UE::Dataflow::RenderNodeOutput(RenderingFacade, *Target, *EditorContent, bEvaluateOutputs);
 
 					if (Target == EditorContent->GetSelectedNode())
 					{
@@ -268,7 +273,7 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 					GeometryCollection::Facades::FRenderingFacade RenderingFacade(*RenderCollection);
 					RenderingFacade.DefineSchema();
 
-					const bool bHasPrimitves = UE::Dataflow::RenderNodeOutput(RenderingFacade, *Target, *EditorContent);
+					const bool bHasPrimitves = UE::Dataflow::RenderNodeOutput(RenderingFacade, *Target, *EditorContent, bEvaluateOutputs);
 
 					if (Target == EditorContent->GetSelectedNode())
 

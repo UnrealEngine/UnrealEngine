@@ -1241,8 +1241,10 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 			
 			FDataflowEditorCommands::OnPropertyValueChanged(DataflowAsset, DataflowContext, LastNodeTimestamp, PropertyChangedEvent, SelectedDataflowNodes);
 
-			EditorContent->SetDataflowContext(DataflowContext);
-			EditorContent->SetLastModifiedTimestamp(LastNodeTimestamp);
+			// For manual evaluation no need to invalidate the construction scene if we change any parameters
+			// since it will trigger the rendering callbacks with the same cached collection
+			const bool bMakesDirty = (EvaluationMode != EDataflowEditorEvaluationMode::Manual);
+			EditorContent->SetLastModifiedTimestamp(LastNodeTimestamp, bMakesDirty);
 
 			// Refresh graph display to display nodes with warning/error
 			GraphEditor->NotifyGraphChanged();
