@@ -313,11 +313,11 @@ namespace UE::Core::Private::Function
 		{
 			if constexpr (std::is_void_v<Ret>)
 			{
-				Invoke(*(Functor*)Obj, Forward<ParamTypes>(Params)...);
+				::Invoke(*(Functor*)Obj, Forward<ParamTypes>(Params)...);
 			}
 			else
 			{
-				return Invoke(*(Functor*)Obj, Forward<ParamTypes>(Params)...);
+				return ::Invoke(*(Functor*)Obj, Forward<ParamTypes>(Params)...);
 			}
 		}
 	};
