@@ -399,6 +399,8 @@ enum class EOnDemandGetCacheUsageOptions
 	None = 0,
 	/** Dump Handle information to log */
 	DumpHandlesToLog = 1 << 0,
+	/** Dump Handle information to returned FOnDemandInstallCacheUsage */
+	DumpHandlesToResults = 1 << 1,
 };
 ENUM_CLASS_FLAGS(EOnDemandGetCacheUsageOptions);
 
@@ -408,6 +410,13 @@ struct FOnDemandGetCacheUsageArgs
 	EOnDemandGetCacheUsageOptions Options = EOnDemandGetCacheUsageOptions::None;
 };
 
+struct FOnDemandInstallHandleCacheUsage
+{
+	UPTRINT			HandleId = 0;
+	FSharedString	DebugName;
+	uint64			ReferencedBytes = 0;
+};
+
 /** Holds information about the install cache usage */
 struct FOnDemandInstallCacheUsage
 {
@@ -415,6 +424,9 @@ struct FOnDemandInstallCacheUsage
 	uint64 TotalSize = 0;
 	uint64 ReferencedBlockSize = 0;
 	uint64 FragmentedChunksSize = 0;
+
+	// Only populated if DumpHandlesToResults is specified
+	TArray<FOnDemandInstallHandleCacheUsage> ReferencedBytesByHandle;
 
 	UE_API friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage);
 };

@@ -1782,41 +1782,62 @@ void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallReques
 
 FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const
 {
-	if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog))
-	{
-		TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>> RefsByHandle;
-		GetReferencedContentByHandle(RefsByHandle);
-
-		for (const TPair<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& Kv : RefsByHandle)
-		{
-			const FOnDemandWeakContentHandle& WeakHandle = Kv.Key;
-			const TArray<FOnDemandContainerChunkEntryReferences>& ContainerReferences = Kv.Value;
-
-			uint64 ReferencedBytesByHandle = 0;
-			for (const FOnDemandContainerChunkEntryReferences& Refs : ContainerReferences)
-			{
-				for (int32 EntryIndex = 0; const FOnDemandChunkEntry & ChunkEntry : Refs.Container->ChunkEntries)
-				{
-					if (Refs.Indices[EntryIndex])
-					{
-						ReferencedBytesByHandle += ChunkEntry.EncodedSize;
-					}
-					EntryIndex++;
-				}
-			}
-
-			if (ReferencedBytesByHandle > 0)
-			{
-				UE_LOG(LogIoStoreOnDemand, Log, TEXT("HandleId=0x%llX, DebugName='%s', ReferencedBytes=%.2lf KiB"),
-					WeakHandle.HandleId, *WeakHandle.DebugName, double(ReferencedBytesByHandle) / 1024.0);
-			}
-		}
-	}
-
 	FOnDemandCacheUsage CacheUsage;
+
 	if (InstallCache.IsValid())
 	{
 		CacheUsage.InstallCache = InstallCache->GetCacheUsage();
+
+		if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog | EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
+		{
+			TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>> RefsByHandle;
+			GetReferencedContentByHandle(RefsByHandle);
+
+			if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
+			{
+				CacheUsage.InstallCache.ReferencedBytesByHandle.Reserve(RefsByHandle.Num());
+			}
+
+			for (const TPair<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& Kv : RefsByHandle)
+			{
+				const FOnDemandWeakContentHandle& WeakHandle = Kv.Key;
+				const TArray<FOnDemandContainerChunkEntryReferences>& ContainerReferences = Kv.Value;
+
+				uint64 ReferencedBytesByHandle = 0;
+				for (const FOnDemandContainerChunkEntryReferences& Refs : ContainerReferences)
+				{
+					for (int32 EntryIndex = 0; const FOnDemandChunkEntry & ChunkEntry : Refs.Container->ChunkEntries)
+					{
+						if (Refs.Indices[EntryIndex])
+						{
+							ReferencedBytesByHandle += ChunkEntry.EncodedSize;
+						}
+						EntryIndex++;
+					}
+				}
+
+				if (ReferencedBytesByHandle > 0)
+				{
+					if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog))
+					{
+						UE_LOG(LogIoStoreOnDemand, Log, TEXT("HandleId=0x%llX, DebugName='%s', ReferencedBytes=%.2lf KiB"),
+							WeakHandle.HandleId, *WeakHandle.DebugName, double(ReferencedBytesByHandle) / 1024.0);
+					}
+
+					if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
+					{
+						CacheUsage.InstallCache.ReferencedBytesByHandle.Add(
+							FOnDemandInstallHandleCacheUsage
+							{
+								.HandleId = WeakHandle.HandleId,
+								.DebugName = WeakHandle.DebugName,
+								.ReferencedBytes = ReferencedBytesByHandle
+							}
+						);
+					}
+				}
+			}
+		}
 	}
 
 	if (StreamingBackend.IsValid())
