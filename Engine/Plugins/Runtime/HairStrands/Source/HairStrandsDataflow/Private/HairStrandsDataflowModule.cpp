@@ -9,7 +9,7 @@
 #include "GroomAssetTerminalNode.h"
 #include "GetGuidesAttributesNodes.h"
 #include "ResampleGuidesPointsNode.h"
-#include "BuildGuidesSkinningNode.h"
+#include "BuildGroomSkinningNodes.h"
 #include "GenerateGuidesCurvesNode.h"
 #include "SmoothGuidesCurvesNode.h"
 #include "GroomDataflowRendering.h"
@@ -58,6 +58,8 @@ void FHairStrandsDataflowModule::StartupModule()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSmoothGuidesCurvesDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAttachGuidesRootsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBuildGuidesLODsDataflowNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUnpackSkinWeightsDataflowNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPackSkinWeightsDataflowNode);
 	
 	UE::Groom::RegisterRenderingCallbacks();
 	
