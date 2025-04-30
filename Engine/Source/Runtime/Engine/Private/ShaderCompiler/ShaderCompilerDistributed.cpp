@@ -7,6 +7,7 @@
 #include "Misc/StringBuilder.h"
 #include "ShaderCompiler.h"
 #include "ShaderCompilerJobTypes.h"
+#include "ShaderCompileWorkerUtil.h"
 
 namespace DistributedShaderCompilerVariables
 {
@@ -185,7 +186,7 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	// Serialize the jobs to the input file
 	GShaderCompilerStats->RegisterJobBatch(JobsToSerialize.Num(), FShaderCompilerStats::EExecutionType::Distributed);
 	FArchive* InputFileAr = IFileManager::Get().CreateFileWriter(*InputFilePath, FILEWRITE_EvenIfReadOnly | FILEWRITE_NoFail);
-	FShaderCompileUtilities::DoWriteTasks(JobsToSerialize, *InputFileAr, &CachedController, CachedController.RequiresRelativePaths());
+	FShaderCompileWorkerUtil::WriteTasks(JobsToSerialize, *InputFileAr);
 	delete InputFileAr;
 
 	// Kick off the job
@@ -498,7 +499,11 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 				{
 					bOutputFileReadFailed = false;
 					FShaderCompileWorkerDiagnostics WorkerDiagnostics;
-					if (FShaderCompileUtilities::DoReadTaskResults(Task->ShaderJobs, *OutputFileAr, GShaderCompilerDumpWorkerDiagnostics ? &WorkerDiagnostics : nullptr) == FSCWErrorCode::Success)
+					if (FShaderCompileWorkerUtil::ReadTasks(
+						Task->ShaderJobs, 
+						*OutputFileAr, 
+						GShaderCompilerDumpWorkerDiagnostics ? &WorkerDiagnostics : nullptr, 
+						FShaderCompileWorkerUtil::EReadTasksFlags::WillRetry) == FSCWErrorCode::Success)
 					{
 						bCompileJobsSucceeded = true;
 

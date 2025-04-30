@@ -37,6 +37,7 @@
 #include "ShaderCompilerCore.h"
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderCompilerJobTypes.h"
+#include "ShaderCompileWorkerUtil.h"
 #include "ShaderDiagnostics.h"
 #include "Stats/StatsMisc.h"
 #include "String/Find.h"

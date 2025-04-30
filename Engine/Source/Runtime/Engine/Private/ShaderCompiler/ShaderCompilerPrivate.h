@@ -24,8 +24,6 @@ extern const ITargetPlatform* GGlobalShaderTargetPlatform[SP_NumPlatforms];
 extern FGlobalShaderMap* GGlobalShaderMap_DeferredDeleteCopy[SP_NumPlatforms];
 
 bool AreShaderErrorsFatal();
-void DumpWorkerInputs(TConstArrayView<FShaderCommonCompileJobPtr> QueuedJobs);
-void LogQueuedCompileJobs(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, int32 NumProcessedJobs);
 FString GetGlobalShaderMapKeyString(const FGlobalShaderMapId& ShaderMapId, EShaderPlatform Platform, TArray<FShaderTypeDependency> const& Dependencies);
 
 UE::DerivedData::FCacheKey GetGlobalShaderMapKey(const FGlobalShaderMapId& ShaderMapId, EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, TArray<FShaderTypeDependency> const& Dependencies);

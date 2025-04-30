@@ -18,6 +18,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "ProfilingDebugging/StallDetector.h"
+#include "ShaderCompileWorkerUtil.h"
 
 
 float GShaderCompilerTooLongIOThresholdSeconds = 0.3;
@@ -569,7 +570,7 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 			check(TransferFile);
 
 			GShaderCompilerStats->RegisterJobBatch(CurrentWorkerInfo.QueuedJobs.Num(), FShaderCompilerStats::EExecutionType::Local);
-			if (!FShaderCompileUtilities::DoWriteTasks(CurrentWorkerInfo.QueuedJobs, *TransferFile))
+			if (!FShaderCompileWorkerUtil::WriteTasks(CurrentWorkerInfo.QueuedJobs, *TransferFile))
 			{
 				uint64 TotalDiskSpace = 0;
 				uint64 FreeDiskSpace = 0;
@@ -684,7 +685,7 @@ bool FShaderCompileThreadRunnable::LaunchWorkersIfNeeded()
 					else
 					{
 						UE_LOG(LogShaderCompilers, Error, TEXT("ShaderCompileWorker terminated unexpectedly, return code %d! Falling back to directly compiling which will be very slow.  Thread %u."), ReturnCode, WorkerIndex);
-						LogQueuedCompileJobs(CurrentWorkerInfo.QueuedJobs, -1);
+						FShaderCompileWorkerUtil::LogQueuedCompileJobs(CurrentWorkerInfo.QueuedJobs, -1);
 
 						bAbandonWorkers = true;
 						break;
@@ -767,7 +768,7 @@ int32 FShaderCompileThreadRunnable::ReadAvailableResults()
 					check(!CurrentWorkerInfo.bComplete);
 					FShaderCompileWorkerDiagnostics WorkerDiagnostics;
 
-					FShaderCompileUtilities::DoReadTaskResults(CurrentWorkerInfo.QueuedJobs, *OutputFile, GShaderCompilerDumpWorkerDiagnostics ? &WorkerDiagnostics : nullptr);
+					FShaderCompileWorkerUtil::ReadTasks(CurrentWorkerInfo.QueuedJobs, *OutputFile, GShaderCompilerDumpWorkerDiagnostics ? &WorkerDiagnostics : nullptr);
 
 					if (GShaderCompilerDumpWorkerDiagnostics)
 					{
@@ -835,7 +836,7 @@ void FShaderCompileThreadRunnable::CompileDirectlyThroughDll()
 
 		if (CurrentWorkerInfo.QueuedJobs.Num() > 0)
 		{
-			DumpWorkerInputs(CurrentWorkerInfo.QueuedJobs);
+			FShaderCompileWorkerUtil::DumpDebugCompileInput(CurrentWorkerInfo.QueuedJobs);
 
 			for (int32 JobIndex = 0; JobIndex < CurrentWorkerInfo.QueuedJobs.Num(); JobIndex++)
 			{
@@ -883,7 +884,7 @@ void FShaderCompileThreadRunnable::PrintWorkerMemoryUsageWithLockTaken()
 			TotalMemoryStats.UsedVirtual += MemoryStats.PeakUsedVirtual;
 			TotalMemoryStats.PeakUsedVirtual += MemoryStats.PeakUsedVirtual;
 		}
-		LogQueuedCompileJobs(WorkerInfo->QueuedJobs, -1);
+		FShaderCompileWorkerUtil::LogQueuedCompileJobs(WorkerInfo->QueuedJobs, -1);
 	}
 
 	if (NumValidWorkers > 0)

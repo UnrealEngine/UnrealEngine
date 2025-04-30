@@ -19,6 +19,7 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "ShaderCompilerCommon.h"
+#include "ShaderCompileWorkerUtil.h"
 #include "Serialization/MemoryReader.h"
 #include "SocketSubsystem.h"
 

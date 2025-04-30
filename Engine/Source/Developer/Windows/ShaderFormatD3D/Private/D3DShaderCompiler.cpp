@@ -9,6 +9,7 @@
 #include "ShaderFormatD3D.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderCompilerDefinitions.h"
+#include "ShaderCompileWorkerUtil.h"
 #include "ShaderMinifier.h"
 #include "ShaderParameterParser.h"
 #include "ShaderPreprocessTypes.h"
