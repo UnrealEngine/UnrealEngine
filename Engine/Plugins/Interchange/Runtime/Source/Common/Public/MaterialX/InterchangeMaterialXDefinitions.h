@@ -221,6 +221,7 @@ namespace UE
 		namespace Inputs
 		{
 			static constexpr const TCHAR* A = TEXT("A");
+			static constexpr const TCHAR* AbsoluteWorldPosition = TEXT("Absolute World Position");
 			static constexpr const TCHAR* AEqualsB = TEXT("AEqualsB");
 			static constexpr const TCHAR* AGreaterThanB = TEXT("AGreaterThanB");
 			static constexpr const TCHAR* Alpha = TEXT("Alpha");
