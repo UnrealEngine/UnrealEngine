@@ -24,7 +24,6 @@ public:
 private:
 	UInterchangeUsdTranslatorSettings* CurrentOptions;
 
-	TSharedPtr<SComboBox<TSharedPtr<FString>>> RenderContextComboBox;
 	TArray<TSharedPtr<FString>> RenderContextComboBoxItems;
 
 	TArray<TSharedPtr<FString>> MaterialPurposeComboBoxItems;
