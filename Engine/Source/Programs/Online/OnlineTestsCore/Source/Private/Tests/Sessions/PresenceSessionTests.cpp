@@ -15,8 +15,6 @@
 
 SESSIONS_TEST_CASE("If I call IsPresenceSession with an invalid account id, I get an error", EG_SESSIONS_PRESENCESESSION_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	GetPipeline()
 		.EmplaceLambda([](const IOnlineServicesPtr& OnlineSubsystem)
 			{
@@ -55,8 +53,6 @@ SESSIONS_TEST_CASE("If I call IsPresenceSession with an invalid session id, I ge
 SESSIONS_TEST_CASE("If I call IsPresenceSession with an unregistered account id, I get an error", EG_SESSIONS_PRESENCESESSION_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	int32 TestAccountIndex = 7;
 	FAccountId AccountId;

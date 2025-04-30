@@ -135,7 +135,6 @@ SESSIONS_TEST_CASE("If I call FindSessions with an empty search filter key, I ge
 
 SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for that user, I get an error", EG_SESSIONS_FINDSESSIONS_TAG)
 {
-	DestroyCurrentServiceModule();
 	ReturnAccounts();
 
 	int32 TestAccountIndex = 7;
@@ -213,8 +212,6 @@ SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for
 
 SESSIONS_TEST_CASE("If I call FindSessions with valid information, I can get an empty list if no sessions are found", EG_SESSIONS_FINDSESSIONS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	FFindSessions::Params OpFirstParams;
@@ -235,7 +232,6 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I can get an 
 
 SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will still not find sessions which JoinPolicy is not public", EG_SESSIONS_FINDSESSIONS_TAG)
 {
-	DestroyCurrentServiceModule();
 	ReturnAccounts();
 	
 	FAccountId FirstAccountId, SecondAccountId;
@@ -288,8 +284,6 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will still 
 SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will get a list of ids for all the valid sessions", EG_SESSIONS_FINDSESSIONSEOS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -369,8 +363,6 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Bool", EG
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
-	DestroyCurrentServiceModule();
-
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpFirstCreateParams;
@@ -442,8 +434,6 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Bool", EG
 SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Int", EG_SESSIONS_FINDSESSIONSEOS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -548,8 +538,6 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Int", EG_
 SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Double", EG_SESSIONS_FINDSESSIONSEOS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -686,8 +674,6 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter String", 
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	FAccountId FirstAccountId, SecondAccountId;
 

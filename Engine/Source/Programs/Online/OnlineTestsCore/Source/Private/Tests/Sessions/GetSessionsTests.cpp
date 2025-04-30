@@ -32,7 +32,6 @@ SESSIONS_TEST_CASE("If I call GetAllSessions with an invalid account id, I get a
 
 SESSIONS_TEST_CASE("If I call GetAllSessions before creating or joining any sessions, I get a successful result which is an empty array", EG_SESSIONS_GETSESSIONS_TAG)
 {
-	DestroyCurrentServiceModule();
 	ReturnAccounts();
 
 	FAccountId AccountId;
@@ -98,8 +97,6 @@ SESSIONS_TEST_CASE("If I call GetAllSessions with valid conditions, I get a vali
 
 SESSIONS_TEST_CASE("If I call GetSessionByName with an empty session name, I get an error", EG_SESSIONS_GETSESSIONS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	GetLoginPipeline({ AccountId })
@@ -140,8 +137,6 @@ SESSIONS_TEST_CASE("If I call GetSessionByName with valid information, it return
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
 
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -181,8 +176,6 @@ SESSIONS_TEST_CASE("If I call GetSessionByName with valid information, it return
 
 SESSIONS_TEST_CASE("If I call GetSessionById with an invalid session id, I get an error", EG_SESSIONS_GETSESSIONS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	GetLoginPipeline({ AccountId })
@@ -203,8 +196,6 @@ SESSIONS_TEST_CASE("If I call GetSessionById with an invalid session id, I get a
 SESSIONS_TEST_CASE("If I call GetSessionById with a valid but unregistered session id, I get an error", EG_SESSIONS_GETSESSIONS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	FAccountId AccountId;
 
@@ -338,8 +329,6 @@ SESSIONS_TEST_CASE("If I call GetPresenceSession with an unregistered id, I get 
 
 SESSIONS_TEST_CASE("If I call GetPresenceSession with a valid id, I get a valid reference to the session", EG_SESSIONS_GETSESSIONS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -423,8 +412,6 @@ SESSIONS_TEST_CASE("If I call GetSessionInviteById with an invalid session invit
 
 SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid account id, but without an existing invite, I get an error", EG_SESSIONS_GETSESSIONSEOS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -481,8 +468,6 @@ SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid account id, but 
 SESSIONS_TEST_CASE("If I call GetSessionInviteById with valid invite id, but without invite, I get an error", EG_SESSIONS_GETSESSIONSEOS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
@@ -546,8 +531,6 @@ SESSIONS_TEST_CASE("If I call GetSessionInviteById with valid invite id, but wit
 
 SESSIONS_TEST_CASE("If I call GetSessionInviteById with a valid data, I get a valid reference to the session invite", EG_SESSIONS_GETSESSIONSEOS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 

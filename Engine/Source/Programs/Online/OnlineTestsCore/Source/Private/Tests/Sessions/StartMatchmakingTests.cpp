@@ -139,8 +139,6 @@ SESSIONS_TEST_CASE("If I call StartMatchmaking with session override id less tha
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
 
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	FStartMatchmaking::Params OpFirstStartMatchmakingParams;
@@ -175,8 +173,6 @@ SESSIONS_TEST_CASE("If I call StartMatchmaking with session override id less tha
 
 SESSIONS_TEST_CASE("If I call StartMatchmaking with name already in use, I get an error", EG_SESSIONS_STARTMATCHMAKING_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId AccountId;
 

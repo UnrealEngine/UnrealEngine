@@ -11,8 +11,6 @@
 
 LEADERBOARDS_TEST_CASE("ReadEntriesForUsers succeed", "[MultiAccount]")
 {
-	DestroyCurrentServiceModule();
-
 	TArray<UE::Online::FLeaderboardEntry> LeaderboardEntries;
 	FAccountId AccountIdA, AccountIdB;
 	TArray< FAccountId*> AccountIds = { &AccountIdA, &AccountIdB };

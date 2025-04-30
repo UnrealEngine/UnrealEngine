@@ -55,8 +55,6 @@ SESSIONS_TEST_CASE("If I call JoinSession with an empty session name, I get an e
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId AccountId;
 
@@ -105,8 +103,6 @@ SESSIONS_TEST_CASE("If I call JoinSession with an empty session name, I get an e
 SESSIONS_TEST_CASE("If I call JoinSession with an name already in use, I get an error", EG_SESSIONS_JOINSESSIONSEOS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
@@ -227,8 +223,6 @@ SESSIONS_TEST_CASE("If I call JoinSession with a valid but unregistered session 
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogOnlineServices, ELogVerbosity::NoLogging);
 
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -318,8 +312,6 @@ SESSIONS_TEST_CASE("If I call JoinSession with a valid but unregistered session 
 
 SESSIONS_TEST_CASE("If I call JoinSession for a session I'm already registered in, I get an error", EG_SESSIONS_JOINSESSIONSEOS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -395,8 +387,6 @@ SESSIONS_TEST_CASE("If I call JoinSession for a session I'm already registered i
 
 SESSIONS_TEST_CASE("If I call JoinSession for a session that is not joinable, I get an error", EG_SESSIONS_JOINSESSIONSEOS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -466,8 +456,6 @@ SESSIONS_TEST_CASE("If I call JoinSession for a session that is not joinable, I 
 
 SESSIONS_TEST_CASE("If I call JoinSession with presence enabled when there is already a presence session, I get an error", EG_SESSIONS_JOINSESSIONS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -516,8 +504,6 @@ SESSIONS_TEST_CASE("If I call JoinSession with presence enabled when there is al
 
 SESSIONS_TEST_CASE("If I call JoinSession with valid information, the operation completes successfully", EG_SESSIONS_JOINSESSIONSEOS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId FirstAccountId, SecondAccountId;
 
 	FCreateSession::Params OpCreateParams;

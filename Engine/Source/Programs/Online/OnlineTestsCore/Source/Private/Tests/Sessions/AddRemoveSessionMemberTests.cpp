@@ -64,8 +64,6 @@ SESSIONS_TEST_CASE("If I call AddSessionMember with an unregistered session name
 
 SESSIONS_TEST_CASE("If I call AddSessionMember with valid data, the operation completes successfully", EG_SESSIONS_ADDREMOVESESSIONMEMBER_TAG)
 {
-	DestroyCurrentServiceModule();
-	
 	FAccountId AccountId;
 
 	FCreateSession::Params OpCreateParams;
@@ -155,8 +153,6 @@ SESSIONS_TEST_CASE("If I call RemoveSessionMember with an unregistered session n
 
 SESSIONS_TEST_CASE("If I call RemoveSessionMember with valid data, the operation completes successfully", EG_SESSIONS_ADDREMOVESESSIONMEMBER_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId AccountId;
 

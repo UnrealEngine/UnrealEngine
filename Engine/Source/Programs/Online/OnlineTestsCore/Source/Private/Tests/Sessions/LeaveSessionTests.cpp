@@ -63,8 +63,6 @@ SESSIONS_TEST_CASE("If I call LeaveSession with an unregistered session name, I 
 
 SESSIONS_TEST_CASE("If I call LeaveSession with valid data, the operation completes successfully", SESSIONS_LEAVESESSION_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId AccountId;
 

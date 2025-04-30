@@ -28,8 +28,6 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement Definition (Invalid User)", EG_ACHIEVEME
 
 ACHIEVEMENTS_TEST_CASE("Get Achievement Definition (Invalid State)", EG_ACHIEVEMENTS_GETACHIEVEMENTDEFINITION_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	FTestPipeline& LoginPipeline = GetLoginPipeline({ AccountId });
@@ -75,8 +73,6 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement Definition (Not Found)", EG_ACHIEVEMENTS
 
 ACHIEVEMENTS_TEST_CASE("Get Achievement Definitions (Success)", EG_ACHIEVEMENTS_GETACHIEVEMENTDEFINITION_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 	TArray<FString> AchievementIds;
 

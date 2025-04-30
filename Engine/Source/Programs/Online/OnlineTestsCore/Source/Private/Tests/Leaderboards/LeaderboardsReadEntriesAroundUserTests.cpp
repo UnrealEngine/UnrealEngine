@@ -11,8 +11,6 @@
 
 LEADERBOARDS_TEST_CASE("Verify that ReadEntriesAroundUser succeeds and returns entries for the given board", "[MultiAccount]")
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountIdA, AccountIdB;
 	TArray< FAccountId*> AccountIds = { &AccountIdA, &AccountIdB };
 	TArray<UE::Online::FLeaderboardEntry> LeaderboardEntries;
@@ -97,8 +95,6 @@ LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundUser returns a number of entries
 
 LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundUser returns expected valid entries if the given Limit exceeds the number of existing entries before the center entry", "[MultiAccount]")
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId LocalUser, AccountId;
 	TArray< FAccountId*> AccountIds = { &AccountId, &LocalUser };
 	int32 offset = -1;
@@ -114,8 +110,6 @@ LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundUser returns expected valid entr
 
 LEADERBOARDS_TEST_CASE("Verify ReadEntriesAroundUser returns expected valid entries if the given Limit exceeds the number of existing entries after the center entry", "[MultiAccount]")
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId LocalUser, AccountId;
 	TArray< FAccountId*> AccountIds = { &AccountId, &LocalUser };
 	int32 offset = 0;

@@ -120,8 +120,6 @@ USER_FILE_TEST_CASE("GetEnumeratedFiles Tests - Invalid State", USER_FILE_GETENU
 	FScopeDisableWarningsInLog ScopeLogSDK{ &LogEOSSDK };
 	FScopeDisableWarningsInLog ScopeLogOnlineSDK{ &LogOnlineServices };
 
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 	FTestPipeline& Pipe = GetLoginPipeline({ AccountId });
 

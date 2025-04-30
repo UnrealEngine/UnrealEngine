@@ -90,8 +90,6 @@ TITLE_FILE_TEST_CASE("GetEnumeratedFiles - Invalid user", TITLE_FILE_GET_ENUMERA
 
 TITLE_FILE_TEST_CASE("GetEnumeratedFiles - Invalid state", TITLE_FILE_GET_ENUMERATED_SKIP_EOS_PLATFORM_FAULT_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 	FTestPipeline& Pipe = GetLoginPipeline({ AccountId });
 
@@ -147,8 +145,6 @@ TITLE_FILE_TEST_CASE("ReadFile - Invalid User", TITLE_FILE_READ_TAG)
 
 TITLE_FILE_TEST_CASE("ReadFile - Empty filename", TITLE_FILE_READ_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 	FTestPipeline& Pipe = GetLoginPipeline({ AccountId });
 

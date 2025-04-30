@@ -309,7 +309,6 @@ ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 
 ASYNCOP_TEST_CASE("Verify that the cache error setting works)", ASYNCOP_SKIP_EOS_PLATFORM_FAULT_TAG)
 {
-	DestroyCurrentServiceModule();
 	FTestPipeline& TestPipeline = GetPipeline();
 	TArray<FString> DontCacheErrorHeirarchy = { TEXT("OnlineTests.TestDontCacheError") };
 	// Uses the following operation configuration in OnlineTests' DefaultEngine.ini

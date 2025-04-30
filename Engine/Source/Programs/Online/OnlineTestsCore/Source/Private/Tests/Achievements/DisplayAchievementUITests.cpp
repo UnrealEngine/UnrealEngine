@@ -29,8 +29,6 @@ ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Invalid User)", EG_ACHIEVEMENTS_
 
 ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Invalid State)",  EG_ACHIEVEMENTS_DISPLAYACHIEVEMENTUI_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 	FQueryAchievementDefinitionsHelper::FHelperParams QueryDefinitionsHelperParams;
 

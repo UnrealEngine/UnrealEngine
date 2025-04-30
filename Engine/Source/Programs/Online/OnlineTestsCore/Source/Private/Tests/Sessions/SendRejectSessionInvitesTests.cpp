@@ -15,8 +15,6 @@
 
 SESSIONS_TEST_CASE("If I call SendSessionInvite with an invalid account id, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FSendSessionInvite::Params OpSendInviteParams;
 	FSendSessionInviteHelper::FHelperParams SendSessionInviteHelperParams;
 	SendSessionInviteHelperParams.OpParams = &OpSendInviteParams;
@@ -73,8 +71,6 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with a valid session name but un
 
 SESSIONS_TEST_CASE("If I call SendSessionInvite with an empty target users, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_MULTIACCOUNT_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -114,8 +110,6 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with an empty target users, I ge
 
 SESSIONS_TEST_CASE("If I call SendSessionInvite with an invalid target users, I get an error", EG_SESSIONS_SENDREJECTSESSIONINVITE_MULTIACCOUNT_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 		
@@ -156,8 +150,6 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with an invalid target users, I 
 
 SESSIONS_TEST_CASE("If I call SendSessionInvite with valid data, the operation completes successfully", EG_SESSIONS_SENDREJECTSESSIONINVITEEOS_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;
 
@@ -251,8 +243,6 @@ SESSIONS_TEST_CASE("If I call RejectSessionInvite with an invalid session invite
 SESSIONS_TEST_CASE("If I call RejectSessionInvite with valid data, the operation completes successfully", EG_SESSIONS_SENDREJECTSESSIONINVITEEOS_TAG)
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogEOSSDK, ELogVerbosity::NoLogging);
-
-	DestroyCurrentServiceModule();
 
 	int32 TestAccountIndex = 7;
 	FAccountId FirstAccountId, SecondAccountId;

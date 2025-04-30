@@ -27,8 +27,6 @@ ACHIEVEMENTS_TEST_CASE("Query Achievement States (Invalid User)", EG_ACHIEVEMENT
 
 ACHIEVEMENTS_TEST_CASE("Query Achievement States (Invalid State)", EG_ACHIEVEMENTS_QUERYACHIEVEMENTSTATES_TAG)
 {
-	DestroyCurrentServiceModule();
-
 	FAccountId AccountId;
 
 	FTestPipeline& LoginPipeline = GetLoginPipeline({ AccountId });
