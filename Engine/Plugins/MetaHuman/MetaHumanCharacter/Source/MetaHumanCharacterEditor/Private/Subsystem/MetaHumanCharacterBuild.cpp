@@ -27,6 +27,7 @@
 #include "Engine/AssetManager.h"
 #include "PackageTools.h"
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "Framework/Application/SlateApplication.h"
@@ -480,10 +481,16 @@ namespace UE::MetaHuman::Build
 				{
 					PendingRefs.Add(Obj);
 
+					UObject* Outermost = Obj->GetOutermostObject();
+
 					// Track only the outers
-					if (Obj->GetOutermostObject())
+					//
+					// BPGCs are explicitly excluded, because only the corresponding blueprints 
+					// should be moved, duplicated, etc. The blueprints will handle updating their
+					// generated classes themselves.
+					if (Outermost && !Outermost->IsA<UBlueprintGeneratedClass>())
 					{
-						OutDependencies.Add(Obj->GetOutermostObject());
+						OutDependencies.Add(Outermost);
 					}
 				}
 			}
@@ -517,6 +524,8 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 	FScopedSlowTask DuplicatingDependenciesSlowTask{ InDependencies.Num() * 2.0f, LOCTEXT("DuplicatingDependenciesTask", "Duplicating Dependencies") };
 	DuplicatingDependenciesSlowTask.MakeDialog();
 
+	TArray<TStrongObjectPtr<UObject>> NewAssets;
+
 	// Perform the duplication of each collected dependency
 	for (UObject* DependencyAsset : InDependencies)
 	{
@@ -540,6 +549,7 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 		// Duplicate the dependency to the target package so it becomes its new principal asset
 		UObject* DuplicatedDependency = DuplicateObject(DependencyAsset, TargetPackage, NAME_None);
+		NewAssets.Add(TStrongObjectPtr<UObject>(DuplicatedDependency));
 
 		FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(DuplicatedDependency);
 
@@ -786,6 +796,9 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		// Copy dependencies from the plugin assets
 		if (!InParams.CommonFolderPath.IsEmpty())
 		{
+			// Protect the objects in these TSets from being deleted in case a GC is triggered while copying
+			FGCScopeGuard GCGuard;
+
 			TSet<UObject*> AllAssetDependencies;
 			CollectDependencies(GeneratedBlueprint, AllAssetDependencies);
 
