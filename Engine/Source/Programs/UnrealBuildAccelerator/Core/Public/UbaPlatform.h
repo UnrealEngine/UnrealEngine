@@ -68,7 +68,7 @@ namespace uba
 	#define	sizeof_array(array) int(sizeof(array)/sizeof(array[0]))
 	#endif
 
-	#if UBA_DEBUG
+	#if 1//UBA_DEBUG
 	#define UBA_ASSERT(x) do { if (x) break; uba::UbaAssert(TC(""), __FILE__, __LINE__, #x, true, 543221, nullptr, 0); } while(false)
 	#define UBA_ASSERTF(x, fmt, ...) do { UBA_FMT_CHECK(fmt, ##__VA_ARGS__); if (x) break; uba::StringBuffer<> _buf; _buf.Appendf(fmt, ##__VA_ARGS__); uba::UbaAssert(_buf.data, __FILE__, __LINE__, #x, true, 543221, nullptr, 0); } while(false)
 	#define UBA_ASSERT_MESSAGEBOX 0
@@ -135,6 +135,7 @@ namespace uba
 	inline LARGE_INTEGER ToLargeInteger(u64 v) { LARGE_INTEGER li; li.QuadPart = (LONGLONG)v; return li; }
 	inline LARGE_INTEGER ToLargeInteger(u32 high, u32 low) { LARGE_INTEGER li; li.HighPart = (LONG)high; li.LowPart = low; return li; }
 	inline bool IsDirectory(u32 attributes) { return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0; }
+	inline bool IsUncPath(const tchar* path) { return path[0] == '\\' && path[1] == '\\'; }
 	#define TStrlen(s) u32(wcslen(s))
 	#define TStrchr(a, b) wcschr(a, b)
 	#define TStrrchr(a, b) wcsrchr(a, b)
@@ -177,6 +178,7 @@ namespace uba
 	inline u64 FromTimeSpec(const timespec& ts) { return u64(ts.tv_sec) * 10'000'000ull + u64(ts.tv_nsec/100); }
 	inline timespec ToTimeSpec(u64 time) { timespec ts; ts.tv_sec = time / 10'000'000ull; ts.tv_nsec = (time - (u64(ts.tv_sec) * 10'000'000ull)) * 100; return ts; }
 	inline bool IsDirectory(u32 attributes) { return S_ISDIR(attributes); }
+	inline bool IsUncPath(const tchar* path) { return false; }
 	#if PLATFORM_LINUX
 	inline constexpr bool CaseInsensitiveFs = false;
 	#define st_mtimespec st_mtim

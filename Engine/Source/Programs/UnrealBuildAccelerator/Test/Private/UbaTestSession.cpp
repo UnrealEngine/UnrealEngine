@@ -505,7 +505,7 @@ namespace uba
 				processInfo.application = GetSystemApplication();
 				processInfo.workingDir = workingDir;
 				processInfo.arguments = GetSystemArguments();
-				//processInfo.logFile = "/home/honk/LogFile.log";
+				//processInfo.logFile = TC("e:\\temp\\ttt\\LogFile.log");
 				Vector<ProcessHandle> processes;
 
 				for (u32 i=0; i!=50; ++i)
@@ -517,7 +517,7 @@ namespace uba
 						return logger.Error(TC("UbaTestApp did not exit in 10 seconds"));
 					u32 exitCode = process.GetExitCode();
 					if (exitCode != 0)
-						return false;
+						return logger.Error(TC("UbaTestApp exited with code %u"), exitCode);
 				}
 
 				return true;

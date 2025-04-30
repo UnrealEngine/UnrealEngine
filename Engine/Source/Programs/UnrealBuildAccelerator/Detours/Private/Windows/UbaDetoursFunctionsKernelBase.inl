@@ -1031,19 +1031,8 @@ DWORD Detoured_GetFileType(HANDLE hFile)
 
 BOOL Shared_GetFileAttributesExW(const tchar* caller, LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation, LPCWSTR originalName)
 {
-	const wchar_t* fixedFileName = lpFileName;
-	if (StartsWith(fixedFileName, L"\\\\?\\"))
-		fixedFileName += 4;
-
-	if (!CanDetour(fixedFileName))
-	{
-		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%s) (%s)", caller, originalName);
-		TimerScope ts(g_kernelStats.getFileInfo);
-		return True_GetFileAttributesExW(lpFileName, fInfoLevelId, lpFileInformation);
-	}
-
 	FileAttributes attr;
-	const wchar_t* realName = Shared_GetFileAttributes(attr, fixedFileName);
+	const wchar_t* realName = Shared_GetFileAttributes(attr, lpFileName);
 
 	if (!attr.useCache)
 	{
@@ -1063,7 +1052,7 @@ BOOL Shared_GetFileAttributesExW(const tchar* caller, LPCWSTR lpFileName, GET_FI
 BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation)
 {
 	DETOURED_CALL(GetFileAttributesExW);
-	if (t_disallowDetour != 0 || !lpFileName || wcschr(lpFileName, ',') != nullptr || Contains(lpFileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
+	if (!CanDetour(lpFileName) || Contains(lpFileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
 	{
 		//UBA_ASSERTF(!g_runningRemote, TC("GetFileAttributesExW can't handle this path when running remote: %s"), lpFileName);
 		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", lpFileName);
@@ -1087,7 +1076,7 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 {
 	DETOURED_CALL(GetFileAttributesW);
-	if (t_disallowDetour != 0 || Equals(lpFileName, L"nul"))
+	if (!CanDetour(lpFileName))
 	{
 		TimerScope ts(g_kernelStats.getFileInfo);
 		DWORD res = True_GetFileAttributesW(lpFileName);
@@ -1508,6 +1497,12 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 	DETOURED_CALL(DeleteFileW);
 	LPCWSTR original = lpFileName;
 
+	if (!CanDetour(lpFileName))
+	{
+		DEBUG_LOG_TRUE(L"DeleteFileW", L"(%ls)", original);
+		return True_DeleteFileW(original);
+	}
+
 	StringBuffer<> fixedName;
 	FixPath(fixedName, lpFileName);
 
@@ -1515,12 +1510,6 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 
 	StringBuffer<> fixedNameLower(fixedName);
 	fixedNameLower.MakeLower();
-
-	if (!CanDetour(fixedNameLower.data))
-	{
-		DEBUG_LOG_TRUE(L"DeleteFileW", L"(%ls)", original);
-		return True_DeleteFileW(original);
-	}
 
 	if (KeepInMemory(fixedNameLower, true))
 	{

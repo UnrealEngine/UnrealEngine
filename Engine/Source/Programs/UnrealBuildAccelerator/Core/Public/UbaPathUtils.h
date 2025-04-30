@@ -69,6 +69,36 @@ namespace uba
 			read = fullName;
 		}
 
+		if (read[0] == '\\')
+		{
+			if (read[1] == '\\')
+			{
+				if (read[2] == '?' && read[3] == '\\')
+					read += 4;
+				else if (read[2] == '.' && read[3] == '\\')
+				{
+					if (read[5] != ':') // Non volume path.. keep prefix
+					{
+						UBA_ASSERT(false);
+						*write++ = '\\';
+						*write++ = '\\';
+						*write++ = '.';
+						*write++ = '\\';
+					}
+					read += 4;
+				}
+			}
+			else if (read[1] == '?' && read[2] == '?' && read[3] == '\\')
+			{
+				read += 4;
+				if (read[0] == 'U' && read[1] == 'N' && read[2] == 'C')
+				{
+					*write++ = '\\';
+					read += 3;
+				}
+			}
+		}
+
 		while (tchar c = *read++)
 		{
 			if (c == '/')
@@ -82,12 +112,6 @@ namespace uba
 				hasDotDot = true;
 			if (c == '\\')
 			{
-				if (lastChar == '?' && (lastLastChar == '?' || lastLastChar == '\\')) // We want to get rid of \\??\ and \\?\ .
-				{
-					write = buffer;
-					continue;
-				}
-				//hasSlash = true;
 				if (lastChar == '.')
 					hasDotBeforeSlash = true;
 				if (lastChar == '\\' && seenNonBackslash)
@@ -119,7 +143,7 @@ namespace uba
 			buffer[workingDirCharLen - 1] = 0;
 			charLen = workingDirCharLen;
 		}
-		else if (buffer[0] == '\\' && buffer[1] == '\\') // Network path, or pipe or something
+		else if (IsUncPath(buffer)) // Network path, or pipe or something
 		{
 			startsWithDoubleBackslash = true;
 		}
@@ -140,6 +164,7 @@ namespace uba
 			charLen += workingDirCharLen;
 			UBA_ASSERTF(charLen+1 <= bufferCharCapacity, TC("%llu+1 <= %llu"), charLen, bufferCharCapacity);
 			memcpy(buffer, temp2, (charLen+1)*sizeof(tchar));
+			startsWithDoubleBackslash = IsUncPath(buffer);
 		}
 		else if (lastChar == '.' && charLen == 4) // X:.  .. this expands to X:\ unless working dir matches drive, then it becomes working dir
 		{
@@ -332,5 +357,13 @@ namespace uba
 		buffer.count += count;
 	}
 
-	inline bool IsAbsolutePath(const tchar* path) { return path ? (IsWindows ? (path[0] && path[1] == ':') : path[0] == '/') : false; }
+	inline bool IsAbsolutePath(const tchar* path)
+	{
+		if (!path)
+			return false;
+		if constexpr (IsWindows)
+			return (path[0] && path[1] == ':') || IsUncPath(path);
+		else
+			return path[0] == '/';
+	}
 }

@@ -7,7 +7,7 @@ namespace uba
 {
 	bool GlobalRules::FileCanBeCompressed(const StringView& fileName)
 	{
-		if (!IsWindows)
+		if constexpr (!IsWindows)
 			return false;
 		return fileName.EndsWith(TCV(".obj"))
 			|| fileName.EndsWith(TCV(".o"))
@@ -59,12 +59,6 @@ namespace uba
 			if (file.EndsWith(TCV(".ifc")) || file.EndsWith(TCV(".obj")) || (isSystemOrTempFile && file.Contains(TCV("_cl_")))) // There are _huge_ obj files when building with -stresstestunity
 				return 1024 * 1024 * 1024;
 			return Super::FileTypeMaxSize(file, isSystemOrTempFile);
-		}
-		virtual bool CanDetour(const tchar* file, bool isRunningRemote) const override
-		{
-			if (file[0] == '\\' && file[1] == '\\' && !Contains(file, TC("vctip_"))) // This might be too aggressive but will cover pipes etc.. might need revisit
-				return false;
-			return true;
 		}
 		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
 		{

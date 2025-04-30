@@ -436,7 +436,7 @@ NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes,
 	u32 fileNameLen = ObjectAttributes->ObjectName->Length/sizeof(tchar);(void)fileNameLen;
 	UBA_ASSERT(fileName[fileNameLen] == 0);
 
-	if (!fileName || !StartsWith(fileName, L"\\??\\") || !CanDetour(fileName + 4) || wcschr(fileName, ',') != nullptr || Contains(fileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
+	if (!CanDetour(fileName) || Contains(fileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
 	{
 		TimerScope ts(g_kernelStats.getFileInfo);
 		auto res = True_NtQueryFullAttributesFile(ObjectAttributes, Attributes);
@@ -446,7 +446,7 @@ NTSTATUS Detoured_NtQueryFullAttributesFile(POBJECT_ATTRIBUTES ObjectAttributes,
 
 
 	StringBuffer<MaxPath> fixedName;
-	FixPath(fixedName, fileName + 4);
+	FixPath(fixedName, fileName);
 	/*
 	if (fixedName.StartsWith(g_systemTemp.data))
 	{
@@ -771,19 +771,19 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		}
 		else if (createFileName)
 		{
-			if (!FixPath(fileName, createFileName))
+			if (!CanDetour(createFileName))
+				suppressCreateFileDetour = true;
+			else if (!FixPath(fileName, createFileName))
 				UBA_ASSERTF(false, L"FixPath failed for string '%ls'", createFileName);
-			if (fileName.StartsWith(L"\\\\.\\pipe"))
-				createFileName = nullptr;
 
 			// TODO: Instead of using t_createFileFileName.. should we just resolve the path from ObjectAttributes->RootDirectory?
 			ObjectAttributes->RootDirectory = nullptr;
 		}
-		else if (memcmp(buf, L"\\??\\", 8) == 0)
+		else if (bufChars >= 8 && memcmp(buf, L"\\??\\", 8) == 0)
 		{
-			if (g_isRunningWine && StartsWith(buf+4, L"pipe\\")) // This is where CreatePipe on wine ends up
+			if (!CanDetour(buf))
 				suppressCreateFileDetour = true;
-			else if (!FixPath(fileName, buf + 4))
+			else if (!FixPath(fileName, buf))
 				UBA_ASSERTF(false, L"FixPath failed for string '%ls'", buf + 4);
 		}
 		else
@@ -862,8 +862,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	const wchar_t* isWriteStr = isWrite ? L" WRITE" : L""; (void)isWriteStr;
 #endif
 
-	bool canDetour = CanDetour(fileName.data);
-
 	bool isSystemFile = fileName.StartsWith(g_systemRoot.data);
 	bool checkIfDir = false;
 	// This is here just to avoid getting a NtQueryVolumeInformationFile to get volume information 
@@ -875,7 +873,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	bool isSystemOrTempFile = isSystemFile || fileName.StartsWith(g_systemTemp.data);
 
-	if (!canDetour || isSystemFile || (isSystemOrTempFile && !keepInMemory))
+	if (isSystemFile || (isSystemOrTempFile && !keepInMemory))
 	{
 		ObjectAttributes->RootDirectory = rootDir;
 		NTSTATUS res = Local_NtCreateFile(IsCreateFunc, hFileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
@@ -1373,8 +1371,11 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		tempFileName = ToView(info.name);
 
 	StringBuffer<> temp;
-	temp.Append(L"\\??\\");
-	temp.Append(tempFileName);
+	temp.Append(TCV("\\??\\"));
+	if (IsUncPath(tempFileName.data))
+		temp.Append(TCV("UNC")).Append(StringView(tempFileName).Skip(1));
+	else
+		temp.Append(tempFileName);
 
 	UNICODE_STRING* old = ObjectAttributes->ObjectName;
 	UNICODE_STRING str;
@@ -1398,11 +1399,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, false);
 		}
 		DEBUG_LOG_TRUE(funcName, L"%ls (%ls) (%ls) -> %ls", isWriteStr, lpFileName, (fileName.data != lpFileName ? fileName.data : L""), ToString(res).data);
-		return res;
-	}
-	if (!canDetour)
-	{
-		DEBUG_LOG_TRUE(funcName, L"%ls %llu NODETOUR (%ls) -> %ls", isWriteStr, uintptr_t(*hFileHandle), tempFileName.data, ToString(res).data);
 		return res;
 	}
 

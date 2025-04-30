@@ -233,6 +233,48 @@ bool CouldBeCompressedFile(const StringView& fileName)
 	return g_filesCouldBeCompressed && g_globalRules.FileCanBeCompressed(fileName);
 }
 
+bool CanDetour(const tchar* path)
+{
+	if (t_disallowDetour || !path)
+		return false;
+
+	if (path[0] == '\\')
+	{
+		if (path[1] == '\\')
+		{
+			if (path[2] == '.' && path[3] == '\\') // \\.\ - Win32 namespace for files and devices
+			{
+				if (path[5] != ':') // Not file
+					return false;
+				path += 4;
+			}
+			else if (path[2] == '?') // \\?\ - Win32 path prefix to send through unmodified to nt layer
+			{
+				if (path[3] != '\\')
+					return false;
+				path += 4;
+			}
+			else
+			{
+				if (path[2] == '\\' || path[2] == '/' || path[2] == ':' || path[2] == '*' || path[2] == '?' || path[2] == '\"' || path[2] == '<' || path[2] == '>' || path[2] == '|')
+					return false; // Unknown
+			}
+		}
+		else if (path[1] == '?' && path[2] == '?' && path[3] == '\\')
+		{
+			if (path[4] == 'U' && path[5] == 'N' && path[6] == 'C') // All network paths ok?
+				return true;
+			if (path[5] == ':')
+				path += 4;
+			else
+				return false; // Unknown
+		}
+	}
+	if (Equals(path, TC("nul")))
+		return false;
+
+	return g_rules->CanDetour(path, g_runningRemote);
+}
 
 struct SuppressCreateFileDetourScope
 {

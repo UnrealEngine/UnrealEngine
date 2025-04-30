@@ -72,13 +72,23 @@ struct FILE_ID_BOTH_DIR_INFORMATION {
 
 namespace uba
 {
-	inline bool TraverseDir(Logger& logger, const StringView& dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
+	inline bool TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
 	{
 		StringBuffer<> str;
-		str.Append(L"\\??\\").Append(dirPath);
+		str.Append(TCV("\\??\\"));
 
-		if (dirPath.data[1] == ':' && dirPath.data[2] == 0) // if we are all the way to the root of the drive we add a slash since NtCreateFile needs that
-			str.Append(L"\\");
+		if (IsUncPath(dirPath.data))
+		{
+			if (!dirPath.Skip(2).Contains('\\'))
+				return false;
+			str.Append(TCV("UNC")).Append(dirPath.Skip(1));
+		}
+		else
+		{
+			str.Append(dirPath);
+			if (dirPath[1] == ':' && dirPath[2] == 0) // if we are all the way to the root of the drive we add a slash since NtCreateFile needs that
+				str.Append('\\');
+		}
 
 		UNICODE_STRING uniName;
 		RtlInitUnicodeString(&uniName, str.data);
@@ -194,7 +204,7 @@ namespace uba
 
 namespace uba
 {
-	inline bool TraverseDir(Logger& logger, const StringView& dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
+	inline bool TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
 	{
 		char dirPath2[1024];
 		u32 dirPathLen = dirPath.count;

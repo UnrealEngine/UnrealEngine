@@ -36,19 +36,9 @@ namespace uba
 			return false;
 		}
 
-		// Some kernel functions are not detoured and can't handle detoured handles (pipe system for example)
-		// This function can be used to prevent uba from detouring handles. Defaults to not detour pipes
+		// Control if certain files should not be detoured
 		virtual bool CanDetour(const tchar* file, bool isRunningRemote) const
 		{
-			if constexpr (IsWindows)
-			{
-				if (file[0] == '\\' && file[1] == '\\') // This might be too aggressive but will cover pipes etc.. might need revisit
-					return false;
-			}
-			else
-			{
-
-			}
 			return true;
 		}
 

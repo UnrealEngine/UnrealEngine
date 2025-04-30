@@ -79,7 +79,7 @@ namespace uba
 	#define PREFIX_FILENAME(fileName, prefix) \
 		UBA_ASSERT(TStrlen(fileName) < MaxPath); \
 		StringBuffer<MaxPath> STRING_JOIN(longName, __LINE__); \
-		if (IsAbsolutePath(fileName)) \
+		if (IsAbsolutePath(fileName) && !IsUncPath(fileName)) \
 		{ \
 			auto& lsb = STRING_JOIN(longName, __LINE__); \
 			lsb.Append(TC(prefix)); \

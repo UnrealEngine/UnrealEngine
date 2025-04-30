@@ -121,7 +121,6 @@ namespace uba
 		u32 lastError;
 	};
 
-	inline bool CanDetour(const tchar* file) { return !t_disallowDetour && g_rules->CanDetour(file, g_runningRemote); }
 	inline bool KeepInMemory(const StringView& fileName, bool isWrite) { return g_allowKeepFilesInMemory && g_rules->KeepInMemory(fileName, g_systemTemp.data, g_runningRemote, isWrite); }
 	bool CouldBeCompressedFile(const StringView& fileName);
 

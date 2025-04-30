@@ -295,6 +295,12 @@ namespace uba
 	}
 
 	bool CouldBeCompressedFile(const StringView& fileName) { return false; }
+	bool CanDetour(const tchar* file)
+	{
+		if (t_disallowDetour)
+			return false;
+		return g_rules->CanDetour(file, g_runningRemote);
+	}
 
 }
 
