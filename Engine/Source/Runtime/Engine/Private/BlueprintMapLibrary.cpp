@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Kismet/BlueprintMapLibrary.h"
+#include "Kismet/BlueprintPropertyHelpers.h"
 #include "Kismet/KismetArrayLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintMapLibrary)
@@ -45,7 +46,7 @@ bool UBlueprintMapLibrary::GenericMap_Find(const void* TargetMap, const FMapProp
 			}
 			else
 			{
-				MapProperty->ValueProp->InitializeValue(OutValuePtr);
+				UE::BlueprintPropertyHelpers::ResetToDefault(OutValuePtr, MapProperty->ValueProp);
 			}
 		}
 		return FoundValuePtr != nullptr;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Kismet/KismetArrayLibrary.h"
+#include "Kismet/BlueprintPropertyHelpers.h"
 #include "GameFramework/Actor.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Math/RandomStream.h"
@@ -474,7 +475,7 @@ void UKismetArrayLibrary::GenericArray_Get(void* TargetArray, const FArrayProper
 				*ArrayProp->GetOwnerVariant().GetPathName()),
 				ELogVerbosity::Warning,
 				GetOutOfBoundsWarning);
-			InnerProp->InitializeValue(Item);
+			UE::BlueprintPropertyHelpers::ResetToDefault(Item, InnerProp);
 		}
 	}
 }
@@ -623,7 +624,7 @@ void UKismetArrayLibrary::GenericArray_Random(void* TargetArray, const FArrayPro
 			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Attempted to access random index from empty array!")),
 				ELogVerbosity::Warning,
 				RandomAccessToEmptyArrayWarning);
-			InnerProp->InitializeValue(OutItem);
+			UE::BlueprintPropertyHelpers::ResetToDefault(OutItem, InnerProp);
 		}
 	}
 }
@@ -648,7 +649,7 @@ void UKismetArrayLibrary::GenericArray_RandomFromStream(void* TargetArray, const
 			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Attempted to access random index from empty array!")),
 				ELogVerbosity::Warning,
 				RandomAccessToEmptyArrayWarning);
-			InnerProp->InitializeValue(OutItem);
+			UE::BlueprintPropertyHelpers::ResetToDefault(OutItem, InnerProp);
 		}
 	}
 }
