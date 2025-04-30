@@ -2134,6 +2134,8 @@ class FPakPlatformFile : public IPlatformFile
 
 public:
 
+	static PAKFILE_API bool bMountFailOnMissingUtoc;
+
 	//~ For visibility of overloads we don't override
 	using IPlatformFile::IterateDirectory;
 	using IPlatformFile::IterateDirectoryRecursively;
