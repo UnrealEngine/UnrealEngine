@@ -4,6 +4,7 @@
 // UMaterialGraph
 
 #include "MaterialGraph/MaterialGraph.h"
+#include "MaterialGraph/MaterialGraphNode_Operator.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "MaterialGraph/MaterialGraphNode_Custom.h"
 #include "MaterialGraph/MaterialGraphNode_Composite.h"
@@ -17,6 +18,7 @@
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionPinBase.h"
+#include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionReroute.h"
@@ -288,6 +290,10 @@ UMaterialGraphNode* UMaterialGraph::AddExpression(UMaterialExpression* Expressio
 		else if (Expression->IsA(UMaterialExpressionPinBase::StaticClass()))
 		{
 			Node = InitExpressionNewNode<UMaterialGraphNode_PinBase>(this, Expression, false);
+		}
+		else if (Expression->IsA(UMaterialExpressionOperator::StaticClass()))
+		{
+			Node = InitExpressionNewNode<UMaterialGraphNode_Operator>(this, Expression, false);
 		}
 		else if (Expression->IsA(UMaterialExpressionCustom::StaticClass()))
 		{

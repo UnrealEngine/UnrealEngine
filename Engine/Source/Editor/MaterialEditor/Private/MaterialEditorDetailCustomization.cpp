@@ -16,6 +16,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionComposite.h"
 #include "Materials/MaterialExpressionColorRamp.h"
+#include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "MaterialLayersFunctionsCustomization.h"
@@ -1135,6 +1136,62 @@ void FMaterialExpressionColorRampCustomization::CustomizeDetails(IDetailLayoutBu
 				];
 		}
 	}
+}
+
+TSharedRef<IDetailCustomization> FMaterialExpressionOperatorCustomization::MakeInstance()
+{
+	return MakeShareable(new FMaterialExpressionOperatorCustomization);
+}
+
+void FMaterialExpressionOperatorCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	// Hides default detail panel property for input array
+    TSharedRef<IPropertyHandle> DynamicInputsHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialExpressionOperator, DynamicInputs));
+	DetailLayout.HideProperty(DynamicInputsHandle);
+
+	// Get Material Expression Operater ref
+    UMaterialExpressionOperator* MaterialExpOperator = nullptr;
+    TArray<TWeakObjectPtr<UObject>> Objects;
+	DetailLayout.GetObjectsBeingCustomized(Objects);
+    for (TWeakObjectPtr<UObject>& Obj : Objects)
+    {
+        if (auto* Test = Cast<UMaterialExpressionOperator>(Obj.Get()))
+        {
+			MaterialExpOperator = Test;
+            break;
+        }
+    }
+
+	if (MaterialExpOperator)
+	{
+		DetailLayout.EditCategory("MaterialExpressionOperator");
+		IDetailCategoryBuilder& InputCategory = DetailLayout.EditCategory("MaterialExpressionOperatorInputs", LOCTEXT("InputsCategory", "Material Expression Operator Inputs"));
+
+		// Add an entry for each input in the input array
+		uint32 NumInputs = 0;
+		DynamicInputsHandle->GetNumChildren(NumInputs);
+		for (uint32 Index = 0; Index < NumInputs; Index++)
+		{
+			TSharedPtr<IPropertyHandle> ElementHandle = DynamicInputsHandle->GetChildHandle(Index);
+			TSharedPtr<IPropertyHandle> ConstValueHandle = ElementHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMaterialExpressionOperatorInput, ConstValue));
+			FText DisplayName = FText::FromName(MaterialExpOperator->GetInputName(Index));
+
+			InputCategory.AddCustomRow(DisplayName)
+			.IsEnabled(true)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(DisplayName)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			.MinDesiredWidth(125.0f)
+			[
+				ConstValueHandle->CreatePropertyValueWidget()
+			];
+		}
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

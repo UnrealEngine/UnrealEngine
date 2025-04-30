@@ -77,10 +77,15 @@ public:
 				GetMutableDefault<UMaterialEditorSettings>());
 		}
 
+		// Register customizaed detail panel layouts
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomClassLayout(
 			"MaterialExpressionColorRamp",
 			FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionColorRampCustomization::MakeInstance)
+		);
+		PropertyModule.RegisterCustomClassLayout(
+			"MaterialExpressionOperator",
+			FOnGetDetailCustomizationInstance::CreateStatic(&FMaterialExpressionOperatorCustomization::MakeInstance)
 		);
 
 		GraphPanelPinFactory = MakeShared<FMaterialEditorGraphPanelPinFactory>();

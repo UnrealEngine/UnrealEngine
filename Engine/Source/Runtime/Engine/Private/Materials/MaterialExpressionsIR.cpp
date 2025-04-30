@@ -1331,14 +1331,32 @@ uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperatorKind Operat
 
 void UMaterialExpressionOperator::Build(MIR::FEmitter& Em)
 {
-	MIR::EOperator OpMIR = MaterialExpressionOperatorToMIR(Operator);
-	int32 OperatorArity = MIR::GetOperatorArity(OpMIR);
+	if (bAllowAddPin)
+	{
+		MIR::EOperator OpMIR = MaterialExpressionOperatorToMIR(Operator);
 
-	FValueRef AValue = Em.InputDefaultFloat(&A, ConstA);
-	FValueRef BValue = OperatorArity >= 2 ? Em.InputDefaultFloat(&B, ConstB) : FValueRef{};
-	FValueRef CValue = OperatorArity >= 3 ? Em.InputDefaultFloat(&C, ConstC) : FValueRef{};
+		// Apply operation to iteratively to all input values
+		FValueRef Value = Em.InputDefaultFloat(&DynamicInputs[0].ExpressionInput, DynamicInputs[0].ConstValue);
+		for (int32 i = 1; i < DynamicInputs.Num(); i++)
+		{
+			FValueRef CurValue = Em.InputDefaultFloat(&DynamicInputs[i].ExpressionInput, DynamicInputs[i].ConstValue);
+			Value = Em.Operator(OpMIR, Value, CurValue);
+		}
 
-	Em.Output(0, Em.Operator(OpMIR, AValue, BValue, CValue));
+		Em.Output(0, Value);
+	}
+	else
+	{
+		MIR::EOperator OpMIR = MaterialExpressionOperatorToMIR(Operator);
+		int32 OperatorArity = MIR::GetOperatorArity(OpMIR);
+
+		FValueRef AValue = Em.InputDefaultFloat(&DynamicInputs[0].ExpressionInput, DynamicInputs[0].ConstValue);
+		FValueRef BValue = OperatorArity >= 2 ? Em.InputDefaultFloat(&DynamicInputs[1].ExpressionInput, DynamicInputs[1].ConstValue) : FValueRef{};
+		FValueRef CValue = OperatorArity >= 3 ? Em.InputDefaultFloat(&DynamicInputs[2].ExpressionInput, DynamicInputs[2].ConstValue) : FValueRef{};
+
+		Em.Output(0, Em.Operator(OpMIR, AValue, BValue, CValue));
+	}
+
 }
 
 #endif // WITH_EDITOR

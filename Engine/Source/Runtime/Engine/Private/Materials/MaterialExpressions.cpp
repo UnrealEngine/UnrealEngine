@@ -23931,12 +23931,86 @@ int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialComp
 	return TextureCodeIndex;
 }
 
+#endif // WITH_EDITOR
+
 ///////////////////////////////////////////////////////////////////////////////
 // MaterialExpressionOperator
 ///////////////////////////////////////////////////////////////////////////////
 
 // defined in MaterialExpressionsIR.cpp
 uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperatorKind Operator);
+
+/** Array of Operators that allow adding inputs */
+static const EMaterialExpressionOperatorKind VariableInputsExpressionOperators[] = {
+	EMaterialExpressionOperatorKind::Add,
+	EMaterialExpressionOperatorKind::Multiply
+};
+
+UMaterialExpressionOperator::UMaterialExpressionOperator(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// Initialize default inputs
+	for (uint32 i = 0; i < Arity; i++)
+	{
+		DynamicInputs.Add(FMaterialExpressionOperatorInput());
+	}
+}
+
+#if WITH_EDITOR
+
+bool UMaterialExpressionOperator::OperatorSupportsVariablePinCount(EMaterialExpressionOperatorKind InOperator)
+{
+	auto begin = std::begin(VariableInputsExpressionOperators);
+	auto end = std::end(VariableInputsExpressionOperators);
+	return std::find(begin, end, InOperator) != end;
+}
+
+void UMaterialExpressionOperator::AddInputPin()
+{
+	DynamicInputs.Add(FMaterialExpressionOperatorInput());
+	PreEditChange(nullptr);
+	PostEditChange();
+}
+
+bool UMaterialExpressionOperator::CanDeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex) const
+{
+	return (uint32(DynamicInputs.Num()) > Arity);
+}
+
+void UMaterialExpressionOperator::DeletePin(EEdGraphPinDirection PinDirection, int32 PinIndex)
+{
+	if (DynamicInputs.IsValidIndex(PinIndex))
+	{
+		DynamicInputs.RemoveAt(PinIndex);
+	}
+	if (GraphNode)
+	{
+		GraphNode->ReconstructNode();
+		this->RefreshNode();
+	}
+}
+
+int32 UMaterialExpressionOperator::CountInputs() const
+{
+	return DynamicInputs.Num();
+}
+
+FExpressionInput* UMaterialExpressionOperator::GetInput(int32 InputIndex) 
+{
+	return (DynamicInputs.IsValidIndex(InputIndex)) ? &DynamicInputs[InputIndex].ExpressionInput : nullptr;
+}
+
+FName UMaterialExpressionOperator::GetInputName(int32 InputIndex) const
+{
+	// if InputIndex is 0-25, return name: A-Z
+	if (InputIndex < 26)
+	{
+		TCHAR Letter = TCHAR('A' + InputIndex);
+		return FName(*FString::Printf(TEXT("%c"), Letter));
+	}
+	// return name: Input N
+	return FName(*FString::Printf(TEXT("Input %d"), InputIndex + 1));
+}
 
 void UMaterialExpressionOperator::GetCaption(TArray<FString>& OutCaptions) const
 {
@@ -23953,29 +24027,42 @@ FText UMaterialExpressionOperator::GetCreationName() const
 	return FText::FromString(TEXT("Operator"));
 }
 
-FExpressionInput* UMaterialExpressionOperator::GetInput(int32 InputIndex) 
-{
-	switch (InputIndex)
-	{
-		case 0: return &A;
-		case 1: return Arity >= 2 ? &B : nullptr;
-		case 2: return Arity >= 3 ? &C : nullptr;
-		default: return nullptr;
-	}
-}
-
 void UMaterialExpressionOperator::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	UMaterialExpression::PostEditChangeProperty(PropertyChangedEvent);
+
+	bool bNeedsUpdate = false;
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, DynamicInputs))
+	{
+		bNeedsUpdate = true;
+	}	
+	
 	if (PropertyChangedEvent.GetPropertyName() == TEXT("Operator"))
 	{
-		uint32 OldArity = Arity;
-		Arity = GetMaterialExpressionOperatorArity(Operator);
-		if (Arity != OldArity)
+		const uint32 ArityNew = GetMaterialExpressionOperatorArity(Operator);
+		const bool bAllowAddPinNew = OperatorSupportsVariablePinCount(Operator);
+
+		// Resize if switching between fixed and flexible operators, OR if the arity change
+		if (Arity != ArityNew || bAllowAddPin != bAllowAddPinNew)
 		{
-			GraphNode->ReconstructNode();
+			// If the operator remains flexible before and after, and DynamicInputs don't need to be updated according to Arity
+			// Otherwise, resize
+			if (!bAllowAddPinNew || !bAllowAddPin)
+			{
+				DynamicInputs.SetNum(ArityNew, EAllowShrinking::Yes);
+			}
+			Arity = ArityNew;
+			bAllowAddPin = bAllowAddPinNew;
+			bNeedsUpdate = true;
 		}
 	}
-	UMaterialExpression::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (bNeedsUpdate)
+	{
+		GraphNode->ReconstructNode();
+	}
 }
 
 void UMaterialExpressionOperator::PostLoad()
