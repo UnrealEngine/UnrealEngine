@@ -1590,11 +1590,3 @@ void FOnlineLeaderboardsSteam::FindLeaderboard(const FString& LeaderboardName)
 	}
 	// else request already in flight or already found
 }
-
-void FOnlineLeaderboardsSteam::CacheCurrentUsersStats()
-{
-	// Triggers a Steam event async to let us know when the stats are available
-	SteamUserStats()->RequestCurrentStats();
-
-	// TODO ONLINE - Need to validate this on user login and invalidate on user logout
-}

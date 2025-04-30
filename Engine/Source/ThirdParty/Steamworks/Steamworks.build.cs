@@ -10,7 +10,7 @@ public class Steamworks : ModuleRules
 	public Steamworks(ReadOnlyTargetRules Target) : base(Target)
 	{
         // The current SDK version number.
-        double SteamVersionNumber = 1.57;
+        double SteamVersionNumber = 1.61;
 
         // Mark the current version of the Steam SDK
         string SteamVersion = String.Format(CultureInfo.InvariantCulture, "v{0}", SteamVersionNumber).Replace(".", "");
@@ -80,18 +80,15 @@ public class Steamworks : ModuleRules
 			{
 				LibraryPath += "linux64/";
 				PublicAdditionalLibraries.Add(LibraryPath + "libsteam_api.so");
+				RuntimeDependencies.Add(LibraryPath + "libsteam_api.so");
 			}
 			else
 			{
 				LibraryPath += "linux64/libsteam_api.so";
 				PublicDelayLoadDLLs.Add(LibraryPath);
+				RuntimeDependencies.Add(LibraryPath);
 			}
 			
-			SteamBinariesDir += Target.Architecture.LinuxName;
-
-			PrivateRuntimeLibraryPaths.Add(SteamBinariesDir);
-			PublicAdditionalLibraries.Add(SteamBinariesDir + "/libsteam_api.so");
-			RuntimeDependencies.Add(SteamBinariesDir + "/libsteam_api.so");
 		}
 	}
 }
