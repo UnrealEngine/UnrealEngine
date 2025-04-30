@@ -15,10 +15,6 @@ class UNavMoverComponent;
 class INavigationDataInterface;
 class UCommonLegacyMovementSettings;
 
-namespace NavWalkingBlackBoard
-{
-	const FName ProjectedNavMeshHitResult = TEXT("ProjectedNavMeshHitResult");
-}
 
 /** Options for what to do when we find ourselves off the nav mesh */
 UENUM(BlueprintType)
