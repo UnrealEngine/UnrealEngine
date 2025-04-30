@@ -234,7 +234,7 @@ private:
 	/** Preset used to rollback the hub to its previous state after playing a recording. */
 	TStrongObjectPtr<ULiveLinkPreset> RollbackPreset;
 	/** Atomic bool keeping track of whether we should loop the playback. */
-	std::atomic<bool> bLoopPlayback = false;
+	std::atomic<bool> bLoopPlayback = true;
 	/** Implementation of the playback functionality. */
 	TUniquePtr<ILiveLinkRecordingPlayer> RecordingPlayer;
 
