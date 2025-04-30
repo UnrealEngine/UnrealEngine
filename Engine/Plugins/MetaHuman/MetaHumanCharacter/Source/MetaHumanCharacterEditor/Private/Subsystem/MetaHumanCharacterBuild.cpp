@@ -219,8 +219,6 @@ namespace UE::MetaHuman::Build
 		// List of merged dynamic meshes per LOD
 		TArray<UDynamicMesh*> MergedLODs;
 
-		const FName HeadJoint = FName("head");
-
 		// Create merged dynamic mesh for each face - body LOD pair
 		for (const TPair<int32, int32>& Pair : BodyFaceLodPairing)
 		{
@@ -240,34 +238,81 @@ namespace UE::MetaHuman::Build
 				return nullptr;
 			}
 
-			FGeometryScriptBoneInfo HeadJointInfo;
-			bool bValidJoint = false;
+			// Find face to body mapping
+			TArray<FGeometryScriptBoneInfo> FaceBonesInfo;
+			UGeometryScriptLibrary_MeshBoneWeightFunctions::GetAllBonesInfo(FaceMeshLOD, FaceBonesInfo);
 
-			// HACK: When we copy over face mesh to the body, we'll copy joints as well. Both face
-			// and body have the "head" joint, but under different indices - as joints are indexed
-			// by numbers, in order to preserve the joint in the merged mesh we need the index of
-			// the head joint in the body, not the face, when applying the skin weights on the face.
-			BodyMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::GetBoneInfo(
-				BodyMeshLOD,
-				HeadJoint,
-				bValidJoint,
-				HeadJointInfo);
+			TArray<FGeometryScriptBoneInfo> BodyBonesInfo;
+			UGeometryScriptLibrary_MeshBoneWeightFunctions::GetAllBonesInfo(BodyMeshLOD, BodyBonesInfo);
 
-			// Abort if there is no head joint
-			if (!bValidJoint)
+			TArray<int32> FaceBonesToBodyBonesMap;
+			FaceBonesToBodyBonesMap.AddUninitialized(FaceBonesInfo.Num());
+			for (int32 FaceBoneIndex = 0; FaceBoneIndex < FaceBonesInfo.Num(); ++FaceBoneIndex)
 			{
-				return nullptr;
+				const FName FaceBoneName = FaceBonesInfo[FaceBoneIndex].Name;
+				const FGeometryScriptBoneInfo* BodyBoneInfo = BodyBonesInfo.FindByPredicate([FaceBoneName](const FGeometryScriptBoneInfo& BoneInfo)
+					{
+						return BoneInfo.Name == FaceBoneName;
+					});
+				if (BodyBoneInfo)
+				{
+					FaceBonesToBodyBonesMap[FaceBoneIndex] = BodyBoneInfo->Index;
+				}
+				else
+				{
+					FaceBonesToBodyBonesMap[FaceBoneIndex] = -1;
+					if (FaceBonesInfo[FaceBoneIndex].ParentIndex < 0)
+					{
+						// root joint of face needs to map to the body
+						return nullptr;
+					}
+				}
 			}
 
-			// Face vertices have skinning for only one joint
-			TArray<FGeometryScriptBoneWeight> Weights
+			for (int32 FaceBoneIndex = 0; FaceBoneIndex < FaceBonesInfo.Num(); ++FaceBoneIndex)
 			{
-				FGeometryScriptBoneWeight(HeadJointInfo.Index, 1.0f)
-			};
-			// Update face skinning
-			FaceMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::SetAllVertexBoneWeights(
-				FaceMeshLOD,
-				Weights);
+				int32 MappedFaceBoneIndex = FaceBoneIndex;
+				while (FaceBonesToBodyBonesMap[MappedFaceBoneIndex] < 0)
+				{
+					MappedFaceBoneIndex = FaceBonesInfo[MappedFaceBoneIndex].ParentIndex;
+				}
+				FaceBonesToBodyBonesMap[FaceBoneIndex] = FaceBonesToBodyBonesMap[MappedFaceBoneIndex];
+			}
+
+			// set face skinning
+			for (int32 VertexID = 0; VertexID < FaceMeshLOD->GetMeshRef().VertexCount(); ++VertexID)
+			{
+				TArray<FGeometryScriptBoneWeight> FaceBoneWeights;
+				bool bHasValidBoneWeights;
+				UGeometryScriptLibrary_MeshBoneWeightFunctions::GetVertexBoneWeights(FaceMeshLOD, VertexID, FaceBoneWeights, bHasValidBoneWeights);
+				if (bHasValidBoneWeights)
+				{
+					TArray<FGeometryScriptBoneWeight> NewFaceBoneWeights;
+					for (int32 Idx = 0; Idx < FaceBoneWeights.Num(); ++Idx)
+					{
+						const FGeometryScriptBoneWeight& FaceBoneWeight = FaceBoneWeights[Idx];
+						int32 BoneIndex = FaceBonesToBodyBonesMap[FaceBoneWeight.BoneIndex];
+						bool Found = false;
+						for (int32 NewIdx = 0; NewIdx < NewFaceBoneWeights.Num(); ++NewIdx)
+						{
+							if (NewFaceBoneWeights[NewIdx].BoneIndex == BoneIndex)
+							{
+								NewFaceBoneWeights[NewIdx].Weight += FaceBoneWeight.Weight;
+								Found = true;
+							}
+						}
+						if (!Found)
+						{
+							NewFaceBoneWeights.Add(FGeometryScriptBoneWeight(BoneIndex, FaceBoneWeight.Weight));
+						}
+					}
+					if (NewFaceBoneWeights.Num() > 0)
+					{
+						bool bIsValidVertexID;
+						UGeometryScriptLibrary_MeshBoneWeightFunctions::SetVertexBoneWeights(FaceMeshLOD, VertexID, NewFaceBoneWeights, bIsValidVertexID);
+					}
+				}
+			}
 
 			// Remove joints from the face mesh
 			FaceMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::DiscardBonesFromMesh(FaceMeshLOD);
