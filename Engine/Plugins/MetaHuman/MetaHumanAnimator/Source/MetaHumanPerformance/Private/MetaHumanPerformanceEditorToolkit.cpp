@@ -1041,7 +1041,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeMeshChanged(USkeletalMes
 
 	if (FaceSkeletalMeshComponent->GetSkeletalMeshAsset())
 	{
-		FVector IdentityPosition = FVector::ZeroVector;
+		FVector SolverPosition = FVector::ZeroVector;
 		FVector MeshPosition = FVector::ZeroVector;
 		FName NoseBoneName = "FACIAL_C_12IPV_NoseUpper2"; // Bone used to account for variations in the heights of MetaHumans
 
@@ -1051,12 +1051,25 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeMeshChanged(USkeletalMes
 			{
 				if (Face->RigComponent)
 				{
-					IdentityPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(Face->RigComponent, NoseBoneName);
+					SolverPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(Face->RigComponent, NoseBoneName);
 				}
 			}
 
 			// Set the actor label to be the name of the identity as sequencer uses this label to name the actor track
 			PreviewActor->SetActorLabel(Performance->Identity->GetName());
+		}
+		else
+		{
+			FTransform NoseBoneTransform;
+			USkeleton* MetaHumanSkeleton = LoadObject<USkeleton>(nullptr, TEXT("/MetaHuman/IdentityTemplate/Face_Archetype_Skeleton.Face_Archetype_Skeleton"));
+
+			if (MetaHumanSkeleton)
+			{
+				if (UMetaHumanPerformanceExportUtils::GetBoneGlobalTransform(MetaHumanSkeleton, NoseBoneName, NoseBoneTransform))
+				{
+					SolverPosition = NoseBoneTransform.GetLocation();
+				}
+			}
 		}
 
 		const TArray<TWeakObjectPtr<AActor>> Actors = { PreviewActor };
@@ -1093,14 +1106,14 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeMeshChanged(USkeletalMes
 			}
 
 			// An offset to apply to the visualization mesh to attempt to make it appear at the
-			// same position as the identity would appear. Can only be approximate due to different
-			// geometry between identity and visualization mesh. But this is enough to largely account
+			// same position as the solver model would appear. Can only be approximate due to different
+			// geometry between solver model and visualization mesh. But this is enough to largely account
 			// for the any height difference between the two.
 			MeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(FaceSkeletalMeshComponent, NoseBoneName);
 			
-			if (!IdentityPosition.IsZero() && !MeshPosition.IsZero())
+			if (!SolverPosition.IsZero() && !MeshPosition.IsZero())
 			{
-				MeshOffset = IdentityPosition - MeshPosition;
+				MeshOffset = SolverPosition - MeshPosition;
 
 				// Better results if you just account for height
 				MeshOffset.X = 0;
