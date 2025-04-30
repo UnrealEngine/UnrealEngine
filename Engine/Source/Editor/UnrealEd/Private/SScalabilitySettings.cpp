@@ -231,6 +231,14 @@ ECheckBoxState SScalabilitySettings::GetHeaderChecked(int32 InQualityLevel, Scal
 		break;
 	}
 	
+	if (FMath::IsNearlyZero(CurrentLevels.ResolutionQuality))
+	{
+		// Resolution quality gets initialized to 0.0 in a fresh project, thereby using project defaults.
+		// This should not affect whether a column header is highlighted.
+		CurrentLevels.ResolutionQuality = 0.f;
+		TargetLevels.ResolutionQuality = 0.f;
+	}
+	
 	return CurrentLevels == TargetLevels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
@@ -259,7 +267,18 @@ void SScalabilitySettings::OnDefaultClicked(ECheckBoxState CheckState)
 
 ECheckBoxState SScalabilitySettings::GetDefaultCheckState() const
 {
-	return Scalability::GetQualityLevels() == Scalability::GetDefaultQualityLevels() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	Scalability::FQualityLevels CurrentLevels = Scalability::GetQualityLevels();
+	Scalability::FQualityLevels TargetLevels = Scalability::GetDefaultQualityLevels();
+
+	if (FMath::IsNearlyZero(CurrentLevels.ResolutionQuality))
+	{
+		// Resolution quality gets initialized to 0.0 in a fresh project, thereby using project defaults.
+		// This should still show up as "defaulted"
+		CurrentLevels.ResolutionQuality = 0.f;
+		TargetLevels.ResolutionQuality = 0.f;
+	}
+
+	return CurrentLevels == TargetLevels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 SGridPanel::FSlot::FSlotArguments SScalabilitySettings::MakeGridSlot(int32 InCol, int32 InRow, int32 InColSpan /*= 1*/, int32 InRowSpan /*= 1*/)

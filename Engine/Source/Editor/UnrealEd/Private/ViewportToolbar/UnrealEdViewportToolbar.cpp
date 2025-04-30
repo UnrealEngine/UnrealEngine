@@ -3869,7 +3869,18 @@ bool IsScalabilityWarningVisible()
 		return false;
 	}
 	
-	return Scalability::GetQualityLevels() != Scalability::GetDefaultQualityLevels();
+	Scalability::FQualityLevels Current = Scalability::GetQualityLevels();
+	Scalability::FQualityLevels Default = Scalability::GetDefaultQualityLevels();
+	
+	if (FMath::IsNearlyZero(Current.ResolutionQuality))
+	{
+		// Resolution quality gets initialized to 0.0 in a fresh project, thereby using project defaults.
+		// This should still show up as "defaulted"
+		Current.ResolutionQuality = 0.0f;
+		Default.ResolutionQuality = 0.0f;	
+	}
+	
+	return Current != Default;
 }
 
 FText GetScalabilityWarningLabel()
