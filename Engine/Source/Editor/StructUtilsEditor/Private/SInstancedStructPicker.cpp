@@ -133,6 +133,8 @@ void SInstancedStructPicker::Construct(const FArguments& InArgs, TSharedPtr<IPro
 	static const FName NAME_StructTypeConst = "StructTypeConst";
 
 	OnStructPicked = InArgs._OnStructPicked;
+	AllowedStructs = InArgs._AllowedStructs;
+	DisallowedStructs = InArgs._DisallowedStructs;
 	StructProperty = MoveTemp(InStructProperty);
 	PropUtils = MoveTemp(InPropertyUtils);
 
@@ -268,6 +270,9 @@ TSharedRef<SWidget> SInstancedStructPicker::GenerateStructPicker()
 		Algo::Transform(PropertyCustomizationHelpers::GetStructsFromMetadataString(StructProperty->GetMetaData("AllowedClasses")), StructFilter->AllowedStructs, SoftPointerTransform);
 		Algo::Transform(PropertyCustomizationHelpers::GetStructsFromMetadataString(StructProperty->GetMetaData("DisallowedClasses")), StructFilter->DisallowedStructs, SoftPointerTransform);
 
+		StructFilter->AllowedStructs.Append(AllowedStructs);
+		StructFilter->DisallowedStructs.Append(DisallowedStructs);
+
 		TArray<UObject*> OwningObjects;
 		StructProperty->GetOuterObjects(OwningObjects);
 		for (UObject* OwningObject : OwningObjects)
@@ -297,6 +302,11 @@ TSharedRef<SWidget> SInstancedStructPicker::GenerateStructPicker()
 				}
 			}
 		}
+	}
+	else
+	{
+		StructFilter->AllowedStructs = AllowedStructs;
+		StructFilter->DisallowedStructs = DisallowedStructs;
 	}
 
 	const UScriptStruct* SelectedStruct = nullptr;

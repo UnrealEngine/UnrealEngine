@@ -44,6 +44,8 @@ class STRUCTUTILSEDITOR_API SInstancedStructPicker : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SInstancedStructPicker) { }
 		SLATE_EVENT(FOnStructPicked, OnStructPicked)
+		SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UScriptStruct>>, AllowedStructs)
+		SLATE_ARGUMENT(TArray<TSoftObjectPtr<const UScriptStruct>>, DisallowedStructs)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPropertyUtilities> InPropertyUtils);
@@ -57,6 +59,12 @@ private:
 
 	/** The base struct that we're allowing to be picked (controlled by the "BaseStruct" meta-data) */
 	TWeakObjectPtr<UScriptStruct> BaseScriptStruct = nullptr;
+
+	/** The array of allowed structs (additionally to the meta-data) */
+	TArray<TSoftObjectPtr<const UScriptStruct>> AllowedStructs;
+
+	/** The array of disallowed structs (additionally to the meta-data) */
+	TArray<TSoftObjectPtr<const UScriptStruct>> DisallowedStructs;
 
 	FText GetDisplayValueString() const;
 	FText GetTooltipText() const;
