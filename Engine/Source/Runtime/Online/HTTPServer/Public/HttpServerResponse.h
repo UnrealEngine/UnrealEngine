@@ -11,6 +11,8 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
+class FUtf8String;
+
 struct FHttpServerResponse final
 {
 public:
@@ -51,7 +53,25 @@ public:
 	 * @param  ContentType  The HTTP response content type
 	 * @return              A unique pointer to an initialized response object
 	 */
-	HTTPSERVER_API static TUniquePtr<FHttpServerResponse> Create(const FString& Text, FString ContentType);
+	HTTPSERVER_API static TUniquePtr<FHttpServerResponse> Create(const FString& Text, const FString& ContentType);
+
+	/**
+	 * Creates an FHttpServerResponse from a string
+	 *
+	 * @param  Text         The text to serialize
+	 * @param  ContentType  The HTTP response content type
+	 * @return              A unique pointer to an initialized response object
+	 */
+	HTTPSERVER_API static TUniquePtr<FHttpServerResponse> Create(const FUtf8String& Text, const FString& ContentType);
+
+	/**
+	 * Creates an FHttpServerResponse from a string
+	 *
+	 * @param  Text         The text to serialize
+	 * @param  ContentType  The HTTP response content type
+	 * @return              A unique pointer to an initialized response object
+	 */
+	HTTPSERVER_API static TUniquePtr<FHttpServerResponse> Create(FUtf8String&& Text, const FString& ContentType);
 
 	/**
 	 * Creates an FHttpServerResponse from a raw byte buffer
