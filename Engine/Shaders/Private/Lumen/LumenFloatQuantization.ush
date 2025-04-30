@@ -6,22 +6,14 @@
 
 #pragma once
 
-#include "../Random.ush"
-#include "../MonteCarlo.ush"
+#include "../Quantization.ush"
 
 // 2^(-NumMantissaBits)
 float3 TargetFormatQuantizationError;
 
-// TODO: this is copied from TSRCommon.ush. Maybe move this and the original implemetnation to a common ush
 float3 QuantizeForFloatRenderTarget(float3 Color, float E, const float3 QuantizationError)
 {
-	float3 Error = Color * QuantizationError;
-
-	Error[0] = asfloat(asuint(Error[0]) & ~0x007FFFFF);
-	Error[1] = asfloat(asuint(Error[1]) & ~0x007FFFFF);
-	Error[2] = asfloat(asuint(Error[2]) & ~0x007FFFFF);
-	
-	return Color + Error * E;
+	return QuantizeFloatColor(Color, QuantizationError, E);
 }
 
 float3 QuantizeForFloatRenderTarget(float3 Color, float E)

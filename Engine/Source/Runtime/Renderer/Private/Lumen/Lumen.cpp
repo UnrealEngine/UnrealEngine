@@ -11,6 +11,7 @@
 #include "RayTracedTranslucency.h"
 #include "RenderUtils.h"
 #include "Substrate/Substrate.h"
+#include "Quantization.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSupported(
 	TEXT("r.Lumen.Supported"),
@@ -110,8 +111,6 @@ EPixelFormat Lumen::GetLightingDataFormat()
 		return PF_FloatR11G11B10;
 	}
 }
-
-extern FVector3f ComputePixelFormatQuantizationError(EPixelFormat PixelFormat);
 
 FVector3f Lumen::GetLightingQuantizationError()
 {

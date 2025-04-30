@@ -117,6 +117,7 @@
 #include "BlueNoise.h"
 #include "Renderer/ViewSnapshotCache.h"
 #include "ShaderCompiler.h"
+#include "Quantization.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -1874,6 +1875,8 @@ void FViewInfo::SetupUniformBufferParameters(
 	ViewUniformShaderParameters.AmbientCubemapIntensity = FinalPostProcessSettings.AmbientCubemapIntensity;
 
 	ViewUniformShaderParameters.CircleDOFParams = DiaphragmDOF::CircleDofHalfCoc(*this);
+
+	ViewUniformShaderParameters.SceneColorTextureFormatQuantizationError = ComputePixelFormatQuantizationError(SceneTexturesConfig.ColorFormat);
 
 	if (Scene && Scene->SkyLight)
 	{

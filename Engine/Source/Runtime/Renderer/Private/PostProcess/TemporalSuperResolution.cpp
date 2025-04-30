@@ -15,6 +15,7 @@
 #include "PostProcess/PostProcessVisualizeBuffer.h"
 #include "DynamicResolutionState.h"
 #include "ShaderPermutationUtils.h"
+#include "Quantization.h"
 
 #define COMPILE_TSR_DEBUG_PASSES (!UE_BUILD_SHIPPING)
 
@@ -1403,8 +1404,6 @@ IMPLEMENT_GLOBAL_SHADER(FTSRVisualizeCS,             "/Engine/Private/TemporalSu
 DECLARE_GPU_STAT(TemporalSuperResolution);
 
 } //! namespace
-
-FVector3f ComputePixelFormatQuantizationError(EPixelFormat PixelFormat);
 
 bool ComposeSeparateTranslucencyInTSR(const FViewInfo& View)
 {
