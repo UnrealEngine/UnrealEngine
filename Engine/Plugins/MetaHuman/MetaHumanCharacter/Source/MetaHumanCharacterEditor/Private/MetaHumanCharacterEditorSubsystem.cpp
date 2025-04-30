@@ -3994,7 +3994,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	CharacterData->SkinSettings.Reset();
 	if (InPresetCharacter->HasSynthesizedTextures())
 	{
-		// If the preset has synthesized texture copy the skin setings to the character data
+		// If the preset has synthesized texture copy the skin settings to the character data
 		// and initialize the synthesized texture info in the character to match
 		CharacterData->SkinSettings = InPresetCharacter->SkinSettings;
 		InMetaHumanCharacter->SynthesizedFaceTexturesInfo = InPresetCharacter->SynthesizedFaceTexturesInfo;
@@ -4008,7 +4008,6 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 																	 InMetaHumanCharacter->SynthesizedFaceTexturesInfo,
 																	 InMetaHumanCharacter->SynthesizedFaceTextures,
 																	 CharacterData->CachedSynthesizedImages);
-		
 
 		// If we have synthesized textures on a preset character, make an async request to load the data.
 		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InPresetCharacter->SynthesizedFaceTexturesInfo)
@@ -4030,6 +4029,9 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 		CharacterData->HighResBodyTexturesFutures.FindOrAdd(TextureType) = InPresetCharacter->GetHighResBodyTextureDataAsync(TextureType);
 	}
+
+	// Need to wait for textures to be loaded here since CommitSettings will store the textures from the cache into the character
+	WaitForSynthesizedTextures(InMetaHumanCharacter, CharacterData, InMetaHumanCharacter->SynthesizedFaceTextures, InMetaHumanCharacter->BodyTextures);
 	
 	UpdateCharacterPreviewMaterial(InMetaHumanCharacter, InPresetCharacter->PreviewMaterialType);
 	CommitSkinSettings(InMetaHumanCharacter, InPresetCharacter->SkinSettings);
