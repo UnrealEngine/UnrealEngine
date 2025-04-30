@@ -788,6 +788,8 @@ void UWidgetComponent::UpdateMaterialInstance()
 
 	PrecachePSOs();
 
+	OnMaterialInstanceUpdated.Broadcast();
+
 	MarkRenderStateDirty();
 }
 

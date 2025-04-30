@@ -179,12 +179,14 @@ public:
 
 	UE_API void SetWidgetToFocus(FUIFrameworkWidgetId WidgetId);
 
+protected:
+	UE_API virtual void LocalAddChild(FUIFrameworkWidgetId WidgetId);
+
 private:
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerRemoveWidgetRootFromTree(FUIFrameworkWidgetId WidgetId);
 
 	UE_API void LocalOnClassLoaded(TSoftClassPtr<UWidget> WidgetClass);
-	UE_API void LocalAddChild(FUIFrameworkWidgetId WidgetId);
 
 	UFUNCTION()
 	UE_API void OnRep_WidgetToFocus();

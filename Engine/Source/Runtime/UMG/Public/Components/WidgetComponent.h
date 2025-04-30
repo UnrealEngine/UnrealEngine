@@ -409,6 +409,9 @@ public:
 	/** Hook to allow this component modify the local position of the widget after it has been projected from world space to screen space. */
 	virtual FVector2D ModifyProjectedLocalPosition(const FGeometry& ViewportGeometry, const FVector2D& LocalPosition) { return LocalPosition; }
 
+	DECLARE_MULTICAST_DELEGATE(FOnMaterialInstanceUpdated);
+	FOnMaterialInstanceUpdated OnMaterialInstanceUpdated;
+
 protected:
 	UMG_API void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
 
