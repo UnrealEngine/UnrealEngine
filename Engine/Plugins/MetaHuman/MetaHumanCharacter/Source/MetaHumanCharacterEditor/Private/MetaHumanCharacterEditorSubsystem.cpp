@@ -260,16 +260,33 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 		return;
 	}
 
-	const TMap<EMetaHumanCharacterThumbnailCameraPosition, FObjectThumbnail*> ThumbnailsToRender =
+	const TMap<EMetaHumanCharacterThumbnailCameraPosition, FName> ThumbnailsToRender =
 	{
-		{ EMetaHumanCharacterThumbnailCameraPosition::Face, InCharacter->GetFaceThumbnail() },
-		{ EMetaHumanCharacterThumbnailCameraPosition::Body, InCharacter->GetBodyThumbnail() },
-		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Face, InCharacter->GetCharacterFaceThumbnail() },
-		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Body, ThumbnailTools::GetThumbnailForObject(InCharacter) },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Face, InCharacter->GetThumbnailPathFace() },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Body, InCharacter->GetThumbnailPathBody() },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Face, InCharacter->GetThumbnailPathCharacterFace() },
 	};
 
-	for (const TPair<EMetaHumanCharacterThumbnailCameraPosition, FObjectThumbnail*>& ThumbnailIt : ThumbnailsToRender)
+	FThumbnailMap ThumbnailMap;
+	TArray<FName> ObjectNames;
+	ThumbnailsToRender.GenerateValueArray(ObjectNames);
+	ThumbnailTools::ConditionallyLoadThumbnailsForObjects(ObjectNames, ThumbnailMap);
+	UPackage* CharacterPackage = InCharacter->GetPackage();
+
+	for (const TPair<EMetaHumanCharacterThumbnailCameraPosition, FName>& ThumbnailIt : ThumbnailsToRender)
 	{
+		// Empty thumbnail
+		FObjectThumbnail EmptyThumbnail;
+
+		// Thumbnail to update
+		FObjectThumbnail* ThumbnailObj = &EmptyThumbnail;
+
+		// Check if we have thumbnail for that position
+		if (FObjectThumbnail* FoundThumbnailObj = ThumbnailMap.Find(ThumbnailIt.Value))
+		{
+			ThumbnailObj = FoundThumbnailObj;
+		}
+
 		ThumbnailRenderer->CameraPosition = ThumbnailIt.Key;
 
 		ThumbnailTools::RenderThumbnail(
@@ -278,18 +295,18 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 			ThumbnailTools::DefaultThumbnailSize,
 			ThumbnailTools::EThumbnailTextureFlushMode::NeverFlush,
 			nullptr,
-			ThumbnailIt.Value
+			ThumbnailObj
 		);
+
+		// Save thumbnail to the package
+		ThumbnailTools::CacheThumbnail(
+			ThumbnailIt.Value.ToString(),
+			ThumbnailObj,
+			CharacterPackage);
 	}
 
 	// Thumbnail rendering enqueues a rendering command, wait until it's complete
 	FlushRenderingCommands();
-
-	// Store character thumbnail in the package
-	ThumbnailTools::CacheThumbnail(
-		InCharacter->GetFullName(),
-		*ThumbnailsToRender.Find(EMetaHumanCharacterThumbnailCameraPosition::Character_Body),
-		InCharacter->GetPackage());
 }
 
 void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(TNotNull<UMetaHumanCharacter*> InCharacter)

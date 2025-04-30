@@ -22,6 +22,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "SWarningOrErrorBox.h"
+#include "ObjectTools.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
 
@@ -188,8 +189,20 @@ void SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush(TS
 	FObjectThumbnail* ThumbnailObject = nullptr;
 	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetObject))
 	{
-		Subsystem->SaveCharacterThumbnails(Character);
-		ThumbnailObject = Character->GetFaceThumbnail();
+		const FName ObjectName = Character->GetThumbnailPathFace();
+		FThumbnailMap ThumbnailMap;
+		ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ ObjectName }, ThumbnailMap);
+
+		if (FObjectThumbnail* FoundThumbnailObject = ThumbnailMap.Find(ObjectName))
+		{
+			// We need to decompress thumbnails when they're not cached
+			if (FoundThumbnailObject->AccessImageData().IsEmpty() && !FoundThumbnailObject->AccessCompressedImageData().IsEmpty())
+			{
+				FoundThumbnailObject->DecompressImageData();
+			}
+
+			ThumbnailObject = FoundThumbnailObject;
+		}
 	}
 
 	if (ThumbnailObject)
@@ -320,8 +333,20 @@ void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TS
 	FObjectThumbnail* ThumbnailObject = nullptr;
 	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetObject))
 	{
-		Subsystem->SaveCharacterThumbnails(Character);
-		ThumbnailObject = Character->GetBodyThumbnail();
+		const FName ObjectName = Character->GetThumbnailPathBody();
+		FThumbnailMap ThumbnailMap;
+		ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ ObjectName }, ThumbnailMap);
+
+		if (FObjectThumbnail* FoundThumbnailObject = ThumbnailMap.Find(ObjectName))
+		{
+			// We need to decompress thumbnails when they're not cached
+			if (FoundThumbnailObject->AccessImageData().IsEmpty() && !FoundThumbnailObject->AccessCompressedImageData().IsEmpty())
+			{
+				FoundThumbnailObject->DecompressImageData();
+			}
+
+			ThumbnailObject = FoundThumbnailObject;
+		}
 	}
 
 	if (ThumbnailObject)

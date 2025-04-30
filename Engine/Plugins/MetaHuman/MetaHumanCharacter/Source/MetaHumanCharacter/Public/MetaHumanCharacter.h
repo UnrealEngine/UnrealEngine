@@ -1123,6 +1123,16 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
 };
 
 /**
+ * Used by thumbnail system to generate additional thumbnails (e.g. face, body)
+ * and store them inside the character package.
+ */
+UCLASS()
+class METAHUMANCHARACTER_API UMetaHumanCharacterThumbnailAux : public UObject
+{
+	GENERATED_BODY()
+};
+
+/**
  * The MetaHuman Character Asset holds all the information required build a MetaHuman.
  * Any data that needs to be serialized for a MetaHuman should be stored in this class
  * This class relies on the UMetaHumanCharacterEditorSubsystem to have its properties
@@ -1354,14 +1364,14 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnRiggingStateChanged);
 	FOnRiggingStateChanged OnRiggingStateChanged;
 
-	/** Obtains a pointer to the character face thumbnail asset for modification */
-	FObjectThumbnail* GetCharacterFaceThumbnail();
+	/** Path to the character face thumbnail in the package */
+	FName GetThumbnailPathCharacterFace() const;
 
-	/** Obtains a pointer to the face thumbnail asset for modification */
-	FObjectThumbnail* GetFaceThumbnail();
+	/** Path to the face thumbnail in the package */
+	FName GetThumbnailPathFace() const;
 
-	/** Obtains a pointer to the body thumbnail asset for modification */
-	FObjectThumbnail* GetBodyThumbnail();
+	/** Path to the body thumbnail in the package */
+	FName GetThumbnailPathBody() const;
 
 private:
 	/**
@@ -1371,15 +1381,17 @@ private:
 	 * slot may have been modified.
 	 */
 	void ConfigureCollection();
+#endif
 
-	// Representation of the character face thumbnail object (as visualized in preview)
-	FObjectThumbnail CharacterFaceThumbnail;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterThumbnailAux> ThumbnailAux_CharacterFace;
 
-	// Representation of the face thumbnail object (no groom, no clothing, clay mode)
-	FObjectThumbnail FaceThumbnail;
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterThumbnailAux> ThumbnailAux_Face;
 
-	// Representation of the body thumbnail object (no groom, no clothing, clay mode)
-	FObjectThumbnail BodyThumbnail;
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterThumbnailAux> ThumbnailAux_Body;
 #endif
 
 	/**

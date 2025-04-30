@@ -123,6 +123,12 @@ UMetaHumanCharacter::UMetaHumanCharacter()
 		InternalCollection = CreateDefaultSubobject<UMetaHumanCollection>(TEXT("InternalCollection"));
 		InternalCollection->SetFlags(RF_Public);
 
+#if WITH_EDITORONLY_DATA
+		ThumbnailAux_CharacterFace = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(TEXT("ThumbnailAux_CharacterFace"));
+		ThumbnailAux_Face = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(TEXT("ThumbnailAux_Face"));
+		ThumbnailAux_Body = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(TEXT("ThumbnailAux_Body"));
+#endif
+
 #if WITH_EDITOR
 		// If the palette's pipeline changes, that could cause this Character to be removed from its slot, so
 		// make sure it's still set up correctly.
@@ -205,16 +211,6 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 			TextureBulkDataPair.Value.Serialize(InAr, this);
 		}
 	}
-
-#if WITH_EDITOR
-	for (FObjectThumbnail* Thumbnail : { &FaceThumbnail, &BodyThumbnail, &CharacterFaceThumbnail })
-	{
-		if (Thumbnail->GetImageWidth() > 0 && Thumbnail->GetImageHeight() > 0 && Thumbnail->GetCompressedDataSize() > 0)
-		{
-			Thumbnail->Serialize(InAr);
-		}
-	}
-#endif
 }
 
 bool UMetaHumanCharacter::IsCharacterValid() const
@@ -463,19 +459,19 @@ void UMetaHumanCharacter::ConfigureCollection()
 	InternalCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InternalCollectionKey);
 }
 
-FObjectThumbnail* UMetaHumanCharacter::GetCharacterFaceThumbnail()
+FName UMetaHumanCharacter::GetThumbnailPathCharacterFace() const
 {
-	return &CharacterFaceThumbnail;
+	return *ThumbnailAux_CharacterFace->GetFullName();
 }
 
-FObjectThumbnail* UMetaHumanCharacter::GetFaceThumbnail()
+FName UMetaHumanCharacter::GetThumbnailPathFace() const
 {
-	return &FaceThumbnail;
+	return *ThumbnailAux_Face->GetFullName();
 }
 
-FObjectThumbnail* UMetaHumanCharacter::GetBodyThumbnail()
+FName UMetaHumanCharacter::GetThumbnailPathBody() const
 {
-	return &BodyThumbnail;
+	return *ThumbnailAux_Body->GetFullName();
 }
 
 

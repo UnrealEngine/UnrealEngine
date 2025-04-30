@@ -79,8 +79,6 @@ void UMetaHumanCharacterEditorMode::SetCharacter(TNotNull<UMetaHumanCharacter*> 
 
 	// call the function to set an initial warning message
 	OnRiggingStateChanged();
-	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	Subsystem->SaveCharacterThumbnails(Character);
 }
 
 void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
