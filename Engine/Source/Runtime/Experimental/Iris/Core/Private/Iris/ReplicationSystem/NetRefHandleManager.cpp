@@ -299,6 +299,12 @@ const FReplicationInstanceProtocol* FNetRefHandleManager::DetachInstanceProtocol
 	return nullptr;
 }
 
+bool FNetRefHandleManager::HasInstanceProtocol(FInternalNetRefIndex InternalIndex) const
+{
+	check(InternalIndex == InvalidInternalIndex || AssignedInternalIndices.GetBit(InternalIndex));
+	return ReplicatedObjectData[InternalIndex].InstanceProtocol != nullptr;
+}
+
 FNetRefHandle FNetRefHandleManager::AllocateNetRefHandle(bool bIsStatic)
 {
 	uint64& NextHandleId = bIsStatic ? NextStaticHandleIndex : NextDynamicHandleIndex;

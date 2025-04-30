@@ -165,6 +165,9 @@ public:
 	// Used when we want to detach the instance protocol due to async destroy
 	const FReplicationInstanceProtocol* DetachInstanceProtocol(FInternalNetRefIndex InternalIndex);
 
+	/** Does this object has an instance protocol attached to it */
+	bool HasInstanceProtocol(FInternalNetRefIndex InternalIndex) const;
+
 	// Creates a DestructionInfo Handle which is used to replicate persistently destroyed static objects when late joining or streaming in levels with static objects that already has been destroyed
 	// Returns a new handle used to replicate the destruction info, and adds a cross-reference to the original handle being destroyed if that still exists 
 	// Handle is a reference to an already replicated Handle that is about to be destroyed

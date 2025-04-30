@@ -470,7 +470,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		if (!TargetObjectReference.IsValid())
 		{
 			UE_LOG(LogIrisRpc, Error, TEXT("Rejected RPC %s due to missing object or function for object: %s."),
-				*(Function?Function->GetName():NetRPC_GetDebugFunctionName(ReplicationSystem, NetObjectReference, FunctionLocator)),
+				*(Function ? Function->GetName() : NetRPC_GetDebugFunctionName(ReplicationSystem, NetObjectReference, FunctionLocator)),
 				*NetRPC_GetDebugObjectRefName(Context, NetObjectReference, Object));
 		}
 		else
@@ -480,6 +480,26 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 				*NetRPC_GetDebugObjectRefName(Context, TargetObjectReference, Object), *NetRPC_GetDebugObjectRefName(Context, NetObjectReference));
 		}
 		return;
+	}
+
+	// Make sure the root object has an instance protocol
+	{
+		const FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+		const FNetRefHandle RootObjectNetRefHandle = NetObjectReference.GetRefHandle();
+		const FInternalNetRefIndex InternalIndex = NetRefHandleManager.GetInternalIndex(RootObjectNetRefHandle);
+
+		ensureMsgf(InternalIndex != FNetRefHandleManager::InvalidInternalIndex, TEXT("Processing NetRPC for an object before it's internal index was assigned. NetRefHandle: %s | Instance: %s"),
+			*RootObjectNetRefHandle.ToString(), *GetNameSafe(Object));
+
+		// If the object stopped replicating locally, discard all received RPCs so they don't get executed.
+		if (!NetRefHandleManager.HasInstanceProtocol(InternalIndex))
+		{
+			UE_LOG(LogIrisRpc, Warning, TEXT("Rejected RPC: %s due to object: %s having stopped replication"),
+				*(Function ? Function->GetName() : NetRPC_GetDebugFunctionName(ReplicationSystem, NetObjectReference, FunctionLocator)),
+				*NetRPC_GetDebugObjectRefName(Context, NetObjectReference, Object));
+
+			return;
+		}
 	}
 
 	if ((Function->FunctionFlags & FUNC_Net) == 0)
