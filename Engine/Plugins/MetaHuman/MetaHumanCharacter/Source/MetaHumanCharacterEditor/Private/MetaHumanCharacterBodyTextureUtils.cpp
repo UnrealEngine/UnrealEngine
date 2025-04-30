@@ -183,6 +183,11 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 				Material->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
 
 				Material->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
+				
+				// Mask for Microtiling normal
+				float MicroMaskStrength = ShowTopUnderwearParamValue > 0.0f ? 1.0f : 0.0f;
+				Material->SetScalarParameterValue(TEXT("Micro MaskC Strength"), MicroMaskStrength);
+
 			}
 		);
 
@@ -194,6 +199,10 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 		InBodyMID->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
 
 		InBodyMID->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
+
+		// Mask for Microtiling normal
+		float MicroMaskStrength = ShowTopUnderwearParamValue > 0.0f ? 1.0f : 0.0f;
+		InBodyMID->SetScalarParameterValue(TEXT("Micro MaskB Strength"), MicroMaskStrength);
 	}
 
 	for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : InBodyTextures)
