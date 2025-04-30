@@ -12,7 +12,7 @@ static FAutoConsoleVariableRef CVarParallelForBackgroundYieldingTimeout(
 	TEXT("The timeout (in ms) when background priority parallel for task will yield execution to give higher priority tasks the chance to run.")
 );
 
-CORE_API bool GParallelForDisableOversubscription = true; // Change to false before checkin
+CORE_API bool GParallelForDisableOversubscription = false;
 static FAutoConsoleVariableRef CVarParallelForDisableOversubscription(
 	TEXT("Async.ParallelFor.DisableOversubscription"),
 	GParallelForDisableOversubscription,
