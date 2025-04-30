@@ -82,6 +82,7 @@ protected:
 
 	/** Returns FOV value to use for the view matrix */
 	UNREALED_API virtual float GetFOV() const;
+	virtual bool ShouldClampOrbitZoom() const { return true; }
 };
 
 class FParticleSystemThumbnailScene : public FThumbnailPreviewScene

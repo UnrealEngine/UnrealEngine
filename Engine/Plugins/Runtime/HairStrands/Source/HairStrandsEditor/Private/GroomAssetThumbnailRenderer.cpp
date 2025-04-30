@@ -9,10 +9,18 @@
 
 #include "GroomAsset.h"
 
+bool UGroomAssetThumbnailRenderer::CanVisualizeAsset(UObject* Object)
+{
+	if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(Object))
+	{
+		return GroomAsset->IsValid();
+	}
+	return false;
+}
+
 void UGroomAssetThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget* RenderTarget, FCanvas* Canvas, bool bAdditionalViewFamily)
 {
-	UGroomAsset* GroomAsset = Cast<UGroomAsset>(Object);
-	if (IsValid(GroomAsset))
+	if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(Object); GroomAsset && GroomAsset->IsValid())
 	{
 		if (!ThumbnailScene.IsValid() || !ensure(ThumbnailScene->GetWorld()))
 		{

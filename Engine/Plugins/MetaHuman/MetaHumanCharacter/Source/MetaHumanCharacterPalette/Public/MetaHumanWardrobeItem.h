@@ -49,6 +49,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Character", meta=(Untracked))
 	TSoftObjectPtr<UObject> PrincipalAsset;
 
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category = Thumbnail)
+	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
+#endif
+
 private:
 	/** 
 	 * The pipeline that will be used to build this Item.

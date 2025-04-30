@@ -23,5 +23,7 @@ public:
 		static const auto Categories = { EAssetCategoryPaths::Misc };
 		return Categories;
 	}
+
+	virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAssetData) const override;
 	// UAssetDefinition End
 };

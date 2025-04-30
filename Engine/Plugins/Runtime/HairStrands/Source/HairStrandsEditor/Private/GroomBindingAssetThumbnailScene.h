@@ -2,6 +2,7 @@
 #pragma once
 #include "ThumbnailHelpers.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class AActor;
 class AGeometryCacheActor;
@@ -26,6 +27,8 @@ protected:
 	// FThumbnailPreviewScene implementation
 	HAIRSTRANDSEDITOR_API virtual void GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw, float& OutOrbitZoom) const override;
 
+	HAIRSTRANDSEDITOR_API virtual bool ShouldClampOrbitZoom() const override;
+
 private:
 	/** The groom actor used to display all groom asset thumbnails */
 	TObjectPtr<AGroomActor> PreviewGroomActor;
@@ -38,4 +41,6 @@ private:
 
 	/** Actor used as the root of the scene for thumbnail */
 	TObjectPtr<AActor> PreviewRootActor = nullptr;
+
+	TWeakObjectPtr<UGroomBindingAsset> CachedBindingAsset;
 };

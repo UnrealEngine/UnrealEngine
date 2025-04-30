@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
+#include "AssetThumbnail.h"
 #include "ClassIconFinder.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
@@ -37,6 +38,7 @@
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorAssetViewsPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -53,6 +55,13 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 FName SMetaHumanCharacterEditorWardrobeToolView::VirtualFolderName = FName(TEXT("Individual Assets"));
 FName SMetaHumanCharacterEditorWardrobeToolView::SkeletalMeshSlotName = FName(TEXT("SkeletalMesh"));
+
+static bool GMHWardrobeItemAssetThumbnailLoadAssetsFallback = false;
+static FAutoConsoleVariableRef CCvarMHWardrobeItemAssetThumbnailLoadAssetsFallback(
+	TEXT("MH.Editor.WardrobeItems.Thumbnails.LoadAssetsFallback"),
+	GMHWardrobeItemAssetThumbnailLoadAssetsFallback,
+	TEXT("Whether the wardrobe item tiles try loading the asset(async) if the thumbnail image is not found."),
+	ECVF_Default);
 
 void SMetaHumanCharacterEditorWardrobeToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorWardrobeTool* InTool)
 {
@@ -527,25 +536,57 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush(TSh
 	{
 		return;
 	}
+	
+	FAssetData PrincipalAssetData;
+	const FObjectThumbnail* AssetThumbnail = nullptr;
 
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-	FAssetData AssetData;
-	if (AssetRegistry.TryGetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath(), AssetData) != UE::AssetRegistry::EExists::Exists)
+	auto LoadThumbnailsFromPackage = [](const FAssetData & AssetData) -> const FObjectThumbnail*
 	{
-		return;
+		FString PackageFilename;
+		if (FPackageName::DoesPackageExist(AssetData.PackageName.ToString(), &PackageFilename))
+		{
+			const FName ObjectFullName = FName(*AssetData.GetFullName());
+			TSet<FName> ObjectFullNames;
+			ObjectFullNames.Add(ObjectFullName);
+
+			FThumbnailMap OutThumbnailMap;
+			ThumbnailTools::LoadThumbnailsFromPackage(PackageFilename, ObjectFullNames, OutThumbnailMap);
+			return OutThumbnailMap.Find(ObjectFullName);
+		}
+		return nullptr;
+	};
+	
+	FThumbnailMap OutThumbnailMap;
+	AssetThumbnail = ThumbnailTools::GetThumbnailForObject(WardrobeItem);
+	if (!(AssetThumbnail && !AssetThumbnail->IsEmpty()))
+	{
+		AssetThumbnail = LoadThumbnailsFromPackage(FAssetData(WardrobeItem));
 	}
 
-	const bool bIsLoaded = AssetData.IsAssetLoaded();
-	if (!bIsLoaded)
+	if (!(AssetThumbnail && !AssetThumbnail->IsEmpty()))
 	{
-		const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(AssetData);
-		const FSlateBrush* ClassThumbBrush = FClassIconFinder::FindThumbnailForClass(AssetClass);
-		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
-		return;
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		if (AssetRegistry.TryGetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath(), PrincipalAssetData) != UE::AssetRegistry::EExists::Exists)
+		{
+			return;
+		}
+
+		const bool bIsLoaded = PrincipalAssetData.IsAssetLoaded();
+		if (!bIsLoaded)
+		{
+			AssetThumbnail = ThumbnailTools::FindCachedThumbnail(PrincipalAssetData.GetFullName());
+			if (!(AssetThumbnail && !AssetThumbnail->IsEmpty()))
+			{
+				AssetThumbnail = LoadThumbnailsFromPackage(PrincipalAssetData);
+			}
+		}
+		else
+		{
+			AssetThumbnail = ThumbnailTools::GenerateThumbnailForObjectToSaveToDisk(PrincipalAssetData.GetAsset());
+		}
 	}
 
-	const FObjectThumbnail* AssetThumbnail = ThumbnailTools::GenerateThumbnailForObjectToSaveToDisk(AssetData.GetAsset());
-	if (AssetThumbnail)
+	if (AssetThumbnail && !AssetThumbnail->IsEmpty())
 	{
 		UTexture2D* Texture = UTexture2D::CreateTransient(
 			AssetThumbnail->GetImageWidth(),
@@ -558,6 +599,32 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush(TSh
 		{
 			Texture->UpdateResource();
 			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
+		}
+	}
+	else
+	{
+		if (GMHWardrobeItemAssetThumbnailLoadAssetsFallback)
+		{
+			WardrobeItem->PrincipalAsset.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
+			[WeakItemPtr = Item.ToWeakPtr()](const FSoftObjectPath& PrincipalAssetPath, UObject* PrincipalAsset)
+			{
+				if (WeakItemPtr.IsValid())
+				{
+					AsyncTask(ENamedThreads::GameThread, [ViewItemThumbnailPtr = WeakItemPtr.Pin()->Thumbnail.ToWeakPtr()]()
+					{
+						if (ViewItemThumbnailPtr.IsValid())
+						{
+							ViewItemThumbnailPtr.Pin()->RefreshThumbnail();
+						}
+					});
+				}
+			}));
+		}
+		else
+		{
+			const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(PrincipalAssetData);
+			const FSlateBrush* ClassThumbBrush = FClassIconFinder::FindThumbnailForClass(AssetClass);
+			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
 		}
 	}
 }

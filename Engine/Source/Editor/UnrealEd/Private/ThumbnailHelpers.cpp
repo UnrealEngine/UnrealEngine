@@ -125,8 +125,11 @@ FSceneView* FThumbnailPreviewScene::CreateView(FSceneViewFamily * ViewFamily, in
 	GetViewMatrixParameters(FOVDegrees, Origin, OrbitPitch, OrbitYaw, OrbitZoom);
 
 	// Ensure a minimum camera distance to prevent problems with really small objects
-	const float MinCameraDistance = 48;
-	OrbitZoom = FMath::Max<float>(MinCameraDistance, OrbitZoom);
+	if (ShouldClampOrbitZoom())
+	{
+		const float MinCameraDistance = 48;
+		OrbitZoom = FMath::Max<float>(MinCameraDistance, OrbitZoom);
+	}
 
 	const FRotator RotationOffsetToViewCenter(0.f, 90.f, 0.f);
 	FMatrix ViewRotationMatrix = FRotationMatrix( FRotator(0, OrbitYaw, 0) ) * 

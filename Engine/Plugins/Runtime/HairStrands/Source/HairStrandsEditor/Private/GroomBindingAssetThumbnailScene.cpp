@@ -50,6 +50,7 @@ void FGroomBindingAssetThumbnailScene::SetGroomBindingAsset(UGroomBindingAsset* 
 	using namespace GroomBindingAssetThumbnailScene::Private;
 	if (ensure(GroomBindingAsset))
 	{
+		CachedBindingAsset = GroomBindingAsset;
 		UGroomAsset* GroomAsset = GroomBindingAsset->GetGroom();
 		PreviewGroomActor->GetGroomComponent()->SetGroomAsset(GroomAsset);
 
@@ -82,22 +83,17 @@ void FGroomBindingAssetThumbnailScene::SetGroomBindingAsset(UGroomBindingAsset* 
 
 		if (PreviewRootActor != nullptr)
 		{
+			PreviewGroomActor->AttachToActor(PreviewRootActor, FAttachmentTransformRules::SnapToTargetIncludingScale);
 			PreviewGroomActor->GetGroomComponent()->UpdateBounds();
-			PreviewGroomActor->AttachToActor(PreviewRootActor, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		}
 		else
 		{
 			PreviewRootActor = PreviewGroomActor;
 		}
-
 		
-		PreviewRootActor->SetActorLocation(FVector(0, 0, 0), false);
+		PreviewRootActor->SetActorLocation(FVector::ZeroVector, false);
 		PreviewRootActor->GetRootComponent()->UpdateBounds();
-			
-		// Center the mesh at the world origin then offset to put it on top of the plane
-		const float BoundsZOffset = GetBoundsZOffset(PreviewRootActor->GetRootComponent()->Bounds);
-		PreviewRootActor->SetActorLocation(-PreviewRootActor->GetRootComponent()->Bounds.Origin + FVector(0, 0, BoundsZOffset), false);
-	
+		
 		PreviewGroomActor->GetGroomComponent()->MarkRenderStateDirty();
 		if (PreviewRootActor != PreviewGroomActor)
 		{
@@ -119,10 +115,13 @@ void FGroomBindingAssetThumbnailScene::CleanupSceneAfterThumbnailRender()
 	PreviewGroomActor->GetGroomComponent()->MarkRenderStateDirty();
 
 	PreviewSkeletalMeshActor->GetSkeletalMeshComponent()->SetSkeletalMesh(nullptr);
+	PreviewSkeletalMeshActor->GetSkeletalMeshComponent()->EmptyOverrideMaterials();
 	PreviewSkeletalMeshActor->GetSkeletalMeshComponent()->MarkRenderStateDirty();
 
 	PreviewGeometryCacheActor->GetGeometryCacheComponent()->SetGeometryCache(nullptr);
 	PreviewGeometryCacheActor->GetGeometryCacheComponent()->MarkRenderStateDirty();
+
+	CachedBindingAsset.Reset();
 }
 
 void FGroomBindingAssetThumbnailScene::GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw, float& OutOrbitZoom) const
@@ -134,17 +133,37 @@ void FGroomBindingAssetThumbnailScene::GetViewMatrixParameters(const float InFOV
 	check(PreviewRootActor);
 	check(PreviewRootActor->GetRootComponent());
 
+
+	const FBoxSphereBounds PreviewBounds = PreviewGroomActor->GetGroomComponent()->Bounds;
+
 	const float HalfFOVRadians = FMath::DegreesToRadians<float>(!FMath::IsNearlyZero(InFOVDegrees, SMALL_NUMBER) ? InFOVDegrees : 5.0f) * 0.5f;
-	
 	// Add extra size to view slightly outside of the sphere to compensate for perspective
-	const float HalfMeshSize = static_cast<float>(PreviewRootActor->GetRootComponent()->Bounds.SphereRadius * 1.15);
-	const float BoundsZOffset = GetBoundsZOffset(PreviewRootActor->GetRootComponent()->Bounds);
+	const float HalfMeshSize = static_cast<float>(PreviewBounds.SphereRadius * 1.15);
+	const float BoundsZOffset = GetBoundsZOffset(PreviewBounds);
 	const float TargetDistance = HalfMeshSize / FMath::Tan(HalfFOVRadians);
 
-	USceneThumbnailInfo* ThumbnailInfo = USceneThumbnailInfo::StaticClass()->GetDefaultObject<USceneThumbnailInfo>();
+	OutOrigin = -PreviewBounds.Origin;
+
+	USceneThumbnailInfo* ThumbnailInfo = nullptr;
+	if (CachedBindingAsset.IsValid())
+	{
+		if (USceneThumbnailInfo* BindingAssetThumbnailInfo = Cast<USceneThumbnailInfo>(CachedBindingAsset.Get()->ThumbnailInfo))
+		{
+			ThumbnailInfo = BindingAssetThumbnailInfo;
+		}
+	}
+
+	if(ThumbnailInfo == nullptr)
+	{
+		ThumbnailInfo = USceneThumbnailInfo::StaticClass()->GetDefaultObject<USceneThumbnailInfo>();
+	}
 	
-	OutOrigin = FVector(0, 0, -BoundsZOffset);
 	OutOrbitPitch = ThumbnailInfo->OrbitPitch;
 	OutOrbitYaw = ThumbnailInfo->OrbitYaw;
 	OutOrbitZoom = TargetDistance + ThumbnailInfo->OrbitZoom;
+}
+
+bool FGroomBindingAssetThumbnailScene::ShouldClampOrbitZoom() const
+{
+	return false;
 }

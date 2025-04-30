@@ -40,11 +40,18 @@
 #include "ToolMenus.h"
 #include "Dataflow/DataflowEditor.h"
 
+#include "ThumbnailRendering/SceneThumbnailInfo.h"
+
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
 FLinearColor UAssetDefinition_GroomAsset::GetAssetColor() const
 {
 	return FColor::White;
+}
+
+UThumbnailInfo* UAssetDefinition_GroomAsset::LoadThumbnailInfo(const FAssetData& InAssetData) const
+{
+	return UE::Editor::FindOrCreateThumbnailInfo(InAssetData.GetAsset(), USceneThumbnailInfo::StaticClass());
 }
 
 EAssetCommandResult UAssetDefinition_GroomAsset::OpenAssets(const FAssetOpenArgs& OpenArgs) const

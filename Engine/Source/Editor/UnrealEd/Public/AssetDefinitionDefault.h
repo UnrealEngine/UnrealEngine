@@ -35,6 +35,9 @@ namespace UE::Editor
 	 */
 	UNREALED_API UThumbnailInfo* FindOrCreateThumbnailInfo(UObject* AssetObject, TSubclassOf<UThumbnailInfo> ThumbnailClass);
 
+
+	UNREALED_API bool TrySetExistingThumbnailInfo(UObject* InAssetObject, UThumbnailInfo* InThumbnailInfo);
+
 	template<typename ThumbnailClass>
 	ThumbnailClass* FindOrCreateThumbnailInfo(UObject* AssetObject)
 	{

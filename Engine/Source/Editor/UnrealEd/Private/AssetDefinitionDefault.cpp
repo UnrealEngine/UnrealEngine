@@ -177,6 +177,23 @@ namespace UE::Editor
 		
 		return nullptr;
 	}
+
+	bool TrySetExistingThumbnailInfo(UObject* InAssetObject, UThumbnailInfo* InThumbnailInfo)
+	{
+		if (InAssetObject)
+		{
+			if (const FObjectProperty* ObjectProperty = FindFProperty<FObjectProperty>(InAssetObject->GetClass(), "ThumbnailInfo"))
+			{
+				// Is the property marked as Instanced?
+				if (ObjectProperty->HasAllPropertyFlags(CPF_PersistentInstance | CPF_ExportObject | CPF_InstancedReference))
+				{
+					ObjectProperty->SetObjectPropertyValue_InContainer(InAssetObject, InThumbnailInfo);
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

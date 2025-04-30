@@ -7,12 +7,20 @@
 #include "SceneView.h"
 #include "ThumbnailHelpers.h"
 
+#include "ObjectTools.h"
 #include "GroomBindingAsset.h"
+#include "GroomAsset.h"
 
 bool UGroomBindingAssetThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
 	if (UGroomBindingAsset* GroomBindingAsset = Cast<UGroomBindingAsset>(Object); GroomBindingAsset->bIsValid)
 	{
+		if (!GroomBindingAsset->GetGroom() || !GroomBindingAsset->GetGroom()->IsValid())
+		{
+			ThumbnailTools::CacheEmptyThumbnail(Object->GetFullName(), Object->GetPackage());
+			return false;
+		}
+
 		EGroomBindingMeshType BindingType = GroomBindingAsset->GetGroomBindingType();
 		switch (BindingType)
 		{

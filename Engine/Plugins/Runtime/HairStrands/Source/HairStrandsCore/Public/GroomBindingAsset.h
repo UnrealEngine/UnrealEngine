@@ -538,6 +538,10 @@ private:
 
 public:
 #if WITH_EDITORONLY_DATA
+	/** Information for thumbnail rendering */
+	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category = Thumbnail)
+	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
+
 	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual void ClearAllCachedCookedPlatformData() override;
 

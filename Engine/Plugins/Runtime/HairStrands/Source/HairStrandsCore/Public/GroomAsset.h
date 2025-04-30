@@ -693,6 +693,9 @@ public:
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
+	/** Thumbnail Info used for Groom Assets */
+	UPROPERTY(VisibleAnywhere, Instanced, Category = Thumbnail)
+	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
 
 	/** Asset data to be used when re-importing */
 	UPROPERTY(VisibleAnywhere, Instanced, Category = ImportSettings)

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "GroomAssetThumbnailScene.h"
 
+#include "AssetCompilingManager.h"
+
 #include "GroomActor.h"
 #include "GroomComponent.h"
 
@@ -29,7 +31,6 @@ void FGroomAssetThumbnailScene::SetGroomAsset(UGroomAsset* GroomAsset)
 	
 	if (ensure(GroomAsset))
 	{
-
 		PreviewActor->SetActorLocation(FVector(0, 0, 0), false);
 		PreviewActor->GetGroomComponent()->UpdateBounds();
 
@@ -62,7 +63,19 @@ void FGroomAssetThumbnailScene::GetViewMatrixParameters(const float InFOVDegrees
 	const float BoundsZOffset = GetBoundsZOffset(GroomAssetBounds);
 	const float TargetDistance = HalfMeshSize / FMath::Tan(HalfFOVRadians);
 
-	USceneThumbnailInfo* ThumbnailInfo = USceneThumbnailInfo::StaticClass()->GetDefaultObject<USceneThumbnailInfo>();;
+	USceneThumbnailInfo* ThumbnailInfo = nullptr;
+	if (USceneThumbnailInfo* GroomThumbnailInfo = Cast<USceneThumbnailInfo>(PreviewActor->GetGroomComponent()->GroomAsset->ThumbnailInfo))
+	{
+		ThumbnailInfo = GroomThumbnailInfo;
+		if (TargetDistance + ThumbnailInfo->OrbitZoom < 0)
+		{
+			ThumbnailInfo->OrbitZoom = -TargetDistance;
+		}
+	}
+	else
+	{
+		ThumbnailInfo = USceneThumbnailInfo::StaticClass()->GetDefaultObject<USceneThumbnailInfo>();
+	}
 	
 	OutOrigin = FVector(0, 0, -BoundsZOffset);
 	OutOrbitPitch = ThumbnailInfo->OrbitPitch;

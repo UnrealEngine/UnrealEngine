@@ -3,6 +3,7 @@
 #include "AssetDefinitions/AssetDefinition_MetaHumanWardrobeItem.h"
 
 #include "MetaHumanWardrobeItem.h"
+#include "ThumbnailRendering/SceneThumbnailInfo.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
@@ -27,6 +28,11 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanWardrobeItem::GetA
 	static const FAssetCategoryPath Categories[] = { Path };
 
 	return Categories;
+}
+
+UThumbnailInfo* UAssetDefinition_MetaHumanWardrobeItem::LoadThumbnailInfo(const FAssetData& InAssetData) const
+{
+	return UE::Editor::FindOrCreateThumbnailInfo(InAssetData.GetAsset(), USceneThumbnailInfo::StaticClass());
 }
 
 #undef LOCTEXT_NAMESPACE

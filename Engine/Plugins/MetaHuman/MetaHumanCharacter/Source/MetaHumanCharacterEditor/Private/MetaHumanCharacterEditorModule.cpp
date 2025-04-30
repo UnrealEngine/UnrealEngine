@@ -19,6 +19,8 @@
 #include "SMetaHumanCharacterEditorPreviewSettingsView.h"
 #include "SMetaHumanPreviewSceneDetailCustomization.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
+#include "MetaHumanWardrobeItem.h"
+#include "MetaHumanWardrobeItemThumbnailRenderer.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
@@ -123,7 +125,7 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 
 	// Register the thumbnail renderer
 	UThumbnailManager::Get().RegisterCustomRenderer(UMetaHumanCharacter::StaticClass(), UMetaHumanCharacterThumbnailRenderer::StaticClass());
-
+	UThumbnailManager::Get().RegisterCustomRenderer(UMetaHumanWardrobeItem::StaticClass(), UMetaHumanWardrobeItemThumbnailRenderer::StaticClass());
 	UE::MetaHuman::CheckMetaHumanContentInstallation();
 }
 
@@ -133,15 +135,20 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 	FMetaHumanCharacterEditorDebugCommands::Unregister();
 	FMetaHumanCharacterEditorToolCommands::Unregister();
 	FMetaHumanCharacterEditorStyle::Unregister();
-
-	if (FPropertyEditorModule* PropertyModulePtr = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
+	if (UObjectInitialized())
 	{
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorMakeupToolProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSubToolsProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorPreviewSceneDescription::StaticClass()->GetFName());
+		if (FPropertyEditorModule* PropertyModulePtr = FModuleManager::GetModulePtr<FPropertyEditorModule>(TEXT("PropertyEditor")))
+		{
+			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->GetFName());
+			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorMakeupToolProperties::StaticClass()->GetFName());
+			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
+			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSubToolsProperties::StaticClass()->GetFName());
+			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName());
+			PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorPreviewSceneDescription::StaticClass()->GetFName());
+		}
+	
+		UThumbnailManager::Get().UnregisterCustomRenderer(UMetaHumanCharacter::StaticClass());
+		UThumbnailManager::Get().UnregisterCustomRenderer(UMetaHumanWardrobeItem::StaticClass());
 	}
 }
 
