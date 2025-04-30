@@ -83,6 +83,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AppleARKitFaceSupport",
+			"Enabled": true
+		},
+		{
 			"Name": "LiveLink",
 			"Enabled": true
 		},
