@@ -44,7 +44,7 @@ void FGameplayTagContainerCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 
 		if (CategoriesString.ParseIntoArray(CategoriesStringList, TEXT(","), true) > 0)
 		{
-			UGameplayTagsManager::Get().RequestGameplayTagContainer(CategoriesStringList, MetaDataCategories);
+			UGameplayTagsManager::Get().RequestGameplayTagContainer(CategoriesStringList, MetaDataCategories, false);
 		}
 	}
 	
