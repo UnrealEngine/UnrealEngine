@@ -1010,7 +1010,7 @@ namespace uba
 		const tchar* platformStr = TC("Mac");
 		#endif
 		out.Resize(engineDirPos - out.data + 8).Append(TCV("Binaries")).Append(PathSeparator).Append(platformStr).Append(PathSeparator).Append("UnrealBuildAccelerator").Append(PathSeparator);
-		if (IsWindows)
+		if constexpr (IsWindows)
 			out.Append(isWindowsArm ? TC("arm64") : TC("x64")).Append(PathSeparator);
 		return true;
 	};

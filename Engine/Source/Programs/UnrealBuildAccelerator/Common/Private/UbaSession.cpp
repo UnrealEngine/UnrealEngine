@@ -517,7 +517,7 @@ namespace uba
 		if (dirKey != m_directoryForcedEmpty)
 		{
 			StringBuffer<4> realPath;
-			if (IsWindows)
+			if constexpr (IsWindows)
 			{
 				if (dirPath.count == 2)
 					dirPath = realPath.Append(dirPath).Append(PathSeparator);
@@ -2710,7 +2710,7 @@ namespace uba
 				out.directoryTableSize = GetDirectoryTableSize();
 			});
 
-		if (!IsWindows)
+		if constexpr (!IsWindows)
 		{
 			out.fileName.Append(fileName);
 			return true;

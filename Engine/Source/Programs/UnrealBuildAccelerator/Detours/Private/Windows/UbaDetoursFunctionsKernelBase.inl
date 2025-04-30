@@ -4113,13 +4113,6 @@ HANDLE Detoured_CreateConsoleScreenBuffer(DWORD dwDesiredAccess, DWORD dwShareMo
 	return True_CreateConsoleScreenBuffer(dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwFlags, lpScreenBufferData);
 }
 
-HRESULT WINAPI Detoured_CreatePseudoConsole(COORD size, HANDLE hInput, HANDLE hOutput, DWORD dwFlags, HPCON* phPC)
-{
-	DETOURED_CALL(CreatePseudoConsole);
-	DEBUG_LOG_TRUE(L"CreatePseudoConsole", L"");
-	return True_CreatePseudoConsole(size, hInput, hOutput, dwFlags, phPC);
-}
-
 BOOL Detoured_CreateProcessAsUserW(HANDLE hToken, LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LPSECURITY_ATTRIBUTES lpProcessAttributes, LPSECURITY_ATTRIBUTES lpThreadAttributes, BOOL bInheritHandles, DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory, LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation)
 {
 	DETOURED_CALL(CreateProcessAsUserW);

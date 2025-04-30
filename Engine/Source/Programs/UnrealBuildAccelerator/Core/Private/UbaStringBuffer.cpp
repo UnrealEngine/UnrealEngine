@@ -433,6 +433,19 @@ namespace uba
 		#endif
 	}
 
+	bool StringView::Contains(tchar c) const
+	{
+		for (const tchar* i = data, *e = data + count; i!=e; ++i)
+			if (*i == c)
+				return true;
+		return false;
+	}
+
+	bool StringView::StartsWith(const StringView& str, bool ignoreCase) const
+	{
+		return count >= str.count && uba::StartsWith(data, str.data, ignoreCase);
+	}
+
 	bool StringView::EndsWith(const tchar* value, bool ignoreCase) const
 	{
 		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);

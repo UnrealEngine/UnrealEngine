@@ -250,7 +250,6 @@
 	DETOURED_FUNCTION(SetConsoleTextAttribute) \
 	DETOURED_FUNCTION(SetConsoleTitleW) \
 	DETOURED_FUNCTION(CreateConsoleScreenBuffer) \
-	DETOURED_FUNCTION(CreatePseudoConsole) \
 	DETOURED_FUNCTION(CreateProcessAsUserW) \
 	DETOURED_FUNCTION(SetConsoleCtrlHandler) \
 	DETOURED_FUNCTION(GetConsoleOutputCP) \

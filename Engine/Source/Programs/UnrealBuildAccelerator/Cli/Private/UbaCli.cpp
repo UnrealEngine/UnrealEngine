@@ -36,7 +36,7 @@ namespace uba
 	u32				DefaultCapacityGb = 20;
 	const tchar*	DefaultRootDir = []() {
 		static tchar buf[256];
-		if (IsWindows)
+		if constexpr (IsWindows)
 			ExpandEnvironmentStringsW(TC("%ProgramData%\\Epic\\" UE_APP_NAME), buf, sizeof(buf));
 		else
 			GetFullPathNameW(TC("~/" UE_APP_NAME), sizeof_array(buf), buf, nullptr);

@@ -45,7 +45,7 @@ namespace uba
 	constexpr u32	DefaultListenTimeout = 5;
 	const tchar*	DefaultRootDir = [](){
 		static tchar buf[256];
-		if (IsWindows)
+		if constexpr (IsWindows)
 			ExpandEnvironmentStringsW(TC("%ProgramData%\\Epic\\" UE_APP_NAME), buf, sizeof(buf));
 		else
 			GetFullPathNameW(TC("~/" UE_APP_NAME), sizeof_array(buf), buf, nullptr);
@@ -536,7 +536,7 @@ namespace uba
 			}
 			else if (name.Equals(TCV("-nostore")))
 			{
-				if (IsWindows) // Only supported on windows atm.
+				if constexpr (IsWindows) // Only supported on windows atm.
 					useStorage = false;
 			}
 			else if (name.Equals(TCV("-nohandler")))

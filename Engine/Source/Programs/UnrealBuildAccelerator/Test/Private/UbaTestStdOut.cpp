@@ -87,7 +87,7 @@ namespace uba
 
 	bool TestStdOutLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
-		if (!IsWindows)
+		if constexpr (!IsWindows)
 			return true;
 		return TestStdOut(logger, testRootDir, false);
 	}
@@ -99,7 +99,7 @@ namespace uba
 
 	bool TestStdOutViaCmd(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
-		if (!IsWindows)
+		if constexpr (!IsWindows)
 			return true;
 		StringBuffer<> args;
 		args.Append(TCV("/c \""));
