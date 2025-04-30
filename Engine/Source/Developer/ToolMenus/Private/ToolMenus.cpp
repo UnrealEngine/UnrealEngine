@@ -2166,13 +2166,13 @@ void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMe
 			// Add a spacer before the middle and last alignment groups, and only if we've already added a section
 			if (bIsMiddleOrLast && SectionIndex > 0)
 			{
-				static constexpr float AlmostZero = 0.1f; // Using 0.0f results in different behavior, so we just use a small, sub-1 pixel value.
+				static constexpr float AlmostZero = UE_KINDA_SMALL_NUMBER; // Using 0.0f results in different behavior, so we just use a small, sub-1 pixel value (which is also used as a proportion of the overall layout space).
 
 				FMenuEntryStyleParams StyleParams;
 
 				StyleParams.HorizontalAlignment = HAlign_Right;
 				StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_StretchContent;
-				StyleParams.FillSize = 1.0f;
+				StyleParams.FillSize = AlmostZero;
 				StyleParams.FillSizeMin = AlmostZero; // Allow the spacer to shrink to nothing if another widget needs the space.
 				StyleParams.MinimumSize = AlmostZero;
 				StyleParams.DesiredWidthOverride = StyleParams.DesiredHeightOverride = AlmostZero;

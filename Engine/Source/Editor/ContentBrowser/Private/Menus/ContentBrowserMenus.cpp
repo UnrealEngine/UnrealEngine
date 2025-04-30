@@ -12,6 +12,8 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "UObject/NameTypes.h"
+#include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Layout/SSpacer.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
@@ -485,7 +487,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 										SNew(SBox)
 										.Padding(FMargin(-3))
 										[
-											ContentBrowser->LegacyContentSourceWidgets->FilterListPtr.ToSharedRef()
+											ContentBrowser->LegacyContentSourceWidgets->FilterListPtr.ToSharedRef()											
 										],
 										FText::GetEmpty()));
 
@@ -496,7 +498,15 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 										{
 											if (WeakContentBrowser.IsValid())
 											{
-												return WeakContentBrowser.Pin()->GetFilterLayout() == EFilterBarLayout::Horizontal ? EVisibility::Visible : EVisibility::Collapsed;
+												const TSharedRef<SContentBrowser> StrongContentBrowser = WeakContentBrowser.Pin().ToSharedRef();
+												const bool bIsHorizontal = StrongContentBrowser->GetFilterLayout() == EFilterBarLayout::Horizontal;
+												const bool bHasAnyFilters = StrongContentBrowser->LegacyContentSourceWidgets
+													&& StrongContentBrowser->LegacyContentSourceWidgets->FilterListPtr.IsValid()
+													&& StrongContentBrowser->LegacyContentSourceWidgets->FilterListPtr->HasAnyFilters();
+												
+												return bIsHorizontal && bHasAnyFilters
+													? EVisibility::Visible
+													: EVisibility::Collapsed;
 											}
 
 											return EVisibility::Collapsed;
@@ -533,12 +543,12 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 	                            .OnClicked(ContentBrowser, &SContentBrowser::ToggleLockClicked)
 	                            .AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserLock")));
 
-	                        InSection.AddEntry(
-	                            FToolMenuEntry::InitWidget(
-	                                "Lock",
-	                                LockToggleButton,
-	                                FText::GetEmpty()
-	                            ));
+							FToolMenuEntry& LockEntry = InSection.AddEntry(
+								FToolMenuEntry::InitWidget(
+									"Lock",
+									LockToggleButton,
+									FText::GetEmpty()
+								));
 	                    }
 	                }
 	            }));
