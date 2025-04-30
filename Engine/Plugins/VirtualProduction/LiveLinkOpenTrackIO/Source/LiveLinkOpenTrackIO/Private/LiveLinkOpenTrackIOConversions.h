@@ -147,6 +147,8 @@ namespace LiveLinkOpenTrackIOConversions
 						else
 						{
 							// Copy all parameters, we do not know what they are.
+							OutUnrealLensData.DistortionParameters.Append(Distortion.Radial.GetData(), Distortion.Radial.Num());
+							OutUnrealLensData.DistortionParameters.Append(Distortion.Tangential.GetData(), Distortion.Tangential.Num());
 							OutUnrealLensData.DistortionParameters = Distortion.Custom;
 						}
 
