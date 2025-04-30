@@ -397,22 +397,7 @@ void UFastGeoContainer::OnDestroyRenderState_Concurrent()
 		}
 
 		PendingDestroy.RenderState.NumProcessed = PendingDestroy.RenderState.NumToProcess;
-
-#if DO_CHECK
-		bDestroyRenderCommandCompleted = !Context.HasPendingWork();
-#endif
 	}
-
-#if DO_CHECK
-	if (!bDestroyRenderCommandCompleted)
-	{
-		ENQUEUE_RENDER_COMMAND(UFastGeoContainerDestroyed)(
-			[this](FRHICommandListImmediate& RHICmdList)
-			{
-				bDestroyRenderCommandCompleted = true;
-			});
-	}
-#endif
 }
 
 void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
@@ -446,12 +431,16 @@ void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 	}
 }
 
-void UFastGeoContainer::FinishDestroy()
+void UFastGeoContainer::BeginDestroy()
 {
-#if DO_CHECK
-	check(bDestroyRenderCommandCompleted);
-#endif
-	Super::FinishDestroy();
+	Super::BeginDestroy();
+	DestroyFence.BeginFence();
+}
+
+bool UFastGeoContainer::IsReadyForFinishDestroy()
+{
+	bool bResult = Super::IsReadyForFinishDestroy() && DestroyFence.IsFenceComplete();
+	return bResult;
 }
 
 #if WITH_EDITOR

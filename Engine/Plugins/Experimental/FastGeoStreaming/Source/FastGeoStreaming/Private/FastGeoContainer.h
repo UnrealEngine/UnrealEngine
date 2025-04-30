@@ -74,7 +74,8 @@ public:
 	FFastGeoComponentCluster* GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex);
 
 	//~ Begin UObject Interface
-	virtual void FinishDestroy() override;
+	virtual void BeginDestroy() override;
+	virtual bool IsReadyForFinishDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR
@@ -248,9 +249,7 @@ private:
 
 	bool bIsRegistered = false;
 
-#if DO_CHECK
-	TAtomic<bool> bDestroyRenderCommandCompleted = true;
-#endif
+	FRenderCommandFence DestroyFence;
 
 	friend class FFastGeoGatherFastGeoContainerAssetRefsArchive;
 };
