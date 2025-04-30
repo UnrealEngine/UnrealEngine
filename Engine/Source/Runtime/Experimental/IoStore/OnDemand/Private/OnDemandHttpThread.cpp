@@ -2,8 +2,6 @@
 
 #include "OnDemandHttpThread.h"
 
-#if UE_ENABLE_REQUEST_THREAD
-
 #include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -50,23 +48,79 @@ static const TCHAR* LexToString(EThreadPriority Priority)
 namespace UE::IoStore
 {
 
-////////////////////////////////////////
-// START EXTERN CVARS
-////////////////////////////////////////
+///////////////////////////////////////////////////////////////////////////////
+int32 GIasHttpHealthCheckWaitTime = 3000;
+static FAutoConsoleVariableRef CVar_IasHttpHealthCheckWaitTime(
+	TEXT("ias.HttpHealthCheckWaitTime"),
+	GIasHttpHealthCheckWaitTime,
+	TEXT("Number of milliseconds to wait before reconnecting to avaiable endpoint(s)")
+);
 
-extern int32 GIasHttpHealthCheckWaitTime;
-extern int32 GOnDemandBackendThreadPriorityIndex;
-extern int32 GIasHttpTimeOutMs;
-extern int32 GIasHttpConnectionCount;
-extern int32 GIasHttpRecvBufKiB;
-extern int32 GIasHttpRetryCount;
-extern int32 GIasHttpFailTimeOutMs;
-extern bool GIasHttpAllowChunkedXfer;
-extern int32 GIasHttpConcurrentRequests;
-extern int32 GIasHttpRateLimitKiBPerSecond;
-extern int32 GIasHttpPollTimeoutMs;
+int32 GOnDemandBackendThreadPriorityIndex = 4; // EThreadPriority::TPri_AboveNormal
+FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
+	TEXT("ias.onDemandBackendThreadPriority"),
+	GOnDemandBackendThreadPriorityIndex,
+	TEXT("Thread priority of the on demand backend thread: 0=Lowest, 1=BelowNormal, 2=SlightlyBelowNormal, 3=Normal, 4=AboveNormal\n")
+	TEXT("Note that this is switchable at runtime"),
+	ECVF_Default);
 
-const int32 GREPLACEOnDemandBackendThreadPriorities[5] =
+int32 GIasHttpConnectionCount = 4;
+static FAutoConsoleVariableRef CVar_IasHttpConnectionCount(
+	TEXT("ias.HttpConnectionCount"),
+	GIasHttpConnectionCount,
+	TEXT("Number of open HTTP connections to the on demand endpoint(s).")
+);
+
+int32 GIasHttpRecvBufKiB = -1;
+static FAutoConsoleVariableRef CVar_GIasHttpRecvBufKiB(
+	TEXT("ias.HttpRecvBufKiB"),
+	GIasHttpRecvBufKiB,
+	TEXT("Recv buffer size")
+);
+
+int32 GIasHttpRetryCount = -1;
+static FAutoConsoleVariableRef CVar_IasHttpRetryCount(
+	TEXT("ias.HttpRetryCount"),
+	GIasHttpRetryCount,
+	TEXT("Number of times that a request should be retried before being considered failed. A negative value will use the default behaviour, which is one retry per host url provided.")
+);
+
+int32 GIasHttpFailTimeOutMs = 4 * 1000;
+static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
+	TEXT("ias.HttpFailTimeOutMs"),
+	GIasHttpFailTimeOutMs,
+	TEXT("Fail infinite network waits that take longer than this (in ms, a value of zero will use the default)")
+);
+
+bool GIasHttpAllowChunkedXfer = false;
+static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
+	TEXT("ias.HttpAllowChunkedXfer"),
+	GIasHttpAllowChunkedXfer,
+	TEXT("Enable/disable IAS' support for chunked transfer encoding")
+);
+
+int32 GIasHttpConcurrentRequests = 8;
+static FAutoConsoleVariableRef CVar_IasHttpConcurrentRequests(
+	TEXT("ias.HttpConcurrentRequests"),
+	GIasHttpConcurrentRequests,
+	TEXT("Number of concurrent requests in the http client.")
+);
+
+int32 GIasHttpRateLimitKiBPerSecond = 0;
+static FAutoConsoleVariableRef CVar_GIasHttpRateLimitKiBPerSecond(
+	TEXT("ias.HttpRateLimitKiBPerSecond"),
+	GIasHttpRateLimitKiBPerSecond,
+	TEXT("Http throttle limit in KiBPerSecond")
+);
+
+int32 GIasHttpPollTimeoutMs = 17;
+static FAutoConsoleVariableRef CVar_GIasHttpPollTimeoutMs(
+	TEXT("ias.HttpPollTimeoutMs"),
+	GIasHttpPollTimeoutMs,
+	TEXT("Http tick poll timeout in milliseconds")
+);
+
+const int32 GOnDemandBackendThreadPriorities[5] =
 {
 	EThreadPriority::TPri_Lowest,
 	EThreadPriority::TPri_BelowNormal,
@@ -74,6 +128,12 @@ const int32 GREPLACEOnDemandBackendThreadPriorities[5] =
 	EThreadPriority::TPri_Normal,
 	EThreadPriority::TPri_AboveNormal
 };
+
+////////////////////////////////////////
+// START EXTERN CVARS
+////////////////////////////////////////
+
+extern int32 GIasHttpTimeOutMs;
 
 ////////////////////////////////////////
 // END EXTERN CVARS
@@ -113,20 +173,15 @@ struct FHttpRequest
 	int32 Priority = 0;
 };
 
-FOnDemandHttpThread* FOnDemandHttpThread::SingletonInstance = nullptr;
-
 FOnDemandHttpThread::FOnDemandHttpThread()
 {
 	LLM_SCOPE_BYTAG(Ias);
 
-	checkf(SingletonInstance == nullptr, TEXT("Attempting to create multiple instances of FOnDemandHttpThread"));
-	SingletonInstance = this;
-
 #if UE_IOSTORE_ONDEMAND_NO_HTTP_THREAD
 	ensure(TryCreateHttpClient());
 #else
-	const int32 ThreadPriorityIndex			= FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GREPLACEOnDemandBackendThreadPriorities) - 1);
-	EThreadPriority DesiredThreadPriority	= (EThreadPriority)GREPLACEOnDemandBackendThreadPriorities[ThreadPriorityIndex];
+	const int32 ThreadPriorityIndex			= FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GOnDemandBackendThreadPriorities) - 1);
+	EThreadPriority DesiredThreadPriority	= (EThreadPriority)GOnDemandBackendThreadPriorities[ThreadPriorityIndex];
 	ThreadPriority							= DesiredThreadPriority;
 	const uint32 StackSize					= 0; // Use default stack size
 	const uint64 ThreadAffinityMask			= FGenericPlatformAffinity::GetNoAffinityMask();
@@ -139,19 +194,10 @@ FOnDemandHttpThread::FOnDemandHttpThread()
 
 FOnDemandHttpThread::~FOnDemandHttpThread()
 {
-	checkf(SingletonInstance == this, TEXT("SingletonInstance was reassigned"));
-	SingletonInstance = nullptr;
-
 	Thread.Reset();
 
 	// TODO: Not 100% sure this is still needed?
 	DrainHttpRequests();
-}
-
-FOnDemandHttpThread& FOnDemandHttpThread::Get()
-{
-	check(SingletonInstance != nullptr);
-	return *SingletonInstance;
 }
 
 FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
@@ -410,8 +456,8 @@ bool FOnDemandHttpThread::TryCreateHttpClient()
 void FOnDemandHttpThread::UpdateThreadPriorityIfNeeded()
 {
 	// Read the thread priority from the cvar
-	int32 ThreadPriorityIndex = FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GREPLACEOnDemandBackendThreadPriorities) - 1);
-	EThreadPriority DesiredThreadPriority = (EThreadPriority)GREPLACEOnDemandBackendThreadPriorities[ThreadPriorityIndex];
+	int32 ThreadPriorityIndex = FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GOnDemandBackendThreadPriorities) - 1);
+	EThreadPriority DesiredThreadPriority = (EThreadPriority)GOnDemandBackendThreadPriorities[ThreadPriorityIndex];
 	if (DesiredThreadPriority != ThreadPriority)
 	{
 		UE_LOGFMT(LogIas, Log, "Updated IoStoreOnDemand.Http thread priority to '{Priority}'", LexToString(DesiredThreadPriority));
@@ -434,5 +480,3 @@ void FOnDemandHttpThread::DestroyRequest(FHttpRequest* Request)
 }
 
 } //namespace UE::IoStore
-
-#endif // UE_ENABLE_REQUEST_THREAD

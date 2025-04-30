@@ -10,8 +10,6 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/PreprocessorHelpers.h"
-#include "HAL/Runnable.h"
-#include "HAL/RunnableThread.h"
 #include "IO/Http/LaneTrace.h"
 #include "IO/IoAllocators.h"
 #include "IO/IoAllocators.h"
@@ -99,67 +97,11 @@ static FAutoConsoleVariableRef CVar_IasHttpPrimaryEndpoint(
 	TEXT("Primary endpoint to use returned from the distribution endpoint")
 );
 
-int32 GIasHttpPollTimeoutMs = 17;
-static FAutoConsoleVariableRef CVar_GIasHttpPollTimeoutMs(
-	TEXT("ias.HttpPollTimeoutMs"),
-	GIasHttpPollTimeoutMs,
-	TEXT("Http tick poll timeout in milliseconds")
-);
-
-int32 GIasHttpRateLimitKiBPerSecond = 0;
-static FAutoConsoleVariableRef CVar_GIasHttpRateLimitKiBPerSecond(
-	TEXT("ias.HttpRateLimitKiBPerSecond"),
-	GIasHttpRateLimitKiBPerSecond,
-	TEXT("Http throttle limit in KiBPerSecond")
-);
-
-int32 GIasHttpRecvBufKiB = -1;
-static FAutoConsoleVariableRef CVar_GIasHttpRecvBufKiB(
-	TEXT("ias.HttpRecvBufKiB"),
-	GIasHttpRecvBufKiB,
-	TEXT("Recv buffer size")
-);
-
-int32 GIasHttpConcurrentRequests = 8;
-static FAutoConsoleVariableRef CVar_IasHttpConcurrentRequests(
-	TEXT("ias.HttpConcurrentRequests"),
-	GIasHttpConcurrentRequests,
-	TEXT("Number of concurrent requests in the http client.")
-);
-
-int32 GIasHttpConnectionCount = 4;
-static FAutoConsoleVariableRef CVar_IasHttpConnectionCount(
-	TEXT("ias.HttpConnectionCount"),
-	GIasHttpConnectionCount,
-	TEXT("Number of open HTTP connections to the on demand endpoint(s).")
-);
-
-int32 GIasHttpFailTimeOutMs = 4 * 1000;
-static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
-	TEXT("ias.HttpFailTimeOutMs"),
-	GIasHttpFailTimeOutMs,
-	TEXT("Fail infinite network waits that take longer than this (in ms, a value of zero will use the default)")
-);
-
-int32 GIasHttpRetryCount = -1;
-static FAutoConsoleVariableRef CVar_IasHttpRetryCount(
-	TEXT("ias.HttpRetryCount"),
-	GIasHttpRetryCount,
-	TEXT("Number of times that a request should be retried before being considered failed. A negative value will use the default behaviour, which is one retry per host url provided.")
-);
-
 int32 GIasHttpTimeOutMs = 10 * 1000;
 static FAutoConsoleVariableRef CVar_IasHttpTimeOutMs(
 	TEXT("ias.HttpTimeOutMs"),
 	GIasHttpTimeOutMs,
 	TEXT("Time out value for HTTP requests in milliseconds")
-);
-
-int32 GIasHttpHealthCheckWaitTime = 3000;
-static FAutoConsoleVariableRef CVar_IasHttpHealthCheckWaitTime(
-	TEXT("ias.HttpHealthCheckWaitTime"),
-	GIasHttpHealthCheckWaitTime,
-	TEXT("Number of milliseconds to wait before reconnecting to avaiable endpoint(s)")
 );
 
 bool GIasHttpEnabled = true;
@@ -202,13 +144,6 @@ static FAutoConsoleVariableRef CVar_DistributedEndpointAttemptCount(
 	TEXT("ias.DistributedEndpointAttemptCount"),
 	GDistributedEndpointAttemptCount,
 	TEXT("Number of times we should try to resolve a distributed endpoint befor eusing the fallback url (if there is one)")
-);
-
-bool GIasHttpAllowChunkedXfer = false;
-static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
-	TEXT("ias.HttpAllowChunkedXfer"),
-	GIasHttpAllowChunkedXfer,
-	TEXT("Enable/disable IAS' support for chunked transfer encoding")
 );
 
 bool GIasEnableWriteOnlyDecoding = false;
@@ -254,34 +189,6 @@ FAutoConsoleVariableRef CVarCompleteMaterializeTaskPriority(
 	TEXT("Task priority for the CompleteCacheRead task (0 = foreground/high, 1 = foreground/normal, 2 = background/high, 3 = background/normal, 4 = background/low)."),
 	ECVF_Default
 );
-
-// Thread priority cvar (settable at runtime)
-// We declare these explicitly rather than just casting the cvar in case the enum changes in future
-const int32 GOnDemandBackendThreadPriorities[] =
-{
-	EThreadPriority::TPri_Lowest,
-	EThreadPriority::TPri_BelowNormal,
-	EThreadPriority::TPri_SlightlyBelowNormal,
-	EThreadPriority::TPri_Normal,
-	EThreadPriority::TPri_AboveNormal
-};
-
-const TCHAR* GOnDemandBackendThreadPriorityNames[] =
-{
-	TEXT("TPri_Lowest"),
-	TEXT("TPri_BelowNormal"),
-	TEXT("TPri_SlightlyBelowNormal"),
-	TEXT("TPri_Normal"),
-	TEXT("TPri_AboveNormal")
-};
-
-int32 GOnDemandBackendThreadPriorityIndex = 4; // EThreadPriority::TPri_AboveNormal
-FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
-	TEXT("ias.onDemandBackendThreadPriority"),
-	GOnDemandBackendThreadPriorityIndex,
-	TEXT("Thread priority of the on demand backend thread: 0=Lowest, 1=BelowNormal, 2=SlightlyBelowNormal, 3=Normal, 4=AboveNormal\n")
-	TEXT("Note that this is switchable at runtime"),
-	ECVF_Default);
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -483,9 +390,7 @@ struct FChunkRequest
 	FChunkRequestParams Params;
 	FIoRequestImpl* RequestHead;
 	FIoRequestImpl* RequestTail;
-#if UE_ENABLE_IAS_REQUEST_THREAD
 	FOnDemandHttpThread::FRequestHandle HttpRequest = 0;
-#endif //UE_ENABLE_IAS_REQUEST_THREAD
 	FIASHostGroup HostGroup; // Still used in a few places even when UE_ENABLE_IAS_REQUEST_THREAD is enabled
 	FIoBuffer Chunk;
 	uint64 StartTime;
@@ -555,8 +460,7 @@ static void LogIoResult(
 
 ///////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoBackend final
-	: public FRunnable
-	, public IOnDemandIoDispatcherBackend
+	: public IOnDemandIoDispatcherBackend
 {
 	using FIoRequestQueue = TThreadSafeIntrusiveQueue<FIoRequestImpl>;
 	using FChunkRequestQueue = TThreadSafeIntrusiveQueue<FChunkRequest>;
@@ -641,7 +545,7 @@ class FOnDemandIoBackend final
 			return ChunkRequest;
 		}
 
-		bool Cancel(FIoRequestImpl* Request, IIasCache* TheCache)
+		bool Cancel(FIoRequestImpl* Request, FOnDemandHttpThread& TheHttpClient, IIasCache* TheCache)
 		{
 #if UE_ALLOW_DISABLE_CANCELLING
 			if (GIasCancelationEnabled == false)
@@ -681,9 +585,7 @@ class FOnDemandIoBackend final
 					check(ChunkRequest.RequestTail == nullptr);
 
 					ChunkRequest.bCancelled = true;
-#if UE_ENABLE_IAS_REQUEST_THREAD
-					FOnDemandHttpThread::Get().CancelRequest(ChunkRequest.HttpRequest);
-#endif // UE_ENABLE_IAS_REQUEST_THREAD
+					TheHttpClient.CancelRequest(ChunkRequest.HttpRequest);
 
 					if (TheCache != nullptr)
 					{
@@ -737,7 +639,7 @@ class FOnDemandIoBackend final
 	};
 public:
 
-	FOnDemandIoBackend(const FOnDemandEndpointConfig& InConfig, FOnDemandIoStore& InIoStore, TUniquePtr<IIasCache>&& InCache);
+	FOnDemandIoBackend(const FOnDemandEndpointConfig& InConfig, FOnDemandIoStore& InIoStore, FOnDemandHttpThread& InHttpClient, TUniquePtr<IIasCache>&& InCache);
 	virtual ~FOnDemandIoBackend();
 
 	// I/O dispatcher backend
@@ -763,54 +665,36 @@ public:
 	
 	virtual FOnDemandStreamingCacheUsage GetCacheUsage() const override;
 
-	// Runnable
-	virtual bool Init() override { return true; }
-	virtual uint32 Run() override;
-	virtual void Stop() override;
-
 private:
 	bool Resolve(FIoRequestImpl* Request);
 
-	void ConditionallyStartBackendThread();
+	void BeginCreateDefaultHostGroup();
 	void IssueHttpRequest(FChunkRequest* ChunkRequest);
 	void CompleteRequest(FChunkRequest* ChunkRequest);
 	void CompleteCacheRead(FChunkRequest* ChunkRequest);
 	bool ResolveDefaultHostGroup();
 	bool CreateDefaultHostGroup();
 	bool ResolveDistributedEndpoint(const FDistributedEndpointUrl& Url, TArray<FString>& OutUrls);
-	void ProcessHttpRequests(FMultiEndpointHttpClient& HttpClient, int32 MaxConcurrentRequests);
 	int32 WaitForCompleteRequestTasks(float WaitTimeSeconds, float PollTimeSeconds);
-	void DrainHttpRequests();
-	void UpdateThreadPriorityIfNeeded();
 	void OnThreadTickIdle();
 
 #if UE_IAS_DEBUG_CONSOLE_CMDS
 	void RunRequestTest(const TArray<FString>& Args) const;
 #endif // UE_IAS_DEBUG_CONSOLE_CMDS
 
-
 	FOnDemandIoStore& IoStore;
+	FOnDemandHttpThread& HttpClient;
 	TUniquePtr<IIasCache> Cache;
 	TSharedPtr<const FIoDispatcherBackendContext> BackendContext;
-	TUniquePtr<FRunnableThread> BackendThread;
-	FEventRef TickBackendEvent;
 	FChunkRequests ChunkRequests;
 	FIoRequestQueue CompletedRequests;
-	FChunkRequestQueue HttpRequests;
-	TArray<FChunkRequest*> PendingCacheGets;
 	FBackendStatus BackendStatus;
 	TArray<FString> DefaultUrls;
 	FOnDemandIoBackendStats Stats;
 	FDistributedEndpointUrl DistributionUrl;
 	FEventRef DistributedEndpointEvent;
 	FIASHostGroup DefaultHostGroup;
-
-	EThreadPriority CurrentThreadPriority;
-
-#if UE_ENABLE_IAS_REQUEST_THREAD
 	FDelegateHandle OnThreadTickIdleHandle;
-#endif // UE_ENABLE_IAS_REQUEST_THREAD
-
 	mutable FRWLock Lock;
 	std::atomic_uint32_t InflightCacheRequestCount{0};
 	std::atomic_bool bStopRequested{false};
@@ -821,11 +705,11 @@ private:
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FOnDemandIoStore& InIoStore, TUniquePtr<IIasCache>&& InCache)
+FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FOnDemandIoStore& InIoStore, FOnDemandHttpThread& InHttpClient, TUniquePtr<IIasCache>&& InCache)
 	: IoStore(InIoStore)
+	, HttpClient(InHttpClient)
 	, Cache(MoveTemp(InCache))
 	, Stats(BackendStatus)
-	, CurrentThreadPriority(EThreadPriority::TPri_Num)
 {
 	FAnsiString EndpointTestPath = StringCast<ANSICHAR>(*Config.TocPath).Get();
 
@@ -853,8 +737,6 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 			{
 				UE_LOG(LogIas, Display, TEXT("User invoked http error via 'ias.InvokeHttpFailure'"));
 				FHostGroupManager::Get().DisconnectAll();
-
-				TickBackendEvent->Trigger(); // Wake up the backend in case it is ideal waiting for requests
 			}),
 		ECVF_Default)
 	);
@@ -900,8 +782,8 @@ void FOnDemandIoBackend::Initialize(TSharedRef<const FIoDispatcherBackendContext
 	LLM_SCOPE_BYTAG(Ias);
 	UE_LOG(LogIas, Log, TEXT("Initializing on demand I/O dispatcher backend"));
 	BackendContext = Context;
-
-	ConditionallyStartBackendThread();
+	BeginCreateDefaultHostGroup();
+	OnThreadTickIdleHandle = HttpClient.OnTickIdle().AddRaw(this, &FOnDemandIoBackend::OnThreadTickIdle);
 }
 
 void FOnDemandIoBackend::Shutdown()
@@ -915,39 +797,17 @@ void FOnDemandIoBackend::Shutdown()
 
 	UE_LOG(LogIas, Log, TEXT("Shutting down on demand I/O dispatcher backend"));
 
-#if UE_ENABLE_IAS_REQUEST_THREAD
 	if (OnThreadTickIdleHandle.IsValid())
 	{
-		FOnDemandHttpThread::Get().OnTickIdle().Remove(OnThreadTickIdleHandle);
+		HttpClient.OnTickIdle().Remove(OnThreadTickIdleHandle);
 		OnThreadTickIdleHandle.Reset();
 	}
-#endif // UE_ENABLE_IAS_REQUEST_THREAD
-
-	// Stop and wait for our backend thread to finish.
-	// Note, the IoDispatcher typically waits for all its pending io requests before shutting down its backends.
-	BackendThread.Reset();
-
-	// Drain any remaining (cancelled) http requests that already been completed from the IoDispatcher point of view.
-	DrainHttpRequests();
 
 	// The CompleteRequest tasks may still be executing a while after the IoDispatcher has been notified about the completed io requests.
 	const int32 NumPending = WaitForCompleteRequestTasks(5.0f, 0.1f);
 	UE_CLOG(NumPending > 0, LogIas, Warning, TEXT("%d request(s) still pending after shutdown"), NumPending);
 
 	BackendContext.Reset();
-}
-
-void FOnDemandIoBackend::UpdateThreadPriorityIfNeeded()
-{
-	// Read the thread priority from the cvar
-	int32 ThreadPriorityIndex = FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GOnDemandBackendThreadPriorities) - 1);
-	EThreadPriority DesiredThreadPriority = (EThreadPriority)GOnDemandBackendThreadPriorities[ThreadPriorityIndex];
-	if (DesiredThreadPriority != CurrentThreadPriority)
-	{
-		UE_LOG(LogIas, Log, TEXT("Setting backend http thread priority to %s"), GOnDemandBackendThreadPriorityNames[ThreadPriorityIndex]);
-		FPlatformProcess::SetThreadPriority(DesiredThreadPriority);
-		CurrentThreadPriority = DesiredThreadPriority;
-	}
 }
 
 void FOnDemandIoBackend::OnThreadTickIdle()
@@ -964,21 +824,8 @@ void FOnDemandIoBackend::OnThreadTickIdle()
 	}
 }
 
-void FOnDemandIoBackend::ConditionallyStartBackendThread()
+void FOnDemandIoBackend::BeginCreateDefaultHostGroup()
 {
-#if !UE_ENABLE_IAS_REQUEST_THREAD
-	FWriteScopeLock _(Lock);
-	if (BackendThread.IsValid() == false)
-	{
-		// Read the desired thread priority from the cvar
-		int32 ThreadPriorityIndex = FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GOnDemandBackendThreadPriorities) - 1);
-		EThreadPriority DesiredThreadPriority = (EThreadPriority)GOnDemandBackendThreadPriorities[ThreadPriorityIndex];
-		CurrentThreadPriority = DesiredThreadPriority;
-
-		BackendThread.Reset(FRunnableThread::Create(this, TEXT("Ias.Http"), 0, DesiredThreadPriority));
-	}
-#else
-
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
 		{
 			if (CreateDefaultHostGroup())
@@ -986,15 +833,11 @@ void FOnDemandIoBackend::ConditionallyStartBackendThread()
 				BackendStatus.SetHttpEnabled(true);
 			}
 		});
-
-	OnThreadTickIdleHandle = FOnDemandHttpThread::Get().OnTickIdle().AddRaw(this, &FOnDemandIoBackend::OnThreadTickIdle);
-#endif // UE_ENABLE_IAS_REQUEST_THREAD
 }
 
 void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
 {
-#if UE_ENABLE_IAS_REQUEST_THREAD
-	ChunkRequest->HttpRequest = FOnDemandHttpThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange, ChunkRequest->Priority,
+	ChunkRequest->HttpRequest = HttpClient.IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange, ChunkRequest->Priority,
 		[this, ChunkRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 		{
 			ChunkRequest->Chunk = MoveTemp(Data);
@@ -1013,11 +856,6 @@ void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
 		});
 
 	check(ChunkRequest->HttpRequest != nullptr);
-#else
-	Stats.OnHttpEnqueue();
-	HttpRequests.EnqueueByPriority(ChunkRequest);
-	TickBackendEvent->Trigger();
-#endif //UE_ENABLE_IAS_REQUEST_THREAD
 }
 
 void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
@@ -1112,11 +950,6 @@ void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 		Cache->Put(ChunkRequest->Params.ChunkKey, Chunk);
 	}
 
-	if (BackendStatus.ShouldAbandonCache() && InflightCacheRequestCount.load(std::memory_order_relaxed) == 0)
-	{
-		TickBackendEvent->Trigger();
-	}
-
 	ChunkRequests.Release(ChunkRequest);
 }
 
@@ -1200,12 +1033,7 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 	{
 		if (bUpdatePriority)
 		{
-#if UE_ENABLE_IAS_REQUEST_THREAD
-			FOnDemandHttpThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
-#else
-			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::UpdatePriorityForIoRequest);
-			HttpRequests.Reprioritize(ChunkRequest, ChunkRequest->Priority);
-#endif // UE_ENABLE_IAS_REQUEST_THREAD
+			HttpClient.ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
 		}
 		// The chunk for the request is already inflight 
 		return true;
@@ -1277,7 +1105,7 @@ void FOnDemandIoBackend::ResolveIoRequests(FIoRequestList Requests, FIoRequestLi
 
 void FOnDemandIoBackend::CancelIoRequest(FIoRequestImpl* Request)
 {
-	if (ChunkRequests.Cancel(Request, Cache.Get()))
+	if (ChunkRequests.Cancel(Request, HttpClient, Cache.Get()))
 	{
 		CompletedRequests.Enqueue(Request);
 		BackendContext->WakeUpDispatcherThreadDelegate.Execute();
@@ -1289,11 +1117,7 @@ void FOnDemandIoBackend::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::UpdatePriorityForIoRequest);
 	if (FChunkRequest* ChunkRequest = ChunkRequests.TryUpdatePriority(Request))
 	{
-#if UE_ENABLE_IAS_REQUEST_THREAD
-		FOnDemandHttpThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
-#else
-		HttpRequests.Reprioritize(ChunkRequest, ChunkRequest->Priority);
-#endif // UE_ENABLE_IAS_REQUEST_THREAD
+		HttpClient.ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
 	}
 }
 
@@ -1542,190 +1366,6 @@ FOnDemandStreamingCacheUsage FOnDemandIoBackend::GetCacheUsage() const
 	return Usage; 
 }
 
-void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClient, int32 MaxConcurrentRequests)
-{
-	int32 NumConcurrentRequests = 0;
-	FChunkRequest* NextChunkRequest = HttpRequests.Dequeue();
-
-	// TODO: It would be better to only update connections as they need it, consider doing this on
-	// hostgroup connect/disconnect events.
-	HttpClient.UpdateConnections();
-
-	while (NextChunkRequest)
-	{
-		while (NextChunkRequest)
-		{
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::IssueHttpGet);
-				FChunkRequest* ChunkRequest = NextChunkRequest;
-				NextChunkRequest = ChunkRequest->NextRequest;
-				ChunkRequest->NextRequest = nullptr;
-
-				Stats.OnHttpDequeue();
-
-				if (ChunkRequest->bCancelled)
-				{
-					CompleteRequest(ChunkRequest);
-					Stats.OnHttpCancel();
-				}
-				else if (!ChunkRequest->HostGroup.IsConnected() || !BackendStatus.IsHttpEnabled())
-				{
-					CompleteRequest(ChunkRequest);
-					// Technically this request is being skipped because of a pre-existing error. It is not
-					// an error itself and it is not being canceled by higher level code. However we do not
-					// currently have a statistic for that and we have to call one of the existing types in
-					// order to correctly reduce the pending count.
-					Stats.OnHttpCancel();
-				}
-				else
-				{
-					TAnsiStringBuilder<256> Url;
-					ChunkRequest->Params.GetUrl(Url);
-
-					NumConcurrentRequests++;
-
-					auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
-
-					HttpClient.Get(ChunkRequest->HostGroup.GetUnderlyingHostGroup(), AnsiUrl, ChunkRequest->Params.ChunkRange,
-						[this, ChunkRequest, &NumConcurrentRequests]
-						(FMultiEndpointHttpClientResponse&& HttpResponse)
-						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::RequestCallback);
-							NumConcurrentRequests--;
-
-							if (HttpResponse.RetryCount > 0)
-							{
-								Stats.OnHttpRetry();
-							}
-
-							Stats.OnHttpCdnCacheReply(HttpResponse.CDNCacheStatus);
-
-							if (HttpResponse.IsOk())
-							{
-								ChunkRequest->HostGroup.OnSuccessfulResponse();
-
-								ChunkRequest->Chunk = MoveTemp(HttpResponse.Body);
-								Stats.OnHttpGet(ChunkRequest->Chunk.DataSize(), HttpResponse.Sample.RecvMs);
-
-								UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ChunkRequest]()
-									{
-										CompleteRequest(ChunkRequest);
-									}, GetRequestCompletionTaskPriority());
-							}
-							else
-							{
-								Stats.OnHttpError();
-
-								if (ChunkRequest->HostGroup.OnFailedResponse())
-								{
-									// A disconnect was triggered
-									Stats.OnHttpDisconnected();
-								}
-
-								CompleteRequest(ChunkRequest);
-							}
-						});
-				}
-			}
-
-			if (NumConcurrentRequests >= MaxConcurrentRequests)
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::TickHttpSaturated);
-				while (NumConcurrentRequests >= MaxConcurrentRequests) //-V654
-				{
-					HttpClient.Tick(MAX_uint32, GIasHttpRateLimitKiBPerSecond);
-				}
-			}
-
-			if (!NextChunkRequest)
-			{
-				NextChunkRequest = HttpRequests.Dequeue();
-			}
-		}
-
-		{
-			// Keep processing pending connections until all requests are completed or a new one is issued
-			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::TickHttp);
-			while (HttpClient.Tick(GIasHttpPollTimeoutMs, GIasHttpRateLimitKiBPerSecond))
-			{
-				if (!NextChunkRequest)
-				{
-					NextChunkRequest = HttpRequests.Dequeue();
-				}
-				if (NextChunkRequest)
-				{
-					break;
-				}
-			}
-		}
-	} 
-}
-
-void FOnDemandIoBackend::DrainHttpRequests()
-{
-	FChunkRequest* Iterator = HttpRequests.Dequeue();
-	while (Iterator != nullptr)
-	{
-		FChunkRequest* Request = Iterator;
-		Iterator = Iterator->NextRequest;
-
-		Stats.OnHttpDequeue();
-		CompleteRequest(Request);
-		Stats.OnHttpCancel();
-	}
-}
-
-uint32 FOnDemandIoBackend::Run()
-{
-	LLM_SCOPE_BYTAG(Ias);
-
-	if (!CreateDefaultHostGroup())
-	{
-		return 0;
-	}
-
-	TUniquePtr<FMultiEndpointHttpClient> HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
-		{
-			.MaxConnectionCount = GIasHttpConnectionCount,
-			.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
-			.MaxRetryCount = GIasHttpRetryCount,
-			.TimeoutMs = GIasHttpFailTimeOutMs,
-			.Redirects = EHttpRedirects::Disabled,
-			.bEnableThreadSafetyChecks = true,
-			.bAllowChunkedTransfer = GIasHttpAllowChunkedXfer,
-			.LogCategory = &LogIas,
-			.LogVerbosity = ELogVerbosity::VeryVerbose
-		});
-	check(HttpClient.IsValid());
-
-	BackendStatus.SetHttpEnabled(true);
-
-	while (!bStopRequested)
-	{
-		UpdateThreadPriorityIfNeeded();
-
-		ProcessHttpRequests(*HttpClient, FMath::Min(GIasHttpConcurrentRequests, 32));
-
-		if (!bStopRequested)
-		{
-			FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
-
-			OnThreadTickIdle();
-
-			TickBackendEvent->Wait(FHostGroupManager::Get().GetNumDisconnctedHosts() > 0 ? GIasHttpHealthCheckWaitTime : MAX_uint32);
-		}
-	}
-
-	return 0;
-}
-
-void FOnDemandIoBackend::Stop()
-{
-	bStopRequested = true;
-	TickBackendEvent->Trigger();
-	DistributedEndpointEvent->Trigger();
-}
-
 int32 FOnDemandIoBackend::WaitForCompleteRequestTasks(float WaitTimeSeconds, float PollTimeSeconds)
 {
 	const double StartTime = FPlatformTime::Seconds();
@@ -1783,10 +1423,11 @@ void FOnDemandIoBackend::RunRequestTest(const TArray<FString>& Args) const
 TSharedPtr<IOnDemandIoDispatcherBackend> MakeOnDemandIoDispatcherBackend(
 	const FOnDemandEndpointConfig& Config,
 	FOnDemandIoStore& IoStore,
+	FOnDemandHttpThread& HttpClient,
 	TUniquePtr<IIasCache>&& Cache)
 {
 	return MakeShareable<IOnDemandIoDispatcherBackend>(
-		new FOnDemandIoBackend(Config, IoStore, MoveTemp(Cache)));
+		new FOnDemandIoBackend(Config, IoStore, HttpClient, MoveTemp(Cache)));
 }
 
 ///////////////////////////////////////////////////////////////////////////////

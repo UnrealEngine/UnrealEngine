@@ -379,9 +379,8 @@ private:
 											const TArray<FString>& ExistingContainers,
 											TArray<FSharedOnDemandContainer>& Out);
 
+	TUniquePtr<FOnDemandHttpThread>			HttpClient;
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
-	TUniquePtr<FOnDemandHttpThread>				OnDemandHttpThread;
-
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;
 	FSharedStreamingBackend					StreamingBackend;
@@ -392,7 +391,6 @@ private:
 	mutable UE::FMutex						ContainerMutex;
 
 	TArray<FSharedMountRequest>				MountRequests;
-	TArray<FSharedInternalInstallRequest>	InstallRequests;
 	TArray<FSharedPurgeRequest>				PurgeRequests;
 	TArray<FSharedDefragRequest>			DefragRequests;
 	UE::FMutex								RequestMutex;

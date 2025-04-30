@@ -12,6 +12,7 @@ namespace UE::IoStore
 {
 
 class FOnDemandIoStore;
+class FOnDemandHttpThread;
 class IAnalyticsRecording;
 class IIasCache;
 struct FOnDemandStreamingCacheUsage;
@@ -88,6 +89,7 @@ public:
 TSharedPtr<IOnDemandIoDispatcherBackend> MakeOnDemandIoDispatcherBackend(
 	const FOnDemandEndpointConfig& Config,
 	FOnDemandIoStore& IoStore,
+	FOnDemandHttpThread& HttpClient,
 	TUniquePtr<IIasCache>&& Cache);
 
 } // namespace UE::IoStore

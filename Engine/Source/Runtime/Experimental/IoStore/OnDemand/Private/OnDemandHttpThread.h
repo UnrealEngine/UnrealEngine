@@ -2,15 +2,6 @@
 
 #pragma once
 
-#ifndef UE_ENABLE_REQUEST_THREAD
-	#define UE_ENABLE_REQUEST_THREAD 1
-#endif
-
-#define UE_ENABLE_IAS_REQUEST_THREAD (1 && UE_ENABLE_REQUEST_THREAD)
-#define UE_ENABLE_IAD_REQUEST_THREAD (1 && UE_ENABLE_REQUEST_THREAD)
-
-#if UE_ENABLE_REQUEST_THREAD
-
 #include "Async/Mutex.h"
 #include "Containers/StringFwd.h"
 #include "Delegates/Delegate.h"
@@ -104,7 +95,6 @@ private:
 	void DestroyRequest(FHttpRequest* Request);
 
 private:
-	static FOnDemandHttpThread* SingletonInstance;
 	TUniquePtr<FRunnableThread> Thread;
 
 	FEventRef TickThreadEvent;
@@ -124,18 +114,3 @@ private:
 };
 
 } //namespace UE::IoStore
-
-#else
-
-namespace UE::IoStore
-{
-
-// Dummy class for FOnDemandIoStore::OnDemandHttpThread
-// Remove when we delete UE_ENABLE_REQUEST_THREAD
-class FOnDemandHttpThread final
-{
-};
-
-} //namespace UE::IoStore
-
-#endif // UE_ENABLE_REQUEST_THREAD
