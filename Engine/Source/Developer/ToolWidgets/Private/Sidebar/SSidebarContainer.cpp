@@ -455,6 +455,11 @@ void SSidebarContainer::OpenDrawer_Internal(const TSharedRef<FSidebarDrawer>& In
 		return;
 	}
 
+	for (const TSharedRef<FSidebarDrawer>& Drawer : SidebarWidget->GetAllDrawers())
+	{
+		CloseDrawer_Internal(Drawer, false, false);
+	}
+
 	PendingTabToOpen.Reset();
 	bAnimatePendingTabOpen = false;
 
@@ -462,13 +467,7 @@ void SSidebarContainer::OpenDrawer_Internal(const TSharedRef<FSidebarDrawer>& In
 	AddDrawerOverlaySlot(InDrawer);
 
 	InDrawer->DrawerWidget->Open(bInAnimate);
-
-	for (const TSharedRef<FSidebarDrawer>& Drawer : SidebarWidget->GetAllDrawers())
-	{
-		Drawer->bIsOpen = false;
-	}
 	InDrawer->bIsOpen = true;
-
 	InDrawer->DrawerOpenedDelegate.ExecuteIfBound(InDrawer->GetUniqueId());
 
 	UpdateDrawerTabAppearance();
@@ -478,22 +477,29 @@ void SSidebarContainer::OpenDrawer_Internal(const TSharedRef<FSidebarDrawer>& In
 	FSlateApplication::Get().SetKeyboardFocus(InDrawer->DrawerWidget);
 }
 
-void SSidebarContainer::CloseDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate)
+void SSidebarContainer::CloseDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate
+	, const bool bInSummonPinnedTabIfNothingOpened)
 {
 	const TSharedPtr<SSidebarDrawer> FoundDrawerWidget = FindOpenDrawerWidget(InDrawer);
-	if (OpenDrawerWidgets.Contains(FoundDrawerWidget) && !ClosingDrawerWidgets.Contains(InDrawer->DrawerWidget))
+	if (!FoundDrawerWidget.IsValid()
+		|| !OpenDrawerWidgets.Contains(FoundDrawerWidget)
+		|| ClosingDrawerWidgets.Contains(InDrawer->DrawerWidget))
 	{
-		const TSharedRef<SSidebarDrawer> FoundDrawerWidgetRef = FoundDrawerWidget.ToSharedRef();
-
-		InDrawer->bIsOpen = false;
-
-		RemoveDrawerOverlaySlot(InDrawer, bInAnimate);
-
-		FoundDrawerWidgetRef->Close(bInAnimate);
+		return;
 	}
 
-	SummonPinnedTabIfNothingOpened();
+	InDrawer->bIsOpen = false;
+
+	RemoveDrawerOverlaySlot(InDrawer, bInAnimate);
+
+	FoundDrawerWidget->Close(bInAnimate);
+
 	UpdateDrawerTabAppearance();
+
+	if (bInSummonPinnedTabIfNothingOpened)
+	{
+		SummonPinnedTabIfNothingOpened();
+	}
 }
 
 void SSidebarContainer::SummonPinnedTabIfNothingOpened()

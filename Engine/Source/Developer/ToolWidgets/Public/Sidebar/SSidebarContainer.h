@@ -77,7 +77,8 @@ protected:
 
 	UE_API void OpenDrawerNextFrame(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
 	UE_API void OpenDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
-	UE_API void CloseDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
+	UE_API void CloseDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true
+		, const bool bInSummonPinnedTabIfNothingOpened = true);
 
 	UE_API void DockDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer);
 	UE_API void UndockDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer);
