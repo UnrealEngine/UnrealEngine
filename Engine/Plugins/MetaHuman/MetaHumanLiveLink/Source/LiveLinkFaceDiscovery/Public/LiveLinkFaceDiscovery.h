@@ -14,7 +14,15 @@ public:
 		FGuid Id;
 		FString Name;
 		FString Address;
-		uint16 ControlPort = 14785;
+		uint16 ControlPort;
+
+		FServer(FGuid InId, FString InName, FString InAddress, uint16 InControlPort)
+			: Id(InId)
+			, Name(MoveTemp(InName))
+			, Address(MoveTemp(InAddress))
+			, ControlPort(InControlPort)
+			{
+			}
 
 		bool operator==(const FServer& InOther) const
 		{
