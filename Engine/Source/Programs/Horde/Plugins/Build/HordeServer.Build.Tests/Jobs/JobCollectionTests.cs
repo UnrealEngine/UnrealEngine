@@ -994,6 +994,63 @@ namespace HordeServer.Tests.Jobs
 
 		}
 
+		[TestMethod]
+		public async Task JobMetaDataAsync()
+		{
+			ProjectId projectId = new ProjectId("ue5");
+			StreamId streamId = new StreamId("ue5-main");
+			TemplateId templateRefId1 = new TemplateId("template1");
+			TemplateId templateRefId2 = new TemplateId("template2");
+
+			StreamConfig streamConfig = new StreamConfig { Id = streamId };
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId1, Name = "Test Template 1" });
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId2, Name = "Test Template 2" });
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { templateRefId1, templateRefId2 } });
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = projectId };
+			projectConfig.Streams.Add(streamConfig);
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+
+			await SetConfigAsync(globalConfig);
+
+			CreateJobRequest request = new CreateJobRequest(new StreamId("ue5-main"), new TemplateId("template1"));
+			request.CommitId = CommitIdWithOrder.FromPerforceChange(123);
+
+			ActionResult<CreateJobResponse> jobResult = await JobsController.CreateJobAsync(request);
+
+			Assert.IsNotNull(jobResult.Value);
+			JobId jobId = JobId.Parse(jobResult.Value!.Id);
+
+			IJob? job = Deref(await JobCollection.GetAsync(jobId));
+
+			PutJobMetadataRequest metaRequest = new PutJobMetadataRequest() { JobMetaData = new List<string> { "TestMeta=42" }, StepMetaData = new Dictionary<JobStepId, List<string>> { { job.Batches[0].Steps[0].Id, new List<string> { "TestStepMeta=2025"} } } };
+
+			await JobsController.UpdateJobMetaDataAsync(jobId, metaRequest);
+
+			job = Deref(await JobCollection.GetAsync(jobId));
+
+			Assert.IsNotNull(job);
+			Assert.AreEqual(job.Metadata.Count, 1);
+			Assert.AreEqual(job.Metadata[0], "TestMeta=42");
+
+			Assert.AreEqual(job.Batches[0].Steps[0].Metadata.Count, 1);
+			Assert.AreEqual(job.Batches[0].Steps[0].Metadata[0], "TestStepMeta=2025");
+			
+			await JobStepRefCollection.UpdateAsync(job, job.Batches[0], job.Batches[0].Steps[0], job.Graph, null);
+
+			IJobStepRef? jobStepRef = await JobStepRefCollection.FindAsync(jobId, job.Batches[0].Id, job.Batches[0].Steps[0].Id);
+
+			Assert.IsNotNull(jobStepRef);
+			Assert.IsNotNull(jobStepRef.Metadata);
+			Assert.AreEqual(jobStepRef.Metadata.Count, 1);
+			Assert.AreEqual(jobStepRef.Metadata[0], "TestStepMeta=2025");
+		}
+
 		private async Task<IJob> AddJobAsync(IGraph graph, string commitId)
 		{
 			return await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), _streamId, _templateId1, _template1.Hash, graph, "jobName", new CommitId(commitId), null, new CreateJobOptions());

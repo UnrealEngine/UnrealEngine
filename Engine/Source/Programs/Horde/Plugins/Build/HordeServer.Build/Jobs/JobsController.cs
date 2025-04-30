@@ -387,6 +387,37 @@ namespace HordeServer.Jobs
 		}
 
 		/// <summary>
+		/// Updates a specific job.
+		/// </summary>
+		/// <param name="jobId">Id of the job to find</param>
+		/// <param name="request">Settings to update in the job</param>
+		/// <returns>Async task</returns>
+		[HttpPut]
+		[Route("/api/v1/jobs/{jobId}/metadata")]
+		public async Task<ActionResult> UpdateJobMetaDataAsync(JobId jobId, [FromBody] PutJobMetadataRequest request, CancellationToken cancellationToken = default)
+		{
+			IJob? job = await _jobService.GetJobAsync(jobId, cancellationToken);
+			if (job == null)
+			{
+				return NotFound(jobId);
+			}
+
+			StreamConfig? streamConfig;
+			if (!_buildConfig.Value.TryGetStream(job.StreamId, out streamConfig))
+			{
+				return NotFound(job.StreamId);
+			}
+			if (!streamConfig.Authorize(JobAclAction.UpdateJob, User))
+			{
+				return Forbid(JobAclAction.UpdateJob, jobId);
+			}
+
+			await _jobService.UpdateMetadataAsync(jobId, request.JobMetaData, request.StepMetaData, cancellationToken);
+			
+			return Ok();
+		}
+
+		/// <summary>
 		/// Updates notifications for a specific job.
 		/// </summary>
 		/// <param name="jobId">Id of the job to find</param>
@@ -671,6 +702,7 @@ namespace HordeServer.Jobs
 			response.CanUpdate = canUpdate;
 			response.ParentJobId = job.ParentJobId.ToString();
 			response.ParentJobStepId = job.ParentJobStepId.ToString();
+			response.Metadata = job.Metadata.ToList();
 			return response;
 		}
 
@@ -809,6 +841,7 @@ namespace HordeServer.Jobs
 			response.FinishTime = step.FinishTimeUtc;
 			response.Reports = step.Reports?.ConvertAll(x => CreateGetReportResponse(x));
 			response.SpawnedJobs = step.SpawnedJobs?.ConvertAll(x => x.ToString());
+			response.Metadata = step.Metadata.ToList();
 
 			if (step.Properties != null && step.Properties.Count > 0)
 			{

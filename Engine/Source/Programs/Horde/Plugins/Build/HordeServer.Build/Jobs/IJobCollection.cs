@@ -208,6 +208,16 @@ namespace HordeServer.Jobs
 		void JobAudit(JobId jobId, string? message, params object?[] args);
 
 		/// <summary>
+		/// Update a job and step metadata
+		/// </summary>
+		/// <param name="jobId"></param>
+		/// <param name="jobMetadata"></param>
+		/// <param name="stepMetadata"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<IJob?> UpdateMetadataAsync(JobId jobId, List<string>? jobMetadata = null, Dictionary<JobStepId, List<string>>? stepMetadata = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Upgrade all documents in the collection
 		/// </summary>
 		/// <returns>Async task</returns>

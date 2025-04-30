@@ -255,6 +255,11 @@ namespace EpicGames.Horde.Jobs
 		public DateTime UpdateTimeUtc { get; }
 
 		/// <summary>
+		/// The job meta data
+		/// </summary>
+		public List<string> Metadata { get; }
+
+		/// <summary>
 		/// Update counter for this document. Any updates should compare-and-swap based on the value of this counter, or increment it in the case of server-side updates.
 		/// </summary>
 		public int UpdateIndex { get; }
@@ -1491,6 +1496,11 @@ namespace EpicGames.Horde.Jobs
 		/// Annotations for this node
 		/// </summary>
 		public IReadOnlyNodeAnnotations Annotations { get; }
+
+		/// <summary>
+		/// Metadata for this node
+		/// </summary>
+		public IReadOnlyList<string> Metadata { get; }
 
 		/// <summary>
 		/// Current state of the job step. This is updated automatically when runs complete.

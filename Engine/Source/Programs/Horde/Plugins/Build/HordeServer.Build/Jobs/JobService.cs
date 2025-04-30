@@ -80,7 +80,6 @@ namespace HordeServer.Jobs
 		readonly IUserCollection _userCollection;
 		readonly INotificationTriggerCollection _triggerCollection;
 		readonly JobTaskSource _jobTaskSource;
-		readonly IStreamCollection _streamCollection;
 		readonly ITemplateCollectionInternal _templateCollection;
 		readonly IPerforceService _perforceService;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
@@ -128,7 +127,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobService(IJobCollection jobs, IGraphCollection graphs, IAgentCollection agents, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IJobTimingCollection jobTimings, IUserCollection userCollection, INotificationTriggerCollection triggerCollection, JobTaskSource jobTaskSource, IStreamCollection streamCollection, ITemplateCollectionInternal templateCollection, IPerforceService perforceService, Tracer tracer, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobService> logger, IAuditLog<JobId> auditLog)
+		public JobService(IJobCollection jobs, IGraphCollection graphs, IAgentCollection agents, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IJobTimingCollection jobTimings, IUserCollection userCollection, INotificationTriggerCollection triggerCollection, JobTaskSource jobTaskSource, ITemplateCollectionInternal templateCollection, IPerforceService perforceService, Tracer tracer, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobService> logger, IAuditLog<JobId> auditLog)
 		{
 			_jobs = jobs;
 			_graphs = graphs;
@@ -138,8 +137,7 @@ namespace HordeServer.Jobs
 			_jobTimings = jobTimings;
 			_userCollection = userCollection;
 			_triggerCollection = triggerCollection;
-			_jobTaskSource = jobTaskSource;
-			_streamCollection = streamCollection;
+			_jobTaskSource = jobTaskSource;			
 			_templateCollection = templateCollection;
 			_perforceService = perforceService;
 			_buildConfig = buildConfig;
@@ -1082,6 +1080,19 @@ namespace HordeServer.Jobs
 		}
 
 		/// <summary>
+		/// Update a job and step metadata
+		/// </summary>
+		/// <param name="jobId"></param>
+		/// <param name="jobMetadata"></param>
+		/// <param name="stepMetadata"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<IJob?> UpdateMetadataAsync(JobId jobId, List<string>? jobMetadata = null, Dictionary<JobStepId, List<string>>? stepMetadata = null, CancellationToken cancellationToken = default)
+		{
+			return await _jobs.UpdateMetadataAsync(jobId, jobMetadata, stepMetadata, cancellationToken);
+		}
+
+		/// <summary>
 		/// Submit the given change for a preflight
 		/// </summary>
 		/// <param name="streamConfig">The current stream config</param>
@@ -1151,29 +1162,6 @@ namespace HordeServer.Jobs
 
 				job = newJob;
 			}
-		}
-
-		/// <summary>
-		/// Clone a shelved changelist for running a preflight
-		/// </summary>
-		/// <param name="clusterName">Name of the Perforce cluster</param>
-		/// <param name="change">The changelist to clone</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns></returns>
-		private async Task<CommitId> CloneShelvedChangeAsync(string clusterName, CommitId change, CancellationToken cancellationToken = default)
-		{
-			int clonedChange;
-			try
-			{
-				clonedChange = await _perforceService.DuplicateShelvedChangeAsync(clusterName, change.GetPerforceChange(), cancellationToken);
-				_logger.LogInformation("CL {Change} was duplicated into {ClonedChange}", change, clonedChange);
-			}
-			catch (Exception ex)
-			{
-				_logger.LogError(ex, "Unable to CL {Change} for preflight: {Message}", change, ex.Message);
-				throw;
-			}
-			return CommitId.FromPerforceChange(clonedChange);
 		}
 
 		/// <summary>

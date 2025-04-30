@@ -56,6 +56,8 @@ namespace HordeServer.Jobs
 			public IGraph Graph => _graph;
 			public List<JobStepBatch> Batches => _batches;
 
+			public List<string> Metadata => _document.Metadata;
+
 			JobId IJob.Id => _document.Id;
 			StreamId IJob.StreamId => _document.StreamId;
 			TemplateId IJob.TemplateId => _document.TemplateId;
@@ -311,6 +313,7 @@ namespace HordeServer.Jobs
 			bool IJobStep.Warnings => Node.Warnings;
 			IReadOnlyDictionary<string, string>? IJobStep.Credentials => Node.Credentials;
 			IReadOnlyNodeAnnotations IJobStep.Annotations => Node.Annotations;
+			IReadOnlyList<string> IJobStep.Metadata => Document.Metadata;
 
 			// Step properties
 			JobStepState IJobStep.State => Document.State;
@@ -532,6 +535,9 @@ namespace HordeServer.Jobs
 			[BsonIgnoreIfNull]
 			public DateTime? UpdateTimeUtc { get; set; }
 
+			[BsonElement("Metadata")]
+			public List<string> Metadata { get; set; } = new List<string>();
+
 			[BsonRequired]
 			public int UpdateIndex { get; set; }
 
@@ -542,7 +548,7 @@ namespace HordeServer.Jobs
 				GraphHash = null!;
 			}
 
-			public JobDocument(JobId id, StreamId streamId, TemplateId templateId, ContentHash templateHash, ContentHash graphHash, string name, CommitIdWithOrder commitId, CommitIdWithOrder? codeCommitId, CreateJobOptions options, DateTime createTimeUtc)
+			public JobDocument(JobId id, StreamId streamId, TemplateId templateId, ContentHash templateHash, ContentHash graphHash, string name, CommitIdWithOrder commitId, CommitIdWithOrder? codeCommitId, CreateJobOptions options, DateTime createTimeUtc, List<string> metadata)
 			{
 				Id = id;
 				StreamId = streamId;
@@ -583,6 +589,7 @@ namespace HordeServer.Jobs
 
 				NextSubResourceId = SubResourceId.GenerateNewId();
 				UpdateTimeUtc = createTimeUtc;
+				Metadata = metadata;
 			}
 
 			public DateTime GetCreateTimeOrDefault()
@@ -668,6 +675,8 @@ namespace HordeServer.Jobs
 			public JobStepOutcome Outcome { get; set; } = JobStepOutcome.Success;
 
 			public JobStepError Error { get; set; } = JobStepError.None;
+
+			public List<string> Metadata { get; set; } = new List<string>();
 
 			[BsonIgnoreIfNull]
 			public LogId? LogId { get; set; }
@@ -774,7 +783,6 @@ namespace HordeServer.Jobs
 		const int MaxRetries = 2;
 
 		readonly IMongoCollection<JobDocument> _jobs;
-		readonly MongoIndex<JobDocument> _createTimeIndex;
 		readonly MongoIndex<JobDocument> _streamThenTemplateThenCreationTimeIndex;
 		readonly MongoIndex<JobDocument> _startedByBisectTaskIdIndex;
 		readonly ITelemetryWriter _telemetryWriter;
@@ -809,7 +817,7 @@ namespace HordeServer.Jobs
 			indexes.Add(keys => keys.Ascending(x => x.CommitOrder));
 			indexes.Add(keys => keys.Ascending(x => x.PreflightCommitName));
 			indexes.Add(keys => keys.Ascending(x => x.PreflightChange));
-			indexes.Add(_createTimeIndex = MongoIndex.Create<JobDocument>(keys => keys.Descending(x => x.CreateTimeUtc)));
+			indexes.Add(MongoIndex.Create<JobDocument>(keys => keys.Descending(x => x.CreateTimeUtc)));
 			indexes.Add(keys => keys.Ascending(x => x.StartedByUserId));
 			indexes.Add(keys => keys.Descending(x => x.SchedulePriority));
 			indexes.Add(_startedByBisectTaskIdIndex = MongoIndex.Create<JobDocument>(keys => keys.Descending(x => x.StartedByBisectTaskId), sparse: true));
@@ -900,7 +908,7 @@ namespace HordeServer.Jobs
 				codeCommitIdWithOrder = await _commitService.GetOrderedAsync(streamId, codeCommitId, cancellationToken);
 			}
 
-			JobDocument newJob = new JobDocument(jobId, streamId, templateRefId, templateHash, graph.Id, name, commitIdWithOrder, codeCommitIdWithOrder, options, DateTime.UtcNow);
+			JobDocument newJob = new JobDocument(jobId, streamId, templateRefId, templateHash, graph.Id, name, commitIdWithOrder, codeCommitIdWithOrder, options, DateTime.UtcNow, new List<string>());
 
 			JobAudit(jobId, "Job {JobId} added, stream {StreamId}, templateRefId {TemplateId}, name {Name}, commitId {CommitId}", jobId, streamId.Id, templateRefId, name, commitId);
 
@@ -2709,6 +2717,52 @@ namespace HordeServer.Jobs
 			// Otherwise return the ready state
 			outReadyTimeUtc = readyTimeUtc;
 			return JobStepBatchState.Ready;
+		}
+
+		/// <inheritdoc/>
+		public async Task<IJob?> UpdateMetadataAsync(JobId jobId, List<string>? jobMetadata = null, Dictionary<JobStepId, List<string>>? stepMetadata = null, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				JobDocument? job = await _jobs.Find(x => x.Id == jobId).FirstOrDefaultAsync(cancellationToken);
+				job = Clone(job);
+
+				// Create the update 
+				UpdateDefinitionBuilder<JobDocument> updateBuilder = Builders<JobDocument>.Update;
+				List<UpdateDefinition<JobDocument>> updates = new List<UpdateDefinition<JobDocument>>();
+
+				if (job == null)
+				{
+					return null;
+				}
+
+				if (jobMetadata != null && jobMetadata.Count > 0)
+				{
+					updates.Add(updateBuilder.AddToSetEach(x => x.Metadata, jobMetadata));
+				}
+
+				if (stepMetadata != null)
+				{
+					foreach (KeyValuePair<JobStepId, List<string>> entry in stepMetadata)
+					{						
+						int batchIdx = job.Batches.FindIndex(x => x.Steps.FirstOrDefault(y => y.Id == entry.Key) != null);
+						if (batchIdx >= 0)
+						{
+							int stepIdx = job.Batches[batchIdx].Steps.FindIndex(x => x.Id == entry.Key);
+							updates.Add(updateBuilder.AddToSetEach(x => x.Batches[batchIdx].Steps[stepIdx].Metadata, entry.Value));
+						}
+					}						
+				}
+
+				job = await TryUpdateAsync(job, updates, cancellationToken);
+
+				return job == null ? null : await CreateJobObjectAsync(job, cancellationToken);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Failed to update job {JobId} meta data", jobId);
+				return null;
+			}			
 		}
 
 		/// <inheritdoc/>

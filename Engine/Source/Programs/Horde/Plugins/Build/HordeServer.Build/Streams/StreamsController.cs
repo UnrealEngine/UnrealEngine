@@ -330,6 +330,7 @@ namespace HordeServer.Streams
 			response.IssueIds = jobStepRef.IssueIds?.Select(id => id).ToList();
 			response.StartTime = jobStepRef.StartTimeUtc;
 			response.FinishTime = jobStepRef.FinishTimeUtc;
+			response.Metadata = jobStepRef.Metadata?.ToList();
 			return response;
 		}
 

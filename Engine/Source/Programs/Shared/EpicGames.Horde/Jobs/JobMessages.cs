@@ -426,6 +426,22 @@ namespace EpicGames.Horde.Jobs
 	}
 
 	/// <summary>
+	/// Job metadata put request
+	/// </summary>
+	public class PutJobMetadataRequest
+	{
+		/// <summary>
+		/// Meta data to append to the job
+		/// </summary>
+		public List<string>? JobMetaData { get; set; }
+
+		/// <summary>
+		/// Step meta data to append
+		/// </summary>
+		public Dictionary<JobStepId, List<string>>? StepMetaData { get; set; }
+	}
+
+	/// <summary>
 	/// Placement for a job report
 	/// </summary>
 	public enum JobReportPlacement
@@ -690,6 +706,11 @@ namespace EpicGames.Horde.Jobs
 		public List<string>? Targets { get; set; }
 
 		/// <summary>
+		/// List of metadata for this job
+		/// </summary>
+		public List<string>? Metadata { get; set; }
+
+		/// <summary>
 		/// The last update time for this job
 		/// </summary>
 		public DateTimeOffset UpdateTime { get; set; }
@@ -948,6 +969,11 @@ namespace EpicGames.Horde.Jobs
 		/// Annotations for this node
 		/// </summary>
 		public IReadOnlyDictionary<string, string>? Annotations { get; set; }
+
+		/// <summary>
+		/// List of metadata for this step
+		/// </summary>
+		public List<string>? Metadata { get; set; }
 
 		/// <summary>
 		/// Current state of the job step. This is updated automatically when runs complete.
@@ -1513,6 +1539,11 @@ namespace EpicGames.Horde.Jobs
 		/// The issues which affected this step
 		/// </summary>
 		public List<int>? IssueIds { get; set; }
+
+		/// <summary>
+		/// The step meta data for this step
+		/// </summary>
+		public List<string>? Metadata { get; set; }
 
 		/// <summary>
 		/// Time at which the step started.
