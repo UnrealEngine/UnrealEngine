@@ -26,7 +26,6 @@
 #include "ScopedTransaction.h"
 #include "Misc/Optional.h"
 
-
 #define LOCTEXT_NAMESPACE "SColorGradientEditor"
 
 namespace FColorGradientEditorGeometry
@@ -145,6 +144,11 @@ bool FGradientStopMark::IsValidColorMark( const TArray<FRichCurveEditInfo>& Curv
 FLinearColor FGradientStopMark::GetColor( FCurveOwnerInterface& CurveOwner ) const
 {
 	return CurveOwner.GetLinearColorValue(Time);
+}
+
+float FGradientStopMark::GetTime( FCurveOwnerInterface& CurveOwner ) const
+{
+	return Time;
 }
 
 void FGradientStopMark::SetColor( const FLinearColor& InColor, FCurveOwnerInterface& CurveOwner )
@@ -719,23 +723,18 @@ void SColorGradientEditor::OpenGradientStopContextMenu(const FPointerEvent& Mous
 
 		// Set time
 		{
-			TSharedRef<SEditableTextBox> EditableTextBox = 
-				SNew( SEditableTextBox )
-				.MinDesiredWidth(50.0f)
-				.Text( FText::AsNumber( SelectedStop.Time ) )
-				.OnTextCommitted( this, &SColorGradientEditor::OnSetGradientStopTimeFromPopup )
-				.SelectAllTextWhenFocused( true )
-				.ClearKeyboardFocusOnCommit( false )
-				.SelectAllTextOnCommit( true );
-
+			TSharedRef<SSpinBox<float>> TimeWidget =
+				SNew(SSpinBox<float>)
+				.Value( SelectedStop.GetTime(*CurveOwner) )
+				.OnValueCommitted(this, &SColorGradientEditor::OnTimeValueCommited);
 
 			GradientStopMenu.BeginSection( NAME_None, LOCTEXT("TimeMenuSection", "Time") );
 
-			GradientStopMenu.AddWidget( EditableTextBox, FText::GetEmpty() );
+			GradientStopMenu.AddWidget(TimeWidget, FText::GetEmpty() );
 
 			GradientStopMenu.EndSection();
 
-			WidgetToFocus = EditableTextBox;
+			WidgetToFocus = TimeWidget.ToSharedPtr();
 		}
 
 
@@ -893,15 +892,13 @@ void SColorGradientEditor::OnRemoveSelectedGradientStop()
 	DeleteStop( SelectedStop );
 }
 
-void SColorGradientEditor::OnSetGradientStopTimeFromPopup( const FText& NewText, ETextCommit::Type Type )
+void SColorGradientEditor::OnTimeValueCommited(float NewValue, ETextCommit::Type Type)
 {
-	if( NewText.IsNumeric() )
+	if (NewValue != SelectedStop.GetTime(*CurveOwner) )
 	{
-		float NewTime = FCString::Atof( *NewText.ToString() );
-
-		FScopedTransaction Transaction( LOCTEXT("ChangeGradientStopTime", "Change Gradient Stop Time" ) );
+		FScopedTransaction Transaction(LOCTEXT("ChangeGradientStopTime", "Change Gradient Stop Time"));
 		CurveOwner->ModifyOwner();
-		SelectedStop.SetTime( NewTime, *CurveOwner );
+		SelectedStop.SetTime(NewValue, *CurveOwner);
 		CurveOwner->OnCurveChanged(CurveOwner->GetCurves());
 	}
 }

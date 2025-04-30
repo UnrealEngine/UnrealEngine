@@ -30,8 +30,9 @@ public:
 	UNREALED_API bool IsValidAlphaMark( const TArray<FRichCurveEditInfo>& Curves ) const;
 	UNREALED_API bool IsValidColorMark( const TArray<FRichCurveEditInfo>& Curves ) const;
 	UNREALED_API FLinearColor GetColor( FCurveOwnerInterface& CurveOwner ) const;
+	UNREALED_API float GetTime(FCurveOwnerInterface& CurveOwner) const;
 	UNREALED_API void SetColor( const FLinearColor& InColor, FCurveOwnerInterface& CurveOwner );
-	UNREALED_API void SetTime( float NewTime, FCurveOwnerInterface& CurveOwner );
+	UNREALED_API void SetTime(float NewTime, FCurveOwnerInterface& CurveOwner);
 
 public:
 	float Time;
@@ -140,12 +141,9 @@ private:
 	UNREALED_API void OnRemoveSelectedGradientStop();
 
 	/**
-	 * Called when the gradient stop time is changed from the text entry popup
-	 *
-	 * @param NewText	The new time as text
-	 * @param Type		How the value was committed 
+	 * Called when the gradient stop time is changed by typing into the text box
 	 */
-	UNREALED_API void OnSetGradientStopTimeFromPopup( const FText& NewText, ETextCommit::Type Type );
+	UNREALED_API void OnTimeValueCommited( float NewValue, ETextCommit::Type Type );
 
 	/**
 	 * Draws a single gradient stop
