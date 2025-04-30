@@ -521,7 +521,12 @@ public:
 		return OptionalDeviceExtensionProperties;
 	}
 
-	bool SupportsParallelRendering() const
+	inline bool NeedsAllPlanes() const
+	{
+		return !OptionalDeviceExtensions.HasSeparateDepthStencilLayouts;
+	}
+
+	inline bool SupportsParallelRendering() const
 	{
 		return OptionalDeviceExtensions.HasSeparateDepthStencilLayouts && OptionalDeviceExtensions.HasKHRSynchronization2 && OptionalDeviceExtensions.HasKHRRenderPass2;
 	}

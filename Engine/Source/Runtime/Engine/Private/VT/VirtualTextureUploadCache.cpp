@@ -411,7 +411,7 @@ void FVirtualTextureUploadCache::FinalizeWithLegacyCopyTexture(FRDGBuilder& Grap
 			}
 		
 			RHICmdList.UnlockTexture(LockArgs);
-			RHICmdList.Transition(FRHITransitionInfo(StagingTexture.RHITexture, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+			RHICmdList.Transition(FRHITransitionInfo(StagingTexture.RHITexture, ERHIAccess::SRVMask, ERHIAccess::CopySrc), ERHITransitionCreateFlags::AllowDecayPipelines);
 		
 			// Upload each tile from staging texture to physical texture
 			for (uint32 Index = 0u; Index < BatchCount; ++Index)
@@ -489,9 +489,11 @@ void FVirtualTextureUploadCache::FinalizeWithUpdateTexture(FRDGBuilder& GraphBui
 			[PoolTileSize, BatchCount, TileEntries, UploadBuffers](FRDGAsyncTask,  FRHICommandList& RHICmdList)
 		{
 			SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::All());
-
 			SCOPED_DRAW_EVENT(RHICmdList, FVirtualTextureUploadCache_Finalize);
 			SCOPE_CYCLE_COUNTER(STAT_VTP_FlushUpload)
+
+			// These are already in the correct state from RDG, so disable the automatic RHI transitions.
+			FRHICommandListScopedAllowExtraTransitions ScopedExtraTransitions(RHICmdList, false);
 
 			for (uint32 Index = 0u; Index < BatchCount; ++Index)
 			{

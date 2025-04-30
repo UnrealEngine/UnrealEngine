@@ -2677,13 +2677,13 @@ void FRDGBuilder::SubmitBufferUploads(FRHICommandListBase& RHICmdListUpload, UE:
 		AllocateUploadBuffersTask->Trigger();
 	}
 
-	if ( (RHICmdListUpload.NeedsExtraTransitions() && RHICmdListUpload.NeedTransitionsPatching()) && UploadedBuffers.Num() > 1)
+	if ( (RHICmdListUpload.NeedsExtraTransitions()) && UploadedBuffers.Num() > 1)
 	{
 		SCOPED_NAMED_EVENT_TEXT("Upload_Multiple", FColor::Magenta);
 		
 		// This is here because we are explicitly batching a series of transition for all the buffers and we don't the individual extra transitions in Lock/Unlock
-		bool PrevCmdListAllowState = RHICmdListUpload.SetAllowExtraTransition(false);
-		
+		FRHICommandListScopedAllowExtraTransitions ScopedExtraTransitions(RHICmdList, false);
+
 		TSet<FRHIBuffer*, DefaultKeyFuncs<void*>, FConcurrentLinearSetAllocator> BuffersSet;
 		TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> CopyDestTransitionInfo;
 		TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> RevertTransitionInfo;
@@ -2761,9 +2761,6 @@ void FRDGBuilder::SubmitBufferUploads(FRHICommandListBase& RHICmdListUpload, UE:
 		BuffersSet.Reset();
 		CopyDestTransitionInfo.Reset();
 		RevertTransitionInfo.Reset();
-
-		// Set the cmdlist state to the original state
-		RHICmdListUpload.SetAllowExtraTransition(PrevCmdListAllowState);
 	}
 	else
 	{
@@ -4031,7 +4028,7 @@ void FRDGBuilder::AddLastTextureTransition(FRDGTexture* Texture)
 	if (Texture->AccessModeState.ActiveMode == FRDGViewableResource::EAccessMode::External)
 	{
 		// Assign the final state that was enqueued by the external access pass, which may include merged states.
-		EpilogueResourceAccesses.Emplace(Texture->GetRHI(), Texture->State[0]->Access);
+		EpilogueResourceAccesses.Emplace(Texture->GetRHI(), Texture->State[0]->Access, Texture->State[0]->GetPipelines());
 		return;
 	}
 
@@ -4044,16 +4041,44 @@ void FRDGBuilder::AddLastTextureTransition(FRDGTexture* Texture)
 	// Texture is using the RHI transient allocator. Transition it back to Discard in the final pass it is used.
 	if (Texture->DiscardPass.IsValid())
 	{
-		SubresourceStateAfter.SetPass(GetPassPipeline(Texture->DiscardPass), Texture->DiscardPass);
+		const ERHIPipeline DiscardPassPipeline = GetPassPipeline(Texture->DiscardPass);
+
+		SubresourceStateAfter.SetPass(DiscardPassPipeline, Texture->DiscardPass);
 		SubresourceStateAfter.BarrierLocation = ERDGBarrierLocation::Epilogue;
 		SubresourceStateAfter.Access = ERHIAccess::Discard;
+
+		if (GRHIGlobals.NeedsTransientDiscardStateTracking)
+		{
+			ERHIAccess EpilogueAccess = ERHIAccess::Unknown;
+
+			// Edge Case: Discarding Texture with RTV | DSV and multiple differing subresource states on async compute. Since we can't put multiple states
+			// inside of the TrackedAccess we have to do an intermediate transition instead on discard by ORing the intermediate state with Discard. This
+			// is going to be an incredibly rare case but needs to be handled correctly nonetheless.
+			if (DiscardPassPipeline == ERHIPipeline::AsyncCompute && EnumHasAnyFlags(Texture->Desc.Flags, ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::DepthStencilTargetable))
+			{
+				EpilogueAccess = Texture->State[0]->Access;
+
+				for (uint32 SubresourceIndex = 1; SubresourceIndex < Texture->GetSubresourceCount(); ++SubresourceIndex)
+				{
+					FRDGSubresourceState* SubresourceState = Texture->State[SubresourceIndex];
+
+					if (!SubresourceState || SubresourceState->Access != EpilogueAccess)
+					{
+						EpilogueAccess = GRHIMultiSubresourceDiscardIntermediateAccess;
+						SubresourceStateAfter.Access |= GRHIMultiSubresourceDiscardIntermediateAccess;
+						break;
+					}
+				}
+			}
+
+			EpilogueResourceAccesses.Emplace(Texture->GetRHI(), ERHIAccess::Discard | EpilogueAccess, DiscardPassPipeline);
+		}
 	}
 	else
 	{
 		SubresourceStateAfter.Access = Texture->EpilogueAccess;
 
-		// Transient resources stay in the Discard state.
-		EpilogueResourceAccesses.Emplace(Texture->GetRHI(), SubresourceStateAfter.Access);
+		EpilogueResourceAccesses.Emplace(Texture->GetRHI(), SubresourceStateAfter.Access, ERHIPipeline::Graphics);
 	}
 
 	// Transition any unused (null) sub-resources to the epilogue state since we are assigning a monolithic state across all subresources.
@@ -4063,9 +4088,15 @@ void FRDGBuilder::AddLastTextureTransition(FRDGTexture* Texture)
 		{
 			if (!SubresourceStateBefore)
 			{
-				const FRDGPassHandle AcquirePass = Texture->AcquirePass.IsValid() ? Texture->FirstPass : GetProloguePassHandle();
-
 				SubresourceStateBefore = AllocSubresource();
+
+				FRDGPassHandle AcquirePass = GetProloguePassHandle();
+
+				if (Texture->AcquirePass.IsValid())
+				{
+					AcquirePass = Texture->FirstPass;
+				}
+
 				SubresourceStateBefore->SetPass(GetPassPipeline(AcquirePass), AcquirePass);
 			}
 
@@ -4123,7 +4154,7 @@ void FRDGBuilder::AddLastBufferTransition(FRDGBuffer* Buffer)
 	if (Buffer->AccessModeState.IsExternalAccess())
 	{
 		// Assign the final state that was enqueued by the external access pass, which may include merged states.
-		EpilogueResourceAccesses.Emplace(Buffer->GetRHI(), Buffer->State->Access);
+		EpilogueResourceAccesses.Emplace(Buffer->GetRHI(), Buffer->State->Access, Buffer->State->GetPipelines());
 		return;
 	}
 
@@ -4134,9 +4165,16 @@ void FRDGBuilder::AddLastBufferTransition(FRDGBuffer* Buffer)
 	// Texture is using the RHI transient allocator. Transition it back to Discard in the final pass it is used.
 	if (Buffer->DiscardPass.IsValid())
 	{
-		StateAfter->SetPass(GetPassPipeline(Buffer->DiscardPass), Buffer->DiscardPass);
+		const ERHIPipeline DiscardPassPipeline = GetPassPipeline(Buffer->DiscardPass);
+
+		StateAfter->SetPass(DiscardPassPipeline, Buffer->DiscardPass);
 		StateAfter->BarrierLocation = ERDGBarrierLocation::Epilogue;
 		StateAfter->Access = ERHIAccess::Discard;
+
+		if (GRHIGlobals.NeedsTransientDiscardStateTracking)
+		{
+			EpilogueResourceAccesses.Emplace(Buffer->GetRHI(), ERHIAccess::Discard, DiscardPassPipeline);
+		}
 	}
 	else
 	{
@@ -4144,7 +4182,7 @@ void FRDGBuilder::AddLastBufferTransition(FRDGBuffer* Buffer)
 		StateAfter->Access = Buffer->EpilogueAccess;
 		StateAfter->ReservedCommitHandle = AcquireReservedCommitHandle(Buffer);
 
-		EpilogueResourceAccesses.Emplace(Buffer->GetRHI(), StateAfter->Access);
+		EpilogueResourceAccesses.Emplace(Buffer->GetRHI(), StateAfter->Access, StateAfter->GetPipelines());
 	}
 
 	AddBufferTransition(Buffer, Buffer->State, StateAfter);
@@ -4166,7 +4204,7 @@ void FRDGBuilder::AddCulledReservedCommitTransition(FRDGBufferRef Buffer)
 	StateAfter->Access = Buffer->EpilogueAccess;
 	StateAfter->ReservedCommitHandle = AcquireReservedCommitHandle(Buffer);
 
-	EpilogueResourceAccesses.Emplace(Buffer->GetRHI(), StateAfter->Access);
+	EpilogueResourceAccesses.Emplace(Buffer->GetRHI(), StateAfter->Access, StateAfter->GetPipelines());
 	Buffer->Allocation = nullptr;
 
 	AddBufferTransition(Buffer, StateBefore, StateAfter);
@@ -4268,11 +4306,6 @@ void FRDGBuilder::AddTextureTransition(FRDGTexture* Texture, FRDGTextureSubresou
 				const FRDGTextureSubresource Subresource = Layout.GetSubresource(SubresourceIndex);
 
 				EResourceTransitionFlags Flags = SubresourceStateAfter->Flags;
-
-				if (SubresourceStateBefore->Access == ERHIAccess::Discard)
-				{
-					Flags |= EResourceTransitionFlags::Discard;
-				}
 
 				FRDGTransitionInfo Info;
 				Info.AccessBefore            = (uint64)SubresourceStateBefore->Access;

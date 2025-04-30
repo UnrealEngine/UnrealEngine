@@ -755,8 +755,6 @@ FD3D12DynamicRHI::FCreateTextureInternalResult FD3D12DynamicRHI::CreateTextureIn
 	Result.CreateState = CreateState;
 	Result.DesiredState = DesiredState;
 
-	check( (D3D12TextureOut->GetTrackedSubResourceCount()) == (D3D12TextureOut->ResourceLocation.GetResource()->GetSubresourceCount()) );
-
 	return Result;
 #else
 	checkf(false, TEXT("XBOX_CODE_MERGE : Removed. The Xbox platform version should be used."));

@@ -205,7 +205,7 @@ namespace RHIValidation
 		void BeginTransition   (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHITransitionCreateFlags CreateFlags, ERHIPipeline Pipeline, const TRHIPipelineArray<uint64>& PipelineMaxAwaitedFenceValues, void* CreateTrace);
 		void EndTransition     (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHIPipeline Pipeline, uint64 PipelineFenceValue, void* CreateTrace);
 		void Assert            (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& RequiredState, bool bAllowAllUAVsOverlap);
-		void AssertTracked     (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& TrackedState);
+		void AssertTracked     (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& RequiredState, ERHIPipeline ExecutingPipeline);
 		void SpecificUAVOverlap(FResource* Resource, FSubresourceIndex const& SubresourceIndex, ERHIPipeline Pipeline, bool bAllow);
 	};
 
@@ -332,7 +332,7 @@ namespace RHIValidation
 		uint32 NumArraySlices = 0;
 		uint32 NumPlanes = 0;
 		FTransientState TransientState;
-		ERHIAccess TrackedAccess = ERHIAccess::Unknown;
+		FState TrackedState{ ERHIAccess::Unknown, ERHIPipeline::None };
 
 	private:
 		FString DebugName;
@@ -368,9 +368,9 @@ namespace RHIValidation
 			check(RefCount >= 0);
 		}
 
-		inline ERHIAccess GetTrackedAccess() const
+		inline FState GetTrackedState() const
 		{
-			return TrackedAccess;
+			return TrackedState;
 		}
 
 		inline uint32 GetNumSubresources() const
@@ -400,50 +400,10 @@ namespace RHIValidation
 			return Identity;
 		}
 
-		inline void InitTransient(const TCHAR* InDebugName)
-		{
-			check(TransientState.bTransient && TransientState.Status != FTransientState::EStatus::Acquired);
-			TransientState.Status = FTransientState::EStatus::None;
-			DebugName = InDebugName;
-			TrackedAccess = ERHIAccess::Discard;
-
-			for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
-			{
-				auto& State = WholeResourceState.States[Pipeline];
-
-				State.Current.Access = ERHIAccess::Discard;
-				State.Current.Pipelines = Pipeline;
-				State.Previous = State.Current;
-			}
-			SubresourceStates.Reset();
-		}
+		void InitTransient(const TCHAR* InDebugName);
 
 	protected:
-		inline void InitBarrierTracking(int32 InNumMips, int32 InNumArraySlices, int32 InNumPlanes, ERHIAccess InResourceState, const TCHAR* InDebugName)
-		{
-			checkSlow(InNumMips > 0 && InNumArraySlices > 0 && InNumPlanes > 0);
-			check(InResourceState != ERHIAccess::Unknown);
-
-			NumMips = InNumMips;
-			NumArraySlices = InNumArraySlices;
-			NumPlanes = InNumPlanes;
-			TransientState = FTransientState(InResourceState);
-			TrackedAccess = InResourceState;
-
-			for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
-			{
-				auto& State = WholeResourceState.States[Pipeline];
-
-				State.Current.Access = InResourceState;
-				State.Current.Pipelines = Pipeline;
-				State.Previous = State.Current;
-			}
-
-			if (InDebugName != nullptr)
-			{
-				SetDebugName(InDebugName);
-			}
-		}
+		void InitBarrierTracking(int32 InNumMips, int32 InNumArraySlices, int32 InNumPlanes, ERHIAccess InResourceState, const TCHAR* InDebugName);
 	};
 
 	inline bool FSubresourceRange::IsWholeResource(FResource& Resource) const
@@ -670,7 +630,7 @@ namespace RHIValidation
 			struct
 			{
 				FResource* Resource;
-				ERHIAccess Access;
+				FState State;
 			} Data_SetTrackedAccess;
 
 			struct
@@ -777,14 +737,14 @@ namespace RHIValidation
 			return MoveTemp(Op);
 		}
 
-		static inline FOperation SetTrackedAccess(FResource* Resource, ERHIAccess Access)
+		static inline FOperation SetTrackedAccess(FResource* Resource, FState State)
 		{
 			Resource->AddOpRef();
 
 			FOperation Op;
 			Op.Type = EOpType::SetTrackedAccess;
 			Op.Data_SetTrackedAccess.Resource = Resource;
-			Op.Data_SetTrackedAccess.Access = Access;
+			Op.Data_SetTrackedAccess.State = State;
 			return MoveTemp(Op);
 		}
 
@@ -1044,9 +1004,9 @@ namespace RHIValidation
 		}
 #endif
 
-		void SetTrackedAccess(FResource* Resource, ERHIAccess Access)
+		void SetTrackedAccess(FResource* Resource, ERHIAccess Access, ERHIPipeline Pipelines)
 		{
-			AddOp(FOperation::SetTrackedAccess(Resource, Access));
+			AddOp(FOperation::SetTrackedAccess(Resource, FState(Access, Pipelines)));
 		}
 
 		void Rename(FResource* Resource, const TCHAR* NewName, const TCHAR* Suffix = nullptr)

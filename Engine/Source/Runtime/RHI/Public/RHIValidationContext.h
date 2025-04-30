@@ -125,8 +125,9 @@ public:
 	{
 		check(Info.Resource != nullptr);
 		check(Info.Access != ERHIAccess::Unknown);
+		check(Info.Pipelines != ERHIPipeline::None);
 
-		Tracker->SetTrackedAccess(Info.Resource->GetValidationTrackerResource(), Info.Access);
+		Tracker->SetTrackedAccess(Info.Resource->GetValidationTrackerResource(), Info.Access, Info.Pipelines);
 
 		RHIContext->SetTrackedAccess(Info);
 	}
@@ -726,7 +727,7 @@ public:
 		check(Info.Resource != nullptr);
 		check(Info.Access != ERHIAccess::Unknown);
 
-		Tracker->SetTrackedAccess(Info.Resource->GetValidationTrackerResource(), Info.Access);
+		Tracker->SetTrackedAccess(Info.Resource->GetValidationTrackerResource(), Info.Access, Info.Pipelines);
 
 		RHIContext->SetTrackedAccess(Info);
 	}

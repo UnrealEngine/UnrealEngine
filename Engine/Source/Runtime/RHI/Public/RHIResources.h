@@ -1325,12 +1325,7 @@ class FRHIViewableResource : public FRHIResource
 public:
 	ERHIAccess GetTrackedAccess_Unsafe() const
 	{
-		return TrackedAccess.GetResourceState();
-	}
-
-	bool AreAllSubresourcesSame_Unsafe() const
-	{
-		return TrackedAccess.AreAllSubresourcesSame();
+		return TrackedAccess.Access;
 	}
 
 	FName GetName() const
@@ -1338,26 +1333,20 @@ public:
 		return Name;
 	}
 
-	/** @return The number of SubResources in the TrackedState. */
-	uint16 GetTrackedSubResourceCount() const
-	{
-		return TrackedAccess.SubResourceCount;
-	}
-
 #if ENABLE_RHI_VALIDATION
 	virtual RHIValidation::FResource* GetValidationTrackerResource() = 0;
 #endif
 
 protected:
-	FRHIViewableResource(ERHIResourceType InResourceType, ERHIAccess InAccess, uint16 SubResourceCount)
+	FRHIViewableResource(ERHIResourceType InResourceType, ERHIAccess InAccess)
 		: FRHIResource(InResourceType)
-		, TrackedAccess(InAccess, SubResourceCount)
+		, TrackedAccess(InAccess)
 	{
 	}
 
-	virtual void SetTrackedAccessFromContext(ERHIAccess Access)
+	virtual void SetTrackedAccessFromContext(FRHITrackedAccess InTrackedAccess)
 	{
-		TrackedAccess = Access;
+		TrackedAccess = InTrackedAccess;
 	}
 
 	void TakeOwnership(FRHIViewableResource& Other)
@@ -1373,7 +1362,7 @@ protected:
 	FName Name;
 
 private:
-	TRHIResourceState<FDefaultAllocator> TrackedAccess;
+	FRHITrackedAccess TrackedAccess;
 
 	friend class FRHICommandListBase;
 	friend class FRHIComputeCommandList;
@@ -1645,7 +1634,7 @@ class FRHIBuffer : public FRHIViewableResource
 public:
 	/** Initialization constructor. */
 	FRHIBuffer(const FRHIBufferCreateDesc& InCreateDesc)
-		: FRHIViewableResource(RRT_Buffer, InCreateDesc.InitialState, 1)
+		: FRHIViewableResource(RRT_Buffer, InCreateDesc.InitialState)
 		, Desc(InCreateDesc)
 	{
 #if RHI_ENABLE_RESOURCE_INFO
@@ -2357,7 +2346,7 @@ private:
 	friend class FRHITextureReference;
 	/** Constructor for texture references */
 	FRHITexture(ERHIResourceType InResourceType)
-		: FRHIViewableResource(InResourceType, ERHIAccess::Unknown, RHI_UnknownSubResourceCount)
+		: FRHIViewableResource(InResourceType, ERHIAccess::Unknown)
 	{
 		check(InResourceType == RRT_TextureReference);
 	}

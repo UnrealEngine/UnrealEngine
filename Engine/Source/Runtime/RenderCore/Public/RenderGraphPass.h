@@ -56,7 +56,7 @@ struct FRDGBarrierBatchBeginId
 
 struct FRDGTransitionInfo
 {
-	static_assert((int32)ERHIAccess::Last <= (1 << 20) && (int32)ERDGViewableResourceType::MAX <= 3 && (int32)EResourceTransitionFlags::Last == (1 << 2), "FRDGTransitionInfo packing is no longer correct.");
+	static_assert((int32)ERHIAccess::Last <= (1 << 20) && (int32)ERDGViewableResourceType::MAX <= 3 && (int32)EResourceTransitionFlags::Last <= (1 << 2), "FRDGTransitionInfo packing is no longer correct.");
 
 	uint64 AccessBefore            : 21; // 21
 	uint64 AccessAfter             : 21; // 42
@@ -107,8 +107,8 @@ struct FRDGBarrierBatchEndId
 class FRDGBarrierBatchBegin
 {
 public:
-	RENDERCORE_API FRDGBarrierBatchBegin(ERHIPipeline PipelinesToBegin, ERHIPipeline PipelinesToEnd, const TCHAR* DebugName, FRDGPass* DebugPass);
-	RENDERCORE_API FRDGBarrierBatchBegin(ERHIPipeline PipelinesToBegin, ERHIPipeline PipelinesToEnd, const TCHAR* DebugName, FRDGPassesByPipeline DebugPasses);
+	RENDERCORE_API FRDGBarrierBatchBegin(ERHIPipeline PipelinesToBegin, ERHIPipeline PipelinesToEnd, const TCHAR* Name, FRDGPass* Pass);
+	RENDERCORE_API FRDGBarrierBatchBegin(ERHIPipeline PipelinesToBegin, ERHIPipeline PipelinesToEnd, const TCHAR* Name, FRDGPassesByPipeline Passes);
 
 	RENDERCORE_API void AddTransition(FRDGViewableResource* Resource, FRDGTransitionInfo Info);
 
@@ -122,7 +122,7 @@ public:
 		}
 		else
 		{
-			TransitionFlags = ERHITransitionCreateFlags::None;
+			EnumRemoveFlags(TransitionFlags, ERHITransitionCreateFlags::NoFence);
 		}
 		bTransitionNeeded = true;
 	}
@@ -149,7 +149,7 @@ private:
 	TRHIPipelineArray<FRDGBarrierBatchEndId> BarriersToEnd;
 	TArray<FRDGTransitionInfo, FRDGArrayAllocator> Transitions;
 	TArray<FRHITransientAliasingInfo, FRDGArrayAllocator> Aliases;
-	ERHITransitionCreateFlags TransitionFlags = ERHITransitionCreateFlags::NoFence;
+	ERHITransitionCreateFlags TransitionFlags = ERHITransitionCreateFlags::NoFence | ERHITransitionCreateFlags::AllowDecayPipelines;
 	ERHIPipeline PipelinesToBegin;
 	ERHIPipeline PipelinesToEnd;
 	bool bTransitionNeeded = false;

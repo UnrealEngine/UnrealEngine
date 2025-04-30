@@ -1399,6 +1399,11 @@ enum class ERHITransitionCreateFlags
 
 	// Indicates that the transition is allowed to happen during a RenderPass
 	AllowDuringRenderPass = 1 << 2,
+
+	// This is an advanced mode that allows issuing a transition using a single pipeline as the previous pipelines in a transition
+	// for a resource that was previously transitioned to ERHIPipeline::All. It assumes that a manual fence was issued to synchronize
+	// the prior async compute work. It also assumes that tracked access for a resource (using SetTrackedAccess) is up to date.
+	AllowDecayPipelines = 1 << 3
 };
 
 ENUM_CLASS_FLAGS(ERHITransitionCreateFlags);
@@ -1408,14 +1413,9 @@ enum class EResourceTransitionFlags : uint8
 	None                = 0,
 
 	MaintainCompression = 1 << 0, // Specifies that the transition should not decompress the resource, allowing us to read a compressed resource directly in its compressed state.
-	Discard				= 1 << 1, // Specifies that the data in the resource should be discarded during the transition - used for transient resource acquire when the resource will be fully overwritten
-	Clear				= 1 << 2, // Specifies that the data in the resource should be cleared during the transition - used for transient resource acquire when the resource might not be fully overwritten
+	IgnoreAfterState    = 1 << 1, // The transition will be patched for Unknown if needed but the After State will be ignored by the tracker
 
-	// Flags below aren't used by RDG and therefore not included in the Last/Mask calculations
-	IgnoreAfterState	= 1 << 3, // The transition will be patched for Unknown if needed but the After State will be ignored by the tracker
-	FillOtherPlaneState = 1 << 4, // The other plane state of a depth|stencil texture has been filled by tracking
-
-	Last = Clear,
+	Last = IgnoreAfterState,
 	Mask = (Last << 1) - 1
 };
 ENUM_CLASS_FLAGS(EResourceTransitionFlags);
@@ -1665,7 +1665,3 @@ struct FShaderCodeValidationUBSize
 	uint16 BindPoint;
 	uint32 Size;
 };
-
-#define RHI_TRANSITIONS_DEBUG_INITIAL_STATE	0
-
-#define RHI_UnknownSubResourceCount (0)

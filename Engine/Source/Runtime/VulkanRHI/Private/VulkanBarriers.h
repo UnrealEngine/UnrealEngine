@@ -12,27 +12,15 @@ class FVulkanCommandBuffer;
 
 struct FVulkanPipelineBarrier
 {
-	FVulkanPipelineBarrier() : Semaphore(nullptr)
-	{}
+	FVulkanPipelineBarrier() = default;
 
 	using MemoryBarrierArrayType = TArray<VkMemoryBarrier2, TInlineAllocator<1>>;
 	using ImageBarrierArrayType = TArray<VkImageMemoryBarrier2, TInlineAllocator<2>>;
 	using BufferBarrierArrayType = TArray<VkBufferMemoryBarrier2>;
 
-	ERHIPipeline SrcPipelines, DstPipelines;
 	MemoryBarrierArrayType MemoryBarriers;
 	ImageBarrierArrayType ImageBarriers;
 	BufferBarrierArrayType BufferBarriers;
-	VulkanRHI::FSemaphore* Semaphore;
-
-	// We need to keep the texture pointers around, because we need to call OnTransitionResource on them, and we need mip and layer counts for the tracking code.
-	struct ImageBarrierExtraData
-	{
-		FVulkanTexture* BaseTexture = nullptr;
-		VkImageLayout OtherPlaneLayout = VK_IMAGE_LAYOUT_MAX_ENUM;
-		bool IsAliasingBarrier = false;
-	};
-	TArray<ImageBarrierExtraData, TInlineAllocator<2>> ImageBarrierExtras;
 
 	void AddMemoryBarrier(VkAccessFlags SrcAccessFlags, VkAccessFlags DstAccessFlags, VkPipelineStageFlags SrcStageMask, VkPipelineStageFlags DstStageMask);
 	void AddFullImageLayoutTransition(const FVulkanTexture& Texture, VkImageLayout SrcLayout, VkImageLayout DstLayout);
