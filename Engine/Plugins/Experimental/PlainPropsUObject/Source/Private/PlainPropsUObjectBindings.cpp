@@ -4359,7 +4359,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 {
 	using namespace PlainProps;
 	using namespace PlainProps::UE;
-	DbgVis::FIdScope _(GUE.Names, "FName");
+	DbgVis::FIdScope _(GUE.Names, "SensName");
 
 	if (int32 LoadIdx = Params.Find("-load="); LoadIdx != INDEX_NONE)
 	{

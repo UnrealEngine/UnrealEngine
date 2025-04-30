@@ -969,7 +969,7 @@ TArray<T, TInlineAllocator<N>> MakeInlArray(const T* Str)
 
 TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps::UE::Core", "[Core][PlainProps][SmokeFilter]")
 {
-	DbgVis::FIdScope _(GNames, "FName");
+	DbgVis::FIdScope _(GNames, "SensName");
 
 	SECTION("Basic")
 	{
