@@ -241,6 +241,52 @@ FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLaye
 	return GetLayerInfoObjectPackageName(InLayerName, GetSharedAssetsPath(InLevel), OutLayerObjectName);
 }
 
+ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLayerName, const FString& InFilePath)
+{
+	// Appends %s_LayerInfo_%d to ensure the new asset has a valid filename
+	FName FileName;
+	const FString PackageName = GetLayerInfoObjectPackageName(InLayerName, InFilePath, FileName);
+
+	return CreateTargetLayerInfo(InLayerName, InFilePath, FileName.ToString());
+}
+
+ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLayerName, const FString& InFilePath, const FString& InFileName)
+{
+	// Get the default asset from the project settings
+	const ULandscapeSettings* Settings = GetDefault<ULandscapeSettings>();
+	TSoftObjectPtr<ULandscapeLayerInfoObject> DefaultLayerInfoObject = Settings->GetDefaultLayerInfoObject().LoadSynchronous();
+
+	// Ensure the package path has a terminating "/"
+	const FString PackagePath = InFilePath.EndsWith("/") ? InFilePath + InFileName : InFilePath + "/" + InFileName;
+
+	UPackage* Package = CreatePackage(*PackagePath);
+	ULandscapeLayerInfoObject* LayerInfo = nullptr;
+	check(Package != nullptr);
+
+	if (DefaultLayerInfoObject.Get() != nullptr)
+	{
+		LayerInfo = DuplicateObject<ULandscapeLayerInfoObject>(DefaultLayerInfoObject.Get(), Package, *InFileName);
+		LayerInfo->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
+	}
+	else
+	{
+		// Do not pass RF_Transactional to NewObject, or the asset will mark itself as garbage on Undo (which is not a well-supported path, potentially causing crashes)
+		LayerInfo = NewObject<ULandscapeLayerInfoObject>(Package, *InFileName, RF_Public | RF_Standalone);
+		LayerInfo->SetFlags(RF_Transactional);	// we add RF_Transactional after creation, so that future edits _are_ recorded in undo
+	}
+
+	check(LayerInfo != nullptr);
+	LayerInfo->LayerName = InLayerName;
+	LayerInfo->LayerUsageDebugColor = LayerInfo->GenerateLayerUsageDebugColor();
+
+	// Notify the asset registry
+	FAssetRegistryModule::AssetCreated(LayerInfo);
+	Package->MarkPackageDirty();
+	LayerInfo->MarkPackageDirty();
+
+	return LayerInfo;
+}
+
 bool IsVisibilityLayer(const ULandscapeLayerInfoObject* InLayerInfoObject)
 {
 	return (ALandscapeProxy::VisibilityLayer != nullptr) && (ALandscapeProxy::VisibilityLayer == InLayerInfoObject);

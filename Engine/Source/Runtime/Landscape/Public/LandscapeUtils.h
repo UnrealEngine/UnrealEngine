@@ -312,6 +312,23 @@ LANDSCAPE_API FString GetLayerInfoObjectPackageName(const FName& InLayerName, co
 UE_DEPRECATED(5.6, "This Get function is deprecated. Please use new GetLayerInfo and pass in a full asset package path.")
 LANDSCAPE_API FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLayerName, FName& OutLayerObjectName);
 
+/**
+* Creates a new layer info object, using the default template if available, or a new empty one. Sets asset file name as LayerName_LayerInfo_%d
+* @param	InLayerName	The layer name of the created asset info
+* @param	InFilePath	New asset file path, typically is CurrentLevel/SharedAssetPath or the LandscapeEditorObject->TargetLayerAssetFilePath->DirectoryPath
+* @return a new LandscapeLayerInfoObject.
+*/
+LANDSCAPE_API ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLayerName, const FString& InFilePath);
+
+/** 
+* Creates a new layer info object, using the default template if available, or a new empty one at the path: InFilePath/InFilename
+* @param	InLayerName	The layer name of the created asset info
+* @param	InFilePath	New asset file path, typically is CurrentLevel/SharedAssetPath or the LandscapeEditorObject->TargetLayerAssetFilePath->DirectoryPath
+* @param	InFileName 	The unique file name of the created asset
+* @return a new LandscapeLayerInfoObject.
+*/
+LANDSCAPE_API ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLayerName, const FString& InFilePath, const FString& InFileName);
+
 /** Returns true if the provided layer info object is the current visibility layer. */
 LANDSCAPE_API bool IsVisibilityLayer(const ULandscapeLayerInfoObject* InLayerInfoObject);
 

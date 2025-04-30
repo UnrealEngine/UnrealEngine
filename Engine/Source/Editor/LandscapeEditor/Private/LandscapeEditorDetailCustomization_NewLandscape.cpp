@@ -1252,27 +1252,12 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 
 	LandscapeInfo->UpdateLayerInfoMap(Landscape);
 
-	// Import doesn't fill in the LayerInfo for layers with no data, do that now
+	// Create a target layer for each import layer. Layers without an asset set will be created, but without layer info
 	const TArray<FLandscapeImportLayer>& ImportLandscapeLayersList = UISettings->NewLandscape_Layers;
-	const ULandscapeSettings* Settings = GetDefault<ULandscapeSettings>();
-	TSoftObjectPtr<ULandscapeLayerInfoObject> DefaultLayerInfoObject = Settings->GetDefaultLayerInfoObject().LoadSynchronous();
-
 	for (int32 i = 0; i < ImportLandscapeLayersList.Num(); i++)
 	{
 		ULandscapeLayerInfoObject* LayerInfo = ImportLandscapeLayersList[i].LayerInfo;
 		FName LayerName = ImportLandscapeLayersList[i].LayerName;
-
-		// If DefaultLayerInfoObject is set and LayerInfo does not exist, we will try to create the new LayerInfo by cloning DefaultLayerInfoObject. Except for VisibilityLayer which doesn't require an asset.
-		if (DefaultLayerInfoObject.IsValid() && (LayerInfo == nullptr) && (LayerName != ALandscapeProxy::VisibilityLayer->LayerName))
-		{
-			LayerInfo = Landscape->CreateLayerInfo(*LayerName.ToString(), DefaultLayerInfoObject.Get());
-
-			if (LayerInfo != nullptr)
-			{
-				LayerInfo->LayerUsageDebugColor = LayerInfo->GenerateLayerUsageDebugColor();
-				LayerInfo->MarkPackageDirty();
-			}
-		}
 
 		if (LayerInfo != nullptr)
 		{
@@ -1291,6 +1276,11 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 				FLandscapeInfoLayerSettings& LayerSettings = LandscapeInfo->Layers[LayerInfoIndex];
 				LayerSettings.LayerInfoObj = LayerInfo;
 			}
+		}
+		else
+		{
+			// Add a target layer with no layer info asset
+			Landscape->AddTargetLayer(LayerName, FLandscapeTargetLayerSettings());
 		}
 	}
 

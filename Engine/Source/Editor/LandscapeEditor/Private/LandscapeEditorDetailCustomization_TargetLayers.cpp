@@ -241,6 +241,17 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 		];
 
 	TargetsCategory.AddCustomRow(FText())
+		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetTargetLayersInvalidInfoAssetTipVisibility)))
+		[
+			SNew(SMultiLineEditableTextBox)
+				.IsReadOnly(true)
+				.Font(DetailBuilder.GetDetailFontBold())
+				.BackgroundColor(FAppStyle::GetColor("InfoReporting.BackgroundColor"))
+				.Text(LOCTEXT("InvalidTargetLayers_Tip", "There are target layers with no layer info asset assigned. Create a new asset, select an existing, or use the Auto-Fill button above to quickly set assets for all layers"))
+				.AutoWrapText(true)
+		];
+
+	TargetsCategory.AddCustomRow(FText())
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetFilteredTargetLayersListInfoTipVisibility)))
 		[
 			SNew(SMultiLineEditableTextBox)
@@ -325,7 +336,41 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetPopulateTargetL
 			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid)) // ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" 
 		{
 			ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get();
-			return LandscapeInfo->Layers.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+			// Visibility layer is added by default behind the scenes, tooltip should be shown until there is a valid weightmap layer in the list
+			const bool bIsVisibilityOnlyLayer = LandscapeInfo->Layers.Num() == 1 && LandscapeInfo->Layers[0].LayerInfoObj == ALandscapeProxy::VisibilityLayer;
+
+			return LandscapeInfo->Layers.IsEmpty() || bIsVisibilityOnlyLayer ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetTargetLayersInvalidInfoAssetTipVisibility()
+{
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolTarget.LandscapeInfo.IsValid())
+	{
+		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
+			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid)) // ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" 
+		{
+			ULandscapeInfo* LandscapeInfo = LandscapeEdMode->CurrentToolTarget.LandscapeInfo.Get();
+			// Visibility layer is added by default behind the scenes, tooltip should be shown until there is a valid weightmap layer in the list
+			const bool bIsVisibilityOnlyLayer = LandscapeInfo->Layers.Num() == 1 && LandscapeInfo->Layers[0].LayerInfoObj == ALandscapeProxy::VisibilityLayer;
+
+			// If we have no layers we cannot have missing layer info assets
+			if (LandscapeInfo->Layers.IsEmpty() || bIsVisibilityOnlyLayer)
+			{
+				return EVisibility::Collapsed;
+			}
+
+			// Show the message if any layer is missing an asset
+			for (FLandscapeInfoLayerSettings& Layer : LandscapeInfo->Layers)
+			{
+				if (Layer.LayerInfoObj == nullptr)
+				{
+					return EVisibility::Visible;
+				}
+			}
 		}
 	}
 
@@ -678,10 +723,10 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::HandleAutoFillTargetLayer
 			}
 			else if (bCreateNewTargetLayers)
 			{
-				FName LayerObjectName;
-				const FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(TargetInfo->LayerName, TargetLayerAssetFilePath, LayerObjectName);
+				FName FileName;
+				const FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(TargetInfo->LayerName, TargetLayerAssetFilePath, FileName);
 
-				CreateTargetLayerInfoAsset(TargetInfo, PackageName, LayerObjectName, /* bNoWeightBlend */ true);
+				CreateTargetLayerInfoAsset(TargetInfo, TargetLayerAssetFilePath, FileName.ToString(), /* bNoWeightBlend */ true);
 			}
 		}
 	}
@@ -1264,7 +1309,6 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 											.OnObjectChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject, Target)
 											.OnShouldFilterAsset_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldFilterLayerInfo, Target->LayerName)
 											.AllowCreate(false)
-											.AllowClear(false)
 									]
 									+ SHorizontalBox::Slot()
 									.AutoWidth()
@@ -1768,14 +1812,32 @@ bool FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldFilterLayerInfo(const
 
 void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject(const FAssetData& AssetData, const TSharedRef<FLandscapeTargetListInfo> Target)
 {
-	// Can't assign null to a layer
+	FScopedTransaction Transaction(LOCTEXT("Undo_AssignTargetLayer", "Assigning Asset to Target Layer"));
+
 	UObject* Object = AssetData.GetAsset();
+
+	// Allow user to clear a layer. UI will display a warning message after to let them know a target layer is missing a layer info asset
 	if (Object == nullptr)
 	{
-		return;
-	}
+		ULandscapeInfo* LandscapeInfo = Target->LandscapeInfo.Get();
+		ALandscape* LandscapeActor = LandscapeInfo->LandscapeActor.Get();
 
-	FScopedTransaction Transaction(LOCTEXT("Undo_UseExisting", "Assigning Layer to Landscape"));
+		int32 Index = LandscapeInfo->GetLayerInfoIndex(Target->LayerName, Target->Owner.Get());
+		if (ensure(Index != INDEX_NONE))
+		{
+			FLandscapeInfoLayerSettings& LayerSettings = LandscapeInfo->Layers[Index];
+			LandscapeInfo->ReplaceLayer(LayerSettings.LayerInfoObj, nullptr);
+		}
+
+		if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
+		{
+			LandscapeEdMode->CurrentToolTarget.TargetType = Target->TargetType;
+			LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, nullptr);
+			LandscapeInfo->UpdateLayerInfoMap();
+			LandscapeEdMode->UpdateTargetList();
+			return;
+		}
+	}
 
 	ULandscapeLayerInfoObject* SelectedLayerInfo = const_cast<ULandscapeLayerInfoObject*>(CastChecked<ULandscapeLayerInfoObject>(Object));
 
@@ -1815,8 +1877,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject(cons
 				}
 			}
 						
-			FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-			if (LandscapeEdMode)
+			if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 			{
 				LandscapeEdMode->CurrentToolTarget.TargetType = Target->TargetType;
 				LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, SelectedLayerInfo);
@@ -1872,8 +1933,8 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked(
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		FName LayerName = Target->GetLayerName();
-		FName LayerObjectName;
-		FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, LandscapeEdMode->GetTargetLayerAssetPackagePath(), LayerObjectName);
+		FName FileName;
+		FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, LandscapeEdMode->GetTargetLayerAssetPackagePath(), FileName);
 
 		TSharedRef<SDlgPickAssetPath> NewLayerDlg =
 			SNew(SDlgPickAssetPath)
@@ -1882,39 +1943,22 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked(
 
 		if (NewLayerDlg->ShowModal() != EAppReturnType::Cancel)
 		{
-			PackageName = NewLayerDlg->GetFullAssetPath().ToString();
-			LayerObjectName = FName(*NewLayerDlg->GetAssetName().ToString());
+			PackageName = NewLayerDlg->GetAssetPath().ToString();
+			FileName = FName(*NewLayerDlg->GetAssetName().ToString());
 
-			CreateTargetLayerInfoAsset(Target, PackageName, LayerObjectName, bNoWeightBlend);
+			CreateTargetLayerInfoAsset(Target, PackageName, FileName.ToString(), bNoWeightBlend);
 		}
 	}
 }
 
-void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(const TSharedRef<FLandscapeTargetListInfo> Target, const FString& PackageName, const FName& LayerObjectName, const bool bNoWeightBlend)
+void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(const TSharedRef<FLandscapeTargetListInfo> Target, const FString& PackageName, const FString& FileName, const bool bNoWeightBlend)
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		const FName LayerName = Target->GetLayerName();
 
-		UPackage* Package = CreatePackage(*PackageName);
-
-		// Do not pass RF_Transactional to NewObject, or the asset will mark itself as garbage on Undo (which is not a well-supported path, potentially causing crashes)
-		ULandscapeLayerInfoObject* LayerInfo = NewObject<ULandscapeLayerInfoObject>(Package, LayerObjectName, RF_Public | RF_Standalone);
-		LayerInfo->SetFlags(RF_Transactional);	// we add RF_Transactional after creation, so that future edits _are_ recorded in undo
-		LayerInfo->LayerName = LayerName;
+		ULandscapeLayerInfoObject* LayerInfo = UE::Landscape::CreateTargetLayerInfo(LayerName, PackageName, FileName);
 		LayerInfo->bNoWeightBlend = bNoWeightBlend;
-
-		ULandscapeInfo* LandscapeInfo = Target->LandscapeInfo.Get();
-		LandscapeInfo->Modify();
-		int32 Index = LandscapeInfo->GetLayerInfoIndex(LayerName, Target->Owner.Get());
-		if (Index == INDEX_NONE)
-		{
-			LandscapeInfo->Layers.Add(FLandscapeInfoLayerSettings(LayerInfo, Target->Owner.Get()));
-		}
-		else
-		{
-			LandscapeInfo->Layers[Index].LayerInfoObj = LayerInfo;
-		}
 
 		if (LandscapeEdMode->CurrentToolTarget.LayerName == Target->LayerName
 			&& LandscapeEdMode->CurrentToolTarget.LayerInfo == Target->LayerInfoObj)
@@ -1924,12 +1968,6 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(
 
 		Target->LayerInfoObj = LayerInfo;
 		Target->LandscapeInfo->CreateTargetLayerSettingsFor(LayerInfo);
-
-		// Notify the asset registry
-		FAssetRegistryModule::AssetCreated(LayerInfo);
-
-		// Mark the package dirty...
-		Package->MarkPackageDirty();
 
 		// Show in the content browser
 		TArray<UObject*> Objects;

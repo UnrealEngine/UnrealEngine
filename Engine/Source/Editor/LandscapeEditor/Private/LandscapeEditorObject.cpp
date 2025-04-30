@@ -979,22 +979,11 @@ void ULandscapeEditorObject::AutoFillTargetLayers(const FString& DefaultTargetLa
 		}
 		else if (bCreateAssetForEmptyLayers)
 		{
-			const FName LayerName = NewLayer.LayerName;
-			FName LayerObjectName;
-			const FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, DefaultTargetLayerAssetPath, LayerObjectName);
-
-			UPackage* Package = CreatePackage(*PackageName);
-			ULandscapeLayerInfoObject* LayerInfo = NewObject<ULandscapeLayerInfoObject>(Package, LayerObjectName, RF_Public | RF_Standalone | RF_Transactional);
-			LayerInfo->LayerName = LayerName;
+			// Creates a new layer info object, using the default if available, or a new empty one
+			ULandscapeLayerInfoObject* LayerInfo = UE::Landscape::CreateTargetLayerInfo(NewLayer.LayerName, DefaultTargetLayerAssetPath);
 			LayerInfo->bNoWeightBlend = true;
 
 			NewLayer.LayerInfo = LayerInfo;
-
-			// Notify the asset registry
-			FAssetRegistryModule::AssetCreated(LayerInfo);
-
-			// Mark the package dirty...
-			Package->MarkPackageDirty();
 
 			// Show in the content browser
 			TArray<UObject*> Objects;

@@ -3199,59 +3199,22 @@ TMap<FName, ULandscapeLayerInfoObject*> ALandscapeProxy::RetrieveTargetLayerInfo
 	return InfoObjects;
 }
 
+// Deprecated
 ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const FString& InFilePath, const ULandscapeLayerInfoObject* InTemplate)
 {
-	FName LayerObjectName;
-	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(InLayerName, InFilePath, LayerObjectName);
-	UPackage* Package = CreatePackage(*PackageName);
-	ULandscapeLayerInfoObject* LayerInfo = nullptr;
-	check(Package != nullptr);
-
-	if (InTemplate != nullptr)
-	{
-		LayerInfo = DuplicateObject<ULandscapeLayerInfoObject>(InTemplate, Package, LayerObjectName);
-	}
-	else
-	{
-		LayerInfo = NewObject<ULandscapeLayerInfoObject>(Package, LayerObjectName, RF_Public | RF_Standalone | RF_Transactional);
-	}
-
-	check(LayerInfo != nullptr);
-	LayerInfo->LayerName = InLayerName;
-
-	FAssetRegistryModule::AssetCreated(LayerInfo);
-	LayerInfo->MarkPackageDirty();
-
-	return LayerInfo;
+	return UE::Landscape::CreateTargetLayerInfo(InLayerName, InFilePath);
 }
 
 // Deprecated
 ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const ULevel* InLevel, const ULandscapeLayerInfoObject* InTemplate)
 {
-	return CreateLayerInfo(InLayerName, UE::Landscape::GetSharedAssetsPath(InLevel), InTemplate);
+	return UE::Landscape::CreateTargetLayerInfo(InLayerName, UE::Landscape::GetSharedAssetsPath(InLevel));
 }
 
+// Deprecated
 ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const ULandscapeLayerInfoObject* InTemplate)
 {
-	ULandscapeLayerInfoObject* LayerInfo = ALandscapeProxy::CreateLayerInfo(InLayerName, UE::Landscape::GetSharedAssetsPath(GetLevel()), InTemplate);
-
-	check(LayerInfo);
-
-	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (LandscapeInfo)
-	{
-		int32 Index = LandscapeInfo->GetLayerInfoIndex(InLayerName, this);
-		if (Index == INDEX_NONE)
-		{
-			LandscapeInfo->Layers.Add(FLandscapeInfoLayerSettings(LayerInfo, this));
-		}
-		else
-		{
-			LandscapeInfo->Layers[Index].LayerInfoObj = LayerInfo;
-		}
-	}
-
-	return LayerInfo;
+	return UE::Landscape::CreateTargetLayerInfo(InLayerName, UE::Landscape::GetSharedAssetsPath(GetLevel()));
 }
 
 #define HEIGHTDATA(X,Y) (HeightData.Num() == 0 ? LandscapeDataAccess::GetTexHeight(0.0f) : HeightData[ FMath::Clamp<int32>(Y,0,VertsY) * VertsX + FMath::Clamp<int32>(X,0,VertsX) ])
@@ -5196,7 +5159,11 @@ void ULandscapeInfo::ReplaceLayer(ULandscapeLayerInfoObject* FromLayerInfo, ULan
 		}
 
 		LandscapeActor->RemoveTargetLayer(FromLayerInfo->LayerName);
-		LandscapeActor->AddTargetLayer(ToLayerInfo->LayerName, FLandscapeTargetLayerSettings(ToLayerInfo));
+
+		// When a layer is cleared ToLayerInfo will be invalid
+		const FLandscapeTargetLayerSettings NewSettings = ToLayerInfo != nullptr ? FLandscapeTargetLayerSettings(ToLayerInfo) : FLandscapeTargetLayerSettings();
+		const FName NewName = ToLayerInfo != nullptr ? ToLayerInfo->LayerName : FromLayerInfo->LayerName;
+		LandscapeActor->AddTargetLayer(NewName, NewSettings);
 		UpdateLayerInfoMap();
 
 		GWarn->EndSlowTask();

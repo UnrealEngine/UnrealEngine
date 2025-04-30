@@ -1559,13 +1559,9 @@ static ULandscapeLayerInfoObject* GetLandscapeLayerInfoObject(FName LayerName, c
 	ULandscapeLayerInfoObject* LayerInfo = FindObject<ULandscapeLayerInfoObject>(Package, *LayerObjectName);
 	if (LayerInfo == nullptr)
 	{
-		LayerInfo = NewObject<ULandscapeLayerInfoObject>(Package, FName(*LayerObjectName), RF_Public | RF_Standalone | RF_Transactional);
-		LayerInfo->LayerName = LayerName;
-		// Notify the asset registry
-		FAssetRegistryModule::AssetCreated(LayerInfo);
-		// Mark the package dirty...
-		Package->MarkPackageDirty();
-		//
+		// Creates a new layer info object, using the default if available, or a new empty one
+		LayerInfo = UE::Landscape::CreateTargetLayerInfo(LayerName, Path, LayerObjectName);
+
 		TArray<UPackage*> PackagesToSave; 
 		PackagesToSave.Add(Package);
 		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false, false);

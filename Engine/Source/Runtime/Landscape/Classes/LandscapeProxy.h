@@ -1336,25 +1336,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Query all the LandscapeLayerInfo Objects from the weight layers allocated on this proxy.
 	TMap<FName, ULandscapeLayerInfoObject*> RetrieveTargetLayerInfosFromAllocations() const;
 
-	/**
-	* Creates a new LandscapeLayerInfoObject
-	* @param	LayerName	The name of the created Layer
-	* @param	InFilePath	New asset file path, should be Current Level SharedAssetPath or the LandscapeEditorObject->TargetLayerAssetFilePath->DirectoryPath
-	* @param	InTemplate	If set, this object will be cloned as a basis for the new LandscapeLayerInfoObject.
-	* @return a new LandscapeLayerInfoObject if created successfully.
-	*/
+	UE_DEPRECATED(5.6, "This create function is deprecated. Please use new util UE::Landscape::CreateTargetLayerInfo instead.")
 	LANDSCAPE_API static ULandscapeLayerInfoObject* CreateLayerInfo(const TCHAR* InLayerName, const FString& InFilePath, const ULandscapeLayerInfoObject* InTemplate = nullptr);
 
-	/**
-	* Creates a new LandscapeLayerInfoObject
-	* @param	LayerName	The name of the created Layer
-	* @param	Level		The Level tied to LandscapeLayerInfoObject. The new package's location will be relative to this Level.
-	* @param	InTemplate	If set, this object will be cloned as a basis for the new LandscapeLayerInfoObject.
-	* @return a new LandscapeLayerInfoObject if created successfully.
-	*/
-	UE_DEPRECATED(5.6, "This create function is deprecated. Please use new CreateLayerInfo and pass full asset file path.")
+	UE_DEPRECATED(5.6, "This create function is deprecated. Please use new util UE::Landscape::CreateTargetLayerInfo instead.")
 	LANDSCAPE_API static ULandscapeLayerInfoObject* CreateLayerInfo(const TCHAR* InLayerName, const ULevel* InLevel, const ULandscapeLayerInfoObject* InTemplate = nullptr);
 
+	UE_DEPRECATED(5.6, "This create function is deprecated. Please use new util UE::Landscape::CreateTargetLayerInfo instead.")
 	LANDSCAPE_API ULandscapeLayerInfoObject* CreateLayerInfo(const TCHAR* InLayerName, const ULandscapeLayerInfoObject* InTemplate = nullptr);
 
 	/** Fix up component layers, weightmaps */

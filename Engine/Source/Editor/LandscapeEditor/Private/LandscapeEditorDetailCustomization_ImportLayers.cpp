@@ -313,8 +313,8 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCre
 	}
 	
 	// Build default layer object name and package name
-	FName LayerObjectName;
-	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, LandscapeEdMode->GetTargetLayerAssetPackagePath(), LayerObjectName);
+	FName FileName;
+	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, LandscapeEdMode->GetTargetLayerAssetPackagePath(), FileName);
 
 	TSharedRef<SDlgPickAssetPath> NewLayerDlg =
 		SNew(SDlgPickAssetPath)
@@ -323,22 +323,15 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCre
 
 	if (NewLayerDlg->ShowModal() != EAppReturnType::Cancel)
 	{
-		PackageName = NewLayerDlg->GetFullAssetPath().ToString();
-		LayerObjectName = FName(*NewLayerDlg->GetAssetName().ToString());
+		PackageName = NewLayerDlg->GetAssetPath().ToString();
+		FileName = FName(*NewLayerDlg->GetAssetName().ToString());
 
-		UPackage* Package = CreatePackage(*PackageName);
-		ULandscapeLayerInfoObject* LayerInfo = NewObject<ULandscapeLayerInfoObject>(Package, LayerObjectName, RF_Public | RF_Standalone | RF_Transactional);
-		LayerInfo->LayerName = LayerName;
+		// Creates a new layer info object asset, using the default if available, or a new empty one
+		ULandscapeLayerInfoObject* LayerInfo = UE::Landscape::CreateTargetLayerInfo(LayerName, PackageName, *FileName.ToString());
 		LayerInfo->bNoWeightBlend = bNoWeightBlend;
 
 		const UObject* LayerInfoAsUObject = LayerInfo; // HACK: If SetValue took a reference to a const ptr (T* const &) or a non-reference (T*) then this cast wouldn't be necessary
 		ensure(PropertyHandle_LayerInfo->SetValue(LayerInfoAsUObject) == FPropertyAccess::Success);
-
-		// Notify the asset registry
-		FAssetRegistryModule::AssetCreated(LayerInfo);
-
-		// Mark the package dirty...
-		Package->MarkPackageDirty();
 
 		// Show in the content browser
 		TArray<UObject*> Objects;

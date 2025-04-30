@@ -2124,7 +2124,7 @@ void ULandscapeComponent::ReplaceLayer(ULandscapeLayerInfoObject* FromLayerInfo,
 
 void ULandscapeComponent::ReplaceLayerInternal(ULandscapeLayerInfoObject* FromLayerInfo, ULandscapeLayerInfoObject* ToLayerInfo, FLandscapeEditDataInterface& LandscapeEdit, const FGuid& InEditLayerGUID)
 {
-	check(FromLayerInfo && ToLayerInfo);
+	check(FromLayerInfo); // ToLayerInfo may be null when clearing a layer
 	if (FromLayerInfo == ToLayerInfo)
 	{
 		return;
