@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GeometryCollection/ManagedArrayAccessor.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Chaos/ImplicitFwd.h"
 #include "CompGeom/ConvexDecomposition3.h"
@@ -273,6 +274,16 @@ public:
 		check(false);
 		return nullptr;
 	}
+
+	/** 
+	 * Copy convex hulls on the specified transforms from a source collection to the collection 
+	 * @param GeometryCollection The collection to copy convex hulls to
+	 * @param TransformIndices The transforms on the GeometryCollection to update w/ copied convex hulls. Must be same length as SourceTransformIndices array.
+	 * @param SourceCollection The collection to copy convex hulls from
+	 * @param SourceTransformIndices The transforms on the SourceCollection to copy from. Must be same length as TransformIndices array.
+	 */
+	static CHAOS_API bool CopyConvexHulls(FManagedArrayCollection& Collection, const TArray<int32>& TransformIndices,
+		const FManagedArrayCollection& SourceCollection, const TArray<int32>& SourceTransformIndices);
 
 	/** Delete the convex hulls pointed at by the transform indices provided. */
 	static CHAOS_API void RemoveConvexHulls(FManagedArrayCollection* GeometryCollection, const TArray<int32>& TransformsToClearHullsFrom);

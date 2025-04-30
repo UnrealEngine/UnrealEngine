@@ -2537,6 +2537,83 @@ Chaos::FConvexPtr FGeometryCollectionConvexUtility::GetConvexHull(const FGeometr
 }
 
 
+bool FGeometryCollectionConvexUtility::CopyConvexHulls(FManagedArrayCollection& Collection, const TArray<int32>& TransformIndices,
+	const FManagedArrayCollection& SourceCollection, const TArray<int32>& SourceTransformIndices)
+{
+	static FName ConvexGroupName = FGeometryCollection::ConvexGroup;
+	static FName ConvexHullAttributeName = FGeometryCollection::ConvexHullAttribute;
+	static FName TransformToConvexIndicesName("TransformToConvexIndices");
+
+	if (TransformIndices.Num() != SourceTransformIndices.Num())
+	{
+		UE_LOG(LogChaos, Warning,
+			TEXT("Attempted to copy convex hulls failed because the source and target transform indices array did not have the same length (%d vs %d)"), 
+			TransformIndices.Num(), SourceTransformIndices.Num());
+		return false;
+	}
+
+	CreateConvexHullAttributesIfNeeded(Collection);
+
+	TManagedArrayAccessor<Chaos::FConvexPtr> ToConvexHullAttribute(Collection, ConvexHullAttributeName, ConvexGroupName);
+	TManagedArrayAccessor<Chaos::FConvexPtr> FromConvexHullAttribute(SourceCollection, ConvexHullAttributeName, ConvexGroupName);
+	TManagedArrayAccessor<TSet<int32>> ToTransformToConvexIndicesAttribute(Collection, TransformToConvexIndicesName, FTransformCollection::TransformGroup);
+	TManagedArrayAccessor<TSet<int32>> FromTransformToConvexIndicesAttribute(SourceCollection, TransformToConvexIndicesName, FTransformCollection::TransformGroup);
+
+	if (!FromConvexHullAttribute.IsValid() || !FromTransformToConvexIndicesAttribute.IsValid())
+	{
+		UE_LOG(LogChaos, Warning,
+			TEXT("Failed to copy convex hulls: Hull attributes not found on source collection"));
+		return false;
+	}
+
+	TManagedArray<TSet<int32>>& ToTransformToConvexIndices = ToTransformToConvexIndicesAttribute.Modify();
+	TManagedArray<Chaos::FConvexPtr>& ToConvexHull = ToConvexHullAttribute.Modify();
+	
+	TSet<int32> ConvexToRemove;
+	for (int32 ToTransferIdx = 0; ToTransferIdx < TransformIndices.Num(); ++ToTransferIdx)
+	{
+		int32 FromTransformIdx = SourceTransformIndices[ToTransferIdx];
+		int32 ToTransformIdx = TransformIndices[ToTransferIdx];
+		if (!ToTransformToConvexIndices.IsValidIndex(ToTransformIdx))
+		{
+			UE_LOG(LogChaos, Warning,
+				TEXT("Invalid transform index: %d"),
+				ToTransformIdx);
+			continue;
+		}
+		if (!FromTransformToConvexIndicesAttribute.Get().IsValidIndex(FromTransformIdx))
+		{
+			UE_LOG(LogChaos, Warning,
+				TEXT("Invalid source transform index: %d"),
+				FromTransformIdx);
+			continue;
+		}
+		const TSet<int32>& FromIndices = FromTransformToConvexIndicesAttribute[FromTransformIdx];
+		ConvexToRemove.Append(ToTransformToConvexIndices[ToTransformIdx]);
+		TSet<int32>& ToConvexIndices = ToTransformToConvexIndices[ToTransformIdx];
+		ToConvexIndices.Reset();
+		
+		int32 NewConvexIndexStart = Collection.AddElements(FromIndices.Num(), FGeometryCollection::ConvexGroup);
+		for (int32 FromConvexIdx : FromIndices)
+		{
+			int32 ToConvexIdx = NewConvexIndexStart++;
+			ToConvexIndices.Add(ToConvexIdx);
+			ToConvexHull[ToConvexIdx] = FromConvexHullAttribute[FromConvexIdx];
+		}
+	}
+	TArray<int32> ToRemoveArr = ConvexToRemove.Array();
+	if (!ToRemoveArr.IsEmpty())
+	{
+		ToRemoveArr.Sort();
+		FManagedArrayCollection::FProcessingParameters Params;
+		Params.bDoValidation = false; // for perf reasons
+		Collection.RemoveElements(FGeometryCollection::ConvexGroup, ToRemoveArr, Params);
+	}
+
+	return true;
+}
+
+
 void FGeometryCollectionConvexUtility::RemoveConvexHulls(FManagedArrayCollection* GeometryCollection, const TArray<int32>& TransformsToClearHullsFrom)
 {
 	if (GeometryCollection->HasGroup(FGeometryCollection::ConvexGroup) && GeometryCollection->HasAttribute("TransformToConvexIndices", FTransformCollection::TransformGroup))
