@@ -7,6 +7,29 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavMovementComponent)
 
+namespace UE::NavMovementComponent
+{
+	TAutoConsoleVariable<int32> CVarNavMovementComponentMaxVersion(TEXT("Movement.NavMovement.MaxVersion"), (int32)ENavMovementComponentVersion::Current, TEXT("Override the Nav Movement Component Current Version (disabling upgrade code paths)"), ECVF_Default);
+
+#if WITH_EDITOR
+	namespace EditorOnly
+	{
+		// Helper function that allows us to guard against upgrading versions (in case a bug is discovered while the product is live)
+		static bool ShouldUpgradeVersion(ENavMovementComponentVersion FromVersion, ENavMovementComponentVersion ToVersion)
+		{
+			ENavMovementComponentVersion MaxVersion = static_cast<ENavMovementComponentVersion>(CVarNavMovementComponentMaxVersion.GetValueOnAnyThread() & 0xff);
+			if (MaxVersion < ToVersion)
+			{
+				return false;
+			}
+
+			return FromVersion < ToVersion;
+		}
+	}
+#endif // WITH_EDITOR
+}
+
+
 
 //----------------------------------------------------------------------//
 // UMovementComponent
@@ -27,26 +50,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FBasedPosition UNavMovementComponent::GetActorFeetLocationBased() const
 {
 	return FBasedPosition(NULL, GetActorFeetLocation());
-}
-
-void UNavMovementComponent::Serialize(FArchive& Ar)
-{
-	Super::Serialize(Ar);
-
-#if WITH_EDITOR
-	if (Ar.IsLoading() && GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::NavMovementComponentMovingPropertiesToStruct)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-		NavMovementProperties.FixedPathBrakingDistance = FixedPathBrakingDistance_DEPRECATED;
-		NavMovementProperties.bUpdateNavAgentWithOwnersCollision = bUpdateNavAgentWithOwnersCollision_DEPRECATED;
-		NavMovementProperties.bUseAccelerationForPaths = bUseAccelerationForPaths_DEPRECATED;
-		NavMovementProperties.bUseFixedBrakingDistanceForPaths = bUseFixedBrakingDistanceForPaths_DEPRECATED;
-		NavMovementProperties.bStopMovementAbortPaths = bStopMovementAbortPaths_DEPRECATED;
-
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-#endif // WITH_EDITORONLY_DATA	
 }
 
 void UNavMovementComponent::UpdateNavAgent(const UObject& ObjectToUpdateFrom)
@@ -93,6 +96,77 @@ bool UNavMovementComponent::CanStopPathFollowing() const
 void UNavMovementComponent::ClearFixedBrakingDistance()
 {
 	NavMovementProperties.bUseFixedBrakingDistanceForPaths = false;
+}
+
+void UNavMovementComponent::PostInitProperties()
+{
+	Super::PostInitProperties();
+	
+#if WITH_EDITORONLY_DATA
+	if (const UPackage* Package = GetPackage())
+	{
+		const bool bAlreadyExists = (Package->GetLinker() != nullptr);
+		if (!bAlreadyExists)
+		{
+			constexpr bool bForceGameThreadValue = true;
+			SetVersion(static_cast<ENavMovementComponentVersion>(UE::NavMovementComponent::CVarNavMovementComponentMaxVersion.GetValueOnAnyThread(bForceGameThreadValue)));
+		}
+		else
+		{
+			SetVersion(ENavMovementComponentVersion::IndependentNavMovementProperties);
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
+void UNavMovementComponent::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (UE::NavMovementComponent::EditorOnly::ShouldUpgradeVersion(GetVersion(), ENavMovementComponentVersion::NavMovementPropertiesInStruct))
+	{
+		const bool bOldIndependentNavMovePropsFixUpApplied = GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) >= FFortniteReleaseBranchCustomObjectVersion::NavMovementComponentMovingPropertiesToStruct;
+
+		// Only set new nav movement properties to the deprecated ones if we haven't applied old fix up
+		// (Old fix up should have copied over values already and doing it again could result in overwriting user set values with the deprecated values)
+		if (!bOldIndependentNavMovePropsFixUpApplied)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+			NavMovementProperties.FixedPathBrakingDistance = FixedPathBrakingDistance_DEPRECATED;
+			NavMovementProperties.bUpdateNavAgentWithOwnersCollision = bUpdateNavAgentWithOwnersCollision_DEPRECATED;
+			NavMovementProperties.bUseAccelerationForPaths = bUseAccelerationForPaths_DEPRECATED;
+			NavMovementProperties.bUseFixedBrakingDistanceForPaths = bUseFixedBrakingDistanceForPaths_DEPRECATED;
+			NavMovementProperties.bStopMovementAbortPaths = bStopMovementAbortPaths_DEPRECATED;
+
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+	
+	// We're done loading (and therefore upgrading), boost the version.
+	SetVersion( static_cast<ENavMovementComponentVersion>(UE::NavMovementComponent::CVarNavMovementComponentMaxVersion.GetValueOnGameThread()) );
+#endif // WITH_EDITOR
+}
+
+#if WITH_EDITOR
+
+ENavMovementComponentVersion UNavMovementComponent::GetVersion() const
+{
+	return DataVersion.CurrentVersion;
+}
+
+void UNavMovementComponent::SetVersion(ENavMovementComponentVersion Version)
+{
+	DataVersion.CurrentVersion = Version;
+}
+
+#endif // WITH_EDITOR
+
+bool FNavMovementComponentVersion::Serialize(FStructuredArchive::FSlot Slot)
+{
+	Slot << CurrentVersion;
+	return true;
 }
 
 void UNavMovementComponent::GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const
