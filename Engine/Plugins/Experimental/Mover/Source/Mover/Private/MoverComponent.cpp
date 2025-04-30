@@ -95,24 +95,6 @@ void UMoverComponent::InitializeComponent()
 
 		FindDefaultUpdatedComponent();
 
-		// Instantiate out sister backend component that will actually talk to the system driving the simulation
-		if (BackendClass)
-		{
-			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
-			BackendLiaisonComp.SetObject(NewLiaisonComp);
-			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
-			if (BackendLiaisonComp)
-			{
-				NewLiaisonComp->RegisterComponent();
-				NewLiaisonComp->InitializeComponent();
-				NewLiaisonComp->SetNetAddressable();
-			}
-		}
-		else
-		{
-			UE_LOG(LogMover, Error, TEXT("No backend class set on %s. Mover actor will not function."), *GetNameSafe(GetOwner()));
-		}
-
 		// Set up FSM and initial movement states
 		ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);
 		ModeFSM->ClearAllMovementModes();
@@ -148,6 +130,23 @@ void UMoverComponent::InitializeComponent()
 			ModeFSM->QueueNextMode(StartingMovementMode);
 		}
 
+		// Instantiate out sister backend component that will actually talk to the system driving the simulation
+		if (BackendClass)
+		{
+			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
+			BackendLiaisonComp.SetObject(NewLiaisonComp);
+			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
+			if (BackendLiaisonComp)
+			{
+				NewLiaisonComp->RegisterComponent();
+				NewLiaisonComp->InitializeComponent();
+				NewLiaisonComp->SetNetAddressable();
+			}
+		}
+		else
+		{
+			UE_LOG(LogMover, Error, TEXT("No backend class set on %s. Mover actor will not function."), *GetNameSafe(GetOwner()));
+		}
 	}
 
 	// Gather initial state to fulfill queries
