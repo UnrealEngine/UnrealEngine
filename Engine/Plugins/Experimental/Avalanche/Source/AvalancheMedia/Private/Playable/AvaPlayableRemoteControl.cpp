@@ -8,6 +8,7 @@
 #include "AvaMediaSerializationUtils.h"
 #include "Backends/JsonStructDeserializerBackend.h"
 #include "Backends/JsonStructSerializerBackend.h"
+#include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviour.h"
 #include "Behaviour/RCBehaviour.h"
 #include "Controller/RCController.h"
 #include "IRemoteControlModule.h"
@@ -279,14 +280,19 @@ bool UE::AvaPlayableRemoteControl::GetEntitiesControlledByController(const URemo
 		return false;
 	}
 
-	for (const TObjectPtr<URCBehaviour>& Behaviour : Controller->Behaviours)
+	for (const URCBehaviour* Behavior : Controller->Behaviours)
 	{
-		const TSet<TObjectPtr<URCAction>>& Actions = Behaviour->ActionContainer->GetActions();
-		for (const TObjectPtr<URCAction>& Action : Actions)
+		// Special case: SetAssetByPath behaviors have an extra 'TargetEntity' that these behaviors control outside of RC Actions.
+		if (const URCSetAssetByPathBehaviour* SetAssetByPathBehavior = Cast<URCSetAssetByPathBehaviour>(Behavior))
+		{
+			OutEntityIds.Add(SetAssetByPathBehavior->GetTargetEntityId());
+		}
+
+		for (const URCAction* Action : Behavior->ActionContainer->GetActions())
 		{
 			if (Action)
 			{
-				if (const URCPropertyIdAction* IdentityAction = Cast<URCPropertyIdAction>(Action.Get()))
+				if (const URCPropertyIdAction* IdentityAction = Cast<URCPropertyIdAction>(Action))
 				{
 					if (const URemoteControlPropertyIdRegistry* IdentityRegistry = InRemoteControlPreset->GetPropertyIdRegistry())
 					{

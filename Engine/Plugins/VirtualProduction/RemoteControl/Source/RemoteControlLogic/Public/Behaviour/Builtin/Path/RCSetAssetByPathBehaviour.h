@@ -130,6 +130,9 @@ public:
 	/** Returns a Pointer to the current Target Entity */
 	TWeakPtr<const FRemoteControlEntity> GetTargetEntity() const;
 
+	/** Returns the current Target Entity Id */
+	const FGuid& GetTargetEntityId() const;
+
 	/** Auxiliary Function to apply to update the Target Texture */
 	void UpdateTargetEntity();
 

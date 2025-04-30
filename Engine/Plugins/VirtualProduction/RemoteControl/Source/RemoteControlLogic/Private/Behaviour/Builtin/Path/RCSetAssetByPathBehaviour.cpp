@@ -396,6 +396,11 @@ TWeakPtr<const FRemoteControlEntity> URCSetAssetByPathBehaviour::GetTargetEntity
 	return TargetEntity;
 }
 
+const FGuid& URCSetAssetByPathBehaviour::GetTargetEntityId() const
+{
+	return TargetEntityId;
+}
+
 bool URCSetAssetByPathBehaviour::SetExternalAsset(FString InExternalPath)
 {
 	URCController* Controller = ControllerWeakPtr.Get();
