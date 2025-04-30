@@ -1450,7 +1450,7 @@ namespace UnrealBuildTool
 		/// <returns>true if there are any fatal errors</returns>
 		bool ValidatePlugin(UEBuildPlugin plugin, ILogger logger)
 		{
-			bool anyErrors = plugin.ValidatePlugin(logger);
+			bool anyErrors = plugin.ValidatePlugin(logger, Rules);
 
 			// Check that each plugin declares its dependencies explicitly
 			foreach (UEBuildModule module in plugin.Modules)

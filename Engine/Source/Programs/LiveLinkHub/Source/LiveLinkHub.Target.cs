@@ -47,7 +47,6 @@ public class LiveLinkHubTarget : TargetRules
 			"ProceduralMeshComponent",
 			"PropertyAccessEditor",
 			"PythonScriptPlugin",
-			"StructUtils",
 			"UdpMessaging",
 			"CameraCalibrationCore",
 			"AppleARKitFaceSupport",
