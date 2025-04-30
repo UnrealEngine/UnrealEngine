@@ -686,6 +686,8 @@ public:
 
 	virtual TArray<FMovieSceneMarkedFrame> GetMarkedFrames() const = 0;
 
+	virtual void InvalidateGlobalMarkedFramesCache() = 0;
+
 	/** Gets the currently selected tracks. */
 	virtual void GetSelectedTracks(TArray<UMovieSceneTrack*>& OutSelectedTracks) = 0;
 
@@ -1000,8 +1002,6 @@ public:
 	virtual bool TrackSupportsConditions(const UMovieSceneTrack* Track) const = 0;
 
 	virtual TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> GetNavigationTool() const = 0;
-
-	virtual void InvalidateGlobalMarkedFramesCache() = 0;
 
 	virtual TSharedPtr<UE::Sequencer::SOutlinerView> GetOutlinerViewWidget() const = 0;
 
