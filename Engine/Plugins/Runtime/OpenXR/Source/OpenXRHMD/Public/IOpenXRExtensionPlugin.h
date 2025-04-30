@@ -400,6 +400,10 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	virtual void PostBeginFrame_RHIThread(XrTime PredictedDisplayTime)
+	{
+	}
+
 	// OpenXRHMD::OnBeginRendering_RHIThread
 	virtual const void* OnBeginFrame_RHIThread(XrSession InSession, XrTime DisplayTime, const void* InNext)	
 	{

@@ -3918,6 +3918,11 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 		UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i Rendering frame predicted to be displayed at %lld"), 
 			   HMDThreadString(), PipelinedFrameStateRHI.WaitCount,
 			   PipelinedFrameStateRHI.FrameState.predictedDisplayTime);
+
+		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+		{
+			Module->PostBeginFrame_RHIThread(PipelinedFrameStateRHI.FrameState.predictedDisplayTime);
+		}
 	}
 	else
 	{
