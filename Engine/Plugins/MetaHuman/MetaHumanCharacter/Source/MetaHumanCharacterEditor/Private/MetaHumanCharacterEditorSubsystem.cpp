@@ -409,6 +409,14 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingSynthesizedTextures(
 	{
 		InCharacterData->SynthesizedFaceTexturesFutures.Remove(ReadyTexture);
 	}
+
+	// Textures were updated so call PostEditChange to refresh the material
+	InCharacterData->HeadMaterials.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* SkinMaterial)
+		{
+			SkinMaterial->PostEditChange();
+		}
+	);
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
@@ -441,6 +449,9 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
 	{
 		InCharacterData->HighResBodyTexturesFutures.Remove(ReadyTexture);
 	}
+
+	// Textures were updated so call PostEditChange to refresh the material
+	InCharacterData->BodyMaterial->PostEditChange();
 }
 
 void UMetaHumanCharacterEditorSubsystem::WaitForSynthesizedTextures(
@@ -3967,9 +3978,26 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	CommitBodyState(InMetaHumanCharacter, CharacterData->BodyState);
 
 	InitFromPresetTask.EnterProgressFrame();
-	CharacterData->SkinSettings.Reset();	
+
+	CharacterData->SkinSettings.Reset();
 	if (InPresetCharacter->HasSynthesizedTextures())
 	{
+		// If the preset has synthesized texture copy the skin setings to the character data
+		// and initialize the synthesized texture info in the character to match
+		CharacterData->SkinSettings = InPresetCharacter->SkinSettings;
+		InMetaHumanCharacter->SynthesizedFaceTexturesInfo = InPresetCharacter->SynthesizedFaceTexturesInfo;
+
+		// Empty this arrays so they can be initialized by InitSynthesizedFaceData
+		CharacterData->CachedSynthesizedImages.Empty();
+		InMetaHumanCharacter->SynthesizedFaceTextures.Empty();
+
+		// Also initialize the cached image array to match the sizes of the textures to be copied from the preset
+		FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(FaceTextureSynthesizer,
+																	 InMetaHumanCharacter->SynthesizedFaceTexturesInfo,
+																	 InMetaHumanCharacter->SynthesizedFaceTextures,
+																	 CharacterData->CachedSynthesizedImages);
+		
+
 		// If we have synthesized textures on a preset character, make an async request to load the data.
 		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InPresetCharacter->SynthesizedFaceTexturesInfo)
 		{
@@ -3978,6 +4006,12 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 			CharacterData->SynthesizedFaceTexturesFutures.FindOrAdd(TextureType) = InPresetCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
 		}
 	}
+
+	// Do the same for the body textures
+	InMetaHumanCharacter->HighResBodyTexturesInfo = InPresetCharacter->HighResBodyTexturesInfo;
+	InMetaHumanCharacter->BodyTextures.Empty();
+	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InPresetCharacter->SkinSettings.Skin, InMetaHumanCharacter->HighResBodyTexturesInfo, InMetaHumanCharacter->BodyTextures);
+
 	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InPresetCharacter->HighResBodyTexturesInfo)
 	{
 		const EBodyTextureType TextureType = TextureInfoPair.Key;
@@ -4066,8 +4100,6 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		UMetaHumanCollection::FOnBuildComplete());
 
 	OutCollection->GetMutableDefaultInstance()->Assemble();
-
-	WaitForSynthesizedTextures(InMetaHumanCharacter, CharacterData, InMetaHumanCharacter->SynthesizedFaceTextures, InMetaHumanCharacter->BodyTextures);
 }
 
 static TArray<FVector3f> GetVertices(const UStaticMesh* InTemplateStaticMesh)
