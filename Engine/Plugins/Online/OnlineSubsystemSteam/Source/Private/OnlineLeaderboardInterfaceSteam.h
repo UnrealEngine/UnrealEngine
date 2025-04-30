@@ -91,6 +91,12 @@ PACKAGE_SCOPE:
 	void FindLeaderboard(const FString& LeaderboardName);
 
 	/**
+	 *	Request the logged in user's stats from Steam
+	 * Async call will trigger an event on completion, stats are cached internal to Steam
+	 */
+	void CacheCurrentUsersStats();
+
+	/**
 	 *	Get the received stats state for a given user (game thread only)
 	 * 
 	 * @param User user to check if stats have been received

@@ -389,6 +389,9 @@ bool FOnlineSubsystemSteam::Init()
 			EncryptedAppTicketInterface = MakeShareable(new FOnlineEncryptedAppTicketSteam(this));
 			PurchaseInterface = MakeShareable(new FOnlinePurchaseSteam(this));
 			StoreInterface = MakeShareable(new FOnlineStoreSteam(this));
+
+			// Kick off a download/cache of the current user's stats
+			LeaderboardsInterface->CacheCurrentUsersStats();
 		}
 		else
 		{
