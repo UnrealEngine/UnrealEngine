@@ -22,6 +22,7 @@ namespace UE::IoStore
 {
 
 class IAnalyticsRecording;
+enum class EHttpRequestType : uint8;
 struct FAvailableEndPoints;
 
 #if IAS_WITH_STATISTICS
@@ -62,18 +63,22 @@ public:
 	void OnCacheWriteBytes(uint64 WriteSize) IAS_STATISTICS_IMPL()
 	void OnCacheSetMaxBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
 
+	// Per session
 	void OnHttpDistributedEndpointResolved() IAS_STATISTICS_IMPL()
+
+	// Per hostgroup
 	void OnHttpConnected() IAS_STATISTICS_IMPL()
 	void OnHttpDisconnected() IAS_STATISTICS_IMPL()
 
-	void OnHttpEnqueue() IAS_STATISTICS_IMPL()
-	void OnHttpCancel() IAS_STATISTICS_IMPL()
-	void OnHttpDequeue() IAS_STATISTICS_IMPL()
-	void OnHttpGet(uint64 SizeBytes, uint64 DurationMs) IAS_STATISTICS_IMPL()
-	void OnHttpRetry() IAS_STATISTICS_IMPL()
-	void OnHttpError() IAS_STATISTICS_IMPL()
-	void OnHttpDecodeError() IAS_STATISTICS_IMPL()
-	void OnHttpCdnCacheReply(int32 Reply) IAS_STATISTICS_IMPL()
+	// From FOnDemandHttpThread
+	void OnHttpEnqueue(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpCancel(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpDequeue(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpGet(EHttpRequestType Type, uint64 SizeBytes, uint64 DurationMs) IAS_STATISTICS_IMPL()
+	void OnHttpRetry(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpError(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpDecodeError(EHttpRequestType Type) IAS_STATISTICS_IMPL()
+	void OnHttpCdnCacheReply(EHttpRequestType Type,int32 Reply) IAS_STATISTICS_IMPL()
 
 private:
 

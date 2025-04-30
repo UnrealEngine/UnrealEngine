@@ -169,6 +169,7 @@ struct FHttpRequest
 	FOnDemandHttpThread::FCompletionCallback CompletionCallback;
 	FOnDemandChunkInfo ChunkInfo;
 	FIoOffsetAndLength ChunkRange;
+	EHttpRequestType Type;
 	bool bCancelled = false;
 	int32 Priority = 0;
 };
@@ -200,12 +201,12 @@ FOnDemandHttpThread::~FOnDemandHttpThread()
 	DrainHttpRequests();
 }
 
-FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
+FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback, EHttpRequestType Type)
 {
-	return IssueRequest(FOnDemandChunkInfo(ChunkInfo), ReadRange, Priority, MoveTemp(CompletionCallback));
+	return IssueRequest(FOnDemandChunkInfo(ChunkInfo), ReadRange, Priority, MoveTemp(CompletionCallback), Type);
 }
 
-FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
+FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback, EHttpRequestType Type)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::IssueRequest);
 
@@ -213,9 +214,10 @@ FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(FOnDemandC
 
 	Request->ChunkRange = ReadRange;
 	Request->CompletionCallback = MoveTemp(CompletionCallback);
+	Request->Type = Type;
 	Request->Priority = Priority;
 
-	FOnDemandIoBackendStats::Get()->OnHttpEnqueue();
+	FOnDemandIoBackendStats::Get()->OnHttpEnqueue(Request->Type);
 
 	HttpRequests.EnqueueByPriority(Request);
 #if UE_IOSTORE_ONDEMAND_NO_HTTP_THREAD 
@@ -317,12 +319,12 @@ void FOnDemandHttpThread::TickRequests()
 				NextHttpRequest = HttpRequest->NextRequest;
 				HttpRequest->NextRequest = nullptr;
 
-				FOnDemandIoBackendStats::Get()->OnHttpDequeue();
+				FOnDemandIoBackendStats::Get()->OnHttpDequeue(HttpRequest->Type);
 
 				if (HttpRequest->bCancelled)
 				{
 					HttpRequest->OnRequestCompleted(0, TEXTVIEW("Request cancelled"), FIoBuffer());
-					FOnDemandIoBackendStats::Get()->OnHttpCancel();
+					FOnDemandIoBackendStats::Get()->OnHttpCancel(HttpRequest->Type);
 
 					DestroyRequest(HttpRequest);
 				}
@@ -334,7 +336,7 @@ void FOnDemandHttpThread::TickRequests()
 					// an error itself and it is not being canceled by higher level code. However we do not
 					// currently have a statistic for that and we have to call one of the existing types in
 					// order to correctly reduce the pending count.
-					FOnDemandIoBackendStats::Get()->OnHttpCancel();
+					FOnDemandIoBackendStats::Get()->OnHttpCancel(HttpRequest->Type);
 
 					DestroyRequest(HttpRequest);
 				}
@@ -355,23 +357,23 @@ void FOnDemandHttpThread::TickRequests()
 
 							if (HttpResponse.RetryCount > 0)
 							{
-								FOnDemandIoBackendStats::Get()->OnHttpRetry();
+								FOnDemandIoBackendStats::Get()->OnHttpRetry(HttpRequest->Type);
 							}
 
-							FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(HttpResponse.CDNCacheStatus);
+							FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(HttpRequest->Type, HttpResponse.CDNCacheStatus);
 
 							if (HttpResponse.IsOk())
 							{
 								HttpRequest->HostGroup().OnSuccessfulResponse();
 
-								FOnDemandIoBackendStats::Get()->OnHttpGet(HttpResponse.Body.DataSize(), HttpResponse.DurationMilliseconds);
+								FOnDemandIoBackendStats::Get()->OnHttpGet(HttpRequest->Type, HttpResponse.Body.DataSize(), HttpResponse.DurationMilliseconds);
 
 								HttpRequest->OnRequestCompleted(HttpResponse.StatusCode, HttpResponse.Reason, MoveTemp(HttpResponse.Body));
 								DestroyRequest(HttpRequest);
 							}
 							else
 							{
-								FOnDemandIoBackendStats::Get()->OnHttpError();
+								FOnDemandIoBackendStats::Get()->OnHttpError(HttpRequest->Type);
 
 								if (HttpRequest->HostGroup().OnFailedResponse())
 								{
@@ -428,10 +430,10 @@ void FOnDemandHttpThread::DrainHttpRequests()
 		FHttpRequest* Request = Iterator;
 		Iterator = Iterator->NextRequest;
 
-		FOnDemandIoBackendStats::Get()->OnHttpDequeue();
+		FOnDemandIoBackendStats::Get()->OnHttpDequeue(Request->Type);
 		Request->OnRequestCompleted(0, TEXTVIEW("Request cancelled due to shutdown"), FIoBuffer());
 		DestroyRequest(Request);
-		FOnDemandIoBackendStats::Get()->OnHttpCancel();
+		FOnDemandIoBackendStats::Get()->OnHttpCancel(Request->Type);
 	}
 }
 

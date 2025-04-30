@@ -853,7 +853,7 @@ void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
 			{
 				CompleteRequest(ChunkRequest);
 			}
-		});
+		}, EHttpRequestType::Streaming);
 
 	check(ChunkRequest->HttpRequest != nullptr);
 }
@@ -911,7 +911,7 @@ void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 				else
 				{
 					// Currently not being cached implies that the request was made via http
-					Stats.OnHttpDecodeError();
+					Stats.OnHttpDecodeError(EHttpRequestType::Streaming);
 				}
 			}
 		}

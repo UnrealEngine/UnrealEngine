@@ -602,7 +602,7 @@ void FOnDemandContentInstaller::StartDownloadChunks(FInstallRequestState& Reques
 							MoveTemp(Chunk));
 					},
 					UE::Tasks::ETaskPriority::BackgroundLow);
-			});
+			}, EHttpRequestType::Installed);
 	}
 	
 	RequestState.bHttpRequestsIssued = true;

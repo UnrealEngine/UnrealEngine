@@ -24,6 +24,15 @@ class FMultiEndpointHttpClient;
 struct FHttpRequest;
 struct FOnDemandChunkInfo;
 
+/** Describes the system making the request */
+enum class EHttpRequestType : uint8
+{
+	Streaming = 0,	/** IAS */
+	Installed,		/** IAD */
+
+	NUM_SOURCES
+};
+
 class FOnDemandHttpThread final
 	: public FRunnable
 	, public FSingleThreadRunnable
@@ -50,7 +59,7 @@ public:
 	 * @return				A handle representing the request which can be used to modify it while the request is still in
 	 *						flight. The handle will no longer be valid after the CompletionCallback has been invoked.
 	 */
-	FRequestHandle IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback);
+	FRequestHandle IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback, EHttpRequestType Type);
 	
 	/**
 	 * Issue a http request to read from a chunk.
@@ -64,7 +73,7 @@ public:
 	 * @return				A handle representing the request which can be used to modify it while the request is still in
 	 *						flight. The handle will no longer be valid after the CompletionCallback has been invoked.
 	 */
-	FRequestHandle IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback);
+	FRequestHandle IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback, EHttpRequestType Type);
 
 	void ReprioritizeRequest(FRequestHandle Request, int32 NewPriority);
 	void CancelRequest(FRequestHandle Request);
