@@ -1010,7 +1010,9 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 		}
 		else
 		{
-			const FString TableName = TypedNodeTable->Table ? GetNameSafe(TypedNodeTable->Table).ToLower() : GetNameSafe(TypedNodeTable->Structure).ToLower();
+			TObjectPtr<UDataTable> Table = MutablePrivate::LoadObject(TypedNodeTable->Table);
+			TObjectPtr<UScriptStruct> Structure = MutablePrivate::LoadObject(TypedNodeTable->Structure);
+			const FString TableName = Table ? GetNameSafe(Table).ToLower() : GetNameSafe(Structure).ToLower();
 			const uint32 TableId = CityHash32(reinterpret_cast<const char*>(*TableName), TableName.Len() * sizeof(FString::ElementType));
 
 			// This node will add a checker texture in case of error
@@ -1053,10 +1055,10 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 				if (bSuccess)
 				{
 					// Generating a new data table if not exists
-					mu::Ptr<mu::FTable> Table = nullptr;
-					Table = GenerateMutableSourceTable(DataTable, TypedNodeTable, GenerationContext);
+					mu::Ptr<mu::FTable> GeneratedTable = nullptr;
+					GeneratedTable = GenerateMutableSourceTable(DataTable, TypedNodeTable, GenerationContext);
 
-					if (Table)
+					if (GeneratedTable)
 					{
 						mu::Ptr<mu::NodeImageTable> ImageTableNode = new mu::NodeImageTable();
 
@@ -1068,7 +1070,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 						else
 						{
 							// Checking if this pin texture has been used in another table node but with a different texture mode
-							const int32 ImageDataIndex = GenerationContext.GeneratedTableImages.Find({ ColumnName, Pin->PinType.PinCategory, Table });
+							const int32 ImageDataIndex = GenerationContext.GeneratedTableImages.Find({ ColumnName, Pin->PinType.PinCategory, GeneratedTable });
 
 							if (ImageDataIndex != INDEX_NONE )
 							{
@@ -1084,7 +1086,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 							}
 							else
 							{
-								GenerationContext.GeneratedTableImages.Add({ColumnName, Pin->PinType.PinCategory, Table, TypedNodeTable});
+								GenerationContext.GeneratedTableImages.Add({ColumnName, Pin->PinType.PinCategory, GeneratedTable, TypedNodeTable});
 							}
 
 							// Encoding the texture mode of the type to allow different texture modes from the same pin
@@ -1095,11 +1097,11 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 						}
 
 						// Generating a new Texture column if not exists
-						if (Table->FindColumn(ColumnName) == INDEX_NONE)
+						if (GeneratedTable->FindColumn(ColumnName) == INDEX_NONE)
 						{
 							int32 Dummy = -1; // TODO MTBL-1512
 							bool Dummy2 = false;
-							bSuccess = GenerateTableColumn(TypedNodeTable, Pin, Table, ColumnName, Property, 
+							bSuccess = GenerateTableColumn(TypedNodeTable, Pin, GeneratedTable, ColumnName, Property, 
 								FMutableSourceMeshData(), Dummy, Dummy, GenerationContext.CurrentLOD, Dummy, Dummy2, GenerationContext);
 
 							if (!bSuccess)
@@ -1113,7 +1115,7 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 						{
 							Result = ImageTableNode;
 
-							ImageTableNode->Table = Table;
+							ImageTableNode->Table = GeneratedTable;
 							ImageTableNode->ColumnName = ColumnName;
 							ImageTableNode->ParameterName = TypedNodeTable->ParameterName;
 							ImageTableNode->bNoneOption = TypedNodeTable->bAddNoneOption;

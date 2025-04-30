@@ -1022,7 +1022,7 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 			}
 			else
 			{
-				DataTable = TableNode->Table;
+				DataTable = MutablePrivate::LoadObject(TableNode->Table);
 			}
 
 			if (DataTable)

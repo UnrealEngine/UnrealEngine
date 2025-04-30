@@ -1122,7 +1122,7 @@ UDataTable* GetDataTable(const UCustomizableObjectNodeTable* TableNode, FMutable
 	}
 	else
 	{
-		OutDataTable = TableNode->Table;
+		OutDataTable = MutablePrivate::LoadObject(TableNode->Table);
 	}
 
 	return OutDataTable;
@@ -1131,14 +1131,16 @@ UDataTable* GetDataTable(const UCustomizableObjectNodeTable* TableNode, FMutable
 
 UDataTable* GenerateDataTableFromStruct(const UCustomizableObjectNodeTable* TableNode, FMutableGraphGenerationContext& GenerationContext)
 {
-	if (!TableNode->Structure)
+	TObjectPtr<UScriptStruct> Structure = MutablePrivate::LoadObject(TableNode->Structure);
+
+	if (!Structure)
 	{
 		GenerationContext.Log(LOCTEXT("EmptyStructureError", "Empty structure asset."), TableNode);
 		return nullptr;
 	}
 
 	FMutableGraphGenerationContext::FGeneratedCompositeDataTablesData DataTableData;
-	DataTableData.ParentStruct = TableNode->Structure;
+	DataTableData.ParentStruct = Structure;
 	DataTableData.FilterPaths = TableNode->FilterPaths;
 	
 	//Checking cache of generated data tables
@@ -1164,7 +1166,7 @@ UDataTable* GenerateDataTableFromStruct(const UCustomizableObjectNodeTable* Tabl
 	TArray<FAssetData> DataTableAssets = TableNode->GetParentTables();
 
 	UCompositeDataTable* CompositeDataTable = NewObject<UCompositeDataTable>();
-	CompositeDataTable->RowStruct = TableNode->Structure;
+	CompositeDataTable->RowStruct = Structure;
 
 	TArray<UDataTable*> ParentTables;
 

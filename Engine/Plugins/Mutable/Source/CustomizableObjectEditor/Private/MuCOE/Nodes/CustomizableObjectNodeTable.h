@@ -223,11 +223,11 @@ public:
 
 	// Pointer to the Data Table Asset represented in this node
 	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DontUpdateWhileEditing, EditCondition = "TableDataGatheringMode == ETableDataGatheringSource::ETDGM_DataTable", EditConditionHides))
-	TObjectPtr<UDataTable> Table = nullptr;
+	TSoftObjectPtr<UDataTable> Table = nullptr;
 
 	// Pointer to the Struct Asset represented in this node
 	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DontUpdateWhileEditing, EditCondition = "TableDataGatheringMode == ETableDataGatheringSource::ETDGM_AssetRegistry", EditConditionHides))
-	TObjectPtr<UScriptStruct> Structure = nullptr;
+	TSoftObjectPtr<UScriptStruct> Structure = nullptr;
 
 	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (EditCondition = "TableDataGatheringMode == ETableDataGatheringSource::ETDGM_AssetRegistry", EditConditionHides))
 	TArray<FName> FilterPaths;

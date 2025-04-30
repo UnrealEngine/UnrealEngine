@@ -227,14 +227,16 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SetDisplayNamePropertyAsPinNameOfTableNodes)
 	{
-		if (Structure)
+		TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure);
+		if (LoadedStructure)
 		{
-			ConditionalPostLoadReference(*Structure);
+			ConditionalPostLoadReference(*LoadedStructure);
 		}
 
-		if (Table)
+		TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table);
+		if (LoadedTable)
 		{
-			ConditionalPostLoadReference(*Table);
+			ConditionalPostLoadReference(*LoadedTable);
 		}
 		
 		// We asume that until now we only supported UserDefinedStructs (Structure assets generated trhough the Editor)
@@ -288,14 +290,16 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 	{
 		if (bDisableCheckedRows_DEPRECATED)
 		{
-			if (Structure)
+			TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure);
+			if (LoadedStructure)
 			{
-				ConditionalPostLoadReference(*Structure);
+				ConditionalPostLoadReference(*LoadedStructure);
 			}
 
-			if (Table)
+			TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table);
+			if (LoadedTable)
 			{
-				ConditionalPostLoadReference(*Table);
+				ConditionalPostLoadReference(*LoadedTable);
 			}
 
 			const UScriptStruct* TableStruct = GetTableNodeStruct();
@@ -324,10 +328,12 @@ void UCustomizableObjectNodeTable::PreEditChange(FProperty* PropertyAboutToChang
 {
 	Super::PreEditChange(PropertyAboutToChange);
 
+	TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table);
+
 	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeTable, Table) &&
-		Table)
+		LoadedTable)
 	{
-		Table->OnDataTableChanged().Remove(OnTableChangedDelegateHandle);
+		LoadedTable->OnDataTableChanged().Remove(OnTableChangedDelegateHandle);
 	}
 }
 
@@ -347,14 +353,14 @@ FText UCustomizableObjectNodeTable::GetNodeTitle(ENodeTitleType::Type TitleType)
 	}
 	else
 	{
-		if (Table)
+		if (TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table))
 		{
-			Args.Add(TEXT("TableName"), FText::FromString(Table->GetName()));
+			Args.Add(TEXT("TableName"), FText::FromString(LoadedTable->GetName()));
 			return FText::Format(LOCTEXT("TableNode_Title_DataTable", "{ParamName}\n{TableName} - Data Table"), Args);
 		}
-		else if (Structure)
+		else if (TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure))
 		{
-			Args.Add(TEXT("StructureName"), FText::FromString(Structure->GetName()));
+			Args.Add(TEXT("StructureName"), FText::FromString(LoadedStructure->GetName()));
 			return FText::Format(LOCTEXT("TableNode_Title_ScriptedStruct", "{ParamName}\n{StructureName} - Script Struct"), Args);
 		}
 	}
@@ -401,9 +407,9 @@ void UCustomizableObjectNodeTable::PostEditChangeProperty(FPropertyChangedEvent&
 		}
 		else if (PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeTable, TableDataGatheringMode))
 		{
-			if (Table)
+			if (TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table))
 			{
-				Table->OnDataTableChanged().Remove(OnTableChangedDelegateHandle);
+				LoadedTable->OnDataTableChanged().Remove(OnTableChangedDelegateHandle);
 			}
 
 			Table = nullptr;
@@ -1319,16 +1325,16 @@ const UScriptStruct* UCustomizableObjectNodeTable::GetTableNodeStruct() const
 
 	if (TableDataGatheringMode == ETableDataGatheringSource::ETDGM_AssetRegistry)
 	{
-		if (Structure)
+		if (TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure))
 		{
-			TableStruct = Structure;
+			TableStruct = LoadedStructure;
 		}
 	}
 	else
 	{
-		if (Table)
+		if (TObjectPtr<UDataTable> LoadedTable = MutablePrivate::LoadObject(Table))
 		{
-			TableStruct = Table->GetRowStruct();
+			TableStruct = LoadedTable->GetRowStruct();
 		}
 	}
 
@@ -1445,10 +1451,10 @@ TArray<FAssetData> UCustomizableObjectNodeTable::GetParentTables() const
 		Filter.ClassPaths.Add(FTopLevelAssetPath(UDataTable::StaticClass()));
 		Filter.bRecursivePaths = true;
 
-		if (Structure)
+		if (TObjectPtr<UScriptStruct> LoadedStructure = MutablePrivate::LoadObject(Structure))
 		{
 			TArray<FName> ReferencedTables;
-			AssetRegistry.Get()->GetReferencers(Structure.GetPackage().GetFName(), ReferencedTables, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::NoRequirements);
+			AssetRegistry.Get()->GetReferencers(LoadedStructure.GetPackage().GetFName(), ReferencedTables, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::NoRequirements);
 
 			for (const FName& ReferencedTable : ReferencedTables)
 			{
