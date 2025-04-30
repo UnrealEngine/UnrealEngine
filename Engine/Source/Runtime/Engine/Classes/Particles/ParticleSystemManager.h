@@ -144,6 +144,13 @@ public:
 
 	void Dump();
 
+	static constexpr ETickingGroup FirstTickGroup = TG_PrePhysics;
+	static constexpr ETickingGroup LastTickGroup = TG_LastDemotable;
+	static constexpr int NumTickGroups = LastTickGroup - FirstTickGroup + 1;
+
+	void SetTickGroupPriority(const int32 ParticleSystemTickGroupIndex, const bool bHighPriority);
+	static void SetFirstHighPriTickGroup(int FirstHighPriTickGroupIndex);
+
 protected:
 	/** Clean up dead components post GC */
 	void HandlePostGarbageCollect();
