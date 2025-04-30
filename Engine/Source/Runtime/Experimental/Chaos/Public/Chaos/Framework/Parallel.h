@@ -17,13 +17,7 @@ namespace Chaos
 	CHAOS_API extern int32 MaxNumWorkers;
 	CHAOS_API extern int32 SmallBatchSize;
 	CHAOS_API extern int32 LargeBatchSize;
-#if UE_BUILD_SHIPPING
-	const bool bDisablePhysicsParallelFor = false;
-	const bool bDisableParticleParallelFor = false;
-	const bool bDisableCollisionParallelFor = false;
-#else
 	CHAOS_API extern bool bDisablePhysicsParallelFor;
 	CHAOS_API extern bool bDisableParticleParallelFor;
 	CHAOS_API extern bool bDisableCollisionParallelFor;
-#endif
 }
