@@ -5,6 +5,8 @@
 #include "Misc/NotNull.h"
 #include "MassExecutionContext.h"
 
+#define UE_API MASSENTITY_API
+
 class UMassProcessor;
 
 namespace UE::Mass
@@ -20,7 +22,7 @@ struct FQueryDefinitionBase
 /**
  * A MassEntityQuery wrapper with type-safe data access.
  */
-struct MASSENTITY_API FQueryExecutor
+struct FQueryExecutor
 {
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, FQueryExecutor>::IsDerived>::Type>
 	static TSharedPtr<T> CreateQuery(FMassEntityQuery& InQuery, UObject* InLogOwner = nullptr)
@@ -42,7 +44,7 @@ struct MASSENTITY_API FQueryExecutor
 
 	friend ::UMassProcessor;
 
-	explicit FQueryExecutor(FMassEntityQuery& InQuery, UObject* InLogOwner = nullptr);
+	UE_API explicit FQueryExecutor(FMassEntityQuery& InQuery, UObject* InLogOwner = nullptr);
 	virtual ~FQueryExecutor() = default;
 
 	/** Override with logic to perform against the entities returned by this query. */
@@ -119,12 +121,12 @@ protected:
 		});
 	}
 
-	FQueryExecutor();
+	UE_API FQueryExecutor();
 private:
-	static FMassEntityQuery DummyQuery;
+	static UE_API FMassEntityQuery DummyQuery;
 
-	void ConfigureQuery(FMassSubsystemRequirements& ProcessorRequirements);
-	void CallExecute(FMassExecutionContext& Context);
+	UE_API void ConfigureQuery(FMassSubsystemRequirements& ProcessorRequirements);
+	UE_API void CallExecute(FMassExecutionContext& Context);
 
 	TNotNull<FMassEntityQuery*> BoundQuery;
 	TWeakObjectPtr<UObject> LogOwner;
@@ -133,7 +135,7 @@ private:
 	FQueryDefinitionBase* AccessorsPtr;
 
 #if WITH_MASSENTITY_DEBUG
-	void ValidateAccessors();
+	UE_API void ValidateAccessors();
 	uint32 DebugSize = 0;
 #endif
 };
@@ -793,3 +795,5 @@ struct FConstSubsystemAccess
 
 
 } // namespace UE::Mass
+
+#undef UE_API

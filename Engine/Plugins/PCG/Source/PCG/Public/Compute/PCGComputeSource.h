@@ -8,15 +8,17 @@
 
 #include "PCGComputeSource.generated.h"
 
-UCLASS()
-class PCG_API UPCGComputeSource : public UComputeSource, public IPCGNodeSourceTextProvider
+#define UE_API PCG_API
+
+UCLASS(MinimalAPI)
+class UPCGComputeSource : public UComputeSource, public IPCGNodeSourceTextProvider
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeSource Interface.
-	FString GetSource() const override;
-	FString GetVirtualPath() const override;
+	UE_API FString GetSource() const override;
+	UE_API FString GetVirtualPath() const override;
 	//~ End UComputeSource Interface.
 
 #if WITH_EDITOR
@@ -29,7 +31,7 @@ public:
 	bool IsShaderTextReadOnly() const override { return false; }
 	//~End IPCGNodeSourceTextProvider interface
 
-	void SetSource(const FString& InSource);
+	UE_API void SetSource(const FString& InSource);
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -38,3 +40,5 @@ protected:
 	FString Source;
 #endif
 };
+
+#undef UE_API

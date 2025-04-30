@@ -96,7 +96,3 @@ public:
 /** Global primitive uniform buffer resource containing identity transformations. */
 extern ENGINE_API TGlobalResource<FIdentityPrimitiveUniformBuffer> GIdentityPrimitiveUniformBuffer;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
-#include "PrimitiveUniformShaderParametersBuilder.h"
-#include "PrimitiveSceneShaderData.h"
-#endif

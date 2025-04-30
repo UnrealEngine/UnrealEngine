@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once 
 
@@ -12,9 +12,11 @@
 
 #include "DataflowCollectionEditSkinWeightsNode.generated.h"
 
+#define UE_API DATAFLOWNODES_API
+
 /** Dataflow skin weights data */
 USTRUCT()
-struct DATAFLOWNODES_API FDataflowSkinWeightData
+struct FDataflowSkinWeightData
 {
 	GENERATED_BODY()
 
@@ -27,14 +29,14 @@ struct DATAFLOWNODES_API FDataflowSkinWeightData
 
 /** Edit skin weights vertex properties. */
 USTRUCT(Meta = (DataflowCollection))
-struct DATAFLOWNODES_API FDataflowCollectionEditSkinWeightsNode : public FDataflowPrimitiveNode
+struct FDataflowCollectionEditSkinWeightsNode : public FDataflowPrimitiveNode
 {
 	GENERATED_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCollectionEditSkinWeightsNode, "EditSkinWeights", "Collection", "Edit skin weights and save it to collection")
 
 public:
 
-	FDataflowCollectionEditSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	UE_API FDataflowCollectionEditSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
 	FManagedArrayCollection Collection;
@@ -71,35 +73,35 @@ public:
 	FDataflowBoneSelectionChangedNotifyDelegate OnBoneSelectionChanged;
 
 	/** Report the vertex weights back onto the property ones */
-	void ReportVertexWeights(const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, const TArray<TArray<int32>>& FinalIndices, const TArray<TArray<float>>& FinalWeights);
+	UE_API void ReportVertexWeights(const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, const TArray<TArray<int32>>& FinalIndices, const TArray<TArray<float>>& FinalWeights);
 
 	/** Extract the vertex weights back from the property ones */
-	void ExtractVertexWeights(const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, TArrayView<TArray<int32>> FinalIndices, TArrayView<TArray<float>> FinalWeights) const;
+	UE_API void ExtractVertexWeights(const TArray<TArray<int32>>& SetupIndices, const TArray<TArray<float>>& SetupWeights, TArrayView<TArray<int32>> FinalIndices, TArrayView<TArray<float>> FinalWeights) const;
 
 	/** Fill the weight attribute values from the collection */
-	bool FillAttributeWeights(const FManagedArrayCollection& SelectedCollection,
+	UE_API bool FillAttributeWeights(const FManagedArrayCollection& SelectedCollection,
 		const FCollectionAttributeKey& IndicesAttributeKey, const FCollectionAttributeKey& WeightsAttributeKey, TArray<TArray<int32>>& AttributeIndices, TArray<TArray<float>>& AttributeWeights) const;
 
 	/** Get the weights attribute key to retrieve/set the weight values*/
-	FCollectionAttributeKey GetBoneIndicesKey(UE::Dataflow::FContext& Context) const;
+	UE_API FCollectionAttributeKey GetBoneIndicesKey(UE::Dataflow::FContext& Context) const;
 
 	/** Get the weights attribute key to retrieve/set the weight values*/
-    FCollectionAttributeKey GetBoneWeightsKey(UE::Dataflow::FContext& Context) const;
+    UE_API FCollectionAttributeKey GetBoneWeightsKey(UE::Dataflow::FContext& Context) const;
 
 	/** Validate the skeletal mesh construction */
 	void ValidateSkeletalMesh() {bValidSkeletalMesh = true;}
 private:
 
 	//~ Begin FDataflowPrimitiveNode interface
-	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-	virtual void AddPrimitiveComponents(const TSharedPtr<const FManagedArrayCollection> RenderCollection,
+	UE_API virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual void AddPrimitiveComponents(const TSharedPtr<const FManagedArrayCollection> RenderCollection,
 		TObjectPtr<UObject> NodeOwner, TObjectPtr<AActor> RootActor, TArray<TObjectPtr<UPrimitiveComponent>>& PrimitiveComponents) override;
-	virtual void OnInvalidate() override;
+	UE_API virtual void OnInvalidate() override;
 #if WITH_EDITOR
 	virtual bool CanDebugDraw() const override { return true; }
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context,
+	UE_API virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	UE_API virtual void DebugDraw(UE::Dataflow::FContext& Context,
 		IDataflowDebugDrawInterface& DataflowRenderingInterface,
 		const FDebugDrawParameters& DebugDrawParameters) const override;
 #endif
@@ -112,3 +114,5 @@ private:
 	/** Valid skeletal mesh boolean to trigger the construction */
 	bool bValidSkeletalMesh = false;
 };
+
+#undef UE_API

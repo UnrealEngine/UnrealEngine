@@ -4,6 +4,8 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API CHAOSCLOTHASSET_API
+
 struct FManagedArrayCollection;
 
 namespace UE::Chaos::ClothAsset
@@ -13,7 +15,7 @@ namespace UE::Chaos::ClothAsset
 	 * Constructed from FCollectionClothConstFacade.
 	 * Const access (read only) version.
 	 */
-	class CHAOSCLOTHASSET_API FCollectionClothSimMorphTargetConstFacade
+	class FCollectionClothSimMorphTargetConstFacade
 	{
 	public:
 		FCollectionClothSimMorphTargetConstFacade() = delete;
@@ -27,18 +29,18 @@ namespace UE::Chaos::ClothAsset
 		virtual ~FCollectionClothSimMorphTargetConstFacade() = default;
 
 		/** Return the name for this morph target */
-		const FString& GetSimMorphTargetName() const;
+		UE_API const FString& GetSimMorphTargetName() const;
 
 		//~ Sim Morph Target Vertices Group
 		/** Return the total number of vertices for this morph target. */
-		int32 GetNumSimMorphTargetVertices() const;
+		UE_API int32 GetNumSimMorphTargetVertices() const;
 		/** Return the morph target vertices offset for this morph target in the morph target vertices for the collection. */
-		int32 GetimMorphTargetVerticesOffset() const;
-		TConstArrayView<FVector3f> GetSimMorphTargetPositionDelta() const;
-		TConstArrayView<FVector3f> GetSimMorphTargetTangentZDelta() const;
-		TConstArrayView<int32> GetSimMorphTargetSimVertex3DIndex() const;
+		UE_API int32 GetimMorphTargetVerticesOffset() const;
+		UE_API TConstArrayView<FVector3f> GetSimMorphTargetPositionDelta() const;
+		UE_API TConstArrayView<FVector3f> GetSimMorphTargetTangentZDelta() const;
+		UE_API TConstArrayView<int32> GetSimMorphTargetSimVertex3DIndex() const;
 
-		bool IsEmpty() const;
+		UE_API bool IsEmpty() const;
 
 		/** Return the Morph Target index this facade has been created with. */
 		int32 GetMorphTargetIndex() const { return MorphTargetIndex; }
@@ -46,7 +48,7 @@ namespace UE::Chaos::ClothAsset
 	protected:
 		friend class FCollectionClothSimMorphTargetFacade;  // For other instances access
 		friend class FCollectionClothConstFacade;
-		FCollectionClothSimMorphTargetConstFacade(const TSharedRef<const class FClothCollection>& InClothCollection, int32 InPatternIndex);
+		UE_API FCollectionClothSimMorphTargetConstFacade(const TSharedRef<const class FClothCollection>& InClothCollection, int32 InPatternIndex);
 
 		static constexpr int32 GetBaseElementIndex() { return 0; }
 		int32 GetElementIndex() const { return GetBaseElementIndex() + MorphTargetIndex; }
@@ -60,7 +62,7 @@ namespace UE::Chaos::ClothAsset
 	 * Constructed from FCollectionClothFacade.
 	 * Non-const access (read/write) version.
 	 */
-	class CHAOSCLOTHASSET_API FCollectionClothSimMorphTargetFacade final : public FCollectionClothSimMorphTargetConstFacade
+	class FCollectionClothSimMorphTargetFacade final : public FCollectionClothSimMorphTargetConstFacade
 	{
 	public:
 		FCollectionClothSimMorphTargetFacade() = delete;
@@ -74,34 +76,36 @@ namespace UE::Chaos::ClothAsset
 		virtual ~FCollectionClothSimMorphTargetFacade() override = default;
 
 		/** Remove all geometry from this morph target. */
-		void Reset();
+		UE_API void Reset();
 
 		/** Initialize from another morph target. Assumes all indices match between source and target. */
-		void Initialize(const FCollectionClothSimMorphTargetConstFacade& Other, int32 SimVertex3DOffset);
+		UE_API void Initialize(const FCollectionClothSimMorphTargetConstFacade& Other, int32 SimVertex3DOffset);
 
 		/** Initialize */
-		void Initialize(const FString& Name, const TConstArrayView<FVector3f>& PositionDeltas, const TConstArrayView<FVector3f>& TangentZDeltas, const TConstArrayView<int32>& SimVertex3DIndices);
+		UE_API void Initialize(const FString& Name, const TConstArrayView<FVector3f>& PositionDeltas, const TConstArrayView<FVector3f>& TangentZDeltas, const TConstArrayView<int32>& SimVertex3DIndices);
 
 		/** Set the name for this morph target. */
-		void SetSimMorphTargetName(const FString& MorphTargetName);
+		UE_API void SetSimMorphTargetName(const FString& MorphTargetName);
 
 		//~ Sim Morph Target Vertices Group
 		/** Grow or shrink the space reserved for morph target vertices for this morph target within the cloth collection and return its start index. */
-		void SetNumSimMorphTargetVertices(int32 NumMorphTargetVertices);
-		void RemoveSimMorphTargetVertices(const TArray<int32>& SortedDeletionList);
-		TArrayView<FVector3f> GetSimMorphTargetPositionDelta();
-		TArrayView<FVector3f> GetSimMorphTargetTangentZDelta();
-		TArrayView<int32> GetSimMorphTargetSimVertex3DIndex();
+		UE_API void SetNumSimMorphTargetVertices(int32 NumMorphTargetVertices);
+		UE_API void RemoveSimMorphTargetVertices(const TArray<int32>& SortedDeletionList);
+		UE_API TArrayView<FVector3f> GetSimMorphTargetPositionDelta();
+		UE_API TArrayView<FVector3f> GetSimMorphTargetTangentZDelta();
+		UE_API TArrayView<int32> GetSimMorphTargetSimVertex3DIndex();
 
 		/** Remove all morph target vertices with invalid indices. */
-		void Compact();
+		UE_API void Compact();
 
 	protected:
 		friend class FCollectionClothFacade;
-		FCollectionClothSimMorphTargetFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 InMorphTargetIndex);
+		UE_API FCollectionClothSimMorphTargetFacade(const TSharedRef<class FClothCollection>& InClothCollection, int32 InMorphTargetIndex);
 
-		void SetDefaults();
+		UE_API void SetDefaults();
 
 		TSharedRef<class FClothCollection> GetClothCollection() { return ConstCastSharedRef<class FClothCollection>(ClothCollection); }
 	};
 }  // End namespace UE::Chaos::ClothAsset
+
+#undef UE_API
