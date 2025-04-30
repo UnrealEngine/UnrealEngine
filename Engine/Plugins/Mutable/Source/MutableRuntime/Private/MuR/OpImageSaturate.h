@@ -4,10 +4,34 @@
 
 #include "MuR/ImagePrivate.h"
 #include "MuR/Platform.h"
+
+#include "Async/ParallelFor.h" 
 #include "Math/VectorRegister.h"
 
 namespace mu
 {
+
+namespace OpImageSaturateInternal
+{
+	// TODO: This is used in multiple places, make it an utility so it can be shared.  
+	FORCENOINLINE void InvokeParallelFor(int32 NumBatches, TFunctionRef<void(int32)> BatchFunc)
+	{
+		if (NumBatches == 0)
+		{
+			return;
+		}
+
+		if (NumBatches == 1)
+		{
+			BatchFunc(0);
+		}
+		else
+		{
+			ParallelFor(NumBatches, BatchFunc);
+		}
+	}
+} // namespace mu::OpImageStaurateInternal
+
 	template<bool bUseVectorImpl = false>
 	inline void ImageSaturate(FImage* AImage, float Factor)
 	{
@@ -30,7 +54,10 @@ namespace mu
 		constexpr int32 NumBatchElems = 1 << 14;
 		const int32 NumBatches = AImage->DataStorage.GetNumBatches(NumBatchElems, BytesPerElem); 
 
-		auto ProcessBatch = [AImage, NumBatchElems, BytesPerElem, FactorUNorm](int32 BatchId)
+		OpImageSaturateInternal::InvokeParallelFor(NumBatches,
+		[
+			AImage, NumBatchElems, BytesPerElem, FactorUNorm
+		](int32 BatchId)
 		{
 			TArrayView<uint8> AView = AImage->DataStorage.GetBatch(BatchId, NumBatchElems, BytesPerElem);
 			uint8* ABuf = AView.GetData(); 
@@ -210,15 +237,6 @@ namespace mu
 			default:
 				check(false);
 			}
-		};
-
-		if (NumBatches == 1)
-		{
-			ProcessBatch(0);
-		}
-		else
-		{
-			ParallelFor(NumBatches, ProcessBatch);
-		}
+		});
 	}
 }

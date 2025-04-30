@@ -370,6 +370,232 @@ namespace mu
 		}
 	}
 
+	TArrayView<const uint8> FImageDataStorage::GetLOD(int32 LODIndex) const
+	{
+		check(!IsVoid());
+		if (LODIndex >= NumLODs)
+		{
+			//check(false);
+			return TArrayView<const uint8>();
+		}
+
+		const int32 FirstTailLOD = ComputeFirstCompactedTailLOD();
+		if (LODIndex >= FirstTailLOD)
+		{
+			const int32 LODIndexInTail = FMath::Max(0, LODIndex - FirstTailLOD);
+			
+			const int32 LODInTailBegin = LODIndexInTail == 0 ? 0 : CompactedTailOffsets[LODIndexInTail - 1];
+			const int32 LODInTailEnd = CompactedTailOffsets[LODIndexInTail];
+
+			const FImageArray& TailBuffer = Buffers.Last();
+			return MakeArrayView(TailBuffer.GetData() + LODInTailBegin, LODInTailEnd - LODInTailBegin);
+		}
+
+		return MakeArrayView(Buffers[LODIndex].GetData(), Buffers[LODIndex].Num());
+	}
+
+	TArrayView<uint8> FImageDataStorage::GetLOD(int32 LODIndex)
+	{	
+		const TArrayView<const uint8> ConstLODView = const_cast<const FImageDataStorage*>(this)->GetLOD(LODIndex);
+		return TArrayView<uint8>(const_cast<uint8*>(ConstLODView.GetData()), ConstLODView.Num());
+	}
+
+	int32 FImageDataStorage::GetNumBatchesLODRange(int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd) const
+	{
+		check(!IsVoid());
+		check(LODBegin < LODEnd);
+		check(LODBegin >= 0 && LODEnd <= NumLODs);
+
+		const int32 BatchNumBytes = BatchSizeInElems*BatchElemSizeInBytes;
+		
+		const int32 FirstCompactedTailLOD = ComputeFirstCompactedTailLOD();
+		const int32 NumLODsInTail = FMath::Max(0, NumLODs - FirstCompactedTailLOD);
+		const int32 NumLODsNotInTail = FMath::Max(0, NumLODs - NumLODsInTail);
+
+		const int32 LODsNotInTailLODRangeEnd = FMath::Min(LODEnd, NumLODsNotInTail);
+
+		int32 NumBatches = 0;
+		for (int32 BufferIndex = LODBegin; BufferIndex < LODsNotInTailLODRangeEnd; ++BufferIndex)
+		{	
+			NumBatches += FMath::DivideAndRoundUp(Buffers[BufferIndex].Num(), BatchNumBytes);
+		}
+
+		if (FirstCompactedTailLOD < LODEnd)
+		{
+			TArrayView<const uint8> FirstLODInRangeView = GetLOD(FMath::Max(FirstCompactedTailLOD, LODBegin));
+			TArrayView<const uint8> LastLODInRangeView = GetLOD(LODEnd - 1);
+
+			const int32 TailInLODRangeNumBytes = LastLODInRangeView.GetData() - FirstLODInRangeView.GetData() + LastLODInRangeView.Num();
+			NumBatches += FMath::DivideAndRoundUp(TailInLODRangeNumBytes, BatchNumBytes);
+		}
+		return NumBatches;
+	}
+
+	int32 FImageDataStorage::GetNumBatches(int32 BatchSizeInElems, int32 BatchElemSizeInBytes) const
+	{	
+		return GetNumBatchesLODRange(BatchSizeInElems, BatchElemSizeInBytes, 0, NumLODs);
+	}
+
+	TArrayView<const uint8> FImageDataStorage::GetBatch(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes) const
+	{
+		return GetBatchLODRange(BatchId, BatchSizeInElems, BatchElemSizeInBytes, 0, NumLODs);
+	}
+
+	TArrayView<uint8> FImageDataStorage::GetBatch(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes)
+	{
+		// Use the const_cast idiom to generate the non-const operation. 
+		const TArrayView<const uint8> ConstBatchView = 
+				const_cast<const FImageDataStorage*>(this)->GetBatch(BatchId, BatchSizeInElems, BatchElemSizeInBytes);
+		return TArrayView<uint8>(const_cast<uint8*>(ConstBatchView.GetData()), ConstBatchView.Num());
+	}
+
+	int32 FImageDataStorage::GetNumBatchesFirstLODOffset(int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes) const
+	{
+		check(!IsVoid());
+		TArrayView<const uint8> FirstLODView = GetLOD(0);
+		
+		check(OffsetInBytes % BatchElemSizeInBytes == 0);
+		check(FirstLODView.Num() % BatchElemSizeInBytes == 0);
+		check(FirstLODView.Num() > OffsetInBytes); 
+
+		return FMath::DivideAndRoundUp(FirstLODView.Num() - OffsetInBytes, BatchSizeInElems*BatchElemSizeInBytes);
+	}
+
+	TArrayView<const uint8> FImageDataStorage::GetBatchFirstLODOffset(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes) const
+	{
+		check(!IsVoid());
+		TArrayView<const uint8> FirstLODView = GetLOD(0);
+		
+		check(OffsetInBytes < FirstLODView.Num());
+		check(FirstLODView.Num() % BatchElemSizeInBytes == 0);
+		check(OffsetInBytes % BatchElemSizeInBytes == 0);
+	
+		TArrayView<const uint8> OffsetedLODView = MakeArrayView(FirstLODView.GetData() + OffsetInBytes, FirstLODView.Num() - OffsetInBytes);
+
+		const int32 BatchSizeInBytes = BatchSizeInElems * BatchElemSizeInBytes;
+		const int32 BatchOffset = BatchId * BatchSizeInBytes;
+
+		if (BatchOffset >= OffsetedLODView.Num())
+		{
+			return TArrayView<const uint8>();
+		}
+
+		return MakeArrayView(OffsetedLODView.GetData() + BatchOffset, FMath::Min(BatchSizeInBytes, OffsetedLODView.Num() - BatchOffset));
+	}
+
+	TArrayView<uint8> FImageDataStorage::GetBatchFirstLODOffset(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes)
+	{
+		const TArrayView<const uint8> ConstBatchView = 
+				const_cast<const FImageDataStorage*>(this)->GetBatchFirstLODOffset(BatchId, BatchSizeInElems, BatchElemSizeInBytes, OffsetInBytes);
+
+		return TArrayView<uint8>(const_cast<uint8*>(ConstBatchView.GetData()), ConstBatchView.Num());
+	}
+
+	TArrayView<const uint8> FImageDataStorage::GetBatchLODRange(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd) const
+	{
+		check(!IsVoid());
+		check(LODBegin < LODEnd);
+		check(LODBegin >= 0 && LODEnd <= NumLODs);
+
+		const int32 BatchNumBytes = BatchSizeInElems*BatchElemSizeInBytes;
+
+		const int32 FirstCompactedTailLOD = ComputeFirstCompactedTailLOD();
+		const int32 NonTailBuffersEnd = FMath::Min(LODEnd, FirstCompactedTailLOD);
+
+		int32 NumBatches = 0;	
+		for (int32 BufferIndex = LODBegin; BufferIndex < NonTailBuffersEnd; ++BufferIndex)
+		{
+			const TArrayView<const uint8> BufferView = MakeArrayView(Buffers[BufferIndex].GetData(), Buffers[BufferIndex].Num());
+			const int32 BufferNumBatches = FMath::DivideAndRoundUp(BufferView.Num(), BatchNumBytes); 
+			
+			check(BatchId >= NumBatches);
+			int32 BufferBatchId = BatchId - NumBatches;
+
+			if (BufferBatchId < BufferNumBatches)
+			{ 
+				const int32 BufferBatchBeginOffset = BufferBatchId * BatchNumBytes;
+
+				return TArrayView<const uint8>(
+						BufferView.GetData() + BufferBatchBeginOffset,
+						FMath::Min(BufferView.Num() - BufferBatchBeginOffset, BatchNumBytes));
+			}
+
+			NumBatches += BufferNumBatches;
+		}
+
+		if (FirstCompactedTailLOD < LODEnd)
+		{
+			TArrayView<const uint8> FirstLODInRangeView = GetLOD(FMath::Max(FirstCompactedTailLOD, LODBegin));
+			TArrayView<const uint8> LastLODInRangeView = GetLOD(LODEnd - 1);
+			
+			const int32 TailInLODRangeNumBytes = LastLODInRangeView.GetData() - FirstLODInRangeView.GetData() + LastLODInRangeView.Num();
+			TArrayView<const uint8> TailInLODRangeView = MakeArrayView(FirstLODInRangeView.GetData(), TailInLODRangeNumBytes);
+
+			check(BatchId >= NumBatches);
+			const int32 TailInLODRangeBatchId = BatchId - NumBatches;
+			const int32 TailInLODRangeNumBatches = FMath::DivideAndRoundUp(TailInLODRangeView.Num(), BatchNumBytes);
+
+			if (TailInLODRangeBatchId < TailInLODRangeNumBatches)
+			{
+				const int32 BufferBatchBeginOffset = TailInLODRangeBatchId * BatchNumBytes;
+				
+				return TArrayView<const uint8>(
+							TailInLODRangeView.GetData() + BufferBatchBeginOffset,
+							FMath::Min(TailInLODRangeView.Num() - BufferBatchBeginOffset, BatchNumBytes));
+			}
+		}
+		// If the BatchId is not found, return an empty view.
+		return TArrayView<const uint8>();
+	}
+
+	TArrayView<uint8> FImageDataStorage::GetBatchLODRange(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd)
+	{
+		const TArrayView<const uint8> ConstBatchView = 
+			const_cast<const FImageDataStorage*>(this)->GetBatchLODRange(
+					BatchId, BatchSizeInElems, BatchElemSizeInBytes, LODBegin, LODEnd);
+
+		return TArrayView<uint8>(const_cast<uint8*>(ConstBatchView.GetData()), ConstBatchView.Num());
+	}
+
+	int32 FImageDataStorage::GetAllocatedSize() const
+	{ 
+		SIZE_T Result = 0;
+		for (const FImageArray& Buffer : Buffers)
+		{
+			Result += Buffer.GetAllocatedSize();
+		}
+
+		check(Result < TNumericLimits<int32>::Max())
+		return (int32)Result;
+	}
+
+	int32 FImageDataStorage::GetDataSize() const
+	{
+		SIZE_T Result = 0;
+		for (const FImageArray& Buffer : Buffers)
+		{
+			Result += Buffer.Num();
+		}
+
+		check(Result < TNumericLimits<int32>::Max())
+		return (int32)Result;
+	}
+
+	bool FImageDataStorage::IsEmpty() const
+	{
+		check(!IsVoid());
+
+		for (const FImageArray& Buffer : Buffers)
+		{
+			if (!Buffer.IsEmpty())
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	void FImageDataStorage::Serialise(FOutputArchive& Arch) const
 	{
 		Arch << ImageSize.X;

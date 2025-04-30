@@ -11,8 +11,6 @@
 
 #include <atomic>
 
-#define UE_API MUTABLERUNTIME_API
-
 namespace mu::MemoryCounters
 {
 	struct  FImageMemoryCounter
@@ -58,16 +56,16 @@ public:
 
 public:
 
-	UE_API FImageDataStorage();
-	UE_API FImageDataStorage(const FImageDesc& Desc);
+	MUTABLERUNTIME_API FImageDataStorage();
+	MUTABLERUNTIME_API FImageDataStorage(const FImageDesc& Desc);
 
-	UE_API FImageDataStorage(const FImageDataStorage& Other);
-	UE_API FImageDataStorage& operator=(const FImageDataStorage& Other);
+	MUTABLERUNTIME_API FImageDataStorage(const FImageDataStorage& Other);
+	MUTABLERUNTIME_API FImageDataStorage& operator=(const FImageDataStorage& Other);
 	
 	FImageDataStorage(FImageDataStorage&& Other) = default;
 	FImageDataStorage& operator=(FImageDataStorage&& Other) = default;
 
-	UE_API bool operator==(const FImageDataStorage& Other) const;
+	MUTABLERUNTIME_API bool operator==(const FImageDataStorage& Other) const;
 
 	FORCEINLINE FImageDesc MakeImageDesc() const
 	{
@@ -89,10 +87,10 @@ public:
 		return Buffers.IsEmpty() && CompactedTailOffsets[0] == TNumericLimits<uint16>::Max();
 	}
 
-	UE_API void InitInternalArray(int32 Index, int32 Size, EInitializationType InitType);
-	UE_API void Init(const FImageDesc& ImageDesc, EInitializationType InitType);
+	MUTABLERUNTIME_API void InitInternalArray(int32 Index, int32 Size, EInitializationType InitType);
+	MUTABLERUNTIME_API void Init(const FImageDesc& ImageDesc, EInitializationType InitType);
 
-	UE_API void CopyFrom(const FImageDataStorage& Other);
+	MUTABLERUNTIME_API void CopyFrom(const FImageDataStorage& Other);
 
 	FORCEINLINE int32 GetNumLODs() const
 	{
@@ -102,54 +100,28 @@ public:
 	/**
 	* Get a const view to the data containing the LODIndex.
 	*/
-	FORCEINLINE TArrayView<const uint8> GetLOD(int32 LODIndex) const
-	{
-		check(!IsVoid());
-		if (LODIndex >= NumLODs)
-		{
-			//check(false);
-			return TArrayView<const uint8>();
-		}
-
-		const int32 FirstTailLOD = ComputeFirstCompactedTailLOD();
-		if (LODIndex >= FirstTailLOD)
-		{
-			const int32 LODIndexInTail = FMath::Max(0, LODIndex - FirstTailLOD);
-			
-			const int32 LODInTailBegin = LODIndexInTail == 0 ? 0 : CompactedTailOffsets[LODIndexInTail - 1];
-			const int32 LODInTailEnd = CompactedTailOffsets[LODIndexInTail];
-
-			const FImageArray& TailBuffer = Buffers.Last();
-			return MakeArrayView(TailBuffer.GetData() + LODInTailBegin, LODInTailEnd - LODInTailBegin);
-		}
-
-		return MakeArrayView(Buffers[LODIndex].GetData(), Buffers[LODIndex].Num());
-	}
+	MUTABLERUNTIME_API TArrayView<const uint8> GetLOD(int32 LODIndex) const;
 
 	/**
 	* Get a view to the data containing the LODIndex.
 	*/
-	FORCEINLINE TArrayView<uint8> GetLOD(int32 LODIndex)
-	{	
-		const TArrayView<const uint8> ConstLODView = const_cast<const FImageDataStorage*>(this)->GetLOD(LODIndex);
-		return TArrayView<uint8>(const_cast<uint8*>(ConstLODView.GetData()), ConstLODView.Num());
-	}
+	MUTABLERUNTIME_API TArrayView<uint8> GetLOD(int32 LODIndex);
 
 	/**
 	 * Change the number of lods in the image. If InNumLODs is smaller than the current lod count, 
 	 * LODs are dropped from the tail up.
 	 */
-	UE_API void SetNumLODs(int32 InNumLODs, EInitializationType InitType = EInitializationType::NotInitialized);
+	MUTABLERUNTIME_API void SetNumLODs(int32 InNumLODs, EInitializationType InitType = EInitializationType::NotInitialized);
 
 	/**
 	 * Remove NumLODsToDrop starting form LOD 0. The resulting image will be smaller. 
 	 */
-	UE_API void DropLODs(int32 NumLODsToDrop);
+	MUTABLERUNTIME_API void DropLODs(int32 NumLODsToDrop);
 
 	/**
 	 * Resizes LODIndex Data to NewSizeBytes
 	 */
-	UE_API void ResizeLOD(int32 LODIndex, int32 NewSizeBytes);
+	MUTABLERUNTIME_API void ResizeLOD(int32 LODIndex, int32 NewSizeBytes);
 
 	FORCEINLINE const FImageArray& GetInternalArray(int32 LODIndex) const
 	{	
@@ -174,23 +146,9 @@ public:
 	/**
 	 * Stateless iteration in batches.
 	 */
-	FORCEINLINE int32 GetNumBatches(int32 BatchSizeInElems, int32 BatchElemSizeInBytes) const
-	{	
-		return GetNumBatchesLODRange(BatchSizeInElems, BatchElemSizeInBytes, 0, NumLODs);
-	}
-
-	FORCEINLINE TArrayView<const uint8> GetBatch(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes) const
-	{
-		return GetBatchLODRange(BatchId, BatchSizeInElems, BatchElemSizeInBytes, 0, NumLODs);
-	}
-
-	FORCEINLINE TArrayView<uint8> GetBatch(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes)
-	{
-		// Use the const_cast idiom to generate the non-const operation. 
-		const TArrayView<const uint8> ConstBatchView = 
-				const_cast<const FImageDataStorage*>(this)->GetBatch(BatchId, BatchSizeInElems, BatchElemSizeInBytes);
-		return TArrayView<uint8>(const_cast<uint8*>(ConstBatchView.GetData()), ConstBatchView.Num());
-	}
+	MUTABLERUNTIME_API int32 GetNumBatches(int32 BatchSizeInElems, int32 BatchElemSizeInBytes) const;
+	MUTABLERUNTIME_API TArrayView<const uint8> GetBatch(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes) const;
+	MUTABLERUNTIME_API TArrayView<uint8> GetBatch(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes);
 
 	/**
 	 * Returns the number of batches GetBatchFirtsLODOffet will admit and that will cover
@@ -200,17 +158,7 @@ public:
 	 * BatchSizeInElems*BatchElemSizeInBytes is not multiple of the buffer size.
 	 *
 	 **/
-	FORCEINLINE int32 GetNumBatchesFirstLODOffset(int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes) const
-	{
-		check(!IsVoid());
-		TArrayView<const uint8> FirstLODView = GetLOD(0);
-		
-		check(OffsetInBytes % BatchElemSizeInBytes == 0);
-		check(FirstLODView.Num() % BatchElemSizeInBytes == 0);
-		check(FirstLODView.Num() > OffsetInBytes); 
-
-		return FMath::DivideAndRoundUp(FirstLODView.Num() - OffsetInBytes, BatchSizeInElems*BatchElemSizeInBytes);
-	}
+	MUTABLERUNTIME_API int32 GetNumBatchesFirstLODOffset(int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes) const;
 
 	/**
 	 * Returns a non modifiable view to the portion of the first LOD buffer with OffsetInBytes for the BatchId 
@@ -219,74 +167,19 @@ public:
 	 * BatchSizeInElems*BatchElemSizeInBytes is not multiple of the buffer size.
 	 *
 	 */
-	FORCEINLINE TArrayView<const uint8> GetBatchFirstLODOffset(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes) const
-	{
-		check(!IsVoid());
-		TArrayView<const uint8> FirstLODView = GetLOD(0);
-		
-		check(OffsetInBytes < FirstLODView.Num());
-		check(FirstLODView.Num() % BatchElemSizeInBytes == 0);
-		check(OffsetInBytes % BatchElemSizeInBytes == 0);
-	
-		TArrayView<const uint8> OffsetedLODView = MakeArrayView(FirstLODView.GetData() + OffsetInBytes, FirstLODView.Num() - OffsetInBytes);
-
-		const int32 BatchSizeInBytes = BatchSizeInElems * BatchElemSizeInBytes;
-		const int32 BatchOffset = BatchId * BatchSizeInBytes;
-
-		if (BatchOffset >= OffsetedLODView.Num())
-		{
-			return TArrayView<const uint8>();
-		}
-
-		return MakeArrayView(OffsetedLODView.GetData() + BatchOffset, FMath::Min(BatchSizeInBytes, OffsetedLODView.Num() - BatchOffset));
-	}
+	MUTABLERUNTIME_API TArrayView<const uint8> GetBatchFirstLODOffset(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes) const;
 
 	/**
 	 * Non const version of GetBatchFirstLODOffset(). 
 	 */
-	FORCEINLINE TArrayView<uint8> GetBatchFirstLODOffset(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes = 0)
-	{
-		const TArrayView<const uint8> ConstBatchView = 
-				const_cast<const FImageDataStorage*>(this)->GetBatchFirstLODOffset(BatchId, BatchSizeInElems, BatchElemSizeInBytes, OffsetInBytes);
-
-		return TArrayView<uint8>(const_cast<uint8*>(ConstBatchView.GetData()), ConstBatchView.Num());
-	}
+	MUTABLERUNTIME_API TArrayView<uint8> GetBatchFirstLODOffset(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 OffsetInBytes = 0);
 
 	/**
 	 * Returns the number of batches GetBatchLODRange will admit and that will cover
 	 * the [LODBegin, LODEnd) range.
 	 *
 	 **/
-	FORCEINLINE int32 GetNumBatchesLODRange(int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd) const
-	{
-		check(!IsVoid());
-		check(LODBegin < LODEnd);
-		check(LODBegin >= 0 && LODEnd <= NumLODs);
-
-		const int32 BatchNumBytes = BatchSizeInElems*BatchElemSizeInBytes;
-		
-		const int32 FirstCompactedTailLOD = ComputeFirstCompactedTailLOD();
-		const int32 NumLODsInTail = FMath::Max(0, NumLODs - FirstCompactedTailLOD);
-		const int32 NumLODsNotInTail = FMath::Max(0, NumLODs - NumLODsInTail);
-
-		const int32 LODsNotInTailLODRangeEnd = FMath::Min(LODEnd, NumLODsNotInTail);
-
-		int32 NumBatches = 0;
-		for (int32 BufferIndex = LODBegin; BufferIndex < LODsNotInTailLODRangeEnd; ++BufferIndex)
-		{	
-			NumBatches += FMath::DivideAndRoundUp(Buffers[BufferIndex].Num(), BatchNumBytes);
-		}
-
-		if (FirstCompactedTailLOD < LODEnd)
-		{
-			TArrayView<const uint8> FirstLODInRangeView = GetLOD(FMath::Max(FirstCompactedTailLOD, LODBegin));
-			TArrayView<const uint8> LastLODInRangeView = GetLOD(LODEnd - 1);
-
-			const int32 TailInLODRangeNumBytes = LastLODInRangeView.GetData() - FirstLODInRangeView.GetData() + LastLODInRangeView.Num();
-			NumBatches += FMath::DivideAndRoundUp(TailInLODRangeNumBytes, BatchNumBytes);
-		}
-		return NumBatches;
-	}
+	MUTABLERUNTIME_API int32 GetNumBatchesLODRange(int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd) const;
 
 	/**
 	 * Returns a non modifiable view to the portion of the [LODBegin, LODEnd) for the BatchId. 
@@ -295,122 +188,25 @@ public:
 	 * BatchSizeInElems*BatchElemSizeInBytes is not multiple of the buffer size.
 	 *
 	 */
-	FORCEINLINE TArrayView<const uint8> GetBatchLODRange(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd) const
-	{
-		check(!IsVoid());
-		check(LODBegin < LODEnd);
-		check(LODBegin >= 0 && LODEnd <= NumLODs);
-
-		const int32 BatchNumBytes = BatchSizeInElems*BatchElemSizeInBytes;
-
-		const int32 FirstCompactedTailLOD = ComputeFirstCompactedTailLOD();
-		const int32 NonTailBuffersEnd = FMath::Min(LODEnd, FirstCompactedTailLOD);
-
-		int32 NumBatches = 0;	
-		for (int32 BufferIndex = LODBegin; BufferIndex < NonTailBuffersEnd; ++BufferIndex)
-		{
-			const TArrayView<const uint8> BufferView = MakeArrayView(Buffers[BufferIndex].GetData(), Buffers[BufferIndex].Num());
-			const int32 BufferNumBatches = FMath::DivideAndRoundUp(BufferView.Num(), BatchNumBytes); 
-			
-			check(BatchId >= NumBatches);
-			int32 BufferBatchId = BatchId - NumBatches;
-
-			if (BufferBatchId < BufferNumBatches)
-			{ 
-				const int32 BufferBatchBeginOffset = BufferBatchId * BatchNumBytes;
-
-				return TArrayView<const uint8>(
-						BufferView.GetData() + BufferBatchBeginOffset,
-						FMath::Min(BufferView.Num() - BufferBatchBeginOffset, BatchNumBytes));
-			}
-
-			NumBatches += BufferNumBatches;
-		}
-
-		if (FirstCompactedTailLOD < LODEnd)
-		{
-			TArrayView<const uint8> FirstLODInRangeView = GetLOD(FMath::Max(FirstCompactedTailLOD, LODBegin));
-			TArrayView<const uint8> LastLODInRangeView = GetLOD(LODEnd - 1);
-			
-			const int32 TailInLODRangeNumBytes = LastLODInRangeView.GetData() - FirstLODInRangeView.GetData() + LastLODInRangeView.Num();
-			TArrayView<const uint8> TailInLODRangeView = MakeArrayView(FirstLODInRangeView.GetData(), TailInLODRangeNumBytes);
-
-			check(BatchId >= NumBatches);
-			const int32 TailInLODRangeBatchId = BatchId - NumBatches;
-			const int32 TailInLODRangeNumBatches = FMath::DivideAndRoundUp(TailInLODRangeView.Num(), BatchNumBytes);
-
-			if (TailInLODRangeBatchId < TailInLODRangeNumBatches)
-			{
-				const int32 BufferBatchBeginOffset = TailInLODRangeBatchId * BatchNumBytes;
-				
-				return TArrayView<const uint8>(
-							TailInLODRangeView.GetData() + BufferBatchBeginOffset,
-							FMath::Min(TailInLODRangeView.Num() - BufferBatchBeginOffset, BatchNumBytes));
-			}
-		}
-		// If the BatchId is not found, return an empty view.
-		return TArrayView<const uint8>();
-	}
+	MUTABLERUNTIME_API TArrayView<const uint8> GetBatchLODRange(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd) const;
 	
 	/**
 	 * Non const version of GetBatchLODRange().
 	 */
-	FORCEINLINE TArrayView<uint8> GetBatchLODRange(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd)
-	{
-		const TArrayView<const uint8> ConstBatchView = 
-			const_cast<const FImageDataStorage*>(this)->GetBatchLODRange(
-					BatchId, BatchSizeInElems, BatchElemSizeInBytes, LODBegin, LODEnd);
+	MUTABLERUNTIME_API TArrayView<uint8> GetBatchLODRange(int32 BatchId, int32 BatchSizeInElems, int32 BatchElemSizeInBytes, int32 LODBegin, int32 LODEnd);
 
-		return TArrayView<uint8>(const_cast<uint8*>(ConstBatchView.GetData()), ConstBatchView.Num());
-	}
-
-	FORCEINLINE int32 GetAllocatedSize() const
-	{ 
-		SIZE_T Result = 0;
-		for (const FImageArray& Buffer : Buffers)
-		{
-			Result += Buffer.GetAllocatedSize();
-		}
-
-		check(Result < TNumericLimits<int32>::Max())
-		return (int32)Result;
-	}
-
-	FORCEINLINE int32 GetDataSize() const
-	{
-		SIZE_T Result = 0;
-		for (const FImageArray& Buffer : Buffers)
-		{
-			Result += Buffer.Num();
-		}
-
-		check(Result < TNumericLimits<int32>::Max())
-		return (int32)Result;
-	}
+	MUTABLERUNTIME_API int32 GetAllocatedSize() const;
+	MUTABLERUNTIME_API int32 GetDataSize() const;
 
 	/**
 	 * Returns true if all buffers are empty. This can be true after initialization for image formats that report 
 	 * BytesPerBlock 0, e.g., RLE formats. If not initialized will also return true.
 	 */
-	FORCEINLINE bool IsEmpty() const
-	{
-		check(!IsVoid());
+	MUTABLERUNTIME_API bool IsEmpty() const;
 
-		for (const FImageArray& Buffer : Buffers)
-		{
-			if (!Buffer.IsEmpty())
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
-	UE_API void Serialise(FOutputArchive& Arch) const;
-	UE_API void Unserialise(FInputArchive& Arch);
+	MUTABLERUNTIME_API void Serialise(FOutputArchive& Arch) const;
+	MUTABLERUNTIME_API void Unserialise(FInputArchive& Arch);
 };
 
 }
 
-#undef UE_API

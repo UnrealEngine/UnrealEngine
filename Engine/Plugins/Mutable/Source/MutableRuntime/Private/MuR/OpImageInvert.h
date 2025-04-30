@@ -5,10 +5,32 @@
 #include "MuR/ImagePrivate.h"
 #include "MuR/Platform.h"
 
+#include "Async/ParallelFor.h"
 #include "Math/VectorRegister.h"
 
 namespace mu
 {
+
+namespace OpImageInvertInternal
+{
+	// TODO: This is used in multiple places, make it an utility so it can be shared.  
+	FORCENOINLINE void InvokeParallelFor(int32 NumBatches, TFunctionRef<void(int32)> BatchFunc)
+	{
+		if (NumBatches == 0)
+		{
+			return;
+		}
+
+		if (NumBatches == 1)
+		{
+			BatchFunc(0);
+		}
+		else
+		{
+			ParallelFor(NumBatches, BatchFunc);
+		}
+	}
+} // namespace mu::OpImageInvertInternal
 
 	/** Invert the colour (RGB or L) components of an image. Leave alpha untouched. */
 	template<bool bUseVectorImpl = false>
@@ -27,7 +49,10 @@ namespace mu
 		const int32 BytesPerElem = GetImageFormatData(AImage->GetFormat()).BytesPerBlock;
 		const int32 NumBatches = AImage->DataStorage.GetNumBatches(NumBatchElems, BytesPerElem);
 
-		auto ProcessBatch = [AImage, NumBatchElems, BytesPerElem](int32 BatchId)
+		OpImageInvertInternal::InvokeParallelFor(NumBatchElems,
+		[
+			AImage, NumBatchElems, BytesPerElem
+		](int32 BatchId)
 		{
 			TArrayView<uint8> AView = AImage->DataStorage.GetBatch(BatchId, NumBatchElems, BytesPerElem);
 			const int32 NumBytes = AView.Num();
@@ -107,15 +132,6 @@ namespace mu
 			default:
 				check(false);
 			}
-		};
-
-		if (NumBatches == 1)
-		{
-			ProcessBatch(0);
-		}
-		else if (NumBatches > 1)
-		{
-			ParallelFor(NumBatches, ProcessBatch);
-		}
+		});
 	}
 }

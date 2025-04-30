@@ -180,4 +180,117 @@ namespace mu
 		return Base + (Blended * (255 - Base) >> 8);
 	}
 
+	// Combine layer oprations get packed color.
+	inline uint32 CombineNormal(uint32 base, uint32 blended)
+	{
+		// See /Engine/Functions/Engine_MaterialFunctions02/Utility/BlendAngleCorrectedNormals.BlendAngleCorrectedNormals
+		// for the source of the effect.
+
+		const float baseRf = (static_cast<float>((base >> 0)  & 0xFF) / 255.0f) * 2.0f - 1.0f;
+		const float baseGf = (static_cast<float>((base >> 8)  & 0xFF) / 255.0f) * 2.0f - 1.0f;
+		const float baseBf = (static_cast<float>((base >> 16) & 0xFF) / 255.0f) * 2.0f; //One added to the b channel.
+
+		const float blendedRf = (static_cast<float>((blended >> 0)  & 0xFF) / 255.0f) * 2.0f - 1.0f;
+		const float blendedGf = (static_cast<float>((blended >> 8)  & 0xFF) / 255.0f) * 2.0f - 1.0f;
+		const float blendedBf = (static_cast<float>((blended >> 16) & 0xFF) / 255.0f) * 2.0f - 1.0f;
+
+		FVector3f a = FVector3f(baseRf, baseGf, baseBf);
+		FVector3f b = FVector3f(-blendedRf, -blendedGf, blendedBf);
+
+		// The original does not normalize but if not done results don't look good due to signal clipping.
+		FVector3f n = (a* FVector3f::DotProduct(a, b) - b*a.Z);
+		n.Normalize();
+
+		return 
+			(FMath::Clamp(static_cast<uint32>((n.X + 1.0f) * 0.5f * 255.0f), 0u, 255u) << 0) |
+			(FMath::Clamp(static_cast<uint32>((n.Y + 1.0f) * 0.5f * 255.0f), 0u, 255u) << 8) |
+			(FMath::Clamp(static_cast<uint32>((n.Z + 1.0f) * 0.5f * 255.0f), 0u, 255u) << 16);
+	}
+
+	inline uint32 CombineNormalMasked(uint32 base, uint32 blended, uint32 mask)
+	{
+		// See /Engine/Functions/Engine_MaterialFunctions02/Utility/BlendAngleCorrectedNormals.BlendAngleCorrectedNormals
+		// for the source of the effect.
+
+		const float baseRf = (static_cast<float>((base >> 0)  & 0xFF) / 255.0f) * 2.0f - 1.0f;
+		const float baseGf = (static_cast<float>((base >> 8)  & 0xFF) / 255.0f) * 2.0f - 1.0f;
+		const float baseBf = (static_cast<float>((base >> 16) & 0xFF) / 255.0f) * 2.0f - 1.0f;
+
+		const float blendedRf = (static_cast<float>((blended >> 0)  & 0xFF) / 255.0f) * 2.0f - 1.0f;
+		const float blendedGf = (static_cast<float>((blended >> 8)  & 0xFF) / 255.0f) * 2.0f - 1.0f;
+		const float blendedBf = (static_cast<float>((blended >> 16) & 0xFF) / 255.0f) * 2.0f - 1.0f;
+
+		const float maskRf = (static_cast<float>(mask & 0xFF) / 255.0f);
+
+		FVector3f a = FVector3f(baseRf, baseGf, baseBf + 1.0f);
+		FVector3f b = FVector3f(-blendedRf, -blendedGf, blendedBf);
+
+		// The original does not normalize but if not done results don't look good due to signal clipping.
+		FVector3f n = ( FMath::Lerp( FVector3f(baseRf, baseGf, baseBf), a*FVector3f::DotProduct(a, b) - b*a.Z, maskRf ) );
+		n.Normalize();
+
+		return 
+			(FMath::Clamp(static_cast<uint32>((n.X + 1.0f) * 0.5f * 255.0f), 0u, 255u) << 0) |
+			(FMath::Clamp(static_cast<uint32>((n.Y + 1.0f) * 0.5f * 255.0f), 0u, 255u) << 8) |
+			(FMath::Clamp(static_cast<uint32>((n.Z + 1.0f) * 0.5f * 255.0f), 0u, 255u) << 16);
+	}
+
+
+	// Combine layer oprations get packed color.
+	inline uint32 NormalComposite(
+			const uint32 Base, 
+			const uint32 Normal, 
+			const uint8 Channel, 
+			const float Power )
+	{
+		const int32 ChannelShift = Channel << 3;
+
+		float ReferencValue = static_cast<float>(Base >> ChannelShift & 0xFF) / 255.0f;
+
+		// Rougness is stored as Unorm8
+		float Roughness = static_cast<float>( (Base >> ChannelShift) & 0xFF ) / 255.0f;
+
+		FVector3f N = ( FVector3f( static_cast<float>((Normal >> 0 ) & 0xFF) / 255.0f,
+							       static_cast<float>((Normal >> 8 ) & 0xFF) / 255.0f,
+							       static_cast<float>((Normal >> 16) & 0xFF) / 255.0f ) * 2.0f - 1.0f );	
+	
+		// See TexturecCompressorModule.cpp::ApplyCompositeTexture
+		// Toksvig estimation of variance
+		float LengthN = FMath::Min( N.Size(), 1.0f );
+		float Variance = ( 1.0f - LengthN ) / LengthN;
+		Variance = FMath::Max( 0.0f, Variance - 0.00004f );
+
+		Variance *= Power;
+		
+		float a = Roughness * Roughness;
+		float a2 = a * a;
+		float B = 2.0f * Variance * (a2 - 1.0f);
+		a2 = ( B - a2 ) / ( B - 1.0f );
+		Roughness = FMath::Pow( a2, 0.25f );
+
+		const uint32 ResMask = ~(0xFF << ChannelShift);
+		const uint32 Value = FMath::Clamp<uint32>( static_cast<uint32>(Roughness * 255.0f), 0u, 255u );
+
+		return  (Value << ChannelShift) | (Base & ResMask); 
+	}
+
+	struct FNormalCompositeIdentityFunctor
+	{
+		uint32 operator()(uint32 Base, uint32) const
+		{
+			return Base;		
+		}
+	};
+
+
+	struct FNormalCompositeFunctor
+	{
+		const uint8 Channel;
+		const float Power;
+
+		uint32 operator()(uint32 Base, uint32 Normal) const
+		{
+			return NormalComposite(Base, Normal, Channel, Power);
+		}
+	};
 }
