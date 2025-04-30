@@ -46,7 +46,7 @@ namespace UE::Interchange::Private
 		int32 MaxPath = GetAssetNameMaxCharCount(*PackagePath);
 
 		// We don't want to take into account the '/Game' length, hence number 5
-		OutAssetName = DesiredAssetName(OutAssetName, PackagePath.Len() - 5, MaxPath);
+		OutAssetName = GetAssetNameWBudget(OutAssetName, MaxPath);
 
 		OutPackageName = FPaths::Combine(*PackagePath, *OutAssetName);
 		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(OutPackageName, ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage);

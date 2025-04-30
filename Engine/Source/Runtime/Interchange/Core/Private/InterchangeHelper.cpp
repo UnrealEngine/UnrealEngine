@@ -89,11 +89,11 @@ namespace UE::Interchange
 		return FMath::Max(0, Budget);
 	}
 
-	FString DesiredAssetName(const FString& ParentPackage, int32 PackageLength, int32 CharBudget, TCHAR CharReplacement)
+	FString GetAssetNameWBudget(const FString& DesiredAssetName, int32 CharBudget, TCHAR CharReplacement)
 	{
-		if (ParentPackage.Len() + PackageLength <= CharBudget)
+		if (DesiredAssetName.Len() <= CharBudget)
 		{
-			return ParentPackage;
+			return DesiredAssetName;
 		}
 
 		// Arbitrary number to avoid possible name collisions and having a very low char budget
@@ -102,8 +102,8 @@ namespace UE::Interchange
 			UE_LOG(LogInterchangeCore,
 				   Warning,
 				   TEXT("Char budget is too small for generating a new asset name, please adapt the name of the asset manually or try modifying the value of Interchange.MaxAssetPathLength"),
-				   *ParentPackage);
-			return ParentPackage;
+				   *DesiredAssetName);
+			return DesiredAssetName;
 		}
 
 		// Space for beginning, replacement and ending
@@ -111,8 +111,8 @@ namespace UE::Interchange
 		int32 LeftCount = Remaining / 2;
 		int32 RightCount = Remaining - LeftCount;
 
-		FString Left = ParentPackage.Mid(0, LeftCount + 1);
-		FString Right = ParentPackage.Mid(ParentPackage.Len() - (RightCount + 1));
+		FString Left = DesiredAssetName.Mid(0, LeftCount + 1);
+		FString Right = DesiredAssetName.Mid(DesiredAssetName.Len() - (RightCount + 1));
 
 		return Left + CharReplacement + Right;
 	}

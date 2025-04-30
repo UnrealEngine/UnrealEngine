@@ -24,14 +24,13 @@ namespace UE::Interchange
 	INTERCHANGECORE_API int32 GetAssetNameMaxCharCount(const FString& ParentPackage);
 
 	/**
-	 * Generate a new name for ParentPackage based on a character budget. Any characters out of the budget limit will be stripped out
-	 * @param ParentPackage - the name of the package that needs to fulfill the OS constraints
-	 * @param PackageLegth - length of the package, this value can differ from the length of ParentPackage
+	 * Generate a new name for DesiredAssetName based on a character budget. Any characters out of the budget limit will be stripped out
+	 * @param DesiredAssetName - the name of the package that needs to fulfill the OS constraints
 	 * @param CharBudget - characters limit for the new generated name (if 0, the string will be returned with a warning, meaning we couldn't generate a new name)
 	 * @param CharReplacement - the character replacement of the trimmed substring
 	 * @return The new generated name if out of budget, or just the string if it's in the budget limitation
 	 */
-	INTERCHANGECORE_API FString DesiredAssetName(const FString& ParentPackage, int32 PackageLength, int32 CharBudget, TCHAR CharReplacement = TEXT('_'));
+	INTERCHANGECORE_API FString GetAssetNameWBudget(const FString& ParentPackage, int32 CharBudget, TCHAR CharReplacement = TEXT('_'));
 
 	class FScopedLambda
 	{
