@@ -383,10 +383,7 @@ public:
 		return new FNullTexture(Desc);
 	}
 
-	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override
-	{
-
-	}
+	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
 
 	virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture) final override
 	{
