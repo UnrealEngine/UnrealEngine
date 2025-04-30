@@ -159,19 +159,21 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 	}
 
 	// 3010 Number of vertices exceeding16 mil per group
+	Args.Add(TEXT("MaxNumPoints"), HAIR_MAX_NUM_POINT_PER_GROUP);
 	if (GroupInfo.NumCurveVertices + GroupInfo.NumGuideVertices > HAIR_MAX_NUM_POINT_PER_GROUP)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("TooManyVertices", "Group {GroupIndex} on UGroomAsset {AssetName} has more than 16 million vertices"), Args),
+			FText::Format(LOCTEXT("TooManyVertices", "Strands for Group {GroupIndex} on UGroomAsset {AssetName} have more than {MaxNumPoints} vertices"), Args),
 			GroomAsset
 		});
 	}
 
 	// 3011 Number of curves exceeding 4 mil per group
+	Args.Add(TEXT("MaxNumCurves"), HAIR_MAX_NUM_CURVE_PER_GROUP);
 	if (GroupInfo.NumCurves + GroupInfo.NumGuides > HAIR_MAX_NUM_CURVE_PER_GROUP)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("TooManyCurves", "Group {GroupIndex} on UGroomAsset {AssetName} has more than 4 million curves"), Args),
+			FText::Format(LOCTEXT("TooManyCurves", "Strands for Group {GroupIndex} on UGroomAsset {AssetName} have more than {MaxNumCurves} curves"), Args),
 			GroomAsset
 		});
 	}
