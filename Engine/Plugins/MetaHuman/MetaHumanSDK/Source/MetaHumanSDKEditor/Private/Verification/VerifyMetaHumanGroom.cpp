@@ -14,6 +14,27 @@
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanGroom"
 
+bool VerifyMeshUVs(const UStaticMesh* Mesh)
+{
+	// Check we have at least one lod and one UV channel as part of the data
+	constexpr uint32 LodIndexZero = 0;
+	if (Mesh->GetNumLODs() && Mesh->GetNumUVChannels(LodIndexZero))
+	{
+		// Simple check that the values aren't all (0,0)
+		const FStaticMeshVertexBuffer& Buffer = Mesh->GetRenderData()->LODResources[LodIndexZero].VertexBuffers.StaticMeshVertexBuffer;
+		for (uint32 UVIndex = 0; UVIndex < Buffer.GetNumVertices(); UVIndex++)
+		{
+			constexpr uint32 UvChannelIndexZero = 0;
+			const FVector2f& UVValue = Buffer.GetVertexUV(UVIndex, UvChannelIndexZero);
+			if (UVValue.X || UVValue.Y)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, FBox& OutMeshBounds)
 {
 	USkeletalMesh* SourceGroomingMesh = GroomBindingAsset->GetSourceSkeletalMesh();
@@ -165,10 +186,11 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 
 	const UStaticMesh* Mesh = CardsDescription.GetMesh();
 	// Cards do not have any mesh data associated
-	if (!Mesh)
+	if (!IsValid(Mesh))
 	{
 		return;
 	}
+	Args.Add(TEXT("CardsMesh"), FText::FromName(Mesh->GetFName()));
 
 	// 3014 card mesh not alligned with strand data - get extents and check overlap is 70% of the smallest volume
 	const FBox& StrandsBounds = PlatformData.Strands.GetBounds();
@@ -179,8 +201,8 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	if (OverlapVolume < FMath::Min(MeshesVolume, StrandsVolume) * 0.7)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("CardsNotAlignedToStrands", "The Group {GroupIndex} on UGroomAsset {AssetName} does not have cards aligned with the strands"), Args),
-			GroomAsset
+			FText::Format(LOCTEXT("CardsNotAlignedToStrands", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on UGroomAsset {AssetName} does not have cards aligned with the strands"), Args),
+			Mesh
 		}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
 	}
 	// 3015 card root verts are not facing grooming mesh
@@ -190,11 +212,11 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	// 3017 card mesh roots have less than 2 vertices*
 
 	// 3018 card mesh UVs missing
-	if (Mesh->GetNumUVChannels(0) == 0)
+	if (!VerifyMeshUVs(Mesh))
 	{
-		Report->AddError({
-			FText::Format(LOCTEXT("MissingCardUVs", "Card LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} does not have valid UVs."), Args),
-			GroomAsset
+		Report->AddWarning({
+			FText::Format(LOCTEXT("MissingCardUVs", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on UGroomAsset {AssetName} does not have valid UVs."), Args),
+			Mesh
 		});
 	}
 
@@ -204,18 +226,22 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	if (CardsDescription.Textures.Layout != EHairTextureLayout::Layout0 && CardsDescription.Textures.Layout != EHairTextureLayout::Layout2)
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("CardTexturesWrongLayout", "Card LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} does not have a valid coverage texture."), Args),
+			FText::Format(LOCTEXT("CardTexturesWrongLayout", "Cards for LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} do not have a valid texture atlas layout."), Args),
 			GroomAsset
 		});
 	}
 
 	// 3024 LODs incomplete,texture atlas missing
 	// For both valid texture layouts, the coverage texture is at index 1
-	const TObjectPtr<UTexture2D> CoverageTexture = CardsDescription.Textures.Textures[1];
+	TObjectPtr<UTexture2D> CoverageTexture;
+	if (CardsDescription.Textures.Textures.Num() > 1)
+	{
+		CoverageTexture = CardsDescription.Textures.Textures[1];
+	}
 	if (!CoverageTexture)
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("MissingCardTextureAtlas", "Card LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} does not have a valid coverage texture."), Args),
+			FText::Format(LOCTEXT("MissingCardTextureAtlas", "Cards for LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} do not have a valid coverage texture."), Args),
 			GroomAsset
 		});
 	}
@@ -228,7 +254,7 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	if (CoverageTexture->GetSizeX() != 4096 || CoverageTexture->GetSizeY() != 4096)
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("IncorrectTextureAtlasSize", "Card LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} uses a texture that is not the recommended size of 4096x4096."), Args),
+			FText::Format(LOCTEXT("IncorrectTextureAtlasSize", "Cards for LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} use a texture that is not the recommended size of 4096x4096."), Args),
 			CoverageTexture
 		});
 	}
@@ -247,6 +273,9 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 		return;
 	}
 
+	const TObjectPtr<class UStaticMesh>& HairMesh = MeshesDescription.ImportedMesh;
+	Args.Add(TEXT("MeshName"), FText::FromName(HairMesh.GetFName()));
+
 	// 3021 helmet mesh not aligned with strand data - get extents and check overlap is 70% of the smallest volume
 	const FBox& StrandsBounds = PlatformData.Strands.GetBounds();
 	const FBox& MeshesBounds = PlatformData.Meshes.GetBounds();
@@ -256,17 +285,17 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	if (OverlapVolume < FMath::Min(MeshesVolume, StrandsVolume) * 0.7)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("MeshesNotAlignedToStrands", "Group {GroupIndex} on UGroomAsset {AssetName} does not have meshes aligned with the strands"), Args),
-			GroomAsset
+			FText::Format(LOCTEXT("MeshesNotAlignedToStrands", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on UGroomAsset {AssetName} is not aligned with the strands"), Args),
+			HairMesh
 		}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
 	}
 
 	// 3023 helmet mesh missing UVs
-	if (MeshesDescription.ImportedMesh->GetNumUVChannels(0) == 0)
+	if (!VerifyMeshUVs(HairMesh))
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("MeshesMissingUVs", "Group {GroupIndex} on UGroomAsset {AssetName} is missing UVs for meshes on LOD"), Args),
-			GroomAsset
+			FText::Format(LOCTEXT("MeshesMissingUVs", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on UGroomAsset {AssetName} is missing UVs"), Args),
+			HairMesh
 		});
 	}
 }
