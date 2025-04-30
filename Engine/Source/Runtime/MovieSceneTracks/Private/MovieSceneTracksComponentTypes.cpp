@@ -506,6 +506,10 @@ struct FComponentTransformHandler : TPropertyComponentHandler<FComponentTransfor
 	{
 		return Container->GetOrCreateStorage<FPreAnimatedComponentTransformStorage>();
 	}
+	virtual void ScheduleSetterTasks(const FPropertyDefinition& Definition, TArrayView<const FPropertyCompositeDefinition> Composites, const FPropertyStats& Stats, IEntitySystemScheduler* TaskScheduler, UMovieSceneEntitySystemLinker* Linker) override
+	{
+		ScheduleSetterTasksImpl(Definition, Composites, Stats, TaskScheduler, Linker, FEntityComponentFilter().None({ FMovieSceneTracksComponentTypes::Get()->Tags.AnimMixerPoseProducer }));
+	}
 };
 
 struct FObjectHandler : TPropertyComponentHandler<FObjectPropertyTraits, FObjectComponent>

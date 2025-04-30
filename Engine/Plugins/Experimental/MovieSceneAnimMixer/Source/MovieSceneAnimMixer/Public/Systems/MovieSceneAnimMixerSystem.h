@@ -150,8 +150,8 @@ public:
 
 	static TInstancedStruct<FMovieSceneMixedAnimationTarget> ResolveAnimationTarget(FObjectKey ObjectKey, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& InTarget);
 
-	TSharedPtr<FMovieSceneMixerRootMotionComponentData> FindRootMotion(FMovieSceneAnimMixerKey InMixerKey) const;
-	void AssignRootMotion(FMovieSceneAnimMixerKey InMixerKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion);
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> FindRootMotion(FObjectKey InObject) const;
+	void AssignRootMotion(FObjectKey InObjectKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion);
 
 	void InitializeAllRootMotion();
 
@@ -159,6 +159,12 @@ private:
 
 	// Map of animation mixers
 	TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>> Mixers;
+
+	// Map of Root Motion data for each object
+	TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>> RootMotionByObject;
+
+	// Map from actor to all the root motions that may contribute to the actor's transform
+	TMultiMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>> ActorToRootMotion;
 
 	virtual void OnLink() override;
 	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const override;

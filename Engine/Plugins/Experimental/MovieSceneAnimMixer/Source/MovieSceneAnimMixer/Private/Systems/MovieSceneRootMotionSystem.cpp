@@ -62,12 +62,73 @@ namespace UE::MovieScene
 	struct FInitializeRootMotionTask
 	{
 		UMovieSceneAnimMixerSystem* AnimMixer;
-		
-		void Run(FEntityAllocationWriteContext WriteContext) const
+
+		FInitializeRootMotionTask(UMovieSceneAnimMixerSystem* InAnimMixer)
+			: AnimMixer(InAnimMixer)
+		{}
+
+		void PreTask()
 		{
 			AnimMixer->InitializeAllRootMotion();
 		}
 
+		void ForEachEntity(UObject* BoundObject,
+			const double* InLocationX, const double* InLocationY, const double* InLocationZ,
+			const double* InRotationX, const double* InRotationY, const double* InRotationZ,
+			const double* InScaleX, const double* InScaleY, const double* InScaleZ) const
+		{
+			USceneComponent* SceneComponent = Cast<USceneComponent>(BoundObject);
+			if (!SceneComponent)
+			{
+				return;
+			}
+
+			USceneComponent* RootComponent  = SceneComponent ? SceneComponent->GetOwner()->GetRootComponent() : SceneComponent;
+			if (BoundObject == RootComponent)
+			{
+				FObjectKey BoundObjectKey(BoundObject);
+
+				TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = AnimMixer->FindRootMotion(BoundObjectKey);
+				if (RootMotion && RootMotion->RootDestination == EMovieSceneRootMotionDestination::Actor)
+				{
+					FVector  Location = RootMotion->ActorTransform.GetLocation();
+					FRotator Rotation = RootMotion->ActorTransform.GetRotation().Rotator();
+					FVector  Scale    = RootMotion->ActorTransform.GetScale3D();
+
+					if (InLocationX) { Location.X = *InLocationX; }
+					if (InLocationY) { Location.Y = *InLocationY; }
+					if (InLocationZ) { Location.Z = *InLocationZ; }
+
+					if (InRotationX) { Rotation.Roll  = *InRotationX; }
+					if (InRotationY) { Rotation.Pitch = *InRotationY; }
+					if (InRotationZ) { Rotation.Yaw   = *InRotationZ; }
+
+					if (InScaleX) { Scale.X = *InScaleX; }
+					if (InScaleY) { Scale.Y = *InScaleY; }
+					if (InScaleZ) { Scale.Z = *InScaleZ; }
+
+					RootMotion->ActorTransform = FTransform(Rotation, Location, Scale);
+					return;
+				}
+			}
+
+			FTransform Transform = SceneComponent->GetRelativeTransform();
+			FIntermediate3DTransform IntermediateTransform(Transform.GetLocation(), Transform.GetRotation().Rotator(), Transform.GetScale3D());
+
+			if (InLocationX) { IntermediateTransform.T_X = *InLocationX; }
+			if (InLocationY) { IntermediateTransform.T_Y = *InLocationY; }
+			if (InLocationZ) { IntermediateTransform.T_Z = *InLocationZ; }
+
+			if (InRotationX) { IntermediateTransform.R_X = *InRotationX; }
+			if (InRotationY) { IntermediateTransform.R_Y = *InRotationY; }
+			if (InRotationZ) { IntermediateTransform.R_Z = *InRotationZ; }
+
+			if (InScaleX) { IntermediateTransform.S_X = *InScaleX; }
+			if (InScaleY) { IntermediateTransform.S_Y = *InScaleY; }
+			if (InScaleZ) { IntermediateTransform.S_Z = *InScaleZ; }
+
+			UE::MovieScene::FIntermediate3DTransform::ApplyTransformTo(SceneComponent, IntermediateTransform);
+		}
 	};
 
 	struct FIsActorBeingMovedStatics
@@ -386,17 +447,17 @@ void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 				static const TCHAR* LogName = TEXT("MovieSceneRootMotion");
 				USceneComponent* Component = RootMotionData->OriginalBoundObject.Get();
 
-				auto DrawMarker = [Component](const FTransform& Transform, const FColor& Color, auto&& Name)
+				auto DrawMarker = [Component](const FTransform& Transform, const FColor& Color, auto&&... Args)
 				{
 					FVector Dir(50.f, 0.f, 0.f);
 
-					UE_VLOG_CIRCLE(Component, LogName, Display, Transform.GetLocation(), FVector::UpVector, 10.f, Color, Name);
+					UE_VLOG_CIRCLE(Component, LogName, Display, Transform.GetLocation(), FVector::UpVector, 10.f, Color, Args...);
 					UE_VLOG_ARROW(Component, LogName, Display, Transform.GetLocation(), Transform.GetLocation() + Transform.GetRotation()*Dir, Color, TEXT(""));
 				};
 
 				DrawMarker(ActorHeadingTransform,                   FColorList::Black, TEXT("Actor"));
-				DrawMarker(RootTransform,                           FColorList::Blue,  TEXT("Sequencer"));
-				DrawMarker(LocomotionDelta * ActorHeadingTransform, FColorList::Red,   TEXT("Locomotion"));
+				DrawMarker(RootTransform,                           FColorList::Blue,  TEXT("Sequencer (%.2f%%"),      TransformWeight *100.f);
+				DrawMarker(LocomotionDelta * ActorHeadingTransform, FColorList::Red,   TEXT("Locomotion %.2f%%"), (1.f-TransformWeight)*100.f);
 				DrawMarker(BlendResult     * ActorHeadingTransform, FColorList::Green, TEXT("Result"));
 			}
 #endif
@@ -471,7 +532,7 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 	if (Runner->GetCurrentPhase() == ESystemPhase::Instantiation)
 	{
 		UMovieSceneAnimMixerSystem* AnimMixer = Linker->FindSystem<UMovieSceneAnimMixerSystem>();
-		if (!ensure(AnimMixer))
+		if (!AnimMixer)
 		{
 			// Should never exist without the anim mixer
 			return;
@@ -563,9 +624,9 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 
 					if (OutRootMotion)
 					{
-						AnimMixer->AssignRootMotion(Key, OutRootMotion);
+						AnimMixer->AssignRootMotion(BoundObjectKey, OutRootMotion);
 					}
-					else if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = AnimMixer->FindRootMotion(Key))
+					else if (TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = AnimMixer->FindRootMotion(BoundObjectKey))
 					{
 						OutRootMotion = RootMotion;
 					}
@@ -573,7 +634,7 @@ void UMovieSceneRootMotionSystem::OnRun(FSystemTaskPrerequisites& InPrerequisite
 					{
 						// Make a new one
 						OutRootMotion = MakeShared<FMovieSceneMixerRootMotionComponentData>();
-						AnimMixer->AssignRootMotion(Key, OutRootMotion);
+						AnimMixer->AssignRootMotion(BoundObjectKey, OutRootMotion);
 					}
 
 					USceneComponent* Target = Cast<USceneComponent>(BoundObjectKey.ResolveObjectPtr());
@@ -613,7 +674,7 @@ void UMovieSceneRootMotionSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnt
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
 	UMovieSceneAnimMixerSystem* AnimMixer = Linker->FindSystem<UMovieSceneAnimMixerSystem>();
-	if (!ensure(AnimMixer))
+	if (!AnimMixer)
 	{
 		return;
 	}
@@ -635,7 +696,19 @@ void UMovieSceneRootMotionSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnt
 	FTaskParams InitialzeParams(TEXT("Initialize Root Motion"));
 	InitialzeParams.ForceGameThread();
 	InitialzeParams.bForcePropagateDownstream = true;
-	FTaskID InitializeRootMotion = TaskScheduler->AddTask<FInitializeRootMotionTask>(InitialzeParams, AnimMixer);
+	InitialzeParams.bForcePrePostTask = true;
+
+	FTaskID InitializeRootMotion = FEntityTaskBuilder()
+	.Read(BuiltInComponents->BoundObject)
+	.ReadAnyOf(
+		BuiltInComponents->DoubleResult[0], BuiltInComponents->DoubleResult[1], BuiltInComponents->DoubleResult[2],
+		BuiltInComponents->DoubleResult[3], BuiltInComponents->DoubleResult[4], BuiltInComponents->DoubleResult[5],
+		BuiltInComponents->DoubleResult[6], BuiltInComponents->DoubleResult[7], BuiltInComponents->DoubleResult[8]
+	)
+	.FilterAll({ TrackComponents->ComponentTransform.PropertyTag, BuiltInComponents->CustomPropertyIndex, TrackComponents->Tags.AnimMixerPoseProducer })
+	.FilterNone({ BuiltInComponents->Tags.Ignored })
+	.SetParams(InitialzeParams)
+	.Schedule_PerEntity<FInitializeRootMotionTask>(&Linker->EntityManager, TaskScheduler, AnimMixer);
 
 	TaskScheduler->AddPrerequisite(WaitForAllTransforms,      InitializeRootMotion);
 	TaskScheduler->AddPrerequisite(GatherRootDestinationTask, InitializeRootMotion);

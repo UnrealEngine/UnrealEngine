@@ -70,11 +70,13 @@ namespace UE::MovieScene
 	struct FEvaluateAnimMixers
 	{
 		TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* Mixers;
+		TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* RootMotions;
 		const UMovieSceneRootMotionSystem* RootMotionSystem;
 		const UMovieSceneTransformOriginSystem* TransformOriginSystem;
 
-		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, UMovieSceneEntitySystemLinker* InLinker)
+		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotions, UMovieSceneEntitySystemLinker* InLinker)
 			: Mixers(InMixers)
+			, RootMotions(InRootMotions)
 		{
 			RootMotionSystem = InLinker->FindSystem<UMovieSceneRootMotionSystem>();
 			TransformOriginSystem = InLinker->FindSystem<UMovieSceneTransformOriginSystem>();
@@ -177,7 +179,7 @@ namespace UE::MovieScene
 				return false;
 			};
 
-			TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = Mixer->WeakRootMotion.Pin();
+			TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = RootMotions->FindRef(MeshComponent.GetObject()).Pin();
 
 			for (int32 Index = 0; Index < NumMixerEntries; )
 			{
@@ -537,34 +539,58 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 	}
 }
 
-TSharedPtr<FMovieSceneMixerRootMotionComponentData> UMovieSceneAnimMixerSystem::FindRootMotion(FMovieSceneAnimMixerKey InMixerKey) const
+TSharedPtr<FMovieSceneMixerRootMotionComponentData> UMovieSceneAnimMixerSystem::FindRootMotion(FObjectKey InObject) const
 {
-	TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers.FindRef(InMixerKey);
+	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = RootMotionByObject.FindRef(InObject).Pin();
+	if (RootMotion)
+	{
+		return RootMotion;
+	}
+	
+	if (USceneComponent* SceneComponent = Cast<USceneComponent>(InObject.ResolveObjectPtr()))
+	{
+		AActor* Actor = SceneComponent ? SceneComponent->GetOwner() : nullptr;
+		if (!Actor || SceneComponent != Actor->GetRootComponent())
+		{
+			return nullptr;
+		}
 
-	return Mixer ? Mixer->WeakRootMotion.Pin() : TSharedPtr<FMovieSceneMixerRootMotionComponentData>();
+		FObjectKey ActorKey(Actor);
+		for (auto It = ActorToRootMotion.CreateConstKeyIterator(ActorKey); It; ++It)
+		{
+			TSharedPtr<FMovieSceneMixerRootMotionComponentData> ThisRootMotion = It.Value().Pin();
+			if (ThisRootMotion && ThisRootMotion->RootDestination == EMovieSceneRootMotionDestination::Actor)
+			{
+				return ThisRootMotion;
+			}
+		}
+	}
+	return nullptr;
 }
 
-void UMovieSceneAnimMixerSystem::AssignRootMotion(FMovieSceneAnimMixerKey InMixerKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion)
+void UMovieSceneAnimMixerSystem::AssignRootMotion(FObjectKey InObject, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion)
 {
-	TSharedPtr<FMovieSceneAnimMixer> Mixer = Mixers.FindRef(InMixerKey);
-
-	if (!Mixer && RootMotion)
+	if (RootMotion)
 	{
-		Mixer = MakeShared<FMovieSceneAnimMixer>();
-		Mixers.Add(InMixerKey, Mixer);
+		RootMotionByObject.Add(InObject, RootMotion);
+		USceneComponent* SceneComponent = Cast<USceneComponent>(InObject.ResolveObjectPtr());
+		AActor* Actor = SceneComponent ? SceneComponent->GetOwner() : nullptr;
+		if (Actor && !ActorToRootMotion.FindPair(Actor, RootMotion))
+		{
+			ActorToRootMotion.Add(Actor, RootMotion);
+		}
 	}
-	if (Mixer)
+	else
 	{
-		Mixer->bNeedsResort |= (Mixer->WeakRootMotion.Pin() != RootMotion);
-		Mixer->WeakRootMotion = RootMotion;
+		RootMotionByObject.Remove(InObject);
 	}
 }
 
 void UMovieSceneAnimMixerSystem::InitializeAllRootMotion()
 {
-	for (auto It = Mixers.CreateIterator(); It; ++It)
+	for (auto It = RootMotionByObject.CreateIterator(); It; ++It)
 	{
-		TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = It.Value()->WeakRootMotion.Pin();;
+		TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = It.Value().Pin();
 		if (RootMotion)
 		{
 			RootMotion->Initialize();
@@ -675,15 +701,14 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 
 					// If we know we'll need root motion, ensure it is set up correctly with a lifetime reference that keeps it
 					//     alive as long as this entry
-					TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = Mixer->WeakRootMotion.Pin();
+					TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion = FindRootMotion(BoundObjectKey);
 					if (!RootMotion)
 					{
 						RootMotion = MakeShared<FMovieSceneMixerRootMotionComponentData>();
 
 						RootMotion->RootDestination = EMovieSceneRootMotionDestination::RootBone;
 						RootMotion->OriginalBoundObject = Cast<USceneComponent>(BoundObjectKey.ResolveObjectPtr());
-
-						Mixer->WeakRootMotion = RootMotion;
+						AssignRootMotion(BoundObjectKey, RootMotion);
 					}
 
 					// Overwrite the RootDestination for the root motion if we have a legacy setting.
@@ -783,13 +808,91 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 					Mixer->MixerEntityID = FMovieSceneEntityID();
 				}
 
-				// If we don't have any root motion then we can clean this up as well
-				if (Mixer->WeakRootMotion.Pin() == nullptr)
-				{
-					It.RemoveCurrent();
-				}
+				It.RemoveCurrent();
 			}
 		}
+
+		for (auto It = RootMotionByObject.CreateIterator(); It; ++It)
+		{
+			if (It.Value().Pin() == nullptr)
+			{
+				It.RemoveCurrent();
+			}
+		}
+		for (auto It = ActorToRootMotion.CreateIterator(); It; ++It)
+		{
+			if (It.Value().Pin() == nullptr)
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		// ----------------------------------------------------------------------------------------------------------------------------------------
+		// Step 5. Mutate transforms as necessary to include their root motion
+		struct FMutateTransforms : IMovieSceneConditionalEntityMutation
+		{
+			const TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* RootMotionByObject;
+			const TMultiMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* ActorToRootMotion;
+
+			FComponentTypeID AnimMixerPoseProducer;
+
+			FMutateTransforms(
+				const TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotionByObject,
+				const TMultiMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InActorToRootMotion)
+				: RootMotionByObject(InRootMotionByObject)
+				, ActorToRootMotion(InActorToRootMotion)
+				, AnimMixerPoseProducer(FMovieSceneTracksComponentTypes::Get()->Tags.AnimMixerPoseProducer)
+			{
+			}
+
+			virtual void CreateMutation(FEntityManager* EntityManager, FComponentMask* InOutEntityComponentTypes) const override
+			{
+				if (InOutEntityComponentTypes->Contains(AnimMixerPoseProducer))
+				{
+					InOutEntityComponentTypes->Remove(AnimMixerPoseProducer);
+				}
+				else
+				{
+					InOutEntityComponentTypes->Set(AnimMixerPoseProducer);
+				}
+			}
+			virtual void MarkAllocation(FEntityAllocation* Allocation, TBitArray<>& OutEntitiesToMutate) const
+			{
+				TComponentReader<UObject*> BoundObjects = Allocation->ReadComponents(FBuiltInComponentTypes::Get()->BoundObject);
+				const bool bAlreadyRedirectingToRoot = Allocation->HasComponent(AnimMixerPoseProducer);
+
+				const int32 NumEntities = Allocation->Num();
+				for (int32 Index = 0; Index < NumEntities; ++Index)
+				{
+					USceneComponent* SceneComponent = Cast<USceneComponent>(BoundObjects[Index]);
+
+					if (!SceneComponent)
+					{
+						continue;
+					}
+
+					bool bNeedsTracking = RootMotionByObject->Contains(SceneComponent);
+					if (!bNeedsTracking)
+					{
+						if (AActor* Owner = SceneComponent->GetOwner())
+						{
+							bNeedsTracking = Owner->GetRootComponent() == SceneComponent && ActorToRootMotion->Contains(Owner);
+						}
+					}
+
+					if (bAlreadyRedirectingToRoot != bNeedsTracking)
+					{
+						OutEntitiesToMutate.PadToNum(Index+1, false);
+						OutEntitiesToMutate[Index] = true;
+					}
+				}
+			}
+		};
+
+		FMutateTransforms Mutation(&RootMotionByObject, &ActorToRootMotion);
+		FEntityComponentFilter Filter;
+		Filter.All({ BuiltInComponents->BoundObject, TrackComponents->ComponentTransform.PropertyTag, BuiltInComponents->CustomPropertyIndex });
+		Linker->EntityManager.MutateConditional(Filter, Mutation);
 	}
 }
 
@@ -820,7 +923,7 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.Read(AnimMixerComponents->MeshComponent)
 		.Read(AnimMixerComponents->Target)
 		.Write(AnimMixerComponents->MixerTask)
-		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, Linker);
+		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, &RootMotionByObject, Linker);
 
 	TaskScheduler->AddPrerequisite(UpdateTask, MixTask);
 }
@@ -858,6 +961,7 @@ void UMovieSceneAnimMixerSystem::OnCleanTaggedGarbage()
 	.Iterate_PerEntity(&Linker->EntityManager,
 		[this](FObjectComponent MeshComponent, const TInstancedStruct<FMovieSceneMixedAnimationTarget>& Target)
 		{
+			RootMotionByObject.Remove(MeshComponent.GetObject());
 			Mixers.Remove(FMovieSceneAnimMixerKey({ MeshComponent.GetObject(), Target }));
 		}
 	);
