@@ -83,9 +83,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		///<inheritdoc/>
-		public override bool ContainsEditorOnlyProperties()
+		public override bool IsAllowedInOptionalClass([NotNullWhen(false)] out string? propPath)
 		{
-			return CharTypeProperty.ContainsEditorOnlyProperties();
+			return CharTypeProperty.IsAllowedInOptionalClass(out propPath);
 		}
 
 		/// <inheritdoc/>

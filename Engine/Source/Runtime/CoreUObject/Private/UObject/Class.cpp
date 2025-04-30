@@ -1792,9 +1792,8 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					}
 					else
 	#endif // WITH_EDITOR
-					// editoronly properties should be skipped if we are NOT the editor, or we are 
-					// the editor but are cooking for console (editoronly implies notforconsole)
-					if ((Property->PropertyFlags & CPF_EditorOnly) && ((!FPlatformProperties::HasEditorOnlyData() && !GForceLoadEditorOnly) || UnderlyingArchive.IsLoadingFromCookedPackage()))
+					// editoronly properties should be skipped if we don't have editor only data to read into
+					if ((Property->PropertyFlags & CPF_EditorOnly) && !FPlatformProperties::HasEditorOnlyData() && !GForceLoadEditorOnly)
 					{
 					}
 					// check for valid array index

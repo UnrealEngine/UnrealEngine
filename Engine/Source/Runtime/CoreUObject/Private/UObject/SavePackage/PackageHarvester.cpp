@@ -233,6 +233,7 @@ FPackageHarvester::FExportScope::FExportScope(FPackageHarvester& InHarvester, co
 	: Harvester(InHarvester)
 	, PreviousExportHarvestingRealms(InHarvester.CurrentExportHarvestingRealms)
 	, bPreviousFilterEditorOnly(InHarvester.IsFilterEditorOnly())
+	, bPreviousSavingOptionalObject(InHarvester.IsSavingOptionalObject())
 {
 	check(!Harvester.HasAnyExportHarvestingRealms());
 	Harvester.CurrentExportDependencies = { InToProcess.Export, InToProcess.CellExport };
@@ -248,6 +249,16 @@ FPackageHarvester::FExportScope::FExportScope(FPackageHarvester& InHarvester, co
 		{
 			Harvester.SetFilterEditorOnly(false);
 		}
+
+		// when serializing for the harvester, and it's in the optional realm, mark the archive
+		// so serialize functions have the context
+		Harvester.SetSavingOptionalObject(true);
+
+		// We cannot serialize for the optional realm at the same time as we serialize for other realms because native
+		// serialize functions can change their behavior based on Ar.IsSavingOptionalObject, and the non-optional package 
+		// could pull in extra imports or FNames that client builds don't want. Currently we guarantee that the
+		// optional realm is serialized alone in FPackageHarvester::TryHarvestExport.
+		checkf(Harvester.CurrentExportHarvestingRealms.Num() == 1, TEXT("Expecting only 1 realm when it's optional - if this trips, we will have to manage marking 'AllowedInOptional' object/fname properties to not bloat things"));
 	}
 }
 
@@ -256,6 +267,7 @@ FPackageHarvester::FExportScope::~FExportScope()
 	Harvester.AppendCurrentExportDependencies();
 	Harvester.CurrentExportHarvestingRealms = PreviousExportHarvestingRealms;
 	Harvester.SetFilterEditorOnly(bPreviousFilterEditorOnly);
+	Harvester.SetSavingOptionalObject(bPreviousSavingOptionalObject);
 }
 
 FPackageHarvester::FIgnoreDependenciesScope::FIgnoreDependenciesScope(FPackageHarvester& InHarvester)

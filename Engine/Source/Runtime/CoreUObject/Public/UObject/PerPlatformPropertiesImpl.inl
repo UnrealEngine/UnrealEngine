@@ -22,7 +22,8 @@ FArchive& operator<<(FArchive& Ar, TPerPlatformProperty<StructType, ValueType, B
 {
 	bool bCooked = false;
 #if WITH_EDITOR
-	if (Ar.IsCooking())
+	// we don't want to lose this EditorOnly property when saving an Optional object (which normally would be stripped out when cooking)
+	if (Ar.IsCooking() && !Ar.IsSavingOptionalObject())
 	{
 		bCooked = true;
 		Ar << bCooked;

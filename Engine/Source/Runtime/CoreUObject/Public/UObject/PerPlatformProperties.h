@@ -213,7 +213,7 @@ struct FPerPlatformInt
 	int32 Default;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = PerPlatform)
+	UPROPERTY(EditAnywhere, Category = PerPlatform, meta = (AllowedInOptional))
 	TMap<FName, int32> PerPlatform;
 #endif
 
@@ -306,7 +306,7 @@ struct FPerPlatformFloat
 	float Default;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = PerPlatform)
+	UPROPERTY(EditAnywhere, Category = PerPlatform, meta = (AllowedInOptional))
 	TMap<FName, float> PerPlatform;
 #endif
 
@@ -386,7 +386,7 @@ struct FPerPlatformBool
 	bool Default;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = PerPlatform)
+	UPROPERTY(EditAnywhere, Category = PerPlatform, meta = (AllowedInOptional))
 	TMap<FName, bool> PerPlatform;
 #endif
 
@@ -427,7 +427,7 @@ struct FPerPlatformFrameRate
 	FFrameRate Default;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = PerPlatform)
+	UPROPERTY(EditAnywhere, Category = PerPlatform, meta = (AllowedInOptional))
 	TMap<FName, FFrameRate> PerPlatform;
 #endif
 

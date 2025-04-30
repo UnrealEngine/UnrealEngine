@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 
 namespace EpicGames.UHT.Types
@@ -81,9 +82,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		///<inheritdoc/>
-		public override bool ContainsEditorOnlyProperties()
+		public override bool IsAllowedInOptionalClass([NotNullWhen(false)] out string? propPath)
 		{
-			return ValueProperty.ContainsEditorOnlyProperties();
+			return ValueProperty.IsAllowedInOptionalClass(out propPath);
 		}
 	}
 }

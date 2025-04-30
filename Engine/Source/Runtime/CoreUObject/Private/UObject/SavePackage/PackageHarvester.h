@@ -127,6 +127,7 @@ private:
 		FPackageHarvester& Harvester;
 		FExportingRealmsArray PreviousExportHarvestingRealms;
 		bool bPreviousFilterEditorOnly;
+		bool bPreviousSavingOptionalObject;
 	};
 
 	/** Mark that dependencies should be ignored when harvesting further imports/exports in this scope. */

@@ -230,19 +230,31 @@ namespace EpicGames.UHT.Types
 		}
 
 		///<inheritdoc/>
-		public override bool ContainsEditorOnlyProperties()
+		public override bool IsAllowedInOptionalClass([NotNullWhen(false)] out string? propPath)
 		{
 			foreach (UhtType child in ScriptStruct.Children)
 			{
 				if (child is UhtProperty property)
 				{
-					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly) || property.ContainsEditorOnlyProperties())
+					// if EditorOnly, and not allowed, don't bother going into the children, but if we are allowed,
+					// we still need to go in because a child property may be disallowed, and when saving out, we
+					// don't propagate the ALlowedInOptional flag down to children during serialization
+					bool bPropertyHasAllowed = property.MetaData.ContainsKey("AllowedInOptional") || property.Deprecated;
+					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly) && !bPropertyHasAllowed)
 					{
-						return true;
+						propPath = SourceName + " / " + property.SourceName;
+						return false;
+					}
+					string? innerPropPath;
+					if (!property.IsAllowedInOptionalClass(out innerPropPath))
+					{
+						propPath = SourceName + " / " + innerPropPath;
+						return false;
 					}
 				}
 			}
-			return false;
+			propPath = null;
+			return true;
 		}
 
 		/// <summary>

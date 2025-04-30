@@ -2014,12 +2014,11 @@ namespace EpicGames.UHT.Types
 					{
 						if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.EditorOnly))
 						{
-							property.LogError("Cannot specify an editor only property inside an optional class.");
+							property.LogError("Cannot specify an editor only property inside an optional class (adding \"AllowedInOptional\" metadata will not remove this error, as this is a design issue).");
 						}
-						else if (property.ContainsEditorOnlyProperties())
+						else if (!property.IsAllowedInOptionalClass(out string? propPath))
 						{
-							// TODO: this should technically be an error, but some code already relies on this at this time and should hence 
-							property.LogInfo("Do not specify struct property containing editor only properties inside an optional class.");
+							property.LogError($"Do not specify struct property ({propPath}) containing editor only properties inside an optional class. If it's needed, add \"AllowedInOptional\" metadata to the property.");
 						}
 					}
 

@@ -3459,6 +3459,10 @@ ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContext, ESaveRealm Har
 		SlowTask.EnterProgressFrame();
 		FLinkerSave& Linker = *SaveContext.GetLinker();
 
+		// mark the linker archive as currently serializing Optional data
+		bool bOriginalSavingOptionalObject = Linker.IsSavingOptionalObject();
+		Linker.SetSavingOptionalObject(HarvestingContextToSave == ESaveRealm::Optional);
+
 		if (Linker.IsCooking())
 		{
 			// Write the exports into a separate archive
@@ -3512,6 +3516,8 @@ ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContext, ESaveRealm Har
 		{
 			return SaveContext.Result;
 		}
+
+		Linker.SetSavingOptionalObject(bOriginalSavingOptionalObject);
 	}
 
 	const int64 EndOfExportsOffset = SaveContext.GetLinker()->Tell();

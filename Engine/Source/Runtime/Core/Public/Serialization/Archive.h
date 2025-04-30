@@ -591,6 +591,30 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
+	 * Indicates when the archive is serializing an Optional object. Will only return true
+	 * when Ar.IsSaving() is also true
+	 * @see EClassFlags::CLASS_Optional
+	 *
+	 * @return true if currently saving optional data
+	 */
+	bool IsSavingOptionalObject () const
+	{
+		return ArIsSavingOptionalObject;
+	}
+
+	/**
+	 * Set whether or not this archive is current serializing an Optional object
+	 * @see EClassFlags::CLASS_Optional
+	 *
+	 * @param InFilterEditorOnly Whether to filter editor-only content.
+	 */
+	virtual void SetSavingOptionalObject(bool InSavingOptionalObject)
+	{
+		check(IsSaving());
+		ArIsSavingOptionalObject = InSavingOptionalObject;
+	}
+
+	/**
 	 * Indicates whether this archive is saving or loading game state
 	 *
 	 * @note This is intended for game-specific archives and is not true for any of the build in save methods
@@ -901,6 +925,9 @@ public:
 
 	/** Whether editor only properties are being filtered from the archive (or has been filtered). */
 	uint8 ArIsFilterEditorOnly : 1;
+
+	/** Whether we are currently serializing optional data */
+	uint8 ArIsSavingOptionalObject : 1;
 
 	/** Whether this archive is saving/loading game state */
 	uint8 ArIsSaveGame : 1;
@@ -2001,6 +2028,8 @@ public:
 	using FArchiveState::SetDebugSerializationFlags;
 	using FArchiveState::IsFilterEditorOnly;
 	using FArchiveState::SetFilterEditorOnly;
+	using FArchiveState::IsSavingOptionalObject;
+	using FArchiveState::SetSavingOptionalObject;
 	using FArchiveState::IsSaveGame;
 	using FArchiveState::IsNetArchive;
 	using FArchiveState::IsCooking;
@@ -2180,6 +2209,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	using FArchiveState::ArIsCountingMemory;
 	using FArchiveState::ArShouldSkipBulkData;
 	using FArchiveState::ArIsFilterEditorOnly;
+	using FArchiveState::ArIsSavingOptionalObject;
 	using FArchiveState::ArIsSaveGame;
 	using FArchiveState::ArIsNetArchive;
 	using FArchiveState::ArUseCustomPropertyList;

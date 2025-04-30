@@ -1150,7 +1150,19 @@ bool FProperty::ShouldSerializeValue(FArchive& Ar) const
 	// Skip editor-only properties when the archive is rejecting them
 	if (IsEditorOnlyProperty() && Ar.IsFilterEditorOnly())
 	{
-		return false;
+#if WITH_METADATA
+		// we can't tell if we are loading an optional object at this point, so we allow any AllowedInOptional properties while loading
+		// and then the later code can 
+		bool bLoadingWithEditorData = FPlatformProperties::HasEditorOnlyData() && Ar.IsLoading();
+		bool bAllowed = (bLoadingWithEditorData || Ar.IsSavingOptionalObject()) && HasMetaData("AllowedInOptional");
+		if (bAllowed)
+		{
+			UE_LOG(LogInit, Display, TEXT("allowing serialize of EO property, even when filtering EO data in an Optional object - %s"), *GetFullName());
+		}
+#else
+		bool bAllowed = false;
+#endif
+		return bAllowed;
 	}
 
 	// Otherwise serialize!

@@ -2087,13 +2087,19 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Test to see if the property contains any editor only properties.  This does not 
-		/// test to see if the property itself is editor only.  This is implemented for struct properties.
+		/// Test to see if this property (and it's fields for a struct) are allowed in Optional classes. Due to how
+		/// we choose to save the properties when saving (while filtering editor-only), just marking a struct property
+		/// as allowed in optional (with AllowedInOptional metadata) won't force all nested properties to be serialized,
+		/// so the whole hierarchy of properties must be non-EditorOnly or be marked with AllowedInOptional. So, this
+		/// function checks itself and all children properties, looking for any EditorOnly properties without AllowedInOptional
+		/// Additionally, if any bad property is found, it will return a string describing the path to the property
 		/// </summary>
-		/// <returns></returns>
-		public virtual bool ContainsEditorOnlyProperties()
+		/// <param name="propPath">A displayable string to show the path to the property that is editor only</param>
+		/// <returns>True if his and child properties are allowed in Optional classes</returns>
+		public virtual bool IsAllowedInOptionalClass([NotNullWhen(false)] out string? propPath)
 		{
-			return false;
+			propPath = null;
+			return true;
 		}
 		#endregion
 
