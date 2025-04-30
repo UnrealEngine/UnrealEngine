@@ -27,6 +27,7 @@ Texture2D<float4> TracingVolumetricDepthTexture;
 uint4 TracingVolumetricTextureValidCoordRect;
 float4 TracingVolumetricTextureValidUvRect;
 float MinimumDistanceKmToEnableReprojection;
+float MinimumDistanceKmToDisableDisoclusion;
 float2 TracingVolumetricTextureUVScale;
 
 struct FDepthData
@@ -308,53 +309,59 @@ void ReconstructVolumetricRenderTargetPS(
 
 		#if PERMUTATION_CLOUD_MIN_AND_MAX_DEPTH
 			
-			const bool bLowScreenVelocity = length(ScreenVelocity) < 0.001;
+			// Do not apply disoclusion if all the traced and reprojected cloud depth are larger. In this case, cloud information will be like a layer blended on top without upsampling.
+			// Otherwise we might be hitting an edge/disoclusion and we will need upsampling.
+			const bool bApplyDisoclusion = any(NewDepthData.MinMaxViewDepthKm < MinimumDistanceKmToDisableDisoclusion) || any(HistoryDepthData.MinMaxViewDepthKm < MinimumDistanceKmToDisableDisoclusion)
+										|| NewDepthData.SceneDepthFromViewKm < MinimumDistanceKmToDisableDisoclusion || HistoryDepthData.SceneDepthFromViewKm < MinimumDistanceKmToDisableDisoclusion;
+			if (bApplyDisoclusion)
+			{
+				const float ThresholdToNewSampleKm = 2.0; // Arbitrary
 
-			const float ThresholdToNewSampleKm = 2.0; // Arbitrary
-
-			if (abs(NewDepthData.MinMaxViewDepthKm.x - NewDepthData.MinMaxViewDepthKm.y) > ThresholdToNewSampleKm 
-				&& (abs(NewDepthData.MinMaxViewDepthKm.x - NewDepthData.SceneDepthFromViewKm) < abs(NewDepthData.MinMaxViewDepthKm.y - NewDepthData.SceneDepthFromViewKm)) )
-			{
-				// If there is a huge delta of depth for a pixel, use the new sample but only if we are on the closest depth part.
-				// This helps a lot removing cloud over trees and small details
-				bUseNewSample = true;
+				if (abs(NewDepthData.MinMaxViewDepthKm.x - NewDepthData.MinMaxViewDepthKm.y) > ThresholdToNewSampleKm
+					&& (abs(NewDepthData.MinMaxViewDepthKm.x - NewDepthData.SceneDepthFromViewKm) < abs(NewDepthData.MinMaxViewDepthKm.y - NewDepthData.SceneDepthFromViewKm)))
+				{
+					// If there is a huge delta of depth for a pixel, use the new sample but only if we are on the closest depth part.
+					// This helps a lot removing cloud over trees and small details
+					bUseNewSample = true;
+				}
+				else
+					if (HistoryDepthData.SceneDepthFromViewKm < (NewDepthData.SceneDepthFromViewKm - ThresholdToNewSampleKm))
+					{
+						// History is closer than the near cloud tracing this frame. This means an object had move and an new disocluded area is discovered.
+						// So we simply use the new data from this frame according to the new depth
+						bUseNewSample = true;
+					}
+				else
+					if (HistoryDepthData.SceneDepthFromViewKm > (NewDepthData.SceneDepthFromViewKm + ThresholdToNewSampleKm))
+					{
+						// An area that just go covered (history is invalid because occluded)
+						bUseNewSample = true;
+					}
+			//	else
+			//		if (NewDepthData.SceneDepthFromViewKm > 1.5)
+			//	{
+			//		if (bUseNewSample || !bValidPreviousUVs)
+			//		{
+			//			RGBA		= SafeLoadTracingVolumetricTexture(int2(SVPos.xy) / DownSampleFactor);
+			//			RGBA2		= SafeLoadSecondaryTracingVolumetricTexture(int2(SVPos.xy) / DownSampleFactor);
+			//			DepthData	= SafeLoadTracingVolumetricDepthTexture(int2(SVPos.xy) / DownSampleFactor);
+			//		}
+			//		else
+			//		{
+			//			RGBA		= SafeSamplePreviousFrameVolumetricTexture(PrevScreenUVs);
+			//			RGBA2		= SafeSamplePreviousFrameVolumetricSecondaryTexture(PrevScreenUVs);
+			//			DepthData	= SafeSamplePreviousFrameVolumetricDepthTexture(PrevScreenUVs);
+			//		}
+			//		OutputRt0 = RGBA;// *float4(1, 0, 0, 1);
+			//		OutputRt1 = RGBA2;// *float4(1, 0, 0, 1);
+			//		OutputRt2 = float4(
+			//			DepthData.CloudFrontDepthFromViewKm, 
+			//			DepthData.SceneDepthFromViewKm, 
+			//			DepthData.MinMaxViewDepthKm);
+			//		return;	
+			//	}
 			}
-			else 
-				if (HistoryDepthData.SceneDepthFromViewKm < (NewDepthData.SceneDepthFromViewKm - ThresholdToNewSampleKm))
-			{
-				// History is closer than the near cloud tracing this frame. This means an object had move and an new disocluded area is discovered.
-				// So we simply use the new data from this frame according to the new depth
-				bUseNewSample = true;
-			}
-			else 
-				if (HistoryDepthData.SceneDepthFromViewKm > (NewDepthData.SceneDepthFromViewKm + ThresholdToNewSampleKm))
-			{
-				// An area that just go covered (history is invalid because occluded)
-				bUseNewSample = true;
-			}
-		//	else
-		//		if (NewDepthData.SceneDepthFromViewKm > 1.5)
-		//	{
-		//		if (bUseNewSample || !bValidPreviousUVs)
-		//		{
-		//			RGBA		= SafeLoadTracingVolumetricTexture(int2(SVPos.xy) / DownSampleFactor);
-		//			RGBA2		= SafeLoadSecondaryTracingVolumetricTexture(int2(SVPos.xy) / DownSampleFactor);
-		//			DepthData	= SafeLoadTracingVolumetricDepthTexture(int2(SVPos.xy) / DownSampleFactor);
-		//		}
-		//		else
-		//		{
-		//			RGBA		= SafeSamplePreviousFrameVolumetricTexture(PrevScreenUVs);
-		//			RGBA2		= SafeSamplePreviousFrameVolumetricSecondaryTexture(PrevScreenUVs);
-		//			DepthData	= SafeSamplePreviousFrameVolumetricDepthTexture(PrevScreenUVs);
-		//		}
-		//		OutputRt0 = RGBA;// *float4(1, 0, 0, 1);
-		//		OutputRt1 = RGBA2;// *float4(1, 0, 0, 1);
-		//		OutputRt2 = float4(
-		//			DepthData.CloudFrontDepthFromViewKm, 
-		//			DepthData.SceneDepthFromViewKm, 
-		//			DepthData.MinMaxViewDepthKm);
-		//		return;	
-		//	}
+			
 
 			if (bUseNewSample)
 			{
@@ -386,6 +393,12 @@ void ReconstructVolumetricRenderTargetPS(
 				RGBA2 = SafeSampleSecondaryTracingVolumetricTexture(ScreenUV);
 				DepthData = SafeSampleTracingVolumetricDepthTexture(ScreenUV);
 			}
+
+			//if (bApplyDisoclusion)
+			//{
+			//	RGBA *= float4(1, 1, 0, 1);
+			//	RGBA2 *= float4(1, 1, 0, 1);
+			//}
 
 		#else // PERMUTATION_CLOUD_MIN_AND_MAX_DEPTH
 
@@ -632,6 +645,7 @@ float4 SafeSampleVolumetricDepthTexture(float2 UV)
 
 float4 VolumetricTextureSizeAndInvSize;
 float UvOffsetSampleAcceptanceWeight;
+float MinimumDistanceKmToDisableDisoclusion;
 float2 FullResolutionToVolumetricBufferResolutionScale;
 
 float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 SVPos, float DepthKilometer, float4 CloudRGBT)
@@ -1281,11 +1295,15 @@ void ComposeVolumetricRTOverScenePS(
 			//const bool bAllCloudToBilinear = all(float4(VolumeFrontDepth0.x, VolumeFrontDepth1.x, VolumeFrontDepth2.x, VolumeFrontDepth3.x) > 3)
 			//	&& all(float4(VolumeFrontDepth0.x, VolumeFrontDepth1.x, VolumeFrontDepth2.x, VolumeFrontDepth3.x) < float4(VolumeFrontDepth0.z, VolumeFrontDepth1.z, VolumeFrontDepth2.z, VolumeFrontDepth3.z));
 
-			const bool bAllCloudToBilinear = all(float4(VolumeFrontDepth0.x, VolumeFrontDepth1.x, VolumeFrontDepth2.x, VolumeFrontDepth3.x) <= float4(VolumeFrontDepth0.z, VolumeFrontDepth1.z, VolumeFrontDepth2.z, VolumeFrontDepth3.z));
+			const bool bAllCloudToBilinear = 
+				// All cloud samples are in front of the depth buffer
+					all(float4(VolumeFrontDepth0.x, VolumeFrontDepth1.x, VolumeFrontDepth2.x, VolumeFrontDepth3.x) <= float4(VolumeFrontDepth0.z, VolumeFrontDepth1.z, VolumeFrontDepth2.z, VolumeFrontDepth3.z))
+				// All depth values are further than thte distance at which we disable upsampling.
+				 || (all(VolumeFrontDepth0.yzw >= MinimumDistanceKmToDisableDisoclusion) && all(VolumeFrontDepth1.yzw >= MinimumDistanceKmToDisableDisoclusion) && all(VolumeFrontDepth2.yzw >= MinimumDistanceKmToDisableDisoclusion) && all(VolumeFrontDepth3.yzw >= MinimumDistanceKmToDisableDisoclusion));
 
 			if ((all(float2(MinDepth, MaxDepth) > DistanceThresholdToBilinear) && MinMaxDepthRange < DepthDifferenceToBilinear) || bAllCloudToBilinear)
 			{
-				// Bilateral upsampling for a soft look.
+				// Bilinear upsampling for a soft look.
 				float2 SampleUVs = (float2(VolumeCoord0) + 0.25 + (float2(OffsetX, OffsetY) * 0.5 + 0.5) * 0.5) * VolumetricTextureSizeAndInvSize.zw;
 				DataAcc = SafeSampleVolumetricTexture(SampleUVs);
 
@@ -1322,7 +1340,7 @@ void ComposeVolumetricRTOverScenePS(
 		}
 		else
 		{
-			// Bilateral upsampling for a soft look.
+			// Bilinear upsampling for a soft look.
 			ValidSampleCount = 1.0;
 			float2 SampleUVs = (float2(VolumeCoord0) + 0.25 + (float2(OffsetX, OffsetY) * 0.5 + 0.5) * 0.5) * VolumetricTextureSizeAndInvSize.zw;
 			DataAcc = SafeSampleVolumetricTexture(SampleUVs);
