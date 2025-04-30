@@ -125,7 +125,7 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
 	UPrimitiveComponent* UpdatedPrimitive = Params.MovingComps.UpdatedPrimitive.Get();
 	const FProposedMove& ProposedMove = Params.ProposedMove;
-	FVector UpDirection = MoverComp->GetUpDirection();
+	const FVector UpDirection = MoverComp->GetUpDirection();
 
 	if (!UpdatedComponent || !UpdatedPrimitive)
 	{
@@ -161,8 +161,11 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 		bIsOrientationChanging = true;
 	}
 	
-	const FQuat TargetOrientQuat = TargetOrient.Quaternion();
-
+	FQuat TargetOrientQuat = TargetOrient.Quaternion();
+	if (CommonLegacySettings->bShouldRemainVertical)
+	{
+		TargetOrientQuat = FRotationMatrix::MakeFromZX(UpDirection, TargetOrientQuat.GetForwardVector()).ToQuat();
+	}
 	
 	FVector StartingLocation = NavMoverComponent->GetFeetLocation();
 	FVector AdjustedDest = StartingLocation + OrigMoveDelta;

@@ -204,7 +204,12 @@ void UFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 	FVector MoveDelta = ProposedMove.LinearVelocity * DeltaSeconds;
 
 	FHitResult Hit(1.f);
-	const FQuat TargetOrientQuat = TargetOrient.Quaternion();
+	FQuat TargetOrientQuat = TargetOrient.Quaternion();
+
+	if (CommonLegacySettings->bShouldRemainVertical)
+	{
+		TargetOrientQuat = FRotationMatrix::MakeFromZX(UpDirection, TargetOrientQuat.GetForwardVector()).ToQuat();
+	}
 
 	UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, MoveDelta, TargetOrientQuat, true, Hit, ETeleportType::None, MoveRecord);
 

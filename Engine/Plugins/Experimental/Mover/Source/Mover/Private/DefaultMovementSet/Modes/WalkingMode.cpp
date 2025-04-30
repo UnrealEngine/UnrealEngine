@@ -161,7 +161,12 @@ void UWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Pa
 		bIsOrientationChanging = (TargetOrient != StartingOrient);
 	}
 
-	const FQuat TargetOrientQuat = TargetOrient.Quaternion();
+	FQuat TargetOrientQuat = TargetOrient.Quaternion();
+	if (CommonLegacySettings->bShouldRemainVertical)
+	{
+		TargetOrientQuat = FRotationMatrix::MakeFromZX(UpDirection, TargetOrientQuat.GetForwardVector()).ToQuat();
+	}
+
 	FHitResult MoveHitResult(1.f);
 	
 	FVector CurMoveDelta = OrigMoveDelta;

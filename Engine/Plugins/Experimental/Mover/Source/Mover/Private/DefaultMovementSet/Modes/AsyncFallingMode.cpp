@@ -196,7 +196,11 @@ void UAsyncFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 	const FVector TargetLocation = StartLocation + (ProposedMove.LinearVelocity * DeltaSeconds);
 
 	const FQuat StartRotation = StartingOrient.Quaternion();
-	const FQuat TargetRotation = TargetOrient.Quaternion();
+	FQuat TargetRotation = TargetOrient.Quaternion();
+	if (CommonLegacySettings->bShouldRemainVertical)
+	{
+		TargetRotation = FRotationMatrix::MakeFromZX(MoverComponent->GetUpDirection(), TargetRotation.GetForwardVector()).ToQuat();
+	}
 
 
 	FHitResult SweepHit(1.f);

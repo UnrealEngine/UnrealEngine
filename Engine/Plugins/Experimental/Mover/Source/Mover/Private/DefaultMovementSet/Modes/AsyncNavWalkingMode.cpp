@@ -168,8 +168,12 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 	const FVector StartLocation = StartingSyncState->GetLocation_WorldSpace();
 
 	const FQuat StartRotation = StartingOrient.Quaternion();
-	const FQuat TargetRotation = TargetOrient.Quaternion();
 
+	FQuat TargetRotation = TargetOrient.Quaternion();
+	if (CommonLegacySettings->bShouldRemainVertical)
+	{
+		TargetRotation = FRotationMatrix::MakeFromZX(UpDirection, TargetRotation.GetForwardVector()).ToQuat();
+	}
 
 	FVector LocationInProgress = StartLocation;
 	FQuat RotationInProgress = StartRotation;
