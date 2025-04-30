@@ -125,6 +125,11 @@ void USelfUnionMeshesTool::ConvertInputsAndSetPreviewMaterials(bool bSetPreviewM
 		{
 			ComponentMesh.ReverseOrientation(false);
 		}
+
+		// ensure all UV layers are transferred
+		const int NumUVLayers = FMath::Max(CombinedSourceMeshes->Attributes()->NumUVLayers(), ComponentMesh.Attributes()->NumUVLayers());
+		CombinedSourceMeshes->Attributes()->SetNumUVLayers(NumUVLayers);
+		
 		FMeshIndexMappings IndexMaps;
 		AppendEditor.AppendMesh(&ComponentMesh, IndexMaps,
 			[WorldTransform, this](int VID, const FVector3d& Pos)
