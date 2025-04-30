@@ -672,7 +672,7 @@ bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 		FileWriter,
 		VideoTrackId,
 		Encoder,
-		CurrentVideoTime);
+		SampleTimingInfo.timeStamp);
 #else
 	// Add the sample to the Video Track
 	PRStatus Status = ProResFileWriterAddSampleBufferToTrack(
