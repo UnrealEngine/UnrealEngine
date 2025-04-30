@@ -497,7 +497,10 @@ void SMetaHumanMediaSourceWidgetImpl::PopulateDevices()
 	for (const FAssetData& MediaBundle : MediaBundles)
 	{
 		UObject* Bundle = MediaBundle.GetAsset();
-		VideoDeviceItems.Add(MakeShared<TPair<FString, FString>>(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName()));
+		if (Bundle)
+		{
+			VideoDeviceItems.Add(MakeShared<TPair<FString, FString>>(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName()));
+		}
 	}
 
 	VideoDeviceCombo->RefreshOptions();
@@ -515,7 +518,10 @@ void SMetaHumanMediaSourceWidgetImpl::PopulateDevices()
 	for (const FAssetData& MediaBundle : MediaBundles)
 	{
 		UObject* Bundle = MediaBundle.GetAsset();
-		AudioDeviceItems.Add(MakeShared<TPair<FString, FString>>(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName()));
+		if (Bundle)
+		{
+			AudioDeviceItems.Add(MakeShared<TPair<FString, FString>>(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName()));
+		}
 	}
 
 	AudioDeviceCombo->RefreshOptions();
