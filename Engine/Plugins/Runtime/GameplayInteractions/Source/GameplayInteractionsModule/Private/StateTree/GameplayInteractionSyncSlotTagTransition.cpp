@@ -2,6 +2,7 @@
 
 #include "GameplayInteractionSyncSlotTagTransition.h"
 #include "StateTreeExecutionContext.h"
+#include "StateTreeAsyncExecutionContext.h"
 #include "SmartObjectSubsystem.h"
 #include "StateTreeLinker.h"
 #include "VisualLogger/VisualLogger.h"
