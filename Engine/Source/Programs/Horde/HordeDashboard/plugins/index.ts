@@ -18,7 +18,10 @@ export type Mount = {
 export type HordePlugin = {
    id: string;
    routes: RouteObject[];
+   // single plugin mount point
    mount?: Mount;
+   // multiple plugin mount points
+   mounts?: Mount[];
    enabled?: boolean;
 }
 

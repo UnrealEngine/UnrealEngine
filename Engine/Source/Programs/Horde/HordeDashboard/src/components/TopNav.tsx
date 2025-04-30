@@ -441,14 +441,29 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
       let serviceItems: IContextualMenuItem[] = [];
 
       // get the plugins which mount into the tools bar
-      const plugins = getHordePlugins().filter(p => p.mount?.type === MountType.TopNav);
+      const plugins = getHordePlugins().filter(p => p.mount?.type === MountType.TopNav || p.mounts?.find(m => m.type === MountType.TopNav));
 
+      // Add plugin topnav mount points
       plugins.forEach(p => {
-         serviceItems.push({
-            key: `admin_plugin_${p.mount!.text}`,
-            text: p.mount!.text,
-            link: p.mount!.route
-         });   
+         if (p.mount) {
+            serviceItems.push({
+               key: `admin_plugin_${p.mount!.text}`,
+               text: p.mount!.text,
+               link: p.mount!.route
+            });      
+         }
+
+         p.mounts?.forEach( m => {
+            if (m.type !== MountType.TopNav) {
+               return;
+            }
+
+            serviceItems.push({
+               key: `admin_plugin_${m.text}`,
+               text: m.text,
+               link: m.route
+            });      
+         })
       })
 
       if (features?.showTests !== false) {
