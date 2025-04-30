@@ -146,6 +146,56 @@ FText FNiagaraSimCacheViewModel::GetComponentText(const FName ComponentName, con
 	return LOCTEXT("Error", "Error");
 }
 
+bool FNiagaraSimCacheViewModel::CompareComponent(int32 ComponentIndex, int32 LhsInstance, int32 RhsInstance, bool bAscending) const
+{
+	bool bResult = bAscending ? LhsInstance < RhsInstance : LhsInstance > RhsInstance;
+
+	TConstArrayView<FNiagaraSimCacheViewModel::FComponentInfo> ComponentInfos = GetSelectedComponentInfos();
+	if (ComponentInfos.IsValidIndex(ComponentIndex) && LhsInstance >= 0 && LhsInstance < NumInstances && RhsInstance >= 0 && RhsInstance < NumInstances)
+	{
+		const FComponentInfo* ComponentInfo = &ComponentInfos[ComponentIndex];
+		if (ComponentInfo->bIsFloat)
+		{
+			const float LhsValue = FloatComponents[(ComponentInfo->ComponentOffset * NumInstances) + LhsInstance];
+			const float RhsValue = FloatComponents[(ComponentInfo->ComponentOffset * NumInstances) + RhsInstance];
+			if ( LhsValue != RhsValue )
+			{
+				bResult = bAscending ? LhsValue < RhsValue : LhsValue > RhsValue;
+			}
+		}
+		else if (ComponentInfo->bIsHalf)
+		{
+			const float LhsValue = HalfComponents[(ComponentInfo->ComponentOffset * NumInstances) + LhsInstance].GetFloat();
+			const float RhsValue = HalfComponents[(ComponentInfo->ComponentOffset * NumInstances) + RhsInstance].GetFloat();
+			if (LhsValue != RhsValue)
+			{
+				bResult = bAscending ? LhsValue < RhsValue : LhsValue > RhsValue;
+			}
+		}
+		else if (ComponentInfo->bIsInt32)
+		{
+			const int32 LhsValue = Int32Components[(ComponentInfo->ComponentOffset * NumInstances) + LhsInstance];
+			const int32 RhsValue = Int32Components[(ComponentInfo->ComponentOffset * NumInstances) + RhsInstance];
+			if (ComponentInfo->bShowAsBool)
+			{
+				const int32 bLhsValue = LhsValue != 0;
+				const int32 bRhsValue = RhsValue != 0;
+				if (bLhsValue != bRhsValue)
+				{
+					bResult = bAscending ? bLhsValue < bRhsValue : bLhsValue > bRhsValue;
+				}
+			}
+			else
+			{
+				if (LhsValue != RhsValue)
+				{
+					bResult = bAscending ? LhsValue < RhsValue : LhsValue > RhsValue;
+				}
+			}
+		}
+	}
+	return bResult;
+}
 
 int32 FNiagaraSimCacheViewModel::GetNumFrames() const
 {

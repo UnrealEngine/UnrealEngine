@@ -75,8 +75,7 @@ void SNiagaraSimCacheView::Construct(const FArguments& InArgs)
 
 	HeaderRowWidget = SNew(SHeaderRow);
 
-	UpdateColumns(true);
-	UpdateRows(false);
+	UpdateListView();
 
 	TSharedRef<SScrollBar> HorizontalScrollBar =
 		SNew(SScrollBar)
@@ -193,48 +192,6 @@ TSharedRef<ITableRow> SNiagaraSimCacheView::MakeRowWidget(const TSharedPtr<int32
 		.SimCacheViewModel(SimCacheViewModel);
 }
 
-void SNiagaraSimCacheView::GenerateColumns()
-{
-	//  Give columns a width to prevent them from being shrunk when filtering. 
-	constexpr float ManualWidth = 125.0f;
-	HeaderRowWidget->ClearColumns();
-
-	if(!SimCacheViewModel->IsCacheValid())
-	{
-		return;
-	}
-	
-	// Generate instance count column
-	HeaderRowWidget->AddColumn(
-		SHeaderRow::Column(NAME_Instance)
-		.DefaultLabel(FText::FromName(NAME_Instance))
-		.HAlignHeader(EHorizontalAlignment::HAlign_Center)
-		.VAlignHeader(EVerticalAlignment::VAlign_Fill)
-		.HAlignCell(EHorizontalAlignment::HAlign_Center)
-		.VAlignCell(EVerticalAlignment::VAlign_Fill)
-		.ManualWidth(ManualWidth)
-		.SortMode(EColumnSortMode::None)
-	);
-	
-	// Generate a column for each component
-	for (const FNiagaraSimCacheViewModel::FComponentInfo& ComponentInfo : SimCacheViewModel->GetSelectedComponentInfos())
-	{
-		HeaderRowWidget->AddColumn(
-			SHeaderRow::Column(ComponentInfo.Name)
-			.DefaultLabel(FText::FromName(ComponentInfo.Name))
-			.HAlignHeader(EHorizontalAlignment::HAlign_Center)
-			.VAlignHeader(EVerticalAlignment::VAlign_Fill)
-			.HAlignCell(EHorizontalAlignment::HAlign_Center)
-			.VAlignCell(EVerticalAlignment::VAlign_Fill)
-			.FillWidth(1.0f)
-			.ManualWidth(ManualWidth)
-			.ShouldGenerateWidget(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &SNiagaraSimCacheView::GetShouldGenerateWidget, ComponentInfo.Name)))
-			.SortMode(EColumnSortMode::None)
-		);
-	}
-
-}
-
 void SNiagaraSimCacheView::UpdateCustomDisplayWidget()
 {
 	for (TSharedPtr<SWidget> Widget : CustomDisplayWidgets)
@@ -319,51 +276,157 @@ void SNiagaraSimCacheView::UpdateCustomDisplayWidget()
 	);
 }
 
-void SNiagaraSimCacheView::UpdateColumns(const bool bReset)
+void SNiagaraSimCacheView::UpdateListView()
 {
-	if(bReset)
-	{
-		GenerateColumns();
-	}
-	
-	HeaderRowWidget->RefreshColumns();
-	
-}
+	GenerateColumns();
+	GenerateRows();
+	SortRows();
 
-void SNiagaraSimCacheView::UpdateRows(const bool bRefresh)
-{
-	RowItems.Reset(SimCacheViewModel->GetNumInstances());
-	for (int32 i = 0; i < SimCacheViewModel->GetNumInstances(); ++i)
-	{
-		RowItems.Emplace(MakeShared<int32>(i));
-	}
-
-	if (bRefresh && ListViewWidget)
+	if (ListViewWidget)
 	{
 		ListViewWidget->RequestListRefresh();
 	}
 }
 
+void SNiagaraSimCacheView::GenerateColumns()
+{
+	// Invalid early out
+	if (SimCacheViewModel->IsCacheValid() == false)
+	{
+		HeaderRowWidget->ClearColumns();
+		HeaderRowWidget->RefreshColumns();
+		return;
+	}
+
+	// Do we need to update our columns?
+	TConstArrayView<FNiagaraSimCacheViewModel::FComponentInfo> SelectedComponents = SimCacheViewModel->GetSelectedComponentInfos();
+	if (HeaderRowWidget->GetColumns().Num() == SelectedComponents.Num() + 1)
+	{
+		bool bNeedsRefresh = false;
+		for (int32 i = 0; i < SelectedComponents.Num(); ++i)
+		{
+			if (HeaderRowWidget->GetColumns()[i + 1].ColumnId != SelectedComponents[i].Name)
+			{
+				bNeedsRefresh = true;
+				break;
+			}
+		}
+
+		if (bNeedsRefresh == false)
+		{
+			return;
+		}
+	}
+
+	//  Give columns a width to prevent them from being shrunk when filtering. 
+	constexpr float ManualWidth = 125.0f;
+	HeaderRowWidget->ClearColumns();
+
+	if (SimCacheViewModel->IsCacheValid())
+	{
+		// Generate instance count column
+		HeaderRowWidget->AddColumn(
+			SHeaderRow::Column(NAME_Instance)
+			.DefaultLabel(FText::FromName(NAME_Instance))
+			.HAlignHeader(EHorizontalAlignment::HAlign_Center)
+			.VAlignHeader(EVerticalAlignment::VAlign_Fill)
+			.HAlignCell(EHorizontalAlignment::HAlign_Center)
+			.VAlignCell(EVerticalAlignment::VAlign_Fill)
+			.ManualWidth(ManualWidth)
+			.SortMode(this, &SNiagaraSimCacheView::GetColumnSortMode, NAME_Instance)
+			.OnSort(this, &SNiagaraSimCacheView::OnColumnNameSortModeChanged)
+		);
+
+		// Generate a column for each component
+		for (const FNiagaraSimCacheViewModel::FComponentInfo& ComponentInfo : SelectedComponents)
+		{
+			HeaderRowWidget->AddColumn(
+				SHeaderRow::Column(ComponentInfo.Name)
+				.DefaultLabel(FText::FromName(ComponentInfo.Name))
+				.HAlignHeader(EHorizontalAlignment::HAlign_Center)
+				.VAlignHeader(EVerticalAlignment::VAlign_Fill)
+				.HAlignCell(EHorizontalAlignment::HAlign_Center)
+				.VAlignCell(EVerticalAlignment::VAlign_Fill)
+				.FillWidth(1.0f)
+				.ManualWidth(ManualWidth)
+				.ShouldGenerateWidget(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &SNiagaraSimCacheView::GetShouldGenerateWidget, ComponentInfo.Name)))
+				.SortMode(this, &SNiagaraSimCacheView::GetColumnSortMode, ComponentInfo.Name)
+				.OnSort(this, &SNiagaraSimCacheView::OnColumnNameSortModeChanged)
+			);
+		}
+	}
+
+	HeaderRowWidget->RefreshColumns();
+}
+
+void SNiagaraSimCacheView::GenerateRows()
+{
+	if (SimCacheViewModel->IsCacheValid() == false )
+	{
+		RowItems.Empty();
+		return;
+	}
+	
+	RowItems.Reset(SimCacheViewModel->GetNumInstances());
+	for (int32 i = 0; i < SimCacheViewModel->GetNumInstances(); ++i)
+	{
+		RowItems.Emplace(MakeShared<int32>(i));
+	}
+}
+
+void SNiagaraSimCacheView::SortRows()
+{
+	if (RowItems.Num() == 0)
+	{
+		return;
+	}
+
+	// Is the column name valid?
+	const int32 ColumnIndex = SimCacheViewModel->GetSelectedComponentInfos().IndexOfByPredicate([ColumnName=SortColumnName](const FNiagaraSimCacheViewModel::FComponentInfo& ComponentInfo) { return ComponentInfo.Name == ColumnName; });
+	if (ColumnIndex == INDEX_NONE)
+	{
+		SortColumnName = NAME_Instance;
+	}
+
+	// Simple sort
+	if (SortColumnName == NAME_Instance)
+	{
+		if ( SortMode == EColumnSortMode::Ascending )
+		{
+			RowItems.Sort([](const TSharedPtr<int32>& Lhs, const TSharedPtr<int32>& Rhs) { return *Lhs <= *Rhs; });
+		}
+		else
+		{
+			RowItems.Sort([](const TSharedPtr<int32>& Lhs, const TSharedPtr<int32>& Rhs) { return *Lhs  > *Rhs; });
+		}
+	}
+	// Complex sort
+	else
+	{
+		const bool bAscending = SortMode == EColumnSortMode::Ascending;
+		RowItems.Sort(
+			[ViewModel=SimCacheViewModel.Get(), bAscending, ColumnIndex](const TSharedPtr<int32>& Lhs, const TSharedPtr<int32>& Rhs)
+			{
+				return ViewModel->CompareComponent(ColumnIndex, *Lhs, *Rhs, bAscending);
+			}
+		);
+	}
+}
+
 void SNiagaraSimCacheView::OnSimCacheChanged()
 {
-	UpdateRows(true);
-	UpdateColumns(true);
+	UpdateListView();
 	UpdateCustomDisplayWidget();
 }
 
 void SNiagaraSimCacheView::OnViewDataChanged(const bool bFullRefresh)
 {
-	UpdateRows(true);
-	if (bFullRefresh)
-	{
-		UpdateColumns(false);
-	}
+	UpdateListView();
 }
 
 void SNiagaraSimCacheView::OnBufferChanged()
 {
-	UpdateRows(true);
-	UpdateColumns(true);
+	UpdateListView();
 	UpdateCustomDisplayWidget();
 }
 
@@ -375,6 +438,23 @@ bool SNiagaraSimCacheView::GetShouldGenerateWidget(FName Name)
 	}
 
 	return SimCacheViewModel->IsComponentFiltered(Name);
+}
+
+EColumnSortMode::Type SNiagaraSimCacheView::GetColumnSortMode(FName ColumnName) const
+{
+	return ColumnName == SortColumnName ? SortMode : EColumnSortMode::None;
+}
+
+void SNiagaraSimCacheView::OnColumnNameSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode)
+{
+	SortMode		= InSortMode;
+	SortColumnName	= ColumnId;
+
+	SortRows();
+	if (ListViewWidget)
+	{
+		ListViewWidget->RequestListRefresh();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

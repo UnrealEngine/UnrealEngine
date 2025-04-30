@@ -85,6 +85,7 @@ private:
 
 public:
 	FText GetComponentText(FName ComponentName, int32 InstanceIndex) const;
+	bool CompareComponent(int32 ComponentIndex, int32 LhsInstance, int32 RhsInstance, bool bAscending) const;
 	bool IsCacheValid() const;
 	int32 GetNumEmitterLayouts() const;
 	FName GetEmitterLayoutName(int32 Index) const;

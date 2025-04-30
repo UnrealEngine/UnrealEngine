@@ -25,22 +25,24 @@ public:
 
 	TSharedRef<ITableRow> MakeRowWidget(const TSharedPtr<int32> RowIndexPtr, const TSharedRef<STableViewBase>& OwnerTable) const;
 
-	// Update existing or generate new columns and apply any filters.
-	// @param bReset Weather the columns need a full reset. If true this will destroy existing columns and rebuild new ones. 
-	void UpdateColumns(const bool bReset);
+private:
+	void UpdateListView();
+	void GenerateColumns();
+	void GenerateRows();
+	void SortRows();
 
-	void UpdateRows(const bool bRefresh);
-	
 	void OnSimCacheChanged();
 
 	void OnViewDataChanged(const bool bFullRefresh);
 	void OnBufferChanged();
 
-private:
 	bool GetShouldGenerateWidget(FName Name);
-	void GenerateColumns();
 	void UpdateCustomDisplayWidget();
 
+	EColumnSortMode::Type GetColumnSortMode(FName ColumnName) const;
+	void OnColumnNameSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
+
+private:
 	TArray<TSharedPtr<int32>>					RowItems;
 	TSharedPtr<FNiagaraSimCacheViewModel>		SimCacheViewModel;
 	
@@ -49,4 +51,7 @@ private:
 	TSharedPtr<SWidgetSwitcher>					SwitchWidget;
 	TArray<TSharedPtr<SWidget>>					CustomDisplayWidgets;
 	TSharedPtr<SScrollBar>						CustomDisplayScrollBar;
+
+	EColumnSortMode::Type						SortMode = EColumnSortMode::Ascending;
+	FName										SortColumnName;
 };
