@@ -25,7 +25,6 @@ void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatName
 			FText::Format(LOCTEXT("MissingSourceMesh", "Groom Binding {AssetName} does not have an associated source mesh."), Args),
 			GroomBindingAsset
 		});
-		return;
 	}
 
 	if (!GroomBindingAsset->GetTargetSkeletalMesh())
@@ -35,6 +34,11 @@ void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatName
 			FText::Format(LOCTEXT("MissingTargetMesh", "Groom Binding {AssetName} does not have an associated target mesh."), Args),
 			GroomBindingAsset
 		});
+	}
+
+	// Want to test for both source and target, but if we don't have a source we can't continue verification...
+	if (!SourceGroomingMesh)
+	{
 		return;
 	}
 
@@ -50,7 +54,7 @@ void VerifyGroomingMesh(const UGroomBindingAsset* GroomBindingAsset, FFormatName
 	// Temporarily cast away const as GetHairDescriptionGroups is not marked const
 	const FBoxSphereBounds& GroomBounds = FBoxSphereBounds(const_cast<UGroomAsset*>(GroomAsset)->GetHairDescriptionGroups().Bounds);
 
-	if (!FBoxSphereBounds::BoxesIntersect(SourceMeshBounds, GroomBounds))
+	if (!SourceMeshBounds.SphereRadius || !FBoxSphereBounds::BoxesIntersect(SourceMeshBounds, GroomBounds))
 	{
 		// 3004 Source grooming mesh not found - get extents of mesh and check they overlap with extents of groom
 		Report->AddError({
@@ -112,7 +116,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 
 	// 3008 Follicle verts not aligned with grooming mesh data
 	const FBox& StrandsBounds = GroomAsset->GetHairGroupsPlatformData()[GroupInfo.GroupIndex].Strands.GetBounds();
-	if (!GroomMeshBounds.Intersect(StrandsBounds))
+	if (GroomMeshBounds.IsValid && !GroomMeshBounds.Intersect(StrandsBounds))
 	{
 		Report->AddError({
 			FText::Format(LOCTEXT("StrandsNotAlignedToSourceMesh", "Group {GroupIndex} on UGroomAsset {AssetName} does not have strands aligned with the source mesh"), Args),
