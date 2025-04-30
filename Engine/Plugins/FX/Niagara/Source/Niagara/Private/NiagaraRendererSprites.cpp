@@ -656,14 +656,14 @@ FNiagaraSpriteUniformBufferRef FNiagaraRendererSprites::CreateViewUniformBuffer(
 		if (bAccurateMotionVectors)
 		{
 			PerViewUniformParameters.AccurateMotionVectors = true;
-			PerViewUniformParameters.PrevPositionDataOffset = VFVariables[ENiagaraSpriteVFLayout::PrevPosition].GetGPUOffset();
-			PerViewUniformParameters.PrevVelocityDataOffset = VFVariables[ENiagaraSpriteVFLayout::PrevVelocity].GetGPUOffset();
-			PerViewUniformParameters.PrevRotationDataOffset = VFVariables[ENiagaraSpriteVFLayout::PrevRotation].GetGPUOffset();
-			PerViewUniformParameters.PrevSizeDataOffset = VFVariables[ENiagaraSpriteVFLayout::PrevSize].GetGPUOffset();
-			PerViewUniformParameters.PrevFacingDataOffset = VFVariables[ENiagaraSpriteVFLayout::PrevFacing].GetGPUOffset();
-			PerViewUniformParameters.PrevAlignmentDataOffset = VFVariables[ENiagaraSpriteVFLayout::PrevAlignment].GetGPUOffset();
-			PerViewUniformParameters.PrevCameraOffsetDataOffset = VFVariables[ENiagaraSpriteVFLayout::PrevCameraOffset].GetGPUOffset();
-			PerViewUniformParameters.PrevPivotOffsetDataOffset = VFVariables[ENiagaraSpriteVFLayout::PrevPivotOffset].GetGPUOffset();
+			PerViewUniformParameters.PrevPositionDataOffset = SelectVFComponent(VFVariables, ENiagaraSpriteVFLayout::PrevPosition, ENiagaraSpriteVFLayout::Position);
+			PerViewUniformParameters.PrevVelocityDataOffset = SelectVFComponent(VFVariables, ENiagaraSpriteVFLayout::PrevVelocity, ENiagaraSpriteVFLayout::Velocity);
+			PerViewUniformParameters.PrevRotationDataOffset = SelectVFComponent(VFVariables, ENiagaraSpriteVFLayout::PrevRotation, ENiagaraSpriteVFLayout::Rotation);
+			PerViewUniformParameters.PrevSizeDataOffset = SelectVFComponent(VFVariables, ENiagaraSpriteVFLayout::PrevSize, ENiagaraSpriteVFLayout::Size);
+			PerViewUniformParameters.PrevFacingDataOffset = SelectVFComponent(VFVariables, ENiagaraSpriteVFLayout::PrevFacing, ENiagaraSpriteVFLayout::Facing);
+			PerViewUniformParameters.PrevAlignmentDataOffset = SelectVFComponent(VFVariables, ENiagaraSpriteVFLayout::PrevAlignment, ENiagaraSpriteVFLayout::Alignment);
+			PerViewUniformParameters.PrevCameraOffsetDataOffset = SelectVFComponent(VFVariables, ENiagaraSpriteVFLayout::PrevCameraOffset, ENiagaraSpriteVFLayout::CameraOffset);
+			PerViewUniformParameters.PrevPivotOffsetDataOffset = SelectVFComponent(VFVariables, ENiagaraSpriteVFLayout::PrevPivotOffset, ENiagaraSpriteVFLayout::PivotOffset);
 		}
 	}
 	else if (SourceMode == ENiagaraRendererSourceDataMode::Emitter) // Clear all these out because we will be using the defaults to specify them

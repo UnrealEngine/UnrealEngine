@@ -141,6 +141,12 @@ public:
 	static NIAGARA_API FRHIShaderResourceView* GetDummyUInt4Buffer();
 	static NIAGARA_API FRHIShaderResourceView* GetDummyHalfBuffer();
 
+	static inline int SelectVFComponent(const TConstArrayView<FNiagaraRendererVariableInfo>& Variables, int Variable, int Fallback)
+	{
+		const int GPUOffset = Variables[Variable].GetGPUOffset();
+		return GPUOffset == INDEX_NONE ? Variables[Fallback].GetGPUOffset() : GPUOffset;
+	}
+
 	FORCEINLINE ENiagaraSimTarget GetSimTarget() const { return SimTarget; }
 
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& UsedMaterials, bool bGetDebugMaterials) { UsedMaterials.Append(BaseMaterials_GT); }

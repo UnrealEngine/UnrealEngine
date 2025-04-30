@@ -170,6 +170,9 @@ void UNiagaraRibbonRendererProperties::PostLoad()
 	
 	PostLoadBindings(ENiagaraRendererSourceDataMode::Particles);
 
+	// Fix up these bindings from their loaded source bindings
+	SetPreviousBindings(FVersionedNiagaraEmitter());
+
 	if ( Material )
 	{
 		Material->ConditionalPostLoad();

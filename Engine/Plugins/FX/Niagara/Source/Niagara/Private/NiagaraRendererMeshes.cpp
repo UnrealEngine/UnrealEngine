@@ -893,11 +893,11 @@ FNiagaraMeshCommonParameters FNiagaraRendererMeshes::CreateCommonShaderParams(co
 		
 		if (bAccurateMotionVectors)
 		{
-			Params.PrevScaleDataOffset			= VFVariables[ENiagaraMeshVFLayout::PrevScale].GetGPUOffset();
-			Params.PrevRotationDataOffset 		= VFVariables[ENiagaraMeshVFLayout::PrevRotation].GetGPUOffset();
-			Params.PrevPositionDataOffset 		= VFVariables[ENiagaraMeshVFLayout::PrevPosition].GetGPUOffset();
-			Params.PrevVelocityDataOffset 		= VFVariables[ENiagaraMeshVFLayout::PrevVelocity].GetGPUOffset();
-			Params.PrevCameraOffsetDataOffset 	= VFVariables[ENiagaraMeshVFLayout::PrevCameraOffset].GetGPUOffset();
+			Params.PrevScaleDataOffset			= SelectVFComponent(VFVariables, ENiagaraMeshVFLayout::PrevScale, ENiagaraMeshVFLayout::Scale);
+			Params.PrevRotationDataOffset 		= SelectVFComponent(VFVariables, ENiagaraMeshVFLayout::PrevRotation, ENiagaraMeshVFLayout::Rotation);
+			Params.PrevPositionDataOffset 		= SelectVFComponent(VFVariables, ENiagaraMeshVFLayout::PrevPosition, ENiagaraMeshVFLayout::Position);
+			Params.PrevVelocityDataOffset 		= SelectVFComponent(VFVariables, ENiagaraMeshVFLayout::PrevVelocity, ENiagaraMeshVFLayout::Velocity);
+			Params.PrevCameraOffsetDataOffset 	= SelectVFComponent(VFVariables, ENiagaraMeshVFLayout::PrevCameraOffset, ENiagaraMeshVFLayout::CameraOffset);
 		}
 	}
 	else if (SourceMode == ENiagaraRendererSourceDataMode::Emitter) // Clear all these out because we will be using the defaults to specify them
