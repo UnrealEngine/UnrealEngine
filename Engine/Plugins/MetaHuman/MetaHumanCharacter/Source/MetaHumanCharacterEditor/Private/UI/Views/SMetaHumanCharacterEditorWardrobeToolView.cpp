@@ -576,44 +576,47 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush(TSh
 
 	if (AssetThumbnail && !AssetThumbnail->IsEmpty())
 	{
-		UTexture2D* Texture = UTexture2D::CreateTransient(
-			AssetThumbnail->GetImageWidth(),
-			AssetThumbnail->GetImageHeight(),
-			FImageCoreUtils::GetPixelFormatForRawImageFormat(AssetThumbnail->GetImage().Format),
-			NAME_None,
-			AssetThumbnail->GetUncompressedImageData());
-
-		if (Texture)
+		const TArray<uint8>& ImageData = AssetThumbnail->GetUncompressedImageData();
+		if (ImageData.Num())
 		{
-			Texture->UpdateResource();
-			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
+			UTexture2D* Texture = UTexture2D::CreateTransient(
+				AssetThumbnail->GetImageWidth(),
+				AssetThumbnail->GetImageHeight(),
+				FImageCoreUtils::GetPixelFormatForRawImageFormat(AssetThumbnail->GetImage().Format),
+				NAME_None,
+				ImageData);
+
+			if (Texture)
+			{
+				Texture->UpdateResource();
+				Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
+				return;
+			}
 		}
+	}
+	
+	if (GMHWardrobeItemAssetThumbnailLoadAssetsFallback)
+	{
+		WardrobeItem->PrincipalAsset.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
+		[WeakItemPtr = Item.ToWeakPtr()](const FSoftObjectPath& PrincipalAssetPath, UObject* PrincipalAsset)
+		{
+			if (WeakItemPtr.IsValid())
+			{
+				AsyncTask(ENamedThreads::GameThread, [ViewItemThumbnailPtr = WeakItemPtr.Pin()->Thumbnail.ToWeakPtr()]()
+				{
+					if (ViewItemThumbnailPtr.IsValid())
+					{
+						ViewItemThumbnailPtr.Pin()->RefreshThumbnail();
+					}
+				});
+			}
+		}));
 	}
 	else
 	{
-		if (GMHWardrobeItemAssetThumbnailLoadAssetsFallback)
-		{
-			WardrobeItem->PrincipalAsset.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
-			[WeakItemPtr = Item.ToWeakPtr()](const FSoftObjectPath& PrincipalAssetPath, UObject* PrincipalAsset)
-			{
-				if (WeakItemPtr.IsValid())
-				{
-					AsyncTask(ENamedThreads::GameThread, [ViewItemThumbnailPtr = WeakItemPtr.Pin()->Thumbnail.ToWeakPtr()]()
-					{
-						if (ViewItemThumbnailPtr.IsValid())
-						{
-							ViewItemThumbnailPtr.Pin()->RefreshThumbnail();
-						}
-					});
-				}
-			}));
-		}
-		else
-		{
-			const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(PrincipalAssetData);
-			const FSlateBrush* ClassThumbBrush = FClassIconFinder::FindThumbnailForClass(AssetClass);
-			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
-		}
+		const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(PrincipalAssetData);
+		const FSlateBrush* ClassThumbBrush = FClassIconFinder::FindThumbnailForClass(AssetClass);
+		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
 	}
 }
 

@@ -134,7 +134,7 @@ void FGroomBindingAssetThumbnailScene::GetViewMatrixParameters(const float InFOV
 	check(PreviewRootActor->GetRootComponent());
 
 
-	const FBoxSphereBounds PreviewBounds = PreviewGroomActor->GetGroomComponent()->Bounds;
+	const FBoxSphereBounds PreviewBounds = PreviewRootActor->GetRootComponent()->Bounds;
 
 	const float HalfFOVRadians = FMath::DegreesToRadians<float>(!FMath::IsNearlyZero(InFOVDegrees, SMALL_NUMBER) ? InFOVDegrees : 5.0f) * 0.5f;
 	// Add extra size to view slightly outside of the sphere to compensate for perspective
