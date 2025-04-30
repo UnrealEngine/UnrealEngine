@@ -2134,7 +2134,9 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial);
 
 	// When switching to editable, ensure that all textures are updated for the material
-	if (InPreviewMaterial == EMetaHumanCharacterSkinPreviewMaterial::Editable)
+	// Also consider the clay material to apply the normal maps in the material
+	if (InPreviewMaterial == EMetaHumanCharacterSkinPreviewMaterial::Editable ||
+		InPreviewMaterial == EMetaHumanCharacterSkinPreviewMaterial::Clay)
 	{
 		const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 			InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
@@ -2147,6 +2149,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 
 		ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 		ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
+		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, InCharacter->SkinSettings);
 		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
 		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	}
