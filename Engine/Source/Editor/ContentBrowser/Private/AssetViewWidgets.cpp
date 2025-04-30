@@ -2564,6 +2564,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 										.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 										.Text(this, &SAssetTileItem::GetAssetClassText)
 										.ColorAndOpacity(this, &SAssetTileItem::GetAssetClassLabelTextColor)
+										.AddMetaData(FDriverMetaData::Id(TEXT("AssetTileClassTextBlock")))
 									]
 								]
 							]
