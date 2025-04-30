@@ -102,10 +102,10 @@ FGraphicsPipelineStateRHIRef FMetalDynamicRHI::RHICreateGraphicsPipelineState(co
     return FGraphicsPipelineStateRHIRef(MoveTemp(State));
 }
 
-TRefCountPtr<FRHIComputePipelineState> FMetalDynamicRHI::RHICreateComputePipelineState(FRHIComputeShader* ComputeShader)
+TRefCountPtr<FRHIComputePipelineState> FMetalDynamicRHI::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
-    MTL_SCOPED_AUTORELEASE_POOL;
-    return new FRHIComputePipelineState(ComputeShader);
+	MTL_SCOPED_AUTORELEASE_POOL;
+	return new FRHIComputePipelineState(Initializer.ComputeShader);
 }
 
 

@@ -1117,6 +1117,8 @@ public:
 
 	inline void SetValid(bool InIsValid) { bIsValid = InIsValid; }
 	inline bool IsValid() const { return bIsValid; }
+	virtual void MarkUsed() { bUsed = true; }
+	bool IsUsed() { return bUsed; }
 
 	FORCEINLINE FRHIComputeShader* GetComputeShader() const
 	{
@@ -1128,6 +1130,7 @@ protected:
 
 private:
 	bool bIsValid = true;
+	bool bUsed = false;
 };
 
 class FRHIWorkGraphPipelineState : public FRHIResource
@@ -4744,6 +4747,47 @@ public:
 	// Cached hash off all state data provided at creation time (Only contains hash of data which influences the PSO precaching for the current platform)
 	// Created from hashing the state data instead of the pointers which are used during fast runtime cache checking and compares
 	uint64							StatePrecachePSOHash;
+};
+
+class FComputePipelineStateInitializer
+{
+public:
+
+	FComputePipelineStateInitializer()
+		: ComputeShader(nullptr)
+		, Flags(0)
+	{
+	}
+
+	FComputePipelineStateInitializer(
+		FRHIComputeShader* InComputeShader,
+		uint8 InFlags)
+		: ComputeShader(InComputeShader)
+		, Flags(InFlags)
+	{
+	}
+
+	bool operator==(const FComputePipelineStateInitializer& Other) const
+	{
+		return ComputeShader == Other.ComputeShader;
+	}
+
+	FRHIComputeShader* ComputeShader;
+
+	// Note: these flags do NOT affect compilation of this PSO.
+	// The resulting object is invariant with respect to whatever is set here, they are
+	// behavior hints.
+	// They do not participate in equality comparisons or hashing.
+	union
+	{
+		struct
+		{
+			uint8	Reserved : 6;
+			uint8	bPSOPrecache : 1;
+			uint8	bFromPSOFileCache : 1;
+		};
+		uint8		Flags;
+	};
 };
 
 /** Helper for fast compute of hash for a shader table. */

@@ -166,7 +166,7 @@ static TAutoConsoleVariable<int32> CVarPSOEvictionTime(
 	TEXT("r.pso.evictiontime"),
 	60,
 	TEXT("Time between checks to remove stale objects from the cache. 0 = no eviction (which may eventually OOM...)"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe
+	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarPSORuntimeCreationHitchThreshold(
@@ -3079,7 +3079,10 @@ public:
 				FComputePipelineState* ComputePipeline = static_cast<FComputePipelineState*>(Pipeline);
 
 				uint64 StartTime = FPlatformTime::Cycles64();
-				ComputePipeline->RHIPipeline = RHICreateComputePipelineState(ComputePipeline->ComputeShader);
+				FComputePipelineStateInitializer ComputeInitializer = { ComputePipeline->ComputeShader, 0 };
+				ComputeInitializer.bFromPSOFileCache = Initializer.bFromPSOFileCache;
+				ComputeInitializer.bPSOPrecache = Initializer.bPSOPrecache;
+				ComputePipeline->RHIPipeline = RHICreateComputePipelineState(ComputeInitializer);
 				CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Compute, !IsPrecachedPSO(Initializer), PSOCompilationDebugData, StartTime, PSOPrecacheResult);
 
 				if (!ComputePipeline->RHIPipeline)
@@ -3393,7 +3396,9 @@ static void InternalCreateComputePipelineState(FRHIComputeShader* ComputeShader,
 
 		check(GraphEvent == nullptr);
 		uint64 StartTime = FPlatformTime::Cycles64();
-		CachedState->RHIPipeline = RHICreateComputePipelineState(ComputeShader);
+		FComputePipelineStateInitializer ComputeInitializerRHI = { ComputeShader, 0 };
+		ComputeInitializerRHI.bFromPSOFileCache = bFromPSOFileCache;
+		CachedState->RHIPipeline = RHICreateComputePipelineState(ComputeInitializerRHI);
 		CheckAndUpdateHitchCountStat(FPSOPrecacheRequestID::EType::Compute, !bFromPSOFileCache, PSOCompilationDebugData, StartTime, PSOPrecacheResult);
 
 		if (!CachedState->RHIPipeline)
@@ -4181,7 +4186,9 @@ void FPrecacheComputePipelineCache::OnNewPipelineStateCreated(const FPrecacheCom
 	else
 	{
 		check(CachedState->GetCompletionEvent() == nullptr);
-		CachedState->RHIPipeline = RHICreateComputePipelineState(CachedState->ComputeShader);
+		FComputePipelineStateInitializer ComputeInitializerRHI = { CachedState->ComputeShader, 0 };
+		ComputeInitializerRHI.bPSOPrecache = true;
+		CachedState->RHIPipeline = RHICreateComputePipelineState(ComputeInitializerRHI);
 		GPrecacheComputePipelineCache->PrecacheFinished(ComputeInitializer, CachedState->RHIPipeline != nullptr);
 	}
 }

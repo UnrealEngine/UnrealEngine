@@ -2243,7 +2243,7 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::RHICreateComputePipeli
 	return Device->GetPipelineStateCache()->GetOrCreateComputePipeline(ComputeShader);
 }
 
-FComputePipelineStateRHIRef FVulkanDynamicRHI::RHICreateComputePipelineState(FRHIComputeShader* ComputeShader)
+FComputePipelineStateRHIRef FVulkanDynamicRHI::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanGetOrCreatePipeline);
@@ -2251,7 +2251,7 @@ FComputePipelineStateRHIRef FVulkanDynamicRHI::RHICreateComputePipelineState(FRH
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateComputePipelineState);
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanShaders);
 
-	return Device->PipelineStateCache->RHICreateComputePipelineState(ComputeShader);
+	return Device->PipelineStateCache->RHICreateComputePipelineState(Initializer.ComputeShader);
 }
 
 FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader)

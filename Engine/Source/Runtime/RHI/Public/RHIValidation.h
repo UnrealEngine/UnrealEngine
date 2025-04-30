@@ -378,9 +378,9 @@ public:
 		return PSO;
 	}
 
-	virtual TRefCountPtr<FRHIComputePipelineState> RHICreateComputePipelineState(FRHIComputeShader* ComputeShader) override final
+	virtual TRefCountPtr<FRHIComputePipelineState> RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer) override final
 	{
-		return RHI->RHICreateComputePipelineState(ComputeShader);
+		return RHI->RHICreateComputePipelineState(Initializer);
 	}
 
 	virtual FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, FRHIPipelineBinaryLibrary* PipelineBinary) override final
@@ -394,9 +394,9 @@ public:
 		return PSO;
 	}
 
-	virtual TRefCountPtr<FRHIComputePipelineState> RHICreateComputePipelineState(FRHIComputeShader* ComputeShader, FRHIPipelineBinaryLibrary* PipelineBinary) override final
+	virtual TRefCountPtr<FRHIComputePipelineState> RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer, FRHIPipelineBinaryLibrary* PipelineBinary) override final
 	{
-		return RHI->RHICreateComputePipelineState(ComputeShader, PipelineBinary);
+		return RHI->RHICreateComputePipelineState(Initializer, PipelineBinary);
 	}
 
 	/**

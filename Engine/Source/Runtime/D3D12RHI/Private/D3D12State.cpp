@@ -758,18 +758,18 @@ FGraphicsPipelineStateRHIRef FD3D12DynamicRHI::RHICreateGraphicsPipelineState(co
 #endif
 }
 
-TRefCountPtr<FRHIComputePipelineState> FD3D12DynamicRHI::RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI)
+TRefCountPtr<FRHIComputePipelineState> FD3D12DynamicRHI::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
 	SCOPE_CYCLE_COUNTER(STAT_PSOComputeFindOrCreateTime);
 
-	check(ComputeShaderRHI);
+	check(Initializer.ComputeShader);
 	FD3D12PipelineStateCache& PSOCache = GetAdapter().GetPSOCache();
-	FD3D12ComputeShader* ComputeShader = FD3D12DynamicRHI::ResourceCast(ComputeShaderRHI);
+	FD3D12ComputeShader* ComputeShader = FD3D12DynamicRHI::ResourceCast(Initializer.ComputeShader);
 
 	// First try to find the PSO based on Compute Shader pointer.
 	FD3D12ComputePipelineState* Found;
 #if D3D12RHI_USE_HIGH_LEVEL_PSO_CACHE
-	Found = PSOCache.FindInRuntimeCache(ComputeShader);
+	Found = PSOCache.FindInRuntimeCache(Initializer.ComputeShader);
 	if (Found)
 	{
 		return Found;
@@ -786,7 +786,7 @@ TRefCountPtr<FRHIComputePipelineState> FD3D12DynamicRHI::RHICreateComputePipelin
 
 	// Next try to find the PSO based on the hash of its desc.
 	FD3D12ComputePipelineStateDesc LowLevelDesc;
-	Found = PSOCache.FindInLoadedCache(ComputeShader, RootSignature, LowLevelDesc);
+	Found = PSOCache.FindInLoadedCache(Initializer, RootSignature, LowLevelDesc);
 	if (Found)
 	{
 		return Found;
@@ -795,7 +795,7 @@ TRefCountPtr<FRHIComputePipelineState> FD3D12DynamicRHI::RHICreateComputePipelin
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12DynamicRHI::RHICreateComputePipelineState);
 
 	// We need to actually create a PSO.
-	return PSOCache.CreateAndAdd(ComputeShader, RootSignature, LowLevelDesc);
+	return PSOCache.CreateAndAdd(Initializer, RootSignature, LowLevelDesc);
 }
 
 FD3D12SamplerState::FD3D12SamplerState(FD3D12Device* InParent, const D3D12_SAMPLER_DESC& Desc, uint16 SamplerID, FD3D12SamplerState* FirstLinkedObject)

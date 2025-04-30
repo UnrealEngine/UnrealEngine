@@ -8,6 +8,7 @@
 #include "D3D12PipelineState.h"
 #include "D3D12RHIPrivate.h"
 #include "Hash/CityHash.h"
+#include "PipelineStateCache.h"
 
 static TAutoConsoleVariable<float> CVarPSOStallWarningThresholdInMs(
 	TEXT("D3D12.PSO.StallWarningThresholdInMs"),
@@ -16,11 +17,19 @@ static TAutoConsoleVariable<float> CVarPSOStallWarningThresholdInMs(
 	TEXT("Value is in milliseconds. (100 is the default)\n"),
 	ECVF_ReadOnly);
 
-int32 GPSOPrecacheKeepLowLevel = 0;
+bool GLowLevelCacheKeepPrecachedPSOs = false;
 static FAutoConsoleVariableRef CVarPSOPrecacheKeepLowLevel(
 	TEXT("D3D12.PSOPrecache.KeepLowLevel"),
-	GPSOPrecacheKeepLowLevel,
+	GLowLevelCacheKeepPrecachedPSOs,
 	TEXT("Keep in memory the d3d12 PSO blob for precached PSOs. Consumes more memory but reduces stalls.\n"),
+	ECVF_ReadOnly
+);
+
+bool GLowLevelCacheKeepUsedPSOs = false;
+static FAutoConsoleVariableRef CVarLowLevelCacheKeepUsedPSOs(
+	TEXT("D3D12.PSO.KeepUsedPSOsInLowLevelCache"),
+	GLowLevelCacheKeepUsedPSOs,
+	TEXT("Keep in memory the d3d12 PSO blob for used PSOs. Consumes more memory but reduces potential stalls.\n"),
 	ECVF_ReadOnly
 );
 
@@ -313,8 +322,9 @@ bool FD3D12PipelineState::UsePSORefCounting()
 #if D3D12_USE_DERIVED_PSO
 	return false;
 #else
-	static const auto CVarPSOPrecaching = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecaching"));
-	return CVarPSOPrecaching && (CVarPSOPrecaching->GetInt() != 0);
+	bool bShouldRefCountForPSOPrecaching = PipelineStateCache::IsPSOPrecachingEnabled() && !GLowLevelCacheKeepPrecachedPSOs;
+	bool bShouldRefCountForUsedPSOs = !GLowLevelCacheKeepUsedPSOs;
+	return bShouldRefCountForPSOPrecaching || bShouldRefCountForUsedPSOs;
 #endif
 }
 
@@ -422,7 +432,9 @@ FD3D12GraphicsPipelineState::~FD3D12GraphicsPipelineState()
 		check(RefCount > 0);
         // precache PSO are here to avoid hitches at runtime when we want to create one that is actually used. We don't need to keep them
 		// around as this can add up to a lot of system memory
-		if (PipelineStateInitializer.bPSOPrecache && RefCount == 1 && GPSOPrecacheKeepLowLevel == 0)
+		bool bRemovePrecachedPSO = PipelineStateInitializer.bPSOPrecache && !GLowLevelCacheKeepPrecachedPSOs;
+		bool bRemoveUsedPSO = !PipelineStateInitializer.bPSOPrecache && !GLowLevelCacheKeepUsedPSOs;
+		if (RefCount == 1 && (bRemoveUsedPSO || bRemovePrecachedPSO))
 		{
 			FD3D12DynamicRHI* D3D12RHI = FD3D12DynamicRHI::GetD3DRHI();
 			FD3D12PipelineStateCache& PSOCache = D3D12RHI->GetAdapter().GetPSOCache();
@@ -448,11 +460,13 @@ FD3D12GraphicsPipelineState::~FD3D12GraphicsPipelineState()
 	}
 }
 
-FD3D12ComputePipelineState::FD3D12ComputePipelineState(FD3D12ComputeShader* InComputeShader, const FD3D12RootSignature* InRootSignature, FD3D12PipelineState* InPipelineState)
-	: FRHIComputePipelineState(InComputeShader)
+FD3D12ComputePipelineState::FD3D12ComputePipelineState(const FComputePipelineStateInitializer& InInitializer, const FD3D12RootSignature* InRootSignature, FD3D12PipelineState* InPipelineState)
+	: FRHIComputePipelineState(InInitializer.ComputeShader)
 	, FD3D12PipelineStateCommonData(InRootSignature, InPipelineState)
 {
-	bShaderNeedsGlobalConstantBuffer = InComputeShader && InComputeShader->UsesGlobalUniformBuffer();
+	FD3D12ComputeShader* D3D12ComputeShader = static_cast<FD3D12ComputeShader*>(InInitializer.ComputeShader);
+	bShaderNeedsGlobalConstantBuffer = D3D12ComputeShader && D3D12ComputeShader->UsesGlobalUniformBuffer();
+	bPSOPrecache = InInitializer.bPSOPrecache;
 }
 
 FD3D12ComputePipelineState::~FD3D12ComputePipelineState()
@@ -460,6 +474,20 @@ FD3D12ComputePipelineState::~FD3D12ComputePipelineState()
 	// At this point the object is not safe to use in the PSO cache.
 	// Currently, the PSO cache manages the lifetime but we could potentially
 	// stop doing an AddRef() and remove the PipelineState from any caches at this point.
+	if (FD3D12PipelineState::UsePSORefCounting() && PipelineState != nullptr)
+	{
+		uint32 RefCount = PipelineState->Release();
+		check(RefCount > 0);
+		bool bRemovePrecachedPSO = bPSOPrecache && !GLowLevelCacheKeepPrecachedPSOs;
+		bool bRemoveUsedPSO = !bPSOPrecache && !GLowLevelCacheKeepUsedPSOs;
+		if (RefCount == 1 && (bRemoveUsedPSO || bRemovePrecachedPSO))
+		{
+			FD3D12DynamicRHI* D3D12RHI = FD3D12DynamicRHI::GetD3DRHI();
+			FD3D12PipelineStateCache& PSOCache = D3D12RHI->GetAdapter().GetPSOCache();
+			// NB: it's possible that this remove will not do anything because another thread might have requested the same PSO since we entered the if
+			PSOCache.RemoveFromLowLevelCache(PipelineState, static_cast<FD3D12ComputeShader*>(GetComputeShader()), RootSignature);
+		}
+	}
 }
 
 void FD3D12PipelineStateCacheBase::CleanupPipelineStateCaches()
@@ -514,7 +542,17 @@ void FD3D12PipelineStateCacheBase::CleanupPipelineStateCaches()
 		for (auto Iter = ComputePipelineStateCache.CreateConstIterator(); Iter; ++Iter)
 		{
 			const FD3D12PipelineState* const PipelineState = Iter.Value();
-			delete PipelineState;
+			if (FD3D12PipelineState::UsePSORefCounting())
+			{
+				if (PipelineState)
+				{
+					PipelineState->Release();
+				}
+			}
+			else
+			{
+				delete PipelineState;
+			}
 		}
 		ComputePipelineStateCache.Empty();
 	}
@@ -591,6 +629,31 @@ void FD3D12PipelineStateCacheBase::RemoveFromLowLevelCache(FD3D12PipelineState* 
 		LowLevelDesc.Desc.NodeMask = FRHIGPUMask::All().GetNative();
 		LowLevelDesc.CombinedHash = FD3D12PipelineStateCacheBase::HashPSODesc(LowLevelDesc);
 		int32 ElementsRemoved = LowLevelGraphicsPipelineStateCache.Remove(LowLevelDesc);
+		ensure(ElementsRemoved == 1);
+	}
+	else
+	{
+		// If another thread requested the pipeline state, we need to restore the refcount we just decremented
+		PipelineState->AddRef().CheckAtLeast(2);
+	}
+}
+
+void FD3D12PipelineStateCacheBase::RemoveFromLowLevelCache(FD3D12PipelineState* PipelineState, const FD3D12ComputeShader* ComputeShader, const FD3D12RootSignature* RootSignature)
+{
+	if (!FD3D12PipelineState::UsePSORefCounting())
+	{
+		checkNoEntry();
+		return;
+	}
+
+	FRWScopeLock Lock(ComputePipelineStateCacheMutex, FRWScopeLockType::SLT_Write);
+	// By the time we reach this function, it's possible another thread made a request for the same PSO
+	if (PipelineState->Release() == 0)
+	{
+		FD3D12ComputePipelineStateDesc LowLevelDesc = GetComputePipelineStateDesc(ComputeShader, RootSignature);
+		LowLevelDesc.Desc.NodeMask = FRHIGPUMask::All().GetNative();
+		LowLevelDesc.CombinedHash = FD3D12PipelineStateCacheBase::HashPSODesc(LowLevelDesc);
+		int32 ElementsRemoved = ComputePipelineStateCache.Remove(LowLevelDesc);
 		ensure(ElementsRemoved == 1);
 	}
 	else
@@ -677,6 +740,10 @@ FD3D12PipelineState* FD3D12PipelineStateCacheBase::FindInLowLevelCache(const FD3
 		if (Found)
 		{
 			INC_DWORD_STAT(STAT_PSOComputeLowlevelCacheHit);
+			if (FD3D12PipelineState::UsePSORefCounting())
+			{
+				(*Found)->AddRef().CheckAtLeast(2);
+			}
 			return *Found;
 		}
 	}
@@ -711,6 +778,10 @@ void FD3D12PipelineStateCacheBase::AddToLowLevelCache(const FD3D12ComputePipelin
 		{
 			// This desc already exists.
 			*OutPipelineState = *PipelineState;
+			if (FD3D12PipelineState::UsePSORefCounting())
+			{
+				(*OutPipelineState)->AddRef();
+			}
 			return;
 		}
 
@@ -720,7 +791,19 @@ void FD3D12PipelineStateCacheBase::AddToLowLevelCache(const FD3D12ComputePipelin
 		FD3D12PipelineState* NewPipelineState = new FD3D12PipelineState(GetParentAdapter());
 		ComputePipelineStateCache.Add(Desc, NewPipelineState);
 
+		// This AddRef is for the low level cache.
+		if (FD3D12PipelineState::UsePSORefCounting())
+		{
+			NewPipelineState->AddRef();
+		}
+
 		*OutPipelineState = NewPipelineState;
+
+		// This AddRef is for the FD3D12ComputePipelineState requesting it.
+		if (FD3D12PipelineState::UsePSORefCounting())
+		{
+			(*OutPipelineState)->AddRef();
+		}
 	}
 
 	// Create the underlying PSO and then perform any other additional tasks like cleaning up/adding to caches, etc.
@@ -828,10 +911,10 @@ FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::FindInRuntimeCache(con
 }
 #endif
 
-FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::FindInLoadedCache(FD3D12ComputeShader* ComputeShader, const FD3D12RootSignature* RootSignature, FD3D12ComputePipelineStateDesc& OutLowLevelDesc)
+FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::FindInLoadedCache(const FComputePipelineStateInitializer& Initializer, const FD3D12RootSignature* RootSignature, FD3D12ComputePipelineStateDesc& OutLowLevelDesc)
 {
 	// TODO: For now PSOs will be created on every node of the LDA chain.
-	OutLowLevelDesc = GetComputePipelineStateDesc(ComputeShader, RootSignature);
+	OutLowLevelDesc = GetComputePipelineStateDesc(static_cast<FD3D12ComputeShader*>(Initializer.ComputeShader), RootSignature);
 	OutLowLevelDesc.Desc.NodeMask = FRHIGPUMask::All().GetNative();
 	OutLowLevelDesc.CombinedHash = FD3D12PipelineStateCacheBase::HashPSODesc(OutLowLevelDesc);
 
@@ -850,14 +933,14 @@ FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::FindInLoadedCache(FD3D
 #else
 	if (PipelineState && PipelineState->IsValid())
 	{
-		return new FD3D12ComputePipelineState(ComputeShader, RootSignature, PipelineState);
+		return new FD3D12ComputePipelineState(Initializer, RootSignature, PipelineState);
 	}
 
 	return nullptr;
 #endif
 }
 
-FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::CreateAndAdd(FD3D12ComputeShader* ComputeShader, const FD3D12RootSignature* RootSignature, const FD3D12ComputePipelineStateDesc& LowLevelDesc)
+FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::CreateAndAdd(const FComputePipelineStateInitializer& Initializer, const FD3D12RootSignature* RootSignature, const FD3D12ComputePipelineStateDesc& LowLevelDesc)
 {
 	FD3D12PipelineState* const PipelineState = CreateAndAddToLowLevelCache(LowLevelDesc);
 #if D3D12RHI_USE_HIGH_LEVEL_PSO_CACHE
@@ -866,7 +949,7 @@ FD3D12ComputePipelineState* FD3D12PipelineStateCacheBase::CreateAndAdd(FD3D12Com
 #else
 	if (PipelineState && PipelineState->IsValid())
 	{
-		return new FD3D12ComputePipelineState(ComputeShader, RootSignature, PipelineState);
+		return new FD3D12ComputePipelineState(Initializer, RootSignature, PipelineState);
 	}
 
 	return nullptr;
