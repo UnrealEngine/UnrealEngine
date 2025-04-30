@@ -81,6 +81,12 @@ namespace UnrealBuildTool
 		public bool bUsePerFileIntellisense = true;
 
 		/// <summary>
+		/// Whether to treat headers as ClCompile. May cause intellisense issues but allows the VS Compile command to build headers.
+		/// </summary>
+		[XmlConfigFile(Category = "VCProjectFileGenerator")]
+		public bool bHeadersAsClCompile = false;
+
+		/// <summary>
 		/// Whether to include a dependency on ShaderCompileWorker when generating project files for the editor.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]

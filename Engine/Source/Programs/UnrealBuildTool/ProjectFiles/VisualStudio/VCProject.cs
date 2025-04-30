@@ -2104,7 +2104,7 @@ namespace UnrealBuildTool
 				case VCFileType.CCode:
 					return "ClCompile";
 				case VCFileType.Header:
-					return "ClCompile";
+					return Settings.bHeadersAsClCompile ? "ClCompile" : "ClInclude";
 				case VCFileType.Inline:
 					return "ClInclude";
 				case VCFileType.Resource:
@@ -2121,7 +2121,7 @@ namespace UnrealBuildTool
 
 		private bool CanVCFileTypeBeCompiled(VCFileType FileType)
 		{
-			return FileType == VCFileType.CCode || FileType == VCFileType.Header;
+			return FileType == VCFileType.CCode || (FileType == VCFileType.Header && Settings.bHeadersAsClCompile);
 		}
 
 		/// <summary>
