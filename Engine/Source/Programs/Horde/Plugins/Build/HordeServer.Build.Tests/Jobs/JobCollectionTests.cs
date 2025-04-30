@@ -1028,7 +1028,7 @@ namespace HordeServer.Tests.Jobs
 
 			IJob? job = Deref(await JobCollection.GetAsync(jobId));
 
-			PutJobMetadataRequest metaRequest = new PutJobMetadataRequest() { JobMetaData = new List<string> { "TestMeta=42" }, StepMetaData = new Dictionary<JobStepId, List<string>> { { job.Batches[0].Steps[0].Id, new List<string> { "TestStepMeta=2025"} } } };
+			PutJobMetadataRequest metaRequest = new PutJobMetadataRequest() { JobMetaData = new List<string> { "TestMeta=42" }, StepMetaData = new Dictionary<string, List<string>> { { job.Batches[0].Steps[0].Id.ToString(), new List<string> { "TestStepMeta=2025"} } } };
 
 			await JobsController.UpdateJobMetaDataAsync(jobId, metaRequest);
 

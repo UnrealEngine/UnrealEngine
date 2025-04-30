@@ -413,7 +413,18 @@ namespace HordeServer.Jobs
 				return Forbid(JobAclAction.UpdateJob, jobId);
 			}
 
-			await _jobService.UpdateMetadataAsync(jobId, request.JobMetaData, request.StepMetaData, cancellationToken);
+			Dictionary<JobStepId, List<string>>? stepMetaData = null;
+
+			if (request.StepMetaData != null)
+			{
+				stepMetaData = new Dictionary<JobStepId, List<string>>();
+				foreach(KeyValuePair<string, List<string>> entry in request.StepMetaData)
+				{
+					stepMetaData[JobStepId.Parse(entry.Key)] = entry.Value;
+				}
+			}
+
+			await _jobService.UpdateMetadataAsync(jobId, request.JobMetaData, stepMetaData, cancellationToken);
 			
 			return Ok();
 		}

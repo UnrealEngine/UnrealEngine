@@ -436,9 +436,9 @@ namespace EpicGames.Horde.Jobs
 		public List<string>? JobMetaData { get; set; }
 
 		/// <summary>
-		/// Step meta data to append
+		/// Step meta data to append, JobStepId => list of meta data strings
 		/// </summary>
-		public Dictionary<JobStepId, List<string>>? StepMetaData { get; set; }
+		public Dictionary<string, List<string>>? StepMetaData { get; set; }
 	}
 
 	/// <summary>
