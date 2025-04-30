@@ -160,6 +160,22 @@ UEdGraph* UMVVMBlueprintViewCondition::GetOrCreateWrapperGraph()
 	return CachedWrapperGraph;
 }
 
+void UMVVMBlueprintViewCondition::RecreateWrapperGraph()
+{
+	GraphName = FName();
+
+	RemoveWrapperGraph(LeaveConversionFunctionCurrentValues);
+
+	TStringBuilder<256> StringBuilder;
+	StringBuilder << TEXT("__");
+	StringBuilder << FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
+	GraphName = StringBuilder.ToString();
+
+	bNeedsToRegenerateChildren = true;
+
+	CreateWrapperGraphInternal();
+}
+
 void UMVVMBlueprintViewCondition::RemoveWrapperGraph(ERemoveWrapperGraphParam ActionForCurrentValues)
 {
 	if (CachedWrapperGraph)

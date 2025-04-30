@@ -89,6 +89,8 @@ public:
 
 	UEdGraph* GetOrCreateWrapperGraph();
 
+	void RecreateWrapperGraph();
+
 public:
 	TArrayView<const FMVVMBlueprintPin> GetPins() const
 	{
