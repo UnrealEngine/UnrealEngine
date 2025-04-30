@@ -285,13 +285,6 @@ namespace UE
 		FConsoleVariableDelegate::CreateStatic(OnInstanceDataObjectSupportChanged)
 	);
 
-	bool bEnableIDOOnSpawnedObjects = true;
-	FAutoConsoleVariableRef EnableIDOOnSpawnedObjects(
-		TEXT("IDO.EnableOnSpawnedObjects"),
-		bEnableIDOOnSpawnedObjects,
-		TEXT("Allows an IDO to be created for every newly created (e.g., spawned) object.")
-	);
-
 	bool bEnableIDOUnknownProperties = true;
 	FAutoConsoleVariableRef EnableIDOUnknownProperties(
 		TEXT("IDO.Unknowns.EnableProperties"),
@@ -1517,55 +1510,6 @@ UObject* ResolveInstanceDataObject(UObject* Object)
 	UObject* InstanceDataObject = FPropertyBagRepository::Get().FindInstanceDataObject(Object);
 	return InstanceDataObject ? InstanceDataObject : Object;
 }
-
-namespace Private
-{
-
-bool TryCreateIDOForConstructedObject(UObject* Object)
-{
-	bool bDidCreateIDO = false;
-
-	if (bEnableIDOOnSpawnedObjects)
-	{
-		const UClass* ObjectClass = Object->GetClass();
-
-		// Ignore objects created very early in the initialization of CoreUObject.
-		if (ObjectClass && ObjectClass->GetClass())
-		{
-			// Do not create IDOs for the following types of objects:
-			// - Object that will be loaded: we handle those via FScopedObjectSerializeContext.
-			// - CDOs: created when the IDO class is created.
-			// - Archetypes: created on-demand.
-			// - Transient objects.
-			// - Objects with an obsolete type.
-			// - Types that do not support IDOs.
-			// - IDOs: we don't want to create IDOs for IDOs.
-			if (!Object->HasAnyFlags(RF_NeedLoad | RF_ClassDefaultObject | RF_ArchetypeObject | RF_Transient)
-				&& !Object->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading)
-				&& !ObjectClass->HasAnyClassFlags(CLASS_NewerVersionExists)
-				&& IsInstanceDataObjectSupportEnabledForClass(ObjectClass)
-				&& !Object->IsInPackage(GetTransientPackage()))
-			{
-				// Assume this object is getting loaded if an object is being serialized, so skip IDO creation.
-				const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-				if (!SerializeContext || !SerializeContext->SerializedObject)
-				{
-					bool bCreateInstanceDataObject = !IsInstanceDataObject(Object) && IsInstanceDataObjectSupportEnabled(Object);
-
-					if (bCreateInstanceDataObject)
-					{
-						UObject* IDO = CreateInstanceDataObject(Object);
-						bDidCreateIDO = (IDO != nullptr);
-					}
-				}
-			}
-		}
-	}
-
-	return bDidCreateIDO;
-}
-
-} // Private
 
 } // UE
 
