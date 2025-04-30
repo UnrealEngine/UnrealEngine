@@ -1005,7 +1005,7 @@ void SMemTagTreeView::Tick(const FGeometry& AllottedGeometry, const double InCur
 	// But, ensure we do not check too often.
 	static uint64 NextTimestamp = 0;
 	uint64 Time = FPlatformTime::Cycles64();
-	if (Time > NextTimestamp)
+	if (Time > NextTimestamp && !bIsUpdateRunning)
 	{
 		RebuildTree(false);
 
