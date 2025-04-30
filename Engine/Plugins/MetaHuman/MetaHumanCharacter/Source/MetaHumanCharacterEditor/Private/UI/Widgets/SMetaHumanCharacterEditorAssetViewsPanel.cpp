@@ -34,6 +34,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "FileHelpers.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorAssetViewsPanel"
 
@@ -305,11 +306,10 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateThumbnailWidget()
 
 	OnOverrideThumbnailDelegate.ExecuteIfBound(AssetItem);
 
-	const UObject* AssetItemObject = AssetItem->AssetData.GetAsset();
-	if (AssetItem->ThumbnailImageOverride.IsValid() && IsValid(AssetItemObject))
+	if (AssetItem->ThumbnailImageOverride.IsValid() && AssetItem->AssetData.IsValid())
 	{
 		const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-		const TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(AssetItemObject->GetClass()).Pin();
+		const TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(AssetItem->AssetData.GetClass()).Pin();
 		FLinearColor AssetColor = FLinearColor::White;
 		if (AssetTypeActions.IsValid())
 		{
@@ -443,15 +443,18 @@ FSlateColor SMetaHumanCharacterAssetViewItem::GetNameAreaTextColor() const
 
 bool SMetaHumanCharacterAssetViewItem::IsItemDirty() const
 {
-	bool bIsDirty = false;
-	const UObject* AssetObject = AssetItem.IsValid() ? AssetItem->AssetData.GetAsset() : nullptr;
-	if (AssetObject)
-	{
-		const UPackage* AssetPackage = AssetObject->GetPackage();
-		bIsDirty = AssetPackage && AssetPackage->IsDirty();
-	}
+	TArray<UPackage*> DirtyPackages;
+	UEditorLoadingAndSavingUtils::GetDirtyContentPackages(DirtyPackages);
 
-	return bIsDirty;
+	for (UPackage* Package : DirtyPackages)
+	{
+		if (Package && Package->GetName() == AssetItem->AssetData.PackageName)
+		{
+			return Package->IsDirty();
+		}
+	}
+	
+	return false;
 }
 
 bool SMetaHumanCharacterAssetViewItem::IsItemChecked() const
@@ -627,11 +630,11 @@ void SMetaHumanCharacterEditorAssetsView::PopulateListItems(const FMetaHumanObse
 	for (const FMetaHumanCharacterAssetViewItem& Item : Items)
 	{
 		// Avoid item duplication
-		const UObject* AssetObject = Item.AssetData.GetAsset();
+		const FSoftObjectPath AssetPath = Item.AssetData.GetSoftObjectPath();
 		const bool bIsAlreadyContained = ListItems->ContainsByPredicate(
-			[AssetObject](const TSharedPtr<FMetaHumanCharacterAssetViewItem>& ItemPtr)
+			[AssetPath](const TSharedPtr<FMetaHumanCharacterAssetViewItem>& ItemPtr)
 			{
-				return ItemPtr.IsValid() && ItemPtr->AssetData.GetAsset() == AssetObject;
+				return ItemPtr.IsValid() && ItemPtr->AssetData.GetSoftObjectPath() == AssetPath;
 			}) > 0;
 
 		if (IsAssetFiltered(Item.AssetData) && !bIsAlreadyContained)
@@ -824,7 +827,7 @@ bool SMetaHumanCharacterEditorAssetsView::IsAssetFiltered(const FAssetData& InAs
 		bIsFiltered &= !ExcludedObjects.ContainsByPredicate(
 			[InAssetData](const TWeakObjectPtr<UObject>& Object)
 			{
-				return Object.IsValid() && Object == InAssetData.GetAsset();
+				return Object.IsValid() && FSoftObjectPath(Object.Get()) == InAssetData.GetSoftObjectPath();
 			});
 	}
 
