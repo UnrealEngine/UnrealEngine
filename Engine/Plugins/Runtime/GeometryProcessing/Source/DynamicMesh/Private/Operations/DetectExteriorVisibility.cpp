@@ -15,13 +15,60 @@ using namespace UE::Geometry;
 namespace UE::Private::DetectExteriorVisibilityInternal
 {
 
+TArray<FVector3d> GenerateCardinalDirectionsHelper()
+{
+	TArray<FVector3d> CardinalDirections;
+	// Small arbitrary offset vector, used to reduce chance of rays exactly fitting through small axis-aligned cracks
+	const FVector3d TinyPerturb(UE_DOUBLE_KINDA_SMALL_NUMBER, .17 * UE_DOUBLE_KINDA_SMALL_NUMBER, .3 * UE_DOUBLE_KINDA_SMALL_NUMBER);
+	for (int32 k = 0; k < 3; ++k)
+	{
+		FVector3d Direction = TinyPerturb;
+		Direction[k] = 1.0;
+		Direction.Normalize();
+		CardinalDirections.Add(Direction);
+		CardinalDirections.Add(-Direction);
+	}
+	return CardinalDirections;
+}
+
+TArray<FVector3d> GenerateTestDirectionsHelper(int32 NumVisibilityTestDirections, TConstArrayView<FVector3d> AdditionalDirections)
+{
+	// Small arbitrary offset vector, used to reduce chance of rays exactly fitting through small axis-aligned cracks
+	const FVector3d TinyPerturb(UE_DOUBLE_KINDA_SMALL_NUMBER, .17 * UE_DOUBLE_KINDA_SMALL_NUMBER, .3 * UE_DOUBLE_KINDA_SMALL_NUMBER);
+	//
+	// Construct set of exterior visibility test directions, below we will check if sample 
+	// points on the mesh triangles are visible from the exterior along these directions.
+	// Order is modulo-shuffled in hopes that for visible tris we don't waste a bunch
+	// of time on the 'far' side
+	TSphericalFibonacci<double> SphereSampler(NumVisibilityTestDirections);
+	TArray<FVector3d> VisibilityDirections;
+	VisibilityDirections.Reserve(NumVisibilityTestDirections + AdditionalDirections.Num());
+	FModuloIteration ModuloIter(NumVisibilityTestDirections);
+	uint32 DirectionIndex = 0;
+	while (ModuloIter.GetNextIndex(DirectionIndex))
+	{
+		VisibilityDirections.Add(Normalized(SphereSampler[DirectionIndex] + TinyPerturb));
+	}
+	VisibilityDirections.Append(AdditionalDirections);
+	return VisibilityDirections;
+}
+
 // Templated helper to compute occlusion with custom AABB tree (can be specialized for different mesh types)
 // Note that for the has-transparent case, we assume that Spatial *does not* include the transparent triangles
 template<typename SpatialType, bool bHasTransparent>
-void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const SpatialType& Spatial, TArray<bool>& OutTriOccluded, bool bPerPolyGroup, const FExteriorVisibilitySampling& SamplingParameters, TArrayView<const bool> SkipTris, TFunctionRef<bool(int32)> IsTransparent)
+void ComputePerTriangleOcclusionHelper(
+	const FDynamicMesh3& TargetMesh, const SpatialType& Spatial, 
+	TArray<bool>& OutTriOccluded, bool bPerPolyGroup, 
+	const FExteriorVisibilitySampling& SamplingParameters, 
+	TArrayView<const bool> SkipTris, 
+	TFunctionRef<bool(int32)> IsTransparent,
+	TConstArrayView<FVector3d> FirstTestDirections,
+	TConstArrayView<FVector3d> FullTestDirections,
+	bool bSampleNormalDirections)
 {
 	const bool bDoubleSided = SamplingParameters.bDoubleSided;
 	const double SampleRadius = FMath::Max(UE_DOUBLE_KINDA_SMALL_NUMBER, SamplingParameters.SamplingDensity);
+	const FVector3d TinyPerturb(UE_DOUBLE_KINDA_SMALL_NUMBER, .17 * UE_DOUBLE_KINDA_SMALL_NUMBER, .3 * UE_DOUBLE_KINDA_SMALL_NUMBER);
 	int32 NumVisibilityTestDirections = FMath::Max(3, SamplingParameters.NumSearchDirections);
 
 	FAxisAlignedBox3d Bounds = Spatial.GetBoundingBox();
@@ -67,18 +114,6 @@ void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const Sp
 		return HitTID;
 	};
 
-	// array of (+/-)X/Y/Z directions
-	TArray<FVector3d> CardinalDirections;
-	// Small arbitrary offset vector, used to reduce chance of rays exactly fitting through small axis-aligned cracks
-	const FVector3d TinyPerturb(UE_DOUBLE_KINDA_SMALL_NUMBER, .17 * UE_DOUBLE_KINDA_SMALL_NUMBER, .3*UE_DOUBLE_KINDA_SMALL_NUMBER);
-	for (int32 k = 0; k < 3; ++k)
-	{
-		FVector3d Direction = TinyPerturb;
-		Direction[k] = 1.0;
-		Direction.Normalize();
-		CardinalDirections.Add(Direction);
-		CardinalDirections.Add(-Direction);
-	}
 
 	// TODO: it seems like a quite common failure case is triangles that are somewhat deeply
 	// nested inside cavities/etc. A possible way to help here would be to essentially raytrace
@@ -130,7 +165,7 @@ void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const Sp
 		}
 
 		FVector3d UnusedBaryCoords;
-		for (FVector3d Direction : CardinalDirections)
+		for (FVector3d Direction : FirstTestDirections)
 		{
 			// if direction is orthogonal to the triangle, hit-test is unstable, but even
 			// worse, on rectilinear shapes (eg imagine some stacked cubes or adjacent parts)
@@ -138,7 +173,7 @@ void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const Sp
 			// and manage to hit the search triangle
 			if (FMathd::Abs(Direction.Dot(Normal)) > GlancingAngleDotTolerance)
 			{
-				if (FindHitTriangleTest(Centroid, Normal, Centroid + Radius * Direction, TID, UnusedBaryCoords) == TID)
+				if (FindHitTriangleTest(Centroid, Normal, Centroid - Radius * Direction, TID, UnusedBaryCoords) == TID)
 				{
 					TriStatusKnown[TID] = EVisStatus::Visible;
 					return;
@@ -148,7 +183,7 @@ void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const Sp
 		
 		// Slightly nudge the normal direction to reduce the chance of edge cases for meshes w/ features aligned to the normals
 		const FVector3d NormalRayDir = Normal + TinyPerturb;
-		if (FindHitTriangleTest(Centroid, Normal, Centroid + (1.01 * Radius) * NormalRayDir, TID, UnusedBaryCoords) == TID)
+		if (bSampleNormalDirections && FindHitTriangleTest(Centroid, Normal, Centroid + (1.01 * Radius) * NormalRayDir, TID, UnusedBaryCoords) == TID)
 		{
 			TriStatusKnown[TID] = EVisStatus::Visible;
 			return;
@@ -203,33 +238,20 @@ void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const Sp
 	// Thread safe triangle visibility, atomics can be updated on any thread
 	TArray<std::atomic<bool>> ThreadSafeTriVisible;
 	ThreadSafeTriVisible.SetNum(TargetMesh.MaxTriangleID());
-	MaxUnknownTID = -1; // re-compute max unknown
+	// Collect the unknown triangles, to run parallel sampling on only those triangles
+	TArray<int32> UnknownTIDs;
 	for (int32 TID : TargetMesh.TriangleIndicesItr())
 	{
 		EVisStatus Status = TriStatusKnown[TID];
 		ThreadSafeTriVisible[TID] = Status == EVisStatus::Visible;
 		if (Status == EVisStatus::Unknown)
 		{
-			MaxUnknownTID = TID;
+			UnknownTIDs.Add(TID);
 		}
 	}
 
-	//
-	// Construct set of exterior visibility test directions, below we will check if sample 
-	// points on the mesh triangles are visible from the exterior along these directions.
-	// Order is modulo-shuffled in hopes that for visible tris we don't waste a bunch
-	// of time on the 'far' side
-	TSphericalFibonacci<double> SphereSampler(NumVisibilityTestDirections);
-	TArray<FVector3d> VisibilityDirections;
-	FModuloIteration ModuloIter(NumVisibilityTestDirections);
-	uint32 DirectionIndex = 0;
-	while (ModuloIter.GetNextIndex(DirectionIndex))
-	{
-		VisibilityDirections.Add(Normalized(SphereSampler[DirectionIndex] + TinyPerturb));
-	}
-	// Fibonacci set generally does not include the cardinal directions, but they are highly useful to check
-	VisibilityDirections.Append(CardinalDirections);
-	NumVisibilityTestDirections = VisibilityDirections.Num();
+	// Test the requested number of directions + also the cardinal directions
+	NumVisibilityTestDirections = FullTestDirections.Num();
 
 	// For each triangle we will generate a set of sample points on the triangle surface,
 	// and then check if that point is visible along any of the sample directions.
@@ -241,13 +263,10 @@ void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const Sp
 	// For each triangle, generate a set of sample points on the triangle surface,
 
 	// This is the expensive part!
-	ParallelFor(MaxUnknownTID + 1, [&](int32 TID)
+	ParallelFor(UnknownTIDs.Num(), [&](int32 UnknownIdx)
 	{
-		if (!TargetMesh.IsTriangle(TID))
-		{
-			return;
-		}
-
+		int32 TID = UnknownTIDs[UnknownIdx];
+		
 		int32 GID = 0;
 		bool bHasValidGroup = bPerPolyGroup;
 		if (bPerPolyGroup)
@@ -271,102 +290,105 @@ void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const Sp
 		double TriArea;
 		FVector3d TriNormal = VectorUtil::NormalArea(A, B, C, TriArea);		// TriStatusKnown should skip degen tris, do not need to check here
 
-		FFrame3d TriFrame(Centroid, TriNormal);
-		FTriangle2d UVTriangle(TriFrame.ToPlaneUV(A), TriFrame.ToPlaneUV(B), TriFrame.ToPlaneUV(C));
-
 		// Slightly shrink the triangle, this helps to avoid spurious hits
 		// TODO obviously should scale by an actual dimension and not just a relative %...
-		FVector2d Center = (UVTriangle.V[0] + UVTriangle.V[1] + UVTriangle.V[2]) / 3.0;
+		FTriangle3d SampleTri(A, B, C);
 		for (int32 k = 0; k < 3; ++k)
 		{
-			UVTriangle.V[k] = (1 - TriScalingAlpha) * Center + (TriScalingAlpha)*UVTriangle.V[k];
+			SampleTri.V[k] = Lerp(Centroid, SampleTri.V[k], TriScalingAlpha);
 		}
 
 		double DiscArea = (FMathd::Pi * SampleRadius * SampleRadius);
 		int NumSamples = FMath::Max((int)(TriArea / DiscArea), MinTriSamplesPerSamplePoint);
-		FVector2d V1 = UVTriangle.V[1] - UVTriangle.V[0];
-		FVector2d V2 = UVTriangle.V[2] - UVTriangle.V[0];
+		FVector3d V1 = SampleTri.V[1] - SampleTri.V[0];
+		FVector3d V2 = SampleTri.V[2] - SampleTri.V[0];
 
 		TArray<int32> HitTris, HitGroups;		// re-use this array in inner loop to avoid hitting atomics so often
 
-		int NumTested = 0; int Iterations = 0;
+		// always sample the (already inset) corners and mid-edges
+		constexpr int32 NumFixedSamples = 6;
+		FVector2d FixedSamples[NumFixedSamples]{ {0,0}, {0,1}, {1,0}, {.5,0}, {0,.5}, {.5, .5} };
+
 		FRandomStream RandomStream(TID);
-		while (NumTested < NumSamples && Iterations++ < 10000)
+		for (int32 NumTested = 0; NumTested < NumSamples; ++NumTested)
 		{
-			double a1 = RandomStream.GetFraction();
-			double a2 = RandomStream.GetFraction();
-			if (a1 + a2 > 1) // if we would sample outside the triangle, reflect the sample
+			FVector2d Sample;
+			if (NumTested < NumFixedSamples)
 			{
-				a1 = 1 - a1;
-				a2 = 1 - a2;
+				Sample = FixedSamples[NumTested];
 			}
-			FVector2d PointUV = UVTriangle.V[0] + a1 * V1 + a2 * V2;
-			if (UVTriangle.IsInside(PointUV))
+			else // add random samples
 			{
-				NumTested++;
-				FVector3d Position = TriFrame.FromPlaneUV(PointUV, 2);
-
-				// cast ray from all exterior sample locations for this triangle sample point
-				HitTris.Reset();
-				for (int32 k = 0; k < NumVisibilityTestDirections; ++k)
+				Sample.X = RandomStream.GetFraction();
+				Sample.Y = RandomStream.GetFraction();
+				if (Sample.X + Sample.Y > 1) // if we would sample outside the triangle, reflect the sample
 				{
-					FVector3d Direction = VisibilityDirections[k];
-					if (FMathd::Abs(Direction.Dot(TriNormal)) < GlancingAngleDotTolerance)
-					{
-						continue;
-					}
+					Sample.X = 1 - Sample.X;
+					Sample.Y = 1 - Sample.Y;
+				}
+			}
+			FVector3d Position = SampleTri.V[0] + Sample.X * V1 + Sample.Y * V2;
 
-					FVector3d RayFrom = Position + 2.0 * Radius * VisibilityDirections[k];
-					FVector3d BaryCoords;
-					int32 HitTriID = FindHitTriangleTest(Position, TriNormal, RayFrom, TID, BaryCoords);
-					if (HitTriID != IndexConstants::InvalidID && TriStatusKnown[HitTriID] == EVisStatus::Unknown)
-					{
-						if (HitTriID == TID)
-						{
-							HitTris.Add(HitTriID);
-							break;
-						}
-						// For tris other than the one that was sampled to create the ray, we want
-						// to filter out on-edge triangle hits, as they are generally spurious and
-						// will result in interior triangles remaining visible
-						else if (BaryCoords.GetMin() > BaryCoordsThreshold &&
-							BaryCoords.GetMax() < (1.0 - BaryCoordsThreshold))
-						{
-							HitTris.AddUnique(HitTriID);
-						}
-					}
+			// cast ray from all exterior sample locations for this triangle sample point
+			HitTris.Reset();
+			for (int32 k = 0; k < NumVisibilityTestDirections; ++k)
+			{
+				FVector3d Direction = FullTestDirections[k];
+				if (FMathd::Abs(Direction.Dot(TriNormal)) < GlancingAngleDotTolerance)
+				{
+					continue;
 				}
 
-				// mark any hit tris
+				FVector3d RayFrom = Position - 2.0 * Radius * FullTestDirections[k];
+				FVector3d BaryCoords;
+				int32 HitTriID = FindHitTriangleTest(Position, TriNormal, RayFrom, TID, BaryCoords);
+				if (HitTriID != IndexConstants::InvalidID && TriStatusKnown[HitTriID] == EVisStatus::Unknown)
+				{
+					if (HitTriID == TID)
+					{
+						HitTris.Add(HitTriID);
+						break;
+					}
+					// For tris other than the one that was sampled to create the ray, we want
+					// to filter out on-edge triangle hits, as they are generally spurious and
+					// will result in interior triangles remaining visible
+					else if (BaryCoords.GetMin() > BaryCoordsThreshold &&
+						BaryCoords.GetMax() < (1.0 - BaryCoordsThreshold))
+					{
+						HitTris.AddUnique(HitTriID);
+					}
+				}
+			}
+
+			// mark any hit tris
+			for (int32 HitTriID : HitTris)
+			{
+				ThreadSafeTriVisible[HitTriID] = true;
+			}
+			if (bPerPolyGroup)
+			{
+				// Note: can tune the threshold at which we reset the hitgroups array, to trade off atomic accesses vs AddUnique search cost 
+				constexpr int32 ResetGroupSize = 20;
+				if (HitGroups.Num() >= ResetGroupSize)
+				{
+					HitGroups.Reset();
+				}
 				for (int32 HitTriID : HitTris)
 				{
-					ThreadSafeTriVisible[HitTriID] = true;
-				}
-				if (bPerPolyGroup)
-				{
-					// Note: can tune the threshold at which we reset the hitgroups array, to trade off atomic accesses vs AddUnique search cost 
-					constexpr int32 ResetGroupSize = 20;
-					if (HitGroups.Num() >= ResetGroupSize)
+					int32 HitGID = TargetMesh.GetTriangleGroup(HitTriID);
+					if (GroupStatusKnown.IsValidIndex(HitGID) && GroupStatusKnown[HitGID] == EVisStatus::Unknown && HitGroups.Num() == HitGroups.AddUnique(HitGID))
 					{
-						HitGroups.Reset();
-					}
-					for (int32 HitTriID : HitTris)
-					{
-						int32 HitGID = TargetMesh.GetTriangleGroup(HitTriID);
-						if (GroupStatusKnown.IsValidIndex(HitGID) && GroupStatusKnown[HitGID] == EVisStatus::Unknown && HitGroups.Num() == HitGroups.AddUnique(HitGID))
-						{
-							// Note: setting/checking the group visibility flag is optional and just allow threads to stop early
-							// so it should be fine to do so w/ the relaxed memory ordering
-							ThreadSafeGroupVisible[HitGID].store(true, std::memory_order_relaxed);
-						}
+						// Note: setting/checking the group visibility flag is optional and just allow threads to stop early
+						// so it should be fine to do so w/ the relaxed memory ordering
+						ThreadSafeGroupVisible[HitGID].store(true, std::memory_order_relaxed);
 					}
 				}
+			}
 
-				// if our triangle has become visible (in this thread or another) we can terminate now
-				if (ThreadSafeTriVisible[TID] || (bHasValidGroup && ThreadSafeGroupVisible[GID].load(std::memory_order_relaxed)))
-				{
-					return;
-				}
+			// if our triangle has become visible (in this thread or another) we can terminate now
+			if (ThreadSafeTriVisible[TID] || (bHasValidGroup && ThreadSafeGroupVisible[GID].load(std::memory_order_relaxed)))
+			{
+				return;
 			}
 		}
 
@@ -417,6 +439,29 @@ void ComputePerTriangleOcclusionHelper(const FDynamicMesh3& TargetMesh, const Sp
 		OutTriOccluded[Idx] = !ThreadSafeTriVisible[Idx];
 	}
 }
+
+template<typename SpatialType, bool bHasTransparent>
+void ComputePerTriangleOcclusionHelper(
+	const FDynamicMesh3& TargetMesh, const SpatialType& Spatial,
+	TArray<bool>& OutTriOccluded, bool bPerPolyGroup,
+	const FExteriorVisibilitySampling& SamplingParameters,
+	TArrayView<const bool> SkipTris,
+	TFunctionRef<bool(int32)> IsTransparent)
+{
+	TArray<FVector3d> CardinalDirections = GenerateCardinalDirectionsHelper();
+	TArray<FVector3d> FullDirections = GenerateTestDirectionsHelper(SamplingParameters.NumSearchDirections, CardinalDirections);
+	ComputePerTriangleOcclusionHelper<SpatialType, bHasTransparent>(
+		TargetMesh, Spatial,
+		OutTriOccluded, bPerPolyGroup,
+		SamplingParameters,
+		SkipTris,
+		IsTransparent,
+		CardinalDirections,
+		FullDirections,
+		true
+	);
+}
+
 } // namespace UE::Private::DetectExteriorVisibilityInternal
 
 void FExteriorVisibilitySampling::ComputePerTriangleOcclusion(const FDynamicMesh3& TargetMesh, TArray<bool>& OutTriOccluded, bool bPerPolyGroup, const FExteriorVisibilitySampling& SamplingParameters, TArrayView<const bool> SkipTris)
@@ -505,6 +550,42 @@ void FExteriorVisibilitySampling::ComputePerTriangleOcclusion(const FDynamicMesh
 	FSkipTransparentMeshWrapper SkipTransparent(&TargetMesh, IsTriTransparent);
 	TMeshAABBTree3<FSkipTransparentMeshWrapper> Spatial(&SkipTransparent, true);
 	return ComputePerTriangleOcclusionHelper< TMeshAABBTree3<FSkipTransparentMeshWrapper>, true >(TargetMesh, Spatial, OutTriOccluded, bPerPolyGroup, SamplingParameters, SkipTris, IsTriTransparent);
+}
+
+void FExteriorVisibilitySampling::ComputePerTriangleOcclusionFromDirections(const FDynamicMesh3& TargetMesh, TFunctionRef<bool(int32)> IsTriTransparent, TArray<bool>& OutTriOccluded, bool bPerPolyGroup,
+	TConstArrayView<FVector3d> InitialViewTestDirections, TConstArrayView<FVector3d> FullViewTestDirections, bool bAlsoSampleTriangleNormalDirections,
+	const FExteriorVisibilitySampling& SamplingParameters,
+	TArrayView<const bool> SkipTris)
+{
+	using namespace UE::Private::DetectExteriorVisibilityInternal;
+	FSkipTransparentMeshWrapper SkipTransparent(&TargetMesh, IsTriTransparent);
+	TMeshAABBTree3<FSkipTransparentMeshWrapper> Spatial(&SkipTransparent, true);
+	return ComputePerTriangleOcclusionHelper< TMeshAABBTree3<FSkipTransparentMeshWrapper>, true >(TargetMesh, Spatial, OutTriOccluded, bPerPolyGroup, SamplingParameters, SkipTris, IsTriTransparent,
+		InitialViewTestDirections, FullViewTestDirections,bAlsoSampleTriangleNormalDirections);
+}
+
+TArray<FVector3d> FExteriorVisibilitySampling::GetRestrictedViewDirections(TConstArrayView<FVector3d> RestrictViewDirections, double RestrictViewAngle, int32 NumSphereSamples)
+{
+	using namespace UE::Private::DetectExteriorVisibilityInternal;
+
+	TArray<FVector3d> SampleDirections = GenerateTestDirectionsHelper(NumSphereSamples, GenerateCardinalDirectionsHelper());
+	TArray<FVector3d> FoundDirections(RestrictViewDirections);
+	
+	double CosThresh = FMath::Cos(FMath::DegreesToRadians(RestrictViewAngle));
+	for (const FVector3d& SampleDir : SampleDirections)
+	{
+		bool bFoundInCone = false;
+		for (const FVector3d& RestrictDir : RestrictViewDirections)
+		{
+			if (SampleDir.Dot(RestrictDir) >= CosThresh)
+			{
+				FoundDirections.Add(SampleDir);
+				break;
+			}
+		}
+	}
+
+	return FoundDirections;
 }
 
 

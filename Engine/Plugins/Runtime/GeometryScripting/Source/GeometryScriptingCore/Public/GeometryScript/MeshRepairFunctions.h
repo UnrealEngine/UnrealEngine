@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GeometryScript/GeometryScriptTypes.h"
+#include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "MeshRepairFunctions.generated.h"
 
 #define UE_API GEOMETRYSCRIPTINGCORE_API
@@ -138,11 +139,43 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	float NormalOffset = 1e-6f;
 
-	/**  */
+	/** Whether to compact the resulting mesh after triangles are deleted */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bCompactResult = true;
 };
 
+USTRUCT(BlueprintType)
+struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptSelectHiddenTrianglesFromOutsideOptions
+{
+	GENERATED_BODY()
+public:
+
+	// Approximate spacing between samples on triangle faces used for determining visibility
+	// Set a smaller value to increase the number of visibility samples per triangle, which can give more accurate visibility results
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	double SampleSpacing = 1.0;
+
+	// Whether to treat faces as double-sided when determining visibility
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bDoubleSided = false;
+
+	// Number of directions to test for visibility. Note: RestrictToViewDirections will filter the view directions after they are sampled from a full sphere, so the actual number of sampled directions will be smaller if restricted.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	int32 NumSearchDirections = 128;
+
+	// Whether to decide visibility on a per-polygroup basis, rather than per-triangle
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bPerPolyGroup = false;
+
+	// If not empty, only allow views along these directions (or a direction within the ViewDirectionAngleRange cone of these directions)
+	// To be specific: A mesh sample P is visible from given direction D if a ray starting at P-D*(Mesh Diameter), cast in direction D, reaches P
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	TArray<FVector> RestrictToViewDirections;
+
+	// Field of view to use for the RestrictViewDirections (if any), in degrees
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	double ViewDirectionAngleRange = 45;
+};
 
 
 UENUM(BlueprintType)
@@ -263,11 +296,28 @@ public:
 	* Removes any triangles in the mesh that are not visible from the exterior view, under various definitions of "visible" and "outside"
 	* as specified by the Options.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta=(ScriptMethod, KeyWords = "Jacket Occluded"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	RemoveHiddenTriangles(  
 		UDynamicMesh* TargetMesh, 
 		FGeometryScriptRemoveHiddenTrianglesOptions Options,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/*
+	* Select mesh triangles hidden from outside views, with optional filtering on view directions
+	*
+	* @param IgnoreSelection Optionally indicate parts of the mesh that should not be included in the ResultSelection, so do not need to be tested for occlusion
+	* @param TransparentSelection Optionally indicate parts of the mesh that should not be considered occluding, e.g. transparent triangles
+	* @param ResultSelection The fully occluded triangles of the target mesh (based on the options / transparencies, and excluding any IgnoreSelection triangles)
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Repair", meta = (ScriptMethod, KeyWords = "Remove Jacket Occluded"))
+	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	SelectHiddenTrianglesFromOutside(
+		UDynamicMesh* TargetMesh, 
+		FGeometryScriptSelectHiddenTrianglesFromOutsideOptions Options,
+		FGeometryScriptMeshSelection IgnoreSelection,
+		FGeometryScriptMeshSelection TransparentSelection,
+		FGeometryScriptMeshSelection& ResultSelection,
 		UGeometryScriptDebug* Debug = nullptr);
 
 	/**
