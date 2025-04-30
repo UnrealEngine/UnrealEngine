@@ -12409,7 +12409,7 @@ private:
 
         const CTypeBase* NegativeUpperBound = InnerTypes._NegativeType;
         const CTypeBase* PositiveUpperBound = InnerTypes._PositiveType;
-        if (bCastableSubtype)
+        if (bCastableSubtype && VerseFN::UploadedAtFNVersion::EnforceCastableSubtype(_Context._Package->_UploadedAtFNVersion))
         {
             NegativeUpperBound = &_Program->GetOrCreateCastableType(*NegativeUpperBound);
             PositiveUpperBound = &_Program->GetOrCreateCastableType(*PositiveUpperBound);

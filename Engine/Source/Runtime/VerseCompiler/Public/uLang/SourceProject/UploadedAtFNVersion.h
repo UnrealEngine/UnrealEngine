@@ -45,5 +45,6 @@ namespace VerseFN
         inline bool AllowEnumeratorsToAliasBuiltinDefinitions(const uint32_t CurrentVersion) { return CurrentVersion <  3430; }
         inline bool DetectInaccessibleTypeArguments(const uint32_t CurrentVersion)           { return CurrentVersion >= 3600; }
         inline bool EnforceTupleElementExprFallibility(const uint32_t CurrentVersion)        { return CurrentVersion >= 3600; }
+        inline bool EnforceCastableSubtype(const uint32_t CurrentVersion)                     { return CurrentVersion >= 3700; }
     }
 }
