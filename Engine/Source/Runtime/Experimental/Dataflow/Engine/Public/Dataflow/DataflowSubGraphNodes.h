@@ -47,6 +47,8 @@ public:
 	virtual const FInstancedPropertyBag& GetPropertyBag(const FDataflowDynamicConnections* Caller) override { return PropertyBag; }
 	/* End IOwnerInterface */
 
+	DATAFLOWENGINE_API void AddConnectionsTo(TArrayView<FDataflowConnection*> Connections);
+
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual void PostSerialize(const FArchive& Ar) override;
@@ -83,6 +85,8 @@ public:
 	virtual FDataflowNode* GetOwner(const FDataflowDynamicConnections* Caller) override { return this; }
 	virtual const FInstancedPropertyBag& GetPropertyBag(const FDataflowDynamicConnections* Caller) override { return PropertyBag; }
 	/* End IOwnerInterface */
+
+	DATAFLOWENGINE_API void AddConnectionsTo(TArrayView<FDataflowConnection*> Connections);
 
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

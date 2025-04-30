@@ -296,6 +296,20 @@ const FDataflowConnection* FDataflowSubGraphInputNode::OnDropConnectionOnNode(co
 	return nullptr;
 }
 
+void FDataflowSubGraphInputNode::AddConnectionsTo(TArrayView<FDataflowConnection*> Connections)
+{
+	using namespace  UE::Dataflow::SubGraphNodes;
+	for (const FDataflowConnection* Connection : Connections)
+	{
+		if (Connection && SupportsDropConnectionOnNode(Connection->GetType(), Connection->GetDirection()))
+		{
+			const FPropertyBagPropertyDesc Desc = Private::GetPropertyBagPropertyDescFromDataflowConnection(*Connection);
+			PropertyBag.AddProperties({ Desc });
+		}
+	}
+	DynamicConnections.Refresh();
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FDataflowSubGraphOutputNode::FDataflowSubGraphOutputNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -341,6 +355,20 @@ const FDataflowConnection* FDataflowSubGraphOutputNode::OnDropConnectionOnNode(c
 		return FindInput(Desc.Name);
 	}
 	return nullptr;
+}
+
+void FDataflowSubGraphOutputNode::AddConnectionsTo(TArrayView<FDataflowConnection*> Connections)
+{
+	using namespace  UE::Dataflow::SubGraphNodes;
+	for (const FDataflowConnection* Connection : Connections)
+	{
+		if (Connection && SupportsDropConnectionOnNode(Connection->GetType(), Connection->GetDirection()))
+		{
+			const FPropertyBagPropertyDesc Desc = Private::GetPropertyBagPropertyDescFromDataflowConnection(*Connection);
+			PropertyBag.AddProperties({ Desc });
+		}
+	}
+	DynamicConnections.Refresh();
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
