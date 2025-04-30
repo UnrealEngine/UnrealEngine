@@ -1639,6 +1639,10 @@ bool UAnimSequencerController::SetBoneTrackKeys(FName BoneName, const TArray<FVe
 	TArray<FQuat4f> FloatRotationalKeys;
 	TArray<FVector3f> FloatScalingKeys;
 
+	FloatPositionalKeys.Reserve(PositionalKeys.Num());
+	FloatRotationalKeys.Reserve(RotationalKeys.Num());
+	FloatScalingKeys.Reserve(ScalingKeys.Num());
+
 	Algo::Transform(PositionalKeys, FloatPositionalKeys, [](const FVector& V) { return FVector3f(V); });
 	Algo::Transform(RotationalKeys, FloatRotationalKeys, [](const FQuat& Q) { return FQuat4f(Q); });
 	Algo::Transform(ScalingKeys, FloatScalingKeys, [](const FVector& V) { return FVector3f(V); });
@@ -1767,6 +1771,9 @@ bool UAnimSequencerController::UpdateBoneTrackKeys(FName BoneName, const FInt32R
 	TArray<FVector3f> FloatPositionalKeys;
 	TArray<FQuat4f> FloatRotationalKeys;
 	TArray<FVector3f> FloatScalingKeys;
+	FloatPositionalKeys.Reserve(PositionalKeys.Num());
+	FloatRotationalKeys.Reserve(RotationalKeys.Num());
+	FloatScalingKeys.Reserve(ScalingKeys.Num());
 
 	Algo::Transform(PositionalKeys, FloatPositionalKeys, [](const FVector& V) { return FVector3f(V); });
 	Algo::Transform(RotationalKeys, FloatRotationalKeys, [](const FQuat& Q) { return FQuat4f(Q); });
