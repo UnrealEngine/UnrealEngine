@@ -76,7 +76,6 @@ Texture2D<uint> LightSamples;
 Texture2D<uint> HairTransmittanceMaskTexture;
 
 float MaxShadingWeight;
-float LightWasHiddenPDFWeightScale;
 uint UseShadingConfidence;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
@@ -383,7 +382,7 @@ void ShadeLightSamplesCS(
 			}
 
 			// Normalize weight by a number of samples taken
-			WeightRatioSum /= float(((NUM_SAMPLES_PER_PIXEL_1D * 3) / 4) * ((NUM_SAMPLES_PER_PIXEL_1D * 3) / 4));
+			WeightRatioSum /= float(NUM_SAMPLES_PER_PIXEL_1D * NUM_SAMPLES_PER_PIXEL_1D);
 
 			if (DebugContext.bIsActive)
 			{

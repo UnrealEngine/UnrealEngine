@@ -9,6 +9,7 @@
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
 #include "MegaLightsRayTracing.ush"
+#include "MegaLightsSampling.ush"
 
 uint VolumeDebugMode;
 float3 VolumeFrameJitterOffset;
@@ -17,6 +18,7 @@ float VolumeMinSampleWeight;
 uint3 DownsampledVolumeViewSize;
 float VolumeInverseSquaredLightDistanceBiasScale;
 uint DebugLightId;
+float VolumeGuideByHistoryHiddenRatio;
 
 uint3 VolumeVisibleLightHashTileSize;
 uint3 HistoryVolumeVisibleLightHashViewSizeInTiles;
@@ -28,16 +30,6 @@ uint3 GetSampleCoord(uint3 DownsampledVolumeCoord, uint LightSampleIndex)
 {
 	return DownsampledVolumeCoord * NumSamplesPerVoxel + uint3(LightSampleIndex % NUM_SAMPLES_PER_VOXEL_3D_X, LightSampleIndex / NUM_SAMPLES_PER_VOXEL_3D_X, 0);
 }
-
-struct FLightSampler
-{
-	float LightIndexRandom[NUM_SAMPLES_PER_VOXEL_1D];
-	FLightSample LightSamples[NUM_SAMPLES_PER_VOXEL_1D];
-
-	uint NumVisibleSamples;
-	float VisibleWeightSum;
-	float HiddenWeightSum;
-};
 
 void SampleLight(
 	float3 TranslatedWorldPosition,
@@ -51,7 +43,8 @@ void SampleLight(
 	FDeferredLightData LightData,
 	float VolumetricScatteringIntensity,
 	uint PrevForwardLightIndex,
-	inout FLightSampler LightSampler,
+	inout FLightSampler VisibleLightSampler,
+	inout FLightSampler HiddenLightSampler,
     inout FShaderPrintContext DebugContext)
 {		
 	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity) * View.PreExposure;
@@ -77,49 +70,13 @@ void SampleLight(
 
 	if (SampleWeight > VolumeMinSampleWeight)
 	{
-		if (bWasVisibleInLastFrame && LightSampler.NumVisibleSamples > 0)
+		if (bWasVisibleInLastFrame)
 		{
-			float Tau = LightSampler.VisibleWeightSum / (LightSampler.VisibleWeightSum + SampleWeight);
-			LightSampler.VisibleWeightSum += SampleWeight;
-
-			for (uint LightSampleIndex = 0; LightSampleIndex < LightSampler.NumVisibleSamples; ++LightSampleIndex)
-			{
-				if (LightSampler.LightIndexRandom[LightSampleIndex] < Tau)
-				{
-					LightSampler.LightIndexRandom[LightSampleIndex] /= Tau;
-				}
-				else
-				{
-					// Select this sample
-					LightSampler.LightIndexRandom[LightSampleIndex] = (LightSampler.LightIndexRandom[LightSampleIndex] - Tau) / (1.0f - Tau);
-					LightSampler.LightSamples[LightSampleIndex].LocalLightIndex = ForwardLightIndex;
-					LightSampler.LightSamples[LightSampleIndex].Weight = SampleWeight;
-				}
-
-				LightSampler.LightIndexRandom[LightSampleIndex] = clamp(LightSampler.LightIndexRandom[LightSampleIndex], 0, 0.9999f);
-			}
+			AddLightSample(VisibleLightSampler, SampleWeight, ForwardLightIndex, bWasVisibleInLastFrame);
 		}
 		else
 		{
-			float Tau = LightSampler.HiddenWeightSum / (LightSampler.HiddenWeightSum + SampleWeight);
-			LightSampler.HiddenWeightSum += SampleWeight;
-
-			for (uint LightSampleIndex = LightSampler.NumVisibleSamples; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
-			{
-				if (LightSampler.LightIndexRandom[LightSampleIndex] < Tau)
-				{
-					LightSampler.LightIndexRandom[LightSampleIndex] /= Tau;
-				}
-				else
-				{
-					// Select this sample
-					LightSampler.LightIndexRandom[LightSampleIndex] = (LightSampler.LightIndexRandom[LightSampleIndex] - Tau) / (1.0f - Tau);
-					LightSampler.LightSamples[LightSampleIndex].LocalLightIndex = ForwardLightIndex;
-					LightSampler.LightSamples[LightSampleIndex].Weight = SampleWeight;
-				}
-
-				LightSampler.LightIndexRandom[LightSampleIndex] = clamp(LightSampler.LightIndexRandom[LightSampleIndex], 0, 0.9999f);
-			}
+			AddLightSample(HiddenLightSampler, SampleWeight, ForwardLightIndex, bWasVisibleInLastFrame);
 		}
 	}
 }
@@ -132,7 +89,8 @@ void SampleLight(
 	uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE],
 	bool bHasValidHistory, 
 	uint LocalLightIndex,
-	inout FLightSampler LightSampler,
+	inout FLightSampler VisibleLightSampler,
+	inout FLightSampler HiddenLightSampler,
 	inout FShaderPrintContext DebugContext)
 {
 	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);	
@@ -144,7 +102,10 @@ void SampleLight(
 
 	SampleLight(
 		TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
-		VisibleLightHash, bHasValidHistory, LocalLightIndex, LocalLightData.Internal.LightSceneId, LightData, VolumetricScatteringIntensity, LocalLightData.Internal.PrevLocalLightIndex, LightSampler, DebugContext);
+		VisibleLightHash, bHasValidHistory, LocalLightIndex, LocalLightData.Internal.LightSceneId, LightData, VolumetricScatteringIntensity, LocalLightData.Internal.PrevLocalLightIndex,
+		VisibleLightSampler,
+		HiddenLightSampler,
+		DebugContext);
 }
 
 void SampleDirectionalLight(
@@ -155,7 +116,8 @@ void SampleDirectionalLight(
 	float LightVolumetricSoftFadeDistance,
 	uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE],
 	bool bHasValidHistory, 
-	inout FLightSampler LightSampler,
+	inout FLightSampler VisibleLightSampler,
+	inout FLightSampler HiddenLightSampler,
 	inout FShaderPrintContext DebugContext)
 {
 	uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
@@ -170,7 +132,10 @@ void SampleDirectionalLight(
 
 	SampleLight(
 		TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
-		VisibleLightHash, bHasValidHistory, LightIndex, ForwardLightData.LightSceneId, LightData, VolumetricScatteringIntensity, ForwardLightData.PrevLocalLightIndex, LightSampler, DebugContext);
+		VisibleLightHash, bHasValidHistory, LightIndex, ForwardLightData.LightSceneId, LightData, VolumetricScatteringIntensity, ForwardLightData.PrevLocalLightIndex,
+		VisibleLightSampler,
+		HiddenLightSampler,
+		DebugContext);
 }
 
 /**
@@ -255,7 +220,6 @@ void VolumeGenerateLightSamplesCS(
 				Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | History"), FontSilver);
 			}
 
-			bool bAnyLightVisible = false;
 			uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
 			for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 			{
@@ -266,7 +230,6 @@ void VolumeGenerateLightSamplesCS(
 					const uint3 PrevVisibilityTileCoord = clamp(PrevDownsampledVolumeCoord / VolumeVisibleLightHashTileSize, 0u, HistoryVolumeVisibleLightHashViewSizeInTiles - 1);
 					const uint HistoryBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((PrevVisibilityTileCoord.z * HistoryVolumeVisibleLightHashViewSizeInTiles.y + PrevVisibilityTileCoord.y) * HistoryVolumeVisibleLightHashViewSizeInTiles.x + PrevVisibilityTileCoord.x);
 					VisibleLightHash[IndexInHash] = VolumeVisibleLightHashHistory[HistoryBufferBase + IndexInHash];
-					bAnyLightVisible = bAnyLightVisible || VisibleLightHash[IndexInHash] != 0;
 				}
 				#endif
 			}
@@ -275,38 +238,9 @@ void VolumeGenerateLightSamplesCS(
 			uint LinearIndex = CellIndex.x + CellIndex.y * 2 + CellIndex.z * 4;
 			LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 8;
 
-			FLightSampler LightSampler;
-			LightSampler.NumVisibleSamples = 
-				bAnyLightVisible 
-				? (LinearIndex == 0 || LinearIndex == 7 // only try hidden lights in 1/4 voxels
-					? (bHasValidHistory 
-						? (NUM_SAMPLES_PER_VOXEL_1D * 3) / 4 
-						: NUM_SAMPLES_PER_VOXEL_1D / 2) 
-					: NUM_SAMPLES_PER_VOXEL_1D) 
-				: 0;
-			LightSampler.VisibleWeightSum = 0.0f;
-			LightSampler.HiddenWeightSum = 0.0f;
-
-			// Initialize random variables using Fast Blue Noise
-			{
-				float RandomScalar = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord), MegaLightsStateFrameIndex);
-				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
-				{
-					LightSampler.LightSamples[LightSampleIndex] = InitLightSample();
-
-					LightSampler.LightIndexRandom[LightSampleIndex] = (RandomScalar + LightSampleIndex) / NUM_SAMPLES_PER_VOXEL_1D;
-
-					// Initialize random variables using stratified Fast Blue Noise
-					if (LightSampleIndex < LightSampler.NumVisibleSamples)
-					{
-						LightSampler.LightIndexRandom[LightSampleIndex] = (RandomScalar + LightSampleIndex) / float(LightSampler.NumVisibleSamples);
-					}
-					else
-					{
-						LightSampler.LightIndexRandom[LightSampleIndex] = (RandomScalar + LightSampleIndex - LightSampler.NumVisibleSamples) / float(NUM_SAMPLES_PER_VOXEL_1D - LightSampler.NumVisibleSamples);
-					}
-				}
-			}
+			const float RandomScalar = BlueNoiseScalar(VolumeCoordToNoiseCoord(DownsampledVolumeCoord), MegaLightsStateFrameIndex);
+			FLightSampler LightSampler = InitLightSampler(RandomScalar);
+			FLightSampler HiddenLightSampler = InitLightSampler(1.0f - RandomScalar);
 
 			const uint EyeIndex = 0;
 			const uint GridIndex = ComputeLightGridCellIndex(VolumeCoord.xy * MegaLightsVolumePixelSize, SceneDepth, EyeIndex);
@@ -331,7 +265,7 @@ void VolumeGenerateLightSamplesCS(
 					}
 						
 					++GridLightIndex;
-					SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
+					SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, HiddenLightSampler, DebugContext);
 				}
 			}
 			else
@@ -349,7 +283,7 @@ void VolumeGenerateLightSamplesCS(
 					if (LocalLightIndex == VectorLocalLightIndex)
 					{
 						++GridLightIndex;
-						SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
+						SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, HiddenLightSampler, DebugContext);
 					}
 				}
 			}
@@ -357,21 +291,17 @@ void VolumeGenerateLightSamplesCS(
 			// sample directional lights
 			for (uint Index = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
 			{
-				SampleDirectionalLight(Index, TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LightSampler, DebugContext);
+				SampleDirectionalLight(Index, TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LightSampler, HiddenLightSampler, DebugContext);
 			}
 
 			if (DebugContext.bIsActive)
 			{
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("Num Visible Samples: "));
-				Print(DebugContext, LightSampler.NumVisibleSamples, FontValue);
-				Print(DebugContext, bAnyLightVisible, FontValue);
-				Newline(DebugContext);
 				Print(DebugContext, TEXT("Visible Weight sum : "));
-				Print(DebugContext, LightSampler.VisibleWeightSum, FontValue);
+				Print(DebugContext, LightSampler.WeightSum, FontValue);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("Hidden Weight sum  : "));
-				Print(DebugContext, LightSampler.HiddenWeightSum, FontValue);
+				Print(DebugContext, HiddenLightSampler.WeightSum, FontValue);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("Selected	: "));
 				Newline(DebugContext);
@@ -379,11 +309,7 @@ void VolumeGenerateLightSamplesCS(
 
 				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 				{
-					FLightSample LightSample = LightSampler.LightSamples[LightSampleIndex];
-						
-					Newline(DebugContext);
-					Print(DebugContext, LightSample.LocalLightIndex, FontValue); 
-					Print(DebugContext, LightSample.Weight, FontValue);
+					FCandidateLightSample LightSample = UnpackCandidateLightSample(LightSampler.PackedSamples[LightSampleIndex]);
 
 					if (VolumeDebugMode == DEBUG_MODE_VISUALIZE_SAMPLING)
 					{
@@ -400,9 +326,18 @@ void VolumeGenerateLightSamplesCS(
 				}
 			}
 
+			CombineLightSamplers(LightSampler, HiddenLightSampler, bHasValidHistory, VolumeGuideByHistoryHiddenRatio, DebugContext);
+
+			// Finalize samples
 			for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 			{
-				FLightSample LightSample = LightSampler.LightSamples[LightSampleIndex];
+				FCandidateLightSample CandidateLightSample = UnpackCandidateLightSample(LightSampler.PackedSamples[LightSampleIndex]);
+
+				FLightSample LightSample = InitLightSample();
+				LightSample.bVisible = true;
+				LightSample.bGuidedAsVisible = true;
+				LightSample.LocalLightIndex = CandidateLightSample.LocalLightIndex;
+				LightSample.Weight = CandidateLightSample.Weight;
 
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
@@ -411,16 +346,16 @@ void VolumeGenerateLightSamplesCS(
 
 					// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes
 					LightSample.bGuidedAsVisible = bCastVolumetricShadow ? false : true;
-					LightSample.bVisible = true;
+					LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight);
+				}
 
-					if (LightSampleIndex < LightSampler.NumVisibleSamples)
-					{
-						LightSample.Weight = LightSampler.VisibleWeightSum / (LightSampler.NumVisibleSamples * LightSample.Weight);
-					}
-					else
-					{
-						LightSample.Weight = LightSampler.HiddenWeightSum / ((NUM_SAMPLES_PER_VOXEL_1D - LightSampler.NumVisibleSamples) * LightSample.Weight);
-					}
+				if (DebugContext.bIsActive)
+				{
+					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+
+					Newline(DebugContext);
+					Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+					Print(DebugContext, LightSample.Weight, FontValue);
 				}
 
 				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(LightSample);

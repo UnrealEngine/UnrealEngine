@@ -34,7 +34,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactor(
 static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixel(
 	TEXT("r.MegaLights.NumSamplesPerPixel"),
 	4,
-	TEXT("Number of samples per pixel. Supported values: 4 or 16."),
+	TEXT("Number of samples per pixel. Supported values: 2, 4 and 16."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -62,6 +62,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistory(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryVisibleSamplePercentage(
+	TEXT("r.MegaLights.GuideByHistory.VisibleSamplePercentage"),
+	0.8f,
+	TEXT("Percentage of samples which should be used to sample visible lights. Higher values reduce noise, but are slower to discover new visible lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistoryFilter(
 	TEXT("r.MegaLights.GuideByHistory.Filter"),
 	1,
@@ -69,24 +76,10 @@ static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistoryFilter(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryHiddenPDFWeightScale(
-	TEXT("r.MegaLights.GuideByHistory.HiddenPDFWeightScale"),
-	0.1f,
-	TEXT("Weight applied to PDF of lights which were hidden last frame. Low values efficiently discard samples from hidden lights, but add lag in discovering newly enabled lights."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryAreaLightHiddenWeight(
 	TEXT("r.MegaLights.GuideByHistory.AreaLightHiddenWeight"),
 	0.25f,
 	TEXT("PDF weight for hidden parts of an area light. 1 will disable area light guiding. Lower values will improve static quality, but will cause more artifacts in motion when area light guiding is wrong."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryHistoryMissHiddenPDFWeightScale(
-	TEXT("r.MegaLights.GuideByHistory.HistoryMissHiddenPDFWeightScale"),
-	0.4f,
-	TEXT("HiddenPDFWeightScale for pixels which don't have exact history due to camera or object movement ."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -321,6 +314,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGuideByHistory(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarMegaLightsVolumeGuideByHistoryVisibleSamplePercentage(
+	TEXT("r.MegaLights.Volume.GuideByHistory.VisibleSamplePercentage"),
+	0.8f,
+	TEXT("Percentage of samples which should be used to sample visible lights. Higher values reduce noise, but are slower to discover new visible lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGuideByHistoryFilter(
 	TEXT("r.MegaLights.Volume.GuideByHistory.Filter"),
 	1,
@@ -370,8 +370,8 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactorHairStrands(
 
 static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixelHairStrands(
 	TEXT("r.MegaLights.HairStrands.NumSamplesPerPixel"),
-	1,
-	TEXT("Number of samples per pixel with hair strands. Supported values: 4 or 16."),
+	4,
+	TEXT("Number of samples per pixel with hair strands. Supported values: 2, 4 and 16."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -508,9 +508,13 @@ namespace MegaLights
 		{
 			return FIntPoint(4, 4);
 		}
-		else
+		else if (NumSamplesPerPixel1d >= 4)
 		{
 			return FIntPoint(2, 2);
+		}
+		else
+		{
+			return FIntPoint(2, 1);
 		}
 	}
 
@@ -714,6 +718,29 @@ namespace MegaLights
 		}
 		return Out;
 	}
+
+	float GetGuideByHistoryHiddenRatio(float VisibleSamplePercentage)
+	{
+		VisibleSamplePercentage = FMath::Clamp(VisibleSamplePercentage, 0.0f, 1.0f);
+		if (VisibleSamplePercentage > 0.0f)
+		{
+			return (1 - VisibleSamplePercentage) / VisibleSamplePercentage;
+		}
+		else
+		{
+			return 0.0f;
+		}
+	}
+
+	float GetGuideByHistoryHiddenRatio()
+	{
+		return GetGuideByHistoryHiddenRatio(CVarMegaLightsGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
+	}
+
+	float GetVolumeGuideByHistoryHiddenRatio()
+	{
+		return GetGuideByHistoryHiddenRatio(CVarMegaLightsVolumeGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
+	}
 };
 
 class FTileClassificationCS : public FGlobalShader
@@ -803,6 +830,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
 		SHADER_PARAMETER(uint32, GuideByHistoryMode)
 		SHADER_PARAMETER(float, AreaLightHiddenPDFWeight)
+		SHADER_PARAMETER(float, GuideByHistoryHiddenRatio)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowMaskBits)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MegaLightsDepthHistory)
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
@@ -813,11 +841,11 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE);
-	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
 	class FGuideByHistory : SHADER_PERMUTATION_BOOL("GUIDE_BY_HISTORY");
-	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
-	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FGuideByHistory, FDebugMode, FInputType>;
+	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FGuideByHistory, FInputType, FDebugMode>;
 
 	static int32 GetGroupSize()
 	{	
@@ -896,6 +924,7 @@ class FVolumeGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float>, RWVolumeLightSamples)
 		SHADER_PARAMETER(FIntVector, HistoryVolumeVisibleLightHashViewSizeInTiles)
 		SHADER_PARAMETER(FIntVector, VolumeVisibleLightHashTileSize)
+		SHADER_PARAMETER(float, VolumeGuideByHistoryHiddenRatio)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FNumSamplesPerVoxel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_VOXEL_1D", 2, 4);
@@ -1011,7 +1040,6 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairTransmittanceMaskTexture)
 		SHADER_PARAMETER(uint32, UseShadingConfidence)
-		SHADER_PARAMETER(float, LightWasHiddenPDFWeightScale)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -1021,10 +1049,10 @@ class FShadeLightSamplesCS : public FGlobalShader
 
 	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE);
 	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
-	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
-	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
 	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
-	using FPermutationDomain = TShaderPermutationDomain<FTileType, FDownsampleFactor, FNumSamplesPerPixel1d, FDebugMode, FInputType>;
+	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FTileType, FDownsampleFactor, FNumSamplesPerPixel1d, FInputType, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1090,7 +1118,7 @@ class FVisibleLightHashCS : public FGlobalShader
 		return 8;
 	}
 
-	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerPixel1d, FDebugMode>;
 
@@ -1508,7 +1536,7 @@ class FMegaLightHairTransmittanceCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FMegaLightHairTransmittanceCS)
 	SHADER_USE_PARAMETER_STRUCT(FMegaLightHairTransmittanceCS, FGlobalShader)
 
-	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 4, 16);
+	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
 	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerPixel1d>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -1998,6 +2026,7 @@ static void InternalRenderMegaLights(
 				PassParameters->VisibleLightMaskHashHistory = VisibleLightMaskHashHistory != nullptr ? GraphBuilder.CreateSRV(VisibleLightMaskHashHistory) : nullptr;
 				PassParameters->GuideByHistoryMode = CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
 				PassParameters->AreaLightHiddenPDFWeight = CVarMegaLightsGuideByHistoryAreaLightHiddenWeight.GetValueOnRenderThread();
+				PassParameters->GuideByHistoryHiddenRatio = MegaLights::GetGuideByHistoryHiddenRatio();
 				PassParameters->MegaLightsDepthHistory = SceneDepthHistory;
 				PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 				PassParameters->HistoryUVMinMax = HistoryUVMinMax;
@@ -2009,8 +2038,8 @@ static void InternalRenderMegaLights(
 				PermutationVector.Set<FGenerateLightSamplesCS::FTileType>(TileType);
 				PermutationVector.Set<FGenerateLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 				PermutationVector.Set<FGenerateLightSamplesCS::FGuideByHistory>(VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr);
-				PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebug);
 				PermutationVector.Set<FGenerateLightSamplesCS::FInputType>(uint32(InputType));
+				PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebug);
 				auto ComputeShader = View.ShaderMap->GetShader<FGenerateLightSamplesCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
@@ -2039,6 +2068,7 @@ static void InternalRenderMegaLights(
 				PassParameters->RWVolumeLightSamples = GraphBuilder.CreateUAV(VolumeLightSamples);
 				PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryVolumeVisibleLightHashViewSizeInTiles;
 				PassParameters->VolumeVisibleLightHashTileSize = VolumeVisibleLightHashTileSize;
+				PassParameters->VolumeGuideByHistoryHiddenRatio = MegaLights::GetVolumeGuideByHistoryHiddenRatio();
 
 				FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
@@ -2179,15 +2209,14 @@ static void InternalRenderMegaLights(
 				PassParameters->TileData = GraphBuilder.CreateSRV(TileData);
 				PassParameters->LightSamples = LightSamples;
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
-				PassParameters->LightWasHiddenPDFWeightScale = CVarMegaLightsGuideByHistoryHiddenPDFWeightScale.GetValueOnRenderThread();
 				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
 
 				FShadeLightSamplesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FShadeLightSamplesCS::FTileType>(TileType);
 				PermutationVector.Set<FShadeLightSamplesCS::FDownsampleFactor>(DownsampleFactor);
 				PermutationVector.Set<FShadeLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
-				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
 				PermutationVector.Set<FShadeLightSamplesCS::FInputType>(uint32(InputType));
+				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
 				auto ComputeShader = View.ShaderMap->GetShader<FShadeLightSamplesCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(

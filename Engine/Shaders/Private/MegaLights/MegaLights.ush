@@ -3,7 +3,7 @@
 #pragma once
 
 // Change this to force recompilation of all MegaLights shaders
-#pragma message("UESHADERMETADATA_VERSION DE1BB227-477F-4068-96F2-29326EABCE73")
+#pragma message("UESHADERMETADATA_VERSION VE4B3E07-ACF4-2565-BF1C-747A9EA5FD52")
 
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 

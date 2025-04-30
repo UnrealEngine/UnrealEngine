@@ -93,9 +93,14 @@ float3 GetMegaLightsVolumeLighting(
 	{
 		const bool bSoftFadeEnabled = LightSoftFading > 0;
 
-		float3 L = 0;
-		float3 ToLight = 0;
-		float LightMask = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, ToLight, L);
+		float3 L = LightData.Direction;
+		float3 ToLight = L;
+		float LightMask = 1.0f;
+
+		if (LightData.bRadialLight)
+		{
+			LightMask = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, ToLight, L);
+		}
 
 		float Lighting;
 		if (LightData.bRectLight)
