@@ -112,8 +112,23 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 		}
 	}
 
-	// OpenTrackIO only allows for spherical models right now.
-	NewStaticData.LensModel = FName(TEXT("Spherical"));
+	// Lens Distortion Model
+
+	for (const FLiveLinkOpenTrackIOLens_DistortionCoeff& Distortion : Data.Lens.Distortion)
+	{
+		if (Distortion.Model == UE::OpenTrackIO::BrownConradyUD)
+		{
+			NewStaticData.LensModel = FName(TEXT("Spherical Lens Model"));
+		}
+		else
+		{
+			NewStaticData.LensModel = Distortion.Model;
+		}
+
+		// For now we will pick the first available model, allowing custom distortion shaders
+		// to be used instead of only Spherical.
+		break;
+	}
 
 	return StaticDataStruct;
 }

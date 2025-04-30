@@ -13,6 +13,20 @@
 #include "LiveLinkOpenTrackIOTypes.generated.h"
 
 
+
+namespace UE::OpenTrackIO
+{
+	/** Brown-Conrady D-U, the default for nameless distortion model per opentrackio.org */
+	static const FName BrownConradyDU = TEXT("Brown-Conrady D-U");
+
+	/** Brown-Conrady U-D which corresponds to "Spherical" model in Unreal */
+	static const FName BrownConradyUD = TEXT("Brown-Conrady U-D");
+
+	/** 3DE4 Anamorphic Standard Degree 4 */
+	static const FName _3DE4AnamorphicStandardDegree4 = TEXT("3DE4 Anamorphic Standard Degree 4");
+}
+
+
 /**
  * Represents frame rate type from OpenTrack I/O. Value is represented in hertz using an fractional representation
  * Numerator / Denominator. The default value is 24 / 1 or 24 cycles per second.
@@ -106,10 +120,10 @@ struct FLiveLinkOpenTrackIOSensorDimensions
 	bool operator!=(const FLiveLinkOpenTrackIOSensorDimensions&) const = default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<double> Height;
+	TOptional<float> Height;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<double> Width;
+	TOptional<float> Width;
 };
 
 /**
@@ -255,7 +269,7 @@ struct FLiveLinkOpenTrackIOStaticCamera
 	 * to the value of the parameter divided by 360 times the capture frame rate.
 	 */
 	UPROPERTY(meta = (ClampMin = "0.0", ClampMax = "360.0"))
-	double ShutterAngle = 180.0;
+	float ShutterAngle = 180.0;
 };
 
 USTRUCT(BlueprintType)
@@ -290,7 +304,7 @@ struct FLiveLinkOpenTrackIOStaticLens
 	 * of both projection-matrix-based and field-of-view-based rendering as per the OpenLensIO documentation.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double DistortionOverscanMax = 1.0;
+	float DistortionOverscanMax = 1.0;
 
 	/**
 	 * Static maximum overscan factor on lens undistortion. This is an alternative
@@ -299,7 +313,7 @@ struct FLiveLinkOpenTrackIOStaticLens
 	 * documentation.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double UndistortionOverscanMax = 1.0;
+	float UndistortionOverscanMax = 1.0;
 
 	/** Non-blank string naming lens manufacturer */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
@@ -319,7 +333,7 @@ struct FLiveLinkOpenTrackIOStaticLens
 
 	/** Nominal focal length of the lens. The number printed on the side of a prime lens, e.g. 50 mm, and undefined in the case of a zoom lens. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double NominalFocalLength = 50;
+	float NominalFocalLength = 50;
 
 	/** List of free strings that describe the history of calibrations of the lens. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
@@ -806,10 +820,10 @@ struct FLiveLinkOpenTrackIOLens_DistortionOffset
 	}
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double X = 0;
+	float X = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double Y = 0;
+	float Y = 0;
 };
 
 /**
@@ -840,13 +854,13 @@ struct FLiveLinkOpenTrackIOLens_Encoders
 	bool operator!=(const FLiveLinkOpenTrackIOLens_Encoders&) const = default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double Focus = 0;
+	float Focus = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double Iris = 0;
+	float Iris = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double Zoom = 0;
+	float Zoom = 0;
 };
 
 
@@ -899,13 +913,13 @@ struct FLiveLinkOpenTrackIOLens_ExposureFalloff
 	bool operator!=(const FLiveLinkOpenTrackIOLens_ExposureFalloff&) const = default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double A1 = 0;
+	float A1 = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double A2 = 0;
+	float A2 = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double A3 = 0;
+	float A3 = 0;
 };
 
 USTRUCT(BlueprintType)
@@ -924,13 +938,20 @@ struct FLiveLinkOpenTrackIOLens_DistortionCoeff
 	bool operator!=(const FLiveLinkOpenTrackIOLens_DistortionCoeff&) const = default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TArray<double> Radial;
+	FName Model;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TArray<double> Tangential;
+	TArray<float> Radial;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double Overscan = 0.0;
+	TArray<float> Tangential;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
+	float Overscan = 0.0;
+
+	/** This is not currently in the spec but it would simplify sending any set of unnamed parameters */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
+	TArray<float> Custom;
 };
 
 USTRUCT(BlueprintType)
@@ -954,7 +975,7 @@ struct FLiveLinkOpenTrackIOLens
 	 * negotiation between a particular producer and consumer.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TArray<double> Custom;
+	TArray<float> Custom;
 
 	/**
 	 * A list of Distortion objects that each define the coefficients for calculating the distortion characteristics of a lens comprising radial
@@ -983,7 +1004,7 @@ struct FLiveLinkOpenTrackIOLens
 	 * virtual camera’s transform chain.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<double> EntrancePupilOffset;
+	TOptional<float> EntrancePupilOffset;
 
 	/**
 	 * Coefficients for calculating the exposure fall-off (vignetting) of a lens
@@ -993,15 +1014,15 @@ struct FLiveLinkOpenTrackIOLens
 
 	/** The linear f-number of the lens, equal to the focal length divided by the diameter of the entrance pupil. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<double> FStop;
+	TOptional<float> FStop;
 
 	/** Distance between the pinhole and the image plane in the simple CGI pinhole camera model. (millimeters) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<double> PinholeFocalLength;
+	TOptional<float> PinholeFocalLength;
 
 	/** Focus distance/position of the lens in meters. */ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<double> FocusDistance;
+	TOptional<float> FocusDistance;
 
 	/**  Offset in x and y of the centre of perspective projection of the virtual camera */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
@@ -1013,7 +1034,7 @@ struct FLiveLinkOpenTrackIOLens
 
 	/** T-stop: Linear t-number of the lens, equal to the F-number of the lens divided by the square root of the transmittance of the lens. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	double TStop = 0.0;
+	float TStop = 0.0;
 };
 
 /**
