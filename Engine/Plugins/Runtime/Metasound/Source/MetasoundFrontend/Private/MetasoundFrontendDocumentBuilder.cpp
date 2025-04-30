@@ -3171,7 +3171,7 @@ const FMetasoundFrontendDocument& FMetaSoundFrontendDocumentBuilder::GetConstDoc
 const IMetaSoundDocumentInterface& FMetaSoundFrontendDocumentBuilder::GetConstDocumentInterfaceChecked() const
 {
 	const IMetaSoundDocumentInterface* Interface = DocumentInterface.GetInterface();
-	checkf(Interface, TEXT("Failed to return document; interface must always be valid while builder is operating on MetaSound UObject!"));
+	checkf(Interface, TEXT("Failed to return document; interface must always be valid while builder is operating on MetaSound UObject! Builder constructed with asset at %s"), *HintPath.ToString());
 	return *Interface;
 }
 
@@ -3186,7 +3186,7 @@ const FString FMetaSoundFrontendDocumentBuilder::GetDebugName() const
 const FMetasoundFrontendDocument& FMetaSoundFrontendDocumentBuilder::GetDocument() const
 {
 	const IMetaSoundDocumentInterface* Interface = DocumentInterface.GetInterface();
-	checkf(Interface, TEXT("Failed to return document; interface must always be valid while builder is operating on MetaSound UObject!"));
+	checkf(Interface, TEXT("Failed to return document; interface must always be valid while builder is operating on MetaSound UObject! Builder constructed with asset at %s"), *HintPath.ToString());
 	return Interface->GetConstDocument();
 }
 
@@ -3203,14 +3203,14 @@ Metasound::Frontend::FDocumentModifyDelegates& FMetaSoundFrontendDocumentBuilder
 const IMetaSoundDocumentInterface& FMetaSoundFrontendDocumentBuilder::GetDocumentInterface() const
 {
 	const IMetaSoundDocumentInterface* Interface = DocumentInterface.GetInterface();
-	checkf(Interface, TEXT("Failed to return document; interface must always be valid while builder is operating on MetaSound UObject!"));
+	checkf(Interface, TEXT("Failed to return document; interface must always be valid while builder is operating on MetaSound UObject! Builder constructed with asset at %s"), *HintPath.ToString());
 	return *Interface;
 }
 
 IMetaSoundDocumentInterface& FMetaSoundFrontendDocumentBuilder::GetDocumentInterfaceChecked() const
 {
 	IMetaSoundDocumentInterface* Interface = DocumentInterface.GetInterface();
-	checkf(Interface, TEXT("Failed to return document; interface must always be valid while builder is operating on MetaSound UObject!"));
+	checkf(Interface, TEXT("Failed to return document; interface must always be valid while builder is operating on MetaSound UObject! Builder constructed with asset at %s"), *HintPath.ToString());
 	return *Interface;
 }
 
@@ -3265,6 +3265,10 @@ const TSet<FName>* FMetaSoundFrontendDocumentBuilder::GetGraphInputsInheritingDe
 	return nullptr;
 }
 
+const FTopLevelAssetPath& FMetaSoundFrontendDocumentBuilder::GetHintPath() const
+{
+	return HintPath;
+}
 
 FMetasoundAssetBase& FMetaSoundFrontendDocumentBuilder::GetMetasoundAsset() const
 {
@@ -4216,8 +4220,11 @@ void FMetaSoundFrontendDocumentBuilder::BeginBuilding(TSharedPtr<Metasound::Fron
 {
 	using namespace Metasound::Frontend;
 
+	HintPath = { };
 	if (DocumentInterface)
 	{
+		HintPath = DocumentInterface->GetAssetPathChecked();
+
 		// Potentially at cook and runtime, the default graph may have been cooked away,
 		// so initialize build page to a valid page ID if possible. On initial construction,
 		// it may be possible the default graph has yet to be initialized, so don't error if

@@ -54,8 +54,17 @@ namespace Metasound::Engine
 					return ClassInfo.AssetPath.GetAssetName() == InAssetPath.GetAssetName();
 				};
 
-				if (AssetInfoArray->RemoveAllSwap(ComparePaths, EAllowShrinking::No) > 0)
+				const int32 NumRemoved = AssetInfoArray->RemoveAllSwap(ComparePaths, EAllowShrinking::No);
+				if (NumRemoved > 0)
 				{
+					if (NumRemoved > 1 && InAssetPath.GetPackageName().IsNone())
+					{
+						UE_LOG(LogMetaSound, Display,
+							TEXT("MetaSoundAssetManager: Multiple assets registered with key '%s' and is removing all asset class info with provided asset path missing package.  "
+							"Likely caused by diff and request for removal is currently amidst diff object distruction."),
+							*AssetKey.ToString());
+					}
+
 					if (AssetInfoArray->IsEmpty())
 					{
 						Map.Remove(AssetKey);
@@ -149,8 +158,10 @@ namespace Metasound::Engine
 			const FMetaSoundAssetKey AssetKey(Document.RootGraph.Metadata);
 			if (!ContainsKey(AssetKey))
 			{
-				AddOrUpdateFromObject(*InAssetBase.GetOwningAsset());
-				UE_LOG(LogMetaSound, Verbose, TEXT("Adding asset '%s' to MetaSoundAsset registry."), *InAssetBase.GetOwningAssetName());
+				if (AddOrUpdateFromObject(*InAssetBase.GetOwningAsset()).IsValid())
+				{
+					UE_LOG(LogMetaSound, Verbose, TEXT("Adding asset '%s' to MetaSoundAsset registry."), *InAssetBase.GetOwningAssetName());
+				}
 			}
 		}
 
@@ -210,10 +221,21 @@ namespace Metasound::Engine
 
 	FMetaSoundAssetKey FMetaSoundAssetManager::AddOrUpdateFromObject(const UObject& InObject)
 	{
+		// Don't add temporary assets used for diffing
+		if (const UPackage* Package = InObject.GetPackage(); !Package || Package->HasAnyPackageFlags(PKG_ForDiffing))
+		{
+			return FMetaSoundAssetKey::GetInvalid();
+		}
+
+		return AddOrUpdateFromObjectInternal(InObject);
+	}
+
+	FMetaSoundAssetKey FMetaSoundAssetManager::AddOrUpdateFromObjectInternal(const UObject& InObject)
+	{
 		using namespace AssetSubsystemPrivate;
 		using namespace Frontend;
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundAssetManager::AddOrUpdateFromObject);
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundAssetManager::AddOrUpdateFromObjectInternal);
 
 		const FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&InObject);
 		check(MetaSoundAsset);
@@ -221,7 +243,7 @@ namespace Metasound::Engine
 		TScriptInterface<const IMetaSoundDocumentInterface> ScriptInterface(&InObject);
 		check(ScriptInterface.GetObject() != nullptr);
 		const IMetaSoundDocumentInterface& DocInterface = *ScriptInterface;
-		return AssetSubsystemPrivate::AddClassInfo(TagDataMapCriticalSection, ClassInfoMap, FMetaSoundAssetClassInfo (DocInterface));
+		return AssetSubsystemPrivate::AddClassInfo(TagDataMapCriticalSection, ClassInfoMap, FMetaSoundAssetClassInfo(DocInterface));
 	}
 
 	void FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, Frontend::IMetaSoundAssetManager::FOnUpdatedAssetLoaded&& OnUpdatedAssetLoaded)
@@ -241,7 +263,7 @@ namespace Metasound::Engine
 		if (UObject* Object = Path.ResolveObject())
 		{
 			UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync called, but object ''%s' already loaded. Updating entry using in-memory object definition."), *Path.ToString());
-			const FMetaSoundAssetKey AssetKey = AddOrUpdateFromObject(*Object);
+			const FMetaSoundAssetKey AssetKey = AddOrUpdateFromObjectInternal(*Object);
 			OnUpdatedAssetLoaded(AssetKey, *Object);
 			OnUpdatedAssetLoaded.Reset();
 			return;
@@ -282,7 +304,7 @@ namespace Metasound::Engine
 		if (UObject* Object = Path.ResolveObject())
 		{
 			UE_LOG(LogMetaSound, VeryVerbose, TEXT("AddOrUpdateFromAssetData called, but object '%s' already loaded. Updating entry using in-memory object definition."), *Path.ToString());
-			AddOrUpdateFromObject(*Object);
+			AddOrUpdateFromObjectInternal(*Object);
 		}
 		else
 		{
@@ -596,7 +618,7 @@ namespace Metasound::Engine
 #endif // WITH_EDITORONLY_DATA
 
 						const FMetaSoundAssetKey AssetKey = AssetManager->AddOrUpdateFromObject(*MetaSoundObj);
-						if (PackageLoadedArgs.OnUpdatedAssetLoaded)
+						if (AssetKey.IsValid() && PackageLoadedArgs.OnUpdatedAssetLoaded)
 						{
 							PackageLoadedArgs.OnUpdatedAssetLoaded(AssetKey, *MetaSoundObj);
 						}
@@ -932,18 +954,18 @@ namespace Metasound::Engine
 	{
 		using namespace Frontend;
 
+		// Don't need to remove assets used for diffing as they can't be added.
+		if (UPackage* Package = InObject.GetPackage(); Package && Package->HasAnyPackageFlags(PKG_ForDiffing))
+		{
+			return;
+		}
+
 		TScriptInterface<const IMetaSoundDocumentInterface> DocInterface(&InObject);
 		check(DocInterface.GetObject());
 		const FMetasoundFrontendDocument& Document = DocInterface->GetConstDocument();
 		const FMetasoundFrontendClassMetadata& Metadata = Document.RootGraph.Metadata;
 
 		const FTopLevelAssetPath AssetPath(&InObject);
-		if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
-		{
-			constexpr bool bForceUnregister = true;
-			BuilderRegistry->FinishBuilding(Metadata.GetClassName(), AssetPath, bForceUnregister);
-		}
-
 		const FMetaSoundAssetKey AssetKey(Metadata.GetClassName(), Metadata.GetVersion());
 		AssetSubsystemPrivate::RemoveClassInfo(TagDataMapCriticalSection, ClassInfoMap, AssetKey, AssetPath);
 	}

@@ -47,7 +47,7 @@ void UMetaSoundBuilderBase::BeginDestroy()
 		if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
 		{
 			const FMetasoundFrontendClassName& MetaSoundClassName = Builder.GetConstDocumentChecked().RootGraph.Metadata.GetClassName();
-			BuilderRegistry->FinishBuilding(MetaSoundClassName);
+			BuilderRegistry->FinishBuilding(MetaSoundClassName, Builder.GetHintPath());
 		}
 
 		// The registry may have not been active or it was and the internal weak pointer record of this object no longer accessible.

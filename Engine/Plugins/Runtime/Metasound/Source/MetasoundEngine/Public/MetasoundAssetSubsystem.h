@@ -156,6 +156,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual FString GetReferencerName() const override { return TEXT("FMetaSoundAssetManager"); }
 
 	private:
+		FMetaSoundAssetKey AddOrUpdateFromObjectInternal(const UObject& InObject);
+
 		TArray<FMetaSoundAsyncAssetDependencies> LoadingDependencies;
 
 		static UE_API void DepthFirstVisit_AssetKey(const FMetaSoundAssetKey& InKey, TFunctionRef<TSet<FMetaSoundAssetKey>(const FMetaSoundAssetKey&)> VisitFunction);
@@ -164,14 +166,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// of assets, improper plugin migration, etc. but should usually just be a single entry) registered
 		// with the manager. Info may not be returned if the asset has yet to be registered with the MetaSoundAssetManager
 		// or may be out-of-date if edited after last registration attempt via AddOrUpdate... calls.
-		UE_API TArray<Frontend::FMetaSoundAssetClassInfo> FindAssetClassInfoInternal(const FMetaSoundAssetKey& InKey) const;
+		TArray<Frontend::FMetaSoundAssetClassInfo> FindAssetClassInfoInternal(const FMetaSoundAssetKey& InKey) const;
 
-		UE_API FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(const UObject* InParentAsset);
-		UE_API FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
-		UE_API void RemoveLoadingDependencies(int32 InLoadID);
-		UE_API void OnReferencedAssetsLoaded(int32 InLoadID);
+		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(const UObject* InParentAsset);
+		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
+		void RemoveLoadingDependencies(int32 InLoadID);
+		void OnReferencedAssetsLoaded(int32 InLoadID);
 
-		UE_API bool GetReferencedPresetHierarchyInternal(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const;
+		bool GetReferencedPresetHierarchyInternal(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const;
 
 		struct FPackageLoadedArgs
 		{
@@ -181,7 +183,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FOnUpdatedAssetLoaded OnUpdatedAssetLoaded;
 		};
 
-		static UE_API void OnPackageLoaded(const FPackageLoadedArgs& PackageLoadedArgs);
+		static void OnPackageLoaded(const FPackageLoadedArgs& PackageLoadedArgs);
 
 		FStreamableManager StreamableManager;
 		int32 AsyncLoadIDCounter = 0;

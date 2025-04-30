@@ -350,6 +350,11 @@ public:
 
 	UE_DEPRECATED(5.5, "Use GetConstDocumentInterfaceChecked instead")
 	UE_API const IMetaSoundDocumentInterface& GetDocumentInterface() const;
+
+	// Path for document object provided at construction time. Cached on builder as a useful means of debugging
+	// and enables weak reference removal from the builder registry should the object be mid-destruction.
+	UE_API const FTopLevelAssetPath& GetHintPath() const;
+
 	UE_API FMetasoundAssetBase& GetMetasoundAsset() const;
 	
 	// Get the asset referenced by this builder's preset asset, nullptr if builder is not a preset.
@@ -708,6 +713,8 @@ private:
 
 	TSharedPtr<Metasound::Frontend::IDocumentCache> DocumentCache;
 	TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> DocumentDelegates;
+
+	FTopLevelAssetPath HintPath;
 };
 
 #undef UE_API

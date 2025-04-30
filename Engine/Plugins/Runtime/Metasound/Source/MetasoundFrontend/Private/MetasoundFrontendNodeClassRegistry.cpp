@@ -89,7 +89,7 @@ namespace Metasound::Frontend
 				if (!bIsBuilding)
 				{
 					const FMetasoundFrontendClassName& ClassName = Document.RootGraph.Metadata.GetClassName();
-					IDocumentBuilderRegistry::GetChecked().FinishBuilding(ClassName);
+					IDocumentBuilderRegistry::GetChecked().FinishBuilding(ClassName, OriginalDocBuilder.GetHintPath());
 				}
 			}
 		#endif // WITH_EDITORONLY_DATA
