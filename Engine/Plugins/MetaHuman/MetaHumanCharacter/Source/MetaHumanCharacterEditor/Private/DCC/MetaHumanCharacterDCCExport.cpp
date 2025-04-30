@@ -104,6 +104,25 @@ namespace UE::MetaHuman
 		return false;
 	}
 
+	static void AddBaseImageToDeltaImage(FImageView InBaseImage, FImageView InOutDeltaImage, float InScaleFactor) 
+	{
+		check(InBaseImage.SizeX == InOutDeltaImage.SizeX && InBaseImage.SizeY == InOutDeltaImage.SizeY && 
+			InBaseImage.NumSlices == InOutDeltaImage.NumSlices && InBaseImage.Format == InOutDeltaImage.Format 
+			&& InBaseImage.Format == ERawImageFormat::BGRA8);
+
+		TArrayView64<FColor> BaseImageData = InBaseImage.AsBGRA8();
+		TArrayView64<FColor> DeltaImageData = InOutDeltaImage.AsBGRA8();
+		check(BaseImageData.Num() == DeltaImageData.Num());
+
+		for (int32 Pixel = 0; Pixel < BaseImageData.Num(); ++Pixel)
+		{
+			DeltaImageData[Pixel].R = uint8(FMath::RoundToInt((float(DeltaImageData[Pixel].R) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].R)));
+			DeltaImageData[Pixel].G = uint8(FMath::RoundToInt((float(DeltaImageData[Pixel].G) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].G)));
+			DeltaImageData[Pixel].B = uint8(FMath::RoundToInt((float(DeltaImageData[Pixel].B) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].B)));
+		}
+	}
+
+
 	static bool WriteToArchive(const FString& Filename, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter)
 	{
 		TArray<uint8> Data;
@@ -165,30 +184,119 @@ namespace UE::MetaHuman
 		return bResult;
 	}
 
+
+	static bool GetSynthesizedFaceTextureDataCopy(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, EFaceTextureType InTextureType, FImageView& OutFaceImage, TArray<uint8>& OutDataCopy)
+	{
+		bool bResult = true;
+
+		const FMetaHumanCharacterTextureInfo* TextureInfo = InMetaHumanCharacter->SynthesizedFaceTexturesInfo.Find(InTextureType);
+
+		if (!TextureInfo)
+		{
+			bResult = false;
+		}
+		else
+		{
+			TFuture<FSharedBuffer> SynthesizedImageBuffer = InMetaHumanCharacter->GetSynthesizedFaceTextureDataAsync(InTextureType);
+			if (!SynthesizedImageBuffer.Get().IsNull())
+			{
+				FImageInfo ImageInfo = TextureInfo->ToImageInfo();
+				int32 TotalSize = ImageInfo.GetBytesPerPixel() * ImageInfo.GetNumPixels();
+				OutDataCopy.SetNumUninitialized(TotalSize);
+
+				if (SynthesizedImageBuffer.Get().GetData() != nullptr)
+				{
+					FMemory::Memcpy(OutDataCopy.GetData(), SynthesizedImageBuffer.Get().GetData(), TotalSize);
+				}
+
+				OutFaceImage = FImageView(ImageInfo, reinterpret_cast<void*>(OutDataCopy.GetData()));
+			}
+			else
+			{
+				const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoFaceTexture", "Failed to load face texture {0}."),
+					FText::FromString(StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(InTextureType))));
+				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+				bResult = false;
+			}
+		}
+
+		return bResult;
+	}
+
 	static bool ExportSourceTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, FString MapsFolder, FZipArchiveWriter& ArchiveWriter)
 	{
 		bool bResult = true;
 
-		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& Pair : InMetaHumanCharacter->SynthesizedFaceTexturesInfo)
-		{
-			const EFaceTextureType TextureType = Pair.Key;
-			const FMetaHumanCharacterTextureInfo& TextureInfo = Pair.Value;
+		// animated maps are stored as deltas, so we need to add these to the base texture 
+		// we need to take a copy
+		TArray<uint8> BaseColorDataCopy;
+		FImageView BaseColor;
+		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Basecolor, BaseColor, BaseColorDataCopy);
+		TArray<uint8> NormalDataCopy;
+		FImageView Normal;
+		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Normal, Normal, NormalDataCopy);
 
-			TFuture<FSharedBuffer> SynthesizedImageBuffer = InMetaHumanCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
-			if (!SynthesizedImageBuffer.Get().IsNull())
+		if (bResult)
+		{
+			for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& Pair : InMetaHumanCharacter->SynthesizedFaceTexturesInfo)
 			{
-				// Add the type of the texture as a suffix to the filename
-				const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
-				const FString OutFileName = MapsFolder / TEXT("Head_") + TextureTypeName;
-				const FImageView FaceImage(TextureInfo.ToImageInfo(), const_cast<void*>(SynthesizedImageBuffer.Get().GetData()));
-				bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(FaceImage, OutFileName, ArchiveWriter);
-			}
-			else
-			{
-				const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoFaceTexture", "Failed to load face texture {0}."), 
-					FText::FromString(StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType))));
-				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-				bResult = false;
+				const EFaceTextureType TextureType = Pair.Key;
+
+				FImageView CurImage;
+				TFuture<FSharedBuffer> SynthesizedImageBuffer; // make sure this doesn't go out of scope
+
+				if (TextureType == EFaceTextureType::Basecolor)
+				{
+					CurImage = BaseColor;
+				}
+				else if (TextureType == EFaceTextureType::Normal)
+				{
+					CurImage = Normal;
+				}
+				else
+				{
+					const FMetaHumanCharacterTextureInfo* TextureInfo = InMetaHumanCharacter->SynthesizedFaceTexturesInfo.Find(TextureType);
+
+					if (!TextureInfo)
+					{
+						bResult = false;
+					}
+					else
+					{
+						SynthesizedImageBuffer = InMetaHumanCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
+						if (!SynthesizedImageBuffer.Get().IsNull())
+						{
+							CurImage = FImageView(TextureInfo->ToImageInfo(), const_cast<void*>(SynthesizedImageBuffer.Get().GetData()));
+						}
+						else
+						{
+							const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoFaceTexture", "Failed to load face texture {0}."),
+								FText::FromString(StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType))));
+							FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+							bResult = false;
+						}
+					}
+				}
+
+				if (bResult && TextureType == EFaceTextureType::Basecolor_Animated_CM1 || TextureType == EFaceTextureType::Basecolor_Animated_CM2 ||
+					TextureType == EFaceTextureType::Basecolor_Animated_CM3)
+				{		
+					AddBaseImageToDeltaImage(BaseColor, CurImage, /*InScaleFactor*/ 0.5f);
+				}
+				else if (bResult && TextureType == EFaceTextureType::Normal_Animated_WM1 || TextureType == EFaceTextureType::Normal_Animated_WM2 ||
+					TextureType == EFaceTextureType::Normal_Animated_WM3)
+				{
+					AddBaseImageToDeltaImage(Normal, CurImage, /*InScaleFactor*/ 2.0f);
+				}
+
+				if (bResult)
+				{
+					// Add the type of the texture as a suffix to the filename
+					const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
+					const FString OutFileName = MapsFolder / TEXT("Head_") + TextureTypeName;
+
+					bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(CurImage, OutFileName, ArchiveWriter);
+				}
 			}
 		}
 
