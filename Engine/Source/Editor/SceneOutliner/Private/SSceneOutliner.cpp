@@ -2681,6 +2681,27 @@ void SSceneOutliner::AddSourceControlMenuOptions(UToolMenu* Menu)
 	SourceControlHandler->AddSourceControlMenuOptions(Menu, SelectedItems);
 }
 
+void SSceneOutliner::FilterByType(TSharedPtr<FCustomClassFilterData> CustomClassFilterData)
+{
+	if (FilterBar)
+	{
+		FilterBar->FilterByTypeClicked(CustomClassFilterData);
+	}
+}
+
+void SSceneOutliner::FilterByTypeCategory(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes)
+{
+	if (FilterBar)
+	{
+		FilterBar->FilterByTypeCategoryClicked(TypeCategory, Classes);
+	}
+}
+
+bool SSceneOutliner::NeedsRefresh() const
+{
+	return bNeedsRefresh || bFullRefresh;
+}
+
 void SSceneOutliner::OnFilterBarFilterChanged()
 {
 	FilterCollection = FilterBar->GetAllActiveFilters();

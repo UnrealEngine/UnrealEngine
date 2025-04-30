@@ -770,6 +770,50 @@ public:
 		SBasicFilterBar<FilterType>::RemoveAllFilters();
 	}
 
+	/** Handler for when filter by type is selected */
+	void FilterByTypeClicked(TSharedPtr<FCustomClassFilterData> CustomClassFilterData)
+	{
+		if (CustomClassFilterData.IsValid())
+		{
+			if (IsClassTypeInUse(CustomClassFilterData))
+			{
+				RemoveAssetFilter(CustomClassFilterData);
+			}
+			else
+			{
+				TSharedRef<SFilter> NewFilter = AddAssetFilterToBar(CustomClassFilterData);
+				NewFilter->SetEnabled(true);
+			}
+		}
+	}
+
+	/** Handler for when filter by type category is selected */
+	void FilterByTypeCategoryClicked(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes)
+	{
+		bool bFullCategoryInUse = IsTypeCategoryInUse(TypeCategory, Classes);
+		bool ExecuteOnFilterChanged = false;
+
+		for (const TSharedPtr<FCustomClassFilterData>& CustomClass : Classes)
+		{
+			if (bFullCategoryInUse)
+			{
+				RemoveAssetFilter(CustomClass);
+				ExecuteOnFilterChanged = true;
+			}
+			else if (!IsClassTypeInUse(CustomClass))
+			{
+				TSharedRef<SFilter> NewFilter = AddAssetFilterToBar(CustomClass);
+				NewFilter->SetEnabled(true, false);
+				ExecuteOnFilterChanged = true;
+			}
+		}
+
+		if (ExecuteOnFilterChanged)
+		{
+			this->OnFilterChanged.ExecuteIfBound();
+		}
+	}
+
 protected:
 
 	/** AssetFilter specific override to SBasicFilterBar::RemoveAllButThis */
@@ -1098,23 +1142,6 @@ protected:
 	}
 
 	/* Asset Type filter related functionality */
-	
-	/** Handler for when filter by type is selected */
- 	void FilterByTypeClicked(TSharedPtr<FCustomClassFilterData> CustomClassFilterData)
-	{
-		if (CustomClassFilterData.IsValid())
-		{
-			if (IsClassTypeInUse(CustomClassFilterData))
-			{
-				RemoveAssetFilter(CustomClassFilterData);
-			}
-			else
-			{
-				TSharedRef<SFilter> NewFilter = AddAssetFilterToBar(CustomClassFilterData);
-				NewFilter->SetEnabled(true);
-			}
-		}
-	}
 
 	/** Handler to determine the "checked" state of class filter in the filter dropdown */
 	bool IsClassTypeInUse(TSharedPtr<FCustomClassFilterData> Class) const
@@ -1128,33 +1155,6 @@ protected:
 		}
 
 		return false;
-	}
-
-	/** Handler for when filter by type category is selected */
- 	void FilterByTypeCategoryClicked(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes)
-	{
-		bool bFullCategoryInUse = IsTypeCategoryInUse(TypeCategory, Classes);
-		bool ExecuteOnFilterChanged = false;
-
-		for(const TSharedPtr<FCustomClassFilterData>& CustomClass : Classes)
-		{
-			if(bFullCategoryInUse)
-			{
-				RemoveAssetFilter(CustomClass);
-				ExecuteOnFilterChanged = true;
-			}
-			else if(!IsClassTypeInUse(CustomClass))
-			{
-				TSharedRef<SFilter> NewFilter = AddAssetFilterToBar(CustomClass);
-				NewFilter->SetEnabled(true, false);
-				ExecuteOnFilterChanged = true;
-			}
-		}
-
-		if (ExecuteOnFilterChanged)
-		{
-			this->OnFilterChanged.ExecuteIfBound();
-		}
 	}
 
  	/** Handler to determine the "checked" state of an type category in the filter dropdown */

@@ -1063,6 +1063,10 @@ public:
 	virtual TSharedPtr<FSceneOutlinerTreeItemSCC> GetItemSourceControl(const FSceneOutlinerTreeItemPtr& InItem) override;
 
 	void AddSourceControlMenuOptions(UToolMenu* Menu);
+
+	void FilterByType(TSharedPtr<FCustomClassFilterData> CustomClassFilterData);
+	void FilterByTypeCategory(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes);
+	bool NeedsRefresh() const;
 };
 
 struct SCENEOUTLINER_API FSceneOutlinerMenuHelper
