@@ -11,6 +11,7 @@ public class MetaHumanLiveLinkSource : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"LiveLinkInterface",
+			"LiveLink",
 			"Engine",
 		});
 			

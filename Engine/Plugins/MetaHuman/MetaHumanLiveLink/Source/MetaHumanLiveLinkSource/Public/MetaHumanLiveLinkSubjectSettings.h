@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "LiveLinkSubjectSettings.h"
+#include "LiveLinkHubSubjectSettings.h"
 
 #include "MetaHumanRealtimeCalibration.h"
 #include "MetaHumanRealtimeSmoothing.h"
@@ -12,7 +12,7 @@
 
 
 UCLASS()
-class METAHUMANLIVELINKSOURCE_API UMetaHumanLiveLinkSubjectSettings : public ULiveLinkSubjectSettings
+class METAHUMANLIVELINKSOURCE_API UMetaHumanLiveLinkSubjectSettings : public ULiveLinkHubSubjectSettings
 {
 public:
 
