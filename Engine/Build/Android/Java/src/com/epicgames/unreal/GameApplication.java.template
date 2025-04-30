@@ -8,6 +8,11 @@ import androidx.lifecycle.LifecycleObserver;
 import androidx.lifecycle.OnLifecycleEvent;
 import androidx.lifecycle.ProcessLifecycleOwner;
 
+import java.lang.Thread;
+import java.lang.Runnable;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
+
 import com.epicgames.unreal.network.NetworkChangedManager;
 //$${gameApplicationImportAdditions}$$
 
@@ -20,6 +25,13 @@ public class GameApplication extends Application implements LifecycleObserver
 	private static boolean isForeground = false;
 
 	private static Context context;
+
+	protected static int MainThreadId;
+	protected static int MainThreadPriority;
+
+	private static Thread LoadLibrariesThread = null;
+	private static boolean bLoadedLibraries = false;
+	public static Lock ProcessSystemInfoLock = new ReentrantLock();
 
 //$${gameApplicationClassAdditions}$$
 
@@ -103,5 +115,69 @@ public class GameApplication extends Application implements LifecycleObserver
 
 	public static boolean isAppInBackground() {
 		return !isForeground;
+	}
+
+	protected static void LoadLibraries(String CommandLine)
+	{
+		// We need to decide on enabling memory tracing before loading native code.
+		// ignore for now
+		try
+		{
+//$${gameApplicationEarlyLoadAdditions}$$
+		}
+		catch (Exception e)
+		{
+			Log.debug(e.toString());
+		}
+	}
+
+	public static void startLoadLibraries()
+	{
+		if (bLoadedLibraries)
+		{
+			return;
+		}
+		if (LoadLibrariesThread != null)
+		{
+			return;
+		}
+
+		MainThreadId = android.os.Process.myTid();
+		MainThreadPriority = android.os.Process.getThreadPriority(MainThreadId);
+
+		LoadLibrariesThread = new Thread(new Runnable() {
+			public void run() {
+				ProcessSystemInfoLock.lock();
+				android.os.Process.setThreadPriority(android.os.Process.myTid(), MainThreadPriority);
+Trace.beginSection("EarlyLoadLibraries");
+				LoadLibraries("");
+Trace.endSection();
+			}
+		});
+		LoadLibrariesThread.setName("LoadLibraries");
+		LoadLibrariesThread.start();
+	}
+
+	public static boolean waitLoadLibraries()
+	{
+		if (bLoadedLibraries)
+		{
+			return true;
+		}
+		if (LoadLibrariesThread == null)
+		{
+			return true;
+		}
+
+		try
+		{
+			LoadLibrariesThread.join();
+			bLoadedLibraries = true;
+			return true;
+		}
+		catch (Exception e)
+		{
+			return false;
+		}
 	}
 }

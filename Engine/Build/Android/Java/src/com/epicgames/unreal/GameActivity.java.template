@@ -260,7 +260,8 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 															ComponentCallbacks2
 {
 	public static final boolean IS_SHIPPING_CONFIG = $${gameActivityIsShippingConfig}$$;
-	
+	public static final boolean HAS_SPLASH_ACTIVITY = $${gameActivityHasSplashActivity}$$;
+
 	public int VersionCode = 0;
 	public String VersionName = "Unknown";
 	public static int targetSdkVersion = 0;
@@ -3740,7 +3741,11 @@ Trace.endSection();
 		MainThreadPriority = android.os.Process.getThreadPriority(MainThreadId);
 
 		// block getGraphicsInformation on ProcessSystemInfoThread until GLES loads
-		ProcessSystemInfoLock.lock();
+		// no need if using SplashActivity as it uses the GameApplication lock instead
+		if (!HAS_SPLASH_ACTIVITY)
+		{
+			ProcessSystemInfoLock.lock();
+		}
 
 //$${gameActivityOnCreateBeforeProcessSystemInfoAdditions}$$
 		ProcessSystemInfoThread = new Thread(new Runnable() {
@@ -3750,7 +3755,14 @@ Trace.endSection();
 				ParseCommandline(ProjectName, UseExternalFilesDir);
 Trace.beginSection("processSystemInfo");
 				// collect system info
-				processSystemInfo(ProcessSystemInfoLock);
+				if (HAS_SPLASH_ACTIVITY)
+				{
+					processSystemInfo(com.epicgames.unreal.GameApplication.ProcessSystemInfoLock);
+				}
+				else
+				{
+					processSystemInfo(ProcessSystemInfoLock);
+				}
 Trace.endSection();
 
 				// run config rules
@@ -3768,18 +3780,22 @@ Trace.endSection();
 
 		// load GLES/EGL now so available for getGraphicsInformation in ProcessSystemInfo thread without RenderDoc hang
 		// cannot be in another thread as it will just block (fairly quick to load so not a big deal to do it here)
+		// SplashActivity would have already tried to load early so can skip if we have it
+		if (!HAS_SPLASH_ACTIVITY)
+		{
 Trace.beginSection("loadGLES");
-		try
-		{
-			System.loadLibrary("GLESv3");
-			System.loadLibrary("EGL");
-		}
-		catch (Exception e)
-		{
-		}
-		// unlock so getGraphicsInformation is allowed to run
-		ProcessSystemInfoLock.unlock();
+			try
+			{
+				System.loadLibrary("GLESv3");
+				System.loadLibrary("EGL");
+			}
+			catch (Exception e)
+			{
+			}
+			// unlock so getGraphicsInformation is allowed to run
+			ProcessSystemInfoLock.unlock();
 Trace.endSection();
+		}
 
 //$${gameActivityOnCreateBeforeLoadLibrariesAdditions}$$
 Trace.beginSection("loadLibraries");
@@ -4453,6 +4469,12 @@ Trace.endSection();
 			// configuration failed (show error)
 			return;
 		}
+		
+		if (HAS_SPLASH_ACTIVITY)
+		{
+			com.epicgames.unreal.GameApplication.waitLoadLibraries();
+		}
+
 		Log.debug("$$$ configrules: apply config rules");
 		applyConfigRules(ConfigRulesVars, ProjectName, appPackageName);
 		Log.debug("$$$ configrules: finish config rules");

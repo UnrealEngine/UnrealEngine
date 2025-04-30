@@ -243,6 +243,7 @@ namespace UnrealBuildTool
 			}
 
 			ReadElfPath = Path.Combine(NDKPath, @"toolchains/llvm", ArchitecturePath, @"bin/llvm-readelf" + ExeExtension);
+			ObjDumpPath = Path.Combine(NDKPath, @"toolchains/llvm", ArchitecturePath, @"bin/llvm-objdump" + ExeExtension);
 		}
 
 		IEnumerable<string> AdditionalPaths(CppRootPaths Roots)
@@ -562,6 +563,8 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-fno-inline-functions");
 			}
+
+			Arguments.Add("-fdebug-types-section");
 		}
 
 		/// <inheritdoc/>
@@ -1032,6 +1035,7 @@ namespace UnrealBuildTool
 		protected static string? ArPathArm64;
 		protected static string? ArPathx64;
 		protected static string? ReadElfPath;
+		protected static string? ObjDumpPath;
 
 		public static string GetStripExecutablePath(UnrealArch UnrealArch)
 		{
@@ -1041,6 +1045,16 @@ namespace UnrealBuildTool
 				StripPath = ArPathx64!;
 			}
 			return StripPath.Replace("-ar", "-strip");
+		}
+
+		public static string GetReadElfExecutablePath(UnrealArch UnrealArch)
+		{
+			return ReadElfPath!;
+		}
+
+		public static string GetObjDumpExecutablePath(UnrealArch UnrealArch)
+		{
+			return ObjDumpPath!;
 		}
 
 		private HashSet<UnrealArch> HasHandledLaunchModule = new();

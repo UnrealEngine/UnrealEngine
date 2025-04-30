@@ -1296,6 +1296,49 @@ namespace UnrealBuildTool
 			Utils.RunLocalProcessAndLogOutput(StartInfo, Logger);
 		}
 
+		private List<string> GetSODependencies(string SOFilename, UnrealArch UnrealArch)
+		{
+			List<string> DependencyList = new List<string>();
+			string ReadElfExecutable = AndroidToolChain.GetReadElfExecutablePath(UnrealArch);
+			string? Output = Utils.RunLocalProcessAndReturnStdOut(ReadElfExecutable, "--dynamic \"" + SOFilename + "\"");
+			if (Output != null)
+			{
+				// ex:   0x0000000000000001 (NEEDED)         Shared library: [libGLESv3.so]
+				int ScanStart = 0;
+				int SharedIndex = Output.IndexOf("Shared library: [", ScanStart);
+				while (SharedIndex >= 0)
+				{
+					ScanStart = SharedIndex + 17;
+					int EndIndex = Output.IndexOf(']', ScanStart);
+					if (EndIndex > 0)
+					{
+						string SharedLib = Output.Substring(ScanStart, EndIndex - ScanStart);
+
+						// strip off lib (not needed for System.loadLibrary()
+						if (SharedLib.StartsWith("lib"))
+						{
+							SharedLib = SharedLib.Substring(3);
+						}
+						// strip off .so (not needed for System.loadLibrary()
+						if (SharedLib.EndsWith(".so"))
+						{
+							SharedLib = SharedLib.Substring(0, SharedLib.Length - 3);
+						}
+
+						DependencyList.Add(SharedLib);
+					}
+					else
+					{
+						// Unpaired [, break due to unexpected result
+						break;
+					}
+					ScanStart = EndIndex + 1;
+					SharedIndex = Output.IndexOf("Shared library: [", ScanStart);
+				}
+			}
+			return DependencyList;
+		}
+
 		private static void CopySO(string FinalName, string SourceName)
 		{
 			// check to see if file is newer than last time we copied
@@ -5070,6 +5113,9 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				File.WriteAllText(Path.Combine(IntermediateAndroidPath, Arch + "_AndroidManifest.xml"), Manifest);
 				File.WriteAllText(Path.Combine(UnrealBuildPath, "AndroidManifest.xml"), Manifest);
 
+				// Check if included SplashActivity in AndroidManifest
+				bool bHasSplashActivity = Manifest.Contains("com.epicgames.unreal.SplashActivity");
+
 				// copy prebuild plugin files
 				UPL.ProcessPluginNode(NDKArch, "prebuildCopies", "");
 
@@ -5079,10 +5125,6 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				// Generate the OBBData.java file since different architectures may have different store version
 				UnrealOBBDataFileName = GetUnrealJavaOBBDataFileName(Path.Combine(UnrealBuildPath, "src", PackageName.Replace('.', Path.DirectorySeparatorChar)));
 				WriteJavaOBBDataFile(UnrealOBBDataFileName, PackageName, RequiredOBBFiles, CookFlavor, bPackageDataInsideApk, Arch);
-
-				// update GameActivity.java and GameApplication.java if out of date
-				UpdateGameActivity(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bDontBundleLibrariesInAPK, bJavaPerfettoMarkers, Configuration);
-				UpdateGameApplication(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bJavaPerfettoMarkers, Configuration);
 
 				// we don't actually need the SO for the bSkipGradleBuild case
 				string? SourceSOName = null;
@@ -5216,6 +5258,10 @@ popd
 					Directory.CreateDirectory(JniLibsDir);
 					Utils.LinkOrCopyIfDifferent(Path.Combine(JniLibsDir, "libUnreal.so"), SourceSOName);
 				}
+
+				// update GameActivity.java and GameApplication.java if out of date
+				UpdateGameActivity(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bDontBundleLibrariesInAPK, bJavaPerfettoMarkers, Configuration, bHasSplashActivity);
+				UpdateGameApplication(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bJavaPerfettoMarkers, Configuration, SourceSOName);
 
 				bool bSkipLibCpp = false;
 				Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSkipLibCpp", out bSkipLibCpp);
@@ -6095,7 +6141,8 @@ popd
 			return "empty";
 		}
 
-		private void UpdateGameActivity(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath, bool bDontBundleLibrariesInAPK, bool bJavaPerfettoMarkers, UnrealTargetConfiguration Configuration)
+		private void UpdateGameActivity(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath, bool bDontBundleLibrariesInAPK,
+				bool bJavaPerfettoMarkers, UnrealTargetConfiguration Configuration, bool bHasSplashActivity)
 		{
 			string SourceFilename = Path.Combine(EngineDir, "Build", "Android", "Java", "src", "com", "epicgames", "unreal", "GameActivity.java.template");
 			string DestFilename = Path.Combine(UnrealBuildPath, "src", "com", "epicgames", "unreal", "GameActivity.java");
@@ -6230,6 +6277,7 @@ import java.util.Collection;
 				{ "//$${soLoadLibrary}$$", UPL.ProcessPluginNode(NDKArch, "soLoadLibrary", LoadLibraryDefaults)},
 				{ "$${gameActivitySuperClass}$$", SuperClassDefault},
 				{ "$${gameActivityIsShippingConfig}$$", Configuration == UnrealTargetConfiguration.Shipping ? "true" : "false"},
+				{ "$${gameActivityHasSplashActivity}$$", bHasSplashActivity ? "true" : "false"},
 			};
 
 			string[] TemplateSrc = File.ReadAllLines(SourceFilename);
@@ -6312,15 +6360,34 @@ import java.util.Collection;
 			}
 		}
 
-		private void UpdateGameApplication(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath, bool bJavaPerfettoMarkers, UnrealTargetConfiguration Configuration)
+		private void UpdateGameApplication(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath,
+				bool bJavaPerfettoMarkers, UnrealTargetConfiguration Configuration, string SOName)
 		{
 			string SourceFilename = Path.Combine(EngineDir, "Build", "Android", "Java", "src", "com", "epicgames", "unreal", "GameApplication.java.template");
 			string DestFilename = Path.Combine(UnrealBuildPath, "src", "com", "epicgames", "unreal", "GameApplication.java");
 
-			String GameApplicationImportAdditionsDefault = "";
+			string GameApplicationImportAdditionsDefault = "";
 			if (bJavaPerfettoMarkers)
 			{
 				GameApplicationImportAdditionsDefault += "import androidx.tracing.Trace;\n";
+			}
+
+			// add dependencies to early load during SplashActivity (optional)
+			List<string> UnrealDependencies = GetSODependencies(SOName, UnrealArch);
+			string GameApplicationEarlyLoad = "";
+			if (UnrealDependencies.Count > 0)
+			{
+				// Make sure these are first then release the lock
+				UnrealDependencies.Remove("GLESv3");
+				UnrealDependencies.Remove("EGL");
+				GameApplicationEarlyLoad += $"Trace.beginSection(\"GLESv3\");\n\t\t\tSystem.loadLibrary(\"GLESv3\");\nTrace.endSection();\n";
+				GameApplicationEarlyLoad += $"Trace.beginSection(\"EGL\");\n\t\t\tSystem.loadLibrary(\"EGL\");\nTrace.endSection();\n";
+				GameApplicationEarlyLoad += $"\t\t\tProcessSystemInfoLock.unlock();\n";
+
+				foreach (string SharedLibrary in UnrealDependencies)
+				{
+					GameApplicationEarlyLoad += $"Trace.beginSection(\"{SharedLibrary}\");\n\t\t\tSystem.loadLibrary(\"{SharedLibrary}\");\nTrace.endSection();\n";
+				}
 			}
 
 			Dictionary<string, string> Replacements = new Dictionary<string, string>{
@@ -6332,6 +6399,7 @@ import java.util.Collection;
 				{ "//$${gameApplicationOnConfigurationChangedAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameApplicationOnConfigurationChangedAdditions", "")},
 				{ "//$${gameApplicationClassAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameApplicationClassAdditions", "")},
 				{ "$${gameApplicationIsShippingConfig}$$", Configuration == UnrealTargetConfiguration.Shipping ? "true" : "false"},
+				{ "//$${gameApplicationEarlyLoadAdditions}$$", GameApplicationEarlyLoad},
 			};
 
 			string[] TemplateSrc = File.ReadAllLines(SourceFilename);

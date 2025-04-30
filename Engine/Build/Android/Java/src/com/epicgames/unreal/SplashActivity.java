@@ -43,8 +43,6 @@ public class SplashActivity extends Activity
 	@Override
 	protected void onCreate(Bundle savedInstanceState)
 	{
-		super.onCreate(savedInstanceState);
-
 		// check if already running
 		if (!isTaskRoot())
 		{
@@ -52,11 +50,18 @@ public class SplashActivity extends Activity
 			// see if foregrounded by launcher main action (like from home screen icon)
 			if (intent.hasCategory(Intent.CATEGORY_LAUNCHER) && intent.getAction() != null && intent.getAction().equals(Intent.ACTION_MAIN))
 			{
+				super.onCreate(savedInstanceState);
+
 				// leave previous top activity at top instead of forcing GameActivity
 				finish();
 				return;
 			}
 		}
+
+		// trigger library loading
+		com.epicgames.unreal.GameApplication.startLoadLibraries();
+
+		super.onCreate(savedInstanceState);
 
 		packageName = getPackageName();
 		pm = getPackageManager();
