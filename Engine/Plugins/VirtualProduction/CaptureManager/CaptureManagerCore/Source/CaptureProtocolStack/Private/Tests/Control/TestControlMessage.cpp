@@ -13,7 +13,7 @@
 namespace UE::CaptureManager
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTest, "Plugin.CaptureProtocolStack.Control.ControlMessage.Deserialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlMessage.Deserialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlMessageDeserializeTest::RunTest(const FString& InParameters)
 {
 	FString Payload = TEXT("{\"sessionId\":\"handshake\",\"transactionId\":123456789,\"timestamp\":112233445566,\"type\":\"request\",\"addressPath\":\"/session/start\"}");
@@ -37,7 +37,7 @@ bool TControlMessageDeserializeTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTestInvalidPayload, "Plugin.CaptureProtocolStack.Control.ControlMessage.DeserializeOne.InvalidPayload", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTestInvalidPayload, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlMessage.DeserializeOne.InvalidPayload", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlMessageDeserializeTestInvalidPayload::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -52,7 +52,7 @@ bool TControlMessageDeserializeTestInvalidPayload::RunTest(const FString& InPara
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeSessionIdMissingTest, "Plugin.CaptureProtocolStack.Control.ControlMessage.Deserialize.SessionIdMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeSessionIdMissingTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlMessage.Deserialize.SessionIdMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlMessageDeserializeSessionIdMissingTest::RunTest(const FString& InParameters)
 {
 	FString Payload = TEXT("{\"transactionId\":123456789,\"timestamp\":112233445566,\"type\":\"request\",\"addressPath\":\"/session/start\"}");
@@ -66,7 +66,7 @@ bool TControlMessageDeserializeSessionIdMissingTest::RunTest(const FString& InPa
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTransactionIdMissingTest, "Plugin.CaptureProtocolStack.Control.ControlMessage.Deserialize.TransactionIdMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTransactionIdMissingTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlMessage.Deserialize.TransactionIdMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlMessageDeserializeTransactionIdMissingTest::RunTest(const FString& InParameters)
 {
 	FString Payload = TEXT("{\"sessionId\":\"handshake\",\"timestamp\":112233445566,\"type\":\"request\",\"addressPath\":\"/session/start\"}");
@@ -80,7 +80,7 @@ bool TControlMessageDeserializeTransactionIdMissingTest::RunTest(const FString& 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTimestampMissingTest, "Plugin.CaptureProtocolStack.Control.ControlMessage.Deserialize.TimestampMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTimestampMissingTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlMessage.Deserialize.TimestampMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlMessageDeserializeTimestampMissingTest::RunTest(const FString& InParameters)
 {
 	FString Payload = TEXT("{\"sessionId\":\"handshake\",\"transactionId\":123456789,\"type\":\"request\",\"addressPath\":\"/session/start\"}");
@@ -94,7 +94,7 @@ bool TControlMessageDeserializeTimestampMissingTest::RunTest(const FString& InPa
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTypeMissingTest, "Plugin.CaptureProtocolStack.Control.ControlMessage.Deserialize.TypeMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeTypeMissingTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlMessage.Deserialize.TypeMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlMessageDeserializeTypeMissingTest::RunTest(const FString& InParameters)
 {
 	FString Payload = TEXT("{\"sessionId\":\"handshake\",\"transactionId\":123456789,\"timestamp\":112233445566,\"addressPath\":\"/session/start\"}");
@@ -108,7 +108,7 @@ bool TControlMessageDeserializeTypeMissingTest::RunTest(const FString& InParamet
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeAddressPathMissingTest, "Plugin.CaptureProtocolStack.Control.ControlMessage.Deserialize.AddressPathMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageDeserializeAddressPathMissingTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlMessage.Deserialize.AddressPathMissing", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlMessageDeserializeAddressPathMissingTest::RunTest(const FString& InParameters)
 {
 	FString Payload = TEXT("{\"sessionId\":\"handshake\",\"transactionId\":123456789,\"timestamp\":112233445566,\"type\":\"request\"}");
@@ -122,7 +122,7 @@ bool TControlMessageDeserializeAddressPathMissingTest::RunTest(const FString& In
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageSerializeTest, "Plugin.CaptureProtocolStack.Control.ControlMessage.Serialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlMessageSerializeTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlMessage.Serialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlMessageSerializeTest::RunTest(const FString& InParameters)
 {
 	FControlMessage Message(TEXT("/session/start"), FControlMessage::EType::Request, nullptr);

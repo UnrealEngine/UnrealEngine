@@ -35,6 +35,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "LiveLinkFaceDiscovery",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "MetaHumanLocalLiveLinkSource",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",

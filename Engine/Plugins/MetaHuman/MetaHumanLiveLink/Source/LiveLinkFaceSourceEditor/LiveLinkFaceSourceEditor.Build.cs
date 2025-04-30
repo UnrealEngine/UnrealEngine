@@ -22,7 +22,7 @@ public class LiveLinkFaceSourceEditor : ModuleRules
 			"InputCore",
 			"Sockets",
 			"LiveLinkFaceSource",
-			"CaptureProtocolStack",
+			"LiveLinkFaceDiscovery",
 			"CaptureUtils"
 		});
 	}

@@ -1,16 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Discovery/Messages/DiscoveryResponse.h"
-#include "Containers/ArrayView.h"
+#include "Serialization/MemoryReader.h"
 
 namespace UE::CaptureManager
 {
 
-const uint32 FDiscoveryResponse::MinPayloadSize = 16 + 2 + 2; // Server Id (16) + Control Port (2) + Supported Versions (at least 1 element - 2 bytes)
+const uint32 FDiscoveryResponse::MinPayloadSize = 16 + 1 + 2; // Server Id (16) + Server Name Length(1) + Control Port (2)
+
+// Deprecated in 5.6
 FDiscoveryResponse::FDiscoveryResponse(FServerId InServerId, uint16 InControlPort, TArray<uint16> InSupportedVersions)
 	: ServerId(MoveTemp(InServerId))
 	, ControlPort(InControlPort)
 	, SupportedVersions(MoveTemp(InSupportedVersions))
+{
+}
+	
+FDiscoveryResponse::FDiscoveryResponse(FServerId InServerId, FString InServerName, const uint16 InControlPort)
+	: ServerId(MoveTemp(InServerId))
+	, ServerName(MoveTemp(InServerName))
+	, ControlPort(InControlPort)
 {
 }
 
@@ -18,43 +27,50 @@ TProtocolResult<FDiscoveryResponse> FDiscoveryResponse::Deserialize(const FDisco
 {
 	if (InPacket.GetMessageType() != FDiscoveryPacket::EMessageType::Response)
 	{
-		return FCaptureProtocolError(TEXT("Invalid request arrived"));
+		return FCaptureProtocolError(TEXT("Attempted to deserialize a packet as a 'response' type but the packet message type does not match."));
 	}
-
-	TConstArrayView<uint8> Payload = InPacket.GetPayload();
-
-	if (Payload.Num() < MinPayloadSize)
+	
+	FMemoryReaderView PayloadReader(InPacket.GetPayload());
+	
+	if (PayloadReader.TotalSize() < MinPayloadSize)
 	{
 		return FCaptureProtocolError(TEXT("Invalid number of bytes"));
 	}
 
+	// Server Id
 	FServerId ServerId;
-	FMemory::Memcpy(ServerId.GetData(), Payload.GetData(), ServerId.Num());
+	PayloadReader << ServerId;
 
-	uint16 ControlPort = *reinterpret_cast<const uint16*>(Payload.GetData() + ServerId.Num());
+	// Server Name Length
+	uint8 ServerNameLength;
+	PayloadReader << ServerNameLength;
+	
+	// Server Name
+	TArray<uint8> ServerNameBytes;
+	ServerNameBytes.SetNumUninitialized(ServerNameLength);
+	PayloadReader.Serialize(ServerNameBytes.GetData(), ServerNameLength);
+	const auto StringConversion = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(ServerNameBytes.GetData()), ServerNameBytes.Num());
+	FString ServerName(StringConversion);
 
-	TConstArrayView<uint8> SupportedVersionsBytes = Payload.RightChop(ServerId.Num() + sizeof(ControlPort));
+	// Control Port
+	uint16 ControlPort;
+	PayloadReader << ControlPort;
 
-	const int32 SurplusBytes = SupportedVersionsBytes.Num() % 2;
-	SupportedVersionsBytes = SupportedVersionsBytes.LeftChop(SurplusBytes);
-
-	check(SupportedVersionsBytes.Num() % 2 == 0);
-	check(!SupportedVersionsBytes.IsEmpty());
-
-	TArray<uint16> SupportedVersions;
-	SupportedVersions.Append((uint16*) SupportedVersionsBytes.GetData(), SupportedVersionsBytes.Num() / 2);
-
-	return FDiscoveryResponse(MoveTemp(ServerId), ControlPort, MoveTemp(SupportedVersions));
+	return FDiscoveryResponse(MoveTemp(ServerId), MoveTemp(ServerName), ControlPort);
 }
 
 TProtocolResult<FDiscoveryPacket> FDiscoveryResponse::Serialize(const FDiscoveryResponse& InResponse)
 {
-	TArray<uint8> Payload;
-	Payload.Reserve(InResponse.ServerId.Num() + sizeof(InResponse.ControlPort) + InResponse.SupportedVersions.Num() * sizeof(uint16));
-
+	const auto UTF8ServerName = StringCast<UTF8CHAR>(*InResponse.GetServerName());
+	const uint8 ServerNameLength = UTF8ServerName.Length();
+	
+	TArray<uint8> Payload;	
+	Payload.Reserve(InResponse.ServerId.Num() + sizeof(ServerNameLength) + ServerNameLength + sizeof(InResponse.ControlPort));
+	
 	Payload.Append(InResponse.ServerId.GetData(), InResponse.ServerId.Num());
+	Payload.Append(&ServerNameLength, sizeof(ServerNameLength));
+	Payload.Append((uint8*) UTF8ServerName.Get(), UTF8ServerName.Length());
 	Payload.Append((uint8*) &InResponse.ControlPort, sizeof(InResponse.ControlPort));
-	Payload.Append((uint8*) InResponse.SupportedVersions.GetData(), InResponse.SupportedVersions.Num() * sizeof(uint16));
 
 	return FDiscoveryPacket(FDiscoveryPacket::EMessageType::Response, MoveTemp(Payload));
 }
@@ -64,11 +80,17 @@ const FDiscoveryResponse::FServerId& FDiscoveryResponse::GetServerId() const
 	return ServerId;
 }
 
+const FString& FDiscoveryResponse::GetServerName() const
+{
+	return ServerName;
+}
+
 uint16 FDiscoveryResponse::GetControlPort() const
 {
 	return ControlPort;
 }
 
+// Deprecated in 5.6
 const TArray<uint16>& FDiscoveryResponse::GetSupportedVersions() const
 {
 	return SupportedVersions;

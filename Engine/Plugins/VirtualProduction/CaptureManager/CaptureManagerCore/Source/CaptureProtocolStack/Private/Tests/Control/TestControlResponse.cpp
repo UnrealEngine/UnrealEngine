@@ -13,7 +13,7 @@
 namespace UE::CaptureManager
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TKeepAliveResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.KeepAlive.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TKeepAliveResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.KeepAlive.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TKeepAliveResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body;
@@ -26,7 +26,7 @@ bool TKeepAliveResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStartSessionResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.StartSession.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStartSessionResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.StartSession.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TStartSessionResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -42,7 +42,7 @@ bool TStartSessionResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStopSessionResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.StopSession.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStopSessionResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.StopSession.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TStopSessionResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body;
@@ -55,7 +55,7 @@ bool TStopSessionResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetServerInformationResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.GetServerInformation.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetServerInformationResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.GetServerInformation.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TGetServerInformationResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -85,7 +85,7 @@ bool TGetServerInformationResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TSubscribeResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.Subscribe.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TSubscribeResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.Subscribe.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TSubscribeResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body;
@@ -98,7 +98,7 @@ bool TSubscribeResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TUnsubscribeResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.Unsubscribe.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TUnsubscribeResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.Unsubscribe.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TUnsubscribeResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body;
@@ -111,7 +111,7 @@ bool TUnsubscribeResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetStateResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.GetState.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetStateResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.GetState.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TGetStateResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -140,7 +140,7 @@ bool TGetStateResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStartRecordingTakeResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.StartRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStartRecordingTakeResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.StartRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TStartRecordingTakeResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body;
@@ -153,7 +153,7 @@ bool TStartRecordingTakeResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStopRecordingTakeResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.StopRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStopRecordingTakeResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.StopRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TStopRecordingTakeResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -169,7 +169,7 @@ bool TStopRecordingTakeResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TAbortRecordingTakeResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.AbortRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TAbortRecordingTakeResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.AbortRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TAbortRecordingTakeResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body;
@@ -182,7 +182,7 @@ bool TAbortRecordingTakeResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetTakeListResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.GetTakeList.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetTakeListResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.GetTakeList.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TGetTakeListResponseTest::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -208,7 +208,7 @@ bool TGetTakeListResponseTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetTakeMetadataResponseTest, "Plugin.CaptureProtocolStack.Control.ControlResponse.GetTakeMetadata.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetTakeMetadataResponseTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlResponse.GetTakeMetadata.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TGetTakeMetadataResponseTest::RunTest(const FString& InParameters)
 {
 

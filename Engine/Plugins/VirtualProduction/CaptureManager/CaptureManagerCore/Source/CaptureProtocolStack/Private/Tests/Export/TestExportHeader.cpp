@@ -11,7 +11,7 @@
 namespace UE::CaptureManager
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderDeserializeOneTest, "Plugin.CaptureProtocolStack.Export.ExportHeader.DeserializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderDeserializeOneTest, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportHeader.DeserializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportHeaderDeserializeOneTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -38,7 +38,7 @@ bool TExportHeaderDeserializeOneTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderDeserializeOneTestInvalidHeader, "Plugin.CaptureProtocolStack.Export.ExportHeader.DeserializeOne.InvalidHeader", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderDeserializeOneTestInvalidHeader, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportHeader.DeserializeOne.InvalidHeader", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportHeaderDeserializeOneTestInvalidHeader::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -60,7 +60,7 @@ bool TExportHeaderDeserializeOneTestInvalidHeader::RunTest(const FString& InPara
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderDeserializeOneTestInvalidSize, "Plugin.CaptureProtocolStack.Export.ExportHeader.DeserializeOne.InvalidSize", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderDeserializeOneTestInvalidSize, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportHeader.DeserializeOne.InvalidSize", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportHeaderDeserializeOneTestInvalidSize::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -79,7 +79,7 @@ bool TExportHeaderDeserializeOneTestInvalidSize::RunTest(const FString& InParame
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderSerializeOneTest, "Plugin.CaptureProtocolStack.Export.ExportHeader.SerializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderSerializeOneTest, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportHeader.SerializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportHeaderSerializeOneTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -104,7 +104,7 @@ bool TExportHeaderSerializeOneTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderSerializeOneTestError, "Plugin.CaptureProtocolStack.Export.ExportHeader.SerializeOne.Error", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportHeaderSerializeOneTestError, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportHeader.SerializeOne.Error", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportHeaderSerializeOneTestError::RunTest(const FString& InParameters)
 {
 	// Prepare test

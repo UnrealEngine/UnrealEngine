@@ -2,10 +2,7 @@
 
 #include "SLiveLinkFaceDiscoveryPanel.h"
 
-#include "LiveLinkFaceSourceEditorModule.h"
-
 #include "DetailLayoutBuilder.h"
-
 #include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceDiscoveryPanel"
@@ -17,29 +14,19 @@ namespace ServerPollUI
 	const FName ServerPort(TEXT("Port"));
 };
 
-namespace
-{
-	bool operator==(const FLiveLinkFaceDiscovery::FDiscoveredServer& InLHS, const FLiveLinkFaceDiscovery::FDiscoveredServer& InRHS)
-	{
-		return InLHS.Id == InRHS.Id;
-	}
-}
-
-class SProviderPollRow : public SMultiColumnTableRow<FDiscoveryResultPtr>
+class SProviderPollRow : public SMultiColumnTableRow<TSharedPtr<FLiveLinkFaceDiscovery::FServer>>
 {
 public:
 	SLATE_BEGIN_ARGS(SProviderPollRow) {}
-
 		/** The list item for this row */
-		SLATE_ARGUMENT(FDiscoveryResultPtr, PollResultPtr)
-
+		SLATE_ARGUMENT(TSharedPtr<FLiveLinkFaceDiscovery::FServer>, Server)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
 	{
-		PollResultPtr = Args._PollResultPtr;
+		Server = Args._Server;
 
-		SMultiColumnTableRow<FDiscoveryResultPtr>::Construct(
+		SMultiColumnTableRow::Construct(
 			FSuperRowType::FArguments()
 			.Padding(FMargin(4.0f, 4.0f)),
 			OwnerTableView
@@ -53,46 +40,37 @@ public:
 		{
 			return SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(FText::FromString(PollResultPtr->Name));
+				.Text(FText::FromString(Server->Name)); 
 		}
 		else if (ColumnName == ServerPollUI::ServerAddress)
 		{
 			return SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(FText::FromString(PollResultPtr->Ip));
+				.Text(FText::FromString(Server->Address));
 		}
 		else if (ColumnName == ServerPollUI::ServerPort)
 		{
-			return SNew(STextBlock)
+			return SNew(STextBlock) 
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(FText::FromString(FString::FromInt(PollResultPtr->ControlPort)));
+				.Text(FText::FromString(FString::FromInt(Server->ControlPort)));
 		}
 
 		return SNullWidget::NullWidget;
 	}
 
 private:
-	FDiscoveryResultPtr PollResultPtr;
+	TSharedPtr<FLiveLinkFaceDiscovery::FServer> Server;
 };
 
 SLiveLinkFaceDiscoveryPanel::SLiveLinkFaceDiscoveryPanel()
 : DiscoveryListBorderBrush(FSlateColorBrush(FSlateColor::UseForeground()))
 {
-	FLiveLinkFaceSourceEditorModule& Module = FModuleManager::LoadModuleChecked<FLiveLinkFaceSourceEditorModule>(TEXT("LiveLinkFaceSourceEditor"));
-	Discovery = Module.GetDiscovery();
 }
 
 void SLiveLinkFaceDiscoveryPanel::Construct(const FArguments& Args)
 {
 	OnServerSingleClicked = Args._OnServerSingleClicked;
 	OnServerDoubleClicked = Args._OnServerDoubleClicked;
-
-	Discovery->SetNotificationHandler(
-		FLiveLinkFaceDiscovery::FOnLiveLinkFaceDiscoveryEvent::CreateLambda([this](FLiveLinkFaceDiscovery::DiscoveryEventType EventType, FLiveLinkFaceDiscovery::FDiscoveredServer Server)
-		{
-			bShouldRefreshUI = true;
-		})
-	);
 
 	ChildSlot
 	[
@@ -101,25 +79,26 @@ void SLiveLinkFaceDiscoveryPanel::Construct(const FArguments& Args)
 		.MinDesiredHeight(58.0f)
 		.MaxDesiredHeight(140.0f)
 		[
-			SAssignNew(ListView, SListView<TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>>)
-			.ListItemsSource(&Servers)
+			SAssignNew(ListView, SListView<TSharedPtr<FLiveLinkFaceDiscovery::FServer>>)
+			.ListItemsSource(Args._Servers)
 			.SelectionMode(ESelectionMode::SingleToggle)
-			.OnGenerateRow_Lambda([](const TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>& Server, const TSharedRef<STableViewBase>& OwnerTable)
+			.OnGenerateRow_Lambda([](const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server, const TSharedRef<STableViewBase>& OwnerTable)
 			{
-				return SNew(SProviderPollRow, OwnerTable).PollResultPtr(Server);
+				return SNew(SProviderPollRow, OwnerTable)
+					.Server(Server);
 			})
-			.OnSelectionChanged_Lambda([this](TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer> Server, ESelectInfo::Type SelectionType)
+			.OnSelectionChanged_Lambda([this](const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server, ESelectInfo::Type SelectionType)
 			{
 				if (Server)
 				{
-					OnServerSingleClicked.ExecuteIfBound(Server->Ip, Server->ControlPort);
+					OnServerSingleClicked.ExecuteIfBound(Server->Address, Server->ControlPort);
 				}
 			})
-			.OnMouseButtonDoubleClick_Lambda([this](TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer> Server)
+			.OnMouseButtonDoubleClick_Lambda([this](const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server)
 			{
 				if (Server)
 				{
-					OnServerDoubleClicked.ExecuteIfBound(Server->Ip, Server->ControlPort);
+					OnServerDoubleClicked.ExecuteIfBound(Server->Address, Server->ControlPort);
 				}
 			})
 			.HeaderRow
@@ -154,55 +133,9 @@ void SLiveLinkFaceDiscoveryPanel::Construct(const FArguments& Args)
 	];
 }
 
-void SLiveLinkFaceDiscoveryPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+void SLiveLinkFaceDiscoveryPanel::Refresh() const
 {
-	if (InCurrentTime - LastDiscoveryRequest > DiscoveryPeriod)
-	{
-		Discovery->SendDiscoveryRequest();
-		LastDiscoveryRequest = InCurrentTime;
-		bDelayedRefreshUIAfterDiscovery = true;
-	}
-
-	// This causes UI to NOT refresh discovered list immediately when discovery request is sent, which
-	// improves list behavior. List will not stay empty for a brief period between discovery request
-	// being sent and first response being received.
-	// This also takes care of emptying the list if all devices went offline.
-	if (bDelayedRefreshUIAfterDiscovery && InCurrentTime - LastDiscoveryRequest > DelayToRefreshAfterDiscovery) {
-		bDelayedRefreshUIAfterDiscovery = false;
-		bShouldRefreshUI = true;
-	}
-
-	if (bShouldRefreshUI)
-	{
-		// Disable delayed refresh, since we may be refreshing before timeout
-		// This prevent unnecessary refresh.
-		bDelayedRefreshUIAfterDiscovery = false;
-
-		bShouldRefreshUI = false;
-
-		Servers.Empty();
-
-		TArray<FLiveLinkFaceDiscovery::FDiscoveredServer> DiscoveredServers = Discovery->GetDiscoveredServers();
-		for (const FLiveLinkFaceDiscovery::FDiscoveredServer& Server : DiscoveredServers)
-		{
-			Servers.Add(MakeShared<FLiveLinkFaceDiscovery::FDiscoveredServer>(Server));
-		}
-
-		// Sort the servers in the list by device name then id for consistent ordering
-		Servers.Sort([](const TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>& Server1, const TSharedPtr<FLiveLinkFaceDiscovery::FDiscoveredServer>& Server2)
-		{
-			if (Server1->Name == Server2->Name)
-			{
-				return Server1->Id < Server2->Id;
-			}
-			else
-			{
-				return Server1->Name < Server2->Name;
-			}
-		});
-
-		ListView->RequestListRefresh();
-	}
+	ListView->RequestListRefresh();
 }
 
 #undef LOCTEXT_NAMESPACE

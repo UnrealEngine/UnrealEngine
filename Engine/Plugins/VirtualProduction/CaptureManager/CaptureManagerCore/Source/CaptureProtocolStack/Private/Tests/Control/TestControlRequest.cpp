@@ -12,7 +12,7 @@
 namespace UE::CaptureManager
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetServerInformationTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.GetServerInformation.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetServerInformationTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.GetServerInformation.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TGetServerInformationTest::RunTest(const FString& InParameters)
 {
 	FGetServerInformationRequest Request;
@@ -23,7 +23,7 @@ bool TGetServerInformationTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TKeepAliveRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.KeepAlive.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TKeepAliveRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.KeepAlive.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TKeepAliveRequestTest::RunTest(const FString& InParameters)
 {
 	FKeepAliveRequest Request;
@@ -34,7 +34,7 @@ bool TKeepAliveRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStartSessionRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.StartSession.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStartSessionRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.StartSession.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TStartSessionRequestTest::RunTest(const FString& InParameters)
 {
 	FStartSessionRequest Request;
@@ -45,7 +45,7 @@ bool TStartSessionRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStopSessionRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.StopSession.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStopSessionRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.StopSession.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TStopSessionRequestTest::RunTest(const FString& InParameters)
 {
 	FStopSessionRequest Request;
@@ -56,7 +56,7 @@ bool TStopSessionRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TSubscribeRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.Subscribe.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TSubscribeRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.Subscribe.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TSubscribeRequestTest::RunTest(const FString& InParameters)
 {
 	FSubscribeRequest Request;
@@ -67,7 +67,7 @@ bool TSubscribeRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TUnsubscribeRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.Unsubscribe.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TUnsubscribeRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.Unsubscribe.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TUnsubscribeRequestTest::RunTest(const FString& InParameters)
 {
 	FUnsubscribeRequest Request;
@@ -78,7 +78,7 @@ bool TUnsubscribeRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetStateRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.GetState.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetStateRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.GetState.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TGetStateRequestTest::RunTest(const FString& InParameters)
 {
 	FGetStateRequest Request;
@@ -89,7 +89,7 @@ bool TGetStateRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStartRecordingTakeRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.StartRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStartRecordingTakeRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.StartRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TStartRecordingTakeRequestTest::RunTest(const FString& InParameters)
 {
 	FString String = TEXT("{\
@@ -123,7 +123,7 @@ bool TStartRecordingTakeRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStopRecordingTakeRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.StopRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TStopRecordingTakeRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.StopRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TStopRecordingTakeRequestTest::RunTest(const FString& InParameters)
 {
 	FStopRecordingTakeRequest Request;
@@ -134,7 +134,7 @@ bool TStopRecordingTakeRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TAbortRecordingTakeRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.AbortRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TAbortRecordingTakeRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.AbortRecordingTake.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TAbortRecordingTakeRequestTest::RunTest(const FString& InParameters)
 {
 	FAbortRecordingTakeRequest Request;
@@ -145,7 +145,7 @@ bool TAbortRecordingTakeRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetTakeListRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.GetTakeList.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetTakeListRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.GetTakeList.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TGetTakeListRequestTest::RunTest(const FString& InParameters)
 {
 	FGetTakeListRequest Request;
@@ -156,7 +156,7 @@ bool TGetTakeListRequestTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetTakeMetadataRequestTest, "Plugin.CaptureProtocolStack.Control.ControlRequest.GetTakeMetadata.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TGetTakeMetadataRequestTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlRequest.GetTakeMetadata.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TGetTakeMetadataRequestTest::RunTest(const FString& InParameters)
 {
 	FString String = TEXT("{\

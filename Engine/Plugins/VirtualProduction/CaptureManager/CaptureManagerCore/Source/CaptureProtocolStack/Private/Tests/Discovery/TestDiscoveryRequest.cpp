@@ -9,16 +9,18 @@
 namespace UE::CaptureManager
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryRequestDeserializeTest, "Plugin.CaptureProtocolStack.Discovery.DiscoveryRequest.Deserialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryRequestDeserializeTest, "MetaHuman.Capture.CaptureProtocolStack.Discovery.DiscoveryRequest.Deserialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TDiscoveryRequestDeserializeTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
 	const TArray<uint8> Header = { 'C', 'P', 'S', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', '\0' };
+	constexpr uint16 Version = 2;
 	const FDiscoveryPacket::EMessageType MessageType = FDiscoveryPacket::EMessageType::Request;
 
 	TArray<uint8> Packet;
-	Packet.Reserve(Header.Num() + sizeof(MessageType));
+	Packet.Reserve(Header.Num() + sizeof(Version) + sizeof(MessageType));
 	Packet.Append(Header);
+	Packet.Append((uint8*) &Version, sizeof(Version));
 	Packet.Add(static_cast<uint8>(MessageType));
 
 	// Deserialization
@@ -32,16 +34,18 @@ bool TDiscoveryRequestDeserializeTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryRequestDeserializeTestInvalidMessageType, "Plugin.CaptureProtocolStack.Discovery.DiscoveryRequest.Deserialize.InvalidMessageType", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryRequestDeserializeTestInvalidMessageType, "MetaHuman.Capture.CaptureProtocolStack.Discovery.DiscoveryRequest.Deserialize.InvalidMessageType", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TDiscoveryRequestDeserializeTestInvalidMessageType::RunTest(const FString& InParameters)
 {
 	// Prepare test
 	const TArray<uint8> Header = { 'C', 'P', 'S', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', '\0' };
+	constexpr uint16 Version = 2;
 	const FDiscoveryPacket::EMessageType MessageType = FDiscoveryPacket::EMessageType::Response;
 
 	TArray<uint8> Packet;
-	Packet.Reserve(Header.Num() + sizeof(MessageType));
+	Packet.Reserve(Header.Num() + sizeof(Version) + sizeof(MessageType));
 	Packet.Append(Header);
+	Packet.Append((uint8*) &Version, sizeof(Version));
 	Packet.Add(static_cast<uint8>(MessageType));
 
 	// Deserialization
@@ -56,7 +60,7 @@ bool TDiscoveryRequestDeserializeTestInvalidMessageType::RunTest(const FString& 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryRequestSerializeTest, "Plugin.CaptureProtocolStack.Discovery.DiscoveryRequest.Serialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryRequestSerializeTest, "MetaHuman.Capture.CaptureProtocolStack.Discovery.DiscoveryRequest.Serialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TDiscoveryRequestSerializeTest::RunTest(const FString& InParameters)
 {
 	// Prepare test

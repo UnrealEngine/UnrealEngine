@@ -9,23 +9,28 @@
 namespace UE::CaptureManager
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseDeserializeTest, "Plugin.CaptureProtocolStack.Discovery.DiscoveryResponse.Deserialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseDeserializeTest, "MetaHuman.Capture.CaptureProtocolStack.Discovery.DiscoveryResponse.Deserialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TDiscoveryResponseDeserializeTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
 	const TArray<uint8> Header = { 'C', 'P', 'S', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', '\0' };
+	constexpr uint16 Version = 2;
 	const FDiscoveryPacket::EMessageType MessageType = FDiscoveryPacket::EMessageType::Response;
 	const TArray<uint8> ServerId = { 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f, 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f };
+	const FString ServerName = "Test Server Name";
+	const auto UTF8ServerName = StringCast<UTF8CHAR>(*ServerName);
+	const uint8 ServerNameLength = UTF8ServerName.Length();
 	const uint16 ControlPort = 8000;
-	const TArray<uint16> SupportedVersions = { 1, 2, 3 };
 
 	TArray<uint8> Packet;
-	Packet.Reserve(Header.Num() + sizeof(MessageType) + ServerId.Num() + sizeof(ControlPort) + SupportedVersions.Num() * sizeof(uint16));
+	Packet.Reserve(Header.Num() + sizeof(Version) + sizeof(MessageType) + ServerId.Num() + sizeof(ServerNameLength) + ServerNameLength + sizeof(ControlPort));
 	Packet.Append(Header);
+	Packet.Append((uint8*) &Version, sizeof(Version));
 	Packet.Add(static_cast<uint8>(MessageType));
 	Packet.Append(ServerId);
+	Packet.Append(&ServerNameLength, sizeof(ServerNameLength));
+	Packet.Append((uint8*) UTF8ServerName.Get(), UTF8ServerName.Length());
 	Packet.Append((uint8*) &ControlPort, sizeof(ControlPort));
-	Packet.Append((uint8*) SupportedVersions.GetData(), SupportedVersions.Num() * sizeof(uint16));
 
 	// Deserialization
 	TProtocolResult<FDiscoveryPacket> PacketResult = FDiscoveryPacket::Deserialize(Packet);
@@ -37,23 +42,25 @@ bool TDiscoveryResponseDeserializeTest::RunTest(const FString& InParameters)
 
 	FDiscoveryResponse Response = ResponseResult.StealValue();
 	int32 ServerIdCompareResult = FMemory::Memcmp(Response.GetServerId().GetData(), ServerId.GetData(), ServerId.Num());
-	TestTrue(TEXT("Response Deserialize"), (ServerIdCompareResult == 0));
-	TestEqual(TEXT("Response Deserialize"), Response.GetControlPort(), ControlPort);
-	TestEqual(TEXT("Response Deserialize"), Response.GetSupportedVersions(), SupportedVersions);
+	TestTrue(TEXT("ServerId"), (ServerIdCompareResult == 0));
+	TestEqual(TEXT("Server Name"), Response.GetServerName(), ServerName);
+	TestEqual(TEXT("Control Port"), Response.GetControlPort(), ControlPort);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseDeserializeTestInvalidMessageType, "Plugin.CaptureProtocolStack.Discovery.DiscoveryResponse.Deserialize.InvalidMessageType", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseDeserializeTestInvalidMessageType, "MetaHuman.Capture.CaptureProtocolStack.Discovery.DiscoveryResponse.Deserialize.InvalidMessageType", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TDiscoveryResponseDeserializeTestInvalidMessageType::RunTest(const FString& InParameters)
 {
 	// Prepare test
 	const TArray<uint8> Header = { 'C', 'P', 'S', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', '\0' };
+	constexpr uint16 Version = 2;
 	const FDiscoveryPacket::EMessageType MessageType = FDiscoveryPacket::EMessageType::Request;
 
 	TArray<uint8> Packet;
-	Packet.Reserve(Header.Num() + sizeof(MessageType));
+	Packet.Reserve(Header.Num() + sizeof(Version) + sizeof(MessageType));
 	Packet.Append(Header);
+	Packet.Append((uint8*) &Version, sizeof(Version));
 	Packet.Add(static_cast<uint8>(MessageType));
 
 	// Deserialization
@@ -66,18 +73,20 @@ bool TDiscoveryResponseDeserializeTestInvalidMessageType::RunTest(const FString&
 
 	return true;
 }
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseDeserializeTestInvalidSize, "Plugin.CaptureProtocolStack.Discovery.DiscoveryResponse.Deserialize.InvalidSize", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+	
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseDeserializeTestInvalidSize, "MetaHuman.Capture.CaptureProtocolStack.Discovery.DiscoveryResponse.Deserialize.InvalidSize", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TDiscoveryResponseDeserializeTestInvalidSize::RunTest(const FString& InParameters)
 {
 	// Prepare test
 	const TArray<uint8> Header = { 'C', 'P', 'S', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', '\0' };
+	constexpr uint16 Version = 2;
 	const FDiscoveryPacket::EMessageType MessageType = FDiscoveryPacket::EMessageType::Response;
 	const TArray<uint8> ServerId = { 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f };
 
 	TArray<uint8> Packet;
-	Packet.Reserve(Header.Num() + sizeof(MessageType));
+	Packet.Reserve(Header.Num() + sizeof(Version) + sizeof(MessageType));
 	Packet.Append(Header);
+	Packet.Append((uint8*) &Version, sizeof(Version));
 	Packet.Add(static_cast<uint8>(MessageType));
 	Packet.Append(ServerId);
 
@@ -92,94 +101,37 @@ bool TDiscoveryResponseDeserializeTestInvalidSize::RunTest(const FString& InPara
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseDeserializeTestInvalidSupportedVersionsSuccess, "Plugin.CaptureProtocolStack.Discovery.DiscoveryResponse.Deserialize.InvalidSupportedVersionsArray.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-bool TDiscoveryResponseDeserializeTestInvalidSupportedVersionsSuccess::RunTest(const FString& InParameters)
-{
-	// Prepare test
-	const TArray<uint8> Header = { 'C', 'P', 'S', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', '\0' };
-	const FDiscoveryPacket::EMessageType MessageType = FDiscoveryPacket::EMessageType::Response;
-	const TArray<uint8> ServerId = { 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f, 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f };
-	const uint16 ControlPort = 8000;
-	const TArray<uint8> SupportedVersions = { 0x01, 0x00, 0x02, 0x00, 0x03 };
-	check(SupportedVersions.Num() % 2 != 0);
-
-	TArray<uint8> Packet;
-	Packet.Reserve(Header.Num() + sizeof(MessageType) + ServerId.Num() + sizeof(ControlPort) + SupportedVersions.Num());
-	Packet.Append(Header);
-	Packet.Add(static_cast<uint8>(MessageType));
-	Packet.Append(ServerId);
-	Packet.Append((uint8*) &ControlPort, sizeof(ControlPort));
-	Packet.Append(SupportedVersions.GetData(), SupportedVersions.Num());
-
-	// Deserialization
-	TProtocolResult<FDiscoveryPacket> PacketResult = FDiscoveryPacket::Deserialize(Packet);
-	TestTrue(TEXT("Packet Deserialize"), PacketResult.HasValue());
-
-	FDiscoveryPacket DiscoveryPacket = PacketResult.StealValue();
-	TProtocolResult<FDiscoveryResponse> ResponseResult = FDiscoveryResponse::Deserialize(DiscoveryPacket);
-	TestTrue(TEXT("Notify Deserialize"), ResponseResult.HasValue());
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseDeserializeTestInvalidSupportedVersionsFailure, "Plugin.CaptureProtocolStack.Discovery.DiscoveryResponse.Deserialize.InvalidSupportedVersionsArray.Failure", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-bool TDiscoveryResponseDeserializeTestInvalidSupportedVersionsFailure::RunTest(const FString& InParameters)
-{
-	// Prepare test
-	const TArray<uint8> Header = { 'C', 'P', 'S', 'D', 'I', 'S', 'C', 'O', 'V', 'E', 'R', '\0' };
-	const FDiscoveryPacket::EMessageType MessageType = FDiscoveryPacket::EMessageType::Response;
-	const TArray<uint8> ServerId = { 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f, 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f };
-	const uint16 ControlPort = 8000;
-	const TArray<uint8> SupportedVersions = { 0x01 };
-	check(SupportedVersions.Num() % 2 != 0);
-
-	TArray<uint8> Packet;
-	Packet.Reserve(Header.Num() + sizeof(MessageType) + ServerId.Num() + sizeof(ControlPort) + SupportedVersions.Num());
-	Packet.Append(Header);
-	Packet.Add(static_cast<uint8>(MessageType));
-	Packet.Append(ServerId);
-	Packet.Append((uint8*) &ControlPort, sizeof(ControlPort));
-	Packet.Append(SupportedVersions.GetData(), SupportedVersions.Num());
-
-	// Deserialization
-	TProtocolResult<FDiscoveryPacket> PacketResult = FDiscoveryPacket::Deserialize(Packet);
-	TestTrue(TEXT("Packet Deserialize"), PacketResult.HasValue());
-
-	FDiscoveryPacket DiscoveryPacket = PacketResult.StealValue();
-	TProtocolResult<FDiscoveryResponse> ResponseResult = FDiscoveryResponse::Deserialize(DiscoveryPacket);
-	TestTrue(TEXT("Notify Deserialize"), ResponseResult.HasError());
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseSerializeTest, "Plugin.CaptureProtocolStack.Discovery.DiscoveryResponse.Serialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TDiscoveryResponseSerializeTest, "MetaHuman.Capture.CaptureProtocolStack.Discovery.DiscoveryResponse.Serialize.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TDiscoveryResponseSerializeTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
 	const FDiscoveryPacket::EMessageType MessageType = FDiscoveryPacket::EMessageType::Response;
 
 	const TArray<uint8> ServerId = { 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f, 0x0d, 0x0e, 0x0a, 0x0d, 0x0b, 0x0e, 0x0e, 0x0f };
+	const FString ServerName = "Test Server Name";
+	const auto UTF8ServerName = StringCast<UTF8CHAR>(*ServerName);
+	const uint8 ServerNameLength = UTF8ServerName.Length();
 	const uint16 ControlPort = 8000;
-	const TArray<uint16> SupportedVersions = { 1 };
 
 	TArray<uint8> Payload;
-	Payload.Reserve(ServerId.Num() + sizeof(ControlPort) + SupportedVersions.Num() * sizeof(uint16));
+	Payload.Reserve(ServerId.Num() + sizeof(ServerNameLength) + ServerNameLength + sizeof(ControlPort));
 	Payload.Append(ServerId);
+	Payload.Append(&ServerNameLength, sizeof(ServerNameLength));
+	Payload.Append((uint8*) UTF8ServerName.Get(), UTF8ServerName.Length());
 	Payload.Append((uint8*) &ControlPort, sizeof(ControlPort));
-	Payload.Append((uint8*) SupportedVersions.GetData(), SupportedVersions.Num() * sizeof(uint16));
 
 	FDiscoveryResponse::FServerId ServerIdStatic;
 	FMemory::Memcpy(ServerIdStatic.GetData(), ServerId.GetData(), ServerId.Num());
 
-	FDiscoveryResponse Response(MoveTemp(ServerIdStatic), ControlPort, SupportedVersions);
+	FDiscoveryResponse Response(MoveTemp(ServerIdStatic), ServerName, ControlPort);
 
-	// Deserialization
+	// Serialization
 	TProtocolResult<FDiscoveryPacket> PacketResult = FDiscoveryResponse::Serialize(Response);
 	TestTrue(TEXT("Packet Serialize"), PacketResult.HasValue());
 
 	FDiscoveryPacket DiscoveryPacket = PacketResult.StealValue();
-	TestEqual(TEXT("Response Serialize"), DiscoveryPacket.GetMessageType(), MessageType);
-	TestEqual(TEXT("Response Serialize"), DiscoveryPacket.GetPayload(), Payload);
+	TestEqual(TEXT("Message Type"), DiscoveryPacket.GetMessageType(), MessageType);
+	TestEqual(TEXT("Payload"), DiscoveryPacket.GetPayload(), Payload);
 
 	return true;
 }

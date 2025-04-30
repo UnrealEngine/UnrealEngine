@@ -2,15 +2,12 @@
 
 #include "LiveLinkFaceSourceEditorModule.h"
 
-#include "Modules/ModuleManager.h"
-#include "PropertyEditorModule.h"
 #include "ISettingsModule.h"
-
 #include "LiveLinkFaceSourceCustomization.h"
-
-#include "LiveLinkFaceDiscovery.h"
 #include "LiveLinkFaceSourceSettings.h"
 #include "LiveLinkFaceSourceDefaults.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceSourceEditor"
 
@@ -23,16 +20,6 @@ void FLiveLinkFaceSourceEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditorModule.RegisterCustomClassLayout(SettingsName, FOnGetDetailCustomizationInstance::CreateStatic(&FLiveLinkFaceSourceCustomization::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(SettingsName);
-
-	FCoreDelegates::OnPostEngineInit.AddLambda([this]()
-		{
-			Discovery = MakeShared<FLiveLinkFaceDiscovery>();
-			Discovery->Start();
-		});
-	FCoreDelegates::OnEnginePreExit.AddLambda([this]()
-		{
-			Discovery->Stop();
-		});
 };
 
 void FLiveLinkFaceSourceEditorModule::ShutdownModule()
@@ -43,11 +30,6 @@ void FLiveLinkFaceSourceEditorModule::ShutdownModule()
 	{
 		PropertyEditorModule.UnregisterCustomClassLayout(ClassToUnregisterOnShutdown);
 	}
-}
-
-TSharedRef<FLiveLinkFaceDiscovery> FLiveLinkFaceSourceEditorModule::GetDiscovery()
-{
-	return Discovery.ToSharedRef();
 }
 
 void FLiveLinkFaceSourceEditorModule::PostEngineInit()

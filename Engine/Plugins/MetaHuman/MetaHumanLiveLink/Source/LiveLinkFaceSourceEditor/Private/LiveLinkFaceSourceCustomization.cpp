@@ -2,17 +2,49 @@
 
 #include "LiveLinkFaceSourceCustomization.h"
 
-#include "SLiveLinkFaceDiscoveryPanel.h"
-
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "LiveLinkFaceSourceSettings.h"
+#include "SLiveLinkFaceDiscoveryPanel.h"
 #include "Widgets/Input/SButton.h"
-
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceSourceCustomization"
+
+FLiveLinkFaceSourceCustomization::FLiveLinkFaceSourceCustomization()
+{
+	LiveLinkFaceDiscovery.OnServersUpdated.BindLambda([this](const TSet<FLiveLinkFaceDiscovery::FServer>& InServers)
+	{
+		ListServers.Reset();
+		for (const FLiveLinkFaceDiscovery::FServer& Server : InServers)
+		{
+			ListServers.Add(MakeShared<FLiveLinkFaceDiscovery::FServer>(Server));
+		}
+		ListServers.Sort([](const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server1, const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server2)
+		{
+			if (Server1->Name == Server2->Name)
+			{
+				return Server1->Id < Server2->Id;
+			}
+			else
+			{
+				return Server1->Name < Server2->Name;
+			}
+		});
+
+		if (DiscoveryPanel.IsValid())
+		{
+			DiscoveryPanel->Refresh();
+		}
+	});
+	LiveLinkFaceDiscovery.Start();
+}
+
+FLiveLinkFaceSourceCustomization::~FLiveLinkFaceSourceCustomization()
+{
+	LiveLinkFaceDiscovery.Stop();
+}
 
 void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
@@ -23,10 +55,8 @@ void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& In
 	
 	IDetailCategoryBuilder& CategoryBuilder = InDetailBuilder.EditCategory("Server", LOCTEXT("Server", "Server"), ECategoryPriority::Important);
 
-	CategoryBuilder.AddCustomRow(LOCTEXT("Discovery", "Discovery"))
-	               .WholeRowContent()
-	[
-		SNew(SLiveLinkFaceDiscoveryPanel)
+	DiscoveryPanel = SNew(SLiveLinkFaceDiscoveryPanel)
+		.Servers(&ListServers)
 		.OnServerSingleClicked_Lambda([this, Settings](const FString& InServerHost, const uint16 InServerPort)
 		{
 			Settings->SetAddress(InServerHost);
@@ -41,7 +71,12 @@ void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& In
 			{
 				Settings->RequestConnect();
 			}
-		})
+		});
+	
+	CategoryBuilder.AddCustomRow(LOCTEXT("Discovery", "Discovery"))
+	               .WholeRowContent()
+	[
+		DiscoveryPanel.ToSharedRef()
 	];
 
 	AddressTextBox = SNew(SEditableTextBox)

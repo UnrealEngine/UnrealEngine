@@ -22,7 +22,7 @@ TStaticArray<uint8, 16> CreateHash()
 	return StaticArray;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportResponseDeserializeOneTest, "Plugin.CaptureProtocolStack.Export.ExportResponse.DeserializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportResponseDeserializeOneTest, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportResponse.DeserializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportResponseDeserializeOneTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -47,7 +47,7 @@ bool TExportResponseDeserializeOneTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportResponseDeserializeOneTestInvalidSize, "Plugin.CaptureProtocolStack.Export.ExportResponse.DeserializeOne.InvalidSize", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportResponseDeserializeOneTestInvalidSize, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportResponse.DeserializeOne.InvalidSize", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportResponseDeserializeOneTestInvalidSize::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -62,7 +62,7 @@ bool TExportResponseDeserializeOneTestInvalidSize::RunTest(const FString& InPara
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportResponseSerializeOneTest, "Plugin.CaptureProtocolStack.Export.ExportResponse.SerializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportResponseSerializeOneTest, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportResponse.SerializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportResponseSerializeOneTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -86,7 +86,7 @@ bool TExportResponseSerializeOneTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportResponseSerializeOneTestError, "Plugin.CaptureProtocolStack.Export.ExportResponse.SerializeOne.Error", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TExportResponseSerializeOneTestError, "MetaHuman.Capture.CaptureProtocolStack.Export.ExportResponse.SerializeOne.Error", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TExportResponseSerializeOneTestError::RunTest(const FString& InParameters)
 {
 	// Prepare test

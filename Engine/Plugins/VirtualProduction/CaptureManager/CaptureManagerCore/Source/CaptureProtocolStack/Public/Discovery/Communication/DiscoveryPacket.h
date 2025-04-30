@@ -24,6 +24,7 @@ public:
 	};
 
 	static const TArray<uint8> Header;
+	static const uint16 Version;
 
 	static TProtocolResult<FDiscoveryPacket> Deserialize(const TConstArrayView<uint8>& InData);
 	static TProtocolResult<TArray<uint8>> Serialize(const FDiscoveryPacket& InPacket);

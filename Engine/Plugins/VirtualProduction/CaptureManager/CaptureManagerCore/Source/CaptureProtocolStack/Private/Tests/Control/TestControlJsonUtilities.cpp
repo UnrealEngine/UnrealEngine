@@ -9,7 +9,7 @@
 namespace UE::CaptureManager
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseNumber, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseNumber.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseNumber, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseNumber.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseNumber::RunTest(const FString& InParameters)
 {
     FString KeyInteger = TEXT("KeyInteger");
@@ -32,7 +32,7 @@ bool TControlJsonUtilitiesParseNumber::RunTest(const FString& InParameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseNumberMissingField, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseNumber.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseNumberMissingField, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseNumber.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseNumberMissingField::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyInteger");
@@ -48,7 +48,7 @@ bool TControlJsonUtilitiesParseNumberMissingField::RunTest(const FString& InPara
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseString, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseString.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseString, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseString.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseString::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyString");
@@ -64,7 +64,7 @@ bool TControlJsonUtilitiesParseString::RunTest(const FString& InParameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseStringMissingField, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseString.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseStringMissingField, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseString.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseStringMissingField::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyString");
@@ -80,7 +80,7 @@ bool TControlJsonUtilitiesParseStringMissingField::RunTest(const FString& InPara
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseBool, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseBool.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseBool, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseBool.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseBool::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyBool");
@@ -96,7 +96,7 @@ bool TControlJsonUtilitiesParseBool::RunTest(const FString& InParameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseBoolMissingField, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseString.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseBoolMissingField, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseString.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseBoolMissingField::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyBool");
@@ -112,7 +112,7 @@ bool TControlJsonUtilitiesParseBoolMissingField::RunTest(const FString& InParame
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseObject, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseObject.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseObject, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseObject.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseObject::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyObject");
@@ -138,7 +138,7 @@ bool TControlJsonUtilitiesParseObject::RunTest(const FString& InParameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseObjectMissingField, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseObject.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseObjectMissingField, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseObject.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseObjectMissingField::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyObject");
@@ -155,7 +155,7 @@ bool TControlJsonUtilitiesParseObjectMissingField::RunTest(const FString& InPara
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseArray, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseArray.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseArray, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseArray.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseArray::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyArray");
@@ -183,7 +183,7 @@ bool TControlJsonUtilitiesParseArray::RunTest(const FString& InParameters)
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseArrayMissingField, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.ParseArray.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesParseArrayMissingField, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.ParseArray.MissingField", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesParseArrayMissingField::RunTest(const FString& InParameters)
 {
     FString Key = TEXT("KeyArray");
@@ -207,7 +207,7 @@ bool TControlJsonUtilitiesParseArrayMissingField::RunTest(const FString& InParam
     return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesCreateJsonFromData, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.CreateJsonFromData.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesCreateJsonFromData, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.CreateJsonFromData.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesCreateJsonFromData::RunTest(const FString& InParameters)
 {
 	auto ConvertedString = StringCast<UTF8CHAR>(TEXT("{\"Hello\":\"World\",\"Time\":123123123}"));
@@ -228,7 +228,7 @@ bool TControlJsonUtilitiesCreateJsonFromData::RunTest(const FString& InParameter
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesCreateJsonFromDataFail, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.CreateJsonFromData.Failure", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesCreateJsonFromDataFail, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.CreateJsonFromData.Failure", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesCreateJsonFromDataFail::RunTest(const FString& InParameters)
 {
 	auto ConvertedString = StringCast<UTF8CHAR>(TEXT("\"Hello\":\"World\",\"Time\":123123123"));
@@ -241,7 +241,7 @@ bool TControlJsonUtilitiesCreateJsonFromDataFail::RunTest(const FString& InParam
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesCreateDataFromJson, "Plugin.CaptureProtocolStack.Control.ControlJsonUtilities.CreateDataFromJson.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlJsonUtilitiesCreateDataFromJson, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlJsonUtilities.CreateDataFromJson.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlJsonUtilitiesCreateDataFromJson::RunTest(const FString& InParameters)
 {
 	TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();

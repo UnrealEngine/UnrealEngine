@@ -2,11 +2,14 @@
 
 #include "Discovery/Messages/DiscoveryNotify.h"
 #include "Containers/ArrayView.h"
+#include "Serialization/MemoryReader.h"
 
 namespace UE::CaptureManager
 {
 
-const uint32 FDiscoveryNotify::MinPayloadSize = 16 + 2 + 1 + 2; // ServerId + ControlPort + ConnectionState + Supported Versions (at least 1 element - 2 bytes)
+const uint32 FDiscoveryNotify::MinPayloadSize = 16 + 1 + 2 + 1; // ServerId (16) + Server Name Length (1) + ControlPort (2) + ConnectionState (1)
+
+// Deprecated in 5.6
 FDiscoveryNotify::FDiscoveryNotify(FServerId InServerId, uint16 InControlPort, EConnectionState InConnectionState, TArray<uint16> InSupportedVersions)
 	: ServerId(MoveTemp(InServerId))
 	, ControlPort(InControlPort)
@@ -15,64 +18,78 @@ FDiscoveryNotify::FDiscoveryNotify(FServerId InServerId, uint16 InControlPort, E
 {
 }
 
+FDiscoveryNotify::FDiscoveryNotify(FServerId InServerId, FString InServerName, const uint16 InControlPort, const EConnectionState InConnectionState)
+	: ServerId(MoveTemp(InServerId))
+	, ServerName(MoveTemp(InServerName))
+	, ControlPort(InControlPort)
+	, ConnectionState(InConnectionState)
+{
+}
+
 TProtocolResult<FDiscoveryNotify> FDiscoveryNotify::Deserialize(const FDiscoveryPacket& InPacket)
 {
 	if (InPacket.GetMessageType() != FDiscoveryPacket::EMessageType::Notify)
 	{
-		return FCaptureProtocolError(TEXT("Invalid request arrived"));
+		return FCaptureProtocolError(TEXT("Attempted to deserialize a packet as a 'notify' type but the packet message type does not match."));
 	}
-
-	TConstArrayView<uint8> Payload = InPacket.GetPayload();
-
-	if (Payload.Num() < MinPayloadSize)
+	
+	FMemoryReaderView PayloadReader(InPacket.GetPayload());
+	
+	if (PayloadReader.TotalSize() < MinPayloadSize)
 	{
 		return FCaptureProtocolError(TEXT("Invalid number of bytes"));
 	}
-
+	
+	// Server Id
 	FServerId ServerId;
-	FMemory::Memcpy(ServerId.GetData(), Payload.GetData(), ServerId.Num());
+	PayloadReader << ServerId;
 
-	uint16 ControlPort = *reinterpret_cast<const uint16*>(Payload.GetData() + ServerId.Num());
-	uint8 ConnectionState = Payload[ServerId.Num() + sizeof(ControlPort)];
+	// Server Name Length
+	uint8 ServerNameLength;
+	PayloadReader << ServerNameLength;
+	
+	// Server Name
+	TArray<uint8> ServerNameBytes;
+	ServerNameBytes.SetNumUninitialized(ServerNameLength);
+	PayloadReader.Serialize(ServerNameBytes.GetData(), ServerNameLength);
+	const auto StringConversion = StringCast<TCHAR>(reinterpret_cast<const UTF8CHAR*>(ServerNameBytes.GetData()), ServerNameBytes.Num());
+	FString ServerName(StringConversion);
 
-	EConnectionState ConnectionStateEnum = ToConnectionState(ConnectionState);
+	// Control Port
+	uint16 ControlPort;
+	PayloadReader << ControlPort;
 
+	// Connection State
+	uint8 ConnectionState;
+	PayloadReader << ConnectionState;
+	const EConnectionState ConnectionStateEnum = ToConnectionState(ConnectionState);
 	if (ConnectionStateEnum == EConnectionState::Invalid)
 	{
 		return FCaptureProtocolError(TEXT("Invalid connection state field"));
 	}
 
-	TConstArrayView<uint8> SupportedVersionsBytes = Payload.RightChop(ServerId.Num() + sizeof(ControlPort) + sizeof(ConnectionStateEnum));
-
-	const int32 SurplusBytes = SupportedVersionsBytes.Num() % 2;
-	SupportedVersionsBytes = SupportedVersionsBytes.LeftChop(SurplusBytes);
-	
-	check(SupportedVersionsBytes.Num() % 2 == 0);
-	check(!SupportedVersionsBytes.IsEmpty());
-
-	TArray<uint16> SupportedVersions;
-	SupportedVersions.Append((uint16*) SupportedVersionsBytes.GetData(), SupportedVersionsBytes.Num() / 2);
-
-	return FDiscoveryNotify(MoveTemp(ServerId), ControlPort, ConnectionStateEnum, MoveTemp(SupportedVersions));
+	return FDiscoveryNotify(MoveTemp(ServerId), MoveTemp(ServerName), ControlPort, ConnectionStateEnum);
 }
 
 TProtocolResult<FDiscoveryPacket> FDiscoveryNotify::Serialize(const FDiscoveryNotify& InNotify)
 {
+	const auto UTF8ServerName = StringCast<UTF8CHAR>(*InNotify.GetServerName());
+	const uint8 ServerNameLength = UTF8ServerName.Length();
+	
 	TArray<uint8> Payload;
-	Payload.Reserve(InNotify.ServerId.Num() + sizeof(InNotify.ControlPort) + sizeof(InNotify.ConnectionState) + InNotify.SupportedVersions.Num() * sizeof(uint16));
+	Payload.Reserve(InNotify.ServerId.Num() + sizeof(ServerNameLength) + ServerNameLength + sizeof(InNotify.ControlPort) + sizeof(InNotify.ConnectionState));
 
 	Payload.Append(InNotify.ServerId.GetData(), InNotify.ServerId.Num());
+	Payload.Append(&ServerNameLength, sizeof(ServerNameLength));
+	Payload.Append((uint8*) UTF8ServerName.Get(), UTF8ServerName.Length());
 	Payload.Append((uint8*) &InNotify.ControlPort, sizeof(InNotify.ControlPort));
 
-	uint8 ConnectionState = FromConnectionState(InNotify.ConnectionState);
-
+	const uint8 ConnectionState = FromConnectionState(InNotify.ConnectionState);
 	if (ConnectionState == MAX_uint8)
 	{
 		return FCaptureProtocolError(TEXT("Invalid connection state field"));
 	}
-
 	Payload.Add(ConnectionState);
-	Payload.Append((uint8*) InNotify.SupportedVersions.GetData(), InNotify.SupportedVersions.Num() * sizeof(uint16));
 
 	return FDiscoveryPacket(FDiscoveryPacket::EMessageType::Notify, MoveTemp(Payload));
 }
@@ -80,6 +97,11 @@ TProtocolResult<FDiscoveryPacket> FDiscoveryNotify::Serialize(const FDiscoveryNo
 const FDiscoveryNotify::FServerId& FDiscoveryNotify::GetServerId() const
 {
 	return ServerId;
+}
+
+const FString& FDiscoveryNotify::GetServerName() const
+{
+	return ServerName;
 }
 
 uint16 FDiscoveryNotify::GetControlPort() const
@@ -92,6 +114,7 @@ FDiscoveryNotify::EConnectionState FDiscoveryNotify::GetConnectionState() const
 	return ConnectionState;
 }
 
+// Deprecated in 5.6
 const TArray<uint16>& FDiscoveryNotify::GetSupportedVersions() const
 {
 	return SupportedVersions;

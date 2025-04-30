@@ -4,8 +4,6 @@
 
 #include "Modules/ModuleManager.h"
 
-class FLiveLinkFaceDiscovery;
-
 class FLiveLinkFaceSourceEditorModule : public IModuleInterface
 {
 public:
@@ -17,11 +15,8 @@ public:
 	/** StaticClass is not safe on shutdown, so we cache the name, and use this to unregister on shut down */
 	TArray<FName> ClassesToUnregisterOnShutdown;
 
-	TSharedRef<FLiveLinkFaceDiscovery> GetDiscovery();
 private:
 	
-	TSharedPtr<FLiveLinkFaceDiscovery> Discovery;
-
 	void PostEngineInit();
 	void EnginePreExit();
 };

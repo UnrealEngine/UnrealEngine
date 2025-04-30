@@ -13,7 +13,7 @@
 namespace UE::CaptureManager
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketDeserializeOneTest, "Plugin.CaptureProtocolStack.Control.ControlPacket.DeserializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketDeserializeOneTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlPacket.DeserializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlPacketDeserializeOneTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -56,7 +56,7 @@ bool TControlPacketDeserializeOneTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketDeserializeOneTestInvalidHeader, "Plugin.CaptureProtocolStack.Control.ControlPacket.DeserializeOne.InvalidHeader", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketDeserializeOneTestInvalidHeader, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlPacket.DeserializeOne.InvalidHeader", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlPacketDeserializeOneTestInvalidHeader::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -81,7 +81,7 @@ bool TControlPacketDeserializeOneTestInvalidHeader::RunTest(const FString& InPar
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketDeserializeMoreTest, "Plugin.CaptureProtocolStack.Control.ControlPacket.DeserializeMore.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketDeserializeMoreTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlPacket.DeserializeMore.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlPacketDeserializeMoreTest::RunTest(const FString& InParameters)
 {
 	// Prepare test
@@ -135,7 +135,7 @@ bool TControlPacketDeserializeMoreTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketSerializeOneTest, "Plugin.CaptureProtocolStack.Control.ControlPacket.SerializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketSerializeOneTest, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlPacket.SerializeOne.Success", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlPacketSerializeOneTest::RunTest(const FString& InParameters)
 {
 	FDataSender DataReceiver;
@@ -164,7 +164,7 @@ bool TControlPacketSerializeOneTest::RunTest(const FString& InParameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketSerializeOneTestFailed, "Plugin.CaptureProtocolStack.Control.ControlPacket.SerializeOne.Failure", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(TControlPacketSerializeOneTestFailed, "MetaHuman.Capture.CaptureProtocolStack.Control.ControlPacket.SerializeOne.Failure", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 bool TControlPacketSerializeOneTestFailed::RunTest(const FString& InParameters)
 {
 	FFailedDataSender DataReceiver;
