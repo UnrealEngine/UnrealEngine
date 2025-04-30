@@ -1542,12 +1542,6 @@ bool UMetaHumanPerformance::CanProcess() const
 		{
 			return false;
 		}
-
-		// Needed for head pose transform
-		if (!VisualizationMesh)
-		{
-			return false;
-		}
 	}
 	else
 	{
@@ -1651,11 +1645,6 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 		if (GetAudioForProcessing() == nullptr)
 		{
 			return FText::Format(LOCTEXT("CannotProcessAudioNotSetTooltipText", "{0} set the Audio property of this Performance in the Details panel."), ToEnableThisOption);
-		}
-
-		if (!VisualizationMesh)
-		{
-			return FText::Format(LOCTEXT("CannotProcessAudioVisualizationMeshNotSetTooltipText", "{0} set the Visualization Mesh property of this Performance in the Details panel."), ToEnableThisOption);
 		}
 	}
 	else
@@ -2632,28 +2621,7 @@ void UMetaHumanPerformance::EstimateFocalLengthProcessComplete(TSharedPtr<UE::Me
 
 bool UMetaHumanPerformance::TransformToVisualizationMeshReferenceBone(const FTransform& InTransform, FTransform& OutTransform) const
 {
-	if (!IsValid(VisualizationMesh))
-	{
-		checkf(false, TEXT("No visualization mesh, can't compute transform"));
-		return false;
-	}
-
-	const FName BoneName = TEXT("head");
-	const FReferenceSkeleton& RefSkel = VisualizationMesh->GetRefSkeleton();
-	const int32 BoneIndex = RefSkel.FindBoneIndex(BoneName);
-
-	if (BoneIndex == INDEX_NONE)
-	{
-		checkf(false, TEXT("Failed to find bone '%s' in the visualization skeleton, can't compute transform"), *BoneName.ToString());
-		return false;
-	}
-
-	const FVector Origin = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkel, BoneIndex).GetLocation();
-
-	OutTransform = InTransform;
-
-	// Shift to reference bone origin
-	OutTransform.SetLocation(-OutTransform.TransformPosition(Origin));
+	OutTransform = FMetaHumanHeadTransform::HeadToRoot(InTransform);
 
 	// Push back for the viewport
 	OutTransform *= FTransform(FVector(40.0, 0.0, 0.0));
