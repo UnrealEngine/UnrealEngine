@@ -67,13 +67,26 @@ namespace UE::Dataflow
 		static void DeleteNodes(UEdGraph* EdGraph, const TArray<UEdGraphNode*>& NodesToDelete);
 
 		/**
-		* Duplicate a node
+		* Duplicate nodes within the same graph
 		* @param EdGraph			Main Graph or Subgraph to duplicate the node in 
 		* @param NodeToDuplicate	List of nodes to duplicate
 		* @param Location			Location on the graph where to place the node 
+		* @param OutDuplicatedNodes	List of newly created nodes
 		* @return the newly created EdGraphNode
 		*/
 		static void DuplicateNodes(UEdGraph* EdGraph, const TArray<UEdGraphNode*>& NodesToDuplicate, const FVector2D& Location, TArray<UEdGraphNode*>& OutDuplicatedNodes);
+
+		/**
+		* Duplicate nodes from one graph to another ( assuming same dataflow asset ) 
+		* @param SourceEdGraph		Main Graph or Subgraph to duplicate the node from
+		* @param NodeToDuplicate	List of nodes to duplicate
+		* @param TargetEdGraph		Main Graph or Subgraph to duplicate the node to
+		* @param Location			Location on the graph where to place the node
+		* @param OutDuplicatedNodes	List of newly created nodes
+		* @param OutNodeGuidMap		Mapping of dup[licated -> new node guids 
+		* @return the newly created EdGraphNode
+		*/
+		static void DuplicateNodes(UEdGraph* SourceEdGraph, const TArray<UEdGraphNode*>& NodesToDuplicate, UEdGraph* TargetEdGraph, const FVector2D& Location, TArray<UEdGraphNode*>& OutDuplicatedNodes, TMap<FGuid, FGuid>& OutNodeGuidMap);
 
 		/**
 		* Copy a list of nodes and their connection to the clipboard
