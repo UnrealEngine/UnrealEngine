@@ -425,6 +425,12 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 			UpdateSkinSynthesizedTexture();
 		});
 
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.Roughness,
+									  [this](float)
+									  {
+										UpdateSkinState();
+									  });
+
 	// Update the max values of the face texture slider based on the texture model
 	FProperty* FaceTextureIndexProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FaceTextureIndex));
 	FaceTextureIndexProperty->SetMetaData("UIMax", FString::FromInt(Subsystem->GetMaxHighFrequencyIndex() - 1));

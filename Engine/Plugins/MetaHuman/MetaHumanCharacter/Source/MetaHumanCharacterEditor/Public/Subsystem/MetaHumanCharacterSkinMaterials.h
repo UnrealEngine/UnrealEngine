@@ -85,6 +85,8 @@ struct FMetaHumanCharacterSkinMaterials
 	static const FName EyelashesHiLodSlotName;
 	METAHUMANCHARACTEREDITOR_API static const FName UseCavityParamName;
 	METAHUMANCHARACTEREDITOR_API static const FName UseAnimatedMapsParamName;
+	static const FName UseTextureOverrideParamName;
+	static const FName RoughnessUIMultiplyParamName;
 
 	static void SetHeadMaterialsOnMesh(const FMetaHumanCharacterFaceMaterialSet& InMaterialSet, TNotNull<class USkeletalMesh*> InMesh);
 	static void SetBodyMaterialOnMesh(TNotNull<class UMaterialInterface*> InBodyMaterial, TNotNull<class USkeletalMesh*> InMesh);
@@ -95,10 +97,16 @@ struct FMetaHumanCharacterSkinMaterials
 	METAHUMANCHARACTEREDITOR_API static FMetaHumanCharacterFaceMaterialSet GetHeadMaterialsFromMesh(TNotNull<class USkeletalMesh*> InFaceMesh);
 
 	static void ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+
 	/**
 	 * Apply skin material parameter overrides based on the face texture index for better visuals
 	 */
-	static void ApplySkinParameterOverrides(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinProperties& InSkinProperties);
+	static void ApplySkinParametersToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+
+	/**
+	 * Apply the Roughness UI Multiply to the skin materials
+	 */
+	static void ApplyRoughnessMultiplyToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
 	/**
 	 * Update the preview material parameter value of the given accent region.

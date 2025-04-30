@@ -2760,24 +2760,10 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		bOutTexturesHaveBeenRegenerated = true;
 	}
 
-	// Update the Face Material Parameters
-	ApplySkinSettingsToMaterial(InCharacterData->HeadMaterials, InSkinSettings);
-
-	// Set the texture override parameter in face and body materials based on the skin settings
-	FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
-	// Apply the skin material parameter overrides based on the face texture id
-	FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings.Skin);
+	// Apply the skin material parameters to the face and body materials
+	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
 
 	InCharacterData->SkinSettings = InSkinSettings;
-}
-
-void UMetaHumanCharacterEditorSubsystem::ApplySkinSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterSkinSettings& InSkinSettings)
-{
-	// Update the Accent Region Parameters
-	FMetaHumanCharacterSkinMaterials::ApplySkinAccentsToMaterial(InFaceMaterialSet, InSkinSettings.Accents);
-
-	// Update the Freckles parameters
-	FMetaHumanCharacterSkinMaterials::ApplyFrecklesToMaterial(InFaceMaterialSet, InSkinSettings.Freckles);
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateSkinTextures(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,

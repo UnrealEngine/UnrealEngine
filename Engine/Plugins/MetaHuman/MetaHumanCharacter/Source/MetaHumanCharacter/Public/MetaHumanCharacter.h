@@ -126,11 +126,8 @@ struct FMetaHumanCharacterSkinProperties
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	int32 FaceTextureIndex = 0;
 
-	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Contrast = 0.5f;
-
-	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Roughness = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Skin")
+	float Roughness = 1.0f;
 
 	bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const
 	{
@@ -138,7 +135,6 @@ struct FMetaHumanCharacterSkinProperties
 			V == InOther.V &&
 			BodyTextureIndex == InOther.BodyTextureIndex &&
 			FaceTextureIndex == InOther.FaceTextureIndex &&
-			Contrast == InOther.Contrast &&
 			Roughness == InOther.Roughness;
 	}
 

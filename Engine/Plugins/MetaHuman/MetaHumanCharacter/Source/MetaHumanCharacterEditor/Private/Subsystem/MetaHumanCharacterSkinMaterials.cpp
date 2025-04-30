@@ -79,6 +79,8 @@ const FName FMetaHumanCharacterSkinMaterials::EyelashesSlotName = TEXT("eyelashe
 const FName FMetaHumanCharacterSkinMaterials::EyelashesHiLodSlotName = TEXT("eyelashes_HiLOD_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::UseCavityParamName = TEXT("Use Cavity");
 const FName FMetaHumanCharacterSkinMaterials::UseAnimatedMapsParamName = TEXT("Use Animated Maps");
+const FName FMetaHumanCharacterSkinMaterials::UseTextureOverrideParamName = TEXT("Use Texture Override");
+const FName FMetaHumanCharacterSkinMaterials::RoughnessUIMultiplyParamName = TEXT("Roughness UI Multiply");
 
 FName FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(EMetaHumanCharacterSkinMaterialSlot InSlot)
 {
@@ -202,12 +204,55 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadMate
 	return FaceMaterialSet;
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinProperties& InSkinProperties)
+void FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMID, const FMetaHumanCharacterSkinSettings& InSkinSettings)
 {
+	ApplySkinAccentsToMaterial(InFaceMaterialSet, InSkinSettings.Accents);
+	ApplyFrecklesToMaterial(InFaceMaterialSet, InSkinSettings.Freckles);
+	ApplyRoughnessMultiplyToMaterials(InFaceMaterialSet, InBodyMID, InSkinSettings);
+	ApplyTextureOverrideParameterToMaterials(InFaceMaterialSet, InBodyMID, InSkinSettings);
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyRoughnessMultiplyToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings)
+{
+	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[&InSkinSettings](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* SkinMaterial)
+		{
+			SkinMaterial->SetScalarParameterValue(RoughnessUIMultiplyParamName, InSkinSettings.Skin.Roughness);
+		}
+	);
+
+	InBodyMaterial->SetScalarParameterValue(RoughnessUIMultiplyParamName, InSkinSettings.Skin.Roughness);
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings)
+{
+	bool bEnableOverrides = false;
+
+	if (InSkinSettings.bEnableTextureOverrides)
+	{
+		if (const TSoftObjectPtr<UTexture2D>* FoundBodyBaseColorOverride = InSkinSettings.TextureOverrides.Body.Find(EBodyTextureType::Body_Basecolor))
+		{
+			// Only enable overrides if overriding the Body Base color
+			TSoftObjectPtr<UTexture2D> BodyBaseColorOverride = *FoundBodyBaseColorOverride;
+			bEnableOverrides = !BodyBaseColorOverride.IsNull();
+		}	
+	}
+
+	const float EnableTextureOverridesParam = bEnableOverrides ? 1.0f : 0.0f;
+
+	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[EnableTextureOverridesParam](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetScalarParameterValue(UseTextureOverrideParamName, EnableTextureOverridesParam);
+		}
+	);
+	
+	InBodyMaterial->SetScalarParameterValue(UseTextureOverrideParamName, EnableTextureOverridesParam);
+
 	UDataTable* OverridesDataTable = LoadObject<UDataTable>(nullptr, TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Materials/DT_SkinMaterialParameterOverrides.DT_SkinMaterialParameterOverrides'"));
 	check(OverridesDataTable);
 
-	const FString ContextString = TEXT("FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides");
+	const FString ContextString = TEXT("FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials");
 
 	// List of all parameter names to reset the values of the skin materials
 	static TSet<FName> AllParameterNames;
@@ -246,10 +291,10 @@ void FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides(const FMetaHu
 		}
 	);
 
-	ResetParameterValues(InBodyMID);
+	ResetParameterValues(InBodyMaterial);
 
 	// Apply the overrides if found in the table
-	const FName FaceTextureId{ FString::FromInt(InSkinProperties.FaceTextureIndex) };
+	const FName FaceTextureId{ FString::FromInt(InSkinSettings.Skin.FaceTextureIndex) };
 	const bool bWarnIfMissing = false;
 	if (const FMetaHumanCharacterSkinMaterialOverrideRow* Overrides = OverridesDataTable->FindRow<FMetaHumanCharacterSkinMaterialOverrideRow>(FaceTextureId, ContextString, bWarnIfMissing))
 	{
@@ -268,34 +313,8 @@ void FMetaHumanCharacterSkinMaterials::ApplySkinParameterOverrides(const FMetaHu
 			}
 		);
 
-		ApplyScalarParameterOverrides(InBodyMID, Overrides->ScalarParameterValues);
+		ApplyScalarParameterOverrides(InBodyMaterial, Overrides->ScalarParameterValues);
 	}
-}
-
-void FMetaHumanCharacterSkinMaterials::ApplyTextureOverrideParameterToMaterials(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, TNotNull<UMaterialInstanceDynamic*> InBodyMaterial, const FMetaHumanCharacterSkinSettings& InSkinSettings)
-{
-	bool bEnableOverrides = false;
-
-	if (InSkinSettings.bEnableTextureOverrides)
-	{
-		if (const TSoftObjectPtr<UTexture2D>* FoundBodyBaseColorOverride = InSkinSettings.TextureOverrides.Body.Find(EBodyTextureType::Body_Basecolor))
-		{
-			// Only enable overrides if overriding the Body Base color
-			TSoftObjectPtr<UTexture2D> BodyBaseColorOverride = *FoundBodyBaseColorOverride;
-			bEnableOverrides = !BodyBaseColorOverride.IsNull();
-		}	
-	}
-
-	const float EnableTextureOverridesParam = bEnableOverrides ? 1.0f : 0.0f;
-
-	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-		[EnableTextureOverridesParam](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
-		{
-			Material->SetScalarParameterValue(TEXT("Use Texture Override"), EnableTextureOverridesParam);
-		}
-	);
-	
-	InBodyMaterial->SetScalarParameterValue(TEXT("Use Texture Override"), EnableTextureOverridesParam);
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplySkinAccentParameterToMaterial(

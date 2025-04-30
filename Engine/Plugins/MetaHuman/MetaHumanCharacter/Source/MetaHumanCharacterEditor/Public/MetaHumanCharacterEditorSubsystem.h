@@ -696,9 +696,6 @@ private:
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
 		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures) const;
 
-	/** Updates material parameters according to skin settings */
-	static void ApplySkinSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterSkinSettings& InSkinParameters);
-
 	/** Updates material parameters to set textures and skin tone. Needs to be called if new texture objects are being used. */
 	void UpdateSkinTextures(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 							const FMetaHumanCharacterSkinProperties& InSkinProperties,

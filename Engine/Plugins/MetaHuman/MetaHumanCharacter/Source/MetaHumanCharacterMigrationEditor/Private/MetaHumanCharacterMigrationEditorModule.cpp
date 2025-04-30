@@ -472,7 +472,6 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 			.U = EstimatedSkinToneUI.X,
 			.V = EstimatedSkinToneUI.Y,
 			.FaceTextureIndex = MappedSkinTextureValue,
-			.Contrast = InMigrationInfo.TextureSynthesis.Contrast,
 		},
 		.Freckles =
 		{
