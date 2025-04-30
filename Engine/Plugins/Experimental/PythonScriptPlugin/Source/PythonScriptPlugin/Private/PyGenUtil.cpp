@@ -2338,8 +2338,8 @@ void PythonizeValueImpl(const FProperty* InProp, const void* InPropValue, const 
 			{
 				const uint8 EnumVal = ByteProp->GetPropertyValue(PropArrValue);
 				const int32 EnumIndex = ByteProp->Enum->GetIndexByValue(EnumVal);
-				const FString EnumValStr = IsScriptExposedEnumEntry(ByteProp->Enum, EnumIndex) ? ByteProp->Enum->GetNameStringByIndex(EnumIndex) : FString();
-				OutPythonDefaultValue += EnumValStr.IsEmpty() ? TEXT("0") : *FString::Printf(TEXT("%s%s.%s"), UnrealNamespace, *GetEnumPythonName(ByteProp->Enum), *PythonizeName(EnumValStr, EPythonizeNameCase::Upper));
+				const FString EnumValStr = IsScriptExposedEnumEntry(ByteProp->Enum, EnumIndex) ? GetEnumEntryPythonName(ByteProp->Enum, EnumIndex) : FString();
+				OutPythonDefaultValue += EnumValStr.IsEmpty() ? TEXT("0") : *FString::Printf(TEXT("%s%s.%s"), UnrealNamespace, *GetEnumPythonName(ByteProp->Enum), *EnumValStr);
 			}
 			else
 			{
@@ -2351,8 +2351,8 @@ void PythonizeValueImpl(const FProperty* InProp, const void* InPropValue, const 
 			FNumericProperty* EnumInternalProp = EnumProp->GetUnderlyingProperty();
 			const int64 EnumVal = EnumInternalProp->GetSignedIntPropertyValue(PropArrValue);
 			const int32 EnumIndex = EnumProp->GetEnum()->GetIndexByValue(EnumVal);
-			const FString EnumValStr = IsScriptExposedEnumEntry(EnumProp->GetEnum(), EnumIndex) ? EnumProp->GetEnum()->GetNameStringByIndex(EnumIndex) : FString();
-			OutPythonDefaultValue += EnumValStr.IsEmpty() ? TEXT("0") : *FString::Printf(TEXT("%s%s.%s"), UnrealNamespace, *GetEnumPythonName(EnumProp->GetEnum()), *PythonizeName(EnumValStr, EPythonizeNameCase::Upper));
+			const FString EnumValStr = IsScriptExposedEnumEntry(EnumProp->GetEnum(), EnumIndex) ? GetEnumEntryPythonName(EnumProp->GetEnum(), EnumIndex) : FString();
+			OutPythonDefaultValue += EnumValStr.IsEmpty() ? TEXT("0") : *FString::Printf(TEXT("%s%s.%s"), UnrealNamespace, *GetEnumPythonName(EnumProp->GetEnum()), *EnumValStr);
 		}
 		else if (const FBoolProperty* BoolProp = CastField<const FBoolProperty>(InProp))
 		{

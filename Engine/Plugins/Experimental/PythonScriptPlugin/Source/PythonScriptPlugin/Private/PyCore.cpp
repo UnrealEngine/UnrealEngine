@@ -2001,9 +2001,9 @@ void InitializeModule()
 	}
 
 	InitializePyWrapperBase(NativePythonModule);
+	InitializePyWrapperEnum(NativePythonModule);
 	InitializePyWrapperObject(NativePythonModule);
 	InitializePyWrapperStruct(NativePythonModule);
-	InitializePyWrapperEnum(NativePythonModule);
 	InitializePyWrapperDelegate(NativePythonModule);
 	InitializePyWrapperName(NativePythonModule);
 	InitializePyWrapperText(NativePythonModule);

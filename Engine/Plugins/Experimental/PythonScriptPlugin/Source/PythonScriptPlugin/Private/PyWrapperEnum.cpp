@@ -164,6 +164,11 @@ void InitializePyWrapperEnum(PyGenUtil::FNativePythonModule& ModuleInfo)
 	PyType_Ready(&PyWrapperEnumIteratorType);
 	PyType_Ready(&PyWrapperEnumMetaclassType);
 
+	if (PyType_Ready(&PyWrapperEnumValueDescrType) == 0)
+	{
+		ModuleInfo.AddType(&PyWrapperEnumValueDescrType);
+	}
+
 	// Set the metaclass on the enum type
 	Py_SET_TYPE(&PyWrapperEnumType, &PyWrapperEnumMetaclassType);
 	if (PyType_Ready(&PyWrapperEnumType) == 0)
@@ -171,11 +176,6 @@ void InitializePyWrapperEnum(PyGenUtil::FNativePythonModule& ModuleInfo)
 		static FPyWrapperEnumMetaData MetaData;
 		FPyWrapperEnumMetaData::SetMetaData(&PyWrapperEnumType, &MetaData);
 		ModuleInfo.AddType(&PyWrapperEnumType);
-	}
-
-	if (PyType_Ready(&PyWrapperEnumValueDescrType) == 0)
-	{
-		ModuleInfo.AddType(&PyWrapperEnumValueDescrType);
 	}
 }
 

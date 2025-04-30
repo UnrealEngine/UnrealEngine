@@ -3093,40 +3093,39 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 		}
 	}
 
-	// Process native glue code
-	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: glue code"));
+	TSet<FSoftObjectPath> GeneratedTypesToSkip;
+
+	// Process native glue code (types)
+	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: glue code (types)"));
 	PythonScript.WriteLine(TEXT("##### Glue Code #####"));
 	PythonScript.WriteNewLine();
 
 	for (const PyGenUtil::FNativePythonModule& NativePythonModule : NativePythonModules)
 	{
-		for (PyMethodDef* MethodDef = NativePythonModule.PyModuleMethods; MethodDef && MethodDef->ml_name; ++MethodDef)
-		{
-			// Try parsing the doc string to extract the function declaration with type hinting.
-			FString MethodDecl = UE::Python::GenerateMethodDecl(MethodDef, TEXT("unreal"));
-			PythonScript.WriteLine(MethodDecl);
-			PythonScript.IncreaseIndent();
-			PythonScript.WriteDocString(UTF8_TO_TCHAR(MethodDef->ml_doc));
-			PythonScript.WriteLine(TEXT("...")); // pass
-			PythonScript.DecreaseIndent();
-			PythonScript.WriteNewLine();
-
-			if (OnlineDocsUnrealModule.IsValid())
-			{
-				OnlineDocsUnrealModule->AccumulateFunction(UTF8_TO_TCHAR(MethodDef->ml_name));
-			}
-		}
-
 		for (PyTypeObject* PyType : NativePythonModule.PyModuleTypes)
 		{
 			GenerateStubCodeForWrappedType(PyType, nullptr, PythonScript, OnlineDocsNativeTypesSection.Get());
+
+			if (PyType == &PyWrapperEnumType)
+			{
+				// Include EPropertyAccessChangeNotifyMode in the native types, as it's needed by _ObjectBase and _StructBase (which are after EnumBase in PyModuleTypes)
+				if (const UEnum* PropertyAccessChangeNotifyModeEnum = StaticEnum<EPropertyAccessChangeNotifyMode>())
+				{
+					FSoftObjectPath PropertyAccessChangeNotifyModeEnumPath = PropertyAccessChangeNotifyModeEnum;
+					if (TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType = GeneratedWrappedTypes.FindRef(PropertyAccessChangeNotifyModeEnumPath))
+					{
+						GenerateStubCodeForWrappedType(&GeneratedWrappedType->PyType, GeneratedWrappedType.Get(), PythonScript, OnlineDocsEnumTypesSection.Get());
+						GeneratedTypesToSkip.Add(MoveTemp(PropertyAccessChangeNotifyModeEnumPath));
+					}
+				}
+			}
 		}
 	}
 
 	// Process generated glue code
 	// Also excludes types that don't pass the filters specified in InDocGenFlags using the information about
 	// which module it came from and where that module exists on disk.
-	auto ProcessWrappedDataArray = [this, &PythonScript, InDocGenFlags](const auto& WrappedData, const TSharedPtr<FPyOnlineDocsSection>& OnlineDocsSection)
+	auto ProcessWrappedDataArray = [this, &PythonScript, &GeneratedTypesToSkip, InDocGenFlags](const auto& WrappedData, const TSharedPtr<FPyOnlineDocsSection>& OnlineDocsSection)
 	{
 		if (OnlineDocsSection.IsValid())
 		{
@@ -3141,8 +3140,24 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 			ProjectTopDir = FPaths::GetCleanFilename(FPaths::ProjectDir());
 		}
 
-		WrappedData.ForEach([this, &PythonScript, InDocGenFlags, &ProjectTopDir, &OnlineDocsSection](const auto& WrappedDataPair)
+		struct FSortableGeneratedWrappedType
 		{
+			FString TypePathStr;
+			TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType;
+			PyTypeObject* PyTypeObject = nullptr;
+			int32 InheritanceDepth = 0;
+		};
+
+		TArray<FSortableGeneratedWrappedType> SortableWrappedDataArray;
+		SortableWrappedDataArray.Reserve(WrappedData.Num());
+
+		WrappedData.ForEach([this, InDocGenFlags, &ProjectTopDir, &OnlineDocsSection, &GeneratedTypesToSkip, &SortableWrappedDataArray](const auto& WrappedDataPair)
+		{
+			if (GeneratedTypesToSkip.Contains(WrappedDataPair.Key))
+			{
+				return;
+			}
+
 			TSharedPtr<PyGenUtil::FGeneratedWrappedType> GeneratedWrappedType = GeneratedWrappedTypes.FindRef(WrappedDataPair.Key);
 
 			if ((InDocGenFlags != EPyOnlineDocsFilterFlags::IncludeAll) && GeneratedWrappedType.IsValid() && OnlineDocsSection.IsValid())
@@ -3199,14 +3214,66 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 				// else if cannot determine origin then include
 			}
 
-			GenerateStubCodeForWrappedType(WrappedDataPair.Value, GeneratedWrappedType.Get(), PythonScript, OnlineDocsSection.Get());
+			int32 InheritanceDepth = 0;
+			for (PyTypeObject* PyType = WrappedDataPair.Value; PyType; PyType = PyType->tp_base)
+			{
+				++InheritanceDepth;
+			}
+
+			SortableWrappedDataArray.Add({ WrappedDataPair.Key.ToString(), MoveTemp(GeneratedWrappedType), WrappedDataPair.Value, InheritanceDepth });
 		});
+
+		SortableWrappedDataArray.Sort([](const FSortableGeneratedWrappedType& One, const FSortableGeneratedWrappedType& Two)
+		{
+			// Primary sort by inheritance depth, so that parent classes appear before child classes
+			if (One.InheritanceDepth < Two.InheritanceDepth)
+			{
+				return true;
+			}
+			if (One.InheritanceDepth > Two.InheritanceDepth)
+			{
+				return false;
+			}
+
+			// Secondary sort by path name, just for determinism
+			return One.TypePathStr < Two.TypePathStr;
+		});
+
+		for (const FSortableGeneratedWrappedType& SortableWrappedData : SortableWrappedDataArray)
+		{
+			GenerateStubCodeForWrappedType(SortableWrappedData.PyTypeObject, SortableWrappedData.GeneratedWrappedType.Get(), PythonScript, OnlineDocsSection.Get());
+		}
 	};
 
 	ProcessWrappedDataArray(PythonWrappedEnums, OnlineDocsEnumTypesSection);
 	ProcessWrappedDataArray(PythonWrappedDelegates, OnlineDocsDelegateTypesSection);
 	ProcessWrappedDataArray(PythonWrappedStructs, OnlineDocsStructTypesSection);
 	ProcessWrappedDataArray(PythonWrappedClasses, OnlineDocsClassTypesSection);
+
+	// Process native glue code (methods)
+	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: glue code (methods)"));
+	PythonScript.WriteLine(TEXT("##### Glue Code #####"));
+	PythonScript.WriteNewLine();
+
+	for (const PyGenUtil::FNativePythonModule& NativePythonModule : NativePythonModules)
+	{
+		for (PyMethodDef* MethodDef = NativePythonModule.PyModuleMethods; MethodDef && MethodDef->ml_name; ++MethodDef)
+		{
+			// Try parsing the doc string to extract the function declaration with type hinting.
+			FString MethodDecl = UE::Python::GenerateMethodDecl(MethodDef, TEXT("unreal"));
+			PythonScript.WriteLine(MethodDecl);
+			PythonScript.IncreaseIndent();
+			PythonScript.WriteDocString(UTF8_TO_TCHAR(MethodDef->ml_doc));
+			PythonScript.WriteLine(TEXT("...")); // pass
+			PythonScript.DecreaseIndent();
+			PythonScript.WriteNewLine();
+
+			if (OnlineDocsUnrealModule.IsValid())
+			{
+				OnlineDocsUnrealModule->AccumulateFunction(UTF8_TO_TCHAR(MethodDef->ml_name));
+			}
+		}
+	}
 
 	// Append any additional Python code now that all the reflected API has been exported
 	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: additional code"));
@@ -3998,8 +4065,20 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 
 					// The enum value types reported by the engine using print(type(unreal.SomeEnum.SOME_VALUE)) would be 'class SomeEnum' but _EnumEntry class is unrelated.
 					PyGenUtil::IsTypeHintingEnabled()
-						? ExportConstant(*EntryName, PyTypeName, /*Value*/FString(), *EntryDoc)
+						? ExportConstant(*EntryName, PyTypeName, TEXT("..."), *EntryDoc)
 						: ExportConstant(*EntryName, /*TypeHint*/FString(), FString::Printf(TEXT("_EnumEntry(\"%s\", \"%s\", %s)"), *PyTypeName, *EntryName, *EntryValue), *EntryDoc);
+
+					for (const PyGenUtil::FUTF8Buffer& EntryDeprecatedAlias : EnumMember.EntryDeprecatedAliases)
+					{
+						const FString DeprecatedEntryName = UTF8_TO_TCHAR(EntryDeprecatedAlias.GetData());
+						const FString DeprecatedEntryDoc = FString::Printf(TEXT("%s (deprecated: Use %s)"), *EntryDoc, *EntryName);
+
+						PyGenUtil::IsTypeHintingEnabled()
+							? ExportConstant(*DeprecatedEntryName, PyTypeName, EntryName, *DeprecatedEntryDoc)
+							: ExportConstant(*DeprecatedEntryName, /*TypeHint*/FString(), EntryName, *DeprecatedEntryDoc);
+					}
+
+					bHasExportedClassData = true;
 				}
 			}
 		}
