@@ -957,7 +957,7 @@ public:
 	 * break this character's server-client movement correction.
 	 * @see bServerAcceptClientAuthoritativePosition, ServerCheckClientError()
 	 */
-	UPROPERTY(Transient, Category="Character Movement", EditAnywhere, BlueprintReadWrite)
+	UPROPERTY(Category="Character Movement", EditAnywhere, BlueprintReadWrite)
 	uint8 bIgnoreClientMovementErrorChecksAndCorrection:1;
 
 	/**
@@ -967,7 +967,7 @@ public:
 	 * Also see GameNetworkManager->ClientAuthorativePosition which permanently enables this behavior.
 	 * @see bIgnoreClientMovementErrorChecksAndCorrection, ServerShouldUseAuthoritativePosition()
 	 */
-	UPROPERTY(Transient, Category="Character Movement", EditAnywhere, BlueprintReadWrite)
+	UPROPERTY(Category="Character Movement", EditAnywhere, BlueprintReadWrite)
 	uint8 bServerAcceptClientAuthoritativePosition : 1;
 
 	/**
