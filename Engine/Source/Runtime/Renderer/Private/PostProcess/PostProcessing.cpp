@@ -3033,7 +3033,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			SeparateTranslucencyInputs.SceneColor = SceneColor;
 			SeparateTranslucencyInputs.SceneDepthAux = SceneDepthAux;
 			SeparateTranslucencyInputs.SceneDepth = SceneDepth;
-			SeparateTranslucencyInputs.bRequiresMultiPass = Inputs.bRequiresMultiPass;
 			
 			AddMobileSeparateTranslucencyPass(GraphBuilder, Scene, View, SeparateTranslucencyInputs);
 		}
