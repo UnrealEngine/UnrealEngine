@@ -38,7 +38,7 @@ namespace UMMVVMViewModelBase
 
 
 /** Base class for MVVM viewmodel. */
-UCLASS(MinimalAPI, Blueprintable, Abstract, DisplayName="MVVM Base Viewmodel")
+UCLASS(MinimalAPI, Blueprintable, Abstract, DisplayName="MVVM Base Viewmodel", meta=(ShowWorldContextPin="true"))
 class UMVVMViewModelBase : public UObject, public INotifyFieldValueChanged
 {
 	GENERATED_BODY()
