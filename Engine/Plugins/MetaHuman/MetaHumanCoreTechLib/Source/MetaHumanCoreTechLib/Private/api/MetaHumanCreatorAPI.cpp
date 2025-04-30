@@ -2260,22 +2260,15 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         }
         
         Eigen::VectorXf targetMaskWeights = Eigen::VectorXf::Ones(m->mhcApi->m->faceTeethEyesPatchBlendModel->NumVertices());
-        // always add the face mask if it exists
-        auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
-        const int numFaceVertices = faceRange.second - faceRange.first;
+		// always add the face mask if it exists
+		it = m->mhcApi->m->masks.find(FaceFitMaskName);
+		if (it != m->mhcApi->m->masks.end())
+		{
+			const auto& mask = it->second;
+			targetMaskWeights.head(mask.NumVertices()) = mask.Weights();
 
-        it = m->mhcApi->m->masks.find(FaceFitMaskName);
-        Eigen::VectorXf weights;
-        if (it != m->mhcApi->m->masks.end())
-        {
-            weights = it->second.Weights();
-        }
-        else
-        {
-            weights = Eigen::VectorXf::Ones(numFaceVertices);
-        }
-        targetMaskWeights.block(0, 0, 1, weights.cols()) = weights.block(0, 0, 1, weights.cols());
-        VertexWeights<float> targetMaskFaceTeethEyes(targetMaskWeights);
+		}
+		VertexWeights<float> targetMaskFaceTeethEyes(targetMaskWeights);
 
         std::vector<int> vtxIds(totalNumVertices);
         Eigen::Matrix<float, 3, -1> allVertices(3, totalNumVertices);
