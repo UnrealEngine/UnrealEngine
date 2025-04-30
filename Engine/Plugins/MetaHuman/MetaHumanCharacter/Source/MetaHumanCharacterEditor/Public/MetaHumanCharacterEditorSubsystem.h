@@ -256,7 +256,7 @@ struct FImportFromIdentityParams
 
 	// Set to true to use the metric scale of the Identity head when importing a MetaHuman Identity asset; if false, the Identity head will be scaled to MetaHuman size
 	UPROPERTY(EditAnywhere, Category = "Import Identity Options")
-	bool bUseMetricScale = true;
+	bool bUseMetricScale = false;
 };
 
 
@@ -272,7 +272,7 @@ struct FImportFromDNAParams
 
 	// Set the alignment options to use when importing a MetaHuman DNA head asset
 	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
-	EAlignmentOptions AlignmentOptions = EAlignmentOptions::RotationTranslation;
+	EAlignmentOptions AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
 
 	// Set to true to adapt the neck when importing a MetaHuman DNA asset; if false, no neck adaptation will be performed
 	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
@@ -309,7 +309,7 @@ struct FImportFromTemplateParams
 
 	// Set the alignment options to use when importing a SkelMesh or Static Mesh head asset
 	UPROPERTY(EditAnywhere, Category = "Import Template Options")
-	EAlignmentOptions AlignmentOptions = EAlignmentOptions::RotationTranslation;
+	EAlignmentOptions AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
 
 	// Set to true to adapt the neck when importing a SkelMesh or Static Mesh asset; if false,
 	UPROPERTY(EditAnywhere, Category = "Import Template Options")
