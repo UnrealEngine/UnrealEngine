@@ -1076,6 +1076,7 @@ void FPixelShaderInOut_MainPS(
 	SetGBufferForShadingModel(
 		GBuffer,
 		MaterialParameters,
+		PixelMaterialInputs,
 		Opacity,
 		BaseColor,
 		Metallic,
@@ -1247,7 +1248,7 @@ void FPixelShaderInOut_MainPS(
 		#if MATERIAL_SHADINGMODEL_CLOTH
 		if (GBuffer.ShadingModelID == SHADINGMODELID_CLOTH)
 		{
-			DiffuseColorForIndirect += SubsurfaceColor * saturate(GetMaterialCustomData0(MaterialParameters));
+			DiffuseColorForIndirect += SubsurfaceColor * saturate(GetMaterialCustomData0(PixelMaterialInputs));
 		}
 		#endif
 
@@ -1808,6 +1809,7 @@ void FPixelShaderInOut_MainPS(
 		SetGBufferForShadingModel(
 			GBuffer,
 			MaterialParameters,
+			PixelMaterialInputs,
 			Export.Coverage,		// Opacity
 			Export.BaseColor,
 			Export.Metallic,

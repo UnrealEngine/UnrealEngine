@@ -518,6 +518,7 @@ void Main(
 	SetGBufferForShadingModel(
 		GBuffer,
 		MaterialParameters,
+		PixelMaterialInputs,
 		Opacity,
 		BaseColor,
 		Metallic,
@@ -721,7 +722,7 @@ void Main(
 			SurfaceWorldNormal,
 			MaterialParameters.WorldPosition_CamRelative,
 		#if SHADING_PATH_MOBILE && MATERIAL_SUBSURFACE_PROFILE_USE_CURVATURE
-			GetMaterialCustomData0(MaterialParameters)
+			GetMaterialCustomData0(PixelMaterialInputs)
 		#else
 			0.0f
 		#endif
@@ -741,6 +742,7 @@ void Main(
 		SetGBufferForShadingModel(
 			GBuffer,
 			MaterialParameters,
+			PixelMaterialInputs,
 			Export.Coverage,		// Opacity
 			Export.BaseColor,
 			Export.Metallic,
@@ -842,7 +844,7 @@ void Main(
 	#if MATERIAL_SHADINGMODEL_CLOTH
 		if (GBuffer.ShadingModelID == SHADINGMODELID_CLOTH)
 		{
-			DiffuseColorForIndirect += SubsurfaceColor * saturate(GetMaterialCustomData0(MaterialParameters));
+			DiffuseColorForIndirect += SubsurfaceColor * saturate(GetMaterialCustomData0(PixelMaterialInputs));
 		}
 	#endif
 
@@ -1026,7 +1028,7 @@ void Main(
 #if MATERIAL_SHADINGMODEL_CLOTH
 	if (GBuffer.ShadingModelID == SHADINGMODELID_CLOTH)
 	{
-		DiffuseColorForIndirect += SubsurfaceColor * saturate(GetMaterialCustomData0(MaterialParameters));
+		DiffuseColorForIndirect += SubsurfaceColor * saturate(GetMaterialCustomData0(PixelMaterialInputs));
 	}
 #endif
 

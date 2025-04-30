@@ -905,8 +905,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #if MATERIAL_SHADINGMODEL_CLEAR_COAT
 	if (Payload.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
 	{
-		const float ClearCoat = GetMaterialCustomData0(MaterialParameters);
-		const float ClearCoatRoughness = GetMaterialCustomData1(MaterialParameters);
+		const float ClearCoat = GetMaterialCustomData0(PixelMaterialInputs);
+		const float ClearCoatRoughness = GetMaterialCustomData1(PixelMaterialInputs);
 		Payload.SetClearCoat(ClearCoat);
 		Payload.SetClearCoatRoughness(AdjustMaterialRoughness(ClearCoatRoughness, PackedPayload.GetPathRoughness()));
 #if CLEAR_COAT_BOTTOM_NORMAL
@@ -935,7 +935,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	if (Payload.ShadingModelID == SHADINGMODELID_CLOTH)
 	{
 		const float3 ClothColor = GetMaterialSubsurfaceData(PixelMaterialInputs).rgb;
-		const float Fuzz = saturate(GetMaterialCustomData0(MaterialParameters));
+		const float Fuzz = saturate(GetMaterialCustomData0(PixelMaterialInputs));
 		Payload.SetClothColor(ClothColor);
 		Payload.SetClothAmount(Fuzz);
 	}
@@ -1113,8 +1113,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	if (Payload.ShadingModelID == SHADINGMODELID_EYE)
 	{
 		// This is all based on logic from ShadingModelsMaterial.ush
-		const float IrisMask     = saturate(GetMaterialCustomData0(MaterialParameters));
-		const float IrisDistance = saturate(GetMaterialCustomData1(MaterialParameters));
+		const float IrisMask     = saturate(GetMaterialCustomData0(PixelMaterialInputs));
+		const float IrisDistance = saturate(GetMaterialCustomData1(PixelMaterialInputs));
 		Payload.SetEyeIrisMask(IrisMask);
 		Payload.Metallic = 0.0;
 #if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0

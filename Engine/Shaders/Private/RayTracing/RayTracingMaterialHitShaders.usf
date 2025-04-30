@@ -429,7 +429,7 @@ void GetMaterialPayload(
 	half3 EmissiveColor = GetMaterialEmissive(PixelMaterialInputs);
 	half3 WorldNormal = normalize(MaterialParameters.WorldNormal);
 	half  Opacity = GetMaterialOpacity(PixelMaterialInputs);
-	half4 CustomData = half4(GetMaterialCustomData0(MaterialParameters), GetMaterialCustomData1(MaterialParameters), 0, 0);
+	half4 CustomData = half4(GetMaterialCustomData0(PixelMaterialInputs), GetMaterialCustomData1(PixelMaterialInputs), 0, 0);
 	half4 SubsurfaceData = GetMaterialSubsurfaceData(PixelMaterialInputs);
 	half4 ClothData = float4(SubsurfaceData.rgb, CustomData.x);
 

@@ -3973,14 +3973,14 @@ MaterialFloat4 GetMaterialSubsurfaceData(FPixelMaterialInputs PixelMaterialInput
 SHADER_PUSH_WARNINGS_STATE
 SHADER_DISABLE_WARNINGS
 
-half GetMaterialCustomData0(in out FMaterialPixelParameters Parameters)
+half GetMaterialCustomData0(FPixelMaterialInputs PixelMaterialInputs)
 {
-%{get_material_custom_data0};
+	return PixelMaterialInputs.CustomData0;
 }
 
-half GetMaterialCustomData1(in out FMaterialPixelParameters Parameters)
+half GetMaterialCustomData1(FPixelMaterialInputs PixelMaterialInputs)
 {
-%{get_material_custom_data1};
+	return PixelMaterialInputs.CustomData1;
 }
 
 SHADER_POP_WARNINGS_STATE

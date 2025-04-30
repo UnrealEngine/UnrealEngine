@@ -1192,10 +1192,6 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		Params.Add(TEXT("get_material_world_position_offset_raw"), WorldPositionOffsetHLSL);
 		Params.Add(TEXT("get_material_previous_world_position_offset_raw"), WorldPositionOffsetHLSL);
 	
-		// CustomData0/1 are named ClearCoat/ClearCoatRoughness
-		Params.Add(TEXT("get_material_custom_data0"), TEXT(TAB "return 1.0f; // todo"));
-		Params.Add(TEXT("get_material_custom_data1"), TEXT(TAB "return 0.1f; // todo"));
-
 		FString EvaluateMaterialDeclaration;
 		EvaluateMaterialDeclaration.Append(TEXT("void EvaluateVertexMaterialAttributes(in out FMaterialVertexParameters Parameters)\n{\n"));
 		for (int32 CustomUVIndex = 0; CustomUVIndex < ModuleStatistics.NumPixelTexCoords; CustomUVIndex++)

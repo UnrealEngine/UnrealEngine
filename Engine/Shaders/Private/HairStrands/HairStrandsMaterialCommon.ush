@@ -256,7 +256,7 @@ FEvaluateOutput Evaluate(
 		OutSample.BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
 		OutSample.Roughness = GetMaterialRoughness(PixelMaterialInputs);
 		OutSample.Specular	= GetMaterialSpecular(PixelMaterialInputs);
-		OutSample.Backlit	= saturate(GetMaterialCustomData0(MaterialParameters));
+		OutSample.Backlit	= saturate(GetMaterialCustomData0(PixelMaterialInputs));
 		OutSample.Emissive	= GetMaterialEmissive(PixelMaterialInputs);
 		float3 Tangent		= normalize(GetMaterialNormalRaw(PixelMaterialInputs));
 

@@ -764,6 +764,8 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 	SharedPixelProperties[MP_SurfaceThickness] = true;
 	SharedPixelProperties[MP_FrontMaterial] = true;
 	SharedPixelProperties[MP_Displacement] = true;
+	SharedPixelProperties[MP_CustomData0] = true;
+	SharedPixelProperties[MP_CustomData1] = true;
 
 	for (int32 Frequency = 0; Frequency < SF_NumFrequencies; ++Frequency)
 	{
@@ -16805,8 +16807,6 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 
 	MaterialSourceTemplateParams.Add({ TEXT("get_material_world_position_offset_raw"), *GenerateFunctionCode(MP_WorldPositionOffset, BaseDerivativeVariation) });
 	MaterialSourceTemplateParams.Add({ TEXT("get_material_previous_world_position_offset_raw"), *GenerateFunctionCode(CompiledMP_PrevWorldPositionOffset, BaseDerivativeVariation) });
-	MaterialSourceTemplateParams.Add({ TEXT("get_material_custom_data0"), *GenerateFunctionCode(MP_CustomData0, BaseDerivativeVariation) });
-	MaterialSourceTemplateParams.Add({ TEXT("get_material_custom_data1"), *GenerateFunctionCode(MP_CustomData1, BaseDerivativeVariation) });
 
 	// Print custom texture coordinate assignments, should be fine with regular derivatives
 	FString CustomUVAssignments;

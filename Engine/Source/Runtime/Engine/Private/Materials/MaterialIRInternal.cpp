@@ -33,6 +33,8 @@ bool IsMaterialPropertyEnabled(EMaterialProperty InProperty)
 		case MP_FrontMaterial:
 		case MP_Displacement:
 		case MP_WorldPositionOffset:
+		case MP_CustomData0:
+		case MP_CustomData1:
 			return true;
 		default:
 			return false;
