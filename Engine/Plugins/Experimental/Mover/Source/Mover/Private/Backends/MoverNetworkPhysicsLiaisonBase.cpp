@@ -309,7 +309,6 @@ void UMoverNetworkPhysicsLiaisonComponentBase::InitializeComponent()
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
 		UMoverComponent& MoverComp = GetMoverComponent();
-		MoverComp.ModeFSM->SetModeImmediately(MoverComp.StartingMovementMode);
 	}
 
 	if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() && bUsingAsyncPhysics)
