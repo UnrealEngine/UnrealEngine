@@ -165,6 +165,9 @@ FChaosVDWorldOutlinerMode::FChaosVDWorldOutlinerMode(const UE::Editor::Outliner:
 				.Compile();
 
 		CustomRowRemovalQueryHandle = DataStorage->RegisterQuery(MoveTemp(RowRemovalQueryDescription));
+
+		// Use TEDS' update instead of a regular tick to make sure all processors have run and the data is correct
+		DataStorage->OnUpdateCompleted().AddRaw(this, &FChaosVDWorldOutlinerMode::OnDataStorageUpdateCompleted);
 	}
 
 }
@@ -181,6 +184,8 @@ FChaosVDWorldOutlinerMode::~FChaosVDWorldOutlinerMode()
 	{
 		DataStorage->UnregisterQuery(CustomRowAdditionQueryHandle);
 		DataStorage->UnregisterQuery(CustomRowRemovalQueryHandle);
+		
+		DataStorage->OnUpdateCompleted().RemoveAll(this);
 	}
 }
 
@@ -329,11 +334,12 @@ void FChaosVDWorldOutlinerMode::ProcessPendingActionsList(double TimeBudgetInSec
 
 		if (Type == EPendingOperationType::Add)
 		{
-			EventData.ItemIDs.Add(*PendingItemsIDIterator);
+			EventData.Items.Add(CreateItemFor<UE::Editor::Outliner::FTedsOutlinerTreeItem>(UE::Editor::Outliner::FTedsOutlinerTreeItem(*PendingItemsIDIterator, TedsOutlinerImpl.ToSharedRef())));
+			
 		}
 		else
 		{
-			EventData.Items.Add(CreateItemFor<UE::Editor::Outliner::FTedsOutlinerTreeItem>(UE::Editor::Outliner::FTedsOutlinerTreeItem(*PendingItemsIDIterator, TedsOutlinerImpl.ToSharedRef())));
+			EventData.ItemIDs.Add(*PendingItemsIDIterator);
 		}
 
 		PendingItemsIDIterator.RemoveCurrent();
@@ -343,7 +349,7 @@ void FChaosVDWorldOutlinerMode::ProcessPendingActionsList(double TimeBudgetInSec
 	GetHierarchy()->OnHierarchyChanged().Broadcast(MoveTemp(EventData));
 }
 
-bool FChaosVDWorldOutlinerMode::Tick(float DeltaTime)
+void FChaosVDWorldOutlinerMode::OnDataStorageUpdateCompleted()
 {
 	if (!CanPopulate())
 	{
@@ -355,7 +361,6 @@ bool FChaosVDWorldOutlinerMode::Tick(float DeltaTime)
 		ProcessPendingActionsList(TimeBudgetInSeconds, RowsPendingAddition, EPendingOperationType::Add);
 		ProcessPendingActionsList(TimeBudgetInSeconds, RowsPendingRemoval, EPendingOperationType::Remove);
 	}
-	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

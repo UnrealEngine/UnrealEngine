@@ -101,6 +101,9 @@ struct FTedsOutlinerParams
 	// If true, parent nodes will be remain visible if a child passes all filters even if the parent fails a filter
 	bool bForceShowParents;
 
+	// If true, the Teds Outliner will create observers to track addition/removal of rows and update the Outliner
+	bool bUseDefaultObservers;
+
 	// If specified, this is how the TEDS Outliner will handle hierarchies. If not specified - there will be no hierarchies shown as a
 	// parent-child relation in the tree view
 	TOptional<FTedsOutlinerHierarchyData> HierarchyData;
@@ -244,6 +247,9 @@ protected:
 	DataStorage::QueryHandle SelectedRowsQuery = DataStorage::InvalidQueryHandle;
 	DataStorage::QueryHandle SelectionAddedQuery = DataStorage::InvalidQueryHandle;
 	DataStorage::QueryHandle SelectionRemovedQuery = DataStorage::InvalidQueryHandle;
+
+	// Query to track when a row's label gets changed
+	DataStorage::QueryHandle LabelUpdateQuery;
 	
 	TOptional<FName> SelectionSetName;
 	bool bSelectionDirty = false;
@@ -268,5 +274,10 @@ protected:
 
 	// Whether the row query is using the FConditions syntax (TColumn<FMyColumn>()) or the old syntax (.All().Any().None())
 	bool bUsingQueryConditionsSyntax = false;
+
+	// Addition and Label Updates are deferred because they access data storage implicitly
+	// Deletion is currently not deferred to work nicely with object lifecycles in some cases - but can be once everything goes through the query stack
+	TSet<DataStorage::RowHandle> RowsPendingAddition;
+	TSet<DataStorage::RowHandle> RowsPendingLabelUpdate;
 };
 } // namsepace UE::Editor::Outliner

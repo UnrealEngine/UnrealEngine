@@ -2140,7 +2140,7 @@ void SSceneOutliner::PostUndo(bool bSuccess)
 	}
 }
 
-void SSceneOutliner::OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem)
+void SSceneOutliner::OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, bool bFlashHighlight)
 {
 	// If the item already exists
 	if (FSceneOutlinerTreeItemPtr* ExistingItem = TreeItemMap.Find(ChangedItem->GetID()))
@@ -2150,7 +2150,10 @@ void SSceneOutliner::OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem)
 		// The changed item flags will have been set already
 		if (!ChangedItem->Flags.bIsFilteredOut)
 		{
-			OutlinerTreeView->FlashHighlightOnItem(*ExistingItem);
+			if (bFlashHighlight)
+			{
+				OutlinerTreeView->FlashHighlightOnItem(*ExistingItem);
+			}
 			RequestSort();
 		}
 		else

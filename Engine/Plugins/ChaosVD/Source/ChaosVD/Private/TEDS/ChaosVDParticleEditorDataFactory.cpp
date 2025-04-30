@@ -74,6 +74,7 @@ void UChaosVDParticleEditorDataFactory::RegisterQueries(UE::Editor::DataStorage:
 						FString Name = SceneObject->GetDisplayName();
 						LabelHash.LabelHash = ObjectLabelHash;
 						Label.Label = MoveTemp(Name);
+						Context.AddColumns<FTypedElementSyncBackToWorldTag>(Row);
 					}
 				}
 			})

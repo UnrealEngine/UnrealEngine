@@ -87,6 +87,7 @@ FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
 	, bUseDefaultTedsFilters(false)
 	, bShowRowHandleColumn(true)
 	, bForceShowParents(true)
+	, bUseDefaultObservers(true)
 	, HierarchyData(FTedsOutlinerHierarchyData::GetDefaultHierarchyData())
 {
 	CellWidgetPurpose =
@@ -185,21 +186,17 @@ void FTedsOutlinerImpl::CreateFilterQueries()
 void FTedsOutlinerImpl::Init()
 {
 	CreateFilterQueries();
-	
-	if (SelectionSetName.IsSet())
-	{
-		// Ticker for selection updates so we don't fire the delegate multiple times in one frame for multi select
-		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-				[this](float DeltaTimeInSeconds)
-				{
-					Tick();
-					return true;
-				}));
-	}
+
+	// Tick post TEDS update to make sure all processors have run and the data is correct
+	Storage->OnUpdateCompleted().AddRaw(this, &FTedsOutlinerImpl::Tick);
 }
 
 FTedsOutlinerImpl::~FTedsOutlinerImpl()
 {
+	if (Storage)
+	{
+		Storage->OnUpdateCompleted().RemoveAll(this);
+	}
 	UnregisterQueries();
 	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
 }
@@ -562,10 +559,7 @@ void FTedsOutlinerImpl::OnItemAdded(DataStorage::RowHandle ItemRowHandle)
 		return;
 	}
 	
-	FSceneOutlinerHierarchyChangedData EventData;
-	EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
-	EventData.Items.Add(SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(FTedsOutlinerTreeItem(ItemRowHandle, AsShared())));
-	HierarchyChangedEvent.Broadcast(EventData);
+	RowsPendingAddition.Add(ItemRowHandle);
 }
 
 void FTedsOutlinerImpl::OnItemRemoved(DataStorage::RowHandle ItemRowHandle)
@@ -596,34 +590,40 @@ void FTedsOutlinerImpl::RecompileQueries()
 	// Add the filters the user has active to the query
 	AppendExternalQueries(FinalQueryDescription);
 
-	// Row to track addition of rows to the Outliner
-	FQueryDescription RowAdditionQueryDescription =
-		Select(
-			TEXT("Add Row to Outliner"),
-			FObserver::OnAdd<FTypedElementLabelColumn>().SetExecutionMode(EExecutionMode::GameThread),
-			[this](IQueryContext& Context, DataStorage::RowHandle Row)
-			{
-				OnItemAdded(Row);
-			})
-		.Compile();
-
-	// Add the conditions from FinalQueryDescription to ensure we are tracking addition of the rows the user requested
-	AppendQuery(RowAdditionQueryDescription, FinalQueryDescription);
-	
-	// Row to track removal of rows from the Outliner
-	FQueryDescription RowRemovalQueryDescription =
-		Select(
-				TEXT("Remove Row from Outliner"),
-				FObserver::OnRemove<FTypedElementLabelColumn>().SetExecutionMode(EExecutionMode::GameThread),
+	if (CreationParams.bUseDefaultObservers)
+	{
+		// Row to track addition of rows to the Outliner
+		FQueryDescription RowAdditionQueryDescription =
+			Select(
+				TEXT("Add Row to Outliner"),
+				FObserver::OnAdd<FTypedElementLabelColumn>().SetExecutionMode(EExecutionMode::GameThread),
 				[this](IQueryContext& Context, DataStorage::RowHandle Row)
 				{
-					OnItemRemoved(Row);
+					OnItemAdded(Row);
 				})
 			.Compile();
 
-	// Add the conditions from FinalQueryDescription to ensure we are tracking removal of the rows the user requested
-	AppendQuery(RowRemovalQueryDescription, FinalQueryDescription);
+		// Add the conditions from FinalQueryDescription to ensure we are tracking addition of the rows the user requested
+		AppendQuery(RowAdditionQueryDescription, FinalQueryDescription);
+	
+		// Row to track removal of rows from the Outliner
+		FQueryDescription RowRemovalQueryDescription =
+			Select(
+					TEXT("Remove Row from Outliner"),
+					FObserver::OnRemove<FTypedElementLabelColumn>().SetExecutionMode(EExecutionMode::GameThread),
+					[this](IQueryContext& Context, DataStorage::RowHandle Row)
+					{
+						OnItemRemoved(Row);
+					})
+				.Compile();
 
+		// Add the conditions from FinalQueryDescription to ensure we are tracking removal of the rows the user requested
+		AppendQuery(RowRemovalQueryDescription, FinalQueryDescription);
+		
+		RowAdditionQuery = Storage->RegisterQuery(MoveTemp(RowAdditionQueryDescription));
+		RowRemovalQuery = Storage->RegisterQuery(MoveTemp(RowRemovalQueryDescription));
+	}
+	
 	// Queries to track parent info, only required if we have hierarchy data
 	if (HierarchyData.IsSet())
 	{
@@ -755,11 +755,40 @@ void FTedsOutlinerImpl::RecompileQueries()
 		SelectionAddedQuery = Storage->RegisterQuery(MoveTemp(SelectionAddedQueryDescription));
 		SelectionRemovedQuery = Storage->RegisterQuery(MoveTemp(SelectionRemovedQueryDescription));
 	}
+
+	// Query to track when the label of a row we are observing changes, to re-filter/re-search for the item
+	FQueryDescription LabelUpdateQueryDescription = 
+		Select(
+			TEXT("Re-Filter Teds Outliner Item on label change"),
+			FProcessor(EQueryTickPhase::PostPhysics, Storage->GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[this](IQueryContext& Context, RowHandle Row, const FTypedElementLabelColumn& LabelColumn)
+			{
+				RowsPendingLabelUpdate.Add(Row);
+			}
+		)
+		.Compile();
+	
+	if (bUsingQueryConditionsSyntax)
+	{
+		LabelUpdateQueryDescription.Conditions.Emplace(TColumn<FTypedElementSyncBackToWorldTag>());
+		LabelUpdateQueryDescription.Conditions.Emplace(TColumn<FTypedElementSyncFromWorldTag>());
+	}
+	else
+	{
+		LabelUpdateQueryDescription.ConditionTypes.Add(FQueryDescription::EOperatorType::SimpleAny);
+		LabelUpdateQueryDescription.ConditionOperators.AddZeroed_GetRef().Type = FTypedElementSyncBackToWorldTag::StaticStruct();
+		
+		LabelUpdateQueryDescription.ConditionTypes.Add(FQueryDescription::EOperatorType::SimpleAny);
+		LabelUpdateQueryDescription.ConditionOperators.AddZeroed_GetRef().Type = FTypedElementSyncFromWorldTag::StaticStruct();
+	}
+		
+	// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
+	AppendQuery(LabelUpdateQueryDescription, FinalQueryDescription);
+
+	LabelUpdateQuery = Storage->RegisterQuery(MoveTemp(LabelUpdateQueryDescription));
 	
 	RowHandleQuery = Storage->RegisterQuery(MoveTemp(FinalQueryDescription));
-	RowAdditionQuery = Storage->RegisterQuery(MoveTemp(RowAdditionQueryDescription));
-	RowRemovalQuery = Storage->RegisterQuery(MoveTemp(RowRemovalQueryDescription));
-
 }
 
 void FTedsOutlinerImpl::UnregisterQueries() const
@@ -774,6 +803,7 @@ void FTedsOutlinerImpl::UnregisterQueries() const
 		Storage->UnregisterQuery(SelectedRowsQuery);
 		Storage->UnregisterQuery(SelectionAddedQuery);
 		Storage->UnregisterQuery(SelectionRemovedQuery);
+		Storage->UnregisterQuery(LabelUpdateQuery);
 	}
 }
 
@@ -822,6 +852,42 @@ void FTedsOutlinerImpl::Tick()
 		OnTedsOutlinerSelectionChanged.Broadcast();
 		bSelectionDirty = false;
 	}
+
+	// Process any new rows that need to be added
+	for (DataStorage::RowHandle Row : RowsPendingAddition)
+	{
+		FSceneOutlinerHierarchyChangedData EventData;
+		EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
+		EventData.Items.Add(SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(FTedsOutlinerTreeItem(Row, AsShared())));
+		HierarchyChangedEvent.Broadcast(EventData);
+	}
+	RowsPendingAddition.Empty();
+
+	// Update the label for any rows that might need it
+	for (DataStorage::RowHandle Row : RowsPendingLabelUpdate)
+	{
+		// If the item already exists, it only needs an update if it passed a filter previously and does not now (or vice versa)
+		if (FSceneOutlinerTreeItemPtr ExistingItem = SceneOutliner->GetTreeItem(Row))
+		{
+			bool bCachedFilteredFlag = ExistingItem->Flags.bIsFilteredOut;
+
+			// This implicitly calls into the data storage to get the label of the row and check against the search query
+			ExistingItem->Flags.bIsFilteredOut = !SceneOutliner->PassesAllFilters(ExistingItem);
+
+			if (bCachedFilteredFlag != ExistingItem->Flags.bIsFilteredOut)
+			{
+				SceneOutliner->OnItemLabelChanged(ExistingItem, false);
+			}
+		}
+		// If the item doesn't exist, create a dummy item to see if it would match the current search/filter queries and should be actually added
+		else if (FSceneOutlinerTreeItemPtr PotentialItem = SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(
+				FTedsOutlinerTreeItem(Row, AsShared()), true))
+		{
+			SceneOutliner->OnItemLabelChanged(PotentialItem, false);
+		}
+	}
+	
+	RowsPendingLabelUpdate.Empty();
 }
 
 DataStorage::ICoreProvider* FTedsOutlinerImpl::GetStorage() const

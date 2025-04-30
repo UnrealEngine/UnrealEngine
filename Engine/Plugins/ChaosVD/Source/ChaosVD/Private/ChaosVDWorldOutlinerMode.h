@@ -38,7 +38,7 @@ struct FChaosVDActorOutlinerSelector
  * It has a more limited view compared to the normal outliner, hiding features we don't support,
  * and it is integrated with the CVD local selection system
  */
-class FChaosVDWorldOutlinerMode : public UE::Editor::Outliner::FTedsOutlinerMode, public FChaosVDSceneSelectionObserver, public FTSTickerObjectBase
+class FChaosVDWorldOutlinerMode : public UE::Editor::Outliner::FTedsOutlinerMode, public FChaosVDSceneSelectionObserver
 {
 public:
 
@@ -77,7 +77,7 @@ public:
 		return SNullWidget::NullWidget;
 	}
 
-	virtual bool Tick(float DeltaTime) override;
+	void OnDataStorageUpdateCompleted();
 
 private:
 

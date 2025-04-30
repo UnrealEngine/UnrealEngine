@@ -676,7 +676,7 @@ private:
 	}
 
 	/** Handler for when a property changes on any item. Called by the mode */
-	void OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem);
+	void OnItemLabelChanged(FSceneOutlinerTreeItemPtr ChangedItem, bool bFlashHighlight = true);
 private:
 
 	/** BindCommands for this Outliner */

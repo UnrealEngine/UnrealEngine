@@ -41,7 +41,7 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 			.ReadOnly<FTypedElementLabelColumn>()
 		.Where()
 			.Any<FChaosVDObjectDataTag, FTypedElementActorTag>()
-			.All<FTypedElementFromCVDWorldTag>()
+			.All<FTypedElementFromCVDWorldTag, FChaosVDActiveObjectTag>()
 		.Compile();
 
 	FSceneOutlinerInitializationOptions InitOptions;
@@ -55,6 +55,7 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	Params.QueryDescription = OutlinerQueryDescription;
 	Params.bUseDefaultTedsFilters = false;
 	Params.bShowRowHandleColumn = false;
+	Params.bUseDefaultObservers = false; // CVD uses custom observers to time slice addition and removal currently
 
 	const FTedsOutlinerHierarchyData::FGetParentRowHandle RowHandleGetter = FTedsOutlinerHierarchyData::FGetParentRowHandle::CreateLambda([](const void* InColumnData)
 	{
