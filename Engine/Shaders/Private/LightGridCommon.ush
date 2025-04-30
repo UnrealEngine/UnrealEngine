@@ -230,9 +230,9 @@ FLightViewData GetLightViewData(int LightId, uint EyeIndex)
 	{
 		Out.TranslatedWorldPosition.xyz += ForwardLightStruct.PreViewTranslationOffsetISR.xyz;
 	}
+	#endif
 
 	return Out;
-#endif
 }
 
 /**
