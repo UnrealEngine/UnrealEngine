@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationToolToolbarMenu.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Tools/NavigationTool/Columns/INavigationToolColumn.h"
@@ -13,7 +14,6 @@
 #include "Tools/NavigationTool/NavigationToolCommands.h"
 #include "Tools/NavigationTool/NavigationToolSettings.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
-#include "Widgets/SSequencerSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolToolbarMenu"
 

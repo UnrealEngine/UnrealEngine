@@ -7,13 +7,12 @@
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/Widgets/SFilterBarClippingHorizontalBox.h"
 #include "Filters/Widgets/SFilterExpressionHelpDialog.h"
+#include "Filters/Widgets/SSequencerFilter.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
 #include "MovieScene.h"
 #include "Sequencer.h"
 #include "SequencerLog.h"
-#include "SSequencerFilter.h"
 #include "SSequencerCustomTextFilterDialog.h"
-#include "Tools/NavigationTool/Menus/NavigationToolFilterContextMenu.h"
-#include "Widgets/SSequencerSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "SSequencerFilterBar"
 

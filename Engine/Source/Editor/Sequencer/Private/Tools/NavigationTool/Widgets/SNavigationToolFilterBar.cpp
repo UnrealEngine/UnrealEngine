@@ -4,6 +4,7 @@
 #include "Filters/Widgets/SFilterBarClippingHorizontalBox.h"
 #include "Filters/Widgets/SFilterExpressionHelpDialog.h"
 #include "Filters/Widgets/SSequencerFilter.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
 #include "MovieScene.h"
 #include "SequencerLog.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_CustomText.h"
@@ -13,7 +14,6 @@
 #include "Tools/NavigationTool/Menus/NavigationToolFilterContextMenu.h"
 #include "Tools/NavigationTool/NavigationToolSettings.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolCustomTextFilterDialog.h"
-#include "Widgets/SSequencerSearchBox.h"
 #include "Widgets/SWindow.h"
 
 using namespace UE::Sequencer;

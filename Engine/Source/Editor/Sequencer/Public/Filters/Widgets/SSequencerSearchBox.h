@@ -28,7 +28,7 @@ DECLARE_DELEGATE_RetVal_TwoParams(FText, FOnSequencerSearchBoxSuggestionChosen, 
 /**
  * A wrapper widget around SFilterSearchBox to provide filter text expression suggestions in a dropdown menu.
  */
-class SSequencerSearchBox : public SCompoundWidget
+class SEQUENCER_API SSequencerSearchBox : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSequencerSearchBox)

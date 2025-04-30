@@ -138,7 +138,7 @@
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "Widgets/SOverlay.h"
-#include "Widgets/SSequencerSearchBox.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "Menus/SequencerToolbarUtils.h"

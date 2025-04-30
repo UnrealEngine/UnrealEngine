@@ -7,7 +7,7 @@
 class ISequencerTextFilterExpressionContext;
 enum class ESequencerTextFilterValueType : uint8;
 
-struct FFilterExpressionHelpDialogConfig
+struct SEQUENCER_API FFilterExpressionHelpDialogConfig
 {
 	static constexpr float DefaultMaxDesiredWidth = 460.f;
 	static constexpr float DefaultMaxDesiredHeight = 560.f;
@@ -28,7 +28,7 @@ struct FFilterExpressionHelpDialogConfig
 class SFilterExpressionHelpDialog : public SWindow
 {
 public:
-	static void Open(FFilterExpressionHelpDialogConfig&& InConfig);
+	SEQUENCER_API static void Open(FFilterExpressionHelpDialogConfig&& InConfig);
 
 	static bool IsOpen(const FName InName);
 

@@ -19,7 +19,9 @@
 #include "Filters/SequencerTrackFilterCollection.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/SequencerTrackFilterExtension.h"
+#include "Filters/Widgets/SFilterExpressionHelpDialog.h"
 #include "Filters/Widgets/SSequencerFilterBar.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
 #include "Menus/SequencerTrackFilterMenu.h"
@@ -33,8 +35,6 @@
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/SFilterBarIsolateHideShow.h"
-#include "Widgets/SFilterExpressionHelpDialog.h"
-#include "Widgets/SSequencerSearchBox.h"
 
 using namespace UE::Sequencer;
 

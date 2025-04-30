@@ -3,6 +3,7 @@
 #include "Tools/NavigationTool/Filters/NavigationToolFilterBar.h"
 #include "Filters/SequencerFilterBarConfig.h"
 #include "Filters/Widgets/SFilterExpressionHelpDialog.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
 #include "ISequencer.h"
@@ -25,7 +26,6 @@
 #include "Tools/NavigationTool/Widgets/SNavigationToolCustomTextFilterDialog.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolFilterBar.h"
 #include "UObject/UObjectIterator.h"
-#include "Widgets/SSequencerSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilterBar"
 

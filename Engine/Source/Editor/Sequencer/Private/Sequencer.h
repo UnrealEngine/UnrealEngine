@@ -341,7 +341,7 @@ public:
 	TArray<FMovieSceneMarkedFrame> GetMarkedFrames() const override;
 
 	TArray<FMovieSceneMarkedFrame> GetGlobalMarkedFrames() const;
-	void InvalidateGlobalMarkedFramesCache() { bGlobalMarkedFramesCached = false; }
+	virtual void InvalidateGlobalMarkedFramesCache() override { bGlobalMarkedFramesCached = false; }
 	void UpdateGlobalMarkedFramesCache();
 
 	/** Toggle whether to show marked frames globally */
@@ -1280,6 +1280,8 @@ public:
 	EVisibility GetPlayRateComboVisibility() const;
 
 	virtual TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> GetNavigationTool() const override;
+
+	virtual TSharedPtr<UE::Sequencer::SOutlinerView> GetOutlinerViewWidget() const override;
 
 private:
 

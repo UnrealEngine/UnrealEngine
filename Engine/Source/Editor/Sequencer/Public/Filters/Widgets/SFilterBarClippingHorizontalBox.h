@@ -11,7 +11,7 @@ class SComboButton;
 /**
  * Specialized widget for handling horizontal clipping of filter widgets that go beyond the filter bar widget width.
  */
-class SFilterBarClippingHorizontalBox : public SHorizontalBox
+class SEQUENCER_API SFilterBarClippingHorizontalBox : public SHorizontalBox
 {
 public:
 	static TSharedRef<SWidget> WrapVerticalListWithHeading(const TSharedRef<SWidget>& InWidget, const FPointerEventHandler InMouseButtonUpEvent);

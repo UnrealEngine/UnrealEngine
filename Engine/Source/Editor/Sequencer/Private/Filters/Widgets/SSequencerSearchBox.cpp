@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SSequencerSearchBox.h"
+#include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Filters/ISequencerFilterBar.h"
 #include "Filters/Filters/SequencerTrackFilter_Text.h"
 #include "Filters/Widgets/SSequencerFilterSuggestionListRow.h"

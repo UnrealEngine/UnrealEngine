@@ -12988,4 +12988,9 @@ TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> FSequencer::GetNaviga
 	return NavigationTool;
 }
 
+TSharedPtr<UE::Sequencer::SOutlinerView> FSequencer::GetOutlinerViewWidget() const
+{
+	return SequencerWidget->GetTreeView();
+}
+
 #undef LOCTEXT_NAMESPACE

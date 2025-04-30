@@ -91,6 +91,7 @@ namespace Sequencer
 
 enum class ETimeDomain : uint8;
 class FSequencerEditorViewModel;
+class SOutlinerView;
 struct FCreateBindingParams;
 struct FTimeDomainOverride;
 struct FSequencerNumericTypeInterface;
@@ -999,6 +1000,10 @@ public:
 	virtual bool TrackSupportsConditions(const UMovieSceneTrack* Track) const = 0;
 
 	virtual TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> GetNavigationTool() const = 0;
+
+	virtual void InvalidateGlobalMarkedFramesCache() = 0;
+
+	virtual TSharedPtr<UE::Sequencer::SOutlinerView> GetOutlinerViewWidget() const = 0;
 
 protected:
 	FOnInitializeDetailsPanel InitializeDetailsPanelEvent;

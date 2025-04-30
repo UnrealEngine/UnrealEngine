@@ -24,7 +24,7 @@ class FTrackModelStorageExtension
 {
 public:
 
-	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID(FTrackModelStorageExtension)
+	UE_SEQUENCER_DECLARE_VIEW_MODEL_TYPE_ID_API(SEQUENCER_API, FTrackModelStorageExtension)
 
 	FTrackModelStorageExtension(const TArray<FOnCreateTrackModel>& InTrackModelCreators);
 
@@ -33,7 +33,7 @@ public:
 
 	TSharedPtr<FTrackModel> CreateModelForTrack(UMovieSceneTrack* InTrack, TSharedPtr<FViewModel> DesiredParent = nullptr);
 
-	TSharedPtr<FTrackModel> FindModelForTrack(UMovieSceneTrack* InTrack) const;
+	SEQUENCER_API TSharedPtr<FTrackModel> FindModelForTrack(UMovieSceneTrack* InTrack) const;
 
 private:
 

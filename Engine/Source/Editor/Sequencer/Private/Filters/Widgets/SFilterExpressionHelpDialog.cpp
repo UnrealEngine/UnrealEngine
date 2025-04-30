@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SFilterExpressionHelpDialog.h"
+#include "Filters/Widgets/SFilterExpressionHelpDialog.h"
 #include "Filters/SequencerTextFilterExpressionContext.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"

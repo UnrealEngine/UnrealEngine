@@ -37,7 +37,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	SEQUENCER_API void Construct(const FArguments& InArgs);
 
 protected:
 	TSharedRef<SWidget> ConstructBasicFilterWidget();
