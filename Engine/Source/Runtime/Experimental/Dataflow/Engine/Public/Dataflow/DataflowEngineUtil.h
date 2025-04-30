@@ -74,4 +74,9 @@ namespace UE::Dataflow
 	{
 		void DATAFLOWENGINE_API GlobalTransforms(const FReferenceSkeleton&, TArray<FTransform>& GlobalTransforms);
 	}
+
+	namespace Color
+	{
+		DATAFLOWENGINE_API FLinearColor GetRandomColor(const int32 RandomSeed, int32 Idx);
+	}
 }

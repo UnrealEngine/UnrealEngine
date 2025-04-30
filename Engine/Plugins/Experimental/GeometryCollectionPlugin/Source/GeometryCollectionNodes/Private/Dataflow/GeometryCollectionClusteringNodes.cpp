@@ -30,6 +30,12 @@
 #include "GeometryCollection/GeometryCollectionProximityUtility.h"
 #include "FractureEngineClustering.h"
 #include "FractureEngineSelection.h"
+#include "Dataflow/DataflowDebugDrawInterface.h"
+#include "Dataflow/DataflowDebugDraw.h"
+#if WITH_EDITOR
+#include "Dataflow/DataflowRenderingViewMode.h"
+#endif
+#include "Dataflow/DataflowEngineUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionClusteringNodes)
 
@@ -84,6 +90,8 @@ FAutoClusterDataflowNode::FAutoClusterDataflowNode(const UE::Dataflow::FNodePara
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
+/* ---------------------------------------------------------------------------------------------------------------------------------*/
+
 void FAutoClusterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
@@ -129,6 +137,9 @@ void FAutoClusterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 					InEnforceSiteParameters,
 					InGridX, InGridY, InGridZ, InMinimumClusterSize, InKMeansIterations,
 					bInPreferConvexity, InConcavityTolerance);
+
+				FGeometryCollectionProximityUtility ProximityUtility(GeomCollection.Get());
+				ProximityUtility.UpdateProximity();
 			}
 			else
 			{
@@ -139,6 +150,63 @@ void FAutoClusterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 	}
 }
 
+#if WITH_EDITOR
+bool FAutoClusterDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FAutoClusterDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Geometry;
+
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		if (const FDataflowOutput* Output = FindOutput(&Collection))
+		{
+			const FManagedArrayCollection& OutCollection = Output->GetValue(Context, Collection);
+
+			DataflowRenderingInterface.SetLineWidth(LineWidthMultiplier);
+			DataflowRenderingInterface.SetWireframe(true);
+			DataflowRenderingInterface.SetWorldPriority();
+			DataflowRenderingInterface.SetColor(Color);
+
+			if (OutCollection.HasAttribute("Proximity", FGeometryCollection::GeometryGroup) &&
+				OutCollection.HasAttribute("BoundingBox", FGeometryCollection::GeometryGroup))
+			{
+				const TManagedArray<TSet<int32>>& Proximity = OutCollection.GetAttribute<TSet<int32>>("Proximity", FGeometryCollection::GeometryGroup);
+				const TManagedArray<FBox>& BoundingBox = OutCollection.GetAttribute<FBox>("BoundingBox", FGeometryCollection::GeometryGroup);
+
+				const int32 NumGeometry = OutCollection.NumElements(FGeometryCollection::GeometryGroup);
+				for (int32 Idx = 0; Idx < NumGeometry; ++Idx)
+				{
+					if (Proximity[Idx].Num() > 0)
+					{
+						const FVector Center = BoundingBox[Idx].GetCenter();
+
+						if (bRandomizeColor)
+						{
+							DataflowRenderingInterface.SetColor(UE::Dataflow::Color::GetRandomColor(ColorRandomSeed + 17, Idx));
+						}
+
+						DataflowRenderingInterface.DrawSphere(Center, 1.f);
+
+						for (int32 IdxOther : Proximity[Idx])
+						{
+							const FVector CenterOther = BoundingBox[IdxOther].GetCenter();
+
+							DataflowRenderingInterface.DrawSphere(CenterOther, 1.f);
+							DataflowRenderingInterface.DrawLine(Center, CenterOther);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+#endif
+
+/* ---------------------------------------------------------------------------------------------------------------------------------*/
 
 void FClusterFlattenDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {

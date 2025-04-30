@@ -43,5 +43,19 @@ namespace UE::Dataflow
 			}
 		}
 	}
+
+	namespace Color
+	{
+		FLinearColor GetRandomColor(const int32 RandomSeed, int32 Idx)
+		{
+			FRandomStream RandomStream(RandomSeed * 7 + Idx * 41);
+
+			const uint8 R = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+			const uint8 G = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+			const uint8 B = static_cast<uint8>(RandomStream.FRandRange(128, 255));
+
+			return FLinearColor(FColor(R, G, B, 255));
+		}
+	}
 }
 

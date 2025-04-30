@@ -112,7 +112,18 @@ namespace GeometryCollection::Facades
 
 	void FCollectionTransformFacade::Transform(const FTransform& InTransform, const TArray<int32>& InSelection)
 	{
-		ensureAlwaysMsgf(false, TEXT("NOT YET IMPLEMENTED"));
+		if (TransformAttribute.IsValid())
+		{
+			TManagedArray<FTransform3f>& Transforms = TransformAttribute.Modify();
+
+			for (int32 Idx : InSelection)
+			{
+				if (Transforms.IsValidIndex(Idx))
+				{
+					Transforms[Idx] = Transforms[Idx] * FTransform3f(InTransform);
+				}
+			}
+		}
 	}
 
 	/**
