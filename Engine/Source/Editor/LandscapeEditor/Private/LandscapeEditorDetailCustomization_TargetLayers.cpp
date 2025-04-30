@@ -583,7 +583,7 @@ const TArray<const TSharedRef<FLandscapeTargetListInfo>> FLandscapeEditorCustomN
 			if (!LandscapeActor->GetTargetLayers().Find(LayerName))
 			{
 				const FLandscapeInfoLayerSettings LayerSettings = FLandscapeInfoLayerSettings(LayerName, LandscapeActor.Get());
-				const TSharedRef<FLandscapeTargetListInfo> Target = MakeShareable(new FLandscapeTargetListInfo(FText::FromName(LayerName), ELandscapeToolTargetType::Weightmap, LayerSettings, LandscapeEdMode->UISettings->CurrentLayerIndex, /* bIsLayerReferencedByMaterial=*/ true));
+				const TSharedRef<FLandscapeTargetListInfo> Target = MakeShareable(new FLandscapeTargetListInfo(FText::FromName(LayerName), ELandscapeToolTargetType::Weightmap, LayerSettings, LandscapeEdMode->GetSelectedEditLayerIndex(), /* bIsLayerReferencedByMaterial=*/ true));
 
 				TargetLayerList.Add(Target);
 			}
@@ -2047,7 +2047,7 @@ ECheckBoxState FLandscapeEditorCustomNodeBuilder_TargetLayers::IsLayersSubstract
 {
 	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->UISettings->CurrentLayerIndex);
+		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->GetSelectedEditLayerIndex());
 		const bool* AllocationBlend = EditLayer->GetWeightmapLayerAllocationBlend().Find(Target.Get().LayerInfoObj.Get());
 
 		if (AllocationBlend != nullptr)
@@ -2064,7 +2064,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnLayersSubstractiveBlendCh
 	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		FScopedTransaction Transaction(LOCTEXT("Undo_SubtractiveBlend", "Set Subtractive Blend Layer"));
-		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->UISettings->CurrentLayerIndex);
+		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->GetSelectedEditLayerIndex());
 
 		EditLayer->AddOrUpdateWeightmapAllocationLayerBlend(Target.Get().LayerInfoObj.Get(), NewCheckedState == ECheckBoxState::Checked, /*bInModify =*/true);
 	}

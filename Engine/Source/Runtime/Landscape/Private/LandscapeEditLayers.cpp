@@ -2557,12 +2557,14 @@ void ALandscape::ToggleCanHaveLayersContent()
 	{
 		ReleaseLayersRenderingResource();
 		DeleteLayers();
+		SetSelectedEditLayerIndex(INDEX_NONE);
 	}
 	else
 	{
 		check(LandscapeEditLayers.IsEmpty());
 		CreateDefaultLayer();
 		CopyOldDataToDefaultLayer();
+		check(SelectedEditLayerIndex == 0);
 	}
 
 	if (LandscapeEdMode)
@@ -12708,6 +12710,19 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 
 	Modify();
 
+	// If this edit layer is currently selected, select the one below it or the first layer
+	if (GetSelectedEditLayerIndex() == InLayerIndex)
+	{
+		if (LandscapeEditLayers.IsValidIndex(InLayerIndex - 1))
+		{
+			SetSelectedEditLayerIndex(InLayerIndex - 1);
+		}
+		else
+		{
+			SetSelectedEditLayerIndex(0);
+		}
+	}
+
 	// We're about to remove the layer from our list, which will invalidate our LayerStruct pointer.
 	// We'll need to call OnLayerRemoved afterward, though, so keep pointer to the UObject.
 	ULandscapeEditLayerBase* EditLayer = LayerStruct->EditLayer;
@@ -13189,6 +13204,19 @@ const FGuid& ALandscape::GetEditingLayer() const
 	return EditingLayer;
 }
 
+void ALandscape::SetSelectedEditLayerIndex(const int32 InEditLayerIndex)
+{
+	check(CanHaveLayersContent() ? LandscapeEditLayers.IsValidIndex(InEditLayerIndex) : InEditLayerIndex == INDEX_NONE);
+	SelectedEditLayerIndex = InEditLayerIndex;
+}
+
+const int32 ALandscape::GetSelectedEditLayerIndex() const
+{
+	// When edit layers are not supported, index should always be NONE
+	check(CanHaveLayersContent() ? LandscapeEditLayers.IsValidIndex(SelectedEditLayerIndex) : SelectedEditLayerIndex == INDEX_NONE);
+	return SelectedEditLayerIndex;
+}
+
 bool ALandscape::IsMaxLayersReached() const
 {
 	return LandscapeEditLayers.Num() >= GetDefault<ULandscapeSettings>()->MaxNumberOfLayers;
@@ -13204,6 +13232,7 @@ void ALandscape::CreateDefaultLayer()
 	check(LandscapeEditLayers.Num() == 0); // We can only call this function if we have no layers
 
 	CreateLayer(FName(TEXT("Layer")));
+	SetSelectedEditLayerIndex(0);
 }
 
 FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer& InOtherLayer)

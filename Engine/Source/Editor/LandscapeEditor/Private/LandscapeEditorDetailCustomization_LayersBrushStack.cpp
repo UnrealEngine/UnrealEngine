@@ -559,7 +559,7 @@ FReply FLandscapeEditorCustomNodeBuilder_LayersBrushStack::HandleAcceptDrop(FDra
 			int32 StartingBrushIndex = DragDropOperation->SlotIndexBeingDragged;
 			int32 DestinationBrushIndex = SlotIndex;
 			const FScopedTransaction Transaction(LOCTEXT("Landscape_LayerBrushes_Reorder", "Reorder Layer Brush"));
-			if (Landscape->ReorderLayerBrush(LandscapeEdMode->GetCurrentLayerIndex(), StartingBrushIndex, DestinationBrushIndex))
+			if (Landscape->ReorderLayerBrush(LandscapeEdMode->GetSelectedEditLayerIndex(), StartingBrushIndex, DestinationBrushIndex))
 			{
 				LandscapeEdMode->RefreshDetailPanel();
 				return FReply::Handled();

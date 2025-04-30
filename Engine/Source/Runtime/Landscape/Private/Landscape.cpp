@@ -3050,9 +3050,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// In case we're a landscape with edit layers but we actually lack a layer (e.g. it was removed by the test above, because its edit layer class is unknown), let's create one all the same 
 	//  because we're always supposed to have at least 1 : 
-	if (CanHaveLayersContent() && LandscapeEditLayers.IsEmpty())
+	if (CanHaveLayersContent())
 	{
-		ensure(CreateLayer() != INDEX_NONE);
+		if (LandscapeEditLayers.IsEmpty())
+		{
+			// Create a default layer
+			CreateDefaultLayer();
+			ensure(!LandscapeEditLayers.IsEmpty());
+		}
+
+		// Ensure a valid edit layer is selected post load
+		if (!LandscapeEditLayers.IsValidIndex(SelectedEditLayerIndex))
+		{
+			SetSelectedEditLayerIndex(0);
+		}
 	}
 #endif // WITH_EDITOR
 

@@ -416,7 +416,7 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::IsLayerSelected(int32 InLayerInde
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode)
 	{
-		return LandscapeEdMode->GetCurrentLayerIndex() == InLayerIndex;
+		return LandscapeEdMode->GetSelectedEditLayerIndex() == InLayerIndex;
 	}
 
 	return false;
@@ -1141,10 +1141,10 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanCreateLayer(FText& OutReason) 
 
 void FLandscapeEditorCustomNodeBuilder_Layers::OnLayerSelectionChanged(int32 InLayerIndex)
 {
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->GetCurrentLayerIndex() != InLayerIndex)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->GetSelectedEditLayerIndex() != InLayerIndex)
 	{
 		FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_SetCurrentLayer", "Set Current Layer"));
-		LandscapeEdMode->SetCurrentLayer(InLayerIndex);
+		LandscapeEdMode->SetSelectedEditLayer(InLayerIndex);
 		LandscapeEdMode->UpdateTargetList();
 	}
 }
@@ -1412,7 +1412,7 @@ FReply FLandscapeEditorCustomNodeBuilder_Layers::HandleAcceptDrop(FDragDropEvent
 	if (DragDropOperation->IsOfType<FLandscapeBrushDragDropOp>())
 	{
 		int32 StartingBrushIndex = DragDropOperation->SlotIndexBeingDragged;
-		int32 StartingLayerIndex = LandscapeEdMode->GetCurrentLayerIndex();
+		int32 StartingLayerIndex = LandscapeEdMode->GetSelectedEditLayerIndex();
 		int32 DestinationLayerIndex = SlotIndexToLayerIndex(SlotIndex);
 
 		if (StartingLayerIndex == DestinationLayerIndex)
@@ -1431,7 +1431,7 @@ FReply FLandscapeEditorCustomNodeBuilder_Layers::HandleAcceptDrop(FDragDropEvent
 		Landscape->RemoveBrushFromLayer(StartingLayerIndex, StartingBrushIndex);
 		Landscape->AddBrushToLayer(DestinationLayerIndex, Brush);
 
-		LandscapeEdMode->SetCurrentLayer(DestinationLayerIndex);
+		LandscapeEdMode->SetSelectedEditLayer(DestinationLayerIndex);
 
 		// HACK: We don't return FReply::Handled() here because otherwise, SDragAndDropVerticalBox::OnDrop
 		// will apply UI slot reordering after we return. Properly speaking, we should have a way to signal 
@@ -1446,7 +1446,7 @@ FReply FLandscapeEditorCustomNodeBuilder_Layers::HandleAcceptDrop(FDragDropEvent
 	const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Reorder", "Reorder Layer"));
 	if (Landscape->ReorderLayer(StartingLayerIndex, DestinationLayerIndex))
 	{
-		LandscapeEdMode->SetCurrentLayer(DestinationLayerIndex);
+		LandscapeEdMode->SetSelectedEditLayer(DestinationLayerIndex);
 		return FReply::Handled();
 	}
 

@@ -483,6 +483,8 @@ public:
 	LANDSCAPE_API void ShowOnlySelectedLayer(int32 InLayerIndex);
 	LANDSCAPE_API void ShowAllLayers();
 	LANDSCAPE_API void UpdateLandscapeSplines(const FGuid& InLayerGuid = FGuid(), bool bInUpdateOnlySelected = false, bool bInForceUpdateAllCompoments = false);
+	LANDSCAPE_API void SetSelectedEditLayerIndex(const int32 InEditLayerIndex);
+	LANDSCAPE_API const int32 GetSelectedEditLayerIndex() const;
 
 	UE_DEPRECATED(5.5, "Use CreateLayer with a ULandscapeEditLayerSplines instead")
 	LANDSCAPE_API void SetLandscapeSplinesReservedLayer(int32 InLayerIndex);
@@ -683,7 +685,12 @@ public:
 	FGuid LandscapeSplinesTargetLayerGuid_DEPRECATED;
 	
 	/** Current Editing Landscape Layer*/
+	// TODO this is used as shared global state for the landscape editor mode. FLandscapeToolStrokeBase::SetEditLayer should manage the shared editor state instead
 	FGuid EditingLayer;
+
+	/** Current Selected Edit Layer of this landscape. Used by landscape editor mode to track the current selection */
+	UPROPERTY(Transient)
+	int32 SelectedEditLayerIndex = INDEX_NONE;
 
 	/** Used to temporarily disable Grass Update in Editor */
 	bool bGrassUpdateEnabled;

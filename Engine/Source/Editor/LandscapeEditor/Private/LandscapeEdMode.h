@@ -33,8 +33,6 @@ struct FHeightmapToolTarget;
 struct FViewportActionKeyInput;
 struct FViewportClick;
 template<class ToolTarget> class FLandscapeToolCopyPaste;
-class UWorld;
-enum class EMapChangeType : uint8;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLandscapeEdMode, Log, All);
 
@@ -588,8 +586,8 @@ public:
 	bool CanHaveLandscapeLayersContent() const;
 	bool HasLandscapeLayersContent() const;
 	int32 GetLayerCount() const;
-	void SetCurrentLayer(int32 InLayerIndex);
-	int32 GetCurrentLayerIndex() const;
+	void SetSelectedEditLayer(int32 InLayerIndex);
+	int32 GetSelectedEditLayerIndex() const;
 	ALandscape* GetLandscape() const;
 	bool CanRenameLayerTo(int32 InLayerIndex, const FName& InNewName) const;
 	ULandscapeEditLayerBase* GetEditLayer(int32 InLayerIndex) const;
@@ -623,10 +621,6 @@ public:
 
 	/** Handle notification that visible levels may have changed and we should update the editable landscapes list */
 	void HandleLevelsChanged();
-
-	/** Handle when map changes and UWorld is updated */
-	void HandleOnMapChanged(UWorld* World, EMapChangeType ChangeType);
-	void SaveAndResetUISettings();
 
 	void OnMaterialCompilationFinished(UMaterialInterface* MaterialInterface);
 
@@ -692,7 +686,6 @@ private:
 
 	FDelegateHandle OnWorldChangeDelegateHandle;
 	FDelegateHandle OnLevelsChangedDelegateHandle;
-	FDelegateHandle OnMapChangedDelegateHandle;
 	FDelegateHandle OnMaterialCompilationFinishedDelegateHandle;
 
 	FDelegateHandle OnLevelActorDeletedDelegateHandle;
