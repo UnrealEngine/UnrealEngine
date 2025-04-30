@@ -101,6 +101,9 @@ void UDataflowEditorMode::Enter()
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.DataflowEditor.Enter"), EventAttributes);
 	}
 
+	// Reset tracking of whether we've seen a valid mesh in 2D or 3D viewports
+	bFirstValid2DMesh = true;
+	bFirstValid3DMesh = true;
 }
 
 void UDataflowEditorMode::SetDataflowEditor(UDataflowEditor* InDataflowEditor) 
@@ -627,7 +630,7 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 		if (EditorContent->IsConstructionDirty())
 		{
 			ConstructionScene->UpdateConstructionScene();
-			RefocusConstructionViewportClient();
+			FirstTimeFocusConstructionViewport();
 		}
 	}
 
