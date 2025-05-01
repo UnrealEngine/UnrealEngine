@@ -627,11 +627,9 @@ TArray<PhysicsBodyVolume> FMetaHumanCharacterBodyIdentity::FState::GetPhysicsBod
 {
 	TArray<PhysicsBodyVolume> OutPhysicsBodyVolumes;
 
-	TArray<TArray<FVector3f>> BoneShapesVertexPositions;
 	std::string jointName = TCHAR_TO_UTF8(*InJointName.ToString());
-	BoneShapesVertexPositions.SetNum(Impl->MHCBodyAPI->NumPhysicsBodyVolumes(jointName));
 
-	for (int VolumeIndex = 0; VolumeIndex < BoneShapesVertexPositions.Num(); VolumeIndex++)
+	for (int VolumeIndex = 0; VolumeIndex < Impl->MHCBodyAPI->NumPhysicsBodyVolumes(jointName); VolumeIndex++)
 	{
 		Eigen::Vector3f BoundingBoxCenter;
 		Eigen::Vector3f BoundingBoxExtents;
