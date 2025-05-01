@@ -888,7 +888,7 @@ namespace EpicGames.ProjectStore
 		private static string GetBucket(string project, string branch, string platform, string runtime)
 		{
 			project = project.ToLowerInvariant();
-			branch = StringId.Sanitize(branch).ToString();
+			branch = StringId.Sanitize(branch).ToString().Replace(".", "-", StringComparison.Ordinal);
 			platform = platform.ToLowerInvariant();
 			runtime = runtime.ToLowerInvariant();
 
