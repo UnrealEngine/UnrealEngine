@@ -34,10 +34,10 @@ TOptional<FVector> UPCGGenSourcePlayer::GetPosition() const
 {
 	if (PlayerController.IsValid())
 	{
-		if (APawn* PlayerPawn = PlayerController->GetPawn())
-		{
-			return PlayerPawn->GetActorLocation();
-		}
+		FVector CameraLocation;
+		FRotator CameraRotation;
+		PlayerController->GetPlayerViewPoint(CameraLocation, CameraRotation);
+		return CameraLocation;
 	}
 
 	return TOptional<FVector>();
@@ -47,10 +47,10 @@ TOptional<FVector> UPCGGenSourcePlayer::GetDirection() const
 {
 	if (PlayerController.IsValid())
 	{
-		if (APawn* PlayerPawn = PlayerController->GetPawn())
-		{
-			return PlayerPawn->GetActorForwardVector();
-		}
+		FVector CameraLocation;
+		FRotator CameraRotation;
+		PlayerController->GetPlayerViewPoint(CameraLocation, CameraRotation);
+		return CameraRotation.Vector();
 	}
 
 	return TOptional<FVector>();
