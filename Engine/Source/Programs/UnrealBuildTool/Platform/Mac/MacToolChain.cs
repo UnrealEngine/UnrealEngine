@@ -777,7 +777,7 @@ namespace UnrealBuildTool
 							// handle staged rpaths
 							if (ProjectFile != null && DestDir.IsUnderDirectory(ProjectFile.Directory))
 							{
-								RPathEntry = StagedBundlePrefix + DestDir.MakeRelativeTo(ProjectFile.Directory.ParentDirectory!);
+								RPathEntry = StagedBundlePrefix + ProjectFile.GetFileNameWithoutAnyExtensions() + "/" + DestDir.MakeRelativeTo(ProjectFile.Directory);
 							}
 							else
 							{
