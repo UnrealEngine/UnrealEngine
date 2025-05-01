@@ -1865,7 +1865,7 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 				const int32 CurrentChannelMorphTargetCount = Channel->GetTargetShapeCount();
 				FString ChannelName = Parser.GetFbxHelper()->GetFbxObjectName(Channel);
 				// Maya adds the name of the MorphTarget and an underscore to the front of the channel name, so remove it
-				if (ChannelName.StartsWith(MorphTargetName))
+				if (ChannelName.StartsWith(MorphTargetName) && (ChannelName.Compare(MorphTargetName, ESearchCase::IgnoreCase) == 0))
 				{
 					ChannelName.RightInline(ChannelName.Len() - (MorphTargetName.Len() + 1), EAllowShrinking::No);
 				}
@@ -1889,6 +1889,12 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 							ShapeName = ChannelName;
 						}
 					}
+
+					if (ShapeName.IsEmpty())
+					{
+						ShapeName = TEXT("MorphTarget_") + FString::FromInt(ChannelIndex) + TEXT("_") + FString::FromInt(ChannelMorphTargetIndex);
+					}
+
 					ensure(!ShapeNameToFbxShape.Contains(ShapeName));
 					ShapeNameToFbxShape.Add(ShapeName, Shape);
 					FString MorphTargetAttributeName = Parser.GetFbxHelper()->GetMeshName(Shape);

@@ -590,6 +590,11 @@ namespace UE::Interchange::Private::MeshHelper
 			const FString& MorphTargetNameBase = NamePerUIDs.Key;
 			FString MorphTargetName(MorphTargetNameBase);
 
+			if (MorphTargetName.IsEmpty())
+			{
+				MorphTargetName = TEXT("__Empty__");
+			}
+
 			for (int32 Suffix = 1; UsedMorphTargetNames.Contains(*MorphTargetName); Suffix++)
 			{
 				MorphTargetName = FString::Printf(TEXT("%s_%d"), *MorphTargetNameBase, Suffix);
