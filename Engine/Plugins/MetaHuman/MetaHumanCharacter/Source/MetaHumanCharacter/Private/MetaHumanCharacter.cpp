@@ -304,6 +304,26 @@ bool UMetaHumanCharacter::HasSynthesizedTextures() const
 void UMetaHumanCharacter::SetHasHighResolutionTextures(bool bInHasHighResolutionTextures)
 {
 	bHasHighResolutionTextures = bInHasHighResolutionTextures;
+
+	if (!bInHasHighResolutionTextures)
+	{
+		// Remove the animated maps texture infos since they are not valid anymore
+		constexpr TStaticArray<EFaceTextureType, 6> AnimatedMapTypes =
+		{
+			EFaceTextureType::Basecolor_Animated_CM1,
+			EFaceTextureType::Basecolor_Animated_CM2,
+			EFaceTextureType::Basecolor_Animated_CM3,
+
+			EFaceTextureType::Normal_Animated_WM1,
+			EFaceTextureType::Normal_Animated_WM2,
+			EFaceTextureType::Normal_Animated_WM3,
+		};
+
+		for (EFaceTextureType AnimatedMap : AnimatedMapTypes)
+		{
+			SynthesizedFaceTexturesInfo.Remove(AnimatedMap);
+		}
+	}
 }
 
 bool UMetaHumanCharacter::HasHighResolutionTextures() const
@@ -330,6 +350,23 @@ FInt32Point UMetaHumanCharacter::GetSynthesizedFaceTexturesResolution(EFaceTextu
 		return FInt32Point(Info->SizeX, Info->SizeY);
 	}
 	return FInt32Point(0, 0);
+}
+
+TMap<EFaceTextureType, TObjectPtr<UTexture2D>> UMetaHumanCharacter::GetValidFaceTextures() const
+{
+	TMap<EFaceTextureType, TObjectPtr<UTexture2D>> ValidFaceTextures;
+
+	for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& FaceTextureInfoPair : SynthesizedFaceTexturesInfo)
+	{
+		EFaceTextureType TextureType = FaceTextureInfoPair.Key;
+
+		if (const TObjectPtr<UTexture2D>* FoundTexture = SynthesizedFaceTextures.Find(TextureType))
+		{
+			ValidFaceTextures.Add(TextureType, *FoundTexture);
+		}
+	}
+
+	return ValidFaceTextures;
 }
 
 void UMetaHumanCharacter::StoreHighResBodyTexture(EBodyTextureType InTextureType, const FImage& InTextureData)

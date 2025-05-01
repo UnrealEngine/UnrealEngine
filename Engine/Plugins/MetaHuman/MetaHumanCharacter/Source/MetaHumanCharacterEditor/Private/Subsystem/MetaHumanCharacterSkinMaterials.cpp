@@ -517,19 +517,16 @@ void FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(const FMetaHuma
 
 void FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures)
 {
-	if (InSynthesizedFaceTextures.Num() != static_cast<int32>(EFaceTextureType::Count))
+	for (const TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& FaceTexturePair : InSynthesizedFaceTextures)
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Invalid number of synthesized face textures {InSynthesizedFaceTexturesNum}", InSynthesizedFaceTextures.Num());
-		return;
-	}
+		EFaceTextureType TextureType = FaceTexturePair.Key;
+		UTexture2D* Texture = FaceTexturePair.Value;
 
-	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
-	{
 		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-			[TextureType, &InSynthesizedFaceTextures](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+			[TextureType, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
 			{
 				const FName ParameterName = GetFaceTextureParameterName(TextureType);
-				Material->SetTextureParameterValue(ParameterName, InSynthesizedFaceTextures[TextureType]);
+				Material->SetTextureParameterValue(ParameterName, Texture);
 			}
 		);
 	}

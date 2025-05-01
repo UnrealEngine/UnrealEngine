@@ -1247,6 +1247,12 @@ public:
 	FInt32Point GetSynthesizedFaceTexturesResolution(EFaceTextureType InFaceTextureType) const;
 
 	/**
+	 * Gets the map of valid face textures. A texture is considered valid if its type is being referenced
+	 * in SynthesizedFaceTexturesInfo
+	 */
+	TMap<EFaceTextureType, TObjectPtr<UTexture2D>> GetValidFaceTextures() const;
+
+	/**
 	 * Stores high res body texture data to be serialized
 	 */
 	void StoreHighResBodyTexture(EBodyTextureType InTextureType, const FImage& InTextureData);

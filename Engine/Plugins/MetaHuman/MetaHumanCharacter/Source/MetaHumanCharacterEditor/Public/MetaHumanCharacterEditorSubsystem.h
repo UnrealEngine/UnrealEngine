@@ -680,6 +680,7 @@ private:
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 		const FMetaHumanCharacterSkinSettings& InSkinSettings,
 		bool bInForceUseExistingTextures,
+		const FMetaHumanCharacterSkinTextureSet& InFinalSkinTextureSet,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
 		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures,
 		bool& bOutTexturesHaveBeenRegenerated) const;

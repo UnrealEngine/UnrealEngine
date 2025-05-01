@@ -769,7 +769,15 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
 	bool bTexturesHaveBeenRegenerated = false;
 
-	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
+	// Build a texture set considering any overrides in the skin settings
+	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
+		InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
+														 {
+															 .Face = InCharacter->GetValidFaceTextures(),
+															 .Body = InCharacter->BodyTextures
+														 });
+
+	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
 	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
 	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
@@ -2185,7 +2193,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 		const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 			InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 				{
-					.Face = InCharacter->SynthesizedFaceTextures,
+					.Face = InCharacter->GetValidFaceTextures(),
 					.Body = InCharacter->BodyTextures
 				});
 
@@ -2405,7 +2413,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 		const FMetaHumanCharacterSkinTextureSet FinalFaceTextureSet =
 			InMetaHumanCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 				{
-					.Face = InMetaHumanCharacter->SynthesizedFaceTextures
+					.Face = InMetaHumanCharacter->GetValidFaceTextures()
 				});
 
 		UpdateSkinTextures(CharacterData, InMetaHumanCharacter->SkinSettings.Skin, FinalFaceTextureSet);
@@ -2750,9 +2758,17 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	// Update texture set in character if changed
 	FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(CharacterData->SkinSettings, InSkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, InCharacter->BodyTextures);
 
+	// Build a texture set considering any overrides in the skin settings
+	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
+		InSkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
+											  {
+												  .Face = InCharacter->GetValidFaceTextures(),
+												  .Body = InCharacter->BodyTextures
+											  });
+
 	const bool bForceUseExistingTextures = false;
 	bool bTexturesHaveBeenRegenerated = false;
-	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures,bTexturesHaveBeenRegenerated);
+	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures,bTexturesHaveBeenRegenerated);
 	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 
 	if (bTexturesHaveBeenRegenerated)
@@ -2770,19 +2786,12 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 	const FMetaHumanCharacterSkinSettings& InSkinSettings,
 	bool bInForceUseExistingTextures,
+	const FMetaHumanCharacterSkinTextureSet& InFinalSkinTextureSet,
 	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
 	TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures,
 	bool& bOutTexturesHaveBeenRegenerated) const
 {
 	bOutTexturesHaveBeenRegenerated = false;
-
-	// Build a texture set considering any overrides in the skin settings
-	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
-		InSkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
-											  {
-												  .Face = InOutSynthesizedFaceTextures,
-												  .Body = InOutBodyTextures
-											  });
 
 	// If the properties that affect texture synthesis have changed, re-run TS now. Any high
 	// res textures that have been downloaded will be discarded.
@@ -2793,7 +2802,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		|| (InCharacterData->SkinSettings.IsSet()
 			&& InCharacterData->SkinSettings.GetValue().Skin == InSkinSettings.Skin))
 	{
-		UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, FinalSkinTextureSet);
+		UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, InFinalSkinTextureSet);
 	}
 	else if (FaceTextureSynthesizer.IsValid())
 	{
