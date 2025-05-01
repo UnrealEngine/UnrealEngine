@@ -563,6 +563,7 @@ bool FStateTreeCompiler::CreateStates()
 bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FStateTreeStateHandle Parent)
 {
 	check(StateTree);
+	check(Schema);
 
 	FStateTreeCompilerLogStateScope LogStateScope(&State, Log);
 
@@ -592,6 +593,14 @@ bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FSta
 
 	CompactState.Type = State.Type;
 	CompactState.SelectionBehavior = State.SelectionBehavior;
+
+	if (!Schema->IsStateSelectionAllowed(CompactState.SelectionBehavior))
+	{
+		Log.Reportf(EMessageSeverity::Warning,
+			TEXT("The State '%s' has a restricted selection behavior for the schema."),
+			*CompactState.Name.ToString());
+		return false;
+	}
 
 	SourceStates.Add(&State);
 	IDToState.Add(State.ID, StateIdx);

@@ -5,6 +5,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "IPropertyUtilities.h"
 #include "PropertyBagDetails.h"
+#include "PropertyRestriction.h"
 #include "StateTree.h"
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
@@ -181,6 +182,19 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 	if (StateType == EStateTreeStateType::State || StateType == EStateTreeStateType::Subtree)
 	{
+		// Restrict IsStateSelectionAllowed
+		TSharedRef<FPropertyRestriction> SchemaSupported = MakeShared<FPropertyRestriction>(LOCTEXT("StateSelectionAllowedRestriction", "The schema restricts the selection behavior."));
+		const UEnum* EnumPtr = StaticEnum<EStateTreeStateSelectionBehavior>();
+		for (int32 Index = 0; Index < EnumPtr->NumEnums(); ++Index)
+		{
+			const EStateTreeStateSelectionBehavior EnumValue = static_cast<EStateTreeStateSelectionBehavior>(EnumPtr->GetValueByIndex(Index));
+			if (!Schema->IsStateSelectionAllowed(EnumValue))
+			if (Index == 1 || Index == 2 || Index == 3)
+			{
+				SchemaSupported->AddHiddenValue(EnumPtr->GetNameStringByIndex(Index));
+			}
+		}
+		SelectionBehaviorProperty->AddRestriction(SchemaSupported);
 		StateCategory.AddProperty(SelectionBehaviorProperty);
 	}
 	else if (StateType == EStateTreeStateType::Linked)

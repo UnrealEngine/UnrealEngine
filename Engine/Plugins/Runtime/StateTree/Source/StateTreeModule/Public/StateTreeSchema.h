@@ -11,7 +11,7 @@ struct FStateTreeExternalDataDesc;
 struct FStateTreeLinker;
 enum class EStateTreeDataSourceType : uint8;
 enum class EStateTreeParameterDataType : uint8;
-
+enum class EStateTreeStateSelectionBehavior : uint8;
 
 #if WITH_EDITOR
 struct FStateTreeDetailsCustomizationSettings
@@ -58,6 +58,12 @@ public:
 	virtual bool IsScheduledTickAllowed() const
 	{
 		return false;
+	}
+
+	/** @return True if the state selection behavior is supported. */
+	virtual bool IsStateSelectionAllowed(EStateTreeStateSelectionBehavior InBehavior) const
+	{
+		return true;
 	}
 
 	/**
