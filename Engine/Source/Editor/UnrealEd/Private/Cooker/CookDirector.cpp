@@ -1620,6 +1620,12 @@ FString FCookDirector::GetWorkerCommandLine(FWorkerId WorkerId, int32 ProfileId)
 				continue;
 			}
 		}
+		else if (Token == TEXT("-NoAssetRegistryCacheWrite"))
+		{
+			// If cache writing has been disabled, we must also disable reading of the discovery cache on workers.
+			// Otherwise workers could be looking at old discovery results that no longer match what's on disk.
+			Tokens.Add(TEXT("-NoAssetRegistryDiscoveryCache"));
+		}
 		Tokens.Add(MoveTemp(Token));
 	}
 
