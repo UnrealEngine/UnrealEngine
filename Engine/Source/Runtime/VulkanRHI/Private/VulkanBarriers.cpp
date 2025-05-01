@@ -5,7 +5,8 @@
 #include "VulkanContext.h"
 #include "VulkanPendingState.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
-#include "RHICoreTransitions.h"
+
+
 
 // All shader stages supported by VK device - VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, FRAGMENT etc
 extern uint32 GVulkanDevicePipelineStageBits;
@@ -646,13 +647,6 @@ static void SetupSubresourceRange(VkImageSubresourceRange& SubresRange, const FR
 	}
 }
 
-struct FVulkanTransitionData
-{
-	ERHIPipeline SrcPipelines, DstPipelines;
-	VulkanRHI::FSemaphore* Semaphore = nullptr;
-	TArray<FRHITransitionInfo> TransitionInfos;
-};
-
 void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FRHITransitionCreateInfo& CreateInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RHICreateTransition);
@@ -660,41 +654,19 @@ void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FR
 	const ERHIPipeline SrcPipelines = CreateInfo.SrcPipelines;
 	const ERHIPipeline DstPipelines = CreateInfo.DstPipelines;
 
-	FVulkanTransitionData* Data = new (Transition->GetPrivateData<FVulkanTransitionData>()) FVulkanTransitionData;
-	Data->TransitionInfos = CreateInfo.TransitionInfos;
+	FVulkanPipelineBarrier* Data = new (Transition->GetPrivateData<FVulkanPipelineBarrier>()) FVulkanPipelineBarrier;
 	Data->SrcPipelines = SrcPipelines;
 	Data->DstPipelines = DstPipelines;
 
-	if (SrcPipelines != DstPipelines && !EnumHasAnyFlags(CreateInfo.Flags, ERHITransitionCreateFlags::NoFence))
+	uint32 SrcQueueFamilyIndex, DstQueueFamilyIndex;
+	if (SrcPipelines != DstPipelines)
 	{
 		Data->Semaphore = new VulkanRHI::FSemaphore(*Device);
-	}
-}
 
-void FVulkanDynamicRHI::RHIReleaseTransition(FRHITransition* Transition)
-{
-	Transition->GetPrivateData<FVulkanTransitionData>()->~FVulkanTransitionData();
-}
+		const uint32 GfxQueueIndex = Device->GetGraphicsQueue()->GetFamilyIndex();
+		const uint32 ComputeQueueIndex = Device->GetComputeQueue()->GetFamilyIndex();
 
-// We need to keep the texture pointers around, because we need to call OnTransitionResource on them, and we need mip and layer counts for the tracking code.
-struct FImageBarrierExtraData
-{
-	FVulkanTexture* BaseTexture = nullptr;
-	bool IsAliasingBarrier = false;
-	uint8 PlaneSlice = 0;
-	ERHIAccess PlaneAccess = ERHIAccess::Unknown;
-};
-
-template <typename ProcessorType>
-void ProcessTransitions(ProcessorType& Processor, FVulkanCommandListContext& Context, const FVulkanTransitionData& Data)
-{
-	uint32 SrcQueueFamilyIndex, DstQueueFamilyIndex;
-	if (Data.SrcPipelines != Data.DstPipelines)
-	{
-		const uint32 GfxQueueIndex = Context.Device.GetGraphicsQueue()->GetFamilyIndex();
-		const uint32 ComputeQueueIndex = Context.Device.GetComputeQueue()->GetFamilyIndex();
-
-		if (Data.SrcPipelines == ERHIPipeline::Graphics)
+		if (SrcPipelines == ERHIPipeline::Graphics)
 		{
 			SrcQueueFamilyIndex = GfxQueueIndex;
 			DstQueueFamilyIndex = ComputeQueueIndex;
@@ -713,14 +685,14 @@ void ProcessTransitions(ProcessorType& Processor, FVulkanCommandListContext& Con
 
 	// Count the images and buffers to be able to pre-allocate the arrays.
 	int32 NumTextures = 0, NumBuffers = 0;
-	for (const FRHITransitionInfo& Info : Data.TransitionInfos)
+	for (const FRHITransitionInfo& Info : CreateInfo.TransitionInfos)
 	{
 		if (!Info.Resource)
 		{
 			continue;
 		}
 
-		if (EnumHasAnyFlags(Info.AccessAfter, ERHIAccess::Discard))
+		if (Info.AccessAfter == ERHIAccess::Discard)
 		{
 			// Discard as a destination is a no-op
 			continue;
@@ -747,19 +719,19 @@ void ProcessTransitions(ProcessorType& Processor, FVulkanCommandListContext& Con
 			}
 		}
 
-		if (Data.SrcPipelines != Data.DstPipelines)
-		{
-			++NumBuffers;
-		}
+		++NumBuffers;
 	}
 
-	Processor.ReserveBarriers(NumBuffers, NumTextures);
+	Data->ImageBarriers.Reserve(NumTextures);
+	Data->ImageBarrierExtras.Reserve(NumTextures);
+	if (SrcPipelines != DstPipelines)
+	{
+		Data->BufferBarriers.Reserve(NumBuffers);
+	}
 
 	const ERHIAccess DepthStencilFlags = ERHIAccess::DSVRead | ERHIAccess::DSVWrite;
 
-	const bool bNeedsAllPlanes = Context.Device.NeedsAllPlanes();
-
-	for (const FRHITransitionInfo& Info : Data.TransitionInfos)
+	for (const FRHITransitionInfo& Info : CreateInfo.TransitionInfos)
 	{
 		if (!Info.Resource)
 		{
@@ -772,7 +744,7 @@ void ProcessTransitions(ProcessorType& Processor, FVulkanCommandListContext& Con
 			continue;
 		}
 
-		const UE::RHICore::FResourceState ResourceState(Context, Data.SrcPipelines, Data.DstPipelines, Info);
+		checkf(Info.AccessAfter != ERHIAccess::Unknown, TEXT("Transitioning a resource to an unknown state is not allowed."));
 
 		FVulkanBuffer* Buffer = nullptr;
 		FVulkanTexture* Texture = nullptr;
@@ -835,18 +807,18 @@ void ProcessTransitions(ProcessorType& Processor, FVulkanCommandListContext& Con
 		if (bIsDepthStencil)
 		{
 			// if we use separate transitions, then just feed them in as they are
-			SrcLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(ResourceState.AccessBefore);
-			DstLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(ResourceState.AccessAfter);
-			GetDepthOrStencilStageAndAccessFlags(ResourceState.AccessBefore, SrcStageMask, SrcAccessFlags);
-			GetDepthOrStencilStageAndAccessFlags(ResourceState.AccessAfter, DstStageMask, DstAccessFlags);
+			SrcLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(Info.AccessBefore);
+			DstLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(Info.AccessAfter);
+			GetDepthOrStencilStageAndAccessFlags(Info.AccessBefore, SrcStageMask, SrcAccessFlags);
+			GetDepthOrStencilStageAndAccessFlags(Info.AccessAfter, DstStageMask, DstAccessFlags);
 		}
 		else
 		{
 			
 			const bool bSupportsReadOnlyOptimal = (Texture == nullptr) || Texture->SupportsSampling();
 
-			GetVkStageAndAccessFlags(ResourceState.AccessBefore, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, SrcStageMask, SrcAccessFlags, SrcLayout, true);
-			GetVkStageAndAccessFlags(ResourceState.AccessAfter, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, DstStageMask, DstAccessFlags, DstLayout, false);
+			GetVkStageAndAccessFlags(Info.AccessBefore, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, SrcStageMask, SrcAccessFlags, SrcLayout, true);
+			GetVkStageAndAccessFlags(Info.AccessAfter, UnderlyingType, UsageFlags, bIsDepthStencil, bSupportsReadOnlyOptimal, DstStageMask, DstAccessFlags, DstLayout, false);
 
 			// If not compute, remove vertex pipeline bits as only compute updates vertex buffers
 			if (!(SrcStageMask & VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT))
@@ -856,30 +828,17 @@ void ProcessTransitions(ProcessorType& Processor, FVulkanCommandListContext& Con
 		}
 
 		// If we're not transitioning across pipes and we don't need to perform layout transitions, we can express memory dependencies through a global memory barrier.
-		if ((Data.SrcPipelines == Data.DstPipelines) && (Texture == nullptr || (SrcLayout == DstLayout)) && GVulkanUseMemoryBarrierOpt)
+		if ((SrcPipelines == DstPipelines) && (Texture == nullptr || (SrcLayout == DstLayout)) && GVulkanUseMemoryBarrierOpt)
 		{
-			const VkAccessFlags ReadMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT |
-				VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-				VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
-
-			VkMemoryBarrier2 NewBarrier;
-			NewBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-			NewBarrier.pNext = nullptr;
-			NewBarrier.srcStageMask = SrcStageMask;
-			NewBarrier.srcAccessMask = SrcAccessFlags;
-			NewBarrier.dstStageMask = DstStageMask;
-			NewBarrier.dstAccessMask = DstAccessFlags;
-
-			Processor.AddMemoryBarrier(NewBarrier);
+			Data->AddMemoryBarrier(SrcAccessFlags, DstAccessFlags, SrcStageMask, DstStageMask);
 			continue;
 		}
 
 		if (Buffer != nullptr)
 		{
 			// We only add buffer transitions for cross-pipe transfers.
-			checkSlow( (Data.SrcPipelines != Data.DstPipelines) && (Texture == nullptr) );
-
-			VkBufferMemoryBarrier2 BufferBarrier;
+			checkSlow( (SrcPipelines != DstPipelines) && (Texture == nullptr) );
+			VkBufferMemoryBarrier2& BufferBarrier = Data->BufferBarriers.AddDefaulted_GetRef();
 			BufferBarrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
 			BufferBarrier.pNext = nullptr;
 			BufferBarrier.srcStageMask = SrcStageMask;
@@ -891,8 +850,6 @@ void ProcessTransitions(ProcessorType& Processor, FVulkanCommandListContext& Con
 			BufferBarrier.buffer = Buffer->GetHandle();
 			BufferBarrier.offset = 0;
 			BufferBarrier.size = VK_WHOLE_SIZE;
-
-			Processor.AddBufferBarrier(BufferBarrier);
 			continue;
 		}
 
@@ -905,39 +862,29 @@ void ProcessTransitions(ProcessorType& Processor, FVulkanCommandListContext& Con
 		// For some textures, e.g. FVulkanBackBuffer, the image handle may not be set yet, or may be stale, so there's no point storing it here.
 		// We'll set the image to NULL in the barrier info, and RHIEndTransitions will fetch the up to date pointer from the texture, after
 		// OnLayoutTransition is called.
-		VkImageMemoryBarrier2 ImgBarrier;
+		VkImageMemoryBarrier2& ImgBarrier = Data->ImageBarriers.AddDefaulted_GetRef();
 		SetupImageBarrier(ImgBarrier, VK_NULL_HANDLE, SrcStageMask, DstStageMask, SrcAccessFlags, DstAccessFlags, SrcLayout, DstLayout, SubresRange);
 		ImgBarrier.srcQueueFamilyIndex = SrcQueueFamilyIndex;
 		ImgBarrier.dstQueueFamilyIndex = DstQueueFamilyIndex;
 
-		FImageBarrierExtraData ExtraData;
+		FVulkanPipelineBarrier::ImageBarrierExtraData& ExtraData = Data->ImageBarrierExtras.AddDefaulted_GetRef();
 		ExtraData.BaseTexture = Texture;
-		ExtraData.IsAliasingBarrier = (ResourceState.AccessBefore == ERHIAccess::Discard);
-
-		if (bNeedsAllPlanes && Texture->IsDepthOrStencilAspect())
+		ExtraData.IsAliasingBarrier = (Info.AccessBefore == ERHIAccess::Discard);
+		if (EnumHasAnyFlags(Info.Flags, EResourceTransitionFlags::FillOtherPlaneState))
 		{
-			ExtraData.PlaneAccess = ResourceState.AccessAfter;
-			ExtraData.PlaneSlice  = Info.PlaneSlice;
+			checkSlow(bIsDepthStencil);
+			ExtraData.OtherPlaneLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(Info.OtherPlaneAccess);
 		}
-
-		Processor.AddImageBarrier(ImgBarrier, ExtraData);
+		else
+		{
+			checkSlow(!bIsDepthStencil || (Info.PlaneSlice == FRHISubresourceRange::kAllSubresources) || AspectFlags == Texture->GetFullAspectMask());
+		}
 	}
 }
 
-template <typename MemoryBarrierType>
-static void MergeBarrierAccessMask(MemoryBarrierType& MemoryBarrier, VkAccessFlags InSrcAccessFlags, VkAccessFlags InDstAccessFlags)
+void FVulkanDynamicRHI::RHIReleaseTransition(FRHITransition* Transition)
 {
-	const VkAccessFlags ReadMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT |
-		VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-		VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
-
-	// We only need a memory barrier if the previous commands wrote to the buffer. In case of a transition from read, an execution barrier is enough.
-	const bool SrcAccessIsRead = ((InSrcAccessFlags & (~ReadMask)) == 0);
-	if (!SrcAccessIsRead)
-	{
-		MemoryBarrier.srcAccessMask |= InSrcAccessFlags;
-		MemoryBarrier.dstAccessMask |= InDstAccessFlags;
-	}
+	Transition->GetPrivateData<FVulkanPipelineBarrier>()->~FVulkanPipelineBarrier();
 }
 
 static void DowngradeBarrier(VkMemoryBarrier& OutBarrier, const VkMemoryBarrier2& InBarrier)
@@ -973,15 +920,6 @@ static void DowngradeBarrier(VkImageMemoryBarrier& OutBarrier, const VkImageMemo
 	OutBarrier.dstQueueFamilyIndex = InBarrier.dstQueueFamilyIndex;
 	OutBarrier.image = InBarrier.image;
 	OutBarrier.subresourceRange = InBarrier.subresourceRange;
-}
-
-template <typename DstArrayType, typename BarrierType>
-static void DowngradeBarrier(DstArrayType& TargetArray, const BarrierType& SrcBarrier, VkPipelineStageFlags& MergedSrcStageMask, VkPipelineStageFlags& MergedDstStageMask)
-{
-	auto& DstBarrier = TargetArray.AddDefaulted_GetRef();
-	DowngradeBarrier(DstBarrier, SrcBarrier);
-	MergedSrcStageMask |= SrcBarrier.srcStageMask;
-	MergedDstStageMask |= SrcBarrier.dstStageMask;
 }
 
 template <typename DstArrayType, typename SrcArrayType>
@@ -1039,11 +977,9 @@ public:
 
 	void Process(TArrayView<const FRHITransition*>& Transitions)
 	{
-		const bool bNeedsAllPlanes = Context.Device.NeedsAllPlanes();
-
 		for (const FRHITransition* Transition : Transitions)
 		{
-			const FVulkanTransitionData* Data = Transition->GetPrivateData<FVulkanTransitionData>();
+			const FVulkanPipelineBarrier* Data = Transition->GetPrivateData<FVulkanPipelineBarrier>();
 
 			const bool IsCrossPipe = (Data->SrcPipelines != Data->DstPipelines);
 
@@ -1057,8 +993,7 @@ public:
 
 			const int32 BufferBatchStartIndex = BufferBarriers.Num();
 			const int32 ImageBatchStartIndex = ImageBarriers.Num();
-
-			ProcessTransitions(*this, Context, *Data);
+			AppendBarriers(Data);
 
 			// Patch the src/dst access mask for acquire/release on queue ownership transfers
 			if (IsCrossPipe)
@@ -1068,16 +1003,11 @@ public:
 			}
 
 			// Set the images for the barriers from the texture in the extra data and notify of layout changes
-			for (int32 Index = 0; Index < ImageBarrierExtras.Num(); ++Index)
+			for (int32 Index = 0; Index < Data->ImageBarrierExtras.Num(); ++Index)
 			{
-				const FImageBarrierExtraData* RemainingExtras = &ImageBarrierExtras[Index];
+				const FVulkanPipelineBarrier::ImageBarrierExtraData* RemainingExtras = &Data->ImageBarrierExtras[Index];
 				FVulkanTexture* Texture = RemainingExtras->BaseTexture;
 				check(Texture->Image != VK_NULL_HANDLE || !Texture->IsImageOwner());  // coming in, we should always have an image, except backbuffer with r.Vulkan.DelayAcquireBackBuffer=2
-
-				if (bNeedsAllPlanes && Texture->IsDepthOrStencilAspect())
-				{
-					Texture->AllPlanesTrackedAccess[RemainingExtras->PlaneSlice] = RemainingExtras->PlaneAccess;
-				}
 
 				const int32 TargetIndex = ImageBatchStartIndex + Index;
 				ImageBarrierType* RemainingBarriers = &ImageBarriers[TargetIndex];
@@ -1092,7 +1022,7 @@ public:
 
 				if ((RemainingBarriers->image != VK_NULL_HANDLE) && (RemainingBarriers->subresourceRange.aspectMask != 0))
 				{
-					const int32 RemainingCount = ImageBarrierExtras.Num() - Index;
+					const int32 RemainingCount = Data->ImageBarrierExtras.Num() - Index;
 					ApplyTracking(TargetIndex, RemainingExtras, RemainingCount, IsCrossPipe);
 				}
 			}
@@ -1113,27 +1043,15 @@ public:
 				}
 			}
 
-			ImageBarrierExtras.Reset();
-
 			FinishBatch(Data->SrcPipelines, Data->DstPipelines, BufferBatchStartIndex, ImageBatchStartIndex);
 		}
 
 		FinishAll();
 	}
 
-	void ReserveBarriers(int32 NumBuffers, int32 NumTextures)
-	{
-		BufferBarriers.Reserve(BufferBarriers.Num() + NumBuffers);
-		ImageBarriers.Reserve(ImageBarriers.Num() + NumTextures);
-		ImageBarrierExtras.Reserve(NumTextures);
-	}
-
-	void AddMemoryBarrier(const VkMemoryBarrier2& Barrier);
-	void AddBufferBarrier(const VkBufferMemoryBarrier2& Barrier);
-	void AddImageBarrier(const VkImageMemoryBarrier2& Barrier, const FImageBarrierExtraData& ExtraData);
-
 private:
-	void ApplyTracking(uint32 TargetIndex, const FImageBarrierExtraData* RemainingExtras, int32 RemainingCount, bool IsCrossPipe);
+	void AppendBarriers(const FVulkanPipelineBarrier* Data);
+	void ApplyTracking(uint32 TargetIndex, const FVulkanPipelineBarrier::ImageBarrierExtraData* RemainingExtras, int32 RemainingCount, bool IsCrossPipe);
 	void FinishBatch(ERHIPipeline SrcPipelines, ERHIPipeline DstPipelines, int32 BufferBatchStartIndex, int32 ImageBatchStartIndex);
 	void FinishAll();
 
@@ -1160,7 +1078,7 @@ private:
 		}
 	}
 
-	void ValidateQueue(const FVulkanTransitionData* Data)
+	void ValidateQueue(const FVulkanPipelineBarrier* Data)
 	{
 #if DO_GUARD_SLOW
 		ERHIPipeline RequestedPipeline = IsBeginTransition ? Data->SrcPipelines : Data->DstPipelines;
@@ -1182,7 +1100,6 @@ private:
 	TArray<MemoryBarrierType> MemoryBarriers;
 	TArray<BufferBarrierType> BufferBarriers;
 	TArray<ImageBarrierType> ImageBarriers;
-	TArray<FImageBarrierExtraData> ImageBarrierExtras;
 };
 
 
@@ -1221,35 +1138,16 @@ void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryB
 	// Non-Sync2 already submitted each batch
 }
 
-
 template <>
-void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryBarrier>::AddMemoryBarrier(const VkMemoryBarrier2& Barrier)
+void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryBarrier>::AppendBarriers(const FVulkanPipelineBarrier* Data)
 {
-	if (MemoryBarriers.Num() == 0)
-	{
-		VkMemoryBarrier& NewBarrier = MemoryBarriers.AddDefaulted_GetRef();
-		ZeroVulkanStruct(NewBarrier, VK_STRUCTURE_TYPE_MEMORY_BARRIER);
-	}
-
-	// Mash everything into a single barrier
-	MergeBarrierAccessMask(MemoryBarriers[0], Barrier.srcAccessMask, Barrier.dstAccessMask);
+	DowngradeBarrierArray(MemoryBarriers, Data->MemoryBarriers, MergedSrcStageMask, MergedDstStageMask);
+	DowngradeBarrierArray(BufferBarriers, Data->BufferBarriers, MergedSrcStageMask, MergedDstStageMask);
+	DowngradeBarrierArray(ImageBarriers, Data->ImageBarriers, MergedSrcStageMask, MergedDstStageMask);
 }
 
 template <>
-void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryBarrier>::AddBufferBarrier(const VkBufferMemoryBarrier2& Barrier)
-{
-	DowngradeBarrier(BufferBarriers, Barrier, MergedSrcStageMask, MergedDstStageMask);
-}
-
-template <>
-void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryBarrier>::AddImageBarrier(const VkImageMemoryBarrier2& Barrier, const FImageBarrierExtraData& ExtraData)
-{
-	DowngradeBarrier(ImageBarriers, Barrier, MergedSrcStageMask, MergedDstStageMask);
-	ImageBarrierExtras.Emplace(ExtraData);
-}
-
-template <>
-void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryBarrier>::ApplyTracking(uint32_t TargetIndex, const FImageBarrierExtraData* RemainingExtras, int32 RemainingCount, bool IsCrossPipe)
+void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryBarrier>::ApplyTracking(uint32_t TargetIndex, const FVulkanPipelineBarrier::ImageBarrierExtraData* RemainingExtras, int32 RemainingCount, bool IsCrossPipe)
 {
 	VkImageMemoryBarrier& ImageBarrier = ImageBarriers[TargetIndex];
 	FVulkanTexture* Texture = RemainingExtras->BaseTexture;
@@ -1292,9 +1190,9 @@ void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryB
 			}
 			else
 			{
-				ERHIAccess OtherPlaneAccess = Texture->AllPlanesTrackedAccess[ImageBarrier.subresourceRange.aspectMask == VK_IMAGE_ASPECT_DEPTH_BIT ? 0 : 1];
+				checkf((RemainingExtras->OtherPlaneLayout != VK_IMAGE_LAYOUT_MAX_ENUM), TEXT("This shouldn't happen with GRHIGlobals.NeedsAllPlanes set!"));
 
-				OtherAspectOldLayout = OtherAspectNewLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(OtherPlaneAccess);
+				OtherAspectOldLayout = OtherAspectNewLayout = RemainingExtras->OtherPlaneLayout;
 			}
 
 			// Merge the layout with its other half and set it in the barrier
@@ -1424,37 +1322,15 @@ void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemor
 }
 
 template <>
-void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2>::AddMemoryBarrier(const VkMemoryBarrier2& Barrier)
+void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2>::AppendBarriers(const FVulkanPipelineBarrier* Data)
 {
-	if (MemoryBarriers.Num() == 0)
-	{
-		VkMemoryBarrier2& NewBarrier = MemoryBarriers.AddDefaulted_GetRef();
-		ZeroVulkanStruct(NewBarrier, VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
-	}
-
-	// Mash everything into a single barrier
-	VkMemoryBarrier2& MemoryBarrier = MemoryBarriers[0];
-
-	MergeBarrierAccessMask(MemoryBarrier, Barrier.srcAccessMask, Barrier.dstAccessMask);
-	MemoryBarrier.srcStageMask |= Barrier.srcStageMask;
-	MemoryBarrier.dstStageMask |= Barrier.dstStageMask;
+	MemoryBarriers.Append(Data->MemoryBarriers);
+	BufferBarriers.Append(Data->BufferBarriers);
+	ImageBarriers.Append(Data->ImageBarriers);
 }
 
 template <>
-void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2>::AddBufferBarrier(const VkBufferMemoryBarrier2& Barrier)
-{
-	BufferBarriers.Emplace(Barrier);
-}
-
-template <>
-void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2>::AddImageBarrier(const VkImageMemoryBarrier2& Barrier, const FImageBarrierExtraData& ExtraData)
-{
-	ImageBarriers.Emplace(Barrier);
-	ImageBarrierExtras.Emplace(ExtraData);
-}
-
-template <>
-void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2>::ApplyTracking(uint32 TargetIndex, const FImageBarrierExtraData* RemainingExtras, int32 RemainingCount, bool IsCrossPipe)
+void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2>::ApplyTracking(uint32 TargetIndex, const FVulkanPipelineBarrier::ImageBarrierExtraData* RemainingExtras, int32 RemainingCount, bool IsCrossPipe)
 {
 	// Nothing to do when VK_KHR_separate_depth_stencil_layouts and VK_KHR_synchronization2 are supported (requirements for SM6).
 }
@@ -1469,7 +1345,7 @@ static TArray<VulkanRHI::FSemaphore*> ExtractTransitionSemaphores(TArrayView<con
 
 	for (const FRHITransition* Transition : Transitions)
 	{
-		const FVulkanTransitionData* Data = Transition->GetPrivateData<FVulkanTransitionData>();
+		const FVulkanPipelineBarrier* Data = Transition->GetPrivateData<FVulkanPipelineBarrier>();
 		if (Data->Semaphore == nullptr)
 		{
 			continue;
@@ -1529,8 +1405,13 @@ void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransitio
 	}
 }
 
+
 void FVulkanPipelineBarrier::AddMemoryBarrier(VkAccessFlags InSrcAccessFlags, VkAccessFlags InDstAccessFlags, VkPipelineStageFlags InSrcStageMask, VkPipelineStageFlags InDstStageMask)
 {
+	const VkAccessFlags ReadMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT |
+		VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+		VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
+
 	if (MemoryBarriers.Num() == 0)
 	{
 		VkMemoryBarrier2& NewBarrier = MemoryBarriers.AddDefaulted_GetRef();
@@ -1540,10 +1421,18 @@ void FVulkanPipelineBarrier::AddMemoryBarrier(VkAccessFlags InSrcAccessFlags, Vk
 	// Mash everything into a single barrier
 	VkMemoryBarrier2& MemoryBarrier = MemoryBarriers[0];
 
-	MergeBarrierAccessMask(MemoryBarrier, InSrcAccessFlags, InDstAccessFlags);
+	// We only need a memory barrier if the previous commands wrote to the buffer. In case of a transition from read, an execution barrier is enough.
+	const bool SrcAccessIsRead = ((InSrcAccessFlags & (~ReadMask)) == 0);
+	if (!SrcAccessIsRead)
+	{
+		MemoryBarrier.srcAccessMask |= InSrcAccessFlags;
+		MemoryBarrier.dstAccessMask |= InDstAccessFlags;
+	}
+
 	MemoryBarrier.srcStageMask |= InSrcStageMask;
 	MemoryBarrier.dstStageMask |= InDstStageMask;
 }
+
 
 //
 // Methods used when the RHI itself needs to perform a layout transition. The public API functions do not call these,

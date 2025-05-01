@@ -503,7 +503,10 @@ FString GetResourceTransitionFlagsName(EResourceTransitionFlags Flags)
 		default: checkNoEntry(); // fall through
 		case EResourceTransitionFlags::None:                return TEXT("None");
 		case EResourceTransitionFlags::MaintainCompression: return TEXT("MaintainCompression");
+		case EResourceTransitionFlags::Discard:				return TEXT("Discard");
+		case EResourceTransitionFlags::Clear:				return TEXT("Clear");
 		case EResourceTransitionFlags::IgnoreAfterState:	return TEXT("IgnoreAfterState");
+		case EResourceTransitionFlags::FillOtherPlaneState:	return TEXT("FillOtherPlaneState");
 		}
 	});
 }

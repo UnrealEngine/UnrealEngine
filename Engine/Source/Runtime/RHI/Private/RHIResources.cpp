@@ -123,7 +123,7 @@ bool FRHIResource::Bypass()
 }
 
 FRHITexture::FRHITexture(const FRHITextureCreateDesc& InDesc)
-	: FRHIViewableResource(RRT_Texture, InDesc.InitialState)
+	: FRHIViewableResource(RRT_Texture, InDesc.InitialState, InDesc.GetSubresourceCount())
 #if ENABLE_RHI_VALIDATION
 	, RHIValidation::FTextureResource(InDesc)
 #endif

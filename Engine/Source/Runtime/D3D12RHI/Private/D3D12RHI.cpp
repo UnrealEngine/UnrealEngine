@@ -253,8 +253,8 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& Chos
 	// Enable run-time support if corresponding bit is set in DDSPI.
 	GRHIGlobals.SupportsVertexShaderUAVs = true;
 
-	GRHIGlobals.NeedsExtraTransitions = true;
-	GRHIGlobals.NeedsTransientDiscardStateTracking = true;
+	GRHIGlobals.NeedExtraTransitions = true;
+	GRHIGlobals.EnableHighLevelTransitionPatching = true;
 	GRHIGlobals.NeedsTransientDiscardOnGraphicsWorkaround = true;
 }
 

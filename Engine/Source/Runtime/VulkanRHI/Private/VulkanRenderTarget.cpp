@@ -518,8 +518,6 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 		BeginOcclusionQueryBatch(InInfo.NumOcclusionQueries);
 	}
 
-	const bool bNeedsAllPlanes = Device.NeedsAllPlanes();
-
 	FRHITexture* DSTexture = InInfo.DepthStencilRenderTarget.DepthStencilTarget;
 	VkImageLayout CurrentDepthLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	VkImageLayout CurrentStencilLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -539,9 +537,9 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 			{
 				CurrentDepthLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
 			}
-			else if (bNeedsAllPlanes)
+			else
 			{
-				CurrentDepthLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(VulkanTexture.AllPlanesTrackedAccess[0]);
+				CurrentDepthLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(InInfo.NopAccess);
 			}
 		}
 
@@ -555,9 +553,9 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 			{
 				CurrentStencilLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
 			}
-			else if (bNeedsAllPlanes)
+			else
 			{
-				CurrentStencilLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(VulkanTexture.AllPlanesTrackedAccess[1]);
+				CurrentStencilLayout = FVulkanPipelineBarrier::GetDepthOrStencilLayout(InInfo.NopAccess);
 			}
 		}
 	}

@@ -372,9 +372,6 @@ void FRDGTransientResourceAllocator::ReleasePendingDeallocations()
 
 	if (!PendingDeallocationList.IsEmpty())
 	{
-		TArray<FRHITrackedAccessInfo, SceneRenderingAllocator> EpilogueResourceAccesses;
-		EpilogueResourceAccesses.Reserve(PendingDeallocationList.Num());
-
 		TArray<FRHITransitionInfo, SceneRenderingAllocator> Transitions;
 		Transitions.Reserve(PendingDeallocationList.Num());
 
@@ -387,7 +384,6 @@ void FRDGTransientResourceAllocator::ReleasePendingDeallocations()
 			Fences.SetGraphics(0);
 			Allocator->DeallocateMemory(RenderTarget->Texture, Fences);
 			Transitions.Emplace(RenderTarget->Texture->GetRHI(), ERHIAccess::Unknown, ERHIAccess::Discard);
-			EpilogueResourceAccesses.Emplace(RenderTarget->Texture->GetRHI(), ERHIAccess::Discard, ERHIPipeline::Graphics);
 
 			RenderTarget->Reset();
 			RenderTarget->LifetimeState = ERDGTransientResourceLifetimeState::Deallocated;
@@ -399,7 +395,6 @@ void FRDGTransientResourceAllocator::ReleasePendingDeallocations()
 			FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 			RHICmdList.BeginTransition(Transition);
 			RHICmdList.EndTransition(Transition);
-			RHICmdList.SetTrackedAccess(EpilogueResourceAccesses);
 		}
 
 		FreeList.Append(PendingDeallocationList);

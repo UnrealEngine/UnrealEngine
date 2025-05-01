@@ -147,17 +147,6 @@ inline FRHICommandListScopedPipelineGuard::~FRHICommandListScopedPipelineGuard()
 	}
 }
 
-inline FRHICommandListScopedAllowExtraTransitions::FRHICommandListScopedAllowExtraTransitions(FRHICommandListBase& RHICmdList, bool bInAllowExtraTransitions)
-	: RHICmdList(RHICmdList)
-{
-	bAllowExtraTransitions = RHICmdList.SetAllowExtraTransitions(bInAllowExtraTransitions);
-}
-
-inline FRHICommandListScopedAllowExtraTransitions::~FRHICommandListScopedAllowExtraTransitions()
-{
-	RHICmdList.SetAllowExtraTransitions(bAllowExtraTransitions);
-}
-
 inline FRHIResourceReplaceBatcher::~FRHIResourceReplaceBatcher()
 {
 	RHICmdList.ReplaceResources(MoveTemp(Infos));
@@ -283,4 +272,222 @@ inline void TRHILambdaCommandMultiPipe<RHICmdListType, LAMBDA>::ExecuteAndDestru
 	// Static cast to enforce const type in lambda args
 	Lambda(static_cast<FRHIContextArray const&>(Contexts));
 	Lambda.~LAMBDA();
+}
+
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::UpdateTrackedAccessInPlace(TArrayView<const FRHITransition*> Transitions)
+{
+	check(Bypass());
+
+	if (!NeedsAllPlanes())
+	{
+		return;
+	}
+
+	for (const FRHITransition* Transition : Transitions)
+	{
+		FRHITransitionCreateInfoData* TransitionCreateInfoData = Transition->CreationInfoData;
+		if (TransitionCreateInfoData)
+		{
+			const ERHIPipeline SrcPipeline = TransitionCreateInfoData->SrcPipelines;
+			const ERHIPipeline DestPipeline = TransitionCreateInfoData->DstPipelines;
+
+			if (SrcPipeline != DestPipeline)
+			{
+				continue;
+			}
+
+			for (int32 i = 0; i < TransitionCreateInfoData->TransitionInfos.Num(); i++)
+			{
+				const FRHITransitionInfo& TransitionInfo = TransitionCreateInfoData->TransitionInfos[i];
+
+				if ((TransitionInfo.Type == FRHITransitionInfo::EType::Buffer) && (GRHIGlobals.SupportImplicitBufferStateTracking))
+				{
+					// This RHI supports Buffers state tracking at platform level, so we don't need to track them
+					continue;
+				}
+
+				FRHIViewableResource* TransitionViewableResource = GetViewableResource(TransitionInfo);
+				if (TransitionViewableResource)
+				{
+					const bool bShouldSkipAfterState = ((EnumHasAnyFlags(TransitionInfo.Flags, EResourceTransitionFlags::IgnoreAfterState)) || (TransitionInfo.AccessAfter == ERHIAccess::Unknown));
+					const bool bNeedUpdateAfterState = (bShouldSkipAfterState == false);
+
+					if (bNeedUpdateAfterState)
+					{
+						TransitionViewableResource->TrackedAccess.SetSubresourceState(TransitionInfo, TransitionInfo.AccessAfter);
+						TransitionViewableResource->TrackedAccess.CheckAllSubresourceSame();
+					}
+				}
+			}
+
+			Transition->CleanupInfoData();
+		}
+	}
+}
+
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline, bool bForceTrackingUpdate)
+{
+	if ((TransitionInfo->Type == FRHITransitionInfo::EType::Buffer) && (GRHIGlobals.SupportImplicitBufferStateTracking))
+	{
+		// This RHI supports Buffers state tracking at platform level, so we don't need to track them
+		return;
+	}
+
+	const FRHISubresourceRange SubResourceIndex = *TransitionInfo;
+	FRHIViewableResource* TransitionViewableResource = GetViewableResource(*TransitionInfo);
+
+	// Both Unknown is not a supported case
+	check(!((TransitionInfo->AccessBefore == ERHIAccess::Unknown) && (TransitionInfo->AccessAfter == ERHIAccess::Unknown)));
+	// Discard to Unknown is not a supported case
+	check(!((TransitionInfo->AccessBefore == ERHIAccess::Discard) && (TransitionInfo->AccessAfter == ERHIAccess::Unknown)));
+
+	if (TransitionViewableResource)
+	{
+		// Some RHI will not transition to initial state on After = Discard when running on the Async queue
+		bool bDiscardOnAsync = false;
+		if (NeedsExtraTransitions())
+		{
+			if ((TransitionInfo->AccessAfter == ERHIAccess::Discard)
+				&& ((SrcPipeline == ERHIPipeline::AsyncCompute) || (SrcPipeline == ERHIPipeline::All))
+				&& (DestPipeline == ERHIPipeline::AsyncCompute))
+			{
+				bDiscardOnAsync = true;
+			}
+		}
+		const bool bShouldSkipAfterState = ((EnumHasAnyFlags(TransitionInfo->Flags, EResourceTransitionFlags::IgnoreAfterState)) || (TransitionInfo->AccessAfter == ERHIAccess::Unknown));
+		const bool bNeedUpdateAfterState = (bShouldSkipAfterState == false) && (bDiscardOnAsync == false);
+		
+		// Some RHI needs extra information on transition from Discard
+		const bool bBeforeIsDiscard = NeedsExtraTransitions() && (TransitionInfo->AccessBefore == ERHIAccess::Discard);
+
+		if (bBeforeIsDiscard)
+		{
+			TransitionInfo->DiscardAccessBefore = TransitionViewableResource->TrackedAccess.GetSubresourceState(SubResourceIndex);
+		}
+		else if (TransitionInfo->AccessBefore == ERHIAccess::Unknown)
+		{
+			TransitionInfo->AccessBefore = TransitionViewableResource->TrackedAccess.GetSubresourceState(SubResourceIndex);
+		}
+		else if (TransitionInfo->AccessAfter == ERHIAccess::Unknown)
+		{
+			TransitionInfo->AccessAfter = TransitionViewableResource->TrackedAccess.GetSubresourceState(SubResourceIndex);
+		}
+
+		// When NeedsAllPlanes is active, we might have a RenderPass querying TrackedAccess between the Begin/End if we remain on the Graphics pipe
+		const bool bCanUpdate = (bForceTrackingUpdate || !NeedsAllPlanes() || 
+			!EnumHasAnyFlags(SrcPipeline, ERHIPipeline::Graphics) || 
+			!EnumHasAnyFlags(DestPipeline, ERHIPipeline::Graphics));
+		if (bNeedUpdateAfterState && bCanUpdate)
+		{
+			TransitionViewableResource->TrackedAccess.SetSubresourceState(SubResourceIndex, TransitionInfo->AccessAfter);
+			TransitionViewableResource->TrackedAccess.CheckAllSubresourceSame();
+		}
+		
+		check(TransitionInfo->AccessBefore != ERHIAccess::Unknown);
+		check(TransitionInfo->AccessAfter != ERHIAccess::Unknown);
+
+		// Some RHI need all planes of a DepthStencil texture to transition
+		if (NeedsAllPlanes() && (TransitionInfo->Type == FRHITransitionInfo::EType::Texture) && !SubResourceIndex.IsAllPlaneSlices())
+		{
+			// Only applies to texture formats with a stencil
+			FRHITexture* Texture = (FRHITexture*)TransitionViewableResource;
+			if (IsStencilFormat(TransitionInfo->Texture->GetDesc().Format))
+			{
+				// Set the OtherPlaneState for all single plane transitions, less work than tracking the set planes per subresource
+				const FRHISubresourceRange OtherResourceIndex(
+					SubResourceIndex.MipIndex,
+					SubResourceIndex.ArraySlice,
+					(SubResourceIndex.PlaneSlice == FRHISubresourceRange::kDepthPlaneSlice) ? FRHISubresourceRange::kStencilPlaneSlice : FRHISubresourceRange::kDepthPlaneSlice
+				);
+
+				TransitionInfo->OtherPlaneAccess = TransitionViewableResource->TrackedAccess.GetSubresourceState(OtherResourceIndex);
+				TransitionInfo->Flags |= EResourceTransitionFlags::FillOtherPlaneState;
+			}
+		}
+	}
+}
+
+
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(TArrayView<const FRHITransition*> Transitions)
+{
+	check(Bypass());
+
+	for (const FRHITransition* Transition : Transitions)
+	{
+		FRHITransitionCreateInfoData* TransitionCreateInfoData = Transition->CreationInfoData;
+		if (TransitionCreateInfoData)
+		{
+			for (int32 i = 0; i < TransitionCreateInfoData->TransitionInfos.Num(); i++)
+			{
+				PatchTransitionsInPlace((FRHITransitionInfo*)&TransitionCreateInfoData->TransitionInfos[i], TransitionCreateInfoData->SrcPipelines, TransitionCreateInfoData->DstPipelines);
+			}
+		}
+	}
+}
+
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::ResolveNopAccessInPlace(FRHIRenderPassInfo& InInfo)
+{
+	if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth())
+	{
+		const FRHISubresourceRange SubResourceIndex(0, 0, FRHISubresourceRange::kDepthPlaneSlice);
+		InInfo.NopAccess = InInfo.DepthStencilRenderTarget.DepthStencilTarget->TrackedAccess.GetSubresourceState(SubResourceIndex);
+	}
+	else if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil())
+	{
+		const FRHISubresourceRange SubResourceIndex(0, 0, FRHISubresourceRange::kStencilPlaneSlice);
+		InInfo.NopAccess = InInfo.DepthStencilRenderTarget.DepthStencilTarget->TrackedAccess.GetSubresourceState(SubResourceIndex);
+	}
+}
+
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::TrackNopAccess(const FRHIRenderPassInfo& InInfo)
+{
+	checkSlow(NeedsAllPlanes());
+	if (InInfo.DepthStencilRenderTarget.DepthStencilTarget)
+	{
+		ERHIAccess NopState = ERHIAccess::Unknown;
+
+		if (ActiveTransitionContainer* TransitionArray = ActiveTransitions.Find(InInfo.DepthStencilRenderTarget.DepthStencilTarget))
+		{
+			for (const FRHITransitionInfo* TransitionInfo : *TransitionArray)
+			{
+				if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth())
+				{
+					if (TransitionInfo->IsAllPlaneSlices() || TransitionInfo->PlaneSlice == FRHISubresourceRange::kDepthPlaneSlice)
+					{
+						NopState = TransitionInfo->AccessBefore;
+						break;
+					}
+				}
+				else if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil())
+				{
+					if (TransitionInfo->IsAllPlaneSlices() || TransitionInfo->PlaneSlice == FRHISubresourceRange::kStencilPlaneSlice)
+					{
+						NopState = TransitionInfo->AccessBefore;
+						break;
+					}
+				}
+			}
+		}
+
+		if (NopState == ERHIAccess::Unknown)
+		{
+			TRHIResourceState<FRHICmdListBaseArrayAllocator>* TrackedResourceState = TrackedResources.Find(InInfo.DepthStencilRenderTarget.DepthStencilTarget);
+			if (TrackedResourceState)
+			{
+				if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth())
+				{
+					const FRHISubresourceRange SubResourceIndex(0, 0, FRHISubresourceRange::kDepthPlaneSlice);
+					NopState = TrackedResourceState->GetSubresourceState(SubResourceIndex);
+				}
+				else if (!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil())
+				{
+					const FRHISubresourceRange SubResourceIndex(0, 0, FRHISubresourceRange::kStencilPlaneSlice);
+					NopState = TrackedResourceState->GetSubresourceState(SubResourceIndex);
+				}
+			}
+		}
+
+		// Note: even if the state is a valid state we cannot write into FRHIRenderPassInfo since we are recording the cmdlist
+		RenderPassInfoToPatch.Push(FRenderPassPatchInfo((FRHIRenderPassInfo*)&InInfo, NopState));
+	}
 }

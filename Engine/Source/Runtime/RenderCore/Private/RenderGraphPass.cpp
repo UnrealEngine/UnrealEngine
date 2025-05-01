@@ -200,25 +200,25 @@ void FRDGDispatchPassBuilder::Finish()
 	RHICmdList->FinishRecording();
 }
 
-FRDGBarrierBatchBegin::FRDGBarrierBatchBegin(ERHIPipeline InPipelineToBegin, ERHIPipeline InPipelinesToEnd, const TCHAR* InName, FRDGPass* InPass)
+FRDGBarrierBatchBegin::FRDGBarrierBatchBegin(ERHIPipeline InPipelineToBegin, ERHIPipeline InPipelinesToEnd, const TCHAR* InDebugName, FRDGPass* InDebugPass)
 	: PipelinesToBegin(InPipelineToBegin)
 	, PipelinesToEnd(InPipelinesToEnd)
 #if RDG_ENABLE_DEBUG
 	, DebugPasses(InPlace, nullptr)
-	, DebugName(InName)
+	, DebugName(InDebugName)
 #endif
 {
 #if RDG_ENABLE_DEBUG
-	DebugPasses[InPipelineToBegin] = InPass;
+	DebugPasses[InPipelineToBegin] = InDebugPass;
 #endif
 }
 
-FRDGBarrierBatchBegin::FRDGBarrierBatchBegin(ERHIPipeline InPipelinesToBegin, ERHIPipeline InPipelinesToEnd, const TCHAR* InName, FRDGPassesByPipeline InPasses)
+FRDGBarrierBatchBegin::FRDGBarrierBatchBegin(ERHIPipeline InPipelinesToBegin, ERHIPipeline InPipelinesToEnd, const TCHAR* InDebugName, FRDGPassesByPipeline InDebugPasses)
 	: PipelinesToBegin(InPipelinesToBegin)
 	, PipelinesToEnd(InPipelinesToEnd)
 #if RDG_ENABLE_DEBUG
-	, DebugPasses(InPasses)
-	, DebugName(InName)
+	, DebugPasses(InDebugPasses)
+	, DebugName(InDebugName)
 #endif
 {}
 

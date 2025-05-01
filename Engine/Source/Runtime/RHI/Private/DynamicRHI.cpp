@@ -283,6 +283,8 @@ void RHIInit(bool bHasEditorToken)
 		FGenericDataDrivenShaderPlatformInfo::Initialize();
 
 		GRHICommandList.LatchBypass(); // read commandline for bypass flag
+		// Platform RHIs can overidde this
+		GRHIGlobals.EnableHighLevelTransitionPatching = FParse::Param(FCommandLine::Get(), TEXT("EnableHighLevelTransitionsPatching"));
 
 		if (!FApp::CanEverRender())
 		{
@@ -811,8 +813,20 @@ FRenderQueryPoolRHIRef RHICreateRenderQueryPool(ERenderQueryType QueryType, uint
 FRHITransition* RHICreateTransition(const FRHITransitionCreateInfo& CreateInfo)
 {
 	// Placement create the transition on the heap.
-	FRHITransition* Transition = new (FRHICmdListBaseLinearAllocator::Malloc(FRHITransition::GetTotalAllocationSize(), (uint32)FRHITransition::GetAlignment())) FRHITransition(CreateInfo.SrcPipelines, CreateInfo.DstPipelines, CreateInfo.Flags);
-	GDynamicRHI->RHICreateTransition(Transition, CreateInfo);
+	FRHITransition* Transition = new (FRHICmdListBaseLinearAllocator::Malloc(FRHITransition::GetTotalAllocationSize(), (uint32)FRHITransition::GetAlignment())) FRHITransition(CreateInfo.SrcPipelines, CreateInfo.DstPipelines,
+		EnumHasAnyFlags(CreateInfo.Flags, ERHITransitionCreateFlags::AllowDuringRenderPass) ? ETransitionFlag::AllowDuringRenderPass : ETransitionFlag::None);
+
+	if (GRHIGlobals.EnableHighLevelTransitionPatching)
+	{
+		// Call to GDynamicRHI->RHICreateTransition will happen after the transitions have been tracked and patched, we are deep copying the CreateInfo here
+		Transition->CreationInfoData = new (FRHICmdListBaseLinearAllocator::Malloc(sizeof(FRHITransitionCreateInfoData), 16)) FRHITransitionCreateInfoData(CreateInfo);
+	}
+	else
+	{
+		EnumAddFlags(Transition->Flags, ETransitionFlag::PlatformLevelCreated);
+		GDynamicRHI->RHICreateTransition(Transition, CreateInfo);
+	}
+
 	return Transition;
 }
 

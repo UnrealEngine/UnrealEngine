@@ -1398,7 +1398,7 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsVertexPass(FRHICommandList& RHICmd
 		RHICmdList.Transition({
 			DispatchData.GetTangentRWBuffer()->UpdateAccessState(ERHIAccess::UAVCompute),
 			StagingBuffer->UpdateAccessState(ERHIAccess::UAVCompute)
-		}, ERHITransitionCreateFlags::AllowDecayPipelines);
+		}, ERHITransitionCreateFlags::NoFence);
 	}
 
 	SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
@@ -1500,7 +1500,7 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 		RHICmdList.Transition({
 			DispatchData.GetActiveTangentRWBuffer()->UpdateAccessState(ERHIAccess::SRVCompute),
 			StagingBuffer->UpdateAccessState(ERHIAccess::UAVCompute)
-		}, ERHITransitionCreateFlags::AllowDecayPipelines);
+		}, ERHITransitionCreateFlags::NoFence);
 	}
 
 	INC_DWORD_STAT_BY(STAT_GPUSkinCache_NumTrianglesForRecomputeTangents, NumTriangles);
@@ -1543,7 +1543,7 @@ void FGPUSkinCache::TransitionBuffers(FRHICommandList& RHICmdList, TArray<FSkinC
 		}
 
 		// The NoFence flag is necessary to silence the validator for transitioning from All pipes to Graphics.
-		RHICmdList.Transition(MakeArrayView(UAVs.GetData(), UAVs.Num()), ERHITransitionCreateFlags::AllowDecayPipelines);
+		RHICmdList.Transition(MakeArrayView(UAVs.GetData(), UAVs.Num()), ERHITransitionCreateFlags::NoFence);
 	}
 }
 
@@ -1570,7 +1570,7 @@ void FGPUSkinCache::TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArr
 		}
 
 		// The NoFence flag is necessary to silence the validator for transitioning from All pipes to Graphics.
-		RHICmdList.Transition(MakeArrayView(UAVs.GetData(), UAVs.Num()), ERHITransitionCreateFlags::AllowDecayPipelines);
+		RHICmdList.Transition(MakeArrayView(UAVs.GetData(), UAVs.Num()), ERHITransitionCreateFlags::NoFence);
 	}
 }
 
@@ -2125,7 +2125,7 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 		TaskData.AsyncComputeTransition = RHICreateTransition({ ERHIPipeline::AsyncCompute, ERHIPipeline::All, ERHITransitionCreateFlags::None, TransitionInfos });
 		RHICmdList.BeginTransition(TaskData.AsyncComputeTransition);
 		RHICmdList.EndTransition(TaskData.AsyncComputeTransition);
-		RHICmdList.SetTrackedAccess(TransitionInfos, ERHIPipeline::All);
+		RHICmdList.SetTrackedAccess(TransitionInfos);
 	}
 
 	BatchDispatches.Reset();

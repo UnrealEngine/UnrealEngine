@@ -40,10 +40,43 @@ FRHIViewableResource* GetViewableResource(const FRHITransitionInfo& Info)
 	return nullptr;
 }
 
+void FRHITransition::CleanupInfoData() const
+{
+	checkSlow(CreationInfoData != nullptr);
+	CreationInfoData->~FRHITransitionCreateInfoData();
+	FRHICmdListBaseLinearAllocator::Free(CreationInfoData);
+	CreationInfoData = nullptr;
+}
+
+void FRHITransition::CreatePlatformTransition(bool bCleanupInfoData) const
+{
+	checkSlow(GRHIGlobals.EnableHighLevelTransitionPatching);
+	if (IsPlatformLevelCreated() == false)
+	{
+		GDynamicRHI->RHICreateTransition(const_cast<FRHITransition*>(this), CreationInfoData->GetCreationInfo());
+		EnumAddFlags(Flags, ETransitionFlag::PlatformLevelCreated);
+
+		if (bCleanupInfoData)
+		{
+			CleanupInfoData();
+		}
+	}
+}
+
+void FRHITransition::CreatePlatformTransitionThreadSafe(bool bCleanupInfoData) const
+{
+	checkSlow(GRHIGlobals.EnableHighLevelTransitionPatching);
+	
+	UE::TUniqueLock Lock(TransitionCreationMutex);
+
+	CreatePlatformTransition(bCleanupInfoData);
+}
+
 void FRHITransition::Cleanup() const
 {
 	FRHITransition* Transition = const_cast<FRHITransition*>(this);
 	RHIReleaseTransition(Transition);
+	checkSlow((CreationInfoData == nullptr) || GRHIGlobals.NeedsAllPlanes);
 
 	// Explicit destruction of the transition.
 	Transition->~FRHITransition();
