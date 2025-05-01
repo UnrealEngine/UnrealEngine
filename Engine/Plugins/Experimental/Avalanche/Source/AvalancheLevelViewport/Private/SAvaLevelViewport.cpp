@@ -87,14 +87,17 @@ void SAvaLevelViewport::BindCommands()
 	const FEditorViewportCommands& EditorViewportCommands = FEditorViewportCommands::Get();
 	FUICommandList& CommandListRef = *CommandList;
 
-	// Remove View Entries as they don't make sense in a Camera-driven Viewport
-	CommandListRef.UnmapAction(EditorViewportCommands.Perspective);
-	CommandListRef.UnmapAction(EditorViewportCommands.Front);
-	CommandListRef.UnmapAction(EditorViewportCommands.Left);
-	CommandListRef.UnmapAction(EditorViewportCommands.Top);
-	CommandListRef.UnmapAction(EditorViewportCommands.Back);
-	CommandListRef.UnmapAction(EditorViewportCommands.Right);
-	CommandListRef.UnmapAction(EditorViewportCommands.Bottom);
+	FUIAction InvalidAction;
+	InvalidAction.IsActionVisibleDelegate.BindLambda([](){ return false; });
+
+	// Hide View Entries for this camera-driven Viewport
+	CommandListRef.MapAction(EditorViewportCommands.Perspective, InvalidAction);
+	CommandListRef.MapAction(EditorViewportCommands.Front, InvalidAction);
+	CommandListRef.MapAction(EditorViewportCommands.Left, InvalidAction);
+	CommandListRef.MapAction(EditorViewportCommands.Top, InvalidAction);
+	CommandListRef.MapAction(EditorViewportCommands.Back, InvalidAction);
+	CommandListRef.MapAction(EditorViewportCommands.Right, InvalidAction);
+	CommandListRef.MapAction(EditorViewportCommands.Bottom, InvalidAction);
 
 	const FAvaLevelViewportCommands& AvaLevelViewportCommands = FAvaLevelViewportCommands::GetInternal();
 
