@@ -158,6 +158,11 @@ namespace UE::Interchange::Gltf::Private
 		const GLTF::FAsset& Asset = GLTF::FAsset(),
 		const FText& GLTFReaderLogMessage = FText::GetEmpty())
 	{
+		if (!AnalyticsHelper.IsValid())
+		{
+			return;
+		}
+
 		TMap<FString, FString> MetadataExtras;
 		for (GLTF::FMetadata::FExtraData ExtraData : Asset.Metadata.Extras)
 		{
