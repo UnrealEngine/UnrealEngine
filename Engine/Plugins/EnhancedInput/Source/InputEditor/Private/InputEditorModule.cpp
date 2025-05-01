@@ -217,7 +217,7 @@ UObject* UInputAction_Factory::FactoryCreateNew(UClass* Class, UObject* InParent
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 // UPlayerMappableInputConfig_Factory
-UPlayerMappableInputConfig_Factory::UPlayerMappableInputConfig_Factory(const class FObjectInitializer& OBJ)
+UDEPRECATED_UPlayerMappableInputConfig_Factory::UDEPRECATED_UPlayerMappableInputConfig_Factory(const class FObjectInitializer& OBJ)
 	: Super(OBJ)
 {
 	SupportedClass = UPlayerMappableInputConfig::StaticClass();
@@ -225,7 +225,7 @@ UPlayerMappableInputConfig_Factory::UPlayerMappableInputConfig_Factory(const cla
 	bCreateNew = true;
 }
 
-UObject* UPlayerMappableInputConfig_Factory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+UObject* UDEPRECATED_UPlayerMappableInputConfig_Factory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	check(Class->IsChildOf(UPlayerMappableInputConfig::StaticClass()));
 	return NewObject<UPlayerMappableInputConfig>(InParent, Class, Name, Flags | RF_Transactional, Context);
