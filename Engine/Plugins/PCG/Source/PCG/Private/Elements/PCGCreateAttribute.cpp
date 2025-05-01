@@ -11,6 +11,7 @@
 #include "Elements/PCGUserParameterGet.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGConversion.h"
+#include "Helpers/PCGGraphParametersHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Utils/PCGLogErrors.h"
 
@@ -35,7 +36,6 @@ namespace PCGCreateAttributeConstants
 		constexpr int32 ToGetGraphParameterIndex = 0;
 
 		const FText ToGetGraphParameterTooltip = LOCTEXT("ToGetGraphParameterTooltip", "Convert constant to graph parameter.");
-		const FName ConversionDefaultName(LOCTEXT("ConversionDefaultName", "NewProperty").ToString());
 	}
 }
 
@@ -265,6 +265,13 @@ FText UPCGCreateAttributeSetSettings::GetNodeTooltipText() const
 {
 	return FText::Format(PCGCreateAttributeConstants::NodeTooltipFormatCreateConstant, FText::FromString(AttributeTypes.TypeToString()), FText::FromString(AttributeTypes.ToString()));
 }
+
+TArray<FPCGPreConfiguredSettingsInfo> UPCGCreateAttributeSetSettings::GetPreconfiguredInfo() const
+{
+	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataTypes>(
+		/*InValuesToSkip=*/{EPCGMetadataTypes::Count, EPCGMetadataTypes::Float, EPCGMetadataTypes::Unknown},
+		/*InOptionalFormat=*/FTextFormat(LOCTEXT("PreconfigureFormat", "New {0} Constant")));
+}
 #endif // WITH_EDITOR
 
 TArray<FPCGPinProperties> UPCGCreateAttributeSetSettings::InputPinProperties() const
@@ -336,21 +343,13 @@ bool UPCGCreateAttributeSetSettings::ConvertNode(const FPCGPreconfiguredInfo& Co
 			if (UPCGGraph* Graph = NodeConverter.GetGraph())
 			{
 				const FInstancedPropertyBag* UserParametersStruct = Graph->GetUserParametersStruct();
-				FName PropertyName = (OutputTarget.GetName() != NAME_None)
-					? OutputTarget.GetName()
-					: PCGCreateAttributeConstants::Conversion::ConversionDefaultName;
-
-				// Validate that the property name doesn't exist... if it does, increment until it doesn't
-				uint64 NameIteration = 1;
-				while (UserParametersStruct->FindPropertyDescByName(PropertyName))
+				FName PropertyName = OutputTarget.GetName();
+				if (!PCGGraphParameter::Helpers::GenerateUniqueName(Graph, PropertyName))
 				{
-					if (++NameIteration > 100)
-					{
-						return false;
-					}
-
-					PropertyName.SetNumber(NameIteration);
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("CouldNotCreateUniqueGraphParameterName", "Could not create a unique graph parameter with name '{0}'. Check if the graph is valid and the name has not reached its maximum."), FText::FromName(PropertyName)));
+					return false;
 				}
+				check(UserParametersStruct->IsPropertyNameValid(PropertyName));
 
 				FPropertyBagPropertyDesc PropertyDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(PropertyName, AttributeTypes.Type);
 				Graph->AddUserParameters({PropertyDesc});

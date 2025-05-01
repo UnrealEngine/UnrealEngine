@@ -21,6 +21,7 @@
 #include "PCGEditorGraphSchemaActions.h"
 #include "PCGEditorSettings.h"
 #include "PCGEditorUtils.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
 
@@ -876,6 +877,65 @@ void UPCGEditorGraphSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGr
 
 		SourcePCGGraphNode->DisableDeferredReconstruct();
 		TargetPCGGraphNode->DisableDeferredReconstruct();
+	}
+}
+
+const FSlateBrush* UPCGEditorGraphSchema::GetMetadataTypeSlateBrush(const EPCGContainerType ContainerType) const
+{
+	switch (ContainerType)
+	{
+		case EPCGContainerType::Array:
+			return FAppStyle::GetBrush(TEXT("Kismet.VariableList.ArrayTypeIcon"));
+		case EPCGContainerType::Set:
+			return FAppStyle::GetBrush(TEXT("Kismet.VariableList.SetTypeIcon"));
+		// @todo_pcg: Enable after Map support finalizes
+		// case EPCGContainerType::Map:
+		//	return FAppStyle::GetBrush(TEXT("Kismet.VariableList.MapKeyTypeIcon"));
+		default: // fall-through
+		case EPCGContainerType::Element:
+			return FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon"));
+	}
+}
+
+FLinearColor UPCGEditorGraphSchema::GetMetadataTypeColor(const EPCGMetadataTypes Type) const
+{
+	const UGraphEditorSettings* GraphSettings = GetDefault<UGraphEditorSettings>();
+	check(GraphSettings)
+
+	switch (Type)
+	{
+		case EPCGMetadataTypes::Float:
+			return GraphSettings->FloatPinTypeColor;
+		case EPCGMetadataTypes::Double:
+			return GraphSettings->DoublePinTypeColor;
+		case EPCGMetadataTypes::Integer32:
+			return GraphSettings->IntPinTypeColor;
+		case EPCGMetadataTypes::Integer64:
+			return GraphSettings->Int64PinTypeColor;
+		case EPCGMetadataTypes::Vector2: // fall-through
+		case EPCGMetadataTypes::Vector:  // fall-through
+		case EPCGMetadataTypes::Vector4: // fall-through
+			return GraphSettings->VectorPinTypeColor;
+		case EPCGMetadataTypes::Quaternion:
+			return GraphSettings->RotatorPinTypeColor;
+		case EPCGMetadataTypes::Transform:
+			return GraphSettings->TransformPinTypeColor;
+		case EPCGMetadataTypes::String:
+			return GraphSettings->StringPinTypeColor;
+		case EPCGMetadataTypes::Boolean:
+			return GraphSettings->BooleanPinTypeColor;
+		case EPCGMetadataTypes::Rotator:
+			return GraphSettings->RotatorPinTypeColor;
+		case EPCGMetadataTypes::Name:
+			return GraphSettings->NamePinTypeColor;
+		case EPCGMetadataTypes::SoftObjectPath:
+			return GraphSettings->SoftObjectPinTypeColor;
+		case EPCGMetadataTypes::SoftClassPath:
+			return GraphSettings->SoftClassPinTypeColor;
+		default: // fall-through
+		case EPCGMetadataTypes::Unknown:
+			ensure(false);
+			return FLinearColor::White;
 	}
 }
 

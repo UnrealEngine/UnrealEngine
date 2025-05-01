@@ -6,10 +6,11 @@
 #include "Graph/PCGStackContext.h"
 
 #include "EditorUndoClient.h"
+#include "GraphEditor.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
-class FSpawnTabArgs;
 enum class ECheckBoxState : uint8;
+class SPCGEditorGraphActionMenu;
 namespace ETextCommit { enum Type : int; }
 
 class FUICommandList;
@@ -148,6 +149,8 @@ public:
 	UE_DEPRECATED(5.6, "Please use the version of the function accepting FVector2f.")
 	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UPCGEditorGraph* InGraph);
 	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UPCGEditorGraph* InGraph);
+
+	FActionMenuContent OnCreateActionMenuContent(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed);
 
 	FOnInspectedStackChanged OnInspectedStackChangedDelegate;
 
@@ -450,6 +453,8 @@ private:
 
 	TObjectPtr<UPCGGraph> PCGGraphBeingEdited = nullptr;
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
+
+	TSharedPtr<SPCGEditorGraphActionMenu> ActionMenu;
 
 	TSoftObjectPtr<UPCGComponent> PCGComponentBeingInspected;
 	// Implementation note: we'll keep the last valid component inspected so we don't un-inspect on spurious selection changes

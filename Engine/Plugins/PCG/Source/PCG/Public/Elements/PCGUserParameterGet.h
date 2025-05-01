@@ -27,8 +27,6 @@ class UPCGUserParameterGetSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	UPCGUserParameterGetSettings(const FObjectInitializer& ObjectInitializer);
-
 	UPROPERTY()
 	FGuid PropertyGuid;
 
@@ -65,7 +63,11 @@ protected:
 	virtual bool CanUserEditTitle() const override { return true; }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::GraphParameters; }
 	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const override;
+	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
+	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
+	virtual bool GroupPreconfiguredSettings() const override { return false; }
 #endif
+	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
 
 	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) override;
 	//~End UPCGSettings interface

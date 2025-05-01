@@ -10,6 +10,11 @@
 
 class UPCGGraphInterface;
 
+namespace PCGGraphParameter::Helpers
+{
+	PCG_API bool GenerateUniqueName(const UPCGGraphInterface* InGraph, FName& InOutName);
+}
+
 /**
 * Blueprint Library to get or set graph parameters on graphs and graph instances
 */

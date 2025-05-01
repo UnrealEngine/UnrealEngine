@@ -30,6 +30,7 @@
 #include "Nodes/PCGEditorGraphNodeOutput.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
 
+#include "Widgets/SPCGEditorGraphActionMenu.h"
 #include "Widgets/SPCGEditorGraphAttributeListView.h"
 #include "Widgets/SPCGEditorGraphDebugObjectTree.h"
 #include "Widgets/SPCGEditorGraphDetailsView.h"
@@ -49,6 +50,7 @@
 #include "IAssetTools.h"
 #include "LevelEditor.h"
 #include "ScopedTransaction.h"
+#include "SGraphEditorActionMenu.h"
 #include "ShaderCore.h"
 #include "SNodePanel.h"
 #include "SourceCodeNavigation.h"
@@ -69,6 +71,7 @@
 #include "Misc/TransactionObjectEvent.h"
 #include "Preferences/UnrealEdOptions.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "PCGGraphEditor"
@@ -1616,6 +1619,17 @@ FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& I
 	}
 }
 
+FActionMenuContent FPCGEditor::OnCreateActionMenuContent(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed)
+{
+	SAssignNew(ActionMenu, SPCGEditorGraphActionMenu)
+	.GraphObj(InGraph)
+	.NewNodePosition(Location)
+	.DraggedFromPins(InDraggedPins)
+	.AutoExpandActionMenu(bAutoExpand);
+
+	return FActionMenuContent(ActionMenu.ToSharedRef(), ActionMenu->GetFilterTextBox());
+}
+
 void FPCGEditor::OnCollapseNodesInSubgraph()
 {
 	if (!InternalValidationOnAction())
@@ -2781,6 +2795,7 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FPCGEditor::OnNodeTitleCommitted);
 	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FPCGEditor::OnNodeDoubleClicked);
 	InEvents.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &FPCGEditor::OnSpawnNodeByShortcut, PCGEditorGraph);
+	InEvents.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &FPCGEditor::OnCreateActionMenuContent);
 
 	return SNew(SGraphEditor)
 		.AdditionalCommands(GraphEditorCommands)

@@ -2,7 +2,6 @@
 
 #include "SPCGEditorGraphNodePalette.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "PCGGraph.h"
 
 #include "PCGEditor.h"
@@ -11,6 +10,7 @@
 #include "PCGEditorGraphSchemaActions.h"
 #include "PCGEditorUtils.h"
 #include "PCGSettingsDragDropAction.h"
+#include "Widgets/SPCGEditorGraphActionWidget.h"
 
 #include "SEnumCombo.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -25,12 +25,10 @@ void SPCGEditorGraphNodePaletteItem::Construct(const FArguments& InArgs, FCreate
 	TSharedPtr<FEdGraphSchemaAction> GraphAction = InCreateData->Action;
 	ActionPtr = InCreateData->Action;
 
-	bool bIsReadOnly = false;
-	TSharedRef<SWidget> NameSlotWidget = CreateTextSlotWidget(InCreateData, bIsReadOnly);
-
 	this->ChildSlot
 	[
-		NameSlotWidget
+		SNew(SPCGGraphActionWidget, InCreateData)
+		.NameWidget(CreateTextSlotWidget(InCreateData, InCreateData->bIsReadOnly).ToSharedPtr())
 	];
 }
 

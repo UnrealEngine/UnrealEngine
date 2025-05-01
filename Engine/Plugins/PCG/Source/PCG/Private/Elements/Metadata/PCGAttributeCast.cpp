@@ -28,7 +28,7 @@ FPCGElementPtr UPCGAttributeCastSettings::CreateElement() const
 #if WITH_EDITOR
 TArray<FPCGPreConfiguredSettingsInfo> UPCGAttributeCastSettings::GetPreconfiguredInfo() const
 {
-	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataTypes>({ EPCGMetadataTypes::Count, EPCGMetadataTypes::Unknown }, LOCTEXT("PreconfigureInfo", "Cast to "));
+	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataTypes>({ EPCGMetadataTypes::Count, EPCGMetadataTypes::Unknown }, FTextFormat(LOCTEXT("PreconfigureInfo", "Cast to {0}")));
 }
 #endif
 

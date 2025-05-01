@@ -8,7 +8,7 @@
 #include "Nodes/PCGEditorGraphNode.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
 
-#include "PCGDataAsset.h"
+#include "PCGEditorGraphSchema.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGSubgraph.h"
@@ -86,6 +86,48 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNativeElement::PerformAction(UEdGra
 	}
 
 	return NewNode;
+}
+
+FSlateBrush const* FPCGEditorGraphSchemaAction_NewNativeElement::GetPaletteIcon() const
+{
+	// Get the icon from the descriptor if it exists. Should only need to do this once.
+	if (!PaletteIcon && PreconfiguredInfo.ActionIconDescriptor)
+	{
+		const IPCGActionIconDescriptorBase* IconDescriptor = PreconfiguredInfo.ActionIconDescriptor.Get();
+		const FSlateBrush* BaseBrush = nullptr;
+		FLinearColor TintColor = FLinearColor::White;
+		switch (IconDescriptor->GetActionIconDescriptorType())
+		{
+			case EPCGActionIconDescriptorType::Label:
+			{
+				const FPCGActionIconByLabelDescriptor* LabelDescriptor = static_cast<const FPCGActionIconByLabelDescriptor*>(IconDescriptor);
+				BaseBrush = FAppStyle::GetBrush(LabelDescriptor->BrushLabel);
+				TintColor = LabelDescriptor->Tint;
+			}
+			break;
+			case EPCGActionIconDescriptorType::Metadata:
+			{
+				const UPCGEditorGraphSchema* Schema = GetDefault<UPCGEditorGraphSchema>();
+				check(Schema);
+
+				const FPCGActionIconByMetadataDescriptor* MetadataDescriptor = static_cast<const FPCGActionIconByMetadataDescriptor*>(IconDescriptor);
+				BaseBrush = Schema->GetMetadataTypeSlateBrush(MetadataDescriptor->GetContainerType());
+				TintColor = Schema->GetMetadataTypeColor(MetadataDescriptor->GetMetadataType());
+			}
+			break;
+			default:
+				// Invalid descriptor type
+				checkNoEntry();
+		}
+
+		if (BaseBrush)
+		{
+			PaletteIcon = MakeShared<FSlateBrush>(*BaseBrush);
+			PaletteIcon->TintColor = TintColor;
+		}
+	}
+
+	return PaletteIcon ? PaletteIcon.Get() : nullptr;
 }
 
 void FPCGEditorGraphSchemaAction_NewGetParameterElement::PostCreation(UPCGNode* NewNode)

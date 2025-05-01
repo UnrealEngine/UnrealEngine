@@ -15,6 +15,7 @@ class UEdGraphPin;
 class UPCGBlueprintElement;
 class UPCGNode;
 class UPCGEditorGraph;
+struct FSlateBrush;
 
 UENUM()
 enum class EPCGEditorNewSettingsBehavior : uint8
@@ -59,8 +60,13 @@ struct FPCGEditorGraphSchemaAction_NewNativeElement : public FEdGraphSchemaActio
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 
+	virtual FSlateBrush const* GetPaletteIcon() const override;
+
 protected:
 	virtual void PostCreation(UPCGNode* NewNode) {}
+
+private:
+	mutable TSharedPtr<FSlateBrush> PaletteIcon = nullptr;
 };
 
 USTRUCT()

@@ -185,6 +185,16 @@ enum class EPCGExclusiveDataType : uint8
 	Resource UMETA(Hidden)
 };
 
+UENUM(meta=(DisplayName="PCG Container Type"))
+enum class EPCGContainerType : uint8
+{
+	Element = 0,
+	None = Element,
+	Array,
+	Map,
+	Set
+};
+
 namespace PCGValueConstants
 {
 	constexpr int32 DefaultSeed = 42;

@@ -12,7 +12,7 @@
 #include "Elements/PCGCreateAttribute.h"
 #include "Helpers/PCGConversion.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
-#include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGGraphParametersHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
@@ -170,13 +170,6 @@ namespace PCGUserParameterGet
 	}
 } // namespace PCGUserParameterGet
 
-UPCGUserParameterGetSettings::UPCGUserParameterGetSettings(const FObjectInitializer& ObjectInitializer)
-{
-#if WITH_EDITORONLY_DATA
-	bExposeToLibrary = false;
-#endif
-}
-
 TArray<FPCGPinProperties> UPCGUserParameterGetSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
@@ -230,7 +223,56 @@ TArray<FPCGPreconfiguredInfo> UPCGUserParameterGetSettings::GetConversionInfo() 
 
 	return ConversionInfo;
 }
+
+TArray<FPCGPreConfiguredSettingsInfo> UPCGUserParameterGetSettings::GetPreconfiguredInfo() const
+{
+	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataTypes>(
+		/*InValuesToSkip=*/{EPCGMetadataTypes::Count, EPCGMetadataTypes::Unknown},
+		/*InOptionalFormat=*/FTextFormat(LOCTEXT("PreconfigureFormat", "New {0} Parameter")));
+}
 #endif // WITH_EDITOR
+
+void UPCGUserParameterGetSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
+{
+	if (PreconfigureInfo.PreconfiguredIndex < 0 || PreconfigureInfo.PreconfiguredIndex >= static_cast<uint8>(EPCGMetadataTypes::Count))
+	{
+		return;
+	}
+
+	EPCGMetadataTypes NewType = EPCGMetadataTypes::Unknown;
+	if (const UEnum* EnumPtr = StaticEnum<EPCGMetadataTypes>())
+	{
+		if (EnumPtr->IsValidEnumValue(PreconfigureInfo.PreconfiguredIndex))
+		{
+			NewType = static_cast<EPCGMetadataTypes>(EnumPtr->GetValueByIndex(PreconfigureInfo.PreconfiguredIndex));
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	const UPCGNode* Node = CastChecked<UPCGNode>(GetOuter());
+	UPCGGraph* Graph = Node ? Node->GetGraph() : nullptr;
+	if (const FInstancedPropertyBag* PropertyBag = Graph ? Graph->GetUserParametersStruct() : nullptr)
+	{
+		FName NewPropertyName;
+		if (!PCGGraphParameter::Helpers::GenerateUniqueName(Graph, PropertyName))
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("CouldNotCreateUniqueGraphParameterName", "Could not create a unique graph parameter with name '{0}'. Check if the graph is valid and the name has not reached its maximum."), FText::FromName(PropertyName)));
+			return;
+		}
+		check(PropertyBag->IsPropertyNameValid(NewPropertyName));
+
+		FPropertyBagPropertyDesc PropertyDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(NewPropertyName, NewType);
+		Graph->AddUserParameters({PropertyDesc});
+		const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByName(NewPropertyName);
+		check(Desc);
+
+		PropertyGuid = Desc->ID;
+		PropertyName = Desc->Name;
+	}
+}
 
 bool UPCGUserParameterGetSettings::ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo)
 {
