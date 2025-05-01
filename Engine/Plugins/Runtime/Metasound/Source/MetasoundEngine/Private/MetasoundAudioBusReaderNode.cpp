@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AudioDevice.h"
-#include "Sound/AudioBus.h"
 #include "AudioBusSubsystem.h"
+#include "AudioDevice.h"
+#include "DSP/AlignedBuffer.h"
 #include "Internationalization/Text.h"
+#include "Sound/AudioBus.h"
+
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundAudioBus.h"
+#include "MetasoundAudioBusPrivate.h"
 #include "MetasoundEngineNodesNames.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -29,6 +32,7 @@ namespace Metasound
 		METASOUND_PARAM(InParamAudioBusInput, "Audio Bus", "Audio Bus Asset.")
 
 		METASOUND_PARAM(OutParamAudio, "Out {0}", "Audio bus output for channel {0}.");
+
 	}
 
 	int32 AudioBusReaderNodeInitialNumBlocks(int32 BlockSizeFrames, int32 AudioMixerOutputFrames)
@@ -115,6 +119,7 @@ namespace Metasound
 
 			bool bHasEnvironmentVars = InParams.Environment.Contains<Audio::FDeviceId>(SourceInterface::Environment::DeviceID);
 			bHasEnvironmentVars &= InParams.Environment.Contains<int32>(SourceInterface::Environment::AudioMixerNumOutputFrames);
+			bHasEnvironmentVars &= InParams.Environment.Contains<uint64>(SourceInterface::Environment::TransmitterID);
 			
 			if (bHasEnvironmentVars)
 			{
@@ -127,6 +132,7 @@ namespace Metasound
 					, *SourceInterface::Environment::DeviceID.ToString(), *SourceInterface::Environment::AudioMixerNumOutputFrames.ToString());
 				return nullptr;
 			}
+
 		}
 
 		TAudioBusReaderOperator(const FBuildOperatorParams& InParams, const FAudioBusAssetReadRef& InAudioBusAsset) : AudioBusAsset(InAudioBusAsset)
@@ -184,7 +190,17 @@ namespace Metasound
 
 			// Pop off the interleaved data from the audio bus
 			int32 NumSamplesToPop = BlockSizeFrames * AudioBusChannels;
-			int32 SamplesPopped = AudioBusPatchOutput->PopAudio(InterleavedBuffer.GetData(), NumSamplesToPop, false);
+			int32 SamplesPopped = -1;
+
+			if (ResampledPatchOutput.IsValid())
+			{
+				SamplesPopped = ResampledPatchOutput->PopAudio(InterleavedBuffer.GetData(), NumSamplesToPop, false);
+			}
+			else
+			{
+				SamplesPopped = AudioBusPatchOutput->PopAudio(InterleavedBuffer.GetData(), NumSamplesToPop, false);
+			}
+
 			if (SamplesPopped < NumSamplesToPop && !bWasUnderrunReported)
 			{
 				UE_LOG(LogMetaSound, Warning, TEXT("Underrun detected in audio bus reader node."));
@@ -204,6 +220,8 @@ namespace Metasound
 
 		void CreatePatchOutput()
 		{
+			using namespace AudioBusPrivate;
+
 			const FAudioBusProxyPtr& AudioBusProxy = AudioBusAsset->GetAudioBusProxy();
 			if (AudioBusProxy.IsValid())
 			{
@@ -237,7 +255,25 @@ namespace Metasound
 
 				AudioBusPatchOutput = AudioBusSubsystem->AddPatchOutputForSoundAndAudioBus(InstanceID, AudioBusKey, BlockSizeFrames, int32(AudioBusChannels));
 				PatchInput = AudioBusPatchOutput;
-				PatchInput.PushAudio(nullptr, NumBlocksToNumSamples(InitialNumBlocks()));
+
+				// Handle case of mismatched sample rate between audio mixer and
+				// metasound. 
+				if (EnableResampledAudioBus && (AudioMixerSampleRate != SampleRate) && (AudioMixerSampleRate > 0.f) && (SampleRate > 0.f) && AudioBusPatchOutput.IsValid())
+				{
+					UE_LOG(LogMetaSound, Warning, TEXT("Using a audio bus reader node is inefficient if the MetaSound sample rate %f does not match the AudioMixer sample rate %f. Please update MetaSound SampleRate to match the AudioMixer's SampleRate"), SampleRate, AudioMixerSampleRate);
+
+					ResampledPatchOutput = MakeUnique<FResampledPatchOutput>(AudioBusChannels, AudioMixerSampleRate, SampleRate, BlockSizeFrames, AudioBusPatchOutput.ToSharedRef());
+
+					// Sample rate matches between audio mixer and metasound. This
+					// node will consume audio from the patch in approximate block
+					// sizes of (BlockSize * AudioMixerSampleRate / SampleRate)
+					PatchInput.PushAudio(nullptr, NumBlocksToNumSamples(InitialNumBlocks(), AudioMixerSampleRate / SampleRate));
+				}
+				else
+				{
+					// Sample rate matches between audio mixer and metasound. 
+					PatchInput.PushAudio(nullptr, NumBlocksToNumSamples(InitialNumBlocks()));
+				}
 
 				InterleavedBuffer.Reset();
 				InterleavedBuffer.AddUninitialized(NumBlocksToNumSamples(1));
@@ -250,7 +286,9 @@ namespace Metasound
 			using namespace AudioBusReaderNode;
 
 			InterleavedBuffer.Reset();
+			ResampledPatchOutput.Reset();
 			AudioMixerOutputFrames = INDEX_NONE;
+			AudioMixerSampleRate = 1.f;
 			AudioDeviceId = INDEX_NONE;
 			InstanceID = 0;
 			AudioBusId = 0;
@@ -258,7 +296,8 @@ namespace Metasound
 			AudioBusPatchOutput.Reset();
 			PatchInput.Reset();
 			AudioBusChannels = INDEX_NONE;
-			BlockSizeFrames = 0;
+			SampleRate = InParams.OperatorSettings.GetSampleRate();
+			BlockSizeFrames = InParams.OperatorSettings.GetNumFramesPerBlock();
 			bWasUnderrunReported = false;
 
 			bool bHasEnvironmentVars = InParams.Environment.Contains<Audio::FDeviceId>(SourceInterface::Environment::DeviceID);
@@ -276,14 +315,25 @@ namespace Metasound
 				UE_LOG(LogMetaSound, Warning, TEXT("Audio bus reader node requires audio device ID '%s', audio mixer num output frames '%s' and transmitter id '%s' environment variables")
 					, *SourceInterface::Environment::DeviceID.ToString(), *SourceInterface::Environment::AudioMixerNumOutputFrames.ToString(), *SourceInterface::Environment::TransmitterID.ToString());
 			}
+
+			// Audio mixer sample rate is a newer addition to the set of required environment variables in UE 5.6.  Check separately
+			// and fall back to old behavior if it does not exist. 
+			if (InParams.Environment.Contains<float>(SourceInterface::Environment::AudioMixerSampleRate))
+			{
+				AudioMixerSampleRate = InParams.Environment.GetValue<float>(SourceInterface::Environment::AudioMixerSampleRate);
+			}
+			else
+			{
+				UE_LOG(LogMetaSound, Warning, TEXT("Audio bus reader node may not render correctly without the audio mixer sample rate '%s' environment variable"), *SourceInterface::Environment::AudioMixerSampleRate.ToString());
+				// Assume matching sample rate if environment variable is missing.
+				AudioMixerSampleRate = SampleRate;
+			}
 			
 			for(const FAudioBufferWriteRef& Buffer : AudioOutputs)
 			{
 				Buffer->Zero();
 			}
 			
-			SampleRate = InParams.OperatorSettings.GetSampleRate();
-			BlockSizeFrames = InParams.OperatorSettings.GetNumFramesPerBlock();
 		}
 
 	private:
@@ -292,16 +342,26 @@ namespace Metasound
 			return AudioBusReaderNodeInitialNumBlocks(BlockSizeFrames, AudioMixerOutputFrames);
 		}
 
-		int32 NumBlocksToNumSamples(int32 NumBlocks) const
+		int32 NumBlocksToNumSamples(int32 NumBlocks, float InSampleRateRatio=-1.f) const
 		{
-			return NumBlocks * BlockSizeFrames * AudioBusChannels;
+			if (InSampleRateRatio > 0.f)
+			{
+				return FMath::CeilToInt(NumBlocks * BlockSizeFrames * InSampleRateRatio) * AudioBusChannels;
+			}
+			else
+			{
+				return NumBlocks * BlockSizeFrames * AudioBusChannels;
+			}
 		}
+
 
 		FAudioBusAssetReadRef AudioBusAsset;
 		TArray<FAudioBufferWriteRef> AudioOutputs;
 
-		TArray<float> InterleavedBuffer;
+		Audio::FAlignedFloatBuffer InterleavedBuffer;
+		TUniquePtr<AudioBusPrivate::FResampledPatchOutput> ResampledPatchOutput;
 		int32 AudioMixerOutputFrames = INDEX_NONE;
+		float AudioMixerSampleRate = -1.f;
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 		uint64 InstanceID = 0;
 		uint32 AudioBusId = 0;
