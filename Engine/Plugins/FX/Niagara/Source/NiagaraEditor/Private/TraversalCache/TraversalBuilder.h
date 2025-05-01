@@ -137,6 +137,8 @@ public:
 public:
 	void Initialize();
 
+	virtual ~FTraversalBuilder();
+
 	static TSharedRef<const FTraversal> BuildTraversal(const UNiagaraNodeOutput& OutputNode, FTraversalBuilderDebugData* DebugData = nullptr);
 
 	static NIAGARAEDITOR_API void ResolveFunctionCallStackNames(const UEdGraph& TopLevelGraph, const TArray<FGuid>& FunctionCallStack, TArray<FString>& OutFunctionCallNames);

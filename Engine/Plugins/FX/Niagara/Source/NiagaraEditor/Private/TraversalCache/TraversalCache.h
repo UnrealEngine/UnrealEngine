@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "Misc/Guid.h"
 #include "NiagaraCommon.h"
 #include "NiagaraTypes.h"
@@ -28,10 +29,12 @@ enum class EStackFunctionReadFilterFlags : uint8
 	EnabledOnly = 2
 };
 
-class FTraversalCache : public TSharedFromThis<FTraversalCache>
+class FTraversalCache : public TSharedFromThis<FTraversalCache>, public FEditorUndoClient
 {
 public:
 	void Initialize();
+
+	virtual ~FTraversalCache();
 
 	static TSharedPtr<const FTraversal> GetScriptAssetTraversal(const FSoftObjectPath& ScriptSoftObjectPath, const FGuid& ScriptVersion, FTraversalBuilderDebugData* BuilderDebugData = nullptr);
 
@@ -66,6 +69,10 @@ public:
 		FTraversalDebugData* TraversalDebugData = nullptr);
 
 	NIAGARAEDITOR_API static void InvalidateCache();
+
+	//~ FEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
 
 private:
 	void OnScriptApplied(UNiagaraScript* InScript, FGuid InVersionGuid);
@@ -180,13 +187,15 @@ private:
 
 	struct FScriptTraversalCacheValue
 	{
-		FScriptTraversalCacheValue(FGuid InGraphChangeId, TSharedRef<const FTraversal> InScriptTraversal)
+		FScriptTraversalCacheValue(FGuid InGraphChangeId, const uint32& InTraversalCachedDataSerialNumber, TSharedRef<const FTraversal> InScriptTraversal)
 			: GraphChangeId(InGraphChangeId)
+			, TraversalCachedDataSerialNumber(InTraversalCachedDataSerialNumber)
 			, ScriptTraversal(InScriptTraversal)
 		{
 		}
 
 		FGuid GraphChangeId;
+		uint32 TraversalCachedDataSerialNumber;
 		TSharedRef<const FTraversal> ScriptTraversal;
 	};
 
@@ -212,6 +221,11 @@ private:
 
 	static FTraversalCache* Instance;
 	bool bInitialized = false;
+
+	/** A serial number to track potential dependent graph changes.  We already discard cached traversals when the graph change id updates,
+		but the data collected by the visitors can depend on external references which aren't captured by the graphs change id.  When this
+		number is updated it signals the traversals to discard any data collected by visitors so that it can be recomputed when requested. */
+	uint32 TraversalCachedDataSerialNumber = 0;
 
 	mutable TMap<FScriptTraversalCacheKey, FScriptTraversalCacheValue> CachedTraversals;
 	mutable TMap<FScriptTraversalCacheKey, FParsedRapidIterationParameterData> CachedParsedRapidIterationParameterData;

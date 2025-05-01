@@ -4148,6 +4148,7 @@ void FNiagaraStackGraphUtilities::SynchronizeReferencingMapPinsWithFunctionCall(
 
 	TSharedPtr<TMap<FGuid, FNiagaraVariable>> AssetVariableIdToVariableMap;
 	const UEdGraphSchema_Niagara* NiagaraSchema = GetDefault<UEdGraphSchema_Niagara>();
+	TSet<UNiagaraGraph*> ModifiedGraphs;
 	
 	// Update the override parameter map set nodes which are used to set the function inputs.
 	TArray<UEdGraphPin*> OverridePins;
@@ -4160,6 +4161,7 @@ void FNiagaraStackGraphUtilities::SynchronizeReferencingMapPinsWithFunctionCall(
 	{
 		// this contains the current up to date metadata of the asset graph this function call points to
 		AssetVariableIdToVariableMap = GetVariableIdToVariableMap(InFunctionCallNode);
+		bool bModifiedGraph = false;
 		for (UEdGraphPin* OverridePin : OverridePins)
 		{
 			FNiagaraVariable CurrentPinOverrideVariable = NiagaraSchema->PinToNiagaraVariable(OverridePin);
@@ -4177,18 +4179,22 @@ void FNiagaraStackGraphUtilities::SynchronizeReferencingMapPinsWithFunctionCall(
 					{
 						FNiagaraVariable UnaliasedCurrentPinOverrideVariable = FNiagaraUtilities::ResolveAliases(CurrentPinOverrideVariable, FNiagaraAliasContext().ChangeModuleNameToModule(AliasedOverridePinHandle.GetName().ToString()));
 						FNiagaraParameterHandle UnaliasedCurrentPinOverrideVariableHandle = FNiagaraParameterHandle(UnaliasedCurrentPinOverrideVariable.GetName());
-						
+
 						// update the override pin if the parameter has changed
 						if (UnaliasedCurrentPinOverrideVariableHandle.GetName() != CurrentAssetParameterHandle.GetName())
 						{
 							FNiagaraVariable UpdatedAliasedOverride = FNiagaraUtilities::ResolveAliases(*CurrentAssetParameter, FNiagaraAliasContext().ChangeModuleToModuleName(InFunctionCallNode.GetFunctionName()));
 							FNiagaraParameterHandle UpdatedOverrideHandle = FNiagaraParameterHandle(UpdatedAliasedOverride.GetName());
+							OverridePin->Modify();
 							OverridePin->PinName = UpdatedOverrideHandle.GetParameterHandleString();
+							InFunctionCallNode.Modify();
 							InFunctionCallNode.UpdateInputNameBinding(BoundGuid, UpdatedOverrideHandle.GetParameterHandleString());
+							bModifiedGraph = true;
 						}
 						if (CurrentPinOverrideVariable.GetType() != CurrentAssetParameter->GetType())
 						{
 							FEdGraphPinType NewPinType = NiagaraSchema->TypeDefinitionToPinType(CurrentAssetParameter->GetType());
+							OverridePin->Modify();
 							OverridePin->PinType = NewPinType;
 							if (OverridePin->LinkedTo.Num() == 1 &&
 								OverridePin->LinkedTo[0]->GetOwningNode() != nullptr &&
@@ -4196,18 +4202,24 @@ void FNiagaraStackGraphUtilities::SynchronizeReferencingMapPinsWithFunctionCall(
 							{
 								// Custom hlsl nodes in the stack are expression dynamic inputs and their output pin type must match their connected input
 								// so update that here.
+								OverridePin->LinkedTo[0]->Modify();
 								OverridePin->LinkedTo[0]->PinType = NewPinType;
 							}
+							bModifiedGraph = true;
 						}
 						break;
 					}
 				}
 			}
 		}
+		if (bModifiedGraph)
+		{
+			ModifiedGraphs.Add(InFunctionCallNode.GetNiagaraGraph());
+		}
 	}
 
 	// Update linked module outputs or module attributes referenced by downstream parameter map gets.
-	auto SynchronizeForStackLinkedModuleParameterPins = [&NiagaraSchema, &InFunctionCallNode, &AssetVariableIdToVariableMap](const TArray<UEdGraphPin*>& StackLinkedModuleParameterPins)
+	auto SynchronizeForStackLinkedModuleParameterPins = [&NiagaraSchema, &InFunctionCallNode, &AssetVariableIdToVariableMap, &ModifiedGraphs](const TArray<UEdGraphPin*>& StackLinkedModuleParameterPins)
 	{
 		if (AssetVariableIdToVariableMap.IsValid() == false)
 		{
@@ -4220,6 +4232,7 @@ void FNiagaraStackGraphUtilities::SynchronizeReferencingMapPinsWithFunctionCall(
 			UNiagaraNodeFunctionCall* TargetFunctionCallNode = GetTargetFunctionCallForStackLinkedModuleParameterPin(*StackLinkedModuleParameterPin);
 			if (TargetFunctionCallNode != nullptr)
 			{
+				bool bModifiedGraph = false;
 				TArray<FGuid> BoundGuids = TargetFunctionCallNode->GetBoundPinGuidsByName(LinkedModuleParameterHandle.GetParameterHandleString());
 				for (const FGuid& BoundGuid : BoundGuids)
 				{
@@ -4232,16 +4245,25 @@ void FNiagaraStackGraphUtilities::SynchronizeReferencingMapPinsWithFunctionCall(
 						{
 							if (LinkedModuleParameterHandle.GetName() != BoundVariableHandle.GetName())
 							{
+								StackLinkedModuleParameterPin->Modify();
 								StackLinkedModuleParameterPin->PinName = BoundVariableResolvedName.GetName();
+								TargetFunctionCallNode->Modify();
 								TargetFunctionCallNode->UpdateInputNameBinding(BoundGuid, BoundVariableHandle.GetParameterHandleString());
+								bModifiedGraph = true;
 							}
 							if (LinkedModuleParameterVariable.GetType() != BoundVariable->GetType())
 							{
+								StackLinkedModuleParameterPin->Modify();
 								StackLinkedModuleParameterPin->PinType = NiagaraSchema->TypeDefinitionToPinType(BoundVariable->GetType());
+								bModifiedGraph = true;
 							}
 							break;
 						}
 					}
+				}
+				if (bModifiedGraph)
+				{
+					ModifiedGraphs.Add(TargetFunctionCallNode->GetNiagaraGraph());
 				}
 			}
 		}
@@ -4259,6 +4281,11 @@ void FNiagaraStackGraphUtilities::SynchronizeReferencingMapPinsWithFunctionCall(
 	if (StackLinkedAttributePins.Num() > 0)
 	{
 		SynchronizeForStackLinkedModuleParameterPins(StackLinkedAttributePins);
+	}
+
+	for (UNiagaraGraph* ModifiedGraph : ModifiedGraphs)
+	{
+		ModifiedGraph->MarkGraphRequiresSynchronization(__FUNCTION__);
 	}
 }
 

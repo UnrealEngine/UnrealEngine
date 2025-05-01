@@ -305,7 +305,7 @@ public:
 
 	void PreloadSelectablePluginAssetsByClass(UClass* InClass);
 
-	void ScriptApplied(UNiagaraScript* Script, FGuid VersionGuid = FGuid()) const;
+	NIAGARAEDITOR_API void ScriptApplied(UNiagaraScript* Script, FGuid VersionGuid = FGuid()) const;
 	
 	/** Callback whenever a script is applied/updated in the editor. */
 	FOnScriptApplied& OnScriptApplied();

@@ -28,7 +28,18 @@ void FTraversalCache::Initialize()
 		checkf(Instance == nullptr, TEXT("FTraversalCache initialized more than once."));
 		Instance = this;
 		FNiagaraEditorModule::Get().OnScriptApplied().AddSP(this, &FTraversalCache::OnScriptApplied);
+		GEditor->RegisterForUndo(this);
 		bInitialized = true;
+	}
+}
+
+FTraversalCache::~FTraversalCache()
+{
+	Instance = nullptr;
+	bInitialized = false;
+	if (GEditor != nullptr)
+	{
+		GEditor->UnregisterForUndo(this);
 	}
 }
 
@@ -116,6 +127,22 @@ void FTraversalCache::InvalidateCache()
 	GetInstance().InvalidateCacheInternal();
 }
 
+void FTraversalCache::PostUndo(bool bSuccess)
+{
+	// When undo/redo happens we we don't know exactly what's changed so we update this serial number so that traversals
+	// can invalidate any cached data that relies on external dependencies.  The traversals themselves are only invalidated
+	// when their graph change id is updated.
+	TraversalCachedDataSerialNumber++;
+}
+
+void FTraversalCache::PostRedo(bool bSuccess)
+{
+	// When undo/redo happens we we don't know exactly what's changed so we update this serial number so that traversals
+	// can invalidate any cached data that relies on external dependencies.  The traversals themselves are only invalidated
+	// when their graph change id is updated.
+	TraversalCachedDataSerialNumber++;
+}
+
 FTraversalCache& FTraversalCache::GetInstance()
 {
 	checkf(Instance != nullptr, TEXT("FTraversalCache was not initialized."));
@@ -140,53 +167,10 @@ const UNiagaraScript* FTraversalCache::GetScriptFromPath(const FSoftObjectPath& 
 
 void FTraversalCache::OnScriptApplied(UNiagaraScript* InScript, FGuid InVersionGuid)
 {
-	TMap<FScriptTraversalCacheKey, TArray<FScriptTraversalCacheKey>> CacheKeyToReferencerCacheKeys;
-	for (const TPair<FScriptTraversalCacheKey, FScriptTraversalCacheValue>& CachedTraversal : CachedTraversals)
+	FScriptTraversalCacheKey ScriptCacheKey = FScriptTraversalCacheKey::FromScriptAsset(FObjectKey(InScript), InVersionGuid);
+	if (CachedTraversals.Contains(ScriptCacheKey))
 	{
-		for (const FScriptReference& ExternalReference : CachedTraversal.Value.ScriptTraversal->GetExternalReferences())
-		{
-			const UNiagaraScript* Script = GetScriptFromPath(ExternalReference.Path);
-			if (Script == nullptr)
-			{
-				continue;
-			}
-
-			FScriptTraversalCacheKey ExternalReferenceKey = FScriptTraversalCacheKey::FromScriptAsset(FObjectKey(Script), ExternalReference.Version);
-			TArray<FScriptTraversalCacheKey>& ReferencerCacheKeys = CacheKeyToReferencerCacheKeys.FindOrAdd(ExternalReferenceKey);
-			ReferencerCacheKeys.Add(CachedTraversal.Key);
-		}
-	}
-
-	TArray<FScriptTraversalCacheKey> CacheKeysToCheck = { FScriptTraversalCacheKey::FromScriptAsset(FObjectKey(InScript), InVersionGuid) };
-	int32 CacheKeysToCheckIndex = 0;
-
-	TSet<FScriptTraversalCacheKey> CacheKeysToRemove;
-	TSet<FScriptTraversalCacheKey> SeenDependents;
-	while (CacheKeysToCheckIndex < CacheKeysToCheck.Num())
-	{
-		const FScriptTraversalCacheKey& CurrentCacheKey = CacheKeysToCheck[CacheKeysToCheckIndex];
-		CacheKeysToCheckIndex++;
-
-		const TArray<FScriptTraversalCacheKey>* ReferencerCacheKeys = CacheKeyToReferencerCacheKeys.Find(CurrentCacheKey);
-		if (ReferencerCacheKeys == nullptr || ReferencerCacheKeys->Num() == 0)
-		{
-			continue;
-		}
-
-		for (const FScriptTraversalCacheKey& ReferencerCacheKey : *ReferencerCacheKeys)
-		{
-			bool bAlreadyAdded = false;
-			CacheKeysToRemove.Add(ReferencerCacheKey, &bAlreadyAdded);
-			if (bAlreadyAdded == false)
-			{
-				CacheKeysToCheck.Add(ReferencerCacheKey);
-			}
-		}
-	}
-
-	for (const FScriptTraversalCacheKey& CacheKeyToRemove : CacheKeysToRemove)
-	{
-		CachedTraversals.Remove(CacheKeyToRemove);
+		TraversalCachedDataSerialNumber++;
 	}
 }
 
@@ -210,6 +194,14 @@ TSharedPtr<const FTraversal> FTraversalCache::GetScriptAssetTraversalInternal(co
 	FScriptTraversalCacheValue* CachedValue = CachedTraversals.Find(CacheKey);
 	if (CachedValue != nullptr && CachedValue->GraphChangeId == ChangeId)
 	{
+		if (CachedValue->TraversalCachedDataSerialNumber != TraversalCachedDataSerialNumber)
+		{
+			// If the change id still matches, but the traversal cached data serial number has changed, it's possible that a dependent script
+			// has changed, so we need to invalidate any traversal data collected with this traversal before updating to the new
+			// serial number.
+			CachedValue->ScriptTraversal->ResetCachedData();
+			CachedValue->TraversalCachedDataSerialNumber = TraversalCachedDataSerialNumber;
+		}
 		return CachedValue->ScriptTraversal;
 	}
 
@@ -220,11 +212,10 @@ TSharedPtr<const FTraversal> FTraversalCache::GetScriptAssetTraversalInternal(co
 		return TSharedPtr<const FTraversal>();
 	}
 
-
 	TSharedRef<const FTraversal> Traversal = FTraversalBuilder::BuildTraversal(*OutputNode, BuilderDebugData);
 	if (BuilderDebugData == nullptr || BuilderDebugData->HasData() == false)
 	{
-		CachedTraversals.Add(CacheKey, FScriptTraversalCacheValue(ChangeId, Traversal));
+		CachedTraversals.Add(CacheKey, FScriptTraversalCacheValue(ChangeId, TraversalCachedDataSerialNumber, Traversal));
 	}
 	return Traversal;
 }
@@ -239,6 +230,14 @@ TSharedPtr<const FTraversal> FTraversalCache::GetTopLevelScriptTraversalInternal
 	FScriptTraversalCacheValue* CachedValue = CachedTraversals.Find(CacheKey);
 	if (CachedValue != nullptr && CachedValue->GraphChangeId == ChangeId)
 	{
+		if (CachedValue->TraversalCachedDataSerialNumber != TraversalCachedDataSerialNumber)
+		{
+			// If the change id still matches, but the traversal cached data serial number has changed, it's possible that a dependent script
+			// has changed, so we need to invalidate any traversal data collected with this traversal before updating to the new
+			// serial number.
+			CachedValue->ScriptTraversal->ResetCachedData();
+			CachedValue->TraversalCachedDataSerialNumber = TraversalCachedDataSerialNumber;
+		}
 		return CachedValue->ScriptTraversal;
 	}
 
@@ -253,7 +252,7 @@ TSharedPtr<const FTraversal> FTraversalCache::GetTopLevelScriptTraversalInternal
 	{
 		// We only cache the results when either no debug data was supplied, or when the debug data was empty.  When
 		// the debug data HasData returns true, errors were encountered while building.
-		CachedTraversals.Add(CacheKey, FScriptTraversalCacheValue(ChangeId, Traversal));
+		CachedTraversals.Add(CacheKey, FScriptTraversalCacheValue(ChangeId, TraversalCachedDataSerialNumber, Traversal));
 	}
 	return Traversal;
 }
@@ -273,9 +272,18 @@ TSharedPtr<const FTraversal> FTraversalCache::GetTopLevelScriptTraversalInternal
 	}
 
 	FScriptTraversalCacheKey CacheKey = FScriptTraversalCacheKey::FromTopLevelScript(FObjectKey(OwningGraph), OutputNode->GetUsage(), OutputNode->GetUsageId());
+
 	FScriptTraversalCacheValue* CachedValue = CachedTraversals.Find(CacheKey);
 	if (CachedValue != nullptr && CachedValue->GraphChangeId == OwningGraph->GetChangeID())
 	{
+		if (CachedValue->TraversalCachedDataSerialNumber != TraversalCachedDataSerialNumber)
+		{
+			// If the change id still matches, but the traversal cached data serial number has changed, it's possible that a dependent script
+			// has changed, so we need to invalidate any traversal data collected with this traversal before updating to the new
+			// serial number.
+			CachedValue->ScriptTraversal->ResetCachedData();
+			CachedValue->TraversalCachedDataSerialNumber = TraversalCachedDataSerialNumber;
+		}
 		return CachedValue->ScriptTraversal;
 	}
 
@@ -284,7 +292,7 @@ TSharedPtr<const FTraversal> FTraversalCache::GetTopLevelScriptTraversalInternal
 	{
 		// We only cache the results when either no debug data was supplied, or when the debug data was empty.  When
 		// the debug data HasData returns true, errors were encountered while building.
-		CachedTraversals.Add(CacheKey, FScriptTraversalCacheValue(OwningGraph->GetChangeID(), Traversal));
+		CachedTraversals.Add(CacheKey, FScriptTraversalCacheValue(OwningGraph->GetChangeID(), TraversalCachedDataSerialNumber, Traversal));
 	}
 	return Traversal;
 }

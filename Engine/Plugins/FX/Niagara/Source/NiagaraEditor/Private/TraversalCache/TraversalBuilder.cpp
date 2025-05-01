@@ -601,6 +601,12 @@ void FTraversalBuilder::Initialize()
 	}
 }
 
+FTraversalBuilder::~FTraversalBuilder()
+{
+	Instance = nullptr;
+	bInitialized = false;
+}
+
 TSharedRef<const FTraversal> FTraversalBuilder::BuildTraversal(
 	const UNiagaraNodeOutput& OutputNode, FTraversalBuilderDebugData* DebugData)
 {

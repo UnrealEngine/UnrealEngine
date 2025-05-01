@@ -1753,6 +1753,9 @@ void FNiagaraEditorModule::ShutdownModule()
 	GraphDataCache.Reset();
 
 	FAssetCompilingManager::Get().UnregisterManager(&FNiagaraSystemCompilingManager::Get());
+
+	TraversalCache.Reset();
+	TraversalBuilder.Reset();
 }
 
 void FNiagaraEditorModule::OnPostEngineInit()
