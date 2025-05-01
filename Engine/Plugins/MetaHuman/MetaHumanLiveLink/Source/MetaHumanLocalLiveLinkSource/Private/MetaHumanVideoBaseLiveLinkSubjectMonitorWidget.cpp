@@ -23,7 +23,10 @@ SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::~SMetaHumanVideoBaseLiveLinkSub
 	if (EditorTimerHandle.IsValid())
 	{
 #if WITH_EDITOR
-		GEditor->GetTimerManager()->ClearTimer(EditorTimerHandle);
+		if (GEditor)
+		{
+			GEditor->GetTimerManager()->ClearTimer(EditorTimerHandle);
+		}
 #endif
 	}
 }
