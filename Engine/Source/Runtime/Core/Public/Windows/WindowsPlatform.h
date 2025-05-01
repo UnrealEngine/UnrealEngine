@@ -136,6 +136,7 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 // for example, which can appear as if the did not fire, leaving a programmer
 // unknowingly debugging an undefined process.
 #define PLATFORM_BREAK() (__nop(), __debugbreak())
+#define PLATFORM_BREAK_IS_EXPRESSION 1
 
 // Intrinsics for 128-bit atomics on Windows platform requires Windows 8 or higher (WINVER>=0x0602)
 // http://msdn.microsoft.com/en-us/library/windows/desktop/hh972640.aspx

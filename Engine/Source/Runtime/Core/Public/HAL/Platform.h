@@ -638,6 +638,9 @@
 	#define PLATFORM_FORCE_UE_LOCK_USAGE 0
 #endif
 
+#ifndef PLATFORM_BREAK_IS_EXPRESSION
+	#define PLATFORM_BREAK_IS_EXPRESSION 0
+#endif
 
 // deprecated, do not use
 #define PLATFORM_HAS_THREADSAFE_RHIGetRenderQueryResult	#
