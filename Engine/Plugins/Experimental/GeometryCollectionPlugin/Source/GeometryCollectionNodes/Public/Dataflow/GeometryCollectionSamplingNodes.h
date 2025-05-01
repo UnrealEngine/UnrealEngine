@@ -18,6 +18,42 @@ class UDynamicMesh;
 
 /**
  *
+ * Filter a point set to only the points inside or outside of a given mesh
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FFilterPointSetWithMeshDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FFilterPointSetWithMeshDataflowNode, "FilterPointsWithMesh", "PointSampling", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "SamplePoints")
+
+private:
+	/** Mesh to use to filter point set */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDynamicMesh> TargetMesh;
+
+	/** Whether to keep the points inside or (if false) outside the mesh. */
+	UPROPERTY(EditAnywhere, Category=Options, meta = (DataflowInput))
+	bool bKeepInside = true;
+
+	/** The winding number threshold to use for determining whether a point is inside or outside of the mesh */
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	float WindingThreshold = .5f;
+
+	/** Points to filter */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput))
+	TArray<FVector> SamplePoints;
+
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FFilterPointSetWithMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ *
  * Uniform Sampling on a DynamicMesh
  *
  */
