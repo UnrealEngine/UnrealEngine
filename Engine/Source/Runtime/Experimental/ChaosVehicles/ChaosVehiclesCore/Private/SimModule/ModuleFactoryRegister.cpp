@@ -5,6 +5,13 @@
 
 namespace Chaos
 {
+
+	FModuleFactoryRegister& FModuleFactoryRegister::Get()
+	{
+		static FModuleFactoryRegister Instance;
+		return Instance;
+	}
+
 	void FModuleFactoryRegister::RegisterFactory(const FName TypeName, TWeakPtr<IFactoryModule> InFactory)
 	{
 		RegisterFactory(GetModuleHash(TypeName), InFactory);
