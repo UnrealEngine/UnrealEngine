@@ -1,0 +1,221 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TedsRowSortNode.h"
+
+#include "Algo/BinarySearch.h"
+#include "Algo/Sort.h"
+#include "Async/ParallelFor.h"
+#include "Misc/ScopeLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Sorting/SortTasks.h"
+
+namespace UE::Editor::DataStorage::QueryStack
+{
+	namespace Private
+	{
+		struct FSortContext
+		{
+			static constexpr int32 PrefixBatchSize = 2500;
+			static constexpr int32 SortBatchSize = 2500;
+
+			TArray<Sorting::FPrefix> PrefixArray;
+			TArray<Sorting::FPrefix> PrefixShadowArray;
+			TArray<RowHandle> RowHandleArray;
+			Sorting::FSortTasks Tasks;
+		};
+	} // namespace Private
+
+	FRowSortNode::FRowSortNode(ICoreProvider& InStorage, TSharedPtr<IRowNode> InParent, 
+		FTimespan InMaxFrameDuration)
+		: Parent(MoveTemp(InParent))
+		, MaxFrameDuration(InMaxFrameDuration)
+		, Storage(InStorage)
+	{
+		FRowHandleArray* ParentRows = Parent->GetMutableRows();
+		checkf(ParentRows != nullptr,
+			TEXT("FRowHandleSortNode requires a parent node that provides write access to its row handle array."));
+	}
+
+	FRowSortNode::FRowSortNode(ICoreProvider& InStorage, TSharedPtr<IRowNode> InParent, 
+		TSharedPtr<const FColumnSorterInterface> InColumnSorter, FTimespan InMaxFrameDuration)
+		: ColumnSorter(MoveTemp(InColumnSorter))
+		, Parent(MoveTemp(InParent))
+		, MaxFrameDuration(InMaxFrameDuration)
+		, Storage(InStorage)
+	{
+		FRowHandleArray* ParentRows = Parent->GetMutableRows();
+		checkf(ParentRows != nullptr, 
+			TEXT("FRowHandleSortNode requires a parent node that provides write access to its row handle array."));
+	}
+
+	void FRowSortNode::SetColumnSorter(TSharedPtr<const FColumnSorterInterface> InColumnSorter)
+	{
+		ColumnSorter = MoveTemp(InColumnSorter);
+
+		// Restart sort on next update.
+		LastUpdatedRevision = TNumericLimits<RevisionId>::Max();
+	}
+
+	bool FRowSortNode::IsSorting() const
+	{
+		return SortContext.IsValid();
+	}
+
+	INode::RevisionId FRowSortNode::GetRevision() const
+	{
+		return Revision;
+	}
+
+	void FRowSortNode::Update()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE("[TEDS Sorting] Sort node update");
+
+		uint64 StartTime = FPlatformTime::Cycles64();
+
+		Parent->Update();
+		if (Parent->GetRevision() != LastUpdatedRevision)
+		{
+			LastUpdatedRevision = Parent->GetRevision();
+
+			if (ColumnSorter)
+			{
+				// If there's already a sort in progress, this will effectively cancel it, clean it up and start a new one.
+				SortContext = MakePimpl<Private::FSortContext>();
+
+				switch (ColumnSorter->GetSortType())
+				{
+				case FColumnSorterInterface::ESortType::FixedSize64:
+					SetupFixedSize64();
+					break;
+				case FColumnSorterInterface::ESortType::FixedSizeOnly:
+					SetupFixedSizeOnly();
+					break;
+				case FColumnSorterInterface::ESortType::ComparativeSort:
+					SetupComparativeSort();
+					break;
+				case FColumnSorterInterface::ESortType::HybridSort:
+					SetupHybridSort();
+					break;
+				default:
+					checkf(false, TEXT("Unsupported sort type: %i"), static_cast<int32>(ColumnSorter->GetSortType()));
+					break;
+				}
+			}
+			else
+			{
+				Revision++;
+			}
+		}
+
+		if (SortContext)
+		{
+			if (SortContext->Tasks.HasRemainingTasks())
+			{
+				SortContext->Tasks.Update(MaxFrameDuration);
+			}
+
+			// Check remaining tasks again as the update above could have added new tasks.
+			if (!SortContext->Tasks.HasRemainingTasks())
+			{
+				// No work left delete the sort context and stop further processing.
+				Revision++;
+				SortContext.Reset();
+			}
+		}
+	}
+
+	void FRowSortNode::SetupFixedSize64()
+	{
+		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
+		{
+			FRowHandleArrayView Rows = Parent->GetRows();
+			TArrayView<RowHandle> RowView = MutableRows->GetMutableRows(MutableRows->IsUnique()
+				? FRowHandleArray::EFlags::IsUnique
+				: FRowHandleArray::EFlags::None);
+			SortContext->PrefixArray.AddUninitialized(Rows.Num());
+			SortContext->Tasks.CollectPrefixes(SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
+			SortContext->Tasks.AddBarrier();
+
+			SortContext->Tasks.RadixSortPrefixes(SortContext->PrefixArray);
+			SortContext->Tasks.AddBarrier();
+
+			SortContext->Tasks.CopyPrefixesToRowHandleArray(RowView, SortContext->PrefixArray);
+		}
+		else
+		{
+			checkf(false, TEXT("A 64-bit fixed size sort was attempted on a parent node that can't provide mutable rows."));
+		}
+	}
+
+	void FRowSortNode::SetupFixedSizeOnly()
+	{
+		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
+		{
+			FRowHandleArrayView Rows = Parent->GetRows();
+			SortContext->PrefixArray.AddUninitialized(Rows.Num());
+			SortContext->Tasks.CollectPrefixes(
+				SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
+			SortContext->Tasks.AddBarrier();
+
+			SortContext->PrefixShadowArray.AddUninitialized(Rows.Num());
+			FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+			SortContext->Tasks.BucketizeRange(MutableRows->GetMutableRows(Flags), SortContext->PrefixArray,
+				SortContext->PrefixShadowArray, ColumnSorter, Storage, Private::FSortContext::PrefixBatchSize,
+				0 /* Never fall down to a comparative sort. The assumption is that this is called when all prefixes are the same limited size, though this is not mandatory. */);
+		}
+		else
+		{
+			checkf(false, TEXT("A fixed size sort was attempted on a parent node that can't provide mutable rows."));
+		}
+	}
+
+	void FRowSortNode::SetupComparativeSort()
+	{
+		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
+		{
+			FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+			SortContext->Tasks.ComparativeSortRowHandleRanges(MutableRows->GetMutableRows(Flags), Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
+			SortContext->Tasks.AddBarrier();
+
+			SortContext->RowHandleArray.AddUninitialized(MutableRows->Num() / 2); // Used only for the right portion of the merge for temporary storage.
+			SortContext->Tasks.MergeSortedAdjacentRanges(
+				MutableRows->GetMutableRows(Flags), SortContext->RowHandleArray, Storage, ColumnSorter, Private::FSortContext::SortBatchSize);
+		}
+		else
+		{
+			checkf(false, TEXT("A 64-bit fixed size sort was attempted on a parent node that can't provide mutable rows."));
+		}
+	}
+
+	void FRowSortNode::SetupHybridSort()
+	{
+		if (FRowHandleArray* MutableRows = Parent->GetMutableRows())
+		{
+			FRowHandleArrayView Rows = Parent->GetRows();
+			SortContext->PrefixArray.AddUninitialized(Rows.Num());
+			SortContext->Tasks.CollectPrefixes(
+				SortContext->PrefixArray, Rows, Storage, ColumnSorter, Private::FSortContext::PrefixBatchSize);
+			SortContext->Tasks.AddBarrier();
+
+			SortContext->PrefixShadowArray.AddUninitialized(Rows.Num());
+			FRowHandleArray::EFlags Flags = MutableRows->IsUnique() ? FRowHandleArray::EFlags::IsUnique : FRowHandleArray::EFlags::None;
+			SortContext->Tasks.BucketizeRange(MutableRows->GetMutableRows(Flags), SortContext->PrefixArray, 
+				SortContext->PrefixShadowArray, ColumnSorter, Storage, Private::FSortContext::PrefixBatchSize, 
+				Private::FSortContext::SortBatchSize);
+		}
+		else
+		{
+			checkf(false, TEXT("A hybrid sort was attempted on a parent node that can't provide mutable rows."));
+		}
+	}
+
+	FRowHandleArrayView FRowSortNode::GetRows() const
+	{
+		return Parent->GetRows();
+	}
+
+	FRowHandleArray* FRowSortNode::GetMutableRows()
+	{
+		return Parent->GetMutableRows();
+	}
+} // namespace UE::Editor::DataStorage::QueryStack
