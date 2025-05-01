@@ -34,7 +34,7 @@ EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> Content
 		"/Script/AnimGraphRuntime",
 		"/Script/AnimationCore",
 		"/Script/AnimationData",
-		"/Script/AnimationModifiers"
+		"/Script/AnimationModifiers",
 		"/Script/BlueprintGraph",
 		"/Script/ChaosClothAssetEngine",
 		"/Script/ClothingSystemRuntimeNv",
