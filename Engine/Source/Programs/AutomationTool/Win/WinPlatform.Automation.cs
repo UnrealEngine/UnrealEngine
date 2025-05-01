@@ -203,17 +203,9 @@ public class Win64Platform : Platform
 
 		if (!string.IsNullOrWhiteSpace(Params.AppLocalDirectory))
 		{
-			bool bIsStagingX64   = (SC.StageTargets.Any(Target => Target.Receipt.Architectures.SingleArchitecture.bIsX64));
-			bool bIsStagingARM64 = (SC.StageTargets.Any(Target => !Target.Receipt.Architectures.SingleArchitecture.bIsX64));
-
-			if (bIsStagingX64)
+			foreach (UnrealArch Architecture in SC.StageTargets.Select( T => T.Receipt.Architectures.SingleArchitecture ).Distinct() )
 			{
-				StageAppLocalDependencies(Params, SC, "Win64", UnrealArch.X64);
-			}
-
-			if (bIsStagingARM64)
-			{
-				StageAppLocalDependencies(Params, SC, "Win64", UnrealArch.Arm64); // also used for Arm64ec
+				StageAppLocalDependencies(Params, SC, "Win64", Architecture);
 			}
 		}
 	}
@@ -468,7 +460,8 @@ public class Win64Platform : Platform
 		// x64 DLL dependencies are placed directly in StagedBinariesDir
 		bool bUseArchitectureSubdirectory = !Architecture.bIsX64;
 
-		StagedDirectoryReference StagedArchitectureBinariesDir = bUseArchitectureSubdirectory ? StagedDirectoryReference.Combine(StagedBinariesDir, Architecture.WindowsToolChain) : StagedBinariesDir;
+		string AssemblyName = Architecture.ToString().ToLower();
+		StagedDirectoryReference StagedArchitectureBinariesDir = bUseArchitectureSubdirectory ? StagedDirectoryReference.Combine(StagedBinariesDir, AssemblyName) : StagedBinariesDir;
 
 		// Check if there are any executables being staged in this directory. Usually we only need to stage runtime dependencies next to the executable, but we may be staging
 		// other engine executables too (eg. CEF)
@@ -495,11 +488,33 @@ public class Win64Platform : Platform
 		}
 
 		// try to update the staged SxS manifest
-		DirectoryReference ArchitectureDir = DirectoryReference.Combine( SC.StageDirectory, StagedBinariesDir.Name, Architecture.WindowsToolChain );
-		FileReference ManifestFile = FileReference.Combine(ArchitectureDir, Architecture + ".manifest");
+		string AssemblyName = Architecture.ToString().ToLower();
+		DirectoryReference ArchitectureDir = DirectoryReference.Combine( SC.StageDirectory, StagedBinariesDir.Name, AssemblyName );
+		FileReference ManifestFile = FileReference.Combine(ArchitectureDir, AssemblyName + ".manifest");
 		if (FileReference.Exists(ManifestFile))
 		{
-			WindowsExports.UpdateSxSManifest(ManifestFile);
+			try
+			{
+				XDocument XmlManifest = XDocument.Load(ManifestFile.FullName);
+				if (XmlManifest.Root != null && XmlManifest.Root.Name.LocalName == "assembly")
+				{
+					XNamespace XmlNs = XmlManifest.Root.Name.Namespace;
+
+					// remove all existing file elements & add the new ones (this ensures that stale items from the Binaries folder are not included)
+					XmlManifest.Root.Elements(XmlNs+"file").ToList().ForEach( X => X.Remove() );
+					foreach (FileReference DLLFile in DirectoryReference.EnumerateFiles(ArchitectureDir, "*.dll"))
+					{
+						string DLLName = DLLFile.MakeRelativeTo(ArchitectureDir);
+						XmlManifest.Root.Add( new XElement(XmlNs+"file", new XAttribute("name", DLLName ) ) );
+					}
+
+					XmlManifest.Save(ManifestFile.FullName);
+				}
+			}
+			catch(Exception e)
+			{
+				Logger.LogWarning("Could not update SxS manifest {name} : {msg}", ManifestFile.GetFileName(), e.Message);
+			}
 		}
 	}
 

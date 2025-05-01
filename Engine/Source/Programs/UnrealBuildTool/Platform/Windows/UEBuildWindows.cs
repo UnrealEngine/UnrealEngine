@@ -553,12 +553,6 @@ namespace UnrealBuildTool
 		public string? ManifestFile;
 
 		/// <summary>
-		/// Specifies the path to a manifest file that defines our SxS assembly on non-x64 architecture, allowing both x64 and arm64 to be staged together with separate runtime dependencies. 
-		/// Defaults to the manifest in Engine/Build/Windows/Resources/{architecture}/. Can be assigned to null if the SxS manifest is not required
-		/// </summary>
-		public string? SxSAssemblyManifestFile;
-
-		/// <summary>
 		/// Specifies the path to an .ico file to use as the appliction icon. Can be assigned to null and will default to Engine/Build/Windows/Resources/Default.ico for engine targets or Build/Windows/Application.ico for projects.
 		/// </summary>
 		public string? ApplicationIcon;
@@ -904,15 +898,6 @@ namespace UnrealBuildTool
 				Platform += "-arm64";
 			}
 			ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", Platform)).FullName;
-
-			if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.Architecture.bIsX64)
-			{
-				SxSAssemblyManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", "arm64", String.Format("DefaultSxS-{0}.manifest", Platform)).FullName;
-			}
-			else
-			{
-				SxSAssemblyManifestFile = null;
-			}
 		}
 	}
 
@@ -1015,8 +1000,6 @@ namespace UnrealBuildTool
 		public string? ModuleDefinitionFile => Inner.ModuleDefinitionFile;
 
 		public string? ManifestFile => Inner.ManifestFile;
-		
-		public string? SxSAssemblyManifestFile => Inner.SxSAssemblyManifestFile;
 		
 		public string? ApplicationIcon => Inner.ApplicationIcon;
 
