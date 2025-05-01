@@ -3,16 +3,25 @@
 #include "AudioMotorModelSlateIMWindow.h"
 
 #include "AudioMotorModelComponent.h"
+#include "AudioMotorModelDebuggerPropertyUI.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
 #include "IAudioMotorSim.h"
 #include "Styling/AppStyle.h"
 #include "SlateIM.h"
+#include "Styling/SlateTypes.h"
+
+#if WITH_METADATA
+#include "EditorCategoryUtils.h"
+#endif
 
 namespace AudioMotorModelDebugWidgetPrivate
 {
-	FVector2f WindowSize(700, 900);
+	
+	FVector2f WindowSize(850, 900);
+	FVector2f ViewportAlignment = FVector2f(0.0f, 0);
+	FAnchors ViewportAnchors = FAnchors(0.0f, 0);
 	
 	FString GenerateParamString(const FProperty& ParamProperty, void* ParamValuePtr)
 	{
@@ -43,12 +52,39 @@ namespace AudioMotorModelDebugWidgetPrivate
 
 		return Message;
 	}
+
+#if WITH_METADATA
+	bool IsPropertyHiddenByClassCategory(const FProperty& InProperty, const UClass& ContainerClass)
+	{
+		FString PropertyCategory = InProperty.GetMetaData(TEXT("Category"));
+		const UClass* ClassToCheck = &ContainerClass;
+
+		while (ClassToCheck)
+		{
+			TArray<FString> HiddenCategoryList;
+			FEditorCategoryUtils::GetClassHideCategories(ClassToCheck, HiddenCategoryList);
+			
+			for (FString& Category : HiddenCategoryList)
+			{
+				if (Category == PropertyCategory)
+				{
+					return true;
+				}
+			}
+
+			ClassToCheck = ClassToCheck->GetSuperClass();
+		}
+
+		return false;
+	}
+#endif
 }
 
 
 void FAudioMotorModelDebugWidget::Draw()
 {
 	UpdateDebugContexts();
+	PollRegisteredModels();
 	PollParameterGraphs();
 	
 	SlateIM::BeginBorder(FAppStyle::GetBrush("ToolPanel.GroupBorder"));
@@ -83,13 +119,14 @@ void FAudioMotorModelDebugWidget::DrawMotorModelSelection()
 					{
 						if(!IsValid(Model))
 						{
-							RegisteredMotorModels.RemoveAtSwap(i);
+							continue;
 						}
 				
 						SlateIM::BeginHorizontalStack();
 						{
 							bool CheckState = SelectedMotorModel == i;
 
+							SlateIM::VAlign(VAlign_Center);
 							SlateIM::CheckBox(TEXT(""), CheckState);
 					
 							if(CheckState && SelectedMotorModel != i)
@@ -99,7 +136,9 @@ void FAudioMotorModelDebugWidget::DrawMotorModelSelection()
 							}
 					
 							SlateIM::VAlign(VAlign_Center);
-							FString MotorModelOwnerName = Model->GetOwner() ? Model->GetOwner()->GetName() : FString("");
+
+							const bool bHasValidOwner = Model->GetOwner() && Model->GetOwner()->IsValidLowLevel();
+							const FString MotorModelOwnerName = bHasValidOwner ? Model->GetOwner()->GetName() : Model->GetName();
 							const bool bIsBeingDriven = Model->GetCachedInputData().bDriving && Model->GetRuntimeInfo().Rpm > 0.f;
 							SlateIM::Text(MotorModelOwnerName, bIsBeingDriven ? FColor::Green : FColor::Silver);
 						}
@@ -129,68 +168,164 @@ void FAudioMotorModelDebugWidget::DrawMotorModelSelection()
 	SlateIM::EndScrollBox();
 }
 
-void FAudioMotorModelDebugWidget::InstantiateMotorModelDetails(const UAudioMotorModelComponent* Model)
+void FAudioMotorModelDebugWidget::InstantiateMotorModelDetails(UAudioMotorModelComponent* Model)
 {
 	ensure(Model);
 	AudioMotorModelDebug::FDebugContext* MotorModelDebugContext = CreateMotorModelObjectDebugContext(Model);
+
+	if(!MotorModelDebugContext)
+	{
+		return;
+	}
+
+	if(MotorModelDebugContext)
+	{
+		MotorModelDebugContext->bDrawGraphs = true;
+	}
+	
 	SlateIM::BeginHorizontalStack();
 	{
 		DrawParameterSelection(*MotorModelDebugContext);
-		DrawMotorSimComponentList(Model);
+		CreateModelSimComponentsDebugContexts(Model);
+		DrawMotorSimComponentList();
 	}
 	SlateIM::EndHorizontalStack();
 	
 }
 
-void FAudioMotorModelDebugWidget::DrawMotorSimComponentList(const UAudioMotorModelComponent* Model)
+void FAudioMotorModelDebugWidget::DrawObjectPropertiesTree(const TObjectPtr<UObject>& InObject)
 {
-	if(!ensure(Model))
+	if(ensureMsgf(InObject, TEXT("Expected valid object, property tree will nopt be drawn")))
 	{
-		return;
+		return;	
 	}
 	
-	SlateIM::BeginScrollBox();
+	if (SlateIM::BeginTableRowChildren())
 	{
-		SlateIM::Text(TEXT("Motor Sim Components"), FColorList::Green);
-
-		for(const FMotorSimEntry& MotorSimComponent : Model->SimComponents)
+		for (TFieldIterator<FProperty> PropIt(InObject->GetClass()); PropIt; ++PropIt)
 		{
-			if(const UObject* MotorSimObj = MotorSimComponent.Sim.GetObject())
+			const FProperty* Property = *PropIt;
+
+			if(!Property)
 			{
-				SlateIM::BeginHorizontalStack();
+				continue;
+			}
+
+			const bool bIsEditableProperty = Property->HasAllPropertyFlags(CPF_Edit) && !Property->HasAnyPropertyFlags(CPF_EditConst);
+			const bool bUISupportedType = AudioMotorModelDebuggerPropertyUI::CanDrawProperty(*Property) || CastField<FArrayProperty>(Property);
+			bool bHiddenByMetadata = false;
+                                
+#if WITH_METADATA
+			bHiddenByMetadata = AudioMotorModelDebugWidgetPrivate::IsPropertyHiddenByClassCategory(*Property, *UAudioMotorSimComponent::StaticClass());								
+#endif
+								
+			if (bIsEditableProperty && bUISupportedType && !bHiddenByMetadata)
+			{
+				if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 				{
-					auto FindMotorSimDebugContext = [MotorSimObj](const AudioMotorModelDebug::FDebugContext& DebugContext)
-					{
-							return MotorSimObj == DebugContext.DebuggedObject;
-					};
+					bool bSupportedArrayType = AudioMotorModelDebuggerPropertyUI::CanDrawProperty(*ArrayProperty->Inner);
 
-					const AudioMotorModelDebug::FDebugContext* DebugContext = MotorSimDebugContexts.FindByPredicate(FindMotorSimDebugContext);
-
-					const bool bIsMotorSimDrawn = DebugContext != nullptr;
-					bool bCheckBox = bIsMotorSimDrawn;
-					SlateIM::CheckBox(TEXT(""), bCheckBox);
-					FString ComponentName = FString::Printf(TEXT("%s"), *MotorSimObj->GetName());
-					SlateIM::Text(ComponentName);
-					
-					if(bIsMotorSimDrawn != bCheckBox)
+					if(!bSupportedArrayType)
 					{
-						if(bIsMotorSimDrawn)
+						continue;
+					}
+										
+					if (SlateIM::NextTableCell())
+					{
+						SlateIM::Text(ArrayProperty->GetName());
+						if (SlateIM::BeginTableRowChildren())
 						{
-							const int32 DebugContextIndex = MotorSimDebugContexts.Find(*DebugContext);
-							MotorSimDebugContexts.RemoveAtSwap(DebugContextIndex);
+							constexpr bool bDisplayArrayName = false;
+							AudioMotorModelDebuggerPropertyUI::DrawArrayPropertyUI(*ArrayProperty, ArrayProperty->ContainerPtrToValuePtr<void>(InObject.Get()), bDisplayArrayName);
 						}
-						else 
-						{
-							CreateMotorModelObjectDebugContext(MotorSimObj);
-						}
+						SlateIM::EndTableRowChildren();
 					}
 				}
-				SlateIM::EndHorizontalStack();
+				else
+				{
+					if (SlateIM::NextTableCell())
+					{
+						AudioMotorModelDebuggerPropertyUI::DrawPropertyUI(*Property, InObject.Get());
+					}
+				}
 			}
 		}
 	}
-	SlateIM::EndScrollBox();
-	
+	SlateIM::EndTableRowChildren();
+}
+
+void FAudioMotorModelDebugWidget::DrawMotorSimComponentList()
+{
+	SlateIM::BeginVerticalStack();
+	{
+		SlateIM::Text(TEXT("Motor Sim Components"), FColorList::Green);
+		
+		SlateIM::BeginTable();
+		{
+			SlateIM::AddTableColumn(TEXT("Components"));
+			{
+				for(AudioMotorModelDebug::FDebugContext& DebugContext : MotorSimDebugContexts)
+				{
+					if(UAudioMotorSimComponent* DebuggedMotorSimComponent = Cast<UAudioMotorSimComponent>(DebugContext.DebuggedObject))
+					{
+						bool bIsMotorSimEnabled = DebuggedMotorSimComponent->bEnabled;
+
+						if (SlateIM::NextTableCell())
+						{
+							//Draws motor sim name and a checkboxes to enable/disable it and print its params
+							SlateIM::BeginHorizontalStack();
+							{
+								SlateIM::SetToolTip(TEXT("Is Enabled"));
+								SlateIM::CheckBox(TEXT(""), bIsMotorSimEnabled);
+
+								if(bIsMotorSimEnabled != DebuggedMotorSimComponent->bEnabled)
+								{
+									DebuggedMotorSimComponent->bEnabled = bIsMotorSimEnabled;
+								}
+								
+								if(!bIsMotorSimEnabled)
+								{
+									//disable widgets related to this component
+									SlateIM::BeginDisabledState();
+								}
+								
+								SlateIM::SetToolTip(TEXT("Graph local contexts"));
+								bool bDrawGraphCheckBox = DebugContext.bDrawGraphs;
+								SlateIM::CheckBox(TEXT(""), bDrawGraphCheckBox);
+
+								if(DebugContext.bDrawGraphs != bDrawGraphCheckBox)
+								{
+									if(DebugContext.bDrawGraphs)
+									{
+										DebugContext.bDrawGraphs = false;
+									}
+									else 
+									{
+										DebugContext.bDrawGraphs = true;;
+									}
+								}
+								
+								FString ComponentName = FString::Printf(TEXT("%s"), *DebuggedMotorSimComponent->GetName());
+								SlateIM::Text(ComponentName);
+
+							}
+							SlateIM::EndHorizontalStack();
+						}
+						
+						//Expandable tree showing properties
+						DrawObjectPropertiesTree(DebugContext.DebuggedObject);
+
+						if(!bIsMotorSimEnabled)
+						{
+							SlateIM::EndDisabledState();
+						}
+					}
+				}
+			}
+		}
+		SlateIM::EndTable();
+	}
+	SlateIM::EndVerticalStack();
 }
 
 void FAudioMotorModelDebugWidget::RegisterTrackedObject(const AudioMotorModelDebug::FDebugContext& InTrackedObject)
@@ -220,6 +355,7 @@ void FAudioMotorModelDebugWidget::GenerateParamSelector(const FProperty& ParamPr
 	
 	SlateIM::BeginHorizontalStack();
 	{
+		SlateIM::VAlign(VAlign_Center);
 		SlateIM::CheckBox(TEXT(""), CheckState);
 
 		if(CheckState != bIsParamDrawn)
@@ -238,7 +374,8 @@ void FAudioMotorModelDebugWidget::GenerateParamSelector(const FProperty& ParamPr
 		}
 
 		void* ValuePtr = ParamProperty.ContainerPtrToValuePtr<void>(PropertyContainer);
-		
+
+		SlateIM::VAlign(VAlign_Center);
 		SlateIM::Text(AudioMotorModelDebugWidgetPrivate::GenerateParamString(ParamProperty, ValuePtr));
 	}
 	SlateIM::EndHorizontalStack();		
@@ -278,6 +415,11 @@ void FAudioMotorModelDebugWidget::UpdateDebugContexts()
 			continue;
 		}
 
+		if(!MotorSimDebugContext.bDrawGraphs)
+		{
+			continue;
+		}
+		
 		if(const UAudioMotorModelComponent* AsMotorModelComponent = Cast<UAudioMotorModelComponent>(MotorSimDebugContext.DebuggedObject))
 		{
 			for(FInstancedStruct& DebugData : MotorSimDebugContext.DebugData)
@@ -311,48 +453,99 @@ void FAudioMotorModelDebugWidget::UpdateDebugContexts()
 	}
 }
 
+void FAudioMotorModelDebugWidget::PollRegisteredModels()
+{
+	for(auto It = RegisteredMotorModels.CreateIterator(); It; ++It)
+	{
+		TObjectPtr<UAudioMotorModelComponent> MotorModel = *It;
+		
+		if(!MotorModel || !MotorModel->IsValidLowLevel())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	if(RegisteredMotorModels.IsEmpty())
+	{
+		MotorSimDebugContexts.Empty();
+	}
+}
+
 void FAudioMotorModelDebugWidget::DrawParameterGraphs()
 {
 	SlateIM::BeginVerticalStack();
 	{
-		SlateIM::Text(TEXT("Parameter Graphs"), FColorList::Green);
-		SlateIM::Text(FString::Printf(TEXT("Scale: %f"), ParamGraphScale));
-		SlateIM::Slider(ParamGraphScale, 0, ParamGraphScaleMax, 1);
-		
-		SlateIM::Text(FString::Printf(TEXT("NumFrames: %0.f"), ParamGraphNumFrames));
-		SlateIM::Slider(ParamGraphNumFrames, 1, ParamGraphNumFramesMax, 1);
-	}
-	SlateIM::EndVerticalStack();
-
-	SlateIM::BeginHorizontalStack();
-	{
-		for(const FProperty* PropertyToGraph : PropertiesToGraph)
+		SlateIM::BeginVerticalStack();
 		{
-			if(!PropertyToGraph)
-			{
-				continue;
-			}
+			SlateIM::Text(TEXT("Parameter Graphs"), FColorList::Green);
 
-			SlateIM::BeginVerticalStack();
+			SlateIM::BeginHorizontalStack();
 			{
+				SlateIM::Text(TEXT("Num Graphs in Row "));
+				SlateIM::MinWidth(50.f);
+				if (SlateIM::EditableText(GraphRowSizeText))
+				{
+					LiveGraphRowSize = FMath::Clamp(FCString::Atoi(*GraphRowSizeText), 1, MaxGraphRowSize);
+				}
+			}
+			SlateIM::EndHorizontalStack();
+		
+			SlateIM::Text(FString::Printf(TEXT("Scale: %f"), ParamGraphScale));
+			SlateIM::Slider(ParamGraphScale, 0, ParamGraphScaleMax, 1);
+		
+			SlateIM::Text(FString::Printf(TEXT("NumFrames: %0.f"), ParamGraphNumFrames));
+			SlateIM::Slider(ParamGraphNumFrames, 1, ParamGraphNumFramesMax, 1);
+		}
+		SlateIM::EndVerticalStack();
+	
+		SlateIM::BeginVerticalStack();
+		{
+			int32 NumDrawnGraphs = 0;
+			for(const FProperty* PropertyToGraph : PropertiesToGraph)
+			{
+				if(!PropertyToGraph)
+				{
+					continue;
+				}
+			
 				for(AudioMotorModelDebug::FDebugContext& DebugContext : MotorSimDebugContexts)
 				{
+					if(!DebugContext.bDrawGraphs)
+					{
+						continue;
+					}
 		
 					for(TPair<FName, TSharedPtr<AudioMotorModelDebug::IParamGraph>>& PropertyGraphPair : DebugContext.ParamGraphs)
 					{
 						if(PropertyToGraph->GetName() == PropertyGraphPair.Key && PropertyGraphPair.Value)
 						{
+							if(NumDrawnGraphs % LiveGraphRowSize == 0)
+							{
+								SlateIM::BeginHorizontalStack();
+							}
+							
 							PropertyGraphPair.Value->Draw();
 							PropertyGraphPair.Value->SetScale(ParamGraphScale);
 							PropertyGraphPair.Value->SetNumFrames(ParamGraphNumFrames);
+							NumDrawnGraphs++;
+
+							if(NumDrawnGraphs % LiveGraphRowSize == 0)
+							{
+								SlateIM::EndHorizontalStack();
+							}
 						}
 					}
 				}
 			}
-			SlateIM::EndVerticalStack();
+
+			if(NumDrawnGraphs % LiveGraphRowSize != 0)
+			{
+				SlateIM::EndHorizontalStack();
+			}
 		}
+		SlateIM::EndVerticalStack();
 	}
-	SlateIM::EndHorizontalStack();
+	SlateIM::EndVerticalStack();
 
 }
 
@@ -486,7 +679,7 @@ void FAudioMotorModelDebugWidget::DrawParameterSelection(AudioMotorModelDebug::F
 	SlateIM::EndHorizontalStack();
 }
 
-AudioMotorModelDebug::FDebugContext* FAudioMotorModelDebugWidget::CreateMotorModelObjectDebugContext(const UObject* ObjectToTrack)
+AudioMotorModelDebug::FDebugContext* FAudioMotorModelDebugWidget::CreateMotorModelObjectDebugContext(UObject* ObjectToTrack)
 {
 	ensure(ObjectToTrack);
 
@@ -498,6 +691,22 @@ AudioMotorModelDebug::FDebugContext* FAudioMotorModelDebugWidget::CreateMotorMod
 	MotorSimDebugContexts[Index].DebugData.Add(FInstancedStruct::Make<FAudioMotorSimRuntimeContext>());
 
 	return &MotorSimDebugContexts[Index];
+}
+
+void FAudioMotorModelDebugWidget::CreateModelSimComponentsDebugContexts(const UAudioMotorModelComponent* Model)
+{
+	if(!ensure(Model))
+	{
+		return;
+	}
+
+	for(const FMotorSimEntry& MotorSimComponent : Model->SimComponents)
+	{
+		if(UObject* MotorSimObj = MotorSimComponent.Sim.GetObject())
+		{
+			CreateMotorModelObjectDebugContext(MotorSimObj);
+		}
+	}
 }
 
 FAudioMotorModelSlateIMWindow::FAudioMotorModelSlateIMWindow(const TCHAR* Command, const TCHAR* CommandHelp)
@@ -514,15 +723,14 @@ void FAudioMotorModelSlateIMWindow::DrawWindow(float DeltaTime)
 FAudioMotorModelSlateIMViewportWidget::FAudioMotorModelSlateIMViewportWidget(const TCHAR* Command, const TCHAR* CommandHelp)
 	: FSlateIMWidgetWithCommandBase(Command, CommandHelp)
 {                                                                                
-	Layout.Anchors = FAnchors(0.5f, 0);                                          
-	Layout.Alignment = FVector2f(0.2f, 0);                                       
-	Layout.Size = AudioMotorModelDebugWidgetPrivate::WindowSize;                                           
+	Layout.Anchors = AudioMotorModelDebugWidgetPrivate::ViewportAnchors;
+	Layout.Alignment = AudioMotorModelDebugWidgetPrivate::ViewportAlignment;
 }
 
 void FAudioMotorModelSlateIMViewportWidget::DrawWidget(float DeltaTime)
 {
 	if (GEngine && GEngine->GameViewport)
-	{
+	{		
 		if (SlateIM::BeginViewportRoot("AudioMotorModelSlateIMViewportWidget", GEngine->GameViewport, Layout))
 		{
 			DebugWidget.Draw();

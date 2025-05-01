@@ -17,14 +17,15 @@ namespace AudioMotorModelDebug
 	{
 		FDebugContext() = default;
 		
-		explicit FDebugContext(const TObjectPtr<const UObject>& InDebuggedObject)
+		explicit FDebugContext(const TObjectPtr<UObject>& InDebuggedObject)
 			: DebuggedObject(InDebuggedObject)
 		{}
 
-		FDebugContext(const TObjectPtr<const UObject>& InDebuggedObject, const TArray<FInstancedStruct>& InDebugData, const TMap<FName, TSharedPtr<IParamGraph>>& InParamGraphs)
+		FDebugContext(const TObjectPtr<UObject>& InDebuggedObject, const TArray<FInstancedStruct>& InDebugData, const TMap<FName, TSharedPtr<IParamGraph>>& InParamGraphs, bool bInDrawGraphs)
 			: DebuggedObject(InDebuggedObject)
 			, DebugData(InDebugData)
 			, ParamGraphs(InParamGraphs)
+			, bDrawGraphs(bInDrawGraphs)
 		{}
 				
 		bool operator==(const FDebugContext& A) const
@@ -32,31 +33,37 @@ namespace AudioMotorModelDebug
 			return DebuggedObject == A.DebuggedObject;
 		}
 		
-		TObjectPtr<const UObject> DebuggedObject;
+		TObjectPtr<UObject> DebuggedObject;
 		TArray<FInstancedStruct> DebugData;
 		TMap<FName, TSharedPtr<IParamGraph>> ParamGraphs;
+		bool bDrawGraphs = false;
 	};
 }
 
 class FAudioMotorModelDebugWidget
 {
 public:
+	
 	void Draw();
 	void RegisterMotorModelComponent(UAudioMotorModelComponent* Component);
 
 private:
 	void UpdateDebugContexts();
-	
+
+	void PollRegisteredModels();
 	void DrawMotorModelSelection();
 	void DrawParameterSelection(AudioMotorModelDebug::FDebugContext& DebugContext);
 
-	void InstantiateMotorModelDetails(const UAudioMotorModelComponent* Model);
-	void DrawMotorSimComponentList(const UAudioMotorModelComponent* Model);
-	AudioMotorModelDebug::FDebugContext* CreateMotorModelObjectDebugContext(const UObject* ObjectToTrack);
+	void InstantiateMotorModelDetails(UAudioMotorModelComponent* Model);
+	void DrawMotorSimComponentList();
+	AudioMotorModelDebug::FDebugContext* CreateMotorModelObjectDebugContext(UObject* ObjectToTrack);
+	void CreateModelSimComponentsDebugContexts(const UAudioMotorModelComponent* Model);
 	
 	void GenerateParamSelector(const FProperty& ParamProperty, void* PropertyContainer);
 	void DrawParameterGraphs();
 	void PollParameterGraphs();
+	
+	void DrawObjectPropertiesTree(const TObjectPtr<UObject>& InObject);
 	
 	TSharedPtr<AudioMotorModelDebug::IParamGraph> CreateParamGraph(const FProperty& ParamProperty, void* PropertyContainer);
 	TSharedPtr<AudioMotorModelDebug::IParamGraph> CreateParamGraph(const FName& GraphedPropertyName, const FProperty& ParamProperty, void* PropertyContainer);
@@ -67,6 +74,11 @@ private:
 	TArray<TObjectPtr<UAudioMotorModelComponent>> RegisteredMotorModels;
 	
 	int32 SelectedMotorModel = 0;
+	
+	int32 GraphRowSize = 2;
+	int32 MaxGraphRowSize = 50;
+	int32 LiveGraphRowSize = GraphRowSize;
+	FString GraphRowSizeText = FString::FromInt(GraphRowSize);
 	
 	float ParamGraphScale = 1.0f;         
 	float ParamGraphScaleMax = 5.0f;

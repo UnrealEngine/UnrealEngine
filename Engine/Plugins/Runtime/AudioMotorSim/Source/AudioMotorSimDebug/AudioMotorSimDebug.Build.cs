@@ -20,5 +20,14 @@ public class AudioMotorSimDebug : ModuleRules
             }
 			
         );
+        
+        if (Target.Type == TargetType.Editor)
+        {
+	        PrivateDependencyModuleNames.AddRange(
+		        new string[] {
+			        "UnrealEd",
+		        }
+	        );
+        }
     }
 }
