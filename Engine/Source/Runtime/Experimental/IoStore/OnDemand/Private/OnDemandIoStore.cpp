@@ -567,36 +567,12 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
 {
-	// TODO: redirect to installer?
-
-	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	FSharedPurgeRequest PurgeRequest	= MakeShared<FPurgeRequest>();
-	PurgeRequest->Args					= MoveTemp(Args);
-	PurgeRequest->OnCompleted			= MoveTemp(OnCompleted);
-
-	{
-		UE::TUniqueLock Lock(RequestMutex);
-		PurgeRequests.Add(MoveTemp(PurgeRequest));
-	}
-
-	TryEnterTickLoop();
+	Installer->EnqueuePurge(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
 void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
 {
-	// TODO: redirect to installer?
-
-	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	FSharedDefragRequest DefragRequest	= MakeShared<FDefragRequest>();
-	DefragRequest->Args					= MoveTemp(Args);
-	DefragRequest->OnCompleted			= MoveTemp(OnCompleted);
-
-	{
-		UE::TUniqueLock Lock(RequestMutex);
-		DefragRequests.Add(MoveTemp(DefragRequest));
-	}
-
-	TryEnterTickLoop();
+	Installer->EnqueueDefrag(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
 FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
@@ -975,46 +951,6 @@ bool FOnDemandIoStore::Tick()
 			});
 	}
 
-	TArray<FSharedPurgeRequest> LocalPurgeRequests;
-	TArray<FSharedDefragRequest> LocalDefragRequests;
-	{
-		UE::TUniqueLock Lock(RequestMutex);
-		LocalPurgeRequests = MoveTemp(PurgeRequests);
-		PurgeRequests.Empty();
-		LocalDefragRequests = MoveTemp(DefragRequests);
-		DefragRequests.Empty();
-	}
-	
-	// Tick purge requests
-	for (FSharedPurgeRequest& Request : LocalPurgeRequests)
-	{
-		const bool bDefrag = EnumHasAnyFlags(Request->Args.Options, EOnDemandPurgeOptions::Defrag);
-		const uint64* BytesToPurge = Request->Args.BytesToPurge.GetPtrOrNull();
-
-		const double StartTime = FPlatformTime::Seconds();
-		FOnDemandPurgeResult PurgeResult;
-		PurgeResult.Status = InstallCache->PurgeAllUnreferenced(bDefrag, BytesToPurge);
-		PurgeResult.DurationInSeconds = FPlatformTime::Seconds() - StartTime;
-
-		CompletePurgeRequest(*Request, MoveTemp(PurgeResult));
-	}
-
-	// Tick defrag requests
-	if (LocalDefragRequests.IsEmpty() == false)
-	{
-		for (FSharedDefragRequest& Request : LocalDefragRequests)
-		{
-			const uint64* BytesToFree = Request->Args.BytesToFree.GetPtrOrNull();
-			
-			const double StartTime = FPlatformTime::Seconds();
-			FOnDemandDefragResult DefragResult;
-			DefragResult.Status = InstallCache->DefragAll(BytesToFree);
-			DefragResult.DurationInSeconds = FPlatformTime::Seconds() - StartTime;
-
-			CompleteDefragRequest(*Request, MoveTemp(DefragResult));
-		}
-	}
-
 	return bTicked;
 }
 
@@ -1336,52 +1272,6 @@ void FOnDemandIoStore::CompleteMountRequest(FMountRequest& Request, FOnDemandMou
 	{
 		FOnDemandMountCompleted OnCompleted = MoveTemp(Request.OnCompleted);
 		OnCompleted(MoveTemp(MountResult));
-	}
-}
-
-void FOnDemandIoStore::CompletePurgeRequest(FPurgeRequest& Request, FOnDemandPurgeResult&& Result)
-{
-	if (!Request.OnCompleted)
-	{
-		return;
-	}
-
-	if (EnumHasAnyFlags(Request.Args.Options, EOnDemandPurgeOptions::CallbackOnGameThread))
-	{
-		ExecuteOnGameThread(
-			UE_SOURCE_LOCATION,
-			[OnCompleted = MoveTemp(Request.OnCompleted), Result = MoveTemp(Result)]() mutable
-			{
-				OnCompleted(MoveTemp(Result));
-			});
-	}
-	else
-	{
-		FOnDemandPurgeCompleted OnCompleted = MoveTemp(Request.OnCompleted);
-		OnCompleted(MoveTemp(Result));
-	}
-}
-
-void FOnDemandIoStore::CompleteDefragRequest(FDefragRequest& Request, FOnDemandDefragResult&& Result)
-{
-	if (!Request.OnCompleted)
-	{
-		return;
-	}
-
-	if (EnumHasAnyFlags(Request.Args.Options, EOnDemandDefragOptions::CallbackOnGameThread))
-	{
-		ExecuteOnGameThread(
-			UE_SOURCE_LOCATION,
-			[OnCompleted = MoveTemp(Request.OnCompleted), Result = MoveTemp(Result)]() mutable
-			{
-				OnCompleted(MoveTemp(Result));
-			});
-	}
-	else
-	{
-		FOnDemandDefragCompleted OnCompleted = MoveTemp(Request.OnCompleted);
-		OnCompleted(MoveTemp(Result));
 	}
 }
 

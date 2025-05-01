@@ -98,6 +98,9 @@ public:
 	void							Cancel(FSharedInternalInstallRequest InstallRequest);
 	void							UpdatePriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 
+	void							EnqueuePurge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
+	void							EnqueueDefrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
+
 private:
 	void							ProcessRequest(FInstallRequestState& RequestState);
 	void							TryStartDownloadChunks();

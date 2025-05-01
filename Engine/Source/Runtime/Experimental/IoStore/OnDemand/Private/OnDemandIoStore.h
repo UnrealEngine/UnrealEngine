@@ -74,7 +74,7 @@ struct FOnDemandTagSet
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandChunkEntryReferences
 {
-	UPTRINT		ContentHandleId = 0;	
+	UPTRINT		ContentHandleId = 0;
 	TBitArray<>	Indices;
 };
 
@@ -296,22 +296,6 @@ class FOnDemandIoStore
 
 	using FSharedMountRequest	= TSharedRef<FMountRequest>;
 
-	struct FPurgeRequest
-	{
-		FOnDemandPurgeArgs					Args;
-		FOnDemandPurgeCompleted				OnCompleted;
-	};
-
-	using FSharedPurgeRequest = TSharedRef<FPurgeRequest>;
-
-	struct FDefragRequest
-	{
-		FOnDemandDefragArgs					Args;
-		FOnDemandDefragCompleted			OnCompleted;
-	};
-
-	using FSharedDefragRequest = TSharedRef<FDefragRequest>;
-
 public:
 	UE_NONCOPYABLE(FOnDemandIoStore);
 
@@ -366,11 +350,6 @@ private:
 	bool								Tick();
 	FIoStatus							TickMountRequest(FMountRequest& MountRequest);
 	void								CompleteMountRequest(FMountRequest& MountRequest, FOnDemandMountResult&& MountResult);
-	FOnDemandInstallResult				TickInstallRequest(FOnDemandInternalInstallRequest& InstallRequest);
-	void								CompleteInstallRequest(FSharedInternalInstallRequest InstallRequest, FOnDemandInstallResult&& InstallResult);
-	void								ProgressInstallRequest(const FOnDemandInternalInstallRequest& InstallRequest, const FOnDemandInstallProgress& Progress);
-	void								CompletePurgeRequest(FPurgeRequest& PurgeRequest, FOnDemandPurgeResult&& Result);
-	void								CompleteDefragRequest(FDefragRequest& DefragRequest, FOnDemandDefragResult&& Result);
 	void								OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
 	static void							CreateContainersFromToc(
 											FStringView MountId,
@@ -391,8 +370,6 @@ private:
 	mutable UE::FMutex						ContainerMutex;
 
 	TArray<FSharedMountRequest>				MountRequests;
-	TArray<FSharedPurgeRequest>				PurgeRequests;
-	TArray<FSharedDefragRequest>			DefragRequests;
 	UE::FMutex								RequestMutex;
 
 	EOnDemandStreamingOptions				StreamingOptions = EOnDemandStreamingOptions::Default;

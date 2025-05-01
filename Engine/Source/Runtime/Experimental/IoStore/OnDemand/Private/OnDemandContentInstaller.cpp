@@ -318,6 +318,77 @@ void FOnDemandContentInstaller::UpdatePriority(FSharedInternalInstallRequest Ins
 		});
 }
 
+void FOnDemandContentInstaller::EnqueuePurge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
+{
+	InstallerPipe.Launch(
+		TEXT("ProcessIoStoreOnDemandPurgeRequest"),
+		[this, Args = MoveTemp(Args), OnCompleted = MoveTemp(OnCompleted), StartTimeCycles = FPlatformTime::Cycles64()]() mutable
+		{
+			const bool bDefrag = EnumHasAnyFlags(Args.Options, EOnDemandPurgeOptions::Defrag);
+			const uint64* BytesToPurge = Args.BytesToPurge.GetPtrOrNull();
+
+			FOnDemandPurgeResult Result;
+			Result.Status = IoStore.InstallCache->PurgeAllUnreferenced(bDefrag, BytesToPurge);
+
+			const uint64 DurationCycles = FPlatformTime::Cycles64() - StartTimeCycles;
+			Result.DurationInSeconds = FPlatformTime::ToSeconds64(DurationCycles);
+
+			if (OnCompleted)
+			{
+				if (EnumHasAnyFlags(Args.Options, EOnDemandPurgeOptions::CallbackOnGameThread))
+				{
+					ExecuteOnGameThread(
+						UE_SOURCE_LOCATION,
+						[OnCompleted = MoveTemp(OnCompleted), Result = MoveTemp(Result)]() mutable
+						{
+							OnCompleted(MoveTemp(Result));
+						});
+				}
+				else
+				{
+					OnCompleted(MoveTemp(Result));
+				}
+			}
+		},
+		UE::Tasks::ETaskPriority::BackgroundLow
+	);
+}
+
+void FOnDemandContentInstaller::EnqueueDefrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
+{
+	InstallerPipe.Launch(
+		TEXT("ProcessIoStoreOnDemandDefragRequest"),
+		[this, Args = MoveTemp(Args), OnCompleted = MoveTemp(OnCompleted), StartTimeCycles = FPlatformTime::Cycles64()]() mutable
+		{
+			const uint64* BytesToFree = Args.BytesToFree.GetPtrOrNull();
+
+			FOnDemandDefragResult Result;
+			Result.Status = IoStore.InstallCache->DefragAll(BytesToFree);
+
+			const uint64 DurationCycles = FPlatformTime::Cycles64() - StartTimeCycles;
+			Result.DurationInSeconds = FPlatformTime::ToSeconds64(DurationCycles);
+
+			if (OnCompleted)
+			{
+				if (EnumHasAnyFlags(Args.Options, EOnDemandDefragOptions::CallbackOnGameThread))
+				{
+					ExecuteOnGameThread(
+						UE_SOURCE_LOCATION,
+						[OnCompleted = MoveTemp(OnCompleted), Result = MoveTemp(Result)]() mutable
+						{
+							OnCompleted(MoveTemp(Result));
+						});
+				}
+				else
+				{
+					OnCompleted(MoveTemp(Result));
+				}
+			}
+		},
+		UE::Tasks::ETaskPriority::BackgroundLow
+	);
+}
+
 void FOnDemandContentInstaller::ProcessRequest(FInstallRequestState& RequestState)
 {
 	using namespace UE::IoStore::Private;
