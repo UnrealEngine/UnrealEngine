@@ -417,11 +417,18 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 
 	auto GetAccentRegionProperties = [](const FMetaHumanAccentRegionMigrationInfo& AccentRegion)
 	{
+		// MHC uses values in the range -1.0 to 1.0 for accent values
+		// so map the values to the 0 to 1 range
+		constexpr auto MapAccentValue = [](float Value) constexpr
+		{
+			return (Value + 1.0f) / 2.0f;
+		};
+
 		return FMetaHumanCharacterAccentRegionProperties
 		{
-			.Redness = AccentRegion.Redness,
-			.Saturation = AccentRegion.Saturation,
-			.Lightness = AccentRegion.Lightness,
+			.Redness = MapAccentValue(AccentRegion.Redness),
+			.Saturation = MapAccentValue(AccentRegion.Saturation),
+			.Lightness = MapAccentValue(AccentRegion.Lightness),
 		};
 	};
 
