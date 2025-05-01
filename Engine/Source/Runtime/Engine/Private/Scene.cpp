@@ -498,7 +498,7 @@ FPostProcessSettings::FPostProcessSettings()
 	LocalExposureMiddleGreyBias = 0.0f;
 
 	// next value might get overwritten by r.DefaultFeature.LensFlare
-	LensFlareIntensity = 1.0f;
+	LensFlareIntensity = 0.675f;
 	LensFlareTint = FLinearColor(1.0f, 1.0f, 1.0f);
 	LensFlareBokehSize = 3.0f;
 	LensFlareThreshold = 8.0f;
@@ -663,6 +663,12 @@ bool FPostProcessSettings::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FRenderingObjectVersion::GUID);
 	Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
+
+	if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::BloomIndependentLensFlare)
+	{
+		// For backwards compatibility, we must preserve the pre-UE 5.6 default value *before* serialization.
+		LensFlareIntensity = 1.0f;
+	}
 
 	// Don't actually serialize, just write the custom version for PostSerialize
 	return false;
@@ -927,6 +933,12 @@ void FPostProcessSettings::PostSerialize(const FArchive& Ar)
 					LumenRayLightingMode = ELumenRayLightingModeOverride::HitLightingForReflections;
 				}
 			}
+		}
+
+		if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::BloomIndependentLensFlare)
+		{
+			// Lens flare intensity is now independent from bloom, but we preserve the bloom intensity scale on settings before UE 5.6.
+			LensFlareIntensity *= FMath::Max(0.0f, BloomIntensity);
 		}
 	}
 }
