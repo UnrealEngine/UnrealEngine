@@ -610,6 +610,7 @@ namespace uba
 
 		SCOPED_FUTEX(m_storage.m_accessLock, accessLock);
 		u64 totalCasSize = m_storage.m_casTotalBytes;
+		u64 totalDeletedCount = m_storage.m_trackedDeletes->size();
 		accessLock.Leave();
 
 		SCOPED_FUTEX_READ(m_bucketsLock, bucketsLock);
@@ -625,6 +626,8 @@ namespace uba
 
 		StringBuffer<> text;
 		text.Appendf(TC("CasFiles: %s (%s) Buckets: %llu Entries: %s MaxPathTable: %s MaxKeyTable: %s%s"), CountToText(totalCasCount).str, BytesToText(totalCasSize).str, bucketCount, CountToText(m_totalEntryCount).str, BytesToText(maxPathTable).str, BytesToText(maxKeyTable).str, additionalInfo);
+		if (totalDeletedCount)
+			text.Appendf(TC(" CasOverflowDeletes: %s"), CountToText(totalDeletedCount).str);
 
 		StringKey statusLineKey = ToStringKeyNoCheck(text.data, text.count);
 		if (statusLineKey == m_statusLineKey)
@@ -1402,7 +1405,7 @@ namespace uba
 		u64 oldestTime = oldest ? GetFileTimeAsTime(now - (m_creationTime + oldest)) : 0;
 		u64 longestUnused = oldestUsedTime ? GetFileTimeAsTime(now - (m_creationTime + oldestUsedTime)) : 0;
 		u64 duration = GetTime() - startTime;
-		m_logger.Info(TC("Maintenance done! (%s) CasFiles: %s (%s) Buckets: %llu Entries: %s Oldest: %s LongestUnused: %s MaxMaintenanceMem: %s/%s"), TimeToText(duration).str, CountToText(totalCasCount - deletedCasCount).str, BytesToText(totalCasSize).str, m_buckets.size(), CountToText(totalEntryCount.load()).str, TimeToText(oldestTime, true).str, TimeToText(longestUnused, true).str, BytesToText(maxCommittedMemory).str, BytesToText(m_maintenanceReserveSize).str);
+		m_logger.Info(TC("Maintenance done! (%s) CasFiles: %s (%s) Buckets: %llu Entries: %s Oldest: %s LongestUnused: %s MaxMaintenanceMem: %s/%s"), TimeToText(duration).str, CountToText(existingCas.Size()).str, BytesToText(totalCasSize).str, m_buckets.size(), CountToText(totalEntryCount.load()).str, TimeToText(oldestTime, true).str, TimeToText(longestUnused, true).str, BytesToText(maxCommittedMemory).str, BytesToText(m_maintenanceReserveSize).str);
 		
 		m_longestMaintenance = Max(m_longestMaintenance, duration);
 
@@ -1972,6 +1975,7 @@ namespace uba
 		auto& cacheEntries = findIt->second;
 		lock.Leave();
 
+		Vector<CasKey> casKeysUsed;
 		SCOPED_WRITE_LOCK(cacheEntries.lock, lock2);
 		for (auto& entry : cacheEntries.entries)
 		{
@@ -1981,11 +1985,27 @@ namespace uba
 			entry.lastUsedTime = fileTime;
 			bucket.lastUsedTime = fileTime;
 
+			auto& outputs = entry.outputCasKeyOffsets;
+			BinaryReader outputsReader(outputs);
+			while (outputsReader.GetLeft())
+			{
+				u64 offset = outputsReader.Read7BitEncoded();
+				CasKey casKey;
+				bucket.m_casKeyTable.GetKey(casKey, offset);
+				casKeysUsed.push_back(casKey);
+			}
+
 			if (clientVersion >= 5 && entry.logLinesType == LogLinesType_Owned)
 				if (entry.logLines.size() <= writer.GetCapacityLeft())
 					writer.WriteBytes(entry.logLines.data(), entry.logLines.size());
 			break;
 		}
+		lock2.Leave();
+
+		// Set caskeys to accessed even though they might not have been downloaded
+		for (CasKey& casKey : casKeysUsed)
+			m_storage.CasEntryAccessed(casKey);
+
 		return true;
 	}
 

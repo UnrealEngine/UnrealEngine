@@ -110,7 +110,7 @@ namespace uba
 	{
 		using namespace uba;
 
-		u32 storageCapacityGb = DefaultCapacityGb;
+		float storageCapacityGb = float(DefaultCapacityGb);
 		StringBuffer<256> workDir;
 		StringBuffer<128> listenIp;
 		u16 port = DefaultCachePort;
@@ -251,12 +251,13 @@ namespace uba
 		if (!configFile.empty())
 			config.LoadFromFile(logger, configFile.data());
 
+		u64 storageCapacity = u64(storageCapacityGb*1000.0f)*1000*1000;
 
 		const tchar* dbgStr = TC("");
 		#if UBA_DEBUG
 		dbgStr = TC(" (DEBUG)");
 		#endif
-		logger.Info(TC("UbaCacheService v%s(%u)%s (Workers: %u, Rootdir: \"%s\", StoreCapacity: %uGb, Expiration: %s)"), Version, CacheNetworkVersion, dbgStr, maxWorkerCount, g_rootDir.data, storageCapacityGb, TimeToText(MsToTime(expirationTimeSeconds)*1000, true).str);
+		logger.Info(TC("UbaCacheService v%s(%u)%s (Workers: %u, Rootdir: \"%s\", StoreCapacity: %s, Expiration: %s)"), Version, CacheNetworkVersion, dbgStr, maxWorkerCount, g_rootDir.data, BytesToText(storageCapacity).str, TimeToText(MsToTime(expirationTimeSeconds)*1000, true).str);
 
 		u64 maintenanceReserveSizeMb = 128;
 
@@ -267,8 +268,6 @@ namespace uba
 			if (hugePageCount < recommendedHugePageCount)
 				logger.Info(TC("  Improve maintenance performance by enabling %llu huge pages on system (%llu enabled)"), recommendedHugePageCount, hugePageCount);
 		}
-
-		u64 storageCapacity = u64(storageCapacityGb)*1000*1000*1000;
 
 		StringBuffer<512> currentDir;
 		GetCurrentDirectoryW(currentDir);

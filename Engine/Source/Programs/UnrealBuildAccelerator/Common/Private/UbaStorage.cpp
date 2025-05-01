@@ -1228,6 +1228,7 @@ namespace uba
 			DetachEntry(*casEntry);
 			m_casLookup.erase(casEntry->key);
 		}
+		m_overflowReported = false;
 		u64 after = m_casTotalBytes;
 		if (before != after)
 			m_logger.Info(TC("Evicted %s from storage (%s). Estimated new storage is now %s (there might be files db is not aware of)"), BytesToText(before - after).str, TimeToText(GetTime() - startTime).str, BytesToText(after).str);

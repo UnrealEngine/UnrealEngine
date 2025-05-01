@@ -149,8 +149,8 @@ namespace uba
 			int activeWorkerCount = --m_activeWorkerCount;
 			if (!activeWorkerCount) // Will disconnect in send if there are active workers
 				TestDisconnect();
-			else
-				m_server.m_logger.Detail(TC("Connection %u disconnected while it has %u active workers (%s)"), m_id, activeWorkerCount, reason);
+			//else
+			//	m_server.m_logger.Detail(TC("Connection %u disconnected while it has %u active workers (%s)"), m_id, activeWorkerCount, reason);
 		}
 
 		bool Stop()

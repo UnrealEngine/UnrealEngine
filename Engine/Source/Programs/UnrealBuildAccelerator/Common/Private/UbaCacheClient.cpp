@@ -848,7 +848,7 @@ namespace uba
 			MemoryBlock normalizedBlock(4*1024*1024);
 			bool destinationIsCompressed = false;
 			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, destinationIsCompressed, &normalizedBlock))
-				return logger.Error(TC("Failed to download cache output for %s"), info.GetDescription());
+				return logger.Debug(TC("Failed to download cache output for %s"), info.GetDescription()).ToFalse();
 
 			MemoryBlock localBlock(4*1024*1024);
 
@@ -918,7 +918,7 @@ namespace uba
 			DowngradedLogger logger(m_connected, m_logger.m_writer, TC("UbaCacheClientDownload"));
 			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
 			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed))
-				return logger.Error(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription());
+				return logger.Debug(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription()).ToFalse();
 		}
 
 		cacheStats.fetchBytesRaw += fetcher.sizeOnDisk;
