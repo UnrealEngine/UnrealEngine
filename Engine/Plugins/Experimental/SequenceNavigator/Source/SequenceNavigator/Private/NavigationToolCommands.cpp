@@ -91,7 +91,7 @@ void FNavigationToolCommands::RegisterCommands()
 		, "Scroll to Next"
 		, "Scrolls the next selection into view"
 		, EUserInterfaceActionType::Button
-		, FInputChord(EModifierKey::Alt, EKeys::F));
+		, FInputChord(EModifierKey::Alt, EKeys::N));
 
 	UI_COMMAND(ToggleMutedHierarchy
 		, "Muted Hierarchy"

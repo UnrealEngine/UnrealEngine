@@ -10,7 +10,7 @@ void FNavigationToolFilterCommands::RegisterCommands()
 		, "Filter Bar Visibility"
 		, "Toggle the visibility of the filter bar. The filter bar will only be displayed when there are enabled filters"
 		, EUserInterfaceActionType::ToggleButton
-		, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::F));
+		, FInputChord(EModifierKey::Alt, EKeys::F));
 
 	UI_COMMAND(SetToVerticalLayout
 		, "Vertical"
