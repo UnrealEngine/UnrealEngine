@@ -6,6 +6,7 @@
 #include "Chaos/Collision/ParticlePairMidPhase.h"
 #include "Chaos/Particle/ParticleUtilities.h"
 #include "Chaos/PBDCollisionConstraints.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ParticleHandleFwd.h"
 
 namespace Chaos
@@ -22,7 +23,18 @@ namespace Chaos
 
 	void FMidPhaseModifier::DisableConvexOptimization()
 	{
-		MidPhase->SetConvexOptimizationIsActive(false);
+		// SetConvexOptimizationIsActive may destroy constraints. If it does, we need to remove
+		// them from the constraint graph first.
+		// NOTE: We only destroy collisions if convex optimization use was changed. Otherwise
+		// we would end up unnecessarily removing collisions every frame if DisableConvexOptimization()
+		// is called repreatedly.
+		const auto& RemoveCollisionFromGraph = [this](FPBDCollisionConstraint* InConstraint) -> ECollisionVisitorResult
+			{
+				Accessor->GetEvolution().RemoveConstraintFromConstraintGraph(InConstraint->GetConstraintHandle());
+				return ECollisionVisitorResult::Continue;
+			};
+
+		MidPhase->SetConvexOptimizationIsActive(false, RemoveCollisionFromGraph);
 	}
 
 	void FMidPhaseModifier::GetParticles(
@@ -116,7 +128,7 @@ namespace Chaos
 	{
 		// This visitor is a thin function wrapper so that users can't directly access
 		// the midphase itself, but instead can access a modifier.
-		ConstraintAllocator.VisitMidPhases([this, &Visitor](FParticlePairMidPhase& MidPhase)
+		Evolution.GetCollisionConstraints().GetConstraintAllocator().VisitMidPhases([this, &Visitor](FParticlePairMidPhase& MidPhase)
 		{
 			FMidPhaseModifier MidPhaseModifier(&MidPhase, this);
 			Visitor(MidPhaseModifier);

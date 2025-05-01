@@ -8,6 +8,7 @@
 #include "Chaos/ImplicitObjectTransformed.h"
 #include "Chaos/ImplicitObjectUnion.h"
 #include "Chaos/MassConditioning.h"
+#include "Chaos/MidPhaseModification.h"
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Chaos/PerParticleEtherDrag.h"
 #include "Chaos/PerParticleEulerStepVelocity.h"
@@ -580,7 +581,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 		if (MidPhaseModifiers)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_Evolution_MidPhaseModifierCallback);
-			CollisionConstraints.ApplyMidPhaseModifier(*MidPhaseModifiers, Dt);
+			ApplyMidPhaseModifier(Dt);
 		}
 
 		{
@@ -1089,6 +1090,18 @@ void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal S
 
 	// If we changed any particle state, the views need to be refreshed
 	Particles.UpdateDirtyViews();
+}
+
+void FPBDRigidsEvolutionGBF::ApplyMidPhaseModifier(FReal Dt)
+{
+	if (MidPhaseModifiers != nullptr)
+	{
+		FMidPhaseModifierAccessor MidPhaseModifier(*this);
+		for (ISimCallbackObject* ModifierCallback : *MidPhaseModifiers)
+		{
+			ModifierCallback->MidPhaseModification_Internal(MidPhaseModifier);
+		}
+	}
 }
 
 void FPBDRigidsEvolutionGBF::SetIsDeterministic(const bool bInIsDeterministic)

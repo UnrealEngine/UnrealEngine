@@ -156,8 +156,8 @@ namespace Chaos
 	class FMidPhaseModifierAccessor
 	{
 	public:
-		FMidPhaseModifierAccessor(Private::FCollisionConstraintAllocator& InConstraintAllocator)
-			: ConstraintAllocator(InConstraintAllocator)
+		FMidPhaseModifierAccessor(FPBDRigidsEvolutionGBF& InEvolution)
+			: Evolution(InEvolution)
 		{ }
 
 		// Get an object which allows for range iteration over the list of
@@ -171,7 +171,10 @@ namespace Chaos
 		CHAOS_API void VisitMidPhases(const TFunction<void(FMidPhaseModifier&)>& Visitor);
 
 	private:
+		friend class FMidPhaseModifier;
 
-		Private::FCollisionConstraintAllocator& ConstraintAllocator;
+		FPBDRigidsEvolutionGBF& GetEvolution() { return Evolution; }
+
+		FPBDRigidsEvolutionGBF& Evolution;
 	};
 }

@@ -1217,6 +1217,37 @@ namespace Chaos
 		NewConstraints.Empty();
 	}
 
+	void FGenericParticlePairMidPhase::SetConvexOptimizationIsActive(bool bSetConvexOptimizationIsActive, TFunctionRef<void(FPBDCollisionConstraint*)> OnDestroyingCollision)
+	{
+		Flags.bIsModified = true;
+		Flags.bIsConvexOptimizationActive = bSetConvexOptimizationIsActive;
+
+		// We need to reset collisions if we enable/disable use of the convex optimizer because we are switching 
+		// to a different set of collision shapes. This is necessary because the "key" used to identify a shape 
+		// would not be unique between the two sets of shapes so we would end up with mismatched collisions in the map.
+		// 
+		// NOTE: Collisions must be removed from the constraint graph before being destroyed. The caller is
+		// responsible for this because we don't know about the graph here (and shouldn't because the solver
+		// may not be using a graph).
+		// @todo(chaos): see if we can clean this up a bit?
+		// 
+		// NOTE: bIsConvexOptimizationActive can be changed in a modifier which gets reset every frame so we
+		// use bIsConvexOptimizationUsed to remember what we actually used rather than just resetting on change.
+		if (Flags.bIsConvexOptimizationActive != Flags.bIsConvexOptimizationUsed)
+		{
+			// The caller should remove collisions from the graph here
+			for (TMap<uint64, FPBDCollisionConstraintPtr>::ElementType& KVP : Constraints)
+			{
+				FPBDCollisionConstraintPtr& Constraint = KVP.Value;
+				OnDestroyingCollision(Constraint.Get());
+			}
+
+			// NOTE: An assert here would indicate that the OnDestroyingCollisions callback did not 
+			// remove collisions from the constraint graph.
+			Constraints.Reset();
+		}
+	}
+
 	void FGenericParticlePairMidPhase::BuildDetectorsImpl()
 	{
 		check(Particle0->GetGeometry() != nullptr);
@@ -1247,20 +1278,14 @@ namespace Chaos
 			? ClusteredHandle1->ConvexOptimizer().Get()
 			: nullptr;
 
-		// We need to reset collisions if we enable/disable use of the convex optimizer
-		// because we are switching to a different set of collision shapes.
 		// bIsConvexOptimizationActive can be changed in a modifier which gets reset every frame so we
-		// need to remember what we actually used rather than just resetting on change.
+		// need to remember what we actually used when generating collisions, so that we know if we
+		// have to destroy those collisions if it changes again (see SetConvexOptimizationIsActive)
 		// NOTE: We don't have to handle the case where bHasConvexOptimizer0 or bHasConvexOptimizer1
 		// changes because we already reset collisions whenever geometry is replaced or rebuilt.
 		const bool bHasConvexOptimizer0 = (ConvexOptimizer0 != nullptr) && ConvexOptimizer0->IsValid();
 		const bool bHasConvexOptimizer1 = (ConvexOptimizer1 != nullptr) && ConvexOptimizer1->IsValid();
-		const bool bShouldUseConvexOptimization = Flags.bIsConvexOptimizationActive && (bHasConvexOptimizer0 || bHasConvexOptimizer1);
-		if (Flags.bIsConvexOptimizationUsed != bShouldUseConvexOptimization)
-		{
-			Flags.bIsConvexOptimizationUsed = bShouldUseConvexOptimization;
-			Constraints.Reset();
-		}
+		Flags.bIsConvexOptimizationUsed = (bHasConvexOptimizer0 || bHasConvexOptimizer1);
 
 		// See if we have a BVH for either/both of the particles
 		const Private::FImplicitBVH* BVH0 = nullptr;
@@ -2018,7 +2043,7 @@ namespace Chaos
 		TArray<uint64, TMemStackAllocator<alignof(uint32)>> Pruned;
 		Pruned.Reserve(Constraints.Num());
 
-		for (auto& KVP : Constraints)
+		for (TMap<uint64, FPBDCollisionConstraintPtr>::ElementType& KVP : Constraints)
 		{
 			const uint64 CollisionKey = KVP.Key;
 			FPBDCollisionConstraintPtr& Constraint = KVP.Value;
@@ -2040,7 +2065,7 @@ namespace Chaos
 
 	void FGenericParticlePairMidPhase::WakeCollisionsImpl(const int32 CurrentEpoch)
 	{
-		for (auto& KVP : Constraints)
+		for (TMap<uint64, FPBDCollisionConstraintPtr>::ElementType& KVP : Constraints)
 		{
 			FPBDCollisionConstraintPtr& Constraint = KVP.Value;
 			if (Constraint->GetContainerCookie().LastUsedEpoch >= LastUsedEpoch)
