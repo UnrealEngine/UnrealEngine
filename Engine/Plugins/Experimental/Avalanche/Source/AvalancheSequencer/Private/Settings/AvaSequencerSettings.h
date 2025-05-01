@@ -16,7 +16,7 @@ class UAvaSequencerSettings : public UDeveloperSettings
 
 public:
 	static constexpr const TCHAR* SettingsCategory = TEXT("Motion Design");
-	static constexpr const TCHAR* SettingsSection  = TEXT("AvaSequencerSettings");
+	static constexpr const TCHAR* SettingsSection  = TEXT("Sequencer");
 
 	UAvaSequencerSettings();
 

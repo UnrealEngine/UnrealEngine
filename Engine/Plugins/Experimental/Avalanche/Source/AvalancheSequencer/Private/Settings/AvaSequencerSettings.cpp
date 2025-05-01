@@ -45,8 +45,8 @@ namespace UE::AvaSequencer::Private
 
 UAvaSequencerSettings::UAvaSequencerSettings()
 {
-	CategoryName = TEXT("Motion Design");
-	SectionName = TEXT("Sequencer");
+	CategoryName = SettingsCategory;
+	SectionName = SettingsSection;
 
 	DisplayRate.FrameRate = FFrameRate(60000, 1001);
 }
