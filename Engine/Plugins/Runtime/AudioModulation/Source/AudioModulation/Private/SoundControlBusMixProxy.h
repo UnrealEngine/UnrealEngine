@@ -81,6 +81,9 @@ namespace AudioModulation
 		void SetStopping();
 		// Set stage and Mix Config settings. This does not enable/activate the mix; for that, use SetEnabled
 		void SetMixData(const TArray<FModulatorBusMixStageSettings>& InStages, float InFadeTime, const FString& BusMixName, double InDuration, bool bInRetriggerOnActivation);
+
+		void SetMixDataAndEnable(FModulatorBusMixSettings&& InSettings);
+		
 		// Set the stage values of all buses which satisfy the input filter data. If any of the filters (Address, Parameter type, or specific parameter) are satisfied, that stage's value will be set 
 		void SetMixByFilter(const FString& InAddressFilter, uint32 InParamClassId, uint32 InParamId, float InValue, float InFadeTime);
 
@@ -96,8 +99,7 @@ namespace AudioModulation
 		bool bRetriggerOnActivation = false;
 
 		TArray<float> StageValues;
-
-		void SetMixDataAndEnable(FModulatorBusMixSettings&& InSettings);
+		
 		void SetMixData(FModulatorBusMixSettings&& InSettings);
 	};
 

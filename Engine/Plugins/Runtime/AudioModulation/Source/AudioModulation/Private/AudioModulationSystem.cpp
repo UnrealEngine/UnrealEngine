@@ -166,7 +166,7 @@ namespace AudioModulation
 			FBusMixHandle BusMixHandle = FBusMixHandle::Get(Settings.GetId(), RefProxies.BusMixes);
 			if (BusMixHandle.IsValid())
 			{
-				BusMixHandle.FindProxy().SetEnabled();
+				BusMixHandle.FindProxy().SetMixDataAndEnable(MoveTemp(Settings));
 			}
 			else
 			{
