@@ -1279,18 +1279,26 @@ UAvaSequence* FAvaSequencer::AddSequence(UAvaSequence* const InParentSequence)
 		return nullptr;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("AddSequenceTransaction", "Add Sequence"));
+	FScopedTransaction Transaction(LOCTEXT("AddSequenceTransaction", "Add Sequence"));
+
+	if (UObject* SequenceProviderObject = SequenceProvider->ToUObject())
+	{
+		SequenceProviderObject->Modify();
+	}
 
 	UAvaSequence* const NewSequence = CreateSequence();
+	if (!NewSequence)
+	{
+		Transaction.Cancel();
+		return nullptr;
+	}
 
-	if (IsValid(InParentSequence))
+	SequenceProvider->AddSequence(NewSequence);
+
+	if (InParentSequence)
 	{
 		InParentSequence->Modify();
 		InParentSequence->AddChild(NewSequence);
-	}
-	else
-	{
-		SequenceProvider->AddSequence(NewSequence);
 	}
 
 	OnSequenceAddedDelegate.Broadcast(NewSequence);
