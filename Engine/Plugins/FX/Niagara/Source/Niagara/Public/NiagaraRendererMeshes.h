@@ -92,7 +92,7 @@ protected:
 		ENiagaraMeshLODMode LODMode = ENiagaraMeshLODMode::LODLevel;
 		int32 LODLevel = 0;
 		float LODDistanceFactor = 1.0f;
-		FVector3f LODScreenSize = FVector3f(0.0f, 2.0f, 1.0f);
+		FVector3f LODScreenSize = FVector3f(0.0f, -1.0f, 1.0f);		// Defaults set to not use screen size culled, 0.0 is min size, -1.0f is max size which is tranlated to > 1.0
 		FVector3f PivotOffset = FVector3f::ZeroVector;
 		ENiagaraMeshPivotOffsetSpace PivotOffsetSpace = ENiagaraMeshPivotOffsetSpace::Mesh;
 		FVector3f Scale = FVector3f(1.0f, 1.0f, 1.0f);
