@@ -5,7 +5,6 @@
 #include "MetaHumanAssetReport.h"
 
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "GroomAsset.h"
@@ -114,7 +113,7 @@ void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArg
 	if (!GroomAsset->GetHairDescription().HasAttribute(EHairAttribute::Width))
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("MissingHairWidth", "The groom_width attribute was missing from the Alembic file used to generate UGroomAsset {AssetName}"), Args),
+			FText::Format(LOCTEXT("MissingHairWidth", "The groom_width attribute was missing from the Alembic file used to generate Groom Asset {AssetName}"), Args),
 			GroomAsset
 		});
 	}
@@ -123,7 +122,7 @@ void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArg
 	if (!GroomAsset->GetHairDescription().HasAttribute(EHairAttribute::RootUV))
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("MissingRootUV", "The root_uv attribute was missing from the Alembic file used to generate UGroomAsset {AssetName}"), Args),
+			FText::Format(LOCTEXT("MissingRootUV", "The root_uv attribute was missing from the Alembic file used to generate Groom Asset {AssetName}"), Args),
 			GroomAsset
 		});
 	}
@@ -140,7 +139,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 	if (GroomMeshBounds.IsValid && !GroomMeshBounds.Intersect(StrandsBounds))
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("StrandsNotAlignedToSourceMesh", "Group {GroupIndex} on UGroomAsset {AssetName} does not have strands aligned with the source mesh"), Args),
+			FText::Format(LOCTEXT("StrandsNotAlignedToSourceMesh", "Group {GroupIndex} on Groom Asset {AssetName} does not have strands aligned with the source mesh"), Args),
 			GroomAsset
 		});
 	}
@@ -153,7 +152,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 	if (StrandsFlags & FHairStrandsBulkData::DataFlags_HasTrimmedPoint || GuidesFlags & FHairStrandsBulkData::DataFlags_HasTrimmedPoint)
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("TooManyVerticesPerCurve", "Group {GroupIndex} on UGroomAsset {AssetName} has more than 255 vertices per curve"), Args),
+			FText::Format(LOCTEXT("TooManyVerticesPerCurve", "Group {GroupIndex} on Groom Asset {AssetName} has more than 255 vertices per curve"), Args),
 			GroomAsset
 		});
 	}
@@ -163,7 +162,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 	if (GroupInfo.NumCurveVertices + GroupInfo.NumGuideVertices > HAIR_MAX_NUM_POINT_PER_GROUP)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("TooManyVertices", "Strands for Group {GroupIndex} on UGroomAsset {AssetName} have more than {MaxNumPoints} vertices"), Args),
+			FText::Format(LOCTEXT("TooManyVertices", "Strands for Group {GroupIndex} on Groom Asset {AssetName} have more than {MaxNumPoints} vertices"), Args),
 			GroomAsset
 		});
 	}
@@ -173,7 +172,7 @@ void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGrou
 	if (GroupInfo.NumCurves + GroupInfo.NumGuides > HAIR_MAX_NUM_CURVE_PER_GROUP)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("TooManyCurves", "Strands for Group {GroupIndex} on UGroomAsset {AssetName} have more than {MaxNumCurves} curves"), Args),
+			FText::Format(LOCTEXT("TooManyCurves", "Strands for Group {GroupIndex} on Groom Asset {AssetName} have more than {MaxNumCurves} curves"), Args),
 			GroomAsset
 		});
 	}
@@ -203,7 +202,7 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	if (OverlapVolume < FMath::Min(MeshesVolume, StrandsVolume) * 0.7)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("CardsNotAlignedToStrands", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on UGroomAsset {AssetName} does not have cards aligned with the strands"), Args),
+			FText::Format(LOCTEXT("CardsNotAlignedToStrands", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} does not have cards aligned with the strands"), Args),
 			Mesh
 		}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
 	}
@@ -217,7 +216,7 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	if (!VerifyMeshUVs(Mesh))
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("MissingCardUVs", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on UGroomAsset {AssetName} does not have valid UVs."), Args),
+			FText::Format(LOCTEXT("MissingCardUVs", "{CardsMesh} Assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} does not have valid UVs."), Args),
 			Mesh
 		});
 	}
@@ -228,7 +227,7 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	if (CardsDescription.Textures.Layout != EHairTextureLayout::Layout0 && CardsDescription.Textures.Layout != EHairTextureLayout::Layout2)
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("CardTexturesWrongLayout", "Cards for LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} do not have a valid texture atlas layout."), Args),
+			FText::Format(LOCTEXT("CardTexturesWrongLayout", "Cards for LOD {LodIndex} for Group {GroupIndex} on Groom Asset {AssetName} do not have a valid texture atlas layout."), Args),
 			GroomAsset
 		});
 	}
@@ -243,7 +242,7 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	if (!CoverageTexture)
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("MissingCardTextureAtlas", "Cards for LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} do not have a valid coverage texture."), Args),
+			FText::Format(LOCTEXT("MissingCardTextureAtlas", "Cards for LOD {LodIndex} for Group {GroupIndex} on Groom Asset {AssetName} do not have a valid coverage texture."), Args),
 			GroomAsset
 		});
 	}
@@ -256,7 +255,7 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	if (CoverageTexture->GetSizeX() != 4096 || CoverageTexture->GetSizeY() != 4096)
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("IncorrectTextureAtlasSize", "Cards for LOD {LodIndex} for Group {GroupIndex} on UGroomAsset {AssetName} use a texture that is not the recommended size of 4096x4096."), Args),
+			FText::Format(LOCTEXT("IncorrectTextureAtlasSize", "Cards for LOD {LodIndex} for Group {GroupIndex} on Groom Asset {AssetName} use a texture that is not the recommended size of 4096x4096."), Args),
 			CoverageTexture
 		});
 	}
@@ -287,7 +286,7 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	if (OverlapVolume < FMath::Min(MeshesVolume, StrandsVolume) * 0.7)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("MeshesNotAlignedToStrands", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on UGroomAsset {AssetName} is not aligned with the strands"), Args),
+			FText::Format(LOCTEXT("MeshesNotAlignedToStrands", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} is not aligned with the strands"), Args),
 			HairMesh
 		}); // TODO - should this type of error be a warning and only an error if the overlap is less than 20% or something?
 	}
@@ -296,7 +295,7 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	if (!VerifyMeshUVs(HairMesh))
 	{
 		Report->AddWarning({
-			FText::Format(LOCTEXT("MeshesMissingUVs", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on UGroomAsset {AssetName} is missing UVs"), Args),
+			FText::Format(LOCTEXT("MeshesMissingUVs", "{MeshName} assigned to LOD {LodIndex} of Group {GroupIndex} on Groom Asset {AssetName} is missing UVs"), Args),
 			HairMesh
 		});
 	}
@@ -329,7 +328,7 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 	if (!GroomAsset)
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("MissingGroom", "The GroomBinding {AssetName} does not have a valid Groom assigned"), Args),
+			FText::Format(LOCTEXT("MissingGroom", "The Groom Binding {AssetName} does not have a valid Groom assigned"), Args),
 			GroomBindingAsset
 		});
 		return;
@@ -339,7 +338,7 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 	if (!GroomAsset->IsValid())
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("GroomNotValid", "The UGroomAsset {AssetName} is not a valid Groom"), Args),
+			FText::Format(LOCTEXT("GroomNotValid", "The Groom Asset {AssetName} is not a valid Groom"), Args),
 			GroomAsset
 		});
 		return;
@@ -349,7 +348,7 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 	if (!GroomAsset->AreGroupsValid())
 	{
 		Report->AddError({
-			FText::Format(LOCTEXT("GroomGroupsNotValid", "The UGroomAsset {AssetName} does not have valid Groups"), Args),
+			FText::Format(LOCTEXT("GroomGroupsNotValid", "The Groom Asset {AssetName} does not have valid Groups"), Args),
 			GroomAsset
 		});
 	}
@@ -362,10 +361,12 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 	VerifyGlobalStrandsInfoValid(GroomAsset, Args, Report);
 
 	// Check all the parts of the groom for validity against the various rules
+	uint32 TotalGuideCount = 0;
 	for (const FHairGroupInfoWithVisibility& GroupInfo : GroomAsset->GetHairGroupsInfo())
 	{
 		// Check per-group strands info
 		VerifyGroupsStrandsInfoValid(GroomAsset, GroupInfo, Args, Report, GroomMeshBounds);
+		TotalGuideCount += GroupInfo.NumGuides;
 	}
 	for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
 	{
@@ -386,15 +387,21 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 			Args.Add(TEXT("MaterialIndex"), MaterialIndex);
 			// 3012 Groom asset missing material
 			Report->AddWarning({
-				FText::Format(LOCTEXT("MissingMaterial", "The Material {MaterialIndex} on UGroomAsset {AssetName} has not got a material set"), Args),
+				FText::Format(LOCTEXT("MissingMaterial", "The Material {MaterialIndex} on Groom Asset {AssetName} has not got a material set"), Args),
 				GroomAsset
 			});
 		}
 	}
 
-	// TODO - UEFN checks
-	// 3028 Too many guides (UEFN specific)
-	// 3029 LODs incomplete (UEFN specific)
+	// 3018 Too many guides (UEFN specific)
+	if (TotalGuideCount > 2000)
+	{
+		Report->AddWarning({
+			FText::Format(LOCTEXT("UEFNStrandCountExceeded", "Groom Asset {AssetName} has more than 2000 guide curves making it unsuitable for use in UEFN"), Args),
+			GroomAsset
+		});
+	}
+	// 3019 LODs incomplete (UEFN specific)
 }
 
 #undef LOCTEXT_NAMESPACE
