@@ -14,13 +14,13 @@ class USoundWave;
 namespace Audio
 {
 	class FMixerBuffer;
+	class FMixerSourceBuffer;
 
 	// Data needed for a procedural audio task
 	struct FProceduralAudioTaskData
 	{
-		// The procedural sound wave ptr to use to generate audio with
-		// TODO: remove the need for this
-		USoundWave* ProceduralSoundWave;
+		// The source which owns this decoding task
+		FMixerSourceBuffer* SourceBuffer;
 
 		// The sound generator to use to generate audio
 		ISoundGeneratorPtr SoundGenerator;
@@ -31,17 +31,13 @@ namespace Audio
 		// The size of the audio buffer
 		int32 NumSamples;
 
-		// The number of channels of the procedural buffer
-		int32 NumChannels;
-
 		// Force decodes to execute synchronously
 		bool bForceSyncDecode;
 
 		FProceduralAudioTaskData()
-			: ProceduralSoundWave(nullptr)
+			: SourceBuffer(nullptr)
 			, AudioData(nullptr)
 			, NumSamples(0)
-			, NumChannels(0)
 			, bForceSyncDecode(false)
 		{}
 	};
@@ -188,6 +184,28 @@ namespace Audio
 
 	// Creates a task to decode a chunk of audio
 	IAudioTask* CreateAudioTask(Audio::FDeviceId InDeviceId, const FDecodeAudioTaskData& InJobData);
+
+#if ENABLE_AUDIO_DEBUG
+	struct FScopeDecodeTimer
+	{
+		FScopeDecodeTimer(double* OutResultSeconds)
+			: Result(OutResultSeconds)
+		{
+			StartCycle = FPlatformTime::Cycles64();
+		}
+		~FScopeDecodeTimer()
+		{
+			uint64 EndCycle = FPlatformTime::Cycles64();
+			if (Result)
+			{
+				*Result = static_cast<double>(EndCycle - StartCycle) * FPlatformTime::GetSecondsPerCycle64();
+			}
+		}
+
+		double* Result = nullptr;
+		uint64 StartCycle = 0;
+	};
+#endif // if ENABLE_AUDIO_DEBUG
 
 	// Creates a queue for audio decode requests with a specific Id. Tasks
 	// created with this Id will not be started immediately upon creation,

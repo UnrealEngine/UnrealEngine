@@ -2467,7 +2467,7 @@ namespace Audio
 							}
 
 							// If we're out of audio in our queue, we're done
-							if (SourceInfo.MixerSourceBuffer->GetNumBuffersQueued() == 0)
+							if (SourceInfo.MixerSourceBuffer->IsEndOfAudio())
 							{
 								SourceInfo.bIsLastBuffer = true;
 								break;

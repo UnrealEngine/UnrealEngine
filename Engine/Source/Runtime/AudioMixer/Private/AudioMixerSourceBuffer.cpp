@@ -12,6 +12,15 @@ extern int32 bDecodersCanReturnPartialBuffersCvar;
 
 namespace Audio
 {
+	int32 DirectProceduralRenderingCVar = 0;
+	FAutoConsoleVariableRef CVarDirectProceduralRendering(
+		TEXT("au.DirectProceduralRendering"),
+		DirectProceduralRenderingCVar,
+		TEXT("Render procedural sources (e.g. MetaSounds) on demand on the render thread, instead of using background tasks.\n")
+		TEXT("It is only safe to change this setting when there are no sounds playing.\n")
+		TEXT("0: Disabled, 1: Enabled"),
+		ECVF_Default);
+
 	bool FRawPCMDataBuffer::GetNextBuffer(TArrayView<float> OutSourceBufferPtr, const uint32 NumSampleToGet)
 	{
 		// TODO: support loop counts
@@ -95,6 +104,7 @@ namespace Audio
 		, bIsBus(InArgs.SoundWave->bIsSourceBus)
 		, bForceSyncDecode(InArgs.bForceSyncDecode)
 		, bHasError(false)
+		, bDirectRendering(InArgs.SoundWave->bProcedural && DirectProceduralRenderingCVar)
 	{
 		// TODO: remove the need to do this here. 1) remove need for decoders to depend on USoundWave and 2) remove need for procedural sounds to use USoundWaveProcedural
 		InArgs.SoundWave->AddPlayingSource(this);
@@ -119,8 +129,11 @@ namespace Audio
 			LoopingMode = LOOP_Never;
 		}
 
-		const uint32 TotalSamples = MONO_PCM_BUFFER_SAMPLES * NumChannels;
-		for (int32 BufferIndex = 0; BufferIndex < Audio::MAX_BUFFERS_QUEUED; ++BufferIndex)
+		// Only allocate one buffer to render into when doing direct rendering
+		const int32 NumBuffers = bDirectRendering ? 1 : Audio::MAX_BUFFERS_QUEUED;
+
+		const uint32 TotalSamples = (bDirectRendering && SoundGenerator.IsValid()) ? SoundGenerator->GetDesiredNumSamplesToRenderPerCallback() : MONO_PCM_BUFFER_SAMPLES * NumChannels;
+		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
 		{
 			SourceVoiceBuffers.Add(MakeShared<FAlignedFloatBuffer, ESPMode::ThreadSafe>());
 
@@ -183,7 +196,10 @@ namespace Audio
 
 		case EBufferType::PCMRealTime:
 		case EBufferType::Streaming:
-			SubmitInitialRealtimeBuffers();
+			if (!bDirectRendering)
+			{
+				SubmitInitialRealtimeBuffers();
+			}
 			break;
 
 		case EBufferType::Invalid:
@@ -195,20 +211,25 @@ namespace Audio
 
 	void FMixerSourceBuffer::OnBufferEnd()
 	{
+		if (bDirectRendering)
+		{
+			return;
+		}
+
 		FScopeTryLock Lock(&SoundWaveCritSec);
 
 		// If the buffer is flagged as complete and there's nothing queued remaining.
 		const bool bBufferCompleted = (NumBuffersQeueued == 0 && bBufferFinished);
-		
+
 		// If we're procedural we must have a procedural SoundWave pointer to continue.
 		const bool bProceduralStateBad = (bProcedural && !SoundWave);
-		
+
 		// If we're non-procedural and we don't have a decoder, bail. This can happen when the wave is GC'd.
 		// The Decoder and SoundWave is deleted on the GameThread via FMixerSourceBuffer::OnBeginDestroy
 		// Although this is bad state it's not an error, so just bail here.
 		const bool bDecompressionStateBad = (!bProcedural && DecompressionState == nullptr);
 
-		if (!Lock.IsLocked() || bBufferCompleted || bProceduralStateBad || bDecompressionStateBad || bHasError )
+		if (!Lock.IsLocked() || bBufferCompleted || bProceduralStateBad || bDecompressionStateBad || bHasError)
 		{
 			return;
 		}
@@ -235,10 +256,102 @@ namespace Audio
 			return nullptr;
 		}
 
+		if (bDirectRendering)
+		{
+			// Do rendering immediately.
+			FProceduralAudioTaskData NewTaskData;
+
+			// Make sure we actually have something to render
+			check(SoundGenerator.IsValid() || (SoundWave && SoundWave->bProcedural));
+
+			const int32 MaxSamples = SoundGenerator.IsValid() ? SoundGenerator->GetDesiredNumSamplesToRenderPerCallback() : MONO_PCM_BUFFER_SAMPLES * NumChannels;
+			check(CurrentBuffer == 0);
+			SourceVoiceBuffers[0]->SetNumUninitialized(MaxSamples, EAllowShrinking::No);
+
+			NewTaskData.SourceBuffer = this;
+			NewTaskData.SoundGenerator = SoundGenerator;
+			NewTaskData.AudioData = SourceVoiceBuffers[0]->GetData();
+			NewTaskData.NumSamples = MaxSamples;
+
+			FProceduralAudioTaskResults Results;
+			DoProceduralRendering(NewTaskData, Results);
+			FinishProceduralRendering(Results);
+			bBufferFinished = Results.bIsFinished;
+
+			return SourceVoiceBuffers[0];
+		}
+
 		TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe> NewBufferPtr;
 		BufferQueue.Dequeue(NewBufferPtr);
 		--NumBuffersQeueued;
 		return NewBufferPtr;
+	}
+
+	void FMixerSourceBuffer::DoProceduralRendering(const FProceduralAudioTaskData& ProceduralTaskData, FProceduralAudioTaskResults& ProceduralResult)
+	{
+#if ENABLE_AUDIO_DEBUG
+		FScopeDecodeTimer Timer(&ProceduralResult.CPUDuration);
+#endif // if ENABLE_AUDIO_DEBUG
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Procedural);
+		if (ProceduralTaskData.SoundGenerator.IsValid())
+		{
+			// Generators are responsible to zero memory in case they can't generate the requested amount of samples
+			ProceduralResult.NumSamplesWritten = ProceduralTaskData.SoundGenerator->GetNextBuffer(ProceduralTaskData.AudioData, ProceduralTaskData.NumSamples);
+			ProceduralResult.bIsFinished = ProceduralTaskData.SoundGenerator->IsFinished();
+			ProceduralResult.RelativeRenderCost = ProceduralTaskData.SoundGenerator->GetRelativeRenderCost();
+		}
+		else
+		{
+			// Make sure we've been flagged as active
+			if (!SoundWave || !SoundWave->IsGeneratingAudio())
+			{
+				// Act as if we generated audio, but return silence.
+				FMemory::Memzero(ProceduralTaskData.AudioData, ProceduralTaskData.NumSamples * sizeof(float));
+				ProceduralResult.NumSamplesWritten = ProceduralTaskData.NumSamples;
+				return;
+			}
+
+			// If we're not a float format, we need to convert the format to float
+			const EAudioMixerStreamDataFormat::Type FormatType = SoundWave->GetGeneratedPCMDataFormat();
+			if (FormatType != EAudioMixerStreamDataFormat::Float)
+			{
+				check(FormatType == EAudioMixerStreamDataFormat::Int16);
+
+				int32 ByteSize = NumChannels * ProceduralTaskData.NumSamples * sizeof(int16);
+
+				TArray<uint8> DecodeBuffer;
+				DecodeBuffer.AddUninitialized(ByteSize);
+
+				const int32 NumBytesWritten = SoundWave->GeneratePCMData(DecodeBuffer.GetData(), ProceduralTaskData.NumSamples);
+
+				check(NumBytesWritten <= ByteSize);
+
+				ProceduralResult.NumSamplesWritten = NumBytesWritten / sizeof(int16);
+				Audio::ArrayPcm16ToFloat(MakeArrayView((int16*)DecodeBuffer.GetData(), ProceduralResult.NumSamplesWritten)
+					, MakeArrayView(ProceduralTaskData.AudioData, ProceduralResult.NumSamplesWritten));
+			}
+			else
+			{
+				const int32 NumBytesWritten = SoundWave->GeneratePCMData((uint8*)ProceduralTaskData.AudioData, ProceduralTaskData.NumSamples);
+				ProceduralResult.NumSamplesWritten = NumBytesWritten / sizeof(float);
+			}
+		}
+	}
+
+	void FMixerSourceBuffer::FinishProceduralRendering(const FProceduralAudioTaskResults& TaskResult)
+	{
+		// When doing direct rendering, should only ever use buffer 0
+		check(!bDirectRendering || CurrentBuffer == 0);
+
+		SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten, EAllowShrinking::No);
+
+#if ENABLE_AUDIO_DEBUG
+		double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
+		UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
+#endif // ENABLE_AUDIO_DEBUG
+
+		// Set the render cost encountered during the last render
+		SetRelativeRenderCost(TaskResult.RelativeRenderCost);
 	}
 
 	void FMixerSourceBuffer::SubmitInitialPCMBuffers()
@@ -274,6 +387,7 @@ namespace Audio
 	void FMixerSourceBuffer::SubmitInitialRealtimeBuffers()
 	{
 		static_assert(PLATFORM_NUM_AUDIODECOMPRESSION_PRECACHE_BUFFERS <= 2 && PLATFORM_NUM_AUDIODECOMPRESSION_PRECACHE_BUFFERS >= 0, "Unsupported number of precache buffers.");
+		check(!bDirectRendering);
 
 		CurrentBuffer = 0;
 
@@ -333,6 +447,7 @@ namespace Audio
 
 	bool FMixerSourceBuffer::ReadMoreRealtimeData(ICompressedAudioInfo* InDecoder, const int32 BufferIndex, EBufferReadMode BufferReadMode)
 	{
+		check(!bDirectRendering);
 		const int32 MaxSamples = MONO_PCM_BUFFER_SAMPLES * NumChannels;
 
 		SourceVoiceBuffers[BufferIndex]->Reset();
@@ -341,26 +456,18 @@ namespace Audio
 		if (bProcedural)
 		{
 			FScopeTryLock Lock(&SoundWaveCritSec);
-			
+
 			if (Lock.IsLocked() && SoundWave)
 			{
 				FProceduralAudioTaskData NewTaskData;
 
-				// Pass the generator instance to the async task
-				if (SoundGenerator.IsValid())
-				{
-					NewTaskData.SoundGenerator = SoundGenerator;
-				}
-				else
-				{
-					// Otherwise pass the raw sound wave procedural ptr.
-					check(SoundWave && SoundWave->bProcedural);
-					NewTaskData.ProceduralSoundWave = SoundWave;
-				}
+				// Make sure we actually have something to render
+				check(SoundGenerator.IsValid() || (SoundWave && SoundWave->bProcedural));
 
+				NewTaskData.SourceBuffer = this;
+				NewTaskData.SoundGenerator = SoundGenerator;
 				NewTaskData.AudioData = SourceVoiceBuffers[BufferIndex]->GetData();
 				NewTaskData.NumSamples = MaxSamples;
-				NewTaskData.NumChannels = NumChannels;
 				AsyncTaskStartTimeInCycles = FPlatformTime::Cycles64();
 				check(!AsyncRealtimeAudioTask);
 				AsyncRealtimeAudioTask = CreateAudioTask(AuioDeviceID, NewTaskData);
@@ -389,7 +496,7 @@ namespace Audio
 
 			bHasError = true;
 			bBufferFinished = true;
-			return false;	
+			return false;
 		}
 
 		check(InDecoder != nullptr);
@@ -406,7 +513,7 @@ namespace Audio
 		NewTaskData.bForceSyncDecode = bForceSyncDecode;
 
 		AsyncTaskStartTimeInCycles = FPlatformTime::Cycles64();
-		FScopeLock Lock(&DecodeTaskCritSec);		
+		FScopeLock Lock(&DecodeTaskCritSec);
 		check(!AsyncRealtimeAudioTask);
 		AsyncRealtimeAudioTask = CreateAudioTask(AuioDeviceID, NewTaskData);
 
@@ -420,20 +527,20 @@ namespace Audio
 		{
 			switch (LoopingMode)
 			{
-				case LOOP_Never:
-					// Play out any queued buffers - once there are no buffers left, the state check at the beginning of IsFinished will fire
-					bBufferFinished = true;
-					break;
+			case LOOP_Never:
+				// Play out any queued buffers - once there are no buffers left, the state check at the beginning of IsFinished will fire
+				bBufferFinished = true;
+				break;
 
-				case LOOP_WithNotification:
-					// If we have just looped, and we are looping, send notification
-					// This will trigger a WaveInstance->NotifyFinished() in the FXAudio2SoundSournce::IsFinished() function on main thread.
-					bLoopCallback = true;
-					break;
+			case LOOP_WithNotification:
+				// If we have just looped, and we are looping, send notification
+				// This will trigger a WaveInstance->NotifyFinished() in the FXAudio2SoundSournce::IsFinished() function on main thread.
+				bLoopCallback = true;
+				break;
 
-				case LOOP_Forever:
-					// Let the sound loop indefinitely
-					break;
+			case LOOP_Forever:
+				// Let the sound loop indefinitely
+				break;
 			}
 		}
 
@@ -446,6 +553,8 @@ namespace Audio
 	void FMixerSourceBuffer::ProcessRealTimeSource()
 	{
 		FScopeLock Lock(&DecodeTaskCritSec);
+
+		// Finish current decoding task
 		if (AsyncRealtimeAudioTask)
 		{
 			AsyncRealtimeAudioTask->EnsureCompletion();
@@ -454,46 +563,38 @@ namespace Audio
 
 			switch (AsyncRealtimeAudioTask->GetType())
 			{
-				case EAudioTaskType::Decode:
-				{
-					FDecodeAudioTaskResults TaskResult;
-					AsyncRealtimeAudioTask->GetResult(TaskResult);
-					bIsFinishedOrLooped = TaskResult.bIsFinishedOrLooped;
-					
-					if (bDecodersCanReturnPartialBuffersCvar)
-					{
-						SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten);
-#if ENABLE_AUDIO_DEBUG
-						double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
-						UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
-#endif // ENABLE_AUDIO_DEBUG
-					}
-					else
-					{
-#if ENABLE_AUDIO_DEBUG
-						double AudioDuration = static_cast<double>(MONO_PCM_BUFFER_SAMPLES) / FMath::Max(1., static_cast<double>(SampleRate));
-						UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
-#endif //ENABLE_AUDIO_DEBUG
-					}
-				}
-				break;
+			case EAudioTaskType::Decode:
+			{
+				FDecodeAudioTaskResults TaskResult;
+				AsyncRealtimeAudioTask->GetResult(TaskResult);
+				bIsFinishedOrLooped = TaskResult.bIsFinishedOrLooped;
 
-				case EAudioTaskType::Procedural:
+				if (bDecodersCanReturnPartialBuffersCvar)
 				{
-					FProceduralAudioTaskResults TaskResult;
-					AsyncRealtimeAudioTask->GetResult(TaskResult);
-
-					SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten);
-					bIsFinishedOrLooped = TaskResult.bIsFinished;
+					SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten, EAllowShrinking::No);
 #if ENABLE_AUDIO_DEBUG
 					double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
 					UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
 #endif // ENABLE_AUDIO_DEBUG
-
-					// Set the render cost encountered during the last render
-					SetRelativeRenderCost(TaskResult.RelativeRenderCost);
 				}
-				break;
+				else
+				{
+#if ENABLE_AUDIO_DEBUG
+					double AudioDuration = static_cast<double>(MONO_PCM_BUFFER_SAMPLES) / FMath::Max(1., static_cast<double>(SampleRate));
+					UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
+#endif //ENABLE_AUDIO_DEBUG
+				}
+			}
+			break;
+
+			case EAudioTaskType::Procedural:
+			{
+				FProceduralAudioTaskResults TaskResult;
+				AsyncRealtimeAudioTask->GetResult(TaskResult);
+				FinishProceduralRendering(TaskResult);
+				bIsFinishedOrLooped = TaskResult.bIsFinished;
+			}
+			break;
 			}
 
 			delete AsyncRealtimeAudioTask;
@@ -513,7 +614,8 @@ namespace Audio
 			}
 		}
 
-		if (!AsyncRealtimeAudioTask)
+		// Start a new decoding task
+		if (!AsyncRealtimeAudioTask && !bDirectRendering)
 		{
 			// Update the buffer index
 			if (++CurrentBuffer > 2)
@@ -540,12 +642,23 @@ namespace Audio
 				SubmitRealTimeSourceData(bIsFinishedOrLooped);
 			}
 		}
+
+		if (bDirectRendering)
+		{
+			check(CurrentBuffer == 0);
+			SubmitBuffer(SourceVoiceBuffers[CurrentBuffer]);
+		}
 	}
 
 	void FMixerSourceBuffer::SubmitBuffer(TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe> InSourceVoiceBuffer)
 	{
 		NumBuffersQeueued++;
 		BufferQueue.Enqueue(InSourceVoiceBuffer);
+	}
+
+	bool FMixerSourceBuffer::IsEndOfAudio() const
+	{
+		return bDirectRendering ? bBufferFinished : GetNumBuffersQueued() == 0;
 	}
 
 	void FMixerSourceBuffer::DeleteDecoder()
@@ -593,7 +706,7 @@ namespace Audio
 	}
 
 	bool FMixerSourceBuffer::IsAsyncTaskInProgress() const
-	{ 
+	{
 		FScopeLock Lock(&DecodeTaskCritSec);
 		return AsyncRealtimeAudioTask != nullptr;
 	}
@@ -606,11 +719,6 @@ namespace Audio
 			return AsyncRealtimeAudioTask->IsDone();
 		}
 		return true;
-	}
-
-	bool FMixerSourceBuffer::IsGeneratorFinished() const
-	{
-		return bProcedural && SoundGenerator.IsValid() && SoundGenerator->IsFinished();
 	}
 
 	float FMixerSourceBuffer::GetRelativeRenderCost() const
@@ -629,20 +737,20 @@ namespace Audio
 		return CPUCoreUtilization.load(std::memory_order_relaxed);
 	}
 
-	void FMixerSourceBuffer::UpdateCPUCoreUtilization(double InCPUTime, double InAudioTime) 
+	void FMixerSourceBuffer::UpdateCPUCoreUtilization(double InCPUTime, double InAudioTime)
 	{
 		constexpr double AnalysisTime = 1.0;
 
 		if (InAudioTime > 0.0)
 		{
 			double NewUtilization = InCPUTime / InAudioTime;
-			
+
 			// Determine smoothing coefficients based upon duration of audio being rendered.
 			const double DigitalCutoff = 1.0 / FMath::Max(1., AnalysisTime / InAudioTime);
 			const double SmoothingBeta = FMath::Clamp(FMath::Exp(-UE_PI * DigitalCutoff), 0.0, 1.0 - UE_DOUBLE_SMALL_NUMBER);
 
 			double PriorUtilization = CPUCoreUtilization.load(std::memory_order_relaxed);
-			
+
 			// Smooth value if utilization has been initialized.
 			if (PriorUtilization > 0.0)
 			{

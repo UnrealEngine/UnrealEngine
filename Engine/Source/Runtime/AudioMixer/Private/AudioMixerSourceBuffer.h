@@ -12,6 +12,10 @@ namespace Audio
 {
 	static const int32 MAX_BUFFERS_QUEUED = 3;
 	static const int32 LOOP_FOREVER = -1;
+	extern int32 DirectProceduralRenderingCVar;
+
+	struct FProceduralAudioTaskData;
+	struct FProceduralAudioTaskResults;
 
 	struct FRawPCMDataBuffer
 	{
@@ -94,6 +98,9 @@ namespace Audio
 		// Returns true if buffer finished
 		bool DidBufferFinish() const { return bBufferFinished; }
 
+		// Returns true if the last buffer has been read
+		bool IsEndOfAudio() const;
+
 		// Called to start an async task to read more data
 		bool ReadMoreRealtimeData(ICompressedAudioInfo* InDecoder, int32 BufferIndex, EBufferReadMode BufferReadMode);
 
@@ -121,14 +128,16 @@ namespace Audio
 		void OnEndGenerate();
 		void ClearWave() { SoundWave = nullptr; }
 
-		// Returns whether or not generator is finished (returns false if generator is invalid)
-		bool IsGeneratorFinished() const;
 #if ENABLE_AUDIO_DEBUG
 		double GetCPUCoreUtilization() const;
 #endif // ENABLE_AUDIO_DEBUG
 
 		// Returns the runtime render cost
 		float GetRelativeRenderCost() const;
+
+		// Note: can be called either directly on the rendering thread or from a background decode task.
+		void DoProceduralRendering(const FProceduralAudioTaskData& ProceduralTaskData, FProceduralAudioTaskResults& ProceduralResult);
+		void FinishProceduralRendering(const FProceduralAudioTaskResults& TaskResult);
 
 	private:
 		FMixerSourceBuffer(FMixerSourceBufferInitArgs& InArgs, TArray<FAudioParameter>&& InDefaultParams);
@@ -139,7 +148,6 @@ namespace Audio
 		void ProcessRealTimeSource();
 		void SubmitBuffer(TSharedPtr<FAlignedFloatBuffer, ESPMode::ThreadSafe> InSourceVoiceBuffer);
 		void DeleteDecoder();
-
 
 		int32 NumBuffersQeueued;
 		FRawPCMDataBuffer RawPCMDataBuffer;
@@ -183,6 +191,7 @@ namespace Audio
 		uint32 bIsBus : 1;
 		uint32 bForceSyncDecode : 1;
 		uint32 bHasError : 1;
+		uint32 bDirectRendering : 1;
 		
 		virtual bool OnBeginDestroy(class USoundWave* Wave) override;
 		virtual bool OnIsReadyForFinishDestroy(class USoundWave* Wave) const override;

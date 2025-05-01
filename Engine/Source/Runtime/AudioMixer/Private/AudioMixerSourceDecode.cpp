@@ -7,6 +7,7 @@
 #include "Sound/SoundWaveProcedural.h"
 #include "HAL/RunnableThread.h"
 #include "AudioMixerBuffer.h"
+#include "AudioMixerSourceBuffer.h"
 #include "Async/Async.h"
 #include "AudioDecompress.h"
 #include "Sound/SoundGenerator.h"
@@ -27,43 +28,20 @@ FAutoConsoleVariableRef CVarForceSynchronizedAudioTaskKick(
 	TEXT("Force all Audio Tasks created in one \"audio render frame\" to be queued until they can all be \"kicked\" at once at the end of the frame.\n")
 	TEXT("0: Don't Force, 1: Force"),
 	ECVF_Default);
-	
+
 int32 bDecodersCanReturnPartialBuffersCvar = 1;
 FAutoConsoleVariableRef CVarDecodersCanReturnPartialBuffers(
 	TEXT("au.DecodersCanReturnPartialBuffers"),
 	bDecodersCanReturnPartialBuffersCvar,
 	TEXT(""),
 	ECVF_Default
-	);
+);
 
 namespace Audio
 {
 
 class FAsyncDecodeWorker : public FNonAbandonableTask
 {
-#if ENABLE_AUDIO_DEBUG
-	struct FScopeDecodeTimer
-	{
-		FScopeDecodeTimer(double* OutResultSeconds)
-		: Result(OutResultSeconds)
-		{
-			StartCycle = FPlatformTime::Cycles64();
-		}
-		~FScopeDecodeTimer()
-		{
-			uint64 EndCycle = FPlatformTime::Cycles64();
-			if (Result)
-			{
-				*Result = static_cast<double>(EndCycle - StartCycle) * FPlatformTime::GetSecondsPerCycle64();
-			}
-		}
-
-		double* Result = nullptr;
-		uint64 StartCycle = 0;
-	};
-
-#endif // if ENABLE_AUDIO_DEBUG
-
 public:
 	FAsyncDecodeWorker(const FHeaderParseAudioTaskData& InTaskData)
 		: HeaderParseAudioData(InTaskData)
@@ -96,132 +74,85 @@ public:
 
 		switch (TaskType)
 		{
-			case EAudioTaskType::Procedural:
-			{
-#if ENABLE_AUDIO_DEBUG
-				FScopeDecodeTimer Timer(&ProceduralResult.CPUDuration);
-#endif // if ENABLE_AUDIO_DEBUG
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Procedural);
-				if (ProceduralTaskData.SoundGenerator.IsValid())
-				{
-					// Generators are responsible to zero memory in case they can't generate the requested amount of samples
-					ProceduralResult.NumSamplesWritten = ProceduralTaskData.SoundGenerator->GetNextBuffer(ProceduralTaskData.AudioData, ProceduralTaskData.NumSamples);
-					ProceduralResult.bIsFinished = ProceduralTaskData.SoundGenerator->IsFinished();
-					ProceduralResult.RelativeRenderCost = ProceduralTaskData.SoundGenerator->GetRelativeRenderCost();
-				}
-				else
-				{
-					// Make sure we've been flagged as active
-					if (!ProceduralTaskData.ProceduralSoundWave || !ProceduralTaskData.ProceduralSoundWave->IsGeneratingAudio())
-					{
-						// Act as if we generated audio, but return silence.
-						FMemory::Memzero(ProceduralTaskData.AudioData, ProceduralTaskData.NumSamples * sizeof(float));
-						ProceduralResult.NumSamplesWritten = ProceduralTaskData.NumSamples;
-						return;
-					}
-
-					// If we're not a float format, we need to convert the format to float
-					const EAudioMixerStreamDataFormat::Type FormatType = ProceduralTaskData.ProceduralSoundWave->GetGeneratedPCMDataFormat();
-					if (FormatType != EAudioMixerStreamDataFormat::Float)
-					{
-						check(FormatType == EAudioMixerStreamDataFormat::Int16);
-
-						int32 NumChannels = ProceduralTaskData.NumChannels;
-						int32 ByteSize = NumChannels * ProceduralTaskData.NumSamples * sizeof(int16);
-
-						TArray<uint8> DecodeBuffer;
-						DecodeBuffer.AddUninitialized(ByteSize);
-
-						const int32 NumBytesWritten = ProceduralTaskData.ProceduralSoundWave->GeneratePCMData(DecodeBuffer.GetData(), ProceduralTaskData.NumSamples);
-
-						check(NumBytesWritten <= ByteSize);
-
-						ProceduralResult.NumSamplesWritten = NumBytesWritten / sizeof(int16);
-						Audio::ArrayPcm16ToFloat(MakeArrayView((int16*)DecodeBuffer.GetData(), ProceduralResult.NumSamplesWritten)
-							, MakeArrayView(ProceduralTaskData.AudioData, ProceduralResult.NumSamplesWritten));
-					}
-					else
-					{
-						const int32 NumBytesWritten = ProceduralTaskData.ProceduralSoundWave->GeneratePCMData((uint8*)ProceduralTaskData.AudioData, ProceduralTaskData.NumSamples);
-						ProceduralResult.NumSamplesWritten = NumBytesWritten / sizeof(float);
-					}
-				}
-			}
+		case EAudioTaskType::Procedural:
+		{
+			ProceduralTaskData.SourceBuffer->DoProceduralRendering(ProceduralTaskData, ProceduralResult);
 			break;
+		}
 
-			case EAudioTaskType::Header:
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Header);
-				HeaderParseAudioData.MixerBuffer->ReadCompressedInfo(HeaderParseAudioData.SoundWave);
-			}
-			break;
+		case EAudioTaskType::Header:
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Header);
+			HeaderParseAudioData.MixerBuffer->ReadCompressedInfo(HeaderParseAudioData.SoundWave);
+		}
+		break;
 
-			case EAudioTaskType::Decode:
-			{
+		case EAudioTaskType::Decode:
+		{
 #if ENABLE_AUDIO_DEBUG
-				FScopeDecodeTimer Timer(&DecodeResult.CPUDuration);
+			FScopeDecodeTimer Timer(&DecodeResult.CPUDuration);
 #endif // if ENABLE_AUDIO_DEBUG
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Decode);
-				int32 NumChannels = DecodeTaskData.NumChannels;
-				int32 ByteSize = NumChannels * DecodeTaskData.NumFramesToDecode * sizeof(int16);
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FAsyncDecodeWorker_Decode);
+			int32 NumChannels = DecodeTaskData.NumChannels;
+			int32 ByteSize = NumChannels * DecodeTaskData.NumFramesToDecode * sizeof(int16);
 
-				// Create a buffer to decode into that's of the appropriate size
-				TArray<uint8> DecodeBuffer;
-				DecodeBuffer.AddZeroed(ByteSize);
+			// Create a buffer to decode into that's of the appropriate size
+			TArray<uint8> DecodeBuffer;
+			DecodeBuffer.AddZeroed(ByteSize);
 
 #if PLATFORM_NUM_AUDIODECOMPRESSION_PRECACHE_BUFFERS
-				// skip the first buffers if we've already decoded them during Precache:
-				if (DecodeTaskData.bSkipFirstBuffer)
-				{
-					const int32 kPCMBufferSize = NumChannels * DecodeTaskData.NumPrecacheFrames * sizeof(int16);
-					int32 NumBytesStreamed = kPCMBufferSize;
-					if (DecodeTaskData.BufferType == EBufferType::Streaming)
-					{
-						for (int32 NumberOfBuffersToSkip = 0; NumberOfBuffersToSkip < PLATFORM_NUM_AUDIODECOMPRESSION_PRECACHE_BUFFERS; NumberOfBuffersToSkip++)
-						{
-							DecodeTaskData.DecompressionState->StreamCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize, NumBytesStreamed);
-						}
-					}
-					else
-					{
-						for (int32 NumberOfBuffersToSkip = 0; NumberOfBuffersToSkip < PLATFORM_NUM_AUDIODECOMPRESSION_PRECACHE_BUFFERS; NumberOfBuffersToSkip++)
-						{
-							DecodeTaskData.DecompressionState->ReadCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize);
-						}
-					}
-				}
-#endif
-
-				const int32 kPCMBufferSize = NumChannels * DecodeTaskData.NumFramesToDecode * sizeof(int16);
+			// skip the first buffers if we've already decoded them during Precache:
+			if (DecodeTaskData.bSkipFirstBuffer)
+			{
+				const int32 kPCMBufferSize = NumChannels * DecodeTaskData.NumPrecacheFrames * sizeof(int16);
 				int32 NumBytesStreamed = kPCMBufferSize;
 				if (DecodeTaskData.BufferType == EBufferType::Streaming)
 				{
-					DecodeResult.bIsFinishedOrLooped = DecodeTaskData.DecompressionState->StreamCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize, NumBytesStreamed);
+					for (int32 NumberOfBuffersToSkip = 0; NumberOfBuffersToSkip < PLATFORM_NUM_AUDIODECOMPRESSION_PRECACHE_BUFFERS; NumberOfBuffersToSkip++)
+					{
+						DecodeTaskData.DecompressionState->StreamCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize, NumBytesStreamed);
+					}
 				}
 				else
 				{
-					DecodeResult.bIsFinishedOrLooped = DecodeTaskData.DecompressionState->ReadCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize);
-				}
-
-				if (bDecodersCanReturnPartialBuffersCvar)
-				{
-					const int32 NumSamplesStreamed = NumBytesStreamed / sizeof(int16);
-
-					DecodeResult.NumSamplesWritten = NumSamplesStreamed;
-
-					// Convert the decoded PCM data into a float buffer while still in the async task
-					Audio::ArrayPcm16ToFloat(
-						MakeArrayView((int16*)DecodeBuffer.GetData(), NumSamplesStreamed)
-						, MakeArrayView(DecodeTaskData.AudioData, NumSamplesStreamed));
-				}
-				else
-				{
-					// Convert the decoded PCM data into a float buffer while still in the async task
-					Audio::ArrayPcm16ToFloat(MakeArrayView((int16*)DecodeBuffer.GetData(), DecodeTaskData.NumFramesToDecode * NumChannels)
-						, MakeArrayView(DecodeTaskData.AudioData, DecodeTaskData.NumFramesToDecode* NumChannels));
+					for (int32 NumberOfBuffersToSkip = 0; NumberOfBuffersToSkip < PLATFORM_NUM_AUDIODECOMPRESSION_PRECACHE_BUFFERS; NumberOfBuffersToSkip++)
+					{
+						DecodeTaskData.DecompressionState->ReadCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize);
+					}
 				}
 			}
-			break;
+#endif
+
+			const int32 kPCMBufferSize = NumChannels * DecodeTaskData.NumFramesToDecode * sizeof(int16);
+			int32 NumBytesStreamed = kPCMBufferSize;
+			if (DecodeTaskData.BufferType == EBufferType::Streaming)
+			{
+				DecodeResult.bIsFinishedOrLooped = DecodeTaskData.DecompressionState->StreamCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize, NumBytesStreamed);
+			}
+			else
+			{
+				DecodeResult.bIsFinishedOrLooped = DecodeTaskData.DecompressionState->ReadCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize);
+			}
+
+			if (bDecodersCanReturnPartialBuffersCvar)
+			{
+				const int32 NumSamplesStreamed = NumBytesStreamed / sizeof(int16);
+
+				DecodeResult.NumSamplesWritten = NumSamplesStreamed;
+
+				// Convert the decoded PCM data into a float buffer while still in the async task
+				Audio::ArrayPcm16ToFloat(
+					MakeArrayView((int16*)DecodeBuffer.GetData(), NumSamplesStreamed)
+					, MakeArrayView(DecodeTaskData.AudioData, NumSamplesStreamed));
+			}
+			else
+			{
+				// Convert the decoded PCM data into a float buffer while still in the async task
+				Audio::ArrayPcm16ToFloat(MakeArrayView((int16*)DecodeBuffer.GetData(), DecodeTaskData.NumFramesToDecode * NumChannels)
+					, MakeArrayView(DecodeTaskData.AudioData, DecodeTaskData.NumFramesToDecode * NumChannels));
+			}
+		}
+		break;
 		}
 		bIsDone = true;
 	}
@@ -296,12 +227,12 @@ public:
 	FHeaderDecodeHandle(const FHeaderParseAudioTaskData& InJobData)
 	{
 		Task = new FAsyncTask<FAsyncDecodeWorker>(InJobData);
-        if (ForceSyncAudioDecodesCvar)
-        {
-            Task->StartSynchronousTask();
-            return;
-        }
-        
+		if (ForceSyncAudioDecodesCvar)
+		{
+			Task->StartSynchronousTask();
+			return;
+		}
+
 		Task->StartBackgroundTask();
 	}
 
@@ -317,12 +248,12 @@ public:
 	FProceduralDecodeHandle(const FProceduralAudioTaskData& InJobData)
 	{
 		Task = new FAsyncTask<FAsyncDecodeWorker>(InJobData);
-        if (ForceSyncAudioDecodesCvar || InJobData.bForceSyncDecode)
-        {
-            Task->StartSynchronousTask();
-            return;
-        }
-        
+		if (ForceSyncAudioDecodesCvar || InJobData.bForceSyncDecode)
+		{
+			Task->StartSynchronousTask();
+			return;
+		}
+
 		// We tried using the background priority thread pool
 		// like other async audio decodes
 		// but that resulted in underruns, see FORT-700578
@@ -330,8 +261,8 @@ public:
 	}
 
 	virtual EAudioTaskType GetType() const override
-	{ 
-		return EAudioTaskType::Procedural; 
+	{
+		return EAudioTaskType::Procedural;
 	}
 
 	virtual void GetResult(FProceduralAudioTaskResults& OutResult) override
@@ -348,7 +279,7 @@ public:
 	FSynchronizedProceduralDecodeHandle(const FProceduralAudioTaskData& InJobData, AudioTaskQueueId InQueueId)
 	{
 		Task = new FAsyncTask<FAsyncDecodeWorker>(InJobData);
-		QueueId = InQueueId; 
+		QueueId = InQueueId;
 		{
 			FScopeLock Lock(&SynchronizationQuequesLockCs);
 			TArray<FAsyncTask<FAsyncDecodeWorker>*>* Queue = ProceduralRenderingSynchronizationQueues.Find(QueueId);
@@ -465,7 +396,7 @@ public:
 	static void DestroySynchronizedRenderQueued(AudioTaskQueueId QueueId, bool RunCurrentQueue = false)
 	{
 		FScopeLock Lock(&SynchronizationQuequesLockCs);
-		
+
 		if (RunCurrentQueue)
 		{
 			KickQueuedTasks(QueueId);
@@ -486,7 +417,7 @@ public:
 		if (Queue)
 		{
 			for (auto Task : *Queue)
-			{ 
+			{
 				Task->StartBackgroundTask();
 			}
 			NumStarted = Queue->Num();
@@ -510,19 +441,19 @@ public:
 	FDecodeHandle(const FDecodeAudioTaskData& InJobData)
 	{
 		Task = new FAsyncTask<FAsyncDecodeWorker>(InJobData);
-        if (ForceSyncAudioDecodesCvar || InJobData.bForceSyncDecode)
-        {
-            Task->StartSynchronousTask();
-            return;
-        }
-        
+		if (ForceSyncAudioDecodesCvar || InJobData.bForceSyncDecode)
+		{
+			Task->StartSynchronousTask();
+			return;
+		}
+
 		const bool bUseBackground = ShouldUseBackgroundPoolFor_FAsyncRealtimeAudioTask();
 		Task->StartBackgroundTask(bUseBackground ? GBackgroundPriorityThreadPool : GThreadPool);
 	}
 
 	virtual EAudioTaskType GetType() const override
-	{ 
-		return EAudioTaskType::Decode; 
+	{
+		return EAudioTaskType::Decode;
 	}
 
 	virtual void GetResult(FDecodeAudioTaskResults& OutResult) override
