@@ -53,9 +53,9 @@ UInterchangeSourceNode::UInterchangeSourceNode()
 	ExtraInformation.Initialize(Attributes.ToSharedRef(), UE::Interchange::SourceNode::GetExtraInformationKey());
 }
 
-void UInterchangeSourceNode::InitializeSourceNode(const FString& UniqueID, const FString& DisplayLabel)
+void UInterchangeSourceNode::InitializeSourceNode(const FString& UniqueID, const FString& DisplayLabel, UInterchangeBaseNodeContainer* NodeContainer)
 {
-	InitializeNode(UniqueID, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
+	NodeContainer->SetupNode(this, UniqueID, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 }
 
 FString UInterchangeSourceNode::GetTypeName() const
@@ -72,8 +72,7 @@ UInterchangeSourceNode* UInterchangeSourceNode::FindOrCreateUniqueInstance(UInte
 	if (!SourceNode)
 	{
 		SourceNode = NewObject<UInterchangeSourceNode>(NodeContainer, NAME_None);
-		SourceNode->InitializeNode(StaticUid, StaticUid, EInterchangeNodeContainerType::FactoryData);
-		NodeContainer->AddNode(SourceNode);
+		NodeContainer->SetupNode(SourceNode, StaticUid, StaticUid, EInterchangeNodeContainerType::FactoryData);
 	}
 
 	return SourceNode;

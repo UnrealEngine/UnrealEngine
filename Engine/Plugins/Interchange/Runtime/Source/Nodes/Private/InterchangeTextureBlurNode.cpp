@@ -15,8 +15,7 @@ UInterchangeTextureBlurNode* UInterchangeTextureBlurNode::Create(UInterchangeBas
 	UInterchangeTextureBlurNode* TextureNode = NewObject<UInterchangeTextureBlurNode>(NodeContainer);
 	const FString TextureNodeUid = UInterchangeTextureNode::MakeNodeUid(TextureNodeName);
 
-	TextureNode->InitializeNode(TextureNodeUid, FString(TextureNodeName), EInterchangeNodeContainerType::TranslatedAsset);
-	NodeContainer->AddNode(TextureNode);
+	NodeContainer->SetupNode(TextureNode, TextureNodeUid, FString(TextureNodeName), EInterchangeNodeContainerType::TranslatedAsset);
 
 	return TextureNode;
 }

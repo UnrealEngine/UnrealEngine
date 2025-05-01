@@ -1557,8 +1557,7 @@ UInterchangeShaderNode* FMaterialXSurfaceShaderAbstract::CreateShaderNode(mx::El
 	if(Node = const_cast<UInterchangeShaderNode*>(Cast<UInterchangeShaderNode>(NodeContainer.GetNode(NodeUID))); !Node)
 	{
 		Node = NewObject<UInterchangeShaderNode>(&NodeContainer);
-		Node->InitializeNode(NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
-		NodeContainer.AddNode(Node);
+		NodeContainer.SetupNode(Node, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		Node->SetCustomShaderType(ShaderType);
 
 		ShaderNodes.Add({ NodeName, OutputName }, Node);
@@ -1576,9 +1575,8 @@ UInterchangeFunctionCallShaderNode* FMaterialXSurfaceShaderAbstract::CreateFunct
 	if(Node = const_cast<UInterchangeFunctionCallShaderNode*>(Cast<UInterchangeFunctionCallShaderNode>(NodeContainer.GetNode(NodeUID))); !Node)
 	{
 		Node = NewObject<UInterchangeFunctionCallShaderNode>(&NodeContainer);
-		Node->InitializeNode(NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(Node, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		Node->SetCustomMaterialFunction(FunctionPath);
-		NodeContainer.AddNode(Node);
 
 		ShaderNodes.Add({ NodeName, OutputName}, Node);
 	}
@@ -1595,12 +1593,11 @@ UInterchangeFunctionCallShaderNode* FMaterialXSurfaceShaderAbstract::CreateFunct
 	if(Node = const_cast<UInterchangeFunctionCallShaderNode*>(Cast<UInterchangeFunctionCallShaderNode>(NodeContainer.GetNode(NodeUID))); !Node)
 	{
 		Node = NewObject<UInterchangeFunctionCallShaderNode>(&NodeContainer);
-		Node->InitializeNode(NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(Node, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		//this is just a dummy path name so the Generic Material Pipeline consider it as a FunctionCallShader but where in fact the path is given by an enum
 		Node->SetCustomMaterialFunction(TEXT("/Game/Default.Default"));
 		Node->AddInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumType, EnumType);
 		Node->AddInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumValue, EnumValue);
-		NodeContainer.AddNode(Node);
 
 		ShaderNodes.Add({ NodeName, OutputName }, Node);
 	}

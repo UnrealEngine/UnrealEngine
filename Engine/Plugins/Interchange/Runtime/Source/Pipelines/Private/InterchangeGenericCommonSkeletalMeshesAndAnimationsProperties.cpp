@@ -49,10 +49,9 @@ UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnima
 		{
 			return nullptr;
 		}
-		SkeletonFactoryNode->InitializeSkeletonNode(SkeletonUid, DisplayLabel, USkeleton::StaticClass()->GetName());
+		SkeletonFactoryNode->InitializeSkeletonNode(SkeletonUid, DisplayLabel, USkeleton::StaticClass()->GetName(), BaseNodeContainer);
 		SkeletonFactoryNode->SetCustomRootJointUid(RootJointNode->GetUniqueID());
 		SkeletonFactoryNode->SetCustomUseTimeZeroForBindPose(bUseT0AsRefPose);
-		BaseNodeContainer->AddNode(SkeletonFactoryNode);
 	}
 
 	//If we have a specified skeleton

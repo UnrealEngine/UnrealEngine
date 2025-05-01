@@ -42,13 +42,13 @@ namespace UE::InterchangeCameraActorFactory::Private
 
 		// Create a temp factory node so we don't modify our existing nodes with our changes
 		T* FactoryNodeCopy = NewObject<T>(NodeContainer, NAME_None);
-		FactoryNodeCopy->InitializeNode(
+		NodeContainer->SetupAndReplaceFactoryNode(
+			FactoryNodeCopy,
 			CameraFactoryNode->GetUniqueID(),
 			CameraFactoryNode->GetDisplayLabel(),
-			CameraFactoryNode->GetNodeContainerType()
-		);
+			CameraFactoryNode->GetNodeContainerType(),
+			CameraFactoryNode->GetUniqueID());
 
-		NodeContainer->ReplaceNode(CameraFactoryNode->GetUniqueID(), FactoryNodeCopy);
 		{
 			UInterchangeFactoryBase::FImportSceneObjectsParams ParamsCopy{ CreateSceneObjectsParams };
 			ParamsCopy.FactoryNode = FactoryNodeCopy;

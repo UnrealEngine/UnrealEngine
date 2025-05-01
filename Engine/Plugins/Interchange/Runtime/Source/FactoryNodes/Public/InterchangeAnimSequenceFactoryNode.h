@@ -46,7 +46,7 @@ public:
 	 * @param DisplayLabel - The name of the node.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
-	UE_API void InitializeAnimSequenceNode(const FString& UniqueID, const FString& DisplayLabel);
+	UE_API void InitializeAnimSequenceNode(const FString& UniqueID, const FString& DisplayLabel, UInterchangeBaseNodeContainer* NodeContainer);
 
 	/**
 	 * Override Serialize() to restore SlotMaterialDependencies on load.

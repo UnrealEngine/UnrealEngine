@@ -50,8 +50,7 @@ namespace UE
 					return nullptr;
 				}
 
-				BaseLightNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
-				NodeContainer.AddNode(BaseLightNode);
+				NodeContainer.SetupNode(BaseLightNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
 				return BaseLightNode;
 			}

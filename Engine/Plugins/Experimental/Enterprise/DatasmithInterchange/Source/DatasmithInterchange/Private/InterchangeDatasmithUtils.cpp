@@ -98,6 +98,7 @@ namespace UE::DatasmithInterchange::VariantSetUtils
 			}
 
 			const FString LevelVariantSetNodeUid = NodeUtils::GetLevelVariantSetUid(LevelVariantSet->GetName());
+			//For LevelVariantSetNode it should only be added to the NodeContainer and used if at least 1 Depndency on it have been added.
 			LevelVariantSetNode->InitializeNode(LevelVariantSetNodeUid, LevelVariantSet->GetLabel(), EInterchangeNodeContainerType::TranslatedScene);
 
 			for (int32 VariantSetIndex = 0; VariantSetIndex < LevelVariantSet->GetVariantSetsCount(); ++VariantSetIndex)
@@ -115,6 +116,7 @@ namespace UE::DatasmithInterchange::VariantSetUtils
 				}
 
 				const FString VariantSetNodeUid = NodeUtils::GetVariantSetUid(VariantSet->GetName());
+				//For VariantSetNode it should only be added to the NodeContainer and used if at least 1 Depndency on it have been added.
 				VariantSetNode->InitializeNode(VariantSetNodeUid, VariantSet->GetLabel(), EInterchangeNodeContainerType::TranslatedScene);
 
 				for (int32 VariantIndex = 0; VariantIndex < VariantSet->GetVariantsCount(); ++VariantIndex)

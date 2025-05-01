@@ -524,3 +524,32 @@ bool UInterchangeBaseNodeContainer::GetIsAncestor(const FString& NodeUniqueID, c
 
 	return false;
 }
+
+void UInterchangeBaseNodeContainer::SetupNode(UInterchangeBaseNode* Node, const FString& NodeUID,
+	const FString& DisplayLabel, EInterchangeNodeContainerType ContainerType,
+	const FString& ParentNodeUID)
+{
+	Node->InitializeNode(NodeUID, DisplayLabel, ContainerType);
+	
+	AddNode(Node);
+
+	if (ParentNodeUID.Len())
+	{
+		SetNodeParentUid(NodeUID, ParentNodeUID);
+	}
+}
+
+void UInterchangeBaseNodeContainer::SetupAndReplaceFactoryNode(UInterchangeFactoryBaseNode* Node, const FString& NodeUID,
+	const FString& DisplayLabel, EInterchangeNodeContainerType ContainerType,
+	const FString& OldNodeUID,
+	const FString& ParentNodeUID)
+{
+	Node->InitializeNode(NodeUID, DisplayLabel, ContainerType);
+
+	ReplaceNode(OldNodeUID, Node);
+
+	if (ParentNodeUID.Len())
+	{
+		SetNodeParentUid(NodeUID, ParentNodeUID);
+	}
+}

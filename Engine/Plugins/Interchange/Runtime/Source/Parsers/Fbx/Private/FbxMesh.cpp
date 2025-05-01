@@ -2200,8 +2200,7 @@ UInterchangeMeshNode* FFbxMesh::CreateMeshNode(UInterchangeBaseNodeContainer& No
 		return nullptr;
 	}
 	// Creating a UMaterialInterface
-	MeshNode->InitializeNode(NodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
-	NodeContainer.AddNode(MeshNode);
+	NodeContainer.SetupNode(MeshNode, NodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 	MeshNode->AddBooleanAttribute(TEXT("RenameLikeLegacyFbx"), true);
 	return MeshNode;
 }

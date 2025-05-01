@@ -31,8 +31,7 @@ bool FNodeContainerTest::RunTest(const FString& Parameters)
 	{
 		UInterchangeBaseNode* Node = NewObject<UInterchangeBaseNode>();
 		FString NodeUniqueID = TranslatedAssetNodePrefix + FString::FromInt(NodeIndex);
-		Node->InitializeNode(NodeUniqueID, NodeUniqueID, EInterchangeNodeContainerType::TranslatedAsset);
-		NodeContainer->AddNode(Node);
+		NodeContainer->SetupNode(Node, NodeUniqueID, NodeUniqueID, EInterchangeNodeContainerType::TranslatedAsset);
 	}
 
 	//Add a couple of translated scene Nodes
@@ -47,12 +46,7 @@ bool FNodeContainerTest::RunTest(const FString& Parameters)
 		{
 			UInterchangeBaseNode* Node = NewObject<UInterchangeBaseNode>();
 			FString NodeUniqueID = TranslatedSceneNodePrefix + FString::FromInt(NodeIndex);
-			Node->InitializeNode(NodeUniqueID, NodeUniqueID, EInterchangeNodeContainerType::TranslatedScene);
-			NodeContainer->AddNode(Node);
-			if (CurrentParentIndex != NodeIndex)
-			{
-				NodeContainer->SetNodeParentUid(NodeUniqueID, CurrentParentUid);
-			}
+			NodeContainer->SetupNode(Node, NodeUniqueID, NodeUniqueID, EInterchangeNodeContainerType::TranslatedScene, CurrentParentIndex != NodeIndex ? CurrentParentUid : TEXT(""));
 			int32 ComputeParentIndex = (NodeIndex % ChildCount == 0) ? NodeIndex : CurrentParentIndex;
 			if (ComputeParentIndex != CurrentParentIndex)
 			{
@@ -71,8 +65,7 @@ bool FNodeContainerTest::RunTest(const FString& Parameters)
 		{
 			UInterchangeBaseNode* Node = NewObject<UInterchangeBaseNode>();
 			FString NodeUniqueID = FactoryNodePrefix + FString::FromInt(NodeIndex);
-			Node->InitializeNode(NodeUniqueID, NodeUniqueID, EInterchangeNodeContainerType::FactoryData);
-			NodeContainer->AddNode(Node);
+			NodeContainer->SetupNode(Node, NodeUniqueID, NodeUniqueID, EInterchangeNodeContainerType::FactoryData);
 			Node->AddTargetNodeUid(TranslatedRootNodeUid);
 		}
 	}

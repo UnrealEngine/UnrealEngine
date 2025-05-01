@@ -20,13 +20,13 @@ public:
 	UE_API UInterchangeGeometryCacheFactoryNode();
 
 	/**
-	 * Initialize node data.
+	 * Initialize node data. Also adds it to NodeContainer.
 	 * @param UniqueID - The unique ID for this node.
 	 * @param DisplayLabel - The name of the node.
 	 * @param InAssetClass - The class the GeometryCache factory will create for this node.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
-	UE_API void InitializeGeometryCacheNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass);
+	UE_API void InitializeGeometryCacheNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass, UInterchangeBaseNodeContainer* NodeContainer);
 
 	/** For the following, see GEOMETRY_CACHES_CATEGORY Properties in InterchangeGenericMeshPipeline for more details */
 

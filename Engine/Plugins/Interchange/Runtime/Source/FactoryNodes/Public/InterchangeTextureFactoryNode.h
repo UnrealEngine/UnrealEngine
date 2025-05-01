@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
 
 #include "Engine/Texture.h"
@@ -23,10 +24,10 @@ public:
 	 * @param InAssetClass - The class the texture factory will create for this node.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Texture")
-	void InitializeTextureNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetName)
+	void InitializeTextureNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetName, UInterchangeBaseNodeContainer* NodeContainer)
 	{
 		//Initialize
-		InitializeNode(UniqueID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+		NodeContainer->SetupNode(this, UniqueID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 
 		//Set the asset name
 		FString OperationName = GetTypeName() + TEXT(".SetAssetName");

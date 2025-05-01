@@ -51,8 +51,7 @@ namespace UE
 					return nullptr;
 				}
 
-				CameraNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
-				NodeContainer.AddNode(CameraNode);
+				NodeContainer.SetupNode(CameraNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
 				return CameraNode;
 			}

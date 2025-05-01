@@ -201,10 +201,7 @@ UInterchangeShaderNode* UInterchangeShaderNode::Create(UInterchangeBaseNodeConta
 	const FString ShaderNodeUid = MakeNodeUid(NodeName, ParentNodeUid);
 
 	UInterchangeShaderNode* ShaderNode = NewObject< UInterchangeShaderNode >(NodeContainer);
-	ShaderNode->InitializeNode(ShaderNodeUid, FString(NodeName), EInterchangeNodeContainerType::TranslatedAsset);
-
-	NodeContainer->AddNode(ShaderNode);
-	NodeContainer->SetNodeParentUid(ShaderNodeUid, FString(ParentNodeUid));
+	NodeContainer->SetupNode(ShaderNode, ShaderNodeUid, FString(NodeName), EInterchangeNodeContainerType::TranslatedAsset, FString(ParentNodeUid));
 
 	return ShaderNode;
 }
@@ -282,9 +279,7 @@ UInterchangeShaderGraphNode* UInterchangeShaderGraphNode::Create(UInterchangeBas
 	const FString ShaderGraphNodeUid = MakeNodeUid(NodeName);
 
 	UInterchangeShaderGraphNode* ShaderGraphNode = NewObject< UInterchangeShaderGraphNode >(NodeContainer);
-	ShaderGraphNode->InitializeNode(ShaderGraphNodeUid, FString(NodeName), EInterchangeNodeContainerType::TranslatedAsset);
-
-	NodeContainer->AddNode(ShaderGraphNode);
+	NodeContainer->SetupNode(ShaderGraphNode, ShaderGraphNodeUid, FString(NodeName), EInterchangeNodeContainerType::TranslatedAsset);
 
 	return ShaderGraphNode;
 }

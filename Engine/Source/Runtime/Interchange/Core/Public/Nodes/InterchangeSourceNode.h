@@ -37,13 +37,13 @@ class UInterchangeSourceNode : public UInterchangeBaseNode
 
 public:
 	/**
-	 * Initialize the base data of the node.
+	 * Initialize the base data of the node. Adds it to NodeContainer.
 	 * @param UniqueID - The unique ID for this node.
 	 * @param DisplayLabel - The name of the node.
 	 *
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | source")
-	INTERCHANGECORE_API void InitializeSourceNode(const FString& UniqueID, const FString& DisplayLabel);
+	INTERCHANGECORE_API void InitializeSourceNode(const FString& UniqueID, const FString& DisplayLabel, UInterchangeBaseNodeContainer* NodeContainer);
 
 	/**
 	 * Return the node type name of the class. This is used when reporting errors.

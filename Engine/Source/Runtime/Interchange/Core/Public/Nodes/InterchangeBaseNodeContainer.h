@@ -52,6 +52,15 @@ public:
 	}
 
 	/**
+	 * Removes node from Nodes map with the given NodeUniqueID.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
+	INTERCHANGECORE_API void RemoveNode(const FString& NodeUniqueID)
+	{
+		Nodes.Remove(NodeUniqueID);
+	}
+
+	/**
 	 * Add a node to the container. The node is added into a TMap.
 	 *
 	 * @param Node - a pointer on the node you want to add
@@ -93,6 +102,18 @@ public:
 			if (T* Node = Cast<T>(NodeKeyValue.Value))
 			{
 				IterationLambda(NodeKeyValue.Key, Node);
+			}
+		}
+	}
+
+	template <typename T>
+	void GetNodeUIDsOfType(TArray<FString>& OutNodeUIDs) const
+	{
+		for (const TPair<FString, TObjectPtr<UInterchangeBaseNode>>& NodeKeyValue : Nodes)
+		{
+			if (T* Node = Cast<T>(NodeKeyValue.Value))
+			{
+				OutNodeUIDs.Add(NodeKeyValue.Key);
 			}
 		}
 	}
@@ -241,6 +262,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
 	INTERCHANGECORE_API bool GetIsAncestor(const FString& NodeUniqueID, const FString& AncestorUID) const;
+
+	INTERCHANGECORE_API void SetupNode(UInterchangeBaseNode* Node, const FString& NodeUID,
+		const FString& DisplayLabel, EInterchangeNodeContainerType ContainerType,
+		const FString& ParentNodeUID = TEXT(""));
+
+	INTERCHANGECORE_API void SetupAndReplaceFactoryNode(UInterchangeFactoryBaseNode* Node, const FString& NodeUID,
+		const FString& DisplayLabel, EInterchangeNodeContainerType ContainerType,
+		const FString& OldNodeUID,
+		const FString& ParentNodeUID = TEXT(""));
 
 private:
 

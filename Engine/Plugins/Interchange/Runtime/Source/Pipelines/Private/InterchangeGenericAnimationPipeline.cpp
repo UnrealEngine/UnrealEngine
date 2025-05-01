@@ -325,7 +325,7 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 		{
 			UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(BaseNodeContainer);
 			FString SkeletalAnimationNodeUid = UE::Interchange::Private::ConvertedFromRigidAnimationPrefixIdentifier + SceneNode->GetUniqueID();
-			SkeletalAnimationNode->InitializeNode(SkeletalAnimationNodeUid, SceneNode->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedAsset);
+			BaseNodeContainer->SetupNode(SkeletalAnimationNode, SkeletalAnimationNodeUid, SceneNode->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
 			SkeletalAnimationNode->SetCustomAnimationSampleRate(30.f);
 			SkeletalAnimationNode->SetCustomAnimationStartTime(0);
@@ -343,8 +343,6 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 				//add the payload key:
 				SkeletalAnimationNode->SetAnimationPayloadKeyForMorphTargetNodeUid(MorphTargetCurveWeight.Key, PayloadUid, EInterchangeAnimationPayLoadType::MORPHTARGETCURVEWEIGHTINSTANCE);
 			}
-
-			BaseNodeContainer->AddNode(SkeletalAnimationNode);
 
 			SceneNode->SetCustomAnimationAssetUidToPlay(SkeletalAnimationNodeUid);
 		}
@@ -412,7 +410,7 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 
 			UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(BaseNodeContainer);
 			FString SkeletalAnimationNodeUid = UE::Interchange::Private::ConvertedFromRigidAnimationPrefixIdentifier + TrackSetNode->GetUniqueID();
-			SkeletalAnimationNode->InitializeNode(SkeletalAnimationNodeUid, TrackSetNode->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedAsset);
+			BaseNodeContainer->SetupNode(SkeletalAnimationNode, SkeletalAnimationNodeUid, TrackSetNode->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
 			bool bCustomSkeletonNodeUidSet = false;
 
@@ -477,10 +475,10 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 				}
 			}
 
-			if (bCustomSkeletonNodeUidSet)
+			if (!bCustomSkeletonNodeUidSet)
 			{
 				//if no SkeletonNodeUid can be set, then the conversion failed and should not be added to the BaseNodeContainer.
-				BaseNodeContainer->AddNode(SkeletalAnimationNode);
+				BaseNodeContainer->RemoveNode(SkeletalAnimationNode->GetUniqueID());
 			}
 		}
 	}
@@ -534,7 +532,7 @@ void UInterchangeGenericAnimationPipeline::CreateLevelSequenceFactoryNode(UInter
 
 	UInterchangeLevelSequenceFactoryNode* FactoryNode = NewObject<UInterchangeLevelSequenceFactoryNode>(BaseNodeContainer, NAME_None);
 
-	FactoryNode->InitializeNode(FactoryNodeUid, TranslatedNode.GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+	BaseNodeContainer->SetupNode(FactoryNode, FactoryNodeUid, TranslatedNode.GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
 	FactoryNode->SetEnabled(true);
 
 	TArray<FString> AnimationTrackUids;
@@ -579,8 +577,6 @@ void UInterchangeGenericAnimationPipeline::CreateLevelSequenceFactoryNode(UInter
 
 	FactoryNode->AddTargetNodeUid(TranslatedNode.GetUniqueID());
 	TranslatedNode.AddTargetNodeUid(FactoryNode->GetUniqueID());
-
-	BaseNodeContainer->AddNode(FactoryNode);
 }
 
 void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& TrackNode)
@@ -766,7 +762,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	FString DisplayString = TrackNode.GetDisplayLabel();
 	UE::Interchange::Private::RenameAnimSequenceLikeLegacyFbx(DisplayString, TrackNode, SourceDatas, GetMostPipelineOuter(), BaseNodeContainer);
 
-	AnimSequenceFactoryNode->InitializeAnimSequenceNode(AnimSequenceUid, DisplayString);
+	AnimSequenceFactoryNode->InitializeAnimSequenceNode(AnimSequenceUid, DisplayString, BaseNodeContainer);
 
 	if (SkeletonFactoryNode)
 	{
@@ -942,6 +938,4 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 
 	AnimSequenceFactoryNode->AddTargetNodeUid(TrackNode.GetUniqueID());
 	TrackNode.AddTargetNodeUid(AnimSequenceFactoryNode->GetUniqueID());
-
-	BaseNodeContainer->AddNode(AnimSequenceFactoryNode);
 }

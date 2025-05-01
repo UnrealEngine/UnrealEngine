@@ -1329,8 +1329,7 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 			FString NodeUid = MakeMeshNodeUid(GroupName);
 
 			UInterchangeMeshNode* MeshNode = NewObject<UInterchangeMeshNode>(&BaseNodeContainer);
-			MeshNode->InitializeNode(NodeUid, GroupName, EInterchangeNodeContainerType::TranslatedAsset);
-			BaseNodeContainer.AddNode(MeshNode);
+			BaseNodeContainer.SetupNode(MeshNode, NodeUid, GroupName, EInterchangeNodeContainerType::TranslatedAsset);
 
 			// The payload key is the group name.
 			// A MeshDescription is generated for each group of faces.
@@ -1363,8 +1362,7 @@ bool UInterchangeOBJTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 			FString NodeUid = UInterchangeShaderGraphNode::MakeNodeUid(MakeShaderGraphNodeName(MaterialName));
 
 			UInterchangeShaderGraphNode * ShaderGraphNode = NewObject<UInterchangeShaderGraphNode>(&BaseNodeContainer);
-			ShaderGraphNode->InitializeNode(NodeUid, MaterialName, EInterchangeNodeContainerType::TranslatedAsset);
-			BaseNodeContainer.AddNode(ShaderGraphNode);
+			BaseNodeContainer.SetupNode(ShaderGraphNode, NodeUid, MaterialName, EInterchangeNodeContainerType::TranslatedAsset);
 
 			bool bUnlit = false;
 			bool bSpecular = true;

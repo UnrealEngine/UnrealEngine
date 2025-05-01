@@ -767,10 +767,8 @@ namespace UE::Interchange::Gltf::Private
 				{
 					TrackNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(&NodeContainer);
 					FString TrackNodeUid = "\\SkeletalAnimation\\" + SkeletonNodeUid + "_" + LexToString(AnimationIndex);
-					TrackNode->InitializeNode(TrackNodeUid, GLTFAnimation.Name, EInterchangeNodeContainerType::TranslatedAsset);
+					NodeContainer.SetupNode(TrackNode, TrackNodeUid, GLTFAnimation.Name, EInterchangeNodeContainerType::TranslatedAsset);
 					TrackNode->SetCustomSkeletonNodeUid(SkeletonNodeUid);
-
-					NodeContainer.AddNode(TrackNode);
 
 					for (const TPair<FString, FString>& Extra : GLTFAnimation.Extras)
 					{
@@ -992,7 +990,7 @@ namespace UE::Interchange::Gltf::Private
 				UInterchangeAnimationTrackSetNode* TrackSetNode = NewObject< UInterchangeAnimationTrackSetNode >(&NodeContainer);
 
 				const FString AnimTrackSetNodeUid = TEXT("\\Animation\\") + GLTFAnimation.UniqueId;
-				TrackSetNode->InitializeNode(AnimTrackSetNodeUid, GLTFAnimation.Name, EInterchangeNodeContainerType::TranslatedAsset);
+				NodeContainer.SetupNode(TrackSetNode, AnimTrackSetNodeUid, GLTFAnimation.Name, EInterchangeNodeContainerType::TranslatedAsset);
 
 				for (const TTuple<int32, TSet<int32>>& NodeChannelsEntry : RigidAnimation)
 				{
@@ -1013,7 +1011,7 @@ namespace UE::Interchange::Gltf::Private
 					const FString TransformAnimTrackNodeName = FString::Printf(TEXT("%s_%s"), *GltfNode.Name, *GLTFAnimation.Name);
 					const FString TransformAnimTrackNodeUid = TEXT("\\AnimationTrack\\") + TransformAnimTrackNodeName;
 
-					TransformAnimTrackNode->InitializeNode(TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+					NodeContainer.SetupNode(TransformAnimTrackNode, TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
 					TransformAnimTrackNode->SetCustomActorDependencyUid(*NodeUid);
 
@@ -1054,12 +1052,8 @@ namespace UE::Interchange::Gltf::Private
 					TransformAnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey, EInterchangeAnimationPayLoadType::CURVE);
 					TransformAnimTrackNode->SetCustomUsedChannels(UsedChannels);
 
-					NodeContainer.AddNode(TransformAnimTrackNode);
-
 					TrackSetNode->AddCustomAnimationTrackUid(TransformAnimTrackNodeUid);
 				}
-
-				NodeContainer.AddNode(TrackSetNode);
 			}
 
 			void Process()

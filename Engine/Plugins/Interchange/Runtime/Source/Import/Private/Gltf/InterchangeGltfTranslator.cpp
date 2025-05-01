@@ -232,9 +232,9 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 	const UInterchangeSceneNode* ParentSceneNode = Cast< UInterchangeSceneNode >( NodeContainer.GetNode( ParentNodeUid ) );
 
 	UInterchangeSceneNode* InterchangeSceneNode = NewObject< UInterchangeSceneNode >( &NodeContainer );
-	InterchangeSceneNode->InitializeNode( NodeUid, GltfNode.Name, EInterchangeNodeContainerType::TranslatedScene );
+	const FString ParentNodeUIDToUse = (GltfNode.Type == GLTF::FNode::EType::MeshSkinned) ? SceneNodeUid : ParentNodeUid;
+	NodeContainer.SetupNode(InterchangeSceneNode, NodeUid, GltfNode.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUIDToUse);
 	InterchangeSceneNode->SetAssetName(GltfNode.UniqueId);
-	NodeContainer.AddNode( InterchangeSceneNode );
 
 	for (const TPair<FString, FString>& Extra : GltfNode.Extras)
 	{
@@ -370,7 +370,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 				auto SetupLightIESInstanceNode = [&GltfNode, &LightIESUid, &NodeContainer](UInterchangeLightNode* LightNode, const FString& LightIESInstanceUid, const FString& DisplayLabel, const EInterchangeNodeContainerType& ContainerType)
 					{
-						LightNode->InitializeNode(LightIESInstanceUid, DisplayLabel, ContainerType);
+						NodeContainer.SetupNode(LightNode, LightIESInstanceUid, DisplayLabel, ContainerType);
 
 						if (GltfNode.LightIES.bHasColor)
 						{
@@ -384,8 +384,6 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 						}
 
 						LightNode->SetCustomIESTexture(LightIESUid);
-
-						NodeContainer.AddNode(LightNode);
 					};
 
 				if (!GltfAsset.Lights.IsValidIndex(GltfNode.LightIndex))
@@ -444,15 +442,6 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 	constexpr bool bResetCache = false;
 
 	InterchangeSceneNode->SetCustomLocalTransform(&NodeContainer, Transform, bResetCache);
-
-	if (GltfNode.Type == GLTF::FNode::EType::MeshSkinned)
-	{
-		NodeContainer.SetNodeParentUid(NodeUid, SceneNodeUid);
-	}
-	else if ( !ParentNodeUid.IsEmpty() )
-	{
-		NodeContainer.SetNodeParentUid( NodeUid, ParentNodeUid );
-	}
 
 	for ( const int32 ChildIndex : GltfNode.Children )
 	{
@@ -702,10 +691,9 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 
 			FString LightIESUid = TEXT("\\LightIES\\") + LightIES.UniqueId;
 
-			TextureLightProfileNode->InitializeNode(LightIESUid, LightIES.Name, EInterchangeNodeContainerType::TranslatedAsset);
+			NodeContainer.SetupNode(TextureLightProfileNode, LightIESUid, LightIES.Name, EInterchangeNodeContainerType::TranslatedAsset);
 			TextureLightProfileNode->SetPayLoadKey(FString::FromInt(LightIES.Index));
 
-			NodeContainer.AddNode(TextureLightProfileNode);
 		}
 	}
 
@@ -776,7 +764,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		{
 			UInterchangeStandardCameraNode* CameraNode = NewObject< UInterchangeStandardCameraNode >(&NodeContainer);
 			FString CameraNodeUid = TEXT("\\Camera\\") + GltfCamera.UniqueId;
-			CameraNode->InitializeNode(CameraNodeUid, GltfCamera.Name, EInterchangeNodeContainerType::TranslatedAsset);
+
+			NodeContainer.SetupNode(CameraNode, CameraNodeUid, GltfCamera.Name, EInterchangeNodeContainerType::TranslatedAsset);
 
 			if (GltfCamera.bIsPerspective)
 			{
@@ -796,7 +785,6 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 				CameraNode->SetCustomAspectRatio(GltfCamera.Orthographic.XMagnification / GltfCamera.Orthographic.YMagnification);
 			}
 
-			NodeContainer.AddNode(CameraNode);
 			++CameraIndex;
 		}
 	}
@@ -813,19 +801,18 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			case GLTF::FLight::EType::Directional:
 			{
 				UInterchangeDirectionalLightNode* LightNode = NewObject< UInterchangeDirectionalLightNode >(&NodeContainer);
-				LightNode->InitializeNode(LightNodeUid, GltfLight.Name, EInterchangeNodeContainerType::TranslatedAsset);
+				NodeContainer.SetupNode(LightNode, LightNodeUid, GltfLight.Name, EInterchangeNodeContainerType::TranslatedAsset);
 
 				LightNode->SetCustomLightColor(FLinearColor(GltfLight.Color));
 				LightNode->SetCustomIntensity(GltfLight.Intensity);
 
-				NodeContainer.AddNode(LightNode);
 				++LightIndex;
 			}
 				break;
 			case GLTF::FLight::EType::Point:
 			{
 				UInterchangePointLightNode* LightNode = NewObject< UInterchangePointLightNode >(&NodeContainer);
-				LightNode->InitializeNode(LightNodeUid, GltfLight.Name, EInterchangeNodeContainerType::TranslatedAsset);
+				NodeContainer.SetupNode(LightNode, LightNodeUid, GltfLight.Name, EInterchangeNodeContainerType::TranslatedAsset);
 				
 				LightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Candelas);
 				LightNode->SetCustomLightColor(FLinearColor(GltfLight.Color));
@@ -833,14 +820,13 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 				
 				LightNode->SetCustomAttenuationRadius(GltfLight.Range * GltfUnitConversionMultiplier);
 
-				NodeContainer.AddNode(LightNode);
 				++LightIndex;
 			}
 				break;
 			case GLTF::FLight::EType::Spot:
 			{
 				UInterchangeSpotLightNode* LightNode = NewObject< UInterchangeSpotLightNode >(&NodeContainer);
-				LightNode->InitializeNode(LightNodeUid, GltfLight.Name, EInterchangeNodeContainerType::TranslatedAsset);
+				NodeContainer.SetupNode(LightNode, LightNodeUid, GltfLight.Name, EInterchangeNodeContainerType::TranslatedAsset);
 
 				LightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Candelas);
 				LightNode->SetCustomLightColor(FLinearColor(GltfLight.Color));
@@ -849,7 +835,6 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 				LightNode->SetCustomInnerConeAngle(FMath::RadiansToDegrees(GltfLight.Spot.InnerConeAngle));
 				LightNode->SetCustomOuterConeAngle(FMath::RadiansToDegrees(GltfLight.Spot.OuterConeAngle));
 				
-				NodeContainer.AddNode(LightNode);
 				++LightIndex;
 			}
 				break;
@@ -899,8 +884,8 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			FString SceneName = GltfScene.Name;
 
 			FString SceneNodeUid = TEXT("\\Scene\\") + GltfScene.UniqueId;
-			SceneNode->InitializeNode( SceneNodeUid, SceneName, EInterchangeNodeContainerType::TranslatedScene );
-			NodeContainer.AddNode( SceneNode );
+
+			NodeContainer.SetupNode(SceneNode, SceneNodeUid, SceneName, EInterchangeNodeContainerType::TranslatedScene);
 
 			for (const TPair<FString, FString>& Extra : GltfScene.Extras)
 			{
@@ -1187,8 +1172,7 @@ void UInterchangeGLTFTranslator::HandleGltfVariants(UInterchangeBaseNodeContaine
 	VariantSetNode = NewObject<UInterchangeVariantSetNode>(&NodeContainer);
 
 	FString VariantSetNodeUid = TEXT("\\VariantSet\\") + FileName;
-	VariantSetNode->InitializeNode(VariantSetNodeUid, FileName, EInterchangeNodeContainerType::TranslatedScene);
-	NodeContainer.AddNode(VariantSetNode);
+	NodeContainer.SetupNode(VariantSetNode, VariantSetNodeUid, FileName, EInterchangeNodeContainerType::TranslatedScene);
 
 	VariantSetNode->SetCustomDisplayText(FileName);
 
@@ -1258,8 +1242,8 @@ void UInterchangeGLTFTranslator::HandleGltfVariants(UInterchangeBaseNodeContaine
 	UInterchangeSceneVariantSetsNode* SceneVariantSetsNode = NewObject<UInterchangeSceneVariantSetsNode>(&NodeContainer);
 
 	FString SceneVariantSetsNodeUid = TEXT("\\SceneVariantSets\\") + FileName;
-	SceneVariantSetsNode->InitializeNode(SceneVariantSetsNodeUid, FileName, EInterchangeNodeContainerType::TranslatedScene);
-	NodeContainer.AddNode(SceneVariantSetsNode);
+
+	NodeContainer.SetupNode(SceneVariantSetsNode, SceneVariantSetsNodeUid, FileName, EInterchangeNodeContainerType::TranslatedScene);
 
 	SceneVariantSetsNode->AddCustomVariantSetUid(VariantSetNodeUid);
 }
@@ -1500,8 +1484,6 @@ void UInterchangeGLTFTranslator::HandleGltfSkeletons(UInterchangeBaseNodeContain
 					SceneMeshNode->SetCustomAssetInstanceUid(SkeletalMeshNode->GetUniqueID());
 				}
 			}
-
-			NodeContainer.AddNode(SkeletalMeshNode);
 		}
 	}
 }
@@ -1530,7 +1512,7 @@ UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBas
 
 	//Create Mesh Node:
 	UInterchangeMeshNode* MeshNode = NewObject< UInterchangeMeshNode >(&NodeContainer);
-	MeshNode->InitializeNode(MeshNodeUid, MeshName, EInterchangeNodeContainerType::TranslatedAsset);
+	NodeContainer.SetupNode(MeshNode, MeshNodeUid, MeshName, EInterchangeNodeContainerType::TranslatedAsset);
 
 	int32 PrimitiveIndex = 0;
 	for (const GLTF::FPrimitive& Primitive : GltfMesh.Primitives)
@@ -1551,8 +1533,6 @@ UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBas
 	//Generate Mesh Payload:
 	FString PayloadKey = LexToString(MeshIndex);
 	MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::STATIC);
-
-	NodeContainer.AddNode(MeshNode);
 
 	//Set Slot Material Dependencies:
 	for (int32 PrimitiveCounter = 0; PrimitiveCounter < GltfMesh.Primitives.Num(); PrimitiveCounter++)
@@ -1587,7 +1567,7 @@ UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBas
 
 			//create MorphTargetMeshNode:
 			UInterchangeMeshNode* MorphTargetMeshNode = NewObject< UInterchangeMeshNode >(&NodeContainer);
-			MorphTargetMeshNode->InitializeNode(MorphTargetName, MorphTargetName, EInterchangeNodeContainerType::TranslatedAsset);
+			NodeContainer.SetupNode(MorphTargetMeshNode, MorphTargetName, MorphTargetName, EInterchangeNodeContainerType::TranslatedAsset);
 
 			//Generate Payload:
 			FString MorphTargetPayLoadKey = LexToString(MeshIndex) + TEXT(":") + LexToString(MorphTargetIndex);
@@ -1596,8 +1576,6 @@ UInterchangeMeshNode* UInterchangeGLTFTranslator::HandleGltfMesh(UInterchangeBas
 			//set mesh as a morph target:
 			MorphTargetMeshNode->SetMorphTarget(true);
 			MorphTargetMeshNode->SetMorphTargetName(MorphTargetName);
-
-			NodeContainer.AddNode(MorphTargetMeshNode);
 
 			//Set Slot Material Dependencies:
 			for (int32 PrimitiveCounter = 0; PrimitiveCounter < GltfMesh.Primitives.Num(); PrimitiveCounter++)

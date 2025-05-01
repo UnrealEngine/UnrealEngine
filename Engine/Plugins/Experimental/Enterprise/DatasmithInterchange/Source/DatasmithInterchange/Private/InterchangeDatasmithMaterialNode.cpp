@@ -123,10 +123,7 @@ namespace UE::DatasmithInterchange::MaterialUtils
 			const FString NodeUid = NodeUtils::MaterialExpressionPrefix + MaterialID + TEXT("_") + FString::FromInt(*ExpressionIndexPtr) + TEXT("_") + NodeName;
 			
 			UInterchangeShaderNode* ExpressionNode = NewObject< T >(&NodeContainer);
-			ExpressionNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
-			NodeContainer.AddNode(ExpressionNode);
-
-			NodeContainer.SetNodeParentUid(NodeUid, ParentNodeUid);
+			NodeContainer.SetupNode(ExpressionNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset, ParentNodeUid);
 
 			ExpressionNode->AddInt32Attribute(DefaultOutputIndexAttrName, DatasmithExpression.GetDefaultOutputIndex());
 			ProcessedExpressions[*ExpressionIndexPtr] = ExpressionNode;
@@ -1023,7 +1020,7 @@ namespace UE::DatasmithInterchange::MaterialUtils
 			{
 				UInterchangeMaterialInstanceNode* MaterialNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
 				const FString MaterialNodeUid = NodeUtils::MaterialPrefix + FDatasmithUtils::SanitizeObjectName(MaterialElement->GetName());
-				MaterialNode->InitializeNode(MaterialNodeUid, *FDatasmithUtils::SanitizeObjectName(MaterialElement->GetLabel()), EInterchangeNodeContainerType::TranslatedAsset);
+				NodeContainer.SetupNode(MaterialNode, MaterialNodeUid, *FDatasmithUtils::SanitizeObjectName(MaterialElement->GetLabel()), EInterchangeNodeContainerType::TranslatedAsset);
 
 				if (!BuildMaterialNode(static_cast<IDatasmithMaterialInstanceElement&>(*MaterialElement), *MaterialNode))
 				{
@@ -1040,7 +1037,7 @@ namespace UE::DatasmithInterchange::MaterialUtils
 
 				const FString& Prefix = PbrMaterialElement.GetMaterialFunctionOnly() ? NodeUtils::MaterialFunctionPrefix : NodeUtils::MaterialPrefix;
 				const FString MaterialNodeUid = Prefix + FDatasmithUtils::SanitizeObjectName(MaterialElement->GetName());
-				MaterialNode->InitializeNode(MaterialNodeUid, MaterialElement->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
+				NodeContainer.SetupNode(MaterialNode, MaterialNodeUid, MaterialElement->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
 				if (!BuildMaterialNode(PbrMaterialElement, *MaterialNode))
 				{
@@ -1055,7 +1052,7 @@ namespace UE::DatasmithInterchange::MaterialUtils
 
 				UInterchangeDecalMaterialNode* MaterialNode = NewObject<UInterchangeDecalMaterialNode>(&NodeContainer);
 				const FString MaterialNodeUid = NodeUtils::DecalMaterialPrefix + FDatasmithUtils::SanitizeObjectName(MaterialElement->GetName());
-				MaterialNode->InitializeNode(MaterialNodeUid, *FDatasmithUtils::SanitizeObjectName(MaterialElement->GetLabel()), EInterchangeNodeContainerType::TranslatedAsset);
+				NodeContainer.SetupNode(MaterialNode, MaterialNodeUid, *FDatasmithUtils::SanitizeObjectName(MaterialElement->GetLabel()), EInterchangeNodeContainerType::TranslatedAsset);
 
 				if (!BuildMaterialNode(DecalMaterialElement, *MaterialNode))
 				{
@@ -1068,7 +1065,6 @@ namespace UE::DatasmithInterchange::MaterialUtils
 			if (BaseNode)
 			{
 				BaseNode->SetAssetName(FDatasmithUtils::SanitizeObjectName(MaterialElement->GetName()));
-				NodeContainer.AddNode(BaseNode);
 			}
 		}
 

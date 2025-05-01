@@ -148,11 +148,10 @@ namespace UE
 				FString NodeName = Parser.GetFbxHelper()->GetFbxObjectName(Node);
 				FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
 				const bool bIsRootNode = Node == SDKScene->GetRootNode();
-				UInterchangeSceneNode* UnrealNode = CreateTransformNode(NodeContainer, NodeName, NodeUniqueID);
-				check(UnrealNode);
-				if (UnrealParentNode)
+				UInterchangeSceneNode* UnrealNode = CreateTransformNode(NodeContainer, NodeName, NodeUniqueID, UnrealParentNode ? UnrealParentNode->GetUniqueID() : TEXT(""));
+				if (!ensure(UnrealNode))
 				{
-					NodeContainer.SetNodeParentUid(UnrealNode->GetUniqueID(), UnrealParentNode->GetUniqueID());
+					return;
 				}
 				
 				auto GetConvertedTransform = [Node](FbxAMatrix& NewFbxMatrix)
@@ -391,11 +390,11 @@ namespace UE
 					const FString AnimTrackNodeName = FString::Printf(TEXT("%s"), *UnrealNode->GetDisplayLabel()) + CurveNodeName;
 					const FString AnimTrackNodeUid = TEXT("\\AnimationTrack\\") + AnimTrackNodeName;
 
-					AnimTrackNode->InitializeNode(AnimTrackNodeUid, AnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+					NodeContainer.SetupNode(AnimTrackNode, AnimTrackNodeUid, AnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
 					AnimTrackNode->SetCustomActorDependencyUid(*UnrealNode->GetUniqueID());
 					AnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey, PayloadType);
 					AnimTrackNode->SetCustomPropertyTrack(PropertyTrack);
-					NodeContainer.AddNode(AnimTrackNode);
 				};
 
 				const UInterchangeFbxSettings* InterchangeFbxSettings = GetDefault<UInterchangeFbxSettings>();
@@ -481,10 +480,8 @@ namespace UE
 				}
 			}
 
-			UInterchangeSceneNode* FFbxScene::CreateTransformNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUniqueID)
+			UInterchangeSceneNode* FFbxScene::CreateTransformNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FString& ParentNodeUID)
 			{
-				FString DisplayLabel(NodeName);
-				FString NodeUid(NodeUniqueID);
 				UInterchangeSceneNode* TransformNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
 				if (!ensure(TransformNode))
 				{
@@ -492,9 +489,8 @@ namespace UE
 					Message->Text = LOCTEXT("NodeAllocationError", "Unable to allocate a node when importing FBX.");
 					return nullptr;
 				}
-				// Creating a UMaterialInterface
-				TransformNode->InitializeNode(NodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene);
-				NodeContainer.AddNode(TransformNode);
+				NodeContainer.SetupNode(TransformNode, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUID);
+
 				return TransformNode;
 			}
 			
@@ -702,14 +698,12 @@ namespace UE
 						const FString TransformAnimTrackNodeName = FString::Printf(TEXT("%s"), *UnrealNode->GetDisplayLabel());
 						const FString TransformAnimTrackNodeUid = TEXT("\\AnimationTrack\\") + TransformAnimTrackNodeName;
 
-						TransformAnimTrackNode->InitializeNode(TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+						NodeContainer.SetupNode(TransformAnimTrackNode, TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
 						TransformAnimTrackNode->SetCustomActorDependencyUid(*UnrealNode->GetUniqueID());
 						TransformAnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey.GetValue(), EInterchangeAnimationPayLoadType::CURVE);
 						TransformAnimTrackNode->SetCustomUsedChannels(UsedChannels);
 
 						ProcessCustomAttributes(Parser, Node, TransformAnimTrackNode);
-
-						NodeContainer.AddNode(TransformAnimTrackNode);
 					}
 				}
 			}
@@ -871,6 +865,9 @@ namespace UE
 							if(!SkeletalAnimationTrackNode)
 							{
 								SkeletalAnimationTrackNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(&NodeContainer);
+								//In this specific instance, the processing of AnimationSequence and their existance are dependent on the "up-coming" nodes 
+								// (aka the root skeleton node should create the SkeletalAnimationTrackNode, but it really only should exist if at least 1 of the joints of the Skeleton has animation.)
+								// (this could potentially be done in a neater way by passing down the stack the SkeleotnNodeUid instead of a potentially 'fake' UInterchangeSkeletalAnimationTrackNode.)
 								SkeletalAnimationTrackNode->InitializeNode(TrackNodeUid, DisplayString, EInterchangeNodeContainerType::TranslatedAsset);
 							}
 							SkeletalAnimationTrackNode->AddBooleanAttribute(TEXT("RenameLikeLegacyFbx"), true);
@@ -1104,9 +1101,8 @@ namespace UE
 
 					const FString AnimTrackSetNodeUid = TEXT("\\Animation\\") + FString(RootNode->GetName());
 					const FString AnimTrackSetNodeDisplayLabel = FString(RootNode->GetName()) + TEXT("_TrackSetNode");
-					TrackSetNode->InitializeNode(AnimTrackSetNodeUid, AnimTrackSetNodeDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
-					NodeContainer.AddNode(TrackSetNode);
+					NodeContainer.SetupNode(TrackSetNode, AnimTrackSetNodeUid, AnimTrackSetNodeDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
 					for (const FString& TransformAnimTrackNodeUid : TransformAnimTrackNodeUids)
 					{
@@ -1237,7 +1233,8 @@ namespace UE
 						{
 							SkeletalAnimationTrackNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(&NodeContainer);
 							FString DisplayString = FFbxConvert::MakeString(CurrentAnimationStack->GetName());
-							SkeletalAnimationTrackNode->InitializeNode(TrackNodeUid, DisplayString, EInterchangeNodeContainerType::TranslatedAsset);
+
+							NodeContainer.SetupNode(SkeletalAnimationTrackNode, TrackNodeUid, DisplayString, EInterchangeNodeContainerType::TranslatedAsset);
 
 							double FrameRate = FbxTime::GetFrameRate(SDKScene->GetGlobalSettings().GetTimeMode());
 							SkeletalAnimationTrackNode->SetCustomAnimationSampleRate(FrameRate);
@@ -1251,8 +1248,6 @@ namespace UE
 						}
 
 						ProcessCustomAttributes(Parser, CurrentAnimationStack, SkeletalAnimationTrackNode);
-
-						NodeContainer.AddNode(SkeletalAnimationTrackNode);
 						
 						for (const FMorphTargetAnimationBuildingData& MorphTargetAnimationBuildingDataPerSkeletonPerAnimationIndex : MorphTargetAnimationsBuildingDataPerSkeleton.Value)
 						{

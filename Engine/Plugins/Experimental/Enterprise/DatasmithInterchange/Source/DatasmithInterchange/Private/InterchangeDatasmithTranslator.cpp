@@ -252,9 +252,7 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 
 		StaticMeshDataNode = NewObject<UDatasmithInterchangeStaticMeshDataNode>(&BaseNodeContainer);
 
-		StaticMeshDataNode->InitializeNode(StaticMeshDataNodeUid, TEXT("StaticMesh_AdditonalData"), EInterchangeNodeContainerType::TranslatedAsset);
-
-		BaseNodeContainer.AddNode(StaticMeshDataNode.Get());
+		BaseNodeContainer.SetupNode(StaticMeshDataNode.Get(), StaticMeshDataNodeUid, TEXT("StaticMesh_AdditonalData"), EInterchangeNodeContainerType::TranslatedAsset);
 	}
 
 	// Texture Nodes
@@ -273,9 +271,7 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 				const FString TextureNodeUid = NodeUtils::TexturePrefix + TextureElement->GetName();
 				const FString DisplayLabel = TextureNameProvider.GenerateUniqueName(TextureElement->GetLabel());
 
-				TextureNode->InitializeNode(TextureNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
-
-				BaseNodeContainer.AddNode(TextureNode);
+				BaseNodeContainer.SetupNode(TextureNode, TextureNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
 				if (bIsIesProfile)
 				{
@@ -342,7 +338,7 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 				const FString MeshNodeUid = NodeUtils::MeshPrefix + MeshElement->GetName();
 				const FString DisplayLabel = StaticMeshNameProvider.GenerateUniqueName(MeshElement->GetLabel());
 
-				MeshNode->InitializeNode(MeshNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
+				BaseNodeContainer.SetupNode(MeshNode, MeshNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 				MeshNode->SetPayLoadKey(LexToString(MeshIndex), EInterchangeMeshPayLoadType::STATIC);
 				MeshNode->SetSkinnedMesh(false);
 				MeshNode->SetCustomHasVertexNormal(true);
@@ -383,8 +379,6 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 						}
 					}
 				}
-
-				BaseNodeContainer.AddNode(MeshNode);
 			}
 		}
 	}
@@ -395,10 +389,8 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 		UInterchangeSceneNode* SceneNode = NewObject< UInterchangeSceneNode >(&BaseNodeContainer);
 		const FString SceneName = DatasmithScene->GetName();
 		const FString SceneNodeUid = NodeUtils::ScenePrefix + SceneName;
-		SceneNode->InitializeNode(SceneNodeUid, DatasmithScene->GetLabel(), EInterchangeNodeContainerType::TranslatedScene);
+		BaseNodeContainer.SetupNode(SceneNode, SceneNodeUid, DatasmithScene->GetLabel(), EInterchangeNodeContainerType::TranslatedScene);
 		// TODO: This should be the instantiation of the DatasmithScene asset, and create a DatasmithSceneActor.
-		
-		BaseNodeContainer.AddNode(SceneNode);
 
 		for (int32 ActorIndex = 0, ActorNum = DatasmithScene->GetActorsCount(); ActorIndex < ActorNum; ++ActorIndex)
 		{
@@ -477,10 +469,8 @@ void UInterchangeDatasmithTranslator::HandleDatasmithActor(UInterchangeBaseNodeC
 	const FString NodeUid = NodeUtils::GetActorUid(*NodeName);
 
 	UInterchangeSceneNode* InterchangeSceneNode = NewObject<UInterchangeSceneNode>(&BaseNodeContainer);
-	InterchangeSceneNode->InitializeNode(NodeUid, ActorElement->GetLabel(), EInterchangeNodeContainerType::TranslatedScene);
+	BaseNodeContainer.SetupNode(InterchangeSceneNode, NodeUid, ActorElement->GetLabel(), EInterchangeNodeContainerType::TranslatedScene, ParentNodeUid);
 	InterchangeSceneNode->SetAssetName(NodeName);
-	BaseNodeContainer.AddNode(InterchangeSceneNode);
-	BaseNodeContainer.SetNodeParentUid(NodeUid, ParentNodeUid);
 
 	const FTransform ActorTransform = ActorElement->GetRelativeTransform();
 	InterchangeSceneNode->SetCustomLocalTransform(&BaseNodeContainer, ActorElement->GetRelativeTransform(), false);
@@ -567,8 +557,7 @@ UInterchangePhysicalCameraNode* UInterchangeDatasmithTranslator::AddCameraNode(U
 
 	UInterchangePhysicalCameraNode* CameraNode = NewObject<UInterchangePhysicalCameraNode>(&BaseNodeContainer);
 	const FString CameraUid = NodeUtils::CameraPrefix + CameraActor->GetName();
-	CameraNode->InitializeNode(CameraUid, CameraActor->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
-	BaseNodeContainer.AddNode(CameraNode);
+	BaseNodeContainer.SetupNode(CameraNode, CameraUid, CameraActor->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
 	CameraNode->SetCustomFocalLength(CameraActor->GetFocalLength());
 	CameraNode->SetCustomSensorWidth(CameraActor->GetSensorWidth());
@@ -608,7 +597,7 @@ UInterchangeBaseLightNode* UInterchangeDatasmithTranslator::AddLightNode(UInterc
 		UInterchangeDatasmithAreaLightNode* AreaLightNode = NewObject<UInterchangeDatasmithAreaLightNode>(&BaseNodeContainer);
 
 		const FString LightUid = NodeUtils::LightPrefix + LightActor->GetName();
-		AreaLightNode->InitializeNode(LightUid, LightActor->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
+		BaseNodeContainer.SetupNode(AreaLightNode, LightUid, LightActor->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
 		AreaLightNode->SetCustomLightType(static_cast<EDatasmithAreaLightActorType>(AreaLightElement->GetLightType()));
 		AreaLightNode->SetCustomLightShape(static_cast<EDatasmithAreaLightActorShape>(AreaLightElement->GetLightShape()));
@@ -628,7 +617,6 @@ UInterchangeBaseLightNode* UInterchangeDatasmithTranslator::AddLightNode(UInterc
 		AreaLightNode->SetCustomSpotlightOuterAngle(AreaLightElement->GetOuterConeAngle());
 
 		LightNode = AreaLightNode;
-		BaseNodeContainer.AddNode(LightNode);
 		return LightNode;
 	}
 	else if (LightActor->IsA(EDatasmithElementType::SpotLight))
@@ -657,8 +645,7 @@ UInterchangeBaseLightNode* UInterchangeDatasmithTranslator::AddLightNode(UInterc
 	ProcessIesProfile(BaseNodeContainer, *LightActor, Cast<UInterchangeLightNode>(LightNode));
 
 	const FString LightUid = NodeUtils::LightPrefix + LightActor->GetName();
-	LightNode->InitializeNode(LightUid, LightActor->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
-	BaseNodeContainer.AddNode(LightNode);
+	BaseNodeContainer.SetupNode(LightNode, LightUid, LightActor->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
 	return LightNode;
 }
@@ -681,17 +668,15 @@ void UInterchangeDatasmithTranslator::ProcessIesProfile(UInterchangeBaseNodeCont
 	if (FPaths::FileExists(LightElement.GetIesTexturePathName()))
 	{
 		UInterchangeTextureNode* TextureNode = NewObject<UInterchangeTextureLightProfileNode>(&BaseNodeContainer);
-		TextureNode->InitializeNode(ProfileNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
-		BaseNodeContainer.AddNode(TextureNode);
+		BaseNodeContainer.SetupNode(TextureNode, ProfileNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 		bUpdateLightNode = true;
 	}
 	else if(FSoftObjectPath(LightElement.GetIesTexturePathName()).IsValid())
 	{
 		FString IESFactoryTextureId = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ProfileNodeUid);
 		UInterchangeTextureLightProfileFactoryNode* FactoryNode = NewObject<UInterchangeTextureLightProfileFactoryNode>(&BaseNodeContainer);
-		FactoryNode->InitializeNode(IESFactoryTextureId, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+		BaseNodeContainer.SetupNode(FactoryNode, IESFactoryTextureId, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 		FactoryNode->SetCustomReferenceObject(FSoftObjectPath(LightElement.GetIesTexturePathName()));
-		BaseNodeContainer.AddNode(FactoryNode);
 		bUpdateLightNode = true;
 	}
 	else
@@ -719,8 +704,7 @@ UInterchangeDecalNode* UInterchangeDatasmithTranslator::AddDecalNode(UInterchang
 
 	UInterchangeDecalNode* DecalNode = NewObject<UInterchangeDecalNode>(&BaseNodeContainer);
 	const FString DecalUid = NodeUtils::DecalPrefix + DecalActor->GetName();
-	DecalNode->InitializeNode(DecalUid, DecalActor->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
-	BaseNodeContainer.AddNode(DecalNode);
+	BaseNodeContainer.SetupNode(DecalNode, DecalUid, DecalActor->GetLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
 	DecalNode->SetCustomSortOrder(DecalActor->GetSortOrder());
 	DecalNode->SetCustomDecalSize(DecalActor->GetDimensions());

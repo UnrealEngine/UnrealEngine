@@ -17,16 +17,15 @@ void FMaterialXLightShaderAbstract::PreTranslate()
 	const FString LightNodeLabel = FString{ LightShaderNode->getName().c_str() };
 	SceneNode = NewObject<UInterchangeSceneNode>(&NodeContainer);
 	const FString SceneNodeUID = TEXT("\\Light\\") + FileName + TEXT("\\") + LightNodeLabel;
-	SceneNode->InitializeNode(SceneNodeUID, LightNodeLabel, EInterchangeNodeContainerType::TranslatedScene);
-	NodeContainer.AddNode(SceneNode);
+	NodeContainer.SetupNode(SceneNode, SceneNodeUID, LightNodeLabel, EInterchangeNodeContainerType::TranslatedScene);
 }
 
 void FMaterialXLightShaderAbstract::PostTranslate()
 {
 	const FString LightNodeLabel = FString{ LightShaderNode->getName().c_str() };
 	const FString LightNodeUid = TEXT("\\Light\\") + LightNodeLabel;
-	LightNode->InitializeNode(LightNodeUid, LightNodeLabel, EInterchangeNodeContainerType::TranslatedAsset);
-	NodeContainer.AddNode(LightNode);
+	NodeContainer.SetupNode(LightNode, LightNodeUid, LightNodeLabel, EInterchangeNodeContainerType::TranslatedAsset);
+	
 	const FString Uid = LightNode->GetUniqueID();
 	SceneNode->SetCustomAssetInstanceUid(Uid);
 

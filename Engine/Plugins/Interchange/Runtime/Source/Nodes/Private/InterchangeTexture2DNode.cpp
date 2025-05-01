@@ -15,8 +15,7 @@ FString UInterchangeTexture2DNode::MakeNodeUid(const FStringView NodeName)
 	UInterchangeTexture2DNode* TextureNode = NewObject< UInterchangeTexture2DNode >(NodeContainer);
 	const FString TextureNodeUid = UInterchangeTextureNode::MakeNodeUid(TextureNodeName);
 
-	TextureNode->InitializeNode(TextureNodeUid, FString(TextureNodeName), EInterchangeNodeContainerType::TranslatedAsset);
-	NodeContainer->AddNode(TextureNode);
+	NodeContainer->SetupNode(TextureNode, TextureNodeUid, FString(TextureNodeName), EInterchangeNodeContainerType::TranslatedAsset);
 
 	return TextureNode;
 }

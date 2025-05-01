@@ -17,9 +17,7 @@ UInterchangeSpecularProfileNode* UInterchangeSpecularProfileNode::Create(UInterc
 	const FString SpecularProfileNodeUid = MakeNodeUid(NodeName);
 
 	UInterchangeSpecularProfileNode* SpecularProfileNode = NewObject<UInterchangeSpecularProfileNode>(NodeContainer);
-	SpecularProfileNode->InitializeNode(SpecularProfileNodeUid, FString{ NodeName }, EInterchangeNodeContainerType::TranslatedAsset);
-
-	NodeContainer->AddNode(SpecularProfileNode);
+	NodeContainer->SetupNode(SpecularProfileNode, SpecularProfileNodeUid, FString{ NodeName }, EInterchangeNodeContainerType::TranslatedAsset);
 
 	return SpecularProfileNode;
 }

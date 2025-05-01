@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeGeometryCacheFactoryNode.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGeometryCacheFactoryNode)
 
@@ -9,10 +10,10 @@ UInterchangeGeometryCacheFactoryNode::UInterchangeGeometryCacheFactoryNode()
 	AssetClass = nullptr;
 }
 
-void UInterchangeGeometryCacheFactoryNode::InitializeGeometryCacheNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass)
+void UInterchangeGeometryCacheFactoryNode::InitializeGeometryCacheNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass, UInterchangeBaseNodeContainer* NodeContainer)
 {
 	bIsNodeClassInitialized = false;
-	InitializeNode(UniqueID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+	NodeContainer->SetupNode(this, UniqueID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 
 	FString OperationName = GetTypeName() + TEXT(".SetAssetClassName");
 	InterchangePrivateNodeBase::SetCustomAttribute<FString>(*Attributes, ClassNameAttributeKey, OperationName, InAssetClass);

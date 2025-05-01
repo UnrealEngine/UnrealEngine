@@ -23,8 +23,7 @@ UInterchangeCommonPipelineDataFactoryNode* UInterchangeCommonPipelineDataFactory
 	if (!CommonPipelineDataFactoryNode)
 	{
 		CommonPipelineDataFactoryNode = NewObject<UInterchangeCommonPipelineDataFactoryNode>(NodeContainer, NAME_None);
-		CommonPipelineDataFactoryNode->InitializeNode(StaticUid, StaticUid, EInterchangeNodeContainerType::FactoryData);
-		NodeContainer->AddNode(CommonPipelineDataFactoryNode);
+		NodeContainer->SetupNode(CommonPipelineDataFactoryNode, StaticUid, StaticUid, EInterchangeNodeContainerType::FactoryData);
 	}
 	return CommonPipelineDataFactoryNode;
 }

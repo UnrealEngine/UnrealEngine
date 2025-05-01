@@ -413,12 +413,12 @@ protected:
 				if(TextureNode == nullptr)
 				{
 					TextureNode = NewObject<TextureTypeNode>(&NodeContainer);
-					TextureNode->InitializeNode(TextureNodeUID, Filename, EInterchangeNodeContainerType::TranslatedAsset);
+					NodeContainer.SetupNode(TextureNode, TextureNodeUID, Filename, EInterchangeNodeContainerType::TranslatedAsset);
+
 					if (bGeomPropImage)
 					{
 						TextureNode->SetDisplayLabel(Node->getName().c_str());
 					}
-					NodeContainer.AddNode(TextureNode);
 
 					if(FPaths::IsRelative(Filepath))
 					{

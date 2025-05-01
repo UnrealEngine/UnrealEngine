@@ -45,10 +45,9 @@ namespace UE::Interchange::Private
 			return false;
 		}
 
-		TextureNode->InitializeNode(NodeUID, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
-		TextureNode->SetPayLoadKey(Filename);
+		BaseNodeContainer.SetupNode(TextureNode, NodeUID, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
-		BaseNodeContainer.AddNode(TextureNode);
+		TextureNode->SetPayLoadKey(Filename);
 
 		return true;
 	}

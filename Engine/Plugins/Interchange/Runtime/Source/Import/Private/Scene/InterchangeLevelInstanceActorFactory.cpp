@@ -146,9 +146,8 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 				UInterchangeBaseNodeContainer* MutableNodeContainer = const_cast<UInterchangeBaseNodeContainer*>(CreateSceneObjectsParams.NodeContainer);
 				UInterchangeFactoryBaseNode* BpFactoryNode = NewObject<UInterchangeFactoryBaseNode>(MutableNodeContainer);
 				FString UniqueId = FGuid::NewGuid().ToString(EGuidFormats::Base36Encoded);
-				BpFactoryNode->InitializeNode(UniqueId, NewBP->GetName(), EInterchangeNodeContainerType::FactoryData);
+				MutableNodeContainer->SetupNode(BpFactoryNode, UniqueId, NewBP->GetName(), EInterchangeNodeContainerType::FactoryData);
 				BpFactoryNode->SetCustomReferenceObject(NewBP);
-				MutableNodeContainer->AddNode(BpFactoryNode);
 
 				AssetInfo.ImportedObject = NewBP;
 				AssetInfo.Factory = this;

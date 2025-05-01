@@ -34,10 +34,7 @@ UInterchangeMaterialInstanceNode* UInterchangeMaterialInstanceNode::Create(UInte
 	const FString MaterialInstanceNodeUid = MakeNodeUid(NodeName, ParentNodeUid);
 
 	UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(NodeContainer);
-	MaterialInstanceNode->InitializeNode(MaterialInstanceNodeUid, FString(NodeName), EInterchangeNodeContainerType::TranslatedAsset);
-
-	NodeContainer->AddNode(MaterialInstanceNode);
-	NodeContainer->SetNodeParentUid(MaterialInstanceNodeUid, FString(ParentNodeUid));
+	NodeContainer->SetupNode(MaterialInstanceNode, MaterialInstanceNodeUid, FString(NodeName), EInterchangeNodeContainerType::TranslatedAsset, FString(ParentNodeUid));
 
 	return MaterialInstanceNode;
 }

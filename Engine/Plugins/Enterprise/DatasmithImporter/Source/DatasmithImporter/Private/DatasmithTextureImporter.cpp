@@ -440,9 +440,8 @@ void UDatasmithTexturePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* B
 		return;
 	}
 	//Creating a UTexture2D
-	TextureFactoryNode->InitializeTextureNode(NodeUID, DisplayLabel, TextureTranslatedNode->GetDisplayLabel());
+	TextureFactoryNode->InitializeTextureNode(NodeUID, DisplayLabel, TextureTranslatedNode->GetDisplayLabel(), BaseNodeContainer);
 	TextureFactoryNode->SetCustomTranslatedTextureNodeUid(TextureTranslatedNode->GetUniqueID());
-	BaseNodeContainer->AddNode(TextureFactoryNode);
 
 	TOptional< bool > bFlipNormalMapGreenChannel;
 	TOptional< TextureMipGenSettings > MipGenSettings;

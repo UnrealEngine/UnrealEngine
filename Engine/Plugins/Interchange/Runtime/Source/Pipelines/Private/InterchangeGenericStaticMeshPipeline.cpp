@@ -467,8 +467,7 @@ UInterchangeStaticMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateStatic
 		return nullptr;
 	}
 
-	StaticMeshFactoryNode->InitializeStaticMeshNode(StaticMeshUid, DisplayLabel, UStaticMesh::StaticClass()->GetName());
-	BaseNodeContainer->AddNode(StaticMeshFactoryNode);
+	StaticMeshFactoryNode->InitializeStaticMeshNode(StaticMeshUid, DisplayLabel, UStaticMesh::StaticClass()->GetName(), BaseNodeContainer);
 
 	//Set the pipeline import sockets property
 	StaticMeshFactoryNode->SetCustomImportSockets(CommonMeshesProperties->bImportSockets);
@@ -542,11 +541,12 @@ UInterchangeStaticMeshLodDataNode* UInterchangeGenericMeshPipeline::CreateStatic
 		return nullptr;
 	}
 
-	StaticMeshLodDataNode->InitializeNode(NodeUID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+	BaseNodeContainer->SetupNode(StaticMeshLodDataNode, NodeUID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+
 	StaticMeshLodDataNode->SetOneConvexHullPerUCX(bOneConvexHullPerUCX);
 	StaticMeshLodDataNode->SetImportCollision(bCollision);
 	StaticMeshLodDataNode->SetImportCollisionType(Collision);
-	BaseNodeContainer->AddNode(StaticMeshLodDataNode);
+	
 	return StaticMeshLodDataNode;
 }
 

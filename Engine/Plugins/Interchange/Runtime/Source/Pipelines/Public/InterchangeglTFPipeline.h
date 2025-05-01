@@ -29,7 +29,7 @@ public:
 
 	UE_API TArray<FString> ValidateMaterialInstancesAndParameters() const;
 
-	UE_API void BuildMaterialInstance(const UInterchangeShaderGraphNode* ShaderGraphNode, UInterchangeMaterialInstanceFactoryNode* materialInstanceNode);
+	UE_API UInterchangeMaterialInstanceFactoryNode* BuildMaterialInstance(UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeShaderGraphNode* ShaderGraphNode, const FString& OldFactoryNodeUId);
 
 	bool IsMaterialParentsEditible() { return bMaterialParentsEditible; }
 	void SetMaterialParentsEditible(bool bEditible) { bMaterialParentsEditible = bEditible; }

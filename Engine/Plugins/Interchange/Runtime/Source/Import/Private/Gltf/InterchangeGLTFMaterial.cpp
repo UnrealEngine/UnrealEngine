@@ -194,9 +194,8 @@ namespace UE::Interchange::GLTFMaterials
 			FString MaterailFunctionFileName = FPaths::GetBaseFilename(MaterialFunctionPath);
 
 			UInterchangeFunctionCallShaderNode* MF_Body_Node = NewObject<UInterchangeFunctionCallShaderNode>(&NodeContainer);
-			MF_Body_Node->InitializeNode(UInterchangeShaderNode::MakeNodeUid(MaterailFunctionFileName, ShaderGraphNode->GetUniqueID()), MaterailFunctionFileName, EInterchangeNodeContainerType::TranslatedAsset);
+			NodeContainer.SetupNode(MF_Body_Node, UInterchangeShaderNode::MakeNodeUid(MaterailFunctionFileName, ShaderGraphNode->GetUniqueID()), MaterailFunctionFileName, EInterchangeNodeContainerType::TranslatedAsset);
 			MF_Body_Node->SetCustomMaterialFunction(MaterialFunctionPath);
-			NodeContainer.AddNode(MF_Body_Node);
 
 			MaterialNode = MF_Body_Node;
 

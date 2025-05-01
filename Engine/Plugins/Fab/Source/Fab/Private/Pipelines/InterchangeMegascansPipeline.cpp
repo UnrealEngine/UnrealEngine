@@ -360,9 +360,7 @@ void UInterchangeMegascansPipeline::SetupMeshLod(UInterchangeStaticMeshFactoryNo
 	if (StaticMeshLodDataNode == nullptr)
 	{
 		StaticMeshLodDataNode = NewObject<UInterchangeStaticMeshLodDataNode>(BaseNodeContainer, NAME_None);
-		StaticMeshLodDataNode->InitializeNode(StaticMeshLodDataNodeUid, GetStaticMeshLodDataNodeDisplayName(LodIndex), EInterchangeNodeContainerType::FactoryData);
-		BaseNodeContainer->AddNode(StaticMeshLodDataNode);
-		BaseNodeContainer->SetNodeParentUid(StaticMeshLodDataNodeUid, StaticMeshFactoryUid);
+		BaseNodeContainer->SetupNode(StaticMeshLodDataNode, StaticMeshLodDataNodeUid, GetStaticMeshLodDataNodeDisplayName(LodIndex), EInterchangeNodeContainerType::FactoryData, StaticMeshFactoryUid);
 		StaticMeshFactoryNode->AddLodDataUniqueId(StaticMeshLodDataNodeUid);
 	}
 
@@ -398,13 +396,10 @@ void UInterchangeMegascansPipeline::SetFoliageType(const UInterchangeStaticMeshF
 	const FString FoliageTypeNodeDisplayLabel = StaticMeshFactoryNode->GetDisplayLabel().Replace(TEXT("SM_"), TEXT("FT_"), ESearchCase::CaseSensitive);
 
 	UInterchangeInstancedFoliageTypeFactoryNode* InstancedFoliageTypeFactoryNode = NewObject<UInterchangeInstancedFoliageTypeFactoryNode>(BaseNodeContainer, NAME_None);
-	InstancedFoliageTypeFactoryNode->InitializeNode(FoliageTypeNodeUid, FoliageTypeNodeDisplayLabel, EInterchangeNodeContainerType::FactoryData);
+	BaseNodeContainer->SetupNode(InstancedFoliageTypeFactoryNode, FoliageTypeNodeUid, FoliageTypeNodeDisplayLabel, EInterchangeNodeContainerType::FactoryData, StaticMeshFactoryNodeUid);
 
 	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(BaseNodeContainer);
 	UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(InstancedFoliageTypeFactoryNode, SourceNode);
-
-	BaseNodeContainer->AddNode(InstancedFoliageTypeFactoryNode);
-	BaseNodeContainer->SetNodeParentUid(FoliageTypeNodeUid, StaticMeshFactoryNodeUid);
 
 	StaticMeshFactoryNode->AddTargetNodeUid(FoliageTypeNodeUid);
 	InstancedFoliageTypeFactoryNode->AddTargetNodeUid(StaticMeshFactoryNodeUid);

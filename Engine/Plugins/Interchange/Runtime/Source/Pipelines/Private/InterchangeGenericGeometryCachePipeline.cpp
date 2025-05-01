@@ -93,8 +93,7 @@ UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeo
 		return nullptr;
 	}
 
-	GeometryCacheFactoryNode->InitializeGeometryCacheNode(StaticMeshUid, DisplayLabel, UGeometryCache::StaticClass()->GetName());
-	BaseNodeContainer->AddNode(GeometryCacheFactoryNode);
+	GeometryCacheFactoryNode->InitializeGeometryCacheNode(StaticMeshUid, DisplayLabel, UGeometryCache::StaticClass()->GetName(), BaseNodeContainer);
 
 	// For now, keep all the mesh sections separate since each section will be in its own track in the GeometryCache
 	GeometryCacheFactoryNode->SetCustomKeepSectionsSeparate(true);

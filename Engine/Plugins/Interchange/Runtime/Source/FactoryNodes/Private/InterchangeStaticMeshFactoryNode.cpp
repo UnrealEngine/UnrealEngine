@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeStaticMeshFactoryNode.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "Engine/StaticMesh.h"
 
@@ -77,10 +78,10 @@ UInterchangeStaticMeshFactoryNode::UInterchangeStaticMeshFactoryNode()
 	SocketUids.Initialize(Attributes, UE::Interchange::FStaticMeshNodeStaticData::GetSocketUidsBaseKey().ToString());
 }
 
-void UInterchangeStaticMeshFactoryNode::InitializeStaticMeshNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass)
+void UInterchangeStaticMeshFactoryNode::InitializeStaticMeshNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass, UInterchangeBaseNodeContainer* NodeContainer)
 {
 	bIsNodeClassInitialized = false;
-	InitializeNode(UniqueID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+	NodeContainer->SetupNode(this, UniqueID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 
 	FString OperationName = GetTypeName() + TEXT(".SetAssetClassName");
 	InterchangePrivateNodeBase::SetCustomAttribute<FString>(*Attributes, ClassNameAttributeKey, OperationName, InAssetClass);

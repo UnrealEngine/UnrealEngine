@@ -756,14 +756,12 @@ namespace UE::InterchangeUsdPipeline::Private
 		UObject* Object = nullptr;
 		CompatibleFactoryNode->CopyWithObject(OriginalFactoryNode, Object);
 
-		CompatibleFactoryNode->InitializeNode(
+		InNodeContainer->SetupNode(
+			CompatibleFactoryNode,
 			CompatibleNodeUid,
 			OriginalFactoryNode->GetDisplayLabel() + TEXT("_Compatible"),
-			OriginalFactoryNode->GetNodeContainerType()
-		);
-
-		InNodeContainer->AddNode(CompatibleFactoryNode);
-
+			OriginalFactoryNode->GetNodeContainerType());
+		
 		// Cleanup our old primvar to UV Index mapping in case we don't overlap perfectly
 		for (const TPair<FString, int32>& OldPair : OriginalMaterialPrimvarInfo->PrimvarToUVIndex)
 		{

@@ -345,7 +345,7 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 			}
 
 			VolumeNode = NewObject<UInterchangeVolumeNode>(&NodeContainer);
-			VolumeNode->InitializeNode(VolumeNodeUid, BaseFilename, EInterchangeNodeContainerType::TranslatedAsset);
+			NodeContainer.SetupNode(VolumeNode, VolumeNodeUid, BaseFilename, EInterchangeNodeContainerType::TranslatedAsset);
 			VolumeNode->SetAssetName(VolumeNodeUid);
 			VolumeNode->SetCustomFileName(Filename);
 			if (!AnimationID.IsEmpty())
@@ -353,8 +353,6 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 				VolumeNode->SetCustomAnimationID(AnimationID);
 				VolumeNode->AddCustomFrameIndexInAnimation(FilenameIndex);
 			}
-
-			NodeContainer.AddNode(VolumeNode);
 		}
 
 		// Generate nodes for each volume grid
@@ -370,7 +368,7 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 			}
 
 			UInterchangeVolumeGridNode* GridNode = NewObject<UInterchangeVolumeGridNode>(&NodeContainer);
-			GridNode->InitializeNode(GridNodeUid, GridName, EInterchangeNodeContainerType::TranslatedAsset);
+			NodeContainer.SetupNode(GridNode, GridNodeUid, GridName, EInterchangeNodeContainerType::TranslatedAsset, VolumeNodeUid);
 			GridNode->SetCustomElementType(GridTypeToInterchangeGridType(GridInfo.Type));
 			GridNode->SetCustomNumComponents(GridInfo.NumComponents);
 			GridNode->SetCustomGridTransform(GridInfo.Transform);
@@ -379,9 +377,6 @@ bool UInterchangeOpenVDBTranslator::Translate(UInterchangeBaseNodeContainer& Nod
 			GridNode->SetCustomGridActiveDimensions(GridInfo.VolumeActiveDim);
 
 			VolumeNode->AddCustomGridDependency(GridNodeUid);
-
-			NodeContainer.AddNode(GridNode);
-			NodeContainer.SetNodeParentUid(GridNodeUid, VolumeNodeUid);
 		}
 	}
 

@@ -5,6 +5,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeSkeletalMeshFactoryNode)
 
@@ -54,10 +55,10 @@ UInterchangeSkeletalMeshFactoryNode::UInterchangeSkeletalMeshFactoryNode()
 	AssetClass = nullptr;
 }
 
-void UInterchangeSkeletalMeshFactoryNode::InitializeSkeletalMeshNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass)
+void UInterchangeSkeletalMeshFactoryNode::InitializeSkeletalMeshNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass, UInterchangeBaseNodeContainer* NodeContainer)
 {
 	bIsNodeClassInitialized = false;
-	InitializeNode(UniqueID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+	NodeContainer->SetupNode(this, UniqueID, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 
 	FString OperationName = GetTypeName() + TEXT(".SetAssetClassName");
 	InterchangePrivateNodeBase::SetCustomAttribute<FString>(*Attributes, ClassNameAttributeKey, OperationName, InAssetClass);

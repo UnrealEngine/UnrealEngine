@@ -86,10 +86,8 @@ namespace UE::DatasmithInterchange::NodeUtils
 			}
 
 			//Creating a Material
-			FactoryNode->InitializeNode(FactoryNodeUid, Node->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
-
-			NodeContainer->AddNode(FactoryNode);
-
+			NodeContainer->SetupNode(FactoryNode, FactoryNodeUid, Node->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+			
 			FactoryNode->AddTargetNodeUid(Node->GetUniqueID());
 			FactoryNode->SetAssetName(Node->GetAssetName());
 

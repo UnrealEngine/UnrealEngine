@@ -204,6 +204,7 @@ public:
 	 * Initialize the base data of the node.
 	 * @param UniqueID - The unique ID for this node.
 	 * @param DisplayLabel - The name of the node.
+	 * If the Node to initialize also will get a Parent, then the UInterchangeBaseNodeContainer's SetupNode is better suited.
 	 *
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
@@ -451,6 +452,7 @@ public:
 	 * Return the parent unique ID. If the attribute does not exist, returns InvalidNodeUid().
 	 * 
 	 * Use UInterchangeBaseNodeContainer::SetNodeParentUid function to create a parent hierarchy. This will ensure the container cache is always in sync
+	 * It's suggested to use SetupNode (that will Iintialize, Add to container and setup the Parent hierarchy as well).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
 	INTERCHANGECORE_API FString GetParentUid() const;
@@ -572,6 +574,7 @@ protected:
 	/**
 	 * Set the parent unique ID.
 	 * Use UInterchangeBaseNodeContainer::SetNodeParentUid function to create a parent hierarchy. This will ensure the container cache is always in sync
+	 * It's suggested to use SetupNode (that will Iintialize, Add to container and setup the Parent hierarchy as well).
 	 */
 	bool SetParentUid(const FString& ParentUid);
 

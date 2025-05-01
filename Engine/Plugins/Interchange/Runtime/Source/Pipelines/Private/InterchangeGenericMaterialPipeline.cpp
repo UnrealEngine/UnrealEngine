@@ -203,10 +203,7 @@ namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
 			return nullptr;
 		}
 
-		Expression->InitializeNode(UniqueId, Label, EInterchangeNodeContainerType::FactoryData);
-
-		BaseNodeContainer->AddNode(Expression);
-		BaseNodeContainer->SetNodeParentUid(UniqueId, MaterialFactoryNode->GetUniqueID());
+		BaseNodeContainer->SetupNode(Expression, UniqueId, Label, EInterchangeNodeContainerType::FactoryData, MaterialFactoryNode->GetUniqueID());
 
 		UpdateFunctionCallExpression(*Expression, MaterialFunctionPath);
 
@@ -955,9 +952,8 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 				continue;
 			}
 			//Creating a Material
-			MaterialFactoryNode->InitializeNode(NodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+			BaseNodeContainer->SetupNode(MaterialFactoryNode, NodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 
-			BaseNodeContainer->AddNode(MaterialFactoryNode);
 			MaterialFactoryNode->AddTargetNodeUid(MaterialNode->GetUniqueID());
 			MaterialNode->AddTargetNodeUid(MaterialFactoryNode->GetUniqueID());
 		}
@@ -1036,11 +1032,9 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 
 			const FString DisplayLabel = MaterialReferenceNode->GetDisplayLabel();
 			const FString NodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MaterialReferenceNode->GetUniqueID());
-			FactoryNode->InitializeNode(NodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+			BaseNodeContainer->SetupNode(FactoryNode, NodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 
 			FactoryNode->SetCustomReferenceObject(FSoftObjectPath{MaterialContentPath});
-
-			BaseNodeContainer->AddNode(FactoryNode);
 
 			BaseMaterialFactoryNodes.Add(FactoryNode);
 
@@ -1174,9 +1168,8 @@ UInterchangeBaseMaterialFactoryNode* UInterchangeGenericMaterialPipeline::Create
 			return nullptr;
 		}
 
-		MaterialFactoryNode->InitializeNode(NodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+		BaseNodeContainer->SetupNode(MaterialFactoryNode, NodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
 
-		BaseNodeContainer->AddNode(MaterialFactoryNode);
 		MaterialFactoryNode->AddTargetNodeUid(MaterialNode->GetUniqueID());
 		MaterialNode->AddTargetNodeUid(MaterialFactoryNode->GetUniqueID());
 	}
@@ -3099,8 +3092,7 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 	FString ShaderType;
 	ShaderNode->GetCustomShaderType(ShaderType);
 
-	MaterialExpression->InitializeNode(MaterialExpressionUid, ShaderNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
-	BaseNodeContainer->AddNode(MaterialExpression);
+	BaseNodeContainer->SetupNode(MaterialExpression, MaterialExpressionUid, ShaderNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData, ParentUid);
 
 	if (*ShaderType == Nodes::FlattenNormal::Name)
 	{
@@ -3218,11 +3210,6 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 		}
 	}
 
-	if (!ParentUid.IsEmpty())
-	{
-		BaseNodeContainer->SetNodeParentUid(MaterialExpressionUid, ParentUid);
-	}
-
 	MaterialExpression->AddTargetNodeUid(ShaderNode->GetUniqueID());
 
 	if (*ShaderType == Nodes::TextureSample::Name
@@ -3273,9 +3260,7 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 
 	UInterchangeMaterialExpressionFactoryNode* MaterialExpressionFactoryNode = NewObject<UInterchangeMaterialExpressionFactoryNode>(BaseNodeContainer);
 	MaterialExpressionFactoryNode->SetCustomExpressionClassName(MaterialExpressionClass->GetName());
-	MaterialExpressionFactoryNode->InitializeNode(MaterialExpressionUid, ExpressionName, EInterchangeNodeContainerType::FactoryData);
-	BaseNodeContainer->AddNode(MaterialExpressionFactoryNode);
-	BaseNodeContainer->SetNodeParentUid(MaterialExpressionUid, ParentUid);
+	BaseNodeContainer->SetupNode(MaterialExpressionFactoryNode, MaterialExpressionUid, ExpressionName, EInterchangeNodeContainerType::FactoryData, ParentUid);
 
 	return MaterialExpressionFactoryNode;
 }
@@ -3627,7 +3612,8 @@ void UInterchangeGenericMaterialPipeline::CreateSpecularProfileFactoryNode(const
 
 	UInterchangeSpecularProfileFactoryNode* FactoryNode = NewObject<UInterchangeSpecularProfileFactoryNode>(BaseNodeContainer, NAME_None);
 
-	FactoryNode->InitializeNode(FactoryNodeUid, SpecularProfileNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+	BaseNodeContainer->SetupNode(FactoryNode, FactoryNodeUid, SpecularProfileNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+
 	FactoryNode->SetEnabled(true);
 
 	if (uint8 Format; SpecularProfileNode->GetCustomFormat(Format))
@@ -3643,7 +3629,7 @@ void UInterchangeGenericMaterialPipeline::CreateSpecularProfileFactoryNode(const
 			FactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TextureUid));
 		}
 	}
-	BaseNodeContainer->AddNode(FactoryNode);
+
 	FactoryNode->AddTargetNodeUid(SpecularProfileNode->GetUniqueID());
 	SpecularProfileNode->AddTargetNodeUid(FactoryNode->GetUniqueID());
 }
@@ -4026,9 +4012,8 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 		return nullptr;
 	}
 
-	FunctionCallFactoryNode->InitializeNode(MaterialExpressionUid, ShaderNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
-	BaseNodeContainer->AddNode(FunctionCallFactoryNode);
-
+	BaseNodeContainer->SetupNode(FunctionCallFactoryNode, MaterialExpressionUid, ShaderNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+	
 	if (BaseNodeContainer->GetNode(MaterialFunctionAttribute))
 	{
 		const FString MaterialFunctionFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MaterialFunctionAttribute);

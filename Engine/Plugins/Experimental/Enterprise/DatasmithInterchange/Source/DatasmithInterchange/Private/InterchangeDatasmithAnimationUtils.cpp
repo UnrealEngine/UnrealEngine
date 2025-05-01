@@ -45,9 +45,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 			{
 				const FString TrackName = LevelSequenceNode->GetDisplayLabel() + TEXT("_Track_") + FString::FromInt(TrackIndex);
 				const FString TrackNodeUid = NodeUtils::LevelSequencePrefix + TrackName;
-				TrackNode->InitializeNode(TrackNodeUid, TrackName, EInterchangeNodeContainerType::TranslatedScene);
-
-				BaseNodeContainer.AddNode(TrackNode);
+				BaseNodeContainer.SetupNode(TrackNode, TrackNodeUid, TrackName, EInterchangeNodeContainerType::TranslatedScene);
 
 				return TrackNode;
 			}
@@ -112,7 +110,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 		UInterchangeAnimationTrackSetInstanceNode* TrackNode = NewObject< UInterchangeAnimationTrackSetInstanceNode >(&BaseNodeContainer);
 		const FString TrackName = LevelSequenceNode->GetDisplayLabel() + TEXT("_SubTrack");
 		const FString TrackNodeUid = NodeUtils::LevelSequencePrefix + TrackName;
-		TrackNode->InitializeNode(TrackNodeUid, TrackName, EInterchangeNodeContainerType::TranslatedScene);
+		BaseNodeContainer.SetupNode(TrackNode, TrackNodeUid, TrackName, EInterchangeNodeContainerType::TranslatedScene);
 
 		TrackNode->SetCustomStartFrame(SubsequenceAnimation.GetStartTime().Value);
 		TrackNode->SetCustomDuration(SubsequenceAnimation.GetDuration());
@@ -120,8 +118,6 @@ namespace UE::DatasmithInterchange::AnimUtils
 
 		const FString SequenceNodeUid = NodeUtils::GetLevelSequenceUid(PinnedTargetSequence->GetName());
 		TrackNode->SetCustomTrackSetDependencyUid(SequenceNodeUid);
-
-		BaseNodeContainer.AddNode(TrackNode);
 
 		LevelSequenceNode->AddCustomAnimationTrackUid(TrackNodeUid);
 	}
@@ -431,9 +427,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 			{
 				const FString SequenceName = SequenceElement->GetName();
 				const FString SequenceNodeUid = NodeUtils::GetLevelSequenceUid(*SequenceName);
-				SequenceNode->InitializeNode(SequenceNodeUid, SequenceElement->GetLabel(), EInterchangeNodeContainerType::TranslatedScene);
-
-				BaseNodeContainer.AddNode(SequenceNode);
+				BaseNodeContainer.SetupNode(SequenceNode, SequenceNodeUid, SequenceElement->GetLabel(), EInterchangeNodeContainerType::TranslatedScene);
 
 				LevelSequenceHelper.ProcessLevelSequence(SequenceElement, SequenceNode);
 			}

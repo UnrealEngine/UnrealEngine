@@ -38,12 +38,10 @@ namespace UE::Interchange::Private
 			const EInterchangeNodeContainerType NodeContainerType = EInterchangeNodeContainerType::FactoryData;
 
 			TextureFactoryNode = NewObject<UInterchangeSparseVolumeTextureFactoryNode>(BaseNodeContainer);
-			TextureFactoryNode->InitializeNode(NodeUid, DisplayLabel, NodeContainerType);
+			BaseNodeContainer->SetupNode(TextureFactoryNode, NodeUid, DisplayLabel, NodeContainerType);
 
 			UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(BaseNodeContainer);
 			UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(TextureFactoryNode, SourceNode);
-
-			BaseNodeContainer->AddNode(TextureFactoryNode);
 		}
 
 		return TextureFactoryNode;

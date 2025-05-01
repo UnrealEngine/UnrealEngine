@@ -121,9 +121,8 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 				return false;
 			}
 			// Creating a SkinnedMessNode.
-			MeshNode->InitializeNode(MeshUniqueId, MeshName, EInterchangeNodeContainerType::TranslatedAsset);			
+			NodeContainer.SetupNode(MeshNode, MeshUniqueId, MeshName, EInterchangeNodeContainerType::TranslatedAsset);
 			MeshNode->SetSkinnedMesh(true); // Designate mesh as a skeletal mesh.
-			NodeContainer.AddNode(MeshNode);
 
 			// Add joint dependencies for every mesh by looking at the skin weights.
 			const int32 MeshVertexCount = DNAReader->GetVertexPositionCount(MeshIndex);
@@ -165,24 +164,19 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	UInterchangeSceneNode* RootNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);	
 	const FString RootNodeUid = TEXT("RootNode");
 	const FString RootNodeName = RootNodeUid;
-	RootNode->InitializeNode(RootNodeUid, RootNodeName, EInterchangeNodeContainerType::TranslatedScene);
-	NodeContainer.AddNode(RootNode);
+	NodeContainer.SetupNode(RootNode, RootNodeUid, RootNodeName, EInterchangeNodeContainerType::TranslatedScene);
 
 	UInterchangeSceneNode* CurrentMeshNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
 	const FString MeshNodeName = FPaths::GetBaseFilename(FilePath);
 	const FString MeshNodeUid = RootNodeUid + "." + MeshNodeName;	
-	CurrentMeshNode->InitializeNode(MeshNodeUid, MeshNodeName, EInterchangeNodeContainerType::TranslatedScene);
-	NodeContainer.AddNode(CurrentMeshNode);
-	//NodeContainer.SetNodeParentUid(CurrentMeshNode->GetUniqueID(), RootNode->GetUniqueID());
+	NodeContainer.SetupNode(CurrentMeshNode, MeshNodeUid, MeshNodeName, EInterchangeNodeContainerType::TranslatedScene /*, RootNode->GetUniqueID()*/);
 
 	UInterchangeSceneNode* LODGroupNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
 	const FString LODGroupUid = MeshNodeUid + TEXT("_LODGroup");
 	const FString LODGroupName = MeshNodeName + TEXT("_LODGroup");
-	LODGroupNode->InitializeNode(LODGroupUid, LODGroupName, EInterchangeNodeContainerType::TranslatedScene);
-	NodeContainer.AddNode(LODGroupNode);
+	NodeContainer.SetupNode(LODGroupNode, LODGroupUid, LODGroupName, EInterchangeNodeContainerType::TranslatedScene);
 	// Set LOD group attribute;
 	LODGroupNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
-	NodeContainer.SetNodeParentUid(LODGroupNode->GetUniqueID(), CurrentMeshNode->GetUniqueID());
 
 	// Inside of LODGroup node we have to specify one child SceneNode per LOD.
 	// Each LOD node should contain one SceneNode per Mesh in that LOD group in hierarchical order.
@@ -191,9 +185,7 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		UInterchangeSceneNode* LODNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
 		const FString LODNodeName = TEXT("LOD") + FString::FromInt(LODIndex);
 		const FString LODNodeUid = LODGroupUid + "." + LODNodeName;
-		LODNode->InitializeNode(LODNodeUid, LODNodeName, EInterchangeNodeContainerType::TranslatedScene);
-		NodeContainer.AddNode(LODNode);
-		NodeContainer.SetNodeParentUid(LODNode->GetUniqueID(), LODGroupNode->GetUniqueID());
+		NodeContainer.SetupNode(LODNode, LODNodeUid, LODNodeName, EInterchangeNodeContainerType::TranslatedScene, LODGroupNode->GetUniqueID());
 
 		// Add a SceneNode for each mesh in the LOD level.		
 		TArrayView<const uint16> LODMeshIndices = DNAReader->GetMeshIndicesForLOD(LODIndex);
@@ -203,8 +195,7 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 			const FString NodeName = DNAReader->GetMeshName(MeshIndex);
 			const FString NodeUniqueId = LODGroupUid + "." + NodeName;
 			UInterchangeSceneNode* SceneNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
-			SceneNode->InitializeNode(NodeUniqueId, NodeName, EInterchangeNodeContainerType::TranslatedScene);
-			NodeContainer.AddNode(SceneNode);
+			NodeContainer.SetupNode(SceneNode, NodeUniqueId, NodeName, EInterchangeNodeContainerType::TranslatedScene, LODNode->GetUniqueID());
 
 			FTransform LocalTransform = FTransform::Identity;
 			SceneNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
@@ -222,9 +213,6 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 			{
 				SceneNode->SetSlotMaterialDependencyUid(MaterialSlots[MeshIndex].Key, MaterialSlots[MeshIndex].Value);
 			}
-
-			// Assign to a parent node in the hierarchy.
-			NodeContainer.SetNodeParentUid(SceneNode->GetUniqueID(), LODNode->GetUniqueID());
 		}
 	}
 	
@@ -250,18 +238,7 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		}
 
 		// Initialize joint node and set the parent association.
-		JointNode->InitializeNode(NodeUniqueID, NodeName, EInterchangeNodeContainerType::TranslatedScene);
-		NodeContainer.AddNode(JointNode);
-		check(JointNode);
-		if (!bIsRootNode)
-		{
-			FString ParentUniqueID = GetJointHierarchyName(DNAReader, ParentIndex);
-			NodeContainer.SetNodeParentUid(JointNode->GetUniqueID(), ParentUniqueID);
-		}
-		else
-		{
-			NodeContainer.SetNodeParentUid(JointNode->GetUniqueID(), JointRoot);
-		}
+		NodeContainer.SetupNode(JointNode, NodeUniqueID, NodeName, EInterchangeNodeContainerType::TranslatedScene, !JointNode ? GetJointHierarchyName(DNAReader, ParentIndex) : JointRoot);
 
 		// Set the node default transform
 		{
@@ -388,10 +365,8 @@ FString UInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBaseNodeConta
 	{
 		Heirarchy = Heirarchy.IsEmpty() ? MissingJoint : Heirarchy + "." + MissingJoint;
 		UInterchangeSceneNode* JointNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
-		JointNode->InitializeNode(Heirarchy, MissingJoint, EInterchangeNodeContainerType::TranslatedScene);
+		NodeContainer.SetupNode(JointNode, Heirarchy, MissingJoint, EInterchangeNodeContainerType::TranslatedScene, LastNodeId);
 
-		NodeContainer.AddNode(JointNode);
-		NodeContainer.SetNodeParentUid(Heirarchy, LastNodeId);
 		JointNode->SetDisplayLabel(MissingJoint);
 		JointNode->SetCustomLocalTransform(&NodeContainer, FTransform::Identity);
 

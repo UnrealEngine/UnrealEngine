@@ -882,7 +882,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		UInterchangeTexture2DNode* Node = NewObject<UInterchangeTexture2DNode>(&NodeContainer);
-		Node->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(Node, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		Node->SetPayLoadKey(EncodeTexturePayloadKey(Value));
 
 		static_assert((int)TextureAddress::TA_Wrap == (int)EInterchangeTextureWrapMode::Wrap);
@@ -913,8 +913,6 @@ namespace UE::InterchangeUsdTranslator::Private
 			);
 			Node->SetSourceBlocks(MoveTemp(TileIndexToPath));
 		}
-
-		NodeContainer.AddNode(Node);
 	}
 
 	FString AddDisplayColorMaterialInstanceNodeIfNeeded(UInterchangeBaseNodeContainer& NodeContainer, const UsdUtils::FUsdPrimMaterialSlot& Slot)
@@ -940,14 +938,12 @@ namespace UE::InterchangeUsdTranslator::Private
 		FString NodeName = ParsedMat->ToPrettyString();
 
 		UInterchangeMaterialInstanceNode* NewNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
-		NewNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(NewNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
 		if (const FSoftObjectPath* ParentMaterialPath = GetReferenceMaterialPath(ParsedMat.GetValue()))
 		{
 			NewNode->SetCustomParent(ParentMaterialPath->GetAssetPathString());
 		}
-
-		NodeContainer.AddNode(NewNode);
 
 		return NodeUid;
 	}
@@ -968,10 +964,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		const FString DisplayName = FPaths::GetBaseFilename(ContentPath);
 
 		UInterchangeMaterialReferenceNode* NewNode = NewObject<UInterchangeMaterialReferenceNode>(&NodeContainer);
-		NewNode->InitializeNode(NodeUid, DisplayName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(NewNode, NodeUid, DisplayName, EInterchangeNodeContainerType::TranslatedAsset);
 		NewNode->SetCustomContentPath(ContentPath);
-
-		NodeContainer.AddNode(NewNode);
 
 		return NodeUid;
 	}
@@ -1042,11 +1036,12 @@ namespace UE::InterchangeUsdTranslator::Private
 		UInterchangeShaderGraphNode* TwoSidedNode = NewObject<UInterchangeShaderGraphNode>(&NodeContainer);
 
 		UInterchangeBaseNode::CopyStorage(OneSidedNode, TwoSidedNode);
-		TwoSidedNode->InitializeNode(TwoSidedUid, TwoSidedNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
+		NodeContainer.SetupNode(TwoSidedNode, TwoSidedUid, TwoSidedNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
 		TwoSidedNode->SetCustomTwoSided(true);
 		TwoSidedNode->SetCustomTwoSidedTransmission(true);
 
-		NodeContainer.AddNode(TwoSidedNode);
 		return TwoSidedUid;
 	}
 
@@ -1374,9 +1369,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		UInterchangeMaterialInstanceNode* MaterialNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
-		MaterialNode->InitializeNode(MaterialUid, MaterialNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(MaterialNode, MaterialUid, MaterialNodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		MaterialNode->SetAssetName(MaterialNodeName);
-		NodeContainer.AddNode(MaterialNode);
 
 		UsdToUnreal::FUsdPreviewSurfaceMaterialData MaterialData;
 		const bool bSuccess = UsdToUnreal::ConvertMaterial(Prim, MaterialData, *RenderContext.ToString());
@@ -1626,13 +1620,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		// other transforms, lights, skeleton prims, etc.)
 		const FString LODContainerUid = SceneNodeWithLODs->GetUniqueID() + LODContainerSuffix;
 		UInterchangeSceneNode* LODContainer = NewObject<UInterchangeSceneNode>(&NodeContainer);
-		{
-			LODContainer->InitializeNode(LODContainerUid, SceneNodeWithLODs->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedScene);
-			LODContainer->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
-
-			NodeContainer.AddNode(LODContainer);
-			NodeContainer.SetNodeParentUid(LODContainerUid, SceneNodeWithLODs->GetUniqueID());
-		}
+		NodeContainer.SetupNode(LODContainer, LODContainerUid, SceneNodeWithLODs->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedScene, SceneNodeWithLODs->GetUniqueID());
+		LODContainer->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
 
 		struct FLODSortHelper
 		{
@@ -1753,9 +1742,9 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		// "Shadow enabled" currently not supported
 
-		auto SetBaseLightProperties = [&NodeUid, &NodeName, Color, Temperature, UseTemperature](UInterchangeBaseLightNode* LightNode)
+		auto SetBaseLightProperties = [&NodeUid, &NodeName, Color, Temperature, UseTemperature, &NodeContainer](UInterchangeBaseLightNode* LightNode)
 		{
-			LightNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+			NodeContainer.SetupNode(LightNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 			LightNode->SetAssetName(NodeName);
 
 			LightNode->SetCustomLightColor(Color);
@@ -1775,8 +1764,6 @@ namespace UE::InterchangeUsdTranslator::Private
 
 			// LightSourceAngle currently not supported by UInterchangeDirectionalLightNode
 			// float Angle = UsdUtils::GetAttributeValue<float>(Prim, TEXTVIEW("inputs:angle"));
-
-			NodeContainer.AddNode(LightNode);
 		}
 		else if (Prim.IsA(TEXT("SphereLight")))
 		{
@@ -1806,8 +1793,6 @@ namespace UE::InterchangeUsdTranslator::Private
 
 				LightNode->SetCustomInnerConeAngle(InnerConeAngle);
 				LightNode->SetCustomOuterConeAngle(OuterConeAngle);
-
-				NodeContainer.AddNode(LightNode);
 			}
 			else
 			{
@@ -1818,8 +1803,6 @@ namespace UE::InterchangeUsdTranslator::Private
 
 				Intensity = UsdToUnreal::ConvertSphereLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
 				LightNode->SetCustomIntensity(Intensity);
-
-				NodeContainer.AddNode(LightNode);
 			}
 		}
 		else if (Prim.IsA(TEXT("RectLight")) || Prim.IsA(TEXT("DiskLight")))
@@ -1854,8 +1837,6 @@ namespace UE::InterchangeUsdTranslator::Private
 			LightNode->SetCustomIntensity(Intensity);
 			LightNode->SetCustomSourceWidth(Width);
 			LightNode->SetCustomSourceHeight(Height);
-
-			NodeContainer.AddNode(LightNode);
 		}
 		// #ueent_todo:
 		// DomeLight -> SkyLight
@@ -1873,8 +1854,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		FString NodeName(Prim.GetName().ToString());
 
 		UInterchangePhysicalCameraNode* CameraNode = NewObject<UInterchangePhysicalCameraNode>(&NodeContainer);
-		CameraNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
-		NodeContainer.AddNode(CameraNode);
+		NodeContainer.SetupNode(CameraNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
 		// ref. UsdToUnreal::ConvertGeomCamera
 		UE::FUsdStage Stage = Prim.GetStage();
@@ -1933,11 +1913,10 @@ namespace UE::InterchangeUsdTranslator::Private
 			const FString PayloadKey = GetMorphTargetMeshPayloadKey(Info.bInsideLOD, MeshPrimPath, BlendShapeIndex, InbetweenName);
 
 			UInterchangeMeshNode* MorphTargetMeshNode = NewObject<UInterchangeMeshNode>(&NodeContainer);
-			MorphTargetMeshNode->InitializeNode(NodeUid, MorphTargetName, EInterchangeNodeContainerType::TranslatedAsset);
+			NodeContainer.SetupNode(MorphTargetMeshNode, NodeUid, MorphTargetName, EInterchangeNodeContainerType::TranslatedAsset);
 			MorphTargetMeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::MORPHTARGET);
 			MorphTargetMeshNode->SetMorphTarget(true);
 			MorphTargetMeshNode->SetMorphTargetName(MorphTargetName);
-			NodeContainer.AddNode(MorphTargetMeshNode);
 			MeshNode.SetMorphTargetDependencyUid(NodeUid);
 		};
 
@@ -2029,7 +2008,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		const bool bIsAnimated = UsdUtils::IsAnimatedMesh(Prim);
 		UInterchangeMeshNode* MeshNode = bIsAnimated ? NewObject<UInterchangeGeometryCacheNode>(&NodeContainer)
 													 : NewObject<UInterchangeMeshNode>(&NodeContainer);
-		MeshNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(MeshNode, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		MeshNode->SetAssetName(NodeName);
 		const bool bIsSkinned = static_cast<bool>(Info.ClosestParentSkelRootPath) && Prim.HasAPI(TEXT("SkelBindingAPI"));
 
@@ -2252,8 +2231,6 @@ namespace UE::InterchangeUsdTranslator::Private
 				}
 			}
 		}
-
-		NodeContainer.AddNode(MeshNode);
 		return NodeUid;
 	}
 
@@ -2471,10 +2448,9 @@ namespace UE::InterchangeUsdTranslator::Private
 		// of volumes at most, and material instances should be pretty cheap. This should be a more predictable result for the user,
 		// and it prevents us from needing some bespoke code to reuse these material instance nodes depending on their volume assignment
 		UInterchangeMaterialInstanceNode* MaterialInstance = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
-		MaterialInstance->InitializeNode(MaterialNodeUid, MaterialDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(MaterialInstance, MaterialNodeUid, MaterialDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 		MaterialInstance->SetCustomParent(ParentMaterialPath);
 
-		NodeContainer.AddNode(MaterialInstance);
 		return MaterialInstance;
 	}
 
@@ -2807,12 +2783,11 @@ namespace UE::InterchangeUsdTranslator::Private
 		};
 
 		UInterchangeAnimationTrackSetNode* TrackSetNode = NewObject<UInterchangeAnimationTrackSetNode>(&NodeContainer);
-		TrackSetNode->InitializeNode(AnimTrackSetNodeUid, AnimTrackSetNodeDisplayName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(TrackSetNode, AnimTrackSetNodeUid, AnimTrackSetNodeDisplayName, EInterchangeNodeContainerType::TranslatedAsset);
 		
 		// This ends up as the LevelSequence frame rate, so it should probably match the stage's frame rate like legacy USD does
 		TrackSetNode->SetCustomFrameRate(Layer.GetFramesPerSecond());
 
-		NodeContainer.AddNode(TrackSetNode);
 		Impl.CurrentTrackSet = TrackSetNode;
 	}
 
@@ -2833,12 +2808,10 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		UInterchangeTransformAnimationTrackNode* TransformAnimTrackNode = NewObject<UInterchangeTransformAnimationTrackNode>(&NodeContainer);
-		TransformAnimTrackNode->InitializeNode(AnimTrackNodeUid, UniquePath, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(TransformAnimTrackNode, AnimTrackNodeUid, UniquePath, EInterchangeNodeContainerType::TranslatedAsset);
 		TransformAnimTrackNode->SetCustomActorDependencyUid(*PrimPath);
 		TransformAnimTrackNode->SetCustomAnimationPayloadKey(UniquePath, EInterchangeAnimationPayLoadType::CURVE);
 		TransformAnimTrackNode->SetCustomUsedChannels((int32)EMovieSceneTransformChannel::AllTransform);
-
-		NodeContainer.AddNode(TransformAnimTrackNode);
 
 		AddTrackSetNode(Impl, NodeContainer);
 		Impl.CurrentTrackSet->AddCustomAnimationTrackUid(AnimTrackNodeUid);
@@ -2866,12 +2839,10 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		UInterchangeAnimationTrackNode* AnimTrackNode = NewObject<UInterchangeAnimationTrackNode>(&NodeContainer);
-		AnimTrackNode->InitializeNode(AnimTrackNodeUid, UniquePath, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(AnimTrackNode, AnimTrackNodeUid, UniquePath, EInterchangeNodeContainerType::TranslatedAsset);
 		AnimTrackNode->SetCustomActorDependencyUid(*SceneNodeUid);
 		AnimTrackNode->SetCustomPropertyTrack(TrackType);
 		AnimTrackNode->SetCustomAnimationPayloadKey(UniquePath, PayloadType);
-
-		NodeContainer.AddNode(AnimTrackNode);
 
 		AddTrackSetNode(Impl, NodeContainer);
 		Impl.CurrentTrackSet->AddCustomAnimationTrackUid(AnimTrackNodeUid);
@@ -3008,7 +2979,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		};
 
 		UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = NewObject<UInterchangeSkeletalAnimationTrackNode>(&NodeContainer);
-		SkelAnimNode->InitializeNode(NodeUid, SkelAnimationName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(SkelAnimNode, NodeUid, SkelAnimationName, EInterchangeNodeContainerType::TranslatedAsset);
 		SkelAnimNode->SetCustomSkeletonNodeUid(SkeletonPrimNode.GetUniqueID());
 
 		// TODO: Uncomment this whenever Interchange supports skeletal animation sections, because
@@ -3017,8 +2988,6 @@ namespace UE::InterchangeUsdTranslator::Private
 		// in case it failed to find anything else (e.g. other actual property/transform track) to put on the LevelSequence.
 		// AddTrackSetNode(TranslatorImpl, NodeContainer);
 		// TranslatorImpl->CurrentTrackSet->AddCustomAnimationTrackUid(NodeUid);
-
-		NodeContainer.AddNode(SkelAnimNode);
 
 		// Time info
 		{
@@ -3249,11 +3218,8 @@ namespace UE::InterchangeUsdTranslator::Private
 			const FString BoneNodeUid = SkeletonPrimNodeUid + BonePrefix + ConcatBonePath;
 
 			UInterchangeSceneNode* BoneNode = NewObject<UInterchangeSceneNode>(&NodeContainer);
-			BoneNode->InitializeNode(BoneNodeUid, Bone.Name, EInterchangeNodeContainerType::TranslatedScene);
+			NodeContainer.SetupNode(BoneNode, BoneNodeUid, Bone.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNode.GetUniqueID());
 			BoneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
-
-			NodeContainer.AddNode(BoneNode);
-			NodeContainer.SetNodeParentUid(BoneNodeUid, ParentNode.GetUniqueID());
 
 			// Note that we use our rest transforms for the Interchange bind pose as well: This because Interchange
 			// will put this on the RefSkeleton and so it will make its way to the Skeleton asset. We already kind
@@ -3534,14 +3500,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		if (bNeedsSceneNode)
 		{
 			SceneNode = NewObject<UInterchangeSceneNode>(&NodeContainer);
-			SceneNode->InitializeNode(SceneNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene);
-
-			NodeContainer.AddNode(SceneNode);
-			// Connect parent and child scene nodes
-			if (Info.ParentNode)
-			{
-				NodeContainer.SetNodeParentUid(SceneNodeUid, Info.ParentNode->GetUniqueID());
-			}
+			NodeContainer.SetupNode(SceneNode, SceneNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, Info.ParentNode ? Info.ParentNode->GetUniqueID() : TEXT(""));
 
 			// Store our purpose here to be filtered on the pipeline
 			const EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(Prim);
