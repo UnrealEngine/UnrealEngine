@@ -63,7 +63,7 @@ namespace UE::Core::CompactHashTable
 
 	[[nodiscard]] FORCEINLINE constexpr size_t GetMemoryRequiredInBytes(uint32 IndexCount, uint32 HashCount)
 	{
-		return size_t(IndexCount + HashCount) << GetTypeShift(IndexCount);
+		return ((size_t)IndexCount + HashCount) << GetTypeShift(IndexCount);
 	}
 
 	[[nodiscard]] FORCEINLINE constexpr size_t GetMemoryAlignment()
