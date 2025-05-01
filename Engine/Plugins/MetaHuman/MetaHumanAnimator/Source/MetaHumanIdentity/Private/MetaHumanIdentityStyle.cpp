@@ -128,7 +128,6 @@ FMetaHumanIdentityStyle::FMetaHumanIdentityStyle()
 	Set("MetaHuman Identity.Toolbar.PrepareForPerformance", new IMAGE_BRUSH_SVG("Icons/IdentityToolbarPrepareForPerformance_20", Icon20x20));
 
 	// Smaller icons (16x16) for commands in the menu and in normal (non-toolbar) buttons. They are automatically associated with a command
-	Set("MetaHuman Identity.MeshToMetaHuman", new IMAGE_BRUSH_SVG("Icons/IdentityMeshToMetaHuman_16", Icon16x16));
 	Set("MetaHuman Identity.ImportDNA", new IMAGE_BRUSH_SVG("Icons/IdentityImportDNA_16", Icon16x16));
 	Set("MetaHuman Identity.ExportDNA", new IMAGE_BRUSH_SVG("Icons/IdentityExportDNA_16", Icon16x16));
 	Set("MetaHuman Identity.FitTeeth", new IMAGE_BRUSH_SVG("Icons/IdentityFitTeeth_16", Icon16x16));
