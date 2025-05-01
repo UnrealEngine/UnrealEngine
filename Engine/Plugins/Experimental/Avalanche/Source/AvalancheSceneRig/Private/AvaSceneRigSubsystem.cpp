@@ -141,9 +141,18 @@ const TSet<TSubclassOf<AActor>>& UAvaSceneRigSubsystem::GetSupportedActorClasses
 	return SupportedActorClasses;
 }
 
-bool UAvaSceneRigSubsystem::IsSupportedActorClass(const TSubclassOf<AActor>& InClass)
+bool UAvaSceneRigSubsystem::IsSupportedActorClass(TSubclassOf<AActor> InClass)
 {
-	return GetSupportedActorClasses().Contains(InClass);
+	// Iterate until the class is invalid (i.e. not an Actor subclass)
+	while (*InClass)
+	{
+		if (SupportedActorClasses.Contains(InClass))
+		{
+			return true;
+		}
+		InClass = InClass->GetSuperClass();
+	}
+	return false;
 }
 
 bool UAvaSceneRigSubsystem::AreActorsSupported(const TArray<AActor*>& InActors)

@@ -50,7 +50,7 @@ public:
 	AVALANCHESCENERIG_API static const TSet<TSubclassOf<AActor>>& GetSupportedActorClasses();
 
 	/** Returns true if the class is a supported Scene Rig class. */
-	AVALANCHESCENERIG_API static bool IsSupportedActorClass(const TSubclassOf<AActor>& InClass);
+	AVALANCHESCENERIG_API static bool IsSupportedActorClass(TSubclassOf<AActor> InClass);
 
 	/** Returns true if the list of actors are supported Scene Rig classes. */
 	AVALANCHESCENERIG_API static bool AreActorsSupported(const TArray<AActor*>& InActors);
