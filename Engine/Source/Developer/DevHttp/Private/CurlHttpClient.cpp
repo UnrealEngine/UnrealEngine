@@ -900,7 +900,7 @@ size_t FCurlHttpRequest::CurlSeek(void* Param, curl_off_t Offset, int Origin)
 	case SEEK_END: AbsoluteOffset = TotalSize + Offset; break;
 	}
 
-	if (AbsoluteOffset >= TotalSize)
+	if (AbsoluteOffset > TotalSize)
 	{
 		return CURL_SEEKFUNC_FAIL;
 	}
