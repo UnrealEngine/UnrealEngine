@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeAssetImportData.h"
+#include "InterchangeBlueprintPipelineBase.h"
 #include "InterchangeCustomVersion.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeManager.h"
@@ -13,6 +14,23 @@
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeAssetImportData)
+
+TMap<FString, UClass*> UInterchangeAssetImportData::GetPipelineClassPerName()
+{
+	TMap<FString, UClass*> ClassPerName;
+
+	TArray<UClass*> PipelineCandidates;
+	UInterchangeManager::GetInterchangeManager().FindPipelineCandidate(PipelineCandidates);
+
+	ClassPerName.Reserve(PipelineCandidates.NumBytes());
+
+	for (UClass* PipelineClass : PipelineCandidates)
+	{
+		ClassPerName.Add(PipelineClass->GetFullName(), PipelineClass);
+	}
+
+	return ClassPerName;
+}
 
 void UInterchangeAssetImportData::PostLoad()
 {
@@ -401,15 +419,7 @@ void UInterchangeAssetImportData::ProcessPipelinesCache() const
 		{
 			TransientPipelines.Reset(CachedPipelines.Num());
 
-			TMap<FString, UClass*> ClassPerName;
-			for (FThreadSafeObjectIterator It(UClass::StaticClass()); It; ++It)
-			{
-				UClass* Class = Cast<UClass>(*It);
-				if (Class->IsChildOf(UInterchangePipelineBase::StaticClass()))
-				{
-					ClassPerName.Add(Class->GetFullName(), Class);
-				}
-			}
+			TMap<FString, UClass*> ClassPerName = GetPipelineClassPerName();
 
 			for (const TPair<FString, FString>& CachedPipeline : CachedPipelines)
 			{
@@ -419,10 +429,12 @@ void UInterchangeAssetImportData::ProcessPipelinesCache() const
 				{
 					ClassFullName = RedirectedObjectName.ToString();
 				}
-				//This cannot fail to make sure we have a healty serialization
+
+				//This cannot fail to make sure we have a healthy serialization
 				if (!ensure(ClassPerName.Contains(ClassFullName)))
 				{
-					//We did not successfully serialize the content of the file into the node container
+					//We did not successfully serialize the cached pipelines
+					TransientPipelines.Empty();
 					return;
 				}
 

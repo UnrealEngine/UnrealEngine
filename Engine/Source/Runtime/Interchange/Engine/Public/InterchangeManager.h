@@ -1013,4 +1013,6 @@ private:
 	bool bGCEndDelegateCancellAllTask = false;
 
 	friend class UE::Interchange::FScopedTranslator;
+	// #todo_interchange: Remove wen Interchange utility method for pipelines is done
+	friend class UInterchangeAssetImportData;
 };

@@ -2926,17 +2926,14 @@ bool UInterchangeManager::IsAttended()
 	return true;
 }
 
+// #todo_interchange: TODO: Can be costly on large project. Using a cache and using the AssetRegistry to monitor addition will be more efficient.
+// This code could also be moved to a utility class.
 void UInterchangeManager::FindPipelineCandidate(TArray<UClass*>& PipelineCandidates)
 {
 	//Find in memory pipeline class
 	for (TObjectIterator< UClass > ClassIt; ClassIt; ++ClassIt)
 	{
 		UClass* Class = *ClassIt;
-		// Only interested in native C++ classes
-// 		if (!Class->IsNative())
-// 		{
-// 			continue;
-// 		}
 		// Ignore deprecated
 		if (Class->HasAnyClassFlags(CLASS_Deprecated | CLASS_NewerVersionExists))
 		{
@@ -2960,7 +2957,7 @@ void UInterchangeManager::FindPipelineCandidate(TArray<UClass*>& PipelineCandida
 
 	TArray< FString > ContentPaths;
 	ContentPaths.Add(TEXT("/Game"));
-	//TODO do we have an other alternative, this call is synchronous and will wait unitl the registry database have finish the initial scan. If there is a lot of asset it can take multiple second the first time we call it.
+	//#todo_interchange: TODO do we have an other alternative, this call is synchronous and will wait unitl the registry database have finish the initial scan. If there is a lot of asset it can take multiple second the first time we call it.
 	AssetRegistry.ScanPathsSynchronous(ContentPaths);
 
 	FTopLevelAssetPath BaseClassName = UInterchangePipelineBase::StaticClass()->GetClassPathName();
@@ -3000,9 +2997,10 @@ void UInterchangeManager::FindPipelineCandidate(TArray<UClass*>& PipelineCandida
 			}
 
 			UBlueprint* Blueprint = Cast<UBlueprint>(Asset.GetAsset());
-			check(Blueprint);
-			check(Blueprint->ParentClass == UInterchangePipelineBase::StaticClass());
-			PipelineCandidates.AddUnique(Blueprint->GeneratedClass);
+			if (ensure(Blueprint) && ensure(Blueprint->ParentClass->IsChildOf<UInterchangePipelineBase>()))
+			{
+				PipelineCandidates.AddUnique(Blueprint->GeneratedClass);
+			}
 		}
 	}
 }
