@@ -395,6 +395,15 @@ namespace UnrealBuildTool
 				cacheBucket = GetStringHash(target.Architecture.ToString(), cacheBucket); // arm64 or x64
 			}
 
+			if (target.bPGOProfile)
+			{
+				cacheBucket = GetStringHash("PGOProfile", cacheBucket); // pgo profile
+			}
+			if (target.bPGOOptimize)
+			{
+				cacheBucket = GetStringHash("PGOOptimize", cacheBucket); // pgo profile
+			}
+
 			if (target.StaticAnalyzer != StaticAnalyzer.None)
 			{
 				cacheBucket = GetStringHash(target.StaticAnalyzer.ToString(), cacheBucket); // If static analyzer
