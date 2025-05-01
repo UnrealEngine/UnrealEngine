@@ -40,6 +40,7 @@ UMovieSceneCustomBinding* UMovieSceneSpawnableVCamBinding::CreateNewCustomBindin
 	//  - In inner, uncropped viewport which is supposed to be what the CineCameraActor is supposed to see after recording is done.
 	//  - The outer, cropped viewport, which is darker in the VCam UI. That section would be visible if we didn't reset asymmetric overscan here.
 	CineCameraActor->GetCineCameraComponent()->AsymmetricOverscan = FVector4f::Zero();
+	CineCameraActor->GetCineCameraComponent()->bConstrainAspectRatio = true;
 	
 	CineCameraActor->Tags.Remove(TEXT("SequencerActor"));
 	CineCameraActor->Tags.Remove(TEXT("SequencerPreviewActor"));
