@@ -183,9 +183,6 @@ void FD3D12DescriptorCache::CloseCommandList()
 	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	// Always call the Bindless Manager CloseCommandList, it will determine when it needs to do anything.
-	GetParentDevice()->GetBindlessDescriptorManager().CloseCommandList(Context);
-
 	if (!IsUsingBindlessSamplers())
 #endif
 	{

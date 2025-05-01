@@ -444,6 +444,12 @@ void FD3D12CommandContext::CloseCommandList()
 {
 	StateCache.GetDescriptorCache()->CloseCommandList();
 	FD3D12ContextCommon::CloseCommandList();
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	// Always call the Bindless Manager CloseCommandList, it will determine when it needs to do anything.
+	GetParentDevice()->GetBindlessDescriptorManager().CloseCommandList(*this);
+#endif
+
 	// Mark state as dirty now, because ApplyState may be called before OpenCommandList(), and it needs to know that the state has
 	// become invalid, so it can set it up again (which opens a new command list if necessary).
 	StateCache.DirtyStateForNewCommandList();
