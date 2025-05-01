@@ -41,6 +41,9 @@ struct FPCGAsyncState
 	/** Keep information if the async has started or not. */
 	bool bStarted = false;
 
+	/** Keep information on the initial number of iteration, so that if we have timeslicing we make sure that the number of iterations matches. */
+	int32 InitialNumIterations = 0;
+
 	/** Keep track of the current chunk we need to collapse. Important to collapse in order. */
 	int32 CurrentChunkToCollapse = 0;
 

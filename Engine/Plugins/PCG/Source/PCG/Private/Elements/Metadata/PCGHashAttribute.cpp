@@ -15,15 +15,13 @@ bool FPCGHashAttributeElement::DoOperation(PCGMetadataOps::FOperationData& InOpe
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGHashAttributeElement::Execute);
 
-	PCGMetadataAttribute::CallbackWithRightType(InOperationData.MostComplexInputType, [this, &InOperationData]<typename AttributeType>(AttributeType) -> void
+	return PCGMetadataAttribute::CallbackWithRightType(InOperationData.MostComplexInputType, [this, &InOperationData]<typename AttributeType>(AttributeType) -> bool
 	{
-		DoUnaryOp<AttributeType>(InOperationData, [](const AttributeType& Value) -> int32
+		return DoUnaryOp<AttributeType>(InOperationData, [](const AttributeType& Value) -> int32
 		{
 			return static_cast<int32>(PCG::Private::MetadataTraits<AttributeType>::Hash(Value));
 		});
 	});
-
-	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

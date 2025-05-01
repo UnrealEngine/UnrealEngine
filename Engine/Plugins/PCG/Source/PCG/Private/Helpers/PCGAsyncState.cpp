@@ -15,6 +15,7 @@ void FPCGAsyncState::Reset()
 	TasksChunksStartEnd.Reset();
 	CurrentChunkToCollapse = 0;
 	ChunkToNumElementsWrittenMap.Reset();
+	InitialNumIterations = 0;
 
 	bStarted = false;
 }
