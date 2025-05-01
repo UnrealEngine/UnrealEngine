@@ -140,8 +140,11 @@ class UEditorSettings : public UObject
 	UPROPERTY(config)
 	TArray<FString> CreatedProjectPaths;
 
-	UPROPERTY(config)
-	bool bCopyStarterContentPreference;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
+	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "Ability to add Starter Content has been removed"))
+	bool bCopyStarterContentPreference_DEPRECATED = false;
+#endif // WITH_EDITORONLY_DATA
 
 	/** The id's of the surveys completed */
 	UPROPERTY(config)

@@ -758,11 +758,8 @@ TSharedRef<SWidget> SProjectDialog::MakeTemplateProjectView()
 
 TSharedRef<SWidget> SProjectDialog::MakeHybridView(EProjectDialogModeMode Mode)
 {
-	bCopyStarterContent = GEditor ? GetDefault<UEditorSettings>()->bCopyStarterContentPreference : true;
-
 	SelectedHardwareClassTarget = EHardwareClass::Desktop;
 	SelectedGraphicsPreset = EGraphicsPreset::Maximum;
-	bIsStarterContentAvailable = true;
 
 	// Find all template projects
 	Templates = FindTemplateProjects();
@@ -984,66 +981,6 @@ TSharedRef<SWidget> SProjectDialog::MakeProjectOptionsWidget()
 		];
 	}
 
-	if (!HiddenSettings.Contains(ETemplateSetting::StarterContent))
-	{
-		FProjectInformation ProjectInfo = CreateProjectInfo();
-		bIsStarterContentAvailable = GameProjectUtils::IsStarterContentAvailableForProject(ProjectInfo);
-
-		ProjectOptionsBox->AddSlot()
-			.Padding(0.0f, 8.0f, 0.0f, 0.0f)
-			.AutoHeight()
-			[
-				SNew(SHorizontalBox)
-				.ToolTipText(LOCTEXT("CopyStarterContent_ToolTip", "Enable to include an additional content pack containing simple placeable meshes with basic materials and textures.\nYou can also add the Starter Content to your project later using the Content Browser."))
-				.IsEnabled(this, &SProjectDialog::IsStarterContentAvailable)
-				+ SHorizontalBox::Slot()
-				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Right)
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("IncludeStarterContent", "Starter Content"))
-				]
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SCheckBox)
-					.IsChecked(this, &SProjectDialog::GetCopyStarterContentCheckState)
-					.OnCheckStateChanged(this, &SProjectDialog::OnSetCopyStarterContent)
-				]
-			];
-
-		// Only add the option to add starter content if its there to add!
-		if (!bIsStarterContentAvailable)
-		{
-			bCopyStarterContent = false;
-		}
-/*
-
-		TSharedRef<SWidget> Enum = SNew(SOverlay)
-			+ SOverlay::Slot()
-			[
-				SNew(SDecoratedEnumCombo<int32>, MoveTemp(StarterContentOptions))
-				.SelectedEnum()
-				.OnEnumChanged()
-				.Orientation(Orient_Vertical)
-			]
-			+ SOverlay::Slot()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Top)
-			.Padding(4)
-			[
-				// Warning when enabled for mobile, since the current starter content is bad for mobile
-				SNew(SImage)
-				.Image(FAppStyle::GetBrush("Icons.Warning"))
-				.ToolTipText(this, &SNewProjectWizard::GetStarterContentWarningTooltip)
-				.Visibility(this, &SNewProjectWizard::GetStarterContentWarningVisibility)
-			];
-*/
-
-		//AddToProjectSettingsGrid(GridPanel, Enum, Description, CurrentSlot);
-	}
-
 #if 0 // @todo: XR settings cannot be shown at the moment as the setting causes issues with binary builds.
 	if (!HiddenSettings.Contains(ETemplateSetting::XR))
 	{
@@ -1182,11 +1119,6 @@ TSharedRef<SWidget> SProjectDialog::MakeOpenProjectPathArea()
 		];
 }
 
-void SProjectDialog::OnSetCopyStarterContent(ECheckBoxState NewState)
-{
-	bCopyStarterContent = NewState == ECheckBoxState::Checked;
-}
-
 bool SProjectDialog::CanCreateProject() const
 {
 	return bLastGlobalValidityCheckSuccessful && bLastNameAndLocationValidityCheckSuccessful;
@@ -1205,8 +1137,6 @@ void SProjectDialog::OnSetBlueprintOrCppIndex(int32 Index)
 	bShouldGenerateCode = Index == 1;
 	UpdateProjectFileValidity();
 	FProjectInformation ProjectInfo = CreateProjectInfo();
-	bIsStarterContentAvailable = GameProjectUtils::IsStarterContentAvailableForProject(ProjectInfo);
-	bCopyStarterContent &= bIsStarterContentAvailable;
 }
 
 void SProjectDialog::SetHardwareClassTarget(EHardwareClass InHardwareClass)
@@ -1221,14 +1151,6 @@ void SProjectDialog::SetGraphicsPreset(EGraphicsPreset InGraphicsPreset)
 
 void SProjectDialog::HandleTemplateListViewSelectionChanged(TSharedPtr<FTemplateItem> TemplateItem, ESelectInfo::Type SelectInfo)
 {
-	if (TemplateItem.IsValid())
-	{
-		if (TemplateItem->HiddenSettings.Contains(ETemplateSetting::StarterContent))
-		{
-			bCopyStarterContent = false;
-		}
-	}
-
 	(*ProjectOptionsSlot)
 	[
 		MakeProjectOptionsWidget()
@@ -1587,26 +1509,10 @@ FProjectInformation SProjectDialog::CreateProjectInfo() const
 
 	FProjectInformation ProjectInfo;
 	ProjectInfo.bShouldGenerateCode = bShouldGenerateCode;
-	ProjectInfo.bCopyStarterContent = bCopyStarterContent;
 	ProjectInfo.TemplateFile = bShouldGenerateCode ? SelectedTemplate->CodeProjectFile : SelectedTemplate->BlueprintProjectFile;
 	ProjectInfo.TemplateCategory = ActiveCategory;
 	ProjectInfo.bIsEnterpriseProject = SelectedTemplate->bIsEnterprise;
 	ProjectInfo.bIsBlankTemplate = SelectedTemplate->bIsBlankTemplate;
-
-	if (bShouldGenerateCode)
-	{
-		if (SelectedTemplate->CodeTemplateDefs != nullptr)
-		{
-			ProjectInfo.StarterContent = SelectedTemplate->CodeTemplateDefs->StarterContent;
-		}
-	}
-	else
-	{
-		if (SelectedTemplate->BlueprintTemplateDefs != nullptr)
-		{
-			ProjectInfo.StarterContent = SelectedTemplate->BlueprintTemplateDefs->StarterContent;
-		}
-	}
 
 	const TArray<ETemplateSetting>& HiddenSettings = SelectedTemplate->HiddenSettings;
 
@@ -1665,7 +1571,6 @@ bool SProjectDialog::CreateProject(const FString& ProjectFile)
 	UEditorSettings* Settings = GetMutableDefault<UEditorSettings>();
 	Settings->CreatedProjectPaths.Remove(CreatedProjectPath);
 	Settings->CreatedProjectPaths.Insert(CreatedProjectPath, 0);
-	Settings->bCopyStarterContentPreference = bCopyStarterContent;
 	Settings->PostEditChange();
 
 	return true;

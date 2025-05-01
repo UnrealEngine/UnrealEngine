@@ -39,7 +39,6 @@ struct FProjectInformation
 	FName TemplateCategory;
 
 	bool bShouldGenerateCode = false;
-	bool bCopyStarterContent = false;
 	bool bIsBlankTemplate = false;
 	bool bIsEnterpriseProject = false;
 
@@ -50,9 +49,6 @@ struct FProjectInformation
 
 	TOptional<EHardwareClass> TargetedHardware;
 	TOptional<EGraphicsPreset> DefaultGraphicsPerformance;
-
-	/** The name of the feature pack to use as starter content. Must be located under FeaturePacks\. */
-	FString StarterContent;
 };
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FProjectDescriptorModifier, FProjectDescriptor&);
@@ -191,13 +187,16 @@ public:
 	static bool GenerateCodeProjectFiles(const FString& ProjectFilename, FText& OutFailReason, FText& OutFailLog);
 
 	/** Returns true if there are engine starter content files available for instancing into new projects. */
-	static bool IsEngineStarterContentAvailable();
+	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
+	static bool IsEngineStarterContentAvailable() { return false; }
 
 	/** Returns true if the given project is referencing engine starter content pack. */
-	static bool IsUsingEngineStarterContent(const FProjectInformation& ProjectInfo);
+	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
+	static bool IsUsingEngineStarterContent(const FProjectInformation& ProjectInfo) { return false; }
 
 	/** Returns true if there are any starter content packs are available for given project. */
-	static bool IsStarterContentAvailableForProject(const FProjectInformation& ProjectInfo);
+	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
+	static bool IsStarterContentAvailableForProject(const FProjectInformation& ProjectInfo) { return false; }
 
 	/**
 	 * Get the information about any modules referenced in the .uproject file of the currently loaded project
@@ -326,7 +325,8 @@ private:
 	static void AddHardwareConfigValues(const FProjectInformation& InProjectInfo, TArray<FTemplateConfigValue>& ConfigValues);
 	
 	/** Get the name of the starter content pack to use for the given project. */
-	static FString GetStarterContentName(const FProjectInformation& InProjectInfo);
+	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
+	static FString GetStarterContentName(const FProjectInformation& InProjectInfo) { return FString{}; }
 
 	/** Generates a new project without using a template project */
 	static TOptional<FGuid> GenerateProjectFromScratch(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog);
@@ -338,6 +338,7 @@ private:
 	static bool SetEngineAssociationForForeignProject(const FString& ProjectFileName, FText& OutFailReason);
 
 	/** Insert any required feature packs into the DefaultGame.ini file */
+	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
 	static bool InsertFeaturePacksIntoINIFile(const FProjectInformation& InProjectInfo, FText& OutFailReason);
 
 	/*

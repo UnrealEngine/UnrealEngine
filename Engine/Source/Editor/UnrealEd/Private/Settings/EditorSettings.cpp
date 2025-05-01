@@ -22,7 +22,6 @@
 UEditorSettings::UEditorSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	bCopyStarterContentPreference = false;
 	AutoScalabilityWorkScaleAmount = 1;
 
 	// Read the current state of the environment variables and cache it.

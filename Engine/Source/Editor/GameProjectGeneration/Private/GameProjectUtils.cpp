@@ -187,29 +187,6 @@ namespace
 			false /* ShouldReplaceExistingValue */);
 	}
 
-	void AddDefaultMapConfigValues(const FProjectInformation& InProjectInfo, TArray<FTemplateConfigValue>& ConfigValues)
-	{
-		if (InProjectInfo.bIsBlankTemplate &&
-			InProjectInfo.bCopyStarterContent &&
-			GameProjectUtils::IsUsingEngineStarterContent(InProjectInfo) &&
-			GameProjectUtils::IsEngineStarterContentAvailable() )
-		{
-			const FString DefaultMap = TEXT("/Game/StarterContent/Maps/Minimal_Default");
-
-			ConfigValues.Emplace(TEXT("DefaultEngine.ini"),
-				TEXT("/Script/EngineSettings.GameMapsSettings"),
-				TEXT("EditorStartupMap"),
-				DefaultMap,
-				true /* ShouldReplaceExistingValue */);
-
-			ConfigValues.Emplace(TEXT("DefaultEngine.ini"),
-				TEXT("/Script/EngineSettings.GameMapsSettings"),
-				TEXT("GameDefaultMap"),
-				DefaultMap,
-				true /* ShouldReplaceExistingValue */);
-		}
-	}
-
 	/** Get the configuration values for enabling WorldPartition by default. */
 	void AddWorldPartitionConfigValues(const FProjectInformation& InProjectInfo, TArray<FTemplateConfigValue>& ConfigValues)
 	{
@@ -815,36 +792,6 @@ bool GameProjectUtils::OpenCodeIDE(const FString& ProjectFile, FText& OutFailRea
 	return true;
 }
 
-bool GameProjectUtils::IsEngineStarterContentAvailable()
-{
-	TArray<FString> OutFilenames;
-	IFileManager::Get().FindFilesRecursive(OutFilenames, *FPaths::FeaturePackDir(), TEXT("*StarterContent.upack"), /*Files=*/true, /*Directories=*/false);
-	return OutFilenames.Num() > 0;
-}
-
-bool GameProjectUtils::IsUsingEngineStarterContent(const FProjectInformation& InProjectInfo)
-{
-	return InProjectInfo.StarterContent.IsEmpty();
-}
-
-FString GameProjectUtils::GetStarterContentName(const FProjectInformation& InProjectInfo)
-{
-	if (!InProjectInfo.StarterContent.IsEmpty())
-	{
-		return InProjectInfo.StarterContent;
-	}
-
-	return TEXT("StarterContent");
-}
-
-bool GameProjectUtils::IsStarterContentAvailableForProject(const FProjectInformation& InProjectInfo)
-{
-	const FString StarterContentName = GameProjectUtils::GetStarterContentName(InProjectInfo);
-	const FString StarterContentPackFilename = FPaths::FeaturePackDir() / FString::Printf(TEXT("%s.upack"), *StarterContentName);
-
-	return IFileManager::Get().FileExists(*StarterContentPackFilename);
-}
-
 bool GameProjectUtils::CreateProject(const FProjectInformation& InProjectInfo, FText& OutFailReason, FText& OutFailLog, TArray<FString>* OutCreatedFiles)
 {
 	if ( !IsValidProjectFileForCreation(InProjectInfo.ProjectFilename, OutFailReason) )
@@ -907,8 +854,6 @@ bool GameProjectUtils::CreateProject(const FProjectInformation& InProjectInfo, F
 				EventAttributes.Add(FAnalyticsEventAttribute(TEXT("GraphicsPreset"), GraphicsPresetEnum->GetNameStringByValue(static_cast<int32>(InProjectInfo.DefaultGraphicsPerformance.GetValue()))));
 			}
 		}
-
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("StarterContent"), InProjectInfo.bCopyStarterContent ? TEXT("Yes") : TEXT("No")));
 
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.NewProject.ProjectCreated"), EventAttributes);
 	}
@@ -1451,12 +1396,6 @@ TOptional<FGuid> GameProjectUtils::GenerateProjectFromScratch(const FProjectInfo
 		return TOptional<FGuid>();
 	}
 
-	// Insert any required feature packs (EG starter content) into ini file. These will be imported automatically when the editor is first run
-	if(!InsertFeaturePacksIntoINIFile(InProjectInfo, OutFailReason))
-	{
-		return TOptional<FGuid>();
-	}
-
 	// Make the Content folder
 	const FString ContentFolder = NewProjectFolder / TEXT("Content");
 	if ( !IFileManager::Get().MakeDirectory(*ContentFolder) )
@@ -1907,12 +1846,6 @@ TOptional<FGuid> GameProjectUtils::CreateProjectFromTemplate(const FProjectInfor
 		return TOptional<FGuid>();
 	}
 
-	// Insert any required feature packs (EG starter content) into ini file. These will be imported automatically when the editor is first run
-	if (!InsertFeaturePacksIntoINIFile(InProjectInfo, OutFailReason))
-	{
-		return TOptional<FGuid>();
-	}
-
 	if (!AddSharedContentToProject(InProjectInfo, CreatedFiles, OutFailReason))
 	{
 		return TOptional<FGuid>();
@@ -2165,23 +2098,6 @@ bool GameProjectUtils::GenerateConfigFiles(const FProjectInformation& InProjectI
 		FileContents += LINE_TERMINATOR;
 		FileContents += TEXT("[Audio]") LINE_TERMINATOR;
 		FileContents += TEXT("UseAudioMixer=True") LINE_TERMINATOR;
-
-		if (InProjectInfo.bCopyStarterContent)
-		{
-			FileContents += LINE_TERMINATOR;
-			FileContents += TEXT("[/Script/EngineSettings.GameMapsSettings]") LINE_TERMINATOR;
-
-			if (GameProjectUtils::IsEngineStarterContentAvailable() && GameProjectUtils::IsUsingEngineStarterContent(InProjectInfo)) // if use Engine StarterContent
-			{
-				FileContents += TEXT("EditorStartupMap=/Game/StarterContent/Maps/Minimal_Default") LINE_TERMINATOR;
-				FileContents += TEXT("GameDefaultMap=/Game/StarterContent/Maps/Minimal_Default") LINE_TERMINATOR;
-			}
-
-			if (InProjectInfo.bShouldGenerateCode)
-			{
-				FileContents += FString::Printf(TEXT("GlobalDefaultGameMode=\"/Script/%s.%sGameMode\"") LINE_TERMINATOR, *NewProjectName, *NewProjectName);
-			}
-		}
 
 		if (WriteOutputFile(DefaultEngineIniFilename, FileContents, OutFailReason))
 		{
@@ -4294,60 +4210,8 @@ void GameProjectUtils::HarvestCursorSyncLocation( FString& FinalOutput, FString&
 
 bool GameProjectUtils::InsertFeaturePacksIntoINIFile(const FProjectInformation& InProjectInfo, FText& OutFailReason)
 {
-	const FString ProjectName = FPaths::GetBaseFilename(InProjectInfo.ProjectFilename);
-	const FString TemplateName = FPaths::GetBaseFilename(InProjectInfo.TemplateFile);
-	const FString SrcFolder = FPaths::GetPath(InProjectInfo.TemplateFile);
-	const FString DestFolder = FPaths::GetPath(InProjectInfo.ProjectFilename);
-
-	const FString ProjectConfigPath = DestFolder / TEXT("Config");
-	const FString IniFilename = ProjectConfigPath / TEXT("DefaultGame.ini");
-
-	TArray<FString> PackList;
-
-	// First the starter content
-	if (InProjectInfo.bCopyStarterContent)
-	{
-		FString StarterContentName = GameProjectUtils::GetStarterContentName(InProjectInfo);
-		FString StarterPack = FString::Printf(TEXT("InsertPack=(PackSource=\"%s.upack\",PackName=\"StarterContent\")"), *StarterContentName);
-		PackList.Add(StarterPack);
-	}
-
-	if (PackList.Num() != 0)
-	{
-		FString FileOutput;
-		if(FPaths::FileExists(IniFilename) && !FFileHelper::LoadFileToString(FileOutput, *IniFilename))
-		{
-			OutFailReason = LOCTEXT("FailedToReadIni", "Could not read INI file to insert feature packs");
-			return false;
-		}
-
-		FileOutput += LINE_TERMINATOR;
-		FileOutput += TEXT("[StartupActions]");
-		FileOutput += LINE_TERMINATOR;
-		FileOutput += TEXT("bAddPacks=True");
-		FileOutput += LINE_TERMINATOR;
-		for (int32 iLine = 0; iLine < PackList.Num(); ++iLine)
-		{
-			FileOutput += PackList[iLine] + LINE_TERMINATOR;
-		}
-
-		// Register 'StartupActions' as a section to save if one of the default value of its entries
-		// is modified. Otherwise, the mechanism which set 'bAddPacks' to 'False' after the
-		// first load will not be persisted and the selected pack files will be loaded on each launch of the editor.
-		FileOutput += LINE_TERMINATOR;
-		FileOutput += TEXT("[SectionsToSave]");
-		FileOutput += LINE_TERMINATOR;
-		FileOutput += TEXT("+Section=StartupActions");
-		FileOutput += LINE_TERMINATOR;
-
-		if (!FFileHelper::SaveStringToFile(FileOutput, *IniFilename))
-		{
-			OutFailReason = LOCTEXT("FailedToWriteIni", "Could not write INI file to insert feature packs");
-			return false;
-		}
-	}
-
-	return true;
+	OutFailReason = LOCTEXT("DeprecatedStarterPack", "Deprecated: Ability to add Starter Content has been removed");
+	return false;
 }
 
 bool GameProjectUtils::AddSharedContentToProject(const FProjectInformation &InProjectInfo, TArray<FString> &CreatedFiles, FText& OutFailReason)

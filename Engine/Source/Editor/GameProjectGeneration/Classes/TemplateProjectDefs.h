@@ -80,7 +80,7 @@ enum class ETemplateSetting
 	Languages,
 	HardwareTarget,
 	GraphicsPreset,
-	StarterContent,
+	StarterContent UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed"),
 	XR,
 	Raytracing_DEPRECATED,
 	All
@@ -157,8 +157,11 @@ public:
 	UPROPERTY(config)
 	TArray<FFeaturePackLevelSet> SharedContentPacks;
 
-	UPROPERTY(config)
-	FString StarterContent;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed")
+	UPROPERTY(config, meta = (DeprecatedProperty, DeprecationMessage = "Ability to add Starter Content has been removed"))
+	FString StarterContent_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	/** Fixes up all strings in this definitions object to replace \%TEMPLATENAME\% with the supplied template name and \%PROJECTNAME\% with the supplied project name */
 	void FixupStrings(const FString& TemplateName, const FString& ProjectName);
