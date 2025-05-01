@@ -483,7 +483,6 @@ void FLiveLinkFaceSource::PushStaticData(const FLiveLinkSubjectKey& InSubjectKey
 	FLiveLinkBaseStaticData& StaticData = *StaticDataStruct.Cast<FLiveLinkBaseStaticData>();
 	StaticData.PropertyNames = InPropertyNames;
 
-	// TODO: Only add these property names for 'MHA' format data.
 	// Add Head Pose Property Names
 	StaticData.PropertyNames.Add("HeadControlSwitch");
 	StaticData.PropertyNames.Add("HeadRoll");
