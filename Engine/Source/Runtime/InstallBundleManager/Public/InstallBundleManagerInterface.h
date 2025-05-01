@@ -183,6 +183,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	INSTALLBUNDLEMANAGER_API void CancelRequestRemoveContentOnNextInit(FName BundleName);
 	virtual void CancelRequestRemoveContentOnNextInit(TArrayView<const FName> BundleNames) = 0;
 
+	virtual TArray<FName> GetRequestedRemoveContentOnNextInit() const = 0;
+
 	INSTALLBUNDLEMANAGER_API void CancelUpdateContent(FName BundleName);
 	virtual void CancelUpdateContent(TArrayView<const FName> BundleNames) = 0;
 

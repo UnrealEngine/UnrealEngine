@@ -666,6 +666,8 @@ public:
 
 	UE_API virtual void CancelRequestRemoveContentOnNextInit(TArrayView<const FName> BundleName) override;
 
+	UE_API virtual TArray<FName> GetRequestedRemoveContentOnNextInit() const override;
+
 	UE_API virtual void CancelUpdateContent(TArrayView<const FName> BundleNames) override;
 
 	UE_API virtual void PauseUpdateContent(TArrayView<const FName> BundleNames) override;

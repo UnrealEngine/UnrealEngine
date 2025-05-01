@@ -114,6 +114,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	}
 
+	virtual TArray<FName> GetRequestedRemoveContentOnNextInit() const override
+	{
+		return TArray<FName>();
+	}
+
 	virtual void CancelUpdateContent(TArrayView<const FName> BundleNames) override
 	{
 	}

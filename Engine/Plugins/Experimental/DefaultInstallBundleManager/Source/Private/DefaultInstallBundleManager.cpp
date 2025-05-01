@@ -3961,6 +3961,19 @@ void FDefaultInstallBundleManager::CancelRequestRemoveContentOnNextInit(TArrayVi
 	GConfig->Flush(false);
 }
 
+TArray<FName> FDefaultInstallBundleManager::GetRequestedRemoveContentOnNextInit() const
+{
+	TArray<FString> ConfigBundlesToRemove;
+	GConfig->GetArray(TEXT("InstallBundleManager.UserSettings"), TEXT("RemoveBundleOnInit"), ConfigBundlesToRemove, GGameUserSettingsIni);
+
+	TArray<FName> ConfigBundleNamesToRemove;
+	Algo::Transform(ConfigBundlesToRemove, ConfigBundleNamesToRemove, [](const FString& Item) {
+		return FName(Item);
+	});
+
+	return ConfigBundleNamesToRemove;
+}
+
 void FDefaultInstallBundleManager::CancelUpdateContent(TArrayView<const FName> BundleNames)
 {
 	CancelUpdateContentInternal(BundleNames);

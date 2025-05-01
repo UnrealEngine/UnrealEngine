@@ -115,6 +115,8 @@ public:
 	// Call to cancel the removal of any content scheduled for removal the next time the source is initialized
 	// Returns true if all bundles were canceled
 	virtual bool CancelRequestRemoveContentOnNextInit(TArrayView<const FName> BundleNames) { return false; }
+	// Returns the bundle names of any content that is currently removal the next time the source is initialized
+	virtual TArray<FName> GetRequestedRemoveContentOnNextInit() const { return {}; }
 
 	// Cancel the install for the specified bundles
 	virtual void CancelBundles(TArrayView<const FName> BundleNames) {}
