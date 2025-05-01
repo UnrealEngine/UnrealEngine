@@ -50,7 +50,7 @@ void FNavigationToolSubTrack::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 			if (IsValid(SubSection))
 			{
 				UMovieSceneSequence* const Sequence = SubSection->GetSequence();
-				if (ensure(IsValid(Sequence)))
+				if (IsValid(Sequence))
 				{
 					const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolSequence>(GetProvider(), SharedThisRef, Sequence, SubSection, Index);
 					OutChildren.Add(NewItem);
