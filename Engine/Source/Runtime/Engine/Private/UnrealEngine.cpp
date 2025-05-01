@@ -17758,7 +17758,10 @@ public:
 struct FCPFUOReader : public FObjectReaderWithReplacement, public FCPFUOArchive
 {
 public:
-	FCPFUOReader(FCPFUOWriter& DataSrc, UObject* DstObject, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
+	FCPFUOReader(
+		FCPFUOWriter& DataSrc, UObject* DstObject, const UEngine::FCopyPropertiesForUnrelatedObjectsParams& Params,
+		const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr
+		)
 		: FObjectReaderWithReplacement(DataSrc.SavedPropertyData, InReferenceReplacementMap, InClassReferenceReplacementMap)
 		, FCPFUOArchive(DataSrc)
 	{
@@ -17771,6 +17774,11 @@ public:
 			SetLocalizationNamespace(TextNamespaceUtil::EnsurePackageNamespace(DstObject));
 		}
 #endif // USE_STABLE_LOCALIZATION_KEYS
+		
+		if (Params.bPerformDuplication)
+		{
+			ArPortFlags |= PPF_Duplicate;
+		}
 
 		UE::FScopedObjectSerializeContext ObjectSerializeContext(DstObject, *this);
 		DstObject->Serialize(*this);
@@ -18242,7 +18250,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		// Serialize in the modified properties from the old CDO to the new CDO
 		if (Writer.SavedPropertyData.Num() > 0)
 		{
-			FCPFUOReader Reader(Writer, NewObject, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
+			FCPFUOReader Reader(Writer, NewObject, Params, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
 		}
 
 		TArray<UObject*> EditInlineSubobjectsOfComponents;
