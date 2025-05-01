@@ -187,6 +187,25 @@ void UReferenceViewerSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 		ViewAssetAuditEntry.Name = TEXT("ContextMenu");
 		Section.AddEntry(ViewAssetAuditEntry);
 	}
+
+	// Our additional registered entries
+	if (IAssetManagerEditorModule::IsAvailable())
+	{
+		const TArray<TSharedPtr<FUICommandInfo>> &CommandInfoList = IAssetManagerEditorModule::Get().GetRegisteredAdditionalReferenceViewerCommands();
+
+		if (CommandInfoList.Num() > 0)
+		{
+			FToolMenuSection& Section = Menu->AddSection(TEXT("Extensions"), NSLOCTEXT("ReferenceViewerSchema", "ExtensionsSectionLabel", "Extensions"));
+
+			for (TSharedPtr<FUICommandInfo> Entry : CommandInfoList)
+			{
+				if (Entry.IsValid())
+				{
+					Section.AddMenuEntry(Entry);
+				}
+			}
+		}
+	}
 }
 
 FLinearColor UReferenceViewerSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const

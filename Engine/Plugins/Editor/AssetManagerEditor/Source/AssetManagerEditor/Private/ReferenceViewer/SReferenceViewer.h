@@ -63,6 +63,7 @@ public:
 
 	FOnReferenceViewerSelectionChanged& OnReferenceViewerSelectionChanged() { return OnReferenceViewerSelectionChangedDelegate; }
 
+	void GetSelectedNodeAssetData(TArray<FAssetData>& OutAssetData) const;
 private:
 
 	/** Call after a structural change is made that causes the graph to be recreated */

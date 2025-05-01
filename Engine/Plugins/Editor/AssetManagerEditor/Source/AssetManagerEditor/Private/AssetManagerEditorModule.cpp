@@ -332,6 +332,7 @@ public:
 	virtual FCanOpenReferenceViewerUI& OnCanOpenReferenceViewerUI() override;
 	virtual void OpenReferenceViewerUI(const TArray<FAssetIdentifier> SelectedIdentifiers, const FReferenceViewerParams ReferenceViewerParams = FReferenceViewerParams()) override;
 	virtual void OpenReferenceViewerUI(const TArray<FName> SelectedPackages, const FReferenceViewerParams ReferenceViewerParams = FReferenceViewerParams()) override;
+	virtual bool GetReferenceViewerUISelectedNodesAssetData(TArray<FAssetData>& OutAssetDatas) override;
 	virtual void OpenSizeMapUI(TArray<FAssetIdentifier> SelectedIdentifiers) override;
 	virtual void OpenSizeMapUI(TArray<FName> SelectedPackages) override;	
 	virtual void OpenShaderCookStatistics(TArray<FName> SelectedIdentifiers) override;
@@ -348,6 +349,10 @@ public:
 	virtual bool FilterAssetIdentifiersForCurrentRegistrySource(TArray<FAssetIdentifier>& AssetIdentifiers, const FAssetManagerDependencyQuery& DependencyQuery = FAssetManagerDependencyQuery::None(), bool bForwardDependency = true) override;
 	virtual bool WriteCollection(FName CollectionName, ECollectionShareType::Type ShareType, const TArray<FName>& PackageNames, bool bShowFeedback) override;
 	virtual bool WriteCollection(ICollectionContainer& CollectionContainer, FName CollectionName, ECollectionShareType::Type ShareType, const TArray<FName>& PackageNames, bool bShowFeedback) override;
+	
+	virtual void AppendRegisteredCommandsToCommandList(TSharedRef<FUICommandList> ListToAppendTo) override;
+	virtual FRegisterAdditionalReferenceViewerCommands& OnRegisterAdditionalReferenceViewerCommands() override { return RegisteredCommands; }
+	virtual const TArray<TSharedPtr<FUICommandInfo>>& GetRegisteredAdditionalReferenceViewerCommands() override { return AdditionalCommandsInfoList; }
 
 private:
 
@@ -425,6 +430,11 @@ private:
 	FAssetSourceControlContextMenu AssetSourceControlContextMenu;
 
 	FCanOpenReferenceViewerUI CanOpenReferenceViewerUIDelegate;
+
+	/**Delegate for registering additional Commands */
+	FRegisterAdditionalReferenceViewerCommands RegisteredCommands;
+
+	TArray<TSharedPtr<FUICommandInfo>> AdditionalCommandsInfoList;
 
 	/**
 	 * When currently selected assets are changed for an already opened Reference Viewer Tab,
@@ -961,6 +971,40 @@ void FAssetManagerEditorModule::OpenReferenceViewerUI(const TArray<FName> Select
 	}
 
 	OpenReferenceViewerUI(Identifiers, ReferenceViewerParams);
+}
+
+bool FAssetManagerEditorModule::GetReferenceViewerUISelectedNodesAssetData(TArray<FAssetData>& OutAssetDatas)
+{
+	bool ValidAssetDataFound = false;
+	for (auto TabPair : ReferenceViewerTabs)
+	{
+		if (TabPair.Value.IsValid())
+		{
+			const TSharedPtr<SDockTab> Tab = TabPair.Value.Pin();
+
+			// we only want to do this on the actual active tab
+			if (Tab->IsForeground())
+			{
+				TSharedPtr<SWidget> TabContent = Tab->GetContent();
+
+				if (TabContent->GetWidgetClass().GetWidgetType() != SReferenceViewer::StaticWidgetClass().GetWidgetType())
+				{
+					continue;
+				}
+
+				TSharedPtr<SReferenceViewer> ActiveReferenceViewer = StaticCastSharedPtr<SReferenceViewer>(TabContent);
+
+				TArray<FAssetData> SelectedAssets;
+				ActiveReferenceViewer->GetSelectedNodeAssetData(SelectedAssets);
+
+				// just in case we can have two valid tabs displayed at once, writing this in such a way that it should still work
+				OutAssetDatas.Append(SelectedAssets);
+				ValidAssetDataFound = true;
+			}
+		}
+	}
+
+	return ValidAssetDataFound;
 }
 
 void FAssetManagerEditorModule::OpenSizeMapUI(TArray<FName> SelectedPackages)
@@ -2857,6 +2901,12 @@ bool FAssetManagerEditorModule::WriteCollection(ICollectionContainer& Collection
 	}
 
 	return bSuccess;
+}
+
+void FAssetManagerEditorModule::AppendRegisteredCommandsToCommandList(TSharedRef<FUICommandList> ListToAppendTo)
+{
+	// we maintain a separate commands list so we can register these to the menu in the Reference Viewer Schema
+	RegisteredCommands.Broadcast(ListToAppendTo, AdditionalCommandsInfoList);
 }
 
 #undef LOCTEXT_NAMESPACE

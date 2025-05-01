@@ -793,6 +793,29 @@ EActiveTimerReturnType SReferenceViewer::TriggerZoomToFit(double InCurrentTime, 
 	return EActiveTimerReturnType::Stop;
 }
 
+void SReferenceViewer::GetSelectedNodeAssetData(TArray<FAssetData>& OutAssetData) const
+{
+	TSet<UObject*> SelectedNodes = GraphEditorPtr->GetSelectedNodes();
+
+	Algo::TransformIf(SelectedNodes, OutAssetData,
+		[](UObject* AssetToCheck) -> bool
+		{
+			// might need to do more just doing what is done above for now
+			if (AssetToCheck != nullptr && AssetToCheck->IsA<UEdGraphNode_Reference>())
+			{
+				return Cast<UEdGraphNode_Reference>(AssetToCheck)->GetAssetData().IsValid();
+			}
+			else
+			{
+				return false;
+			}
+		},
+		[](UObject* NodeToGetDataFrom) -> FAssetData
+		{
+			return Cast<UEdGraphNode_Reference>(NodeToGetDataFrom)->GetAssetData();
+		});
+}
+
 void SReferenceViewer::SetCurrentRegistrySource(const FAssetManagerEditorRegistrySource* RegistrySource)
 {
 	RebuildGraph();
@@ -2067,6 +2090,8 @@ void SReferenceViewer::RegisterActions()
 				}
 		}),
 		FCanExecuteAction::CreateSP(this, &SReferenceViewer::HasAtLeastOneRealNodeSelected));
+
+	IAssetManagerEditorModule::Get().AppendRegisteredCommandsToCommandList(ReferenceViewerActions.ToSharedRef());
 }
 
 void SReferenceViewer::ShowSelectionInContentBrowser()
