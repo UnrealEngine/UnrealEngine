@@ -3,6 +3,7 @@
 #pragma once
 
 // Metal RHI public headers.
+#include "MetalRHIPrivate.h"
 #include "MetalThirdParty.h"
 #include "MetalState.h"
 #include "MetalResources.h"
