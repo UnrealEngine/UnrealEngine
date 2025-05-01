@@ -13,7 +13,7 @@ class FNavigationToolFilterCommands
 public:
 	FNavigationToolFilterCommands()
 		: TCommands<FNavigationToolFilterCommands>(TEXT("SequenceNavigationToolFilters")
-		, LOCTEXT("SequenceNavigationToolFilters", "Sequence Navigation Tool Filters")
+		, LOCTEXT("SequenceNavigatorFilters", "Sequence Navigator Filters")
 		, NAME_None
 		, FAppStyle::GetAppStyleSetName())
 	{}

@@ -92,7 +92,7 @@ FNavigationToolViewSaveState* FNavigationToolProvider::GetViewSaveState(const IN
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
 	if (!SaveState)
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("GetViewSaveState(): Navigation Tool Save State is NULL!"));
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("GetViewSaveState(): Sequence Navigator Save State is NULL!"));
 		return nullptr;
 	}
 
@@ -110,7 +110,7 @@ void FNavigationToolProvider::EnsureToolViewCount(const INavigationTool& InTool,
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
 	if (!SaveState)
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("EnsureToolViewCount(): Navigation Tool Save State is NULL!"));
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("EnsureToolViewCount(): Sequence Navigator Save State is NULL!"));
 		return;
 	}
 

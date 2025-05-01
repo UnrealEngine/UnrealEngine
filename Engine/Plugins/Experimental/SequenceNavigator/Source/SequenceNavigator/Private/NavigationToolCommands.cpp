@@ -9,8 +9,8 @@ namespace UE::Sequencer::NavigationTool
 {
 
 FNavigationToolCommands::FNavigationToolCommands()
-	: TCommands<FNavigationToolCommands>(TEXT("SequenceNavigation")
-	, LOCTEXT("SequenceNavigationTool", "Sequence Navigation")
+	: TCommands<FNavigationToolCommands>(TEXT("SequenceNavigator")
+	, LOCTEXT("SequenceNavigator", "Sequence Navigator")
 	, NAME_None
 	, FAppStyle::GetAppStyleSetName())
 {
@@ -21,15 +21,15 @@ void FNavigationToolCommands::RegisterCommands()
 	FUICommandInfo::MakeCommandInfo(AsShared()
 		, OpenToolSettings
 		, TEXT("OpenToolSettings")
-		, LOCTEXT("OpenToolSettings", "Navigation Tool Settings...")
-		, LOCTEXT("OpenToolSettingsTooltip", "Opens the Navigation Tool editor settings")
+		, LOCTEXT("OpenToolSettings", "Sequence Navigator Settings...")
+		, LOCTEXT("OpenToolSettingsTooltip", "Opens the Sequence Navigator editor settings")
 		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Settings"))
 		, EUserInterfaceActionType::Button
 		, FInputChord());
 
 	UI_COMMAND(ToggleToolTabVisible
-		, "Sequence Navigation"
-		, "Toggle the visibility of the Sequence Navigation Tool"
+		, "Sequence Navigator"
+		, "Toggle the visibility of the Sequence Navigator"
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 

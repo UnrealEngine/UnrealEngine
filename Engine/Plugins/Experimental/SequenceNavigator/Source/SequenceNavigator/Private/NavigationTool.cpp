@@ -433,7 +433,7 @@ void FNavigationTool::Refresh()
 
 			if (bShouldTransact)
 			{
-				Transaction = MakeUnique<FScopedTransaction>(LOCTEXT("NavigationToolItemAction", "Navigation Tool Item Action"));
+				Transaction = MakeUnique<FScopedTransaction>(LOCTEXT("ItemAction", "Sequence Navigator Item Action"));
 			}
 		}
 
@@ -624,7 +624,7 @@ void FNavigationTool::DeleteItems(TArray<FNavigationToolItemPtr> InItems)
 		return;
 	}
 
-	FScopedTransaction DeleteTransaction(LOCTEXT("NavigationToolItemDeleteAction", "Navigation Tool Delete Item(s)"), !GIsTransacting);
+	FScopedTransaction DeleteTransaction(LOCTEXT("ItemDeleteAction", "Sequence Navigator Delete Item(s)"), !GIsTransacting);
 
 	bool bRequestRefresh = false;
 	for (FNavigationToolItemPtr& Item : InItems)

@@ -1790,7 +1790,7 @@ void FNavigationToolFilterBar::OpenTextExpressionHelp()
 {
 	FFilterExpressionHelpDialogConfig Config;
 	Config.IdentifierName = TEXT("NavigationToolCustomTextFilterHelp");
-	Config.DialogTitle = LOCTEXT("NavigationToolCustomTextFilterHelp", "Navigation Tool Custom Text Filter Help");
+	Config.DialogTitle = LOCTEXT("CustomTextFilterHelp", "Sequence Navigator Custom Text Filter Help");
 	Config.TextFilterExpressionContexts = GetTextFilterExpressionContexts();
 	SFilterExpressionHelpDialog::Open(MoveTemp(Config));
 }

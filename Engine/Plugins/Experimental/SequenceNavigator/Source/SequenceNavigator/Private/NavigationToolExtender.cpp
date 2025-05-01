@@ -193,7 +193,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 	const FName ToolId = GetToolInstanceId(*InSequencer);
 	if (ToolId.IsNone())
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid Navigation Tool Instance Name"));
+		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid Sequence Navigator Instance Name"));
 		return false;
 	}
 
@@ -201,13 +201,13 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 
 	if (NewProviderId.IsNone())
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid Navigation Tool Provider Name"));
+		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid Sequence Navigator Provider Name"));
 		return false;
 	}
 
 	if (const TSharedPtr<FNavigationToolProvider> ExistingProvider = FindToolProvider(ToolId, NewProviderId))
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("Navigation Tool provider already registered: %s")
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("Sequence Navigator provider already registered: %s")
 			, *NewProviderId.ToString());
 		return true;
 	}
@@ -219,7 +219,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 	FNavigationToolInstance* const ToolInstance = This.ToolInstances.Find(ToolId);
 	if (!ToolInstance)
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Navigation Tool instance could not be created for provider: %s")
+		UE_LOG(LogSequenceNavigator, Error, TEXT("Sequence Navigator instance could not be created for provider: %s")
 			, *NewProviderId.ToString());
 		return true;
 	}
@@ -228,7 +228,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 
 	AddSequencerToolBarExtension(*ToolInstance);
 
-	UE_LOG(LogSequenceNavigator, Log, TEXT("Navigation Tool '%s' Instance Provider '%s' Registered")
+	UE_LOG(LogSequenceNavigator, Log, TEXT("Sequence Navigator '%s' Instance Provider '%s' Registered")
 		, *ToolId.ToString(), *NewProviderId.ToString());
 
 	This.ProvidersChangedDelegate.Broadcast(ToolId, InProvider, ENavigationToolProvidersChangeType::Add);
@@ -253,7 +253,7 @@ bool FNavigationToolExtender::UnregisterToolProvider(const FName InToolId, const
 		const TSharedRef<FNavigationToolProvider>& Provider = *It;
 		if (Provider->GetIdentifier() == InProviderId)
 		{
-			UE_LOG(LogSequenceNavigator, Log, TEXT("Navigation Tool Provider Unregistered: %s")
+			UE_LOG(LogSequenceNavigator, Log, TEXT("Sequence Navigator Provider Unregistered: %s")
 				, *Provider->GetIdentifier().ToString());
 
 			This.ProvidersChangedDelegate.Broadcast(InToolId, Provider, ENavigationToolProvidersChangeType::Remove);

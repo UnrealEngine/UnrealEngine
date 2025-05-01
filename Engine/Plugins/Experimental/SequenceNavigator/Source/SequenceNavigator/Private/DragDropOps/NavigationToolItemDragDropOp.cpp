@@ -58,7 +58,7 @@ FReply FNavigationToolItemDragDropOp::Drop(EItemDropZone InDropZone, const FNavi
 {
 	FReply Reply = FReply::Unhandled();
 
-	FScopedTransaction Transaction(LOCTEXT("DropItems", "Navigation Tool Drop Items"));
+	FScopedTransaction Transaction(LOCTEXT("DropItems", "Sequence Navigator Drop Items"));
 
 	for (const TSharedRef<FNavigationToolItemDropHandler>& DropHandler : DropHandlers)
 	{

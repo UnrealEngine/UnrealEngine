@@ -451,7 +451,7 @@ void FNavigationToolView::SaveViewItemFlags(const FNavigationToolItemPtr& InItem
 	FNavigationToolSaveState* const SaveState = Provider->GetSaveState(*Tool);
 	if (!SaveState)
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("SaveViewItemFlags(): Navigation Tool Save State is NULL!"));
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("SaveViewItemFlags(): Sequence Navigator Save State is NULL!"));
 		return;
 	}
 
@@ -523,7 +523,7 @@ void FNavigationToolView::GetChildrenOfItem(const FNavigationToolItemPtr& InItem
 	const TSharedPtr<FNavigationToolProvider> Provider = InItem->GetProvider();
 	if (!Provider.IsValid() && InItem->GetItemId() != FNavigationToolItemId::RootId)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Navigation Tool Item Id \"%s\" has no provider, but is a root item!"), *InItem->GetItemId().GetStringId());
+		UE_LOG(LogTemp, Warning, TEXT("Sequence Navigator Item Id \"%s\" has no provider, but is a root item!"), *InItem->GetItemId().GetStringId());
 		return;
 	}
 
@@ -884,13 +884,13 @@ bool FNavigationToolView::ShouldShowItem(const FNavigationToolItemPtr& InItem, b
 
 	if (!InItem->IsAllowedInTool())
 	{
-		//UE_LOG(LogTemp, Warning, TEXT("Navigation Tool Item Id \"%s\" is hidden: Not Allowed In Tool"), *InItem->GetItemId().GetStringId());
+		//UE_LOG(LogTemp, Warning, TEXT("Sequence Navigator Item Id \"%s\" is hidden: Not Allowed In Tool"), *InItem->GetItemId().GetStringId());
 		return false;
 	}
 
 	if (!InItem->IsViewModeSupported(InViewMode, *this))
 	{
-		//UE_LOG(LogTemp, Warning, TEXT("Navigation Tool Item Id \"%s\" is hidden: View Mode Not Supported"), *InItem->GetItemId().GetStringId());
+		//UE_LOG(LogTemp, Warning, TEXT("Sequence Navigator Item Id \"%s\" is hidden: View Mode Not Supported"), *InItem->GetItemId().GetStringId());
 		return false;
 	}
 
@@ -908,7 +908,7 @@ bool FNavigationToolView::ShouldShowItem(const FNavigationToolItemPtr& InItem, b
 		});
 	if (bProviderShouldHideItem)
 	{
-		//UE_LOG(LogTemp, Warning, TEXT("Navigation Tool Item Id \"%s\" is hidden: Provider Should Hide Item"), *InItem->GetItemId().GetStringId());
+		//UE_LOG(LogTemp, Warning, TEXT("Sequence Navigator Item Id \"%s\" is hidden: Provider Should Hide Item"), *InItem->GetItemId().GetStringId());
 		return false;
 	}
 
@@ -947,7 +947,7 @@ bool FNavigationToolView::ShouldShowItem(const FNavigationToolItemPtr& InItem, b
 
 	if (bInUseFilters && FilterBar->GetFilterData().IsFilteredOut(InItem))
 	{
-		//UE_LOG(LogTemp, Warning, TEXT("Navigation Tool Item Id \"%s\" is hidden: Filtered Out"), *InItem->GetItemId().GetStringId());
+		//UE_LOG(LogTemp, Warning, TEXT("Sequence Navigator Item Id \"%s\" is hidden: Filtered Out"), *InItem->GetItemId().GetStringId());
 		return false;
 	}
 

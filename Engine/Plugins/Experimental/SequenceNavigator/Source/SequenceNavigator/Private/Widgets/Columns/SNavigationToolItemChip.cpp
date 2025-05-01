@@ -289,7 +289,7 @@ FText SNavigationToolItemChip::GetTooltipText() const
 
 	return FText::Format(LOCTEXT("TooltipText", "{0}\n\n"
 		"Click to select in Sequencer\n\n"
-		"Alt + Click to select item in Navigation Tool tree")
+		"Alt + Click to select item in Sequence Navigator")
 		, ItemDisplayName);
 }
 
