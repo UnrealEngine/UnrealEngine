@@ -34,6 +34,7 @@
 #include "JsonObjectConverter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor/AssetGuideline.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -157,6 +158,15 @@ namespace UE::MetaHuman::Private
 			{
 				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Display, "{NumSwitches} PathTracingQualitySwithces removed from Material Function {MaterialFunction}", ToDelete.Num(), MaterialFunction->GetName());
 			}
+		}
+	}
+
+	static void RemoveAssetGuidelines(TNotNull<UObject*> InObject)
+	{
+		if (IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(InObject))
+		{
+			// Asset Guidelines are not supported in UEFN
+			AssetUserDataInterface->RemoveUserDataOfClass(UAssetGuideline::StaticClass());
 		}
 	}
 
@@ -397,15 +407,16 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 					Material->PostEditChange();
 				}
 
-
 				SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
 
+				UE::MetaHuman::Private::RemoveAssetGuidelines(Metadata.Object);
 				UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
 			}
 		}
 		else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
 		{
 			const FMetaHumanMeshPartOutput& MeshOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanMeshPartOutput>();
+			UE::MetaHuman::Private::RemoveAssetGuidelines(MeshOutputStruct.Mesh);
 			UE::MetaHuman::Private::SavePackageDirect(MeshOutputStruct.Mesh);
 			Algo::ForEach(MeshOutputStruct.BakedMaterials, UE::MetaHuman::Private::SavePackageDirect);
 			Algo::ForEach(MeshOutputStruct.OverrideMaterials, UE::MetaHuman::Private::SavePackageDirect);
@@ -432,6 +443,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 
 				SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
 
+				UE::MetaHuman::Private::RemoveAssetGuidelines(Metadata.Object);
 				UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
 			}
 		}
@@ -644,12 +656,12 @@ TNotNull<USkeleton*> UMetaHumanDefaultEditorPipelineUEFN::GenerateSkeleton(FMeta
 	}
 }
 
-void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const
+void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMap<UObject*, UObject*>& InDuplicatedDependencies) const
 {
 	FScopedSlowTask SavingPackagesTask(InDuplicatedDependencies.Num(), LOCTEXT("SavingCommonAssetsTask", "Saving Common Assets"));
 	SavingPackagesTask.MakeDialog();
 
-	for (const TPair<const UObject*, UObject*>& It : InDuplicatedDependencies)
+	for (const TPair<UObject*, UObject*>& It : InDuplicatedDependencies)
 	{
 		SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingCommonAsset", "Saving Common Asset '{0}'"), FText::FromName(GetFNameSafe(It.Value))));
 
@@ -660,6 +672,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 				UE::MetaHuman::Private::ResizeTexture(Texture);
 			}
 
+			UE::MetaHuman::Private::RemoveAssetGuidelines(TargetObject);
 			UE::MetaHuman::Private::RemovePathTracingQualitySwitches(TargetObject);
 			UE::MetaHuman::Private::SavePackageDirect(TargetObject);
 		}
@@ -828,13 +841,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(const FMetaHu
 		});
 
 	// Notify the pipeline that the common dependencies have been unpacked for further processing
-	// Convert the map to have const pointers as keys
-	TMap<const UObject*, UObject*> DuplicatedDependenciesParam;
-	for (const TPair<UObject*, UObject*>& It : DuplicatedDependencies)
-	{
-		DuplicatedDependenciesParam.Emplace(It.Key, It.Value);
-	}
-	OnCommonDependenciesUnpacked(DuplicatedDependenciesParam);
+	OnCommonDependenciesUnpacked(DuplicatedDependencies);
 }
 
 #undef LOCTEXT_NAMESPACE
