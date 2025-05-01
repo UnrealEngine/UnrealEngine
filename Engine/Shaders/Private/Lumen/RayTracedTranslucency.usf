@@ -324,7 +324,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 						if (IsPrimaryRay(SecondaryPathIndex))
 						{
 							// Save the primary ray before we branch off to the secondary ray so we can restart primary later
-							PrimaryRayOrigin = RayHitTranslatedWorldPosition - 0.05f * Payload.GetGeometryNormal();
+							PrimaryRayOrigin = RayHitTranslatedWorldPosition - 0.05f * (Payload.IsFrontFace() ? 1.0f : -1.0f) * Payload.GetGeometryNormal();
 							PrimaryRayDirection = RefractedDirection;
 						}
 						else
@@ -341,7 +341,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 
 							if (bPickRefractionRay)
 							{
-								Ray.Origin = RayHitTranslatedWorldPosition - 0.05f * Payload.GetGeometryNormal();
+								Ray.Origin = RayHitTranslatedWorldPosition - 0.05f * (Payload.IsFrontFace() ? 1.0f : -1.0f) * Payload.GetGeometryNormal();
 								Ray.Direction = RefractedDirection;
 								Ray.TMin = 0;
 								Ray.TMax = NearFieldMaxTraceDistance;
@@ -411,7 +411,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 					Ray.Direction = reflect(Ray.Direction, WorldH);
 					Ray.TMax = NearFieldMaxTraceDistance;
 
-					float3 GeometryNormal = Payload.GetGeometryNormal();
+					float3 GeometryNormal = (Payload.IsFrontFace() ? 1.0f : -1.0f) * Payload.GetGeometryNormal();
 					if (IsPrimaryRay(SecondaryPathIndex))
 					{
 						// This is done to better match the behavior of LumenReflectionHardwareRayTracing where reflection ray starting
