@@ -319,10 +319,11 @@ void FChaosVDGeometryBuilder::DeInitialize()
 
 	for (const TPair<uint32, TObjectPtr<UStaticMesh>>& StaticMeshByKey : StaticMeshCacheMap)
 	{
-		if (StaticMeshByKey.Value)
+		const TObjectPtr<UStaticMesh>& StaticMesh = StaticMeshByKey.Value;
+		if (StaticMesh && !StaticMesh->IsAsset())
 		{
-			StaticMeshByKey.Value->ClearFlags(RF_Standalone);
-			StaticMeshByKey.Value->MarkAsGarbage();
+			StaticMesh->ClearFlags(RF_Standalone);
+			StaticMesh->MarkAsGarbage();
 		}
 		CleaningGeometrySlowTask.EnterProgressFrame(PercentagePerElement);
 	}
