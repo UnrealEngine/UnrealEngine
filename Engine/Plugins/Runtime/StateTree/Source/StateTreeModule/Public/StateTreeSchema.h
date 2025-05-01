@@ -13,12 +13,6 @@ enum class EStateTreeDataSourceType : uint8;
 enum class EStateTreeParameterDataType : uint8;
 enum class EStateTreeStateSelectionBehavior : uint8;
 
-#if WITH_EDITOR
-struct FStateTreeDetailsCustomizationSettings
-{
-	bool bShowStateTreeParameters : 1 = true;
-};
-#endif // WITH_EDITOR
 
 /**
  * Schema describing which inputs, evaluators, and tasks a StateTree can contain.
@@ -113,18 +107,17 @@ public:
 		return true;
 	}
 
-	/** @return True if modifying the tasks completion is allowed. */
-	virtual bool AllowTasksCompletion() const
+	/** @return True if global parameters for the State Tree are allowed. */
+	virtual bool AllowGlobalParameters() const
 	{
 		return true;
 	}
 
-	virtual const FStateTreeDetailsCustomizationSettings& GetDetailsCustomizationSettings() const
+	/** @return True if modifying the tasks completion is allowed. */
+	virtual bool AllowTasksCompletion() const
 	{
-		static FStateTreeDetailsCustomizationSettings Settings;
-		return Settings;
-	}
-	
+		return true;
+	}	
 #endif // WITH_EDITOR
 };
 

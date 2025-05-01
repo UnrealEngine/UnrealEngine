@@ -40,7 +40,6 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		}
 	}
 	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema : nullptr;
-	const FStateTreeDetailsCustomizationSettings* CustomizationSettings = Schema ? &Schema->GetDetailsCustomizationSettings() : nullptr;
 
 	// Common category
 	IDetailCategoryBuilder& CommonCategory = DetailBuilder.EditCategory(TEXT("Common"), LOCTEXT("EditorDataDetailsCommon", "Common"));
@@ -140,7 +139,7 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		}
 	}
 
-	if (CustomizationSettings && CustomizationSettings->bShowStateTreeParameters)
+	if (Schema && Schema->AllowGlobalParameters())
 	{
 		// Parameters category
 		const FText ParametersDisplayName = LOCTEXT("EditorDataDetailsParameters", "Parameters");

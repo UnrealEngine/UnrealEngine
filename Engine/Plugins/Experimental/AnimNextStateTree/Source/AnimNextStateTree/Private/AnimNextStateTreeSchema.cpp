@@ -19,9 +19,6 @@ const FName UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName("Executi
 UStateTreeAnimNextSchema::UStateTreeAnimNextSchema() : ContextDataDescs(
 	{{ AnimStateTreeExecutionContextName, FAnimNextStateTreeTraitContext::StaticStruct(), FGuid(0xDFB93B7F, 0xEDBE4906, 0x851C66B2, 0x7585FA21) }})
 {
-#if WITH_EDITOR
-	DetailsCustomizationSettings.bShowStateTreeParameters = false;
-#endif // WITH_EDITOR
 }
 
 bool UStateTreeAnimNextSchema::IsStructAllowed(const UScriptStruct* InScriptStruct) const
