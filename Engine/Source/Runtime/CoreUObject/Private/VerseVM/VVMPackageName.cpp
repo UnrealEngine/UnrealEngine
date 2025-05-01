@@ -39,26 +39,27 @@ FString FPackageName::GetVersePackageDirForAssets(const TCHAR* MountPointName)
 
 FName FPackageName::GetVersePackageNameFromUPackagePath(FName UPackagePath, EVersePackageType* OutPackageType /* = nullptr */)
 {
-	FString Path = UPackagePath.ToString();
-	const TCHAR* Ch = *Path;
+	FNameBuilder Builder(UPackagePath);
+	const TCHAR* Ch = Builder.GetData();
+	const TCHAR* ChEnd = Ch + Builder.Len();
 
-	auto ParsePart = [&Ch]() {
-		if (*Ch != '/')
+	auto ParsePart = [&Ch, ChEnd]() {
+		if (Ch == ChEnd || *Ch != '/')
 		{
-			return FString();
+			return FStringView();
 		}
 		const TCHAR* Begin = ++Ch;
-		while (*Ch && *Ch != '/')
+		while (Ch != ChEnd && *Ch != '/')
 		{
 			++Ch;
 		}
-		return FString::ConstructFromPtrSize(Begin, int32(Ch - Begin));
+		return FStringView(Begin, int32(Ch - Begin));
 	};
 
-	FString ParsedMountPointName = ParsePart();
-	FString ParsedVerseSubPath = ParsePart();
-	FString ParsedVniSubPath = ParsePart();
-	FString ParsedCppModuleName = ParsePart();
+	FStringView ParsedMountPointName = ParsePart();
+	FStringView ParsedVerseSubPath = ParsePart();
+	FStringView ParsedVniSubPath = ParsePart();
+	FStringView ParsedCppModuleName = ParsePart();
 
 	if (ParsedMountPointName.Len() == 0 || ParsedVerseSubPath != Verse::Names::GetVerseSubPath<TCHAR>())
 	{
@@ -72,7 +73,7 @@ FName FPackageName::GetVersePackageNameFromUPackagePath(FName UPackagePath, EVer
 		{
 			*OutPackageType = EVersePackageType::VNI;
 		}
-		return FName(ParsedMountPointName / ParsedCppModuleName);
+		return FName(FNameBuilder().Append(ParsedMountPointName).AppendChar('/').Append(ParsedCppModuleName));
 	}
 
 	// Is this an assets package?
@@ -82,7 +83,7 @@ FName FPackageName::GetVersePackageNameFromUPackagePath(FName UPackagePath, EVer
 		{
 			*OutPackageType = EVersePackageType::Assets;
 		}
-		return FName(ParsedMountPointName / Verse::Names::GetAssetsSubPathForPackageName<TCHAR>());
+		return FName(FNameBuilder().Append(ParsedMountPointName).AppendChar('/').Append(Verse::Names::GetAssetsSubPathForPackageName<TCHAR>()));
 	}
 
 	// Is this a content package?
