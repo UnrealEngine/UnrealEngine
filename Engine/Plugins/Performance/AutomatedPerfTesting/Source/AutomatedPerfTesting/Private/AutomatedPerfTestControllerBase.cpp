@@ -115,6 +115,7 @@ UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObject
 	, bRequestsCSVProfiler(false)
 	, bRequestsVideoCapture(false)
 	, bRequestsLockedDynRes(false)
+	, InsightsRegionID(0)
     , CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Single)
 {
 	// cache this off once, so that it's consistent throughout a session
@@ -234,8 +235,11 @@ bool UAutomatedPerfTestControllerBase::TryStopCSVProfiler()
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
 	{
-		const FGraphEventRef AutomatedPerfTestEndEvent = FGraphEvent::CreateGraphEvent();
-		CsvProfiler->EndCapture(AutomatedPerfTestEndEvent);
+		if (CsvProfiler->IsCapturing())
+		{
+			const FGraphEventRef AutomatedPerfTestEndEvent = FGraphEvent::CreateGraphEvent();
+			CsvProfiler->EndCapture(AutomatedPerfTestEndEvent);
+		}
 		return true;
 	}
 #endif
@@ -334,26 +338,7 @@ bool UAutomatedPerfTestControllerBase::TryFinalizingVideoCapture(const bool bSto
 void UAutomatedPerfTestControllerBase::SetupTest()
 {
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: SetupTest"));
-	if(RequestsInsightsTrace())
-	{
-		TryStartInsightsTrace();
-	}
 
-	if(RequestsCSVProfiler() && CSVOutputMode ==  EAutomatedPerfTestCSVOutputMode::Single)
-	{
-		TryStartCSVProfiler();
-	}
-
-	if(RequestsFPSChart())
-	{
-		TryStartFPSChart();
-	}
-
-	if(RequestsVideoCapture())
-	{
-		TryStartVideoCapture();
-	}
-	
 	SetupGameModeInstance();
 
 	// Subclasses should implement their own transitions from SetupTest to RunTest depending on their needs
@@ -364,20 +349,7 @@ void UAutomatedPerfTestControllerBase::SetupTest()
 void UAutomatedPerfTestControllerBase::RunTest()
 {
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: RunTest"));
-	if(RequestsInsightsTrace())
-	{
-		TRACE_BEGIN_REGION(*GetOverallRegionName());
-	}
 
-	if(RequestsCSVProfiler())
-	{
-		if(CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Separate)
-		{
-			TryStartCSVProfiler();
-		}
-		CSV_EVENT(AutomatedPerfTest, TEXT("START"), *GetOverallRegionName())
-	}
-	
 	if(GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
 	{
 		IAutomatedPerfTestInterface::Execute_RunTest(GameMode);
@@ -387,33 +359,6 @@ void UAutomatedPerfTestControllerBase::RunTest()
 void UAutomatedPerfTestControllerBase::TeardownTest(bool bExitAfterTeardown)
 {
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: TeardownTest"));
-	
-	if(RequestsInsightsTrace())
-	{
-		TRACE_END_REGION(*GetOverallRegionName());
-	}
-	
-	if(RequestsCSVProfiler())
-	{
-		CSV_EVENT(AutomatedPerfTest, TEXT("END"), *GetOverallRegionName())
-		if(CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Separate)
-		{
-			TryStopCSVProfiler();
-		}
-	}
-
-	if(RequestsFPSChart())
-	{
-		TryStopFPSChart();
-	}
-
-	if(RequestsVideoCapture())
-	{
-		if(!TryFinalizingVideoCapture())
-		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted to finalize requested video capture, but failed."))
-		}
-	}
 
 	if(GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
 	{
@@ -435,20 +380,6 @@ void UAutomatedPerfTestControllerBase::TriggerExitAfterDelay()
 
 void UAutomatedPerfTestControllerBase::Exit()
 {
-	if(RequestsInsightsTrace())
-	{
-		TryStopInsightsTrace();
-	}
-
-	if(RequestsCSVProfiler())
-	{
-		CSV_EVENT(AutomatedPerfTest, TEXT("END"), *GetOverallRegionName())
-		if(CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Single)
-		{
-			TryStopCSVProfiler();
-		}
-	}
-
 	if(GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
 	{
 		IAutomatedPerfTestInterface::Execute_Exit(GameMode);
@@ -506,6 +437,103 @@ void UAutomatedPerfTestControllerBase::SetupGameModeInstance()
 	}
 }
 
+void UAutomatedPerfTestControllerBase::SetupProfiling()
+{
+
+	if (RequestsCSVProfiler() && CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Single)
+	{
+		TryStartCSVProfiler();
+	}
+
+	if (RequestsFPSChart())
+	{
+		TryStartFPSChart();
+	}
+
+	if (RequestsVideoCapture())
+	{
+		TryStartVideoCapture();
+	}
+}
+
+void UAutomatedPerfTestControllerBase::InitializeInsights()
+{
+	if (RequestsInsightsTrace())
+	{
+		TryStartInsightsTrace();
+	}
+}
+
+void UAutomatedPerfTestControllerBase::ShutdownInsights()
+{
+	if (RequestsInsightsTrace())
+	{
+		TryStopInsightsTrace();
+	}
+}
+
+void UAutomatedPerfTestControllerBase::MarkProfilingStart()
+{
+	if (RequestsInsightsTrace())
+	{
+		InsightsRegionID = TRACE_BEGIN_REGION_WITH_ID(*GetOverallRegionName(), TEXT("AutomatedPerfTest"));
+	}
+
+	if (RequestsCSVProfiler())
+	{
+		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Separate)
+		{
+			TryStartCSVProfiler();
+		}
+		CSV_EVENT(AutomatedPerfTest, TEXT("START"), *GetOverallRegionName())
+	}
+}
+
+void UAutomatedPerfTestControllerBase::TeardownProfiling()
+{
+	if (RequestsCSVProfiler())
+	{
+		CSV_EVENT(AutomatedPerfTest, TEXT("END"), *GetOverallRegionName())
+		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Single)
+		{
+			TryStopCSVProfiler();
+		}
+	}
+
+	if (RequestsFPSChart())
+	{
+		TryStopFPSChart();
+	}
+
+	if (RequestsVideoCapture())
+	{
+		if (!TryFinalizingVideoCapture())
+		{
+			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted to finalize requested video capture, but failed."))
+		}
+	}
+}
+
+void UAutomatedPerfTestControllerBase::MarkProfilingEnd()
+{
+	if (RequestsInsightsTrace())
+	{
+		if (InsightsRegionID != 0)
+		{
+			TRACE_END_REGION_WITH_ID(InsightsRegionID);
+		}
+	}
+
+	if (RequestsCSVProfiler())
+	{
+		CSV_EVENT(AutomatedPerfTest, TEXT("END"), *GetOverallRegionName())
+		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Separate)
+		{
+			TryStopCSVProfiler();
+		}
+	}
+}
+
 void UAutomatedPerfTestControllerBase::SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode)
 {
 	CSVOutputMode = NewOutputMode;	
@@ -550,6 +578,8 @@ void UAutomatedPerfTestControllerBase::OnInit()
 	}
 	
 	FWorldDelegates::OnPreWorldInitialization.AddUObject(this, &ThisClass::OnPreWorldInitializeInternal);
+
+	InitializeInsights();
 }
 
 void UAutomatedPerfTestControllerBase::OnTick(float TimeDelta)
@@ -579,6 +609,7 @@ void UAutomatedPerfTestControllerBase::BeginDestroy()
 void UAutomatedPerfTestControllerBase::EndAutomatedPerfTest(const int32 ExitCode)
 {
 	UnbindAllDelegates();
+	ShutdownInsights();
 
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Test ID %s completed, requesting exit..."), *GetTestID());
 	

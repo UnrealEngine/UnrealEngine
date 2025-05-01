@@ -1273,6 +1273,16 @@ bool UGameInstance::PlayReplay(const FString& Name, UWorld* WorldOverride, const
 	return false;
 }
 
+bool UGameInstance::IsReplayDeferred(const FString& ReplayName) const
+{
+	if (UReplaySubsystem* ReplaySubsystem = GetSubsystem<UReplaySubsystem>())
+	{
+		return ReplaySubsystem->IsReplayDeferred(ReplayName);
+	}
+
+	return false;
+}
+
 class FGameInstanceReplayPlaylistHelper
 {
 private:

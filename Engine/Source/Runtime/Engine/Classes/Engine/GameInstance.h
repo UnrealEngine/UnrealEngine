@@ -516,6 +516,14 @@ public:
 	ENGINE_API virtual bool PlayReplay(const FString& InName, UWorld* WorldOverride = nullptr, const TArray<FString>& AdditionalOptions = TArray<FString>());
 
 	/**
+	 * If given replay playback was deferred and has not started playback yet, this will return true.
+	 * 
+	 * @param ReplayName Name of the replay file.
+	 * @return True if replay playback was deferred
+	 */
+	ENGINE_API virtual bool IsReplayDeferred(const FString& ReplayName) const;
+
+	/**
 	 * Start playing back a playlist of previously recorded replays.
 	 *
 	 * Using "ExitAfterReplay" on the command line will cause the system to exit *after* the last

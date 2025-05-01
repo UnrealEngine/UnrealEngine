@@ -85,6 +85,9 @@ void UAutomatedSequencePerfTest::SetupTest()
 				UE_LOG(LogAutomatedPerfTest, Log, TEXT("SetupMapTest:: Scrubbing to start"));
 				SequencePlayer->PlayTo(PlaybackParams, PlayToParams);
 
+				// Setup profiling only when we are sure to run the sequence. 
+				SetupProfiling();
+
 				UE_LOG(LogAutomatedPerfTest, Verbose, TEXT("SetupMapTest:: Waiting for %f seconds before playing seqeuence"), Settings->SequenceStartDelay);
 				FTimerHandle UnusedHandle;
 				GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedSequencePerfTest::RunTest, 1.0, false, Settings->SequenceStartDelay);
@@ -154,6 +157,7 @@ void UAutomatedSequencePerfTest::RunTest()
 	if(SequencePlayer)
 	{
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("RunTest::Valid Sequence Player, proceeding"));
+		MarkProfilingStart(); // Mark profiler start region on sequence start. 
 
 		// trigger a camera cut manually in order to start the region for the first camera cut
         SequencePlayer->Play();
@@ -185,6 +189,8 @@ void UAutomatedSequencePerfTest::TeardownTest(bool bExitAfterTeardown)
 {
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedSequencePerfTest::TeardownTest"));
 	
+	MarkProfilingEnd();
+	TeardownProfiling();
 	Super::TeardownTest(bExitAfterTeardown);
 
 	UnbindAllDelegates();

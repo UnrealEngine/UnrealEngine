@@ -93,6 +93,14 @@ public:
 	ENGINE_API bool IsSavingCheckpoint() const;
 
 	/**
+	 * If given replay playback was deferred and has not started playback yet, this will return true.
+	 *
+	 * @param ReplayName Name of the replay file.
+	 * @return True if replay playback was deferred
+	 */
+	ENGINE_API virtual bool IsReplayDeferred(const FString& ReplayName) const;
+
+	/**
 	 * Add an event to the currently recording replay, associated with the current time
 	 *
 	 * @param Group Event group identifier

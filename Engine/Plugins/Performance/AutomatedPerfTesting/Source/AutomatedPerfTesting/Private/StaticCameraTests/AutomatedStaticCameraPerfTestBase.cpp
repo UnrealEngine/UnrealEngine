@@ -40,7 +40,6 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 		if(GetCurrentMap() == CurrentMapPath.GetAssetName())
 		{
 			Super::SetupTest();
-			
 			UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::SetupTest"))
 			// make sure the world exists, then create a sequence player
 			if(UWorld* const World = GetWorld())
@@ -57,6 +56,9 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Found %hhd cameras to test in map %s"), CamerasToTest.Num(), *CurrentMapPath.GetAssetName());
 
 				GetFirstPlayerController()->SetCinematicMode(true, true, true);
+
+				// Setup profiling once we have loaded the map. 
+				SetupProfiling();
 				
 				// delay for WarmUpDelay, and call RunTest
 				FTimerHandle UnusedHandle;
@@ -87,6 +89,7 @@ void UAutomatedStaticCameraPerfTestBase::RunTest()
 	Super::RunTest();
 
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::RunTest"))
+	MarkProfilingStart(); // Mark the start region on the profiler once the test starts
 	
 	FTimerHandle UnusedHandle;
 	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedStaticCameraPerfTestBase::SetUpNextCamera, 1.0, false, Settings->WarmUpTime);
@@ -279,7 +282,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 	{
 		for (FSoftObjectPath MapPath : Settings->MapsToTest)
 		{
-			if(MapPath.GetAssetName() == CurrentMapName)
+			if (MapPath.GetAssetName() == CurrentMapName)
 			{
 				MapsToTest.Add(MapPath);
 			}
@@ -321,4 +324,11 @@ void UAutomatedStaticCameraPerfTestBase::UnbindAllDelegates()
 
 	CurrentCamera = nullptr;
 	CamerasToTest.Empty();
+}
+
+void UAutomatedStaticCameraPerfTestBase::TriggerExitAfterDelay()
+{
+	MarkProfilingEnd();
+	TeardownProfiling();
+	Super::TriggerExitAfterDelay();
 }

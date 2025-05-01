@@ -130,6 +130,15 @@ protected:
 	UE_API virtual void UnbindAllDelegates();
 
 	UE_API void SetupGameModeInstance();
+	
+	/* Profiling Functions */
+	UE_API void SetupProfiling();
+	UE_API void InitializeInsights();
+	UE_API void ShutdownInsights();
+	UE_API void TeardownProfiling();
+	UE_API void MarkProfilingStart();
+	UE_API void MarkProfilingEnd();
+	/* End Profiling Functions*/
 
 private:
 	FString TraceChannels;
@@ -141,6 +150,7 @@ private:
 	bool bRequestsCSVProfiler;
 	bool bRequestsVideoCapture;
 	bool bRequestsLockedDynRes;
+	uint64 InsightsRegionID;
 
 	FText VideoRecordingTitle;
 	

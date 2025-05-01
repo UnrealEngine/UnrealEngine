@@ -53,6 +53,8 @@ FString UAutomatedReplayPerfTest::GetTestID()
 
 void UAutomatedReplayPerfTest::SetupTest()
 {
+	bIsTearingDown = false;
+
 	if (UWorld* World = GetWorld())
 	{
 		// If this is true, it usually means replay is already 
@@ -67,10 +69,9 @@ void UAutomatedReplayPerfTest::SetupTest()
 			return;
 		}
 
-		Super::SetupTest();
-
-		// Register delegates to be called when replay playback is 
-		// complete or if there is a failure for some reason.
+		// Register delegates to be called when replay playback has started or 
+		// completed or if there is a failure for some reason.
+		FNetworkReplayDelegates::OnReplayStarted.AddUObject(this, &ThisClass::OnReplayStarted);
 		FNetworkReplayDelegates::OnReplayPlaybackComplete.AddUObject(this, &ThisClass::OnReplayComplete);
 		FNetworkReplayDelegates::OnReplayPlaybackFailure.AddUObject(this, &ThisClass::OnReplayFailure);
 
@@ -86,13 +87,14 @@ void UAutomatedReplayPerfTest::SetupTest()
 
 void UAutomatedReplayPerfTest::RunTest()
 {
-	Super::RunTest();
-
 	UWorld* World = GetWorld();
 	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	if (GameInstance)
 	{
 		bIsReplayTriggered = GameInstance->PlayReplay(ReplayName);
+
+		// Also check if replay playback was deferred for any reason. 
+		bIsReplayTriggered = bIsReplayTriggered || GameInstance->IsReplayDeferred(ReplayName);
 	}
 
 	if (!bIsReplayTriggered)
@@ -104,6 +106,18 @@ void UAutomatedReplayPerfTest::RunTest()
 
 void UAutomatedReplayPerfTest::TeardownTest(bool bExitAfterTeardown)
 {
+	if (bIsTearingDown)
+	{
+		// When a replay completes, it can call OnReplayPlaybackComplete multiple times until
+		// exit, causing Teardown to be invoked multiple times. This mitigates that issue.
+		return;
+	}
+
+	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedReplayPerfTest::TeardownTest"));
+
+	bIsTearingDown = true;
+	MarkProfilingEnd();
+	TeardownProfiling();
 	Super::TeardownTest(bExitAfterTeardown);
 }
 
@@ -179,16 +193,27 @@ void UAutomatedReplayPerfTest::OnInit()
 
 void UAutomatedReplayPerfTest::UnbindAllDelegates()
 {
+	FNetworkReplayDelegates::OnReplayStarted.RemoveAll(this);
 	FNetworkReplayDelegates::OnReplayPlaybackComplete.RemoveAll(this);
 	FNetworkReplayDelegates::OnReplayPlaybackFailure.RemoveAll(this);
 	Super::UnbindAllDelegates();
+}
+
+void UAutomatedReplayPerfTest::OnReplayStarted(UWorld* World)
+{
+	// Set up Insights/CSV profiler and mark the start events/regions. 
+	// We do this here so that metric collection starts only when replay 
+	// playback is ready. This is especially useful since Replays can
+	// be deferred.
+	SetupProfiling();
+	MarkProfilingStart();
 }
 
 void UAutomatedReplayPerfTest::OnReplayComplete(UWorld* World)
 {
 	// We manually ensure we tear down and exit here the moment replay
 	// playback is completed, otherwise it requires user input to exit. 
-	constexpr bool bDelayedExitAfterTeardown = true; 
+	constexpr bool bDelayedExitAfterTeardown = true;
 	TeardownTest(bDelayedExitAfterTeardown);
 }
 

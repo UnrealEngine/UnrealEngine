@@ -63,12 +63,14 @@ protected:
 	UE_API virtual void OnInit() override;
 	UE_API virtual void UnbindAllDelegates() override;
 
+	UE_API void OnReplayStarted(UWorld* World);
 	UE_API void OnReplayComplete(UWorld* World);
 	UE_API void OnReplayFailure(UWorld* World, const UE::Net::TNetResult<EReplayResult>& Error);
 
 private:
 	FString ReplayName;
-	bool	bIsReplayTriggered = false;
+	bool	bIsReplayTriggered	= false;
+	bool	bIsTearingDown		= false;
 };
 
 #undef UE_API

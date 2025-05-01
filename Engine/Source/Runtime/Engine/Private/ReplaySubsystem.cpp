@@ -460,6 +460,12 @@ bool UReplaySubsystem::IsSavingCheckpoint() const
 	return false;
 }
 
+bool UReplaySubsystem::IsReplayDeferred(const FString& ReplayName) const
+{
+	// Default implementation of replay subsystem does not defer replays 
+	return false;
+}
+
 void UReplaySubsystem::SetCheckpointSaveMaxMSPerFrame(const float InCheckpointSaveMaxMSPerFrame)
 {
 	UWorld* CurrentWorld = GetWorld();

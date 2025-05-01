@@ -38,6 +38,8 @@ void UAutomatedMaterialPerfTest::SetupTest()
 		// make sure the world exists, then create a sequence player
 		if(UWorld* const World = GetWorld())
 		{
+			SetupProfiling();
+
 			// Also load and verify the material plate mesh
 			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Loading material plate mesh: %s"), *Settings->MaterialPlate.ToString())
 			UStaticMesh* LoadedMaterialPlateMesh = LoadObject<UStaticMesh>(NULL, *Settings->MaterialPlate.ToString(), NULL, LOAD_None, NULL);
@@ -88,6 +90,9 @@ void UAutomatedMaterialPerfTest::SetupTest()
 void UAutomatedMaterialPerfTest::RunTest()
 {
 	Super::RunTest();
+
+	// The overall profiling region starts here, but each material gets its own sub region for easy delineation. 
+	MarkProfilingStart(); 
 
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedMaterialPerfTest::RunTest"))
 	
@@ -260,6 +265,14 @@ void UAutomatedMaterialPerfTest::UnbindAllDelegates()
 	{
 		World->GetTimerManager().ClearAllTimersForObject(this);
 	}
+}
+
+void UAutomatedMaterialPerfTest::TeardownTest(bool bExitAfterTeardown)
+{
+	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedMaterialPerfTest::TeardownTest"));
+	MarkProfilingEnd();
+	TeardownProfiling();
+	Super::TeardownTest(bExitAfterTeardown);
 }
 
 void UAutomatedMaterialPerfTest::OpenMaterialPerformanceTestMap() const

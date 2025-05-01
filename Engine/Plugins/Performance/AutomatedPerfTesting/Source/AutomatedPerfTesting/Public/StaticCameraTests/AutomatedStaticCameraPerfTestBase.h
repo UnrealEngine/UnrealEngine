@@ -118,6 +118,7 @@ public:
 protected:
 	UE_API virtual void OnInit() override;
 	UE_API virtual void UnbindAllDelegates() override;
+	UE_API virtual void TriggerExitAfterDelay() override;
 
 private:
 	UPROPERTY()
