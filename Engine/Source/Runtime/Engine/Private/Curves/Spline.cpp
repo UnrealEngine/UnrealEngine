@@ -54,6 +54,14 @@ FAutoConsoleVariableRef CVarFallbackFindNearest(
 	TEXT("True if we should implement FindNearest and FindNearestOnSegment using an intermediate spline representation. Only applies if Spline.Implementation == 2.")
 );
 
+// WARNING! THIS BREAKS EXISTING TEXT REPRESENTATION WHEN CHANGED, IT WILL ABSOLUTELY TRASH YOUR STUFF IF YOU CHANGE WILLY-NILLY
+bool GEncodeAsHex = true;
+// FAutoConsoleVariableRef CVarEncodeAsHex(
+// 	TEXT("Spline.EncodeAsHex"),
+// 	GEncodeAsHex,
+// 	TEXT("If true, splines are imported/exported using hexadecimal encoding. If false, the data is encoded in base 64.")
+// );
+	
 }
 
 using namespace UE::Geometry::Spline;
@@ -181,20 +189,23 @@ public:
     float FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDistance) const;
 	
 	/** Parameter based evaluation API. */
-    virtual FVector EvaluateImpl(float Parameter) const override;
+	FVector EvaluatePosition(float Parameter) const;	// Not named Evaluate because we would be shadowing non-virtual base, this maps parameters
     FVector EvaluateDerivative(float Parameter) const;
 	FQuat EvaluateRotation(float Parameter) const;
 	FVector EvaluateScale(float Parameter) const;
 
-	template <typename AttrType> TArray<FName> GetAttributeChannelNames() const;
-	template <typename AttrType> AttrType EvaluateAttribute(FName Name, float Parameter) const;
-	template <typename AttrType> int32 AddAttributeValue(FName Name, const AttrType& Value, float Parameter);
+	// Templated Channel Creation/Query functions
+	template <typename AttrType> int32 NumAttributeValues(FName Name) const;
+
+	// Templated Attribute Interaction by Index functions
+	template <typename AttrType> AttrType GetAttributeValue(const FName& Name, int32 Index) const;
 	template <typename AttrType> void SetAttributeValue(FName Name, const AttrType& Value, int32 Index);
 	template <typename AttrType> void RemoveAttributeValue(FName Name, int32 Index);
-	template <typename AttrType> AttrType GetAttributeValue(const FName& Name, int32 Index) const;
-	template <typename AttrType> int32 NumAttributeValues(FName Name) const;
 	template <typename AttrType> int32 SetAttributeParameter(const FName& Name, int32 Index, float ParentSpaceParameter);
 	template <typename AttrType> float GetAttributeParameter(const FName& Name, int32 Index) const;
+
+	// Templated Attribute Interaction by Parameter functions
+	template <typename AttrType> int32 AddAttributeValue(FName Name, const AttrType& Value, float Parameter);
 	
 	/** Updates the spline using the current configuration. */
 	void UpdateSpline();
@@ -225,6 +236,10 @@ private:
 
 private:
 
+	// In order for FSpline to access the parameter mapping functions below.
+	// The alternative is to redefine a bunch of MultiSpline functions to do the remapping internally, but this is a bit of a pain.
+	friend struct FSpline;
+	
 	/** Convert from [0, 1] to [0, NumSegments] */
 	float FromNormalizedSpace(float Parameter) const;
 	
@@ -256,48 +271,59 @@ private:
 	/**
 	 * Converts an index (possibly fractional) to a parameter value in internal spline space.
 	 */
-	float ConvertIndexToParameter(int32 Index, float Fraction = 0.0f) const;
+	float ConvertIndexToInternalParameter(int32 Index, float Fraction = 0.0f) const;
 
     /**
 	 * Converts an internal spline space parameter value to the closest index
 	 */
-	int32 ConvertParameterToIndex(float Parameter) const;
+	int32 ConvertInternalParameterToNearestPointIndex(float Parameter) const;
+
+	void ValidateRotScale() const;
 };
-
-/**
- * Retrieves the names of all attribute channels of the given template type in the spline
- * @tparam AttrType - attribute type
- * @return Array of attribute channel names
- */
-template <typename AttrType>
-TArray<FName> FNewSpline::GetAttributeChannelNames() const
-{
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
-
-	TArray<FName> ChannelNames; /*= InternalSpline.GetAttributeChannelNames<AttrType>();
-	ChannelNames.Remove(RotationAttrName);
-	ChannelNames.Remove(ScaleAttrName);
-	ChannelNames.Remove(ParamToLengthAttrName);
-	ChannelNames.Remove(LengthToParamAttrName);*/
-	return ChannelNames;
-}
-
-template <typename AttrType>
-AttrType FNewSpline::EvaluateAttribute(FName Name, float Parameter) const
-{
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
-
-	Parameter = ToInternalSplineSpace(Parameter);
-	return AttrType();//InternalSpline.EvaluateAttribute<AttrType>(Name, Parameter);
-}
 
 template <typename AttrType>
 int32 FNewSpline::AddAttributeValue(FName Name, const AttrType& Value, float Parameter)
 {
 	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	using ControlPointType = TTangentBezierControlPoint<AttrType>;
+	
+	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
+	{
+		ControlPointType ControlPoint = ControlPointType(Value);
+		int32 NumPoints = Channel->GetNumPoints();
+		
+		// Special case for empty spline
+		if (NumPoints == 0)
+		{
+			Channel->AppendPoint(ControlPoint);
+			return 0;
+		}
+		else if (NumPoints == 1)
+		{
+			if (Parameter > 0)
+			{
+				Channel->AppendPoint(ControlPoint);
+				Channel->Reparameterize(EParameterizationPolicy::Uniform);
+				return 1;
+			}
+			else
+			{
+				Channel->PrependPoint(ControlPoint);
+				Channel->Reparameterize(EParameterizationPolicy::Uniform);
+				return 0;
+			}
+		}
+		
+		float InternalParameter = ToInternalSplineSpace(Parameter);
+		float LocalT;
+		int32 SegmentIndex = GetSpline().FindSegmentIndex(InternalParameter, LocalT);
+		
+		int NewPointIndex = Channel->InsertPointAtSegmentParam(SegmentIndex, LocalT, ControlPoint);
+		Channel->Reparameterize(EParameterizationPolicy::Uniform);
+		return NewPointIndex;
+	}
 
-	Parameter = ToInternalSplineSpace(Parameter);
-	return -1;//InternalSpline.AddAttributeValue<AttrType>(Name, Value, Parameter);
+	return INDEX_NONE;
 }
 
 template <typename AttrType>
@@ -351,13 +377,26 @@ int32 FNewSpline::NumAttributeValues(FName Name) const
 template <typename AttrType>
 int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Parameter)
 {
-	return -1;//InternalSpline.SetAttributeParameter(Name, Index, ToInternalSplineSpace(Parameter));
+	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	
+	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
+	{
+		
+		return Channel->SetParameter(Index, MapParameterToChildSpace(Name, ToInternalSplineSpace(Parameter)));
+	}
+	return INDEX_NONE;
 }
 
 template <typename AttrType>
 float FNewSpline::GetAttributeParameter(const FName& Name, int32 Index) const
 {
-	return -1;//FromInternalSplineSpace(InternalSpline.GetAttributeParameter(Name, Index));
+	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	
+	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
+	{
+		return FromInternalSplineSpace(MapParameterFromChildSpace(Name, Channel->GetParameter(Index)));
+	}
+	return 0.0f;
 }
 
 /** FLegacySpline Definition */
@@ -474,6 +513,7 @@ FSpline::FSpline()
 : CurrentImplementation(UE::Spline::GImplementation)
 , Version(0xffffffff)
 {
+	
 #if WITH_EDITOR
 	PreviousImplementation = 0;
 #endif
@@ -741,7 +781,7 @@ FVector FSpline::Evaluate(float Param) const
 	{
 	default: return FVector();
 	case 1: return LegacyData->Evaluate(Param);
-	case 2: return NewData->Evaluate(Param);
+	case 2: return NewData->EvaluatePosition(Param);
 	}
 }
 
@@ -804,7 +844,7 @@ FVector FSpline::EvaluateScale(float Param) const
 
 bool FSpline::HasAttributeChannel(FName AttributeName) const
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
 		return NewData->HasAttributeChannel(AttributeName);
 	}
@@ -815,9 +855,13 @@ bool FSpline::HasAttributeChannel(FName AttributeName) const
 TArray<FName> FSpline::GetFloatPropertyChannels() const
 {
 	TArray<FName> ChannelNames;
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
-		ChannelNames = NewData->GetAttributeChannelNames<float>();
+		ChannelNames = NewData->GetAttributeChannelNamesByValueType<float>();
+
+		// Don't report these internal attribute channels to the caller
+		ChannelNames.Remove(NewData->ParamToLengthAttrName);
+		ChannelNames.Remove(NewData->LengthToParamAttrName);
 	}
 	return ChannelNames;
 }
@@ -825,9 +869,12 @@ TArray<FName> FSpline::GetFloatPropertyChannels() const
 TArray<FName> FSpline::GetVectorPropertyChannels() const
 {
 	TArray<FName> ChannelNames;
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
-		ChannelNames = NewData->GetAttributeChannelNames<FVector>();
+		ChannelNames = NewData->GetAttributeChannelNamesByValueType<FVector>();
+
+		// Don't report these internal attribute channels to the caller
+		ChannelNames.Remove(NewData->ScaleAttrName);
 	}
 	return ChannelNames;
 }
@@ -835,7 +882,7 @@ TArray<FName> FSpline::GetVectorPropertyChannels() const
 template <typename AttrType>
 float FSpline::GetAttributeParameter(int32 Index, const FName& Name) const
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
 		return NewData->GetAttributeParameter<AttrType>(Name, Index);
 	}
@@ -848,7 +895,7 @@ template ENGINE_API float FSpline::GetAttributeParameter<FVector>(int32 Index, c
 template <typename AttrType>
 int32 FSpline::SetAttributeParameter(int32 Index, float Parameter, const FName& Name)
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
 		return NewData->SetAttributeParameter<AttrType>(Name, Index, Parameter);
 	}
@@ -861,7 +908,7 @@ template ENGINE_API int32 FSpline::SetAttributeParameter<FVector>(int32 Index, f
 template <typename AttrType>
 int32 FSpline::NumAttributeValues(FName AttributeName) const
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
 		return NewData->NumAttributeValues<AttrType>(AttributeName);
 	}
@@ -874,7 +921,7 @@ template ENGINE_API int32 FSpline::NumAttributeValues<FVector>(FName AttributeNa
 template<typename AttrType>
 AttrType FSpline::GetAttributeValue(int32 Index, const FName& Name) const
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
 		return NewData->GetAttributeValue<AttrType>(Name, Index);
 	}
@@ -887,9 +934,9 @@ template ENGINE_API FVector FSpline::GetAttributeValue<FVector>(int32 Index, con
 template<typename AttrType>
 void FSpline::SetAttributeValue(int32 Index, const AttrType& Value, const FName& Name)
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
-	//	NewData->SetAttributeValue<AttrType>(Name, Index, Value);
+		NewData->SetAttributeValue<AttrType>(Name, Value, Index);
 	}
 }
 template ENGINE_API void FSpline::SetAttributeValue<float>(int32 Index, const float& Value, const FName& Name);
@@ -898,7 +945,7 @@ template ENGINE_API void FSpline::SetAttributeValue<FVector>(int32 Index, const 
 template<typename AttrType>
 bool FSpline::CreateAttributeChannel(FName AttributeName) const
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
 		return NewData->CreateAttributeChannel<TTangentBezierSpline<AttrType>>(AttributeName) != nullptr;
 	}
@@ -911,7 +958,7 @@ template ENGINE_API bool FSpline::CreateAttributeChannel<FVector>(FName Attribut
 template<typename AttrType>
 int32 FSpline::AddAttributeValue(float Param, const AttrType& Value, FName AttributeName) const
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
 		return NewData->AddAttributeValue(AttributeName, Value, Param);
 	}
@@ -924,7 +971,7 @@ template ENGINE_API int32 FSpline::AddAttributeValue<FVector>(float Param, const
 template <typename AttrType>
 void FSpline::RemoveAttributeValue(int32 Index, FName AttributeName)
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
 		NewData->RemoveAttributeValue<AttrType>(AttributeName, Index);
 	}
@@ -935,9 +982,9 @@ template ENGINE_API void FSpline::RemoveAttributeValue<FVector>(int32 Index, FNa
 template<typename AttrType>
 AttrType FSpline::EvaluateAttribute(float Param, FName AttributeName) const
 {
-	if (NewData)
+	if (NewData && SupportsAttributes())
 	{
-		return NewData->EvaluateAttribute<AttrType>(AttributeName, Param);
+		return NewData->EvaluateAttribute<AttrType>(AttributeName, NewData->ToInternalSplineSpace(Param));
 	}
 	return AttrType(0);
 }
@@ -1084,14 +1131,22 @@ bool FSpline::ExportTextItem(FString& ValueStr, FSpline const& DefaultValue, cla
     FMemoryWriter MemWriter(SplineWriteBuffer);
     SerializeSave(MemWriter);
 
-    FString Base64String = FBase64::Encode(SplineWriteBuffer);
+	if (UE::Spline::GEncodeAsHex)
+	{
+		FString HexStr = FString::FromHexBlob(SplineWriteBuffer.GetData(), SplineWriteBuffer.Num());
+		ValueStr = FString::Printf(TEXT("SplineData SplineDataLen=%d SplineData=%s\r\n"), HexStr.Len(), *HexStr);
+	}
+	else
+	{
+		FString Base64String = FBase64::Encode(SplineWriteBuffer);
 
-    // Base64 encoding uses the '/' character, but T3D interprets '//' as some kind of
-    // terminator (?). If it occurs then the string passed to ImportTextItem() will
-    // come back as full of nullptrs. So we will swap in '-' here, and swap back to '/' in ImportTextItem()
-	Base64String.ReplaceCharInline('/', '-');
+		// Base64 encoding uses the '/' character, but T3D interprets '//' as some kind of
+		// terminator (?). If it occurs then the string passed to ImportTextItem() will
+		// come back as full of nullptrs. So we will swap in '-' here, and swap back to '/' in ImportTextItem()
+		Base64String.ReplaceCharInline('/', '-');
 
-	ValueStr = FString::Printf(TEXT("SplineData SplineDataLen=%d SplineData=%s\r\n"), Base64String.Len(), *Base64String);
+		ValueStr = FString::Printf(TEXT("SplineData SplineDataLen=%d SplineData=%s\r\n"), Base64String.Len(), *Base64String);
+	}
 	
 	return true;
 }
@@ -1118,7 +1173,18 @@ bool FSpline::ImportTextItem(const TCHAR*& SourceText, int32 PortFlags, UObject*
 				SplineData.ReplaceCharInline('-', '/');
 
 				TArray<uint8> SplineReadBuffer;
-				bool bDecoded = FBase64::Decode(SplineData, SplineReadBuffer);
+				bool bDecoded;
+				
+				if (UE::Spline::GEncodeAsHex)
+				{
+					SplineReadBuffer.SetNum(SplineDataLen);
+					bDecoded = FString::ToHexBlob(SplineData, SplineReadBuffer.GetData(), SplineDataLen);
+				}
+				else
+				{
+					bDecoded = FBase64::Decode(SplineData, SplineReadBuffer);
+				}
+
 				if (bDecoded)
 				{
 					FMemoryReader MemReader(SplineReadBuffer);
@@ -1302,11 +1368,20 @@ FNewSpline::FNewSpline()
 	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
     
     ResetToDefault();
+	
+	ValidateRotScale();
 }
 
 FNewSpline::FNewSpline(const FNewSpline& Other)
 {
+	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
+	
     *this = Other;
+
+	ValidateRotScale();
 }
 
 FNewSpline::FNewSpline(const FLegacySpline& Other)
@@ -1329,13 +1404,17 @@ FNewSpline::FNewSpline(const FLegacySpline& Other)
 
 	// initialize spline
 	GetSpline().SetControlPoints(Points);
+	ResetRotation();
+	ResetScale();
 	
 	// setup rotation/scale attributes
 	for (int32 Idx = 0; Idx < GetSpline().GetNumPoints(); Idx++)
 	{    		
-		AddAttributeValue<FQuat>(RotationAttrName, Other.GetRotation(Idx), static_cast<float>(Idx));
-		AddAttributeValue<FVector>(ScaleAttrName, Other.GetScale(Idx), static_cast<float>(Idx));
+		SetAttributeValue<FQuat>(RotationAttrName, Other.GetRotation(Idx), Idx);
+		SetAttributeValue<FVector>(ScaleAttrName, Other.GetScale(Idx), Idx);
 	}
+	
+	ValidateRotScale();
 
 	FSpline::FUpdateSplineParams UpdateParams;
 	UpdateParams.bClosedLoop = Other.GetSplinePointsPosition().bIsLooped;
@@ -1365,17 +1444,21 @@ FNewSpline::FNewSpline(const FSplineCurves& Other)
 	
 	// initialize spline
 	GetSpline().SetControlPoints(Points);
+	ResetRotation();
+	ResetScale();
 	
     // setup rotation/scale attributes
     for (int32 Idx = 0; Idx < GetSpline().GetNumPoints(); Idx++)
     {
-    	const FQuat& Rotation = Other.Rotation.Points[Idx].OutVal;
-        const FVector& Scale = Other.Scale.Points[Idx].OutVal;
+		const FQuat& Rotation = Other.Rotation.Points[Idx].OutVal;
+		const FVector& Scale = Other.Scale.Points[Idx].OutVal;
     	
-    	AddAttributeValue<FQuat>(RotationAttrName, Rotation, static_cast<float>(Idx));
-    	AddAttributeValue<FVector>(ScaleAttrName, Scale, static_cast<float>(Idx));
+		SetAttributeValue<FQuat>(RotationAttrName, Rotation, Idx);
+		SetAttributeValue<FVector>(ScaleAttrName, Scale, Idx);
     }
 
+	ValidateRotScale();
+	
 	FSpline::FUpdateSplineParams UpdateParams;
 	UpdateParams.bClosedLoop = Other.Position.bIsLooped;
 	
@@ -1387,13 +1470,10 @@ FNewSpline& FNewSpline::operator=(const FNewSpline& Other)
 {
     if (this != &Other)
     {
-        InternalSpline = Other.InternalSpline;
-    	GetSpline().SetTangentModes(Other.GetSpline().GetTangentModes());
-    	ReparamStepsPerSegment = Other.ReparamStepsPerSegment;
-    	GetSpline().SetTension(Other.GetSpline().GetTension());
-    	GetSpline().SetStationaryEndpoints(Other.GetSpline().IsStationaryEndpoints());
+		TMultiSpline::operator=(Other);
+		ReparamStepsPerSegment = Other.ReparamStepsPerSegment;
 
-    	UpdateSpline();
+		UpdateSpline();
     }
 	
     return *this;
@@ -1497,7 +1577,7 @@ void FNewSpline::SetClosedLoop(bool bInClosedLoop)
 
 void FNewSpline::Reset()
 {
-	InternalSpline.Clear();
+	Clear();
 	GetSpline().SetTangentModes(TArray<ETangentMode>());
 	PositionCurve.Reset();
 	RotationCurve.Reset();
@@ -1523,6 +1603,9 @@ void FNewSpline::ResetRotation()
     {    		
     	AddAttributeValue<FQuat>(RotationAttrName, FQuat::Identity, static_cast<float>(Idx));
     }
+
+	TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	RotSpline->SetKnotVector(GetSpline().GetKnotVector());
 }
 
 void FNewSpline::ResetScale()
@@ -1533,32 +1616,84 @@ void FNewSpline::ResetScale()
     {    		
         AddAttributeValue<FVector>(ScaleAttrName, FVector::OneVector, static_cast<float>(Idx));
     }
+
+	TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	ScaleSpline->SetKnotVector(GetSpline().GetKnotVector());
 }
 
 void FNewSpline::AddPoint(const FSplinePoint& Point)
 {
+	ValidateRotScale();
+	ON_SCOPE_EXIT
+	{
+		ValidateRotScale();
+	};
+	
 	FTangentBezierControlPoint ControlPoint = ConvertToTangentBezierControlPoint(Point);
 	const int32 NumPoints = GetSpline().GetNumPoints();
     
+	// Convert InputKey to parameter value
+	int32 Index = FMath::FloorToInt(Point.InputKey);
+	float Fraction = Point.InputKey - Index;
+	
 	// Special case for empty spline
-	if (NumPoints == 0)
+	if (NumPoints == 0 || (Index >= NumPoints && !IsClosedLoop()))
 	{
 		GetSpline().AppendPoint(ControlPoint);
-		UpdatePointAttributes(Point, 0);
+
+		TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+		ScaleChild->AppendPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
+		
+		TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+		RotChild->AppendPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+		RotChild->SetKnotVector(GetSpline().GetKnotVector());
+		
+		RebuildLegacyCurves();
 		return;
 	}
-	// Convert InputKey to parameter value
-	int32 BaseIndex = FMath::FloorToInt(Point.InputKey);
-	float Fraction = Point.InputKey - BaseIndex;
-	    
-	// Insert at calculated parameter
-	int32 InsertedIndex = GetSpline().InsertPointAtSegmentParam(BaseIndex, Fraction, ControlPoint);
+	else if (Index == 0)
+    {
+    	GetSpline().PrependPoint(ControlPoint);
+    	
+    	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+    	ScaleChild->PrependPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+    	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
+    
+    	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+    	RotChild->PrependPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+    	RotChild->SetKnotVector(GetSpline().GetKnotVector());
+    	
+    	RebuildLegacyCurves();
+    	return;
+    }
 	
-	UpdatePointAttributes(Point, InsertedIndex);
+	
+	// Insert at calculated parameter
+	int32 InsertedIndex = GetSpline().InsertPointAtSegmentParam(Index, Fraction, ControlPoint);
+	float NewPointInternalParam = GetSpline().GetParameter(InsertedIndex);
+	
+	float ScaleParam = MapParameterToChildSpace(ScaleAttrName, NewPointInternalParam);
+	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	ScaleChild->InsertPointAtGlobalParam(ScaleParam, TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
+	
+	float RotParam = MapParameterToChildSpace(RotationAttrName, NewPointInternalParam);
+	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	RotChild->InsertPointAtGlobalParam(RotParam, TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+	RotChild->SetKnotVector(GetSpline().GetKnotVector());
+	
+	RebuildLegacyCurves();
 }
 
 void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 {
+	ValidateRotScale();
+	ON_SCOPE_EXIT
+	{
+		ValidateRotScale();
+	};
+	
 	FTangentBezierControlPoint ControlPoint = ConvertToTangentBezierControlPoint(Point);
 	const int32 NumPoints = GetSpline().GetNumPoints();
     
@@ -1566,21 +1701,50 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	if (NumPoints == 0 || (Index >= NumPoints && !IsClosedLoop()))
 	{
 		GetSpline().AppendPoint(ControlPoint);
-		UpdatePointAttributes(Point, NumPoints);
+		
+		TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+		ScaleChild->AppendPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
+		
+		TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+		RotChild->AppendPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+		RotChild->SetKnotVector(GetSpline().GetKnotVector());
+		
+		RebuildLegacyCurves();
 		return;
 	}
 	else if (Index == 0)
 	{
 		GetSpline().PrependPoint(ControlPoint);
-		UpdatePointAttributes(Point, 0);
+		
+		TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+		ScaleChild->PrependPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
+	
+		TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+		RotChild->PrependPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+		RotChild->SetKnotVector(GetSpline().GetKnotVector());
+		
+		RebuildLegacyCurves();
 		return;
 	}
 	
 	Index = FMath::Clamp(Index, 0, GetSpline().GetNumPoints());
 	
-	int32 InsertedSegmentIndex = GetSpline().InsertPointAtPosition(Index, ControlPoint);
+	int32 InsertedIndex = GetSpline().InsertPointAtPosition(Index, ControlPoint);
+	float NewPointInternalParam = GetSpline().GetParameter(InsertedIndex);
 	
-	UpdatePointAttributes(Point, InsertedSegmentIndex);
+	float ScaleParam = MapParameterToChildSpace(ScaleAttrName, NewPointInternalParam);
+	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	ScaleChild->InsertPointAtGlobalParam(ScaleParam, TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
+	
+	float RotParam = MapParameterToChildSpace(RotationAttrName, NewPointInternalParam);
+	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	RotChild->InsertPointAtGlobalParam(RotParam, TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+	RotChild->SetKnotVector(GetSpline().GetKnotVector());
+	
+	RebuildLegacyCurves();
 }
 
 FSplinePoint FNewSpline::GetPoint(int32 Index) const
@@ -1606,12 +1770,27 @@ FSplinePoint FNewSpline::GetPoint(int32 Index) const
 /** Removes a point from the spline */
 void FNewSpline::RemovePoint(int32 Index)
 {
+	ValidateRotScale();
+	ON_SCOPE_EXIT
+	{
+		ValidateRotScale();
+	};
+	
 	if (Index < 0 || Index >= GetSpline().GetNumPoints())
 	{
 		return;
 	}
-
+	
 	GetSpline().RemovePoint(Index);
+
+	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	ScaleChild->RemovePoint(Index);
+	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
+	
+	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	RotChild->RemovePoint(Index);
+	RotChild->SetKnotVector(GetSpline().GetKnotVector());
+	
     RebuildLegacyCurves();
 }
 
@@ -1687,15 +1866,9 @@ void FNewSpline::SetRotation(int32 Index, const FQuat& InRotation)
     	return;
     }
 
-	// if rotation value not added to attribute channel, add it
-	if (Index >= NumAttributeValues<FQuat>(RotationAttrName))
-	{
-		AddAttributeValue<FQuat>(RotationAttrName, InRotation, GetSpline().GetParameterAt(Index));
-	}
-	else
-	{
-		SetAttributeValue<FQuat>(RotationAttrName, InRotation, Index);
-	}
+	ValidateRotScale();
+
+	SetAttributeValue<FQuat>(RotationAttrName, InRotation, Index);
 	
     RebuildLegacyCurves();
 }
@@ -1717,15 +1890,9 @@ void FNewSpline::SetScale(int32 Index, const FVector& InScale)
     	return;
     }
 
-	// if scale value not added to attribute channel, add it
-	if (Index >= NumAttributeValues<float>(ScaleAttrName))
-	{
-		AddAttributeValue<FVector>(ScaleAttrName, InScale, GetSpline().GetParameterAt(Index));
-	}
-	else
-	{
-		SetAttributeValue<FVector>(ScaleAttrName, InScale, Index);
-	}
+	ValidateRotScale();
+
+	SetAttributeValue<FVector>(ScaleAttrName, InScale, Index);
     
     RebuildLegacyCurves();
 }
@@ -1768,8 +1935,10 @@ float FNewSpline::GetParameterAtIndex(int32 Index) const
     {
     	return 0.f;
     }
-    
-    return static_cast<float>(Index);
+
+	return FromInternalSplineSpace(GetSpline().GetParameter(Index));
+	
+    //return static_cast<float>(Index);
 }
 
 float FNewSpline::GetParameterAtDistance(float Distance) const
@@ -1816,10 +1985,9 @@ float FNewSpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentI
     }
 }
 
-FVector FNewSpline::EvaluateImpl(float Parameter) const
+FVector FNewSpline::EvaluatePosition(float Parameter) const
 {
-	Parameter = ToInternalSplineSpace(Parameter);
-    return GetSpline().GetValue(Parameter);
+	return Evaluate(ToInternalSplineSpace(Parameter));
 }
 
 FVector FNewSpline::EvaluateDerivative(float Parameter) const
@@ -1830,12 +1998,12 @@ FVector FNewSpline::EvaluateDerivative(float Parameter) const
 
 FQuat FNewSpline::EvaluateRotation(float Parameter) const
 {
-    return EvaluateAttribute<FQuat>(RotationAttrName, Parameter);
+    return EvaluateAttribute<FQuat>(RotationAttrName, ToInternalSplineSpace(Parameter));
 }
 
 FVector FNewSpline::EvaluateScale(float Parameter) const
 {
-    return EvaluateAttribute<FVector>(ScaleAttrName, Parameter);
+    return EvaluateAttribute<FVector>(ScaleAttrName, ToInternalSplineSpace(Parameter));
 }
 
 void FNewSpline::UpdateSpline()
@@ -1974,7 +2142,7 @@ void FNewSpline::UpdatePointAttributes(const FSplinePoint& Point, int32 PointInd
 	RebuildLegacyCurves();
 }
 
-float FNewSpline::ConvertIndexToParameter(int32 Index, float Fraction) const
+float FNewSpline::ConvertIndexToInternalParameter(int32 Index, float Fraction) const
 {
 	// Handle empty spline
 	if (GetSpline().GetNumPoints() <= 1)
@@ -1985,17 +2153,17 @@ float FNewSpline::ConvertIndexToParameter(int32 Index, float Fraction) const
     
 	// For exact index, just return parameter at that index
 	if (FMath::IsNearlyZero(Fraction))
-		return GetSpline().GetParameterAt(Index);
+		return GetSpline().GetParameter(Index);
     
 	// For fractional indices, interpolate
 	int32 NextIndex = FMath::Min(Index + 1, GetSpline().GetNumPoints() - 1);
-	float StartParam = GetSpline().GetParameterAt(Index);
-	float EndParam = GetSpline().GetParameterAt(NextIndex);
+	float StartParam = GetSpline().GetParameter(Index);
+	float EndParam = GetSpline().GetParameter(NextIndex);
     
 	return FMath::Lerp(StartParam, EndParam, Fraction);
 }
 
-int32 FNewSpline::ConvertParameterToIndex(float Parameter) const
+int32 FNewSpline::ConvertInternalParameterToNearestPointIndex(float Parameter) const
 {
 	// Handle empty spline
 	if (GetSpline().GetNumPoints() <= 1)
@@ -2004,8 +2172,8 @@ int32 FNewSpline::ConvertParameterToIndex(float Parameter) const
 	// Find segment containing this parameter
 	for (int32 i = 0; i < GetSpline().GetNumPoints() - 1; i++)
 	{
-		float StartParam = GetSpline().GetParameterAt(i);
-		float EndParam = GetSpline().GetParameterAt(i + 1);
+		float StartParam = GetSpline().GetParameter(i);
+		float EndParam = GetSpline().GetParameter(i + 1);
         
 		if (Parameter >= StartParam && Parameter <= EndParam)
 		{
@@ -2016,9 +2184,39 @@ int32 FNewSpline::ConvertParameterToIndex(float Parameter) const
 	}
     
 	// Out of range
-	return (Parameter < GetSpline().GetParameterAt(0)) ? 0 : (GetSpline().GetNumPoints() - 1);
+	return (Parameter < GetSpline().GetParameter(0)) ? 0 : (GetSpline().GetNumPoints() - 1);
 }
 
+void FNewSpline::ValidateRotScale() const
+{
+	// Validate child existence
+	TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	ensure (RotSpline && ScaleSpline);
+
+	if (RotSpline && ScaleSpline)
+	{
+		// Validate number of points
+		int32 NumControlPoints = GetSpline().GetNumPoints();
+		int32 NumRotPoints = RotSpline->GetNumPoints();
+		int32 NumScalePoints = ScaleSpline->GetNumPoints();
+		ensure(NumControlPoints == NumRotPoints && NumRotPoints == NumScalePoints);
+
+		// Validate control point -> attr point mapping
+		for (int32 i = 0; i < NumControlPoints; i++)
+		{
+			float InternalParam = GetSpline().GetParameter(i);
+		
+			float ExpectedRotParam = MapParameterToChildSpace(RotationAttrName, InternalParam);
+			float ActualRotParam = RotSpline->GetParameter(i);
+			ensure(FMath::IsNearlyEqual(ExpectedRotParam, ActualRotParam, UE_KINDA_SMALL_NUMBER));
+		
+			float ExpectedScaleParam = MapParameterToChildSpace(ScaleAttrName, InternalParam);
+			float ActualScaleParam = ScaleSpline->GetParameter(i);
+			ensure(FMath::IsNearlyEqual(ExpectedScaleParam, ActualScaleParam, UE_KINDA_SMALL_NUMBER));
+		}
+	}
+}
 
 /** FLegacySpline Implementation */
 

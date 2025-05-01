@@ -649,10 +649,10 @@ float USplineComponent::GetDistanceAlongSplineAtLocation(const FVector& InLocati
 
 int32 USplineComponent::GetNumberOfPropertyValues(FName PropertyName) const
 {
-	// if (UE::SplineComponent::GUseSplineCurves == false && Spline.SupportsAttributes())
-	// {
-	// 	return Spline.NumAttributeValues(PropertyName);
-	// }
+	if (UE::SplineComponent::GUseSplineCurves == false && Spline.SupportsAttributes())
+	{
+		return Spline.NumAttributeValues<float>(PropertyName);
+	}
 
 	return 0;
 }
@@ -736,20 +736,20 @@ int32 SetPropertyAtSplineInputKey(const FSpline& Spline, float InKey, const T& I
 
 float GetInputKeyAtIndex(const FSpline& Spline, int32 Index, FName PropertyName)
 {
-	// if (UE::SplineComponent::GUseSplineCurves == false && Spline.SupportsAttributes())
-	// {
-	// 	return Spline.GetAttributeParameter(Index, PropertyName);
-	// }
+	if (UE::SplineComponent::GUseSplineCurves == false && Spline.SupportsAttributes())
+	{
+		return Spline.GetAttributeParameter<float>(Index, PropertyName);
+	}
 
 	return 0.f;
 }
 
 int32 SetInputKeyAtIndex(FSpline& Spline, int32 Index, float InKey, FName PropertyName)
 {
-	// if (UE::SplineComponent::GUseSplineCurves == false && Spline.SupportsAttributes())
-	// {
-	// 	return Spline.SetAttributeParameter(Index, InKey , PropertyName);
-	// }
+	if (UE::SplineComponent::GUseSplineCurves == false && Spline.SupportsAttributes())
+	{
+		return Spline.SetAttributeParameter<float>(Index, InKey , PropertyName);
+	}
 
 	return INDEX_NONE;
 }
@@ -778,7 +778,7 @@ void USplineComponent::RemovePropertyAtIndex(int32 Index, FName PropertyName)
 {
 	if (UE::SplineComponent::GUseSplineCurves == false && Spline.SupportsAttributes())
 	{
-	//	Spline.RemoveAttributeValue(Index, PropertyName);
+		Spline.RemoveAttributeValue<float>(Index, PropertyName);
 	}
 }
 

@@ -49,7 +49,7 @@ class TBSpline :
 	private TSelfRegisteringSpline<TBSpline<VALUETYPE, DEGREE>, VALUETYPE>
 {
 public:
-    static constexpr int32 Degree = DEGREE;
+	static constexpr int32 Degree = DEGREE;
 	using ValueType = typename TSplineInterface<VALUETYPE>::ValueType;
 
 	DECLARE_SPLINE_TYPE_ID(
@@ -57,117 +57,131 @@ public:
 		*TSplineValueTypeTraits<VALUETYPE>::Name.ToString()
 	);
 	
-    TBSpline() = default;
-    virtual ~TBSpline() override = default;
+	TBSpline() = default;
+	virtual ~TBSpline() override = default;
 
-    // ISplineInterface Implementation
-    virtual void Clear() override { Values.Empty(); }
-    virtual bool Serialize(FArchive& Ar) override
-    {
-    	// Call immediate parent's Serialize
-    	if (!TSplineInterface<ValueType>::Serialize(Ar))
-    	{
-    		return false;
-    	}
+	// ISplineInterface Implementation
+	virtual void Clear() override
+	{
+		Values.Empty();
+		Knots.Empty();
+	}
+	virtual bool Serialize(FArchive& Ar) override
+	{
+		// Call immediate parent's Serialize
+		if (!TSplineInterface<ValueType>::Serialize(Ar))
+		{
+			return false;
+		}
     	
-    	Ar << Values;
-    	Ar << Knots;
-    	Ar << bIsClosedLoop;
+		Ar << Values;
+		Ar << Knots;
+		Ar << bIsClosedLoop;
 		Ar << bClampEnds;
 		
-	    return true;
-    }
+		return true;
+	}
 	bool operator==(const TBSpline& Other) const
-    {
-    	return	Values == Other.Values &&
-    			Knots == Other.Knots &&
-    			bIsClosedLoop == Other.bIsClosedLoop &&
-    			bClampEnds == Other.bClampEnds;
-    }
+	{
+		return	Values == Other.Values &&
+				Knots == Other.Knots &&
+				bIsClosedLoop == Other.bIsClosedLoop &&
+				bClampEnds == Other.bClampEnds;
+	}
 	friend FArchive& operator<<(FArchive& Ar, TBSpline& BSpline)
-    {
-    	BSpline.Serialize(Ar);
-    	return Ar;	
-    }
+	{
+		BSpline.Serialize(Ar);
+		return Ar;	
+	}
 	
-    virtual FInterval1f GetParameterSpace() const override { return GetKnotRange(); }
-    virtual void SetClosedLoop(bool bClosed) override { bIsClosedLoop = bClosed; }
-    virtual bool IsClosedLoop() const override { return bIsClosedLoop; }
+	virtual FInterval1f GetParameterSpace() const override { return GetKnotRange(); }
+	virtual void SetClosedLoop(bool bClosed) override { bIsClosedLoop = bClosed; }
+	virtual bool IsClosedLoop() const override { return bIsClosedLoop; }
 	virtual TUniquePtr<ISplineInterface> Clone() const override
-    {
-    	TUniquePtr<TBSpline<VALUETYPE, DEGREE>> Clone = MakeUnique<TBSpline<VALUETYPE, DEGREE>>();
+	{
+		TUniquePtr<TBSpline<VALUETYPE, DEGREE>> Clone = MakeUnique<TBSpline<VALUETYPE, DEGREE>>();
     
-    	// Copy all member variables
-    	Clone->Values = this->Values;
-    	Clone->Knots = this->Knots;
-    	Clone->bIsClosedLoop = this->bIsClosedLoop;
-    	Clone->bClampEnds = this->bClampEnds;
-    	Clone->bEnableKnotUpdates = this->bEnableKnotUpdates;
+		// Copy all member variables
+		Clone->Values = this->Values;
+		Clone->Knots = this->Knots;
+		Clone->bIsClosedLoop = this->bIsClosedLoop;
+		Clone->bClampEnds = this->bClampEnds;
+		Clone->bEnableKnotUpdates = this->bEnableKnotUpdates;
     
-    	// Copy infinity modes
-    	Clone->PreInfinityMode = this->PreInfinityMode;
-    	Clone->PostInfinityMode = this->PostInfinityMode;
+		// Copy infinity modes
+		Clone->PreInfinityMode = this->PreInfinityMode;
+		Clone->PostInfinityMode = this->PostInfinityMode;
     
-    	return Clone;
-    }
-   // virtual bool IsEqual(const ISplineInterface& Other) const override { /*todo*/ }
+		return Clone;
+	}
+	// virtual bool IsEqual(const ISplineInterface& Other) const override { /*todo*/ }
 
-    // TSplineInterface Implementation
-    virtual ValueType EvaluateImpl(float Parameter) const override
-    {
-    	int32 NumValues = NumKeys();
-    	if (NumValues == 0) return ValueType();
-    	if (NumValues == 1) return GetValue(0);
+	// TSplineInterface Implementation
+	virtual ValueType EvaluateImpl(float Parameter) const override
+	{
+		int32 NumValues = NumKeys();
+		if (NumValues == 0) return ValueType();
+		if (NumValues == 1) return GetValue(0);
 
-    	// Get window using override or evaluator
-    	TArray<const ValueType*> Window = FindWindow(Parameter);
+		// Get window using override or evaluator
+		TArray<const ValueType*> Window = FindWindow(Parameter);
     	
-    	if (Window.Num() == 0) return ValueType();
+		if (Window.Num() == 0) return ValueType();
         
-    	return InterpolateWindow(Window, Parameter);
-    }
-    virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const override
-        { return 0;/* todo */ }
+		return InterpolateWindow(Window, Parameter);
+	}
+	virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const override
+	{ return 0;/* todo */ }
 
-    int32 NumKeys() const { return Values.Num(); }
-    const ValueType& GetValue(int32 Idx) const { return Values[Idx]; }
-    int32 AddValue(const ValueType& NewValue)  { return Values.Add(NewValue); }
+	int32 NumKeys() const { return Values.Num(); }
+	const ValueType& GetValue(int32 Idx) const { return Values[Idx]; }
+	int32 AddValue(const ValueType& NewValue)  { return Values.Add(NewValue); }
 	bool SetValue(int32 Idx, const ValueType& NewValue)
-    {
-        if (!Values.IsValidIndex(Idx))
-    	{
-    		return false;
-    	}
-        Values[Idx] = NewValue;
-        return true;
-    }
+	{
+		if (!Values.IsValidIndex(Idx))
+		{
+			return false;
+		}
+		Values[Idx] = NewValue;
+		return true;
+	}
 	int32 InsertValue(int32 Idx, const ValueType& NewValue)
-    {
-    	if (Idx < 0 || Idx > Values.Num())
-    	{
-    		return Values.Add(NewValue);
-    	}
-    	return Values.Insert(NewValue, Idx);
-    }
+	{
+		if (Idx < 0 || Idx > Values.Num())
+		{
+			return Values.Add(NewValue);
+		}
+		return Values.Insert(NewValue, Idx);
+	}
 	virtual bool RemoveValue(int32 Index) 
-    {
-    	if (Values.IsValidIndex(Index))
-    	{
-    		Values.RemoveAt(Index);
-    		return true;
-    	}
-    	return false;
-    }
+	{
+		if (Values.IsValidIndex(Index))
+		{
+			Values.RemoveAt(Index);
+			return true;
+		}
+		return false;
+	}
     
 	// Parameterization methods
-	// Returns parameter value for a control point index
-    virtual float GetParameterAtIndex(int32 Index) const
+	virtual bool SetParameter(int32 Index, float NewParameter)
 	{
-		// For BSplines, Knots are defined by knot vector
-		if (Index < 0 || Index >= Knots.Num() - Degree - 1)
+		UE_LOG(LogSpline, Warning, TEXT("SetParameter is disabled. Use Reparameterize() or a linear spline if you need manual control."));
+		return false;
+	}
+	
+	// Returns parameter value for a control point index using Greville Abscissae
+    virtual float GetParameter(int32 Index) const
+	{
+		if (Index < 0 || Index + Degree >= Knots.Num() - 1)
 			return 0.0f;
-            
-		return Knots[Index + Degree];
+
+		float Sum = 0.0f;
+		for (int j = 1; j <= Degree; ++j)
+		{
+			Sum += Knots[Index + j];
+		}
+		return Sum / static_cast<float>(Degree);
 	}
 
 	// Find the control point index and local parameter for global parameter
@@ -224,7 +238,9 @@ public:
     
 		return Index;
 	}
-
+	// Knot vector management
+	const TArray<float>& GetKnotVector() const { return Knots; }
+	void ResetKnotVector() { Knots.Reset(); }
 	/**
      * Gets the array of distinct knot values (without duplicates)
      * @return Array of distinct knot values in ascending order
@@ -297,10 +313,7 @@ public:
         return false;
     }
 	
-	// Knot vector management
-	void SetKnotVector(const TArray<float>& InKnots) { Knots = InKnots; }
-	const TArray<float>& GetKnotVector() const { return Knots; }
-	void ResetKnotVector() { Knots.Reset(); }
+	
     
 	/** 
      * Generates a uniform knot vector with equal spacing
@@ -582,7 +595,6 @@ public:
 
 	/**
 	 * Inserts a knot at the specified parameter value
-	 * Note: This preserves curve shape exactly but may change parameterization properties
 	 * 
 	 * @param Parameter - Parameter value where the knot should be inserted
 	 * @param Count - Number of times to insert the knot
@@ -710,7 +722,7 @@ public:
 	}
 	
 	/**
-	 * Sets a custom knot vector and switches to custom knot mode
+	 * Sets a custom knot vector 
 	 * @param NewKnots - Array of knot values. Must be non-decreasing and have correct length (n + p + 1)
 	 * @param NumValues - Number of values (control points) in the spline
 	 * @return True if the knot vector was valid and set successfully
@@ -719,9 +731,7 @@ public:
 	{
     	int32 NumValues = NumKeys();
 		// For closed loops, we repeat the first Degree points at the end
-		const int32 RequiredKnots = this->IsClosedLoop() ? 
-			(NumValues + 2 * Degree + 1) : // Extra knots for closure
-			(NumValues + Degree + 1);      // Standard case
+		const int32 RequiredKnots = GetExpectedNumKnots();    
 		
 		if (NewKnots.Num() < RequiredKnots)
 		{

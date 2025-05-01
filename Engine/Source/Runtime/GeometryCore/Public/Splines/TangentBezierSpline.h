@@ -183,12 +183,13 @@ public:
         {
             Tension = Other.Tension;
             TangentModes = Other.TangentModes;
+			bStationaryEndpoint = Other.bStationaryEndpoint;
             InternalSpline = Other.InternalSpline;
         }
         return *this;
     }
 
-    bool Serialize(FArchive& Ar)
+    virtual bool Serialize(FArchive& Ar) override
     {
 		// Call immediate parent's Serialize (TSplineWrapper)
 		if (!TSplineWrapper<TPolyBezierSpline<ValueType>>::Serialize(Ar))
@@ -731,6 +732,13 @@ public:
 		const FTangentBezierControlPoint& ControlPoint,
 		EParameterizationPolicy ParameterizationPolicy = EParameterizationPolicy::Centripetal)
 	{
+		int32 OutNewIndex;
+		// Special case: handle first two points
+		if (InitializeFirstSegment(ControlPoint, OutNewIndex))
+		{
+			return OutNewIndex;
+		}
+		
 		// Insert at that parameter with the exact position
 		// Have the internal spline handle the insertion
 		int32 InsertedPointIndex = InternalSpline.InsertPointAtSegmentParam(SegmentIndex, LocalT, ControlPoint.Position);
@@ -908,7 +916,7 @@ public:
 		{
 			// For other modes, we'll set up a reasonable default
 			// The UpdatePointTangents call below will update it properly
-			ValueType DefaultTangent = (1.0f - Tension) * (P3 - P0);
+			ValueType DefaultTangent = (P3 - P0) * (1.0f - Tension);
 			P2 = P3 - (DefaultTangent / 3.0f);
 		}
     
@@ -1013,7 +1021,7 @@ public:
 		{
 			// Removing an internal point
 			// Get the parameter of the point being removed
-			float PointParam = InternalSpline.GetParameterAtIndex((Index - 1) * 4 + 3);
+			float PointParam = InternalSpline.GetParameter((Index - 1) * 4 + 3);
         
 			// For an internal point, we need to remove exactly 4 control points:
 			// - P2 and P3 from the previous segment (where P3 is the point)
@@ -1186,7 +1194,7 @@ public:
                 const int32 LastSegment = InternalSpline.GetNumSegments() - 1;
                 ValueType P3 = InternalSpline.GetValue(LastSegment * 4 + 3);
                 ValueType P2 = InternalSpline.GetValue(LastSegment * 4 + 2);
-                return 3.0f * (P3 - P2);
+                return (P3 - P2) * 3.0f;
             }
             return ValueType();
         }
@@ -1197,7 +1205,7 @@ public:
         {
             ValueType P3 = InternalSpline.GetValue(BezierIndex + 3);
             ValueType P2 = InternalSpline.GetValue(BezierIndex + 2);
-            return 3.0f * (P3 - P2);
+            return (P3 - P2) * 3.0f;
         }
         return ValueType();
     }
@@ -1217,7 +1225,7 @@ public:
         {
             ValueType P0 = InternalSpline.GetValue(BezierIndex);
             ValueType P1 = InternalSpline.GetValue(BezierIndex + 1);
-            return 3.0f * (P1 - P0);
+            return (P1 - P0) * 3.0f;
         }
         return ValueType();
     }
@@ -1320,11 +1328,21 @@ public:
 		// Update tangents based on new mode
         UpdatePointTangents(Index, Mode);
 	}
-	
-	float GetParameterAt(int32 Index) const
+	virtual void Clear() override
 	{
-		return InternalSpline.GetParameterAtIndex(Index);
+		InternalSpline.Clear();
+		TangentModes.Empty();
 	}
+	float GetParameter(int32 Index) const
+	{
+		const int32 ControlPointIndex = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
+		return InternalSpline.GetParameter(ControlPointIndex);
+	}
+	virtual bool SetParameter(int32 Index, float NewParameter)
+    {
+		const int32 ControlPointIndex = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
+        return InternalSpline.SetParameter(ControlPointIndex, NewParameter);
+    }
 
 	FInterval1f GetParameterRange() const
 	{
@@ -1413,7 +1431,7 @@ public:
 				float PrevToNextParamDiff = FMath::Max<float>(UE_KINDA_SMALL_NUMBER, NextParam - PrevParam);
 
 				// Calculate basic tangent - matches legacy formula
-				ValueType AutoTangent = (1.0f - Tension) * ((Next - Prev) / PrevToNextParamDiff);
+				ValueType AutoTangent = ((Next - Prev) / PrevToNextParamDiff) * (1.0f - Tension);
 
 				// For AutoClamped mode, apply clamping like the legacy implementation
 				if (Mode == ETangentMode::AutoClamped)
@@ -1483,7 +1501,7 @@ public:
 		default:
 			// Default to Auto mode if unknown
 			{
-				ValueType Tangent = (1.0f - Tension) * (Next - Prev);
+				ValueType Tangent = (Next - Prev) * (1.0f - Tension);
 				InTangent = Tangent;
 				OutTangent = Tangent;
 			}
@@ -1509,6 +1527,18 @@ public:
 	    // Update tangents to maintain proper curve shape
 	    UpdateTangents();
     }
+
+	void SetKnotVector(const TArray<float>& InKnots)
+	{
+		InternalSpline.SetKnotVector(InKnots);
+
+		UpdateTangents();
+	}
+	
+	const TArray<float>& GetKnotVector() const
+	{
+		return InternalSpline.GetKnotVector();
+	}
     
     /** Getter for internal spline */
     const FPolyBezierSpline3d& GetInternalSpline() const
@@ -1611,7 +1641,7 @@ private:
 				ControlPoint.TangentMode == ETangentMode::AutoClamped)
     		{
     			// For first segment with auto tangents, use simple interpolation
-    			ValueType AutoTangent = (1.0f - Tension) * (P3 - P0);
+    			ValueType AutoTangent = (P3 - P0) * (1.0f - Tension);
     			P1 = P0 + (AutoTangent / 3.0f);
     			P2 = P3 - (AutoTangent / 3.0f);
     		}

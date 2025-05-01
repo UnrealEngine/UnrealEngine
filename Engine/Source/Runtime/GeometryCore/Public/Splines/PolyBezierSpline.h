@@ -450,7 +450,7 @@ public:
 	            {
 	            	
 	                // Points don't match, use AddBezierSegmentInternal with appropriately computed parameter
-	                float StartParam = GetParameterAtIndex(NumPoints - 1);
+	                float StartParam = GetParameter(NumPoints - 1);
 	            	this->AddBezierSegmentInternal(NumSegments, P0, P1, P2, P3, ParameterizationPolicy, StartParam);
 	            }
 	        }
@@ -726,7 +726,11 @@ public:
 	    }
 	    
 	    SegmentIndex = FMath::Clamp(SegmentIndex, 0, NumSegments - 1);
-	    LocalT = FMath::Clamp(LocalT, 0.0f, 1.0f);
+
+		// we clamp the LocalT to not be exactly 0 or 1, as this would cause
+		// the new point to be exactly the same as the start or end of the segment
+		// and creating possible degenerate segments with zero lengths.
+	    LocalT = FMath::Clamp(LocalT, UE_KINDA_SMALL_NUMBER, 1.0f - UE_KINDA_SMALL_NUMBER);
 	    
 	    // Get the segment's parameter range
 	    FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
@@ -766,13 +770,6 @@ public:
 		MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
 		const int32 BaseIndex = SegmentIndex * 4;
 		ValueType P0 = Base::GetValue(BaseIndex);
-		
-		if (P0 == Position)
-		{
-			UE_LOG(LogSpline, Warning, TEXT("Trying to insert duplicate control point."));
-			// No need to split, just return the index of the existing point
-			return BaseIndex;
-		}
 		
 		// Handle out-of-range Knots
 		if (Parameter <= ParameterRange.Min)
@@ -1133,7 +1130,7 @@ private:
 	{
 		// Append - create a point at the end
 		int32 LastIndex = Base::NumKeys() - 1;
-		float StartParam = Base::GetParameterAtIndex(LastIndex);
+		float StartParam = Base::GetParameter(LastIndex);
 		ValueType P0 = Base::GetValue(LastIndex);
         
 		// Calculate reasonable auto-tangents
@@ -1144,7 +1141,6 @@ private:
 		int32 NumSegments = Base::NumKeys() / 4;
 		// Add the segment
 		int32 NewIndex = AddBezierSegmentInternal(NumSegments, P0, P1, P2, Position, ParameterizationPolicy, StartParam);
-		check (NewIndex == NumSegments - 1)
 		return NewIndex;
 	}
 	
@@ -1331,10 +1327,13 @@ public:
 	virtual FInterval1f GetParameterSpace() const override
 	{
 		const TArray<float> Knots = Base::GetDistinctKnotValues();
-		return FInterval1f(Knots[0], Knots.Last());
+		
+		return Knots.Num() > 0
+			? FInterval1f(Knots[0], Knots.Last())
+			: FInterval1f::Empty();
 	}
 
-	virtual float GetParameterAtIndex(int32 Index) const override
+	virtual float GetParameter(int32 Index) const override
 	{
 		const TArray<float> Knots = Base::GetDistinctKnotValues();
 		if (Knots.IsEmpty())
@@ -1351,6 +1350,106 @@ public:
         return Range.Interpolate(T);
 	}
 
+	virtual bool SetParameter(int32 Index, float NewParameter) override
+	{
+		static constexpr int32 Degree = 3;
+
+		if (Index < 0 || Index >= Base::NumKeys() || Base::NumKeys() < 4)
+		{
+			return false;
+		}
+
+		const int32 PointsPerSegment = 4;
+		const int32 SegmentIndex = Index / PointsPerSegment;
+		const int32 LocalPointIndex = Index % PointsPerSegment;
+		int32 NumSegments = GetNumSegments();
+		if (LocalPointIndex == 0) // P0
+		{
+			float OldParam = GetSegmentParameterRange(SegmentIndex).Min;
+			int32 Multiplicity = (Base::IsClampedEnds() && SegmentIndex == 0) ? (Degree + 1) : Degree;
+			//Base::RemoveKnotsCompletely(OldParam, GetExpectedNumKnots());
+			Base::Knots.Remove(OldParam);
+			Base::InsertKnot(NewParameter, Multiplicity);
+
+			// Fix ordering
+			int32 Segment = SegmentIndex;
+			while (Segment > 0 && GetSegmentParameterRange(Segment).Min < GetSegmentParameterRange(Segment - 1).Min)
+			{
+				SwapSegments(Segment, Segment - 1);
+				--Segment;
+			}
+			while (Segment < NumSegments - 1 && GetSegmentParameterRange(Segment).Min > GetSegmentParameterRange(Segment + 1).Min)
+			{
+				SwapSegments(Segment, Segment + 1);
+				++Segment;
+			}
+			return true;
+		}
+		else if (LocalPointIndex == 3) // P3
+		{
+			float OldParam = GetSegmentParameterRange(SegmentIndex).Max;
+			int32 Multiplicity = (Base::IsClampedEnds() && SegmentIndex == GetNumSegments() - 1) ? (Degree + 1) : Degree;
+			// Base::RemoveKnotsCompletely(OldParam, GetExpectedNumKnots());
+			Base::Knots.Remove(OldParam);
+			Base::InsertKnot(NewParameter, Multiplicity);
+
+			int32 Segment = SegmentIndex;
+            while (Segment > 0 && GetSegmentParameterRange(Segment).Max < GetSegmentParameterRange(Segment - 1).Max)
+            {
+                SwapSegments(Segment, Segment - 1);
+                --Segment;
+            }
+            while (Segment < NumSegments - 1 && GetSegmentParameterRange(Segment).Max > GetSegmentParameterRange(Segment + 1).Max)
+            {
+                SwapSegments(Segment, Segment + 1);
+                ++Segment;
+            }
+			return true;
+		}
+
+		return false;
+	}
+	void SwapSegments(int32 SegmentA, int32 SegmentB)
+	{
+		static constexpr int32 Degree = 3; // Cubic
+		static constexpr int32 ControlPointsPerSegment = 4;
+		static constexpr int32 KnotsPerSegment = Degree; // Not degree+1 because knot overlap between segments
+
+		if (SegmentA == SegmentB || SegmentA < 0 || SegmentB < 0)
+		{
+			return;
+		}
+
+		const int32 NumSegments = GetNumSegments();
+		if (SegmentA >= NumSegments || SegmentB >= NumSegments)
+		{
+			return;
+		}
+
+		// Swap control points
+		int32 ControlIndexA = SegmentA * ControlPointsPerSegment;
+		int32 ControlIndexB = SegmentB * ControlPointsPerSegment;
+
+		for (int32 i = 0; i < ControlPointsPerSegment; ++i)
+		{
+			Base::Values.Swap(ControlIndexA + i, ControlIndexB + i);
+		}
+
+		// Swap repeated knots
+		// Important: due to clamping at endpoints, segments share some knots
+
+		// Degree + 1 knots define a segment (for Cubic: 4 knots)
+		int32 KnotStartA = Degree + SegmentA;
+		int32 KnotStartB = Degree + SegmentB;
+
+		for (int32 i = 0; i < Degree; ++i)
+		{
+			if ((KnotStartA + i) < Base::Knots.Num() && (KnotStartB + i) < Base::Knots.Num())
+			{
+				Base::Knots.Swap(KnotStartA + i, KnotStartB + i);
+			}
+		}
+	}
 	virtual int32 FindIndexForParameter(float Parameter, float& OutLocalParam) const override
 	{
 		TArray<float> Knots = Base::GetDistinctKnotValues();
@@ -1614,6 +1713,10 @@ public:
 			return NumValues * 2;  // Simple progression: 1→2, 2→4, 3→6 knots
 		}
 		return 4 + (NumSegments - 1) * 3 + 4;
+	}
+	void SetKnotVector(const TArray<float>& NewKnots)
+	{
+		Base::SetCustomKnots(NewKnots);
 	}
 private:
 	

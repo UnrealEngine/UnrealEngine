@@ -33,18 +33,96 @@ private:
     /* Internal structure for child splines */
     struct FChildSpline
     {
+		// Default constructor
+    	FChildSpline() = default;
+    
+    	// Copy constructor - creates a deep copy of the spline
+    	FChildSpline(const FChildSpline& Other)
+			: MappingRangeSpace(Other.MappingRangeSpace)
+			, MappingRange(Other.MappingRange)
+    	{
+    		// Clone the spline if it exists
+    		if (Other.Spline)
+    		{
+    			Spline = Other.Spline->Clone();
+    		}
+    	}
+    
+    	// Move constructor
+    	FChildSpline(FChildSpline&& Other) = default;
+    
+    	// Copy assignment - creates a deep copy
+    	FChildSpline& operator=(const FChildSpline& Other)
+    	{
+    		if (this != &Other)
+    		{
+    			MappingRangeSpace = Other.MappingRangeSpace;
+    			MappingRange = Other.MappingRange;
+            
+    			// Clone the spline if it exists
+    			if (Other.Spline)
+    			{
+    				Spline = Other.Spline->Clone();
+    			}
+    			else
+    			{
+    				Spline.Reset();
+    			}
+    		}
+    		return *this;
+    	}
+    
+    	// Move assignment
+    	FChildSpline& operator=(FChildSpline&& Other) = default;
+		bool Serialize(FArchive& Ar)
+		{
+			Ar << MappingRangeSpace;
+		    Ar << MappingRange.Min;
+		    Ar << MappingRange.Max;
+
+		    // We must create the proper spline before we can serialize it.
+		    if (Ar.IsLoading())
+		    {
+    			FSplineTypeId::IdType TypeId;
+    			
+    			// We are about to read data from the archive that the spline itself will attempt to read,
+    			// so we have to restore the archive position after reading it.
+    			const int64 Pos = Ar.Tell();
+    			{
+    				int32 Version;
+    				Ar << Version;
+    				Ar << TypeId;
+    			}
+    			Ar.Seek(Pos);
+
+    			Spline = FSplineTypeRegistry::CreateSpline(TypeId);
+
+    			ensureAlways(Spline);	// if this failed, most likely the spline type has not been registered.
+		    }
+		    
+		    Ar << *Spline;
+		    
+		    return true;
+		}
+    	
         float MapParameterToChildSpace(float ParentParameter, const FInterval1f& ParentSpace) const
         {
             if (!Spline)
             {
                 return 0.f;
             }
+
+			if (FInterval1f ChildSpace = Spline->GetParameterSpace(); !ChildSpace.IsEmpty())
+			{
+				FInterval1f MappedParentRange = GetParentSpaceRange(ParentSpace);
     
-            FInterval1f ChildSpace = Spline->GetParameterSpace();
-            FInterval1f MappedParentRange = GetParentSpaceRange(ParentSpace);
-    
-            float T = MappedParentRange.GetT(ParentParameter);
-            return ChildSpace.Interpolate(T);
+				float T = MappedParentRange.GetT(ParentParameter);
+				return ChildSpace.Interpolate(T);
+			}
+			else
+			{
+				return 0.f;
+			}
         }
     
         float MapParameterFromChildSpace(float ChildParameter, const FInterval1f& ParentSpace) const
@@ -53,12 +131,18 @@ private:
             {
                 return 0.f;
             }
+
+			if (FInterval1f ChildSpace = Spline->GetParameterSpace(); !ChildSpace.IsEmpty())
+			{
+				FInterval1f MappedParentRange = GetParentSpaceRange(ParentSpace);
     
-            FInterval1f ChildSpace = Spline->GetParameterSpace();
-            FInterval1f MappedParentRange = GetParentSpaceRange(ParentSpace);
-    
-            float T = ChildSpace.GetT(ChildParameter);
-            return MappedParentRange.Interpolate(T);
+				float T = ChildSpace.GetT(ChildParameter);
+				return MappedParentRange.Interpolate(T);
+			}
+			else
+			{
+				return 0.f;
+			}
         }
 
         FInterval1f GetParentSpaceRange(const FInterval1f& ParentSpace) const
@@ -115,7 +199,35 @@ public:
 	
     SplineType& GetSpline() { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
     const SplineType& GetSpline() const { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
-    
+	
+	virtual void Clear() override
+    {
+		TSplineWrapper<SPLINETYPE>::Clear();
+
+		for (const FName& Name : GetAllAttributeChannelNames())
+		{
+			ClearAttributeChannel(Name);
+		}
+    }
+
+	virtual bool Serialize(FArchive& Ar) override
+	{
+		if (!TSplineWrapper<SPLINETYPE>::Serialize(Ar))
+		{
+			return false;
+		}
+
+		for (const FName& Name : GetAllAttributeChannelNames())
+		{
+			if (FChildSpline& Child = Children[Name]; !Child.Serialize(Ar))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+	
 	/**
 	 * Gets a strongly-typed attribute channel with the specific implementation type
 	 * 
@@ -335,17 +447,73 @@ public:
     {
         // Extract the value type from the implementation type
         using ValueType = typename ImplType::ValueType;
+
+    	// Check if the type is already registered
+    	uint32 TypeId = FSplineTypeRegistry::GetTypeId(ImplType::GetSplineTypeName(), 
+													  TSplineValueTypeTraits<ValueType>::Name);
+    	// If not registered, register it manually
+    	if (TypeId == 0)
+    	{
+    		// Get type information for registration
+    		TypeId = ImplType::GetStaticTypeId();
+    		FName ImplName = ImplType::GetSplineTypeName();
+    		FName ValueName = TSplineValueTypeTraits<ValueType>::Name;
         
+    		// Register with a factory function that creates this specific type
+    		bool bSuccess = FSplineTypeRegistry::RegisterType(
+				TypeId,
+				ImplName,
+				ValueName,
+				[]() { return MakeUnique<ImplType>(); }
+			);
+        
+    		if (!bSuccess)
+    		{
+    			UE_LOG(LogSpline, Error, TEXT("Failed to register spline type '%s' with value type '%s'"),
+					  *ImplName.ToString(), *ValueName.ToString());
+    			return nullptr;
+    		}
+    	}
+    	
         // Create the channel using the existing name-based method
-        if (!CreateAttributeChannelInternal<ValueType>(Name, ImplType::GetSplineTypeName()))
-        {
-            return nullptr;
-        }
+        CreateAttributeChannelInternal<ValueType>(Name, ImplType::GetSplineTypeName());
     
         // Return the typed implementation
         return GetTypedAttributeChannel<ImplType>(Name);
     }
 
+	template <typename AttrSplineType>
+	TArray<FName> GetAttributeChannelNamesBySplineType() const
+    {
+		TArray<FName> Names;
+
+		for (const TPair<FName, FChildSpline>& Pair : Children)
+		{
+			if (Pair.Value.Spline->GetTypeId() == AttrSplineType::GetStaticTypeId())
+			{
+				Names.Add(Pair.Key);
+			}
+		}
+
+		return Names;
+    }
+
+	template <typename AttrType>
+    TArray<FName> GetAttributeChannelNamesByValueType() const
+	{
+		TArray<FName> Names;
+
+		for (const TPair<FName, FChildSpline>& Pair : Children)
+		{
+			if (Pair.Value.Spline->GetValueTypeName() == TSplineValueTypeTraits<AttrType>::Name)
+			{
+				Names.Add(Pair.Key);
+			}
+		}
+
+		return Names;
+    }
+	
     /**
      * Clears all values from a specific attribute channel
      * @param Name - Name of the attribute channel to clear
@@ -368,11 +536,7 @@ public:
      */
     bool HasAttributeChannel(const FName& Name) const
     {
-        if (const FChildSpline* Channel = Children.Find(Name))
-        {
-            return true;
-        }
-        return false;
+		return Children.Contains(Name);
     }
     
     /**

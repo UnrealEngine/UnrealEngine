@@ -67,8 +67,9 @@ struct FSpline
 	ENGINE_API FVector EvaluateScale(float Param) const;
 
 	/* Attribute Interface */
-	
-	bool SupportsAttributes() const { return false;/*IsNew();*/ }
+
+	// Non-Templated functions
+	bool SupportsAttributes() const { return false; /*return IsNew();*/ }
 	ENGINE_API bool HasAttributeChannel(FName AttributeName) const;
 	ENGINE_API TArray<FName> GetFloatPropertyChannels() const;
 	ENGINE_API TArray<FName> GetVectorPropertyChannels() const;
