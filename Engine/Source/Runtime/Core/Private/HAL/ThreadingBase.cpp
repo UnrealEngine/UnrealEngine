@@ -210,6 +210,11 @@ CORE_API bool IsInParallelGameThread()
 	return FTaskTagScope::IsCurrentTag(ETaskTag::EParallelGameThread);
 }
 
+CORE_API bool IsInWorkerThread()
+{
+	return LowLevelTasks::FScheduler::Get().IsWorkerThread();
+}
+
 CORE_API bool IsInSlateThread()
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

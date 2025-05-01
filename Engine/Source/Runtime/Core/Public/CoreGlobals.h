@@ -723,6 +723,9 @@ extern CORE_API bool IsInGameThread();
 /** @return True if called from the game thread in a parallel for. */
 extern CORE_API bool IsInParallelGameThread();
 
+/** @return True if called from a worker thread. */
+extern CORE_API bool IsInWorkerThread();
+
 extern CORE_API bool IsAudioThreadRunning();
 
 /** @return True if called from the audio thread, and not merely a thread calling audio functions. */
