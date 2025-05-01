@@ -21,7 +21,7 @@ namespace UE::GameplayStateTree::Private
 
 	FAutoConsoleVariable CVarDefaultScheduledTickAllowed(
 		TEXT("StateTree.Component.DefaultScheduledTickAllowed"),
-		false,
+		true,
 		TEXT("By default, allow execution context to sleep and the tick delayed.")
 	);
 }
