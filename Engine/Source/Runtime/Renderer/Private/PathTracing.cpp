@@ -88,8 +88,6 @@ struct FPathTracingDebugModeInfo
 		REGISTER_VIZ_TYPE(TEXT("VolumeLightCount") 		, PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("HitKind")            	, PATH_TRACER_DEBUG_VIZ_HITKIND             	);
 #undef REGISTER_VIZ_TYPE
-
-		CVarHelpText += TEXT("Default value: \"\"\n");
 	}
 
 	static FPathTracingDebugModeInfo& Get()
@@ -114,10 +112,16 @@ FAutoConsoleVariableRef CVarPathTracingVisualize(
 TAutoConsoleVariable<int32> CVarPathTracingVisualizeLightSamples(
 	TEXT("r.PathTracing.Visualize.LightSamples"),
 	1,
-	TEXT("Number of light samples for the path tracing light sampling debug mode (default: 1)"),
+	TEXT("Number of light samples for the path tracing light sampling visualize mode"),
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<int32> CVarPathTracingVisualizeIndirectSamples(
+	TEXT("r.PathTracing.Visualize.IndirectSamples"),
+	0,
+	TEXT("Number of indirect samples for the path tracing visualize mode"),
+	ECVF_RenderThreadSafe
+);
 
 TAutoConsoleVariable<int32> CVarPathTracingCompactionDepth(
 	TEXT("r.PathTracing.CompactionDepth"),
@@ -1376,9 +1380,18 @@ class FPathTracingDebugRG : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FPathTracingDebugRG)
 	SHADER_USE_ROOT_PARAMETER_STRUCT(FPathTracingDebugRG, FGlobalShader)
 
+	class FUseSER : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SER");
+	using FPermutationDomain = TShaderPermutationDomain<FUseSER>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile SER extensions on platforms that could support it
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FUseSER>() && !FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return PathTracing::ShouldCompilePathTracingShadersForProject(Parameters.Platform);
 	}
 
@@ -1405,13 +1418,16 @@ class FPathTracingDebugRG : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER(int32, DebugMode)
+		SHADER_PARAMETER(int32, NumLightSamples)
+		SHADER_PARAMETER(int32, NumIndirectSamples)
+
 
 		// scene lights
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPathTracingLight>, SceneLights)
 		SHADER_PARAMETER(uint32, SceneLightCount)
 		SHADER_PARAMETER(uint32, SceneVisibleLightCount)
-		SHADER_PARAMETER(uint32, NumLightSamples)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingLightGrid, LightGridParameters)
+
 	
 		// scene decals
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
@@ -3215,7 +3231,11 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, co
 	{
 		if (GetPathTracingVisualizationMode() >= 0)
 		{
-			auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>();
+			const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
+
+			FPathTracingDebugRG::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FPathTracingDebugRG::FUseSER>(bUseSER);
+			auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
 			OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
 		}
 		else
@@ -3376,7 +3396,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	FRDGTextureRef SceneDepthOutputTexture,
 	FPathTracingResources& PathTracingResources)
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "Path Tracing");
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, PathTracing, "PathTracing");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracing);
 
 	// To make the GPU profiler work for path tracing with multi-GPU, we need the root GPU profiling scope (marked as "Unaccounted") to be on all GPUs,
 	// as the profiler discards events where any event in the hierarchy wasn't on a given GPU.  So in the parent scene render code, we set the GPU mask
@@ -3405,7 +3426,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		const int32 DispatchResY = View.ViewRect.Size().Y;
 
 		// simplified pass for debugging purposes
-		RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracing);
 		FRDGTextureDesc DepthDesc = FRDGTextureDesc::Create2D(
 			View.ViewRect.Size(),
 			PF_R32_FLOAT,
@@ -3421,7 +3441,8 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->DebugMode = DebugMode;
 
-		PassParameters->NumLightSamples = FMath::Max(CVarPathTracingVisualizeLightSamples.GetValueOnRenderThread(), 1);
+		PassParameters->NumLightSamples = CVarPathTracingVisualizeLightSamples.GetValueOnRenderThread();
+		PassParameters->NumIndirectSamples = CVarPathTracingVisualizeIndirectSamples.GetValueOnRenderThread();
 		SetLightParameters(
 			GraphBuilder,
 			Scene,
@@ -3439,10 +3460,13 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 
-		TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap);
+		const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
+		FPathTracingDebugRG::FPermutationDomain Permutation;
+		Permutation.Set<FPathTracingDebugRG::FUseSER>(bUseSER);
+		TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, Permutation);
 		ClearUnusedGraphResources(RayGenShader, PassParameters);
 		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("Path Tracing"),
+			RDG_EVENT_NAME("Path Tracing Visualize"),
 		  	PassParameters,
 		  	ERDGPassFlags::Compute,
 			[PassParameters, RayGenShader, &View, DispatchResX, DispatchResY](FRHICommandList& RHICmdList)
@@ -3926,10 +3950,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			for (int32 GPUIndex : GPUMask)
 			{
 				RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::FromIndex(GPUIndex));
-				RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, NumGPUs > 1, PathTracing, "Path Tracing GPU%d", GPUIndex);
-#if WITH_MGPU
-				RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracing);
-#endif
+				RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, NumGPUs >  1, "Path Tracing GPU%d", GPUIndex);
 				for (int32 TileY = 0; TileY < DispatchResY; TileY += DispatchSize)
 				{
 					for (int32 TileX = 0; TileX < DispatchResX; TileX += DispatchSize)

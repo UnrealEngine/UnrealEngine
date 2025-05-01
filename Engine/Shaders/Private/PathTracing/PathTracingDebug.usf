@@ -19,6 +19,12 @@
 #include "Light/PathTracingLightSampling.ush"
 #include "Light/PathTracingLightGrid.ush"
 
+#if PATH_TRACER_USE_SER
+
+#define NV_HITOBJECT_USE_MACRO_API
+#include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
+
+#endif
 
 RWTexture2D<float4> RWSceneColor;
 RWTexture2D<float>  RWSceneDepth;
@@ -26,6 +32,7 @@ RaytracingAccelerationStructure TLAS;
 
 int DebugMode;
 int NumLightSamples;
+int NumIndirectSamples;
 
 float3 TraceShadowRay(FRayDesc Ray, float PathRoughness, float PreviousPathRoughness, uint MissShaderIndex, bool bCastShadows)
 {
@@ -214,7 +221,15 @@ PathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 			case PATH_TRACER_DEBUG_VIZ_IOR:							return MakeResult(PackedPayload.UnpackIor(), 0.0, Z);
 			case PATH_TRACER_DEBUG_VIZ_SHADING_MODEL:				return MakeResult(GetShadingModelColor(PackedPayload.GetShadingModelID()), 0.0, Z);
 			case PATH_TRACER_DEBUG_VIZ_LIGHTING_CHANNEL_MASK:		return MakeResult(GetLightingChannelMaskDebugColor(PackedPayload.GetPrimitiveLightingChannelMask()), 0.0, Z);
-			case PATH_TRACER_DEBUG_VIZ_WORLD_POSITION:				return MakeResult(TranslatedWorldPos * View.PreExposure, 0.0, Z);
+			case PATH_TRACER_DEBUG_VIZ_WORLD_POSITION: {
+				float3 AbsoluteWorldPosition = DFDemote(DFFastSubtract(TranslatedWorldPos, ResolvedView.PreViewTranslation));
+				const float CellWidth = 10.0f; // 10cm
+				int3 Coord = int3(round(AbsoluteWorldPosition / CellWidth));
+				uint HashIndex = Rand3DPCG32(Coord).x;
+				float3 Color = HUEtoRGB((HashIndex & 0xFFFFFF) * 5.96046447754e-08);
+				Color *= abs(dot(WorldNormal, Ray.Direction));
+				return MakeResult(Color * View.PreExposure, 0.0, Z);
+			}
 			case PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS: break; // fallthrough to implementation below
 			case PATH_TRACER_DEBUG_VIZ_WORLD_TANGENT: 				return MakeResult(PackedPayload.UnpackWorldTangent() * 0.5 + 0.5, 0.0, Z);
 			case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT:
@@ -380,8 +395,57 @@ PathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 			}
 #endif
 		}
-		Result.rgb /= NumLightSamples;
-		Result.rgb += PackedPayload.UnpackRadiance();
+		Result.rgb = Result.rgb * (NumLightSamples > 1 ? 1.0 / NumLightSamples : 1.0) + PackedPayload.UnpackRadiance();
+		float3 IndirectRadiance = 0;
+		for (int Sample = 0; Sample < NumIndirectSamples; Sample++)
+		{
+			RandomSequence RandSequence;
+			RandomSequence_Initialize(RandSequence, LaunchIndex, Sample, View.StateFrameIndex, NumIndirectSamples);
+			float3 RandSample = RandomSequence_GenerateSample3D(RandSequence);
+			FMaterialSample MaterialSample = SampleMaterial(-Ray.Direction, Payload, RandSample.xyz);
+
+			const uint RayFlags = 0;
+			const uint InstanceInclusionMask = PATHTRACER_MASK_INDIRECT;
+			const uint RayContributionToHitGroupIndex = RAY_TRACING_SHADER_SLOT_MATERIAL;
+			const uint MultiplierForGeometryContributionToShaderIndex = RAY_TRACING_NUM_SHADER_SLOTS;
+
+			FRayDesc Ray;
+			Ray.Origin = TranslatedWorldPos;
+			Ray.Direction = MaterialSample.Direction;
+			Ray.TMin = 0;
+			Ray.TMax = RAY_DEFAULT_T_MAX;
+
+			ApplyRayBias(Ray.Origin, PackedPayload.HitT, PackedPayload.UnpackWorldGeoNormal());
+
+			FPackedPathTracingPayload PackedPayloadIndirect = InitPathTracingPayload(MaterialSample.ScatterType, MaterialSample.Roughness);
+#if PATH_TRACER_USE_SER 
+			NvHitObject Hit;
+			NvTraceRayHitObject(
+				TLAS,
+				RayFlags,
+				InstanceInclusionMask,
+				RayContributionToHitGroupIndex,
+				MultiplierForGeometryContributionToShaderIndex,
+				MissShaderIndex,
+				Ray.GetNativeDesc(),
+				PackedPayloadIndirect,
+				Hit);
+			NvReorderThread(Hit);
+			NvInvokeHitObject(TLAS, Hit, PackedPayloadIndirect);
+#else
+			TraceRay(
+				TLAS,
+				RayFlags,
+				InstanceInclusionMask,
+				RayContributionToHitGroupIndex,
+				MultiplierForGeometryContributionToShaderIndex,
+				MissShaderIndex,
+				Ray.GetNativeDesc(),
+				PackedPayloadIndirect);
+#endif
+			IndirectRadiance += MaterialSample.Weight * PackedPayloadIndirect.UnpackRadiance();
+		}
+		Result.rgb += IndirectRadiance * (NumIndirectSamples > 1 ? 1.0 / NumIndirectSamples : 1.0);
 		Result.a = 0;
 	}
 	return MakeResult(Result.rgb * View.PreExposure, Result.a, Z);
@@ -393,6 +457,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 	uint2 DispatchIdx = DispatchRaysIndex().xy;
 	const uint2 DispatchDim = DispatchRaysDimensions().xy;
 
+	ResolvedView = ResolveView();
 
 	uint2 LaunchIndex = DispatchIdx + View.ViewRectMin.xy;
 
