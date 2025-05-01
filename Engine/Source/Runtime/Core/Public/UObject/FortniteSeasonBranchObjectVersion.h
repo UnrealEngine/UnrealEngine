@@ -5,7 +5,7 @@
 #include "Containers/Map.h"
 
 // Custom serialization version for changes made in the //Fortnite/Dev-FN-Sxx stream
-struct CORE_API FFortniteSeasonBranchObjectVersion
+struct FFortniteSeasonBranchObjectVersion
 {
 	enum Type
 	{
@@ -18,9 +18,9 @@ struct CORE_API FFortniteSeasonBranchObjectVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	CORE_API const static FGuid GUID;
 
-	static TMap<FGuid, FGuid> GetSystemGuids();
+	static CORE_API TMap<FGuid, FGuid> GetSystemGuids();
 
 private:
 	FFortniteSeasonBranchObjectVersion() {}
