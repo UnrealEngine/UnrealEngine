@@ -215,11 +215,13 @@ public:
 	
 	void Finalize(TArray<FMetalPayload*>& OutPayloads);
 	
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	void EnqueueDescriptorUpdate(IRDescriptorTableEntry Entry, uint32_t Index)
 	{
 		ComputeDescriptorEntries.Add(Entry);
 		ComputeDescriptorIndices.Add(Index);
 	}
+#endif
 	
 	void PushDescriptorUpdates();
 	
@@ -386,8 +388,10 @@ protected:
 	
 	FMetalParallelRenderPassInfo* ParallelRenderPassInfo;
 	
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	TResourceArray<IRDescriptorTableEntry>    ComputeDescriptorEntries;
 	TResourceArray<uint32_t>                  ComputeDescriptorIndices;
+#endif
 	
 private:
 	void RHIClearMRT(bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);

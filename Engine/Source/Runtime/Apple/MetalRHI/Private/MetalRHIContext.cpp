@@ -57,7 +57,9 @@ FMetalRHICommandContext::~FMetalRHICommandContext()
 
 void FMetalRHICommandContext::ResetContext()
 {
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	check(!ComputeDescriptorIndices.Num());
+#endif
 	
 	// Reset cached state in the encoder
 	StateCache.Reset();
