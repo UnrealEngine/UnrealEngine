@@ -165,10 +165,12 @@ void FAvaLevelEditor::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEdito
 	SetToolkitHost(InLevelEditor.ToSharedRef());
 
 	DeactivateExtensions();
+	UnregisterTabSpawners();
 
 	if (ShouldAutoActivate())
 	{
 		TryOpenScene();
+		RegisterTabSpawners();
 	}
 }
 
