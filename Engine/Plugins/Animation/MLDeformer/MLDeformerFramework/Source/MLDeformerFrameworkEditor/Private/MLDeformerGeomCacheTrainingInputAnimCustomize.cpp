@@ -35,14 +35,13 @@ namespace UE::MLDeformer
 		UMLDeformerGeomCacheModel* Model = FindMLDeformerModel(StructPropertyHandle);
 		check(Model);
 		int32 NumAnimFrames = 0;
-		int32 NumFramesToSample = 0;
 		FMLDeformerGeomCacheTrainingInputAnim& InputAnim = Model->GetTrainingInputAnims()[ArrayIndex];
 		const UGeometryCache* GeomCache = InputAnim.GetGeometryCache();
 		if (GeomCache)
 		{
 			NumAnimFrames = GeomCache->GetEndFrame() - GeomCache->GetStartFrame() + 1;
 		}
-		NumFramesToSample = InputAnim.GetNumFramesToSample();
+		const int32 NumFramesToSample = InputAnim.GetNumFramesToSample();
 
 		HeaderRow
 		.NameContent()
@@ -181,6 +180,7 @@ namespace UE::MLDeformer
 					[&InputAnim, EditorModel](TSharedPtr<FName> Item, ESelectInfo::Type)
 					{
 						const auto& VertexAttribNames = EditorModel->GetVertexAttributeNames();
+						EditorModel->SetResamplingInputOutputsNeeded(true);
 						if (!VertexAttribNames.IsEmpty() && Item == VertexAttribNames[0])
 						{
 							InputAnim.SetVertexMask(FName());

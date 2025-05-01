@@ -112,28 +112,41 @@ TArray<float> UMLDeformerTrainingModel::GetTrainingInputAnimMaskData(FName MaskN
 	FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(LodIndex);
 	const TVertexAttributesConstRef<int32> ImportPointIndex = MeshDescription ? MeshDescription->VertexAttributes().GetAttributesRef<int32>(MeshAttribute::Vertex::ImportPointIndex) : TVertexAttributesConstRef<int32>(); 
 
-	TVertexAttributesConstRef<float> MaskData = EditorModel->FindVertexAttributes(MaskName);
-	if (ImportPointIndex.IsValid() && MaskData.IsValid())
+	const TVertexAttributesConstRef<float> MaskData = EditorModel->FindVertexAttributes(MaskName);
+	if (MaskData.IsValid())
 	{
 		const int32 NumModelVerts = EditorModel->GetModel()->GetNumBaseMeshVerts();
 		PerVertexValues.SetNumZeroed(NumModelVerts);
 
-		check(ImportPointIndex.GetNumElements() == MaskData.GetNumElements());
-		for (int32 Index = 0; Index < MaskData.GetNumElements(); ++Index)
+		if (ImportPointIndex.IsValid())
 		{
-			PerVertexValues[ImportPointIndex[Index]] = MaskData.Get(Index);
+			check(ImportPointIndex.GetNumElements() == MaskData.GetNumElements());
+			for (int32 Index = 0; Index < MaskData.GetNumElements(); ++Index)
+			{
+				PerVertexValues[ImportPointIndex[Index]] = MaskData.Get(Index);
+			}
+		}
+		else
+		{
+			check(PerVertexValues.Num() == MaskData.GetNumElements());
+			for (int32 Index = 0; Index < MaskData.GetNumElements(); ++Index)
+			{
+				PerVertexValues[Index] = MaskData.Get(Index);
+			}
 		}
 	}
 	else
 	{
-		if (MaskName == DefaultMaskName)
+		if (MaskName != DefaultMaskName)
 		{
-			const int32 NumModelVerts = EditorModel->GetModel()->GetNumBaseMeshVerts();
-			PerVertexValues.SetNumUninitialized(NumModelVerts);		
-			for (int32 Index = 0; Index < PerVertexValues.Num(); ++Index)
-			{
-				PerVertexValues[Index] = 1.0f;
-			}
+			UE_LOG(LogMLDeformer, Warning, TEXT("Failed to get vertex mask data for mask '%s'. A fully painted mask will be used."), *MaskName.ToString());
+		}
+		
+		const int32 NumModelVerts = EditorModel->GetModel()->GetNumBaseMeshVerts();
+		PerVertexValues.SetNumUninitialized(NumModelVerts);		
+		for (int32 Index = 0; Index < PerVertexValues.Num(); ++Index)
+		{
+			PerVertexValues[Index] = 1.0f;
 		}
 	}
 
@@ -146,7 +159,7 @@ int32 UMLDeformerTrainingModel::GetMaskIndexForAnimIndex(int32 AnimIndex) const
 	const FName AnimMaskName = Anim->GetVertexMask();
 	if (AnimMaskName.IsNone())
 	{
-		return 0;	
+		return 0;
 	}
 
 	const int32 MaskIndex = MaskNames.Find(AnimMaskName);
