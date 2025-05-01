@@ -944,17 +944,21 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 					AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
 				}
 
-				// Check for any soft references to the object before unpacking
-				FSoftObjectPath SoftReferenceToPaletteObject(AssetMetadata.Object);
-				TArray<UObject*> ReferencingObjects;
-				TArray<UPackage*> ReferencingPackages;
-				FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-				AssetToolsModule.Get().FindSoftReferencesToObject(FSoftObjectPath(AssetMetadata.Object), ReferencingObjects);
+				// NOTE: commented out the following lines since this approach has significant performance and memory overhead
+				// during the assembly as it loads multiple assets, runs GC and keeps hold of the TG allocated memory for longer
+				// We need to revisit this in a more efficient way of discovering direct soft references between the unpacked objects
 
-				for (UObject* ReferencingObject : ReferencingObjects)
-				{
-					ReferencingPackages.Add(ReferencingObject->GetOutermost());
-				}
+				// Check for any soft references to the object before unpacking
+				//FSoftObjectPath SoftReferenceToPaletteObject(AssetMetadata.Object);
+				//TArray<UObject*> ReferencingObjects;
+				//TArray<UPackage*> ReferencingPackages;
+				//FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+				//AssetToolsModule.Get().FindSoftReferencesToObject(FSoftObjectPath(AssetMetadata.Object), ReferencingObjects);
+
+				//for (UObject* ReferencingObject : ReferencingObjects)
+				//{
+				//	ReferencingPackages.Add(ReferencingObject->GetOutermost());
+				//}
 
 				if (!TryUnpackObject(AssetMetadata.Object, Collection, AssetPackagePath, UnpackedAssetPaths))
 				{
@@ -962,14 +966,14 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 					return;
 				}
 
-				if (!ReferencingPackages.IsEmpty())
-				{
-					FSoftObjectPath SoftReferenceToUnpackedAsset(AssetMetadata.Object);
-					if (SoftReferenceToPaletteObject != SoftReferenceToUnpackedAsset)
-					{
-						AssetToolsModule.Get().RenameReferencingSoftObjectPaths(ReferencingPackages, { {SoftReferenceToPaletteObject, SoftReferenceToUnpackedAsset} });
-					}
-				}
+				//if (!ReferencingPackages.IsEmpty())
+				//{
+				//	FSoftObjectPath SoftReferenceToUnpackedAsset(AssetMetadata.Object);
+				//	if (SoftReferenceToPaletteObject != SoftReferenceToUnpackedAsset)
+				//	{
+				//		AssetToolsModule.Get().RenameReferencingSoftObjectPaths(ReferencingPackages, { {SoftReferenceToPaletteObject, SoftReferenceToUnpackedAsset} });
+				//	}
+				//}
 			}
 		}
 		else if (const FMetaHumanOutfitPipelineBuildOutput* OutfitPart = Item.Value.BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())

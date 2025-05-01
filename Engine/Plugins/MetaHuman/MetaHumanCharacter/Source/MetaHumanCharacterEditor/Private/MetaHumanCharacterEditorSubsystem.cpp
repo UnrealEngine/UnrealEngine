@@ -1174,7 +1174,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	}
 
 	// Set preview mesh on physics asset after it has been moved
-	OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
+	//OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);	// MH-15182: Do not set the preview physics asset until we figure out a better way 
+																					// to resolve soft references between unpacked objects in the assembly
 	OutGeneratedAssets.BodyMesh->SetPhysicsAsset(OutGeneratedAssets.PhysicsAsset);
 
 	return true;
@@ -1857,10 +1858,6 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		FScopedSlowTask ApplyDNATask{ 0.0f, LOCTEXT("ApplyDNATask", "Applying DNA from Auto-Rigging service") };
 		ApplyDNATask.MakeDialog();
 
-
-        FScopedTransaction Transaction(AutoriggingTransactionContext, LOCTEXT("CharacterAutorigSuccessTransaction", "Apply Auto-rig"), Character);
-        Character->Modify();
-
         TArray<uint8> DNABuffer = Character->GetFaceDNABuffer();
 		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CopyFaceState(Character);
 
@@ -1869,6 +1866,9 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 
 		if (OutDna.IsValid())
 		{
+			FScopedTransaction Transaction(AutoriggingTransactionContext, LOCTEXT("CharacterAutorigSuccessTransaction", "Apply Auto-rig"), Character);
+			Character->Modify();
+
 			// Store the DNA into the character asset
 			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
 			Character->MarkPackageDirty();
@@ -1885,8 +1885,6 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		}
 		else
 		{
-            // cancel the undo transaction
-            Transaction.Cancel();
 			UE::MetaHuman::ShowNotification(LOCTEXT("AutoRiggingCheckDNAFailed", "Auto-Rigging failed due to incompatible DNA"), SNotificationItem::CS_Fail);
 		}
 
