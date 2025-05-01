@@ -136,6 +136,8 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 			RootPackagePath = FPaths::GetPath(RootPackagePath);
 		}
 
+		FString RootPackageFolder = FPaths::GetPath(RootPackagePath);
+
 		for (const FName& Dependency : Asset.DependentPackages)
 		{
 			WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter, Contents, ArchiveSubFolder);
@@ -144,20 +146,30 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 		// Add in optional extra MetaHuman data files
 		if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
 		{
-			const FString VersionFile = RootPackagePath / TEXT("VersionInfo.txt");
+			const FString VersionFile = RootPackageFolder / Asset.Name.ToString() / TEXT("VersionInfo.txt");
 			if (IFileManager::Get().FileExists(*VersionFile))
 			{
 				Contents.Files.Add(WriteToArchive(VersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
 			}
-			const FString DnaFile = RootPackagePath / TEXT("SourceAssets") / Asset.Name.ToString() + TEXT(".dna");
+			const FString DnaFile = RootPackageFolder / Asset.Name.ToString() / TEXT("SourceAssets") / Asset.Name.ToString() + TEXT(".dna");
 			if (IFileManager::Get().FileExists(*DnaFile))
 			{
 				Contents.Files.Add(WriteToArchive(DnaFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
 			}
-			const FString CommonVersionFile = FPaths::GetPath(RootPackagePath) / TEXT("Common") / TEXT("VersionInfo.txt");
+			const FString CommonVersionFile = RootPackageFolder / TEXT("Common") / TEXT("VersionInfo.txt");
 			if (IFileManager::Get().FileExists(*CommonVersionFile))
 			{
 				Contents.Files.Add(WriteToArchive(CommonVersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
+			}
+		}
+		// Add in optional WardrobeItem files
+		if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
+		{
+			TArray<FString> WardrobeItemFiles;
+			IFileManager::Get().FindFiles(WardrobeItemFiles, *RootPackageFolder, TEXT("WI_*.*"));
+			for (const FString& WardrobeItem : WardrobeItemFiles)
+			{
+				Contents.Files.Add(WriteToArchive(RootPackageFolder / WardrobeItem, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
 			}
 		}
 		AddJsonToArchive(Asset, ArchiveSubFolder / TEXT("Manifest.json"), ArchiveWriter);

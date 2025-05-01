@@ -106,7 +106,7 @@ public:
 	{
 		if (CurrentItem.IsValid() && CurrentItem->Target.IsValid())
 		{
-			if (Cast<UGroomAsset>(CurrentItem->Target.Get()))
+			if (Cast<UGroomBindingAsset>(CurrentItem->Target.Get()))
 			{
 				return LOCTEXT("GroomAssetType", "Groom");
 			}
@@ -117,6 +117,16 @@ public:
 			if (Cast<UBlueprint>(CurrentItem->Target.Get()))
 			{
 				return LOCTEXT("MetaHumanAssetType", "MetaHuman");
+			}
+			// Use a string to avoid bringing in a plugin dependency just to check a class type
+			if (CurrentItem->Target.Get()->GetClass()->GetClassPathName() == FTopLevelAssetPath(FName("/Script/MetaHumanCharacter"), FName("MetaHumanCharacter")))
+			{
+				return LOCTEXT("MetaHumanAssetType", "MetaHuman");
+			}
+			// Use a string to avoid bringing in a plugin dependency just to check a class type
+			if (CurrentItem->Target.Get()->GetClass()->GetClassPathName() == FTopLevelAssetPath(FName("/Script/ChaosOutfitAssetEngine"), FName("ChaosOutfitAsset")))
+			{
+				return LOCTEXT("ClothingAssetType", "Clothing");
 			}
 		}
 		return LOCTEXT("UnknownAssetType", "Unknown");
@@ -201,7 +211,7 @@ public:
 
 	const FSlateBrush* GetIconForReport() const
 	{
-		if (RowData.IsValid() && RowData->Target.IsValid())
+		if (RowData.IsValid() && RowData->Report.IsValid())
 		{
 			if (RowData->Report->GetReportResult() == EMetaHumanOperationResult::Failure)
 			{
@@ -326,7 +336,6 @@ void SImportSummary::ChangeSelection(TSharedPtr<FImportResult> Item)
 {
 	ItemView->SetImportResult(Item);
 }
-
 }
 
 #undef LOCTEXT_NAMESPACE

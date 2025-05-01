@@ -43,7 +43,7 @@ bool UMetaHumanPackageFactory::FactoryCanImport(const FString& Filename)
 using namespace UE::MetaHuman;
 UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, bool& OutCanceled)
 {
-	if(!IsValid(InOuter))
+	if (!IsValid(InOuter))
 	{
 		UE_LOGFMT(LogMetaHumanSDK, Error, "The import destination provided is not valid");
 		return nullptr;
@@ -60,6 +60,8 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	}
 
 	TSharedPtr<FZipArchiveReader> ZipReader = MakeShared<FZipArchiveReader>(ArchiveFile);
+	TSet<FString> UnProcessedFiles(ZipReader->GetFileNames());
+
 	TArray<uint8> FileContents;
 	FMetaHumanMultiArchiveDescription ArchiveContents;
 
@@ -67,23 +69,44 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	{
 		FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
 		FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &ArchiveContents);
+		UnProcessedFiles.Remove(TEXT("ArchiveContents.json"));
+		// The extra top-level Manifest.json included for Fab
+		UnProcessedFiles.Remove(TEXT("Manifest.json"));
 	}
 	else
 	{
 		ArchiveContents.ContainedArchives.Add(TEXT(""));
 	}
 
+	FFormatNamedArguments Args;
 	UObject* MainObject = nullptr;
 	TArray<TSharedPtr<FImportResult>> ImportResults;
-	for( const FString& FileRoot: ArchiveContents.ContainedArchives)
+	for (const FString& FileRoot : ArchiveContents.ContainedArchives)
 	{
+		UObject* CurrentObject = nullptr;
 		FMetaHumanAssetDescription SourceDescription;
-		if(ZipReader->TryReadFile(FileRoot / TEXT("Manifest.json"), FileContents))
-		{
-			FString ReadData(FileContents.Num(), reinterpret_cast<ANSICHAR*>(FileContents.GetData()));
-			FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription);
-		}
 		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
+		ON_SCOPE_EXIT
+		{
+			ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(CurrentObject))});
+		};
+
+		TArray<uint8> ManifestFileContents;
+		Args.Add(TEXT("ManifestPath"), FText::FromString(FileRoot / TEXT("Manifest.json")));
+		if (!ZipReader->TryReadFile(FileRoot / TEXT("Manifest.json"), ManifestFileContents))
+		{
+			Report->AddError({FText::Format(LOCTEXT("MissingManifest", "The package does not contain a valid manifest at {ManifestPath}"), Args)});
+			continue;
+		}
+
+		UnProcessedFiles.Remove(FileRoot / TEXT("Manifest.json"));
+		FString ReadData(ManifestFileContents.Num(), reinterpret_cast<ANSICHAR*>(ManifestFileContents.GetData()));
+		if (!FJsonObjectConverter::JsonObjectStringToUStruct(ReadData, &SourceDescription))
+		{
+			Report->AddError({FText::Format(LOCTEXT("InvalidManifest", "The manifest at {ManifestPath} can not be parsed"), Args)});
+			continue;
+		}
+
 		if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly)
 		{
 			check(FileRoot.IsEmpty()); // Multi asset MH Archives not supported
@@ -105,7 +128,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 
 			if (TOptional<UObject*> Result = FMetaHumanImport::Get()->ImportMetaHuman(ImportParams))
 			{
-				MainObject = Result.GetValue();
+				CurrentObject = Result.GetValue();
 			}
 		}
 		else
@@ -120,18 +143,56 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 
 			if (TOptional<UObject*> Result = FMetaHumanImport::Get()->ImportAssetGroup(ImportParams))
 			{
-				MainObject = Result.GetValue();
+				CurrentObject = Result.GetValue();
 			}
 		}
-		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(MainObject))});
+
+		TArray<uint8> FileListFileContents;
+		Args.Add(TEXT("FileListPath"), FText::FromString(FileRoot / TEXT("FileList.json")));
+		if (!ZipReader->TryReadFile(FileRoot / TEXT("FileList.json"), FileListFileContents))
+		{
+			Report->AddError({FText::Format(LOCTEXT("MissingFileList", "The package does not contain a valid FileList at {FileListPath}"), Args)});
+			continue;
+		}
+		UnProcessedFiles.Remove(FileRoot / TEXT("FileList.json"));
+
+		FMetaHumanArchiveContents FilesList;
+		FString FileListReadData(FileListFileContents.Num(), reinterpret_cast<ANSICHAR*>(FileListFileContents.GetData()));
+		if (!FJsonObjectConverter::JsonObjectStringToUStruct(FileListReadData, &FilesList))
+		{
+			Report->AddError({FText::Format(LOCTEXT("InvalidFileList", "The FileList at {FileListPath} can not be parsed"), Args)});
+			continue;
+		}
+
+		// Account for all files in the FileList for this package
+		for (const FMetaHumanArchiveEntry& Entry : FilesList.Files)
+		{
+			UnProcessedFiles.Remove(FileRoot / Entry.Path);
+		}
+
+		if (!MainObject)
+		{
+			MainObject = CurrentObject;
+		}
 	}
 
 	if (ArchiveContents.ContainedArchives.IsEmpty())
 	{
 		// We didn't find anything to import
 		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
-		Report->AddError({LOCTEXT("MissingItems","The package does not contain any importable items.")});
-		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(MainObject))});
+		Report->AddError({LOCTEXT("MissingItems", "The package does not contain any importable items.")});
+		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
+	}
+
+	if (!UnProcessedFiles.IsEmpty())
+	{
+		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
+		for (const FString& FileName : UnProcessedFiles)
+		{
+			Args.Add(TEXT("FileName"), FText::FromString(FileName));
+			Report->AddError({FText::Format(LOCTEXT("UnprocessedItem", "The package contains the file {FileName} which was not used during the import process."), Args)});
+		}
+		ImportResults.Add({MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(nullptr))});
 	}
 
 	IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));

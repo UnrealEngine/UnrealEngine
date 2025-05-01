@@ -198,6 +198,36 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 		}
 	}
 	while (ToProcess.Dequeue(ThisPackage));
+
+	// Check all files in the folder are included in the package
+	FString RootFilepath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RootPath));
+	TArray<FString> PackageFiles;
+	IFileManager::Get().FindFilesRecursive(PackageFiles, *RootFilepath, TEXT("*.*"), true, false);
+	for (const FString& File : PackageFiles)
+	{
+		// Extra bundles files
+		if (FPaths::GetPath(File) == RootFilepath && FPaths::GetBaseFilename(File).StartsWith(TEXT("WI_")))
+		{
+			// Wardrobe Items
+			continue;
+		}
+		if (FPaths::GetBaseFilename(FPaths::GetPath(File)) == TEXT("SourceAssets") && FPaths::GetExtension(File) == TEXT("dna"))
+		{
+			// Embedded DNA files
+			continue;
+		}
+		if (FPaths::GetPath(FPaths::GetPath(File)) == RootFilepath && FPaths::GetCleanFilename(File) == TEXT("VersionInfo.txt"))
+		{
+			// Embedded Version data
+			continue;
+		}
+		FName PackageName(FPackageName::FilenameToLongPackageName(File));
+		if (!Seen.Contains(PackageName))
+		{
+			Args.Add(TEXT("AdditionalFileName"), FText::FromString(File));
+			Report->AddWarning({FText::Format(LOCTEXT("FileNotIncludedInPackage", "The File {AdditionalFileName} is in the packaging folder but is not referenced by the main asset {AssetName} and so will not be included in the package."), Args), ToVerify});
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
