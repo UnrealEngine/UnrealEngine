@@ -689,7 +689,7 @@ static HRESULT GetVideoStreamEncoderAttributes(IMFAttributes** OutEncoderAttribu
 			}
 			if (SUCCEEDED(Result))
 			{
-				Result = (*OutEncoderAttributes)->SetUINT64(CODECAPI_AVEncCommonQuality, 0);
+				Result = (*OutEncoderAttributes)->SetUINT32(CODECAPI_AVEncCommonQuality, 0);
 			}
 		}
 		else if (InOptions.EncodingRateControl == EMoviePipelineMP4EncodeRateControlMode::ConstantQP)

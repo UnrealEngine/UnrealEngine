@@ -588,12 +588,13 @@ void UMovieGraphPipeline::TickProducingFrames()
 	//
 	//ProcessOutstandingFutures();
 	//
-	//if (bShutdownRequested)
-	//{
-	//	UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph TickProductingFrames: Async Shutdown Requested, abandoning remaining work and moving to Finalize."));
-	//	TransitionToState(EMovieRenderPipelineState::Finalize);
-	//	return;
-	//}
+	
+	if (bShutdownRequested)
+	{
+		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph TickProducingFrames: Async Shutdown Requested, abandoning remaining work and moving to Finalize."));
+		TransitionToState(EMovieRenderPipelineState::Finalize);
+		return;
+	}
 
 	// When start up we want to override the engine's Custom Timestep with our own.
 	// This gives us the ability to completely control the engine tick/delta time before the frame

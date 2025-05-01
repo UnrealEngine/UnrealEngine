@@ -96,7 +96,7 @@ bool UMovieGraphMP4EncoderNode::Initialize_EncodeThread(MovieRenderGraph::IVideo
 	const FMP4CodecWriter* CodecWriter = static_cast<FMP4CodecWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Movie Pipeline MP4 writer."));
+		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Movie Pipeline MP4 writer. This can sometimes be caused by trying to encode to a resolution higher than 4K (4096), which is unsupported."));
 		return false;
 	}
 	

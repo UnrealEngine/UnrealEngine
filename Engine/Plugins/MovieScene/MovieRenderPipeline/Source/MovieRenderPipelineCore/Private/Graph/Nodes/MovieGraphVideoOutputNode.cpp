@@ -82,8 +82,9 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 			continue;
 		}
 
+		// GetOrCreateOutputWriter() can set bHasError, so even if a writer was created, don't continue if there was an error initializing it
 		const FMovieGraphCodecWriterWithPromise* OutputWriter = GetOrCreateOutputWriter(InPipeline, InRawFrameData, RenderPassData, CompositedPasses);
-		if (!OutputWriter)
+		if (!OutputWriter || bHasError)
 		{
 			continue;
 		}
@@ -210,7 +211,12 @@ void UMovieGraphVideoOutputNode::OnAllFramesFinalizedImpl(UMovieGraphPipeline* I
 
 		Finalize_EncodeThread(RawWriter);
 
-		Writer.Promise.SetValue(!bHasError);
+		// Note: If there was an error, the promise should already be set to false, so we only set it to true here if there's no error. This isn't
+		// ideal and it would be nice to have another way of tracking this, but double-setting the promise will trigger a check().
+		if (!bHasError)
+		{
+			Writer.Promise.SetValue(!bHasError);
+		}
 	}
 
 	// AllWriters is static and shared across *all* video output node types. Only delete writers of the current node's type.
