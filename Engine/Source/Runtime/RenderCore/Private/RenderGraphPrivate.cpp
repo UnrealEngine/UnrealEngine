@@ -226,11 +226,6 @@ FAutoConsoleVariableSink CVarRDGAsyncComputeSink(FConsoleCommandDelegate::Create
 	{
 		GRDGAsyncCompute = 0;
 	}
-
-	if (!IsAsyncComputeSupported(GMaxRHIShaderPlatform))
-	{
-		GRDGAsyncCompute = 0;
-	}
 }));
 
 int32 GRDGCullPasses = 1;

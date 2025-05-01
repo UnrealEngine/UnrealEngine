@@ -2123,7 +2123,7 @@ void FRDGBuilder::Execute()
 					RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 				}
 
-				if (GRDGDebugFlushGPU && !GRDGAsyncCompute)
+				if (GRDGDebugFlushGPU && !bSupportsAsyncCompute)
 				{
 					RHICmdList.SubmitCommandsAndFlushGPU();
 					RHICmdList.BlockUntilGPUIdle();
