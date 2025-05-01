@@ -37,7 +37,7 @@ struct FLandscapeBrushParameters
 };
 
 
-UCLASS(Abstract, NotBlueprintable, MinimalAPI)
+UCLASS(Abstract, NotPlaceable, NotBlueprintable, MinimalAPI)
 class ALandscapeBlueprintBrushBase : public AActor
 #if CPP && WITH_EDITOR // UHT doesn't support inheriting from namespaced class
 	, public ILandscapeEditLayerRenderer
@@ -145,6 +145,7 @@ public:
 	LANDSCAPE_API virtual bool AffectsWeightmap() const;
 	LANDSCAPE_API virtual bool AffectsWeightmapLayer(const FName& InLayerName) const;
 	LANDSCAPE_API virtual bool AffectsVisibilityLayer() const;
+	LANDSCAPE_API virtual bool SupportsBlueprintBrushTool() const { return true; }
 
 	bool IsVisible() const { return bIsVisible; }
 	LANDSCAPE_API bool IsLayerUpdatePending() const;

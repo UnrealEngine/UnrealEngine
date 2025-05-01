@@ -13492,6 +13492,8 @@ void ALandscape::AddBrushToLayer(int32 InLayerIndex, ALandscapeBlueprintBrushBas
 	if (FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex))
 	{
 		Modify();
+		// ensure the brush has the correct parent on creation
+		InBrush->SetOwner(this);
 		Layer->Brushes.Add(FLandscapeLayerBrush(InBrush));
 		InBrush->SetOwningLandscape(this);
 		RequestLayersContentUpdateForceAll();

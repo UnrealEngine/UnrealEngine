@@ -453,14 +453,6 @@ FSlateColor FLandscapeEditorCustomNodeBuilder_Layers::GetLayerTextColor(int32 In
 	return IsLayerSelected(InLayerIndex) ? FStyleColors::ForegroundHover : FSlateColor::UseForeground();
 }
 
-void FLandscapeEditorCustomNodeBuilder_Layers::FillAddBrushMenu(FMenuBuilder& MenuBuilder, TArray<ALandscapeBlueprintBrushBase*> Brushes)
-{
-	for (ALandscapeBlueprintBrushBase* Brush : Brushes)
-	{
-		FUIAction AddAction = FUIAction(FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::AddBrushToCurrentLayer, Brush));
-		MenuBuilder.AddMenuEntry(FText::FromString(Brush->GetActorLabel()), FText(), FSlateIcon(), AddAction);
-	}
-}
 
 void FLandscapeEditorCustomNodeBuilder_Layers::FillClearTargetLayerMenu(FMenuBuilder& MenuBuilder, int32 InLayerIndex, TArray<ULandscapeLayerInfoObject*> InUsedLayerInfos)
 {
@@ -523,12 +515,6 @@ void FLandscapeEditorCustomNodeBuilder_Layers::FillClearLayerMenu(FMenuBuilder& 
 			}
 		}
 	}
-}
-
-void FLandscapeEditorCustomNodeBuilder_Layers::AddBrushToCurrentLayer(ALandscapeBlueprintBrushBase* Brush)
-{
-	const FScopedTransaction Transaction(LOCTEXT("LandscapeBrushAddToCurrentLayerTransaction", "Add brush to current layer"));
-	GetEditorMode()->AddBrushToCurrentLayer(Brush);
 }
 
 TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenuOpening(int32 InLayerIndex)
@@ -626,23 +612,6 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 			MenuBuilder.AddMenuEntry(LOCTEXT("ShowAllLayers", "Show All Layers"), LOCTEXT("ShowAllLayersTooltip", "Show All Layers"), FSlateIcon(), ShowAllLayersAction);
 		}
 		MenuBuilder.EndSection();
-
-		const TArray<ALandscapeBlueprintBrushBase*>& Brushes = LandscapeEdMode->GetBrushList();
-		TArray<ALandscapeBlueprintBrushBase*> FilteredBrushes = Brushes.FilterByPredicate([](ALandscapeBlueprintBrushBase* Brush) { return Brush->GetOwningLandscape() == nullptr; });
-		if (FilteredBrushes.Num())
-		{
-			MenuBuilder.BeginSection("LandscapeEditorBrushActions", LOCTEXT("LandscapeEditorBrushActions.Heading", "Brushes"));
-			{
-				MenuBuilder.AddSubMenu(
-					LOCTEXT("LandscaeEditorBrushAddSubMenu", "Add"),
-					LOCTEXT("LandscaeEditorBrushAddSubMenuToolTip", "Add brush to current layer"),
-					FNewMenuDelegate::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::FillAddBrushMenu, FilteredBrushes),
-					false,
-					FSlateIcon()
-				);
-			}
-			MenuBuilder.EndSection();
-		}
 
 		return MenuBuilder.MakeWidget();
 	}

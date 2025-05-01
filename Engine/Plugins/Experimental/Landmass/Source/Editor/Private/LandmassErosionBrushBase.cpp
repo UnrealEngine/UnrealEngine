@@ -20,13 +20,14 @@ ALandmassErosionBrushBase::ALandmassErosionBrushBase()
 		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 		OnActorSelectionChangedHandle = LevelEditor.OnActorSelectionChanged().AddUObject(this, &ALandmassErosionBrushBase::HandleActorSelectionChanged);
 	}
+
+	SetCanAffectHeightmap(true);
 }
 
 void ALandmassErosionBrushBase::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	FindAndAssignLandscape();
-
 }
 
 void ALandmassErosionBrushBase::SetTargetLandscape(ALandscape* InTargetLandscape)
@@ -60,25 +61,6 @@ void ALandmassErosionBrushBase::SetTargetLandscape(ALandscape* InTargetLandscape
 		{
 			UE_LOG(LandmassErosionBrush, Warning, TEXT("Landscape target for Landmass Erosion Brush did not have edit layers enabled. Unable to attach manager."));
 			SetOwningLandscape(nullptr);
-		}
-		else
-		{
-			static const FName PatchLayerName = FName("Landmass Erosion");
-
-			ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
-			int32 PatchLayerIndex = LandscapeModule.GetLandscapeEditorServices()->GetOrCreateEditLayer(PatchLayerName, InTargetLandscape);
-
-			// Among other things, this will call SetOwningLandscape on us.
-			InTargetLandscape->AddBrushToLayer(PatchLayerIndex, this);
-
-			// It's not clear whether this is really necessary, but we do it for consistency because Landscape does this in its
-			// PostLoad for all its brushes (through FLandscapeLayerBrush::SetOwner). One would think that it would be done 
-			// in AddBrushToLayer if it were at all important, but it currently isn't...
-			if (this->GetTypedOuter<ULevel>() != InTargetLandscape->GetTypedOuter<ULevel>())
-			{
-				// Change owner to be that level
-				this->Rename(nullptr, InTargetLandscape->GetTypedOuter<ULevel>());
-			}
 		}
 	}
 #endif

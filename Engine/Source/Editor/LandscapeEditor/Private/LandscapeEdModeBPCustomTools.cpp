@@ -81,9 +81,8 @@ public:
 			return false;
 		}
 
-		// Only allow placing brushes if our landscape can be edited and the current edit layer supports BP brushes
 		const ULandscapeEditLayerBase* EditLayer = EdMode->GetCurrentEditLayerConst();
-
+		// Brushes can only be placed if the BP Brush can affect the landscape and the current edit layer supports BP brushes
 		if ((EditLayer && EditLayer->SupportsBlueprintBrushes()) && (DefaultObject->CanAffectHeightmap() || DefaultObject->CanAffectWeightmap() || DefaultObject->CanAffectVisibilityLayer()))
 		{
 			ULandscapeInfo* Info = EdMode->CurrentToolTarget.LandscapeInfo.Get();
@@ -99,6 +98,12 @@ public:
 			SpawnInfo.bNoFail = true;
 			SpawnInfo.OverrideLevel = Info->LandscapeActor.Get()->GetLevel(); // always spawn in the same level as the one containing the ALandscape
 			SpawnInfo.Name = BrushActorName;
+
+			// If brush overrides default behavior do not create one from the BP brush tool 
+			if (!DefaultObject->SupportsBlueprintBrushTool())
+			{
+				return false;
+			}
 
 			FScopedTransaction Transaction(LOCTEXT("LandscapeEdModeBlueprintToolSpawn", "Create landscape brush"));
 

@@ -222,14 +222,7 @@ void FWaterEditorModule::OnLevelActorAddedToWorld(AActor* Actor)
 					{
 						UActorFactory* WaterBrushActorFactory = GEditor->FindActorFactoryForActorClass(WaterBrushClassPtr);
 
-						// Attempt to find an existing water layer, else create one before spawning the water brush
-						const FName WaterLayerName = FName("Water");
-						int32 ExistingWaterLayerIndex = FoundLandscape->GetLayerIndex(WaterLayerName);
-						if (ExistingWaterLayerIndex == INDEX_NONE)
-						{
-							ExistingWaterLayerIndex = FoundLandscape->CreateLayer(WaterLayerName);
-						}
-
+						// The manager is added from the BP brush tool only and is being spawned on a valid edit layer
 						FString BrushActorString = FString::Format(TEXT("{0}_{1}"), { FoundLandscape->GetActorLabel(), WaterBrushClassPtr->GetName() });
 						FName BrushActorName = MakeUniqueObjectName(FoundLandscape->GetOuter(), WaterBrushClassPtr, FName(BrushActorString));
 						FActorSpawnParameters SpawnParams;
@@ -249,12 +242,6 @@ void FWaterEditorModule::OnLevelActorAddedToWorld(AActor* Actor)
 							bHasWaterManager = true;
 							NewBrush->SetActorLabel(BrushActorString);
 							NewBrush->SetTargetLandscape(FoundLandscape);
-							const int32 CurrentBrushLayer = FoundLandscape->GetBrushLayer(NewBrush);
-							if (CurrentBrushLayer != ExistingWaterLayerIndex)
-							{
-								FoundLandscape->RemoveBrush(NewBrush);
-								FoundLandscape->AddBrushToLayer(ExistingWaterLayerIndex, NewBrush);
-							}
 						}
 					}
 				}
