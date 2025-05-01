@@ -1111,7 +1111,14 @@ namespace UnrealBuildTool
 				OutputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ObjectFileExtension)));
 				CompileResult.ObjectFiles.Add(OutputFile);
 			}
-	
+
+			// Add profdata as a prerequisite for pgo optimize
+			if (CompileEnvironment.bPGOOptimize && CompileEnvironment.PGODirectory != null && CompileEnvironment.PGOFilenamePrefix != null)
+			{
+				DirectoryReference PGODir = new DirectoryReference(CompileEnvironment.PGODirectory);
+				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(PGODir, CompileEnvironment.PGOFilenamePrefix)));
+			}
+
 			// FPassPlugin
 			foreach (string FPassPlugin in CompileEnvironment.FPassPlugins)
 			{
@@ -1120,7 +1127,7 @@ namespace UnrealBuildTool
     			{
     				Arguments.Add($"-fpass-plugin=\"{NormalizeCommandLinePath(FPassPluginFile, CompileEnvironment.RootPaths)}\"");
     				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(FPassPluginFile));
-    			}			
+    			}
 			}
 
 			// Add the output file to the produced item list.

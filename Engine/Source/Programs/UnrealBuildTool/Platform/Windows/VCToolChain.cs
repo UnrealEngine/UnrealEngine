@@ -365,12 +365,12 @@ namespace UnrealBuildTool
 			Arguments.Add($"/clang:-MD /clang:-MF\"{SourceDependsFileString}\"");
 		}
 
-		protected static string GetClangProfDataFilename(CppCompileEnvironment CompileEnvironment)
+		protected static FileReference GetClangProfDataFilename(CppCompileEnvironment CompileEnvironment)
 		{
 			string ProfDataFilename = Path.Combine(CompileEnvironment.PGODirectory!, CompileEnvironment.PGOFilenamePrefix!);
 			if (File.Exists(ProfDataFilename)) 
 			{
-				return ProfDataFilename;
+				return new FileReference(ProfDataFilename);
 			}
 			// If an exact match doesn't exist, fall back to an alternative. This is supported for building Test with Shipping PGO data for example
 			string[] ProfDataFiles = Directory.GetFiles(CompileEnvironment.PGODirectory!, "*.profdata");
@@ -382,7 +382,7 @@ namespace UnrealBuildTool
 			{
 				throw new BuildException($"No .profdata files found in \"{CompileEnvironment.PGODirectory}\".");
 			}
-			return ProfDataFiles.First();
+			return new FileReference(ProfDataFiles.First());
 		}	
 
 		protected virtual void AppendCLArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
@@ -956,7 +956,7 @@ namespace UnrealBuildTool
 				else if (CompileEnvironment.bPGOOptimize)
 				{
 					// Use a merged profdata file.
-					string ProfDataFilename = GetClangProfDataFilename(CompileEnvironment);
+					FileReference ProfDataFilename = GetClangProfDataFilename(CompileEnvironment);
 					Log.TraceInformationOnce($"Using PGO profile data \"{ProfDataFilename}\"");
 					if (Target.WindowsPlatform.bSampleBasedPGO)
 					{
@@ -1875,6 +1875,11 @@ namespace UnrealBuildTool
 				{
 					BaseCompileAction.AdditionalPrerequisiteItems.Add(FileItem.GetItemByFileReference(new FileReference(CompileEnvironment.PrecompiledHeaderFile.FullName + "ast")));
 				}
+			}
+
+			if (EnvVars.Compiler.IsClang() && CompileEnvironment.bPGOOptimize)
+			{
+				BaseCompileAction.AdditionalPrerequisiteItems.Add(FileItem.GetItemByFileReference(GetClangProfDataFilename(CompileEnvironment)));
 			}
 
 			// Generate the timing info
@@ -3149,6 +3154,14 @@ namespace UnrealBuildTool
 
 			// Allow the toolchain to adjust/process the link arguments
 			ModifyFinalLinkArguments(LinkEnvironment, Arguments, bBuildImportLibraryOnly);
+
+			// Add training data as a prerequisite for pgo optimize
+			if (EnvVars.Compiler.IsMSVC() && LinkEnvironment.bPGOOptimize && LinkEnvironment.PGOFilenamePrefix != null && LinkEnvironment.OutputFilePath.FullName.EndsWith(".exe"))
+			{
+				// training data files are copied to the output directory in ModifyFinalLinkArguments() -> PreparePGOFilesMsvc()
+				PrerequisiteItems.AddRange(DirectoryReference.EnumerateFiles(LinkEnvironment.OutputDirectory!, $"{LinkEnvironment.PGOFilenamePrefix}*.pgd").Select(FileItem.GetItemByFileReference));
+				PrerequisiteItems.AddRange(DirectoryReference.EnumerateFiles(LinkEnvironment.OutputDirectory!, $"{LinkEnvironment.PGOFilenamePrefix}*.pgc").Select(FileItem.GetItemByFileReference));
+			}
 
 			if (IsDynamicDebuggingEnabled)
 			{
