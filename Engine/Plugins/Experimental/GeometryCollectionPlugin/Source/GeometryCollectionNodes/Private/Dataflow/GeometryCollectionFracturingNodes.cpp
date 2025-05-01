@@ -53,6 +53,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRadialScatterPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRadialScatterPointsDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGridScatterPointsDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FClusterScatterPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVoronoiFractureDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVoronoiFractureDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPlaneCutterDataflowNode);
@@ -68,6 +69,79 @@ namespace UE::Dataflow
 
 //		Commented out until we decide how to make generic data setter nodes
 //		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetFloatAttributeDataflowNode);
+	}
+}
+
+FClusterScatterPointsDataflowNode::FClusterScatterPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&BoundingBox);
+
+	RegisterInputConnection(&NumberClustersMin).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NumberClustersMax).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&PointsPerClusterMin).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&PointsPerClusterMax).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ClusterRadiusFractionMin).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ClusterRadiusFractionMax).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ClusterRadiusOffset).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RandomSeed).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&Points);
+}
+
+void FClusterScatterPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Points))
+	{
+		const FBox& Bounds = GetValue<FBox>(Context, &BoundingBox);
+		if (Bounds.GetVolume() > 0.f)
+		{
+			FRandomStream RandStream(GetValue(Context, &RandomSeed));
+
+			const int32 InNumberClustersMin = FMath::Max(1, GetValue(Context, &NumberClustersMin));
+			const int32 InNumberClustersMax = FMath::Max(InNumberClustersMin, GetValue(Context, &NumberClustersMax));
+			const int32 ClusterCount = RandStream.RandRange(InNumberClustersMin, InNumberClustersMax);
+			const FVector Extent(Bounds.Max - Bounds.Min);
+
+			TArray<FVector> ClusterCenters;
+			ClusterCenters.Reserve(ClusterCount);
+			for (int32 ClusterIdx = 0; ClusterIdx < ClusterCount; ++ClusterIdx)
+			{
+				ClusterCenters.Emplace(Bounds.Min + FVector(RandStream.FRand(), RandStream.FRand(), RandStream.FRand()) * Extent);
+			}
+
+
+
+			const int32 InPointsPerClusterMin = FMath::Max(0, GetValue(Context, &PointsPerClusterMin));
+			const int32 InPointsPerClusterMax = FMath::Max(InPointsPerClusterMin, GetValue(Context, &PointsPerClusterMax));
+			const double InClusterRadiusOffset = (double)GetValue(Context, &ClusterRadiusOffset);
+			const double InClusterRadiusFractionMin = FMath::Max(0, (double)GetValue(Context, &ClusterRadiusFractionMin));
+			const double InClusterRadiusFractionMax = FMath::Max(InClusterRadiusFractionMin, (double)GetValue(Context, &ClusterRadiusFractionMax));
+			const double BoundsSize = Bounds.GetExtent().GetAbsMax();
+
+			TArray<FVector> NewPoints;
+			NewPoints.Reserve(ClusterCount * FMath::CeilToInt32(double(InPointsPerClusterMin + InPointsPerClusterMax) * .5));
+			for (int32 CenterIdx = 0; CenterIdx < ClusterCenters.Num(); ++CenterIdx)
+			{
+				const int32 SubPointCount = RandStream.RandRange(InPointsPerClusterMin, InPointsPerClusterMax);
+
+				for (int32 SubPointIdx = 0; SubPointIdx < SubPointCount; ++SubPointIdx)
+				{
+					FVector V(RandStream.VRand());
+					V.Normalize();
+					V *= InClusterRadiusOffset + (RandStream.FRandRange(InClusterRadiusFractionMin, InClusterRadiusFractionMax) * BoundsSize);
+					V += ClusterCenters[CenterIdx];
+					NewPoints.Emplace(V);
+				}
+			}
+
+			SetValue(Context, MoveTemp(NewPoints), &Points);
+		}
+		else
+		{
+			// ERROR: Invalid BoundingBox input
+			SetValue(Context, TArray<FVector>(), &Points);
+		}
 	}
 }
 

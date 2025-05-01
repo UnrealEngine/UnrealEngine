@@ -99,6 +99,67 @@ public:
 
 };
 
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FClusterScatterPointsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FClusterScatterPointsDataflowNode, "ClusterScatterPoints", "Generators|Point", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
+
+private:
+
+	/** Minimum number of clusters of points to create. The amount of clusters created will be chosen at random between Min and Max */
+	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Min Num Clusters", UIMax = "200", ClampMin = "1", DataflowInput))
+	int32 NumberClustersMin = 8;
+
+	/** Maximum number of clusters of points to create. The amount of clusters created will be chosen at random between Min and Max */
+	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Max Num Clusters", UIMax = "200", ClampMin = "1", DataflowInput))
+	int32 NumberClustersMax = 8;
+
+	/** Minimum number of points per cluster. The amount of points in each cluster will be chosen at random between Min and Max */
+	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Min Points Per Cluster", UIMax = "200", ClampMin = "0", DataflowInput))
+	int32 PointsPerClusterMin = 2;
+
+	/** Maximum number of points per cluster. The amount of points in each cluster will be chosen at random between Min and Max */
+	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Max Points Per Cluster", UIMax = "200", ClampMin = "0", DataflowInput))
+	int32 PointsPerClusterMax = 30;
+
+	/**
+	 * Minimum cluster radius (as fraction of the overall bounding box size). Cluster Radius Offset will be added to this.
+	 * Each point will be placed at least this far (plus the Cluster Radius Offset) from its cluster center.
+	 */
+	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Min Dist from Center (as Frac of Bounds)", ClampMin = "0.0", UIMax = "1.0", DataflowInput))
+	float ClusterRadiusFractionMin = .1;
+
+	/**
+	 * Maximum cluster radius (as fraction of the overall bounding box size). Cluster Radius Offset will be added to this.
+	 * Each point will be placed at most this far (plus the Cluster Radius Offset) from its cluster center.
+	 */
+	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DisplayName = "Max Dist from Center (as Frac of Bounds)", ClampMin = "0.0", UIMax = "1.0", DataflowInput))
+	float ClusterRadiusFractionMax = .2;
+
+	/** Cluster radius offset (in cm). This offset will be added to the 'Min/Max Dist from Center' distance */
+	UPROPERTY(EditAnywhere, Category = Scatter, meta = (Units = "cm", DataflowInput))
+	float ClusterRadiusOffset = 0;
+
+	/** Seed for random */
+	UPROPERTY(EditAnywhere, Category = Scatter, meta = (DataflowInput, UIMin = "0"));
+	int32 RandomSeed = 0;
+
+	/** BoundingBox to generate points inside of */
+	UPROPERTY(meta = (DataflowInput))
+	FBox BoundingBox = FBox(ForceInit);
+
+	/** Generated points */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FVector> Points;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FClusterScatterPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.5"))
 struct FRadialScatterPointsDataflowNode : public FDataflowNode
 {
