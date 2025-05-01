@@ -106,56 +106,16 @@ namespace LiveLinkOpenTrackIOConversions
 				}
 
 				// Distortion parameters
+				// Note: The model name was already captured in the Live Link Static Data.
+				for (const FLiveLinkOpenTrackIOLens_DistortionCoeff& Distortion : InLensData->Distortion)
 				{
-					// Note: The model name was already captured in the Live Link Static Data.
-					for (const FLiveLinkOpenTrackIOLens_DistortionCoeff& Distortion : InLensData->Distortion)
-					{
-						if (Distortion.Model == UE::OpenTrackIO::BrownConradyUD)
-						{
-							// OpenCV calibration outputs an Undistorted to Distorted equation, and Unreal does the same.
-							// 
-							// OpenTrackIO sends l1, l2, l3, l4, l5, l6, q1, q2.
-							//
-							// Unreal uses 5 OpenCV parameters (see SphericalLensModel.h)
-							// k1, k2, k3, p1, p2
-							//
-							// The conversions are: (see https://www.opentrackio.org/res/OpenCV_to_OpenTrackIO.pdf)
-							// 
-							// k1 = l1 * F^2
-							// k2 = l3 * F^4
-							// k3 = l5 * F^6
-							// 
-							// p1 = q1 * F^2
-							// p2 = q2 * F^2
+					// Copy all parameters, we do not know what they are.
+					OutUnrealLensData.DistortionParameters.Append(Distortion.Radial.GetData(), Distortion.Radial.Num());
+					OutUnrealLensData.DistortionParameters.Append(Distortion.Tangential.GetData(), Distortion.Tangential.Num());
+					OutUnrealLensData.DistortionParameters = Distortion.Custom;
 
-							if (Distortion.Radial.Num() == 6 && Distortion.Tangential.Num() == 2)
-							{
-								const float F_mm2 = F_mm  * F_mm;
-								const float F_mm4 = F_mm2 * F_mm2;
-								const float F_mm6 = F_mm2 * F_mm4;
-
-								OutUnrealLensData.DistortionParameters.SetNumUninitialized(5);
-
-								OutUnrealLensData.DistortionParameters[0] = Distortion.Radial[0] * F_mm2;
-								OutUnrealLensData.DistortionParameters[1] = Distortion.Radial[2] * F_mm4;
-								OutUnrealLensData.DistortionParameters[2] = Distortion.Radial[4] * F_mm6;
-
-								OutUnrealLensData.DistortionParameters[3] = Distortion.Tangential[0] * F_mm2;
-								OutUnrealLensData.DistortionParameters[4] = Distortion.Tangential[1] * F_mm2;
-							}
-						}
-						else
-						{
-							// Copy all parameters, we do not know what they are.
-							OutUnrealLensData.DistortionParameters.Append(Distortion.Radial.GetData(), Distortion.Radial.Num());
-							OutUnrealLensData.DistortionParameters.Append(Distortion.Tangential.GetData(), Distortion.Tangential.Num());
-							OutUnrealLensData.DistortionParameters = Distortion.Custom;
-						}
-
-						// For now we will pick the first available model, allowing custom distortion shaders
-						// to be used beyond spherical.
-						break;
-					}
+					// For now we will pick the first model in the array.
+					break;
 				}
 			}
 		}

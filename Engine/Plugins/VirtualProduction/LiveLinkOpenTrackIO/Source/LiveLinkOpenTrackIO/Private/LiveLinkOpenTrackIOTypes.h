@@ -18,12 +18,6 @@ namespace UE::OpenTrackIO
 {
 	/** Brown-Conrady D-U, the default for nameless distortion model per opentrackio.org */
 	static const FName BrownConradyDU = TEXT("Brown-Conrady D-U");
-
-	/** Brown-Conrady U-D which corresponds to "Spherical" model in Unreal */
-	static const FName BrownConradyUD = TEXT("Brown-Conrady U-D");
-
-	/** 3DE4 Anamorphic Standard Degree 4 */
-	static const FName _3DE4AnamorphicStandardDegree4 = TEXT("3DE4 Anamorphic Standard Degree 4");
 }
 
 

@@ -116,17 +116,17 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 
 	for (const FLiveLinkOpenTrackIOLens_DistortionCoeff& Distortion : Data.Lens.Distortion)
 	{
-		if (Distortion.Model == UE::OpenTrackIO::BrownConradyUD)
+		if (Distortion.Model.IsNone())
 		{
-			NewStaticData.LensModel = FName(TEXT("Spherical Lens Model"));
+			// OpentrackIO's default model is "Brown-Conrady D-U".
+			NewStaticData.LensModel = UE::OpenTrackIO::BrownConradyDU;
 		}
 		else
 		{
 			NewStaticData.LensModel = Distortion.Model;
 		}
 
-		// For now we will pick the first available model, allowing custom distortion shaders
-		// to be used instead of only Spherical.
+		// For now we will pick the first model in the array.
 		break;
 	}
 
