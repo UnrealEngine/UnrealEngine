@@ -89,6 +89,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bPreferPersistentAuth;
 	bool bUseEAS;
 	bool bUseEOSConnect;
+	bool bUseEOSRTC;
 	bool bUseEOSSessions;
 	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon.")
 	bool bMirrorStatsToEOS;
@@ -168,6 +169,10 @@ public:
 	/** Set to true to login to EOS_Connect (required to use Epic Game Services) */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Settings", DisplayName="Login to EOS Connect, and use EOS Game Services")
 	bool bUseEOSConnect = false;
+
+	/** Whether real-time chat is initialized when creating the EOS platform */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category="EOS Settings", DisplayName="Enable Real-Time chat")
+	bool bUseEOSRTC = true;
 
 	/** Set to true to write stats to EOS as well as the default platform */
 	UE_DEPRECATED(5.5, "EOSPlus is deprecated, and related settings will be removed soon.")

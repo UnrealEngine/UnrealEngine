@@ -22,7 +22,7 @@ IEOSPlatformHandlePtr FWindowsEOSHelpers::CreatePlatform(EOS_Platform_Options& P
 	WindowsRtcOptions.XAudio29DllPath = Utf8XAudioPath.Get();
 
 	EOS_Platform_RTCOptions* RTCOptions = const_cast<EOS_Platform_RTCOptions*>(PlatformOptions.RTCOptions);
-	if (ensure(RTCOptions))
+	if (RTCOptions)
 	{
 		RTCOptions->PlatformSpecificOptions = &WindowsRtcOptions;
 	}

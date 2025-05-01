@@ -147,6 +147,7 @@ FEOSSettings::FEOSSettings()
 	, bPreferPersistentAuth(false)
 	, bUseEAS(false)
 	, bUseEOSConnect(false)
+	, bUseEOSRTC(true)
 	, bUseEOSSessions(false)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bMirrorStatsToEOS(false)
@@ -197,6 +198,7 @@ const FEOSSettings& UEOSSettings::ManualGetSettings()
 		GConfig->GetBool(INI_SECTION, TEXT("bPreferPersistentAuth"), GCachedSettings->bPreferPersistentAuth, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEAS"), GCachedSettings->bUseEAS, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSConnect"), GCachedSettings->bUseEOSConnect, GEngineIni);
+		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSRTC"), GCachedSettings->bUseEOSRTC, GEngineIni);
 		GConfig->GetBool(INI_SECTION, TEXT("bUseEOSSessions"), GCachedSettings->bUseEOSSessions, GEngineIni);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GConfig->GetBool(INI_SECTION, TEXT("bMirrorStatsToEOS"), GCachedSettings->bMirrorStatsToEOS, GEngineIni);
@@ -232,6 +234,7 @@ FEOSSettings UEOSSettings::ToNative() const
 	Native.bPreferPersistentAuth = bPreferPersistentAuth;
 	Native.bUseEAS = bUseEAS;
 	Native.bUseEOSConnect = bUseEOSConnect;
+	Native.bUseEOSRTC = bUseEOSRTC;
 	Native.bUseEOSSessions = bUseEOSSessions;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Native.bMirrorStatsToEOS = bMirrorStatsToEOS;

@@ -244,7 +244,7 @@ bool FOnlineSubsystemEOS::PlatformCreate()
 	UE_EOS_CHECK_API_MISMATCH(EOS_PLATFORM_RTCOPTIONS_API_LATEST, 2);
 	RtcOptions.PlatformSpecificOptions = nullptr;
 	RtcOptions.BackgroundMode = EOSSettings.RTCBackgroundMode;
-	PlatformOptions.RTCOptions = &RtcOptions;
+	PlatformOptions.RTCOptions = EOSSettings.bUseEOSRTC ? &RtcOptions : nullptr;
 #endif
 
 	EOSPlatformHandle = EOSHelpersPtr->CreatePlatform(PlatformOptions);
