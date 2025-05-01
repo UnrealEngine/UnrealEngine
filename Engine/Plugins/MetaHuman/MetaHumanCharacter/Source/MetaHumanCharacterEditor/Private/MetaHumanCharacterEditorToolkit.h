@@ -4,8 +4,6 @@
 
 #include "Tools/BaseAssetToolkit.h"
 
-#include "MetaHumanCharacterEditorToolkit.generated.h"
-
 enum class EMetaHumanCharacterEnvironment : uint8;
 enum class EMetaHumanQualityLevel : uint8;
 enum class ERequestTextureResolution : int32;
@@ -14,22 +12,6 @@ namespace UE::MetaHuman
 {
 	enum class ERigType;
 }
-
-/**
- * A temporary object used to allow the user to select a Skeletal Mesh from the project.
- * Will probably be removed soon
- */
-UCLASS(transient)
-class UMetaHumanCharacterLoadMesh : public UObject
-{
-	GENERATED_BODY()
-
-public:
-
-	UPROPERTY(EditAnywhere, Category = "Import")
-	TObjectPtr<class USkeletalMesh> SkeletalMesh;
-
-};
 
 class FMetaHumanCharacterEditorToolkit : public FBaseAssetToolkit
 {
