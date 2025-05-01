@@ -59,7 +59,7 @@ namespace NiagaraStatelessEmitterInstancePrivate
 	{
 		if (Distribution.ParameterOffset != INDEX_NONE)
 		{
-			OutMin = ParameterStore.GetParameterValueFromOffset<float>(Distribution.ParameterOffset);
+			OutMin = ParameterStore.GetParameterValueFromOffset<float>(Distribution.ParameterOffset * sizeof(int32));
 			OutMax = OutMin;
 		}
 		else
