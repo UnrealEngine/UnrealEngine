@@ -202,13 +202,6 @@ struct FShaderCompilerInput
 	// Indicates which additional debug outputs should be written for this compile job.
 	EShaderDebugInfoFlags DebugInfoFlags = EShaderDebugInfoFlags::Default;
 
-	UE_DEPRECATED(5.5, "bCachePreprocessed member no longer used; preprocessed job cache is now the only path for in-memory caching of shader jobs")
-	// True if the cache key for this job should be based on preprocessed source. If so,
-	// preprocessing will be executed in the cook process independent of compilation (and
-	// as such this will only ever be set for jobs whose shader format supports independent
-	// preprocessing)
-	bool bCachePreprocessed = true;
-
 	// Array of symbols that should be maintained when deadstripping. If this is empty, entry
 	// point name alone will be used.
 	TArray<FString> RequiredSymbols;
@@ -251,16 +244,6 @@ struct FShaderCompilerInput
 
 	/** Oodle-specific compression level - used if CompressionFormat is set to NAME_Oodle. */
 	FOodleDataCompression::ECompressionLevel OodleLevel;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Explicitly-defaulted ctors & assignment operators are needed temporarily due to deprecation
-	// of bCachePreprocessed field. Can be removed once the deprecation window for said field ends.
-	FShaderCompilerInput() = default;
-	FShaderCompilerInput(FShaderCompilerInput&&) = default;
-	FShaderCompilerInput(const FShaderCompilerInput&) = default;
-	FShaderCompilerInput& operator=(FShaderCompilerInput&&) = default;
-	FShaderCompilerInput& operator=(const FShaderCompilerInput&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool DumpDebugInfoEnabled() const 
 	{
@@ -305,18 +288,6 @@ struct FShaderCompilerInput
 	{
 		return Environment.CompilerFlags.Contains(CFLAG_GenerateSymbolsInfo) ? DebugGroupName : FString();
 	}
-
-	UE_DEPRECATED(5.5, "GatherSharedInputs no longer processes external includes, as these are not needed by SCW anymore")
-	void GatherSharedInputs(
-		TMap<FString, FString>& ExternalIncludes,
-		TArray<TRefCountPtr<FSharedShaderCompilerEnvironment>>& SharedEnvironments,
-		TArray<const FShaderParametersMetadata*>& ParametersStructures) {}
-
-	UE_DEPRECATED(5.5, "GatherSharedInputsAnsi is no longer needed since external includes are no longer serialized; use GetSharedInputs")
-	void GatherSharedInputsAnsi(
-		TMap<FString, TArray<ANSICHAR>>& ExternalIncludes,
-		TArray<TRefCountPtr<FSharedShaderCompilerEnvironment>>& SharedEnvironments,
-		TArray<const FShaderParametersMetadata*>& ParametersStructures) {}
 
 	void GatherSharedInputs(
 		TArray<TRefCountPtr<FSharedShaderCompilerEnvironment>>& SharedEnvironments,
@@ -498,8 +469,6 @@ struct FShaderCompilerOutput
 
 	FShaderParameterMap ParameterMap;
 	TArray<FShaderCompilerError> Errors;
-	UE_DEPRECATED(5.5, "PragmaDirectives are now only accessible via the FShaderPreprocessOutput struct")
-	TArray<FString> PragmaDirectives;
 	FShaderTarget Target;
 	FShaderCode ShaderCode;
 	FSHAHash OutputHash;
@@ -517,7 +486,7 @@ struct FShaderCompilerOutput
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Explicitly-defaulted copy/move ctors & assignment operators are needed temporarily due to deprecation
-	// of PragmaDirectives and bSerializeModifiedSource fields. These can be removed once the deprecation window for said fields ends.
+	// of bSerializeModifiedSource field. These can be removed once the deprecation window for this field ends.
 	FShaderCompilerOutput(FShaderCompilerOutput&&) = default;
 	FShaderCompilerOutput(const FShaderCompilerOutput&) = default;
 	FShaderCompilerOutput& operator=(FShaderCompilerOutput&&) = default;
@@ -661,8 +630,6 @@ extern RENDERCORE_API int HandleShaderCompileException(Windows::LPEXCEPTION_POIN
 extern RENDERCORE_API const IShaderFormat* FindShaderFormat(FName Format, const TArray<const IShaderFormat*>& ShaderFormats);
 
 // Executes preprocessing for the given job, if the job is marked to be preprocessed independently prior to compilation.
-UE_DEPRECATED(5.5, "ConditionalPreprocessShader is now just PreprocessShader (no longer conditional, always executes in the main process at job submission time)")
-extern RENDERCORE_API bool ConditionalPreprocessShader(FShaderCommonCompileJob* Job);
 extern RENDERCORE_API bool PreprocessShader(FShaderCommonCompileJob* Job);
 extern RENDERCORE_API void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCompileJob& Job, const FString& WorkingDirectory, int32* CompileCount = nullptr);
 extern RENDERCORE_API void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, const FString& WorkingDirectory, int32* CompileCount = nullptr);

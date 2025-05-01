@@ -414,13 +414,6 @@ void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
 	}
 }
 
-void FShaderMapResourceCode::Serialize(FArchive& Ar, bool bLoadingCooked)
-{
-	FShaderSerializeContext Ctx(Ar);
-	Ctx.bLoadingCooked = bLoadingCooked;
-	Serialize(Ctx);
-}
-
 void FShaderMapResourceCode::Serialize(FShaderSerializeContext& Ctx)
 {
 	FArchive& Ar = Ctx.GetMainArchive();

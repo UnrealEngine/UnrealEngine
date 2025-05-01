@@ -1636,11 +1636,6 @@ static FString OfflineCompiler_ExtractErrors(const FString& CompilerOutput)
 	return ReturnedErrors;
 }
 
-void CompileOfflineMali(const FShaderCompilerInput& Input, FShaderCompilerOutput& ShaderOutput, const ANSICHAR* ShaderSource, const int32 SourceSize, bool bVulkanSpirV, const ANSICHAR* VulkanSpirVEntryPoint)
-{
-	return CompileShaderOffline(Input, ShaderOutput, ShaderSource, SourceSize, bVulkanSpirV, VulkanSpirVEntryPoint);
-}
-
 /**
 * OfflineShaderCompiler's compilation command line options.
 * Each OfflineShaderCompiler should specify its own FOfflineShaderCompilerOptions. If one option is not supported by this OfflineShaderCompiler, leave it empty.

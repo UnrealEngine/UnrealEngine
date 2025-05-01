@@ -1526,12 +1526,7 @@ extern ENGINE_API void CompileGlobalShaderMap(EShaderPlatform Platform, bool bRe
 extern ENGINE_API void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, bool bRefreshShaderMap);
 extern ENGINE_API void ShutdownGlobalShaderMap();
 
-UE_DEPRECATED(5.5, "Use GetGlobalShaderMapDDCGuid")
-extern ENGINE_API const FString& GetGlobalShaderMapDDCKey();
 extern ENGINE_API const FGuid& GetGlobalShaderMapDDCGuid();
-
-UE_DEPRECATED(5.5, "Use GetMaterialShaderMapDDCGuid")
-extern ENGINE_API const FString& GetMaterialShaderMapDDCKey();
 extern ENGINE_API const FGuid& GetMaterialShaderMapDDCGuid();
 
 extern ENGINE_API bool ShouldDumpShaderDDCKeys();

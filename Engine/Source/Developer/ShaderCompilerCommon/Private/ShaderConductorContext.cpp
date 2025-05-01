@@ -635,12 +635,6 @@ namespace CrossCompiler
 		return true;
 	}
 
-
-	bool FShaderConductorContext::LoadSource(const FString& ShaderSource, const FString& Filename, const FString& EntryPoint, EShaderFrequency ShaderStage, const FShaderCompilerDefinitions* Definitions, const TArray<FString>* ExtraDxcArgs)
-	{
-		return LoadSource(FStringView(ShaderSource), Filename, EntryPoint, ShaderStage, Definitions, ExtraDxcArgs);
-	}
-
 	bool FShaderConductorContext::LoadSource(const ANSICHAR* ShaderSource, const ANSICHAR* Filename, const ANSICHAR* EntryPoint, EShaderFrequency ShaderStage, const FShaderCompilerDefinitions* Definitions, const TArray<FString>* ExtraDxcArgs)
 	{
 		Intermediates->ShaderSource = ShaderSource;
@@ -662,11 +656,6 @@ namespace CrossCompiler
 		Intermediates->Stage = ToShaderConductorShaderStage(ShaderStage);
 
 		return true;
-	}
-
-	bool FShaderConductorContext::RewriteHlsl(const FShaderConductorOptions& Options, FString* OutSource)
-	{
-		return false; // DXC rewriter is no longer supported and this function has been deprecated since UE5.5
 	}
 
     bool FShaderConductorContext::CompileHlslToDxil(const FShaderConductorOptions& Options, TArray<uint32>& OutDxil)

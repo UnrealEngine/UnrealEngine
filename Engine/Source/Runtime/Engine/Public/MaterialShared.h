@@ -1309,9 +1309,6 @@ public:
 		bool bIncludeKeyStringShaderDependencies = true) const;
 	void RecordAndEmit(FMaterialKeyGeneratorContext& Context);
 
-	UE_DEPRECATED(5.5, "Internal function only, called through AppendKeyString.")
-	void AppendStaticParametersString(FString& ParamsString) const;
-
 	const TArray<FStaticSwitchParameter> &GetStaticSwitchParameters() const 					{ return StaticSwitchParameters; }
 	const TArray<FStaticComponentMaskParameter> &GetStaticComponentMaskParameters() const 		{ return StaticComponentMaskParameters; }
 	const TArray<FStaticTerrainLayerWeightParameter> &GetTerrainLayerWeightParameters() const 	{ return TerrainLayerWeightParameters; }
@@ -1580,9 +1577,6 @@ public:
 	// Reference counting.
 	ENGINE_API void AddRef();
 	ENGINE_API void Release();
-
-	UE_DEPRECATED(5.5, "Please use overload accepting an FShaderSerializeContext. Note that inlining of shader code into runtime shadermaps is no longer supported. If you rely on this please reach out to the UE rendering team.")
-	bool Serialize(FArchive& Ar, bool bInlineShaderResources = true, bool bLoadingCooked = false, bool bInlineShaderCode = false, const FName& SerializingAsset = NAME_None);
 
 	/** Serializes the shader map. */
 	bool Serialize(FShaderSerializeContext& Ctx);
@@ -2606,8 +2600,6 @@ public:
 	/** Allows to associate the shader resources with the asset for load order. */
 	virtual FName GetAssetPath() const { return NAME_None; };
 
-	UE_DEPRECATED(5.5, "ShouldInlineShaderCode is no longer used when packaging shader maps. If you rely on this for some reason please reach out to the UE rendering team.")
-	virtual bool ShouldInlineShaderCode() const { return false; }
 #endif // WITH_EDITOR
 
 	virtual FString GetFullPath() const { return TEXT(""); };
@@ -3071,8 +3063,6 @@ public:
 	ENGINE_API virtual void NotifyCompilationFinished() override;
 	/** Allows to associate the shader resources with the asset for load order. */
 	ENGINE_API virtual FName GetAssetPath() const override;
-	UE_DEPRECATED(5.5, "ShouldInlineShaderCode is no longer used when packaging shader maps. If you rely on this for some reason please reach out to the UE rendering team.")
-	virtual bool ShouldInlineShaderCode() const override { return false; }
 	ENGINE_API virtual bool IsUsingNewHLSLGenerator() const override;
 	ENGINE_API virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override;
 #endif // WITH_EDITOR

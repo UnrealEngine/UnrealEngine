@@ -148,12 +148,6 @@ public:
 	RENDERCORE_API static FGlobalShaderMapSection* CreateFromCache(FShaderCacheLoadContext& Ctx);
 #endif
 
-	UE_DEPRECATED(5.5, "Use overload accepting a FShaderSerializeContext instead")
-	bool Serialize(FArchive& Ar)
-	{
-		return false;
-	}
-
 	RENDERCORE_API bool Serialize(FShaderSerializeContext& Ctx);
 	RENDERCORE_API virtual void GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const override;
 	RENDERCORE_API virtual void GetShaderPipelineList(TArray<FShaderPipelineRef>& OutShaderPipelines) const override;

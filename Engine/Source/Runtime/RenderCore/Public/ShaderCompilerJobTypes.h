@@ -145,8 +145,6 @@ public:
 	FShaderCommonCompileJob* NextLink = nullptr;
 	FShaderCommonCompileJob** PrevLink = nullptr;
 
-	using FInputHash UE_DEPRECATED(5.5, "Use FShaderCompilerInputHash instead of FShaderCommonCompileJob::FInputHash") = FShaderCompilerInputHash;
-
 	FPendingShaderMapCompileResultsPtr PendingShaderMap;
 
 	mutable FThreadSafeCounter NumRefs;
@@ -230,9 +228,6 @@ public:
 
 	/** Returns hash of all inputs for this job (needed for caching). */
 	virtual FShaderCompilerInputHash GetInputHash() { return FShaderCompilerInputHash(); }
-
-	UE_DEPRECATED(5.5, "Use overload accepting an FShaderCacheSerializeContext struct")
-	virtual void SerializeOutput(FArchive& Ar) {}
 
 	/** Serializes (and deserializes) the output for caching purposes. */
 	virtual void SerializeOutput(FShaderCacheSerializeContext& Ctx) {}
@@ -344,11 +339,6 @@ public:
 
 	virtual RENDERCORE_API FShaderCompilerInputHash GetInputHash() override;
 
-	UE_DEPRECATED(5.5, "Use overload accepting an FShaderCacheSerializeContext")
-	virtual void SerializeOutput(FArchive& Ar) override
-	{
-	}
-
 	RENDERCORE_API void SerializeOutput(FShaderCacheSerializeContext& Ctx, int32 CodeIndex);
 	virtual void SerializeOutput(FShaderCacheSerializeContext& Ctx)
 	{
@@ -416,11 +406,6 @@ public:
 	TArray<TRefCountPtr<FShaderCompileJob>> StageJobs;
 
 	virtual RENDERCORE_API FShaderCompilerInputHash GetInputHash() override;
-
-	UE_DEPRECATED(5.5, "Use overload accepting an FShaderCommonCompileJob::FSerializationContext")
-	virtual void SerializeOutput(FArchive& Ar) override
-	{
-	}
 
 	virtual RENDERCORE_API void SerializeOutput(FShaderCacheSerializeContext& Ctx) override;
 

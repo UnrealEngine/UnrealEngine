@@ -236,22 +236,10 @@ namespace GlobalShaderCookStats
 }
 #endif
 
-const FString& GetGlobalShaderMapDDCKey()
-{
-	static FString GlobalShaderMapDDCKey = GetGlobalShaderMapDDCGuid().ToString();
-	return GlobalShaderMapDDCKey;
-}
-
 const FGuid& GetGlobalShaderMapDDCGuid()
 {
 	static FGuid GlobalShaderMapDDCGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().GLOBALSHADERMAP_DERIVEDDATA_VER);
 	return GlobalShaderMapDDCGuid;
-}
-
-const FString& GetMaterialShaderMapDDCKey()
-{
-	static FString MaterialShaderMapDDCKey = GetMaterialShaderMapDDCGuid().ToString();
-	return MaterialShaderMapDDCKey;
 }
 
 const FGuid& GetMaterialShaderMapDDCGuid()

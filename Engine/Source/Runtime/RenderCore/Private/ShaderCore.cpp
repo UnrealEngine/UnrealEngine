@@ -1415,18 +1415,6 @@ void FShaderCompilerEnvironment::SetDefine(FShaderCompilerDefineNameCache& Name,
 	}
 }
 
-int32 FShaderCompilerEnvironment::GetIntegerValue(FName Name) const
-{
-	checkf(Definitions.IsValid(), TEXT("GetIntegerValue is not supported on FShaderCompilerEnvironment in hashing mode"));
-	return Definitions->GetIntegerValue(Name);
-}
-
-int32 FShaderCompilerEnvironment::GetIntegerValue(FShaderCompilerDefineNameCache& NameCache, int32 ResultIfNotFound) const
-{
-	checkf(Definitions.IsValid(), TEXT("GetIntegerValue is not supported on FShaderCompilerEnvironment in hashing mode"));
-	return Definitions->GetIntegerValue(NameCache, ResultIfNotFound);
-}
-
 bool FShaderCompilerEnvironment::ContainsDefinition(FName Name) const
 {
 	if (Definitions.IsValid())

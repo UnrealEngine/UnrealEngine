@@ -514,21 +514,6 @@ private:
 class FShaderMapResourceCode : public FThreadSafeRefCountedObject
 {
 public:
-	struct UE_DEPRECATED(5.5, "Use FShaderCodeResource") FShaderEntry
-	{
-		TArray<uint8> Code;
-		int32 UncompressedSize;
-		EShaderFrequency Frequency;
-
-		friend FArchive& operator<<(FArchive& Ar, FShaderEntry& Entry)
-		{
-			uint8 Freq = Entry.Frequency;
-			Ar << Entry.Code << Entry.UncompressedSize << Freq;
-			Entry.Frequency = (EShaderFrequency)Freq;
-			return Ar;
-		}
-	};
-
 #if WITH_EDITORONLY_DATA
 	struct FShaderEditorOnlyDataEntry
 	{
@@ -583,9 +568,6 @@ public:
 
 	RENDERCORE_API void Finalize();
 
-	UE_DEPRECATED(5.5, "Use overload accepting an FShaderSerializeContext object")
-	RENDERCORE_API void Serialize(FArchive& Ar, bool bLoadingCooked);
-
 	RENDERCORE_API void Serialize(FShaderSerializeContext& Ctx);
 #if WITH_EDITORONLY_DATA
 	RENDERCORE_API void NotifyShadersCompiled(FName FormatName);
@@ -612,11 +594,6 @@ public:
 	/** A hash describing the total contents of *this. Constructed from the contents of ShaderHashes during Finalize. */
 	FSHAHash ResourceHash;
 	TArray<FSHAHash> ShaderHashes;
-
-	UE_DEPRECATED(5.5, "Use ShaderCodeResources") 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TArray<FShaderEntry> ShaderEntries;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TArray<FShaderCodeResource> ShaderCodeResources;
 #if WITH_EDITORONLY_DATA
@@ -918,12 +895,6 @@ public:
 	inline uint32 GetNumTextureSamplers() const { return NumTextureSamplers; }
 	inline uint32 GetCodeSize() const { return CodeSize; }
 	inline void SetNumInstructions(uint32 Value) { NumInstructions = Value; }
-	UE_DEPRECATED(5.5, "GetShaderStatistics which returns a reference to the stat map is deprecated. Shader Stats can be accessed on the editor only data on the FShaderMapResourceCode object.")
-	inline const FShaderStatisticMap& GetShaderStatistics() const
-	{
-		static FShaderStatisticMap DummyStatMap;
-		return DummyStatMap;
-	}
 #else
 	inline uint32 GetNumInstructions() const { return 0u; }
 	inline uint32 GetNumTextureSamplers() const { return 0u; }
@@ -1531,13 +1502,6 @@ public:
 	}
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.5, "GetReferencedUniformBufferNames is deprecated, use GetReferencedUniformBuffers instead")
-	inline const TSet<const TCHAR*, TStringPointerSetKeyFuncs_DEPRECATED<const TCHAR*>>& GetReferencedUniformBufferNames() const
-	{
-		static TSet<const TCHAR*, TStringPointerSetKeyFuncs_DEPRECATED<const TCHAR*>> EmptySet;
-		return EmptySet;
-	}
-
 	const TSet<const FShaderParametersMetadata*>& GetReferencedUniformBuffers() const
 	{
 		return ReferencedUniformBuffers;
@@ -2444,13 +2408,6 @@ public:
 	RENDERCORE_API void GetOutdatedTypes(const FShaderMapBase& InShaderMap, TArray<const FShaderType*>& OutdatedShaderTypes, TArray<const FShaderPipelineType*>& OutdatedShaderPipelineTypes, TArray<const FVertexFactoryType*>& OutdatedFactoryTypes) const;
 
 	RENDERCORE_API void SaveShaderStableKeys(const FShaderMapBase& InShaderMap, EShaderPlatform TargetShaderPlatform, const struct FStableShaderKeyAndValue& SaveKeyVal);
-
-	UE_DEPRECATED(5.5, "GetShaderStatistics which returns a reference to the stat map is deprecated. Please use the function that returns a non-ref.")
-	const FShader::FShaderStatisticMap GetShaderStatisticsMapForShader(const FShaderMapBase& InShaderMap, FShaderType* ShaderType) const
-	{
-		static FShader::FShaderStatisticMap DummyStatMap;
-		return DummyStatMap;
-	}
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -2543,9 +2500,6 @@ public:
 
 	RENDERCORE_API void FinalizeContent();
 	RENDERCORE_API void UnfreezeContent();
-	UE_DEPRECATED(5.5, "Please use overload accepting an FShaderSerializeContext. Note that inlining of shader code into runtime shadermaps is no longer supported. If you rely on this please reach out to the UE rendering team.")
-	RENDERCORE_API bool Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked, bool bInlineShaderCode = false, const FName& SerializingAsset = NAME_None);
-
 	RENDERCORE_API bool Serialize(FShaderSerializeContext& Ctx);
 
 	EShaderPermutationFlags GetPermutationFlags() const

@@ -602,22 +602,10 @@ struct FShaderCompilerEnvironment
 	RENDERCORE_API void SetDefine(FShaderCompilerDefineNameCache& Name, bool Value);
 	RENDERCORE_API void SetDefine(FShaderCompilerDefineNameCache& Name, float Value);
 
-	UE_DEPRECATED(5.5,	"Accessing definition values via FShaderCompilerEnvironment is no longer allowed outside of the core shader system.\n"
-						"Please use Get/SetCompileArgument mechanism for additional properties required by compilation.")
-	RENDERCORE_API int32 GetIntegerValue(FName Name) const;
-	UE_DEPRECATED(5.5,	"Accessing definition values via FShaderCompilerEnvironment is no longer allowed outside of the core shader system.\n"
-						"Please use Get/SetCompileArgument mechanism for additional properties required by compilation.")
-	RENDERCORE_API int32 GetIntegerValue(FShaderCompilerDefineNameCache& NameCache, int32 ResultIfNotFound = 0) const;
-
-	UE_DEPRECATED(5.5, "ContainsDefinition will be made private in the future and should not be called by downstream code.")
-	RENDERCORE_API bool ContainsDefinition(FName Name) const;
-
 	template <typename ValueType> void SetDefineIfUnset(const TCHAR* Name, ValueType Value)
 	{
 		FName NameKey(Name);
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (!ContainsDefinition(NameKey))
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			SetDefine(NameKey, Value);
 		}
@@ -708,6 +696,7 @@ struct FShaderCompilerEnvironment
 	RENDERCORE_API FString GetDefinitionsAsCommentedCode() const;
 
 private:
+	RENDERCORE_API bool ContainsDefinition(FName Name) const;
 
 	friend class FShaderCompileUtilities;
 	friend class FShaderPreprocessorUtilities;
@@ -1340,13 +1329,6 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.5, "Use GetReadView")
-	const TArray<uint8>& GetReadAccess() const
-	{
-		static TArray<uint8> Dummy;
-		return Dummy;
-	}
-
 	// for read access, can have additional data attached to the end. Can also be compressed
 	TConstArrayView<uint8> GetReadView() const
 	{
@@ -1548,9 +1530,6 @@ extern RENDERCORE_API const class FSHAHash& GetShaderFileHash(const TCHAR* Virtu
  */
 extern RENDERCORE_API const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualFilePath,
 	EShaderPlatform ShaderPlatform, FString* OutErrorMessage = nullptr);
-
-UE_DEPRECATED(5.5, "HashShaderFileWithIncludes is no longer used by the shader compilation system and so no longer supported.")
-extern RENDERCORE_API void HashShaderFileWithIncludes(FArchive& HashingArchive, const TCHAR* VirtualFilePath, const FString& FileContents, EShaderPlatform ShaderPlatform, bool bOnlyHashIncludedFiles);
 
 /**
  * Calculates a Hash for the list of filenames if it does not already exist in the Hash cache.

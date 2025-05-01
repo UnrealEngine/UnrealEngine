@@ -271,14 +271,6 @@ void FShaderMapBase::UnfreezeContent()
 
 #define CHECK_SHADERMAP_DEPENDENCIES (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
-bool FShaderMapBase::Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked, bool bInlineShaderCode, const FName& SerializingAsset)
-{
-	FShaderSerializeContext Ctx(Ar);
-	Ctx.bLoadingCooked = bLoadingCooked;
-	Ctx.SerializingAsset = SerializingAsset;
-	return Serialize(Ctx);
-}
-
 bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 {
 	FArchive& Ar = Ctx.GetMainArchive();

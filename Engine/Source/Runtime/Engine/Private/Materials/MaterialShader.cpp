@@ -1457,12 +1457,6 @@ void FMaterialShaderMapId::UpdateFromParameterSet(const FStaticParameterSet& Sta
 
 uint32 GetTypeHash(FPlatformTypeLayoutParameters Params) { return HashCombine(Params.Flags, Params.MaxFieldAlignment); }
 
-void FMaterialShaderMapId::AppendStaticParametersString(FString& ParamsString) const
-{
-	FShaderKeyGenerator KeyGen(ParamsString);
-	AppendStaticParameters(KeyGen);
-}
-
 void FMaterialShaderMapId::AppendStaticParameters(FShaderKeyGenerator& KeyGen) const
 {
 	for (const FStaticSwitchParameter& StaticSwitchParameter : StaticSwitchParameters)
@@ -3678,14 +3672,6 @@ FMaterialShaderMap* FMaterialShaderMap::GetFinalizedClone() const
 	return FinalizedClone;
 }
 #endif // WITH_EDITOR
-
-bool FMaterialShaderMap::Serialize(FArchive& Ar, bool bInlineShaderResources, bool bLoadingCooked, bool bInlineShaderCode, const FName& SerializingAsset)
-{
-	FShaderSerializeContext Ctx(Ar);
-	Ctx.bLoadingCooked = bLoadingCooked;
-	Ctx.SerializingAsset = SerializingAsset;
-	return Serialize(Ctx);
-}
 
 bool FMaterialShaderMap::Serialize(FShaderSerializeContext& Ctx)
 {
