@@ -2430,7 +2430,7 @@ bool FPipelineTestBenchmarks::RunTest(const FString& InTestCommand)
 
 					if (bIsOK)
 					{
-						UE_LOG(LogMHABenchmark, Warning, TEXT("%s: Average = %.2fms, SD = %.2fms"), *Test, AvgTime, StdDev);
+						UE_LOG(LogMHABenchmark, Display, TEXT("%s: Average = %.2fms, SD = %.2fms"), *Test, AvgTime, StdDev);
 					}
 					else
 					{
