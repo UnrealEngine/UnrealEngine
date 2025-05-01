@@ -357,13 +357,27 @@ tasks.whenTaskAdded { task ->
 		</if>
 	</settingsGradleAdditions>
 
+	<gameApplicationImportAdditions>
+		<if condition="bEmbedAFS">
+			<true>
+				<insert>
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.IOException;
+				</insert>
+			</true>
+		</if>
+	</gameApplicationImportAdditions>
+
 	<gameActivityImportAdditions>
 		<if condition="bEmbedAFS">
 			<true>
 				<insert>
 import java.util.Set;
 import com.epicgames.unreal.RemoteFileManager;
-</insert>
+				</insert>
 			</true>
 		</if>
 	</gameActivityImportAdditions>
@@ -371,16 +385,75 @@ import com.epicgames.unreal.RemoteFileManager;
 	<gameApplicationClassAdditions>
 		<if condition="bEmbedAFS">
 			<true>
+				<if condition="Distribution">
+					<true>
+						<insert>
+	public static boolean AndroidFileServer_Init(String filename)
+	{
+		return false;
+	}
+						</insert>
+					</true>
+					<false>
+						<insert>
+	public static boolean AndroidFileServer_Init(String filename)
+	{
+		File file = new File(filename);
+		try
+		{
+			boolean bNeedsWrite = true;
+			if (file.exists())
+			{
+				String Token = "";
+				BufferedReader reader = null;
+				try
+				{
+					reader = new BufferedReader(new FileReader(file));
+					Token = reader.readLine();
+					reader.close();
+						</insert>
+						<insertValue value="&#9;&#9;&#9;&#9;&#9;if (&quot;$S(SecurityToken)&quot;.equals(Token))"/>
+						<insertNewline/>
+						<insert>
+					{
+						bNeedsWrite = false;
+					}
+				}
+				catch (IOException ie)
+				{
+				}
+			}
+			if (bNeedsWrite)
+			{
+
+				FileWriter outputWriter = new FileWriter(file);
+						</insert>
+						<insertValue value="&#9;&#9;&#9;&#9;outputWriter.write(&quot;$S(SecurityToken)&quot;);"/>
+						<insertNewline/>
+						<insert>
+				outputWriter.close();
+			}
+		}
+		catch (IOException e)
+		{
+			return false;
+		}
+		return true;
+	}
+						</insert>
+					</false>
+				</if>
+				<insertNewline/>
 				<insert>
 	public static boolean AndroidFileServer_Verify(String Token)
 	{
 				</insert>
 				<if condition="bTokenOptional">
 					<true>
-						<insertValue value="return true;"/>
+						<insertValue value="&#9;&#9;return true;"/>
 					</true>
 					<false>
-						<insertValue value="return (Token.equals(&quot;$S(SecurityToken)&quot;));"/>
+						<insertValue value="&#9;&#9;return (&quot;$S(SecurityToken)&quot;.equals(Token));"/>
 					</false>
 				</if>
 				<insertNewline/>
@@ -389,10 +462,17 @@ import com.epicgames.unreal.RemoteFileManager;
 				</insert>
 			</true>
 			<false>
+				<insert>
+	public static boolean AndroidFileServer_Init(String filename)
+	{
+		return true;
+	}
+
 	public static boolean AndroidFileServer_Verify(String Token)
 	{
 		return false;
 	}
+				</insert>
 			</false>
 		</if>
 	</gameApplicationClassAdditions>

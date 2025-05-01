@@ -1892,14 +1892,39 @@ namespace AutomationTool
 				}
 			}
 
+			// try to retrieve token if not provided
+			if (Token == "")
+			{
+				// try asking AFS to write the file; we do this instead of just checking for file since an update could have changed the token
+				ActivityManagerSendAndWait(Device, PackageName, "-e cmd init");
+
+				// this will only work if debuggable - try to retrieve the file contents
+				String CatResult = adb.Shell(Device, "run-as " + PackageName+" cat files/afs.cache");
+				if (CatResult.Contains("not debuggable"))
+				{
+					Logger.LogInformation("Package is not debuggable; assuming token not required.");
+				}
+				else if (!CatResult.Contains("No such file or directory"))
+				{
+					Token = CatResult;
+				}
+				else
+				{
+					Logger.LogInformation("Did not retrieve a token; assuming not required.");
+				}
+			}
+
 			// retries up to 8 seconds to start and see listener ready
 			tries = 40;
 			bool bUSB;
 			bool bWifi;
 			string WifiAddress;
+			
+			// only include -e Token if non-empty
+			String StartRequestParams = "-e cmd start" + (Token == "" ? "" : " -e token " + Token) + " -ei port " + ServerPort;
 
 			// sent start request (won't do anything if already started)
-			ActivityManagerSendAndWait(Device, PackageName, "-e cmd start -e token " + Token + " -ei port " + ServerPort);
+			ActivityManagerSendAndWait(Device, PackageName, StartRequestParams);
 
 			// see if we can check listen status
 			if (GetListenStatus(Device, ServerPort, out bUSB, out bWifi, out WifiAddress))
@@ -1919,7 +1944,7 @@ namespace AutomationTool
 					Thread.Sleep(200);
 
 					// sent start request again (won't do anything if already started)
-					ActivityManagerSendAndWait(Device, PackageName, "-e cmd start -e token " + Token + " -ei port " + ServerPort);
+					ActivityManagerSendAndWait(Device, PackageName, StartRequestParams);
 
 					GetListenStatus(Device, ServerPort, out bUSB, out bWifi, out WifiAddress);
 				}
@@ -1940,7 +1965,7 @@ namespace AutomationTool
 				}
 
 				// sent start request again (won't do anything if already started)
-				ActivityManagerSendAndWait(Device, PackageName, "-e cmd start -e token " + Token + " -ei port " + ServerPort);
+				ActivityManagerSendAndWait(Device, PackageName, StartRequestParams);
 			}
 
 			Logger.LogInformation("Timed out on connection attempts");

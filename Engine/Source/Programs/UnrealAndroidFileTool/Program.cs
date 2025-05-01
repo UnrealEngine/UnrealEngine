@@ -18,7 +18,7 @@ namespace UnrealAndroidFileTool
 {
 	class Program
 	{
-		private static string AppVersion = "1.0.6";
+		private static string AppVersion = "1.0.7";
 		private static ILogger Logger = Log.Logger;
 
 		static void ShowHelp(string command)
