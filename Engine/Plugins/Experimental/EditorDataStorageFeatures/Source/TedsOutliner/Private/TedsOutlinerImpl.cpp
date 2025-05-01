@@ -791,7 +791,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 	RowHandleQuery = Storage->RegisterQuery(MoveTemp(FinalQueryDescription));
 }
 
-void FTedsOutlinerImpl::UnregisterQueries() const
+void FTedsOutlinerImpl::UnregisterQueries()
 {
 	if (Storage)
 	{
@@ -804,6 +804,16 @@ void FTedsOutlinerImpl::UnregisterQueries() const
 		Storage->UnregisterQuery(SelectionAddedQuery);
 		Storage->UnregisterQuery(SelectionRemovedQuery);
 		Storage->UnregisterQuery(LabelUpdateQuery);
+		
+		RowHandleQuery = DataStorage::InvalidQueryHandle;
+		RowAdditionQuery = DataStorage::InvalidQueryHandle;
+		RowRemovalQuery = DataStorage::InvalidQueryHandle;
+		ChildRowHandleQuery = DataStorage::InvalidQueryHandle;
+		UpdateParentQuery = DataStorage::InvalidQueryHandle;
+		SelectedRowsQuery = DataStorage::InvalidQueryHandle;
+		SelectionAddedQuery = DataStorage::InvalidQueryHandle;
+		SelectionRemovedQuery = DataStorage::InvalidQueryHandle;
+		LabelUpdateQuery = DataStorage::InvalidQueryHandle;
 	}
 }
 

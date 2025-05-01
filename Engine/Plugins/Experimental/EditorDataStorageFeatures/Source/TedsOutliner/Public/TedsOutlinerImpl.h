@@ -195,7 +195,7 @@ public:
 	void RecompileQueries();
 
 	// Unregister all queries used by this table viewer
-	void UnregisterQueries() const;
+	void UnregisterQueries();
 
 protected:
 	
@@ -249,7 +249,7 @@ protected:
 	DataStorage::QueryHandle SelectionRemovedQuery = DataStorage::InvalidQueryHandle;
 
 	// Query to track when a row's label gets changed
-	DataStorage::QueryHandle LabelUpdateQuery;
+	DataStorage::QueryHandle LabelUpdateQuery = DataStorage::InvalidQueryHandle;
 	
 	TOptional<FName> SelectionSetName;
 	bool bSelectionDirty = false;
