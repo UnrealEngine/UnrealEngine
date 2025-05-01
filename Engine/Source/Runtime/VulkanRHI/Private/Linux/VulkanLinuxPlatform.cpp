@@ -9,6 +9,7 @@
 #include <SDL.h>
 #include <SDL_vulkan.h>
 #include "Linux/LinuxPlatformApplicationMisc.h"
+#include "Linux/LinuxPlatformProperties.h"
 
 // Vulkan function pointers
 #define DEFINE_VK_ENTRYPOINTS(Type,Func) Type VulkanDynamicAPI::Func = NULL;
@@ -184,7 +185,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 	}
 
 	// Try to load libvulkan.so from the included SDK
-	if (VulkanLib == nullptr)
+	if ((VulkanLib == nullptr) && (!FPlatformProperties::IsArm64())) // :todo: Add ARM64 versions of the layers and loader
 	{
 		UE_LOG(LogVulkanRHI, Display, TEXT("Using included Vulkan loader."));
 		FAnsiString VulkanLoaderPath(UEVulkanBinariesPath);

@@ -169,7 +169,9 @@ public class CEF3 : ModuleRules
 				{
 					RuntimeDependencies.Add(Path.Combine(RuntimePath, "chrome-sandbox"));
 					RuntimeDependencies.Add(Path.Combine(RuntimePath, "libvk_swiftshader.so"));
-					RuntimeDependencies.Add(Path.Combine(RuntimePath, "libvulkan.so.1"));
+					
+					// Skip the older loader included in this package, it will conflict with the engine's
+					//RuntimeDependencies.Add(Path.Combine(RuntimePath, "libvulkan.so.1"));
 				}
 
 				// We also need the icu translations table required by CEF

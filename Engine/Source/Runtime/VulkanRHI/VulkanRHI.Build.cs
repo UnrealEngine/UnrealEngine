@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
+using UnrealBuildBase;
 using UnrealBuildTool;
 
 [SupportedPlatformGroups("Desktop", "Android")]
@@ -80,6 +82,9 @@ public class VulkanRHI : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("ApplicationCore");
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL2");
+
+			// Always add the SDK's loader in the ThirdParty binaries, it might be used if the local system's loader is not supported
+			RuntimeDependencies.Add(Path.Combine(Unreal.EngineDirectory.ToString(), "Binaries/ThirdParty/Vulkan/Linux/libvulkan.so"), StagedFileType.NonUFS);
 		}
 		else
 		{
