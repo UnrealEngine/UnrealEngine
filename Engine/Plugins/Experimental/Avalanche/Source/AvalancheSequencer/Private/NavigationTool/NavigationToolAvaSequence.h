@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Tools/NavigationTool/Items/NavigationToolSequence.h"
+#include "Items/NavigationToolSequence.h"
 
 class UAvaSequence;
 

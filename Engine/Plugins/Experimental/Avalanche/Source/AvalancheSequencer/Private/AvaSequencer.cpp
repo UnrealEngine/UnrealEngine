@@ -30,6 +30,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "IAvaSequenceProvider.h"
 #include "IContentBrowserSingleton.h"
+#include "INavigationTool.h"
 #include "ISequencer.h"
 #include "ISequencerModule.h"
 #include "ISequencerTrackEditor.h"
@@ -40,6 +41,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/NotifyHook.h"
 #include "MovieScene.h"
+#include "NavigationToolDefines.h"
 #include "NavigationTool/AvaNavigationToolProvider.h"
 #include "NavigationTool/NavigationToolAvaSequence.h"
 #include "Playback/AvaSequencerCleanView.h"
@@ -59,8 +61,6 @@
 #include "Sidebar/SidebarDrawerConfig.h"
 #include "StaggerTool/AvaStaggerTool.h"
 #include "Toolkits/AssetEditorToolkit.h"
-#include "Tools/NavigationTool/INavigationTool.h"
-#include "Tools/NavigationTool/NavigationToolDefines.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Views/SHeaderRow.h"
 
@@ -448,7 +448,6 @@ TSharedRef<ISequencer> FAvaSequencer::CreateSequencer()
 		SequencerInitParams.HostCapabilities.bSupportsCurveEditor = true;
 		SequencerInitParams.HostCapabilities.bSupportsSaveMovieSceneAsset = false;
 		SequencerInitParams.HostCapabilities.bSupportsSidebar = true;
-		SequencerInitParams.HostCapabilities.bSupportsNavigationTool = true;
 	};
 
 	InstancedSequencer = FAvaSequencerUtils::GetSequencerModule().CreateSequencer(SequencerInitParams);
@@ -991,7 +990,7 @@ void FAvaSequencer::ApplyPresetToSelection(const FAvaSequencePreset& InPreset)
 		return;
 	}
 
-	const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool();
+	const TSharedPtr<INavigationTool> Tool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
 	if (!Tool.IsValid())
 	{
 		return;
@@ -2082,9 +2081,9 @@ void FAvaSequencer::NotifyOnSequenceTreeChanged()
 {
 	using namespace UE::Sequencer::NavigationTool;
 
-	if (const TSharedPtr<INavigationTool> NavigationTool = GetSequencer()->GetNavigationTool())
+	if (const TSharedPtr<INavigationTool> Tool = FNavigationToolExtender::FindNavigationTool(GetSequencer()))
 	{
-		NavigationTool->RequestRefresh();
+		Tool->RequestRefresh();
 	}
 
 	IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider();
@@ -2178,7 +2177,7 @@ TArray<TSharedPtr<UE::Sequencer::NavigationTool::FNavigationToolAvaSequence>> FA
 		return {};
 	}
 
-	const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool();
+	const TSharedPtr<INavigationTool> Tool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
 	if (!Tool.IsValid())
 	{
 		return {};
@@ -2410,25 +2409,20 @@ void FAvaSequencer::RegisterNavigationTool()
 {
 	using namespace UE::Sequencer::NavigationTool;
 
-	const TSharedPtr<ISequencer> Sequencer = SequencerWeak.Pin();
-	if (!Sequencer.IsValid())
+	if (!SequencerWeak.IsValid())
 	{
 		return;
 	}
 
-	const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool();
-	if (!Tool.IsValid())
-	{
-		return;
-	}
+	const TSharedRef<ISequencer> Sequencer = SequencerWeak.Pin().ToSharedRef();
+	const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Sequencer);
 
-	const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Tool);
-
-	const TSharedPtr<FNavigationToolProvider> FoundProvider = FNavigationToolExtender::FindToolProvider(ToolId, UE::AvaSequencer::FAvaNavigationToolProvider::Identifier);
+	const TSharedPtr<FNavigationToolProvider> FoundProvider = FNavigationToolExtender::FindToolProvider(ToolId
+		, UE::AvaSequencer::FAvaNavigationToolProvider::Identifier);
 	if (!FoundProvider.IsValid())
 	{
 		NavigationToolProvider = MakeShared<UE::AvaSequencer::FAvaNavigationToolProvider>(SharedThis(this));
-		FNavigationToolExtender::RegisterToolProvider(ToolId, NavigationToolProvider.ToSharedRef());
+		FNavigationToolExtender::RegisterToolProvider(Sequencer, NavigationToolProvider.ToSharedRef());
 	}
 }
 
@@ -2447,7 +2441,7 @@ void FAvaSequencer::UnregisterNavigationTool()
 		return;
 	}
 
-	const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool();
+	const TSharedPtr<INavigationTool> Tool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
 	if (!Tool.IsValid())
 	{
 		return;

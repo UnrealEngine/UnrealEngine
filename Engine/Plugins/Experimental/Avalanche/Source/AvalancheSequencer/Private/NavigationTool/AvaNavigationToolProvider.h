@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Delegates/IDelegateInstance.h"
+#include "NavigationToolDefines.h"
+#include "Providers/NavigationToolProvider.h"
 #include "Templates/SharedPointer.h"
-#include "Tools/NavigationTool/NavigationToolDefines.h"
-#include "Tools/NavigationTool/Providers/NavigationToolProvider.h"
 #include "UObject/WeakObjectPtr.h"
 
 class FAvaSequencer;

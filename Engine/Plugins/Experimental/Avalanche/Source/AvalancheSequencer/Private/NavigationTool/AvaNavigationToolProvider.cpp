@@ -16,27 +16,27 @@
 #include "NavigationTool/Columns/AvaNavigationToolStatusColumn.h"
 #include "NavigationTool/NavigationToolAvaSequence.h"
 #include "Settings/AvaSequencerSettings.h"
-#include "Tools/NavigationTool/Columns/NavigationToolColorColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolColumnExtender.h"
-#include "Tools/NavigationTool/Columns/NavigationToolCommentColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolHBiasColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolInTimeColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolItemsColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolLabelColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolLengthColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolLockColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolMarkerVisibilityColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolOutTimeColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolPlayheadColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolRevisionControlColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolStartFrameOffsetColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolTakeColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolDeactiveStateColumn.h"
-#include "Tools/NavigationTool/Filters/Filters/NavigationToolBuiltInFilterParams.h"
-#include "Tools/NavigationTool/INavigationTool.h"
-#include "Tools/NavigationTool/ItemActions/NavigationToolAddItem.h"
-#include "Tools/NavigationTool/Items/NavigationToolItemParameters.h"
-#include "Tools/NavigationTool/NavigationToolSettings.h"
+#include "Columns/NavigationToolColorColumn.h"
+#include "Columns/NavigationToolColumnExtender.h"
+#include "Columns/NavigationToolCommentColumn.h"
+#include "Columns/NavigationToolDeactiveStateColumn.h"
+#include "Columns/NavigationToolHBiasColumn.h"
+#include "Columns/NavigationToolInTimeColumn.h"
+#include "Columns/NavigationToolItemsColumn.h"
+#include "Columns/NavigationToolLabelColumn.h"
+#include "Columns/NavigationToolLengthColumn.h"
+#include "Columns/NavigationToolLockColumn.h"
+#include "Columns/NavigationToolMarkerVisibilityColumn.h"
+#include "Columns/NavigationToolOutTimeColumn.h"
+#include "Columns/NavigationToolPlayheadColumn.h"
+#include "Columns/NavigationToolRevisionControlColumn.h"
+#include "Columns/NavigationToolStartFrameOffsetColumn.h"
+#include "Columns/NavigationToolTakeColumn.h"
+#include "Filters/Filters/NavigationToolBuiltInFilterParams.h"
+#include "INavigationTool.h"
+#include "ItemActions/NavigationToolAddItem.h"
+#include "Items/NavigationToolItemParameters.h"
+#include "NavigationToolSettings.h"
 
 #define LOCTEXT_NAMESPACE "AvaNavigationToolProvider"
 
@@ -397,6 +397,8 @@ void FAvaNavigationToolProvider::ExtendToolItemDragDropOp(UE::Sequencer::Navigat
 
 void FAvaNavigationToolProvider::OnSequenceAdded(UAvaSequence* const InAvaSequence)
 {
+	using namespace UE::Sequencer::NavigationTool;
+
 	const TSharedPtr<FAvaSequencer> AvaSequencer = StaticCastSharedPtr<FAvaSequencer>(WeakAvaSequencer.Pin());
 	if (!AvaSequencer.IsValid())
 	{
@@ -409,7 +411,7 @@ void FAvaNavigationToolProvider::OnSequenceAdded(UAvaSequence* const InAvaSequen
 		return;
 	}
 
-	const TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> NavigationTool = Sequencer->GetNavigationTool();
+	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(Sequencer.ToSharedRef());
 	if (!NavigationTool.IsValid())
 	{
 		return;
@@ -492,7 +494,7 @@ bool FAvaNavigationToolProvider::CanRelabelSequence() const
 		return false;
 	}
 
-	const TSharedPtr<INavigationTool> NavigationTool = AvaSequencer->GetSequencer()->GetNavigationTool();
+	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(AvaSequencer->GetSequencer());
 	if (!NavigationTool.IsValid())
 	{
 		return false;
@@ -513,7 +515,7 @@ void FAvaNavigationToolProvider::RelabelSequence()
 		return;
 	}
 
-	const TSharedPtr<INavigationTool> NavigationTool = AvaSequencer->GetSequencer()->GetNavigationTool();
+	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(AvaSequencer->GetSequencer());
 	if (!NavigationTool.IsValid())
 	{
 		return;
@@ -545,7 +547,7 @@ bool FAvaNavigationToolProvider::CanAddSequenceToSelection() const
 		return false;
 	}
 
-	const TSharedPtr<INavigationTool> NavigationTool = AvaSequencer->GetSequencer()->GetNavigationTool();
+	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(AvaSequencer->GetSequencer());
 	if (!NavigationTool.IsValid())
 	{
 		return false;
@@ -566,7 +568,7 @@ void FAvaNavigationToolProvider::AddSequenceToSelection()
 		return;
 	}
 
-	const TSharedPtr<INavigationTool> NavigationTool = AvaSequencer->GetSequencer()->GetNavigationTool();
+	const TSharedPtr<INavigationTool> NavigationTool = FNavigationToolExtender::FindNavigationTool(AvaSequencer->GetSequencer());
 	if (!NavigationTool.IsValid())
 	{
 		return;

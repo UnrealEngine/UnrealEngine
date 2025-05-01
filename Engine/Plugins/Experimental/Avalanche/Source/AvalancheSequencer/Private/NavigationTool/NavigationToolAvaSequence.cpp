@@ -6,12 +6,12 @@
 #include "AvaSequencer.h"
 #include "AvaSequencerUtils.h"
 #include "IAvaSequencer.h"
+#include "INavigationTool.h"
 #include "ISequencer.h"
+#include "Items/NavigationToolItemParameters.h"
+#include "Items/NavigationToolSequence.h"
 #include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
-#include "Tools/NavigationTool/INavigationTool.h"
-#include "Tools/NavigationTool/Items/NavigationToolItemParameters.h"
-#include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolAvaSequence"
 

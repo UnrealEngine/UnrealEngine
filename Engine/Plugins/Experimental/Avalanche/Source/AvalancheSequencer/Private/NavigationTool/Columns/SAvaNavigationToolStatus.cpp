@@ -6,12 +6,12 @@
 #include "AvaSequencerUtils.h"
 #include "IAvaSceneInterface.h"
 #include "IAvaSequencerProvider.h"
+#include "INavigationToolView.h"
 #include "ISequencer.h"
 #include "NavigationTool/NavigationToolAvaSequence.h"
-#include "Tools/NavigationTool/INavigationToolView.h"
-#include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Notifications/SProgressBar.h"
+#include "Widgets/SNavigationToolTreeRow.h"
 
 #define LOCTEXT_NAMESPACE "SAvaNavigationToolStatus"
 

@@ -496,9 +496,6 @@ public:
 	/** Toggle the soloed state of Sequencer track selection */
 	TSharedPtr< FUICommandInfo > ToggleTrackSelectionSolo;
 
-	/** Toggles whether or not the Navigation Tool should be visible. */
-	TSharedPtr< FUICommandInfo > ToggleNavigationToolVisible;
-
 	/**
 	 * Initialize commands
 	 */

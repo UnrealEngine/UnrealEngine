@@ -5,12 +5,12 @@
 #include "IAvaSequenceProvider.h"
 #include "IAvaSequencer.h"
 #include "IAvaSequencerProvider.h"
+#include "INavigationTool.h"
+#include "ItemActions/NavigationToolAddItem.h"
+#include "ItemActions/NavigationToolRemoveItem.h"
 #include "Misc/Optional.h"
 #include "NavigationTool/NavigationToolAvaSequence.h"
 #include "ScopedTransaction.h"
-#include "Tools/NavigationTool/INavigationTool.h"
-#include "Tools/NavigationTool/ItemActions/NavigationToolAddItem.h"
-#include "Tools/NavigationTool/ItemActions/NavigationToolRemoveItem.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolAvaSequenceDropHandler"
 

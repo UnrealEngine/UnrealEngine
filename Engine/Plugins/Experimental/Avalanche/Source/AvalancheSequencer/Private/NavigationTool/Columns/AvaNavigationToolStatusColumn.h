@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Tools/NavigationTool/Columns/NavigationToolColumn.h"
+#include "Columns/NavigationToolColumn.h"
 
 namespace UE::Sequencer::NavigationTool
 {

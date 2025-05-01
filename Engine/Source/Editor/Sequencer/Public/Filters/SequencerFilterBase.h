@@ -7,8 +7,6 @@
 #include "Templates/SharedPointer.h"
 #include "MovieSceneSequence.h"
 
-struct FSlateBrush;
-
 /** Sequencer base filter for all Sequencer filters (Sequencer, Navigation Tool, etc.) */
 template<typename InFilterType>
 class FSequencerFilterBase
@@ -16,7 +14,7 @@ class FSequencerFilterBase
 	, public TSharedFromThis<FSequencerFilterBase<InFilterType>>
 {
 public:
-	SEQUENCER_API static bool SupportsLevelSequence(UMovieSceneSequence* const InSequence)
+	static bool SupportsLevelSequence(UMovieSceneSequence* const InSequence)
 	{
 		static UClass* const LevelSequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/LevelSequence.LevelSequence"), true);
 		return IsValid(InSequence)
@@ -24,7 +22,7 @@ public:
 			&& InSequence->GetClass()->IsChildOf(LevelSequenceClass);
 	}
 
-	SEQUENCER_API static bool SupportsUMGSequence(UMovieSceneSequence* const InSequence)
+	static bool SupportsUMGSequence(UMovieSceneSequence* const InSequence)
 	{
 		static UClass* const WidgetAnimationClass = FindObject<UClass>(nullptr, TEXT("/Script/UMG.WidgetAnimation"), true);
 		return IsValid(InSequence)
@@ -32,7 +30,7 @@ public:
 			&& InSequence->GetClass()->IsChildOf(WidgetAnimationClass);
 	}
 
-	SEQUENCER_API static bool SupportsDaySequence(UMovieSceneSequence* const InSequence)
+	static bool SupportsDaySequence(UMovieSceneSequence* const InSequence)
 	{
 		static UClass* const DaySequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/DaySequence.DaySequence"), true);
 		return IsValid(InSequence)
@@ -40,7 +38,7 @@ public:
 			&& InSequence->GetClass()->IsChildOf(DaySequenceClass);
 	}
 
-	SEQUENCER_API static FText BuildTooltipTextForCommand(const FText& InBaseText, const TSharedPtr<FUICommandInfo>& InCommand)
+	static FText BuildTooltipTextForCommand(const FText& InBaseText, const TSharedPtr<FUICommandInfo>& InCommand)
 	{
 		const TSharedRef<const FInputChord> FirstValidChord = InCommand->GetFirstValidChord();
 		if (FirstValidChord->IsValidChord())
@@ -57,14 +55,14 @@ public:
 	{}
 
 	//~ Begin IFilter
-	SEQUENCER_API virtual bool PassesFilter(InFilterType InItem) const override { return true; };
+	virtual bool PassesFilter(InFilterType InItem) const override { return true; };
 	//~ End IFilter
 
 	//~ Begin FFilterBase
 
-	SEQUENCER_API virtual FText GetDisplayName() const override { return FText::GetEmpty(); }
+	virtual FText GetDisplayName() const override { return FText::GetEmpty(); }
 
-	SEQUENCER_API virtual FText GetToolTipText() const override
+	virtual FText GetToolTipText() const override
 	{
 		if (const TSharedPtr<FUICommandInfo> ToggleCommand = GetToggleCommand())
 		{
@@ -73,7 +71,7 @@ public:
 		return GetDefaultToolTipText();
 	}
 
-	SEQUENCER_API virtual FLinearColor GetColor() const override { return FLinearColor::White; }
+	virtual FLinearColor GetColor() const override { return FLinearColor::White; }
 
 	virtual void ModifyContextMenu(FMenuBuilder& MenuBuilder) override {}
 
@@ -86,13 +84,13 @@ public:
 
 	//~ End FFilterBase
 
-	SEQUENCER_API ISequencer& GetSequencer() const { return FilterInterface.GetSequencer(); }
+	ISequencer& GetSequencer() const { return FilterInterface.GetSequencer(); }
 
-	SEQUENCER_API virtual ISequencerFilterBar& GetFilterInterface() const { return FilterInterface; }
+	virtual ISequencerFilterBar& GetFilterInterface() const { return FilterInterface; }
 
-	SEQUENCER_API virtual FText GetDefaultToolTipText() const { return FText(); }
-	SEQUENCER_API virtual FSlateIcon GetIcon() const { return FSlateIcon(); }
-	SEQUENCER_API virtual bool IsCustomTextFilter() const { return false; }
+	virtual FText GetDefaultToolTipText() const { return FText(); }
+	virtual FSlateIcon GetIcon() const { return FSlateIcon(); }
+	virtual bool IsCustomTextFilter() const { return false; }
 
 	virtual void BindCommands()
 	{
@@ -102,22 +100,22 @@ public:
 		}
 	}
 
-	SEQUENCER_API virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const { return nullptr; }
+	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const { return nullptr; }
 
-	SEQUENCER_API bool CanToggleFilter() const
+	bool CanToggleFilter() const
 	{
 		const FString FilterName = GetDisplayName().ToString();
 		return FilterInterface.IsFilterActiveByDisplayName(FilterName);
 	}
 
-	SEQUENCER_API void ToggleFilter()
+	void ToggleFilter()
 	{
 		const FString FilterName = GetDisplayName().ToString();
 		const bool bNewState = !FilterInterface.IsFilterActiveByDisplayName(FilterName);
 		FilterInterface.SetFilterActiveByDisplayName(FilterName, bNewState);
 	}
 
-	SEQUENCER_API virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const { return true; }
+	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const { return true; }
 
 protected:
 	void MapToggleAction(const TSharedPtr<FUICommandInfo>& InCommand)

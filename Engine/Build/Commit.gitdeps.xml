@@ -38369,6 +38369,7 @@
     <File Name="Engine/Content/Editor/Slate/Sequencer/Main_Icons/icon_ClockSource_PlayEveryFrame_16x.png" Hash="95edc448072c932c38d7257e48d4b6e92e9b858e" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/Main_Icons/icon_ClockSource_RelativeTimecode_16x.png" Hash="38fa77036254a429b94e70a336fb34166113358d" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/Main_Icons/icon_ClockSource_Timecode_16x.png" Hash="3e2c5400bef7446c7749d9b2166662ab09ea0bfd" />
+    <File Name="Engine/Content/Editor/Slate/Sequencer/Marker_16.svg" Hash="13946939b052ce280fe2769d0b322e0b9e9b170a" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/MoveTool_16px.png" Hash="e6ef5dc2fc1b2355b13a160bd6239c732037887e" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/MultipleEvents.png" Hash="faec345789431dc802db1f9d8fc996cc0bbc136f" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/MultipleIconOverlay.png" Hash="885287cd0aca1f1644df18f0e9f3da7b81be5fec" />
@@ -38424,9 +38425,6 @@
     <File Name="Engine/Content/Editor/Slate/Sequencer/SectionMarker.png" Hash="15a903d4ae5bb819ebd90bc5f51fb9d5576b64bc" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SectionStripeOverlay.png" Hash="9f74e66199f71455b49e9c991c52ba37006971ff" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SelectedTrackTint.png" Hash="dc8140cb0be3c2d2ded4e1dc97d49ee28b5b9f5c" />
-    <File Name="Engine/Content/Editor/Slate/Sequencer/SequenceNavigator/Marker_16.svg" Hash="13946939b052ce280fe2769d0b322e0b9e9b170a" />
-    <File Name="Engine/Content/Editor/Slate/Sequencer/SequenceNavigator/SequenceNavigator_16.svg" Hash="8f4c2c3964615f0617fad2dc8768618a050a00ed" />
-    <File Name="Engine/Content/Editor/Slate/Sequencer/SequenceNavigator/SequenceNavigator_20.svg" Hash="030557efc2bcc97109c42f05f5dddeeeaad23867" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SetPlayEnd.png" Hash="94f9f899e920b5b730c4d17a35239616bf21813a" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SetPlayStart.png" Hash="cd2c219b21ee073796ce3df50ebd18f2392633b2" />
     <File Name="Engine/Content/Editor/Slate/Sequencer/SpawnableDynamicBindingIconOverlay.png" Hash="9d46a9f90cc82fff72037e1fa9be3451eac4d040" />
@@ -74824,6 +74822,9 @@
     <File Name="Engine/Plugins/Experimental/SVGImporter/Resources/Icons/irregularpolygon.png" Hash="530966644fc6359f047b881d00dfd3a9cae914f0" />
     <File Name="Engine/Plugins/Experimental/SceneState/Content/Graph/EntryNodeShadow.png" Hash="58b107ebb8d6f61d45665603c78aa944185c6733" />
     <File Name="Engine/Plugins/Experimental/SceneState/Content/Graph/EntryNodeShadowSelected.png" Hash="9b72373035c561ed85d4b73ee6304ef549db8b56" />
+    <File Name="Engine/Plugins/Experimental/SequenceNavigator/Resources/Icon128.png" Hash="c77e5f3fe2e4c5203677c3800056180ce0517ec3" />
+    <File Name="Engine/Plugins/Experimental/SequenceNavigator/Resources/Icons/SequenceNavigator_16.svg" Hash="8f4c2c3964615f0617fad2dc8768618a050a00ed" />
+    <File Name="Engine/Plugins/Experimental/SequenceNavigator/Resources/Icons/SequenceNavigator_20.svg" Hash="030557efc2bcc97109c42f05f5dddeeeaad23867" />
     <File Name="Engine/Plugins/Experimental/Shotgrid/Content/Python/init_unreal.py" Hash="8d198fc34b58aad6794c2ad0cd2de6d56a065b20" />
     <File Name="Engine/Plugins/Experimental/Shotgrid/Resources/Icon128.png" Hash="93659f3b84e91172d45a8eef089ec7eb426e5d7c" />
     <File Name="Engine/Plugins/Experimental/Shotgrid/Resources/W18_SG_QAT_40x40.png" Hash="c0cd7ee9a8acfbfde8c4215cc9d3dbdc2f5281ce" />
@@ -164277,6 +164278,7 @@
     <Blob Hash="c77b023acbc13c3119713f8a133785a25f7b8b33" Size="188" PackHash="abde0559162516897837f9691f6e884785f2b52a" PackOffset="1727633" />
     <Blob Hash="c77b2e3ac336394813650ccdc9919124eda12c5c" Size="7769" PackHash="a6b6a117b373dfd1ac959c95cc7a6a99142a7a9b" PackOffset="322524" />
     <Blob Hash="c77cc16d1f2e4c107329fa4c96409302bf6f5466" Size="170248" PackHash="4c3f6e00f0831d613b8659f2e58fbfa9c5e9f80a" PackOffset="1658152" />
+    <Blob Hash="c77e5f3fe2e4c5203677c3800056180ce0517ec3" Size="8439" PackHash="9d710f6bd88a197beafbcc1f1f3909bb0b74134e" PackOffset="8" />
     <Blob Hash="c77f5e66d123f7bbfffcde19124a2791d25c16ac" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="346028" />
     <Blob Hash="c77fac5527118bfb9d5ea7aae747e76e54839974" Size="6645" PackHash="a02c8eb3d69998e3c6bb67b270ac22d2eea2ae4c" PackOffset="476145" />
     <Blob Hash="c77fae4c9405e1349791d3dd40ee43edda77d881" Size="21766" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="1245260" />
@@ -185752,6 +185754,7 @@
     <Pack Hash="9d6ce6c0ba763e6d749812df8660f09afb1ec8e1" Size="1540068" CompressedSize="101327" RemotePath="UnrealEngine-41756036" />
     <Pack Hash="9d6e83cd8b2489a39a328d5795ed1473f0d73e8e" Size="2587494" CompressedSize="572642" RemotePath="UnrealEngine-34567609" />
     <Pack Hash="9d709f58d715438dae35ebfa23c712ac0b4bc5b0" Size="1777980" CompressedSize="1531510" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="9d710f6bd88a197beafbcc1f1f3909bb0b74134e" Size="8447" CompressedSize="8442" RemotePath="UnrealEngine-42127356" />
     <Pack Hash="9d71b90dc5e93f5df7f79d8975156d733cf86bae" Size="46117" CompressedSize="8319" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="9d7e6a45b714fb4b2f0091e86c5d399931cb63c3" Size="35369089" CompressedSize="35336930" RemotePath="UnrealEngine-41236893" />
     <Pack Hash="9d7fa5c7b750fa47e0cc33a1a66a86e12858d499" Size="1437" CompressedSize="656" RemotePath="UnrealEngine-25357016" />

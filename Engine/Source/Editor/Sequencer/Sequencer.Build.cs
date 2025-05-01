@@ -22,7 +22,6 @@ public class Sequencer : ModuleRules
 				"Core", 
 				"CoreUObject", 
 				"CurveEditor",
-				"DeveloperSettings",
 				"InputCore",
 				"Engine", 
 				"Slate", 
@@ -45,7 +44,6 @@ public class Sequencer : ModuleRules
 				"PropertyEditor",
 				"ViewportInteraction",
 				"SerializedRecorderInterface",
-				"SourceControl",
 				"SubobjectDataInterface",
 				"ToolMenus",
 				"ToolWidgets",
@@ -69,7 +67,6 @@ public class Sequencer : ModuleRules
 			new string[] {
 				"LevelEditor",
 				"DesktopPlatform",
-				"WorkspaceMenuStructure"
 				}
 			);
 
@@ -86,7 +83,6 @@ public class Sequencer : ModuleRules
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
 				"LevelEditor",
-				"WorkspaceMenuStructure",
 				"MainFrame",
 				}
 			);

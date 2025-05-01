@@ -30,26 +30,26 @@ struct FSequencerFilterBarConfig
 public:
 	/** Common Filters */
 
-	bool IsFilterEnabled(const FString& InFilterName) const;
-	bool SetFilterEnabled(const FString& InFilterName, const bool bInActive);
+	SEQUENCER_API bool IsFilterEnabled(const FString& InFilterName) const;
+	SEQUENCER_API bool SetFilterEnabled(const FString& InFilterName, const bool bInActive);
 
-	bool IsFilterActive(const FString& InFilterName) const;
-	bool SetFilterActive(const FString& InFilterName, const bool bInActive);
+	SEQUENCER_API bool IsFilterActive(const FString& InFilterName) const;
+	SEQUENCER_API bool SetFilterActive(const FString& InFilterName, const bool bInActive);
 
 	const FSequencerFilterSet& GetCommonActiveSet() const;
 
 	/** Custom Text Filters */
 
-	TArray<FCustomTextFilterData>& GetCustomTextFilters();
-	bool HasCustomTextFilter(const FString& InFilterName) const;
-	FCustomTextFilterData* FindCustomTextFilter(const FString& InFilterName);
-	bool AddCustomTextFilter(FCustomTextFilterData InFilterData);
-	bool RemoveCustomTextFilter(const FString& InFilterName);
+	SEQUENCER_API TArray<FCustomTextFilterData>& GetCustomTextFilters();
+	SEQUENCER_API bool HasCustomTextFilter(const FString& InFilterName) const;
+	SEQUENCER_API FCustomTextFilterData* FindCustomTextFilter(const FString& InFilterName);
+	SEQUENCER_API bool AddCustomTextFilter(FCustomTextFilterData InFilterData);
+	SEQUENCER_API bool RemoveCustomTextFilter(const FString& InFilterName);
 
 	/** Filter Bar Layout */
 
-	EFilterBarLayout GetFilterBarLayout() const;
-	void SetFilterBarLayout(const EFilterBarLayout InLayout);
+	SEQUENCER_API EFilterBarLayout GetFilterBarLayout() const;
+	SEQUENCER_API void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
 protected:
 	/** The currently active set of common and custom text filters that should be restored on editor load */

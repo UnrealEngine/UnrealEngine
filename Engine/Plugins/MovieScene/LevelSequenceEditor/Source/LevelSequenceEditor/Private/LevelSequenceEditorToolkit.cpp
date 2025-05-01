@@ -45,7 +45,7 @@
 #include "SequencerUtilities.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "LevelSequenceNavigationToolProvider.h"
-#include "Tools/NavigationTool/Customization/NavigationToolExtender.h"
+#include "NavigationToolExtender.h"
 
 // @todo sequencer: hack: setting defaults for transform tracks
 
@@ -250,7 +250,6 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 		SequencerInitParams.HostCapabilities.bSupportsAddFromContentBrowser = true;
 		SequencerInitParams.HostCapabilities.bSupportsSidebar = true;
 		SequencerInitParams.HostCapabilities.bSupportsViewportSelectability = true;
-		SequencerInitParams.HostCapabilities.bSupportsNavigationTool = true;
 	}
 
 	ExtendSequencerToolbar("Sequencer.MainToolBar");
@@ -319,16 +318,18 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 		}
 	}
 
-	using namespace UE::Sequencer::NavigationTool;
-	if (const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool())
+	if (Sequencer.IsValid())
 	{
-		const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Tool);
+		using namespace UE::Sequencer::NavigationTool;
 
-		const TSharedPtr<FNavigationToolProvider> FoundProvider = FNavigationToolExtender::FindToolProvider(ToolId, FLevelSequenceNavigationToolProvider::Identifier);
+		const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Sequencer);
+
+		const TSharedPtr<FNavigationToolProvider> FoundProvider = FNavigationToolExtender::FindToolProvider(ToolId
+			, FLevelSequenceNavigationToolProvider::Identifier);
 		if (!FoundProvider.IsValid())
 		{
 			NavigationToolProvider = MakeShared<FLevelSequenceNavigationToolProvider>();
-			FNavigationToolExtender::RegisterToolProvider(ToolId, NavigationToolProvider.ToSharedRef());
+			FNavigationToolExtender::RegisterToolProvider(Sequencer.ToSharedRef(), NavigationToolProvider.ToSharedRef());
 		}
 	}
 }
@@ -996,14 +997,13 @@ void FLevelSequenceEditorToolkit::SaveAsset_Execute()
 
 void FLevelSequenceEditorToolkit::OnClose()
 {
-	if (NavigationToolProvider.IsValid())
+	if (Sequencer.IsValid() && NavigationToolProvider.IsValid())
 	{
 		using namespace UE::Sequencer::NavigationTool;
-		if (const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool())
-		{
-			const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Tool);
-			FNavigationToolExtender::UnregisterToolProvider(ToolId, NavigationToolProvider->GetIdentifier());
-		}
+
+		const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Sequencer);
+		FNavigationToolExtender::UnregisterToolProvider(ToolId, NavigationToolProvider->GetIdentifier());
+
 		NavigationToolProvider.Reset();
 	}
 

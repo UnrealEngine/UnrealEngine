@@ -22,7 +22,6 @@
 #include "MovieSceneSignedObject.h"
 #include "MovieSceneSequence.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Tools/NavigationTool/Customization/NavigationToolExtender.h"
 
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/CurveEditorIntegrationExtension.h"
@@ -710,11 +709,6 @@ public:
 		return ObjectSchemas;
 	}
 
-	UE::Sequencer::NavigationTool::FNavigationToolExtender& GetNavigationToolExtender() override
-	{
-		return NavigationToolExtender;
-	}
-
 private:
 
 	TSet<FAnimatedPropertyKey> PropertyAnimators;
@@ -789,8 +783,6 @@ private:
 	// Outliner Indicator Item Delegate Handles
 	FDelegateHandle ConditionOutlinerIndicatorHandle;
 	FDelegateHandle TimeWarpOutlinerIndicatorHandle;
-
-	UE::Sequencer::NavigationTool::FNavigationToolExtender NavigationToolExtender;
 };
 
 IMPLEMENT_MODULE(FSequencerModule, Sequencer);

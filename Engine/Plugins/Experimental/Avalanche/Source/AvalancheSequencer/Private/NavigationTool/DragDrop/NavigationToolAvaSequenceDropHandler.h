@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
-#include "Tools/NavigationTool/DragDropOps/Handlers/NavigationToolItemDropHandler.h"
+#include "DragDropOps/Handlers/NavigationToolItemDropHandler.h"
 
 class IAvaSequencer;
 enum class EItemDropZone;

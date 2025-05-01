@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Misc/FrameTime.h"
-#include "Tools/NavigationTool/NavigationToolDefines.h"
+#include "NavigationToolDefines.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FText;

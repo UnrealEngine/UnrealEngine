@@ -143,7 +143,6 @@
 #include "ContentBrowserModule.h"
 #include "Menus/SequencerToolbarUtils.h"
 #include "Settings/EditorExperimentalSettings.h"
-#include "Tools/NavigationTool/NavigationToolStyle.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -1671,18 +1670,6 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			ShowCurveEditorEntry.StyleNameOverride = SequencerToolbarStyleName;
 			CurveEditorSection.AddEntry(ShowCurveEditorEntry);
 		}
-	}
-
-	if (Sequencer->GetHostCapabilities().bSupportsNavigationTool)
-	{
-		FToolMenuSection& NavigationToolSection = InMenu->FindOrAddSection(TEXT("NavigationTool"));
-
-		FToolMenuEntry ShowNavigationToolEntry = FToolMenuEntry::InitToolBarButton(
-			FSequencerCommands::Get().ToggleNavigationToolVisible,
-			TAttribute<FText>(),TAttribute<FText>(),
-			FSlateIcon(FNavigationToolStyle::Get().GetStyleSetName(), TEXT("Icon.ToolBar")));
-		ShowNavigationToolEntry.StyleNameOverride = SequencerToolbarStyleName;
-		NavigationToolSection.AddEntry(ShowNavigationToolEntry);
 	}
 }
 

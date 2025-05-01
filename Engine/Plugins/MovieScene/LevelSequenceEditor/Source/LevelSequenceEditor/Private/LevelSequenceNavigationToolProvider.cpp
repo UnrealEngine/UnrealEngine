@@ -1,36 +1,33 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelSequenceNavigationToolProvider.h"
+#include "Columns/NavigationToolColorColumn.h"
+#include "Columns/NavigationToolColumnExtender.h"
+#include "Columns/NavigationToolCommentColumn.h"
+#include "Columns/NavigationToolHBiasColumn.h"
+#include "Columns/NavigationToolInTimeColumn.h"
+#include "Columns/NavigationToolItemsColumn.h"
+#include "Columns/NavigationToolLabelColumn.h"
+#include "Columns/NavigationToolLengthColumn.h"
+#include "Columns/NavigationToolLockColumn.h"
+#include "Columns/NavigationToolMarkerVisibilityColumn.h"
+#include "Columns/NavigationToolOutTimeColumn.h"
+#include "Columns/NavigationToolPlayheadColumn.h"
+#include "Columns/NavigationToolRevisionControlColumn.h"
+#include "Columns/NavigationToolStartFrameOffsetColumn.h"
+#include "Columns/NavigationToolTakeColumn.h"
+#include "Columns/NavigationToolDeactiveStateColumn.h"
+#include "Filters/Filters/NavigationToolBuiltInFilterParams.h"
+#include "Filters/Filters/NavigationToolFilterBase.h"
+#include "INavigationTool.h"
 #include "ISequencer.h"
 #include "ISourceControlModule.h"
+#include "Items/NavigationToolSequence.h"
 #include "LevelSequence.h"
+#include "NavigationToolSettings.h"
 #include "MovieScene.h"
-#include "Tools/NavigationTool/Columns/NavigationToolColorColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolColumnExtender.h"
-#include "Tools/NavigationTool/Columns/NavigationToolCommentColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolHBiasColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolInTimeColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolItemsColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolLabelColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolLengthColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolLockColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolMarkerVisibilityColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolOutTimeColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolPlayheadColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolRevisionControlColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolStartFrameOffsetColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolTakeColumn.h"
-#include "Tools/NavigationTool/Columns/NavigationToolDeactiveStateColumn.h"
-#include "Tools/NavigationTool/Filters/Filters/NavigationToolBuiltInFilterParams.h"
-#include "Tools/NavigationTool/Filters/Filters/NavigationToolFilterBase.h"
-#include "Tools/NavigationTool/INavigationTool.h"
-#include "Tools/NavigationTool/Items/NavigationToolSequence.h"
-#include "Tools/NavigationTool/NavigationToolSettings.h"
 
 #define LOCTEXT_NAMESPACE "LevelSequenceNavigationToolProvider"
-
-namespace UE::Sequencer::NavigationTool
-{
 
 const FName FLevelSequenceNavigationToolProvider::Identifier = TEXT("LevelSequence");
 
@@ -81,8 +78,10 @@ void FLevelSequenceNavigationToolProvider::OnDeactivate()
 		.Remove(DragDropInitializedDelegate);*/
 }
 
-void FLevelSequenceNavigationToolProvider::OnExtendColumns(FNavigationToolColumnExtender& OutExtender)
+void FLevelSequenceNavigationToolProvider::OnExtendColumns(UE::Sequencer::NavigationTool::FNavigationToolColumnExtender& OutExtender)
 {
+	using namespace UE::Sequencer::NavigationTool;
+
 	OutExtender.AddColumn<FNavigationToolPlayheadColumn>();
 	OutExtender.AddColumn<FNavigationToolDeactiveStateColumn>();
 	OutExtender.AddColumn<FNavigationToolMarkerVisibilityColumn>();
@@ -109,6 +108,8 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumns(FNavigationToolColumn
 
 void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews)
 {
+	using namespace UE::Sequencer::NavigationTool;
+
 	FNavigationToolColumnView& AnimationColumnView = OutColumnViews
 		.FindOrAdd(FNavigationToolColumnView(AnimationColumnViewName));
 
@@ -126,11 +127,13 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationT
 	FNavigationToolProvider::OnExtendColumnViews(OutColumnViews);
 }
 
-void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(INavigationTool& InTool
-	, const FNavigationToolItemPtr& InParentItem
-	, TArray<FNavigationToolItemPtr>& OutChildren
+void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(UE::Sequencer::NavigationTool::INavigationTool& InTool
+	, const UE::Sequencer::NavigationTool::FNavigationToolItemPtr& InParentItem
+	, TArray<UE::Sequencer::NavigationTool::FNavigationToolItemPtr>& OutChildren
 	, const bool bInRecursive)
 {
+	using namespace UE::Sequencer::NavigationTool;
+
 	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutChildren, bInRecursive);
 
 	// Only extending root item
@@ -172,7 +175,7 @@ void FLevelSequenceNavigationToolProvider::OnExtendBuiltInFilters(TArray<FNaviga
 	FNavigationToolProvider::OnExtendBuiltInFilters(OutFilterParams);
 }
 
-FMovieSceneEditorData* FLevelSequenceNavigationToolProvider::GetRootMovieSceneEditorData(const INavigationTool& InTool) const
+FMovieSceneEditorData* FLevelSequenceNavigationToolProvider::GetRootMovieSceneEditorData(const UE::Sequencer::NavigationTool::INavigationTool& InTool) const
 {
 	const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer();
 	if (!Sequencer.IsValid())
@@ -195,7 +198,7 @@ FMovieSceneEditorData* FLevelSequenceNavigationToolProvider::GetRootMovieSceneEd
 	return &RootMovieScene->GetEditorData();
 }
 
-FNavigationToolSaveState* FLevelSequenceNavigationToolProvider::GetSaveState(const INavigationTool& InTool) const
+FNavigationToolSaveState* FLevelSequenceNavigationToolProvider::GetSaveState(const UE::Sequencer::NavigationTool::INavigationTool& InTool) const
 {
 	if (FMovieSceneEditorData* const EditorData = GetRootMovieSceneEditorData(InTool))
 	{
@@ -204,14 +207,13 @@ FNavigationToolSaveState* FLevelSequenceNavigationToolProvider::GetSaveState(con
 	return nullptr;
 }
 
-void FLevelSequenceNavigationToolProvider::SetSaveState(const INavigationTool& InTool, const FNavigationToolSaveState& InSaveState) const
+void FLevelSequenceNavigationToolProvider::SetSaveState(const UE::Sequencer::NavigationTool::INavigationTool& InTool
+	, const FNavigationToolSaveState& InSaveState) const
 {
 	if (FMovieSceneEditorData* const EditorData = GetRootMovieSceneEditorData(InTool))
 	{
 		EditorData->NavigationToolState = InSaveState;
 	}
-}
-
 }
 
 #undef LOCTEXT_NAMESPACE

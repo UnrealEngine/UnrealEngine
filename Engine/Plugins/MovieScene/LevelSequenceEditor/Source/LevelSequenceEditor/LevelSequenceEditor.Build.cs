@@ -50,6 +50,7 @@ public class LevelSequenceEditor : ModuleRules
 				"MovieSceneTracks",
 				"Projects",
                 "PropertyEditor",
+                "SequenceNavigator",
 				"SequencerCore",
 				"Sequencer",
                 "Slate",

@@ -5,9 +5,8 @@
 #include "NavigationTool/NavigationToolAvaSequence.h"
 #include "NavigationTool/Columns/SAvaNavigationToolStatus.h"
 #include "Styling/AppStyle.h"
-#include "Tools/NavigationTool/INavigationTool.h"
-#include "Tools/NavigationTool/INavigationToolView.h"
-#include "Tools/NavigationTool/NavigationToolDefines.h"
+#include "INavigationTool.h"
+#include "INavigationToolView.h"
 
 #define LOCTEXT_NAMESPACE "AvaNavigationToolStatusColumn"
 
