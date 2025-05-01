@@ -1333,26 +1333,29 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<F
 	}
 }
 
-void FVulkanCommandListContext::RHIBuildAccelerationStructure(const FRayTracingSceneBuildParams& SceneBuildParams)
+void FVulkanCommandListContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
 {
-	FVulkanRayTracingScene* const Scene = ResourceCast(SceneBuildParams.Scene);
-	FVulkanBuffer* const ScratchBuffer = ResourceCast(SceneBuildParams.ScratchBuffer);
-	FVulkanBuffer* const InstanceBuffer = ResourceCast(SceneBuildParams.InstanceBuffer);
-
-	Scene->ReferencedGeometries.Reserve(SceneBuildParams.ReferencedGeometries.Num());
-
-	for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
+	for (const FRayTracingSceneBuildParams& SceneBuildParams : Params)
 	{
-		Scene->ReferencedGeometries.Add(ReferencedGeometry);
-	}
+		FVulkanRayTracingScene* const Scene = ResourceCast(SceneBuildParams.Scene);
+		FVulkanBuffer* const ScratchBuffer = ResourceCast(SceneBuildParams.ScratchBuffer);
+		FVulkanBuffer* const InstanceBuffer = ResourceCast(SceneBuildParams.InstanceBuffer);
 
-	BuildAccelerationStructure(
-		*this,
-		*Scene,
-		ScratchBuffer, SceneBuildParams.ScratchBufferOffset, 
-		InstanceBuffer, SceneBuildParams.InstanceBufferOffset,
-		SceneBuildParams.NumInstances,
-		SceneBuildParams.BuildMode);
+		Scene->ReferencedGeometries.Reserve(SceneBuildParams.ReferencedGeometries.Num());
+
+		for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
+		{
+			Scene->ReferencedGeometries.Add(ReferencedGeometry);
+		}
+
+		BuildAccelerationStructure(
+			*this,
+			*Scene,
+			ScratchBuffer, SceneBuildParams.ScratchBufferOffset,
+			InstanceBuffer, SceneBuildParams.InstanceBufferOffset,
+			SceneBuildParams.NumInstances,
+			SceneBuildParams.BuildMode);
+	}
 }
 
 template<typename ShaderType>

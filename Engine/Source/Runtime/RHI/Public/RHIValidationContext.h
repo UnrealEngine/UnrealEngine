@@ -388,7 +388,7 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
-		// #yuriy_todo: explicit transitions and state validation for BLAS
+		// #hwrt_todo: explicit transitions and state validation for BLAS
 		for (const FRayTracingGeometryBuildParams& P : Params)
 		{
 			const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
@@ -408,25 +408,28 @@ public:
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}
 
-	virtual void RHIBuildAccelerationStructure(const FRayTracingSceneBuildParams& SceneBuildParams) override final
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) override final
 	{
-		// #yuriy_todo: validate all referenced BLAS states
-		if (SceneBuildParams.Scene)
+		// #hwrt_todo: validate all referenced BLAS states
+		for (const FRayTracingSceneBuildParams& P : Params)
 		{
-			Tracker->Assert(SceneBuildParams.Scene->GetWholeResourceIdentity(), ERHIAccess::BVHWrite);
-		}
+			if (P.Scene)
+			{
+				Tracker->Assert(P.Scene->GetWholeResourceIdentity(), ERHIAccess::BVHWrite);
+			}
 
-		if (SceneBuildParams.InstanceBuffer)
-		{
-			Tracker->Assert(SceneBuildParams.InstanceBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
-		}
+			if (P.InstanceBuffer)
+			{
+				Tracker->Assert(P.InstanceBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+			}
 
-		if (SceneBuildParams.ScratchBuffer)
-		{
-			Tracker->Assert(SceneBuildParams.ScratchBuffer->GetWholeResourceIdentity(), ERHIAccess::UAVCompute);
+			if (P.ScratchBuffer)
+			{
+				Tracker->Assert(P.ScratchBuffer->GetWholeResourceIdentity(), ERHIAccess::UAVCompute);
+			}
 		}
 		
-		RHIContext->RHIBuildAccelerationStructure(SceneBuildParams);
+		RHIContext->RHIBuildAccelerationStructures(Params);
 	}
 
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset) override final
@@ -1261,24 +1264,27 @@ public:
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}
 
-	virtual void RHIBuildAccelerationStructure(const FRayTracingSceneBuildParams& SceneBuildParams) override final
+	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) override final
 	{
-		if (SceneBuildParams.Scene)
+		for (const FRayTracingSceneBuildParams& P : Params)
 		{
-			Tracker->Assert(SceneBuildParams.Scene->GetWholeResourceIdentity(), ERHIAccess::BVHWrite);
+			if (P.Scene)
+			{
+				Tracker->Assert(P.Scene->GetWholeResourceIdentity(), ERHIAccess::BVHWrite);
+			}
+
+			if (P.InstanceBuffer)
+			{
+				Tracker->Assert(P.InstanceBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+			}
+
+			if (P.ScratchBuffer)
+			{
+				Tracker->Assert(P.ScratchBuffer->GetWholeResourceIdentity(), ERHIAccess::UAVCompute);
+			}
 		}
 
-		if (SceneBuildParams.InstanceBuffer)
-		{
-			Tracker->Assert(SceneBuildParams.InstanceBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
-		}
-
-		if (SceneBuildParams.ScratchBuffer)
-		{
-			Tracker->Assert(SceneBuildParams.ScratchBuffer->GetWholeResourceIdentity(), ERHIAccess::UAVCompute);
-		}
-
-		RHIContext->RHIBuildAccelerationStructure(SceneBuildParams);
+		RHIContext->RHIBuildAccelerationStructures(Params);
 	}
 
 	virtual void RHIBindAccelerationStructureMemory(FRHIRayTracingScene* Scene, FRHIBuffer* Buffer, uint32 BufferOffset) override final

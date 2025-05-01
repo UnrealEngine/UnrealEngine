@@ -502,10 +502,10 @@ void FRHICommandBindAccelerationStructureMemory::Execute(FRHICommandListBase& Cm
 	INTERNAL_DECORATOR_COMPUTE(RHIBindAccelerationStructureMemory)(Scene, Buffer, BufferOffset);
 }
 
-void FRHICommandBuildAccelerationStructure::Execute(FRHICommandListBase& CmdList)
+void FRHICommandBuildSceneAccelerationStructures::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(BuildAccelerationStructure);
-	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructure)(SceneBuildParams);
+	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructures)(Params);
 }
 
 void FRHICommandCommitRayTracingBindings::Execute(FRHICommandListBase& CmdList)

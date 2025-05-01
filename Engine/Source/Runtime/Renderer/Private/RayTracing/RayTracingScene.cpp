@@ -32,6 +32,13 @@ static TAutoConsoleVariable<bool> CVarRayTracingSceneUseTracingFeedback(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarRayTracingSceneBatchedBuild(
+	TEXT("r.RayTracing.Scene.BatchedBuild"),
+	true,
+	TEXT("Whether to batch TLAS builds. Should be kept enabled since batched builds reduce barriers on GPU."),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarRayTracingSceneCompactInstances(
 	TEXT("r.RayTracing.Scene.CompactInstances"),
 	false,
@@ -342,10 +349,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneBuildPassParams, )
-	RDG_BUFFER_ACCESS(ScratchBuffer, ERHIAccess::UAVCompute)
-	RDG_BUFFER_ACCESS(InstanceBuffer, ERHIAccess::SRVCompute)
-	RDG_BUFFER_ACCESS(TLASBuffer, ERHIAccess::BVHWrite)
-
+	RDG_BUFFER_ACCESS_ARRAY(TLASBuildBuffers)
 	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -356,34 +360,63 @@ END_SHADER_PARAMETER_STRUCT()
 void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef DynamicGeometryScratchBuffer)
 {
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
-	
+
+	FRayTracingSceneBuildPassParams* PassParams = GraphBuilder.AllocParameters<FRayTracingSceneBuildPassParams>();
+	PassParams->DynamicGeometryScratchBuffer = DynamicGeometryScratchBuffer; // TODO: Is this necessary?
+
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
 		FLayer& Layer = Layers[LayerIndex];
 
-		FRayTracingSceneBuildPassParams* PassParams = GraphBuilder.AllocParameters<FRayTracingSceneBuildPassParams>();
-		PassParams->ScratchBuffer = Layer.BuildScratchBuffer;
-		PassParams->InstanceBuffer = Layer.InstanceBuffer;
-		PassParams->TLASBuffer = Layer.RayTracingSceneBufferRDG;
-		PassParams->DynamicGeometryScratchBuffer = DynamicGeometryScratchBuffer; // TODO: Is this necessary?
+		PassParams->TLASBuildBuffers.Emplace(Layer.BuildScratchBuffer, ERHIAccess::UAVCompute);
+		PassParams->TLASBuildBuffers.Emplace(Layer.InstanceBuffer, ERHIAccess::SRVCompute);
+		PassParams->TLASBuildBuffers.Emplace(Layer.RayTracingSceneBufferRDG, ERHIAccess::BVHWrite);
+	}
 
-		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingBuildScene"), PassParams, ComputePassFlags,
-			[PassParams, &Layer](FRHICommandList& RHICmdList)
+	GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingBuildScene"), PassParams, ComputePassFlags,
+		[PassParams, this](FRHICommandList& RHICmdList)
+		{
+			const bool bUseBatchedBuild = CVarRayTracingSceneBatchedBuild.GetValueOnRenderThread();
+
+			TArray<FRayTracingSceneBuildParams> BatchedBuildParams;
+			BatchedBuildParams.Reserve(NumLayers);
+
+			for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 			{
+				FLayer& Layer = Layers[LayerIndex];
+
 				FRayTracingSceneBuildParams BuildParams;
 				BuildParams.Scene = Layer.RayTracingSceneRHI;
-				BuildParams.ScratchBuffer = PassParams->ScratchBuffer->GetRHI();
+				BuildParams.ScratchBuffer = Layer.BuildScratchBuffer->GetRHI();
 				BuildParams.ScratchBufferOffset = 0;
-				BuildParams.InstanceBuffer = PassParams->InstanceBuffer->GetRHI();
+				BuildParams.InstanceBuffer = Layer.InstanceBuffer->GetRHI();
 				BuildParams.InstanceBufferOffset = 0;
 				BuildParams.NumInstances = Layer.MaxNumInstances;
 				BuildParams.ReferencedGeometries = Layer.InstanceBufferBuilder.GetReferencedGeometries();
 
-				RHICmdList.BindAccelerationStructureMemory(Layer.RayTracingSceneRHI, PassParams->TLASBuffer->GetRHI(), 0);
-				RHICmdList.BuildAccelerationStructure(BuildParams);
-			});
+				RHICmdList.BindAccelerationStructureMemory(Layer.RayTracingSceneRHI, Layer.RayTracingSceneBufferRDG->GetRHI(), 0);
+
+				if (bUseBatchedBuild)
+				{
+					BatchedBuildParams.Add(BuildParams);
+				}
+				else
+				{
+					RHICmdList.BuildAccelerationStructure(BuildParams);
+				}
+			}
+
+			if (bUseBatchedBuild)
+			{
+				RHICmdList.BuildAccelerationStructures(BatchedBuildParams);
+			}
+		});
 
 #if !UE_BUILD_SHIPPING
+	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+	{
+		FLayer& Layer = Layers[LayerIndex];
+
 		if (GRayTracingSerializeSceneNextFrame && GRHIGlobals.RayTracing.SupportsSerializeAccelerationStructure)
 		{
 			FRayTracingSceneSerializePassParams* SerializePassParams = GraphBuilder.AllocParameters<FRayTracingSceneSerializePassParams>();
@@ -399,12 +432,10 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 					RHICmdList.SerializeAccelerationStructure(Layer.RayTracingSceneRHI, *OutputFilename);
 				});
 		}
-#endif
 	}
 
-#if !UE_BUILD_SHIPPING
 	GRayTracingSerializeSceneNextFrame = false;
-#endif
+#endif // !UE_BUILD_SHIPPING
 }
 
 struct FRayTracingProcessFeedbackCS : public FGlobalShader

@@ -2586,12 +2586,12 @@ FRHICOMMAND_UNNAMED(FRHICommandBindAccelerationStructureMemory)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
-FRHICOMMAND_UNNAMED(FRHICommandBuildAccelerationStructure)
+FRHICOMMAND_UNNAMED(FRHICommandBuildSceneAccelerationStructures)
 {
-	FRayTracingSceneBuildParams SceneBuildParams;
+	TConstArrayView<FRayTracingSceneBuildParams> Params;
 
-	explicit FRHICommandBuildAccelerationStructure(FRayTracingSceneBuildParams InSceneBuildParams)
-		: SceneBuildParams(MoveTemp(InSceneBuildParams))
+	explicit FRHICommandBuildSceneAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> InParams)
+		: Params(InParams)
 	{}
 
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -3811,19 +3811,37 @@ public:
 
 	FORCEINLINE_DEBUGGABLE void BuildAccelerationStructure(const FRayTracingSceneBuildParams& SceneBuildParams)
 	{
+		BuildAccelerationStructures(MakeConstArrayView(&SceneBuildParams, 1));
+	}
+
+	FORCEINLINE_DEBUGGABLE void BuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
+	{
 		if (Bypass())
 		{
-			GetComputeContext().RHIBuildAccelerationStructure(SceneBuildParams);
+			GetComputeContext().RHIBuildAccelerationStructures(Params);
 		}
 		else
 		{
-			FRayTracingSceneBuildParams InlineParams = SceneBuildParams;
-			InlineParams.ReferencedGeometries = AllocArray(SceneBuildParams.ReferencedGeometries);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			InlineParams.PerInstanceGeometries = AllocArray(SceneBuildParams.PerInstanceGeometries);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			// Copy the params themselves as well their ReferencedGeometries, if there are any.
+			// AllocArray() can't be used here directly, as we have to modify the params after copy.
+			size_t DataSize = sizeof(FRayTracingSceneBuildParams) * Params.Num();
+			FRayTracingSceneBuildParams* InlineParams = (FRayTracingSceneBuildParams*)Alloc(DataSize, alignof(FRayTracingSceneBuildParams));
+			FMemory::Memcpy(InlineParams, Params.GetData(), DataSize);
+			for (int32 Index = 0; Index < Params.Num(); ++Index)
+			{
+				if (Params[Index].ReferencedGeometries.Num())
+				{
+					InlineParams[Index].ReferencedGeometries = AllocArray(Params[Index].ReferencedGeometries);
+				}
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				if (Params[Index].PerInstanceGeometries.Num())
+				{
+					InlineParams[Index].PerInstanceGeometries = AllocArray(Params[Index].PerInstanceGeometries);
+				}
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
 
-			ALLOC_COMMAND(FRHICommandBuildAccelerationStructure)(MoveTemp(InlineParams));
+			ALLOC_COMMAND(FRHICommandBuildSceneAccelerationStructures)(MakeConstArrayView(InlineParams, Params.Num()));
 
 			// This RHI command modifies members of the FRHIRayTracingScene inside platform RHI implementations.
 			// It therefore needs the RHI lock fence to prevent races on those members.

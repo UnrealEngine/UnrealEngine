@@ -4350,15 +4350,16 @@ void FD3D12RayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 	BufferOffset = InBufferOffset;
 }
 
-void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
+void PrepareAccelerationStructureBuild(
+	FD3D12CommandContext& CommandContext,
 	FD3D12RayTracingScene& Scene,
 	FD3D12Buffer* ScratchBuffer, uint32 ScratchBufferOffset,
 	FD3D12Buffer* InstanceBuffer, uint32 InstanceBufferOffset,
 	uint32 NumInstances,
-	EAccelerationStructureBuildMode BuildMode)
+	EAccelerationStructureBuildMode BuildMode,
+	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& OutBuildDesc)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(BuildAccelerationStructure_TopLevel);
-	SCOPE_CYCLE_COUNTER(STAT_D3D12BuildTLAS);
+	TRACE_CPUPROFILER_EVENT_SCOPE(PrepareAccelerationStructureBuild_TopLevel);
 
 	check(InstanceBuffer != nullptr);
 	checkf(NumInstances <= Scene.Initializer.MaxNumInstances, TEXT("NumInstances must be less or equal to MaxNumInstances"));
@@ -4542,7 +4543,6 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 			InstanceBuffer, InstanceBufferOffset, InstanceBufferStride);
 	}
 
-	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC BuildDesc;
 	{
 		const D3D12_GPU_VIRTUAL_ADDRESS BufferAddress = AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress() + Scene.BufferOffset;
 		D3D12_GPU_VIRTUAL_ADDRESS ScratchAddress = ScratchBuffer->ResourceLocation.GetGPUVirtualAddress() + ScratchBufferOffset;
@@ -4555,24 +4555,24 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 			TEXT("TLAS scratch buffer (plus offset) must be aligned to %lld bytes."),
 			GRHIRayTracingScratchBufferAlignment);
 
-		BuildDesc.Inputs = {};
-		BuildDesc.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
-		BuildDesc.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
-		BuildDesc.Inputs.NumDescs = NumInstances;
-		BuildDesc.Inputs.InstanceDescs = InstanceBuffer->ResourceLocation.GetGPUVirtualAddress() + InstanceBufferOffset;
-		BuildDesc.Inputs.Flags = TranslateRayTracingAccelerationStructureFlags(Scene.Initializer.BuildFlags);
+		OutBuildDesc.Inputs = {};
+		OutBuildDesc.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+		OutBuildDesc.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+		OutBuildDesc.Inputs.NumDescs = NumInstances;
+		OutBuildDesc.Inputs.InstanceDescs = InstanceBuffer->ResourceLocation.GetGPUVirtualAddress() + InstanceBufferOffset;
+		OutBuildDesc.Inputs.Flags = TranslateRayTracingAccelerationStructureFlags(Scene.Initializer.BuildFlags);
 
 		if (bIsUpdate)
 		{
 			checkf(EnumHasAllFlags(Scene.Initializer.BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate),
 				TEXT("Acceleration structure must be created with FRayTracingGeometryInitializer::bAllowUpdate=true to perform refit / update."));
 
-			BuildDesc.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE;
+			OutBuildDesc.Inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE;
 		}
 
-		BuildDesc.DestAccelerationStructureData = BufferAddress;
-		BuildDesc.ScratchAccelerationStructureData = ScratchAddress;
-		BuildDesc.SourceAccelerationStructureData = bIsUpdate ? BufferAddress : D3D12_GPU_VIRTUAL_ADDRESS(0);
+		OutBuildDesc.DestAccelerationStructureData = BufferAddress;
+		OutBuildDesc.ScratchAccelerationStructureData = ScratchAddress;
+		OutBuildDesc.SourceAccelerationStructureData = bIsUpdate ? BufferAddress : D3D12_GPU_VIRTUAL_ADDRESS(0);
 
 		if (bIsUpdate)
 		{
@@ -4583,23 +4583,6 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 			INC_DWORD_STAT(STAT_D3D12RayTracingBuiltTLAS);
 		}
 	}
-
-	// UAV barrier is used here to ensure that all bottom level acceleration structures are built
-	CommandContext.AddUAVBarrier();
-	CommandContext.FlushResourceBarriers();
-
-	// Build the actual acceleration structure
-	CommandContext.BuildAccelerationStructuresInternal(MakeConstArrayView(&BuildDesc, 1));
-
-	// UAV barrier is used here to ensure that the acceleration structure build is complete before any rays are traced
-	// #dxr_todo: these barriers should ideally be inserted by the high level code to allow more overlapped execution
-	CommandContext.AddUAVBarrier();
-
-	Scene.bBuilt = true;
-
-#if D3D12_RHI_SUPPORT_RAYTRACING_SCENE_DEBUGGING
-	D3D12RayTracingSceneDebugUpdate(Scene, InstanceBuffer, InstanceBufferOffset, CommandContext);
-#endif // D3D12_RHI_SUPPORT_RAYTRACING_SCENE_DEBUGGING
 }
 
 void FD3D12RayTracingScene::UpdateResidency(FD3D12CommandContext& CommandContext) const
@@ -4826,27 +4809,62 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 	AddUAVBarrier();
 }
 
-void FD3D12CommandContext::RHIBuildAccelerationStructure(const FRayTracingSceneBuildParams& SceneBuildParams)
+void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
 {
-	FD3D12RayTracingScene* Scene = FD3D12DynamicRHI::ResourceCast(SceneBuildParams.Scene);
-	FD3D12Buffer* ScratchBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.ScratchBuffer);
-	FD3D12Buffer* InstanceBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.InstanceBuffer);
+	TRACE_CPUPROFILER_EVENT_SCOPE(BuildAccelerationStructures_TopLevel);
+	SCOPE_CYCLE_COUNTER(STAT_D3D12BuildTLAS);
 
-	Scene->ReferencedGeometries.Reserve(SceneBuildParams.ReferencedGeometries.Num());
+	TArray<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC, TInlineAllocator<8>> BuildDescs;
+	BuildDescs.Reserve(Params.Num());
 
-	for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
+	for (const FRayTracingSceneBuildParams& SceneBuildParams : Params)
 	{
-		Scene->ReferencedGeometries.Add(ReferencedGeometry);
+		FD3D12RayTracingScene* Scene = FD3D12DynamicRHI::ResourceCast(SceneBuildParams.Scene);
+		FD3D12Buffer* ScratchBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.ScratchBuffer);
+		FD3D12Buffer* InstanceBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.InstanceBuffer);
+
+		Scene->ReferencedGeometries.Reserve(SceneBuildParams.ReferencedGeometries.Num());
+
+		for (FRHIRayTracingGeometry* ReferencedGeometry : SceneBuildParams.ReferencedGeometries)
+		{
+			Scene->ReferencedGeometries.Add(ReferencedGeometry);
+		}
+
+		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& BuildDesc = BuildDescs.AddDefaulted_GetRef();
+
+		PrepareAccelerationStructureBuild(
+			*this,
+			*Scene,
+			ScratchBuffer, SceneBuildParams.ScratchBufferOffset,
+			InstanceBuffer, SceneBuildParams.InstanceBufferOffset,
+			SceneBuildParams.NumInstances,
+			SceneBuildParams.BuildMode,
+			BuildDesc
+		);
 	}
 
-	BuildAccelerationStructure(
-		*this,
-		*Scene,
-		ScratchBuffer, SceneBuildParams.ScratchBufferOffset,
-		InstanceBuffer, SceneBuildParams.InstanceBufferOffset,
-		SceneBuildParams.NumInstances,
-		SceneBuildParams.BuildMode
-	);
+	// UAV barrier is used here to ensure that all bottom level acceleration structures are built
+	AddUAVBarrier();
+	FlushResourceBarriers();
+
+	BuildAccelerationStructuresInternal(BuildDescs);
+
+	// UAV barrier is used here to ensure that the acceleration structure build is complete before any rays are traced
+	// #dxr_todo: these barriers should ideally be inserted by the high level code to allow more overlapped execution
+	AddUAVBarrier();
+
+	for (const FRayTracingSceneBuildParams& SceneBuildParams : Params)
+	{
+		FD3D12RayTracingScene* Scene = FD3D12DynamicRHI::ResourceCast(SceneBuildParams.Scene);
+		FD3D12Buffer* ScratchBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.ScratchBuffer);
+		FD3D12Buffer* InstanceBuffer = RetrieveObject<FD3D12Buffer>(SceneBuildParams.InstanceBuffer);
+
+		Scene->bBuilt = true;
+
+#if D3D12_RHI_SUPPORT_RAYTRACING_SCENE_DEBUGGING
+		D3D12RayTracingSceneDebugUpdate(*Scene, InstanceBuffer, SceneBuildParams.InstanceBufferOffset, *this);
+#endif // D3D12_RHI_SUPPORT_RAYTRACING_SCENE_DEBUGGING
+	}
 }
 
 void FD3D12CommandContext::RHIBindAccelerationStructureMemory(FRHIRayTracingScene* InScene, FRHIBuffer* InBuffer, uint32 InBufferOffset)

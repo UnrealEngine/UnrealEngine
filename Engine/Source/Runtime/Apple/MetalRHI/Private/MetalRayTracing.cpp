@@ -538,15 +538,18 @@ void FMetalRayTracingScene::BuildAccelerationStructure(
 }
 
 
-void FMetalRHICommandContext::RHIBuildAccelerationStructure(const FRayTracingSceneBuildParams& SceneBuildParams)
+void FMetalRHICommandContext::RHIBuildAccelerationStructure(TConstArrayView<FRayTracingSceneBuildParams> Params)
 {
-	FMetalRayTracingScene* const Scene = ResourceCast(SceneBuildParams.Scene);
-	FMetalRHIBuffer* const ScratchBuffer = ResourceCast(SceneBuildParams.ScratchBuffer);
-	FMetalRHIBuffer* const InstanceBuffer = ResourceCast(SceneBuildParams.InstanceBuffer);
-	Scene->BuildAccelerationStructure(
-		*this,
-		ScratchBuffer, SceneBuildParams.ScratchBufferOffset,
-		InstanceBuffer, SceneBuildParams.InstanceBufferOffset);
+	for (const FRayTracingSceneBuildParams& SceneBuildParams : Params)
+	{
+		FMetalRayTracingScene* const Scene = ResourceCast(SceneBuildParams.Scene);
+		FMetalRHIBuffer* const ScratchBuffer = ResourceCast(SceneBuildParams.ScratchBuffer);
+		FMetalRHIBuffer* const InstanceBuffer = ResourceCast(SceneBuildParams.InstanceBuffer);
+		Scene->BuildAccelerationStructure(
+			*this,
+			ScratchBuffer, SceneBuildParams.ScratchBufferOffset,
+			InstanceBuffer, SceneBuildParams.InstanceBufferOffset);
+	}
 }
 
 void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
