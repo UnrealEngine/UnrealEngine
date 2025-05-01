@@ -132,6 +132,24 @@ void SMediaPlateEditorMediaDetails::Construct(const FArguments& InArgs,
 									SAssignNew(NumTilesText, STextBlock)
 									.TextStyle(SlateStyle, StyleName)
 								]
+							// Start Timecode.
+							+ SVerticalBox::Slot()
+								.AutoHeight()
+								.VAlign(VAlign_Center)
+								.Padding(4.0f)
+								[
+									SAssignNew(StartTimecodeText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
+								]
+							// Seek Performance
+							+ SVerticalBox::Slot()
+								.AutoHeight()
+								.VAlign(VAlign_Center)
+								.Padding(4.0f)
+								[
+									SAssignNew(SeekPerformance, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
+								]
 						]
 				]
 
@@ -161,6 +179,8 @@ void SMediaPlateEditorMediaDetails::UpdateDetails()
 	int64 ResourceSize = 0;
 	int32 SurfaceWidth = 0;
 	int32 SurfaceHeight = 0;
+	FString StartTimecode;
+	int32 KeyframeInterval = -1;
 
 	if (MediaPlate.IsValid())
 	{
@@ -174,6 +194,8 @@ void SMediaPlateEditorMediaDetails::UpdateDetails()
 			FIntPoint NumTiles(EForceInit::ForceInitToZero);
 			MediaPlayer->GetMediaInfo<FIntPoint>(NumTiles, UMediaPlayer::MediaInfoNameSourceNumTiles.Resolve());
 			NumTotalTiles = NumTiles.X * NumTiles.Y;
+			MediaPlayer->GetMediaInfo<FString>(StartTimecode, UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve());
+			MediaPlayer->GetMediaInfo<int32>(KeyframeInterval, UMediaPlayer::MediaInfoNameKeyframeInterval.Resolve());
 		}
 
 		// Get texture info,
@@ -210,6 +232,30 @@ void SMediaPlateEditorMediaDetails::UpdateDetails()
 		FText::AsNumber(SurfaceWidth), FText::AsNumber(SurfaceHeight)));
 	ResourceSizeText->SetText(FText::Format(LOCTEXT("ResourceSize", "Resource Size: {0} KB"),
 		FText::AsNumber(ResourceSize)));
+
+	if (!StartTimecode.IsEmpty())
+	{
+		StartTimecodeText->SetText(FText::Format(LOCTEXT("StartTimecode", "Start Timecode: {0}"), FText::FromString(StartTimecode)));
+	}
+	StartTimecodeText->SetVisibility(!StartTimecode.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed);
+	
+	/*
+		The keyframe interval is one of:
+		  -1 : no information returned (unknown)
+		   0 : unknown keyframe spacing, not every frame is a keyframe but the spacing is variable or cannot be determined
+		   1 : every frame is a keyframe
+		  >1 : every n'th frame is a keyframe
+	*/
+	if (KeyframeInterval >= 0)
+	{
+		SeekPerformance->SetText(FText::Format(LOCTEXT("SeekPerformance", "Seek Performance: {0}"), KeyframeInterval == 1 ? LOCTEXT("SeekPerformanceF", "Fast") : LOCTEXT("SeekPerformanceS", "Slow (GOP codec)")));
+		SeekPerformance->SetVisibility(EVisibility::Visible);
+	}
+	else
+	{
+		SeekPerformance->SetVisibility(EVisibility::Collapsed);
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

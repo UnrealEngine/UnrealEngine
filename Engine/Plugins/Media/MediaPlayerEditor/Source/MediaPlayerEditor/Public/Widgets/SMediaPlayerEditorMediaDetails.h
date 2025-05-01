@@ -49,6 +49,7 @@ private:
 	TWeakObjectPtr<UMediaTexture> MediaTexture;
 
 	/** Our widgets. */
+	TSharedPtr<STextBlock> MediaPlayerName;
 	TSharedPtr<STextBlock> FormatText;
 	TSharedPtr<STextBlock> FrameRateText;
 	TSharedPtr<STextBlock> LODBiasText;
