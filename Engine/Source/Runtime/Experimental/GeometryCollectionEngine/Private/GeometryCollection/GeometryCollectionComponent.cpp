@@ -6902,7 +6902,7 @@ void UGeometryCollectionComponent::SetLocalRestTransforms(const TArray<FTransfor
 	{
 		// get the current transform and will use this array to update
 		TArray<FTransform> LocalTransforms = GetInitialLocalRestTransforms();
-		if (LocalTransforms.Num() == NewTransforms.Num())
+		if (LocalTransforms.Num() == NewTransforms.Num() && NewTransforms.Num() > 0)
 		{
 			FGeometryCollection& GeometryCollection = *RestCollection->GetGeometryCollection();
 			const TManagedArray<FTransform>* MassToLocal = GeometryCollection.FindAttribute<FTransform>("MassToLocal", FGeometryCollection::TransformGroup);
