@@ -97,6 +97,11 @@ private:
 	NIAGARAEDITOR_API void RefreshIssues(TArray<FStackIssue>& NewIssues);
 	NIAGARAEDITOR_API void ProcessRendererIssues(const TArray<FNiagaraRendererFeedback>& InIssues, EStackIssueSeverity Severity, TArray<FStackIssue>& OutIssues);
 
+	virtual bool SupportsDebugDraw() const override;
+	virtual TOptional<FText> GetDebugDrawTooltip() const override;
+	virtual bool IsDebugDrawEnabled() const override;
+	virtual void SetDebugDrawEnabled(bool bInEnabled) override;
+
 private:
 	TSharedPtr<INiagaraStackRenderersOwner> RenderersOwner;
 

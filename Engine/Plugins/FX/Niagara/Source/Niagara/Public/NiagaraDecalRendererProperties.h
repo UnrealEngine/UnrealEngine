@@ -54,6 +54,9 @@ public:
 	virtual ENiagaraRendererSourceDataMode GetCurrentSourceMode() const override { return SourceMode; }
 	virtual bool PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore) override;
 	virtual bool NeedsMIDsForMaterials() const override { return MaterialParameters.HasAnyBindings(); }
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW
+	virtual bool SupportsDebugDraw() const { return true; }
+#endif
 	//UNiagaraRendererProperties Interface END
 
 	void UpdateMICs();

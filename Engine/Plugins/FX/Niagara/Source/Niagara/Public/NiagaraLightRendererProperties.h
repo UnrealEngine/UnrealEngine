@@ -45,6 +45,9 @@ public:
 	virtual ENiagaraRendererSourceDataMode GetCurrentSourceMode() const override { return SourceMode; }
 	virtual bool PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore) override;
 	virtual void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData) override;
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW
+	virtual bool SupportsDebugDraw() const { return true; }
+#endif
 	//UNiagaraRendererProperties Interface END
 
 	/** Whether or not to draw a single element for the Emitter or to draw the particles.*/

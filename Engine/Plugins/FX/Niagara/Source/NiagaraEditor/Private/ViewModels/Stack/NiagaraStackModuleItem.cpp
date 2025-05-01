@@ -1343,6 +1343,23 @@ void UNiagaraStackModuleItem::SetIsEnabledInternal(bool bInIsEnabled)
 	OnRequestFullRefreshDeferred().Broadcast();
 }
 
+bool UNiagaraStackModuleItem::SupportsDebugDraw() const
+{
+	return GetModuleNode().ContainsDebugSwitch();
+}
+
+TOptional<FText> UNiagaraStackModuleItem::GetDebugDrawTooltip() const
+{
+	if (FVersionedNiagaraScriptData* ScriptData = GetModuleNode().GetScriptData())
+	{
+		if (ScriptData->DebugDrawMessage.IsEmpty() == false)
+		{
+			return ScriptData->DebugDrawMessage;
+		}
+	}
+	return {};
+}
+
 bool UNiagaraStackModuleItem::IsDebugDrawEnabled() const
 {
 	return FunctionCallNode->DebugState != ENiagaraFunctionDebugState::NoDebug;

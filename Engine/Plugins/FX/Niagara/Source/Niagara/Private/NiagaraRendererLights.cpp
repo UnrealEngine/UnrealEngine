@@ -16,17 +16,58 @@
 #include "PrimitiveViewRelevance.h"
 #include "SceneInterface.h"
 
+#include "Async/Async.h"
+#include "Components/LineBatchComponent.h"
+#include "Engine/World.h"
 #include "SceneView.h"
 
 DECLARE_CYCLE_STAT(TEXT("Generate Particle Lights"), STAT_NiagaraGenLights, STATGROUP_Niagara);
 
-static bool GbEnableNiagaraLightRendering = true;
-static FAutoConsoleVariableRef CVarEnableNiagaraLightRendering(
-	TEXT("fx.EnableNiagaraLightRendering"),
-	GbEnableNiagaraLightRendering,
-	TEXT("If false Niagara Light Renderers are disabled."),
-	ECVF_Default
-);
+namespace NiagaraRendererLightsPrivate
+{
+	static bool GbRendererEnabled = true;
+	static FAutoConsoleVariableRef CVarGbRendererEnabled(
+		TEXT("fx.EnableNiagaraLightRendering"),
+		GbRendererEnabled,
+		TEXT("If false Niagara Light Renderers are disabled."),
+		ECVF_Default
+	);
+
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW 
+	void DebugDraw(FNiagaraSystemInstance* SystemInstance, TArrayView<FNiagaraRendererLights::SimpleLightData> InLightData)
+	{
+		UWorld* World = SystemInstance->GetWorld();
+		if (World == nullptr || InLightData.Num() == 0)
+		{
+			return;
+		}
+
+		AsyncTask(
+			ENamedThreads::GameThread,
+			[WeakWorld=MakeWeakObjectPtr(World), LightDataArray=TArray<FNiagaraRendererLights::SimpleLightData>(InLightData)]
+			{
+				UWorld* World = WeakWorld.Get();
+				ULineBatchComponent* LineBatcher = World ? World->GetLineBatcher(UWorld::ELineBatcherType::World) : nullptr;
+				if (LineBatcher == nullptr)
+				{
+					return;
+				}
+
+				for (const FNiagaraRendererLights::SimpleLightData& LightData : LightDataArray)
+				{
+					const FVector LightLocation = LightData.PerViewEntry.Position;
+					const float LightRadius = LightData.LightEntry.Radius;
+					const FColor LightColor = FLinearColor(LightData.LightEntry.Color.X, LightData.LightEntry.Color.Y, LightData.LightEntry.Color.Z).ToFColor(true);
+
+					LineBatcher->DrawCircle(LightLocation, FVector::XAxisVector, FVector::YAxisVector, LightColor, LightRadius, 16, 0);
+					LineBatcher->DrawCircle(LightLocation, FVector::XAxisVector, FVector::ZAxisVector, LightColor, LightRadius, 16, 0);
+					LineBatcher->DrawCircle(LightLocation, FVector::YAxisVector, FVector::ZAxisVector, LightColor, LightRadius, 16, 0);
+				}
+			}
+		);
+	}
+#endif //WITH_NIAGARA_RENDERER_DEBUGDRAW 
+}
 
 struct FNiagaraDynamicDataLights : public FNiagaraDynamicDataBase
 {
@@ -198,12 +239,19 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 		}
 	}
 
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW
+	if (Properties->IsDebugDrawEnabled())
+	{
+		NiagaraRendererLightsPrivate::DebugDraw(Emitter->GetParentSystemInstance(), DynamicData->LightArray);
+	}
+#endif
+
 	return DynamicData;
 }
 
 void FNiagaraRendererLights::GatherSimpleLights(FSimpleLightArray& OutParticleLights)const
 {
-	if (GbEnableNiagaraLightRendering == false)
+	if (NiagaraRendererLightsPrivate::GbRendererEnabled == false)
 	{
 		return;
 	}

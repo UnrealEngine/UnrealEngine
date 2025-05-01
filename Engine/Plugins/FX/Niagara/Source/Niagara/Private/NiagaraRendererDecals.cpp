@@ -26,18 +26,10 @@ namespace NiagaraRendererDecalsLocal
 
 #define NIAGARARENDERERDECALS_DEBUG_ENABLED !UE_BUILD_SHIPPING
 
-#if NIAGARARENDERERDECALS_DEBUG_ENABLED
-	static bool GDrawDebug = false;
-	static FAutoConsoleVariableRef CVarDrawDebug(
-		TEXT("fx.Niagara.DecalRenderer.DrawDebug"),
-		GDrawDebug,
-		TEXT("When none zero will draw debug information."),
-		ECVF_Default
-	);
-
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW
 	void DrawDebugDecal(UWorld* World, TConstArrayView<FDeferredDecalUpdateParams> AllUpdateParams, double WorldTime)
 	{
-		if (GDrawDebug == false)
+		if (World == nullptr || AllUpdateParams.Num() == 0)
 		{
 			return;
 		}
@@ -47,28 +39,33 @@ namespace NiagaraRendererDecalsLocal
 			ENamedThreads::GameThread,
 			[WeakWorld=MakeWeakObjectPtr(World), AllUpdateParams_GT=TArray<FDeferredDecalUpdateParams>(AllUpdateParams), WorldTime]
 			{
-				if (UWorld* World = WeakWorld.Get())
+				UWorld* World = WeakWorld.Get();
+				ULineBatchComponent* LineBatcher = World ? World->GetLineBatcher(UWorld::ELineBatcherType::World) : nullptr;
+				if (LineBatcher == nullptr)
 				{
-					if (ULineBatchComponent* LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World))
+					return;
+				}
+				
+				for (const FDeferredDecalUpdateParams& UpdateParams : AllUpdateParams_GT)
+				{
+					if ( UpdateParams.OperationType == FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete )
 					{
-						for (const FDeferredDecalUpdateParams& UpdateParams : AllUpdateParams_GT)
-						{
-							if ( UpdateParams.OperationType == FDeferredDecalUpdateParams::EOperationType::RemoveFromSceneAndDelete )
-							{
-								continue;
-							}
-
-							const float Fade = (WorldTime - UpdateParams.FadeStartDelay) / UpdateParams.FadeDuration;
-							const FBox BoundsBox(-FVector(1), FVector(1));
-							//const uint8 IntFade = FMath::Clamp(uint8(255.0f * Fade), 0, 255);
-							const FColor DecalColor = UpdateParams.DecalColor.ToFColor(false);
-							LineBatcher->DrawSolidBox(BoundsBox, UpdateParams.Transform, DecalColor, 0, 0.0f);
-
-							LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::XAxisVector, FVector::YAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
-							LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::XAxisVector, FVector::ZAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
-							LineBatcher->DrawCircle(UpdateParams.Bounds.Origin, FVector::YAxisVector, FVector::ZAxisVector, FColor::Red, UpdateParams.Bounds.SphereRadius, 16, 0);
-						}
+						continue;
 					}
+
+					//const float Fade = (WorldTime - UpdateParams.FadeStartDelay) / UpdateParams.FadeDuration;
+					//const uint8 IntFade = FMath::Clamp(uint8(255.0f * Fade), 0, 255);
+
+					const FMatrix DecalMatrix = UpdateParams.Transform.ToMatrixWithScale();
+					const FBox BoundsBox(-FVector(1), FVector(1));
+					const FColor DecalColor = UpdateParams.DecalColor.ToFColor(false);
+					LineBatcher->DrawBox(BoundsBox, DecalMatrix, DecalColor, 0, 0.0f);
+
+					const FVector StartLocation = UpdateParams.Transform.TransformPosition(FVector(-1.0f, 0.0f, 0.0f));
+					const FVector MidLocation = UpdateParams.Transform.TransformPosition(FVector(0.0f, 0.0f, 0.0f));
+					const float ArrowSize = FMath::Min(UpdateParams.Transform.GetScale3D().Y, UpdateParams.Transform.GetScale3D().Z) * 0.5f;
+					
+					LineBatcher->DrawDirectionalArrow(StartLocation, MidLocation, ArrowSize * ArrowSize, FLinearColor::Red, 0.0f, 0, 1.0f);
 				}
 			}
 		);
@@ -300,8 +297,11 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 	// Send updates to RT
 	if (DecalUpdates.Num() > 0)
 	{
-	#if NIAGARARENDERERDECALS_DEBUG_ENABLED
-		DrawDebugDecal(World, DecalUpdates, World->TimeSeconds);
+	#if WITH_NIAGARA_RENDERER_DEBUGDRAW
+		if (RendererProperties->IsDebugDrawEnabled())
+		{
+			DrawDebugDecal(World, DecalUpdates, World->TimeSeconds);
+		}
 	#endif
 		World->Scene->BatchUpdateDecals(MoveTemp(DecalUpdates));
 	}

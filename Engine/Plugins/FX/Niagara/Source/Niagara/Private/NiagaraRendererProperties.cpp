@@ -853,6 +853,34 @@ FText UNiagaraRendererProperties::GetWidgetDisplayName() const
 	return GetClass()->GetDisplayNameText();
 }
 
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW
+bool UNiagaraRendererProperties::SupportsDebugDraw() const
+{
+	return false;
+}
+
+TOptional<FText> UNiagaraRendererProperties::GetDebugDrawTooltip() const
+{
+	return {};
+}
+
+bool UNiagaraRendererProperties::IsDebugDrawEnabled() const
+{
+	if (SupportsDebugDraw() && bDebugDrawEnabled)
+	{
+		if (UNiagaraSystem* NiagaraSystem = GetTypedOuter<UNiagaraSystem>())
+		{
+			return NiagaraSystem->ShouldDisableDebugSwitches() == false;
+		}
+	}
+	return false;
+}
+void UNiagaraRendererProperties::SetDebugDrawEnabled(bool bInEnabled)
+{
+	bDebugDrawEnabled = bInEnabled;
+}
+#endif
+
 void UNiagaraRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter)
 {
 	// Handle the renaming of generic renderer bindings...

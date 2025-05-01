@@ -76,6 +76,11 @@ public:
 
 	virtual bool GetIsInherited() const { return false; }
 
+	virtual bool SupportsDebugDraw() const { return false; }
+	virtual TOptional<FText> GetDebugDrawTooltip() const { return {}; }
+	virtual bool IsDebugDrawEnabled() const { return false; }
+	virtual void SetDebugDrawEnabled(bool bInEnabled) {}
+
 protected:
 	NIAGARAEDITOR_API virtual void RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues) override;
 

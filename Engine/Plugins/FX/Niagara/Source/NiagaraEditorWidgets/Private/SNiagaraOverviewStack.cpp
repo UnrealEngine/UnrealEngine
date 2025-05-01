@@ -1013,58 +1013,46 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 			];
 		}
 		
-		UNiagaraStackModuleItem* StackModuleItem = Cast<UNiagaraStackModuleItem>(StackItem);
-		
-		if (StackModuleItem)
-		{			
-			// Scratch icon
-			if(StackModuleItem->IsScratchModule())
-			{
-				OptionsBox->AddSlot()
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(3, 0, 3, 1)
-					[					
-						SNew(SImage)
-						.ToolTipText(LOCTEXT("ScratchPadOverviewTooltip", "This module is a scratch pad script."))
-						.Image(FNiagaraEditorStyle::Get().GetBrush("Tab.ScratchPad"))
-						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-						.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
-					];
-			}
 
-			// Debug draw 
-			if(StackModuleItem->GetModuleNode().ContainsDebugSwitch())
-			{
-				FText TooltipText = FNiagaraEditorSharedTexts::DebugDrawUIActionBaseText;
-				
-				if(FVersionedNiagaraScriptData* ScriptData = StackModuleItem->GetModuleNode().GetScriptData())
-				{
-					if(ScriptData->DebugDrawMessage.IsEmpty() == false)
-					{
-						TooltipText = ScriptData->DebugDrawMessage;
-					}
-				}
-				
-				OptionsBox->AddSlot()
+		UNiagaraStackModuleItem* StackModuleItem = Cast<UNiagaraStackModuleItem>(StackItem);
+		// Scratch icon
+		if (StackModuleItem && StackModuleItem->IsScratchModule())
+		{			
+			OptionsBox->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(3, 0, 3, 1)
+				[					
+					SNew(SImage)
+					.ToolTipText(LOCTEXT("ScratchPadOverviewTooltip", "This module is a scratch pad script."))
+					.Image(FNiagaraEditorStyle::Get().GetBrush("Tab.ScratchPad"))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
+				];
+		}
+
+		// Debug draw 
+		if (StackItem->SupportsDebugDraw())
+		{
+			TOptional<FText> TooltipText = StackItem->GetDebugDrawTooltip();
+			OptionsBox->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(3, 0)
+				[
+					SNew(SButton)
+					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(3, 0)
+					.ForegroundColor(FLinearColor::Transparent)
+					.ToolTipText(TooltipText.Get(FNiagaraEditorSharedTexts::DebugDrawUIActionBaseText))
+					.OnClicked(this, &SNiagaraOverviewStack::ToggleModuleDebugDraw, StackItem)
+					.ContentPadding(FMargin(1.0f))
+					.ButtonStyle(FNiagaraEditorWidgetsStyle::Get(), "NiagaraEditor.Stack.SimpleButton")
 					[
-						SNew(SButton)
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						.ForegroundColor(FLinearColor::Transparent)
-						.ToolTipText(TooltipText)
-						.OnClicked(this, &SNiagaraOverviewStack::ToggleModuleDebugDraw, StackItem)
-						.ContentPadding(FMargin(1.0f))
-						.ButtonStyle(FNiagaraEditorWidgetsStyle::Get(), "NiagaraEditor.Stack.SimpleButton")
-						[
-							SNew(SImage)
-							.Image(this, &SNiagaraOverviewStack::GetDebugIconBrush, StackItem)
-						]
-					];
-			}
+						SNew(SImage)
+						.Image(this, &SNiagaraOverviewStack::GetDebugIconBrush, StackItem)
+					]
+				];
 		}
 
 		// Inheritance Icon
@@ -1399,8 +1387,7 @@ EVisibility SNiagaraOverviewStack::GetShouldDebugDrawStatusVisibility(UNiagaraSt
 
 bool SNiagaraOverviewStack::IsModuleDebugDrawEnabled(UNiagaraStackItem* Item) const
 {
-	UNiagaraStackModuleItem* ModuleItem = Cast<UNiagaraStackModuleItem>(Item);
-	return ModuleItem && ModuleItem->GetIsEnabled() && ModuleItem->IsDebugDrawEnabled();
+	return Item->GetIsEnabled() && Item->IsDebugDrawEnabled();
 }
 
 const FSlateBrush* SNiagaraOverviewStack::GetDebugIconBrush(UNiagaraStackItem* Item) const
@@ -1412,10 +1399,9 @@ const FSlateBrush* SNiagaraOverviewStack::GetDebugIconBrush(UNiagaraStackItem* I
 
 FReply SNiagaraOverviewStack::ToggleModuleDebugDraw(UNiagaraStackItem* Item)
 {
-	UNiagaraStackModuleItem* ModuleItem = Cast<UNiagaraStackModuleItem>(Item);
-	if (ModuleItem != nullptr)
+	if (Item->SupportsDebugDraw())
 	{
-		ModuleItem->SetDebugDrawEnabled(!ModuleItem->IsDebugDrawEnabled());
+		Item->SetDebugDrawEnabled(!Item->IsDebugDrawEnabled());
 	}
 
 	return FReply::Handled();

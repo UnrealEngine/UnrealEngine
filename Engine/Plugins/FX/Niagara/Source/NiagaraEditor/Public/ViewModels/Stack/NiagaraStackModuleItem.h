@@ -114,8 +114,10 @@ public:
 		SetIsEnabledInternal(bEnabled);
 	}
 
-	NIAGARAEDITOR_API bool IsDebugDrawEnabled() const;
-	NIAGARAEDITOR_API void SetDebugDrawEnabled(bool bInEnabled);
+	NIAGARAEDITOR_API virtual bool SupportsDebugDraw() const override;
+	NIAGARAEDITOR_API virtual TOptional<FText> GetDebugDrawTooltip() const override;
+	NIAGARAEDITOR_API virtual bool IsDebugDrawEnabled() const override;
+	NIAGARAEDITOR_API virtual void SetDebugDrawEnabled(bool bInEnabled) override;
 
 	NIAGARAEDITOR_API bool OpenSourceAsset() const;
 
