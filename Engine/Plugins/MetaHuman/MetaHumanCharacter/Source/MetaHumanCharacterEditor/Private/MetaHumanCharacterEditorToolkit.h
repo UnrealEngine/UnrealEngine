@@ -26,6 +26,7 @@ public:
 	virtual void CreateEditorModeManager() override;
 	virtual void SaveAsset_Execute() override;
 	virtual void InitToolMenuContext(struct FToolMenuContext& InMenuContext) override;
+	virtual void OnClose() override;
 	//~End FBaseAssetToolkit interface
 
 protected:

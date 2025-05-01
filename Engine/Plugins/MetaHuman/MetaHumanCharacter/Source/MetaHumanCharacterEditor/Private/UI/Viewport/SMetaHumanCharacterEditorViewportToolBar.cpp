@@ -126,13 +126,19 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 								Args.bOnlyRefreshOnOk = false;
 								Args.bUseAlpha = false;
 								Args.bOpenAsMenu = true;
+								Args.bClampValue = true;
+								Args.ParentWidget = MetaHumanCharacterEditorViewport;
 								Args.InitialColor = MetaHumanCharacter->ViewportSettings.BackgroundColor;
-								Args.OnColorCommitted = FOnLinearColorValueChanged::CreateLambda(
-									[MetaHumanCharacter, MetaHumanCharacterEditorViewport](const FLinearColor& NewColor)
+								Args.OnColorCommitted = FOnLinearColorValueChanged::CreateWeakLambda(MetaHumanCharacter,
+									[MetaHumanCharacter, WeakMetaHumanCharacterEditorViewport](const FLinearColor& NewColor)
 									{
-										UMetaHumanCharacterEditorSubsystem::Get()->UpdateBackgroundColor(MetaHumanCharacter, NewColor);
-										MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+										{
+											UMetaHumanCharacterEditorSubsystem::Get()->UpdateBackgroundColor(MetaHumanCharacter, NewColor);
+											MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+										}
 									});
+
 								OpenColorPicker(Args);
 							}
 

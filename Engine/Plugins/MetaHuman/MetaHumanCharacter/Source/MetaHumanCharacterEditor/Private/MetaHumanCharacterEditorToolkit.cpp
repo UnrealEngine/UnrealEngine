@@ -60,7 +60,10 @@
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportAnimationBar.h"
-#include "Widgets/SWindow.h"
+#include "SMetaHumanCharacterEditorPreviewSettingsView.h"
+#include "MetaHumanCharacterAnimInstance.h"
+#include "ScopedTransaction.h"
+#include "Widgets/Colors/SColorPicker.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -249,6 +252,9 @@ void FMetaHumanCharacterEditorToolkit::SaveAsset_Execute()
 		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
 	}
 
+	// Close the color picker on save
+	DestroyColorPicker();
+
 	FBaseAssetToolkit::SaveAsset_Execute();
 }
 
@@ -259,6 +265,12 @@ void FMetaHumanCharacterEditorToolkit::InitToolMenuContext(FToolMenuContext& InM
 	UMetaHumanCharacterAssetEditorContext* Context = NewObject<UMetaHumanCharacterAssetEditorContext>();
 	Context->MetaHumanCharacterAssetEditor = SharedThis(this);
 	InMenuContext.AddObject(Context);
+}
+
+void FMetaHumanCharacterEditorToolkit::OnClose()
+{
+	// Close any color picker opened during an edit session
+	DestroyColorPicker();
 }
 
 void FMetaHumanCharacterEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
