@@ -1307,7 +1307,7 @@ void USoundWave::Serialize( FArchive& Ar )
 	}
 
 	bool bSupportsStreaming = false;
-	if (Ar.IsLoading() && FPlatformProperties::SupportsAudioStreaming())
+	if (Ar.IsLoading() && FPlatformProperties::SupportsAudioStreaming() && !IsRunningDedicatedServer())
 	{
 		bSupportsStreaming = true;
 	}
