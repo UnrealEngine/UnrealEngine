@@ -255,6 +255,9 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 			{
 				DataStorage.UnregisterQuery(FetchUpdates);
 				FetchUpdates = InvalidQueryHandle;
+				
+				DataStorage.UnregisterQuery(StopFetchUpdates);
+				StopFetchUpdates = InvalidQueryHandle;
 			}
 		}
 	);
@@ -343,6 +346,25 @@ void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataSt
 						UnresolvedReference.PathOnDisk,
 						EmptyDelegate
 						
+					);
+				})
+			.Compile());
+	}
+	
+	if (StopFetchUpdates == InvalidQueryHandle)
+	{
+		StopFetchUpdates = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Stop monitoring source control statuses for objects with resolved package paths"),
+				FObserver::OnRemove<FTypedElementPackageUnresolvedReference>()
+					.SetExecutionMode(EExecutionMode::GameThread),
+				[this, &FileStatusMonitor](IQueryContext& Context, const FTypedElementPackageUnresolvedReference& UnresolvedReference)
+				{
+					static FSourceControlFileStatusMonitor::FOnSourceControlFileStatus EmptyDelegate{};
+				
+					FileStatusMonitor.StopMonitoringFile(
+						reinterpret_cast<uintptr_t>(this),
+						UnresolvedReference.PathOnDisk
 					);
 				})
 			.Compile());
