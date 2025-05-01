@@ -20,6 +20,7 @@
 #include "Engine/TimecodeProvider.h"
 #include "Misc/App.h"
 #include "Editor.h"
+#include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderSources)
@@ -129,7 +130,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 				const FString& SubSequenceTrackName = ObjectTools::SanitizeObjectName(Source->GetSubsceneTrackName(InRootSequence));
 				const FString& SubSequenceAssetName = ObjectTools::SanitizeObjectName(Source->GetSubsceneAssetName(InRootSequence));
 
-				TargetSequence = CreateSubSequenceForSource(InRootSequence, SubSequenceTrackName, SubSequenceAssetName);
+				TargetSequence = CreateSubSequenceForSource(InRootSequence, SubSequenceTrackName, SubSequenceAssetName, Settings);
 
 				// If there's already a Subscene Track for our sub-sequence we need to remove that track before create a new one. No data is lost in this process as the
 				// sequence that the subscene points to has been copied by CreateSubSequenceForSource so a new track pointed to the new subsequence includes all the old data.
@@ -546,7 +547,8 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 	}
 }
 
-ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence* InRootSequence, const FString& SubSequenceTrackName, const FString& SubSequenceAssetName)
+ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence* InRootSequence, const FString& SubSequenceTrackName,
+	const FString& SubSequenceAssetName, const FTakeRecorderSourcesSettings& InSettings)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 
@@ -574,8 +576,24 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 			}
 		}
 	}
-
-	FString NewPath = FString::Printf(TEXT("%s/%s_Subscenes/%s"), *SequenceDirectory, *SequenceName, *SubSequenceAssetName);
+	
+	FString SubsequenceDirectory;
+	if (const UTakeMetaData* AssetMetaData = InRootSequence->FindMetaData<UTakeMetaData>())
+	{
+		// User specified subsequence directory.
+		UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
+		Context->TakeMetaData = AssetMetaData;
+		SubsequenceDirectory = InSettings.SubsequenceDirectory;
+		SubsequenceDirectory = AssetMetaData->GenerateAssetPath(SubsequenceDirectory, Context);
+	}
+	
+	if (SubsequenceDirectory.IsEmpty())
+	{
+		// Fallback to original behavior.
+		SubsequenceDirectory = FString::Printf(TEXT("%s_Subscenes"), *SequenceName);
+	}
+	
+	FString NewPath = FString::Printf(TEXT("%s/%s/%s"), *SequenceDirectory, *SubsequenceDirectory, *SubSequenceAssetName);
 
 	ULevelSequence* OutAsset = nullptr;
 	TakesUtils::CreateNewAssetPackage<ULevelSequence>(NewPath, OutAsset, nullptr, ExistingSubSequence, InRootSequence->GetClass());

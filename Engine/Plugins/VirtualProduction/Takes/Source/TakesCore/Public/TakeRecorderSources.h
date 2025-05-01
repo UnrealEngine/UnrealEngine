@@ -25,6 +25,7 @@ struct FTakeRecorderSourcesSettings
 	bool bAutoLock;
 	bool bRemoveRedundantTracks;
 	FTransform TransformOrigin;
+	FString SubsequenceDirectory;
 };
 
 /**
@@ -173,7 +174,8 @@ public:
 	*/
 
 	/** Creates a sub-sequence asset for the specified sub sequence name based on the given root sequence. */
-	static ULevelSequence* CreateSubSequenceForSource(ULevelSequence* InRootSequence, const FString& SubSequenceTrackName, const FString& SubSequenceAssetName);
+	static ULevelSequence* CreateSubSequenceForSource(ULevelSequence* InRootSequence, const FString& SubSequenceTrackName,
+		const FString& SubSequenceAssetName, const FTakeRecorderSourcesSettings& InSettings = FTakeRecorderSourcesSettings());
 
 	/**
 	 * Array of pairs - key time and the corresponding timecode

@@ -36,6 +36,7 @@
 #include "TrackRecorders/MovieSceneTrackRecorder.h"
 #include "TrackRecorders/MovieScenePropertyTrackRecorder.h"
 #include "TrackRecorders/MovieSceneAnimationTrackRecorder.h"
+#include "TrackRecorders/MovieSceneAnimationTrackRecorderSettings.h"
 #include "TrackRecorders/MovieScene3DTransformTrackRecorder.h"
 #include "TrackRecorders/MovieScenePropertyTrackRecorder.h"
 #include "TrackRecorders/MovieSceneTrackRecorderSettings.h"
@@ -47,6 +48,7 @@
 #if WITH_EDITOR
 #include "Tracks/MovieSceneSpawnTrack.h"
 #endif
+#include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "SequencerUtilities.h"
 #include "TakeRecorderSourcesModule.h"
 
@@ -726,6 +728,19 @@ void UTakeRecorderActorSource::ProcessRecordedTimes(ULevelSequence* InSequence)
 
 	// Add the recorded times to the take track.
 	TakeRecorderSourceHelpers::ProcessRecordedTimes(InSequence, TakeTrack, FrameRange, UTakeRecorderSources::RecordedTimes);
+}
+
+UMovieSceneAnimationTrackRecorderEditorSettings* UTakeRecorderActorSource::GetBestTrackRecorderEditorSettings() const
+{
+	// This is called when the instance settings most likely don't exist, but we should still check them.
+	// The animation track recorder editor settings are shared with normal actor (non-animation) usage for asset and track name.
+	if (UMovieSceneAnimationTrackRecorderEditorSettings* InstanceSettings
+		= Cast<UMovieSceneAnimationTrackRecorderSettings>(GetSettingsObjectForFactory(UMovieSceneAnimationTrackRecorderSettings::StaticClass())))
+	{
+		return InstanceSettings;
+	}
+	// Fallback to global.
+	return GetMutableDefault<UMovieSceneAnimationTrackRecorderEditorSettings>();
 }
 
 TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled)
@@ -1787,6 +1802,16 @@ UMovieSceneTrackRecorderSettings* UTakeRecorderActorSource::GetSettingsObjectFor
 
 FString UTakeRecorderActorSource::GetSubsceneTrackName(ULevelSequence* InSequence) const
 {
+	if (const UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
+	{
+		if (const UMovieSceneAnimationTrackRecorderEditorSettings* Settings = GetBestTrackRecorderEditorSettings())
+		{
+			UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
+			Context->Actor = Target.LoadSynchronous();
+			return TakeMetaData->GenerateAssetPath(Settings->AnimationTrackName.ToString(), Context);
+		}
+	}
+	
 	if (Target.IsValid())
 	{
 		return Target->GetActorLabel();
@@ -1797,12 +1822,18 @@ FString UTakeRecorderActorSource::GetSubsceneTrackName(ULevelSequence* InSequenc
 
 FString UTakeRecorderActorSource::GetSubsceneAssetName(ULevelSequence* InSequence) const
 {
+	if (const UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
+	{
+		if (const UMovieSceneAnimationTrackRecorderEditorSettings* Settings = GetBestTrackRecorderEditorSettings())
+		{
+			UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
+			Context->Actor = Target.LoadSynchronous();
+			return TakeMetaData->GenerateAssetPath(Settings->AnimationAssetName, Context);
+		}
+	}
+	
 	if (Target.IsValid())
 	{
-		if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
-		{
-			return FString::Printf(TEXT("%s_%s"), *Target->GetActorLabel(), *TakeMetaData->GenerateAssetPath("{slate}_{take}"));
-		}
 		return Target->GetActorLabel();
 	}
 

@@ -15,6 +15,7 @@ class UActorComponent;
 class UMovieSceneFolder;
 class UMovieScene;
 class UMovieSceneTrackRecorderSettings;
+class UMovieSceneAnimationTrackRecorderEditorSettings;
 
 DECLARE_LOG_CATEGORY_EXTERN(ActorSerialization, Verbose, All);
 
@@ -299,6 +300,9 @@ private:
 	virtual FText GetAddSourceDisplayTextImpl() const override;
 	
 	void ProcessRecordedTimes(ULevelSequence* InSequence);
+
+	/** Return either instance or global animation track recorder editor settings. */
+	UMovieSceneAnimationTrackRecorderEditorSettings* GetBestTrackRecorderEditorSettings() const;
 
 private:
 	/** Object Binding guid that is created in the Level Sequence when recording starts.*/
