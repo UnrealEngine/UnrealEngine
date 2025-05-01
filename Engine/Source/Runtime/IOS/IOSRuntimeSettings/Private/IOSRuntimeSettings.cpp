@@ -43,7 +43,6 @@ UIOSRuntimeSettings::UIOSRuntimeSettings(const FObjectInitializer& ObjectInitial
 	bEnableSplitView = false;
 	bEnableSimulatorSupport = false;
 	MinimumiOSVersion = EIOSVersion::IOS_Minimum;
-    bBuildAsFramework = true;
 	bGeneratedSYMFile = false;
 	bGeneratedSYMBundle = false;
 	bGenerateXCArchive = false;

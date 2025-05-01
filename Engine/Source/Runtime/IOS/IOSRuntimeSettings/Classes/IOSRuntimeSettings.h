@@ -222,10 +222,6 @@ public:
     // Minimum iOS version this game supports
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Minimum iOS Version"))
     EIOSVersion MinimumiOSVersion;
-	
-    // Whether to build the iOS project as a framework.
-    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Build project as a framework (Experimental)"))
-    bool bBuildAsFramework;
 
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Override location of Metal toolchain"))
 	FIOSBuildResourceDirectory WindowsMetalToolchainOverride;
