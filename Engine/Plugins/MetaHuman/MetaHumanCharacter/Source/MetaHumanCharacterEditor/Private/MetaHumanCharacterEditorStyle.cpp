@@ -17,10 +17,12 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	SetContentRoot(Plugin->GetContentDir());
 
+	const FVector2D Icon6{ 6.0, 6.0 };
 	const FVector2D Icon16{ 16.0, 16.0 };
 	const FVector2D Icon24{ 24.0, 24.0 };
 	const FVector2D Icon6x20{ 6.0, 20.0 };
 	const FVector2D Icon32{ 32.0, 32.0 };
+	const FVector2D Icon64{ 64.0, 64.0 };
 	const FVector2D IconThumb{ 2.0, 20.0 };
 	const FVector2D Icon20{ 20.0 , 20.0 };
 	const FVector2D Icon256{ 256.0, 256.0 };
@@ -46,6 +48,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.ContentActive"), new IMAGE_BRUSH("UI/Icons/ContentActive_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.ThumbnailAreaBackground"), new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadedLayer"), new IMAGE_BRUSH("UI/Icons/LoadedLayer", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.AssetViewSlot"), new IMAGE_BRUSH_SVG("UI/Icons/AssetView_Slot", Icon16));
 
 	// Tile View
 	Set("MetaHumanCharacterEditorTools.TableViewRow", FTableRowStyle()
@@ -85,47 +88,53 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginMeshClickTool"), new IMAGE_BRUSH_SVG("UI/Icons/ClickToolsCategory_16", Icon16));
 
 	// TODO: Replace these with SVGs
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadPresetsTools"), new IMAGE_BRUSH_SVG("UI/Icons/PresetsToolsCategory", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.PresetProperties"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.ApplyPreset"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadPresetsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Library", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginAddRemoveLandmarkTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadTools"), new IMAGE_BRUSH_SVG("UI/Icons/HeadToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportIdentityTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Face", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Conform", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportIdentityTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Blend", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH("UI/Icons/FaceMoveTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH("UI/Icons/FaceSculptTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceBlendTool"), new IMAGE_BRUSH("UI/Icons/FaceBlendTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_ResetHead", Icon16));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Body", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Conform", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Model", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelParametricTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFixedCompatibilityTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Blend", Icon16));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Materials", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginSkinTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Skin", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginEyesTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Eyes", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginMakeupTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Skin", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Teeth", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelParametricTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFixedCompatibilityTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadHairAndClothingTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_HairAndClothing", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginWardrobeSelectionTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_HnC_Selection", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginCostumeDetailsTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_HnC_Details", Icon16));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/MaterialsToolsCategory", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginSkinTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginEyesTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginMakeupTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadPipelineTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Assembly", Icon16));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadHairAndClothingTools"), new IMAGE_BRUSH("UI/Icons/HairAndClothingToolsCategory", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginWardrobeSelectionTool"), new IMAGE_BRUSH_SVG("UI/Icons/WardrobeToolsCategory", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginCostumeDetailsTool"), new IMAGE_BRUSH_SVG("UI/Icons/CostumeToolsCategory", Icon16));
-
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadPipelineTools"), new IMAGE_BRUSH_SVG("UI/Icons/PipelineToolsCategory", Icon16));
+	//Toolbar
+	Set(TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_DownloadTextureSources", Icon16));
+	Set(TEXT("MetaHumanCharacterEditor.Toolbar.AddRigFull"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_AddRigFull", Icon16));
+	Set(TEXT("MetaHumanCharacterEditor.Toolbar.AddRigSkeletal"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_AddRigSkeletal", Icon16));
+	Set(TEXT("MetaHumanCharacterEditor.Toolbar.RemoveRig"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_RemoveRig", Icon16));
+	Set(TEXT("MetaHumanCharacterEditor.Toolbar.SaveThumbnail"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_Thumbnail", Icon16));
 
 	// Parametric Body Checkbox
 	Set("MetaHumanCharacterEditorTools.ParametricBody.CheckBox", FCheckBoxStyle()

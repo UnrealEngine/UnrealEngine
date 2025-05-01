@@ -121,6 +121,7 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 					SNew(SBorder)
 					.Padding(0)
 					.BorderImage(this, &SMetaHumanCharacterAssetViewItem::GetNameAreaBackgroundImage)
+					.ToolTipText(FText::FromName(AssetItem->AssetData.AssetName))
 					[
 						SNew(SVerticalBox)
 
@@ -1159,7 +1160,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetViews
 		SAssignNew(AssetViewsSlotWidget, SMetaHumanCharacterEditorToolPanel)
 			.Label(FText::FromName(FullSlotName != NAME_None ? FullSlotName : GenericSlotName))
 			.HierarchyLevel(EMetaHumanCharacterEditorPanelHierarchyLevel::Top)
-			.IconBrush(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.LoadPipelineTools")))
+			.IconBrush(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.AssetViewSlot")))
 			.RoundedBorders(false)
 			.HeaderContent()
 			[

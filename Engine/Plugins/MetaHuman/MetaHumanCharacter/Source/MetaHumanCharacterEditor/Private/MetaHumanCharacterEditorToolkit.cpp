@@ -2,65 +2,65 @@
 
 #include "MetaHumanCharacterEditorToolkit.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "MetaHumanCharacterEditorViewportClient.h"
-#include "Tools/MetaHumanCharacterEditorEyesTool.h"
-#include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
-#include "MetaHumanCharacterAssetEditor.h"
-#include "MetaHumanCharacterEditorModule.h"
-#include "MetaHumanCharacterEditorMode.h"
-#include "MetaHumanCharacterEditorUILayer.h"
-#include "MetaHumanCharacterEditorCommands.h"
-#include "MetaHumanCharacterEditorPipelineSpecification.h"
-#include "MetaHumanCharacterEditorSubsystem.h"
-#include "MetaHumanCharacterEditorActorInterface.h"
-#include "MetaHumanCharacterEnvironmentLightRig.h"
-#include "MetaHumanCharacterActorInterface.h"
-#include "MetaHumanCharacterInstance.h"
-#include "MetaHumanCharacterPaletteProjectSettings.h"
-#include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorLog.h"
-#include "MetaHumanInvisibleDrivingActor.h"
-#include "MetaHumanCharacterAnalytics.h"
-#include "MetaHumanCollection.h"
-#include "MetaHumanCollectionEditorPipeline.h"
-#include "MetaHumanCharacterEditorSettings.h"
-#include "MetaHumanCharacterAssetEditorContext.h"
-
 #include "AssetEditorModeManager.h"
-#include "PreviewScene.h"
-#include "EditorViewportTabContent.h"
-#include "Selection.h"
-#include "EditorDialogLibrary.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
-#include "ToolMenus.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "Cloud/MetaHumanARServiceRequest.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Editor/EditorEngine.h"
+#include "ContentBrowserModule.h"
+#include "DesktopPlatformModule.h"
 #include "DNAReader.h"
 #include "DNAUtils.h"
-#include "DesktopPlatformModule.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Widgets/SWindow.h"
-#include "Engine/SkeletalMesh.h"
-#include "IAssetTools.h"
-#include "AssetToolsModule.h"
-#include "PackageTools.h"
+#include "Editor/EditorEngine.h"
+#include "EditorDialogLibrary.h"
+#include "EditorViewportTabContent.h"
 #include "Engine/LevelStreamingDynamic.h"
+#include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
-#include "Misc/FileHelper.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
-#include "ContentBrowserModule.h"
+#include "ImageUtils.h"
+#include "Logging/StructuredLog.h"
+#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterActorInterface.h"
+#include "MetaHumanCharacterAnalytics.h"
+#include "MetaHumanCharacterAnimInstance.h"
+#include "MetaHumanCharacterAssetEditor.h"
+#include "MetaHumanCharacterAssetEditorContext.h"
+#include "MetaHumanCharacterEditorActorInterface.h"
+#include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorMode.h"
+#include "MetaHumanCharacterEditorModule.h"
+#include "MetaHumanCharacterEditorPipelineSpecification.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorStyle.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorUILayer.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
+#include "MetaHumanCharacterEnvironmentLightRig.h"
+#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterPaletteProjectSettings.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
+#include "MetaHumanInvisibleDrivingActor.h"
 #include "MetaHumanRigEvaluatedState.h"
-#include "Cloud/MetaHumanARServiceRequest.h"
-#include "ImageUtils.h"
-#include "Logging/StructuredLog.h"
-#include "UI/Viewport/SMetaHumanCharacterEditorViewportAnimationBar.h"
-#include "SMetaHumanCharacterEditorPreviewSettingsView.h"
-#include "MetaHumanCharacterAnimInstance.h"
+#include "Misc/FileHelper.h"
+#include "PackageTools.h"
+#include "PreviewScene.h"
 #include "ScopedTransaction.h"
+#include "Selection.h"
+#include "SMetaHumanCharacterEditorPreviewSettingsView.h"
+#include "ToolMenus.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "Tools/MetaHumanCharacterEditorEyesTool.h"
+#include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
+#include "UI/Viewport/SMetaHumanCharacterEditorViewportAnimationBar.h"
+#include "Widgets/SWindow.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -420,7 +420,56 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 					FMetaHumanCharacterEditorToolkit* AssetEditor = Context->MetaHumanCharacterAssetEditor.Pin().Get();
 					FToolMenuSection& CharacterToolsSection = InMenu->AddSection(TEXT("MetaHumanCharacterTools"));
 
-					CharacterToolsSection.AddEntry(FToolMenuEntry::InitComboButton(
+					CharacterToolsSection.AddEntry
+					(
+						FToolMenuEntry::InitToolBarButton
+						(
+							FMetaHumanCharacterEditorCommands::Get().SaveThumbnail,
+							FMetaHumanCharacterEditorCommands::Get().SaveThumbnail->GetLabel(),
+							FMetaHumanCharacterEditorCommands::Get().SaveThumbnail->GetDescription(),
+							FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.SaveThumbnail"))
+						)
+					);
+
+					CharacterToolsSection.AddSeparator(NAME_None);
+
+					CharacterToolsSection.AddEntry
+					(
+						FToolMenuEntry::InitToolBarButton
+						(
+							FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes,
+							FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes->GetLabel(),
+							FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes->GetDescription(),
+							FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.AddRigFull"))
+						)
+					);
+
+					CharacterToolsSection.AddEntry
+					(
+						FToolMenuEntry::InitToolBarButton
+						(
+							FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly,
+							FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly->GetLabel(),
+							FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly->GetDescription(),
+							FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.AddRigSkeletal"))
+						)
+					);
+
+					CharacterToolsSection.AddEntry
+					(
+						FToolMenuEntry::InitToolBarButton
+						(
+							FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig,
+							FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig->GetLabel(),
+							FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig->GetDescription(),
+							FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.RemoveRig"))
+						)
+					);
+					
+					CharacterToolsSection.AddSeparator(NAME_None);
+
+					CharacterToolsSection.AddEntry(FToolMenuEntry::InitComboButton
+					(
 						TEXT("DownloadHighResTexturesButton"),
 						FToolUIActionChoice(FUIAction(FExecuteAction(),
 						FCanExecuteAction::CreateSP(AssetEditor, &FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures))),
@@ -434,25 +483,23 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 									DownloadHighResTexturesSection.AddMenuEntry(Commands.DownloadHighResTextures8k);
 								}
 						}),
-						LOCTEXT("DownloadHighResTexturesButtonLabel", "Download Texture Source")));
+						LOCTEXT("DownloadHighResTexturesButtonLabel", "Download Texture Source"),
+						LOCTEXT("DownloadHighResTexturesButtonToolTip", "Download Texture Source"), 
+						FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures")))
+					);
 
-					CharacterToolsSection.AddEntry(FToolMenuEntry::InitComboButton(
-						TEXT("AutoRigButton"),
-						FToolUIActionChoice(FUIAction(FExecuteAction(),
-						FCanExecuteAction::CreateSP(AssetEditor, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace))),
-						FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
-						{
-							const FMetaHumanCharacterEditorCommands& Commands = FMetaHumanCharacterEditorCommands::Get();
-							FToolMenuSection& BuildSection = InToolMenu->AddSection(TEXT("AutoRigSubmenu"));
-							{
-								BuildSection.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
-								BuildSection.AddMenuEntry(Commands.AutoRigFaceBlendShapes);
-							}
-						}),
-						LOCTEXT("AutoRigButtonLabel", "Auto-Rig Face")));
+					CharacterToolsSection.AddSeparator(NAME_None);
 
-					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig));
-					CharacterToolsSection.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RefreshPreview));
+					CharacterToolsSection.AddEntry
+					(
+						FToolMenuEntry::InitToolBarButton
+						(
+							FMetaHumanCharacterEditorCommands::Get().RefreshPreview,
+							FMetaHumanCharacterEditorCommands::Get().RefreshPreview->GetLabel(),
+							FMetaHumanCharacterEditorCommands::Get().RefreshPreview->GetDescription(),
+							FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Refresh"))
+						)
+					);
 				}
 			}));
 		}
@@ -476,12 +523,47 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 			{				
 				FToolMenuSection& Section = InMenu->AddSection(TEXT("MetaHumanCharacterAssetServicesActions"), LOCTEXT("MetaHumanCharacterAssetServicesActionsSection", "MetaHuman Character Online Services"));
 
-				Section.AddMenuEntry(Commands.DownloadHighResTextures2k);
-				Section.AddMenuEntry(Commands.DownloadHighResTextures4k);
-				Section.AddMenuEntry(Commands.DownloadHighResTextures8k);
-				Section.AddMenuEntry(Commands.AutoRigFaceJointsOnly);
-				Section.AddMenuEntry(Commands.AutoRigFaceBlendShapes);
+				Section.AddMenuEntry
+				(
+					Commands.DownloadHighResTextures2k,
+					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures2k->GetLabel(),
+					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures2k->GetDescription(),
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures"))
+				);
 				
+				Section.AddMenuEntry
+				(
+					Commands.DownloadHighResTextures4k,
+					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k->GetLabel(),
+					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures4k->GetDescription(),
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures"))
+				);
+
+				Section.AddMenuEntry
+				(
+					Commands.DownloadHighResTextures8k,
+					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k->GetLabel(),
+					FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k->GetDescription(),
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.DownloadHighResTextures"))
+				);
+
+
+				Section.AddMenuEntry
+				(
+					Commands.AutoRigFaceBlendShapes,
+					FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes->GetLabel(),
+					FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes->GetDescription(),
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.AddRigFull"))
+				);
+
+				Section.AddMenuEntry
+				(
+					Commands.AutoRigFaceJointsOnly,
+					FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly->GetLabel(),
+					FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly->GetDescription(),
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), TEXT("MetaHumanCharacterEditor.Toolbar.AddRigSkeletal"))
+				);
+
 				// Add the data menu
 				{
 					FMetaHumanCharacterEditorDebugCommands DataCommands = FMetaHumanCharacterEditorDebugCommands::Get();

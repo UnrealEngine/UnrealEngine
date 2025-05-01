@@ -373,10 +373,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeCustomWarningsWidg
 			.Padding(4.f)
 			[
 				SNew(SWarningOrErrorBox)
-					.AutoWrapText(false)
-					.MessageStyle(EMessageStyle::Warning)
-					.Visibility(this, &FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility)
-					.Message_Lambda([this] { return GetCustomWarning(); })
+				.AutoWrapText(true)
+				.MessageStyle(EMessageStyle::Warning)
+				.Visibility(this, &FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility)
+				.Message_Lambda([this] { return GetCustomWarning(); })
 			];
 }
 
@@ -428,9 +428,9 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{
+		Commands.BeginBodyBlendTool,
 		Commands.BeginBodyConformTools,
-		Commands.BeginBodyModelTool,
-		Commands.BeginBodyBlendTool
+		Commands.BeginBodyModelTool
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadBodyTools, BodyCommands));
 
@@ -441,7 +441,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 		Commands.BeginHeadModelTools,
 		Commands.ResetFaceTool,
 		Commands.BeginFaceMoveTool,
-		Commands.BeginFaceSculptTool,
+		Commands.BeginFaceSculptTool
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHeadTools, HeadToolsCommand));
 

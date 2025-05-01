@@ -16,7 +16,9 @@ public class MetaHumanCharacter : ModuleRules
 			"Engine",
 			"ImageCore",
 			"MetaHumanCharacterPalette",
-			"MetaHumanSDKRuntime"
+			"MetaHumanSDKRuntime",
+			"Projects",
+			"SlateCore"
 		});
 	}
 }

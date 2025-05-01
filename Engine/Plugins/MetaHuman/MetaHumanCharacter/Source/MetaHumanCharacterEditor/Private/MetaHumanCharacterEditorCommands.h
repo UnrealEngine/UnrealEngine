@@ -15,12 +15,13 @@ public:
 
 public:
 
+	TSharedPtr<FUICommandInfo> SaveThumbnail;
+	TSharedPtr<FUICommandInfo> AutoRigFaceBlendShapes;
+	TSharedPtr<FUICommandInfo> AutoRigFaceJointsOnly;
+	TSharedPtr<FUICommandInfo> RemoveFaceRig;
 	TSharedPtr<FUICommandInfo> DownloadHighResTextures2k;
 	TSharedPtr<FUICommandInfo> DownloadHighResTextures4k;
 	TSharedPtr<FUICommandInfo> DownloadHighResTextures8k;
-	TSharedPtr<FUICommandInfo> AutoRigFaceJointsOnly;
-	TSharedPtr<FUICommandInfo> AutoRigFaceBlendShapes;
-	TSharedPtr<FUICommandInfo> RemoveFaceRig;
 	TSharedPtr<FUICommandInfo> RefreshPreview;
 };
 

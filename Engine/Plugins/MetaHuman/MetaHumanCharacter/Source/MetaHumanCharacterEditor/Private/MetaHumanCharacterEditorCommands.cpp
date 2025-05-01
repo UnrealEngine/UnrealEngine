@@ -29,12 +29,13 @@ FMetaHumanCharacterEditorCommands::FMetaHumanCharacterEditorCommands()
 void FMetaHumanCharacterEditorCommands::RegisterCommands()
 {
 	// These are part of the asset editor UI
+	UI_COMMAND(SaveThumbnail, "Save Thumbnail", "Save the character preview thumbnail.", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(AutoRigFaceBlendShapes, "Create Full Rig", "Calls Auto-Rigging service and retrieves full DNA (blend shapes included).", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(AutoRigFaceJointsOnly, "Create Joints Only Rig", "Calls Auto-Rigging service and retrieves joints-only DNA.", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(RemoveFaceRig, "Remove Rig", "Remove rig from the character allowing it to be edited", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(DownloadHighResTextures2k, "Download 2k Resolution Textures", "Request to download 2k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(DownloadHighResTextures4k, "Download 4k Resolution Textures", "Request to download 4k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(DownloadHighResTextures8k, "Download 8k Resolution Textures", "Request to download 8k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(AutoRigFaceJointsOnly, "Auto-Rig (Joints Only)", "Calls Auto-Rigging service and retrieves joints-only DNA.", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(AutoRigFaceBlendShapes, "Auto-Rig (With Blend Shapes)", "Calls Auto-Rigging service and retrieves full DNA (blend shapes included).", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(RemoveFaceRig, "Remove Face Rig", "Remove rig from the character allowing it to be edited", EUserInterfaceActionType::Button, FInputChord{});
 
 	UI_COMMAND(RefreshPreview, "Refresh Preview", "Rebuild the preview actor", EUserInterfaceActionType::Button, FInputChord{});
 }
@@ -114,7 +115,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginSkinTool, "Skin", "Skin Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginEyesTool, "Eyes", "Eyes Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginMakeupTool, "Makeup", "Makeup Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginHeadMaterialsTools, "Head Model", "Tool to edit head materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadMaterialsTools, "Head", "Tool to edit head materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadMaterialsTeethTool, "Teeth", "Teeth Materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadMaterialsEyelashesTool, "Eyelashes", "Eyelashes Materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
