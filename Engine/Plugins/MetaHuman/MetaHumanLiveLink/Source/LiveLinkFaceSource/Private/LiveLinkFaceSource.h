@@ -78,6 +78,14 @@ private:
 	/** Manages the receipt of UDP packets **/
 	TUniquePtr<FUdpSocketReceiver> UdpReceiver;
 	
+	/** Analytics info **/
+	bool bSendAnalytics = false;
+	double ProcessingStarted = 0;
+	int32 NumAnimationFrames = 0;
+	TMap<FString, FString> AnalyticsItems;
+	FDelegateHandle AnalyticsShutdownHandler;
+	void SendAnalytics();
+
 	bool InitUdpReceiver();
 	
 	void OnDataReceived(const FArrayReaderPtr& InPayload, const FIPv4Endpoint& InEndpoint);

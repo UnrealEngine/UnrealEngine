@@ -51,9 +51,19 @@ void FLiveLinkFaceControl::RestartConnection()
 	}
 }
 
-const FText& FLiveLinkFaceControl::GetServerName()
+const FText& FLiveLinkFaceControl::GetServerName() const
 {
 	return ServerName;
+}
+
+const FText& FLiveLinkFaceControl::GetServerModel() const
+{
+	return ServerModel;
+}
+
+const FText& FLiveLinkFaceControl::GetServerPlatform() const
+{
+	return ServerPlatform;
 }
 
 void FLiveLinkFaceControl::Stop()
@@ -198,7 +208,11 @@ bool FLiveLinkFaceControl::GetControlServerInformation()
 	
 	ServerName = FText::FromString(GetServerInformationResponse.GetName());
 	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Retrieved server name '%s'"), *ServerName.ToString())
-	
+
+	ServerModel = FText::FromString(GetServerInformationResponse.GetModel());
+
+	ServerPlatform = FText::FromString(GetServerInformationResponse.GetPlatformName());
+
 	return true;
 }
 

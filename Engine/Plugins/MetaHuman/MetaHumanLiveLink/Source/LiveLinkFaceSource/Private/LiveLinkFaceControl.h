@@ -50,7 +50,9 @@ public:
 	
 	void RestartConnection();
 
-	const FText& GetServerName();
+	const FText& GetServerName() const;
+	const FText& GetServerModel() const;
+	const FText& GetServerPlatform() const;
 
 	/* FRunnable Implementation Start */
 	
@@ -69,6 +71,8 @@ private:
 	TUniquePtr<UE::CaptureManager::FControlMessenger> ControlMessenger;
 
 	FText ServerName;
+	FText ServerModel;
+	FText ServerPlatform;
 
 	const FString Host;
 

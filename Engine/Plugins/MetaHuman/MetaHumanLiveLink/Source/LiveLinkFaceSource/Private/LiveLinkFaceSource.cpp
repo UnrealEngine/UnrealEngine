@@ -9,6 +9,8 @@
 #include "Sockets.h"
 #include "UObject/Package.h"
 #include "Roles/LiveLinkBasicRole.h"
+#include "EngineAnalytics.h"
+#include "Engine/Engine.h"
 
 #include "LiveLinkFaceSourceSettings.h"
 
@@ -24,10 +26,20 @@ FLiveLinkFaceSource::FLiveLinkFaceSource(const FString& InConnectionString)
 	: Status(Disconnected)
 	, ConnectionString(InConnectionString)
 	, ControlValueScalingFactor(UINT16_MAX)
-{}
+{
+	// If analytics shutdowns while source is running, because editor was closed, ensure analytics are still sent.
+	// It would be too late to try to send them in Stop function.
+#if WITH_EDITOR
+	AnalyticsShutdownHandler = FEngineAnalytics::OnShutdownEngineAnalytics.AddRaw(this, &FLiveLinkFaceSource::SendAnalytics);
+#endif
+}
 
 FLiveLinkFaceSource::~FLiveLinkFaceSource()
 {
+#if WITH_EDITOR
+	FEngineAnalytics::OnShutdownEngineAnalytics.Remove(AnalyticsShutdownHandler);
+#endif
+
 	UE_LOG(LogLiveLinkFaceSource, Verbose, TEXT("Destroying Source"))
 	Stop();
 }
@@ -135,6 +147,8 @@ void FLiveLinkFaceSource::Stop()
 {
 	UE_LOG(LogLiveLinkFaceSource, Verbose, TEXT("Stopping"));
 
+	SendAnalytics();
+
 	if (UdpSocket.IsValid())
 	{
 		UdpSocket->Close();
@@ -238,6 +252,29 @@ void FLiveLinkFaceSource::OnStreamingStarted(const FLiveLinkFaceControl::FRemote
 {
 	Status = Connected;
 	RemoteSubject = MakeShared<FLiveLinkFaceControl::FRemoteSubject>(InRemoteSubject);
+
+	bSendAnalytics = true;
+	ProcessingStarted = FPlatformTime::Seconds();
+	NumAnimationFrames = 0;
+	AnalyticsItems.Reset();
+
+	const FString Platform = Control->GetServerPlatform().ToString();
+
+	if (Platform == "iOS" || Platform == "iPadOS")
+	{
+		AnalyticsItems.Add(TEXT("DeviceType"), "Live Link Face " + Platform);
+	}
+	else if (Platform.StartsWith("Android"))
+	{
+		AnalyticsItems.Add(TEXT("DeviceType"), "Live Link Face Android");
+	}
+	else
+	{
+		AnalyticsItems.Add(TEXT("DeviceType"), "Live Link Face Unknown (" + Platform + ")");
+	}
+
+	AnalyticsItems.Add(TEXT("DeviceModel"), Control->GetServerModel().ToString());
+
 	AsyncTask(ENamedThreads::GameThread, [this, InRemoteSubject]()
 	{
 		const FLiveLinkSubjectKey& LiveLinkSubjectKey = FLiveLinkSubjectKey(SourceGuid, *InRemoteSubject.Name);
@@ -393,6 +430,12 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 	SubjectSettings->PreProcess(*(*SubjectStaticData).Cast<FLiveLinkBaseStaticData>(), FrameData);
 
 	LiveLinkClient->PushSubjectFrameData_AnyThread(LiveLinkSubjectKey, MoveTemp(FrameDataStruct));
+
+	NumAnimationFrames++;
+	AnalyticsItems.Add(TEXT("HeadTranslation"), LexToString(bHeadTranslation));
+	AnalyticsItems.Add(TEXT("HeadOrientation"), LexToString(bHeadOrientation));
+	AnalyticsItems.Add(TEXT("HasCalibrationNeutral"), LexToString(!SubjectSettings->NeutralFrame.IsEmpty()));
+	AnalyticsItems.Add(TEXT("HasHeadTranslationNeutral"), LexToString(SubjectSettings->NeutralHeadTranslation.Length() > 0));
 }
 
 void FLiveLinkFaceSource::PopulatePropertyValues(const TArray<uint16>& InControlValues, TArray<float>& OutPropertyValues)
@@ -454,6 +497,32 @@ void FLiveLinkFaceSource::PushStaticData(const FLiveLinkSubjectKey& InSubjectKey
 	StaticData.PropertyNames.Add("DisableFaceOverride");
 		
 	LiveLinkClient->PushSubjectStaticData_AnyThread(InSubjectKey, ULiveLinkBasicRole::StaticClass(), MoveTemp(StaticDataStruct));
+}
+
+void FLiveLinkFaceSource::SendAnalytics()
+{
+	if (bSendAnalytics && GEngine->AreEditorAnalyticsEnabled() && FEngineAnalytics::IsAvailable())
+	{
+		bSendAnalytics = false;
+
+		AnalyticsItems.Add(TEXT("NumAnimationFrames"), LexToString(NumAnimationFrames));
+		AnalyticsItems.Add(TEXT("Duration"), LexToString(FPlatformTime::Seconds() - ProcessingStarted));
+
+		TArray<FAnalyticsEventAttribute> AnalyticsEvents;
+		for (const TPair<FString, FString>& AnalyticsItem : AnalyticsItems)
+		{
+			AnalyticsEvents.Add(FAnalyticsEventAttribute(AnalyticsItem.Key, AnalyticsItem.Value));
+		}
+
+#if 0
+		for (const FAnalyticsEventAttribute& Attr : AnalyticsEvents)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[%s] [%s]"), *Attr.GetName(), *Attr.GetValue());
+		}
+#else
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.MetaHumanLiveLinkPlugin.ProcessInfo"), AnalyticsEvents);
+#endif
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
