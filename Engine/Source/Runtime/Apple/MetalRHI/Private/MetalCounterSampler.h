@@ -80,6 +80,7 @@ private:
 	FMetalDevice* Device;
 	MTL::CounterSampleBuffer* SampleBuffer = nullptr;
 	TArray<MTL::CounterSampleBuffer*> SampleBufferFreePool;
+	FCriticalSection Mutex;
 	
 	uint32_t Offset = 0;
 	uint32_t Size = 0;

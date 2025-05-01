@@ -11,11 +11,11 @@
 #include "MetalTransitionData.h"
 #include "MetalBindlessDescriptors.h"
 
-void FMetalViewableResource::UpdateLinkedViews()
+void FMetalViewableResource::UpdateLinkedViews(FMetalRHICommandContext* Context)
 {
 	for (FMetalResourceViewBase* View = LinkedViews; View; View = View->Next())
 	{
-		View->UpdateView();
+		View->UpdateView(Context, false);
 	}
 }
 
@@ -96,10 +96,11 @@ FMetalShaderResourceView::FMetalShaderResourceView(FMetalDevice& InDevice, FRHIC
 	SurfaceOverride = nullptr;
 #endif
 
-	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
+	RHICmdList.EnqueueLambda([this](FRHICommandListBase& InCmdList)
 	{
 		LinkHead(GetBaseResource()->LinkedViews);
-		UpdateView();
+		FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(InCmdList);
+		UpdateView(&Context, true);
 	});
 	
 	RHICmdList.RHIThreadFence(true);
@@ -196,7 +197,7 @@ MTL::TextureType SRVDimensionToMetalTextureType(FMetalDevice& Device, FRHIViewDe
     return MTL::TextureType2D;
 }
 
-void FMetalShaderResourceView::UpdateView()
+void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, const bool bConstructing)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
     
@@ -372,7 +373,8 @@ void FMetalShaderResourceView::UpdateView()
 
 	if(IsMetalBindlessEnabled())
 	{
-		BindlessDescriptorManager->BindResource(BindlessHandle, this);
+		BindlessDescriptorManager->BindResource(BindlessHandle, this, Context, 
+												bConstructing ? EDescriptorUpdateType_Immediate : EDescriptorUpdateType_GPU);
 	}
 #endif
 }
@@ -392,10 +394,12 @@ FMetalUnorderedAccessView::FMetalUnorderedAccessView(FMetalDevice& InDevice, FRH
 	}
 #endif
 
-	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
+	RHICmdList.EnqueueLambda([this](FRHICommandListBase& InRHICmdList)
 	{
 		LinkHead(GetBaseResource()->LinkedViews);
-		UpdateView();
+		
+		FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(InRHICmdList);
+		UpdateView(&Context, true);
 	});
 	
 	RHICmdList.RHIThreadFence(true);
@@ -421,7 +425,7 @@ FMetalViewableResource* FMetalUnorderedAccessView::GetBaseResource() const
 		: static_cast<FMetalViewableResource*>(ResourceCast(GetTexture()));
 }
 
-void FMetalUnorderedAccessView::UpdateView()
+void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, const bool bConstructing)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
     
@@ -616,7 +620,8 @@ void FMetalUnorderedAccessView::UpdateView()
 
 	if(IsMetalBindlessEnabled())
 	{
-		BindlessDescriptorManager->BindResource(BindlessHandle, this);
+		BindlessDescriptorManager->BindResource(BindlessHandle, this, Context, 
+												bConstructing ? EDescriptorUpdateType_Immediate : EDescriptorUpdateType_GPU);
 	}
 #endif
 }

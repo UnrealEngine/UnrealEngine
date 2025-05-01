@@ -12,9 +12,6 @@
 #include "MetalCommandEncoder.h"
 #include "MetalDynamicRHI.h"
 
-#define USE_CPU_DESCRIPTOR_COPY 0
-#define USE_DESCRIPTOR_BUFFER_COPY !USE_CPU_DESCRIPTOR_COPY
-
 int32 GBindlessResourceDescriptorHeapSize = 2048 * 1024;
 static FAutoConsoleVariableRef CVarBindlessResourceDescriptorHeapSize(
 	TEXT("Metal.Bindless.ResourceDescriptorHeapSize"),
@@ -31,6 +28,15 @@ static FAutoConsoleVariableRef CVarBindlessSamplerDescriptorHeapSize(
 	ECVF_ReadOnly
 );
 
+static int32_t GMetalBindlessUpdateDescriptorOnCompute = 1;
+static FAutoConsoleVariableRef CVarBindlessUpdateDescriptorOnCompute(
+	TEXT("Metal.Bindless.UpdateDescriptorOnCompute"),
+	GMetalBindlessUpdateDescriptorOnCompute,
+	TEXT("How to update descriptors on the GPU")
+	TEXT("0 = Use Copy (slow), 1 = Use Compute shader (default)"),
+	ECVF_ReadOnly
+);
+
 FMetalDescriptorHeap::FMetalDescriptorHeap(FMetalDevice& MetalDevice, const ERHIDescriptorHeapType DescriptorType)
 	: Device(MetalDevice)
 	, ResourceHeap(nullptr)
@@ -38,42 +44,31 @@ FMetalDescriptorHeap::FMetalDescriptorHeap(FMetalDevice& MetalDevice, const ERHI
 {
 }
 
-void FMetalDescriptorHeap::Init(const int32 HeapSize)
+FMetalDescriptorHeap::~FMetalDescriptorHeap()
 {
-	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+}
 
+void FMetalDescriptorHeap::Init(FRHICommandListBase& RHICmdList, const int32 HeapSize)
+{
 	const FRHIBufferCreateDesc CreateDesc =
 		FRHIBufferCreateDesc::CreateStructured(TEXT("ResourceHeap"), HeapSize, 1)
-		.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::KeepCPUAccessible | EBufferUsageFlags::UnorderedAccess)
+		.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::KeepCPUAccessible | EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::StructuredBuffer)
 		.DetermineInitialState();
 	
 	ResourceHeapLength = HeapSize;
 	ResourceHeap = new FMetalRHIBuffer(RHICmdList, Device, CreateDesc, nullptr);
-	
 	FMetalRHIBuffer* Buffer = ResourceCast(ResourceHeap.GetReference());
 	
-	if(Type == ERHIDescriptorHeapType::Sampler)
-	{
-		Descriptors = reinterpret_cast<IRDescriptorTableEntry*>(Buffer->GetCurrentBuffer()->Contents());
-	}
-	else
-	{
-#if !USE_DESCRIPTOR_BUFFER_COPY
-		Descriptors = reinterpret_cast<IRDescriptorTableEntry*>(Buffer->GetCurrentBuffer()->Contents());
-#else
-		Descriptors = reinterpret_cast<IRDescriptorTableEntry*>(FMemory::Malloc(HeapSize, 16));
-#endif
-	}
-	
-	DescriptorsDirty = false;
-	MinDirtyIndex = UINT32_MAX;
-	MaxDirtyIndex = 0;
+	Descriptors = reinterpret_cast<IRDescriptorTableEntry*>(Buffer->GetCurrentBuffer()->Contents());
 }
 
 void FMetalDescriptorHeap::FreeDescriptor(FRHIDescriptorHandle DescriptorHandle)
 {
-	FScopeLock ScopeLock(&FreeListCS);
-	FreeList.Enqueue(DescriptorHandle.GetIndex());
+	FMetalDynamicRHI::Get().DeferredDelete([this, DescriptorHandle]()
+	{
+		FScopeLock ScopeLock(&FreeListCS);	
+		FreeList.Enqueue(DescriptorHandle.GetIndex());
+	});
 }
 
 uint32 FMetalDescriptorHeap::GetFreeResourceIndex()
@@ -104,13 +99,9 @@ FRHIDescriptorHandle FMetalDescriptorHeap::ReserveDescriptor()
 void FMetalDescriptorHeap::UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry DescriptorData)
 {
 	checkf(DescriptorHandle.IsValid(), TEXT("Attemping to update invalid descriptor handle!"));
-
+	
 	uint32 DescriptorIndex = DescriptorHandle.GetIndex();
 	Descriptors[DescriptorIndex] = DescriptorData;
-	
-	DescriptorsDirty = true;
-	MinDirtyIndex = FMath::Min(DescriptorIndex, MinDirtyIndex);
-	MaxDirtyIndex = FMath::Max(DescriptorIndex, MaxDirtyIndex);
 }
 
 void FMetalDescriptorHeap::BindHeap(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, const uint32 BindIndex)
@@ -127,7 +118,6 @@ FMetalBindlessDescriptorManager::FMetalBindlessDescriptorManager(FMetalDevice& M
 	, StandardResources(Device, ERHIDescriptorHeapType::Standard)
 	, SamplerResources(Device, ERHIDescriptorHeapType::Sampler)
 {
-	
 }
 
 FMetalBindlessDescriptorManager::~FMetalBindlessDescriptorManager()
@@ -137,8 +127,10 @@ FMetalBindlessDescriptorManager::~FMetalBindlessDescriptorManager()
 
 void FMetalBindlessDescriptorManager::Init()
 {
-	StandardResources.Init(GBindlessResourceDescriptorHeapSize);
-	SamplerResources.Init(GBindlessSamplerDescriptorHeapSize);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+	
+	StandardResources.Init(RHICmdList, GBindlessResourceDescriptorHeapSize);
+	SamplerResources.Init(RHICmdList, GBindlessSamplerDescriptorHeapSize);
 	
 	bIsSupported = true;
 }
@@ -174,16 +166,27 @@ void FMetalBindlessDescriptorManager::FreeDescriptor(FRHIDescriptorHandle Descri
 	};
 }
 
-void FMetalBindlessDescriptorManager::BindSampler(FRHIDescriptorHandle DescriptorHandle, MTL::SamplerState* Sampler)
+void FMetalDescriptorHeap::BindSampler(FRHIDescriptorHandle DescriptorHandle, MTL::SamplerState* Sampler)
 {
 	IRDescriptorTableEntry DescriptorData = {0};
 	IRDescriptorTableSetSampler(&DescriptorData, Sampler, 0.0f);
 
-	SamplerResources.UpdateDescriptor(DescriptorHandle, DescriptorData);
+	UpdateDescriptor(DescriptorHandle, DescriptorData);
 }
 
-void FMetalBindlessDescriptorManager::BindResource(FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource)
+void FMetalDescriptorHeap::BindBufferImmediate(FRHIDescriptorHandle DescriptorHandle, FMetalBufferPtr Resource)
 {
+	IRDescriptorTableEntry DescriptorData = {0};
+	
+	IRDescriptorTableSetBuffer(&DescriptorData, Resource->GetGPUAddress(), Resource->GetLength());
+	
+	UpdateDescriptor(DescriptorHandle, DescriptorData);
+}
+
+void FMetalDescriptorHeap::BindResource(FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource, FMetalRHICommandContext* Context, const EDescriptorUpdateType UpdateType)
+{
+	check(IsInRHIThread() || IsInRenderingThread());
+	
 	IRDescriptorTableEntry DescriptorData = {0};
 
 	switch (Resource->GetMetalType())
@@ -239,194 +242,155 @@ void FMetalBindlessDescriptorManager::BindResource(FRHIDescriptorHandle Descript
 		return;
 	};
 
-#if !USE_DESCRIPTOR_BUFFER_COPY && !USE_CPU_DESCRIPTOR_COPY
-	if(GIsRHIInitialized)
 	{
-		FScopeLock ScopeLock(&StandardResources.UpdateCS);
-		
-		StandardResources.ComputeDescriptorEntries.Add(DescriptorData);
-		StandardResources.ComputeDescriptorIndices.Add(DescriptorHandle.GetIndex());
+		FScopeLock ScopeLock(&UpdateCS);
+		if(Context && UpdateType != EDescriptorUpdateType_Immediate)
+		{
+			check(GIsRHIInitialized);
+			Context->EnqueueDescriptorUpdate(DescriptorData, DescriptorHandle.GetIndex());
+		}
+		else
+		{
+			UpdateDescriptor(DescriptorHandle, DescriptorData);
+		}
+	}
+}
+
+void FMetalBindlessDescriptorManager::UpdateDescriptorsWithGPU(FMetalRHICommandContext* Context, TResourceArray<IRDescriptorTableEntry>&& InComputeDescriptorEntries,
+															   TResourceArray<uint32_t>&& InComputeDescriptorIndices)
+{
+	if(GMetalBindlessUpdateDescriptorOnCompute)
+	{
+		UpdateDescriptorsWithCompute(Context, MoveTemp(InComputeDescriptorEntries), MoveTemp(InComputeDescriptorIndices));
 	}
 	else
 	{
-		StandardResources.UpdateDescriptor(DescriptorHandle, DescriptorData);
+		UpdateDescriptorsWithCopy(Context, MoveTemp(InComputeDescriptorEntries), MoveTemp(InComputeDescriptorIndices));
 	}
-#else
-	StandardResources.UpdateDescriptor(DescriptorHandle, DescriptorData);
-#endif
 }
 
-void FMetalBindlessDescriptorManager::UpdateDescriptorsWithGPU(FMetalRHICommandContext* Context)
-{
-#if USE_CPU_DESCRIPTOR_COPY
-	return;
-#elif USE_DESCRIPTOR_BUFFER_COPY
-	UpdateDescriptorsWithCopy(Context);
-#else
-	UpdateDescriptorsWithCompute();
-#endif
-}
-
-void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCopy(FMetalRHICommandContext* Context)
-{
-#if !USE_CPU_DESCRIPTOR_COPY
-	FScopeLock ScopeLock(&StandardResources.UpdateCS);
-	
-	if(!StandardResources.DescriptorsDirty)
-	{
-		return;
-	}
-	
-	uint32_t IndexOffset = StandardResources.MinDirtyIndex;
-	uint32_t UpdateSize = ((StandardResources.MaxDirtyIndex - StandardResources.MinDirtyIndex) + 1) * sizeof(IRDescriptorTableEntry);
-	uint32_t UpdateOffset = StandardResources.MinDirtyIndex * sizeof(IRDescriptorTableEntry);
-
-	const FRHIBufferCreateDesc CreateDesc =
-		FRHIBufferCreateDesc::CreateStructured(TEXT("SrcResourceHeap"), UpdateSize, 1)
-		.AddUsage(EBufferUsageFlags::Dynamic | EBufferUsageFlags::KeepCPUAccessible | EBufferUsageFlags::UnorderedAccess)
-		.DetermineInitialState();
-	
-	FMetalBufferPtr SourceBuffer = Device.GetTransferAllocator()->Allocate(UpdateSize);
-	
-	StandardResources.DescriptorsDirty = false;
-	StandardResources.MinDirtyIndex = UINT32_MAX;
-	StandardResources.MaxDirtyIndex = 0;
-	
-	FMetalRHIBuffer* DestBuffer = ResourceCast(StandardResources.ResourceHeap.GetReference());
-	
-	IRDescriptorTableEntry* DescriptorCopy = (IRDescriptorTableEntry*)SourceBuffer->Contents();
-	
-#if USE_DESCRIPTOR_BUFFER_COPY
-	FMemory::Memcpy(DescriptorCopy, StandardResources.Descriptors + IndexOffset, UpdateSize);
-#else
-	FMemory::Memcpy(DescriptorCopy, StandardResources.Descriptors + IndexOffset, StandardResources.ResourceHeapLength);
-	
-	for(uint32_t Idx = 0; Idx < ComputeDescriptorEntriesCopy.Num(); ++Idx)
-	{
-		DescriptorCopy[ComputeDescriptorIndicesCopy[Idx]-IndexOffset] = ComputeDescriptorEntriesCopy[Idx];
-	}
-#endif
-	Context->CopyFromBufferToBuffer(SourceBuffer, 0, DestBuffer->GetCurrentBuffer(), UpdateOffset, UpdateSize);
-}
-
-void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCompute()
+void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCopy(FMetalRHICommandContext* Context, 
+																   TResourceArray<IRDescriptorTableEntry>&& ComputeDescriptorEntriesCopy,
+																   TResourceArray<uint32_t>&& ComputeDescriptorIndicesCopy)
 {
 	FScopeLock ScopeLock(&StandardResources.UpdateCS);
 	
-	TResourceArray<IRDescriptorTableEntry> ComputeDescriptorEntriesCopy = MoveTemp(StandardResources.ComputeDescriptorEntries);
-	TResourceArray<uint32_t> ComputeDescriptorIndicesCopy = MoveTemp(StandardResources.ComputeDescriptorIndices);
-	
-	uint32_t NumDescriptors = ComputeDescriptorIndicesCopy.Num();
+	const uint32_t NumDescriptors = ComputeDescriptorIndicesCopy.Num();
 	
 	if(!NumDescriptors)
 	{
 		return;
 	}
 	
-	FMetalRHICommandContext* Context = static_cast<FMetalRHICommandContext*>(RHIGetDefaultContext());
-	TRHIComputeCommandList_RecursiveHazardous<FMetalRHICommandContext> RHICmdList(Context);
-
-	TShaderMapRef<FUpdateDescriptorHandleCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
-	SetComputePipelineState(RHICmdList, ShaderRHI);
-	
-	FShaderResourceViewRHIRef DescriptorEntriesView;
-	FShaderResourceViewRHIRef DescriptorIndicesView;
-	FUnorderedAccessViewRHIRef DstDescriptorBufferView;
-	
+	for(uint32_t Idx = 0; Idx < NumDescriptors; ++Idx)
 	{
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::CreateStructured<IRDescriptorTableEntry>(TEXT("DescriptorEntries"), NumDescriptors)
-			.AddUsage(BUF_Dynamic | BUF_ShaderResource | BUF_KeepCPUAccessible)
-			.SetGPUMask(FRHIGPUMask::GPU0())
-			.SetInitActionResourceArray(&ComputeDescriptorEntriesCopy)
-			.DetermineInitialState();
-
-		FBufferRHIRef DescriptorEntriesBuffer = RHICmdList.CreateBuffer(CreateDesc);
+		FMetalBufferPtr SourceBuffer = Device.GetTransferAllocator()->Allocate(sizeof(IRDescriptorTableEntry));
 		
-		auto DescriptorEntriesBufferCreateDesc = FRHIViewDesc::CreateBufferSRV()
-			.SetType(FRHIViewDesc::EBufferType::Structured)
-			.SetStride(sizeof(IRDescriptorTableEntry))
-			.SetNumElements(NumDescriptors);
+		FMetalRHIBuffer* DestBuffer = ResourceCast(StandardResources.ResourceHeap.GetReference());
+		IRDescriptorTableEntry* DescriptorCopy = (IRDescriptorTableEntry*)SourceBuffer->Contents();
 		
-		DescriptorEntriesView = RHICmdList.CreateShaderResourceView(DescriptorEntriesBuffer, DescriptorEntriesBufferCreateDesc);
+		IRDescriptorTableEntry Data = ComputeDescriptorEntriesCopy[Idx];
+		FMemory::Memcpy(DescriptorCopy, &Data, sizeof(IRDescriptorTableEntry));
+		
+		uint32_t DescIdx = ComputeDescriptorIndicesCopy[Idx];
+		Context->CopyFromBufferToBuffer(SourceBuffer, 0, DestBuffer->GetCurrentBuffer(), DescIdx*sizeof(IRDescriptorTableEntry), sizeof(IRDescriptorTableEntry));
 	}
-	
-	{
-		const FRHIBufferCreateDesc CreateDesc =
-		FRHIBufferCreateDesc::CreateStructured<uint>(TEXT("DescriptorIndices"), NumDescriptors)
-			.AddUsage(BUF_Dynamic | BUF_ShaderResource | BUF_KeepCPUAccessible)
-			.SetGPUMask(FRHIGPUMask::GPU0())
-			.SetInitActionResourceArray(&ComputeDescriptorIndicesCopy)
-			.DetermineInitialState();
-
-		FBufferRHIRef DescriptorIndicesBuffer = RHICmdList.CreateBuffer(CreateDesc);
-		
-		auto DescriptorIndicesBufferCreateDesc = FRHIViewDesc::CreateBufferSRV()
-			.SetType(FRHIViewDesc::EBufferType::Structured)
-			.SetStride(sizeof(uint))
-			.SetNumElements(NumDescriptors);
-		
-		DescriptorIndicesView = RHICmdList.CreateShaderResourceView(DescriptorIndicesBuffer, DescriptorIndicesBufferCreateDesc);
-	}
-	
-	{
-		auto DstDescriptorBufferCreateDesc = FRHIViewDesc::CreateBufferUAV()
-			.SetType(FRHIViewDesc::EBufferType::Structured)
-			.SetStride(sizeof(IRDescriptorTableEntry))
-			.SetNumElements(GBindlessResourceDescriptorHeapSize/sizeof(IRDescriptorTableEntry));
-		
-		DstDescriptorBufferView = RHICmdList.CreateUnorderedAccessView(StandardResources.ResourceHeap, DstDescriptorBufferCreateDesc);
-	}
-	
-	FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
-	
-	SetShaderValue(BatchedParameters, ComputeShader->NumUpdates, NumDescriptors);
-	SetSRVParameter(BatchedParameters, ComputeShader->DescriptorEntries, DescriptorEntriesView);
-	SetSRVParameter(BatchedParameters, ComputeShader->DescriptorIndices, DescriptorIndicesView);
-	SetUAVParameter(BatchedParameters, ComputeShader->OutputData, DstDescriptorBufferView);
-	
-	MTLEventPtr Evt = Device.CreateEvent();
-	
-	RHICmdList.EnqueueLambda([InContext=Context, InEvt=Evt](FRHICommandListBase&)
-	{
-		InContext->SignalEvent(InEvt, 1);
-	});
-	
-	RHICmdList.SetBatchedShaderParameters(ShaderRHI, BatchedParameters);
-	RHICmdList.DispatchComputeShader(NumDescriptors, 1, 1);
-	
-	RHICmdList.EnqueueLambda([InContext=Context, InEvt=Evt](FRHICommandListBase&)
-	{
-		InContext->WaitForEvent(InEvt, 1);
-	});
-	
-	FMetalDynamicRHI::Get().DeferredDelete([Evt](){});
-#endif
 }
 
-void FMetalBindlessDescriptorManager::BindTexture(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EDescriptorUpdateType UpdateType)
+
+void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCompute(FMetalRHICommandContext* Context, 
+																   TResourceArray<IRDescriptorTableEntry>&& ComputeDescriptorEntriesCopy,
+																   TResourceArray<uint32_t>&& ComputeDescriptorIndicesCopy)
+{
+	FScopeLock ScopeLock(&StandardResources.UpdateCS);
+	
+	const uint32_t NumDescriptors = ComputeDescriptorIndicesCopy.Num();
+	
+	if(!NumDescriptors)
+	{
+		return;
+	}
+
+	FMetalDescriptorHeap* Heap = new FMetalDescriptorHeap(Device, ERHIDescriptorHeapType::Standard);
+	
+	TRHICommandList_RecursiveHazardous<FMetalRHICommandContext> RHICmdList(Context);
+	Heap->Init(RHICmdList, 256);
+	
+	TShaderMapRef<FUpdateDescriptorHandleCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
+	
+	FMetalTempAllocator* Allocator = Device.GetUniformAllocator();
+	
+	// Create the two temporary buffers for descriptor entries and indices
+	FMetalBufferPtr DescriptorEntriesBuffer = Allocator->Allocate(NumDescriptors * sizeof(IRDescriptorTableEntry));
+	FMemory::Memcpy(DescriptorEntriesBuffer->Contents(), ComputeDescriptorEntriesCopy.GetResourceData(), ComputeDescriptorEntriesCopy.GetResourceDataSize());
+
+	FMetalBufferPtr DescriptorIndiciesBuffer = Allocator->Allocate(NumDescriptors * sizeof(uint));
+	FMemory::Memcpy(DescriptorIndiciesBuffer->Contents(), ComputeDescriptorIndicesCopy.GetResourceData(), ComputeDescriptorIndicesCopy.GetResourceDataSize());
+	
+	// Create descriptor handles and bind buffers to descriptor heap
+	FRHIDescriptorHandle DescriptorEntriesHandle = Heap->ReserveDescriptor();
+	Heap->BindBufferImmediate(DescriptorEntriesHandle, DescriptorEntriesBuffer);
+	
+	FRHIDescriptorHandle DescriptorIndicesHandle = Heap->ReserveDescriptor();
+	Heap->BindBufferImmediate(DescriptorIndicesHandle, DescriptorIndiciesBuffer);
+	
+	FRHIDescriptorHandle DestBufferHandle = Heap->ReserveDescriptor();
+	
+	FMetalRHIBuffer* DestBuffer = (FMetalRHIBuffer*)StandardResources.ResourceHeap.GetReference();
+	Heap->BindBufferImmediate(DestBufferHandle, DestBuffer->GetCurrentBuffer());
+	
+	// Create a temporary uniform buffer
+	uint32_t* UBDataPtr = (uint32_t*)FMemory::Malloc(16);
+	
+	UBDataPtr[0] = NumDescriptors;
+	UBDataPtr[1] = DescriptorIndicesHandle.GetIndex();
+	UBDataPtr[2] = DescriptorEntriesHandle.GetIndex();
+	UBDataPtr[3] = DestBufferHandle.GetIndex();
+	
+	{
+		Context->GetStateCache().SetComputeShader((FMetalComputeShader*)ShaderRHI);
+		
+		FMetalRHIBuffer* Dest = (FMetalRHIBuffer*)StandardResources.ResourceHeap.GetReference();
+		
+		Context->GetStateCache().CacheOrSkipResourceResidencyUpdate(DescriptorEntriesBuffer->GetMTLBuffer(), EMetalShaderStages::Compute, true, true);
+		Context->GetStateCache().CacheOrSkipResourceResidencyUpdate(DescriptorIndiciesBuffer->GetMTLBuffer(), EMetalShaderStages::Compute, true, true);
+		Context->GetStateCache().CacheOrSkipResourceResidencyUpdate(Dest->GetCurrentBuffer()->GetMTLBuffer(), EMetalShaderStages::Compute, false, true);
+		
+		Context->GetStateCache().SetOverriddenDescriptorHeap(Heap);
+		
+		FMetalBufferPtr Buffer;
+		Context->GetStateCache().IRBindPackedUniforms(EMetalShaderStages::Compute, 0, (const uint8*)UBDataPtr, 16, Buffer);
+		Context->GetStateCache().GetShaderParameters(EMetalShaderStages::Compute).MarkAllDirty();
+		
+		Context->RHIDispatchComputeShader(1, 1, 1);
+		Context->GetStateCache().SetOverriddenDescriptorHeap(nullptr);
+		
+		FMetalDynamicRHI::Get().DeferredDelete([DescriptorEntriesBuffer, DescriptorIndiciesBuffer, Heap, UBDataPtr](){
+			delete Heap;
+			FMemory::Free(UBDataPtr);
+		});
+	}
+}
+
+void FMetalDescriptorHeap::BindTexture(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EDescriptorUpdateType UpdateType)
 {
 	IRDescriptorTableEntry DescriptorData = {0};
 	IRDescriptorTableSetTexture(&DescriptorData, Texture, 0.0f, 0u);
 	
-#if USE_DESCRIPTOR_BUFFER_COPY || USE_CPU_DESCRIPTOR_COPY
-	UpdateType = EDescriptorUpdateType_Immediate;
-#else
 	UpdateType = !GIsRHIInitialized ? EDescriptorUpdateType_Immediate : UpdateType;
-#endif
 	
-	RHICmdList.EnqueueLambda([this, InUpdateType=UpdateType, Data=DescriptorData, Handle=DescriptorHandle](FRHICommandListBase&)
+	RHICmdList.EnqueueLambda([this, InUpdateType=UpdateType, Data=DescriptorData, Handle=DescriptorHandle](FRHICommandListBase& RHICmdList)
 	{
-		FScopeLock ScopeLock(&StandardResources.UpdateCS);
+		FScopeLock ScopeLock(&UpdateCS);
 		if(InUpdateType == EDescriptorUpdateType_Immediate)
 		{
-			StandardResources.UpdateDescriptor(Handle, Data);
+			UpdateDescriptor(Handle, Data);
 		}
 		else
-		{
-			StandardResources.ComputeDescriptorEntries.Add(Data);
-			StandardResources.ComputeDescriptorIndices.Add(Handle.GetIndex());
+		{	
+			FMetalRHICommandContext* Context = &FMetalRHICommandContext::Get(RHICmdList);
+			Context->EnqueueDescriptorUpdate(Data, Handle.GetIndex());
 		}
 	});
 	
@@ -437,6 +401,22 @@ void FMetalBindlessDescriptorManager::BindDescriptorHeapsToEncoder(FMetalCommand
 {
 	StandardResources.BindHeap(Encoder, FunctionType, kIRStandardHeapBindPoint);
 	SamplerResources.BindHeap(Encoder, FunctionType, kIRSamplerHeapBindPoint);
+}
+
+void FMetalBindlessDescriptorManager::BindSampler(FRHIDescriptorHandle DescriptorHandle, MTL::SamplerState* Sampler)
+{
+	SamplerResources.BindSampler(DescriptorHandle, Sampler);
+}
+
+void FMetalBindlessDescriptorManager::BindResource(FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource,
+												   FMetalRHICommandContext* Context, const EDescriptorUpdateType UpdateType)
+{
+	StandardResources.BindResource(DescriptorHandle, Resource, Context, UpdateType);
+}
+
+void FMetalBindlessDescriptorManager::BindTexture(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EDescriptorUpdateType UpdateType)
+{
+	StandardResources.BindTexture(RHICmdList, DescriptorHandle, Texture, UpdateType);
 }
 
 #endif //PLATFORM_SUPPORTS_BINDLESS_RENDERING

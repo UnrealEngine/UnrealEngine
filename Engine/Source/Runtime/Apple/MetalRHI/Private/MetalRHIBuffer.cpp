@@ -138,7 +138,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 			{
 				if (RHICmdList.IsBottomOfPipe())
 				{
-					void* Backing = this->Lock(true, RLM_WriteOnly, 0, CreateDesc.Size);
+					void* Backing = this->Lock(RHICmdList, RLM_WriteOnly, 0, CreateDesc.Size);
 					FMemory::Memcpy(Backing, InResourceArray->GetResourceData(), CreateDesc.Size);
 					this->Unlock(RHICmdList);
 				}
@@ -150,7 +150,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 					RHICmdList.EnqueueLambda(
 						[this, Result, InSize = CreateDesc.Size](FRHICommandListBase& RHICmdList)
 						{
-							void* Backing = this->Lock(true, RLM_WriteOnly, 0, InSize);
+							void* Backing = this->Lock(RHICmdList, RLM_WriteOnly, 0, InSize);
 							FMemory::Memcpy(Backing, Result, InSize);
 							this->Unlock(RHICmdList);
 							FMemory::Free(Result);
@@ -182,10 +182,10 @@ FMetalRHIBuffer::~FMetalRHIBuffer()
     ReleaseOwnership();
 }
 
-void FMetalRHIBuffer::SwitchBuffer()
+void FMetalRHIBuffer::SwitchBuffer(FRHICommandListBase& RHICmdList)
 {
 	AllocateBuffer();
-	UpdateLinkedViews();
+	UpdateLinkedViews(&FMetalRHICommandContext::Get(RHICmdList));
 }
 
 void FMetalRHIBuffer::AllocateBuffer()
@@ -321,7 +321,7 @@ bool FMetalRHIBuffer::RequiresTransferBuffer()
 	return (Mode == MTL::StorageModePrivate || (Mode == MTL::StorageModeShared && bIsStatic));
 }
 
-void* FMetalRHIBuffer::Lock(bool bIsOnRHIThread, EResourceLockMode InLockMode, uint32 Offset, uint32 InSize, FMetalBufferPtr InTransferBuffer)
+void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode InLockMode, uint32 Offset, uint32 InSize, FMetalBufferPtr InTransferBuffer)
 {
 	check(CurrentLockMode == RLM_Num);
 	check(LockSize == 0 && LockOffset == 0);	
@@ -358,7 +358,7 @@ void* FMetalRHIBuffer::Lock(bool bIsOnRHIThread, EResourceLockMode InLockMode, u
 		if(!bValidFirstLock &&
 		   (!bIsStatic || bUseTransferBuffer))
 		{
-			SwitchBuffer();
+			SwitchBuffer(RHICmdList);
 		}
 		
 		bIsFirstLock = false;
@@ -396,14 +396,14 @@ void* FMetalRHIBuffer::Lock(bool bIsOnRHIThread, EResourceLockMode InLockMode, u
 			AllocTransferBuffer(true, Len, RLM_WriteOnly);
 			check(TransferBuffer->GetLength() >= InSize);
 			
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+			FRHICommandListImmediate& ImmediateCmdList = FRHICommandListImmediate::Get();
 			FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(RHICmdList);
 			
 			// Synchronise the buffer with the CPU
 			Context.CopyFromBufferToBuffer(GetCurrentBuffer(), 0, TransferBuffer, 0, GetCurrentBuffer()->GetLength());
 			
 			//kick the current command buffer.
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			ImmediateCmdList.SubmitAndBlockUntilGPUIdle();
 			
 			ReturnPointer = TransferBuffer->Contents();
 		}
@@ -412,14 +412,14 @@ void* FMetalRHIBuffer::Lock(bool bIsOnRHIThread, EResourceLockMode InLockMode, u
 		{
 			SCOPE_CYCLE_COUNTER(STAT_MetalBufferPageOffTime);
 			
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+			FRHICommandListImmediate& ImmediateCmdList = FRHICommandListImmediate::Get();
 			FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(RHICmdList);
 			
 			// Synchronise the buffer with the CPU
 			Context.SynchronizeResource(GetCurrentBuffer()->GetMTLBuffer());
 			
 			//kick the current command buffer.
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			ImmediateCmdList.SubmitAndBlockUntilGPUIdle();
 			
 			ReturnPointer = GetCurrentBuffer()->Contents();
 		}
@@ -644,7 +644,7 @@ void* FMetalDynamicRHI::RHILockBuffer(class FRHICommandListBase& RHICmdList, FRH
 			CSV_SCOPED_TIMING_STAT(RHITFlushes, LockBuffer_BottomOfPipe);
 			
 			FRHICommandListScopedFlushAndExecute Flush(RHICmdList.GetAsImmediate());
-			Result = (uint8*)Buffer->Lock(RHICmdList.IsTopOfPipe(), LockMode, Offset, SizeRHI);
+			Result = (uint8*)Buffer->Lock(RHICmdList, LockMode, Offset, SizeRHI);
 			
 			FMetalRHILockData* LockData = new FMetalRHILockData(nullptr, Result);
 			GBufferLockTracker.Lock(Buffer, (void*)LockData, Offset, SizeRHI, LockMode);
@@ -674,7 +674,7 @@ void* FMetalDynamicRHI::RHILockBuffer(class FRHICommandListBase& RHICmdList, FRH
 		}
 	}
 	
-	return (uint8*)Buffer->Lock(RHICmdList.IsTopOfPipe(), LockMode, Offset, SizeRHI);
+	return (uint8*)Buffer->Lock(RHICmdList, LockMode, Offset, SizeRHI);
 }
 
 void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FRHIBuffer* BufferRHI)
@@ -707,7 +707,7 @@ void FMetalDynamicRHI::RHIUnlockBuffer(class FRHICommandListBase& RHICmdList, FR
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_FRHICommandUpdateBuffer_Execute);
 				
 				bool bRequiresTransferBuffer = Buffer->RequiresTransferBuffer();
-				void* Data = Buffer->Lock(RHICmdList.IsTopOfPipe(), RLM_WriteOnly, Params.Offset, Params.BufferSize, LockData->Buffer);
+				void* Data = Buffer->Lock(RHICmdList, RLM_WriteOnly, Params.Offset, Params.BufferSize, LockData->Buffer);
 				
 				if(!bRequiresTransferBuffer)
 				{
@@ -741,7 +741,7 @@ void* FMetalDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList,
 	FMetalRHIBuffer* Buffer = ResourceCast(BufferRHI);
 
 	// default to buffer memory
-	return (uint8*)Buffer->Lock(true, LockMode, Offset, Size);
+	return (uint8*)Buffer->Lock(RHICmdList, LockMode, Offset, Size);
 }
 
 void FMetalDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList, FRHIBuffer* BufferRHI)

@@ -40,6 +40,7 @@ enum EMetalRenderFlags
     EMetalRenderFlagMask = 0x3FF
 };
 
+struct FMetalDescriptorHeap;
 class FMetalStateCache
 {
 public:
@@ -195,6 +196,12 @@ public:
 	
 	void ReleaseDescriptor(MTL::RenderPassDescriptor* Desc);
 	void ClearPreviousComputeState();
+	
+	FMetalDescriptorHeap* OverriddenDescriptorHeap = nullptr;
+	void SetOverriddenDescriptorHeap(FMetalDescriptorHeap* InHeap) 
+	{ 
+		OverriddenDescriptorHeap = InHeap;
+	}
 	
 private:
 	void ConditionalUpdateBackBuffer(FMetalSurface& Surface);

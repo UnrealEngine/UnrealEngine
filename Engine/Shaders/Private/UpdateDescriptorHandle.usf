@@ -31,9 +31,9 @@ RWStructuredBuffer<Descriptor> OutputData;
 [numthreads(1, 1, 1)]
 void MainCS(uint DispatchThreadId : SV_DispatchThreadID)
 {
-	if(DispatchThreadId < NumUpdates)
+	for(uint Idx = 0; Idx < NumUpdates; Idx++)
 	{
-        uint DestEntryIdx = DescriptorIndices[DispatchThreadId];
-        OutputData[DestEntryIdx] = DescriptorEntries[DispatchThreadId];
+        uint DestEntryIdx = DescriptorIndices[Idx];
+        OutputData[DestEntryIdx] = DescriptorEntries[Idx];
 	}
 }

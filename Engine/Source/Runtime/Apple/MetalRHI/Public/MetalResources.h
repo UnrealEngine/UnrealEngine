@@ -145,7 +145,7 @@ public:
 		return LinkedViews != nullptr;
 	}
 
-	void UpdateLinkedViews();
+	void UpdateLinkedViews(FMetalRHICommandContext* Context);
 
 private:
 	friend FMetalShaderResourceView;
@@ -298,12 +298,12 @@ public:
 	
 	void AllocateBuffer();
 	void ReleaseBuffer();
-	void SwitchBuffer();
+	void SwitchBuffer(FRHICommandListBase& RHICmdList);
 	
 	/**
 	 * Prepare a CPU accessible buffer for uploading to GPU memory
 	 */
-	void* Lock(bool bIsOnRHIThread, EResourceLockMode LockMode, uint32 Offset, uint32 Size=0, FMetalBufferPtr InTransferBuffer = nullptr);
+	void* Lock(FRHICommandListBase& RHICmdList, EResourceLockMode LockMode, uint32 Offset, uint32 Size=0, FMetalBufferPtr InTransferBuffer = nullptr);
 	
 	/**
 	 * Prepare a CPU accessible buffer for uploading to GPU memory
@@ -484,7 +484,7 @@ public:
 	// TODO: This is kinda awkward; should probably be refactored at some point.
 	TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources;
 
-	virtual void UpdateView() = 0;
+	virtual void UpdateView(FMetalRHICommandContext* Context, const bool bConstructing) = 0;
 
 protected:
 	void InitAsTextureView(MTLTexturePtr);
@@ -508,7 +508,7 @@ public:
 	~FMetalShaderResourceView();
 	FMetalViewableResource* GetBaseResource() const;
 
-	virtual void UpdateView() override;
+	virtual void UpdateView(FMetalRHICommandContext* Context, const bool bConstructing) override;
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 public:
@@ -531,7 +531,7 @@ public:
 	~FMetalUnorderedAccessView();
 	FMetalViewableResource* GetBaseResource() const;
 
-	virtual void UpdateView() override;
+	virtual void UpdateView(FMetalRHICommandContext* Context, const bool bConstructing) override;
 
 	void ClearUAV(TRHICommandList_RecursiveHazardous<FMetalRHICommandContext>& RHICmdList, const void* ClearValue, bool bFloat);
 #if UE_METAL_RHI_SUPPORT_CLEAR_UAV_WITH_BLIT_ENCODER

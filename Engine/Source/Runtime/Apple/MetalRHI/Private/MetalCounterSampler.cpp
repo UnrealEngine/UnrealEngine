@@ -98,6 +98,7 @@ FMetalCounterSampler::~FMetalCounterSampler()
 
 MTL::CounterSampleBuffer* FMetalCounterSampler::SwapOrAllocateBuffer(uint32_t SampleSize, uint32_t& OutOffset)
 {
+	FScopeLock Lock(&Mutex);
 	OutOffset = Offset;
 	
 	Offset += SampleSize;

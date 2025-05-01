@@ -92,6 +92,7 @@ void FMetalTempAllocator::Cleanup()
 			}
 			else
 			{
+				Buffer.Buffer->setPurgeableState(MTL::PurgeableStateEmpty);
 				Buffer.Buffer->release();
 				TotalAllocated -= Buffer.Size;
 				DEC_MEMORY_STAT_BY_FName(TotalAllocationStat.GetName(), Buffer.Size);

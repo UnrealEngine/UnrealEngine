@@ -1995,10 +1995,8 @@ void FMetalDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdList
 				FMetalSurface* NewSurface = GetMetalSurfaceFromRHITexture(NewTexture);
 				
 				MetalTextureRefSRV->SurfaceOverride = NewSurface;
-				MetalTextureRefSRV->UpdateView();
-				
-				FMetalBindlessDescriptorManager* BindlessDescriptorManager = InDevice->GetBindlessDescriptorManager();
-				BindlessDescriptorManager->BindResource(DestHandle, MetalTextureRefSRV);
+				FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
+				MetalTextureRefSRV->UpdateView(&Context, false);
 			}
 		});
 	}

@@ -12,6 +12,7 @@
 #include "MetalCommandEncoder.h"
 #include "MetalRHIRenderQuery.h"
 #include "RHICore.h"
+#include "Containers/DynamicRHIResourceArray.h"
 
 class FMetalEventNode;
 
@@ -213,6 +214,14 @@ public:
 	
 	void Finalize(TArray<FMetalPayload*>& OutPayloads);
 	
+	void EnqueueDescriptorUpdate(IRDescriptorTableEntry Entry, uint32_t Index)
+	{
+		ComputeDescriptorEntries.Add(Entry);
+		ComputeDescriptorIndices.Add(Index);
+	}
+	
+	void PushDescriptorUpdates();
+	
 	enum class EPhase
 	{
 		Wait,
@@ -362,6 +371,7 @@ protected:
 	uint64_t UploadSyncCounter = 0;
 	
 	bool bWithinRenderPass = false;
+	bool bIsParallelContext = false;
 	void ResolveTexture(UE::RHICore::FResolveTextureInfo Info);
 
 	TArray<FRHIUniformBuffer*> GlobalUniformBuffers;
@@ -374,6 +384,9 @@ protected:
 	FMetalSyncPointRef ContextSyncPoint;
 	
 	FMetalParallelRenderPassInfo* ParallelRenderPassInfo;
+	
+	TResourceArray<IRDescriptorTableEntry>    ComputeDescriptorEntries;
+	TResourceArray<uint32_t>                  ComputeDescriptorIndices;
 	
 private:
 	void RHIClearMRT(bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);

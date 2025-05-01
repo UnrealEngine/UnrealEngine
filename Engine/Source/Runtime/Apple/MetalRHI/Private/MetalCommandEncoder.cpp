@@ -428,7 +428,7 @@ void FMetalCommandEncoder::BeginRenderCommandEncoding(MTL::RenderPassDescriptor*
 	ResourceUsage.Empty();
 
 	RenderPassDesc = InRenderPassDesc;
-	RenderCommandEncoder = NS::TransferPtr(ParallelEncoder->renderCommandEncoder());
+	RenderCommandEncoder = NS::RetainPtr(ParallelEncoder->renderCommandEncoder());
 	bIsParallelEncoding = true;
 	
 	EncoderNum++;

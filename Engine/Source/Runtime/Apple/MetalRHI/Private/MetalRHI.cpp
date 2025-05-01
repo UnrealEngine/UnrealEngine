@@ -507,6 +507,9 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		}
 	}
 
+	// Bindless is technically unlimited so we set 32 as Max UAV's, < SM5 8 
+	GRHIGlobals.MaxSimultaneousUAVs = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6 ? 32 : 8;
+	
 	ValidateTargetedRHIFeatureLevelExists(GMaxRHIShaderPlatform);
 	
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES2_REMOVED] = SP_NumPlatforms;
@@ -1750,7 +1753,7 @@ void FMetalDynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TU
 void FMetalDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArray<FRHIResourceReplaceInfo>&& ReplaceInfos)
 {
 	RHICmdList.EnqueueLambda(TEXT("FMetalDynamicRHI::RHIReplaceResources"),
-		[ReplaceInfos = MoveTemp(ReplaceInfos)](FRHICommandListBase&)
+		[ReplaceInfos = MoveTemp(ReplaceInfos)](FRHICommandListBase& InRHICmdList)
 		{
 			MTL_SCOPED_AUTORELEASE_POOL;
 
@@ -1779,7 +1782,7 @@ void FMetalDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TArr
 							Dst->ReleaseOwnership();
 						}
 
-						Dst->UpdateLinkedViews();
+						Dst->UpdateLinkedViews(&FMetalRHICommandContext::Get(InRHICmdList));
 					}
 					break;
 

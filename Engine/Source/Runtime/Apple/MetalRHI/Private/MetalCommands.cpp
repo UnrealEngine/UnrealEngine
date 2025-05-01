@@ -198,12 +198,7 @@ void FMetalRHICommandContext::RHISetComputePipelineState(FRHIComputePipelineStat
 	
 	check(!bWithinRenderPass);
 	
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if(IsMetalBindlessEnabled())
-	{
-		Device.GetBindlessDescriptorManager()->UpdateDescriptorsWithGPU(this);
-	}
-#endif
+	PushDescriptorUpdates();
     
     FMetalComputeShader* ComputeShader = ResourceCast(ComputePipelineState->GetComputeShader());
 	

@@ -57,6 +57,8 @@ FMetalRHICommandContext::~FMetalRHICommandContext()
 
 void FMetalRHICommandContext::ResetContext()
 {
+	check(!ComputeDescriptorIndices.Num());
+	
 	// Reset cached state in the encoder
 	StateCache.Reset();
 	
@@ -68,10 +70,14 @@ void FMetalRHICommandContext::ResetContext()
 	
 	// make sure first SetRenderTarget goes through
 	StateCache.InvalidateRenderTargets();	
+	
+	bIsParallelContext = false;
 }
 
 void FMetalRHICommandContext::SetupParallelContext(const FRHIParallelRenderPassInfo* InRenderPassInfo)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
 	FMetalParallelRenderPassInfo* ParallelInfo = static_cast<FMetalParallelRenderPassInfo*>(InRenderPassInfo->RHIPlatformData);
 	
 	CurrentEncoder.BeginRenderCommandEncoding(ParallelInfo->RenderPassDesc, ParallelInfo->ParallelEncoder);
@@ -85,6 +91,7 @@ void FMetalRHICommandContext::SetupParallelContext(const FRHIParallelRenderPassI
 	StateCache.SetRenderStoreActions(CurrentEncoder, false);
 	
 	bWithinRenderPass = true;
+	bIsParallelContext = true;
 }
 
 static uint32_t MAX_COLOR_RENDER_TARGETS_PER_DESC = 8;
@@ -177,7 +184,7 @@ void FMetalRHICommandContext::EndBlitEncoder()
 	StateCache.SetRenderTargetsActive(false);
 }
 
-void FMetalRHICommandContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName)
+void FMetalRHICommandContext::PushDescriptorUpdates()
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
 
@@ -185,9 +192,18 @@ void FMetalRHICommandContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParallel
 	if(IsMetalBindlessEnabled())
 	{
 		check(!bWithinRenderPass);
-		Device.GetBindlessDescriptorManager()->UpdateDescriptorsWithGPU(this);
+		Device.GetBindlessDescriptorManager()->UpdateDescriptorsWithGPU(this, MoveTemp(ComputeDescriptorEntries), MoveTemp(ComputeDescriptorIndices));
+		ComputeDescriptorEntries.Empty();
+		ComputeDescriptorIndices.Empty();
 	}
 #endif
+}
+
+void FMetalRHICommandContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	PushDescriptorUpdates();
 	
 	RenderPassInfo = *StaticCastSharedPtr<FRHIRenderPassInfo>(InInfo);
 	
@@ -273,13 +289,7 @@ void FMetalRHICommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInf
 {	
     MTL_SCOPED_AUTORELEASE_POOL;
 
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if(IsMetalBindlessEnabled())
-	{
-		check(!bWithinRenderPass);
-		Device.GetBindlessDescriptorManager()->UpdateDescriptorsWithGPU(this);
-	}
-#endif
+	PushDescriptorUpdates();
     
 	RenderPassInfo = InInfo;
 	
@@ -532,6 +542,8 @@ void FMetalRHICommandContext::CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffe
 
 void FMetalRHICommandContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
 {
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	if(CurrentEncoder.IsAnyCommandEncoderActive())
 	{
 		if(CurrentEncoder.IsRenderCommandEncoderActive())
@@ -544,9 +556,12 @@ void FMetalRHICommandContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
 		}
 	}
 	
+	PushDescriptorUpdates();
+	
 	// No command buffer if we are running parallel
 	if (CurrentEncoder.GetCommandBuffer())
 	{
+		check(!bIsParallelContext);
 		EndCommandBuffer();
 	}
 	

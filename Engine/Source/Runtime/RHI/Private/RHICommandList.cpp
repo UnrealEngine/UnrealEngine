@@ -226,7 +226,7 @@ const int32 FRHICommandListBase::GetUsedMemory() const
 void FRHICommandListBase::AddDispatchPrerequisite(const FGraphEventRef& Prereq)
 {
 // FORT-850657, FORT-859082
-#if PLATFORM_ANDROID
+#if PLATFORM_ANDROID || PLATFORM_MAC
 	DispatchEvent->DontCompleteUntil(Prereq);
 #else
 		// Forward the prereq to a lambda on the command list and wait for it during translation.
