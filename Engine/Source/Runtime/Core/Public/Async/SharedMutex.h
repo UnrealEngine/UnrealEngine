@@ -26,6 +26,11 @@ public:
 	FSharedMutex(const FSharedMutex&) = delete;
 	FSharedMutex& operator=(const FSharedMutex&) = delete;
 
+	inline bool IsLocked() const
+	{
+		return !!(State.load(std::memory_order_relaxed) & IsLockedFlag);
+	}
+
 	inline bool TryLock()
 	{
 		uint32 Expected = State.load(std::memory_order_relaxed);
@@ -54,6 +59,11 @@ public:
 			return;
 		}
 		WakeWaitingThreads(LastState);
+	}
+
+	inline bool IsLockShared() const
+	{
+		return !!(State.load(std::memory_order_relaxed) & SharedLockCountMask);
 	}
 
 	inline bool TryLockShared()

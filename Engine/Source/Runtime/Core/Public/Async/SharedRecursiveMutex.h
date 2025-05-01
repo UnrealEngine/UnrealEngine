@@ -44,9 +44,19 @@ public:
 	FSharedRecursiveMutex(const FSharedRecursiveMutex&) = delete;
 	FSharedRecursiveMutex& operator=(const FSharedRecursiveMutex&) = delete;
 
+	inline bool IsLocked() const
+	{
+		return !!(State.load(std::memory_order_relaxed) & LockCountMask);
+	}
+
 	UE_API bool TryLock();
 	UE_API void Lock();
 	UE_API void Unlock();
+
+	inline bool IsLockShared() const
+	{
+		return !!(State.load(std::memory_order_relaxed) & SharedLockCountMask);
+	}
 
 	// Use TSharedLock or TDynamicSharedLock to acquire a shared lock.
 	UE_API bool TryLockShared(Core::Private::FSharedRecursiveMutexLink& Link);

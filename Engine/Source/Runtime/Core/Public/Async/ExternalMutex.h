@@ -39,7 +39,7 @@ public:
 
 	inline bool IsLocked() const
 	{
-		return (State.load(std::memory_order_relaxed) & IsLockedFlag);
+		return !!(State.load(std::memory_order_relaxed) & IsLockedFlag);
 	}
 
 	inline bool TryLock()
