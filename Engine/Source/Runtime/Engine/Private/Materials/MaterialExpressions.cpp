@@ -172,6 +172,7 @@
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionEnumerationParameter.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
 #include "Materials/MaterialExpressionShadowReplace.h"
 #include "Materials/MaterialExpressionSign.h"
@@ -397,23 +398,28 @@ void GetMaterialValueTypeDescriptions(const uint32 MaterialValueType, TArray<FTe
 		switch (MaskedFloatType)
 		{
 			case MCT_Float:
-			case MCT_Float1:
-				OutDescriptions.Add(LOCTEXT("Float", "Float"));
-				break;
-			case MCT_Float2:
-				OutDescriptions.Add(LOCTEXT("Float2", "Float 2"));
-				break;
-			case MCT_Float3:
-				OutDescriptions.Add(LOCTEXT("Float3", "Float 3"));
-				break;
-			case MCT_Float4:
-				OutDescriptions.Add(LOCTEXT("Float4", "Float 4"));
-				break;
-			default:
-				break;
+			case MCT_Float1: OutDescriptions.Add(LOCTEXT("Float", "Float")); break;
+			case MCT_Float2: OutDescriptions.Add(LOCTEXT("Float2", "Float 2")); break;
+			case MCT_Float3: OutDescriptions.Add(LOCTEXT("Float3", "Float 3")); break;
+			case MCT_Float4: OutDescriptions.Add(LOCTEXT("Float4", "Float 4")); break;
+			default: break;
 		}
 	}
 
+	// Get exact int type if possible
+	uint32 MaskedUIntType = MaterialValueType & MCT_UInt;
+	if (MaskedUIntType)
+	{
+		switch (MaskedUIntType)
+		{
+			case MCT_UInt:
+			case MCT_UInt1: OutDescriptions.Add(LOCTEXT("UInt", "UInt")); break;
+			case MCT_UInt2: OutDescriptions.Add(LOCTEXT("UInt2", "UInt 2")); break;
+			case MCT_UInt3: OutDescriptions.Add(LOCTEXT("UInt3", "UInt 3")); break;
+			case MCT_UInt4: OutDescriptions.Add(LOCTEXT("UInt4", "UInt 4")); break;
+			default: break;
+		}
+	}
 	// Get exact texture type if possible
 	uint32 MaskedTextureType = MaterialValueType & MCT_Texture;
 	if (MaskedTextureType)
@@ -7913,6 +7919,10 @@ int32 UMaterialExpressionUIntToFloat::Compile(class FMaterialCompiler* Compiler,
 	}
 
 	int32 Value = Input.Compile(Compiler);
+	if (Value == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
 	EMaterialValueType Type = Compiler->GetParameterType(Value);
 	int NumComponents = GetNumComponents(Type);
 	if (NumComponents <= 0 || NumComponents > 4)
@@ -24069,6 +24079,105 @@ void UMaterialExpressionOperator::PostLoad()
 {
 	Arity = GetMaterialExpressionOperatorArity(Operator);
 	UMaterialExpression::PostLoad();
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionEnumerationParameter
+///////////////////////////////////////////////////////////////////////////////
+
+int32 UMaterialExpressionEnumerationParameter::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!Enumeration)
+	{
+		return Compiler->Errorf(TEXT("Enum Parameter '%s': Enumeration asset missing."), *ParameterName.ToString());
+	}
+	int32 ResolvedDefaultValue = Enumeration->GetValueOrDefault(DefaultEntry, 0);
+	return Compiler->NumericParameter(EMaterialParameterType::Enumeration, ParameterName, ResolvedDefaultValue);
+}
+
+void UMaterialExpressionEnumerationParameter::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(FString::Printf(TEXT("Param (%s)"), *DefaultEntry.ToString())); 
+	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString())); 
+}
+
+EMaterialValueType UMaterialExpressionEnumerationParameter::GetOutputValueType(int32 InIndex)
+{
+	return MCT_UInt1;
+}
+
+bool UMaterialExpressionEnumerationParameter::GetParameterValue(FMaterialParameterMetadata& OutMeta) const
+{
+	OutMeta.Value = FMaterialParameterValue(DefaultEntry);
+	OutMeta.Enumeration = Enumeration.GetObject();
+	return Super::GetParameterValue(OutMeta);
+}
+
+bool UMaterialExpressionEnumerationParameter::SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags)
+{
+	if (Meta.Value.Type == EMaterialParameterType::Enumeration)
+	{
+		if (SetParameterValue(Name, Meta.Enumeration.Get(), Meta.Value.EnumEntry, Flags))
+		{
+			if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::AssignGroupAndSortPriority))
+			{
+				Group = Meta.Group;
+				SortPriority = Meta.SortPriority;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+void UMaterialExpressionEnumerationParameter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Enumeration)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, DefaultEntry))
+	{
+		int32 DefaultEntryValue;
+		if (!Enumeration || !Enumeration->ResolveValue(DefaultEntry, DefaultEntryValue))
+		{
+			DefaultEntryValue = 0;
+			DefaultEntry = NAME_None;
+		}
+		FEditorSupportDelegates::NumericParameterDefaultChanged.Broadcast(this, EMaterialParameterType::Enumeration, ParameterName, DefaultEntryValue);
+	}
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+bool UMaterialExpressionEnumerationParameter::SetParameterValue(const FName& InParameterName, UObject* InEnumeration, FName InDefaultEntry, EMaterialExpressionSetParameterValueFlags Flags)
+{
+	if (InParameterName == ParameterName)
+	{
+		Enumeration = InEnumeration;
+		DefaultEntry = InDefaultEntry;
+		if (EnumHasAnyFlags(Flags, EMaterialExpressionSetParameterValueFlags::SendPostEditChangeProperty))
+		{
+			SendPostEditChangeProperty(this, GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Enumeration));
+			SendPostEditChangeProperty(this, GET_MEMBER_NAME_STRING_CHECKED(ThisClass, DefaultEntry));
+		}
+		return true;
+	}
+	return false;
+}
+
+TArray<FString> UMaterialExpressionEnumerationParameter::GetEntryOptions() const
+{
+	TArray<FString> Options;
+	if (Enumeration)
+	{
+		Enumeration->ForEachEntry([&Options](FName InEntryName, int32 InEntryValue)
+		{
+			Options.Add(InEntryName.ToString());
+		});
+	}
+	if (Options.IsEmpty())
+	{
+		Options.Add(TEXT("None"));
+	}
+	return Options;
 }
 
 #endif // WITH_EDITOR

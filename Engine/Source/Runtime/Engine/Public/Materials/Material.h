@@ -2058,12 +2058,6 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<class UMaterialExpressionComment>> EditorComments_DEPRECATED;
 
-	// UPROPERTY()
-	// TObjectPtr<class UMaterialExpression> ExpressionExecBegin_DEPRECATED; // maxtodo
-	
-	// UPROPERTY()
-	// TObjectPtr<class UMaterialExpression> ExpressionExecEnd_DEPRECATED; // // maxtodo
-
 	UPROPERTY()
 	TArray<TObjectPtr<class UMaterialExpression>> Expressions_DEPRECATED;
 

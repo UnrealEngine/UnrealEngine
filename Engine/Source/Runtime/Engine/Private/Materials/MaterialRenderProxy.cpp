@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialEnumeration.h"
+#include "MaterialCachedData.h"
 #include "Engine/Texture.h"
 #include "EngineModule.h"
 #include "ExternalTexture.h"
@@ -250,6 +252,28 @@ bool FMaterialRenderProxy::GetTextureCollectionValue(const FHashedMaterialParame
 	if (GetParameterValue(EMaterialParameterType::TextureCollection, ParameterInfo, Value, Context))
 	{
 		*OutValue = Value.TextureCollection;
+		return true;
+	}
+	return false;
+}
+
+bool FMaterialRenderProxy::GetParameterShaderValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, UE::Shader::FValue& OutValue, const FMaterialRenderContext& Context) const
+{
+	FMaterialParameterValue Value;
+	if (GetParameterValue(Type, ParameterInfo, Value, Context))
+	{
+		if (Type == EMaterialParameterType::Enumeration)
+		{
+			FMaterialParameterMetadata ParameterMetadata;
+			bool bResult = GetMaterialInterface()->GetCachedExpressionData().GetParameterValue(Type, ParameterInfo, ParameterMetadata);
+			check(bResult);
+
+			OutValue = Cast<IMaterialEnumerationProvider>(ParameterMetadata.Enumeration)->GetValueOrDefault(Value.EnumEntry);
+		}
+		else
+		{
+			OutValue = Value.AsShaderValue();
+		}
 		return true;
 	}
 	return false;

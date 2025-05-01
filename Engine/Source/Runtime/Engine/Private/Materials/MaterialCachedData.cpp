@@ -48,6 +48,7 @@
 #include "MaterialShared.h"
 #include "MaterialCache/MaterialCacheMaterial.h"
 #include "Materials/MaterialExpressionMaterialCache.h"
+#include "Materials/MaterialEnumeration.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCachedData)
 
@@ -267,6 +268,11 @@ bool FMaterialCachedExpressionData::AddParameter(const FMaterialParameterInfo& P
 			EditorOnlyData->StaticComponentMaskValues.Insert(ParameterMeta.Value.AsStaticComponentMask(), Index);
 			break;
 
+		case EMaterialParameterType::Enumeration:
+			Enumerations.Insert(ParameterMeta.Enumeration, Index);
+			EnumerationEntryValues.Insert(ParameterMeta.Value.EnumEntry, Index);
+			break;
+
 		default:
 			checkNoEntry();
 			break;
@@ -386,6 +392,17 @@ bool FMaterialCachedExpressionData::AddParameter(const FMaterialParameterInfo& P
 				OutErrorMessage = ReportError(
 					GetStaticComponentMaskString(EditorOnlyData->StaticComponentMaskValues[Index]), 
 					GetStaticComponentMaskString(ParameterMeta.Value.AsStaticComponentMask()), 
+					*PreviousEditorInfo, EditorInfo);
+			}
+			break;
+
+		case EMaterialParameterType::Enumeration:
+			bSameValue = Enumerations[Index] == ParameterMeta.Enumeration && EnumerationEntryValues[Index] == ParameterMeta.Value.EnumEntry;
+			if (!bSameValue)
+			{
+				OutErrorMessage = ReportError(
+					FString::Printf(TEXT("%s(%s)"), *Enumerations[Index].ToString(), *EnumerationEntryValues[Index].ToString()),
+					FString::Printf(TEXT("%s(%s)"), *TSoftObjectPtr<UObject>(ParameterMeta.Enumeration).ToString(), *ParameterMeta.Value.EnumEntry.ToString()),
 					*PreviousEditorInfo, EditorInfo);
 			}
 			break;
@@ -904,6 +921,10 @@ void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterT
 		}
 		break;
 #endif // WITH_EDITORONLY_DATA
+	case EMaterialParameterType::Enumeration:
+		OutResult.Enumeration = Enumerations[ParameterIndex].LoadSynchronous();
+		OutResult.Value = FMaterialParameterValue(EnumerationEntryValues[ParameterIndex]);
+		break;
 	default:
 		checkNoEntry();
 		break;

@@ -600,10 +600,10 @@ static void EvaluateParameter(FPreshaderStack& Stack, const FUniformExpressionSe
 	// First allow proxy the chance to override parameter
 	if (Context.MaterialRenderProxy)
 	{
-		FMaterialParameterValue ParameterValue;
-		if (Context.MaterialRenderProxy->GetParameterValue(Parameter.ParameterType, Parameter.ParameterInfo, ParameterValue, Context))
+		UE::Shader::FValue ParameterShaderValue;
+		if (Context.MaterialRenderProxy->GetParameterShaderValue(Parameter.ParameterType, Parameter.ParameterInfo, ParameterShaderValue, Context))
 		{
-			Stack.PushValue(ParameterValue.AsShaderValue());
+			Stack.PushValue(ParameterShaderValue);
 			bFoundParameter = true;
 		}
 	}

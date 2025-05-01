@@ -36,6 +36,10 @@ struct FMaterialRenderContext;
 struct FMemoryImageMaterialParameterInfo;
 using FHashedMaterialParameterInfo = FMemoryImageMaterialParameterInfo;
 
+namespace UE::Shader
+{
+	struct FValue;
+}
 
 /**
  * Cached uniform expression values.
@@ -167,6 +171,7 @@ public:
 	ENGINE_API bool GetTextureValue(const FHashedMaterialParameterInfo& ParameterInfo, const URuntimeVirtualTexture** OutValue, const FMaterialRenderContext& Context) const;
 	ENGINE_API bool GetTextureValue(const FHashedMaterialParameterInfo& ParameterInfo, const USparseVolumeTexture** OutValue, const FMaterialRenderContext& Context) const;
 	ENGINE_API bool GetTextureCollectionValue(const FHashedMaterialParameterInfo& ParameterInfo, const UTextureCollection** OutValue, const FMaterialRenderContext& Context) const;
+	ENGINE_API bool GetParameterShaderValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, UE::Shader::FValue& OutValue, const FMaterialRenderContext& Context) const;
 	virtual bool GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const = 0;
 	virtual bool GetUserSceneTextureOverride(FName& InOutValue) const { return false; }
 	ENGINE_API FName GetUserSceneTextureOutput(const FMaterial* Base) const;

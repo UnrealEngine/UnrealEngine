@@ -476,6 +476,54 @@ struct FFontParameterValue
 	}
 };
 
+/** Editable enumeration parameter. */
+USTRUCT(BlueprintType)
+struct FEnumerationParameterValue
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=EnumerationParameterValue)
+	FMaterialParameterInfo ParameterInfo;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=EnumerationParameterValue)
+	FName EnumEntry;
+
+	UPROPERTY()
+	FGuid ExpressionGUID;
+
+	explicit FEnumerationParameterValue(const FMaterialParameterInfo& InParameterInfo = FMaterialParameterInfo(), FName InEnumEntry = {})
+		: ParameterInfo(InParameterInfo), EnumEntry(InEnumEntry)
+	{
+	}
+
+	bool IsOverride() const { return true; }
+
+	bool IsValid() const { return GetValue(*this).IsValid(); }
+
+	bool operator==(const FEnumerationParameterValue& Other) const
+	{
+		return
+			ParameterInfo == Other.ParameterInfo &&
+			EnumEntry == Other.EnumEntry &&
+			ExpressionGUID == Other.ExpressionGUID;
+	}
+	bool operator!=(const FEnumerationParameterValue& Other) const
+	{
+		return !((*this) == Other);
+	}
+	
+	typedef FName ValueType;
+	static ValueType GetValue(const FEnumerationParameterValue& Parameter) { return Parameter.EnumEntry; }
+
+	void GetValue(FMaterialParameterMetadata& OutResult) const
+	{
+		OutResult.Value = FMaterialParameterValue(EnumEntry);
+#if WITH_EDITORONLY_DATA
+		OutResult.ExpressionGuid = ExpressionGUID;
+#endif
+	}
+};
+
 USTRUCT(BlueprintType)
 struct FUserSceneTextureOverride
 {
@@ -728,6 +776,10 @@ public:
 	/** Font parameters. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=MaterialInstance, meta = (EditFixedOrder))
 	TArray<struct FFontParameterValue> FontParameterValues;
+	
+	/** Enumeration parameters. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = MaterialInstance, meta = (EditFixedOrder))
+	TArray<FEnumerationParameterValue> EnumerationParameterValues;
 
 	/** User scene texture overrides.  Applies to post process domain materials only. */
 	UPROPERTY(EditAnywhere, Category = MaterialInstance)
@@ -1149,6 +1201,7 @@ protected:
 	void SetRuntimeVirtualTextureParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture* Value);
 	void SetSparseVolumeTextureParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture* Value);
 	void SetFontParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, class UFont* FontValue, int32 FontPage);
+	void SetEnumerationParameterValueInternal(const FMaterialParameterInfo& ParameterInfo, FName Value);
 	void ClearParameterValuesInternal(EMaterialInstanceClearParameterFlag Flags = EMaterialInstanceClearParameterFlag::AllNonStatic);
 
 	/** Initialize the material instance's resources. */

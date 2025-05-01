@@ -5497,6 +5497,8 @@ UE::Shader::FType GetShaderValueType(EMaterialParameterType Type)
 		return FMaterialTextureValue::GetTypeName();
 	case EMaterialParameterType::SparseVolumeTexture:
 		return UE::Shader::EValueType::Void; // TODO
+	case EMaterialParameterType::Enumeration:
+		return UE::Shader::EValueType::Int1;
 	default:
 		checkNoEntry();
 		return UE::Shader::EValueType::Void;

@@ -538,6 +538,7 @@ static inline EMaterialValueType GetMaterialValueType(EMaterialParameterType Typ
 	case EMaterialParameterType::Vector: return MCT_Float4;
 	case EMaterialParameterType::DoubleVector: return MCT_LWCVector4;
 	case EMaterialParameterType::StaticSwitch: return MCT_Bool;
+	case EMaterialParameterType::Enumeration: return MCT_UInt1;
 	default: checkNoEntry(); return MCT_Unknown;
 	}
 }
@@ -4316,7 +4317,7 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 			RegisterOffset,
 			NumBoolComponents);
 	}
-	else if (IsFloatNumericType(CodeChunk.Type))
+	else if (IsFloatNumericType(CodeChunk.Type) || IsUIntNumericType(CodeChunk.Type))
 	{
 		check(CodeChunk.DerivativeStatus != EDerivativeStatus::Valid);
 		const uint32 NumComponents = GetNumComponents(CodeChunk.Type);
@@ -4388,7 +4389,17 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 		}
 		else
 		{
+			if (IsUIntNumericType(CodeChunk.Type))
+			{
+				FormattedCode.Append(TEXT("asuint("));
+			}
+
 			WriteMaterialUniformAccess(UE::Shader::EValueComponentType::Float, NumComponents, UniformOffset, FormattedCode);
+
+			if (IsUIntNumericType(CodeChunk.Type))
+			{
+				FormattedCode.Append(TEXT(")"));
+			}
 		}
 	}
 	else if(CodeChunk.Type & MCT_Texture)

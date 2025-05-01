@@ -193,6 +193,7 @@ enum class EMaterialParameterType : uint8
 	RuntimeVirtualTexture,
 	SparseVolumeTexture,
 	StaticSwitch,
+	Enumeration,
 
 	NumRuntime, // Runtime parameter types must go above here, and editor-only ones below
 
@@ -215,6 +216,7 @@ inline bool IsNumericMaterialParameter(EMaterialParameterType InType)
 	case EMaterialParameterType::Scalar:
 	case EMaterialParameterType::Vector:
 	case EMaterialParameterType::DoubleVector:
+	case EMaterialParameterType::Enumeration:
 		return true;
 	default:
 		return false;
@@ -365,7 +367,7 @@ struct FMaterialParameterValue
 	FMaterialParameterValue(bool InValue) : Type(EMaterialParameterType::StaticSwitch) { Bool[0] = InValue; }
 	FMaterialParameterValue(const FStaticComponentMaskValue& InValue) : Type(EMaterialParameterType::StaticComponentMask) { Bool[0] = InValue.R; Bool[1] = InValue.G; Bool[2] = InValue.B; Bool[3] = InValue.A; }
 	FMaterialParameterValue(bool bMaskR, bool bMaskG, bool bMaskB, bool bMaskA) : Type(EMaterialParameterType::StaticComponentMask) { Bool[0] = bMaskR; Bool[1] = bMaskG; Bool[2] = bMaskB; Bool[3] = bMaskA; }
-	
+	FMaterialParameterValue(FName InEnumEntry) : Type(EMaterialParameterType::Enumeration) { EnumEntry = InEnumEntry; }
 	ENGINE_API FMaterialParameterValue(EMaterialParameterType Type, const UE::Shader::FValue& InValue);
 
 	inline float AsScalar() const { check(Type == EMaterialParameterType::Scalar); return Float[0]; }
@@ -390,6 +392,7 @@ struct FMaterialParameterValue
 			UFont* Value;
 			int32 Page;
 		} Font;
+		FName EnumEntry;
 	};
 	EMaterialParameterType Type;
 
@@ -425,6 +428,7 @@ struct FMaterialParameterValue
 			Lhs.Bool[1] == Rhs.Bool[1] &&
 			Lhs.Bool[2] == Rhs.Bool[2] &&
 			Lhs.Bool[3] == Rhs.Bool[3];
+		case EMaterialParameterType::Enumeration: return Lhs.EnumEntry == Rhs.EnumEntry;
 		default: checkNoEntry(); return false;
 		}
 	}
@@ -481,6 +485,10 @@ struct FMaterialParameterMetadata
 	/** Is the parameter overriden on the material it was queried from? */
 	bool bOverride = false;
 #endif // WITH_EDITORONLY_DATA
+
+	/** The enumeration definition, valid when this is an enumeration parameter.
+	  * Note: this UObject must implement the IMaterialEnumerationProvider interface */
+	TObjectPtr<UObject> Enumeration;
 
 	/** Is a Static Switch parameter using a dynamic branch? */
 	bool bDynamicSwitchParameter = false;

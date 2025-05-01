@@ -25,6 +25,7 @@ class ULandscapeGrassType;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
 struct FStaticParameterSet;
+class IMaterialEnumerationProvider;
 
 /** Stores information about a function that this material references, used to know when the material needs to be recompiled. */
 USTRUCT()
@@ -315,6 +316,12 @@ struct FMaterialCachedExpressionData
 
 	UPROPERTY()
 	TArray<int32> FontPageValues;
+	
+	UPROPERTY()
+	TArray<TSoftObjectPtr<UObject>> Enumerations;
+
+	UPROPERTY()
+	TArray<FName> EnumerationEntryValues;
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextureValues;
