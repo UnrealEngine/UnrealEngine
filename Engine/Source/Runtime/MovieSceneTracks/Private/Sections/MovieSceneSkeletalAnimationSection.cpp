@@ -549,6 +549,16 @@ void UMovieSceneSkeletalAnimationSection::ImportEntityImpl(UMovieSceneEntitySyst
 	);
 }
 
+bool UMovieSceneSkeletalAnimationSection::PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder)
+{
+	if (!Params.Animation)
+	{
+		return true;
+	}
+
+	return false;
+}
+
 #if WITH_EDITOR
 bool UMovieSceneSkeletalAnimationSection::Modify(bool bAlwaysMarkDirty)
 {
