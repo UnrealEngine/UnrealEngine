@@ -12319,8 +12319,9 @@ private:
     
     bool ValidateCastableTypeIsClassOrInterface(const CNormalType& NormalType)
     {
-        return NormalType.AsNullable<CClass>()
-            || NormalType.AsNullable<CInterface>()
+        return NormalType.IsA<CClass>()
+            || NormalType.IsA<CInterface>()
+            || NormalType.IsA<CCastableType>()
             || &NormalType == &_Program->_anyType;
     }
 

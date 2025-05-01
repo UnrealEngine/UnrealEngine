@@ -1920,34 +1920,16 @@ namespace {
 
     template <typename Function>
     bool Match(
+        bool bCastable1,
         const CNormalType& NormalType1,
         ETypePolarity Type1Polarity,
+        bool bCastable2,
         const CNormalType& NormalType2,
         ETypePolarity Type2Polarity,
         Function F)
     {
-        if (&NormalType1 == &NormalType2)
-        {
-            return true;
-        }
         if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
         {
-            if (const CDataDefinition* ExplicitParam = TypeVariable1->_ExplicitParam)
-            {
-                TypeVariable1 = ExplicitParam->_ImplicitParam;
-            }
-            const CTypeBase* Type2 = &NormalType2;
-            if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
-            {
-                if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
-                {
-                    Type2 = ExplicitParam->_ImplicitParam;
-                    if (TypeVariable1 == Type2)
-                    {
-                        return true;
-                    }
-                }
-            }
             const CTypeType* TypeType1;
             if (Type1Polarity == ETypePolarity::Negative)
             {
@@ -1957,14 +1939,24 @@ namespace {
             {
                 TypeType1 = &TypeVariable1->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
             }
-            return uLang::Invoke(F, TypeType1->PositiveType(), Type2);
+            CSemanticProgram& Program = TypeType1->GetProgram();
+            // Don't use `IsExplicitlyCastable` as this will only query if the
+            // type is currently castable, but not ensure it stays castable.
+            // Note that a positive type may move up the lattice (removing
+            // castable) freely if the corresponding negative types are not
+            // appropriately moved down the lattice.
+            if (!bCastable1 && bCastable2 && !uLang::Invoke(F, TypeType1->PositiveType(), &Program.GetOrCreateCastableType(Program._anyType)))
+            {
+                return false;
+            }
+            if (TypeVariable1 != &NormalType2 && !uLang::Invoke(F, TypeType1->PositiveType(), &NormalType2))
+            {
+                return false;
+            }
+            return true;
         }
         if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
         {
-            if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
-            {
-                TypeVariable2 = ExplicitParam->_ImplicitParam;
-            }
             const CTypeType* TypeType2;
             if (Type2Polarity == ETypePolarity::Negative)
             {
@@ -1974,7 +1966,22 @@ namespace {
             {
                 TypeType2 = &TypeVariable2->GetNegativeType()->GetNormalType().AsChecked<CTypeType>();
             }
-            return uLang::Invoke(F, &NormalType1, TypeType2->NegativeType());
+            // `IsExplicitlyCastable` can be used here, as we know `NormalType1`
+            // is not a `CFlowType` or a `CTypeVariable`, and so its bounds are
+            // fixed.
+            if (!bCastable1 && bCastable2 && !NormalType1.IsExplicitlyCastable())
+            {
+                return false;
+            }
+            if (!uLang::Invoke(F, &NormalType1, TypeType2->NegativeType()))
+            {
+                return false;
+            }
+            return true;
+        }
+        if (!bCastable1 && bCastable2 && !NormalType1.IsExplicitlyCastable())
+        {
+            return false;
         }
         if (NormalType1.IsA<CUnknownType>())
         {
@@ -2061,22 +2068,6 @@ namespace {
             return MatchClassInterface(
                 NormalType1.AsChecked<CClass>(),
                 NormalType2.AsChecked<CInterface>(), F);
-        }
-        if (auto CastableType1 = NormalType1.AsNullable<CCastableType>())
-        {
-            if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
-            {
-                return uLang::Invoke(F, &CastableType1->SuperType(), &CastableType2->SuperType());
-            }
-            return uLang::Invoke(F, &CastableType1->SuperType(), &NormalType2);
-        }
-        if (auto CastableType2 = NormalType2.AsNullable<CCastableType>())
-        {
-            if (!NormalType1.IsExplicitlyCastable())
-            {
-                return false;
-            }
-            return uLang::Invoke(F, &NormalType1, &CastableType2->SuperType());
         }
         const ETypeKind Kind = NormalType1.GetKind();
         if (Kind != NormalType2.GetKind())
@@ -2263,6 +2254,32 @@ namespace {
         };
     }
 
+    const CNormalType* StripCastable(const CNormalType& Type)
+    {
+        if (const CCastableType* CastableType = Type.AsNullable<CCastableType>())
+        {
+            return &CastableType->SuperType().GetNormalType();
+        }
+        return nullptr;
+    }
+
+    // If a type variable corresponding to the negative use of an explicit type
+    // argument, return the corresponding type variable for positive uses.  It
+    // is not terribly important which (the type variable for negative use or
+    // the type variable for positive use) is used, as long as all type tests
+    // use the same one, as pointer equality is important.
+    const CNormalType& FixTypeVariable(const CNormalType& Type)
+    {
+        if (const CTypeVariable* TypeVariable = Type.AsNullable<CTypeVariable>())
+        {
+            if (const CDataDefinition* ExplicitParam = TypeVariable->_ExplicitParam)
+            {
+                return *ExplicitParam->_ImplicitParam;
+            }
+        }
+        return Type;
+    }
+
     template <typename T, typename U>
     struct TPair
     {
@@ -2274,6 +2291,35 @@ namespace {
             return Left.First == Right.First && Left.Second == Right.Second;
         }
     };
+
+    TPair<bool, const CNormalType*> FlattenType(const CNormalType& Type)
+    {
+        bool bCastable = false;
+        const CNormalType* FlatType = &Type;
+        if (const CNormalType* SuperType = StripCastable(*FlatType))
+        {
+            bCastable = true;
+            FlatType = SuperType;
+        }
+        return {bCastable, &FixTypeVariable(*FlatType)};
+    }
+
+    template <typename Function>
+    bool Match(
+        const CNormalType& NormalType1,
+        ETypePolarity Type1Polarity,
+        const CNormalType& NormalType2,
+        ETypePolarity Type2Polarity,
+        Function F)
+    {
+        if (&NormalType1 == &NormalType2)
+        {
+            return true;
+        }
+        auto [bCastable1, FlatType1] = FlattenType(NormalType1);
+        auto [bCastable2, FlatType2] = FlattenType(NormalType2);
+        return Match(bCastable1, *FlatType1, Type1Polarity, bCastable2, *FlatType2, Type2Polarity, F);
+    }
 
     using SConstrainedTypes = TPair<const CTypeBase*, const CTypeBase*>;
 
