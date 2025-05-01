@@ -11,6 +11,7 @@
 #include "Serialization/CustomVersion.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "StateTreeDelegate.h"
+#include "AutoRTFM.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeInstanceData)
 
@@ -359,24 +360,53 @@ void FStateTreeInstanceStorage::Reset()
 #endif
 }
 
+// #jira SOL-8070: Ideally, we should use the transactionally-safe access detector instead of relying on OPEN and ONABORT blocks here.
 void FStateTreeInstanceStorage::AcquireReadAccess()
 {
-	UE_MT_ACQUIRE_READ_ACCESS(AccessDetector);
+	UE_AUTORTFM_OPEN
+	{
+		UE_MT_ACQUIRE_READ_ACCESS(AccessDetector);
+	};
+	UE_AUTORTFM_ONABORT(this)
+	{
+		UE_MT_RELEASE_READ_ACCESS(AccessDetector);
+	};
 }
 
 void FStateTreeInstanceStorage::ReleaseReadAccess()
 {
-	UE_MT_RELEASE_READ_ACCESS(AccessDetector);
+	UE_AUTORTFM_OPEN
+	{
+		UE_MT_RELEASE_READ_ACCESS(AccessDetector);
+	};
+	UE_AUTORTFM_ONABORT(this)
+	{
+		UE_MT_ACQUIRE_READ_ACCESS(AccessDetector);
+	};
 }
 
 void FStateTreeInstanceStorage::AcquireWriteAccess()
 {
-	UE_MT_ACQUIRE_WRITE_ACCESS(AccessDetector);
+	UE_AUTORTFM_OPEN
+	{
+		UE_MT_ACQUIRE_WRITE_ACCESS(AccessDetector);
+	};
+	UE_AUTORTFM_ONABORT(this)
+	{
+		UE_MT_RELEASE_WRITE_ACCESS(AccessDetector);
+	};
 }
 
 void FStateTreeInstanceStorage::ReleaseWriteAccess()
 {
-	UE_MT_RELEASE_WRITE_ACCESS(AccessDetector);
+	UE_AUTORTFM_OPEN
+	{
+		UE_MT_RELEASE_WRITE_ACCESS(AccessDetector);
+	};
+	UE_AUTORTFM_ONABORT(this)
+	{
+		UE_MT_ACQUIRE_WRITE_ACCESS(AccessDetector);
+	};
 }
 
 UE::StateTree::Debug::FRuntimeValidation FStateTreeInstanceStorage::GetRuntimeValidation() const
