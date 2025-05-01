@@ -615,6 +615,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOSGS::Login(FAuthLogin::Params&& Params)
 				}
 				else
 				{
+					AsyncOp->SetError(MoveTemp(LoginResult.GetErrorValue()));
 					Promise.EmplaceValue();
 				}
 			}
