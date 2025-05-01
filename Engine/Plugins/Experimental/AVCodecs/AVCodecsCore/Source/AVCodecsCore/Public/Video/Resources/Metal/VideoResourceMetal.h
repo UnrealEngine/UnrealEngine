@@ -31,15 +31,17 @@ public:
 class AVCODECSCORE_API FVideoResourceMetal : public TVideoResource<FVideoContextMetal>
 {
 private:
-    CVPixelBufferRef Raw;
+    MTL::Texture* Raw;
 
 public:
-	static FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, CVPixelBufferRef Raw);
+	static FVideoDescriptor GetDescriptorFrom(TSharedRef<FAVDevice> const& Device, MTL::Texture* Raw);
 
-	FORCEINLINE CVPixelBufferRef GetRaw() const { return Raw; }
+	FORCEINLINE MTL::Texture* GetRaw() const { return Raw; }
 
-	FVideoResourceMetal(TSharedRef<FAVDevice> const& Device, CVPixelBufferRef Raw, FAVLayout const& Layout);
+	FVideoResourceMetal(TSharedRef<FAVDevice> const& Device, MTL::Texture* Raw, FAVLayout const& Layout);
     virtual ~FVideoResourceMetal() override;
+	
+	FAVResult CopyFrom(CVPixelBufferRef Other);
     
 	virtual FAVResult Validate() const override;
 };

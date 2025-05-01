@@ -31,7 +31,7 @@ namespace UE::EditorPixelStreaming2
 		{
 			TexCreateFlags |= ETextureCreateFlags::Shared;
 		}
-
+		
 		return TexCreateFlags;
 	}
 
@@ -255,11 +255,19 @@ namespace UE::EditorPixelStreaming2
 				// Add screen pass to convert whatever format the editor produces to BGRA8
 				AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("VideoProducerBackBufferCompositedSwizzle"), View, OutputViewport, InputViewport, VertexShader, PixelShader, PixelShaderParameters);
 			}
-
+			
 			// Final pass to extract the composited frames underlying RHI resource for passing to the rest of the pixel streaming pipeline
 			// GraphBuilder.SetTextureAccessFinal(CompositedTexture, ERHIAccess::CopySrc);
-			GraphBuilder.QueueTextureExtraction(CompositedTexture, &OutTexture);
+#if PLATFORM_MAC
+			// On Mac specifically, we need to add one more pass to render to a cpu readable texture for AVCodecs
+			FRDGTextureRef StagingTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(CompositedTexture->Desc.Extent, EPixelFormat::PF_B8G8R8A8, FClearValueBinding::None, ETextureCreateFlags::CPUReadback), TEXT("VideoProducerBackBufferComposited MAC Staging"));
+			
+			AddDrawTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), CompositedTexture, StagingTexture, FRDGDrawTextureInfo());
 
+			GraphBuilder.QueueTextureExtraction(StagingTexture, &OutTexture);
+#else
+			GraphBuilder.QueueTextureExtraction(CompositedTexture, &OutTexture);
+#endif
 			GraphBuilder.Execute();
 		}
 

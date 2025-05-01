@@ -88,7 +88,7 @@ public:
 
         if(VTIsHardwareDecodeSupported(kCMVideoCodecType_H264))
         {
-            FVideoDecoder::RegisterPermutationsOf<TVideoDecoderVT<FVideoResourceMetal>>
+            FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
                 ::With<FVideoResourceMetal>
                 ::And<FVideoDecoderConfigVT, FVideoDecoderConfigH264>(
                     [](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
@@ -99,7 +99,7 @@ public:
 
         if(VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))
         {
-            FVideoDecoder::RegisterPermutationsOf<TVideoDecoderVT<FVideoResourceMetal>>
+            FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
                 ::With<FVideoResourceMetal>
                 ::And<FVideoDecoderConfigVT, FVideoDecoderConfigH265>(
                     [](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
@@ -110,7 +110,7 @@ public:
 
         if(VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9))
         {
-            FVideoDecoder::RegisterPermutationsOf<TVideoDecoderVT<FVideoResourceMetal>>
+            FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
                 ::With<FVideoResourceMetal>
                 ::And<FVideoDecoderConfigVT, FVideoDecoderConfigVP9>(
                     [](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)

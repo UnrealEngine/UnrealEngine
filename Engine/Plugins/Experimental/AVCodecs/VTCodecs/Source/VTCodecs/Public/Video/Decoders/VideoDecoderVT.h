@@ -16,8 +16,7 @@ THIRD_PARTY_INCLUDES_START
 #include <CoreMedia/CoreMedia.h>
 THIRD_PARTY_INCLUDES_END
 
-template <typename TResource>
-class TVideoDecoderVT : public TVideoDecoder<TResource, FVideoDecoderConfigVT>
+class FVideoDecoderVT : public TVideoDecoder<FVideoResourceMetal, FVideoDecoderConfigVT>
 {
 private:
     VTDecompressionSessionRef Decoder = nullptr;
@@ -70,8 +69,8 @@ private:
     TQueue<TSharedPtr<FFrame>> Frames;
 
 public:	
-	TVideoDecoderVT() = default;
-	virtual ~TVideoDecoderVT() override;
+	FVideoDecoderVT() = default;
+	virtual ~FVideoDecoderVT() override;
 
 	virtual bool IsOpen() const override;
 	virtual FAVResult Open(TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance) override;
@@ -83,7 +82,7 @@ public:
 
 	virtual FAVResult ApplyConfig() override;
 	
-	virtual FAVResult ReceiveFrame(TResolvableVideoResource<TResource>& InOutResource) override;
+	virtual FAVResult ReceiveFrame(TResolvableVideoResource<FVideoResourceMetal>& InOutResource) override;
     FAVResult HandleFrame(void* Params, OSStatus Status, VTDecodeInfoFlags InfoFlags, CVImageBufferRef ImageBuffer, CMTime Timestamp, CMTime Duration);
 
 	virtual FAVResult SendPacket(FVideoPacket const& Packet) override;
@@ -93,6 +92,3 @@ namespace Internal
 {
     void VTDecompressionOutputCallback(void* Decoder, void* Params, OSStatus Status, VTDecodeInfoFlags InfoFlags, CVImageBufferRef ImageBuffer, CMTime Timestamp, CMTime Duration);
 }
-
-#include "VideoDecoderVT.hpp"
-

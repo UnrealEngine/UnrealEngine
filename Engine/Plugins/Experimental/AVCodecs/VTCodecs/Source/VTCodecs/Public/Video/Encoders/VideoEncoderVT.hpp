@@ -226,10 +226,60 @@ FAVResult TVideoEncoderVT<TResource>::SendFrame(TSharedPtr<FVideoResourceMetal> 
 
             TUniquePtr<EncodeParams> Params = MakeUnique<EncodeParams>();
             Params.Reset(new EncodeParams(PendingConfig.Codec, PresentationTime));
+			
+			/*
+			 * NOTE (william.belcher): If the texture passed in has was created with 'ETextureCreateFlags::CPUReadback', we can simply copy the raw bytes
+			 * out of the texture. This is the preferred way as it prevents an ~50ms block on the encoding thread
+			 */
+		
+			CFMutableDictionaryRef SourceAttributes = CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+			CFDictionarySetValue(SourceAttributes, kCVPixelBufferOpenGLCompatibilityKey, kCFBooleanTrue);
 
-            OSStatus Status = VTCompressionSessionEncodeFrame(Encoder, Resource->GetRaw(), PresentationTime, kCMTimeInvalid, FrameProperties, (void *)Params.Release(), NULL);
+			CFDictionaryRef IOSurfaceValue = CFDictionaryCreate(kCFAllocatorDefault, nullptr, nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+			CFDictionarySetValue(SourceAttributes, kCVPixelBufferIOSurfacePropertiesKey, IOSurfaceValue);
+
+			int64 PixelType = 0;
+			switch(Resource->GetDescriptor().Format)
+			{
+				case EVideoFormat::BGRA:
+					PixelType = kCVPixelFormatType_32BGRA;
+					break;
+				case EVideoFormat::ABGR10:
+					PixelType = kCVPixelFormatType_ARGB2101010LEPacked;
+					break;
+				default:
+					checkNoEntry();
+			}
+
+			CFNumberRef PixelFormat = CFNumberCreate(nullptr, kCFNumberLongType, &PixelType);
+			CFDictionarySetValue(SourceAttributes, kCVPixelBufferPixelFormatTypeKey, PixelFormat);
+
+			CONDITIONAL_RELEASE(IOSurfaceValue);
+			CONDITIONAL_RELEASE(PixelFormat);
+
+			CVPixelBufferRef PixelBuffer;
+			CVReturn Result = CVPixelBufferCreate(kCFAllocatorDefault, Resource->GetDescriptor().Width, Resource->GetDescriptor().Height, PixelType, SourceAttributes, &PixelBuffer);
+			if (Result != kCVReturnSuccess)
+			{
+				return FAVResult(EAVResult::Error, TEXT("Failed to create CVPixelBufferRef"), TEXT("RHI"), Result);
+			}
+			CONDITIONAL_RELEASE(SourceAttributes);
+
+			Result = CVPixelBufferLockBaseAddress(PixelBuffer, 0);
+			if (Result != kCVReturnSuccess)
+			{
+				return FAVResult(EAVResult::Error, TEXT("Failed to lock base address"), TEXT("RHI"), Result);
+			}
+
+			// NOTE (belchy06): GetBytes assumes the raw texture has been created with with TexCreate_CPUReadback
+			Resource->GetRaw()->getBytes(reinterpret_cast<uint8*>(CVPixelBufferGetBaseAddressOfPlane(PixelBuffer, 0)), CVPixelBufferGetBytesPerRow(PixelBuffer), MTL::Region(0, 0, Resource->GetDescriptor().Width, Resource->GetDescriptor().Height), 0);
+			CVPixelBufferUnlockBaseAddress(PixelBuffer, 0);
+			
+            OSStatus Status = VTCompressionSessionEncodeFrame(Encoder, PixelBuffer, PresentationTime, kCMTimeInvalid, FrameProperties, (void *)Params.Release(), NULL);
 
             CONDITIONAL_RELEASE(FrameProperties);
+			
+			CONDITIONAL_RELEASE(PixelBuffer);
 
             if (Status != kCVReturnSuccess)
             {

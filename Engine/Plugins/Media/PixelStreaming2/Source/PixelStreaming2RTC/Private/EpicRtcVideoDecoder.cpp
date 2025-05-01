@@ -113,77 +113,58 @@ namespace UE::PixelStreaming2
 				._buffer = nullptr
 			};
 
-			FAVResult DecodeResult;
-			if constexpr (std::is_same_v<TVideoResource, FVideoResourceRHI>)
+			FAVResult DecodeResult = Decoder->ReceiveFrame(DecoderResource);
+			if (DecodeResult.IsSuccess())
 			{
-				// TODO (Eden.Harris) RTCP-7927 Use VideoResources and FetchOrCreate rather than flip flopping.
-				// Note: GetOrCreate currently has a sync issue where old frames are displayed.
-				// By flip flopping VideoResourceIndex, old frames may be overwritten with a new frame texture.
-				// This results in low latency but overwritten frames and resolves old frames accidentally being shown out of order.
-				// FResolvableVideoResourceRHI& DecoderResource = VideoResources.GetOrCreate();
-				FResolvableVideoResourceRHI& DecoderResource = VideoResourcesRHI[VideoResourceIndex++ % 2];
-				DecodeResult = Decoder->ReceiveFrame(DecoderResource);
-
-				if (DecodeResult.IsSuccess())
+				
+				if constexpr (std::is_same_v<TVideoResource, FVideoResourceRHI>)
 				{
 					DecodedFrame._buffer = new FEpicRtcVideoBufferRHI(DecoderResource);
 				}
-			}
-			else if constexpr (std::is_same_v<TVideoResource, FVideoResourceCPU>)
-			{
-				// TODO (Eden.Harris) RTCP-7927 Use VideoResources and FetchOrCreate rather than flip flopping.
-				// Note: GetOrCreate currently has a sync issue where old frames are displayed.
-				// By flip flopping VideoResourceIndex, old frames may be overwritten with a new frame texture.
-				// This results in low latency but overwritten frames and resolves old frames accidentally being shown out of order.
-				// FResolvableVideoResourceCPU& DecoderResource = VideoResources.GetOrCreate();
-				FResolvableVideoResourceCPU& DecoderResource = VideoResourcesCPU[VideoResourceIndex++ % 2];
-				DecodeResult = Decoder->ReceiveFrame(DecoderResource);
-
-				if (DecodeResult.IsSuccess())
+				else if constexpr (std::is_same_v<TVideoResource, FVideoResourceCPU>)
 				{
 					const uint32 FrameWidth = DecoderResource->GetWidth();
 					const uint32 FrameHeight = DecoderResource->GetHeight();
 					
 					TSharedPtr<FPixelCaptureBufferI420> I420Buffer = MakeShared<FPixelCaptureBufferI420>(FrameWidth, FrameHeight);
-
+					
 					const uint32 DataSizeY = FrameWidth * FrameHeight;
 					const uint32 DataSizeUV = ((FrameWidth + 1) / 2) * ((FrameHeight + 1) / 2);
-
+					
 					CopyI420(
-						DecoderResource->GetRaw().Get(), FrameWidth,
-						DecoderResource->GetRaw().Get() + DataSizeY, (FrameWidth + 1) / 2,
-						DecoderResource->GetRaw().Get() + DataSizeY + DataSizeUV, (FrameWidth + 1) / 2,
-						I420Buffer->GetMutableDataY(), I420Buffer->GetStrideY(),
-						I420Buffer->GetMutableDataU(), I420Buffer->GetStrideUV(),
-						I420Buffer->GetMutableDataV(), I420Buffer->GetStrideUV(),
-						FrameWidth, FrameHeight);
-
+							 DecoderResource->GetRaw().Get(), FrameWidth,
+							 DecoderResource->GetRaw().Get() + DataSizeY, (FrameWidth + 1) / 2,
+							 DecoderResource->GetRaw().Get() + DataSizeY + DataSizeUV, (FrameWidth + 1) / 2,
+							 I420Buffer->GetMutableDataY(), I420Buffer->GetStrideY(),
+							 I420Buffer->GetMutableDataU(), I420Buffer->GetStrideUV(),
+							 I420Buffer->GetMutableDataV(), I420Buffer->GetStrideUV(),
+							 FrameWidth, FrameHeight);
+					
 					DecodedFrame._buffer = new FEpicRtcVideoBufferI420(I420Buffer);
 				}
-			}
-			else
-			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "VideoResource isn't a compatible type! Expected either a FVideoResourceRHI or FVideoResourceCPU. Received: {0}", PREPROCESSOR_TO_STRING(TVideoResource));
-				return EpicRtcMediaResult::Error;
-			}
-
-			if (DecodeResult.IsSuccess())
-			{
+				else
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "VideoResource isn't a compatible type! Expected either a FVideoResourceRHI or FVideoResourceCPU. Received: {0}", PREPROCESSOR_TO_STRING(TVideoResource));
+					return EpicRtcMediaResult::Error;
+				}	
+				
 				check(DecodedFrame._buffer->GetWidth() != 0 && DecodedFrame._buffer->GetHeight() != 0);
-
+				
 				CallbackDecoded->Decoded(DecodedFrame, FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()) - TimestampDecodeStart, Frame._qp);
-
+				
 				return EpicRtcMediaResult::Ok;
+			}
+			else 
+			{
+				UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("TEpicRtcVideoDecoder::Decode FAILED TO RECEIVE FRAME"));				
+				return EpicRtcMediaResult::Error;
 			}
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("FVideoDecoderHardware::Decode FAILED"));
+			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("TEpicRtcVideoDecoder::Decode DECODE FAILED"));
 			return EpicRtcMediaResult::OkRequestKeyframe;
 		}
-
-		UE_LOG(LogPixelStreaming2RTC, Error, TEXT("FVideoDecoderHardware::Decode ERROR"));
-		return EpicRtcMediaResult::Error;
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>

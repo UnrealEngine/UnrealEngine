@@ -19,49 +19,6 @@
 
 namespace UE::PixelStreaming2
 {
-	template <typename TResolvableVideoResource, typename TVideoResource>
-	class TVideoResourcePool
-	{
-	public:
-		TResolvableVideoResource& GetOrCreate()
-		{
-			ON_SCOPE_EXIT
-			{
-				IPixelStreaming2Stats::Get().GraphValue(TEXT("NumDecodeResource"), Resources.Num(), 1, 0.f, 120.f);
-			};
-
-			if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
-			{
-				// Vulkan has lifetime issues so we always use the same resource
-				if (Resources.Num() == 0)
-				{
-					return Resources.Emplace_GetRef();
-				}
-				return Resources[0];
-			}
-
-			TResolvableVideoResource* Resource = Resources.FindByPredicate([](TResolvableVideoResource& ResolvableResource) {
-				TSharedPtr<TVideoResource>& Resolved = ResolvableResource; // Activates the TSharedPtr operator overload which will resolve the resource
-				if (!Resolved.IsValid())
-				{
-					return false;
-				}
-
-				return !Resolved->IsInUse();
-			});
-
-			if (!Resource)
-			{
-				return Resources.Emplace_GetRef();
-			}
-
-			return *Resource;
-		}
-
-	private:
-		TArray<TResolvableVideoResource> Resources;
-	};
-
 	template <std::derived_from<FVideoResource> TVideoResource>
 	class TEpicRtcVideoDecoder : public EpicRtcVideoDecoderInterface
 	{
@@ -85,19 +42,13 @@ namespace UE::PixelStreaming2
 		uint16_t										   FrameCount;
 
 		// clang-format off
-		using ResourcePoolType = typename std::conditional<std::is_same_v<TVideoResource, FVideoResourceRHI>, TVideoResourcePool<FResolvableVideoResourceRHI, FVideoResourceRHI>, 
-								 typename std::conditional<std::is_same_v<TVideoResource, FVideoResourceCPU>, TVideoResourcePool<FResolvableVideoResourceCPU, FVideoResourceCPU>, 
-								 // We only support RHI and CPU resources so if we create one that isn't this type it will error (on purpose)
-								 void>::type>::type; 
+		using DecoderResourceType = typename std::conditional<std::is_same_v<TVideoResource, FVideoResourceRHI>, FResolvableVideoResourceRHI, 
+								    typename std::conditional<std::is_same_v<TVideoResource, FVideoResourceCPU>, FResolvableVideoResourceCPU, 
+								    // We only support RHI and CPU resources so if we create one that isn't this type it will error (on purpose)
+								    void>::type>::type; 
 
-		// TODO (Eden.Harris) RTCP-7927 Use VideoResources and FetchOrCreate rather than flip flopping
-		// ResourcePoolType VideoResources;
+		DecoderResourceType DecoderResource;
 		// clang-format on
-
-		// TODO (Eden.Harris) RTCP-7927 Use VideoResources and FetchOrCreate rather than flip flopping
-		TStaticArray<FResolvableVideoResourceRHI, 2> VideoResourcesRHI;
-		TStaticArray<FResolvableVideoResourceCPU, 2> VideoResourcesCPU;
-		std::atomic<uint32>							 VideoResourceIndex;
 
 	private:
 		bool LateInitDecoder();

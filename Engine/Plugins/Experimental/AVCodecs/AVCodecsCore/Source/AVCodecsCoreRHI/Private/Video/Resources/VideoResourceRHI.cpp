@@ -587,60 +587,9 @@ DLLEXPORT FAVResult FAVExtension::TransformResource(TSharedPtr<FVideoResourceMet
 			FTextureRHIRef InResourceTexture = InResource->GetRaw().Texture;
             if(bool(InResourceTexture->GetDesc().Flags & TexCreate_CPUReadback))
             {
-                /*
-                 * NOTE (william.belcher): If the texture passed in has was created with 'ETextureCreateFlags::CPUReadback', we can simply copy the raw bytes
-                 * out of the texture. This is the preferred way as it prevents an ~50ms block on the encoding thread
-                 */
-				const FVideoDescriptor& Descriptor = InResource->GetDescriptor();
-            
-            	CFMutableDictionaryRef SourceAttributes = CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-            	CFDictionarySetValue(SourceAttributes, kCVPixelBufferOpenGLCompatibilityKey, kCFBooleanTrue);
-	
-            	CFDictionaryRef IOSurfaceValue = CFDictionaryCreate(kCFAllocatorDefault, nullptr, nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-            	CFDictionarySetValue(SourceAttributes, kCVPixelBufferIOSurfacePropertiesKey, IOSurfaceValue);
-	
-            	int64 PixelType = 0;
-            	switch(Descriptor.Format)
-            	{
-            	    case EVideoFormat::BGRA:
-            	        PixelType = kCVPixelFormatType_32BGRA;
-            	        break;
-            	    case EVideoFormat::ABGR10:
-            	        PixelType = kCVPixelFormatType_ARGB2101010LEPacked;
-            	        break;
-            	    default:
-            	        checkNoEntry();
-            	}
-	
-            	CFNumberRef PixelFormat = CFNumberCreate(nullptr, kCFNumberLongType, &PixelType);
-            	CFDictionarySetValue(SourceAttributes, kCVPixelBufferPixelFormatTypeKey, PixelFormat);
-	
-            	CFSafeRelease(IOSurfaceValue);
-            	CFSafeRelease(PixelFormat);
-	
-            	CVPixelBufferRef PixelBuffer;
-            	CVReturn Result = CVPixelBufferCreate(kCFAllocatorDefault, Descriptor.Width, Descriptor.Height, PixelType, SourceAttributes, &PixelBuffer);
-            	if (Result != kCVReturnSuccess)
-            	{
-            	    return FAVResult(EAVResult::Error, TEXT("Failed to create CVPixelBufferRef"), TEXT("RHI"), Result);
-            	}
-            	CFSafeRelease(SourceAttributes);
-
-                Result = CVPixelBufferLockBaseAddress(PixelBuffer, 0);
-                if (Result != kCVReturnSuccess)
-                {
-                    return FAVResult(EAVResult::Error, TEXT("Failed to lock base address"), TEXT("RHI"), Result);
-                }
-
-                // NOTE (belchy06): GetBytes assumes the raw texture has been created with with TexCreate_CPUReadback
-                static_cast<MTL::Texture*>(InResource->GetRaw().Texture->GetNativeResource())->getBytes(reinterpret_cast<uint8*>(CVPixelBufferGetBaseAddressOfPlane(PixelBuffer, 0)), CVPixelBufferGetBytesPerRow(PixelBuffer), MTL::Region(0, 0, Descriptor.Width, Descriptor.Height), 0);
-                CVPixelBufferUnlockBaseAddress(PixelBuffer, 0);
-                
                 OutResource = MakeShared<FVideoResourceMetal>(InResource->GetDevice(),
-                                                              PixelBuffer,
+															  static_cast<MTL::Texture*>(InResource->GetRaw().Texture->GetNativeResource()),
                                                               InResource->GetLayout());
-
-				CVPixelBufferRelease(PixelBuffer);
 			
 			    return OutResource->Validate();
             }
