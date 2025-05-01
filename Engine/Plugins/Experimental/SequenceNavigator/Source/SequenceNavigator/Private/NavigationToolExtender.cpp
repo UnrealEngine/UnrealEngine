@@ -51,9 +51,12 @@ FNavigationToolExtender::~FNavigationToolExtender()
 		SequencerModule.UnregisterOnSequencerCreated(SequencerCreatedHandle);
 	}
 
-	for (const TPair<FName, FNavigationToolInstance>& ToolInstance : ToolInstances)
+	if (FModuleManager::Get().IsModuleLoaded(TEXT("ToolMenus")))
 	{
-		RemoveSequencerToolBarExtension(ToolInstance.Value);
+		for (const TPair<FName, FNavigationToolInstance>& ToolInstance : ToolInstances)
+		{
+			RemoveSequencerToolBarExtension(ToolInstance.Value);
+		}
 	}
 }
 
