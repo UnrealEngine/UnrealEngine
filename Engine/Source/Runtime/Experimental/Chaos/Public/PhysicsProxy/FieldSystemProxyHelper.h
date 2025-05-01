@@ -91,14 +91,21 @@ namespace Chaos
 					// the disabled child particles into world space.
 					if (ClusterHandle->Disabled() == true)
 					{
-						if (FPBDRigidClusteredParticleHandle* ParentHandle = ClusterHandle->Parent())
+						FRigidTransform3 RelativeFrame = ClusterHandle->ChildToParent();
+
+						// go up the chain until no parent or a non-disabled parent ( should normally stop at a non disabled one )
+						FPBDRigidClusteredParticleHandle* ParentHandle = ClusterHandle->Parent();
+						while (ParentHandle && ParentHandle->Disabled())
 						{
-							if (ParentHandle->Disabled() == false)
-							{
-								const FRigidTransform3 ParentWorldTM(ParentHandle->GetP(), ParentHandle->GetQ());
-								const FRigidTransform3 ChildFrame = ClusterHandle->ChildToParent() * ParentWorldTM;
-								SamplePosition = ChildFrame.GetTranslation();
-							}
+							RelativeFrame = RelativeFrame * ParentHandle->ChildToParent();
+							ParentHandle = ParentHandle->Parent();
+						}
+
+						if (ParentHandle && ParentHandle->Disabled() == false)
+						{
+							const FRigidTransform3 ParentWorldTM(ParentHandle->GetP(), ParentHandle->GetQ());
+							const FRigidTransform3 ChildFrame = RelativeFrame * ParentWorldTM;
+							SamplePosition = ChildFrame.GetTranslation();
 						}
 					}
 				}
