@@ -709,12 +709,12 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 			// TODO: Do this in a proper way through MetaHumanCharacteSkinMaterials.
 			if (Name == "eyeshell_shader_shader")
 			{
-				UMaterial* EyeShellMaterial = LoadObject<UMaterial>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Materials/M_EyeOcclusion.M_EyeOcclusion"));
+				UMaterialInterface* EyeShellMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Lookdev_UHM/Eye/Materials/MI_eye_occlusion_unified.MI_eye_occlusion_unified'"));
 				Material.MaterialInterface = EyeShellMaterial;
 			}
 			else if (!Name.Contains("head") && !Name.Contains("teeth") && !Name.Contains("eyeLeft") && !Name.Contains("eyeRight") && !Name.Contains("body") && !Name.Contains("combined"))
 			{
-				UMaterial* EmptyMaterial = LoadObject<UMaterial>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Materials/M_Hide.M_Hide"));
+				UMaterialInterface* EmptyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/M_Hide.M_Hide'"));
 				Material.MaterialInterface = EmptyMaterial;
 			}
 		}
