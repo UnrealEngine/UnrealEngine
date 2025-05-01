@@ -87,35 +87,76 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 				continue;
 			}
 			CheckedKeys.Add(TokenKey);
-			
-			FNamingTokenValueData ValueData;
-			
-			FText TokenValue;
+
 			const FNamingTokenData* SelectedToken = nullptr;
-			if (FNamingTokenData* DefaultToken = DefaultTokensSet.Find(FNamingTokenData(TokenKey)))
+			
+			FNamingTokenData NamingTokenKeyData(TokenKey);
+
+			// Check case-sensitive match.
 			{
-				SelectedToken = DefaultToken;
-			}
-			else if (FNamingTokenData* CustomToken = CustomTokenSet.Find(FNamingTokenData(TokenKey)))
-			{
-				SelectedToken = CustomToken;
-			}
-			else
-			{
-				// Not found in a class definition, check external tokens.
-				for (const TTuple<FGuid, TArray<FNamingTokenData>>& ExternalTokenKeyPair : ExternalTokens)
+				if (FNamingTokenData* DefaultToken = DefaultTokensSet.Find(NamingTokenKeyData))
 				{
-					if (const FNamingTokenData* ExternalToken = ExternalTokenKeyPair.Value.FindByKey(FNamingTokenData(TokenKey)))
+					SelectedToken = DefaultToken;
+				}
+				else if (FNamingTokenData* CustomToken = CustomTokenSet.Find(NamingTokenKeyData))
+				{
+					SelectedToken = CustomToken;
+				}
+				else
+				{
+					// Not found in a class definition, check external tokens.
+					for (const TTuple<FGuid, TArray<FNamingTokenData>>& ExternalTokenKeyPair : ExternalTokens)
 					{
-						SelectedToken = ExternalToken;
-						break;
+						if (const FNamingTokenData* ExternalToken = ExternalTokenKeyPair.Value.FindByKey(NamingTokenKeyData))
+						{
+							SelectedToken = ExternalToken;
+							break;
+						}
 					}
 				}
 			}
+
+			// No exact case-sensitive match found, check case-insensitive.
+			if (!SelectedToken && !InEvaluationData.bForceCaseSensitive)
+			{
+				constexpr bool bCaseSensitive = false;
+				if (FNamingTokenData* DefaultToken = DefaultTokens.FindByPredicate([&NamingTokenKeyData](const FNamingTokenData& NamingToken)
+				{
+					return NamingToken.Equals(NamingTokenKeyData, bCaseSensitive);
+				}))
+				{
+					SelectedToken = DefaultToken;
+				}
+				else if (FNamingTokenData* CustomToken = CustomTokens.FindByPredicate([&NamingTokenKeyData](const FNamingTokenData& NamingToken)
+				{
+					return NamingToken.Equals(NamingTokenKeyData, bCaseSensitive);
+				}))
+				{
+					SelectedToken = CustomToken;
+				}
+				else
+				{
+					for (const TTuple<FGuid, TArray<FNamingTokenData>>& ExternalTokenKeyPair : ExternalTokens)
+					{
+						if (const FNamingTokenData* ExternalToken =
+							ExternalTokenKeyPair.Value.FindByPredicate([&NamingTokenKeyData](const FNamingTokenData& ExternalTokenKeyPairValue)
+						{
+							return NamingTokenKeyData.Equals(ExternalTokenKeyPairValue, bCaseSensitive);
+						}))
+						{
+							SelectedToken = ExternalToken;
+							break;
+						}
+					}
+				}
+			}
+
+			FNamingTokenValueData ValueData;
+			FText TokenValue;
 			
 			if (SelectedToken)
 			{
-				TokenValue = ProcessToken(*SelectedToken, FormattedText);
+				TokenValue = ProcessToken(*SelectedToken, TokenKey, FormattedText);
 				ValueData.bWasEvaluated = true;
 			}
 			else
@@ -123,7 +164,7 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 				ValueData.bWasEvaluated = false;
 			}
 			
-			ValueData.TokenKey = TokenKey;
+			ValueData.TokenKey = SelectedToken ? SelectedToken->TokenKey : TokenKey;
 			ValueData.TokenValue = TokenValue;
 			ValueData.ProvidedNamespace = TokenNamespace;
 			Result.TokenValues.Add(MoveTemp(ValueData));
@@ -227,7 +268,7 @@ void UNamingTokens::OnPostEvaluate_Implementation()
 {
 }
 
-FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText)
+FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, const FString& InUserTokenString, FText& InOutFormattedText)
 {
 	const FString FormattedToken = *UE::NamingTokens::Utils::CreateFormattedToken(InToken);
 
@@ -253,8 +294,8 @@ FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, FText& InOutF
 	}
 		
 	FFormatNamedArguments Args;
-	Args.Add(InToken.TokenKey, ProcessedToken);
-	Args.Add(FString::Printf(TEXT("%s%s%s"), *GetNamespace(), *UE::NamingTokens::Utils::GetNamespaceDelimiter(), *InToken.TokenKey), ProcessedToken);
+	Args.Add(InUserTokenString, ProcessedToken);
+	Args.Add(FString::Printf(TEXT("%s%s%s"), *GetNamespace(), *UE::NamingTokens::Utils::GetNamespaceDelimiter(), *InUserTokenString), ProcessedToken);
 
 	InOutFormattedText = FText::Format(InOutFormattedText, Args);
 	return ProcessedToken;

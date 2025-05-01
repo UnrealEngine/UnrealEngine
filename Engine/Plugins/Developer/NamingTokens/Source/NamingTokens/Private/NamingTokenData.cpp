@@ -21,7 +21,12 @@ FNamingTokenData::FNamingTokenData(const FString& InTokenKey, const FText& InTok
 	Description = InTokenDescription;
 }
 
+bool FNamingTokenData::Equals(const FNamingTokenData& Other, bool bCaseSensitive) const
+{
+	return TokenKey.Equals(Other.TokenKey, bCaseSensitive ? ESearchCase::CaseSensitive : ESearchCase::IgnoreCase);
+}
+
 bool FNamingTokenData::operator==(const FNamingTokenData& Other) const
 {
-	return TokenKey.Equals(Other.TokenKey, ESearchCase::CaseSensitive);
+	return Equals(Other);
 }

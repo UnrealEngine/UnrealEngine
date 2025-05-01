@@ -29,6 +29,10 @@ struct FNamingTokenFilterArgs
 	/** Include global namespaces. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	bool bIncludeGlobal = true;
+
+	/** When false, we fall back to case-insensitive if an exact match isn't found. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
+	bool bForceCaseSensitive = false;
 };
 
 /**

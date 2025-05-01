@@ -25,4 +25,7 @@ public:
 	/** An optional array of context objects for this evaluation. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	TArray<TObjectPtr<UObject>> Contexts;
+
+	/** If case sensitivity should be enforced. */
+	bool bForceCaseSensitive = false;
 };

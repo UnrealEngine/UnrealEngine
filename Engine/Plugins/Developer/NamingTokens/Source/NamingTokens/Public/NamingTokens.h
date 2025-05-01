@@ -149,7 +149,7 @@ private:
 	FOnPostEvaluate OnPostEvaluateEvent;
 	
 	/** Process a token if is defined and return evaluated text. */
-	UE_API FText ProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText);
+	UE_API FText ProcessToken(const FNamingTokenData& InToken, const FString& InUserTokenString, FText& InOutFormattedText);
 	
 	/** Return a blueprint function for a token processor if it exists. */
 	UE_API UFunction* FindBlueprintFunctionForToken(const FNamingTokenData& InTokenData) const;

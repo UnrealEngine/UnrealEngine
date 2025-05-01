@@ -83,6 +83,9 @@ public:
 
 	UE_API bool operator==(const FNamingTokenData& Other) const;
 
+	/** Checks for equality dependent on case sensitivity. */
+	UE_API bool Equals(const FNamingTokenData& Other, bool bCaseSensitive = true) const;
+	
 	friend FORCEINLINE uint32 GetTypeHash(const FNamingTokenData& Item)
 	{
 		const uint32 Hash = FCrc::StrCrc32(*Item.TokenKey);
