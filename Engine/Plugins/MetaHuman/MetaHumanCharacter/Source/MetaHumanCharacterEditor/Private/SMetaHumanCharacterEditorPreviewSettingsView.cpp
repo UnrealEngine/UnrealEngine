@@ -121,7 +121,8 @@ UAnimSequence* UMetaHumanCharacterEditorPreviewSceneDescription::GetTemplateAnim
 	}
 
 	TArray<FName> AnimTableRowNames = TemplateAnimationDataTable->GetRowNames();
-	FMetaHumanTemplateAnimationRow* AnimTableRow = TemplateAnimationDataTable->FindRow<FMetaHumanTemplateAnimationRow>(AnimationName, "");
+	const bool bWarnIfMissing = false;
+	FMetaHumanTemplateAnimationRow* AnimTableRow = TemplateAnimationDataTable->FindRow<FMetaHumanTemplateAnimationRow>(AnimationName, {}, bWarnIfMissing);
 	
 	if(AnimTableRow)
 	{
@@ -222,7 +223,8 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::AddTemplateAnimationsFrom
 	{
 		for (const FName& RowName : DataTable->GetRowNames())
 		{
-			FMetaHumanTemplateAnimationRow* RowToCopy = DataTable->FindRow<FMetaHumanTemplateAnimationRow>(RowName, {});
+			const bool bWarnIfMissing = false;
+			FMetaHumanTemplateAnimationRow* RowToCopy = DataTable->FindRow<FMetaHumanTemplateAnimationRow>(RowName, {}, bWarnIfMissing);
 			if (RowToCopy)
 			{
 				FMetaHumanTemplateAnimationRow NewRow;
