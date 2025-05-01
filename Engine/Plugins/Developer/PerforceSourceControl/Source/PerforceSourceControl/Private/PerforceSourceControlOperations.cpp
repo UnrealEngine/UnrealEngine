@@ -2640,7 +2640,15 @@ bool FPerforceCopyWorker::Execute(FPerforceSourceControlCommand& InCommand)
 			if (InCommand.bCommandSuccessful)
 			{
 				TArray<FString> ResolveParameters;
-				ResolveParameters.Add(TEXT("-ay"));	// 'accept yours'
+				switch (Operation->ResolveMethod)
+				{
+					case FCopy::EResolveMethod::AcceptTarget:
+						ResolveParameters.Add(TEXT("-ay"));	// 'accept yours' to leave the target unchanged
+					break;
+					case FCopy::EResolveMethod::AcceptSource:
+						ResolveParameters.Add(TEXT("-at")); // 'accept theirs' to allow branch over deleted files
+					break;
+				}
 				ResolveParameters.Add(MoveTemp(DestinationPath));
 				InCommand.bCommandSuccessful = Connection.RunCommand(TEXT("resolve"), ResolveParameters, Records, InCommand.ResultInfo, FOnIsCancelled::CreateRaw(&InCommand, &FPerforceSourceControlCommand::IsCanceled), InCommand.bConnectionDropped);
 			}

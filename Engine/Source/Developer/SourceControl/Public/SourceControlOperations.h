@@ -663,8 +663,17 @@ public:
 		Add      // The new file has no relation to the original file
 	};
 
+	enum class EResolveMethod
+	{
+		AcceptTarget,	// Resolve by accepting the destination file from the copy operation
+		AcceptSource,	// Resolve by accepting the source file from the copy operation
+	};
+
 	/** Whether a relationship to the original file should be maintained */
-	ECopyMethod CopyMethod = ECopyMethod::Branch; 
+	ECopyMethod CopyMethod = ECopyMethod::Branch;
+
+	/** The current state of the destination file */
+	EResolveMethod ResolveMethod = EResolveMethod::AcceptTarget;
 
 protected:
 	/** Destination path of the copy operation */
