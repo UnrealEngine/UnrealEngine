@@ -245,6 +245,13 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 			ValueAsString = "<Unknown Data Type>";
 		}
 
+		// Clip really long strings so slate doesn't die.
+		constexpr int32 MaxStringLength = 10000;
+		if (ValueAsString.Len() > MaxStringLength)
+		{
+			ValueAsString.LeftInline(MaxStringLength);
+			ValueAsString += "...";
+		}
 		return ValueAsString;
 	}
 
