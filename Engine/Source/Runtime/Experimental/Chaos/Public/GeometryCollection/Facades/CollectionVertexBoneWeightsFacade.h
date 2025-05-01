@@ -59,9 +59,11 @@ namespace GeometryCollection::Facades
 		/** Modify bone weight based on the kinematic bindings. */
 		CHAOS_API void ModifyBoneWeight(int32 VertexIndex, TArray<int32> VertexBoneIndex, TArray<float> VertexBoneWeight);
 
-		/** Set vertex to be kinematic */
-		CHAOS_API void SetVertexKinematic(int32 VertexIndex);
-		CHAOS_API void SetVertexArrayKinematic(const TArray<int32>& VertexIndices);
+		/** Set vertex to be kinematic/dynamic */
+		CHAOS_API void SetVertexKinematic(int32 VertexIndex, bool Value = true);
+
+		/** Set vertex to be kinematic/dynamic */
+		CHAOS_API void SetVertexArrayKinematic(const TArray<int32>& VertexIndices, bool Value = true);
 
 		/** Return the vertex bone indices from the collection. Null if not initialized.  */
 		const TManagedArray< TArray<int32> >* FindBoneIndices()  const { return BoneIndexAttribute.Find(); }

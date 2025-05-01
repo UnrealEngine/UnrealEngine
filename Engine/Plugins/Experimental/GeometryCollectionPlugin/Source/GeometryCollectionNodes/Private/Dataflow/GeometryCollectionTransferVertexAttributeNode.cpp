@@ -731,7 +731,8 @@ void FGeometryCollectionSetKinematicVertexSelectionNode::Evaluate(UE::Dataflow::
 		{
 			FDataflowVertexSelection VertexSelectionIn = GetValue<FDataflowVertexSelection>(Context, &VertexSelection);
 			GeometryCollection::Facades::FVertexBoneWeightsFacade VertexBoneWeightsFacade(InCollection);
-			VertexBoneWeightsFacade.SetVertexArrayKinematic(VertexSelectionIn.AsArray());
+			const bool bSetKinematic = (KinematicValue == ESetKinematicVertexSelectionKinematicValue::SetKinematic);
+			VertexBoneWeightsFacade.SetVertexArrayKinematic(VertexSelectionIn.AsArray(), bSetKinematic);
 		}
 		SetValue(Context, MoveTemp(InCollection), &Collection);
 	}

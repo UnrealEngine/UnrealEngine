@@ -7,8 +7,10 @@
 
 #include "ChaosFleshVertexConstraintNode.generated.h"
 
-// @todo(deprecate), rename to FSetVerticesKinematicDataflowNode
-USTRUCT(meta = (DataflowFlesh))
+/**
+* Use SetKinematicVertexSelection to set/reset kinematic vertices
+*/
+USTRUCT(meta = (Deprecated = "5.6"))
 struct FSetVerticesKinematicDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()

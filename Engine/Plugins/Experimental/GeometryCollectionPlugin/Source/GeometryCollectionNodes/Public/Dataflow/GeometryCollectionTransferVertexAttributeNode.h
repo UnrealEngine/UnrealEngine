@@ -240,6 +240,16 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
+UENUM(BlueprintType)
+enum class ESetKinematicVertexSelectionKinematicValue : uint8
+{
+	/** Set vertices to be kinematic */
+	SetKinematic     UMETA(DisplayName = "Kinematic"),
+
+	/** Set vertices to be dynamic */
+	SetNonKinematic  UMETA(DisplayName = "Non-Kinematic")
+};
+
 /**
  * Set VertexSelection to be kinematic. Note that kinematic particles need skin weights.
  */
@@ -258,6 +268,9 @@ public:
 	/** Vertex Selection set to be kinematic */
 	UPROPERTY(meta = (DataflowInput, DisplayName = "VertexSelection"))
 	FDataflowVertexSelection VertexSelection;
+
+	UPROPERTY(EditAnywhere, Category = "Method", meta = (DisplayName = "VertexSelection"))
+	ESetKinematicVertexSelectionKinematicValue KinematicValue = ESetKinematicVertexSelectionKinematicValue::SetKinematic;
 
 	FGeometryCollectionSetKinematicVertexSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)

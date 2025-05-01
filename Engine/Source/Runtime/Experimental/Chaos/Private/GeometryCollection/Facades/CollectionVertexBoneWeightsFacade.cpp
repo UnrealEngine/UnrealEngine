@@ -123,15 +123,15 @@ namespace GeometryCollection::Facades
 		}
 	}
 
-	void FVertexBoneWeightsFacade::SetVertexKinematic(int32 VertexIndex)
+	void FVertexBoneWeightsFacade::SetVertexKinematic(int32 VertexIndex, bool Value)
 	{
 		if (KinematicAttribute.IsValid() && KinematicAttribute.IsValidIndex(VertexIndex))
 		{
-			KinematicAttribute.ModifyAt(VertexIndex, true);
+			KinematicAttribute.ModifyAt(VertexIndex, Value);
 		}
 	}
 
-	void FVertexBoneWeightsFacade::SetVertexArrayKinematic(const TArray<int32>& VertexIndices)
+	void FVertexBoneWeightsFacade::SetVertexArrayKinematic(const TArray<int32>& VertexIndices, bool Value)
 	{
 		if (KinematicAttribute.IsValid())
 		{
@@ -140,7 +140,7 @@ namespace GeometryCollection::Facades
 			{
 				if (KinematicArray.IsValidIndex(VertexIndex))
 				{
-					KinematicArray[VertexIndex] = true;
+					KinematicArray[VertexIndex] = Value;
 				}
 			}
 		}
