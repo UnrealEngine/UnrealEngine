@@ -373,7 +373,7 @@ void FAnimMontageSegmentDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 							{									
 								if(const IAnimationDataModel* DataModel = AnimSegment->GetAnimReference()->GetDataModel())
 								{
-									const double NewPlayLength = DataModel->GetPlayLength();
+									const float NewPlayLength = static_cast<float>(DataModel->GetPlayLength());
 									PlayLengthHandle->SetValue(NewPlayLength);
 								}
 							}
@@ -397,7 +397,7 @@ void FAnimMontageSegmentDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 							{
 								if(const IAnimationDataModel* DataModel = AnimSegment->GetAnimReference()->GetDataModel())
 								{
-									const double NewPlayLength = DataModel->GetPlayLength();
+									const float NewPlayLength = static_cast<float>(DataModel->GetPlayLength());
 									AnimEndTimeProperty->SetValue(NewPlayLength);
 								}
 							}
