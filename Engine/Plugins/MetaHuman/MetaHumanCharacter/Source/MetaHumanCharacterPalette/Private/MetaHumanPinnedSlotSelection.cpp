@@ -4,8 +4,8 @@
 
 bool FMetaHumanPinnedSlotSelection::IsItemPinned(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath)
 {
-	return SortedSelections.ContainsByPredicate([&ItemPath](const FMetaHumanPinnedSlotSelection& Selection)
+	return SortedSelections.ContainsByPredicate([&ItemPath](const FMetaHumanPinnedSlotSelection& SortedSelection)
 		{
-			return Selection.Selection.GetSelectedItemPath() == ItemPath;
+			return SortedSelection.Selection.GetSelectedItemPath() == ItemPath;
 		});
 }
