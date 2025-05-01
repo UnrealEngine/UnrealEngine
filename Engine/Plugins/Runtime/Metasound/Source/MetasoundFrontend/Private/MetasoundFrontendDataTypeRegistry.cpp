@@ -4,6 +4,7 @@
 #include "MetasoundLiteral.h"
 #include "MetasoundTrace.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/App.h"
 
 namespace Metasound
 {
@@ -998,7 +999,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						if (InObject)
+						if (InObject && FApp::CanEverRenderAudio())
 						{
 							UE_LOG(LogMetaSound, Error, TEXT("Failed to create a valid proxy from UObject '%s'."), *InObject->GetName());
 						}
@@ -1101,7 +1102,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					TSharedPtr<Audio::IProxyData> ProxyPtr = CreateProxyFromUObject(ElementDataType, InObject);
 					ProxyPtr = ElementEntry->CreateProxy(InObject);
-					if (!ProxyPtr && InObject)
+					if (!ProxyPtr && InObject && FApp::CanEverRenderAudio())
 					{
 						UE_LOG(LogMetaSound, Error, TEXT("Failed to create a valid proxy from UObject '%s'."), *InObject->GetName());
 					}

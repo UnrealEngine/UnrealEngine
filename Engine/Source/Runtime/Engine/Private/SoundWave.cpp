@@ -2163,7 +2163,7 @@ void USoundWave::PostLoad()
 #endif // #if WITH_EDITORONLY_DATA
 
 		// update shared state
-		if (!HasAnyFlags(RF_ClassDefaultObject) && FApp::CanEverRenderAudio())
+		if (!HasAnyFlags(RF_ClassDefaultObject))
 		{
 			SoundWaveDataPtr->InitializeDataFromSoundWave(*this);
 		}
@@ -4083,6 +4083,11 @@ int32 USoundWave::GetCompressionQuality() const
 
 FSoundWaveProxyPtr USoundWave::CreateSoundWaveProxy()
 {
+	if (!FApp::CanEverRenderAudio())
+	{
+		return Proxy;
+	}
+	
 	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
 
 #if WITH_EDITORONLY_DATA
@@ -4099,7 +4104,7 @@ TSharedPtr<Audio::IProxyData> USoundWave::CreateProxyData(const Audio::FProxyDat
 	check(SoundWaveDataPtr);
 	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
 
-	if (!Proxy.IsValid())
+	if (!Proxy.IsValid() && FApp::CanEverRenderAudio())
 	{
 		Proxy = CreateSoundWaveProxy();
 	}
@@ -4672,12 +4677,12 @@ void USoundWave::OverrideLoadingBehavior(ESoundWaveLoadingBehavior InLoadingBeha
 				// In editor, just make sure that data is available in the local DDC cache for quick access.
 				CachePlatformData(true /* bAsyncCache */);
 
-				if (!Proxy.IsValid())
+				if (!Proxy.IsValid() && FApp::CanEverRenderAudio())
 				{
 					Proxy = CreateSoundWaveProxy();
 				}
 #else
-				if (GetNumChunks() > 1)
+				if (GetNumChunks() > 1 && FApp::CanEverRenderAudio())
 				{
 					if (!Proxy.IsValid())
 					{
