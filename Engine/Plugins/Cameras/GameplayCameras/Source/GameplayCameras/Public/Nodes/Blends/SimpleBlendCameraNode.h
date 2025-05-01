@@ -25,7 +25,7 @@ class USimpleFixedTimeBlendCameraNode : public USimpleBlendCameraNode
 
 public:
 
-	void SetBlendTime(float BlendTimeIn) { BlendTime = BlendTimeIn; }
+	GAMEPLAYCAMERAS_API void SetBlendTime(float BlendTimeIn) { BlendTime = BlendTimeIn; }
 
 public:
 
@@ -50,6 +50,8 @@ class FSimpleBlendCameraNodeEvaluator : public FBlendCameraNodeEvaluator
 	UE_DECLARE_BLEND_CAMERA_NODE_EVALUATOR(GAMEPLAYCAMERAS_API, FSimpleBlendCameraNodeEvaluator)
 
 public:
+
+	FSimpleBlendCameraNodeEvaluator();
 
 	/** Gets the last evaluated blend factor. */
 	float GetBlendFactor() const { return BlendFactor; }
