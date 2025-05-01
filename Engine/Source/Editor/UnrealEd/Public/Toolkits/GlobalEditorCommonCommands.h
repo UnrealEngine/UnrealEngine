@@ -29,7 +29,8 @@ protected:
 	static void OnSummonedConsoleCommandBox();
 	static void OnOpenContentBrowserDrawer();
 	static void OnOpenOutputLogDrawer();
-
+	static void OnOpenFindInAllBlueprints();
+	
 	static TSharedRef<SDockTab> SpawnAssetPicker(const FSpawnTabArgs& InArgs);
 
 	static TSharedPtr<IMenu> OpenPopupMenu(TSharedRef<SWidget> WindowContents, const FVector2D& PopupDesiredSize);
@@ -46,6 +47,7 @@ public:
 	TSharedPtr<FUICommandInfo> SelectNextConsoleExecutor;
 	TSharedPtr<FUICommandInfo> OpenOutputLogDrawer;
 	TSharedPtr<FUICommandInfo> OpenContentBrowserDrawer;
+	TSharedPtr<FUICommandInfo> OpenFindInAllBlueprints;
 
 	/** Level file commands */
 	TSharedPtr<FUICommandInfo> OpenLevel;
