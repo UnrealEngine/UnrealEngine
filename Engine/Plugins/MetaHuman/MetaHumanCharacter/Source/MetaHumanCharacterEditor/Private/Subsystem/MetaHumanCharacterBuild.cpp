@@ -893,6 +893,14 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 
 			TMap<UObject*, UObject*> DuplicatedDependencies;
 			DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies, [](const UObject* Obj) { return true; });
+
+			// Recompile the BP since some of its references were updated to point to the common assets
+			{
+				const FBPCompileRequest Request(GeneratedBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
+				FBlueprintCompilationManager::CompileSynchronously(Request);
+				GeneratedBlueprint->PreEditChange(nullptr);
+				GeneratedBlueprint->PostEditChange();
+			}
 		}
 
 		const FText SuccessMessageText = LOCTEXT("CharacterAssemblySucceeded", "MetaHuman Character assembly succeeded");
