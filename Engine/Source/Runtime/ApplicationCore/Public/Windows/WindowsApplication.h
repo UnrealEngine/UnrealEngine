@@ -294,26 +294,6 @@ public:
 	 */
 	static APPLICATIONCORE_API FWindowsApplication* CreateWindowsApplication( const HINSTANCE InstanceHandle, const HICON IconHandle );
 
-	/** Perform operations after pumping messages on global application. */
-	static void StaticPostPumpMessages();
-
-	/** Perform operations after pumping messages. */
-	void PostPumpMessages();
-
-	struct RawMouseInputResult
-	{
-		bool bIsAbsoluteInput;
-		bool bSimulateRelativeMovement;
-		int32 DeltaX;
-		int32 DeltaY;
-	};
-
-	/** Process raw mouse input. */
-	void ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseInputResult& OutResult);
-
-	/** Process raw mouse inputs gathered from a helper thread/window. */
-	void ProcessWorkerInputs();
-
 	/** Virtual destructor. */
 	APPLICATIONCORE_API virtual ~FWindowsApplication();
 
@@ -369,7 +349,6 @@ public:
 	APPLICATIONCORE_API virtual void* GetCapture( void ) const override;
 	virtual bool IsMinimized() const override { return bMinimized; }
 	APPLICATIONCORE_API virtual void SetHighPrecisionMouseMode( const bool Enable, const TSharedPtr< FGenericWindow >& InWindow ) override;
-	void UpdateHighPrecisionMouseMode();
 	virtual bool IsUsingHighPrecisionMouseMode() const override { return bUsingHighPrecisionMouseInput; }
 	virtual bool IsMouseAttached() const override { return bIsMouseAttached; }
 	APPLICATIONCORE_API virtual bool IsGamepadAttached() const override;
@@ -449,9 +428,6 @@ protected:
 	/** Processes a single Windows message. */
 	APPLICATIONCORE_API int32 ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam, LPARAM lParam );
 
-	/** Processes mouse button. */
-	void ProcessMouseButton(double CurrentTime, const TSharedPtr< FGenericWindow >& Window, USHORT ButtonFlags, USHORT DownFlag, USHORT UpFlag, EMouseButtons::Type MouseButton, FVector2D CursorPos);
-
 	/** Processes a deferred Windows message. */
 	APPLICATIONCORE_API int32 ProcessDeferredMessage( const FDeferredWindowsMessage& DeferredMessage );
 
@@ -512,12 +488,6 @@ private:
 
 	APPLICATIONCORE_API FPlatformRect GetWorkAreaFromOS(const FPlatformRect& CurrentWindow) const;
 
-	/** Registers for raw input */
-	void RegisterHighPrecisionMouseMode();
-
-	/** Unregisters for raw input */
-	void UnregisterHighPrecisionMouseMode();
-
 private:
 
 	static APPLICATIONCORE_API const FIntPoint MinimizedWindowPosition;
@@ -527,8 +497,6 @@ private:
 	bool bMinimized;
 
 	bool bUsingHighPrecisionMouseInput;
-	bool bCachedUseWorkerThreadForRawInput;
-	HWND HighPrecisionMouseInputWindowHandle;
 
 	bool bIsMouseAttached;
 
@@ -612,8 +580,6 @@ private:
 	FIntPoint LastCursorPointPreWrap;
 	int32 NumPreWrapMsgsToRespect;
 	RECT ClipCursorRect;
-
-	double RepeatTime[EMouseButtons::Invalid];
 };
 
 
