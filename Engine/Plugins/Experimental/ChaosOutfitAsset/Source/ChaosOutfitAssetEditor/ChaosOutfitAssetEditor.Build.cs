@@ -28,6 +28,7 @@ public class ChaosOutfitAssetEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
+				"ToolWidgets",
 				"UnrealEd"
 			}
 		);

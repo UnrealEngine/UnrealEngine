@@ -4,6 +4,7 @@
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Dataflow/DataflowEditor.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
+#include "Toolkits/SimpleAssetEditor.h"
 
 #define LOCTEXT_NAMESPACE "AssetDefinition_OutfitAsset"
 
@@ -43,16 +44,23 @@ EAssetCommandResult UAssetDefinition_OutfitAsset::OpenAssets(const FAssetOpenArg
 	TArray<UChaosOutfitAsset*> OutfitObjects = OpenArgs.LoadObjects<UChaosOutfitAsset>();
 
 	// For now the Dataflow editor only works on one asset at a time
-	if (OutfitObjects.Num() > 0)
+	if (OutfitObjects.Num() > 0 && OutfitObjects[0])
 	{
-		UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-		UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
-		AssetEditor->RegisterToolCategories({"General", "Cloth"});
+		if (OutfitObjects[0]->GetDataflowInstance().GetDataflowAsset())
+		{
+			// Has a Dataflow Asset, open in the Dataflow editor
+			UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
+			AssetEditor->RegisterToolCategories({"General", "Cloth"});
 
-		static const TCHAR* const Path = TEXT("/ChaosOutfitAsset/BP_OutfitPreview.BP_OutfitPreview_C");
-		const TSubclassOf<AActor> PreviewClass = StaticLoadClass(AActor::StaticClass(), nullptr, Path);
-		AssetEditor->Initialize({ OutfitObjects[0] }, PreviewClass);
-
+			static const TCHAR* const Path = TEXT("/ChaosOutfitAsset/BP_OutfitPreview.BP_OutfitPreview_C");
+			const TSubclassOf<AActor> PreviewClass = StaticLoadClass(AActor::StaticClass(), nullptr, Path);
+			AssetEditor->Initialize({ OutfitObjects[0] }, PreviewClass);
+		}
+		else
+		{
+			FSimpleAssetEditor::CreateEditor(EToolkitMode::Standalone, OpenArgs.ToolkitHost, OutfitObjects[0]);
+		}
 		return EAssetCommandResult::Handled;
 	}
 	return EAssetCommandResult::Unhandled;

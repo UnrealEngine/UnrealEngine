@@ -17,8 +17,9 @@ struct FManagedArrayCollection;
 
 /**
  * Base cloth asset class.
+ * Any object slot based on this type can be either a Cloth Asset or an Outfit Asset.
  */
-UCLASS(MinimalAPI, ABSTRACT)
+UCLASS(MinimalAPI, Abstract, BlueprintType)
 class UChaosClothAssetBase
 	: public USkinnedAsset
 	, public IDataflowContentOwner
