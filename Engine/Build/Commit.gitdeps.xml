@@ -62603,6 +62603,7 @@
     <File Name="Engine/Content/Slate/Common/Window/WindowTitle_Flashing.png" Hash="b128fb31622c5287c30c0406dd24e520f3068c4d" />
     <File Name="Engine/Content/Slate/Common/Window/WindowTitle_Inactive.png" Hash="4b580fa091cc3da83c0680e9bc2db80b92ff2ee6" />
     <File Name="Engine/Content/Slate/Common/X.PNG" Hash="f525d8c4b4cc965f8b66c18f67c2acd59c0e5b7d" />
+    <File Name="Engine/Content/Slate/Common/menu.svg" Hash="1c90ecf355cfbaa8afcafb149488eef7b83d8734" />
     <File Name="Engine/Content/Slate/CrashTracker/MouseCursor.png" Hash="a676400c1937045df9c42eaf8811d3a0bc583db3" />
     <File Name="Engine/Content/Slate/CrashTracker/Record.png" Hash="d730dad4ea39a5513ba52f67b3df5a45962ea4f4" />
     <File Name="Engine/Content/Slate/Cursor/invisible.cur" Hash="b8133a27e01a74cd5936a544b4473e77d13da618" />

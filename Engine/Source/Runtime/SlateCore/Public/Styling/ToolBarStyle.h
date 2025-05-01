@@ -8,6 +8,62 @@
 
 #include "ToolBarStyle.generated.h"
 
+USTRUCT(BlueprintType)
+struct FWrapButtonStyle
+{
+	GENERATED_BODY()
+	
+	SLATECORE_API FWrapButtonStyle();
+	SLATECORE_API FWrapButtonStyle(const FWrapButtonStyle&);
+	
+	SLATECORE_API void GetResources(TArray<const FSlateBrush*>& OutBrushes) const;
+
+	/** The padding around the wrap button */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FMargin Padding;
+	FWrapButtonStyle& SetWrapButtonPadding(const FMargin& InWrapButtonPadding) { Padding = InWrapButtonPadding; return *this; }
+	
+	/** Where in the toolbar the wrap button should appear. e.g. 0 for the left side, -1 for the right side. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	int32 WrapButtonIndex;
+	FWrapButtonStyle& SetWrapButtonIndex(int32 InWrapButtonIndex) { WrapButtonIndex = InWrapButtonIndex; return *this; }
+
+	/** The brush used for the expand arrow when the toolbar runs out of room and needs to display toolbar items in a menu*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	FSlateBrush ExpandBrush;
+	FWrapButtonStyle& SetExpandBrush(const FSlateBrush& InExpandBrush) { ExpandBrush = InExpandBrush; return *this; }
+
+	/** Whether the combo box includes a down arrow */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	bool bHasDownArrow = true;
+	FWrapButtonStyle& SetHasDownArrow(bool bInHasDownArrow) { bHasDownArrow = bInHasDownArrow; return *this; }
+
+	/** The styling of the combo button that opens the wrapping menu */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	TOptional<FComboButtonStyle> ComboButtonStyle;
+	FWrapButtonStyle& SetComboButtonStyle(const FComboButtonStyle& InComboButtonStyle) { ComboButtonStyle = InComboButtonStyle; return *this; }
+	
+	/** Whether a separator should appear adjacent to the combo button */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	bool bIncludeSeparator = true;
+	FWrapButtonStyle& SetIncludeSeparator(bool bInIncludeSeparator) { bIncludeSeparator = bInIncludeSeparator; return *this; }
+	
+	/** The appearance of the separator */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	TOptional<FSlateBrush> SeparatorBrush;
+	FWrapButtonStyle& SetSeparatorBrush(const FSlateBrush& InSeparatorBrush) { SeparatorBrush = InSeparatorBrush; return *this; }
+
+	/** How wide/tall the separator should be */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	TOptional<float> SeparatorThickness;
+	FWrapButtonStyle& SetSeparatorThickness(float InSeparatorThickness) { SeparatorThickness = InSeparatorThickness; return *this; }
+	
+	/** Any padding around the separator */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	TOptional<FMargin> SeparatorPadding;
+	FWrapButtonStyle& SetSeparatorPadding(const FMargin& InSeparatorPadding) { SeparatorPadding = InSeparatorPadding; return *this; }
+};
+
 /**
  * Represents the appearance of a toolbar 
  */
@@ -33,9 +89,13 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	FToolBarStyle& SetBackground(const FSlateBrush& InBackground) { BackgroundBrush = InBackground; return *this; }
 
 	/** The brush used for the expand arrow when the toolbar runs out of room and needs to display toolbar items in a menu*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
-	FSlateBrush ExpandBrush;
-	FToolBarStyle& SetExpandBrush(const FSlateBrush& InExpandBrush) { ExpandBrush = InExpandBrush; return *this; }
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WrapButtonStyle.ExpandBrush instead"))
+	FSlateBrush ExpandBrush_DEPRECATED;
+	UE_DEPRECATED(5.6, "Use WrapButtonStyle.SetExpandBrush() instead")
+	FToolBarStyle& SetExpandBrush(const FSlateBrush& InExpandBrush)
+	{
+		ExpandBrush_DEPRECATED = InExpandBrush; return *this;
+	}
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateBrush SeparatorBrush;
@@ -131,18 +191,26 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	FToolBarStyle& SetBackgroundPadding(const FMargin& InMargin) { BackgroundPadding = InMargin; return *this; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
-	FMargin WrapButtonPadding;
+	FWrapButtonStyle WrapButtonStyle;
+	FToolBarStyle& SetWrapButtonStyle(const FWrapButtonStyle& InButtonStyle) { WrapButtonStyle = InButtonStyle; return *this; }
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WrapButtonStyle.Padding instead"))
+	FMargin WrapButtonPadding_DEPRECATED;
+	UE_DEPRECATED(5.6, "Use WrapButtonStyle instead")
 	FToolBarStyle& SetWrapButtonPadding(const FMargin& InWrapButtonPadding)
 	{
-		WrapButtonPadding = InWrapButtonPadding;
+		WrapButtonPadding_DEPRECATED = InWrapButtonPadding;
+		WrapButtonStyle.SetWrapButtonPadding(InWrapButtonPadding);
 		return *this;
 	}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
-	int32 WrapButtonIndex;
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WrapButtonStyle.Padding instead"))
+	int32 WrapButtonIndex_DEPRECATED;
+	UE_DEPRECATED(5.6, "Use WrapButtonStyle instead")
 	FToolBarStyle& SetWrapButtonIndex(int32 InWrapButtonIndex)
 	{
-		WrapButtonIndex = InWrapButtonIndex;
+		WrapButtonIndex_DEPRECATED = InWrapButtonIndex;
+		WrapButtonStyle.SetWrapButtonIndex(InWrapButtonIndex);
 		return *this;
 	}
 

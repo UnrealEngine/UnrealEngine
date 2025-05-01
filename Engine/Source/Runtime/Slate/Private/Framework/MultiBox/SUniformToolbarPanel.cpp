@@ -42,7 +42,7 @@ void SUniformToolbarPanel::Construct( const FArguments& InArgs )
 		.ButtonContent()
 		[
 			SNew(SImage)
-			.Image(&ToolBarStyle.ExpandBrush)
+			.Image(&ToolBarStyle.WrapButtonStyle.ExpandBrush)
 		]
 		)));
 }

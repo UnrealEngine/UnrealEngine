@@ -111,7 +111,7 @@ TSharedRef<SComboButton> SFilterBarClippingHorizontalBox::CreateWrapButton()
 		[
 			SNew(SImage)
 			.DesiredSizeOverride(FVector2D(10.f))
-			.Image(&ToolBarStyle.ExpandBrush)
+			.Image(&ToolBarStyle.WrapButtonStyle.ExpandBrush)
 		];
 
 	WeakWrapButton = WrapButton;

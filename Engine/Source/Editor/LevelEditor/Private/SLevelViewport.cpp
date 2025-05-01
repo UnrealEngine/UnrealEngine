@@ -107,7 +107,6 @@
 #include "FunctionalUIScreenshotTest.h"
 #include "GPUSkinCache.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
-#include "LevelEditorStyle.h"
 #include "SActionableMessageViewportWidget.h"
 #include "ShowFlagMenuCommands.h"
 #include "SkeletalRenderPublic.h"
@@ -2294,7 +2293,6 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
 			);
 
-			ViewportToolbarMenu->SetStyleSet(&FLevelEditorStyle::Get());
 			ViewportToolbarMenu->StyleName = "ViewportToolbar";
 			ViewportToolbarMenu->bSeparateSections = false;
 

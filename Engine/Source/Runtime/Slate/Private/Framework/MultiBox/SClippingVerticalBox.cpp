@@ -125,7 +125,7 @@ void SClippingVerticalBox::InitializeWrapButton( TSharedPtr<SComboButton>& Butto
 	const TSharedRef<SImage> IconWidget =
 		SNew( SImage )
 		.Visibility(EVisibility::HitTestInvisible)
-		.Image( &ToolBarStyle.ExpandBrush );
+		.Image( &ToolBarStyle.WrapButtonStyle.ExpandBrush );
 
 
 	Style = ToolBarStyle.ButtonStyle;

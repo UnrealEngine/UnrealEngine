@@ -8,6 +8,7 @@
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SSeparator.h"
 
 namespace UE::Slate
 {
@@ -292,7 +293,7 @@ void SClippingHorizontalBox::OnArrangeChildren(const FGeometry& AllottedGeometry
 	if (bAllowWrapButton)
 	{
 		UE::Slate::PrioritizedResize(
-			InAllottedWidth, WrapButtonWidth, ToolBarStyle.WrapButtonPadding, WrapButtonIndex, ClippingInfos, WrapButtonX
+			InAllottedWidth, WrapButtonWidth, ToolBarStyle.WrapButtonStyle.Padding, WrapButtonIndex, ClippingInfos, WrapButtonX
 		);
 	}
 	else
@@ -328,15 +329,7 @@ void SClippingHorizontalBox::OnArrangeChildren(const FGeometry& AllottedGeometry
 		}
 	}
 
-	// Position the wrap button.
-	if (const float* WrapX = WrapButtonX.GetPtrOrNull())
-	{
-		FGeometry& WrapButtonGeometry = ArrangedChildren[ArrangedChildren.Num() - 1].Geometry;
-		const FVector2D WrapButtonSize = FVector2D(WrapButtonWidth, WrapButtonGeometry.GetLocalSize().Y);
-		WrapButtonGeometry = AllottedGeometry.MakeChild(WrapButtonSize, FSlateLayoutTransform(FVector2f(*WrapX, 0)));
-	}
-
-	// Finally, position all children using the clipping information.
+	// Position all children using the clipping information.
 	for (int32 Index = 0; Index < ArrangedChildren.Num() - 1; ++Index)
 	{
 		const UE::Slate::FClippingInfo* const Info = ClippingInfos.FindByPredicate(
@@ -359,6 +352,45 @@ void SClippingHorizontalBox::OnArrangeChildren(const FGeometry& AllottedGeometry
 		FGeometry& Geometry = ArrangedChildren[Index].Geometry;
 		const FVector2D WrapButtonSize = FVector2D(Info->Width, Geometry.GetLocalSize().Y);
 		Geometry = AllottedGeometry.MakeChild(WrapButtonSize, FSlateLayoutTransform(FVector2f(Info->X, 0)));
+	}
+	
+	// Position or remove the wrap button
+	if (const float* WrapX = WrapButtonX.GetPtrOrNull())
+	{
+		const FMargin& Padding = ToolBarStyle.WrapButtonStyle.Padding;  
+	
+		FGeometry& WrapButtonGeometry = ArrangedChildren[ArrangedChildren.Num() - 1].Geometry;
+		FVector2f WrapButtonSize(WrapButtonWidth, WrapButtonGeometry.GetLocalSize().Y);
+		FVector2f WrapButtonPosition(*WrapX, 0.0f);
+		
+		// Allow configured padding to break the widget out of its normal bounds
+		if (Padding.Left < 0.f)
+		{
+			WrapButtonSize.X -= Padding.Left;
+			WrapButtonPosition.X -= Padding.Left;
+		}
+		
+		if (Padding.Right < 0.f)
+		{
+			WrapButtonSize.X -= Padding.Right;
+		}
+		
+		if (Padding.Top < 0.f)
+		{
+			WrapButtonSize.Y -= Padding.Top;
+			WrapButtonPosition.Y += Padding.Top;	
+		}
+		
+		if (Padding.Bottom < 0.f)
+		{
+			WrapButtonSize.Y -= Padding.Bottom;	
+		}
+		
+		WrapButtonGeometry = AllottedGeometry.MakeChild(WrapButtonSize, FSlateLayoutTransform(WrapButtonPosition));
+	}
+	else
+	{
+		ArrangedChildren.Remove(ArrangedChildren.Num() - 1);
 	}
 }
 
@@ -397,11 +429,22 @@ void SClippingHorizontalBox::AddWrapButton()
 
 	// Construct the wrap button used in toolbars and menubars
 	// Always allow this to be focusable to prevent the menu from collapsing during interaction
+	
+	const FWrapButtonStyle& WrapButtonStyle = ToolBarStyle.WrapButtonStyle;
+	
+	const FComboButtonStyle* ComboButtonStyle = WrapButtonStyle.ComboButtonStyle.GetPtrOrNull();
+	const FButtonStyle* ButtonStyle = nullptr;
+	if (!ComboButtonStyle)
+	{
+		ComboButtonStyle = &FAppStyle::Get().GetWidgetStyle< FComboButtonStyle >( "ComboButton" );
+		ButtonStyle = &ToolBarStyle.ButtonStyle;
+	}
+	
 	WrapButton = 
 		SNew( SComboButton )
-		.HasDownArrow( false )
-		.ButtonStyle(&ToolBarStyle.ButtonStyle)
-		.ContentPadding( FMargin(4.f, 0.f) )
+		.HasDownArrow( WrapButtonStyle.bHasDownArrow )
+		.ComboButtonStyle(ComboButtonStyle)
+		.ButtonStyle(ButtonStyle)
 		.ToolTipText( NSLOCTEXT("Slate", "ExpandToolbar", "Click to expand toolbar") )
 		.OnGetMenuContent( OnWrapButtonClicked )
 		.Cursor( EMouseCursor::Default )
@@ -410,20 +453,62 @@ void SClippingHorizontalBox::AddWrapButton()
 		.ButtonContent()
 		[
 			SNew(SImage)
-			.Image(&ToolBarStyle.ExpandBrush)
+			.ColorAndOpacity(FSlateColor::UseForeground())
+			.Image(&WrapButtonStyle.ExpandBrush)
 		];
 
+	TSharedRef<SWidget> RootWidget = WrapButton.ToSharedRef();
+
+	if (WrapButtonStyle.bIncludeSeparator)
+	{
+		TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
+		
+		if (WrapButtonStyle.WrapButtonIndex != 0) // Not at the start
+		{
+			// Insert a separator before
+			Box->AddSlot()
+			.AutoWidth()
+			.Padding(WrapButtonStyle.SeparatorPadding.Get(ToolBarStyle.SeparatorPadding))
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Vertical)
+				.Thickness(WrapButtonStyle.SeparatorThickness.Get(ToolBarStyle.SeparatorThickness))
+				.SeparatorImage(&WrapButtonStyle.SeparatorBrush.Get(ToolBarStyle.SeparatorBrush))
+			];	
+		}
+		
+		Box->AddSlot()
+		.AutoWidth()
+		[
+			RootWidget
+		];
+		
+		if (WrapButtonStyle.WrapButtonIndex != -1) // Not at the end 
+		{
+			// Insert a separator after
+			Box->AddSlot()
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Vertical)
+				.Thickness(WrapButtonStyle.SeparatorThickness.Get(ToolBarStyle.SeparatorThickness))
+				.SeparatorImage(&WrapButtonStyle.SeparatorBrush.Get(ToolBarStyle.SeparatorBrush))
+			];
+		}
+	
+		RootWidget = Box;
+	}
+
 	// Perform a prepass to get a valid DesiredSize value below
-	WrapButton->SlatePrepass(1.0f);
-	WrapButtonWidth = bAllowWrapButton ? WrapButton->GetDesiredSize().X : 0.0f;
-	WrapButtonIndex = ToolBarStyle.WrapButtonIndex;
+	RootWidget->SlatePrepass(1.0f);
+	WrapButtonWidth = bAllowWrapButton ? RootWidget->GetDesiredSize().X : 0.0f;
+	WrapButtonIndex = WrapButtonStyle.WrapButtonIndex;
 
 	// Add the wrap button
 	AddSlot()
 	.FillWidth(0.0f) // Effectively makes this widget 0 width, so it exists as a slot/child, but isn't considered for layout
 	.Padding(0.f)
 	[
-		WrapButton.ToSharedRef()
+		RootWidget
 	];
 }
 

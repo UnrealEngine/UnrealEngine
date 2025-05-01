@@ -1809,11 +1809,10 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		FVerticalToolBarStyle.SetBackgroundPadding(   FMargin(6.0f, 4.0f));
 		FVerticalToolBarStyle.ButtonStyle.SetNormalPadding(FMargin(12.0f, 6.0f));
 		FVerticalToolBarStyle.ButtonStyle.SetPressedPadding(FMargin(12.0f, 6.0f));
-		FVerticalToolBarStyle.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
 		FVerticalToolBarStyle.SetIconPadding(FMargin(8.0f, 8.0f));
 		FVerticalToolBarStyle.SetIconPaddingWithVisibleLabel(FMargin(8.0f, 8.0f, 8.0f, 2.0f));
  
-		FVerticalToolBarStyle.SetExpandBrush(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-horizontal-narrow", Icon16x16));
+		FVerticalToolBarStyle.WrapButtonStyle.SetExpandBrush(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-horizontal-narrow", Icon16x16));
 		FCheckBoxStyle CheckBoxStyle = FCheckBoxStyle(FVerticalToolBarStyle.ToggleButton)
 			.SetCheckedImage(FSlateRoundedBoxBrush(FStyleColors::Primary, 4.f, FLinearColor(0.f, 0.f, 0.f, .8f), 0.5f))
 			.SetCheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.f, FLinearColor(0.f, 0.f, 0.f, .8f), 0.5f))
@@ -2621,6 +2620,19 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetDownArrowImage(IMAGE_BRUSH_SVG("Starship/EditorViewport/small-chevron-down", FVector2f(6.f, 6.f)))
 				.SetDownArrowPadding(FMargin(4.0f, 0.f, 0.f, 0.f));
 		}
+		
+		FComboButtonStyle WrapButtonComboStyle = FComboButtonStyle(ComboButtonStyle)
+			.SetButtonStyle(FButtonStyle()
+				.SetNormal(FSlateColorBrush(FStyleColors::Dropdown))
+				.SetHovered(FSlateColorBrush(FStyleColors::Hover))
+				.SetPressed(FSlateColorBrush(FStyleColors::Header))
+				.SetNormalForeground(FStyleColors::Foreground)
+				.SetHoveredForeground(FStyleColors::ForegroundHover)
+				.SetPressedForeground(FStyleColors::ForegroundHover)
+				.SetDisabledForeground(FStyleColors::Hover2)
+				.SetNormalPadding(FMargin(6.0f, 4.0f))
+				.SetPressedPadding(FMargin(6.0f, 4.0f))
+			);
 
 		FToolBarStyle ViewportToolbarStyle = SlimToolBarStyle;
 		{
@@ -2638,8 +2650,14 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetSeparatorThickness(1.0f)
 				.SetSeparatorPadding(FMargin(4.0f, 0.f))
 				.SetBackgroundPadding(FMargin(4.0f))
-				.SetWrapButtonPadding(FMargin(4.0f, 0.f))
-				.SetWrapButtonIndex(-1)
+				.SetWrapButtonStyle(
+					FWrapButtonStyle(SlimToolBarStyle.WrapButtonStyle)
+					.SetComboButtonStyle(WrapButtonComboStyle)
+					.SetWrapButtonIndex(-1)
+					.SetWrapButtonPadding(FMargin(4.f, -4.f, -4.f, -4.f))
+					.SetSeparatorBrush(SlimToolBarStyle.SeparatorBrush)
+					.SetSeparatorThickness(2.0f)
+				)
 				.SetRaisedChildrenRightPadding(16.0f);
 
 			Set("ViewportToolbar", ViewportToolbarStyle);
@@ -3044,8 +3062,10 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			.SetToggleButtonStyle(SoloToggleButton)
 			.SetButtonStyle(ViewportMenuButton)
 			.SetSeparatorBrush(FSlateNoResource())
-			.SetSeparatorPadding(FMargin(2.0f, 0.0f))
-			.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
+			.SetSeparatorPadding(FMargin(2.0f, 0.0f));
+		
+		ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
+		
 		Set("EditorViewportToolBar", ViewportToolbarStyle);
 
 		FButtonStyle ViewportMenuWarningButton = FButtonStyle(ViewportMenuButton)
@@ -3101,7 +3121,6 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 		FToolBarStyle ViewportToolbarStyle =
 			FToolBarStyle()
 			.SetBackground(BOX_BRUSH("Old/Menu_Background", FMargin(8.0f / 64.0f), FLinearColor::Transparent))
-			.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8))
 			.SetComboButtonPadding(FMargin(0.f))
 			.SetButtonPadding(FMargin(0.f))
 			.SetCheckBoxPadding(FMargin(4.f))
@@ -3117,6 +3136,8 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetFont(DEFAULT_FONT("Bold", 9))
 				.SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
 			);
+			
+		ViewportToolbarStyle.WrapButtonStyle.SetExpandBrush(IMAGE_BRUSH("Icons/toolbar_expand_16x", Icon8x8));
 		
 		const FString SmallRoundedButton(TEXT("Common/SmallRoundedButton"));
 		const FString SmallRoundedButtonStart(TEXT("Common/SmallRoundedButtonLeft"));
@@ -3656,7 +3677,6 @@ void FStarshipEditorStyle::FStyle::SetupPropertyEditorStyles()
 
 		FToolBarStyle DetailsExtensionToolBarStyle = FToolBarStyle(FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("SlimToolBar"))
 			.SetButtonStyle(DetailsExtensionMenuButton)
-			.SetExpandBrush(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(4.f, 16.f)))
 			.SetIconSize(Icon16x16)
 			.SetBackground(FSlateNoResource())
 			.SetLabelPadding(FMargin(0.f))
@@ -3668,6 +3688,9 @@ void FStarshipEditorStyle::FStyle::SetupPropertyEditorStyles()
 			.SetCheckBoxPadding(FMargin(0.f))
 			.SetSeparatorBrush(FSlateNoResource())
 			.SetSeparatorPadding(FMargin(0.f));
+		
+		DetailsExtensionToolBarStyle.WrapButtonStyle
+			.SetExpandBrush(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(4.f, 16.f)));
 
 		Set("DetailsView.ExtensionToolBar", DetailsExtensionToolBarStyle);
 

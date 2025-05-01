@@ -5,11 +5,37 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolBarStyle)
 
+FWrapButtonStyle::FWrapButtonStyle()
+	: Padding(FMargin(0.f))
+	, WrapButtonIndex(-1) // Default to the right side of a menu
+	, SeparatorThickness(2.0f)
+	, SeparatorPadding(0)
+{
+}
+
+FWrapButtonStyle::FWrapButtonStyle(const FWrapButtonStyle&) = default;
+
+void FWrapButtonStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
+{
+	OutBrushes.Add(&ExpandBrush);
+	
+	if (const FComboButtonStyle* ComboButton = ComboButtonStyle.GetPtrOrNull())
+	{
+		ComboButton->GetResources(OutBrushes);
+	}
+	
+	if (const FSlateBrush* Brush = SeparatorBrush.GetPtrOrNull())
+	{
+		OutBrushes.Add(Brush);
+	}
+}
+
+
 const FName FToolBarStyle::TypeName(TEXT("FToolbarStyle"));
 
 FToolBarStyle::FToolBarStyle()
 	: BackgroundBrush(FSlateNoResource())
-	, ExpandBrush(FSlateNoResource())
+	, ExpandBrush_DEPRECATED(FSlateNoResource())
 	, SeparatorBrush(FSlateNoResource())
 	, LabelStyle()
 	, EditableTextStyle()
@@ -30,8 +56,8 @@ FToolBarStyle::FToolBarStyle()
 	, IndentedBlockPadding(0)
 	, BlockHovered(FSlateNoResource())
 	, BackgroundPadding(0)
-	, WrapButtonPadding(0)
-	, WrapButtonIndex(-1)
+	, WrapButtonPadding_DEPRECATED(0)
+	, WrapButtonIndex_DEPRECATED(-1)
 	, IconSize(16, 16)
 	, bShowLabels(true)
 	, ComboContentMinWidth(0)
@@ -52,7 +78,7 @@ const FToolBarStyle& FToolBarStyle::GetDefault()
 void FToolBarStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 {
 	OutBrushes.Add(&BackgroundBrush);
-	OutBrushes.Add(&ExpandBrush);
+	OutBrushes.Add(&ExpandBrush_DEPRECATED);
 	OutBrushes.Add(&SeparatorBrush);
 	OutBrushes.Add(&BlockHovered);
 
@@ -63,6 +89,5 @@ void FToolBarStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 	SettingsToggleButton.GetResources(OutBrushes);
 	SettingsButtonStyle.GetResources(OutBrushes);
 	ButtonStyle.GetResources(OutBrushes);
+	WrapButtonStyle.GetResources(OutBrushes);
 }
-
-
