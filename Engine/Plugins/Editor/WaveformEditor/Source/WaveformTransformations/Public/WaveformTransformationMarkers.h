@@ -48,6 +48,9 @@ public:
 	DECLARE_DELEGATE_OneParam(CycleMarkerLoopRegionDelegate, ELoopModificationControls);
 	CycleMarkerLoopRegionDelegate CycleMarkerLoop;
 
+	// To minimize complexity while supporting all common editing cases, loops have a min length of 10 frames
+	static constexpr int64 MinLoopSize = 10;
+
 private:
 	UPROPERTY()
 	bool bIsInitialized = false;

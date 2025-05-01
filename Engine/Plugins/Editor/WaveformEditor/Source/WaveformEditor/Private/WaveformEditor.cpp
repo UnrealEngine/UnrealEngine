@@ -383,12 +383,12 @@ void FWaveformEditor::CreateMarker(bool bIsLoopRegion)
 
 	FSoundWaveCuePoint NewCuePoint;
 	NewCuePoint.CuePointID = HighestCueID + 1;
-	NewCuePoint.FramePosition = TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples;
+	NewCuePoint.FramePosition = static_cast<int64>(TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples);
 
 	if (bIsLoopRegion)
 	{
 		NewCuePoint.SetLoopRegion(true);
-		NewCuePoint.FrameLength = SoundWave->TotalSamples * 0.1; // Default loop region to 10% of samples for easier tuning
+		NewCuePoint.FrameLength = static_cast<int64>(SoundWave->TotalSamples * 0.1f); // Default loop region to 10% of samples for easier tuning
 	}
 
 	MarkerTransformation->Markers->CuesAndLoops.Add(NewCuePoint);
@@ -439,8 +439,8 @@ void FWaveformEditor::SkipToNextMarker()
 	{
 		check(TransportCoordinator != nullptr);
 		check(SoundWave->TotalSamples > 0);
-		const float PlaybackFramePosition = TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples;
-		float NewPlaybackFramePosition = FLT_MAX;
+		const int64 PlaybackFramePosition = static_cast<int64>(TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples);
+		int64 NewPlaybackFramePosition = MAX_int64;
 
 		// Find the nearest marker beyond the current playhead.
 		check(MarkerTransformation->Markers != nullptr);
@@ -455,7 +455,7 @@ void FWaveformEditor::SkipToNextMarker()
 			}
 		}
 
-		if (NewPlaybackFramePosition != FLT_MAX)
+		if (NewPlaybackFramePosition != MAX_int64)
 		{
 			float ActiveDuration = TransformationChainConfig.EndTime - TransformationChainConfig.StartTime;
 			if (ActiveDuration <= 0.0f)

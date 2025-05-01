@@ -681,9 +681,9 @@ UObject* USoundFactory::CreateObject
 		for (FWaveCue& WaveCue : WaveInfo.WaveCues)
 		{
 			FSoundWaveCuePoint NewCuePoint;
-			NewCuePoint.CuePointID = (int32)WaveCue.CuePointID;
-			NewCuePoint.FrameLength = (int32)WaveCue.SampleLength;
-			NewCuePoint.FramePosition = (int32)WaveCue.Position;
+			NewCuePoint.CuePointID = static_cast<int32>(WaveCue.CuePointID);
+			NewCuePoint.FrameLength = static_cast<int64>(WaveCue.SampleLength);
+			NewCuePoint.FramePosition = static_cast<int64>(WaveCue.Position);
 			NewCuePoint.Label = WaveCue.Label;
 			Sound->CuePoints.Add(NewCuePoint);
 			WaveCuePointIDs.Add(NewCuePoint.CuePointID);
@@ -696,16 +696,17 @@ UObject* USoundFactory::CreateObject
 		{
 			FSoundWaveCuePoint NewCuePoint;
 			NewCuePoint.bIsLoopRegion = true;
-			NewCuePoint.CuePointID = (int32)SampleLoop.LoopID;
-			NewCuePoint.FramePosition = (int32)SampleLoop.StartFrame;
-			NewCuePoint.FrameLength = (int32)SampleLoop.EndFrame - (int32)SampleLoop.StartFrame;
+			NewCuePoint.CuePointID = static_cast<int32>(SampleLoop.LoopID);
+			NewCuePoint.FramePosition = static_cast<int64>(SampleLoop.StartFrame);
+			NewCuePoint.FrameLength = static_cast<int64>(SampleLoop.EndFrame) - static_cast<int64>(SampleLoop.StartFrame);
 			if (SampleLoop.EndFrame <= SampleLoop.StartFrame)
 			{
 				Warn->Logf(ELogVerbosity::Error, 
-					TEXT("Found invalid start and end frames when creating Cue Point from Sample Loop Region! LoopID = %d, StartFrame = %d, EndFrame = %d"), 
+					TEXT("EndFrame must be greater than StartFrame when creating Cue Point from Sample Loop Region! LoopID = %d, StartFrame = %d, EndFrame = %d"), 
 					SampleLoop.LoopID, SampleLoop.StartFrame, SampleLoop.EndFrame);
 
 				FoundInvalidSampleLoops = true;
+				NewCuePoint.FrameLength = 0;
 			}
 
 			if (WaveCuePointIDs.Contains(NewCuePoint.CuePointID))

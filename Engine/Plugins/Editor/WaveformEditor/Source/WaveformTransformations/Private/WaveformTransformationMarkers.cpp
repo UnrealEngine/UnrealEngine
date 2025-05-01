@@ -23,9 +23,9 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	check(StartLoopTime >= 0);
 	check(InOutWaveInfo.NumChannels > 0);
 
-	const int32 StartSampleOffset = InOutWaveInfo.StartFrameOffset;
+	const int64 StartSampleOffset = InOutWaveInfo.StartFrameOffset;
 
-	int32 StartSample = FMath::RoundToInt32(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
+	int64 StartSample = FMath::RoundToInt32(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
 	StartSample = FMath::Max(0, StartSample - StartSampleOffset);
 
 	if (StartSample > InputAudio.Num())
@@ -33,12 +33,12 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 		return;
 	}
 	
-	int32 EndSample = InputAudio.Num() - 1;
+	int64 EndSample = InputAudio.Num() - 1;
 
 	if (EndLoopTime > 0.f)
 	{
-		const int32 EndFrame = FMath::RoundToInt32(EndLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
-		EndSample = FMath::Max(StartSample, EndFrame - 1 - StartSampleOffset);
+		const int64 EndFrame = FMath::RoundToInt32(EndLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
+		EndSample = FMath::Max(StartSample + 1, EndFrame - 1 - StartSampleOffset);
 
 		// EndLoopTime can be beyond the length of the file if there is a Trim
 		if (EndSample > InputAudio.Num() - 1)
@@ -51,6 +51,13 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	}
 
 	const int32 FinalSize = EndSample - StartSample + 1;
+
+	if (FinalSize <= 2)
+	{
+		UE_LOG(LogWaveformTransformationMarkers, Warning, TEXT("Previewing loop of sample size 1!"));
+		
+		return;
+	}
 
 	InOutWaveInfo.StartFrameOffset = StartSample - (StartSample % InOutWaveInfo.NumChannels);
 	InOutWaveInfo.NumEditedSamples = FinalSize;
@@ -172,6 +179,14 @@ void UWaveformTransformationMarkers::GetTransformationInfo(FWaveformTransformati
 void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	for (FSoundWaveCuePoint& CuePoint : CuesAndLoops)
+	{
+		if (CuePoint.IsLoopRegion() && CuePoint.FrameLength < MinLoopSize)
+		{
+			CuePoint.FrameLength = MinLoopSize;
+		}
+	}
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveCueArray, CuesAndLoops) && CuesAndLoops.Num() > 0)

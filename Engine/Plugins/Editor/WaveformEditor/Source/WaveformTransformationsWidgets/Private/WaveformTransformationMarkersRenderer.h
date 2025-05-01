@@ -37,7 +37,7 @@ private:
 
 	void SetLoopColors(const TArray<FLinearColor>& InColors);
 
-	bool IsPositionInInteractionRange(const int32 InFramePosition, const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
+	bool IsPositionInInteractionRange(const int64 InFramePosition, const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
 	bool IsPositionInLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint* CueMarker, bool IncludeHandleArea = true) const;
 	bool IsPositionInLoopHandleArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FSoundWaveCuePoint& CueMarker, bool IsLeftHandle) const;
 	bool SetMarkerInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
@@ -62,17 +62,17 @@ private:
 	class FMarkerInInteractionRange
 	{
 	public:
-		void SetMarkerInInteractionRange(FSoundWaveCuePoint* InMarkerPtr, const bool InIsLoopRegionEndMarker = false, int32 GrabXOffset = 0);
+		void SetMarkerInInteractionRange(FSoundWaveCuePoint* InMarkerPtr, const bool InIsLoopRegionEndMarker = false, int64 GrabXOffset = 0);
 		FSoundWaveCuePoint* GetMarker() const { return MarkerPtr; }
 		void SetMarkerPosition(const float InPosition, bool bIsLeft);
-		void SetMinLoopSize(int32 value) { check(value > 0); MinLoopSize = value; }
-		const int32 GetMinLoopSize() { return MinLoopSize; }
+		void SetMinLoopSize(int64 value) { MinLoopSize = FMath::Max(UWaveCueArray::MinLoopSize, value); }
+		const int64 GetMinLoopSize() const { return MinLoopSize; }
 		
 	private:
 		FSoundWaveCuePoint* MarkerPtr = nullptr;
 		bool IsLoopRegionEndMarker = false;
-		int32 GrabOffset = 0;
-		int32 MinLoopSize = 10;
+		int64 GrabOffset = 0;
+		int64 MinLoopSize = UWaveCueArray::MinLoopSize;
 	} MarkerInInteractionRange;
 
 	EMarkerInteractionType EvaluateInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry, const FKey MouseButton);

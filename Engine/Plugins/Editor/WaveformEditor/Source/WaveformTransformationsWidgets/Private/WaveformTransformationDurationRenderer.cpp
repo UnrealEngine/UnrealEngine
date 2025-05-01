@@ -9,9 +9,18 @@ FWaveformTransformationDurationRenderer::FWaveformTransformationDurationRenderer
 
 int32 FWaveformTransformationDurationRenderer::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	const float StartTimeRatio = (float)TransformationWaveInfo.StartFrameOffset / OriginalWaveformNumFrames / TransformationWaveInfo.NumChannels;
-	const uint32 EndSample = TransformationWaveInfo.StartFrameOffset + TransformationWaveInfo.NumAvilableSamples;
-	const float EndTimeRatio = (float)EndSample / OriginalWaveformNumFrames / TransformationWaveInfo.NumChannels;
+	// If there is a null transformation in Transformations list, the TransformationWaveInfo has not been set up
+	if (TransformationWaveInfo.NumChannels <= 0)
+	{
+		return LayerId;
+	}
+
+	float OriginalWaveformNumFramesDen = static_cast<float>(OriginalWaveformNumFrames * TransformationWaveInfo.NumChannels);
+	check(OriginalWaveformNumFramesDen > 0.f);
+
+	const float StartTimeRatio = static_cast<float>(TransformationWaveInfo.StartFrameOffset) / OriginalWaveformNumFramesDen;
+	const int64 EndSample = TransformationWaveInfo.StartFrameOffset + static_cast<int64>(TransformationWaveInfo.TotalNumSamples);
+	const float EndTimeRatio = static_cast<float>(EndSample) / OriginalWaveformNumFramesDen;
 
 	const bool bRenderLeftBox = StartTimeRatio >= 0.f;
 	const bool bRenderRightBox = EndTimeRatio <= 1.f;

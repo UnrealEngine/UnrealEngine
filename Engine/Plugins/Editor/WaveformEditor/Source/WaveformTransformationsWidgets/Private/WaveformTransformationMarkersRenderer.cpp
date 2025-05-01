@@ -41,8 +41,6 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 	LinePoints.SetNumUninitialized(2);
 
 	check(TransformationWaveInfo.NumChannels > 0);
-	check(TransformationWaveInfo.StartFrameOffset % TransformationWaveInfo.NumChannels == 0);
-	const uint32 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
 	const float MarkerHeight = AllottedGeometry.Size.Y * InteractionRatioYDelta;
 	constexpr float MarkerWidth = InteractionPixelXDelta * 0.8;
 	FSlateRoundedBoxBrush RoundedBoxBrush(FLinearColor::Red, 2);
@@ -57,8 +55,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 	}
 	for (const FSoundWaveCuePoint& LoopRegion : LoopPoints)
 	{
-		//Positions that become negative after StartFrameOffset subtraction are not rendered
-		const float LoopRegionPosition = (LoopRegion.FramePosition - StartFrameOffset) * PixelsPerFrame;
+		const float LoopRegionPosition = static_cast<float>(LoopRegion.FramePosition) * PixelsPerFrame;
 		LinePoints[0] = FVector2D(LoopRegionPosition, 0.f);
 		LinePoints[1] = FVector2D(LoopRegionPosition, AllottedGeometry.Size.Y);
 
@@ -77,7 +74,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 
 		const float MarkerCenter = LoopRegionPosition;
 		const float	HandleStart = MarkerCenter - MarkerWidth / 2;
-		const float LoopRegionPixelLength = LoopRegion.FrameLength * PixelsPerFrame;
+		const float LoopRegionPixelLength = static_cast<float>(LoopRegion.FrameLength) * PixelsPerFrame;
 		FSlateBrush Brush;
 		FPaintGeometry HandleGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(MarkerWidth, MarkerHeight), FSlateLayoutTransform(FVector2f(HandleStart, 0)));
 		FPaintGeometry LoopBoxGeometry = AllottedGeometry.ToPaintGeometry(FVector2f(LoopRegionPixelLength, AllottedGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2f(MarkerCenter, 0)));
@@ -118,7 +115,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 		);
 
 		// If the loop region has no width or too small to draw handles, use the marker to move it
-		if (LoopRegion.FrameLength < LoopHandlePixelWidth * 2)
+		if (static_cast<float>(LoopRegion.FrameLength) < LoopHandlePixelWidth * 2.f)
 		{
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
@@ -142,7 +139,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 		);
 
 		// If we have a loop region highlighted by the mouse, draw the handles
-		const bool DrawRegionHandles = (HighlightedCue != INDEX_NONE && HighlightedCue == LoopRegion.CuePointID && LoopRegion.FrameLength > LoopHandlePixelWidth);
+		const bool DrawRegionHandles = (HighlightedCue != INDEX_NONE && HighlightedCue == LoopRegion.CuePointID && static_cast<float>(LoopRegion.FrameLength) > LoopHandlePixelWidth);
 
 		if (DrawRegionHandles)
 		{
@@ -177,8 +174,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 
 	for (const FSoundWaveCuePoint& Marker : CuePoints)
 	{
-		//Positions that become negative after StartFrameOffset subtraction are not rendered
-		const float MarkerPosition = (Marker.FramePosition - StartFrameOffset) * PixelsPerFrame;
+		const float MarkerPosition = static_cast<float>(Marker.FramePosition) * static_cast<float>(PixelsPerFrame);
 		LinePoints[0] = FVector2D(MarkerPosition, 0.f);
 		LinePoints[1] = FVector2D(MarkerPosition, AllottedGeometry.Size.Y);
 
@@ -245,11 +241,13 @@ void FWaveformTransformationMarkerRenderer::ModifyMarkerLoopRegion(ELoopModifica
 
 	check(MarkersArray);
 	check(TransformationWaveInfo.NumChannels > 0);
-	check(TransformationWaveInfo.NumAvilableSamples > 0);
+	check(TransformationWaveInfo.TotalNumSamples > 0);
 	check(SizeIncrements.Num() > 0);
 
-	int32 FramesToShift = (SizeIncrements[SelectedIncrement] / 1000.0f) * TransformationWaveInfo.SampleRate;
-	int32 MaxFrames = TransformationWaveInfo.NumAvilableSamples;
+	int64 FramesToShift = static_cast<int64>((SizeIncrements[SelectedIncrement] / 1000.0f) * TransformationWaveInfo.SampleRate);
+	int64 MaxFrames = static_cast<int64>(TransformationWaveInfo.TotalNumSamples) / static_cast<int64>(TransformationWaveInfo.NumChannels);
+	check(MaxFrames > 0);
+	
 	BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransaction", "Modifying Marker"), nullptr);
 
 	MarkersArray->Modify();
@@ -299,8 +297,11 @@ void FWaveformTransformationMarkerRenderer::ModifyMarkerLoopRegion(ELoopModifica
 		break;
 	}
 
-	LoopRegion->FramePosition = FMath::Clamp(LoopRegion->FramePosition, 0, LoopRegion->FramePosition);
-	LoopRegion->FrameLength = FMath::Clamp(LoopRegion->FrameLength, 0, MaxFrames - LoopRegion->FramePosition);
+	// Prevent the frame position from exceeding the wave length
+	LoopRegion->FramePosition = FMath::Clamp(LoopRegion->FramePosition, 0, MaxFrames - 1);
+	// FrameLength can exceed MaxFrames because the loop will be cut by ProcessAudio
+	// but length must be > 0 or it is no longer a loop
+	LoopRegion->FrameLength = FMath::Max(LoopRegion->FrameLength, 1);
 
 	PreviewSelectedLoop();
 
@@ -422,10 +423,10 @@ void FWaveformTransformationMarkerRenderer::SelectLoopRegionByKeyboard(const FKe
 void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 { 
 	check(TransformationWaveInfo.NumChannels > 0);
-	const float NumFrames = TransformationWaveInfo.NumAvilableSamples / TransformationWaveInfo.NumChannels;
+	const float NumFrames = static_cast<float>(TransformationWaveInfo.TotalNumSamples) / static_cast<float>(TransformationWaveInfo.NumChannels);
 	check(NumFrames > 0);
-	PixelsPerFrame = FMath::Max(AllottedGeometry.GetLocalSize().X / NumFrames, 0.0);
-	ensure(PixelsPerFrame >= 0);
+	PixelsPerFrame = FMath::Max(AllottedGeometry.GetLocalSize().X / NumFrames, UE_SMALL_NUMBER);
+	ensure(PixelsPerFrame > 0);
 	MarkerInInteractionRange.SetMinLoopSize((LoopHandlePixelWidth / PixelsPerFrame) * 3);
 
 	FVector2D MouseAbsolutePosition = UWidgetLayoutLibrary::GetMousePositionOnPlatform();
@@ -433,7 +434,7 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 
 	check(MarkersArray != nullptr);
 
-	TMap<uint32, FSoundWaveCuePoint> CuePointMap;
+	TMap<int32, FSoundWaveCuePoint> CuePointMap;
 	CuePointMap.Reserve(MarkersArray->CuesAndLoops.Num());
 
 	bool IsMarkerInInteractionRangeValid = false;
@@ -455,6 +456,22 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 		{
 			IsMarkerInInteractionRangeValid = true;
 		}
+
+		check(TransformationWaveInfo.NumChannels > 0);
+		int64 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
+		int64 NumAvailableSamples = static_cast<int64>(TransformationWaveInfo.NumSamplesAvailable) / TransformationWaveInfo.NumChannels;
+
+		// If loop region is no longer within the available frames, revert Loop preview handles 
+		if (Marker.CuePointID == MarkersArray->SelectedCue && Marker.IsLoopRegion() &&
+			(Marker.FramePosition + Marker.FrameLength < StartFrameOffset || Marker.FramePosition > StartFrameOffset + NumAvailableSamples))
+		{
+			MarkersHandle->NotifyPreChange();
+			MarkersArray->Modify();
+			MarkersArray->SelectedCue = INDEX_NONE;
+			
+			SetIsPreviewingLoopRegion(0.0, -1.0, false);
+			EndTransaction();
+		}
 	}
 
 	//Invalidate Marker pointer if it has been removed from the array
@@ -465,7 +482,7 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 
 	CuePoints.Empty();
 	LoopPoints.Empty();
-	for (TPair<uint32, FSoundWaveCuePoint>& Pair : CuePointMap)
+	for (TPair<int32, FSoundWaveCuePoint>& Pair : CuePointMap)
 	{
 		if (Pair.Value.IsLoopRegion())
 		{
@@ -650,9 +667,9 @@ void FWaveformTransformationMarkerRenderer::SetLoopColors(const TArray<FLinearCo
 	}
 }
 
-bool FWaveformTransformationMarkerRenderer::IsPositionInInteractionRange(const int32 InFramePosition, const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const
+bool FWaveformTransformationMarkerRenderer::IsPositionInInteractionRange(const int64 InFramePosition, const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const
 {
-	TRange InteractionRange(TRange<float>::Inclusive(InFramePosition * PixelsPerFrame - InteractionPixelXDelta, InFramePosition * PixelsPerFrame + InteractionPixelXDelta));
+	TRange InteractionRange(TRange<float>::Inclusive(static_cast<float>(InFramePosition) * PixelsPerFrame - InteractionPixelXDelta, static_cast<float>(InFramePosition) * PixelsPerFrame + InteractionPixelXDelta));
 	if (InteractionRange.Contains(InLocalCursorPosition.X) &&
 		InLocalCursorPosition.Y < WidgetGeometry.GetLocalSize().Y * InteractionRatioYDelta)
 	{
@@ -668,9 +685,8 @@ bool FWaveformTransformationMarkerRenderer::IsPositionInLoopArea(const FVector2D
 	check(CueMarker != nullptr);
 	ensure(LoopHandlePixelWidth > 0);
 
-	const uint32 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
-	float LoopRegionPosition = (CueMarker->FramePosition - StartFrameOffset) * PixelsPerFrame;
-	float LoopRegionPixelLength = CueMarker->FrameLength * PixelsPerFrame;
+	float LoopRegionPosition = static_cast<float>(CueMarker->FramePosition) * static_cast<float>(PixelsPerFrame);
+	float LoopRegionPixelLength = static_cast<float>(CueMarker->FrameLength) * static_cast<float>(PixelsPerFrame);
 
 	// If we want the handles to be included for the area check, as having the mouse in the handle area has different behaviour to the total loop area
 	if (!IncludeHandleArea)
@@ -695,14 +711,13 @@ bool FWaveformTransformationMarkerRenderer::IsPositionInLoopHandleArea(const FVe
 	check(TransformationWaveInfo.NumChannels > 0);
 	ensure(LoopHandlePixelWidth > 0);
 
-	const uint32 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
 	float LoopRegionPosition = IsLeftHandle ?
-		(CueMarker.FramePosition - StartFrameOffset) * PixelsPerFrame :
-		((CueMarker.FramePosition - StartFrameOffset + CueMarker.FrameLength) * PixelsPerFrame) - LoopHandlePixelWidth;
+		static_cast<float>(CueMarker.FramePosition) * static_cast<float>(PixelsPerFrame) :
+		(static_cast<float>(CueMarker.FramePosition + CueMarker.FrameLength) * static_cast<float>(PixelsPerFrame)) - LoopHandlePixelWidth;
 
 	// Check that only the handle within the loop area is highlighted
-	if (InLocalCursorPosition.X > LoopRegionPosition && InLocalCursorPosition.X < LoopRegionPosition + LoopHandlePixelWidth &&
-		InLocalCursorPosition.Y < WidgetGeometry.GetLocalSize().Y && InLocalCursorPosition.Y > 0)
+	if (static_cast<float>(InLocalCursorPosition.X) > LoopRegionPosition && static_cast<float>(InLocalCursorPosition.X) < LoopRegionPosition + LoopHandlePixelWidth &&
+		static_cast<float>(InLocalCursorPosition.Y) < WidgetGeometry.GetLocalSize().Y && InLocalCursorPosition.Y > 0.0)
 	{
 		return true;
 	}
@@ -751,8 +766,7 @@ bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FV
 	{
 		if (CuePoint.FrameLength > 0 && IsPositionInLoopArea(InLocalCursorPosition, WidgetGeometry, &CuePoint))
 		{
-			const uint32 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
-			const int32 LoopRegionPosition = (InLocalCursorPosition.X / PixelsPerFrame) - CuePoint.FramePosition;
+			const int64 LoopRegionPosition = static_cast<int64>(InLocalCursorPosition.X / PixelsPerFrame - static_cast<double>(CuePoint.FramePosition));
 
 			MarkerInInteractionRange.SetMarkerInInteractionRange(&CuePoint, false, LoopRegionPosition);
 			MarkersArray->SelectedCue = CuePoint.CuePointID;
@@ -771,8 +785,6 @@ bool FWaveformTransformationMarkerRenderer::SelectLoopArea(const FVector2D& InLo
 {
 	check(TransformationWaveInfo.NumChannels > 0);
 	ensure(LoopHandlePixelWidth > 0);
-
-	const uint32 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
 
 	for (FSoundWaveCuePoint& LoopRegion : LoopPoints)
 	{
@@ -815,13 +827,24 @@ void FWaveformTransformationMarkerRenderer::SetActiveLoopRegion(int32 CuePointID
 void FWaveformTransformationMarkerRenderer::PreviewSelectedLoop()
 {
 	check(TransformationWaveInfo.SampleRate > 0);
+	check(TransformationWaveInfo.NumChannels > 0);
+
+	const int64 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
+	const int64 EndFramePosition = StartFrameOffset + TransformationWaveInfo.NumSamplesAvailable / TransformationWaveInfo.NumChannels;
+
 	for (FSoundWaveCuePoint CuePoint : MarkersArray->CuesAndLoops)
 	{
-		if (CuePoint.CuePointID == MarkersArray->SelectedCue)
+		const int64 LoopEndFramePosition = CuePoint.FramePosition + CuePoint.FrameLength;
+		
+		// Only preview a loop if part of it is within the available frames (accounting for TrimFades and other transformations)
+		if (CuePoint.CuePointID == MarkersArray->SelectedCue && CuePoint.IsLoopRegion() &&
+			LoopEndFramePosition >= StartFrameOffset && CuePoint.FramePosition <= EndFramePosition)
 		{
+			check(CuePoint.FrameLength > 0);
+
 			// Set Loop preview handles
 			const float StartLoopPosInSeconds = static_cast<float>(CuePoint.FramePosition) / TransformationWaveInfo.SampleRate;
-			const float EndLoopPosInSeconds = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength) / TransformationWaveInfo.SampleRate;
+			const float EndLoopPosInSeconds = static_cast<float>(LoopEndFramePosition) / TransformationWaveInfo.SampleRate;
 
 			SetIsPreviewingLoopRegion(static_cast<double>(StartLoopPosInSeconds), static_cast<double>(EndLoopPosInSeconds), true);
 		}
@@ -830,6 +853,11 @@ void FWaveformTransformationMarkerRenderer::PreviewSelectedLoop()
 
 void FWaveformTransformationMarkerRenderer::SetIsPreviewingLoopRegion(double InStartTime, double InEndTime, bool bIsPreviewing)
 {
+	// Stop any current loop previewing so StartLoopTime is never greater than EndLoopTime (Other than when EndLoopTime is invalid)
+	IsPreviewingLoopRegionHandle->SetValue(false);
+	StartLoopTimeHandle->SetValue(0.0);
+	EndLoopTimeHandle->SetValue(-1.0);
+
 	IsPreviewingLoopRegionHandle->SetValue(bIsPreviewing);
 	StartLoopTimeHandle->SetValue(InStartTime);
 	EndLoopTimeHandle->SetValue(InEndTime);
@@ -929,8 +957,7 @@ void FWaveformTransformationMarkerRenderer::SetPropertyValueDependingOnInteracti
 			{
 				check(PixelsPerFrame > 0);
 				check(TransformationWaveInfo.NumChannels > 0);
-				const uint32 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
-				MarkerInInteractionRange.SetMarkerPosition(((LocalCursorXClamped + (StartFrameOffset * PixelsPerFrame)) / PixelsPerFrame), false);
+				MarkerInInteractionRange.SetMarkerPosition((LocalCursorXClamped / PixelsPerFrame), false);
 				HighlightedCue = MarkerInInteractionRange.GetMarker()->CuePointID;
 			}
 		}
@@ -941,8 +968,7 @@ void FWaveformTransformationMarkerRenderer::SetPropertyValueDependingOnInteracti
 		{
 			check(PixelsPerFrame > 0);
 			check(TransformationWaveInfo.NumChannels > 0);
-			const uint32 StartFrameOffset = TransformationWaveInfo.StartFrameOffset / TransformationWaveInfo.NumChannels;
-			MarkerInInteractionRange.SetMarkerPosition(((LocalCursorXClamped + (StartFrameOffset * PixelsPerFrame)) / PixelsPerFrame), true);
+			MarkerInInteractionRange.SetMarkerPosition((LocalCursorXClamped / PixelsPerFrame), true);
 			HighlightedCue = MarkerInInteractionRange.GetMarker()->CuePointID;
 		}
 	}
@@ -1048,7 +1074,7 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 		});
 }
 
-void FWaveformTransformationMarkerRenderer::FMarkerInInteractionRange::SetMarkerInInteractionRange(FSoundWaveCuePoint* InMarkerPtr, const bool InIsLoopRegionEndMarker, int32 GrabXOffset)
+void FWaveformTransformationMarkerRenderer::FMarkerInInteractionRange::SetMarkerInInteractionRange(FSoundWaveCuePoint* InMarkerPtr, const bool InIsLoopRegionEndMarker, int64 GrabXOffset)
 {
 	MarkerPtr = InMarkerPtr;
 	IsLoopRegionEndMarker = InIsLoopRegionEndMarker;
@@ -1064,18 +1090,20 @@ void FWaveformTransformationMarkerRenderer::FMarkerInInteractionRange::SetMarker
 		//FMath::Max prevents the user from collapsing the loop
 		if (bIsLeft)
 		{
-			int32 MoveDifference = MarkerPtr->FramePosition - (int32)InPosition;
-			MarkerPtr->FramePosition = (int32)InPosition;
-			MarkerPtr->FrameLength = FMath::Max(MarkerPtr->FrameLength + MoveDifference, MinLoopSize);
+			int64 MoveDifference = MarkerPtr->FramePosition - static_cast<int64>(InPosition);
+			int64 NewFrameLength = FMath::Max(MinLoopSize, MarkerPtr->FrameLength + MoveDifference);
+			
+			MarkerPtr->FramePosition = static_cast<int64>(InPosition);
+			MarkerPtr->FrameLength = NewFrameLength;
 		}
 		else
 		{
-			MarkerPtr->FrameLength = FMath::Max(InPosition, MarkerPtr->FramePosition + MinLoopSize) - MarkerPtr->FramePosition;
+			MarkerPtr->FrameLength = FMath::Max(static_cast<int64>(InPosition), MarkerPtr->FramePosition + MinLoopSize) - MarkerPtr->FramePosition;
 		}
 	}
 	else
 	{
-		MarkerPtr->FramePosition = FMath::Max(0, InPosition - GrabOffset);
+		MarkerPtr->FramePosition = FMath::Max(0, static_cast<int64>(InPosition) - GrabOffset);
 	}
 }
 
