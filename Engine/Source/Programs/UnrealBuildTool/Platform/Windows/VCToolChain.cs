@@ -1050,7 +1050,7 @@ namespace UnrealBuildTool
 			}
 
 			// If enabled, create debug information.
-			if (CompileEnvironment.bCreateDebugInfo && !(Target.WindowsPlatform.Compiler.IsClang() && (CompileEnvironment.bPGOOptimize || CompileEnvironment.bPGOProfile || CompileEnvironment.bAllowLTCG)))
+			if (CompileEnvironment.bCreateDebugInfo)
 			{
 				/*
 				Disabled until we can find a better means to limit the cost of /JMC as it can add considerable runtime overhead
