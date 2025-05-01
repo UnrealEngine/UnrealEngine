@@ -108,10 +108,15 @@ namespace UE::VCamCore
 		const bool bViewport3 = ViewportLocker.ShouldLockViewport(EVCamTargetViewportID::Viewport3);
 		const bool bViewport4 = ViewportLocker.ShouldLockViewport(EVCamTargetViewportID::Viewport4);
 
-		const bool bHasChanged = bViewport1 != ViewportShouldPilotStates[0]
-			|| bViewport2 != ViewportShouldPilotStates[1]
-			|| bViewport3 != ViewportShouldPilotStates[2]
-			|| bViewport4 != ViewportShouldPilotStates[3];
+		const auto HasViewportChanged = [this](int32 Index)
+		{
+			EVCamTargetViewportID ViewportId = static_cast<EVCamTargetViewportID>(Index);
+			const bool bViewport = ViewportLocker.ShouldLockViewport(ViewportId);
+			return bViewport != ViewportShouldPilotStates[Index]
+				// Some engine tools may leave FLevelEditorViewportClient::bLockedCameraView == true but the lock actor null... re-lock the viewport.
+				|| (bViewport && ViewportLocker.GetActorLock(ViewportId).IsExplicitlyNull());
+		};
+		const bool bHasChanged = HasViewportChanged(0) || HasViewportChanged(1) || HasViewportChanged(2) || HasViewportChanged(3);
 		if (bAllowRefresh && bHasChanged)
 		{
 			RequestLockRefresh();
