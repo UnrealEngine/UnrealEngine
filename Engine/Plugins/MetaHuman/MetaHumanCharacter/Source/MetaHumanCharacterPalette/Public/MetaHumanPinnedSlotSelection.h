@@ -22,6 +22,8 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanPinnedSlotSelection
 public:
 	FMetaHumanPinnedSlotSelection() = default;
 
+	static bool IsItemPinned(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath);
+
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	FMetaHumanPipelineSlotSelection Selection;
 	

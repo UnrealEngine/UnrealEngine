@@ -19,6 +19,8 @@
 #include "MetaHumanDefaultEditorPipelineBase.generated.h"
 
 class AActor;
+struct FMetaHumanCharacterPreviewAssets;
+struct FMetaHumanCharacterGeneratedAssets;
 class ITargetPlatform;
 class UMetaHumanCharacterEditorPipelineSpecification;
 class UMetaHumanCharacterInstance;
@@ -406,6 +408,7 @@ private:
 		const FString& BaseOutputFolder,
 		const FMetaHumanMaterialBakingOptions& InMaterialBakingOptions,
 		TArray<FSkeletalMaterial>& InOutSkelMeshMaterials,
+		const TMap<FName, UMaterialInterface*>& RemovedMaterialSlots,
 		TNotNull<UObject*> GeneratedAssetOuter,
 		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const;
 
@@ -448,7 +451,7 @@ private:
 	/**
 	 * Remove LODs if specified by the pipeline
 	 */
-	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets) const;
+	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TMap<FName, UMaterialInterface*>& OutRemovedMaterialSlots) const;
 
 	void ProcessGroomAndClothSlots(
 		TNotNull<const UMetaHumanCollection*> CharacterCollection,
@@ -457,6 +460,15 @@ private:
 		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
-		TNotNull<UObject*> OuterForGeneratedAssets) const;
-	bool ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UObject*> OuterForGeneratedAssets) const;
+		TNotNull<UObject*> OuterForGeneratedAssets,
+		TMap<FMetaHumanPaletteItemKey, struct FCharacterPipelineData>& CharacterPipelineData) const;
+
+	bool ProcessBakedMaterials(
+		const FString& TextureOutputFolder, 
+		FMetaHumanCharacterGeneratedAssets& GeneratedAssets, 
+		TNotNull<UObject*> OuterForGeneratedAssets, 
+		const TMap<FName, UMaterialInterface*>& FaceRemovedMaterialSlots,
+		const TArray<UTexture2D*>& FaceBakedNormalsTextures) const;
+
+	bool CanResizeOutfits() const;
 };
