@@ -14,7 +14,7 @@
 #include "LiveLinkOpenTrackIOUdpSocketReceiver.h"
 
 #include "Roles/LiveLinkCameraRole.h"
-#include "LiveLinkLensRole.h"
+#include "LiveLinkOpenTrackIORole.h"
 
 #include "HAL/Platform.h"
 #include "Misc/CoreDelegates.h"
@@ -417,7 +417,7 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 		if (bSubjectNameChanged || bStaticDataChanged)
 		{
 			Cache->StaticData.InitializeWith(StaticData);
-			Client->PushSubjectStaticData_AnyThread({ SourceGuid, Cache->SubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(StaticData));
+			Client->PushSubjectStaticData_AnyThread({ SourceGuid, Cache->SubjectName }, ULiveLinkOpenTrackIORole::StaticClass(), MoveTemp(StaticData));
 		}
 	}
 

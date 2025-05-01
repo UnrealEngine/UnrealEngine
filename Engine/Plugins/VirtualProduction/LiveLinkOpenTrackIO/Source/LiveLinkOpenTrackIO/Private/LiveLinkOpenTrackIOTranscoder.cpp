@@ -2,9 +2,10 @@
 // 
 #include "LiveLinkOpenTrackIOTranscoder.h"
 
-#include "LiveLinkLensTypes.h"
+#include "LiveLinkOpenTrackIOLiveLinkTypes.h"
 #include "LiveLinkOpenTrackIOConnectionSettings.h"
 #include "LiveLinkOpenTrackIOConversions.h"
+
 #include "Misc/App.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "Roles/LiveLinkCameraTypes.h"
@@ -66,8 +67,8 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 {
 	/** Lens class inherits from the camera data so we use that as our base for the static struct. */
 
-	FLiveLinkStaticDataStruct StaticDataStruct(FLiveLinkLensStaticData::StaticStruct());
-	FLiveLinkLensStaticData& NewStaticData = *StaticDataStruct.Cast<FLiveLinkLensStaticData>();
+	FLiveLinkStaticDataStruct StaticDataStruct(FLiveLinkOpenTrackIOStaticData::StaticStruct());
+	FLiveLinkOpenTrackIOStaticData& NewStaticData = *StaticDataStruct.Cast<FLiveLinkOpenTrackIOStaticData>();
 
 	if (Data.Lens.PinholeFocalLength.IsSet())
 	{
@@ -176,8 +177,8 @@ FLiveLinkFrameDataStruct FLiveLinkOpenTrackIOCache::MakeFrameData(const FLiveLin
 	const FLiveLinkOpenTrackIOStaticCamera* Camera = StaticCamera.IsSet() ? &StaticCamera.GetValue() : nullptr;
 	const FLiveLinkOpenTrackIOStaticLens* Lens = StaticLens.IsSet() ? &StaticLens.GetValue() : nullptr;
 		
-	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FLiveLinkLensFrameData::StaticStruct());
-	FLiveLinkLensFrameData& CameraAndLensData = *FrameDataStruct.Cast<FLiveLinkLensFrameData>();
+	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FLiveLinkOpenTrackIOFrameData::StaticStruct());
+	FLiveLinkOpenTrackIOFrameData& CameraAndLensData = *FrameDataStruct.Cast<FLiveLinkOpenTrackIOFrameData>();
 
 	ToUnrealLens(CameraAndLensData, &Data.Lens, Camera);
 

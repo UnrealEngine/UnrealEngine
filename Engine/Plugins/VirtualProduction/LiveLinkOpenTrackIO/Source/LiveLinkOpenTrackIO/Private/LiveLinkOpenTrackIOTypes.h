@@ -12,8 +12,6 @@
 
 #include "LiveLinkOpenTrackIOTypes.generated.h"
 
-
-
 namespace UE::OpenTrackIO
 {
 	/** Brown-Conrady D-U, the default for nameless distortion model per opentrackio.org */
@@ -398,19 +396,19 @@ struct FLiveLinkOpenTrackIOStaticDuration
  * Static data from a parsed OpenTrackIO datagram. Per the spec this will be sent periodically from the source.
  */
 USTRUCT(BlueprintType)
-struct FLiveLinkOpenTrackIOStaticData
+struct FLiveLinkOpenTrackIOStatics
 {
 	GENERATED_BODY()
 
 	/** Returns true if the struct is equivalent to the default struct values. */
 	bool IsDefault() const
 	{
-		static FLiveLinkOpenTrackIOStaticData DefaultValue;
+		static FLiveLinkOpenTrackIOStatics DefaultValue;
 		return DefaultValue == *this;
 	}
 	
-	bool operator==(const FLiveLinkOpenTrackIOStaticData&) const = default;
-	bool operator!=(const FLiveLinkOpenTrackIOStaticData&) const = default;
+	bool operator==(const FLiveLinkOpenTrackIOStatics&) const = default;
+	bool operator!=(const FLiveLinkOpenTrackIOStatics&) const = default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
 	FLiveLinkOpenTrackIOStaticDuration Duration;
@@ -1285,7 +1283,7 @@ struct FLiveLinkOpenTrackIOData
 	bool operator!=(const FLiveLinkOpenTrackIOData&) const = default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	FLiveLinkOpenTrackIOStaticData Static;
+	FLiveLinkOpenTrackIOStatics Static;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
 	FLiveLinkOpenTrackIOTracker Tracker;
