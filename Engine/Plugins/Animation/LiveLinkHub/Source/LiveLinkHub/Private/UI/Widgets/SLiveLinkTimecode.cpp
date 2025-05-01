@@ -115,6 +115,7 @@ void SLiveLinkTimecode::Construct(const FArguments& InArgs)
 			{
 				return FApp::GetTimecode();
 			}))
+			.bDisplaySubframes(false)
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()

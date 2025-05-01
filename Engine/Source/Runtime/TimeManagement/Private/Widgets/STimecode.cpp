@@ -39,6 +39,7 @@ void STimecode::Construct(const FArguments& InArgs)
 	bDisplayLabel = InArgs._DisplayLabel;
 	LabelFont = InArgs._LabelFont;
 	LabelColor = InArgs._LabelColor;
+	bDisplaySubframes = InArgs._bDisplaySubframes;
 
 	TextLayoutCache = MakeUnique<FSlateTextBlockLayout>(this, FTextBlockStyle::GetDefault(), ETextShapingMethod::Auto, ETextFlowDirection::LeftToRight, FCreateSlateTextLayout(), FPlainTextLayoutMarshaller::Create(), nullptr);
 }
@@ -49,6 +50,10 @@ int32 STimecode::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 
 	FTimecode TimecodeToPaint = Timecode.Get();
 	FString TimecodeToPaintString = TimecodeToPaint.ToString();
+	if (!bDisplaySubframes && TimecodeToPaint.Subframe != 0)
+	{
+		TimecodeToPaintString.LeftChopInline(3);
+	}
 	const FSlateFontInfo& TimecodeFontInfo = TimecodeFont.Get();
 
 	int32 NewLayerId = LayerId+1;
@@ -117,7 +122,12 @@ int32 STimecode::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 
 FVector2D STimecode::ComputeDesiredSize(float LayoutScale) const
 {
+	const FTimecode TimecodeToPaint = Timecode.Get();
 	FString TimecodeString = Timecode.Get().ToString();
+	if (!bDisplaySubframes && TimecodeToPaint.Subframe != 0)
+	{
+		TimecodeString.LeftChopInline(3);
+	}
 
 	if (bDisplayLabel.Get())
 	{

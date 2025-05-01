@@ -32,13 +32,14 @@ public:
 		SLATE_ATTRIBUTE(FSlateFontInfo, TimecodeFont)
 		/** The color for the timecode text */
 		SLATE_ATTRIBUTE(FSlateColor, TimecodeColor)
-
 		/** Should display the label (hours, mins, secs, frames) */
 		SLATE_ATTRIBUTE(bool, DisplayLabel)
 		/** The font for this label text */
 		SLATE_ATTRIBUTE(FSlateFontInfo, LabelFont)
 		/** The color for this label text */
 		SLATE_ATTRIBUTE(FSlateColor, LabelColor)
+		/** Whether to display subframes. */
+		SLATE_ARGUMENT(bool, bDisplaySubframes)
 	SLATE_END_ARGS()
 
 	TIMEMANAGEMENT_API STimecode();
@@ -64,6 +65,9 @@ private:
 	TAttribute<bool> bDisplayLabel;
 	TAttribute<FSlateFontInfo> LabelFont;
 	TAttribute<FSlateColor> LabelColor;
+
+	/** Whether to display subframes. */
+	bool bDisplaySubframes = true;
 
 	/** Test layout cache used to correctly compute the text size for the timecode text. */
 	TUniquePtr<FSlateTextBlockLayout> TextLayoutCache;
