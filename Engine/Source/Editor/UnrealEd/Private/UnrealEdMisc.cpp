@@ -97,6 +97,8 @@
 #include "Cooker/CookConfigAccessTracker.h"
 #include "Cooker/PackageBuildDependencyTracker.h"
 #include "EditorAxisDisplayInfo.h"
+#include "ThumbnailRendering/SceneThumbnailInfo.h"
+
 
 #define USE_UNIT_TESTS 0
 
@@ -235,6 +237,14 @@ FUnrealEdMisc::FUnrealEdMisc() :
 	{
 		EditorAxisDisplayInfo = MakeUnique<FEditorAxisDisplayInfo>();
 		IModularFeatures::Get().RegisterModularFeature(IAxisDisplayInfo::GetModularFeatureName(), EditorAxisDisplayInfo.Get());
+
+		const bool bUsingLUFCoordinateSysem = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
+
+		if (bUsingLUFCoordinateSysem)
+		{
+			// Adjust the default SceneThumbnailInfo to look down the forward axis
+			USceneThumbnailInfo::StaticClass()->GetDefaultObject<USceneThumbnailInfo>()->OrbitYaw += 90.f;
+		}
 	}
 }
 
