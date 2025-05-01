@@ -13,14 +13,14 @@ class FPrimitiveSceneInfo;
 class FLateUpdateManager
 {
 public:
-	HEADMOUNTEDDISPLAY_API FLateUpdateManager();
+	HEADMOUNTEDDISPLAY_API FLateUpdateManager() {}
 	virtual ~FLateUpdateManager() {}
 
 	/** Setup state for applying the render thread late update */
 	HEADMOUNTEDDISPLAY_API void Setup(const FTransform& ParentToWorld, USceneComponent* Component, bool bSkipLateUpdate);
 
 	/** Returns true if the LateUpdateSetup data is stale. */
-	bool GetSkipLateUpdate_RenderThread() const { return UpdateStates[LateUpdateRenderReadIndex].bSkip; }
+	bool GetSkipLateUpdate_RenderThread() const { return PipelinedUpdateStatesRendering.bSkip; }
 
 	/** Apply the late update delta to the cached components */
 	HEADMOUNTEDDISPLAY_API void Apply_RenderThread(FSceneInterface* Scene, const FTransform& OldRelativeTransform, const FTransform& NewRelativeTransform);
@@ -37,7 +37,6 @@ private:
 		FLateUpdateState()
 			: ParentToWorld(FTransform::Identity)
 			, bSkip(false)
-			, TrackingNumber(-1)
 		{}
 
 		/** Parent world transform used to reconstruct new world transforms for late update scene proxies */
@@ -46,12 +45,9 @@ private:
 		TMap<FPrimitiveSceneInfo*, int32> Primitives;
 		/** Late Update Info Stale, if this is found true do not late update */
 		bool bSkip;
-		/** Frame tracking number - used to flag if the game and render threads get badly out of sync */
-		int64 TrackingNumber;
 	};
 
-	FLateUpdateState UpdateStates[2];
-	int32 LateUpdateGameWriteIndex;
-	int32 LateUpdateRenderReadIndex;
+	FLateUpdateState PipelinedUpdateStatesGame;
+	FLateUpdateState PipelinedUpdateStatesRendering;
 };
 
