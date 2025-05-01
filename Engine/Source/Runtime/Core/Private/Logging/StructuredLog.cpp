@@ -1153,12 +1153,16 @@ struct FStaticLogTemplateManager
 
 	~FStaticLogTemplateManager()
 	{
+		// Skip this at-exit shutdown code, because in some circumstances the GetLocalizedLogFormatTable used by
+		// FLogTemplate::Destroy can already be torn down. This class will be removed in an upcoming refactor.
+#if 0
 		for (FLogTemplate* Template = Head.exchange(nullptr); Template;)
 		{
 			FLogTemplate* NextTemplate = Template->GetNext();
 			FLogTemplate::Destroy(Template);
 			Template = NextTemplate;
 		}
+#endif
 	}
 };
 
