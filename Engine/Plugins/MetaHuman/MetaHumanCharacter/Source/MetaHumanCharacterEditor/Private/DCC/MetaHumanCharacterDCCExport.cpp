@@ -116,9 +116,10 @@ namespace UE::MetaHuman
 
 		for (int32 Pixel = 0; Pixel < BaseImageData.Num(); ++Pixel)
 		{
-			DeltaImageData[Pixel].R = uint8(FMath::RoundToInt((float(DeltaImageData[Pixel].R) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].R)));
-			DeltaImageData[Pixel].G = uint8(FMath::RoundToInt((float(DeltaImageData[Pixel].G) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].G)));
-			DeltaImageData[Pixel].B = uint8(FMath::RoundToInt((float(DeltaImageData[Pixel].B) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].B)));
+			// we need to clamp to ensure there are no artifacts in the output images
+			DeltaImageData[Pixel].R = uint8(FMath::Clamp(FMath::RoundToInt((float(DeltaImageData[Pixel].R) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].R)), 0, 255));
+			DeltaImageData[Pixel].G = uint8(FMath::Clamp(FMath::RoundToInt((float(DeltaImageData[Pixel].G) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].G)), 0, 255));
+			DeltaImageData[Pixel].B = uint8(FMath::Clamp(FMath::RoundToInt((float(DeltaImageData[Pixel].B) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].B)), 0, 255));
 		}
 	}
 
