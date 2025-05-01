@@ -221,61 +221,64 @@ FUIFrameworkWidgetOwner UUIFrameworkPlayerComponent::GetWidgetOwner() const
 	return Owner;
 }
 
+void UUIFrameworkPlayerComponent::HandleAddPending()
+{
+	ensureMsgf(AddPending.Num() != 0, TEXT("we shouldn't call HandleAddPending when nothing needs to be added"));
+	// Create and add all the pending widgets
+	TGuardValue<bool> TmpGuard = { bAddingWidget, true };
+	for (int32 ReplicationId : AddPending)
+	{
+		if (FUIFrameworkWidgetTreeEntry* Entry = WidgetTree.LocalGetEntryByReplicationId(ReplicationId))
+		{
+			if (ensure(Entry->IsParentValid() && Entry->IsChildValid()))
+			{
+				if (Entry->ParentId.IsRoot())
+				{
+					LocalAddChild(Entry->ChildId);
+				}
+				else
+				{
+					Entry->Parent->LocalAddChild(Entry->ChildId);
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogUIFramework, Verbose, TEXT("A widget would have been added but couldn't be found anymore."));
+		}
+	}
+
+	ensureMsgf(NetReplicationPending.Num() == 0, TEXT("we shouldn't be in HandleAddPending if we're waiting on net replication for some of the objects"));
+	ensureMsgf(ClassesToLoad.Num() == 0, TEXT("we shouldn't be in HandleAddPending if our classes haven't been loaded yet"));
+	AddPending.Empty();
+
+	OnPendingReplicationProcessed.Broadcast();
+
+	PrimaryComponentTick.SetTickFunctionEnable(false);
+
+	if (WidgetToFocus.IsValid())
+	{
+		if (UUIFrameworkWidget* Widget = GetWidgetTree().FindWidgetById(WidgetToFocus))
+		{
+			if (UWidget* UMGWidget = Widget->LocalGetUMGWidget())
+			{
+				if (!PendingWidgetConstructedTickerHandle.IsValid())
+				{
+					PendingWidgetConstructedTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UUIFrameworkPlayerComponent::TrySetFocus, WidgetToFocus));
+					WidgetToFocus = FUIFrameworkWidgetId();
+				}
+			}
+		}
+	}
+
+}
+
 void UUIFrameworkPlayerComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	APlayerController* LocalOwner = GetPlayerController();
 	check(!LocalOwner || !LocalOwner->HasAuthority());
 
-	if (ClassesToLoad.Num() == 0 && NetReplicationPending.Num() == 0)
-	{
-		// Create and add all the pending widgets
-		TGuardValue<bool> TmpGuard = {bAddingWidget, true};
-		for (int32 ReplicationId : AddPending)
-		{
-			if (FUIFrameworkWidgetTreeEntry* Entry = WidgetTree.LocalGetEntryByReplicationId(ReplicationId))
-			{
-				if (ensure(Entry->IsParentValid() && Entry->IsChildValid()))
-				{
-					if (Entry->ParentId.IsRoot())
-					{
-						LocalAddChild(Entry->ChildId);
-					}
-					else
-					{
-						Entry->Parent->LocalAddChild(Entry->ChildId);
-					}
-				}
-			}
-			else
-			{
-				UE_LOG(LogUIFramework, Verbose, TEXT("A widget would was added but couldn't be found anymore."));
-			}
-		}
-
-		NetReplicationPending.Empty();
-		AddPending.Empty();
-		ClassesToLoad.Empty();
-
-		OnPendingReplicationProcessed.Broadcast();
-
-		PrimaryComponentTick.SetTickFunctionEnable(false);
-
-		if (WidgetToFocus.IsValid())
-		{
-			if (UUIFrameworkWidget* Widget = GetWidgetTree().FindWidgetById(WidgetToFocus))
-			{
-				if (UWidget* UMGWidget = Widget->LocalGetUMGWidget())
-				{
-					if (!PendingWidgetConstructedTickerHandle.IsValid())
-					{
-						PendingWidgetConstructedTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UUIFrameworkPlayerComponent::TrySetFocus, WidgetToFocus));
-						WidgetToFocus = FUIFrameworkWidgetId();
-					}
-				}
-			}
-		}
-	}
-	else
+	if (ClassesToLoad.Num() != 0 || NetReplicationPending.Num() != 0)
 	{
 		FMemMark Mark(FMemStack::Get());
 		TArray<int32, TMemStackAllocator<>> TempNetReplicationPending;
@@ -294,6 +297,12 @@ void UUIFrameworkPlayerComponent::TickComponent(float DeltaTime, enum ELevelTick
 			}
 		}
 	}
+
+	if (AddPending.Num() > 0 && ClassesToLoad.Num() == 0 && NetReplicationPending.Num() == 0)
+	{
+		HandleAddPending();
+	}
+
 }
 
 void UUIFrameworkPlayerComponent::LocalWidgetWasAddedToTree(const FUIFrameworkWidgetTreeEntry& Entry)

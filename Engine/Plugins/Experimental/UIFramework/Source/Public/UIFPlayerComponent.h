@@ -192,6 +192,7 @@ private:
 	UE_API void OnRep_WidgetToFocus();
 	UE_API bool TrySetFocus(float DeltaTime, FUIFrameworkWidgetId CurrentWidgetToFocus);
 
+	void HandleAddPending();
 private:
 	UPROPERTY(Replicated)
 	FUIFrameworkGameLayerSlotList RootList;
