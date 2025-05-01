@@ -208,6 +208,7 @@ private:
 	TSharedPtr<SDataflowConstructionViewport> DataflowConstructionViewport;
 	TSharedPtr<SDataflowSimulationViewport> DataflowSimulationViewport;
 	TSharedPtr<SDataflowGraphEditor> GraphEditor;
+	TSharedPtr<SDockTab> GraphEditorTab;
 	TSharedPtr<IStructureDetailsView> NodeDetailsEditor;
 	TSharedPtr<SDataflowMembersWidget> MembersWidget;
 	TSharedPtr<UE::Dataflow::FDataflowNodeDetailExtensionHandler> NodeDetailsExtensionHandler;
