@@ -4437,105 +4437,95 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 		}
 	}
 
+	// Make necessary resources resident
+
+	TRefCountPtr<FD3D12Buffer>& AccelerationStructureBuffer = Scene.AccelerationStructureBuffers[GPUIndex];
+	checkf(AccelerationStructureBuffer.IsValid(),
+		TEXT("Acceleration structure buffer must be set for this scene using RHIBindAccelerationStructureMemory() before build command is issued."));
+
+	CommandContext.UpdateResidency(AccelerationStructureBuffer->GetResource());
+	CommandContext.UpdateResidency(InstanceBuffer->GetResource());
+	CommandContext.UpdateResidency(ScratchBuffer->GetResource());
+
 	{
-		// - Set up acceleration structure pointers and make them resident.
+		// at the same time also gather resources that need to be resident when using TLAS
 
-		CommandContext.UpdateResidency(InstanceBuffer->GetResource());
+		TArray<const FD3D12Resource*>& ResourcesToMakeResidentForThisGPU = Scene.ResourcesToMakeResident[GPUIndex];
 
+		ResourcesToMakeResidentForThisGPU.Reset(0);
+
+		Experimental::TSherwoodSet<FD3D12ResidencyHandle*> UniqueResidencyHandles;
+
+		auto AddResidencyHandleForResource = [&UniqueResidencyHandles, &ResourcesToMakeResidentForThisGPU] (FD3D12Resource* Resource)
 		{
-			TArray<const FD3D12Resource*>& ResourcesToMakeResidentForThisGPU = Scene.ResourcesToMakeResident[GPUIndex];
+#if ENABLE_RESIDENCY_MANAGEMENT
 
-			ResourcesToMakeResidentForThisGPU.Reset(0);
+			bool bShouldTrackResidency = false;
 
-			Experimental::TSherwoodSet<FD3D12ResidencyHandle*> UniqueResidencyHandles;
-
-			auto AddResidencyHandleForResource = [&UniqueResidencyHandles, &ResourcesToMakeResidentForThisGPU] (FD3D12Resource* Resource)
+			if (Resource->NeedsDeferredResidencyUpdate())
 			{
-			#if ENABLE_RESIDENCY_MANAGEMENT
-
-				bool bShouldTrackResidency = false;
-
-				if (Resource->NeedsDeferredResidencyUpdate())
+				// Resources whose residency handles might change dynamically must always be tracked
+				bShouldTrackResidency = true;
+			}
+			else
+			{
+				// Resources that share *all* residency handles with what's already tracked don't need to be added to be tracked separately
+				for (FD3D12ResidencyHandle* ResidencyHandle : Resource->GetResidencyHandles())
 				{
-					// Resources whose residency handles might change dynamically must always be tracked
-					bShouldTrackResidency = true;
-				}
-				else
-				{
-					// Resources that share *all* residency handles with what's already tracked don't need to be added to be tracked separately
-					for (FD3D12ResidencyHandle* ResidencyHandle : Resource->GetResidencyHandles())
+					if (D3DX12Residency::IsInitialized(ResidencyHandle))
 					{
-						if (D3DX12Residency::IsInitialized(ResidencyHandle))
+						bool bIsAlreadyInSet = false;
+						UniqueResidencyHandles.Add(ResidencyHandle, &bIsAlreadyInSet);
+						if (!bIsAlreadyInSet)
 						{
-							bool bIsAlreadyInSet = false;
-							UniqueResidencyHandles.Add(ResidencyHandle, &bIsAlreadyInSet);
-							if (!bIsAlreadyInSet)
-							{
-								bShouldTrackResidency = true;
-							}
+							bShouldTrackResidency = true;
 						}
 					}
 				}
+			}
 
-				if (bShouldTrackResidency)
+			if (bShouldTrackResidency)
+			{
+				ResourcesToMakeResidentForThisGPU.Add(Resource);
+			}
+
+#endif // ENABLE_RESIDENCY_MANAGEMENT
+		};
+
+		const int32 NumReferencedGeometries = Scene.ReferencedGeometries.Num();
+		for (int32 Index = 0; Index < NumReferencedGeometries; ++Index)
+		{
+			FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(Scene.ReferencedGeometries[Index].GetReference());
+
+			checkf(!Geometry->IsDirty(CommandContext.GetGPUIndex()),
+				TEXT("Acceleration structures for all geometries must be built before building the top level acceleration structure for the scene."));
+
+			CommandContext.UpdateResidency(Geometry->AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetResource());
+
+			AddResidencyHandleForResource(Geometry->AccelerationStructureBuffers[GPUIndex]->GetResource());
+
+			if (GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+			{
+				checkf(Geometry->BuffersValid(CommandContext.GetGPUIndex()),
+					TEXT("Index & vertex buffers for all geometries must be valid (streamed in) when adding geometry to the top level acceleration structure for the scene"));
+
+				if (Geometry->Initializer.IndexBuffer)
 				{
-					ResourcesToMakeResidentForThisGPU.Add(Resource);
+					FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Geometry->Initializer.IndexBuffer.GetReference());
+					AddResidencyHandleForResource(IndexBuffer->GetResource());
 				}
 
-			#endif // ENABLE_RESIDENCY_MANAGEMENT
-			};
-
-			const int32 NumReferencedGeometries = Scene.ReferencedGeometries.Num();
-			for (int32 Index = 0; Index < NumReferencedGeometries; ++Index)
-			{
-				FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(Scene.ReferencedGeometries[Index].GetReference());
-
-				checkf(!Geometry->IsDirty(CommandContext.GetGPUIndex()),
-					TEXT("Acceleration structures for all geometries must be built before building the top level acceleration structure for the scene."));
-
-				AddResidencyHandleForResource(Geometry->AccelerationStructureBuffers[GPUIndex]->GetResource());
-
-				if (GRHIGlobals.RayTracing.SupportsShaders || GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
+				for (const FRayTracingGeometrySegment& Segment : Geometry->Initializer.Segments)
 				{
-					checkf(Geometry->BuffersValid(CommandContext.GetGPUIndex()),
-						TEXT("Index & vertex buffers for all geometries must be valid (streamed in) when adding geometry to the top level acceleration structure for the scene"));
-
-					if (Geometry->Initializer.IndexBuffer)
+					if (Segment.VertexBuffer)
 					{
-						FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Geometry->Initializer.IndexBuffer.GetReference());
-						AddResidencyHandleForResource(IndexBuffer->GetResource());
-					}
-
-					for (const FRayTracingGeometrySegment& Segment : Geometry->Initializer.Segments)
-					{
-						if (Segment.VertexBuffer)
-						{
-							FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Segment.VertexBuffer.GetReference());
-							AddResidencyHandleForResource(VertexBuffer->GetResource());
-						}
+						FD3D12Buffer* VertexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Segment.VertexBuffer.GetReference());
+						AddResidencyHandleForResource(VertexBuffer->GetResource());
 					}
 				}
 			}
 		}
 	}
-	
-	// Build the actual acceleration structure
-
-	const int32 NumReferencedGeometries = Scene.ReferencedGeometries.Num();
-	for (int32 Index = 0; Index < NumReferencedGeometries; ++Index)
-	{
-		FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(Scene.ReferencedGeometries[Index].GetReference());
-		CommandContext.UpdateResidency(Geometry->AccelerationStructureBuffers[GPUIndex]->ResourceLocation.GetResource());
-	}
-
-	TRefCountPtr<FD3D12Buffer>& AccelerationStructureBuffer = Scene.AccelerationStructureBuffers[GPUIndex];
-	checkf(AccelerationStructureBuffer.IsValid(), 
-		TEXT("Acceleration structure buffer must be set for this scene using RHIBindAccelerationStructureMemory() before build command is issued."));
-
-	CommandContext.UpdateResidency(AccelerationStructureBuffer->GetResource());
-	CommandContext.UpdateResidency(ScratchBuffer->GetResource());
-
-	// Enqueue transition to UAV/SRV
 
 	if (ShouldRunRayTracingGPUValidation())
 	{
@@ -4552,13 +4542,7 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 			InstanceBuffer, InstanceBufferOffset, InstanceBufferStride);
 	}
 
-	// UAV barrier is used here to ensure that all bottom level acceleration structures are built
-	CommandContext.AddUAVBarrier();
-	CommandContext.FlushResourceBarriers();
-
-	TArray<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC, TInlineAllocator<32>> BuildDescs;
-	BuildDescs.Reserve(1);
-
+	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC BuildDesc;
 	{
 		const D3D12_GPU_VIRTUAL_ADDRESS BufferAddress = AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress() + Scene.BufferOffset;
 		D3D12_GPU_VIRTUAL_ADDRESS ScratchAddress = ScratchBuffer->ResourceLocation.GetGPUVirtualAddress() + ScratchBufferOffset;
@@ -4571,7 +4555,6 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 			TEXT("TLAS scratch buffer (plus offset) must be aligned to %lld bytes."),
 			GRHIRayTracingScratchBufferAlignment);
 
-		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& BuildDesc = BuildDescs.AddDefaulted_GetRef();
 		BuildDesc.Inputs = {};
 		BuildDesc.Inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
 		BuildDesc.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
@@ -4601,7 +4584,12 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 		}
 	}
 
-	CommandContext.BuildAccelerationStructuresInternal(BuildDescs);
+	// UAV barrier is used here to ensure that all bottom level acceleration structures are built
+	CommandContext.AddUAVBarrier();
+	CommandContext.FlushResourceBarriers();
+
+	// Build the actual acceleration structure
+	CommandContext.BuildAccelerationStructuresInternal(MakeConstArrayView(&BuildDesc, 1));
 
 	// UAV barrier is used here to ensure that the acceleration structure build is complete before any rays are traced
 	// #dxr_todo: these barriers should ideally be inserted by the high level code to allow more overlapped execution

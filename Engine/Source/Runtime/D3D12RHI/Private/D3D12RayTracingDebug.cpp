@@ -354,7 +354,7 @@ void D3D12RayTracingSceneDebugUpdate(const FD3D12RayTracingScene& Scene, FD3D12B
 {
 	if (GRayTracingSerializeSceneNextFrame)
 	{
-		// #dxr_todo: this could serialize all scenes until the frame counter is increased (if necessary in the future)
+		// #dxr_todo: Move this to RHICmdList.SerializeAccelerationStructure(...)
 
 		DebugSerializeScene(Scene, InstanceBuffer, InstanceBufferOffset, CommandContext);
 		GRayTracingSerializeSceneNextFrame = false;
