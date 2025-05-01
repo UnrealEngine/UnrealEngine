@@ -53,6 +53,7 @@ namespace UE::PixelStreaming2
 
 		// File handle used to save the encoded output to
 		IFileHandle* FileHandle = nullptr;
+		bool		 bDidLastEncodedFramePushFail = false;
 
 	private:
 		bool	 LateInitEncoder();
