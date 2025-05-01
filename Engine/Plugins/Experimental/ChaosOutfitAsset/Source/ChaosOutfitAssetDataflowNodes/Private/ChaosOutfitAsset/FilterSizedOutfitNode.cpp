@@ -34,8 +34,11 @@ void FChaosOutfitAssetFilterSizedOutfitNode::Evaluate(UE::Dataflow::FContext& Co
 				FString InSizeName = GetValue(Context, &SizeName);
 				if (!InSizeName.IsEmpty() && !InOutfit->HasBodySize(InSizeName))
 				{
-					// Only show a warning when the size name is non empty
-					Context.Warning(FString::Printf(TEXT("The given body size [%s] doesn't exist in the input Outfit."), *InSizeName), this, Out);
+					if (InSizeName != FName(NAME_None).ToString())
+					{
+						// Only show a warning when the size name is non empty/ not from a NAME_None FName
+						Context.Warning(FString::Printf(TEXT("The given body size [%s] doesn't exist in the input Outfit."), *InSizeName), this, Out);
+					}
 					InSizeName.Reset();
 				}
 

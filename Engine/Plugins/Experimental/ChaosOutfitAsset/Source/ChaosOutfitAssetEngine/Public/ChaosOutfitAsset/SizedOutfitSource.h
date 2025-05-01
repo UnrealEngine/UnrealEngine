@@ -43,8 +43,8 @@ struct FChaosSizedOutfitSource final
 	/**
 	 * The number of interpolation points used in the resizing algorithm. These points are distributed evenly across the entire body.
 	 * Increasing this number increases the quality of the resizing operation, but at additional cost, including the initial operation of 
-	 *  generating your resizable outfit, and the size of your Outfit on disk.
-	 * If you find you cannot generate acceptable resizing results by increasing this number, we recommend generating a new Size.
+	 *  generating your resizable Outfit, and the size of your Outfit on disk.
+	 * If you find you cannot generate acceptable resizing results by increasing this number, we recommend adding a new Size.
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "OutfitBodySize", Meta = (ClampMin = 0, ClampMax = 5000))
 	int32 NumResizingInterpolationPoints = UE::Chaos::OutfitAsset::DefaultNumRBFInterpolationPoints;

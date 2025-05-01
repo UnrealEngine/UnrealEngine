@@ -107,7 +107,7 @@ public:
 		return Pieces;
 	}
 
-	TArray<FChaosOutfitPiece>& GetPieces()
+	TArrayView<FChaosOutfitPiece> GetPieces()
 	{
 		return Pieces;
 	}

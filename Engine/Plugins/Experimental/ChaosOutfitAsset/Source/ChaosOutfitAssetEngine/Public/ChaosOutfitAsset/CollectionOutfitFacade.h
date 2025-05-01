@@ -12,7 +12,6 @@ template<typename T> class TManagedArray;
 class UChaosClothAssetBase;
 class USkeletalMesh;
 struct FManagedArrayCollection;
-struct FMeshResizingRBFInterpolationData;
 
 namespace UE::Chaos::OutfitAsset
 {

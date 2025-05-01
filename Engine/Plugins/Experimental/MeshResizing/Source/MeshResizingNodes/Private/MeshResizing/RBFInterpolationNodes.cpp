@@ -77,10 +77,8 @@ FApplyRBFResizingNode::FApplyRBFResizingNode(const UE::Dataflow::FNodeParameters
 	FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&MeshToResize);
-#if WITH_EDITORONLY_DATA
 	RegisterInputConnection(&TargetSkeletalMesh);
 	RegisterInputConnection(&TargetSkeletalMeshLODIndex);
-#endif
 	RegisterInputConnection(&TargetMesh);
 	RegisterInputConnection(&InterpolationData);
 
@@ -90,25 +88,59 @@ FApplyRBFResizingNode::FApplyRBFResizingNode(const UE::Dataflow::FNodeParameters
 
 void FApplyRBFResizingNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (TObjectPtr<const UDataflowMesh> InMeshToResize = GetValue(Context, &MeshToResize))
+	if (Out->IsA<TObjectPtr<const UDataflowMesh>>(&ResizedMesh))
 	{
-#if WITH_EDITORONLY_DATA
-		if (bUseSkeletalMeshTarget)
+		if (TObjectPtr<const UDataflowMesh> InMeshToResize = GetValue(Context, &MeshToResize))
 		{
-			if (TObjectPtr<const USkeletalMesh> InTargetSKM = GetValue(Context, &TargetSkeletalMesh))
+#if WITH_EDITORONLY_DATA
+			if (bUseSkeletalMeshTarget)
 			{
-				const int32 InLODIndex = GetValue(Context, &TargetSkeletalMeshLODIndex);
-				if (const FMeshDescription* const MeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
+				if (TObjectPtr<const USkeletalMesh> InTargetSKM = GetValue(Context, &TargetSkeletalMesh))
+				{
+					const int32 InLODIndex = GetValue(Context, &TargetSkeletalMeshLODIndex);
+					if (const FMeshDescription* const MeshDescription = InTargetSKM->GetMeshDescription(InLODIndex))
+					{
+						const FMeshResizingRBFInterpolationData& InInterpolationData = GetValue(Context, &InterpolationData);
+						if (InMeshToResize->GetDynamicMesh() && InInterpolationData.SampleIndices.Num())
+						{
+							TObjectPtr<UDataflowMesh> OutResizedMesh = NewObject<UDataflowMesh>();
+							FDynamicMesh3 ResizeMesh;
+							ResizeMesh.Copy(InMeshToResize->GetDynamicMeshRef());
+
+							// Do the interpolation 
+							UE::MeshResizing::FRBFInterpolation::DeformPoints(*MeshDescription, InInterpolationData, bInterpolateNormals, ResizeMesh);
+							OutResizedMesh->SetDynamicMesh(MoveTemp(ResizeMesh));
+							OutResizedMesh->SetMaterials(InMeshToResize->GetMaterials());
+							SetValue<TObjectPtr<const UDataflowMesh>>(Context, OutResizedMesh, &ResizedMesh);
+							return;
+						}
+					}
+				}
+			}
+			else
+#endif
+			{
+				if (TObjectPtr<const UDataflowMesh> InTargetMesh = GetValue(Context, &TargetMesh))
 				{
 					const FMeshResizingRBFInterpolationData& InInterpolationData = GetValue(Context, &InterpolationData);
-					if (InMeshToResize->GetDynamicMesh() && InInterpolationData.SampleIndices.Num())
+
+					if (InMeshToResize->GetDynamicMesh() && InTargetMesh->GetDynamicMesh() && InInterpolationData.SampleIndices.Num())
 					{
 						TObjectPtr<UDataflowMesh> OutResizedMesh = NewObject<UDataflowMesh>();
 						FDynamicMesh3 ResizeMesh;
 						ResizeMesh.Copy(InMeshToResize->GetDynamicMeshRef());
 
-						// Do the interpolation 
-						UE::MeshResizing::FRBFInterpolation::DeformPoints(*MeshDescription, InInterpolationData, bInterpolateNormals, ResizeMesh);
+						const FDynamicMesh3& TargetMeshRef = InTargetMesh->GetDynamicMeshRef();
+
+						// Get target mesh samples
+						TArray<FVector3f> TargetSamplePoints;
+						TargetSamplePoints.Reserve(InInterpolationData.SampleIndices.Num());
+						for (const uint32 SampleIndex : InInterpolationData.SampleIndices)
+						{
+							TargetSamplePoints.Emplace(FVector3f(TargetMeshRef.GetVertex(SampleIndex)));
+						}
+						// Do the interpolation
+						UE::MeshResizing::FRBFInterpolation::DeformPoints(TargetSamplePoints, InInterpolationData, bInterpolateNormals, ResizeMesh);
 						OutResizedMesh->SetDynamicMesh(MoveTemp(ResizeMesh));
 						OutResizedMesh->SetMaterials(InMeshToResize->GetMaterials());
 						SetValue<TObjectPtr<const UDataflowMesh>>(Context, OutResizedMesh, &ResizedMesh);
@@ -117,38 +149,7 @@ void FApplyRBFResizingNode::Evaluate(UE::Dataflow::FContext& Context, const FDat
 				}
 			}
 		}
-		else
-#endif
-		{
-			if (TObjectPtr<const UDataflowMesh> InTargetMesh = GetValue(Context, &TargetMesh))
-			{
-				const FMeshResizingRBFInterpolationData& InInterpolationData = GetValue(Context, &InterpolationData);
 
-				if (InMeshToResize->GetDynamicMesh() && InTargetMesh->GetDynamicMesh() && InInterpolationData.SampleIndices.Num())
-				{
-					TObjectPtr<UDataflowMesh> OutResizedMesh = NewObject<UDataflowMesh>();
-					FDynamicMesh3 ResizeMesh;
-					ResizeMesh.Copy(InMeshToResize->GetDynamicMeshRef());
-
-					const FDynamicMesh3& TargetMeshRef = InTargetMesh->GetDynamicMeshRef();
-
-					// Get target mesh samples
-					TArray<FVector3f> TargetSamplePoints;
-					TargetSamplePoints.Reserve(InInterpolationData.SampleIndices.Num());
-					for (const uint32 SampleIndex : InInterpolationData.SampleIndices)
-					{
-						TargetSamplePoints.Emplace(FVector3f(TargetMeshRef.GetVertex(SampleIndex)));
-					}
-					// Do the interpolation
-					UE::MeshResizing::FRBFInterpolation::DeformPoints(TargetSamplePoints, InInterpolationData, bInterpolateNormals, ResizeMesh);
-					OutResizedMesh->SetDynamicMesh(MoveTemp(ResizeMesh));
-					OutResizedMesh->SetMaterials(InMeshToResize->GetMaterials());
-					SetValue<TObjectPtr<const UDataflowMesh>>(Context, OutResizedMesh, &ResizedMesh);
-					return;
-				}
-			}
-		}
+		SafeForwardInput(Context, &MeshToResize, &ResizedMesh);
 	}
-
-	SafeForwardInput(Context, &MeshToResize, &ResizedMesh);
 }

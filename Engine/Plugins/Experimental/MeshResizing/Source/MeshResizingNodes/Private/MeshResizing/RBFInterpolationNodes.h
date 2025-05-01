@@ -80,17 +80,16 @@ private:
 	/** Use a skeletal mesh for the target mesh (instead of a dynamic mesh)*/
 	UPROPERTY(EditAnywhere, Category = "RBF Resize")
 	bool bUseSkeletalMeshTarget = false;
-
-	/** The target mesh that corresponds with the SourceMesh used to generate the InterpolationData. Must have matching vertices with SourceMesh */
-	UPROPERTY(meta = (DataflowInput, EditCondition = "UseSkeletalMeshTarget"))
-	TObjectPtr<const USkeletalMesh> TargetSkeletalMesh;
-
-	UPROPERTY(EditAnywhere, Category = "RBF Resize", meta = (DataflowInput, EditCondition = "UseSkeletalMeshTarget", ClampMin = 0))
-	int32 TargetSkeletalMeshLODIndex = 0;
-
 #else
 	static constexpr bool bUseSkeletalMeshTarget = false;
 #endif
+
+	/** The target mesh that corresponds with the SourceMesh used to generate the InterpolationData. Must have matching vertices with SourceMesh */
+	UPROPERTY(meta = (DataflowInput, EditCondition = "bUseSkeletalMeshTarget"))
+	TObjectPtr<const USkeletalMesh> TargetSkeletalMesh;
+
+	UPROPERTY(EditAnywhere, Category = "RBF Resize", meta = (DataflowInput, EditCondition = "bUseSkeletalMeshTarget", ClampMin = 0))
+	int32 TargetSkeletalMeshLODIndex = 0;
 
 	/** The target mesh that corresponds with the SourceMesh used to generate the InterpolationData. Must have matching vertices with SourceMesh */
 	UPROPERTY(meta = (DataflowInput, EditCondition = "!bUseSkeletalMeshTarget"))
