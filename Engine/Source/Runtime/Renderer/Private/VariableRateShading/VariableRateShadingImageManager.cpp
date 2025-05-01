@@ -41,12 +41,6 @@ void CVarEnableVRSCallback(IConsoleVariable* Var)
 {
 	const int32 Value = Var->GetInt();
 
-	// Maintain deprecated globals
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GRHIGlobals.VariableRateShading.Enabled = (Value != 0) ? GRHISupportsPipelineVariableRateShading : false;
-	GRHIGlobals.VariableRateShading.AttachmentEnabled = (Value != 0) ? GRHISupportsAttachmentVariableRateShading : false;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	// If pipeline VRS is enabled, we need to update static meshes using per-material rates to reflect a change
 	if (GRHISupportsPipelineVariableRateShading)
 	{

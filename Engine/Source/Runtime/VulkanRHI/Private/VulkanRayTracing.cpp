@@ -706,11 +706,6 @@ FVulkanRayTracingScene::FVulkanRayTracingScene(FRayTracingSceneInitializer InIni
 
 FVulkanRayTracingScene::~FVulkanRayTracingScene()
 {
-	for (auto& Item : ShaderTables)
-	{
-		delete Item.Value;
-	}
-
 	if (AccelerationStructureBuffer)
 	{
 		DEC_MEMORY_STAT_BY(STAT_VulkanRayTracingUsedVideoMemory, AccelerationStructureBuffer->GetSize());
@@ -1089,38 +1084,6 @@ void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context, FR
 	VulkanRHI::vkCmdPipelineBarrier(CommandBuffer.GetHandle(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
 }
 
-FRHIShaderBindingTable* FVulkanRayTracingScene::FindOrCreateShaderBindingTable(const FRHIRayTracingPipelineState* InPipeline)
-{
-	UE::TScopeLock Lock(Mutex);
-
-	const FVulkanRayTracingPipelineState* Pipeline = ResourceCast(InPipeline);
-
-	// Find existing table
-	{
-		TRefCountPtr<FVulkanRayTracingShaderTable>* FoundShaderTable = ShaderTables.Find(Pipeline);
-		if (FoundShaderTable)
-		{
-			return FoundShaderTable->GetReference();
-		}
-	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingShaderBindingTableInitializer SBTInitializer;
-	SBTInitializer.NumGeometrySegments = Initializer.NumTotalSegments;
-	SBTInitializer.NumShaderSlotsPerGeometrySegment = Initializer.ShaderSlotsPerGeometrySegment;
-	SBTInitializer.NumCallableShaderSlots = Initializer.NumCallableShaderSlots;
-	SBTInitializer.NumMissShaderSlots = Initializer.NumMissShaderSlots;
-	SBTInitializer.HitGroupIndexingMode = Pipeline->bAllowHitGroupIndexing ? ERayTracingHitGroupIndexingMode::Allow : ERayTracingHitGroupIndexingMode::Disallow;
-	SBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	// Create new table (use FRHICommandListExecutor::GetImmediateCommandList() directly for now this is deprecated code)
-	FVulkanRayTracingShaderTable* CreatedShaderTable = new FVulkanRayTracingShaderTable(FRHICommandListExecutor::GetImmediateCommandList(), Device, MoveTemp(SBTInitializer));
-	ShaderTables.Add(Pipeline, CreatedShaderTable);
-
-	return CreatedShaderTable;
-}
-
 FRayTracingAccelerationStructureSize FVulkanDynamicRHI::RHICalcRayTracingSceneSize(const FRayTracingSceneInitializer& Initializer)
 {
 	FVkRtTLASBuildData BuildData;
@@ -1175,23 +1138,6 @@ FRayTracingPipelineStateRHIRef FVulkanDynamicRHI::RHICreateRayTracingPipelineSta
 FShaderBindingTableRHIRef FVulkanDynamicRHI::RHICreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FRayTracingShaderBindingTableInitializer& Initializer)
 {
 	return new FVulkanRayTracingShaderTable(RHICmdList, GetDevice(), Initializer);
-}
-
-void FVulkanCommandListContext::RHIClearRayTracingBindings(FRHIRayTracingScene* InScene)
-{
-	FVulkanRayTracingScene* Scene = ResourceCast(InScene);
-	check(Scene);
-
-	for (auto& Table : Scene->ShaderTables)
-	{
-		Table.Value->ReleaseLocalBuffers();
-	}
-}
-
-void FVulkanCommandListContext::RHICommitRayTracingBindings(FRHIRayTracingScene* InScene)
-{
-	FVulkanRayTracingScene* Scene = ResourceCast(InScene);
-	Scene->CommitShaderTables(*this);
 }
 
 void FVulkanCommandListContext::RHIClearShaderBindingTable(FRHIShaderBindingTable* InSBT)
@@ -1718,11 +1664,6 @@ FVulkanRayTracingPipelineState::FVulkanRayTracingPipelineState(FVulkanDevice* co
 		HitGroup.ShaderHandles = FetchShaderHandles(Pipeline, InitializerHitGroupShaders.Num());
 		Callable.ShaderHandles = FetchShaderHandles(Pipeline, InitializerCallableShaders.Num());
 	}
-
-	// If no custom hit groups were provided, then disable SBT indexing and force default shader on all primitives
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bAllowHitGroupIndexing = Initializer.GetHitGroupTable().Num() ? Initializer.bAllowHitGroupIndexing : false;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	INC_DWORD_STAT(STAT_VulkanRayTracingCreatedPipelines);
 }

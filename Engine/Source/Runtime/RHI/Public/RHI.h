@@ -279,8 +279,6 @@ struct FRasterizerStateInitializerRHI
 	float SlopeScaleDepthBias = 0.0f;
 	ERasterizerDepthClipMode DepthClipMode = ERasterizerDepthClipMode::DepthClip;
 	bool bAllowMSAA = false;
-	UE_DEPRECATED(5.4, "bEnableLineAA is unsupported")
-	bool bEnableLineAA = false;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRasterizerStateInitializerRHI() = default;
@@ -297,25 +295,6 @@ struct FRasterizerStateInitializerRHI
 	}
 
 	FRasterizerStateInitializerRHI(ERasterizerFillMode InFillMode, ERasterizerCullMode InCullMode, float InDepthBias, float InSlopeScaleDepthBias, ERasterizerDepthClipMode InDepthClipMode, bool bInAllowMSAA)
-		: FillMode(InFillMode)
-		, CullMode(InCullMode)
-		, DepthBias(InDepthBias)
-		, SlopeScaleDepthBias(InSlopeScaleDepthBias)
-		, DepthClipMode(InDepthClipMode)
-		, bAllowMSAA(bInAllowMSAA)
-	{
-	}
-
-	UE_DEPRECATED(5.4, "bEnableLineAA is unsupported")
-	FRasterizerStateInitializerRHI(ERasterizerFillMode InFillMode, ERasterizerCullMode InCullMode, bool bInAllowMSAA, bool bInEnableLineAA)
-		: FillMode(InFillMode)
-		, CullMode(InCullMode)
-		, bAllowMSAA(bInAllowMSAA)
-	{
-	}
-
-	UE_DEPRECATED(5.4, "bEnableLineAA is unsupported")
-	FRasterizerStateInitializerRHI(ERasterizerFillMode InFillMode, ERasterizerCullMode InCullMode, float InDepthBias, float InSlopeScaleDepthBias, ERasterizerDepthClipMode InDepthClipMode, bool bInAllowMSAA, bool bInEnableLineAA)
 		: FillMode(InFillMode)
 		, CullMode(InCullMode)
 		, DepthBias(InDepthBias)

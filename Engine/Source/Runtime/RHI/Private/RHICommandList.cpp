@@ -2326,12 +2326,6 @@ void FRHICommandListExecutor::CleanupGraphEvents()
 	RHIThreadPipe.CleanupGraphEvents();
 }
 
-UE_DEPRECATED(5.5, "GenerateMips on RHI command lists is deprecated and no longer functions. Use the FGenerateMips helper class from the RenderCore module to generate mips on textures.")
-void FRHICommandList::GenerateMips(FRHITexture*)
-{
-	UE_LOG(LogRHI, Fatal, TEXT("GenerateMips on RHI command lists is deprecated and no longer functions. Use the FGenerateMips helper class from the RenderCore module to generate mips on textures."));
-}
-
 void FRHICommandListBase::InvalidBufferFatalError(const FRHIBufferCreateDesc& CreateDesc)
 {
 	UE_LOG(LogRHI, Fatal, TEXT("Attempt to create zero-sized buffer '%s', owner '%s', usage 0x%x, stride %u."),

@@ -96,22 +96,8 @@ public:
 		uint32 HitGroupIndexInPipeline,
 		ERayTracingLocalShaderBindingType BindingType) const;
 
-	UE_DEPRECATED(5.5, "Provide RayTracingGeometry and SBTSegmentIndex instead of InstanceIndex")
-	RENDERER_API void SetRayTracingShaderBindingsForHitGroup(
-		FRayTracingLocalShaderBindingWriter* BindingWriter,
-		const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer,
-		FRHIUniformBuffer* SceneUniformBuffer,
-		FRHIUniformBuffer* NaniteUniformBuffer,
-		uint32 InstanceIndex,
-		uint32 SegmentIndex,
-		uint32 HitGroupIndexInPipeline,
-		uint32 ShaderSlot) const;
-
 	/** Sets ray hit group shaders on the mesh command and allocates room for the shader bindings. */
 	RENDERER_API void SetShader(const TShaderRef<FShader>& Shader);
-
-	UE_DEPRECATED(5.4, "Use SetShader")
-	RENDERER_API void SetShaders(const FMeshProcessorShaders& Shaders);
 
 	RENDERER_API bool IsUsingNaniteRayTracing() const;
 
@@ -145,32 +131,15 @@ public:
 		, RayTracingGeometry(InRayTracingGeometry)
 		, SBTRecordIndex(InSBTRecordIndex)
 		, BindingType(InBindingType)
-		, InstanceIndex(INDEX_NONE)
 		, bHidden(bInHidden)
 	{
 		check(RayTracingGeometry != nullptr);
 	}
 
-	UE_DEPRECATED(5.5, "Provide RayTracingGeometry and SBTSegmentIndex instead of InstanceIndex")
-	FRayTracingShaderBindingData(const FRayTracingMeshCommand* InRayTracingMeshCommand, uint32 InInstanceIndex, bool bInHidden = false)
-		: RayTracingMeshCommand(InRayTracingMeshCommand)
-		, RayTracingGeometry(nullptr)
-		, SBTRecordIndex(INDEX_NONE)
-		, BindingType(ERayTracingLocalShaderBindingType::Transient)
-		, InstanceIndex(InInstanceIndex)
-		, bHidden(bInHidden)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		check(InstanceIndex != INDEX_NONE);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-	
 	const FRayTracingMeshCommand* RayTracingMeshCommand;
 	const FRHIRayTracingGeometry* RayTracingGeometry;
 	uint32 SBTRecordIndex;
 	ERayTracingLocalShaderBindingType BindingType;
-	UE_DEPRECATED(5.5, "Provide RayTracingGeometry and SBTSegmentIndex instead of InstanceIndex")
-	uint32 InstanceIndex;
 	bool bHidden;
 	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -189,12 +158,6 @@ struct TUseBitwiseSwap<FRayTracingShaderBindingData>
 };
 
 typedef TArray<FRayTracingShaderBindingData> FRayTracingShaderBindingDataOneFrameArray;
-
-UE_DEPRECATED(5.5, "Use FRayTracingShaderBindingData instead of FVisibleRayTracingMeshCommand");
-using FVisibleRayTracingMeshCommand = FRayTracingShaderBindingData;
-
-UE_DEPRECATED(5.5, "Use FRayTracingShaderBindingDataOneFrameArray instead of FRayTracingMeshCommandOneFrameArray");
-using FRayTracingMeshCommandOneFrameArray = FRayTracingShaderBindingDataOneFrameArray;
 
 class FRayTracingMeshCommandContext
 {
@@ -248,27 +211,7 @@ public:
 		ShaderBindings(InShaderBindings),
 		RayTracingGeometry(InRayTracingGeometry),
 		GeometrySegmentIndex(InGeometrySegmentIndex),
-		SBTAllocation(InSBTAllocation),
-		RayTracingInstanceIndex(INDEX_NONE),
-		RayTracingDecalInstanceIndex(INDEX_NONE)
-	{}
-
-	UE_DEPRECATED(5.5, "Provide RayTracingGeometry and GlobalGeometrySegmentIndex and DecalGlobalGeometrySegmentIndex instead")
-	FDynamicRayTracingMeshCommandContext
-	(
-		FDynamicRayTracingMeshCommandStorage& InDynamicCommandStorage,
-		FRayTracingShaderBindingDataOneFrameArray& InShaderBindings,
-		uint32 InGeometrySegmentIndex,
-		uint32 InRayTracingInstanceIndex,
-		uint32 InRayTracingDecalInstanceIndex = INDEX_NONE
-	) :
-		DynamicCommandStorage(InDynamicCommandStorage),
-		ShaderBindings(InShaderBindings),
-		RayTracingGeometry(nullptr),
-		GeometrySegmentIndex(InGeometrySegmentIndex),
-		SBTAllocation(nullptr),
-		RayTracingInstanceIndex(InRayTracingInstanceIndex),
-		RayTracingDecalInstanceIndex(InRayTracingDecalInstanceIndex)
+		SBTAllocation(InSBTAllocation)
 	{}
 
 	virtual FRayTracingMeshCommand& AddCommand(const FRayTracingMeshCommand& Initializer) override final
@@ -289,11 +232,6 @@ private:
 	uint32 GeometrySegmentIndex;
 
 	FRayTracingSBTAllocation* SBTAllocation;
-
-	UE_DEPRECATED(5.5, "Provide RayTracingGeometry and SBTSegmentRange instead of RayTracingInstanceIndex")
-	uint32 RayTracingInstanceIndex;
-	UE_DEPRECATED(5.5, "Provide RayTracingGeometry and DecalGlobalGeometrySegmentIndex instead of RayTracingDecalInstanceIndex")
-	uint32 RayTracingDecalInstanceIndex;
 };
 
 class FRayTracingShaderCommand

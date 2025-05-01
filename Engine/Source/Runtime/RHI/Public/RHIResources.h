@@ -97,9 +97,6 @@ public:
 		return uint32(CurrentValue);
 	}
 
-	UE_DEPRECATED(5.5, "Don't call Bypass() on an FRHIResource. Use the Bypass() function on an FRHICommandList instance, or the FRHICommmandListExecutor.")
-	RHI_API static bool Bypass();
-
 	bool IsValid() const
 	{
 		return AtomicFlags.IsValid(std::memory_order_relaxed);
@@ -382,56 +379,25 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		check(InDebugName);
 	}
 
-	// for CreateTexture calls
-	FRHIResourceCreateInfo(const TCHAR* InDebugName, FResourceBulkDataInterface* InBulkData)
-		: FRHIResourceCreateInfo(InDebugName)
-	{
-		BulkData = InBulkData;
-	}
-
 	// for CreateBuffer calls
 	FRHIResourceCreateInfo(const TCHAR* InDebugName, FResourceArrayUploadInterface* InResourceArray)
 		: FRHIResourceCreateInfo(InDebugName)
 	{
 		ResourceArray = InResourceArray;
 	}
-
-	FRHIResourceCreateInfo(const TCHAR* InDebugName, const FClearValueBinding& InClearValueBinding)
-		: FRHIResourceCreateInfo(InDebugName)
-	{
-		ClearValueBinding = InClearValueBinding;
-	}
-
-	FRHIResourceCreateInfo(uint32 InExtData)
-		: FRHIResourceCreateInfo(TEXT(""))
-	{
-		ExtData = InExtData;
-	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FName GetTraceClassName() const									{ const static FLazyName FRHIBufferName(TEXT("FRHIBuffer")); return (ClassName == NAME_None) ? FRHIBufferName : ClassName; }
 
-	// for CreateTexture calls
-	UE_DEPRECATED(5.5, "Please use FRHITextureCreateDesc for creating Textures with Bulk Data")
-	FResourceBulkDataInterface* BulkData = nullptr;
-
 	// for CreateBuffer calls
 	UE_DEPRECATED(5.6, "Please use FRHIBufferCreateDesc for creating buffers with Resource Arrays")
 	FResourceArrayUploadInterface* ResourceArray = nullptr;
-
-	// for binding clear colors to render targets.
-	UE_DEPRECATED(5.5, "Please use FRHITextureCreateDesc for creating Textures with a Clear Value Binding")
-	FClearValueBinding ClearValueBinding = FClearValueBinding(FLinearColor::Transparent);
 
 	// set of GPUs on which to create the resource
 	FRHIGPUMask GPUMask = FRHIGPUMask::All();
 
 	// whether to create an RHI object with no underlying resource
 	bool bWithoutNativeResource = false;
-
-	// optional data that would have come from an offline cooker or whatever - general purpose
-	UE_DEPRECATED(5.5, "Please use FRHITextureCreateDesc for creating Textures with Ext Data")
-	uint32 ExtData = 0;
 
 	const TCHAR* DebugName;
 
@@ -3330,15 +3296,6 @@ class FRHIRayTracingGeometry;
 */
 struct FRayTracingGeometryInstance
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingGeometryInstance() = default;
-	FRayTracingGeometryInstance(const FRayTracingGeometryInstance&) = default;
-	FRayTracingGeometryInstance& operator=(const FRayTracingGeometryInstance&) = default;
-	FRayTracingGeometryInstance(FRayTracingGeometryInstance&&) = default;
-	FRayTracingGeometryInstance& operator=(FRayTracingGeometryInstance&&) = default;
-	~FRayTracingGeometryInstance() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	FRHIRayTracingGeometry* GeometryRHI = nullptr;
 
 	int32 InstanceContributionToHitGroupIndex = INDEX_NONE;
@@ -3351,10 +3308,6 @@ struct FRayTracingGeometryInstance
 	// If BaseInstanceSceneDataOffset != -1, instances are assumed to be continuous.
 	int32 BaseInstanceSceneDataOffset = -1;
 	TArrayView<const uint32> InstanceSceneDataOffsets;
-
-	// Optional buffer that stores GPU transforms. Used instead of CPU-side transform data.
-	UE_DEPRECATED(5.5, "GPUTransformsSRV has been deprecated. GPU Scene should be used instead.")
-	FShaderResourceViewRHIRef GPUTransformsSRV = nullptr;
 
 	// Conservative number of instances. Some of the actual instances may be made inactive if GPU transforms are used.
 	// Must be less or equal to number of entries in Transforms view if CPU transform data is used.
@@ -3375,9 +3328,6 @@ struct FRayTracingGeometryInstance
 	// Mask that will be tested against one provided to TraceRay() in shader code.
 	// If binary AND of instance mask with ray mask is zero, then the instance is considered not intersected / invisible.
 	uint8 Mask = 0xFF;
-
-	UE_DEPRECATED(5.5, "Specify layer when adding instances to FRayTracingScene instead.")
-	uint8 LayerIndex = 0;
 
 	// Flags to control triangle back face culling, whether to allow any-hit shaders, etc.
 	ERayTracingInstanceFlags Flags = ERayTracingInstanceFlags::None;
@@ -3656,39 +3606,11 @@ struct FRayTracingShaderBindingTableInitializer
 
 struct FRayTracingSceneInitializer
 {
-	// Unique list of geometries referenced by all instances in this scene.
-	// Any referenced geometry is kept alive while the scene is alive.
-	UE_DEPRECATED(5.5, "ReferencedGeometries should be provided in FRayTracingSceneBuildParams.")
-	TArray<TRefCountPtr<FRHIRayTracingGeometry>> ReferencedGeometries;
-
-	UE_DEPRECATED(5.5, "No longer necessary.")
-	TArray<FRHIRayTracingGeometry*> PerInstanceGeometries;
-
-	// Exclusive prefix sum of `Instance.NumTransforms` for all instances in this scene. Used to emulate SV_InstanceID in hit shaders.
-	UE_DEPRECATED(5.5, "Providing BaseInstancePrefixSum is no longer necessary.")
-	TArray<uint32> BaseInstancePrefixSum;
-	// Exclusive prefix sum of instance geometry segments is used to calculate SBT record address from instance and segment indices.
-	UE_DEPRECATED(5.5, "Providing SegmentPrefixSum is no longer necessary.")
-	TArray<uint32> SegmentPrefixSum;
-
-	// Total flattened number of ray tracing geometry instances (a single FRayTracingGeometryInstance may represent many) per layer.
-	UE_DEPRECATED(5.5, "FRHIRayTracingScene layers are deprecated. Use MaxNumInstances and create one FRHIRayTracingScene per layer instead.")
-	TArray<uint32> NumNativeInstancesPerLayer;
-
 	// Maximum number of instances in this scene. Actual number of instances is specified in FRayTracingSceneBuildParams.
 	uint32 MaxNumInstances = 0;
 
 	UE_DEPRECATED(5.6, "Use FRayTracingShaderBindingTableInitializer instead.")
 	uint32 NumTotalSegments = 0;
-
-	UE_DEPRECATED(5.5, "Use FRayTracingShaderBindingTableInitializer instead.")
-	uint32 ShaderSlotsPerGeometrySegment = 1;
-
-	UE_DEPRECATED(5.5, "Use FRayTracingShaderBindingTableInitializer instead.")
-	uint32 NumCallableShaderSlots = 0;
-
-	UE_DEPRECATED(5.5, "Use FRayTracingShaderBindingTableInitializer instead.")
-	uint32 NumMissShaderSlots = 1;
 
 	// Defines whether data in this scene should persist between frames.
 	// Currently only single-frame lifetime is supported.
@@ -3705,8 +3627,6 @@ struct FRayTracingSceneInitializer
 	FRayTracingSceneInitializer& operator=(FRayTracingSceneInitializer&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
-
-using FRayTracingSceneInitializer2 UE_DEPRECATED(5.5, "Use FRayTracingSceneInitializer instead") = FRayTracingSceneInitializer;
 
 struct FRayTracingAccelerationStructureSize
 {
@@ -3774,22 +3694,6 @@ class FRHIRayTracingScene
 {
 public:
 	virtual const FRayTracingSceneInitializer& GetInitializer() const = 0;
-
-	UE_DEPRECATED(5.5, "Use GetOrCreateInlineBufferSRV on the FRHIShaderBindingTable instead of the Scene")
-	virtual FRHIShaderResourceView* GetOrCreateMetadataBufferSRV(FRHICommandListImmediate& RHICmdList)
-	{
-		return nullptr;
-	}
-
-	UE_DEPRECATED(5.5, "FRHIRayTracingScene layers are deprecated. Create one FRHIRayTracingScene per layer instead.")
-	virtual uint32 GetLayerBufferOffset(uint32 LayerIndex) const
-	{
-		checkf(LayerIndex == 0, TEXT("FRHIRayTracingScene layers are deprecated. Create one FRHIRayTracingScene per layer instead."));
-		return 0;
-	}
-
-	UE_DEPRECATED(5.5, "Create standalone FRHIShaderBindingTable instead.")
-	virtual FRHIShaderBindingTable* FindOrCreateShaderBindingTable(const FRHIRayTracingPipelineState* Pipeline) = 0;
 };
 
 class FRHIShaderBindingTable
@@ -4255,15 +4159,7 @@ public:
 	// @return	true if native Present should be also be performed; false otherwise. If it returns
 	// true, then InOutSyncInterval could be modified to switch between VSync/NoVSync for the normal 
 	// Present.  Must match value previously returned by NeedsNativePresent for this frame.
-	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
-	{
-	 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	 	return Present(InOutSyncInterval); 
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	 };
-
-	UE_DEPRECATED(5.5, "Please replace with Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval).")
-	virtual bool Present(int32& InOutSyncInterval) { check(false); return true; };
+	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) { check(false); return true; };
 
 	// Called from RHI thread after native Present has been called
 	virtual void PostPresent() {};
@@ -4929,9 +4825,6 @@ public:
 	uint32 MaxAttributeSizeInBytes = 8; // sizeof FRayTracingIntersectionAttributes declared in RayTracingCommon.ush
 	uint32 MaxPayloadSizeInBytes = 24; // sizeof FDefaultPayload declared in RayTracingCommon.ush
 
-	UE_DEPRECATED(5.5, "Set bAllowHitGroupIndexing in FRayTracingShaderBindingTableInitializer.")
-	bool bAllowHitGroupIndexing = true;
-
 	// NOTE: GetTypeHash(const FRayTracingPipelineStateInitializer& Initializer) should also be updated when changing this function
 	bool operator==(const FRayTracingPipelineStateSignature& rhs) const
 	{
@@ -4940,10 +4833,7 @@ public:
 			&& RayGenHash == rhs.RayGenHash
 			&& MissHash == rhs.MissHash
 			&& HitGroupHash == rhs.HitGroupHash
-			&& CallableHash == rhs.CallableHash
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			&& bAllowHitGroupIndexing == rhs.bAllowHitGroupIndexing;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			&& CallableHash == rhs.CallableHash;
 	}
 
 	friend uint32 GetTypeHash(const FRayTracingPipelineStateSignature& Initializer)
@@ -4953,25 +4843,13 @@ public:
 			GetTypeHash(Initializer.GetRayGenHash()) ^
 			GetTypeHash(Initializer.GetRayMissHash()) ^
 			GetTypeHash(Initializer.GetHitGroupHash()) ^
-			GetTypeHash(Initializer.GetCallableHash()) ^
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			GetTypeHash(Initializer.bAllowHitGroupIndexing);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			GetTypeHash(Initializer.GetCallableHash());
 	}
 
 	uint64 GetHitGroupHash() const { return HitGroupHash; }
 	uint64 GetRayGenHash()   const { return RayGenHash; }
 	uint64 GetRayMissHash()  const { return MissHash; }
 	uint64 GetCallableHash() const { return CallableHash; }
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingPipelineStateSignature() = default;
-	FRayTracingPipelineStateSignature(const FRayTracingPipelineStateSignature&) = default;
-	FRayTracingPipelineStateSignature& operator=(const FRayTracingPipelineStateSignature&) = default;
-	FRayTracingPipelineStateSignature(FRayTracingPipelineStateSignature&&) = default;
-	FRayTracingPipelineStateSignature& operator=(FRayTracingPipelineStateSignature&&) = default;
-	~FRayTracingPipelineStateSignature() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 

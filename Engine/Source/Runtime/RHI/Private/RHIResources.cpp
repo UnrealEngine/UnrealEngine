@@ -117,11 +117,6 @@ void FRHIResource::GatherResourcesToDelete(TArray<FRHIResource*>& OutResources, 
 	});
 }
 
-bool FRHIResource::Bypass()
-{
-	return GRHICommandList.Bypass();
-}
-
 FRHITexture::FRHITexture(const FRHITextureCreateDesc& InDesc)
 	: FRHIViewableResource(RRT_Texture, InDesc.InitialState, InDesc.GetSubresourceCount())
 #if ENABLE_RHI_VALIDATION

@@ -48,7 +48,6 @@ struct FRHICommandTransitionTextures;
 struct FRHICommandTransitionTexturesPipeline;
 struct FRHICommandTransitionTexturesDepth;
 struct FRHICommandTransitionTexturesArray;
-struct FRHICommandClearRayTracingBindings;
 struct FRHICommandClearBindings;
 struct FRHICommandRayTraceDispatch;
 struct FRHICommandSetBindings;
@@ -539,18 +538,6 @@ void FRHICommandBuildSceneAccelerationStructures::Execute(FRHICommandListBase& C
 	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructures)(Params);
 }
 
-void FRHICommandCommitRayTracingBindings::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(CommitRayTracingBindings);
-	INTERNAL_DECORATOR(RHICommitRayTracingBindings)(Scene);
-}
-
-void FRHICommandClearRayTracingBindings::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(ClearRayTracingBindings);
-	INTERNAL_DECORATOR(RHIClearRayTracingBindings)(Scene);
-}
-
 void FRHICommandCommitShaderBindingTable::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(CommitShaderBindingTable);
@@ -576,13 +563,6 @@ void FRHICommandRayTraceDispatch::Execute(FRHICommandListBase& CmdList)
 	
 	FRHIRayTracingPipelineState* RayTracingPipelineState = GetRHIRayTracingPipelineState(Pipeline);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (SBT == nullptr)
-	{
-		SBT = Scene->FindOrCreateShaderBindingTable(RayTracingPipelineState);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (ArgumentBuffer)
 	{
 		INTERNAL_DECORATOR_COMPUTE(RHIRayTraceDispatchIndirect)(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
@@ -600,13 +580,6 @@ void FRHICommandSetBindingsOnShaderBindingTable::Execute(FRHICommandListBase& Cm
 	
 	FRHIRayTracingPipelineState* RayTracingPipelineState = GetRHIRayTracingPipelineState(Pipeline);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (SBT == nullptr)
-	{
-		SBT = Scene->FindOrCreateShaderBindingTable(RayTracingPipelineState);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		
 	INTERNAL_DECORATOR(RHISetBindingsOnShaderBindingTable)(SBT, RayTracingPipelineState, NumBindings, Bindings, BindingType);
 }
 

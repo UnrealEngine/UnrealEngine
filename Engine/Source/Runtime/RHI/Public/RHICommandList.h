@@ -275,21 +275,6 @@ struct FRayTracingLocalShaderBindings
 	uint16 LooseParameterDataSize = 0;
 	FRHIUniformBuffer** UniformBuffers = nullptr;
 	uint8* LooseParameterData = nullptr;
-	
-	UE_DEPRECATED(5.5, "Provide Geometry and RecordIndex instead.")
-	uint32 InstanceIndex = 0;
-
-	UE_DEPRECATED(5.5, "Provide Geometry and RecordIndex instead.")
-	uint32 ShaderSlot = 0;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingLocalShaderBindings() = default;
-	FRayTracingLocalShaderBindings(const FRayTracingLocalShaderBindings&) = default;
-	FRayTracingLocalShaderBindings& operator=(const FRayTracingLocalShaderBindings&) = default;
-	FRayTracingLocalShaderBindings(FRayTracingLocalShaderBindings&&) = default;
-	FRayTracingLocalShaderBindings& operator=(FRayTracingLocalShaderBindings&&) = default;
-	~FRayTracingLocalShaderBindings() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 enum class ERayTracingBindingType : uint8
@@ -529,9 +514,6 @@ public:
 	// Never call on the immediate command list.
 	//
 	RHI_API void FinishRecording();
-
-	UE_DEPRECATED(5.5, "SetCurrentStat is deprecated and there is no replacement. Consider marking up rendering code with RDG event scopes or RHI breadcrumbs.")
-	inline void SetCurrentStat(TStatId Stat) {}
 
 	FORCEINLINE_DEBUGGABLE void* Alloc(int64 AllocSize, int64 Alignment)
 	{
@@ -1171,12 +1153,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return GDynamicRHI->RHICreateShaderBindingTable(*this, Initializer);
 	}
 	
-	UE_DEPRECATED(5.5, "Use the global scope RHICalcRayTracingGeometrySize function instead.")
-	FORCEINLINE FRayTracingAccelerationStructureSize CalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
-	{
-		return GDynamicRHI->RHICalcRayTracingGeometrySize(Initializer);
-	}
-
 	FORCEINLINE void ReplaceResources(TArray<FRHIResourceReplaceInfo>&& ReplaceInfos)
 	{
 		if (ReplaceInfos.Num() == 0)
@@ -2660,17 +2636,6 @@ FRHICOMMAND_UNNAMED(FRHICommandBuildSceneAccelerationStructures)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
-FRHICOMMAND_MACRO(FRHICommandCommitRayTracingBindings)
-{
-	FRHIRayTracingScene* Scene;
-
-	explicit FRHICommandCommitRayTracingBindings(FRHIRayTracingScene* InScene)
-		: Scene(InScene)
-	{}
-
-	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
-};
-
 FRHICOMMAND_MACRO(FRHICommandCommitShaderBindingTable)
 {
 	FRHIShaderBindingTable* SBT;
@@ -2681,17 +2646,6 @@ FRHICOMMAND_MACRO(FRHICommandCommitShaderBindingTable)
 	{}
 
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
-};
-
-FRHICOMMAND_MACRO(FRHICommandClearRayTracingBindings)
-{
-	FRHIRayTracingScene* Scene;
-
-	explicit FRHICommandClearRayTracingBindings(FRHIRayTracingScene* InScene)
-		: Scene(InScene)
-	{}
-
-	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
 };
 
 FRHICOMMAND_MACRO(FRHICommandClearShaderBindingTable)
@@ -3508,16 +3462,6 @@ public:
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
-	UE_DEPRECATED(5.5, "RHIPushEvent is deprecated. All events and markers now use the RHI breadcrumb system. Use RDG_EVENT_SCOPE or SCOPED_DRAW_EVENT macros to mark up rendering code, rather than calling this function directly.")
-	FORCEINLINE_DEBUGGABLE void PushEvent(const TCHAR* Name, FColor Color)
-	{
-	}
-
-	UE_DEPRECATED(5.5, "RHIPopEvent is deprecated. All events and markers now use the RHI breadcrumb system. Use RDG_EVENT_SCOPE or SCOPED_DRAW_EVENT macros to mark up rendering code, rather than calling this function directly.")
-	FORCEINLINE_DEBUGGABLE void PopEvent()
-	{
-	}
-
 	//UE_DEPRECATED(5.1, "SubmitCommandsHint is deprecated, and has no effect if called on a non-immediate RHI command list. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) on the immediate command list instead.")
 	inline void SubmitCommandsHint();
 
@@ -3809,19 +3753,6 @@ public:
 #endif // WITH_MGPU
 	}
 	
-	UE_DEPRECATED(5.5, "Provide FRHIShaderBindingTable instead of FRayTracingScene.")
-	FORCEINLINE_DEBUGGABLE void RayTraceDispatch(FRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, FRHIRayTracingScene* Scene, const FRayTracingShaderBindings& GlobalResourceBindings, uint32 Width, uint32 Height)
-	{
-		if (Bypass())
-		{
-			GetComputeContext().RHIRayTraceDispatch(GetRHIRayTracingPipelineState(Pipeline), RayGenShader, Scene, GlobalResourceBindings, Width, Height);
-		}
-		else
-		{
-			ALLOC_COMMAND(FRHICommandRayTraceDispatch)(Pipeline, RayGenShader, Scene, GlobalResourceBindings, Width, Height);
-		}
-	}
-
 	FORCEINLINE_DEBUGGABLE void RayTraceDispatch(FRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings, uint32 Width, uint32 Height)
 	{
 		check(SBT != nullptr);
@@ -3840,23 +3771,6 @@ public:
 	* This will become the default native code path in a future UE version.
 	*/
 	RHI_API void RayTraceDispatch(FRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, FRHIShaderBindingTable* SBT, FRHIBatchedShaderParameters& GlobalResourceBindings, uint32 Width, uint32 Height);
-
-	/**
-	 * Trace rays using dimensions from a GPU buffer containing uint[3], interpreted as number of rays in X, Y and Z dimensions.
-	 * ArgumentBuffer must be in IndirectArgs|SRVCompute state.
-	 */
-	UE_DEPRECATED(5.5, "Provide FRHIShaderBindingTable instead of FRayTracingScene.")
-	FORCEINLINE_DEBUGGABLE void RayTraceDispatchIndirect(FRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, FRHIRayTracingScene* Scene, const FRayTracingShaderBindings& GlobalResourceBindings, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
-	{
-		if (Bypass())
-		{
-			GetComputeContext().RHIRayTraceDispatchIndirect(GetRHIRayTracingPipelineState(Pipeline), RayGenShader, Scene, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
-		}
-		else
-		{
-			ALLOC_COMMAND(FRHICommandRayTraceDispatch)(Pipeline, RayGenShader, Scene, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
-		}
-	}
 
 	FORCEINLINE_DEBUGGABLE void RayTraceDispatchIndirect(FRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
 	{
@@ -4301,18 +4215,6 @@ public:
 		ALLOC_COMMAND(FRHICommandDrawPrimitiveIndirect)(ArgumentBuffer, ArgumentOffset);
 	}
 
-	UE_DEPRECATED(5.4, "Use DrawIndexedPrimitiveIndirect.")
-	FORCEINLINE_DEBUGGABLE void DrawIndexedIndirect(FRHIBuffer* IndexBufferRHI, FRHIBuffer* ArgumentsBufferRHI, uint32 DrawArgumentsIndex, uint32 NumInstances)
-	{
-		//check(IsOutsideRenderPass());
-		if (Bypass())
-		{
-			GetContext().RHIDrawIndexedIndirect(IndexBufferRHI, ArgumentsBufferRHI, DrawArgumentsIndex, NumInstances);
-			return;
-		}
-		ALLOC_COMMAND(FRHICommandDrawIndexedIndirect)(IndexBufferRHI, ArgumentsBufferRHI, DrawArgumentsIndex, NumInstances);
-	}
-
 	FORCEINLINE_DEBUGGABLE void DrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentsBuffer, uint32 ArgumentOffset)
 	{
 		//check(IsOutsideRenderPass());
@@ -4432,11 +4334,6 @@ public:
 		ALLOC_COMMAND(FRHICommandCalibrateTimers)(CalibrationQuery);
 	}
 
-	UE_DEPRECATED(5.5, "PollOcclusionQueries is no longer necessary. It has been deprecated and there is no replacement. Remove any remaining calls to PollOcclusionQueries.")
-	FORCEINLINE_DEBUGGABLE void PollOcclusionQueries()
-	{
-	}
-	
 	FORCEINLINE_DEBUGGABLE void BeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* Name)
 	{
 		check(!IsInsideRenderPass());
@@ -4529,21 +4426,6 @@ public:
 		IncrementSubpass();
 	}
 
-	UE_DEPRECATED(5.5, "RHIInvalidateCachedState is not implemented by any platform RHI.")
-	FORCEINLINE_DEBUGGABLE void RHIInvalidateCachedState()
-	{}
-
-	UE_DEPRECATED(5.5, "DiscardRenderTargets is deprecated and will be removed in future engine versions.")
-	FORCEINLINE void DiscardRenderTargets(bool Depth, bool Stencil, uint32 ColorBitMask)
-	{
-		if (Bypass())
-		{
-			GetContext().RHIDiscardRenderTargets(Depth, Stencil, ColorBitMask);
-			return;
-		}
-		ALLOC_COMMAND(FRHICommandDiscardRenderTargets)(Depth, Stencil, ColorBitMask);
-	}
-	
 	FORCEINLINE_DEBUGGABLE void CopyBufferRegion(FRHIBuffer* DestBuffer, uint64 DstOffset, FRHIBuffer* SourceBuffer, uint64 SrcOffset, uint64 NumBytes)
 	{
 		// No copy/DMA operation inside render passes
@@ -4563,28 +4445,8 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.5, "GenerateMips on RHI command lists is deprecated and no longer functions. Use the FGenerateMips helper class from the RenderCore module to generate mips on textures.")
-	RHI_API void GenerateMips(FRHITexture*);
-
 	// Ray tracing API
 
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void CommitRayTracingBindings(FRHIRayTracingScene* Scene)
-	{
-		if (Bypass())
-		{
-			GetContext().RHICommitRayTracingBindings(Scene);
-		}
-		else
-		{
-			ALLOC_COMMAND(FRHICommandCommitRayTracingBindings)(Scene);
-
-			// This RHI command modifies members of the FRHIRayTracingScene inside platform RHI implementations.
-			// It therefore needs the RHI lock fence to prevent races on those members.
-			RHIThreadFence(true);
-		}
-	}
-		
 	void CommitShaderBindingTable(FRHIShaderBindingTable* SBT)
 	{
 		checkf(!EnumHasAnyFlags(SBT->GetInitializer().ShaderBindingMode, ERayTracingShaderBindingMode::Inline), TEXT("Use CommitShaderBindingTable function which also provides the InlineBindingDataBuffer when SBT has inline binding mode set"));		
@@ -4607,23 +4469,6 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void ClearRayTracingBindings(FRHIRayTracingScene* Scene)
-	{
-		if (Bypass())
-		{
-			GetContext().RHIClearRayTracingBindings(Scene);
-		}
-		else
-		{
-			ALLOC_COMMAND(FRHICommandClearRayTracingBindings)(Scene);
-
-			// This RHI command modifies members of the FRHIRayTracingScene inside platform RHI implementations.
-			// It therefore needs the RHI lock fence to prevent races on those members.
-			RHIThreadFence(true);
-		}
-	}
-
 	FORCEINLINE_DEBUGGABLE void ClearShaderBindingTable(FRHIShaderBindingTable* SBT)
 	{
 		if (Bypass())
@@ -4640,58 +4485,6 @@ public:
 		}
 	}
 	
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void SetRayTracingBindings(
-		FRHIRayTracingScene* Scene, FRayTracingPipelineState* Pipeline,
-		uint32 NumBindings, const FRayTracingLocalShaderBindings* InBindings,
-		ERayTracingBindingType BindingType,
-		bool bCopyDataToInlineStorage = true)
-	{
-		// Upgrade bindings to new code path (duplicate bindings array to command list memory and patch to use Geometry + RecordIndex instead of the deprecated InstanceIndex + ShaderSlot)
-		FRayTracingLocalShaderBindings* Bindings = nullptr;
-		{
-			if (NumBindings)
-			{
-				uint32 Size = sizeof(FRayTracingLocalShaderBindings) * NumBindings;
-				Bindings = (FRayTracingLocalShaderBindings*)Alloc(Size, alignof(FRayTracingLocalShaderBindings));
-				FMemory::Memcpy(Bindings, InBindings, Size);
-			}
-
-			for (uint32 i = 0; i < NumBindings; ++i)
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Bindings[i].Geometry = Scene->GetInitializer().PerInstanceGeometries[Bindings[i].InstanceIndex];
-				Bindings[i].RecordIndex = (Scene->GetInitializer().SegmentPrefixSum[Bindings[i].InstanceIndex] + Bindings[i].SegmentIndex) * Scene->GetInitializer().ShaderSlotsPerGeometrySegment + Bindings[i].ShaderSlot;
-				Bindings[i].InstanceIndex = INDEX_NONE;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-				if (Bindings[i].NumUniformBuffers)
-				{
-					Bindings[i].UniformBuffers = (FRHIUniformBuffer**)Alloc(sizeof(FRHIUniformBuffer*) * Bindings[i].NumUniformBuffers, alignof(FRHIUniformBuffer*));
-					for (uint32 Index = 0; Index < Bindings[i].NumUniformBuffers; ++Index)
-					{
-						Bindings[i].UniformBuffers[Index] = InBindings[i].UniformBuffers[Index];
-					}
-				}
-
-				if (Bindings[i].LooseParameterDataSize)
-				{
-					Bindings[i].LooseParameterData = (uint8*)Alloc(Bindings[i].LooseParameterDataSize, 16);
-					FMemory::Memcpy(Bindings[i].LooseParameterData, InBindings[i].LooseParameterData, Bindings[i].LooseParameterDataSize);
-				}
-			}
-		}
-
-		if (Bypass())
-		{
-			GetContext().RHISetRayTracingBindings(Scene, GetRHIRayTracingPipelineState(Pipeline), NumBindings, Bindings, BindingType);
-		}
-		else
-		{
-			ALLOC_COMMAND(FRHICommandSetBindingsOnShaderBindingTable)(Scene, Pipeline, NumBindings, Bindings, BindingType);
-		}
-	}
-
 	FORCEINLINE_DEBUGGABLE void SetBindingsOnShaderBindingTable(
 		FRHIShaderBindingTable* SBT, FRayTracingPipelineState* Pipeline,
 		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
@@ -4748,34 +4541,12 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void SetRayTracingHitGroups(
-		FRHIRayTracingScene* Scene, FRayTracingPipelineState* Pipeline,
-		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
-		bool bCopyDataToInlineStorage = true)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SetRayTracingBindings(Scene, Pipeline, NumBindings, Bindings, ERayTracingBindingType::HitGroup, bCopyDataToInlineStorage);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	FORCEINLINE_DEBUGGABLE void SetRayTracingHitGroups(
 		FRHIShaderBindingTable* SBT, FRayTracingPipelineState* Pipeline,
 		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
 		bool bCopyDataToInlineStorage = true)
 	{
 		SetBindingsOnShaderBindingTable(SBT, Pipeline, NumBindings, Bindings, ERayTracingBindingType::HitGroup, bCopyDataToInlineStorage);
-	}
-
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void SetRayTracingCallableShaders(
-		FRHIRayTracingScene* Scene, FRayTracingPipelineState* Pipeline,
-		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
-		bool bCopyDataToInlineStorage = true)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SetRayTracingBindings(Scene, Pipeline, NumBindings, Bindings, ERayTracingBindingType::CallableShader, bCopyDataToInlineStorage);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FORCEINLINE_DEBUGGABLE void SetRayTracingCallableShaders(
@@ -4786,67 +4557,12 @@ public:
 		SetBindingsOnShaderBindingTable(SBT, Pipeline, NumBindings, Bindings, ERayTracingBindingType::CallableShader, bCopyDataToInlineStorage);
 	}
 
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void SetRayTracingMissShaders(
-		FRHIRayTracingScene* Scene, FRayTracingPipelineState* Pipeline,
-		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
-		bool bCopyDataToInlineStorage = true)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SetRayTracingBindings(Scene, Pipeline, NumBindings, Bindings, ERayTracingBindingType::MissShader, bCopyDataToInlineStorage);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	FORCEINLINE_DEBUGGABLE void SetRayTracingMissShaders(
 		FRHIShaderBindingTable* SBT, FRayTracingPipelineState* Pipeline,
 		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
 		bool bCopyDataToInlineStorage = true)
 	{
 		SetBindingsOnShaderBindingTable(SBT, Pipeline, NumBindings, Bindings, ERayTracingBindingType::MissShader, bCopyDataToInlineStorage);
-	}
-
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void SetRayTracingHitGroup(
-		FRHIRayTracingScene* Scene, uint32 InstanceIndex, uint32 SegmentIndex, uint32 ShaderSlot,
-		FRayTracingPipelineState* Pipeline, uint32 HitGroupIndex,
-		uint32 NumUniformBuffers, FRHIUniformBuffer* const* UniformBuffers,
-		uint32 LooseParameterDataSize, const void* LooseParameterData,
-		uint32 UserData)
-	{
-		check(NumUniformBuffers <= UINT16_MAX);
-		check(LooseParameterDataSize <= UINT16_MAX);
-
-		FRayTracingLocalShaderBindings* InlineBindings = new(Alloc<FRayTracingLocalShaderBindings>()) FRayTracingLocalShaderBindings();
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		InlineBindings->Geometry = Scene->GetInitializer().PerInstanceGeometries[InstanceIndex];
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		InlineBindings->SegmentIndex = SegmentIndex;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		InlineBindings->RecordIndex = (Scene->GetInitializer().SegmentPrefixSum[InstanceIndex] + SegmentIndex) * Scene->GetInitializer().ShaderSlotsPerGeometrySegment + ShaderSlot;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		InlineBindings->ShaderIndexInPipeline = HitGroupIndex;
-		InlineBindings->UserData = UserData;
-		InlineBindings->NumUniformBuffers = (uint16)NumUniformBuffers;
-		InlineBindings->LooseParameterDataSize = (uint16)LooseParameterDataSize;
-
-		if (NumUniformBuffers)
-		{
-			InlineBindings->UniformBuffers = (FRHIUniformBuffer**)Alloc(sizeof(FRHIUniformBuffer*) * NumUniformBuffers, alignof(FRHIUniformBuffer*));
-			for (uint32 Index = 0; Index < NumUniformBuffers; ++Index)
-			{
-				InlineBindings->UniformBuffers[Index] = UniformBuffers[Index];
-			}
-		}
-
-		if (LooseParameterDataSize)
-		{
-			InlineBindings->LooseParameterData = (uint8*)Alloc(LooseParameterDataSize, 16);
-			FMemory::Memcpy(InlineBindings->LooseParameterData, LooseParameterData, LooseParameterDataSize);
-		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SetRayTracingBindings(Scene, Pipeline, 1, InlineBindings, ERayTracingBindingType::HitGroup, /*bCopyDataToInlineStorage*/ false);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FORCEINLINE_DEBUGGABLE void SetRayTracingHitGroup(
@@ -4896,33 +4612,6 @@ public:
 		SetBindingsOnShaderBindingTable(SBT, Pipeline, 1, InlineBindings, ERayTracingBindingType::HitGroup, /*bCopyDataToInlineStorage*/ false);
 	}
 
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void SetRayTracingCallableShader(
-		FRHIRayTracingScene* Scene, uint32 ShaderSlotInScene,
-		FRayTracingPipelineState* Pipeline, uint32 ShaderIndexInPipeline,
-		uint32 NumUniformBuffers, FRHIUniformBuffer* const* UniformBuffers,
-		uint32 UserData)
-	{
-		FRayTracingLocalShaderBindings* InlineBindings = new(Alloc<FRayTracingLocalShaderBindings>()) FRayTracingLocalShaderBindings();
-		InlineBindings->RecordIndex = ShaderSlotInScene;
-		InlineBindings->ShaderIndexInPipeline = ShaderIndexInPipeline;
-		InlineBindings->UserData = UserData;
-		InlineBindings->NumUniformBuffers = (uint16)NumUniformBuffers;
-
-		if (NumUniformBuffers)
-		{
-			InlineBindings->UniformBuffers = (FRHIUniformBuffer**)Alloc(sizeof(FRHIUniformBuffer*) * NumUniformBuffers, alignof(FRHIUniformBuffer*));
-			for (uint32 Index = 0; Index < NumUniformBuffers; ++Index)
-			{
-				InlineBindings->UniformBuffers[Index] = UniformBuffers[Index];
-			}
-		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SetRayTracingBindings(Scene, Pipeline, 1, InlineBindings, ERayTracingBindingType::CallableShader, /*bCopyDataToInlineStorage*/ false);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	FORCEINLINE_DEBUGGABLE void SetRayTracingCallableShader(
 		FRHIShaderBindingTable* SBT, uint32 RecordIndex,
 		FRayTracingPipelineState* Pipeline, uint32 ShaderIndexInPipeline,
@@ -4945,33 +4634,6 @@ public:
 		}
 
 		SetBindingsOnShaderBindingTable(SBT, Pipeline, 1, InlineBindings, ERayTracingBindingType::CallableShader, /*bCopyDataToInlineStorage*/ false);
-	}
-
-	UE_DEPRECATED(5.5, "Use FRHIShaderBindingTable instead.")
-	FORCEINLINE_DEBUGGABLE void SetRayTracingMissShader(
-		FRHIRayTracingScene* Scene, uint32 ShaderSlotInScene,
-		FRayTracingPipelineState* Pipeline, uint32 ShaderIndexInPipeline,
-		uint32 NumUniformBuffers, FRHIUniformBuffer* const* UniformBuffers,
-		uint32 UserData)
-	{
-		FRayTracingLocalShaderBindings* InlineBindings = new(Alloc<FRayTracingLocalShaderBindings>()) FRayTracingLocalShaderBindings();
-		InlineBindings->RecordIndex = ShaderSlotInScene;
-		InlineBindings->ShaderIndexInPipeline = ShaderIndexInPipeline;
-		InlineBindings->UserData = UserData;
-		InlineBindings->NumUniformBuffers = (uint16)NumUniformBuffers;
-
-		if (NumUniformBuffers)
-		{
-			InlineBindings->UniformBuffers = (FRHIUniformBuffer**)Alloc(sizeof(FRHIUniformBuffer*) * NumUniformBuffers, alignof(FRHIUniformBuffer*));
-			for (uint32 Index = 0; Index < NumUniformBuffers; ++Index)
-			{
-				InlineBindings->UniformBuffers[Index] = UniformBuffers[Index];
-			}
-		}
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SetRayTracingBindings(Scene, Pipeline, 1, InlineBindings, ERayTracingBindingType::MissShader, /*bCopyDataToInlineStorage*/ false);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FORCEINLINE_DEBUGGABLE void SetRayTracingMissShader(
@@ -5087,17 +4749,8 @@ public:
 		return static_cast<FRHICommandListImmediate&>(RHICmdList);
 	}
 
-	UE_DEPRECATED(5.5, "FRHICommandListImmediate::BeginScene() is deprecated and is no longer necessary. Remove any remaining calls to BeginScene(). There is no replacement.")
-	void BeginScene() {}
-
-	UE_DEPRECATED(5.5, "FRHICommandListImmediate::EndScene() is deprecated and is no longer necessary. Remove any remaining calls to EndScene(). There is no replacement.")
-	void EndScene() {}
-
 	RHI_API void BeginDrawingViewport(FRHIViewport* Viewport, FRHITexture* RenderTargetRHI);
 	RHI_API void EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync);
-
-	UE_DEPRECATED(5.5, "FRHICommandListImmediate::BeginFrame() is deprecated and is no longer necessary. Remove any remaining calls to BeginFrame(). There is no replacement.")
-	void BeginFrame() {}
 
 	RHI_API void EndFrame();
 
@@ -5172,13 +4825,6 @@ public:
 	FORCEINLINE void UnlockStagingBuffer(FRHIStagingBuffer* StagingBuffer)
 	{
 		GDynamicRHI->UnlockStagingBuffer_RenderThread(*this, StagingBuffer);
-	}
-
-	UE_DEPRECATED(5.5, "CopyBuffer is deprecated. Use CopyBufferRegion.")
-	FORCEINLINE void CopyBuffer(FRHIBuffer* SourceBuffer, FRHIBuffer* DestBuffer)
-	{
-		uint64 Size = FMath::Min(SourceBuffer->GetSize(), DestBuffer->GetSize());
-		CopyBufferRegion(DestBuffer, 0, SourceBuffer, 0, Size);
 	}
 
 	FORCEINLINE bool GetTextureMemoryVisualizeData(FColor* TextureData,int32 SizeX,int32 SizeY,int32 Pitch,int32 PixelSize)
@@ -5354,14 +5000,6 @@ public:
 		GDynamicRHI->RHIRead3DSurfaceFloatData(Texture,Rect,ZMinMax,OutData,Flags);
 	}
 	
-	UE_DEPRECATED(5.5, "FRHICommandListImmediate::AcquireThreadOwnership() is deprecated. Thread ownership of the RHI is automatic, so this function is redundant.")
-	FORCEINLINE void AcquireThreadOwnership()
-	{}
-	
-	UE_DEPRECATED(5.5, "FRHICommandListImmediate::ReleaseThreadOwnership() is deprecated. Thread ownership of the RHI is automatic, so this function is redundant.")
-	FORCEINLINE void ReleaseThreadOwnership()
-	{}
-	
 	FORCEINLINE void FlushResources()
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_FlushResources_Flush);
@@ -5370,9 +5008,6 @@ public:
 		return GDynamicRHI->RHIFlushResources();
 	}
 
-	UE_DEPRECATED(5.5, "FlushPendingDeletes is deprecated and removed. Use RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources)")
-	inline int32 FlushPendingDeletes() { return 0; }
-	
 	UE_DEPRECATED(5.6, "GetGPUFrameCycles is deprecated. Use the global scope RHIGetGPUFrameCycles() function.")
 	FORCEINLINE uint32 GetGPUFrameCycles()
 	{
@@ -5470,9 +5105,6 @@ public:
 	{
 		return GDynamicRHI->RHIGetNativeCommandBuffer();
 	}
-
-	UE_DEPRECATED(5.5, "RHIPollRenderQueryResults is deprecated. Platform RHIs that require query polling now do this automatically as part of RHI command list submission.")
-	FORCEINLINE void PollRenderQueryResults() {}
 
 	//UE_DEPRECATED(5.1, "SubmitCommandsHint is deprecated. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) instead.")
 	FORCEINLINE_DEBUGGABLE void SubmitCommandsHint()
@@ -5764,15 +5396,6 @@ public:
 	//
 	RHI_API void WaitForTasks(FGraphEventArray& OutstandingTasks);
 
-	//
-	// Blocks the calling thread until the RHI thread is idle.
-	//
-	UE_DEPRECATED(5.5, "FRHICommandListExecutor::WaitForRHIThreadTasks() is deprecated. Call FRHICommandListImmediate::ImmediateFlush(EImmediateFlushType::FlushRHIThread) instead.")
-	inline void WaitForRHIThreadTasks()
-	{
-		FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-	}
-
 	// Global graph events must be destroyed explicitly to avoid undefined order of static destruction, as they can be destroyed after their allocator.
 	void CleanupGraphEvents();
 
@@ -5801,18 +5424,6 @@ public:
 	// When this function returns false, we can be sure there are no threads active within the platform RHI, besides the render thread.
 	//
 	RHI_API static bool AreRHITasksActive();
-
-	UE_DEPRECATED(5.5, "FRHICommandListExecutor::IsRHIThreadActive() is deprecated. Use FRHICommandListExecutor::AreRHITasksActive() instead.")
-	static inline bool IsRHIThreadActive()
-	{
-		return AreRHITasksActive();
-	}
-
-	UE_DEPRECATED(5.5, "FRHICommandListExecutor::IsRHIThreadCompletelyFlushed() is deprecated. Use FRHICommandListExecutor::AreRHITasksActive() instead.")
-	static inline bool IsRHIThreadCompletelyFlushed()
-	{
-		return !AreRHITasksActive();
-	}
 
 	//
 	// Adds a prerequisite for subsequent Submit dispatch tasks.
@@ -6005,10 +5616,6 @@ extern RHI_API FRHICommandListExecutor GRHICommandList;
 
 extern RHI_API FAutoConsoleTaskPriority CPrio_SceneRenderingTask;
 
-/** Used to separate which command list is used for ray tracing operations. */
-UE_DEPRECATED(5.5, "Use FRHICommandList instead.")
-typedef FRHICommandListImmediate FRHIRayTracingCommandList;
-
 class FRenderTask
 {
 public:
@@ -6046,27 +5653,11 @@ FORCEINLINE FTextureRHIRef RHICreateTexture(const FRHITextureCreateDesc& CreateD
 	return FRHICommandListImmediate::Get().CreateTexture(CreateDesc);
 }
 
-UE_DEPRECATED(5.4, "Use the RHIAsyncCreateTexture2D function that takes an DebugName.")
-FORCEINLINE FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, FGraphEventRef& OutCompletionEvent)
-{
-	LLM_SCOPE(EnumHasAnyFlags(Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable) ? ELLMTag::RenderTargets : ELLMTag::Textures);
-	const ERHIAccess ResourceState = InResourceState == ERHIAccess::Unknown ? RHIGetDefaultResourceState((ETextureCreateFlags)Flags, InitialMipData != nullptr) : InResourceState;
-	return GDynamicRHI->RHIAsyncCreateTexture2D(SizeX, SizeY, Format, NumMips, Flags, ResourceState, InitialMipData, NumInitialMips, TEXT("RHIAsyncCreateTexture2D"), OutCompletionEvent);
-}
-
 FORCEINLINE FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent)
 {
 	LLM_SCOPE(EnumHasAnyFlags(Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable) ? ELLMTag::RenderTargets : ELLMTag::Textures);
 	const ERHIAccess ResourceState = InResourceState == ERHIAccess::Unknown ? RHIGetDefaultResourceState((ETextureCreateFlags)Flags, InitialMipData != nullptr) : InResourceState;
 	return GDynamicRHI->RHIAsyncCreateTexture2D(SizeX, SizeY, Format, NumMips, Flags, ResourceState, InitialMipData, NumInitialMips, DebugName, OutCompletionEvent);
-}
-
-UE_DEPRECATED(5.4, "Use the RHIAsyncCreateTexture2D function that takes an InResourceState and DebugName.")
-FORCEINLINE FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, void** InitialMipData, uint32 NumInitialMips, FGraphEventRef& OutCompletionEvent)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return RHIAsyncCreateTexture2D(SizeX, SizeY, Format, NumMips, Flags, ERHIAccess::Unknown, InitialMipData, NumInitialMips, OutCompletionEvent);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FORCEINLINE FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
@@ -6146,14 +5737,6 @@ FORCEINLINE void RHIUpdateTexture3D(FRHITexture* Texture, uint32 MipIndex, const
 {
 	 FRHICommandListExecutor::GetImmediateCommandList().UpdateTexture3D(Texture, MipIndex, UpdateRegion, SourceRowPitch, SourceDepthPitch, SourceData);
 }
-
-UE_DEPRECATED(5.5, "RHIAcquireThreadOwnership() is deprecated. Thread ownership of the RHI is automatic, so this function is redundant.")
-FORCEINLINE void RHIAcquireThreadOwnership()
-{}
-
-UE_DEPRECATED(5.5, "RHIReleaseThreadOwnership() is deprecated. Thread ownership of the RHI is automatic, so this function is redundant.")
-FORCEINLINE void RHIReleaseThreadOwnership()
-{}
 
 FORCEINLINE void RHIFlushResources()
 {

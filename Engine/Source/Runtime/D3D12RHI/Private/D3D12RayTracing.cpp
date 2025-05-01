@@ -2794,12 +2794,6 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 		return ShaderCacheEntry;
 	};
 
-
-	// If no custom hit groups were provided, then disable SBT indexing and force default shader on all primitives
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bAllowHitGroupIndexing = Initializer.GetHitGroupTable().Num() ? Initializer.bAllowHitGroupIndexing : false;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	// Add ray generation shaders
 
 	TArray<FD3D12RayTracingPipelineCache::FEntry*> RayGenShaderEntries;
@@ -4299,9 +4293,6 @@ FD3D12RayTracingScene::FD3D12RayTracingScene(FD3D12Adapter* Adapter, FRayTracing
 {
 	INC_DWORD_STAT(STAT_D3D12RayTracingAllocatedTLAS);
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	checkf(Initializer.NumMissShaderSlots >= 1, TEXT("Need at least 1 miss shader slot."));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	checkf(Initializer.Lifetime == RTSL_SingleFrame, TEXT("Only single-frame ray tracing scenes are currently implemented."));
 
 	// Get maximum buffer sizes for all GPUs in the system
@@ -4536,7 +4527,7 @@ void PrepareAccelerationStructureBuild(
 		uint32 InstanceBufferStride = GRHIRayTracingInstanceDescriptorSize;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// TODO: Validation related to SBT needs to be done somewhere else since SBT is not known when in BuildAccelerationStructure
-		uint32 TotalHitGroupSlots = Scene.Initializer.NumTotalSegments * Scene.Initializer.ShaderSlotsPerGeometrySegment;
+			uint32 TotalHitGroupSlots = Scene.Initializer.NumTotalSegments;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FRayTracingValidateSceneBuildParamsCS::Dispatch(RHICmdList,
 			TotalHitGroupSlots, NumInstances,
@@ -4595,47 +4586,6 @@ void FD3D12RayTracingScene::UpdateResidency(FD3D12CommandContext& CommandContext
 		CommandContext.UpdateResidency(Resource);
 	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
-}
-
-FD3D12RayTracingShaderBindingTable* FD3D12RayTracingScene::FindExistingShaderTable(const FD3D12RayTracingPipelineState* Pipeline) const
-{
-	if (const TRefCountPtr<FD3D12RayTracingShaderBindingTable>* FoundShaderTable = ShaderTables.Find(Pipeline))
-	{
-		return *FoundShaderTable;
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
-FRHIShaderBindingTable* FD3D12RayTracingScene::FindOrCreateShaderBindingTable(const FRHIRayTracingPipelineState* InPipeline)
-{
-	UE::TScopeLock Lock(Mutex);
-
-	const FD3D12RayTracingPipelineState* Pipeline = FD3D12DynamicRHI::ResourceCast(InPipeline);
-
-	if (FD3D12RayTracingShaderBindingTable* FoundShaderTable = FindExistingShaderTable(Pipeline))
-	{
-		return FoundShaderTable;
-	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingShaderBindingTableInitializer SBTInitializer;
-	SBTInitializer.NumGeometrySegments = Initializer.NumTotalSegments;
-	SBTInitializer.NumShaderSlotsPerGeometrySegment = Initializer.ShaderSlotsPerGeometrySegment;
-	SBTInitializer.NumCallableShaderSlots = Initializer.NumCallableShaderSlots;
-	SBTInitializer.NumMissShaderSlots = Initializer.NumMissShaderSlots;
-	SBTInitializer.HitGroupIndexingMode = Pipeline->bAllowHitGroupIndexing ? ERayTracingHitGroupIndexingMode::Allow : ERayTracingHitGroupIndexingMode::Disallow;
-	SBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	// Create new table (use FRHICommandListExecutor::GetImmediateCommandList() directly for now this is deprecated code)
-	FD3D12RayTracingShaderBindingTable* CreatedShaderTable = new FD3D12RayTracingShaderBindingTable(FRHICommandListExecutor::GetImmediateCommandList(), GetParentAdapter(), MoveTemp(SBTInitializer));
-
-	ShaderTables.Add(Pipeline, CreatedShaderTable);
-
-	return CreatedShaderTable;
 }
 
 void FD3D12CommandContext::BuildAccelerationStructuresInternal(TConstArrayView<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC> BuildDescs)
@@ -4871,33 +4821,6 @@ void FD3D12CommandContext::RHIBindAccelerationStructureMemory(FRHIRayTracingScen
 {
 	FD3D12RayTracingScene* Scene = FD3D12DynamicRHI::ResourceCast(InScene);
 	Scene->BindBuffer(InBuffer, InBufferOffset);
-}
-
-void FD3D12CommandContext::RHICommitRayTracingBindings(FRHIRayTracingScene* InScene)
-{
-	FD3D12RayTracingScene* Scene = FD3D12DynamicRHI::ResourceCast(InScene);
-	check(Scene);
-
-	for (auto Item : Scene->ShaderTables)
-	{
-		FD3D12RayTracingShaderBindingTable* ShaderTable = Item.Value;
-		FD3D12RayTracingShaderBindingTableInternal* ShaderTableForDevice = ShaderTable->GetTableForDevice(GetParentDevice());
-		if (ShaderTableForDevice->bIsDirty)
-		{
-			ShaderTableForDevice->Commit(*this, nullptr);
-		}
-	}
-}
-
-void FD3D12CommandContext::RHIClearRayTracingBindings(FRHIRayTracingScene* InScene)
-{
-	FD3D12RayTracingScene* Scene = FD3D12DynamicRHI::ResourceCast(InScene);
-	check(Scene);
-
-	for (auto Table : Scene->ShaderTables)
-	{
-		Table.Value->ReleaseForDevice(GetParentDevice());
-	}
 }
 
 void FD3D12CommandContext::RHICommitShaderBindingTable(FRHIShaderBindingTable* InSBT, FRHIBuffer* InlineBindingDataBuffer)

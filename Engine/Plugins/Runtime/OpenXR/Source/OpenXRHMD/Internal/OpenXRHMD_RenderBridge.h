@@ -49,7 +49,6 @@ public:
 
 	/** FRHICustomPresent */
 	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
-	virtual bool Present(int32& InOutSyncInterval) override { check(false); return false; }
 
 	virtual bool Support10BitSwapchain() const { return false; }
 

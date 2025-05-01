@@ -49,23 +49,6 @@ inline ERHIPipeline GetEnabledRHIPipelines()
 		: ERHIPipeline::Graphics;
 }
 
-UE_DEPRECATED(5.5, "GetRHIPipelines is deprecated. Prefer ranged-for iteration over pipelines using 'for (ERHIPipeline Pipeline : MakeFlagsRange(Pipelines))'.")
-inline TArrayView<const ERHIPipeline> GetRHIPipelines()
-{
-	static const ERHIPipeline Pipelines[] = { ERHIPipeline::Graphics, ERHIPipeline::AsyncCompute };
-	return Pipelines;
-}
-
-template <typename FunctionType>
-UE_DEPRECATED(5.5, "EnumerateRHIPipelines is deprecated. Prefer ranged-for iteration over pipelines using 'for (ERHIPipeline Pipeline : MakeFlagsRange(Pipelines))'.")
-inline void EnumerateRHIPipelines(ERHIPipeline PipelineMask, FunctionType Function)
-{
-	for (ERHIPipeline Pipeline : MakeFlagsRange(PipelineMask))
-	{
-		Function(Pipeline);
-	}
-}
-
 /** Array of pass handles by RHI pipeline, with overloads to help with enum conversion. */
 template <typename ElementType>
 class TRHIPipelineArray : public TStaticArray<ElementType, GetRHIPipelineCount()>

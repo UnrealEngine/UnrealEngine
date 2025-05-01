@@ -1217,16 +1217,6 @@ public:
 		RHIContext->RHICopyBufferRegion(DestBuffer, DstOffset, SourceBuffer, SrcOffset, NumBytes);
 	}
 
-	void RHIClearRayTracingBindings(FRHIRayTracingScene* Scene)
-	{
-		RHIContext->RHIClearRayTracingBindings(Scene);
-	}
-	
-	void RHICommitRayTracingBindings(FRHIRayTracingScene* Scene)
-	{
-		RHIContext->RHICommitRayTracingBindings(Scene);
-	}
-
 	void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT)
 	{
 		SBT->Clear();

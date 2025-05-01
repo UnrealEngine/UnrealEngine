@@ -41,7 +41,7 @@ void FDisplayClusterPresentationBase::OnBackBufferResize()
 {
 }
 
-bool FDisplayClusterPresentationBase::Present(int32& InOutSyncInterval)
+bool FDisplayClusterPresentationBase::Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay PresentationBase);
 

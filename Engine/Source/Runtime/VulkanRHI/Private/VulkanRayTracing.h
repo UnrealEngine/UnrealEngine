@@ -223,16 +223,6 @@ public:
 
 	void BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffset);
 
-	void CommitShaderTables(FVulkanCommandListContext& Context)
-	{
-		for (auto& Pair : ShaderTables)
-		{
-			Pair.Value->Commit(Context, nullptr);
-		}
-	}
-
-	FRHIShaderBindingTable* FindOrCreateShaderBindingTable(const FRHIRayTracingPipelineState* Pipeline);
-
 	inline bool IsBuilt() const
 	{
 		return bBuilt;
@@ -260,8 +250,6 @@ public:
 	
 	TRefCountPtr<FVulkanBuffer> AccelerationStructureBuffer;
 	
-	TMap<const FVulkanRayTracingPipelineState*, TRefCountPtr<FVulkanRayTracingShaderTable>> ShaderTables;
-
 	bool bBuilt = false;
 
 private:
@@ -312,9 +300,6 @@ private:
 	const bool bIsPartialPipeline;
 
 public:
-	UE_DEPRECATED(5.5, "bAllowHitGroupIndexing is now stored in the ShaderBindingTable.")
-	bool bAllowHitGroupIndexing = true;
-
 	VulkanResourceFrameCounter FrameCounter;
 
 	friend FVulkanCommandListContext;

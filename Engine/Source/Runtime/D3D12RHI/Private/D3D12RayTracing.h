@@ -103,9 +103,6 @@ public:
 	// State objects with raygen shaders grouped by occupancy
 	TArray<TRefCountPtr<ID3D12StateObject>> SpecializedStateObjects;
 
-	UE_DEPRECATED(5.5, "bAllowHitGroupIndexing is now stored in the ShaderBindingTable.")
-	bool bAllowHitGroupIndexing = true;
-
 	uint32 MaxLocalRootSignatureSize = 0;
 	uint32 MaxHitGroupViewDescriptors = 0;
 
@@ -270,12 +267,6 @@ public:
 	TArray<const FD3D12Resource*> ResourcesToMakeResident[MAX_NUM_GPUS];
 
 	void UpdateResidency(FD3D12CommandContext& CommandContext) const;
-
-	// #dxr_todo UE-68230: shader tables should be explicitly registered and unregistered with the scene
-	FRHIShaderBindingTable* FindOrCreateShaderBindingTable(const FRHIRayTracingPipelineState* Pipeline) override;
-	FD3D12RayTracingShaderBindingTable* FindExistingShaderTable(const FD3D12RayTracingPipelineState* Pipeline) const;
-
-	TMap<const FD3D12RayTracingPipelineState*, TRefCountPtr<FD3D12RayTracingShaderBindingTable>> ShaderTables;
 
 	bool bBuilt = false;
 

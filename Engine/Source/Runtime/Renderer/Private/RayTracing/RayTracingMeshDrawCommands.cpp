@@ -34,22 +34,6 @@ void FDynamicRayTracingMeshCommandContext::FinalizeCommand(FRayTracingMeshComman
 			ShaderBindings.Add(ShaderBinding);
 		}
 	}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (RayTracingInstanceIndex != INDEX_NONE)
-		{
-			const bool bHidden = RayTracingMeshCommand.bDecal;
-			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingInstanceIndex, bHidden);
-			ShaderBindings.Add(ShaderBinding);
-		}
-
-	if (RayTracingDecalInstanceIndex != INDEX_NONE)
-	{
-		const bool bHidden = !RayTracingMeshCommand.bDecal;
-		FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingDecalInstanceIndex, bHidden);
-		ShaderBindings.Add(ShaderBinding);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FRayTracingMeshCommand::SetRayTracingShaderBindingsForHitGroup(
@@ -64,39 +48,6 @@ void FRayTracingMeshCommand::SetRayTracingShaderBindingsForHitGroup(
 	ERayTracingLocalShaderBindingType BindingType) const
 {
 	FRayTracingLocalShaderBindings* Bindings = ShaderBindings.SetRayTracingShaderBindingsForHitGroup(BindingWriter, RecordIndex, RayTracingGeometry, SegmentIndex, HitGroupIndexInPipeline, BindingType);
-
-	if (ViewUniformBufferParameter.IsBound())
-	{
-		check(ViewUniformBuffer);
-		Bindings->UniformBuffers[ViewUniformBufferParameter.GetBaseIndex()] = ViewUniformBuffer;
-	}
-
-	if (SceneUniformBufferParameter.IsBound())
-	{
-		check(SceneUniformBuffer);
-		Bindings->UniformBuffers[SceneUniformBufferParameter.GetBaseIndex()] = SceneUniformBuffer;
-	}
-
-	if (NaniteUniformBufferParameter.IsBound())
-	{
-		check(NaniteUniformBuffer);
-		Bindings->UniformBuffers[NaniteUniformBufferParameter.GetBaseIndex()] = NaniteUniformBuffer;
-	}
-}
-
-void FRayTracingMeshCommand::SetRayTracingShaderBindingsForHitGroup(
-	FRayTracingLocalShaderBindingWriter* BindingWriter,
-	const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer,
-	FRHIUniformBuffer* SceneUniformBuffer,
-	FRHIUniformBuffer* NaniteUniformBuffer,
-	uint32 InstanceIndex,
-	uint32 SegmentIndex,
-	uint32 HitGroupIndexInPipeline,
-	uint32 ShaderSlot) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingLocalShaderBindings* Bindings = ShaderBindings.SetRayTracingShaderBindingsForHitGroup(BindingWriter, InstanceIndex, SegmentIndex, HitGroupIndexInPipeline, ShaderSlot);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (ViewUniformBufferParameter.IsBound())
 	{
@@ -133,11 +84,6 @@ void FRayTracingMeshCommand::SetShader(const TShaderRef<FShader>& Shader)
 	{
 		check(bNaniteRayTracing);
 	}
-}
-
-void FRayTracingMeshCommand::SetShaders(const FMeshProcessorShaders& Shaders)
-{
-	SetShader(Shaders.RayTracingShader);
 }
 
 bool FRayTracingMeshCommand::IsUsingNaniteRayTracing() const

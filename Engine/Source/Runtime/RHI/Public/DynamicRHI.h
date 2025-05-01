@@ -525,11 +525,6 @@ public:
 	* @returns a reference to a 2D texture resource
 	*/
 	// FlushType: Thread safe
-	UE_DEPRECATED(5.4, "Use the RHIAsyncCreateTexture2D function that takes a DebugName.")
-	FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, FGraphEventRef& OutCompletionEvent)
-	{
-		return RHIAsyncCreateTexture2D(SizeX, SizeY, Format, NumMips, Flags, InResourceState, InitialMipData, NumInitialMips, TEXT("RHIAsyncCreateTexture2D"), OutCompletionEvent);
-	}
 	virtual FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent) = 0;
 
 		
@@ -1248,130 +1243,6 @@ FORCEINLINE FRHICalcTextureSizeResult RHICalcTexturePlatformSize(FRHITextureDesc
 	return GDynamicRHI->RHICalcTexturePlatformSize(Desc, FirstMipIndex);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-UE_DEPRECATED(5.5, "The separate RHICalcTexture... functions for each texture type are deprecated. Use RHICalcTexturePlatformSize instead.")
-FORCEINLINE uint64 RHICalcTexture2DPlatformSize(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags Flags, const FRHIResourceCreateInfo& CreateInfo, uint32& OutAlign)
-{
-	const uint16 Depth = 1;
-	const uint16 ArraySize = 1;
-
-	FRHITextureDesc Desc(
-		ETextureDimension::Texture2D,
-		Flags,
-		(EPixelFormat)Format,
-		CreateInfo.ClearValueBinding,
-		{ (int32)SizeX, (int32)SizeY },
-		Depth,
-		ArraySize,
-		(uint8)NumMips,
-		(uint8)NumSamples,
-		CreateInfo.ExtData
-	);
-
-	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, 0);
-	OutAlign = Result.Align;
-	return Result.Size;
-}
-
-UE_DEPRECATED(5.5, "The separate RHICalcTexture... functions for each texture type are deprecated. Use RHICalcTexturePlatformSize instead.")
-FORCEINLINE uint64 RHICalcTexture2DArrayPlatformSize(uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint8 Format, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags Flags, const FRHIResourceCreateInfo& CreateInfo, uint32& OutAlign)
-{
-	const uint16 Depth = 1;
-
-	FRHITextureDesc Desc(
-		ETextureDimension::Texture2DArray,
-		Flags,
-		(EPixelFormat)Format,
-		CreateInfo.ClearValueBinding,
-		{ (int32)SizeX, (int32)SizeY },
-		Depth,
-		(uint16)ArraySize,
-		(uint8)NumMips,
-		(uint8)NumSamples,
-		CreateInfo.ExtData
-	);
-
-	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, 0);
-	OutAlign = Result.Align;
-	return Result.Size;
-}
-
-UE_DEPRECATED(5.5, "The separate RHICalcTexture... functions for each texture type are deprecated. Use RHICalcTexturePlatformSize instead.")
-FORCEINLINE uint64 RHICalcVMTexture2DPlatformSize(uint32 Mip0Width, uint32 Mip0Height, uint8 Format, uint32 NumMips, uint32 FirstMipIdx, uint32 NumSamples, ETextureCreateFlags Flags, uint32& OutAlign)
-{
-	const uint16 Depth     = 1;
-	const uint16 ArraySize = 1;
-	const uint32 ExtData   = 0;
-
-	FRHITextureDesc Desc(
-		ETextureDimension::Texture2D,
-		Flags,
-		(EPixelFormat)Format,
-		FClearValueBinding::None,
-		{ (int32)Mip0Width, (int32)Mip0Height },
-		Depth,
-		ArraySize,
-		(uint8)NumMips,
-		(uint8)NumSamples,
-		ExtData
-	);
-
-	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, FirstMipIdx);
-	OutAlign = Result.Align;
-	return Result.Size;
-}
-
-UE_DEPRECATED(5.5, "The separate RHICalcTexture... functions for each texture type are deprecated. Use RHICalcTexturePlatformSize instead.")
-FORCEINLINE uint64 RHICalcTexture3DPlatformSize(uint32 SizeX, uint32 SizeY, uint32 SizeZ, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, const FRHIResourceCreateInfo& CreateInfo, uint32& OutAlign)
-{
-	const uint16 ArraySize  = 1;
-	const uint8 NumSamples = 1;
-
-	FRHITextureDesc Desc(
-		ETextureDimension::Texture3D,
-		Flags,
-		(EPixelFormat)Format,
-		CreateInfo.ClearValueBinding,
-		{ (int32)SizeX, (int32)SizeY },
-		(uint16)SizeZ,
-		ArraySize,
-		(uint8)NumMips,
-		NumSamples,
-		CreateInfo.ExtData
-	);
-
-	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, 0);
-	OutAlign = Result.Align;
-	return Result.Size;
-}
-
-UE_DEPRECATED(5.5, "The separate RHICalcTexture... functions for each texture type are deprecated. Use RHICalcTexturePlatformSize instead.")
-FORCEINLINE uint64 RHICalcTextureCubePlatformSize(uint32 Size, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, const FRHIResourceCreateInfo& CreateInfo, uint32& OutAlign)
-{
-	const uint16 Depth      = 1;
-	const uint16 ArraySize  = 1;
-	const uint8 NumSamples = 1;
-
-	FRHITextureDesc Desc(
-		ETextureDimension::TextureCube,
-		Flags,
-		(EPixelFormat)Format,
-		CreateInfo.ClearValueBinding,
-		{ (int32)Size, (int32)Size },
-		Depth,
-		ArraySize,
-		(uint8)NumMips,
-		NumSamples,
-		CreateInfo.ExtData
-	);
-
-	FRHICalcTextureSizeResult Result = RHICalcTexturePlatformSize(Desc, 0);
-	OutAlign = Result.Align;
-	return Result.Size;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FORCEINLINE uint64 RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format)
 {
 	return GDynamicRHI->RHIGetMinimumAlignmentForBufferBackedSRV(Format);
@@ -1478,12 +1349,6 @@ FORCEINLINE void RHIGetSupportedResolution(uint32& Width, uint32& Height)
 	GDynamicRHI->RHIGetSupportedResolution(Width, Height);
 }
 
-UE_DEPRECATED(5.5, "RHIRequiresComputeGenerateMips is deprecated and always returns true. Use FGenerateMips helper class from the RenderCore module to generate mips on textures.")
-FORCEINLINE bool RHIRequiresComputeGenerateMips()
-{
-	return true;
-}
-
 FORCEINLINE class IRHICommandContext* RHIGetDefaultContext()
 {
 	return GDynamicRHI->RHIGetDefaultContext();
@@ -1528,24 +1393,8 @@ FORCEINLINE FRayTracingAccelerationStructureSize RHICalcRayTracingSceneSize(cons
 	return GDynamicRHI->RHICalcRayTracingSceneSize(Initializer);
 }
 
-UE_DEPRECATED(5.5, "Provide FRayTracingSceneInitializer instead.")
-FORCEINLINE FRayTracingAccelerationStructureSize RHICalcRayTracingSceneSize(uint32 MaxInstances, ERayTracingAccelerationStructureFlags Flags)
-{
-	FRayTracingSceneInitializer Initializer;
-	Initializer.MaxNumInstances = MaxInstances;
-	Initializer.BuildFlags = Flags;
-
-	return GDynamicRHI->RHICalcRayTracingSceneSize(Initializer);
-}
-
 FORCEINLINE FRayTracingSceneRHIRef RHICreateRayTracingScene(FRayTracingSceneInitializer Initializer)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (Initializer.NumNativeInstancesPerLayer.Num() >= 1)
-	{
-		Initializer.MaxNumInstances = Initializer.NumNativeInstancesPerLayer[0];
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return GDynamicRHI->RHICreateRayTracingScene(MoveTemp(Initializer));
 }
 

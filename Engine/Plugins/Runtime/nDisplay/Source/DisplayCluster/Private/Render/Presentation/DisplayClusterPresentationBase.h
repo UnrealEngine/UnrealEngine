@@ -32,7 +32,7 @@ protected:
 	virtual bool NeedsAdvanceBackbuffer() override
 	{ return true; };
 
-	virtual bool Present(int32& InOutSyncInterval) override;
+	virtual bool Present(IRHICommandContext& RHICmdContext, int32& InOutSyncInterval) override;
 	virtual void PostPresent() override;
 	virtual void OnBackBufferResize() override;
 

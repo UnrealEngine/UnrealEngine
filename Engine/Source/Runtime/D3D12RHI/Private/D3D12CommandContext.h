@@ -738,8 +738,6 @@ public:
 #endif
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) final override;
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params) final override;
-	virtual void RHIClearRayTracingBindings(FRHIRayTracingScene* Scene) final override;
-	virtual void RHICommitRayTracingBindings(FRHIRayTracingScene* Scene) final override;
 	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT) final override;
 	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override;
 
@@ -1123,11 +1121,6 @@ public:
 		ContextRedirect(RHISetBindingsOnShaderBindingTable(SBT, Pipeline, NumBindings, Bindings, BindingType));
 	}
 
-	virtual void RHIClearRayTracingBindings(FRHIRayTracingScene* Scene) final override
-	{
-		ContextRedirect(RHIClearRayTracingBindings(Scene));
-	}
-
 	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT) final override
 	{
 		ContextRedirect(RHIClearShaderBindingTable(SBT));
@@ -1141,11 +1134,6 @@ public:
 	virtual void RHICommitShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIBuffer* InlineBindingDataBuffer) final override
 	{
 		ContextRedirect(RHICommitShaderBindingTable(SBT, InlineBindingDataBuffer));
-	}
-
-	virtual void RHICommitRayTracingBindings(FRHIRayTracingScene* Scene) final override
-	{
-		ContextRedirect(RHICommitRayTracingBindings(Scene));
 	}
 
 #endif // D3D12_RHI_RAYTRACING
