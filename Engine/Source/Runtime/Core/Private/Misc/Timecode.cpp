@@ -10,6 +10,13 @@ static TAutoConsoleVariable<bool> CVarUseDropFormatTimecodeByDefaultWhenSupporte
 	TEXT("By default, should we generate a timecode in drop frame format when the frame rate does support it."),
 	ECVF_Default);
 
+
+static TAutoConsoleVariable<int32> CVarForceStringifyTimecodeSubframes(
+	TEXT("timecode.ForceStringifyTimecodeSubframes"),
+	0,
+	TEXT("Should Timecode.ToString() be forced to include subframes. 0 - Don't force. 1 - Force show. 2 - Force hide"),
+	ECVF_Default);
+
 /* FTimecode interface
  *****************************************************************************/
 bool FTimecode::UseDropFormatTimecodeByDefaultWhenSupported()
@@ -207,4 +214,57 @@ TOptional<FTimecode> FTimecode::ParseTimecode(const FStringView InTimecodeString
 	using namespace UE::Core::Private;
 	FTimecodeParser& StaticTimecodeParser = FTimecodeParser::Get();
 	return StaticTimecodeParser.Evaluate(InTimecodeString);
+}
+
+
+FString FTimecode::ToString(bool bForceSignDisplay, bool bDisplaySubframe) const
+{
+	bool bHasNegativeComponent = Hours < 0 || Minutes < 0 || Seconds < 0 || Frames < 0;
+
+	const TCHAR* NegativeSign = TEXT("- ");
+	const TCHAR* PositiveSign = TEXT("+ ");
+	const TCHAR* SignText = TEXT("");
+
+	if (bHasNegativeComponent)
+	{
+		SignText = NegativeSign;
+	}
+	else if (bForceSignDisplay)
+	{
+		SignText = PositiveSign;
+	}
+
+	// Use a buffer that will hold 64 chars to account for maximum int sizes for hours, min, seconds, frames + 3 charcs for subframe +/- 3 chars for sign.
+	//
+	TStringBuilder<64> Builder;
+	if (bDropFrameFormat)
+	{
+		Builder.Appendf(TEXT("%s%02d:%02d:%02d;%02d"), SignText, FMath::Abs(Hours), FMath::Abs(Minutes), FMath::Abs(Seconds), FMath::Abs(Frames));
+	}
+	else
+	{
+		Builder.Appendf(TEXT("%s%02d:%02d:%02d:%02d"), SignText, FMath::Abs(Hours), FMath::Abs(Minutes), FMath::Abs(Seconds), FMath::Abs(Frames));
+	}
+
+	switch (CVarForceStringifyTimecodeSubframes.GetValueOnAnyThread())
+	{
+	case 1:
+		bDisplaySubframe = true;
+		break;
+
+	case 2:
+		bDisplaySubframe = false;
+		break;
+
+	default:
+		break;
+	}
+
+	if (bDisplaySubframe)
+	{
+		int32 ClampedSubframe = static_cast<int32>(FMath::Clamp(100 * Subframe, 0, 99));
+		Builder.Appendf(TEXT(".%02d"), ClampedSubframe);
+	}
+
+	return FString(Builder);
 }

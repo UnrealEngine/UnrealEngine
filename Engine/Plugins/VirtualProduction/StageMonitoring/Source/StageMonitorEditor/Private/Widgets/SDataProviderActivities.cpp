@@ -378,7 +378,7 @@ FText SDataProviderActivitiesTableRow::GetTimecode() const
 		FStageProviderMessage* Data = reinterpret_cast<FStageProviderMessage*>(Item->Data->GetStructMemory());
 		if (Data->FrameTime.AsSeconds() >= 0)
 		{
-			return FText::FromString(FTimecode::FromFrameNumber(Data->FrameTime.Time.GetFrame(), Data->FrameTime.Rate).ToString());
+			return FText::FromString(Data->FrameTime.ToTimecode().ToString());
 		}
 		else
 		{

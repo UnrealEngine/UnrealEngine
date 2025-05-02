@@ -48,12 +48,9 @@ int32 STimecode::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 {
 	const ESlateDrawEffect DrawEffects = ESlateDrawEffect::None;
 
-	FTimecode TimecodeToPaint = Timecode.Get();
-	FString TimecodeToPaintString = TimecodeToPaint.ToString();
-	if (!bDisplaySubframes && TimecodeToPaint.Subframe != 0)
-	{
-		TimecodeToPaintString.LeftChopInline(3);
-	}
+	const FTimecode TimecodeToPaint = Timecode.Get();
+	const FString TimecodeToPaintString = TimecodeToPaint.ToString(false /* bForceSignDisplay */, bDisplaySubframes);
+
 	const FSlateFontInfo& TimecodeFontInfo = TimecodeFont.Get();
 
 	int32 NewLayerId = LayerId+1;
@@ -123,11 +120,7 @@ int32 STimecode::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 FVector2D STimecode::ComputeDesiredSize(float LayoutScale) const
 {
 	const FTimecode TimecodeToPaint = Timecode.Get();
-	FString TimecodeString = Timecode.Get().ToString();
-	if (!bDisplaySubframes && TimecodeToPaint.Subframe != 0)
-	{
-		TimecodeString.LeftChopInline(3);
-	}
+	const FString TimecodeString = Timecode.Get().ToString(false /* bForceSignDisplay */, bDisplaySubframes);
 
 	if (bDisplayLabel.Get())
 	{

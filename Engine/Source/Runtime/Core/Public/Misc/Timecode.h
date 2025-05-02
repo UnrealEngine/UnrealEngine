@@ -345,43 +345,9 @@ public:
 	 * Get the Qualified Timecode formatted in HH:MM:SS:FF or HH:MM:SS;FF depending on if this represents drop-frame timecode or not.
 	 * @param bForceSignDisplay - Forces the timecode to be prepended with a positive or negative sign.
 								  Standard behavior is to only show the sign when the value is negative.
-	 * @param bAlwaysDisplaySubframe - Forces the subframe value to be included in the string result.
+	 * @param bDisplaySubframe - If subframe decimal digits are desired.
 	 */
-	FString ToString(bool bForceSignDisplay = false, bool bAlwaysDisplaySubframe = false) const
-	{
-		bool bHasNegativeComponent = Hours < 0 || Minutes < 0 || Seconds < 0 || Frames < 0;
-
-		const TCHAR* NegativeSign = TEXT("- ");
-		const TCHAR* PositiveSign = TEXT("+ ");
-		const TCHAR* SignText = TEXT("");
-		if (bHasNegativeComponent)
-		{
-			SignText = NegativeSign;
-		}
-		else if (bForceSignDisplay)
-		{
-			SignText = PositiveSign;
-		}
-
-		// Use a buffer that will hold 64 chars to account for maximum int sizes for hours, min, seconds, frames + 3 charcs for subframe +/- 3 chars for sign.
-		//
-		TStringBuilder<64> Builder;
-		if (bDropFrameFormat)
-		{
-			Builder.Appendf(TEXT("%s%02d:%02d:%02d;%02d"), SignText, FMath::Abs(Hours), FMath::Abs(Minutes), FMath::Abs(Seconds), FMath::Abs(Frames));
-		}
-		else
-		{
-			Builder.Appendf(TEXT("%s%02d:%02d:%02d:%02d"), SignText, FMath::Abs(Hours), FMath::Abs(Minutes), FMath::Abs(Seconds), FMath::Abs(Frames));
-		}
-
-		if (bAlwaysDisplaySubframe || Subframe > 0)
-		{
-			int32 ClampedSubframe = static_cast<int32>(FMath::Clamp(100*Subframe,0,99));
-			Builder.Appendf(TEXT(".%02d"), ClampedSubframe);
-		}
-		return FString(Builder);
-	}
+	CORE_API FString ToString(bool bForceSignDisplay = false, bool bDisplaySubframe = false) const;
 
 	/**
 	 * Parses a string representation of a timecode.

@@ -189,8 +189,8 @@ void STimedDataTimecodeProvider::UpdateCachedValue()
 	CachedFrameTimeOptional = FApp::GetCurrentFrameTime();
 	if (CachedFrameTimeOptional.IsSet())
 	{
-		CachedTimecode = FText::Format(LOCTEXT("TimecodeFormat", "{0}@{1}")
-			, FText::FromString(FTimecode::FromFrameNumber(CachedFrameTimeOptional->Time.GetFrame(), CachedFrameTimeOptional->Rate).ToString())
+		CachedTimecode = FText::Format(LOCTEXT("TimecodeFormat", "{0} @ {1}")
+			, FText::FromString(CachedFrameTimeOptional->ToTimecode().ToString())
 			, CachedFrameTimeOptional->Rate.ToPrettyText());
 	}
 	else
