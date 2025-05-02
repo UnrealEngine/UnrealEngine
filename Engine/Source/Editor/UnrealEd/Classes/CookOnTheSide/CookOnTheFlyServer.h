@@ -181,7 +181,7 @@ namespace UE::Cook
 	class FCookWorkerServer;
 	class FDiagnostics;
 	class FLogHandler;
-	class FODSCClientData; 
+	class FODSCClientData;
 	class FPackagePreloader;
 	class FPackageWriterMPCollector;
 	class FRequestCluster;
@@ -193,6 +193,7 @@ namespace UE::Cook
 	class FWorkerRequestsRemote;
 	class ICookOnTheFlyRequestManager;
 	class ICookOnTheFlyNetworkServer;
+	class ILogHandler;
 	class IWorkerRequests;
 	enum class ECachedCookedPlatformDataEvent : uint8;
 	enum class ECookPhase : uint8;
@@ -1638,7 +1639,7 @@ private:
 	TUniquePtr<FLayeredCookArtifactReader> AllContextArtifactReader;
 	TSharedPtr<FLooseFilesCookArtifactReader> SharedLooseFilesCookArtifactReader;
 	TUniquePtr<UE::Cook::FCookGCDiagnosticContext> GCDiagnosticContext;
-	TUniquePtr<UE::Cook::FLogHandler> LogHandler;
+	TUniquePtr<UE::Cook::ILogHandler> LogHandler;
 
 	TArray<UE::Cook::FCookSavePackageContext*> SavePackageContexts;
 	/**

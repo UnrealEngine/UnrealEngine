@@ -5819,7 +5819,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	AssetRegistry = IAssetRegistry::Get();
 	GCDiagnosticContext = MakeUnique<UE::Cook::FCookGCDiagnosticContext>();
 	StallDetector = MakeUnique<UE::Cook::FStallDetector>();
-	LogHandler.Reset(new UE::Cook::FLogHandler(*this));
+	LogHandler.Reset(UE::Cook::CreateLogHandler(*this));
 
 	if (!IsCookWorkerMode())
 	{

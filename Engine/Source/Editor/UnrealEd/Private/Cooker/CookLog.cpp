@@ -14,6 +14,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/DateTime.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/ScopeLock.h"
@@ -101,6 +102,62 @@ bool LoadFromCompactBinary(FCbFieldView Field, FReplicatedLogData& OutLogData)
 	}
 	return bOk;
 }
+
+class FLogHandler : public FOutputDevice, public ILogHandler
+{
+public:
+	explicit FLogHandler(UCookOnTheFlyServer& InCOTFS);
+	virtual ~FLogHandler();
+
+	virtual void ReplayLogsFromIncrementallySkipped(TConstArrayView<FReplicatedLogData> LogMessages) override;
+	virtual void ReplayLogFromCookWorker(FReplicatedLogData&& LogData, int32 CookWorkerProfileId) override;
+	virtual void ConditionalPruneReplay() override;
+	virtual void FlushIncrementalCookLogs() override;
+
+	// FOutputDevice
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override;
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category,
+		const double Time) override;
+	virtual void SerializeRecord(const FLogRecord& Record) override;
+	virtual void Flush() override;
+	virtual bool CanBeUsedOnAnyThread() const override;
+	virtual bool CanBeUsedOnMultipleThreads() const override;
+
+private:
+	struct FQueuedLog
+	{
+		FName ActivePackage;
+		FReplicatedLogData LogData;
+	};
+
+	void Marshal(FReplicatedLogData& OutData, FStringView Message, ELogVerbosity::Type Verbosity,
+		const FName& Category);
+	void Marshal(FReplicatedLogData& OutData, const FLogRecord& LogRecord);
+	void UnMarshalAndLog(const FReplicatedLogData& LogData,
+		TFunctionRef<bool(FName, const FString&)> MessagePassesFilter,
+		TFunctionRef<bool(const FString&, FString&)> TryTransformMessage);
+	bool UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
+		TFunctionRef<bool(FName, const FString&)> MessagePassesFilter,
+		TFunctionRef<bool(const FString&, FString&)> TryTransformMessage);
+
+	void ReportActiveLog(FReplicatedLogData&& LogData, FStringView FormatMessage, ELogVerbosity::Type Verbosity);
+	void RecordLogForIncrementalCook(FReplicatedLogData&& LogData, ELogVerbosity::Type Verbosity);
+	void RecordLogForIncrementalCookGameThreadPortion(FName PackageName, FReplicatedLogData&& LogData);
+
+	void PruneReplay();
+
+private:
+	UCookOnTheFlyServer& COTFS;
+	bool bRegistered = false;
+
+	FCriticalSection QueuedLogsForIncrementalCookLock;
+	TArray<FQueuedLog> QueuedLogsForIncrementalCook;
+
+	FCriticalSection TableLock;
+	TArray<FString> StringTable;
+	TArray<FAnsiString> AnsiStringTable;
+	TArray<FUniqueLogTemplate> TemplateTable;
+};
 
 FLogHandler::FLogHandler(UCookOnTheFlyServer& InCOTFS)
 	: COTFS(InCOTFS)
@@ -199,10 +256,6 @@ void FLogHandler::PruneReplay()
 		// Output devices are expected to not use any pointer on a structured log record after completion of the SerializeRecord call.
 		GLog->FlushThreadedLogs();
 	}
-	for (FLogTemplate* LogTemplate : TemplateTable)
-	{
-		DestroyLogTemplate(LogTemplate);
-	}
 
 	StringTable.Empty();
 	AnsiStringTable.Empty();
@@ -234,6 +287,16 @@ void FLogHandler::SerializeRecord(const UE::FLogRecord& Record)
 void FLogHandler::Flush()
 {
 	PruneReplay();
+}
+
+bool FLogHandler::CanBeUsedOnAnyThread() const
+{
+	return true;
+}
+
+bool FLogHandler::CanBeUsedOnMultipleThreads() const
+{
+	return true;
 }
 
 void FLogHandler::Marshal(FReplicatedLogData& OutData, FStringView Message,
@@ -428,14 +491,12 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 
 	if (bHasTextKey)
 	{
-		FLogTemplate* LogTemplate = CreateLogTemplate(OutLogRecord.GetTextNamespace(), OutLogRecord.GetTextKey(), OutLogRecord.GetFormat());
-		TemplateTable.Add(LogTemplate);
+		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetTextNamespace(), OutLogRecord.GetTextKey(), OutLogRecord.GetFormat()).Get();
 		OutLogRecord.SetTemplate(LogTemplate);
 	}
 	else
 	{
-		FLogTemplate* LogTemplate = CreateLogTemplate(OutLogRecord.GetFormat());
-		TemplateTable.Add(LogTemplate);
+		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetFormat()).Get();
 		OutLogRecord.SetTemplate(LogTemplate);
 	}
 
@@ -509,6 +570,11 @@ void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePacka
 	}
 
 	PackageData->AddLogMessage(MoveTemp(LogData));
+}
+
+ILogHandler* CreateLogHandler(UCookOnTheFlyServer& COTFS)
+{
+	return new FLogHandler(COTFS);
 }
 
 } // namespace UE::Cook

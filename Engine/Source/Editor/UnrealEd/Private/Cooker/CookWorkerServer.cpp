@@ -1895,7 +1895,7 @@ FGuid FGeneratorEventMessage::MessageType(TEXT("B6EE94CA70EC4F40B0D2214EDC11ED03
 
 FGuid FLogMessagesMessageHandler::MessageType(TEXT("DB024D28203D4FBAAAF6AAD7080CF277"));
 
-FLogMessagesMessageHandler::FLogMessagesMessageHandler(FLogHandler& InCOTFSLogHandler)
+FLogMessagesMessageHandler::FLogMessagesMessageHandler(ILogHandler& InCOTFSLogHandler)
 	: COTFSLogHandler(InCOTFSLogHandler)
 {
 }

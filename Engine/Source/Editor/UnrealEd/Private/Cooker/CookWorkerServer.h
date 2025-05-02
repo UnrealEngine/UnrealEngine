@@ -27,7 +27,7 @@ struct FProcHandle;
 namespace UE { class FLogTemplate; }
 namespace UE::CompactBinaryTCP { struct FMarshalledMessage; }
 namespace UE::Cook { class FCookDirector; }
-namespace UE::Cook { class FLogHandler; }
+namespace UE::Cook { class ILogHandler; }
 namespace UE::Cook { struct FDiscoveredPackageReplication; }
 namespace UE::Cook { enum class ECookDirectorThread : uint8; };
 namespace UE::Cook { struct FGeneratorEventMessage; }
@@ -498,7 +498,7 @@ public:
 class FLogMessagesMessageHandler : public IMPCollector
 {
 public:
-	FLogMessagesMessageHandler(FLogHandler& InCOTFSLogHandler);
+	FLogMessagesMessageHandler(ILogHandler& InCOTFSLogHandler);
 	void ClientReportLogMessage(const FReplicatedLogData& LogData);
 
 	// IMPCollector
@@ -508,7 +508,7 @@ public:
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
 private:
-	FLogHandler& COTFSLogHandler;
+	ILogHandler& COTFSLogHandler;
 
 	FCriticalSection QueueLock;
 	TArray<FReplicatedLogData> QueuedLogs;
