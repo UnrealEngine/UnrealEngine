@@ -753,7 +753,8 @@ template <class TWrappedReader>
 FVector FDNAReader<TWrappedReader>::GetVertexNormal(uint16 MeshIndex, uint32 NormalIndex) const
 {
 	const auto Normal = ReaderPtr->getVertexNormal(MeshIndex, NormalIndex);
-	return FVector(Normal.x, Normal.y, Normal.z);
+	// X = X, Y = Z, Z = Y
+	return FVector(Normal.x, Normal.z, Normal.y);
 }
 
 template <class TWrappedReader>

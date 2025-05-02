@@ -70,13 +70,14 @@ struct FMetaHumanCharacterSkelMeshUtils
 		float Tolerance = UE_KINDA_SMALL_NUMBER);
 
 	/**
-	 * Compares the vertex positions of each LOD in the input DNA and the Skeletal Mesh
+	 * Compares the vertex and normals positions of each LOD in the input DNA and the Skeletal Mesh
 	 * Note that the face state is evaluated internally
 	 */
-	static bool CompareDnaToStateVertices(
+	static bool CompareDnaToStateVerticesAndNormals(
 		TSharedPtr<const IDNAReader> InDNAReader, 
 		const TArray<FVector3f>& InStateVertices,
-		TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState, 
+		const TArray<FVector3f>& InStateNormals,
+		TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState,
 		float Tolerance = UE_KINDA_SMALL_NUMBER);
 
 

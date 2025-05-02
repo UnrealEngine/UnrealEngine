@@ -1374,9 +1374,12 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 			// Check that DNA vertices are at the same position as current face state.
 			// we do not perform this test if we are resetting to the placeholder archetype DNA, as we are not updating the base mesh, and 
 			// the state vertices will not match in this case; this does not matter
-			if (!bInResettingToArchetypeDNA && !FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(Dna, VerticesAndNormals.Vertices, CharacterData->FaceState))
+			if (!bInResettingToArchetypeDNA) 
 			{
-				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "DNA vertices mismatch with the State vertices");
+				if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(Dna, VerticesAndNormals.Vertices, VerticesAndNormals.VertexNormals, CharacterData->FaceState))
+				{
+					UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "DNA vertices or vertex normals mismatch with the State");
+				}				
 				//return?
 			}
 
@@ -1899,6 +1902,8 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 
 			WriteDNAToFile(InResponse.Dna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterAutorig.dna"))));
 			WriteDNAToFile(BodyDna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterBody.dna"))));
+			WriteDNAToFile(OutDna.Get(), EDNADataLayer::All, *(FPaths::ProjectSavedDir() + FString(TEXT("MetaHumanCharacterAutorigApplied.dna"))));
+
 		}
 	}
 	else

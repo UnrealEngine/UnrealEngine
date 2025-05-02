@@ -165,7 +165,8 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBod
 		Normals.SetNum(VertexCount);
 		for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
 		{
-			const FVector3f StateVertexNormal = InState.GetVertex(FaceVertexNormals, MeshIndex, DNAVertexIndex);
+			// note that we get the RAW vertex for normals as they are already in the correct coordinate frame
+			const FVector3f StateVertexNormal = InState.GetRawVertex(FaceVertexNormals, MeshIndex, DNAVertexIndex); 
 			Normals[DNAVertexIndex] = dna::Vector3{ StateVertexNormal.X, StateVertexNormal.Y, StateVertexNormal.Z };
 		}
 
