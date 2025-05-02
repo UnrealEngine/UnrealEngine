@@ -124,7 +124,15 @@ protected:
 	void CopyTexture(FSlateTextureRenderTarget2DResource* RenderTarget, FTextureReferenceRHIRef SourceTexture);
 
 private:
+	/** Called when sequencer begins scrubbing. */
+	void OnBeginScrubbingEvent();
 
+	/** Called when sequencer ends scrubbing. */
+	void OnEndScrubbingEvent();
+
+	/** Update cached information from the player. (called every tick) */
+	void UpdateCachedMediaInfo(const UMediaPlayer* InMediaPlayer);
+	
 	/** The section object that owns this section. */
 	TWeakObjectPtr<UMovieSceneMediaSection> SectionPtr;
 
@@ -133,4 +141,13 @@ private:
 
 	/** Cached start time valid only during resize */
 	FFrameNumber InitialStartTimeDuringResize;
+
+	/** Cached player info string to be displayed in the next paint. */
+	FString PlayerInfo;
+
+	/** Show the seek performance warning. */
+	bool bDrawSeekPerformanceWarning = false;
+
+	/** True if the sequencer is currently scrubbing. */
+	bool bIsSequencerScrubbing = false;
 };
