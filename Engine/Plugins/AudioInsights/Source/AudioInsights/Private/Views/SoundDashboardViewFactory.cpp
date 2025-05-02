@@ -152,6 +152,12 @@ namespace UE::Audio::Insights
 
 				const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
 
+				// Skip setting mute/solo, a copy of this entry is currently in the Pinned category 
+				if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+				{
+					return;
+				}
+
 				const FName SoundAssetDisplayName(SoundEntry.GetDisplayName().ToString());
 
 				const bool bIsSoundCueType = SoundEntry.EntryType == ESoundDashboardEntryType::SoundCue || SoundEntry.EntryType == ESoundDashboardEntryType::SoundCueTemplate;
@@ -233,6 +239,12 @@ namespace UE::Audio::Insights
 				::Audio::FAudioDebugger& AudioDebugger = AudioDeviceManager->GetDebugger();
 
 				const FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
+
+				// Treat hidden original entries as muted/soloed to ensure the parent category reflects the correct state
+				if (SoundEntry.PinnedEntryType == FSoundDashboardEntry::EPinnedEntryType::HiddenOriginalEntry)
+				{
+					return true;
+				}
 
 				const FName SoundAssetDisplayName(SoundEntry.GetDisplayName().ToString());
 
