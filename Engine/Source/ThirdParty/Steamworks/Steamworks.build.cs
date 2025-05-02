@@ -80,16 +80,18 @@ public class Steamworks : ModuleRules
 			{
 				LibraryPath += "linux64/";
 				PublicAdditionalLibraries.Add(LibraryPath + "libsteam_api.so");
-				RuntimeDependencies.Add(LibraryPath + "libsteam_api.so");
 			}
 			else
 			{
 				LibraryPath += "linux64/libsteam_api.so";
 				PublicDelayLoadDLLs.Add(LibraryPath);
-				PublicAdditionalLibraries.Add(LibraryPath);
-				RuntimeDependencies.Add(LibraryPath);
 			}
 			
+			SteamBinariesDir += Target.Architecture.LinuxName;
+
+			PrivateRuntimeLibraryPaths.Add(SteamBinariesDir);
+			PublicAdditionalLibraries.Add(SteamBinariesDir + "/libsteam_api.so");
+			RuntimeDependencies.Add(SteamBinariesDir + "/libsteam_api.so");
 		}
 	}
 }

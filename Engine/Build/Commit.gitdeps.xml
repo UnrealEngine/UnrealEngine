@@ -33807,6 +33807,9 @@
     <File Name="Engine/Binaries/ThirdParty/Steamworks/Steamv157/Mac/libsteam_api.dylib" Hash="6c8beaf2bbdfad6837854385781209587968c49b" />
     <File Name="Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64/steam_api64.dll" Hash="b13f17561a9a0671befbebf0aae7b51bcc0072df" />
     <File Name="Engine/Binaries/ThirdParty/Steamworks/Steamv157/x86_64-unknown-linux-gnu/libsteam_api.so" Hash="de8495bbbc5d8fa907d6853903bcd6d42968b35b" />
+    <File Name="Engine/Binaries/ThirdParty/Steamworks/Steamv161/Mac/libsteam_api.dylib" Hash="e1e836b60b2a48d9124ce901d1837f609ddb3e72" />
+    <File Name="Engine/Binaries/ThirdParty/Steamworks/Steamv161/Win64/steam_api64.dll" Hash="fcb09f9da2172d58fbf4aa57bdd30d607ccbf237" />
+    <File Name="Engine/Binaries/ThirdParty/Steamworks/Steamv161/x86_64-unknown-linux-gnu/libsteam_api.so" Hash="dde626370de79faf83e75472d9729afe68515733" />
     <File Name="Engine/Binaries/ThirdParty/TechSoft/Linux/HEPBMP.so" Hash="839c6cba98fb6499124e2c680e00a159050f7c5d" />
     <File Name="Engine/Binaries/ThirdParty/TechSoft/Linux/libA3DLIBS.so" Hash="d00945db36b0ab18c3022dc42935e06e5b1335bd" />
     <File Name="Engine/Binaries/ThirdParty/TechSoft/Linux/libDL180ACE.so.18.0.4" Hash="7dcb0d3925914021b1c6ff5dd48dc0df8bdc529a" />
