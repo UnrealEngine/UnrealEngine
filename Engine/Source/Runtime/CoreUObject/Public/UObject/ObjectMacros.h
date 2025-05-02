@@ -1806,11 +1806,14 @@ namespace UM
 	Class declaration macros.
 -----------------------------------------------------------------------------*/
 
-#define DECLARE_CLASS( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TRequiredAPI  ) \
+#define DECLARE_CLASS( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TRequiredAPI ) \
+	TRequiredAPI static UClass* GetPrivateStaticClass(); \
+	DECLARE_CLASS2(TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, GetPrivateStaticClass )
+
+#define DECLARE_CLASS2( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TPrivateAccessor ) \
 private: \
     TClass& operator=(TClass&&);   \
     TClass& operator=(const TClass&);   \
-	TRequiredAPI static UClass* GetPrivateStaticClass(); \
 public: \
 	/** Bitwise union of #EClassFlags pertaining to this class.*/ \
 	static constexpr EClassFlags StaticClassFlags=EClassFlags(TStaticFlags); \
@@ -1821,7 +1824,7 @@ public: \
 	/** Returns a UClass object representing this class at runtime */ \
 	inline static UClass* StaticClass() \
 	{ \
-		return GetPrivateStaticClass(); \
+		return TPrivateAccessor(); \
 	} \
 	/** Returns the package this class belongs in */ \
 	inline static const TCHAR* StaticPackage() \

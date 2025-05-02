@@ -828,6 +828,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendSerializer(builder, classObj, api, UhtSerializerArchiveType.StructuredArchiveRecord, "DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
 			}
 
+			// Declaration of globla function fetching UClass of type
+			builder.Append(classObj.Module.Api).Append("UClass* ").Append(ObjectInfos[classObj.ObjectTypeIndex].UnregisteredSingletonName).Append("();\r\n\r\n");
+
 			if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 			{
 				if (usesLegacy)
@@ -1538,20 +1541,26 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns>Output builder</returns>
 		private StringBuilder AppendCommonGeneratedBody(StringBuilder builder, UhtClass classObj, string api)
 		{
+			UhtCodeGenerator.ObjectInfo info = ObjectInfos[classObj.ObjectTypeIndex];
+
 			// Export the class's native function registration.
 			builder.Append("private: \\\r\n");
 			builder.Append("\tstatic void StaticRegisterNatives").Append(classObj.SourceName).Append("(); \\\r\n");
 			if (!classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport))
 			{
-				builder.Append("\tfriend struct ").Append(ObjectInfos[classObj.ObjectTypeIndex].RegisteredSingletonName).Append("_Statics; \\\r\n");
+				builder.Append("\tfriend struct ").Append(info.RegisteredSingletonName).Append("_Statics; \\\r\n");
 			}
+			
+			builder.Append('\t').Append("static UClass* GetPrivateStaticClass(); \\\r\n");
+			builder.Append("\tfriend ").Append(classObj.Module.Api).Append("UClass* ").Append(info.UnregisteredSingletonName).Append("(); \\\r\n");
+
 			builder.Append("public: \\\r\n");
 
 			UhtClass? superClass = classObj.SuperClass;
 			bool castedClass = classObj.ClassCastFlags.HasAnyFlags(EClassCastFlags.AllFlags) && superClass != null && classObj.ClassCastFlags != superClass.ClassCastFlags;
 
 			builder
-				.Append("\tDECLARE_CLASS(")
+				.Append("\tDECLARE_CLASS2(")
 				.Append(classObj)
 				.Append(", ")
 				.Append(superClass != null ? superClass.SourceName : "None")
@@ -1570,7 +1579,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("CASTCLASS_None");
 			}
-			builder.Append(", TEXT(\"").Append(classObj.Package.SourceName).Append("\"), ").Append(api[0..^1]).Append(") \\\r\n");
+			builder.Append(", TEXT(\"").Append(classObj.Package.SourceName).Append("\"), ").Append(info.UnregisteredSingletonName).Append(") \\\r\n");
 
 			builder.Append("\tDECLARE_SERIALIZER(").Append(classObj.SourceName).Append(") \\\r\n");
 

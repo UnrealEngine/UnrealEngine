@@ -1795,6 +1795,9 @@ private:
 		checkf(false, TEXT("REPLICATED_BASE_CLASS macro is not implemented in %s. Something went very wrong."), *GetFullName());
 	}
 
+	// Here for UHT to be happy
+	friend COREUOBJECT_API UClass* Z_Construct_UClass_UObject_NoRegister();
+
 public:
 
 	/** Should only ever be used by internal systems. */

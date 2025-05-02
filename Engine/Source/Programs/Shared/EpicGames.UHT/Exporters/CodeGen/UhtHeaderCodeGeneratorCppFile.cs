@@ -2096,7 +2096,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("UClass* ").Append(GetSingletonName(classObj, false)).Append("()\r\n");
 				builder.Append("{\r\n");
-				builder.Append("\treturn ").Append(classObj.SourceName).Append("::StaticClass();\r\n");
+				builder.Append("\treturn ").Append(classObj.SourceName).Append("::GetPrivateStaticClass();\r\n");
 				builder.Append("}\r\n");
 			}
 
