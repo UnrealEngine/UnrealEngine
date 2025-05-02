@@ -40,7 +40,7 @@ public:
 
     static BodyMeasurement CreateSemanticMeasurement(const std::string& name, const Eigen::VectorXf& weights);
 
-    void UpdateVisualizationMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling, const HalfEdgeMesh<float>& heTopology);
+    void UpdateVisualizationMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling);
 
     Eigen::Matrix3Xf GetMeasurementPoints() const;
     Eigen::Matrix3Xf GetMeasurementDebugPoints(const Eigen::Matrix3Xf& vertices) const;

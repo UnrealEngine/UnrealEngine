@@ -16,36 +16,6 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-Eigen::Matrix3Xf RemoveConcavePoints(const Eigen::Matrix3Xf& inputPoints, const Eigen::Vector3f& normal)
-{
-    std::vector<int> indicesToKeep(inputPoints.cols());
-    std::iota(indicesToKeep.begin(), indicesToKeep.end(), 0);
-
-    Eigen::Vector3f v0 = inputPoints.col(indicesToKeep[0]);
-    Eigen::Vector3f v1 = inputPoints.col(indicesToKeep[1]);
-    Eigen::Vector3f v2 = inputPoints.col(indicesToKeep[2]);
-    size_t i = 1;
-    while (i + 2 < indicesToKeep.size())
-    {
-        v2 = inputPoints.col(indicesToKeep[i + 1]);
-        const Eigen::Vector3f e0 = (v1 - v0).normalized();
-        const Eigen::Vector3f e1 = (v2 - v1).normalized();
-        if (e0.cross(e1).dot(normal) > 0.0f)
-        {
-            i++;
-            v0 = v1;
-            v1 = v2;
-        }
-        else
-        {
-            indicesToKeep.erase(indicesToKeep.begin() + i);
-            v1 = v2;
-        }
-    }
-
-    return inputPoints(Eigen::all, indicesToKeep);
-}
-
 BodyMeasurement BodyMeasurement::CreateSemanticMeasurement(const std::string& name, const Eigen::VectorXf& weights)
 {
     BodyMeasurement bodyMeasurement;
@@ -318,7 +288,7 @@ void BodyMeasurement::UpdateBodyMeasurementPoints(std::vector<BodyMeasurement>& 
                     }
                 }
             }
-            measurement.UpdateVisualizationMeasurementPoints(vertices, 5, heTopology);
+            measurement.UpdateVisualizationMeasurementPoints(vertices, 5);
         }
     };
     if (threadPool) threadPool->AddTaskRangeAndWait((int)measurements.size(), updateMeasurements);
@@ -326,7 +296,7 @@ void BodyMeasurement::UpdateBodyMeasurementPoints(std::vector<BodyMeasurement>& 
 
 }
 
-void BodyMeasurement::UpdateVisualizationMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling, const HalfEdgeMesh<float>& heTopology)
+void BodyMeasurement::UpdateVisualizationMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling)
 {
     Eigen::Matrix3Xf measurementPoints;
 
@@ -346,41 +316,19 @@ void BodyMeasurement::UpdateVisualizationMeasurementPoints(const Eigen::Matrix3X
 
         if (GetType() == BodyMeasurement::Circumference && resampling > 0)
         {
-            Eigen::Matrix3Xf resampledPoints = Eigen::Matrix3Xf::Zero(3, resampling * m_vertexIDs.size() + 1);
+            measurementPoints.conservativeResize(Eigen::NoChange, measurementPoints.cols() - 1);
             const Eigen::Vector3f& pointOnPlane = vertices.col(m_vertexIDs[0]);
-
             auto projectToPlane = [&](const Eigen::Vector3f& point) {
                 Eigen::Vector3f n = m_normal;
                 float d = (point - pointOnPlane).dot(n);
                 return point - d * n;
             };
 
-            Eigen::Vector3f centerPoint = projectToPlane(measurementPoints.rowwise().mean());
-
-            for (int i = 0; i < (int)m_vertexIDs.size(); ++i)
+            Eigen::Matrix3Xf resampledPoints = CatmullRom<float, 3>(measurementPoints, resampling, true).SampledPoints().ControlPoints();
+            for (int i = 0; i < (int)resampledPoints.cols(); ++i)
             {
-                int previous = i - 1;
-                int current = i;
-
-                if (i == 0)
-                {
-                    current = 0;
-                    previous = (int)m_vertexIDs.size() - 1;
-                }
-
-                Eigen::Vector3f c = measurementPoints.col(current) - measurementPoints.col(previous);
-                resampledPoints.col(resampling * previous) = projectToPlane(measurementPoints.col(previous));
-                for (int j = 1; j < resampling; ++j)
-                {
-                    Eigen::Vector3f p = measurementPoints.col(previous) + (float)((float)j / (float)resampling) * c;
-                    Eigen::Vector3f d = (p - centerPoint).normalized();
-                    const auto& closestFaceCoord = ClosestMeshCoordToLine(heTopology, vertices, m_vertexIDs[current], p, d);
-                    resampledPoints.col(resampling * previous + j) = projectToPlane(closestFaceCoord.bc.Evaluate<3>(vertices));
-                }
+                resampledPoints.col(i) = projectToPlane(resampledPoints.col(i));
             }
-
-            resampledPoints = RemoveConcavePoints(resampledPoints, m_normal);
-            resampledPoints.rightCols(1) = vertices.col(m_vertexIDs[0]);
             measurementPoints = resampledPoints;
         }
     }
