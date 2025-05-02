@@ -95,7 +95,7 @@ FAutoConsoleVariableRef CVarTraceDistanceScale(
 );
 
 // Project setting driven by RendererSettings
-int32 GLumenTraceMeshSDFs = 1;
+int32 GLumenTraceMeshSDFs = 0;
 FAutoConsoleVariableRef CVarLumenTraceMeshSDFs(
 	TEXT("r.Lumen.TraceMeshSDFs"),
 	GLumenTraceMeshSDFs,

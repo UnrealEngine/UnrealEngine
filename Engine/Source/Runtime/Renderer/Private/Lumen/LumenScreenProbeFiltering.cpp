@@ -55,11 +55,11 @@ FAutoConsoleVariableRef GVarLumenScreenProbeGatherNumMips(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenScreenProbeGatherMaxRayIntensity = 40;
+float GLumenScreenProbeGatherMaxRayIntensity = 10.0f;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherMaxRayIntensity(
 	TEXT("r.Lumen.ScreenProbeGather.MaxRayIntensity"),
 	GLumenScreenProbeGatherMaxRayIntensity,
-	TEXT("Clamps the maximum ray lighting intensity (with PreExposure) to reduce fireflies."),
+	TEXT("Clamps the maximum ray lighting intensity (with PreExposure) to reduce fireflies. Lower values reduce noise, but also remove some interesting GI features."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
