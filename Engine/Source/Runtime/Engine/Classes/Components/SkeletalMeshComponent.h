@@ -1779,6 +1779,14 @@ public:
 	ENGINE_API FDelegateHandle RegisterOnSkeletalMeshPropertyChanged(const FOnSkeletalMeshPropertyChanged& Delegate);
 	ENGINE_API void UnregisterOnSkeletalMeshPropertyChanged(FDelegateHandle Handle);
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSkeletalMeshUnregisterd, const USkeletalMeshComponent*)
+	FOnSkeletalMeshUnregisterd OnSkeletalMeshUnregistered;
+	typedef FOnSkeletalMeshUnregisterd::FDelegate FOnSkeletalMeshUnregisteredDelegate;
+
+	/** Register / Unregister delegates called when the mesh component is unregistered. */
+	ENGINE_API FDelegateHandle RegisterOnSkeletalMeshUnregistered(const FOnSkeletalMeshUnregisteredDelegate& Delegate);
+	ENGINE_API void UnregisterOnSkeletalMeshUnregistered(FDelegateHandle Handle);
+
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Validates the animation asset or blueprint, making sure it is compatible with the current skeleton */

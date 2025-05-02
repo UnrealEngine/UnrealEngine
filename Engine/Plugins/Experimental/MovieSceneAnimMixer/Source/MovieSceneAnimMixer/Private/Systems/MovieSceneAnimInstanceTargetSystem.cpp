@@ -475,15 +475,26 @@ namespace UE::MovieScene
 #if WITH_EDITOR
 			if (GEditor && bWasCreated)
 			{
-				FDelegateHandle NewDelegateHandle = GEditor->OnBlueprintPreCompile().AddLambda([CurrentAnimInstanceWeakPtr, SkeletalMeshComponentWeakPtr](const UBlueprint* InBlueprint)
+				FDelegateHandle PreCompileHandle = GEditor->OnBlueprintPreCompile().AddLambda([CurrentAnimInstanceWeakPtr, SkeletalMeshComponentWeakPtr](const UBlueprint* InBlueprint)
 				{
 					if (CurrentAnimInstanceWeakPtr.IsValid() && SkeletalMeshComponentWeakPtr.IsValid() && InBlueprint && CurrentAnimInstanceWeakPtr->GetClass() == InBlueprint->GeneratedClass)
 					{
 						FAnimCustomInstanceHelper::UnbindFromSkeletalMeshComponent<USequencerMixedAnimInstance>(SkeletalMeshComponentWeakPtr.Get());
 					}
 				});
+				
+				auto UnregisteredLambda = USkeletalMeshComponent::FOnSkeletalMeshUnregisteredDelegate::CreateLambda([CurrentAnimInstanceWeakPtr, SkeletalMeshComponentWeakPtr](const USkeletalMeshComponent* InMeshComponent)
+				{
+					if (CurrentAnimInstanceWeakPtr.IsValid() && SkeletalMeshComponentWeakPtr.IsValid() && InMeshComponent == SkeletalMeshComponentWeakPtr.Get())
+					{
+						FAnimCustomInstanceHelper::UnbindFromSkeletalMeshComponent<USequencerMixedAnimInstance>(SkeletalMeshComponentWeakPtr.Get());
+					}
+				});
+
+				FDelegateHandle SkeletalMeshUnregisteredHandle = SkeletalMeshComponent->RegisterOnSkeletalMeshUnregistered(UnregisteredLambda);
 			
-				System->Handles.Add(NewDelegateHandle);
+				System->PreCompileHandles.Add(PreCompileHandle);
+				System->MeshUnregisteredHandles.Add({SkeletalMeshUnregisteredHandle, SkeletalMeshComponentWeakPtr});
 			}
 #endif
 			
@@ -543,9 +554,17 @@ UMovieSceneAnimInstanceTargetSystem::~UMovieSceneAnimInstanceTargetSystem()
 {
 	if (GEditor)
 	{
-		for (FDelegateHandle Handle : Handles)
+		for (FDelegateHandle Handle : PreCompileHandles)
 		{
 			GEditor->OnBlueprintPreCompile().Remove(Handle);
+		}
+
+		for (TTuple<FDelegateHandle, TWeakObjectPtr<USkeletalMeshComponent>> HandlePair : MeshUnregisteredHandles)
+		{
+			if (TStrongObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent = HandlePair.Value.Pin())
+			{
+				SkeletalMeshComponent->UnregisterOnSkeletalMeshUnregistered(HandlePair.Key);
+			}
 		}
 	}
 }

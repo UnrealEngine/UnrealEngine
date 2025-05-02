@@ -123,7 +123,8 @@ public:
 #if WITH_EDITOR
 	virtual ~UMovieSceneAnimInstanceTargetSystem() override;
 
-	TArray<FDelegateHandle> Handles;
+	TArray<FDelegateHandle> PreCompileHandles;
+	TArray<TTuple<FDelegateHandle, TWeakObjectPtr<USkeletalMeshComponent>>> MeshUnregisteredHandles;
 #endif
 	
 private:

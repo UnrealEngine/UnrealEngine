@@ -1058,6 +1058,10 @@ void USkeletalMeshComponent::OnUnregister()
 	//clothing actors will be re-created in TickClothing
 	ReleaseAllClothingResources();
 
+#if WITH_EDITOR
+	OnSkeletalMeshUnregistered.Broadcast(this);
+#endif
+	
 	if (AnimScriptInstance)
 	{
 		AnimScriptInstance->UninitializeAnimation();
@@ -1412,6 +1416,16 @@ void USkeletalMeshComponent::BeginPlay()
 }
 
 #if WITH_EDITOR
+FDelegateHandle USkeletalMeshComponent::RegisterOnSkeletalMeshUnregistered(const FOnSkeletalMeshUnregisteredDelegate& Delegate)
+{
+	return OnSkeletalMeshUnregistered.Add(Delegate);
+}
+
+void USkeletalMeshComponent::UnregisterOnSkeletalMeshUnregistered(FDelegateHandle Handle)
+{
+	OnSkeletalMeshUnregistered.Remove(Handle);
+}
+
 void USkeletalMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
