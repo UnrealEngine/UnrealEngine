@@ -26,3 +26,16 @@ UFbxAssetImportData::UFbxAssetImportData(const FObjectInitializer& ObjectInitial
 {
 	
 }
+
+void UFbxAssetImportData::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+{
+	FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UFbxAssetImportData, CoordinateSystemPolicy))
+	{
+		bConvertScene = CoordinateSystemPolicy != ECoordinateSystemPolicy::KeepXYZAxes;
+		bForceFrontXAxis = CoordinateSystemPolicy == ECoordinateSystemPolicy::MatchUpForwardAxes;
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}

@@ -98,6 +98,10 @@
 #include "Cooker/PackageBuildDependencyTracker.h"
 #include "EditorAxisDisplayInfo.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
+#include "Factories/FbxAnimSequenceImportData.h"
+#include "Factories/FbxAssetImportData.h"
+#include "Factories/FbxSkeletalMeshImportData.h"
+#include "Factories/FbxStaticMeshImportData.h"
 
 
 #define USE_UNIT_TESTS 0
@@ -244,6 +248,21 @@ FUnrealEdMisc::FUnrealEdMisc() :
 		{
 			// Adjust the default SceneThumbnailInfo to look down the forward axis
 			USceneThumbnailInfo::StaticClass()->GetDefaultObject<USceneThumbnailInfo>()->OrbitYaw += 90.f;
+			
+			// Adjust the default FbxAssetImportData's properties related to character orientation to look down the forward axis
+			auto AdjustDefaultProperties = [](UFbxAssetImportData* FbxAssetImportData)
+				{
+					if (FbxAssetImportData)
+					{
+						FbxAssetImportData->bUsingLUFCoordinateSysem = true;
+						FbxAssetImportData->bConvertScene = true;
+						FbxAssetImportData->bForceFrontXAxis = true;
+					}
+				};
+
+			AdjustDefaultProperties(UFbxStaticMeshImportData::StaticClass()->GetDefaultObject<UFbxStaticMeshImportData>());
+			AdjustDefaultProperties(UFbxSkeletalMeshImportData::StaticClass()->GetDefaultObject<UFbxSkeletalMeshImportData>());
+			AdjustDefaultProperties(UFbxAnimSequenceImportData::StaticClass()->GetDefaultObject<UFbxAnimSequenceImportData>());
 		}
 	}
 }

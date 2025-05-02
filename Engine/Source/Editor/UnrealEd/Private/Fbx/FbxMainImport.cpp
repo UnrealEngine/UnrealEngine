@@ -38,6 +38,7 @@
 #include "IMeshReductionInterfaces.h"
 #include "ObjectTools.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "Misc/NamePermissionList.h"
@@ -210,7 +211,20 @@ FBXImportOptions* GetImportOptions( UnFbx::FFbxImporter* FbxImporter, UFbxImport
 			});
 			
 		}
-		
+
+		auto UpdateCoordinateSystemPolicy = [](UFbxAssetImportData* FbxAssetImportData)
+			{
+				if (FbxAssetImportData)
+				{
+					FbxAssetImportData->bUsingLUFCoordinateSysem = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
+					FbxAssetImportData->CoordinateSystemPolicy = FbxAssetImportData->bConvertScene ? (FbxAssetImportData->bForceFrontXAxis ? ECoordinateSystemPolicy::MatchUpForwardAxes : ECoordinateSystemPolicy::MatchUpAxis) : ECoordinateSystemPolicy::KeepXYZAxes;
+				}
+			};
+
+		UpdateCoordinateSystemPolicy(ImportUI->StaticMeshImportData);
+		UpdateCoordinateSystemPolicy(ImportUI->SkeletalMeshImportData);
+		UpdateCoordinateSystemPolicy(ImportUI->AnimSequenceImportData);
+
 		TSharedPtr<SWindow> ParentWindow;
 
 		if( FModuleManager::Get().IsModuleLoaded( "MainFrame" ) )
@@ -283,20 +297,22 @@ FBXImportOptions* GetImportOptions( UnFbx::FFbxImporter* FbxImporter, UFbxImport
 
 		UFbxImportUI::SaveOptions(ImportUI);
 
-		if( ImportUI->StaticMeshImportData )
-		{
-			UFbxImportUI::SaveOptions(ImportUI->StaticMeshImportData);
-		}
+		auto SaveImportData = [](UFbxAssetImportData* FbxAssetImportData)
+			{
+				if (FbxAssetImportData)
+				{
+					if (FbxAssetImportData->bUsingLUFCoordinateSysem)
+					{
+						FbxAssetImportData->bConvertScene = FbxAssetImportData->CoordinateSystemPolicy != ECoordinateSystemPolicy::KeepXYZAxes;
+						FbxAssetImportData->bForceFrontXAxis = FbxAssetImportData->CoordinateSystemPolicy == ECoordinateSystemPolicy::MatchUpForwardAxes;
+					}
+					UFbxImportUI::SaveOptions(FbxAssetImportData);
+				}
+			};
 
-		if( ImportUI->SkeletalMeshImportData )
-		{
-			UFbxImportUI::SaveOptions(ImportUI->SkeletalMeshImportData);
-		}
-
-		if( ImportUI->AnimSequenceImportData )
-		{
-			UFbxImportUI::SaveOptions(ImportUI->AnimSequenceImportData);
-		}
+		SaveImportData(ImportUI->StaticMeshImportData);
+		SaveImportData(ImportUI->SkeletalMeshImportData);
+		SaveImportData(ImportUI->AnimSequenceImportData);
 
 		if( ImportUI->TextureImportData )
 		{
