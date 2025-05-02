@@ -122,6 +122,11 @@ struct FStateTreeReferenceOverrideItem
 		, StateTreeReference(InStateTreeReference)
 	{
 	}
+	FStateTreeReferenceOverrideItem(const FGameplayTag InStateTag, FStateTreeReference&& InStateTreeReference)
+		: StateTag(InStateTag)
+		, StateTreeReference(MoveTemp(InStateTreeReference))
+	{
+	}
 	
 	FGameplayTag GetStateTag() const
 	{
@@ -180,6 +185,24 @@ struct FStateTreeReferenceOverrides
 		else
 		{
 			OverrideItems.Emplace(StateTag, StateTreeReference);
+		}
+	}
+
+	/** Adds or replaces override for a selected tag. */
+	void AddOverride(FStateTreeReferenceOverrideItem OverrideItem)
+	{
+		FStateTreeReferenceOverrideItem* FoundOverride = OverrideItems.FindByPredicate([&OverrideItem](const FStateTreeReferenceOverrideItem& Override)
+			{
+				return Override.GetStateTag() == OverrideItem.GetStateTag();
+			});
+
+		if (FoundOverride)
+		{
+			*FoundOverride = MoveTemp(OverrideItem);
+		}
+		else
+		{
+			OverrideItems.Emplace(MoveTemp(OverrideItem));
 		}
 	}
 

@@ -73,13 +73,36 @@ public:
 	UE_API TSubclassOf<UStateTreeSchema> GetSchema() const override;
 	//~ END
 
-	/** Stops currently running StateTree and sets new state tree reference. */
+	/**
+	 * Sets a new state tree.
+	 * The state tree won't be set if the logic is running.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Gameplay|StateTree")
 	UE_API void SetStateTree(UStateTree* StateTree);
 
-	/** Stops currently running StateTree and sets new state tree reference. */
+	/**
+	 * Sets a new state tree reference.
+	 * The state tree reference won't be set if the logic is running.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Gameplay|StateTree")
 	UE_API void SetStateTreeReference(FStateTreeReference StateTreeReference);
+
+	/**
+	 * Set the linked state tree overrides.
+	 * The overrides won't be set if they do not use the StateTreeComponentSchema schema.
+	 */
+	UE_API void SetLinkedStateTreeOverrides(FStateTreeReferenceOverrides Overrides);
+
+	/**
+	 * Add a linked state tree override.
+	 * The override won't be set if it doesn't use the StateTreeComponentSchema schema.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay|StateTree")
+	UE_API void AddLinkedStateTreeOverrides(const FGameplayTag StateTag, FStateTreeReference StateTreeReference);
+
+	/** Remove a linked state tree override. */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay|StateTree")
+	UE_API void RemoveLinkedStateTreeOverrides(const FGameplayTag StateTag);
 	
 	/**
 	 * Sets whether the State Tree is started automatically on being play.
