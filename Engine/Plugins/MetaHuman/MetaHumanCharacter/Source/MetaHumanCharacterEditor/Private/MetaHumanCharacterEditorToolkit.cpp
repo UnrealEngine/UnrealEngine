@@ -902,7 +902,7 @@ bool FMetaHumanCharacterEditorToolkit::CanExportCombinedSkelMesh() const
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	if (MetaHumanCharacter->IsCharacterValid())
 	{
-		return MetaHumanCharacter->HasFaceDNA();
+		return true;
 	}
 
 	return false;

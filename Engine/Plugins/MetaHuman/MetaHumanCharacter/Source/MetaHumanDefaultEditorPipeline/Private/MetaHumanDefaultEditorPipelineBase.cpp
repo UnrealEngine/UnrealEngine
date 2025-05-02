@@ -115,6 +115,8 @@ struct FCharacterPipelineData
 	TMap<FName, UMaterialInterface*> FaceRemovedMaterialSlots;
 	TArray<UTexture2D*> FaceBakedNormalsTextures;
 	USkeletalMesh* MergedHeadAndBody = nullptr;
+	bool bSkipTransferSkinWeights = false;
+	bool bStripSimMesh = false;
 };
 
 UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
@@ -280,6 +282,9 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				PipelineData.FaceMesh = PreviewAssets.FaceMesh;
 				PipelineData.BodyMesh = PreviewAssets.BodyMesh;
 				PipelineData.BodyMeasurements = PreviewAssets.BodyMeasurements;
+				// no skin transfer is required when no rig is available as animation is disabled anyhow
+				PipelineData.bSkipTransferSkinWeights = !Character->HasFaceDNA();
+				PipelineData.bStripSimMesh = !Character->HasFaceDNA();
 
 				GenerateMergedMesh(PipelineData);
 			}
@@ -293,8 +298,9 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				PipelineData.FaceMesh = GeneratedAssets.FaceMesh;
 				PipelineData.BodyMesh = GeneratedAssets.BodyMesh;
 				PipelineData.BodyMeasurements = GeneratedAssets.BodyMeasurements;
-
 				PipelineData.GeneratedAssets = GeneratedAssets;
+				PipelineData.bSkipTransferSkinWeights = false;
+				PipelineData.bStripSimMesh = false;
 
 				check(GeneratedAssets.FaceMesh);
 				check(GeneratedAssets.BodyMesh);
@@ -791,15 +797,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_TargetBodyPropertyName, Pair.Value.MergedHeadAndBody);
 					FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName, ClothAsset);
 
-					// Some settings we could use in future
-					{
-						const bool bSkipTransferSkinWeights = false;
-						FittedOutfitVariableOverrides.OverrideVariableBool("SkipTransferSkinWeights", bSkipTransferSkinWeights);
-
-						const bool bStripSimMesh = false;
-						FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", bStripSimMesh);
-					}
-
+					FittedOutfitVariableOverrides.OverrideVariableBool("SkipTransferSkinWeights", Pair.Value.bSkipTransferSkinWeights);
+					FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", Pair.Value.bStripSimMesh);
+			
 					FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
 
 					ClothForCharacter = FittedOutfit;

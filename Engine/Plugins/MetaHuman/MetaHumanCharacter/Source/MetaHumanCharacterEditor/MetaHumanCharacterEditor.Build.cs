@@ -100,6 +100,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"FileUtilities",
 			"JsonUtilities",
 			"RigLogicLib",
+			"MeshConversion"
 		});
 	}
 }

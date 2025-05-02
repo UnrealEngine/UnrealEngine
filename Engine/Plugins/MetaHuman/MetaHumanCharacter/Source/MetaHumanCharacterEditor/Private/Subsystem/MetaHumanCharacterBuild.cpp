@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Subsystem/MetaHumanCharacterBuild.h"
 
+#include "Subsystem/MetaHumanCharacterSkelmeshHelper.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
@@ -162,6 +163,7 @@ namespace UE::MetaHuman::Build
 	static USkeletalMesh* MergeHeadAndBody(
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
+		UObject* InOuter,
 		const FString& InAssetPathAndName)
 	{
 		const TArray<TPair<int32, int32>> BodyFaceLodPairing =
@@ -229,7 +231,7 @@ namespace UE::MetaHuman::Build
 			{
 				return nullptr;
 			}
-
+			
 			// Face mesh for this LOD
 			UDynamicMesh* FaceMeshLOD = SkelMeshToDynamic(InFaceMesh, Pair.Value);
 
@@ -244,7 +246,7 @@ namespace UE::MetaHuman::Build
 
 			TArray<FGeometryScriptBoneInfo> BodyBonesInfo;
 			UGeometryScriptLibrary_MeshBoneWeightFunctions::GetAllBonesInfo(BodyMeshLOD, BodyBonesInfo);
-
+			
 			TArray<int32> FaceBonesToBodyBonesMap;
 			FaceBonesToBodyBonesMap.AddUninitialized(FaceBonesInfo.Num());
 			for (int32 FaceBoneIndex = 0; FaceBoneIndex < FaceBonesInfo.Num(); ++FaceBoneIndex)
@@ -278,7 +280,7 @@ namespace UE::MetaHuman::Build
 				}
 				FaceBonesToBodyBonesMap[FaceBoneIndex] = FaceBonesToBodyBonesMap[MappedFaceBoneIndex];
 			}
-
+			
 			// set face skinning
 			for (int32 VertexID = 0; VertexID < FaceMeshLOD->GetMeshRef().VertexCount(); ++VertexID)
 			{
@@ -336,7 +338,7 @@ namespace UE::MetaHuman::Build
 		FString AssetPathAndName = InAssetPathAndName;
 
 		// Generate unique path for the skeletal mesh, if not already provided
-		if (AssetPathAndName.IsEmpty())
+		if (!InOuter && AssetPathAndName.IsEmpty())
 		{
 			EGeometryScriptOutcomePins Result;
 			FGeometryScriptUniqueAssetNameOptions Options;
@@ -364,12 +366,24 @@ namespace UE::MetaHuman::Build
 
 			EGeometryScriptOutcomePins Result;
 
-			MergedSkelMesh = UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewSkeletalMeshAssetFromMeshLODs(
-				MergedLODs,
-				TargetSkeleton,
-				AssetPathAndName,
-				Options,
-				Result);
+			if (AssetPathAndName.IsEmpty())
+			{
+				MergedSkelMesh = UE::MetaHuman::Build::CreateNewIncompleteSkeletalIncludingMeshDescriptions(
+					InOuter,
+					MergedLODs,
+					TargetSkeleton,
+					Options,
+					Result);
+			}
+			else
+			{
+				MergedSkelMesh = UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewSkeletalMeshAssetFromMeshLODs(
+					MergedLODs,
+					TargetSkeleton,
+					AssetPathAndName,
+					Options,
+					Result);
+			}
 
 			if (Result != EGeometryScriptOutcomePins::Success)
 			{
@@ -1106,6 +1120,7 @@ USkeletalMesh* FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateAsset(
 	return UE::MetaHuman::Build::MergeHeadAndBody(
 		InFaceMesh,
 		InBodyMesh,
+		nullptr,
 		InAssetPathAndName);
 }
 
@@ -1117,17 +1132,8 @@ USkeletalMesh* FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
 	USkeletalMesh* MergedSkelMesh = UE::MetaHuman::Build::MergeHeadAndBody(
 		InFaceMesh,
 		InBodyMesh,
+		InOuter,
 		TEXT(""));
-
-	if (MergedSkelMesh)
-	{
-		// We don't actually want to create the skeletal mesh asset here, but only assets can
-		// be created with the GeometryScript. UEMHC will update the needed flags and make it
-		// a proper asset under a package, but we want to be able GC it if something goes wrong.
-		MergedSkelMesh->ClearFlags(RF_Public | RF_Standalone);
-		MergedSkelMesh->SetFlags(RF_Transient);
-		MergedSkelMesh->Rename(nullptr, InOuter);
-	}
 
 	return MergedSkelMesh;
 }

@@ -1414,7 +1414,6 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 
 	if (bDnaApplied)
 	{
-		RunCharacterEditorPipelineForPreview(InCharacter);
 		return Dna;
 	}
 
@@ -1506,6 +1505,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharac
 	{
 		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), InFaceDNAReader->GetBlendShapeChannelCount() > 0);
 		InCharacter->MarkPackageDirty();
+
+		RunCharacterEditorPipelineForPreview(InCharacter);
+
 	}
 
 	EnableSkeletalPostProcessing(InCharacter);
@@ -1879,6 +1881,8 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 			// Store the DNA into the character asset
 			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
 			Character->MarkPackageDirty();
+
+			RunCharacterEditorPipelineForPreview(Character);
 
             TUniquePtr<FAutoRigCommandChange> Change = MakeUnique<FAutoRigCommandChange>(
                 DNABuffer,
