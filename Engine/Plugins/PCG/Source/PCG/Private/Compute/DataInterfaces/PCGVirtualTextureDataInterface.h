@@ -10,7 +10,7 @@
 class FPCGVirtualTextureDataInterfaceParameters;
 class URuntimeVirtualTexture;
 
-namespace PCGVirtualTextureDataInterfaceConstants
+namespace PCGVirtualTextureDIConstants
 {
 	/**
 	 * The maximum number of virtual textures which can be bound to a PCGVirtualTextureDataInterface.
@@ -81,8 +81,8 @@ public:
 protected:
 	using FParameters = FPCGVirtualTextureDataInterfaceParameters;
 
-	ERuntimeVirtualTextureMaterialType MaterialTypes[PCGVirtualTextureDataInterfaceConstants::MAX_NUM_BINDINGS];
-	PCGVirtualTextureCommon::FVirtualTextureLayer Layers[PCGVirtualTextureDataInterfaceConstants::MAX_NUM_LAYERS * PCGVirtualTextureDataInterfaceConstants::MAX_NUM_BINDINGS];
-	PCGVirtualTextureCommon::FVirtualTexturePageTable PageTables[PCGVirtualTextureDataInterfaceConstants::MAX_NUM_LAYERS * PCGVirtualTextureDataInterfaceConstants::MAX_NUM_BINDINGS];
+	ERuntimeVirtualTextureMaterialType MaterialTypes[PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS];
+	PCGVirtualTextureCommon::FVirtualTextureLayer Layers[PCGVirtualTextureDIConstants::MAX_NUM_LAYERS * PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS];
+	PCGVirtualTextureCommon::FVirtualTexturePageTable PageTables[PCGVirtualTextureDIConstants::MAX_NUM_LAYERS * PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS];
 	int32 NumVirtualTextures = 0;
 };

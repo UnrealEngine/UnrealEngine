@@ -21,13 +21,13 @@ PCG_VIRTUAL_TEXTURE_DECLARATION(3)
 #undef PCG_VIRTUAL_TEXTURE_DECLARATION
 
 // Layer infos
-uint4 {DataInterfaceName}_MaterialTypes[MAX_NUM_BINDINGS];
-uint4 {DataInterfaceName}_ValidLayerMasks[MAX_NUM_BINDINGS];
-float4 {DataInterfaceName}_LWCTiles[MAX_NUM_BINDINGS];
-float4x4 {DataInterfaceName}_WorldToUVTransforms[MAX_NUM_BINDINGS];
-uint4 {DataInterfaceName}_Adaptive[MAX_NUM_BINDINGS * MAX_NUM_LAYERS];
-uint4 {DataInterfaceName}_Uniforms[MAX_NUM_BINDINGS * MAX_NUM_LAYERS];
-uint4 {DataInterfaceName}_PageTableUniforms[MAX_NUM_BINDINGS * 2];
+uint4 {DataInterfaceName}_MaterialTypes[PCG_MAX_NUM_BINDINGS];
+uint4 {DataInterfaceName}_ValidLayerMasks[PCG_MAX_NUM_BINDINGS];
+float4 {DataInterfaceName}_LWCTiles[PCG_MAX_NUM_BINDINGS];
+float4x4 {DataInterfaceName}_WorldToUVTransforms[PCG_MAX_NUM_BINDINGS];
+uint4 {DataInterfaceName}_Adaptive[PCG_MAX_NUM_BINDINGS * PCG_MAX_NUM_LAYERS];
+uint4 {DataInterfaceName}_Uniforms[PCG_MAX_NUM_BINDINGS * PCG_MAX_NUM_LAYERS];
+uint4 {DataInterfaceName}_PageTableUniforms[PCG_MAX_NUM_BINDINGS * 2];
 
 // Shared
 uint {DataInterfaceName}_NumVirtualTextures;
@@ -155,7 +155,7 @@ void SampleVirtualTexture_{DataInterfaceName}(
 	const uint ValidLayerMask = {DataInterfaceName}_ValidLayerMasks[InDataIndex].x;
 
 	{
-		const uint PackedLayerIndex = InDataIndex * MAX_NUM_LAYERS;
+		const uint PackedLayerIndex = InDataIndex * PCG_MAX_NUM_LAYERS;
 
 		uint Adaptive0 = {DataInterfaceName}_Adaptive[PackedLayerIndex + 0].x;
 		uint Adaptive1 = {DataInterfaceName}_Adaptive[PackedLayerIndex + 1].x;
