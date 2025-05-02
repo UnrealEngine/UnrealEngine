@@ -37,7 +37,11 @@ int32 UMovieSceneLiveLinkSubSectionLensRole::CreateChannelProxy(int32 InChannelI
 	if (SubSystem)
 	{
 		TSubclassOf<ULensModel> LensModelClass = SubSystem->GetRegisteredLensModel(LensData->LensModel);
-		LensModel = LensModelClass->GetDefaultObject<ULensModel>();
+
+		if (LensModelClass.Get())
+		{
+			LensModel = LensModelClass->GetDefaultObject<ULensModel>();
+		}
 	}
 
 	if (LensModel)
@@ -75,7 +79,11 @@ void UMovieSceneLiveLinkSubSectionLensRole::CreatePropertiesChannel()
 	if (SubSystem)
 	{
 		TSubclassOf<ULensModel> LensModelClass = SubSystem->GetRegisteredLensModel(LensData->LensModel);
-		LensModel = LensModelClass->GetDefaultObject<ULensModel>();
+
+		if (LensModelClass.Get())
+		{
+			LensModel = LensModelClass->GetDefaultObject<ULensModel>();
+		}
 	}
 
 	if (LensModel)
