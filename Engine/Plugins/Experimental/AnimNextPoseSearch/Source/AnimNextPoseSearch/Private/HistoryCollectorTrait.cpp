@@ -241,12 +241,13 @@ namespace UE::AnimNext
 		}
 #endif // WITH_EDITOR
 
-		if (!SharedData->PoseHistoryReferenceVariable.IsNone())
+		FName PoseHistoryReferenceVariableName = SharedData->GetPoseHistoryReferenceVariable(Binding);
+		if (!PoseHistoryReferenceVariableName.IsNone())
 		{
 			FAnimNextModuleInstance* ModuleInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
 			FPoseHistoryReference Reference;
 			Reference.PoseHistory = InstanceData->PoseHistoryPtr;
-			ModuleInstance->SetVariable(SharedData->PoseHistoryReferenceVariable, Reference);
+			ModuleInstance->SetVariable(PoseHistoryReferenceVariableName, Reference);
 		}
 		
 		check(InstanceData->PoseHistoryPtr.IsValid());

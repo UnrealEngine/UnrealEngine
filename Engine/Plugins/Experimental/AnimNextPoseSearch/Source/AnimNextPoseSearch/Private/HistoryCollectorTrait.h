@@ -108,6 +108,7 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 		GeneratorMacro(TrajectoryHistoryCount) \
 		GeneratorMacro(TrajectoryPredictionCount) \
 		GeneratorMacro(PredictionSamplingInterval) \
+		GeneratorMacro(PoseHistoryReferenceVariable) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextHistoryCollectorTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
