@@ -2,15 +2,15 @@
 
 #pragma once
 
-#include "Text3DTransformExtensionBase.h"
+#include "Text3DLayoutEffectBase.h"
 #include "Text3DTypes.h"
-#include "Text3DDefaultTransformExtension.generated.h"
+#include "Text3DLayoutTransformEffect.generated.h"
 
 class UCurveFloat;
 
 /** Extension that handles transform data for Text3D */
-UCLASS(MinimalAPI, EditInlineNew)
-class UText3DDefaultTransformExtension : public UText3DTransformExtensionBase
+UCLASS(MinimalAPI, EditInlineNew, ClassGroup=Text3D, DisplayName="TransformEffect")
+class UText3DLayoutTransformEffect : public UText3DLayoutEffectBase
 {
 	GENERATED_BODY()
 
@@ -40,11 +40,19 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
-	TEXT3D_API void SetLocationDistance(const FVector& Distance);
+	TEXT3D_API void SetLocationBegin(const FVector& InBegin);
 
-	FVector GetLocationDistance() const
+	FVector GetLocationBegin() const
 	{
-		return LocationDistance;
+		return LocationBegin;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
+	TEXT3D_API void SetLocationEnd(const FVector& InEnd);
+
+	FVector GetLocationEnd() const
+	{
+		return LocationEnd;
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
@@ -153,7 +161,7 @@ public:
 
 
 protected:
-	UText3DDefaultTransformExtension();
+	UText3DLayoutTransformEffect();
 
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -162,7 +170,7 @@ protected:
 	//~ End UObject
 
 	//~ Begin UText3DTransformExtensionBase
-	virtual void ApplyTransform(uint32 InGlyphIndex, uint32 InGlyphCount, FTransform& InGlyphTransform) override;
+	virtual void ApplyEffect(uint32 InGlyphIndex, uint32 InGlyphCount) override;
 	//~ End UText3DTransformExtensionBase
 
 	void OnTransformOptionsChanged();
@@ -182,7 +190,10 @@ protected:
 	EText3DCharacterEffectOrder LocationOrder = EText3DCharacterEffectOrder::Normal;
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides))
-	FVector LocationDistance = FVector(100.f, 0.f, 0.f);
+	FVector LocationBegin = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides))
+	FVector LocationEnd = FVector(100.f, 0.f, 0.f);
 
 	/** Provide a 0-1 ease curve, leaving this unset will result in linear ease */
 	UPROPERTY(EditAnywhere, Setter, Getter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides))

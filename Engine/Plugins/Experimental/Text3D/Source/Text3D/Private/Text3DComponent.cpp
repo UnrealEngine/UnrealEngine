@@ -11,6 +11,7 @@
 #include "Extensions/Text3DDefaultLayoutExtension.h"
 #include "Extensions/Text3DDefaultMaterialExtension.h"
 #include "Extensions/Text3DDefaultRenderingExtension.h"
+#include "Extensions/Text3DLayoutEffectBase.h"
 #include "Fonts/CompositeFont.h"
 #include "Internationalization/Regex.h"
 #include "Logs/Text3DLogs.h"
@@ -361,7 +362,7 @@ void UText3DComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 	{
 		OnFontPropertiesChanged();
 	}
-	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UText3DComponent, TransformExtensions))
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UText3DComponent, LayoutEffects))
 	{
 		EText3DRendererFlags Flags = EText3DRendererFlags::Layout;
 		EnumAddFlags(Flags, EText3DRendererFlags::Material);
@@ -562,6 +563,67 @@ float UText3DComponent::GetKerning() const
 UText3DRendererBase* UText3DComponent::GetTextRenderer() const
 {
 	return TextRenderer;
+}
+
+UText3DLayoutExtensionBase* UText3DComponent::GetLayoutExtension(TSubclassOf<UText3DLayoutExtensionBase> InExtensionClass)
+{
+	if (!LayoutExtension || !InExtensionClass.Get())
+	{
+		return nullptr;
+	}
+	
+	return LayoutExtension->IsA(InExtensionClass.Get()) ? LayoutExtension : nullptr;
+}
+
+UText3DMaterialExtensionBase* UText3DComponent::GetMaterialExtension(TSubclassOf<UText3DMaterialExtensionBase> InExtensionClass)
+{
+	if (!MaterialExtension || !InExtensionClass.Get())
+	{
+		return nullptr;
+	}
+	
+	return MaterialExtension->IsA(InExtensionClass.Get()) ? MaterialExtension : nullptr;
+}
+
+UText3DGeometryExtensionBase* UText3DComponent::GetGeometryExtension(TSubclassOf<UText3DGeometryExtensionBase> InExtensionClass)
+{
+	if (!GeometryExtension || !InExtensionClass.Get())
+	{
+		return nullptr;
+	}
+	
+	return GeometryExtension->IsA(InExtensionClass.Get()) ? GeometryExtension : nullptr;
+}
+
+UText3DRenderingExtensionBase* UText3DComponent::GetRenderingExtension(TSubclassOf<UText3DRenderingExtensionBase> InExtensionClass)
+{
+	if (!RenderingExtension || !InExtensionClass.Get())
+	{
+		return nullptr;
+	}
+	
+	return RenderingExtension->IsA(InExtensionClass.Get()) ? RenderingExtension : nullptr;
+}
+
+TArray<UText3DLayoutEffectBase*> UText3DComponent::GetLayoutEffects(TSubclassOf<UText3DLayoutEffectBase> InEffectClass)
+{
+	TArray<UText3DLayoutEffectBase*> Effects;
+
+	if (!InEffectClass.Get())
+	{
+		return Effects;
+	}
+
+	Effects.Reserve(LayoutEffects.Num());
+	for (UText3DLayoutEffectBase* LayoutEffect : LayoutEffects)
+	{
+		if (LayoutEffect && LayoutEffect->IsA(InEffectClass))
+		{
+			Effects.Add(LayoutEffect);
+		}
+	}
+
+	return Effects;
 }
 
 uint16 UText3DComponent::GetCharacterCount() const

@@ -26,7 +26,6 @@ namespace UE::Text3DEditor::Customization
 			const TSharedRef<FPropertySection> LayoutSection = PropertyModule.FindOrCreateSection(ComponentClassName, LayoutSectionName, FText::FromName(LayoutSectionName));
 			LayoutSection->AddCategory(TEXT("Layout"));
 			LayoutSection->AddCategory(TEXT("Character"));
-			LayoutSection->AddCategory(TEXT("Transform"));
 
 			const FName RenderingSectionName = TEXT("Rendering");
 			const TSharedRef<FPropertySection> RenderingSection = PropertyModule.FindOrCreateSection(ComponentClassName, RenderingSectionName, FText::FromName(RenderingSectionName));

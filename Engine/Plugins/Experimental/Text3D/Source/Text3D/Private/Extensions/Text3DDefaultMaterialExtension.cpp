@@ -20,7 +20,7 @@ void UText3DDefaultMaterialExtension::SetStyle(EText3DMaterialStyle InStyle)
 	}
 
 	Style = InStyle;
-	OnMaterialOptionsChanged();
+	OnCustomMaterialChanged();
 }
 
 void UText3DDefaultMaterialExtension::SetFrontColor(const FLinearColor& InColor)
@@ -177,6 +177,17 @@ void UText3DDefaultMaterialExtension::SetOpacity(float InOpacity)
 	OnMaterialOptionsChanged();
 }
 
+void UText3DDefaultMaterialExtension::SetUseMask(bool bInUseMask)
+{
+	if (bUseMask == bInUseMask)
+	{
+		return;
+	}
+
+	bUseMask = bInUseMask;
+	OnMaterialOptionsChanged();
+}
+
 void UText3DDefaultMaterialExtension::SetMaskOffset(float InMaskOffset)
 {
 	if (FMath::IsNearlyEqual(MaskOffset, InMaskOffset))
@@ -210,6 +221,17 @@ void UText3DDefaultMaterialExtension::SetMaskRotation(float InMaskRotation)
 	OnMaterialOptionsChanged();
 }
 
+void UText3DDefaultMaterialExtension::SetUseSingleMaterial(bool bInUse)
+{
+	if (bUseSingleMaterial == bInUse)
+	{
+		return;
+	}
+
+	bUseSingleMaterial = bInUse;
+	OnCustomMaterialChanged();
+}
+
 void UText3DDefaultMaterialExtension::SetFrontMaterial(UMaterialInterface* InMaterial)
 {
 	if (FrontMaterial == InMaterial)
@@ -218,7 +240,7 @@ void UText3DDefaultMaterialExtension::SetFrontMaterial(UMaterialInterface* InMat
 	}
 
 	FrontMaterial = InMaterial;
-	OnMaterialOptionsChanged();
+	OnCustomMaterialChanged();
 }
 
 void UText3DDefaultMaterialExtension::SetBevelMaterial(UMaterialInterface* InMaterial)
@@ -229,7 +251,7 @@ void UText3DDefaultMaterialExtension::SetBevelMaterial(UMaterialInterface* InMat
 	}
 	
 	BevelMaterial = InMaterial;
-	OnMaterialOptionsChanged();
+	OnCustomMaterialChanged();
 }
 
 void UText3DDefaultMaterialExtension::SetExtrudeMaterial(UMaterialInterface* InMaterial)
@@ -240,7 +262,7 @@ void UText3DDefaultMaterialExtension::SetExtrudeMaterial(UMaterialInterface* InM
 	}
 	
 	ExtrudeMaterial	= InMaterial;
-	OnMaterialOptionsChanged();
+	OnCustomMaterialChanged();
 }
 
 void UText3DDefaultMaterialExtension::SetBackMaterial(UMaterialInterface* InMaterial)
@@ -251,7 +273,7 @@ void UText3DDefaultMaterialExtension::SetBackMaterial(UMaterialInterface* InMate
 	}
 	
 	BackMaterial = InMaterial;
-	OnMaterialOptionsChanged();
+	OnCustomMaterialChanged();
 }
 
 EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(EText3DRendererFlags InFlag)
@@ -317,23 +339,22 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(EText3
 		const UText3DComponent* Text3DComponent = GetText3DComponent();
 
 		const FBox LocalBounds = Text3DComponent->GetBounds();
-		const FVector LocalBoundsLowerLeftCorner = Text3DComponent->GetRelativeRotation().RotateVector(LocalBounds.Min);
-		const FVector LocalBoundsExtent = Text3DComponent->GetRelativeRotation().RotateVector(LocalBounds.GetExtent());
+		const FVector LocalBoundsExtent = Text3DComponent->GetRelativeRotation().UnrotateVector(LocalBounds.GetSize());
 
 		const UText3DLayoutExtensionBase* LayoutExtension = Text3DComponent->GetLayoutExtension();
+		const FVector LineLocation = LayoutExtension->GetLineLocation(0);
 
 		const FVector TextScaleFactor = LayoutExtension->GetTextScale() * Text3DComponent->GetComponentScale();
-		const FVector BoundsLowerLeftCornerLocalScaled = LocalBoundsLowerLeftCorner / TextScaleFactor;
 		const FVector BoundsSizeScaled = LocalBoundsExtent / TextScaleFactor;
 
-		SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::BoundsOrigin, BoundsLowerLeftCornerLocalScaled);
+		SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::BoundsOrigin, LineLocation);
 		SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::BoundsSize, BoundsSizeScaled);
-		SetVectorParameter(Materials, UText3DProjectSettings::FMaterialParameters::TextPosition, FVector::ZeroVector);
 	}
 
 	if (BlendMode == EText3DMaterialBlendMode::Translucent)
 	{
 		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::Opacity, Opacity);
+		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskEnabled, bUseMask ? 1 : 0);
 		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskOffset, MaskOffset);
 		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskRotation, MaskRotation);
 		SetScalarParameter(Materials, UText3DProjectSettings::FMaterialParameters::MaskSmoothness, MaskSmoothness);
@@ -443,6 +464,18 @@ void UText3DDefaultMaterialExtension::OnMaterialOptionsChanged()
 	RequestUpdate(EText3DRendererFlags::Material);
 }
 
+void UText3DDefaultMaterialExtension::OnCustomMaterialChanged()
+{
+	if (bUseSingleMaterial && Style == EText3DMaterialStyle::Custom)
+	{
+		BackMaterial = FrontMaterial;
+		BevelMaterial = FrontMaterial;
+		ExtrudeMaterial = FrontMaterial;
+	}
+
+	OnMaterialOptionsChanged();
+}
+
 UMaterialInterface* UText3DDefaultMaterialExtension::GetMaterial(EText3DGroupType InGroup) const
 {
 	switch (InGroup)
@@ -522,7 +555,6 @@ void UText3DDefaultMaterialExtension::PostEditChangeProperty(FPropertyChangedEve
 
 	static const TSet<FName> PropertyNames =
 	{
-		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, Style),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, FrontColor),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, BackColor),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, ExtrudeColor),
@@ -537,16 +569,29 @@ void UText3DDefaultMaterialExtension::PostEditChangeProperty(FPropertyChangedEve
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, BlendMode),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, bIsUnlit),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, Opacity),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, bUseMask),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, MaskOffset),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, MaskSmoothness),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, MaskRotation),
+	};
+
+	static const TSet<FName> CustomPropertyNames =
+	{
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, Style),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, bUseSingleMaterial),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, FrontMaterial),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, BevelMaterial),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, ExtrudeMaterial),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultMaterialExtension, BackMaterial),
 	};
 
-	if (PropertyNames.Contains(InEvent.GetMemberPropertyName()))
+	const FName MemberPropertyName = InEvent.GetMemberPropertyName();
+
+	if (CustomPropertyNames.Contains(MemberPropertyName))
+	{
+		OnCustomMaterialChanged();
+	}
+	else if (PropertyNames.Contains(MemberPropertyName))
 	{
 		OnMaterialOptionsChanged();
 	}

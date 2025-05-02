@@ -6,7 +6,7 @@
 #include "Characters/Text3DCharacterTransform.h"
 #include "Engine/Texture2D.h"
 #include "Extensions/Text3DDefaultMaterialExtension.h"
-#include "Extensions/Text3DDefaultTransformExtension.h"
+#include "Extensions/Text3DLayoutTransformEffect.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
@@ -119,12 +119,12 @@ void UAvaText3DComponent::Serialize(FArchive& InArchive)
 			{
 				if (const UText3DCharacterTransform* CharacterTransform = Actor->FindComponentByClass<UText3DCharacterTransform>())
 				{
-					UText3DDefaultTransformExtension* TransformExtension = NewObject<UText3DDefaultTransformExtension>(this, TEXT("AvaTransformExtension"));
+					UText3DLayoutTransformEffect* TransformExtension = NewObject<UText3DLayoutTransformEffect>(this, TEXT("AvaTransformExtension"));
 
 					TransformExtension->SetLocationEnabled(CharacterTransform->GetLocationEnabled());
 					TransformExtension->SetLocationProgress(CharacterTransform->GetLocationProgress());
 					TransformExtension->SetLocationOrder(CharacterTransform->GetLocationOrder());
-					TransformExtension->SetLocationDistance(CharacterTransform->GetLocationDistance());
+					TransformExtension->SetLocationEnd(CharacterTransform->GetLocationDistance());
 
 					TransformExtension->SetRotationEnabled(CharacterTransform->GetRotationEnabled());
 					TransformExtension->SetRotationProgress(CharacterTransform->GetRotationProgress());
@@ -138,7 +138,7 @@ void UAvaText3DComponent::Serialize(FArchive& InArchive)
 					TransformExtension->SetScaleBegin(CharacterTransform->GetScaleBegin());
 					TransformExtension->SetScaleEnd(CharacterTransform->GetScaleEnd());
 
-					TransformExtensions.Emplace(TransformExtension);
+					LayoutEffects.Emplace(TransformExtension);
 				}
 			}
 

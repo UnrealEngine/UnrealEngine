@@ -10,12 +10,14 @@
 #include "ColorPicker/AvaViewportColorPickerActorClassRegistry.h"
 #include "ColorPicker/AvaViewportColorPickerAdapter.h"
 #include "DMObjectMaterialProperty.h"
+#include "Extensions/Text3DDefaultMaterialExtension.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAvalancheComponentVisualizersModule.h"
 #include "IDynamicMaterialEditorModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Text3DActor.h"
 #include "Visualizer/AvaTextVisualizer.h"
 
 void FAvaTextEditorModule::StartupModule()
@@ -48,40 +50,57 @@ void FAvaTextEditorModule::RegisterComponentVisualizers()
 
 void FAvaTextEditorModule::RegisterDynamicMaterialPropertyGenerator()
 {
-	IDynamicMaterialEditorModule::Get().RegisterCustomMaterialPropertyGenerator(
+	const TArray<UClass*> RegisterClasses
+	{
+		AText3DActor::StaticClass(),
 		AAvaTextActor::StaticClass(),
-		FDMGetObjectMaterialPropertiesDelegate::CreateLambda(
-			[](UObject* InObject)
-			{
-				static TArray<FProperty*> Text3DProperties = {
-					UText3DComponent::StaticClass()->FindPropertyByName("FrontMaterial"),
-					UText3DComponent::StaticClass()->FindPropertyByName("BevelMaterial"),
-					UText3DComponent::StaticClass()->FindPropertyByName("ExtrudeMaterial"),
-					UText3DComponent::StaticClass()->FindPropertyByName("BackMaterial")
-				};
+	};
 
-				TArray<FDMObjectMaterialProperty> Properties;
-
-				if (AAvaTextActor* AvaTextActor = Cast<AAvaTextActor>(InObject))
+	/**
+	 * Customize Text actor to only show material extension materials instead of all character slots
+	 */
+	for (UClass* RegisterClass : RegisterClasses)
+	{
+		IDynamicMaterialEditorModule::Get().RegisterCustomMaterialPropertyGenerator(
+			RegisterClass,
+			FDMGetObjectMaterialPropertiesDelegate::CreateLambda(
+				[](UObject* InObject)
 				{
-					if (UText3DComponent* TextComponent = AvaTextActor->GetText3DComponent())
+					UClass* MaterialExtensionClass = UText3DDefaultMaterialExtension::StaticClass();
+					static TArray<FProperty*> Text3DProperties =
 					{
-						Properties.Reserve(Text3DProperties.Num());
+						MaterialExtensionClass->FindPropertyByName("FrontMaterial"),
+						MaterialExtensionClass->FindPropertyByName("BevelMaterial"),
+						MaterialExtensionClass->FindPropertyByName("ExtrudeMaterial"),
+						MaterialExtensionClass->FindPropertyByName("BackMaterial")
+					};
 
-						for (FProperty* Property : Text3DProperties)
+					TArray<FDMObjectMaterialProperty> Properties;
+
+					if (const AActor* TextActor = Cast<AActor>(InObject))
+					{
+						if (const UText3DComponent* TextComponent = TextActor->FindComponentByClass<UText3DComponent>())
 						{
-							if (Property)
+							if (UText3DDefaultMaterialExtension* MaterialExtension = TextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 							{
-								Properties.Emplace(TextComponent, Property);
+								Properties.Reserve(Text3DProperties.Num());
+
+								for (FProperty* Property : Text3DProperties)
+								{
+									if (Property)
+									{
+										Properties.Emplace(MaterialExtension, Property);
+									}
+								}
 							}
 						}
 					}
-				}
 
-				return Properties;
-			}
-		)
-	);
+					return Properties;
+				}
+			)
+		);
+	}
 }
 
 IMPLEMENT_MODULE(FAvaTextEditorModule, AvalancheTextEditor)

@@ -6,7 +6,7 @@
 #include "Characters/Text3DCharacterBase.h"
 #include "Engine/Font.h"
 #include "Extensions/Text3DGeometryExtensionBase.h"
-#include "Extensions/Text3DTransformExtensionBase.h"
+#include "Extensions/Text3DLayoutEffectBase.h"
 #include "Fonts/SlateTextShaper.h"
 #include "Framework/Text/PlainTextLayoutMarshaller.h"
 #include "LayoutBuilders/Text3DLayout.h"
@@ -286,8 +286,6 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 	ShapedText->CalculateWidth();
 	CalculateTextScale();
 
-	const TConstArrayView<UText3DTransformExtensionBase*> TransformExtensions = Text3DComponent->GetTransformExtensions();
-
 	int32 LayoutIndex = 0;
 	for (TConstEnumerateRef<FShapedGlyphLine> ShapedLine : EnumerateRange(ShapedText->Lines))
 	{
@@ -317,20 +315,12 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 					break;
 				}
 
-				if (ShapedGlyph.GetIndex() != 0 && ShapedGlyph.GetIndex() != ShapedLine->GlyphsToRender.Num() - 1)
+				if (ShapedGlyph.GetIndex() != 0)
 				{
 					Shift.Y += Tracking + ShapedText->Kernings[*CharacterIndex];
 				}
 
 				CharacterTransform.Accumulate(FTransform(Location + Shift));
-
-				for (UText3DTransformExtensionBase* TransformExtension : TransformExtensions)
-				{
-					if (TransformExtension && TransformExtension->GetTargetRange().IsInRange(*CharacterIndex))
-					{
-						TransformExtension->ApplyTransform(*CharacterIndex, ShapedText->CharacterGlyphMap.Num(), CharacterTransform);
-					}
-				}
 			}
 
 			Location.Y += ShapedLine->GlyphAdvances[ShapedGlyph.GetIndex()];

@@ -4,10 +4,10 @@
 
 #include "Extensions/Text3DGeometryExtensionBase.h"
 #include "Extensions/Text3DCharacterExtensionBase.h"
+#include "Extensions/Text3DLayoutEffectBase.h"
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
-#include "Extensions/Text3DTransformExtensionBase.h"
 #include "GameFramework/Actor.h"
 #include "Logs/Text3DLogs.h"
 #include "Text3DComponent.h"
@@ -62,7 +62,7 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 		Text3DComponent->GetRenderingExtension()
 	};
 
-	Extensions.Append(Text3DComponent->GetTransformExtensions());
+	Extensions.Append(Text3DComponent->GetLayoutEffects());
 
 	Extensions.RemoveAll([](const UText3DExtensionBase* InExtension)
 	{

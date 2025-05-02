@@ -58,6 +58,7 @@ FAvaTextVisualizer::FAvaTextVisualizer()
 
 	ResetEditingFlags();
 	bShowGradientControls = false;
+	bEditingKerning = false;
 }
 
 UActorComponent* FAvaTextVisualizer::GetEditedComponent() const
@@ -291,13 +292,22 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UText3DComponent* Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(KerningHandleProxy->Component.Get())))
+			if (KerningHandleProxy->Index != std::numeric_limits<uint16>::max())
 			{
-				TextComponent = Text3DComponent;
-				EditingKerningIndex = KerningHandleProxy->Index;
-				StartEditing(InViewportClient, Text3DComponent);
-				return true;
-			}			
+				if (UText3DComponent* Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(KerningHandleProxy->Component.Get())))
+				{
+					TextComponent = Text3DComponent;
+					EditingKerningIndex = KerningHandleProxy->Index;
+					StartEditing(InViewportClient, Text3DComponent);
+				}
+			}
+			else
+			{
+				bEditingKerning = !bEditingKerning;
+				EditingKerningIndex = INDEX_NONE;
+			}
+
+			return true;
 		}
 	}
 
@@ -1036,6 +1046,7 @@ void FAvaTextVisualizer::DrawVisualizationNotEditing(const UActorComponent* InCo
 		if (MaterialExtension->GetStyle() == EText3DMaterialStyle::Gradient)
 		{
 			DrawEditGradientButton(Text3DComponent, InView, InPDI, InOutIconIndex, bShowGradientControls ? Enabled : Disabled);
+			++InOutIconIndex;
 
 			if (bShowGradientControls)
 			{
@@ -1044,11 +1055,17 @@ void FAvaTextVisualizer::DrawVisualizationNotEditing(const UActorComponent* InCo
 		}
 	}
 
-	Text3DComponent->ForEachCharacter([this, Text3DComponent, InView, InPDI](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16)
+	DrawCharacterKerningButton(Text3DComponent, InView, InPDI, InOutIconIndex, bEditingKerning ? Enabled : Disabled);
+	++InOutIconIndex;
+
+	if (bEditingKerning)
 	{
-		const FVector CharacterLocation = GetKerningHandleLocation(Text3DComponent, InIndex);
-		DrawCharacterKerningHandle(Text3DComponent, InView, InPDI, CharacterLocation, InIndex, Inactive);
-	});
+		Text3DComponent->ForEachCharacter([this, Text3DComponent, InView, InPDI](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16)
+		{
+			const FVector CharacterLocation = GetKerningHandleLocation(Text3DComponent, InIndex);
+			DrawCharacterKerningHandle(Text3DComponent, InView, InPDI, CharacterLocation, InIndex, Inactive);
+		});
+	}
 }
 
 void FAvaTextVisualizer::DrawVisualizationEditing(const UActorComponent* InComponent, const FSceneView* InView, 
@@ -1103,6 +1120,9 @@ void FAvaTextVisualizer::DrawVisualizationEditing(const UActorComponent* InCompo
 			}
 		}
 	}
+
+	DrawCharacterKerningButton(Text3DComponent, InView, InPDI, InOutIconIndex, bEditingKerning ? Enabled : Disabled);
+	++InOutIconIndex;
 
 	if (EditingKerningIndex != INDEX_NONE)
 	{
@@ -1513,6 +1533,31 @@ void FAvaTextVisualizer::DrawGradientLineEndHandle(const UText3DComponent* InTex
 	InPDI->SetHitProxy(nullptr);
 }
 
+void FAvaTextVisualizer::DrawCharacterKerningButton(const UText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI,
+	int32 InIconIndex, const FLinearColor& InColor)
+{
+	if (!InTextComponent)
+	{
+		return;
+	}
+
+	UTexture2D* KerningSprite = IAvalancheComponentVisualizersModule::Get().GetSettings()->GetVisualizerSprite(UE::AvaShapes::InnerSizeSprite);
+
+	if (!KerningSprite || !KerningSprite->GetResource())
+	{
+		return;
+	}
+
+	FVector IconLocation;
+	float IconSize;
+	GetIconMetrics(InView, InIconIndex, IconLocation, IconSize);
+
+	InPDI->SetHitProxy(new HAvaTextCharacterKerningHandleProxy(InTextComponent, std::numeric_limits<uint16>::max()));
+	InPDI->DrawSprite(IconLocation, IconSize, IconSize, KerningSprite->GetResource(), InColor,
+		SDPG_Foreground, 0, 0, 0, 0, SE_BLEND_Opaque);
+	InPDI->SetHitProxy(nullptr);
+}
+
 void FAvaTextVisualizer::DrawCharacterKerningHandle(const UText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI,
 	const FVector& InLocation, uint16 InCharacterIndex, const FLinearColor& InColor) const
 {
@@ -1523,9 +1568,9 @@ void FAvaTextVisualizer::DrawCharacterKerningHandle(const UText3DComponent* InTe
 		return;
 	}
 
-	const UTexture2D* const UVSprite = IAvalancheComponentVisualizersModule::Get().GetSettings()->GetVisualizerSprite(UE::AvaShapes::SizeSprite);
+	const UTexture2D* const KerningSprite = IAvalancheComponentVisualizersModule::Get().GetSettings()->GetVisualizerSprite(UE::AvaShapes::SizeSprite);
 
-	if (!UVSprite || !UVSprite->GetResource())
+	if (!KerningSprite || !KerningSprite->GetResource())
 	{
 		return;
 	}
@@ -1534,7 +1579,7 @@ void FAvaTextVisualizer::DrawCharacterKerningHandle(const UText3DComponent* InTe
 	const float IconSize = BaseSize * GetIconSizeScale(InView, IconLocation);
 
 	InPDI->SetHitProxy(new HAvaTextCharacterKerningHandleProxy(InTextComponent, InCharacterIndex));
-	InPDI->DrawSprite(IconLocation, IconSize, IconSize, UVSprite->GetResource(), InColor,
+	InPDI->DrawSprite(IconLocation, IconSize, IconSize, KerningSprite->GetResource(), InColor,
 		SDPG_Foreground, 0, 0, 0, 0, SE_BLEND_Opaque);
 	InPDI->SetHitProxy(nullptr);
 }

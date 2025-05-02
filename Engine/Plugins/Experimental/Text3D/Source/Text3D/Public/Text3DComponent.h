@@ -19,7 +19,7 @@ class UText3DGeometryExtensionBase;
 class UText3DMaterialExtensionBase;
 class UText3DRendererBase;
 class UText3DRenderingExtensionBase;
-class UText3DTransformExtensionBase;
+class UText3DLayoutEffectBase;
 struct FText3DShapedGlyphText;
 struct FTypefaceEntry;
 
@@ -247,8 +247,10 @@ public:
 	/** Set the typeface */
 	TEXT3D_API void SetTypeface(const FName InTypeface);
 
+	UFUNCTION(BlueprintCallable, Category = "Text3D")
 	void SetTextRendererClass(const TSubclassOf<UText3DRendererBase>& InClass);
-	
+
+	UFUNCTION(BlueprintPure, Category = "Text3D")
 	TSubclassOf<UText3DRendererBase> GetTextRendererClass() const
 	{
 		return TextRendererClass;
@@ -269,6 +271,9 @@ public:
 	
 	UText3DRendererBase* GetTextRenderer() const;
 
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
+	UText3DLayoutExtensionBase* GetLayoutExtension(TSubclassOf<UText3DLayoutExtensionBase> InExtensionClass);
+
 	UText3DLayoutExtensionBase* GetLayoutExtension() const
 	{
 		return LayoutExtension;
@@ -279,6 +284,9 @@ public:
 	{
 		return Cast<InType>(LayoutExtension);
 	}
+
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
+	UText3DMaterialExtensionBase* GetMaterialExtension(TSubclassOf<UText3DMaterialExtensionBase> InExtensionClass);
 
 	UText3DMaterialExtensionBase* GetMaterialExtension() const
 	{
@@ -291,6 +299,9 @@ public:
 		return Cast<InType>(MaterialExtension);
 	}
 
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
+	UText3DGeometryExtensionBase* GetGeometryExtension(TSubclassOf<UText3DGeometryExtensionBase> InExtensionClass);
+
 	UText3DGeometryExtensionBase* GetGeometryExtension() const
 	{
 		return GeometryExtension;
@@ -301,6 +312,9 @@ public:
 	{
 		return Cast<InType>(GeometryExtension);
 	}
+
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InExtensionClass"))
+	UText3DRenderingExtensionBase* GetRenderingExtension(TSubclassOf<UText3DRenderingExtensionBase> InExtensionClass);
 	
 	UText3DRenderingExtensionBase* GetRenderingExtension() const
 	{
@@ -313,9 +327,12 @@ public:
 		return Cast<InType>(RenderingExtension);
 	}
 
-	TConstArrayView<UText3DTransformExtensionBase*> GetTransformExtensions() const
+	UFUNCTION(BlueprintCallable, Category="Text3D", meta=(DeterminesOutputType="InEffectClass"))
+	TArray<UText3DLayoutEffectBase*> GetLayoutEffects(TSubclassOf<UText3DLayoutEffectBase> InEffectClass);
+
+	TConstArrayView<UText3DLayoutEffectBase*> GetLayoutEffects() const
 	{
-		return TransformExtensions;
+		return LayoutEffects;
 	}
 	
 	UText3DCharacterExtensionBase* GetCharacterExtension() const
@@ -439,6 +456,9 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Layout", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DLayoutExtensionBase> LayoutExtension;
 
+	UPROPERTY(EditInstanceOnly, Instanced, Category="Layout|Effects", meta=(AllowPrivateAccess="true"))
+	TArray<TObjectPtr<UText3DLayoutEffectBase>> LayoutEffects;
+
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Geometry", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DGeometryExtensionBase> GeometryExtension;
 
@@ -447,9 +467,6 @@ protected:
 
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Rendering", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DRenderingExtensionBase> RenderingExtension;
-
-	UPROPERTY(EditInstanceOnly, Instanced, Category="Transform", meta=(AllowPrivateAccess="true"))
-	TArray<TObjectPtr<UText3DTransformExtensionBase>> TransformExtensions;
 
 private:
 	/** Active renderer in charge of generating text geometry */

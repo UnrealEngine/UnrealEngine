@@ -50,6 +50,7 @@ public:
 		static const FLazyName TextPosition;
 
 		// Mask
+		static const FLazyName MaskEnabled;
 		static const FLazyName MaskRotation;
 		static const FLazyName MaskOffset;
 		static const FLazyName MaskSmoothness;

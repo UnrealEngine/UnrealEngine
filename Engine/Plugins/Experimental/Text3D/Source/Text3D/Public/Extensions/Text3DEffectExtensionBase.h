@@ -4,7 +4,7 @@
 
 #include "Text3DExtensionBase.h"
 #include "Text3DTypes.h"
-#include "Text3DTransformExtensionBase.generated.h"
+#include "Text3DEffectExtensionBase.generated.h"
 
 struct FText3DRange
 {
@@ -44,23 +44,33 @@ struct FText3DRange
 	uint16 Count = Unbound;
 };
 
-/** Extension that handles transform data for Text3D */
+/** Extension for custom effects on Text3D */
 UCLASS(MinimalAPI, Abstract)
-class UText3DTransformExtensionBase : public UText3DExtensionBase
+class UText3DEffectExtensionBase : public UText3DExtensionBase
 {
 	GENERATED_BODY()
 
 public:
-	UText3DTransformExtensionBase()
-		: UText3DExtensionBase(/** Priority */2)
+	UText3DEffectExtensionBase()
+		: UText3DExtensionBase(/** Priority */0)
 	{}
+
+	explicit UText3DEffectExtensionBase(uint16 InPriority)
+		: UText3DExtensionBase(InPriority)
+	{}
+
+protected:
+	//~ Begin UText3DExtensionBase
+	virtual EText3DExtensionResult PreRendererUpdate(EText3DRendererFlags InFlag) override;
+	virtual EText3DExtensionResult PostRendererUpdate(EText3DRendererFlags InFlag) override;
+	//~ End UText3DExtensionBase
 
 	virtual FText3DRange GetTargetRange() const
 	{
 		return FText3DRange();
 	}
 
-	virtual void ApplyTransform(uint32 InGlyphIndex, uint32 InGlyphCount, FTransform& InGlyphTransform)
+	virtual void ApplyEffect(uint32 InCharacterIndex, uint32 InCharacterCount)
 	{
 	}
 };

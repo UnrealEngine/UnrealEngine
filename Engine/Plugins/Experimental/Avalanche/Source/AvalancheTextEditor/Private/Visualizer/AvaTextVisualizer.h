@@ -163,6 +163,7 @@ protected:
 	bool bEditingGradientRotation_EndHandle;
 	bool bEditingGradientOffset;
 	bool bEditingGradientSmoothness;
+	bool bEditingKerning;
 	int32 EditingKerningIndex = INDEX_NONE;
 	
 	float InitialGradientRotation;
@@ -236,7 +237,10 @@ protected:
 
 	void DrawGradientLineEndHandle(const UText3DComponent* InTextComponent, const FSceneView* InView,
 		FPrimitiveDrawInterface* InPDI, const FVector& InLocation, const FLinearColor& InColor) const;
-	
+
+	void DrawCharacterKerningButton(const UText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI,
+		int32 InIconIndex, const FLinearColor& InColor);
+
 	void DrawCharacterKerningHandle(const UText3DComponent* InTextComponent, const FSceneView* InView,
 		FPrimitiveDrawInterface* InPDI, const FVector& InLocation, uint16 InCharacterIndex, const FLinearColor& InColor) const;
 };

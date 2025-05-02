@@ -151,6 +151,15 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Material")
+	TEXT3D_API void SetUseMask(bool bInUseMask);
+
+	UFUNCTION(BlueprintPure, Category = "Text3D|Material")
+	bool GetUseMask() const
+	{
+		return bUseMask;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Material")
 	TEXT3D_API void SetMaskOffset(float InMaskOffset);
 
 	UFUNCTION(BlueprintPure, Category = "Text3D|Material")
@@ -175,6 +184,15 @@ public:
 	float GetMaskRotation() const
 	{
 		return MaskRotation;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Material")
+	TEXT3D_API void SetUseSingleMaterial(bool bInUse);
+
+	UFUNCTION(BlueprintPure, Category = "Text3D|Material")
+	bool GetUseSingleMaterial() const
+	{
+		return bUseSingleMaterial;
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Material")
@@ -241,6 +259,7 @@ protected:
 	void SetScalarParameter(TConstArrayView<UMaterialInstanceDynamic*> InMaterials, FName InKey, float InValue);
 	void SetTextureParameter(TConstArrayView<UMaterialInstanceDynamic*> InMaterials, FName InKey, UTexture* InValue);
 	void OnMaterialOptionsChanged();
+	void OnCustomMaterialChanged();
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(AllowPrivateAccess="true"))
 	EText3DMaterialStyle Style = EText3DMaterialStyle::Solid;
@@ -287,29 +306,37 @@ protected:
 	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(ClampMin=0.0, ClampMax=1.0, EditCondition="Style != EText3DMaterialStyle::Custom && BlendMode == EText3DMaterialBlendMode::Translucent", EditConditionHides, AllowPrivateAccess="true"))
 	float Opacity = 1.f;
 
-	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(ClampMin=0.0, ClampMax=1.0, EditCondition="Style != EText3DMaterialStyle::Custom && BlendMode == EText3DMaterialBlendMode::Translucent", EditConditionHides, AllowPrivateAccess="true"))
+	/** Enable text shader mask */
+	UPROPERTY(EditAnywhere, Getter="GetUseMask", Setter="SetUseMask", Category="Material", meta=(EditCondition="Style != EText3DMaterialStyle::Custom && BlendMode == EText3DMaterialBlendMode::Translucent", EditConditionHides, AllowPrivateAccess="true"))
+	bool bUseMask = false;
+
+	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(ClampMin=0.0, ClampMax=1.0, EditCondition="bUseMask && Style != EText3DMaterialStyle::Custom && BlendMode == EText3DMaterialBlendMode::Translucent", EditConditionHides, AllowPrivateAccess="true"))
 	float MaskOffset = 1.f;
 
-	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(ClampMin=0.0, ClampMax=1.0, EditCondition="Style != EText3DMaterialStyle::Custom && BlendMode == EText3DMaterialBlendMode::Translucent", EditConditionHides, AllowPrivateAccess="true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(ClampMin=0.0, ClampMax=1.0, EditCondition="bUseMask && Style != EText3DMaterialStyle::Custom && BlendMode == EText3DMaterialBlendMode::Translucent", EditConditionHides, AllowPrivateAccess="true"))
 	float MaskSmoothness = 0.1f;
 
-	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(ClampMin=0.0, ClampMax=1.0, EditCondition="Style != EText3DMaterialStyle::Custom && BlendMode == EText3DMaterialBlendMode::Translucent", EditConditionHides, AllowPrivateAccess="true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category="Material", meta=(ClampMin=0.0, ClampMax=1.0, EditCondition="bUseMask && Style != EText3DMaterialStyle::Custom && BlendMode == EText3DMaterialBlendMode::Translucent", EditConditionHides, AllowPrivateAccess="true"))
 	float MaskRotation = 0.0f;
+
+	/** Use primary material for all available slots */
+	UPROPERTY(EditAnywhere, Getter="GetUseSingleMaterial", Setter="SetUseSingleMaterial", Category = "Material", meta = (EditCondition="Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
+	bool bUseSingleMaterial = false;
 
 	/** Material for the front part */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Material", meta = (EditCondition="Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
 	TObjectPtr<UMaterialInterface> FrontMaterial;
 
 	/** Material for the bevel part */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Material", meta = (EditCondition="Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Material", meta = (EditCondition="!bUseSingleMaterial && Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
 	TObjectPtr<UMaterialInterface> BevelMaterial;
 
 	/** Material for the extruded part */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Material", meta = (EditCondition="Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Material", meta = (EditCondition="!bUseSingleMaterial && Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
 	TObjectPtr<UMaterialInterface> ExtrudeMaterial;
 
 	/** Material for the back part */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Material", meta = (EditCondition="Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Material", meta = (EditCondition="!bUseSingleMaterial && Style == EText3DMaterialStyle::Custom", EditConditionHides, AllowPrivateAccess = "true"))
 	TObjectPtr<UMaterialInterface> BackMaterial;
 
 	/** Cached group dynamic materials created during session based on their options */

@@ -29,8 +29,8 @@ FLazyName const UText3DProjectSettings::FMaterialParameters::TexturedVTiling(TEX
 
 FLazyName const UText3DProjectSettings::FMaterialParameters::BoundsOrigin(TEXT("TextBoundsOrigin"));
 FLazyName const UText3DProjectSettings::FMaterialParameters::BoundsSize(TEXT("TextBoundsSize"));
-FLazyName const UText3DProjectSettings::FMaterialParameters::TextPosition(TEXT("TextActorPosition"));
 
+FLazyName const UText3DProjectSettings::FMaterialParameters::MaskEnabled(TEXT("MaskEnabled"));
 FLazyName const UText3DProjectSettings::FMaterialParameters::MaskRotation(TEXT("MaskRotationDegrees"));
 FLazyName const UText3DProjectSettings::FMaterialParameters::MaskOffset(TEXT("MaskOffset"));
 FLazyName const UText3DProjectSettings::FMaterialParameters::MaskSmoothness(TEXT("MaskSmoothness"));
