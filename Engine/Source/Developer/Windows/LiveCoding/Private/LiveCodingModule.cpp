@@ -1525,11 +1525,11 @@ void FLiveCodingModule::BeginReload()
 			GLiveCodingModule->bHasReinstancingOccurred = false;
 			GLiveCodingModule->bHasPatchBeenLoaded = false;
 			GPostCompileResult = commands::PostCompileResult::Success;
-#if WITH_EDITOR
+#if WITH_EDITOR && WITH_LIVE_CODING
 			GLiveCodingModule->Reload.Reset(new FReload(EActiveReloadType::LiveCoding, TEXT("LIVECODING"), *GLog));
 			GLiveCodingModule->Reload->SetEnableReinstancing(GLiveCodingModule->IsReinstancingEnabled());
 			GLiveCodingModule->Reload->SetSendReloadCompleteNotification(false);
-#else
+#elif WITH_LIVE_CODING
 			GLiveCodingModule->Reload.Reset(new FNullReload(*GLiveCodingModule));
 #endif
 		}
