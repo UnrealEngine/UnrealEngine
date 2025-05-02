@@ -7,6 +7,8 @@
 #include "DetailsNameWidgetOverrideCustomization.h"
 #include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/ConfigCacheIni.h"
+#include "SSearchableComboBox.h"
 #include "SSimpleComboButton.h"
 #include "Widgets/Input/SCheckBox.h"
 
@@ -14,6 +16,7 @@
 
 struct FPropertyChangedEvent;
 using namespace Audio;
+
 
 void UAudioEditorSettings::PostInitProperties()
 {
@@ -75,6 +78,22 @@ TSharedRef<IDetailCustomization> FAudioOutputDeviceCustomization::MakeInstance()
 FAudioOutputDeviceCustomization::FAudioOutputDeviceCustomization()
 {
 	TickDelegate = FTickerDelegate::CreateRaw(this, &FAudioOutputDeviceCustomization::Tick);
+
+	// Only populate the AudioBackends array if the settings will be visible to the user
+	if (IsDeviceSettingsEnabled())
+	{
+		if (const UAudioEditorSettings* AudioEditorSettings = GetDefault<UAudioEditorSettings>())
+		{
+			AudioMixerPlatforms = AudioEditorSettings->AudioMixerPlatforms;
+			
+			for (const FAudioPlatform& AudioPlatform : AudioMixerPlatforms)
+			{
+				AudioBackends.Add(MakeShared<FString>(AudioPlatform.DisplayName));
+			}
+		}
+	}
+	
+	CurrentBackendName = GetCurrentBackendName();
 }
 
 FAudioOutputDeviceCustomization::~FAudioOutputDeviceCustomization()
@@ -113,14 +132,25 @@ bool FAudioOutputDeviceCustomization::Tick(float DeltaTime)
 void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("AudioOutputDevice"));
-	IDetailLayoutBuilder& DetailLayout = Category.GetParentLayout();
 
+	// Hide the entire category on platforms where this functionality is not enabled
+	if (!IsDeviceSettingsEnabled())
+	{
+		Category.SetCategoryVisibility(false);
+		return;
+	}
+	
+	const IDetailLayoutBuilder& DetailLayout = Category.GetParentLayout();
+	// Add the Platform Audio API menu on supported platforms
+	AddPlatformRow(Category, DetailLayout);
+	
 	UseSystemDevicePropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAudioEditorSettings, bUseSystemDevice));
-	IDetailPropertyRow& UseSystemPropertyRow = Category.AddProperty(UseSystemDevicePropertyHandle);
 
 	// Create check box which indicates system default audio device should be used (disables device combo button)
 	if (UseSystemDevicePropertyHandle.IsValid())
 	{
+		IDetailPropertyRow& UseSystemPropertyRow = Category.AddProperty(UseSystemDevicePropertyHandle);
+		
 		UseSystemPropertyRow.CustomWidget()
 		.NameContent()
 		[
@@ -129,7 +159,6 @@ void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 		.ValueContent()
 		[
 			SNew(SCheckBox)
-			.IsEnabled(IsUIEnabled())
 			.IsChecked_Lambda([this]() -> ECheckBoxState
 			{
 				bool bUseSystemDefault;
@@ -169,52 +198,56 @@ void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 	}
 	
 	AudioDeviceIdPropertyHandle = DetailLayout.GetProperty(TEXT("AudioOutputDeviceId"));
-	IDetailPropertyRow& AudioDevicePropertyRow = Category.AddProperty(AudioDeviceIdPropertyHandle);
-
-	bool bUseSystemDefault;
-	UseSystemDevicePropertyHandle->GetValue(bUseSystemDefault);
-
-	// Populate initial value of CurrentDeviceName based depending on the current settings
-	if (bUseSystemDefault)
+	if (AudioDeviceIdPropertyHandle.IsValid())
 	{
-		CurrentDeviceName = GetCurrentAudioMixerDeviceName();
-	}
-	else
-	{
-		FString CurrentDeviceId;
-		AudioDeviceIdPropertyHandle->GetValue(CurrentDeviceId);
-		CurrentDeviceName = GetDeviceNameForDeviceId(CurrentDeviceId);
-	}
+		IDetailPropertyRow& AudioDevicePropertyRow = Category.AddProperty(AudioDeviceIdPropertyHandle);
 
-	AudioDevicePropertyRow.CustomWidget()
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Text(FText::FromString("Available Audio Output Devices"))
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-	]
-	.ValueContent()
-	[
-		SNew(SSimpleComboButton)
-		.OnGetMenuContent(this, &FAudioOutputDeviceCustomization::OnGenerateDeviceMenu)
-		.ToolTipText(LOCTEXT("AudioOutputDeviceMenuToolTip", "Available Audio Output Devices"))
-		.HasDownArrow(true)
-		.UsesSmallText(true)
-		.IsEnabled_Lambda([this]()
-		{
-			bool bUseSystemDefault;
-			UseSystemDevicePropertyHandle->GetValue(bUseSystemDefault);
-			return IsUIEnabled() && !bUseSystemDefault;
-		})
-		.Text_Lambda([this]()
-		{
-			return FText::AsCultureInvariant(CurrentDeviceName);
-		})
-	];
+		bool bUseSystemDefault;
+		UseSystemDevicePropertyHandle->GetValue(bUseSystemDefault);
 
-	TSharedPtr<SWidget> NameWidget;
-	AudioDevicePropertyRow.GetDefaultWidgets(NameWidget, DeviceListComboButton);
-    			
+		// Populate initial value of CurrentDeviceName based depending on the current settings
+		if (bUseSystemDefault)
+		{
+			CurrentDeviceName = GetCurrentAudioMixerDeviceName();
+		}
+		else
+		{
+			FString CurrentDeviceId;
+			AudioDeviceIdPropertyHandle->GetValue(CurrentDeviceId);
+			CurrentDeviceName = GetDeviceNameForDeviceId(CurrentDeviceId);
+		}
+
+		AudioDevicePropertyRow.CustomWidget()
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT("Available Audio Output Devices")))
+			.ToolTipText(LOCTEXT("AudioOutputDeviceMenuNameToolTip", "Available Audio Output Devices"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(SSimpleComboButton)
+			.OnGetMenuContent(this, &FAudioOutputDeviceCustomization::OnGenerateDeviceMenu)
+			.ToolTipText(LOCTEXT("AudioOutputDeviceMenuValueToolTip", "Available Audio Output Devices"))
+			.HasDownArrow(true)
+			.UsesSmallText(true)
+			.IsEnabled_Lambda([this]()
+			{
+				bool bUseDefaultValue;
+				UseSystemDevicePropertyHandle->GetValue(bUseDefaultValue);
+				return !bUseDefaultValue;
+			})
+			.Text_Lambda([this]()
+			{
+				return FText::AsCultureInvariant(CurrentDeviceName);
+			})
+		];
+
+		TSharedPtr<SWidget> NameWidget;
+		AudioDevicePropertyRow.GetDefaultWidgets(NameWidget, DeviceListComboButton);
+	}
+	
 	constexpr float TickDelay = 0.1f; // 100ms delay between ticks
 	if (!TickDelegateHandle.IsValid())
 	{
@@ -222,10 +255,53 @@ void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 	}
 }
 
-bool FAudioOutputDeviceCustomization::IsUIEnabled()
+void FAudioOutputDeviceCustomization::AddPlatformRow(IDetailCategoryBuilder& Category, const IDetailLayoutBuilder& DetailLayout)
 {
-	// Only enable UI on Windows platform
-#if PLATFORM_WINDOWS
+	AudioPlatformPropertyHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UAudioEditorSettings, AudioMixerModuleName));
+	if (AudioPlatformPropertyHandle.IsValid())
+	{
+		IDetailPropertyRow& AudioPlatformPropertyRow = Category.AddProperty(AudioPlatformPropertyHandle);
+		
+		AudioPlatformPropertyRow.CustomWidget()
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(TEXT("Platform Audio API")))
+			.ToolTipText(LOCTEXT("AudioPlatformMenuNameToolTip", "Available Audio Platform API's. Requires restart to take effect."))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(SSearchableComboBox)
+			.SearchVisibility(EVisibility::Collapsed)
+			.InitiallySelectedItem(CurrentBackendName)
+			.ToolTipText(LOCTEXT("AudioPlatformMenuValueToolTip", "Available Audio Platform API's. Requires restart to take effect."))
+			.OptionsSource(&AudioBackends)
+			.OnGenerateWidget_Lambda([](TSharedPtr<FString> InItem)
+			{
+				return SNew(STextBlock)
+						.Text(FText::FromString(*InItem))
+						.Font(IDetailLayoutBuilder::GetDetailFont());
+			})
+			.OnSelectionChanged_Lambda([this](TSharedPtr<FString> NewChoice, ESelectInfo::Type SelectType)
+			{
+				SetCurrentBackendName(*NewChoice);
+			})
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]()
+				{
+					return FText::FromString(*CurrentBackendName);
+				})
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+		];
+	}
+}
+
+bool FAudioOutputDeviceCustomization::IsDeviceSettingsEnabled()
+{
+#if ENABLE_DEVICE_SETTINGS
 	return true;
 #else
 	return false;
@@ -455,6 +531,48 @@ void FAudioOutputDeviceCustomization::MenuItemDeviceSelected(FAudioPlatformDevic
 
 	// User has changed device to be used by the editor, request a device swap
 	RequestDeviceSwap(InDeviceInfo.DeviceId);
+}
+
+TSharedPtr<FString> FAudioOutputDeviceCustomization::GetCurrentBackendName() const
+{
+	FString DefaultAudioPlatform;
+
+	FString SectionName = UAudioEditorSettings::StaticClass()->GetPathName();
+	// Check to see if the editor pref has been set. If not, fall back to engine setting.
+	if (!GConfig->GetString(*SectionName, TEXT("AudioMixerModuleName"), DefaultAudioPlatform, GEditorSettingsIni))
+	{
+		GConfig->GetString(TEXT("Audio"), TEXT("AudioMixerModuleName"), DefaultAudioPlatform, GEngineIni);
+	}
+
+	int32 Index = AudioMixerPlatforms.IndexOfByPredicate([DefaultAudioPlatform](const FAudioPlatform& Platform)
+	{
+		return Platform.ModuleName == DefaultAudioPlatform;
+	});
+	
+	if (AudioBackends.IsValidIndex(Index))
+	{
+		return AudioBackends[Index];
+	}
+
+	return MakeShared<FString>(TEXT("UNKNOWN"));
+}
+
+void FAudioOutputDeviceCustomization::SetCurrentBackendName(const FString& InBackendName)
+{
+	int32 Index = AudioMixerPlatforms.IndexOfByPredicate([InBackendName](const FAudioPlatform& Platform)
+	{
+		return Platform.DisplayName == InBackendName;
+	});
+	
+	if (AudioMixerPlatforms.IsValidIndex(Index) && AudioPlatformPropertyHandle.IsValid())
+	{
+		AudioPlatformPropertyHandle->SetValue(AudioMixerPlatforms[Index].ModuleName);
+	}
+	
+	if (AudioBackends.IsValidIndex(Index))
+	{
+		CurrentBackendName = AudioBackends[Index];
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

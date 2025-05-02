@@ -476,9 +476,18 @@ bool FAudioDeviceManager::LoadDefaultAudioDeviceModule()
 	check(!AudioDeviceModule);
 
 	bool bForceNonRealtimeRenderer = FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio"));
+	bool bFoundModuleName = false;
+	
+#if WITH_EDITOR
+	// Check to see if the editor pref has been set. If not, fall back to engine setting.
+	bFoundModuleName = GConfig->GetString(TEXT("/Script/AudioEditor.AudioEditorSettings"), TEXT("AudioMixerModuleName"), AudioMixerModuleName, GEditorSettingsIni);
+#endif //WITH_EDITOR
 
-	// If not using command line switch to use audio mixer, check the game platform engine ini file (e.g. WindowsEngine.ini) which enables it for player
-	GConfig->GetString(TEXT("Audio"), TEXT("AudioMixerModuleName"), AudioMixerModuleName, GEngineIni);
+	if (!bFoundModuleName)
+	{
+		// If not using command line switch to use audio mixer, check the game platform engine ini file (e.g. WindowsEngine.ini) which enables it for player
+		GConfig->GetString(TEXT("Audio"), TEXT("AudioMixerModuleName"), AudioMixerModuleName, GEngineIni);
+	}
 
 	if (bForceNonRealtimeRenderer)
 	{

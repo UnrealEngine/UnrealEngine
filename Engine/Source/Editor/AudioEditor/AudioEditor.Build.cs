@@ -86,6 +86,7 @@ public class AudioEditor : ModuleRules
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/libsndfile/" + PlatformName + "/libsndfile-1.dll");
 
 			PublicDefinitions.Add("WITH_SNDFILE_IO=1");
+			PublicDefinitions.Add("ENABLE_DEVICE_SETTINGS=1");
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple))
 		{
@@ -99,6 +100,7 @@ public class AudioEditor : ModuleRules
 			RuntimeDependencies.Add(LibSndFilePath);
 			
 			PublicDefinitions.Add("WITH_SNDFILE_IO=1");
+			PublicDefinitions.Add("ENABLE_DEVICE_SETTINGS=0");
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{
@@ -112,10 +114,12 @@ public class AudioEditor : ModuleRules
 			RuntimeDependencies.Add(LibSndFilePath);
 			
 			PublicDefinitions.Add("WITH_SNDFILE_IO=1");
+			PublicDefinitions.Add("ENABLE_DEVICE_SETTINGS=0");
 		}
 		else
 		{
 			PublicDefinitions.Add("WITH_SNDFILE_IO=0");
+			PublicDefinitions.Add("ENABLE_DEVICE_SETTINGS=0");
 		}
 	}
 }
