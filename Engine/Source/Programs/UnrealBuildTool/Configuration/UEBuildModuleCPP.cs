@@ -292,7 +292,7 @@ namespace UnrealBuildTool
 			}
 
 			CppStandardVersion CppStandard = Rules.CppStandard ?? (Rules.bTreatAsEngineModule ? Rules.Target.CppStandardEngine : Rules.Target.CppStandard);
-			if (CppStandard < CppStandardVersion.Minimum)
+			if (CppStandard < CppStandardVersion.Minimum && !Rules.Target.bGenerateProjectFiles)
 			{
 				logger.LogError("{Module} CppStandard CppStandardVersion.{CppStandard} is no longer supported.", Name, CppStandard);
 				anyErrors = true;
