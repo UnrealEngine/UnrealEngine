@@ -133,6 +133,7 @@ protected:
 	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
+	uint64 LastFrameCounterRenderThread = 0;
 	float Scale = 1.0f;
 	int32 Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
 	bool  bMediaCaptureInitialized = false;

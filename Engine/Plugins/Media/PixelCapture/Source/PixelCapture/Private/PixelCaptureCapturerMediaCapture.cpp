@@ -309,6 +309,15 @@ void FPixelCaptureCapturerMediaCapture::BeginProcess(const IPixelCaptureInputFra
 		return;
 	}
 
+	check(IsInRenderingThread());
+	if (LastFrameCounterRenderThread == GFrameCounterRenderThread)
+	{
+		// Early out as we've already called TryCaptureImmediate_RenderThread for this frame
+		EndProcess(OutputBuffer);
+		return;
+	}
+	LastFrameCounterRenderThread = GFrameCounterRenderThread;
+
 	checkf(InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_RHI), TEXT("Incorrect source frame coming into frame capture process."));
 	const FPixelCaptureInputFrameRHI& SourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
 
