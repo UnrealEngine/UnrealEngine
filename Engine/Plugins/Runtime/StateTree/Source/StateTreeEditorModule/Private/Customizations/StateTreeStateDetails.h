@@ -28,5 +28,5 @@ protected:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 
-	TSharedPtr<IPropertyUtilities> PropUtils;
+	TWeakPtr<IPropertyUtilities> WeakPropertyUtilities;
 };

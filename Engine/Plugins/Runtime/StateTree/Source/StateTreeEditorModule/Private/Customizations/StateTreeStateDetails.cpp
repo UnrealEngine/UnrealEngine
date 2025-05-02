@@ -15,8 +15,6 @@
 #include "StateTreeSchema.h"
 #include "StateTreeStateParametersDetails.h"
 #include "Debugger/StateTreeDebuggerUIExtensions.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -32,6 +30,9 @@ TSharedRef<IDetailCustomization> FStateTreeStateDetails::MakeInstance()
 
 void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	const TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
+	WeakPropertyUtilities = PropUtils.ToWeakPtr();
+
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailBuilder.GetObjectsBeingCustomized(Objects);
 	
@@ -67,7 +68,6 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	const FString SchemaPath = Schema ? Schema->GetClass()->GetPathName() : FString();
 	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData = EditorData;
 
-	
 	const TSharedPtr<IPropertyHandle> IDProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, ID));
 	const TSharedPtr<IPropertyHandle> NameProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Name));
 	const TSharedPtr<IPropertyHandle> TagProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Tag));
@@ -88,8 +88,6 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	const TSharedPtr<IPropertyHandle> RequiredEventToEnterProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, RequiredEventToEnter));
 	const TSharedPtr<IPropertyHandle> CheckPrerequisitesProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, bCheckPrerequisitesWhenActivatingChildDirectly));
 	const TSharedPtr<IPropertyHandle> WeightProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeState, Weight));
-
-	PropUtils = DetailBuilder.GetPropertyUtilities();
 	
 	// Never show enabled
 	EnabledProperty->MarkHiddenByCustomization();
@@ -108,7 +106,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	StateCategory.SetSortOrder(0);
 	{
 		TSharedRef<SHorizontalBox> HeaderContent = SNew(SHorizontalBox)
-			.IsEnabled(PropUtils.ToSharedRef(), &IPropertyUtilities::IsPropertyEditingEnabled)
+			.IsEnabled(PropUtils, &IPropertyUtilities::IsPropertyEditingEnabled)
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			.HAlign(HAlign_Right)
@@ -243,7 +241,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 		
 		const TSharedRef<SHorizontalBox> HeaderContentWidget = SNew(SHorizontalBox)
-			.IsEnabled(PropUtils.ToSharedRef(), &IPropertyUtilities::IsPropertyEditingEnabled);
+			.IsEnabled(PropUtils, &IPropertyUtilities::IsPropertyEditingEnabled);
 
 		HeaderContentWidget->AddSlot()
 			.VAlign(VAlign_Center)
@@ -273,7 +271,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 				[
 					FPropertyBagDetails::MakeAddPropertyWidget(
 						ParametersParametersProperty,
-						PropUtils.ToSharedRef(),
+						PropUtils,
 						EPropertyBagPropertyType::Bool,
 						FLinearColor(UE::StateTree::Colors::Blue)).ToSharedRef()
 				];
@@ -393,21 +391,21 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		/*SortOrder*/5);
 
 	// Refresh the UI when the type changes.	
-	TypeProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([PropUtils = PropUtils] ()
-	{
-		if (PropUtils.IsValid())
+	TypeProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakPropertyUtilities = WeakPropertyUtilities] ()
 		{
-			PropUtils->ForceRefresh();
-		}
-	}));
+			if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
+			{
+				PropertyUtilities->ForceRefresh();
+			}
+		}));
 }
 
 void FStateTreeStateDetails::PostUndo(bool bSuccess)
 {
 	// Refresh view on undo or redo so that the customization based on e.g. State type will be reflected correctly.
-	if (PropUtils.IsValid())
+	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
 	{
-		PropUtils->ForceRefresh();
+		PropertyUtilities->ForceRefresh();
 	}
 	
 }
@@ -415,9 +413,9 @@ void FStateTreeStateDetails::PostUndo(bool bSuccess)
 void FStateTreeStateDetails::PostRedo(bool bSuccess)
 {
 	// Refresh view on undo or redo so that the customization based on e.g. State type will be reflected correctly.
-	if (PropUtils.IsValid())
+	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
 	{
-		PropUtils->ForceRefresh(); 
+		PropertyUtilities->ForceRefresh();
 	}
 }
 

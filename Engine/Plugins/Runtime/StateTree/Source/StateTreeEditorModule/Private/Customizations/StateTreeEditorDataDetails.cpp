@@ -2,21 +2,20 @@
 
 #include "StateTreeEditorDataDetails.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
-#include "IDetailChildrenBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "IDetailChildrenBuilder.h"
+#include "IPropertyUtilities.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "PropertyBagDetails.h"
 #include "PropertyCustomizationHelpers.h"
 #include "StateTreeEditorData.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "IPropertyUtilities.h"
-#include "PropertyBagDetails.h"
+#include "StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeSchema.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
-#include "StateTreeEditorNodeUtils.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -27,6 +26,9 @@ TSharedRef<IDetailCustomization> FStateTreeEditorDataDetails::MakeInstance()
 
 void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+	const TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
+	WeakPropertyUtilities = PropUtils.ToWeakPtr();
+
 	// Find StateTreeEditorData associated with this panel.
 	const UStateTreeEditorData* EditorData = nullptr;
 	TArray<TWeakObjectPtr<UObject>> Objects;
@@ -147,7 +149,6 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		ParametersCategory.SetSortOrder(2);
 		{
 			// Show parameters as a category.
-			TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
 			TSharedPtr<IPropertyHandle> PropertyBagParametersProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag)); // FInstancedPropertyBag
 			PropertyBagParametersProperty->MarkHiddenByCustomization();
 			check(PropertyBagParametersProperty);
@@ -187,7 +188,6 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	}
 	else
 	{
-		TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
 		TSharedPtr<IPropertyHandle> PropertyBagParametersProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag)); // FInstancedPropertyBag
 		PropertyBagParametersProperty->MarkHiddenByCustomization();
 	}	
@@ -239,22 +239,20 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	// Refresh the UI when the Schema changes.	
 	TSharedPtr<IPropertyHandle> SchemaProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Schema));
 	check(SchemaProperty.IsValid());
-	TSharedPtr<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
-	SchemaProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([PropUtils] ()
-	{
-		if (PropUtils.IsValid())
+	SchemaProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakPropertyUtilities = WeakPropertyUtilities] ()
 		{
-			PropUtils->ForceRefresh();
-		}
-	}));
-	SchemaProperty->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda([PropUtils] ()
-	{
-		if (PropUtils.IsValid())
+			if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
+			{
+				PropertyUtilities->ForceRefresh();
+			}
+		}));
+	SchemaProperty->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakPropertyUtilities = WeakPropertyUtilities] ()
 		{
-			PropUtils->ForceRefresh();
-		}
-	}));
-
+			if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
+			{
+				PropertyUtilities->ForceRefresh();
+			}
+		}));
 }
 
 void FStateTreeEditorDataDetails::MakeArrayCategory(IDetailLayoutBuilder& DetailBuilder, FName CategoryName, const FText& DisplayName, int32 SortOrder, TSharedPtr<IPropertyHandle> PropertyHandle)
@@ -280,6 +278,24 @@ void FStateTreeEditorDataDetails::MakeArrayCategory(IDetailLayoutBuilder& Detail
 			ChildrenBuilder.AddProperty(PropertyHandle);
 		}));
 	Category.AddCustomBuilder(Builder, /*bForAdvanced*/ false);
+}
+
+void FStateTreeEditorDataDetails::PostUndo(bool bSuccess)
+{
+	// Refresh view on undo or redo so that the customization based on e.g. Global tasks bindings, parameters, etc. will be reflected correctly.
+	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
+	{
+		PropertyUtilities->ForceRefresh();
+	}
+}
+
+void FStateTreeEditorDataDetails::PostRedo(bool bSuccess)
+{
+	// Refresh view on undo or redo so that the customization based on e.g. Global tasks bindings, parameters, etc. will be reflected correctly.
+	if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = WeakPropertyUtilities.Pin())
+	{
+		PropertyUtilities->ForceRefresh();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
