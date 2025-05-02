@@ -207,7 +207,6 @@ void FFastGeoPrimitiveComponent::ResetSceneProxyDescUnsupportedProperties()
 	SceneProxyDesc.bIndividuallySelected = false;
 	SceneProxyDesc.bShouldRenderSelected = false;
 	SceneProxyDesc.bWantsEditorEffects = false;
-	SceneProxyDesc.bIsHidden = false;
 	SceneProxyDesc.bIsHiddenEd = false;
 	SceneProxyDesc.bIsOwnerEditorOnly = false;
 	SceneProxyDesc.bIsOwnedByFoliage = false;
