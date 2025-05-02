@@ -802,4 +802,14 @@ namespace uba
 				logger.Info(error.data);
 			});
 	}
+
+	#if UBA_LOG_STALLS
+	LogStallScope::LogStallScope(Logger& l, u64 t, const tchar* m) : logger(l), timeSeconds(t), timeStart(GetTime()), messageFormat(m) {}
+	LogStallScope::~LogStallScope()
+	{
+		u64 delta = GetTime() - timeStart;
+		if (delta > MsToTime(timeSeconds*1000))
+			logger.Error(messageFormat, TimeToText(delta).str);
+	}
+	#endif
 }

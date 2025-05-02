@@ -1596,6 +1596,8 @@ namespace uba
 
 	bool SessionServer::HandlePing(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
+		LOG_STALL_SCOPE(m_logger, 5, TC("HandlePing took more than %s"));
+		
 		u32 sessionId = reader.ReadU32();
 		u64 lastPing = reader.ReadU64();
 		u64 memAvail = reader.ReadU64();

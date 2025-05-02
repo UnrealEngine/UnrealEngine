@@ -365,6 +365,8 @@ namespace uba
 			if (serviceId == SystemServiceId && messageType == SystemMessageType_KeepAlive) // Keep alive
 				return true;
 
+			LOG_STALL_SCOPE(conn.m_server.m_logger, 5, TC("PopWorker took more than %s"));
+
 			//m_logger.Debug(TC("Recv: %u, %u, %u, %u"), serviceId, messageType, id, size);
 			Worker* worker = conn.m_server.PopWorker();
 			if (!worker)

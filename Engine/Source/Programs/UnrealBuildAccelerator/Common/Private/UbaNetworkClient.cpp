@@ -248,13 +248,16 @@ namespace uba
 			return connection.backend->Send(client.m_logger, connection.backendConnection, data, sizeof(data), sendContext, TC("KeepAliveNoResponse"));
 		}
 
-		SCOPED_READ_LOCK(client.m_activeMessagesLock, lock);
-		if (!connection.connected)
-			return false;
-		if (messageId >= client.m_activeMessages.size())
-			return client.m_logger.Error(TC("Message id %u is higher than max %u"), messageId, u32(client.m_activeMessages.size()));
-		NetworkMessage* msg = client.m_activeMessages[messageId];
-		lock.Leave();
+		NetworkMessage* msg;
+		{
+			LOG_STALL_SCOPE(client.m_logger, 5, TC("Took more than %s to get message from id"));
+			SCOPED_READ_LOCK(client.m_activeMessagesLock, lock);
+			if (!connection.connected)
+				return false;
+			if (messageId >= client.m_activeMessages.size())
+				return client.m_logger.Error(TC("Message id %u is higher than max %u"), messageId, u32(client.m_activeMessages.size()));
+			msg = client.m_activeMessages[messageId];
+		}
 
 		if (!msg)
 			return false;
@@ -543,6 +546,8 @@ namespace uba
 					return false;
 				}
 			}
+
+			LOG_STALL_SCOPE(m_logger, 5, TC("Took more than %s to get message id"));
 
 			while (true)
 			{

@@ -59,7 +59,10 @@ namespace uba
 		m_memWaitLoadPercent = info.memWaitLoadPercent;
 		m_memKillLoadPercent = info.memKillLoadPercent;
 		m_processFinished = info.processFinished;
+
+		#if PLATFORM_WINDOWS || PLATFORM_MAC // Linux will crash with print all callstacks
 		m_pingTimeoutSecondsPrintCallstacks = info.pingTimeoutSecondsPrintCallstacks;
+		#endif
 
 		m_useDependencyCrawler = info.useDependencyCrawler;
 
@@ -1629,18 +1632,14 @@ namespace uba
 			return;
 		}
 
-		#if PLATFORM_WINDOWS || PLATFORM_MAC // Linux will crash with print all callstacks
-		u32 timeoutSeconds = 20;
-		if (m_pingTimeoutSecondsPrintCallstacks)
-			timeoutSeconds = m_pingTimeoutSecondsPrintCallstacks;
+		u32 timeoutSeconds = m_pingTimeoutSecondsPrintCallstacks ? m_pingTimeoutSecondsPrintCallstacks : 20;
 		if (!response.done.IsSet(timeoutSeconds*1000))
 		{
 			LoggerWithWriter logger(g_consoleLogWriter);
-			logger.Info(TC("Took more than %u seconds to send/receive ping. Printing callstacks"), timeoutSeconds);
+			logger.Info(TC("Took more than %u seconds to send/receive ping.%s"), timeoutSeconds, (m_pingTimeoutSecondsPrintCallstacks ? TC(" Printing callstacks") : TC("")));
 			if (m_pingTimeoutSecondsPrintCallstacks)
 				PrintAllCallstacks(logger);
 		}
-		#endif
 		
 		response.done.IsSet(); // Wait forever (until message trigger error or finishes)
 

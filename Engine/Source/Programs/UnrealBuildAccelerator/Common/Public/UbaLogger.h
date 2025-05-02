@@ -7,6 +7,7 @@
 #include <stdarg.h>
 
 #define UBA_DEBUG_LOGGER 0
+#define UBA_LOG_STALLS 0
 
 namespace uba
 {
@@ -102,4 +103,20 @@ namespace uba
 	struct CallstackInfo { Vector<u8> data; Vector<u32> threadIds; TString desc; };
 	void TraverseAllCallstacks(const Function<void(const CallstackInfo&)>& func, const TraverseThreadErrorFunc& errorFunc);
 	void PrintAllCallstacks(Logger& logger);
+
+
+	#if UBA_LOG_STALLS
+	struct LogStallScope
+	{
+		LogStallScope(Logger& logger, u64 timeSeconds, const tchar* messageFormat);
+		~LogStallScope();
+		Logger& logger;
+		u64 timeSeconds;
+		u64 timeStart;
+		const tchar* messageFormat;
+	};
+	#define LOG_STALL_SCOPE(logger, timeSeconds, messageFormat) LogStallScope lss(logger, timeSeconds, messageFormat);
+	#else
+	#define LOG_STALL_SCOPE(logger, timeSeconds, messageFormat)
+	#endif
 }
