@@ -100,6 +100,7 @@ class UMaterialInstanceConstant : public UMaterialInstance
 	ENGINE_API void SetRuntimeVirtualTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture* Value);
 	ENGINE_API void SetSparseVolumeTextureParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture* Value);
 	ENGINE_API void SetFontParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, class UFont* FontValue, int32 FontPage);
+	ENGINE_API void SetEnumerationParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FName Value);
 
 	/**
 	 * Clear all parameter overrides on this material instance. This function

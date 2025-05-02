@@ -342,6 +342,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static bool SetMaterialInstanceStaticSwitchParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, bool Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter, bool bUpdateMaterialInstance = true);
 
+	/** Get the current enumeration parameter value from a Material Instance */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static FName GetMaterialInstanceEnumerationParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
+
+	/** Set the enumeration parameter value for a Material Instance */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static bool SetMaterialInstanceEnumerationParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, FName Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
+
 	/** Called after making modifications to a Material Instance to recompile shaders etc. */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static void UpdateMaterialInstance(UMaterialInstanceConstant* Instance);
@@ -365,6 +373,10 @@ public:
 	/** Gets all static switch parameter names */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static void GetStaticSwitchParameterNames(UMaterialInterface* Material, TArray<FName>& ParameterNames);
+	
+	/** Gets all enumeration parameter names */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static void GetEnumerationParameterNames(UMaterialInterface* Material, TArray<FName>& ParameterNames);
 
 	/**
 	*	Returns the path of the asset where the parameter originated, as well as true/false if it was found
@@ -405,6 +417,27 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static bool GetStaticSwitchParameterSource(UMaterialInterface* Material, const FName ParameterName, FSoftObjectPath& ParameterSource);
+	
+	/**
+	*	Returns the path of the asset where the parameter originated, as well as true/false if it was found
+	*	@param	Material	The material or material instance you want to look up a parameter from
+	*	@param	ParameterName		The parameter name
+	*	@param	ParameterSource		The soft object path of the asset the parameter originates in
+	*	@return	Whether or not the parameter was found in this material
+	*/
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static bool GetEnumerationParameterSource(UMaterialInterface* Material, const FName ParameterName, FSoftObjectPath& ParameterSource);
+	
+	/**
+	*	Returns the array of entry names in the enumeration definition referenced by specified enumeration parameter.
+	*	@param	Material				The material or material instance you want to look up a parameter from
+	*	@param	ParameterName			The parameter name
+	*   @param  Association				The parameter association
+	*	@param	OutEntryNames	The output array of enumeration definition entry names.
+	*	@return	Whether or not the parameter was found in this material
+	*/
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static bool GetEnumerationParameterEntryNames(UMaterialInterface* Material, FName ParameterName, EMaterialParameterAssociation Association, TArray<FName>& OutEntryNames);
 
 	/** Returns statistics about the given material */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
