@@ -1174,8 +1174,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	}
 
 	// Set preview mesh on physics asset after it has been moved
-	//OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);	// MH-15182: Do not set the preview physics asset until we figure out a better way 
-																					// to resolve soft references between unpacked objects in the assembly
+	OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
 	OutGeneratedAssets.BodyMesh->SetPhysicsAsset(OutGeneratedAssets.PhysicsAsset);
 
 	return true;
