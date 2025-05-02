@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"Serialization",
 					"SignalProcessing",
 					"MetasoundGraphCore",
+					"SlateCore"
 				}
 			);
 

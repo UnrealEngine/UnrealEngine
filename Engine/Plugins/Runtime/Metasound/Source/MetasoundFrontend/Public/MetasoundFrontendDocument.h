@@ -200,10 +200,10 @@ struct FMetaSoundFrontendGraphComment
 	int32 FontSize = 0;
 
 	UPROPERTY()
-	FVector2f Position = FVector2f::ZeroVector;
+	FDeprecateSlateVector2D Position = FVector2f::ZeroVector;
 
 	UPROPERTY()
-	FVector2f Size = FVector2f::ZeroVector;
+	FDeprecateSlateVector2D Size = FVector2f::ZeroVector;
 
 	UPROPERTY()
 	EMetaSoundFrontendGraphCommentMoveMode MoveMode = EMetaSoundFrontendGraphCommentMoveMode::GroupMovement;

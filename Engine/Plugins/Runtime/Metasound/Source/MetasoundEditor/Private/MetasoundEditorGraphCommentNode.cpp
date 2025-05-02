@@ -43,8 +43,8 @@ void UMetasoundEditorGraphCommentNode::ConvertToFrontendComment(const UEdGraphNo
 	OutComment.Depth = InEdNode.CommentDepth;
 	OutComment.FontSize = InEdNode.FontSize;
 	OutComment.MoveMode = InEdNode.MoveMode == ECommentBoxMode::GroupMovement ? EMetaSoundFrontendGraphCommentMoveMode::GroupMovement : EMetaSoundFrontendGraphCommentMoveMode::NoGroupMovement;
-	OutComment.Position = FVector2f(InEdNode.NodePosX, InEdNode.NodePosY);
-	OutComment.Size = FVector2f(InEdNode.NodeWidth, InEdNode.NodeHeight);
+	OutComment.Position = FVector2D(InEdNode.NodePosX, InEdNode.NodePosY);
+	OutComment.Size = FVector2D(InEdNode.NodeWidth, InEdNode.NodeHeight);
 }
 
 void UMetasoundEditorGraphCommentNode::ConvertFromFrontendComment(const FMetaSoundFrontendGraphComment& InComment, UEdGraphNode_Comment& OutEdNode)
@@ -131,7 +131,7 @@ void UMetasoundEditorGraphCommentNode::UpdateFrontendNodeLocation()
 {
 	using namespace Metasound::Frontend;
 	FMetaSoundFrontendGraphComment& FrontendComment = GetBuilderChecked().FindOrAddGraphComment(CommentID);
-	FrontendComment.Position = FVector2f(NodePosX, NodePosY);
-	FrontendComment.Size = FVector2f(NodeWidth, NodeHeight);
+	FrontendComment.Position = FVector2D(NodePosX, NodePosY);
+	FrontendComment.Size = FVector2D(NodeWidth, NodeHeight);
 }
 #undef LOCTEXT_NAMESPACE
