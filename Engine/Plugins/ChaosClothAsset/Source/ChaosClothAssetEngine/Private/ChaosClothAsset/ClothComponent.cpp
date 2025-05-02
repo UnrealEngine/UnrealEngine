@@ -661,9 +661,11 @@ void UChaosClothComponent::StartNewParallelSimulation(float DeltaTime)
 void UChaosClothComponent::UpdateClothTeleport()
 {
 	const FMatrix CurRootBoneMat = GetBoneMatrix(0);
-	ClothTeleportMode = bTeleport ? (bReset ? EClothingTeleportMode::TeleportAndReset : EClothingTeleportMode::Teleport) : EClothingTeleportMode::None;
-	ClothTeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(ClothTeleportMode, CurRootBoneMat, PrevRootBoneMatrix, bReset, ClothTeleportDistThresholdSquared, ClothTeleportCosineThresholdInRad);
+	ClothTeleportMode = (bTeleport || bTeleportOnce) ? ((bReset || bResetOnce) ? EClothingTeleportMode::TeleportAndReset : EClothingTeleportMode::Teleport) : EClothingTeleportMode::None;
+	ClothTeleportMode = UE::ClothingSimulation::TeleportHelpers::CalculateClothingTeleport(ClothTeleportMode, CurRootBoneMat, PrevRootBoneMatrix, (bReset||bResetOnce), ClothTeleportDistThresholdSquared, ClothTeleportCosineThresholdInRad);
 	PrevRootBoneMatrix = CurRootBoneMat;
+	bTeleportOnce = false;
+	bResetOnce = false;
 }
 
 void UChaosClothComponent::HandleExistingParallelSimulation()
