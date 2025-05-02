@@ -24,7 +24,7 @@ void UAvaOutlinerSubsystem::BroadcastActorHierarchyChanged(AActor* InActor
 	, EAvaOutlinerHierarchyChangeType InChangeType) const
 {
 	static const UEnum* const ChangeTypeEnumClass = StaticEnum<EAvaOutlinerHierarchyChangeType>();
-	UE_LOG(LogAvaOutlinerSubsystem, Log, TEXT("Actor Hierarchy Changed: (Child: %s)  (Parent: %s)  Change Type: %s")
+	UE_LOG(LogAvaOutlinerSubsystem, Verbose, TEXT("Actor Hierarchy Changed: (Child: %s)  (Parent: %s)  Change Type: %s")
 		, InActor ? *InActor->GetName() : TEXT("invalid")
 		, InParentActor ? *InParentActor->GetName() : TEXT("invalid")
 		, *ChangeTypeEnumClass->GetNameByValue(static_cast<int64>(InChangeType)).ToString());
