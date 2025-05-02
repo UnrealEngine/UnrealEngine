@@ -6,6 +6,7 @@
 #include "Async/ParallelFor.h"
 #include "AvaShapeActor.h"
 #include "Components/DynamicMeshComponent.h"
+#include "Containers/Ticker.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshTransforms.h"
@@ -65,14 +66,12 @@ namespace UE::Private::AvaShape
 UAvaShapeDynamicMeshBase::UAvaShapeDynamicMeshBase(const FLinearColor& InVertexColor, float InUniformScaledSize, bool bInAllowEditSize)
 	: bAllowEditSize(bInAllowEditSize)
 	, UniformScaledSize(InUniformScaledSize)
-	, VertexColor(InVertexColor)
 	, bUsePrimaryMaterialEverywhere(true)
 	, bMeshRegistered(false)
 	, bInCreateMode(false)
 	, bAllMeshDirty(true)
 	, bAnyMeshDirty(bAllMeshDirty)
 	, bVerticesDirty(false)
-	, bColorsDirty(false)
 {
 	if (!IsTemplate())
 	{
@@ -85,28 +84,23 @@ UAvaShapeDynamicMeshBase::UAvaShapeDynamicMeshBase(const FLinearColor& InVertexC
 	}
 }
 
-EMaterialType& UAvaShapeDynamicMeshBase::GetMaterialType(int32 MeshIndex)
+EMaterialType UAvaShapeDynamicMeshBase::GetMaterialType(int32 InMeshIndex)
 {
-	FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex);
-	if (!ensure(MeshData != nullptr))
+	if (const FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
 	{
-		static EMaterialType DefaultMaterialType = EMaterialType::Default;
-		return DefaultMaterialType;
+		return MeshData->MaterialType;
 	}
 
-	return MeshData->MaterialType;
+	return EMaterialType::Default;
 }
 
-bool UAvaShapeDynamicMeshBase::SetMaterialType(int32 MeshIndex, EMaterialType Type)
+void UAvaShapeDynamicMeshBase::SetMaterialType(int32 InMeshIndex, EMaterialType InType)
 {
-	if (FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
+	if (FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
 	{
-		MeshData->MaterialType = Type;
-		OnMaterialTypeChanged(MeshIndex);
-		return true;
+		MeshData->MaterialType = InType;
+		OnMaterialTypeChanged(InMeshIndex);
 	}
-
-	return false;
 }
 
 bool UAvaShapeDynamicMeshBase::IsMaterialType(int32 MeshIndex, EMaterialType Type)
@@ -133,7 +127,6 @@ void UAvaShapeDynamicMeshBase::SetupMeshes()
 			// register other meshes
 			RegisterMeshes();
 
-			const bool bIs2DShape = MeshDatas.Num() == 1;
 			for (const int32& MeshIdx : GetMeshesIndexes())
 			{
 				FAvaShapeMeshData* MeshData = GetMeshData(MeshIdx);
@@ -145,9 +138,6 @@ void UAvaShapeDynamicMeshBase::SetupMeshes()
 
 				// Enable translucency by default
 				MeshData->ParametricMaterial.SetTranslucency(EAvaShapeParametricMaterialTranslucency::Enabled);
-
-				// Disable two sided materials to avoid inverted normal for 3D shapes
-				MeshData->ParametricMaterial.SetUseTwoSidedMaterial(bIs2DShape);
 
 				OnMaterialTypeChanged(MeshIdx);
 			}
@@ -182,7 +172,7 @@ void UAvaShapeDynamicMeshBase::OnRegister()
 
 	if (bAnyMeshDirty)
 	{
-		RequireUpdate();
+		RequestUpdate();
 	}
 }
 
@@ -299,37 +289,34 @@ void UAvaShapeDynamicMeshBase::ToggleGizmo_Implementation(
 	}
 }
 
-void UAvaShapeDynamicMeshBase::UpdateDynamicMesh()
+void UAvaShapeDynamicMeshBase::UpdateMesh()
 {
-	RestoreCachedMesh();
-	CachedMesh.Reset();
+	RestoreCachedMesh(/** Reset */true);
 
-	bool bUpdateMesh = false;
+	bool bUpdateMesh = GenerateMesh();
 
-	if (bAllMeshDirty || bAnyMeshDirty)
+	UpdateVertices();
+
+	// Apply vertices, triangles, normals
+	ApplyMeshSectionChanges();
+
+	bUpdateMesh |= GenerateUV();
+
+	if (bUpdateMesh)
 	{
-		bUpdateMesh = GenerateMesh();
+		GenerateTangents();
 	}
 
-	if (bVerticesDirty)
-	{
-		UpdateVertices();
-	}
+	// Apply Update UV, tangents
+	ApplyMeshSectionChanges();
 
-	for (const int32 MeshIndex : GetMeshesIndexes())
-	{
-		FAvaShapeMesh* Mesh = GetMesh(MeshIndex);
-		if (Mesh->bUpdateRequired)
-		{
-			OnMeshSectionUpdated(*Mesh);
-		}
-	}
-
+	// Offset to match alignments
 	if (bHasNewMeshRegenWorldLocation)
 	{
-		AActor* OwningActor = GetOwner();
 		bHasNewMeshRegenWorldLocation = false;
-		FVector Delta = MeshRegenWorldLocation - OwningActor->GetRootComponent()->GetComponentLocation();
+
+		AActor* OwningActor = GetOwner();
+		const FVector Delta = MeshRegenWorldLocation - OwningActor->GetRootComponent()->GetComponentLocation();
 
 #if WITH_EDITOR
 		FActorElementEditorViewportInteractionCustomization::ApplyDeltaToActor(
@@ -342,17 +329,22 @@ void UAvaShapeDynamicMeshBase::UpdateDynamicMesh()
 		MeshRegenWorldLocation = FVector::ZeroVector;
 	}
 
-	GenerateUV();
-
-	if (bUpdateMesh)
-	{
-		GenerateTangents();
-	}
-
 	SaveCachedMesh();
 }
 
-void UAvaShapeDynamicMeshBase::RunUpdate(bool bDoAsync)
+void UAvaShapeDynamicMeshBase::ApplyMeshSectionChanges()
+{
+	for (const int32 MeshIndex : GetMeshesIndexes())
+	{
+		FAvaShapeMesh* Mesh = GetMesh(MeshIndex);
+		if (Mesh->bUpdateRequired)
+		{
+			OnMeshSectionUpdated(*Mesh);
+		}
+	}
+}
+
+void UAvaShapeDynamicMeshBase::RunUpdate()
 {
 	if (MeshUpdateStatus == EAvaDynamicMeshUpdateState::UpdateInProgress)
 	{
@@ -366,52 +358,51 @@ void UAvaShapeDynamicMeshBase::RunUpdate(bool bDoAsync)
 
 	MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateInProgress;
 
-	auto ExecUpdate = [this]()
+	auto ExecUpdate = [this]()->bool
 	{
-		if (IsValid(this) && !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_ClassDefaultObject))
-		{
-			if (!UE::IsSavingPackage(this))
-			{
-				FActorModifierCoreScopedLock ModifierLock(UActorModifierCoreSubsystem::Get()->GetActorModifierStack(GetShapeActor()));
+		UDynamicMeshComponent* DynamicMeshComponent = GetShapeMeshComponent();
 
-				UpdateDynamicMesh();
-				MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
-				OnMeshUpdateFinished();
-			}
-			else
+		if (IsValid(this)
+			&& IsValid(DynamicMeshComponent)
+			&& !HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed | RF_ClassDefaultObject))
+		{
+			if (UE::IsSavingPackage(this))
 			{
-				MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateRequired;
+				return false;
 			}
+
+			FActorModifierCoreScopedLock ModifierLock(UActorModifierCoreSubsystem::Get()->GetActorModifierStack(GetShapeActor()));
+
+			UpdateMesh();
+			DynamicMeshComponent->NotifyMeshModified();
+			MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
+			OnMeshUpdateFinished();
 		}
+
+		return true;
 	};
 
-	if (bDoAsync)
+	if (GetRunAsync())
 	{
-		TWeakObjectPtr<UAvaShapeDynamicMeshBase> ThisWeak(this);
-		Async(EAsyncExecution::TaskGraphMainThread, [ThisWeak, ExecUpdate]()
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, ExecUpdate](float)
 		{
-			UAvaShapeDynamicMeshBase* const This = ThisWeak.Get(true);
-			if (!This)
-			{
-				return;
-			}
-
-			ExecUpdate();
-		});
+			// execute next tick if failed
+			return !ExecUpdate();
+		}));
 	}
-	else
+	else if (!ExecUpdate())
 	{
-		ExecUpdate();
+		MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateRequired;
 	}
 }
 
-void UAvaShapeDynamicMeshBase::RequireUpdate(bool bDoAsync)
+void UAvaShapeDynamicMeshBase::RequestUpdate()
 {
 	// only runs if the mesh was up to date previously
 	if (MeshUpdateStatus == EAvaDynamicMeshUpdateState::UpToDate)
 	{
 		MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpdateRequired;
-		RunUpdate(bDoAsync);
+		RunUpdate();
 	}
 }
 
@@ -442,6 +433,35 @@ const FString& UAvaShapeDynamicMeshBase::GetMeshName() const
 {
 	static FString MeshName = TEXT("BaseMesh");
 	return MeshName;
+}
+
+void UAvaShapeDynamicMeshBase::SetSize2D(const FVector2D& InSize2D)
+{
+	if (!bAllowEditSize)
+	{
+		return;
+	}
+
+	FVector Size3D = GetSize3D();
+	Size3D.Y = InSize2D.X;
+	Size3D.Z = InSize2D.Y;
+	SetSize3D(Size3D);
+}
+
+FVector2D UAvaShapeDynamicMeshBase::GetSize2D() const
+{
+	const FVector Size3D = GetSize3D();
+	return FVector2D(Size3D.Y, Size3D.Z);
+}
+
+bool UAvaShapeDynamicMeshBase::IsMeshSectionVisible(int32 InIndex) const
+{
+	if (const FAvaShapeMeshData* MeshData = GetMeshData(InIndex))
+	{
+		return MeshData->bMeshVisible;
+	}
+
+	return false;
 }
 
 void UAvaShapeDynamicMeshBase::SetUsePrimaryMaterialEverywhere(bool bInUse)
@@ -477,7 +497,7 @@ void UAvaShapeDynamicMeshBase::OnUsePrimaryMaterialEverywhereChanged()
 	{
 		// create a copy
 		const EMaterialType PrimaryMaterialType = GetMaterialType(MESH_INDEX_PRIMARY);
-		const FAvaShapeParametricMaterial PrimaryParametricMaterial = *GetParametricMaterial(MESH_INDEX_PRIMARY);
+		const FAvaShapeParametricMaterial PrimaryParametricMaterial = GetParametricMaterial(MESH_INDEX_PRIMARY);
 
 		const TSet<int32> Keys = GetMeshesIndexes();
 
@@ -513,7 +533,7 @@ void UAvaShapeDynamicMeshBase::OnUsePrimaryMaterialEverywhereChanged()
 			MeshData->bUsesPrimaryMaterialParams = false;
 
 			// Reset to proper state if it was a parametric material
-			if (GetParametricMaterial(MESH_INDEX_PRIMARY)->IsParametricMaterial(GetMaterial(MeshIndex)))
+			if (GetParametricMaterialPtr(MESH_INDEX_PRIMARY)->IsParametricMaterial(GetMaterial(MeshIndex)))
 			{
 				MeshData->MaterialType = EMaterialType::Parametric;
 				MeshData->Material = MeshData->ParametricMaterial.GetOrCreateMaterial(GetOwner());
@@ -534,18 +554,26 @@ void UAvaShapeDynamicMeshBase::OnMeshTransformChanged(USceneComponent* InCompone
 	bZeroScaled = bIsZeroScaled;
 }
 
-bool UAvaShapeDynamicMeshBase::SetOverridePrimaryUVParams(int32 MeshIndex, bool bOverride)
+void UAvaShapeDynamicMeshBase::SetOverridePrimaryUVParams(int32 InMeshIndex, bool bInOverride)
 {
-	if (MeshIndex == MESH_INDEX_PRIMARY)
+	if (InMeshIndex != MESH_INDEX_PRIMARY)
 	{
-		return false;
+		if (FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
+		{
+			MeshData->bOverridePrimaryUVParams = bInOverride;
+			OnUsesPrimaryUVParamsChanged(InMeshIndex);
+		}
 	}
+}
 
-	if (FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
+bool UAvaShapeDynamicMeshBase::GetOverridePrimaryUVParams(int32 InMeshIndex) const
+{
+	if (InMeshIndex != MESH_INDEX_PRIMARY)
 	{
-		MeshData->bOverridePrimaryUVParams = bOverride;
-		OnUsesPrimaryUVParamsChanged(MeshIndex);
-		return true;
+		if (const FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
+		{
+			return MeshData->bOverridePrimaryUVParams;
+		}
 	}
 
 	return false;
@@ -566,6 +594,11 @@ bool UAvaShapeDynamicMeshBase::IsMeshSizeValid() const
 
 bool UAvaShapeDynamicMeshBase::GenerateMesh()
 {
+	if (!bAllMeshDirty && !bAnyMeshDirty)
+	{
+		return false;
+	}
+
 	SetupMeshes();
 
 	bAllMeshDirty = false;
@@ -611,7 +644,6 @@ bool UAvaShapeDynamicMeshBase::GenerateMesh()
 		}
 	}
 
-	bColorsDirty = true;
 	bVerticesDirty = false;
 
 	return true;
@@ -621,6 +653,7 @@ bool UAvaShapeDynamicMeshBase::GenerateUV()
 {
 	const TSet<int32> Keys = GetMeshesIndexes();
 
+	bool bUVUpdated = false;
 	for (const int32 MeshIndex : Keys)
 	{
 		FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex);
@@ -638,6 +671,9 @@ bool UAvaShapeDynamicMeshBase::GenerateUV()
 		MeshData->Mesh.UVs.Empty();
 		if (CreateUVs(MeshData->Mesh, *GetInUseMaterialUVParams(MeshIndex)))
 		{
+			bUVUpdated = true;
+			MeshData->Mesh.bUpdateRequired = true;
+
 			if (MeshIndex != MESH_INDEX_PRIMARY)
 			{
 				MeshData->MaterialUVParams.bUVsDirty = false;
@@ -645,9 +681,9 @@ bool UAvaShapeDynamicMeshBase::GenerateUV()
 		}
 	}
 
-	GetMaterialUVParams(MESH_INDEX_PRIMARY)->bUVsDirty = false;
+	GetMaterialUVParamsPtr(MESH_INDEX_PRIMARY)->bUVsDirty = false;
 
-	return true;
+	return bUVUpdated;
 }
 
 void UAvaShapeDynamicMeshBase::OnMeshUpdateFinished()
@@ -664,7 +700,7 @@ void UAvaShapeDynamicMeshBase::OnMeshUpdateFinished()
 				return;
 			}
 
-			This->RestoreCachedMesh();
+			This->RestoreCachedMesh(/** Reset */false);
 		};
 
 		// When stack is restored function will be called
@@ -685,30 +721,27 @@ FAvaShapeMesh* UAvaShapeDynamicMeshBase::GetMesh(int32 MeshIndex)
 	return nullptr;
 }
 
-bool UAvaShapeDynamicMeshBase::IsValidMeshIndex(int32 MeshIndex) const
+bool UAvaShapeDynamicMeshBase::IsValidMeshIndex(int32 InMeshIndex) const
 {
-	return MeshDatas.Contains(MeshIndex);
+	return MeshDatas.Contains(InMeshIndex);
 }
 
-bool UAvaShapeDynamicMeshBase::SetMaterial(int32 MeshIndex, UMaterialInterface* NewMaterial)
+void UAvaShapeDynamicMeshBase::SetMaterial(int32 InMeshIndex, UMaterialInterface* InNewMaterial)
 {
-	if (MeshIndex == INDEX_NONE)
+	if (InMeshIndex == INDEX_NONE)
 	{
 		SetUsePrimaryMaterialEverywhere(true);
-		MeshIndex = MESH_INDEX_PRIMARY;
+		InMeshIndex = MESH_INDEX_PRIMARY;
 	}
-	else if (MeshIndex != MESH_INDEX_PRIMARY && GetUsePrimaryMaterialEverywhere())
+	else if (InMeshIndex != MESH_INDEX_PRIMARY && GetUsePrimaryMaterialEverywhere())
 	{
 		SetUsePrimaryMaterialEverywhere(false);
 	}
 
-	if (SetMaterialDirect(MeshIndex, NewMaterial))
+	if (SetMaterialDirect(InMeshIndex, InNewMaterial))
 	{
-		OnMaterialChanged(MeshIndex);
-		return true;
+		OnMaterialChanged(InMeshIndex);
 	}
-
-	return false;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialDirect(int32 MeshIndex, UMaterialInterface* NewMaterial)
@@ -723,10 +756,20 @@ bool UAvaShapeDynamicMeshBase::SetMaterialDirect(int32 MeshIndex, UMaterialInter
 	return false;
 }
 
-const FAvaShapeParametricMaterial*
-	UAvaShapeDynamicMeshBase::GetParametricMaterial(int32 MeshIndex) const
+const FAvaShapeParametricMaterial& UAvaShapeDynamicMeshBase::GetParametricMaterial(int32 InMeshIndex) const
 {
-	if (const FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
+	if (const FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
+	{
+		return MeshData->ParametricMaterial;
+	}
+
+	static const FAvaShapeParametricMaterial DefaultParametricMaterial;
+	return DefaultParametricMaterial;
+}
+
+FAvaShapeParametricMaterial* UAvaShapeDynamicMeshBase::GetParametricMaterialPtr(int32 InMeshIndex)
+{
+	if (FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
 	{
 		return &MeshData->ParametricMaterial;
 	}
@@ -734,33 +777,18 @@ const FAvaShapeParametricMaterial*
 	return nullptr;
 }
 
-FAvaShapeParametricMaterial*
-	UAvaShapeDynamicMeshBase::GetParametricMaterial(int32 MeshIndex)
+void UAvaShapeDynamicMeshBase::SetParametricMaterial(int32 InMeshIndex, const FAvaShapeParametricMaterial& InNewMaterialParams)
 {
-	if (FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
+	if (FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
 	{
-		return &MeshData->ParametricMaterial;
+		MeshData->ParametricMaterial = InNewMaterialParams;
+		OnParametricMaterialChanged(InMeshIndex);
 	}
-
-	return nullptr;
 }
 
-bool UAvaShapeDynamicMeshBase::SetParametricMaterial(int32 MeshIndex,
-	const FAvaShapeParametricMaterial& NewMaterialParams)
+UMaterialInterface* UAvaShapeDynamicMeshBase::GetMaterial(int32 InMeshIndex) const
 {
-	if (FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
-	{
-		MeshData->ParametricMaterial = NewMaterialParams;
-		OnParametricMaterialChanged(MeshIndex);
-		return true;
-	}
-
-	return false;
-}
-
-UMaterialInterface* UAvaShapeDynamicMeshBase::GetMaterial(int32 MeshIndex) const
-{
-	if (const FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
+	if (const FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
 	{
 		return MeshData->Material;
 	}
@@ -783,14 +811,15 @@ const FAvaShapeMaterialUVParameters* UAvaShapeDynamicMeshBase::GetInUseMaterialU
 	return nullptr;
 }
 
-const FAvaShapeMaterialUVParameters* UAvaShapeDynamicMeshBase::GetMaterialUVParams(int32 MeshIndex) const
+const FAvaShapeMaterialUVParameters& UAvaShapeDynamicMeshBase::GetMaterialUVParams(int32 MeshIndex) const
 {
 	if (const FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
 	{
-		return &MeshData->MaterialUVParams;
+		return MeshData->MaterialUVParams;
 	}
 
-	return nullptr;
+	static const FAvaShapeMaterialUVParameters DefaultMaterialUVParams;
+	return DefaultMaterialUVParams;
 }
 
 FAvaShapeMaterialUVParameters* UAvaShapeDynamicMeshBase::GetInUseMaterialUVParams(int32 MeshIndex)
@@ -808,7 +837,7 @@ FAvaShapeMaterialUVParameters* UAvaShapeDynamicMeshBase::GetInUseMaterialUVParam
 	return nullptr;
 }
 
-FAvaShapeMaterialUVParameters* UAvaShapeDynamicMeshBase::GetMaterialUVParams(int32 MeshIndex)
+FAvaShapeMaterialUVParameters* UAvaShapeDynamicMeshBase::GetMaterialUVParamsPtr(int32 MeshIndex)
 {
 	if (FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
 	{
@@ -818,30 +847,23 @@ FAvaShapeMaterialUVParameters* UAvaShapeDynamicMeshBase::GetMaterialUVParams(int
 	return nullptr;
 }
 
-bool UAvaShapeDynamicMeshBase::SetMaterialUVParams(int32 MeshIndex, const FAvaShapeMaterialUVParameters& InParams)
+void UAvaShapeDynamicMeshBase::SetMaterialUVParams(int32 InMeshIndex, const FAvaShapeMaterialUVParameters& InParams)
 {
-	if (FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex))
+	if (FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
 	{
 		MeshData->MaterialUVParams = InParams;
-		OnUVParamsChanged(MeshIndex);
-		return true;
+		OnUVParamsChanged(InMeshIndex);
 	}
-
-	return false;
 }
 
 EAvaShapeUVMode UAvaShapeDynamicMeshBase::GetMaterialUVMode(int32 MeshIndex) const
 {
-	if (GetMaterialUVParams(MeshIndex) == nullptr)
-	{
-		return EAvaShapeUVMode::Stretch;
-	}
-	return GetMaterialUVParams(MeshIndex)->Mode;
+	return GetMaterialUVParams(MeshIndex).Mode;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialUVMode(int32 MeshIndex, EAvaShapeUVMode InUVMode)
 {
-	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParams(MeshIndex);
+	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParamsPtr(MeshIndex);
 
 	if (Params == nullptr)
 	{
@@ -861,18 +883,13 @@ bool UAvaShapeDynamicMeshBase::SetMaterialUVMode(int32 MeshIndex, EAvaShapeUVMod
 
 EAvaAnchors UAvaShapeDynamicMeshBase::GetMaterialUVAnchorPreset(int32 MeshIndex) const
 {
-	if (GetMaterialUVParams(MeshIndex) == nullptr)
-	{
-		return EAvaAnchors::TopLeft;
-	}
-
-	return GetMaterialUVParams(MeshIndex)->AnchorPreset;
+	return GetMaterialUVParams(MeshIndex).AnchorPreset;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialUVAnchorPreset(int32 MeshIndex,
 	EAvaAnchors InUVAnchorPreset)
 {
-	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParams(MeshIndex);
+	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParamsPtr(MeshIndex);
 
 	if (Params == nullptr)
 	{
@@ -892,17 +909,12 @@ bool UAvaShapeDynamicMeshBase::SetMaterialUVAnchorPreset(int32 MeshIndex,
 
 float UAvaShapeDynamicMeshBase::GetMaterialUVRotation(int32 MeshIndex) const
 {
-	if (GetMaterialUVParams(MeshIndex) == nullptr)
-	{
-		return 0.f;
-	}
-
-	return GetMaterialUVParams(MeshIndex)->Rotation;
+	return GetMaterialUVParams(MeshIndex).Rotation;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialUVRotation(int32 MeshIndex, float InUVRotation)
 {
-	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParams(MeshIndex);
+	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParamsPtr(MeshIndex);
 
 	if (Params == nullptr)
 	{
@@ -927,17 +939,12 @@ bool UAvaShapeDynamicMeshBase::SetMaterialUVRotation(int32 MeshIndex, float InUV
 
 const FVector2D& UAvaShapeDynamicMeshBase::GetMaterialUVAnchor(int32 MeshIndex) const
 {
-	if (GetMaterialUVParams(MeshIndex) == nullptr)
-	{
-		return FVector2D::ZeroVector;
-	}
-
-	return GetMaterialUVParams(MeshIndex)->Anchor;
+	return GetMaterialUVParams(MeshIndex).Anchor;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialUVAnchor(int32 MeshIndex, const FVector2D& InUVAnchor)
 {
-	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParams(MeshIndex);
+	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParamsPtr(MeshIndex);
 
 	if (Params == nullptr)
 	{
@@ -957,17 +964,12 @@ bool UAvaShapeDynamicMeshBase::SetMaterialUVAnchor(int32 MeshIndex, const FVecto
 
 const FVector2D& UAvaShapeDynamicMeshBase::GetMaterialUVScale(int32 MeshIndex) const
 {
-	if (GetMaterialUVParams(MeshIndex) == nullptr)
-	{
-		return FVector2D::ZeroVector;
-	}
-
-	return GetMaterialUVParams(MeshIndex)->Scale;
+	return GetMaterialUVParams(MeshIndex).Scale;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialUVScale(int32 MeshIndex, const FVector2D& InUVScale)
 {
-	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParams(MeshIndex);
+	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParamsPtr(MeshIndex);
 
 	if (Params == nullptr)
 	{
@@ -992,17 +994,12 @@ bool UAvaShapeDynamicMeshBase::SetMaterialUVScale(int32 MeshIndex, const FVector
 
 const FVector2D& UAvaShapeDynamicMeshBase::GetMaterialUVOffset(int32 MeshIndex) const
 {
-	if (GetMaterialUVParams(MeshIndex) == nullptr)
-	{
-		return FVector2D::ZeroVector;
-	}
-
-	return GetMaterialUVParams(MeshIndex)->Offset;
+	return GetMaterialUVParams(MeshIndex).Offset;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialUVOffset(int32 MeshIndex, const FVector2D& InUVOffset)
 {
-	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParams(MeshIndex);
+	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParamsPtr(MeshIndex);
 
 	if (Params == nullptr)
 	{
@@ -1022,17 +1019,12 @@ bool UAvaShapeDynamicMeshBase::SetMaterialUVOffset(int32 MeshIndex, const FVecto
 
 bool UAvaShapeDynamicMeshBase::GetMaterialHorizontalFlip(int32 MeshIndex) const
 {
-	if (GetMaterialUVParams(MeshIndex) == nullptr)
-	{
-		return false;
-	}
-
-	return GetMaterialUVParams(MeshIndex)->bFlipHorizontal;
+	return GetMaterialUVParams(MeshIndex).bFlipHorizontal;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialHorizontalFlip(int32 MeshIndex, bool InHorizontalFlip)
 {
-	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParams(MeshIndex);
+	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParamsPtr(MeshIndex);
 
 	if (Params == nullptr)
 	{
@@ -1052,17 +1044,12 @@ bool UAvaShapeDynamicMeshBase::SetMaterialHorizontalFlip(int32 MeshIndex, bool I
 
 bool UAvaShapeDynamicMeshBase::GetMaterialVerticalFlip(int32 MeshIndex) const
 {
-	if (GetMaterialUVParams(MeshIndex) == nullptr)
-	{
-		return false;
-	}
-
-	return GetMaterialUVParams(MeshIndex)->bFlipVertical;
+	return GetMaterialUVParams(MeshIndex).bFlipVertical;
 }
 
 bool UAvaShapeDynamicMeshBase::SetMaterialVerticalFlip(int32 MeshIndex, bool InVerticalFlip)
 {
-	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParams(MeshIndex);
+	FAvaShapeMaterialUVParameters* Params = GetMaterialUVParamsPtr(MeshIndex);
 
 	if (Params == nullptr)
 	{
@@ -1115,15 +1102,11 @@ bool UAvaShapeDynamicMeshBase::GenerateNormals()
 
 void UAvaShapeDynamicMeshBase::OnUVParamsChanged(int32 MeshIndex)
 {
-	if (!IsValidMeshIndex(MeshIndex))
+	if (FAvaShapeMaterialUVParameters* UVParams = GetMaterialUVParamsPtr(MeshIndex))
 	{
-		return;
+		UVParams->bUVsDirty = true;
+		RequestUpdate();
 	}
-
-	FAvaShapeMaterialUVParameters* UVParams = GetMaterialUVParams(MeshIndex);
-	UVParams->bUVsDirty = true;
-
-	RequireUpdate();
 }
 
 void UAvaShapeDynamicMeshBase::OnUsesPrimaryUVParamsChanged(int32 MeshIndex)
@@ -1154,11 +1137,6 @@ void UAvaShapeDynamicMeshBase::OnMeshChanged(int32 MeshIndex)
 	MarkAllMeshesDirty();
 }
 
-void UAvaShapeDynamicMeshBase::OnVertexColorChanged()
-{
-	InvalidateSection(bColorsDirty);
-}
-
 void UAvaShapeDynamicMeshBase::OnMaterialChanged(int32 MaterialIndex)
 {
 	if (!IsValidMeshIndex(MaterialIndex))
@@ -1166,27 +1144,27 @@ void UAvaShapeDynamicMeshBase::OnMaterialChanged(int32 MaterialIndex)
 		return;
 	}
 
-	UMaterialInterface* Material = GetMaterial(MaterialIndex);
+	FAvaShapeMeshData* MeshSection = GetMeshData(MaterialIndex);
+	UMaterialInterface* Material = MeshSection->Material;
 
 	// Switch back to parametric material when material is cleared.
 	if (Material == nullptr)
 	{
-		FAvaShapeParametricMaterial* ParametricMat = GetParametricMaterial(MaterialIndex);
-		Material = ParametricMat->GetOrCreateMaterial(GetShapeActor());
+		Material = MeshSection->ParametricMaterial.GetOrCreateMaterial(GetShapeActor());
 		SetMaterialDirect(MaterialIndex, Material);
 	}
 
-	if (GetParametricMaterial(MaterialIndex)->IsParametricMaterial(Material))
+	if (MeshSection->ParametricMaterial.IsParametricMaterial(Material))
 	{
-		GetMaterialType(MaterialIndex) = EMaterialType::Parametric;
+		MeshSection->MaterialType = EMaterialType::Parametric;
 	}
-	else if (Cast<UDynamicMaterialInstance>(GetMaterial(MaterialIndex)) != nullptr)
+	else if (Cast<UDynamicMaterialInstance>(Material) != nullptr)
 	{
-		GetMaterialType(MaterialIndex) = EMaterialType::MaterialDesigner;
+		MeshSection->MaterialType = EMaterialType::MaterialDesigner;
 	}
 	else
 	{
-		GetMaterialType(MaterialIndex) = EMaterialType::Asset;
+		MeshSection->MaterialType = EMaterialType::Asset;
 	}
 
 	SetShapeComponentMaterial(MaterialIndex, Material);
@@ -1201,7 +1179,7 @@ void UAvaShapeDynamicMeshBase::OnMaterialChanged(int32 MaterialIndex)
 			OnUsePrimaryMaterialEverywhereChanged();
 		}
 		// disable override if we change a material different than primary
-		else if (GetMaterial(MaterialIndex) != GetMaterial(MESH_INDEX_PRIMARY))
+		else if (Material != GetMaterial(MESH_INDEX_PRIMARY))
 		{
 			bUsePrimaryMaterialEverywhere = false;
 		}
@@ -1272,7 +1250,7 @@ void UAvaShapeDynamicMeshBase::OnParametricMaterialChanged(int32 MaterialIndex)
 		return;
 	}
 
-	FAvaShapeParametricMaterial* ParametricMaterial = GetParametricMaterial(MaterialIndex);
+	FAvaShapeParametricMaterial* ParametricMaterial = GetParametricMaterialPtr(MaterialIndex);
 
 	UMaterialInterface* ParametricMaterialInstance = ParametricMaterial->GetOrCreateMaterial(GetShapeActor());
 
@@ -1347,18 +1325,13 @@ bool UAvaShapeDynamicMeshBase::IsDynamicMeshInitialized() const
 	return bHasMeshData;
 }
 
-bool UAvaShapeDynamicMeshBase::CreateColors(FAvaShapeMesh& InMesh)
-{
-	for (const FVector& Vertex : InMesh.Vertices)
-	{
-		InMesh.VertexColours.Add(VertexColor);
-	}
-
-	return true;
-}
-
 void UAvaShapeDynamicMeshBase::UpdateVertices()
 {
+	if (!bVerticesDirty)
+	{
+		return;
+	}
+
 	bVerticesDirty = false;
 
 	const TSet<int32> Keys = GetMeshesIndexes();
@@ -1368,22 +1341,6 @@ void UAvaShapeDynamicMeshBase::UpdateVertices()
 		FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex);
 		MeshData->Mesh.bUpdateRequired = true;
 	}
-}
-
-bool UAvaShapeDynamicMeshBase::UpdateColors()
-{
-	const TSet<int32> Keys = GetMeshesIndexes();
-
-	for (const int32 MeshIndex : Keys)
-	{
-		FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex);
-		MeshData->Mesh.VertexColours.Empty();
-		MeshData->Mesh.bUpdateRequired = CreateColors(MeshData->Mesh);
-	}
-
-	bColorsDirty = false;
-
-	return true;
 }
 
 bool UAvaShapeDynamicMeshBase::OnMeshSectionUpdated(FAvaShapeMesh& InMesh)
@@ -1605,6 +1562,9 @@ bool UAvaShapeDynamicMeshBase::CreateDynamicMesh(FAvaShapeMesh& InMesh)
 				NormalOverlay->SetTriangle(TId, NormalIds, true);
 			}
 		}
+		, EDynamicMeshChangeType::GeneralEdit
+		, EDynamicMeshAttributeChangeFlags::MeshTopology
+		, /** Broadcast */false
 	);
 
 	ProcMesh->SetMaterial(InMesh.GetMeshIndex(), GetMaterial(InMesh.GetMeshIndex()));
@@ -1658,9 +1618,10 @@ bool UAvaShapeDynamicMeshBase::UpdateDynamicMesh(FAvaShapeMesh& InMesh)
 				int32 NId = InMesh.NormalIds[Idx];
 				NormalOverlay->SetElement(NId, static_cast<FVector3f>(InMesh.Normals[Idx]));
 			});
-		},
-		EDynamicMeshChangeType::MeshVertexChange,
-		EDynamicMeshAttributeChangeFlags::Unknown
+		}
+		, EDynamicMeshChangeType::MeshVertexChange
+		, EDynamicMeshAttributeChangeFlags::Unknown
+		, /** Broadcast */false
 	);
 
 	ProcMesh->SetMaterial(InMesh.GetMeshIndex(), GetMaterial(InMesh.GetMeshIndex()));
@@ -1673,18 +1634,13 @@ void UAvaShapeDynamicMeshBase::PostEditChangeProperty(FPropertyChangedEvent& Pro
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	static const FName VertexColorName = GET_MEMBER_NAME_CHECKED(UAvaShapeDynamicMeshBase, VertexColor);
 	static const FName ScaledSizeName = GET_MEMBER_NAME_CHECKED(UAvaShapeDynamicMeshBase, UniformScaledSize);
 	static const FName UsePrimaryMaterialEverywhereName = GET_MEMBER_NAME_CHECKED(UAvaShapeDynamicMeshBase, bUsePrimaryMaterialEverywhere);
 
 	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-	if (MemberPropertyName.IsEqual(VertexColorName))
-	{
-		OnVertexColorChanged();
-	}
-	else if (MemberPropertyName.IsEqual(ScaledSizeName))
+	if (MemberPropertyName.IsEqual(ScaledSizeName))
 	{
 		OnScaledSizeChanged();
 	}
@@ -1768,17 +1724,18 @@ void UAvaShapeDynamicMeshBase::PostEditChangeChainProperty(FPropertyChangedChain
 			static const FName AnchorName = GET_MEMBER_NAME_CHECKED(FAvaShapeMaterialUVParameters, Anchor);
 			static const FName ScaleName = GET_MEMBER_NAME_CHECKED(FAvaShapeMaterialUVParameters, Scale);
 
-			FAvaShapeMaterialUVParameters* UVParams = GetMaterialUVParams(MeshIndex);
+			FAvaShapeMaterialUVParameters* UVParams = GetMaterialUVParamsPtr(MeshIndex);
+			const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-			if (PropertyChangedEvent.Property->GetFName() == AnchorPresetName)
+			if (PropertyName == AnchorPresetName)
 			{
 				UVParams->Anchor = GetNumericsFromAnchor(UVParams->AnchorPreset);
 			}
-			else if (PropertyChangedEvent.Property->GetFName() == AnchorName)
+			else if (PropertyName == AnchorName)
 			{
 				UVParams->AnchorPreset = GetAnchorFromNumerics(UVParams->Anchor);
 			}
-			else if (PropertyChangedEvent.Property->GetFName() == ScaleName)
+			else if (PropertyName == ScaleName)
 			{
 				if (UVParams->Scale.X == 0)
 				{
@@ -1872,7 +1829,6 @@ bool UAvaShapeDynamicMeshBase::CheckMaterialSlotChanges()
 		{
 			bResult = true;
 			SetMaterial(SectionIdx, SlotMat);
-			GetMaterialType(SectionIdx) = EMaterialType::Asset;
 		}
 	}
 
@@ -1902,6 +1858,11 @@ void UAvaShapeDynamicMeshBase::SetShapeComponentMaterial(int32 InMaterialIndex, 
 
 void UAvaShapeDynamicMeshBase::ScaleVertices(const FVector& InScale)
 {
+	if (InScale.IsNearlyZero() || InScale.Equals(FVector::OneVector))
+	{
+		return;
+	}
+
 	for (const int32 MeshIndex : GetMeshesIndexes())
 	{
 		FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex);
@@ -1918,25 +1879,19 @@ void UAvaShapeDynamicMeshBase::ScaleVertices(const FVector& InScale)
 			MeshData->MaterialUVParams.bUVsDirty = true;
 		}
 	}
+
+	for (FAvaSnapPoint& SnapPoint : LocalSnapPoints)
+	{
+		SnapPoint.Location.Y *= InScale.Y;
+		SnapPoint.Location.Z *= InScale.Z;
+	}
+
+	MarkVerticesDirty();
 }
 
 void UAvaShapeDynamicMeshBase::ScaleVertices(const FVector2D& InScale)
 {
-	for (const int32 MeshIndex : GetMeshesIndexes())
-	{
-		FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex);
-
-		for (FVector& Vertex : MeshData->Mesh.Vertices)
-		{
-			Vertex.Y *= InScale.X;
-			Vertex.Z *= InScale.Y;
-		}
-
-		if (MeshData->MaterialUVParams.Mode != EAvaShapeUVMode::Stretch)
-		{
-			MeshData->MaterialUVParams.bUVsDirty = true;
-		}
-	}
+	ScaleVertices(FVector(1.f, InScale.X, InScale.Y));
 }
 
 void UAvaShapeDynamicMeshBase::SetMeshRegenWorldLocation(const FVector& NewLocation, bool bImmediateUpdate)
@@ -1994,9 +1949,10 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsManually(FAvaShapeMesh& InMesh)
 				}
 				UVOverlay->SetTriangle(TID, UVElem);
 			}
-		},
-		EDynamicMeshChangeType::AttributeEdit,
-		EDynamicMeshAttributeChangeFlags::UVs
+		}
+		, EDynamicMeshChangeType::AttributeEdit
+		, EDynamicMeshAttributeChangeFlags::UVs
+		, /** Broadcast */false
 	);
 }
 
@@ -2031,9 +1987,10 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsPlanarProjection(FAvaShapeMesh& InMesh, F
 			{
 				InMesh.UVs.Add(static_cast<FVector2D>(UVOverlay->GetElement(UId)));
 			}
-		}, 
-		EDynamicMeshChangeType::AttributeEdit,
-		EDynamicMeshAttributeChangeFlags::UVs
+		}
+		, EDynamicMeshChangeType::AttributeEdit
+		, EDynamicMeshAttributeChangeFlags::UVs
+		, /** Broadcast */false
 	);
 }
 
@@ -2066,13 +2023,14 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsBoxProjection(FAvaShapeMesh& InMesh, FRot
 			{
 				InMesh.UVs.Add(static_cast<FVector2D>(UVOverlay->GetElement(UId)));
 			}
-		},
-		EDynamicMeshChangeType::AttributeEdit,
-		EDynamicMeshAttributeChangeFlags::UVs
+		}
+		, EDynamicMeshChangeType::AttributeEdit
+		, EDynamicMeshAttributeChangeFlags::UVs
+		, /** Broadcast */false
 	);
 }
 
-bool UAvaShapeDynamicMeshBase::ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams, FVector2D ShapeSize, FVector2D UVOffset, float UVFixRotation) const
+bool UAvaShapeDynamicMeshBase::ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams, FVector2D ShapeSize, FVector2D UVOffset, float UVFixRotation)
 {
 	bool bResult = true;
 	return UE::Private::AvaShape::EditMesh(
@@ -2080,17 +2038,23 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShap
 		[InMesh, InParams, ShapeSize, UVOffset, UVFixRotation, &bResult](FDynamicMesh3& EditMesh)
 		{
 			bResult = UE::AvaShapes::TransformMeshUVs(EditMesh, InMesh.UVIds, InParams, ShapeSize, UVOffset, UVFixRotation);
-		},
-		EDynamicMeshChangeType::AttributeEdit,
-		EDynamicMeshAttributeChangeFlags::UVs
+		}
+		, EDynamicMeshChangeType::AttributeEdit
+		, EDynamicMeshAttributeChangeFlags::UVs
+		, /** Broadcast */false
 	) && bResult;
+}
+
+void UAvaShapeDynamicMeshBase::SetRunAsync(bool bInAsync)
+{
+	bRunAsync = bInAsync;
 }
 
 void UAvaShapeDynamicMeshBase::OnParametricMaterialChanged(const FAvaShapeParametricMaterial& InMaterial)
 {
 	for (const int32 Index : GetMeshesIndexes())
 	{
-		if (GetParametricMaterial(Index) == &InMaterial && GetMaterialType(Index) == EMaterialType::Parametric)
+		if (GetParametricMaterialPtr(Index) == &InMaterial && GetMaterialType(Index) == EMaterialType::Parametric)
 		{
 			OnParametricMaterialChanged(Index);
 			break;
@@ -2102,7 +2066,7 @@ void UAvaShapeDynamicMeshBase::OnParametricMaterialParameterChanged(const FAvaSh
 {
 	for (const int32 Index : GetMeshesIndexes())
 	{
-		if (GetParametricMaterial(Index) == &InMaterial && GetMaterialType(Index) == EMaterialType::Parametric)
+		if (GetParametricMaterialPtr(Index) == &InMaterial && GetMaterialType(Index) == EMaterialType::Parametric)
 		{
 			OnParametricMaterialChanged(Index);
 			break;
@@ -2110,17 +2074,27 @@ void UAvaShapeDynamicMeshBase::OnParametricMaterialParameterChanged(const FAvaSh
 	}
 }
 
-void UAvaShapeDynamicMeshBase::RestoreCachedMesh()
+void UAvaShapeDynamicMeshBase::RestoreCachedMesh(bool bInReset)
 {
 	if (CachedMesh.IsSet())
 	{
 		UE::Private::AvaShape::EditMesh(
 			this,
-			[this](FDynamicMesh3& EditMesh)
+			[this, bInReset](FDynamicMesh3& EditMesh)
 			{
-				EditMesh = CachedMesh.GetValue();
+				if (bInReset)
+				{
+					EditMesh = MoveTemp(CachedMesh.GetValue());
+					CachedMesh.Reset();
+				}
+				else
+				{
+					EditMesh = CachedMesh.GetValue();
+				}
 			}
-		);
+		, EDynamicMeshChangeType::GeneralEdit
+		,EDynamicMeshAttributeChangeFlags::Unknown
+		, /** Broadcast */false);
 	}
 }
 
@@ -2140,13 +2114,13 @@ bool UAvaShapeDynamicMeshBase::CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMateria
 	return ApplyUVsTransform(InMesh, InParams, FVector2D(1, 1), FVector2D(0, 0));
 }
 
-void UAvaShapeDynamicMeshBase::InvalidateSection(bool& bInvalidatedSection, bool bRequireUpdate, bool bDoAsync)
+void UAvaShapeDynamicMeshBase::InvalidateSection(bool& bInvalidatedSection, bool bRequireUpdate)
 {
 	bInvalidatedSection = true;
 
 	if (bRequireUpdate)
 	{
-		RequireUpdate(bDoAsync);
+		RequestUpdate();
 	}
 }
 
@@ -2244,7 +2218,7 @@ void UAvaShapeDynamicMeshBase::MarkVerticesDirty()
 	InvalidateSection(bVerticesDirty);
 }
 
-FName UAvaShapeDynamicMeshBase::GetMeshDataName(int32 InMeshIndex) const
+FName UAvaShapeDynamicMeshBase::GetMeshSectionName(int32 InMeshIndex) const
 {
 	if (const FAvaShapeMeshData* MeshData = GetMeshData(InMeshIndex))
 	{
@@ -2254,7 +2228,7 @@ FName UAvaShapeDynamicMeshBase::GetMeshDataName(int32 InMeshIndex) const
 	return FName();
 }
 
-TArray<FName> UAvaShapeDynamicMeshBase::GetMeshDataNames() const
+TArray<FName> UAvaShapeDynamicMeshBase::GetMeshSectionNames() const
 {
 	TArray<FName> Names;
 	const TSet<int32> Keys = GetMeshesIndexes();
@@ -2308,7 +2282,7 @@ void UAvaShapeDynamicMeshBase::InitializeDynamicMesh()
 			EditMesh.Attributes()->SetNumPolygroupLayers(MeshDatas.Num());
 			for (int32 Idx = 0; Idx < MeshDatas.Num(); Idx++)
 			{
-				const FName DataName = GetMeshDataName(Idx);
+				const FName DataName = GetMeshSectionName(Idx);
 				EditMesh.Attributes()->GetPolygroupLayer(Idx)->SetName(DataName);
 			}
 			EditMesh.Attributes()->SetNumUVLayers(1);
@@ -2316,6 +2290,9 @@ void UAvaShapeDynamicMeshBase::InitializeDynamicMesh()
 
 			CachedMesh = EditMesh;
 		}
+		, EDynamicMeshChangeType::GeneralEdit
+		, EDynamicMeshAttributeChangeFlags::Unknown
+		, /** Broadcast */false
 	);
 
 	bZeroScaled = MeshComponent->GetComponentScale().IsNearlyZero();
@@ -2421,6 +2398,9 @@ bool UAvaShapeDynamicMeshBase::ClearDynamicMeshSection(int32 MeshIndex)
 			// empty ids arrays
 			MeshData->Mesh.ClearIds();
 		}
+		, EDynamicMeshChangeType::GeneralEdit
+		, EDynamicMeshAttributeChangeFlags::MeshTopology
+		, /** Broadcast */false
 	);
 }
 
@@ -2438,6 +2418,9 @@ bool UAvaShapeDynamicMeshBase::ClearDynamicMesh()
 				}
 			}
 		}
+		, EDynamicMeshChangeType::GeneralEdit
+		, EDynamicMeshAttributeChangeFlags::MeshTopology
+		, /** Broadcast */false
 	);
 
 	if (!bResult)
@@ -2471,7 +2454,7 @@ bool UAvaShapeDynamicMeshBase::ExportToStaticMesh(UStaticMesh* DestinationMesh)
 	AssetOptions.bEnableRecomputeNormals = false;
 	AssetOptions.bEnableRecomputeTangents = false;
 	AssetOptions.bEnableRemoveDegenerates = true;
-	AssetOptions.NewMaterialSlotNames = GetMeshDataNames();
+	AssetOptions.NewMaterialSlotNames = GetMeshSectionNames();
 
 	// Only take asset materials instead of dynamic ones
 	UMaterial* DefaultMaterial = LoadObject<UMaterial>(nullptr, TEXT("/Script/Engine.Material'/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial'"));
@@ -2507,7 +2490,7 @@ void UAvaShapeDynamicMeshBase::OnColorPicked(const FAvaColorChangeData& InNewCol
 		return;
 	}
 
-	FAvaShapeParametricMaterial* const ParametricMaterial = GetParametricMaterial(MeshIndex);
+	FAvaShapeParametricMaterial* const ParametricMaterial = GetParametricMaterialPtr(MeshIndex);
 	if (!ParametricMaterial)
 	{
 		return;
@@ -2578,14 +2561,7 @@ FAvaColorChangeData UAvaShapeDynamicMeshBase::GetActiveColor() const
 		return ActiveColor;
 	}
 
-	const FAvaShapeParametricMaterial* ParamMat = GetParametricMaterial(0);
-
-	if (!ParamMat)
-	{
-		return ActiveColor;
-	}
-
-	switch (ParamMat->GetStyle())
+	switch (MeshData->ParametricMaterial.GetStyle())
 	{
 		case EAvaShapeParametricMaterialStyle::Solid:
 			ActiveColor.ColorStyle = EAvaColorStyle::Solid;
@@ -2600,9 +2576,9 @@ FAvaColorChangeData UAvaShapeDynamicMeshBase::GetActiveColor() const
 			break;
 	}
 
-	ActiveColor.PrimaryColor = ParamMat->GetPrimaryColor();
-	ActiveColor.SecondaryColor = ParamMat->GetSecondaryColor();
-	ActiveColor.bIsUnlit = ParamMat->GetUseUnlitMaterial();
+	ActiveColor.PrimaryColor = MeshData->ParametricMaterial.GetPrimaryColor();
+	ActiveColor.SecondaryColor = MeshData->ParametricMaterial.GetSecondaryColor();
+	ActiveColor.bIsUnlit = MeshData->ParametricMaterial.GetUseUnlitMaterial();
 
 	return ActiveColor;
 }

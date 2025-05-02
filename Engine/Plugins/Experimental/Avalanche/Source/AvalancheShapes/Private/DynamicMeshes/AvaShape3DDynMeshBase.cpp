@@ -147,7 +147,6 @@ void UAvaShape3DDynMeshBase::OnSizeChanged()
 		return;
 	}
 
-	const bool bWasMinSize = PreEditSize3D.GetMin() <= UAvaShapeDynamicMeshBase::MinSizeValue;
 	if (PreEditSize3D.IsZero())
 	{
 		PreEditSize3D = Size3D;
@@ -157,13 +156,6 @@ void UAvaShape3DDynMeshBase::OnSizeChanged()
 	PreEditSize3D = Size3D;
 
 	ScaleVertices(Scale);
-
-	MarkVerticesDirty();
-
-	if (bWasMinSize)
-	{
-		MarkAllMeshesDirty();
-	}
 }
 
 void UAvaShape3DDynMeshBase::OnScaledSizeChanged()

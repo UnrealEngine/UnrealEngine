@@ -32,7 +32,7 @@ public:
 	}
 
 	AVALANCHESHAPES_API virtual void SetSize3D(const FVector& InSize) override;
-	virtual const FVector& GetSize3D() const override
+	virtual FVector GetSize3D() const override
 	{
 		return Size3D;
 	}

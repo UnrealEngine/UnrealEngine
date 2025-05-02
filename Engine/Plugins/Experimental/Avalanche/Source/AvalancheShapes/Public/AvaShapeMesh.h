@@ -118,7 +118,7 @@ struct FAvaShapeMeshData
 
 protected:
 	// whether the mesh is currently visible or not and should be editable
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shape")
+	UPROPERTY(EditDefaultsOnly, Category="Shape")
 	bool bMeshVisible;
 
 	// mesh uses same material as primary
@@ -126,23 +126,23 @@ protected:
 	bool bUsesPrimaryMaterialParams;
 
 	// mesh material type
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Material Type", DisplayAfter="bUsePrimaryMaterialEverywhere", EditCondition="bMeshVisible && !bUsesPrimaryMaterialParams", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Category="Material", meta=(NoResetToDefault, DisplayName="Material Type", DisplayAfter="bUsePrimaryMaterialEverywhere", EditCondition="bMeshVisible && !bUsesPrimaryMaterialParams", EditConditionHides, AllowPrivateAccess = "true"))
 	EMaterialType MaterialType;
 
 	// mesh material
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Material", DisplayAfter="MaterialType", EditCondition="bMeshVisible && !bUsesPrimaryMaterialParams && MaterialType != EMaterialType::Parametric", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Category="Material", meta=(NoResetToDefault, DisplayName="Material", DisplayAfter="MaterialType", EditCondition="bMeshVisible && !bUsesPrimaryMaterialParams && MaterialType != EMaterialType::Parametric", EditConditionHides, AllowPrivateAccess = "true"))
 	TObjectPtr<UMaterialInterface> Material;
 
 	// parametric material settings
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Material", DisplayAfter="Material", EditCondition="bMeshVisible && !bUsesPrimaryMaterialParams && MaterialType == EMaterialType::Parametric", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Category="Material", meta=(NoResetToDefault, DisplayName="Material", DisplayAfter="Material", EditCondition="bMeshVisible && !bUsesPrimaryMaterialParams && MaterialType == EMaterialType::Parametric", EditConditionHides, AllowPrivateAccess = "true"))
 	FAvaShapeParametricMaterial ParametricMaterial;
 
 	// mesh uses same uv params as primary
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayAfter="ParametricMaterial", EditCondition="bMeshVisible && MeshIndex != 0", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Category="Material", meta=(NoResetToDefault, DisplayAfter="ParametricMaterial", EditCondition="bMeshVisible && MeshIndex != 0", EditConditionHides, AllowPrivateAccess = "true"))
 	bool bOverridePrimaryUVParams;
 
 	// mesh material UV params
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="UV Params", DisplayAfter="bOverridePrimaryUVParams", EditCondition="bMeshVisible && bOverridePrimaryUVParams", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Category="Material", meta=(NoResetToDefault, DisplayName="UV Params", DisplayAfter="bOverridePrimaryUVParams", EditCondition="bMeshVisible && bOverridePrimaryUVParams", EditConditionHides, AllowPrivateAccess = "true"))
 	FAvaShapeMaterialUVParameters MaterialUVParams;
 
 	// do not change this once assigned, 0 means primary

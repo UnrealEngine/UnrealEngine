@@ -67,28 +67,28 @@ struct FAvaShapeMaterialUVParameters
 	}
 
 protected:
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(NoResetToDefault, AllowPrivateAccess = "true"))
 	EAvaShapeUVMode Mode;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(NoResetToDefault, AllowPrivateAccess = "true"))
 	EAvaAnchors AnchorPreset;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(ClampMin="0.0", ClampMax="1.0", EditCondition="AnchorPreset == EAvaAnchors::Custom", AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(NoResetToDefault, ClampMin="0.0", ClampMax="1.0", EditCondition="AnchorPreset == EAvaAnchors::Custom", AllowPrivateAccess = "true"))
 	FVector2D Anchor;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(ClampMin="0.01", MotionDesignVectorWidget, AllowPreserveRatio="XY", Delta="0.05", AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(NoResetToDefault, ClampMin="0.01", MotionDesignVectorWidget, AllowPreserveRatio="XY", Delta="0.05", AllowPrivateAccess = "true"))
 	FVector2D Scale;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(Delta="0.05", AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(NoResetToDefault, Delta="0.05", AllowPrivateAccess = "true"))
 	FVector2D Offset;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(ClampMin="-360.0", ClampMax="360.0", AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(NoResetToDefault, ClampMin="-360.0", ClampMax="360.0", AllowPrivateAccess = "true"))
 	float Rotation;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(NoResetToDefault, AllowPrivateAccess = "true"))
 	bool bFlipHorizontal;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", meta=(NoResetToDefault, AllowPrivateAccess = "true"))
 	bool bFlipVertical;
 
 	bool bUVsDirty;

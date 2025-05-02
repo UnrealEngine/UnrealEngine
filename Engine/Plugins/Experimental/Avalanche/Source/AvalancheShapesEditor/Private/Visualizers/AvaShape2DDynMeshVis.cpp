@@ -62,7 +62,7 @@ bool FAvaShape2DDynamicMeshVisualizer::VisProxyHandleClick(FEditorViewportClient
 
 	if (InVisProxy->IsA(HAvaShapeSizeHitProxy::StaticGetType()))
 	{
-		if (!DynMesh->AllowsSizeEditing())
+		if (!DynMesh->GetAllowEditSize())
 		{
 			return Super::VisProxyHandleClick(InViewportClient, InVisProxy, InClick);
 		}
@@ -105,7 +105,7 @@ void FAvaShape2DDynamicMeshVisualizer::DrawVisualizationNotEditing(const UActorC
 	DrawUVButton(DynMesh, InView, InPDI, InOutIconIndex, 0, GetIconColor(false));
 	++InOutIconIndex;
 
-	if (DynMesh->AllowsSizeEditing())
+	if (DynMesh->GetAllowEditSize())
 	{
 		DrawSizeButtons(DynMesh, InView, InPDI);
 	}
@@ -126,7 +126,7 @@ void FAvaShape2DDynamicMeshVisualizer::DrawVisualizationEditing(const UActorComp
 	DrawUVButton(DynMesh, View, InPDI, InOutIconIndex, 0, GetIconColor(UVSectionIdx == 0, bEditingUVAnchor));
 	++InOutIconIndex;
 
-	if (DynMesh->AllowsSizeEditing())
+	if (DynMesh->GetAllowEditSize())
 	{
 		DrawSizeButtons(DynMesh, View, InPDI);
 	}

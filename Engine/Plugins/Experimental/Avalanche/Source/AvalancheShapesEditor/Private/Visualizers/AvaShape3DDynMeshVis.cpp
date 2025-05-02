@@ -48,7 +48,7 @@ bool FAvaShape3DDynamicMeshVisualizer::VisProxyHandleClick(FEditorViewportClient
 	// size
 	if (InVisProxy->IsA(HAvaShapeSizeHitProxy::StaticGetType()))
 	{
-		if (!DynMesh->AllowsSizeEditing())
+		if (!DynMesh->GetAllowEditSize())
 		{
 			return Super::VisProxyHandleClick(InViewportClient, InVisProxy, InClick);
 		}
@@ -166,7 +166,7 @@ void FAvaShape3DDynamicMeshVisualizer::DrawVisualizationNotEditing(const UActorC
 		return;
 	}
 
-	if (DynMesh->AllowsSizeEditing())
+	if (DynMesh->GetAllowEditSize())
 	{
 		for (const AvaAlignment Alignment : SupportedAlignments)
 		{
@@ -187,7 +187,7 @@ void FAvaShape3DDynamicMeshVisualizer::DrawVisualizationEditing(const UActorComp
 		return;
 	}
 
-	if (DynMesh->AllowsSizeEditing())
+	if (DynMesh->GetAllowEditSize())
 	{
 		for (const AvaAlignment Alignment : SupportedAlignments)
 		{

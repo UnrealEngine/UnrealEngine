@@ -155,39 +155,39 @@ struct FAvaShapeParametricMaterial
 
 protected:
 	/** Default style for the material */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Material Style", AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(NoResetToDefault, DisplayName="Material Style", AllowPrivateAccess = "true"))
 	EAvaShapeParametricMaterialStyle Style = EAvaShapeParametricMaterialStyle::Solid;
 
 	/** Simple texture for the material */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Texture", EditCondition="Style == EAvaShapeParametricMaterialStyle::Texture", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(NoResetToDefault, DisplayName="Texture", EditCondition="Style == EAvaShapeParametricMaterialStyle::Texture", EditConditionHides, AllowPrivateAccess = "true"))
 	TObjectPtr<UTexture> Texture = nullptr;
 
 	/** Primary colour for the material */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Primary Color", EditCondition="Style != EAvaShapeParametricMaterialStyle::Texture", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(NoResetToDefault, DisplayName="Primary Color", EditCondition="Style != EAvaShapeParametricMaterialStyle::Texture", EditConditionHides, AllowPrivateAccess = "true"))
 	FLinearColor ColorA = FLinearColor::White;
 
 	/** Secondary colour for the material */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Secondary Color", EditCondition="Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(NoResetToDefault, DisplayName="Secondary Color", EditCondition="Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
 	FLinearColor ColorB = FLinearColor::Black;
 
 	/** Offset for gradient style material */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(ClampMin="0", ClampMax="1", DisplayName="Gradient Offset", EditCondition = "Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(NoResetToDefault, ClampMin="0", ClampMax="1", DisplayName="Gradient Offset", EditCondition = "Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
 	float GradientOffset = 0.5f;
 
 	/** Rotation for gradient style material */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(ClampMin="0", ClampMax="1", DisplayName="Gradient Rotation", EditCondition = "Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(NoResetToDefault, ClampMin="0", ClampMax="1", DisplayName="Gradient Rotation", EditCondition = "Style == EAvaShapeParametricMaterialStyle::LinearGradient", EditConditionHides, AllowPrivateAccess = "true"))
 	float GradientRotation = 0.f;
 
 	/** whether the material is unlit or default lit */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(DisplayName="Use Unlit Material", AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(NoResetToDefault, DisplayName="Use Unlit Material", AllowPrivateAccess = "true"))
 	bool bUseUnlitMaterial = false;
 
 	/** whether the material is one sided or two sided */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Material", meta = (DisplayName = "Use Two Sided Material", AllowPrivateAccess = "true"))
-	bool bUseTwoSidedMaterial = true;
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Material", meta=(NoResetToDefault, DisplayName = "Use Two Sided Material", AllowPrivateAccess = "true"))
+	bool bUseTwoSidedMaterial = false;
 
 	/** How to handle translucency for the underlying material */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material")
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Material", meta=(NoResetToDefault))
 	EAvaShapeParametricMaterialTranslucency Translucency = EAvaShapeParametricMaterialTranslucency::Auto;
 
 private:

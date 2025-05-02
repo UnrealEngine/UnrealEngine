@@ -59,7 +59,7 @@ void FAvaMeshesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDet
 		{
 			if (bFirstElement)
 			{
-				const TArray<FName> MeshNames = MeshGenerator->GetMeshDataNames();
+				const TArray<FName> MeshNames = MeshGenerator->GetMeshSectionNames();
 				for (int32 Index : MeshGenerator->GetMeshesIndexes())
 				{
 					if (MeshNames.IsValidIndex(Index))
@@ -522,7 +522,7 @@ void FAvaMeshesDetailCustomization::ApplySizeToTexture(UAvaShapeDynamicMeshBase*
 		return;
 	}
 
-	const FAvaShapeParametricMaterial* PrimaryParametricMaterial = InMeshGenerator->GetParametricMaterial(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY);
+	const FAvaShapeParametricMaterial* PrimaryParametricMaterial = InMeshGenerator->GetParametricMaterialPtr(UAvaShapeDynamicMeshBase::MESH_INDEX_PRIMARY);
 	if (!PrimaryParametricMaterial)
 	{
 		return;

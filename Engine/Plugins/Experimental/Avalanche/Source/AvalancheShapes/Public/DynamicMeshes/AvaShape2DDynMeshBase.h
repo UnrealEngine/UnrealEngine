@@ -38,14 +38,14 @@ public:
 		return PixelSize2D;
 	}
 
-	AVALANCHESHAPES_API void SetSize2D(const FVector2D& InSize2D);
-	const FVector2D& GetSize2D() const
+	AVALANCHESHAPES_API virtual void SetSize2D(const FVector2D& InSize2D) override;
+	virtual FVector2D GetSize2D() const override
 	{
 		return Size2D;
 	}
 
 	AVALANCHESHAPES_API virtual void SetSize3D(const FVector& InSize) override;
-	virtual const FVector& GetSize3D() const override
+	virtual FVector GetSize3D() const override
 	{
 		return Size3D;
 	}

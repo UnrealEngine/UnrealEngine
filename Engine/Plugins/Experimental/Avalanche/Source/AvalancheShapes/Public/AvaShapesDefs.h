@@ -35,8 +35,10 @@ enum class EAvaShapeRectangleCornerTypeIndex : uint8
 UENUM()
 enum class EAvaShapeUVMode : uint8
 {
-	Stretch, // uvs are stretched and fill the shape size
-	Uniform // uvs are uniform and fit the shape size (square)
+	// uvs are stretched to fit the shape size
+	Stretch		UMETA(DisplayName="Stretch to Fit"),
+	// uvs are uniform to not cause any distortion
+	Uniform		UMETA(DisplayName="Preserve Ratio"),
 };
 
 UENUM()

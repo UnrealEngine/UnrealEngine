@@ -10,7 +10,7 @@ namespace UE::AvaMask::Private
 	{
 		if (UAvaShapeDynamicMeshBase* ShapeComponent = InParametricMaterial.GetTypedObject<UAvaShapeDynamicMeshBase>())
 		{
-			return ShapeComponent->GetParametricMaterial(InParametricMaterial.Index);
+			return ShapeComponent->GetParametricMaterialPtr(InParametricMaterial.Index);
 		}
 		return nullptr;
 	}

@@ -68,51 +68,102 @@ public:
 	/** Get the name of the shape */
 	virtual const FString& GetMeshName() const;
 
+	/** Returns the name of the sections composing this mesh */
+	UFUNCTION(BlueprintCallable, Category="Shape")
+	AVALANCHESHAPES_API TArray<FName> GetMeshSectionNames() const;
+
 	/** Can we change the size of this shape */
-	bool AllowsSizeEditing() const
+	UFUNCTION(BlueprintPure, Category="Shape")
+	bool GetAllowEditSize() const
 	{
 		return bAllowEditSize;
 	}
 
-	// override in child classes, represents the mesh size
+	UFUNCTION(BlueprintCallable, Category="Shape")
 	virtual void SetSize3D(const FVector& InSize) {}
-	virtual const FVector& GetSize3D() const
+
+	UFUNCTION(BlueprintPure, Category="Shape")
+	virtual FVector GetSize3D() const
 	{
 		return FVector::ZeroVector;
 	}
 
-	// Primary material override
+	UFUNCTION(BlueprintCallable, Category="Shape")
+	AVALANCHESHAPES_API virtual void SetSize2D(const FVector2D& InSize2D);
+
+	UFUNCTION(BlueprintPure, Category="Shape")
+	AVALANCHESHAPES_API virtual FVector2D GetSize2D() const;
+
+	/** Checks if a mesh section is currently visible */
+	UFUNCTION(BlueprintPure, Category="Shape")
+	bool IsMeshSectionVisible(int32 InIndex) const;
+
+	/** Set Primary material override */
+	UFUNCTION(BlueprintCallable, Category="Shape")
 	AVALANCHESHAPES_API void SetUsePrimaryMaterialEverywhere(bool bInUse);
+
+	UFUNCTION(BlueprintPure, Category="Shape")
 	bool GetUsePrimaryMaterialEverywhere() const
 	{
 		return bUsePrimaryMaterialEverywhere;
 	}
 
+	UFUNCTION(BlueprintCallable, Category="Shape")
 	AVALANCHESHAPES_API void SetUniformScaledSize(float InSize);
+
+	UFUNCTION(BlueprintPure, Category="Shape")
 	float GetUniformScaledSize() const
 	{
 		return UniformScaledSize;
 	}
 
-	/** Checks if shape size is render-able and not minimal */
-	bool IsMeshSizeValid() const;
-
 	/** Checks if the mesh section is valid */
-	AVALANCHESHAPES_API bool IsValidMeshIndex(int32 MeshIndex) const;
+	UFUNCTION(BlueprintPure, Category="Shape")
+	AVALANCHESHAPES_API bool IsValidMeshIndex(int32 InMeshIndex) const;
 
-	AVALANCHESHAPES_API UMaterialInterface* GetMaterial(int32 MeshIndex) const;
-	AVALANCHESHAPES_API bool SetMaterial(int32 MeshIndex, UMaterialInterface* NewMaterial);
+	UFUNCTION(BlueprintCallable, Category="Shape")
+	void SetMaterialType(int32 InMeshIndex, EMaterialType InType);
 
-	AVALANCHESHAPES_API const FAvaShapeParametricMaterial* GetParametricMaterial(int32 MeshIndex) const;
-	AVALANCHESHAPES_API FAvaShapeParametricMaterial* GetParametricMaterial(int32 MeshIndex);
+	UFUNCTION(BlueprintPure, Category="Shape")
+	EMaterialType GetMaterialType(int32 InMeshIndex);
 
-	// Internal materials are not copied over, only settings
-	AVALANCHESHAPES_API bool SetParametricMaterial(int32 MeshIndex, const FAvaShapeParametricMaterial& NewMaterialParams);
+	AVALANCHESHAPES_API bool IsMaterialType(int32 MeshIndex, EMaterialType Type);
 
-	// Allows custom uv params per mesh section instead of using the primary one
-	bool SetOverridePrimaryUVParams(int32 MeshIndex, bool bOverride);
+	/** Get the material of a mesh section */
+	UFUNCTION(BlueprintPure, Category="Shape")
+	AVALANCHESHAPES_API UMaterialInterface* GetMaterial(int32 InMeshIndex) const;
+
+	/** Set the material of a mesh section */
+	UFUNCTION(BlueprintCallable, Category="Shape")
+	AVALANCHESHAPES_API void SetMaterial(int32 InMeshIndex, UMaterialInterface* InNewMaterial);
+
+	/** Set parametric material of a section, internal materials are not copied over, only settings */
+	UFUNCTION(BlueprintCallable, Category="Shape")
+	AVALANCHESHAPES_API void SetParametricMaterial(int32 InMeshIndex, const FAvaShapeParametricMaterial& InNewMaterialParams);
+
+	/** Get parametric material of a mesh section */
+	UFUNCTION(BlueprintPure, Category="Shape")
+	const FAvaShapeParametricMaterial& GetParametricMaterial(int32 InMeshIndex) const;
+
+	AVALANCHESHAPES_API FAvaShapeParametricMaterial* GetParametricMaterialPtr(int32 InMeshIndex);
+
+	/** Use custom uv params per mesh section instead of using the primary one */
+	UFUNCTION(BlueprintCallable, Category="Shape")
+	void SetOverridePrimaryUVParams(int32 InMeshIndex, bool bInOverride);
+
+	UFUNCTION(BlueprintPure, Category="Shape")
+	bool GetOverridePrimaryUVParams(int32 InMeshIndex) const;
+
+	UFUNCTION(BlueprintCallable, Category="Shape")
+	void SetMaterialUVParams(int32 InMeshIndex, const FAvaShapeMaterialUVParameters& InParams);
+
+	UFUNCTION(BlueprintPure, Category="Shape")
+	const FAvaShapeMaterialUVParameters& GetMaterialUVParams(int32 InMeshIndex) const;
+
+	FAvaShapeMaterialUVParameters* GetMaterialUVParamsPtr(int32 MeshIndex);
 
 	// Helper function to quickly get what you need instead of using GetMeshData()
+
 	AVALANCHESHAPES_API EAvaShapeUVMode GetMaterialUVMode(int32 MeshIndex) const;
 	AVALANCHESHAPES_API bool SetMaterialUVMode(int32 MeshIndex, EAvaShapeUVMode InUVMode);
 
@@ -139,12 +190,6 @@ public:
 
 	AVALANCHESHAPES_API const FAvaShapeMaterialUVParameters* GetInUseMaterialUVParams(int32 MeshIndex) const;
 	AVALANCHESHAPES_API FAvaShapeMaterialUVParameters* GetInUseMaterialUVParams(int32 MeshIndex);
-
-	const FAvaShapeMaterialUVParameters* GetMaterialUVParams(int32 MeshIndex) const;
-	bool SetMaterialUVParams(int32 MeshIndex, const FAvaShapeMaterialUVParameters& InParams);
-
-	bool SetMaterialType(int32 MeshIndex, EMaterialType Type);
-	AVALANCHESHAPES_API bool IsMaterialType(int32 MeshIndex, EMaterialType Type);
 
 	bool HasMeshRegenWorldLocation() const { return bHasNewMeshRegenWorldLocation; }
 	const FVector& GetMeshRegenWorldLocation() const { return MeshRegenWorldLocation; }
@@ -175,14 +220,18 @@ public:
 	/** Get the registered meshes indexes */
 	AVALANCHESHAPES_API TSet<int32> GetMeshesIndexes() const;
 
-	/** Returns the name of the meshes */
-	AVALANCHESHAPES_API TArray<FName> GetMeshDataNames() const;
-
 	/** find a registered mesh and gets a pointer to it */
 	FAvaShapeMeshData* GetMeshData(int32 MeshIndex);
 
 	// apply scale, offset, rotation on dynamic mesh section
-	bool ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams, FVector2D ShapeSize, FVector2D UVFixOffset, float UVFixRotation = 0.f) const;
+	bool ApplyUVsTransform(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams, FVector2D ShapeSize, FVector2D UVFixOffset, float UVFixRotation = 0.f);
+
+	/** Set whether mesh update should run async or not */
+	AVALANCHESHAPES_API void SetRunAsync(bool bInAsync);
+	bool GetRunAsync() const
+	{
+		return bRunAsync;
+	}
 
 protected:
 	static bool SetAlignmentSize(AActor* InActor, const FVector& InSizeMultiplier);
@@ -216,6 +265,9 @@ protected:
 
 	EAvaDynamicMeshUpdateState GetMeshUpdateStatus() const { return MeshUpdateStatus; }
 
+	/** Checks if shape size is render-able and not minimal */
+	bool IsMeshSizeValid() const;
+
 	/** Flag all mesh sections dirty to regenerate them */
 	void MarkAllMeshesDirty();
 
@@ -244,7 +296,7 @@ protected:
 	virtual bool IsMeshVisible(int32 MeshIndex);
 
 	/** Returns the name of the mesh */
-	FName GetMeshDataName(int32 InMeshIndex) const;
+	FName GetMeshSectionName(int32 InMeshIndex) const;
 
 	/** Returns the materials used by every mesh */
 	const TArray<UMaterialInterface*> GetMeshDataMaterials();
@@ -255,9 +307,7 @@ protected:
 	/** Clears everything and reinitialize the DM to use it properly */
 	void InitializeDynamicMesh();
 
-	EMaterialType& GetMaterialType(int32 MeshIndex);
 	bool SetMaterialDirect(int32 MeshIndex, UMaterialInterface* NewMaterial);
-	FAvaShapeMaterialUVParameters* GetMaterialUVParams(int32 MeshIndex);
 
 	// called once the mesh is done updating
 	virtual void OnMeshUpdateFinished();
@@ -266,7 +316,6 @@ protected:
 	virtual void OnPixelSizeChanged() {}
 
 	virtual void OnMeshChanged(int32 MeshIndex);
-	virtual void OnVertexColorChanged();
 	virtual void OnMaterialChanged(int32 MaterialIndex);
 	virtual void OnMaterialTypeChanged(int32 MaterialIndex);
 	virtual void OnParametricMaterialChanged(int32 MaterialIndex);
@@ -283,12 +332,6 @@ protected:
 
 	// Clears the mesh sections that are dirty
 	virtual bool ClearMesh();
-
-	// Adds vertex colors to the vertex colour array. Does not empty it.
-	virtual bool CreateColors(FAvaShapeMesh& InMesh);
-
-	// Performs a vertex-colour-only update. Then calls OnMeshUpdate to the PMC
-	virtual bool UpdateColors();
 
 	// Special case when the mesh is scaled, rather than reconfigured.
 	virtual void UpdateVertices();
@@ -318,16 +361,19 @@ protected:
 	bool UpdateDynamicMesh(FAvaShapeMesh& InMesh);
 
 	// Invalidates a section and runs the mesh update if necessary
-	void InvalidateSection(bool& bInvalidatedSection, bool bRequireUpdate = true, bool bDoAsync = true);
+	void InvalidateSection(bool& bInvalidatedSection, bool bRequireUpdate = true);
 
 	/** Flag a mesh section dirty to regenerate it */
 	void MarkMeshDirty(int32 MeshIndex);
 
 	// Takes all dirty flags, regenerate whatever is needed and updates the DMC, called by RunUpdate or RequireUpdate
-	void UpdateDynamicMesh();
+	void UpdateMesh();
+
+	/** Pushed mesh section data updates to dynamic mesh and creates/updates geometry data */
+	void ApplyMeshSectionChanges();
 
 	// runs the update for this mesh, async by default
-	void RequireUpdate(bool bDoAsync = true);
+	void RequestUpdate();
 
 	// used to check for material changes in slot of DMC to match with our current material settings
 	bool CheckMaterialSlotChanges();
@@ -339,27 +385,24 @@ protected:
 	void ScaleVertices(const FVector& InScale);
 	void ScaleVertices(const FVector2D& InScale);
 
-	// enable mesh size property editing
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shape")
+	/** Is mesh size editing allowed */
+	UPROPERTY(Getter="GetAllowEditSize")
 	bool bAllowEditSize;
 
-	// the type of size you want to handle
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="Shape", Transient, meta=(DisplayName="Size Type", EditCondition="bAllowEditSize", EditConditionHides, AllowPrivateAccess="true"))
+	/** the type of size you want to handle */
+	UPROPERTY(EditInstanceOnly, Category="Shape", Transient, meta=(DisplayName="Size Type", HideEditConditionToggle, EditCondition="bAllowEditSize", EditConditionHides, AllowPrivateAccess="true"))
 	ESizeType SizeType = ESizeType::UnrealUnit;
 
-	// Uniform scaled size of the mesh
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Transient, Setter, Getter, Category="Shape", meta=(ClampMin="0.0", DisplayName="Uniform Scaled Size", Units="times", AllowPrivateAccess="true"))
+	/** Uniform scaled size of the mesh */
+	UPROPERTY(EditInstanceOnly, Transient, Setter, Getter, Category="Shape", meta=(ClampMin="0.0", DisplayName="Uniform Scaled Size", Units="times", AllowPrivateAccess="true"))
 	float UniformScaledSize = 1.f;
 
-	UPROPERTY(BlueprintReadWrite, AdvancedDisplay, Category="Shape", meta=(DisplayName="Material Vertex Color", AllowPrivateAccess="true"))
-	FLinearColor VertexColor;
-
 	// use primary material for every slot available
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter="SetUsePrimaryMaterialEverywhere", Getter="GetUsePrimaryMaterialEverywhere", Category="Material", meta=(DisplayName="Use Single Material", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetUsePrimaryMaterialEverywhere", Getter="GetUsePrimaryMaterialEverywhere", Category="Material", meta=(DisplayName="Use Single Material", AllowPrivateAccess="true"))
 	bool bUsePrimaryMaterialEverywhere;
 
 	// Meshes used for the current shape sections
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Material", meta=(EditFixedOrder, EditFixedSize, AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Category="Material", meta=(EditFixedOrder, EditFixedSize, AllowPrivateAccess="true"))
 	TMap<int32, FAvaShapeMeshData> MeshDatas;
 
 	TArray<FAvaSnapPoint> LocalSnapPoints;
@@ -385,11 +428,11 @@ private:
 	/** Generates the normals for the mesh (all sections), needs the uv set on the mesh */
 	bool GenerateNormals();
 
-	/** runs the update for this mesh only if it's required (mesh is not up to date), async by default */
-	void RunUpdate(bool bDoAsync = true);
+	/** runs the update for this mesh only if it's required (mesh is not up to date) */
+	void RunUpdate();
 
 	/** Restore the existing saved cached mesh on the component */
-	void RestoreCachedMesh();
+	void RestoreCachedMesh(bool bInReset);
 
 	/** Save the existing component mesh into a saved cached mesh */
 	void SaveCachedMesh();
@@ -440,8 +483,9 @@ private:
 	// Should only be used when the shape's vertices have changed, but the overall shape has not changed.
 	bool bVerticesDirty;
 
-	bool bColorsDirty;
-
 	/** Is the mesh scaled to zero ? */
 	bool bZeroScaled = false;
+
+	/** Run mesh updates async */
+	bool bRunAsync = true;
 };

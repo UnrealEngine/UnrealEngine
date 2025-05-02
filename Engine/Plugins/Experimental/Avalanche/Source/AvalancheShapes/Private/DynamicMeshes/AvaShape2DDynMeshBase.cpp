@@ -197,7 +197,6 @@ void UAvaShape2DDynMeshBase::OnSizeChanged()
 		return;
 	}
 
-	const bool bWasMinSize = PreEditSize2D.GetMin() <= UAvaShapeDynamicMeshBase::MinSizeValue;
 	if (PreEditSize2D.IsZero())
 	{
 		PreEditSize2D = Size2D;
@@ -210,19 +209,6 @@ void UAvaShape2DDynMeshBase::OnSizeChanged()
 	PreEditSize2D = Size2D;
 
 	ScaleVertices(Scale);
-
-	for (FAvaSnapPoint& SnapPoint : LocalSnapPoints)
-	{
-		SnapPoint.Location.Y *= Scale.X;
-		SnapPoint.Location.Z *= Scale.Y;
-	}
-
-	MarkVerticesDirty();
-
-	if (bWasMinSize)
-	{
-		MarkAllMeshesDirty();
-	}
 }
 
 bool UAvaShape2DDynMeshBase::CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMaterialUVParameters& InParams)

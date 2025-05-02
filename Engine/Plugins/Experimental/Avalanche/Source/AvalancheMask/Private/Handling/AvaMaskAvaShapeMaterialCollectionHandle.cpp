@@ -385,7 +385,7 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 			{
 				if (ShapeComponent->IsMaterialType(InMeshIdx, EMaterialType::Parametric))
 				{
-					if (ShapeComponent->GetParametricMaterial(InMeshIdx))
+					if (ShapeComponent->GetParametricMaterialPtr(InMeshIdx))
 					{
 						MaterialHandle = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(FAvaMaskMaterialReference(ShapeComponent, InMeshIdx), UE::AvaMask::Internal::HandleTag);
 
