@@ -12,6 +12,7 @@
 	"SupportURL": "",
 	"CanContainContent": true,
 	"IsExperimentalVersion": false,
+	"EnabledByDefault": true,
 	"Modules": [
 		{
 			"Name": "MetaHumanSDKEditor",
