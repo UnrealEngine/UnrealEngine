@@ -996,7 +996,7 @@ struct FLiveLinkOpenTrackIOLens
 	 * virtual camera’s transform chain.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<float> EntrancePupilOffset;
+	float EntrancePupilOffset = 0.0f;
 
 	/**
 	 * Coefficients for calculating the exposure fall-off (vignetting) of a lens

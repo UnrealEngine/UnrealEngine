@@ -371,7 +371,7 @@ void FLiveLinkOpenTrackIOSource::RemoveAllTransformSubjects(FLiveLinkOpenTrackIO
 
 void FLiveLinkOpenTrackIOSource::ConditionallyPushLiveLinkTransformData(FLiveLinkOpenTrackIOCache* Cache, const FLiveLinkOpenTrackIOData& InData)
 {
-	const bool bEnableTransformSubjects = IsValid(SavedSourceSettings) ? SavedSourceSettings->bEnableSubjectsPerTransform : false; 
+	const bool bEnableTransformSubjects = IsValid(SavedSourceSettings) ? SavedSourceSettings->ShouldExtractTransformSubjects() : false; 
 	if (!bEnableTransformSubjects)
 	{
 		RemoveAllTransformSubjects(Cache);
@@ -460,7 +460,7 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 		}
 	}
 
-	const bool bShouldApplyTransform = IsValid(SavedSourceSettings) && !SavedSourceSettings->bEnableSubjectsPerTransform;
+	const bool bShouldApplyTransform = IsValid(SavedSourceSettings) && SavedSourceSettings->ShouldApplyXformToCamera();
 	
 	// Update the static data if it has changed or if the subject name was updated.
 	{

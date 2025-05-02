@@ -97,7 +97,7 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 		NewStaticData.bIsFocusDistanceSupported = true;
 	}
 
-	if ((bApplyXform && Data.Transforms.Num() > 0) || Data.Lens.EntrancePupilOffset.IsSet())
+	if ((bApplyXform && Data.Transforms.Num() > 0))
 	{
 		NewStaticData.bIsLocationSupported = true;
 		NewStaticData.bIsRotationSupported = true;
@@ -162,18 +162,15 @@ FLiveLinkFrameDataStruct FLiveLinkOpenTrackIOCache::MakeFrameData(const FLiveLin
 	}
 
 	// Apply entrance pupil offset as a final transform in the forward direction.
-	if (Data.Lens.EntrancePupilOffset.IsSet())
-	{
-		const FLiveLinkOpenTrackIO_XYZ EntrancePupilAsXYZ(0, Data.Lens.EntrancePupilOffset.GetValue(), 0);
+	const FLiveLinkOpenTrackIO_XYZ EntrancePupilAsXYZ(0, Data.Lens.EntrancePupilOffset, 0);
 
-		const FTransform PupilOffset(
-			FQuat::Identity,
-			ToUnrealTranslation(EntrancePupilAsXYZ),
-			FVector(1, 1, 1)
-		);
+	const FTransform PupilOffset(
+		FQuat::Identity,
+		ToUnrealTranslation(EntrancePupilAsXYZ),
+		FVector(1, 1, 1)
+	);
 
-		FinalTransform *= PupilOffset;
-	}
+	FinalTransform *= PupilOffset;
 
 	FQualifiedFrameTime SampleTC;
 	if (Data.Timing.IsDefault())
