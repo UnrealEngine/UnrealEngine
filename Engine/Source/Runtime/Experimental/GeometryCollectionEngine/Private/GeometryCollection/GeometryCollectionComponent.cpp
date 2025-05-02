@@ -6978,6 +6978,10 @@ void UGeometryCollectionComponent::GetMassAndExtents(int32 ItemIndex, float& Out
 			const TManagedArray<FBox>* GeoBoundingBoxes = Collection.FindAttribute<FBox>(BoundingBoxAttributeName, FGeometryCollection::GeometryGroup);
 
 			const FGeometryCollectionItemIndex GCItemIndex = FGeometryCollectionItemIndex::CreateFromExistingItemIndex(ItemIndex);
+			if (!ensure(CollectionMass->IsValidIndex(GCItemIndex.GetTransformIndex())))
+			{
+				return;
+			}
 
 			if (GCItemIndex.IsInternalCluster())
 			{

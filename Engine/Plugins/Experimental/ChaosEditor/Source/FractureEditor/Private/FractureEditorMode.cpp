@@ -246,16 +246,23 @@ void UFractureEditorMode::RenderSelectionAsBoxes(const FSceneView* View, FViewpo
 			const FTransform& WorldTransform = SelectedComp->GetComponentToWorld();
 
 			const TManagedArray<FVector3f>* ExplodedVectors = nullptr;
+			int32 NumTransforms = 0;
 			if (SelectedComp->GetRestCollection())
 			{
 				if (TSharedPtr<const FGeometryCollection> Collection = SelectedComp->GetRestCollection()->GetGeometryCollection())
 				{
 					ExplodedVectors = Collection->FindAttribute<FVector3f>("ExplodedVector", FGeometryCollection::TransformGroup);
+					NumTransforms = Collection->NumElements(FGeometryCollection::TransformGroup);
 				}
 			}
 
 			for (int32 SelectedBone : SelectedComp->GetSelectedBones())
 			{
+				if (SelectedBone < 0 || SelectedBone >= NumTransforms)
+				{
+					continue;
+				}
+
 				float BoneMass = 0;
 				FBox BoneExtent;
 				SelectedComp->GetMassAndExtents(SelectedBone, BoneMass, BoneExtent);
