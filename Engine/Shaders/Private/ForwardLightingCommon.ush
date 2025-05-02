@@ -28,11 +28,22 @@
 #define VIRTUAL_SHADOW_MAP 0
 #endif
 
+#ifndef MATERIAL_ENABLE_TRANSLUCENT_LOCAL_LIGHT_SHADOW
+#define MATERIAL_ENABLE_TRANSLUCENT_LOCAL_LIGHT_SHADOW 0
+#endif
+#ifndef MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW
+#define MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW 0
+#endif
+#ifndef MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW
+#define MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW 0
+#endif
+
 #if VIRTUAL_SHADOW_MAP
 #include "VirtualShadowMaps/VirtualShadowMapProjectionCommon.ush"
-#if SUPPORT_VSM_FOWARD_QUALITY > 0
+#if SUPPORT_VSM_FOWARD_QUALITY > 0 || MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW || MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW
 #include "VirtualShadowMaps/VirtualShadowMapProjectionFilter.ush"
 #include "VirtualShadowMaps/VirtualShadowMapProjectionDirectional.ush"
+#include "VirtualShadowMaps/VirtualShadowMapProjectionSpot.ush"
 #endif // SUPPORT_VSM_FOWARD_QUALITY
 #endif // VIRTUAL_SHADOW_MAP
 
@@ -195,7 +206,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 			BRANCH
 			if ( !bSkipDirLightVirtualShadowMapEvaluation && ForwardLightStruct.DirectionalLightVSM != INDEX_NONE )
 			{
-				#if SUPPORT_VSM_FOWARD_QUALITY == 1
+				#if SUPPORT_VSM_FOWARD_QUALITY == 1 || MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW
 				{
 					const FLightShaderParameters DirectionalLight = ConvertToLightShaderParameters(LightData);
 
@@ -297,13 +308,13 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 		float DynamicShadowing = dot(PreviewShadowMapChannelMask, DynamicShadowFactors);
 		float4 LightAttenuation = float4(1, 1, DynamicShadowing.x, DynamicShadowing.x);
 
-		#if VIRTUAL_SHADOW_MAP && SUPPORT_SHADOWED_LOCAL_LIGHT_ON_FORWARD_LIT_TRANSLUCENT
+		#if VIRTUAL_SHADOW_MAP && (SUPPORT_SHADOWED_LOCAL_LIGHT_ON_FORWARD_LIT_TRANSLUCENT || MATERIAL_ENABLE_TRANSLUCENT_LOCAL_LIGHT_SHADOW)
 		BRANCH
 		if (LocalLight.Internal.VirtualShadowMapId != INDEX_NONE)
 		{
 			float DynamicShadowFactor = 1.f;
 			LightData.ShadowedBits = 1;
-			#if SUPPORT_VSM_FOWARD_QUALITY == 1
+			#if SUPPORT_VSM_FOWARD_QUALITY == 1 || MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW
 			{
 				const FLightShaderParameters LocalLightShaderParameters = ConvertToLightShaderParameters(LightData);
 
@@ -311,10 +322,10 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 				float SMRTRayOffset = ScreenRayLengthWorld;
 
 				FVirtualShadowMapSampleResult VirtualShadowMapSample = TraceLocalLight(
-					LocalLight.VirtualShadowMapId,
+					LocalLight.Internal.VirtualShadowMapId,
 					LocalLightShaderParameters,
 					PixelPos,
-					GBufferData.SceneDepth,
+					GBufferData.Depth,
 					TranslatedWorldPosition,
 					SMRTRayOffset,
 					Dither,

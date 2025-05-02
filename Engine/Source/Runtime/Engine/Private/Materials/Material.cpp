@@ -1096,6 +1096,11 @@ void UMaterial::SetInitialValues()
 	bUsedWithHeterogeneousVolumes = false;
 	bUsedWithStaticMesh = true;
 
+	// Shadow on translucent material
+	bAllowTranslucentLocalLightShadow = false;
+	TranslucentLocalLightShadowQuality = 0;
+	TranslucentDirectionalLightShadowQuality = 0;
+
 	// We default to false=incompatible, and rely onto the automatic detection executed from the HLSLTranslator.
 	bForceCompatibleWithLightFunctionAtlas = false;
 

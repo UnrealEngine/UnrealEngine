@@ -2258,6 +2258,9 @@ public:
 	virtual bool ComputeFogPerPixel() const { return false; }
 	virtual bool IsSky() const { return false; }
 	virtual bool HasSubstrateRoughnessTracking() const { return true; }
+	virtual bool AllowTranslucentLocalLightShadow() const { return false;  }
+	virtual float GetTranslucentLocalLightShadowQuality() const { return 0.f;  }
+	virtual float GetTranslucentDirectionalLightShadowQuality() const { return 0.f;  }
 	virtual FString GetFriendlyName() const = 0;
 	/** Similar to GetFriendlyName, but but avoids historical behavior of the former, returning the exact asset name for material instances instead of just the material. */
 	virtual FString GetAssetName() const { return GetFriendlyName(); }
@@ -3050,6 +3053,9 @@ public:
 	ENGINE_API virtual UMaterialInterface* GetMaterialInterface() const override;
 	ENGINE_API virtual int32 GetNeuralProfileId() const override;
 	ENGINE_API virtual bool HasSubstrateRoughnessTracking() const override;
+	ENGINE_API virtual bool AllowTranslucentLocalLightShadow() const override;
+	ENGINE_API virtual float GetTranslucentLocalLightShadowQuality() const override;
+	ENGINE_API virtual float GetTranslucentDirectionalLightShadowQuality() const override;
 
 	/**
 	 * Should shaders compiled for this material be saved to disk?

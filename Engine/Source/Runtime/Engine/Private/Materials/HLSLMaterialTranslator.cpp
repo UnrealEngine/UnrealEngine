@@ -321,6 +321,9 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 	uint8 NumCustomizedUVs;
 	bool bTextureSampleDebug;
 	bool bSubstrateRoughnessTracking;
+	bool bMaterialEnableTranslucentLocalLightShadow;
+	bool bMaterialEnableTranslucentHighQualityLocalLightShadow;
+	bool bMaterialEnableTranslucentHighQualityDirectionalLightShadow;
 	TArray<TPair<FString, int32>> SubstrateDefines;
 	TArray<TObjectPtr<UMaterialParameterCollection>> ParameterCollections;
 
@@ -423,7 +426,9 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 		Ar << bTextureSampleDebug;
 		Ar << SubstrateDefines;
 		Ar << bSubstrateRoughnessTracking;
-
+		Ar << bMaterialEnableTranslucentLocalLightShadow;
+		Ar << bMaterialEnableTranslucentHighQualityLocalLightShadow;
+		Ar << bMaterialEnableTranslucentHighQualityDirectionalLightShadow;
 		TArray<UObject*> ParameterCollectionObjects;
 		if (!Ar.IsLoading())
 		{
@@ -2931,6 +2936,10 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_SAMPLES"), EnvironmentDefines->NumVirtualTextureSamples);
 	OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS"), EnvironmentDefines->NumVirtualTextureFeedbackRequests);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_VIRTUALTEXTURE_FEEDBACK"), EnvironmentDefines->bMaterialVirtualTextureFeedback);
+
+	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_LOCAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentLocalLightShadow);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentHighQualityLocalLightShadow);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentHighQualityDirectionalLightShadow);
 
 	for (int i = 0; i < EnvironmentDefines->VirtualPageTypes.Num(); ++i)
 	{
@@ -16297,6 +16306,9 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	EnvironmentDefines->MaterialNeuralPostProcess = (MaterialCompilationOutput.bUsedWithNeuralNetworks || Material->IsUsedWithNeuralNetworks()) && Material->IsPostProcessMaterial();
 	EnvironmentDefines->PixelDepthOffsetMode = Material->GetPixelDepthOffsetMode();
 	EnvironmentDefines->NumCustomizedUVs = Material->GetNumCustomizedUVs();
+	EnvironmentDefines->bMaterialEnableTranslucentLocalLightShadow = Material->AllowTranslucentLocalLightShadow();
+	EnvironmentDefines->bMaterialEnableTranslucentHighQualityLocalLightShadow = Material->GetTranslucentLocalLightShadowQuality() > 0;
+	EnvironmentDefines->bMaterialEnableTranslucentHighQualityDirectionalLightShadow = Material->GetTranslucentDirectionalLightShadowQuality() > 0;
 
 	// Count the number of VTStacks (each stack will allocate a feedback slot)
 	EnvironmentDefines->NumVirtualTextureSamples = VTStacks.Num();
