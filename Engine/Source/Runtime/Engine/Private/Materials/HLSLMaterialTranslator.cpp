@@ -2989,11 +2989,21 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		// Add uniform buffer declarations for any parameter collections referenced
 		const FString CollectionName = FString::Printf(TEXT("MaterialCollection%u"), CollectionIndex);
 
-		// Check that the parameter collection loaded succesfully.
+		// Check that the parameter collection loaded successfully.
 		UMaterialParameterCollection* ParameterCollection = EnvironmentDefines->ParameterCollections[CollectionIndex];
-		if (!ParameterCollection || !ParameterCollection->HasValidUniformBufferStruct())
+		if (!ParameterCollection)
 		{
 			UE_LOG(LogMaterial, Warning, TEXT("Null parameter collection found in environment defines while translating material."));
+			continue;
+		}
+
+		// Ensure PostLoad is called so the uniform buffers are created in case the parameter collection was loaded async 
+		ParameterCollection->ConditionalPostLoad();
+
+		// Check that the parameter collection uniform buffer structure is valid
+		if (!ParameterCollection->HasValidUniformBufferStruct())
+		{
+			UE_LOG(LogMaterial, Warning, TEXT("Invalid parameter collection uniform buffer struct found in environment defines while translating material."));
 			continue;
 		}
 
