@@ -160,16 +160,16 @@ namespace SlateIM
 				ContainerWidget =
 					SNew(SImScrollBox)
 					.Orientation(Orientation)
-					.OnUserScrolled_Lambda([ActivationData = FSlateIMManager::Get().GetWidgetActivationData()](float Offset)
+					.OnUserScrolled_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](float Offset)
 					{
-						FSlateIMManager::Get().ActivateWidget(ActivationData);
+						FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 					});
 
 				Scope.UpdateWidget(ContainerWidget);
 			}
 			else
 			{
-				bUserScrolled = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+				bUserScrolled = Scope.IsActivatedThisFrame();
 			}
 		}
 

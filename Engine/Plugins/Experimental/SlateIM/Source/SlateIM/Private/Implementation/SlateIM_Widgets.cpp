@@ -91,7 +91,7 @@ namespace SlateIM
 
 		if (!EditableText)
 		{
-			FWidgetActivation ActivationData = FSlateIMManager::Get().GetWidgetActivationData();
+			TWeakPtr<FSlateIMWidgetActivationMetadata> ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr();
 
 			EditableText =
 				SNew(SEditableTextBox)
@@ -100,11 +100,11 @@ namespace SlateIM
 				.HintText(FText::FromStringView(HintText))
 				.OnTextChanged_Lambda([ActivationData](const FText& NewText)
 				{
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				})
 				.OnTextCommitted_Lambda([ActivationData](const FText& NewText, ETextCommit::Type)
 				{
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
 			if (TextStyle)
@@ -116,7 +116,7 @@ namespace SlateIM
 		}
 		else
 		{
-			bWasActivated = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+			bWasActivated = Scope.IsActivatedThisFrame();
 
 			const bool bIsHashDirty = Scope.IsDataHashDirty();
 
@@ -285,9 +285,9 @@ namespace SlateIM
 		{
 			ButtonWidget =
 				SNew(SImButton)
-				.OnClicked_Lambda([ActivationData = FSlateIMManager::Get().GetWidgetActivationData()]()
+				.OnClicked_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()]()
 				{
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 					return FReply::Handled();
 				});
 
@@ -302,7 +302,7 @@ namespace SlateIM
 		}
 		else
 		{
-			bWasClicked = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+			bWasClicked = Scope.IsActivatedThisFrame();
 
 			if (Scope.IsDataHashDirty())
 			{
@@ -345,9 +345,9 @@ namespace SlateIM
 			CheckboxWidget =
 				SNew(SImCheckBox)
 				.IsChecked(InOutCurrentState)
-				.OnCheckStateChanged_Lambda([ActivationData = FSlateIMManager::Get().GetWidgetActivationData()](ECheckBoxState NewState)
+				.OnCheckStateChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](ECheckBoxState NewState)
 				{
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
 			CheckboxWidget->SetText(FText::FromStringView(InText));
@@ -361,7 +361,7 @@ namespace SlateIM
 		}
 		else
 		{
-			bValueChanged = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+			bValueChanged = Scope.IsActivatedThisFrame();
 			if (bValueChanged)
 			{
 				InOutCurrentState = CheckboxWidget->GetCheckedState();
@@ -403,7 +403,7 @@ namespace SlateIM
 		if (!SpinBoxWidget)
 		{
 			TSharedRef<FSpinBoxState> SpinBoxState = MakeShared<FSpinBoxState>();
-			FWidgetActivation ActivationData = FSlateIMManager::Get().GetWidgetActivationData();
+			TWeakPtr<FSlateIMWidgetActivationMetadata> ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr();
 			SpinBoxWidget =
 				SNew(SSpinBox<NumericType>)
 				.MinValue(Min)
@@ -412,15 +412,16 @@ namespace SlateIM
 				.OnBeginSliderMovement_Lambda([SpinBoxState](){ SpinBoxState->bIsChanging = true; })
 				.OnEndSliderMovement_Lambda([SpinBoxState, ActivationData](NumericType NewVal)
 				{
-					SpinBoxState->bIsChanging = false; FSlateIMManager::Get().ActivateWidget(ActivationData);
+					SpinBoxState->bIsChanging = false;
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				})
 				.OnValueChanged_Lambda([ActivationData](NumericType NewVal)
 				{
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				})
 				.OnValueCommitted_Lambda([ActivationData](NumericType NewVal, ETextCommit::Type CommitType)
 				{
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
 			SpinBoxWidget->AddMetadata(SpinBoxState);
@@ -436,7 +437,7 @@ namespace SlateIM
 			SpinBoxWidget->SetMinValue(Min);
 			SpinBoxWidget->SetMaxValue(Max);
 
-			bValueChanged = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+			bValueChanged = Scope.IsActivatedThisFrame();
 			if (bValueChanged)
 			{
 				InOutValue = SpinBoxWidget->GetValue();
@@ -492,9 +493,9 @@ namespace SlateIM
 				.MaxValue(Max)
 				.StepSize(Step)
 				.Value(InOutValue)
-				.OnValueChanged_Lambda([ActivationData = FSlateIMManager::Get().GetWidgetActivationData()](float NewVal)
+				.OnValueChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](float NewVal)
 				{
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
 			if (SliderStyle)
@@ -509,7 +510,7 @@ namespace SlateIM
 			SliderWidget->SetMinAndMaxValues(Min, Max);
 			SliderWidget->SetStepSize(Step);
 
-			bValueChanged = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+			bValueChanged = Scope.IsActivatedThisFrame();
 			if (bValueChanged)
 			{
 				InOutValue = SliderWidget->GetValue();
@@ -588,9 +589,9 @@ namespace SlateIM
 			ComboWidget =
 				SNew(STextComboBox)
 				.OptionsSource(&WidgetIMData->Data)
-				.OnSelectionChanged_Lambda([ActivationData = FSlateIMManager::Get().GetWidgetActivationData()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
+				.OnSelectionChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
 				{
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				});
 
 			if (InComboStyle)
@@ -615,7 +616,7 @@ namespace SlateIM
 			}
 			else
 			{
-				bValueChanged = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+				bValueChanged = Scope.IsActivatedThisFrame();
 				if (bValueChanged)
 				{
 					TSharedPtr<FString> SelectedItem = ComboWidget->GetSelectedItem();
@@ -664,10 +665,10 @@ namespace SlateIM
 				.SelectionMode(ESelectionMode::Single)
 				.ListViewStyle(InStyle)
 				.ListItemsSource(&(ListViewData->Data))
-				.OnSelectionChanged_Lambda([ActivationData = FSlateIMManager::Get().GetWidgetActivationData()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
+				.OnSelectionChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
 				{
 					UE_LOG(LogSlateIM, Verbose, TEXT("Selected %s"), NewVal.IsValid() ? **NewVal.Get() : TEXT("[NULL]"));
-					FSlateIMManager::Get().ActivateWidget(ActivationData);
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				})
 				.OnGenerateRow_Lambda([](TSharedPtr<FString> ListItem, const TSharedRef<STableViewBase>& OwnerTable)
 				{
@@ -705,7 +706,7 @@ namespace SlateIM
 			}
 			else
 			{
-				bSelectionChanged = FSlateIMManager::Get().IsWidgetActivatedThisFrame();
+				bSelectionChanged = Scope.IsActivatedThisFrame();
 				if (bSelectionChanged)
 				{
 					TArray<TSharedPtr<FString>> SelectedItems = ListWidget->GetSelectedItems();

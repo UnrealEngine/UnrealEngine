@@ -17,6 +17,7 @@
 #include "SlateIMExamples.h"
 #endif
 
+struct FSlateIMWidgetActivationMetadata;
 class FMemMark;
 class ISlateIMChild;
 class ISlateIMRoot;
@@ -149,9 +150,8 @@ namespace SlateIM
 		void UpdateCurrentChild(FSlateIMChild Child, const FSlateIMSlotData& AlignmentData);
 		void AdvanceToNextWidget();
 
-		void ActivateWidget(const FWidgetActivation& ActivationData);
-		bool IsWidgetActivatedThisFrame() const;
-		FWidgetActivation GetWidgetActivationData() const;
+		void ActivateWidget(const TSharedPtr<FSlateIMWidgetActivationMetadata>& ActivationData);
+		bool IsWidgetActivatedThisFrame(const TSharedPtr<FSlateIMWidgetActivationMetadata>& ActivationData) const;
 
 		FSlateIMSlotData GetCurrentAlignmentData(
 			const FMargin& DefaultPadding,

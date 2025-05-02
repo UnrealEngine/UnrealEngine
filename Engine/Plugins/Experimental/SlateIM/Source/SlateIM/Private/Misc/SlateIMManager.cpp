@@ -9,6 +9,7 @@
 #include "Roots/ISlateIMRoot.h"
 #include "SlateIMLogging.h"
 #include "SlateIM.h"
+#include "SlateIMWidgetActivationMetadata.h"
 
 namespace SlateIM
 {
@@ -290,29 +291,30 @@ namespace SlateIM
 		++CurrentRoot->CurrentContainerStack.Top().LastUsedChildIndex;
 	}
 
-	void FSlateIMManager::ActivateWidget(const FWidgetActivation& ActivationData)
+	void FSlateIMManager::ActivateWidget(const TSharedPtr<FSlateIMWidgetActivationMetadata>& ActivationData)
 	{
-		// Setting values while building immediate mode ui causes some widgets to activate
-		// This is undesirable as it can cause feedback loops
-		if (!bBuildingImmediateModeWidgets)
+		if (ActivationData.IsValid())
 		{
-			UE_LOG(LogSlateIM, Verbose, TEXT("ActivateWidget | Root: [%s] | Container [%d] | Widget [%d]"), *ActivationData.RootName.ToString(), ActivationData.ContainerIndex, ActivationData.WidgetIndex);
-			ActivatedWidgets.Add(ActivationData);
+			// Setting values while building immediate mode ui causes some widgets to activate
+			// This is undesirable as it can cause feedback loops
+			if (!bBuildingImmediateModeWidgets)
+			{
+				FWidgetActivation WidgetActivation = FWidgetActivation{ ActivationData->RootName, ActivationData->ContainerIndex, ActivationData->WidgetIndex };
+				UE_LOG(LogSlateIM, Verbose, TEXT("ActivateWidget | Root: [%s] | Container [%d] | Widget [%d]"), *WidgetActivation.RootName.ToString(), WidgetActivation.ContainerIndex, WidgetActivation.WidgetIndex);
+				ActivatedWidgets.Add(MoveTemp(WidgetActivation));
+			}
 		}
 	}
 
-	bool FSlateIMManager::IsWidgetActivatedThisFrame() const
+	bool FSlateIMManager::IsWidgetActivatedThisFrame(const TSharedPtr<FSlateIMWidgetActivationMetadata>& ActivationData) const
 	{
-		return ActivatedWidgets.Contains(GetWidgetActivationData());
-	}
+		if (ActivationData.IsValid())
+		{
+			const FWidgetActivation WidgetActivation = FWidgetActivation{ ActivationData->RootName, ActivationData->ContainerIndex, ActivationData->WidgetIndex };
+			return ActivatedWidgets.Contains(WidgetActivation);
+		}
 
-	FWidgetActivation FSlateIMManager::GetWidgetActivationData() const
-	{
-		const FRootNode& Root = FSlateIMManager::Get().GetCurrentRoot();
-		const int32 ContainerIndex = Root.CurrentContainerStack.Num() - 1;
-		const int32 WidgetIndex = Root.CurrentWidgetIndex;
-
-		return { Root.RootName, ContainerIndex, WidgetIndex };
+		return false;
 	}
 
 	void FSlateIMManager::ResetAlignmentData()
