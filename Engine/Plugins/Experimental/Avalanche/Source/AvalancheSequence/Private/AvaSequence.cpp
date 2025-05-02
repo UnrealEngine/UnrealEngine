@@ -150,6 +150,13 @@ int32 UAvaSequence::AddChild(UAvaSequence* InChild)
 		return false;
 	}
 
+#if WITH_EDITOR
+	if (GUndo)
+	{
+		Modify();
+	}
+#endif
+
 	if (InChild->ParentAnimation.IsValid())
 	{
 		InChild->ParentAnimation->RemoveChild(InChild);
@@ -168,6 +175,13 @@ int32 UAvaSequence::AddChild(UAvaSequence* InChild)
 
 bool UAvaSequence::RemoveChild(UAvaSequence* InChild)
 {
+#if WITH_EDITOR
+	if (GUndo)
+	{
+		Modify();
+	}
+#endif
+
 	const bool bRemovedSequence = ChildAnimations.Remove(InChild) > 0;
 
 	if (InChild && bRemovedSequence)
@@ -185,6 +199,13 @@ bool UAvaSequence::RemoveChild(UAvaSequence* InChild)
 
 void UAvaSequence::RemoveAllChildren()
 {
+#if WITH_EDITOR
+	if (GUndo)
+	{
+		Modify();
+	}
+#endif
+
 	for (TWeakObjectPtr<UAvaSequence> Child : ChildAnimations)
 	{
 		if (Child.IsValid())
@@ -203,6 +224,12 @@ void UAvaSequence::RemoveAllChildren()
 
 void UAvaSequence::SetParent(UAvaSequence* InParent)
 {
+#if WITH_EDITOR
+	if (GUndo)
+	{
+		Modify();
+	}
+#endif
 	ParentAnimation = InParent;
 }
 

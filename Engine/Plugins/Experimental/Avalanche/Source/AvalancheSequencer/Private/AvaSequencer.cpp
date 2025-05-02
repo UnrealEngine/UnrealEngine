@@ -2166,6 +2166,11 @@ void FAvaSequencer::NotifyOnSequenceTreeChanged()
 
 void FAvaSequencer::PostUndo(const bool bInSuccess)
 {
+	if (IAvaSequenceProvider* const SequenceProvider = Provider.GetSequenceProvider())
+	{
+		SequenceProvider->RebuildSequenceTree();
+	}
+
 	// A just-added sequence might be removed due to this undo, so refresh 
 	NotifyOnSequenceTreeChanged();
 }

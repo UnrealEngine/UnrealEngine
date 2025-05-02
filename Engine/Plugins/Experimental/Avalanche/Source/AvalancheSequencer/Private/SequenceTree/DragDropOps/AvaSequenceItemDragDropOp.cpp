@@ -3,7 +3,10 @@
 #include "AvaSequenceItemDragDropOp.h"
 #include "AvaSequence.h"
 #include "Player/AvaSequenceActorFactory.h"
+#include "ScopedTransaction.h"
 #include "SequenceTree/IAvaSequenceItem.h"
+
+#define LOCTEXT_NAMESPACE "AvaSequenceItemDragDropOp"
 
 TSharedRef<FAvaSequenceItemDragDropOp> FAvaSequenceItemDragDropOp::New(const FAvaSequenceItemPtr& InSequenceItem, UActorFactory* InActorFactory)
 {
@@ -44,6 +47,8 @@ FReply FAvaSequenceItemDragDropOp::OnDropOnItem(FAvaSequenceItemPtr InTargetItem
 	{
 		return FReply::Unhandled();
 	}
+
+	FScopedTransaction Transaction(LOCTEXT("ReparentSequence", "Reparent Sequence"));
 
 	//Check if Target Item is a Parent of Sequence Item (so that we can move the item up the hierarchy)
 	if (TargetSequence == Sequence->GetParent())
@@ -92,3 +97,5 @@ TSharedPtr<SWidget> FAvaSequenceItemDragDropOp::GetDefaultDecorator() const
 	// Skipping FAssetDragDropOp::GetDefaultDecorator
 	return FDecoratedDragDropOp::GetDefaultDecorator();
 }
+
+#undef LOCTEXT_NAMESPACE
