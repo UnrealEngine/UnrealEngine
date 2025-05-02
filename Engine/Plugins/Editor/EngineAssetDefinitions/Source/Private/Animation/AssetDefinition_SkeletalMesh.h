@@ -26,6 +26,7 @@ public:
 		static const auto Categories = { EAssetCategoryPaths::Basic, EAssetCategoryPaths::Animation };
 		return Categories;
 	}
+	virtual void GetAssetStatusInfo(const TSharedPtr<IAssetStatusInfoProvider>& InAssetStatusInfoProvider, TArray<FAssetDisplayInfo>& OutStatusInfo) const override;
 	virtual bool CanImport() const override { return true; }
 	virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAssetData) const override;
 	virtual TSharedPtr<class SWidget> GetThumbnailOverlay(const FAssetData& AssetData) const override;
@@ -35,6 +36,7 @@ public:
 private:
 	void OnAssetRemoved(const FAssetData& AssetData) const;
 	EVisibility GetThumbnailSkinningOverlayVisibility(const FAssetData AssetData) const;
+	EVisibility GetThumbnailSkinningStatusVisibility(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider) const;
 
 	mutable TArray<FString> ThumbnailSkinningOverlayAssetNames;
 };

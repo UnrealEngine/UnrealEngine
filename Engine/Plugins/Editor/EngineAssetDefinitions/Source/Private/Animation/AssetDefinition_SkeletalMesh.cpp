@@ -3,10 +3,12 @@
 #include "Animation/AssetDefinition_SkeletalMesh.h"
 
 #include "AnimationEditorUtils.h"
+#include "AssetDefinitionAssetInfo.h"
 #include "AssetNotifications.h"
 #include "ContentBrowserMenuContexts.h"
 #include "EditorReimportHandler.h"
 #include "FbxMeshUtils.h"
+#include "IAssetStatusInfoProvider.h"
 #include "ISkeletalMeshEditorModule.h"
 #include "Animation/SkeletalMeshUtilities.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -75,6 +77,18 @@ EAssetCommandResult UAssetDefinition_SkeletalMesh::OpenAssets(const FAssetOpenAr
 	return EAssetCommandResult::Handled;
 }
 
+void UAssetDefinition_SkeletalMesh::GetAssetStatusInfo(const TSharedPtr<IAssetStatusInfoProvider>& InAssetStatusInfoProvider, TArray<FAssetDisplayInfo>& OutStatusInfo) const
+{
+	Super::GetAssetStatusInfo(InAssetStatusInfoProvider, OutStatusInfo);
+
+	FAssetDisplayInfo SkinningStatus;
+	SkinningStatus.StatusIcon = FAppStyle::GetBrush("ClassThumbnailOverlays.SkeletalMesh_NeedSkinning");
+	SkinningStatus.Priority = FAssetStatusPriority(EStatusSeverity::Warning, 1);
+	SkinningStatus.StatusDescription = LOCTEXT("AssetDefintion_SkeletalMesh_NeedSkinningStatus_ToolTip", "Asset geometry was imported, the skinning needs to be validated");
+	SkinningStatus.IsVisible = MakeAttributeUObject(this, &UAssetDefinition_SkeletalMesh::GetThumbnailSkinningStatusVisibility, InAssetStatusInfoProvider);
+	OutStatusInfo.Add(SkinningStatus);
+}
+
 UThumbnailInfo* UAssetDefinition_SkeletalMesh::LoadThumbnailInfo(const FAssetData& InAssetData) const
 {
 	return UE::Editor::FindOrCreateThumbnailInfo(InAssetData.GetAsset(), USceneThumbnailInfo::StaticClass());
@@ -109,6 +123,16 @@ EVisibility UAssetDefinition_SkeletalMesh::GetThumbnailSkinningOverlayVisibility
 	}
 #endif
 	
+	return EVisibility::Collapsed;
+}
+
+EVisibility UAssetDefinition_SkeletalMesh::GetThumbnailSkinningStatusVisibility(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider) const
+{
+	const FAssetData AssetData = InAssetStatusInfoProvider->TryGetAssetData();
+	if (AssetData.IsValid())
+	{
+		return GetThumbnailSkinningOverlayVisibility(AssetData);
+	}
 	return EVisibility::Collapsed;
 }
 

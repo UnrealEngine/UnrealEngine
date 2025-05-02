@@ -16,6 +16,8 @@ public:
 
 	virtual FString TryGetFilename() const override;
 
+	virtual FAssetData TryGetAssetData() const override;
+
 private:
 	FAssetData AssetData;
 };

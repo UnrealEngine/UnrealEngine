@@ -18,3 +18,8 @@ FString FAssetStatusAssetDataInfoProvider::TryGetFilename() const
 	FPackageName::TryConvertLongPackageNameToFilename(AssetData.PackageName.ToString(), OutFileName, *PackageExtension);
 	return OutFileName;
 }
+
+FAssetData FAssetStatusAssetDataInfoProvider::TryGetAssetData() const
+{
+	return AssetData.IsValid() ? AssetData : FAssetData();
+}
