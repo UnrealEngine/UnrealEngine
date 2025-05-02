@@ -784,6 +784,11 @@ namespace uba
 				SetLastError(ERROR_FILE_NOT_FOUND);
 				return INVALID_FILE_ATTRIBUTES;
 			}
+			if (errno == ENOTDIR)
+			{
+				SetLastError(ERROR_DIRECTORY);
+				return INVALID_FILE_ATTRIBUTES;
+			}
 			UBA_ASSERTF(false, TC("GetFileAttributesW error handling not implemented %s (%s)"), fileName, strerror(errno));
 			return INVALID_FILE_ATTRIBUTES;
 		}
