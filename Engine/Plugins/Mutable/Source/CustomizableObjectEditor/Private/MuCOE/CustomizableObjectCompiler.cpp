@@ -31,6 +31,10 @@
 #include "MuR/ModelPrivate.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
 
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+
 class UTexture2D;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -51,6 +55,26 @@ bool FCustomizableObjectCompiler::Tick(bool bBlocking)
 	if (TryPopCompileRequest())
 	{
 		bFinished = false;
+	}
+
+	if (LoadModelDataFromDDCEvent.IsValid())
+	{
+		bFinished = false;
+
+		if (LoadModelDataFromDDCEvent->IsCompleted())
+		{
+			FinishLoadingModelDataFromDDC();
+		}
+	}
+
+	if (LoadStreamableDataFromDDCEvent.IsValid())
+	{
+		bFinished = false;
+
+		if (LoadStreamableDataFromDDCEvent->IsCompleted())
+		{
+			FinishLoadingStreamableDataFromDDC();
+		}
 	}
 
 	if (AsynchronousStreamableHandlePtr && AsynchronousStreamableHandlePtr->IsActive())
@@ -102,6 +126,51 @@ bool FCustomizableObjectCompiler::Tick(bool bBlocking)
 int32 FCustomizableObjectCompiler::GetNumRemainingWork() const
 {
 	return static_cast<int32>(CurrentRequest.IsValid()) + CompileRequests.Num();
+}
+
+
+void FCustomizableObjectCompiler::PreloadReferencerAssets()
+{
+	TRACE_BEGIN_REGION(UE_MUTABLE_PRELOAD_REGION);
+	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Preload asynchronously assets start."), FPlatformTime::Seconds());
+
+	TArray<FAssetData> ReferencingAssets;
+	GetReferencingPackages(*CurrentObject, ReferencingAssets);
+
+	TArray<FSoftObjectPath> ArrayAssetToStream;
+	for (FAssetData& Element : ReferencingAssets)
+	{
+		ArrayAssetToStream.Add(Element.GetSoftObjectPath());
+	}
+
+	bool bAssetsLoaded = true;
+
+	const bool bAsync = CurrentRequest->bAsync;
+	if (ArrayAssetToStream.Num() > 0)
+	{
+		// Customizations are marked as editoronly on load and are not packaged into the runtime game by default.
+		// The ones that need to be kept will be copied into SoftObjectPath on the object during save.
+
+		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
+		const TSharedRef<FMutableStreamableManager>& Streamable = System->GetPrivate()->StreamableManager;
+
+		if (bAsync && !CurrentOptions.bIsCooking)
+		{
+			AddCompileNotification(LOCTEXT("LoadingReferencerAssets", "Loading assets"));
+
+			AsynchronousStreamableHandlePtr = Streamable->RequestAsyncLoad(ArrayAssetToStream, FStreamableDelegate::CreateRaw(this, &FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback, bAsync));
+			bAssetsLoaded = false;
+		}
+		else
+		{
+			Streamable->RequestSyncLoad(ArrayAssetToStream);
+		}
+	}
+
+	if (bAssetsLoaded)
+	{
+		PreloadingReferencerAssetsCallback(bAsync);
+	}
 }
 
 
@@ -311,54 +380,10 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	}
 
 	// DDC check
-	if (TryLoadCompiledDataFromDDC(*CurrentObject))
+	if (!TryLoadCompiledDataFromDDC(*CurrentObject))
 	{
-		UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Finishing Compilation task for CO [%s]."), FPlatformTime::Seconds(), *CurrentObject->GetName());
-		TRACE_END_REGION(UE_MUTABLE_COMPILE_REGION);
-
-		UE_LOG(LogMutable, Display, TEXT("Compiled data loaded from DDC"));
-		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Success);
-		return;
-	}
-	
-	TRACE_BEGIN_REGION(UE_MUTABLE_PRELOAD_REGION);
-	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Preload asynchronously assets start."), FPlatformTime::Seconds());
-
-	TArray<FAssetData> ReferencingAssets;
-	GetReferencingPackages(*CurrentObject, ReferencingAssets);
-
-	TArray<FSoftObjectPath> ArrayAssetToStream;
-	for (FAssetData& Element : ReferencingAssets)
-	{
-		ArrayAssetToStream.Add(Element.GetSoftObjectPath());
-	}
-	
-	bool bAssetsLoaded = true;
-
-	const bool bAsync = InCompileRequest->bAsync;
-	if (ArrayAssetToStream.Num() > 0)
-	{
-		// Customizations are marked as editoronly on load and are not packaged into the runtime game by default.
-		// The ones that need to be kept will be copied into SoftObjectPath on the object during save.
-
-		const TSharedRef<FMutableStreamableManager>& Streamable = System->GetPrivate()->StreamableManager;
-
-		if (bAsync && !CurrentOptions.bIsCooking)
-		{
-			AddCompileNotification(LOCTEXT("LoadingReferencerAssets", "Loading assets"));
-
-			AsynchronousStreamableHandlePtr = Streamable->RequestAsyncLoad(ArrayAssetToStream, FStreamableDelegate::CreateRaw(this, &FCustomizableObjectCompiler::PreloadingReferencerAssetsCallback, bAsync));
-			bAssetsLoaded = false;
-		}
-		else
-		{
-			Streamable->RequestSyncLoad(ArrayAssetToStream);
-		}
-	}
-
-	if (bAssetsLoaded)
-	{
-		PreloadingReferencerAssetsCallback(bAsync);
+		// DDC is disabled, proceed with compilation
+		PreloadReferencerAssets();
 	}
 }
 
@@ -914,7 +939,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		
 		PlatformData->ModelStreamableBulkData = MakeShared<FModelStreamableBulkData>();
 
-		ModelResources->CodeVersion = UCustomizableObjectPrivate::GetECustomizableObjectVersionEnumHash();
+		ModelResources->CodeVersion = GetECustomizableObjectVersionEnumHash();
 
 		ModelResources->ReferenceSkeletalMeshesData = MoveTemp(GenerationContext.ReferenceSkeletalMeshesData);
 
@@ -1240,6 +1265,15 @@ bool FCustomizableObjectCompiler::TryPopCompileRequest()
 			continue;
 		}
 		
+		if (CompileRequest->Options.bIsCooking)
+		{
+			TSharedRef<FCompilationRequest> SelectedCompileRequest = CompileRequest;
+			It.RemoveCurrent(); // Preserve order.
+
+			Compile(SelectedCompileRequest);
+			return true;
+		}
+
 		switch (Object->GetPrivate()->Status.Get())
 		{
 		case FCustomizableObjectStatusTypes::EState::Loading:
@@ -1280,12 +1314,265 @@ bool FCustomizableObjectCompiler::TryLoadCompiledDataFromDDC(UCustomizableObject
 		// Compilation not allowed to query DDC requests. 
 		return false;
 	}
-	
+
+	MUTABLE_CPUPROFILER_SCOPE(TryLoadCompiledDataFromDDC);
+
 	CurrentRequest->BuildDerivedDataCacheKey();
 
 	FCacheKey CacheKey = CurrentRequest->GetDerivedDataCacheKey();
+	check(CacheKey.Hash.IsZero() == false);
 
-	if (CustomizableObject.GetPrivate()->LoadCompiledDataFromDDC(CurrentOptions, DefaultPolicy, &CacheKey, *PlatformData.Get()))
+	using namespace UE::DerivedData;
+
+	DDCHeapMemory = MakeShared<FDDCHeapMemory>();
+
+	/* Overview.
+	*	1. Create an initial pull request to look for the compiled data in the DDC. Skip streamable binary blobs.
+	*	2. Try to load the compiled data.
+	*	3. (Cooking) Create a second request to pull all streamable blobs and cache the compiled data.
+	*/
+
+	// Set the request policy to Default + SkipData to avoid pulling the streamable files until we know the compiled data can be used.
+	FCacheRecordPolicyBuilder PolicyBuilder(DefaultPolicy | ECachePolicy::SkipData);
+
+	// Overwrite the request policy for the resources we want to pull
+	PolicyBuilder.AddValuePolicy(MutablePrivate::GetDerivedDataModelResourcesId(), DefaultPolicy);
+	PolicyBuilder.AddValuePolicy(MutablePrivate::GetDerivedDataModelId(), DefaultPolicy);
+	PolicyBuilder.AddValuePolicy(MutablePrivate::GetDerivedDataModelStreamableBulkDataId(), DefaultPolicy);
+	PolicyBuilder.AddValuePolicy(MutablePrivate::GetDerivedDataBulkDataFilesId(), DefaultPolicy);
+
+	FCacheGetRequest Request;
+	Request.Name = GetPathNameSafe(CurrentObject);
+	Request.Key = CacheKey;
+	Request.Policy = PolicyBuilder.Build();
+
+	LoadModelDataFromDDCEvent = MakeShared<UE::Tasks::FTaskEvent>(TEXT("TryGetBaseDataFromDDC"));
+
+	// Sync request to retrieve the compiled data for validation. Streamable resources are excluded.
+	FRequestOwner RequestOwner(!CurrentRequest->bAsync ? EPriority::Blocking : EPriority::Highest);
+	GetCache().Get(MakeArrayView(&Request, 1), RequestOwner,
+		[DDCHeapMemory = DDCHeapMemory, CompletionEvent = LoadModelDataFromDDCEvent](FCacheGetResponse&& Response) mutable
+		{
+			MUTABLE_CPUPROFILER_SCOPE(RetrieveModelDataFromDDC);
+			
+			if (Response.Status == EStatus::Ok)
+			{
+				const FCompressedBuffer& ModelCompressedBuffer = Response.Record.GetValue(MutablePrivate::GetDerivedDataModelId()).GetData();
+				DDCHeapMemory->ModelBytesDDC = ModelCompressedBuffer.Decompress();
+
+				const FCompressedBuffer& ModelResourcesCompressedBuffer = Response.Record.GetValue(MutablePrivate::GetDerivedDataModelResourcesId()).GetData();
+				DDCHeapMemory->ModelResourcesBytesDDC = ModelResourcesCompressedBuffer.Decompress();
+
+				const FCompressedBuffer& ModelStreamablesCompressedBuffer = Response.Record.GetValue(MutablePrivate::GetDerivedDataModelStreamableBulkDataId()).GetData();
+				DDCHeapMemory->ModelStreamablesBytesDDC = ModelStreamablesCompressedBuffer.Decompress();
+
+				const FCompressedBuffer& BulkDataFilesCompressedBuffer = Response.Record.GetValue(MutablePrivate::GetDerivedDataBulkDataFilesId()).GetData();
+				DDCHeapMemory->BulkDataFilesBytesDDC = BulkDataFilesCompressedBuffer.Decompress();
+			}
+			
+			CompletionEvent->Trigger();
+		});
+
+	if (!CurrentRequest->bAsync)
+	{
+		// Force sync
+		RequestOwner.Wait();
+		FinishLoadingModelDataFromDDC();
+		FinishLoadingStreamableDataFromDDC();
+	}
+	else
+	{
+		RequestOwner.KeepAlive();
+	}
+
+	return true;
+}
+
+
+void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
+{
+	MUTABLE_CPUPROFILER_SCOPE(FinishLoadingModelDataFromDDC);
+
+	LoadModelDataFromDDCEvent.Reset();
+
+	using namespace UE::DerivedData;
+
+	bool bHasValidData = false;
+
+	// Check if it is possible to use the data stored in DDC.
+	if (!DDCHeapMemory->ModelBytesDDC.IsNull() && !DDCHeapMemory->ModelResourcesBytesDDC.IsNull()
+		&& !DDCHeapMemory->ModelStreamablesBytesDDC.IsNull() && !DDCHeapMemory->BulkDataFilesBytesDDC.IsNull())
+	{
+		MUTABLE_CPUPROFILER_SCOPE(LoadModelDataFromDDC);
+
+		// Load the compiled data to validate it.
+		FMemoryReaderView ModelResourcesReader(DDCHeapMemory->ModelResourcesBytesDDC.GetView());
+
+		if (TObjectPtr<UModelResources> LocalModelResources = LoadModelResources_Internal(ModelResourcesReader, CurrentObject, CurrentOptions.TargetPlatform, CurrentOptions.bIsCooking))
+		{
+			PlatformData->ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
+
+			if (CurrentOptions.bIsCooking)
+			{
+				PlatformData->ModelResources->InitCookData(*CurrentObject);
+			}
+
+			FMemoryReaderView ModelStreamablesReader(DDCHeapMemory->ModelStreamablesBytesDDC.GetView());
+			PlatformData->ModelStreamableBulkData = LoadModelStreamableBulk_Internal(ModelStreamablesReader);
+			PlatformData->ModelStreamableBulkData->bIsStoredInDDC = true;
+			PlatformData->ModelStreamableBulkData->DDCKey = CurrentRequest->GetDerivedDataCacheKey();
+			PlatformData->ModelStreamableBulkData->DDCDefaultPolicy = ECachePolicy::Default;
+
+			FMemoryReaderView ModelReader(DDCHeapMemory->ModelBytesDDC.GetView());
+			PlatformData->Model = LoadModel_Internal(ModelReader);
+
+			bHasValidData = true;
+		}
+	}
+
+	LoadStreamableDataFromDDCEvent = MakeShared<UE::Tasks::FTaskEvent>(TEXT("LoadFromDDCCompletionEvent"));
+
+	// Request loading all streamable data when cooking
+	if (bHasValidData && CurrentOptions.bIsCooking)
+	{
+		// Create a new pull request to retrieve all compiled data. Streamable bulk data included
+		FCacheGetRequest Request;
+		Request.Name = GetPathNameSafe(CurrentObject);
+		Request.Key = CurrentRequest->GetDerivedDataCacheKey();
+		Request.Policy = ECachePolicy::Default;
+
+		FRequestOwner RequestOwner(!CurrentRequest->bAsync ? EPriority::Blocking : EPriority::Highest);
+		GetCache().Get(MakeArrayView(&Request, 1), RequestOwner,
+			[DDCHeapMemory = DDCHeapMemory, PlatformData = PlatformData, CompletionEvent = LoadStreamableDataFromDDCEvent, CurrentRequest = CurrentRequest](FCacheGetResponse&& Response) mutable
+			{
+				MUTABLE_CPUPROFILER_SCOPE(GetStreamableDataFromDDC);
+
+				if (ensure(Response.Status == EStatus::Ok))
+				{
+					UCustomizableObject* CustomizableObject = CurrentRequest->GetCustomizableObject();
+					const FCompilationOptions& Options = CurrentRequest->Options;
+
+					// Value Id to file mapping to reconstruct the cached data
+					TMap<FValueId, MutablePrivate::FFile> ValueIdToFile;
+
+					{
+						MUTABLE_CPUPROFILER_SCOPE(BuildValueIdToFile);
+						TArray<MutablePrivate::FFile> BulkDataFiles;
+						FMemoryReaderView FilesReader(DDCHeapMemory->BulkDataFilesBytesDDC.GetView());
+						FilesReader << BulkDataFiles;
+
+						ValueIdToFile.Reserve(BulkDataFiles.Num());
+
+						uint32 FileIndex = 0;
+						for (MutablePrivate::FFile& File : BulkDataFiles)
+						{
+							FValueId ValueId = GetDerivedDataValueIdForResource(File.DataType, FileIndex, File.ResourceType, File.Flags);
+							ValueIdToFile.Add(ValueId, MoveTemp(File));
+
+							++FileIndex;
+						}
+						BulkDataFiles.Empty();
+					}
+
+					// Get all values and convert them to FMutableCachedPlatformData's format
+					TConstArrayView<FValueWithId> Values = Response.Record.GetValues();
+
+					TArray64<uint8> TempData;
+					for (const FValueWithId& Value : Values)
+					{
+						check(Value.IsValid());
+
+						const MutablePrivate::FFile* File = ValueIdToFile.Find(Value.GetId());
+						if (!File) // Skip value. It is not a streamable binary blob.
+						{
+							continue;
+						}
+
+						const uint64 RawSize = Value.GetRawSize();
+						TempData.SetNumUninitialized(RawSize, EAllowShrinking::No);
+
+						// Decompress streamable binary blobs
+						const bool bDecompressedSuccessfully = Value.GetData().TryDecompressTo(MakeMemoryView(TempData.GetData(), RawSize));
+						check(bDecompressedSuccessfully);
+
+						// Filter and cache the data by DataType
+						switch (File->DataType)
+						{
+						case MutablePrivate::EStreamableDataType::Model:
+						{
+							for (const MutablePrivate::FBlock& Block : File->Blocks)
+							{
+								PlatformData->ModelStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
+							}
+							break;
+						}
+						case MutablePrivate::EStreamableDataType::RealTimeMorph:
+						{
+							for (const MutablePrivate::FBlock& Block : File->Blocks)
+							{
+								PlatformData->MorphStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
+							}
+							break;
+						}
+						case MutablePrivate::EStreamableDataType::Clothing:
+						{
+							for (const MutablePrivate::FBlock& Block : File->Blocks)
+							{
+								PlatformData->ClothingStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
+							}
+							break;
+						}
+
+						default:
+							unimplemented();
+							break;
+						}
+					}
+
+					// Generate list of files and update streamable blocks ids and offsets
+					if (CVarMutableUseBulkData.GetValueOnAnyThread())
+					{
+						const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
+						MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
+							NumBulkDataFilesPerBucket, PlatformData->BulkDataFiles);
+					}
+					else
+					{
+						MutablePrivate::GenerateBulkDataFilesListWithSizeLimit(PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
+							Options.TargetPlatform, Options.PackagedDataBytesLimit, PlatformData->BulkDataFiles);
+					}
+				}
+				else
+				{
+					PlatformData->Model.Reset();
+					PlatformData->ModelResources.Reset();
+					PlatformData->ModelStreamableBulkData.Reset();
+				}
+
+				CompletionEvent->Trigger();
+			});
+
+		if (!CurrentRequest->bAsync)
+		{
+			// Force sync
+			RequestOwner.Wait();
+		}
+		else
+		{
+			RequestOwner.KeepAlive();
+		}
+	}
+	else
+	{
+		LoadStreamableDataFromDDCEvent->Trigger();
+	}
+}
+
+void FCustomizableObjectCompiler::FinishLoadingStreamableDataFromDDC()
+{
+	LoadStreamableDataFromDDCEvent.Reset();
+
+	if (PlatformData->Model && PlatformData->ModelResources && PlatformData->ModelStreamableBulkData)
 	{
 		if (CurrentOptions.bIsCooking)
 		{
@@ -1293,10 +1580,16 @@ bool FCustomizableObjectCompiler::TryLoadCompiledDataFromDDC(UCustomizableObject
 			CachedPlatformData = MoveTemp(*PlatformData.Get());
 		}
 
-		return true;
-	}
+		UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] Finishing Compilation task for CO [%s]."), FPlatformTime::Seconds(), *CurrentObject->GetName());
+		TRACE_END_REGION(UE_MUTABLE_COMPILE_REGION);
 
-	return false;
+		UE_LOG(LogMutable, Display, TEXT("Compiled data loaded from DDC"));
+		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Success);
+	}
+	else
+	{
+		PreloadReferencerAssets();
+	}
 }
 
 
@@ -1403,11 +1696,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 	{
 		TObjectPtr<UModelResources> ModelResources = PlatformData->ModelResources.Get();
 
-		ModelResources->Skeletons.Reserve(CompilationContext->ReferencedSkeletons.Num());
-		for (const USkeleton* Skeleton : CompilationContext->ReferencedSkeletons)
-		{
-			ModelResources->Skeletons.Emplace(const_cast<USkeleton*>(Skeleton));
-		}
+		ModelResources->Skeletons = MoveTemp(CompilationContext->ReferencedSkeletons);
 
 		ModelResources->PhysicsAssets = MoveTemp(CompilationContext->PhysicsAssets);
 		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(CompilationContext->AnimBpOverridePhysicsAssetsInfo);

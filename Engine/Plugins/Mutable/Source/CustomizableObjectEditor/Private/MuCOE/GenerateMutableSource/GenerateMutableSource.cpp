@@ -1386,7 +1386,7 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 		const FMutableComponentInfo& ComponentInfo = GenerationContext.CompilationContext.ComponentInfos[ComponentIndex];
 		const FName& ComponentName = ComponentInfo.ComponentName;
 		
-		USkeletalMesh* RefSkeletalMesh = ComponentInfo.RefSkeletalMesh;
+		USkeletalMesh* RefSkeletalMesh = ComponentInfo.RefSkeletalMesh.Get();
 		check(RefSkeletalMesh);
 
 		FMutableRefSkeletalMeshData& Data = GenerationContext.ReferenceSkeletalMeshesData[ComponentIndex];
@@ -1814,7 +1814,7 @@ FMutableComponentInfo::FMutableComponentInfo(FName InComponentName, USkeletalMes
 		return;
 	}
 
-	RefSkeletalMesh = InRefSkeletalMesh;
+	RefSkeletalMesh = TStrongObjectPtr<USkeletalMesh>(InRefSkeletalMesh);
 	RefSkeleton = RefSkeletalMesh->GetSkeleton();
 
 	const int32 NumBones = RefSkeleton->GetReferenceSkeleton().GetRawBoneNum();

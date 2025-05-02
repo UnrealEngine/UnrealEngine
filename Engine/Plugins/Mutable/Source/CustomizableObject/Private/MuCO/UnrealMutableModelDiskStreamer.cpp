@@ -108,7 +108,7 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 
 #if WITH_EDITOR
 		FString FullFileName = CustomizableObject->GetPrivate()->GetCompiledDataFileName(nullptr, true);
-		NewData.BulkFilePrefix = *FullFileName + UCustomizableObjectPrivate::GetDataTypeExtension(MutablePrivate::EStreamableDataType::Model);
+		NewData.BulkFilePrefix = *FullFileName + GetDataTypeExtension(MutablePrivate::EStreamableDataType::Model);
 #else
 		if (ModelStreamableBulkData->StreamableBulkData.IsEmpty())
 		{

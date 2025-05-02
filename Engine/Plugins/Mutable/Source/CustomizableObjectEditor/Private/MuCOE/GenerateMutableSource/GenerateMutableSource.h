@@ -30,6 +30,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/Ptr.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 class UCustomizableObjectNodeGroupProjectorParameter;
 class UCustomizableObjectNodeMaterialBase;
@@ -359,13 +360,13 @@ struct FMutableComponentInfo
 	FMutableLODSettings LODSettings;
 	
 	// Each component must have a reference SkeletalMesh with a valid Skeleton
-	USkeletalMesh* RefSkeletalMesh = nullptr;
-	USkeleton* RefSkeleton = nullptr;
+	TStrongObjectPtr<USkeletalMesh> RefSkeletalMesh;
+	TObjectPtr<USkeleton> RefSkeleton;
 	
 	UCustomizableObjectNodeComponentMesh* NodeComponentMesh = nullptr;
 	
 	// Map to check skeleton compatibility
-	TMap<const USkeleton*, bool> SkeletonCompatibility;
+	TMap<SIZE_T, bool> SkeletonCompatibility;
 	
 	// Hierarchy hash from parent-bone to root bone, used to check if additional skeletons are compatible with
 	// the RefSkeleton
@@ -459,7 +460,7 @@ struct FMutableCompilationContext
 	FCompilationOptions Options;
 
 	/** */
-	TArray<const USkeleton*> ReferencedSkeletons;
+	TArray<TSoftObjectPtr<USkeleton>> ReferencedSkeletons;
 
 	/** Global morph selection overrides. */
 	TArray<FRealTimeMorphSelectionOverride> RealTimeMorphTargetsOverrides;

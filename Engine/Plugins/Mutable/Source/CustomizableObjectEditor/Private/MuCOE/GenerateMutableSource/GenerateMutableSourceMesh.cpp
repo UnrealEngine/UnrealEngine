@@ -493,7 +493,7 @@ bool IsSkeletalMeshCompatibleWithRefSkeleton(FMutableComponentInfo& ComponentInf
 		return true;
 	}
 
-	if (bool* SkeletonCompatibility = ComponentInfo.SkeletonCompatibility.Find(Skeleton))
+	if (bool* SkeletonCompatibility = ComponentInfo.SkeletonCompatibility.Find(reinterpret_cast<SIZE_T>(Skeleton.Get())))
 	{
 		return *SkeletonCompatibility;
 	}
@@ -949,7 +949,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		FMutableComponentInfo* MutComponentInfo = Context.GetComponentInfo(Source.Component);
 		check(MutComponentInfo);
 
-		USkeletalMesh* ComponentRefSkeletalMesh = MutComponentInfo->RefSkeletalMesh;
+		USkeletalMesh* ComponentRefSkeletalMesh = MutComponentInfo->RefSkeletalMesh.Get();
 		USkeleton* ComponentRefSkeleton = MutComponentInfo->RefSkeleton;
 		check(ComponentRefSkeletalMesh);
 		check(ComponentRefSkeleton);
@@ -958,7 +958,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		{
 			FString ErrorMessage;
 			const bool bCompatible = IsSkeletalMeshCompatibleWithRefSkeleton(*MutComponentInfo, SkeletalMesh, ErrorMessage);
-			MutComponentInfo->SkeletonCompatibility.Add(Skeleton, bCompatible);
+			MutComponentInfo->SkeletonCompatibility.Add(reinterpret_cast<SIZE_T>(Skeleton), bCompatible);
 
 			if (!bCompatible)
 			{
@@ -974,7 +974,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 			MutableMesh->AddSkeletonID(RefSkeletonID);
 
 			// Add the skeleton to the list of referenced skeletons and add its index to the mesh
-			const int32 SkeletonID = Context.ReferencedSkeletons.AddUnique(Skeleton);
+			const int32 SkeletonID = Context.ReferencedSkeletons.AddUnique(const_cast<USkeleton*>(Skeleton));
 			MutableMesh->AddSkeletonID(SkeletonID);
 		}
 
@@ -4332,7 +4332,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				{
 					TArray<FName> ArrayBoneName;
 					TArray<FTransform> ArrayTransform;
-					UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(TypedNode->PoseAsset, GenerationContext.GetCurrentComponentInfo()->RefSkeletalMesh, ArrayBoneName, ArrayTransform);
+					UCustomizableObjectNodeAnimationPose::StaticRetrievePoseInformation(TypedNode->PoseAsset, GenerationContext.GetCurrentComponentInfo()->RefSkeletalMesh.Get(), ArrayBoneName, ArrayTransform);
 					mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = CreateNodeMeshApplyPose(GenerationContext, InputMeshNode, ArrayBoneName, ArrayTransform);
 
 					if (NodeMeshApplyPose)

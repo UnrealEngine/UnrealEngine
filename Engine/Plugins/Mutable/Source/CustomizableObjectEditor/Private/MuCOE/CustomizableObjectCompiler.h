@@ -63,6 +63,9 @@ public:
 	void CompilerLog(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll);
 	void NotifyCompilationErrors() const;
 
+	void FinishLoadingModelDataFromDDC();
+	void FinishLoadingStreamableDataFromDDC();
+
 	void FinishCompilationTask();
 	void FinishSavingDerivedDataTask();
 
@@ -111,8 +114,10 @@ private:
 	void CompleteRequest(ECompilationStatePrivate State, ECompilationResultPrivate Result);
 	bool TryPopCompileRequest();
 
+	/** Attempts to load the compiled data from DDC. */
 	bool TryLoadCompiledDataFromDDC(UCustomizableObject& CustomizableObject);
 
+	void PreloadReferencerAssets();
 	void PreloadingReferencerAssetsCallback(bool bAsync);
 	
 	// Will output to Mutable Log the warning and error messages generated during the CO compilation
@@ -128,7 +133,20 @@ private:
 	ECompilationResultPrivate GetCompilationResult() const;
 
 	void ProcessCompileTasks();
-	
+
+	struct FDDCHeapMemory
+	{
+		FSharedBuffer ModelBytesDDC;
+		FSharedBuffer ModelResourcesBytesDDC;
+		FSharedBuffer ModelStreamablesBytesDDC;
+		FSharedBuffer BulkDataFilesBytesDDC;
+	};
+	TSharedPtr<FDDCHeapMemory> DDCHeapMemory;
+
+	/** Load compiled data from DDC completion events*/
+	TSharedPtr<UE::Tasks::FTaskEvent> LoadModelDataFromDDCEvent;
+	TSharedPtr<UE::Tasks::FTaskEvent> LoadStreamableDataFromDDCEvent;
+
 	/** Pointer to the Asynchronous Preloading process call back */
 	TSharedPtr<FStreamableHandle> AsynchronousStreamableHandlePtr;
 

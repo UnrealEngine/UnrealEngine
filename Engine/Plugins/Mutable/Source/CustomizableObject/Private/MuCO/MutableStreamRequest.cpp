@@ -41,7 +41,7 @@ void FMutableStreamRequest::AddBlock(const FMutableStreamableBlock& Block, Mutab
 		int32 FileHandleIndex = OpenFilesIds.Find(Block.FileId);
 		if (FileHandleIndex == INDEX_NONE)
 		{
-			const FString& FullFileName = ModelStreamableBulkData->FullFilePath + UCustomizableObjectPrivate::GetDataTypeExtension(DataType);
+			const FString& FullFileName = ModelStreamableBulkData->FullFilePath + GetDataTypeExtension(DataType);
 			IAsyncReadFileHandle* ReadFileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenAsyncRead(*FullFileName);
 			OpenFileHandles.Emplace(ReadFileHandle);
 

@@ -78,7 +78,7 @@ TAutoConsoleVariable<bool> CVarMutableUseBulkData(
 
 TAutoConsoleVariable<bool> CVarMutableAsyncCook(
 	TEXT("Mutable.CookAsync"),
-	false,
+	true,
 	TEXT("True - Customizable Objects will be compiled asynchronously during cook.\n")
 	TEXT("False - Sync compilation.\n"));
 
@@ -497,7 +497,7 @@ FString GetModelResourcesNameForPlatform(const UCustomizableObject& Customizable
 
 bool UCustomizableObjectPrivate::LoadModelResources(FArchive& MemoryReader, const ITargetPlatform* InTargetPlatform, bool bIsCooking)
 {
-	TObjectPtr<UModelResources> LocalModelResources = LoadModelResources_Internal(MemoryReader, InTargetPlatform, bIsCooking);
+	TObjectPtr<UModelResources> LocalModelResources = LoadModelResources_Internal(MemoryReader, GetPublic(), InTargetPlatform, bIsCooking);
 	SetModelResources(LocalModelResources, bIsCooking);
 
 	return LocalModelResources != nullptr;
@@ -516,12 +516,12 @@ void UCustomizableObjectPrivate::LoadModel(FArchive& MemoryReader)
 }
 
 
-TObjectPtr<UModelResources> UCustomizableObjectPrivate::LoadModelResources_Internal(FArchive& MemoryReader, const ITargetPlatform* InTargetPlatform, bool bIsCooking) const
+TObjectPtr<UModelResources> LoadModelResources_Internal(FArchive& MemoryReader, const UCustomizableObject* Outer, const ITargetPlatform* InTargetPlatform, bool bIsCooking)
 {
 	// Make sure mutable has been initialised.
 	UCustomizableObjectSystem::GetInstance();
 
-	const FString ModelResourcesName = GetModelResourcesNameForPlatform(*GetPublic(), *InTargetPlatform);
+	const FString ModelResourcesName = GetModelResourcesNameForPlatform(*Outer, *InTargetPlatform);
 	TObjectPtr<UModelResources> LocalModelResources = NewObject<UModelResources>((UObject*)GetTransientPackage(), FName(*ModelResourcesName), RF_Public);
 
 	FObjectAndNameAsStringProxyArchive ObjectReader(MemoryReader, true);
@@ -532,7 +532,7 @@ TObjectPtr<UModelResources> UCustomizableObjectPrivate::LoadModelResources_Inter
 }
 
 
-const TSharedPtr<FModelStreamableBulkData> UCustomizableObjectPrivate::LoadModelStreamableBulk_Internal(FArchive& MemoryReader) const
+const TSharedPtr<FModelStreamableBulkData> LoadModelStreamableBulk_Internal(FArchive& MemoryReader)
 {
 	TSharedPtr<FModelStreamableBulkData> LocalModelStreamablesPtr = MakeShared<FModelStreamableBulkData>();
 	FModelStreamableBulkData& LocalModelStreamables = *LocalModelStreamablesPtr.Get();
@@ -542,7 +542,7 @@ const TSharedPtr<FModelStreamableBulkData> UCustomizableObjectPrivate::LoadModel
 }
 
 
-const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> UCustomizableObjectPrivate::LoadModel_Internal(FArchive& MemoryReader) const
+const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadModel_Internal(FArchive& MemoryReader)
 {
 	FUnrealMutableInputStream Stream(MemoryReader);
 	mu::FInputArchive Arch(&Stream);
@@ -647,7 +647,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDisk()
 	bool bHasCompiledData = true;
 	for (int32 DataType = 0; DataType < static_cast<int32>(MutablePrivate::EStreamableDataType::DataTypeCount); ++DataType)
 	{
-		const FString FilePath = FullFileName + UCustomizableObjectPrivate::GetDataTypeExtension(static_cast<MutablePrivate::EStreamableDataType>(DataType));
+		const FString FilePath = FullFileName + GetDataTypeExtension(static_cast<MutablePrivate::EStreamableDataType>(DataType));
 		if (IFileHandle* FileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*FilePath))
 		{
 			FileHandles.Emplace(FileHandle);
@@ -813,7 +813,7 @@ FReply UCustomizableObjectPrivate::AddNewParameterProfile(FString Name, UCustomi
 }
 
 
-uint32 UCustomizableObjectPrivate::GetECustomizableObjectVersionEnumHash()
+uint32 GetECustomizableObjectVersionEnumHash()
 {
 	static const uint32 VersionsHash = []() -> uint32
 		{
@@ -838,7 +838,7 @@ uint32 UCustomizableObjectPrivate::GetECustomizableObjectVersionEnumHash()
 }
 
 
-FString UCustomizableObjectPrivate::GetCompiledDataFolderPath()
+FString GetCompiledDataFolderPath()
 {	
 	return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() + TEXT("MutableStreamedDataEditor/"));
 }
@@ -854,7 +854,7 @@ FString UCustomizableObjectPrivate::GetCompiledDataFileName(const ITargetPlatfor
 }
 
 
-FString UCustomizableObjectPrivate::GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType)
+FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType)
 {
 	switch (DataType)
 	{
@@ -3118,214 +3118,6 @@ UE::DerivedData::FCacheKey UCustomizableObjectPrivate::GetDerivedDataCacheKeyFor
 	CacheKey.Bucket = FCacheBucket(TEXT("CustomizableObject"));
 	CacheKey.Hash = FIoHashBuilder::HashBuffer(MakeMemoryView(DerivedDataKey));
 	return CacheKey;
-}
-
-
-bool UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey, MutablePrivate::FMutableCachedPlatformData& PlatformData)
-{
-	MUTABLE_CPUPROFILER_SCOPE(UCustomizableObjectPrivate::LoadCompiledDataFromDDC);
-
-	using namespace UE::DerivedData;
-
-	/* Overview.
-	*	1. Create an initial pull request to look for the compiled data in the DDC. Skip streamable binary blobs.
-	*	2. Try to load the compiled data.
-	*	3. (Cooking) Create a second request to pull all streamable blobs and cache the compiled data.
-	*/
-
-	FCacheKey CacheKey = DDCKey ? *DDCKey : GetDerivedDataCacheKeyForOptions(Options);
-	check(CacheKey.Hash.IsZero() == false);
-
-	// Buffers with the compiled data
-	FSharedBuffer ModelBytesDDC;
-	FSharedBuffer ModelResourcesBytesDDC;
-	FSharedBuffer ModelStreamablesBytesDDC;
-	FSharedBuffer BulkDataFilesBytesDDC;
-
-	{	// Create a (sync) request to get the serialized Model, ModelResources, and ModelStreamable files to validate versioning and resources 
-		MUTABLE_CPUPROFILER_SCOPE(CheckDDC);
-
-		// Set the request policy to Default + SkipData to avoid pulling the streamable files until we know the compiled data can be used.
-		FCacheRecordPolicyBuilder PolicyBuilder(DefaultPolicy | ECachePolicy::SkipData);
-
-		// Overwrite the request policy for the resources we want to pull
-		PolicyBuilder.AddValuePolicy(MutablePrivate::GetDerivedDataModelResourcesId(), DefaultPolicy);
-		PolicyBuilder.AddValuePolicy(MutablePrivate::GetDerivedDataModelId(), DefaultPolicy);
-		PolicyBuilder.AddValuePolicy(MutablePrivate::GetDerivedDataModelStreamableBulkDataId(), DefaultPolicy);
-		PolicyBuilder.AddValuePolicy(MutablePrivate::GetDerivedDataBulkDataFilesId(), DefaultPolicy);
-
-		FCacheGetRequest Request;
-		Request.Name = GetPathNameSafe(GetPublic());
-		Request.Key = CacheKey;
-		Request.Policy = PolicyBuilder.Build();
-
-		// Sync request to retrieve the compiled data for validation. Streamable resources are excluded.
-		FRequestOwner RequestOwner(EPriority::Blocking);
-		GetCache().Get(MakeArrayView(&Request, 1), RequestOwner,
-			[&ModelBytesDDC, &ModelResourcesBytesDDC, &ModelStreamablesBytesDDC, &BulkDataFilesBytesDDC](FCacheGetResponse&& Response)
-			{
-				if (Response.Status == EStatus::Ok)
-				{
-					const FCompressedBuffer& ModelCompressedBuffer = Response.Record.GetValue(MutablePrivate::GetDerivedDataModelId()).GetData();
-					ModelBytesDDC = ModelCompressedBuffer.Decompress();
-
-					const FCompressedBuffer& ModelResourcesCompressedBuffer = Response.Record.GetValue(MutablePrivate::GetDerivedDataModelResourcesId()).GetData();
-					ModelResourcesBytesDDC = ModelResourcesCompressedBuffer.Decompress();
-					
-					const FCompressedBuffer& ModelStreamablesCompressedBuffer = Response.Record.GetValue(MutablePrivate::GetDerivedDataModelStreamableBulkDataId()).GetData();
-					ModelStreamablesBytesDDC = ModelStreamablesCompressedBuffer.Decompress();
-
-					const FCompressedBuffer& BulkDataFilesCompressedBuffer = Response.Record.GetValue(MutablePrivate::GetDerivedDataBulkDataFilesId()).GetData();
-					BulkDataFilesBytesDDC = BulkDataFilesCompressedBuffer.Decompress();
-				}
-			});
-		RequestOwner.Wait();
-	}
-
-	// Check if all the requested buffers were found.
-	if (!ModelBytesDDC.IsNull() && !ModelResourcesBytesDDC.IsNull() && !BulkDataFilesBytesDDC.IsNull()  && !ModelStreamablesBytesDDC.IsNull())
-	{
-		// Load the compiled data to validate it.
-		FMemoryReaderView ModelResourcesReader(ModelResourcesBytesDDC.GetView());
-
-		if (TObjectPtr<UModelResources> LocalModelResources = LoadModelResources_Internal(ModelResourcesReader, Options.TargetPlatform, Options.bIsCooking))
-		{
-			PlatformData.ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
-
-			FMemoryReaderView ModelStreamablesReader(ModelStreamablesBytesDDC.GetView());
-			PlatformData.ModelStreamableBulkData = LoadModelStreamableBulk_Internal(ModelStreamablesReader);
-			PlatformData.ModelStreamableBulkData->bIsStoredInDDC = true;
-			PlatformData.ModelStreamableBulkData->DDCKey = CacheKey;
-			PlatformData.ModelStreamableBulkData->DDCDefaultPolicy = ECachePolicy::Default;
-
-			FMemoryReaderView ModelReader(ModelBytesDDC.GetView());
-			PlatformData.Model = LoadModel_Internal(ModelReader);
-		}
-
-		if (!PlatformData.Model || !PlatformData.ModelResources || !PlatformData.ModelStreamableBulkData)
-		{
-			return false;
-		}
-
-		// Cache CookedPlatfomData. 
-		if (Options.bIsCooking)
-		{
-			// Sync cache cooked platform data
-			// TODO UE-220138: Sync -> Async
-			MUTABLE_CPUPROFILER_SCOPE(CacheCookedPlatformData);
-
-			PlatformData.ModelResources->InitCookData(*GetPublic());
-
-			// Value Id to file mapping to reconstruct the cached data
-			TMap<FValueId, MutablePrivate::FFile> ValueIdToFile;
-
-			{
-				MUTABLE_CPUPROFILER_SCOPE(BuildValueIdToFile);
-				TArray<MutablePrivate::FFile> BulkDataFiles;
-				FMemoryReaderView FilesReader(BulkDataFilesBytesDDC.GetView());
-				FilesReader << BulkDataFiles;
-
-				ValueIdToFile.Reserve(BulkDataFiles.Num());
-
-				uint32 FileIndex = 0;
-				for (MutablePrivate::FFile& File : BulkDataFiles)
-				{
-					MutablePrivate::FFile& DestFile = ValueIdToFile.Add(GetDerivedDataValueIdForResource(File.DataType, FileIndex, File.ResourceType, File.Flags));
-					DestFile = MoveTemp(File);
-
-					++FileIndex;
-				}
-				BulkDataFiles.Empty();
-			}
-
-			// Create a new pull request to retrieve all compiled data. Streamable bulk data included
-			FCacheGetRequest Request;
-			Request.Name = GetPathNameSafe(GetPublic());
-			Request.Key = CacheKey;
-			Request.Policy = ECachePolicy::Default;
-
-			FRequestOwner RequestOwner(EPriority::Blocking);
-			GetCache().Get(MakeArrayView(&Request, 1), RequestOwner,
-				[&PlatformData, &ValueIdToFile](FCacheGetResponse&& Response)
-				{
-					MUTABLE_CPUPROFILER_SCOPE(CacheBulkDataFromDDC);
-
-					if (ensure(Response.Status == EStatus::Ok))
-					{
-						// Get all values and convert them to FMutableCachedPlatformData's format
-						TConstArrayView<FValueWithId> Values = Response.Record.GetValues();
-
-						TArray64<uint8> TempData;
-						for (const FValueWithId& Value : Values)
-						{
-							check(Value.IsValid());
-
-							const MutablePrivate::FFile* File = ValueIdToFile.Find(Value.GetId());
-							if (!File) // Skip value. It is not a streamable binary blob.
-							{
-								continue;
-							}
-
-							const uint64 RawSize = Value.GetRawSize();
-							TempData.SetNumUninitialized(RawSize, EAllowShrinking::No);
-
-							// Decompress streamable binary blobs
-							const bool bDecompressedSuccessfully = Value.GetData().TryDecompressTo(MakeMemoryView(TempData.GetData(), RawSize));
-							check(bDecompressedSuccessfully);
-
-							// Filter and cache the data by DataType
-							switch (File->DataType)
-							{
-							case MutablePrivate::EStreamableDataType::Model:
-							{
-								for (const MutablePrivate::FBlock& Block : File->Blocks)
-								{
-									PlatformData.ModelStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
-								}
-								break;
-							}
-							case MutablePrivate::EStreamableDataType::RealTimeMorph:
-							{
-								for (const MutablePrivate::FBlock& Block : File->Blocks)
-								{
-									PlatformData.MorphStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
-								}
-								break;
-							}
-							case MutablePrivate::EStreamableDataType::Clothing:
-							{
-								for (const MutablePrivate::FBlock& Block : File->Blocks)
-								{
-									PlatformData.ClothingStreamableData.Set(Block.Id, TempData.GetData() + Block.Offset, Block.Size);
-								}
-								break;
-							}
-
-							default:
-								unimplemented();
-								break;
-							}
-						}
-					}
-				});
-			RequestOwner.Wait();
-
-			// Generate list of files and update streamable blocks ids and offsets
-			if (CVarMutableUseBulkData.GetValueOnAnyThread())
-			{
-				const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
-				MutablePrivate::GenerateBulkDataFilesListWithFileLimit(PlatformData.Model, *PlatformData.ModelStreamableBulkData.Get(), NumBulkDataFilesPerBucket, PlatformData.BulkDataFiles);
-			}
-			else
-			{
-				MutablePrivate::GenerateBulkDataFilesListWithSizeLimit(PlatformData.Model, *PlatformData.ModelStreamableBulkData.Get(), Options.TargetPlatform, Options.PackagedDataBytesLimit, PlatformData.BulkDataFiles);
-			}
-		}
-
-		return true;
-	}
-
-	return false;
 }
 
 

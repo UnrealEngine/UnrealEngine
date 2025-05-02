@@ -62,7 +62,7 @@ bool FCustomizableObjectCompilationUtility::CompileCustomizableObject(UCustomiza
 
 	// Delete data from previous compilations just to be sure it does not affect the new compilation operation
 	IFileManager& FileManager = IFileManager::Get();
-	const FString CompiledDataDirectory = CustomizableObject->GetPrivate()->GetCompiledDataFolderPath();
+	const FString CompiledDataDirectory = GetCompiledDataFolderPath();
 	if (CustomizableObject->IsCompiled() && FileManager.DirectoryExists(*CompiledDataDirectory))
 	{
 		UE_LOG(LogMutable,Display,TEXT("Deleting old mutable compiled data from '%s'..."), *CompiledDataDirectory);

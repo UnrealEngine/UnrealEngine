@@ -351,7 +351,7 @@ FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TShar
 	UCustomizableObject* CustomizableObject = InRequest->GetCustomizableObject();
 	CustomizableObjectName = GetNameSafe(CustomizableObject);
 
-	CustomizableObjectHeader.InternalVersion = UCustomizableObjectPrivate::GetECustomizableObjectVersionEnumHash();
+	CustomizableObjectHeader.InternalVersion = GetECustomizableObjectVersionEnumHash();
 	CustomizableObjectHeader.VersionId = CustomizableObject->GetPrivate()->GetVersionId();
 
 	// Cache ModelResources
@@ -565,7 +565,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk()
 
 	// Create folder...
 	IFileManager& FileManager = IFileManager::Get();
-	FileManager.MakeDirectory(*UCustomizableObjectPrivate::GetCompiledDataFolderPath(), true);
+	FileManager.MakeDirectory(*GetCompiledDataFolderPath(), true);
 
 	// Delete files and create new memory writers for each streamable data type.
 	bool bFilesDeleted = true;
@@ -574,7 +574,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataToDisk()
 	const int32 NumDataTypes = static_cast<int32>(MutablePrivate::EStreamableDataType::DataTypeCount);
 	for (int32 DataType = 0; DataType < NumDataTypes; ++DataType)
 	{
-		const FString FilePath = FullFileName + UCustomizableObjectPrivate::GetDataTypeExtension(static_cast<MutablePrivate::EStreamableDataType>(DataType));
+		const FString FilePath = FullFileName + GetDataTypeExtension(static_cast<MutablePrivate::EStreamableDataType>(DataType));
 		if (FileManager.FileExists(*FilePath)
 			&& !FileManager.Delete(*FilePath, true, false, true))
 		{

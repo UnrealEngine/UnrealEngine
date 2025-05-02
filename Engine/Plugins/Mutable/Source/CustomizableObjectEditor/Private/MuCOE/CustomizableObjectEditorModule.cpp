@@ -151,7 +151,7 @@ void DeleteUnusedMutableStreamedDataEditorFiles()
 {
 	const FDateTime CurrentTime = FDateTime::Now();
 
-	const FString CompiledDataFolder = UCustomizableObjectPrivate::GetCompiledDataFolderPath();
+	const FString CompiledDataFolder = GetCompiledDataFolderPath();
 	const FString FileExtension = TEXT(".mut");
 
 	TArray<FString> Files;

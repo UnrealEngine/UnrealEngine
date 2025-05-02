@@ -1694,21 +1694,12 @@ public:
 
 #if WITH_EDITOR
 
-	static CUSTOMIZABLEOBJECT_API uint32 GetECustomizableObjectVersionEnumHash();
-
-	// Compose folder name where the data is stored
-	static CUSTOMIZABLEOBJECT_API FString GetCompiledDataFolderPath();
-	static CUSTOMIZABLEOBJECT_API FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType);
-
 	/** Compose file name. */
 	CUSTOMIZABLEOBJECT_API FString GetCompiledDataFileName(const ITargetPlatform* InTargetPlatform = nullptr, bool bIsDiskStreamer = false) const;
 
 	/** DDC helpers. BuildDerivedDataKey is expensive, try to cache it as much as possible. */
 	CUSTOMIZABLEOBJECT_API TArray<uint8> BuildDerivedDataKey(FCompilationOptions Options);
 	CUSTOMIZABLEOBJECT_API UE::DerivedData::FCacheKey GetDerivedDataCacheKeyForOptions(FCompilationOptions InOptions);
-
-	/** Attempts to load the compiled data from DDC. Builds key if not supplied. */
-	CUSTOMIZABLEOBJECT_API bool LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey, MutablePrivate::FMutableCachedPlatformData& InOutPlatformData);
 
 	/** Log data for debugging purposes */
 	CUSTOMIZABLEOBJECT_API void LogMemory();
@@ -1736,10 +1727,6 @@ public:
 	CUSTOMIZABLEOBJECT_API bool LoadModelResources(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
 	CUSTOMIZABLEOBJECT_API void LoadModelStreamableBulk(FArchive& Ar, bool bIsCooking);
 	CUSTOMIZABLEOBJECT_API void LoadModel(FArchive& Ar);
-
-	CUSTOMIZABLEOBJECT_API TObjectPtr<UModelResources> LoadModelResources_Internal(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false) const;
-	CUSTOMIZABLEOBJECT_API const TSharedPtr<FModelStreamableBulkData> LoadModelStreamableBulk_Internal(FArchive& Ar) const;
-	CUSTOMIZABLEOBJECT_API const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadModel_Internal(FArchive& Ar) const;
 
 	/** Load compiled data for the running platform from disk, this is used to load Editor Compilations. */
 	CUSTOMIZABLEOBJECT_API void LoadCompiledDataFromDisk();
@@ -1900,5 +1887,15 @@ public:
 	* @ param ResourceType - mu::EDataType
 	*/
 CUSTOMIZABLEOBJECT_API UE::DerivedData::FValueId GetDerivedDataValueIdForResource(MutablePrivate::EStreamableDataType StreamableDataType, uint32 FileId, uint16 ResourceType, uint16 Flags);
+
+// Compose folder name where the data is stored
+CUSTOMIZABLEOBJECT_API FString GetCompiledDataFolderPath();
+CUSTOMIZABLEOBJECT_API FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType);
+
+CUSTOMIZABLEOBJECT_API uint32 GetECustomizableObjectVersionEnumHash();
+
+CUSTOMIZABLEOBJECT_API TObjectPtr<UModelResources> LoadModelResources_Internal(FArchive& Ar, const UCustomizableObject* Outer, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
+CUSTOMIZABLEOBJECT_API const TSharedPtr<FModelStreamableBulkData> LoadModelStreamableBulk_Internal(FArchive& Ar);
+CUSTOMIZABLEOBJECT_API const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadModel_Internal(FArchive& Ar);
 
 #endif
