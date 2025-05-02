@@ -94,6 +94,13 @@ struct FMassNavMeshShortPathFragment : public FMassFragment
 	uint8 bInitialized : 1 = false;
 };
 
+enum class EMassNavigationPathSource : uint8
+{
+	NavMesh,
+	Spline,
+	Unset
+};
+
 /** Current navmesh path */
 USTRUCT()
 struct FMassNavMeshCachedPathFragment : public FMassFragment
@@ -108,6 +115,9 @@ struct FMassNavMeshCachedPathFragment : public FMassFragment
 
 	/** Index used to keep track of progression on the navmesh path. */
 	uint16 NavPathNextStartIndex = 0;
+
+	/** Source of the path, navmesh or else. */
+	EMassNavigationPathSource PathSource = EMassNavigationPathSource::Unset;
 
 	/** Number of points before the starting point. */
 	static constexpr uint8 NumLeadingPoints = 1;

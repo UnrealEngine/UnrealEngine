@@ -80,6 +80,8 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 			FMassNavMeshCachedPathFragment& CachedPathFragment = Context.GetExternalData(CachedPathHandle);
 			CachedPathFragment.NavPath = Result.Path;
 
+			CachedPathFragment.PathSource = EMassNavigationPathSource::NavMesh;
+
 			// Build corridor
 			CachedPathFragment.Corridor = MakeShared<FNavCorridor>();
 			const FSharedConstNavQueryFilter NavQueryFilter = Query.QueryFilter ? Query.QueryFilter : NavData->GetDefaultQueryFilter();
@@ -88,6 +90,12 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 			CorridorParams.SetFromWidth(InstanceData.CorridorWidth);
 			CorridorParams.PathOffsetFromBoundaries = InstanceData.OffsetFromBoundaries;
 
+			MASSBEHAVIOR_LOG(Verbose, TEXT("FMassNavMeshPathFollowTask::RequestPath"));
+			MASSBEHAVIOR_LOG(Verbose, TEXT("Start: %s, End: %s"),
+				*CachedPathFragment.NavPath->GetPathPoints()[0].Location.ToCompactString(),
+				*CachedPathFragment.NavPath->GetPathPoints().Last().Location.ToCompactString());
+			MASSBEHAVIOR_LOG(Verbose, TEXT("Corridor params - %s"), *CorridorParams.ToString());
+			
 			CachedPathFragment.Corridor->BuildFromPath(*CachedPathFragment.NavPath, NavQueryFilter, CorridorParams);
 
 			// Update short path
