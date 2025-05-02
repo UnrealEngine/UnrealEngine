@@ -12628,6 +12628,25 @@ bool UCookOnTheFlyServer::RouteIsCachedCookedPlatformDataLoaded(UE::Cook::FPacka
 			);
 	}
 
+	if (*ExistingEvent != ECachedCookedPlatformDataEvent::BeginCacheForCookedPlatformDataCalled
+		&& *ExistingEvent != ECachedCookedPlatformDataEvent::IsCachedCookedPlatformDataLoadedCalled)
+	{
+		// We are trying to call IsCachedCookedPlatformData on an object without first calling
+		// BeginCacheForCookedPlatformData, which is contractually invalid, and it might cause
+		// the object to misbehave immediately, or it might just never return true.
+		// This can occur when system-specific code reallocates the object out from under us by
+		// calling NewObject on an existing object.
+		// MaterialInstanceConstants in particual will fail to return true forever if we have not
+		// called BeginCacheForCookedPlatformData again after they were reallocated.
+
+		// To handle this reallocation case, call BeginCacheForCookedPlatformData first.
+		UE_LOG(LogCook, Display,
+			TEXT("%s was reallocated after BeginCacheForCookedPlatformData and before IsCacheCookedPlatformData returned true. Calling BeginCacheForCookedPlatformData on it again."),
+			*Obj->GetFullName());
+		Obj->BeginCacheForCookedPlatformData(TargetPlatform);
+		*ExistingEvent = ECachedCookedPlatformDataEvent::BeginCacheForCookedPlatformDataCalled;
+	}
+
 	bool bResult = Obj->IsCachedCookedPlatformDataLoaded(TargetPlatform);
 	if (bResult)
 	{

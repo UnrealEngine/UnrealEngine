@@ -619,9 +619,9 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 {
 	using namespace UE::Cook;
 
-	PackageTracker->SetCollectingGarbage(true);
 	if (!IsInSession())
 	{
+		PackageTracker->SetCollectingGarbage(true);
 		return;
 	}
 
@@ -803,6 +803,12 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 	// Add all public objects within every package in memory to the UPackage::SoftGCPackageToObjectList container,
 	// so they will be kept in memory if the package is kept in memory.
 	ConstructSoftGCPackageToObjectList(this->SoftGCPackageToObjectListBuffer);
+
+	// We call arbitrary system-specific code through FPendingCookedPlatformData.PollIsComplete
+	// -> IsCachedCookedPlatformDataLoaded above, and we need to continue responding to object reallocations
+	// whenever we call system-specific code. So do not mark that we are ignoring deletions from GC until we
+	// have finished calling into that system-specific code.
+	PackageTracker->SetCollectingGarbage(true);
 }
 
 void UCookOnTheFlyServer::CookerAddReferencedObjects(FReferenceCollector& Collector)

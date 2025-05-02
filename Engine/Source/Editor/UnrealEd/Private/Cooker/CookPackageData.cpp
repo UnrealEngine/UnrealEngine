@@ -3226,7 +3226,12 @@ void FPackageDatas::CachedCookedPlatformDataObjectsPostGarbageCollect(
 
 void FPackageDatas::CachedCookedPlatformDataObjectsOnDestroyedOutsideOfGC(const UObject* DestroyedObject)
 {
-	CachedCookedPlatformDataObjects.Remove(DestroyedObject);
+	FCachedCookedPlatformDataState RemovedState;
+	if (CachedCookedPlatformDataObjects.RemoveAndCopyValue(const_cast<UObject*>(DestroyedObject), RemovedState))
+	{
+		UE_LOG(LogCook, Display, TEXT("Removing CachedCookedPlatformData state for reallocated object %s."),
+			*DestroyedObject->GetPathName());
+	}
 }
 
 void FCachedCookedPlatformDataState::AddRefFrom(FPackageData* PackageData)
