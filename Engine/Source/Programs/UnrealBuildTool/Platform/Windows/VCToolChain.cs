@@ -1288,11 +1288,18 @@ namespace UnrealBuildTool
 
 			switch (CompileEnvironment.CppStandard)
 			{
-				case CppStandardVersion.Cpp17:
-					Arguments.Add("/std:c++17");
-					break;
 				case CppStandardVersion.Cpp20:
 					Arguments.Add("/std:c++20");
+					break;
+				case CppStandardVersion.Cpp23:
+					if (EnvVars.Compiler.IsMSVC() && EnvVars.CompilerVersion >= new VersionNumber(14, 43, 34808))
+					{
+						Arguments.Add("/std:c++23preview");
+					}
+					else
+					{
+						Arguments.Add("/std:c++latest");
+					}
 					break;
 				case CppStandardVersion.Latest:
 					Arguments.Add("/std:c++latest");
@@ -1322,13 +1329,6 @@ namespace UnrealBuildTool
 				if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					Arguments.Add("/await:strict");
-				}
-				else if (Target.WindowsPlatform.Compiler.IsClang() && !Target.WindowsPlatform.Compiler.IsIntel())
-				{
-					if (CompileEnvironment.CppStandard < CppStandardVersion.Cpp20)
-					{
-						Arguments.Add("-fcoroutines-ts");
-					}
 				}
 			}
 

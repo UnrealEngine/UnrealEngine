@@ -34,14 +34,20 @@ namespace UnrealBuildTool
 		Cpp14,
 
 		/// <summary>
-		/// C++17 standard. No longer supported, code may not compile with this version.
+		/// Obsolete C++17 standard. No longer allowed, code will not compile with this version.
 		/// </summary>
+		[Obsolete("C++17 is no longer allowed, code will not compile with this version")]
 		Cpp17,
 
 		/// <summary>
 		/// C++20 standard
 		/// </summary>
 		Cpp20,
+
+		/// <summary>
+		/// C++23 standard. Experimental, compiler support is currently limited.
+		/// </summary>
+		Cpp23,
 
 		/// <summary>
 		/// Latest standard supported by the compiler
@@ -61,7 +67,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The minimum allowed C++ standard version. Lower values than this will cause a build error.
 		/// </summary>
-		Minimum = Cpp17,
+		Minimum = Cpp20,
 	}
 
 	/// <summary>

@@ -691,11 +691,11 @@ namespace UnrealBuildTool
 				// Do not use version.ToString(). See: https://youtrack.jetbrains.com/issue/RIDER-68030
 				switch (version)
 				{
-					case CppStandardVersion.Cpp17:
-						Writer.WriteValue(Name, "Cpp17");
-						break;
 					case CppStandardVersion.Cpp20:
 						Writer.WriteValue(Name, "Cpp20");
+						break;
+					case CppStandardVersion.Cpp23:
+						Writer.WriteValue(Name, "Cpp23");
 						break;
 					case CppStandardVersion.Latest:
 						Writer.WriteValue(Name, "Latest");

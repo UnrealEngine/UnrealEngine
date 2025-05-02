@@ -694,20 +694,17 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static readonly VersionNumber CLVerWithCPP20Support = new(14, 23);
-
 		const string CPP_20 = "c++20";
-		const string CPP_17 = "c++17";
-		const string CPP_14 = "c++14";
+		const string CPP_23 = "c++23";
 
 		public static string GetLangStandForCfgFile(CppStandardVersion cppStandard, VersionNumber compilerVersion)
 		{
 			return cppStandard switch
 			{
-				CppStandardVersion.Cpp17 => CPP_17,
 				CppStandardVersion.Cpp20 => CPP_20,
-				CppStandardVersion.Latest => VersionNumber.Compare(compilerVersion, CLVerWithCPP20Support) >= 0 ? CPP_20 : CPP_17,
-				_ => CPP_14,
+				CppStandardVersion.Cpp23 => CPP_23,
+				CppStandardVersion.Latest => CPP_23,
+				_ => CPP_20,
 			};
 		}
 

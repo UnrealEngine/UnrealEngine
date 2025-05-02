@@ -140,7 +140,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// New defaults for 5.3:
-		/// * TargetRules.CppStandard = CppStandard.Default has changed from Cpp17 to Cpp20
+		/// * TargetRules.CppStandard = CppStandardVersion.Default has changed from Cpp17 to Cpp20
 		/// * TargetRules.WindowsPlatform.bStrictConformanceMode = true
 		/// </summary>
 		V4,
@@ -2551,7 +2551,9 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public CppStandardVersion CppStandard
 		{
+#pragma warning disable CS0618 // Type or member is obsolete
 			get => CppStandardPrivate ?? (DefaultBuildSettings < BuildSettingsVersion.V4 ? CppStandardVersion.Cpp17 : CppStandardVersion.Default);
+#pragma warning restore CS0618 // Type or member is obsolete
 			set => CppStandardPrivate = value;
 		}
 		private CppStandardVersion? CppStandardPrivate;
@@ -3562,7 +3564,7 @@ namespace UnrealBuildTool
 			if (CppStandardEngine < CppStandardVersion.EngineDefault)
 			{
 				diagnostics.Add("[Upgrade]");
-				diagnostics.Add($"[Upgrade] The latest version of UE no longer supports CppStandardVersion.{CppStandardEngine} which may require code changes.");
+				diagnostics.Add($"[Upgrade] The latest version of UE no longer supports CppStandardVersion.{CppStandardEngine} for engine code which may require code changes.");
 				diagnostics.Add($"[Upgrade] Suppress this message by removing 'CppStandardEngine = CppStandardVersion.{CppStandardEngine};' in {File!.GetFileName()}.");
 				diagnostics.Add("[Upgrade]");
 			}
@@ -3581,7 +3583,7 @@ namespace UnrealBuildTool
 				}
 
 				diagnostics.Add("[Upgrade]");
-				diagnostics.Add($"[Upgrade] The latest version of UE no longer supports CppStandardVersion.{CppStandard} which may require code changes.");
+				diagnostics.Add($"[Upgrade] The latest version of UE no longer {(CppStandard < CppStandardVersion.Minimum ? "supports" : "recommends")} CppStandardVersion.{CppStandard} which may require code changes.");
 				diagnostics.Add($"[Upgrade] Suppress this message by setting 'CppStandard = CppStandardVersion.{defaultCppStandard};' in {File!.GetFileName()}.");
 				diagnostics.Add("[Upgrade]");
 			}

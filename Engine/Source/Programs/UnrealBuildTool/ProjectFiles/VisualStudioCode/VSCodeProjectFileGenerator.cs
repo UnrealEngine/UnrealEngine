@@ -706,17 +706,17 @@ namespace UnrealBuildTool
 				OutFile.EndArray();
 			}
 
+			OutFile.AddField("cStandard", "c17");
+
 			switch (CppStandard)
 			{
-				case CppStandardVersion.Cpp17:
-					OutFile.AddField("cStandard", "c17");
-					OutFile.AddField("cppStandard", "c++17");
-					break;
 				case CppStandardVersion.Cpp20:
-				case CppStandardVersion.Latest:
-					OutFile.AddField("cStandard", "c17");
 					OutFile.AddField("cppStandard", "c++20");
 					break;
+				case CppStandardVersion.Cpp23:
+					OutFile.AddField("cppStandard", "c++23");
+					break;
+				case CppStandardVersion.Latest:
 				default:
 					throw new BuildException($"Unsupported C++ standard type set: {CppStandard}");
 			}

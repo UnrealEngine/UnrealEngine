@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -7,8 +10,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -288,6 +289,13 @@ namespace UnrealBuildTool
 							Name, CircularlyReferencedModuleName);
 					}
 				}
+			}
+
+			CppStandardVersion CppStandard = Rules.CppStandard ?? (Rules.bTreatAsEngineModule ? Rules.Target.CppStandardEngine : Rules.Target.CppStandard);
+			if (CppStandard < CppStandardVersion.Minimum)
+			{
+				logger.LogError("{Module} CppStandard CppStandardVersion.{CppStandard} is no longer supported.", Name, CppStandard);
+				anyErrors = true;
 			}
 
 			// Make sure that engine modules use shared PCHs or have an explicit private PCH
@@ -1734,8 +1742,8 @@ namespace UnrealBuildTool
 			// Always add the cpp standard into the filename to prevent variants when the engine standard is mismatched with a project
 			switch (CompileEnvironment.CppStandard)
 			{
-				case CppStandardVersion.Cpp17: Variant += ".Cpp17"; break;
 				case CppStandardVersion.Cpp20: Variant += ".Cpp20"; break;
+				case CppStandardVersion.Cpp23: Variant += ".Cpp23"; break;
 				case CppStandardVersion.Latest: Variant += ".CppLatest"; break;
 			}
 
@@ -2389,13 +2397,8 @@ namespace UnrealBuildTool
 			{
 				Result.CppStandard = Result.CppStandardEngine;
 			}
-			// CppModules require at least Cpp20.
-			if (Target.bEnableCppModules && Result.CppStandard < CppStandardVersion.Cpp20)
-			{
-				Result.CppStandard = CppStandardVersion.Cpp20;
-			}
 
-			if (Result.CppStandard < Result.CppStandardEngine)
+			if (Result.CppStandard != Result.CppStandardEngine)
 			{
 				// SharedPCH is disallowed for modules that compile against an older CppStandard than the engine
 				if (Rules.PCHUsage == ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs)

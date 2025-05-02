@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+using System;
 using System.IO;
+using System.Linq;
 
 namespace UnrealBuildTool.Rules
 {
@@ -86,7 +88,8 @@ namespace UnrealBuildTool.Rules
 
 			if (int.Parse(GetMaxVersion()) < 2022)
 			{
-				CppStandard = CppStandardVersion.Cpp17;
+				// Being cheeky here as suppressing the warning doesn't work in ModuleRules for some reason
+				CppStandard = Enum.GetValues<CppStandardVersion>().Where(x => x.ToString().Contains("Cpp17")).First();
 			}
 		}
 

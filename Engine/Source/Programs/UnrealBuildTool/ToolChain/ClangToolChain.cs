@@ -381,14 +381,14 @@ namespace UnrealBuildTool
 			// https://clang.llvm.org/cxx_status.html
 			switch (CompileEnvironment.CppStandard)
 			{
-				case CppStandardVersion.Cpp17:
-					Arguments.Add("-std=c++17");
-					break;
 				case CppStandardVersion.Cpp20:
 					Arguments.Add("-std=c++20");
 					break;
+				case CppStandardVersion.Cpp23:
+					Arguments.Add("-std=c++23");
+					break;
 				case CppStandardVersion.Latest:
-					Arguments.Add(CompilerVersionLessThan(13, 0, 0) ? "-std=c++20" : "-std=c++2b");
+					Arguments.Add("-std=c++2c");
 					break;
 				default:
 					throw new BuildException($"Unsupported C++ standard type set: {CompileEnvironment.CppStandard}");
@@ -396,11 +396,6 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.bEnableCoroutines)
 			{
-				if (CompileEnvironment.CppStandard < CppStandardVersion.Cpp20)
-				{
-					Arguments.Add("-fcoroutines-ts");
-				}
-
 				if (!CompileEnvironment.bEnableExceptions)
 				{
 					Arguments.Add("-Wno-coroutine-missing-unhandled-exception");

@@ -502,7 +502,9 @@ namespace UnrealBuildTool.Tests
 					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
 
 					CppCompileEnvironment cppStandardCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+#pragma warning disable CS0618 // Type or member is obsolete
 					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Cpp17;
+#pragma warning restore CS0618 // Type or member is obsolete
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(cppStandardCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 					Assert.IsFalse(args.Any());
