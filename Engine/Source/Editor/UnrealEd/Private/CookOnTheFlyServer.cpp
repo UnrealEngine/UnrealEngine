@@ -4822,7 +4822,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			}
 			else
 			{
-				UE_LOG(LogCook, Display, TEXT("%s"), *Message);
+				UE_LOG(LogCook, Verbose, TEXT("%s"), *Message);
 			}
 		}
 
