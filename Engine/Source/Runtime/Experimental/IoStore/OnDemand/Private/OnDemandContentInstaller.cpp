@@ -347,6 +347,11 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 		});
 }
 
+void FOnDemandContentInstaller::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
+{
+	FOnDemandContentInstallerStats::ReportAnalytics(OutAnalyticsArray);
+}
+
 void FOnDemandContentInstaller::TryExecuteNextRequest()
 {
 	if (bShuttingDown.load(std::memory_order_relaxed))

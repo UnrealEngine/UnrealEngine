@@ -100,6 +100,7 @@ public:
 		double CacheHitRatio,
 		uint64 DurationCycles,
 		EIoErrorCode ErrorCode) IAS_STATISTICS_IMPL()
+	static void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) IAS_STATISTICS_IMPL()
 };
 
 #undef IAS_STATISTICS_IMPL

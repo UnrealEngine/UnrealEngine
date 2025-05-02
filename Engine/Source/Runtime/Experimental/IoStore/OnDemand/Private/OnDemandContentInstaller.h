@@ -15,6 +15,7 @@
 #include <atomic>
 
 class FIoBuffer;
+struct FAnalyticsEventAttribute;
 
 namespace UE::IoStore
 {
@@ -172,6 +173,8 @@ public:
 	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
 	void							CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
 	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
+	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
+
 private:
 	void							TryExecuteNextRequest();
 	void							ExecuteRequest(FRequest& Request);

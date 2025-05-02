@@ -1756,6 +1756,11 @@ void FOnDemandIoStore::SetStreamingOptions(EOnDemandStreamingOptions Options)
 
 void FOnDemandIoStore::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
+	if (Installer.IsValid())
+	{
+		Installer->ReportAnalytics(OutAnalyticsArray);
+	}
+
 	if (StreamingBackend.IsValid())
 	{
 		return StreamingBackend->ReportAnalytics(OutAnalyticsArray);

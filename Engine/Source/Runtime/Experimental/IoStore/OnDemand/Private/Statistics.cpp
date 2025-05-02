@@ -43,6 +43,12 @@ static FAutoConsoleVariableRef CVar_ReportCacheAnalytics(
 	GIasReportCacheAnalyticsEnabled,
 	TEXT("Enables reporting statics on our file cache usage to the analytics system"));
 
+bool GIadReportAnalyticsEnabled = true;
+static FAutoConsoleVariableRef CVar_ReportIadAnalyticsEnabled(
+	TEXT("iad.ReportAnalytics"),
+	GIadReportAnalyticsEnabled,
+	TEXT("Enables reporting analytics for individual asset downloads."));
+
 #if UE_ENABLE_ONSCREEN_STATISTICS
 
 bool GIasDisplayOnScreenStatistics = false;
@@ -1090,6 +1096,22 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 	GTotalInstallDurationMs.Add(uint64(FPlatformTime::ToMilliseconds64(DurationCycles)));
 	GInstallCacheHitRatio.Increment(CacheHitRatio);
 	//GAvgInstallCacheHitRatio.Set(GInstallCacheHitRatio.GetMean());
+}
+
+void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray)
+{
+	if (GIadReportAnalyticsEnabled == false)
+	{
+		return;
+	}
+
+	AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+		, TEXT("IadTotalInstallCount"), GTotalInstallCount.Get()
+		, TEXT("IadTotalInstallErrorCount"), GTotalInstallErrorCount.Get()
+		, TEXT("IadTotalWriteErrorInstallErrorCount"), GTotalWriteErrorInstallErrorCount.Get()
+		, TEXT("IadTotalInstallDurationMs"), GTotalInstallDurationMs.Get()
+		, TEXT("IadAvgCacheHitRatio"), GInstallCacheHitRatio.GetMean()
+	);
 }
 
 } // namespace UE::IoStore
