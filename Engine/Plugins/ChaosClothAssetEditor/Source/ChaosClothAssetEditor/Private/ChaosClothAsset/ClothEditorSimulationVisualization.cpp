@@ -401,6 +401,13 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
 		{
+			Visualization.DrawTeleportReset(PDI);
+		}),
+		LOCTEXT("ChaosVisName_DrawTeleportReset", "Teleport/Reset"), 
+		LOCTEXT("ChaosVisName_DrawTeleportReset_Tooltip", "Draw teleport/reset status.")),
+	FVisualizationOption(
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
+		{
 			Visualization.DrawMultiResConstraint(PDI);
 		}),
 		LOCTEXT("ChaosVisName_DrawMultiResConstraint", "Draw Multi Res Constraint"), 

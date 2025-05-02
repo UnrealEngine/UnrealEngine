@@ -114,6 +114,10 @@ namespace Chaos
 		CHAOSCLOTH_API int32 GetReferenceBoneIndex() const;
 		// Return the local reference space transform for this cloth.
 		const FRigidTransform3& GetReferenceSpaceTransform() const { return ReferenceSpaceTransform;  }
+#if CHAOS_DEBUG_DRAW
+		FRealSingle GetTimeSinceLastTeleport() const { return TimeSinceLastTeleport; }
+		FRealSingle GetTimeSinceLastReset() const { return TimeSinceLastReset; }
+#endif
 		// ---- End of the debugging/visualization functions
 
 		// ---- Solver interface ----
@@ -148,6 +152,11 @@ namespace Chaos
 		int32 LODIndexOverride = 0;
 		bool bNeedsReset = false;
 		bool bNeedsTeleport = false;
+
+#if CHAOS_DEBUG_DRAW
+		FRealSingle TimeSinceLastTeleport = 0.f;
+		FRealSingle TimeSinceLastReset = 0.f;
+#endif
 
 		// Reference space transform
 		FRigidTransform3 ReferenceSpaceTransform;  // TODO: Add override in the style of LODIndexOverride

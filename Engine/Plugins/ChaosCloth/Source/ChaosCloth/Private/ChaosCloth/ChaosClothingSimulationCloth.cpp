@@ -1099,6 +1099,24 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 	}
 
 	// Reset trigger flags
+#if CHAOS_DEBUG_DRAW
+	if (bNeedsReset)
+	{
+		TimeSinceLastReset = 0.f;
+		TimeSinceLastTeleport = 0.f;
+	}
+	else if (bNeedsTeleport)
+	{
+		TimeSinceLastReset += Solver->GetDeltaTime();
+		TimeSinceLastTeleport = 0.f;
+	}
+	else
+	{
+		TimeSinceLastReset += Solver->GetDeltaTime();
+		TimeSinceLastTeleport += Solver->GetDeltaTime();
+	}
+
+#endif
 	bNeedsTeleport = false;
 	bNeedsReset = false;
 }
