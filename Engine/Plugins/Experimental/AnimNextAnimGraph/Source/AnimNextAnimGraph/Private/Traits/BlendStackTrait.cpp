@@ -239,6 +239,10 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (InstanceData->ChildGraphs.IsValidIndex(ChildIndex))
 		{
+			// We should never terminate the blend of the currently active graph index as it would mean we no
+			// longer have an active pose to produce
+			check(InstanceData->CurrentlyActiveGraphIndex != ChildIndex);
+
 			FGraphState& Graph = InstanceData->ChildGraphs[ChildIndex];
 
 			// Deallocate our graph

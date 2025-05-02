@@ -120,14 +120,7 @@ namespace UE::AnimNext
 
 			ChildBlendData.Blend.Update(DeltaTime);
 
-			float NewBlendWeight = ChildBlendData.Blend.GetBlendedValue();
-
-			if (!FAnimWeight::IsRelevant(NewBlendWeight))
-			{
-				// Our new weight is no longer relevant, snap it to zero and normalization below will fix-up the other weights
-				// We'll then terminate the blend below
-				NewBlendWeight = 0.0f;
-			}
+			const float NewBlendWeight = ChildBlendData.Blend.GetBlendedValue();
 
 			ChildBlendData.Weight = NewBlendWeight;
 			SumWeight += NewBlendWeight;
