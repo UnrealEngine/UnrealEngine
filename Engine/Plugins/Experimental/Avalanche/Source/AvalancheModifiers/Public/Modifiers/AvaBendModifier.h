@@ -97,7 +97,4 @@ protected:
 
 	UPROPERTY(EditInstanceOnly, Setter="SetBidirectional", Getter="GetBidirectional", Category="Bend", meta=(AllowPrivateAccess="true"))
 	bool bBidirectional = false;
-
-	UPROPERTY()
-	float ModifiedMeshMaxExtent = 50;
 };
