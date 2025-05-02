@@ -130,6 +130,7 @@ private:
  */
 namespace HttpRequestOptions
 {
+	static const FName HttpVersion("HttpVersion");
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
 	static const FName UnixSocketPath("UnixSocketPath");
 #endif //UE_HTTP_SUPPORT_UNIX_SOCKET

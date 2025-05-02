@@ -869,6 +869,23 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 		}
 #endif //UE_HTTP_SUPPORT_UNIX_SOCKET
 
+		const FString HttpVersion = GetOption(HttpRequestOptions::HttpVersion);
+		if (!HttpVersion.IsEmpty())
+		{
+			if (HttpVersion == TEXT("2"))
+			{
+				curl_easy_setopt(EasyHandle, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
+			}
+			else if (HttpVersion == TEXT("1.1"))
+			{
+				curl_easy_setopt(EasyHandle, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+			}
+			else
+			{
+				UE_LOG(LogHttp, Warning, TEXT("Unsupported http version %s"), *HttpVersion);
+			}
+		}
+
 		if (!FCurlHttpManager::CurlRequestOptions.LocalHostAddr.IsEmpty())
 		{
 			// Set the local address to use for making these requests
