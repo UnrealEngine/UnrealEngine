@@ -1244,7 +1244,6 @@ namespace UnrealBuildTool
 						Target.DisablePlugins.AddRange(new string[]
 						{
 							"Reflex", // nvapi
-							"ACLPlugin", // __vectorcall calling convention is not currently supported
 						});
 						Target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 					}

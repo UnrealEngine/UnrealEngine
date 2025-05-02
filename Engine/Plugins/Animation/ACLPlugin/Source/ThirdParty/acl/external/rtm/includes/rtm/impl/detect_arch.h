@@ -27,7 +27,12 @@
 //////////////////////////////////////////////////////////////////////////
 // Macro to identify our platform architecture
 //////////////////////////////////////////////////////////////////////////
-#if defined(_M_X64) || defined(__x86_64__)
+// EpicGames - BEGIN
+// add support for Arm64ec detection. must be done before RTM_ARCH_X64 because arm64ec also defines _M_X64
+#if defined(_M_ARM64EC)
+	#define RTM_ARCH_ARM64
+#elif defined(_M_X64) || defined(__x86_64__)
+// EpicGames - END
 	#define RTM_ARCH_X64
 #elif defined(_M_IX86) || defined(__i386__)
 	#define RTM_ARCH_X86
