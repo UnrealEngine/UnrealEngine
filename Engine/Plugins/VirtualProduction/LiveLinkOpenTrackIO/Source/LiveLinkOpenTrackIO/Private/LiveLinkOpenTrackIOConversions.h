@@ -122,25 +122,25 @@ namespace LiveLinkOpenTrackIOConversions
 	}
 
 	/** From OpenTrackIO to Unreal Translation: Swap X <-> Y and convert meters to cm */
-	FVector ToUnrealTranslation(const FLiveLinkOpenTrackIO_XYZ& InXYZ)
+	inline FVector ToUnrealTranslation(const FLiveLinkOpenTrackIO_XYZ& InXYZ)
 	{
 		return FVector(InXYZ.Y, InXYZ.X, InXYZ.Z) * MetersToCentimeters;
 	}
 
 	/** From OpenTrackIO to Unreal Scale: Swap X <-> Y (unitless) */
-	FVector ToUnrealScale(const FLiveLinkOpenTrackIO_XYZ& InXYZ)
+	inline FVector ToUnrealScale(const FLiveLinkOpenTrackIO_XYZ& InXYZ)
 	{
 		return FVector(InXYZ.Y, InXYZ.X, InXYZ.Z);
 	}
 
 	/** From OpenTrackIO to Unreal Translation: Invert sign of Yaw */
-	FRotator ToUnrealRotation(const FLiveLinkOpenTrackIO_Rotator& InRotator)
+	inline FRotator ToUnrealRotation(const FLiveLinkOpenTrackIO_Rotator& InRotator)
 	{
 		return FRotator(InRotator.Tilt, -InRotator.Pan, InRotator.Roll);
 	}
 
 	/** From OpenTrackIO to Unreal FTransform */
-	FTransform ToUnrealTransform(const FLiveLinkOpenTrackIOTransform& InTransform)
+	inline FTransform ToUnrealTransform(const FLiveLinkOpenTrackIOTransform& InTransform)
 	{
 		return FTransform(
 			ToUnrealRotation(InTransform.Rotation),

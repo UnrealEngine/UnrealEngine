@@ -56,4 +56,11 @@ public:
 		EditConditionHides
 		))
 	FString AssignedUnicastEndpoint = TEXT("");
+
+
+	/**
+	 * Emit subjects for each transform included in the OpenTrackIO channel.
+	 */
+	UPROPERTY(EditAnywhere, Category=Subjects)
+	bool bEnableSubjectsPerTransform = false;
 };

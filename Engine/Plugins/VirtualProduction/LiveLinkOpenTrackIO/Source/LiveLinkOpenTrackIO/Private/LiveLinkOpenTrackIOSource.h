@@ -111,9 +111,15 @@ private:
 	bool ConsumeInboundData();
 
 	/** Copy the open track data into Live Link equivalent data. This will establish any static data if the InData specifies it. */
-	void PushDataToLiveLink_AnyThread(const FLiveLinkOpenTrackIODatagramHeader& Header, const FLiveLinkOpenTrackIOData& InData);
-	
+	void PushDataToLiveLink_AnyThread(const FLiveLinkOpenTrackIODatagramHeader& Header, FLiveLinkOpenTrackIOData InData);
+
 private:
+	/** Remove all transform subjects from the LL source. */
+	void RemoveAllTransformSubjects(FLiveLinkOpenTrackIOCache* Cache);
+
+	/** Push transform data to Live Link if the user has asked for it in the SavedSourceSettings. New subjects will get created automatically. */
+	void ConditionallyPushLiveLinkTransformData(FLiveLinkOpenTrackIOCache* Cache, const FLiveLinkOpenTrackIOData& InData);
+	
 	struct FInboundMessage
 	{
 		/** Holds the segment data. */

@@ -4,6 +4,8 @@
 
 #include "LiveLinkLensTypes.h"
 
+#include "LiveLinkOpenTrackIOTypes.h"
+
 #include "LiveLinkOpenTrackIOLiveLinkTypes.generated.h"
 
 /**
@@ -22,6 +24,10 @@ USTRUCT(BlueprintType)
 struct FLiveLinkOpenTrackIOFrameData : public FLiveLinkLensFrameData
 {
 	GENERATED_BODY()
+
+	/* Access to the received OpenTrackIO data */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
+	FLiveLinkOpenTrackIOData OpenTrackData;
 };
 
 /**

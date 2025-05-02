@@ -4,8 +4,13 @@
 
 #include "Engine/Engine.h"
 
+#include "LiveLinkOpenTrackIOConversions.h"
+
 #include "LiveLinkTypes.h"
 #include "ILiveLinkClient.h"
+
+#include "LiveLinkOpenTrackIOTypes.h"
+#include "LiveLinkOpenTrackIOLiveLinkTypes.h"
 
 #include "LiveLinkOpenTrackIO.h"
 #include "LiveLinkOpenTrackIOSourceSettings.h"
@@ -21,6 +26,8 @@
 
 #include "Common/UdpSocketBuilder.h"
 
+#include "Roles/LiveLinkTransformRole.h"
+#include "Roles/LiveLinkTransformTypes.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 #include "Interfaces/IPv4/IPv4Address.h"
@@ -336,7 +343,8 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 					TOptional<FLiveLinkOpenTrackIOData> Data = UE::OpenTrackIO::Private::ParsePayload(PayloadContainer);
 					if (Data)
 					{
-						PushDataToLiveLink_AnyThread(Header, *Data);
+						// This is a sink and we give up FLiveLinkOpenTrackData to optimize moving the OpenTrack data around.
+						PushDataToLiveLink_AnyThread(Header, MoveTemp(*Data));
 					}
 				}
 				// Remove the working payload from our table. This must happen 
@@ -351,7 +359,49 @@ bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
 	return bProcessedData;
 }
 
-void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpenTrackIODatagramHeader& Header, const FLiveLinkOpenTrackIOData& InData)
+void FLiveLinkOpenTrackIOSource::RemoveAllTransformSubjects(FLiveLinkOpenTrackIOCache* Cache)
+{
+	// Remove any transform subjects based on this name change. 
+	for (FName TransformSubjectName : Cache->TransformSubjectNames)
+	{
+		Client->RemoveSubject_AnyThread({ SourceGuid, TransformSubjectName });
+	}
+	Cache->TransformSubjectNames.Reset();
+}
+
+void FLiveLinkOpenTrackIOSource::ConditionallyPushLiveLinkTransformData(FLiveLinkOpenTrackIOCache* Cache, const FLiveLinkOpenTrackIOData& InData)
+{
+	const bool bEnableTransformSubjects = IsValid(SavedSourceSettings) ? SavedSourceSettings->bEnableSubjectsPerTransform : false; 
+	if (!bEnableTransformSubjects)
+	{
+		RemoveAllTransformSubjects(Cache);
+		return;
+	}
+
+	for (const FLiveLinkOpenTrackIOTransform& Transform : InData.Transforms)
+	{
+		FName TransformName = Cache->GetTransformName(Transform);
+		if (!Cache->TransformSubjectNames.Contains(TransformName))
+		{
+			FLiveLinkStaticDataStruct StaticData(FLiveLinkTransformStaticData::StaticStruct());
+			FLiveLinkTransformStaticData& NewStaticData = *StaticData.Cast<FLiveLinkTransformStaticData>();
+			NewStaticData.bIsLocationSupported = true;
+			NewStaticData.bIsRotationSupported = true;
+			NewStaticData.bIsScaleSupported = true;
+			
+			Client->PushSubjectStaticData_AnyThread({ SourceGuid, TransformName }, ULiveLinkTransformRole::StaticClass(), MoveTemp(StaticData));
+		}
+
+		Cache->TransformSubjectNames.Add(TransformName);
+		FLiveLinkFrameDataStruct FrameData(FLiveLinkTransformFrameData::StaticStruct());
+		FLiveLinkTransformFrameData& NewFrameData = *FrameData.Cast<FLiveLinkTransformFrameData>();
+
+		NewFrameData.Transform = LiveLinkOpenTrackIOConversions::ToUnrealTransform(Transform);
+		Client->PushSubjectFrameData_AnyThread({SourceGuid,TransformName}, MoveTemp(FrameData));
+	}
+}
+
+void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpenTrackIODatagramHeader& Header, FLiveLinkOpenTrackIOData InData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::PushDataToLiveLink_AnyThread);
 
@@ -402,16 +452,19 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 			// Remove the previous Live Link subject, since the name is different.
 			if (!Cache->SubjectName.IsNone())
 			{
-				Client->RemoveSubject_AnyThread({ SourceGuid, Cache->SubjectName });				
+				Client->RemoveSubject_AnyThread({ SourceGuid, Cache->SubjectName });
 			}
+			RemoveAllTransformSubjects(Cache);
 
 			Cache->SubjectName = SubjectName;
 		}
 	}
 
+	const bool bShouldApplyTransform = IsValid(SavedSourceSettings) && !SavedSourceSettings->bEnableSubjectsPerTransform;
+	
 	// Update the static data if it has changed or if the subject name was updated.
 	{
-		FLiveLinkStaticDataStruct StaticData = Cache->MakeStaticData(InData);
+		FLiveLinkStaticDataStruct StaticData = Cache->MakeStaticData(InData, bShouldApplyTransform);
 		const bool bStaticDataChanged = Cache->StaticData != StaticData;
 
 		if (bSubjectNameChanged || bStaticDataChanged)
@@ -420,10 +473,18 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 			Client->PushSubjectStaticData_AnyThread({ SourceGuid, Cache->SubjectName }, ULiveLinkOpenTrackIORole::StaticClass(), MoveTemp(StaticData));
 		}
 	}
+	
+	ConditionallyPushLiveLinkTransformData(Cache, InData);
 
 	// Push the per-frame data
-	Client->PushSubjectFrameData_AnyThread({ SourceGuid, Cache->SubjectName }, Cache->MakeFrameData(InData));
+	FLiveLinkFrameDataStruct FrameData = Cache->MakeFrameData(InData, bShouldApplyTransform);
+	FLiveLinkOpenTrackIOFrameData& OpenTrackIOData = *FrameData.Cast<FLiveLinkOpenTrackIOFrameData>();
 
+	// Note we are moving the InData into the LL data.
+	OpenTrackIOData.OpenTrackData = MoveTemp(InData);
+	
+	Client->PushSubjectFrameData_AnyThread(	{ SourceGuid, Cache->SubjectName },	MoveTemp(FrameData) );
+	
 	Cache->UpdateLastKnownSequenceNumber(Header.SequenceNumber);
 }
 

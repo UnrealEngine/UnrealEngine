@@ -2,6 +2,7 @@
 // 
 #include "LiveLinkOpenTrackIOTranscoder.h"
 
+#include "Containers/UnrealString.h"
 #include "LiveLinkOpenTrackIOLiveLinkTypes.h"
 #include "LiveLinkOpenTrackIOConnectionSettings.h"
 #include "LiveLinkOpenTrackIOConversions.h"
@@ -63,7 +64,18 @@ FName FLiveLinkOpenTrackIOCache::GetSubjectNameFromData(const FString& InSubject
 	return FName(FString::Printf(TEXT("OTrIO_%s_%03lld"), *LastOfSourceId, InData.SourceNumber));
 }
 
-FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveLinkOpenTrackIOData& Data)
+FName FLiveLinkOpenTrackIOCache::GetTransformName(const FLiveLinkOpenTrackIOTransform& InTransform)
+{
+	if (!SubjectName.IsNone())
+	{
+		return FName(FString::Printf(TEXT("%s_%s"), *SubjectName.ToString(), *InTransform.Id));
+	}
+
+	return FName(InTransform.Id);
+}
+
+
+FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveLinkOpenTrackIOData& Data, bool bApplyXform)
 {
 	/** Lens class inherits from the camera data so we use that as our base for the static struct. */
 
@@ -85,7 +97,7 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 		NewStaticData.bIsFocusDistanceSupported = true;
 	}
 
-	if (Data.Transforms.Num() > 0 || Data.Lens.EntrancePupilOffset.IsSet())
+	if ((bApplyXform && Data.Transforms.Num() > 0) || Data.Lens.EntrancePupilOffset.IsSet())
 	{
 		NewStaticData.bIsLocationSupported = true;
 		NewStaticData.bIsRotationSupported = true;
@@ -135,15 +147,18 @@ FLiveLinkStaticDataStruct FLiveLinkOpenTrackIOCache::MakeStaticData(const FLiveL
 }
 
 
-FLiveLinkFrameDataStruct FLiveLinkOpenTrackIOCache::MakeFrameData(const FLiveLinkOpenTrackIOData& Data)
+FLiveLinkFrameDataStruct FLiveLinkOpenTrackIOCache::MakeFrameData(const FLiveLinkOpenTrackIOData& Data, bool bApplyXform)
 {
 	using namespace LiveLinkOpenTrackIOConversions;
-	
-	/** Compute the final transform by concatentating the transforms in the frame data. */
+
 	FTransform FinalTransform; 
-	for (const FLiveLinkOpenTrackIOTransform& Transform : Data.Transforms)
+	if (bApplyXform)
 	{
-		FinalTransform *= ToUnrealTransform(Transform);
+		/** Compute the final transform by concatentating the transforms in the frame data. */
+		for (const FLiveLinkOpenTrackIOTransform& Transform : Data.Transforms)
+		{
+			FinalTransform *= ToUnrealTransform(Transform);
+		}
 	}
 
 	// Apply entrance pupil offset as a final transform in the forward direction.
@@ -191,6 +206,6 @@ FLiveLinkFrameDataStruct FLiveLinkOpenTrackIOCache::MakeFrameData(const FLiveLin
 	{
 		CameraAndLensData.MetaData.StringMetaData.Add(FName(Field.Key), Field.Value);
 	}
-	
+
 	return FrameDataStruct;
 }
