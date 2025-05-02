@@ -83,11 +83,6 @@ public:
 		DisplayName = "When to infill RGB in transparent white PNG",
 		ToolTip = "Default behavior is to infill only for binary transparency; this setting may change that to always or never.  Will check TextureImporter/FillPNGZeroAlpha if this is not changed from Default.  This setting is applied to newly imported textures, it does not affect existing textures in the project. This setting is project-global, prefer the per-user variant in Editor Preferences."))
 	ETextureImportPNGInfill PNGInfill = ETextureImportPNGInfill::Default;
-	
-	UPROPERTY(config, EditAnywhere, Category=ImportSettings, meta = (
-		DisplayName = "Detect nonpow2 textures and set defaults",
-		ToolTip = "Sets them to NoMipMaps and uncompressed UI compression. If this is off, artists must imported UI textures up correctly by hand."))
-	bool bDoAutomaticTextureSettingsForNonPow2Textures = true;
 
 	//~ Begin UObject Interface
 
