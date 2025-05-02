@@ -492,12 +492,17 @@ FBox FSmartObjectAssetEditorViewportClient::GetPreviewBounds() const
 			const USmartObjectDefinition* Definition = Cast<USmartObjectDefinition>(EditedObject);
 			if (IsValid(Definition))
 			{
-				Bounds += Definition->GetBounds();
+				const FBox DefinitionBounds = Definition->GetBounds();
+				if (DefinitionBounds.IsValid)
+				{
+					Bounds += DefinitionBounds;
+				}
 			}
 		}
 	}
 
-	const FBoxSphereBounds DefaultBounds(FSphere(FVector::ZeroVector, 100.f));
+	static constexpr double DefaultRadius = 100;
+	static const FBoxSphereBounds DefaultBounds(FSphere(FVector::ZeroVector, DefaultRadius));
 	return Bounds.IsValid() ? FBoxSphereBounds(Bounds).GetBox() : DefaultBounds.GetBox();
 }
 
