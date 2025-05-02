@@ -1101,13 +1101,11 @@ namespace UE::Audio::Insights
 			{
 				if (Entry.IsValid())
 				{
+					ResetVisibility(*Entry);
+
 					if (bFilterHasText)
 					{
 						SetFilteredVisibility(*Entry, FilterString);
-					}
-					else
-					{
-						ResetVisibility(*Entry);
 					}
 				}
 			}
