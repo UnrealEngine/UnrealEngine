@@ -27,7 +27,11 @@ class UWaveformEditorTransformationsSettings : public UDeveloperSettings
 	//~ End UDeveloperSettings interface
 	
 public:
-	/** A Transformation chain that will be added to the inspected Soundwave if there aren't any  */
+	/** 
+	 * A Transformation chain that will be added to the inspected Soundwave if there aren't any  
+	 * Using TSet to limit each transformation type to one instance to reduce complexity and create a more consistent experience
+	 * USoundWave::Transformations is a TArray because changing it to TSet will delete user data
+	 */
 	UPROPERTY(config, EditAnywhere, Category = "Launch Options")
-	TArray<TSubclassOf<UWaveformTransformationBase>> LaunchTransformations;
+	TSet<TSubclassOf<UWaveformTransformationBase>> LaunchTransformations;
 };

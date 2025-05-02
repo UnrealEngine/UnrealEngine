@@ -1068,7 +1068,10 @@ public:
 #pragma endregion
 	} RawData;
 
-	/** Waveform edits to be applied to this SoundWave on cook (editing transformations will trigger a cook) */
+	/** 
+	 * Waveform edits to be applied to this SoundWave on cook (editing transformations will trigger a cook)
+	 * Transformations is a TArray because changing it to TSet will delete user data
+	 */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Waveform Processing")
 	TArray<TObjectPtr<class UWaveformTransformationBase>> Transformations;
 #endif
