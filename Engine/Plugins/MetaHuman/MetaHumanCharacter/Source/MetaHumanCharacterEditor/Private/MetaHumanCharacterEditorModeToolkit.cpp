@@ -577,7 +577,7 @@ void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
 
-	GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Accept);
+	GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Completed);
 	
 	if (ToolkitBuilder.IsValid())
 	{

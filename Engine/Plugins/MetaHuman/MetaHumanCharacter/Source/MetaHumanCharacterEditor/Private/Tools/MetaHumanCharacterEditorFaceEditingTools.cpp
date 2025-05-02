@@ -19,7 +19,6 @@
 #include "InteractiveToolObjects.h"
 #include "CanvasItem.h"
 #include "ModelingToolTargetUtil.h"
-#include "Editor/EditorEngine.h"
 #include "EditorViewportClient.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -31,8 +30,6 @@
 #include "SceneView.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorFaceEditingTools"
-
-extern UNREALED_API UEditorEngine* GEditor;
 
 static TAutoConsoleVariable<bool> CVarMHCharacterShowSculptingVertices
 {
@@ -181,14 +178,7 @@ void UMetaHumanCharacterEditorResetTool::Reset()
 
 FSimpleMulticastDelegate& UFaceStateChangeTransactor::GetStateChangedDelegate(UMetaHumanCharacter* InMetaHumanCharacter)
 {
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	return Subsystem->OnFaceStateChanged(InMetaHumanCharacter);
-}
-
-void UFaceStateChangeTransactor::StoreSetupState(UMetaHumanCharacter* InMetaHumanCharacter)
-{
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	OriginalState = Subsystem->CopyFaceState(InMetaHumanCharacter);
+	return UMetaHumanCharacterEditorSubsystem::Get()->OnFaceStateChanged(InMetaHumanCharacter);
 }
 
 void UFaceStateChangeTransactor::CommitShutdownState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, EToolShutdownType InShutdownType, const FText& InCommandChangeDescription)
@@ -208,18 +198,10 @@ void UFaceStateChangeTransactor::CommitShutdownState(UInteractiveToolManager* In
 	}
 
 	// commit the current face state if needed during shutdown
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	if (InShutdownType == EToolShutdownType::Accept)
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (TSharedPtr<FMetaHumanCharacterIdentity::FState> NewState = Subsystem->CopyFaceState(InMetaHumanCharacter))
 	{
-		TSharedPtr<FMetaHumanCharacterIdentity::FState> NewState = Subsystem->CopyFaceState(InMetaHumanCharacter);
-		if (NewState)
-		{
-			Subsystem->CommitFaceState(InMetaHumanCharacter, NewState.ToSharedRef());
-		}
-	}
-	else if (InShutdownType == EToolShutdownType::Cancel)
-	{
-		Subsystem->CommitFaceState(InMetaHumanCharacter, OriginalState.ToSharedRef());
+		Subsystem->CommitFaceState(InMetaHumanCharacter, NewState.ToSharedRef());
 	}
 }
 	

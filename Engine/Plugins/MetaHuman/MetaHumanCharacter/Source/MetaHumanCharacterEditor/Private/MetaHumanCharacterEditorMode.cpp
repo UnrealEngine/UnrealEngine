@@ -205,7 +205,7 @@ void UMetaHumanCharacterEditorMode::RegisterTool(TSharedPtr<FUICommandInfo> UICo
 				{
 					if (UseToolsContext->GetActiveToolName() == ToolIdentifier)
 					{
-						UseToolsContext->EndTool(EToolShutdownType::Accept);
+						UseToolsContext->EndTool(EToolShutdownType::Completed);
 					}
 					else
 					{

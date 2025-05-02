@@ -8,7 +8,6 @@
 #include "InteractiveToolObjects.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 #include "DynamicMesh/MeshNormals.h"
-#include "Editor/EditorEngine.h"
 #include "EditorViewportClient.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -20,8 +19,6 @@
 #include "ContextObjectStore.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
-
-extern UNREALED_API UEditorEngine* GEditor;
 
 bool UMetaHumanCharacterEditorMeshEditingTool::HitTest(const FRay& InRay, FHitResult& OutHit)
 {
@@ -84,9 +81,6 @@ void UMetaHumanCharacterEditorMeshEditingTool::Setup()
 		}
 	});
 
-	// Backup the current state so it can be reverted if the tool is cancelled
-	MeshStateChangeTransactor->StoreSetupState(MetaHumanCharacter);
-	
 	// Spawn an actor used as a container for the manipulator components
 	ManipulatorsActor = GetTargetWorld()->SpawnActor<AInternalToolFrameworkActor>(FVector::ZeroVector, FRotator::ZeroRotator);
 

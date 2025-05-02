@@ -87,7 +87,6 @@ private:
 
 	/** Keep track of previously set makeup settings */
 	FMetaHumanCharacterMakeupSettings PreviousMakeupSettings;
-	FMetaHumanCharacterMakeupSettings OriginalMakeupSettings;
 
 	/** Keep track of whether the tool applied any changes */
 	bool bActorWasModified = false;

@@ -155,7 +155,6 @@ private:
 
 	/** Keep track of previously set skin settings */
 	FMetaHumanCharacterSkinSettings PreviousSkinSettings;
-	FMetaHumanCharacterSkinSettings OriginalSkinSettings;
 	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
 
 	TSharedPtr<FMetaHumanFilteredFaceTextureIndices> FilteredFaceTextureIndices;

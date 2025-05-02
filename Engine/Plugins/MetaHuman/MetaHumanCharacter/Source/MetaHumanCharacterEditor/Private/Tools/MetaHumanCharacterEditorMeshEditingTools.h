@@ -27,7 +27,6 @@ class IMeshStateChangeTransactorInterface
 public:
 	virtual FSimpleMulticastDelegate& GetStateChangedDelegate(UMetaHumanCharacter* InMetaHumanCharacter) = 0;
 
-	virtual void StoreSetupState(UMetaHumanCharacter* InMetaHumanCharacter) = 0;
 	virtual void CommitShutdownState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, EToolShutdownType InShutdownType, const FText& InCommandChangeDescription) = 0;
 	
 	virtual void StoreBeginDragState(UMetaHumanCharacter* InMetaHumanCharacter) = 0;

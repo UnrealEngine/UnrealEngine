@@ -249,7 +249,7 @@ void FMetaHumanCharacterEditorToolkit::SaveAsset_Execute()
 	if (HasActiveTool())
 	{
 		// Saving the asset while a tool is active will accept the tool
-		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
+		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Completed);
 	}
 
 	// Close the color picker on save
@@ -733,7 +733,7 @@ void FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures(ERequestTex
 	if (HasActiveTool())
 	{
 		// Saving the asset while a tool is active will accept the tool
-		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
+		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Completed);
 	}
 
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();

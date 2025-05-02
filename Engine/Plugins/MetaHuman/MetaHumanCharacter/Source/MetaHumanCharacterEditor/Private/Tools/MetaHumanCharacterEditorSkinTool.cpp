@@ -14,10 +14,7 @@
 #include "Editor/EditorEngine.h"
 #include "Misc/MessageDialog.h"
 
-
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorSkinTool"
-
-extern UNREALED_API UEditorEngine* GEditor;
 
 // Undo command for keeping track of changes in the Character skin settings
 class FMetaHumanCharacterEditorSkinToolCommandChange : public FToolCommandChange
@@ -47,7 +44,7 @@ public:
 	void Apply(UObject* InObject) override
 	{
 		UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacter>(InObject);
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitSkinSettings(MetaHumanCharacter, NewSkinSettings);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitSkinSettings(MetaHumanCharacter, NewSkinSettings);
 
 		UpdateSkinToolProperties(NewSkinSettings);
 	}
@@ -55,7 +52,7 @@ public:
 	void Revert(UObject* InObject) override
 	{
 		UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacter>(InObject);
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitSkinSettings(MetaHumanCharacter, OldSkinSettings);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitSkinSettings(MetaHumanCharacter, OldSkinSettings);
 
 		UpdateSkinToolProperties(OldSkinSettings);
 	}
@@ -135,8 +132,7 @@ private:
 	void ApplySkinSettingsAndHFVariant(UObject* InObject, const FMetaHumanCharacterSkinSettings& InSkinSettings)
 	{
 		UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacter>(InObject);
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-		check(MetaHumanCharacterSubsystem);
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 		MetaHumanCharacterSubsystem->CommitSkinSettings(MetaHumanCharacter, InSkinSettings);
 
@@ -215,7 +211,7 @@ bool UMetaHumanCharacterEditorSkinToolProperties::CanEditChange(const FProperty*
 			UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(SkinTool->GetTarget());
 			check(Character);
 
-			const bool bIsRequestingTextures = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->IsRequestingHighResolutionTextures(Character);
+			const bool bIsRequestingTextures = UMetaHumanCharacterEditorSubsystem::Get()->IsRequestingHighResolutionTextures(Character);
 			bIsEditable = !bIsRequestingTextures;
 		}
 	}
@@ -263,13 +259,11 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(Subsystem);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 	// Initialize the tool properties from the values stored in the Character
 	FaceState = Subsystem->CopyFaceState(Character);
 	PreviousSkinSettings = Character->SkinSettings;
-	OriginalSkinSettings = PreviousSkinSettings;
 	PreviousFaceEvaluationSettings = Character->FaceEvaluationSettings;
 
 	SkinToolProperties->CopyFrom(Character->SkinSettings);
@@ -290,15 +284,13 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 			{
 				const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-				UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-				check(Subsystem);
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 				if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFaceEvaluationSettings, HighFrequencyDelta))
 				{
 					// update the face settings only if they differ
 					FMetaHumanCharacterFaceEvaluationSettings NewFaceEvaluationSettings;
 					SkinToolProperties->CopyTo(NewFaceEvaluationSettings);
-
 
 					if (Character->FaceEvaluationSettings == NewFaceEvaluationSettings)
 					{
@@ -451,29 +443,17 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 	if (bActorWasModified)
 	{
-		if (InShutdownType == EToolShutdownType::Accept)
-		{
-			// Use the OriginalSkinSettings to be the new ones
-			SkinToolProperties->CopyTo(OriginalSkinSettings);
+		FMetaHumanCharacterSkinSettings CurrentSkinSettings;
+		SkinToolProperties->CopyTo(CurrentSkinSettings);
 
-			Subsystem->CommitSkinSettings(Character, OriginalSkinSettings);
-			if (bSkinTextureWasModified)
-			{
-				Subsystem->CommitFaceState(Character, Subsystem->GetFaceState(Character));
-			}
-		}
-		else if (InShutdownType == EToolShutdownType::Cancel)
+		Subsystem->CommitSkinSettings(Character, CurrentSkinSettings);
+		if (bSkinTextureWasModified)
 		{
-			// Revert all changes made to the skin material
-			Subsystem->CommitSkinSettings(Character, OriginalSkinSettings);
-			if (bSkinTextureWasModified)
-			{
-				Subsystem->CommitFaceState(Character, FaceState.ToSharedRef());
-			}
+			Subsystem->CommitFaceState(Character, Subsystem->GetFaceState(Character));
 		}
 
 		// Add the undo command
@@ -488,13 +468,13 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 		if (bSkinTextureWasModified)
 		{
 			TUniquePtr<FMetaHumanCharacterEditorSkinTextureCommandChange> CommandChange =
-				MakeUnique<FMetaHumanCharacterEditorSkinTextureCommandChange>(PreviousSkinSettings, OriginalSkinSettings, FaceState.ToSharedRef(), GetToolManager());
+				MakeUnique<FMetaHumanCharacterEditorSkinTextureCommandChange>(PreviousSkinSettings, CurrentSkinSettings, FaceState.ToSharedRef(), GetToolManager());
 			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), CommandChangeDescription);
 		}
 		else
 		{
 			TUniquePtr<FMetaHumanCharacterEditorSkinToolCommandChange> CommandChange =
-				MakeUnique<FMetaHumanCharacterEditorSkinToolCommandChange>(PreviousSkinSettings, OriginalSkinSettings, GetToolManager());
+				MakeUnique<FMetaHumanCharacterEditorSkinToolCommandChange>(PreviousSkinSettings, CurrentSkinSettings, GetToolManager());
 			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character,
 				MoveTemp(CommandChange), CommandChangeDescription);
 		}
@@ -506,13 +486,10 @@ void UMetaHumanCharacterEditorSkinTool::UpdateSkinState() const
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(Subsystem);
-
 	FMetaHumanCharacterSkinSettings NewSettings;
 	SkinToolProperties->CopyTo(NewSettings);
 
-	Subsystem->ApplySkinSettings(Character, NewSettings);
+	UMetaHumanCharacterEditorSubsystem::Get()->ApplySkinSettings(Character, NewSettings);
 }
 
 const FText UMetaHumanCharacterEditorSkinTool::GetCommandChangeDescription() const
@@ -537,9 +514,6 @@ bool UMetaHumanCharacterEditorSkinTool::UpdateSkinSynthesizedTexture()
 
 	if (bCanUpdate)
 	{
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-		check(MetaHumanCharacterSubsystem);
-
 		const bool bHadHighResolutionTextures = MetaHumanCharacter->HasHighResolutionTextures();
 
 		UpdateSkinState();
@@ -583,11 +557,9 @@ void UMetaHumanCharacterEditorSkinTool::UpdateFaceTextureFromFilterIndex()
 {
 	if (FilteredFaceTextureIndices.IsValid())
 	{
-		int32 FaceTextureIndex = FilteredFaceTextureIndices->ConvertFilterIndexToTextureIndex(SkinToolProperties->SkinFilterIndex);
-		UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-		check(Subsystem);
+		const int32 FaceTextureIndex = FilteredFaceTextureIndices->ConvertFilterIndexToTextureIndex(SkinToolProperties->SkinFilterIndex);
 
-		if (FaceTextureIndex >= 0 && FaceTextureIndex < Subsystem->GetMaxHighFrequencyIndex())
+		if (FaceTextureIndex >= 0 && FaceTextureIndex < UMetaHumanCharacterEditorSubsystem::Get()->GetMaxHighFrequencyIndex())
 		{
 			SkinToolProperties->Skin.FaceTextureIndex = FaceTextureIndex;
 		}
@@ -598,7 +570,7 @@ void UMetaHumanCharacterEditorSkinTool::SetEnableSkinFilter(bool bInEnableSkinFi
 {
 	if (bInEnableSkinFilter)
 	{
-		UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 		
 		FilteredFaceTextureIndices = MakeShared<FMetaHumanFilteredFaceTextureIndices>(Subsystem->GetFaceTextureAttributeMap(), SkinToolProperties->SkinFilterValues);
 		SkinToolProperties->SkinFilterIndex = FilteredFaceTextureIndices->ConvertTextureIndexToFilterIndex(SkinToolProperties->Skin.FaceTextureIndex);

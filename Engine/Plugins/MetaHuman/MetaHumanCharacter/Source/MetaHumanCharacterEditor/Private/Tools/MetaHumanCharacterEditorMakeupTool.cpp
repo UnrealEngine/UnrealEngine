@@ -8,9 +8,6 @@
 #include "ToolTargetManager.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolChange.h"
-#include "Editor/EditorEngine.h"
-
-extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -42,7 +39,7 @@ public:
 	{
 		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
 
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitMakeupSettings(Character, NewMakeupSettings);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitMakeupSettings(Character, NewMakeupSettings);
 
 		UpdateMakeupToolProperties(NewMakeupSettings);
 	}
@@ -51,7 +48,7 @@ public:
 	{
 		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
 
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitMakeupSettings(Character, OldMakeupSettings);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitMakeupSettings(Character, OldMakeupSettings);
 
 		UpdateMakeupToolProperties(OldMakeupSettings);
 	}
@@ -149,16 +146,12 @@ void UMetaHumanCharacterEditorMakeupTool::Setup()
 	check(Character);
 
 	PreviousMakeupSettings = Character->MakeupSettings;
-	OriginalMakeupSettings = PreviousMakeupSettings;
 	MakeupProperties->CopyFrom(PreviousMakeupSettings);
 
 	// Auto select skin preview
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(Subsystem);
-
 	if (Character->PreviewMaterialType != EMetaHumanCharacterSkinPreviewMaterial::Editable)
 	{
-		Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
+		UMetaHumanCharacterEditorSubsystem::Get()->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
 	}
 }
 
@@ -167,25 +160,16 @@ void UMetaHumanCharacterEditorMakeupTool::Shutdown(EToolShutdownType InShutdownT
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
 	if (bActorWasModified)
 	{
-		if (InShutdownType == EToolShutdownType::Accept)
-		{
-			MakeupProperties->CopyTo(OriginalMakeupSettings);
-			Subsystem->CommitMakeupSettings(Character, OriginalMakeupSettings);
-		}
-		else if (InShutdownType == EToolShutdownType::Cancel)
-		{
-			Subsystem->CommitMakeupSettings(Character, OriginalMakeupSettings);
-		}
+		FMetaHumanCharacterMakeupSettings CurrentMakeupSettings;
+		MakeupProperties->CopyTo(CurrentMakeupSettings);
+
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitMakeupSettings(Character, CurrentMakeupSettings);
 
 		// Add the undo command
-		const FText CommandChangeDescription = FText::Format(LOCTEXT("MakeupToolCommandChangeTransaction", "{0} Makeup Makeup Tool"), UEnum::GetDisplayValueAsText(InShutdownType));
-
-		TUniquePtr<FMakeupToolCommandChange> CommandChange = MakeUnique<FMakeupToolCommandChange>(PreviousMakeupSettings, OriginalMakeupSettings, GetToolManager());
-		GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), CommandChangeDescription);
+		TUniquePtr<FMakeupToolCommandChange> CommandChange = MakeUnique<FMakeupToolCommandChange>(PreviousMakeupSettings, CurrentMakeupSettings, GetToolManager());
+		GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("MakeupToolCommandChangeTransaction", "Edit Makeup"));
 	}
 }
 
@@ -214,13 +198,10 @@ void UMetaHumanCharacterEditorMakeupTool::UpdateMakeupSettings()
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(Subsystem);
-
 	FMetaHumanCharacterMakeupSettings NewMakeupSettings;
 	MakeupProperties->CopyTo(NewMakeupSettings);
 
-	Subsystem->ApplyMakeupSettings(Character, NewMakeupSettings);
+	UMetaHumanCharacterEditorSubsystem::Get()->ApplyMakeupSettings(Character, NewMakeupSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

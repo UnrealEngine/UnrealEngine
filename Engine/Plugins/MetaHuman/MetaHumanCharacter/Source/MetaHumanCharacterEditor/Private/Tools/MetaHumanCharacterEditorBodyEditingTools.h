@@ -150,7 +150,6 @@ class UBodyStateChangeTransactor : public UObject, public IMeshStateChangeTransa
 
 public:
 	virtual FSimpleMulticastDelegate& GetStateChangedDelegate(UMetaHumanCharacter* InMetaHumanCharacter) override;
-	virtual void StoreSetupState(UMetaHumanCharacter* InMetaHumanCharacter) override;
 
 	virtual void CommitShutdownState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, EToolShutdownType InShutdownType, const FText& InCommandChangeDescription) override;
 	
@@ -160,8 +159,6 @@ public:
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> GetBeginDragState() const;
 	
 protected:
-	// Hold the original state of the character, used to undo changes on cancel
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState;
 
 	// Hold the state of the character when a dragging operation begins so it can be undone while the tool is active
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BeginDragState;
