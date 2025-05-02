@@ -17,7 +17,7 @@
 #include "HAL/IConsoleManager.h"
 #include "AutoRTFM.h"
 
-static bool GUseOldLoaderAsFallback = false;
+static bool GUseOldLoaderAsFallback = true;
 static FAutoConsoleVariableRef CVarGUseOldLoaderAsFallback(
 	TEXT("s.UseOldLoaderAsFallback"),
 	GUseOldLoaderAsFallback,
