@@ -4,11 +4,42 @@
 
 #include "Misc/StringBuilder.h"
 
+#include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "String/Find.h"
 #include "TestHarness.h"
 
 #include <catch2/generators/catch_generators.hpp>
+
+namespace UE::Core::Private
+{
+
+template <typename T>
+	requires requires (FStringBuilderBase& Builder, const T& Value) { Builder << Value; }
+struct TAppendable
+{
+	T Value{};
+
+	inline bool operator==(const TAppendable& Other) const
+		requires requires (const T& V) { V == V; }
+	{
+		return Value == Other.Value;
+	}
+
+	friend uint32 GetTypeHash(const TAppendable& Appendable)
+		requires requires (const T& V) { GetTypeHash(V); }
+	{
+		return GetTypeHash(Appendable.Value);
+	}
+
+	friend FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const TAppendable& Appendable)
+	{
+		return Builder << Appendable.Value;
+	}
+};
+
+} // UE::Core::Private
 
 TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 {
@@ -281,6 +312,32 @@ TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
 		// Remove start
 		Builder.RemoveAt(0, 2);
 		CHECK(Builder == ANSITEXTVIEW(""));
+	}
+
+	SECTION("Join")
+	{
+		using namespace UE::Core::Private;
+
+		TStringBuilder<64> Builder;
+		Builder.Join(TArray<TAppendable<int32>>{{1}, {2}, {3}}, TAppendable{", "});
+		CHECK(Builder == TEXTVIEW("1, 2, 3"));
+
+		Builder.Reset();
+		Builder.Join(TSet<TAppendable<int32>>{{1}, {2}, {3}}, TAppendable{", "});
+		CHECK(Builder == TEXTVIEW("1, 2, 3"));
+	}
+
+	SECTION("JoinQuoted")
+	{
+		using namespace UE::Core::Private;
+
+		TStringBuilder<64> Builder;
+		Builder.JoinQuoted(TArray<TAppendable<int32>>{{1}, {2}, {3}}, TAppendable{", "}, TAppendable{'"'});
+		CHECK(Builder == TEXTVIEW(R"("1", "2", "3")"));
+
+		Builder.Reset();
+		Builder.JoinQuoted(TSet<TAppendable<int32>>{{1}, {2}, {3}}, TAppendable{", "}, TAppendable{'"'});
+		CHECK(Builder == TEXTVIEW(R"("1", "2", "3")"));
 	}
 }
 

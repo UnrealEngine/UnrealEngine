@@ -20,6 +20,7 @@
 #include "Traits/IsCharType.h"
 #include "Traits/IsContiguousContainer.h"
 
+#include <iterator>
 #include <type_traits>
 
 template <typename T> struct TIsContiguousContainer;
@@ -65,14 +66,6 @@ public:
 	using BuilderType = TStringBuilderBase<ElementType>;
 	/** The string view type that this builder is compatible with. */
 	using ViewType = TStringView<ElementType>;
-
-	/** Whether the given type can be appended to this builder using the append operator. */
-	template <typename AppendType>
-	inline constexpr static bool TCanAppend_V = std::is_same_v<BuilderType&, decltype(DeclVal<BuilderType&>() << DeclVal<AppendType>())>;
-
-	/** Whether the given range type can have its elements appended to the builder using the append operator. */
-	template <typename RangeType>
-	inline constexpr static bool TCanAppendRange_V = TIsContiguousContainer<RangeType>::Value && TCanAppend_V<decltype(*::GetData(DeclVal<RangeType>()))>;
 
 				TStringBuilderBase() = default;
 	CORE_API	~TStringBuilderBase();
@@ -331,9 +324,13 @@ public:
 	 *
 	 * @return The builder, to allow additional operations to be composed with this one.
 	 */
-	template <typename RangeType, typename DelimiterType,
-		std::enable_if_t<TCanAppendRange_V<RangeType&&> && TCanAppend_V<DelimiterType&&>>* = nullptr>
-	inline BuilderType& Join(RangeType&& InRange, DelimiterType&& InDelimiter)
+	template <typename RangeType, typename DelimiterType>
+		requires requires (BuilderType& Builder, RangeType&& Range, const DelimiterType& Delimiter)
+		{
+			Builder << *std::begin(Range);
+			Builder << Delimiter;
+		}
+	inline BuilderType& Join(RangeType&& InRange, const DelimiterType& InDelimiter)
 	{
 		bool bFirst = true;
 		for (auto&& Elem : Forward<RangeType>(InRange))
@@ -364,9 +361,13 @@ public:
 	 *
 	 * @return The builder, to allow additional operations to be composed with this one.
 	 */
-	template <typename RangeType, typename DelimiterType, typename QuoteType,
-		std::enable_if_t<TCanAppendRange_V<RangeType> && TCanAppend_V<DelimiterType&&> && TCanAppend_V<QuoteType&&>>* = nullptr>
-	inline BuilderType& JoinQuoted(RangeType&& InRange, DelimiterType&& InDelimiter, QuoteType&& InQuote)
+	template <typename RangeType, typename DelimiterType, typename QuoteType>
+		requires requires (BuilderType& Builder, RangeType&& Range, const DelimiterType& Delimiter, const QuoteType& Quote)
+	{
+		Builder << Quote << *std::begin(Range) << Quote;
+		Builder << Delimiter;
+	}
+	inline BuilderType& JoinQuoted(RangeType&& InRange, const DelimiterType& InDelimiter, const QuoteType& InQuote)
 	{
 		bool bFirst = true;
 		for (auto&& Elem : Forward<RangeType>(InRange))
