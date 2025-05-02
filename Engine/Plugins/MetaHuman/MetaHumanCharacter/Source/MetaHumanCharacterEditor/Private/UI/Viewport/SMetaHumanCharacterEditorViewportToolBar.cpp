@@ -704,7 +704,8 @@ FToolMenuEntry CreateViewportOverlayToggle()
 					)),
 					TAttribute<FText>{},
 					LOCTEXT("ViewportToolbarToggleViewport", "Toggle viewport overlay"),
-					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Keyboard")
+					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Keyboard"),
+					EUserInterfaceActionType::ToggleButton
 				));
 			}
 		)
