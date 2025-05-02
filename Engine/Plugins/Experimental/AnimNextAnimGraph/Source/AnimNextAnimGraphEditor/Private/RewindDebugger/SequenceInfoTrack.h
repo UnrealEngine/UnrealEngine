@@ -19,7 +19,7 @@ struct FAnimNextSyncMarkerTraceInfo
 	GENERATED_BODY()
 	
 	UPROPERTY()
-	float Time;
+	float Time = 0.0f;
 
 	UPROPERTY()
 	FName Name;
@@ -39,10 +39,10 @@ struct FAnimNextSequenceTraceInfo
 	TWeakObjectPtr<UAnimSequence> AnimSequence;
 
 	UPROPERTY(VisibleAnywhere, Category = Properties)
-	float DurationSeconds;
+	float DurationSeconds = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, Category = Properties)
-	float CurrentTimeSeconds;
+	float CurrentTimeSeconds = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, Category = Properties)
 	TArray<FAnimNextSyncMarkerTraceInfo> SyncMarkers;

@@ -22,10 +22,10 @@ struct FMaskedAttributeWeightSerialised
 	FName AttributeName;
 	
 	UPROPERTY()
-	int32 AttributeIndex;
+	int32 AttributeIndex = INDEX_NONE;
 
 	UPROPERTY()
-	float Weight;
+	float Weight = 0.0f;
 };
 
 USTRUCT()
@@ -37,7 +37,7 @@ struct FMaskedCurveWeightSerialised
 	FName CurveName;
 
 	UPROPERTY()
-	float Weight;
+	float Weight = 0.0f;
 };
 
 USTRUCT()

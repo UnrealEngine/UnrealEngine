@@ -35,19 +35,19 @@ struct FTrajectorySampleInfo
 
 	// Velocity at the time of this sample (world space, units/sec)
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	FVector LinearVelocity;
+	FVector LinearVelocity = FVector::ZeroVector;
 
 	// Acceleration at the time of this sample (world space, units/sec^2)
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	FVector InstantaneousAcceleration;
+	FVector InstantaneousAcceleration = FVector::ZeroVector;
 
 	// Rotational velocity (world space, degrees/sec)
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	FRotator AngularVelocity;
+	FRotator AngularVelocity = FRotator::ZeroRotator;
 
 	// Time stamp of this sample, in server simulation time
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
-	float SimTimeMs;
+	float SimTimeMs = 0.0f;
 };
 
 // Input parameters for compute velocity function

@@ -35,7 +35,7 @@ struct FModifyCurveParameters
 	FName CurveName;
 
 	UPROPERTY(Category=CurveData, EditAnywhere)
-	float CurveValue;
+	float CurveValue = 0.0f;
 	
 };
 
@@ -45,7 +45,7 @@ struct FAnimNextModifyCurveTraitSharedData : public FAnimNextTraitSharedData
 	GENERATED_BODY()
 
 	UPROPERTY(Category=Settings, EditAnywhere)
-	EAnimNext_ModifyCurveApplyMode ApplyMode;
+	EAnimNext_ModifyCurveApplyMode ApplyMode = EAnimNext_ModifyCurveApplyMode::Add;
 
 	UPROPERTY(Category=Settings, EditAnywhere, meta=(Inline, Hidden))
 	TArray<FModifyCurveParameters> ModifyCurveParameters;
