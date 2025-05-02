@@ -63,6 +63,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTToolingInfo : 1;
 			uint64 HasEXTImageCompressionControl : 1;
 			uint64 HasEXTMutableDescriptorType : 1;
+			uint64 HasKHRMaintenance7 : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -135,6 +136,7 @@ struct FOptionalVulkanDeviceExtensionProperties
 	}
 
 	VkPhysicalDeviceDriverPropertiesKHR PhysicalDeviceDriverProperties;
+	VkPhysicalDeviceMaintenance7PropertiesKHR PhysicalDeviceMaintenance7Properties;
 
 	VkPhysicalDeviceDescriptorBufferPropertiesEXT DescriptorBufferProps;
 	VkPhysicalDeviceSubgroupSizeControlPropertiesEXT SubgroupSizeControlProperties;
