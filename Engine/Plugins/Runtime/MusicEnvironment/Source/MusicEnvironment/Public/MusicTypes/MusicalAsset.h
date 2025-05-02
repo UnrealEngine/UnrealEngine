@@ -42,7 +42,7 @@ class IMusicHandle;
  *                class definition stays empty.
  */
 UINTERFACE(BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
-class UMusicalAsset : public UMusicMapSource
+class UE_API UMusicalAsset : public UMusicMapSource
 {
 	GENERATED_BODY()
 };
