@@ -118,7 +118,7 @@ void FRHIResource::GatherResourcesToDelete(TArray<FRHIResource*>& OutResources, 
 }
 
 FRHITexture::FRHITexture(const FRHITextureCreateDesc& InDesc)
-	: FRHIViewableResource(RRT_Texture, InDesc.InitialState, InDesc.GetSubresourceCount())
+	: FRHIViewableResource(RRT_Texture, InDesc.InitialState)
 #if ENABLE_RHI_VALIDATION
 	, RHIValidation::FTextureResource(InDesc)
 #endif

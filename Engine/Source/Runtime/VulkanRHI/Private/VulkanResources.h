@@ -622,7 +622,7 @@ public:
 
 	// FVulkanEvictable interface.
 	bool CanMove() const override { return false; }
-	bool CanEvict() const override { return AreAllSubresourcesSame_Unsafe(); }
+	bool CanEvict() const override { return false; }
 	void Evict(FVulkanDevice& Device, FVulkanCommandListContext& Context) override; ///evict to system memory
 	void Move(FVulkanDevice& Device, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& NewAllocation) override; //move to a full new allocation
 	FVulkanTexture* GetEvictableTexture() override { return CanEvict() ? this : nullptr; }
@@ -774,6 +774,9 @@ public:
 	VkMemoryRequirements MemoryRequirements;
 
 	FVulkanRHIExternalImageDeleteCallbackInfo ExternalImageDeleteCallbackInfo;
+
+	// Only used when HasSeparateDepthStencilLayouts == false.
+	TStaticArray<ERHIAccess, 2> AllPlanesTrackedAccess{ InPlace, ERHIAccess::Unknown };
 
 	void SetInitialImageState(FRHICommandListBase& RHICmdList, VkImageLayout InitialLayout, bool bClear, const FClearValueBinding& ClearValueBinding, bool bIsTransientResource);
 

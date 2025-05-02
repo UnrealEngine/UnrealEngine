@@ -441,6 +441,16 @@ public:
 	~FRHICommandListScopedPipelineGuard();
 };
 
+class FRHICommandListScopedAllowExtraTransitions
+{
+	FRHICommandListBase& RHICmdList;
+	bool bAllowExtraTransitions = false;
+
+public:
+	FRHICommandListScopedAllowExtraTransitions(FRHICommandListBase& RHICmdList, bool bAllowExtraTransitions);
+	~FRHICommandListScopedAllowExtraTransitions();
+};
+
 class FRHICommandListBase
 {
 protected:
@@ -478,12 +488,6 @@ public:
 
 		// Command lists that use RHIThreadFence(true) are going to mutate resource state, so must be single-threaded.
 		if (bUsesLockFence)
-		{
-			return false;
-		}
-
-		// SetTrackedAccess mutates the FRHIViewableResource::TrackedAccess member.
-		if (bUsesSetTrackedAccess)
 		{
 			return false;
 		}
@@ -927,16 +931,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FRHITextureCreateDesc NewCreateDesc(CreateDesc);
 			NewCreateDesc.SetInitialState(RHIGetDefaultResourceState(CreateDesc.Flags, CreateDesc.BulkData != nullptr));
 
-#if RHI_TRANSITIONS_DEBUG_INITIAL_STATE
-			UE_LOG(LogRHI, Display, TEXT("Resource: %s Creation State %s"), CreateDesc.DebugName, *GetRHIAccessName(NewCreateDesc.InitialState));
-#endif
-
 			return GDynamicRHI->RHICreateTexture(*this, NewCreateDesc);
 		}
 
-#if RHI_TRANSITIONS_DEBUG_INITIAL_STATE
-		UE_LOG(LogRHI, Display, TEXT("Resource: %s Creation State %s"), CreateDesc.DebugName, *GetRHIAccessName(CreateDesc.InitialState));
-#endif
 		return GDynamicRHI->RHICreateTexture(*this, CreateDesc);
 	}
 
@@ -1210,16 +1207,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return GRHIGlobals.NeedsShaderUnbinds;
 	}
 
-	// Returns true if the RHI needs and allow extra transitions
+	// Returns true if the underlying RHI needs implicit transitions inside of certain methods.
 	bool NeedsExtraTransitions() const
 	{
-		return GRHIGlobals.NeedExtraTransitions && bAllowExtraTransition;
+		return GRHIGlobals.NeedsExtraTransitions && bAllowExtraTransitions;
 	}
-	// Returns old state of bAllowExtraTransition
-	bool SetAllowExtraTransition(bool NewState)
+
+	// Returns old state of bAllowExtraTransitions
+	bool SetAllowExtraTransitions(bool NewState)
 	{
-		bool OldState = bAllowExtraTransition;
-		bAllowExtraTransition = NewState;
+		bool OldState = bAllowExtraTransitions;
+		bAllowExtraTransitions = NewState;
 		return OldState;
 	}
 
@@ -1335,7 +1333,7 @@ protected:
 	bool bUsesSetTrackedAccess   = false;
 	bool bUsesShaderBundles      = false;
 	bool bUsesLockFence          = false;
-	bool bAllowExtraTransition	 = true;
+	bool bAllowExtraTransitions  = true;
 
 	// The currently selected pipelines that RHI commands are directed to, during command list recording.
 	// This is also adjusted during command list execution based on recorded use of ActivatePipeline().
@@ -1529,11 +1527,6 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE bool NeedTransitionsPatching() const { return (PersistentState.bAllowResourceStateTracking) && (GRHIGlobals.EnableHighLevelTransitionPatching); }
-
-	// Returns true if the RHI always needs the state of both planes (depth|stencil) for transitions
-	FORCEINLINE_DEBUGGABLE bool NeedsAllPlanes() const { return GRHIGlobals.NeedsAllPlanes && GRHIGlobals.EnableHighLevelTransitionPatching; }
-
 private:
 	FRHICommandListBase(FPersistentState const& InPersistentState);
 
@@ -1559,62 +1552,6 @@ private:
 #if WITH_RHI_BREADCRUMBS
 	friend bool IRHIComputeContext::ShouldEmitBreadcrumbs() const;
 #endif
-
-	struct FTransitionPatchInfo
-	{
-		FTransitionPatchInfo(FRHITransitionInfo* InTransitionInfo, ERHIAccess InState) :
-			TransitionInfo(InTransitionInfo),
-			State(InState) {}
-
-		FRHITransitionInfo* TransitionInfo;
-		ERHIAccess			State;
-	};
-
-	struct FRenderPassPatchInfo
-	{
-		FRenderPassPatchInfo(FRHIRenderPassInfo* InRenderPassInfo, ERHIAccess InState) :
-			RenderPassInfo(InRenderPassInfo),
-			State(InState) {}
-
-		FRHIRenderPassInfo* RenderPassInfo;
-		ERHIAccess			State;
-	};
-
-	// Using FRHICmdListBaseArrayAllocator since elements Lifetime for all the following containers are 1 frame, between Record and Submit
-	// Track every resource state change happening during the command list Record
-	TMap<FRHIViewableResource*, TRHIResourceState<FRHICmdListBaseArrayAllocator>, FRHICmdListBaseSetAllocator> TrackedResources;
-
-	// Transitions with Unknown or Discard (when needed) that will patched at Dispatch time
-	TArray<FTransitionPatchInfo, FRHICmdListBaseArrayAllocator> TransitionInfoToPatch;
-	// (NeedsAllPlanes) Transitions with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking
-	TArray<FTransitionPatchInfo, FRHICmdListBaseArrayAllocator> PlaneTransitionInfoToPatch;
-	// (NeedsAllPlanes) RenderPassInfo with a single plane of DepthStencil specified where the other plane needs to be resolved with tracking
-	TArray<FRenderPassPatchInfo, FRHICmdListBaseArrayAllocator> RenderPassInfoToPatch;
-	// (NeedsAllPlanes) Track transitions happening over multiple command lists
-	static TMap<FRHIViewableResource*, TArray<FRHITransitionInfo>> GlobalActiveTransitions;
-
-	// This will scan the array and keep track of transitions that needs patching later at Dispatch time
-	RHI_API void TrackResourceStateBegin(TArrayView<const FRHITransition*> Transitions);
-	RHI_API void TrackResourceStateEnd(TArrayView<const FRHITransition*> Transitions);
-
-	// Called at Dispatch time, in order of submission, it's when the Unknown and Discard transitions can be patched with the real state
-	void UpdateTransitionsAndResourceState();
-	
-	// Bypass needs to patch Transitions on the spot
-	inline void PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline, bool bForceTrackingUpdate=false);
-	inline void PatchTransitionsInPlace(TArrayView<const FRHITransition*> Transitions);
-	inline void UpdateTrackedAccessInPlace(TArrayView<const FRHITransition*> Transitions);
-
-	// (NeedsAllPlanes) Resource needs tracking while it's transitioning in case a RenderPass queries its state between Begin and End
-	RHI_API static bool TrackTransitioningResource(const FRHITransitionCreateInfoData& TransitionCreateInfoData, const FRHITransitionInfo& TransitionInfo);
-	// (NeedsAllPlanes) Track transitions that happen over multiple cmdlists for resources flagged by TrackTransitioningResource
-	using ActiveTransitionContainer = TArray<const FRHITransitionInfo*, TInlineAllocator<2>>;
-	TMap<FRHIViewableResource*, ActiveTransitionContainer, FRHICmdListBaseSetAllocator> ActiveTransitions;
-	TMap<FRHIViewableResource*, ActiveTransitionContainer, FRHICmdListBaseSetAllocator> ClosedTransitions;
-
-protected:
-	inline void ResolveNopAccessInPlace(FRHIRenderPassInfo& InInfo);
-	inline void TrackNopAccess(const FRHIRenderPassInfo& InInfo);
 };
 
 #if WITH_RHI_BREADCRUMBS
@@ -3031,21 +2968,6 @@ public:
 #endif
 		if (Bypass())
 		{
-			if (NeedTransitionsPatching())
-			{
-				PatchTransitionsInPlace(Transitions);
-			}
-
-			//Create the Platform Transition for each FRHITransition
-			if (GRHIGlobals.EnableHighLevelTransitionPatching)
-			{
-				for (const FRHITransition* Transition : Transitions)
-				{
-					const bool bCleanupInfoData = !NeedsAllPlanes();
-					Transition->CreatePlatformTransition(bCleanupInfoData);
-				}
-			}
-
 			GetComputeContext().RHIBeginTransitions(Transitions);
 
 			for (const FRHITransition* Transition : Transitions)
@@ -3055,8 +2977,6 @@ public:
 		}
 		else
 		{
-			TrackResourceStateBegin(Transitions);
-
 			// Copy the transition array into the command list
 			FRHITransition** DstTransitionArray = (FRHITransition**)Alloc(sizeof(FRHITransition*) * Transitions.Num(), alignof(FRHITransition*));
 			FMemory::Memcpy(DstTransitionArray, Transitions.GetData(), sizeof(FRHITransition*) * Transitions.Num());
@@ -3071,15 +2991,6 @@ public:
 #endif
 		if (Bypass())
 		{
-
-#if UE_BUILD_DEBUG
-			for (const FRHITransition* Transition : Transitions)
-			{
-				checkSlow(Transition->IsPlatformLevelCreated());
-			}
-#endif
-			UpdateTrackedAccessInPlace(Transitions);
-
 			GetComputeContext().RHIEndTransitions(Transitions);
 
 			for (const FRHITransition* Transition : Transitions)
@@ -3089,8 +3000,6 @@ public:
 		}
 		else
 		{
-			TrackResourceStateEnd(Transitions);
-
 			// Copy the transition array into the command list
 			FRHITransition** DstTransitionArray = (FRHITransition**)Alloc(sizeof(FRHITransition*) * Transitions.Num(), alignof(FRHITransition*));
 			FMemory::Memcpy(DstTransitionArray, Transitions.GetData(), sizeof(FRHITransition*) * Transitions.Num());
@@ -3124,13 +3033,6 @@ public:
 
 	FORCEINLINE_DEBUGGABLE void SetTrackedAccess(TArrayView<const FRHITrackedAccessInfo> Infos)
 	{
-		if (NeedTransitionsPatching())
-		{
-			return;
-		}
-
-		bUsesSetTrackedAccess = true;
-
 		if (Bypass())
 		{
 			for (const FRHITrackedAccessInfo& Info : Infos)
@@ -3141,10 +3043,11 @@ public:
 		else
 		{
 			ALLOC_COMMAND(FRHICommandSetTrackedAccess)(AllocArray(Infos));
+			RHIThreadFence(true);
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetTrackedAccess(TArrayView<const FRHITransitionInfo> Infos)
+	FORCEINLINE_DEBUGGABLE void SetTrackedAccess(TArrayView<const FRHITransitionInfo> Infos, ERHIPipeline PipelinesAfter)
 	{
 		FRHITrackedAccessInfo* TrackedAccessInfos = reinterpret_cast<FRHITrackedAccessInfo*>(Alloc(sizeof(FRHITrackedAccessInfo) * Infos.Num(), alignof(FRHITrackedAccessInfo)));
 		int32 NumTrackedAccessInfos = 0;
@@ -3155,7 +3058,7 @@ public:
 
 			if (FRHIViewableResource* Resource = GetViewableResource(Info))
 			{
-				new (&TrackedAccessInfos[NumTrackedAccessInfos++]) FRHITrackedAccessInfo(Resource, Info.AccessAfter);
+				new (&TrackedAccessInfos[NumTrackedAccessInfos++]) FRHITrackedAccessInfo(Resource, Info.AccessAfter, PipelinesAfter);
 			}
 		}
 
@@ -3542,7 +3445,7 @@ public:
 		}
 
 		SetGPUMask(PrevGPUMask);
-		
+
 		if (Bypass())
 		{
 			GetComputeContext().RHITransferResources(Params);
@@ -3796,11 +3699,6 @@ public:
 
 	FORCEINLINE_DEBUGGABLE void BuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
 	{
-		if (NeedsExtraTransitions())
-		{
-			Transition(FRHITransitionInfo(ScratchBufferRange.Buffer, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-		}
-
 		if (Bypass())
 		{
 			GetComputeContext().RHIBuildAccelerationStructures(Params, ScratchBufferRange);
@@ -4341,20 +4239,8 @@ public:
 
 		InInfo.Validate();
 
-		// If the ExclusiveDepthStencil contains a Nop, RHIs that need the state of both planes 
-		// will need tracking to resolve the RHIAccess for the missing plane
-		const bool bNeedsNopResolve = NeedsAllPlanes() &&
-			InInfo.DepthStencilRenderTarget.DepthStencilTarget &&
-			IsStencilFormat(InInfo.DepthStencilRenderTarget.DepthStencilTarget->GetDesc().Format) &&
-			(!InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingDepth() ||
-			 !InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil.IsUsingStencil());
-
 		if (Bypass())
 		{
-			if (bNeedsNopResolve)
-			{
-				ResolveNopAccessInPlace(const_cast<FRHIRenderPassInfo&>(InInfo));
-			}
 			GetContext().RHIBeginRenderPass(InInfo, Name);
 		}
 		else
@@ -4362,11 +4248,6 @@ public:
 			// Copy the transition array into the command list
 			FRHIRenderPassInfo* InfoCopy = (FRHIRenderPassInfo*)Alloc(sizeof(FRHIRenderPassInfo), alignof(FRHIRenderPassInfo));
 			FMemory::Memcpy(InfoCopy, &InInfo, sizeof(InInfo));
-
-			if (bNeedsNopResolve)
-			{
-				TrackNopAccess(*InfoCopy);
-			}
 
 			TCHAR* NameCopy  = AllocString(Name);
 			ALLOC_COMMAND(FRHICommandBeginRenderPass)(*InfoCopy, NameCopy);

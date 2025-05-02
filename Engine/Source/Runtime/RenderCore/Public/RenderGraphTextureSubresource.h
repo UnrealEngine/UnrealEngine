@@ -230,8 +230,7 @@ template <typename ElementType, typename AllocatorType>
 inline void InitTextureSubresources(TRDGTextureSubresourceArray<ElementType, AllocatorType>& SubresourceArray, const FRDGTextureSubresourceLayout& Layout, const ElementType& Element = {})
 {
 	const uint32 SubresourceCount = Layout.GetSubresourceCount();
-	SubresourceArray.Reserve(SubresourceCount);
-	SubresourceArray.SetNum(SubresourceCount);
+	SubresourceArray.SetNumUninitialized(SubresourceCount, EAllowShrinking::No);
 	for (uint32 SubresourceIndex = 0; SubresourceIndex < SubresourceCount; ++SubresourceIndex)
 	{
 		SubresourceArray[SubresourceIndex] = Element;

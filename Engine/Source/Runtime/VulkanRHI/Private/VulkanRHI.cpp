@@ -856,9 +856,7 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHISupportsRayTracing = RHI_RAYTRACING && RHISupportsRayTracing(GMaxRHIShaderPlatform) && Device->GetOptionalExtensions().HasRaytracingExtensions();
 		GRHIGlobals.SupportsMapWriteNoOverwrite = true;
 
-		GRHIGlobals.EnableHighLevelTransitionPatching = true;
-		GRHIGlobals.NeedExtraTransitions = true;
-		GRHIGlobals.NeedsAllPlanes = true;
+		GRHIGlobals.NeedsExtraTransitions = true;
 
 		// Use this compatibility mode avoid known issues at launch time with latest drivers at the time of release 5.5.  This will:
 		// - disable inline ray tracing and use ray tracing pipelines everywhere (instead of a mix of both)

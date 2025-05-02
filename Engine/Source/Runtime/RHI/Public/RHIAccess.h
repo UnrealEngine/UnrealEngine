@@ -124,3 +124,6 @@ extern RHI_API ERHIAccess GRHIMergeableAccessMask;
 
 /** Mask of states which are allowed to be considered for multi-pipeline state merging. This should be a subset of GRHIMergeableAccessMask. */
 extern RHI_API ERHIAccess GRHIMultiPipelineMergeableAccessMask;
+
+/** [NeedsTransientDiscardStateTracking] State to use as an intermediate state when transitioning to discard and the resource has differing prior states per subresource. */
+extern RHI_API ERHIAccess GRHIMultiSubresourceDiscardIntermediateAccess;

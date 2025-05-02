@@ -509,15 +509,19 @@ public:
 #endif
 	void SetTrackedAccess(const FRHITrackedAccessInfo& Info)
 	{
-		check(Info.Resource != nullptr);
-		check(Info.Access != ERHIAccess::Unknown);
-		Info.Resource->SetTrackedAccessFromContext(Info.Access);
+		Info.Resource->SetTrackedAccessFromContext(Info);
 	}
 
 	inline ERHIAccess GetTrackedAccess(const FRHIViewableResource* Resource) const
 	{
 		check(Resource);
-		return Resource->TrackedAccess.GetResourceState();
+		return Resource->TrackedAccess.Access;
+	}
+
+	inline ERHIPipeline GetTrackedPipelines(const FRHIViewableResource* Resource) const
+	{
+		check(Resource);
+		return Resource->TrackedAccess.Pipelines != ERHIPipeline::None ? Resource->TrackedAccess.Pipelines : GetPipeline();
 	}
 
 	virtual void* RHIGetNativeCommandBuffer() { return nullptr; }

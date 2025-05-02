@@ -924,7 +924,8 @@ void FValidationRHI::RHICreateTransition(FRHITransition* Transition, const FRHIT
 		if (!Info.Resource)
 			continue;
 
-		checkf(Info.AccessAfter != ERHIAccess::Unknown, TEXT("FRHITransitionInfo::AccessAfter cannot be Unknown when creating a resource transition."));
+		RHI_VALIDATION_CHECK(Info.AccessAfter != ERHIAccess::Unknown || SrcPipelines == DstPipelines && DstPipelines != ERHIPipeline::All, TEXT("Cannot use Unknown after state when transitioning between pipelines."));
+
 		checkf(Info.Type != FRHITransitionInfo::EType::Unknown, TEXT("FRHITransitionInfo::Type cannot be Unknown when creating a resource transition."));
 
 		if (const FRHICommitResourceInfo* CommitInfo = Info.CommitInfo.GetPtrOrNull())
@@ -1598,7 +1599,7 @@ namespace RHIValidation
 			*GetRHIPipelineName(RequiredState.Pipelines));
 	}
 
-	static inline FString GetReasonString_IncorrectTrackedAccess(
+	static inline FString GetReasonString_IncorrectSetTrackedAccess(
 		FResource* Resource, FSubresourceIndex const& SubresourceIndex,
 		const FState& CurrentState,
 		const FState& TrackedState)
@@ -1608,12 +1609,38 @@ namespace RHIValidation
 			BARRIER_TRACKER_LOG_PREFIX_RESNAME
 			TEXT("Attempted to assign resource %s a tracked access that does not match its validation tracked access.\n\n")
 			TEXT("    --- Actual access states:                    %s\n")
+			TEXT("    --- Actual pipelines:                        %s\n")
 			TEXT("    --- Assigned access states:                  %s\n")
+			TEXT("    --- Assigned pipelines:                      %s\n")
 			BARRIER_TRACKER_LOG_SUFFIX,
 			*DebugName,
 			*DebugName,
 			*GetRHIAccessName(CurrentState.Access),
-			*GetRHIAccessName(TrackedState.Access));
+			*GetRHIPipelineName(CurrentState.Pipelines),
+			*GetRHIAccessName(TrackedState.Access),
+			*GetRHIPipelineName(TrackedState.Pipelines));
+	}
+	
+	static inline FString GetReasonString_IncorrectGetTrackedAccess(
+		FResource* Resource, FSubresourceIndex const& SubresourceIndex,
+		const FState& CurrentState,
+		const FState& TrackedState)
+	{
+		FString DebugName = GetResourceDebugName(Resource, SubresourceIndex);
+		return FString::Printf(
+			BARRIER_TRACKER_LOG_PREFIX_RESNAME
+			TEXT("Attempted to resolve ERHIAccess::Unknown for resource %s but its tracked access that does match its validation tracked access.\n\n")
+			TEXT("    --- Validation actual access states:        %s\n")
+			TEXT("    --- Validation actual pipelines:            %s\n")
+			TEXT("    --- Tracked access states:                  %s\n")
+			TEXT("    --- Tracked pipelines:                      %s\n")
+			BARRIER_TRACKER_LOG_SUFFIX,
+			*DebugName,
+			*DebugName,
+			*GetRHIAccessName(CurrentState.Access),
+			*GetRHIPipelineName(CurrentState.Pipelines),
+			*GetRHIAccessName(TrackedState.Access),
+			*GetRHIPipelineName(TrackedState.Pipelines));
 	}
 
 	static FString ResolveAndFormatCallstack (uint64* Trace)
@@ -1961,7 +1988,7 @@ namespace RHIValidation
 			TEXT("    --- ERHIAccess::Unknown. RHICmdList.SetTrackedAccess applies to whole resources.\n")
 			BARRIER_TRACKER_LOG_SUFFIX,
 			*DebugName,
-			*GetRHIAccessName(Resource->GetTrackedAccess()),
+			*GetRHIAccessName(Resource->GetTrackedState().Access),
 			*GetRHIAccessName(CurrentState.Access),
 			*DebugName,
 			*GetRHIPipelineName(CurrentState.Pipelines),
@@ -2059,7 +2086,7 @@ namespace RHIValidation
 		FString DebugName = GetResourceDebugName(Resource, SubresourceIndex);
 		return FString::Printf(
 			BARRIER_TRACKER_LOG_PREFIX_RESNAME
-			TEXT("Attempted to begin a resource transition for resource %s on All pipes. Transitionwith  EResourceTransitionFlags::IgnoreAfterState on All pipes are not supported.\n\n")
+			TEXT("Attempted to begin a resource transition for resource %s on All pipes. Transition with EResourceTransitionFlags::IgnoreAfterState on All pipes are not supported.\n\n")
 			TEXT("    --- Pending access states for this resource are:              %s\n")
 			TEXT("    --- Attempted access states for the current transition are: %s\n")
 			TEXT("    --- Pending pipelines for this resource are:                  %s\n")
@@ -2238,9 +2265,59 @@ namespace RHIValidation
 		}
 	}
 
-	void FSubresourceState::BeginTransition(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHITransitionCreateFlags CreateFlags, ERHIPipeline ExecutingPipeline, const TRHIPipelineArray<uint64>& PipelineMaxAwaitedFenceValues, void* CreateTrace)
+	void FResource::InitTransient(const TCHAR* InDebugName)
+	{
+		check(TransientState.bTransient && TransientState.Status != FTransientState::EStatus::Acquired);
+		TransientState.Status = FTransientState::EStatus::None;
+		DebugName = InDebugName;
+
+		for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+		{
+			auto& State = WholeResourceState.States[Pipeline];
+
+			State.Current.Access = ERHIAccess::Discard;
+			State.Current.Pipelines = Pipeline;
+			State.Previous = State.Current;
+		}
+		SubresourceStates.Reset();
+	}
+
+	void FResource::InitBarrierTracking(int32 InNumMips, int32 InNumArraySlices, int32 InNumPlanes, ERHIAccess InResourceState, const TCHAR* InDebugName)
+	{
+		checkSlow(InNumMips > 0 && InNumArraySlices > 0 && InNumPlanes > 0);
+		check(InResourceState != ERHIAccess::Unknown);
+
+		NumMips = InNumMips;
+		NumArraySlices = InNumArraySlices;
+		NumPlanes = InNumPlanes;
+		TransientState = FTransientState(InResourceState);
+		TrackedState = FState(InResourceState, ERHIPipeline::None);
+
+		for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+		{
+			auto& State = WholeResourceState.States[Pipeline];
+
+			State.Current.Access = InResourceState;
+			State.Current.Pipelines = Pipeline;
+			State.Previous = State.Current;
+		}
+
+		if (InDebugName != nullptr)
+		{
+			SetDebugName(InDebugName);
+		}
+	}
+
+	void FSubresourceState::BeginTransition(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& InTargetState, EResourceTransitionFlags NewFlags, ERHITransitionCreateFlags CreateFlags, ERHIPipeline ExecutingPipeline, const TRHIPipelineArray<uint64>& PipelineMaxAwaitedFenceValues, void* CreateTrace)
 	{
 		FPipelineState& State = States[ExecutingPipeline];
+
+		FState TargetState = InTargetState;
+
+		if (TargetState.Access == ERHIAccess::Unknown)
+		{
+			TargetState.Access = Resource->GetTrackedState().Access;
+		}
 
 		void* BeginTrace = nullptr;
 		if (Resource->LoggingMode != ELoggingMode::None 
@@ -2249,20 +2326,33 @@ namespace RHIValidation
 #endif
 			)
 		{
-			BeginTrace = Log(Resource, SubresourceIndex, CreateTrace, TEXT("Begin"), TEXT("BeginTransition"), *FString::Printf(TEXT("Current: (%s) -> Before(%s) New: (%s), Flags: %s, Executing Pipeline: %s"),
+			const TCHAR* PulledFromTracked = TEXT("");
+
+			if (InTargetState.Access == ERHIAccess::Unknown)
+			{
+				PulledFromTracked = TEXT(" (Pulled From SetTrackedAccess)");
+			}
+
+			BeginTrace = Log(Resource, SubresourceIndex, CreateTrace, TEXT("Begin"), TEXT("BeginTransition"), *FString::Printf(TEXT("Current: (%s) -> Before(%s) New: (%s)%s, Flags: %s, Executing Pipeline: %s"),
 				*State.Current.ToString(),
 				*CurrentStateFromRHI.ToString(),
 				*TargetState.ToString(),
+				PulledFromTracked,
 				*GetResourceTransitionFlagsName(NewFlags),
 				*GetRHIPipelineName(ExecutingPipeline)
 			));
+		}
+
+		if (CurrentStateFromRHI.Access == ERHIAccess::Unknown)
+		{
+			RHI_VALIDATION_CHECK(Resource->GetTrackedState().Access == State.Previous.Access, *GetReasonString_IncorrectGetTrackedAccess(Resource, SubresourceIndex, State.Previous, Resource->GetTrackedState()));
 		}
 
 		if (Resource->TransientState.bTransient)
 		{
 			RHI_VALIDATION_CHECK(Resource->TransientState.IsAcquired(), *GetReasonString_TransitionWithoutAcquire(Resource));
 
-			if (TargetState.Access == ERHIAccess::Discard)
+			if (EnumHasAnyFlags(TargetState.Access, ERHIAccess::Discard))
 			{
 				Resource->TransientState.Discard(Resource, CreateTrace, CurrentStateFromRHI.Pipelines, ExecutingPipeline);
 			}
@@ -2286,14 +2376,20 @@ namespace RHIValidation
 			// Check for the correct pipeline
 			RHI_VALIDATION_CHECK(EnumHasAllFlags(CurrentStateFromRHI.Pipelines, ExecutingPipeline), *GetReasonString_WrongPipeline(Resource, SubresourceIndex, State.Current, TargetState));
 
-			const auto HasMatchingPipelines = [CreateFlags] (ERHIPipeline Previous, ERHIPipeline Next)
+			const auto HasMatchingPipelines = [CreateFlags, Resource] (ERHIPipeline PreviousFromState, ERHIPipeline PreviousFromRHI)
 			{
-				// If no fence is being issued we only need to validate that the transition is happening from one of the previous pipes.
-				if (EnumHasAnyFlags(CreateFlags, ERHITransitionCreateFlags::NoFence))
+				if (PreviousFromState == PreviousFromRHI)
 				{
-					return EnumHasAllFlags(Previous, Next);
+					return true;
 				}
-				return Previous == Next;
+
+				// We allow collapsing pipes from All -> Single only if the flag is explicitly provided.
+				if (EnumHasAnyFlags(CreateFlags, ERHITransitionCreateFlags::AllowDecayPipelines))
+				{
+					return EnumHasAnyFlags(PreviousFromState, PreviousFromRHI) && PreviousFromState == Resource->GetTrackedState().Pipelines;
+				}
+
+				return false;
 			};
 
 
@@ -2301,13 +2397,13 @@ namespace RHIValidation
 
 			// We do not check pipelines for IgnoreAfterState since we do not replicate those transition on all pipelines.
 			if (EnumHasAnyFlags(NewFlags, EResourceTransitionFlags::IgnoreAfterState) == false)
-			{ 
+			{
 				bHasMatchingPipelines = HasMatchingPipelines(State.Previous.Pipelines, CurrentStateFromRHI.Pipelines);
 			}
 
 			if (CurrentStateFromRHI.Access == ERHIAccess::Unknown)
 			{
-				RHI_VALIDATION_CHECK(Resource->TrackedAccess == State.Previous.Access && bHasMatchingPipelines,
+				RHI_VALIDATION_CHECK(Resource->TrackedState.Access == State.Previous.Access && bHasMatchingPipelines,
 					*GetReasonString_IncorrectPreviousTrackedState(Resource, SubresourceIndex, State.Previous, CurrentStateFromRHI.Pipelines));
 			}
 			else
@@ -2326,11 +2422,6 @@ namespace RHIValidation
 
 		RHI_VALIDATION_CHECK(bRegularTransitionWhileIgnoring == false,
 				*GetReasonString_MismatchedIgnoreAfterState(Resource, SubresourceIndex, State.Current, TargetState));
-
-		// Check for unnecessary transitions
-		// @todo: this check is not particularly useful at the moment, as there are many unnecessary resource transitions.
-		//RHI_VALIDATION_CHECK(CurrentState != TargetState, *GetReasonString_UnnecessaryTransition(Resource, SubresourceIndex, CurrentState));
-
 
 		State.bTransitioning = true;
 		State.Flags = NewFlags;
@@ -2351,28 +2442,42 @@ namespace RHIValidation
 				States[OtherPipeline] = State;
 			}
 		}
-		
 	}
 
-	void FSubresourceState::EndTransition(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHIPipeline ExecutingPipeline, uint64 ExecutingPipelineFenceValue, void* CreateTrace)
+	void FSubresourceState::EndTransition(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& InTargetState, EResourceTransitionFlags NewFlags, ERHIPipeline ExecutingPipeline, uint64 ExecutingPipelineFenceValue, void* CreateTrace)
 	{
+		FPipelineState& State = States[ExecutingPipeline];
+
+		FState TargetState = InTargetState;
+
+		if (TargetState.Access == ERHIAccess::Unknown)
+		{
+			TargetState.Access = Resource->GetTrackedState().Access;
+		}
+		
 		if (Resource->LoggingMode != ELoggingMode::None
 #if LOG_UNNAMED_RESOURCES
 			|| Resource->GetDebugName() == nullptr
 #endif
 			)
 		{
-			Log(Resource, SubresourceIndex, CreateTrace, TEXT("End"), TEXT("EndTransition"), *FString::Printf(TEXT("Access: %s, Pipeline: %s, Executing Pipeline: %s"),
+			const TCHAR* PulledFromTracked = TEXT("");
+
+			if (InTargetState.Access == ERHIAccess::Unknown)
+			{
+				PulledFromTracked = TEXT(" (Pulled From SetTrackedAccess)");
+			}
+
+			Log(Resource, SubresourceIndex, CreateTrace, TEXT("End"), TEXT("EndTransition"), *FString::Printf(TEXT("Access: %s%s, Pipeline: %s, Executing Pipeline: %s"),
 				*GetRHIAccessName(TargetState.Access),
+				PulledFromTracked,
 				*GetRHIPipelineName(TargetState.Pipelines),
 				*GetRHIPipelineName(ExecutingPipeline)
 			));
 		}
 
-		FPipelineState& State = States[ExecutingPipeline];
-
 		// Set bIgnoringAfterState to true in case of EResourceTransitionFlags::IgnoreAfterState so on the next transition we can check that EResourceTransitionFlags::IgnoreAfterState is used as well
-		if ( EnumHasAnyFlags(NewFlags, EResourceTransitionFlags::IgnoreAfterState))
+		if (EnumHasAnyFlags(NewFlags, EResourceTransitionFlags::IgnoreAfterState))
 		{
 			State.bIgnoringAfterState = !State.bIgnoringAfterState;
 		}
@@ -2437,7 +2542,7 @@ namespace RHIValidation
 		State.Current.Access = DecayResourceAccess(State.Current.Access, RequiredState.Access, bAllowAllUAVsOverlap || State.bExplicitAllowUAVOverlap);
 	}
 
-	void FSubresourceState::AssertTracked(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& RequiredState)
+	void FSubresourceState::AssertTracked(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& RequiredState, ERHIPipeline ExecutingPipeline)
 	{
 		if (Resource->LoggingMode != ELoggingMode::None
 #if LOG_UNNAMED_RESOURCES
@@ -2445,16 +2550,22 @@ namespace RHIValidation
 #endif
 			)
 		{
-			Log(Resource, SubresourceIndex, nullptr, nullptr, TEXT("AssertTracked"), *FString::Printf(TEXT("Access: %s, Pipeline %s"), *GetRHIAccessName(RequiredState.Access), *GetRHIPipelineName(RequiredState.Pipelines)));
+			Log(Resource, SubresourceIndex, nullptr, nullptr, TEXT("AssertTracked"), *FString::Printf(TEXT("Access: %s, Pipelines %s"), *GetRHIAccessName(RequiredState.Access), *GetRHIPipelineName(RequiredState.Pipelines)));
 		}
 
-		FPipelineState& State = States[RequiredState.Pipelines];
+		for (ERHIPipeline Pipeline : MakeFlagsRange(RequiredState.Pipelines))
+		{
+			FPipelineState& State = States[Pipeline];
 
-		// Check we're not trying to access the resource whilst a pending resource transition is in progress.
-		RHI_VALIDATION_CHECK(!State.bTransitioning, *GetReasonString_AccessDuringTransition(Resource, SubresourceIndex, State.Current, RequiredState, State.CreateTransitionBacktrace, State.BeginTransitionBacktrace));
+			// Check we're not trying to access the resource whilst a pending resource transition is in progress (can only do this on the executing pipeline).
+			if (State.Current.Pipelines == ExecutingPipeline)
+			{
+				RHI_VALIDATION_CHECK(!State.bTransitioning, *GetReasonString_AccessDuringTransition(Resource, SubresourceIndex, State.Current, RequiredState, State.CreateTransitionBacktrace, State.BeginTransitionBacktrace));
+			}
 
-		// Ensure the resource is in the required state for this operation
-		RHI_VALIDATION_CHECK(State.Current.Access == RequiredState.Access, *GetReasonString_IncorrectTrackedAccess(Resource, SubresourceIndex, State.Current, RequiredState));
+			// Ensure the resource is in the required state for this operation (ignore the Discard state which always resets).
+			RHI_VALIDATION_CHECK(State.Current.Access == ERHIAccess::Discard || State.Current == RequiredState, *GetReasonString_IncorrectSetTrackedAccess(Resource, SubresourceIndex, State.Current, RequiredState));
+		}
 	}
 
 	void FSubresourceState::SpecificUAVOverlap(FResource* Resource, FSubresourceIndex const& SubresourceIndex, ERHIPipeline Pipeline, bool bAllow)
@@ -2712,17 +2823,24 @@ namespace RHIValidation
 			break;
 
 		case EOpType::SetTrackedAccess:
+		{
 			Data_Assert.Identity.Resource->EnumerateSubresources(Data_SetTrackedAccess.Resource->GetWholeResourceRange(), [this, &Queue](FSubresourceState& State, FSubresourceIndex const& SubresourceIndex)
 			{
 				State.AssertTracked(
 					Data_SetTrackedAccess.Resource,
 					SubresourceIndex,
-					FState(Data_SetTrackedAccess.Access, Queue.Pipeline));
+					Data_SetTrackedAccess.State,
+					Queue.Pipeline);
 			});
-			Data_SetTrackedAccess.Resource->TrackedAccess = Data_SetTrackedAccess.Access;
-			Data_SetTrackedAccess.Resource->ReleaseOpRef();
+			FResource* Resource = Data_SetTrackedAccess.Resource;
+			if (Resource->LoggingMode != ELoggingMode::None)
+			{
+				Log(Resource, {}, nullptr, TEXT("SetTrackedAccess"), TEXT("SetTrackedAccess"), *FString::Printf(TEXT("Access: (%s), Pipelines: (%s), Executing Pipeline: (%s)"), *GetRHIAccessName(Data_SetTrackedAccess.State.Access), *GetRHIPipelineName(Data_SetTrackedAccess.State.Pipelines), *GetRHIPipelineName(Queue.Pipeline)) );
+			}
+			Resource->TrackedState = Data_SetTrackedAccess.State;
+			Resource->ReleaseOpRef();
 			break;
-
+		}
 		case EOpType::AcquireTransient:
 			Data_AcquireTransient.Resource->TransientState.Acquire(Data_AcquireTransient.Resource, Data_AcquireTransient.CreateBacktrace, Queue.Pipeline);
 			Data_AcquireTransient.Resource->ReleaseOpRef();

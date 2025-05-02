@@ -382,17 +382,6 @@ void FRHICommandBeginTransitions::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(BeginTransitions);
 
-	// Create the platform level transitions
-	if (GRHIGlobals.EnableHighLevelTransitionPatching)
-	{
-		for (const FRHITransition* Transition : Transitions)
-		{
-			const bool bCleanupInfoData = !CmdList.NeedsAllPlanes();
-			Transition->CreatePlatformTransitionThreadSafe(bCleanupInfoData);
-			checkSlow(Transition->IsPlatformLevelCreated());
-		}
-	}
-
 	INTERNAL_DECORATOR_COMPUTE(RHIBeginTransitions)(Transitions);
 
 	for (const FRHITransition* Transition : Transitions)
@@ -405,17 +394,6 @@ void FRHICommandEndTransitions::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(EndTransitions);
 
-	// Create the platform level transitions
-	if (GRHIGlobals.EnableHighLevelTransitionPatching)
-	{
-		for (const FRHITransition* Transition : Transitions)
-		{
-			const bool bCleanupInfoData = !CmdList.NeedsAllPlanes();
-			Transition->CreatePlatformTransitionThreadSafe(bCleanupInfoData);
-			checkSlow(Transition->IsPlatformLevelCreated());
-		}
-	}
-
 	INTERNAL_DECORATOR_COMPUTE(RHIEndTransitions)(Transitions);
 
 	for (const FRHITransition* Transition : Transitions)
@@ -427,15 +405,6 @@ void FRHICommandEndTransitions::Execute(FRHICommandListBase& CmdList)
 void FRHICommandResourceTransition::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(ResourceTransition);
-
-	// Create FRHITransition from FRHITransitionHighLevel with Platform information
-	if (GRHIGlobals.EnableHighLevelTransitionPatching)
-	{
-		const bool bCleanupInfoData = true;
-		Transition->CreatePlatformTransitionThreadSafe(bCleanupInfoData);
-	}
-
-	checkSlow(Transition->IsPlatformLevelCreated());
 
 	INTERNAL_DECORATOR_COMPUTE(RHIBeginTransitions)(MakeArrayView((const FRHITransition**)&Transition, 1));
 	INTERNAL_DECORATOR_COMPUTE(RHIEndTransitions)(MakeArrayView((const FRHITransition**)&Transition, 1));

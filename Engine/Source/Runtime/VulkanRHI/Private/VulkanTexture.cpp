@@ -1009,6 +1009,14 @@ FVulkanDynamicRHI::FCreateTextureResult FVulkanDynamicRHI::BeginCreateTextureInt
 
 	FVulkanTexture* Texture = new FVulkanTexture(*Device, CreateDesc, InTransientHeapAllocation);
 
+	const bool bNeedsAllPlanes = Device->NeedsAllPlanes();
+
+	if (bNeedsAllPlanes)
+	{
+		Texture->AllPlanesTrackedAccess[0] = CreateDesc.InitialState;
+		Texture->AllPlanesTrackedAccess[1] = CreateDesc.InitialState;
+	}
+
 	const bool bIsTransientResource = (InTransientHeapAllocation != nullptr);
 	const bool bDoInitialClear = VKHasAnyFlags(Texture->ImageUsageFlags, VK_IMAGE_USAGE_SAMPLED_BIT) &&
 		EnumHasAnyFlags(CreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable) &&
