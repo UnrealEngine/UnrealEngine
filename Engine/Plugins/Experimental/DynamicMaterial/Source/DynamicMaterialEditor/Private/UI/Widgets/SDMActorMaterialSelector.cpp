@@ -72,15 +72,11 @@ TSharedRef<SWidget> SDMActorMaterialSelector::CreateSelectorLayout()
 
 	const UObject* CurrentOuter = nullptr;
 
-	for (const FDMObjectMaterialProperty& ActorMaterialProperty : ActorProperties)
+	for (int32 Index = 0; Index < ActorProperties.Num(); ++Index)
 	{
-		if (!ActorMaterialProperty.IsValid())
-		{
-			continue;
-		}
+		const FDMObjectMaterialProperty& ActorMaterialProperty = ActorProperties[Index];
 
-		// Only show material elements on the selector
-		if (!ActorMaterialProperty.IsElement())
+		if (!ActorMaterialProperty.IsValid())
 		{
 			continue;
 		}
@@ -88,13 +84,6 @@ TSharedRef<SWidget> SDMActorMaterialSelector::CreateSelectorLayout()
 		const UObject* Outer = ActorMaterialProperty.GetOuter();
 
 		if (!IsValid(Outer))
-		{
-			continue;
-		}
-
-		UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ActorMaterialProperty.GetOuter());
-
-		if (!PrimitiveComponent)
 		{
 			continue;
 		}
@@ -117,7 +106,7 @@ TSharedRef<SWidget> SDMActorMaterialSelector::CreateSelectorLayout()
 			.AutoHeight()
 			.HAlign(EHorizontalAlignment::HAlign_Left)
 			[
-				CreateActorMaterialPropertyEntry(PrimitiveComponent, ActorMaterialProperty.GetIndex())
+				CreateActorMaterialPropertyEntry(Index, Cast<UPrimitiveComponent>(ActorMaterialProperty.GetOuter()))
 			];
 	}
 
@@ -143,15 +132,18 @@ TSharedRef<SWidget> SDMActorMaterialSelector::CreateNoPropertiesLayout()
 		.Text(LOCTEXT("NoMaterialSlot", "\n\nThe selected actor contains no primitive components with material slots."));
 }
 
-TSharedRef<SWidget> SDMActorMaterialSelector::CreateActorMaterialPropertyEntry(UPrimitiveComponent* InPrimitiveComponent, 
-	int32 InActorPropertyIndex)
+TSharedRef<SWidget> SDMActorMaterialSelector::CreateActorMaterialPropertyEntry(int32 InActorPropertyIndex, UPrimitiveComponent* InPrimitiveComponent)
 {
 	const FDMObjectMaterialProperty& ActorMaterialProperty = ActorProperties[InActorPropertyIndex];
 
 	constexpr int32 ThumbnailSize = 48;
 
+	UMaterialInterface* Material = InPrimitiveComponent
+		? InPrimitiveComponent->GetMaterial(ActorMaterialProperty.GetIndex())
+		: ActorMaterialProperty.GetMaterialInterface();
+
 	TSharedRef<FAssetThumbnail> Thumbnail = MakeShared<FAssetThumbnail>(
-		InPrimitiveComponent->GetMaterial(ActorMaterialProperty.GetIndex()),
+		Material,
 		ThumbnailSize,
 		ThumbnailSize, 
 		UThumbnailManager::Get().GetSharedThumbnailPool()

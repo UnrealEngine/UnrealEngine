@@ -36,7 +36,7 @@ protected:
 
 	TSharedRef<SWidget> CreateNoPropertiesLayout();
 
-	TSharedRef<SWidget> CreateActorMaterialPropertyEntry(UPrimitiveComponent* InPrimitiveComponent, int32 InActorPropertyIndex);
+	TSharedRef<SWidget> CreateActorMaterialPropertyEntry(int32 InActorPropertyIndex, UPrimitiveComponent* InPrimitiveComponent = nullptr);
 
 	FReply OnCreateMaterialButtonClicked(int32 InActorPropertyIndex);
 };

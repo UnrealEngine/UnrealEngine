@@ -12,6 +12,7 @@ class FProperty;
 class UDynamicMaterialInstance;
 class UDynamicMaterialModel;
 class UDynamicMaterialModelBase;
+class UMaterialInterface;
 class UObject;
 class UPrimitiveComponent;
 
@@ -42,6 +43,8 @@ struct FDMObjectMaterialProperty
 	DYNAMICMATERIALEDITOR_API UDynamicMaterialModelBase* GetMaterialModelBase() const;
 
 	DYNAMICMATERIALEDITOR_API UDynamicMaterialInstance* GetMaterial() const;
+	
+	DYNAMICMATERIALEDITOR_API UMaterialInterface* GetMaterialInterface() const;
 
 	DYNAMICMATERIALEDITOR_API bool IsValid() const;
 

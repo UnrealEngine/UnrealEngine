@@ -58,6 +58,11 @@ UDynamicMaterialModelBase* FDMObjectMaterialProperty::GetMaterialModelBase() con
 
 UDynamicMaterialInstance* FDMObjectMaterialProperty::GetMaterial() const
 {
+	return Cast<UDynamicMaterialInstance>(GetMaterialInterface());
+}
+
+UMaterialInterface* FDMObjectMaterialProperty::GetMaterialInterface() const
+{
 	UObject* Outer = OuterWeak.Get();
 
 	if (!Outer)
@@ -94,10 +99,7 @@ UDynamicMaterialInstance* FDMObjectMaterialProperty::GetMaterial() const
 			}
 		}
 
-		if (Material)
-		{
-			return Cast<UDynamicMaterialInstance>(Material);
-		}
+		return Material;
 	}
 	else if (Index != INDEX_NONE)
 	{
@@ -105,7 +107,7 @@ UDynamicMaterialInstance* FDMObjectMaterialProperty::GetMaterial() const
 		{
 			if (Index >= 0 && Index < Component->GetNumMaterials())
 			{
-				return Cast<UDynamicMaterialInstance>(Component->GetMaterial(Index));
+				return Component->GetMaterial(Index);
 			}
 		}
 	}
