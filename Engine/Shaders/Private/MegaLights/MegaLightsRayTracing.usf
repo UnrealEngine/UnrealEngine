@@ -20,7 +20,6 @@ Buffer<uint> CompactedTraceTexelAllocator;
 #ifdef InitCompactedTraceTexelIndirectArgsCS
 
 RWBuffer<uint> RWIndirectArgs;
-Texture2D<uint> DownsampledTileMask;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void InitCompactedTraceTexelIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)

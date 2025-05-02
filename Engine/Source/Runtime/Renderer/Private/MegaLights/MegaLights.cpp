@@ -1763,10 +1763,6 @@ static void InternalRenderMegaLights(
 		const FIntPoint DownsampledViewSizeInTiles = FIntPoint::DivideAndRoundUp(DownsampledViewSize, MegaLights::TileSize);
 		const int32 DownsampledTileDataStride = DownsampledViewSizeInTiles.X * DownsampledViewSizeInTiles.Y;
 
-		FRDGTextureRef DownsampledTileMask = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(FMath::DivideAndRoundUp<FIntPoint>(DownsampledBufferSize, MegaLights::TileSize), PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			TEXT("MegaLights.DownsampledTileMask"));
-
 		FMegaLightsParameters MegaLightsParameters;
 		{
 			MegaLightsParameters.ViewUniformBuffer = View.ViewUniformBuffer;
@@ -1796,7 +1792,6 @@ static void InternalRenderMegaLights(
 			MegaLightsParameters.NumSamplesPerPixelDivideShift.X = FMath::FloorLog2(NumSamplesPerPixel2d.X);
 			MegaLightsParameters.NumSamplesPerPixelDivideShift.Y = FMath::FloorLog2(NumSamplesPerPixel2d.Y);
 			MegaLightsParameters.MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState);
-			MegaLightsParameters.DownsampledTileMask = DownsampledTileMask;
 			MegaLightsParameters.DownsampledSceneDepth = DownsampledSceneDepth;
 			MegaLightsParameters.DownsampledSceneWorldNormal = DownsampledSceneWorldNormal;
 			MegaLightsParameters.DownsampledBufferInvSize = FVector2f(1.0f) / DownsampledBufferSize;
