@@ -157,13 +157,6 @@ struct FBindId : FStructId {};
 inline FDeclId LowerCast(FBindId Id) { return static_cast<FDeclId>(FStructId(Id)); }
 inline FBindId UpCast(FDeclId Id) { return static_cast<FBindId>(FStructId(Id)); }
 
-// Interface for type-erasing / lowering FBindId to FDeclId
-struct IBindIds
-{
-	virtual ~IBindIds() = default;
-	virtual FDeclId Lower(FBindId BindId) const = 0;
-};
-
 // Either a runtime FStructId or FEnumId of a member
 struct FInnerId
 {
@@ -360,6 +353,8 @@ using FOptionalConcreteTypenameId = TOptionalId<FConcreteTypenameId>;
 template<class IdType>
 inline constexpr TOptionalId<IdType> ToOptional(IdType Id) { return Id; }
 
+inline FOptionalInnerId			ToOptionalInner(FOptionalEnumId In)		{ return static_cast<const FOptionalInnerId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalInnerId			ToOptionalInner(FOptionalStructId In)	{ return static_cast<const FOptionalInnerId&>(static_cast<const FOptionalId&>(In)); }
 inline FOptionalEnumId			ToOptionalEnum(FOptionalInnerId In)		{ return static_cast<const FOptionalEnumId&>(static_cast<const FOptionalId&>(In)); }
 inline FOptionalStructId		ToOptionalStruct(FOptionalInnerId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
 inline FOptionalStructId		ToOptionalStruct(FOptionalDeclId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
@@ -379,7 +374,6 @@ struct FNestedScope
 	bool operator==(FNestedScope O) const { return Outer.AsInt() == O.Outer.AsInt() && Inner.Name == O.Inner.Name; }
 	friend uint32 GetTypeHash(FNestedScope Scope) { return HashCombineFast(Scope.Outer.AsInt(), Scope.Inner.Name.Idx); };
 };
-
 
 struct FParameterIndexRange : FBaseTypenameId { using FBaseTypenameId::FBaseTypenameId; };
 
@@ -465,7 +459,6 @@ template<> inline constexpr FUnpackedLeafType ReflectArithmetic<char>		= { ELeaf
 template<> inline constexpr FUnpackedLeafType ReflectArithmetic<char8_t>	= { ELeafType::Unicode,	ELeafWidth::B8 };
 template<> inline constexpr FUnpackedLeafType ReflectArithmetic<char16_t>	= { ELeafType::Unicode,	ELeafWidth::B16 };
 template<> inline constexpr FUnpackedLeafType ReflectArithmetic<char32_t>	= { ELeafType::Unicode,	ELeafWidth::B32 };
-
 
 template<Arithmetic T>
 inline constexpr FUnpackedLeafType MakeLeafType() { return ReflectArithmetic<T>; }

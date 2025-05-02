@@ -52,9 +52,14 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 {
 	static_assert(std::is_same_v<decltype(FTransform().GetTranslation().X), double>);
 	
-	const FStructDeclaration& VectorDecl = Ctx.Declarations.Get(LowerCast(VectorId));
-	const FStructDeclaration& QuatDecl = Ctx.Declarations.Get(LowerCast(QuatId));
-	FDenseMemberBuilder Inner = { Ctx.Scratch, Ctx.Declarations.GetDebug() };
+	static const struct
+	{
+		FStructDeclarationPtr Vector;
+		FStructDeclarationPtr Quat;
+	}
+	Decls = { &Ctx.Schemas.GetDeclaration(VectorId), &Ctx.Schemas.GetDeclaration(QuatId) };
+
+	FDenseMemberBuilder Inner = { Ctx.Scratch, Ctx.Schemas.GetDebug() };
 
 	FVector T = Src.GetTranslation();
 	FQuat R = Src.GetRotation();
@@ -64,24 +69,24 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 	{
 		if (T != Default->GetTranslation())
 		{
-			Dst.AddStruct(MemberIds[(uint8)EMember::Translate], VectorId, Inner.BuildHomogeneous(VectorDecl, T.X, T.Y, T.Z));
+			Dst.AddStruct(MemberIds[(uint8)EMember::Translate], VectorId, Inner.BuildHomogeneous(*Decls.Vector, T.X, T.Y, T.Z));
 		}
 
 		if (R != Default->GetRotation())
 		{
-			Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(QuatDecl, R.X, R.Y, R.Z, R.W));
+			Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(*Decls.Quat, R.X, R.Y, R.Z, R.W));
 		}
 
 		if (S != Default->GetScale3D())
 		{
-			Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(VectorDecl, S.X, S.Y, S.Z));
+			Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(*Decls.Vector, S.X, S.Y, S.Z));
 		}
 	}
 	else
 	{	
-		Dst.AddStruct(MemberIds[(uint8)EMember::Translate], VectorId, Inner.BuildHomogeneous(VectorDecl, T.X, T.Y, T.Z));		
-		Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(QuatDecl, R.X, R.Y, R.Z, R.W));
-		Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(VectorDecl, S.X, S.Y, S.Z));
+		Dst.AddStruct(MemberIds[(uint8)EMember::Translate], VectorId, Inner.BuildHomogeneous(*Decls.Vector, T.X, T.Y, T.Z));		
+		Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(*Decls.Quat, R.X, R.Y, R.Z, R.W));
+		Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(*Decls.Vector, S.X, S.Y, S.Z));
 	}
 }
 

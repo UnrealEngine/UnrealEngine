@@ -18,11 +18,11 @@ namespace PlainProps
 // Rewrite as a more compact data structure once we get a large number of ids
 struct FWriteIds
 {
-	FWriteIds(const FIdIndexerBase& DeclaredIds, const IBindIds& BindIds, const FBuiltSchemas& Schemas, ESchemaFormat Format);
+	FWriteIds(const FIdIndexerBase& DeclaredIds, const IDeclarations& Decls, const FBuiltSchemas& Schemas, ESchemaFormat Format);
 
 	bool								HasStableNames() const { return !Names.IsEmpty(); }
 
-	const IBindIds&						BindIds;
+	const IDeclarations&				Declarations;
 
 	TArray<FOptionalNameId>				Names;
 	TArray<FOptionalNestedScopeId>		NestedScopes;
@@ -222,8 +222,8 @@ static void CopyUsed(TArray<ItemType>& Out, const TArray<IdType>& Kept, IndexerT
 	}
 }
 
-FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IBindIds& InBindIds, const FBuiltSchemas& Schemas, ESchemaFormat Format)
-: BindIds(InBindIds)
+FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IDeclarations& Decls, const FBuiltSchemas& Schemas, ESchemaFormat Format)
+: Declarations(Decls)
 , Debug(Ids)
 {
 	Structs.Init(NoId, Ids.NumStructs());
@@ -298,9 +298,8 @@ FStructSchemaId FWriteIds::RemapStruct(FStructId OldId) const
 	}
 
 	// Could optimize by caching Structs[OldBindId.Idx] here
-	FDeclId OldDeclId = BindIds.Lower(FBindId(OldId));
+	FDeclId OldDeclId = Declarations.Lower(FBindId(OldId));
 	return Structs[OldDeclId.Idx].Get();
-
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -820,10 +819,10 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FWriter::FWriter(const FIdIndexerBase& AllIds, const IBindIds& BindIds, const FBuiltSchemas& InSchemas, ESchemaFormat Format)
+FWriter::FWriter(const FIdIndexerBase& AllIds, const IDeclarations& Declarations, const FBuiltSchemas& InSchemas, ESchemaFormat Format)
 : Schemas(InSchemas)
 , Debug(AllIds)
-, NewIds(new FWriteIds(AllIds, BindIds, InSchemas, Format))
+, NewIds(new FWriteIds(AllIds, Declarations, InSchemas, Format))
 {}
 
 FWriter::~FWriter()

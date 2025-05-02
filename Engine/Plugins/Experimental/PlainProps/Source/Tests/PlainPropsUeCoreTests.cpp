@@ -35,7 +35,7 @@ namespace PlainProps::UE::Test
 
 static TIdIndexer<FSensitiveName>	GNames;
 static FDebugIds					GDebug(GNames);
-static FDeclarations				GTypes(GDebug);
+static FEnumDeclarations			GEnums(GDebug);
 static FSchemaBindings				GSchemas(GDebug);
 static FCustomBindingsBottom		GCustoms(GDebug);
 static FCustomBindingsOverlay		GDeltaCustoms(GCustoms);
@@ -60,7 +60,7 @@ struct FDefaultRuntime
 	using Ids = FRuntimeIds;
 	template<class T> using CustomBindings = TCustomBind<T>;
 
-	static FDeclarations&			GetTypes()			{ return GTypes; }
+	static FEnumDeclarations&		GetEnums()			{ return GEnums; }
 	static FSchemaBindings&			GetSchemas()		{ return GSchemas; }
 	static FCustomBindings&			GetCustoms()		{ return GCustoms; }
 };
@@ -83,8 +83,8 @@ struct TScopedEnumDeclaration
 	using Ctti = CttiOf<Enum>;
 
 	FEnumId Id;
-	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Ctti, Ids>(Runtime::GetTypes(), Mode)) {}
-	~TScopedEnumDeclaration() { Runtime::GetTypes().DropEnum(Id); }
+	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Ctti, Ids>(Runtime::GetEnums(), Mode)) {}
+	~TScopedEnumDeclaration() { Runtime::GetEnums().Drop(Id); }
 };
 
 template<class T>
@@ -92,31 +92,27 @@ using TScopedDefaultStructBinding = TScopedStructBinding<T, FDefaultRuntime>;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Maybe replace with macro, e.g. PP_DECLARE_CUSTOM_DENSE_STRUCT(FRuntimeIds, FName, void, Idx)
-struct FNameDeclaration 
-{
-	FDeclId				Id;
-	FMemberId			Idx;
-
-	FNameDeclaration(FType Type = IndexStructName<FRuntimeIds, ETypename::Decl, TTypename<FName>>())
-	: Id(FRuntimeIds::IndexStruct(Type))
-	, Idx(FRuntimeIds::IndexMember("Idx"))
-	{
-		GTypes.DeclareStruct(Id, Type, 123, MakeArrayView(&Idx, 1), EMemberPresence::RequireAll);
-	}
-
-	~FNameDeclaration()
-	{
-		GTypes.DropStructRef(Id);
-	}
-};
 
 struct FNameBinding final : ICustomBinding
 {
+	const FDualStructId	Id;
+	const FMemberId		IdxName;
+	TSet<FName>			Names;
+
+	FNameBinding()
+	: Id(IndexStructDualId<FRuntimeIds, TTypename<FName>>())
+	, IdxName(FRuntimeIds::IndexMember("Idx"))
+	{}
+
+	FStructDeclarationPtr Declare() const
+	{
+		return PlainProps::Declare({Id, NoId, 0, EMemberPresence::RequireAll, {IdxName}, {Specify<int32>()}});
+	}
+
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void*, const FSaveContext& Ctx) override
 	{
 		FSetElementId Idx = Names.Add(*static_cast<const FName*>(Src));
-		Dst.Add(Declaration.Idx, Idx.AsInteger());
+		Dst.Add(IdxName, Idx.AsInteger());
 	}
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override
@@ -131,9 +127,6 @@ struct FNameBinding final : ICustomBinding
 		FName B = *static_cast<const FName*>(StructB);
 		return A.IsEqual(B, ENameCase::CaseSensitive);
 	}
-
-	FNameDeclaration	Declaration;
-	TSet<FName>			Names;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -142,6 +135,7 @@ class FBatchSaver
 {
 public:
 	explicit FBatchSaver(const FCustomBindings& CustomBase);
+	virtual ~FBatchSaver() {}
 
 	template<class T>
 	void						Save(T&& Object);
@@ -161,21 +155,21 @@ private:
 FBatchSaver::FBatchSaver(const FCustomBindings& Underlay)
 : Customs(Underlay)
 {
-	Customs.BindStruct(UpCast(SavedNames.Declaration.Id), SavedNames, GTypes.Get(SavedNames.Declaration.Id), {});
+	Customs.BindStruct(UpCast(SavedNames.Id), SavedNames, SavedNames.Declare(), {});
 }
 
 template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
 	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
-	SavedObjects.Emplace(Id.DeclId, SaveStruct(&Object, Id.BindId, {{GTypes, GSchemas, Customs}, Scratch}));
+	SavedObjects.Emplace(Id.DeclId, SaveStruct(&Object, Id.BindId, {{GSchemas, Customs}, Scratch}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
 	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
-	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {{GTypes, GSchemas, Customs}, Scratch}))
+	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {{GSchemas, Customs}, Scratch}))
 	{
 		SavedObjects.Emplace(Id.DeclId, MoveTemp(Delta));
 		return true;
@@ -204,8 +198,8 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructId>* OutMemoryIds) const
 	ESchemaFormat Format = OutMemoryIds ? ESchemaFormat::InMemoryNames : ESchemaFormat::StableNames;
 
 	// Build partial schemas
-	const FStructBindIds BindIds(Customs, GSchemas);
-	FSchemasBuilder SchemaBuilders(GTypes, GNames, BindIds, Scratch, Format);
+	const FBindDeclarations Types(GEnums, Customs, GSchemas);
+	FSchemasBuilder SchemaBuilders(GNames, Types,  Scratch, Format);
 	for (const IdBuiltStructPair& Object : SavedObjects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
@@ -217,7 +211,7 @@ TArray64<uint8> FBatchSaver::Write(TArray<FStructId>* OutMemoryIds) const
 	}
 
 	// Filter out declared but unused names and ids
-	FWriter Writer(GNames, BindIds, Schemas, Format);
+	FWriter Writer(GNames, Types, Schemas, Format);
 	TArray<FSensitiveName> UsedNames;
 	UsedNames.Reserve(Writer.GetUsedNames().Num());
 	for (FNameId Name : Writer.GetUsedNames())
@@ -406,12 +400,12 @@ public:
 
 		// Read names and bind custom loader
 		NameBinding.Names.Append(GrabNumAndArray<FName>(It));
-		Customs.BindStruct(UpCast(NameBinding.Declaration.Id), NameBinding, GTypes.Get(NameBinding.Declaration.Id), {});
+		Customs.BindStruct(UpCast(NameBinding.Id), NameBinding, NameBinding.Declare(), {});
 		CHECK(It.Grab<uint32>() == Magics[5]);
 
 		// Finally create load plans
 		TConstArrayView<FStructId> LoadStructIds = RuntimeIds ? RuntimeIds->Translation.GetStructIds(SavedSchemas->NumStructSchemas) : InRuntimeIds;
-		Plans = CreateLoadPlans(Batch, GTypes, Customs, GSchemas, LoadStructIds, Format);
+		Plans = CreateLoadPlans(Batch, Customs, GSchemas, LoadStructIds, Format);
 
 		// Create BatchIds for the loading phase
 		if (RuntimeIds)
@@ -652,9 +646,11 @@ struct FNDCBinding : ICustomBinding
 	const FMemberId MemberIds[1];
 
 	template<class Ids>
-	FNDCBinding(TCustomInit<Ids>)
+	FNDCBinding(TCustomSpecifier<Ids, 1>& Spec)
 	: MemberIds{Ids::IndexMember("X")}
-	{}
+	{
+		Spec.Members[0] = Specify<int32>();
+	}
 
 	void Save(FMemberBuilder& Dst, const FNDC& Src, const FNDC*, const FSaveContext&) const
 	{

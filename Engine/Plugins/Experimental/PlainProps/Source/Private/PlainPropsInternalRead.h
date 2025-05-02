@@ -82,10 +82,11 @@ struct TSchemaRange
 		static_assert(bStructSchema ^ std::is_convertible_v<T, FEnumSchema>);
 	}
 	
-	TSchemaIterator<T>				begin() const		{ return { Base, Offsets.begin() }; }
-	TSchemaIterator<T>				end() const			{ return { Base, Offsets.end() }; }
-	T&								First() const		{ return *reinterpret_cast<T*>(Base + Offsets[0]); }
-	T&								Last() const		{ return *reinterpret_cast<T*>(Base + Offsets.Last()); }
+	TSchemaIterator<T>				begin() const					{ return { Base, Offsets.begin() }; }
+	TSchemaIterator<T>				end() const						{ return { Base, Offsets.end() }; }
+	T&								First() const					{ return *reinterpret_cast<T*>(Base + Offsets[0]); }
+	T&								Last() const					{ return *reinterpret_cast<T*>(Base + Offsets.Last()); }
+	T&								operator[](uint32 Idx) const	{ return *reinterpret_cast<T*>(Base + Offsets[Idx]); }
 
 	uintptr_t						Base;
 	TConstArrayView<uint32>			Offsets;

@@ -44,11 +44,8 @@ struct FBuiltSchemas
 class FSchemasBuilder
 {
 public:
-	using FStructDeclarations = TConstArrayView<TUniquePtr<FStructDeclaration>>;
-	using FEnumDeclarations = TConstArrayView<TUniquePtr<FEnumDeclaration>>;
 
-	PLAINPROPS_API FSchemasBuilder(const FDeclarations& Types, const FIds& InIds, const IBindIds& InBindIds, FScratchAllocator& InScratch, ESchemaFormat InFormat);
-	PLAINPROPS_API FSchemasBuilder(FStructDeclarations InStructs, FEnumDeclarations InEnums, const FIds& InIds, const IBindIds& BindIds, FScratchAllocator& Scratch, ESchemaFormat InFormat);
+	PLAINPROPS_API FSchemasBuilder(const FIds& Names, const IDeclarations& Types, FScratchAllocator& InScratch, ESchemaFormat InFormat);
 	PLAINPROPS_API ~FSchemasBuilder();
 
 	PLAINPROPS_API FEnumSchemaBuilder&			NoteEnum(FEnumId Id);
@@ -61,12 +58,10 @@ public:
 	FDebugIds									GetDebug() const { return Debug; }
 
 private:
-	FStructDeclarations							DeclaredStructs;
-	FEnumDeclarations							DeclaredEnums;
+	const IDeclarations&						Declarations;
 	TSet<FStructId>								StructIndices;
 	TSet<FEnumId>								EnumIndices;
 	const FIds&									Ids;
-	const IBindIds&								BindIds;
 	ESchemaFormat								Format;
 	TPagedArray<FStructSchemaBuilder, 4096>		Structs;		// TPagedArray for stable references
 	TPagedArray<FEnumSchemaBuilder, 4096>		Enums;			// TPagedArray for stable references

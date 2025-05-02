@@ -568,19 +568,21 @@ struct TPairBinding : ICustomBinding
 	using Type = TPair<K,V>;
 
 	template<class Ids>
-	TPairBinding(TCustomInit<Ids> Init)
+	TPairBinding(TCustomSpecifier<Ids, 2>& Spec)
 	: MemberIds{Ids::IndexMember("Key"), Ids::IndexMember("Value")}
-	, Key(Init, { MemberIds[0] })
-	, Value(Init, { MemberIds[1] })
-	{}
+	, Key(Spec, { MemberIds[0] })
+	, Value(Spec, { MemberIds[1] })
+	{
+		Spec.SetMembers(Key.SpecMember(), Value.SpecMember());
+	}
 
-	void Save(FMemberBuilder& Dst, const TPair<K,V>& Src, const Type* Default, const FSaveContext& Ctx) const
+	inline void Save(FMemberBuilder& Dst, const TPair<K,V>& Src, const Type* Default, const FSaveContext& Ctx) const
 	{
 		Dst.Add(MemberIds[0], Key.SaveMember(Src.Key, Ctx));
 		Dst.Add(MemberIds[1], Value.SaveMember(Src.Value, Ctx));
 	}
 		
-	void Load(TPair<K,V>& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	inline void Load(TPair<K,V>& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 	{
 		FMemberLoader Members(Src);
 		check(Members.PeekName() == MemberIds[0]);
@@ -626,17 +628,20 @@ struct FTransformBinding : ICustomBinding
 {
 	using Type = FTransform;
 	enum class EMember : uint8 { Translate, Rotate, Scale };
-	const FMemberId		MemberIds[3];
-	const FBindId		VectorId;
-	const FBindId		QuatId;
+
+	const FMemberId					MemberIds[3];
+	const FDualStructId				VectorId;
+	const FDualStructId				QuatId;
 
 	template<class Ids>
-	FTransformBinding(TCustomInit<Ids>)
+	FTransformBinding(TCustomSpecifier<Ids, 3>& Spec)
 	: MemberIds{Ids::IndexMember("Translate"), Ids::IndexMember("Rotate"), Ids::IndexMember("Scale")}
 	, VectorId(GetStructBindId<Ids, FVector>())
 	, QuatId(GetStructBindId<Ids, FQuat>())
-	{}
-
+	{
+		Spec.SetMembers(VectorId, QuatId, VectorId);
+	}
+	
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FTransform& Src, const FTransform* Default, const FSaveContext& Context) const;
 	PLAINPROPS_API void	Load(FTransform& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	PLAINPROPS_API bool Diff(const FTransform& A, const FTransform& B, FDiffContext& Ctx) const;
@@ -649,11 +654,13 @@ struct FGuidBinding : ICustomBinding
 {
 	using Type = FGuid;
 	const FMemberId MemberIds[4];
-
+	
 	template<class Ids>
-	FGuidBinding(TCustomInit<Ids>)
+	FGuidBinding(TCustomSpecifier<Ids, 4>& Spec)
 	: MemberIds{Ids::IndexMember("A"), Ids::IndexMember("B"), Ids::IndexMember("C"), Ids::IndexMember("D")}
-	{}
+	{
+		Spec.FillMembers(SpecHex32);
+	}
 
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FGuid& Src, const FGuid* Default, const FSaveContext&) const;
 	PLAINPROPS_API void	Load(FGuid& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -668,10 +675,12 @@ struct FColorBinding : ICustomBinding
 	const FMemberId MemberIds[4];
 
 	template<class Ids>
-	FColorBinding(TCustomInit<Ids>)
+	FColorBinding(TCustomSpecifier<Ids, 4>& Spec)
 	: MemberIds{Ids::IndexMember("B"), Ids::IndexMember("G"), Ids::IndexMember("R"), Ids::IndexMember("A")}
-	{}
-
+	{
+		Spec.FillMembers(Specify<decltype(FColor::R)>());
+	}
+	
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FColor& Src, const FColor* Default, const FSaveContext&) const;
 	PLAINPROPS_API void	Load(FColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	inline static  bool Diff(FColor A, FColor B, const FBindContext&) { return A != B; }
@@ -685,10 +694,12 @@ struct FLinearColorBinding : ICustomBinding
 	const FMemberId MemberIds[4];
 
 	template<class Ids>
-	FLinearColorBinding(TCustomInit<Ids>)
+	FLinearColorBinding(TCustomSpecifier<Ids, 4>& Spec)
 	: MemberIds{Ids::IndexMember("R"), Ids::IndexMember("G"), Ids::IndexMember("B"), Ids::IndexMember("A")}
-	{}
-
+	{
+		Spec.FillMembers(Specify<decltype(FLinearColor::R)>());
+	}
+	
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FLinearColor& Src, const FLinearColor* Default, const FSaveContext&) const;
 	PLAINPROPS_API void	Load(FLinearColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	inline static  bool Diff(FLinearColor A, FLinearColor B, const FBindContext&) { return A != B; }
@@ -727,7 +738,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 	const TMemberSerializer<ElemType> Elems;
 
 	template<class Ids>	
-	TBaseDeltaBinding(TCustomInit<Ids> Init)
+	TBaseDeltaBinding(TCustomInit<Ids>& Init)
 	: FBaseDeltaBinding(FBaseDeltaBinding::Cache<Ids>())
 	, Elems(Init, bIsSet ? MakeArrayView(MemberIds) : MakeArrayView({AddId()}))
 	{}
@@ -969,10 +980,12 @@ struct TSetDeltaBinding : TBaseDeltaBinding<TSet<T, KeyFuncs, SetAllocator>, T>
 	};
 		
 	template<class Ids>	
-	TSetDeltaBinding(TCustomInit<Ids> Init)
-	: Super(Init)
-	{}
-	
+	TSetDeltaBinding(TCustomSpecifier<Ids, 2>& Spec)
+	: Super(Spec)
+	{
+		Spec.FillMembers(FMemberSpec(Super::MaxSize, Super::Elems.SpecMember()));
+	}
+
 	inline void Save(FMemberBuilder& Dst, const SetType& Src, const SetType* Default, const FSaveContext& Ctx) const
 	{
 		Super::SaveDelta(Dst, Src, Default, Ctx, /* Keys */ Super::Elems);
@@ -1001,11 +1014,14 @@ struct TMapDeltaBinding : TBaseDeltaBinding<TMap<K, V, SetAllocator, KeyFuncs>, 
 	const TMemberSerializer<K> Keys;
 	
 	template<class Ids>	
-	TMapDeltaBinding(TCustomInit<Ids> Init)
-	: Super(Init)
-	, Keys(Init, {FBaseDeltaBinding::DelId()})
-	{}
-	
+	TMapDeltaBinding(TCustomSpecifier<Ids, 2>& Spec)
+	: Super(Spec)
+	, Keys(Spec, {FBaseDeltaBinding::DelId()})
+	{
+		Spec.Members[0] = FMemberSpec(Super::MaxSize, Keys.SpecMember());
+		Spec.Members[1] = FMemberSpec(Super::MaxSize, Super::Elems.SpecMember());
+	}
+		
 	inline void Save(FMemberBuilder& Dst, const MapType& Src, const MapType* Default, const FSaveContext& Ctx) const
 	{
 		Super::SaveDelta(Dst, Src, Default, Ctx, Keys);
@@ -1015,17 +1031,6 @@ struct TMapDeltaBinding : TBaseDeltaBinding<TMap<K, V, SetAllocator, KeyFuncs>, 
 	{
 		Super::LoadDelta(Dst, Src, Method, Keys);
 	}
-};
-
-struct FEmptyVariantStateBinding : ICustomBinding
-{
-	using Type = FEmptyVariantState;
-	static constexpr std::initializer_list<FMemberId> MemberIds = {};
-
-	template<class Ids> FEmptyVariantStateBinding(TCustomInit<Ids>) {}
-	void Save(FMemberBuilder& Dst, const FEmptyVariantState& Src, const FEmptyVariantState*, const FSaveContext&) const { }
-	void Load(FEmptyVariantState& Dst, FStructLoadView Src, ECustomLoadMethod Method) const { }
-	static bool Diff(const FEmptyVariantState& A, const FEmptyVariantState& B, const FBindContext&) { return false; }
 };
 
 template <typename T, typename... Ts>
@@ -1070,20 +1075,23 @@ struct TVariantBinding : ICustomBinding
 {
 	using Type = TVariant<Ts...>;
 	using TSerializers = std::tuple<TMemberSerializer<Ts>...>;
+	static constexpr uint32 N = sizeof...(Ts);
 
-	const FMemberId MemberIds[sizeof...(Ts)];
+	const FMemberId MemberIds[N];
 	const TSerializers Serializers;
-	static constexpr TVariantMemberFunctions<Ts...> Functions[sizeof...(Ts)] = {{
+	static constexpr TVariantMemberFunctions<Ts...> Functions[N] = {{
 		&TVariantMemberSerializer<Ts,Ts...>::SaveMember,
 		&TVariantMemberSerializer<Ts,Ts...>::LoadMember,
 		&TVariantMemberSerializer<Ts,Ts...>::DiffMember,
 		&TVariantMemberSerializer<Ts,Ts...>::DiffMember}...};
 
 	template<class Ids>
-	TVariantBinding(TCustomInit<Ids> Init)
+	TVariantBinding(TCustomSpecifier<Ids, N>& Spec)
 	: MemberIds{Ids::IndexNumeral(::UE::Core::Private::TParameterPackTypeIndex<Ts, Ts...>::Value)...}
-	, Serializers{{Init, MakeArrayView({MemberIds[::UE::Core::Private::TParameterPackTypeIndex<Ts, Ts...>::Value]})}...}
-	{ }
+	, Serializers{{Spec, MakeArrayView({MemberIds[::UE::Core::Private::TParameterPackTypeIndex<Ts, Ts...>::Value]})}...}
+	{
+		Spec.SetMembers(std::get<TMemberSerializer<Ts>>(Serializers).SpecMember()...);
+	}
 
 	void Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const
 	{
@@ -1140,9 +1148,11 @@ template <> struct TTypename<FTransform>			{ inline static constexpr std::string
 template <> struct TTypename<FGuid>					{ inline static constexpr std::string_view DeclName = "Guid"; };
 template <> struct TTypename<FColor>				{ inline static constexpr std::string_view DeclName = "Color"; };
 template <> struct TTypename<FLinearColor>			{ inline static constexpr std::string_view DeclName = "LinearColor"; };
+template <> struct TTypename<FEmptyVariantState>	{ inline static constexpr std::string_view DeclName = "EmptyVariant"; };
 template <> struct TTypename<FString>				{ inline static constexpr std::string_view RangeBindName = "String"; };
 template <> struct TTypename<FUtf8String>			{ inline static constexpr std::string_view RangeBindName = "Utf8String"; };
 template <> struct TTypename<FAnsiString>			{ inline static constexpr std::string_view RangeBindName = "AnsiString"; };
+
 
 template <typename K, typename V>
 struct TTypename<TPair<K,V>>
@@ -1269,8 +1279,6 @@ struct TCustomBind<TPair<K, V>>
 {
 	using Type = UE::TPairBinding<K, V>;
 };
-
-template<> struct TCustomBind<FEmptyVariantState> { using Type = UE::FEmptyVariantStateBinding; };
 
 template<typename... Ts>
 struct TCustomBind<TVariant<Ts...>>

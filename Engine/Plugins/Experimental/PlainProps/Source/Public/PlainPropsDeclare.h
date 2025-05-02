@@ -6,9 +6,13 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Templates/UniquePtr.h"
+#include <atomic>
+
+template<typename T> class TRefCountPtr;
 
 namespace PlainProps
 {
+struct FStructSpec;
 
 struct FEnumerator
 {
@@ -32,64 +36,75 @@ struct FEnumDeclaration
 	}
 };
 
-enum class EMemberPresence : uint8 { RequireAll, AllowSparse };
-
-struct FStructDeclaration
-{
-	uint32					RefCount;
-	FDeclId					Id;				// Could be removed, might allow declaration dedup among templated types
-	FType					Type;			// Could be removed, might allow declaration dedup among templated types
-	FOptionalDeclId			Super;
-	uint16					Version;
-	uint16					NumMembers;
-	EMemberPresence			Occupancy;
-	FMemberId				MemberOrder[0];
-
-	TConstArrayView<FMemberId> GetMemberOrder() const
-	{
-		return MakeArrayView(MemberOrder, NumMembers);
-	}
-
-	inline static constexpr uint16 MaxMembers = 0xFFFF;
-};
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Enum values are stored as integers. Aliased enum values are illegal, including composite flags.
 // Aliases can be automatically removed on declaration or detected and fail hard.
 enum class EEnumAliases { Strip, Fail };
 
-class FDeclarations
+class FEnumDeclarations
 {
 public:
-	UE_NONCOPYABLE(FDeclarations);
-	explicit FDeclarations(FDebugIds In) : Debug(In) {}
+	UE_NONCOPYABLE(FEnumDeclarations);
+	explicit FEnumDeclarations(FDebugIds In) : Debug(In) {}
 
-	PLAINPROPS_API const FEnumDeclaration&			DeclareEnum(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
-	// Declare struct with ref count 1 or increment it and check that previous declaration matches
-	PLAINPROPS_API const FStructDeclaration&		DeclareStruct(FDeclId Id, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super = {});
-	PLAINPROPS_API const FStructDeclaration&		DeclareNumeralStruct(FDeclId Id, FType Type, TConstArrayView<FMemberId> Numerals, EMemberPresence Occupancy);
-	
-	void											DropEnum(FEnumId Id)			{ Check(Id); DeclaredEnums[Id.Idx].Reset(); }
-	PLAINPROPS_API void								DropStructRef(FDeclId Id);
-
-	const FEnumDeclaration&							Get(FEnumId Id) const			{ Check(Id); return *DeclaredEnums[Id.Idx]; }
-	const FStructDeclaration&						Get(FDeclId Id) const			{ Check(Id); return *DeclaredStructs[Id.Idx]; }
-	PLAINPROPS_API const FStructDeclaration*		Find(FDeclId Id) const;
-	
-	TConstArrayView<TUniquePtr<FEnumDeclaration>>	GetEnums() const				{ return DeclaredEnums; }
-	TConstArrayView<TUniquePtr<FStructDeclaration>>	GetStructs() const				{ return DeclaredStructs; }
-	FDebugIds										GetDebug() const				{ return Debug; }
+	PLAINPROPS_API const FEnumDeclaration&	Declare(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
+	void									Drop(FEnumId Id)				{ Check(Id); Declarations[Id.Idx].Reset(); }
+	const FEnumDeclaration&					Get(FEnumId Id) const			{ Check(Id); return *Declarations[Id.Idx]; }
+	FDebugIds								GetDebug() const				{ return Debug; }
 
 protected:
-	TArray<TUniquePtr<FEnumDeclaration>>			DeclaredEnums;
-	TArray<TUniquePtr<FStructDeclaration>>			DeclaredStructs;
-	FDebugIds										Debug;
+	TArray<TUniquePtr<FEnumDeclaration>>	Declarations;
+	FDebugIds								Debug;
 
 #if DO_CHECK
-	PLAINPROPS_API void								Check(FEnumId Id) const;
-	PLAINPROPS_API void								Check(FDeclId Id) const;
+	PLAINPROPS_API void						Check(FEnumId Id) const;
 #else
-	void											Check(...) const {}
+	void									Check(FEnumId) const {}
 #endif
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+enum class EMemberPresence : uint8 { RequireAll, AllowSparse };
+
+struct FStructDeclaration
+{
+	mutable std::atomic<int32>		RefCount;
+	FDeclId							Id;				// Could be removed, might allow declaration dedup among templated types
+	FOptionalDeclId					Super;
+	uint16							Version;
+	uint16							NumMembers;
+	uint16							NumInnerIds;
+	uint16							NumInnerRanges;
+	EMemberPresence					Occupancy;
+	FMemberId						MemberNames[0];
+
+	const FInnerId*					GetInnerIds() const			{ return AlignPtr<FInnerId>(MemberNames + NumMembers); }
+	const FMemberType*				GetTypes() const			{ return AlignPtr<FMemberType>(GetInnerIds() + NumInnerIds); }
+	const FMemberType*				GetInnerRangeTypes() const	{ return GetTypes() + NumMembers; }
+	TConstArrayView<FMemberId>		GetMemberOrder() const		{ return MakeArrayView(MemberNames, NumMembers); }
+	uint32							CalculateSize() const;
+	
+	void							AddRef() const				{ RefCount.fetch_add(1, std::memory_order_relaxed);	}
+	PLAINPROPS_API bool				Release() const;
+
+	inline static constexpr uint16 MaxMembers = 0xFFFF;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+using FStructDeclarationPtr = ::TRefCountPtr<const FStructDeclaration>;
+
+PLAINPROPS_API FStructDeclarationPtr Declare(FStructSpec Spec);
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct IDeclarations
+{
+	virtual FDeclId						Lower(FBindId BindId) const = 0;
+	virtual const FEnumDeclaration*		Find(FEnumId Id) const = 0;
+	virtual const FStructDeclaration*	Find(FStructId Id) const = 0;
 };
 
 } // namespace PlainProps

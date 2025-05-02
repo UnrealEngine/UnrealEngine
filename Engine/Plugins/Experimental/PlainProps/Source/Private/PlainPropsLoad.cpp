@@ -535,7 +535,6 @@ struct FLoadPlanner
 {
 	// Constructor parameters
 	const FSchemaBatchId							BatchId;
-	const FDeclarations&							Declarations;
 	const FCustomBindings&							Customs;
 	const FSchemaBindings&							Schemas;
 	const TConstArrayView<FStructId>				RuntimeIds;
@@ -557,7 +556,7 @@ struct FLoadPlanner
 
 		if (Format == ESchemaFormat::InMemoryNames)
 		{
-			FLoadIdBinderDummy LoadIds{Declarations.GetDebug()};
+			FLoadIdBinderDummy LoadIds{Schemas.GetDebug()};
 			for (uint32 Idx = 0; Idx < NumPlans; ++Idx)
 			{
 				FLoadIdMapping Mapping;
@@ -571,7 +570,7 @@ struct FLoadPlanner
 		}
 	
 		TConstArrayView<FDeclId> DeclIds(static_cast<const FDeclId*>(RuntimeIds.GetData()), RuntimeIds.Num());
-		FLoadIdBinder LoadIds(DeclIds, Declarations.GetDebug());
+		FLoadIdBinder LoadIds(DeclIds, Schemas.GetDebug());
 		for (uint32 Idx = 0; Idx < NumPlans; ++Idx)
 		{
 			FLoadIdMapping Mapping;
@@ -603,7 +602,7 @@ struct FLoadPlanner
 
 		for (FStructSchemaId UnboundSaveId : UnboundSaveIds)
 		{
-			checkf(false, TEXT("Unbound struct '%s' can't be loaded"), *Declarations.GetDebug().Print(RuntimeIds[UnboundSaveId.Idx]));
+			checkf(false, TEXT("Unbound struct '%s' can't be loaded"), *Schemas.GetDebug().Print(RuntimeIds[UnboundSaveId.Idx]));
 		}
 
 		// Allocate load batch, copy plans and subset schemas, and fixup subset schema plans
@@ -815,10 +814,11 @@ private:
 
 		if (From.NumMembers)
 		{
-			if (const FSchemaBinding* To = Schemas.FindStruct(Mapping.Id))
+			const FStructDeclaration* Decl;
+			if (const FSchemaBinding* To = Schemas.FindStruct(Mapping.Id, /* out */ Decl))
 			{
 				// Possible optimization - some simple memcpy cases doesn't need to resolve the declaration
-				TConstArrayView<FMemberId> ToMemberIds = Declarations.Get(To->DeclId).GetMemberOrder();
+				TConstArrayView<FMemberId> ToMemberIds = Decl->GetMemberOrder();
 				return MakeLoadPlan(From, *To, ToMemberIds, RuntimeIds, LoadIds, /* out */ SubsetSchemaData);	
 			}
 			
@@ -831,9 +831,9 @@ private:
 	}
 };
 
-FLoadBatchPtr CreateLoadPlans(FSchemaBatchId BatchId, const FDeclarations& Declarations, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructId> RuntimeIds, ESchemaFormat Format)
+FLoadBatchPtr CreateLoadPlans(FSchemaBatchId BatchId, const FCustomBindings& Customs, const FSchemaBindings& Schemas, TConstArrayView<FStructId> RuntimeIds, ESchemaFormat Format)
 {
-	return FLoadPlanner{BatchId, Declarations, Customs, Schemas, RuntimeIds}.CreatePlans(Format);
+	return FLoadPlanner{BatchId, Customs, Schemas, RuntimeIds}.CreatePlans(Format);
 }
 
 ////////////////////////////////////////////////////////////////////////////

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsDeclare.h"
+#include "PlainPropsSpecify.h"
 #include "Algo/Compare.h"
 #include "Containers/Set.h"
+#include "Templates/RefCounting.h"
 
 namespace PlainProps
 {
@@ -97,56 +99,14 @@ void CopyItems(T* It, TConstArrayView<T> Items)
 	}
 }
 
-static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FDeclId Id, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super, uint16 NumMembers)
+const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
 {
-	if (static_cast<int32>(Id.Idx) >= Out.Num())
+	if (static_cast<int32>(Id.Idx) >= Declarations.Num())
 	{
-		Out.SetNum(Id.Idx + 1);
-	}
-
-	TUniquePtr<FStructDeclaration>& Ptr = Out[Id.Idx];
-	if (Ptr)
-	{
-		check(Id == Ptr->Id);
-		check(Type == Ptr->Type);
-		check(Super == Ptr->Super);
-		check(Version == Ptr->Version);
-		check(NumMembers == Ptr->NumMembers);
-		check(Occupancy == Ptr->Occupancy);
-		check(Algo::Compare(MemberOrder, Ptr->GetMemberOrder()));
-
-		Ptr->RefCount++;
-	}
-	else
-	{
-		FStructDeclaration Header{1, Id, Type, Super, Version, NumMembers, Occupancy};
-		void* Data = FMemory::Malloc(sizeof(FStructDeclaration) + MemberOrder.Num() * MemberOrder.GetTypeSize());
-		Ptr.Reset(new (Data) FStructDeclaration(Header));
-		CopyItems(Ptr->MemberOrder, MemberOrder);
+		Declarations.SetNum(Id.Idx + 1);
 	}
 	
-	return *Ptr;
-}
-
-const FStructDeclaration& FDeclarations::DeclareStruct(FDeclId Id, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalDeclId Super)
-{
-	checkf(!(Super && Occupancy == EMemberPresence::RequireAll), TEXT("'%s' is a dense substruct, this isn't supported, see BuildSuperStruct()"), *Debug.Print(Id));
-	return Declare(/* out */ DeclaredStructs, Id, Type, Version, MemberOrder, Occupancy, Super, IntCastChecked<uint16>(MemberOrder.Num()));
-}
-
-const FStructDeclaration& FDeclarations::DeclareNumeralStruct(FDeclId Id, FType Type, TConstArrayView<FMemberId> Numerals, EMemberPresence Occupancy)
-{
-	return Declare(/* out */ DeclaredStructs, Id, Type, 0, Numerals, Occupancy, NoId, IntCastChecked<uint16>(Numerals.Num()));
-}
-
-const FEnumDeclaration& FDeclarations::DeclareEnum(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
-{
-	if (static_cast<int32>(Id.Idx) >= DeclaredEnums.Num())
-	{
-		DeclaredEnums.SetNum(Id.Idx + 1);
-	}
-	
-	TUniquePtr<FEnumDeclaration>& Ptr = DeclaredEnums[Id.Idx];
+	TUniquePtr<FEnumDeclaration>& Ptr = Declarations[Id.Idx];
 	checkf(!Ptr, TEXT("'%s' is already declared"), *Debug.Print(Id));
 
 	TArray<FEnumerator, TInlineAllocator<64>> Tmp;
@@ -165,34 +125,114 @@ const FEnumDeclaration& FDeclarations::DeclareEnum(FEnumId Id, FType Type, EEnum
 	return *Ptr;
 }
 
-void FDeclarations::DropStructRef(FDeclId Id)
+#if DO_CHECK
+void FEnumDeclarations::Check(FEnumId Id) const
 {
-	Check(Id);
-	
-	TUniquePtr<FStructDeclaration>& Ptr = DeclaredStructs[Id.Idx];
-	Ptr->RefCount--;
-	if (Ptr->RefCount == 0)
+	checkf(Id.Idx < (uint32)Declarations.Num() && Declarations[Id.Idx], TEXT("'%s' is undeclared"), *Debug.Print(Id));
+}
+#endif
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 FStructDeclaration::CalculateSize() const
+{
+	uint32 Out = sizeof(FStructDeclaration) + NumMembers * sizeof(FMemberId);
+	Out = Align(Out + NumInnerIds * sizeof(FInnerId), alignof(FInnerId));
+	Out = Align(Out + (NumMembers + NumInnerRanges) * sizeof(FMemberType), alignof(FMemberType));
+	return Out;
+}
+
+bool FStructDeclaration::Release() const
+{
+	if (RefCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
 	{
-		Ptr.Reset();
+		delete this;
+		return true;
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FStructDeclarationPtr Declare(FStructSpec In) 
+{
+	check(In.MemberNames.Num() == In.MemberTypes.Num());
+
+	// Extract inner ids
+	TArray<FInnerId, TInlineAllocator<16>> InnerIds;
+	uint32 NumInnerRanges = 0;
+	for (FMemberSpecView Member : In.MemberTypes)
+	{
+		if (Member.InnermostId)
+		{
+			InnerIds.Emplace(Member.InnermostId.Get());
+		}
+		NumInnerRanges += Member.Ranges.Num();
+	}
+
+	// Make header and allocate
+	uint16 NumMembers = IntCastChecked<uint16>(In.MemberNames.Num());
+	uint16 NumInnerIds = IntCastChecked<uint16>(InnerIds.Num());
+	FStructDeclaration Header{1, In.Id, In.Super, In.Version, NumMembers, NumInnerIds, IntCastChecked<uint16>(NumInnerRanges), In.Occupancy};
+	FStructDeclaration* Out = new (FMemory::Malloc(Header.CalculateSize())) FStructDeclaration;
+	FMemory::Memcpy(Out, &Header, sizeof(Header));
+	
+	// Copy footer
+	CopyItems(Out->MemberNames, In.MemberNames);
+	CopyItems(const_cast<FInnerId*>(Out->GetInnerIds()), MakeConstArrayView(InnerIds));
+	FMemberType* TypeIt = const_cast<FMemberType*>(Out->GetTypes());
+	FMemberType* RangeIt = TypeIt + Header.NumMembers;
+	for (FMemberSpecView Member : In.MemberTypes)
+	{
+		if (int32 NumRanges = Member.Ranges.Num())
+		{
+			*TypeIt++ = FMemberType(Member.Ranges[0]);
+			for (ERangeSizeType Range : Member.Ranges.RightChop(1))
+			{
+				*RangeIt++ = FMemberType(Range);
+			}
+			*RangeIt++ = Member.InnermostType;
+		}
+		else
+		{
+			*TypeIt++ = Member.InnermostType;
+		}
+	}
+	check(TypeIt == Out->GetInnerRangeTypes());
+	check(RangeIt == Out->GetInnerRangeTypes() + NumInnerRanges);
+
+	// Make smart pointer
+	return FStructDeclarationPtr(Out, /* bAddRef */ false);	
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMemberSpec::FMemberSpec(ERangeSizeType MaxSize, FMemberSpec Inner)
+: FMemberSpec(Inner)
+{
+	RangeWrap(MaxSize);
+}
+
+FMemberSpec::FMemberSpec(TConstArrayView<FMemberType> Members, FOptionalInnerId InInnermostId)
+: FMemberSpec(Members.Last(), InInnermostId)
+{
+	for (FMemberType Range : Members.LeftChop(1))
+	{
+		RangeWrap(Range);
 	}
 }
 
-const FStructDeclaration*
-FDeclarations::Find(FDeclId Id) const
+FMemberSpec::FMemberSpec(FMemberType Type, TConstArrayView<FMemberType> InnerRangeTypes, FOptionalInnerId InInnermostId)
+: FMemberSpec(InnerRangeTypes.IsEmpty() ? Type : InnerRangeTypes.Last(), InInnermostId)
 {
-	return Id.Idx < uint32(DeclaredStructs.Num()) ? DeclaredStructs[Id.Idx].Get() : nullptr;
+	if (int32 NumRanges = InnerRangeTypes.Num())
+	{
+		RangeWrap(Type);
+		for (FMemberType Nested : InnerRangeTypes.Slice(0, NumRanges - 1))
+		{
+			RangeWrap(Nested);	
+		}
+	}
 }
-
-#if DO_CHECK
-void FDeclarations::Check(FEnumId Id) const
-{
-	checkf(Id.Idx < (uint32)DeclaredEnums.Num() && DeclaredEnums[Id.Idx], TEXT("'%s' is undeclared"), *Debug.Print(Id));
-}
-
-void FDeclarations::Check(FDeclId Id) const
-{
-	checkf(Id.Idx < (uint32)DeclaredStructs.Num() && DeclaredStructs[Id.Idx], TEXT("'%s' is undeclared"), *Debug.Print(Id));
-}
-#endif
 
 } // namespace PlainProps

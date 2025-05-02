@@ -90,4 +90,17 @@ struct FMemberBinderBase
 	FRangeBinding* RangeBindingIt;
 };
 
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+[[nodiscard]] inline FMemberType ToMemberType(FMemberBindType In)
+{
+	switch (In.GetKind())
+	{
+	case EMemberKind::Leaf:		return FMemberType(ToLeafType(In.AsLeaf()));
+	case EMemberKind::Range:	return FMemberType(In.AsRange());
+	default:					return FMemberType(In.AsStruct());
+	}
+}
+
 } // namespace PlainProps

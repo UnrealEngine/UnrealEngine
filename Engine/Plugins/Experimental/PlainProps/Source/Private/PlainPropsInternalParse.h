@@ -9,6 +9,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Misc/Optional.h"
+#include "Templates/RefCounting.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include "Hash/xxhash.h"
@@ -167,14 +168,29 @@ FType MakeType(const FTypeTokens& TypeTokens, FTextIndexer& Names);
 
 ///////////////////////////////////////////////////////////////////////////////
 
+using FStructDeclarations = TArray<FStructDeclarationPtr>;
+
+struct FParseDeclarations final : IDeclarations
+{
+	explicit FParseDeclarations(FDebugIds Dbg) : Enums(Dbg) {}
+	
+	const FEnumDeclaration&				Get(FEnumId Id) { return Enums.Get(Id); }
+	const FStructDeclaration&			Get(FDeclId Id) { return *Structs[Id.Idx]; }
+
+	virtual FDeclId						Lower(FBindId Id) const override final;
+	virtual const FEnumDeclaration*		Find(FEnumId Id) const override { return &Enums.Get(Id); }
+	virtual const FStructDeclaration*	Find(FStructId Id) const override;
+
+	FEnumDeclarations					Enums;
+	FStructDeclarations					Structs;
+};
+
 class FBatchParser
 {
 public:
 	FBatchParser(FYamlTokenizer& InTokenizer, FScratchAllocator& InScratch)
-		: Tokenizer(InTokenizer), Scratch(InScratch), Types(FDebugIds(Names))
-	{ }
-
-	~FBatchParser() {};
+	: Tokenizer(InTokenizer), Scratch(InScratch), Types(FDebugIds(Names))
+	{}
 
 	void Parse(TArray64<uint8>& Out);
 
@@ -189,14 +205,13 @@ private:
 	FYamlTokenizer&									Tokenizer;
 	FScratchAllocator&								Scratch;
 	FTextIndexer									Names;
-	FDeclarations									Types;
+	FParseDeclarations								Types;
 	TArray<TTuple<FStructId, FBuiltStruct*>>		Objects;
 	FParsedSchemas									Schemas;
 	TArray64<FToken>								Tokens;
 	int64											EnumsIdx   = -1;
 	int64											StructsIdx = -1;
 	int64											ObjectsIdx = -1;
-
 };
 
 } // namespace PlainProps

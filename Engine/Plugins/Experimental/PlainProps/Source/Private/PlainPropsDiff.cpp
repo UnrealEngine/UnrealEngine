@@ -114,9 +114,9 @@ bool DiffMember(/* in-out */ FMemberVisitor& It, const void* A, const void* B, C
 template<typename ContextType>
 bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 {
-	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id);
-	const FStructDeclaration& Declaration = Ctx.Declarations.Get(Schema.DeclId);
-	
+	const FStructDeclaration* Declaration;
+	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
+
 	FMemberVisitor It(Schema);
 	if (Schema.HasSuper())
 	{
@@ -126,7 +126,7 @@ bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 		}
 	}
 
-	for (FMemberId Name : Declaration.GetMemberOrder())
+	for (FMemberId Name : Declaration->GetMemberOrder())
 	{
 		if (DiffMember(/* in-out */It, A, B, Ctx, Name))
 		{

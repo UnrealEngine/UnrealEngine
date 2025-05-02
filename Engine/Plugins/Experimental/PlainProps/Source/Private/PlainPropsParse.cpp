@@ -556,11 +556,11 @@ private:
 class FEnumSchemaParser
 {
 public:
-	FEnumSchemaParser(FTokenReader& InTokens, FTextIndexer& InNames, FDeclarations& InTypes)
-		: ScopedReader(InTokens)
-		, Names(InNames)
-		, Types(InTypes)
-		{ }
+	FEnumSchemaParser(FTokenReader& InTokens, FTextIndexer& InNames, FEnumDeclarations& InEnums)
+	: ScopedReader(InTokens)
+	, Names(InNames)
+	, Declarations(InEnums)
+	{}
 
 	bool HasMore() const { return ScopedReader.HasMore(); }
 
@@ -576,7 +576,7 @@ private:
 
 	FScopedTokenReader	ScopedReader;
 	FTextIndexer&	  	Names;
-	FDeclarations&	  	Types;
+	FEnumDeclarations& 	Declarations;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -584,10 +584,9 @@ private:
 class FStructSchemaParser
 {
 public:
-	FStructSchemaParser(
-		FTokenReader& InTokens, FTextIndexer& InNames, FDeclarations& InTypes, FParsedSchemas& InSchemas)
-		: ScopedReader(InTokens), Names(InNames), Types(InTypes), Schemas(InSchemas)
-	{ }
+	FStructSchemaParser(FTokenReader& InTokens, FTextIndexer& InNames, FStructDeclarations& InStructs, FParsedSchemas& InSchemas)
+	: ScopedReader(InTokens), Names(InNames), Declarations(InStructs), Schemas(InSchemas)
+	{}
 
 	bool HasMore() const { return ScopedReader.HasMore(); }
 
@@ -596,17 +595,17 @@ public:
 private:
 	bool ParseMemberSchema(FParsedMemberSchema& Out, FUtf8StringView String);
 
-	FParsedStructSchema DeclareStructSchema(
+	FParsedStructSchema ParseMembersAndDeclare(
 		const FTypeTokens& TypeTokens,
-		uint16 Version,
 		const TOptional<FTypeTokens>& ParsedSuper,
+		uint16 Version,
 		TConstArrayView<FUtf8StringView> MemberNames,
 		TConstArrayView<FUtf8StringView> MemberTypes);
 
-	FScopedTokenReader	ScopedReader;
-	FTextIndexer&	  	Names;
-	FDeclarations&	  	Types;
-	FParsedSchemas&		Schemas;
+	FScopedTokenReader		ScopedReader;
+	FTextIndexer&	  		Names;
+	FStructDeclarations&	Declarations;
+	FParsedSchemas&			Schemas;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -619,7 +618,7 @@ public:
 		const FParsedStructSchema& Schema,
 		FScopedTokenReader InMemberTokens,
 		FTextIndexer& InNames,
-		FDeclarations& InTypes,
+		FParseDeclarations& InTypes,
 		FParsedSchemas& InSchemas);
 
 	FBuiltStruct* ParseMembers(FDeclId Id);
@@ -660,7 +659,7 @@ private:
 	TConstArrayView<FParsedMemberSchema>	MemberSchemas;
 	FScopedTokenReader						MemberTokens;
 	FTextIndexer&							Names;
-	FDeclarations&							Types;
+	FParseDeclarations&						Types;
 	FParsedSchemas&							Schemas;
 	FOptionalDeclId							UsedSuper;
 	uint32									TokenIdx = 0;
@@ -1079,15 +1078,16 @@ FParsedEnumSchema FEnumSchemaParser::DeclareEnumSchema(
 		Enumerators.Emplace(Names.MakeName(ConstantNames[I]), ConstantValues[I]);
 	}
 
-	Types.DeclareEnum(Id, Type, Mode, Enumerators, EEnumAliases::Strip);
+	const FEnumDeclaration& Decl = Declarations.Declare(Id, Type, Mode, Enumerators, EEnumAliases::Strip);
 
-	return { Id, Width, Types.Get(Id).GetEnumerators() };
+	return { Id, Width, Decl.GetEnumerators() };
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 
 bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 {
+	// Tokenize
 	FToken Token;
 	if (!GrabToNextBeginStruct(Token, ScopedReader))
 	{
@@ -1104,6 +1104,7 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 	// Parse Struct Properties
 	TOptional<FTypeTokens> ParsedSuper;
 	uint16 TokenDepth = Token.Depth + 1;
+	uint16 Version = 0;
 	while (ScopedReader.Peek()->Depth == TokenDepth)
 	{
 		Token = ScopedReader.GrabToken();
@@ -1112,7 +1113,7 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 			if (Token.Value() == GLiterals.Version)
 			{
 				Token = ScopedReader.GrabToken();
-				Out.Version = *Parse<uint16>(Token.Value());
+				Version = *Parse<uint16>(Token.Value());
 			}
 			else if (Token.Value() == GLiterals.DeclaredSuper)
 			{
@@ -1157,29 +1158,30 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 		}
 	}
 
-	Out = DeclareStructSchema(TypeTokens.GetValue(), Out.Version, ParsedSuper, MemberNames, MemberTypes);
+	Out = ParseMembersAndDeclare(TypeTokens.GetValue(), ParsedSuper, Version, MemberNames, MemberTypes);
+
 	return true;
 }
 
-FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
+FParsedStructSchema FStructSchemaParser::ParseMembersAndDeclare(
 	const FTypeTokens& TypeTokens,
-	uint16 Version,
 	const TOptional<FTypeTokens>& ParsedSuper,
+	uint16 Version,
 	TConstArrayView<FUtf8StringView> MemberNames,
 	TConstArrayView<FUtf8StringView> MemberTypes)
 {
-	const FType Type = MakeType(TypeTokens, Names);
-	const FDeclId Id = Names.IndexDeclId(Type);
+	const int32 Num = MemberNames.Num();
+	const FDeclId Id = Names.IndexDeclId(MakeType(TypeTokens, Names));
 	const FOptionalDeclId DeclaredSuper = ParsedSuper ? ToOptional(Names.IndexDeclId(MakeType(ParsedSuper.GetValue(), Names))) : NoId;
 
 	FOptionalDeclId UsedSuper;
 
 	TArray<FMemberId, TInlineAllocator<64>> MemberIds;
 	TArray<FParsedMemberSchema> MemberSchemas;
-	MemberIds.Reserve(MemberNames.Num());
-	MemberSchemas.Reserve(MemberNames.Num());
+	MemberIds.Reserve(Num);
+	MemberSchemas.Reserve(Num);
 
-	const int32 HasSuper = DeclaredSuper && MemberNames.Num() && MemberNames[0] == GLiterals.Super;
+	const int32 HasSuper = DeclaredSuper && Num && MemberNames[0] == GLiterals.Super;
 	if (HasSuper)
 	{
 		if (MemberTypes[0] != GLiterals.Dynamic)
@@ -1191,7 +1193,7 @@ FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 		}
 	}
 
-	for (int32 I = HasSuper, N = MemberNames.Num(); I < N; ++I)
+	for (int32 I = HasSuper; I < Num; ++I)
 	{
 		FParsedMemberSchema MemberSchema;
 		if (ParseMemberSchema(MemberSchema, MemberTypes[I]))
@@ -1205,9 +1207,22 @@ FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 		}
 	}
 
-	Types.DeclareStruct(Id, Type, Version, MemberIds, EMemberPresence::AllowSparse, DeclaredSuper);
+	TArray<FMemberSpec, TInlineAllocator<64>> MemberSpecs;
+	MemberSpecs.Reserve(MemberIds.Num());
+	for (const FParsedMemberSchema& Member : MemberSchemas)
+	{
+		MemberSpecs.Emplace(Member.Type, Member.InnerRangeTypes, Member.InnerSchema);
+	}
 
-	return { Id, Version, DeclaredSuper, UsedSuper, Types.Get(Id).GetMemberOrder(), MoveTemp(MemberSchemas) };
+	// Might want to switch to TMap
+	if (Id.Idx >= (uint32)Declarations.Num())
+	{
+		Declarations.SetNum(Id.Idx + 1);
+	}
+	check(!Declarations[Id.Idx]);
+	Declarations[Id.Idx] = Declare({Id, DeclaredSuper, Version, EMemberPresence::AllowSparse, MemberIds, MemberSpecs});
+
+	return { Id, Version, DeclaredSuper, UsedSuper, Declarations[Id.Idx]->GetMemberOrder(), MoveTemp(MemberSchemas) };
 }
 
 static TOptional<ERangeSizeType> GrabRangeSize(FUtf8StringView& String)
@@ -1297,7 +1312,7 @@ FMemberParser::FMemberParser(
 	const FParsedStructSchema& Schema,
 	FScopedTokenReader InMemberTokens,
 	FTextIndexer& InNames,
-	FDeclarations& InTypes,
+	FParseDeclarations& InTypes,
 	FParsedSchemas& InSchemas)
 : Scratch(InScratch)
 , MemberNames(Schema.MemberNames)
@@ -1950,13 +1965,13 @@ void FBatchParser::ParseStructSchemas(TConstArrayView64<FToken> TokensView)
 	FTokenReader TokenIt(TokensView);
 	verify(TokenIt.GrabToken().Value() == GLiterals.Structs);
 
-	FStructSchemaParser Parser(TokenIt, Names, Types, Schemas);
+	FStructSchemaParser Parser(TokenIt, Names, Types.Structs, Schemas);
 	while (Parser.HasMore())
 	{
 		FParsedStructSchema ParsedStructSchema;
 		if (Parser.ParseStructSchema(ParsedStructSchema))
 		{
-			Schemas.Structs.SetNum(Types.GetStructs().Num());
+			Schemas.Structs.SetNum(Types.Structs.Num());
 			Schemas.Structs[ParsedStructSchema.Id.Idx] = MoveTemp(ParsedStructSchema);
 		}
 	}
@@ -1967,7 +1982,7 @@ void FBatchParser::ParseEnumSchemas(TConstArrayView64<FToken> TokensView)
 	FTokenReader TokenIt(TokensView);
 	verify(TokenIt.GrabToken().Value() == GLiterals.Enums);
 
-	FEnumSchemaParser Parser(TokenIt, Names, Types);
+	FEnumSchemaParser Parser(TokenIt, Names, Types.Enums);
 	while (Parser.HasMore())
 	{
 		FParsedEnumSchema ParsedEnumSchema;
@@ -2018,26 +2033,31 @@ void FBatchParser::ParseObjects(TConstArrayView64<FToken> TokensView)
 	}
 }
 
-class FParseBindings : public IBindIds
+FDeclId FParseDeclarations::Lower(FBindId Id) const
 {
-	virtual FDeclId	Lower(FBindId Id) const override final
+	checkf(false, TEXT("All struct ids should be declared, nothing is bound with different names for text"));
+	return LowerCast(Id);
+}
+
+const FStructDeclaration* FParseDeclarations::Find(FStructId Id) const
+{
+	if (Id.Idx < (uint32)Structs.Num())
 	{
-		checkf(false, TEXT("All struct ids should be declared, nothing is bound with different names for text"));
-		return LowerCast(Id);
+		return Structs[Id.Idx];
 	}
-};
+	return nullptr;
+}
 
 void FBatchParser::Write(TArray64<uint8>& Out)
 {
-	FParseBindings Bindings;
-	FSchemasBuilder SchemaBuilders(Types, Names, Bindings, Scratch, ESchemaFormat::StableNames);
+	FSchemasBuilder SchemaBuilders(Names, Types, Scratch, ESchemaFormat::StableNames);
 	for (const TPair<FStructId, FBuiltStruct*>& Object : Objects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Key, *Object.Value);
 	}
 	FBuiltSchemas BuiltSchemas = SchemaBuilders.Build(); 
 
-	FWriter Writer(Names, Bindings, BuiltSchemas, ESchemaFormat::StableNames);
+	FWriter Writer(Names, Types, BuiltSchemas, ESchemaFormat::StableNames);
 	TArray64<uint8> Tmp;
 
 	// Write schemas
