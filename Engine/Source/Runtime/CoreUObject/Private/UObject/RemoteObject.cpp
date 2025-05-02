@@ -142,11 +142,23 @@ FRemoteObjectMaps* ObjectMaps = nullptr;
 void InitServerId()
 {
 	FString ServerId;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("MultiServerLocalId="), ServerId))
+	const TCHAR* CommandLine = FCommandLine::Get();
+	if (!FParse::Value(CommandLine, TEXT("MultiServerLocalId="), ServerId))
 	{
-		if (!FParse::Value(FCommandLine::Get(), TEXT("LocalPeerId="), ServerId))
+		if (!FParse::Value(CommandLine, TEXT("LocalPeerId="), ServerId))
 		{
-			RemoteServerId = FRemoteServerId(ERemoteServerIdConstants::Invalid);
+			int ListenPort = 0;
+			if (FParse::Param(CommandLine, TEXT("MultiServerLocalHost")) && FParse::Value(CommandLine, TEXT("Port="), ListenPort))
+			{
+				if (ListenPort > 0)
+				{
+					ServerId = FString::FromInt(ListenPort % 1000);
+				}
+			}
+			else
+			{
+				RemoteServerId = FRemoteServerId(ERemoteServerIdConstants::Invalid);
+			}
 		}
 	}
 	if (!ServerId.IsEmpty())

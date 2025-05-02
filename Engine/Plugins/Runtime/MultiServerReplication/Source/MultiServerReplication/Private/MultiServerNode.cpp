@@ -23,6 +23,12 @@ void UMultiServerNode::ParseCommandLineIntoCreateParams(FMultiServerNodeCreatePa
 	FParse::Value(FCommandLine::Get(), TEXT("MultiServerPeers="), PeerAddressesString, false);
 
 	PeerAddressesString.ParseIntoArray(InOutParams.PeerAddresses, TEXT(","), true);
+
+	FParse::Value(FCommandLine::Get(), TEXT("MultiServerNumServers="), InOutParams.NumServers);
+	if (InOutParams.NumServers < 1)
+	{
+		InOutParams.NumServers = InOutParams.PeerAddresses.Num();
+	}
 }
 
 UMultiServerNode::UMultiServerNode()

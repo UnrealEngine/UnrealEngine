@@ -30,6 +30,9 @@ struct FMultiServerNodeCreateParams
 	/** The port on which this node will listen for new connections. */ 
 	uint16 ListenPort = 0;
 
+	/** The number of servers we're expecting in the cluster */
+	uint32 NumServers = 0;
+
 	/** List of addresses of other nodes to attempt to connect to. */
 	TArray<FString> PeerAddresses;
 

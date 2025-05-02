@@ -142,7 +142,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 		GameServerConnectionState->NetDriver->SetWorld(ProxyNetDriver->GetWorld());
 		Cast<UProxyBackendNetDriver>(GameServerConnectionState->NetDriver)->SetProxyNetDriver(ProxyNetDriver);
 
-		UE_LOG(LogNetProxy, Log, TEXT("Created a game server NetDriver (name=%s, port=%d)"), *GameServerConnectionState->NetDriver->GetName(), GameServerConnectionState->Port);
+		UE_LOG(LogNetProxy, Log, TEXT("Created a Proxy Game Server NetDriver (name=%s, url=%s)"), *GameServerConnectionState->NetDriver->GetName(), *GameServerConnectionState->GameServerURL.ToString());
 	}
 
 	// Add a player to use on the game server.
@@ -161,9 +161,7 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 	const bool bIsFirstGameServerConnection = (GameServerConnection == nullptr);
 	if (bIsFirstGameServerConnection)
 	{
-		const int32 GameServerPort = GameServerConnectionState->Port;
-		FString URLStr = FString::Format(TEXT("127.0.0.1:{0}"), { GameServerPort });
-		FURL URL(nullptr, *URLStr, TRAVEL_Absolute);
+		FURL URL = GameServerConnectionState->GameServerURL;
 		
 		const FString GameLoginOptions = NewPlayer->GetGameLoginOptions();
 		if (!GameLoginOptions.IsEmpty())
@@ -487,13 +485,10 @@ void UProxyBackendNetDriver::InternalProcessRemoteFunction(
 	}
 }
 
-void UProxyNetDriver::RegisterGameServer(int32 Port)
+void UProxyNetDriver::RegisterGameServer(const FURL& GameServerURL)
 {
-	UE_LOG(LogNetProxy, Log, TEXT("Registering proxy game server on port %d"), Port);
-
-	FGameServerConnectionState GameServerConnectionState;
-	GameServerConnectionState.Port = Port;
-	GameServerConnections.Add(GameServerConnectionState);
+	UE_LOG(LogNetProxy, Log, TEXT("Registering Game Server for URL: %s"), *GameServerURL.ToString());
+	GameServerConnections.Emplace(GameServerURL);
 }
 
 bool UProxyNetDriver::IsConnectedToAllGameServers() const
@@ -545,11 +540,11 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 
 		for (const FString& Address : Addresses)
 		{
-			FString IPAddressStr, PortStr;
-			Address.Split(TEXT(":"), &IPAddressStr, &PortStr);
-
-			int32 Port = FCString::Atoi(ToCStr(PortStr));
-			RegisterGameServer(Port);
+			FURL GameServerURL { nullptr, *Address, ETravelType::TRAVEL_Absolute };
+			if (ensureMsgf(GameServerURL.Valid, TEXT("Attempting to register an invalid ProxyGameServer URL. Input: %s. Parsed URL: %s"), *Address, *GameServerURL.ToString()))
+			{
+				RegisterGameServer(GameServerURL);
+			}
 		}
 	}
 

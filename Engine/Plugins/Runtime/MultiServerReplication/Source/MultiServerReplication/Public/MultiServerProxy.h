@@ -39,7 +39,14 @@ struct FGameServerConnectionState
 {
 	GENERATED_BODY()
 
-	int32 Port;
+	FGameServerConnectionState(const FURL& InGameServerURL)
+	: GameServerURL(InGameServerURL)
+	{
+	}
+
+	/** The URL address of the Game Server (does not indicate a live connection, only intent) */
+	UPROPERTY()
+	FURL GameServerURL;
 
 	UPROPERTY()
 	TObjectPtr<class UWorld> World;
@@ -57,6 +64,11 @@ struct FGameServerConnectionState
 
 	UPROPERTY()
 	TArray<FGameServerSplitJoinRequest> PendingSplitJoinRequests;
+
+private:
+	// We are only valid with a URL, but a default constructor is needed for serialization
+	friend class UScriptStruct;
+	FGameServerConnectionState() = default;
 };
 
 USTRUCT()
@@ -261,7 +273,7 @@ class MULTISERVERREPLICATION_API UProxyNetDriver : public UIpNetDriver
 public:
 	
 	/** Register a game server. */
-	void RegisterGameServer(int32 Port);
+	void RegisterGameServer(const FURL& GameServerURL);
 
 	/** Return true if all registered servers are connected. */
 	bool IsConnectedToAllGameServers() const;
