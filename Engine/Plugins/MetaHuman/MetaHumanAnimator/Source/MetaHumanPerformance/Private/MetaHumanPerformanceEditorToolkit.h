@@ -102,6 +102,7 @@ private:
 	void DeleteSequencerKeysInProcessingRange();
 	void UpdateSequencerAnimationData(int32 InFrameNumber);
 	void UpdateControlRigHeadPose();
+	void UpdatePostProcessAnimBP();
 
 	FString GetPossessableNameSkeletalMesh() const;
 	FString GetPossessableNameActor() const;

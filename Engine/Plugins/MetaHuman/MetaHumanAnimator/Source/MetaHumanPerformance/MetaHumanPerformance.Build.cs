@@ -98,7 +98,8 @@ public class MetaHumanPerformance : ModuleRules
 			"MetaHumanCaptureUtils",
 			"CaptureDataUtils",
 			"AudioPlatformConfiguration",
-			"MetaHumanSpeech2Face"
+			"MetaHumanSpeech2Face",
+			"MetaHumanSDKRuntime",
 		});
 	}
 }

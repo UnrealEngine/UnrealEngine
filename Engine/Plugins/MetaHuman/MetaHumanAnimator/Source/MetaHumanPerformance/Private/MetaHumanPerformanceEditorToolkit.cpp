@@ -16,6 +16,7 @@
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanPerformanceEditorContext.h"
+#include "MetaHumanComponentBase.h"
 #include "CoreUtils.h"
 #include "CaptureData.h"
 #include "CaptureDataUtils.h"
@@ -1493,6 +1494,19 @@ void FMetaHumanPerformanceEditorToolkit::UpdateControlRigHeadPose()
 	}
 }
 
+void FMetaHumanPerformanceEditorToolkit::UpdatePostProcessAnimBP()
+{
+	if (Performance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig)
+	{
+		// The head movement IK global switch is disable by default, enable it here
+		// in case the user selects ControlRig as the active head movement
+		if (UAnimInstance* PostProcessInstance = FaceSkeletalMeshComponent->GetPostProcessInstance())
+		{
+			MetaHumanComponentHelpers::ConnectVariable<FBoolProperty>(PostProcessInstance, TEXT("Enable Head Movement IK"), true);
+		}
+	}
+}
+
 void FMetaHumanPerformanceEditorToolkit::HandleGetViewABMenuContents(EABImageViewMode InViewMode, FMenuBuilder& InMenuBuilder)
 {
 	const FMetaHumanToolkitCommands& BaseCommands = FMetaHumanToolkitCommands::Get();
@@ -1641,6 +1655,8 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerGlobalTimeChanged()
 	{
 		GetMetaHumanPerformerViewportClient()->SetOverlay(Overlay);
 	}
+
+	UpdatePostProcessAnimBP();
 }
 
 void FMetaHumanPerformanceEditorToolkit::DeleteSequencerKeysInProcessingRange()
