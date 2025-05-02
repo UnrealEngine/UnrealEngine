@@ -31,6 +31,10 @@
 
 #define LOCTEXT_NAMESPACE "AvaSequence"
 
+#if WITH_EDITOR
+UAvaSequence::FOnSequenceEditUndoEvent UAvaSequence::OnSequenceEditUndoDelegate;
+#endif
+
 UAvaSequence::UAvaSequence(const FObjectInitializer& InObjectInitializer)
 	: Super(InObjectInitializer)
 	, Label(TEXT("Sequence"))
@@ -526,6 +530,12 @@ void UAvaSequence::PostLoad()
 }
 
 #if WITH_EDITOR
+void UAvaSequence::PostEditUndo()
+{
+	Super::PostEditUndo();
+	OnSequenceEditUndoDelegate.Broadcast(this);
+}
+
 void UAvaSequence::OnObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InTransactionEvent)
 {
 	if (MovieScene == InObject)

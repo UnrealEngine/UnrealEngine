@@ -207,6 +207,8 @@ FAvaSequencer::FAvaSequencer(IAvaSequencerProvider& InProvider, FAvaSequencerArg
 
 	BindCommands();
 
+	OnSequenceEditUndoHandle = UAvaSequence::OnSequenceEditUndo().AddRaw(this, &FAvaSequencer::OnSequenceEditUndo);
+
 	OnSequenceStartedHandle = UAvaSequencePlayer::OnSequenceStarted().AddLambda(
 		[this](UAvaSequencePlayer*, UAvaSequence*){ return NotifyOnSequencePlayed(); });
 
@@ -249,9 +251,13 @@ FAvaSequencer::FAvaSequencer(IAvaSequencerProvider& InProvider, FAvaSequencerArg
 
 FAvaSequencer::~FAvaSequencer()
 {
+	UAvaSequence::OnSequenceEditUndo().Remove(OnSequenceEditUndoHandle);
+	OnSequenceEditUndoHandle.Reset();
+
 	UAvaSequencePlayer::OnSequenceStarted().Remove(OnSequenceStartedHandle);
-	UAvaSequencePlayer::OnSequenceFinished().Remove(OnSequenceFinishedHandle);
 	OnSequenceStartedHandle.Reset();
+
+	UAvaSequencePlayer::OnSequenceFinished().Remove(OnSequenceFinishedHandle);
 	OnSequenceFinishedHandle.Reset();
 
 	FCoreDelegates::OnActorLabelChanged.Remove(OnActorLabelChangedHandle);
@@ -1263,6 +1269,27 @@ void FAvaSequencer::StopSequences_Execute()
 		{
 			PlaybackObject->StopSequence(Sequence);
 		}
+	}
+}
+
+void FAvaSequencer::OnSequenceEditUndo(UAvaSequence* InSequence)
+{
+	if (!InSequence)
+	{
+		return;
+	}
+
+	const UAvaSequence* ViewedSequence = ViewedSequenceWeak.Get(/*bEvenIfPendingKill*/true);
+
+	// Set to the default sequence if the sequence is the one being edited and has just been marked invalid
+	if (InSequence == ViewedSequence && !IsValid(ViewedSequence))
+	{
+		// Since a new viewed sequence is being set, Sequencer will try to restore the current viewed sequence (now invalid)
+		// and ensure fail when trying to resolve its weak ptrs (defaulting to bEvenIfPendingKill=false).
+		// To circumvent this, temporarily unmark this sequence as garbage, so that these weak ptrs can resolve properly.
+		InSequence->ClearGarbage();
+		SetViewedSequence(GetDefaultSequence());
+		InSequence->MarkAsGarbage();
 	}
 }
 

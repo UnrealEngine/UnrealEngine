@@ -253,6 +253,9 @@ public:
 	bool StopSequences_CanExecute() const;
 	void StopSequences_Execute();
 
+	/** Called when PostUndo has been called for the given sequence */
+	void OnSequenceEditUndo(UAvaSequence* InSequence);
+
 	//~ Begin FEditorUndoClient
 	virtual void PostUndo(bool bInSuccess) override;
 	virtual void PostRedo(bool bInSuccess) override;
@@ -317,6 +320,9 @@ private:
 	// END REMOVE AFTER NAVIGATION TOOL INTEGRATION
 
 	TSharedRef<FAvaSequencerCleanView> CleanView;
+
+	/** Handle to the Sequence Edit Undo delegate*/
+	FDelegateHandle OnSequenceEditUndoHandle;
 
 	FDelegateHandle OnSequenceStartedHandle;
 

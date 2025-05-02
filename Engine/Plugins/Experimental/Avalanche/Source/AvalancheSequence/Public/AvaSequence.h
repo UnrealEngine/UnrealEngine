@@ -38,6 +38,16 @@ public:
 
 	virtual ~UAvaSequence() override;
 
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSequenceEditUndoEvent, UAvaSequence*);
+
+	/** Called on Sequence Edit Undo */
+	static FOnSequenceEditUndoEvent::RegistrationType& OnSequenceEditUndo()
+	{
+		return OnSequenceEditUndoDelegate;
+	}
+#endif
+
 	IAvaSequenceProvider* GetSequenceProvider() const;
 
 	/**
@@ -126,6 +136,7 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR
+	virtual void PostEditUndo() override;
 	void OnObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InTransactionEvent);
 #endif
 	//~ End UObject
@@ -145,6 +156,11 @@ public:
 	void OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 
 protected:
+#if WITH_EDITOR
+	/** Called on Sequence Edit Undo */
+	static FOnSequenceEditUndoEvent OnSequenceEditUndoDelegate;
+#endif
+
 	/** Label used to identify a sequence. Multiple sequences can share the same label. */
 	UPROPERTY()
 	FName Label;
