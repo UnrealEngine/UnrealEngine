@@ -32,6 +32,7 @@ TSharedRef<SWidget> SAvaRundownRCControllerItemRow::GenerateWidgetForColumn(cons
 					[
 						SNew(STextBlock)
 						.Text(ItemPtr->GetDisplayName())
+						.ToolTipText(ItemPtr->GetToolTipText())
 					]
 				];
 		}

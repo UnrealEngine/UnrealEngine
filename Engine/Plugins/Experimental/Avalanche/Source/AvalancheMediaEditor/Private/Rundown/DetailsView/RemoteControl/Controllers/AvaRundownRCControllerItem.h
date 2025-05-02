@@ -20,6 +20,7 @@ public:
 	TSharedRef<ITableRow> CreateWidget(TSharedRef<SAvaRundownRCControllerPanel> InControllerPanel, const TSharedRef<STableViewBase>& InOwnerTable) const;
 
 	FText GetDisplayName() const { return DisplayNameText; }
+	FText GetToolTipText() const { return ToolTipText; }
 	const FNodeWidgets& GetNodeWidgets() const { return NodeWidgets; }
 	
 	int32 GetInstanceIndex() const { return InstanceIndex; }
@@ -33,6 +34,7 @@ private:
 	int32 DisplayIndex = 0;
 	FName AssetName;
 	FText DisplayNameText;
+	FText ToolTipText;
 	FNodeWidgets NodeWidgets;
 
 	TWeakObjectPtr<URCController> Controller;
