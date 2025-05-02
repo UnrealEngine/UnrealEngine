@@ -7,6 +7,12 @@
 #include "String/ParseTokens.h"
 #include "EOSSharedTypes.h"
 
+// The EOS SDK lives in a separate DLL and is never compiled with AutoRTFM, so must always be accessed from the open.
+// Any API usage in this file must always be wrapped in an open block. The open block must not make any writes to the 
+// transactional heap, and must not allocate memory which could persist past the end of the block; scoping its work
+// as tightly as possible is important.
+#include "AutoRTFM.h"
+
 #include "eos_auth_types.h"
 #include "eos_friends_types.h"
 #include "eos_p2p_types.h"
@@ -18,35 +24,57 @@
 DEFINE_LOG_CATEGORY(LogEOSSDK);
 DEFINE_LOG_CATEGORY(LogEOSShared);
 
-FString LexToString(const EOS_EResult EosResult)
-{
-	return UTF8_TO_TCHAR(EOS_EResult_ToString(EosResult));
-}
-
+UE_AUTORTFM_ALWAYS_OPEN
 const char* LexToUtf8String(const EOS_EResult EosResult)
 {
 	return EOS_EResult_ToString(EosResult);
+}
+
+FString LexToString(const EOS_EResult EosResult)
+{
+	return FString(UTF8_TO_TCHAR(LexToUtf8String(EosResult)));
+}
+
+UE_AUTORTFM_ALWAYS_OPEN
+static bool ProductUserIdToUtf8String(const EOS_ProductUserId UserId, char* ProductIdString, int32_t BufferSize)
+{
+	return 
+		EOS_ProductUserId_IsValid(UserId) == EOS_TRUE &&
+		EOS_ProductUserId_ToString(UserId, ProductIdString, &BufferSize) == EOS_EResult::EOS_Success;
 }
 
 FString LexToString(const EOS_ProductUserId UserId)
 {
 	FString Result;
 
-	char ProductIdString[EOS_PRODUCTUSERID_MAX_LENGTH + 1];
-	ProductIdString[0] = '\0';
-	int32_t BufferSize = sizeof(ProductIdString);
-	if (EOS_ProductUserId_IsValid(UserId) == EOS_TRUE &&
-		EOS_ProductUserId_ToString(UserId, ProductIdString, &BufferSize) == EOS_EResult::EOS_Success)
+	char ProductUserIdString[EOS_PRODUCTUSERID_MAX_LENGTH + 1];
+	ProductUserIdString[0] = '\0';
+
+	if (ProductUserIdToUtf8String(UserId, ProductUserIdString, sizeof(ProductUserIdString)))
 	{
-		Result = UTF8_TO_TCHAR(ProductIdString);
+		Result = UTF8_TO_TCHAR(ProductUserIdString);
 	}
 
 	return Result;
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
+EOS_ProductUserId ProductUserIdFromUtf8String(const char* Utf8String)
+{
+	return EOS_ProductUserId_FromString(Utf8String);
+}
+
 void LexFromString(EOS_ProductUserId& UserId, const TCHAR* String)
 {
-	UserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(String));
+	UserId = ProductUserIdFromUtf8String(TCHAR_TO_UTF8(String));
+}
+
+UE_AUTORTFM_ALWAYS_OPEN
+static bool EpicAccountIdToUtf8String(const EOS_EpicAccountId AccountId, char* AccountIdString, int32_t BufferSize)
+{
+	return 
+		EOS_EpicAccountId_IsValid(AccountId) == EOS_TRUE &&
+		EOS_EpicAccountId_ToString(AccountId, AccountIdString, &BufferSize) == EOS_EResult::EOS_Success;
 }
 
 FString LexToString(const EOS_EpicAccountId AccountId)
@@ -55,9 +83,8 @@ FString LexToString(const EOS_EpicAccountId AccountId)
 
 	char AccountIdString[EOS_EPICACCOUNTID_MAX_LENGTH + 1];
 	AccountIdString[0] = '\0';
-	int32_t BufferSize = sizeof(AccountIdString);
-	if (EOS_EpicAccountId_IsValid(AccountId) == EOS_TRUE &&
-		EOS_EpicAccountId_ToString(AccountId, AccountIdString, &BufferSize) == EOS_EResult::EOS_Success)
+
+	if (EpicAccountIdToUtf8String(AccountId, AccountIdString, sizeof(AccountIdString)))
 	{
 		Result = UTF8_TO_TCHAR(AccountIdString);
 	}
@@ -65,9 +92,15 @@ FString LexToString(const EOS_EpicAccountId AccountId)
 	return Result;
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
+EOS_EpicAccountId EpicAccountIdFromUtf8String(const char* Utf8String)
+{
+	return EOS_EpicAccountId_FromString(Utf8String);
+}
+
 void LexFromString(EOS_EpicAccountId& AccountId, const TCHAR* String)
 {
-	AccountId = EOS_EpicAccountId_FromString(TCHAR_TO_UTF8(String));
+	AccountId = EpicAccountIdFromUtf8String(TCHAR_TO_UTF8(String));
 }
 
 const TCHAR* LexToString(const EOS_EApplicationStatus ApplicationStatus)
