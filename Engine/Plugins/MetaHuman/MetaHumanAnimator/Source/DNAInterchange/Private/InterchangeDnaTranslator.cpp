@@ -220,8 +220,12 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	// NOTE: DNA hierarchy starts at spine04 joint, while Archetype skeleton is expected to have root->pelvis->spine01->spine02->spine03->...
 	// Total of 5 joints missing at the beginning of the hierarchy. These joints are added here.
 	FTransform CombinedMissingJointTransform;
-	FString JointRoot = AddDNAMissingJoints(NodeContainer, MeshNodeUid, CombinedMissingJointTransform);
 	int32 JointCount = DNAReader->GetJointCount();
+	FString JointRoot = MeshNodeUid;
+	if (JointCount > 0 && DNAMissingJoints.Num()> 0 && DNAReader->GetJointName(0) != DNAMissingJoints[0])
+	{
+		JointRoot = AddDNAMissingJoints(NodeContainer, MeshNodeUid, CombinedMissingJointTransform);
+	}
 	
 	for (int32 JointIndex = 0; JointIndex < JointCount; JointIndex++)
 	{
@@ -238,7 +242,7 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		}
 
 		// Initialize joint node and set the parent association.
-		NodeContainer.SetupNode(JointNode, NodeUniqueID, NodeName, EInterchangeNodeContainerType::TranslatedScene, !JointNode ? GetJointHierarchyName(DNAReader, ParentIndex) : JointRoot);
+		NodeContainer.SetupNode(JointNode, NodeUniqueID, NodeName, EInterchangeNodeContainerType::TranslatedScene, !bIsRootNode ? GetJointHierarchyName(DNAReader, ParentIndex) : JointRoot);
 
 		// Set the node default transform
 		{
@@ -271,8 +275,10 @@ bool UInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 
 				FVector FlippedTranslation = FVector(JointTranslation.X, JointTranslation.Z, -JointTranslation.Y);
 				FRotator RotationDNA(JointRotationVector.X, JointRotationVector.Y, JointRotationVector.Z);
-				RotationDNA.Pitch += 90.0;
-				DNATransform.SetRotation(RotationDNA.Quaternion());
+				FQuat YUpToZUpRotation = FQuat(FRotator(0, 0, 90));
+				FQuat TransformRotation = YUpToZUpRotation * FQuat(RotationDNA);
+
+				DNATransform.SetRotation(TransformRotation);
 				DNATransform.SetTranslation(FlippedTranslation);
 
 				FTransform AbsoluteSpine3Inverse = CombinedMissingJointTransform.Inverse();
