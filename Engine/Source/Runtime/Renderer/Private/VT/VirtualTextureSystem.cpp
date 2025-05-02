@@ -2829,10 +2829,15 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 {
 	check(IsInRenderingThread());
 	check(!bUpdating);
-
 	checkf(Producers.HasPendingCallbacks() == false, TEXT("FVirtualTextureSystem::CallPendingCallbacks(), called in UpdateAllPrimitiveSceneInfos(), must run before FVirtualTextureSystem::BeginUpdate()"));
 
 	AllocateResources(GraphBuilder);
+
+	// Optional early out after AllocateResources().
+	if (!Settings.bEnablePageRequests)
+	{
+		return {};
+	}
 
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, VirtualTextureSystem_Update);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::BeginUpdate);
@@ -2840,22 +2845,6 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTexture, "VirtualTextureBeginUpdate");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTexture);
-
-	if (!Settings.bEnablePageRequests)
-	{
-		FRDGExternalAccessQueue ExternalAccessQueue;
-
-		for (uint32 ID = 0; ID < MaxSpaces; ID++)
-		{
-			if (Spaces[ID])
-			{
-				Spaces[ID]->FinalizeTextures(GraphBuilder, ExternalAccessQueue);
-			}
-		}
-
-		ExternalAccessQueue.Submit(GraphBuilder);
-		return {};
-	}
 
 	// Update Adaptive VTs. This can trigger allocation/destruction of VTs and must happen before the flush below.
 	{
@@ -2905,6 +2894,7 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 	if (AllocatedVTs.Num() == 0)
 	{
 		MappedTilesToProduce.Reset();
+		ReleasePendingSpaces();
 		return {};
 	}
 
