@@ -1622,41 +1622,40 @@ TEST_CASE("UECore.UE_LOGFMT")
 
 TEST_CASE("UECore.FOutputDeviceRedirector")
 {
+	FOutputDeviceRedirector Redirector;
 	SECTION("Commit")
 	{
 		FStringOutputDevice StringLog;
-		GLog->AddOutputDevice(&StringLog);
+		Redirector.AddOutputDevice(&StringLog);
 
 		AutoRTFM::Testing::Commit([&]
 		{
 			// This test will actually be run twice, because we test with SetRetryTransaction enabled.
-			// Logging always runs in the open because UE::Private::Log::BasicLog is marked ALWAYS_OPEN,
-			// so the log won't be undone when the transaction is rolled back before being retried.
+			// Logging always runs in the open so the log won't be undone when the transaction is
+			// rolled back before being retried.
 			// We handle this by making sure that the string log has "Commit" appended to it, rather
 			// than verifying that it contains "Commit" exactly.
 			FString PreviousStringLog = StringLog;
-			UE_LOG(LogAutoRTFM_UECoreTests, Display, TEXT("Commit"));
+			Redirector.Log(TEXT("Commit"));
+			Redirector.Flush();
 			REQUIRE(StringLog == PreviousStringLog + FString("Commit"));
 		});
-
-		GLog->RemoveOutputDevice(&StringLog);
 	}
 
 	SECTION("Abort")
 	{
 		FStringOutputDevice StringLog;
-		GLog->AddOutputDevice(&StringLog);
+		Redirector.AddOutputDevice(&StringLog);
 
 		AutoRTFM::Testing::Abort([&]
 		{
 			FString PreviousStringLog = StringLog;
-			UE_LOG(LogAutoRTFM_UECoreTests, Display, TEXT("Abort"));
+			Redirector.Log(TEXT("Abort"));
+			Redirector.Flush();
 			REQUIRE(StringLog == PreviousStringLog + FString("Abort"));
 
 			AutoRTFM::AbortTransaction();
 		});
-
-		GLog->RemoveOutputDevice(&StringLog);
 	}
 }
 

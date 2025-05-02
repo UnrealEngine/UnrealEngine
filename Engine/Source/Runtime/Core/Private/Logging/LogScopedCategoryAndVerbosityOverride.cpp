@@ -2,6 +2,7 @@
 
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 
+#include "AutoRTFM.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformTLS.h"
 
@@ -28,6 +29,7 @@ uint32 GetOverrideTLSID()
 	return OverrrideTLSID;
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 FLogScopedCategoryAndVerbosityOverride::FOverride* FLogScopedCategoryAndVerbosityOverride::GetTLSCurrent()
 {
 	FOverride* TLS = (FOverride*)FPlatformTLS::GetTlsValue(GetOverrideTLSID());
