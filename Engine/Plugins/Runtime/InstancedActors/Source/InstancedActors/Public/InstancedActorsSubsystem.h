@@ -174,6 +174,10 @@ public:
 	INSTANCEDACTORS_API void PopAllDirtyRepresentationInstances(TArray<FInstancedActorsInstanceHandle>& OutInstances);
 
 	INSTANCEDACTORS_API virtual FInstancedActorsVisualizationDesc CreateVisualDescriptionFromActor(const AActor& ExemplarActor) const;
+	/*
+	* Called when an additional/alternate VisualizationDesc is registered. Override to make custom modifications to the visual representation
+	*/
+	INSTANCEDACTORS_API virtual void ModifyVisualDescriptionForActor(const TNotNull<AActor*> ExemplarActor, FInstancedActorsVisualizationDesc& InOutVisualization) const {}
 
 	//~ Begin UTickableWorldSubsystem Overrides
 	INSTANCEDACTORS_API virtual void Tick(float DeltaTime) override;

@@ -1524,6 +1524,10 @@ uint8 UInstancedActorsData::AddVisualizationAsync(const FInstancedActorsSoftVisu
 	{
 		// Nothing needing to load. Resolve hard visualization description and add immediately.
 		FInstancedActorsVisualizationDesc VisualizationDesc(SoftVisualizationDesc);
+		if (ExemplarActorData.IsValid() && ExemplarActorData->Actor)
+		{
+			GetManagerChecked().GetInstancedActorSubsystemChecked().ModifyVisualDescriptionForActor(TNotNull<AActor*>(ExemplarActorData->Actor.Get()), VisualizationDesc);
+		}
 		const uint8 NewVisualizationIndex = AddVisualization(VisualizationDesc);
 		return NewVisualizationIndex;
 	}
@@ -1536,8 +1540,10 @@ uint8 UInstancedActorsData::AddVisualizationAsync(const FInstancedActorsSoftVisu
 		check(InstanceVisualizations.IsValidIndex(ReservedVisualizationIndex));
 		FInstancedActorsVisualizationInfo& ReservedVisualization = InstanceVisualizations[ReservedVisualizationIndex];
 
+		TWeakObjectPtr<UInstancedActorsSubsystem> WeakInstancedActorsSubsystem = GetManagerChecked().GetInstancedActorSubsystem();
+
 		// Async load assets and complete initialization when load completes
-		ReservedVisualization.AssetLoadHandle = UAssetManager::Get().GetStreamableManager().RequestAsyncLoad(VisualizationAssetsToLoad, FStreamableDelegate::CreateWeakLambda(this, [this, SoftVisualizationDesc, ReservedVisualizationIndex]()
+		ReservedVisualization.AssetLoadHandle = UAssetManager::Get().GetStreamableManager().RequestAsyncLoad(VisualizationAssetsToLoad, FStreamableDelegate::CreateWeakLambda(this, [this, SoftVisualizationDesc, ReservedVisualizationIndex, WeakInstancedActorsSubsystem]()
 			{
 				// Check visualization is still allocated
 				if (!ensure(InstanceVisualizations.IsValidIndex(ReservedVisualizationIndex)))
@@ -1553,6 +1559,11 @@ uint8 UInstancedActorsData::AddVisualizationAsync(const FInstancedActorsSoftVisu
 
 				// Resolve hard visualization description
 				FInstancedActorsVisualizationDesc VisualizationDesc(SoftVisualizationDesc);
+
+				if (WeakInstancedActorsSubsystem.IsValid() && ExemplarActorData.IsValid() && ExemplarActorData->Actor)
+				{
+					WeakInstancedActorsSubsystem->ModifyVisualDescriptionForActor(TNotNull<AActor*>(ExemplarActorData->Actor.Get()), VisualizationDesc);
+				}
 
 				// Init reserved visualization
 				InitializeVisualization(ReservedVisualizationIndex, VisualizationDesc);
