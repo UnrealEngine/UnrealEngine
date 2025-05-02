@@ -300,6 +300,16 @@ namespace UE::Audio::Insights
 
 			return false;
 		}
+
+		void ClearMutesAndSolos()
+		{
+#if ENABLE_AUDIO_DEBUG
+			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
+			{
+				AudioDeviceManager->GetDebugger().ClearMutesAndSolos();
+			}
+#endif
+		}
 #endif // WITH_EDITOR
 
 		const FText FiltersName = LOCTEXT("SoundDashboard_Filter_CategoryText", "Filters");
@@ -599,6 +609,7 @@ namespace UE::Audio::Insights
 			[
 				SNew(SButton)
 				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundDashboard_MuteTooltipText", "Toggles the mute state of the selected items."))
 				.OnClicked_Lambda([this]()
 				{
 					if (FilteredEntriesListView.IsValid())
@@ -619,6 +630,7 @@ namespace UE::Audio::Insights
 			[
 				SNew(SButton)
 				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundDashboard_SoloTooltipText", "Toggles the solo state of the selected items."))
 				.OnClicked_Lambda([this]()
 				{
 					if (FilteredEntriesListView.IsValid())
@@ -630,6 +642,24 @@ namespace UE::Audio::Insights
 				})
 				[
 					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Solo", LOCTEXT("SoundDashboard_SoloButtonText", "Solo Selected"), "SmallButtonText")
+				]
+			]
+			// Clear Mutes/Solos button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundsDashboard_ClearMutesAndSolosTooltipText", "Clears all assigned mute/solo states."))
+				.OnClicked_Lambda([]()
+				{
+					ClearMutesAndSolos();
+
+					return FReply::Handled();
+				})
+				[
+					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
 				]
 			];
 	}

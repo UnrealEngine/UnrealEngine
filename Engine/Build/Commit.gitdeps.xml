@@ -69663,6 +69663,7 @@
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/mute.svg" Hash="59bb08a0f9018bf17aca10ffebb961ad0defebb7" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/pin.svg" Hash="1670b11868496d1f61be6fdd6519819b3825b025" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/proceduralsource.svg" Hash="a69db120b129eaf6d94ee83326ee157c7a8b6f52" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/reset.svg" Hash="cb1880b066a6948c98f9129094c1d733470573e2" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/solo.svg" Hash="05504056879c518354fa89b543584c01cec4008c" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/soundcue.svg" Hash="9f68292658a36083e2bfc8a2bb7b9a4529cce3a1" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SoundDashboard/soundwave.svg" Hash="933293019847ded6a35ac5adc80a9556c526add0" />
