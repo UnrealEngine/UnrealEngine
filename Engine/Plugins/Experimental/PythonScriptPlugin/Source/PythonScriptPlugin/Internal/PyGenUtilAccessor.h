@@ -1,7 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#include "Containers/ContainersFwd.h"
+
+class FProperty;
+class UClass;
+class UFunction;
 
 
 #if WITH_PYTHON
