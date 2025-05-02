@@ -354,8 +354,7 @@ void FCompositeCoreSceneViewExtension::SubscribeToPostProcessingPass(EPostProces
 
 bool FCompositeCoreSceneViewExtension::IsActiveForView(const FSceneView& InView) const
 {
-	bool bIsActive = InView.Family->bIsMainViewFamily;
-	bIsActive &= !InView.bIsSceneCapture;
+	bool bIsActive = true;
 	bIsActive &= static_cast<bool>(InView.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout);
 	bIsActive &= CustomRenderTargetPerView_RenderThread.Contains(InView.GetViewKey()) || !ExternalInputs_RenderThread.IsEmpty();
 
