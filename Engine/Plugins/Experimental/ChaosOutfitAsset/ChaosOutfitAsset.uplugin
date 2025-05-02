@@ -45,6 +45,11 @@
 		{
 			"Name": "MeshResizing",
 			"Enabled": true
+		},
+		{
+			"Name": "ChaosClothAssetEditor",
+			"Enabled": true,
+			"TargetAllowList" : "Editor"
 		}
 	]
 }

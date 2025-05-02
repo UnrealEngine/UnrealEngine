@@ -15,6 +15,7 @@ public class ChaosOutfitAssetEditor : ModuleRules
 				"BaseCharacterFXEditor",
 				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
+				"ChaosClothAssetEditor",
 				"ChaosOutfitAssetEngine",
 				"ContentBrowser",
 				"Core",

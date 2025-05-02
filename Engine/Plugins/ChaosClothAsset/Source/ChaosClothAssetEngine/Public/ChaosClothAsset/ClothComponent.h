@@ -18,6 +18,7 @@ class UChaosClothAssetBase;
 class UChaosClothAsset;
 class UChaosClothComponent;
 class UChaosClothAssetInteractor;
+class UThumbnailInfo;
 struct FManagedArrayCollection;
 
 namespace Chaos::Softs
@@ -257,7 +258,15 @@ public:
 	void SetTickOnceInEditor() { bTickOnceInEditor = true; bTickInEditor = true; }
 #endif
 
+#if WITH_EDITORONLY_DATA
+	UThumbnailInfo* GetThumbnailInfo()
+	{
+		return ThumbnailInfo;
+	}
+#endif
+
 protected:
+	
 	//~ Begin UObject Interface
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
@@ -426,6 +435,12 @@ private:
 
 #if WITH_EDITOR
 	bool bTickOnceInEditor = false;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/** Information for thumbnail rendering */
+	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category=StaticMesh)
+	TObjectPtr<UThumbnailInfo> ThumbnailInfo;
 #endif
 };
 

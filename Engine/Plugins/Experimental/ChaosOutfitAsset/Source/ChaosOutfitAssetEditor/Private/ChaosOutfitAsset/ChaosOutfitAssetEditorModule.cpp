@@ -3,6 +3,7 @@
 #include "ChaosOutfitAsset/AssetDefinition_OutfitAsset.h"
 #include "Algo/AllOf.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ChaosClothAsset/ChaosClothAssetThumbnailRenderer.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/OutfitAssetEditorStyle.h"
 #include "ChaosOutfitAsset/OutfitEditorCommands.h"
@@ -36,6 +37,8 @@ namespace UE::Chaos::OutfitAsset
 			// Register the asset menus
 			StartupCallbackDelegateHandle = UToolMenus::RegisterStartupCallback(
 				FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FOutfitAssetEditorModule::RegisterMenus));
+
+			UThumbnailManager::Get().RegisterCustomRenderer(UChaosOutfitAsset::StaticClass(), UChaosClothAssetThumbnailRenderer::StaticClass());
 
 			// TODO Register visualizations (see FChaosClothAssetEditorModule::StartupModule() in ChaosClothAssetEditorModule.cpp)
 		}
