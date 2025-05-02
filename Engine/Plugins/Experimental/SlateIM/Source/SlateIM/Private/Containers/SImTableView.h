@@ -51,11 +51,8 @@ class SImTableRow : public SMultiColumnTableRow<TSharedRef<FSlateIMTableRow>>
 {
 	SLATE_DECLARE_WIDGET(SImTableRow, SMultiColumnTableRow<TSharedRef<FSlateIMTableRow>>)
 	
-public:
-	SLATE_BEGIN_ARGS(SImTableRow) { }
-	SLATE_END_ARGS()
-	
-	void Construct(const FArguments& InArgs, const TSharedRef<SImTableView>& InOwnerTableView, const TSharedRef<FSlateIMTableRow>& InTableRow);
+public:	
+	void Construct(const FSuperRowType::FArguments& InArgs, const TSharedRef<SImTableView>& InOwnerTableView, const TSharedRef<FSlateIMTableRow>& InTableRow);
 	
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 	
@@ -93,6 +90,8 @@ public:
 
 	void UpdateColumns();
 
+	void SetTableRowStyle(const FTableRowStyle* InRowStyle);
+
 	// A table is a tree if any of its rows has children
 	bool IsTree() const;
 
@@ -113,6 +112,7 @@ private:
 	TSharedPtr<SImTableHeader> Header;
 	int32 ColumnCount = 0;
 	bool bIsDirty = false;
+	const FTableRowStyle* RowStyle = nullptr;
 
 	mutable int32 CachedNumLiveWidgets = 0;
 };

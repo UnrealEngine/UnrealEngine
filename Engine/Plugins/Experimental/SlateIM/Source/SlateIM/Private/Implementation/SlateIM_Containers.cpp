@@ -250,7 +250,7 @@ namespace SlateIM
 		FSlateIMManager::Get().PopContainer<FSlateIMTableRow>();
 	}
 	
-	void BeginTable(const FTableViewStyle* InStyle)
+	void BeginTable(const FTableViewStyle* InStyle, const FTableRowStyle* InRowStyle)
 	{
 		TSharedPtr<SImTableView> ContainerWidget;
 
@@ -273,6 +273,7 @@ namespace SlateIM
 				ContainerWidget->SetStyle(InStyle);
 			}
 
+			ContainerWidget->SetTableRowStyle(InRowStyle);
 			ContainerWidget->BeginTableUpdates();
 		}
 

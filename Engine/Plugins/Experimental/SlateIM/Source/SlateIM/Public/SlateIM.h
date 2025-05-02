@@ -29,6 +29,7 @@ struct FProgressBarStyle;
 struct FSlateBrush;
 struct FSliderStyle;
 struct FSpinBoxStyle;
+struct FTableRowStyle;
 struct FTableViewStyle;
 struct FTextBlockStyle;
 
@@ -176,8 +177,9 @@ namespace SlateIM
 	 * 
 	 * @param InStyle (optional) A Table View Style to override the default style. Changes to the style after the first invocation are not reflected,
 	 *				  provide a new style object to update the visuals at runtime
+	 * @param InRowStyle (optional) A Table Row Style to override the default table row style. Changing the style only affects new table rows.
 	 */
-	SLATEIM_API void BeginTable(const FTableViewStyle* InStyle = nullptr);
+	SLATEIM_API void BeginTable(const FTableViewStyle* InStyle = nullptr, const FTableRowStyle* InRowStyle = nullptr);
 	/**
 	 * End the current Table container.
 	 */

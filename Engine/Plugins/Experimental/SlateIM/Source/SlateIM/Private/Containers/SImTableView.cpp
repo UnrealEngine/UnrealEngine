@@ -180,10 +180,10 @@ void SImTableRow::PrivateRegisterAttributes(FSlateAttributeInitializer&)
 {
 }
 
-void SImTableRow::Construct(const FArguments& InArgs, const TSharedRef<SImTableView>& InOwnerTableView, const TSharedRef<FSlateIMTableRow>& InTableRow)
+void SImTableRow::Construct(const FSuperRowType::FArguments& InArgs, const TSharedRef<SImTableView>& InOwnerTableView, const TSharedRef<FSlateIMTableRow>& InTableRow)
 {
 	TableRow = InTableRow;
-	SMultiColumnTableRow<TSharedRef<FSlateIMTableRow>>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
+	SMultiColumnTableRow<TSharedRef<FSlateIMTableRow>>::Construct(InArgs, InOwnerTableView);
 }
 
 TSharedRef<SWidget> SImTableRow::GenerateWidgetForColumn(const FName& ColumnName)
@@ -355,6 +355,11 @@ void SImTableView::UpdateColumns()
 	}
 }
 
+void SImTableView::SetTableRowStyle(const FTableRowStyle* InRowStyle)
+{
+	RowStyle = InRowStyle;
+}
+
 bool SImTableView::IsTree() const
 {
 	for (const TSharedRef<FSlateIMTableRow>& TableRow : TableRows)
@@ -370,7 +375,8 @@ bool SImTableView::IsTree() const
 
 TSharedRef<ITableRow> SImTableView::GenerateRow(TSharedRef<FSlateIMTableRow> InTableRow, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SImTableRow, SharedThis(this), InTableRow);
+	return SNew(SImTableRow, SharedThis(this), InTableRow)
+		.Style(RowStyle);
 }
 
 void SImTableView::GatherChildren(TSharedRef<FSlateIMTableRow> Row, TArray<TSharedRef<FSlateIMTableRow>>& OutChildren) const
