@@ -184,7 +184,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 {
 	check(Data.IsValid());
 
-	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(EFaceTextureType::Count), LOCTEXT("ApplyingTexturesMessage", "Applying high resolution face textures"));
+	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(EFaceTextureType::Count), LOCTEXT("ApplyingFaceTexturesMessage", "Applying source face textures"));
 	UpdateTexturesTask.MakeDialog();
 
 	bool bNeedToUpdateFaceMaterial = false;
@@ -267,7 +267,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 {
 	check(Data.IsValid());
 
-	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(EBodyTextureType::Count), LOCTEXT("ApplyingBodyTexturesMessage", "Applying high resolution body textures"));
+	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(EBodyTextureType::Count), LOCTEXT("ApplyingBodyTexturesMessage", "Applying source body textures"));
 	UpdateTexturesTask.MakeDialog();
 
 	bool bNeedToUpdateBodyMaterial = false;
@@ -295,7 +295,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 					UTexture2D* Texture = *FoundTexture;
 
 					// If the new texture is not the same size of the stored one, create a new one and replace it in the character
-					if (Texture->GetSizeX() != TextureImage.SizeX || Texture->GetSizeY() != TextureImage.SizeY)
+					if (Texture->GetSizeX() != TextureImage.SizeX || Texture->GetSizeY() != TextureImage.SizeY || Texture->GetPixelFormat() != PF_B8G8R8A8)
 					{
 						Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTexture(TextureType, TextureImage.SizeX, TextureImage.SizeY);
 						if (Texture)
