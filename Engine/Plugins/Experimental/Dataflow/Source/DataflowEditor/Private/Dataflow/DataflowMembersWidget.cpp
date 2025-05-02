@@ -310,6 +310,14 @@ void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<FDat
 		]
 	];
 
+	// make sure th sections are expanded
+	TMap<int32, bool> ExpandedSections;
+	for (const TPair<int32, TSharedPtr<ISection>>& Section : SectionMap)
+	{
+		ExpandedSections.Add(Section.Key, true);
+	}
+	GraphActionMenu->SetSectionExpansion(ExpandedSections);
+
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SDataflowMembersWidget::OnObjectPropertyChanged);
 	FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &SDataflowMembersWidget::OnSubGraphsChanged);
 }
