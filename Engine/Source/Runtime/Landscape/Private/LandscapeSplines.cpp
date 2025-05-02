@@ -3628,6 +3628,16 @@ void ULandscapeSplineSegment::FindNearest( const FVector& InLocation, float& t, 
 	OutTangent = SplineInfo.EvalDerivative(t, FVector::ZeroVector);
 }
 
+FFloatInterval ULandscapeSplineSegment::GetKeyInterval() const
+{
+	return SplineInfo.GetKeyInterval();
+}
+
+FVector ULandscapeSplineSegment::Evaluate(const float Key, const FVector& Default) const
+{
+	return SplineInfo.Eval(Key, Default);
+}
+
 #if WITH_EDITOR
 void ULandscapeSplineSegment::PostEditUndo()
 {

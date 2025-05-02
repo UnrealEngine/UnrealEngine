@@ -362,6 +362,12 @@ public:
 
 	virtual void FindNearest(const FVector& InLocation, float& t, FVector& OutLocation, FVector& OutTangent);
 
+	/** Return the key interval for the segment curve points */
+	LANDSCAPE_API FFloatInterval GetKeyInterval() const;
+
+	/** Evaluate the output for an arbitrary input value. For keys outside the range, the first/last key value is assumed. */
+	LANDSCAPE_API FVector Evaluate(const float Key, const FVector& Default = FVector::ZeroVector) const;
+
 	//~ Begin UObject Interface
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;

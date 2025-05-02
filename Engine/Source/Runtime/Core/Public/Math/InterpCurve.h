@@ -77,7 +77,7 @@ public:
 	void ClearLoopKey();
 
 	/** 
-	 *	Evaluate the output for an arbitary input value. 
+	 *	Evaluate the output for an arbitrary input value. 
 	 *	For inputs outside the range of the keys, the first/last key value is assumed.
 	 */
 	[[nodiscard]] T Eval( const float InVal, const T& Default = T(ForceInit) ) const;
@@ -139,6 +139,9 @@ public:
 
 	/** Calculate the min/max out value that can be returned by this InterpCurve. */
 	void CalcBounds(T& OutMin, T& OutMax, const T& Default = T(ForceInit)) const;
+
+	/** Returns the interval of key for the curve points */
+	FFloatInterval GetKeyInterval() const;
 
 public:
 
@@ -769,7 +772,16 @@ void FInterpCurve<T>::CalcBounds(T& OutMin, T& OutMax, const T& Default) const
 	}
 }
 
+template <class T>
+FFloatInterval FInterpCurve<T>::GetKeyInterval() const
+{
+	if (Points.IsEmpty())
+	{
+		return {};
+	}
 
+	return FFloatInterval(Points[0].InVal, Points.Last().InVal);
+}
 
 /* Common type definitions
  *****************************************************************************/
