@@ -169,6 +169,7 @@ namespace UE::Audio::Insights
 		FString Name;
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
 		EPinnedEntryType PinnedEntryType = EPinnedEntryType::None;
+		bool bIsCategory = false;
 		bool bShouldForceExpandChildren = true;
 		bool bIsVisible = true;
 

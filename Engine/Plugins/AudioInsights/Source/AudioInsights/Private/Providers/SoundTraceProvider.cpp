@@ -560,6 +560,7 @@ namespace UE::Audio::Insights
 				CategoryEntry->DeviceId = Msg.DeviceId;
 				CategoryEntry->EntryType = Msg.EntryType;
 				CategoryEntry->Name = FSoundTraceProviderPrivate::GetEntryTypeDisplayName(Msg.EntryType);
+				CategoryEntry->bIsCategory = true;
 			}
 
 			TSharedPtr<IDashboardDataTreeViewEntry>* SoundEntry = CategoryEntry->Children.FindByPredicate([&Msg](TSharedPtr<IDashboardDataTreeViewEntry> ChildEntry)
