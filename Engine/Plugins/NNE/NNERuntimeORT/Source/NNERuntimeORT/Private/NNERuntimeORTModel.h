@@ -146,7 +146,7 @@ private:
 	TSharedRef<UE::NNE::FSharedModelData> ModelData;
 };
 
-class FModelInstanceORTDmlRDG : public FModelInstanceORTBase<NNE::IModelInstanceRDG>
+class FModelInstanceORTDmlRDG : public NNE::IModelInstanceRDG
 {
 
 public:
@@ -157,39 +157,27 @@ public:
 
 	virtual ~FModelInstanceORTDmlRDG();
 
-	virtual ESetInputTensorShapesStatus SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes) override;
+	TConstArrayView<NNE::FTensorDesc> GetInputTensorDescs() const override;
+	TConstArrayView<NNE::FTensorDesc> GetOutputTensorDescs() const override;
+	TConstArrayView<NNE::FTensorShape> GetInputTensorShapes() const override;
+	TConstArrayView<NNE::FTensorShape> GetOutputTensorShapes() const override;
+
+	ESetInputTensorShapesStatus SetInputTensorShapes(TConstArrayView<NNE::FTensorShape> InInputShapes) override;
+	ESetInputTensorShapesStatus SetInputTensorShapes_RenderThread(TConstArrayView<NNE::FTensorShape> InInputShapes);
 
 	bool Init();
 
 	EEnqueueRDGStatus EnqueueRDG(FRDGBuilder& GraphBuilder, TConstArrayView<NNE::FTensorBindingRDG> Inputs, TConstArrayView<NNE::FTensorBindingRDG> Outputs) override;
 
-protected:
-	bool ConfigureTensors(const Ort::Session& ActiveSession);
-	bool ConfigureTensors(const Ort::Session& ActiveSession, bool InIsInput);
+private:
+	TArray<NNE::FTensorShape>	InputTensorShapes; // Owned by Game/Render thread, copied for RHI thread
+	TArray<FTensor> InputTensors; // Owned by Game/Render thread, copied for RHI thread
 
-	TSharedRef<UE::NNE::FSharedModelData> ModelData;
-	FRuntimeConf RuntimeConf;
-	FString TempDirForModelWithExternalData;
+	TArray<NNE::FTensorDesc> InitialInputSymbolicTensors; // Copy for Game/Render Thread
+	TArray<NNE::FTensorDesc> InitialOutputSymbolicTensors; // Copy for Game/Render Thread
 
-	/** ORT-related variables */
-	TSharedRef<FEnvironment> Environment;
-	TUniquePtr<Ort::Session> Session;
-	TUniquePtr<Ort::SessionOptions> SessionOptions;
-	TUniquePtr<Ort::AllocatorWithDefaultOptions> Allocator;
-
-	/** IO ORT-related variables */
-	TArray<ONNXTensorElementDataType> InputTensorsORTType;
-	TArray<ONNXTensorElementDataType> OutputTensorsORTType;
-
-	TArray<Ort::AllocatedStringPtr> InputTensorNameValues;
-	TArray<Ort::AllocatedStringPtr> OutputTensorNameValues;
-	TArray<char*> InputTensorNames;
-	TArray<char*> OutputTensorNames;
-	TArray<TArray<FString>> InputSymbolicDimensionNames;
-	TArray<TArray<FString>> OutputSymbolicDimensionNames;
-
-	TArray<FTensor> InputTensors;
-	TArray<FTensor> OutputTensors;
+	class FProxy; // Contains data written/read by RHI Thread and data initialized by Game/Render Thread
+	TSharedPtr<FProxy> Proxy;
 };
 
 class FModelInstanceORTNpu : public FModelInstanceORTRunSync<NNE::IModelInstanceNPU, NNE::FTensorBindingCPU>
