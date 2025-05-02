@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/StringFwd.h"
 #include "Internationalization/Text.h"
 #include "Misc/ScopeExit.h"
+#include "Templates/UniquePtr.h"
 
 #define UE_API CORE_API
 
@@ -19,7 +21,50 @@ namespace UE::Logging::Private { struct FLogField; }
 namespace UE::Logging::Private
 {
 
-/** Store a log template in an allocation from FMemory. */
+/** Store a log template in an inline byte array. */
+class FInlineLogTemplateStorage
+{
+public:
+	inline void* Allocate(int32 Size)
+	{
+		Data.SetNum(Size);
+		return Data.GetData();
+	}
+
+	inline const void* Get() const
+	{
+		return Data.GetData();
+	}
+
+private:
+	// FLogTemplate is 8 bytes plus the encoded ops.
+	// There are 2 ops for each field. There is 1 op for each contiguous region of literal text.
+	// There is 1 op for each escaped character. There is 1 op to mark the end.
+	// Most ops encode as 1 byte. A format string that has 12 fields with text surrounding each
+	// field will typically be encoded in 46 bytes.
+	TArray<uint8, TInlineAllocator<48>> Data;
+};
+
+/** Store a log template in a movable heap-allocated byte array. */
+class FUniqueLogTemplateStorage
+{
+public:
+	inline void* Allocate(int32 Size)
+	{
+		Data = MakeUnique<uint8[]>(Size);
+		return Data.Get();
+	}
+
+	inline const void* Get() const
+	{
+		return Data.Get();
+	}
+
+private:
+	TUniquePtr<uint8[]> Data;
+};
+
+/** Store a log template in a detachable allocation from FMemory. */
 class FMemoryLogTemplateStorage
 {
 public:
@@ -29,11 +74,12 @@ public:
 
 	~FMemoryLogTemplateStorage()
 	{
-		FMemory::Free(Data);
+		Free(Data);
 	}
 
 	inline void* Allocate(int32 Size)
 	{
+		Free(Data);
 		Data = FMemory::Malloc(Size);
 		return Data;
 	}
@@ -47,6 +93,14 @@ public:
 	{
 		ON_SCOPE_EXIT { Data = nullptr; };
 		return Data;
+	}
+
+	inline static void Free(void* D)
+	{
+		if (D)
+		{
+			FMemory::Free(D);
+		}
 	}
 
 private:
@@ -75,7 +129,7 @@ UE_API void FormatLogTo(FUtf8StringBuilderBase& Out, const FLogTemplate* Templat
 UE_API void FormatLogTo(FWideStringBuilderBase& Out, const FLogTemplate* Template, const FCbFieldViewIterator& Fields);
 UE_API FText FormatLogToText(const FLogTemplate* Template, const FCbFieldViewIterator& Fields);
 
-/** A log template that is templated on its storage. */
+/** A log template that is templated on its storage. Use FInlineLogTemplate or FSharedLogTemplate. */
 template <typename StorageType>
 class TLogTemplate
 {
@@ -132,29 +186,50 @@ private:
 	StorageType Storage;
 };
 
-/** Create a log template on the heap. */
+/** A log template that stores its data inline. Best choice for a stack-based temporary. */
+using FInlineLogTemplate = TLogTemplate<Logging::Private::FInlineLogTemplateStorage>;
+
+/** A log template that stores its data on the heap. A reasonable default when for non-temporary templates. */
+using FUniqueLogTemplate = TLogTemplate<Logging::Private::FUniqueLogTemplateStorage>;
+
+/**
+ * Create a log template with explicit lifetime management.
+ *
+ * Destroy with DestroyLogTemplate.
+ * Prefer FInlineLogTemplate and FUniqueLogTemplate.
+ */
 inline FLogTemplate* CreateLogTemplate(const TCHAR* Format, const FLogTemplateOptions& Options = {})
 {
 	return TLogTemplate<Logging::Private::FMemoryLogTemplateStorage>(Format, Options).Detach();
 }
 
-/** Create a localized log template on the heap. */
+/**
+ * Create a localized log template with explicit lifetime management.
+ *
+ * Destroy with DestroyLogTemplate.
+ * Prefer FInlineLogTemplate and FUniqueLogTemplate.
+ */
 inline FLogTemplate* CreateLogTemplate(const FText& Format, const FLogTemplateOptions& Options = {})
 {
 	return TLogTemplate<Logging::Private::FMemoryLogTemplateStorage>(Format, Options).Detach();
 }
 
-/** Create a localized log template on the heap. */
+/**
+ * Create a localized log template with explicit lifetime management.
+ *
+ * Destroy with DestroyLogTemplate.
+ * Prefer FInlineLogTemplate and FUniqueLogTemplate.
+ */
 inline FLogTemplate* CreateLogTemplate(const TCHAR* TextNamespace, const TCHAR* TextKey, const TCHAR* Format, const FLogTemplateOptions& Options = {})
 {
 	return TLogTemplate<Logging::Private::FMemoryLogTemplateStorage>(TextNamespace, TextKey, Format, Options).Detach();
 }
 
-/** Destroy a log template allocated by CreateLogTemplate. */
+/** Destroy a log template created by CreateLogTemplate. */
 inline void DestroyLogTemplate(FLogTemplate* Template)
 {
 	Logging::Private::DestroyLogTemplate(Template);
-	FMemory::Free(Template);
+	Logging::Private::FMemoryLogTemplateStorage::Free(Template);
 }
 
 /**

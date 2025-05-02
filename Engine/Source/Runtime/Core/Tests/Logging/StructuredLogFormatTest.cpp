@@ -174,10 +174,9 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 
 	const auto Test = [&Fields](const TCHAR* Format, FUtf8StringView Expected, const FLogTemplateOptions& Options = {})
 	{
-		FLogTemplate* Template = CreateLogTemplate(Format, Options);
+		FInlineLogTemplate Template(Format, Options);
 		TUtf8StringBuilder<1024> Message;
-		FormatLogTo(Message, Template, Fields);
-		DestroyLogTemplate(Template);
+		Template.FormatTo(Message, Fields);
 		// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
 		//CAPTURE(Format, Expected, Message);
 		CHECK(Message.ToView().Equals(Expected));
@@ -237,10 +236,9 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 		const TOptional<FString> Namespace = FTextInspector::GetNamespace(FormatText);
 		const TOptional<FString> Key = FTextInspector::GetKey(FormatText);
 		const FString* Format = FTextInspector::GetSourceString(FormatText);
-		FLogTemplate* Template = CreateLogTemplate(**Namespace, **Key, **Format, Options);
+		FInlineLogTemplate Template(**Namespace, **Key, **Format, Options);
 		TUtf8StringBuilder<1024> Message;
-		FormatLogTo(Message, Template, Fields);
-		DestroyLogTemplate(Template);
+		Template.FormatTo(Message, Fields);
 		// TODO: Requires a fix for CaptureExpressionsAndValues in LowLevelTestAdapter.h
 		//CAPTURE(Format, Expected, Message);
 		CHECK(Message.ToView().Equals(Expected));
@@ -301,10 +299,9 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 
 	// Test constructing a template from FText.
 	{
-		FLogTemplate* Template = CreateLogTemplate(LOCTEXT("TextFormat", "FText bWorks={True}"));
+		FUniqueLogTemplate Template(LOCTEXT("TextFormat", "FText bWorks={True}"));
 		TUtf8StringBuilder<24> Message;
-		FormatLogTo(Message, Template, Fields);
-		DestroyLogTemplate(Template);
+		Template.FormatTo(Message, Fields);
 		CHECK(Message.ToView().Equals(ANSITEXTVIEW(R"(FText bWorks=true)")));
 	}
 }

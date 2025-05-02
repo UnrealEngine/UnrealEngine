@@ -143,9 +143,8 @@ static void LogFieldValue(TStringBuilderBase<CharType>& Out, const FCbFieldView&
 			if (FCbFieldView FormatField = Object.FindViewIgnoreCase(ANSITEXTVIEW("$format")); FormatField.IsString())
 			{
 				TStringBuilder<128> Format(InPlace, FormatField.AsString());
-				FLogTemplate* Template = UE::CreateLogTemplate(*Format, {.bAllowSubObjectReferences = true});
-				FormatLogTo(Out, Template, Object.CreateViewIterator());
-				UE::DestroyLogTemplate(Template);
+				FInlineLogTemplate Template(*Format, {.bAllowSubObjectReferences = true});
+				Template.FormatTo(Out, Object.CreateViewIterator());
 				break;
 			}
 
@@ -158,9 +157,8 @@ static void LogFieldValue(TStringBuilderBase<CharType>& Out, const FCbFieldView&
 				TStringBuilder<32> Namespace(InPlace, LocNamespaceField.AsString());
 				TStringBuilder<32> Key(InPlace, LocKeyField.AsString());
 				TStringBuilder<128> Format(InPlace, LocFormatField.AsString());
-				FLogTemplate* Template = UE::CreateLogTemplate(*Namespace, *Key, *Format, {.bAllowSubObjectReferences = true});
-				FormatLogTo(Out, Template, Object.CreateViewIterator());
-				UE::DestroyLogTemplate(Template);
+				FInlineLogTemplate Template(*Namespace, *Key, *Format, {.bAllowSubObjectReferences = true});
+				Template.FormatTo(Out, Object.CreateViewIterator());
 				break;
 			}
 
@@ -912,10 +910,9 @@ FORCENOINLINE static void FormatDynamicRecordMessageTo(TStringBuilderBase<CharTy
 	checkf(!TextNamespace == !TextKey,
 		TEXT("Log record must have both or neither of the text namespace and text key. [[%s]]"), Format);
 
-	const FLogTemplateOptions Options;
-	FLogTemplate* LocalTemplate = TextKey ? CreateLogTemplate(TextNamespace, TextKey, Format, Options) : CreateLogTemplate(Format, Options);
+	TOptional<FInlineLogTemplate> LocalTemplate;
+	TextKey ? LocalTemplate.Emplace(TextNamespace, TextKey, Format) : LocalTemplate.Emplace(Format);
 	LocalTemplate->FormatTo(Out, Record.GetFields().CreateViewIterator());
-	FLogTemplate::Destroy(LocalTemplate);
 }
 
 template <typename CharType>
@@ -1450,43 +1447,11 @@ namespace UE::Logging::Private
 
 static constexpr const TCHAR* const GStaticBasicLogFormat = TEXT("{Message}");
 
-class FStaticBasicLogTemplateManager
+static FLogTemplate* GetStaticBasicLogTemplate()
 {
-public:
-	~FStaticBasicLogTemplateManager()
-	{
-		if (FLogTemplate* LocalTemplate = Template.exchange(nullptr))
-		{
-			FLogTemplate::Destroy(LocalTemplate);
-		}
-	}
-
-	inline FLogTemplate& EnsureTemplate()
-	{
-		if (FLogTemplate* LocalTemplate = Template.load(std::memory_order_acquire); LIKELY(LocalTemplate))
-		{
-			return *LocalTemplate;
-		}
-		return CreateTemplate();
+	static FInlineLogTemplate Template(GStaticBasicLogFormat);
+	return Template.Get();
 }
-
-private:
-	FORCENOINLINE FLogTemplate& CreateTemplate()
-	{
-		FLogTemplate* NewTemplate = UE::CreateLogTemplate(GStaticBasicLogFormat);
-		if (FLogTemplate* ExistingTemplate = nullptr;
-			UNLIKELY(!Template.compare_exchange_strong(ExistingTemplate, NewTemplate, std::memory_order_release, std::memory_order_acquire)))
-		{
-			UE::DestroyLogTemplate(NewTemplate);
-			return *ExistingTemplate;
-		}
-		return *NewTemplate;
-	}
-
-	std::atomic<FLogTemplate*> Template = nullptr;
-};
-
-static FStaticBasicLogTemplateManager GStaticBasicLogTemplateManager;
 
 // Serializing the log to compact binary happens in its own function because that allows stack
 // space for the writer to be returned before calling into the output devices.
@@ -1546,7 +1511,7 @@ static void BasicLogV(const FLogCategoryBase& Category, const FStaticBasicLogRec
 
 		FLogRecord Record;
 		Record.SetFormat(GStaticBasicLogFormat);
-		Record.SetTemplate(&GStaticBasicLogTemplateManager.EnsureTemplate());
+		Record.SetTemplate(GetStaticBasicLogTemplate());
 		Record.SetFields(MoveTemp(Fields));
 		Record.SetFile(Log->File);
 		Record.SetLine(Log->Line);

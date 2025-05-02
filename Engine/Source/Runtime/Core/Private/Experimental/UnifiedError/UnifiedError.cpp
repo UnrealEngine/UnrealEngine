@@ -59,9 +59,6 @@ FText FError::GetErrorMessage(bool bIncludeContext) const
 #if USE_STRUCTURED_LOG_FOR_FERRORMESSAGE
 	FString FormatString = ErrorDetails->GetErrorFormatString(*this).ToString();
 
-	FLogTemplate* Template = UE::CreateLogTemplate(*FormatString);
-
-
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 
@@ -70,9 +67,9 @@ FText FError::GetErrorMessage(bool bIncludeContext) const
 	Writer.EndObject();
 
 	FWideStringBuilderBase OutputMessage;
-	FormatLogTo(OutputMessage,  Template, Writer.Save()); 
+	FInlineLogTemplate Template(*FormatString);
+	Template.FormatTo(OutputMessage, Writer.Save());
 
-	UE::DestroyLogTemplate(Template);
 	return FText::FromString(OutputMessage.ToString());
 #else
 	FFormatNamedArguments Args;
