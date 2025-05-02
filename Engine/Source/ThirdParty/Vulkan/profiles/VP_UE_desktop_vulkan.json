@@ -27,58 +27,71 @@
 		},
 		"SM6": {
             "extensions": {
+				"VK_KHR_buffer_device_address": 1,
 				"VK_EXT_calibrated_timestamps": 1,
-				"VK_EXT_shader_image_atomic_int64": 1,
-				"VK_EXT_descriptor_indexing": 1,
-				"VK_EXT_scalar_block_layout": 1,
-				"VK_EXT_mesh_shader": 1,
-				"VK_KHR_pipeline_library": 1,
 				"VK_KHR_compute_shader_derivatives": 1,
-				"VK_EXT_mutable_descriptor_type": 1
+				"VK_EXT_descriptor_buffer": 1,
+				"VK_EXT_descriptor_indexing": 1,
+				"VK_KHR_maintenance4" : 1,
+				"VK_EXT_mesh_shader": 1,
+				"VK_EXT_mutable_descriptor_type": 1,
+				"VK_KHR_pipeline_library": 1,
+				"VK_EXT_scalar_block_layout": 1,
+				"VK_KHR_separate_depth_stencil_layouts": 1,
+				"VK_KHR_shader_atomic_int64" : 1,
+				"VK_EXT_shader_image_atomic_int64": 1,
+				"VK_KHR_synchronization2": 1,
+				"VK_KHR_timeline_semaphore": 1
 			},
 			
             "features": {
-                "VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT": {
-                    "shaderImageInt64Atomics": true
+                "VkPhysicalDeviceFeatures": {
+                    "fragmentStoresAndAtomics": true,
+                    "shaderInt64": true
+                },				
+                "VkPhysicalDeviceBufferDeviceAddressFeatures": {
+                    "bufferDeviceAddress": true
                 },
+				"VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR": {
+					"computeDerivativeGroupLinear": true
+				},
+				"VkPhysicalDeviceDescriptorBufferFeaturesEXT": {
+					"descriptorBuffer": true
+				},				
                 "VkPhysicalDeviceDescriptorIndexingFeaturesEXT": {
                     "runtimeDescriptorArray": true,
                     "descriptorBindingPartiallyBound": true,
                     "descriptorBindingUpdateUnusedWhilePending": true,
                     "descriptorBindingVariableDescriptorCount": true
-                },
-                "VkPhysicalDeviceShaderAtomicInt64Features": {
-                    "shaderBufferInt64Atomics": true
-                },
-                "VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures": {
-                    "separateDepthStencilLayouts": true
-                },
-                "VkPhysicalDeviceSynchronization2Features": {
-                    "synchronization2": true
-                },
+                },				
                 "VkPhysicalDeviceMaintenance4Features": {
                     "maintenance4": true
-                },
-                "VkPhysicalDeviceBufferDeviceAddressFeatures": {
-                    "bufferDeviceAddress": true
-                },
-                "VkPhysicalDeviceScalarBlockLayoutFeaturesEXT": {
-                    "scalarBlockLayout": true
-                },				
-                "VkPhysicalDeviceFeatures": {
-                    "fragmentStoresAndAtomics": true,
-                    "shaderInt64": true
                 },
 				"VkPhysicalDeviceMeshShaderFeaturesEXT": {
                     "meshShader": true,
                     "taskShader": true,
                     "multiviewMeshShader": true
-                },
-				"VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR": {
-					"computeDerivativeGroupLinear": true
-				},
+                },				
 				"VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT": {
 					"mutableDescriptorType": true
+				},				
+                "VkPhysicalDeviceScalarBlockLayoutFeaturesEXT": {
+                    "scalarBlockLayout": true
+                },					
+                "VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures": {
+                    "separateDepthStencilLayouts": true
+                },
+                "VkPhysicalDeviceShaderAtomicInt64Features": {
+                    "shaderBufferInt64Atomics": true
+                },
+                "VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT": {
+                    "shaderImageInt64Atomics": true
+                },
+                "VkPhysicalDeviceSynchronization2Features": {
+                    "synchronization2": true
+                },
+				"VkPhysicalDeviceTimelineSemaphoreFeaturesKHR": {
+					"timelineSemaphore": true
 				}
 			},
 			
@@ -107,43 +120,37 @@
 		},
 		"RayTracing": {
             "extensions": {
-                "VK_KHR_ray_query": 1,
-				"VK_KHR_ray_tracing_pipeline": 1,
 				"VK_KHR_acceleration_structure": 1,
 				"VK_KHR_deferred_host_operations": 1,
-				"VK_KHR_spirv_1_4": 1,
-				"VK_KHR_shader_float_controls": 1,
-				"VK_KHR_buffer_device_address": 1,
-				"VK_EXT_scalar_block_layout": 1,
-				"VK_EXT_descriptor_buffer": 1,
+				"VK_EXT_host_query_reset": 1,
+                "VK_KHR_ray_query": 1,
+				"VK_KHR_ray_tracing_pipeline": 1,
 				"VK_KHR_ray_tracing_position_fetch": 1,
-				"VK_EXT_host_query_reset": 1
+				"VK_EXT_scalar_block_layout": 1,
+				"VK_KHR_shader_float_controls": 1,
+				"VK_KHR_spirv_1_4": 1
 			},
             "features": {
-                "VkPhysicalDeviceRayQueryFeaturesKHR": {
-                    "rayQuery": true
-                },                
-				"VkPhysicalDeviceRayTracingPipelineFeaturesKHR": {
-                    "rayTracingPipeline": true,
-					"rayTraversalPrimitiveCulling": true
-                },
 				"VkPhysicalDeviceAccelerationStructureFeaturesKHR": {
                     "accelerationStructure": true,
 					"descriptorBindingAccelerationStructureUpdateAfterBind": true
                 },
-                "VkPhysicalDeviceScalarBlockLayoutFeaturesEXT": {
-                    "scalarBlockLayout": true
-                },
-                "VkPhysicalDeviceFeatures": {
-                    "fragmentStoresAndAtomics": true,
-                    "shaderInt64": true
-                },
-				"VkPhysicalDeviceDescriptorBufferFeaturesEXT": {
-					"descriptorBuffer": true
+				"VkPhysicalDeviceHostQueryResetFeaturesEXT" : {
+					"hostQueryReset" : true
 				},
+                "VkPhysicalDeviceRayQueryFeaturesKHR": {
+                    "rayQuery": true
+                },
+				"VkPhysicalDeviceRayTracingPipelineFeaturesKHR": {
+                    "rayTracingPipeline": true,
+					"rayTraversalPrimitiveCulling": true
+                },
 				"VkPhysicalDeviceRayTracingPositionFetchFeaturesKHR": {
 					"rayTracingPositionFetch": true
-				}
+				},
+                "VkPhysicalDeviceScalarBlockLayoutFeaturesEXT": {
+                    "scalarBlockLayout": true
+                }
 			},
             "properties": {
                 "VkPhysicalDeviceProperties": {
