@@ -139,6 +139,7 @@ public:
 	ASSETREGISTRY_API ~FAssetDataMap();
 
 	ASSETREGISTRY_API void Empty(int32 ReservedSize = 0);
+	ASSETREGISTRY_API void Shrink();
 	ASSETREGISTRY_API FAssetDataPtrIndex Add(FAssetData* AssetData, bool* bAlreadyInSet = nullptr);
 	/**
 	 * Add the given AssetIndex to AssetByObjectName, when it is already in the AssetDatas array.
@@ -259,6 +260,7 @@ public:
 
 	ASSETREGISTRY_API SIZE_T GetAllocatedSize() const;
 	ASSETREGISTRY_API void Empty();
+	ASSETREGISTRY_API void Shrink();
 
 private:
 	static constexpr uint32 UnusedIndex = static_cast<uint32>(~0);
@@ -324,6 +326,7 @@ public:
 	ASSETREGISTRY_API void Empty(int32 ReservedSize=0);
 	ASSETREGISTRY_API void Add(FName PackageName, FAssetDataPtrIndex AssetIndex);
 	ASSETREGISTRY_API void Remove(FName PackageName, FAssetDataPtrIndex AssetIndex);
+	ASSETREGISTRY_API void Shrink();
 
 	ASSETREGISTRY_API int32 Num() const;
 	ASSETREGISTRY_API SIZE_T GetAllocatedSize() const;

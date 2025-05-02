@@ -6,8 +6,8 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/ArrayView.h"
 #include "Containers/BitArray.h"
+#include "DependsNode.h"
 #include "UObject/Linker.h"
-
 class FPackageDependencyData
 {
 public:
@@ -51,6 +51,8 @@ public:
 	TArray<FPackageDependency> PackageDependencies;
 	TArray<FSearchableNamesDependency> SearchableNameDependencies;
 
+	FDependsNodeReservations DependsNodeReservations;
+
 	// Transient Flags indicating which types of data have been gathered
 	bool bHasPackageData = false;
 	bool bHasDependencyData = false;
@@ -65,6 +67,7 @@ public:
 		PackageData.SerializeForCache(Ar);
 		Ar << PackageDependencies;
 		Ar << SearchableNameDependencies;
+		Ar << DependsNodeReservations;
 	}
 
 	void LoadDependenciesFromPackageHeader(FName PackageName, TConstArrayView<FObjectImport> ImportMap,

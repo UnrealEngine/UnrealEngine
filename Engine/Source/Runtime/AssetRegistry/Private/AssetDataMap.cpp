@@ -159,6 +159,11 @@ int32 FAssetDataMap::Remove(const FCachedAssetKey& Key)
 	return 1;
 }
 
+void FAssetDataMap::Shrink()
+{
+	AssetDatas.Shrink();
+}
+
 int32 FAssetDataMap::RemoveOnlyKeyLookup(const FCachedAssetKey& Key)
 {
 	uint32 HashKey = GetTypeHash(Key);
@@ -492,6 +497,11 @@ void FIndirectAssetDataArrays::Empty()
 	Arrays.Empty();
 }
 
+void FIndirectAssetDataArrays::Shrink()
+{
+	Arrays.Shrink();
+}
+
 int32 FIndirectAssetDataArrays::AllocateArrayIndex()
 {
 	int32 Index;
@@ -607,6 +617,11 @@ void FAssetPackageNameMap::Empty(int32 ReservedSize)
 		IndirectArrays.RemoveAllElements(DataOrArray);
 	}
 	AssetOrArrayByPackageName->Empty(ReservedSize);
+}
+
+void FAssetPackageNameMap::Shrink()
+{
+	AssetOrArrayByPackageName->ResizeToTargetSize();
 }
 
 void FAssetPackageNameMap::Add(FName PackageName, FAssetDataPtrIndex AssetIndex)

@@ -41,6 +41,7 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/RemoveFrom.h"
+#include "Tasks/Task.h"
 #include "Templates/UnrealTemplate.h"
 #include "TelemetryRouter.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -203,107 +204,6 @@ namespace UE::AssetRegistry::Impl
 
 	/** Name of UObjectRedirector property */
 	const FName DestinationObjectFName(TEXT("DestinationObject"));
-}
-
-namespace UE::AssetRegistry
-{
-
-/** 
- * Tracks high-priority waiters on a lock, in an thread- and transactionally-safe manner.
- */
-class FScopedHighPriorityWaitTracker
-{
-public:
-	FScopedHighPriorityWaitTracker(std::atomic<int32>* InCounter, Private::ELockPriority InPriority)
-		: Counter((InPriority == Private::PriorityHigh) ? InCounter : nullptr)
-	{
-		if (Counter)
-		{
-			UE_AUTORTFM_OPEN
-			{
-				Counter->fetch_add(1, std::memory_order_relaxed);
-			};
-			AutoRTFM::PushOnAbortHandler(this, [this]
-			{
-				Counter->fetch_sub(1, std::memory_order_relaxed);
-			});
-		}
-	}
-
-	~FScopedHighPriorityWaitTracker()
-	{
-		if (Counter)
-		{
-			UE_AUTORTFM_OPEN
-			{
-				Counter->fetch_sub(1, std::memory_order_relaxed);
-			};
-			AutoRTFM::PopOnAbortHandler(this);
-		}
-	}
-
-private:
-	std::atomic<int32>* Counter = nullptr;
-};
-
-/** Keeps a FRWLock read-locked while this scope lives */
-/** This is almost a clone of the existing FReadScopeLock and similar types
-	however this adds an extra flag to help the background processing thread
-	know when a higher priority thread would like to gain access to the protected
-	data */
-template <typename TScopeLockType> class TRWScopeLockWithPriority
-{
-public:
-	UE_NODISCARD_CTOR explicit TRWScopeLockWithPriority(Private::FRWLockWithPriority& InLock, 
-		Private::ELockPriority InPriority = Private::PriorityHigh)
-	: Lock(InLock)
-	, Priority(InPriority)
-	{
-		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-		GuardWrapper.Emplace(Lock);
-	}
-
-	TOptional<TScopeLockType> GuardWrapper;
-	UE::AssetRegistry::Private::FRWLockWithPriority& Lock;
-	UE::AssetRegistry::Private::ELockPriority Priority;
-};
-
-class FRWScopeLockWithPriority
-{
-public:
-	UE_NODISCARD_CTOR explicit FRWScopeLockWithPriority(Private::FRWLockWithPriority& InLockObject, 
-			FRWScopeLockType InLockType, Private::ELockPriority InPriority = Private::PriorityHigh)
-		: Lock(InLockObject)
-		, Priority(InPriority)
-		, LockType(InLockType)
-	{
-		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-		GuardWrapper.Emplace(Lock, LockType);
-	}
-
-	// NOTE: As the name suggests, this function should be used with caution. 
-	// It releases the read lock _before_ acquiring a new write lock. This is not an atomic operation and the caller should 
-	// not treat it as such. 
-	// E.g. Pointers read from protected data structures prior to this call may be invalid after the function is called. 
-	void ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION()
-	{
-		if (LockType == SLT_ReadOnly)
-		{
-			GuardWrapper.Reset();
-			{
-				FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
-				GuardWrapper.Emplace(Lock, SLT_Write);
-			}
-			LockType = SLT_Write;
-		}
-	}
-
-	Private::FRWLockWithPriority& Lock;
-	TOptional<TRWScopeLock<Private::FRWLockWithPriority>> GuardWrapper;
-	Private::ELockPriority Priority;
-	FRWScopeLockType LockType;
-};
-
 }
 
 /**
@@ -1916,7 +1816,7 @@ bool FAssetRegistryImpl::TryConstructGathererIfNeeded()
 		return false;
 	}
 
-	GlobalGatherer = MakeUnique<FAssetDataGatherer>(*this);
+	GlobalGatherer = MakeUnique<FAssetDataGatherer>(UAssetRegistryImpl::Get());
 	UpdateMaxSecondsPerFrame();
 
 	// Read script packages if all initial plugins have been loaded, otherwise do nothing; we wait for the callback.
@@ -5131,6 +5031,9 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 					NumPending / 2,					// NumAssetsPendingDataLoad, divided by 2 because assets are double counted due to dependencies
 					ResultContext.bIsDiscoveringFiles // bIsDiscoveringAssetFiles
 				);
+
+				// Clear highest pending if we are complete
+				HighestPending = (OutStatus != EGatherStatus::Complete) * HighestPending;
 			}
 			this->GatherStatus = OutStatus;
 		};
@@ -5420,23 +5323,23 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 	}
 
 	UpdateStatus();
-	if (OutStatus == EGatherStatus::Complete)
-	{
-		HighestPending = 0;
-		BackgroundResults.Shrink();
-		DeferredAssets.Shrink();
-		DeferredAssetsForGameThread.Shrink();
-		DeferredDependencies.Shrink();
-		DeferredDependenciesForGameThread.Shrink();
-#if WITH_EDITOR
-		PackagesNeedingDependencyCalculation.Shrink();
-		PackagesNeedingDependencyCalculationOnGameThread.Shrink();
-#endif
-	}
 
 	return OutStatus;
 }
 
+void FAssetRegistryImpl::Shrink()
+{
+	BackgroundResults.Shrink();
+	DeferredAssets.Shrink();
+	DeferredAssetsForGameThread.Shrink();
+	DeferredDependencies.Shrink();
+	DeferredDependenciesForGameThread.Shrink();
+#if WITH_EDITOR
+	PackagesNeedingDependencyCalculation.Shrink();
+	PackagesNeedingDependencyCalculationOnGameThread.Shrink();
+#endif
+	State.Shrink();
+}
 
 void FAssetRegistryImpl::OnInitialSearchCompleted(Impl::FEventContext& EventContext)
 {
@@ -5447,6 +5350,7 @@ void FAssetRegistryImpl::OnInitialSearchCompleted(Impl::FEventContext& EventCont
 	TRACE_END_REGION(TEXT("Asset Registry Scan"));
 
 	GlobalGatherer->OnInitialSearchCompleted();
+	Shrink();
 
 	EventContext.bFileLoadedEventBroadcast = true;
 	EventContext.bKnownGathersCompleteEventBroadcast = true;
@@ -5468,6 +5372,7 @@ void FAssetRegistryImpl::OnAdditionalMountSearchCompleted(Impl::FEventContext& E
 	TRACE_END_REGION(TEXT("Asset Registry - Additional Mount Search")); // Matching TRACE_BEGIN_REGION in OnContentPathMounted
 
 	GlobalGatherer->OnAdditionalMountSearchCompleted();
+	Shrink();
 
 	EventContext.bKnownGathersCompleteEventBroadcast = true;
 
@@ -6956,141 +6861,173 @@ void FAssetRegistryImpl::PathDataGathered(Impl::FEventContext& EventContext, TRi
 	}
 }
 
-void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDependencyData>& DependsResults, 
-	TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencyResults, 
+namespace DependsNode
+{
+typedef TMap<FDependsNode*, FDependsNode::FPackageFlagSet> FPackageDependencyMap;
+
+/** Uncompressed version of DependsNode data, used to avoid allocations and 
+compression cost when constructing batches of DependsNodes in DependencyDataGathered. */
+struct FConstructData
+{
+	FDependsNode* SourceNode;
+	FPackageDependencyMap PackageDependencies;
+	FDependsNode::FDependsNodeList SearchableNamesNodes;
+
+	FConstructData(FDependsNode* InSourceNode, FPackageDependencyMap InPackageDependencies, FDependsNode::FDependsNodeList InSearchableNamesNodes)
+		: SourceNode(InSourceNode)
+		, PackageDependencies(MoveTemp(InPackageDependencies))
+		, SearchableNamesNodes(MoveTemp(InSearchableNamesNodes))
+	{
+	}
+};
+}
+
+void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDependencyData>& DependsResults,
+	TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencyResults,
 	TSet<FName>* OutPackagesNeedingDependencyCalculation, Impl::FInterruptionContext& InOutInterruptionContext,
 	TOptional<TSet<FString>>& MountPointsForVerifyAfterGather)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(DependencyDataGathered);
 	using namespace UE::AssetRegistry;
+	using namespace UE::AssetRegistry::DependsNode;
+	using namespace UE::Tasks;
+	TRACE_CPUPROFILER_EVENT_SCOPE(DependencyDataGathered);
+
+	// Don't bother registering dependencies on these packages, every package in the game will depend on them
+	static TArray<FName> ScriptPackagesToSkip = TArray<FName>{
+		GetScriptPackageNameCoreUObject(),
+		GetScriptPackageNameEngine(),
+		GetScriptPackageNameBlueprintGraph(),
+		GetScriptPackageNameUnrealEd(),
+	};
 
 	// This ensures we can call FindPackage below from a background thread
 	FGCScopeGuard Guard;
 
-	TMap<FName, FName> CachedDepToRedirect;
-	bool bInterrupted = false;
-	int64 IterationCounter = 0;
-	FString PackageNameString;
+	// If we need to verify mounts, initialize the mounts once before iterating
 	FString PackageRoot;
-
-	for (TMultiMap<FName, FPackageDependencyData>::TIterator Iter(DependsResults); Iter && !bInterrupted; ++Iter)
+	FString PackageNameString;
+	const bool bLocalVerifyMountPointAfterGather = bVerifyMountPointAfterGather;
+	if (bLocalVerifyMountPointAfterGather)
 	{
-		ON_SCOPE_EXIT
+		Utils::InitializeMountPoints(MountPointsForVerifyAfterGather);
+	}
+
+	TArray<FConstructData> ConstructDatas;
+	TMap<FName, FName> CachedDepToRedirect;
+	TSet<FDependsNode*> ModifiedDependNodes;
+
+	ConstructDatas.Reserve(DependsResults.Num());
+	CachedDepToRedirect.Reserve(DependsResults.Num());
+	ModifiedDependNodes.Reserve(DependsResults.Num());
+
+	State.CachedPackageData.Reserve(DependsResults.Num());
+	State.CachedDependsNodes.Reserve(DependsResults.Num());
+
+	bool bInterrupted = false;
+	int32 IterationCounter = 0;
+	constexpr int32 MinBatchSize = 1024;
+	const bool bUseJobs = DependsResults.Num() > MinBatchSize;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DependencyGatheredData_GatherPackages);
+		const bool bShouldSortReferencers = ShouldSortReferencers();
+		for (TMultiMap<FName, FPackageDependencyData>::TIterator Iter(DependsResults); Iter && !bInterrupted; ++Iter)
 		{
-			// ShouldExitEarly calls FPlatformTime::Seconds which isn't super cheap
-			// Since we can spin very quickly in this loop, avoid checking every single iteration
-			if ((++IterationCounter % 10) == 0)
+			ON_SCOPE_EXIT
 			{
-				// Check to see if we have run out of time in this tick
-				bInterrupted = InOutInterruptionContext.ShouldExitEarly();
-			}
-		};
-
-		if (DeferredAssets.Contains(Iter.Key()) || DeferredAssetsForGameThread.Contains(Iter.Key()))
-		{
-			OutDeferredDependencyResults.Add(MoveTemp(*Iter));
-			Iter.RemoveCurrent();
-			// Not ready to process this package yet
-			continue;
-		}
-		FPackageDependencyData Result = MoveTemp(Iter.Value());
-		Iter.RemoveCurrent();
-
-		if (bVerifyMountPointAfterGather)
-		{
-			Utils::InitializeMountPoints(MountPointsForVerifyAfterGather);
-			Result.PackageName.ToString(PackageNameString);
-			if (!Utils::IsPathMounted(PackageNameString, *MountPointsForVerifyAfterGather, PackageRoot))
-			{
-				UE_LOG(LogAssetRegistry, Display,
-					TEXT("AssetRegistry: DependencyData has been loaded with an invalid mount point: '%s', Mount Point: '%s'. Ignoring the DependencyData."),
-					*PackageNameString, *PackageRoot);
-				continue;
-			}
-		}
-
-		checkf(!GIsEditor || Result.bHasPackageData, TEXT("We rely on PackageData being read for every gathered Asset in the editor."));
-		if (Result.bHasPackageData)
-		{
-			// Update package data
-			FAssetPackageData* PackageData = State.CreateOrGetAssetPackageData(Result.PackageName);
-			*PackageData = Result.PackageData;
-		}
-
-		if (Result.bHasDependencyData)
-		{
-			FDependsNode* Node = State.CreateOrFindDependsNode(Result.PackageName);
-#if WITH_EDITOR
-			OutPackagesNeedingDependencyCalculation->Add(Result.PackageName);
-#endif
-
-			// We will populate the node dependencies below. Empty the set here in case this file was already read
-			// Also remove references to all existing dependencies, those will be also repopulated below
-			Node->IterateOverDependencies([Node](FDependsNode* InDependency, UE::AssetRegistry::EDependencyCategory Category, UE::AssetRegistry::EDependencyProperty Properties, bool bDuplicate)
+				// ShouldExitEarly calls FPlatformTime::Seconds which isn't super cheap
+				// Since we can spin very quickly in this loop, avoid checking every single iteration
+				if ((++IterationCounter % MinBatchSize) == 0)
 				{
-					if (!bDuplicate)
-					{
-						InDependency->RemoveReferencer(Node);
-					}
-				});
-
-			Node->ClearDependencies();
-			Node->SetIsDependencyListSorted(EDependencyCategory::All, ShouldSortDependencies());
-			Node->SetIsReferencersSorted(ShouldSortReferencers());
-
-			// Don't bother registering dependencies on these packages, every package in the game will depend on them
-			static TArray<FName> ScriptPackagesToSkip = TArray<FName>{
-				UE::AssetRegistry::GetScriptPackageNameCoreUObject(),
-				UE::AssetRegistry::GetScriptPackageNameEngine(),
-				UE::AssetRegistry::GetScriptPackageNameBlueprintGraph(),
-				UE::AssetRegistry::GetScriptPackageNameUnrealEd(),
+					// Check to see if we have run out of time in this tick
+					bInterrupted = InOutInterruptionContext.ShouldExitEarly();
+				}
 			};
 
-			// Conditionally add package dependencies
-			TMap<FName, FDependsNode::FPackageFlagSet> PackageDependencies;
-			for (FPackageDependencyData::FPackageDependency& DependencyData : Result.PackageDependencies)
+			bool bSourceNodeAlreadyExisted = false;
+			FName SourceNodePackageName = Iter.Value().PackageName;
+			FDependsNode* SourceNode = State.CreateOrFindDependsNode(SourceNodePackageName, &bSourceNodeAlreadyExisted);
+			if (!bSourceNodeAlreadyExisted)
 			{
-				// Skip hard dependencies to the common script packages
-				FName DependencyPackageName = DependencyData.PackageName;
-				if (EnumHasAnyFlags(DependencyData.Property, EDependencyProperty::Hard) && ScriptPackagesToSkip.Contains(DependencyPackageName))
+				if (FPackageDependencyData* DependencyDependencyData = DependsResults.Find(SourceNodePackageName))
 				{
-					continue;
+					SourceNode->Reserve(DependencyDependencyData->DependsNodeReservations);
 				}
-				
-				FName& RedirectedName = CachedDepToRedirect.FindOrAdd(DependencyPackageName, NAME_None);
-				if (RedirectedName.IsNone())
-				{
-					RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package,
-						FCoreRedirectObjectName(NAME_None, NAME_None, DependencyPackageName)).PackageName;
-				}
-				DependencyPackageName = RedirectedName;
-
-				FDependsNode::FPackageFlagSet& PackageFlagSet = PackageDependencies.FindOrAdd(DependencyPackageName);
-				PackageFlagSet.Add(FDependsNode::PackagePropertiesToByte(DependencyData.Property));
 			}
 
-			// Doubly-link all of the PackageDependencies
-			for (TPair<FName, FDependsNode::FPackageFlagSet>& NewDependsIt : PackageDependencies)
+			if (DeferredAssets.Contains(Iter.Key()) || DeferredAssetsForGameThread.Contains(Iter.Key()))
 			{
-				FName DependencyPackageName = NewDependsIt.Key;
-				FAssetIdentifier Identifier(DependencyPackageName);
-				FDependsNode* DependsNode = State.CreateOrFindDependsNode(Identifier);
+				OutDeferredDependencyResults.Add(MoveTemp(*Iter));
+				Iter.RemoveCurrent();
+				continue;
+			}
 
-				// Handle failure of CreateOrFindDependsNode
-				// And Skip dependencies to self 
-				if (DependsNode != nullptr && DependsNode != Node)
+			FPackageDependencyData Result = MoveTemp(Iter.Value());
+			Iter.RemoveCurrent();
+
+			if (bLocalVerifyMountPointAfterGather)
+			{
+				SourceNodePackageName.ToString(PackageNameString);
+				if (!Utils::IsPathMounted(PackageNameString, *MountPointsForVerifyAfterGather, PackageRoot))
 				{
-					if (DependsNode->GetConnectionCount() == 0)
+					UE_LOG(LogAssetRegistry, Display,
+						TEXT("AssetRegistry: DependencyData has been loaded with an invalid mount point: '%s', Mount Point: '%s'. Ignoring the DependencyData."),
+						*PackageNameString, *PackageRoot);
+					continue;
+				}
+			}
+
+			checkf(!GIsEditor || Result.bHasPackageData, TEXT("We rely on PackageData being read for every gathered Asset in the editor."));
+			if (Result.bHasPackageData)
+			{
+				// Update package data
+				FAssetPackageData* PackageData = State.CreateOrGetAssetPackageData(SourceNodePackageName);
+				*PackageData = Result.PackageData;
+			}
+
+			if (Result.bHasDependencyData)
+			{
+				OutPackagesNeedingDependencyCalculation->Add(SourceNodePackageName);
+
+				FPackageDependencyMap PackageDependencies;
+				PackageDependencies.Reserve(Result.PackageDependencies.Num());
+				for (const FPackageDependencyData::FPackageDependency& DependencyData : Result.PackageDependencies)
+				{
+					FName DependencyPackageName = DependencyData.PackageName;
+					if (EnumHasAnyFlags(DependencyData.Property, EDependencyProperty::Hard) 
+						&& ScriptPackagesToSkip.Contains(DependencyPackageName))
 					{
-						DependsNode->SetIsDependencyListSorted(EDependencyCategory::All, ShouldSortDependencies());
-						DependsNode->SetIsReferencersSorted(ShouldSortReferencers());
+						continue;
+					}
 
-						// This was newly created, see if we need to read the script package Guid
-						FNameBuilder DependencyPackageNameStr(DependencyPackageName);
+					FName& RedirectedName = CachedDepToRedirect.FindOrAdd(DependencyPackageName, NAME_None);
+					if (RedirectedName.IsNone())
+					{
+						RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package,
+							FCoreRedirectObjectName(NAME_None, NAME_None, DependencyPackageName)).PackageName;
+					}
+					DependencyPackageName = RedirectedName;
 
-						if (FPackageName::IsScriptPackage(DependencyPackageNameStr))
+					// Skip dependencies to self 
+					if (SourceNodePackageName == DependencyPackageName)
+					{
+						continue;
+					}
+
+					bool bDependsNodeAlreadyExisted = false;
+					FDependsNode* DependsNode = State.CreateOrFindDependsNode(DependencyPackageName, &bDependsNodeAlreadyExisted);
+					ModifiedDependNodes.Add(DependsNode);
+					if (!bDependsNodeAlreadyExisted)
+					{
+						// See if we need to read the script package Guid.
+						// Script nodes are never represented as source nodes so we can use the initialization 
+						// state to check if we need to set the package Guid or not
+						if (DependsNode->IsScriptPath() && !DependsNode->IsDependenciesInitialized())
 						{
-							// Get the guid off the script package, it is updated when script is changed so we need to refresh it every run
+							DependsNode->SetIsDependenciesInitialized(true);
+							FNameBuilder DependencyPackageNameStr(DependencyPackageName);
+
+							// Get the guid off the script package, it is updated when 
+							// script is changed so we need to refresh it every run
 							UPackage* Package = FindPackage(nullptr, *DependencyPackageNameStr);
 
 							if (Package)
@@ -7101,30 +7038,145 @@ void FAssetRegistryImpl::DependencyDataGathered(TMultiMap<FName, FPackageDepende
 #endif
 							}
 						}
+
+						// We created a new node so lookup its reservation
+						if (FPackageDependencyData* DependencyDependencyData = DependsResults.Find(DependencyPackageName))
+						{
+							DependsNode->Reserve(DependencyDependencyData->DependsNodeReservations);
+						}
 					}
 
-					Node->AddPackageDependencySet(DependsNode, NewDependsIt.Value);
-					DependsNode->AddReferencer(Node);
+					FDependsNode::FPackageFlagSet& FlagSet = PackageDependencies.FindOrAdd(DependsNode);
+					FlagSet.Add(FDependsNode::PackagePropertiesToByte(DependencyData.Property));
 				}
+
+				FDependsNode::FDependsNodeList SearchNameDependencyNodes;
+				for (const FPackageDependencyData::FSearchableNamesDependency& NamesDependency : Result.SearchableNameDependencies)
+				{
+					SearchNameDependencyNodes.Reserve(SearchNameDependencyNodes.Num() + NamesDependency.ValueNames.Num());
+					for (const FName& ValueName : NamesDependency.ValueNames)
+					{
+						FAssetIdentifier AssetId(NamesDependency.PackageName, NamesDependency.ObjectName, ValueName);
+						FDependsNode* DependsNode = State.CreateOrFindDependsNode(AssetId);
+
+						FSetElementId AddId = ModifiedDependNodes.Add(DependsNode);
+						SearchNameDependencyNodes.Add(DependsNode);
+					}
+				}
+
+				ModifiedDependNodes.Add(SourceNode);
+
+				SourceNode->Reserve(Result.DependsNodeReservations);
+				SourceNode->SetAllowShrinking(false);
+				SourceNode->SetIsReferencersSorted(bShouldSortReferencers);
+
+				ConstructDatas.Emplace(SourceNode, MoveTemp(PackageDependencies), MoveTemp(SearchNameDependencyNodes));
+			}
+		}
+	}
+
+	if (ConstructDatas.IsEmpty())
+	{
+		return;
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DependencyGatheredData_RemoveReferencers);
+		// Remove referencers - Single threaded due to the poor memory access patterns 
+		// between nodes and their dependencies
+		for (FConstructData& ConstructData : ConstructDatas)
+		{
+			FDependsNode* SourceNode = ConstructData.SourceNode;
+			const FPackageDependencyMap& PackageDependencies = ConstructData.PackageDependencies;
+
+			// We will populate the node dependencies below. Empty the set here in case this file was already read
+			// Also remove references to all existing dependencies, those will be also repopulated below
+			SourceNode->IterateOverDependencies([SourceNode, &PackageDependencies] (FDependsNode* InDependency, 
+				EDependencyCategory Category, EDependencyProperty Properties, bool bDuplicate)
+				{
+					if (!bDuplicate)
+					{
+						// Only remove nodes that we aren't going to re-add further down
+						if (!PackageDependencies.Contains(InDependency))
+						{
+							bool bOldAllowShrinking = InDependency->GetAllowShrinking();
+							InDependency->SetAllowShrinking(false);
+							InDependency->RemoveReferencer(SourceNode);
+							InDependency->SetAllowShrinking(bOldAllowShrinking);
+						}
+					}
+				});
+		}
+	}
+
+	ParallelFor(TEXT("DependencyGatheredData_AddDependencies"), ConstructDatas.Num(), MinBatchSize, 
+		[ShouldSortDependencyList = ShouldSortDependencies(), &ConstructDatas] (int Index)
+		{
+			FConstructData& ConstructData = ConstructDatas[Index];
+			FDependsNode* SourceNode = ConstructData.SourceNode;
+			const FPackageDependencyMap& PackageDependencies = ConstructData.PackageDependencies;
+			const FDependsNode::FDependsNodeList& SearchableNameNodes = ConstructData.SearchableNamesNodes;
+
+			SourceNode->ClearDependencies();
+			SourceNode->SetIsDependencyListSorted(EDependencyCategory::All, ShouldSortDependencyList);
+
+			// Add package dependencies
+			for (const TPair<FDependsNode*, FDependsNode::FPackageFlagSet>& Pair : PackageDependencies)
+			{
+				SourceNode->AddPackageDependencySet(Pair.Key, Pair.Value);
+
+			}
+
+			// Add searchable name node dependencies
+			for (FDependsNode* DependsNode : SearchableNameNodes)
+			{
+				SourceNode->AddDependency(DependsNode, EDependencyCategory::SearchableName, EDependencyProperty::None);
+			}
+		});
+
+	// Add referencers - Single threaded due to the poor memory access patterns between nodes and their dependencies
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DependencyGatheredData_AddReferencers);
+		for (FConstructData& ConstructData : ConstructDatas)
+		{
+			FDependsNode* SourceNode = ConstructData.SourceNode;
+			const FPackageDependencyMap& PackageDependencies = ConstructData.PackageDependencies;
+			const FDependsNode::FDependsNodeList& SearchableNameNodes = ConstructData.SearchableNamesNodes;
+
+			// Doubly-link all of the PackageDependencies
+			for (const TPair<FDependsNode*, FDependsNode::FPackageFlagSet>& Pair : PackageDependencies)
+			{
+				FDependsNode* DependsNode = Pair.Key;
+
+				// Don't add sorted, we'll sort references afterwards
+				DependsNode->SetIsReferencersSorted(false);
+				DependsNode->AddReferencer(SourceNode);
 			}
 
 			// Add node for all name references
-			for (FPackageDependencyData::FSearchableNamesDependency& NamesDependency : Result.SearchableNameDependencies)
+			for (FDependsNode* DependsNode : SearchableNameNodes)
 			{
-				for (FName& ValueName : NamesDependency.ValueNames)
-				{
-					FAssetIdentifier AssetId(NamesDependency.PackageName, NamesDependency.ObjectName, ValueName);
-					FDependsNode* DependsNode = State.CreateOrFindDependsNode(AssetId);
-					if (DependsNode != nullptr)
-					{
-						Node->AddDependency(DependsNode, EDependencyCategory::SearchableName, EDependencyProperty::None);
-						DependsNode->AddReferencer(Node);
-					}
-				}
+				// Don't add sorted, we'll sort references afterwards
+				DependsNode->SetIsReferencersSorted(false);
+				DependsNode->AddReferencer(SourceNode);
 			}
-			Node->SetIsDependenciesInitialized(true);
+
+			// Will be true at the end of this function so set it now while iterating over the new source nodes
+			SourceNode->SetIsDependenciesInitialized(true);
 		}
 	}
+
+	// Sort all referencers now that we are done inserting
+	FDependsNode::FDependsNodeList ModifiedDependNodesArray = ModifiedDependNodes.Array();
+	ParallelFor(TEXT("DependencyGatheredData_SortNodes"), ModifiedDependNodesArray.Num(), 1, 
+		[&ModifiedDependNodesArray, bShouldSortReferencers = ShouldSortReferencers()] (int Index)
+		{
+			FDependsNode* Node = ModifiedDependNodesArray[Index];
+
+			// Set AllowShrinking first so SetIsReferencersSorted will reduce our memory use if we have over allocated
+			Node->SetAllowShrinking(true);
+			Node->SetIsReferencersSorted(bShouldSortReferencers);
+		});
 }
 
 void FAssetRegistryImpl::CookedPackageNamesWithoutAssetDataGathered(Impl::FEventContext& EventContext,
