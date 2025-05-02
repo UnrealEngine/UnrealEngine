@@ -107,7 +107,7 @@ public:
 
 	inline FText FormatToText(const FCbFieldViewIterator& Fields)
 	{
-		FormatLogToText(Get(), Fields);
+		return FormatLogToText(Get(), Fields);
 	}
 
 	inline ~TLogTemplate()
