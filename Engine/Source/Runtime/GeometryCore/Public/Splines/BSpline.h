@@ -106,7 +106,6 @@ public:
 		Clone->Knots = this->Knots;
 		Clone->bIsClosedLoop = this->bIsClosedLoop;
 		Clone->bClampEnds = this->bClampEnds;
-		Clone->bEnableKnotUpdates = this->bEnableKnotUpdates;
     
 		// Copy infinity modes
 		Clone->PreInfinityMode = this->PreInfinityMode;
@@ -885,10 +884,6 @@ protected:
 				   ? (NumValues + (2 * Degree) + 1) // closed loop: n + 2p + 1
 				   : (NumValues + Degree + 1);
 	}
-	void SetEnableKnotUpdates(bool bEnable)
-    {
-        bEnableKnotUpdates = bEnable;
-    }
 private:
 	/** Find knot span using binary search */
 	int32 FindKnotSpan(float Parameter) const
@@ -1002,8 +997,6 @@ protected:
     TArray<ValueType> Values;
     TArray<float> Knots;
 	bool bIsClosedLoop = false;
-	// flag for enabling/disabling knot updates
-	bool bEnableKnotUpdates = true;
 	
 	/** Whether to clamp the endpoints for interpolation of first/last control points */
 	bool bClampEnds = true;
