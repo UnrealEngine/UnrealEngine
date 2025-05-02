@@ -84,7 +84,10 @@ GeForceNOWWrapper& GeForceNOWWrapper::Get()
 	static bool bIsMockGFN = FParse::Param(FCommandLine::Get(), TEXT("MockGFN"));
 	static bool IsFileMock = IFileManager::Get().FileExists(TEXT("mockgfn.txt"));
 
-	bIsMockGFN = bIsMockGFN || IsFileMock;
+	if (bIsMockGFN && !IsFileMock)
+	{
+		UE_LOG(LogGFNWrapper, Warning, TEXT("[GeForceNOWWrapper::IsRunningMockGFN] MockGFN was enabled but no mockgfn file is found. Please create mockgfn.txt file before launching with mockgfn logic."));
+	}
 #else
 	static bool bIsMockGFN = false;
 #endif
