@@ -110,13 +110,13 @@ namespace uba
 
 	bool StorageClient::IsUsingProxy()
 	{
-		SCOPED_READ_LOCK(m_proxyClientLock, proxyLock);
+		SCOPED_FUTEX_READ(m_proxyClientLock, proxyLock);
 		return m_proxyClient != nullptr;
 	}
 
 	void StorageClient::StopProxy()
 	{
-		SCOPED_WRITE_LOCK(m_proxyClientLock, proxyLock);
+		SCOPED_FUTEX(m_proxyClientLock, proxyLock);
 		if (m_proxyClient)
 			m_proxyClient->client.Disconnect();
 	}
@@ -300,7 +300,7 @@ namespace uba
 			bool wantsProxy = false;
 			if (allowProxy && m_allowProxy)
 			{
-				SCOPED_WRITE_LOCK(m_proxyClientLock, proxyLock);
+				SCOPED_FUTEX(m_proxyClientLock, proxyLock);
 				while (true)
 				{
 					if (!m_proxyClient)
@@ -333,7 +333,7 @@ namespace uba
 				{
 					if (proxy)
 					{
-						SCOPED_WRITE_LOCK(m_proxyClientLock, proxyLock);
+						SCOPED_FUTEX(m_proxyClientLock, proxyLock);
 						--proxy->refCount;
 					}
 				});
@@ -410,9 +410,18 @@ namespace uba
 
 					u32 proxyClientId = reader.ReadU32();
 
-					SCOPED_WRITE_LOCK(m_proxyClientLock, proxyLock2);
+					SCOPED_FUTEX(m_proxyClientLock, proxyLock2);
 					if (m_proxyClient)
 						continue;
+
+					u64 startTime = GetTime();
+					auto timeGuard = MakeGuard([&]
+						{
+							u64 deltaTime = GetTime() - startTime;
+							if (deltaTime > MsToTime(10*1000))
+								m_logger.Info(TC("Took %s to change proxy"), TimeToText(deltaTime).str);
+						});
+
 
 					auto createProxyClient = [&]()
 						{
@@ -998,7 +1007,7 @@ namespace uba
 
 	void StorageClient::Ping()
 	{
-		SCOPED_WRITE_LOCK(m_proxyClientLock, lock);
+		SCOPED_FUTEX(m_proxyClientLock, lock);
 		auto proxy = m_proxyClient;
 		if (!proxy || !proxy->client.IsConnected())
 			return;
