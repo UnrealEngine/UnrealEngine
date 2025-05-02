@@ -75,6 +75,7 @@ namespace UE::ChooserEditor
 		virtual bool IsPrimaryEditor() const override { return true; }
 		virtual bool IsSimpleAssetEditor() const override { return false; }
 		virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
+		virtual void SaveAsset_Execute() override;
 
 		/** FEditorUndoClient Interface */
 		virtual bool MatchesContext( const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts ) const override;

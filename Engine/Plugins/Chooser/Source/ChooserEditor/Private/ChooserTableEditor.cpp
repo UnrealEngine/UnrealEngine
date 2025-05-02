@@ -486,6 +486,12 @@ void FChooserTableEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 	MenuContext.AddObject(Context);
 }
 
+void FChooserTableEditor::SaveAsset_Execute()
+{
+	AutoPopulateAll();
+	FAssetEditorToolkit::SaveAsset_Execute();
+}
+
 
 void FChooserTableEditor::BindCommands()
 {
