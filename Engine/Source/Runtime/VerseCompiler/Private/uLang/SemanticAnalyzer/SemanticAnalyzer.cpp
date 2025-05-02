@@ -16300,7 +16300,9 @@ private:
             EnqueueDeferredTask(Deferred_ValidateType,
                 [this, &Definition, &DefinitionAst]()
                 {
-                    if (!Definition._EnclosingScope.GetScopeOfKind(CScope::EKind::Function))
+                    if (VerseFN::UploadedAtFNVersion::ImprovedCheckForIncorrectUseOfLocal(_Context._Package->_UploadedAtFNVersion)
+                        ? Definition._EnclosingScope.GetKind() != Cases<CScope::EKind::Function, CScope::EKind::ControlScope>
+                        : !Definition._EnclosingScope.GetScopeOfKind(CScope::EKind::Function))
                     {
                         AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("The (%s:) qualifier should only be used on identifiers within functions.", _LocalName.AsCString()));
                     }
