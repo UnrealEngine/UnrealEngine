@@ -204,7 +204,7 @@ UInteractiveToolManager* UEdMode::GetToolManager(EToolsContextScope ToolScope) c
 	}
 	else if (ToolScope == EToolsContextScope::EdMode)
 	{
-		return ModeToolsContext->ToolManager;
+		return ModeToolsContext ? ModeToolsContext->ToolManager : nullptr;
 	}
 	ensure(false);
 	return nullptr;
