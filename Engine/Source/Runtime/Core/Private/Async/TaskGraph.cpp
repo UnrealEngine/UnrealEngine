@@ -99,6 +99,8 @@ static FAutoConsoleVariableRef CVarForkedProcessMaxWorkerThreads(
 	TEXT("Configures the number of worker threads a forked process should spawn if it allows multithreading.")
 );
 
+// NOTE: the ECVF_ReadOnly cvars currently cannot be modified with ini files as they are applied too early
+
 CORE_API bool GTaskGraphUseDynamicPrioritization = 1;
 static FAutoConsoleVariableRef CVarTaskDynamicPrioritization(
 	TEXT("TaskGraph.UseDynamicPrioritization"),
@@ -1761,6 +1763,8 @@ void FTaskGraphInterface::Startup(int32 NumThreads)
 	}
 
 	FParse::Value(FCommandLine::Get(), TEXT("-foregroundworkers="), GNumForegroundWorkers);
+	FParse::Value(FCommandLine::Get(), TEXT("-oversubscriptionratio="), GTaskGraphOversubscriptionRatio);
+
 	TaskGraphImplementationSingleton = new FTaskGraphCompatibilityImplementation(NumThreads);
 }
 
