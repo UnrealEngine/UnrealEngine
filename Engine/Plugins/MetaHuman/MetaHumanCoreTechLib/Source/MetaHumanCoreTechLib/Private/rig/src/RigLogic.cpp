@@ -302,7 +302,7 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
         }
         else
         {
-            LOG_WARNING("number of total controls and joint columns not matching: {} vs {}", m->totalControlCount, reader->getJointColumnCount());
+            LOG_VERBOSE("number of total controls and joint columns not matching: {} vs {}", m->totalControlCount, reader->getJointColumnCount());
         }
     }
 
@@ -561,6 +561,12 @@ template <class T>
 const std::vector<std::string>& RigLogic<T>::RawControlNames() const
 {
     return m->rawControlNames;
+}
+
+template <class T>
+const std::set<std::uint16_t>& RigLogic<T>::GetRBFRawControls() const
+{
+    return m->rbfLogic.RBFRawControls();
 }
 
 template <class T>

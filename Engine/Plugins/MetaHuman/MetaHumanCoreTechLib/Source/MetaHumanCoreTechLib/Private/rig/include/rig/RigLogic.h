@@ -11,6 +11,7 @@
 #include <nls/math/Math.h>
 
 #include <vector>
+#include <set>
 
 namespace dna
 {
@@ -122,6 +123,11 @@ public:
      * @return the names of the raw controls.
      */
     const std::vector<std::string>& RawControlNames() const;
+
+    /**
+     * @return the indices of all raw controls which are rbf raw controls
+     */
+    const std::set<std::uint16_t>& GetRBFRawControls() const;
 
     /**
      * @return the names of the ML controls.
