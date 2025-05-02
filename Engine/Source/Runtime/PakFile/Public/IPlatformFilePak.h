@@ -2197,6 +2197,19 @@ public:
 	}
 
 	/**
+	* Gets a set of the mounted chunk Ids.
+	*/
+	FORCEINLINE void GetMountedChunkIds(TSet<int32>& OutChunkIds)
+	{
+		UE::TScopeLock ScopedLock(PakListCritical);
+		OutChunkIds.Empty(PakFiles.Num());
+		for (FPakListEntry& Entry : PakFiles)
+		{
+			OutChunkIds.Add(Entry.PakFile->PakGetPakchunkIndex());
+		}
+	}
+
+	/**
 	 * Checks if pak files exist in any of the known pak file locations.
 	 */
 	PAKFILE_API static bool CheckIfPakFilesExist(IPlatformFile* LowLevelFile, const TArray<FString>& PakFolders);
