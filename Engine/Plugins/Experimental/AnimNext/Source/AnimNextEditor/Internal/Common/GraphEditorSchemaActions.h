@@ -80,7 +80,7 @@ private:
 
 
 USTRUCT()
-struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
+struct ANIMNEXTEDITOR_API FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 {
 	GENERATED_BODY()
 
