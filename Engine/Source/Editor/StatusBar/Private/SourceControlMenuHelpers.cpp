@@ -50,6 +50,7 @@ void FSourceControlCommands::RegisterCommands()
 	UI_COMMAND(ConnectToSourceControl, "Connect to Revision Control...", "Connect to a revision control system for tracking changes to your content and levels.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ChangeSourceControlSettings, "Change Revision Control Settings...", "Opens a dialog to change revision control settings.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewChangelists, "View Changes", "Opens a dialog displaying current changes.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewSnapshotHistory, "Open Snapshot History", "See all the changes that have been made to this project over time.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CheckOutModifiedFiles, "Check Out Modified Files", "Opens a dialog to check out any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RevertAll, "Revert All Files", "Opens a dialog to revert any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
@@ -63,6 +64,15 @@ void FSourceControlCommands::RegisterCommands()
 		ChangeSourceControlSettings,
 		FExecuteAction::CreateStatic(&FSourceControlCommands::ConnectToSourceControl_Clicked)
 	);
+
+	ActionList->MapAction(
+		SubmitContent,
+		FExecuteAction::CreateStatic(&FSourceControlCommands::SubmitContent_Clicked),
+		FCanExecuteAction::CreateStatic(&FSourceControlCommands::SubmitContent_CanExecute),
+		FIsActionChecked::CreateLambda([]() { return false; }),
+		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::SubmitContent_IsVisible)
+	);
+
 
 	ActionList->MapAction(
 		ViewChangelists,
@@ -112,6 +122,28 @@ bool FSourceControlCommands::ViewChangelists_IsVisible()
 	return ISourceControlModule::Get().GetProvider().UsesChangelists() || ISourceControlModule::Get().GetProvider().UsesUncontrolledChangelists();
 }
 
+bool FSourceControlCommands::SubmitContent_CanExecute()
+{
+	return FSourceControlWindows::CanChoosePackagesToCheckIn();
+}
+
+bool FSourceControlCommands::SubmitContent_IsVisible()
+{
+	// Access to the legacy 'Submit Files' dialog. Git / Subversion require this.
+
+	if (ISourceControlModule::Get().GetProvider().UsesChangelists())
+	{
+		return false;
+	}
+
+	if (ISourceControlModule::Get().GetProvider().GetName() == TEXT("Unreal Revision Control"))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 bool FSourceControlCommands::ViewSnapshotHistory_CanExecute()
 {
 	return ISourceControlWindowsModule::Get().CanShowSnapshotHistoryTab();
@@ -125,6 +157,11 @@ bool FSourceControlCommands::ViewSnapshotHistory_IsVisible()
 void FSourceControlCommands::ViewChangelists_Clicked()
 {
 	ISourceControlWindowsModule::Get().ShowChangelistsTab();
+}
+
+void FSourceControlCommands::SubmitContent_Clicked()
+{
+	FSourceControlWindows::ChoosePackagesToCheckIn();
 }
 
 void FSourceControlCommands::ViewSnapshotHistory_Clicked()
@@ -243,6 +280,13 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateSourceControlMenuContent(
 	);
 
 	Section.AddMenuEntry(
+		FSourceControlCommands::Get().SubmitContent,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Submit")
+	);
+
+	Section.AddMenuEntry(
 		FSourceControlCommands::Get().ViewSnapshotHistory,
 		TAttribute<FText>(),
 		TAttribute<FText>(),
@@ -293,13 +337,6 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateCheckInComboButtonContent
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.Actions.Revert")
-	);
-
-	Section.AddMenuEntry(
-		FSourceControlCommands::Get().ViewChangelists,
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.ChangelistsTab")
 	);
 
 	return UToolMenus::Get()->GenerateWidget("StatusBar.ToolBar.SourceControl.CheckInCombo", FToolMenuContext(FSourceControlCommands::ActionList));

@@ -28,6 +28,7 @@ public:
 	TSharedPtr< FUICommandInfo > ChooseFilesToSave;
 	TSharedPtr< FUICommandInfo > ViewChangelists;
 	TSharedPtr< FUICommandInfo > ViewSnapshotHistory;
+	TSharedPtr< FUICommandInfo > SubmitContent;
 	TSharedPtr< FUICommandInfo > CheckOutModifiedFiles;
 	TSharedPtr< FUICommandInfo > ConnectToSourceControl;
 	TSharedPtr< FUICommandInfo > ChangeSourceControlSettings;
@@ -109,6 +110,9 @@ public:
 
 	/** Saves all levels and asset packages */
 	static void SaveAll();
+
+	/** Determine whether we are allowed to submit content at this moment */
+	static bool CanSubmitContent();
 
 	/** Opens a dialog to choose packages to save */
 	static void ChoosePackagesToSave();
