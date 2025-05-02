@@ -65,12 +65,10 @@ void FDMMaterialValueMediaStreamPropertyRowGenerator::AddComponentProperties(FDM
 	if (bHasPlayer)
 	{
 		AddDetailsCategory(MediaStreamParams);
-		AddTextureCategory(MediaStreamParams, /* Preview */ true);
 		AddCacheCategory(MediaStreamParams);
 		AddPlayerProperty(MediaStreamParams);
 
 		AddControlCategory(MediaStreamParams, /* Preview */ false);
-		AddTextureCategory(MediaStreamParams, /* Preview */ false);
 	}
 }
 
