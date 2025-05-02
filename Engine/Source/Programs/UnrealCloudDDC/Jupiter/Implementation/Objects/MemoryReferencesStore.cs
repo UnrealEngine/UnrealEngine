@@ -215,6 +215,12 @@ namespace Jupiter.Implementation
 			return Task.CompletedTask;
 		}
 
+		public Task CleanupTrackedStateAsync()
+		{
+			// nothing to cleanup
+			return Task.CompletedTask;
+		}
+
 		private static string BuildKey(NamespaceId ns, BucketId bucket, RefId name)
 		{
 			return $"{ns}.{bucket}.{name}";

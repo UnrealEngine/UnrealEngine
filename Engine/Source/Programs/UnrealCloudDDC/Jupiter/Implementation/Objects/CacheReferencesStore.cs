@@ -94,6 +94,12 @@ namespace Jupiter.Implementation
 			await Task.WhenAll(cacheUpdateLastAccess, upstreamUpdateLastAccess);
 		}
 
+		public Task CleanupTrackedStateAsync()
+		{
+			// nothing to cleanup
+			return Task.CompletedTask;
+		}
+
 		public IAsyncEnumerable<(NamespaceId, BucketId, RefId, DateTime)> GetRecordsAsync(CancellationToken cancellationToken)
 		{
 			throw new NotImplementedException("GetRecords not supported on a cached reference store");
@@ -239,6 +245,12 @@ namespace Jupiter.Implementation
 		{
 			// there is no endpoint to update last access time externally, but fetching a object will in turn update its last access time, though to a different time then newLastAccessTime
 			await GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, cancellationToken);
+		}
+
+		public Task CleanupTrackedStateAsync()
+		{
+			// nothing to clean up
+			return Task.CompletedTask;
 		}
 
 		public IAsyncEnumerable<(NamespaceId, BucketId, RefId, DateTime)> GetRecordsAsync(CancellationToken cancellationToken)

@@ -44,6 +44,7 @@ namespace Jupiter.Implementation
 		Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default);
 		Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default);
 		Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default);
+		Task CleanupTrackedStateAsync();
 	}
 
 	public class RefRecord

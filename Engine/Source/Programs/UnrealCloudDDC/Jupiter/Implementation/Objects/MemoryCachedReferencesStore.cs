@@ -209,6 +209,11 @@ namespace Jupiter.Implementation.Objects
 			_referenceCaches.Clear();
 		}
 
+		public Task CleanupTrackedStateAsync()
+		{
+			return _actualStore.CleanupTrackedStateAsync();
+		}
+
 		public IReferencesStore GetUnderlyingStore()
 		{
 			return _actualStore;

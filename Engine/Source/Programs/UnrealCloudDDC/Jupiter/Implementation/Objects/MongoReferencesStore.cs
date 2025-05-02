@@ -287,6 +287,12 @@ namespace Jupiter.Implementation
 
 			AddIndexFor<MongoReferencesModelV0>().CreateOne(indexTTL);
 		}
+
+		public Task CleanupTrackedStateAsync()
+		{
+			// nothing to clean up
+			return Task.CompletedTask;
+		}
 	}
 
 	// we do versioning by writing a discriminator into object
