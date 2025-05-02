@@ -39,18 +39,21 @@ public class IREE : ModuleRules
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "clang++.exe"));
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "torch-mlir-import-onnx.exe"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "iree-compile.exe"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "IREECompiler.dll"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Windows", "ld.lld.exe"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Linux)
 			{
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Linux", "torch-mlir-import-onnx"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Linux", "iree-compile"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Linux", "libIREECompiler.so"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Linux", "ld.lld"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{
+				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Mac", "torch-mlir-import-onnx"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Mac", "iree-compile"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Mac", "libIREECompiler.dylib"));
 				RuntimeDependencies.Add(Path.Combine(BinariesPath, "Mac", "ld.lld"));
