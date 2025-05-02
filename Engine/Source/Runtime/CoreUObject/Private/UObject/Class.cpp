@@ -1458,16 +1458,13 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 			#if WITH_EDITORONLY_DATA
 				if (bSerialized)
 				{
-					if (Tag.OverrideOperation != EOverriddenPropertyOperation::SubObjectsShadowing)
+					if (SerializeContext->bTrackInitializedProperties)
 					{
-						if (SerializeContext->bTrackInitializedProperties)
-						{
-							UE::FInitializedPropertyValueState(this, Data).Set(Property, ItemIndex);
-						}
-						if (SerializeContext->bTrackSerializedProperties)
-						{
-							UE::FSerializedPropertyValueState(this, Data).Set(Property, ItemIndex);
-						}
+						UE::FInitializedPropertyValueState(this, Data).Set(Property, ItemIndex);
+					}
+					if (SerializeContext->bTrackSerializedProperties)
+					{
+						UE::FSerializedPropertyValueState(this, Data).Set(Property, ItemIndex);
 					}
 				}
 			#endif
@@ -1940,16 +1937,13 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					}
 
 				#if WITH_EDITORONLY_DATA
-					if (Tag.OverrideOperation != EOverriddenPropertyOperation::SubObjectsShadowing)
+					if (SerializeContext->bTrackInitializedProperties && Property)
 					{
-						if (SerializeContext->bTrackInitializedProperties && Property)
-						{
-							UE::FInitializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
-						}
-						if (SerializeContext->bTrackSerializedProperties && Property)
-						{
-							UE::FSerializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
-						}
+						UE::FInitializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
+					}
+					if (SerializeContext->bTrackSerializedProperties && Property)
+					{
+						UE::FSerializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
 					}
 				#endif
 				}
