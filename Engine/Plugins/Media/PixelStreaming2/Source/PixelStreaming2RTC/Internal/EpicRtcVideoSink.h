@@ -4,6 +4,7 @@
 
 #include "Containers/Set.h"
 #include "EpicRtcVideoTrack.h"
+#include "VideoCapturer.h"
 #include "VideoSink.h"
 #include "RendererInterface.h"
 
@@ -14,7 +15,7 @@ namespace UE::PixelStreaming2
 	/**
 	 * Video sink class that receives a frame from EpicRtc and passes the frame to all added consumers
 	 */
-	class PIXELSTREAMING2RTC_API FEpicRtcVideoSink : public FVideoSink, public FEpicRtcVideoTrack
+	class PIXELSTREAMING2RTC_API FEpicRtcVideoSink : public FVideoSink, public FEpicRtcVideoTrack, public TSharedFromThis<FEpicRtcVideoSink>
 	{
 	public:
 		static TSharedPtr<FEpicRtcVideoSink> Create(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
@@ -26,10 +27,14 @@ namespace UE::PixelStreaming2
 	private:
 		FEpicRtcVideoSink(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);
 
+		void OnFrameCaptured();
+
 		FCriticalSection				  RenderSyncContext;
 		FPooledRenderTargetDesc			  RenderTargetDescriptor;
 		TRefCountPtr<IPooledRenderTarget> RenderTarget;
 		TArray<uint8_t>					  Buffer;
 		FTextureRHIRef					  SourceTexture;
+
+		TSharedPtr<FVideoCapturer> VideoCapturer;
 	};
 } // namespace UE::PixelStreaming2

@@ -95,7 +95,11 @@ bool UPixelStreaming2Peer::Disconnect(const FString& OptionalReason)
 
 	if (AudioSink)
 	{
-		AudioSink->RemoveAudioConsumer(this);
+		if (TSharedPtr<UE::PixelStreaming2::FEpicRtcAudioSink> SafeAudioSink = AudioSink; SafeAudioSink)
+		{
+			SafeAudioSink->RemoveAudioConsumer(this);
+		}
+
 		AudioSink = nullptr;
 		RemoteAudioTrack = 0;
 	}
@@ -107,7 +111,10 @@ bool UPixelStreaming2Peer::Disconnect(const FString& OptionalReason)
 	{
 		if (VideoConsumer)
 		{
-			VideoSink->RemoveVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
+			if (TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
+			{
+				SafeVideoSink->RemoveVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
+			}
 		}
 		VideoSink = nullptr;
 		RemoteVideoTrack = 0;
@@ -302,7 +309,11 @@ void UPixelStreaming2Peer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Parti
 		// We received a remote track. We should now generate audio from it
 		AudioSink = UE::PixelStreaming2::FEpicRtcAudioSink::Create(AudioTrack);
 		RemoteAudioTrack = reinterpret_cast<uintptr_t>(AudioTrack); // Keep track of which remote track we're receiving audio from as we only support one track
-		AudioSink->AddAudioConsumer(this);
+
+		if (TSharedPtr<UE::PixelStreaming2::FEpicRtcAudioSink> SafeAudioSink = AudioSink; SafeAudioSink)
+		{
+			SafeAudioSink->AddAudioConsumer(this);
+		}
 	}
 }
 
@@ -314,12 +325,18 @@ void UPixelStreaming2Peer::OnVideoTrackUpdate(EpicRtcParticipantInterface* Parti
 
 	if (VideoTrack->IsRemote())
 	{
-		// We received a remote track. We should now generate video from it
-		VideoSink = UE::PixelStreaming2::FEpicRtcVideoSink::Create(VideoTrack);
+		// We received a remote track. We should now create a sink to handle receiving the frames.
+		// NOTE: We pass in nullptr as the track because if we store the track on the sink, EpicRtc will be unable to destroy it
+		// and webrtc will try to flush remaining frames during session removal. 
+		VideoSink = UE::PixelStreaming2::FEpicRtcVideoSink::Create(nullptr);
 		RemoteVideoTrack = reinterpret_cast<uintptr_t>(VideoTrack); // Keep track of which remote track we're receiving video from as we only support display one track
 		if (VideoConsumer)
 		{
-			VideoSink->AddVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
+			// As EpicRtc work can happen on different threads, we always need to call functions on a copy of the VideoSink to ensure it doesn't get deleted out from underneath us
+			if (TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
+			{
+				SafeVideoSink->AddVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
+			}
 		}
 	}
 }
@@ -349,7 +366,10 @@ void UPixelStreaming2Peer::OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTr
 		return;
 	}
 
-	AudioSink->SetMuted((bool)bIsMuted);
+	if (TSharedPtr<UE::PixelStreaming2::FEpicRtcAudioSink> SafeAudioSink = AudioSink; SafeAudioSink)
+	{
+		SafeAudioSink->SetMuted(static_cast<bool>(bIsMuted));
+	}
 }
 
 void UPixelStreaming2Peer::OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame)
@@ -359,7 +379,10 @@ void UPixelStreaming2Peer::OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTr
 		return;
 	}
 
-	AudioSink->OnAudioData(Frame._data, Frame._length, Frame._format._numChannels, Frame._format._sampleRate);
+	if (TSharedPtr<UE::PixelStreaming2::FEpicRtcAudioSink> SafeAudioSink = AudioSink; SafeAudioSink)
+	{
+		SafeAudioSink->OnAudioData(Frame._data, Frame._length, Frame._format._numChannels, Frame._format._sampleRate);
+	}
 }
 
 void UPixelStreaming2Peer::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
@@ -377,7 +400,10 @@ void UPixelStreaming2Peer::OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTr
 		return;
 	}
 
-	VideoSink->SetMuted((bool)bIsMuted);
+	if (TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
+	{
+		SafeVideoSink->SetMuted(static_cast<bool>(bIsMuted));
+	}
 }
 
 void UPixelStreaming2Peer::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame)
@@ -387,7 +413,10 @@ void UPixelStreaming2Peer::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTr
 		return;
 	}
 
-	VideoSink->OnEpicRtcFrame(Frame);
+	if (TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
+	{
+		SafeVideoSink->OnEpicRtcFrame(Frame);
+	}
 }
 
 void UPixelStreaming2Peer::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)

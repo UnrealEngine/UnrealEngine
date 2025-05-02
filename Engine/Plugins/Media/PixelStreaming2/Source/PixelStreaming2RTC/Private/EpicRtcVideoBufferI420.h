@@ -2,30 +2,33 @@
 
 #pragma once
 
+#include "EpicRtcVideoBuffer.h"
 #include "PixelCaptureBufferI420.h"
-
-#include "epic_rtc/core/video/video_buffer.h"
-#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcVideoBufferI420 : public EpicRtcVideoBufferInterface, public TRefCountingMixin<FEpicRtcVideoBufferI420>
+	class FEpicRtcVideoBufferI420 : public FEpicRtcVideoBuffer
 	{
 	public:
 		FEpicRtcVideoBufferI420(TSharedPtr<FPixelCaptureBufferI420> Buffer)
-			: Buffer(Buffer) {}
+			: Buffer(Buffer)
+		{
+		}
+
 		virtual ~FEpicRtcVideoBufferI420() = default;
 
 	public:
+		// Begin FEpicRtcVideoBuffer
+		virtual int32 GetBufferFormat() override
+		{
+			return PixelCaptureBufferFormat::FORMAT_I420;
+		}
+		// End FEpicRtcVideoBuffer
+
 		// Begin EpicRtcVideoBufferInterface
 		virtual void* GetData() override
 		{
 			return Buffer->GetMutableData();
-		}
-
-		virtual EpicRtcPixelFormat GetFormat() override
-		{
-			return EpicRtcPixelFormat::I420;
 		}
 
 		virtual int GetWidth() override
@@ -39,10 +42,10 @@ namespace UE::PixelStreaming2
 		}
 		// End EpicRtcVideoBufferInterface
 
-	public:
-		// Begin EpicRtcRefCountInterface
-		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
-		// End EpicRtcRefCountInterface
+		TSharedPtr<FPixelCaptureBufferI420> GetBuffer()
+		{
+			return Buffer;
+		}
 
 	private:
 		TSharedPtr<FPixelCaptureBufferI420> Buffer;

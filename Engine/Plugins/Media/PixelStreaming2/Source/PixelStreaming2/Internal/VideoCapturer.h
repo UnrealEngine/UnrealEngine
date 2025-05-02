@@ -19,7 +19,7 @@ namespace UE::PixelStreaming2
 	{
 	public:
 		static TSharedPtr<FVideoCapturer> Create(TSharedPtr<FVideoProducer> VideoProducer = nullptr);
-		virtual ~FVideoCapturer() = default;
+		virtual ~FVideoCapturer();
 
 		// Begin IPixelCaptureCapturerSource Interface
 		virtual TSharedPtr<FPixelCaptureCapturer> CreateCapturer(int32 FinalFormat, float FinalScale) override;
@@ -35,6 +35,8 @@ namespace UE::PixelStreaming2
 
 		void ResetFrameCapturer();
 
+		void OnFrame(const IPixelCaptureInputFrame& InputFrame);
+
 		/**
 		 * This is broadcast each time a frame exits the adapt process. Used to synchronize framerates with input rates.
 		 * This should be called once per frame taking into consideration all the target formats and layers within the frame.
@@ -43,7 +45,7 @@ namespace UE::PixelStreaming2
 		FOnFrameCaptured OnFrameCaptured;
 
 		/**
-		 * Each time the frame capturer is created. This could be triggered by a multitude of situations such as cvar changes, frame 
+		 * Each time the frame capturer is created. This could be triggered by a multitude of situations such as cvar changes, frame
 		 * resizes, etc
 		 */
 		DECLARE_MULTICAST_DELEGATE(FOnFrameCapturerCreated);
@@ -62,12 +64,15 @@ namespace UE::PixelStreaming2
 		FDelegateHandle								 CaptureCompleteHandle;
 		FDelegateHandle								 FramePushedHandle;
 
+		FDelegateHandle SimulcastEnabledChangedHandle;
+		FDelegateHandle CaptureUseFenceChangedHandle;
+		FDelegateHandle UseMediaCaptureChangedHandle;
+
 		void CreateFrameCapturer();
 		void OnSimulcastEnabledChanged(IConsoleVariable* Var);
 		void OnCaptureUseFenceChanged(IConsoleVariable* Var);
 		void OnUseMediaCaptureChanged(IConsoleVariable* Var);
 		void OnCaptureComplete();
-		void OnFrame(const IPixelCaptureInputFrame& InputFrame);
 	};
 
 } // namespace UE::PixelStreaming2

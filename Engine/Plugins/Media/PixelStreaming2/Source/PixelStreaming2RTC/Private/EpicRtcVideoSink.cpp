@@ -6,19 +6,31 @@
 #include "ColorConversion.h"
 #include "EpicRtcVideoBufferI420.h"
 #include "EpicRtcVideoBufferRHI.h"
+#include "IPixelCaptureOutputFrame.h"
+#include "Logging.h"
+#include "PixelCaptureInputFrameI420.h"
+#include "PixelCaptureInputFrameRHI.h"
+#include "PixelCaptureOutputFrameRHI.h"
 #include "PixelStreaming2Trace.h"
 #include "RenderTargetPool.h"
+#include "Stats.h"
 
 namespace UE::PixelStreaming2
 {
 	TSharedPtr<FEpicRtcVideoSink> FEpicRtcVideoSink::Create(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack)
 	{
-		return TSharedPtr<FEpicRtcVideoSink>(new FEpicRtcVideoSink(InTrack));
+		TSharedPtr<FEpicRtcVideoSink> VideoSink = MakeShareable<FEpicRtcVideoSink>(new FEpicRtcVideoSink(InTrack));
+
+		VideoSink->VideoCapturer->OnFrameCaptured.AddSP(VideoSink.ToSharedRef(), &FEpicRtcVideoSink::OnFrameCaptured);
+
+		return VideoSink;
 	}
 
 	FEpicRtcVideoSink::FEpicRtcVideoSink(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack)
 	{
 		Track = InTrack;
+
+		VideoCapturer = FVideoCapturer::Create(nullptr);
 	}
 
 	void FEpicRtcVideoSink::OnEpicRtcFrame(const EpicRtcVideoFrame& Frame)
@@ -33,7 +45,19 @@ namespace UE::PixelStreaming2
 		int32_t Width = Frame._buffer->GetWidth();
 		int32_t Height = Frame._buffer->GetHeight();
 
-		if (Frame._buffer->GetFormat() == EpicRtcPixelFormat::Native)
+		if (Frame._buffer->GetFormat() != EpicRtcPixelFormat::Native)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Received an EpicRtcVideoFrame that doesn't have a native buffer!");
+			return;
+		}
+
+		FEpicRtcVideoBuffer* const BaseFrameBuffer = static_cast<FEpicRtcVideoBuffer*>(Frame._buffer);
+		if (!BaseFrameBuffer)
+		{
+			return;
+		}
+
+		if (BaseFrameBuffer->GetBufferFormat() == PixelCaptureBufferFormat::FORMAT_RHI)
 		{
 			FEpicRtcVideoBufferRHI* const FrameBuffer = static_cast<FEpicRtcVideoBufferRHI*>(Frame._buffer);
 			if (FrameBuffer == nullptr)
@@ -42,89 +66,72 @@ namespace UE::PixelStreaming2
 			}
 
 			TSharedPtr<FVideoResourceRHI, ESPMode::ThreadSafe> VideoResource = FrameBuffer->GetVideoResource();
+
 			if (VideoResource->GetFormat() != EVideoFormat::BGRA)
 			{
 				VideoResource = VideoResource->TransformResource(FVideoDescriptor(EVideoFormat::BGRA, Width, Height));
 			}
 
-			auto& Raw = StaticCastSharedPtr<FVideoResourceRHI>(VideoResource)->GetRaw();
-			OnVideoData(Raw.Texture);
-		}
-		else if (Frame._buffer->GetFormat() == EpicRtcPixelFormat::I420)
-		{
-			{
-				FScopeLock	  Lock(&RenderSyncContext);
-				const int32_t Size = Width * Height * 4;
-				if (Size > Buffer.Num())
+			TWeakPtr<FEpicRtcVideoSink> WeakSink = AsWeak();
+			ENQUEUE_RENDER_COMMAND(CaptureDecodedFrameCommand)
+			([WeakSink, VideoResource](FRHICommandList& RHICmdList) {
+				if (TSharedPtr<FEpicRtcVideoSink> PinnedSink = WeakSink.Pin())
 				{
-					Buffer.SetNum(Size);
+					auto& Raw = VideoResource->GetRaw();
+					PinnedSink->VideoCapturer->OnFrame(FPixelCaptureInputFrameRHI(Raw.Texture));
 				}
-
-				FEpicRtcVideoBufferI420* const FrameBuffer = static_cast<FEpicRtcVideoBufferI420*>(Frame._buffer);
-
-				int StrideY = FrameBuffer->GetWidth();
-				int StrideUV = (FrameBuffer->GetWidth() + 1) / 2;
-
-				int DataSizeY = StrideY * FrameBuffer->GetHeight();
-				int DataSizeUV = StrideUV * ((FrameBuffer->GetHeight() + 1) / 2);
-
-				uint8_t* DataY = static_cast<uint8_t*>(FrameBuffer->GetData());
-				uint8_t* DataU = static_cast<uint8_t*>(FrameBuffer->GetData()) + DataSizeY;
-				uint8_t* DataV = static_cast<uint8_t*>(FrameBuffer->GetData()) + DataSizeY + DataSizeUV;
-
-				ConvertI420ToArgb(
-					DataY, StrideY,
-					DataU, StrideUV,
-					DataV, StrideUV,
-					Buffer.GetData(), Width * 4,
-					FrameBuffer->GetWidth(), FrameBuffer->GetHeight());
-			}
-
-			AsyncTask(ENamedThreads::GetRenderThread(), [Width, Height, this]() {
-				FScopeLock Lock(&RenderSyncContext);
-
-				const FIntPoint			  FrameSize = FIntPoint(Width, Height);
-				FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
-				if (!RenderTargetDescriptor.IsValid() || RenderTargetDescriptor.GetSize() != FIntVector(FrameSize.X, FrameSize.Y, 0))
-				{
-					// Create the RenderTarget descriptor
-					RenderTargetDescriptor = FPooledRenderTargetDesc::Create2DDesc(FrameSize,
-						PF_B8G8R8A8,
-						FClearValueBinding::None,
-						TexCreate_None,
-						TexCreate_RenderTargetable,
-						false);
-
-					// Update the shader resource for the 'SourceTexture'
-					FRHITextureCreateDesc RenderTargetTextureDesc =
-						FRHITextureCreateDesc::Create2D(TEXT(""), FrameSize.X, FrameSize.Y, PF_B8G8R8A8)
-							.SetClearValue(FClearValueBinding::None)
-#if PLATFORM_MAC
-							.SetFlags(ETextureCreateFlags::CPUReadback | ETextureCreateFlags::SRGB)
-							.SetInitialState(ERHIAccess::CPURead);
-#else
-							.SetFlags(ETextureCreateFlags::ShaderResource | TexCreate_RenderTargetable | ETextureCreateFlags::SRGB)
-							.SetInitialState(ERHIAccess::SRVMask);
-#endif
-
-					SourceTexture = RHICreateTexture(RenderTargetTextureDesc);
-
-					// Find a free target-able texture from the render pool
-					GRenderTargetPool.FindFreeElement(RHICmdList,
-						RenderTargetDescriptor,
-						RenderTarget,
-						TEXT("PIXELSTEAMINGPLAYER"));
-				}
-
-				// Create the update region structure
-				const FUpdateTextureRegion2D Region(0, 0, 0, 0, FrameSize.X, FrameSize.Y);
-
-				// Set the Pixel data of the webrtc Frame to the SourceTexture
-				RHIUpdateTexture2D(SourceTexture, 0, Region, FrameSize.X * 4, Buffer.GetData());
-
-				OnVideoData(SourceTexture);
 			});
 		}
+		else if (BaseFrameBuffer->GetBufferFormat() == PixelCaptureBufferFormat::FORMAT_I420)
+		{
+			FEpicRtcVideoBufferI420* const FrameBuffer = static_cast<FEpicRtcVideoBufferI420*>(Frame._buffer);
+			if (FrameBuffer == nullptr)
+			{
+				return;
+			}
+
+			TSharedPtr<FPixelCaptureBufferI420> I420Buffer = FrameBuffer->GetBuffer();
+
+			TWeakPtr<FEpicRtcVideoSink> WeakSink = AsWeak();
+			ENQUEUE_RENDER_COMMAND(CaptureDecodedFrameCommand)
+			([WeakSink, I420Buffer](FRHICommandList& RHICmdList) {
+				if (TSharedPtr<FEpicRtcVideoSink> PinnedSink = WeakSink.Pin())
+				{
+					PinnedSink->VideoCapturer->OnFrame(FPixelCaptureInputFrameI420(I420Buffer));
+				}
+			});
+		}
+	}
+
+	void FEpicRtcVideoSink::OnFrameCaptured()
+	{
+		TWeakPtr<FEpicRtcVideoSink> WeakSink = AsWeak();
+		ENQUEUE_RENDER_COMMAND(DisplayCapturedFrameCommand)
+		([WeakSink](FRHICommandList& RHICmdList) {
+			if (TSharedPtr<FEpicRtcVideoSink> PinnedSink = WeakSink.Pin())
+			{
+				TSharedPtr<IPixelCaptureOutputFrame> OutputFrame = PinnedSink->VideoCapturer->RequestFormat(PixelCaptureBufferFormat::FORMAT_RHI);
+				if (!OutputFrame)
+				{
+					return;
+				}
+
+				TSharedPtr<FPixelCaptureOutputFrameRHI> RHIFrame = StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputFrame);
+				if (!RHIFrame->GetFrameTexture())
+				{
+					return;
+				}
+
+				OutputFrame->Metadata.UseCount++;
+				if (OutputFrame->Metadata.UseCount == 1)
+				{
+					OutputFrame->Metadata.ProcessName = FString::Printf(TEXT("VideoSink %s"), *(OutputFrame->Metadata.ProcessName));
+				}
+
+				FStats::Get()->AddFrameTimingStats(OutputFrame->Metadata);
+
+				PinnedSink->OnVideoData(RHIFrame->GetFrameTexture());
+			}
+		});
 	}
 } // namespace UE::PixelStreaming2

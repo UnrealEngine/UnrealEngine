@@ -18,21 +18,10 @@
 
 namespace UE::PixelStreaming2
 {
-
 	TSharedPtr<FVideoCapturer> FVideoCapturer::Create(TSharedPtr<FVideoProducer> InVideoProducer)
 	{
 		TSharedPtr<FVideoCapturer> VideoCapturer = TSharedPtr<FVideoCapturer>(new FVideoCapturer(InVideoProducer));
-		if (InVideoProducer)
-		{
-			VideoCapturer->FramePushedHandle = InVideoProducer->OnFramePushed.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnFrame);
-		}
 
-		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
-		{
-			Delegates->OnSimulcastEnabledChanged.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnSimulcastEnabledChanged);
-			Delegates->OnCaptureUseFenceChanged.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnCaptureUseFenceChanged);
-			Delegates->OnUseMediaCaptureChanged.AddSP(VideoCapturer.ToSharedRef(), &FVideoCapturer::OnUseMediaCaptureChanged);
-		}
 		return VideoCapturer;
 	}
 
@@ -40,6 +29,33 @@ namespace UE::PixelStreaming2
 		: VideoProducer(VideoProducer)
 	{
 		CreateFrameCapturer();
+
+		if (VideoProducer)
+		{
+			FramePushedHandle = VideoProducer->OnFramePushed.AddRaw(this, &FVideoCapturer::OnFrame);
+		}
+
+		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
+		{
+			SimulcastEnabledChangedHandle = Delegates->OnSimulcastEnabledChanged.AddRaw(this, &FVideoCapturer::OnSimulcastEnabledChanged);
+			CaptureUseFenceChangedHandle = Delegates->OnCaptureUseFenceChanged.AddRaw(this, &FVideoCapturer::OnCaptureUseFenceChanged);
+			UseMediaCaptureChangedHandle = Delegates->OnUseMediaCaptureChanged.AddRaw(this, &FVideoCapturer::OnUseMediaCaptureChanged);
+		}
+	}
+
+	FVideoCapturer::~FVideoCapturer()
+	{
+		if (VideoProducer)
+		{
+			VideoProducer->OnFramePushed.Remove(FramePushedHandle);
+		}
+
+		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
+		{
+			Delegates->OnSimulcastEnabledChanged.Remove(SimulcastEnabledChangedHandle);
+			Delegates->OnCaptureUseFenceChanged.Remove(CaptureUseFenceChangedHandle);
+			Delegates->OnUseMediaCaptureChanged.Remove(UseMediaCaptureChangedHandle);
+		}
 	}
 
 	void FVideoCapturer::SetVideoProducer(TSharedPtr<FVideoProducer> InVideoProducer)
@@ -147,13 +163,13 @@ namespace UE::PixelStreaming2
 	TSharedPtr<FPixelCaptureCapturer> FVideoCapturer::CreateCapturer(int32 FinalFormat, float FinalScale)
 	{
 		OnFrameCapturerCreated.Broadcast();
-		
+
 		if (LastFrameType == PixelCaptureBufferFormat::FORMAT_RHI)
 		{
 			switch (FinalFormat)
 			{
 				case PixelCaptureBufferFormat::FORMAT_RHI:
-					if (VideoProducer->IsFrameAlreadyCopied() && FinalScale == 1.0)
+					if (VideoProducer && VideoProducer->IsFrameAlreadyCopied() && FinalScale == 1.0)
 					{
 						// If we only have a single layer (and it's scale is 1), we can use the no copy capturer
 						// as we know the output from the media capture will already be the correct format and scale
@@ -222,5 +238,4 @@ namespace UE::PixelStreaming2
 			return nullptr;
 		}
 	}
-
 } // namespace UE::PixelStreaming2

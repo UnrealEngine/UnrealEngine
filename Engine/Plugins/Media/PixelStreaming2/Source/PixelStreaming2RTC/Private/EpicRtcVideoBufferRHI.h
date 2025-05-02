@@ -2,38 +2,38 @@
 
 #pragma once
 
+#include "EpicRtcVideoBuffer.h"
 #include "Video/Resources/VideoResourceRHI.h"
-
-#include "epic_rtc/core/video/video_buffer.h"
-#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcVideoBufferRHI : public EpicRtcVideoBufferInterface
+	class FEpicRtcVideoBufferRHI : public FEpicRtcVideoBuffer
 	{
 	public:
 		FEpicRtcVideoBufferRHI(TSharedPtr<FVideoResourceRHI> VideoResourceRHI)
-			: VideoResourceRHI(VideoResourceRHI) 
+			: VideoResourceRHI(VideoResourceRHI)
 		{
 			VideoResourceRHI->SetUsing(true);
 		}
 
-		virtual ~FEpicRtcVideoBufferRHI() 
+		virtual ~FEpicRtcVideoBufferRHI()
 		{
 			VideoResourceRHI->SetUsing(false);
 		}
 
 	public:
+		// Begin FEpicRtcVideoBuffer
+		virtual int32 GetBufferFormat() override
+		{
+			return PixelCaptureBufferFormat::FORMAT_RHI;
+		}
+		// End FEpicRtcVideoBuffer
+
 		// Begin EpicRtcVideoBufferInterface
 		virtual void* GetData() override
 		{
 			unimplemented();
 			return nullptr;
-		}
-
-		virtual EpicRtcPixelFormat GetFormat() override
-		{
-			return EpicRtcPixelFormat::Native;
 		}
 
 		virtual int GetWidth() override
@@ -47,7 +47,10 @@ namespace UE::PixelStreaming2
 		}
 		// End EpicRtcVideoBufferInterface
 
-		TSharedPtr<FVideoResourceRHI> GetVideoResource() { return VideoResourceRHI; }
+		TSharedPtr<FVideoResourceRHI> GetVideoResource()
+		{
+			return VideoResourceRHI;
+		}
 
 	public:
 		// Begin EpicRtcRefCountInterface
