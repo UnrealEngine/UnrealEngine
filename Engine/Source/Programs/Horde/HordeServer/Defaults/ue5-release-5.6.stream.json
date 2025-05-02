@@ -1,6 +1,6 @@
 {
 	// Update this to the name of your Perforce stream
-	"name": "//UE5/Release-5.5-HordeSync",
+	"name": "//UE5/Release-5.6-HordeSync",
 
 	// Macros for strings in the rest of this file (as $(Project) etc...)
 	"macros":

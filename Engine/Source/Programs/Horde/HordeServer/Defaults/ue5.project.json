@@ -4,8 +4,8 @@
 	"logoDarkTheme": "ue5.project-darktheme.png",
 	"streams": [
 		{
-		  "id": "ue5-release-5.5",
-		  "path": "ue5-release-5.5.stream.json"
+		  "id": "ue5-release-5.6",
+		  "path": "ue5-release-5.6.stream.json"
 		}
 	],
 	"categories": [
@@ -14,7 +14,7 @@
 			"row": 0,
 			"showOnNavMenu": true,
 			"includePatterns": [
-				"//UE5/Release-5.5"
+				"//UE5/Release-5.6"
 			]
 		}
 	]
