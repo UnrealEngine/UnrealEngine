@@ -611,8 +611,13 @@ public:
 	/**
 	 * Enumerate all PackageDatas in the AssetRegistry. The callback is called from within the AssetRegistry's lock, so it must not call
 	 * arbitrary code that could call back into the AssetRegistry; doing so would deadlock.
+	 * 
+	 * @param Callback function to call for each package data enumerated
+	 * @param InEnumerateFlags flags to control enumeration
+	 *        @see EEnumeratePackagesFlags
 	 */
-	virtual void EnumerateAllPackages(TFunctionRef<void(FName PackageName, const FAssetPackageData& PackageData)> Callback) const = 0;
+	virtual void EnumerateAllPackages(TFunctionRef<void(FName PackageName, const FAssetPackageData& PackageData)> Callback,
+		UE::AssetRegistry::EEnumeratePackagesFlags InEnumerateFlags = UE::AssetRegistry::EEnumeratePackagesFlags::None) const = 0;
 
 	/*
 	* Checks if the specified package exists on disk. If the package exists and the optional parameters are provided, 

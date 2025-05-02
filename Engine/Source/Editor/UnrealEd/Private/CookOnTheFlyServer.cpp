@@ -12058,16 +12058,17 @@ TArray<FName> UCookOnTheFlyServer::GetNeverCookPackageNames(TArrayView<const FSt
 			}
 		}
 
-		FString PackageNameStr;
+		FRWLock Lock;
 		AssetRegistry->EnumerateAllPackages(
-			[&NeverCookPackages, &NeverCookDirectoryTree, &PackageNameStr](FName PackageName, const FAssetPackageData& PackageData)
+			[&NeverCookPackages, &NeverCookDirectoryTree, &Lock](FName PackageName, const FAssetPackageData& PackageData)
 			{
-				PackageName.ToString(PackageNameStr);
-				if (NeverCookDirectoryTree.ContainsPathOrParent(PackageNameStr))
+				FNameBuilder PackageNameBuilder(PackageName);
+				if (NeverCookDirectoryTree.ContainsPathOrParent(PackageNameBuilder))
 				{
+					FWriteScopeLock ScopeLock(Lock);
 					NeverCookPackages.Add(PackageName);
 				}
-			});
+			}, UE::AssetRegistry::EEnumeratePackagesFlags::Parallel);
 	}
 	else
 	{

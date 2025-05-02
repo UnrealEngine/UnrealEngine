@@ -172,6 +172,13 @@ namespace UE::AssetRegistry
 		AllowUnfilteredArAssets = (1 << 2),	// skip the filtering of UE::AssetRegistry::FFiltering
 	};
 	ENUM_CLASS_FLAGS(EEnumerateAssetsFlags);
+	
+	enum class EEnumeratePackagesFlags : uint32
+	{
+		None = 0,							// No flags
+		Parallel = (1 << 0),	            // Iterate with a ParallelFor
+	};
+	ENUM_CLASS_FLAGS(EEnumeratePackagesFlags);
 
 	/**
 	 * A struct that is equivalent to EDependencyQuery, but is more useful for performance in filtering operations.

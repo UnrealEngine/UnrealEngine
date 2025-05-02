@@ -3259,15 +3259,31 @@ TArray<TOptional<FAssetPackageData>> UAssetRegistryImpl::GetAssetPackageDatasCop
 	return OutAssetPackagesData;
 }
 
-void UAssetRegistryImpl::EnumerateAllPackages(TFunctionRef<void(FName PackageName, const FAssetPackageData& PackageData)> Callback) const
+void UAssetRegistryImpl::EnumerateAllPackages(TFunctionRef<void(FName PackageName, const FAssetPackageData& PackageData)> Callback, UE::AssetRegistry::EEnumeratePackagesFlags InEnumerateFlags) const
 {
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
-	for (const TPair<FName, const FAssetPackageData*>& Pair : GuardedData.GetState().GetAssetPackageDataMap())
+	if(EnumHasAnyFlags(InEnumerateFlags, UE::AssetRegistry::EEnumeratePackagesFlags::Parallel))
 	{
-		Callback(Pair.Key, *Pair.Value);
+		const TMap<FName, const FAssetPackageData*>& DataMap = GuardedData.GetState().GetAssetPackageDataMap();
+		int32 MaxId = DataMap.GetMaxIndex();
+		ParallelFor(MaxId, [&DataMap, &Callback](int32 Index)
+		{
+			FSetElementId Id = FSetElementId::FromInteger(Index);
+			if (DataMap.IsValidId(Id))
+			{
+				const TPair<FName, const FAssetPackageData*>& Pair = DataMap.Get(Id);
+				Callback(Pair.Key, *Pair.Value);
+			}
+		});
+	}
+	else
+	{
+		for (const TPair<FName, const FAssetPackageData*>& Pair : GuardedData.GetState().GetAssetPackageDataMap())
+		{
+			Callback(Pair.Key, *Pair.Value);
+		}
 	}
 }
-
 
 bool UAssetRegistryImpl::DoesPackageExistOnDisk(FName PackageName, FString* OutCorrectCasePackageName, FString* OutExtension) const
 {
