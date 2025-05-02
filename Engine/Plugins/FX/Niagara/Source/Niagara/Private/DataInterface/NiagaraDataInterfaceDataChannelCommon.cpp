@@ -482,7 +482,7 @@ void Write_{FunctionParameterName}_{ParameterName}(FNDCAccessContext_{ParameterN
 			}
 			else if (Struct == FNiagaraTypeDefinition::GetBoolStruct())
 			{
-				FunctionParameterComponentBufferType = TEXT("Int32");
+				FunctionParameterComponentBufferType = TEXT("Bool");
 				FunctionParameterComponentType = HlslGenContext.GetStructHlslTypeName(FNiagaraTypeDefinition::GetIntDef());
 				OutCode += FString::Format(bRead ? *ReadDataTemplate : *WriteDataTemplate, HlslTemplateArgs);
 
