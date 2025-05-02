@@ -3280,8 +3280,8 @@ FNiagaraCompilationNodeInput::FNiagaraCompilationNodeInput(const UNiagaraNodeInp
 		ObjectAssetPath = FSoftObjectPath(SourceObjectAsset);
 	}
 
+	bExposed = InNode->IsExposed();
 	bRequired = InNode->ExposureOptions.bRequired;
-	bExposed = InNode->ExposureOptions.bExposed;
 	bCanAutoBind = InNode->ExposureOptions.bCanAutoBind;
 }
 
