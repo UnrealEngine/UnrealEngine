@@ -3,8 +3,9 @@
 #pragma once
 
 #include "Blueprints/PixelStreaming2InputComponent.h"
+#include "ThreadSafeMap.h"
 
 namespace UE::PixelStreaming2
 {
-	extern PIXELSTREAMING2_API TArray<UPixelStreaming2Input*> InputComponents;
+	extern PIXELSTREAMING2_API TThreadSafeMap<uintptr_t, UPixelStreaming2Input*> InputComponents;
 } // namespace UE::PixelStreaming2

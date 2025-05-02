@@ -19,7 +19,7 @@
 
 namespace UE::PixelStreaming2
 {
-	TArray<UPixelStreaming2Input*> InputComponents = {};
+	TThreadSafeMap<uintptr_t, UPixelStreaming2Input*> InputComponents;
 
 	FPixelStreaming2Module* FPixelStreaming2Module::PixelStreaming2Module = nullptr;
 

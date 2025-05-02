@@ -339,10 +339,9 @@ namespace UE::PixelStreaming2
 		FString Descriptor = Res.Mid(1);
 
 		UE_LOGFMT(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer[\"{0}\"]::OnUIInteraction({1})", StreamerId, Descriptor);
-		for (UPixelStreaming2Input* InputComponent : InputComponents)
-		{
-			InputComponent->OnInputEvent.Broadcast(Descriptor);
-		}
+		InputComponents.Apply([Descriptor](uintptr_t Key, UPixelStreaming2Input* Value) {
+			Value->OnInputEvent.Broadcast(Descriptor);
+		});
 	}
 
 	void FEpicRtcStreamer::OnSendMessage(FString MessageName, FMemoryReader Ar)

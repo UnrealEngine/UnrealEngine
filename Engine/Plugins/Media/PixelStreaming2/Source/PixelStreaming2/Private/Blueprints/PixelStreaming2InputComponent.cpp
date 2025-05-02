@@ -22,14 +22,14 @@ void UPixelStreaming2Input::BeginPlay()
 {
 	Super::BeginPlay();
 
-	UE::PixelStreaming2::InputComponents.Add(this);
+	UE::PixelStreaming2::InputComponents.Add(reinterpret_cast<uintptr_t>(this), this);
 }
 
 void UPixelStreaming2Input::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
 
-	UE::PixelStreaming2::InputComponents.Remove(this);
+	UE::PixelStreaming2::InputComponents.Remove(reinterpret_cast<uintptr_t>(this));
 }
 
 void UPixelStreaming2Input::SendPixelStreaming2Response(const FString& Descriptor)
