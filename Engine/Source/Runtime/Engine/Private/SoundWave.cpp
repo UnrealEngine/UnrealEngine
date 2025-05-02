@@ -3150,6 +3150,7 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	static const FName InlinedAudioInSecondsFName = GET_MEMBER_NAME_CHECKED(USoundWave, SizeOfFirstAudioChunkInSeconds);
 	static const FName CloudStreamingFName = GET_MEMBER_NAME_CHECKED(USoundWave, bEnableCloudStreaming);
 	static const FName CloudStreamingPlatformSettingsFName = GET_MEMBER_NAME_CHECKED(USoundWave, PlatformSettings);
+	static const FName AssetUserDataFName = GET_MEMBER_NAME_CHECKED(USoundWave, AssetUserData);
 
 	if (FProperty* PropertyThatChanged = PropertyChangedEvent.Property)
 	{
@@ -3159,6 +3160,23 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 		if (Name == TransformationsFName)
 		{
 			UpdateTransformations();
+		}
+		else if (Name == AssetUserDataFName && !AssetUserData.IsEmpty())
+		{
+			// If a new Subtitle asset user datum was added, default its duration to the length of the SoundWave it was added to.
+			// Look at the last item because a new user data added in the editor will always go at the end of the array- earlier data will have already had this operation applied.
+
+			TObjectPtr<UAssetUserData>& LastModifiedUserData = AssetUserData.Last();
+			if (IsValid(LastModifiedUserData))
+			{
+				USubtitleAssetUserData* UserDataAsSubtitle = Cast<USubtitleAssetUserData>(LastModifiedUserData.Get() );
+				if (IsValid(UserDataAsSubtitle) && UserDataAsSubtitle->Duration == SubtitleDefaultDuration && UserDataAsSubtitle->Text.IsEmpty())
+				{
+					// If the sound is looping indefinitely, the subtitle duration will default to the length of the first loop.
+					// It is still editable by the user after this default is set.
+					UserDataAsSubtitle->Duration = Duration;
+				}
+			}
 		}
 	
 		// Prevent constant re-compression of SoundWave while properties are being changed interactively

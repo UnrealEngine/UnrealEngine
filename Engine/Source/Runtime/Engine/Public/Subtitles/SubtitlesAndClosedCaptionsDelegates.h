@@ -42,7 +42,10 @@ enum class ESubtitleType : uint8
 };
 
 // Minimum duration to display subtitle.
-static constexpr float SubtitleMinDuration = 0.05f;
+static constexpr float SubtitleMinDuration		= 0.05f;
+
+// Default value to initialize subtitle duration to. Used by SoundWaves to check if they should manually set the duration.
+static constexpr float SubtitleDefaultDuration	= 3.f;
 
 /**
  *  Base class for subtitle data being attached to assets
@@ -66,7 +69,7 @@ public:
 	// Defaulted to 3 seconds so when adding new subtitles it's not required to enter a placeholder Duration.
 	// Duration can be be set by ingestion pipelines when importing Subtitles in bulk
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Subtitles, meta = (ClampMin = 0.05f))
-	float Duration = 3.f;
+	float Duration = SubtitleDefaultDuration;
 
 	// Some subtitles have a delay before they're allowed to be displayed (primarily from the legacy system).
 	// StartOffset measures how long in Seconds, after queuing, before the subtitle is allowed to enter the active subtitles queue.
