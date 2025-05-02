@@ -63,42 +63,17 @@ class FOnDemandInternalInstallRequest
 {
 public:
 	using EStatus = FOnDemandRequest::EStatus;
+	
+	explicit FOnDemandInternalInstallRequest(UPTRINT InInstallerRequest)
+		: InstallerRequest(InInstallerRequest) { }
 
-	UE_API static uint32 NextSeqNo;
-
-	static bool SortByPriority(FSharedInternalInstallRequest LHS, FSharedInternalInstallRequest RHS)
-	{
-		if (LHS->Args.Priority == RHS->Args.Priority)
-		{
-			return LHS->SeqNo > RHS->SeqNo;
-		}
-		return static_cast<uint8>(LHS->Args.Priority) < static_cast<uint8>(RHS->Args.Priority);
-	};
-
-	FOnDemandInternalInstallRequest(
-		FOnDemandInstallArgs&& InArgs,
-		FOnDemandInstallCompleted&& InOnCompleted,
-		FOnDemandInstallProgressed&& InOnProgress)
-			: Args(MoveTemp(InArgs))
-			, OnCompleted(MoveTemp(InOnCompleted))
-			, OnProgress(MoveTemp(InOnProgress))
-	{ }
-
-	bool IsCancelRequested() const { return EIoErrorCode::Cancelled == ErrorCode.load(std::memory_order_relaxed); }
-
-	FOnDemandInstallArgs		Args;
-	FOnDemandInstallCompleted	OnCompleted;
-	FOnDemandInstallProgressed	OnProgress;
-	uint32						SeqNo = NextSeqNo++;
-	std::atomic<EStatus>		Status{EStatus::Pending};
-	std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Unknown};
+	UPTRINT					InstallerRequest = 0;
+	std::atomic<EStatus>	Status{EStatus::Pending};
 };
 
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 UE_API FString LexToString(const UE::IoStore::FOnDemandInternalContentHandle& Handle);
-UE_API FString LexToString(const UE::IoStore::FOnDemandInternalInstallRequest& Request);
-
 
 #undef UE_API

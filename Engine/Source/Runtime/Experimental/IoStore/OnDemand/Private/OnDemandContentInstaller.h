@@ -8,6 +8,7 @@
 #include "IO/PackageId.h"
 #include "IO/IoStoreOnDemandInternals.h"
 #include "IO/IoAllocators.h"
+#include "Misc/TVariant.h"
 #include "OnDemandIoStore.h"
 #include "Tasks/Pipe.h"
 
@@ -61,73 +62,143 @@ class FOnDemandContentInstaller
 		int32	EntryIndex = INDEX_NONE;
 	};
 
-	struct FInstallRequestState
+	struct FRequest
 	{
-		FSharedInternalInstallRequest				Request;
-		TArray<Private::FResolvedContainerChunks>	ResolvedChunks;
-		TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
-		FString										ErrorReason;
-		FOnDemandInstallProgress					Progress;
-		uint64										ResolvedChunkCount = 0;
-		uint64										DownloadedChunkCount = 0;
-		uint64										LastProgressCycles = 0;
-		uint64										StartTimeCycles = FPlatformTime::Cycles64();
-		int32										Priority = 0; 
-		uint32										SeqNo = 0;
-		std::atomic_bool							bHttpRequestsIssued{false};
-	};
-
-	static bool ByInstallPriority(const FInstallRequestState& LHS, const FInstallRequestState& RHS)
-	{
-		if (LHS.Priority == RHS.Priority)
+		struct FInstall
 		{
-			return LHS.SeqNo < RHS.SeqNo;
+			FInstall(
+				FOnDemandInstallArgs&& InArgs,
+				FOnDemandInstallCompleted&& InOnCompleted,
+				FOnDemandInstallProgressed&& InOnProgress)
+					: Args(MoveTemp(InArgs))
+					, OnCompleted(MoveTemp(InOnCompleted))
+					, OnProgress(MoveTemp(InOnProgress)) { }
+
+			FOnDemandInstallArgs						Args;
+			FOnDemandInstallCompleted					OnCompleted;
+			FOnDemandInstallProgressed					OnProgress;
+			FSharedInternalInstallRequest				Request;
+			TArray<Private::FResolvedContainerChunks>	ResolvedChunks;
+			TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
+			FOnDemandInstallProgress					Progress;
+			uint64										ResolvedChunkCount = 0;
+			uint64										DownloadedChunkCount = 0;
+			uint64										LastProgressCycles = 0;
+			std::atomic_bool							bHttpRequestsIssued{false};
+			std::atomic_bool							bNotifyingProgressOnGameThread{false};
+		};
+
+		struct FPurge
+		{
+			FPurge(FOnDemandPurgeArgs&& InArgs, FOnDemandPurgeCompleted&& InOnCompleted)
+				: Args(MoveTemp(InArgs))
+				, OnCompleted(MoveTemp(InOnCompleted)) { }
+
+			FOnDemandPurgeArgs		Args;
+			FOnDemandPurgeCompleted	OnCompleted;
+		};
+
+		struct FDefrag
+		{
+			FDefrag(FOnDemandDefragArgs&& InArgs, FOnDemandDefragCompleted&& InOnCompleted)
+				: Args(MoveTemp(InArgs))
+				, OnCompleted(MoveTemp(InOnCompleted)) { }
+
+			FOnDemandDefragArgs			Args;
+			FOnDemandDefragCompleted	OnCompleted;
+		};
+
+		using FRequestVariant = TVariant<FEmptyVariantState, FInstall, FPurge, FDefrag>;
+
+		FRequest(FOnDemandInstallArgs&& Args, FOnDemandInstallCompleted&& OnCompleted, FOnDemandInstallProgressed&& OnProgress)
+		{
+			Variant.Emplace<FInstall>(MoveTemp(Args), MoveTemp(OnCompleted), MoveTemp(OnProgress));
 		}
 
-		return LHS.Priority > RHS.Priority;
+		FRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
+		{
+			Variant.Emplace<FPurge>(MoveTemp(Args), MoveTemp(OnCompleted));
+		}
+
+		FRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
+		{
+			Variant.Emplace<FDefrag>(MoveTemp(Args), MoveTemp(OnCompleted));
+		}
+
+		bool			IsInstall() const	{ return Variant.IsType<FInstall>(); } 
+		bool			IsPurge() const		{ return Variant.IsType<FPurge>(); } 
+		bool			IsDefrag() const	{ return Variant.IsType<FDefrag>(); } 
+
+		FInstall&		AsInstall()			{ return Variant.Get<FInstall>(); }
+		FPurge&			AsPurge()			{ return Variant.Get<FPurge>(); }
+		FDefrag&		AsDefrag()			{ return Variant.Get<FDefrag>(); }
+
+		static uint32	NextSeqNo;
+
+		uint32						SeqNo = NextSeqNo++;
+		uint32						Priority = 0;
+		uint64						StartTimeCycles = FPlatformTime::Cycles64();
+		FString						ErrorReason;
+		std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Unknown};
+		FRequestVariant				Variant;
+	};
+
+	static bool RequestSortPredicate(const FRequest& LHS, const FRequest& RHS)
+	{
+		if (LHS.Variant.GetIndex() == RHS.Variant.GetIndex())
+		{
+			if (LHS.Priority == RHS.Priority)
+			{
+				return LHS.SeqNo < RHS.SeqNo;
+			}
+
+			return LHS.Priority > RHS.Priority;
+		}
+
+		return LHS.SeqNo < RHS.SeqNo;
 	}
+
+	using FRequestAllocator	= TSingleThreadedSlabAllocator<FRequest, 32>;
 
 public:
 									FOnDemandContentInstaller(FOnDemandIoStore& IoStore, FOnDemandHttpThread& HttpClient);
 									~FOnDemandContentInstaller();
 
-	FSharedInternalInstallRequest	Enqueue(
+	FSharedInternalInstallRequest	EnqueueInstallRequest(
 										FOnDemandInstallArgs&& Args,
 										FOnDemandInstallCompleted&& OnCompleted,
 										FOnDemandInstallProgressed&& OnProgress);
-	void							Cancel(FSharedInternalInstallRequest InstallRequest);
-	void							UpdatePriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
-
-	void							EnqueuePurge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
-	void							EnqueueDefrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
-
+	void							EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
+	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
+	void							CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
+	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 private:
-	void							ProcessRequest(FInstallRequestState& RequestState);
-	void							TryStartDownloadChunks();
-	void							StartDownloadChunks(FInstallRequestState& RequestState, bool bRemoveAlreadyCachedChunks);
+	void							TryExecuteNextRequest();
+	void							ExecuteRequest(FRequest& Request);
+	void							ProcessInstallRequest(FRequest& Request);
+	void							ExecuteInstallRequest(FRequest& Request, bool bRemoveAlreadyCachedChunks);
+	void							ExecutePurgeRequest(FRequest& Request);
+	void							ExecuteDefragRequest(FRequest& Request);
 	void							ProcessDownloadedChunk(
-										FInstallRequestState& RequestState,
+										FRequest& Request,
 										FChunkHttpRequestHandle& HttpRequest,
 										uint32 HttpStatusCode,
 										FString&& ErrorReason,
 										FIoBuffer&& Chunk);
-	void							NotifyProgress(FInstallRequestState& RequestState);
-	void							CompleteRequest(FInstallRequestState& RequestState);
+	void							NotifyInstallProgress(FRequest& Request);
+	void							CompleteInstallRequest(FRequest& Request);
+	void							CompletePurgeRequest(FRequest& Request);
+	void							CompleteDefragRequest(FRequest& Request);
 	void							Shutdown();
-
-	using FInstallRequestStateMap	= TMap<FSharedInternalInstallRequest, FInstallRequestState*>;
-	using FRequestStateAllocator	= TSingleThreadedSlabAllocator<FInstallRequestState>;
 
 	FOnDemandIoStore&				IoStore;
 	FOnDemandHttpThread&			HttpClient;
 	UE::Tasks::FPipe				InstallerPipe;
 
 	FMutex							Mutex;
-	FInstallRequestStateMap			RequestStateByHandle;
-	FRequestStateAllocator			RequestStateAllocator;
-	TArray<FInstallRequestState*>	RequestQueue;
-	FInstallRequestState*			CurrentRequest = nullptr;
-	uint32							NextInstallSeqNo = 0;
+	FRequestAllocator				RequestAllocator;
+	TArray<FRequest*>				RequestQueue;
+	FRequest*						CurrentRequest = nullptr;
 	std::atomic_bool				bShuttingDown{false};
 };
 

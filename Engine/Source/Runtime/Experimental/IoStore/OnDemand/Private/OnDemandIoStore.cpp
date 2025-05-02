@@ -557,7 +557,7 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	
-	FSharedInternalInstallRequest InstallRequest = Installer->Enqueue(
+	FSharedInternalInstallRequest InstallRequest = Installer->EnqueueInstallRequest(
 		MoveTemp(Args),
 		MoveTemp(OnCompleted),
 		MoveTemp(OnProgress));
@@ -567,12 +567,14 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
 {
-	Installer->EnqueuePurge(MoveTemp(Args), MoveTemp(OnCompleted));
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	Installer->EnqueuePurgeRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
 void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
 {
-	Installer->EnqueueDefrag(MoveTemp(Args), MoveTemp(OnCompleted));
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	Installer->EnqueueDefragRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
 FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
@@ -1662,12 +1664,12 @@ void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHan
 void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
 {
 	check(InstallRequest.IsValid());
-	Installer->Cancel(InstallRequest);
+	Installer->CancelInstallRequest(InstallRequest);
 }
 
 void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority)
 {
-	Installer->UpdatePriority(InstallRequest, NewPriority);
+	Installer->UpdateInstallRequestPriority(InstallRequest, NewPriority);
 }
 
 FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const
