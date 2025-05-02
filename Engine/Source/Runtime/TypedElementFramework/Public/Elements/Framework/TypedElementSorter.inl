@@ -1,9 +1,124 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/Char.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 namespace UE::Editor::DataStorage
 {
+	//
+	// FixedSizeOnly Sort
+	//
+
+	template<typename ColumnType>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnType > ::Compare(
+		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		return 0;
+	}
+
+	template<typename ColumnType>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnType>::CalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		const ColumnType* Column = Storage.GetColumn<ColumnType>(Row);
+		return Column ? CalculatePrefix(*Column, ByteIndex) : FPrefixInfo{};
+	}
+
+	template<typename ColumnType>
+	FColumnSorterInterface::ESortType TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnType>::GetSortType() const
+	{
+		return FColumnSorterInterface::ESortType::FixedSize64;
+	}
+
+
+
+	//
+	// FixedSizeOnly Sort
+	//
+
+	template<typename ColumnType>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnType > ::Compare(
+		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		return 0;
+	}
+
+	template<typename ColumnType>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnType>::CalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		const ColumnType* Column = Storage.GetColumn<ColumnType>(Row);
+		return Column ? CalculatePrefix(*Column, ByteIndex) : FPrefixInfo{};
+	}
+
+	template<typename ColumnType>
+	FColumnSorterInterface::ESortType TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnType>::GetSortType() const
+	{
+		return FColumnSorterInterface::ESortType::FixedSizeOnly;
+	}
+
+	
+	
+	//
+	// Comparative Sort
+	//
+
+	template<typename ColumnType>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnType > ::Compare(
+		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		const ColumnType* LeftColumn = Storage.GetColumn<ColumnType>(Left);
+		const ColumnType* RigthColumn = Storage.GetColumn<ColumnType>(Right);
+
+		return (LeftColumn && RigthColumn)
+			? Compare(*LeftColumn, *RigthColumn)
+			: ((LeftColumn == nullptr) - (RigthColumn == nullptr));
+	}
+
+	template<typename ColumnType>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnType>::CalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		return FPrefixInfo{};
+	}
+
+	template<typename ColumnType>
+	FColumnSorterInterface::ESortType TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnType>::GetSortType() const
+	{
+		return FColumnSorterInterface::ESortType::ComparativeSort;
+	}
+
+
+	//
+	// Hybrid Sort
+	//
+	
+	template<typename ColumnType>
+	int32 TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnType>::Compare(
+		const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		const ColumnType* LeftColumn = Storage.GetColumn<ColumnType>(Left);
+		const ColumnType* RigthColumn = Storage.GetColumn<ColumnType>(Right);
+
+		return (LeftColumn && RigthColumn)
+			? Compare(*LeftColumn, *RigthColumn)
+			: ((LeftColumn == nullptr) - (RigthColumn == nullptr));
+	}
+
+	template<typename ColumnType>
+	FPrefixInfo TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnType>::CalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		const ColumnType* Column = Storage.GetColumn<ColumnType>(Row);
+		return Column ? CalculatePrefix(*Column, ByteIndex) : FPrefixInfo{};
+	}
+
+	template<typename ColumnType>
+	FColumnSorterInterface::ESortType TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnType>::GetSortType() const
+	{
+		return FColumnSorterInterface::ESortType::HybridSort;
+	}
+
 	namespace Private
 	{
 		template<typename T>

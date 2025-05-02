@@ -15,6 +15,18 @@ namespace UE::Editor::DataStorage
 
 class UScriptStruct;
 
+namespace UE::Editor::DataStorage
+{
+	class FRowHandleSorter final : public FColumnSorterInterface
+	{
+	public:
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+		virtual ESortType GetSortType() const override;
+		virtual FText GetShortName() const override;
+	};
+}
+
 UCLASS()
 class TEDSTABLEVIEWER_API URowHandleWidgetFactory : public UEditorDataStorageFactory
 {
@@ -46,4 +58,8 @@ protected:
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row,
 		const TSharedPtr<SWidget>& Widget) override;
+
+	virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };

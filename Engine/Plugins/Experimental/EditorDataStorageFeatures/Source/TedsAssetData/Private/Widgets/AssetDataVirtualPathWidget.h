@@ -7,6 +7,21 @@
 
 #include "AssetDataVirtualPathWidget.generated.h"
 
+namespace UE::Editor::DataStorage
+{
+	class FAssetDataVirtualPathWidgetSorter final : public FColumnSorterInterface
+	{
+	public:
+		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
+		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+		virtual ESortType GetSortType() const override;
+		virtual FText GetShortName() const override;
+
+	private:
+		bool ExtractString(FString& Result, const ICoreProvider& Storage, RowHandle Row) const;
+	};
+}
+
 UCLASS()
 class UAssetDataVirtualPathWidgetFactory : public UEditorDataStorageFactory
 {
@@ -15,7 +30,7 @@ class UAssetDataVirtualPathWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UAssetDataVirtualPathWidgetFactory() override = default;
 
-	TEDSASSETDATA_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
@@ -26,13 +41,17 @@ struct FAssetDataVirtualPathWidgetConstructor : public FSimpleWidgetConstructor
 	GENERATED_BODY()
 
 public:
-	TEDSASSETDATA_API FAssetDataVirtualPathWidgetConstructor();
+	FAssetDataVirtualPathWidgetConstructor();
 	~FAssetDataVirtualPathWidgetConstructor() override = default;
 
-	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
+	virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+
+	virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };

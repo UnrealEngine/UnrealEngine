@@ -61,7 +61,10 @@ namespace UE::Editor::DataStorage
 			 * increased peak memory usage and limits the number of variable sized variables to one, which also have to be the last 
 			 * variable in the chain.
 			 */
-			HybridSort
+			HybridSort,
+
+			/** Indicates the final value, cannot be used as input. */
+			Max
 		};
 
 		/** Returns the type of sorting required for this column. */
@@ -84,6 +87,69 @@ namespace UE::Editor::DataStorage
 		 * to be sorted.
 		 */
 		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const = 0;
+	};
+
+	template<FColumnSorterInterface::ESortType SortType, typename ColumnType>
+	class TColumnSorterInterface : public FColumnSorterInterface
+	{
+		static_assert(static_cast<uint32>(SortType) < static_cast<uint32>(ESortType::Max), "Unexpected sort type for TColumnSorterInterface.");
+	};
+
+	template<typename ColumnType>
+	class TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSize64, ColumnType> : public FColumnSorterInterface
+	{
+	public:
+		virtual ~TColumnSorterInterface() override = default;
+
+		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
+		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
+		ESortType GetSortType() const override final;
+
+	protected:
+		virtual FPrefixInfo CalculatePrefix(const ColumnType& Column, uint32 ByteIndex) const = 0;
+	};
+
+	template<typename ColumnType>
+	class TColumnSorterInterface<FColumnSorterInterface::ESortType::FixedSizeOnly, ColumnType> : public FColumnSorterInterface
+	{
+	public:
+		virtual ~TColumnSorterInterface() override = default;
+
+		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
+		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
+		ESortType GetSortType() const override final;
+
+	protected:
+		virtual FPrefixInfo CalculatePrefix(const ColumnType& Column, uint32 ByteIndex) const = 0;
+	};
+
+	template<typename ColumnType>
+	class TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, ColumnType> : public FColumnSorterInterface
+	{
+	public:
+		virtual ~TColumnSorterInterface() override = default;
+
+		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
+		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
+		ESortType GetSortType() const override final;
+
+	protected:
+		virtual int32 Compare(const ColumnType& Left, const ColumnType& Right) const = 0;
+	};
+
+	template<typename ColumnType>
+	class TColumnSorterInterface<FColumnSorterInterface::ESortType::HybridSort, ColumnType> : public FColumnSorterInterface
+	{
+	public:
+		virtual ~TColumnSorterInterface() override = default;
+
+		int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override final;
+		FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override final;
+		ESortType GetSortType() const override final;
+
+	protected:
+		virtual int32 Compare(const ColumnType& Left, const ColumnType& Right) const = 0;
+		virtual FPrefixInfo CalculatePrefix(const ColumnType& Column, uint32 ByteIndex) const = 0;
 	};
 
 	namespace Private

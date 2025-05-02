@@ -8,6 +8,32 @@
 
 #define LOCTEXT_NAMESPACE "RowHandleWidget"
 
+namespace UE::Editor::DataStorage
+{
+	//
+	// FRowHandleSorter
+	//
+
+	int32 FRowHandleSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		return (Left > Right) - (Left < Right);
+	}
+
+	FPrefixInfo FRowHandleSorter::CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		return CreateSortPrefix(ByteIndex, Row);
+	}
+
+	FColumnSorterInterface::ESortType FRowHandleSorter::GetSortType() const
+	{
+		return ESortType::FixedSize64;
+	}
+
+	FText FRowHandleSorter::GetShortName() const
+	{
+		return FText::GetEmpty();
+	}
+}
 
 void URowHandleWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
@@ -79,6 +105,17 @@ bool FRowHandleWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICoreP
 				.ColorAndOpacity(FSlateColor::UseForeground())
 		);
 	return true;
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FRowHandleWidgetConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSorterInterface>>(
+		{
+			MakeShared<FRowHandleSorter>()
+		});
 }
 
 #undef LOCTEXT_NAMESPACE //"RowHandleWidget"

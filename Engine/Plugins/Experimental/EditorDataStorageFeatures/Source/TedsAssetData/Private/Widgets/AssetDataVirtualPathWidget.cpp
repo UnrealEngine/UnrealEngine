@@ -10,6 +10,66 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
+
+namespace UE::Editor::DataStorage
+{
+	int32 FAssetDataVirtualPathWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
+	{
+		FString LeftPath;
+		bool bLeftPathFound = ExtractString(LeftPath, Storage, Left);
+		FString RightPath;
+		bool bRightPathFound = ExtractString(RightPath, Storage, Right);
+
+		return (bLeftPathFound && bRightPathFound) 
+			? LeftPath.Compare(RightPath, ESearchCase::IgnoreCase)
+			: (static_cast<int32>(bLeftPathFound) - static_cast<int32>(bRightPathFound));
+	}
+
+	FPrefixInfo FAssetDataVirtualPathWidgetSorter::CalculatePrefix(
+		const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const
+	{
+		FString Path;
+		return ExtractString(Path, Storage, Row) 
+			? CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, Path))
+			: FPrefixInfo{};
+	}
+
+	bool FAssetDataVirtualPathWidgetSorter::ExtractString(FString& Result, const ICoreProvider& Storage, RowHandle Row) const
+	{
+		bool bIsAsset = Storage.HasColumns<FAssetTag>(Row);
+		if (bIsAsset)
+		{
+			if (const FVirtualPathColumn_Experimental* VirtualPathColumn = Storage.GetColumn<FVirtualPathColumn_Experimental>(Row))
+			{
+				Result = VirtualPathColumn->VirtualPath.ToString();
+				Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
+				return true;
+			}
+		}
+		else
+		{
+			if (const FAssetPathColumn_Experimental* AssetPathColumn = Storage.GetColumn<FAssetPathColumn_Experimental>(Row))
+			{
+				Result = AssetPathColumn->Path.ToString();
+				Result = TedsAssetDataHelper::RemoveSlashFromStart(Result);
+				Result = TedsAssetDataHelper::RemoveAllFromLastSlash(Result);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	FColumnSorterInterface::ESortType FAssetDataVirtualPathWidgetSorter::GetSortType() const
+	{
+		return ESortType::HybridSort;
+	}
+
+	FText FAssetDataVirtualPathWidgetSorter::GetShortName() const
+	{
+		return FText::GetEmpty();
+	}
+}
+
 void UAssetDataVirtualPathWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
@@ -59,4 +119,15 @@ TSharedPtr<SWidget> FAssetDataVirtualPathWidgetConstructor::CreateWidget(UE::Edi
 				SNew(STextBlock)
 				.Text(PathText)
 			];
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FAssetDataVirtualPathWidgetConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSorterInterface>>(
+		{
+			MakeShared<FAssetDataVirtualPathWidgetSorter>()
+		});
 }
