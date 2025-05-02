@@ -21,14 +21,14 @@ TSharedRef<SWidget> FMediaStreamWidgets::CreateTextureDetailsWidget(UMediaStream
 	return SNew(SMediaStreamMediaDetails, InMediaStream);
 }
 
-TSharedRef<SWidget> FMediaStreamWidgets::CreateTrackWidget(UMediaStream* InMediaStream)
+TSharedRef<SWidget> FMediaStreamWidgets::CreateTrackWidget(const TArray<UMediaStream*>& InMediaStreams)
 {
-	return SNew(SMediaStreamMediaTrack, InMediaStream);
+	return SNew(SMediaStreamMediaTrack, InMediaStreams);
 }
 
-TSharedRef<SWidget> FMediaStreamWidgets::CreateControlsWidget(UMediaStream* InMediaStream)
+TSharedRef<SWidget> FMediaStreamWidgets::CreateControlsWidget(const TArray<UMediaStream*>& InMediaStreams)
 {
-	return SNew(SMediaStreamPlaybackControls, InMediaStream);
+	return SNew(SMediaStreamPlaybackControls, InMediaStreams);
 }
 
 }; // UE::MediaStreamEditor

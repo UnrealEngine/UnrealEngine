@@ -25,17 +25,17 @@ class SMediaStreamPlaybackControls : public SCompoundWidget
 		{}
 	SLATE_END_ARGS()
 
-	MEDIASTREAMEDITOR_API void Construct(const FArguments& InArgs, UMediaStream* InMediaStream);
+	MEDIASTREAMEDITOR_API void Construct(const FArguments& InArgs, const TArray<UMediaStream*>& InMediaStreams);
 
 private:
 	/** The media stream for these controls. */
-	TWeakObjectPtr<UMediaStream> MediaStreamWeak;
+	TArray<TWeakObjectPtr<UMediaStream>> MediaStreamsWeak;
 
-	/** Returns the media stream associated with these controls. */
-	UMediaStream* GetMediaStream() const;
+	/** Returns the media streams associated with these controls. */
+	TArray<UMediaStream*> GetMediaStreams() const;
 
-	/** Returns the media player associated with these controls. */
-	UMediaPlayer* GetMediaPlayer() const;
+	/** Returns the media players associated with these controls. */
+	TArray<UMediaPlayer*> GetMediaPlayers() const;
 
 	/** Changes the state of selected media streams. */
 	void OnChangePlaybackState(EMediaStreamPlaybackState InState);

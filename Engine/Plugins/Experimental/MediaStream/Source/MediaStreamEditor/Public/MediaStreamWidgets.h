@@ -22,17 +22,18 @@ public:
 	/**
 	 * Creates a widget representing the details of the owned Media Texture.
 	 */
-	MEDIASTREAMEDITOR_API static TSharedRef<SWidget> CreateTextureDetailsWidget(UMediaStream* InMediaStream);
+	MEDIASTREAMEDITOR_API static TSharedRef<SWidget> CreateTextureDetailsWidget(UMediaStream* InMediaStreams);
 
 	/**
 	 * Creates a widget allowing the user to scrub the media.
 	 */
-	MEDIASTREAMEDITOR_API static TSharedRef<SWidget> CreateTrackWidget(UMediaStream* InMediaStream);
+	MEDIASTREAMEDITOR_API static TSharedRef<SWidget> CreateTrackWidget(const TArray<UMediaStream*>& InMediaStreams);
 
 	/**
 	 * Creates a widget allowing the user to control the media playback.
+	 * If providing multiple media streams, the first should be the one that can have tracks.
 	 */
-	MEDIASTREAMEDITOR_API static TSharedRef<SWidget> CreateControlsWidget(UMediaStream* InMediaStream);
+	MEDIASTREAMEDITOR_API static TSharedRef<SWidget> CreateControlsWidget(const TArray<UMediaStream*>& InMediaStreams);
 };
 
 } // UE::MediaStreamEditor

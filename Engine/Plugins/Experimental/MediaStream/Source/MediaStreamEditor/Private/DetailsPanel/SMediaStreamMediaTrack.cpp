@@ -13,9 +13,14 @@
 namespace UE::MediaStreamEditor
 {
 
-void SMediaStreamMediaTrack::Construct(const FArguments& InArgs, UMediaStream* InMediaStream)
+void SMediaStreamMediaTrack::Construct(const FArguments& InArgs, const TArray<UMediaStream*>& InMediaStreams)
 {
-	MediaStreamWeak = InMediaStream;
+	MediaStreamsWeak.Reserve(InMediaStreams.Num());
+
+	for (UMediaStream* MediaStream : InMediaStreams)
+	{
+		MediaStreamsWeak.Add(MediaStream);
+	}
 
 	SetCanTick(true);
 
@@ -34,39 +39,58 @@ void SMediaStreamMediaTrack::Tick(const FGeometry& InAllottedGeometry, const dou
 {
 	SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
 
-	UMediaPlayer* MediaPlayer = GetMediaPlayer();
-	UMediaPlayer* CurrentMediaPlayer = MediaPlayerWeak.Get();
+	TArray<UMediaPlayer*> MediaPlayers = GetMediaPlayers();
+	bool bNeedsUpdate = MediaPlayers.Num() != MediaPlayersWeak.Num();
 
-	if (MediaPlayer != CurrentMediaPlayer)
+	if (!bNeedsUpdate)
 	{
-		Content->SetContent(CreateTrack());
+		for (int32 Index = 0; Index < MediaPlayersWeak.Num(); ++Index)
+		{
+			UMediaPlayer* MediaPlayer = MediaPlayersWeak[Index].Get();
+
+			if (MediaPlayer != MediaPlayers[Index])
+			{
+				bNeedsUpdate = true;
+				break;
+			}
+		}
 	}
+
+	if (!bNeedsUpdate)
+	{
+		return;
+	}
+
+	Content->SetContent(CreateTrack());
 }
 
-UMediaPlayer* SMediaStreamMediaTrack::GetMediaPlayer() const
+TArray<UMediaPlayer*> SMediaStreamMediaTrack::GetMediaPlayers() const
 {
-	UMediaStream* MediaStream = MediaStreamWeak.Get();
+	TArray<UMediaPlayer*> MediaPlayers;
+	MediaPlayers.Reserve(MediaStreamsWeak.Num());
 
-	if (!MediaStream)
+	for (const TWeakObjectPtr<UMediaStream>& MediaStreamWeak : MediaStreamsWeak)
 	{
-		return nullptr;
+		if (UMediaStream* MediaStream = MediaStreamWeak.Get())
+		{
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
+			{
+				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+				{
+					MediaPlayers.Add(MediaPlayer);
+				}
+			}
+		}
 	}
 
-	IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface();
-
-	if (!MediaStreamPlayer)
-	{
-		return nullptr;
-	}
-
-	return MediaStreamPlayer->GetPlayer();
+	return MediaPlayers;
 }
 
 TSharedRef<SWidget> SMediaStreamMediaTrack::CreateTrack()
 {
-	UMediaPlayer* MediaPlayer = GetMediaPlayer();
+	TArray<UMediaPlayer*> MediaPlayers = GetMediaPlayers();
 
-	if (!MediaPlayer)
+	if (MediaPlayers.IsEmpty())
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -78,12 +102,14 @@ TSharedRef<SWidget> SMediaStreamMediaTrack::CreateTrack()
 		return SNullWidget::NullWidget;
 	}
 
-	MediaPlayerWeak = MediaPlayer;
+	MediaPlayersWeak.Empty(MediaPlayers.Num());
 
-	TArray<TWeakObjectPtr<UMediaPlayer>> MediaPlayerList;
-	MediaPlayerList.Add(MediaPlayer);
+	for (UMediaPlayer* MediaPlayer : MediaPlayers)
+	{
+		MediaPlayersWeak.Add(MediaPlayer);
+	}
 
-	const TSharedRef<IMediaPlayerSlider> MediaPlayerSlider = MediaPlayerEditorModule->CreateMediaPlayerSliderWidget(MediaPlayerList);
+	const TSharedRef<IMediaPlayerSlider> MediaPlayerSlider = MediaPlayerEditorModule->CreateMediaPlayerSliderWidget(MediaPlayersWeak);
 
 	MediaPlayerSlider->SetSliderHandleColor(FSlateColor(EStyleColor::AccentBlue));
 	MediaPlayerSlider->SetVisibleWhenInactive(EVisibility::Visible);

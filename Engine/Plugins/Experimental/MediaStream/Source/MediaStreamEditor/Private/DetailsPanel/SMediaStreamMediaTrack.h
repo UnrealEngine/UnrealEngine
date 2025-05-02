@@ -22,7 +22,7 @@ class SMediaStreamMediaTrack : public SCompoundWidget
 		{}
 	SLATE_END_ARGS()
 
-	MEDIASTREAMEDITOR_API void Construct(const FArguments& InArgs, UMediaStream* InMediaStream);
+	MEDIASTREAMEDITOR_API void Construct(const FArguments& InArgs, const TArray<UMediaStream*>& InMediaStreams);
 
 	//~ Begin SWidget
 	MEDIASTREAMEDITOR_API virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -30,16 +30,16 @@ class SMediaStreamMediaTrack : public SCompoundWidget
 
 private:
 	/** The media stream for this track. */
-	TWeakObjectPtr<UMediaStream> MediaStreamWeak;
+	TArray<TWeakObjectPtr<UMediaStream>> MediaStreamsWeak;
 
 	/** The active media player. If this changes, recreate the track. */
-	TWeakObjectPtr<UMediaPlayer> MediaPlayerWeak;
+	TArray<TWeakObjectPtr<UMediaPlayer>> MediaPlayersWeak;
 
 	/** The container for the track. */
 	TSharedPtr<SBox> Content;
 
 	/** Returns the currently active media player. May different from @see MediaPlayerWeak. */
-	UMediaPlayer* GetMediaPlayer() const;
+	TArray<UMediaPlayer*> GetMediaPlayers() const;
 
 	/** Creates the track widget. */
 	TSharedRef<SWidget> CreateTrack();

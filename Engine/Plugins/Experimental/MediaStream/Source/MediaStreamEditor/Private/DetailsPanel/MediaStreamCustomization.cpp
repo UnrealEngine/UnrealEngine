@@ -93,13 +93,13 @@ void FMediaStreamCustomization::AddControlCategory(IDetailLayoutBuilder& InDetai
 				return false;
 			}))
 		[
-			FMediaStreamWidgets::CreateTrackWidget(MediaStream)
+			FMediaStreamWidgets::CreateTrackWidget({MediaStream})
 		];
 
 	// Add media control buttons.
 	ControlsCategory.AddCustomRow(LOCTEXT("Controls", "Controls"))
 	[
-		FMediaStreamWidgets::CreateControlsWidget(MediaStream)
+		FMediaStreamWidgets::CreateControlsWidget({MediaStream})
 	];
 
 	TSharedPtr<IPropertyHandle> PlayerHandle = InDetailBuilder.GetProperty(UMediaStream::GetPlayerPropertyName());

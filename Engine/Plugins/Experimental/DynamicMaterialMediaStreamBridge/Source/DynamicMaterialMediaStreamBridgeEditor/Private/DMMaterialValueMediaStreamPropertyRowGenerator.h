@@ -17,7 +17,7 @@ public:
 	virtual void AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams) override;
 	//~ End FDMComponentPropertyRowGenerator
 
-	void AddControlCategory(FDMComponentPropertyRowGeneratorParams& InParams, bool bInPreview);
+	void AddControlCategory(FDMComponentPropertyRowGeneratorParams& InParams);
 
 	void AddSourceCategory(FDMComponentPropertyRowGeneratorParams& InParams);
 

@@ -22,9 +22,14 @@
 namespace UE::MediaStreamEditor
 {
 
-void SMediaStreamPlaybackControls::Construct(const FArguments& InArgs, UMediaStream* InMediaStream)
+void SMediaStreamPlaybackControls::Construct(const FArguments& InArgs, const TArray<UMediaStream*>& InMediaStreams)
 {
-	MediaStreamWeak = InMediaStream;
+	MediaStreamsWeak.Reserve(InMediaStreams.Num());
+
+	for (UMediaStream* MediaStream : InMediaStreams)
+	{
+		MediaStreamsWeak.Add(MediaStream);
+	}
 
 	const ISlateStyle* MediaStreamStyle = &FMediaStreamEditorStyle::Get().Get();
 
@@ -173,39 +178,56 @@ void SMediaStreamPlaybackControls::Construct(const FArguments& InArgs, UMediaStr
 	];
 }
 
-UMediaStream* SMediaStreamPlaybackControls::GetMediaStream() const
+TArray<UMediaStream*> SMediaStreamPlaybackControls::GetMediaStreams() const
 {
-	return MediaStreamWeak.Get();
+	TArray<UMediaStream*> MediaStreams;
+	MediaStreams.Reserve(MediaStreamsWeak.Num());
+
+	for (const TWeakObjectPtr<UMediaStream>& MediaStreamWeak : MediaStreamsWeak)
+	{
+		if (UMediaStream* MediaStream = MediaStreamWeak.Get())
+		{
+			MediaStreams.Add(MediaStream);
+		}
+	}
+
+	return MediaStreams;
 }
 
-UMediaPlayer* SMediaStreamPlaybackControls::GetMediaPlayer() const
+TArray<UMediaPlayer*> SMediaStreamPlaybackControls::GetMediaPlayers() const
 {
-	UMediaStream* MediaStream = MediaStreamWeak.Get();
+	TArray<UMediaStream*> MediaStreams = GetMediaStreams();
+	TArray<UMediaPlayer*> MediaPlayers;
+	MediaPlayers.Reserve(MediaStreams.Num());
 
-	if (!MediaStream)
+	for (UMediaStream* MediaStream : MediaStreams)
 	{
-		return nullptr;
+		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
+		{
+			if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+			{
+				MediaPlayers.Add(MediaPlayer);
+			}
+		}
 	}
 
-	IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface();
-
-	if (!MediaStreamPlayer)
-	{
-		return nullptr;
-	}
-
-	return MediaStreamPlayer->GetPlayer();
+	return MediaPlayers;
 }
 
 void SMediaStreamPlaybackControls::OnChangePlaybackState(EMediaStreamPlaybackState InState)
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
+		if (FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
+		{
+			continue;
+		}
+		
 		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 		{
 			if (MediaStreamPlayer->IsReadOnly())
 			{
-				return;
+				continue;
 			}
 
 			switch (InState)
@@ -236,13 +258,18 @@ void SMediaStreamPlaybackControls::OnChangePlaybackState(EMediaStreamPlaybackSta
 
 void SMediaStreamPlaybackControls::OnChangePlaybackDirection(EMediaStreamPlaybackDirection InDirection)
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
+		if (FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
+		{
+			continue;
+		}
+
 		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 		{
 			if (MediaStreamPlayer->IsReadOnly())
 			{
-				return;
+				continue;
 			}
 
 			const float RequestedRate = FMath::Abs(MediaStreamPlayer->GetPlayerConfig().Rate)
@@ -261,13 +288,18 @@ void SMediaStreamPlaybackControls::OnChangePlaybackDirection(EMediaStreamPlaybac
 
 void SMediaStreamPlaybackControls::OnPlaybackSeek(EMediaStreamPlaybackSeek InPosition)
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
+		if (FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
+		{
+			continue;
+		}
+
 		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 		{
 			if (MediaStreamPlayer->IsReadOnly())
 			{
-				return;
+				continue;
 			}
 
 			switch (InPosition)
@@ -294,14 +326,20 @@ void SMediaStreamPlaybackControls::OnPlaybackSeek(EMediaStreamPlaybackSeek InPos
 
 bool SMediaStreamPlaybackControls::IsRateSupported(float InRate) const
 {
-	UMediaPlayer* MediaPlayer = GetMediaPlayer();
+	for (UMediaPlayer* MediaPlayer : GetMediaPlayers())
+	{
+		if (MediaPlayer->SupportsRate(InRate, /* Unthinned */ true))
+		{
+			return true;
+		}
+	}
 
-	return MediaPlayer && MediaPlayer->SupportsRate(InRate, /* Unthinned */ true);
+	return false;
 }
 
 EVisibility SMediaStreamPlaybackControls::Open_GetVisibility() const
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (MediaStream->HasValidSource())
 		{
@@ -309,16 +347,16 @@ EVisibility SMediaStreamPlaybackControls::Open_GetVisibility() const
 			{
 				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
 				{
-					if (MediaPlayer->IsClosed())
+					if (!MediaPlayer->IsReady())
 					{
 						return EVisibility::Visible;
 					}
-
-					return EVisibility::Collapsed;
+				}
+				else
+				{
+					return EVisibility::Visible;
 				}
 			}
-
-			return EVisibility::Visible;
 		}
 	}
 
@@ -327,7 +365,7 @@ EVisibility SMediaStreamPlaybackControls::Open_GetVisibility() const
 
 FReply SMediaStreamPlaybackControls::Open_OnClicked()
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 		{
@@ -340,7 +378,7 @@ FReply SMediaStreamPlaybackControls::Open_OnClicked()
 
 EVisibility SMediaStreamPlaybackControls::Close_GetVisibility() const
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (MediaStream->HasValidSource())
 		{
@@ -365,7 +403,7 @@ EVisibility SMediaStreamPlaybackControls::Close_GetVisibility() const
 
 FReply SMediaStreamPlaybackControls::Close_OnClicked()
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 		{
@@ -378,15 +416,21 @@ FReply SMediaStreamPlaybackControls::Close_OnClicked()
 
 bool SMediaStreamPlaybackControls::Rewind_IsEnabled() const
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
 		{
-			if (const UMediaPlayer* MediaPlayer = GetMediaPlayer())
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 			{
-				return MediaPlayer->IsReady() &&
-					MediaPlayer->SupportsSeeking() &&
-					MediaPlayer->GetTime() > FTimespan::Zero();
+				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+				{
+					if (MediaPlayer->IsReady() &&
+						MediaPlayer->SupportsSeeking() &&
+						MediaPlayer->GetTime() > FTimespan::Zero())
+					{
+						return true;
+					}
+				}
 			}
 		}
 	}
@@ -402,15 +446,21 @@ FReply SMediaStreamPlaybackControls::Rewind_OnClicked()
 
 bool SMediaStreamPlaybackControls::Reverse_IsEnabled() const
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
 		{
-			if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 			{
-				const float Rate = FMath::Abs(MediaPlayer->GetRate());
+				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+				{
+					const float Rate = FMath::Abs(MediaPlayer->GetRate());
 
-				return MediaPlayer->IsReady() && IsRateSupported(Rate > 0 ? -Rate : -1.f);
+					if (MediaPlayer->IsReady() && IsRateSupported(Rate > 0 ? -Rate : -1.f))
+					{
+						return true;
+					}
+				}
 			}
 		}
 	}
@@ -426,25 +476,42 @@ FReply SMediaStreamPlaybackControls::Reverse_OnClicked()
 
 EVisibility SMediaStreamPlaybackControls::Play_GetVisibility() const
 {
-	if (const UMediaPlayer* MediaPlayer = GetMediaPlayer())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
-		return MediaPlayer->IsPlaying() ? EVisibility::Collapsed : EVisibility::Visible;
+		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
+		{
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
+			{
+				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+				{
+					if (!MediaPlayer->IsPlaying())
+					{
+						return EVisibility::Visible;
+					}
+				}
+			}
+		}
 	}
 
-	return EVisibility::Visible;
+	return EVisibility::Collapsed;
 }
 
 bool SMediaStreamPlaybackControls::Play_IsEnabled() const
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
 		{
-			// Is the player paused or fast forwarding/rewinding?
-			if (const UMediaPlayer* MediaPlayer = GetMediaPlayer())
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 			{
-				return MediaPlayer->IsReady()
-					&& (!MediaPlayer->IsPlaying() || (MediaPlayer->GetRate() != 1.0f));
+				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+				{
+					if (MediaPlayer->IsReady()
+						&& (!MediaPlayer->IsPlaying() || (MediaPlayer->GetRate() != 1.0f)))
+					{
+						return true;
+					}
+				}
 			}
 		}
 	}
@@ -460,10 +527,21 @@ FReply SMediaStreamPlaybackControls::Play_OnClicked()
 
 EVisibility SMediaStreamPlaybackControls::Pause_GetVisibility() const
 {
-	if (const UMediaPlayer* MediaPlayer = GetMediaPlayer())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
-		const bool bIsVisible = MediaPlayer->CanPause() && !MediaPlayer->IsPaused();
-		return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
+		{
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
+			{
+				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+				{
+					if (MediaPlayer->CanPause() && !MediaPlayer->IsPaused())
+					{
+						return EVisibility::Visible;
+					}
+				}
+			}
+		}
 	}
 
 	return EVisibility::Collapsed;
@@ -471,13 +549,19 @@ EVisibility SMediaStreamPlaybackControls::Pause_GetVisibility() const
 
 bool SMediaStreamPlaybackControls::Pause_IsEnabled() const
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
 		{
-			if (const UMediaPlayer* MediaPlayer = GetMediaPlayer())
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 			{
-				return MediaPlayer->CanPause() && !MediaPlayer->IsPaused();
+				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+				{
+					if (MediaPlayer->CanPause() && !MediaPlayer->IsPaused())
+					{
+						return true;
+					}
+				}
 			}
 		}
 	}
@@ -493,13 +577,19 @@ FReply SMediaStreamPlaybackControls::Pause_OnClicked()
 
 bool SMediaStreamPlaybackControls::Forward_IsEnabled() const
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
 		if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
 		{
-			if (UMediaPlayer* MediaPlayer = GetMediaPlayer())
+			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
 			{
-				return MediaPlayer->IsReady();
+				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
+				{
+					if (MediaPlayer->IsReady())
+					{
+						return true;
+					}
+				}
 			}
 		}
 	}
@@ -515,9 +605,9 @@ FReply SMediaStreamPlaybackControls::Forward_OnClicked()
 
 EVisibility SMediaStreamPlaybackControls::AddTrack_GetVisibility() const
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
-		if (FMediaStreamEditorSequencerLibrary::CanAddTrack(MediaStream))
+		if (FMediaStreamEditorSequencerLibrary::CanAddTrack(MediaStream) && !FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
 		{
 			return EVisibility::Visible;
 		}
@@ -528,9 +618,12 @@ EVisibility SMediaStreamPlaybackControls::AddTrack_GetVisibility() const
 
 FReply SMediaStreamPlaybackControls::AddTrack_OnClicked()
 {
-	if (UMediaStream* MediaStream = GetMediaStream())
+	for (UMediaStream* MediaStream : GetMediaStreams())
 	{
-		FMediaStreamEditorSequencerLibrary::AddTrack(MediaStream);
+		if (FMediaStreamEditorSequencerLibrary::CanAddTrack(MediaStream))
+		{
+			FMediaStreamEditorSequencerLibrary::AddTrack(MediaStream);
+		}
 	}
 
 	return FReply::Unhandled();
