@@ -9,9 +9,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanRealtimeSmoothing, Log, All)
 
 
 
-UMetaHumanRealtimeSmoothingParams::UMetaHumanRealtimeSmoothingParams()
+void UMetaHumanRealtimeSmoothingParams::PostInitProperties()
 {
-	Parameters = FMetaHumanRealtimeSmoothing::GetDefaultSmoothingParams();
+	Super::PostInitProperties();
+
+#if 0 // To overwrite any content with the default values
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		Parameters = FMetaHumanRealtimeSmoothing::GetDefaultSmoothingParams();
+	}
+#endif
 }
 
 
@@ -147,11 +154,7 @@ TMap<FName, TPair<float, float>> FMetaHumanRealtimeSmoothing::DefaultOneEuro = {
 { "CTRL_expressions_jawFwd", { 5000, 5 } },
 { "CTRL_expressions_jawBack", { 5000, 5 } },
 { "CTRL_expressions_jawChinRaiseDL", { 1000, 10 } },
-{ "CTRL_expressions_jawChinRaiseDR", { 1000, 10 } },
-{ "HeadOrientation", { 5000, 5 } },
-{ "HeadTranslationX", { 5000, 5 } },
-{ "HeadTranslationY", { 5000, 5 } },
-{ "HeadTranslationZ", { 5000, 5 } }
+{ "CTRL_expressions_jawChinRaiseDR", { 1000, 10 } }
 };
 #else
 TMap<FName, uint8> FMetaHumanRealtimeSmoothing::DefaultRollingAverage = {
@@ -302,11 +305,7 @@ TMap<FName, TPair<float, float>> FMetaHumanRealtimeSmoothing::DefaultOneEuro = {
  { "CTRL_expressions_jawChinRaiseDL", { 5000, 5 } },
  { "CTRL_expressions_jawChinRaiseDR", { 5000, 5 } },
  { "CTRL_expressions_jawOpenExtreme", { 5000, 5 } },
- { "CTRL_expressions_neckStretchL", { 5000, 5 } },
- { "HeadOrientation", { 5000, 5 } },
- { "HeadTranslationX", { 5000, 5 } },
- { "HeadTranslationY", { 5000, 5 } },
- { "HeadTranslationZ", { 5000, 5 } }, 
+ { "CTRL_expressions_neckStretchL", { 5000, 5 } }
 };
 #endif
 

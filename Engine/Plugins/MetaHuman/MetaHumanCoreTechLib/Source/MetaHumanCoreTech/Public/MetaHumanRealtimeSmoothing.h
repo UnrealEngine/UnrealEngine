@@ -46,7 +46,7 @@ public:
 
 	GENERATED_BODY()
 
-	UMetaHumanRealtimeSmoothingParams();
+	virtual void PostInitProperties() override;
 
 	UPROPERTY(EditAnywhere, Category = "Smoothing")
 	TMap<FName, FMetaHumanRealtimeSmoothingParam> Parameters;
