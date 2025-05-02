@@ -109,6 +109,7 @@ public:
 		SLATE_ARGUMENT(bool, ForceGenericThumbnail)
 		SLATE_ARGUMENT(bool, AllowHintText)
 		SLATE_ATTRIBUTE(bool, AllowAssetSpecificThumbnailOverlay)
+		SLATE_ATTRIBUTE(bool, AllowAssetSpecificThumbnailOverlayIndicator)
 		SLATE_ARGUMENT(bool, AllowRealTimeOnHovered)
 		SLATE_ARGUMENT(EThumbnailLabel::Type, Label)
 		SLATE_ATTRIBUTE(FText, HighlightedText)
@@ -150,6 +151,7 @@ public:
 		ColorStripOrientation = InArgs._ColorStripOrientation;
 		AssetSystemInfoProvider = InArgs._AssetSystemInfoProvider;
 		AllowAssetSpecificThumbnailOverlay = InArgs._AllowAssetSpecificThumbnailOverlay;
+		AllowAssetSpecificThumbnailOverlayIndicator = InArgs._AllowAssetSpecificThumbnailOverlayIndicator;
 		AllowAssetStatusThumbnailOverlay = InArgs._AllowAssetStatusThumbnailOverlay;
 		AssetChipBorderImageOverride = InArgs._AssetChipBorderImageOverride;
 		ShowAssetChip = InArgs._ShowAssetChip;
@@ -461,6 +463,32 @@ public:
 				if (AssetDefinition && AssetDefinition->GetThumbnailActionOverlay(AssetData, OutThumbnailInfo))
 				{
 					constexpr int32 OverlayZOrder = 1;
+					if (OutThumbnailInfo.ActionImageWidget.IsValid())
+					{
+						constexpr float PaddingFromTopLeftBorder = 4.f;
+						constexpr float TopLeftImageSize = 20.f;
+						constexpr float BorderPaddingToActionImageWidget = 4.f;
+
+						OverlayWidget->AddSlot()
+						.ZOrder(OverlayZOrder)
+						.VAlign(VAlign_Top)
+						.HAlign(HAlign_Left)
+						.Padding(PaddingFromTopLeftBorder, PaddingFromTopLeftBorder, 0.f, 0.f)
+						[
+							SNew(SBox)
+							.WidthOverride(TopLeftImageSize)
+							.HeightOverride(TopLeftImageSize)
+							[
+								SNew(SBorder)
+								.BorderImage(FAppStyle::GetBrush(Style, ".AssetThumbnailBar"))
+								.Padding(BorderPaddingToActionImageWidget)
+								.Visibility(this, &SAssetThumbnail::GetActionIconOverlayVisibility)
+								[
+									OutThumbnailInfo.ActionImageWidget.ToSharedRef()
+								]
+							]
+						];
+					}
 
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					if (OutThumbnailInfo.ActionButtonWidget.IsValid())
@@ -532,7 +560,6 @@ public:
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (AssetSpecificThumbnailOverlay.IsValid())
 				{
-					AssetSpecificThumbnailOverlay->SetVisibility(AllowAssetSpecificThumbnailOverlay.Get() ? EVisibility::Visible : EVisibility::Collapsed);
 					OverlayWidget->AddSlot()
 					[
 						AssetSpecificThumbnailOverlay.ToSharedRef()
@@ -970,6 +997,12 @@ private:
 			}
 		}
 		return EVisibility::Collapsed;
+	}
+
+	EVisibility GetActionIconOverlayVisibility() const
+	{
+		const bool bIsEditModeVisible = EditModeVisibility.IsSet() && EditModeVisibility.Get().IsVisible();
+		return AllowAssetSpecificThumbnailOverlayIndicator.Get() && !IsHovered() && !bIsEditModeVisible ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	EVisibility GetActionButtonVisibility() const
@@ -1514,6 +1547,7 @@ private:
 	TAttribute<EVisibility> EditModeVisibility;
 	TAttribute<bool> AlwaysExpandTooltip;
 	TAttribute<bool> AllowAssetSpecificThumbnailOverlay;
+	TAttribute<bool> AllowAssetSpecificThumbnailOverlayIndicator;
 	TAttribute<bool> AllowAssetStatusThumbnailOverlay;
 	bool bAllowHintText;
 	bool bAllowRealTimeOnHovered;
@@ -1687,10 +1721,17 @@ void FAssetThumbnail::SetAsset( const FAssetData& InAssetData )
 TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailConfig& InConfig )
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const TAttribute<bool> AssetThumbnailOverlayAttribute = InConfig.AllowAssetSpecificThumbnailOverlay.IsSet() ?
-		                                                        InConfig.AllowAssetSpecificThumbnailOverlay :
-		                                                        InConfig.bAllowAssetSpecificThumbnailOverlay;
+	const TAttribute<bool> AssetThumbnailOverlayAttribute =
+		InConfig.AllowAssetSpecificThumbnailOverlay.IsSet()
+		? InConfig.AllowAssetSpecificThumbnailOverlay
+		: InConfig.bAllowAssetSpecificThumbnailOverlay;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// If not set use the PlayButton attribute instead
+	const TAttribute<bool> AssetThumbnailOverlayIndicatorAttribute =
+		InConfig.AllowAssetSpecificThumbnailOverlayIndicator.IsSet()
+		? InConfig.AllowAssetSpecificThumbnailOverlayIndicator
+		: AssetThumbnailOverlayAttribute;
 
 	TSharedPtr<SWidget> ThumbnailWidget = nullptr;
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
@@ -1708,6 +1749,7 @@ TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailC
 			.AllowRealTimeOnHovered(InConfig.bAllowRealTimeOnHovered)
 			.ClassThumbnailBrushOverride(InConfig.ClassThumbnailBrushOverride)
 			.AllowAssetSpecificThumbnailOverlay(AssetThumbnailOverlayAttribute)
+			.AllowAssetSpecificThumbnailOverlayIndicator(AssetThumbnailOverlayIndicatorAttribute)
 			.AssetTypeColorOverride(InConfig.AssetTypeColorOverride)
 			.Padding(InConfig.Padding)
 			.GenericThumbnailSize(InConfig.GenericThumbnailSize)

@@ -476,6 +476,9 @@ protected:
 	/** Get if AssetAction should be visible */
 	bool ShouldAllowAssetActionOverlay(bool bForceGenericThumbnail) const;
 
+	/** Get if the AssetAction indicator should be visible */
+	bool ShouldAllowAssetActionOverlayIndicator(bool bForceGenericThumbnail) const;
+
 	/** Get if the AssetChip should be visible */
 	bool ShouldUseAssetChip() const;
 
@@ -769,6 +772,9 @@ protected:
 
 	/** Returns the size of the thumbnail widget */
 	FOptionalSize GetThumbnailBoxSize() const;
+
+	/** Returns the width of the tiny folder name overlay widget */
+	FOptionalSize GetTinyFolderNameWidth() const;
 
 	/** Gets the visibility of the folder name overlay on the folder icon */
 	EVisibility GetTinyFolderNameOverlayVisibility() const;

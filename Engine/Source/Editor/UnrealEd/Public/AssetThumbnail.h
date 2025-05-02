@@ -63,6 +63,7 @@ struct FAssetThumbnailConfig
 		, bAllowAssetSpecificThumbnailOverlay( false )
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, AllowAssetSpecificThumbnailOverlay( false )
+		, AllowAssetSpecificThumbnailOverlayIndicator()
 		, ClassThumbnailBrushOverride( NAME_None )
 		, ThumbnailLabel( EThumbnailLabel::ClassName )
 		, HighlightedText( FText::GetEmpty() )
@@ -96,6 +97,8 @@ struct FAssetThumbnailConfig
 	bool bAllowAssetSpecificThumbnailOverlay;
 	/** Whether to show the asset play button or not */
 	TAttribute< bool > AllowAssetSpecificThumbnailOverlay;
+	/** Whether to show the play indicator or not, by default it will match the AllowAssetSpecificThumbnailOverlay one */
+	TAttribute< bool > AllowAssetSpecificThumbnailOverlayIndicator;
 	FName ClassThumbnailBrushOverride;
 	EThumbnailLabel::Type ThumbnailLabel;
 	TAttribute< FText > HighlightedText;

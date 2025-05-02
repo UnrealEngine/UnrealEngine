@@ -69,6 +69,7 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
 #include "Styling/StyleDefaults.h"
 #include "Styling/WidgetStyle.h"
@@ -1875,7 +1876,9 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
+			ThumbnailConfig.IsEditModeVisible = MakeAttributeSP(this, &SAssetListItem::GetThumbnailEditModeUIVisibility);
 			ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetActionOverlay, ThumbnailConfig.bForceGenericThumbnail);
+			ThumbnailConfig.AllowAssetSpecificThumbnailOverlayIndicator = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetActionOverlayIndicator, ThumbnailConfig.bForceGenericThumbnail);
 			ThumbnailConfig.GenericThumbnailSize = MakeAttributeSP(this, &SAssetListItem::GetGenericThumbnailSize);
 			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
 			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetStatusOverlay, ThumbnailConfig.bForceGenericThumbnail);
@@ -2147,6 +2150,11 @@ bool SAssetListItem::ShouldAllowAssetStatusOverlay(bool bForceGenericThumbnail) 
 }
 
 bool SAssetListItem::ShouldAllowAssetActionOverlay(bool bForceGenericThumbnail) const
+{
+	return !bForceGenericThumbnail;
+}
+
+bool SAssetListItem::ShouldAllowAssetActionOverlayIndicator(bool bForceGenericThumbnail) const
 {
 	return !bForceGenericThumbnail && CurrentThumbnailSize.Get() >= EThumbnailSize::Large;
 }
@@ -2472,6 +2480,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		constexpr float NameAreaBoxTopPadding = 6.f;
 		constexpr float ClassNameMaxHeight = 14.f;
 		const FMargin FolderImagePadding = FMargin(2.f, 2.f, 2.f, 2.f);
+		const FMargin FolderOverlayNamePaddingFromLeft = FMargin(9.f, 0.f, 0.f, 0.f);
 
 		ChildSlot
 		.Padding(FMargin(BorderPadding, BorderPadding, 0.f, 1.f))
@@ -2515,19 +2524,26 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 
 							// Overlay name for tiny folders
 							+ SOverlay::Slot()
-							.HAlign(HAlign_Center)
+							.Padding(FolderOverlayNamePaddingFromLeft)
+							.HAlign(HAlign_Left)
 							.VAlign(VAlign_Center)
-							.Padding(10.f, 0.f)
 							[
-								SNew(SBorder)
-								.Padding(4.f, 2.f)
-								.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.TinyFolderTextBorder"))
-								.Visibility(this, &SAssetTileItem::GetTinyFolderNameOverlayVisibility)
+								SNew(SBox)
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Center)
+								.WidthOverride(this, &SAssetTileItem::GetTinyFolderNameWidth)
 								[
-									SNew(STextBlock)
-									.ColorAndOpacity(FStyleColors::White)
-									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-									.Text(GetNameText())
+									SNew(SBorder)
+									.Padding(4.f, 2.f)
+									.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.TinyFolderTextBorder"))
+									.Visibility(this, &SAssetTileItem::GetTinyFolderNameOverlayVisibility)
+									[
+										SNew(STextBlock)
+										.Font(FStyleFonts::Get().Small)
+										.ColorAndOpacity(FStyleColors::White)
+										.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+										.Text(GetNameText())
+									]
 								]
 							]
 						]
@@ -2805,6 +2821,21 @@ FOptionalSize SAssetTileItem::GetThumbnailBoxSize() const
 {
 	const float ThumbnailSizeOffset = IsFolder() ? -4.f : 0.f;
 	return UE::Editor::ContentBrowser::IsNewStyleEnabled() ? FOptionalSize(ThumbnailDimension.Get() + ThumbnailSizeOffset) : FOptionalSize(ItemWidth.Get()- ThumbnailPadding);
+}
+
+FOptionalSize SAssetTileItem::GetTinyFolderNameWidth() const
+{
+	// Folder offset on each side
+	constexpr float FolderOffset = 5.f;
+	// Folder slot padding on each side
+	constexpr float FolderSlotPadding = 2.f;
+	// Folder shadow offset on the right and bottom side
+	constexpr float FolderShadowOffset = 2.f;
+	// Folder padding between image and actual tiny overlay folder name overlay
+	constexpr float FolderTinyNameOverlayPadding = 4.f;
+
+	const float FolderFullOffset = (FolderOffset * 2.f) + (FolderSlotPadding * 2.f) + FolderShadowOffset + FolderTinyNameOverlayPadding;
+	return FOptionalSize(ThumbnailDimension.Get() - FolderFullOffset);
 }
 
 EVisibility SAssetTileItem::GetTinyFolderNameOverlayVisibility() const
