@@ -16,6 +16,8 @@ class UPCGVolumeData : public UPCGSpatialDataWithPointCache
 {
 	GENERATED_BODY()
 
+	friend class FPCGVolumeDataVisualization;
+
 public:
 	UE_API ~UPCGVolumeData();
 	UE_API void Initialize(AVolume* InVolume);

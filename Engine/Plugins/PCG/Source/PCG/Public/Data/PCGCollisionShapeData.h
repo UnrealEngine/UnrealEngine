@@ -17,6 +17,8 @@ class UPCGCollisionShapeData : public UPCGSpatialDataWithPointCache
 {
 	GENERATED_BODY()
 
+	friend class FPCGCollisionShapeDataVisualization;
+
 public:
 	PCG_API void Initialize(UShapeComponent* InShape);
 	PCG_API static bool IsSupported(UShapeComponent* InShape);

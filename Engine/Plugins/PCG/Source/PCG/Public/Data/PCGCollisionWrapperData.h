@@ -60,6 +60,8 @@ class UPCGCollisionWrapperData : public UPCGSpatialData
 {
 	GENERATED_BODY()
 
+	friend class FPCGCollisionWrapperDataVisualization;
+
 public:
 	/** Inititializes the collision wrapper on a point data based on the provided attribute selector */
 	PCG_API bool Initialize(const UPCGBasePointData* InPointData, const FPCGAttributePropertyInputSelector& InCollisionSelector, EPCGCollisionQueryFlag InCollisionQueryFlag);

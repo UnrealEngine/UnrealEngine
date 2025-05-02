@@ -8,6 +8,9 @@
 #include "Data/PCGSplineStruct.h"
 #include "DataVisualizations/PCGDataVisualizationHelpers.h"
 
+#include "AdvancedPreviewScene.h"
+#include "Components/SplineComponent.h"
+
 #define LOCTEXT_NAMESPACE "PCGSplineDataVisualization"
 
 namespace PCGSplineDataVisualizationConstants
@@ -135,6 +138,42 @@ const UPCGBasePointData* IPCGSplineDataVisualization::CollapseToDebugBasePointDa
 	}
 
 	return nullptr;
+}
+
+FPCGSetupSceneFunc IPCGSplineDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
+{
+	return[this, Data](FAdvancedPreviewScene* InScene, const TArray<UObject*>& InResources, FVector& OutViewLocation, float& OutOrbitDistance, TArray<TObjectPtr<UObject>>& OutManagedResources)
+	{
+		check(InScene);
+
+		const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Data);
+
+		if (!SplineData)
+		{
+			return;
+		}
+
+		TObjectPtr<USplineComponent> SplineComponent = NewObject<USplineComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		SplineData->ApplyTo(SplineComponent);
+
+		if (GEditor->PreviewPlatform.GetEffectivePreviewFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+		{
+			SplineComponent->SetMobility(EComponentMobility::Static);
+		}
+
+		OutManagedResources.Add(SplineComponent);
+		InScene->AddComponent(SplineComponent, SplineComponent->GetComponentToWorld());
+
+		FBoxSphereBounds Bounds = SplineComponent->CalcBounds(SplineComponent->GetComponentToWorld());
+
+		InScene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
+		OutViewLocation = Bounds.Origin;
+
+		if (Bounds.SphereRadius > 0.0f)
+		{
+			OutOrbitDistance = Bounds.SphereRadius * 2.0f;
+		}
+	};
 }
 
 #undef LOCTEXT_NAMESPACE
