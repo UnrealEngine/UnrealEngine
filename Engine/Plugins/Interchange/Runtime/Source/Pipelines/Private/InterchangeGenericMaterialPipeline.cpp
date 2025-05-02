@@ -1918,7 +1918,7 @@ void UInterchangeGenericMaterialPipeline::HandleCommonParameters(const UIntercha
 				MaterialFactoryNode->ConnectOutputToDisplacement(DisplacementExpressionFactoryNode.Get<0>()->GetUniqueID(), DisplacementExpressionFactoryNode.Get<1>());
 			}
 
-			if (float DisplacementCenter; ShaderGraphNode->GetCustomDisplacementCenterMode(DisplacementCenter))
+			if (float DisplacementCenter; !bOverrideDisplacement && ShaderGraphNode->GetCustomDisplacementCenterMode(DisplacementCenter))
 			{
 				MaterialFactoryNode->SetCustomDisplacementCenter(DisplacementCenter);
 			}
@@ -3476,6 +3476,11 @@ UInterchangeMaterialFactoryNode* UInterchangeGenericMaterialPipeline::CreateMate
 	UInterchangeMaterialFactoryNode* MaterialFactoryNode = Cast<UInterchangeMaterialFactoryNode>( CreateBaseMaterialFactoryNode(ShaderGraphNode, UInterchangeMaterialFactoryNode::StaticClass()) );
 
 	UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(ShaderGraphNode, MaterialFactoryNode, false);
+	
+	if (bOverrideDisplacement)
+	{
+		MaterialFactoryNode->SetCustomDisplacementCenter(OverrideDisplacementCenter);
+	}
 
 	if(HandleSubstrate(ShaderGraphNode, MaterialFactoryNode))
 	{
@@ -3942,7 +3947,7 @@ bool UInterchangeGenericMaterialPipeline::HandleSubstrate(const UInterchangeShad
 				UInterchangeShaderPortsAPI::ConnectOuputToInputByName(MaterialFactoryNode, SubstrateMaterial::Parameters::Displacement.ToString(), DisplacementFactoryNode.Get<0>()->GetUniqueID(), DisplacementFactoryNode.Get<1>());
 			}
 
-			if (float DisplacementCenter; ShaderGraphNode->GetCustomDisplacementCenterMode(DisplacementCenter))
+			if (float DisplacementCenter; !bOverrideDisplacement && ShaderGraphNode->GetCustomDisplacementCenterMode(DisplacementCenter))
 			{
 				MaterialFactoryNode->SetCustomDisplacementCenter(DisplacementCenter);
 			}

@@ -105,6 +105,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Textures")
 	TObjectPtr<UInterchangeSparseVolumeTexturePipeline> SparseVolumeTexturePipeline;
 
+	/** If enabled, it will override the displacement center set by shader graph nodes, if any*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (InlineEditConditionToggle))
+	bool bOverrideDisplacement = false;
+
+	/** Set the value of the displacement center. If enabled it will also override any displacement center value set by shader graph nodes*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", Meta = (EditCondition = "bOverrideDisplacement", ClampMin = "0", DisplayName = "Displacement Center"))
+	float OverrideDisplacementCenter = 0.5f;
+
 	/** BEGIN UInterchangePipelineBase overrides */
 	UE_API virtual void PreDialogCleanup(const FName PipelineStackName) override;
 	UE_API virtual bool IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const override;
