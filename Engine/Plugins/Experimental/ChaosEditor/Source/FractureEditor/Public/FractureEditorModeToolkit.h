@@ -275,6 +275,5 @@ private:
 	TSharedPtr<STextComboBox> AssetLocationMode;
 
 	// Simple cached statistics to allow use to quickly/heuristically check for stale geometry collection data
-	int64 OutlinerCachedBoneCount = 0, OutlinerCachedVertexCount = 0;
-
+	int64 OutlinerCachedBoneCount = 0, OutlinerCachedVertexCount = 0, OutlinerCachedHullCount = 0;
 };
