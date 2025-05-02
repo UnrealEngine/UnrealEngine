@@ -142,8 +142,10 @@ public class AclPolicy
 	/// </summary>
 	public AclScope? Scope { get; set; }
 
-	public IEnumerable<JupiterAclAction> Resolve(ClaimsPrincipal user, AccessScope scope, ILogger logger)
+	public IEnumerable<JupiterAclAction> Resolve(ClaimsPrincipal user, AccessScope scope, ILogger logger, out List<string> matchedClaims)
 	{
+		matchedClaims = new List<string>();
+
 		if (Scope == null)
 		{
 			// if no scope is set this policy is not valid so it does nothing
@@ -160,6 +162,7 @@ public class AclPolicy
 			{
 				claimFound = true;
 				logger.LogDebug("Found wildcard claim in policy \'{Name}\'.", Name);
+				matchedClaims.Add("*");
 			}
 			else if (expectedClaim.Contains('=', StringComparison.InvariantCultureIgnoreCase))
 			{
@@ -170,12 +173,14 @@ public class AclPolicy
 				{
 					claimFound = true;
 					logger.LogDebug("Found subset value claim {ClaimName} {ClaimValue} in policy \'{Name}\'.", claimName, claimValue, Name);
+					matchedClaims.Add($"{claimName}={claimValue}");
 				}
 			}
 			else if (user.HasClaim(claim => string.Equals(claim.Type.Trim(), expectedClaim.Trim(), StringComparison.OrdinalIgnoreCase)))
 			{
 				claimFound = true;
 				logger.LogDebug("Found exact claim match {ExpectedClaim} in policy \'{Name}\'.", expectedClaim, Name);
+				matchedClaims.Add(expectedClaim);
 			}
 
 			if (!claimFound)

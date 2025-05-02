@@ -59,7 +59,7 @@ namespace Jupiter
 			List<JupiterAclAction> allowedActions = new List<JupiterAclAction>();
 			foreach (AclPolicy acl in _authSettings.CurrentValue.Policies)
 			{
-				allowedActions.AddRange(acl.Resolve(context.User, accessRequest.AccessScope, _logger));
+				allowedActions.AddRange(acl.Resolve(context.User, accessRequest.AccessScope, _logger, out _));
 			}
 
 			if (_authSettings.CurrentValue.UseLegacyConfiguration)
