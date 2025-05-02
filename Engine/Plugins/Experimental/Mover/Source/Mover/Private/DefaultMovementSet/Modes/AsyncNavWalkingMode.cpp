@@ -308,7 +308,8 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 		{
 			if (UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable())
 			{
-				SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+				const FFloorCheckResult EmptyFloorCheckResult;
+				SimBlackboard->Set(CommonBlackboard::LastFloorResult, EmptyFloorCheckResult);
 			}
 		}
 
@@ -500,7 +501,7 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 
 	FFloorCheckResult CachedFloorCheckResult;
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
-	SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, CachedFloorCheckResult);
+	bool bHasValidFloorResult = SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, CachedFloorCheckResult);
 	FHitResult CachedProjectedNavMeshHitResult = CachedFloorCheckResult.HitResult;
 
 	// We can skip this trace if we are checking at the same location as the last trace (ie, we haven't moved).
@@ -508,8 +509,9 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 		CachedProjectedNavMeshHitResult.TraceStart == TraceStart &&
 		CachedProjectedNavMeshHitResult.TraceEnd == TraceEnd);
 
+	// Check periodically or if we have no information about our last floor result
 	NavMeshProjectionTimer -= DeltaSeconds;
-	if (NavMeshProjectionTimer <= 0.0f)
+	if (NavMeshProjectionTimer <= 0.0f || !bHasValidFloorResult)
 	{
 		if (!bCachedLocationStillValid)
 		{
@@ -522,7 +524,8 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 			if (HitResult.bStartPenetrating || !HitResult.bBlockingHit)
 			{
 				CachedProjectedNavMeshHitResult.Reset();
-				SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+				const FFloorCheckResult EmptyFloorCheckResult;
+				SimBlackboard->Set(CommonBlackboard::LastFloorResult, EmptyFloorCheckResult);
 			}
 			else
 			{
