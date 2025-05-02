@@ -53,15 +53,19 @@ UENUM(BlueprintType)
 enum class EMoviePipelineMP4EncodeRateControlMode : uint8
 {
 	/** Automatically chooses a bit rate to target the given quality. Valid ranges are 16-51. */
-	ConstantQP,
-	/** Automatically chooses a bit rate to target the given quality. Valid ranges are 16-51. */
+	ConstantQP UMETA(Hidden),
+
+	/** Automatically chooses a bit rate to target the given quality. */
 	Quality,
+
+	/** Attempts to achieve a given mean bitrate for every frame. Can result in higher bitrates than necessary on simple frames, and lower bitrates than required on complex frames. Unconstrained and single-pass. */
+	VariableBitRate,
+
 	/** Uses a variable bitrate that attempts to achieve a given mean bitrate, but can use a higher bitrate (with no max) on a given frame if needed. Value is in bytes per second.*/
-	VariableBitRate_Constrained,
-	/** Attempts to achieve a given mean bitrate for every frame. Can result in higher bitrates than necessary on simple frames, and lower bitrates than required on complex frames. Value is in bytes per second.*/
-	VariableBitRate_Unconstrained,
+	VariableBitRate_Constrained UMETA(Hidden),
+
 	/** Uses a variable bitrate that attempts to achieve a given mean bitrate, but can specify a maximum bitrate at which point quality will drop if needed. Value is in bytes per second.*/
-	ConstantBitRate,
+	ConstantBitRate UMETA(Hidden),
 }; 
 
 struct FMoviePipelineMP4EncoderOptions
@@ -76,12 +80,12 @@ struct FMoviePipelineMP4EncoderOptions
 		, AudioSampleRate(48000)
 		, AudioAverageBitRate(24000) // 192 kbps (bits)
 		, CommonMeanBitRate(12 * 1024 * 1024) // 12 mbps (bits)
-		, CommonMaxBitRate(12 * 1024 * 1024) // 12 mbps (bits)
+		, CommonMaxBitRate(16 * 1024 * 1024) // 16 mbps (bits)
 		, CommonQualityVsSpeed(100) // 0-33 Low Complexity, 34-66 Medium, 67-100 High (Higher = Slower but Better Quality)
 		, CommonConstantRateFactor(18) // 16-51, Higher is Worse
 		, EncodingProfile(EMoviePipelineMP4EncodeProfile::High)
 		, EncodingLevel(EMoviePipelineMP4EncodeLevel::Auto)
-		, EncodingRateControl(EMoviePipelineMP4EncodeRateControlMode::Quality)
+		, EncodingRateControl(EMoviePipelineMP4EncodeRateControlMode::VariableBitRate)
 	{}
 
 	/** The absolute path on disk to try and save the video file to. */

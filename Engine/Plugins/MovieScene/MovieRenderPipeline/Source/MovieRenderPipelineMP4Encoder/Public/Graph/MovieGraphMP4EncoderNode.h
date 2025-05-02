@@ -57,20 +57,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_AverageBitrateInMbps : 1;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_bIncludeAudio : 1;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_MaxBitrateInMbps : 1;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_ConstantRateFactor : 1;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+
+	UPROPERTY(BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_EncodingProfile : 1;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	UPROPERTY(BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_EncodingLevel : 1;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bIncludeAudio : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_OCIOConfiguration : 1;
@@ -80,15 +80,10 @@ public:
 		
 	/**
 	* Specifies the bitrate control method used by the encoder. Quality lets the user target a given quality without concern
-	* to the filesize, while Average/Constant modes allow you to suggest desired sizes, though the resulting file may still
-	* end up larger or smaller than specified.
+	* to the filesize, while Variable targets an average bit rate per frame.
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(EditCondition="bOverride_EncodingRateControl"))
-	EMoviePipelineMP4EncodeRateControlMode EncodingRateControl = EMoviePipelineMP4EncodeRateControlMode::Quality;
-
-	/** If true, audio will be included in the video file. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "H.264", meta = (EditCondition = "bOverride_bIncludeAudio"))
-	bool bIncludeAudio = true;
+	EMoviePipelineMP4EncodeRateControlMode EncodingRateControl = EMoviePipelineMP4EncodeRateControlMode::VariableBitRate;
 	
 	/**
 	* What is the average bitrate the encoder should target per second? Value is in Megabits per Second,
@@ -106,8 +101,10 @@ public:
 	* maximum should be twice the average, but often in practice a smaller difference of 3-6Mbps is sufficient.
 	*
 	* Only applies to constrained max bit rate.
+	*
+	* Not exposed to the UI because it is expected most users do not need to change this, but is still available to be scripted.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta = (ClampMin = 0.1, UIMin = 0.1, UIMax = 50, EditCondition = "bOverride_MaxBitrateInMbps"))
+	UPROPERTY(BlueprintReadWrite, Category = "H.264", meta = (ClampMin = 0.1, UIMin = 0.1, UIMax = 50, EditCondition = "bOverride_MaxBitrateInMbps"))
 	float MaxBitrateInMbps = 16.f;
 
 	/**
@@ -121,16 +118,26 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(ClampMin=16, UIMin=16, ClampMax=51, UIMax=51, EditCondition="bOverride_ConstantRateFactor"))
 	int32 ConstantRateFactor = 20;
 
-	/** A higher profile generally results in a better quality video for the same bitrate, but may not be supported for playback on old devices. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(AdvancedDisplay, EditCondition="bOverride_EncodingProfile"))
+	/**
+	 * A higher profile generally results in a better quality video for the same bitrate, but may not be supported for playback on old devices.
+	 *
+	 * Not exposed to the UI because it is expected most users do not need to change this, but is still available to be scripted.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "H.264", meta=(AdvancedDisplay, EditCondition="bOverride_EncodingProfile"))
 	EMoviePipelineMP4EncodeProfile EncodingProfile = EMoviePipelineMP4EncodeProfile::High;
 
 	/** 
 	* A higher encode level generally results in a better quality video for the same bitrate, but may not be supported for playback on old devices.
 	* Auto will let the encoder automatically select the best level given the resolution, profile, and bitrate.
+	*
+	* Not exposed to the UI because it is expected most users do not need to change this, but is still available to be scripted.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(AdvancedDisplay, EditCondition="bOverride_EncodingLevel"))
+	UPROPERTY(BlueprintReadWrite, Category = "H.264", meta=(AdvancedDisplay, EditCondition="bOverride_EncodingLevel"))
 	EMoviePipelineMP4EncodeLevel EncodingLevel = EMoviePipelineMP4EncodeLevel::Auto;
+
+	/** If true, audio will be included in the video file. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "H.264", meta = (EditCondition = "bOverride_bIncludeAudio"))
+	bool bIncludeAudio = true;
 	
 	/**
 	* OCIO configuration/transform settings.

@@ -72,14 +72,25 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphMP4EncoderNode::Initi
 	Options.Width = InInitializationContext.Resolution.X;
 	Options.Height = InInitializationContext.Resolution.Y;
 	Options.FrameRate = EffectiveFrameRate;
-	Options.CommonMaxBitRate = FMath::RoundToInt(EvaluatedNode->MaxBitrateInMbps*1024*1024);
 	Options.CommonMeanBitRate = FMath::RoundToInt(EvaluatedNode->AverageBitrateInMbps*1024*1024);
 	Options.CommonQualityVsSpeed = 100;
 	Options.CommonConstantRateFactor = EvaluatedNode->ConstantRateFactor;
-	Options.EncodingProfile = EvaluatedNode->EncodingProfile;
-	Options.EncodingLevel = EvaluatedNode->EncodingLevel;
 	Options.EncodingRateControl = EvaluatedNode->EncodingRateControl;
 	Options.bIncludeAudio = EvaluatedNode->bIncludeAudio;
+	
+	// Optional properties that can be overridden by scripting if needed; not exposed to the UI currently
+	if (EvaluatedNode->bOverride_MaxBitrateInMbps)
+	{
+		Options.CommonMaxBitRate = FMath::RoundToInt(EvaluatedNode->MaxBitrateInMbps*1024*1024);
+	}
+	if (EvaluatedNode->bOverride_EncodingProfile)
+	{
+		Options.EncodingProfile = EvaluatedNode->EncodingProfile;
+	}
+	if (EvaluatedNode->bOverride_EncodingLevel)
+	{
+		Options.EncodingLevel = EvaluatedNode->EncodingLevel;
+	}
 	
 	TUniquePtr<FMP4CodecWriter> NewWriter = MakeUnique<FMP4CodecWriter>();
 	NewWriter->Writer = MakeUnique<FMoviePipelineMP4Encoder>(Options);
