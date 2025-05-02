@@ -49,9 +49,25 @@ public:
 	virtual void UpdateBodyComponentMesh(USkeletalMesh* InBodyMesh) override;
 	virtual void ReinitAnimation() override;
 	virtual void ResetAnimation() override;
+	virtual void SetHairVisibilityState(EMetaHumanHairVisibilityState State) override;
+	virtual void SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial = nullptr) override;
 	// End IMetaHumanCharacterEditorActorInterface
 
 protected:
+	/** Any hair components should be set to the given visibility state */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "SetHairVisibilityState"))
+	void Blueprint_SetHairVisibilityState(EMetaHumanHairVisibilityState State);
+
+	/** 
+	 * Any clothing components should be set to the given visibility state.
+	 * 
+	 * If the state is UseOverrideMaterial, the provided material should be applied. 
+	 * 
+	 * The original materials should be restored on the next time the state is changed.
+	 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "SetClothingVisibilityState"))
+	void Blueprint_SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial);
+
 	UPROPERTY(BlueprintReadOnly, Category = "Character")
 	TObjectPtr<const class UMetaHumanCharacterInstance> CharacterInstance;
 

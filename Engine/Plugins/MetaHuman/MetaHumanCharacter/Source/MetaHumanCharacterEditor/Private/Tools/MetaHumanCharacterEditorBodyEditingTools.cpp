@@ -140,6 +140,23 @@ static TArray<FMetaHumanCharacterBodyConstraint> BodyConstraintItemsToConstraint
 	return BodyConstraints;
 }
 
+void UMetaHumanCharacterParametricBodyProperties::OnBeginConstraintEditing()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	UMaterialInterface* TranslucentMaterial = MetaHumanCharacterSubsystem->GetTranslucentClothingMaterial();
+
+	SavedPreviewMaterial = MetaHumanCharacter->PreviewMaterialType;
+	MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Default);
+
+	MetaHumanCharacterSubsystem->ForEachCharacterActor(MetaHumanCharacter, 
+		[TranslucentMaterial](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+		{
+			Actor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::UseOverrideMaterial, TranslucentMaterial);
+		});
+}
+
 void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool bInCommitChange)
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -154,6 +171,18 @@ void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool 
 		TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
 
 		MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+
+		if (SavedPreviewMaterial.IsSet())
+		{
+			MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, SavedPreviewMaterial.GetValue());
+			SavedPreviewMaterial.Reset();
+		}
+
+		MetaHumanCharacterSubsystem->ForEachCharacterActor(MetaHumanCharacter, 
+			[](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+			{
+				Actor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);
+			});
 
 		const FText CommandChangeDescription = LOCTEXT("BodyParametricCommandChange", "Adjust Parametric Body");
 	

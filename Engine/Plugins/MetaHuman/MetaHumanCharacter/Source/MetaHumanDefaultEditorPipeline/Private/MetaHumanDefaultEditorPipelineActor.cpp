@@ -4,9 +4,11 @@
 
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanDefaultPipeline.h"
+#include "MetaHumanDefaultEditorPipelineLog.h"
 #include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
 
+#include "Algo/Find.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "GroomComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -80,6 +82,150 @@ void AMetaHumanDefaultEditorPipelineActor::InitializeMetaHumanCharacterEditorAct
 	CharacterInstance->OnInstanceUpdatedNative.AddUObject(this, &AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated);
 }
 
+void AMetaHumanDefaultEditorPipelineActor::SetHairVisibilityState(EMetaHumanHairVisibilityState State)
+{
+	Super::SetHairVisibilityState(State);
+
+	if (CurrentHairState == State)
+	{
+		return;
+	}
+
+	const bool bVisible = State == EMetaHumanHairVisibilityState::Shown;
+
+	HairComponent->SetVisibility(bVisible);
+	EyebrowsComponent->SetVisibility(bVisible);
+	BeardComponent->SetVisibility(bVisible);
+	MustacheComponent->SetVisibility(bVisible);
+	EyelashesComponent->SetVisibility(bVisible);
+	PeachfuzzComponent->SetVisibility(bVisible);
+
+	CurrentHairState = State;
+}
+
+void AMetaHumanDefaultEditorPipelineActor::SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial)
+{
+	if (State == EMetaHumanClothingVisibilityState::UseOverrideMaterial
+		&& OverrideMaterial == nullptr)
+	{
+		// No override material provided, so just ignore this call
+		return;
+	}
+
+	Super::SetClothingVisibilityState(State, OverrideMaterial);
+
+	if (CurrentClothingState == State
+		&& CurrentOverrideMaterial == OverrideMaterial)
+	{
+		// Already in the requested state
+		return;
+	}
+
+	bool bShouldSaveOriginalMaterials = false;
+	if (State == EMetaHumanClothingVisibilityState::UseOverrideMaterial)
+	{
+		if (CurrentOverrideMaterial == nullptr)
+		{
+			// The components are currently set to their original materials
+			
+			// SavedMaterials should already be empty, but empty it if not
+			if (!ensure(SavedMaterials.Num() == 0))
+			{
+				SavedMaterials.Reset();
+			}
+
+			bShouldSaveOriginalMaterials = true;
+		}
+		else
+		{
+			// The components are set to a different override material, so we need to preserve the
+			// saved materials as they are now.
+			bShouldSaveOriginalMaterials = false;
+		}
+
+		CurrentOverrideMaterial = OverrideMaterial;
+	}
+	else
+	{
+		CurrentOverrideMaterial = nullptr;
+	}
+
+	auto ApplyStateToMeshComponent = 
+		[State, OverrideMaterial, bShouldSaveOriginalMaterials, &SavedMaterials = SavedMaterials, CurrentClothingState = CurrentClothingState](UMeshComponent* Component)
+		{
+			if (!Component)
+			{
+				return;
+			}
+
+			const bool bVisible = 
+				State == EMetaHumanClothingVisibilityState::Shown
+				|| State == EMetaHumanClothingVisibilityState::UseOverrideMaterial;
+
+			Component->SetVisibility(bVisible);
+
+			if (State == EMetaHumanClothingVisibilityState::UseOverrideMaterial)
+			{
+				if (bShouldSaveOriginalMaterials)
+				{
+					FMetaHumanComponentMaterials& Materials = SavedMaterials.AddDefaulted_GetRef();
+					Materials.MeshComponent = Component;
+					Materials.Materials = Component->GetMaterials();
+				}
+
+				const int32 NumMaterials = Component->GetNumMaterials();
+				for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; MaterialIndex++)
+				{
+					Component->SetMaterial(MaterialIndex, OverrideMaterial);
+				}
+			}
+			else if (CurrentClothingState == EMetaHumanClothingVisibilityState::UseOverrideMaterial)
+			{
+				// State is no longer UseOverrideMaterial, so restore original materials
+
+				const TWeakObjectPtr<UMeshComponent> WeakComponent(Component);
+				const FMetaHumanComponentMaterials* Materials = Algo::FindBy(SavedMaterials, WeakComponent, &FMetaHumanComponentMaterials::MeshComponent);
+				if (Materials)
+				{
+					if (ensure(Materials->Materials.Num() == Component->GetNumMaterials()))
+					{
+						for (int32 MaterialIndex = 0; MaterialIndex < Materials->Materials.Num(); MaterialIndex++)
+						{
+							Component->SetMaterial(MaterialIndex, Materials->Materials[MaterialIndex]);
+						}
+					}
+				}
+				else
+				{
+					UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to restore materials for mesh component {Component}", GetFullNameSafe(Component));
+				}
+			}
+		};
+
+	for (UChaosClothComponent* Component : ClothComponents)
+	{
+		ApplyStateToMeshComponent(Component);
+	}
+
+	for (USkeletalMeshComponent* Component : OutfitMeshComponents)
+	{
+		ApplyStateToMeshComponent(Component);
+	}
+
+	for (USkeletalMeshComponent* Component : SkeletalMeshComponents)
+	{
+		ApplyStateToMeshComponent(Component);
+	}
+
+	if (State != EMetaHumanClothingVisibilityState::UseOverrideMaterial)
+	{
+		// Materials should have been restored, so SavedMaterials is no longer needed
+		SavedMaterials.Reset();
+	}
+
+	CurrentClothingState = State;
+}
+
 void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 {
 	if (!CharacterInstance->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>())
@@ -87,6 +233,16 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 		// No assembly output yet
 		return;
 	}
+
+	EMetaHumanHairVisibilityState SavedHairState = CurrentHairState;
+	EMetaHumanClothingVisibilityState SavedClothingState = CurrentClothingState;
+	TObjectPtr<UMaterialInterface> SavedOverrideMaterial = CurrentOverrideMaterial;
+
+	// New components may be created below, and new materials may be assigned to existing 
+	// components, so set everything back to the default visibility state (which is Shown) and then
+	// restore it to the requested state afterwards.
+	SetHairVisibilityState(EMetaHumanHairVisibilityState::Shown);
+	SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);
 
 	const FMetaHumanDefaultAssemblyOutput& AssemblyOutput = CharacterInstance->GetAssemblyOutput().Get<FMetaHumanDefaultAssemblyOutput>();
 
@@ -147,4 +303,8 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 		{
 			UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyData, Component, BodyComponent);
 		});
+
+	// Restore visibility states
+	SetHairVisibilityState(SavedHairState);
+	SetClothingVisibilityState(SavedClothingState, SavedOverrideMaterial);
 }

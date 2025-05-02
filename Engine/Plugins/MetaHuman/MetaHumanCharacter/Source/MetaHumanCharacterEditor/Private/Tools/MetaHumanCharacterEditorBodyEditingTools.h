@@ -75,6 +75,7 @@ class UMetaHumanCharacterParametricBodyProperties : public UMetaHumanCharacterBo
 public:
 	bool IsFixedBodyType() const;
 
+	void OnBeginConstraintEditing();
 	void OnConstraintItemsChanged(bool bInCommitChange);
 	void ResetConstraints();
 	void PerformParametricFit();
@@ -89,6 +90,7 @@ public:
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintItems;
 	TArray<TArray<FVector>> ActiveContours;
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState;
+	TOptional<EMetaHumanCharacterSkinPreviewMaterial> SavedPreviewMaterial;
 };
 
 UENUM()

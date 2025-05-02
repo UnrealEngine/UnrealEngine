@@ -4,8 +4,6 @@
 #include "Animation/AnimInstance.h"
 #include "MetaHumanCharacterAnimInstance.generated.h"
 
-enum class EMetaHumanCharcterAnimationAction : uint8;
-
 UCLASS()
 class UMetaHumanCharacterAnimInstance : public UAnimInstance
 {

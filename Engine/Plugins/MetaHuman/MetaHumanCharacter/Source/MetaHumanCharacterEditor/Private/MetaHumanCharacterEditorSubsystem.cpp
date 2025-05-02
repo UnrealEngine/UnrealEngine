@@ -1287,6 +1287,11 @@ UMaterialInstanceConstant* UMetaHumanCharacterEditorSubsystem::TryGetBodyMateria
 	return UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, GetTransientPackage());
 }
 
+UMaterialInterface* UMetaHumanCharacterEditorSubsystem::GetTranslucentClothingMaterial() const
+{
+	return LoadObject<UMaterialInterface>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Clothing/MI_TranslucentClothing.MI_TranslucentClothing"));
+}
+
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];

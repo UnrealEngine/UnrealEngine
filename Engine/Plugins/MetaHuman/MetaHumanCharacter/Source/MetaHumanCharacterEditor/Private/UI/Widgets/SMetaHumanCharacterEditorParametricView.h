@@ -102,6 +102,8 @@ public:
 
 		SLATE_ARGUMENT(float, MaxValue)
 
+		SLATE_EVENT(FSimpleDelegate, OnBeginConstraintEditing)
+
 		/** Called whenever constraint changes*/
 		SLATE_EVENT(FOnParametricConstraintChanged, OnParametricConstraintChanged)
 
@@ -113,6 +115,7 @@ public:
 private:
 	TOptional<FText> GetDisplayText(float TargetValue) const;
 	float GetParametricValue() const;
+	void OnBeginConstraintEditing() const;
 	void OnConstraintTargetChanged(const float Value, bool bCommit) const;
 	ECheckBoxState GetConstraintChecked() const;
 	void OnConstraintPinnedChanged(ECheckBoxState CheckState) const;
@@ -121,6 +124,7 @@ private:
 	TAttribute<float> TargetMeasurement;
 	TAttribute<float> ActualMeasurement;
 	TAttribute<bool> IsPinned;
+	FSimpleDelegate OnBeginConstraintEditingDelegate;
 	FOnParametricConstraintChanged OnParametricConstraintChangedDelegate;
 };
 
@@ -143,6 +147,7 @@ public:
 
 		SLATE_ATTRIBUTE(FMargin, Padding)
 
+		SLATE_EVENT(FSimpleDelegate, OnBeginConstraintEditing)
 		SLATE_EVENT(FOnConstraintChanged, OnConstraintsChanged)
 
 	SLATE_END_ARGS()
@@ -152,11 +157,13 @@ public:
 private:
 	TSharedRef<ITableRow> MakeConstraintRowWidget(FMetaHumanCharacterBodyConstraintItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnGroupPinCheckStateChanged(ECheckBoxState CheckState);
+	void OnBeginConstraintEditing();
 	void OnConstraintChanged(bool bCommit);
 	ECheckBoxState GetGroupPinCheckState() const;
 
 	TSharedPtr<SListView<FMetaHumanCharacterBodyConstraintItemPtr>> ListView;
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> ItemsSource;
+	FSimpleDelegate OnBeginConstraintEditingDelegate;
 	FOnConstraintChanged OnConstraintsChangedDelegate;
 	bool DiagnosticView = false;
 };

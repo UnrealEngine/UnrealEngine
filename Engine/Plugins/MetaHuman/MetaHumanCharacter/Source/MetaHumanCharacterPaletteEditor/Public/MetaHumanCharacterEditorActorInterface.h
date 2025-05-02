@@ -7,11 +7,26 @@
 
 #include "MetaHumanCharacterEditorActorInterface.generated.h"
 
+class UMaterialInterface;
 class UMetaHumanCharacter;
 class UMetaHumanCharacterInstance;
 class USkeletalMesh;
 class USkeletalMeshComponent;
-enum class EMetaHumanCharcterAnimationAction : uint8;
+
+UENUM(BlueprintType)
+enum class EMetaHumanHairVisibilityState : uint8
+{
+	Shown,
+	Hidden
+};
+
+UENUM(BlueprintType)
+enum class EMetaHumanClothingVisibilityState : uint8
+{
+	Shown,
+	UseOverrideMaterial,
+	Hidden
+};
 
 /**
  * An actor implementing this interface can be used as a preview actor in the MetaHuman Character editor.
@@ -126,4 +141,15 @@ public:
 	/** Updates Body Mesh with the new object when it is created in the character **/
 	virtual void UpdateBodyComponentMesh(USkeletalMesh* InBodyMesh) = 0;
 
+	/** Any hair components on the actor should be set to the given visibility state */
+	virtual void SetHairVisibilityState(EMetaHumanHairVisibilityState State) = 0;
+
+	/** 
+	 * Any clothing components should be set to the given visibility state.
+	 * 
+	 * If the state is UseOverrideMaterial, the provided material should be applied. 
+	 * 
+	 * The original materials should be restored on the next time the state is changed.
+	 */
+	virtual void SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial = nullptr) = 0;
 };

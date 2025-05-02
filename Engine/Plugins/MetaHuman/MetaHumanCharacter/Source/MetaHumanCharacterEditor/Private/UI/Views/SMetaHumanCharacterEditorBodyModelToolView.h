@@ -62,6 +62,13 @@ private:
 	/* Creates the panel widget for an array of constraint names. */
 	TSharedRef<SWidget> CreateParametricConstraintsPanel(const FText& Label, const TArray<FName>& ConstraintNames, bool bDiagnosticsView = false);
 
+	/** 
+	 * Called when the user starts dragging a constraint slider. 
+	 * 
+	 * When they release the slider, OnParametricConstraintsChanged will be called with bInCommit = true.
+	 */
+	void OnBeginConstraintEditing();
+
 	/** On parametric constraints changed */
 	void OnParametricConstraintsChanged(bool bInCommit);
 

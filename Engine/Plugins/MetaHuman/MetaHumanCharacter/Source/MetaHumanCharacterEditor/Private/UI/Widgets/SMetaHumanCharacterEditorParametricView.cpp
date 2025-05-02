@@ -121,6 +121,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 	TargetMeasurement = InArgs._TargetMeasurement;
 	ActualMeasurement = InArgs._ActualMeasurement;
 	IsPinned = InArgs._IsPinned;
+	OnBeginConstraintEditingDelegate = InArgs._OnBeginConstraintEditing;
 	OnParametricConstraintChangedDelegate = InArgs._OnParametricConstraintChanged;
 
 	ChildSlot
@@ -150,6 +151,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 					.MaxValue(InArgs._MaxValue)
 					.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
 					.Value(this, &SMetaHumanCharacterEditorParametricConstraintView::GetParametricValue)
+					.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnBeginConstraintEditing)
 					.OnValueChanged(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
 					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
 					.OnGetDisplayValue(this, &SMetaHumanCharacterEditorParametricConstraintView::GetDisplayText)
@@ -203,6 +205,11 @@ float SMetaHumanCharacterEditorParametricConstraintView::GetParametricValue() co
 	return MeasurementValue;
 }
 
+void SMetaHumanCharacterEditorParametricConstraintView::OnBeginConstraintEditing() const
+{
+	OnBeginConstraintEditingDelegate.ExecuteIfBound();
+}
+
 void SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged(const float Value, bool bCommit) const
 {
 	const bool bIsPinned = true;
@@ -228,6 +235,7 @@ void SMetaHumanCharacterEditorParametricConstraintsPanel::Construct(const FArgum
 		ItemsSource = *InArgs._ListItemsSource;
 	}
 
+	OnBeginConstraintEditingDelegate = InArgs._OnBeginConstraintEditing;
 	OnConstraintsChangedDelegate = InArgs._OnConstraintsChanged;
 	DiagnosticView = InArgs._DiagnosticsView;
 
@@ -266,6 +274,7 @@ public:
 
 		SLATE_ARGUMENT(EVisibility, PinVisibility)
 
+		SLATE_EVENT(FSimpleDelegate, OnBeginConstraintEditing)
 		SLATE_EVENT(SMetaHumanCharacterEditorParametricConstraintsPanel::FOnConstraintChanged, OnConstraintsChanged)
 
 		SLATE_STYLE_ARGUMENT( FTableRowStyle, Style )
@@ -275,6 +284,7 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 	{
 		ConstraintItem = InArgs._ConstraintItem;
+		OnBeginConstraintEditingDelegate = InArgs._OnBeginConstraintEditing;
 		OnConstraintsChangedDelegate = InArgs._OnConstraintsChanged;
 
 		
@@ -295,6 +305,10 @@ public:
 					{
 						return ConstraintItem->TargetMeasurement;
 					})
+					.OnBeginConstraintEditing_Lambda([this]()
+					{
+						OnBeginConstraintEditingDelegate.ExecuteIfBound();
+					})
 					.OnParametricConstraintChanged_Lambda([this](float NewValue, bool bIsPinned, bool bCommit)
 					{
 						ConstraintItem->TargetMeasurement = NewValue;
@@ -314,18 +328,19 @@ public:
 	}
 private:
 	FMetaHumanCharacterBodyConstraintItemPtr ConstraintItem;
+	FSimpleDelegate OnBeginConstraintEditingDelegate;
 	SMetaHumanCharacterEditorParametricConstraintsPanel::FOnConstraintChanged OnConstraintsChangedDelegate;
 	FTableRowStyle TransparentTableRowStyle;
 };
 
 TSharedRef<ITableRow> SMetaHumanCharacterEditorParametricConstraintsPanel::MakeConstraintRowWidget(FMetaHumanCharacterBodyConstraintItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
-		return SNew(SParametricConstraintTableRow, OwnerTable)
-			.ConstraintItem(Item)
-			.Style(FMetaHumanCharacterEditorStyle::Get(), TEXT("MetaHumanCharacterEditorTools.ParametricBody.TableRow"))
-			.OnConstraintsChanged(this, &SMetaHumanCharacterEditorParametricConstraintsPanel::OnConstraintChanged)
-			.PinVisibility(DiagnosticView ? EVisibility::Hidden : EVisibility::Visible);
-	
+	return SNew(SParametricConstraintTableRow, OwnerTable)
+		.ConstraintItem(Item)
+		.Style(FMetaHumanCharacterEditorStyle::Get(), TEXT("MetaHumanCharacterEditorTools.ParametricBody.TableRow"))
+		.OnBeginConstraintEditing(this, &SMetaHumanCharacterEditorParametricConstraintsPanel::OnBeginConstraintEditing)
+		.OnConstraintsChanged(this, &SMetaHumanCharacterEditorParametricConstraintsPanel::OnConstraintChanged)
+		.PinVisibility(DiagnosticView ? EVisibility::Hidden : EVisibility::Visible);
 }
 
 void SMetaHumanCharacterEditorParametricConstraintsPanel::OnGroupPinCheckStateChanged(ECheckBoxState CheckState)
@@ -358,6 +373,11 @@ void SMetaHumanCharacterEditorParametricConstraintsPanel::OnGroupPinCheckStateCh
 
 	const bool bCommit = true;
 	OnConstraintChanged(bCommit);
+}
+
+void SMetaHumanCharacterEditorParametricConstraintsPanel::OnBeginConstraintEditing()
+{
+	OnBeginConstraintEditingDelegate.ExecuteIfBound();
 }
 
 void SMetaHumanCharacterEditorParametricConstraintsPanel::OnConstraintChanged(bool bCommit)

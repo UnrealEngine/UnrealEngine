@@ -544,6 +544,9 @@ public:
 
 	[[nodiscard]] class UMaterialInstanceConstant* TryGetBodyMaterialInstance(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
+	/** Returns the material to apply to clothing when it should be translucent */
+	class UMaterialInterface* GetTranslucentClothingMaterial() const;
+
 	/**
 	 * Returns the Face Archetype Mesh for the given template type
 	 */

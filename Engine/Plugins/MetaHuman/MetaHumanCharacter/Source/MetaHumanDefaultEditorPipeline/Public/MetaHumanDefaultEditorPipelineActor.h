@@ -6,6 +6,19 @@
 
 #include "MetaHumanDefaultEditorPipelineActor.generated.h"
 
+/** Used to store the original materials for a component while they're being overridden */
+USTRUCT()
+struct FMetaHumanComponentMaterials
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TWeakObjectPtr<class UMeshComponent> MeshComponent;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class UMaterialInterface>> Materials;
+};
+
 /**
  * A preview actor that supports all features of the MetaHuman Default Character Pipeline
  */
@@ -27,6 +40,9 @@ public:
 		int32 InNumLODs,
 		const TArray<int32>& InFaceLODMapping,
 		const TArray<int32>& InBodyLODMapping) override;
+	
+	virtual void SetHairVisibilityState(EMetaHumanHairVisibilityState State) override;
+	virtual void SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial = nullptr) override;
 	// End IMetaHumanCharacterEditorActorInterface
 
 protected:
@@ -58,4 +74,17 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TArray<TObjectPtr<class USkeletalMeshComponent>> SkeletalMeshComponents;
+
+private:
+	UPROPERTY()
+	TArray<FMetaHumanComponentMaterials> SavedMaterials;
+
+	UPROPERTY()
+	EMetaHumanHairVisibilityState CurrentHairState = EMetaHumanHairVisibilityState::Shown;
+
+	UPROPERTY()
+	EMetaHumanClothingVisibilityState CurrentClothingState = EMetaHumanClothingVisibilityState::Shown;
+	
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> CurrentOverrideMaterial;
 };

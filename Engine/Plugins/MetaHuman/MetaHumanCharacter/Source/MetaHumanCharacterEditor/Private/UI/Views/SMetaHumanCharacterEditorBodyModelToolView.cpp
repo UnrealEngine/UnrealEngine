@@ -374,8 +374,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 	return SNew(SMetaHumanCharacterEditorParametricConstraintsPanel)
 				.Label(Label)
 				.ListItemsSource(&Constraints)
+				.OnBeginConstraintEditing(this, &SMetaHumanCharacterEditorBodyModelToolView::OnBeginConstraintEditing)
 				.OnConstraintsChanged(this, &SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged)
 				.DiagnosticsView(bDiagnosticsView);
+}
+
+void SMetaHumanCharacterEditorBodyModelToolView::OnBeginConstraintEditing()
+{
+	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->OnBeginConstraintEditing();
 }
 
 void SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged(bool bInCommit)

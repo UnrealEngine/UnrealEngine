@@ -158,3 +158,13 @@ void AMetaHumanCharacterEditorActor::UpdateBodyComponentMesh(USkeletalMesh* InBo
 		BodyComponent->SetSkeletalMesh(InBodyMesh);
 	}
 }
+
+void AMetaHumanCharacterEditorActor::SetHairVisibilityState(EMetaHumanHairVisibilityState State)
+{
+	Blueprint_SetHairVisibilityState(State);
+}
+
+void AMetaHumanCharacterEditorActor::SetClothingVisibilityState(EMetaHumanClothingVisibilityState State, UMaterialInterface* OverrideMaterial)
+{
+	Blueprint_SetClothingVisibilityState(State, OverrideMaterial);
+}
