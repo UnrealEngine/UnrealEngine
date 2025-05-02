@@ -98,10 +98,14 @@ class UNotifyState_AlignmentBase : public UAnimNotifyState
 	UPROPERTY(EditAnywhere, Category = Blending)
 	FAlignmentWarpCurve RotationWarpingCurve = { };
 	
-
 	// Offset from Root (or AlignBone) to Align to the target transform
 	UPROPERTY(EditAnywhere, Category = TargetTransform)
 	FTransform AlignOffset;
+
+	// only allow Yaw in the target transform (remove other rotations before warping)
+	UPROPERTY(EditAnywhere, Category = TargetTransform)
+	bool bForceTargetTransformUpright;
+	
 
 #if WITH_EDITOR
 	// For automating setting the AlignOffset at the end of the NotifyState
@@ -203,4 +207,8 @@ class UNotifyState_AlignToGround : public UNotifyState_AlignmentBase
 	float MinPlaybackRateModifier = 0.5;
 	UPROPERTY(EditAnywhere, Category = PlaybackRate)
 	float MaxPlaybackRateModifier = 1.0;
+
+	// only allow Yaw in the starting root transform when computing the future root motion
+	UPROPERTY(EditAnywhere, Category = TraceSettings)
+	bool bForceStartTransformUpright;
 };

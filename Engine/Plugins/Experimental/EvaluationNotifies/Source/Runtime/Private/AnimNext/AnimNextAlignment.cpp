@@ -118,6 +118,13 @@ bool FEvaluationNotify_AlignToGroundInstance::GetTargetTransform(UE::AnimNext::F
 	const FCollisionShape CollisionShape = FCollisionShape::MakeSphere(AlignToGroundNotify->TraceRadius);
 
 	FTransform StartTransform = TraitInstanceData.RootBoneTransform;
+	if (AlignToGroundNotify->bForceStartTransformUpright)
+	{
+		FRotator Rotation = StartTransform.GetRotation().Rotator();
+		Rotation.Roll = 0;
+		Rotation.Pitch = 0;
+		StartTransform.SetRotation(Rotation.Quaternion());
+	}
 	
 	const float PredictionDelta = FMath::Max(EndTime - CurrentTime, 0);
 	FTransform PredictedRootMotion = TraitInstanceData.OnExtractRootMotionAttribute.Execute(CurrentTime, PredictionDelta, false);
@@ -260,6 +267,14 @@ void FEvaluationNotify_AlignmentInstance::Update(UE::AnimNext::FEvaluationNotifi
 				 }
 			
 				TargetTransform = AlignmentNotify->AlignOffset * TargetTransform;
+
+				if (AlignmentNotify->bForceTargetTransformUpright)
+				{
+					FRotator Rotation = TargetTransform.GetRotation().Rotator();
+					Rotation.Roll = 0;
+					Rotation.Pitch = 0;
+					TargetTransform.SetRotation(Rotation.Quaternion());
+				}
 			
 				StartingRootTransform = TraitInstanceData.RootBoneTransform;
 			
@@ -472,6 +487,7 @@ void FEvaluationNotify_AlignmentInstance::Update(UE::AnimNext::FEvaluationNotifi
 			for(int i=1; i<WarpedTrajectory.Num(); i++)
 			{
 				UE_VLOG_SEGMENT(TraitInstanceData.HostObject, "Alignment", Display, WarpedTrajectory[i-1].GetLocation(), WarpedTrajectory[i].GetLocation(), i%2 == 0 ? FColor::Green : FColor::Blue, TEXT(""));
+				UE_VLOG_SEGMENT(TraitInstanceData.HostObject, "Alignment", Display, WarpedTrajectory[i].GetLocation(), WarpedTrajectory[i].GetLocation() + WarpedTrajectory[i].GetRotation().GetUpVector() * 10, i%2 == 0 ? FColor::Yellow : FColor::Red, TEXT(""));
 			}
 
 			// a dot representing our current position on the trajectory 
