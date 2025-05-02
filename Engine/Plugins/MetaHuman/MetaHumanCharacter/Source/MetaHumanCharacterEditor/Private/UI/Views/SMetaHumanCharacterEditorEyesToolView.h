@@ -47,12 +47,6 @@ private:
 	/** Creates the section widget for showing the Sclera properties. */
 	TSharedRef<SWidget> CreateEyesToolViewScleraSection();
 
-	/** Called when the Eye Type selection has changed. */
-	void OnEyeTypeSelectionChanged(uint8 InItem);
-
-	/** Gets the Presets section brush according to the given item value. */
-	const FSlateBrush* GetPresetsSectionBrush(uint8 InItem);
-
 	/** Gets the Iris section brush according to the given item value. */
 	const FSlateBrush* GetIrisSectionBrush(uint8 InItem);
 

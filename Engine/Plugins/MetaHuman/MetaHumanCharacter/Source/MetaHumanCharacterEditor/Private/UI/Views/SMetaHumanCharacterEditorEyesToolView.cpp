@@ -535,17 +535,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 	return ScleraSectionWidget;
 }
 
-void SMetaHumanCharacterEditorEyesToolView::OnEyeTypeSelectionChanged(uint8 InItem)
-{
-}
-
-const FSlateBrush* SMetaHumanCharacterEditorEyesToolView::GetPresetsSectionBrush(uint8 InItem)
-{
-	const FString PresetsMaskName = StaticEnum<EMetaHumanCharacterEyesPresetType>()->GetAuthoredNameStringByValue(InItem);
-	const FString PresetsMaskBrushName = FString::Format(TEXT("Eyes.Presets.{0}"), { PresetsMaskName });
-	return FMetaHumanCharacterEditorStyle::Get().GetBrush(*PresetsMaskBrushName);
-}
-
 const FSlateBrush* SMetaHumanCharacterEditorEyesToolView::GetIrisSectionBrush(uint8 InItem)
 {
 	const FString IrisMaskName = StaticEnum<EMetaHumanCharacterEyesIrisPattern>()->GetAuthoredNameStringByValue(InItem);

@@ -570,36 +570,6 @@ public:
 };
 
 UENUM()
-enum class EMetaHumanCharacterEyesPresetType : uint8
-{
-	None,
-	Preset001,
-	Preset002,
-	Preset003,
-	Preset004,
-	Preset005,
-	Preset006,
-	Preset007,
-	Preset008,
-	Preset009,
-	Preset010,
-	Preset011,
-	Preset012,
-
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyesPresetType, EMetaHumanCharacterEyesPresetType::Count);
-
-USTRUCT()
-struct FMetaHumanCharacterPresetsEyesProperties
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Presets")
-	EMetaHumanCharacterEyesPresetType Type = EMetaHumanCharacterEyesPresetType::None;
-};
-
-UENUM()
 enum class EMetaHumanCharacterEyesBlendMethod : uint8
 {
 	Radial = 0,
