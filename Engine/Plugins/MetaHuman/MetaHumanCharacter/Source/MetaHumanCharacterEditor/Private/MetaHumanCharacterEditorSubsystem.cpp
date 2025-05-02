@@ -2258,6 +2258,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TShared
 void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterSkinSettings& InSkinSettings)
 {
 	InCharacter->SkinSettings = InSkinSettings;
+	FMetaHumanCharacterBodyTextureUtils::UpdateBodySkinBiasGain(FaceTextureSynthesizer, InCharacter->SkinSettings.Skin);
 	InCharacter->MarkPackageDirty();
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];

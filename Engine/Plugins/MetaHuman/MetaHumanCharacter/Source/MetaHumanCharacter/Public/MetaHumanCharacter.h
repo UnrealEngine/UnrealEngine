@@ -118,6 +118,12 @@ struct FMetaHumanCharacterSkinProperties
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float V = 0.5f;
 
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	FVector3f BodyBias = {74.f, 28.f, 15.f};
+
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	FVector3f BodyGain= {30.f, 10.f, 5.f};
+
 	UPROPERTY(EditAnywhere, Category = "Skin")
 	bool bShowTopUnderwear = true;
 

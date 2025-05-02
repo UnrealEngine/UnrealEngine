@@ -38,13 +38,13 @@ namespace UE::MetaHuman
 			TexturePath =FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Body_Ca.T_Chr%04d_Body_Ca'"), InSurfaceMapId, InSurfaceMapId);
 			break;
 		case EBodyTextureType::Body_Underwear_Basecolor:
-			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Body_Underwear_BC.T_Chr0000_Body_Underwear_BC'"));
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Shared/1K/T_Chr0000_Body_Underwear_BC.T_Chr0000_Body_Underwear_BC'"));
 			break;
 		case EBodyTextureType::Body_Underwear_Normal:
-			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Body_Underwear_N.T_Chr0000_Body_Underwear_N'"));
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Shared/1K/T_Chr0000_Body_Underwear_N.T_Chr0000_Body_Underwear_N'"));
 			break;
 		case EBodyTextureType::Body_Underwear_Mask:
-			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Underwear_M.T_Chr0000_Underwear_M'"));
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Shared/1K/T_Underwear_M.T_Underwear_M'"));
 			break;
 		case EBodyTextureType::Chest_Basecolor:
 			TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Skin_V%d_Chest_BC.T_Skin_V%d_Chest_BC'"), InSkinToneIndex, InSkinToneIndex);
@@ -56,10 +56,10 @@ namespace UE::MetaHuman
 			TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Chest_Ca.T_Chr%04d_Chest_Ca'"), InSurfaceMapId, InSurfaceMapId);
 			break;
 		case EBodyTextureType::Chest_Underwear_Basecolor:
-			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Chest_Underwear_BC.T_Chr0000_Chest_Underwear_BC'"));
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Shared/1K/T_Chr0000_Chest_Underwear_BC.T_Chr0000_Chest_Underwear_BC'"));
 			break;
 		case EBodyTextureType::Chest_Underwear_Normal:
-			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Chest_Underwear_N.T_Chr0000_Chest_Underwear_N'"));
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Shared/1K/T_Chr0000_Chest_Underwear_N.T_Chr0000_Chest_Underwear_N'"));
 			break;
 		default:
 			check(false)
@@ -68,6 +68,16 @@ namespace UE::MetaHuman
 		TObjectPtr<UTexture2D> BodyTexture = LoadObject<UTexture2D>(nullptr, *TexturePath);
 		check(BodyTexture);
 		return BodyTexture;
+	}
+
+	static void GetBiasGain(const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, const FVector2f& InSkinUVFromUI, FVector3f& OutBias, FVector3f& OutGain)
+	{
+		FLinearColor LinearColorSkinTone = InFaceTextureSynthesizer.GetSkinTone(InSkinUVFromUI);
+		OutBias[0] = FMath::Pow(LinearColorSkinTone.R, 2.2) * 256;
+		OutBias[1] = FMath::Pow(LinearColorSkinTone.G, 2.2) * 256;
+		OutBias[2] = FMath::Pow(LinearColorSkinTone.B, 2.2) * 256;
+
+		OutGain = InFaceTextureSynthesizer.GetBodyAlbedoGain(InSkinUVFromUI);
 	}
 } // namespace UE::MetaHuman
 
@@ -152,43 +162,53 @@ void FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(const TOptional<F
 	}
 }
 
+void FMetaHumanCharacterBodyTextureUtils::UpdateBodySkinBiasGain(const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, FMetaHumanCharacterSkinProperties& InOutSkinProperties)
+{
+	if (InFaceTextureSynthesizer.IsValid())
+	{
+		const FVector2f SkinUVFromUI{ InOutSkinProperties.U, InOutSkinProperties.V };
+		UE::MetaHuman::GetBiasGain(InFaceTextureSynthesizer, SkinUVFromUI, InOutSkinProperties.BodyBias, InOutSkinProperties.BodyGain);
+	}
+}
+
 void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FMetaHumanCharacterSkinProperties& InSkinProperties,
 																		const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
 																		const TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InBodyTextures,
 																		const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 																		TNotNull<UMaterialInstanceDynamic*> InBodyMID)
 {
-	// Update gain & bias from skin color if texture synthesis is enabled
+	FVector3f RGBBias;
+	FVector3f RGBGain;
 	if (InFaceTextureSynthesizer.IsValid())
 	{
 		const FVector2f SkinUVFromUI{ InSkinProperties.U, InSkinProperties.V };
-		FLinearColor LinearColorSkinTone = InFaceTextureSynthesizer.GetSkinTone(SkinUVFromUI);
-
-		FVector3f RGBBias;
-		RGBBias[0] = FMath::Pow(LinearColorSkinTone.R, 2.2) * 256;
-		RGBBias[1] = FMath::Pow(LinearColorSkinTone.G, 2.2) * 256;
-		RGBBias[2] = FMath::Pow(LinearColorSkinTone.B, 2.2) * 256;
-
-		FVector3f RGBGain = InFaceTextureSynthesizer.GetBodyAlbedoGain(SkinUVFromUI);
-		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-			[&RGBBias, &RGBGain](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
-			{
-				Material->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
-				Material->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
-				Material->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
-				Material->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
-				Material->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
-				Material->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
-			}
-		);
-
-		InBodyMID->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
-		InBodyMID->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
-		InBodyMID->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
-		InBodyMID->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
-		InBodyMID->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
-		InBodyMID->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
+		UE::MetaHuman::GetBiasGain(InFaceTextureSynthesizer, SkinUVFromUI, RGBBias, RGBGain);
 	}
+	else
+	{
+		// If texture synthesis not available use last committed bias and gain from character
+		RGBBias = InSkinProperties.BodyBias;
+		RGBGain = InSkinProperties.BodyGain;
+	}
+	
+	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[RGBBias, RGBGain](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
+			Material->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
+			Material->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
+			Material->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
+			Material->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
+			Material->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
+		}
+	);
+
+	InBodyMID->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
+	InBodyMID->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
+	InBodyMID->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
+	InBodyMID->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
+	InBodyMID->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
+	InBodyMID->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
 
 	// Set underwear and micro mask params
 	float ShowTopUnderwearParamValue = InSkinProperties.bShowTopUnderwear ? 1.0f : 0.0f;
@@ -203,7 +223,7 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 
 	InBodyMID->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
 	InBodyMID->SetScalarParameterValue(TEXT("Micro MaskB Strength"), MicroMaskStrength);
-	
+
 	for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : InBodyTextures)
 	{
 		const EBodyTextureType TextureType = BodyTexturePair.Key;
@@ -272,7 +292,7 @@ UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTexture(EBodyTextureT
 	const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
 
 	// Create texture
-	EPixelFormat PixelFormat = PF_B8G8R8A8;
+	EPixelFormat PixelFormat = EPixelFormat::PF_B8G8R8A8;
 	UTexture2D* Texture = UTexture2D::CreateTransient(InSizeX, InSizeY, PixelFormat, AssetName);
 	if (Texture)
 	{
