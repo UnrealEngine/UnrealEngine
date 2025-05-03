@@ -411,6 +411,11 @@ bool CommonUI::ActionValidForInputType(const ULocalPlayer* LocalPlayer, ECommonI
 
 bool CommonUI::IsKeyValidForInputType(const FKey& Key, ECommonInputType InputType)
 {
+	if (!Key.IsValid())
+	{
+		return false;
+	}
+
 	switch (InputType)
 	{
 	case ECommonInputType::MouseAndKeyboard:
