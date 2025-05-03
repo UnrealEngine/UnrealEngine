@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnlineSubsystemIOS.h"
+
 #include "IOS/IOSAppDelegate.h"
-#import "OnlineAppStoreUtils.h"
+#include "MarketplaceKit.h"
 #include "Misc/ConfigCacheIni.h"
+#import "OnlineAppStoreUtils.h"
 #include "Stats/Stats.h"
 
 FOnlineSubsystemIOS::FOnlineSubsystemIOS(FName InInstanceName)
@@ -167,8 +169,11 @@ bool FOnlineSubsystemIOS::Init()
 #if UE_WITH_STORE_KIT
 		if (IsInAppPurchasingEnabled())
 		{
-			StoreV2Interface = MakeShareable(new FOnlineStoreIOS(this));
-			PurchaseInterface = MakeShareable(new FOnlinePurchaseIOS(this));
+			if (FMarketplaceKitModule::GetCurrentTypeStatic() == EMarketplaceType::AppStore)
+			{
+				StoreV2Interface = MakeShareable(new FOnlineStoreIOS(this));
+				PurchaseInterface = MakeShareable(new FOnlinePurchaseIOS(this));
+			}
 		}
 #endif
 		if (UserCloudInterface && IsCloudKitEnabled())

@@ -20,6 +20,7 @@
 #include "IOS/IOSPlatformCrashContext.h"
 #include "IOS/IOSPlatformPLCrashReporterIncludes.h"
 #include "IOS/IOSView.h"
+#include "MarketplaceKit.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -981,10 +982,13 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& T
 void FIOSPlatformMisc::RequestStoreReview()
 {
 #if UE_WITH_STORE_KIT && !PLATFORM_TVOS
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Deprecated for iOS18.0 & visionOS 2.0.  To be replaced with Swift only StoreKit::RequestReviewAction call (UE-228925)
-    [SKStoreReviewController requestReviewInScene:[[[[UIApplication sharedApplication] delegate] window] windowScene]];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (FMarketplaceKitModule::GetCurrentTypeStatic() == EMarketplaceType::AppStore)
+	{
+		// Deprecated for iOS18.0 & visionOS 2.0.  To be replaced with Swift only StoreKit::RequestReviewAction call (UE-228925)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		[SKStoreReviewController requestReviewInScene:[[[[UIApplication sharedApplication] delegate] window] windowScene]];
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 #endif
 }
 

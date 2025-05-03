@@ -42,6 +42,7 @@ public class Core : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"DerivedDataCache",
+				"MarketplaceKit",
 				"TargetPlatform",
 
 				"Json",

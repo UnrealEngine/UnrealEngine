@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 
 enum class EMarketplaceType : int32
@@ -15,6 +16,9 @@ enum class EMarketplaceType : int32
 	NotAvailable = 5,
 };
 
+const TCHAR* LexToString(EMarketplaceType Value);
+void LexFromString(EMarketplaceType& OutValue, const TCHAR* InValue);
+
 class FMarketplaceKitModule : public IModuleInterface
 {
 public:
@@ -23,8 +27,19 @@ public:
 	virtual bool SupportsDynamicReloading() override;
 
 	void GetCurrentTypeAsync(TFunction<void(EMarketplaceType Type, const FString& Name)> Callback);
+
+	/* Returns the MarketplaceType, and BundleId */
 	void GetCurrentType(EMarketplaceType& OutType, FString& OutName);
+	/* Returns the MarketplaceType */
+	static EMarketplaceType GetCurrentTypeStatic();
+	/* Returns the BundleId of the Marketplace, when MarketplaceType == Marketplace */
+	static FString GetMarketplaceBundleIdStatic();
+	
 	FString GetCurrentTypeAsString();
+
+	/* When installed from TestFlight, GetCurrentType etc above can return an emulated value for EMarketplaceType. If you _really_ need to know if you're running from TestFlight, this will tell you. */
+	bool IsTestFlight();
+	static bool IsTestFlightStatic();
 
 private:
 	bool bCachedTypeValid = false;
@@ -32,4 +47,7 @@ private:
 	FString CachedName;
 
 	void CacheValue();
+	
+	// Redirects TestFlight to an emulated Type/Name set by CVar for testing.
+	void GetEffectiveType(EMarketplaceType& OutType, FString& OutName);
 };

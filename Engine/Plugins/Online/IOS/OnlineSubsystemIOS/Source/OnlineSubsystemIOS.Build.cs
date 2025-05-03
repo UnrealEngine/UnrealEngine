@@ -9,7 +9,7 @@ public class OnlineSubsystemIOS : ModuleRules
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateIncludePaths.AddRange( 
             new string[] {
-                "Private",             
+                "Private",
                 });
 
         PublicIncludePaths.AddRange(
@@ -24,10 +24,11 @@ public class OnlineSubsystemIOS : ModuleRules
                 "Core", 
                 "CoreUObject", 
                 "Engine", 
-                "Sockets",
-				"OnlineSubsystem", 
                 "HTTP",
                 "IOSPlatformFeatures",
+                "MarketplaceKit",
+				"OnlineSubsystem", 
+                "Sockets",
             }
             );
 
