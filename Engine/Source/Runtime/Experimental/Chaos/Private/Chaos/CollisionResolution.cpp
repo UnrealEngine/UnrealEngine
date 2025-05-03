@@ -79,6 +79,9 @@ FAutoConsoleVariableRef CVarChaosCollisionAABBBoundsCheck(TEXT("p.Chaos.Collisio
 bool bChaos_Collision_ShapesArrayMode = true;
 FAutoConsoleVariableRef CVarChaos_Collision_ShapesArrayMode(TEXT("p.Chaos.Collision.ShapesArrayMode"), bChaos_Collision_ShapesArrayMode, TEXT(""));
 
+bool bChaosCCDResetTOIFix = true;
+FAutoConsoleVariableRef CVarChaos_Collision_ResetTOIFix(TEXT("p.Chaos.Bugs.ResetTOIFix"), bChaosCCDResetTOIFix, TEXT(""));
+
 namespace Chaos
 {
 	namespace Collisions
@@ -1045,6 +1048,11 @@ namespace Chaos
 			FVec3 DirCCD = DeltaX0 - DeltaX1;
 			const FReal LengthCCD = DirCCD.SafeNormalize();
 			const bool bUseCCD = (LengthCCD > 0);
+
+			if (!bChaosCCDResetTOIFix)
+			{
+				Constraint.ResetCCDTimeOfImpact();
+			}
 
 			if (bUseCCD)
 			{

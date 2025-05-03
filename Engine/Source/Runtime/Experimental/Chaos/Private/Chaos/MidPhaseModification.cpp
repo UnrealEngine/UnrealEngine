@@ -30,11 +30,17 @@ namespace Chaos
 		// is called repreatedly.
 		const auto& RemoveCollisionFromGraph = [this](FPBDCollisionConstraint* InConstraint) -> ECollisionVisitorResult
 			{
-				Accessor->GetEvolution().RemoveConstraintFromConstraintGraph(InConstraint->GetConstraintHandle());
+				if ((Accessor != nullptr) && (InConstraint != nullptr))
+				{
+					Accessor->GetEvolution().RemoveConstraintFromConstraintGraph(InConstraint->GetConstraintHandle());
+				}
 				return ECollisionVisitorResult::Continue;
 			};
 
-		MidPhase->SetConvexOptimizationIsActive(false, RemoveCollisionFromGraph);
+		if (MidPhase != nullptr)
+		{
+			MidPhase->SetConvexOptimizationIsActive(false, RemoveCollisionFromGraph);
+		}
 	}
 
 	void FMidPhaseModifier::GetParticles(
