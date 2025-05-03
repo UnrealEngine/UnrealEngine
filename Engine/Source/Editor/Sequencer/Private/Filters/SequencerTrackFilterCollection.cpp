@@ -185,7 +185,7 @@ void FSequencerTrackFilterCollection::ForEachFilter(const TFunctionRef<bool(cons
 	using namespace UE::Sequencer;
 
 	UMovieSceneSequence* const RootSequence = FilterInterface.GetSequencer().GetRootMovieSceneSequence();
-	if (!IsValid(RootSequence))
+	if (!RootSequence)
 	{
 		return;
 	}

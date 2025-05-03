@@ -93,7 +93,7 @@ UMovieSceneSequence* FSequencerTextFilterExpressionContext::GetFocusedMovieScene
 UMovieScene* FSequencerTextFilterExpressionContext::GetFocusedGetMovieScene() const
 {
 	const UMovieSceneSequence* const FocusedMovieSceneSequence = GetFocusedMovieSceneSequence();
-	return IsValid(FocusedMovieSceneSequence) ? FocusedMovieSceneSequence->GetMovieScene() : nullptr;
+	return FocusedMovieSceneSequence ? FocusedMovieSceneSequence->GetMovieScene() : nullptr;
 }
 
 UMovieSceneTrack* FSequencerTextFilterExpressionContext::GetMovieSceneTrack() const

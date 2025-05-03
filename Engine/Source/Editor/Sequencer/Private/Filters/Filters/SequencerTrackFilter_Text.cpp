@@ -71,7 +71,7 @@ FSequencerTrackFilter_Text::FSequencerTrackFilter_Text(ISequencerTrackFilters& I
 	for (TObjectIterator<USequencerTrackFilterTextExpressionExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
 	{
 		const USequencerTrackFilterTextExpressionExtension* const PotentialExtension = *ExtensionIt;
-		if (IsValid(PotentialExtension)
+		if (PotentialExtension
 			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
 			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
 		{

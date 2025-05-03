@@ -57,7 +57,7 @@ bool FSequencerTextFilterExpression_Level::TestComplexExpression(const FName& In
 		}
 
 		const UPackage* const Package = Object->GetPackage();
-		if (!IsValid(Package))
+		if (!Package)
 		{
 			continue;
 		}

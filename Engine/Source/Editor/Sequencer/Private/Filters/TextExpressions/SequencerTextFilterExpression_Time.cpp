@@ -52,7 +52,7 @@ bool FSequencerTextFilterExpression_Time::TestComplexExpression(const FName& InK
 	}
 
 	const UMovieScene* const FocusedMovieScene = GetFocusedGetMovieScene();
-	if (!IsValid(FocusedMovieScene))
+	if (!FocusedMovieScene)
 	{
 		return true;
 	}
@@ -113,13 +113,13 @@ bool FSequencerTextFilterExpression_Time::CompareTime(ISequencer& InSequencer
 	}
 
 	const UMovieSceneSequence* const MovieSceneSequence = InSequencer.GetFocusedMovieSceneSequence();
-	if (!IsValid(MovieSceneSequence))
+	if (!MovieSceneSequence)
 	{
 		return false;
 	}
 
 	const UMovieScene* const FocusedMovieScene = MovieSceneSequence->GetMovieScene();
-	if (!IsValid(FocusedMovieScene))
+	if (!FocusedMovieScene)
 	{
 		return false;
 	}

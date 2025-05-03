@@ -35,13 +35,13 @@ TSharedRef<SWidget> FSequencerFilterBarContextMenu::CreateMenu(const TSharedRef<
 
 void FSequencerFilterBarContextMenu::PopulateMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	USequencerFilterBarContext* const Context = InMenu->FindContext<USequencerFilterBarContext>();
-	if (!IsValid(Context))
+	if (!Context)
 	{
 		return;
 	}

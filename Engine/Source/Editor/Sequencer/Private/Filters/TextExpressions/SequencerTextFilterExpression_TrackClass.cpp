@@ -38,8 +38,7 @@ bool FSequencerTextFilterExpression_TrackClass::TestComplexExpression(const FNam
 		return true;
 	}
 
-	UMovieSceneTrack* const TrackObject = GetMovieSceneTrack();
-	if (IsValid(TrackObject))
+	if (UMovieSceneTrack* const TrackObject = GetMovieSceneTrack())
 	{
 		const FString TrackClassName = TrackObject->GetClass()->GetName();
 		if (TextFilterUtils::TestComplexExpression(TrackClassName, InValue, InComparisonOperation, InTextComparisonMode))

@@ -89,7 +89,7 @@ void SSequencerSearchBox::Construct(const FArguments& InArgs, const TWeakPtr<ISe
 TSharedRef<SWidget> SSequencerSearchBox::GetSuggestionListMenuContent()
 {
 	const USequencerSettings* const SequencerSettings = GetDefault<USequencerSettings>();
-	check(IsValid(SequencerSettings));
+	check(SequencerSettings);
 
 	return SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush(TEXT("Menu.Background")))

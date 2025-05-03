@@ -17,24 +17,24 @@ public:
 	static bool SupportsLevelSequence(UMovieSceneSequence* const InSequence)
 	{
 		static UClass* const LevelSequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/LevelSequence.LevelSequence"), true);
-		return IsValid(InSequence)
-			&& IsValid(LevelSequenceClass)
+		return InSequence
+			&& LevelSequenceClass
 			&& InSequence->GetClass()->IsChildOf(LevelSequenceClass);
 	}
 
 	static bool SupportsUMGSequence(UMovieSceneSequence* const InSequence)
 	{
 		static UClass* const WidgetAnimationClass = FindObject<UClass>(nullptr, TEXT("/Script/UMG.WidgetAnimation"), true);
-		return IsValid(InSequence)
-			&& IsValid(WidgetAnimationClass)
+		return InSequence
+			&& WidgetAnimationClass
 			&& InSequence->GetClass()->IsChildOf(WidgetAnimationClass);
 	}
 
 	static bool SupportsDaySequence(UMovieSceneSequence* const InSequence)
 	{
 		static UClass* const DaySequenceClass = FindObject<UClass>(nullptr, TEXT("/Script/DaySequence.DaySequence"), true);
-		return IsValid(InSequence)
-			&& IsValid(DaySequenceClass)
+		return InSequence
+			&& DaySequenceClass
 			&& InSequence->GetClass()->IsChildOf(DaySequenceClass);
 	}
 

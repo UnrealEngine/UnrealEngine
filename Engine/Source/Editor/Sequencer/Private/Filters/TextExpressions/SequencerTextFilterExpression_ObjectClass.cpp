@@ -39,8 +39,7 @@ bool FSequencerTextFilterExpression_ObjectClass::TestComplexExpression(const FNa
 
 	ISequencer& Sequencer = FilterInterface.GetSequencer();
 
-	UObject* const BoundObject = FilterInterface.GetFilterData().ResolveTrackBoundObject(Sequencer, FilterItem);
-	if (IsValid(BoundObject))
+	if (UObject* const BoundObject = FilterInterface.GetFilterData().ResolveTrackBoundObject(Sequencer, FilterItem))
 	{
 		const FString BoundObjectClassName = BoundObject->GetClass()->GetName();
 		if (TextFilterUtils::TestComplexExpression(BoundObjectClassName, InValue, InComparisonOperation, InTextComparisonMode))

@@ -152,7 +152,7 @@ void FSequencerFilterBar::CreateDefaultFilters()
 	for (TObjectIterator<USequencerTrackFilterExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
 	{
 		const USequencerTrackFilterExtension* const PotentialExtension = *ExtensionIt;
-		if (IsValid(PotentialExtension)
+		if (PotentialExtension
 			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
 			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
 		{
@@ -225,7 +225,7 @@ void FSequencerFilterBar::BindCommands()
 
 	// Bind all filter actions
 	UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedSequence))
+	if (!FocusedSequence)
 	{
 		return;
 	}
@@ -278,7 +278,10 @@ void FSequencerFilterBar::BindCommands()
 void FSequencerFilterBar::CreateCustomTextFiltersFromConfig()
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return;
+	}
 
 	CustomTextFilters.Empty();
 
@@ -304,8 +307,7 @@ TSharedPtr<FUICommandList> FSequencerFilterBar::GetCommandList() const
 
 FName FSequencerFilterBar::GetIdentifier() const
 {
-	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	if (IsValid(SequencerSettings))
+	if (const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings())
 	{
 		return *SequencerSettings->GetName();
 	}
@@ -604,7 +606,10 @@ bool FSequencerFilterBar::HasAnyFilterActive(const bool bCheckTextFilter
 bool FSequencerFilterBar::IsFilterActive(const TSharedRef<FSequencerTrackFilter> InFilter) const
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return false;
+	}
 
 	const FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
 
@@ -615,7 +620,10 @@ bool FSequencerFilterBar::IsFilterActive(const TSharedRef<FSequencerTrackFilter>
 bool FSequencerFilterBar::SetFilterActive(const TSharedRef<FSequencerTrackFilter>& InFilter, const bool bInActive, const bool bInRequestFilterUpdate)
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return false;
+	}
 
 	const bool bNewActive = InFilter->IsInverseFilter() ? !bInActive : bInActive;
 
@@ -685,7 +693,10 @@ void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate
     , const TArray<TSharedRef<FSequencerTrackFilter>>& InExceptions)
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return;
+	}
 
 	FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
 
@@ -877,7 +888,10 @@ bool FSequencerFilterBar::HasAnyFilterEnabled() const
 bool FSequencerFilterBar::IsFilterEnabled(TSharedRef<FSequencerTrackFilter> InFilter) const
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return false;
+	}
 
 	FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
 
@@ -888,7 +902,10 @@ bool FSequencerFilterBar::IsFilterEnabled(TSharedRef<FSequencerTrackFilter> InFi
 bool FSequencerFilterBar::SetFilterEnabled(const TSharedRef<FSequencerTrackFilter> InFilter, const bool bInEnabled, const bool bInRequestFilterUpdate)
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return false;
+	}
 
 	FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), true);
 
@@ -923,7 +940,10 @@ void FSequencerFilterBar::EnableFilters(const bool bInEnable
 	, const TArray<TSharedRef<FSequencerTrackFilter>> InExceptions)
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return;
+	}
 
 	FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), true);
 
@@ -1073,8 +1093,7 @@ bool FSequencerFilterBar::AddCustomTextFilter(const TSharedRef<FSequencerTrackFi
 
 	if (bInAddToConfig)
 	{
-		USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-		if (ensure(IsValid(SequencerSettings)))
+		if (USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings())
 		{
 			FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
 
@@ -1099,8 +1118,7 @@ bool FSequencerFilterBar::RemoveCustomTextFilter(const TSharedRef<FSequencerTrac
 
 	if (bInAddToConfig)
 	{
-		USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-		if (ensure(IsValid(SequencerSettings)))
+		if (USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings())
 		{
 			FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
 
@@ -1120,7 +1138,10 @@ bool FSequencerFilterBar::RemoveCustomTextFilter(const TSharedRef<FSequencerTrac
 void FSequencerFilterBar::ActivateCustomTextFilters(const bool bInActivate, const TArray<TSharedRef<FSequencerTrackFilter_CustomText>> InExceptions)
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return;
+	}
 
 	FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
 
@@ -1152,7 +1173,10 @@ void FSequencerFilterBar::ActivateCustomTextFilters(const bool bInActivate, cons
 void FSequencerFilterBar::EnableCustomTextFilters(const bool bInEnable, const TArray<TSharedRef<FSequencerTrackFilter_CustomText>> InExceptions)
 {
 	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-	check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return;
+	}
 
 	FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
 
@@ -1266,13 +1290,13 @@ bool FSequencerFilterBar::CanEnableAllLevelFilters(const bool bInEnable)
 void FSequencerFilterBar::EnableAllGroupFilters(const bool bInEnable)
 {
 	UMovieSceneSequence* const FocusedMovieSequence = Sequencer.GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedMovieSequence))
+	if (!FocusedMovieSequence)
 	{
 		return;
 	}
 
 	UMovieScene* const FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
-	if (!IsValid(FocusedMovieScene))
+	if (!FocusedMovieScene)
 	{
 		return;
 	}
@@ -1291,7 +1315,7 @@ bool FSequencerFilterBar::IsGroupFilterActive() const
 bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExtension>& InNode)
 {
 	UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedSequence))
+	if (!FocusedSequence)
 	{
 		return true;
 	}
@@ -1328,7 +1352,7 @@ bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExt
 bool FSequencerFilterBar::PassesAllInternalFilters(const TViewModelPtr<IOutlinerExtension>& InNode)
 {
 	UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedSequence))
+	if (!FocusedSequence)
 	{
 		return true;
 	}
@@ -1367,8 +1391,7 @@ bool FSequencerFilterBar::PassesAllCustomTextFilters(const TViewModelPtr<IOutlin
 
 UWorld* FSequencerFilterBar::GetWorld() const
 {
-	UObject* const PlaybackContext = Sequencer.GetPlaybackContext();
-	if (IsValid(PlaybackContext))
+	if (UObject* const PlaybackContext = Sequencer.GetPlaybackContext())
 	{
 		return PlaybackContext->GetWorld();
 	}
@@ -1385,8 +1408,7 @@ const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 	LevelFilter->UpdateWorld(World);
 
 	// Update the group filter
-	const UMovieSceneSequence* const FocusedMovieSceneSequence = Sequencer.GetFocusedMovieSceneSequence();
-	if (IsValid(FocusedMovieSceneSequence))
+	if (const UMovieSceneSequence* const FocusedMovieSceneSequence = Sequencer.GetFocusedMovieSceneSequence())
 	{
 		GroupFilter->UpdateMovieScene(FocusedMovieSceneSequence->GetMovieScene());
 	}
@@ -1467,7 +1489,10 @@ bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, co
 	}
 
 	const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
-    check(IsValid(SequencerSettings));
+	if (!SequencerSettings)
+	{
+		return false;
+	}
 
 	// Pinning overrides all other filters
 	if (!SequencerSettings->GetIncludePinnedInFilter())
@@ -1718,8 +1743,7 @@ TSharedRef<SComboButton> FSequencerFilterBar::MakeAddFilterButton()
 
 bool FSequencerFilterBar::ShouldShowFilterBarWidget() const
 {
-	const USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (ensure(IsValid(Settings)))
+	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
 	{
 		return Settings->IsFilterBarVisible() && HasAnyFiltersEnabled();
 	}
@@ -1728,8 +1752,7 @@ bool FSequencerFilterBar::ShouldShowFilterBarWidget() const
 
 bool FSequencerFilterBar::IsFilterBarVisible() const
 {
-	const USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (ensure(IsValid(Settings)))
+	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
 	{
 		return Settings->IsFilterBarVisible();
 	}
@@ -1739,7 +1762,7 @@ bool FSequencerFilterBar::IsFilterBarVisible() const
 void FSequencerFilterBar::ToggleFilterBarVisibility()
 {
 	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!ensure(IsValid(Settings)))
+	if (!Settings)
 	{
 		return;
 	}
@@ -1753,8 +1776,7 @@ void FSequencerFilterBar::ToggleFilterBarVisibility()
 
 bool FSequencerFilterBar::IsFilterBarLayout(const EFilterBarLayout InLayout) const
 {
-	const USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (ensure(IsValid(Settings)))
+	if (const USequencerSettings* const Settings = Sequencer.GetSequencerSettings())
 	{
 		return (Settings->GetFilterBarLayout() == InLayout);
 	}
@@ -1764,7 +1786,7 @@ bool FSequencerFilterBar::IsFilterBarLayout(const EFilterBarLayout InLayout) con
 void FSequencerFilterBar::SetToVerticalLayout()
 {
 	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!ensure(IsValid(Settings)))
+	if (!Settings)
 	{
 		return;
 	}
@@ -1777,7 +1799,7 @@ void FSequencerFilterBar::SetToVerticalLayout()
 void FSequencerFilterBar::SetToHorizontalLayout()
 {
 	USequencerSettings* const Settings = Sequencer.GetSequencerSettings();
-	if (!ensure(IsValid(Settings)))
+	if (!Settings)
 	{
 		return;
 	}
@@ -1812,7 +1834,7 @@ TSharedPtr<SSequencerFilterBar> FSequencerFilterBar::GetWidget() const
 bool FSequencerFilterBar::IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const
 {
 	UMovieSceneSequence* const MovieSceneSequence = Sequencer.GetFocusedMovieSceneSequence();
-	if (!IsValid(MovieSceneSequence))
+	if (!MovieSceneSequence)
 	{
 		return false;
 	}

@@ -47,7 +47,7 @@ bool FSequencerTrackFilter_Modified::PassesFilter(FSequencerTrackFilterType InIt
 	FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 
 	const UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
-	if (!IsValid(TrackObject))
+	if (!TrackObject)
 	{
 		return true;
 	}

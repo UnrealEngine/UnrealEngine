@@ -186,7 +186,7 @@ bool FSequencerTrackFilter_Subsequence::PassesFilter(FSequencerTrackFilterType I
 {
 	FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 	const UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
-	return IsValid(TrackObject)
+	return TrackObject
 		&& TrackObject->IsA(UMovieSceneSubTrack::StaticClass())
 		&& !TrackObject->IsA(UMovieSceneCinematicShotTrack::StaticClass());
 }

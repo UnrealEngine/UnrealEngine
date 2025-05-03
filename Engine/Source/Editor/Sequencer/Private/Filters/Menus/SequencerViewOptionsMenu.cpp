@@ -43,13 +43,13 @@ TSharedRef<SWidget> FSequencerViewOptionsMenu::CreateMenu(const TWeakPtr<FSequen
 
 void FSequencerViewOptionsMenu::PopulateMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	USequencerMenuContext* const Context = InMenu->FindContext<USequencerMenuContext>();
-	if (!IsValid(Context))
+	if (!Context)
 	{
 		return;
 	}
@@ -152,7 +152,7 @@ void FSequencerViewOptionsMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 
 void FSequencerViewOptionsMenu::CreateFilterBarOptionsSection(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
@@ -204,7 +204,7 @@ bool FSequencerViewOptionsMenu::IsIncludePinnedInFilter() const
 	}
 
 	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return false;
 	}
@@ -221,7 +221,7 @@ void FSequencerViewOptionsMenu::ToggleIncludePinnedInFilter()
 	}
 
 	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return;
 	}
@@ -240,7 +240,7 @@ bool FSequencerViewOptionsMenu::IsAutoExpandPassedFilterNodes() const
 	}
 
 	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return false;
 	}
@@ -257,7 +257,7 @@ void FSequencerViewOptionsMenu::ToggleAutoExpandPassedFilterNodes()
 	}
 
 	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return;
 	}
@@ -276,7 +276,7 @@ bool FSequencerViewOptionsMenu::IsLinkFiltersWithCurveEditor() const
 	}
 
 	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return false;
 	}
@@ -293,7 +293,7 @@ void FSequencerViewOptionsMenu::ToggleLinkFiltersWithCurveEditor()
 	}
 
 	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return;
 	}

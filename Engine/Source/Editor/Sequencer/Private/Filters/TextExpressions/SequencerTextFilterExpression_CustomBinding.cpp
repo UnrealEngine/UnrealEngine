@@ -50,7 +50,7 @@ bool FSequencerTextFilterExpression_CustomBinding::TestComplexExpression(const F
 	FGuid ObjectBindingID = ObjectBindingExtension->GetObjectGuid();
 
 	const UMovieSceneSequence* FocusedSequence = GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedSequence))
+	if (!FocusedSequence)
 	{
 		return true;
 	}

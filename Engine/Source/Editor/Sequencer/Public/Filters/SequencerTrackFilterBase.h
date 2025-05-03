@@ -40,7 +40,7 @@ public:
 	template<typename InTrackClassType>
 	static bool IsSequenceTrackSupported(UMovieSceneSequence* const InSequence)
 	{
-		const ETrackSupport Support = IsValid(InSequence)
+		const ETrackSupport Support = InSequence
 			? InSequence->IsTrackSupported(InTrackClassType::StaticClass())
 			: ETrackSupport::NotSupported;
 		return Support == ETrackSupport::Supported;
@@ -105,7 +105,7 @@ public:
 	{
 		FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 		const UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
-		return IsValid(TrackObject) && TrackObject->IsA(InClassType::StaticClass());
+		return TrackObject && TrackObject->IsA(InClassType::StaticClass());
 	}
 	//~ End IFilter
 
@@ -135,7 +135,7 @@ public:
 		FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
 
 		UObject* const BoundObject = FilterData.ResolveTrackBoundObject(GetSequencer(), InItem);
-		if (!IsValid(BoundObject))
+		if (!BoundObject)
 		{
 			return false;
 		}

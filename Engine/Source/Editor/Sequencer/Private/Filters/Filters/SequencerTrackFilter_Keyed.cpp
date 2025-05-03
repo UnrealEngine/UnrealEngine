@@ -77,7 +77,7 @@ bool FSequencerTrackFilter_Keyed::DoesTrackExtensionHaveKeys(const TWeakViewMode
 	}
 
 	UMovieSceneTrack* const TrackObject = Track->GetTrack();
-	if (!IsValid(TrackObject))
+	if (!TrackObject)
 	{
 		return false;
 	}

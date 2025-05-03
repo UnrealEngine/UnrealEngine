@@ -182,8 +182,7 @@ UMovieSceneTrack* FSequencerFilterData::ResolveMovieSceneTrackObject(FSequencerT
 
 	if (const TViewModelPtr<ITrackExtension> AncestorTrackModel = InNode->FindAncestorOfType<ITrackExtension>(true))
 	{
-		UMovieSceneTrack* const TrackObject = AncestorTrackModel->GetTrack();
-		if (IsValid(TrackObject))
+		if (UMovieSceneTrack* const TrackObject = AncestorTrackModel->GetTrack())
 		{
 			ResolvedTrackObjects.Add(WeakOutlinerNode, TrackObject);
 			return TrackObject;
@@ -215,8 +214,7 @@ UObject* FSequencerFilterData::ResolveTrackBoundObject(ISequencer& InSequencer, 
 
 	if (const TViewModelPtr<IObjectBindingExtension> ObjectBindingModel = InNode->FindAncestorOfType<IObjectBindingExtension>(true))
 	{
-		UObject* const BoundObject = InSequencer.FindSpawnedObjectOrTemplate(ObjectBindingModel->GetObjectGuid());
-		if (IsValid(BoundObject))
+		if (UObject* const BoundObject = InSequencer.FindSpawnedObjectOrTemplate(ObjectBindingModel->GetObjectGuid()))
 		{
 			ResolvedObjects.Add(WeakOutlinerNode, BoundObject);
 			return BoundObject;

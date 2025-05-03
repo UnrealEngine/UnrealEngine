@@ -42,13 +42,13 @@ bool FSequencerTextFilterExpression_Group::TestComplexExpression(const FName& In
 	const ISequencer& Sequencer = FilterInterface.GetSequencer();
 
 	const UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedSequence))
+	if (!FocusedSequence)
 	{
 		return true;
 	}
 
 	UMovieScene* const FocusedMovieScene = FocusedSequence->GetMovieScene();
-	if (!IsValid(FocusedMovieScene))
+	if (!FocusedMovieScene)
 	{
 		return true;
 	}

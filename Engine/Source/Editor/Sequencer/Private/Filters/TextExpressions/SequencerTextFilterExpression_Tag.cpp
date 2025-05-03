@@ -41,7 +41,7 @@ bool FSequencerTextFilterExpression_Tag::TestComplexExpression(const FName& InKe
 	}
 
 	const UMovieScene* const MovieScene = GetFocusedGetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return true;
 	}

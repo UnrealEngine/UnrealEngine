@@ -45,13 +45,13 @@ TSharedRef<SWidget> FSequencerTrackFilterMenu::CreateMenu(const TSharedRef<FSequ
 
 void FSequencerTrackFilterMenu::PopulateMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	USequencerFilterBarContext* const Context = InMenu->FindContext<USequencerFilterBarContext>();
-	if (!IsValid(Context))
+	if (!Context)
 	{
 		return;
 	}
@@ -105,8 +105,7 @@ void FSequencerTrackFilterMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 		));
 
 	const USequencerSettings* const SequencerSettings = FilterBar->GetSequencer().GetSequencerSettings();
-	check(IsValid(SequencerSettings));
-	if (SequencerSettings->GetUseFilterSubmenusForCategories())
+	if (SequencerSettings && SequencerSettings->GetUseFilterSubmenusForCategories())
 	{
 		Section.AddSeparator(NAME_None);
 	}
@@ -121,7 +120,7 @@ void FSequencerTrackFilterMenu::PopulateCommonFilterSections(UToolMenu& InMenu)
 	}
 
 	const USequencerSettings* const SequencerSettings = FilterBar->GetSequencer().GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return;
 	}
@@ -204,7 +203,7 @@ void FSequencerTrackFilterMenu::PopulateOtherFilterSections(UToolMenu& InMenu)
 
 void FSequencerTrackFilterMenu::FillLevelFilterMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
@@ -218,7 +217,7 @@ void FSequencerTrackFilterMenu::FillLevelFilterMenu(UToolMenu* const InMenu)
 	FToolMenuSection& LevelsSection = InMenu->FindOrAddSection(TEXT("Levels"), LOCTEXT("LevelFilters", "Level Filters"));
 
 	const UWorld* const World = FilterBar->GetWorld();
-	if (!IsValid(World))
+	if (!World)
 	{
 		return;
 	}
@@ -241,7 +240,7 @@ void FSequencerTrackFilterMenu::FillLevelFilterMenu(UToolMenu* const InMenu)
 
 void FSequencerTrackFilterMenu::FillGroupFilterMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
@@ -264,13 +263,13 @@ void FSequencerTrackFilterMenu::FillGroupFilterMenu(UToolMenu* const InMenu)
 		FUIAction(FExecuteAction::CreateSP(this, &FSequencerTrackFilterMenu::OpenNodeGroupsManager)));
 
 	const UMovieSceneSequence* const FocusedMovieSequence = Sequencer.GetRootMovieSceneSequence();
-	if (!IsValid(FocusedMovieSequence))
+	if (!FocusedMovieSequence)
 	{
 		return;
 	}
 
 	UMovieScene* const FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
-	if (!IsValid(FocusedMovieScene))
+	if (!FocusedMovieScene)
 	{
 		return;
 	}
@@ -295,7 +294,7 @@ void FSequencerTrackFilterMenu::FillGroupFilterMenu(UToolMenu* const InMenu)
 
 void FSequencerTrackFilterMenu::FillCustomTextFiltersMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
@@ -394,7 +393,7 @@ void FSequencerTrackFilterMenu::FillFiltersMenuCategory(FToolMenuSection& InOutS
 
 void FSequencerTrackFilterMenu::FillFiltersMenuCategory(UToolMenu* const InMenu, const TSharedRef<FFilterCategory> InMenuCategory)
 {
-	if (IsValid(InMenu))
+	if (InMenu)
 	{
 		FillFiltersMenuCategory(InMenu->AddSection(TEXT("Section")), InMenuCategory);
 	}
@@ -615,7 +614,7 @@ ECheckBoxState FSequencerTrackFilterMenu::GetAllLevelsCheckState() const
 
 void FSequencerTrackFilterMenu::OnNodeGroupFilterClicked(UMovieSceneNodeGroup* const InNodeGroup)
 {
-	if (IsValid(InNodeGroup))
+	if (InNodeGroup)
 	{
 		InNodeGroup->SetEnableFilter(!InNodeGroup->GetEnableFilter());
 	}
@@ -651,13 +650,13 @@ ECheckBoxState FSequencerTrackFilterMenu::GetAllGroupsCheckState() const
 	}
 
 	const UMovieSceneSequence* const RootSequence = FilterBar->GetSequencer().GetRootMovieSceneSequence();
-	if (!IsValid(RootSequence))
+	if (!RootSequence)
 	{
 		return ECheckBoxState::Unchecked;
 	}
 
 	UMovieScene* const FocusedMovieScene = RootSequence->GetMovieScene();
-	if (!IsValid(FocusedMovieScene))
+	if (!FocusedMovieScene)
 	{
 		return ECheckBoxState::Unchecked;
 	}

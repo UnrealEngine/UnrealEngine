@@ -16,7 +16,7 @@
 TSharedRef<SWidget> FSequencerTrackFilterContextMenu::CreateMenuWidget(const TSharedRef<FSequencerTrackFilter>& InFilter)
 {
 	UToolMenus* const ToolMenus = UToolMenus::Get();
-	check(IsValid(ToolMenus));
+	check(ToolMenus);
 
 	const FName FilterMenuName = TEXT("Sequencer.TrackFilterContextMenu");
 	if (!ToolMenus->IsMenuRegistered(FilterMenuName))
@@ -43,13 +43,13 @@ TSharedRef<SWidget> FSequencerTrackFilterContextMenu::CreateMenuWidget(const TSh
 
 void FSequencerTrackFilterContextMenu::PopulateMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	USequencerFilterMenuContext* const Context = InMenu->FindContext<USequencerFilterMenuContext>();
-	if (!IsValid(Context))
+	if (!Context)
 	{
 		return;
 	}
@@ -237,8 +237,7 @@ void FSequencerTrackFilterContextMenu::OnDeleteFilter()
 	FilterInterface.SetFilterActiveByDisplayName(FilterName, false);
 	FilterInterface.RemoveCustomTextFilter(CustomTextFilter.ToSharedRef(), false);
 
-	USequencerSettings* const SequencerSettings = FilterInterface.GetSequencer().GetSequencerSettings();
-	if (IsValid(SequencerSettings))
+	if (USequencerSettings* const SequencerSettings = FilterInterface.GetSequencer().GetSequencerSettings())
 	{
 		FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(FilterInterface.GetIdentifier(), false);
 

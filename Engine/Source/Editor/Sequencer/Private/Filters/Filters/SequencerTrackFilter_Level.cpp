@@ -80,7 +80,7 @@ bool FSequencerTrackFilter_Level::PassesFilter(FSequencerTrackFilterType InItem)
 		}
 
 		const UPackage* const Package = Object->GetPackage();
-		if (!IsValid(Package))
+		if (!Package)
 		{
 			continue;
 		}
@@ -198,7 +198,7 @@ void FSequencerTrackFilter_Level::UpdateWorld(UWorld* const InWorld)
 
 		CachedWorld.Reset();
 
-		if (IsValid(InWorld))
+		if (InWorld)
 		{
 			CachedWorld = InWorld;
 			CachedWorld.Get()->OnLevelsChanged().AddRaw(this, &FSequencerTrackFilter_Level::HandleLevelsChanged);
@@ -230,7 +230,7 @@ void FSequencerTrackFilter_Level::HandleLevelsChanged()
 	TSet<FString> OldWorldLevels = AllWorldLevels;
 	for (const ULevel* const Level : WorldLevels)
 	{
-		if (IsValid(Level))
+		if (Level)
 		{
 			const FString LevelName = FPackageName::GetShortName(Level->GetPackage()->GetName());
 			AllWorldLevels.Add(LevelName);
