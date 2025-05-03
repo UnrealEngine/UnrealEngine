@@ -14,11 +14,9 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SNavigationToolTreeRow.h"
 
-using namespace UE::Sequencer::NavigationTool;
-
 #define LOCTEXT_NAMESPACE "SNavigationToolTake"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnTakeEntrySelected, const TSharedPtr<SNavigationToolTake::FTakeItemInfo> /*InTakeInfo*/);
@@ -389,6 +387,6 @@ void SNavigationToolTake::SetActiveTake(UMovieSceneSequence* const InSequence)
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

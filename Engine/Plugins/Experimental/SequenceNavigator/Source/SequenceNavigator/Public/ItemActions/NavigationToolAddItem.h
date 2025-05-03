@@ -5,7 +5,7 @@
 #include "Items/NavigationToolItemParameters.h"
 #include "NavigationToolItemAction.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationTool;
@@ -31,4 +31,4 @@ protected:
 	FNavigationToolAddItemParams AddParams;
 };
 
-}
+} // namespace UE::SequenceNavigator

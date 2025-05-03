@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolItemUtils"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 bool CompareToolItemOrder(const FNavigationToolItemPtr& InA, const FNavigationToolItemPtr& InB)
@@ -110,7 +110,7 @@ void RemoveSequenceDisplayNameParentPrefix(FText& InOutDisplayName
 	, const TSharedRef<FNavigationToolSequence>& InSequenceItem)
 {
 	UMovieSceneSequence* const Sequence = InSequenceItem->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
@@ -129,15 +129,14 @@ void RemoveSequenceDisplayNameParentPrefix(FText& InOutDisplayName
 	}
 
 	UMovieSceneSequence* const ParentSequence = ParentSequenceItem->GetSequence();
-	if (!IsValid(ParentSequence))
+	if (!ParentSequence)
 	{
 		return;
 	}
 
 	const UMovieSceneCinematicShotSection* const ShotSection = Cast<UMovieSceneCinematicShotSection>(InSequenceItem->GetSubSection());
 
-	FText NewSequenceName = IsValid(ShotSection)
-		? FText::FromString(ShotSection->GetShotDisplayName()) : Sequence->GetDisplayName();
+	FText NewSequenceName = ShotSection ? FText::FromString(ShotSection->GetShotDisplayName()) : Sequence->GetDisplayName();
 	if (NewSequenceName.IsEmpty())
 	{
 		return;
@@ -176,6 +175,6 @@ void AppendSequenceDisplayNameDirtyStatus(FText& InOutDisplayName
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -8,7 +8,7 @@
 #include "NavigationToolItemTypeId.h"
 #include "Providers/NavigationToolProvider.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationTool;
@@ -207,4 +207,4 @@ protected:
 	TMap<FIconCustomizationKey, TSharedPtr<INavigationToolIconCustomization>> IconRegistry;
 };
 
-} // namespace UE::Sequencer::NavigationTool
+} // namespace UE::SequenceNavigator

@@ -5,7 +5,7 @@
 #include "NavigationToolItemAction.h"
 #include "Items/NavigationToolItemParameters.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationTool;
@@ -29,4 +29,4 @@ protected:
 	FNavigationToolRemoveItemParams RemoveParams;
 };
 
-}
+} // namespace UE::SequenceNavigator

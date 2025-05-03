@@ -16,7 +16,7 @@ struct FPointerEvent;
 struct FSlateBrush;
 struct FSlateColor;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -70,4 +70,4 @@ private:
 	TUniquePtr<FScopedTransaction> UndoTransaction;
 };
 
-}
+} // namespace UE::SequenceNavigator

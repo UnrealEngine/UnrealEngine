@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolSubTrack"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -38,19 +38,16 @@ void FNavigationToolSubTrack::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 {
 	Super::FindChildren(OutChildren, bInRecursive);
 
-	UMovieSceneSubTrack* const SubTrack = GetSubTrack();
-	if (IsValid(SubTrack))
+	if (UMovieSceneSubTrack* const SubTrack = GetSubTrack())
 	{
 		const TSharedRef<FNavigationToolSubTrack> SharedThisRef = SharedThis(this);
 
 		const TArray<UMovieSceneSection*>& AllSections = SubTrack->GetAllSections();
 		for (int32 Index = 0; Index < AllSections.Num(); ++Index)
 		{
-			UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(AllSections[Index]);
-			if (IsValid(SubSection))
+			if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(AllSections[Index]))
 			{
-				UMovieSceneSequence* const Sequence = SubSection->GetSequence();
-				if (IsValid(Sequence))
+				if (UMovieSceneSequence* const Sequence = SubSection->GetSequence())
 				{
 					const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolSequence>(GetProvider(), SharedThisRef, Sequence, SubSection, Index);
 					OutChildren.Add(NewItem);
@@ -81,8 +78,7 @@ UMovieSceneSubTrack* FNavigationToolSubTrack::GetSubTrack() const
 
 EItemSequenceInactiveState FNavigationToolSubTrack::GetInactiveState() const
 {
-	UMovieSceneSubSection* const ThisSubSection = Cast<UMovieSceneSubSection>(WeakSection.Get());
-	if (IsValid(ThisSubSection))
+	if (UMovieSceneSubSection* const ThisSubSection = Cast<UMovieSceneSubSection>(WeakSection.Get()))
 	{
 		return ThisSubSection->IsActive() ? EItemSequenceInactiveState::None : EItemSequenceInactiveState::Inactive;
 	}
@@ -104,8 +100,7 @@ void FNavigationToolSubTrack::SetIsInactive(const bool bInIsInactive)
 {
 	const bool bNewActiveState = !bInIsInactive;
 
-	UMovieSceneSubSection* const ThisSubSection = Cast<UMovieSceneSubSection>(WeakSection.Get());
-	if (IsValid(ThisSubSection))
+	if (UMovieSceneSubSection* const ThisSubSection = Cast<UMovieSceneSubSection>(WeakSection.Get()))
 	{
 		if (ThisSubSection->IsActive() != bNewActiveState)
 		{
@@ -143,8 +138,7 @@ void FNavigationToolSubTrack::SetMarkerVisibility(const bool bInVisible)
 		return;
 	}
 
-	UMovieSceneSubSection* const ThisSubSection = Cast<UMovieSceneSubSection>(WeakSection.Get());
-	if (IsValid(ThisSubSection))
+	if (UMovieSceneSubSection* const ThisSubSection = Cast<UMovieSceneSubSection>(WeakSection.Get()))
 	{
 		UMovieSceneSequence* const Sequence = ThisSubSection->GetSequence();
 		const bool bIsVisible = IsGloballyMarkedFramesForSequence(Sequence);
@@ -161,6 +155,6 @@ void FNavigationToolSubTrack::SetMarkerVisibility(const bool bInVisible)
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

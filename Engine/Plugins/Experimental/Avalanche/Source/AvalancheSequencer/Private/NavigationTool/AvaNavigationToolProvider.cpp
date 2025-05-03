@@ -71,7 +71,7 @@ FText FAvaNavigationToolProvider::GetDefaultColumnView() const
 	return MotionDesignColumnViewName;
 }
 
-FNavigationToolSaveState* FAvaNavigationToolProvider::GetSaveState(const UE::Sequencer::NavigationTool::INavigationTool& InTool) const
+FNavigationToolSaveState* FAvaNavigationToolProvider::GetSaveState(const UE::SequenceNavigator::INavigationTool& InTool) const
 {
 #if WITH_EDITOR
 	if (IAvaSceneInterface* const AvaScene = GetSceneInterface(InTool))
@@ -82,7 +82,7 @@ FNavigationToolSaveState* FAvaNavigationToolProvider::GetSaveState(const UE::Seq
 	return nullptr;
 }
 
-void FAvaNavigationToolProvider::SetSaveState(const UE::Sequencer::NavigationTool::INavigationTool& InTool, const FNavigationToolSaveState& InSaveState) const
+void FAvaNavigationToolProvider::SetSaveState(const UE::SequenceNavigator::INavigationTool& InTool, const FNavigationToolSaveState& InSaveState) const
 {
 #if WITH_EDITOR
 	if (IAvaSceneInterface* const AvaScene = GetSceneInterface(InTool))
@@ -148,7 +148,7 @@ void FAvaNavigationToolProvider::OnActivate()
 	ExtendToolToolBar();
 	ExtendToolItemContextMenu();
 
-	//DragDropInitializedDelegate = UE::Sequencer::NavigationTool::FNavigationToolExtender::OnItemDragDropOpInitialized()
+	//DragDropInitializedDelegate = UE::SequenceNavigator::FNavigationToolExtender::OnItemDragDropOpInitialized()
 	//	.AddSP(this, &FAvaNavigationToolProvider::ExtendToolItemDragDropOp);
 }
 
@@ -157,13 +157,13 @@ void FAvaNavigationToolProvider::OnDeactivate()
 	RemoveToolToolBarExtension();
 	RemoveToolItemContextMenuExtension();
 
-	//UE::Sequencer::NavigationTool::FNavigationToolExtender::OnItemDragDropOpInitialized()
+	//UE::SequenceNavigator::FNavigationToolExtender::OnItemDragDropOpInitialized()
 	//	.Remove(DragDropInitializedDelegate);
 }
 
-void FAvaNavigationToolProvider::OnExtendColumns(UE::Sequencer::NavigationTool::FNavigationToolColumnExtender& OutExtender)
+void FAvaNavigationToolProvider::OnExtendColumns(UE::SequenceNavigator::FNavigationToolColumnExtender& OutExtender)
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	// Support built in columns
 	OutExtender.AddColumn<FNavigationToolPlayheadColumn>();
@@ -195,7 +195,7 @@ void FAvaNavigationToolProvider::OnExtendColumns(UE::Sequencer::NavigationTool::
 
 void FAvaNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews)
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	FNavigationToolColumnView& MotionDesignColumnView = OutColumnViews
 		.FindOrAdd(FNavigationToolColumnView(MotionDesignColumnViewName));
@@ -211,12 +211,12 @@ void FAvaNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnV
 	FNavigationToolProvider::OnExtendColumnViews(OutColumnViews);
 }
 
-void FAvaNavigationToolProvider::OnExtendItemChildren(UE::Sequencer::NavigationTool::INavigationTool& InTool
-	, const UE::Sequencer::NavigationTool::FNavigationToolItemPtr& InParentItem
-	, TArray<UE::Sequencer::NavigationTool::FNavigationToolItemPtr>& OutChildren
+void FAvaNavigationToolProvider::OnExtendItemChildren(UE::SequenceNavigator::INavigationTool& InTool
+	, const UE::SequenceNavigator::FNavigationToolItemPtr& InParentItem
+	, TArray<UE::SequenceNavigator::FNavigationToolItemPtr>& OutChildren
 	, const bool bInRecursive)
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutChildren, bInRecursive);
 
@@ -249,8 +249,7 @@ void FAvaNavigationToolProvider::OnExtendItemChildren(UE::Sequencer::NavigationT
 	// Add child sequence items
 	for (const TWeakObjectPtr<UAvaSequence>& RootSequenceWeak : RootWeakSequences)
 	{
-		UAvaSequence* const RootSequence = RootSequenceWeak.Get();
-		if (IsValid(RootSequence))
+		if (UAvaSequence* const RootSequence = RootSequenceWeak.Get())
 		{
 			const FNavigationToolItemPtr NewItem = InTool.FindOrAdd<FNavigationToolAvaSequence>(Provider
 				, InParentItem, RootSequence);
@@ -274,7 +273,7 @@ void FAvaNavigationToolProvider::OnExtendBuiltInFilters(TArray<FNavigationToolBu
 	FNavigationToolProvider::OnExtendBuiltInFilters(OutFilterParams);
 }
 
-IAvaSceneInterface* FAvaNavigationToolProvider::GetSceneInterface(const UE::Sequencer::NavigationTool::INavigationTool& InTool) const
+IAvaSceneInterface* FAvaNavigationToolProvider::GetSceneInterface(const UE::SequenceNavigator::INavigationTool& InTool) const
 {
 	if (const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer())
 	{
@@ -283,7 +282,7 @@ IAvaSceneInterface* FAvaNavigationToolProvider::GetSceneInterface(const UE::Sequ
 	return nullptr;
 }
 
-IAvaSequenceProvider* FAvaNavigationToolProvider::GetSequenceProvider(const UE::Sequencer::NavigationTool::INavigationTool& InTool) const
+IAvaSequenceProvider* FAvaNavigationToolProvider::GetSequenceProvider(const UE::SequenceNavigator::INavigationTool& InTool) const
 {
 	if (const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer())
 	{
@@ -294,8 +293,8 @@ IAvaSequenceProvider* FAvaNavigationToolProvider::GetSequenceProvider(const UE::
 
 void FAvaNavigationToolProvider::ExtendToolToolBar()
 {
-	UToolMenu* const ToolMenu = UToolMenus::Get()->ExtendMenu(UE::Sequencer::NavigationTool::GetToolBarMenuName());
-	if (!IsValid(ToolMenu))
+	UToolMenu* const ToolMenu = UToolMenus::Get()->ExtendMenu(UE::SequenceNavigator::GetToolBarMenuName());
+	if (!ToolMenu)
 	{
 		return;
 	}
@@ -345,8 +344,8 @@ void FAvaNavigationToolProvider::ExtendToolItemContextMenu()
 		return;
 	}
 
-	UToolMenu* const ExtendedMenu = ToolMenus->ExtendMenu(UE::Sequencer::NavigationTool::GetItemContextMenuName());
-	if (!IsValid(ExtendedMenu))
+	UToolMenu* const ExtendedMenu = ToolMenus->ExtendMenu(UE::SequenceNavigator::GetItemContextMenuName());
+	if (!ExtendedMenu)
 	{
 		return;
 	}
@@ -374,8 +373,7 @@ void FAvaNavigationToolProvider::ExtendToolItemContextMenu()
 
 void FAvaNavigationToolProvider::RemoveToolToolBarExtension()
 {
-	UToolMenu* const Menu = UToolMenus::Get()->FindMenu(UE::Sequencer::NavigationTool::GetToolBarMenuName());
-	if (IsValid(Menu))
+	if (UToolMenu* const Menu = UToolMenus::Get()->FindMenu(UE::SequenceNavigator::GetToolBarMenuName()))
 	{
 		Menu->RemoveSection(ToolbarSectionName);
 	}
@@ -383,21 +381,20 @@ void FAvaNavigationToolProvider::RemoveToolToolBarExtension()
 
 void FAvaNavigationToolProvider::RemoveToolItemContextMenuExtension()
 {
-	UToolMenu* const Menu = UToolMenus::Get()->FindMenu(UE::Sequencer::NavigationTool::GetItemContextMenuName());
-	if (IsValid(Menu))
+	if (UToolMenu* const Menu = UToolMenus::Get()->FindMenu(UE::SequenceNavigator::GetItemContextMenuName()))
 	{
 		Menu->RemoveSection(ContextMenuSectionName);
 	}
 }
 
-void FAvaNavigationToolProvider::ExtendToolItemDragDropOp(UE::Sequencer::NavigationTool::FNavigationToolItemDragDropOp& InDragDropOp)
+void FAvaNavigationToolProvider::ExtendToolItemDragDropOp(UE::SequenceNavigator::FNavigationToolItemDragDropOp& InDragDropOp)
 {
-	InDragDropOp.AddDropHandler<UE::Sequencer::NavigationTool::FNavigationToolAvaSequenceDropHandler>(WeakAvaSequencer);
+	InDragDropOp.AddDropHandler<UE::SequenceNavigator::FNavigationToolAvaSequenceDropHandler>(WeakAvaSequencer);
 }
 
 void FAvaNavigationToolProvider::OnSequenceAdded(UAvaSequence* const InAvaSequence)
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	const TSharedPtr<FAvaSequencer> AvaSequencer = StaticCastSharedPtr<FAvaSequencer>(WeakAvaSequencer.Pin());
 	if (!AvaSequencer.IsValid())
@@ -423,7 +420,7 @@ void FAvaNavigationToolProvider::OnSequenceAdded(UAvaSequence* const InAvaSequen
 void FAvaNavigationToolProvider::GeneratePresetMenu(UToolMenu* const InToolMenu)
 {
 	const UAvaSequencerSettings* const SequencerSettings = GetDefault<UAvaSequencerSettings>();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return;
 	}
@@ -475,10 +472,9 @@ void FAvaNavigationToolProvider::GeneratePresetMenu(UToolMenu* const InToolMenu)
 		, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings")
 		, FExecuteAction::CreateLambda([]
 		{
-			ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"));
-			const UAvaSequencerSettings* const AvaSequencerSettings = GetDefault<UAvaSequencerSettings>();
-			if (IsValid(AvaSequencerSettings))
+			if (const UAvaSequencerSettings* const AvaSequencerSettings = GetDefault<UAvaSequencerSettings>())
 			{
+				ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"));
 				SettingsModule.ShowViewer(AvaSequencerSettings->GetContainerName(), AvaSequencerSettings->GetCategoryName(), AvaSequencerSettings->GetSectionName());
 			}
 		}));
@@ -486,7 +482,7 @@ void FAvaNavigationToolProvider::GeneratePresetMenu(UToolMenu* const InToolMenu)
 
 bool FAvaNavigationToolProvider::CanRelabelSequence() const
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	const TSharedPtr<IAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin();
 	if (!AvaSequencer.IsValid())
@@ -507,7 +503,7 @@ bool FAvaNavigationToolProvider::CanRelabelSequence() const
 
 void FAvaNavigationToolProvider::RelabelSequence()
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	const TSharedPtr<IAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin();
 	if (!AvaSequencer.IsValid())
@@ -539,7 +535,7 @@ void FAvaNavigationToolProvider::RelabelSequence()
 
 bool FAvaNavigationToolProvider::CanAddSequenceToSelection() const
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	const TSharedPtr<IAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin();
 	if (!AvaSequencer.IsValid())
@@ -560,7 +556,7 @@ bool FAvaNavigationToolProvider::CanAddSequenceToSelection() const
 
 void FAvaNavigationToolProvider::AddSequenceToSelection()
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	const TSharedPtr<FAvaSequencer> AvaSequencer = WeakAvaSequencer.Pin();
 	if (!AvaSequencer.IsValid())
@@ -588,7 +584,7 @@ void FAvaNavigationToolProvider::AddSequenceToSelection()
 	}
 
 	UAvaSequence* const NewSequence = AvaSequencer->AddSequence(ParentSequence);
-	if (!IsValid(NewSequence))
+	if (!NewSequence)
 	{
 		return;
 	}

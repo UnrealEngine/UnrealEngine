@@ -3,7 +3,7 @@
 #include "Filters/Filters/NavigationToolFilterCollection.h"
 #include "Filters/Filters/NavigationToolFilterBase.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -208,4 +208,4 @@ void FNavigationToolFilterCollection::ForEachFilter(const TFunctionRef<bool(cons
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator

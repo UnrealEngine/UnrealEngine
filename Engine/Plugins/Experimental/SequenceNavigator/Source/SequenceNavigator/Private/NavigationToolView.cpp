@@ -36,7 +36,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolView"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolView::FNavigationToolView(FPrivateToken)
@@ -2213,6 +2213,6 @@ bool FNavigationToolView::UpdateFilters()
 		|| PreviousFilterData != FilterData);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

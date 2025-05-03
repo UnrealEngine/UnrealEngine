@@ -11,7 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolTime"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolTime::Construct(const FArguments& InArgs
@@ -82,7 +82,7 @@ TSharedPtr<INumericTypeInterface<double>> SNavigationToolTime::GetNumericTypeInt
 {
 	if (const TSharedPtr<ISequencer> Sequencer = GetSequencer())
 	{
-		return Sequencer->GetNumericTypeInterface(ENumericIntent::Position);
+		return Sequencer->GetNumericTypeInterface(UE::Sequencer::ENumericIntent::Position);
 	}
 	return nullptr;
 }
@@ -105,6 +105,6 @@ TSharedPtr<ISequencer> SNavigationToolTime::GetSequencer() const
 	return nullptr;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

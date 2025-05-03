@@ -6,7 +6,7 @@
 #include "Filters/NavigationToolFilterData.h"
 #include "NavigationToolDefines.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolBuiltInFilter : public FFilterBase<FNavigationToolItemPtr>
@@ -49,4 +49,4 @@ protected:
 	FNavigationToolBuiltInFilterParams FilterParams;
 };
 
-} // namespace UE::Sequencer::NavigationTool
+} // namespace UE::SequenceNavigator

@@ -4,7 +4,7 @@
 #include "Filters/INavigationToolFilterBar.h"
 #include "Items/INavigationToolItem.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -61,7 +61,7 @@ UMovieSceneSequence* FNavigationToolFilterTextExpressionContext::GetFocusedMovie
 UMovieScene* FNavigationToolFilterTextExpressionContext::GetFocusedGetMovieScene() const
 {
 	const UMovieSceneSequence* const FocusedMovieSceneSequence = GetFocusedMovieSceneSequence();
-	return IsValid(FocusedMovieSceneSequence) ? FocusedMovieSceneSequence->GetMovieScene() : nullptr;
+	return FocusedMovieSceneSequence ? FocusedMovieSceneSequence->GetMovieScene() : nullptr;
 }
 
-}
+} // namespace UE::SequenceNavigator

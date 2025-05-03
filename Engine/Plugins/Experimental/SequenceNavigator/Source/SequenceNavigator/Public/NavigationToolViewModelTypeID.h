@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "NavigationToolCastableTypeTable.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 #define UE_NAVIGATIONTOOL_DECLARE_VIEW_MODEL_TYPE_ID(Type)							\
@@ -106,4 +106,4 @@ struct TNavigationToolAutoRegisterViewModelTypeID : TNavigationToolViewModelType
 {
 };
 
-} // namespace UE::Sequencer::NavigationTool
+} // namespace UE::SequenceNavigator

@@ -41,17 +41,17 @@ namespace UE
 	namespace Sequencer
 	{
 		class SOutlinerView;
-
-		namespace NavigationTool
-		{
-			class FNavigationToolAvaSequence;
-			class FNavigationToolProvider;
-		}
 	}
 
 	namespace AvaSequencer
 	{
 		class FAvaNavigationToolProvider;
+	}
+
+	namespace SequenceNavigator
+	{
+		class FNavigationToolAvaSequence;
+		class FNavigationToolProvider;
 	}
 }
 
@@ -262,7 +262,7 @@ public:
 	// End of FEditorUndoClient
 
 private:
-	TArray<TSharedPtr<UE::Sequencer::NavigationTool::FNavigationToolAvaSequence>> GetSelectedSequenceItems() const;
+	TArray<TSharedPtr<UE::SequenceNavigator::FNavigationToolAvaSequence>> GetSelectedSequenceItems() const;
 
 	TArray<UAvaSequence*> GetSelectedSequences() const;
 

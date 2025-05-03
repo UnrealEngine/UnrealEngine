@@ -11,7 +11,7 @@ class ISequencer;
 class IToolkitHost;
 class USequencerSettings;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationTool;
@@ -65,4 +65,4 @@ protected:
 	FOnVisibilityChanged VisibilityChangedDelegate;
 };
 
-}
+} // namespace UE::SequenceNavigator

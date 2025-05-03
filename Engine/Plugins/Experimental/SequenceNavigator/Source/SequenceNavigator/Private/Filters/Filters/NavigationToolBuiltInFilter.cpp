@@ -4,7 +4,7 @@
 #include "Items/INavigationToolItem.h"
 #include "Items/NavigationToolSequence.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolBuiltInFilter::FNavigationToolBuiltInFilter(const FNavigationToolBuiltInFilterParams& InFilterParams)
@@ -58,7 +58,7 @@ bool FNavigationToolBuiltInFilter::PassesFilter(const FNavigationToolFilterType 
 	auto ItemObjectPassesFilter = [this](const FNavigationToolItemPtr& InItem)
 		{
 			UObject* const ItemObject = InItem->GetItemObject();
-			return IsValid(ItemObject) && FilterParams.IsValidObjectClass(ItemObject->GetClass());
+			return ItemObject && FilterParams.IsValidObjectClass(ItemObject->GetClass());
 		};
 
 	auto ItemTypePassesFilter = [this](const FNavigationToolItemPtr& InItem)
@@ -120,4 +120,4 @@ const FNavigationToolBuiltInFilterParams& FNavigationToolBuiltInFilter::GetFilte
 	return FilterParams;
 }
 
-}
+} // namespace UE::SequenceNavigator

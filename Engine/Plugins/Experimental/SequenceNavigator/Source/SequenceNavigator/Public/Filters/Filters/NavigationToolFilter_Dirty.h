@@ -5,7 +5,7 @@
 #include "Filters/Filters/NavigationToolFilterBase.h"
 #include "Filters/NavigationToolFilterData.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter_Dirty : public FNavigationToolFilter
@@ -34,4 +34,4 @@ protected:
 	static bool IsObjectPackageDirty(const UObject* const InObject);
 };
 
-}
+} // namespace UE::SequenceNavigator

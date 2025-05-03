@@ -7,7 +7,7 @@
 
 class SScrollBox;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -47,4 +47,4 @@ private:
 	TSharedPtr<SScrollBox> ItemListBox;
 };
 
-}
+} // namespace UE::SequenceNavigator

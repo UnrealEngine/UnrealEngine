@@ -7,7 +7,7 @@
 class SWidget;
 class UToolMenu;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolFilterBar;
@@ -29,4 +29,4 @@ protected:
 	TWeakPtr<INavigationToolFilterBar> WeakFilterBar;
 };
 
-}
+} // namespace UE::SequenceNavigator

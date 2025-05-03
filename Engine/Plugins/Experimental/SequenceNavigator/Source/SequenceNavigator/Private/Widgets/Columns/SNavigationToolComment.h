@@ -6,7 +6,7 @@
 #include "Templates/UniquePtr.h"
 #include "Widgets/SCompoundWidget.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -41,4 +41,4 @@ private:
 	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
 };
 
-}
+} // namespace UE::SequenceNavigator

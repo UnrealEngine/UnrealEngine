@@ -5,7 +5,7 @@
 #include "NavigationToolDefines.h"
 #include "UObject/WeakObjectPtr.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using FNavigationToolFilterType = TSharedPtr<INavigationToolItem>;
@@ -52,4 +52,4 @@ protected:
 	TSet<FNavigationToolItemWeakPtr> FilterInNodes;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -7,7 +7,7 @@
 
 class AActor;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -51,4 +51,4 @@ public:
 	AActor* GetActor() const;
 };
 
-}
+} // namespace UE::SequenceNavigator

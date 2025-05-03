@@ -10,7 +10,7 @@ class FFilterCategory;
 class UToolMenu;
 struct FToolMenuSection;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter;
@@ -56,4 +56,4 @@ private:
 	TWeakPtr<INavigationToolFilterBar> WeakFilterBar;
 };
 
-}
+} // namespace UE::SequenceNavigator

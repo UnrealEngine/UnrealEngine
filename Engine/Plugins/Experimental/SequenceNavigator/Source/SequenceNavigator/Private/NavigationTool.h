@@ -21,7 +21,7 @@ class ISequencer;
 class UMovieSceneSequence;
 class USequencerSettings;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolBuiltInFilter;
@@ -92,7 +92,7 @@ public:
 	virtual TSharedRef<FNavigationToolItem> GetTreeRoot() const override;
 
 	virtual FNavigationToolItemPtr FindItem(const FNavigationToolItemId& InItemId) const override;
-	virtual TArray<FNavigationToolItemPtr> TryFindItems(const FViewModelPtr& InViewModel) const override;
+	virtual TArray<FNavigationToolItemPtr> TryFindItems(const UE::Sequencer::FViewModelPtr& InViewModel) const override;
 
 	virtual void SetIgnoreNotify(const ENavigationToolIgnoreNotifyFlags InFlag, const bool bInIgnore) override;
 
@@ -256,4 +256,4 @@ private:
 	TArray<TSharedPtr<FNavigationToolBuiltInFilter>> GlobalFilters;
 };
 
-}
+} // namespace UE::SequenceNavigator

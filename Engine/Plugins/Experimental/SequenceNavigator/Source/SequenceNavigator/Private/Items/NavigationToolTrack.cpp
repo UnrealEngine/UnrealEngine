@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolTrack"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolTrack::FNavigationToolTrack(INavigationTool& InTool
@@ -67,8 +67,7 @@ void FNavigationToolTrack::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 
 FText FNavigationToolTrack::GetDisplayName() const
 {
-	UMovieSceneTrack* const Track = GetTrack();
-	if (IsValid(Track))
+	if (UMovieSceneTrack* const Track = GetTrack())
 	{
 		return Track->GetDisplayName();
 	}
@@ -77,8 +76,7 @@ FText FNavigationToolTrack::GetDisplayName() const
 
 FText FNavigationToolTrack::GetClassName() const
 {
-	UMovieSceneTrack* const Track = GetTrack();
-	if (IsValid(Track))
+	if (UMovieSceneTrack* const Track = GetTrack())
 	{
 		return FText::FromString(Track->GetClass()->GetName());
 	}
@@ -88,7 +86,7 @@ FText FNavigationToolTrack::GetClassName() const
 const FSlateBrush* FNavigationToolTrack::GetDefaultIconBrush() const
 {
 	UMovieSceneTrack* const Track = GetTrack();
-	if (!IsValid(Track))
+	if (!Track)
 	{
 		return nullptr;
 	}
@@ -114,8 +112,7 @@ FSlateIcon FNavigationToolTrack::GetIcon() const
 
 FText FNavigationToolTrack::GetIconTooltipText() const
 {
-	const UMovieSceneTrack* const Track = GetTrack();
-	if (IsValid(Track))
+	if (const UMovieSceneTrack* const Track = GetTrack())
 	{
 		return Track->GetClass()->GetDisplayNameText();
 	}
@@ -125,13 +122,12 @@ FText FNavigationToolTrack::GetIconTooltipText() const
 bool FNavigationToolTrack::IsSelected(const FNavigationToolScopedSelection& InSelection) const
 {
 	UMovieSceneTrack* const Track = GetTrack();
-	return IsValid(Track) && InSelection.IsSelected(Track);
+	return Track && InSelection.IsSelected(Track);
 }
 
 void FNavigationToolTrack::Select(FNavigationToolScopedSelection& InSelection) const
 {
-	UMovieSceneTrack* const Track = GetTrack();
-	if (IsValid(Track))
+	if (UMovieSceneTrack* const Track = GetTrack())
 	{
 		InSelection.Select(Track);
 	}
@@ -150,7 +146,7 @@ void FNavigationToolTrack::OnDoubleClick()
 	}
 
 	UMovieSceneTrack* const Track = GetTrack();
-	if (!IsValid(Track))
+	if (!Track)
 	{
 		return;
 	}
@@ -283,8 +279,10 @@ int32 FNavigationToolTrack::GetSectionIndex() const
 	return SectionIndex;
 }
 
-TViewModelPtr<FTrackModel> FNavigationToolTrack::GetViewModel() const
+UE::Sequencer::TViewModelPtr<UE::Sequencer::FTrackModel> FNavigationToolTrack::GetViewModel() const
 {
+	using namespace UE::Sequencer;
+
 	UMovieSceneTrack* const Track = GetTrack();
 	if (!IsValid(Track))
 	{
@@ -318,6 +316,6 @@ TViewModelPtr<FTrackModel> FNavigationToolTrack::GetViewModel() const
 	return StorageExtension->FindModelForTrack(Track);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

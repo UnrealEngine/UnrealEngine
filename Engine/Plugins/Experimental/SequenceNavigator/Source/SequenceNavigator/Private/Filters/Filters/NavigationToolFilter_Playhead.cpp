@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilter_Playhead"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -123,13 +123,13 @@ void FNavigationToolFilter_Playhead::OnEndScrubbingEvent()
 FTimerManager* FNavigationToolFilter_Playhead::GetTimerManager() const
 {
 	UObject* const ContextObject = FilterInterface.GetSequencer().GetPlaybackContext();
-	if (!IsValid(ContextObject))
+	if (!ContextObject)
 	{
 		return nullptr;
 	}
 
 	UWorld* const World = ContextObject->GetWorld();
-	if (!IsValid(World))
+	if (!World)
 	{
 		return nullptr;
 	}
@@ -161,6 +161,6 @@ void FNavigationToolFilter_Playhead::StopRefreshTimer()
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

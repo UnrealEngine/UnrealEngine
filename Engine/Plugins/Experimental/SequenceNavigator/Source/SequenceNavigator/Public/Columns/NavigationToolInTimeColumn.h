@@ -4,7 +4,7 @@
 
 #include "Columns/NavigationToolColumn.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -31,4 +31,4 @@ protected:
 	//~ End INavigationToolColumn
 };
 
-}
+} // namespace UE::SequenceNavigator

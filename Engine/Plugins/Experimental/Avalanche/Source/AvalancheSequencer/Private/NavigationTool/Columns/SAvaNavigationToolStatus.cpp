@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "SAvaNavigationToolStatus"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SAvaNavigationToolStatus::Construct(const FArguments& InArgs
@@ -81,7 +81,7 @@ void SAvaNavigationToolStatus::Tick(const FGeometry& InAllottedGeometry, const d
 	}
 
 	UAvaSequence* const Sequence = AvaSequenceItem->GetAvaSequence();
-	if (!ensure(IsValid(Sequence)))
+	if (!Sequence)
 	{
 		return;
 	}
@@ -100,7 +100,7 @@ void SAvaNavigationToolStatus::Tick(const FGeometry& InAllottedGeometry, const d
 
 	UAvaSequencePlayer* const Player = PlaybackObject->GetSequencePlayer(Sequence);
 
-	bSequenceInProgress = IsValid(Player);
+	bSequenceInProgress = Player != nullptr;
 	if (bSequenceInProgress)
 	{
 		const EMovieScenePlayerStatus::Type Status = Player->GetPlaybackStatus();
@@ -141,6 +141,6 @@ TOptional<float> SAvaNavigationToolStatus::GetProgressPercent() const
 	return Progress;
 }
 
-} // UE::Sequencer::NavigationTool
+} // UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

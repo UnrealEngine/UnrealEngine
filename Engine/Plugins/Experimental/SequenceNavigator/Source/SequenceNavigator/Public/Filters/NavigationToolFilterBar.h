@@ -15,7 +15,7 @@ class SSequencerSearchBox;
 class UNavigationToolSettings;
 enum class EFilterBarLayout : uint8;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationTool;
@@ -273,4 +273,4 @@ private:
 	bool TryDeleteCustomTextFilter(const FString& InFilterName, FText& OutErrorText);
 };
 
-}
+} // namespace UE::SequenceNavigator

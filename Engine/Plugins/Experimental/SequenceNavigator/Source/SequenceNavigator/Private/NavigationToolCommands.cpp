@@ -5,7 +5,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolCommands"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolCommands::FNavigationToolCommands()
@@ -136,6 +136,6 @@ void FNavigationToolCommands::RegisterCommands()
 		, FInputChord());
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -4,7 +4,7 @@
 
 #include "DragDropOps/Handlers/NavigationToolItemDropHandler.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /** Class that handles Dropping Sequence Items into a Target Item */
@@ -23,4 +23,4 @@ private:
 	void MoveItems(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem);
 };
 
-}
+} // namespace UE::SequenceNavigator

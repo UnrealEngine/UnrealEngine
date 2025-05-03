@@ -78,9 +78,9 @@ void FLevelSequenceNavigationToolProvider::OnDeactivate()
 		.Remove(DragDropInitializedDelegate);*/
 }
 
-void FLevelSequenceNavigationToolProvider::OnExtendColumns(UE::Sequencer::NavigationTool::FNavigationToolColumnExtender& OutExtender)
+void FLevelSequenceNavigationToolProvider::OnExtendColumns(UE::SequenceNavigator::FNavigationToolColumnExtender& OutExtender)
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	OutExtender.AddColumn<FNavigationToolPlayheadColumn>();
 	OutExtender.AddColumn<FNavigationToolDeactiveStateColumn>();
@@ -108,7 +108,7 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumns(UE::Sequencer::Naviga
 
 void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews)
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	FNavigationToolColumnView& AnimationColumnView = OutColumnViews
 		.FindOrAdd(FNavigationToolColumnView(AnimationColumnViewName));
@@ -127,12 +127,12 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationT
 	FNavigationToolProvider::OnExtendColumnViews(OutColumnViews);
 }
 
-void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(UE::Sequencer::NavigationTool::INavigationTool& InTool
-	, const UE::Sequencer::NavigationTool::FNavigationToolItemPtr& InParentItem
-	, TArray<UE::Sequencer::NavigationTool::FNavigationToolItemPtr>& OutChildren
+void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(UE::SequenceNavigator::INavigationTool& InTool
+	, const UE::SequenceNavigator::FNavigationToolItemPtr& InParentItem
+	, TArray<UE::SequenceNavigator::FNavigationToolItemPtr>& OutChildren
 	, const bool bInRecursive)
 {
-	using namespace UE::Sequencer::NavigationTool;
+	using namespace UE::SequenceNavigator;
 
 	FNavigationToolProvider::OnExtendItemChildren(InTool, InParentItem, OutChildren, bInRecursive);
 
@@ -149,7 +149,7 @@ void FLevelSequenceNavigationToolProvider::OnExtendItemChildren(UE::Sequencer::N
 	}
 
 	UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
-	if (!IsValid(RootSequence))
+	if (!RootSequence)
 	{
 		return;
 	}
@@ -175,7 +175,7 @@ void FLevelSequenceNavigationToolProvider::OnExtendBuiltInFilters(TArray<FNaviga
 	FNavigationToolProvider::OnExtendBuiltInFilters(OutFilterParams);
 }
 
-FMovieSceneEditorData* FLevelSequenceNavigationToolProvider::GetRootMovieSceneEditorData(const UE::Sequencer::NavigationTool::INavigationTool& InTool) const
+FMovieSceneEditorData* FLevelSequenceNavigationToolProvider::GetRootMovieSceneEditorData(const UE::SequenceNavigator::INavigationTool& InTool) const
 {
 	const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer();
 	if (!Sequencer.IsValid())
@@ -184,13 +184,13 @@ FMovieSceneEditorData* FLevelSequenceNavigationToolProvider::GetRootMovieSceneEd
 	}
 
 	UMovieSceneSequence* const RootMovieSceneSequence = Sequencer->GetRootMovieSceneSequence();
-	if (!IsValid(RootMovieSceneSequence))
+	if (!RootMovieSceneSequence)
 	{
 		return nullptr;
 	}
 
 	UMovieScene* const RootMovieScene = RootMovieSceneSequence->GetMovieScene();
-	if (!IsValid(RootMovieScene))
+	if (!RootMovieScene)
 	{
 		return nullptr;
 	}
@@ -198,7 +198,7 @@ FMovieSceneEditorData* FLevelSequenceNavigationToolProvider::GetRootMovieSceneEd
 	return &RootMovieScene->GetEditorData();
 }
 
-FNavigationToolSaveState* FLevelSequenceNavigationToolProvider::GetSaveState(const UE::Sequencer::NavigationTool::INavigationTool& InTool) const
+FNavigationToolSaveState* FLevelSequenceNavigationToolProvider::GetSaveState(const UE::SequenceNavigator::INavigationTool& InTool) const
 {
 	if (FMovieSceneEditorData* const EditorData = GetRootMovieSceneEditorData(InTool))
 	{
@@ -207,7 +207,7 @@ FNavigationToolSaveState* FLevelSequenceNavigationToolProvider::GetSaveState(con
 	return nullptr;
 }
 
-void FLevelSequenceNavigationToolProvider::SetSaveState(const UE::Sequencer::NavigationTool::INavigationTool& InTool
+void FLevelSequenceNavigationToolProvider::SetSaveState(const UE::SequenceNavigator::INavigationTool& InTool
 	, const FNavigationToolSaveState& InSaveState) const
 {
 	if (FMovieSceneEditorData* const EditorData = GetRootMovieSceneEditorData(InTool))

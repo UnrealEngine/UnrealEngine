@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolCustomTextFilterDialog"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 TSharedPtr<SNavigationToolCustomTextFilterDialog> SNavigationToolCustomTextFilterDialog::DialogInstance;
@@ -379,6 +379,6 @@ void SNavigationToolCustomTextFilterDialog::HandleWindowClosed(const TSharedRef<
 	DialogInstance.Reset();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

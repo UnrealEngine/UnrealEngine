@@ -16,7 +16,7 @@ struct FNavigationToolColumnView;
 struct FNavigationToolSaveState;
 enum class EItemDropZone;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolColumnExtender;
@@ -124,4 +124,4 @@ public:
 	virtual void NotifyToolItemDeleted(const FNavigationToolItemPtr& InItem) {}
 };
 
-}
+} // namespace UE::SequenceNavigator

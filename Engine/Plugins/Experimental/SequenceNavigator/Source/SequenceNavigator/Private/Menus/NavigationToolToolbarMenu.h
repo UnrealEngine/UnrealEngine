@@ -9,7 +9,7 @@ class SWidget;
 class UToolMenu;
 enum class ECheckBoxState : uint8;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationTool;
@@ -38,4 +38,4 @@ protected:
 	void OnToggleGlobalFilter(const TSharedRef<FNavigationToolBuiltInFilter> InFilter, const TSharedRef<FNavigationTool> InTool);
 };
 
-}
+} // namespace UE::SequenceNavigator

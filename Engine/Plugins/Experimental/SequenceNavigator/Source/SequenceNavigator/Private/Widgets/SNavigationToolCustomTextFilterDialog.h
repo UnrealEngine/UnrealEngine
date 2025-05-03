@@ -6,7 +6,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SWindow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 DECLARE_DELEGATE_RetVal_FourParams(bool, FOnNavigationToolTryCreateFilter
@@ -69,4 +69,4 @@ private:
 	FCustomTextFilterData CustomTextFilterData;
 };
 
-}
+} // namespace UE::SequenceNavigator

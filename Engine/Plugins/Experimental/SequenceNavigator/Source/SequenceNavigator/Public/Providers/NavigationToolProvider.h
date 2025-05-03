@@ -10,7 +10,7 @@ struct FNavigationToolBuiltInFilterParams;
 struct FNavigationToolSerializedTree;
 struct FNavigationToolViewSaveState;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationTool;
@@ -67,4 +67,4 @@ private:
 	TArray<FName> ExtendedBuiltInFilterNames;
 };
 
-}
+} // namespace UE::SequenceNavigator

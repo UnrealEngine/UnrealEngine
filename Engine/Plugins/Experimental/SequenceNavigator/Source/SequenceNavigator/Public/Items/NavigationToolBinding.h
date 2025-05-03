@@ -8,9 +8,15 @@
 #include "MovieSceneBinding.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "NavigationToolItem.h"
+#include "SequencerCoreFwd.h"
 #include "Textures/SlateIcon.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::Sequencer
+{
+class FObjectBindingModel;
+}
+
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolSequence;
@@ -92,7 +98,7 @@ public:
 	/** Caches the object if it's not already been cached and returns the result. */
 	UObject* CacheBoundObject();
 
-	TViewModelPtr<FObjectBindingModel> GetViewModel() const;
+	UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel> GetViewModel() const;
 
 protected:
 	TWeakPtr<FNavigationToolSequence> WeakParentSequenceItem;
@@ -104,4 +110,4 @@ protected:
 	FSlateIcon Icon;
 };
 
-}
+} // namespace UE::SequenceNavigator

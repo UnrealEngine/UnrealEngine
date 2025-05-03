@@ -11,7 +11,7 @@
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "UObject/SoftObjectPath.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolItemId FNavigationToolItemId::RootId = FNavigationToolItemId(TEXT("Root"));
@@ -58,8 +58,10 @@ FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InPar
 	CalculateTypeHash();
 }
 
-FNavigationToolItemId::FNavigationToolItemId(const FViewModelPtr& InViewModel)
+FNavigationToolItemId::FNavigationToolItemId(const UE::Sequencer::FViewModelPtr& InViewModel)
 {
+	using namespace UE::Sequencer;
+
 	check(InViewModel.IsValid());
 
 	const TViewModelPtr<FSectionModel> SectionModel = InViewModel->FindAncestorOfType<FSectionModel>(true);
@@ -83,8 +85,7 @@ FNavigationToolItemId::FNavigationToolItemId(const FViewModelPtr& InViewModel)
 
 	if (const TViewModelPtr<ITrackExtension> TrackExtension = InViewModel.ImplicitCast())
 	{
-		const UMovieSceneTrack* const Track = TrackExtension->GetTrack();
-		if (IsValid(Track))
+		if (const UMovieSceneTrack* const Track = TrackExtension->GetTrack())
 		{
 			ReferenceId = GetObjectPath(Track);
 		}
@@ -114,7 +115,7 @@ void FNavigationToolItemId::ConstructId(const FNavigationToolItemPtr& InParentIt
 
 	AddSeparatedSegment(Id, GetObjectPath(InSequence));
 
-	if (IsValid(InSection))
+	if (InSection)
 	{
 		AddSeparatedSegment(Id, GetObjectPath(InSection));
 		AddSeparatedSegment(Id, FString::FromInt(InSectionIndex));
@@ -187,4 +188,4 @@ void FNavigationToolItemId::CalculateTypeHash()
 	bHasCachedHash = true;
 }
 
-}
+} // namespace UE::SequenceNavigator

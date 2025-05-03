@@ -6,7 +6,7 @@
 
 class ITableRow;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class SNavigationToolExpanderArrow : public SExpanderArrow
@@ -33,4 +33,4 @@ protected:
 	TAttribute<FLinearColor> WireTint;
 };
 
-}
+} // namespace UE::SequenceNavigator

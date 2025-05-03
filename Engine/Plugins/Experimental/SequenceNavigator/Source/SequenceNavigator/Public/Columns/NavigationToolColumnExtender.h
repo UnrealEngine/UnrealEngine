@@ -5,7 +5,7 @@
 #include "NavigationToolDefines.h"
 #include "Templates/UnrealTypeTraits.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolColumn;
@@ -56,4 +56,4 @@ private:
 	TArray<TSharedPtr<FNavigationToolColumn>> Columns;
 };
 
-}
+} // namespace UE::SequenceNavigator

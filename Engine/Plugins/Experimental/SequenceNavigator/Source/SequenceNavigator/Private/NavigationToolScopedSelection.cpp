@@ -14,9 +14,10 @@
 #include "NavigationToolSettings.h"
 #include "Utils/NavigationToolMiscUtils.h"
 
-namespace UE::Sequencer::NavigationTool
-{
 using namespace UE::Sequencer;
+
+namespace UE::SequenceNavigator
+{
 
 FNavigationToolScopedSelection::FNavigationToolScopedSelection(ISequencer& InSequencer
 	, ENavigationToolScopedSelectionPurpose InPurpose)
@@ -66,7 +67,7 @@ void FNavigationToolScopedSelection::Select(UMovieSceneSection* const InSection)
 		return;
 	}
 
-	if (!IsValid(InSection))
+	if (!InSection)
 	{
 		return;
 	}
@@ -89,7 +90,7 @@ void FNavigationToolScopedSelection::Select(UMovieSceneTrack* const InTrack)
 		return;
 	}
 
-	if (!IsValid(InTrack))
+	if (!InTrack)
 	{
 		return;
 	}
@@ -113,7 +114,7 @@ void FNavigationToolScopedSelection::Select(UMovieSceneSequence* const InSequenc
 		return;
 	}
 
-	if (!IsValid(InSequence) || InMarkedFrameIndex == INDEX_NONE)
+	if (!InSequence || InMarkedFrameIndex == INDEX_NONE)
 	{
 		return;
 	}
@@ -144,7 +145,7 @@ bool FNavigationToolScopedSelection::IsSelected(UMovieSceneTrack* const InTrack)
 bool FNavigationToolScopedSelection::IsSelected(UMovieSceneSequence* const InSequence
 	, const int32 InMarkedFrameIndex) const
 {
-	if (IsValid(InSequence) && SelectedMarkedFrames.Contains(InSequence))
+	if (InSequence && SelectedMarkedFrames.Contains(InSequence))
 	{
 		return SelectedMarkedFrames[InSequence].Contains(InMarkedFrameIndex);
 	}
@@ -246,4 +247,4 @@ ISequencer& FNavigationToolScopedSelection::GetSequencer() const
 	return Sequencer;
 }
 
-}
+} // namespace UE::SequenceNavigator

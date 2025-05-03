@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolMarkerVisibility"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FMarkerVisibilityDragDropOp : public FDragDropOperation
@@ -234,6 +234,6 @@ void SNavigationToolMarkerVisibility::SetMarkersVisible(const bool bInVisible)
 	SetItemMarkerVisibility(WeakItem.Pin(), bInVisible);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

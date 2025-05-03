@@ -7,7 +7,7 @@
 
 class SMenuAnchor;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationTool;
@@ -58,4 +58,4 @@ protected:
 	bool bIsPressed = false;
 };
 
-}
+} // namespace UE::SequenceNavigator

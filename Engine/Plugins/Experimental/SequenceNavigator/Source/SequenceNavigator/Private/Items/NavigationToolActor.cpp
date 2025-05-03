@@ -16,7 +16,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolActor"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolActor::FNavigationToolActor(INavigationTool& InTool
@@ -32,7 +32,7 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 	Super::FindChildren(OutChildren, bInRecursive);
 
 	const AActor* const ThisActor = GetActor();
-	if (!IsValid(ThisActor))
+	if (!ThisActor)
 	{
 		return;
 	}
@@ -44,13 +44,13 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 	}
 
 	UMovieSceneSequence* const Sequence = ParentSequenceItem->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return;
 	}
@@ -74,7 +74,7 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 			const TWeakObjectPtr<> CurrentBoundObject = WeakBoundObjects.IsEmpty() ? nullptr : WeakBoundObjects[0];
 
 			const UActorComponent* const CurrentBoundActorComponent = Cast<UActorComponent>(CurrentBoundObject);
-			if (IsValid(CurrentBoundActorComponent) && CurrentBoundActorComponent->GetOwner() == ThisActor)
+			if (CurrentBoundActorComponent && CurrentBoundActorComponent->GetOwner() == ThisActor)
 			{
 				const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolComponent>(GetProvider()
 					, SharedThisRef, ParentSequenceItem, CurrentBinding);
@@ -93,7 +93,7 @@ bool FNavigationToolActor::IsAllowedInTool() const
 	FNavigationTool& ToolPrivate = static_cast<FNavigationTool&>(Tool);
 
 	const AActor* const UnderlyingActor = GetActor();
-	if (!IsValid(UnderlyingActor))
+	if (!UnderlyingActor)
 	{
 		// Always allow unbound binding items
 		return true;
@@ -111,8 +111,7 @@ ENavigationToolItemViewMode FNavigationToolActor::GetSupportedViewModes(const IN
 
 TArray<FName> FNavigationToolActor::GetTags() const
 {
-	const AActor* const UnderlyingActor = GetActor();
-	if (IsValid(UnderlyingActor))
+	if (const AActor* const UnderlyingActor = GetActor())
 	{
 		return UnderlyingActor->Tags;
 	}
@@ -121,8 +120,7 @@ TArray<FName> FNavigationToolActor::GetTags() const
 
 bool FNavigationToolActor::GetVisibility() const
 {
-	const AActor* const UnderlyingActor = GetActor();
-	if (IsValid(UnderlyingActor))
+	if (const AActor* const UnderlyingActor = GetActor())
 	{
 		return !UnderlyingActor->IsTemporarilyHiddenInEditor(true);
 	}
@@ -131,8 +129,7 @@ bool FNavigationToolActor::GetVisibility() const
 
 void FNavigationToolActor::OnVisibilityChanged(const bool bInNewVisibility)
 {
-	AActor* const UnderlyingActor = GetActor();
-	if (IsValid(UnderlyingActor))
+	if (AActor* const UnderlyingActor = GetActor())
 	{
 		UnderlyingActor->SetIsTemporarilyHiddenInEditor(!bInNewVisibility);
 	}
@@ -140,13 +137,13 @@ void FNavigationToolActor::OnVisibilityChanged(const bool bInNewVisibility)
 
 bool FNavigationToolActor::CanRename() const
 {
-	return Super::CanRename() && IsValid(GetActor());
+	return Super::CanRename() && GetActor() != nullptr;
 }
 
 bool FNavigationToolActor::Rename(const FString& InName)
 {
 	AActor* const UnderlyingActor = GetActor();
-	const bool bIsActorLabelEditable = IsValid(UnderlyingActor) && UnderlyingActor->IsActorLabelEditable();
+	const bool bIsActorLabelEditable = UnderlyingActor && UnderlyingActor->IsActorLabelEditable();
 
 	bool bRenamed = false;
 	
@@ -169,6 +166,6 @@ AActor* FNavigationToolActor::GetActor() const
 	return WeakBoundObject.IsValid() ? Cast<AActor>(GetCachedBoundObject()) : nullptr;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

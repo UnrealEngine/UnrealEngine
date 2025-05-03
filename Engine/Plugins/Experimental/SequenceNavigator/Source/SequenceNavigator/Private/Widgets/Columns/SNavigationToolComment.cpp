@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolComment"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolComment::Construct(const FArguments& InArgs
@@ -100,6 +100,6 @@ FText SNavigationToolComment::GetTransactionText() const
 	return LOCTEXT("SetSequenceCommentTransaction", "Set Sequence Comment");
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

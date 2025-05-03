@@ -6,10 +6,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
 
-class AActor;
-class USceneComponent;
-
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolItem;
@@ -21,7 +18,7 @@ using FNavigationToolItemWeakPtr = TWeakPtr<INavigationToolItem>;
 SEQUENCENAVIGATOR_API FName GetToolBarMenuName();
 SEQUENCENAVIGATOR_API FName GetItemContextMenuName();
 
-}
+} // namespace UE::SequenceNavigator
 
 /** Flags specifying how an Item should be Selected */
 enum class ENavigationToolItemSelectionFlags : uint8

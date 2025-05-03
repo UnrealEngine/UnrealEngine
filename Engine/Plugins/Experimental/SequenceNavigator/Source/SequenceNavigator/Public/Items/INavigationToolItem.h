@@ -19,7 +19,7 @@ struct FSlateBrush;
 struct FSlateColor;
 struct FSlateIcon;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItemProxy;
@@ -582,4 +582,4 @@ protected:
 	ENavigationToolItemFlags OldItemFlags;
 };
 
-}
+} // namespace UE::SequenceNavigator

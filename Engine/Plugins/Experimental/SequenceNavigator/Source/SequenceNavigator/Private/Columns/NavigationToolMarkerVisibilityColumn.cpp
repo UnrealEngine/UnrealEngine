@@ -11,7 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolMarkerVisibilityColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FNavigationToolMarkerVisibilityColumn::GetColumnDisplayNameText() const
@@ -56,6 +56,6 @@ TSharedRef<SWidget> FNavigationToolMarkerVisibilityColumn::ConstructRowWidget(co
 	return SNew(SNavigationToolMarkerVisibility, SharedThis(this), InItem, InView, InRow);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

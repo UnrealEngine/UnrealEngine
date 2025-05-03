@@ -7,7 +7,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolLabelComponent"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolLabelComponent::Construct(const FArguments& InArgs
@@ -31,6 +31,6 @@ const FInlineEditableTextBlockStyle* SNavigationToolLabelComponent::GetTextBlock
 	return &Style;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -24,7 +24,7 @@ enum class ENavigationToolFilterMode : uint8
 };
 ENUM_CLASS_FLAGS(ENavigationToolFilterMode);
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter : public FSequencerFilterBase<FNavigationToolItemPtr>
@@ -61,4 +61,4 @@ public:
 	//~ End IFilter
 };
 
-}
+} // namespace UE::SequenceNavigator

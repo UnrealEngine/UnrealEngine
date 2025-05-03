@@ -12,7 +12,7 @@
 enum class EItemDropZone;
 template<typename OptionalType> struct TOptional;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItemDragDropOp;
@@ -73,4 +73,4 @@ protected:
 	ENavigationToolDragDropActionType ActionType = ENavigationToolDragDropActionType::Move;
 };
 
-}
+} // namespace UE::SequenceNavigator

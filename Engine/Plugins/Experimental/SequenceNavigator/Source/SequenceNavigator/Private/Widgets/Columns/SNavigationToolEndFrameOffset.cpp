@@ -7,9 +7,10 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "Widgets/SNavigationToolTreeRow.h"
 
-using namespace UE::Sequencer::NavigationTool;
-
 #define LOCTEXT_NAMESPACE "SNavigationToolEndFrameOffset"
+
+namespace UE::SequenceNavigator
+{
 
 void SNavigationToolEndFrameOffset::Construct(const FArguments& InArgs
 	, const FNavigationToolItemRef& InItem
@@ -63,5 +64,7 @@ FText SNavigationToolEndFrameOffset::GetTransactionText() const
 {
 	return LOCTEXT("SetEndFrameOffsetTransaction", "Set End Frame Offset");
 }
+
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

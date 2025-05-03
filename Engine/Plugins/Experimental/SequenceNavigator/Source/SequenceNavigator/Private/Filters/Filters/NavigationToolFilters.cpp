@@ -11,7 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilters"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -79,6 +79,6 @@ bool FNavigationToolFilter_Track::SupportsSequence(UMovieSceneSequence* const In
 	return true;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

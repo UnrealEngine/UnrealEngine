@@ -8,7 +8,7 @@
 
 enum class ESequencerTextFilterValueType : uint8;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilterTextExpressionContext;
@@ -53,4 +53,4 @@ protected:
 	TArray<TSharedRef<FNavigationToolFilterTextExpressionContext>> TextFilterExpressionContexts;
 };
 
-}
+} // namespace UE::SequenceNavigator

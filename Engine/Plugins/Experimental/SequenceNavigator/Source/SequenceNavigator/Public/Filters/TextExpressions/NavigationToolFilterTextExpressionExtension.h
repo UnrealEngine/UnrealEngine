@@ -6,7 +6,7 @@
 
 class FNavigationToolFilterTextExpressionContext;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolFilterBar;
@@ -28,7 +28,7 @@ public:
 	 * @param InOutFilterInterface The filter interface to extend
 	 * @param InOutExpressionList  Expression list to add additional text expressions to
 	 */
-	virtual void AddFilterTextExpressionExtensions(UE::Sequencer::NavigationTool::INavigationToolFilterBar& InOutFilterInterface
-		, TArray<TSharedRef<UE::Sequencer::NavigationTool::FNavigationToolFilterTextExpressionContext>>& InOutExpressionList) const
+	virtual void AddFilterTextExpressionExtensions(UE::SequenceNavigator::INavigationToolFilterBar& InOutFilterInterface
+		, TArray<TSharedRef<UE::SequenceNavigator::FNavigationToolFilterTextExpressionContext>>& InOutExpressionList) const
 	{}
 };

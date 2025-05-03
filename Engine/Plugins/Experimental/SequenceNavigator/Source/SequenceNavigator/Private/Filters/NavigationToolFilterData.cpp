@@ -3,7 +3,7 @@
 #include "Filters/NavigationToolFilterData.h"
 #include "Items/INavigationToolItem.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -139,4 +139,4 @@ bool FNavigationToolFilterData::IsFilteredOut(const FNavigationToolItemPtr& InNo
 	return !FilterInNodes.Contains(InNode);
 }
 
-}
+} // namespace UE::SequenceNavigator

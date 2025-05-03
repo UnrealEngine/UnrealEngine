@@ -6,7 +6,7 @@
 #include "NavigationTool.h"
 #include "Widgets/Views/STableRow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolRemoveItem::FNavigationToolRemoveItem(const FNavigationToolRemoveItemParams& InRemoveItemParams)
@@ -92,4 +92,4 @@ void FNavigationToolRemoveItem::OnObjectsReplaced(const TMap<UObject*, UObject*>
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator

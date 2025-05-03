@@ -9,12 +9,12 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilterBarContextMenu"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 TSharedRef<SWidget> FNavigationToolFilterBarContextMenu::CreateMenu(const TSharedRef<INavigationToolFilterBar>& InFilterBar)
 {
-	const FName FilterMenuName = TEXT("Sequencer.NavigationTool.FilterBarContextMenu");
+	const FName FilterMenuName = TEXT("SequenceNavigator.FilterBarContextMenu");
 	if (!UToolMenus::Get()->IsMenuRegistered(FilterMenuName))
 	{
 		UToolMenu* const Menu = UToolMenus::Get()->RegisterMenu(FilterMenuName);
@@ -37,13 +37,13 @@ TSharedRef<SWidget> FNavigationToolFilterBarContextMenu::CreateMenu(const TShare
 
 void FNavigationToolFilterBarContextMenu::PopulateMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	UNavigationToolFilterBarContext* const Context = InMenu->FindContext<UNavigationToolFilterBarContext>();
-	if (!IsValid(Context))
+	if (!Context)
 	{
 		return;
 	}
@@ -142,6 +142,6 @@ void FNavigationToolFilterBarContextMenu::OnResetFilters()
 	FilterBar->EnableCustomTextFilters(false, {});
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -14,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolColor"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 DECLARE_DELEGATE_RetVal_OneParam(FReply, FOnColorEntrySelected, FName EntryName);
@@ -270,6 +270,6 @@ void SNavigationToolColor::OpenColorPickerDialog()
 	OpenColorPicker(PickerArgs);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

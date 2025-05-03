@@ -11,7 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolHBias"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolHBias::Construct(const FArguments& InArgs
@@ -96,6 +96,6 @@ FText SNavigationToolHBias::GetTransactionText() const
 	return LOCTEXT("SetSequenceHBiasTransaction", "Set Sequence HBias");
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

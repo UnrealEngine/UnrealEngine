@@ -5,7 +5,7 @@
 #include "NavigationToolDefines.h"
 #include "SNavigationToolTime.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -32,4 +32,4 @@ private:
 	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface() const override;
 };
 
-}
+} // namespace UE::SequenceNavigator

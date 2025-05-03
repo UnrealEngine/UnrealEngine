@@ -17,12 +17,7 @@ struct FGuid;
 struct FMovieSceneSequenceID;
 struct FSlateBrush;
 
-namespace UE::Sequencer
-{
-class SOutlinerView;
-}
-
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationTool;
@@ -119,4 +114,4 @@ FMovieSceneSequenceID ResolveSequenceID(const ISequencer& InSequencer, UMovieSce
 TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(const ISequencer& InSequencer
 	, UMovieSceneSequence* const InSequence, const FGuid& InBindingId);
 
-}
+} // namespace UE::SequenceNavigator

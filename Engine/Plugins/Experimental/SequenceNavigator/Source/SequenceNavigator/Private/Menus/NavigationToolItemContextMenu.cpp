@@ -11,12 +11,12 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolItemContextMenu"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FName FNavigationToolItemContextMenu::GetMenuName()
 {
-	static const FName MenuName(TEXT("Sequencer.NavigationTool.ItemContextMenu"));
+	static const FName MenuName(TEXT("SequenceNavigator.ItemContextMenu"));
 	return MenuName;
 }
 
@@ -49,7 +49,7 @@ void FNavigationToolItemContextMenu::PopulateMenu(UToolMenu* const InMenu)
 	UToolMenu& MenuRef = *InMenu;
 
 	UNavigationToolItemMenuContext* const ItemsContext = MenuRef.FindContext<UNavigationToolItemMenuContext>();
-	if (!IsValid(ItemsContext))
+	if (!ItemsContext)
 	{
 		return;
 	}
@@ -120,6 +120,6 @@ void FNavigationToolItemContextMenu::CreateToolSection(UToolMenu& InMenu)
 	FocusInContentBrowserEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ContentBrowser.TabIcon"));
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

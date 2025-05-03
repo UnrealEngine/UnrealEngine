@@ -5,7 +5,7 @@
 #include "Items/INavigationToolItem.h"
 #include "NavigationToolView.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolTreeView::Construct(const FArguments& InArgs, const TSharedPtr<FNavigationToolView>& InToolView)
@@ -276,4 +276,4 @@ FReply SNavigationToolTreeView::OnKeyDown(const FGeometry& MyGeometry, const FKe
 	return STreeView::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
-}
+} // namespace UE::SequenceNavigator

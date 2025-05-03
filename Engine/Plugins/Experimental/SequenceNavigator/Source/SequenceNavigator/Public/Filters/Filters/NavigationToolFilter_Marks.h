@@ -5,7 +5,7 @@
 #include "Filters/Filters/NavigationToolFilterBase.h"
 #include "Filters/NavigationToolFilterData.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter_Marks : public FNavigationToolFilter
@@ -31,4 +31,4 @@ public:
 	//~ End IFilter
 };
 
-}
+} // namespace UE::SequenceNavigator

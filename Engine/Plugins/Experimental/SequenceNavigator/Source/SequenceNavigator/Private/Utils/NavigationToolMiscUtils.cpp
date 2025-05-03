@@ -16,12 +16,12 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "UObject/Package.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FSourceControlStatePtr FindSourceControlState(UPackage* const InPackage)
 {
-	if (!IsValid(InPackage))
+	if (!InPackage)
 	{
 		return nullptr;
 	}
@@ -90,7 +90,7 @@ void FocusSequence(const INavigationTool& InTool, UMovieSceneSequence& InSequenc
 
 	FMovieSceneSequenceIDRef SequenceID = EvaluationState->FindSequenceId(&InSequence);
 	UMovieSceneSubSection* const SubSection = Sequencer->FindSubSection(SequenceID);
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return;
 	}
@@ -106,8 +106,7 @@ void FocusSequence(const INavigationTool& InTool
 
 	if (const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer())
 	{
-		UMovieSceneSubSection* const SubSection = InSequenceItem.GetSubSection();
-		if (IsValid(SubSection))
+		if (UMovieSceneSubSection* const SubSection = InSequenceItem.GetSubSection())
 		{
 			Sequencer->EmptySelection();
 			Sequencer->SelectSection(SubSection);
@@ -119,24 +118,25 @@ void FocusSequence(const INavigationTool& InTool
 	, UMovieSceneSequence& InSequence
 	, const FNavigationToolTrack& InTrackItem)
 {
+	using namespace UE::Sequencer;
+
 	FocusSequence(InTool, InSequence);
 
 	if (const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer())
 	{
-		UMovieSceneTrack* const Track = InTrackItem.GetTrack();
-		if (IsValid(Track))
+		if (UMovieSceneTrack* const Track = InTrackItem.GetTrack())
 		{
 			Sequencer->EmptySelection();
 			Sequencer->SelectTrack(Track);
 
-			/*if (const TSharedPtr<SOutlinerView> OutlinerView = Sequencer->GetOutlinerViewWidget())
+			if (const TSharedPtr<SOutlinerView> OutlinerView = Sequencer->GetOutlinerViewWidget())
 			{
 				if (const TViewModelPtr<FTrackModel> TrackModel = InTrackItem.GetViewModel())
 				{
 					OutlinerView->ExpandCollapseNode(TrackModel, true, ETreeRecursion::NonRecursive);
 					OutlinerView->RequestScrollIntoView(TrackModel);
 				}
-			}*/
+			}
 		}
 	}
 }
@@ -145,25 +145,29 @@ void FocusSequence(const INavigationTool& InTool
 	, UMovieSceneSequence& InSequence
 	, const FNavigationToolBinding& InBindingItem)
 {
+	using namespace UE::Sequencer;
+
 	FocusSequence(InTool, InSequence);
 
 	if (const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer())
 	{
 		SelectSequencerBindingTrack(*Sequencer, InBindingItem.GetBinding().GetObjectGuid());
 
-		/*if (const TSharedPtr<SOutlinerView> OutlinerView = Sequencer->GetOutlinerViewWidget())
+		if (const TSharedPtr<SOutlinerView> OutlinerView = Sequencer->GetOutlinerViewWidget())
 		{
 			if (const TViewModelPtr<FObjectBindingModel> ObjectBindingViewModel = InBindingItem.GetViewModel())
 			{
 				OutlinerView->ExpandCollapseNode(ObjectBindingViewModel, true, ETreeRecursion::NonRecursive);
 				OutlinerView->RequestScrollIntoView(ObjectBindingViewModel);
 			}
-		}*/
+		}
 	}
 }
 
 void SelectSequencerBindingTrack(const ISequencer& InSequencer, const FGuid& InObjectId)
 {
+	using namespace UE::Sequencer;
+
 	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
 	if (!ViewModel.IsValid())
 	{
@@ -261,4 +265,4 @@ TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(const ISequencer& InSequencer
 	return TArrayView<TWeakObjectPtr<>>();
 }
 
-}
+} // namespace UE::SequenceNavigator

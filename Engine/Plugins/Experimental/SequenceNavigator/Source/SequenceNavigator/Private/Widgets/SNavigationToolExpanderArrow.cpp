@@ -3,7 +3,7 @@
 #include "SNavigationToolExpanderArrow.h"
 #include "Widgets/Views/ITableRow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolExpanderArrow::Construct(const FArguments& InArgs, const TSharedPtr<ITableRow>& InTableRow)
@@ -134,4 +134,4 @@ int32 SNavigationToolExpanderArrow::OnPaint(const FPaintArgs& InArgs
 	return InLayerId;
 }
 
-}
+} // namespace UE::SequenceNavigator

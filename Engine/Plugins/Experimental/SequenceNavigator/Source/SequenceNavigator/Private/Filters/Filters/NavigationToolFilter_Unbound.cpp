@@ -6,7 +6,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilter_Unbound"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -50,9 +50,9 @@ bool FNavigationToolFilter_Unbound::PassesFilter(FNavigationToolFilterType InIte
 	}
 
 	const UObject* const BoundObject = BindingItem->GetCachedBoundObject();
-	return !IsValid(BoundObject);
+	return !BoundObject;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

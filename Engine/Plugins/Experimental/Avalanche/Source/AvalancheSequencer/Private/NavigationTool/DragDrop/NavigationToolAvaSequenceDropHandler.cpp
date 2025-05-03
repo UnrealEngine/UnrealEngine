@@ -14,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolAvaSequenceDropHandler"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolAvaSequenceDropHandler::FNavigationToolAvaSequenceDropHandler(const TWeakPtr<IAvaSequencer>& InWeakAvaSequencer)
@@ -57,12 +57,12 @@ TOptional<EItemDropZone> FNavigationToolAvaSequenceDropHandler::CanDrop(const EI
 
 		// Only allow moving valid sequences and sequences that aren't the target
 		UAvaSequence* const AvaSequenceToMove = AvaSequenceItemToMove->GetAvaSequence();
-		if (!IsValid(AvaSequenceToMove) || AvaSequenceToMove == TargetAvaSequence)
+		if (!AvaSequenceToMove || AvaSequenceToMove == TargetAvaSequence)
 		{
 			return TOptional<EItemDropZone>();
 		}
 
-		if (!bTargetIsRoot && IsValid(TargetAvaSequence))
+		if (!bTargetIsRoot && TargetAvaSequence)
 		{
 			if (TargetAvaSequence->GetChildren().Contains(AvaSequenceToMove))
 			{
@@ -165,7 +165,7 @@ void FNavigationToolAvaSequenceDropHandler::DuplicateItems(const TArray<FNavigat
 	}
 
 	UObject* const Outer = SequenceProvider->ToUObject();
-	if (!IsValid(Outer))
+	if (!Outer)
 	{
 		return;
 	}
@@ -182,7 +182,7 @@ void FNavigationToolAvaSequenceDropHandler::DuplicateItems(const TArray<FNavigat
 		}
 
 		UAvaSequence* const TemplateSequence = AvaSequenceItem->GetAvaSequence();
-		if (!IsValid(TemplateSequence))
+		if (!TemplateSequence)
 		{
 			continue;
 		}
@@ -202,14 +202,13 @@ void FNavigationToolAvaSequenceDropHandler::DuplicateItems(const TArray<FNavigat
 
 	for (const UAvaSequence* const TemplateSequence : SequencesToDuplicate)
 	{
-		UAvaSequence* const DupedSequence = DuplicateObject<UAvaSequence>(TemplateSequence, Outer);
-		if (IsValid(DupedSequence))
+		if (UAvaSequence* const DupedSequence = DuplicateObject<UAvaSequence>(TemplateSequence, Outer))
 		{
 			SequenceProvider->AddSequence(DupedSequence);
 		}
 	}
 }
 
-} // UE::Sequencer::NavigationTool
+} // UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

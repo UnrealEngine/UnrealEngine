@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolItem"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolItem::FNavigationToolItem(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem)
@@ -495,6 +495,6 @@ FNavigationToolSaveState* FNavigationToolItem::GetProviderSaveState() const
 	return nullptr;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

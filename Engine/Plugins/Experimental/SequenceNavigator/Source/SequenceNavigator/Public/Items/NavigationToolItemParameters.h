@@ -7,7 +7,7 @@
 #include "NavigationToolDefines.h"
 #include "Widgets/Views/STableRow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItem;

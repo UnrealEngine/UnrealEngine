@@ -4,7 +4,7 @@
 
 #include "SNavigationToolLabelItem.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolComponent;
@@ -22,4 +22,4 @@ public:
 	virtual const FInlineEditableTextBlockStyle* GetTextBlockStyle() const override;
 };
 
-}
+} // namespace UE::SequenceNavigator

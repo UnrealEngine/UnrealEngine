@@ -10,7 +10,7 @@ class UMovieSceneSequence;
 class UMovieSceneSection;
 class UMovieSceneSubTrack;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class SEQUENCENAVIGATOR_API FNavigationToolSubTrack
@@ -50,4 +50,4 @@ public:
 	//~ End IMarkerVisibilityExtension
 };
 
-}
+} // namespace UE::SequenceNavigator

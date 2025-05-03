@@ -14,7 +14,7 @@
 #include "SequenceNavigatorLog.h"
 #include "SequencerSettings.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolExtender& FNavigationToolExtender::Get()
@@ -455,4 +455,4 @@ TSharedPtr<INavigationToolIconCustomization> FNavigationToolExtender::GetCustomi
 	return nullptr;
 }
 
-} // namespace UE::Sequencer::NavigationTool
+} // namespace UE::SequenceNavigator

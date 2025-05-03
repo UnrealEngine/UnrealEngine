@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolDeactiveStateColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FNavigationToolDeactiveStateColumn::GetColumnDisplayNameText() const
@@ -61,6 +61,6 @@ TSharedRef<SWidget> FNavigationToolDeactiveStateColumn::ConstructRowWidget(const
 		];
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

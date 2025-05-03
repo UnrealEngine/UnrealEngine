@@ -6,7 +6,7 @@
 #include "Items/NavigationToolItemProxy.h"
 #include "NavigationToolItemType.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /**
@@ -44,4 +44,4 @@ public:
 	}
 };
 
-}
+} // namespace UE::SequenceNavigator

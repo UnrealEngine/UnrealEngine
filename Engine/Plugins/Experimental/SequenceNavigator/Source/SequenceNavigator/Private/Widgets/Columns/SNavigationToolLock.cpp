@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolLock"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FLockDragDropOp : public FDragDropOperation
@@ -233,6 +233,6 @@ void SNavigationToolLock::SetIsLocked(const bool bInIsLocked)
 	SetItemLocked(WeakItem.Pin(), bInIsLocked);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -9,7 +9,7 @@ class FName;
 class SWidget;
 class UToolMenu;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolView;
@@ -28,4 +28,4 @@ protected:
 	static void CreateToolSection(UToolMenu& InMenu);
 };
 
-}
+} // namespace UE::SequenceNavigator

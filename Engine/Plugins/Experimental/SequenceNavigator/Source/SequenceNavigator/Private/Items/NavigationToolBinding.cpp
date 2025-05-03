@@ -19,7 +19,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolBinding"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -66,8 +66,7 @@ FText FNavigationToolBinding::GetDisplayName() const
 
 FText FNavigationToolBinding::GetClassName() const
 {
-	const UClass* const BoundObjectClass = GetBoundObjectClass();
-	if (IsValid(BoundObjectClass))
+	if (const UClass* const BoundObjectClass = GetBoundObjectClass())
 	{
 		return BoundObjectClass->GetDisplayNameText();
 	}
@@ -81,8 +80,7 @@ FSlateIcon FNavigationToolBinding::GetIcon() const
 
 FText FNavigationToolBinding::GetIconTooltipText() const
 {
-	const UObject* const UnderlyingObject = GetCachedBoundObject();
-	if (IsValid(UnderlyingObject))
+	if (const UObject* const UnderlyingObject = GetCachedBoundObject())
 	{
 		return FText::Format(LOCTEXT("BoundObjectToolTip", " Class: %s (BindingID: %s)")
 			, UnderlyingObject->GetClass()->GetDisplayNameText(), FText::FromString(LexToString(Binding.GetObjectGuid())));
@@ -100,7 +98,7 @@ FLinearColor FNavigationToolBinding::GetItemBrushColor() const
 	}
 
 	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return FLinearColor::Red;
 	}
@@ -381,6 +379,6 @@ TViewModelPtr<FObjectBindingModel> FNavigationToolBinding::GetViewModel() const
 	return StorageExtension->FindModelForObjectBinding(ObjectGuid);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

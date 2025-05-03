@@ -6,7 +6,7 @@
 
 class UAvaSequence;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /**
@@ -59,4 +59,4 @@ protected:
 	//~End FNavigationToolItem
 };
 
-} // UE::Sequencer::NavigationTool
+} // UE::SequenceNavigator

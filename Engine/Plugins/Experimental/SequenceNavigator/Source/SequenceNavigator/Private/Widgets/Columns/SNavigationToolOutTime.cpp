@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolOutTime"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolOutTime::Construct(const FArguments& InArgs
@@ -67,6 +67,6 @@ FText SNavigationToolOutTime::GetTransactionText() const
 	return LOCTEXT("SetOutTimeTransaction", "Set Out Time");
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

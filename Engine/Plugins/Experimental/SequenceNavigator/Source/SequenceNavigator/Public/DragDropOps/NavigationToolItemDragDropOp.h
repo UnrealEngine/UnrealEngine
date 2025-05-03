@@ -7,7 +7,7 @@
 
 enum class EItemDropZone;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -67,4 +67,4 @@ protected:
 	ENavigationToolDragDropActionType ActionType = ENavigationToolDragDropActionType::Move;
 };
 
-}
+} // namespace UE::SequenceNavigator

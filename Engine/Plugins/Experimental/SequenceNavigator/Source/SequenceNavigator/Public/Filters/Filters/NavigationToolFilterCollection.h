@@ -9,7 +9,7 @@
 class FFilterCategory;
 class ISequencerFilterBar;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter;
@@ -96,4 +96,4 @@ public:
 	FORCEINLINE TArray<TSharedPtr<IFilter<FNavigationToolItemPtr>>>::RangedForConstIteratorType end()   const { return ChildFilters.end(); }
 };
 
-}
+} // namespace UE::SequenceNavigator

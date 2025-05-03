@@ -20,7 +20,7 @@ using namespace UE::Sequencer;
 
 #define LOCTEXT_NAMESPACE "SNavigationToolFilterBar"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 SNavigationToolFilterBar::~SNavigationToolFilterBar()
@@ -598,6 +598,6 @@ TSharedRef<SWidget> SNavigationToolFilterBar::OnWrapButtonClicked()
 		];
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -4,7 +4,7 @@
 #include "Filters/INavigationToolFilterBar.h"
 #include "Filters/ISequencerFilterBar.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -19,4 +19,4 @@ INavigationToolFilterBar& FNavigationToolFilter::GetFilterInterface() const
 	return static_cast<INavigationToolFilterBar&>(FilterInterface);
 }
 
-}
+} // namespace UE::SequenceNavigator

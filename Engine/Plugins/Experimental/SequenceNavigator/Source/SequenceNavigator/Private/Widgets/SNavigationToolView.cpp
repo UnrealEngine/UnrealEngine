@@ -21,7 +21,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationTool"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void ExtractAssetSearchFilterTerms(const FText& SearchText, FString* OutFilterKey, FString* OutFilterValue, int32* OutSuggestionInsertionIndex)
@@ -634,6 +634,6 @@ void SNavigationToolView::OnFiltersChanged(const ENavigationToolFilterChange InC
 	RebuildWidget();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

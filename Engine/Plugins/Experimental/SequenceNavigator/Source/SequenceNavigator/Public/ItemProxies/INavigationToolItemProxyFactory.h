@@ -7,7 +7,7 @@
 
 class FName;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItem;
@@ -30,4 +30,4 @@ public:
 	virtual TSharedPtr<FNavigationToolItemProxy> CreateItemProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem) = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

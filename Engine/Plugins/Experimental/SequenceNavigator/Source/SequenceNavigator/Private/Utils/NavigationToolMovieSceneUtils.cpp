@@ -7,13 +7,12 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "SequencerUtilities.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FFrameTime ConvertToDisplayRateTime(const UMovieSceneSequence& InSequence, const FFrameTime& InTime)
 {
-	UMovieScene* const MovieScene = InSequence.GetMovieScene();
-	if (IsValid(MovieScene))
+	if (UMovieScene* const MovieScene = InSequence.GetMovieScene())
 	{
 		return ConvertFrameTime(InTime
 			, MovieScene->GetTickResolution()
@@ -24,8 +23,7 @@ FFrameTime ConvertToDisplayRateTime(const UMovieSceneSequence& InSequence, const
 
 FFrameTime ConvertToTickResolutionTime(const UMovieSceneSequence& InSequence, const FFrameTime& InTime)
 {
-	UMovieScene* const MovieScene = InSequence.GetMovieScene();
-	if (IsValid(MovieScene))
+	if (UMovieScene* const MovieScene = InSequence.GetMovieScene())
 	{
 		return ConvertFrameTime(InTime
 			, MovieScene->GetDisplayRate()
@@ -49,13 +47,13 @@ UMovieSceneSubSection* FindSequenceSubSection(ISequencer& InSequencer, UMovieSce
 
 bool IsGloballyMarkedFramesForSequence(UMovieSceneSequence* const InSequence)
 {
-	if (!IsValid(InSequence))
+	if (!InSequence)
 	{
 		return false;
 	}
 
 	const UMovieScene* const MovieScene = InSequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return false;
 	}
@@ -65,13 +63,13 @@ bool IsGloballyMarkedFramesForSequence(UMovieSceneSequence* const InSequence)
 
 void ShowGloballyMarkedFramesForSequence(ISequencer& InSequencer, UMovieSceneSequence* const InSequence, const bool bInVisible)
 {
-	if (!IsValid(InSequence))
+	if (!InSequence)
 	{
 		return;
 	}
 
 	UMovieScene* const MovieScene = InSequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return;
 	}
@@ -92,13 +90,13 @@ void ShowGloballyMarkedFramesForSequence(ISequencer& InSequencer, UMovieSceneSeq
 
 void ModifySequenceAndMovieScene(UMovieSceneSequence* const InSequence)
 {
-	if (!IsValid(InSequence))
+	if (!InSequence)
 	{
 		return;
 	}
 
 	UMovieScene* const MovieScene = InSequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return;
 	}
@@ -109,25 +107,24 @@ void ModifySequenceAndMovieScene(UMovieSceneSequence* const InSequence)
 
 void GetSequenceSubSections(UMovieSceneSequence* const InSequence, TArray<UMovieSceneSubSection*>& OutSubSections)
 {
-	if (!IsValid(InSequence))
+	if (!InSequence)
 	{
 		return;
 	}
 
 	const UMovieScene* const MovieScene = InSequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return;
 	}
 
 	for (UMovieSceneSection* const Section : MovieScene->GetAllSections())
 	{
-		UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(Section);
-		if (IsValid(SubSection))
+		if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(Section))
 		{
 			OutSubSections.Add(SubSection);
 		}
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator

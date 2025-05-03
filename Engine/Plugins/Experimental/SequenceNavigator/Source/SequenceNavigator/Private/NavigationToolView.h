@@ -19,7 +19,7 @@ struct FGeometry;
 struct FNavigationToolSaveState;
 struct FPointerEvent;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationTool;
@@ -431,4 +431,4 @@ protected:
 	bool bFilterUpdateRequested = false;
 };
 
-}
+} // namespace UE::SequenceNavigator

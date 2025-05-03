@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolHBiasColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FNavigationToolHBiasColumn::GetColumnDisplayNameText() const
@@ -48,6 +48,6 @@ TSharedRef<SWidget> FNavigationToolHBiasColumn::ConstructRowWidget(const FNaviga
 	return SNew(SNavigationToolHBias, InItem, InView, InRow);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

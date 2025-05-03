@@ -21,7 +21,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolItemColumns"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolItemColumns::Construct(const FArguments& InArgs, const TSharedRef<FNavigationToolView>& InToolView)
@@ -357,6 +357,6 @@ FText SNavigationToolItemColumns::GetItemMenuButtonToolTip() const
 	return FText();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

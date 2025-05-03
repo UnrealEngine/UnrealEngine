@@ -7,7 +7,7 @@
 #include "NavigationTool.h"
 #include "Widgets/Views/STableRow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 bool FNavigationToolSequenceDropHandler::IsDraggedItemSupported(const TSharedPtr<INavigationToolItem>& InDraggedItem) const
@@ -89,4 +89,4 @@ void FNavigationToolSequenceDropHandler::MoveItems(EItemDropZone InDropZone, con
 	}*/
 }
 
-}
+} // namespace UE::SequenceNavigator

@@ -29,7 +29,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilterBar"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -113,7 +113,7 @@ void FNavigationToolFilterBar::CreateDefaultFilters()
 	for (TObjectIterator<UNavigationToolFilterExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
 	{
 		const UNavigationToolFilterExtension* const PotentialExtension = *ExtensionIt;
-		if (IsValid(PotentialExtension)
+		if (PotentialExtension
 			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
 			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
 		{
@@ -188,7 +188,7 @@ void FNavigationToolFilterBar::BindCommands(const TSharedPtr<FUICommandList>& In
 	}
 
 	UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedSequence))
+	if (!FocusedSequence)
 	{
 		return;
 	}
@@ -206,7 +206,7 @@ void FNavigationToolFilterBar::BindCommands(const TSharedPtr<FUICommandList>& In
 void FNavigationToolFilterBar::CreateCustomTextFiltersFromConfig()
 {
 	UNavigationToolSettings* const Settings = GetMutableDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(Settings)))
+	if (!Settings)
 	{
 		return;
 	}
@@ -244,7 +244,7 @@ FName FNavigationToolFilterBar::GetIdentifier() const
 	}
 
 	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return DefaultIdentifier;
 	}
@@ -492,7 +492,7 @@ bool FNavigationToolFilterBar::HasAnyFilterActive(const bool bCheckTextFilter
 bool FNavigationToolFilterBar::IsFilterActive(const TSharedRef<FNavigationToolFilter> InFilter) const
 {
 	UNavigationToolSettings* const Settings = GetMutableDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(Settings)))
+	if (!Settings)
 	{
 		return false;
 	}
@@ -1807,6 +1807,6 @@ void FNavigationToolFilterBar::CreateNewTextFilter()
 	CreateWindow_AddCustomTextFilter(DefaultNewCustomTextFilterData(NewFilterString));
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

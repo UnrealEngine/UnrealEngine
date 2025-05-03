@@ -11,7 +11,7 @@
 class UMovieSceneMetaData;
 class UMovieSceneSubSection;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationTool;
@@ -236,4 +236,4 @@ ENavigationToolCompareState CompareArrayStateSimple(const TArray<InItemType*>& I
 	return ENavigationToolCompareState::PartialTrue;
 }
 
-}
+} // namespace UE::SequenceNavigator

@@ -6,7 +6,7 @@
 
 class UObject;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationTool;
@@ -29,4 +29,4 @@ public:
 	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, const bool bInRecursive) = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

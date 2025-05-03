@@ -4,7 +4,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilterTextExpression_Unbound"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -49,6 +49,6 @@ bool FNavigationToolFilterTextExpression_Unbound::TestComplexExpression(const FN
 	return false;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

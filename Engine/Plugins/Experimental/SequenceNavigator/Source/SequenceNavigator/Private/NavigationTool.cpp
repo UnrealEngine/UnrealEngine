@@ -34,7 +34,9 @@
 
 #define LOCTEXT_NAMESPACE "NavigationTool"
 
-namespace UE::Sequencer::NavigationTool
+using namespace UE::Sequencer;
+
+namespace UE::SequenceNavigator
 {
 
 FNavigationTool::FNavigationTool(const TWeakPtr<ISequencer>& InWeakSequencer)
@@ -70,7 +72,7 @@ void FNavigationTool::Init()
 	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
 
 	// We apply default views *after* all columns have been created for all providers
-	if (ensure(ToolSettings) && ToolSettings->ShouldApplyDefaultColumnView())
+	if (ToolSettings && ToolSettings->ShouldApplyDefaultColumnView())
 	{
 		TArray<FText> DefaultColumnViews;
 
@@ -128,7 +130,7 @@ void FNavigationTool::ForEachProvider(const TFunction<bool(const TSharedRef<FNav
 	}
 
 	UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
-	if (!IsValid(RootSequence))
+	if (!RootSequence)
 	{
 		return;
 	}
@@ -282,7 +284,7 @@ bool FNavigationTool::DoesGlobalFilterExist(const FName InFilterId)
 void FNavigationTool::RefreshGlobalFilters()
 {
 	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(ToolSettings)))
+	if (!ToolSettings)
 	{
 		return;
 	}
@@ -346,8 +348,7 @@ TSharedPtr<INavigationToolView> FNavigationTool::GetToolView(const int32 InToolV
 
 bool FNavigationTool::IsObjectAllowedInTool(const UObject* const InObject) const
 {
-	const AActor* const Actor = Cast<AActor>(InObject);
-	if (IsValid(Actor))
+	if (const AActor* const Actor = Cast<AActor>(InObject))
 	{
 		// Do not show Actors that aren't editable or not meant to be listed in Navigation Tool
 		if (!Actor->IsEditable())
@@ -358,8 +359,7 @@ bool FNavigationTool::IsObjectAllowedInTool(const UObject* const InObject) const
 		return true;
 	}
 
-	const UActorComponent* const ActorComponent = Cast<UActorComponent>(InObject);
-	if (IsValid(ActorComponent))
+	if (const UActorComponent* const ActorComponent = Cast<UActorComponent>(InObject))
 	{
 		const bool bHideConstructionScriptComponents = GetDefault<UBlueprintEditorSettings>()->bHideConstructionScriptComponentsInDetailsView;
 		return !ActorComponent->IsVisualizationComponent()
@@ -502,7 +502,7 @@ FNavigationToolItemPtr FNavigationTool::FindItem(const FNavigationToolItemId& In
 	return nullptr;
 }
 
-TArray<FNavigationToolItemPtr> FNavigationTool::TryFindItems(const FViewModelPtr& InViewModel) const
+TArray<FNavigationToolItemPtr> FNavigationTool::TryFindItems(const UE::Sequencer::FViewModelPtr& InViewModel) const
 {
 	if (const TViewModelPtr<FTrackModel> TrackModel = InViewModel.ImplicitCast())
 	{
@@ -1344,6 +1344,6 @@ void FNavigationTool::OnProvidersChanged(const FName InToolId
 	OnTreeViewChanged();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

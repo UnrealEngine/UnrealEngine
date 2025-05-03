@@ -8,7 +8,7 @@
 
 class SInlineEditableTextBlock;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItem;
@@ -54,4 +54,4 @@ private:
 	bool bInEditingMode = false;
 };
 
-}
+} // namespace UE::SequenceNavigator

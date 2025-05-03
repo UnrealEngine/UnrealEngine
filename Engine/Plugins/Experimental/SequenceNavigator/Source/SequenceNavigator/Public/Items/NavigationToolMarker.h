@@ -9,7 +9,7 @@
 class UMovieScene;
 struct FMovieSceneMarkedFrame;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolSequence;
@@ -84,4 +84,4 @@ protected:
 	int32 MarkedFrameIndex = INDEX_NONE;
 };
 
-}
+} // namespace UE::SequenceNavigator

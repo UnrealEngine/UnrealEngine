@@ -17,12 +17,12 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolToolbarMenu"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FName FNavigationToolToolbarMenu::GetMenuName()
 {
-	static const FName ToolBarName(TEXT("Sequencer.NavigationTool.ToolBar"));
+	static const FName ToolBarName(TEXT("SequenceNavigator.ToolBar"));
 	return ToolBarName;
 }
 
@@ -41,8 +41,7 @@ TSharedRef<SWidget> FNavigationToolToolbarMenu::CreateToolbar(const TSharedRef<F
 		ToolBar->bShouldCloseWindowAfterMenuSelection = false;
 		ToolBar->AddDynamicSection(TEXT("Main"), FNewToolMenuDelegate::CreateLambda([this](UToolMenu* const InMenu)
 			{
-				UNavigationToolViewMenuContext* const Context = InMenu->FindContext<UNavigationToolViewMenuContext>();
-				if (IsValid(Context))
+				if (UNavigationToolViewMenuContext* const Context = InMenu->FindContext<UNavigationToolViewMenuContext>())
 				{
 					Context->OnPopulateMenu.ExecuteIfBound(InMenu);
 				}
@@ -59,13 +58,13 @@ TSharedRef<SWidget> FNavigationToolToolbarMenu::CreateToolbar(const TSharedRef<F
 
 void FNavigationToolToolbarMenu::PopulateToolBar(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	UNavigationToolViewMenuContext* const ToolBarContext = InMenu->FindContext<UNavigationToolViewMenuContext>();
-	if (!IsValid(ToolBarContext))
+	if (!ToolBarContext)
 	{
 		return;
 	}
@@ -108,7 +107,7 @@ void FNavigationToolToolbarMenu::PopulateToolBar(UToolMenu* const InMenu)
 
 void FNavigationToolToolbarMenu::CreateSettingsMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
@@ -145,13 +144,13 @@ void FNavigationToolToolbarMenu::CreateSettingsMenu(UToolMenu* const InMenu)
 
 void FNavigationToolToolbarMenu::CreateItemViewOptionsMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	UNavigationToolViewMenuContext* const ToolBarContext = InMenu->FindContext<UNavigationToolViewMenuContext>();
-	if (!IsValid(ToolBarContext))
+	if (!ToolBarContext)
 	{
 		return;
 	}
@@ -425,6 +424,6 @@ void FNavigationToolToolbarMenu::OnToggleGlobalFilter(const TSharedRef<FNavigati
 	InTool->Refresh();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

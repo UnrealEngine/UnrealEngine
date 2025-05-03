@@ -6,7 +6,7 @@
 
 class UActorComponent;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /**
@@ -51,4 +51,4 @@ public:
 	UActorComponent* GetComponent() const;
 };
 
-}
+} // namespace UE::SequenceNavigator

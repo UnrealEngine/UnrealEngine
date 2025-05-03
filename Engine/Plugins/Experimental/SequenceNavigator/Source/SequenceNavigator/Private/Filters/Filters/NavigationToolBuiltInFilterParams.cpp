@@ -17,7 +17,7 @@
 #define LOCTEXT_NAMESPACE "NavigationToolBuiltInFilterParams"
 
 FNavigationToolBuiltInFilterParams::FNavigationToolBuiltInFilterParams(const FName InFilterId
-	, const TSet<UE::Sequencer::NavigationTool::FNavigationToolItemTypeId>& InItemClasses
+	, const TSet<UE::SequenceNavigator::FNavigationToolItemTypeId>& InItemClasses
 	, const TArray<TSubclassOf<UObject>>& InFilterClasses
 	, const ENavigationToolFilterMode InFilterMode
 	, const FSlateBrush* const InIconBrush
@@ -68,7 +68,7 @@ FText FNavigationToolBuiltInFilterParams::GetTooltipText() const
 
 	for (TSubclassOf<UObject> FilterClass : ObjectClasses)
 	{
-		if (IsValid(FilterClass))
+		if (FilterClass)
 		{
 			if (!SupportedClasses.IsEmpty())
 			{
@@ -96,7 +96,7 @@ const FSlateBrush* FNavigationToolBuiltInFilterParams::GetIconBrush() const
 
 	for (const TSubclassOf<UObject>& FilterClass : ObjectClasses)
 	{
-		if (IsValid(FilterClass))
+		if (FilterClass)
 		{
 			const_cast<FNavigationToolBuiltInFilterParams*>(this)->IconBrush = FSlateIconFinder::FindIconForClass(FilterClass).GetIcon();
 			return IconBrush;
@@ -126,7 +126,7 @@ void FNavigationToolBuiltInFilterParams::SetOverrideIconColor(const FSlateColor&
 	OverrideIcon.TintColor = InNewIconColor;
 }
 
-bool FNavigationToolBuiltInFilterParams::IsValidItemClass(const UE::Sequencer::NavigationTool::FNavigationToolItemTypeId InClassTypeId) const
+bool FNavigationToolBuiltInFilterParams::IsValidItemClass(const UE::SequenceNavigator::FNavigationToolItemTypeId InClassTypeId) const
 {
 	if (InClassTypeId.IsValid())
 	{
@@ -161,7 +161,7 @@ void FNavigationToolBuiltInFilterParams::SetFilterText(const FText& InText)
 	FilterText = InText;
 }
 
-bool FNavigationToolBuiltInFilterParams::PassesFilterText(const UE::Sequencer::NavigationTool::FNavigationToolItemPtr& InItem) const
+bool FNavigationToolBuiltInFilterParams::PassesFilterText(const UE::SequenceNavigator::FNavigationToolItemPtr& InItem) const
 {
 	// Since it needs to be a const function we have to create the TextFilter here instead of being a variable
 	if (FilterText.IsEmptyOrWhitespace())
@@ -179,7 +179,7 @@ bool FNavigationToolBuiltInFilterParams::PassesFilterText(const UE::Sequencer::N
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateSequenceFilter()
 {
 	return FNavigationToolBuiltInFilterParams(TEXT("Level Sequence")
-		, { UE::Sequencer::NavigationTool::FNavigationToolSequence::GetStaticTypeId() }
+		, { UE::SequenceNavigator::FNavigationToolSequence::GetStaticTypeId() }
 		, { ULevelSequence::StaticClass(), UMovieSceneSequence::StaticClass() }
 		, ENavigationToolFilterMode::MatchesType
 		, FSlateIconFinder::FindIconForClass(ALevelSequenceActor::StaticClass()).GetIcon()
@@ -191,7 +191,7 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateSeq
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateTrackFilter()
 {
 	return FNavigationToolBuiltInFilterParams(TEXT("Track")
-		, { UE::Sequencer::NavigationTool::FNavigationToolTrack::GetStaticTypeId() }
+		, { UE::SequenceNavigator::FNavigationToolTrack::GetStaticTypeId() }
 		, { UMovieSceneTrack::StaticClass() }
 		, ENavigationToolFilterMode::MatchesType
 		, FSlateIconFinder::FindIconForClass(UMovieSceneTrack::StaticClass()).GetIcon()
@@ -203,9 +203,9 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateTra
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateBindingFilter()
 {
 	return FNavigationToolBuiltInFilterParams(TEXT("Binding")
-		, { UE::Sequencer::NavigationTool::FNavigationToolBinding::GetStaticTypeId()
-			, UE::Sequencer::NavigationTool::FNavigationToolActor::GetStaticTypeId()
-			, UE::Sequencer::NavigationTool::FNavigationToolComponent::GetStaticTypeId() }
+		, { UE::SequenceNavigator::FNavigationToolBinding::GetStaticTypeId()
+			, UE::SequenceNavigator::FNavigationToolActor::GetStaticTypeId()
+			, UE::SequenceNavigator::FNavigationToolComponent::GetStaticTypeId() }
 		, { }
 		, ENavigationToolFilterMode::MatchesType
 		, nullptr
@@ -217,7 +217,7 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateBin
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateMarkerFilter()
 {
 	return FNavigationToolBuiltInFilterParams(TEXT("Marker")
-		, { UE::Sequencer::NavigationTool::FNavigationToolMarker::GetStaticTypeId() }
+		, { UE::SequenceNavigator::FNavigationToolMarker::GetStaticTypeId() }
 		, { }
 		, ENavigationToolFilterMode::MatchesType
 		, nullptr

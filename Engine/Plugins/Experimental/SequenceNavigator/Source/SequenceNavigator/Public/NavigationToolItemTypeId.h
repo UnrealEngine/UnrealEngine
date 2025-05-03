@@ -5,7 +5,7 @@
 #include "Containers/StringFwd.h"
 #include "UObject/NameTypes.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItemTypeId
@@ -49,4 +49,4 @@ private:
 	FName Name;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolLockColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FNavigationToolLockColumn::GetColumnDisplayNameText() const
@@ -61,6 +61,6 @@ TSharedRef<SWidget> FNavigationToolLockColumn::ConstructRowWidget(const FNavigat
 		];
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

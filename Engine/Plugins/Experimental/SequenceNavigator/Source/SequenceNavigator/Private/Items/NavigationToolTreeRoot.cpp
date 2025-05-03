@@ -6,7 +6,7 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Views/STableRow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolTreeRoot::FNavigationToolTreeRoot(INavigationTool& InTool)
@@ -91,4 +91,4 @@ FNavigationToolItemId FNavigationToolTreeRoot::CalculateItemId() const
 	return FNavigationToolItemId::RootId;
 }
 
-}
+} // namespace UE::SequenceNavigator

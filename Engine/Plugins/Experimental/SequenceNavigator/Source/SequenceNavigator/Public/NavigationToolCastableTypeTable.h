@@ -19,7 +19,7 @@ struct TImplements;
 class ICastable;
 class IDynamicExtension;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 struct FNavigationToolCastableTypeTable
@@ -246,4 +246,4 @@ private:
 	FName ThisTypeName;
 };
 
-}
+} // namespace UE::SequenceNavigator

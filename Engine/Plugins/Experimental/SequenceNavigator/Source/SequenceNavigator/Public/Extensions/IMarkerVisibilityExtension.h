@@ -4,7 +4,7 @@
 
 #include "NavigationToolItemType.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 enum class EItemMarkerVisibility
@@ -15,14 +15,14 @@ enum class EItemMarkerVisibility
 };
 ENUM_CLASS_FLAGS(EItemMarkerVisibility)
 
-class SEQUENCENAVIGATOR_API IMarkerVisibilityExtension : public INavigationToolItemTypeCastable
+class IMarkerVisibilityExtension : public INavigationToolItemTypeCastable
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS(IMarkerVisibilityExtension, INavigationToolItemTypeCastable)
 
-	virtual EItemMarkerVisibility GetMarkerVisibility() const = 0;
+	SEQUENCENAVIGATOR_API virtual EItemMarkerVisibility GetMarkerVisibility() const = 0;
 
-	virtual void SetMarkerVisibility(const bool bInVisible) = 0;
+	SEQUENCENAVIGATOR_API virtual void SetMarkerVisibility(const bool bInVisible) = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

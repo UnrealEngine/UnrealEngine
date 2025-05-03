@@ -4,7 +4,7 @@
 
 #include "Filters/TextExpressions/NavigationToolFilterTextExpressionContext.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolFilterBar;
@@ -28,4 +28,4 @@ public:
 	//~ End ITextFilterExpressionContext
 };
 
-}
+} // namespace UE::SequenceNavigator

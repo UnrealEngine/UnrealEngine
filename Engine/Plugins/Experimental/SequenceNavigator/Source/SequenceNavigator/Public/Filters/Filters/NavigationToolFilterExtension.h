@@ -6,7 +6,7 @@
 
 class FFilterCategory;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 	class FNavigationToolFilter;
 	class INavigationToolFilterBar;
@@ -27,8 +27,8 @@ public:
 	 * @param InPreferredCategory  The preferred filter bar category to place any newly added filters to, but can be any category
 	 * @param InOutFilterList      Filter list to add additional filters to
 	 */
-	virtual void AddFilterExtensions(UE::Sequencer::NavigationTool::INavigationToolFilterBar& InOutFilterInterface
+	virtual void AddFilterExtensions(UE::SequenceNavigator::INavigationToolFilterBar& InOutFilterInterface
 		, const TSharedRef<FFilterCategory>& InPreferredCategory
-		, TArray<TSharedRef<UE::Sequencer::NavigationTool::FNavigationToolFilter>>& InOutFilterList) const
+		, TArray<TSharedRef<UE::SequenceNavigator::FNavigationToolFilter>>& InOutFilterList) const
 	{}
 };

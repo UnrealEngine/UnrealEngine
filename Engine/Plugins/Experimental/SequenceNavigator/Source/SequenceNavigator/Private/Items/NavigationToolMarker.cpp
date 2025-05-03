@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolMarker"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolMarker::FNavigationToolMarker(INavigationTool& InTool
@@ -76,7 +76,7 @@ FSlateColor FNavigationToolMarker::GetIconColor() const
 	}
 
 	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!IsValid(SequencerSettings))
+	if (!SequencerSettings)
 	{
 		return FStyleColors::Foreground;
 	}
@@ -111,7 +111,7 @@ void FNavigationToolMarker::OnSelect()
 void FNavigationToolMarker::OnDoubleClick()
 {
 	UMovieSceneSequence* const Sequence = GetParentSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
@@ -325,6 +325,6 @@ UMovieScene* FNavigationToolMarker::GetParentMovieScene() const
 	return nullptr;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

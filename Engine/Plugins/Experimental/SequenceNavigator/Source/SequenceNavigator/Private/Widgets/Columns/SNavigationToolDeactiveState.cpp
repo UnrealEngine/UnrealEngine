@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolDeactiveState"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FEvaluationStateDragDropOp : public FDragDropOperation
@@ -232,6 +232,6 @@ void SNavigationToolDeactiveState::SetIsInactive(const bool bInIsInactive)
 	SetItemInactive(WeakItem.Pin(), bInIsInactive);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

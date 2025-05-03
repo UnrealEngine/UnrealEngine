@@ -7,7 +7,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilter_Marks"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -51,13 +51,13 @@ bool FNavigationToolFilter_Marks::PassesFilter(FNavigationToolFilterType InItem)
 	}
 
 	UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return false;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return false;
 	}
@@ -65,6 +65,6 @@ bool FNavigationToolFilter_Marks::PassesFilter(FNavigationToolFilterType InItem)
 	return MovieScene->GetMarkedFrames().Num() > 0;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

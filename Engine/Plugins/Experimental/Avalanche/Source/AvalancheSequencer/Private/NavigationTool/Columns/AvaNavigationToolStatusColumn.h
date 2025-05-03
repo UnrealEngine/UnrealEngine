@@ -4,7 +4,7 @@
 
 #include "Columns/NavigationToolColumn.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FAvaNavigationToolStatusColumn : public FNavigationToolColumn
@@ -28,4 +28,4 @@ protected:
 	//~ End INavigationToolColumn
 };
 
-} // UE::Sequencer::NavigationTool
+} // UE::SequenceNavigator

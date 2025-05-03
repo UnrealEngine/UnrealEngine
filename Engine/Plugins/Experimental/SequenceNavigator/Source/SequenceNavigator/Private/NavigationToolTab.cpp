@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolTab"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolTab::FNavigationToolTab(INavigationTool& InOwnerTool)
@@ -28,7 +28,7 @@ void FNavigationToolTab::Init()
 	RegisterToolTab();
 
 	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-    if (ensure(IsValid(SequencerSettings)) && SequencerSettings->IsNavigationToolVisible())
+    if (SequencerSettings && SequencerSettings->IsNavigationToolVisible())
     {
     	if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
     	{
@@ -47,8 +47,7 @@ void FNavigationToolTab::Shutdown()
 
 bool FNavigationToolTab::ShouldShowToolTab() const
 {
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (ensure(IsValid(SequencerSettings)))
+	if (USequencerSettings* const SequencerSettings = GetSequencerSettings())
 	{
 		return SequencerSettings->IsNavigationToolVisible();
 	}
@@ -89,8 +88,7 @@ FName FNavigationToolTab::StaticToolTabId(const ISequencer& InSequencer)
 {
 	const FString DefaultTabId = TEXT("NavigationTool");
 
-	const USequencerSettings* const SequencerSettings = InSequencer.GetSequencerSettings();
-	if (ensure(IsValid(SequencerSettings)))
+	if (const USequencerSettings* const SequencerSettings = InSequencer.GetSequencerSettings())
 	{
 		const FString TabName = DefaultTabId + TEXT(".") + SequencerSettings->GetName();
 		return *TabName;
@@ -219,6 +217,6 @@ void FNavigationToolTab::CloseToolTab()
 	LiveTab->RequestCloseTab();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

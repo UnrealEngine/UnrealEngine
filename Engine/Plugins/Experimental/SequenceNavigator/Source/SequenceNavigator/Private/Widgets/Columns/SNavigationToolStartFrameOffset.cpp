@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolStartFrameOffset"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolStartFrameOffset::Construct(const FArguments& InArgs
@@ -64,6 +64,6 @@ FText SNavigationToolStartFrameOffset::GetTransactionText() const
 	return LOCTEXT("SetStartFrameOffsetTransaction", "Set Start Frame Offset");
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

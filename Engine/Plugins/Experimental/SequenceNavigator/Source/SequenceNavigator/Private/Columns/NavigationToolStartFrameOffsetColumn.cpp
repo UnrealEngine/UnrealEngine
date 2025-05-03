@@ -6,7 +6,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolStartFrameOffsetColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FNavigationToolStartFrameOffsetColumn::GetColumnDisplayNameText() const
@@ -41,6 +41,6 @@ TSharedRef<SWidget> FNavigationToolStartFrameOffsetColumn::ConstructRowWidget(co
 	return SNew(SNavigationToolStartFrameOffset, InItem, InView, InRow);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

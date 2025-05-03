@@ -7,7 +7,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolColorColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FNavigationToolColorColumn::GetColumnDisplayNameText() const
@@ -41,6 +41,6 @@ TSharedRef<SWidget> FNavigationToolColorColumn::ConstructRowWidget(const FNaviga
 	return SNew(SNavigationToolColor, InItem, InView, InRow);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

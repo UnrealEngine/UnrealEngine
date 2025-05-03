@@ -4,15 +4,17 @@
 #include "Menus/NavigationToolItemContextMenu.h"
 #include "Menus/NavigationToolToolbarMenu.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
-	FName GetToolBarMenuName()
-	{
-		return FNavigationToolToolbarMenu::GetMenuName();
-	}
 
-	FName GetItemContextMenuName()
-	{
-		return FNavigationToolItemContextMenu::GetMenuName();
-	}
+FName GetToolBarMenuName()
+{
+	return FNavigationToolToolbarMenu::GetMenuName();
 }
+
+FName GetItemContextMenuName()
+{
+	return FNavigationToolItemContextMenu::GetMenuName();
+}
+
+} // namespace UE::SequenceNavigator

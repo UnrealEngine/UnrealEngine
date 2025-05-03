@@ -4,7 +4,7 @@
 
 #include "Items/NavigationToolItem.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationTool;
@@ -40,4 +40,4 @@ protected:
 	//~ End FNavigationToolItem
 };
 
-}
+} // namespace UE::SequenceNavigator

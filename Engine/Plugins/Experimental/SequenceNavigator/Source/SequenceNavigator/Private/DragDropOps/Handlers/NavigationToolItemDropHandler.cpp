@@ -3,7 +3,7 @@
 #include "DragDropOps/Handlers/NavigationToolItemDropHandler.h"
 #include "DragDropOps/NavigationToolItemDragDropOp.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void FNavigationToolItemDropHandler::Initialize(const FNavigationToolItemDragDropOp& InDragDropOp)
@@ -18,4 +18,4 @@ void FNavigationToolItemDropHandler::Initialize(const FNavigationToolItemDragDro
 		});
 }
 
-}
+} // namespace UE::SequenceNavigator

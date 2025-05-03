@@ -8,7 +8,7 @@
 #include "NavigationToolView.h"
 #include "SequenceNavigatorLog.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void FNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews)
@@ -167,7 +167,7 @@ void FNavigationToolProvider::Deactivate(FNavigationTool& InTool)
 void FNavigationToolProvider::CleanupExtendedColumnViews()
 {
 	UNavigationToolSettings* const Settings = GetMutableDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(Settings)))
+	if (!Settings)
 	{
 		return;
 	}
@@ -184,7 +184,7 @@ void FNavigationToolProvider::CleanupExtendedColumnViews()
 
 bool FNavigationToolProvider::IsSequenceSupported(UMovieSceneSequence* const InSequence) const
 {
-	if (IsValid(InSequence))
+	if (InSequence)
 	{
 		return GetSupportedSequenceClasses().Contains(InSequence->GetClass());
 	}
@@ -222,7 +222,7 @@ void FNavigationToolProvider::SaveState(FNavigationTool& InTool)
 void FNavigationToolProvider::LoadState(FNavigationTool& InTool)
 {
 	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(ToolSettings)))
+	if (!ToolSettings)
 	{
 		return;
 	}
@@ -312,4 +312,4 @@ void FNavigationToolProvider::LoadSerializedTree(const FNavigationToolItemPtr& I
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator

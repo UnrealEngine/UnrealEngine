@@ -5,7 +5,7 @@
 #include "NavigationTool.h"
 #include "NavigationToolView.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolItemProxy::FNavigationToolItemProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem)
@@ -66,4 +66,4 @@ FNavigationToolItemId FNavigationToolItemProxy::CalculateItemId() const
 	return FNavigationToolItemId();
 }
 
-}
+} // namespace UE::SequenceNavigator

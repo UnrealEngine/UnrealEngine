@@ -320,7 +320,7 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 
 	if (Sequencer.IsValid())
 	{
-		using namespace UE::Sequencer::NavigationTool;
+		using namespace UE::SequenceNavigator;
 
 		const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Sequencer);
 
@@ -999,7 +999,7 @@ void FLevelSequenceEditorToolkit::OnClose()
 {
 	if (Sequencer.IsValid() && NavigationToolProvider.IsValid())
 	{
-		using namespace UE::Sequencer::NavigationTool;
+		using namespace UE::SequenceNavigator;
 
 		const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Sequencer);
 		FNavigationToolExtender::UnregisterToolProvider(ToolId, NavigationToolProvider->GetIdentifier());

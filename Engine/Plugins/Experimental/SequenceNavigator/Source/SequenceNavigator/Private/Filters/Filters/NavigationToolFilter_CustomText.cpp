@@ -2,7 +2,7 @@
 
 #include "Filters/Filters/NavigationToolFilter_CustomText.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -67,4 +67,4 @@ FString FNavigationToolFilter_CustomText::GetName() const
 	return FCustomTextFilter<FNavigationToolItemPtr>::GetFilterTypeName().ToString();
 }
 
-}
+} // namespace UE::SequenceNavigator

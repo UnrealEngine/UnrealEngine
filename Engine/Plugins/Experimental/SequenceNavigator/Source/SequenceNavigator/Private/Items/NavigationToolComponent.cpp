@@ -11,7 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolComponent"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolComponent::FNavigationToolComponent(INavigationTool& InTool
@@ -45,7 +45,7 @@ bool FNavigationToolComponent::IsAllowedInTool() const
 	FNavigationTool& ToolPrivate = static_cast<FNavigationTool&>(Tool);
 
 	const UActorComponent* const UnderlyingComponent = GetComponent();
-	if (!IsValid(UnderlyingComponent))
+	if (!UnderlyingComponent)
 	{
 		// Always allow unbound binding items
 		return true;
@@ -74,8 +74,7 @@ FLinearColor FNavigationToolComponent::GetItemBrushColor() const
 
 TArray<FName> FNavigationToolComponent::GetTags() const
 {
-	UActorComponent* const UnderlyingComponent = GetComponent();
-	if (IsValid(UnderlyingComponent))
+	if (const UActorComponent* const UnderlyingComponent = GetComponent())
 	{
 		return UnderlyingComponent->ComponentTags;
 	}
@@ -84,8 +83,7 @@ TArray<FName> FNavigationToolComponent::GetTags() const
 
 bool FNavigationToolComponent::GetVisibility() const
 {
-	const USceneComponent* const UnderlyingComponent = Cast<USceneComponent>(GetComponent());
-	if (IsValid(UnderlyingComponent))
+	if (const USceneComponent* const UnderlyingComponent = Cast<USceneComponent>(GetComponent()))
 	{
 		return UnderlyingComponent->IsVisibleInEditor();
 	}
@@ -94,8 +92,7 @@ bool FNavigationToolComponent::GetVisibility() const
 
 void FNavigationToolComponent::OnVisibilityChanged(const bool bInNewVisibility)
 {
-	USceneComponent* const UnderlyingComponent = Cast<USceneComponent>(GetComponent());
-	if (IsValid(UnderlyingComponent))
+	if (USceneComponent* const UnderlyingComponent = Cast<USceneComponent>(GetComponent()))
 	{
 		UnderlyingComponent->SetVisibility(bInNewVisibility);
 	}
@@ -103,13 +100,13 @@ void FNavigationToolComponent::OnVisibilityChanged(const bool bInNewVisibility)
 
 bool FNavigationToolComponent::CanRename() const
 {
-	return Super::CanRename() && IsValid(GetComponent());
+	return Super::CanRename() && GetComponent() != nullptr;
 }
 
 bool FNavigationToolComponent::Rename(const FString& InName)
 {
 	UActorComponent* const UnderlyingComponent = GetComponent();
-	if (!IsValid(UnderlyingComponent))
+	if (!UnderlyingComponent)
 	{
 		return false;
 	}
@@ -136,6 +133,6 @@ UActorComponent* FNavigationToolComponent::GetComponent() const
 	return WeakBoundObject.IsValid() ? Cast<UActorComponent>(GetCachedBoundObject()) : nullptr;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

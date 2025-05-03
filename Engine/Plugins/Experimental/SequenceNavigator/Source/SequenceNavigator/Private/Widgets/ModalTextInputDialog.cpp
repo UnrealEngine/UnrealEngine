@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "ModalTextInputDialog"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class SModalTextInputDialog : public SWindow
@@ -231,6 +231,6 @@ void FModalTextInputDialog::Close()
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

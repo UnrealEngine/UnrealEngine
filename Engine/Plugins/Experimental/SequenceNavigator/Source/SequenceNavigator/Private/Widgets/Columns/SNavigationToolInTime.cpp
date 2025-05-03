@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolInTime"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolInTime::Construct(const FArguments& InArgs
@@ -67,6 +67,6 @@ FText SNavigationToolInTime::GetTransactionText() const
 	return LOCTEXT("SetInTimeTransaction", "Set In Time");
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

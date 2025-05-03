@@ -8,7 +8,7 @@
 #include "Templates/UniquePtr.h"
 #include "Widgets/Images/SImage.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolMarkerVisibilityColumn;
@@ -61,4 +61,4 @@ private:
 	TUniquePtr<FScopedTransaction> UndoTransaction;
 };
 
-}
+} // namespace UE::SequenceNavigator

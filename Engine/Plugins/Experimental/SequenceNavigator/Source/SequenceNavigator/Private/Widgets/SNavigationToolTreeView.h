@@ -5,7 +5,7 @@
 #include "NavigationToolDefines.h"
 #include "Widgets/Views/STreeView.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolView;
@@ -50,4 +50,4 @@ private:
 	SNavigationToolTreeView::TItemSet PreviousSelectedItems;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -6,7 +6,7 @@
 #include "NavigationToolItemType.h"
 #include "Widgets/Views/SHeaderRow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -40,4 +40,4 @@ public:
 	virtual void Tick(const float InDeltaTime) {}
 };
 
-}
+} // namespace UE::SequenceNavigator

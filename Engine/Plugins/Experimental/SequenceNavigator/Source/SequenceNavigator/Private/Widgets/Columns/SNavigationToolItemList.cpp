@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolItemList"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolItemList::Construct(const FArguments& InArgs
@@ -178,6 +178,6 @@ FReply SNavigationToolItemList::OnItemChipValidDragOver(const FGeometry& InGeome
 	return FReply::Handled();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

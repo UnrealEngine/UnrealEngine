@@ -7,7 +7,7 @@
 
 class SWindow;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FModalTextInputDialog
@@ -29,4 +29,4 @@ protected:
 	TSharedPtr<SWindow> WindowWidget;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -4,7 +4,7 @@
 
 #include "NavigationToolItemType.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 enum class EItemSequenceLockState
@@ -15,14 +15,14 @@ enum class EItemSequenceLockState
 };
 ENUM_CLASS_FLAGS(EItemSequenceLockState)
 
-class SEQUENCENAVIGATOR_API ISequenceLockableExtension : public INavigationToolItemTypeCastable
+class ISequenceLockableExtension : public INavigationToolItemTypeCastable
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS(ISequenceLockableExtension, INavigationToolItemTypeCastable)
 
-	virtual EItemSequenceLockState GetLockState() const = 0;
+	SEQUENCENAVIGATOR_API virtual EItemSequenceLockState GetLockState() const = 0;
 
-	virtual void SetIsLocked(const bool bInIsLocked) = 0;
+	SEQUENCENAVIGATOR_API virtual void SetIsLocked(const bool bInIsLocked) = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -6,7 +6,7 @@
 #include "NavigationToolDefines.h"
 #include "Widgets/Images/SImage.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolPlayheadColumn;
@@ -45,4 +45,4 @@ private:
 	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
 };
 
-}
+} // namespace UE::SequenceNavigator

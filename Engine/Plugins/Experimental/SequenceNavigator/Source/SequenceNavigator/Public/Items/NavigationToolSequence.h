@@ -11,6 +11,7 @@
 #include "Extensions/ISequenceInactivableExtension.h"
 #include "Extensions/ISequenceLockableExtension.h"
 #include "NavigationToolItem.h"
+#include "SequencerCoreFwd.h"
 
 class UMovieScene;
 class UMovieSceneSequence;
@@ -22,7 +23,7 @@ namespace UE::Sequencer
 class FSectionModel;
 }
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /**
@@ -141,7 +142,7 @@ public:
 
 	SEQUENCENAVIGATOR_API TArray<FMovieSceneBinding> GetSortedBindings() const;
 
-	TViewModelPtr<FSectionModel> GetViewModel() const;
+	UE::Sequencer::TViewModelPtr<UE::Sequencer::FSectionModel> GetViewModel() const;
 
 protected:
 	//~Begin FNavigationToolItem
@@ -153,4 +154,4 @@ protected:
 	TWeakObjectPtr<UMovieSceneSequence> WeakSequence;
 };
 
-}
+} // namespace UE::SequenceNavigator

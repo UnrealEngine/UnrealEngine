@@ -12,7 +12,7 @@ class SSequencerFilter;
 class SSequencerSearchBox;
 class UMovieSceneNodeGroup;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter;
@@ -135,4 +135,4 @@ protected:
 	TSharedPtr<FNavigationToolFilterContextMenu> FilterContextMenu;
 };
 
-}
+} // namespace UE::SequenceNavigator

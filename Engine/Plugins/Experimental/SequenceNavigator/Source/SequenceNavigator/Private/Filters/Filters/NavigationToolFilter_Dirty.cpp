@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilter_Dirty"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -48,19 +48,19 @@ bool FNavigationToolFilter_Dirty::PassesFilter(FNavigationToolFilterType InItem)
 	if (const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>())
 	{
 		const UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
-		return IsValid(Sequence) && IsObjectPackageDirty(Sequence);
+		return Sequence && IsObjectPackageDirty(Sequence);
 	}
 
 	if (const FNavigationToolTrack* const TrackItem = InItem->CastTo<FNavigationToolTrack>())
 	{
 		const UMovieSceneTrack* const Track = TrackItem->GetTrack();
-		return IsValid(Track) && IsObjectPackageDirty(Track);
+		return Track && IsObjectPackageDirty(Track);
 	}
 
 	if (const FNavigationToolBinding* const BindingItem = InItem->CastTo<FNavigationToolBinding>())
 	{
 		const UObject* const BoundObject = BindingItem->GetCachedBoundObject();
-		return IsValid(BoundObject) && IsObjectPackageDirty(BoundObject);
+		return BoundObject && IsObjectPackageDirty(BoundObject);
 	}
 
 	return false;
@@ -68,14 +68,14 @@ bool FNavigationToolFilter_Dirty::PassesFilter(FNavigationToolFilterType InItem)
 
 bool FNavigationToolFilter_Dirty::IsObjectPackageDirty(const UObject* const InObject)
 {
-	if (IsValid(InObject))
+	if (InObject)
 	{
 		const UPackage* const Package = InObject->GetPackage();
-		return IsValid(Package) && Package->IsDirty();
+		return Package && Package->IsDirty();
 	}
 	return false;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

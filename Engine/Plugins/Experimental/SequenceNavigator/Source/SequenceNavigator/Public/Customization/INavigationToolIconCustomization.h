@@ -7,7 +7,7 @@
 
 struct FSlateIcon;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItem;
@@ -24,4 +24,4 @@ public:
 	virtual FSlateIcon GetOverrideIcon(TSharedPtr<const FNavigationToolItem> InToolItem) const = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

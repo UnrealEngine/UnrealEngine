@@ -6,7 +6,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolComponentProxy"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolComponentProxy::FNavigationToolComponentProxy(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem)
@@ -40,6 +40,6 @@ void FNavigationToolComponentProxy::GetProxiedItems(const TSharedRef<INavigation
 {
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

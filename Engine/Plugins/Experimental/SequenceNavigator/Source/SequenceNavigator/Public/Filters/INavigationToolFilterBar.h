@@ -7,7 +7,7 @@
 
 class FFilterCategory;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter;
@@ -43,4 +43,4 @@ public:
 	SEQUENCENAVIGATOR_API virtual void CreateWindow_EditCustomTextFilter(const TSharedPtr<FNavigationToolFilter_CustomText>& InCustomTextFilter) = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

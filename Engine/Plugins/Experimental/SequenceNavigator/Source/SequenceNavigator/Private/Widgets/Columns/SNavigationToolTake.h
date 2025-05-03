@@ -10,7 +10,7 @@
 
 class UMovieSceneSequence;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationTool;
@@ -77,4 +77,4 @@ private:
 	TUniquePtr<FScopedTransaction> UndoTransaction;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilter_Text"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -34,7 +34,7 @@ FNavigationToolFilter_Text::FNavigationToolFilter_Text(INavigationToolFilterBar&
 	for (TObjectIterator<UNavigationToolFilterTextExpressionExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
 	{
 		const UNavigationToolFilterTextExpressionExtension* const PotentialExtension = *ExtensionIt;
-		if (IsValid(PotentialExtension)
+		if (PotentialExtension
 			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
 			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
 		{
@@ -211,6 +211,6 @@ bool FNavigationToolFilter_Text::IsTokenValueValid(const FExpressionToken& InTok
 	return true;
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

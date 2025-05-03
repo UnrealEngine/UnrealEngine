@@ -4,7 +4,7 @@
 
 #include "Framework/Commands/Commands.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolCommands
@@ -58,4 +58,4 @@ public:
 	TSharedPtr<FUICommandInfo> FocusInContentBrowser;
 };
 
-}
+} // namespace UE::SequenceNavigator

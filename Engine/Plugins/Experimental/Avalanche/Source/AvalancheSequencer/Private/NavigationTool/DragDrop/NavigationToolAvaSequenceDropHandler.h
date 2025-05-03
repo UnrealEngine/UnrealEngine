@@ -9,7 +9,7 @@ class IAvaSequencer;
 enum class EItemDropZone;
 template<typename OptionalType> struct TOptional;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolAvaSequenceDropHandler : public FNavigationToolItemDropHandler
@@ -35,4 +35,4 @@ protected:
 	TWeakPtr<IAvaSequencer> WeakAvaSequencer;
 };
 
-} // UE::Sequencer::NavigationTool
+} // UE::SequenceNavigator

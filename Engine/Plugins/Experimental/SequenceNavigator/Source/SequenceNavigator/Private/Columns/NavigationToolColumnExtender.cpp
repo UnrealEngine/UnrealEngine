@@ -3,7 +3,7 @@
 #include "Columns/NavigationToolColumnExtender.h"
 #include "Columns/NavigationToolColumn.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void FNavigationToolColumnExtender::AddColumn(const TSharedPtr<FNavigationToolColumn>& InColumn
@@ -40,4 +40,4 @@ int32 FNavigationToolColumnExtender::FindColumnIndex(const FName InColumnId) con
 	return INDEX_NONE;
 }
 
-}
+} // namespace UE::SequenceNavigator

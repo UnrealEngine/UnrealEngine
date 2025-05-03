@@ -13,7 +13,7 @@
 enum class EItemDropZone;
 struct FTableRowStyle;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItem;
@@ -80,4 +80,4 @@ private:
 	bool bIsPressed = false;
 };
 
-}
+} // namespace UE::SequenceNavigator

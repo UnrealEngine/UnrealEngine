@@ -14,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolItemDragDropOp"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText GetActionName(const ENavigationToolDragDropActionType InActionType)
@@ -137,6 +137,6 @@ void FNavigationToolItemDragDropOp::Init(const TArray<FNavigationToolItemPtr>& I
 	FNavigationToolExtender::OnItemDragDropOpInitialized().Broadcast(*this);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

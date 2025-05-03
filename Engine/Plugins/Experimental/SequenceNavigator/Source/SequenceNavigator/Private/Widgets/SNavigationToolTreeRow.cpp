@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolTreeRow"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolTreeRow::Construct(const FArguments& InArgs
@@ -112,6 +112,6 @@ FReply SNavigationToolTreeRow::OnDefaultDrop(const FDragDropEvent& InDragDropEve
 	return FReply::Handled();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -4,7 +4,7 @@
 
 #include "Columns/INavigationToolColumn.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /** Base Navigation Tool Column to extend from */
@@ -13,4 +13,4 @@ class FNavigationToolColumn : public INavigationToolColumn
 
 };
 
-}
+} // namespace UE::SequenceNavigator

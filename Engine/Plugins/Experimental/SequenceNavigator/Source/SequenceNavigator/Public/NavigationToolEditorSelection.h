@@ -12,7 +12,7 @@ class FEditorModeTools;
 class UActorComponent;
 class UObject;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 enum class ENavigationToolSelectionSource
@@ -108,4 +108,4 @@ private:
 	TWeakObjectPtr<UObject> ChangedSelectionWeak;
 };
 
-}
+} // namespace UE::SequenceNavigator

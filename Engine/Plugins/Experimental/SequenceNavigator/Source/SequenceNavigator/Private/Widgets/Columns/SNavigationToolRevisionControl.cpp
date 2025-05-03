@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolRevisionControl"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 EItemRevisionControlState GetRevisionControlState(const FNavigationToolItemPtr& InItem)
@@ -103,6 +103,6 @@ FText SNavigationToolRevisionControl::GetToolTipText() const
 	return GetRevisionControlStatusText(WeakItem.Pin());
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

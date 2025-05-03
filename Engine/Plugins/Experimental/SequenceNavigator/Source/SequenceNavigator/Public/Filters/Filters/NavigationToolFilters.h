@@ -9,7 +9,7 @@
 class FFilterCategory;
 class UMovieSceneSequence;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolFilterBar;
@@ -63,4 +63,4 @@ public:
 	//~ End FSequencerTrackFilter
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -6,7 +6,7 @@
 #include "NavigationToolScopedSelection.h"
 #include "Widgets/Views/STableRow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolAddItem::FNavigationToolAddItem(const FNavigationToolAddItemParams& InAddItemParams)
@@ -120,4 +120,4 @@ void FNavigationToolAddItem::OnObjectsReplaced(const TMap<UObject*, UObject*>& I
 	}
 }
 
-}
+} // namespace UE::SequenceNavigator

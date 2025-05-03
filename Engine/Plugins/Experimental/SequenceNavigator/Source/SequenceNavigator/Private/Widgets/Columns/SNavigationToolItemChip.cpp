@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolItemChip"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 void SNavigationToolItemChip::Construct(const FArguments& InArgs
@@ -293,6 +293,6 @@ FText SNavigationToolItemChip::GetTooltipText() const
 		, ItemDisplayName);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

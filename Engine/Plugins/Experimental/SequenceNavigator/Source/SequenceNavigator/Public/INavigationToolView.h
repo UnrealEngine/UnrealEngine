@@ -15,7 +15,7 @@ struct FGeometry;
 struct FPointerEvent;
 enum class ENavigationToolItemViewMode : uint8;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationTool;
@@ -122,4 +122,4 @@ public:
 	virtual void CollapseAll() = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

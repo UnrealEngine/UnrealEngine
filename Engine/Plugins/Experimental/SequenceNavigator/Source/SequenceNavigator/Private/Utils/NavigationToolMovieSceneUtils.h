@@ -10,7 +10,7 @@ class UMovieSceneSequence;
 class UMovieSceneSubSection;
 struct FFrameTime;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FFrameTime ConvertToDisplayRateTime(const UMovieSceneSequence& InSequence, const FFrameTime& InTime);
@@ -53,4 +53,4 @@ void ModifySequenceAndMovieScene(UMovieSceneSequence* const InSequence);
  */
 void GetSequenceSubSections(UMovieSceneSequence* const InSequence, TArray<UMovieSceneSubSection*>& OutSubSections);
 
-}
+} // namespace UE::SequenceNavigator

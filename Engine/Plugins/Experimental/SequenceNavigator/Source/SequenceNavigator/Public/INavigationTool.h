@@ -14,13 +14,14 @@
 #include "Modules/ModuleManager.h"
 #include "NavigationToolDefines.h"
 #include "NavigationToolExtender.h"
+#include "SequencerCoreFwd.h"
 #include "Templates/SharedPointer.h"
 
 class FUICommandList;
 class ISequencer;
 template<typename OptionalType> struct TOptional;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolProvider;
@@ -175,7 +176,7 @@ public:
 	 * @param InViewModel The Sequencer view model to find the items of
 	 * @return The list of Navigation Tool items found
 	 */
-	virtual TArray<FNavigationToolItemPtr> TryFindItems(const FViewModelPtr& InViewModel) const = 0;
+	virtual TArray<FNavigationToolItemPtr> TryFindItems(const UE::Sequencer::FViewModelPtr& InViewModel) const = 0;
 
 	/**
  	 * Adds or Removes the Ignore Notify Flags to prevent certain actions from automatically happening when they're triggered
@@ -252,4 +253,4 @@ protected:
 	virtual const FNavigationToolItemProxyRegistry& GetItemProxyRegistry() const = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

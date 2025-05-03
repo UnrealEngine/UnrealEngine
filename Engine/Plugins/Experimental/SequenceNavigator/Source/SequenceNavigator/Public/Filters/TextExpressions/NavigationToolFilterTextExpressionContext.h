@@ -10,7 +10,7 @@
 class UMovieScene;
 class UMovieSceneSequence;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilterTextExpressionContext : public ISequencerTextFilterExpressionContext
@@ -41,4 +41,4 @@ protected:
 	FNavigationToolItemWeakPtr WeakFilterItem;
 };
 
-}
+} // namespace UE::SequenceNavigator

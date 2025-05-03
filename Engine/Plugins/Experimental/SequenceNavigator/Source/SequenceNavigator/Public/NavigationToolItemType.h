@@ -8,7 +8,7 @@
 #include "Templates/AndOrNot.h"
 #include "Templates/Models.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /**
@@ -202,4 +202,4 @@ public:
 	}
 };
 
-}
+} // namespace UE::SequenceNavigator

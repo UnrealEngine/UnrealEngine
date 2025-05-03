@@ -11,7 +11,7 @@ class UMovieSceneSection;
 class UMovieSceneTrack;
 class UObject;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 enum class ENavigationToolScopedSelectionPurpose
@@ -62,4 +62,4 @@ private:
 	ENavigationToolScopedSelectionPurpose Purpose;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolAvaSequence"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 using namespace UE::Sequencer;
@@ -56,8 +56,7 @@ bool FNavigationToolAvaSequence::AddChild(const FNavigationToolAddItemParams& In
 	}
 
 	// Remove the sequence from any parent it's a child of
-	UAvaSequence* const AvaSequenceToMoveParent = AvaSequenceToAdd->GetParent();
-	if (IsValid(AvaSequenceToMoveParent))
+	if (UAvaSequence* const AvaSequenceToMoveParent = AvaSequenceToAdd->GetParent())
 	{
 		AvaSequenceToMoveParent->RemoveChild(AvaSequenceToAdd);
 	}
@@ -105,12 +104,10 @@ bool FNavigationToolAvaSequence::RemoveChild(const FNavigationToolRemoveItemPara
 
 	if (const FNavigationToolAvaSequence* const AvaSequenceItemToRemove = InRemoveItemParams.Item->CastTo<FNavigationToolAvaSequence>())
 	{
-		UAvaSequence* const AvaSequenceToRemove = AvaSequenceItemToRemove->GetAvaSequence();
-		if (IsValid(AvaSequenceToRemove))
+		if (UAvaSequence* const AvaSequenceToRemove = AvaSequenceItemToRemove->GetAvaSequence())
 		{
 			// Remove the sequence from any parent it's a child of
-			UAvaSequence* const AvaSequenceToRemoveParent = AvaSequenceToRemove->GetParent();
-			if (IsValid(AvaSequenceToRemoveParent))
+			if (UAvaSequence* const AvaSequenceToRemoveParent = AvaSequenceToRemove->GetParent())
 			{
 				AvaSequenceToRemoveParent->RemoveChild(AvaSequenceToRemove);
 			}
@@ -125,7 +122,7 @@ void FNavigationToolAvaSequence::FindChildren(TArray<FNavigationToolItemPtr>& Ou
 	FNavigationToolSequence::FindChildren(OutChildren, bRecursive);
 
 	UAvaSequence* const AvaSequence = GetAvaSequence();
-	if (!IsValid(AvaSequence))
+	if (!AvaSequence)
 	{
 		return;
 	}
@@ -173,13 +170,13 @@ void FNavigationToolAvaSequence::GetItemProxies(TArray<TSharedPtr<FNavigationToo
 
 bool FNavigationToolAvaSequence::CanRename() const
 {
-	return IsValid(GetAvaSequence());
+	return GetAvaSequence() != nullptr;
 }
 
 bool FNavigationToolAvaSequence::Rename(const FString& InName)
 {
 	UAvaSequence* const UnderlyingSequence = GetAvaSequence();
-	if (!IsValid(UnderlyingSequence))
+	if (!UnderlyingSequence)
 	{
 		return false;
 	}
@@ -203,7 +200,7 @@ bool FNavigationToolAvaSequence::Rename(const FString& InName)
 
 bool FNavigationToolAvaSequence::CanDelete() const
 {
-	return IsValid(GetAvaSequence());
+	return GetAvaSequence() != nullptr;
 }
 
 bool FNavigationToolAvaSequence::Delete()
@@ -215,7 +212,7 @@ bool FNavigationToolAvaSequence::Delete()
 	}
 
 	UAvaSequence* const AvaSequence = GetAvaSequence();
-	if (!IsValid(AvaSequence))
+	if (!AvaSequence)
 	{
 		return false;
 	}
@@ -233,8 +230,7 @@ bool FNavigationToolAvaSequence::Delete()
 
 FText FNavigationToolAvaSequence::GetDisplayName() const
 {
-	UAvaSequence* const AvaSequence = GetAvaSequence();
-	if (IsValid(AvaSequence))
+	if (const UAvaSequence* const AvaSequence = GetAvaSequence())
 	{
 		return AvaSequence->GetDisplayName();
 	}
@@ -255,7 +251,7 @@ FSlateColor FNavigationToolAvaSequence::GetIconColor() const
 	}
 
 	const UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
-	if (!IsValid(RootSequence))
+	if (!RootSequence)
 	{
 		return FStyleColors::Foreground;
 	}
@@ -276,7 +272,7 @@ void FNavigationToolAvaSequence::OnSelect()
 void FNavigationToolAvaSequence::OnDoubleClick()
 {
 	UAvaSequence* const AvaSequence = GetAvaSequence();
-	if (!IsValid(AvaSequence))
+	if (!AvaSequence)
 	{
 		return;
 	}
@@ -316,6 +312,6 @@ void FNavigationToolAvaSequence::SetColor(const TOptional<FColor>& InColor)
 	Tool.SetItemColor(SharedThis(this), InColor.Get(FColor()));
 }
 
-} // UE::Sequencer::NavigationTool
+} // UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

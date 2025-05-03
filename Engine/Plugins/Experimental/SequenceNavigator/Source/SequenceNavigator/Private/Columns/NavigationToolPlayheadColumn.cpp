@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolPlayheadColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FNavigationToolPlayheadColumn::GetColumnDisplayNameText() const
@@ -54,6 +54,6 @@ TSharedRef<SWidget> FNavigationToolPlayheadColumn::ConstructRowWidget(const FNav
 	return SNew(SNavigationToolPlayhead, SharedThis(this), InItem, InView, InRow);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -9,7 +9,7 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolOutTimeColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FNavigationToolOutTimeColumn::GetColumnDisplayNameText() const
@@ -49,6 +49,6 @@ TSharedRef<SWidget> FNavigationToolOutTimeColumn::ConstructRowWidget(const FNavi
 	return SNew(SNavigationToolOutTime, InItem, InView, InRow);
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

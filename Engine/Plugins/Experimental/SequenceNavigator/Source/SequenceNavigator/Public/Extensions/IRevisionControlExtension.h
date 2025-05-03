@@ -9,7 +9,7 @@
 
 struct FSlateBrush;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 enum class EItemRevisionControlState
@@ -20,7 +20,7 @@ enum class EItemRevisionControlState
 };
 ENUM_CLASS_FLAGS(EItemRevisionControlState)
 
-class SEQUENCENAVIGATOR_API IRevisionControlExtension : public INavigationToolItemTypeCastable
+class IRevisionControlExtension : public INavigationToolItemTypeCastable
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS(IRevisionControlExtension, INavigationToolItemTypeCastable)
@@ -30,21 +30,21 @@ public:
 		QueueRevisionControlStatusUpdate(InObject);
 	}
 
-	virtual EItemRevisionControlState GetRevisionControlState() const = 0;
+	SEQUENCENAVIGATOR_API virtual EItemRevisionControlState GetRevisionControlState() const = 0;
 
-	virtual const FSlateBrush* GetRevisionControlStatusIcon() const = 0;
+	SEQUENCENAVIGATOR_API virtual const FSlateBrush* GetRevisionControlStatusIcon() const = 0;
 
-	virtual FText GetRevisionControlStatusText() const = 0;
+	SEQUENCENAVIGATOR_API virtual FText GetRevisionControlStatusText() const = 0;
 
 	static void QueueRevisionControlStatusUpdate(const UObject* const InObject)
 	{
-		if (!IsValid(InObject))
+		if (!InObject)
 		{
 			return;
 		}
 
 		UPackage* const InPackage = InObject->GetPackage();
-		if (!IsValid(InPackage))
+		if (!InPackage)
 		{
 			return;
 		}
@@ -55,4 +55,4 @@ public:
 	}
 };
 
-}
+} // namespace UE::SequenceNavigator

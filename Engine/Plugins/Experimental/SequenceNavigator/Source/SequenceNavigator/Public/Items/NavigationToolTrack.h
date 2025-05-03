@@ -5,7 +5,9 @@
 #include "Extensions/IPlayheadExtension.h"
 #include "Extensions/ISequenceLockableExtension.h"
 #include "NavigationToolItem.h"
+#include "SequencerCoreFwd.h"
 #include "Textures/SlateIcon.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class UMovieSceneSequence;
 class UMovieSceneSection;
@@ -16,7 +18,7 @@ namespace UE::Sequencer
 class FTrackModel;
 }
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolTrack
@@ -78,7 +80,7 @@ public:
 	UMovieSceneSection* GetSection() const;
 	int32 GetSectionIndex() const;
 
-	TViewModelPtr<FTrackModel> GetViewModel() const;
+	UE::Sequencer::TViewModelPtr<UE::Sequencer::FTrackModel> GetViewModel() const;
 
 protected:
 	//~ Begin FNavigationToolItem
@@ -95,4 +97,4 @@ protected:
 	FSlateIcon Icon;
 };
 
-}
+} // namespace UE::SequenceNavigator

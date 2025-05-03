@@ -4,7 +4,7 @@
 
 #include "NavigationToolItemType.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 enum class EItemContainsPlayhead
@@ -15,12 +15,12 @@ enum class EItemContainsPlayhead
 };
 ENUM_CLASS_FLAGS(EItemContainsPlayhead)
 
-class SEQUENCENAVIGATOR_API IPlayheadExtension : public INavigationToolItemTypeCastable
+class IPlayheadExtension : public INavigationToolItemTypeCastable
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS(IPlayheadExtension, INavigationToolItemTypeCastable)
 
-	virtual EItemContainsPlayhead ContainsPlayhead() const = 0;
+	SEQUENCENAVIGATOR_API virtual EItemContainsPlayhead ContainsPlayhead() const = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

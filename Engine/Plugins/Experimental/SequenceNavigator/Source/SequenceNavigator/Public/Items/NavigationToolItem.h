@@ -10,7 +10,7 @@
 #include "NavigationToolItemType.h"
 #include "NavigationToolSettings.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class SNavigationToolTreeRow;
@@ -130,4 +130,4 @@ protected:
 	FNavigationToolItemId ItemId;
 };
 
-}
+} // namespace UE::SequenceNavigator

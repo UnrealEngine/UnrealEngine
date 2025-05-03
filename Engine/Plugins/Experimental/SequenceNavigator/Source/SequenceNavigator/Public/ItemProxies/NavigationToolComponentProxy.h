@@ -4,7 +4,7 @@
 
 #include "Items/NavigationToolItemProxy.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class SEQUENCENAVIGATOR_API FNavigationToolComponentProxy : public FNavigationToolItemProxy
@@ -26,4 +26,4 @@ public:
 	//~ End FNavigationToolItemProxy
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -4,7 +4,7 @@
 
 #include <type_traits>
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /** Returns true if InDerivedType is a derived type of ALL (And) the given InBaseTypes */
@@ -30,4 +30,4 @@ struct TIsDerivedFromAll<InDerivedType, InBaseType, InOtherBaseTypes...>
 		&& TIsDerivedFromAll<InDerivedType, InOtherBaseTypes...>::Value;
 };
 
-}
+} // namespace UE::SequenceNavigator

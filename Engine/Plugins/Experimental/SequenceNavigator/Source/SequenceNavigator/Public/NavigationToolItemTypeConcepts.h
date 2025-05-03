@@ -2,7 +2,7 @@
 
 #pragma once
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /** Describes a type that has a GetStaticTypeId() static function that returns FNavigationToolItemTypeId */
@@ -24,4 +24,4 @@ struct CNavigationToolItemInheritable
 	auto Requires()->typename T::FNavigationToolItemInherits&;
 };
 
-}
+} // namespace UE::SequenceNavigator

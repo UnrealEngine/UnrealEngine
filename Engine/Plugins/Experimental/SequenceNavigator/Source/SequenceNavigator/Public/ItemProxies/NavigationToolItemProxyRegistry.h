@@ -10,7 +10,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /**
@@ -86,4 +86,4 @@ private:
 	TMap<FName, TSharedRef<INavigationToolItemProxyFactory>> ItemProxyFactories;
 };
 
-}
+} // namespace UE::SequenceNavigator

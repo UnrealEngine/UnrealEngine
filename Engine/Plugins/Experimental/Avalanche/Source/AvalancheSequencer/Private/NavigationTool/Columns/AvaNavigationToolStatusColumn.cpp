@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "AvaNavigationToolStatusColumn"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 FText FAvaNavigationToolStatusColumn::GetColumnDisplayNameText() const
@@ -61,6 +61,6 @@ TSharedRef<SWidget> FAvaNavigationToolStatusColumn::ConstructRowWidget(const FNa
 	return SNew(SAvaNavigationToolStatus, InItem, InView, InRow, Sequencer.ToSharedRef());
 }
 
-} // UE::Sequencer::NavigationTool
+} // UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

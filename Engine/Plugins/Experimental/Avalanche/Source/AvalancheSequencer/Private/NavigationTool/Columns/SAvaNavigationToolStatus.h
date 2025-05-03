@@ -9,7 +9,7 @@
 class FText;
 class ISequencer;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -48,4 +48,4 @@ private:
 	bool bSequenceInProgress = false;
 };
 
-} // UE::Sequencer::NavigationTool
+} // UE::SequenceNavigator

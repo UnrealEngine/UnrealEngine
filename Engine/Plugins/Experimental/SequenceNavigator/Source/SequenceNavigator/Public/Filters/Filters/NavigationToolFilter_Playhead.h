@@ -5,7 +5,7 @@
 #include "Filters/Filters/NavigationToolFilterBase.h"
 #include "Filters/NavigationToolFilterData.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter_Playhead : public FNavigationToolFilter
@@ -52,4 +52,4 @@ protected:
 	TWeakPtr<ISequencer> WeakSequencer;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -8,9 +8,11 @@
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FName;
+class FText;
 class ISequencer;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolView;
@@ -62,4 +64,4 @@ protected:
 	bool bIsReadOnly = false;
 };
 
-}
+} // namespace UE::SequenceNavigator

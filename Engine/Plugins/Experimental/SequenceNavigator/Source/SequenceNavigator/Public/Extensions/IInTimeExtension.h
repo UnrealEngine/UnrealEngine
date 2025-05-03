@@ -5,17 +5,17 @@
 #include "Misc/FrameNumber.h"
 #include "NavigationToolItemType.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
-class SEQUENCENAVIGATOR_API IInTimeExtension : public INavigationToolItemTypeCastable
+class IInTimeExtension : public INavigationToolItemTypeCastable
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS(IInTimeExtension, INavigationToolItemTypeCastable)
 
-	virtual FFrameNumber GetInTime() const = 0;
+	SEQUENCENAVIGATOR_API virtual FFrameNumber GetInTime() const = 0;
 
-	virtual void SetInTime(const FFrameNumber& InTime) = 0;
+	SEQUENCENAVIGATOR_API virtual void SetInTime(const FFrameNumber& InTime) = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

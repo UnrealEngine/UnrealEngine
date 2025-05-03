@@ -6,7 +6,7 @@
 #include "NavigationToolDefines.h"
 #include "NavigationToolFilter_Text.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolFilterBar;
@@ -46,4 +46,4 @@ protected:
 	FLinearColor Color = FLinearColor::White;
 };
 
-}
+} // namespace UE::SequenceNavigator

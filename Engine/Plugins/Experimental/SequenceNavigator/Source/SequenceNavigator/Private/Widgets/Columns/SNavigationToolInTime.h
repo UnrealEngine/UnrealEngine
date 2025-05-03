@@ -5,7 +5,7 @@
 #include "NavigationToolDefines.h"
 #include "SNavigationToolTime.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class IInTimeExtension;
@@ -37,4 +37,4 @@ private:
 	virtual FText GetTransactionText() const override;
 };
 
-}
+} // namespace UE::SequenceNavigator

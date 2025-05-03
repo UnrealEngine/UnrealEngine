@@ -9,7 +9,7 @@
 #include "UObject/Object.h"
 #include "NavigationToolItemMenuContext.generated.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 class INavigationTool;
 }
@@ -22,24 +22,24 @@ class UNavigationToolItemMenuContext : public UObject
 	friend class FNavigationToolView;
 
 public:
-	void Init(const TWeakPtr<UE::Sequencer::NavigationTool::INavigationTool>& InTool, const TArray<UE::Sequencer::NavigationTool::FNavigationToolItemPtr>& InItemList)
+	void Init(const TWeakPtr<UE::SequenceNavigator::INavigationTool>& InTool, const TArray<UE::SequenceNavigator::FNavigationToolItemPtr>& InItemList)
 	{
 		WeakTool = InTool;
 		WeakItemList.Append(InItemList);
 	}
 
-	TSharedPtr<UE::Sequencer::NavigationTool::INavigationTool> GetTool() const
+	TSharedPtr<UE::SequenceNavigator::INavigationTool> GetTool() const
 	{
 		return WeakTool.Pin();
 	}
 
-	TConstArrayView<UE::Sequencer::NavigationTool::FNavigationToolItemWeakPtr> GetItems() const
+	TConstArrayView<UE::SequenceNavigator::FNavigationToolItemWeakPtr> GetItems() const
 	{
 		return WeakItemList;
 	}
 
 private:
-	TWeakPtr<UE::Sequencer::NavigationTool::INavigationTool> WeakTool;
+	TWeakPtr<UE::SequenceNavigator::INavigationTool> WeakTool;
 
-	TArray<UE::Sequencer::NavigationTool::FNavigationToolItemWeakPtr> WeakItemList;
+	TArray<UE::SequenceNavigator::FNavigationToolItemWeakPtr> WeakItemList;
 };

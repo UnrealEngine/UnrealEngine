@@ -13,12 +13,12 @@ class UNavigationToolFilterMenuContext : public UObject
 	GENERATED_BODY()
 
 public:
-	void Init(const TWeakPtr<UE::Sequencer::NavigationTool::FNavigationToolFilter>& InFilter)
+	void Init(const TWeakPtr<UE::SequenceNavigator::FNavigationToolFilter>& InFilter)
 	{
 		WeakFilter = InFilter;
 	}
 
-	TSharedPtr<UE::Sequencer::NavigationTool::FNavigationToolFilter> GetFilter() const
+	TSharedPtr<UE::SequenceNavigator::FNavigationToolFilter> GetFilter() const
 	{
 		return WeakFilter.Pin();
 	}
@@ -26,5 +26,5 @@ public:
 	FOnPopulateFilterBarMenu OnPopulateMenu;
 
 protected:
-	TWeakPtr<UE::Sequencer::NavigationTool::FNavigationToolFilter> WeakFilter;
+	TWeakPtr<UE::SequenceNavigator::FNavigationToolFilter> WeakFilter;
 };

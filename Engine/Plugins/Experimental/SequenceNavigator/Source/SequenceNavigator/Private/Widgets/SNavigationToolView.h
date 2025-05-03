@@ -12,7 +12,7 @@ class SBorder;
 class SHeaderRow;
 class STableViewBase;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolFilter;
@@ -106,4 +106,4 @@ private:
 	TSet<TWeakPtr<FNavigationToolItemDragDropOp>> ItemDragDropOps;
 };
 
-}
+} // namespace UE::SequenceNavigator

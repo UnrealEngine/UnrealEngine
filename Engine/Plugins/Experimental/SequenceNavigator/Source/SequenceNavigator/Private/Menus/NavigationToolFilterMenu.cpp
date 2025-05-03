@@ -12,12 +12,12 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilterMenu"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 TSharedRef<SWidget> FNavigationToolFilterMenu::CreateMenu(const TSharedRef<INavigationToolFilterBar>& InFilterBar)
 {
-	const FName FilterMenuName = TEXT("Sequencer.NavigationTool.FilterMenu");
+	const FName FilterMenuName = TEXT("SequenceNavigator.FilterMenu");
 	if (!UToolMenus::Get()->IsMenuRegistered(FilterMenuName))
 	{
 		UToolMenu* const Menu = UToolMenus::Get()->RegisterMenu(FilterMenuName);
@@ -41,13 +41,13 @@ TSharedRef<SWidget> FNavigationToolFilterMenu::CreateMenu(const TSharedRef<INavi
 
 void FNavigationToolFilterMenu::PopulateMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	UNavigationToolFilterBarContext* const Context = InMenu->FindContext<UNavigationToolFilterBarContext>();
-	if (!IsValid(Context))
+	if (!Context)
 	{
 		return;
 	}
@@ -115,7 +115,7 @@ void FNavigationToolFilterMenu::PopulateCommonFilterSections(UToolMenu& InMenu)
 	}
 
 	const UNavigationToolSettings* const Settings = GetDefault<UNavigationToolSettings>();
-	if (!IsValid(Settings))
+	if (!Settings)
 	{
 		return;
 	}
@@ -153,7 +153,7 @@ void FNavigationToolFilterMenu::PopulateCommonFilterSections(UToolMenu& InMenu)
 
 void FNavigationToolFilterMenu::FillCustomTextFiltersMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
@@ -472,6 +472,6 @@ void FNavigationToolFilterMenu::ResetFilters()
 	FilterBar->ResetFilters();
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

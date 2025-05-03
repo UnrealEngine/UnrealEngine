@@ -13,8 +13,7 @@ void UNavigationToolSettings::OpenEditorSettings()
 {
 	if (ISettingsModule* const SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
 	{
-		const UNavigationToolSettings* const Settings = GetDefault<UNavigationToolSettings>();
-		if (ensure(IsValid(Settings)))
+		if (const UNavigationToolSettings* const Settings = GetDefault<UNavigationToolSettings>())
 		{
 			SettingsModule->ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
 		}

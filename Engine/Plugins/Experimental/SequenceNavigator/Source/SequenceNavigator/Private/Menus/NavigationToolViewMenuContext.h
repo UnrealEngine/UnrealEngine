@@ -16,24 +16,24 @@ class UNavigationToolViewMenuContext : public UObject
 {
 	GENERATED_BODY()
 
-	friend UE::Sequencer::NavigationTool::FNavigationToolView;
+	friend UE::SequenceNavigator::FNavigationToolView;
 
 public:
-	void Init(const TWeakPtr<UE::Sequencer::NavigationTool::FNavigationToolView>& InToolView)
+	void Init(const TWeakPtr<UE::SequenceNavigator::FNavigationToolView>& InToolView)
 	{
 		WeakToolView = InToolView;
 	}
 
-	TSharedPtr<UE::Sequencer::NavigationTool::FNavigationToolView> GetToolView() const
+	TSharedPtr<UE::SequenceNavigator::FNavigationToolView> GetToolView() const
 	{
 		return WeakToolView.Pin();
 	}
 
-	TSharedPtr<UE::Sequencer::NavigationTool::FNavigationTool> GetTool() const
+	TSharedPtr<UE::SequenceNavigator::FNavigationTool> GetTool() const
 	{
-		if (const TSharedPtr<UE::Sequencer::NavigationTool::FNavigationToolView> ToolView = GetToolView())
+		if (const TSharedPtr<UE::SequenceNavigator::FNavigationToolView> ToolView = GetToolView())
 		{
-			return StaticCastSharedPtr<UE::Sequencer::NavigationTool::FNavigationTool>(ToolView->GetOwnerTool());
+			return StaticCastSharedPtr<UE::SequenceNavigator::FNavigationTool>(ToolView->GetOwnerTool());
 		}
 		return nullptr;
 	}
@@ -41,5 +41,5 @@ public:
 	FOnPopulateNavigationToolViewToolbarMenu OnPopulateMenu;
 
 private:
-	TWeakPtr<UE::Sequencer::NavigationTool::FNavigationToolView> WeakToolView;
+	TWeakPtr<UE::SequenceNavigator::FNavigationToolView> WeakToolView;
 };

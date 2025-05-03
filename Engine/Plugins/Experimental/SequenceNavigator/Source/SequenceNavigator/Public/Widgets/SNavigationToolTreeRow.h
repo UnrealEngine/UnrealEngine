@@ -6,7 +6,7 @@
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/STableRow.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolItem;
@@ -49,4 +49,4 @@ private:
 	TAttribute<FText> HighlightText;
 };
 
-}
+} // namespace UE::SequenceNavigator

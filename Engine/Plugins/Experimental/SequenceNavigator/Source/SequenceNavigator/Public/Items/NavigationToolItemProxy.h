@@ -4,7 +4,7 @@
 
 #include "NavigationToolItem.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 /**
@@ -46,4 +46,4 @@ private:
 	uint32 Priority = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

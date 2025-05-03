@@ -9,7 +9,7 @@ struct FSlateColor;
 struct FSlateColorBrush;
 struct FToolBarStyle;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 enum class EStyleType
@@ -33,4 +33,4 @@ struct FStyleUtils
 const FButtonStyle& GetFilterItemMenuButtonStyle();
 const FCheckBoxStyle& GetFilterItemCheckboxStyle();
 
-}
+} // namespace UE::SequenceNavigator

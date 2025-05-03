@@ -4,7 +4,7 @@
 
 #include "NavigationToolItemType.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 enum class EItemSequenceInactiveState
@@ -15,14 +15,14 @@ enum class EItemSequenceInactiveState
 };
 ENUM_CLASS_FLAGS(EItemSequenceInactiveState)
 
-class SEQUENCENAVIGATOR_API ISequenceInactivableExtension : public INavigationToolItemTypeCastable
+class ISequenceInactivableExtension : public INavigationToolItemTypeCastable
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS(ISequenceInactivableExtension, INavigationToolItemTypeCastable)
 
-	virtual EItemSequenceInactiveState GetInactiveState() const = 0;
+	SEQUENCENAVIGATOR_API virtual EItemSequenceInactiveState GetInactiveState() const = 0;
 
-	virtual void SetIsInactive(const bool bInIsMuted) = 0;
+	SEQUENCENAVIGATOR_API virtual void SetIsInactive(const bool bInIsMuted) = 0;
 };
 
-}
+} // namespace UE::SequenceNavigator

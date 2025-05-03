@@ -10,7 +10,7 @@ class UMovieSceneSequence;
 class UMovieSceneSection;
 class UObject;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class INavigationToolItem;
@@ -86,7 +86,7 @@ struct SEQUENCENAVIGATOR_API FNavigationToolItemId
 	 * Ctor used for making the Item Id from a Sequencer view model
 	 * @param InViewModel The view model to construct the Id from
 	 */
-	FNavigationToolItemId(const FViewModelPtr& InViewModel);
+	FNavigationToolItemId(const UE::Sequencer::FViewModelPtr& InViewModel);
 
 	FNavigationToolItemId(const FNavigationToolItemId& Other);
 	FNavigationToolItemId(FNavigationToolItemId&& Other) noexcept;
@@ -129,4 +129,4 @@ private:
 	bool bHasCachedHash = false;
 };
 
-}
+} // namespace UE::SequenceNavigator

@@ -11,7 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "SNavigationToolPlayhead"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 EItemContainsPlayhead GetItemContainsPlayhead(const FNavigationToolItemPtr& InItem)
@@ -93,6 +93,6 @@ EItemContainsPlayhead SNavigationToolPlayhead::GetContainsPlayhead() const
 	return GetItemContainsPlayhead(WeakItem.Pin());
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -9,7 +9,7 @@ class FText;
 class SBox;
 class SScrollBox;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 class FNavigationToolView;
@@ -66,4 +66,4 @@ private:
 	bool bPlayedSequenceLastTick = true;
 };
 
-}
+} // namespace UE::SequenceNavigator

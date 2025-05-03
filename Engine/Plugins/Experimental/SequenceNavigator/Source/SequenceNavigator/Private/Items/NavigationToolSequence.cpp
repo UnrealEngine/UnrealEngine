@@ -26,7 +26,9 @@
 
 #define LOCTEXT_NAMESPACE "NavigationToolSequence"
 
-namespace UE::Sequencer::NavigationTool
+using namespace UE::Sequencer;
+
+namespace UE::SequenceNavigator
 {
 
 FNavigationToolSequence::FNavigationToolSequence(INavigationTool& InTool
@@ -62,13 +64,13 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 	Super::FindChildren(OutChildren, bInRecursive);
 
 	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return;
 	}
@@ -80,13 +82,12 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 	{
 		FNavigationToolItemPtr NewItem;
 
-		UMovieSceneSubTrack* const SubTrack = Cast<UMovieSceneSubTrack>(Track);
-		if (IsValid(SubTrack))
+		if (UMovieSceneSubTrack* const SubTrack = Cast<UMovieSceneSubTrack>(Track))
 		{
 			NewItem = Tool.FindOrAdd<FNavigationToolSubTrack>(GetProvider()
 				, SharedThisRef, SubTrack, Sequence, WeakSubSection, SubSectionIndex);
 		}
-		else if (IsValid(Track))
+		else if (Track)
 		{
 			NewItem = Tool.FindOrAdd<FNavigationToolTrack>(GetProvider()
 				, SharedThisRef, Track, Sequence, WeakSubSection, SubSectionIndex);
@@ -162,15 +163,13 @@ FText FNavigationToolSequence::GetDisplayName() const
 {
 	FText NewDisplayName = FText::GetEmpty();
 
-	const UMovieSceneCinematicShotSection* const ShotSection = Cast<UMovieSceneCinematicShotSection>(WeakSubSection.Get());
-	if (IsValid(ShotSection))
+	if (const UMovieSceneCinematicShotSection* const ShotSection = Cast<UMovieSceneCinematicShotSection>(WeakSubSection.Get()))
 	{
 		NewDisplayName = FText::FromString(ShotSection->GetShotDisplayName());
 	}
 	else
 	{
-		const UMovieSceneSequence* const Sequence = GetSequence();
-		if (IsValid(Sequence))
+		if (const UMovieSceneSequence* const Sequence = GetSequence())
 		{
 			NewDisplayName = Sequence->GetDisplayName();
 		}
@@ -190,8 +189,7 @@ FText FNavigationToolSequence::GetDisplayName() const
 		RemoveSequenceDisplayNameParentPrefix(NewDisplayName, ThisSequenceRef);
 	}
 
-	UMovieSceneSequence* const Sequence = ThisSequenceRef->GetSequence();
-	if (IsValid(Sequence))
+	if (UMovieSceneSequence* const Sequence = ThisSequenceRef->GetSequence())
 	{
 		AppendSequenceDisplayNameDirtyStatus(NewDisplayName, *Sequence);
 	}
@@ -201,8 +199,7 @@ FText FNavigationToolSequence::GetDisplayName() const
 
 FText FNavigationToolSequence::GetClassName() const
 {
-	UMovieSceneSequence* const Sequence = GetSequence();
-	if (IsValid(Sequence))
+	if (const UMovieSceneSequence* const Sequence = GetSequence())
 	{
 		return FText::FromString(Sequence->GetClass()->GetName());
 	}
@@ -240,7 +237,7 @@ void FNavigationToolSequence::OnSelect()
 void FNavigationToolSequence::OnDoubleClick()
 {
 	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
@@ -252,8 +249,7 @@ void FNavigationToolSequence::OnDoubleClick()
 		// Instead of focusing the sequence in the Sequencer, focus the parent sequence and select sequence
 		if (const FNavigationToolSequence* const ParentSequenceItem = FindAncestorOfType<FNavigationToolSequence>())
 		{
-			UMovieSceneSequence* const ParentSequence = ParentSequenceItem->GetSequence();
-			if (IsValid(ParentSequence))
+			if (UMovieSceneSequence* const ParentSequence = ParentSequenceItem->GetSequence())
 			{
 				FocusSequence(Tool, *ParentSequence, *this);
 			}
@@ -286,13 +282,13 @@ bool FNavigationToolSequence::CanRename() const
 	// Disable for now
 	return false;
 	/*const UMovieSceneSequence* const Sequence = GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return false;
 	}
 
 	const UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return false;
 	}
@@ -303,7 +299,7 @@ bool FNavigationToolSequence::CanRename() const
 bool FNavigationToolSequence::Rename(const FString& InName)
 {
 	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return false;
 	}
@@ -488,7 +484,7 @@ void FNavigationToolSequence::SetColor(const TOptional<FColor>& InColor)
 EItemRevisionControlState FNavigationToolSequence::GetRevisionControlState() const
 {
 	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return EItemRevisionControlState::None;
 	}
@@ -504,8 +500,7 @@ EItemRevisionControlState FNavigationToolSequence::GetRevisionControlState() con
 
 const FSlateBrush* FNavigationToolSequence::GetRevisionControlStatusIcon() const
 {
-	UMovieSceneSequence* const Sequence = GetSequence();
-	if (IsValid(Sequence))
+	if (const UMovieSceneSequence* const Sequence = GetSequence())
 	{
 		return FindSourceControlStatusBrush(Sequence->GetPackage());
 	}
@@ -514,8 +509,7 @@ const FSlateBrush* FNavigationToolSequence::GetRevisionControlStatusIcon() const
 
 FText FNavigationToolSequence::GetRevisionControlStatusText() const
 {
-	UMovieSceneSequence* const Sequence = GetSequence();
-	if (IsValid(Sequence))
+	if (const UMovieSceneSequence* const Sequence = GetSequence())
 	{
 		return FindSourceControlStatusText(Sequence->GetPackage());
 	}
@@ -532,18 +526,15 @@ EItemContainsPlayhead FNavigationToolSequence::ContainsPlayhead() const
 
 	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
 
-	UMovieSceneSubSection* const SubSection = GetSubSection();
-	if (IsValid(SubSection))
+	if (UMovieSceneSubSection* const SubSection = GetSubSection())
 	{
 		return SubSection->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber)
 			? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
 	}
 
-	UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
-	if (IsValid(RootSequence))
+	if (UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence())
 	{
-		UMovieScene* const RootSequenceMovieScene = RootSequence->GetMovieScene();
-		if (IsValid(RootSequenceMovieScene))
+		if (UMovieScene* const RootSequenceMovieScene = RootSequence->GetMovieScene())
 		{
 			return RootSequenceMovieScene->GetPlaybackRange().Contains(PlayheadTime.Time.FrameNumber)
 				? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
@@ -556,13 +547,13 @@ EItemContainsPlayhead FNavigationToolSequence::ContainsPlayhead() const
 FFrameNumber FNavigationToolSequence::GetInTime() const
 {
 	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return 0;
 	}
 
 	const UMovieSceneSubSection* const SubSection = WeakSubSection.Get();
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return 0;
 	}
@@ -574,13 +565,13 @@ FFrameNumber FNavigationToolSequence::GetInTime() const
 void FNavigationToolSequence::SetInTime(const FFrameNumber& InTime)
 {
 	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
 
 	UMovieSceneSubSection* const SubSection = WeakSubSection.Get();
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return;
 	}
@@ -597,13 +588,13 @@ void FNavigationToolSequence::SetInTime(const FFrameNumber& InTime)
 FFrameNumber FNavigationToolSequence::GetOutTime() const
 {
 	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return 0;
 	}
 
 	const UMovieSceneSubSection* const SubSection = WeakSubSection.Get();
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return 0;
 	}
@@ -615,13 +606,13 @@ FFrameNumber FNavigationToolSequence::GetOutTime() const
 void FNavigationToolSequence::SetOutTime(const FFrameNumber& InTime)
 {
 	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
 
 	UMovieSceneSubSection* const SubSection = WeakSubSection.Get();
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return;
 	}
@@ -652,8 +643,7 @@ int32 FNavigationToolSequence::GetSubSectionIndex() const
 
 UMovieScene* FNavigationToolSequence::GetSequenceMovieScene() const
 {
-	UMovieSceneSequence* const Sequence = GetSequence();
-	if (IsValid(Sequence))
+	if (const UMovieSceneSequence* const Sequence = GetSequence())
 	{
 		return Sequence->GetMovieScene();
 	}
@@ -663,7 +653,7 @@ UMovieScene* FNavigationToolSequence::GetSequenceMovieScene() const
 TArray<FMovieSceneBinding> FNavigationToolSequence::GetSortedBindings() const
 {
 	UMovieScene* const MovieScene = GetSequenceMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return {};
 	}
@@ -718,6 +708,6 @@ TViewModelPtr<FSectionModel> FNavigationToolSequence::GetViewModel() const
 	return StorageExtension->FindModelForSection(WeakSubSection.Get());
 }
 
-}
+} // namespace UE::SequenceNavigator
 
 #undef LOCTEXT_NAMESPACE

@@ -7,7 +7,7 @@
 #include "Styling/SlateBrush.h"
 #include "Styling/ToolBarStyle.h"
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 
 const FToolBarStyle& FStyleUtils::GetSlimToolBarStyle()
@@ -70,4 +70,4 @@ const FCheckBoxStyle& GetFilterItemCheckboxStyle()
 	return ItemFilterCheckboxStyle;
 }
 
-}
+} // namespace UE::SequenceNavigator

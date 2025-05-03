@@ -9,7 +9,7 @@
 
 class UObject;
 
-namespace UE::Sequencer::NavigationTool
+namespace UE::SequenceNavigator
 {
 	class FNavigationToolItemTypeId;
 }
@@ -27,7 +27,7 @@ struct FNavigationToolBuiltInFilterParams
 	FNavigationToolBuiltInFilterParams() = default;
 
 	SEQUENCENAVIGATOR_API FNavigationToolBuiltInFilterParams(const FName InFilterId
-		, const TSet<UE::Sequencer::NavigationTool::FNavigationToolItemTypeId>& InItemClasses
+		, const TSet<UE::SequenceNavigator::FNavigationToolItemTypeId>& InItemClasses
 		, const TArray<TSubclassOf<UObject>>& InFilterClasses
 		, const ENavigationToolFilterMode InMode = ENavigationToolFilterMode::MatchesType
 		, const FSlateBrush* const InIconBrush = nullptr
@@ -56,18 +56,18 @@ struct FNavigationToolBuiltInFilterParams
 
 	void SetOverrideIconColor(const FSlateColor& InNewIconColor);
 
-	bool IsValidItemClass(const UE::Sequencer::NavigationTool::FNavigationToolItemTypeId InClassTypeId) const;
+	bool IsValidItemClass(const UE::SequenceNavigator::FNavigationToolItemTypeId InClassTypeId) const;
 	bool IsValidObjectClass(const UClass* const InClass) const;
 
 	void SetFilterText(const FText& InText);
 
-	bool PassesFilterText(const UE::Sequencer::NavigationTool::FNavigationToolItemPtr& InItem) const;
+	bool PassesFilterText(const UE::SequenceNavigator::FNavigationToolItemPtr& InItem) const;
 
 private:
 	UPROPERTY(EditAnywhere, Category = "Filter")
 	FName FilterId = NAME_None;
 
-	TSet<UE::Sequencer::NavigationTool::FNavigationToolItemTypeId> ItemClasses;
+	TSet<UE::SequenceNavigator::FNavigationToolItemTypeId> ItemClasses;
 
 	UPROPERTY(EditAnywhere, Category = "Filter")
 	TArray<TSubclassOf<UObject>> ObjectClasses;
