@@ -40,12 +40,12 @@ UThumbnailInfo* UAssetDefinition_MetaHumanCharacter::LoadThumbnailInfo(const FAs
 
 EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
 {
-	if (UMetaHumanCharacter* MetaHumanCharacter = InOpenArgs.LoadFirstValid<UMetaHumanCharacter>())
+	for (UMetaHumanCharacter* MetaHumanCharacter : InOpenArgs.LoadObjects<UMetaHumanCharacter>())
 	{
 		if (!MetaHumanCharacter->IsCharacterValid())
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to open character asset editor, as %s is not valid"), *MetaHumanCharacter->GetFullName());
-			return EAssetCommandResult::Unhandled;
+			continue;
 		}
 
 		UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
@@ -53,7 +53,7 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 		if (!Subsystem->TryAddObjectToEdit(MetaHumanCharacter))
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create editing state for %s. The asset may be corrupted."), *MetaHumanCharacter->GetFullName());
-			return EAssetCommandResult::Unhandled;
+			continue;
 		}
 
 		UMetaHumanCharacterAssetEditor* MetaHumanCharacterEditor = NewObject<UMetaHumanCharacterAssetEditor>(GetTransientPackage(), NAME_None, RF_Transient);
@@ -61,11 +61,9 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 		MetaHumanCharacterEditor->Initialize();
 
 		UE::MetaHuman::Analytics::RecordOpenCharacterEditorEvent(MetaHumanCharacter);
-
-		return EAssetCommandResult::Handled;
 	}
 
-	return EAssetCommandResult::Unhandled;
+	return EAssetCommandResult::Handled;
 }
 
 #undef LOCTEXT_NAMESPACE
