@@ -45,6 +45,15 @@ public:
 	/** Destroys this Fader Group Row */
 	void Destroy();
 
+#if WITH_EDITOR
+	/** Returns true if this fader group row contains valid data */
+	bool HasValidData() const;
+#endif 
+
+	//~ Begin UObject interface
+	virtual void PostLoad() override;
+	//~ End UObject interface
+
 	// Property Name getters
 	FORCEINLINE static FName GetFaderGroupsPropertyName() { return GET_MEMBER_NAME_CHECKED(UDMXControlConsoleFaderGroupRow, FaderGroups); }
 

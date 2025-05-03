@@ -13,6 +13,7 @@
 #include "DMXControlConsoleFixturePatchFunctionFader.h"
 #include "DMXControlConsoleFixturePatchMatrixCell.h"
 #include "DMXControlConsoleMatrixCellController.h"
+#include "DMXControlConsoleRawFader.h"
 #include "Layouts/DMXControlConsoleEditorGlobalLayoutBase.h"
 #include "Layouts/DMXControlConsoleEditorGlobalLayoutRow.h"
 #include "Layouts/DMXControlConsoleEditorLayouts.h"
@@ -516,6 +517,21 @@ void UDMXControlConsoleFaderGroupController::Destroy()
 	OwnerLayoutRow.PreEditChange(UDMXControlConsoleEditorGlobalLayoutRow::StaticClass()->FindPropertyByName(UDMXControlConsoleEditorGlobalLayoutRow::GetFaderGroupControllersPropertyName()));
 	OwnerLayoutRow.DeleteFaderGroupController(this);
 	OwnerLayoutRow.PostEditChange();
+}
+
+void UDMXControlConsoleFaderGroupController::PostLoad()
+{
+	Super::PostLoad();
+
+	// Handle cases where the fixture patch is not present in the DMX Library anymore
+	for (auto FaderGroupIt = FaderGroups.CreateIterator(); FaderGroupIt; FaderGroupIt++)
+	{
+		const TWeakObjectPtr<UDMXControlConsoleFaderGroup> WeakFaderGroup = *FaderGroupIt;
+		if (!WeakFaderGroup.IsValid() || !WeakFaderGroup->HasValidData())
+		{
+			FaderGroupIt.RemoveCurrent();
+		}
+	}
 }
 
 void UDMXControlConsoleFaderGroupController::PostInitProperties()

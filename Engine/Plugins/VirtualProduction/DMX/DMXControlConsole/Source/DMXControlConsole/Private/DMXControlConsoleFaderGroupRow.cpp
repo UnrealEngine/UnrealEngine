@@ -153,3 +153,27 @@ void UDMXControlConsoleFaderGroupRow::Destroy()
 	ControlConsoleData.PostEditChange();
 #endif // WITH_EDITOR
 }
+
+#if WITH_EDITOR
+bool UDMXControlConsoleFaderGroupRow::HasValidData() const
+{
+	return !FaderGroups.IsEmpty();
+}
+#endif
+
+void UDMXControlConsoleFaderGroupRow::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	// Remove any fader group that no longer contains valid data
+	for (auto FaderGroupIt = FaderGroups.CreateIterator(); FaderGroupIt; ++FaderGroupIt)
+	{
+		const TObjectPtr<UDMXControlConsoleFaderGroup> FaderGroup = *FaderGroupIt;
+		if (!FaderGroup || !FaderGroup->HasValidData())
+		{
+			FaderGroupIt.RemoveCurrent();
+		}
+	}
+#endif
+}

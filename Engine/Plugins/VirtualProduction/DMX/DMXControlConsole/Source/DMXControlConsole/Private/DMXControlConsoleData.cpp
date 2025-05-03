@@ -312,6 +312,54 @@ void UDMXControlConsoleData::PostLoad()
 	Super::PostLoad();
 
 	CachedWeakDMXLibrary = Cast<UDMXLibrary>(SoftDMXLibraryPtr.ToSoftObjectPath().TryLoad());
+
+#if WITH_EDITOR
+	// Remove any fader group row that no longer contains valid data
+	for (auto FaderGroupRowIt = FaderGroupRows.CreateIterator(); FaderGroupRowIt; ++FaderGroupRowIt)
+	{
+		const TObjectPtr<UDMXControlConsoleFaderGroupRow> FaderGroupRow = *FaderGroupRowIt;
+		if (!FaderGroupRow || !FaderGroupRow->HasValidData())
+		{
+			FaderGroupRowIt.RemoveCurrent();
+		}
+	}
+
+	// Add fixture patches that were added while this control console was not loaded
+	TArray<UDMXEntity*> MissingFixturePatches;
+	if (UDMXLibrary* DMXLibrary = CachedWeakDMXLibrary.Get())
+	{
+		const TArray<UDMXEntityFixturePatch*> FixturePatches = DMXLibrary->GetEntitiesTypeCast<UDMXEntityFixturePatch>();
+		for (UDMXEntityFixturePatch* FixturePatch : FixturePatches)
+		{
+			if (!FixturePatch)
+			{
+				continue;
+			}
+
+			const bool bFaderGroupRowContainsFixturePatch = FaderGroupRows.ContainsByPredicate(
+				[FixturePatch](const UDMXControlConsoleFaderGroupRow* Row)
+				{
+					const bool bFaderGroupContainsFixturePatch = Row && Row->GetFaderGroups().ContainsByPredicate(
+						[FixturePatch](const UDMXControlConsoleFaderGroup* FaderGroup)
+						{
+							return 
+								FaderGroup && 
+								FaderGroup->GetFixturePatch() == FixturePatch;
+						});
+
+					return bFaderGroupContainsFixturePatch;
+				});
+
+			if (!bFaderGroupRowContainsFixturePatch)
+			{
+				MissingFixturePatches.Add(FixturePatch);
+			}
+		}
+
+		// Add the missing patches as if they were added to the library while the control console is loaded
+		OnFixturePatchAddedToLibrary(DMXLibrary, MissingFixturePatches);
+	}
+#endif
 }
 
 #if WITH_EDITOR

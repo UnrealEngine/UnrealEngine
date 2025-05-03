@@ -126,6 +126,9 @@ public:
 
 	/** Sets in Editor visibility state of all elements to true */
 	void ShowAllElementsInEditor();
+
+	/** Returns true if this fader group contains valid data */
+	bool HasValidData() const;
 #endif // WITH_EDITOR
 
 	//~ Begin UObject interface
