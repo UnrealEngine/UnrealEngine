@@ -281,9 +281,10 @@ public:
 	 * @param TransformIndices The transforms on the GeometryCollection to update w/ copied convex hulls. Must be same length as SourceTransformIndices array.
 	 * @param SourceCollection The collection to copy convex hulls from
 	 * @param SourceTransformIndices The transforms on the SourceCollection to copy from. Must be same length as TransformIndices array.
+	 * @param bSkipIfEmpty Whether to skip copying from transforms that have no convex hulls
 	 */
 	static CHAOS_API bool CopyConvexHulls(FManagedArrayCollection& Collection, const TArray<int32>& TransformIndices,
-		const FManagedArrayCollection& SourceCollection, const TArray<int32>& SourceTransformIndices);
+		const FManagedArrayCollection& SourceCollection, const TArray<int32>& SourceTransformIndices, bool bSkipIfEmpty = false);
 
 	/** Delete the convex hulls pointed at by the transform indices provided. */
 	static CHAOS_API void RemoveConvexHulls(FManagedArrayCollection* GeometryCollection, const TArray<int32>& TransformsToClearHullsFrom);

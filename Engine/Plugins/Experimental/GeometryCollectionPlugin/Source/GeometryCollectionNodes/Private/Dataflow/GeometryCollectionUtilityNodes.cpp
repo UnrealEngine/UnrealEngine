@@ -735,9 +735,15 @@ void FCopyConvexHullsFromRootDataflowNode::DebugDraw(UE::Dataflow::FContext& Con
 		if (const FDataflowOutput* Output = FindOutput(&Collection))
 		{
 			const FManagedArrayCollection& InCollection = Output->GetValue(Context, Collection);
-			FDataflowTransformSelection EmptySelection;
 
-			UE::Dataflow::Convex::DebugDrawProc(DataflowRenderingInterface, InCollection, bRandomizeColor, ColorRandomSeed, EmptySelection);
+			GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectRootBones();
+
+			FDataflowTransformSelection RootSelection;
+			RootSelection.Initialize(InCollection.NumElements(FTransformCollection::TransformGroup), false);
+			RootSelection.SetFromArray(SelectionArr);
+
+			UE::Dataflow::Convex::DebugDrawProc(DataflowRenderingInterface, InCollection, bRandomizeColor, ColorRandomSeed, RootSelection);
 		}
 	}
 }
@@ -749,6 +755,7 @@ FCopyConvexHullsFromRootDataflowNode::FCopyConvexHullsFromRootDataflowNode(const
 {
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&FromCollection);
+	RegisterInputConnection(&bSkipIfEmpty).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&Collection, &Collection);
 	
@@ -766,6 +773,7 @@ void FCopyConvexHullsFromRootDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 		if (IsConnected(&Collection) && IsConnected(&FromCollection))
 		{
 			const FManagedArrayCollection& InFromCollection = GetValue(Context, &FromCollection);
+			const bool bInSkipIfEmpty = GetValue(Context, &bSkipIfEmpty);
 
 			if (FGeometryCollectionConvexUtility::HasConvexHullData(&InFromCollection))
 			{
@@ -779,12 +787,17 @@ void FCopyConvexHullsFromRootDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 				}
 				else
 				{
-					FGeometryCollectionConvexUtility::CopyConvexHulls(InCollection, ToRoots, InFromCollection, FromRoots);
+					FGeometryCollectionConvexUtility::CopyConvexHulls(InCollection, ToRoots, InFromCollection, FromRoots, bInSkipIfEmpty);
 				}
 			}
 			else
 			{
-				UE_LOG(LogChaosDataflow, Warning, TEXT("Failed to copy root collision: FromCollection has no convex hull data"));
+				if (!bInSkipIfEmpty)
+				{
+					GeometryCollection::Facades::FCollectionTransformSelectionFacade ToTransformSelectionFacade(InCollection);
+					const TArray<int32> ToRoots = ToTransformSelectionFacade.SelectRootBones();
+					FGeometryCollectionConvexUtility::RemoveConvexHulls(&InCollection, ToRoots);
+				}
 			}
 		}
 		

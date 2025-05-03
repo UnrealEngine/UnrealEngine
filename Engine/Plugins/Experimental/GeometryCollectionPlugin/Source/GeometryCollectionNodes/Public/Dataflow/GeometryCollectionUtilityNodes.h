@@ -632,6 +632,10 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FManagedArrayCollection FromCollection;
 
+	// Whether to skip copying from roots with no convex hulls
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
+	bool bSkipIfEmpty = true;
+
 	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 

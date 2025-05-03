@@ -2538,7 +2538,7 @@ Chaos::FConvexPtr FGeometryCollectionConvexUtility::GetConvexHull(const FGeometr
 
 
 bool FGeometryCollectionConvexUtility::CopyConvexHulls(FManagedArrayCollection& Collection, const TArray<int32>& TransformIndices,
-	const FManagedArrayCollection& SourceCollection, const TArray<int32>& SourceTransformIndices)
+	const FManagedArrayCollection& SourceCollection, const TArray<int32>& SourceTransformIndices, bool bSkipIfEmpty)
 {
 	static FName ConvexGroupName = FGeometryCollection::ConvexGroup;
 	static FName ConvexHullAttributeName = FGeometryCollection::ConvexHullAttribute;
@@ -2589,6 +2589,12 @@ bool FGeometryCollectionConvexUtility::CopyConvexHulls(FManagedArrayCollection& 
 			continue;
 		}
 		const TSet<int32>& FromIndices = FromTransformToConvexIndicesAttribute[FromTransformIdx];
+
+		if (bSkipIfEmpty && FromIndices.IsEmpty())
+		{
+			continue;
+		}
+
 		ConvexToRemove.Append(ToTransformToConvexIndices[ToTransformIdx]);
 		TSet<int32>& ToConvexIndices = ToTransformToConvexIndices[ToTransformIdx];
 		ToConvexIndices.Reset();
