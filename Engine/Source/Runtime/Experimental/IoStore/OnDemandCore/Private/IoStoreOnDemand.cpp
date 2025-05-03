@@ -400,10 +400,11 @@ static const TCHAR* NotInitializedError = TEXT("I/O store on-demand not initiali
 ////////////////////////////////////////////////////////////////////////////////
 FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage)
 {
-	Sb.Appendf(TEXT("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, FragmentedChunksSize=%.2lf MiB"),
+	Sb.Appendf(TEXT("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB, FragmentedChunksSize=%.2lf MiB"),
 		double(CacheUsage.MaxSize) / 1024.0 / 1024.0,
 		double(CacheUsage.TotalSize) / 1024.0 / 1024.0,
 		double(CacheUsage.ReferencedBlockSize) / 1024.0 / 1024.0,
+		double(CacheUsage.ReferencedSize) / 1024.0 / 1024.0,
 		double(CacheUsage.FragmentedChunksSize) / 1024.0 / 1024.0);
 
 	return Sb;

@@ -2,6 +2,8 @@
 
 #include "Statistics.h"
 
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "Algo/MaxElement.h"
 #include "AnalyticsEventAttribute.h"
 #include "HAL/IConsoleManager.h"
@@ -408,6 +410,27 @@ FCounterAtomicInt		GTotalDownloadedChunkCount(TEXT("Iad/DownloadedChunks"), Trac
 FCounterAtomicInt		GTotalDownloadedChunkBytes(TEXT("Iad/DownloadedBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GTotalInstallDurationMs(TEXT("Iad/TotalInstallDurationMs"), TraceCounterDisplayHint_None);
 //FCounterAtomicFloat	GAvgInstallCacheHitRatio(TEXT("Iad/AvgInstallCacheHitRatio"), TraceCounterDisplayHint_None);
+
+struct FInstallCacheStats
+{
+	void Lock() { Mutex.Lock(); }
+	void Unlock() { Mutex.Unlock(); }
+
+	FMutex Mutex; 
+	uint64 VerificationRemovedBlockCount = 0;
+	uint64 StartupErrorCount = 0;
+	uint64 FlushErrorCount = 0;
+	uint64 PurgedBytes = 0;
+	uint64 PurgeErrorCount = 0;
+	uint64 FragmentedBytes = 0;
+	uint64 DefragErrorCount = 0;
+	uint64 JournalCommitErrorCount = 0;
+	uint64 MaxCacheUsageSize = 0;
+	uint64 MaxReferencedBlockSize = 0;
+	uint64 MaxReferencedSize = 0;
+	uint64 MaxFragmentedSize = 0;
+};
+static FInstallCacheStats InstallCacheStats;
 
 ////////////////////////////////////////////////////////////////////////////////
 static FOnDemandIoBackendStats* GStatistics = nullptr;
@@ -1105,13 +1128,102 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 		return;
 	}
 
+	UE::TUniqueLock Lock(InstallCacheStats);
+
 	AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 		, TEXT("IadTotalInstallCount"), GTotalInstallCount.Get()
 		, TEXT("IadTotalInstallErrorCount"), GTotalInstallErrorCount.Get()
 		, TEXT("IadTotalWriteErrorInstallErrorCount"), GTotalWriteErrorInstallErrorCount.Get()
+		, TEXT("IadTotalDownloadedBytes"), GTotalDownloadedChunkBytes.Get()
 		, TEXT("IadTotalInstallDurationMs"), GTotalInstallDurationMs.Get()
 		, TEXT("IadAvgCacheHitRatio"), GInstallCacheHitRatio.GetMean()
+		, TEXT("IadInstallCacheStartupErrorCount"), InstallCacheStats.StartupErrorCount
+		, TEXT("IadInstallCacheVerificationRemovedBlockCount"), InstallCacheStats.VerificationRemovedBlockCount 
+		, TEXT("IadInstallCacheFlushErrorCount"), InstallCacheStats.FlushErrorCount 
+		, TEXT("IadInstallCachePurgeErrorCount"), InstallCacheStats.PurgeErrorCount
+		, TEXT("IadInstallCacheDefragErrorCount"), InstallCacheStats.DefragErrorCount 
+		, TEXT("IadInstallInstallCacheJournalCommitErrorCount"), InstallCacheStats.DefragErrorCount 
+		, TEXT("IadInstallInstallCacheMaxUsageSize"), InstallCacheStats.MaxCacheUsageSize 
+		, TEXT("IadInstallInstallCacheMaxReferencedBlockSize"), InstallCacheStats.MaxReferencedBlockSize
+		, TEXT("IadInstallInstallCacheMaxReferencedSize"), InstallCacheStats.MaxReferencedSize
+		, TEXT("IadInstallInstallCacheMaxFragmentedSize"), InstallCacheStats.MaxFragmentedSize
 	);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FOnDemandInstallCacheStats::OnStartupError(EIoErrorCode ErrorCode)
+{
+	UE::TUniqueLock Lock(InstallCacheStats);
+	InstallCacheStats.StartupErrorCount++;
+}
+
+void FOnDemandInstallCacheStats::OnFlush(EIoErrorCode ErrorCode, int64 ByteCount)
+{
+	if (ErrorCode != EIoErrorCode::Ok)
+	{
+		UE::TUniqueLock Lock(InstallCacheStats);
+		InstallCacheStats.FlushErrorCount++;
+	}
+}
+
+void FOnDemandInstallCacheStats::OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount)
+{
+	if (ErrorCode != EIoErrorCode::Ok)
+	{
+		UE::TUniqueLock Lock(InstallCacheStats);
+		InstallCacheStats.JournalCommitErrorCount++;
+	}
+}
+
+void FOnDemandInstallCacheStats::OnCasVerificationError(int32 RemoveChunks)
+{
+	UE::TUniqueLock Lock(InstallCacheStats);
+	InstallCacheStats.VerificationRemovedBlockCount += RemoveChunks;
+}
+
+void FOnDemandInstallCacheStats::OnPurge(
+	EIoErrorCode ErrorCode,
+	uint64 MaxCacheSize,
+	uint64 NewCacheSize,
+	uint64 BytesToPurge,
+	uint64 PurgedBytes)
+{
+	UE::TUniqueLock Lock(InstallCacheStats);
+	if (ErrorCode == EIoErrorCode::Ok)
+	{
+		InstallCacheStats.PurgedBytes += PurgedBytes;
+	}
+	else 
+	{
+		InstallCacheStats.PurgeErrorCount++;
+	}
+}
+
+void FOnDemandInstallCacheStats::OnDefrag(EIoErrorCode ErrorCode, uint64 FragmentedBytes)
+{
+	UE::TUniqueLock Lock(InstallCacheStats);
+	if (ErrorCode == EIoErrorCode::Ok)
+	{
+		InstallCacheStats.FragmentedBytes += FragmentedBytes;
+	}
+	else
+	{
+		InstallCacheStats.DefragErrorCount++;
+	}
+}
+
+void FOnDemandInstallCacheStats::OnCacheUsage(
+	uint64 MaxCacheSize,
+	uint64 CacheSize,
+	uint64 ReferencedBlockSize,
+	uint64 ReferencedSize,
+	uint64 FragmentedSize)
+{
+	UE::TUniqueLock Lock(InstallCacheStats);
+	InstallCacheStats.MaxCacheUsageSize			= FMath::Max(InstallCacheStats.MaxCacheUsageSize, CacheSize);
+	InstallCacheStats.MaxReferencedBlockSize	= FMath::Max(InstallCacheStats.MaxReferencedBlockSize, ReferencedBlockSize);
+	InstallCacheStats.MaxReferencedSize			= FMath::Max(InstallCacheStats.MaxReferencedSize, ReferencedSize);
+	InstallCacheStats.MaxFragmentedSize			= FMath::Max(InstallCacheStats.MaxFragmentedSize, FragmentedSize);
 }
 
 } // namespace UE::IoStore

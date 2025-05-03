@@ -423,6 +423,7 @@ struct FOnDemandInstallCacheUsage
 	uint64 MaxSize = 0;
 	uint64 TotalSize = 0;
 	uint64 ReferencedBlockSize = 0;
+	uint64 ReferencedSize = 0;
 	uint64 FragmentedChunksSize = 0;
 
 	// Only populated if DumpHandlesToResults is specified

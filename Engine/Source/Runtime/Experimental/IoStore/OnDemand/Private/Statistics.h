@@ -103,6 +103,29 @@ public:
 	static void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) IAS_STATISTICS_IMPL()
 };
 
+////////////////////////////////////////////////////////////////////////////////
+class FOnDemandInstallCacheStats
+{
+public:
+	static void OnStartupError(EIoErrorCode ErrorCode) IAS_STATISTICS_IMPL()
+	static void OnFlush(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
+	static void OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
+	static void OnCasVerificationError(int32 RemoveChunks) IAS_STATISTICS_IMPL()
+	static void OnPurge(
+		EIoErrorCode ErrorCode,
+		uint64 MaxCacheSize,
+		uint64 NewCacheSize,
+		uint64 BytesToPurge,
+		uint64 PurgedBytes) IAS_STATISTICS_IMPL()
+	static void OnDefrag(EIoErrorCode ErrorCode, uint64 FragmentedBytes) IAS_STATISTICS_IMPL()
+	static void OnCacheUsage(
+		uint64 MaxCacheSize,
+		uint64 CacheSize,
+		uint64 ReferencedBlockSize,
+		uint64 ReferencedSize,
+		uint64 FragmentedSize) IAS_STATISTICS_IMPL()
+};
+
 #undef IAS_STATISTICS_IMPL
 
 } // namespace UE::IoStore
