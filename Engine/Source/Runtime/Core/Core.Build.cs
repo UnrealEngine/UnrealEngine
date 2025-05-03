@@ -42,7 +42,6 @@ public class Core : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"DerivedDataCache",
-				"MarketplaceKit",
 				"TargetPlatform",
 
 				"Json",
@@ -144,6 +143,8 @@ public class Core : ModuleRules
 				AddEngineThirdPartyPrivateStaticDependencies(Target,
 					"PLCrashReporter"
 					);
+
+				PrivateIncludePathModuleNames.Add("MarketplaceKit");
 			}
 			if (Target.Platform == UnrealTargetPlatform.VisionOS)
 			{
