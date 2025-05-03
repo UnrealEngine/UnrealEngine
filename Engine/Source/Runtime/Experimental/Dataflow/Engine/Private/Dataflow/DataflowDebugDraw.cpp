@@ -126,6 +126,7 @@ void FDataflowDebugDraw::DrawPoint(const FVector& Position)
 		.Position = Position,
 		.Size = PointSize,
 		.Color = ColorWithTranslucency.ToFColor(true),
+		.Priority = PriorityGroup,
 	};
 	DebugRenderSceneProxy->AddPoint(NewPoint);
 }

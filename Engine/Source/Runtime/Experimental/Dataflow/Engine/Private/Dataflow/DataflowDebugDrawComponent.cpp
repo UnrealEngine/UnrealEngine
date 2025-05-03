@@ -158,7 +158,7 @@ void FDataflowDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneV
 	// Draw Points
 	for (const FDebugPoint& Point : Points)
 	{
-		PDI->DrawPoint(Point.Position, Point.Color, Point.Size, SDPG_World);
+		PDI->DrawPoint(Point.Position, Point.Color, Point.Size, Point.Priority);
 	}
 
 	// Draw Objects

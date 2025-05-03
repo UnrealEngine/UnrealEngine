@@ -32,6 +32,7 @@ public:
 		FVector Position;
 		float	Size = 0;
 		FLinearColor Color = FLinearColor::White;
+		ESceneDepthPriorityGroup Priority = ESceneDepthPriorityGroup::SDPG_World;
 	};
 	
 	/** Add point to the scene proxy */

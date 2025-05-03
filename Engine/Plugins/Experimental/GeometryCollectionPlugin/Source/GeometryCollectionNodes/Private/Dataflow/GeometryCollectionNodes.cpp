@@ -868,6 +868,46 @@ void FSetAnchorStateDataflowNode::Evaluate(UE::Dataflow::FContext& Context, cons
 	}
 }
 
+
+#if WITH_EDITOR
+
+bool FSetAnchorStateDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FSetAnchorStateDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const FDataflowTransformSelection& InTransformSelection = GetValue(Context, &TransformSelection);
+
+		GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+		const TArray<FVector> Centroids = BoundsFacade.GetCentroids();
+
+		GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
+
+		DataflowRenderingInterface.SetColor(FLinearColor::Blue);
+		DataflowRenderingInterface.SetPointSize(5.f);
+		DataflowRenderingInterface.ReservePoints(InTransformSelection.NumSelected());
+		DataflowRenderingInterface.SetForegroundPriority();
+
+		const int32 NumCentroids = Centroids.Num();
+		for (int32 TransformIdx = 0; TransformIdx < InTransformSelection.Num(); TransformIdx++)
+		{
+			if (TransformIdx < NumCentroids && InTransformSelection.IsSelected(TransformIdx))
+			{
+				const FTransform CollectionSpaceTransform = TransformFacade.ComputeCollectionSpaceTransform(TransformIdx);
+				const FVector Point = CollectionSpaceTransform.TransformPosition(Centroids[TransformIdx]);
+				DataflowRenderingInterface.DrawPoint(Point);
+			}
+		}
+	}
+}
+
+#endif
+
 //////////////////////////////////////////////////////////////////////////////////////
 
 FSetDynamicStateDataflowNode::FSetDynamicStateDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
