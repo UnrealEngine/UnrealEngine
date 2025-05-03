@@ -202,6 +202,7 @@ namespace UnrealBuildTool
 			{
 				_threadedLogger.LogInformation("  Object Compression Allowed");
 			}
+			_threadedLogger.LogDebug($"  RootDir {_rootDirRef}");
 		}
 
 		private async Task WriteActionOutputFileAsync(IEnumerable<LinkedAction> inputActions)
@@ -396,7 +397,6 @@ namespace UnrealBuildTool
 
 			_cacheableActionsLeft = inputActions.Count(x => x.ArtifactMode.HasFlag(ArtifactMode.Enabled));
 
-			PrintConfiguration();
 			await WriteActionOutputFileAsync(inputActions);
 
 			logger = _threadedLogger;
@@ -439,6 +439,8 @@ namespace UnrealBuildTool
 					coordinatorInitTasks.Add(coordinator.InitAsync(this));
 				}
 			}
+
+			PrintConfiguration();
 
 			DirectoryReference.CreateDirectory(_rootDirRef);
 
