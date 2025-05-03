@@ -410,18 +410,11 @@ namespace UnrealBuildTool
 				_rootDirRef = DirectoryReference.FromString(Environment.GetEnvironmentVariable("UBA_ROOT") ?? Environment.GetEnvironmentVariable("BOX_ROOT"));
 			}
 
-			List<Task> coordinatorInitTasks = new();
-			if (!UBAConfig.bDisableRemote)
+			if (_rootDirRef == null)
 			{
 				foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
 				{
-					// Do not await here, it will block local tasks from running
-					coordinatorInitTasks.Add(coordinator.InitAsync(this));
-
-					if (_rootDirRef == null)
-					{
-						_rootDirRef = coordinator.GetUBARootDir();
-					}
+					_rootDirRef = _rootDirRef == null ? coordinator.GetUBARootDir() : _rootDirRef;
 				}
 			}
 
@@ -434,6 +427,16 @@ namespace UnrealBuildTool
 				else
 				{
 					_rootDirRef = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.UserProfile)!, ".epic", "UnrealBuildAccelerator");
+				}
+			}
+
+			List<Task> coordinatorInitTasks = new();
+			if (!UBAConfig.bDisableRemote)
+			{
+				foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
+				{
+					// Do not await here, it will block local tasks from running
+					coordinatorInitTasks.Add(coordinator.InitAsync(this));
 				}
 			}
 
