@@ -3,6 +3,12 @@
 #include "Dataflow/GeometryCollectionSelectionNodes.h"
 #include "Dataflow/DataflowCore.h"
 
+#if WITH_EDITOR
+#include "Dataflow/DataflowRenderingViewMode.h"
+#endif
+
+#include "Dataflow/DataflowDebugDrawInterface.h"
+
 #include "Engine/StaticMesh.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -824,6 +830,7 @@ void FCollectionTransformSelectionBySizeDataflowNode::Evaluate(UE::Dataflow::FCo
 	}
 }
 
+//////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FCollectionTransformSelectionByVolumeDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -848,7 +855,6 @@ void FCollectionTransformSelectionByVolumeDataflowNode::Evaluate(UE::Dataflow::F
 		SafeForwardInput(Context, &Collection, &Collection);
 	}
 }
-
 
 void FCollectionTransformSelectionInBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -886,6 +892,34 @@ void FCollectionTransformSelectionInBoxDataflowNode::Evaluate(UE::Dataflow::FCon
 	}
 }
 
+#if WITH_EDITOR
+
+bool FCollectionTransformSelectionInBoxDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FCollectionTransformSelectionInBoxDataflowNode::DebugDraw(UE::Dataflow::FContext& Context,	IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		const FBox& InBox = GetValue<FBox>(Context, &Box);
+		const FTransform& InTransform = GetValue<FTransform>(Context, &Transform);
+
+		DataflowRenderingInterface.SetLineWidth(1.0);
+		DataflowRenderingInterface.SetWireframe(true);
+		DataflowRenderingInterface.SetWorldPriority();
+		DataflowRenderingInterface.SetColor(FLinearColor::Red);
+
+		const FVector TransformedCenter = InBox.GetCenter() + InTransform.GetTranslation();
+		const FVector ScaledExtent = InBox.GetExtent() * InTransform.GetScale3D();
+		DataflowRenderingInterface.DrawBox(ScaledExtent, InTransform.GetRotation(), TransformedCenter, 1.0);
+	}
+}
+
+#endif
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FCollectionTransformSelectionInSphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -923,6 +957,34 @@ void FCollectionTransformSelectionInSphereDataflowNode::Evaluate(UE::Dataflow::F
 	}
 }
 
+#if WITH_EDITOR
+
+bool FCollectionTransformSelectionInSphereDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FCollectionTransformSelectionInSphereDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		const FSphere& InSphere = GetValue<FSphere>(Context, &Sphere);
+		const FTransform& InTransform = GetValue<FTransform>(Context, &Transform);
+
+		DataflowRenderingInterface.SetLineWidth(1.0);
+		DataflowRenderingInterface.SetWireframe(true);
+		DataflowRenderingInterface.SetWorldPriority();
+		DataflowRenderingInterface.SetColor(FLinearColor::Red);
+
+		const FVector TransformedCenter = InSphere.Center + InTransform.GetTranslation();
+		const double ScaledRadius = InSphere.W * InTransform.GetScale3D().GetMax();
+		DataflowRenderingInterface.DrawSphere(TransformedCenter, ScaledRadius);
+	}
+}
+
+#endif
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FCollectionTransformSelectionByFloatAttrDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
