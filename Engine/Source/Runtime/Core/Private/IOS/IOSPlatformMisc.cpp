@@ -933,7 +933,7 @@ FString FIOSPlatformMisc::GetOSVersion()
 	return FString([[UIDevice currentDevice] systemVersion]);
 }
 
-bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes)
+bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes, bool IncludeFreeable)
 {
     //On iOS 11 use new method to return disk space available for important usages
 #if !PLATFORM_TVOS
@@ -941,7 +941,7 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& T
     
     NSNumber *FreeBytes = nil;
     NSURL *URL = [NSURL fileURLWithPath : NSHomeDirectory()];
-    GetValueSuccess = [URL getResourceValue : &FreeBytes forKey : NSURLVolumeAvailableCapacityForImportantUsageKey error : nil];
+    GetValueSuccess = [URL getResourceValue : &FreeBytes forKey : (IncludeFreeable ? NSURLVolumeAvailableCapacityForImportantUsageKey : NSURLVolumeAvailableCapacityKey) error : nil];
     if (FreeBytes)
     {
         NumberOfFreeBytes = [FreeBytes longLongValue];
