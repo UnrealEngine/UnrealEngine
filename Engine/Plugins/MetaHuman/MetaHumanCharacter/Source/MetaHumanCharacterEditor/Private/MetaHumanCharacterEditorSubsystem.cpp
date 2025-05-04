@@ -1310,10 +1310,11 @@ void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TSharedRef<FMetaHumanCha
 	FaceEvaluationSettings.GlobalDelta = InState->GetSettings().GlobalVertexDeltaScale();
 	FaceEvaluationSettings.HighFrequencyDelta = InState->GetSettings().GlobalHighFrequencyScale();
 	InCharacterData->FaceEvaluationSettings = FaceEvaluationSettings;
-
+	
 	UpdateFaceMeshInternal(InCharacterData, InState->Evaluate(), ELodUpdateOption::All);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(InCharacterData->FaceMesh);
-
+	
+	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(InCharacterData->FaceMesh);
+	
 	InCharacterData->OnFaceStateChangedDelegate.Broadcast();
 }
 
@@ -3154,7 +3155,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 
 		UpdateBodyMeshInternal(InCharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ true);
 		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
-		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(InCharacterData->FaceMesh);
+		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(InCharacterData->FaceMesh);
 	}
 
 	InCharacterData->OnBodyStateChangedDelegate.Broadcast();

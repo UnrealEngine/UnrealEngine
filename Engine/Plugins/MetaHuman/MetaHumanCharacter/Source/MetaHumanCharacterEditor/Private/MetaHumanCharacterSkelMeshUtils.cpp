@@ -27,6 +27,8 @@
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "ControlRigBlueprint.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "SkeletalMeshAttributes.h"
+#include "Async/ParallelFor.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
@@ -392,6 +394,138 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(TNotNul
 		LODModel.GetMeshDescription(InSkeletalMesh, LODIndex, MeshDescription);
 		InSkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
 		InSkeletalMesh->CommitMeshDescription(LODIndex);
+	}
+}
+
+void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(TNotNull<USkeletalMesh*> InSkeletalMesh)
+{
+	// based on void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh * InSkeletalMesh, const int32 InLODIndex, FMeshDescription & OutMeshDescription) const
+
+	TArray<bool> IsUpdated;
+	IsUpdated.AddDefaulted(InSkeletalMesh->GetImportedModel()->LODModels.Num());
+
+	// run all LODs in parallel as USkeletalMesh::CommitMeshDescription is threadsafe
+	ParallelFor(InSkeletalMesh->GetImportedModel()->LODModels.Num(), [&](int32 LODIndex)
+	{
+		IsUpdated[LODIndex] = false;
+		const FSkeletalMeshLODModel& LODModel = InSkeletalMesh->GetImportedModel()->LODModels[LODIndex];
+		FMeshDescription* MeshDescription = InSkeletalMesh->GetMeshDescription(LODIndex);
+		if (!MeshDescription)
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("No mesh description for LOD %d"), LODIndex);
+			return;
+		}
+		InSkeletalMesh->ModifyMeshDescription(LODIndex);
+
+		FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
+		TVertexAttributesRef<FVector3f> VertexPositions = MeshAttributes.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = MeshAttributes.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector3f> VertexInstanceTangents = MeshAttributes.GetVertexInstanceTangents();
+		TVertexInstanceAttributesRef<float> VertexInstanceBinormalSigns = MeshAttributes.GetVertexInstanceBinormalSigns();
+
+		// Map the section vertices back to the import vertices to remove seams, but only if there's
+		// mapping available.
+		TArray<int32> SourceToTargetVertexMap;
+		int32 TargetVertexCount = 0;
+
+		if (LODModel.GetRawPointIndices().Num() == LODModel.NumVertices)
+		{
+			SourceToTargetVertexMap.Reserve(LODModel.GetRawPointIndices().Num());
+			for (const uint32 VertexIndex : LODModel.GetRawPointIndices())
+			{
+				SourceToTargetVertexMap.Add(VertexIndex);
+				TargetVertexCount = FMath::Max(TargetVertexCount, static_cast<int32>(VertexIndex));
+			}
+			TargetVertexCount += 1;
+		}
+		else
+		{
+			SourceToTargetVertexMap.Reserve(LODModel.NumVertices);
+			for (uint32 Index = 0; Index < LODModel.NumVertices; Index++)
+			{
+				SourceToTargetVertexMap.Add(Index);
+			}
+			TargetVertexCount = LODModel.NumVertices;
+		}
+
+		if (MeshDescription->Vertices().Num() != TargetVertexCount)
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Mesh Description does not match Skeletal Mesh model for LOD %d"), LODIndex);
+			return;
+		}
+
+		// verify that the target normals, tangents, and sign match in size
+		int32 NextVertexInstanceID = 0;
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
+		{
+			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			NextVertexInstanceID += Section.NumTriangles * 3;
+		}
+		if (NextVertexInstanceID != MeshDescription->VertexInstances().Num())
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Mesh Description does not match Skeletal Mesh model for LOD %d"), LODIndex);
+			return;
+		}
+
+		NextVertexInstanceID = 0;
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
+		{
+			const FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+
+			const TArray<FSoftSkinVertex>& SourceVertices = Section.SoftVertices;
+			for (int32 VertexIndex = 0; VertexIndex < SourceVertices.Num(); VertexIndex++)
+			{
+				const int32 SourceVertexIndex = VertexIndex + Section.BaseVertexIndex;
+				const int32 TargetVertexIndex = SourceToTargetVertexMap[SourceVertexIndex];
+				// the original method creates a target VertexIDs array that is incremental
+				//const FVertexID VertexID = VertexIDs[TargetVertexIndex];
+				const FVertexID VertexID = FVertexID(TargetVertexIndex);
+				VertexPositions.Set(VertexID, SourceVertices[VertexIndex].Position);
+			}
+
+			for (int32 TriangleID = 0; TriangleID < int32(Section.NumTriangles); TriangleID++)
+			{
+				const int32 VertexIndexBase = TriangleID * 3 + Section.BaseIndex;
+
+				for (int32 Corner = 0; Corner < 3; Corner++)
+				{
+					const int32 SourceVertexIndex = LODModel.IndexBuffer[VertexIndexBase + Corner];
+					const int32 TargetVertexIndex = SourceToTargetVertexMap[SourceVertexIndex];
+
+					//const FVertexID VertexID = VertexIDs[TargetVertexIndex];
+					const FVertexID VertexID = FVertexID(TargetVertexIndex);
+					const FVertexInstanceID VertexInstanceID = FVertexInstanceID(NextVertexInstanceID++);
+					const FSoftSkinVertex& SourceVertex = SourceVertices[SourceVertexIndex - Section.BaseVertexIndex];
+
+					// set normals, tangents, and sign
+					VertexInstanceNormals.Set(VertexInstanceID, SourceVertex.TangentZ);
+					VertexInstanceTangents.Set(VertexInstanceID, SourceVertex.TangentX);
+					VertexInstanceBinormalSigns.Set(VertexInstanceID, FMatrix44f(
+						SourceVertex.TangentX.GetSafeNormal(),
+						SourceVertex.TangentY.GetSafeNormal(),
+						FVector3f(SourceVertex.TangentZ.GetSafeNormal()),
+						FVector3f::ZeroVector).Determinant() < 0.0f ? -1.0f : +1.0f);
+
+				}
+			}
+		}
+		
+		IsUpdated[LODIndex] = true;
+
+		InSkeletalMesh->CommitMeshDescription(LODIndex);
+	});
+
+	for (int32 LODIndex = 0; LODIndex < InSkeletalMesh->GetImportedModel()->LODModels.Num(); ++LODIndex)
+	{
+		if (!IsUpdated[LODIndex])
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Full mesh description update for lod %d"), LODIndex);
+			const FSkeletalMeshLODModel& LODModel = InSkeletalMesh->GetImportedModel()->LODModels[LODIndex];
+			FMeshDescription MeshDescription;
+			LODModel.GetMeshDescription(InSkeletalMesh, LODIndex, MeshDescription);
+			InSkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
+			InSkeletalMesh->CommitMeshDescription(LODIndex);
+		}
 	}
 }
 

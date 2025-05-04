@@ -61,6 +61,16 @@ struct FMetaHumanCharacterSkelMeshUtils
 	static void UpdateMeshDescriptionFromLODModel(TNotNull<USkeletalMesh*> InSkeletalMesh);
 
 	/**
+	 * Updates the vertex, normal, and tangent positions of the input mesh descriptions based on the input Skeletal Mesh Import Model LODs
+	 * 
+	 * The method uses a subset of 
+	 * void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMesh, const int32 InLODIndex, FMeshDescription& OutMeshDescription) const
+	 * where instead of recreating the mesh description from scratch, vertices, normals, and tangents are updated. If the mesh description
+	 * does not match the LOD model, then it falls back to a full MeshDescription update using GetMeshDescription()
+	 */
+	static void UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(TNotNull<USkeletalMesh*> InSkeletalMesh);
+
+	/**
 	 * Compares the vertex positions of each LOD in the input DNA and the Skeletal Mesh
 	 */
 	static bool CompareDnaToSkelMeshVertices(
