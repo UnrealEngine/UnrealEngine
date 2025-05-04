@@ -605,6 +605,7 @@ bool FLiveLinkOpenTrackIOSource::OpenMulticastSocket()
 	MulticastReceiver = MakeUnique<FUdpSocketReceiver>(MulticastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_MulticastReceiver"));
 	MulticastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
 	MulticastReceiver->SetMaxReadBufferSize(2048);
+	MulticastReceiver->SetThreadStackSize(512 * 1024);
 	MulticastReceiver->Start();
 
 	return true;
@@ -638,6 +639,7 @@ bool FLiveLinkOpenTrackIOSource::OpenUnicastSocket()
 	UnicastReceiver = MakeUnique<FUdpSocketReceiver>(UnicastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_UnicastReceiver"));
 	UnicastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
 	UnicastReceiver->SetMaxReadBufferSize(2048);
+	UnicastReceiver->SetThreadStackSize(512 * 1024);
 	UnicastReceiver->Start();
 
 	return true;

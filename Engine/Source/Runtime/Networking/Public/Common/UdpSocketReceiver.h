@@ -76,10 +76,16 @@ public:
 		MaxReadBufferSize = InMaxReadBufferSize;
 	}
 
+	/** Set the desired Thread Stack Size. Only read when Start() is called. */
+	void SetThreadStackSize(uint32 InTheadStackSize)
+	{
+		ThreadStackSize = InTheadStackSize;
+	}
+
 	/** Start the receiver thread. */
 	void Start()
 	{
-		Thread = FRunnableThread::Create(this, *ThreadName, 128 * 1024, TPri_AboveNormal, FPlatformAffinity::GetPoolThreadMask());
+		Thread = FRunnableThread::Create(this, *ThreadName, ThreadStackSize, TPri_AboveNormal, FPlatformAffinity::GetPoolThreadMask());
 	}
 
 	/**
@@ -188,6 +194,9 @@ private:
 
 	/** The maximum read buffer size used to read the socket. */
 	uint32 MaxReadBufferSize = 65507u;
+
+	/** Thread stack size to use. */
+	uint32 ThreadStackSize = 128 * 1024;
 
 private:
 
