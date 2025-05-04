@@ -6,7 +6,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMarketplaceKit, Log, All);
 
-static FString GIOSTestFlightMarketplaceType = LexToString(EMarketplaceType::AppStore);
+static FString GIOSTestFlightMarketplaceType = LexToString(EMarketplaceType::TestFlight);
 static FAutoConsoleVariableRef CVarIOSTestFlightMarketplaceType(
 	TEXT("ios.testflightmarketplacetype"),
 	GIOSTestFlightMarketplaceType,
