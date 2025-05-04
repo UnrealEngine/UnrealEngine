@@ -109,6 +109,10 @@ public:
     void UpdateMeasurementPoints(State& State) const;
 
     void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
+
+	int NumJoints() const;
+	void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
+
     void SetCustomGeometryToState(State& state, std::shared_ptr<const BodyGeometry<float>> Geometry, bool Fit);
 
     void FitToTarget(State& state,

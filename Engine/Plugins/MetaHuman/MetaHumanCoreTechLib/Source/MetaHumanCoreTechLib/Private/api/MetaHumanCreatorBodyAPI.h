@@ -108,6 +108,9 @@ public:
     //! Calculates the physics bounding box for the joint and volume index
     TITAN_API bool GetPhysicsBodyBoundingBox(const State& State, const::std::string& JointName, int BodyVolumeIndex, Eigen::Vector3f& OutCenter, Eigen::Vector3f& OutExtents) const;
 
+	TITAN_API int NumJoints() const;
+	TITAN_API void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
+
     //! @returns all number of gizmos used for region blending
     TITAN_API int NumGizmos() const;
 

@@ -808,7 +808,7 @@ void FMetaHumanCharacterIdentity::FState::SetBodyVertexNormals(const TArray<FVec
 	Impl->BodyNumVerticesPerLod = InNumVerticesPerLod;
 }
 
-void FMetaHumanCharacterIdentity::FState::SetBodyJointsAndBodyFaceVertices(const TArray<FTransform>& InBodyJoints, const TArray<FVector3f>& InVertices)
+void FMetaHumanCharacterIdentity::FState::SetBodyJointsAndBodyFaceVertices(const TArray<FMatrix44f>& InBodyJoints, const TArray<FVector3f>& InVertices)
 {
 	check(Impl->MHCState);
 

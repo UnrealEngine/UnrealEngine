@@ -106,7 +106,10 @@ public:
 	TArray<FVector> GetContourVertices(int32 ConstraintIndex) const;
 
 	/* Copy the bind pose transforms */
-	TArray<FTransform> CopyBindPose() const;
+	TArray<FMatrix44f> CopyBindPose() const;
+
+	int32 GetNumberOfJoints() const;
+	void GetNeutralJointTransform(int32 JointIndex, FVector3f& OutJointTranslation, FRotator3f& OutJointRotation) const;
 
 	/* Copy the combined body model skinning weights as an array of triplets which can be used to reconstruct a sparse matrix of skinning weights*/
 	void CopyCombinedModelVertexInfluenceWeights(TArray<TPair<int32, TArray<FFloatTriplet>>> & OutCombinedModelVertexInfluenceWeights) const;

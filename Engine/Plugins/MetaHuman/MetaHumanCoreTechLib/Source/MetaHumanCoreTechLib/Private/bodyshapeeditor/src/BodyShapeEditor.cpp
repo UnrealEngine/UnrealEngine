@@ -1855,6 +1855,40 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
     // TODO: add RBF
 }
 
+int BodyShapeEditor::NumJoints() const
+{
+	return m->rigGeometry->NumJoints();
+}
+
+void BodyShapeEditor::GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const
+{
+	constexpr float rad2deg = float(180.0 / CARBON_PI);
+
+    if (JointIndex >= m->rigGeometry->NumJoints())
+	{
+		CARBON_CRITICAL("JointIndex out of range");
+	}
+
+    const auto& jointHierarchy = m->rigGeometry->GetJointParentIndices();
+
+    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices = State.GetJointBindMatrices();
+
+	Eigen::Transform<float, 3, Eigen::Affine> localTransform;
+	const int parentJointIndex = jointHierarchy[JointIndex];
+	if (parentJointIndex >= 0)
+	{
+		auto parentTransform = jointMatrices[parentJointIndex];
+		localTransform = parentTransform.inverse() * jointMatrices[JointIndex];
+	}
+	else
+	{
+		localTransform = jointMatrices[JointIndex];
+	}
+
+	OutJointTranslation = localTransform.translation();
+	OutJointRotation = rad2deg * RotationMatrixToEulerXYZ<float>(localTransform.linear());
+}
+
 Eigen::Matrix<float, 3, -1> ScatterCol(const Eigen::Matrix<float, 3, -1>& input, const std::vector<int>& ids, int numCols)
 {
     Eigen::Matrix<float, 3, -1> target = Eigen::Matrix<float, 3, -1>::Zero(3, numCols);

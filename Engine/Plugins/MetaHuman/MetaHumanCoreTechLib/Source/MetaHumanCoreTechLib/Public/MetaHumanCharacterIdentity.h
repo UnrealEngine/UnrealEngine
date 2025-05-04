@@ -209,7 +209,7 @@ public:
 	void TranslateLandmark(int32 InLandmarkIndex, const FVector3f& InDelta, bool bInSymmetric);
 
 	/* Update the face state from body (bind pose, vertices) */
-	void SetBodyJointsAndBodyFaceVertices(const TArray<FTransform>& InBodyJoints, const TArray<FVector3f>& InVertices);
+	void SetBodyJointsAndBodyFaceVertices(const TArray<FMatrix44f>& InBodyJoints, const TArray<FVector3f>& InVertices);
 
 	/* Set the body vertex normals, and an array giving the number of vertices for each lod */
 	// TODO perhaps combined this with the method above

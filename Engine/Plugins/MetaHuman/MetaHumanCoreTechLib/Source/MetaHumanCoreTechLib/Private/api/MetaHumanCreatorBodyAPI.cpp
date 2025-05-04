@@ -416,6 +416,16 @@ bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, cons
     return true;
 }
 
+int MetaHumanCreatorBodyAPI::NumJoints() const
+{
+	return m->ptr.NumJoints();
+}
+
+void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const
+{
+	m->ptr.GetNeutralJointTransform(*State.m->ptr, JointIndex, OutJointTranslation, OutJointRotation);
+}
+
 const std::string& MetaHumanCreatorBodyAPI::LegacyBodyName(int LegacyBodyIndex) const
 {
     if ((LegacyBodyIndex >= 0) && (LegacyBodyIndex < NumLegacyBodies()))

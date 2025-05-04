@@ -403,17 +403,37 @@ TArray<FVector> FMetaHumanCharacterBodyIdentity::FState::GetContourVertices(int3
 	return Out;
 }
 
-TArray<FTransform> FMetaHumanCharacterBodyIdentity::FState::CopyBindPose() const
+TArray<FMatrix44f> FMetaHumanCharacterBodyIdentity::FState::CopyBindPose() const
 {
 	check(Impl->MHCBodyState);
 
-	TArray<FTransform> Out;
+	TArray<FMatrix44f> Out;
 
-	av::ConstArrayView<float> BindPose = Impl->MHCBodyState->GetBindPose();;
-	Out.AddUninitialized(BindPose.size() / 9);
+	av::ConstArrayView<float> BindPose = Impl->MHCBodyState->GetBindPose();
+	Out.AddUninitialized(BindPose.size() / 16);
 	FMemory::Memcpy((float*)Out.GetData(), BindPose.data(), BindPose.size()*sizeof(float));
 
 	return Out;
+}
+
+int32 FMetaHumanCharacterBodyIdentity::FState::GetNumberOfJoints() const
+{
+	check(Impl->MHCBodyAPI);
+
+	return Impl->MHCBodyAPI->NumJoints();
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::GetNeutralJointTransform(int32 JointIndex, FVector3f& OutJointTranslation, FRotator3f& OutJointRotation) const
+{
+	check(Impl->MHCBodyState);
+	check(JointIndex == FMath::Clamp(JointIndex, 0, MAX_uint16));
+
+	Eigen::Vector3f Translation;
+	Eigen::Vector3f Rotation;
+	Impl->MHCBodyAPI->GetNeutralJointTransform(*Impl->MHCBodyState, static_cast<uint16>(JointIndex), Translation, Rotation);
+
+	OutJointTranslation = FVector3f(Translation.x(), Translation.y(), Translation.z());
+	OutJointRotation = FRotator3f(Rotation.x(), Rotation.y(), Rotation.z());
 }
 
 void FMetaHumanCharacterBodyIdentity::FState::CopyCombinedModelVertexInfluenceWeights(TArray<TPair<int32, TArray<FFloatTriplet>>>& OutCombinedModelVertexInfluenceWeights) const
