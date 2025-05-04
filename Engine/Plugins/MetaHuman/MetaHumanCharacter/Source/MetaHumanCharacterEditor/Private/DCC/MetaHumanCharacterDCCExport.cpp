@@ -303,36 +303,36 @@ namespace UE::MetaHuman
 
 		// Body textures
 		{
-			const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
-				InMetaHumanCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
-					{
-						.Body = InMetaHumanCharacter->BodyTextures
-					});
-
-			for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : FinalSkinTextureSet.Body)
+			for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& Pair : InMetaHumanCharacter->HighResBodyTexturesInfo)
 			{
-				const EBodyTextureType TextureType = BodyTexturePair.Key;
+				const EBodyTextureType TextureType = Pair.Key;
+				const FMetaHumanCharacterTextureInfo& TextureInfo = Pair.Value;
+
 				if (TextureType == EBodyTextureType::Body_Basecolor)
 				{
 					// Body color needs to be baked and is handled separately
 					continue;
 				}
 
-				const TObjectPtr<UTexture2D> Texture = BodyTexturePair.Value;
-
-				const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
-				FImage BodyTextureImage;
-				if (FImageUtils::GetTexture2DSourceImage(Texture, BodyTextureImage))
+				FImageView BodyTextureImage;
+				TFuture<FSharedBuffer> BodyImageBuffer = InMetaHumanCharacter->GetHighResBodyTextureDataAsync(TextureType);
+				if (!BodyImageBuffer.Get().IsNull())
 				{
-					const FString OutFileName = MapsFolder / TextureTypeName;
-					bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(BodyTextureImage, OutFileName, ArchiveWriter);
+					BodyTextureImage = FImageView(TextureInfo.ToImageInfo(), const_cast<void*>(BodyImageBuffer.Get().GetData()));
 				}
 				else
 				{
-					const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoBodyTexture", "Failed to load body texture {0}."), 
+					const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoBodyTexture", "Failed to load body texture {0}."),
 						FText::FromString(StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType))));
 					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
 					bResult = false;
+				}
+
+				if (bResult)
+				{
+					const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
+					const FString OutFileName = MapsFolder / TextureTypeName;
+					bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(BodyTextureImage, OutFileName, ArchiveWriter);
 				}
 			}
 		}
