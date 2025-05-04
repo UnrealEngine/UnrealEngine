@@ -50,22 +50,6 @@ public:
 	FString UnicastEndpoint = TEXT("0.0.0.0:0");
 
 	/**
-	 * The assigned IP address and port used by the socket layer.  This is for inspection of the connection
-	 * setup by the source via either blueprint or details panels for the source. 
-	 *
-	 * If this value starts with 0.0.0.0 then any adapter can be used with the given port number.
-	 * The format is IP_ADDRESS:PORT_NUMBER.
-	 *
-	 * If no receiver is setup then this value will be an empty string. 
-	 *
-	 */
-	UPROPERTY(VisibleAnywhere, Category=Transport, meta = (
-		EditCondition = "Protocol == ELiveLinkOpenTrackIONetworkProtocol::Unicast",
-		EditConditionHides
-		))
-	FString AssignedUnicastEndpoint = TEXT("");
-
-	/**
 	 * Emit subjects for each transform included in the OpenTrackIO channel.
 	 */
 	UPROPERTY(EditAnywhere, Category=Subjects)

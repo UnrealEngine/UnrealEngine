@@ -7,11 +7,10 @@
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 
 #include "LiveLinkOpenTrackIOConnectionSettings.h"
-#include "LiveLinkOpenTrackIOSourceSettings.h"
-#include "LiveLinkOpenTrackIOUdpSocketReceiver.h"
-
 #include "LiveLinkOpenTrackIOParser.h"
+#include "LiveLinkOpenTrackIOSourceSettings.h"
 
+#include "Common/UdpSocketReceiver.h"
 #include "Containers/MpscQueue.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/PimplPtr.h"
@@ -44,10 +43,13 @@ enum class ELiveLinkOpenTrackIOState : uint8
 	Receiving,
 
 	/** The user has changed endpoints or user requested a socket reset. */
-	ResetRequested
+	ResetRequested,
+
+	/** Final state */
+	ShutDown,
 };
 
-class LIVELINKOPENTRACKIO_API FLiveLinkOpenTrackIOSource : public ILiveLinkSource, public FRunnable, public TSharedFromThis<FLiveLinkOpenTrackIOSource>
+class LIVELINKOPENTRACKIO_API FLiveLinkOpenTrackIOSource : public ILiveLinkSource, public TSharedFromThis<FLiveLinkOpenTrackIOSource>
 {
 public:
 
@@ -73,14 +75,6 @@ public:
 	virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override { return ULiveLinkOpenTrackIOSourceSettings::StaticClass(); }
 	// End ILiveLinkSource Interface
 
-	// Begin FRunnable Interface
-	virtual bool Init() override { return true; }
-	virtual uint32 Run() override;
-	void Start();
-	virtual void Stop() override;
-	virtual void Exit() override { }
-	// End FRunnable Interface
-
 private:
 
 	/** Create listening sockets for OpenTrack channels. Returns true if socket handles were successfully opened and receivers started. */
@@ -95,31 +89,39 @@ private:
 	/** Close any open sockets. */
 	void CloseSockets();
 
-	/** Time in seconds to wait before polling the device values again. */
-	double DevicePollWaitTime() const;
+	/** Stop the udp receivers, but does not destroy the sockets. */
+	void StopUdpReceivers();
 
-	/** Read the source settings and assign the endpoint addresses. */
-	void ParseEndpointFromSourceSettings();
-
-	/** Trigger the reset mechanism. New sockets will be recreated. */
-	void ResetSockets();
+	/** Read the source settings and assign the endpoint addresses. Returns true if the endpoints are ready */
+	bool ParseEndpointFromSourceSettings();
 
 	/** Delegate for handling inbound segments. */
 	void HandleInboundData(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& Data, const FIPv4Endpoint& InSender);
 
 	/** Consume inbound data. Fetch any data packets off of the inbound socket queue and process them. Returns true if data was processed. */
-	bool ConsumeInboundData();
+	void ConsumeInboundData();
 
 	/** Copy the open track data into Live Link equivalent data. This will establish any static data if the InData specifies it. */
 	void PushDataToLiveLink_AnyThread(const FLiveLinkOpenTrackIODatagramHeader& Header, FLiveLinkOpenTrackIOData InData);
 
-private:
 	/** Remove all transform subjects from the LL source. */
 	void RemoveAllTransformSubjects(FLiveLinkOpenTrackIOCache* Cache);
 
 	/** Push transform data to Live Link if the user has asked for it in the SavedSourceSettings. New subjects will get created automatically. */
 	void ConditionallyPushLiveLinkTransformData(FLiveLinkOpenTrackIOCache* Cache, const FLiveLinkOpenTrackIOData& InData);
 	
+	/** Sets connection state */
+	inline void SetConnectionState(const ELiveLinkOpenTrackIOState InConnectionState)
+	{
+		checkSlow(IsInGameThread());
+		ConnectionState = InConnectionState;
+	}
+
+	/** Called when FCoreDelegates::OnEnginePreExit fires */
+	void OnEnginePreExit();
+
+private:
+
 	struct FInboundMessage
 	{
 		/** Holds the segment data. */
@@ -162,10 +164,10 @@ private:
 	FSocket* MulticastSocket = nullptr;
 
 	/** Holds the unicast socket receiver. */
-	TUniquePtr<FLiveLinkOpenTrackIOUdpSocketReceiver> UnicastReceiver;
+	TUniquePtr<FUdpSocketReceiver> UnicastReceiver;
 	
 	/** Holds the multicast socket receiver. */
-	TUniquePtr<FLiveLinkOpenTrackIOUdpSocketReceiver> MulticastReceiver;
+	TUniquePtr<FUdpSocketReceiver> MulticastReceiver;
 
 	/** Holds the unicast socket. */
 	FSocket* UnicastSocket = nullptr;
@@ -175,34 +177,19 @@ private:
 
 	/** Multicast Endpoint endpoint to receive messages. */
 	FIPv4Endpoint MulticastEndpoint;
-	
-	/** Threadsafe Bool for terminating the main thread loop */
-	FThreadSafeBool Stopping;
-	
-	/** Thread to run updates on */
-	TUniquePtr<FRunnableThread> Thread;
 
-	/** Name of the running updates thread. Stored for debuggablity across multiple sources. */
-	FString ThreadName;
-
-	/** We don't start immediately after source contruction. We wait for the first engine tick. */
-	FDelegateHandle DeferredStartDelegateHandle;
-
-	/** Rate at which we poll the inbound queues. */
-	uint32 LocalUpdateRateInHz = 60;
-
-	/** Bool to indicate if we have started listening connections. Only used in running thread. */
-	bool bHasStartedSockets = false;
-
-	/** Variable to track the connection state from the game thread so that we can update the source status text. */
-	ELiveLinkOpenTrackIOState GameThreadConnectionState = ELiveLinkOpenTrackIOState::NotStarted;
-
-	/** Connection status */
-	std::atomic<ELiveLinkOpenTrackIOState> ConnectionState = ELiveLinkOpenTrackIOState::NotStarted;
-
-	/** Counter to track the number of inbound OpenTrackIO packets received. */
-	std::atomic<uint64> OpenTrackIOPacketCount = 0;
+	/** State of the state machine. Only write/read in the game thread */
+	ELiveLinkOpenTrackIOState ConnectionState = ELiveLinkOpenTrackIOState::NotStarted;
 
 	/** Cached sender ip address, used to update the UI */
 	FIPv4Endpoint LastSender_RunnableThread;
+
+	/** Used to detect staleness in the source */
+	std::atomic<double> LastDataReadTime = 0;
+
+	/** Tells the state machine that a shutdown of the source has been requested. One time only use, will never get cleared. */
+	bool bShutdownRequested = false;
+
+	/** Tells the state machine that the connection should be reset, probably because a relevant setting has been changed. */
+	bool bResetRequested = false;
 };
