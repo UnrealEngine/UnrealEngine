@@ -28,28 +28,6 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wno-#pragma-messages");
 		}
 
-		// Additional disabled warnings for Intel. Everything below should be checked if it is necessary
-		internal static void GetIntelDisabledWarnings(List<string> Arguments)
-		{
-			Arguments.Add("-Wno-deprecated-copy");
-			Arguments.Add("-Wno-deprecated-copy-with-user-provided-copy");
-			Arguments.Add("-Wno-format");
-			Arguments.Add("-Wno-implicit-float-size-conversion");
-			Arguments.Add("-Wno-null-pointer-subtraction");
-			Arguments.Add("-Wno-single-bit-bitfield-constant-conversion");
-			Arguments.Add("-Wno-invalid-unevaluated-string");
-			Arguments.Add("-Wno-unused-command-line-argument");
-			Arguments.Add("-Wno-dangling");
-			Arguments.Add("-Wno-comment");
-			Arguments.Add("-Wno-range-loop-construct");
-			Arguments.Add("-Wno-pragma-once-outside-header");
-			Arguments.Add("-Wno-extra-qualification");
-			Arguments.Add("-Wno-logical-not-parentheses");
-			Arguments.Add("-Wno-c++20-extensions");
-			Arguments.Add("-Wno-deprecated-declarations");
-			Arguments.Add("-Wno-shorten-64-to-32");
-		}
-
 		// TODO: Get valid checkers by calling clang -cc1 -analyzer-checker-help
 		static Lazy<Dictionary<string, int>> CheckerAddedVersion = new Lazy<Dictionary<string, int>>(() => new()
 			{

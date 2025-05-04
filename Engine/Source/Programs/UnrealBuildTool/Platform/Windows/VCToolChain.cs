@@ -1360,11 +1360,6 @@ namespace UnrealBuildTool
 					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
 				}
 			}
-
-			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Intel)
-			{
-				ClangWarnings.GetIntelDisabledWarnings(Arguments);
-			}
 		}
 
 		void AppendCLArguments_C(CppCompileEnvironment CompileEnvironment, List<string> Arguments)

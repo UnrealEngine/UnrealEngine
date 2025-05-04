@@ -80,7 +80,6 @@ namespace UnrealBuildTool
 		#endregion -- Clang Compiler Disables --
 
 		#region -- Clang VC Compiler Disables --
-
 		public WarningLevel MicrosoftGroupWarningLevel => _inner.MicrosoftGroupWarningLevel;
 		public WarningLevel MSVCIncludeWarningLevel => _inner.MSVCIncludeWarningLevel;
 		public WarningLevel PragmaPackWarningLevel => _inner.PragmaPackWarningLevel;
@@ -113,10 +112,24 @@ namespace UnrealBuildTool
 		public WarningLevel MSVCSwitchEnumWarningLevel => _inner.MSVCSwitchEnumWarningLevel;
 		public WarningLevel MSVCUnusedValueWarningLevel => _inner.MSVCUnusedValueWarningLevel;
 		public WarningLevel MSVCDeprecationWarningLevel => _inner.MSVCDeprecationWarningLevel;
-		
+
 		#endregion -- Duplicated Clang VC Compiler Disables --
 
 		#endregion -- Clang VC Compiler Disables --
+
+		#region -- Intel Compiler Disables --
+
+		public WarningLevel FormatWarningLevel => _inner.FormatWarningLevel;
+		public WarningLevel ImplicitFloatSizeConversionWarningLevel => _inner.ImplicitFloatSizeConversionWarningLevel;
+		public WarningLevel SingleBitfieldConstantConversionWarningLevel => _inner.SingleBitfieldConstantConversionWarningLevel;
+		public WarningLevel UnusedCommandLineArgumentWarningLevel => _inner.UnusedCommandLineArgumentWarningLevel;
+		public WarningLevel CommentWarningLevel => _inner.CommentWarningLevel;
+		public WarningLevel RangeLoopConstructWarningLevel => _inner.RangeLoopConstructWarningLevel;
+		public WarningLevel PragmaOnceOutsideHeaderWarningLevel => _inner.PragmaOnceOutsideHeaderWarningLevel;
+		public WarningLevel LogicalNotParenthesesWarningLevel => _inner.LogicalNotParenthesesWarningLevel;
+		public WarningLevel Cpp20ExtensionsWarningLevel => _inner.Cpp20ExtensionsWarningLevel;
+
+		#endregion
 
 		#endregion -- Compiler Warning Settings --
 

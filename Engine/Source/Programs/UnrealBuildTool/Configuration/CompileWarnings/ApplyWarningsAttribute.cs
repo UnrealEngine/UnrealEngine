@@ -181,6 +181,17 @@ namespace UnrealBuildTool
 		}
 	}
 
+#pragma warning disable CA1813
+	internal class WarningsIntelCompilerAttribute : ApplyWarningsAttribute
+#pragma warning restore CA1813
+	{
+		/// <inheritdoc/>
+		internal WarningsIntelCompilerAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, string[]? filterNames = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, filterNames, argPosition)
+		{
+			AppendNewFilters([nameof(StandardFilters.IntelCompilerFilter)]);
+		}
+	}
+
 	#endregion -- ToolChains --
 
 	#region -- Compiler Specializations -- 

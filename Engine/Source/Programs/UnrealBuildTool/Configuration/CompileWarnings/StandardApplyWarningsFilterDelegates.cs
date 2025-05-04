@@ -43,6 +43,19 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Filter for Intel compiler.
+		/// </summary>
+		/// <param name="context">The context in which to evaluate the applicability of the filter.</param>
+		/// <returns>True if the ApplyWarnings will apply, false otherwise.</returns>
+		[ApplyWarningsFilterDelegate(nameof(IntelCompilerFilter))]
+		internal static bool IntelCompilerFilter(CompilerWarningsToolChainContext context)
+		{
+			ReadOnlyTargetRules? readOnlyTargetRules = context._buildSystemContext.GetReadOnlyTargetRules();
+
+			return readOnlyTargetRules != null && readOnlyTargetRules.WindowsPlatform != null && readOnlyTargetRules.WindowsPlatform.Compiler.IsIntel();
+		}
+
+		/// <summary>
 		/// Filter for Clang compiler within the <see cref="VCToolChain"/>.
 		/// </summary>
 		/// <param name="context">The context in which to evaluate the applicability of the filter.</param>

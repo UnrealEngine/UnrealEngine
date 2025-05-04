@@ -1058,6 +1058,125 @@ namespace UnrealBuildTool
 
 		#endregion -- Clang VC Compiler Disables --
 
+		#region -- Intel Compiler Disables --
+
+		/// <summary>
+		/// Indicates what warning/error level to treat instances of mismatched printf style format specifiers.
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-format"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel FormatWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.FormatWarningLevel, _formatWarningLevel);
+			set => _formatWarningLevel = value;
+		}
+		private WarningLevel _formatWarningLevel;
+
+		/// <summary>
+		/// Indicates what warning/error level to treat instances of implicit conversion between floating-point types of different precision.
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-implicit-float-size-conversion"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel ImplicitFloatSizeConversionWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.ImplicitFloatSizeConversionWarningLevel, _implicitFloatSizeConversionWarningLevel);
+			set => _implicitFloatSizeConversionWarningLevel = value;
+		}
+		private WarningLevel _implicitFloatSizeConversionWarningLevel;
+
+		/// <summary>
+		/// Indicates what warning/error level to treat instances where a command line argument is provided, but not used for anything.
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-single-bit-bitfield-constant-conversion"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel SingleBitfieldConstantConversionWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.SingleBitfieldConstantConversionWarningLevel, _singleBitfieldConstantConversionWarningLevel);
+			set => _singleBitfieldConstantConversionWarningLevel = value;
+		}
+		private WarningLevel _singleBitfieldConstantConversionWarningLevel;
+
+		/// <summary>
+		/// 
+		/// Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wunused-command-line-argument
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-unused-command-line-argument"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel UnusedCommandLineArgumentWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.UnusedCommandLineArgumentWarningLevel, _unusedCommandLineArgumentWarningLevel);
+			set => _unusedCommandLineArgumentWarningLevel = value;
+		}
+		private WarningLevel _unusedCommandLineArgumentWarningLevel;
+
+		/// <summary>
+		/// Indicates what warning/error level to treat instances of malformed comments.
+		///  Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wcomment
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-comment"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel CommentWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.CommentWarningLevel, _commentWarningLevel);
+			set => _commentWarningLevel = value;
+		}
+		private WarningLevel _commentWarningLevel;
+
+
+		/// <summary>
+		/// Indicates what warning/error level to treat instances of copy construct in range loop iteration.
+		///  Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wrange-loop-construct
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-range-loop-construct"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel RangeLoopConstructWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.RangeLoopConstructWarningLevel, _rangeLoopConstructWarningLevel);
+			set => _rangeLoopConstructWarningLevel = value;
+		}
+		private WarningLevel _rangeLoopConstructWarningLevel;
+
+		/// <summary>
+		/// Indicates what warning/error level to treat instances where a #pragma once is used in a source file instead of a header.
+		/// Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wpragma-once-outside-header
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-pragma-once-outside-header"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel PragmaOnceOutsideHeaderWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.PragmaOnceOutsideHeaderWarningLevel, _pragmaOnceOutsideHeaderWarningLevel);
+			set => _pragmaOnceOutsideHeaderWarningLevel = value;
+		}
+		private WarningLevel _pragmaOnceOutsideHeaderWarningLevel;
+
+		/// <summary>
+		/// Indicates what warning/error level to treat instances where the logical NOT operator (!) is used in a way that's ambiguous with respect to parentheses.
+		/// Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wlogical-not-parentheses
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-logical-not-parentheses"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel LogicalNotParenthesesWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.LogicalNotParenthesesWarningLevel, _logicalNotParenthesesWarningLevel);
+			set => _logicalNotParenthesesWarningLevel = value;
+		}
+		private WarningLevel _logicalNotParenthesesWarningLevel;
+
+		/// <summary>
+		///  Indicates what warning/error level to treat instances where a C++20 feature is being used, but compiling with an older standard.
+		/// Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wc-20-extensions
+		/// </summary>
+		[WarningsIntelCompiler(["-Wno-c++20-extensions"])]
+		[WarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel Cpp20ExtensionsWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.Cpp20ExtensionsWarningLevel, _cpp20ExtensionsWarningLevel);
+			set => _cpp20ExtensionsWarningLevel = value;
+		}
+		private WarningLevel _cpp20ExtensionsWarningLevel;
+
+		#endregion -- Intel Compiler Disables --
+
 		#region -- CppCompileEnvironment Settings
 
 		/// <summary>
@@ -1328,7 +1447,6 @@ namespace UnrealBuildTool
 			List<ValueTuple<ApplyWarningsAttribute, WarningLevel>> warningAttributesBuffer = [];
 
 			s_membersWithApplyWarningsAttribute ??= GetMembersWithAttributes(typeof(CppCompileWarnings), typeof(ApplyWarningsAttribute), typeof(WarningLevel));
-
 
 			foreach (MemberInfo memberInfo in s_membersWithApplyWarningsAttribute)
 			{
