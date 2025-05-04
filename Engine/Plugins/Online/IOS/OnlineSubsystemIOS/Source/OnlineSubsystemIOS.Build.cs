@@ -26,7 +26,6 @@ public class OnlineSubsystemIOS : ModuleRules
                 "Engine", 
                 "HTTP",
                 "IOSPlatformFeatures",
-                "MarketplaceKit",
 				"OnlineSubsystem", 
                 "Sockets",
             }
@@ -36,6 +35,7 @@ public class OnlineSubsystemIOS : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
 			PublicWeakFrameworks.Add("MultipeerConnectivity");
+			PrivateDependencyModuleNames.Add("MarketplaceKit");
 		}
 	}
 }
