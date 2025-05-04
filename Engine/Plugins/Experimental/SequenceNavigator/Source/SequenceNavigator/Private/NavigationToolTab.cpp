@@ -176,7 +176,7 @@ TSharedRef<SDockTab> FNavigationToolTab::SpawnToolTab(const FSpawnTabArgs& InArg
 		.OnTabClosed_Lambda([this](const TSharedRef<SDockTab> InDockTab)
 			{
 				USequencerSettings* const Settings = GetSequencerSettings();
-				if (IsValid(Settings) && !bShuttingDown)
+				if (Settings && !bShuttingDown)
 				{
 					Settings->SetNavigationToolVisible(false);
 				}
@@ -187,8 +187,7 @@ TSharedRef<SDockTab> FNavigationToolTab::SpawnToolTab(const FSpawnTabArgs& InArg
 			ToolWidget.ToSharedRef()
 		];
 
-	USequencerSettings* const SequencerSettings = GetSequencerSettings();
-	if (IsValid(SequencerSettings))
+	if (USequencerSettings* const SequencerSettings = GetSequencerSettings())
 	{
 		SequencerSettings->SetNavigationToolVisible(true);
 	}

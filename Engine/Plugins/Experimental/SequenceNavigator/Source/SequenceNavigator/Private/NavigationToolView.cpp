@@ -537,7 +537,7 @@ void FNavigationToolView::GetChildrenOfItem(const FNavigationToolItemPtr& InItem
 		const bool bShouldShowItem = ShouldShowItem(ChildItem, true, InViewMode);
 		if (bShouldShowItem)
 		{
-			// If current item is visible in outliner, add it to the children
+			// If the current item is visible in outliner, add it to the children
 			OutChildren.Add(ChildItem);
 		}
 		else if (!InRecursionDisallowedItems.Contains(ChildItem))
@@ -550,7 +550,7 @@ void FNavigationToolView::GetChildrenOfItem(const FNavigationToolItemPtr& InItem
 			const bool bShouldShowItemWithoutFilters = ShouldShowItem(ChildItem, false, InViewMode);
 			const bool bShouldMuteItem = bShouldUseMutedHierarchy && bShouldShowItemWithoutFilters;
 
-			// If it's muted hierarchy, there might be ONLY grand children that are just visible in other view modes, 
+			// If Muted Hierarchy, there might be ONLY grand children that are just visible in other view modes, 
 			// so instead of just filtering out the child item, check that there are no grand children from other view modes passing filter tests
 			// If it's NOT muted hierarchy, just get the grand children visible in the requested view mode, as this ChildItem is guaranteed to be hidden
 			const ENavigationToolItemViewMode ViewModeToUse = bShouldMuteItem ? ENavigationToolItemViewMode::All : InViewMode;
@@ -2103,7 +2103,7 @@ bool FNavigationToolView::CanFocusSingleSelection() const
 	if (SelectedItems.Num() == 1)
 	{
 		const FNavigationToolSequence* const SequenceItem = SelectedItems[0]->CastTo<FNavigationToolSequence>();
-		return SequenceItem && IsValid(SequenceItem->GetSequence());
+		return SequenceItem && SequenceItem->GetSequence();
 	}
 	return false;
 }
@@ -2122,7 +2122,7 @@ void FNavigationToolView::FocusSingleSelection()
 	}
 
 	UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
@@ -2150,7 +2150,7 @@ bool FNavigationToolView::CanFocusInContentBrowser() const
 	}
 
 	UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return false;
 	}
@@ -2172,13 +2172,13 @@ void FNavigationToolView::FocusInContentBrowser()
 	}
 
 	UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
 
 	ULevelSequence* const LevelSequence = Cast<ULevelSequence>(Sequence);
-	if (!IsValid(LevelSequence))
+	if (!LevelSequence)
 	{
 		return;
 	}

@@ -222,17 +222,16 @@ void FNavigationToolFilterContextMenu::OnDeleteFilter()
 	FilterInterface.SetFilterActiveByDisplayName(FilterDisplayName, false);
 	FilterInterface.RemoveCustomTextFilter(CustomTextFilter.ToSharedRef(), false);
 
-	UNavigationToolSettings* const Settings = GetMutableDefault<UNavigationToolSettings>();
-	if (IsValid(Settings))
+	if (UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>())
 	{
-		FSequencerFilterBarConfig& Config = Settings->FindOrAddFilterBar(FilterInterface.GetIdentifier(), false);
+		FSequencerFilterBarConfig& Config = ToolSettings->FindOrAddFilterBar(FilterInterface.GetIdentifier(), false);
 
 		if (!Config.RemoveCustomTextFilter(FilterDisplayName))
 		{
 			return;
 		}
 
-		Settings->SaveConfig();
+		ToolSettings->SaveConfig();
 	}
 }
 

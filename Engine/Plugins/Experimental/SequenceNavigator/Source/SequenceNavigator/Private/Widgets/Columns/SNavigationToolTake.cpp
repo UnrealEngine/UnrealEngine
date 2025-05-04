@@ -46,7 +46,7 @@ public:
 				[
 					SNew(STextBlock)
 					.Text(FText::FromString(TakeEntry->DisplayName))
-					.ColorAndOpacity(FLinearColor::White)
+					.ColorAndOpacity(FStyleColors::Foreground)
 				]
 
 			]
@@ -267,7 +267,7 @@ void SNavigationToolTake::CacheTakes()
 	CachedTakes.Reset();
 
 	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return;
 	}
@@ -294,8 +294,7 @@ void SNavigationToolTake::CacheTakes()
 		uint32 TakeNumber = INDEX_NONE;
 		if (MovieSceneToolHelpers::GetTakeNumber(SubSection, ThisAssetData, TakeNumber))
 		{
-			UMovieSceneSequence* const Sequence = Cast<UMovieSceneSequence>(ThisAssetData.GetAsset());
-			if (IsValid(Sequence))
+			if (UMovieSceneSequence* const Sequence = Cast<UMovieSceneSequence>(ThisAssetData.GetAsset()))
 			{
 				const TSharedRef<FTakeItemInfo> NewTakeInfo = MakeShared<FTakeItemInfo>();
 				NewTakeInfo->TakeIndex = TakeIndex;

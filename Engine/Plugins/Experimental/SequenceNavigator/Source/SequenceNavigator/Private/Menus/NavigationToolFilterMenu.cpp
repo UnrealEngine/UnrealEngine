@@ -99,8 +99,8 @@ void FNavigationToolFilterMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 			FCanExecuteAction::CreateSP(this, &FNavigationToolFilterMenu::CanResetFilters)
 		));
 
-	const UNavigationToolSettings* const Settings = GetDefault<UNavigationToolSettings>();
-	if (Settings->ShouldUseFilterSubmenusForCategories())
+	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
+	if (ToolSettings && ToolSettings->ShouldUseFilterSubmenusForCategories())
 	{
 		Section.AddSeparator(NAME_None);
 	}
@@ -114,13 +114,13 @@ void FNavigationToolFilterMenu::PopulateCommonFilterSections(UToolMenu& InMenu)
 		return;
 	}
 
-	const UNavigationToolSettings* const Settings = GetDefault<UNavigationToolSettings>();
-	if (!Settings)
+	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
+	if (!ToolSettings)
 	{
 		return;
 	}
 
-	if (Settings->ShouldUseFilterSubmenusForCategories())
+	if (ToolSettings->ShouldUseFilterSubmenusForCategories())
 	{
 		FToolMenuSection& Section = InMenu.FindOrAddSection(TEXT("OtherFilters"), LOCTEXT("OtherFiltersHeading", "Other Filters"));
 
@@ -164,6 +164,12 @@ void FNavigationToolFilterMenu::FillCustomTextFiltersMenu(UToolMenu* const InMen
 		return;
 	}
 
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	if (!ToolSettings)
+	{
+		return;
+	}
+
 	const TSharedRef<INavigationToolFilterBar> FilterBarRef = FilterBar.ToSharedRef();
 
 	FToolMenuSection& CustomTextOptionsSection = InMenu->FindOrAddSection(TEXT("CustomTextFilterOptions")
@@ -188,10 +194,7 @@ void FNavigationToolFilterMenu::FillCustomTextFiltersMenu(UToolMenu* const InMen
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.PlusCircle")),
 		FExecuteAction::CreateSP(FilterBarRef, &INavigationToolFilterBar::CreateNewTextFilter));
 
-	UNavigationToolSettings* const Settings = GetMutableDefault<UNavigationToolSettings>();
-	check(Settings);
-
-	FSequencerFilterBarConfig& Config = Settings->FindOrAddFilterBar(FilterBar->GetIdentifier(), true);
+	FSequencerFilterBarConfig& Config = ToolSettings->FindOrAddFilterBar(FilterBar->GetIdentifier(), true);
 
 	const TArray<FCustomTextFilterData>& CustomTextFilterDatas = Config.GetCustomTextFilters();
 	if (CustomTextFilterDatas.IsEmpty())
@@ -221,6 +224,10 @@ void FNavigationToolFilterMenu::FillFiltersMenuCategory(FToolMenuSection& InOutS
 	}
 
 	UMovieSceneSequence* const FocusedSequence = FilterBar->GetSequencer().GetFocusedMovieSceneSequence();
+	if (!FocusedSequence)
+	{
+		return;
+	}
 
 	for (const TSharedRef<FNavigationToolFilter>& Filter : FilterBar->GetCommonFilters())
 	{
@@ -262,7 +269,7 @@ void FNavigationToolFilterMenu::FillFiltersMenuCategory(FToolMenuSection& InOutS
 
 void FNavigationToolFilterMenu::FillFiltersMenuCategory(UToolMenu* const InMenu, const TSharedRef<FFilterCategory> InMenuCategory)
 {
-	if (IsValid(InMenu))
+	if (InMenu)
 	{
 		FillFiltersMenuCategory(InMenu->AddSection(TEXT("Section")), InMenuCategory);
 	}

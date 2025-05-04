@@ -237,7 +237,7 @@ EItemContainsPlayhead FNavigationToolTrack::ContainsPlayhead() const
 void FNavigationToolTrack::OnTrackObjectChanged()
 {
 	UMovieSceneTrack* const Track = GetTrack();
-	if (!IsValid(Track))
+	if (!Track)
 	{
 		return;
 	}
@@ -284,7 +284,7 @@ UE::Sequencer::TViewModelPtr<UE::Sequencer::FTrackModel> FNavigationToolTrack::G
 	using namespace UE::Sequencer;
 
 	UMovieSceneTrack* const Track = GetTrack();
-	if (!IsValid(Track))
+	if (!Track)
 	{
 		return nullptr;
 	}

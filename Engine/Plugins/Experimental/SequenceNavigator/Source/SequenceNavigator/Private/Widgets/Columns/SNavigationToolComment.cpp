@@ -25,7 +25,7 @@ void SNavigationToolComment::Construct(const FArguments& InArgs
 	WeakRowWidget = InRowWidget;
 
 	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
+	if (!SequenceItem || !SequenceItem->GetSubSection())
 	{
 		return;
 	}
@@ -45,8 +45,7 @@ SNavigationToolComment::~SNavigationToolComment()
 
 FString SNavigationToolComment::GetMetaDataComment() const
 {
-	UMovieSceneMetaData* const SequenceMetaData = GetSequenceItemMetaData(WeakItem.Pin());
-	if (IsValid(SequenceMetaData))
+	if (UMovieSceneMetaData* const SequenceMetaData = GetSequenceItemMetaData(WeakItem.Pin()))
 	{
 		return SequenceMetaData->GetNotes();
 	}
@@ -72,13 +71,13 @@ void SNavigationToolComment::OnCommentTextCommitted(const FText& InNewText, cons
 	}
 
 	UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
 
 	UMovieSceneMetaData* const SequenceMetaData = FSubTrackEditorUtil::FindOrAddMetaData(Sequence);
-	if (!IsValid(SequenceMetaData))
+	if (!SequenceMetaData)
 	{
 		return;
 	}

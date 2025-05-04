@@ -282,13 +282,13 @@ void FNavigationToolToolbarMenu::CreateItemViewOptionsMenu(UToolMenu* const InMe
 
 void FNavigationToolToolbarMenu::CreateColumnViewOptionsMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
 
 	UNavigationToolViewMenuContext* const ToolBarContext = InMenu->FindContext<UNavigationToolViewMenuContext>();
-	if (!IsValid(ToolBarContext))
+	if (!ToolBarContext)
 	{
 		return;
 	}
@@ -302,7 +302,7 @@ void FNavigationToolToolbarMenu::CreateColumnViewOptionsMenu(UToolMenu* const In
 	const TSharedRef<FNavigationToolView> ToolViewRef = ToolView.ToSharedRef();
 
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(ToolSettings)))
+	if (!ToolSettings)
 	{
 		return;
 	}
@@ -340,7 +340,7 @@ void FNavigationToolToolbarMenu::CreateColumnViewOptionsMenu(UToolMenu* const In
 
 void FNavigationToolToolbarMenu::CreateFilterBarOptionsMenu(UToolMenu* const InMenu)
 {
-	if (!IsValid(InMenu))
+	if (!InMenu)
 	{
 		return;
 	}
@@ -362,7 +362,7 @@ void FNavigationToolToolbarMenu::CreateFilterBarOptionsMenu(UToolMenu* const InM
 ECheckBoxState FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState(const FText InColumnViewName, const TSharedRef<FNavigationToolView> InToolView) const
 {
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(ToolSettings)))
+	if (!ToolSettings)
 	{
 		return ECheckBoxState::Unchecked;
 	}
@@ -389,7 +389,7 @@ ECheckBoxState FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState
 void FNavigationToolToolbarMenu::OnDeleteCustomColumnViewMenuItemClick(const FText InColumnViewName)
 {
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(ToolSettings)))
+	if (!ToolSettings)
 	{
 		return;
 	}
@@ -415,8 +415,7 @@ void FNavigationToolToolbarMenu::OnToggleGlobalFilter(const TSharedRef<FNavigati
 
 	InFilter->SetActive(bNewActiveState);
 
-	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-	if (ensure(IsValid(ToolSettings)))
+	if (UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>())
 	{
 		ToolSettings->SetBuiltInFilterEnabled(InFilter->GetFilterParams().GetFilterId(), bNewActiveState);
 	}

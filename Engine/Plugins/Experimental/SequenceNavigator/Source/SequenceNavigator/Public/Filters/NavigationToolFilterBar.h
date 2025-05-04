@@ -260,8 +260,7 @@ private:
 	static int32 InstanceCount;
 
 	/** Do not call directly! Should only be called by FilterNodes(). */
-	bool FilterNodesRecursive(ISequencer& InSequencer
-		, INavigationToolView& InToolView
+	bool FilterNodesRecursive(INavigationToolView& InToolView
 		, const UNavigationToolSettings& InSettings
 		, const bool bInHasActiveFilter
 		, const FNavigationToolItemPtr& InStartNode);

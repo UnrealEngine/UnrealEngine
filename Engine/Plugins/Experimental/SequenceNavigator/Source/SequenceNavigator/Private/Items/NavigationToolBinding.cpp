@@ -150,8 +150,7 @@ void FNavigationToolBinding::OnSelect()
 
 void FNavigationToolBinding::OnDoubleClick()
 {
-	UMovieSceneSequence* const Sequence = GetSequence();
-	if (IsValid(Sequence))
+	if (UMovieSceneSequence* const Sequence = GetSequence())
 	{
 		FocusSequence(Tool, *Sequence, *this);
 	}
@@ -288,13 +287,13 @@ const UClass* FNavigationToolBinding::GetBoundObjectClass() const
 	}
 
 	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return nullptr;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return nullptr;
 	}
@@ -316,7 +315,7 @@ UObject* FNavigationToolBinding::CacheBoundObject()
 	}
 
 	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return nullptr;
 	}

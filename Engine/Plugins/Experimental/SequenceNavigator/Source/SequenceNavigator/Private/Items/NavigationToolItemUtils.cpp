@@ -169,7 +169,7 @@ void AppendSequenceDisplayNameDirtyStatus(FText& InOutDisplayName
 	, const UMovieSceneSequence& InSequence)
 {
 	UPackage* const Package = InSequence.GetPackage();
-	if (IsValid(Package) && Package->IsDirty())
+	if (Package && Package->IsDirty())
 	{
 		InOutDisplayName = FText::Format(LOCTEXT("DirtySymbol", "{0}*"), InOutDisplayName);
 	}

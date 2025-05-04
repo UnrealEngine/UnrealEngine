@@ -21,7 +21,7 @@ void SNavigationToolStartFrameOffset::Construct(const FArguments& InArgs
 	WeakRowWidget = InRowWidget;
 
 	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
+	if (!SequenceItem || !SequenceItem->GetSubSection())
 	{
 		return;
 	}
@@ -31,8 +31,7 @@ void SNavigationToolStartFrameOffset::Construct(const FArguments& InArgs
 
 double SNavigationToolStartFrameOffset::GetFrameTimeValue() const
 {
-	const UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (IsValid(SubSection))
+	if (const UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin())))
 	{
 		return SubSection->Parameters.StartFrameOffset.Value;
 	}
@@ -42,7 +41,7 @@ double SNavigationToolStartFrameOffset::GetFrameTimeValue() const
 void SNavigationToolStartFrameOffset::OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType)
 {
 	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return;
 	}

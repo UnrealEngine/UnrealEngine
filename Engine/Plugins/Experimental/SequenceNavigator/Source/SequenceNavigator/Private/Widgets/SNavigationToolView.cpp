@@ -194,8 +194,7 @@ TSharedRef<SWidget> SNavigationToolView::ConstructSplitterContent()
 		+ SSplitter::Slot()
 		.Value(TAttribute<float>::CreateLambda([this]()
 			{
-				const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-				if (ensure(IsValid(ToolSettings)))
+				if (const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>())
 				{
 					return ToolSettings->GetLastFilterBarSizeCoefficient();
 				}
@@ -203,8 +202,7 @@ TSharedRef<SWidget> SNavigationToolView::ConstructSplitterContent()
 			}))
 		.OnSlotResized_Lambda([this](const float InNewCoefficient)
 			{
-				UNavigationToolSettings* ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-				if (ensure(IsValid(ToolSettings)))
+				if (UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>())
 				{
 					ToolSettings->SetLastFilterBarSizeCoefficient(InNewCoefficient);
 				}

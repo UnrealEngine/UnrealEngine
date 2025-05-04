@@ -153,7 +153,7 @@ bool FNavigationToolMarker::Delete()
 	}
 
 	UMovieScene* const MovieScene = GetParentMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return false;
 	}
@@ -180,7 +180,7 @@ bool FNavigationToolMarker::CanRename() const
 	}
 
 	const UMovieScene* const MovieScene = ParentSequenceItem->GetSequenceMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return false;
 	}
@@ -196,7 +196,7 @@ bool FNavigationToolMarker::Rename(const FString& InName)
 	}
 
 	UMovieScene* const MovieScene = WeakParentSequenceItem.Pin()->GetSequenceMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return false;
 	}
@@ -227,13 +227,13 @@ FFrameNumber FNavigationToolMarker::GetInTime() const
 	}
 
 	UMovieSceneSequence* const Sequence = WeakParentSequenceItem.Pin()->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return 0;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return 0;
 	}
@@ -252,13 +252,13 @@ void FNavigationToolMarker::SetInTime(const FFrameNumber& InTime)
 	}
 
 	UMovieSceneSequence* const Sequence = WeakParentSequenceItem.Pin()->GetSequence();
-	if (!IsValid(Sequence))
+	if (!Sequence)
 	{
 		return;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return;
 	}
@@ -293,7 +293,7 @@ FMovieSceneMarkedFrame* FNavigationToolMarker::GetMarkedFrame() const
 	}
 
 	UMovieScene* const MovieScene = GetParentMovieScene();
-	if (!IsValid(MovieScene))
+	if (!MovieScene)
 	{
 		return nullptr;
 	}

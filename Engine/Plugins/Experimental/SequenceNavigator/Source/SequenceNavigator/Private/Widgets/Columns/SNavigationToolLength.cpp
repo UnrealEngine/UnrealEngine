@@ -23,7 +23,7 @@ void SNavigationToolLength::Construct(const FArguments& InArgs
 	WeakRowWidget = InRowWidget;
 
 	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
+	if (!SequenceItem || !SequenceItem->GetSubSection())
 	{
 		return;
 	}
@@ -33,8 +33,7 @@ void SNavigationToolLength::Construct(const FArguments& InArgs
 
 double SNavigationToolLength::GetFrameTimeValue() const
 {
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (IsValid(SubSection))
+	if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin())))
 	{
 		return SubSection->GetRange().Size<FFrameNumber>().Value;
 	}

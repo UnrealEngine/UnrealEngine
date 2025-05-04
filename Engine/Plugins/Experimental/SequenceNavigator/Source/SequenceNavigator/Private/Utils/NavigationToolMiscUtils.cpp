@@ -218,24 +218,21 @@ void FocusItemInSequencer(const INavigationTool& InTool, const FNavigationToolIt
 {
 	if (const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>())
 	{
-		UMovieSceneSequence* const ParentSequence = SequenceItem->GetSequence();
-		if (IsValid(ParentSequence))
+		if (UMovieSceneSequence* const ParentSequence = SequenceItem->GetSequence())
 		{
 			FocusSequence(InTool, *ParentSequence);
 		}
 	}
 	else if (const FNavigationToolTrack* const TrackItem = InItem->CastTo<FNavigationToolTrack>())
 	{
-		UMovieSceneSequence* const Sequence = TrackItem->GetSequence();
-		if (IsValid(Sequence))
+		if (UMovieSceneSequence* const Sequence = TrackItem->GetSequence())
 		{
 			FocusSequence(InTool, *Sequence, *TrackItem);
 		}
 	}
 	else if (const FNavigationToolBinding* const BindingItem = InItem->CastTo<FNavigationToolBinding>())
 	{
-		UMovieSceneSequence* const Sequence = BindingItem->GetSequence();
-		if (IsValid(Sequence))
+		if (UMovieSceneSequence* const Sequence = BindingItem->GetSequence())
 		{
 			FocusSequence(InTool, *Sequence, *BindingItem);
 		}

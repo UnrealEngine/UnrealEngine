@@ -407,13 +407,13 @@ void SNavigationToolFilterBar::OnEnableAllGroupFilters(bool bEnableAll)
 	}
 
 	UMovieSceneSequence* const FocusedMovieSequence = FilterBar->GetSequencer().GetFocusedMovieSceneSequence();
-	if (!IsValid(FocusedMovieSequence))
+	if (!FocusedMovieSequence)
 	{
 		return;
 	}
 	
 	UMovieScene* const FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
-	if (!IsValid(FocusedMovieScene))
+	if (!FocusedMovieScene)
 	{
 		return;
 	}
@@ -441,7 +441,7 @@ UWorld* SNavigationToolFilterBar::GetWorld() const
 	}
 
 	UObject* const PlaybackContext = FilterBar->GetSequencer().GetPlaybackContext();
-	if (!IsValid(PlaybackContext))
+	if (!PlaybackContext)
 	{
 		return nullptr;
 	}
@@ -517,7 +517,7 @@ void SNavigationToolFilterBar::CreateFilterWidgetsFromConfig()
 	}
 
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-	if (!ensure(IsValid(ToolSettings)))
+	if (!ToolSettings)
 	{
 		return;
 	}

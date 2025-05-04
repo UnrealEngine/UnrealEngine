@@ -521,8 +521,7 @@ TArray<FNavigationToolItemPtr> FNavigationTool::TryFindItems(const UE::Sequencer
 
 	if (const TViewModelPtr<FSectionModel> SectionModel = InViewModel.ImplicitCast())
 	{
-		UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(SectionModel->GetSection());
-		if (IsValid(SubSection))
+		if (UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(SectionModel->GetSection()))
 		{
 			return FindItemsFromMovieSceneObject(SubSection->GetSequence());
 		}
@@ -1270,7 +1269,7 @@ void FNavigationTool::OnSequencerSelectionChanged()
 TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromMovieSceneObject(UObject* const InObject) const
 {
 	TArray<FNavigationToolItemPtr> OutItems;
-	if (IsValid(InObject))
+	if (InObject)
 	{
 		for (const FNavigationToolItemPtr& Item : RootItem->GetDescendants())
 		{

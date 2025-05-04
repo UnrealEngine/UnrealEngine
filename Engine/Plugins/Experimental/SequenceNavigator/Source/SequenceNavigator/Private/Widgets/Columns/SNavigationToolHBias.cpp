@@ -24,7 +24,7 @@ void SNavigationToolHBias::Construct(const FArguments& InArgs
 	WeakRowWidget = InRowWidget;
 
 	const FNavigationToolSequence* const SequenceItem = InItem->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
+	if (!SequenceItem || !SequenceItem->GetSubSection())
 	{
 		return;
 	}
@@ -45,7 +45,7 @@ void SNavigationToolHBias::Construct(const FArguments& InArgs
 int32 SNavigationToolHBias::GetValue() const
 {
 	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return 0;
 	}
@@ -61,7 +61,7 @@ void SNavigationToolHBias::OnValueChanged(const int32 InNewValue)
 void SNavigationToolHBias::OnValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType)
 {
 	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
+	if (!SubSection)
 	{
 		return;
 	}

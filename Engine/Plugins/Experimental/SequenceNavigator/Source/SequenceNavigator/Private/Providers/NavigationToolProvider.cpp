@@ -166,20 +166,20 @@ void FNavigationToolProvider::Deactivate(FNavigationTool& InTool)
 
 void FNavigationToolProvider::CleanupExtendedColumnViews()
 {
-	UNavigationToolSettings* const Settings = GetMutableDefault<UNavigationToolSettings>();
-	if (!Settings)
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	if (!ToolSettings)
 	{
 		return;
 	}
 
-	TSet<FNavigationToolColumnView>& CustomColumnViews = Settings->GetCustomColumnViews();
+	TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
 
 	for (const FText& ColumnViewName : ExtendedColumnViewNames)
 	{
 		CustomColumnViews.Remove(ColumnViewName);
 	}
 
-	Settings->SaveConfig();
+	ToolSettings->SaveConfig();
 }
 
 bool FNavigationToolProvider::IsSequenceSupported(UMovieSceneSequence* const InSequence) const
