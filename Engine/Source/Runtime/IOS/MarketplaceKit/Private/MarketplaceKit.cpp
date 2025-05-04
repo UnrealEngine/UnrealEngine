@@ -166,6 +166,15 @@ FString FMarketplaceKitModule::GetCurrentTypeAsString()
 	return *Result;
 }
 
+FString FMarketplaceKitModule::GetCurrentTypeAsStringStatic()
+{
+	if (FMarketplaceKitModule* MarketplaceKitModule = FModuleManager::LoadModulePtr<FMarketplaceKitModule>(TEXT("MarketplaceKit")))
+	{
+		return MarketplaceKitModule->GetCurrentTypeAsString();
+	}
+	return FString();
+}
+
 FString FMarketplaceKitModule::GetMarketplaceBundleIdStatic()
 {
 	if (FMarketplaceKitModule* MarketplaceKitModule = FModuleManager::LoadModulePtr<FMarketplaceKitModule>(TEXT("MarketplaceKit")))
