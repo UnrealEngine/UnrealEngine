@@ -6,7 +6,9 @@ public class HierarchicalLODOutliner : ModuleRules
 {
     public HierarchicalLODOutliner(ReadOnlyTargetRules Target) : base(Target)
 	{
-        PublicDependencyModuleNames.AddRange
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
+		PublicDependencyModuleNames.AddRange
         (
             new string[] {
 				"Core",

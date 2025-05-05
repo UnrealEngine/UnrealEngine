@@ -655,12 +655,12 @@ ULevelStreaming* LoadSourceActors(AWorldPartitionHLOD* InHLODActor, bool& bOutIs
 
 		// Ensure streaming requests are completed
 		// Some requests require the main thread to be ticked in order to run to completion.
-		const double STREAMING_WAIT_DT = 0.1;
+		const float STREAMING_WAIT_DT = 0.1f;
 		while (IStreamingManager::Get().StreamAllResources(STREAMING_WAIT_DT) > 0)
 		{
 			// Application tick.
 			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-			FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
+			FTSTicker::GetCoreTicker().Tick(static_cast<float>(FApp::GetDeltaTime()));
 		}
 	}
 

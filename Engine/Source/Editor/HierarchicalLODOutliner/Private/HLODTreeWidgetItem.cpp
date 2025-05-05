@@ -196,7 +196,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 		WeakTableViewBase = InOwner;
 
 		auto Args = FSuperRowType::FArguments()
-			.Padding(1)
+			.Padding(1.0f)
 			.OnDragDetected_Static(HLODOutliner::OnDragDetected, TWeakPtr<STableViewBase>(InOwner));
 
 		SMultiColumnTableRow< FTreeItemPtr >::Construct(Args, InOwner);

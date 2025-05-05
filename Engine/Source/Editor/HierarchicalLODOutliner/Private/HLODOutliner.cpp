@@ -467,7 +467,7 @@ namespace HLODOutliner
 					[
 						SNew(SButton)
 						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-						.ContentPadding(0)
+						.ContentPadding(0.0f)
 						.HAlign(HAlign_Center)
 						.OnClicked(this, &SHLODOutliner::GenerateClustersFromUI)
 						.ToolTipText(LOCTEXT("GenerateClusterToolTip", "Generates clusters (but not proxy meshes) for meshes in the level"))
@@ -485,7 +485,7 @@ namespace HLODOutliner
 					[
 						SNew(SButton)
 						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-						.ContentPadding(0)
+						.ContentPadding(0.0f)
 						.HAlign(HAlign_Center)
 						.OnClicked_Lambda([this]() { return HandleDeleteHLODs(); })
 						.IsEnabled(this, &SHLODOutliner::CanDeleteHLODs)
@@ -1159,7 +1159,7 @@ namespace HLODOutliner
 			// This call came from a context menu
 			auto SelectedItems = TreeView->GetSelectedItems();
 			
-			FScopedSlowTask SlowTask(SelectedItems.Num(), FText::Format(LOCTEXT("SHLODOutliner_BuildProxy", "Building Proxy {0}|plural(one=Mesh,other=Meshes)"), SelectedItems.Num()));
+			FScopedSlowTask SlowTask((float)SelectedItems.Num(), FText::Format(LOCTEXT("SHLODOutliner_BuildProxy", "Building Proxy {0}|plural(one=Mesh,other=Meshes)"), SelectedItems.Num()));
 			SlowTask.MakeDialog();
 
 			// Loop over all selected items (context menu can't be called with multiple items selected that aren't of the same types)
@@ -1189,7 +1189,7 @@ namespace HLODOutliner
 		}
 		
 		// Show message log if there was an HLOD message
-		FMessageLog("HLODResults").Open();		
+		FMessageLog("HLODResults").Open();
 	}
 
 	void SHLODOutliner::RebuildLODActor()
@@ -1201,7 +1201,7 @@ namespace HLODOutliner
 			// This call came from a context menu
 			auto SelectedItems = TreeView->GetSelectedItems();
 
-			FScopedSlowTask SlowTask(SelectedItems.Num(), FText::Format(LOCTEXT("SHLODOutliner_RebuildProxy", "Rebuild Proxy {0}|plural(one=Mesh,other=Meshes)"), SelectedItems.Num()));
+			FScopedSlowTask SlowTask((float)SelectedItems.Num(), FText::Format(LOCTEXT("SHLODOutliner_RebuildProxy", "Rebuild Proxy {0}|plural(one=Mesh,other=Meshes)"), SelectedItems.Num()));
 			SlowTask.MakeDialog();
 
 			// Loop over all selected items (context menu can't be called with multiple items selected that aren't of the same types)

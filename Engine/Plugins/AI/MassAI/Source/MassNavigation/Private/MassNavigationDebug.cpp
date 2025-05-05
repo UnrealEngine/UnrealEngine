@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassNavigationDebug.h"
 
@@ -133,7 +133,7 @@ namespace UE::MassNavigation::Debug
 
 		if (UseDrawDebugHelper() && Context.World)
 		{
-			DrawDebugCircle(Context.World, Bottom, Radius, /*Segments = */24, Color);
+			DrawDebugCircle(Context.World, Bottom, InRadius, /*Segments = */24, Color);
 		}
 	}
 } // UE::MassNavigation::Debug
