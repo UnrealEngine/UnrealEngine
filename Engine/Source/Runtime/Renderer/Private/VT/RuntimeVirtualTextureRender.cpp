@@ -83,6 +83,8 @@ namespace RuntimeVirtualTexture
 	END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 	IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FEtcParameters, "EtcParameters");
+	
+	static TGlobalResource<FGlobalDynamicReadBuffer> RuntimeVirtualReadBuffer;
 
 	class FEtcParametersUniformBuffer : public TUniformBuffer<FEtcParameters>
 	{
@@ -1558,6 +1560,86 @@ namespace RuntimeVirtualTexture
 		FMeshPassProcessorRenderState DrawRenderState;
 	};
 
+	/** Mesh collector for all dynamic mesh batches */
+	class FDynamicMeshCollector
+	{
+	public:
+		FDynamicMeshCollector(FRHICommandList& RHICmdList, FSceneRenderingBulkObjectAllocator& Allocator, FScene* Scene, FViewInfo* View)
+			: View(View)
+			, Scene(Scene)
+			, Collector(GMaxRHIFeatureLevel, Allocator)
+		{
+			DynamicVertexBuffer.Init(RHICmdList);
+			DynamicIndexBuffer.Init(RHICmdList);
+			Collector.Start(RHICmdList, DynamicVertexBuffer, DynamicIndexBuffer, RuntimeVirtualReadBuffer);
+
+			// Create a new primitive collector for this page set only
+			if (Scene->GPUScene.IsEnabled())
+			{
+				View->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(Scene->GPUScene.GetCurrentDynamicContext());
+			}
+
+			Collector.AddViewMeshArrays(
+				View,
+				&MeshBatchAndRelevances, 
+				&SimpleElements,
+				&View->DynamicPrimitiveCollector
+			);
+		}
+
+		/** Commit and submit batches */
+		void Submit(FRDGBuilder& GraphBuilder, FRuntimeVirtualTextureMeshProcessor& Processor, ERuntimeVirtualTextureMaterialType MaterialType)
+		{
+			Collector.Finish();
+			DynamicVertexBuffer.Commit();
+			DynamicIndexBuffer.Commit();
+
+			if (Scene->GPUScene.IsEnabled())
+			{
+				View->DynamicPrimitiveCollector.Commit();
+			}
+
+			// Avoid uploads on empty submissions
+			if (MeshBatchAndRelevances.IsEmpty())
+			{
+				return;
+			}
+
+			Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, *View);
+
+			// Process all batches marked for virtual texturing
+			for (FMeshBatchAndRelevance& MeshBatch : MeshBatchAndRelevances)
+			{
+				if (MeshBatch.Mesh->bRenderToVirtualTexture && MeshBatch.Mesh->RuntimeVirtualTextureMaterialType == static_cast<uint32>(MaterialType))
+				{
+					Processor.AddMeshBatch(*MeshBatch.Mesh, ~0ull, MeshBatch.PrimitiveSceneProxy);
+				}
+			}
+		}
+
+		void SetPrimitive(FPrimitiveSceneProxy* Proxy, FHitProxyId HitProxyId)
+		{
+			Collector.SetPrimitive(Proxy, HitProxyId);
+		}
+
+		FMeshElementCollector& GetCollector()
+		{
+			return Collector;
+		}
+
+	private:
+		FViewInfo* View;
+		FScene*    Scene;
+
+		/** Collection states, simple elements ignored */
+		FMeshElementCollector      Collector;
+		FGlobalDynamicVertexBuffer DynamicVertexBuffer;
+		FGlobalDynamicIndexBuffer  DynamicIndexBuffer;
+		FSimpleElementCollector    SimpleElements;
+
+		/** All collected batches */
+		TArray<FMeshBatchAndRelevance, SceneRenderingAllocator> MeshBatchAndRelevances;
+	};
 
 	/** Registration for virtual texture command caching pass */
 	FMeshPassProcessor* CreateRuntimeVirtualTexturePassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
@@ -1570,7 +1652,7 @@ namespace RuntimeVirtualTexture
 
 
 	/** Collect meshes to draw. */
-	void GatherMeshesToDraw(FDynamicPassMeshDrawListContext* DynamicMeshPassContext, FScene const* Scene, FViewInfo* View, ERuntimeVirtualTextureMaterialType MaterialType, int32 RuntimeVirtualTextureId, uint8 vLevel, uint8 MaxLevel, bool bAllowCachedMeshDrawCommands)
+	void GatherMeshesToDraw(FDynamicPassMeshDrawListContext* DynamicMeshPassContext, FRDGBuilder& GraphBuilder, FScene* Scene, FViewInfo* View, ERuntimeVirtualTextureMaterialType MaterialType, int32 RuntimeVirtualTextureId, uint8 vLevel, uint8 MaxLevel, bool bAllowCachedMeshDrawCommands)
 	{
 		// Cached draw command collectors
 		const FCachedPassMeshDrawList& SceneDrawList = Scene->CachedDrawLists[EMeshPass::VirtualTexture];
@@ -1587,6 +1669,12 @@ namespace RuntimeVirtualTexture
 		{
 			SceneExtension->GetPrimitivesForRuntimeVirtualTexture(Scene, RuntimeVirtualTextureId, PrimitiveIndices);
 		}
+
+		// Lazily created on first usage
+		FDynamicMeshCollector* DynamicCollector = nullptr;
+
+		// Set of views for dynamic collection
+		TArray<const FSceneView*> Views{View};
 
 		for (const int32 PrimitiveIndex : PrimitiveIndices)
  		{
@@ -1672,6 +1760,27 @@ namespace RuntimeVirtualTexture
 					}
 				}
 			}
+
+			// It's not entirely accurate to equate the dynamic view relevance here, so, assume dynamic
+			// mesh batches if no static were supplied. For now at least.
+			if (PrimitiveSceneInfo->StaticMeshes.IsEmpty())
+			{
+				// Lazy create
+				if (!DynamicCollector)
+				{
+					DynamicCollector = View->Allocator.Create<FDynamicMeshCollector>(GraphBuilder.RHICmdList, View->Allocator, Scene, View);
+				}
+				
+				// Collect all dynamic batches
+				DynamicCollector->SetPrimitive(PrimitiveSceneInfo->Proxy, PrimitiveSceneInfo->DefaultDynamicHitProxyId);
+				PrimitiveSceneInfo->Proxy->GetDynamicMeshElements(Views, *View->Family, 0x1, DynamicCollector->GetCollector());
+			}
+		}
+
+		// Process collected batches
+		if (DynamicCollector)
+		{
+			DynamicCollector->Submit(GraphBuilder, MeshProcessor, MaterialType);
 		}
 	}
 
@@ -2122,9 +2231,9 @@ namespace RuntimeVirtualTexture
 			const bool bAllowCachedMeshDrawCommands = BatchRenderContext.bAllowCachedMeshDrawCommands;
 
 			AddSimpleMeshPass(GraphBuilder, PassParameters, Scene, *View, nullptr, RDG_EVENT_NAME("VirtualTextureDraw"), ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
-	    	[Scene, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+	    	[Scene, &GraphBuilder, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 	    	{
-	    		GatherMeshesToDraw(DynamicMeshPassContext, Scene, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands);
+	    		GatherMeshesToDraw(DynamicMeshPassContext, GraphBuilder, Scene, View, MaterialType, RuntimeVirtualTextureId, vLevel, MaxLevel, bAllowCachedMeshDrawCommands);
 	    	}, 
 			[ViewRect = View->ViewRect, PageIndex, ShaderPlatform = Scene->GetShaderPlatform()](FRHICommandList& RHICmdList)
 			{

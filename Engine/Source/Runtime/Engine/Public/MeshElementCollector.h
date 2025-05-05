@@ -17,6 +17,8 @@ struct FMeshBatchAndRelevance;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+namespace RuntimeVirtualTexture { class FDynamicMeshCollector; }
+
 /** 
  * Encapsulates the gathering of meshes from the various FPrimitiveSceneProxy classes. 
  */
@@ -228,6 +230,7 @@ protected:
 	friend class FShadowMeshCollector;
 	friend class FDynamicMeshElementContext;
 	friend struct FRayTracingMaterialGatheringContext;
+	friend class RuntimeVirtualTexture::FDynamicMeshCollector;
 	friend FSceneRenderingBulkObjectAllocator;
 };
 
