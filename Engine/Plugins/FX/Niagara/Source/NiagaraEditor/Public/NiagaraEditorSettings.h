@@ -365,6 +365,14 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Niagara Renderer", meta = (AllowedClasses = "/Script/Engine.MaterialInterface"))
 	FSoftObjectPath DefaultSpriteRendererMaterial;
 
+	/** Whether we allow using previews in the editor. */
+	UPROPERTY(Config, EditAnywhere, Category = "Preview")
+	bool bDisplayPreviewMoviesInTooltips = true;
+
+	/** The size of the movie previews used in tooltips. */
+	UPROPERTY(Config, EditAnywhere, Category = "Preview", meta=(EditCondition="bDisplayPreviewMoviesInTooltips==true"))
+	FVector2f TooltipPreviewMovieSize = FVector2f(128.f, 128.f);
+
 	/** Niagara script which is required in the system update script to control system state. */
 	UPROPERTY(config, EditAnywhere, Category = Niagara)
 	FSoftObjectPath RequiredSystemUpdateScript;

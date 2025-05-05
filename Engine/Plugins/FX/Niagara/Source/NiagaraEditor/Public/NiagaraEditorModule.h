@@ -9,12 +9,15 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "NiagaraTypes.h"
 #include "INiagaraCompiler.h"
+#include "MediaPlayer.h"
+#include "MediaTexture.h"
 #include "NiagaraCompilationTypes.h"
 #include "NiagaraPerfBaseline.h"
 #include "NiagaraDebuggerCommon.h"
 #include "NiagaraRendererProperties.h"
 #include "Customizations/NiagaraDataInterfaceSimCacheVisualizer.h"
 #include "Customizations/NiagaraStackObjectPropertyCustomization.h"
+#include "Brushes/SlateImageBrush.h"
 #include "NiagaraEditorModule.generated.h"
 
 class UNiagaraStackObject;
@@ -316,7 +319,17 @@ public:
 	UE::Niagara::TraversalCache::FTraversalBuilder& GetParameterTraversalBuilder() { return *TraversalBuilder.Get(); };
 	UE::Niagara::TraversalCache::FTraversalCache& GetParameterTraversalCache() { return *TraversalCache.Get(); }
 
+	struct FMoviePreviewObjects
+	{
+		TStrongObjectPtr<UMediaPlayer> MediaPlayer;
+		TStrongObjectPtr<UMediaTexture> MediaTexture;
+		FSlateImageBrush* ImageBrush = nullptr;
+	};
+	
+	const FMoviePreviewObjects& FindOrAddMoviePreviewObjects(const FAssetData& AssetData);
 private:
+	TMap<FAssetData, FMoviePreviewObjects> MoviePreviewObjects;
+	
 	class FDeferredDestructionContainerBase
 	{
 	public:

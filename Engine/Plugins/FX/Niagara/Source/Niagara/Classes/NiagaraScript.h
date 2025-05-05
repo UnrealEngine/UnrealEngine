@@ -894,6 +894,9 @@ private:
 	FGuid UsageId;
 
 #if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category="Preview", AssetRegistrySearchable, meta = (AllowedClasses="/Script/MediaAssets.FileMediaSource"))
+	FSoftObjectPath PreviewMoviePath;
+	
 	/** The exposed version is the version that is used by default when a user adds this script somewhere. It is basically the published version and allows a script maintainer to create and test newer versions that are not used by normal users. */
 	UPROPERTY()
 	FGuid ExposedVersion;

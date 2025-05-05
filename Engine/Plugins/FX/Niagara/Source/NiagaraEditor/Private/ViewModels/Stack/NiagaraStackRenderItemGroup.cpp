@@ -68,7 +68,12 @@ public:
 	{
 		return FNiagaraActionSourceData();
 	}
-	
+
+	virtual TOptional<FSoftObjectPath> GetPreviewMoviePath() const override
+	{
+		return {};
+	}
+
 	const FNiagaraRendererCreationInfo& GetRendererCreationInfo() { return RendererCreationInfo; }
 
 private:

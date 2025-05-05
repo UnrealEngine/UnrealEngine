@@ -77831,6 +77831,7 @@
     <File Name="Engine/Plugins/FX/NiagaraFluids/Content/VolumeTextures/periodic_noise.uasset" Hash="768cffc565c429da3138fd4ecd542da3826d09d1" />
     <File Name="Engine/Plugins/FX/NiagaraFluids/Content/VolumeTextures/periodic_noise_Volume.uasset" Hash="31c257de3032936d473d78b68c31a0be4ccfda45" />
     <File Name="Engine/Plugins/FX/NiagaraFluids/Resources/Icon128.png" Hash="9ceb46fd310de05369e4b9c9d596ba56dd3f92c3" />
+    <File Name="Engine/Plugins/FX/NiagaraPreviewContent/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/FX/NiagaraSimCaching/Content/RecordButton_Idle.png" Hash="fde23b91df3cab129ab34aabc5d1eabf60783294" />
     <File Name="Engine/Plugins/FX/NiagaraSimCaching/Resources/Icon128.png" Hash="b7f58fee3ddc3c9f9224740b2e3003ef77cb8aaa" />
     <File Name="Engine/Plugins/Fab/Content/Actors/GlobalFoliageActor/BP_GlobalFoliageActor_UE5.uasset" Hash="cddc1f21159e69a257c3dd789ab02447b3c2964b" />

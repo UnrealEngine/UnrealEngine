@@ -34,6 +34,8 @@ public:
 	NIAGARAEDITOR_API virtual FText GetDisplayName() const override;
 	NIAGARAEDITOR_API virtual UObject* GetDisplayedObject() const override;
 	NIAGARAEDITOR_API virtual FText GetTooltipText() const override;
+	virtual bool UsesCustomTooltipWidget() const override;
+	virtual TSharedPtr<IToolTip> GetCustomTooltipWidget() const override;
 
 	NIAGARAEDITOR_API INiagaraStackItemGroupAddUtilities* GetGroupAddUtilities();
 
@@ -151,6 +153,7 @@ private:
 	mutable TOptional<FText> DisplayNameCache;
 	bool bIsEnabled;
 	bool bCanRefresh;
+	mutable TSharedPtr<IToolTip> TooltipCache;
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraStackModuleItemLinkedInputCollection> LinkedInputCollection;

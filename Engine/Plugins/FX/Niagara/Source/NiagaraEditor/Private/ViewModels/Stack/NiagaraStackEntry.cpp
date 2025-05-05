@@ -265,6 +265,16 @@ FText UNiagaraStackEntry::GetTooltipText() const
 	return FText();
 }
 
+bool UNiagaraStackEntry::UsesCustomTooltipWidget() const
+{
+	return false;
+}
+
+TSharedPtr<IToolTip> UNiagaraStackEntry::GetCustomTooltipWidget() const
+{
+	return nullptr;
+}
+
 bool UNiagaraStackEntry::GetCanExpand() const
 {
 	return true;

@@ -67,6 +67,8 @@ public:
 
 	void SetErrorTextToolTip(FString ErrorMsgToolTip);
 
+	TSharedPtr<FNiagaraPreviewMovieViewModel> GetPreviewMovieViewModel();
+
 	//~ FEditorUndoClient interface.
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
@@ -99,7 +101,7 @@ private:
 
 	/** The set of nodes objects currently selected in the graph. */
 	TSharedRef<FNiagaraObjectSelection> NodeSelection;
-
+	
 	/** A multicast delegate which is called whenever nodes are pasted into the graph. */
 	FOnNodesPasted OnNodesPastedDelegate;
 
@@ -111,6 +113,8 @@ private:
 	
 	/** Used to set the error color */
 	FSlateColor ErrorColor;
+
+	TSharedPtr<FNiagaraPreviewMovieViewModel> PreviewMovieViewModel;
 
 	/** Whether or not this view model is going to be used for data processing only and will not be shown in the UI. */
 	bool bIsForDataProcessingOnly;

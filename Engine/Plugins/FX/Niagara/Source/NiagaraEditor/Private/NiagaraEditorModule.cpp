@@ -149,6 +149,7 @@
 
 #include "AssetCompilingManager.h"
 #include "Editor.h"
+#include "FileMediaSource.h"
 #include "ILevelSequenceModule.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
@@ -2456,6 +2457,34 @@ void FNiagaraEditorModule::OnAssetsPreDelete(const TArray<UObject*>& Objects)
 FNiagaraEditorModule::FOnScriptApplied& FNiagaraEditorModule::OnScriptApplied()
 {
 	return OnScriptAppliedDelegate;
+}
+
+const FNiagaraEditorModule::FMoviePreviewObjects& FNiagaraEditorModule::FindOrAddMoviePreviewObjects(const FAssetData& AssetData)
+{
+	if(MoviePreviewObjects.Contains(AssetData))
+	{
+		return MoviePreviewObjects[AssetData];
+	}
+	
+	FString PreviewMoviePathString;
+	bool bHasMovieSequence = AssetData.GetTagValue("PreviewMoviePath", PreviewMoviePathString);
+	FSoftObjectPath PreviewMoviePath(PreviewMoviePathString);
+	UObject* MoviePreviewObject = PreviewMoviePath.TryLoad();
+	UFileMediaSource* MediaSource = Cast<UFileMediaSource>(MoviePreviewObject);
+	
+	FMoviePreviewObjects& PreviewObjects = MoviePreviewObjects.Add(AssetData);
+	PreviewObjects.MediaPlayer.Reset(NewObject<UMediaPlayer>(GetTransientPackage(), UMediaPlayer::StaticClass()));
+	PreviewObjects.MediaTexture.Reset(NewObject<UMediaTexture>(GetTransientPackage()));
+
+	PreviewObjects.MediaPlayer->SetLooping(true);
+	PreviewObjects.MediaPlayer->AffectedByPIEHandling = false;
+	PreviewObjects.MediaPlayer->OpenSource(MediaSource);
+	PreviewObjects.MediaTexture->SetMediaPlayer(PreviewObjects.MediaPlayer.Get());
+	PreviewObjects.MediaTexture->UpdateResource();
+	PreviewObjects.MediaPlayer->Play();
+	PreviewObjects.ImageBrush = new FSlateImageBrush(PreviewObjects.MediaTexture.Get(), {80.f, 80.f});
+
+	return PreviewObjects;
 }
 
 UNiagaraParameterCollection* FNiagaraEditorModule::FindCollectionForVariable(const FString& VariableName)

@@ -13,6 +13,8 @@
 #include "Config/NiagaraFavoriteActionsConfig.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/SToolTip.h"
+#include "Widgets/IToolTip.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraGraphActionWidget"
 
@@ -84,6 +86,7 @@ void SNiagaraActionWidget::Construct(const FArguments& InArgs, const FCreateNiag
 {
 	ActionPtr = InCreateData.Action;
 	FavoriteProfileName = InCreateData.FavoriteActionsProfileName;
+	PreviewMovieViewModel = InCreateData.PreviewMovieViewModel;
 
 	TSharedPtr<SWidget> NameWidget;
 	if (ActionPtr->GetParameterVariable().IsSet())
@@ -117,7 +120,7 @@ void SNiagaraActionWidget::Construct(const FArguments& InArgs, const FCreateNiag
 	this->ChildSlot
 	[
 		SNew(SHorizontalBox)
-		.ToolTipText(InCreateData.Action->ToolTip)
+		.ToolTip(this, &SNiagaraActionWidget::GetCustomTooltip)
 		+ SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)
 		.AutoWidth()
@@ -260,6 +263,26 @@ FText SNiagaraActionWidget::GetFavoriteButtonTooltipText() const
 	}
 
 	return LOCTEXT("FavoriteButtonTooltip", "Add this action to favorites");
+}
+
+TSharedPtr<IToolTip> SNiagaraActionWidget::GetCustomTooltip() const
+{
+	using namespace FNiagaraEditorUtilities::Tooltips;
+	
+	if(PreviewMovieViewModel.IsValid() && ActionPtr->PreviewMoviePath.IsSet())
+	{
+		PreviewMovieViewModel.Pin()->PlayMovie(ActionPtr->PreviewMoviePath.GetValue());
+	}
+		
+	if(TooltipCache.IsValid() == false)
+	{
+		FCreateTooltipArguments CreateTooltipArguments;
+		CreateTooltipArguments.bTryCreatePreviewMovie = GetDefault<UNiagaraEditorSettings>()->bDisplayPreviewMoviesInTooltips;
+		CreateTooltipArguments.PreviewMovieOwner = PreviewMovieViewModel.IsValid() ? PreviewMovieViewModel.Pin() : nullptr;
+		TooltipCache = CreateTooltipForNiagaraAction(ActionPtr.ToSharedRef(), CreateTooltipArguments);
+	}		
+		
+	return TooltipCache.ToSharedRef();
 }
 
 #undef LOCTEXT_NAMESPACE

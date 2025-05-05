@@ -8,6 +8,7 @@
 #include "SlateFwd.h"
 #include "SGraphActionMenu.h"
 #include "EdGraph/EdGraphSchema.h"
+#include "ViewModels/NiagaraPreviewMovieViewModel.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -31,6 +32,8 @@ struct FCreateNiagaraWidgetForActionData
 	bool bIsReadOnly = true;
 	/** If specified, adds a 'favorite' toggle to the widget */
 	TOptional<FName> FavoriteActionsProfileName;
+	/** Needs to be supplied for preview movie playback to work. */
+	TSharedPtr<FNiagaraPreviewMovieViewModel> PreviewMovieViewModel;
 };
 
 /** Custom widget for GraphActionMenu */
@@ -73,11 +76,14 @@ private:
 	EVisibility OnShouldShowFavoriteButton() const;
 	const FSlateBrush* GetFavoriteBrush() const;
 	FText GetFavoriteButtonTooltipText() const;
+	TSharedPtr<IToolTip> GetCustomTooltip() const;
 private:
 	/** The item that we want to display with this widget */
 	TSharedPtr<struct FNiagaraMenuAction_Generic> ActionPtr;
+	TWeakPtr<FNiagaraPreviewMovieViewModel> PreviewMovieViewModel;
 	/** Delegate executed when mouse button goes down */
 	FOnActionClicked MouseButtonDownDelegate;
 	FNiagaraActionSourceData SourceData;
 	TOptional<FName> FavoriteProfileName;
+	mutable TSharedPtr<IToolTip> TooltipCache;
 };

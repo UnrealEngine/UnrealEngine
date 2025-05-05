@@ -123,6 +123,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackItemGroupAddMenu::Co
             AddAction->GetDisplayName(), AddAction->GetCategories(), AddAction->GetFavoritesData(), AddAction->GetDescription(), AddAction->GetKeywords()));
 		NewNodeAction->SourceData = AddAction->GetSourceData();
 		NewNodeAction->bIsInLibrary = AddAction->IsInLibrary();
+		NewNodeAction->PreviewMoviePath = AddAction->GetPreviewMoviePath();
 		
 		OutActions.Add(NewNodeAction);
 	}
@@ -264,6 +265,7 @@ TSharedRef<SWidget> SNiagaraStackItemGroupAddMenu::OnGenerateWidgetForItem(
 	FCreateNiagaraWidgetForActionData ActionData(Item);
 	ActionData.FavoriteActionsProfileName = INiagaraStackItemGroupAddAction::FavoriteActionsProfile;
 	ActionData.HighlightText = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &SNiagaraStackItemGroupAddMenu::GetFilterText));
+	ActionData.PreviewMovieViewModel = SourceEntry.IsValid() ? SourceEntry->GetSystemViewModel()->GetPreviewMovieViewModel() : nullptr;
 	return SNew(SNiagaraActionWidget, ActionData);
 }
 

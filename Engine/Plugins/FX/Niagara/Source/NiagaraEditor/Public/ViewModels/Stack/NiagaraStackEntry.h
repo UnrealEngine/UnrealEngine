@@ -17,6 +17,7 @@ class UNiagaraStackNote;
 class UNiagaraClipboardContent;
 class UNiagaraStackEntry;
 struct FNiagaraStackNoteData;
+class IToolTip;
 
 UENUM()
 enum class EStackIssueSeverity : uint8
@@ -271,8 +272,10 @@ public:
 	NIAGARAEDITOR_API UNiagaraStackEditorData& GetStackEditorData() const;
 
 	NIAGARAEDITOR_API FString GetStackEditorDataKey() const;
-
+	
 	NIAGARAEDITOR_API virtual FText GetTooltipText() const;
+	NIAGARAEDITOR_API virtual bool UsesCustomTooltipWidget() const;
+	NIAGARAEDITOR_API virtual TSharedPtr<IToolTip> GetCustomTooltipWidget() const;
 
 	NIAGARAEDITOR_API virtual bool GetCanExpand() const;
 

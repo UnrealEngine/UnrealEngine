@@ -24,6 +24,9 @@ public:
 	/** Required for favorites feature. */
 	virtual TOptional<FNiagaraFavoritesActionData> GetFavoritesData() const = 0;
 
+	/** If specified and valid, will display this movie on its tooltip. */
+	virtual TOptional<FSoftObjectPath> GetPreviewMoviePath() const = 0;
+	
 	/** Indicates if this action represents a library action */
 	virtual bool IsInLibrary() const = 0;
 

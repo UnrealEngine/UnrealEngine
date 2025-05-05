@@ -1306,7 +1306,8 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
                 FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::DynamicInputScriptSelected, DynamicInputScript),
                 DisplayName, {CategoryName.ToString()}, FavoritesActionData, Tooltip, ScriptData->Keywords));
 			DynamicInputAction->FavoritesActionData = FavoritesActionData;
-			DynamicInputAction->SourceData = FNiagaraActionSourceData(Source.Key, Source.Value, true);			
+			DynamicInputAction->SourceData = FNiagaraActionSourceData(Source.Key, Source.Value, true);
+			DynamicInputAction->PreviewMoviePath = FNiagaraEditorUtilities::Preview::GetPreviewMovieObjectPath(FAssetData(DynamicInputScript));
 			
 			DynamicInputAction->bIsExperimental = ScriptData->bExperimental;
 			DynamicInputAction->bIsInLibrary = bIsInLibrary;
@@ -1583,6 +1584,7 @@ TSharedRef<SWidget> SNiagaraStackFunctionInputValue::OnGenerateWidgetForItem(
 	FCreateNiagaraWidgetForActionData ActionData(Item);
 	ActionData.HighlightText = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &SNiagaraStackFunctionInputValue::GetFilterText));
 	ActionData.FavoriteActionsProfileName = FavoriteActionsProfile;
+	ActionData.PreviewMovieViewModel = FunctionInput->GetSystemViewModel()->GetPreviewMovieViewModel();
 	return SNew(SNiagaraActionWidget, ActionData)
 		.bShowTypeIfParameter(false);
 }

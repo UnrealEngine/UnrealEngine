@@ -66,6 +66,11 @@ public:
 		return FNiagaraActionSourceData();
 	}
 
+	virtual TOptional<FSoftObjectPath> GetPreviewMoviePath() const override
+	{
+		return {};
+	}
+
 private:
 	FNiagaraVariable NewParameterVariable;
 };

@@ -37,7 +37,8 @@ private:
 		virtual TOptional<FNiagaraFavoritesActionData> GetFavoritesData() const override { return TOptional<FNiagaraFavoritesActionData>(); }
 		virtual bool IsInLibrary() const override { return true; }
 		virtual FNiagaraActionSourceData GetSourceData() const override { return FNiagaraActionSourceData(); }
-
+		virtual TOptional<FSoftObjectPath> GetPreviewMoviePath() const override { return {}; }
+		
 		EStageAddMode AddMode;
 		UClass* SimulationStageClass;
 		TArray<FString> Categories;

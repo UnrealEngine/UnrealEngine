@@ -4707,6 +4707,107 @@ EAxisList::Type FNiagaraEditorUtilities::VectorComponentToAxis(int32 NumComponen
 	return EAxisList::None;
 }
 
+TOptional<FSoftObjectPath> FNiagaraEditorUtilities::Preview::GetPreviewMovieObjectPath(const FAssetData& AssetData)
+{
+	FString PreviewMoviePathString;
+	bool bHasMovieSequence = AssetData.GetTagValue("PreviewMoviePath", PreviewMoviePathString);
+	FSoftObjectPath PreviewMoviePath(PreviewMoviePathString);
+
+	if(bHasMovieSequence && PreviewMoviePath.IsAsset())
+	{
+		return PreviewMoviePath;
+	}
+
+	return TOptional<FSoftObjectPath>();
+}
+
+TSharedRef<SToolTip> FNiagaraEditorUtilities::Tooltips::CreateTooltip(FText Description, TOptional<FSoftObjectPath> PreviewMoviePath, const FCreateTooltipArguments& CreateTooltipArguments)
+{
+	if(CreateTooltipArguments.bTryCreatePreviewMovie == true && CreateTooltipArguments.PreviewMovieOwner.IsValid() == false)
+	{
+		UE_LOGFMT(LogNiagaraEditor, Error, "Preview Movie Tooltip was requested but no owner was specified.");
+	}
+	
+	SHorizontalBox::FSlot* MoviePreviewSlot;
+	SHorizontalBox::FSlot* DescriptionSlot;
+	
+	TSharedRef<SHorizontalBox> TooltipContent = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().Expose(MoviePreviewSlot)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		+ SHorizontalBox::Slot().Expose(DescriptionSlot)
+		.Padding(4.f, 2.f);
+
+	TSharedPtr<SBox> PreviewMovieContainer = nullptr;
+	if(CreateTooltipArguments.bTryCreatePreviewMovie && CreateTooltipArguments.PreviewMovieOwner.IsValid() && PreviewMoviePath.IsSet() && PreviewMoviePath->IsAsset())
+	{
+		PreviewMovieContainer = SNew(SBox)
+			.Visibility_Lambda([]()
+			{
+				return GetDefault<UNiagaraEditorSettings>()->bDisplayPreviewMoviesInTooltips ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.WidthOverride_Lambda([]()
+			{
+				return GetDefault<UNiagaraEditorSettings>()->TooltipPreviewMovieSize.X;
+			})
+			.HeightOverride_Lambda([]()
+			{
+				return GetDefault<UNiagaraEditorSettings>()->TooltipPreviewMovieSize.Y;
+			})
+			[
+				SNew(SImage)
+				// We only have one preview movie brush & one media player per previewmovieviewmodel.
+				.Image(CreateTooltipArguments.PreviewMovieOwner->GetMoviePreviewImageBrush())
+			];
+	}
+
+	if(PreviewMovieContainer.IsValid())
+	{
+		MoviePreviewSlot->AttachWidget(PreviewMovieContainer.ToSharedRef());
+	}
+
+	TSharedRef<STextBlock> DescriptionText = SNew(STextBlock)
+		.Text(Description)
+		.WrapTextAt(SToolTip::GetToolTipWrapWidth() - 500.f)
+		.Font(FCoreStyle::Get().GetFontStyle("ToolTip.Font"))
+		.ColorAndOpacity(FLinearColor::Black);
+	
+	DescriptionSlot->AttachWidget(DescriptionText);
+	
+	return SNew(SToolTip)
+		.BorderImage(FCoreStyle::Get().GetBrush("ToolTip.BrightBackground"))
+		[
+			TooltipContent
+		];
+}
+
+TSharedRef<SToolTip> FNiagaraEditorUtilities::Tooltips::CreateTooltipForNiagaraAction(TSharedRef<FNiagaraMenuAction_Generic> Action, const FCreateTooltipArguments& CreateTooltipArguments)
+{	
+	return CreateTooltip(Action->ToolTip, Action->PreviewMoviePath, CreateTooltipArguments);
+}
+
+TSharedRef<SToolTip> FNiagaraEditorUtilities::Tooltips::CreateTooltipForScript(UNiagaraScript& Script, FGuid VersionGuid, const FCreateTooltipArguments& CreateTooltipArguments)
+{
+	FVersionedNiagaraScriptData* ScriptData = nullptr;
+	if(VersionGuid.IsValid())
+	{
+		ScriptData = Script.GetScriptData(VersionGuid);
+	}
+	else
+	{
+		ScriptData = Script.GetLatestScriptData(); 
+	}
+
+	TOptional<FSoftObjectPath> PreviewMoviePath;
+	if(CreateTooltipArguments.bTryCreatePreviewMovie)
+	{
+		PreviewMoviePath = FNiagaraEditorUtilities::Preview::GetPreviewMovieObjectPath(FAssetData(&Script));
+	}
+
+	return CreateTooltip(ScriptData->Description, PreviewMoviePath, CreateTooltipArguments);
+}
+
 FNiagaraVariable FNiagaraEditorUtilities::UserParameters::DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System)
 {
 	FScopedTransaction AddTransaction(LOCTEXT("DuplicateUserParameter", "Duplicate User Parameter"));

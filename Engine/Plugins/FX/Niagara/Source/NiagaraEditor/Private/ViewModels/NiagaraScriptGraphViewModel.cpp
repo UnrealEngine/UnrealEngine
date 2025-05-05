@@ -31,6 +31,7 @@ FNiagaraScriptGraphViewModel::FNiagaraScriptGraphViewModel(TAttribute<FText> InD
 	: DisplayName(InDisplayName)
 	, Commands(MakeShareable(new FUICommandList()))
 	, NodeSelection(MakeShareable(new FNiagaraObjectSelection()))
+	, PreviewMovieViewModel(MakeShared<FNiagaraPreviewMovieViewModel>())
 	, bIsForDataProcessingOnly(bInIsForDataProcessingOnly)
 {
 	if (bIsForDataProcessingOnly == false)
@@ -40,6 +41,8 @@ FNiagaraScriptGraphViewModel::FNiagaraScriptGraphViewModel(TAttribute<FText> InD
 	}
 
 	ErrorColor = FAppStyle::GetColor("ErrorReporting.BackgroundColor");
+
+	PreviewMovieViewModel->Initialize();
 }
 
 FNiagaraScriptGraphViewModel::~FNiagaraScriptGraphViewModel()
@@ -124,6 +127,11 @@ FText FNiagaraScriptGraphViewModel::GetGraphErrorMsgToolTip() const
 void FNiagaraScriptGraphViewModel::SetErrorTextToolTip(FString ErrorMsgToolTip)
 {
 	ErrorMsg = ErrorMsgToolTip;
+}
+
+TSharedPtr<FNiagaraPreviewMovieViewModel> FNiagaraScriptGraphViewModel::GetPreviewMovieViewModel()
+{
+	return PreviewMovieViewModel;
 }
 
 void FNiagaraScriptGraphViewModel::PostUndo(bool bSuccess)

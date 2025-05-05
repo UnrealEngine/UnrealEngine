@@ -534,6 +534,7 @@ TArray<TSharedPtr<FNiagaraAction_NewNode>> UEdGraphSchema_Niagara::GetGraphActio
 
 		TSharedPtr<FNiagaraAction_NewNode> Action = AddNewNodeMenuAction(NewActions, FunctionCallNode, DisplayName, Categories, FavoritesActionData, TooltipDesc, Keywords, SourceData);
 		Action->bIsInLibrary = bIsInLibrary;
+		Action->PreviewMoviePath = FNiagaraEditorUtilities::Preview::GetPreviewMovieObjectPath(ScriptAsset);
 
 		return Action;
 	};

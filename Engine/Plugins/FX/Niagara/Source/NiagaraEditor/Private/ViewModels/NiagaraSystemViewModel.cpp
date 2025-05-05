@@ -163,6 +163,9 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	SystemGraphSelectionViewModel = MakeShared<FNiagaraSystemGraphSelectionViewModel>();
 	SystemGraphSelectionViewModel->Initialize(this->AsShared());
 
+	PreviewMovieViewModel = MakeShared<FNiagaraPreviewMovieViewModel>();
+	PreviewMovieViewModel->Initialize();
+	
 	bSupportCompileForEdit = !bIsForDataProcessingOnly && (EditMode == ENiagaraSystemViewModelEditMode::SystemAsset || EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset);
 	bIsCompileForEdit = false;
 	if (bSupportCompileForEdit)

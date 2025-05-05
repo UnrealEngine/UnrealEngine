@@ -104,6 +104,8 @@ class SNiagaraSystemOverviewEntryListRow : public STableRow<UNiagaraStackEntry*>
 
 		StackEntry->OnStructureChanged().AddSP(this, &SNiagaraSystemOverviewEntryListRow::InvalidateCachedData);
 
+		TSharedPtr<SBorder> TooltipBorder;
+		
 		TSharedPtr<SOverlay> RowOverlay;
 		STableRow<UNiagaraStackEntry*>::Construct(STableRow<UNiagaraStackEntry*>::FArguments()
 			.Style(InArgs._Style)
@@ -118,9 +120,8 @@ class SNiagaraSystemOverviewEntryListRow : public STableRow<UNiagaraStackEntry*>
 				SAssignNew(ScalabilityOverlay, SOverlay)
 				+ SOverlay::Slot()
 				[
-					SNew(SBorder)
+					SAssignNew(TooltipBorder, SBorder)
 					.BorderImage(FNiagaraEditorWidgetsStyle::Get().GetBrush("Niagara.TableViewRowBorder"))
-					.ToolTipText_UObject(StackEntry, &UNiagaraStackEntry::GetTooltipText)
 					.Padding(FMargin(0, 0, 0, 1))
 					[
 						SNew(SHorizontalBox)
@@ -228,6 +229,16 @@ class SNiagaraSystemOverviewEntryListRow : public STableRow<UNiagaraStackEntry*>
 					return FLinearColor(1, 1, 1, FNiagaraEditorUtilities::GetScalabilityTintAlpha(EmitterHandleViewModel.Pin()->GetEmitterHandle()));
 				})
 			];
+		}
+
+		if(StackEntry->UsesCustomTooltipWidget())
+		{
+			TooltipBorder->SetToolTip(TAttribute<TSharedPtr<IToolTip>>::Create(
+				TAttribute<TSharedPtr<IToolTip>>::FGetter::CreateUObject(StackEntry, &UNiagaraStackEntry::GetCustomTooltipWidget)));
+		}
+		else
+		{
+			TooltipBorder->SetToolTipText(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateUObject(StackEntry, &UNiagaraStackEntry::GetTooltipText)));
 		}
 	}
 
@@ -552,10 +563,20 @@ private:
 			[
 				SAssignNew(NameTextBlock, STextBlock)
 				.Text(this, &SNiagaraSystemOverviewItemName::GetItemDisplayName)
-				.ToolTipText(this, &SNiagaraSystemOverviewItemName::GetItemToolTip)
 				.IsEnabled_UObject(StackItem.Get(), &UNiagaraStackEntry::GetIsEnabledAndOwnerIsEnabled)
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			];
+
+			if(StackItem->UsesCustomTooltipWidget())
+			{
+				NameTextBlock->SetToolTip(TAttribute<TSharedPtr<IToolTip>>::Create(
+					TAttribute<TSharedPtr<IToolTip>>::FGetter::CreateUObject(StackItem.Get(), &UNiagaraStackEntry::GetCustomTooltipWidget)));
+			}
+			else
+			{
+				NameTextBlock->SetToolTipText(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateUObject(StackItem.Get(), &UNiagaraStackEntry::GetTooltipText)));
+			}
+			
 			UpdateTextStyle();
 		}
 	}
@@ -584,7 +605,7 @@ private:
 		return FText::GetEmpty();
 	}
 
-	FText GetItemToolTip() const
+	FText GetItemToolTipText() const
 	{
 		if (StackItem.IsValid() && StackItem->IsFinalized() == false)
 		{

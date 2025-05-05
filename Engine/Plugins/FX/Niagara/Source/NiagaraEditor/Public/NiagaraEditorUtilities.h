@@ -437,8 +437,28 @@ namespace FNiagaraEditorUtilities
 		NIAGARAEDITOR_API const UNiagaraScriptVariable* FindScriptVariableForUserParameter(const FGuid& UserParameterGuid, const UNiagaraSystem& System);
 		void ReplaceUserParameterReferences(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter);
 	}
+
+	namespace Preview
+	{
+		NIAGARAEDITOR_API TOptional<FSoftObjectPath> GetPreviewMovieObjectPath(const FAssetData& AssetData);
+	}
+	
 	namespace Tooltips
 	{
+		struct FCreateTooltipArguments
+		{
+			/** If this is true, PreviewMovieOwner has to be valid as well. If false, will not attempt to create a movie. */
+			bool bTryCreatePreviewMovie = false;
+			TSharedPtr<FNiagaraPreviewMovieViewModel> PreviewMovieOwner;
+		};
+
+		/** An all purpose function to create a tooltip with a text and an optional movie. */
+		NIAGARAEDITOR_API TSharedRef<SToolTip> CreateTooltip(FText Description, TOptional<FSoftObjectPath> PreviewMoviePath = TOptional<FSoftObjectPath>(), const FCreateTooltipArguments& CreateTooltipArguments = FCreateTooltipArguments());
+		/** Creates a tooltip for a niagara action. Supports preview movies. */
+		NIAGARAEDITOR_API TSharedRef<SToolTip> CreateTooltipForNiagaraAction(TSharedRef<FNiagaraMenuAction_Generic> Action, const FCreateTooltipArguments& CreateTooltipArguments = FCreateTooltipArguments());
+		/** Creates a tooltip for a script. Supports preview movies.*/
+		NIAGARAEDITOR_API TSharedRef<SToolTip> CreateTooltipForScript(UNiagaraScript& Script, FGuid VersionGuid = FGuid(), const FCreateTooltipArguments& CreateTooltipArguments = FCreateTooltipArguments());
+		
 		NIAGARAEDITOR_API TSharedRef<SToolTip> CreateStackNoteTooltip(UNiagaraStackNote& StackNote);
 		NIAGARAEDITOR_API FText GetMinimalEmitterCreationTooltip();
 	}

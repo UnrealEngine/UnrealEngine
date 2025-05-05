@@ -150,6 +150,8 @@ struct FNiagaraMenuAction_Base
 	float SearchWeightMultiplier = 1.f;
 	
 	TOptional<FNiagaraFavoritesActionData> FavoritesActionData;
+
+	TOptional<FSoftObjectPath> PreviewMoviePath;
 	
 	mutable bool bIsHovered = false;
 };
