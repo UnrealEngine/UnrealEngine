@@ -666,15 +666,22 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		DeviceDataMap.Empty();
-
 		TSharedPtr<FSoundDashboardEntry> ActiveSoundEntryReturn = nullptr;
-		auto GetActiveSoundEntryFromActiveStartMessage = [this, &ActiveSoundEntryReturn](const FSoundStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
+		auto GetOrCreateActiveSoundEntryFromActiveStartMessage = [this, &ActiveSoundEntryReturn](const FSoundStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
 		{
 			ActiveSoundEntryReturn = nullptr;
 
 			GetOrCreateActiveSoundEntry(Msg, ActiveSoundEntryReturn);
 			return &ActiveSoundEntryReturn;
+		};
+
+		TSharedPtr<FSoundDashboardEntry> StartMessageReturn = nullptr;
+		auto GetActiveSoundEntryFromStartMessage = [this, &StartMessageReturn](const FSoundStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
+		{
+			StartMessageReturn = nullptr;
+
+			GetActiveSoundEntryFromIDs(Msg.PlayOrder, Msg.DeviceId, StartMessageReturn);
+			return &StartMessageReturn;
 		};
 
 		TSharedPtr<FSoundDashboardEntry> SoundEntryReturn = nullptr;
@@ -696,7 +703,6 @@ namespace UE::Audio::Insights
 		};
 
 		// Collect all the start messages registered until this point in time 
-		TSharedPtr<FSoundDashboardEntry>* ReturnedSoundEntry = nullptr;
 		for (const FSoundStartMessage& StartCachedMessage : SessionCachedMessages->StartCachedMessages)
 		{
 			if (StartCachedMessage.Timestamp > TimeMarker)
@@ -704,7 +710,7 @@ namespace UE::Audio::Insights
 				break;
 			}
 
-			TSharedPtr<FSoundDashboardEntry>* ActiveSoundEntry = GetActiveSoundEntryFromActiveStartMessage(StartCachedMessage);
+			TSharedPtr<FSoundDashboardEntry>* ActiveSoundEntry = GetOrCreateActiveSoundEntryFromActiveStartMessage(StartCachedMessage);
 			if (ActiveSoundEntry == nullptr || !ActiveSoundEntry->IsValid())
 			{
 				continue;
@@ -761,6 +767,21 @@ namespace UE::Audio::Insights
 			if (ActiveSoundEntry && ActiveSoundEntry->IsValid() && (*ActiveSoundEntry)->Timestamp < StopCachedMessage.Timestamp)
 			{
 				RemoveActiveSoundEntry(StopCachedMessage.DeviceId, *ActiveSoundEntry);
+			}
+		}
+
+		// Re-run through start messages after stop messages have been processed
+		// Any entries found with timestamps higher than the current time marker need to be cleared out too.
+		for (const FSoundStartMessage& StartCachedMessage : SessionCachedMessages->StartCachedMessages)
+		{
+			if (StartCachedMessage.Timestamp > TimeMarker)
+			{
+				TSharedPtr<FSoundDashboardEntry>* FoundSoundEntry = GetActiveSoundEntryFromStartMessage(StartCachedMessage);
+
+				if (FoundSoundEntry && FoundSoundEntry->IsValid())
+				{
+					RemoveActiveSoundEntry(StartCachedMessage.DeviceId, *FoundSoundEntry);
+				}
 			}
 		}
 		
