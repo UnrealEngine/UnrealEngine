@@ -532,6 +532,13 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 
 		GeneratedAssets.FaceMesh->SetMaterials(FaceMeshMaterials);
 
+		// Ensure remove materials are not in the generated data
+		// This is safe to do only after baking since potentially all materials will be used during baking
+		for (const TPair<FName, UMaterialInterface*>& Pair : FaceRemovedMaterialSlots)
+		{
+			GeneratedAssets.RemoveAssetMetadata(Pair.Value);
+		}
+
 		// When baking materials is enabled, Basecolor and Normal synthesized textures are not used, so remove them from the list of exported assets
 		constexpr TStaticArray<EFaceTextureType, 3> TexturesToRemove =
 		{
@@ -724,6 +731,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					GroomBuildInput.BindingMeshes.Add(Pair.Value.FaceMesh);
 				}
 			}
+
+			GroomBuildInput.FaceLODs = LODProperties.FaceLODs;
 
 			FMetaHumanPaletteBuildCacheEntry BuildCache;// TODO = CharacterCollection->ItemBuildCache.FindOrAdd(ItemPath);
 			FMetaHumanPaletteBuiltData ItemBuiltData;
@@ -1262,6 +1271,12 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	// Create a new Material Instance for each of the specified materials
 	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : BakingSettings->BakedMaterials)
 	{
+		// Do not create materials for removed slots
+		if (RemovedMaterialSlots.Contains(BakedMaterial.PrimaryMaterialSlotName))
+		{
+			continue;
+		}
+
 		UMaterialInstance* BakedMaterialInstance = Cast<UMaterialInstance>(BakedMaterial.Material);
 		if (BakedMaterialInstance == nullptr)
 		{
@@ -1325,6 +1340,32 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		if (!Graph.TextureGraphInstance)
 		{
 			return false;
+		}
+
+		// Do not bake textures if all output slots are removed
+		{
+			bool bHasActiveSlots = false;
+			for (const FMetaHumanOutputTextureProperties& OutputTexture : Graph.OutputTextures)
+			{
+				for (const FName& OutputMaterialSlotName : OutputTexture.OutputMaterialSlotNames)
+				{
+					if (!RemovedMaterialSlots.Contains(OutputMaterialSlotName))
+					{
+						bHasActiveSlots = true;
+						break;
+					}
+				}
+
+				if (bHasActiveSlots)
+				{
+					break;
+				}
+			}
+
+			if (!bHasActiveSlots)
+			{
+				continue;
+			}
 		}
 
 		UObject* TextureGraphOuter = BakingSettings->bGenerateTextureGraphInstanceAssets ? GeneratedAssetOuter : GetTransientPackage();
@@ -1467,6 +1508,12 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 
 			for (const FName& OutputMaterialSlotName : OutputTexture.OutputMaterialSlotNames)
 			{
+				// Ignore removed slots
+				if (RemovedMaterialSlots.Contains(OutputMaterialSlotName))
+				{
+					continue;
+				}
+
 				if (NewMaterialInstances.Contains(OutputMaterialSlotName))
 				{
 					FGeneratedTexture& GeneratedTexture = GeneratedTextures.AddDefaulted_GetRef();

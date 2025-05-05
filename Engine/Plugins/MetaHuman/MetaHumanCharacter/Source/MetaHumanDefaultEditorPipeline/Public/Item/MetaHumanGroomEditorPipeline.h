@@ -16,6 +16,9 @@ struct FMetaHumanGroomPipelineBuildInput
 public:
 	UPROPERTY()
 	TArray<TObjectPtr<USkeletalMesh>> BindingMeshes;
+
+	UPROPERTY()
+	TArray<int32> FaceLODs;
 };
 
 UCLASS(EditInlineNew)
