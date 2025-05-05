@@ -134,7 +134,7 @@ FGameplayTagChangedEventWrapperSpecHandle UAbilitySystemBlueprintLibrary::BindEv
 		const int32 GameplayTagCount = AbilitySystemComponent->GetGameplayTagCount(Tag);
 		if (GameplayTagCount > 0)
 		{
-			GameplayTagChangedEventWrapperDelegate.Execute(Tag, GameplayTagCount);
+			GameplayTagChangedEventWrapperDelegate.ExecuteIfBound(Tag, GameplayTagCount);
 		}
 	}
 	
@@ -179,7 +179,7 @@ FGameplayTagChangedEventWrapperSpecHandle UAbilitySystemBlueprintLibrary::BindEv
 			const int32 GameplayTagCount = AbilitySystemComponent->GetGameplayTagCount(Tag);
 			if (GameplayTagCount > 0)
 			{
-				GameplayTagChangedEventWrapperDelegate.Execute(Tag, GameplayTagCount);
+				GameplayTagChangedEventWrapperDelegate.ExecuteIfBound(Tag, GameplayTagCount);
 			}
 		}
 	}
@@ -254,7 +254,7 @@ void UAbilitySystemBlueprintLibrary::ProcessGameplayTagChangedEventWrapper(
 	int32 GameplayTagCount,
 	FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate)
 {
-	GameplayTagChangedEventWrapperDelegate.Execute(GameplayTag, GameplayTagCount);
+	GameplayTagChangedEventWrapperDelegate.ExecuteIfBound(GameplayTag, GameplayTagCount);
 }
 
 bool UAbilitySystemBlueprintLibrary::IsValid(FGameplayAttribute Attribute)
