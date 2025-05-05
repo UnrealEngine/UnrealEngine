@@ -496,7 +496,7 @@ namespace Chaos
 			const FVec3f LocationA = P1 + Dir * A.GetRadiusf();
 			const FVec3f LocationB = P2 - Dir * B.GetRadiusf();
 
-			Result.ShapeContactPoints[0] = CapsuleAToCapsuleBf.InverseTransformPosition(LocationA);
+			Result.ShapeContactPoints[0] = CapsuleAToCapsuleBf.InverseTransformPositionNoScale(LocationA);
 			Result.ShapeContactPoints[1] = LocationB;
 			Result.ShapeContactNormal = Normal;
 			Result.Phi = NewPhi;

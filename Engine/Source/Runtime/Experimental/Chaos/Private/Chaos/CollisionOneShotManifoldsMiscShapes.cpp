@@ -396,7 +396,7 @@ namespace Chaos
 			// We always add the closest point to the manifold
 			// We may also add 2 more points generated from the end cap positions of the smaller capsule
 			FContactPointf ClosestContactPoint;
-			ClosestContactPoint.ShapeContactPoints[0] = CapsuleAToCapsuleBf.InverseTransformPosition(ClosestLocationA);
+			ClosestContactPoint.ShapeContactPoints[0] = CapsuleAToCapsuleBf.InverseTransformPositionNoScale(ClosestLocationA);
 			ClosestContactPoint.ShapeContactPoints[1] = ClosestLocationB;
 			ClosestContactPoint.ShapeContactNormal = ClosestNormal;
 			ClosestContactPoint.Phi = ClosestPhi;
