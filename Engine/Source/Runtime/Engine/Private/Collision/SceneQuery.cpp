@@ -1462,7 +1462,47 @@ namespace Chaos::Private
 			using PTTraits = TSQTraits<ChaosInterface::FPTRaycastHit, ESweepOrRay::Raycast, ESingleMultiOrTest::Multi>;
 			return TSceneCastCommonImp<PTTraits, FRaycastSQAdditionalInputs>(World, OutHits, FRaycastSQAdditionalInputs(), Start, End, TraceChannel, Params, ResponseParams, ObjectParams, FDefaultAccelContainer{});
 		}
-	};
+	}
+
+	bool FGenericPhysicsInterface_Internal::GeomSweepMulti(const UWorld* World, const FCollisionShape& InGeom, const FQuat& InGeomRot, TArray<FHitResult>& OutHits, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	{
+		if (InGeom.IsNearlyZero())
+		{
+			// Fall back to a raycast
+			return RaycastMulti(World, OutHits, Start, End, TraceChannel, Params, ResponseParams, ObjectParams);
+		}
+
+		SCOPE_CYCLE_COUNTER(STAT_Collision_SceneQueryTotal);
+		SCOPE_CYCLE_COUNTER(STAT_Collision_GeomSweepMultiple_Internal);
+		CSV_SCOPED_TIMING_STAT(SceneQuery, GeomSweepMultiple_Internal);
+
+		Chaos::EnsureIsInPhysicsThreadContext();
+
+		if ((World == NULL) || (World->GetPhysicsScene() == NULL))
+		{
+			return false;
+		}
+
+		using PTTraits = TSQTraits<ChaosInterface::FPTSweepHit, ESweepOrRay::Sweep, ESingleMultiOrTest::Multi>;
+		return TSceneCastCommonImp<PTTraits, FGeomSQAdditionalInputs>(World, OutHits, FGeomSQAdditionalInputs(InGeom, InGeomRot), Start, End, TraceChannel, Params, ResponseParams, ObjectParams, FDefaultAccelContainer{});
+	}
+
+	bool FGenericPhysicsInterface_Internal::RaycastMulti(const UWorld* World, TArray<FHitResult>& OutHits, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	{
+		SCOPE_CYCLE_COUNTER(STAT_Collision_SceneQueryTotal);
+		SCOPE_CYCLE_COUNTER(STAT_Collision_RaycastMultiple_Internal);
+		CSV_SCOPED_TIMING_STAT(SceneQuery, RaycastMultiple_Internal);
+
+		Chaos::EnsureIsInPhysicsThreadContext();
+
+		if ((World == NULL) || (World->GetPhysicsScene() == NULL))
+		{
+			return false;
+		}
+
+		using PTTraits = TSQTraits<ChaosInterface::FPTRaycastHit, ESweepOrRay::Raycast, ESingleMultiOrTest::Multi>;
+		return TSceneCastCommonImp<PTTraits, FRaycastSQAdditionalInputs>(World, OutHits, FRaycastSQAdditionalInputs(), Start, End, TraceChannel, Params, ResponseParams, ObjectParams, FDefaultAccelContainer{});
+	}
 
 	template <typename OverlapHitType, EQueryInfo InfoType>
 	bool OverlapImpl(const UWorld* World, const Chaos::FOverlapQueryData& OverlapData, const FCommonQueryData& CommonData, TArray<FOverlapResult>& OutOverlaps)

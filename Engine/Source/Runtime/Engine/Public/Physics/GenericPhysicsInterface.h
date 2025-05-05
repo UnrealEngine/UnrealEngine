@@ -118,6 +118,27 @@ namespace Chaos::Private
 		*  Falls back to a raycast is the query radius is less than or equal to zero.
 		*/
 		static ENGINE_API bool SpherecastMulti(const UWorld* World, float QueryRadius, TArray<FHitResult>& OutHits, FVector Start, FVector End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam);
+
+		/**
+		*  INTERNAL USE ONLY
+		*  Physics thread shape sweep:
+		*  Trace a FCollisionShape against the world and return touching hits and then first blocking hit
+		*  Results are sorted, so a blocking hit (if found) will be the last element of the array
+		*  Only the single closest blocking result will be generated, no tests will be done after that.
+		*  Falls back to a raycast is the shape size is less than or equal to UE_KINDA_SMALL_NUMBER.
+		*/
+		UE_EXPERIMENTAL(5.6, "Physics Thread sweep trace, might have API changes")
+		static ENGINE_API bool GeomSweepMulti(const UWorld* World, const FCollisionShape& InGeom, const FQuat& InGeomRot, TArray<FHitResult>& OutHits, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam);
+
+		/**
+		*  INTERNAL USE ONLY
+		*  Physics thread raycast query:
+		*  Trace a ray against the world and return touching hits and then first blocking hit
+		*  Results are sorted, so a blocking hit (if found) will be the last element of the array
+		*  Only the single closest blocking result will be generated, no tests will be done after that.
+		*/
+		UE_EXPERIMENTAL(5.6, "Physics Thread raycast, might have API changes")
+		static ENGINE_API bool RaycastMulti(const UWorld* World, TArray<FHitResult>& OutHits, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam);
 	};
 
 	// This is for internal use so that the QueryInterface API can resume queries.
