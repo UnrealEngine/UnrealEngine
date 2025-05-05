@@ -39,6 +39,9 @@ struct TAppendable
 	}
 };
 
+template <typename T> TAppendable(const T&) -> TAppendable<T>;
+template <typename T> TAppendable(T&&) -> TAppendable<T>;
+
 } // UE::Core::Private
 
 TEST_CASE("Core::String::StringBuilder", "[Core][String][Smoke]")
