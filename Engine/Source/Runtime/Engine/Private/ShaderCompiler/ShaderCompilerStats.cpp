@@ -18,6 +18,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ProfilingDebugging/StallDetector.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "ShaderCompileWorkerUtil.h"
 #include "Misc/FileHelper.h"
 
 static int32 GLogShaderCompilerStats = 0;
@@ -911,10 +912,11 @@ void FShaderCompilerStats::RegisterAssignedJob(FShaderCommonCompileJob& Job)
 }
 
 TRACE_DECLARE_INT_COUNTER(Shaders_Compiled, TEXT("Shaders/Compiled"));
-void FShaderCompilerStats::RegisterFinishedJob(FShaderCommonCompileJob& Job, bool bCompilationSkipped)
+void FShaderCompilerStats::RegisterFinishedJob(FShaderCommonCompileJob& Job)
 {
 	FScopeLock Lock(&CompileStatsLock);
-	
+
+	bool bCompilationSkipped = Job.JobStatusPtr->WasCompilationSkipped();
 	if (!bCompilationSkipped)
 	{
 		ensure(Job.TimeAssignedToExecution != 0.0);

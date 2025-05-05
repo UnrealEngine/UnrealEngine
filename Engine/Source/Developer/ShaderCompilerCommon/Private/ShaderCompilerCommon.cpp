@@ -1464,59 +1464,6 @@ void CleanupUniformBufferCode(const FShaderCompilerEnvironment& Environment, FSh
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FString CreateShaderCompilerWorkerDirectCommandLine(const FShaderCompilerInput& Input, const UE::ShaderCompilerCommon::FDebugShaderDataOptions& Options, const TCHAR* Suffix = nullptr)
-{
-	FString Text(TEXT("-directcompile -format="));
-	Text += Input.ShaderFormat.GetPlainNameString();
-	Text += TEXT(" -entry=\"");
-	Text += Input.EntryPointName;
-
-	Text += TEXT("\" -shaderPlatformName=");
-	Text += Input.ShaderPlatformName.GetPlainNameString();
-
-	Text += FString::Printf(TEXT(" -supportedHardwareMask=%u"), Input.SupportedHardwareMask);
-
-	switch (Input.Target.Frequency)
-	{
-	case SF_Vertex:			Text += TEXT(" -vs"); break;
-	case SF_Mesh:			Text += TEXT(" -ms"); break;
-	case SF_Amplification:	Text += TEXT(" -as"); break;
-	case SF_Geometry:		Text += TEXT(" -gs"); break;
-	case SF_Pixel:			Text += TEXT(" -ps"); break;
-	case SF_Compute:		Text += TEXT(" -cs"); break;
-	case SF_RayGen:			Text += TEXT(" -rgs"); break;
-	case SF_RayMiss:		Text += TEXT(" -rms"); break;
-	case SF_RayHitGroup:	Text += TEXT(" -rhs"); break;
-	case SF_RayCallable:	Text += TEXT(" -rcs"); break;
-	case SF_WorkGraphRoot:			Text += TEXT(" -wrs"); break;
-	case SF_WorkGraphComputeNode:	Text += TEXT(" -wcs"); break;
-	default: break;
-	}
-	if (Input.bCompilingForShaderPipeline)
-	{
-		Text += TEXT(" -pipeline");
-	}
-	if (Input.bIncludeUsedOutputs)
-	{
-		Text += TEXT(" -usedoutputs=");
-		for (int32 Index = 0; Index < Input.UsedOutputs.Num(); ++Index)
-		{
-			if (Index != 0)
-			{
-				Text += TEXT("+");
-			}
-			Text += Input.UsedOutputs[Index];
-		}
-	}
-
-	Text += TEXT(" ");
-	Text += Options.GetDebugShaderPath(Input, Suffix);
-
-	// When we're running in directcompile mode, we don't to spam the crash reporter
-	Text += TEXT(" -nocrashreports");
-	return Text;
-}
-
 static FString CreateShaderConductorCommandLine(const FShaderCompilerInput& Input, const FString& SourceFilename, EShaderConductorTarget SCTarget)
 {
 	const TCHAR* Stage = nullptr;
@@ -2044,27 +1991,6 @@ namespace UE::ShaderCompilerCommon
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FBaseShaderFormat_PreprocessShader);
 
-		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::CompileFromDebugUSF))
-		{
-			// the "VirtualSourceFilePath" given is actually an absolute path to a dumped debug USF file; load it directly.
-			// this occurs when running SCW in "direct compile" mode; this file will already be preprocessed.
-			FString DebugUSF;
-			bool bSuccess = FFileHelper::LoadFileToString(DebugUSF, *Input.VirtualSourceFilePath);
-
-			if (bSuccess)
-			{
-				// const_cast for compile environment; need to populate a subset of environment parameters from parsing comments in the preprocessed code
-				UE::ShaderCompilerCommon::SerializeEnvironmentFromBase64(const_cast<FShaderCompilerEnvironment&>(Input.Environment), DebugUSF);
-
-				// strip comments from source when loading from a debug USF. some backends don't handle the comments that the debug dump inserts properly.
-				TArray<ANSICHAR> Stripped;
-				ShaderConvertAndStripComments(DebugUSF, Stripped);
-				PreprocessOutput.EditSource().Set({ Stripped.GetData(), Stripped.Num() });
-			}
-
-			return bSuccess;
-		}
-
 		check(CheckVirtualShaderFilePath(Input.VirtualSourceFilePath));
 
 		bool bSuccess = ::PreprocessShader(PreprocessOutput, Input, Environment, AdditionalDefines);
@@ -2108,12 +2034,13 @@ namespace UE::ShaderCompilerCommon
 	void FBaseShaderFormat::OutputDebugData(
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,
-		const FShaderCompilerOutput& Output) const
+		const FShaderCompilerOutput& Output,
+		FShaderDebugDataContext& Ctx) const
 	{
-		DumpExtendedDebugShaderData(Input, PreprocessOutput, Output);
+		DumpExtendedDebugShaderData(Input, PreprocessOutput, Output, Ctx);
 	}
 
-	static void DumpDebugShaderDataInternal(const FShaderCompilerInput& Input, FStringView PreprocessedSource, const FDebugShaderDataOptions& Options, const TCHAR* Suffix)
+	static void DumpDebugShaderDataInternal(const FShaderCompilerInput& Input, FStringView PreprocessedSource, FShaderDebugDataContext& Ctx, const FDebugShaderDataOptions& Options, const TCHAR* Suffix)
 	{
 		if (!Input.DumpDebugInfoEnabled())
 		{
@@ -2121,37 +2048,42 @@ namespace UE::ShaderCompilerCommon
 		}
 
 		FString Contents = UE::ShaderCompilerCommon::GetDebugShaderContents(Input, PreprocessedSource, Options, Suffix);
-		FFileHelper::SaveStringToFile(Contents, *Options.GetDebugShaderPath(Input, Suffix));
+		FString DebugSourcePath = Options.GetDebugShaderPath(Input, Suffix);
+		FFileHelper::SaveStringToFile(Contents, *DebugSourcePath);
 
-		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::DirectCompileCommandLine) && !Options.bSourceOnly)
-		{
-			FFileHelper::SaveStringToFile(CreateShaderCompilerWorkerDirectCommandLine(Input, Options, Suffix), *GetDebugFileName(Input, Options, TEXT("DirectCompile.txt")));
-		}
+		Ctx.DebugSourceFiles.Add(MoveTemp(DebugSourcePath));
+
 	}
 
 	void DumpDebugShaderData(const FShaderCompilerInput& Input, const FString& PreprocessedSource, const FDebugShaderDataOptions& Options)
 	{
-		DumpDebugShaderDataInternal(Input, PreprocessedSource, Options, nullptr);
+		// deprecated
 	}
 
-
-	void FBaseShaderFormat::OutputDebugDataMinimal(const FShaderCompilerInput& Input) const
+	void FBaseShaderFormat::OutputDebugDataMinimal(const FShaderCompilerInput& Input, FShaderDebugDataContext& Ctx) const
 	{
 		const FStringView FailedSourceStr = TEXTVIEW(R"(
 // Preprocessing failed for shader; defines used can be seen above.
-// DirectCompile cmdline as given at the bottom of the file can be used to inspect the contents of the compilation environment.)");
+// ShaderCompileWorker can be run via the debugger using the commandline args in DebugCompileArgs.txt to inspect the contents of the FShaderCompilerInput/FShaderCompilerEnvironment.)");
 
-		FDebugShaderDataOptions Options;
-		Options.bSourceOnly = true;
-		// Invoking this with bSourceOnly=true will dump only a .usf file; given that we don't have preprocessed source
-		// we use the FailedSourceStr to indicate what value such a file can provide.
-		DumpDebugShaderDataInternal(Input, FailedSourceStr, Options, nullptr);
+		DumpDebugShaderDataInternal(Input, FailedSourceStr, Ctx, FDebugShaderDataOptions(), nullptr);
+	}
+
+
+	void DumpExtendedDebugShaderData(
+		const FShaderCompilerInput& Input,
+		const FShaderPreprocessOutput& PreprocessOutput,
+		const FShaderCompilerOutput& Output,
+		const FDebugShaderDataOptions& Options)
+	{
+		// deprecated
 	}
 
 	void DumpExtendedDebugShaderData(
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,
 		const FShaderCompilerOutput& Output,
+		FShaderDebugDataContext& Ctx,
 		const FDebugShaderDataOptions& Options)
 	{
 		if (!Input.Environment.CompilerFlags.Contains(CFLAG_DisableSourceStripping) && EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::DetailedSource))
@@ -2163,15 +2095,15 @@ namespace UE::ShaderCompilerCommon
 		bool bHasModifiedSource = !Output.ModifiedShaderSource.IsEmpty();
 		if (bHasModifiedSource)
 		{
-			// If the compile step applies modifications to the source, output this as the "default" USF; it's not directcompile-compatible but backends
+			// If the compile step applies modifications to the source, output this as the "default" USF; it's not compatible with SCW debug compile mode but backends
 			// which output compile batch files rely on this being the copy of the source that can be passed directly to the platform compiler.
 			FFileHelper::SaveStringToFile(Output.ModifiedShaderSource, *Options.GetDebugShaderPath(Input));
 		}
 
 		// if no modifications to source are made in the compile step, output just the single usf which is the unstripped version compatible with launching
-		// SCW in directcompile mode (the stripped version is less useful for debugging via this mechanism, so is only output in "detailed source" mode)
-		// if modifications were made, this is output as an additional artifact, appending "_DirectCompile" to the path to indicate that it can be used as such.
-		DumpDebugShaderDataInternal(Input, PreprocessOutput.GetUnstrippedSourceView(), Options, bHasModifiedSource ? TEXT("_DirectCompile") : nullptr);
+		// SCW in debug compile mode (the stripped version is less useful for debugging via this mechanism, so is only output in "detailed source" mode)
+		// if modifications were made, this is output as an additional artifact, appending "_DebugCompile" to the path to indicate that it can be used as such.
+		DumpDebugShaderDataInternal(Input, PreprocessOutput.GetUnstrippedSourceView(), Ctx, Options, bHasModifiedSource ? TEXT("_DebugCompile") : nullptr);
 
 		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::ShaderCodePlatformHashes))
 		{
@@ -2254,31 +2186,14 @@ namespace UE::ShaderCompilerCommon
 	
 	FString SerializeEnvironmentToBase64(const FShaderCompilerEnvironment& Env)
 	{
-		TArray<uint8> Serialized;
-		FMemoryWriter Ar(Serialized);
-		const_cast<FShaderCompilerEnvironment&>(Env).SerializeCompilationDependencies(Ar);
-		return FString::Printf(TEXT("%s%s%s"), Base64EnvBegin, *FBase64::Encode(Serialized), Base64EnvEnd);
+		// deprecated
+		static FString Empty;
+		return Empty;
 	}
 
 	void SerializeEnvironmentFromBase64(FShaderCompilerEnvironment& Env, const FString& DebugShaderSource)
 	{
-		int32 BeginIndex = DebugShaderSource.Find(Base64EnvBegin, ESearchCase::CaseSensitive);
-		if (BeginIndex == INDEX_NONE)
-		{
-			return;
-		}
-		int32 EndIndex = DebugShaderSource.Find(Base64EnvEnd, ESearchCase::CaseSensitive, ESearchDir::FromStart, BeginIndex);
-		if (EndIndex == INDEX_NONE)
-		{
-			return;
-		}
-
-		FString Base64Encoded = DebugShaderSource.Left(EndIndex).Mid(BeginIndex + Base64EnvBeginLen);
-
-		TArray<uint8> Serialized;
-		FBase64::Decode(Base64Encoded, Serialized);
-		FMemoryReader Ar(Serialized);
-		Env.SerializeCompilationDependencies(Ar);
+		// deprecated
 	}
 
 	FString GetDebugShaderContents(const FShaderCompilerInput& Input, FStringView PreprocessedSource, const FDebugShaderDataOptions& Options, const TCHAR* Suffix)
@@ -2305,10 +2220,6 @@ namespace UE::ShaderCompilerCommon
 		}
 
 		Contents += TEXT("\n");
-		Contents += SerializeEnvironmentToBase64(MergedEnvironment);
-		Contents += TEXT("/* DIRECT COMPILE\n");
-		Contents += CreateShaderCompilerWorkerDirectCommandLine(Input, Options, Suffix);
-		Contents += TEXT("\nDIRECT COMPILE */\n");
 		if (!Input.DebugDescription.IsEmpty())
 		{
 			Contents += TEXT("//");

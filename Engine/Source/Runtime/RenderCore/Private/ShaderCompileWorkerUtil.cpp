@@ -11,12 +11,6 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IShaderFormat.h"
 
-static TAutoConsoleVariable<bool> CVarDebugDumpWorkerInputs(
-	TEXT("r.ShaderCompiler.DebugDumpWorkerInputs"),
-	false,
-	TEXT("If true, worker input files will be saved for each individual compile job alongside other debug data (note that r.DumpShaderDebugInfo must also be enabled for this to function)"),
-	ECVF_ReadOnly);
-
 static TAutoConsoleVariable<bool> CVarShadersPropagateLocalWorkerOOMs(
 	TEXT("r.Shaders.PropagateLocalWorkerOOMs"),
 	false,
@@ -68,9 +62,9 @@ static void ModalErrorOrLog(const FString& Title, const FString& Text, int64 Cur
 	}
 }
 
-static TMap<FString, uint32> GetFormatVersionMap()
+static TMap<FName, uint32> GetFormatVersionMap()
 {
-	TMap<FString, uint32> FormatVersionMap;
+	TMap<FName, uint32> FormatVersionMap;
 
 	const TArray<const class IShaderFormat*>& ShaderFormats = GetTargetPlatformManagerRef().GetShaderFormats();
 	check(ShaderFormats.Num());
@@ -82,7 +76,7 @@ static TMap<FString, uint32> GetFormatVersionMap()
 		for (int32 InnerIndex = 0; InnerIndex < OutFormats.Num(); InnerIndex++)
 		{
 			uint32 Version = ShaderFormats[Index]->GetVersion(OutFormats[InnerIndex]);
-			FormatVersionMap.Add(OutFormats[InnerIndex].ToString(), Version);
+			FormatVersionMap.Add(OutFormats[InnerIndex], Version);
 		}
 	}
 
@@ -401,7 +395,8 @@ static void SplitJobsByType(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs
 	}
 }
 
-static bool DoWriteTasksInner(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& InTransferFile, FShaderCompileWorkerUtil::EWriteTasksFlags Flags)
+// Serialize Queued Job information
+bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& InTransferFile, EWriteTasksFlags Flags)
 {
 	int32 InputVersion = ShaderCompileWorkerInputVersion;
 	InTransferFile << InputVersion;
@@ -417,7 +412,7 @@ static bool DoWriteTasksInner(const TArray<FShaderCommonCompileJobPtr>& QueuedJo
 		TransferFile << FormatNone;
 	}
 
-	static TMap<FString, uint32> FormatVersionMap = GetFormatVersionMap();
+	static TMap<FName, uint32> FormatVersionMap = GetFormatVersionMap();
 
 	TransferFile << FormatVersionMap;
 
@@ -529,6 +524,8 @@ static bool DoWriteTasksInner(const TArray<FShaderCommonCompileJobPtr>& QueuedJo
 		}
 	}
 
+	bool bSkipSource = EnumHasAnyFlags(Flags, FShaderCompileWorkerUtil::EWriteTasksFlags::SkipSource);
+	
 	// Write individual shader jobs
 	{
 		int32 SingleJobHeader = ShaderCompileWorkerSingleJobHeader;
@@ -540,7 +537,14 @@ static bool DoWriteTasksInner(const TArray<FShaderCommonCompileJobPtr>& QueuedJo
 		// Serialize all the batched jobs
 		for (int32 JobIndex = 0; JobIndex < QueuedSingleJobs.Num(); JobIndex++)
 		{
-			QueuedSingleJobs[JobIndex]->SerializeWorkerInput(TransferFile);
+			if (bSkipSource)
+			{
+				QueuedSingleJobs[JobIndex]->SerializeWorkerInputNoSource(TransferFile);
+			}
+			else
+			{
+				QueuedSingleJobs[JobIndex]->SerializeWorkerInput(TransferFile);
+			}
 			QueuedSingleJobs[JobIndex]->Input.SerializeSharedInputs(TransferFile, SharedEnvironments, AllShaderParameterStructures);
 		}
 	}
@@ -561,7 +565,14 @@ static bool DoWriteTasksInner(const TArray<FShaderCommonCompileJobPtr>& QueuedJo
 			TransferFile << NumStageJobs;
 			for (int32 Index = 0; Index < NumStageJobs; Index++)
 			{
-				PipelineJob->StageJobs[Index]->SerializeWorkerInput(TransferFile);
+				if (bSkipSource)
+				{
+					PipelineJob->StageJobs[Index]->SerializeWorkerInputNoSource(TransferFile);
+				}
+				else
+				{
+					PipelineJob->StageJobs[Index]->SerializeWorkerInput(TransferFile);
+				}
 				PipelineJob->StageJobs[Index]->Input.SerializeSharedInputs(TransferFile, SharedEnvironments, AllShaderParameterStructures);
 			}
 		}
@@ -597,63 +608,77 @@ static bool DoWriteTasksInner(const TArray<FShaderCommonCompileJobPtr>& QueuedJo
 	return InTransferFile.Close();
 }
 
-const TCHAR* DebugWorkerInputFileName = TEXT("DebugSCW.in");
-const TCHAR* DebugWorkerOutputFileName = TEXT("DebugSCW.out");
+const TCHAR* DebugWorkerInputFileName = TEXT("DebugCompile.in");
+const TCHAR* DebugWorkerOutputFileName = TEXT("DebugCompile.out");
+const TCHAR* DebugCompileArgsFileName = TEXT("DebugCompileArgs.txt");
 
-static FString CreateShaderCompilerWorkerDebugCommandLine(FString DebugWorkerInputFilePath)
+static void WriteShaderCompileWorkerDebugCommandLine(FShaderCommonCompileJob& Job, const FString& JobDebugInfoPath, const FString& InputFilePath, FShaderDebugDataContext& Ctx)
 {
-	// 0 is parent PID, pass zero TTL and KeepInput to make SCW process the single job then exit without deleting the input file
-	return FString::Printf(TEXT("\"%s\" 0 \"DebugSCW\" %s %s -TimeToLive=0.0f -KeepInput"),
-		*DebugWorkerInputFilePath, // working directory for SCW
-		DebugWorkerInputFileName,
-		DebugWorkerOutputFileName);
+
+	TStringBuilder<512> JobArgsPath;
+	FPathViews::Append(JobArgsPath, JobDebugInfoPath, TEXT("DebugCompileArgs.txt"));
+
+	TStringBuilder<512> CmdLine;
+	CmdLine << TEXT("\"") << JobDebugInfoPath << TEXT("\"");
+	CmdLine << TEXT(" 0 \"DebugCompile\" "); // parent PID (not meaningful for debug compile mode) followed by window title
+
+	// output path to the single generated input file for the root job. this will be written in the first stage folder for pipeline jobs,
+	// so make the path relative to the working directory for the current stage. 
+	
+	// note that we pass the path of the compile args txt file to all invocations of FPaths::MakePathRelativeTo in this function 
+	// because it doesn't properly handle normalized paths when the path points to a directory (lack of a trailing / causes an internal 
+	// call to FPaths::GetPath to strip the last folder)
+	FString InputFilePathRelative = InputFilePath;
+	FPaths::MakePathRelativeTo(InputFilePathRelative, JobArgsPath.ToString());
+	CmdLine << InputFilePathRelative << TEXT(" ") << DebugWorkerOutputFileName;
+
+	CmdLine << " -DebugSourceFiles=";
+	TArray<FString> RelativeSourcePaths;
+	RelativeSourcePaths.Reserve(Ctx.DebugSourceFiles.Num());
+	for (FString SourceFile : Ctx.DebugSourceFiles) // note: intentional copy of path here since MakePathRelativeTo modifies in-place
+	{
+		// as above this may refer to multiple source files for different stages of a pipeline job
+		// so make all paths relative to the working directory for this specific job.
+		FPaths::MakePathRelativeTo(SourceFile, JobArgsPath.ToString());
+		RelativeSourcePaths.Add(SourceFile);
+	}
+	CmdLine.JoinQuoted(RelativeSourcePaths, TEXT(","), TEXT("\""));
+	CmdLine << " -TimeToLive=0.0f -KeepInput"; // pass zero TTL and KeepInput to make SCW process the job and exit without deleting the input
+
+	FFileHelper::SaveStringToFile(CmdLine.ToString(), JobArgsPath.ToString());
 }
 
-void FShaderCompileWorkerUtil::DumpDebugCompileInput(TConstArrayView<FShaderCommonCompileJobPtr> QueuedJobs)
+void FShaderCompileWorkerUtil::DumpDebugCompileInput(FShaderCommonCompileJob& Job, FShaderDebugDataContext& Ctx)
 {
-	if (CVarDebugDumpWorkerInputs.GetValueOnAnyThread())
-	{
-		for (const FShaderCommonCompileJobPtr& CommonJob : QueuedJobs)
+	FString CreatedInput;
+	Job.ForEachSingleShaderJob([&CreatedInput, &Job, &Ctx](FShaderCompileJob& SingleJob)
 		{
-			FShaderPipelineCompileJob* PipelineJob = CommonJob->GetShaderPipelineJob();
-			FString DebugWorkerInputFilePath;
-			if (PipelineJob)
-			{
-				// for pipeline jobs, write out the worker input for the whole pipeline, but only for the first stage
-				// would be better to put in a parent folder probably...
-				DebugWorkerInputFilePath = PipelineJob->StageJobs[0]->Input.DumpDebugInfoPath;
-			}
-			else
-			{
-				DebugWorkerInputFilePath = CommonJob->GetSingleShaderJob()->Input.DumpDebugInfoPath;
-			}
-			if (!DebugWorkerInputFilePath.IsEmpty())
+			const FString& JobDebugPath = SingleJob.Input.DumpDebugInfoPath;
+			FString JobInput = JobDebugPath / DebugWorkerInputFileName;
+			if (CreatedInput.IsEmpty())
 			{
 				TArray<FShaderCommonCompileJobPtr> SingleJobArray;
-				SingleJobArray.Add(CommonJob);
-
-				FArchive* DebugWorkerInputFileWriter = IFileManager::Get().CreateFileWriter(*(DebugWorkerInputFilePath / DebugWorkerInputFileName), FILEWRITE_NoFail);
-				DoWriteTasksInner(
+				// export the .in file for just the "root" job; this is either a single job in which case this lambda will only be called once
+				// (and Job == SingleJob), or it's a pipeline job and we want to export a single input file for all jobs and reference it for each stage directory
+				SingleJobArray.Add(&Job);
+				CreatedInput = JobInput;
+				FArchive* DebugWorkerInputFileWriter = IFileManager::Get().CreateFileWriter(*CreatedInput, FILEWRITE_NoFail);
+				WriteTasks(
 					SingleJobArray,
 					*DebugWorkerInputFileWriter,
-					EWriteTasksFlags::CompressTaskFile);	// Always compress the debug files; they are rather large so this saves some disk space
+					// Always compress the debug input files; they are rather large so this saves some disk space
+					EWriteTasksFlags::CompressTaskFile |
+					// Do not include source code in the debug files; this will be read from the debug usf to maintain readability and save disk space
+					EWriteTasksFlags::SkipSource);
 				DebugWorkerInputFileWriter->Close();
 				delete DebugWorkerInputFileWriter;
-
-				FFileHelper::SaveStringToFile(
-					CreateShaderCompilerWorkerDebugCommandLine(DebugWorkerInputFilePath),
-					*(DebugWorkerInputFilePath / TEXT("DebugCompileArgs.txt")));
 			}
-		}
-	}
-}
 
-// Serialize Queued Job information
-bool FShaderCompileWorkerUtil::WriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& InTransferFile, EWriteTasksFlags Flags)
-{
-	DumpDebugCompileInput(QueuedJobs);
-
-	return DoWriteTasksInner(QueuedJobs, InTransferFile, Flags);
+			// Always write out the DebugCompileArgs.txt for every stage; this will always run the full pipeline compile for pipeline jobs,
+			// but is just a workflow improvement (so you can navigate to the debug folder for any particular problematic stage and run the full job
+			// without having to know which stage folder contains the input file).
+			WriteShaderCompileWorkerDebugCommandLine(SingleJob, JobDebugPath, CreatedInput, Ctx);
+		});
 }
 
 static void ReadSingleJob(FShaderCompileJob* CurrentJob, FArchive& WorkerOutputFileReader)

@@ -14,6 +14,7 @@ class FSharedBuffer;
 struct FShaderCompilerEnvironment;
 struct FShaderCompilerInput;
 struct FShaderCompilerOutput;
+struct FShaderDebugDataContext;
 
 /**
  * IShaderFormat, shader pre-compilation abstraction
@@ -186,7 +187,8 @@ public:
 	virtual void OutputDebugData(
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,
-		const FShaderCompilerOutput& Output) const {};
+		const FShaderCompilerOutput& Output,
+		FShaderDebugDataContext& Ctx) const {};
 
 	/*
 	 * Implement to output debug info for the case where a secondary preprocessed shader was created. As with the dual-output version
@@ -199,10 +201,11 @@ public:
 		const FShaderPreprocessOutput& PreprocessOutput,
 		const FShaderPreprocessOutput& SecondaryPreprocessOutput,
 		const FShaderCompilerOutput& Output,
-		const FShaderCompilerOutput& SecondaryOutput) const {};
+		const FShaderCompilerOutput& SecondaryOutput,
+		FShaderDebugDataContext& Ctx) const {};
 
 	/* Implement to output a minimal set of debug info based solely on the compile input. This is invoked when preprocessing fails. */
-	virtual void OutputDebugDataMinimal(const FShaderCompilerInput& Input) const {};
+	virtual void OutputDebugDataMinimal(const FShaderCompilerInput& Input, FShaderDebugDataContext& Ctx) const {};
 
 public:
 	/** Virtual destructor. */

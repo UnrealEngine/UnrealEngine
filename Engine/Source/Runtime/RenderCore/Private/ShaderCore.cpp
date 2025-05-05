@@ -1733,6 +1733,9 @@ public:
 		Job.PreprocessOutput.bSucceeded = Backend->PreprocessShader(Job.Input, Environment, Job.PreprocessOutput);
 		if (Job.PreprocessOutput.bSucceeded && Backend->RequiresSecondaryCompile(Job.Input, Environment, Job.PreprocessOutput))
 		{
+			// check that we're not compiling for a pipeline; this would be theretically possible to support but we'd have to enforce that all jobs in the pipeline
+			// have a secondary compile if any do, to ensure interpolators match across pipeline stages. currently there's no such guarantee so this is a safety measure.
+			checkf(!Job.Input.bCompilingForShaderPipeline, TEXT("Cannot combine shader pipeline interpolator removal optimization with secondary compilation at this time"));
 			Job.SecondaryPreprocessOutput = MakeUnique<FShaderPreprocessOutput>();
 			Job.SecondaryPreprocessOutput->bIsSecondary = true;
 			Job.PreprocessOutput.bSucceeded &= Backend->PreprocessShader(Job.Input, Environment, *Job.SecondaryPreprocessOutput);
@@ -1848,41 +1851,37 @@ public:
 	static void CompileShaderInternal(const IShaderFormat* Compiler, FShaderCompileJob& Job, const FString& WorkingDirectory, FString& OutExceptionMsg, FString& OutExceptionCallstack, int32* CompileCount)
 	{
 		double TimeStart = FPlatformTime::Seconds();
-		if (!Job.PreprocessOutput.GetSucceeded())
-		{
-			PreprocessShaderInternal(Compiler, Job);
-		}
+
+		// the only intended case where we can get to the compile step on a job which failed preprocessing is 
+		// when running the dumped debug compile for such a job. this is intended to allow inspection of the
+		// contents of the FShaderCompileInput (and by extension FShaderCompilerEnvironment(s)) for the job;
+		// so having a check here is a convenience to break the debugger at a point where these things can
+		// easily be inspected.
+		check(Job.PreprocessOutput.GetSucceeded());
 
 		Job.Output.Errors.Append(Job.PreprocessOutput.Errors);
 		
 		// decompress if necessary; this is a no-op if source is not compressed.
 		Job.PreprocessOutput.DecompressCode();
 
-		if (Job.PreprocessOutput.bSucceeded)
+		if (Job.SecondaryPreprocessOutput.IsValid())
 		{
-			if (Job.SecondaryPreprocessOutput.IsValid())
-			{
-				Job.SecondaryOutput = MakeUnique<FShaderCompilerOutput>();
-			}
-			InvokeCompile(Compiler, Job, WorkingDirectory, OutExceptionMsg, OutExceptionCallstack);
-			if (Job.SecondaryOutput.IsValid())
-			{
-				Job.Output.bSucceeded = Job.Output.bSucceeded && Job.SecondaryOutput->bSucceeded;
-				// ensure the target field is set on the job output struct as we use it for validation during serialization
-				Job.SecondaryOutput->Target = Job.Input.Target;
-				// also set the job input hash on the output struct for validation purposes
-				Job.SecondaryOutput->ValidateInputHash = Job.Input.Hash;
-				Job.SecondaryOutput->ShaderCode.FinalizeShaderCode();
-				if (Job.SecondaryOutput->bSucceeded)
-				{
-					Job.SecondaryOutput->GenerateOutputHash();
-				}
-				CombineOutputs(Compiler, Job);
-			}
+			Job.SecondaryOutput = MakeUnique<FShaderCompilerOutput>();
 		}
-		else
+		InvokeCompile(Compiler, Job, WorkingDirectory, OutExceptionMsg, OutExceptionCallstack);
+		if (Job.SecondaryOutput.IsValid())
 		{
-			Job.Output.bSucceeded = false;
+			Job.Output.bSucceeded = Job.Output.bSucceeded && Job.SecondaryOutput->bSucceeded;
+			// ensure the target field is set on the job output struct as we use it for validation during serialization
+			Job.SecondaryOutput->Target = Job.Input.Target;
+			// also set the job input hash on the output struct for validation purposes
+			Job.SecondaryOutput->ValidateInputHash = Job.Input.Hash;
+			Job.SecondaryOutput->ShaderCode.FinalizeShaderCode();
+			if (Job.SecondaryOutput->bSucceeded)
+			{
+				Job.SecondaryOutput->GenerateOutputHash();
+			}
+			CombineOutputs(Compiler, Job);
 		}
 
 		// ensure the target field is set on the job output struct as we use it for validation during serialization
@@ -2365,12 +2364,16 @@ inline int NewlineCharCount(TCHAR First, TCHAR Second)
 // Given an FString containing the contents of a shader source file, populates the given array with contents of
 // that source file with all comments stripped. This is needed since the STB preprocessor itself does not strip 
 // comments.
-void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>& OutStripped)
+void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>& OutStripped, EConvertAndStripFlags Flags)
 {
+	bool bSkipSimdPadding = EnumHasAnyFlags(Flags, EConvertAndStripFlags::NoSimdPadding);
+	// need extra null chars at the end of the stripped string - one null terminator plus 15 optional padding characters for SIMD-safe reads
+	const uint8 NullCharCount = bSkipSimdPadding ? 1 : 16;
+	
 	// STB preprocessor does not strip comments, so we do so here before returning the loaded source
 	// Doing so is barely more costly than the memcopy we require anyways so has negligible overhead.
 	// Reserve worst case (i.e. assuming there are no comments at all) to avoid reallocation
-	int32 BufferSize = ShaderSource.Len() + 16;		// need extra for null terminator plus padding for SSE read operations at the end of the buffer
+	int32 BufferSize = ShaderSource.Len() + NullCharCount;
 	OutStripped.SetNumUninitialized(BufferSize);
 
 	ANSICHAR* CurrentOut = OutStripped.GetData();
@@ -2597,9 +2600,10 @@ void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>
 			}
 		}
 	}
+
 	// Null terminate after comment-stripped copy, plus 15 zero padding characters for SSE safe reads
-	check(CurrentOut + 16 <= (OutStripped.GetData() + BufferSize));
-	for (int32 TerminateAndPadIndex = 0; TerminateAndPadIndex < 16; TerminateAndPadIndex++)
+	check(CurrentOut + NullCharCount <= (OutStripped.GetData() + BufferSize));
+	for (int32 TerminateAndPadIndex = 0; TerminateAndPadIndex < NullCharCount; TerminateAndPadIndex++)
 	{
 		*CurrentOut++ = 0;
 	}
@@ -4306,7 +4310,7 @@ void FShaderCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ctx, int32
 	}
 }
 
-void FShaderCompileJob::OnComplete()
+void FShaderCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 {
 	if (Input.NeedsOriginalShaderSource())
 	{
@@ -4342,24 +4346,34 @@ void FShaderCompileJob::OnComplete()
 	// job which executed compilation)
 	if (Input.DumpDebugInfoEnabled())
 	{
+		bool bShouldDump = CVarDumpDebugInfoForCacheHits.GetValueOnAnyThread() || !JobStatusPtr->WasCompilationSkipped();
+
 		check(ShaderFormat);
 		if (!PreprocessOutput.bSucceeded)
 		{
 			// output minimal debug info for preprocessing failures
-			ShaderFormat->OutputDebugDataMinimal(Input);
+			ShaderFormat->OutputDebugDataMinimal(Input, Ctx);
 		}
-		else if (CVarDumpDebugInfoForCacheHits.GetValueOnAnyThread() || Output.CompileTime > 0.0f)
+		else if (bShouldDump)
 			// if we only want debug info for jobs which actually compiled, check the CompileTime
 			// (jobs deserialized from the cache/wait list/ddc will have a compiletime of 0.0)
 		{
 			if (SecondaryPreprocessOutput.IsValid() && SecondaryOutput.IsValid())
 			{
-				ShaderFormat->OutputDebugData(Input, PreprocessOutput, *SecondaryPreprocessOutput, Output, *SecondaryOutput);
+				ShaderFormat->OutputDebugData(Input, PreprocessOutput, *SecondaryPreprocessOutput, Output, *SecondaryOutput, Ctx);
 			}
 			else
 			{
-				ShaderFormat->OutputDebugData(Input, PreprocessOutput, Output);
+				ShaderFormat->OutputDebugData(Input, PreprocessOutput, Output, Ctx);
 			}
+		}
+
+		if (bShouldDump && !Ctx.bIsPipeline)
+		{
+			// only need to output the debug compile input/cmdline here if we're not part of a pipeline, otherwise 
+			// it's done at the pipeline level and symlinked in the appropriate place
+			// note that we can't use FShaderCompilerInput::bCompilingForShaderPipeline as that is not set for all stages of a pipeline job
+			FShaderCompileWorkerUtil::DumpDebugCompileInput(*this, Ctx);
 		}
 	}
 
@@ -4469,6 +4483,21 @@ void FShaderCompileJob::SerializeWorkerInput(FArchive& Ar)
 	}
 }
 
+void FShaderCompileJob::SerializeWorkerInputNoSource(FArchive& Ar)
+{
+	FShaderSource SourceTemp = MoveTemp(PreprocessOutput.PreprocessedSource);
+	bool bHasSecondary = SecondaryPreprocessOutput.IsValid();
+	FShaderSource SecondarySourceTemp = bHasSecondary ? MoveTemp(SecondaryPreprocessOutput->PreprocessedSource) : FShaderSource();
+
+	SerializeWorkerInput(Ar);
+
+	PreprocessOutput.PreprocessedSource = MoveTemp(SourceTemp);
+	if (bHasSecondary)
+	{
+		SecondaryPreprocessOutput->PreprocessedSource = MoveTemp(SecondarySourceTemp);
+	}
+}
+
 void FShaderCompileJob::SerializeArtifact(FArchive& Ar)
 {
 	SerializeWorkerInput(Ar);
@@ -4560,11 +4589,19 @@ void FShaderPipelineCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ct
 	}
 }
 
-void FShaderPipelineCompileJob::OnComplete()
+void FShaderPipelineCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 {
+	Ctx.bIsPipeline = true;
 	for (int32 Index = 0, Num = StageJobs.Num(); Index < Num; ++Index)
 	{
-		StageJobs[Index]->OnComplete();
+		StageJobs[Index]->OnComplete(Ctx);
+	}
+
+	bool bShouldDump = !Ctx.DebugSourceFiles.IsEmpty() && (CVarDumpDebugInfoForCacheHits.GetValueOnAnyThread() || !JobStatusPtr->WasCompilationSkipped());
+	if (bShouldDump)
+	{
+		check(Ctx.DebugSourceFiles.Num() == StageJobs.Num());
+		FShaderCompileWorkerUtil::DumpDebugCompileInput(*this, Ctx);
 	}
 }
 

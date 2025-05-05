@@ -230,8 +230,9 @@ public:
 	int32 NumberToProcess = -1;
 	bool DisableFileWrite = false;
 	bool KeepInput = false;
+	TArray<FString> DebugSourceFiles;
 
-	FWorkLoop(const TCHAR* ParentProcessIdText,const TCHAR* InWorkingDirectory,const TCHAR* InInputFilename,const TCHAR* InOutputFilename, TMap<FString, uint32>& InFormatVersionMap)
+	FWorkLoop(const TCHAR* ParentProcessIdText,const TCHAR* InWorkingDirectory,const TCHAR* InInputFilename,const TCHAR* InOutputFilename, TMap<FName, uint32>& InFormatVersionMap)
 	:	ParentProcessId(FCString::Atoi(ParentProcessIdText))
 	,	WorkingDirectory(InWorkingDirectory)
 	,	InputFilename(InInputFilename)
@@ -259,6 +260,16 @@ public:
 			else if (Switch.StartsWith(TEXT("NumJobs=")))
 			{
 				NumberToProcess = FCString::Atoi(Switch.GetCharArray().GetData() + 8);
+			}
+			else if (Switch.StartsWith(TEXT("debugsourcefiles=")))
+			{
+				FString DelimitedSourceFiles = Switch.RightChop(17);
+				DelimitedSourceFiles.ParseIntoArray(DebugSourceFiles, TEXT(","));
+				for (FString& DebugSourceFile : DebugSourceFiles)
+				{
+					// debug source files are given as relative paths from working directory, make them absolute here and normalize
+					DebugSourceFile = InWorkingDirectory / DebugSourceFile;
+				}
 			}
 		}
 	}
@@ -433,7 +444,7 @@ private:
 
 	FString InputFilePath;
 	FString OutputFilePath;
-	TMap<FString, uint32> FormatVersionMap;
+	TMap<FName, uint32> FormatVersionMap;
 	FString TempFilePath;
 
 	/** Opens an input file, trying multiple times if necessary. */
@@ -457,7 +468,7 @@ private:
 		return InputFile;
 	}
 
-	void VerifyFormatVersions(TMap<FString, uint32>& ReceivedFormatVersionMap)
+	void VerifyFormatVersions(TMap<FName, uint32>& ReceivedFormatVersionMap)
 	{
 		for (auto Pair : ReceivedFormatVersionMap)
 		{
@@ -466,7 +477,7 @@ private:
 			{
 				if (Pair.Value != *Found)
 				{
-					ExitWithoutCrash(FSCWErrorCode::BadShaderFormatVersion, FString::Printf(TEXT("Mismatched shader version for format %s: Found version %u but expected %u; did you forget to build ShaderCompilerWorker?"), *Pair.Key, *Found, Pair.Value));
+					ExitWithoutCrash(FSCWErrorCode::BadShaderFormatVersion, FString::Printf(TEXT("Mismatched shader version for format %s: Found version %u but expected %u; did you forget to build ShaderCompilerWorker?"), *Pair.Key.ToString(), *Found, Pair.Value));
 				}
 			}
 		}
@@ -515,10 +526,18 @@ private:
 		FMemoryReader InputMemory(UncompressedData);
 		FArchive& InputFile = bWasCompressed ? InputMemory : *InputFilePtr;
 
-		TMap<FString, uint32> ReceivedFormatVersionMap;
+		TMap<FName, uint32> ReceivedFormatVersionMap;
 		InputFile << ReceivedFormatVersionMap;
 
-		VerifyFormatVersions(ReceivedFormatVersionMap);
+		bool bIsDebugCompile = !DebugSourceFiles.IsEmpty();
+
+		// when running a debug compile we are more permissive w.r.t. format versions.
+		// (instead of requiring all versions match, we just check the version for the debug compilation
+		// that we will execute)
+		if (!bIsDebugCompile)
+		{
+			VerifyFormatVersions(ReceivedFormatVersionMap);
+		}
 		
 		// Initialize shader hash cache before reading any includes.
 		InitializeShaderHashCache();
@@ -684,6 +703,30 @@ private:
 
 		GNumProcessedJobs = 0;
 
+		auto SetupDebugCompile = [this, &ReceivedFormatVersionMap](FShaderCompileJob& Job, const TCHAR* SourcePath)
+			{
+				Job.Input.DebugInfoFlags &= EShaderDebugInfoFlags::CompileFromDebugUSF;
+
+				checkf(ReceivedFormatVersionMap[Job.Input.ShaderFormat] == FormatVersionMap[Job.Input.ShaderFormat],
+						TEXT("Format mismatch for shader format %s; ensure SDK/tools for this platform match the build where this debug compile input was generated.\n")
+						TEXT("This check is skippable, with the caveat that this debug compilation may fail for unexpected reasons and/or results may be different."),
+						*Job.Input.ShaderFormat.ToString());
+
+				Job.Input.DebugInfoFlags &= EShaderDebugInfoFlags::CompileFromDebugUSF;
+				FString DebugSource;
+				bool bSuccess = FFileHelper::LoadFileToString(DebugSource, SourcePath);
+
+				if (bSuccess)
+				{
+					// strip comments from source when loading from a debug source file. some backends don't handle the comments that the debug dump inserts properly.
+					FAnsiString Stripped;
+					// Since we are directly assigning the stripped result to an FShaderSource object which automatically appends SIMD patting as part of the Set function,
+					// we don't need to also add padding during the convert-and-strip operation.
+					ShaderConvertAndStripComments(DebugSource, Stripped.GetCharArray(), EConvertAndStripFlags::NoSimdPadding);
+					Job.PreprocessOutput.EditSource() = MoveTemp(Stripped);
+				}
+			};
+
 		// Individual jobs
 		{
 			int32 SingleJobHeader = ShaderCompileWorkerSingleJobHeader;
@@ -693,22 +736,35 @@ private:
 				ExitWithoutCrash(FSCWErrorCode::BadSingleJobHeader, FString::Printf(TEXT("Exiting due to ShaderCompilerWorker expecting job header %d, got %d instead! Did you forget to build ShaderCompilerWorker?"), ShaderCompileWorkerSingleJobHeader, SingleJobHeader));
 			}
 
-			int32 NumBatches = 0;
-			InputFile << NumBatches;
+			int32 NumSingleJobs = 0;
+			InputFile << NumSingleJobs;
 
 			FlushShaderFileCache();
 
-			OutSingleJobs.Reserve(NumBatches);
-			
-			for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
+			OutSingleJobs.Reserve(NumSingleJobs);
+		
+			for (int32 BatchIndex = 0; BatchIndex < NumSingleJobs; BatchIndex++)
 			{
 				FShaderCompileJob& Job = OutSingleJobs.AddDefaulted_GetRef();
 				// Deserialize the job's inputs.
 				Job.SerializeWorkerInput(InputFile);
 				Job.Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
+				if (bIsDebugCompile)
+				{
+
+					// this should only be used in debug compile mode; in this case we expect either a single job or a single pipeline job
+					check(DebugSourceFiles.Num() == 1 && NumSingleJobs == 1);
+					SetupDebugCompile(Job, *DebugSourceFiles[0]);
+				}
 
 				// Process the job.
-				CompileShader(GetShaderFormats(), Job, WorkingDirectory, &GNumProcessedJobs); 
+				CompileShader(GetShaderFormats(), Job, WorkingDirectory, &GNumProcessedJobs);
+				if (bIsDebugCompile)
+				{
+					// if we're in debug compile mode and we have a single job, skip the pipeline job section below so
+					// we can check that in either debug compile case we have the correct number of debug source files.
+					return;
+				}
 			}
 		}
 
@@ -727,14 +783,20 @@ private:
 			OutPipelineNames.Reserve(NumPipelines);
 			OutPipelineJobs.Reserve(NumPipelines);
 
+			// ensure that we are only compiling a single pipeline if debug source files were specified
+			check(!bIsDebugCompile || NumPipelines == 1);
+
 			for (int32 Index = 0; Index < NumPipelines; ++Index)
 			{
 				FString& PipelineName = OutPipelineNames.AddDefaulted_GetRef();
 				InputFile << PipelineName;
-				
+
 				int32 NumStages = 0;
 				InputFile << NumStages;
 				FShaderPipelineCompileJob& PipelineJob = OutPipelineJobs.Emplace_GetRef(NumStages);
+
+				// if debug source files are specified ensure the number of files matches the number of pipeline stages
+				check(!bIsDebugCompile || DebugSourceFiles.Num() == NumStages);
 
 				for (int32 StageIndex = 0; StageIndex < NumStages; ++StageIndex)
 				{
@@ -742,6 +804,11 @@ private:
 					FShaderCompileJob* Job = PipelineJob.StageJobs[StageIndex]->GetSingleShaderJob();
 					Job->SerializeWorkerInput(InputFile);
 					Job->Input.DeserializeSharedInputs(InputFile, SharedEnvironments, ParameterStructures);
+
+					if (bIsDebugCompile)
+					{
+						SetupDebugCompile(*Job, *DebugSourceFiles[StageIndex]);
+					}
 
 					// SCW doesn't run DDPI, GShaderHasCache Initialize is run  at start with no knowledge of the CustomPlatforms
 					// CustomPlatforms are known when we parse the WorkerInput so we populate the Directory here
@@ -935,151 +1002,6 @@ private:
 	}
 };
 
-static void DirectCompile(const TArray<const class IShaderFormat*>& ShaderFormats)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(DirectCompile);
-
-	// Find all the info required for compiling a single shader
-	TArray<FString> Tokens, Switches;
-	FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
-
-	FString InputFile;
-
-	FName FormatName;
-	FName ShaderPlatformName;
-	FString Entry = TEXT("Main");
-	uint32 SupportedHardwareMask = 0;
-	FString DumpDebugInfoPath;
-	bool bPipeline = false;
-	EShaderFrequency Frequency = SF_Pixel;
-	TArray<FString> UsedOutputs;
-	bool bIncludeUsedOutputs = false;
-	uint64 CFlags = 0;
-	for (const FString& Token : Tokens)
-	{
-		if (Switches.Contains(Token))
-		{
-			if (Token.StartsWith(TEXT("format=")))
-			{
-				FormatName = FName(*Token.RightChop(7));
-			}
-			else if (Token.StartsWith(TEXT("entry=")))
-			{
-				Entry = Token.RightChop(6);
-
-				// Remove quotations marks at beginning and end; happens when multiple entry points are specified, e.g. -entry="closesthit=A anyhit=B"
-				if (Entry.Len() >= 2 && Entry[0] == TEXT('\"') && Entry[Entry.Len() - 1] == TEXT('\"'))
-				{
-					Entry = Entry.Mid(1, Entry.Len() - 2);
-				}
-			}
-			else if (Token.StartsWith(TEXT("shaderPlatformName=")))
-			{
-				ShaderPlatformName = FName(*Token.RightChop(19));
-			}
-			else if (Token.StartsWith(TEXT("supportedHardwareMask=")))
-			{
-				SupportedHardwareMask = (uint32)FCString::Atoi64(*Token.RightChop(22));
-			}
-			else if (Token.StartsWith(TEXT("DebugInfoPath=")))
-			{
-				DumpDebugInfoPath = Token.RightChop(14);
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("ps")))
-			{
-				Frequency = SF_Pixel;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("vs")))
-			{
-				Frequency = SF_Vertex;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("ms")))
-			{
-				Frequency = SF_Mesh;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("as")))
-			{
-				Frequency = SF_Amplification;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("gs")))
-			{
-				Frequency = SF_Geometry;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("cs")))
-			{
-				Frequency = SF_Compute;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("rgs")))
-			{
-				Frequency = SF_RayGen;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("rms")))
-			{
-				Frequency = SF_RayMiss;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("rhs")))
-			{
-				Frequency = SF_RayHitGroup;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("rcs")))
-			{
-				Frequency = SF_RayCallable;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("wrs")))
-			{
-				Frequency = SF_WorkGraphRoot;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("wcs")))
-			{
-				Frequency = SF_WorkGraphComputeNode;
-			}
-			else if (!FCString::Strcmp(*Token, TEXT("pipeline")))
-			{
-				bPipeline = true;
-			}
-			else if (Token.StartsWith(TEXT("usedoutputs=")))
-			{
-				FString Outputs = Token.RightChop(12);
-				bIncludeUsedOutputs = true;
-				FString LHS, RHS;
-				while (Outputs.Split(TEXT("+"), &LHS, &RHS))
-				{
-					Outputs = RHS;
-					UsedOutputs.Add(LHS);
-				}
-				UsedOutputs.Add(Outputs);
-			}
-		}
-		else
-		{
-			if (InputFile.Len() == 0)
-			{
-				InputFile = Token;
-			}
-		}
-	}
-
-	FString Dir = FPlatformProcess::UserTempDir();
-
-	FShaderCompileJob Job;
-	Job.Input.EntryPointName = Entry;
-	Job.Input.ShaderFormat = FormatName;
-	Job.Input.ShaderPlatformName = ShaderPlatformName;
-	Job.Input.SupportedHardwareMask = SupportedHardwareMask;
-	Job.Input.VirtualSourceFilePath = InputFile;
-	Job.Input.Target.Platform =  ShaderFormatNameToShaderPlatform(FormatName);
-	Job.Input.Target.Frequency = Frequency;
-	Job.Input.DumpDebugInfoPath = DumpDebugInfoPath;
-	Job.Input.bCompilingForShaderPipeline = bPipeline;
-	Job.Input.bIncludeUsedOutputs = bIncludeUsedOutputs;
-	Job.Input.UsedOutputs = UsedOutputs;
-	Job.Input.DebugInfoFlags = EShaderDebugInfoFlags::CompileFromDebugUSF;
-
-	FShaderCompilerOutput Output;
-	CompileShader(GetShaderFormats(), Job, Dir, &GNumProcessedJobs);
-}
-
-
 /** 
  * Main entrypoint, guarded by a try ... except.
  * This expects 4 parameters:
@@ -1088,7 +1010,7 @@ static void DirectCompile(const TArray<const class IShaderFormat*>& ShaderFormat
  *		The parent process Id
  *		The thread Id corresponding to this worker
  */
-static int32 GuardedMain(int32 argc, TCHAR* argv[], FString& CrashOutputFile, bool bDirectMode)
+static int32 GuardedMain(int32 argc, TCHAR* argv[], FString& CrashOutputFile)
 {
 	FString ExtraCmdLine = TEXT("-NOPACKAGECACHE -ReduceThreadUsage -cpuprofilertrace -nocrashreports");
 
@@ -1194,7 +1116,7 @@ static int32 GuardedMain(int32 argc, TCHAR* argv[], FString& CrashOutputFile, bo
 	// We just enumerate the shader formats here for debugging.
 	const TArray<const class IShaderFormat*>& ShaderFormats = GetShaderFormats();
 	check(ShaderFormats.Num());
-	TMap<FString, uint32> FormatVersionMap;
+	TMap<FName, uint32> FormatVersionMap;
 	for (int32 Index = 0; Index < ShaderFormats.Num(); Index++)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ShaderFormat);
@@ -1206,34 +1128,28 @@ static int32 GuardedMain(int32 argc, TCHAR* argv[], FString& CrashOutputFile, bo
 		{
 			UE_LOG(LogShaders, Display, TEXT("Available Shader Format %s"), *OutFormats[InnerIndex].ToString());
 			uint32 Version = ShaderFormats[Index]->GetVersion(OutFormats[InnerIndex]);
-			FormatVersionMap.Add(OutFormats[InnerIndex].ToString(), Version);
+			FormatVersionMap.Add(OutFormats[InnerIndex], Version);
 		}
 	}
 
 	GLastCompileTime = FPlatformTime::Seconds();
 
-	if (bDirectMode)
-	{
-		DirectCompile(ShaderFormats);
-	}
-	else
-	{
 #if PLATFORM_WINDOWS
-		//@todo - would be nice to change application name or description to have the ThreadId in it for debugging purposes
-		SetConsoleTitle(argv[3]);
+	//@todo - would be nice to change application name or description to have the ThreadId in it for debugging purposes
+	SetConsoleTitle(argv[3]);
 #endif
 
-		TRACE_CPUPROFILER_EVENT_SCOPE(FWorkLoop);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWorkLoop);
 
-		FWorkLoop WorkLoop(argv[2], argv[1], argv[4], argv[5], FormatVersionMap);
-		WorkLoop.Loop(CrashOutputFile);
-	}
+	FWorkLoop WorkLoop(argv[2], argv[1], argv[4], argv[5], FormatVersionMap);
+	WorkLoop.Loop(CrashOutputFile);
+	
 
 	return 0;
 }
 
 
-static int32 GuardedMainWrapper(int32 ArgC, TCHAR* ArgV[], FString& CrashOutputFile, bool bDirectMode)
+static int32 GuardedMainWrapper(int32 ArgC, TCHAR* ArgV[], FString& CrashOutputFile)
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
 	// We need to know whether we are using XGE now, in case an exception
@@ -1256,7 +1172,7 @@ static int32 GuardedMainWrapper(int32 ArgC, TCHAR* ArgV[], FString& CrashOutputF
 	if (FPlatformMisc::IsDebuggerPresent())
 #endif
 	{
-		ReturnCode = GuardedMain(ArgC, ArgV, CrashOutputFile, bDirectMode);
+		ReturnCode = GuardedMain(ArgC, ArgV, CrashOutputFile);
 	}
 #if PLATFORM_WINDOWS
 	else
@@ -1268,7 +1184,7 @@ static int32 GuardedMainWrapper(int32 ArgC, TCHAR* ArgV[], FString& CrashOutputF
 		__try
 		{
 			GIsGuarded = 1;
-			ReturnCode = GuardedMain(ArgC, ArgV, CrashOutputFile, bDirectMode);
+			ReturnCode = GuardedMain(ArgC, ArgV, CrashOutputFile);
 			GIsGuarded = 0;
 		}
 		__except(HandleShaderCompileException(GetExceptionInformation(), ExceptionMsg, ExceptionCallStack))
@@ -1348,31 +1264,18 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	FString OutputFilePath;
 
-	bool bDirectMode = false;
-	for (int32 Index = 1; Index < ArgC; ++Index)
+	if (ArgC < 6)
 	{
-		if (FCString::Strcmp(ArgV[Index], TEXT("-directcompile")) == 0)
-		{
-			bDirectMode = true;
-			break;
-		}
+		printf("ShaderCompileWorker (v%d) is called by UnrealEditor, it requires specific command line arguments.\n", ShaderCompileWorkerOutputVersion);
+		return -1;
 	}
 
-	if (!bDirectMode)
-	{
-		if (ArgC < 6)
-		{
-			printf("ShaderCompileWorker (v%d) is called by UnrealEditor, it requires specific command line arguments.\n", ShaderCompileWorkerOutputVersion);
-			return -1;
-		}
+	// Game exe can pass any number of parameters through with appGetSubprocessCommandline
+	// so just make sure we have at least the minimum number of parameters.
+	check(ArgC >= 6);
 
-		// Game exe can pass any number of parameters through with appGetSubprocessCommandline
-		// so just make sure we have at least the minimum number of parameters.
-		check(ArgC >= 6);
+	OutputFilePath = ArgV[1];
+	OutputFilePath += ArgV[5];
 
-		OutputFilePath = ArgV[1];
-		OutputFilePath += ArgV[5];
-	}
-
-	return GuardedMainWrapper(ArgC, ArgV, OutputFilePath, bDirectMode);
+	return GuardedMainWrapper(ArgC, ArgV, OutputFilePath);
 }

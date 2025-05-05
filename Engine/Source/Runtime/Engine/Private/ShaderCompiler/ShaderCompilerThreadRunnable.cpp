@@ -6,7 +6,6 @@
 =============================================================================*/
 
 #include "ShaderCompilerPrivate.h"
-#include "ShaderCompilerMemoryLimit.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/PlatformFile.h"
@@ -18,6 +17,7 @@
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "ProfilingDebugging/StallDetector.h"
+#include "ShaderCompilerMemoryLimit.h"
 #include "ShaderCompileWorkerUtil.h"
 
 
@@ -836,8 +836,6 @@ void FShaderCompileThreadRunnable::CompileDirectlyThroughDll()
 
 		if (CurrentWorkerInfo.QueuedJobs.Num() > 0)
 		{
-			FShaderCompileWorkerUtil::DumpDebugCompileInput(CurrentWorkerInfo.QueuedJobs);
-
 			for (int32 JobIndex = 0; JobIndex < CurrentWorkerInfo.QueuedJobs.Num(); JobIndex++)
 			{
 				FShaderCommonCompileJob& CurrentJob = *CurrentWorkerInfo.QueuedJobs[JobIndex];

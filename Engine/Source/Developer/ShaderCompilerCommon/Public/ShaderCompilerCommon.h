@@ -114,7 +114,8 @@ namespace UE::ShaderCompilerCommon
 		TFunction<FString()> AppendPreSource{};
 		TFunction<FString()> AppendPostSource{};
 		TArray<FAdditionalOutput> AdditionalOutputs;
-		bool bSourceOnly = false; // if true, will only output source .usf as directed and skip all other debug data artifacts
+		UE_DEPRECATED(5.7, "bSourceOnly flag on debug data options is no longer supported")
+		bool bSourceOnly = false;
 
 		SHADERCOMPILERCOMMON_API FString GetDebugShaderPath(const FShaderCompilerInput& Input, const TCHAR* Suffix = nullptr) const;
 	};
@@ -130,6 +131,13 @@ namespace UE::ShaderCompilerCommon
 	UE_DEPRECATED(5.6, "This function should only be used internally and will be removed from API")
 	extern SHADERCOMPILERCOMMON_API void DumpDebugShaderData(const FShaderCompilerInput& Input, const FString& PreprocessedSource, const FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
 
+	UE_DEPRECATED(5.7, "DumpExtendedDebugShaderData now requires a FShaderDebugDataContext struct parameter")
+		extern SHADERCOMPILERCOMMON_API void DumpExtendedDebugShaderData(
+			const FShaderCompilerInput& Input,
+			const FShaderPreprocessOutput& PreprocessOutput,
+			const FShaderCompilerOutput& Output,
+			const UE::ShaderCompilerCommon::FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
+
 	/*
 	 * Dumps extended debug information; including all outputs from DumpDebugShaderData as well as the following:
 	 *		- OutputHash.txt file containing the SHA hash of the shader job output
@@ -144,15 +152,17 @@ namespace UE::ShaderCompilerCommon
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,
 		const FShaderCompilerOutput& Output,
+		FShaderDebugDataContext& Ctx,
 		const UE::ShaderCompilerCommon::FDebugShaderDataOptions& Options = FDebugShaderDataOptions());
 
+	UE_DEPRECATED(5.7, "No longer used")
 	extern SHADERCOMPILERCOMMON_API void SerializeEnvironmentFromBase64(FShaderCompilerEnvironment& Env, const FString& DebugUSF);
+	UE_DEPRECATED(5.7, "No longer used")
 	extern SHADERCOMPILERCOMMON_API FString SerializeEnvironmentToBase64(const FShaderCompilerEnvironment& Env);
 
 	/*
 	 * Constructs the modified preprocessed source that would be dumped to a .usf file via DumpDebugShaderData, including the following additions:
-	 * - resource table debug information
-	 * - commandlines for running ShaderCompileWorker in DirectCompile mode (one which re-runs the preprocessor and one which bypasses it)
+	 * - comments containing the names and values of all defines when preprocessing this shader
 	 * - a comment containing the FShaderCompilerInput DebugDescription
 	 * - any additions performed by the AppendPreSource/AppendPostSource TFunctions
 	 * @param	Input The input of the compilation job
@@ -177,9 +187,10 @@ namespace UE::ShaderCompilerCommon
 		virtual SHADERCOMPILERCOMMON_API void OutputDebugData(
 			const FShaderCompilerInput& Input,
 			const FShaderPreprocessOutput& PreprocessOutput,
-			const FShaderCompilerOutput& Output) const override;
+			const FShaderCompilerOutput& Output,
+			FShaderDebugDataContext& Ctx) const override;
 
-		virtual SHADERCOMPILERCOMMON_API void OutputDebugDataMinimal(const FShaderCompilerInput& Input) const override;
+		virtual SHADERCOMPILERCOMMON_API void OutputDebugDataMinimal(const FShaderCompilerInput& Input, FShaderDebugDataContext& Ctx) const override;
 	};
 }
 

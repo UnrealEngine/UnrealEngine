@@ -329,14 +329,6 @@ static FAutoConsoleVariableRef CVarDumpShaderDebugBindlessNames(
 	TEXT("When set to 1, will add bindless folder names.")
 	);
 
-static int32 GDumpShaderDebugInfoSCWCommandLine = 0;
-static FAutoConsoleVariableRef CVarDumpShaderDebugSCWCommandLine(
-	TEXT("r.DumpShaderDebugWorkerCommandLine"),
-	GDumpShaderDebugInfoSCWCommandLine,
-	TEXT("Only valid when r.DumpShaderDebugInfo > 0.\n")
-	TEXT("When set to 1, it will generate a file that can be used with ShaderCompileWorker's -directcompile.")
-	);
-
 static int32 GShaderMapCompilationTimeout = 2 * 60 * 60;	// anything below an hour can hit a false positive
 static FAutoConsoleVariableRef CVarShaderMapCompilationTimeout(
 	TEXT("r.ShaderCompiler.ShadermapCompilationTimeout"),
@@ -1344,10 +1336,6 @@ FShaderCompilingManager::EDumpShaderDebugInfo FShaderCompilingManager::GetDumpSh
 EShaderDebugInfoFlags FShaderCompilingManager::GetDumpShaderDebugInfoFlags() const
 {
 	EShaderDebugInfoFlags Flags = EShaderDebugInfoFlags::Default;
-	if (GDumpShaderDebugInfoSCWCommandLine)
-	{
-		Flags |= EShaderDebugInfoFlags::DirectCompileCommandLine;
-	}
 	
 	if (CVarDebugDumpJobInputHashes.GetValueOnAnyThread())
 	{
@@ -2487,23 +2475,26 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 		for (int32 FinishedJobIndex = 0; FinishedJobIndex < Results.FinishedJobs.Num(); ++FinishedJobIndex)
 		{
 			FShaderCommonCompileJobPtr Job = Results.FinishedJobs[FinishedJobIndex];
-			bool bReissue = false;
-			Job->ForEachSingleShaderJob([&bReissue, bRetryCompile](FShaderCompileJob& SingleJob)
+			bool bReissue = false, bEnableDebug = false;
+			Job->ForEachSingleShaderJob([&bReissue, &bEnableDebug, bRetryCompile](FShaderCompileJob& SingleJob)
 				{
-					// this will set bReissue to true if any stage of a pipeline job failed, so the entire pipeline job will be 
-					// resubmitted, but only the failed stage(s) will have debug info enabled on the re-run.
-					bool bShouldRecompileForDebug = GShaderCompilingManager->ShouldRecompileToDumpShaderDebugInfo(SingleJob);
 					// reissue the job if either we want to dump debug info for it, or a retry was requested above for any failed jobs
-					bReissue = bShouldRecompileForDebug || (bRetryCompile && !SingleJob.bSucceeded);
-					if (bShouldRecompileForDebug)
-					{
-						SingleJob.Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(SingleJob.Input);
-						// Any reissued jobs due to this condition will dump debug information, so increment the dump count here
-						GShaderCompilingManager->IncrementNumDumpedShaderSources();
-					}
+					bEnableDebug = GShaderCompilingManager->ShouldRecompileToDumpShaderDebugInfo(SingleJob);
+					bReissue = bEnableDebug || (bRetryCompile && !SingleJob.bSucceeded);
 				});
 			if (bReissue)
 			{
+				if (bEnableDebug)
+				{
+					// if any stage of a pipeline job is reissued to dump debug info, we need to enable debug info on all stages of the job
+					// since the debug information relies on debug source files existing for every stage
+					Job->ForEachSingleShaderJob([](FShaderCompileJob& SingleJob)
+						{
+							SingleJob.Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(SingleJob.Input);
+							// Any reissued jobs due to this condition will dump debug information, so increment the dump count here
+							GShaderCompilingManager->IncrementNumDumpedShaderSources();
+						});
+				}
 				bAnyReissued = true;
 				ReissueJobs.Add(Job);
 				// remove the job we will reissue from the finished jobs list; no point in allowing shrinking as it will grow again below when the reissued jobs finish

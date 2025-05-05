@@ -1563,20 +1563,15 @@ double FShaderJobCache::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob,
 
 	FinishedJob->UpdateStatus(Status);
 
-	bool bCompilationSkipped =
-		FinishedJob->JobStatusPtr->GetIsDuplicate() ||
-		(Status == EShaderCompileJobStatus::Skipped) ||
-		(Status == EShaderCompileJobStatus::CompleteFoundInCache) ||
-		(Status == EShaderCompileJobStatus::CompleteFoundInDDC);
-								
-	if (!bCompilationSkipped)
+	if (!FinishedJob->JobStatusPtr->WasCompilationSkipped())
 	{
 		AddToCacheAndProcessPending(FinishedJob);
 	}
 
-	FinishedJob->OnComplete();
+	FShaderDebugDataContext Ctx;
+	FinishedJob->OnComplete(Ctx);
 
-	GShaderCompilerStats->RegisterFinishedJob(*FinishedJob, bCompilationSkipped);
+	GShaderCompilerStats->RegisterFinishedJob(*FinishedJob);
 
 	{
 		// Need to protect writes to FShaderMapCompileResults

@@ -54,6 +54,7 @@ public:
 	{
 		None = 0,
 		CompressTaskFile = 1 << 0,
+		SkipSource = 1 << 1,
 	};
 
 	enum class EReadTasksFlags : uint8
@@ -63,7 +64,7 @@ public:
 	};
 
 	RENDERCORE_API static void LogQueuedCompileJobs(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, int32 NumProcessedJobs);
-	RENDERCORE_API static void DumpDebugCompileInput(TConstArrayView<FShaderCommonCompileJobPtr> QueuedJobs);
+	RENDERCORE_API static void DumpDebugCompileInput(FShaderCommonCompileJob& Job, FShaderDebugDataContext& Ctx);
 	RENDERCORE_API static bool WriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& TransferFile, EWriteTasksFlags Flags = EWriteTasksFlags::None);
 	RENDERCORE_API static FSCWErrorCode::ECode ReadTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& OutputFile, FShaderCompileWorkerDiagnostics* OutWorkerDiagnostics, EReadTasksFlags Flags = EReadTasksFlags::None);
 

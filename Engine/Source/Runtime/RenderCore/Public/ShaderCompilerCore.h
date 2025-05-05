@@ -28,7 +28,7 @@ class FShaderPipelineCompileJob;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
 
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
-inline const int32 ShaderCompileWorkerInputVersion = 29;
+inline const int32 ShaderCompileWorkerInputVersion = 30;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
 inline const int32 ShaderCompileWorkerOutputVersion = 28;
 // this is for the protocol, not the data.
@@ -172,7 +172,7 @@ namespace FOodleDataCompression
 enum class EShaderDebugInfoFlags : uint8
 {
 	Default = 0,
-	DirectCompileCommandLine = 1 << 0,
+	DirectCompileCommandLine UE_DEPRECATED(5.7, "DirectCompile has been renamed DebugCompile and DebugCompileArgs.txt is dumped by default") = 1 << 0,
 	InputHash = 1 << 1,
 	Diagnostics = 1 << 2,
 	ShaderCodeBinary = 1 << 3,
@@ -183,6 +183,12 @@ enum class EShaderDebugInfoFlags : uint8
 ENUM_CLASS_FLAGS(EShaderDebugInfoFlags)
 
 using FShaderCompilerInputHash = FBlake3Hash;
+
+struct FShaderDebugDataContext
+{
+	bool bIsPipeline = false;
+	TArray<FString> DebugSourceFiles;
+};
 
 /** Struct that gathers all readonly inputs needed for the compilation of a single shader. */
 struct FShaderCompilerInput
@@ -646,10 +652,16 @@ extern RENDERCORE_API bool CheckVirtualShaderFilePath(FStringView VirtualPath, T
  */
 extern RENDERCORE_API void FixupShaderFilePath(FString& VirtualFilePath, EShaderPlatform ShaderPlatform, const FName* ShaderPlatformName);
 
+enum class EConvertAndStripFlags : uint8
+{
+	None = 0,
+	NoSimdPadding = 1 << 0,
+};
+ENUM_CLASS_FLAGS(EConvertAndStripFlags);
 /**
  * Utility function to strip comments and convert source to ANSI, useful for preprocessing
  */
-extern RENDERCORE_API void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>& OutStripped);
+extern RENDERCORE_API void ShaderConvertAndStripComments(const FString& ShaderSource, TArray<ANSICHAR>& OutStripped, EConvertAndStripFlags Flags = EConvertAndStripFlags::None);
 
 /**
  * Loads the shader file with the given name.

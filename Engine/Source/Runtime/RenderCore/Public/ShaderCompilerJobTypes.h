@@ -101,12 +101,22 @@ public:
 		IsDuplicate.store(false);
 	}
 
+	bool WasCompilationSkipped() const
+	{
+		EShaderCompileJobStatus LocalStatus = GetStatus();
+
+		return GetIsDuplicate() ||
+		(LocalStatus == EShaderCompileJobStatus::Skipped) ||
+		(LocalStatus == EShaderCompileJobStatus::CompleteFoundInCache) ||
+		(LocalStatus == EShaderCompileJobStatus::CompleteFoundInDDC);
+	}
+
 	void SetStatus(EShaderCompileJobStatus NewStatus)
 	{
 		Status.store(NewStatus);
 	}
 
-	EShaderCompileJobStatus GetStatus()
+	EShaderCompileJobStatus GetStatus() const
 	{
 		return Status.load();
 	}
@@ -126,7 +136,7 @@ public:
 		InputHash = InInputHash;
 	}
 
-	const FShaderCompilerInputHash& GetInputHash()
+	const FShaderCompilerInputHash& GetInputHash() const
 	{
 		return InputHash ? *InputHash : FShaderCompilerInputHash::Zero;
 	}
@@ -240,8 +250,11 @@ public:
 	FShaderPipelineCompileJob* GetShaderPipelineJob();
 	const FShaderPipelineCompileJob* GetShaderPipelineJob() const;
 
-	// Executed for all jobs (including those read from cache) on completion.
+	UE_DEPRECATED(5.7, "Use overload of OnComplete accepting a context object")
 	virtual void OnComplete() = 0;
+
+	// Executed for all jobs (including those read from cache) on completion.
+	virtual void OnComplete(FShaderDebugDataContext& Ctx) = 0;
 
 	virtual void AppendDebugName(FStringBuilderBase& OutName) const = 0;
 
@@ -345,7 +358,10 @@ public:
 		SerializeOutput(Ctx, 0);
 	}
 
-	virtual RENDERCORE_API void OnComplete() override;
+	UE_DEPRECATED(5.7, "OnComplete now accepts a FDebugDataContext object")
+	virtual void OnComplete() override {}
+
+	virtual RENDERCORE_API void OnComplete(FShaderDebugDataContext& Ctx) override;
 	
 	virtual RENDERCORE_API void AppendDebugName(FStringBuilderBase& OutName) const override;
 
@@ -354,6 +370,8 @@ public:
 	
 	// Serializes only the subset of data written by ShaderCompiler and read from SCW when using worker processes.
 	RENDERCORE_API void SerializeWorkerInput(FArchive& Ar);
+
+	void SerializeWorkerInputNoSource(FArchive& Ar);
 
 	// Serializes the compile job for a cook artifact for later analysis in a commandlet.
 	RENDERCORE_API void SerializeArtifact(FArchive& Ar);
@@ -409,7 +427,9 @@ public:
 
 	virtual RENDERCORE_API void SerializeOutput(FShaderCacheSerializeContext& Ctx) override;
 
-	virtual RENDERCORE_API void OnComplete() override;
+	UE_DEPRECATED(5.7, "OnComplete now accepts a FDebugDataContext object")
+	void OnComplete() override {};
+	virtual RENDERCORE_API void OnComplete(FShaderDebugDataContext& Ctx) override;
 	virtual RENDERCORE_API void AppendDebugName(FStringBuilderBase& OutName) const override;
 	virtual RENDERCORE_API void AppendDiagnostics(FString& OutDiagnostics, int32 InJobIndex, int32 InNumJobs, const TCHAR* Indentation = nullptr) const override final;
 
