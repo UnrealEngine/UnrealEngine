@@ -713,6 +713,8 @@ int32 FPCGMetadataDomain::GetAttributeCount() const
 void FPCGMetadataDomain::GetAttributes(TArray<FName>& AttributeNames, TArray<EPCGMetadataTypes>& AttributeTypes) const
 {
 	AttributeLock.ReadLock();
+	AttributeNames.Reserve(AttributeNames.Num() + Attributes.Num());
+	AttributeTypes.Reserve(AttributeTypes.Num() + Attributes.Num());
 	for (const TPair<FName, FPCGMetadataAttributeBase*>& Attribute : Attributes)
 	{
 		check(Attribute.Value && Attribute.Value->Name == Attribute.Key);

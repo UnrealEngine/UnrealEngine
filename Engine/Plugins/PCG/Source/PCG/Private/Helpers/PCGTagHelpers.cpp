@@ -88,10 +88,22 @@ namespace Private
 		return SetAttributeFromTag(InTagData, InMetadata, PCGInvalidEntryKey, ESetAttributeFromTagFlags::OverwriteAttributeIfDifferentType);
 	}
 
-	bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InEntryKey, ESetAttributeFromTagFlags Flags, FParseTagResult* OutResult)
+	bool SetAttributeFromTag(const FString& InTag, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags, FParseTagResult* OutResult, TOptional<FName> OptionalAttributeName)
+	{
+		check(InMetadata);
+		return SetAttributeFromTag(InTag, InMetadata->GetDefaultMetadataDomain(), InKey, Flags, OutResult, std::move(OptionalAttributeName));
+	}
+	
+	bool SetAttributeFromTag(const FParseTagResult& InTagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InKey, ESetAttributeFromTagFlags Flags, TOptional<FName> OptionalAttributeName)
+	{
+		check(InMetadata);
+		return SetAttributeFromTag(InTagData, InMetadata->GetDefaultMetadataDomain(), InKey, Flags, std::move(OptionalAttributeName));
+	}
+
+	bool SetAttributeFromTag(const FString& InTag, FPCGMetadataDomain* InMetadata, PCGMetadataEntryKey InEntryKey, ESetAttributeFromTagFlags Flags, FParseTagResult* OutResult, TOptional<FName> OptionalAttributeName)
 	{
 		FParseTagResult TagData = ParseTag(InTag);
-		const bool bSetSuccess = SetAttributeFromTag(TagData, InMetadata, InEntryKey, Flags);
+		const bool bSetSuccess = SetAttributeFromTag(TagData, InMetadata, InEntryKey, Flags, std::move(OptionalAttributeName));
 
 		if (OutResult)
 		{
@@ -101,13 +113,13 @@ namespace Private
 		return bSetSuccess;
 	}
 
-	bool SetAttributeFromTag(const FParseTagResult& TagData, UPCGMetadata* InMetadata, PCGMetadataEntryKey InEntryKey, ESetAttributeFromTagFlags Flags)
+	bool SetAttributeFromTag(const FParseTagResult& TagData, FPCGMetadataDomain* InMetadata, PCGMetadataEntryKey InEntryKey, ESetAttributeFromTagFlags Flags, TOptional<FName> OptionalAttributeName)
 	{
 		check(InMetadata);
 
 		if (TagData.IsValid())
 		{
-			FName AttributeName(TagData.Attribute);
+			const FName AttributeName = OptionalAttributeName.Get(/*DefaultValue=*/ *TagData.Attribute);
 
 			auto SetValue = [InMetadata, &AttributeName, InEntryKey, Flags](auto DefaultValue, auto Value)
 			{
