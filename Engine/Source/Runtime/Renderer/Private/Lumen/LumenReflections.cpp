@@ -387,7 +387,7 @@ bool LumenReflections::UseSurfaceCacheFeedback()
 	return CVarLumenReflectionsSurfaceCacheFeedback.GetValueOnRenderThread() != 0;
 }
 
-bool LumenReflections::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod)
+bool LumenReflections::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod)
 {
 	// Disable async if hit-lighting is used and RHI doesn't support async DispatchRays
 	if (!GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch && Lumen::UseHardwareRayTracing(ViewFamily))
@@ -403,7 +403,7 @@ bool LumenReflections::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffu
 
 	return Lumen::UseAsyncCompute(ViewFamily) 
 		&& CVarLumenReflectionsAsyncCompute.GetValueOnRenderThread() != 0
-		&& CVarLumenAllowReflections.GetValueOnRenderThread() != 0;
+		&& ReflectionsMethod == EReflectionsMethod::Lumen;
 }
 
 void LumenReflections::SetupCompositeParameters(const FViewInfo& View, LumenReflections::FCompositeParameters& OutParameters)

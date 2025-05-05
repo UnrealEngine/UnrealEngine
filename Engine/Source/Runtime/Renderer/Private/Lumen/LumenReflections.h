@@ -19,6 +19,7 @@ class FViewInfo;
 struct FLumenSceneFrameTemporaries;
 struct FSceneTextures;
 enum class EDiffuseIndirectMethod;
+enum class EReflectionsMethod;
 enum class ERDGPassFlags : uint16;
 
 namespace LumenRadianceCache
@@ -35,7 +36,7 @@ namespace LumenReflections
 	END_SHADER_PARAMETER_STRUCT()
 
 	void SetupCompositeParameters(const FViewInfo& View, LumenReflections::FCompositeParameters& OutParameters);
-	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod);
+	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod);
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenReflectionsVisualizeTracesParameters, )
