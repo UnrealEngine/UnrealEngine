@@ -263,9 +263,9 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 
 	const TArray<EMetaHumanCharacterThumbnailCameraPosition> ThumbnailPositionsToUpdate =
 	{
-		{ EMetaHumanCharacterThumbnailCameraPosition::Face },
-		{ EMetaHumanCharacterThumbnailCameraPosition::Body },
-		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Face },
+		EMetaHumanCharacterThumbnailCameraPosition::Face,
+		EMetaHumanCharacterThumbnailCameraPosition::Body,
+		EMetaHumanCharacterThumbnailCameraPosition::Character_Face,
 	};
 
 	UPackage* CharacterPackage = InCharacter->GetPackage();
