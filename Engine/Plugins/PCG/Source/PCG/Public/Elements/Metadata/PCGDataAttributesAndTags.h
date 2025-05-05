@@ -55,7 +55,7 @@ public:
 
 	// Do not output the value of the attribute in the tag (e.g. MyAttr:1), but only the attribute name (e.g. MyAttr)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Settings", meta = (PCG_Overridable))
-	bool bDiscardAttributeValue = true;
+	bool bDiscardAttributeValue = false;
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
