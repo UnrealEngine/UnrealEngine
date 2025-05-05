@@ -361,6 +361,9 @@ RENDERCORE_API bool IsWaterDistanceFieldShadowEnabled(const FStaticShaderPlatfor
 /** Returns if water needs a separate main directional light texture. This is for a platofrm so can be used at cook time or at runtime. */
 RENDERCORE_API bool IsWaterSeparateMainDirLightEnabled(const FStaticShaderPlatform Platform);
 
+/** Returns if Mobile Distance Field AO Enabled. */
+RENDERCORE_API bool IsMobileDistanceFieldAOEnabled(const FStaticShaderPlatform Platform);
+
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel);
 
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform);

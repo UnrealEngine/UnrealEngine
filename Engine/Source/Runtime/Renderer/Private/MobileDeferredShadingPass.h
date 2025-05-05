@@ -25,4 +25,5 @@ void MobileDeferredShadingPass(
 	const FScene& Scene, 
 	const FSortedLightSetSceneInfo& SortedLightSet,
 	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos,
-	EMobileSSRQuality MobileSSRQuality);
+	EMobileSSRQuality MobileSSRQuality,
+	FRDGTextureRef DynamicBentNormalAOTexture = nullptr);

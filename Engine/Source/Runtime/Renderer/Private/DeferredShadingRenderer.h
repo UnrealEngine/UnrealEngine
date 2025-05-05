@@ -710,27 +710,6 @@ private:
 		const FSceneTextures& SceneTextures,
 		TArray<FRDGTextureRef>& DynamicBentNormalAOTextures);
 
-	/** Render Ambient Occlusion using mesh distance fields and the surface cache, which supports dynamic rigid meshes. */
-	void RenderDistanceFieldLighting(
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
-		const class FDistanceFieldAOParameters& Parameters,
-		TArray<FRDGTextureRef>& OutDynamicBentNormalAOTextures,
-		bool bModulateToSceneColor,
-		bool bVisualizeAmbientOcclusion);
-
-	/** Render Ambient Occlusion using mesh distance fields on a screen based grid. */
-	void RenderDistanceFieldAOScreenGrid(
-		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
-		const FViewInfo& View,
-		const FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters,
-		FRDGBufferRef ObjectTilesIndirectArguments,
-		const FTileIntersectionParameters& TileIntersectionParameters,
-		const FDistanceFieldAOParameters& Parameters,
-		FRDGTextureRef DistanceFieldNormal,
-		FRDGTextureRef& OutDynamicBentNormalAO);
-
 	void RenderMegaLights(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
@@ -935,12 +914,7 @@ private:
 	/** Renders indirect shadows from capsules modulated onto scene color. */
 	void RenderIndirectCapsuleShadows(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures) const;
 
-	/** Renders capsule shadows for movable skylights, using the cone of visibility (bent normal) from DFAO. */
-	void RenderCapsuleShadowsForMovableSkylight(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer,
-		FRDGTextureRef& BentNormalOutput) const;
+	
 
 	void RenderDeferredShadowProjections(
 		FRDGBuilder& GraphBuilder,

@@ -78,6 +78,8 @@
 #include "GenerateMips.h"
 #include "MobileSSR.h"
 #include "ViewData.h"
+#include "DistanceFieldAmbientOcclusion.h"
+#include "DistanceFieldLightingShared.h"
 
 uint32 GetShadowQuality();
 
@@ -230,6 +232,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileRenderPassParameters,)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LocalFogVolumeTileDataBuffer)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, HalfResLocalFogVolumeViewSRV)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, HalfResLocalFogVolumeDepthSRV)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BentNormalAOTexture)
 	RDG_TEXTURE_ACCESS(ColorGradingLUT, ERHIAccess::SRVGraphics)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -312,6 +315,7 @@ FMobileSceneRenderer::FMobileSceneRenderer(const FSceneViewFamily* InViewFamily,
 	bShouldRenderCustomDepth = false;
 	bRequiresAmbientOcclusionPass = false;
 	bRequiresShadowProjections = false;
+	bEnableDistanceFieldAO = false;
 	bIsFullDepthPrepassEnabled = (Scene->EarlyZPassMode == DDM_AllOpaque || Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity);
 	bIsMaskedOnlyDepthPrepassEnabled = Scene->EarlyZPassMode == DDM_MaskedOnly;
 	bEnableClusteredLocalLights = MobileForwardEnableLocalLights(ShaderPlatform);
@@ -614,6 +618,18 @@ void FMobileSceneRenderer::InitViews(
 	// never keep MSAA depth if SceneDepthAux is enabled
 	bKeepDepthContent = ((NumMSAASamples > 1) && bRequiresSceneDepthAux) ? false : bKeepDepthContent;
 
+	extern int32 GDistanceFieldAOApplyToStaticIndirect;
+	bEnableDistanceFieldAO =
+		Scene->SkyLight && Scene->SkyLight->bCastShadows
+		&& ShouldRenderDeferredDynamicSkyLight(Scene, ViewFamily)
+		&& AnyViewHasGIMethodSupportingDFAO()
+		&& (Views[0].GlobalDistanceFieldInfo.Clipmaps.Num() > 0)
+		&& !GDistanceFieldAOApplyToStaticIndirect
+		&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags)
+		&& ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views)
+		&& ViewFamily.EngineShowFlags.AmbientOcclusion
+		&& !Views[0].bIsReflectionCapture;
+	
 	// Depth is needed for Editor Primitives
 	if (bShouldCompositeEditorPrimitives)
 	{
@@ -1409,6 +1425,13 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bRequiresAmbientOcclusionPass)
 		{
 			RenderAmbientOcclusion(GraphBuilder, SceneTextures.Depth.Resolve, SceneTextures.ScreenSpaceAO);
+		}
+
+		if (bEnableDistanceFieldAO && (!bDeferredShading || !bRequiresMultiPass))
+		{
+			TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
+			const float OcclusionMaxDistance = Scene->SkyLight && !Scene->SkyLight->bWantsStaticShadowing ? Scene->SkyLight->OcclusionMaxDistance : Scene->DefaultMaxDistanceFieldOcclusionDistance;
+			RenderDistanceFieldLighting(GraphBuilder, SceneTextures, FDistanceFieldAOParameters(OcclusionMaxDistance), DynamicBentNormalAOTextures, false, false, true);
 		}
 
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresShadowProjections is set to false in InitViews()
@@ -2353,17 +2376,30 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		}
 	}
 
+	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
+	if(bEnableDistanceFieldAO)
+	{
+		SceneTextures.MobileSetupMode = 
+			EMobileSceneTextureSetupMode::SceneDepth |
+			EMobileSceneTextureSetupMode::GBuffers;
+		SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
+		FDistanceFieldAOParameters Parameters(Scene->SkyLight->OcclusionMaxDistance, Scene->SkyLight->Contrast);
+		RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false, false);
+	}
+
 	// Lighting and translucency
+	uint32 ViewIndex = 0;
 	for (FRenderViewContext& ViewContext : RenderViews)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
-
+		const uint32 CurrentViewIndex = ViewIndex++;
 		SCOPED_GPU_MASK(GraphBuilder.RHICmdList, !View.IsInstancedStereoPass() ? View.GPUMask : (View.GPUMask | View.GetInstancedView()->GPUMask));
 		SCOPED_CONDITIONAL_DRAW_EVENTF(GraphBuilder.RHICmdList, EventView, RenderViews.Num() > 1, TEXT("View%d"), ViewContext.ViewIndex);
 
 		View.BeginRenderView();
 		UpdateDirectionalLightUniformBuffers(GraphBuilder, View);
 
+		FRDGTextureRef DynamicBentNormalAOTexture = DynamicBentNormalAOTextures.IsEmpty() ? nullptr : DynamicBentNormalAOTextures[CurrentViewIndex];;
 		auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 		PassParameters->View = View.GetShaderParameters();
 
@@ -2379,6 +2415,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		PassParameters->LocalFogVolumeTileDataBuffer = View.LocalFogVolumeViewData.GPUTileDataBufferSRV;
 		PassParameters->HalfResLocalFogVolumeViewSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeViewSRV;
 		PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
+		PassParameters->BentNormalAOTexture = DynamicBentNormalAOTexture;
 		// Only SceneColor and Depth
 		PassParameters->RenderTargets[0] = BasePassRenderTargets[0];
 		PassParameters->RenderTargets.DepthStencil = BasePassRenderTargets.DepthStencil;
@@ -2398,7 +2435,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			{
 				FViewInfo& View = *ViewContext.ViewInfo;
 
-				MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality);
+				MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->BentNormalAOTexture);
 				RenderFog(RHICmdList, View);
 
 				// Draw translucency.

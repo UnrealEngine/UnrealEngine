@@ -70,7 +70,7 @@ extern bool DistanceFieldAOUseHistory(const FViewInfo& View);
 
 bool ShouldCompileDFScreenGridLightingShaders(EShaderPlatform ShaderPlatform)
 {
-	return ShouldCompileDistanceFieldShaders(ShaderPlatform) && !IsMobilePlatform(ShaderPlatform);
+	return ShouldCompileDistanceFieldShaders(ShaderPlatform);
 }
 
 FVector2f GetJitterOffset(const FViewInfo& View)
@@ -152,7 +152,7 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenGridParameters, ScreenGridParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGlobalDistanceFieldParameters2, GlobalDistanceFieldParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAOSampleParameters, AOSampleParameters)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER(float, TanConeHalfAngle)
 		RDG_BUFFER_ACCESS(ObjectTilesIndirectArguments, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
@@ -196,7 +196,7 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGlobalDistanceFieldParameters2, GlobalDistanceFieldParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FAOSampleParameters, AOSampleParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<FVector4f>, TileConeDepthRanges)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER(FIntPoint, TileListGroupSize)
 		SHADER_PARAMETER(float, TanConeHalfAngle)
 	END_SHADER_PARAMETER_STRUCT()
@@ -253,6 +253,15 @@ public:
 		OutEnvironment.SetDefine(TEXT("COMBINE_CONES_SIZEX"), GCombineConesSizeX);
 		OutEnvironment.SetDefine(TEXT("TRACE_DOWNSAMPLE_FACTOR"), GConeTraceDownsampleFactor);
 
+		if (IsMobilePlatform(Parameters.Platform) && !IsMobileDeferredShadingEnabled(Parameters.Platform))
+		{
+			OutEnvironment.SetDefine(TEXT("ROTATE_WITH_TANGENT"), 0);
+		}
+		else
+		{
+			OutEnvironment.SetDefine(TEXT("ROTATE_WITH_TANGENT"), 1);
+		}
+
 		// To reduce shader compile time of compute shaders with shared memory, doesn't have an impact on generated code with current compiler (June 2010 DX SDK)
 		OutEnvironment.CompilerFlags.Add(CFLAG_StandardOptimization);
 	}
@@ -264,7 +273,7 @@ void PostProcessBentNormalAOScreenGrid(
 	FRDGBuilder& GraphBuilder, 
 	const FDistanceFieldAOParameters& Parameters, 
 	const FViewInfo& View,
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer,
+	const FSceneTextures& SceneTextures,
 	FRDGTextureRef VelocityTexture,
 	FRDGTextureRef BentNormalInterpolation,
 	FRDGTextureRef DistanceFieldNormal,
@@ -278,7 +287,7 @@ void PostProcessBentNormalAOScreenGrid(
 		GraphBuilder,
 		View,
 		TEXT("DistanceFieldAOHistory"),
-		SceneTexturesUniformBuffer,
+		SceneTextures,
 		VelocityTexture,
 		DistanceFieldNormal,
 		BentNormalInterpolation,
@@ -288,7 +297,7 @@ void PostProcessBentNormalAOScreenGrid(
 		Parameters);
 }
 
-void FDeferredShadingSceneRenderer::RenderDistanceFieldAOScreenGrid(
+void FSceneRenderer::RenderDistanceFieldAOScreenGrid(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	const FViewInfo& View,
@@ -338,7 +347,7 @@ void FDeferredShadingSceneRenderer::RenderDistanceFieldAOScreenGrid(
 		PassParameters->GlobalDistanceFieldParameters = SetupGlobalDistanceFieldParameters(View.GlobalDistanceFieldInfo.ParameterData);
 		PassParameters->AOSampleParameters = SetupAOSampleParameters(View.Family->FrameNumber);
 		PassParameters->TileConeDepthRanges = TileIntersectionParameters.TileConeDepthRanges;
-		PassParameters->SceneTextures = SceneTextures.UniformBuffer;
+		PassParameters->SceneTextures = SceneTextures.GetSceneTextureShaderParameters(View.FeatureLevel);;
 		PassParameters->TileListGroupSize = TileListGroupSize;
 		PassParameters->TanConeHalfAngle = FMath::Tan(GAOConeHalfAngle);
 
@@ -371,7 +380,7 @@ void FDeferredShadingSceneRenderer::RenderDistanceFieldAOScreenGrid(
 			PassParameters->GlobalDistanceFieldParameters = SetupGlobalDistanceFieldParameters(View.GlobalDistanceFieldInfo.ParameterData);
 		}
 		PassParameters->AOSampleParameters = SetupAOSampleParameters(View.Family->FrameNumber);
-		PassParameters->SceneTextures = SceneTextures.UniformBuffer;
+		PassParameters->SceneTextures = SceneTextures.GetSceneTextureShaderParameters(View.FeatureLevel);;
 		PassParameters->TanConeHalfAngle = FMath::Tan(GAOConeHalfAngle);
 		PassParameters->ObjectTilesIndirectArguments = ObjectTilesIndirectArguments;
 
@@ -418,7 +427,7 @@ void FDeferredShadingSceneRenderer::RenderDistanceFieldAOScreenGrid(
 		GraphBuilder,
 		Parameters,
 		View,
-		SceneTextures.UniformBuffer,
+		SceneTextures,
 		SceneTextures.Velocity,
 		DownsampledBentNormal,
 		DistanceFieldNormal,

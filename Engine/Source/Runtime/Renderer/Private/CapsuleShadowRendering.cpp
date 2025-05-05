@@ -1202,10 +1202,9 @@ bool ShouldPrepareForDFInsetIndirectShadow(EShaderPlatform ShaderPlatform, const
 	return SupportsCapsuleIndirectShadows(ShaderPlatform) && EngineShowFlags.CapsuleShadows;
 }
 
-void FDeferredShadingSceneRenderer::RenderCapsuleShadowsForMovableSkylight(
+void FSceneRenderer::RenderCapsuleShadowsForMovableSkylight(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer,
 	FRDGTextureRef& BentNormalOutput) const
 {
 	if (SupportsCapsuleIndirectShadows(ShaderPlatform)

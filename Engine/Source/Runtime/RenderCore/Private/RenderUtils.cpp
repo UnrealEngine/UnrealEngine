@@ -550,7 +550,7 @@ RENDERCORE_API ShaderPlatformMaskType GMobileAmbientOcclusionPlatformMask;
 
 RENDERCORE_API bool IsMobileAmbientOcclusionEnabled(const FStaticShaderPlatform Platform)
 {
-	return IsMobilePlatform(Platform) && GMobileAmbientOcclusionPlatformMask[(int)Platform];
+	return IsMobilePlatform(Platform) && (GMobileAmbientOcclusionPlatformMask[(int)Platform] || IsMobileDistanceFieldAOEnabled(Platform));
 }
 
 RENDERCORE_API bool AreMobileScreenSpaceReflectionsEnabled(const FStaticShaderPlatform Platform)
@@ -1563,6 +1563,12 @@ bool IsWaterDistanceFieldShadowEnabled(const FStaticShaderPlatform Platform)
 bool IsWaterSeparateMainDirLightEnabled(const FStaticShaderPlatform Platform)
 {
 	return IsWaterDistanceFieldShadowEnabled(Platform) || IsWaterVirtualShadowMapFilteringEnabled(Platform);
+}
+
+bool IsMobileDistanceFieldAOEnabled(const FStaticShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> MobileDistanceFieldAO(TEXT("r.Mobile.DistanceFieldAO"));
+	return MobileDistanceFieldAO.Get(Platform) > 0;
 }
 
 bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel)

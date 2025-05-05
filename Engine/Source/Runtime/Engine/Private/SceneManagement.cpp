@@ -48,7 +48,7 @@ bool DoesPlatformSupportDistanceFieldShadowing(EShaderPlatform Platform)
 
 bool DoesPlatformSupportDistanceFieldAO(EShaderPlatform Platform)
 {
-	return DoesPlatformSupportDistanceFields(Platform);
+	return DoesPlatformSupportDistanceFields(Platform) && (!IsMobilePlatform(Platform) || IsMobileDistanceFieldAOEnabled(Platform));
 }
 
 bool DoesProjectSupportDistanceFields()

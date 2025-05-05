@@ -368,8 +368,11 @@ void AOUpsamplePS(
 	,out float4 OutSceneColor : SV_Target0
 	)
 {
+#if SHADING_PATH_MOBILE
+	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UVAndScreenPos.xy, UVAndScreenPos.zw);
+#else
 	FGBufferData GBuffer = GetGBufferData(UVAndScreenPos.xy);
-
+#endif
 	// The rectangle is drawn according to GBuffer rect,
 	// while the bent normal is always offset at (0, 0)
 	const float2 BentNormalUV = UVAndScreenPos.xy - View.ViewRectMin.xy * View.BufferSizeAndInvSize.zw;

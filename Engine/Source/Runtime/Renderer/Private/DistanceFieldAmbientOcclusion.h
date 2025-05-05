@@ -17,6 +17,7 @@ class FScene;
 class FSceneTextureUniformParameters;
 class FSceneViewFamily;
 class FViewInfo;
+struct FSceneTextures;
 struct FShaderCompilerEnvironment;
 using FRDGBufferRef = FRDGBuffer*;
 using FRDGTextureRef = FRDGTexture*;
@@ -110,7 +111,7 @@ extern void CullObjectsToView(FRDGBuilder& GraphBuilder, const FScene& Scene, co
 extern void BuildTileObjectLists(FRDGBuilder& GraphBuilder,
 	const FScene& Scene,
 	const FViewInfo& View,
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer,
+	const FSceneTextures& SceneTextures,
 	FRDGBufferRef ObjectIndirectArguments,
 	const FDistanceFieldCulledObjectBufferParameters& CulledObjectBufferParameters,
 	FTileIntersectionParameters TileIntersectionParameters,

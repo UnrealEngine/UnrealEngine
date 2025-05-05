@@ -34,6 +34,11 @@
 #endif
 #include "HairStrands/HairStrandsEnvironmentLightingCommon.ush"
 
+#if APPLY_SKY_SHADOWING
+#include "SkyLightingDiffuseShared.ush"
+#include "DistanceFieldAOShared.ush"
+#endif
+
 float4x4 TranslatedWorldToLight;
 float2 LightFunctionParameters2;
 
@@ -109,6 +114,7 @@ void ReflectionEnvironmentSkyLighting(
 	float3 TranslatedWorldPosition,
 	half3 ReflectionVector,
 	uint GridIndex,
+	half GatheredAmbientOcclusion,
 	inout FLightAccumulator DirectLighting)
 {
 	half IndirectIrradiance = GBuffer.IndirectIrradiance;
@@ -118,13 +124,24 @@ void ReflectionEnvironmentSkyLighting(
 	half3 N = GBuffer.WorldNormal;
 	half3 V = -CameraVector;
 	half NoV = saturate(abs(dot(N, V)) + 1e-5);
+#if APPLY_SKY_SHADOWING
+	half3 BentNormal  = GBuffer.WorldNormal;
+	const float2 BentNormalUV = (SvPosition.xy - View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
+	BentNormal = UpsampleDFAO(BentNormalUV, GBuffer.Depth, GBuffer.WorldNormal);
+#endif
 
 	half3 DiffuseColor = GBuffer.DiffuseColor;
 	half3 SpecularColor = GBuffer.SpecularColor;
 	RemapClearCoatDiffuseAndSpecularColor(GBuffer, NoV, DiffuseColor, SpecularColor);
-
+#if APPLY_SKY_SHADOWING
+	//const float3 DiffuseColor = GBuffer.BaseColor; // not used
+	const float2 BufferUV = SvPosition * View.BufferSizeAndInvSize.zw; // not used
+	float2 ScreenPosition = SvPositionToScreenPosition(SvPosition).xy;
+	// Sky lighting (already pre-exposed)
+	half3 SkyLighting = SkyLightDiffuse(GBuffer, GatheredAmbientOcclusion, BufferUV, ScreenPosition, BentNormal, DiffuseColor);
+#else
 	half3 SkyLighting = SkyLightDiffuseMobile(GBuffer, DiffuseColor, V, IndirectIrradiance);
-
+#endif
 	const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
 	LightAccumulator_Add(DirectLighting, SkyLighting, SkyLighting, 1.0f, bNeedsSeparateSubsurfaceLightAccumulation);
 #endif // ENABLE_SKY_LIGHT 
@@ -208,7 +225,7 @@ void MobileDirectionalLightPS(
 
 #if ENABLE_CLUSTERED_REFLECTION || ENABLE_SKY_LIGHT || ENABLE_PLANAR_REFLECTION || MOBILE_SSR_ENABLED
 	// If we have a single directional light, apply relfection and sky contrubution here
-	ReflectionEnvironmentSkyLighting(GBuffer, SvPosition, CameraVector, TranslatedWorldPosition, ReflectionVector, GridIndex, DirectLighting);
+	ReflectionEnvironmentSkyLighting(GBuffer, SvPosition, CameraVector, TranslatedWorldPosition, ReflectionVector, GridIndex, GatheredAmbientOcclusion, DirectLighting);
 #endif
 
 	half3 Color = DirectLighting.TotalLight;
@@ -398,7 +415,7 @@ void MobileReflectionEnvironmentSkyLightingPS(
 #endif
 	
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
-	ReflectionEnvironmentSkyLighting(GBuffer, SvPosition, CameraVector, TranslatedWorldPosition, ReflectionVector, GridIndex, DirectLighting);
+	ReflectionEnvironmentSkyLighting(GBuffer, SvPosition, CameraVector, TranslatedWorldPosition, ReflectionVector, GridIndex, GatheredAmbientOcclusion, DirectLighting);
 	half3 ReflectionAndSky = DirectLighting.TotalLight;
 
 	ReflectionAndSky *= View.PreExposure;

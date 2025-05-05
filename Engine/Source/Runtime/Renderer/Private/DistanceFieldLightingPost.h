@@ -17,7 +17,7 @@ extern void UpdateHistory(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const TCHAR* BentNormalHistoryRTName,
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer,
+	const FSceneTextures& SceneTextures,
 	FRDGTextureRef VelocityTexture,
 	FRDGTextureRef BentNormalInterpolation,
 	FRDGTextureRef DistanceFieldNormal,
@@ -31,7 +31,15 @@ extern void UpdateHistory(
 extern void UpsampleBentNormalAO(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer,
+	const FSceneTextures& SceneTextures,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef DistanceFieldAOBentNormal,
-	bool bModulateSceneColor);
+	bool bModulateSceneColor,
+	bool bModulateToScreenSpaceAO);
+
+extern void MobileAggregateDFAOToSSAO(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FSceneTextures& SceneTextures,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef DistanceFieldAOBentNormal);
