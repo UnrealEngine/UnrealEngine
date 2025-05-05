@@ -28,15 +28,7 @@ FAutoConsoleVariableRef CVarForceSynchronizedAudioTaskKick(
 	TEXT("Force all Audio Tasks created in one \"audio render frame\" to be queued until they can all be \"kicked\" at once at the end of the frame.\n")
 	TEXT("0: Don't Force, 1: Force"),
 	ECVF_Default);
-
-int32 bDecodersCanReturnPartialBuffersCvar = 1;
-FAutoConsoleVariableRef CVarDecodersCanReturnPartialBuffers(
-	TEXT("au.DecodersCanReturnPartialBuffers"),
-	bDecodersCanReturnPartialBuffersCvar,
-	TEXT(""),
-	ECVF_Default
-);
-
+	
 namespace Audio
 {
 
@@ -134,23 +126,14 @@ public:
 				DecodeResult.bIsFinishedOrLooped = DecodeTaskData.DecompressionState->ReadCompressedData(DecodeBuffer.GetData(), DecodeTaskData.bLoopingMode, kPCMBufferSize);
 			}
 
-			if (bDecodersCanReturnPartialBuffersCvar)
-			{
-				const int32 NumSamplesStreamed = NumBytesStreamed / sizeof(int16);
+			const int32 NumSamplesStreamed = NumBytesStreamed / sizeof(int16);
 
-				DecodeResult.NumSamplesWritten = NumSamplesStreamed;
+			DecodeResult.NumSamplesWritten = NumSamplesStreamed;
 
-				// Convert the decoded PCM data into a float buffer while still in the async task
-				Audio::ArrayPcm16ToFloat(
-					MakeArrayView((int16*)DecodeBuffer.GetData(), NumSamplesStreamed)
-					, MakeArrayView(DecodeTaskData.AudioData, NumSamplesStreamed));
-			}
-			else
-			{
-				// Convert the decoded PCM data into a float buffer while still in the async task
-				Audio::ArrayPcm16ToFloat(MakeArrayView((int16*)DecodeBuffer.GetData(), DecodeTaskData.NumFramesToDecode * NumChannels)
-					, MakeArrayView(DecodeTaskData.AudioData, DecodeTaskData.NumFramesToDecode * NumChannels));
-			}
+			// Convert the decoded PCM data into a float buffer while still in the async task
+			Audio::ArrayPcm16ToFloat(
+				MakeArrayView((int16*)DecodeBuffer.GetData(), NumSamplesStreamed)
+				, MakeArrayView(DecodeTaskData.AudioData, NumSamplesStreamed));
 		}
 		break;
 		}

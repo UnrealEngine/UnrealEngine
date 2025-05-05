@@ -7,9 +7,6 @@
 #include "Misc/ScopeTryLock.h"
 #include "DSP/FloatArrayMath.h"
 
-// extern Cvars.
-extern int32 bDecodersCanReturnPartialBuffersCvar;
-
 namespace Audio
 {
 	int32 DirectProceduralRenderingCVar = 0;
@@ -569,21 +566,11 @@ namespace Audio
 				AsyncRealtimeAudioTask->GetResult(TaskResult);
 				bIsFinishedOrLooped = TaskResult.bIsFinishedOrLooped;
 
-				if (bDecodersCanReturnPartialBuffersCvar)
-				{
-					SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten, EAllowShrinking::No);
+				SourceVoiceBuffers[CurrentBuffer]->SetNum(TaskResult.NumSamplesWritten, EAllowShrinking::No);
 #if ENABLE_AUDIO_DEBUG
-					double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
-					UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
+				double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
+				UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
 #endif // ENABLE_AUDIO_DEBUG
-				}
-				else
-				{
-#if ENABLE_AUDIO_DEBUG
-					double AudioDuration = static_cast<double>(MONO_PCM_BUFFER_SAMPLES) / FMath::Max(1., static_cast<double>(SampleRate));
-					UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
-#endif //ENABLE_AUDIO_DEBUG
-				}
 			}
 			break;
 

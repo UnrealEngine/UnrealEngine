@@ -55,7 +55,8 @@ public:
 	// of concurrently rendering voices. 
 	virtual float GetRelativeRenderCost() const { return 1.f; }
 
-	// Retrieves the next buffer of audio from the generator, called from the audio mixer
+	// Retrieves the next buffer of audio from the generator, called from the audio mixer.
+	// Returns the number of samples actually written. The remainder are untouched.
 	ENGINE_API int32 GetNextBuffer(float* OutAudio, int32 NumSamples, bool bRequireNumberSamples = false);
 
 	virtual Audio::AudioTaskQueueId GetSynchronizedRenderQueueId() const { return 0; }

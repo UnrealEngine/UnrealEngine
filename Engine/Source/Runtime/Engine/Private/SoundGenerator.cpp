@@ -12,7 +12,7 @@ ISoundGenerator::~ISoundGenerator()
 {
 }
 
-int32 ISoundGenerator::GetNextBuffer(float* OutAudio, int32 NumSamples, bool bRequireNumberSamples)
+int32 ISoundGenerator::GetNextBuffer(float* OutAudio, const int32 NumSamples, bool bRequireNumberSamples)
 {
 	LLM_SCOPE(ELLMTag::AudioSynthesis);
 
@@ -21,15 +21,22 @@ int32 ISoundGenerator::GetNextBuffer(float* OutAudio, int32 NumSamples, bool bRe
 	int32 NumSamplesToGenerate = NumSamples;
 	if (!bRequireNumberSamples)
 	{
-		const int32 NewNumSamplesToGenerate = FMath::Min(NumSamples, GetDesiredNumSamplesToRenderPerCallback());
-		if (const int32 Diff = NumSamples - NewNumSamplesToGenerate)
-		{
-			FMemory::Memzero(&OutAudio[NewNumSamplesToGenerate], Diff * sizeof(float));
-		}
-		NumSamplesToGenerate = NewNumSamplesToGenerate;
+		// Defer to the generator's desired block size
+		NumSamplesToGenerate = FMath::Min(NumSamples, GetDesiredNumSamplesToRenderPerCallback());
 	}
 
-	return OnGenerateAudio(OutAudio, NumSamplesToGenerate);
+	int32 NumSamplesWritten = OnGenerateAudio(OutAudio, NumSamplesToGenerate);
+
+	// If the generator didn't write all the required samples, zero out the rest
+	if (bRequireNumberSamples && NumSamplesWritten != NumSamplesToGenerate)
+	{
+		check(NumSamplesWritten >= 0 && NumSamplesWritten < NumSamplesToGenerate);
+		const int32 Remainder = NumSamplesToGenerate - NumSamplesWritten;
+		FMemory::Memzero(OutAudio + NumSamplesWritten, Remainder * sizeof(float));
+		NumSamplesWritten = NumSamplesToGenerate;
+	}
+
+	return NumSamplesWritten;
 }
 
 void ISoundGenerator::SynthCommand(TFunction<void()> Command)
