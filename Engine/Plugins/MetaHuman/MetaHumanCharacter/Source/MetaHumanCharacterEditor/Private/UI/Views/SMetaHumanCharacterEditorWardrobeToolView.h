@@ -132,7 +132,4 @@ private:
 
 	/** Reference to this Asset Views panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel;
-
-	/** Name identifier for the slot where virtual assets from skeletal mesh clothing are stored. */
-	static FName SkeletalMeshSlotName;
 };

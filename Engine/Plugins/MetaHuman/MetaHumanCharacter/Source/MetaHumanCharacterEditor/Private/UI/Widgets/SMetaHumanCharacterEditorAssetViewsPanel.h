@@ -186,6 +186,9 @@ public:
 		/** The slot name associated to the view sections, or NAME_None if slots are not allowed. */
 		SLATE_ARGUMENT(FName, SlotName)
 
+		/** The name label of the view. */
+		SLATE_ARGUMENT(FString, Label)
+
 		/** True if asset dragging is allowed. */
 		SLATE_ARGUMENT(bool, AllowDragging)
 
@@ -242,11 +245,23 @@ public:
 	/** Gets the array of items of the view. */
 	TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> GetItems() const;
 
+	/** Gets the name label of the view. */
+	FString GetLabel() const { return Label; }
+
+	/** Gets the current scroll offset of the view. */
+	float GetScrollOffset() const;
+
 	/** Populates the list items array. */
 	void PopulateListItems(const FMetaHumanObserverChanges& InChanges);
 
+	/** Sets the scroll offset of the view. */
+	void SetScrollOffset(float InScrollOffset);
+
 	/** Sets the text filter for the view. */
 	void SetFilter(const FText& InNewSearchText);
+
+	/** Sets the given item as selected, if valid. */
+	void SetItemSelection(TSharedPtr<FMetaHumanCharacterAssetViewItem> InItem, bool bSelected, ESelectInfo::Type SelectInfo);
 
 	/** Clears the selection. */
 	void ClearSelection();
@@ -316,9 +331,6 @@ private:
 	/** The array of items displayed in the asset view. */
 	TSharedRef<UE::Slate::Containers::TObservableArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>>> ListItems;
 
-	/** The array of virtual items to add to the asset view. */
-	TArray<FMetaHumanCharacterAssetViewItem> VirtualFolderItems;
-
 	/** Reference to the displayed tile view. */
 	TSharedPtr<STileView<TSharedPtr<FMetaHumanCharacterAssetViewItem>>> TileView;
 
@@ -333,6 +345,7 @@ private:
 	TArray<TWeakObjectPtr<UObject>> ExcludedObjects;
 	ESelectionMode::Type SelectionMode = ESelectionMode::Type::Single;
 	FName SlotName;
+	FString Label;
 	bool bAllowDragging = true;
 	bool bAllowDropping = false;
 	bool bHasVirtualFolder = false;
@@ -452,6 +465,9 @@ private:
 	/** Generates the settings menu widget for this panel. */
 	TSharedRef<SWidget> GenerateSettingsMenuWidget();
 
+	/** Generates an asset view name label using the given parameters. */
+	FString GenerateAssetViewNameLabel(const TArray<FMetaHumanCharacterAssetsSection>& Sections, const FName& SlotName, bool bHasVirtualFolder = false) const;
+
 	/** Populates the slot names array. */
 	void PopulateSlotNames();
 
@@ -460,6 +476,9 @@ private:
 
 	/** Gets the settings menu unique name. */
 	FName GetSettingsMenuName() const { return FName(TEXT("MetaHumanCharacter.AssetViewsPanel.Menu")); }
+
+	/** Gets a map of all the asset view labels with the matching scroll offsets. */
+	TMap<FString, float> GetAssetViewLabelToScrollOffsetMap() const;
 
 	/** Called when the search box text has changed. */
 	void OnSearchBoxTextChanged(const FText& InText);

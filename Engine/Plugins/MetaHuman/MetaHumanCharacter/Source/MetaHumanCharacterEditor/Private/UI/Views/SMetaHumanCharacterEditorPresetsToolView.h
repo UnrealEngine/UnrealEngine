@@ -82,6 +82,9 @@ private:
 	/** Called when to populate asset views with items. */
 	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
 
+	/** Called when the given item has been activated. */
+	void OnPresetsToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
 	/** Called when the given item has been deleted. */
 	void OnPresetsToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
 

@@ -20,6 +20,7 @@
 #include "InteractiveToolManager.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Logging/StructuredLog.h"
+#include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCharacterAssetObserver.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorLog.h"
@@ -46,8 +47,6 @@
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Editor/EditorEngine.h"
-
-#include "MetaHumanCharacterAnalytics.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -466,7 +465,10 @@ bool SMetaHumanCharacterEditorWardrobeToolView::IsItemCompatible(TSharedPtr<FMet
 	if (const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(Item->SlotName))
 	{
 		const FAssetData PrincipalAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath());
-		return PipelineSlot->SupportsAsset(PrincipalAssetData);
+		if (PrincipalAssetData.IsValid())
+		{
+			return PipelineSlot->SupportsAsset(PrincipalAssetData);
+		}
 	}
 	
 	if (Item->SlotName == NAME_None)

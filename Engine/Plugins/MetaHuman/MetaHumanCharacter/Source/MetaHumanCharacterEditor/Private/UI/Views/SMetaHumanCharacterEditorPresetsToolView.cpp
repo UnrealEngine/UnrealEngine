@@ -147,6 +147,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 				.ExcludedObjects({ Character.Get() })
 				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
 				.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorPresetsToolView::OnPopulateAssetViewsItems)
+				.OnItemActivated(this, &SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolItemActivated)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolVirtualItemDeleted)
 				.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorPresetsToolView::OnHandlePresetsVirtualItem)
 			]
@@ -184,7 +185,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 	FButtonArgs PresetPropertiesArgs;
 	PresetPropertiesArgs.CommandList = CommandList;
 	PresetPropertiesArgs.Command = Commands.PresetProperties;
-	ToolbarBuilder->AddToolBarButton(PresetPropertiesArgs);
+	// TODO: Enable the button when preset properties are implemented
+	// ToolbarBuilder->AddToolBarButton(PresetPropertiesArgs);
 		
 	FButtonArgs ApplyPresetArgs;
 	ApplyPresetArgs.CommandList = CommandList;
@@ -581,6 +583,14 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorPresetsToolVie
 	return Items;
 }
 
+void SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
+{
+	if (Item.IsValid())
+	{
+		ApplyPreset();
+	}
+}
+
 void SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
 {
 	UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
@@ -608,7 +618,7 @@ void SMetaHumanCharacterEditorPresetsToolView::OnHandlePresetsVirtualItem(TShare
 {
 	UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
 	UMetaHumanCharacter* Character = PresetsTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(PresetsTool->GetTarget()) : nullptr;
-	if (!Character || !Item.IsValid())
+	if (!Character || !Item.IsValid() || Item->AssetData.AssetClassPath.ToString() != UMetaHumanCharacter::StaticClass()->GetPathName())
 	{
 		return;
 	}

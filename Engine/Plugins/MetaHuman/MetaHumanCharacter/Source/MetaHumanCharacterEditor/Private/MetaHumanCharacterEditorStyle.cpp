@@ -18,6 +18,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	SetContentRoot(Plugin->GetContentDir());
 
 	const FVector2D Icon6{ 6.0, 6.0 };
+	const FVector2D Icon12{ 12.0, 12.0 };
 	const FVector2D Icon16{ 16.0, 16.0 };
 	const FVector2D Icon24{ 24.0, 24.0 };
 	const FVector2D Icon6x20{ 6.0, 20.0 };
@@ -42,10 +43,10 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.DropShadow"), new EDITOR_IMAGE_BRUSH("Starship/ContentBrowser/drop-shadow", Icon16));
 
 	//Icons
-	Set(TEXT("MetaHumanCharacterEditorTools.ContentDirty"), new EDITOR_IMAGE_BRUSH("ContentBrowser/ContentDirty", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.ContentChecked"), new IMAGE_BRUSH("UI/Icons/ContentChecked_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.ContentSupported"), new IMAGE_BRUSH("UI/Icons/ContentSupported_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.ContentActive"), new IMAGE_BRUSH("UI/Icons/ContentActive_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ContentDirty"), new IMAGE_BRUSH_SVG("UI/Icons/ContentDirty_12", Icon12));
+	Set(TEXT("MetaHumanCharacterEditorTools.ContentChecked"), new IMAGE_BRUSH_SVG("UI/Icons/ContentChecked_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ContentSupported"), new IMAGE_BRUSH_SVG("UI/Icons/ContentAvailable_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ContentActive"), new IMAGE_BRUSH_SVG("UI/Icons/ContentActive_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.ThumbnailAreaBackground"), new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadedLayer"), new IMAGE_BRUSH("UI/Icons/LoadedLayer", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.AssetViewSlot"), new IMAGE_BRUSH_SVG("UI/Icons/AssetView_Slot", Icon16));
