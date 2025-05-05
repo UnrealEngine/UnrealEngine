@@ -256,17 +256,16 @@ void UPCGUserParameterGetSettings::ApplyPreconfiguredSettings(const FPCGPreConfi
 	UPCGGraph* Graph = Node ? Node->GetGraph() : nullptr;
 	if (const FInstancedPropertyBag* PropertyBag = Graph ? Graph->GetUserParametersStruct() : nullptr)
 	{
-		FName NewPropertyName;
 		if (!PCGGraphParameter::Helpers::GenerateUniqueName(Graph, PropertyName))
 		{
 			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("CouldNotCreateUniqueGraphParameterName", "Could not create a unique graph parameter with name '{0}'. Check if the graph is valid and the name has not reached its maximum."), FText::FromName(PropertyName)));
 			return;
 		}
-		check(PropertyBag->IsPropertyNameValid(NewPropertyName));
+		check(PropertyBag->IsPropertyNameValid(PropertyName));
 
-		FPropertyBagPropertyDesc PropertyDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(NewPropertyName, NewType);
+		FPropertyBagPropertyDesc PropertyDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(PropertyName, NewType);
 		Graph->AddUserParameters({PropertyDesc});
-		const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByName(NewPropertyName);
+		const FPropertyBagPropertyDesc* Desc = PropertyBag->FindPropertyDescByName(PropertyName);
 		check(Desc);
 
 		PropertyGuid = Desc->ID;

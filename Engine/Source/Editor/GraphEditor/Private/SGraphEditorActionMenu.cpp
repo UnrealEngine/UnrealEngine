@@ -8,7 +8,6 @@
 #include "HAL/PlatformMath.h"
 #include "Layout/Margin.h"
 #include "Misc/Attribute.h"
-#include "SGraphActionMenu.h"
 #include "Styling/AppStyle.h"
 #include "Types/SlateStructs.h"
 #include "Widgets/Layout/SBox.h"
@@ -27,6 +26,7 @@ void SGraphEditorActionMenu::Construct( const FArguments& InArgs )
 	this->NewNodePosition = InArgs._NewNodePosition;
 	this->OnClosedCallback = InArgs._OnClosedCallback;
 	this->AutoExpandActionMenu = InArgs._AutoExpandActionMenu;
+	this->OnCreateWidgetForAction = InArgs._OnCreateWidgetForAction;
 
 	// Build the widget layout
 	SBorder::Construct( SBorder::FArguments()
@@ -44,6 +44,7 @@ void SGraphEditorActionMenu::Construct( const FArguments& InArgs )
 				.AutoExpandActionMenu(AutoExpandActionMenu)
 				.DraggedFromPins(DraggedFromPins)
 				.GraphObj(GraphObj)
+				.OnCreateWidgetForAction(OnCreateWidgetForAction)
 			]
 		]
 	);

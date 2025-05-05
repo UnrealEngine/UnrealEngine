@@ -10,11 +10,11 @@
 #include "Toolkits/AssetEditorToolkit.h"
 
 enum class ECheckBoxState : uint8;
-class SPCGEditorGraphActionMenu;
 namespace ETextCommit { enum Type : int; }
 
 class FUICommandList;
 class SGraphEditor;
+class SGraphEditorActionMenu;
 class SPCGEditorGraphAttributeListView;
 class SPCGEditorGraphDebugObjectTree;
 class SPCGEditorGraphDetailsView;
@@ -454,7 +454,7 @@ private:
 	TObjectPtr<UPCGGraph> PCGGraphBeingEdited = nullptr;
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
 
-	TSharedPtr<SPCGEditorGraphActionMenu> ActionMenu;
+	TSharedPtr<SGraphEditorActionMenu> ActionMenu;
 
 	TSoftObjectPtr<UPCGComponent> PCGComponentBeingInspected;
 	// Implementation note: we'll keep the last valid component inspected so we don't un-inspect on spurious selection changes

@@ -14,6 +14,7 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Widgets/Input/SEditableTextBox.h"
 #endif
+#include "SGraphActionMenu.h"
 #include "Widgets/Layout/SBorder.h"
 
 class SEditableTextBox;
@@ -39,6 +40,7 @@ public:
 		SLATE_ARGUMENT( TArray<UEdGraphPin*>, DraggedFromPins )
 		SLATE_ARGUMENT( SGraphEditor::FActionMenuClosed, OnClosedCallback )
 		SLATE_ARGUMENT( bool, AutoExpandActionMenu )
+		SLATE_EVENT( SGraphActionMenu::FOnCreateWidgetForAction, OnCreateWidgetForAction )
 	SLATE_END_ARGS()
 
 	void Construct( const FArguments& InArgs );
@@ -56,6 +58,7 @@ protected:
 	bool AutoExpandActionMenu;
 
 	SGraphEditor::FActionMenuClosed OnClosedCallback;
+	SGraphActionMenu::FOnCreateWidgetForAction OnCreateWidgetForAction;
 
 	TSharedPtr<SGraphActionMenu> GraphActionMenu;
 

@@ -30,7 +30,7 @@
 #include "Nodes/PCGEditorGraphNodeOutput.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
 
-#include "Widgets/SPCGEditorGraphActionMenu.h"
+#include "Widgets/SPCGEditorGraphActionWidget.h"
 #include "Widgets/SPCGEditorGraphAttributeListView.h"
 #include "Widgets/SPCGEditorGraphDebugObjectTree.h"
 #include "Widgets/SPCGEditorGraphDetailsView.h"
@@ -1621,11 +1621,16 @@ FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& I
 
 FActionMenuContent FPCGEditor::OnCreateActionMenuContent(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed)
 {
-	SAssignNew(ActionMenu, SPCGEditorGraphActionMenu)
+	SAssignNew(ActionMenu, SGraphEditorActionMenu)
 	.GraphObj(InGraph)
 	.NewNodePosition(Location)
 	.DraggedFromPins(InDraggedPins)
-	.AutoExpandActionMenu(bAutoExpand);
+	.AutoExpandActionMenu(bAutoExpand)
+	.OnCreateWidgetForAction(SGraphActionMenu::FOnCreateWidgetForAction::CreateLambda(
+		[](const FCreateWidgetForActionData* const Data)
+		{
+			return SNew(SPCGGraphActionWidget, Data);
+		}));
 
 	return FActionMenuContent(ActionMenu.ToSharedRef(), ActionMenu->GetFilterTextBox());
 }

@@ -17,9 +17,10 @@ class SPCGGraphActionWidget : public SCompoundWidget
 		check(InCreateData->Action.IsValid());
 
 		TSharedRef<SWidget> IconWidget = SNullWidget::NullWidget;
-		const TSharedPtr<FEdGraphSchemaAction>& Action = InCreateData->Action;
+		ActionPtr = InCreateData->Action;
+		MouseButtonDownDelegate = InCreateData->MouseButtonDownDelegate;
 
-		if (const FSlateBrush* const PrimaryIcon = Action->GetPaletteIcon())
+		if (const FSlateBrush* const PrimaryIcon = InCreateData->Action->GetPaletteIcon())
 		{
 			// @todo_pcg: Support secondary icon/colors for more complex type icons (like Maps)
 			const FSlateBrush* const SecondaryIcon = nullptr;
@@ -34,11 +35,12 @@ class SPCGGraphActionWidget : public SCompoundWidget
 			InArgs._NameWidget
 				? InArgs._NameWidget.ToSharedRef()
 				: SNew(STextBlock)
-				.Text(Action->GetMenuDescription());
+				.Text(InCreateData->Action->GetMenuDescription());
 
 		this->ChildSlot
 		[
 			SNew(SHorizontalBox)
+			.ToolTipText(InCreateData->Action->GetMenuDescription())
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			[
@@ -52,4 +54,19 @@ class SPCGGraphActionWidget : public SCompoundWidget
 			]
 		];
 	}
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+	{
+		if (MouseButtonDownDelegate.Execute(ActionPtr))
+		{
+			return FReply::Handled();
+		}
+
+		return FReply::Unhandled();
+	}
+
+	/** The action that we want to display with this widget */
+	TWeakPtr<FEdGraphSchemaAction> ActionPtr;
+	/** Delegate executed when mouse button goes down */
+	FCreateWidgetMouseButtonDown MouseButtonDownDelegate;
 };
