@@ -1915,7 +1915,6 @@ FAvaPlaybackServer::FReplicationOutputDevice::FReplicationOutputDevice(FAvaPlayb
 		: Server(InServer)
 {
 	GLog->AddOutputDevice(this);
-	GLog->SerializeBacklog(this);
 }
 		
 FAvaPlaybackServer::FReplicationOutputDevice::~FReplicationOutputDevice()

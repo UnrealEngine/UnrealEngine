@@ -64,8 +64,17 @@ struct FOutputDeviceLine
 	const FName Category;
 	const ELogVerbosity::Type Verbosity;
 
-	FOutputDeviceLine(const FBufferedLine&) = delete;
-	FOutputDeviceLine& operator=(const FBufferedLine&) = delete;
+	FOutputDeviceLine(const FOutputDeviceLine&) = delete;
+	FOutputDeviceLine& operator=(const FOutputDeviceLine&) = delete;
+
+	FORCEINLINE FOutputDeviceLine(FOutputDeviceLine&& Other)
+		: Time(Other.Time)
+		, Data(Other.Data)
+		, Category(Other.Category)
+		, Verbosity(Other.Verbosity)
+	{
+		Other.Data = nullptr;
+	}
 
 	FORCEINLINE FOutputDeviceLine(const TCHAR* const InData, const FName& InCategory, const ELogVerbosity::Type InVerbosity, const double InTime)
 		: Time(InTime)
@@ -77,7 +86,10 @@ struct FOutputDeviceLine
 
 	FORCEINLINE ~FOutputDeviceLine()
 	{
-		FOutputDeviceLinearAllocator::Free(const_cast<TCHAR*>(Data));
+		if (Data)
+		{
+			FOutputDeviceLinearAllocator::Free(const_cast<TCHAR*>(Data));
+		}
 	}
 
 private:
@@ -102,6 +114,12 @@ struct FOutputDeviceItem
 		: Value(TInPlaceType<FLogRecord>(), Record)
 	{
 	}
+
+	FOutputDeviceItem(FOutputDeviceItem&&) = default;
+	FOutputDeviceItem& operator=(FOutputDeviceItem&&) = default;
+
+	FOutputDeviceItem(const FOutputDeviceItem&) = delete;
+	FOutputDeviceItem& operator=(const FOutputDeviceItem&) = delete;
 };
 
 static constexpr uint64 CalculateRedirectorCacheLinePadding(const uint64 Size)
@@ -154,7 +172,7 @@ struct FOutputDeviceRedirectorState
 	std::atomic<bool> bThreadStarted = false;
 
 	/** Whether the backlog is enabled. */
-	bool bEnableBacklog = false;
+	bool bEnableBacklog = !IS_PROGRAM; // Programs may not use FEngineLoop which disables the backlog but other targets do.
 
 	/** Whether the output device at the corresponding index can be used on the panic thread. */
 	TBitArray<TInlineAllocator<1>> BufferedOutputDevicesCanBeUsedOnPanicThread;
@@ -216,6 +234,7 @@ struct FOutputDeviceRedirectorState
 
 	FORCENOINLINE void AddToBacklog(const FLogRecord& Record);
 	FORCENOINLINE void AddToBacklog(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category, double Time);
+	FORCENOINLINE void SerializeBacklog(TNotNull<FOutputDevice*> OutputDevice);
 };
 
 /**
@@ -536,6 +555,15 @@ void FOutputDeviceRedirectorState::AddToBacklog(
 	BacklogLines.Emplace(Data, Category, Verbosity, Time);
 }
 
+void FOutputDeviceRedirectorState::SerializeBacklog(TNotNull<FOutputDevice*> OutputDevice)
+{
+	FReadScopeLock ScopeLock(BacklogLock);
+	for (const FBufferedLine& BacklogLine : BacklogLines)
+	{
+		OutputDevice->Serialize(BacklogLine.Data.Get(), BacklogLine.Verbosity, BacklogLine.Category, BacklogLine.Time);
+	}
+}
+
 } // UE::Private
 
 UE_AUTORTFM_NOAUTORTFM // FOutputDeviceRedirector cannot be constructed in a closed transaction
@@ -567,6 +595,10 @@ void FOutputDeviceRedirector::AddOutputDevice(FOutputDevice* OutputDevice)
 	if (OutputDevice)
 	{
 		State->AddOutputDevice(OutputDevice);
+		if (State->bEnableBacklog)
+		{
+			State->SerializeBacklog(OutputDevice);
+		}
 	}
 }
 
@@ -610,11 +642,7 @@ void FOutputDeviceRedirector::FlushThreadedLogs(EOutputDeviceRedirectorFlushOpti
 UE_AUTORTFM_ALWAYS_OPEN
 void FOutputDeviceRedirector::SerializeBacklog(FOutputDevice* OutputDevice)
 {
-	FReadScopeLock ScopeLock(State->BacklogLock);
-	for (const FBufferedLine& BacklogLine : State->BacklogLines)
-	{
-		OutputDevice->Serialize(BacklogLine.Data.Get(), BacklogLine.Verbosity, BacklogLine.Category, BacklogLine.Time);
-	}
+	// Deprecated. Do nothing because AddOutputDevice now serializes the backlog.
 }
 
 UE_AUTORTFM_NOAUTORTFM // Not currently supported in a closed transaction
@@ -859,8 +887,18 @@ void FOutputDeviceRedirector::TearDown()
 UE_AUTORTFM_ALWAYS_OPEN
 bool FOutputDeviceRedirector::IsBacklogEnabled() const
 {
+	return HasBacklogForCrash();
+}
+
+bool FOutputDeviceRedirector::HasBacklogForCrash() const
+{
 	FReadScopeLock Lock(State->BacklogLock);
 	return State->bEnableBacklog;
+}
+
+void FOutputDeviceRedirector::SerializeBacklogForCrash(TNotNull<FOutputDevice*> OutputDevice) const
+{
+	State->SerializeBacklog(OutputDevice);
 }
 
 CORE_API FOutputDeviceRedirector* GetGlobalLogSingleton()

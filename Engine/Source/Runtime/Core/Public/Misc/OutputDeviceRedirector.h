@@ -7,6 +7,7 @@
 #include "CoreTypes.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/NotNull.h"
 #include "Misc/OutputDevice.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/UniquePtr.h"
@@ -89,6 +90,7 @@ public:
 	 * Serializes the current backlog to the specified output device.
 	 * @param OutputDevice   Output device that will receive the current backlog.
 	 */
+	UE_DEPRECATED(5.7, "The backlog is now automatically serialized within AddOutputDevice.")
 	CORE_API void SerializeBacklog(FOutputDevice* OutputDevice);
 
 	/**
@@ -164,10 +166,14 @@ public:
 	 */
 	CORE_API void TearDown() final;
 
-	/**
-	 * Determine if the backlog is enabled.
-	 */
+	/** Determine if the backlog is enabled. */
+	UE_DEPRECATED(5.7, "The backlog is now automatically serialized within AddOutputDevice.")
 	CORE_API bool IsBacklogEnabled() const;
+
+	/** Internal. Used for crash reporting. */
+	UE_INTERNAL bool HasBacklogForCrash() const;
+	/** Internal. Used for crash reporting. */
+	UE_INTERNAL void SerializeBacklogForCrash(TNotNull<FOutputDevice*> OutputDevice) const;
 
 private:
 	TPimplPtr<UE::Private::FOutputDeviceRedirectorState> State;
