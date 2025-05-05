@@ -222,6 +222,8 @@ public:
 
 	DECLARE_DELEGATE_OneParam(FOnRequestJoinInProgressComplete, const EPartyJoinDenialReason /*DenialReason*/);
 	UE_API void RequestJoinInProgress(const UPartyMember& TargetMember, const FOnRequestJoinInProgressComplete& CompletionDelegate);
+	UE_API void CancelJoinInProgressRequest();
+	UE_API bool IsJoinInProgeressRequestActive() const;
 
 	UE_API bool CanInviteUser(const USocialUser& User, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other) const;
 

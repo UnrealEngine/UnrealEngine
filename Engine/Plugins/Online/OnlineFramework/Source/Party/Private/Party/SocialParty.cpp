@@ -1942,14 +1942,10 @@ void USocialParty::JoinSessionCompleteAnalytics(const FSessionId& SessionId, con
 
 void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const FOnRequestJoinInProgressComplete& CompletionDelegate)
 {
-	// Only allow one join attempt at a time
-	if (RequestJoinInProgressComplete.IsSet())
+	// When a join-in-progress attempt is already in progress, cancel the previous attempt before creating a new one.
+	if (IsJoinInProgeressRequestActive())
 	{
-		UE_LOG(LogParty, Warning, TEXT("RequestJoinInProgress: Request already in progress"));
-		GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda([CompletionDelegate]() {
-			CompletionDelegate.ExecuteIfBound(EPartyJoinDenialReason::Busy);
-		}));
-		return;
+		CancelJoinInProgressRequest();
 	}
 
 	RequestJoinInProgressComplete = CompletionDelegate;
@@ -1966,6 +1962,30 @@ void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const
 		}
 	}
 	RunJoinInProgressTimer();
+}
+
+void USocialParty::CancelJoinInProgressRequest()
+{
+	if (IsJoinInProgeressRequestActive())
+	{
+		UE_LOG(LogParty, Log, TEXT("RequestJoinInProgress: Canceling join-in-progress request."));
+
+		FPartyMemberJoinInProgressRequest EmptyRequest;
+		for (UPartyMember* RequestingMember : GetLocalPartyMembersForJoinInProgress())
+		{
+			if (RequestingMember && ensure(RequestingMember->IsLocalPlayer()))
+			{
+				RequestingMember->GetMutableRepData().SetJoinInProgressDataRequest(EmptyRequest);
+			}
+		}
+
+		CallJoinInProgressComplete(EPartyJoinDenialReason::JoinAttemptAborted);
+	}
+}
+
+bool USocialParty::IsJoinInProgeressRequestActive() const
+{
+	return RequestJoinInProgressComplete.IsSet();
 }
 
 void USocialParty::HandleJoinInProgressDataRequestChanged(const FPartyMemberJoinInProgressRequest& Request, UPartyMember* Member)
