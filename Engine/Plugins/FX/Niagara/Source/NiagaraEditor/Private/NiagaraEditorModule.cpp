@@ -232,7 +232,7 @@ static FAutoConsoleVariableRef CVarEnableCustomInlineDynamicInputFormats(
 	TEXT("If > 0 and experimental inline editors for dynamic input trees are enabled, custom formats which are defined on scripts will be applied.\n"),
 	ECVF_Default);
 
-int32 GbEnableTraversalCache = 0;
+int32 GbEnableTraversalCache = 1;
 static FAutoConsoleVariableRef CVarEnableTraversalCache(
 	TEXT("fx.Niagara.EnableTraversalCache"),
 	GbEnableTraversalCache,

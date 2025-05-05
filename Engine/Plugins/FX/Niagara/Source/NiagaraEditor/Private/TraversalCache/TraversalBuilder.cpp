@@ -81,7 +81,11 @@ namespace BuilderHelpers
 	// also undesired.
 	FNiagaraVariable TraversalPinToNiagaraVariable(const UEdGraphPin& InPin)
 	{
-		bool bNeedsValue = InPin.Direction == EGPD_Input && InPin.bDefaultValueIsIgnored == false && InPin.LinkedTo.Num() == 0;
+		bool bNeedsValue = InPin.Direction == EGPD_Input &&
+			InPin.bDefaultValueIsIgnored == false &&
+			InPin.LinkedTo.Num() == 0 &&
+			(InPin.PinType.PinCategory == UEdGraphSchema_Niagara::PinCategoryType ||
+				InPin.PinType.PinCategory == UEdGraphSchema_Niagara::PinCategoryStaticType);
 		FNiagaraVariable Variable = UEdGraphSchema_Niagara::PinToNiagaraVariable(&InPin, bNeedsValue);
 		return Variable;
 	}
