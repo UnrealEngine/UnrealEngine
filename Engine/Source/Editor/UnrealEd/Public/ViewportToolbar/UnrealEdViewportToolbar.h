@@ -244,6 +244,11 @@ UE_DEPRECATED_FORGAME(5.6, "Do not use. Will be made private.")
 UNREALED_API FText GetScalabilityWarningTooltip();
 
 /**
+ * Creates a Show submenu with custom content
+ */
+UNREALED_API FToolMenuEntry CreateShowSubmenu(const FNewToolMenuChoice& InSubmenuChoice);
+
+/**
  * Creates a Show submenu with commonly used show flags
  */
 UNREALED_API FToolMenuEntry CreateDefaultShowSubmenu();

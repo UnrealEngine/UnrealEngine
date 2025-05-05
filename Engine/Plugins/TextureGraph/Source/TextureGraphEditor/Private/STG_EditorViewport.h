@@ -102,6 +102,9 @@ public:
 	bool									SetPreviewAssetByName(const TCHAR* InAssetName);
 
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
+	virtual	TSharedPtr<SWidget>				MakeViewportToolbar() override;
+	virtual TSharedPtr<SWidget>				BuildViewportToolbar() override;
+	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual void							PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay) override;
 	virtual void							BindCommands() override;
 

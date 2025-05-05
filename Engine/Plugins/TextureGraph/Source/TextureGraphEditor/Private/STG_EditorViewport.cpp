@@ -20,6 +20,7 @@
 #include "ISettingsModule.h"
 #include "ITG_Editor.h"
 #include "ImageUtils.h"
+#include "PreviewProfileController.h"
 #include "MaterialEditor/MaterialEditorMeshComponent.h"
 #include "Model/Mix/MixInterface.h"
 #include "Modules/ModuleManager.h"
@@ -30,6 +31,7 @@
 #include "TG_EditorCommands.h"
 #include "UnrealEdGlobals.h"
 #include "Model/Mix/MixSettings.h"
+#include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SNumericEntryBox.h"
@@ -42,6 +44,7 @@
 #include "Materials/Material.h"
 #include "Model/Mix/ViewportSettings.h"
 #include "TextureGraph.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 
 class FTG_EditorViewportClient : public FEditorViewportClient
@@ -336,14 +339,72 @@ TSharedRef<FEditorViewportClient> STG_EditorViewport::MakeEditorViewportClient()
 	return EditorViewportClient.ToSharedRef();
 }
 
+TSharedPtr<SWidget> STG_EditorViewport::MakeViewportToolbar()
+{
+	return SNew(STG_EditorViewportToolBar, SharedThis(this));
+}
+
+TSharedPtr<SWidget> STG_EditorViewport::BuildViewportToolbar()
+{
+	const FName ToolbarName = FName("TextureGraph.ViewportToolbar");
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarName))
+	{
+		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ToolbarName);
+		Menu->MenuType = EMultiBoxType::SlimHorizontalToolBar;
+		Menu->StyleName = "ViewportToolbar";
+		
+		Menu->AddSection("Left");
+		
+		FToolMenuSection& RightSection = Menu->AddSection("Right");
+		RightSection.Alignment = EToolMenuSectionAlign::Last;
+		
+		RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
+		RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+		
+		RightSection.AddEntry(UE::UnrealEd::CreateShowSubmenu(
+			FNewToolMenuDelegate::CreateLambda([](UToolMenu* Submenu)
+			{
+				auto Commands = FTG_EditorCommands::Get();
+				FToolMenuSection& Section = Submenu->AddSection(NAME_None);
+				Section.AddMenuEntry(Commands.TogglePreviewGrid);
+				Section.AddMenuEntry(Commands.TogglePreviewBackground);
+			})
+		));
+		
+		RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+		RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+	}
+	
+	FToolMenuContext Context;
+	{
+		Context.AppendCommandList(GetCommandList());
+		UUnrealEdViewportToolbarContext* ContextObject = UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+		ContextObject->IsViewModeSupported.BindLambda([](EViewModeIndex ViewModeIndex)
+		{
+			switch (ViewModeIndex)
+			{
+			case VMI_PrimitiveDistanceAccuracy:
+			case VMI_MeshUVDensityAccuracy:
+			case VMI_RequiredTextureResolution:
+				return false;
+			default:
+				return true;
+			}
+		});
+		Context.AddObject(ContextObject);
+	}
+	
+	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
+}
+
+TSharedPtr<IPreviewProfileController> STG_EditorViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
+}
+
 void STG_EditorViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)
 {
-	Overlay->AddSlot()
-		.VAlign(VAlign_Top)
-		[
-			SNew(STG_EditorViewportToolBar, SharedThis(this))
-		];
-
 	Overlay->AddSlot()
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Right)

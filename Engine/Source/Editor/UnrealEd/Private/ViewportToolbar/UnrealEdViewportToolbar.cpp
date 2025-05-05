@@ -3908,25 +3908,25 @@ FText GetScalabilityWarningTooltip()
 	);
 }
 
-FToolMenuEntry CreateDefaultShowSubmenu()
+FToolMenuEntry CreateShowSubmenu(const FNewToolMenuChoice& InSubmenuChoice)
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
-		"Show",
-		LOCTEXT("ShowSubmenuLabel", "Show"),
-		LOCTEXT("ShowSubmenuTooltip", "Show flags related to the current viewport"),
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* InMenu) -> void
-			{
-				AddDefaultShowFlags(InMenu);
-			}
-		)
-	);
+    	"Show",
+    	LOCTEXT("ShowSubmenuLabel", "Show"),
+    	LOCTEXT("ShowSubmenuTooltip", "Show flags related to the current viewport"),
+    	InSubmenuChoice
+    );
 
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-	Entry.ToolBarData.LabelOverride = FText();
-	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+    Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+    Entry.ToolBarData.LabelOverride = FText();
+    Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
 
-	return Entry;
+    return Entry;
+}
+
+FToolMenuEntry CreateDefaultShowSubmenu()
+{
+	return CreateShowSubmenu(FNewToolMenuDelegate::CreateStatic(&AddDefaultShowFlags));
 }
 
 void AddDefaultShowFlags(UToolMenu* InMenu)
