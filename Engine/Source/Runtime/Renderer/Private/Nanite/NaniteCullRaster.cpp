@@ -1778,6 +1778,9 @@ public:
 	{
 		FMicropolyRasterizeCS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
+		// Compilation without optimization takes an unreasonable amount of time
+		OutEnvironment.CompilerFlags.Add(CFLAG_ForceOptimization);
+
 		OutEnvironment.SetDefine(TEXT("WORKGRAPH_NODE"), 1);
 	}
 };

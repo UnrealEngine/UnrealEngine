@@ -1,0 +1,9 @@
+{
+	"Config": {
+		"Detail": true,
+		"RedirectOutput": true
+	},
+	"Features": [
+		"Waterfall"
+	]
+}

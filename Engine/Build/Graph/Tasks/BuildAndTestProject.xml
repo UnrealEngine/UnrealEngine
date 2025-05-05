@@ -684,12 +684,18 @@
 		<Agent Name="Package $(PlatformAgentName)" Type="$(PackageAgentType)">
 
 			<!-- Cook -->
-			<Node Name="$(PlatformCookNodeName)" Requires="$(PlatformEditorNodeName)" Produces="#$(PlatformCookNodeName) Complete" RunEarly="true">
+			<Node Name="$(PlatformCookNodeName)" Requires="$(PlatformEditorNodeName)" Produces="#$(PlatformCookNodeName) Complete;#CookShaderSymbols" RunEarly="true">
 				<Do If="!$(SkipCook)">
 					<Expand Name="PreCookStep"/>
 					<Property Name="CookArgs" Value="" />
 					<Property Name="CookArgs" Value="-MapIniSection=&quot;$(MapIniSection)&quot; $(CookPlatform)" If="'$(MapIniSection)' != ''"/>				
 					<Cook Project="$(TargetProject)" Platform="$(CookPlatform)" TagOutput="false" Arguments="$(CookArgs) $(ExtraCookArguments)"/>
+
+					<!-- If Reshape, keep the symbols around for later -->
+					<Do If="$(DoGPUReshape)">
+						<Tag Files="$(RootDir)\$(ProjectPath)\Saved\ShaderSymbols\..." With="#CookShaderSymbols"/>
+						<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);#CookShaderSymbols"/>
+					</Do>
 				</Do>
 			</Node>
 			

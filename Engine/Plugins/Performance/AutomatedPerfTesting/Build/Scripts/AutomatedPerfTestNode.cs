@@ -14,7 +14,9 @@ using UnrealBuildTool;	// for UnrealTargetPlatform
 using static AutomationTool.CommandUtils;
 using UE;
 using System.Configuration;
+using System.Diagnostics;
 using System.Reflection;
+using System.Text;
 
 namespace AutomatedPerfTest
 {
@@ -305,12 +307,19 @@ namespace AutomatedPerfTest
 
 		public override ITestReport CreateReport(TestResult Result, UnrealTestContext Context, UnrealBuildSource Build, IEnumerable<UnrealRoleResult> Artifacts, string ArtifactPath)
 		{
+			UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+			TConfigClass Config = GetCachedConfiguration();
+			string OutputPath = GetPerformanceReportArtifactOutputPath(Platform);
+			
+			// Always render reshape reports, failed tests may contain validation of interest
+			if (Config.DoGPUReshape)
+			{
+				Config.WriteTestResultsForHorde = true;
+				RenderGPUReshapeReport(ArtifactPath, OutputPath);
+			}
+			
 			if (Result == TestResult.Passed)
 			{
-				UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
-				TConfigClass Config = GetCachedConfiguration();
-				string OutputPath = GetPerformanceReportArtifactOutputPath(Platform);
-
 				if (Config.DoInsightsTrace)
 				{
 					CopyInsightsTraceToOutput(ArtifactPath, OutputPath);
@@ -432,7 +441,14 @@ namespace AutomatedPerfTest
 				Log.Warning("Skipping performance report generation because the perf report test failed.");
 			}
 
-			return base.CreateReport(Result, Context, Build, Artifacts, ArtifactPath);
+			ITestReport Report = base.CreateReport(Result, Context, Build, Artifacts, ArtifactPath);
+
+			if (Config.DoGPUReshape)
+			{
+				Report = ChainGPUReshapeReports(Config, Result, Report, OutputPath);
+			}
+
+			return Report;
 		}
 
 		/// <summary>
@@ -816,6 +832,78 @@ namespace AutomatedPerfTest
 			}
 
 			return Config;
+		}
+
+		private void RenderGPUReshapeReport(string ArtifactPath, string OutputPath)
+		{
+			InternalUtils.SafeCreateDirectory(OutputPath, true);
+			
+			// Hardcoded path, for now
+			var GPUReshapePath = Path.Combine(Unreal.RootDirectory.FullName, "Engine/Restricted/NotForLicensees/Binaries/ThirdParty/GPUReshape/Win64/GPUReshape.exe");
+			
+			// Get all reports, search each test case
+			var Reports = Directory.GetFiles(ArtifactPath, "*GRS.Report.json", SearchOption.AllDirectories).ToList();
+			if (Reports.Count == 0)
+			{
+				Log.Error($"No GPU-Reshape reports found in '{ArtifactPath}'");
+				return;
+			}
+
+			foreach (string ReportPath in Reports)
+			{
+				// Default to HTML report, for now
+				string RenderName = Path.GetFileNameWithoutExtension(ReportPath);
+				string RenderPath = Path.Combine(OutputPath, $"{RenderName}.html");
+
+				// Setup arguemnts
+				StringBuilder Arguments = new();
+				Arguments.Append("render");
+				Arguments.Append($" -report=\"{ReportPath}\"");
+				Arguments.Append($" -out=\"{RenderPath}\"");
+
+				// Render the report
+				Log.Info($"Rendering GPUReshape ('{GPUReshapePath}') report with arguments `{Arguments}`");
+				if (Process.Start(GPUReshapePath, Arguments.ToString()) is not {} process)
+				{
+					Log.Error("Failed to start render process");
+					continue;
+				}
+				
+				process.WaitForExit();
+			}
+		}
+
+		private ITestReport ChainGPUReshapeReports(TConfigClass Config, TestResult Result, ITestReport Report, string OutputPath)
+		{
+			foreach (string GRSReportPath in Directory.GetFiles(OutputPath, "*GRS.Report.html"))
+			{
+				// Create a typical report per, just keeps a link around
+				if (CreateSimpleReportForHorde(Result) is not HordeReport.SimpleTestReport ChildReport)
+				{
+					continue;
+				}
+
+				// Add to artifact
+				string BaseName = Path.GetFileName(GRSReportPath);
+				ChildReport.AttachArtifact(GRSReportPath, BaseName);
+				
+				// TODO: The general artifact linking is a work in progress, pending the V2 format
+				ChildReport.TestName = $"GPU Reshape - {Config.GPUReshapeWorkspace}";
+				ChildReport.URLLink  = $"/api/v2/artifacts/{Context.WorkerJobID}/file?path={BaseName}&inline=true";
+					
+				// Chain to last
+				switch (Report)
+				{
+					case HordeReport.BaseHordeReport BaseReport:
+						BaseReport.AttachDependencyReport(ChildReport, ChildReport.TestName);
+						break;
+					default:
+						Report = ChildReport;
+						break;
+				}
+			}
+
+			return Report;
 		}
 		
 		public void CopyInsightsTraceToOutput(string FromArtifactPath, string ToOutputPath)

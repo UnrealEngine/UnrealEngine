@@ -83,6 +83,12 @@ namespace AutomatedPerfTest
 		public bool DoGPUReshape;
 
 		/// <summary>
+		/// The assigned GPU Reshape workspace
+		/// </summary>
+		[AutoParamWithNames("BasicWorkspace", "AutomatedPerfTest.GPUReshapeWorkspace")]
+		public string GPUReshapeWorkspace;
+
+		/// <summary>
 		/// Whether to lock dynamic resolution. This is applied automatically when GPUPerf test is run.
 		/// </summary>
 		[AutoParamWithNames(false,"AutomatedPerfTest.LockDynamicRes")]

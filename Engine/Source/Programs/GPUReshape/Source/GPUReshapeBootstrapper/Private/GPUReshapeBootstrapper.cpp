@@ -78,6 +78,12 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	
 	FString SymbolPath = "";
 	FParse::Value(FCommandLine::Get(), TEXT("GRS.SymbolPath="), SymbolPath);
+
+	// If relative, put the report under the saved path
+	if (FPaths::IsRelative(ReportPath))
+	{
+		ReportPath = FPaths::Combine(FPaths::ProjectSavedDir(), ReportPath);
+	}
 	
 	// Start in headless mode
 	FStringBuilderBase GRSCommandLine;
@@ -92,6 +98,14 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		GRSCommandLine << " " << ArgV[i];
 	}
+
+	// Create pipes
+	void *PipeRead = nullptr, *PipeWrite = nullptr;
+	if (!FPlatformProcess::CreatePipe(PipeRead, PipeWrite))
+	{
+		UE_LOG(LogGPUReshape, Error, TEXT("Failed to create redirect pipes"));
+		return 1u;
+	}
 	
 	// Launch the editor bootstrapped through reshape
 	FProcHandle Handle = FPlatformProcess::CreateProc(
@@ -103,7 +117,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		nullptr,
 		0,
 		nullptr,
-		nullptr
+		PipeWrite,
+		PipeRead
 	);
 	
 	if (!Handle.IsValid())
@@ -112,11 +127,31 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		return 1u;
 	}
 
-	// Wait for reshape to finish
-	FPlatformProcess::WaitForProc(Handle);
+	// Wait for reshape to finish, redirect pipe meanwhile
+	while (FPlatformProcess::IsProcRunning(Handle))
+	{
+		if (FString Contents = FPlatformProcess::ReadPipe(PipeRead); !Contents.IsEmpty())
+		{
+			UE_LOG(LogGPUReshape, Log, TEXT("%s"), *Contents);
+		}
+		
+		FPlatformProcess::Sleep(0.1f);
+	}
+
+	// Redirect final contents
+	if (FString Contents = FPlatformProcess::ReadPipe(PipeRead); !Contents.IsEmpty())
+	{
+		UE_LOG(LogGPUReshape, Log, TEXT("%s"), *Contents);
+	}
 
 	int32 ReturnCode = 1u;
 	FPlatformProcess::GetProcReturnCode(Handle, &ReturnCode);
 	FPlatformProcess::CloseProc(Handle);
+
+	if (ReturnCode)
+	{
+		UE_LOG(LogGPUReshape, Error, TEXT("Bootstrapped process exited with %u"), ReturnCode);
+	}
+	
 	return ReturnCode;
 }
