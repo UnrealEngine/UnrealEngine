@@ -15,8 +15,8 @@
 /* **                                                                      ** */
 /* ************************************************************************** */
 
-#ifndef PXR_USD_IMAGING_USD_IMAGING_DIRECT_MATERIAL_BINDINGS_SCHEMA_H
-#define PXR_USD_IMAGING_USD_IMAGING_DIRECT_MATERIAL_BINDINGS_SCHEMA_H
+#ifndef PXR_USD_IMAGING_USD_IMAGING_MATERIAL_BINDINGS_SCHEMA_H
+#define PXR_USD_IMAGING_USD_IMAGING_MATERIAL_BINDINGS_SCHEMA_H
 
 /// \file
 
@@ -25,42 +25,50 @@
 #include "pxr/imaging/hd/schema.h"
 
 // --(BEGIN CUSTOM CODE: Includes)--
-
-#include "pxr/usdImaging/usdImaging/directMaterialBindingSchema.h"
-
+#include "pxr/imaging/hd/vectorSchema.h"
 // --(END CUSTOM CODE: Includes)--
 
 PXR_NAMESPACE_OPEN_SCOPE
 
 // --(BEGIN CUSTOM CODE: Declares)--
+using UsdImagingMaterialBindingVectorSchema = HdSchemaBasedVectorSchema<
+    class UsdImagingMaterialBindingSchema>;
 // --(END CUSTOM CODE: Declares)--
 
-#define USD_IMAGING_DIRECT_MATERIAL_BINDINGS_SCHEMA_TOKENS \
-    (directMaterialBindings) \
+#define USD_IMAGING_MATERIAL_BINDINGS_SCHEMA_TOKENS \
+    (usdMaterialBindings) \
     ((allPurpose, "")) \
 
-TF_DECLARE_PUBLIC_TOKENS(UsdImagingDirectMaterialBindingsSchemaTokens, USDIMAGING_API,
-    USD_IMAGING_DIRECT_MATERIAL_BINDINGS_SCHEMA_TOKENS);
+TF_DECLARE_PUBLIC_TOKENS(UsdImagingMaterialBindingsSchemaTokens, USDIMAGING_API,
+    USD_IMAGING_MATERIAL_BINDINGS_SCHEMA_TOKENS);
 
 //-----------------------------------------------------------------------------
 
+// The UsdImagingMaterialBindingsSchema specifies a container for all the
+// material bindings declared on a prim. The material binding purpose serves
+// as the key, with the value being a vector of
+// UsdImagingMaterialBindingSchema. While one entry (element) would suffice
+// for a prim's material bindings opinion, we use a vector for aggregating
+// ancestor material bindings to model the inheritance semantics of
+// UsdShadeMaterialBindingAPI.
+//
 
-class UsdImagingDirectMaterialBindingsSchema : public HdSchema
+class UsdImagingMaterialBindingsSchema : public HdSchema
 {
 public:
     /// \name Schema retrieval
     /// @{
 
-    UsdImagingDirectMaterialBindingsSchema(HdContainerDataSourceHandle container)
+    UsdImagingMaterialBindingsSchema(HdContainerDataSourceHandle container)
       : HdSchema(container) {}
 
     /// Retrieves a container data source with the schema's default name token
-    /// "directMaterialBindings" from the parent container and constructs a
-    /// UsdImagingDirectMaterialBindingsSchema instance.
+    /// "usdMaterialBindings" from the parent container and constructs a
+    /// UsdImagingMaterialBindingsSchema instance.
     /// Because the requested container data source may not exist, the result
     /// should be checked with IsDefined() or a bool comparison before use.
     USDIMAGING_API
-    static UsdImagingDirectMaterialBindingsSchema GetFromParent(
+    static UsdImagingMaterialBindingsSchema GetFromParent(
         const HdContainerDataSourceHandle &fromParentContainer);
 
     /// @}
@@ -70,17 +78,16 @@ public:
     /// Returns the purposes for which bindings may be available.
     /// \note This API is preferable to schema.GetContainer()->GetNames().
     USDIMAGING_API
-    TfTokenVector GetPurposes();
+    TfTokenVector GetPurposes() const;
 
-    /// Returns the 'allPurpose' binding.
+    /// Returns the bindings for 'allPurpose'.
     USDIMAGING_API
-    UsdImagingDirectMaterialBindingSchema
-    GetDirectMaterialBinding();
+    UsdImagingMaterialBindingVectorSchema GetMaterialBindings() const;
 
-    /// Returns the binding for the requested purpose.
+    /// Returns the bindings for the given purpose.
     USDIMAGING_API
-    UsdImagingDirectMaterialBindingSchema
-    GetDirectMaterialBinding(const TfToken &purpose);
+    UsdImagingMaterialBindingVectorSchema
+    GetMaterialBindings(const TfToken &purpose) const;
 
 // --(END CUSTOM CODE: Schema Methods)--
 

@@ -1,7 +1,7 @@
 ================================================================================
 Software Name: OpenUSD
-Version: v25.02a
-URL: https://github.com/PixarAnimationStudios/OpenUSD/blob/v25.02a/LICENSE.txt
+Version: v25.05
+URL: https://github.com/PixarAnimationStudios/OpenUSD/blob/v25.05/LICENSE.txt
 ================================================================================
 ============================================================
 OpenUSD

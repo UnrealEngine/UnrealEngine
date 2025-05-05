@@ -8,16 +8,16 @@ REPOSITORY_NAME=OpenUSD
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
 
-LIBRARY_VERSION=25.02a
+LIBRARY_VERSION=25.05
 
 # This path may be adjusted to point to wherever the OpenUSD source is located.
 # It is typically obtained by either downloading a zip/tarball of the source
 # code, or more commonly by cloning the GitHub repository, e.g. for the
 # current engine OpenUSD version:
-#     git clone --branch v25.02a https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
+#     git clone --branch v25.05 https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
 # Then from inside the cloned OpenUSD_src directory, apply all patches sitting
 # next to this build script:
-#     git apply <build script dir>/OpenUSD_v2502a_*.patch
+#     git apply <build script dir>/OpenUSD_v2505_*.patch
 # Note also that this path may be emitted as part of OpenUSD error messages, so
 # it is suggested that it not reveal any sensitive information.
 OPENUSD_SOURCE_LOCATION="/tmp/${REPOSITORY_NAME}_src"

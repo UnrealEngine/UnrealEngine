@@ -3,7 +3,7 @@
   <Name>OpenUSD</Name>
   <Location>Engine/Plugins/Runtime/USDCore/Source/ThirdParty/USD</Location>
   <Function>Universal Scene Description, or OpenUSD, is an interchange format for transferring geometry, materials, and other elements of CG scenes between software packages.</Function>
-  <Eula>https://github.com/PixarAnimationStudios/OpenUSD/blob/v25.02a/LICENSE.txt</Eula>
+  <Eula>https://github.com/PixarAnimationStudios/OpenUSD/blob/v25.05/LICENSE.txt</Eula>
   <RedistributeTo>
     <EndUserGroup>Licensees</EndUserGroup>
     <EndUserGroup>Git</EndUserGroup>

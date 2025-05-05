@@ -9,16 +9,16 @@ set REPOSITORY_NAME=OpenUSD
 set BUILD_SCRIPT_NAME=%~n0%~x0
 set BUILD_SCRIPT_DIR=%~dp0
 
-set LIBRARY_VERSION=25.02a
+set LIBRARY_VERSION=25.05
 
 rem This path may be adjusted to point to wherever the OpenUSD source is
 rem located. It is typically obtained by either downloading a zip/tarball of
 rem the source code, or more commonly by cloning the GitHub repository, e.g.
 rem for the current engine OpenUSD version:
-rem     git clone --branch v25.02a https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
+rem     git clone --branch v25.05 https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
 rem Then from inside the cloned OpenUSD_src directory, apply all patches sitting
 rem next to this build script:
-rem     git apply <build script dir>/OpenUSD_v2502a_*.patch
+rem     git apply <build script dir>/OpenUSD_v2505_*.patch
 rem Note also that this path may be emitted as part of OpenUSD error messages,
 rem so it is suggested that it not reveal any sensitive information.
 set OPENUSD_SOURCE_LOCATION=C:\%REPOSITORY_NAME%_src
