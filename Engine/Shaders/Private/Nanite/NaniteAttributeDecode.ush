@@ -129,7 +129,7 @@ FUVHeader GetUVHeader(RWByteAddressBuffer InputBuffer, uint StartOffset, uint In
 
 FBoneInfluenceHeader GetBoneInfluenceHeader(FCluster Cluster)
 {
-	const uint2 Data = ClusterPageData.Load2(Cluster.PageBaseAddress + Cluster.DecodeInfoOffset + Cluster.NumUVs * SIZEOF_PACKED_BONE_INFLUENCE_HEADER);
+	const uint2 Data = ClusterPageData.Load2(Cluster.PageBaseAddress + Cluster.DecodeInfoOffset + Cluster.NumUVs * SIZEOF_PACKED_UV_HEADER);
 	
 	FBoneInfluenceHeader Header;
 	Header.DataAddress					= Cluster.PageBaseAddress + BitFieldExtractU32(Data.x, 22, 0);
