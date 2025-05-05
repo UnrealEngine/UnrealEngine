@@ -11,6 +11,8 @@
 #include "MovieSceneMediaSection.h"
 #include "MovieSceneMediaTrack.h"
 
+#define LOCTEXT_NAMESPACE "MediaStreamEditorSequencerLibrary"
+
 ULevelSequence* FMediaStreamEditorSequencerLibrary::GetLevelSequence()
 {
 	if (ULevelSequence* FocusedSequence = ULevelSequenceEditorBlueprintLibrary::GetFocusedLevelSequence())
@@ -224,5 +226,9 @@ void FMediaStreamEditorSequencerLibrary::AddTrack(UMediaStream* InMediaStream)
 	MediaSection->SetEndFrame(Range.GetUpperBound());
 	MediaSection->SetMediaSourceProxy(UE::MovieScene::FRelativeObjectBindingID(MediaStreamId), /* Proxy Index */ 0);
 
+	MediaTrack->SetDisplayName(LOCTEXT("MediaTrack", "Media Track"));
+
 	MediaTrack->AddSection(*MediaSection);
 }
+
+#undef LOCTEXT_NAMESPACE

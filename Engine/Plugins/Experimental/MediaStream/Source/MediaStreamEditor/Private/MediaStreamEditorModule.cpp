@@ -3,15 +3,24 @@
 #include "MediaStreamEditorModule.h"
 
 #include "DetailsPanel/MediaStreamCustomization.h"
+#include "ISequencerModule.h"
 #include "MediaStream.h"
 #include "MediaStreamEditorStyle.h"
 #include "MediaStreamEditorToolbar.h"
+#include "MediaStreamObjectSchema.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 
+namespace UE::MediaStream::Private
+{
+	const FLazyName SequencerModuleName = TEXT("Sequencer");
+}
+
 void FMediaStreamEditorModule::StartupModule()
 {
+	using namespace UE::MediaStream::Private;
+
 	FMediaStreamEditorStyle::Get();
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -20,11 +29,26 @@ void FMediaStreamEditorModule::StartupModule()
 		FOnGetDetailCustomizationInstance::CreateStatic(&UE::MediaStreamEditor::FMediaStreamCustomization::MakeInstance));
 
 	FMediaStreamEditorToolbar::Get().Integrate();
+
+	ISequencerModule& SequencerModule = FModuleManager::Get().GetModuleChecked<ISequencerModule>(SequencerModuleName);
+
+	MediaStreamObjectSchema = MakeShared<FMediaStreamObjectSchema>();
+	SequencerModule.RegisterObjectSchema(MediaStreamObjectSchema);
 }
 
 void FMediaStreamEditorModule::ShutdownModule()
 {
+	using namespace UE::MediaStream::Private;
+
 	FMediaStreamEditorToolbar::Get().Disintegrate();
+
+	if (MediaStreamObjectSchema.IsValid())
+	{
+		if (ISequencerModule* SequencerModule = FModuleManager::Get().GetModulePtr<ISequencerModule>(SequencerModuleName))
+		{
+			SequencerModule->UnregisterObjectSchema(MediaStreamObjectSchema);
+		}
+	}
 }
 
 IMPLEMENT_MODULE(FMediaStreamEditorModule, MediaStreamEditor);

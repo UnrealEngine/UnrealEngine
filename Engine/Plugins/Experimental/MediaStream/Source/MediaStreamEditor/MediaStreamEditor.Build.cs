@@ -31,6 +31,7 @@ public class MediaStreamEditor : ModuleRules
 				"MovieScene",
 				"Projects",
 				"PropertyEditor",
+				"Sequencer",
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
