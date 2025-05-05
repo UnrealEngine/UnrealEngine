@@ -403,8 +403,7 @@ FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraphPin(const FPropertyBagPro
 	{
 		FPCGEditorGraphSchemaAction_NewGetParameterElement Action;
 		Action.SettingsClass = UPCGUserParameterGetSettings::StaticClass();
-		Action.PropertyGuid = PropertyDesc.ID;
-		Action.PropertyName = PropertyDesc.Name;
+		Action.PropertyDesc = PropertyDesc;
 		Action.PerformAction(Node->GetGraph(), Pin, GraphPosition, /*bSelectNewNode=*/true);
 	}
 
@@ -417,8 +416,7 @@ FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraph(const FPropertyBagProper
 	{
 		FPCGEditorGraphSchemaAction_NewGetParameterElement Action;
 		Action.SettingsClass = UPCGUserParameterGetSettings::StaticClass();
-		Action.PropertyGuid = PropertyDesc.ID;
-		Action.PropertyName = PropertyDesc.Name;
+		Action.PropertyDesc = PropertyDesc;
 		Action.PerformAction(Graph, nullptr, GraphPosition, /*bSelectNewNode=*/true);
 	}
 

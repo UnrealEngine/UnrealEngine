@@ -130,13 +130,30 @@ FSlateBrush const* FPCGEditorGraphSchemaAction_NewNativeElement::GetPaletteIcon(
 	return PaletteIcon ? PaletteIcon.Get() : nullptr;
 }
 
+FSlateBrush const* FPCGEditorGraphSchemaAction_NewGetParameterElement::GetPaletteIcon() const
+{
+	if (!PaletteIcon)
+	{
+		const UPCGEditorGraphSchema* Schema = GetDefault<UPCGEditorGraphSchema>();
+		check(Schema);
+		
+		if (const FSlateBrush* BaseBrush = Schema->GetPropertyBagTypeSlateBrush(!PropertyDesc.ContainerTypes.IsEmpty() ? PropertyDesc.ContainerTypes[0] : EPropertyBagContainerType::None))
+		{
+			PaletteIcon = MakeShared<FSlateBrush>(*BaseBrush);
+			PaletteIcon->TintColor = Schema->GetPropertyBagTypeColor(PropertyDesc);
+		}
+	}
+
+	return PaletteIcon ? PaletteIcon.Get() : nullptr;
+}
+
 void FPCGEditorGraphSchemaAction_NewGetParameterElement::PostCreation(UPCGNode* NewNode)
 {
 	check(NewNode);
 	UPCGUserParameterGetSettings* Settings = CastChecked<UPCGUserParameterGetSettings>(NewNode->GetSettings());
 
-	Settings->PropertyGuid = PropertyGuid;
-	Settings->PropertyName = PropertyName;
+	Settings->PropertyGuid = PropertyDesc.ID;
+	Settings->PropertyName = PropertyDesc.Name;
 
 	NewNode->NodeTitle = Settings->PropertyName;
 

@@ -489,8 +489,7 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 
 				TSharedPtr<FPCGEditorGraphSchemaAction_NewGetParameterElement> NewAction(new FPCGEditorGraphSchemaAction_NewGetParameterElement(UserParameterCategory, MenuDesc, Description, 0));
 				NewAction->SettingsClass = UPCGUserParameterGetSettings::StaticClass();
-				NewAction->PropertyName = PropertyDesc.Name;
-				NewAction->PropertyGuid = PropertyDesc.ID;
+				NewAction->PropertyDesc = PropertyDesc;
 				ActionMenuBuilder.AddAction(NewAction);
 			}
 		}
@@ -937,6 +936,86 @@ FLinearColor UPCGEditorGraphSchema::GetMetadataTypeColor(const EPCGMetadataTypes
 			ensure(false);
 			return FLinearColor::White;
 	}
+}
+
+const FSlateBrush* UPCGEditorGraphSchema::GetPropertyBagTypeSlateBrush(EPropertyBagContainerType ContainerType) const
+{
+	switch (ContainerType)
+	{
+	case EPropertyBagContainerType::Array:
+		return FAppStyle::GetBrush(TEXT("Kismet.VariableList.ArrayTypeIcon"));
+	case EPropertyBagContainerType::Set:
+		return FAppStyle::GetBrush(TEXT("Kismet.VariableList.SetTypeIcon"));
+		// @todo_pcg: Enable after Map support finalizes
+		// case EPropertyBagContainerType::Map:
+		//	return FAppStyle::GetBrush(TEXT("Kismet.VariableList.MapKeyTypeIcon"));
+	default: // fall-through
+		return FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon"));
+	}
+}
+
+FLinearColor UPCGEditorGraphSchema::GetPropertyBagTypeColor(const FPropertyBagPropertyDesc& Desc) const
+{
+	const UGraphEditorSettings* GraphSettings = GetDefault<UGraphEditorSettings>();
+	check(GraphSettings)
+
+	// For struct, extract the common structs
+	if (Desc.ValueType == EPropertyBagPropertyType::Struct && Desc.ValueTypeObject)
+	{
+		if (Desc.ValueTypeObject == TBaseStructure<FVector>::Get()
+			|| Desc.ValueTypeObject == TBaseStructure<FVector2D>::Get()
+			|| Desc.ValueTypeObject == TBaseStructure<FVector4>::Get())
+		{
+			return GraphSettings->VectorPinTypeColor;
+		}
+		else if (Desc.ValueTypeObject == TBaseStructure<FRotator>::Get()
+			|| Desc.ValueTypeObject == TBaseStructure<FQuat>::Get())
+		{
+			return GraphSettings->RotatorPinTypeColor;
+		}
+		else if (Desc.ValueTypeObject == TBaseStructure<FTransform>::Get())
+		{
+			return GraphSettings->TransformPinTypeColor;
+		}
+	}
+
+	switch (Desc.ValueType)
+	{
+	case EPropertyBagPropertyType::Bool:
+		return GraphSettings->BooleanPinTypeColor;
+	case EPropertyBagPropertyType::Byte:
+		return GraphSettings->BytePinTypeColor;
+	case EPropertyBagPropertyType::Int32:
+		return GraphSettings->IntPinTypeColor;
+	case EPropertyBagPropertyType::Int64:
+		return GraphSettings->Int64PinTypeColor;
+	case EPropertyBagPropertyType::Float:
+		return GraphSettings->FloatPinTypeColor;
+	case EPropertyBagPropertyType::Double:
+		return GraphSettings->DoublePinTypeColor;
+	case EPropertyBagPropertyType::Name:
+		return GraphSettings->NamePinTypeColor;
+	case EPropertyBagPropertyType::String:
+		return GraphSettings->StringPinTypeColor;
+	case EPropertyBagPropertyType::Text:
+		return GraphSettings->TextPinTypeColor;
+	case EPropertyBagPropertyType::Enum:
+		return GraphSettings->ObjectPinTypeColor;
+	case EPropertyBagPropertyType::Struct:
+		return GraphSettings->StructPinTypeColor;
+	case EPropertyBagPropertyType::Object:
+		return GraphSettings->ObjectPinTypeColor;
+	case EPropertyBagPropertyType::SoftObject:
+		return GraphSettings->SoftObjectPinTypeColor;
+	case EPropertyBagPropertyType::Class:
+		return GraphSettings->ClassPinTypeColor;
+	case EPropertyBagPropertyType::SoftClass:
+		return GraphSettings->SoftClassPinTypeColor;
+	default:
+		break;
+	}
+
+	return FLinearColor::White;
 }
 
 FPCGEditorConnectionDrawingPolicy::FPCGEditorConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraph)

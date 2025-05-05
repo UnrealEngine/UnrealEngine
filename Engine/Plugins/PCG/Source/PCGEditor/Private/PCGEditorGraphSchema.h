@@ -8,6 +8,7 @@
 #include "Editor/PCGGraphCustomization.h"
 
 #include "ConnectionDrawingPolicy.h"
+#include "StructUtils/PropertyBag.h"
 
 #include "PCGEditorGraphSchema.generated.h"
 
@@ -49,6 +50,9 @@ public:
 
 	virtual const FSlateBrush* GetMetadataTypeSlateBrush(EPCGContainerType ContainerType) const;
 	virtual FLinearColor GetMetadataTypeColor(EPCGMetadataTypes Type) const;
+
+	virtual const FSlateBrush* GetPropertyBagTypeSlateBrush(EPropertyBagContainerType ContainerType) const;
+	virtual FLinearColor GetPropertyBagTypeColor(const FPropertyBagPropertyDesc& Desc) const;
 
 private:
 	void GetGraphActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter, bool bIsContextual) const;

@@ -78,13 +78,15 @@ struct FPCGEditorGraphSchemaAction_NewGetParameterElement : public FPCGEditorGra
 	using FPCGEditorGraphSchemaAction_NewNativeElement::FPCGEditorGraphSchemaAction_NewNativeElement;
 
 	UPROPERTY()
-	FGuid PropertyGuid;
+	FPropertyBagPropertyDesc PropertyDesc;
 
-	UPROPERTY()
-	FName PropertyName;
+	virtual FSlateBrush const* GetPaletteIcon() const override;
 
 protected:
 	virtual void PostCreation(UPCGNode* NewNode) override;
+
+private:
+	mutable TSharedPtr<FSlateBrush> PaletteIcon = nullptr;
 };
 
 USTRUCT()
