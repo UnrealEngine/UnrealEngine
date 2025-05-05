@@ -2875,7 +2875,22 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 	RayTracingInstance.Geometry = RayTracingGeometry;
 	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
 
-	SetupFallbackRayTracingMaterials(LODIndex, bUseStaticRayTracingGeometry, /*bWillCacheInstance*/ false, RayTracingInstance.Materials);
+	// Setup the cached materials again when the LOD changes
+	if (LODIndex != CachedRayTracingMaterialsLODIndex)
+	{
+		CachedRayTracingMaterials.Reset();
+		SetupFallbackRayTracingMaterials(LODIndex, bUseStaticRayTracingGeometry, /*bWillCacheInstance*/ false, CachedRayTracingMaterials);
+		CachedRayTracingMaterialsLODIndex = LODIndex;
+	}
+	else
+	{
+		check(RenderData->LODRenderData[LODIndex].RenderSections.Num() != CachedRayTracingMaterials.Num());
+
+		// Skip computing the mask and flags in the renderer since material didn't change
+		RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
+	}
+
+	RayTracingInstance.MaterialsView = CachedRayTracingMaterials;
 
 	Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
 }
