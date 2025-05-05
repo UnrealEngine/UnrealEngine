@@ -15,13 +15,13 @@ namespace UE::PixelStreaming2
 	}
 
 	FEpicRtcDataTrack::FEpicRtcDataTrack(TRefCountPtr<EpicRtcDataTrackInterface> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol)
-		: Track(InTrack)
+		: TEpicRtcTrack(InTrack)
 		, WeakDataProtocol(InDataProtocol)
 	{
 	}
 
 	FEpicRtcDataTrack::FEpicRtcDataTrack(TSharedPtr<FEpicRtcDataTrack> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol)
-		: Track(InTrack->SendTrack ? InTrack->SendTrack : InTrack->Track)
+		: TEpicRtcTrack(InTrack->SendTrack ? InTrack->SendTrack : InTrack->Track)
 		, WeakDataProtocol(InDataProtocol)
 	{
 	}
@@ -82,11 +82,6 @@ namespace UE::PixelStreaming2
 		}
 
 		return static_cast<bool>(SendResult);
-	}
-
-	EpicRtcStringView FEpicRtcDataTrack::GetId() const
-	{
-		return Track->GetId();
 	}
 
 	bool FEpicRtcDataTrack::SendArbitraryData(const FString& MessageType, const TArray64<uint8>& DataBytes) const

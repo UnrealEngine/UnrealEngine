@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Set.h"
-#include "EpicRtcVideoTrack.h"
+#include "EpicRtcTrack.h"
 #include "VideoCapturer.h"
 #include "VideoSink.h"
 #include "RendererInterface.h"
@@ -15,7 +15,7 @@ namespace UE::PixelStreaming2
 	/**
 	 * Video sink class that receives a frame from EpicRtc and passes the frame to all added consumers
 	 */
-	class PIXELSTREAMING2RTC_API FEpicRtcVideoSink : public FVideoSink, public FEpicRtcVideoTrack, public TSharedFromThis<FEpicRtcVideoSink>
+	class PIXELSTREAMING2RTC_API FEpicRtcVideoSink : public FVideoSink, public TEpicRtcTrack<EpicRtcVideoTrackInterface>, public TSharedFromThis<FEpicRtcVideoSink>
 	{
 	public:
 		static TSharedPtr<FEpicRtcVideoSink> Create(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);

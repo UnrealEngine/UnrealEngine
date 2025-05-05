@@ -2,10 +2,9 @@
 
 #pragma once
 
+#include "EpicRtcTrack.h"
 #include "IPixelStreaming2DataProtocol.h"
 #include "Templates/SharedPointer.h"
-
-#include "epic_rtc/core/data_track.h"
 
 namespace UE::PixelStreaming2
 {
@@ -94,7 +93,7 @@ namespace UE::PixelStreaming2
 		}
 	};
 
-	class PIXELSTREAMING2RTC_API FEpicRtcDataTrack : public TSharedFromThis<FEpicRtcDataTrack>
+	class PIXELSTREAMING2RTC_API FEpicRtcDataTrack : public TEpicRtcTrack<EpicRtcDataTrackInterface>, public TSharedFromThis<FEpicRtcDataTrack>
 	{
 	public:
 		static TSharedPtr<FEpicRtcDataTrack> Create(TRefCountPtr<EpicRtcDataTrackInterface> InTrack, TWeakPtr<IPixelStreaming2DataProtocol> InDataProtocol);
@@ -134,11 +133,6 @@ namespace UE::PixelStreaming2
 		bool SendArbitraryData(const FString& MessageType, const TArray64<uint8>& DataBytes) const;
 
 		/**
-		 * @return The id of the underlying EpicRtc data track.
-		 */
-		EpicRtcStringView GetId() const;
-
-		/**
 		 * @return The state of the underlying EpicRtc data track.
 		 */
 		EpicRtcTrackState GetState() const { return Track->GetState(); }
@@ -156,8 +150,6 @@ namespace UE::PixelStreaming2
 		bool GetMessageId(const FString& MessageType, uint8& OutMessageId) const;
 
 	private:
-		TRefCountPtr<EpicRtcDataTrackInterface> Track;
-
 		/**
 		 * Track that is used for sending data with Consumer/Producer architecture.
 		 */

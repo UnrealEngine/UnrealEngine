@@ -18,8 +18,8 @@ namespace UE::PixelStreaming2
 	}
 
 	FEpicRtcAudioSource::FEpicRtcAudioSource(TRefCountPtr<EpicRtcAudioTrackInterface> InTrack)
+		: TEpicRtcTrack(InTrack)
 	{
-		Track = InTrack;
 	}
 
 	void FEpicRtcAudioSource::OnAudioBuffer(const int16_t* AudioData, int32 NumSamples, int32 NumChannels, const int32 SampleRate)
@@ -30,23 +30,22 @@ namespace UE::PixelStreaming2
 		}
 
 		const uint32_t NumFrames = NumSamples / NumChannels;
-		EpicRtcAudioFrame AudioFrame
-		{
+		// clang-format off
+		EpicRtcAudioFrame Frame = {
 			._data = const_cast<int16_t*>(AudioData),
 			._length = NumFrames,
 			._timestamp = 0,
-			._format =
-			{
-				._sampleRate = (uint32_t)SampleRate,
-				._numChannels = (uint32_t)NumChannels,
-				._parameters = nullptr
+			._format = {
+				._sampleRate = static_cast<uint32_t>(SampleRate),
+				._numChannels = static_cast<uint32_t>(NumChannels),
+				._parameters = nullptr 
 			}
 		};
+		// clang-format on
 
 		// Because UE handles all audio processing, we can bypass the ADM.
 		// This also has the added benefit of increasing audio quality
-		Track->PushFrame(AudioFrame, true);
+		Track->PushFrame(Frame, true);
 	}
 
 } // namespace UE::PixelStreaming2
-

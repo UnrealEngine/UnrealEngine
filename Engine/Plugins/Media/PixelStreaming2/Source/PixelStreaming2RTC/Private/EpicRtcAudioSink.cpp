@@ -10,7 +10,7 @@ namespace UE::PixelStreaming2
 	}
 
 	FEpicRtcAudioSink::FEpicRtcAudioSink(TRefCountPtr<EpicRtcAudioTrackInterface> InTrack)
+		: TEpicRtcTrack(InTrack)
 	{
-		Track = InTrack;
 	}
 } // namespace UE::PixelStreaming2

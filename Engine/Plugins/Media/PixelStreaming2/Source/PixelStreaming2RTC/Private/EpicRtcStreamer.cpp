@@ -22,7 +22,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Dom/JsonObject.h"
 #include "PixelStreaming2RTCModule.h"
-#include "EpicRtcAudioTrack.h"
+#include "EpicRtcTrack.h"
 #include "EpicRtcDataTrack.h"
 #include "IPixelStreaming2InputModule.h"
 #include "CoreGlobals.h"

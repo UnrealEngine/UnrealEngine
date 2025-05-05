@@ -3,14 +3,14 @@
 #pragma once
 
 #include "AudioSource.h"
-#include "EpicRtcAudioTrack.h"
+#include "EpicRtcTrack.h"
 #include "Templates/SharedPointer.h"
 
 #include "epic_rtc/core/audio/audio_track.h"
 
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2RTC_API FEpicRtcAudioSource : public FAudioSource, public FEpicRtcAudioTrack
+	class PIXELSTREAMING2RTC_API FEpicRtcAudioSource : public FAudioSource, public TEpicRtcTrack<EpicRtcAudioTrackInterface>
 	{
 	public:
 		static TSharedPtr<FEpicRtcAudioSource> Create(TRefCountPtr<EpicRtcAudioTrackInterface> InTrack, TSharedPtr<class FEpicRtcAudioCapturer> InCapturer);

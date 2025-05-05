@@ -18,9 +18,9 @@ namespace UE::PixelStreaming2
 	}
 
 	FEpicRtcVideoSource::FEpicRtcVideoSource(TRefCountPtr<EpicRtcVideoTrackInterface> InVideoTrack, TSharedPtr<FEpicRtcVideoCapturer> InVideoCapturer)
-		: VideoCapturer(InVideoCapturer)
+		: TEpicRtcTrack(InVideoTrack)
+		, VideoCapturer(InVideoCapturer)
 	{
-		Track = InVideoTrack;
 	}
 
 	TRefCountPtr<EpicRtcVideoTrackInterface> FEpicRtcVideoSource::GetVideoTrack()

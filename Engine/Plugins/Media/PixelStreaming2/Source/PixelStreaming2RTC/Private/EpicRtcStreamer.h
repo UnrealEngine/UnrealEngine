@@ -148,7 +148,7 @@ namespace UE::PixelStreaming2
 				Participants->ApplyUntil([DataTrackId, &OutPlayerId](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
 					if (Participant->DataTrack)
 					{
-						FString TrackId = ToString(Participant->DataTrack->GetId());
+						FString TrackId = ToString(Participant->DataTrack->GetTrackId());
 						if (TrackId == DataTrackId)
 						{
 							OutPlayerId = PlayerId;

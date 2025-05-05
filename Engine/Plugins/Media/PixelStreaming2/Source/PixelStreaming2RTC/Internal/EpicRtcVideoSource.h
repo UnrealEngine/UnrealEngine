@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "EpicRtcTrack.h"
 #include "EpicRtcVideoCapturer.h"
-#include "EpicRtcVideoTrack.h"
 #include "VideoSource.h"
 
 namespace UE::PixelStreaming2
@@ -20,7 +20,7 @@ namespace UE::PixelStreaming2
 	 * will make sure that the adapter has valid output and if so will create a frame
 	 * for EpicRtc. Otherwise it will continue to wait until the next frame.
 	 */
-	class PIXELSTREAMING2RTC_API FEpicRtcVideoSource : public FVideoSource, public FEpicRtcVideoTrack
+	class PIXELSTREAMING2RTC_API FEpicRtcVideoSource : public FVideoSource, public TEpicRtcTrack<EpicRtcVideoTrackInterface>
 	{
 	public:
 		static TSharedPtr<FEpicRtcVideoSource> Create(TRefCountPtr<EpicRtcVideoTrackInterface> InVideoTrack, TSharedPtr<FEpicRtcVideoCapturer> InVideoCapturer, TSharedPtr<FVideoSourceGroup> InVideoSourceGroup);

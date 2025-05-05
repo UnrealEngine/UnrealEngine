@@ -27,10 +27,9 @@ namespace UE::PixelStreaming2
 	}
 
 	FEpicRtcVideoSink::FEpicRtcVideoSink(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack)
+		: TEpicRtcTrack(InTrack)
+		, VideoCapturer(FVideoCapturer::Create(nullptr))
 	{
-		Track = InTrack;
-
-		VideoCapturer = FVideoCapturer::Create(nullptr);
 	}
 
 	void FEpicRtcVideoSink::OnEpicRtcFrame(const EpicRtcVideoFrame& Frame)
