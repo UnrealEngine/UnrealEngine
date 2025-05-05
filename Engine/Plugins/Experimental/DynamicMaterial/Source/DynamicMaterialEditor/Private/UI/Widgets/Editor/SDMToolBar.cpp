@@ -880,6 +880,7 @@ FReply SDMToolBar::OnSaveClicked()
 {
 	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
 	{
+		FScopedTransaction Transaction(LOCTEXT("SaveOriginalMaterial", "Save Original Material"));
 		EditorWidget->SaveOriginal();
 	}
 

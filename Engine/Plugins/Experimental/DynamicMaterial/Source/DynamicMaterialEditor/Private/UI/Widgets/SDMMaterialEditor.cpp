@@ -1032,8 +1032,10 @@ void SDMMaterialEditor::ApplyToOriginal()
 
 	UDynamicMaterialInstance* OriginalMaterialInstance = Original->GetDynamicMaterialInstance();
 
-	FScopedTransaction Transaction(LOCTEXT("ApplyMaterialModel", "Apply Material Designer Changes"));
-	Original->Modify();
+	if (GUndo)
+	{
+		Original->Modify();
+	}
 
 	UDMMaterialModelFunctionLibrary::MirrorMaterialModel(Preview, Original);
 
