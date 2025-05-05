@@ -10,31 +10,84 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangePipelineBase)
 
-namespace UE
-{
-	namespace Interchange
+namespace UE::Interchange::PipelinePrivate
+{	
+	FString CreateConfigSectionName(const FName PipelineStackName, UClass* PipelineClass)
 	{
-		namespace PipelinePrivate
+		const FString Section = TEXT("Interchange_StackName__") + PipelineStackName.ToString() + TEXT("__PipelineClassName_") + PipelineClass->GetName();
+		return Section;
+	}
+
+	uint32 GetConfigSectionPipelinePathHash(UInterchangePipelineBase* PipelineAsset)
+	{
+		uint32 PipelineHash = 0;
+		FSoftObjectPath PipelinePath;
+#if WITH_EDITORONLY_DATA
+		if (PipelineAsset->IsStandAlonePipeline())
 		{
-			FString CreateConfigSectionName(const FName PipelineStackName, UClass* PipelineClass)
+			PipelinePath = PipelineAsset->OriginalPipelinePath;
+		}
+		else if (UInterchangePipelineBase* OuterMostPipeline = PipelineAsset->GetMostPipelineOuter())
+		{
+			PipelinePath = OuterMostPipeline->OriginalPipelinePath;
+		}
+#endif
+
+		if (PipelinePath.IsValid())
+		{
+			PipelineHash = GetTypeHash(PipelinePath.ToString());
+		}
+		
+		return PipelineHash;
+	}
+
+	FString CreateConfigSectionName(const FName PipelineStackName, UInterchangePipelineBase* PipelineAsset)
+	{
+		FString PathString;
+		uint32 PipelineHash = GetConfigSectionPipelinePathHash(PipelineAsset);
+		if (PipelineHash != 0)
+		{
+			PathString = FString::Printf(TEXT("__PipelinePathHash_%u"), PipelineHash);
+			if (!PipelineAsset->IsStandAlonePipeline())
 			{
-				FString Section = TEXT("Interchange_StackName__") + PipelineStackName.ToString() + TEXT("__PipelineClassName_") + PipelineClass->GetName();
-				return Section;
+				PathString = FString::Printf(TEXT("__PipelinePathHash_%u__SubPipelineClassName__%s"), PipelineHash, *PipelineAsset->GetClass()->GetName());
 			}
 		}
+
+		if (PathString.IsEmpty())
+		{
+			UE_LOG(LogInterchangeCore, Warning, TEXT("Failed to resolve pipeline's original pipeline path. Using class name based config section name."));
+			// Fallback to class based config section name
+			PathString = TEXT("__PipelineClassName_") + PipelineAsset->GetClass()->GetName();
+		}
+
+		const FString Section = TEXT("Interchange_StackName__") + PipelineStackName.ToString() + PathString;
+		return Section;
 	}
+}
+
+FString UInterchangePipelineBase::GetDefaultConfigFileName()
+{
+	const static FString PipelineConfigFilename = GEditorPerProjectIni;
+	return PipelineConfigFilename;
 }
 
 void UInterchangePipelineBase::LoadSettings(const FName PipelineStackName, bool bResetPreDialog /*= false*/)
 {
-	LoadSettingsInternal(PipelineStackName, GEditorPerProjectIni, PropertiesStates, bResetPreDialog);
+	bool bOutRequiresSaving = false;
+	LoadSettingsInternal(PipelineStackName, GetDefaultConfigFileName(), PropertiesStates, bResetPreDialog, bOutRequiresSaving);
+	if (bOutRequiresSaving)
+	{
+		SaveSettings(PipelineStackName);
+	}
 }
 
 void UInterchangePipelineBase::SaveSettings(const FName PipelineStackName)
 {
-	SaveSettingsInternal(PipelineStackName, GEditorPerProjectIni);
+	SaveSettingsInternal(PipelineStackName, GetDefaultConfigFileName());
 	//Flush the config only once, we do not want to flush when recursively save the sub object pipeline.
-	GConfig->Flush(0);
+	constexpr bool bRemoveFromCache = false;
+	GConfig->Flush(bRemoveFromCache, GetDefaultConfigFileName());
 }
 
 void UInterchangePipelineBase::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)
@@ -102,7 +155,7 @@ FName UInterchangePipelineBase::GetResultsPropertyName()
 	return GET_MEMBER_NAME_CHECKED(UInterchangePipelineBase, Results);
 }
 
-void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename, TMap<FName, FInterchangePipelinePropertyStates>& ParentPropertiesStates, bool bResetPreDialog)
+void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename, TMap<FName, FInterchangePipelinePropertyStates>& ParentPropertiesStates, bool bResetPreDialog, bool& bOutRequiresSaving)
 {
 	int32 PortFlags = 0;
 	UClass* Class = this->GetClass();
@@ -115,8 +168,17 @@ void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackNam
 			continue;
 		}
 
-		FString SectionName = UE::Interchange::PipelinePrivate::CreateConfigSectionName(PipelineStackName, Class);
-		FString Key = Property->GetName();
+		FString SectionName = UE::Interchange::PipelinePrivate::CreateConfigSectionName(PipelineStackName, this);
+		{
+			constexpr bool bForce = false;
+			const FConfigSection* Section = GConfig->GetSection(*SectionName, bForce, ConfigFilename);
+			if (!Section)
+			{
+				SectionName = UE::Interchange::PipelinePrivate::CreateConfigSectionName(PipelineStackName, Class);
+				bOutRequiresSaving |= true;
+			}
+		}
+
 		const FName PropertyName = Property->GetFName();
 		const FName PropertyPath = FName(Property->GetPathName());
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UInterchangePipelineBase, PropertiesStates))
@@ -148,6 +210,7 @@ void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackNam
 			}
 		}
 
+		FString Key = Property->GetName();
 		const bool bIsPropertyInherited = Property->GetOwnerClass() != Class;
 		UObject* SuperClassDefaultObject = Class->GetSuperClass()->GetDefaultObject();
 
@@ -155,7 +218,7 @@ void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackNam
 		FArrayProperty* Array = CastField<FArrayProperty>(Property);
 		if (Array)
 		{
-			const bool bForce = false;
+			constexpr bool bForce = false;
 			const FConfigSection* Section = GConfig->GetSection(*SectionName, bForce, ConfigFilename);
 			if (Section != nullptr)
 			{
@@ -208,7 +271,7 @@ void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackNam
 			// Load the settings if the referenced pipeline is a subobject of ours
 			if (SubPipeline->IsInOuter(this))
 			{
-				SubPipeline->LoadSettingsInternal(PipelineStackName, ConfigFilename, ParentPropertiesStates, bResetPreDialog);
+				SubPipeline->LoadSettingsInternal(PipelineStackName, ConfigFilename, ParentPropertiesStates, bResetPreDialog, bOutRequiresSaving);
 			}
 		}
 		else
@@ -249,13 +312,14 @@ void UInterchangePipelineBase::SaveSettingsInternal(const FName PipelineStackNam
 			continue;
 		}
 
-		FString SectionName = UE::Interchange::PipelinePrivate::CreateConfigSectionName(PipelineStackName, Class);
-		FString Key = Property->GetName();
 		const FName PropertyName = Property->GetFName();
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UInterchangePipelineBase, PropertiesStates))
 		{
 			continue;
 		}
+
+		const FString SectionName = UE::Interchange::PipelinePrivate::CreateConfigSectionName(PipelineStackName, this);
+		FString Key = Property->GetName();
 
 		const bool bIsPropertyInherited = Property->GetOwnerClass() != Class;
 		UObject* SuperClassDefaultObject = Class->GetSuperClass()->GetDefaultObject();
@@ -299,7 +363,6 @@ void UInterchangePipelineBase::SaveSettingsInternal(const FName PipelineStackNam
 		}
 	}
 }
-
 
 UInterchangePipelineBase* UInterchangePipelineBase::GetMostPipelineOuter() const
 {

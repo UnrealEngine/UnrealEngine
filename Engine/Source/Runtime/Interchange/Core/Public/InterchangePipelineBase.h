@@ -341,6 +341,8 @@ public:
 		return true;
 	}
 
+	INTERCHANGECORE_API static FString GetDefaultConfigFileName();
+	
 	INTERCHANGECORE_API void LoadSettings(const FName PipelineStackName, bool bResetPreDialog = false);
 
 	INTERCHANGECORE_API void SaveSettings(const FName PipelineStackName);
@@ -513,7 +515,7 @@ public:
 	 * The pipeline itself can call the function to know whether a property must be used.
 	 * Example: the override asset name property.
 	 */
-	bool IsStandAlonePipeline()
+	bool IsStandAlonePipeline() const
 	{
 		return this == GetMostPipelineOuter();
 	};
@@ -548,6 +550,17 @@ public:
 	 */
 	UPROPERTY()
 	FString ContentImportPath;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Path of the pipeline object used to create an instance of the pipeline.
+	 * Useful for creating section names for caching the properties in ini file.
+	*/
+	UPROPERTY()
+	FSoftObjectPath OriginalPipelinePath;
+#endif
+
+	INTERCHANGECORE_API UInterchangePipelineBase* GetMostPipelineOuter() const;
 
 protected:
 
@@ -591,11 +604,9 @@ protected:
 	{
 	}
 
-	INTERCHANGECORE_API void LoadSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename, TMap<FName, FInterchangePipelinePropertyStates>& ParentPropertiesStates, bool bResetPreDialog);
+	INTERCHANGECORE_API void LoadSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename, TMap<FName, FInterchangePipelinePropertyStates>& ParentPropertiesStates, bool bResetPreDialog, bool& bOutRequiresSaving);
 
 	INTERCHANGECORE_API void SaveSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename);
-
-	INTERCHANGECORE_API UInterchangePipelineBase* GetMostPipelineOuter() const;
 
 #if WITH_EDITOR
 	static INTERCHANGECORE_API void InternalToggleVisibilityPropertiesOfMetaDataValue(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, bool bDoTransientSubPipeline, const FString& MetaDataKey, const FString& MetaDataValue, const bool bVisibilityState);
@@ -649,5 +660,5 @@ protected:
 	mutable TMap<FName, FInterchangePipelinePropertyStates> CachePropertiesStates;
 	mutable FInterchangePipelineContextParams CacheContextParam;
 
-	TArray<FInterchangeConflictInfo> ConflictInfos;
+	TArray<FInterchangeConflictInfo> ConflictInfos; 
 };

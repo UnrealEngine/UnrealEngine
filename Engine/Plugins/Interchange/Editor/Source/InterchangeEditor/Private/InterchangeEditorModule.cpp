@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "InterchangeEditorModule.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "Engine/Engine.h"
 #include "IMessageLogListing.h"
@@ -8,6 +9,7 @@
 #include "InterchangeFbxAssetImportDataConverter.h"
 #include "InterchangeManager.h"
 #include "InterchangeResetContextMenuExtender.h"
+#include "InterchangePipelineSettingsCacheHandler.h"
 #include "MessageLogModule.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
@@ -150,10 +152,12 @@ void FInterchangeEditorModule::StartupModule()
 	}
 
 	FInterchangeResetContextMenuExtender::SetupLevelEditorContextMenuExtender();
+	FInterchangePipelineSettingsCacheHandler::InitializeCacheHandler();
 }
 
 void FInterchangeEditorModule::ShutdownModule()
 {
+	FInterchangePipelineSettingsCacheHandler::ShutdownCacheHandler();
 	FInterchangeResetContextMenuExtender::RemoveLevelEditorContextMenuExtender();
 }
 

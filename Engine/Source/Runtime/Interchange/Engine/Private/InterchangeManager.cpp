@@ -970,6 +970,9 @@ UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftO
 		if (BlueprintPipeline->GeneratedClass.Get())
 		{
 			GeneratedPipeline = NewObject<UInterchangePipelineBase>(PipelineInstancePackage, BlueprintPipeline->GeneratedClass);
+#if WITH_EDITORONLY_DATA
+			GeneratedPipeline->OriginalPipelinePath = FSoftObjectPath(BlueprintPipeline);
+#endif
 		}
 		else
 		{
@@ -982,6 +985,9 @@ UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftO
 		if (PythonPipeline->GeneratedPipeline)
 		{
 			GeneratedPipeline = DuplicateObject<UInterchangePipelineBase>(PythonPipeline->GeneratedPipeline.Get(), PipelineInstancePackage);
+#if WITH_EDITORONLY_DATA
+			GeneratedPipeline->OriginalPipelinePath = FSoftObjectPath(PythonPipeline);
+#endif
 		}
 		else
 		{
@@ -992,6 +998,16 @@ UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftO
 	else if (const UInterchangePipelineBase* DefaultPipeline = Cast<UInterchangePipelineBase>(ReferenceInstance))
 	{
 		GeneratedPipeline = DuplicateObject<UInterchangePipelineBase>(DefaultPipeline, PipelineInstancePackage);
+#if WITH_EDITORONLY_DATA
+		if (DefaultPipeline->OriginalPipelinePath.IsValid())
+		{
+			GeneratedPipeline->OriginalPipelinePath = DefaultPipeline->OriginalPipelinePath;
+		}
+		else
+		{
+			GeneratedPipeline->OriginalPipelinePath = FSoftObjectPath(DefaultPipeline);
+		}
+#endif
 	}
 	else
 	{
