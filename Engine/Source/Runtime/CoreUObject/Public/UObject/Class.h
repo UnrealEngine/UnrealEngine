@@ -1694,32 +1694,19 @@ public:
 		/** Construct an unset optional value */
 		virtual void InitializeIntrusiveUnsetOptionalValue(void* Data) const override
 		{
-			if constexpr(::HasIntrusiveUnsetOptionalState<CPPSTRUCT>())
-			{
-				new (Data) TOptional<CPPSTRUCT>();
-			}
+			new (Data) TOptional<CPPSTRUCT>();
 		}
 
 		/** Return true if the optional value at Data is in an unset state */
 		virtual bool IsIntrusiveOptionalValueSet(const void* Data) const override
 		{
-			if constexpr(::HasIntrusiveUnsetOptionalState<CPPSTRUCT>())
-			{
-				return reinterpret_cast<const TOptional<CPPSTRUCT>*>(Data)->IsSet();
-			}
-			else 
-			{
-				return false;
-			}
+			return reinterpret_cast<const TOptional<CPPSTRUCT>*>(Data)->IsSet();
 		}
 
 		/** Reset an optional value to its unset state */
 		virtual void ClearIntrusiveOptionalValue(void* Data) const override
 		{
-			if constexpr(::HasIntrusiveUnsetOptionalState<CPPSTRUCT>())
-			{
-				reinterpret_cast<TOptional<CPPSTRUCT>*>(Data)->Reset();
-			}
+			reinterpret_cast<TOptional<CPPSTRUCT>*>(Data)->Reset();
 		}
 
 		/** 
