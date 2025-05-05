@@ -13,6 +13,7 @@ public class libpas : ModuleRules
 
 		IWYUSupport = IWYUSupport.None;
 		UnityFileTypes |= UnityFileType.C;
+		CStandard = CStandardVersion.None;
 
 		// Relative to the Engine/Source directory.
 		string libpasDirectory = "ThirdParty/libpas";
