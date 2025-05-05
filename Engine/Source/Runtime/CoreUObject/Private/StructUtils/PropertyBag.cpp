@@ -16,7 +16,7 @@
 
 static TAutoConsoleVariable<bool> CVarEnforceValidName(
 	TEXT("StructUtils.EnforceValidPropertyName"),
-	true,
+	false,
 	TEXT("Enforce valid naming on new and renamed property bag properties."));
 
 #if WITH_EDITOR
