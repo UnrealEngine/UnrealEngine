@@ -61,14 +61,14 @@ UE::StateTree::FActiveStatePath FStateTreeExecutionState::GetActiveStatePath() c
 		return UE::StateTree::FActiveStatePath();
 	}
 
-	TArray<UE::StateTree::FActiveStatePath::FElement> Elements;
+	TArray<UE::StateTree::FActiveState> Elements;
 	Elements.Reserve(NewNum);
 
 	for (const FStateTreeExecutionFrame& Frame : ActiveFrames)
 	{
 		for (int32 StateIndex = 0; StateIndex < Frame.ActiveStates.Num(); ++StateIndex)
 		{
-			Elements.Emplace(Frame.ActiveStates.States[StateIndex], Frame.ActiveStates.StateIDs[StateIndex]);
+			Elements.Emplace(Frame.FrameID, Frame.ActiveStates.StateIDs[StateIndex], Frame.ActiveStates.States[StateIndex]);
 		}
 	}
 

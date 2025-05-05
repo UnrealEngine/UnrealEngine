@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
 #include "Misc/NotNull.h"
 #include "StateTreeTypes.h"
@@ -21,7 +20,7 @@ namespace UE::StateTree
 		static constexpr uint32 InvalidValue = 0;
 
 	public:
-		static const FActiveFrameID Invalid;
+		UE_API static const FActiveFrameID Invalid;
 
 		explicit FActiveFrameID() = default;
 		explicit FActiveFrameID(uint32 NewID)
@@ -49,7 +48,7 @@ namespace UE::StateTree
 		static constexpr uint32 InvalidValue = 0;
 
 	public:
-		static const FActiveStateID Invalid;
+		UE_API static const FActiveStateID Invalid;
 
 		explicit FActiveStateID() = default;
 		explicit FActiveStateID(uint32 NewID)
@@ -70,6 +69,44 @@ namespace UE::StateTree
 		uint32 Value = InvalidValue;
 	};
 
+	/** A state entry in the state path. */
+	struct FActiveState
+	{
+		FActiveState() = default;
+		inline explicit FActiveState(FActiveFrameID InFrameID, FActiveStateID InStateID, FStateTreeStateHandle InHandle);
+
+		[[nodiscard]] bool operator==(const FActiveState&) const = default;
+		[[nodiscard]] bool operator!=(const FActiveState&) const = default;
+
+		[[nodiscard]] bool IsValid() const
+		{
+			return StateHandle.IsValid();
+		}
+
+		[[nodiscard]] FActiveFrameID GetFrameID() const
+		{
+			return FrameID;
+		}
+
+		[[nodiscard]] FActiveStateID GetStateID() const
+		{
+			return StateID;
+		}
+
+		[[nodiscard]] FStateTreeStateHandle GetStateHandle() const
+		{
+			return StateHandle;
+		}
+
+	private:
+		/** The unique ID of the state for this instance. */
+		FActiveFrameID FrameID;
+		/** The unique ID of the state for this instance. */
+		FActiveStateID StateID;
+		/** The index of the state handle the state tree asset. */
+		FStateTreeStateHandle StateHandle;
+	};
+
 	/**
 	 * Describe the state list used to get to a specific state.
 	 * Since a state can be a subtree and can be linked to other states, the path to activate the subtree can be different.
@@ -88,43 +125,9 @@ namespace UE::StateTree
 	class FActiveStatePath
 	{
 	public:
-		/** An state entry in the state path. */
-		struct FElement
-		{
-			explicit FElement(FStateTreeStateHandle InHandle, FActiveStateID InStateID)
-				: ActiveStateID(InStateID)
-				, TreeStateIndex(InHandle)
-			{}
-
-			[[nodiscard]] bool operator==(const FElement&) const = default;
-			[[nodiscard]] bool operator!=(const FElement&) const = default;
-
-			[[nodiscard]] bool IsValid() const
-			{
-				return TreeStateIndex.IsValid();
-			}
-
-			[[nodiscard]] FActiveStateID GetActiveStateID() const
-			{
-				return ActiveStateID;
-			}
-
-			[[nodiscard]] FStateTreeStateHandle GetHandle() const
-			{
-				return TreeStateIndex;
-			}
-
-		private:
-			/** The unique ID of the state for this instance. */
-			FActiveStateID ActiveStateID;
-			/** The index of the state inside the state tree asset. */
-			FStateTreeStateHandle TreeStateIndex;
-		};
-
-	public:
 		explicit FActiveStatePath() = default;
-		UE_API explicit FActiveStatePath(TNotNull<const UStateTree*> InStateTree, const TArrayView<const FElement> InElements);
-		UE_API explicit FActiveStatePath(TNotNull<const UStateTree*> InStateTree, TArray<FElement> InElements);
+		UE_API explicit FActiveStatePath(TNotNull<const UStateTree*> InStateTree, const TArrayView<const FActiveState> InElements);
+		UE_API explicit FActiveStatePath(TNotNull<const UStateTree*> InStateTree, TArray<FActiveState> InElements);
 
 		/** @return the number of elements in the path. */
 		[[nodiscard]] int32 Num() const
@@ -133,42 +136,83 @@ namespace UE::StateTree
 		}
 
 		/** @return a view of the states in the path. */
-		[[nodiscard]] const TArrayView<const FElement> GetView() const
+		[[nodiscard]] const TArrayView<const FActiveState> GetView() const
 		{
 			return States;
 		}
 
 		/** @return true if both paths match exactly. */
+		[[nodiscard]] UE_API static bool Matches(const TArrayView<const FActiveState>& A, const TArrayView<const FActiveState>& B);
+
+		/** @return true if both paths match exactly. */
 		[[nodiscard]] UE_API bool Matches(const FActiveStatePath& Other) const;
 
 		/** @return true if the last element in the path matches. */
-		[[nodiscard]] UE_API bool Matches(FElement Other) const;
+		[[nodiscard]] UE_API static bool Matches(const TArrayView<const FActiveState>& Path, FActiveState Other);
+
+		/** @return true if the last element in the path matches. */
+		[[nodiscard]] UE_API bool Matches(FActiveState Other) const;
+
+		/** @return true if the last element in the path matches. */
+		[[nodiscard]] UE_API static bool Matches(const TArrayView<const FActiveState>& Path, FActiveStateID Other);
 
 		/** @return true if the last element in the path matches. */
 		[[nodiscard]] UE_API bool Matches(FActiveStateID Other) const;
 
-		/** @return the path where the 2 paths intersect. */
-		[[nodiscard]] UE_API const TArrayView<const FElement> Intersect(const FActiveStatePath& Other) const;
+		/** @return the elements that are in both paths. */
+		[[nodiscard]] UE_API static const TArrayView<const FActiveState> Intersect(const TArrayView<const FActiveState>& A, const TArrayView<const FActiveState>& B);
 
-		/** @return the path that is not in the other path. */
-		[[nodiscard]] UE_API const TArrayView<const FElement> Difference(const FActiveStatePath& Other) const;
+		/** @return the path where the 2 paths intersect. */
+		[[nodiscard]] UE_API const TArrayView<const FActiveState> Intersect(const FActiveStatePath& Other) const;
+
+		/** @return true if the path starts with and contains the other path. */
+		[[nodiscard]]UE_API  static bool StartsWith(const TArrayView<const FActiveState>& Path, const TArrayView<const FActiveState>& B);
 
 		/** @return true if this path starts with and contains the other path. */
 		[[nodiscard]] UE_API bool StartsWith(const FActiveStatePath& Other) const;
 
+		/** @return true if the path contains anywhere the other element. */
+		[[nodiscard]] UE_API static bool Contains(const TArrayView<const FActiveState>& Path, FActiveState Other);
+		
 		/** @return true if this path contains anywhere the other element. */
-		[[nodiscard]] UE_API bool Contains(FElement Other) const;
+		[[nodiscard]] UE_API bool Contains(FActiveState Other) const;
+
+		/** @return true if the path contains anywhere the other element. */
+		[[nodiscard]] UE_API static bool Contains(const TArrayView<const FActiveState>& Path, FActiveStateID Other);
 
 		/** @return true if this path contains anywhere the other element. */
 		[[nodiscard]] UE_API bool Contains(FActiveStateID Other) const;
 
+		/** @return true the index of element inside the path. */
+		[[nodiscard]] UE_API static int32 IndexOf(const TArrayView<const FActiveState>& Path, FActiveState Other);
+
+		/** @return true the index of element inside the path. */
+		[[nodiscard]]UE_API int32 IndexOf(FActiveState Other) const;
+
+		/** @return true the index of element inside the path. */
+		[[nodiscard]] UE_API static int32 IndexOf(const TArrayView<const FActiveState>& Path, FActiveStateID Other);
+
+		/** @return true the index of element inside the path. */
+		[[nodiscard]] UE_API int32 IndexOf(FActiveStateID Other) const;
+
+		/** @return debugging information about the path. */
+		[[nodiscard]] UE_API static TValueOrError<FString, void> Describe(TNotNull<const UStateTree*> StateTree, const TArrayView<const FActiveState>& Path);
+		
 		/** @return debugging information about the path. */
 		[[nodiscard]] UE_API TValueOrError<FString, void> Describe() const;
 
 	private:
 		TWeakObjectPtr<const UStateTree> StateTree;
-		TArray<FElement> States;
+		TArray<FActiveState> States;
 	};
+
+	// Inlined functions
+	FActiveState::FActiveState(FActiveFrameID InFrameID, FActiveStateID InStateID, FStateTreeStateHandle InHandle)
+		: FrameID(InFrameID)
+		, StateID(InStateID)
+		, StateHandle(InHandle)
+	{
+	}
 }
 
 #undef UE_API

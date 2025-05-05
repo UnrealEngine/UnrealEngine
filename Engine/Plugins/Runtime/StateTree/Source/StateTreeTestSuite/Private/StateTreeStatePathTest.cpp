@@ -204,7 +204,7 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 			Sub1.Type = EStateTreeStateType::Subtree;
 			//Root
 			{
-				UStateTreeState& State = Root.AddChildState("Tree2RootStateSub1A", EStateTreeStateType::Linked);
+				UStateTreeState& State = Root.AddChildState("Tree3RootStateSub1A", EStateTreeStateType::Linked);
 				State.SetLinkedState(Sub1.GetLinkToState());
 				State.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::Succeeded);
 			}
@@ -285,53 +285,58 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 
 		// Start tests
 		{
+			using namespace UE::StateTree;
+
 			const EStateTreeRunStatus Status = Exec.Start();
 			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE("Should be in the correct state", Exec.ExpectInActiveStates("Tree1Root", "Tree1RootState1", "Tree1State1StateSub1A", "Tree1Sub1", "Tree1Sub1StateLinkTree2A", "Tree2StateRoot", "Tree2RootStateSub1A", "Tree2Sub1", "Tree2Sub1State1"));
 
-			const UE::StateTree::FActiveStatePath ExecPath = InstanceData.GetExecutionState()->GetActiveStatePath();
+			const FActiveStatePath ExecPath = InstanceData.GetExecutionState()->GetActiveStatePath();
 			AITEST_TRUE("Has the correct number of path elements", ExecPath.Num() == 9);
 			AITEST_TRUE("Has the correct number of active states", InstanceData.GetExecutionState()->ActiveFrames.Num() == 4);
 			{
-				AITEST_TRUE("Frame for Tree1Root is active", InstanceData.GetExecutionState()->ActiveFrames[0].FrameID == UE::StateTree::FActiveFrameID(++ActiveCounter));
-				AITEST_TRUE("State Tree1Root is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
-				AITEST_TRUE("State Tree1Root is active", ExecPath.Contains(UE::StateTree::FActiveStatePath::FElement(FStateTreeStateHandle(0), UE::StateTree::FActiveStateID(ActiveCounter))));
-				AITEST_TRUE("State Tree1RootState1 is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
-				AITEST_TRUE("State Tree1RootState1 is active", ExecPath.Contains(UE::StateTree::FActiveStatePath::FElement(FStateTreeStateHandle(1), UE::StateTree::FActiveStateID(ActiveCounter))));
-				AITEST_TRUE("State Tree1State1StateSub1A is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
-				AITEST_TRUE("State Tree1State1StateSub1A is active", ExecPath.Contains(UE::StateTree::FActiveStatePath::FElement(FStateTreeStateHandle(2), UE::StateTree::FActiveStateID(4))));
+				const FActiveFrameID FirstFrameID = InstanceData.GetExecutionState()->ActiveFrames[0].FrameID;
+				AITEST_TRUE("Frame for Tree1Root is active", FirstFrameID == FActiveFrameID(++ActiveCounter));
+				AITEST_TRUE("State Tree1Root is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("State Tree1Root is active", ExecPath.Contains(FActiveState(FirstFrameID, FActiveStateID(ActiveCounter), FStateTreeStateHandle(0))));
+				AITEST_TRUE("State Tree1RootState1 is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("State Tree1RootState1 is active", ExecPath.Contains(FActiveState(FirstFrameID, FActiveStateID(ActiveCounter), FStateTreeStateHandle(1))));
+				AITEST_TRUE("State Tree1State1StateSub1A is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("State Tree1State1StateSub1A is active", ExecPath.Contains(FActiveState(FirstFrameID, FActiveStateID(4), FStateTreeStateHandle(2))));
 			}
 			{
-				AITEST_TRUE("Frame for Tree1Sub1 is active", InstanceData.GetExecutionState()->ActiveFrames[1].FrameID == UE::StateTree::FActiveFrameID(++ActiveCounter));
-				AITEST_TRUE("State Tree1Sub1 is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
-				AITEST_TRUE("State Tree1Sub1StateLinkTree2A is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("Frame for Tree1Sub1 is active", InstanceData.GetExecutionState()->ActiveFrames[1].FrameID == FActiveFrameID(++ActiveCounter));
+				AITEST_TRUE("State Tree1Sub1 is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("State Tree1Sub1StateLinkTree2A is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
 			}
 			{
-				AITEST_TRUE("Frame for Tree2StateRoot is active", InstanceData.GetExecutionState()->ActiveFrames[2].FrameID == UE::StateTree::FActiveFrameID(++ActiveCounter));
-				AITEST_TRUE("State Tree2StateRoot is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
-				AITEST_TRUE("State Tree2RootStateSub1A is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("Frame for Tree2StateRoot is active", InstanceData.GetExecutionState()->ActiveFrames[2].FrameID == FActiveFrameID(++ActiveCounter));
+				AITEST_TRUE("State Tree2StateRoot is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("State Tree2RootStateSub1A is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
 			}
 			{
-				AITEST_TRUE("Frame for Tree2Sub1 is active", InstanceData.GetExecutionState()->ActiveFrames[3].FrameID == UE::StateTree::FActiveFrameID(++ActiveCounter));
-				AITEST_TRUE("State Tree2Sub1 is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
-				AITEST_TRUE("State Tree2Sub1State1 is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("Frame for Tree2Sub1 is active", InstanceData.GetExecutionState()->ActiveFrames[3].FrameID == FActiveFrameID(++ActiveCounter));
+				AITEST_TRUE("State Tree2Sub1 is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
+				AITEST_TRUE("State Tree2Sub1State1 is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
 			}
 			{
-				AITEST_FALSE("No accidental increment", ExecPath.Contains(UE::StateTree::FActiveStateID(ActiveCounter+1)));
+				AITEST_FALSE("No accidental increment", ExecPath.Contains(FActiveStateID(ActiveCounter+1)));
 			}
 			Exec.LogClear();
 		}
 		{
+			using namespace UE::StateTree;
+
 			PreTestFrameId();
 			EStateTreeRunStatus Status = Exec.Tick(1.0f);
 			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE("Should be in the correct state", Exec.ExpectInActiveStates("Tree1Root", "Tree1RootState1", "Tree1State1StateSub1A", "Tree1Sub1", "Tree1Sub1StateLinkTree2A", "Tree2StateRoot", "Tree2RootStateSub1A", "Tree2Sub1", "Tree2Sub1State2"));
 
-			UE::StateTree::FActiveStatePath ExecPath = InstanceData.GetExecutionState()->GetActiveStatePath();
+			FActiveStatePath ExecPath = InstanceData.GetExecutionState()->GetActiveStatePath();
 			AITEST_TRUE("Has the correct number of path elements", ExecPath.Num() == 9);
 			AITEST_TRUE("Has the correct number of active states", InstanceData.GetExecutionState()->ActiveFrames.Num() == 4);
-			AITEST_TRUE("State Tree2Sub1State2 is active", ExecPath.Contains(UE::StateTree::FActiveStateID(++ActiveCounter)));
-			AITEST_FALSE("No accidental increment", ExecPath.Contains(UE::StateTree::FActiveStateID(ActiveCounter + 1)));
+			AITEST_TRUE("State Tree2Sub1State2 is active", ExecPath.Contains(FActiveStateID(++ActiveCounter)));
+			AITEST_FALSE("No accidental increment", ExecPath.Contains(FActiveStateID(ActiveCounter + 1)));
 			AITEST_TRUE("All frames are the same", TestFrameId(4));
 			Exec.LogClear();
 		}
