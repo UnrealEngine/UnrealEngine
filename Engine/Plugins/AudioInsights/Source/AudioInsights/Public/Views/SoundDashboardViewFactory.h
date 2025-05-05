@@ -134,6 +134,8 @@ namespace UE::Audio::Insights
 		void RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate, const bool bSortByChildren);
 		void SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate, const bool bSortByChildren = true);
 
+		TSharedRef<SWidget> MakeShowRecentlyStoppedSoundsWidget();
+
 #if WITH_EDITOR
 		TSharedRef<SWidget> MakeMuteSoloWidget();
 
@@ -185,5 +187,6 @@ namespace UE::Audio::Insights
 
 		ESoundDashboardFilterFlags SelectedFilterFlags = AllFilterFlags;
 		bool bIsPinnedCategoryFilterEnabled = true;
+		bool bShowRecentlyStoppedSounds = false;
 	};
 } // namespace UE::Audio::Insights
