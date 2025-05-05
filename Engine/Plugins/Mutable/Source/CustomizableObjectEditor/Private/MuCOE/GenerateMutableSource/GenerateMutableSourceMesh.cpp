@@ -4465,7 +4465,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				mu::Ptr<mu::FTable> GeneratedTable = nullptr;
 				GeneratedTable = GenerateMutableSourceTable(DataTable, TypedNodeTable, GenerationContext);
 
-				if (Table)
+				if (GeneratedTable)
 				{
 					mu::Ptr<mu::NodeMeshTable> MeshTableNode = new mu::NodeMeshTable();
 					
