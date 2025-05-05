@@ -3802,6 +3802,7 @@ FToolMenuEntry CreateResetScalabilitySubmenu()
 	ToolbarAction.ExecuteAction.BindLambda([](const FToolMenuContext& Context)
 	{
 		Scalability::ResetQualityLevelsToDefault();
+		Scalability::SaveState(GEditorSettingsIni);
 		GEditor->RedrawAllViewports();
 	});
 				

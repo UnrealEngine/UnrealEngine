@@ -260,6 +260,7 @@ void SScalabilitySettings::OnDefaultClicked(ECheckBoxState CheckState)
 	Scalability::ResetQualityLevelsToDefault();
 	CachedQualityLevels = Scalability::GetQualityLevels();
 	Scalability::SetQualityLevels(CachedQualityLevels);
+	Scalability::SaveState(GEditorSettingsIni);
 
 	GEditor->RedrawAllViewports();
 	GEditor->RedrawLevelEditingViewports();
