@@ -4,7 +4,7 @@ import { TestDataHandler, TestNameRef, MetadataRef, TestMetaStatus, TestSessionR
 import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getHumanTime, getShortNiceTime, msecToElapsed } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
-import { SessionStatusBar } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server"
 import { TestOutcome } from "./api";
 
@@ -30,13 +30,14 @@ export class TestHistoryGraph {
         this.clipId = `test_history_clip_path_${test.key}_${stream}`;
     }
 
-    initData() {
-        this.metaRefs = this.handler.filteredMetadata.filter((m) => this.status.includesMetadata(m));
+    initData(selectedMetaKeys?: string[]) {
+        this.metaRefs = this.handler.filteredMetadata.filter((m) => this.status.includesMetadata(m) && (!selectedMetaKeys || selectedMetaKeys.includes(m.id)));
         const commonMetaKeys = this.commonMetaKeys = this.commonMetaKeys ?? MetadataRef.identifyCommonKeys(this.metaRefs);
 
         this.sessions = [];
+        this.metaInfo = new Map();
 
-        this.metaRefs.forEach(meta => {
+        this.metaRefs.forEach((meta, index) => {
             const metaLastSession = this.status.getLastSession(meta);
             this.metaStatus.set(meta, !metaLastSession? TestOutcome.Unspecified : metaLastSession.outcome);
 
@@ -44,12 +45,13 @@ export class TestHistoryGraph {
             this.metaNames.set(meta, elements.join(" / "));
 
             this.sessions.push(...this.status.sessions.get(meta)!.history);
+            this.metaInfo.set(meta.id, {y: 0 , index: index});
         });
     }
 
-    render(container: HTMLDivElement) {
+    render(container: HTMLDivElement, forceRender?: boolean, selectedMetaKeys?: string[]) {
 
-        if (this.hasRendered && !this.forceRender) {
+        if (this.hasRendered && !forceRender) {
             return;
         }
 
@@ -58,9 +60,8 @@ export class TestHistoryGraph {
         this.clear(container);
 
         this.hasRendered = true;
-        this.forceRender = false;
 
-        this.initData();
+        this.initData(selectedMetaKeys);
 
         const handler = this.handler;
         const sessions = this.sessions;
@@ -75,7 +76,7 @@ export class TestHistoryGraph {
         ]);
 
         const X = _d3.map(sessions, (r) => handler.commitIdDates.get(r.commitId)!.getTime() / 1000);
-        const Y = _d3.map(sessions, (r) => this.metaRefs.findIndex((m) => m.id === r.metadataId));
+        const Y = _d3.map(sessions, (r) => this.metaInfo.get(r.metadataId)!.index);
 
         const xDomain = d3.extent(handler.commitIdDates.values() as any, (d:any) => d.getTime() / 1000);
         const yDomain = new _d3.InternSet(Y as any);
@@ -203,9 +204,12 @@ export class TestHistoryGraph {
             .style("border-width", "1px")
             .style("border-radius", "3px")
             .style("border-color", dashboard.darktheme ? "#413F3D" : "#2D3F5F")
-            .style("padding", "8px")
+            .style("padding", "6px")
             .style("position", "absolute")
             .style("pointer-events", "none");
+
+        // populate metaInfo y value
+        this.metaInfo.forEach(meta => meta.y = yScale(meta.index as any)!)
 
         const closestData = (x: number, y: number): TestSessionResult | undefined => {
 
@@ -215,12 +219,10 @@ export class TestHistoryGraph {
 
             y -= 16;
 
-            const metaRefs = this.metaRefs;
-            let closest = sessions.reduce((best, session, i) => {
-                let absy = Math.abs(yScale(metaRefs.findIndex((m) => m.id === session.metadataId) as any)! - y)
-                const timeStamp = handler.commitIdDates.get(session.commitId)!.getTime() / 1000;
-                const sx = xScale(timeStamp);
-                let absx = Math.abs(sx - x)
+            const closest = sessions.reduce((best, session, i) => {
+                const absy = Math.abs(this.metaInfo.get(session.metadataId)!.y - y);
+                const sessionTime = handler.commitIdDates.get(session.commitId)!.getTime() / 1000;
+                const absx = Math.abs(xScale(sessionTime) - x);
 
                 const lengthSqr = absy * absy + absx * absx;
 
@@ -253,7 +255,7 @@ export class TestHistoryGraph {
 
             if (this.tooltipSessionId !== closest.id) {
                 this.tooltipSessionId = closest.id;
-                const metaIndex = this.metaRefs.findIndex((m) => m.id === closest.metadataId);
+                const metaIndex = this.metaInfo.get(closest.metadataId)!.index;
 
                 svg.selectAll(".circleScale").attr("transform", `scale(1)`);
                 svg.select(`#circleScale${closest.id}`).attr("transform", `scale(2.5)`);
@@ -263,11 +265,12 @@ export class TestHistoryGraph {
                 const cmeta = this.metaRefs[metaIndex].getValuesExcept(this.commonMetaKeys!).join(" / ");
                 const date = getShortNiceTime(closest.start, true, true);
                 let desc = "";
-                if (!!cmeta) desc += `${cmeta} <br/>`;
+                if (!!cmeta) desc += `# ${cmeta} <br/>`;
                 desc += `Commit ${closest.commitId} <br/>`;
                 desc += `Duration ${msecToElapsed(moment.duration(closest.duration).asMilliseconds(), true, true)} <br/>`;
                 desc += `${date} <br/>`;
-                desc += renderToString(SessionStatusBar(closest, 150, 8));
+                if (closest.phaseSucceededCount + closest.phaseFailedCount + closest.phaseUnspecifiedCount > 1)
+                    desc += renderToString(SessionValues(closest, {fontSize: 9}));
 
                 const timeStamp = handler.commitIdDates.get(closest.commitId)!.getTime() / 1000;
                 const tx = xScale(timeStamp);
@@ -313,9 +316,9 @@ export class TestHistoryGraph {
             .html(html ?? "")
             .style("position", `absolute`)
             .style("width", `max-content`)
-            .style("top", (y - 78) + "px")
+            .style("top", `${y}px`)
             .style("left", `${x}px`)
-            .style("transform", "translateX(-108%)")
+            .style("transform", "translate(-108%, -97%)")
             .style("font-family", "Horde Open Sans Semibold")
             .style("font-size", "10px")
             .style("line-height", "16px")
@@ -338,10 +341,10 @@ export class TestHistoryGraph {
     margin: { top: number, right: number, bottom: number, left: number }
 
     hasRendered = false;
-    forceRender = false;
 
     status: TestMetaStatus;
     metaRefs: MetadataRef[] = [];
+    metaInfo: Map<string, {y: number, index: number}> = new Map();
     sessions: TestSessionResult[] = [];
     // metaRef => status string
     metaStatus: Map<MetadataRef, string> = new Map();
@@ -374,33 +377,33 @@ const PieChart = (container: SVGGElement, data: PieChartStack[], radius: number,
             .text(d => d.data.title? `${Math.ceil(d.data.value)}% ${d.data.name}` : "");
 
     return g;
-  }
+}
 
-  const SessionPieChart = (container: SVGGElement, session: TestSessionResult, radius: number, innerRadius:number = 0, padAngle: number = 0) => {
+const SessionPieChart = (container: SVGGElement, session: TestSessionResult, radius: number, innerRadius:number = 0, padAngle: number = 0) => {
 
     const sessionTotalCount = session.phaseSucceededCount + session.phaseFailedCount + session.phaseUnspecifiedCount;
     const metaFailedFactor = Math.ceil(session.phaseFailedCount / (sessionTotalCount || 1) * 10) / 10;
     const metaUnspecifiedFactor = Math.ceil(session.phaseUnspecifiedCount / (sessionTotalCount || 1) * 10) / 10;
- 
+
     const statusColors = dashboard.getStatusColors();
 
     const stack: PieChartStack[] = [
-       {
-           value: metaUnspecifiedFactor * 100,
-           name: "Unspecified",
-           color: statusColors.get(StatusColor.Unspecified)!,
-       },
-       {
-           value: metaFailedFactor * 100,
-           name: "Failure",
-           color: statusColors.get(StatusColor.Failure)!,
-       },
-       {
-           value: (1 - (metaFailedFactor + metaUnspecifiedFactor)) * 100,
-           name: "Passed",
-           color: statusColors.get(StatusColor.Success)!
-       }
+        {
+            value: metaUnspecifiedFactor * 100,
+            name: "Unspecified",
+            color: statusColors.get(StatusColor.Unspecified)!,
+        },
+        {
+            value: metaFailedFactor * 100,
+            name: "Failure",
+            color: statusColors.get(StatusColor.Failure)!,
+        },
+        {
+            value: (1 - (metaFailedFactor + metaUnspecifiedFactor)) * 100,
+            name: "Passed",
+            color: statusColors.get(StatusColor.Success)!
+        }
     ];
 
     return PieChart(container, stack, radius, innerRadius, padAngle);
-  }
+}

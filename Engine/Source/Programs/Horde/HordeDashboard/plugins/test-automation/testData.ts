@@ -30,7 +30,11 @@ export class TestDataVersionRegistrar {
     private static _manifest: TestVersionFetcher[] = [];
 
     static register(fetcher: TestVersionFetcher) {
-        TestDataVersionRegistrar._manifest.push(fetcher);
+        if (TestDataVersionRegistrar._manifest.find(f => f.version === fetcher.version)) {
+            console.warn(`${fetcher.version} already registered`);
+        } else {
+            TestDataVersionRegistrar._manifest.push(fetcher);
+        }
     }
 
     static get manifest(): ReadonlyArray<TestVersionFetcher> {

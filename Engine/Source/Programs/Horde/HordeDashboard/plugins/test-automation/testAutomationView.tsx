@@ -1,4 +1,4 @@
-import { Stack, FontIcon, IComboBox, IComboBoxOption, ComboBox, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, SelectableOptionMenuItemType, TagItemSuggestion, ITag, TagPicker } from "@fluentui/react";
+import { Stack, FontIcon, IComboBox, IComboBoxOption, ComboBox, IContextualMenuItem, IContextualMenuProps, Text, Spinner, SpinnerSize, Label, DefaultButton, TagItemSuggestion, ITag, TagPicker } from "@fluentui/react";
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
 import { TopNav } from "horde/components/TopNav";
 import { getHordeStyling } from "horde/styles/Styles";
@@ -8,6 +8,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { TestDataHandler, TestDataVersionRegistrar } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
+import { MultiOptionChooser } from "./testAutomationCommon";
 
 import { TestDataV2 } from "./testDataV2Fetcher";
 
@@ -15,45 +16,6 @@ const handler = new TestDataHandler();
 
 // register TestDataV2 fetcher
 TestDataVersionRegistrar.register(new TestDataV2);
-
-const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void }> = ({ options, initialSelection, updateKeys }) => {
-    const [selection, setSelection] = useState<string[]>(initialSelection);
-    const optionsWithSelectAll = [...options];
-
-    useEffect(() => {
-        // keep input selection in sync
-        if (selection.toString() !== initialSelection.toString()) {
-            setSelection(initialSelection);
-        }
-    }, [initialSelection]);
-
-    if (selection.length === options.length) {
-        selection.push('selectAll');
-    }
-
-    optionsWithSelectAll.unshift({ key: 'selectAll', text: 'Select All', itemType: SelectableOptionMenuItemType.SelectAll });
-
-    return <ComboBox styles={{ root: { height: 30 } }} placeholder="None" selectedKey={selection} multiSelect options={optionsWithSelectAll}
-        onChange={(_, option) => {
-            if (option) {
-                if (option.itemType === SelectableOptionMenuItemType.SelectAll) {
-                    setSelection(option.selected? optionsWithSelectAll.map((o) => o.key as string) : []);
-                    return;
-                }
-                const key = option.key as string;
-                const index = selection.indexOf(key);
-                if (index === -1 && option.selected) {
-                    selection.push(key);
-                } else if (index >= 0 && !option.selected) {
-                    selection.splice(index, 1);
-                }
-                setSelection([...selection]);
-            }
-        }}
-        onMenuDismissed={() => {
-            updateKeys(selection.filter((k) => k !== 'selectAll'));
-        }} />
-};
 
 const StreamChooser: React.FC = observer(() => {
 
@@ -78,7 +40,7 @@ const StreamChooser: React.FC = observer(() => {
 
     return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Stream</Label>
-            <DefaultButton style={{ width: 270, textAlign: "left" }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname : "Select"} />
+            <DefaultButton style={{ width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text={stream ? projectStore.streamById(stream)?.fullname : "Select"} />
         </Stack>   
     });
 
@@ -124,6 +86,7 @@ const TestChooser: React.FC = observer(() => {
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>Tests</Label>
             <Stack tokens={{ childrenGap: 6 }} style={{ paddingLeft: 12 }} grow>
                 <TagPicker
+                        styles={{ input: { height: 28 }, itemsWrapper: { height: 28 } }}
                         onRenderSuggestionsItem={onRenderSuggestionItem}
                         removeButtonAriaLabel="Remove"
                         selectionAriaLabel="Selected tests"
@@ -177,7 +140,7 @@ const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observe
 
    return <Stack style={{ paddingTop: 12, paddingBottom: 4 }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5, whiteSpace: 'nowrap' }}>Filter by</Label>
-            <DefaultButton style={{width: 270, textAlign: "left" }} menuProps={menuProps} text="Metadata" />
+            <DefaultButton style={{width: 270, textAlign: "left", height: 30 }} menuProps={menuProps} text="Metadata" />
         </Stack>   
 });
 
@@ -197,7 +160,7 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
    return <Stack style={{ paddingTop: 12, paddingBottom: 4, }} horizontal>
             <Label style={{ paddingTop: 5, paddingRight: 5 }}>{metakey}</Label>
             <Stack style={{ padding: 1, width: 270 }}>
-                <MultiOptionChooser options={options} initialSelection={cmetavalues.keys().toArray()}
+                <MultiOptionChooser style={{height: 28}} options={options} initialSelection={cmetavalues.keys().toArray()}
                 updateKeys={(keys) => {
                     metavalues.forEach(t => {
                     const selected = keys.includes(t);
@@ -209,17 +172,17 @@ const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => v
                     }
                     });
                 }} />
+            </Stack>
+            <DefaultButton style={{ minWidth: 0, fontSize: 11, padding: 5, height: 30 }} title="remove filter"
+                    onClick={() => {
+                        if (handler.filterState?.metadata?.keys().some((key) => key === metakey)) {
+                            handler.removeMetadata(metakey);
+                        }
+                        onRemove(metakey);
+                    }}>
+                <FontIcon iconName="CalculatorMultiply" />
+            </DefaultButton>
         </Stack>
-        <DefaultButton style={{ minWidth: 0, fontSize: 11, padding: 5 }} title="remove filter"
-                onClick={() => {
-                    if (handler.filterState?.metadata?.keys().some((key) => key === metakey)) {
-                        handler.removeMetadata(metakey);
-                    }
-                    onRemove(metakey);
-                }}>
-            <FontIcon iconName="CalculatorMultiply" />
-        </DefaultButton>
-    </Stack>
 });
 
 
@@ -282,6 +245,10 @@ const TestAutomationPanel: React.FC = observer(() => {
     }
 
     handler.subscribeToSearch();
+
+    if (!handler.selectedStatusStream) {
+        return null;
+    }
 
     const status = handler.filteredTests;
 

@@ -1,4 +1,4 @@
-import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IContextualMenuItem, IContextualMenuProps } from "@fluentui/react";
+import { DefaultButton, FontIcon, IconButton, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IContextualMenuItem, IContextualMenuProps, IComboBoxOption } from "@fluentui/react";
 import { useState, useEffect } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus } from "./testData";
@@ -7,13 +7,13 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, StatusBar, StatusBarStack } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
 
 type SessionCallback = (session: TestSessionResult) => void;
 type HistorySessionCallback = (test: TestNameRef, onClick: SessionCallback) => void;
 
-const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, handler: TestDataHandler, onClick: SessionCallback, commonMetaKeys?: string[]}> = ({ test, stream, handler, onClick, commonMetaKeys }) => {
+const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, handler: TestDataHandler, onClick: SessionCallback, commonMetaKeys?: string[], selectedMetaKeys?: string[]}> = ({ test, stream, handler, onClick, commonMetaKeys, selectedMetaKeys }) => {
     const [container, setContainer] = useState<HTMLDivElement | null>(null);
     const [state, setState] = useState<{ graph?: TestHistoryGraph }>({});
 
@@ -25,17 +25,21 @@ const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, hand
         setup();
     }, []);
 
+    useEffect(() => {
+        // refresh on meta selection update
+        container && state.graph?.render(container, true, selectedMetaKeys);
+    }, [selectedMetaKeys])
+
     if (!state.graph) {
         return null;
     }
 
     if (container) {
         try {
-            state.graph?.render(container);
+            state.graph?.render(container, false, selectedMetaKeys);
         } catch (err) {
             console.error(err);
         }
-
     }
 
     const { hordeClasses } = getHordeStyling();
@@ -48,14 +52,14 @@ const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: string, hand
             </Stack>
 }
 
-
-const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void }> = ({ streams, onClick }) => {
+const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string }> = ({ streams, onClick, selected }) => {
     const options: IContextualMenuItem[] = [];
     streams.forEach(a => {
         options.push({
             key: `streams_${a}`,
             text: projectStore.streamById(a)?.fullname ?? a,
-            onClick: () => onClick(a)
+            onClick: () => onClick(a),
+            disabled: a === selected
         });
     });
 
@@ -65,13 +69,14 @@ const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) =>
         items: options,
     };
 
-    return <DefaultButton style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap' }} menuProps={menuProps} text="Compare with"/>
+    return <DefaultButton style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }} menuProps={menuProps} text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}/>
 }
 
 export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHandler, onClick: SessionCallback  }> = observer(({ test, handler, onClick }) => {
 
     const { hordeClasses } = getHordeStyling();
     const [streams, setStreams] = useState<{current: string, toCompare?: string}>({current: handler.stream!});
+    const [selectedMeta, setSelectedMeta] = useState<Set<string>>(new Set());
 
     handler.subscribeToSubQueryLoading();
 
@@ -89,6 +94,12 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
 
     const commonMetaKeys = MetadataRef.identifyCommonKeys(metadataSet.values().toArray());
     const commonMetaValues = metadataSet.values().next().value?.getCommonValues(commonMetaKeys).join(" / ");
+
+    const filteredMetadata = new Set(handler.filteredMetadata);
+    const metaOptions: IComboBoxOption[] = metadataSet.keys()
+        .filter(meta => filteredMetadata.has(meta))
+        .map((meta) => ({key: meta.id, text: meta.getValuesExcept(commonMetaKeys).join(' / ')}))
+        .toArray().sort((a, b) => a.text.localeCompare(b.text));
 
     const scolors = dashboard.getStatusColors();
     const streamViews = (!!availableStreams.length? [streams.current, streams.toCompare] : [streams.current]).map(stream => {
@@ -119,7 +130,7 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                 }
                 { !!status &&
                     <Stack style={{ paddingTop: 4 }}>
-                        <TestHistoryGraphWidget test={test} stream={stream} commonMetaKeys={commonMetaKeys} handler={handler} onClick={onClick} />
+                        <TestHistoryGraphWidget test={test} stream={stream} commonMetaKeys={commonMetaKeys} selectedMetaKeys={selectedMeta.size? selectedMeta.keys().toArray() : undefined} handler={handler} onClick={onClick} />
                     </Stack>
                 }
                 { !status && !!stream &&
@@ -137,7 +148,7 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
 
     return <Stack>
             <Stack className={hordeClasses.raised}>
-                <Stack style={{ paddingBottom: 12 }}>
+                <Stack>
                     <Stack horizontal>
                         <Stack className="horde-no-darktheme" style={{ paddingTop: 3, paddingRight: 4 }}>
                             <FontIcon style={{ color: anyFailed ? scolors.get(StatusColor.Failure)! : scolors.get(StatusColor.Success)! }} iconName="Square" />
@@ -145,6 +156,19 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                         <Stack>
                             <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>{name}</Text>
                         </Stack>
+                    </Stack>
+                </Stack>
+                <Stack horizontal tokens={{childrenGap: 15}} style={{ paddingBottom: 12, paddingTop: 5 }}>
+                    <Stack style={{ width: 170 }}>
+                        <MultiOptionChooser style={{height: 22, fontSize: 11}} placeholder="Filter by metadata"
+                            options={metaOptions} initialSelection={selectedMeta.keys().toArray()}
+                            updateKeys={(keys) => setSelectedMeta(new Set(keys))} />
+                    </Stack>
+                    <Stack>
+                        <StreamSelector streams={availableStreams} selected={streams.toCompare} onClick={(targetStream: string) => {
+                            setStreams({...streams, toCompare: undefined});
+                            handler.query(targetStream, true).catch((reason) => console.error(reason)).finally(() => setStreams({...streams, toCompare: targetStream}))
+                        }} />
                     </Stack>
                 </Stack>
                 <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
@@ -156,14 +180,6 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                         <Spinner size={SpinnerSize.small} />
                     </Stack>
                 }
-                <Stack horizontal>
-                    <Stack style={{ width: 170 }}>
-                        <StreamSelector streams={availableStreams} onClick={(targetStream: string) => {
-                            setStreams({...streams, toCompare: undefined});
-                            handler.query(targetStream, true).catch((reason) => console.error(reason)).finally(() => setStreams({...streams, toCompare: targetStream}))
-                        }} />
-                    </Stack>
-                </Stack>
             </Stack>
         </Stack>
 });
@@ -211,11 +227,7 @@ const TestSummaryCard: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Tes
     const metaElements: JSX.Element[] = [];
     const onRenderStatusCard = (session: TestSessionResult): JSX.Element => {
         return <Stack key={`test_summary_hover_${test.id}`} style={{pointerEvents: 'none'}}>
-                    <Text style={{fontSize: 12, padding: '8px'}}>
-                        {!!session.phaseUnspecifiedCount && <span style={{color: statusColors.get(StatusColor.Unspecified)}}> Unspecified: {session.phaseUnspecifiedCount}</span>}
-                        {!!session.phaseFailedCount && <span style={{color: statusColors.get(StatusColor.Failure)}}> Failed: {session.phaseFailedCount}</span>}
-                        {!!session.phaseSucceededCount && <span style={{color: statusColors.get(StatusColor.Success)}}> Success: {session.phaseSucceededCount}</span>}
-                    </Text>
+                    {SessionValues(session, {fontSize: 12, padding: '8px'})}
                 </Stack>
     }
  
