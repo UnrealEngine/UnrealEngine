@@ -924,9 +924,14 @@ namespace Chaos
 
 		if(Chaos::CVars::bClearNullCCDConstraintsOnApply)
 		{
-			Constraints.Remove(nullptr);
-			const int32 NumNullConstraints = SweptConstraints.Num() - Constraints.Num();
-			ensureMsgf(NumNullConstraints == 0, TEXT("Found %d nullptr constraints during CCD correction application"), NumNullConstraints);
+			Constraints.RemoveAll(
+				[](FPBDCollisionConstraint* C)
+				{
+					return (C == nullptr)
+						|| (C->GetParticle0() == nullptr)
+						|| (C->GetParticle1() == nullptr);
+				}
+			);
 		}
 
 		Constraints.Sort([](const FPBDCollisionConstraint& L, const FPBDCollisionConstraint& R)
