@@ -162,20 +162,6 @@ float4 GetScreenTranslatedWorldPos(float4 SVPos, float DeviceZ)
 	return float4(SvPositionToTranslatedWorld(float4(SVPos.xy, DeviceZ, 1.0)), 1.0);
 }
 
-// This is the world position of the camera. It is also force to be at the top of the virutal planet surface. 
-// This is to always see the sky even when the camera is buried into the virtual planet.
-float3 GetCameraTranslatedWorldPos()
-{
-	return View.SkyCameraTranslatedWorldOrigin;
-}
-
-// This is the camera position relative to the virtual planet center.
-// This is convenient because for all the math in this file using world position relative to the virtual planet center.
-float3 GetTranslatedCameraPlanetPos()
-{
-	return (GetCameraTranslatedWorldPos() - View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz)*CM_TO_SKY_UNIT;
-}
-
 bool MoveToTopAtmosphere(inout float3 WorldPos, in float3 WorldDir, in float AtmosphereTopRadius)
 {
 	float ViewHeight = length(WorldPos);
@@ -262,7 +248,6 @@ void UvToSkyViewLutParams(out float3 ViewDir, in float ViewHeight, in float2 UV)
 }
 
 
-
 ////////////////////////////////////////////////////////////
 // Utilities
 ////////////////////////////////////////////////////////////
@@ -278,6 +263,65 @@ void UvToSkyViewLutParams(out float3 ViewDir, in float ViewHeight, in float2 UV)
 #define ViewOneOverPreExposure	1.0f
 #define OutputPreExposure		1.0f
 #endif
+
+
+////////////////////////////////////////////////////////////
+// Real time reflection capture overriden parameters
+////////////////////////////////////////////////////////////
+
+#if PERMUTATION_REALTIME_REFLECTION_LUT
+
+#undef OutputPreExposure
+#define OutputPreExposure View.PreExposure
+
+float3x3 GetSkyViewLutReferentialParameter()
+{
+	return GetSkyViewLutReferential(SkyAtmosphereRealTimeReflectionLUTParameters.SkyViewLutReferential);
+}
+
+float3 GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter()
+{
+	return SkyAtmosphereRealTimeReflectionLUTParameters.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz;
+}
+
+float3 GetSkyCameraTranslatedWorldOriginParameter()
+{
+	return SkyAtmosphereRealTimeReflectionLUTParameters.SkyCameraTranslatedWorldOrigin;
+}
+
+#else // PERMUTATION_REALTIME_REFLECTION_LUT
+
+float3x3 GetSkyViewLutReferentialParameter()
+{
+	return GetSkyViewLutReferential(View.SkyViewLutReferential);
+}
+
+float3 GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter()
+{
+	return View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz;
+}
+
+float3 GetSkyCameraTranslatedWorldOriginParameter()
+{
+	return View.SkyCameraTranslatedWorldOrigin;
+}
+
+#endif // PERMUTATION_REALTIME_REFLECTION_LUT
+
+// This is the world position of the camera. It is also force to be at the top of the virutal planet surface. 
+// This is to always see the sky even when the camera is buried into the virtual planet.
+float3 GetCameraTranslatedWorldPos()
+{
+	return GetSkyCameraTranslatedWorldOriginParameter();
+}
+
+// This is the camera position relative to the virtual planet center.
+// This is convenient because for all the math in this file using world position relative to the virtual planet center.
+float3 GetTranslatedCameraPlanetPos()
+{
+	return (GetCameraTranslatedWorldPos() - GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter()) * CM_TO_SKY_UNIT;
+}
+
 
 
 SamplerState TransmittanceLutTextureSampler;
@@ -487,7 +531,7 @@ SingleScatteringResult IntegrateSingleScatteredLuminance(
 	if (DeviceZ != FarDepthValue)
 	{
 		const float3 DepthBufferTranslatedWorldPosKm = GetScreenTranslatedWorldPos(SVPos, DeviceZ).xyz * CM_TO_SKY_UNIT;
-		const float3 TraceStartTranslatedWorldPosKm  = WorldPos + View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz * CM_TO_SKY_UNIT; // apply planet offset to go back to world from planet local referencial.
+		const float3 TraceStartTranslatedWorldPosKm  = WorldPos + GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter() * CM_TO_SKY_UNIT; // apply planet offset to go back to world from planet local referencial.
 		const float3 TraceStartToSurfaceWorldKm = DepthBufferTranslatedWorldPosKm - TraceStartTranslatedWorldPosKm;
 		float tDepth = length(TraceStartToSurfaceWorldKm);
 		if (tDepth < tMax)
@@ -555,7 +599,7 @@ SingleScatteringResult IntegrateSingleScatteredLuminance(
 //#if SAMPLE_OPAQUE_SHADOW
 	// Get the referencial when rendering the SkyView lut being in a special Z-top space
 #if SKYVIEWLUT_PASS
-	float3x3 LocalReferencial = GetSkyViewLutReferential(View.SkyViewLutReferential);
+	float3x3 LocalReferencial = GetSkyViewLutReferentialParameter();
 #endif
 //#endif
 
@@ -666,7 +710,7 @@ SingleScatteringResult IntegrateSingleScatteredLuminance(
 #endif
 #if SAMPLE_OPAQUE_SHADOW
 		{
-			float3 ShadowSampleWorldPosition0 = ShadowP0 * SKY_UNIT_TO_CM + View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz;
+			float3 ShadowSampleWorldPosition0 = ShadowP0 * SKY_UNIT_TO_CM + GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter();
 			PlanetShadow0 *= ComputeLight0VolumeShadowing(ShadowSampleWorldPosition0 /* - DFHackToFloat(PrimaryView.PreViewTranslation)*/, false, false, bUnused);
 
 		#if VIRTUAL_SHADOW_MAP
@@ -680,12 +724,12 @@ SingleScatteringResult IntegrateSingleScatteredLuminance(
 #endif
 #if SAMPLE_CLOUD_SKYAO
 		float OutOpticalDepth = 0.0f;
-		MultiScatteredLuminance0 *= GetCloudVolumetricShadow(ShadowP0 * SKY_UNIT_TO_CM + View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz, VolumetricCloudCommonParameters.CloudSkyAOTranslatedWorldToLightClipMatrix,
+		MultiScatteredLuminance0 *= GetCloudVolumetricShadow(ShadowP0 * SKY_UNIT_TO_CM + GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter(), VolumetricCloudCommonParameters.CloudSkyAOTranslatedWorldToLightClipMatrix,
 			VolumetricCloudCommonParameters.CloudSkyAOFarDepthKm, VolumetricCloudSkyAOTexture, VolumetricCloudSkyAOTextureSampler, OutOpticalDepth);
 #endif
 #if SAMPLE_CLOUD_SHADOW
 		float OutOpticalDepth2 = 0.0f;
-		PlanetShadow0 *= saturate(lerp(1.0f, GetCloudVolumetricShadow(ShadowP0 * SKY_UNIT_TO_CM + View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz, VolumetricCloudCommonParameters.CloudShadowmapTranslatedWorldToLightClipMatrix[0],
+		PlanetShadow0 *= saturate(lerp(1.0f, GetCloudVolumetricShadow(ShadowP0 * SKY_UNIT_TO_CM + GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter(), VolumetricCloudCommonParameters.CloudShadowmapTranslatedWorldToLightClipMatrix[0],
 			VolumetricCloudCommonParameters.CloudShadowmapFarDepthKm[0].x, VolumetricCloudShadowMapTexture0, VolumetricCloudShadowMapTexture0Sampler, OutOpticalDepth2), VolumetricCloudShadowStrength0));
 #endif
 		// MultiScatteredLuminance is already pre-exposed, atmospheric light contribution needs to be pre exposed
@@ -703,7 +747,7 @@ SingleScatteringResult IntegrateSingleScatteredLuminance(
 		ShadowP1 = GetTranslatedCameraPlanetPos() + t * mul(LocalReferencial, WorldDir); // Inverse of the local SkyViewLUT referencial transform
 	#endif
 		{
-			float3 ShadowSampleWorldPosition1 = ShadowP1 * SKY_UNIT_TO_CM + View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz;
+			float3 ShadowSampleWorldPosition1 = ShadowP1 * SKY_UNIT_TO_CM + GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter();
 			PlanetShadow1 *= ComputeLight1VolumeShadowing(ShadowSampleWorldPosition1/* - DFHackToFloat(PrimaryView.PreViewTranslation)*/, false, false, bUnused);
 		#if VIRTUAL_SHADOW_MAP
 			if (VirtualShadowMapId1 != INDEX_NONE)
@@ -716,7 +760,7 @@ SingleScatteringResult IntegrateSingleScatteredLuminance(
 #endif // SAMPLE_OPAQUE_SHADOW
 #if SAMPLE_CLOUD_SHADOW
 		float OutOpticalDepth3 = 0.0f;
-		PlanetShadow1 *= saturate(lerp(1.0f, GetCloudVolumetricShadow(ShadowP1 * SKY_UNIT_TO_CM + View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz, VolumetricCloudCommonParameters.CloudShadowmapTranslatedWorldToLightClipMatrix[1],
+		PlanetShadow1 *= saturate(lerp(1.0f, GetCloudVolumetricShadow(ShadowP1 * SKY_UNIT_TO_CM + GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter(), VolumetricCloudCommonParameters.CloudShadowmapTranslatedWorldToLightClipMatrix[1],
 			VolumetricCloudCommonParameters.CloudShadowmapFarDepthKm[1].x, VolumetricCloudShadowMapTexture1, VolumetricCloudShadowMapTexture1Sampler, OutOpticalDepth3), VolumetricCloudShadowStrength1));
 #endif
 		//  Multi-scattering can work for the second light but it is disabled for the sake of performance.
@@ -954,7 +998,7 @@ void RenderSkyAtmosphereRayMarchingPS(
 		float2 UV;
 
 		// The referencial used to build the Sky View lut
-		float3x3 LocalReferencial = GetSkyViewLutReferential(View.SkyViewLutReferential);
+		float3x3 LocalReferencial = GetSkyViewLutReferentialParameter();
 
 		// Input vectors expressed in this referencial: Up is always Z. Also note that ViewHeight is unchanged in this referencial.
 		float3 WorldPosLocal = float3(0.0, 0.0, ViewHeight);
@@ -1286,7 +1330,7 @@ void RenderSkyViewLutCS(uint3 ThreadId : SV_DispatchThreadID)
 	// into a referential with UP being perpendicular to the ground. And with origin at the planet center.
 
 	// This is the local referencial
-	float3x3 LocalReferencial = GetSkyViewLutReferential(View.SkyViewLutReferential);
+	float3x3 LocalReferencial = GetSkyViewLutReferentialParameter();
 
 	// This is the LUT camera height and position in the local referential
 	float ViewHeight = length(WorldPos);
@@ -1674,7 +1718,7 @@ void RenderSkyAtmosphereDebugPS(
 	const float AerialPespectiveViewDistanceScale = 1.0f;
 
 	// We position the camera at the same height as the view port camera, along z-up vector
-	float3 WorldPos = float3(0.0f, 0.0f, length((View.TranslatedWorldCameraOrigin - View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT));
+	float3 WorldPos = float3(0.0f, 0.0f, length((View.TranslatedWorldCameraOrigin - GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter()) * CM_TO_SKY_UNIT));
 
 	// Some organisation constants
 	const float Margin = 2.0f;
