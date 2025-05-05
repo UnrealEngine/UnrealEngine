@@ -798,6 +798,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				}
 				
 				if (!foundDiff) {
+					await this.p4.revert(pending.change.targetWorkspace, pending.newCl, [], edgeServerAddress)
 					return await this.SkipIntegration(
 						pending,
 						edgeServerAddress,
