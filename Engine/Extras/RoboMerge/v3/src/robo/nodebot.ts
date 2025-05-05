@@ -17,7 +17,7 @@ import { BotEventTriggers } from './events';
 import { GraphBot } from './graphbot';
 import { getPingTarget, isUserSlackGroup, makeClLink, SlackMessages } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
-import { getExclusiveLockOpenedsToRun } from './roboargs';
+import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
 import { Context } from './settings';
 import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
@@ -1088,8 +1088,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		// Verify that we have the client/user information for all locked files
 		let lockedFiles: ExclusiveFileDetails[] = blockageInfo.additionalInfo.exclusiveFiles
-		if (lockedFiles.length > getExclusiveLockOpenedsToRun()) {
-			lockedFiles = [...lockedFiles.slice(0,getExclusiveLockOpenedsToRun()), ...(await this.p4.getOpenedDetails(lockedFiles.slice(getExclusiveLockOpenedsToRun())))]
+		if (lockedFiles.length > RoboArgs.getExclusiveLockOpenedsToRun()) {
+			lockedFiles = [...lockedFiles.slice(0,RoboArgs.getExclusiveLockOpenedsToRun()), ...(await this.p4.getOpenedDetails(lockedFiles.slice(RoboArgs.getExclusiveLockOpenedsToRun())))]
 		}
 
 		const unknownClients = lockedFiles.filter((file) => file.client.length == 0)

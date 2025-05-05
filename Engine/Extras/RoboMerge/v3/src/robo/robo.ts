@@ -23,7 +23,7 @@ import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
 import { RoboServer } from './roboserver';
 import { notificationsInit } from './notifications'
-import { roboArgsInit } from './roboargs'
+import { RoboArgs } from './roboargs'
 import { settingsInit } from './settings'
 import { Vault } from './vault'
 
@@ -219,10 +219,10 @@ if (!maybeNullArgs) {
 	process.exit(1)
 }
 const args = maybeNullArgs!
+RoboArgs.Init(args)
 
 const vault = new Vault(args.vault)
 notificationsInit(args, vault)
-roboArgsInit(args)
 settingsInit(args)
 
 const env = args.epicEnv || (args.nodeEnv === "production" ? "prod" : "dev")

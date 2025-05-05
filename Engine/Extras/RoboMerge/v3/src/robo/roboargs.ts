@@ -2,11 +2,19 @@
 
 import { Args } from '../common/args';
 
-let args: Args
-export function roboArgsInit(inArgs: Args) {
-	args = inArgs
-}
+export class RoboArgs {
 
-export function getExclusiveLockOpenedsToRun() {
-	return args.exclusiveLockOpenedsToRun
-} 
+	private static _args: Args
+	
+	static Init(args: Args) {
+		this._args = args
+	}
+
+	static getExclusiveLockOpenedsToRun() {
+		return this._args.exclusiveLockOpenedsToRun
+	}
+
+	static get args() {
+		return this._args
+	}
+}
