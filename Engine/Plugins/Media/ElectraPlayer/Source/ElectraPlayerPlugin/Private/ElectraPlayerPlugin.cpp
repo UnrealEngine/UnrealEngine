@@ -864,7 +864,7 @@ bool FElectraPlayerPlugin::CanControl(EMediaControl Control) const
 	EMediaState CurrentState = GetState();
 	if (Control == EMediaControl::BlockOnFetch)
 	{
-		return CurrentState == EMediaState::Playing;
+		return CurrentState == EMediaState::Playing || CurrentState == EMediaState::Paused;
 	}
 	else if (Control == EMediaControl::Pause)
 	{

@@ -270,7 +270,7 @@ bool FElectraProtronPlayer::CanControl(EMediaControl InControl) const
 {
 	if (InControl == EMediaControl::BlockOnFetch)
 	{
-		return CurrentState == EMediaState::Playing;
+		return CurrentState == EMediaState::Playing || CurrentState == EMediaState::Paused;
 	}
 	else if (InControl == EMediaControl::Pause)
 	{

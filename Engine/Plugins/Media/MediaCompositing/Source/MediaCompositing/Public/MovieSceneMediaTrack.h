@@ -85,8 +85,6 @@ public:
 	/**
 	 * Force synchronous frame requests *while* manually scrubbing the media track, at the cost of blocking the editor.
 	 * This can be valuable for always maintaining alignment of media & CG while working.
-	 * 
-	 * Note: Only respected by image sequences currently.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Media Track")
 	bool bSynchronousScrubbing = false;
