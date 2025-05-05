@@ -21,7 +21,7 @@ namespace UE::VCamCore
 		//~ Begin IViewportLocker Interface
 		virtual TWeakObjectPtr<AActor> GetActorLock(EVCamTargetViewportID ViewportID) const override;
 		virtual TWeakObjectPtr<AActor> GetCinematicActorLock(EVCamTargetViewportID ViewportID) const override { return nullptr; }
-		virtual bool ShouldLockViewport(EVCamTargetViewportID ViewportID) const override;
+		virtual bool IsViewportLocked(EVCamTargetViewportID ViewportID) const override;
 		virtual void SetActorLock(EVCamTargetViewportID ViewportID, const FActorLockContext& Context) override;
 		//~ End IViewportLocker Interface
 

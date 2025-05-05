@@ -103,18 +103,21 @@ namespace UE::VCamCore
 
 	void FViewportManagerBase::UpdatePilotState(bool bAllowRefresh)
 	{
-		const bool bViewport1 = ViewportLocker.ShouldLockViewport(EVCamTargetViewportID::Viewport1);
-		const bool bViewport2 = ViewportLocker.ShouldLockViewport(EVCamTargetViewportID::Viewport2);
-		const bool bViewport3 = ViewportLocker.ShouldLockViewport(EVCamTargetViewportID::Viewport3);
-		const bool bViewport4 = ViewportLocker.ShouldLockViewport(EVCamTargetViewportID::Viewport4);
+		const bool bViewport1 = ViewportLocker.IsViewportLocked(EVCamTargetViewportID::Viewport1);
+		const bool bViewport2 = ViewportLocker.IsViewportLocked(EVCamTargetViewportID::Viewport2);
+		const bool bViewport3 = ViewportLocker.IsViewportLocked(EVCamTargetViewportID::Viewport3);
+		const bool bViewport4 = ViewportLocker.IsViewportLocked(EVCamTargetViewportID::Viewport4);
 
 		const auto HasViewportChanged = [this](int32 Index)
 		{
 			EVCamTargetViewportID ViewportId = static_cast<EVCamTargetViewportID>(Index);
-			const bool bViewport = ViewportLocker.ShouldLockViewport(ViewportId);
-			return bViewport != ViewportShouldPilotStates[Index]
-				// Some engine tools may leave FLevelEditorViewportClient::bLockedCameraView == true but the lock actor null... re-lock the viewport.
-				|| (bViewport && ViewportLocker.GetActorLock(ViewportId).IsExplicitlyNull());
+			const bool bViewport = ViewportLocker.IsViewportLocked(ViewportId);
+
+			const TWeakObjectPtr<const UVCamOutputProviderBase>* PossibleOwner = ViewportOwnership.GetOwner(ViewportId);
+			const UVCamOutputProviderBase* Owner = PossibleOwner ? PossibleOwner->Get() : nullptr;
+			const bool bViewportLockMismatch = Owner && bViewport != LockManager.WantsToLockViewportTo(*Owner);
+			
+			return bViewport != ViewportShouldPilotStates[Index] || bViewportLockMismatch;
 		};
 		const bool bHasChanged = HasViewportChanged(0) || HasViewportChanged(1) || HasViewportChanged(2) || HasViewportChanged(3);
 		if (bAllowRefresh && bHasChanged)
@@ -131,18 +134,23 @@ namespace UE::VCamCore
 	void FViewportManagerBase::UpdateAllOwnership(const TInlineComponentArray<TWeakObjectPtr<UVCamComponent>>& RemovedThisTick)
 	{
 		// Prevent dead objects from taking up ownership slots
-		const auto CleanseOwnership = [&RemovedThisTick](const TWeakObjectPtr<const UVCamOutputProviderBase>& WeakOutputProvider)
+		const auto CleanUpOwnership = [this, &RemovedThisTick](EVCamTargetViewportID Viewport)
 		{
-			const UVCamOutputProviderBase* OutputProvider = WeakOutputProvider.Get();
-			return !OutputProvider
-				// Undo & redo will leave the output provider UObject valid but the VCamComponent will be marked pending destroy
-				// TWeakObjectPtr::IsValid nor IsValid it detect its destruction correctly in that case ... so we'll ask the passed in array instead.
-				|| RemovedThisTick.Contains(OutputProvider->GetVCamComponent());
+			ViewportOwnership.RemovePotentialOwnerIf(Viewport, [&RemovedThisTick, Viewport](const TWeakObjectPtr<const UVCamOutputProviderBase>& WeakOutputProvider)
+			{
+				const UVCamOutputProviderBase* OutputProvider = WeakOutputProvider.Get();
+				return !OutputProvider
+					// Undo & redo will leave the output provider UObject valid but the VCamComponent will be marked pending destroy
+					// TWeakObjectPtr::IsValid nor IsValid it detect its destruction correctly in that case ... so we'll ask the passed in array instead.
+					|| RemovedThisTick.Contains(OutputProvider->GetVCamComponent())
+					// Output provider has changed target since?
+					|| OutputProvider->GetTargetViewport() != Viewport;
+			});
 		};
-		ViewportOwnership.RemovePotentialOwnerIf(EVCamTargetViewportID::Viewport1, CleanseOwnership);
-		ViewportOwnership.RemovePotentialOwnerIf(EVCamTargetViewportID::Viewport2, CleanseOwnership);
-		ViewportOwnership.RemovePotentialOwnerIf(EVCamTargetViewportID::Viewport3, CleanseOwnership);
-		ViewportOwnership.RemovePotentialOwnerIf(EVCamTargetViewportID::Viewport4, CleanseOwnership);
+		CleanUpOwnership(EVCamTargetViewportID::Viewport1);
+		CleanUpOwnership(EVCamTargetViewportID::Viewport2);
+		CleanUpOwnership(EVCamTargetViewportID::Viewport3);
+		CleanUpOwnership(EVCamTargetViewportID::Viewport4);
 
 		// Add or remove ownership on all registered output providers
 		for (const TWeakObjectPtr<UVCamComponent>& WeakVCam : RegisteredVCams)

@@ -49,7 +49,7 @@ namespace UE::VCamCore
 		virtual TWeakObjectPtr<AActor> GetCinematicActorLock(EVCamTargetViewportID ViewportID) const = 0;
 
 		/** Gets whether GetActorLock is being locked to the viewport. See FLevelEditorViewportClient::bLockedCameraView. */
-		virtual bool ShouldLockViewport(EVCamTargetViewportID ViewportID) const = 0;
+		virtual bool IsViewportLocked(EVCamTargetViewportID ViewportID) const = 0;
 
 		/** Sets the lock actor. */
 		virtual void SetActorLock(EVCamTargetViewportID ViewportID, const FActorLockContext& LockInfo) = 0;

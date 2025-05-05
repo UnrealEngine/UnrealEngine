@@ -34,6 +34,9 @@ namespace UE::VCamCore
 		/** Checks which of the output providers in the given VCam array should lock the viewport. */
 		void UpdateViewportLockState(TConstArrayView<TWeakObjectPtr<UVCamComponent>> RegisteredVCams);
 
+		/** @return Whether the viewport should be locked to this OutputProvider. */
+		bool WantsToLockViewportTo(const UVCamOutputProviderBase& OutputProvider) const;
+		
 	private:
 
 		/** Used to lock the viewport(s). */
@@ -71,7 +74,5 @@ namespace UE::VCamCore
 		void UpdateViewport(TConstArrayView<TWeakObjectPtr<UVCamComponent>> RegisteredVCams, EVCamTargetViewportID ViewportID);
 		/** Takes away the viewport from an output provider assigned to ViewportID. */
 		void ClearActorLock(EVCamTargetViewportID ViewportID, FViewportLockState& LockInfo);
-		/** Assigns the viewport lock to OutputProvider if allowed. */
-		void UpdateLockStateFor(UVCamOutputProviderBase& OutputProvider);
 	};
 }

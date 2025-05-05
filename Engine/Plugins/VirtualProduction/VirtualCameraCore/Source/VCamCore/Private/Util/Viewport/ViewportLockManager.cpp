@@ -28,6 +28,21 @@ namespace UE::VCamCore
 		UpdateViewport(RegisteredVCams, EVCamTargetViewportID::Viewport4);
 	}
 
+	bool FViewportLockManager::WantsToLockViewportTo(const UVCamOutputProviderBase& OutputProvider) const
+	{
+		const EVCamTargetViewportID TargetViewportID = OutputProvider.GetTargetViewport();
+		const TWeakObjectPtr<AActor> ActorLock = ViewportLocker.GetActorLock(TargetViewportID);
+		const TWeakObjectPtr<AActor> CinematicActorLock = ViewportLocker.GetCinematicActorLock(TargetViewportID);
+
+		AActor* OwningActor = OutputProvider.GetTypedOuter<AActor>();
+		const bool bIsExternalLockInPlace = ViewportLocker.IsViewportLocked(TargetViewportID)
+			&& ((ActorLock != nullptr && ActorLock != OwningActor)
+				|| CinematicActorLock != nullptr);
+		const bool bWantsLock = HasViewportOwnershipDelegate.Execute(OutputProvider)
+			&& OutputProvider.GetVCamComponent()->GetViewportLockState().ShouldLock(TargetViewportID);
+		return ensure(OwningActor) && !bIsExternalLockInPlace && bWantsLock;
+	}
+
 	void FViewportLockManager::UpdateViewport(TConstArrayView<TWeakObjectPtr<UVCamComponent>> RegisteredVCams, EVCamTargetViewportID ViewportID)
 	{
 		FViewportLockState& LockInfo = GetLockState(ViewportID);
@@ -51,9 +66,16 @@ namespace UE::VCamCore
 			
 			for (UVCamOutputProviderBase* OutputProvider : VCamComponent->GetOutputProviders())
 			{
-				if (OutputProvider && OutputProvider->GetTargetViewport() == ViewportID)
+				if (!OutputProvider)
 				{
-					UpdateLockStateFor(*OutputProvider);
+					continue;
+				}
+
+				const EVCamTargetViewportID TargetViewportID = OutputProvider->GetTargetViewport();
+				if (WantsToLockViewportTo(*OutputProvider))
+				{
+					ViewportLocker.SetActorLock(TargetViewportID, FActorLockContext{ OutputProvider });
+					GetLockState(TargetViewportID).SetLockReason(*OutputProvider, *OutputProvider->GetTypedOuter<AActor>());
 				}
 			}
 		}
@@ -72,22 +94,5 @@ namespace UE::VCamCore
 		}
 		
 		LockInfo.Reset();
-	}
-
-	void FViewportLockManager::UpdateLockStateFor(UVCamOutputProviderBase& OutputProvider)
-	{
-		const EVCamTargetViewportID TargetViewportID = OutputProvider.GetTargetViewport();
-		const TWeakObjectPtr<AActor> ActorLock = ViewportLocker.GetActorLock(TargetViewportID);
-		const TWeakObjectPtr<AActor> CinematicActorLock = ViewportLocker.GetCinematicActorLock(TargetViewportID);
-
-		AActor* OwningActor = OutputProvider.GetTypedOuter<AActor>();
-		const bool bIsExternalLockInPlace = ViewportLocker.ShouldLockViewport(TargetViewportID) && (ActorLock != nullptr || CinematicActorLock != nullptr);
-		const bool bWantsLock = HasViewportOwnershipDelegate.Execute(OutputProvider)
-			&& OutputProvider.GetVCamComponent()->GetViewportLockState().ShouldLock(TargetViewportID);
-		if (ensure(OwningActor) && !bIsExternalLockInPlace && bWantsLock)
-		{
-			ViewportLocker.SetActorLock(TargetViewportID, FActorLockContext{ &OutputProvider });
-			GetLockState(TargetViewportID).SetLockReason(OutputProvider, *OwningActor);
-		}
 	}
 }

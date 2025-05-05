@@ -52,7 +52,7 @@ namespace UE::VCamCore
 		return LockProvider ? LockProvider->GetTypedOuter<AActor>() : nullptr;
 	}
 
-	bool FGameViewportSystem::ShouldLockViewport(EVCamTargetViewportID ViewportID) const
+	bool FGameViewportSystem::IsViewportLocked(EVCamTargetViewportID ViewportID) const
 	{
 		const FLockInfo* LockInfo = LockInfos.Find(ViewportID);
 		UVCamOutputProviderBase* LockProvider = LockInfo ? LockInfo->LockProvider.Get() : nullptr;
