@@ -555,7 +555,7 @@ void SAvaLevelViewport::SaveGuides()
 		return;
 	}
 
-	FScopedTransaction SaveTransaction(UE::AvaLevelViewport::Private::GuideTransactionTitle);
+	FScopedTransaction SaveTransaction(UE::AvaLevelViewport::Private::GuideTransactionTitle, !GIsTransacting);
 	DataSubsystem->ModifyDataSource();
 
 	TArray<FAvaViewportGuideInfo> GuideInfos;
