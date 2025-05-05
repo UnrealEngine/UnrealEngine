@@ -88,6 +88,42 @@ UWaveformTransformationMarkers::UWaveformTransformationMarkers(const FObjectInit
 	}
 }
 
+#if WITH_EDITOR
+void UWaveformTransformationMarkers::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	if (bIsPreviewingLoopRegion && PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers))
+	{
+		check(Markers);
+		for (const FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
+		{
+			// Update LoopRegion Preview window if a loop is selected and the user edits the loop bounds using the properties window
+			if (Markers->SelectedCue == CuePoint.CuePointID)
+			{
+				check(CuePoint.IsLoopRegion());
+				check(SampleRate > 0.f);
+				check(EndLoopTime > 0)
+
+				const int64 StartLoopFramePos = StartLoopTime * SampleRate;
+				const int64 EndLoopFramePos = EndLoopTime * SampleRate;
+
+				if (CuePoint.FramePosition != StartLoopFramePos)
+				{
+					StartLoopTime = static_cast<float>(CuePoint.FramePosition) / SampleRate;
+				}
+
+				if (CuePoint.FramePosition + CuePoint.FrameLength != EndLoopFramePos)
+				{
+					EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength) / SampleRate;
+				}
+			}
+		}
+	}
+}
+#endif // WITH_EDITOR
+
 Audio::FTransformationPtr UWaveformTransformationMarkers::CreateTransformation() const
 {
 	return MakeUnique<FWaveTransformationMarkers>(StartLoopTime, EndLoopTime);
@@ -99,9 +135,10 @@ void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectCo
 	Markers->InitMarkersIfNotSet(InOutConfiguration.WaveCues);
 
 	// Assert that InOutConfiguration is initialized and valid
-	check(InOutConfiguration.SampleRate > 0);
-	check(InOutConfiguration.StartTime >= 0);
+	check(InOutConfiguration.SampleRate > 0.f);
+	check(InOutConfiguration.StartTime >= 0.f);
 	StartFrameOffset = static_cast<int64>(InOutConfiguration.StartTime * InOutConfiguration.SampleRate);
+	SampleRate = InOutConfiguration.SampleRate;
 
 	if (!bCachedIsPreviewingLoopRegion)
 	{

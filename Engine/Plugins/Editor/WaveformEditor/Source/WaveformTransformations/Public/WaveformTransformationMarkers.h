@@ -76,6 +76,10 @@ class WAVEFORMTRANSFORMATIONS_API UWaveformTransformationMarkers : public UWavef
 public:
 	UWaveformTransformationMarkers(const FObjectInitializer& ObjectInitializer);
 
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
+
 	UPROPERTY(VisibleAnywhere, Category = "Markers")
 	TObjectPtr<UWaveCueArray> Markers;
 
@@ -104,6 +108,7 @@ public:
 #endif //WITH_EDITOR
 
 private:
+	float SampleRate = 0.f;
 	float AvailableWaveformDuration = -1.f;
 
 	/* Made a UPROPERTY so that it is captured when the soundwave is duplicated during export
