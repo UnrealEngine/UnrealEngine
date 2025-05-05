@@ -605,7 +605,12 @@ void ScreenProbeConvertToIrradianceCS(
 			// Read 64 values and accumulate
 			// Write out final SH
 
-			if (all(ProbeTexelCoord < ScreenProbeGatherOctahedronResolution))
+			bool bValidTexel = all(ProbeTexelCoord < ScreenProbeGatherOctahedronResolution);
+			FThreeBandSHVectorRGB RadianceSH = (FThreeBandSHVectorRGB)0;
+			FThreeBandSHVector AOSHSum = (FThreeBandSHVector)0;
+			FThreeBandSHVector AOWeightSHSum = (FThreeBandSHVector)0;
+
+			if (bValidTexel)
 			{
 				float2 ProbeTexelCenter = float2(0.5, 0.5);
 				float2 ProbeUV = (ProbeTexelCoord + ProbeTexelCenter) / (float)ScreenProbeGatherOctahedronResolution;
@@ -630,7 +635,6 @@ void ScreenProbeConvertToIrradianceCS(
 				FThreeBandSHVectorRGB LightingSH = MulSH3(BasisFunction, Radiance);
 
 				float InvNumSamples = 1.0f / (ScreenProbeGatherOctahedronResolution * ScreenProbeGatherOctahedronResolution);
-				FThreeBandSHVectorRGB RadianceSH;
 				RadianceSH.R.V0 = WaveActiveSumFloat4(LightingSH.R.V0) * InvNumSamples;
 				RadianceSH.G.V0 = WaveActiveSumFloat4(LightingSH.G.V0) * InvNumSamples;
 				RadianceSH.B.V0 = WaveActiveSumFloat4(LightingSH.B.V0) * InvNumSamples;
@@ -651,13 +655,11 @@ void ScreenProbeConvertToIrradianceCS(
 						AOSH = MulSH3(BasisFunction, AO);
 						AOWeightSH = MulSH3(BasisFunction, AOWeight);
 					}
-				
-					FThreeBandSHVector AOSHSum;
+
 					AOSHSum.V0 = WaveActiveSum(AOSH.V0);
 					AOSHSum.V1 = WaveActiveSum(AOSH.V1);
 					AOSHSum.V2 = WaveActiveSum(AOSH.V2);
-				
-					FThreeBandSHVector AOWeightSHSum;
+
 					AOWeightSHSum.V0 = WaveActiveSum(AOWeightSH.V0);
 					AOWeightSHSum.V1 = WaveActiveSum(AOWeightSH.V1);
 					AOWeightSHSum.V2 = WaveActiveSum(AOWeightSH.V2);
@@ -665,7 +667,6 @@ void ScreenProbeConvertToIrradianceCS(
 #if WAVE_OP_WAVE_SIZE == 32
 				// Sum across two waves
 				const uint WaveIndex = ThreadIndex < WAVE_OP_WAVE_SIZE ? 0 : 1;
-				const uint OtherWaveIndex = ThreadIndex < WAVE_OP_WAVE_SIZE ? 1 : 0;
 
 				if (WaveIsFirstLane())
 				{
@@ -689,8 +690,13 @@ void ScreenProbeConvertToIrradianceCS(
 						SharedWaveSumAOWeightSH[WaveIndex].V2 = AOWeightSHSum.V2;					
 					#endif
 				}
+			}
 
-				GroupMemoryBarrierWithGroupSync();
+			GroupMemoryBarrierWithGroupSync();
+
+			if (bValidTexel)
+			{
+				const uint OtherWaveIndex = ThreadIndex < WAVE_OP_WAVE_SIZE ? 1 : 0;
 
 				RadianceSH.R.V0 += SharedWaveSumRadianceSH[OtherWaveIndex].R.V0;
 				RadianceSH.G.V0 += SharedWaveSumRadianceSH[OtherWaveIndex].G.V0;
