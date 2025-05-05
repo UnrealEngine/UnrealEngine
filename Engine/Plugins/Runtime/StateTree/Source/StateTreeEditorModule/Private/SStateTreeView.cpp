@@ -420,7 +420,7 @@ void SStateTreeView::HandleUserSettingsChanged()
 void SStateTreeView::HandleModelAssetChanged()
 {
 	// this only refresh the list. i.e. each row widget will not be refreshed
-	// bItemsDirty = true;
+	bItemsDirty = true;
 
 	// we need to rebuild the list to update each row widget
 	TreeView->RebuildList();
