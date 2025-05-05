@@ -19,6 +19,7 @@ Texture2DArray<UNORM float> NumFramesAccumulatedHistoryTexture;
 float4 HistoryScreenPositionScaleBias;
 float4 HistoryUVMinMax;
 float4 HistoryGatherUVMinMax;
+float4 HistoryBufferSizeAndInvSize;
 float PrevSceneColorPreExposureCorrection;
 float TemporalMaxFramesAccumulated;
 float TemporalNeighborhoodClampScale;
@@ -133,11 +134,11 @@ FLightingHistory GetLightingHistory(float2 ScreenPosition, uint ClosureIndex, fl
 	if (History.bValid)
 	{
 		HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
-		uint2 HistoryScreenCoord = floor(HistoryScreenUV * View.BufferSizeAndInvSize.xy - 0.5f);
-		float2 HistoryBilinearWeights = frac(HistoryScreenUV * View.BufferSizeAndInvSize.xy - 0.5f);
+		uint2 HistoryScreenCoord = floor(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
+		float2 HistoryBilinearWeights = frac(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
 
 		float3 HistoryGatherUV;
-		HistoryGatherUV.xy = (HistoryScreenCoord + 1.0f) * View.BufferSizeAndInvSize.zw;
+		HistoryGatherUV.xy = (HistoryScreenCoord + 1.0f) * HistoryBufferSizeAndInvSize.zw;
 		HistoryGatherUV.z = (ClosureIndex + 0.5f) * InvSubstrateMaxClosureCount;
 
 		float4 HistoryWeights = float4(

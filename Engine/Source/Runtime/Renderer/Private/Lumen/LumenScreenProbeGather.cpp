@@ -1204,6 +1204,7 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f,HistoryUVToScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f,HistoryUVMinMax)
 		SHADER_PARAMETER(FIntVector4,HistoryViewportMinMax)
+		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		SHADER_PARAMETER(uint32, bIsSubstrateTileHistoryValid)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, DiffuseIndirect)
@@ -1767,6 +1768,7 @@ void UpdateHistoryScreenProbeGather(
 	FIntPoint HistoryEffectiveResolution(0, 0);
 	FVector4f DiffuseIndirectHistoryScreenPositionScaleBias(1.0f, 1.0f, 0.0f, 0.0f);
 	FIntRect DiffuseIndirectHistoryViewRect(0, 0, 0, 0);
+	FVector4f HistoryBufferSizeAndInvSize(0, 0, 0, 0);
 	FRDGTextureRef OldDepthHistory = nullptr;
 	FRDGTextureRef OldNormalHistory = nullptr;
 	FRDGTextureRef OldDiffuseIndirectHistory = nullptr;
@@ -1789,8 +1791,7 @@ void UpdateHistoryScreenProbeGather(
 			&& !bPropagateGlobalLightingChange
 			&& (ScreenProbeGatherState.RoughSpecularIndirectHistoryRT && LightingDataFormat == ScreenProbeGatherState.RoughSpecularIndirectHistoryRT->GetDesc().Format)
 			&& (!bSupportBackfaceDiffuse || ScreenProbeGatherState.BackfaceDiffuseIndirectHistoryRT)
-			&& (!bSupportShortRangeAO || (ScreenProbeGatherState.ShortRangeAOHistoryRT && ScreenProbeGatherState.ShortRangeAOHistoryRT->GetDesc().Format == ShortRangeAOFormat))
-			&& ScreenProbeGatherState.HistorySceneTexturesExtent == SceneTextures.Config.Extent)
+			&& (!bSupportShortRangeAO || (ScreenProbeGatherState.ShortRangeAOHistoryRT && ScreenProbeGatherState.ShortRangeAOHistoryRT->GetDesc().Format == ShortRangeAOFormat)))
 		{
 			OldDiffuseIndirectHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.DiffuseIndirectHistoryRT);
 			OldBackfaceDiffuseIndirectHistory = bSupportBackfaceDiffuse ? GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.BackfaceDiffuseIndirectHistoryRT) : nullptr;
@@ -1806,6 +1807,7 @@ void UpdateHistoryScreenProbeGather(
 			HistoryEffectiveResolution = ScreenProbeGatherState.HistoryEffectiveResolution;
 			DiffuseIndirectHistoryScreenPositionScaleBias = ScreenProbeGatherState.DiffuseIndirectHistoryScreenPositionScaleBias;
 			DiffuseIndirectHistoryViewRect = ScreenProbeGatherState.DiffuseIndirectHistoryViewRect;
+			HistoryBufferSizeAndInvSize = ScreenProbeGatherState.HistoryBufferSizeAndInvSize;
 		}
 	}
 
@@ -1901,16 +1903,12 @@ void UpdateHistoryScreenProbeGather(
 		const FVector2f HistoryUVToScreenPositionBias = -FVector2f(PassParameters->HistoryScreenPositionScaleBias.W, PassParameters->HistoryScreenPositionScaleBias.Z) * HistoryUVToScreenPositionScale;
 		PassParameters->HistoryUVToScreenPositionScaleBias = FVector4f(HistoryUVToScreenPositionScale, HistoryUVToScreenPositionBias);
 
-		// History uses HistoryDepth which has the same resolution than SceneTextures (no extented/overflow space)
-		const FIntPoint BufferSize = SceneTextures.Config.Extent;
-		const FVector2D InvBufferSize(1.0f / BufferSize.X, 1.0f / BufferSize.Y);
-
 		// Pull in the max UV to exclude the region which will read outside the viewport due to bilinear filtering
 		PassParameters->HistoryUVMinMax = FVector4f(
-			(DiffuseIndirectHistoryViewRect.Min.X + 0.5f) * InvBufferSize.X,
-			(DiffuseIndirectHistoryViewRect.Min.Y + 0.5f) * InvBufferSize.Y,
-			(DiffuseIndirectHistoryViewRect.Max.X - 1.0f) * InvBufferSize.X,
-			(DiffuseIndirectHistoryViewRect.Max.Y - 1.0f) * InvBufferSize.Y);
+			(DiffuseIndirectHistoryViewRect.Min.X + 0.5f) * HistoryBufferSizeAndInvSize.Z,
+			(DiffuseIndirectHistoryViewRect.Min.Y + 0.5f) * HistoryBufferSizeAndInvSize.W,
+			(DiffuseIndirectHistoryViewRect.Max.X - 1.0f) * HistoryBufferSizeAndInvSize.Z,
+			(DiffuseIndirectHistoryViewRect.Max.Y - 1.0f) * HistoryBufferSizeAndInvSize.W);
 
 		PassParameters->HistoryViewportMinMax = FIntVector4(
 			DiffuseIndirectHistoryViewRect.Min.X,
@@ -1918,6 +1916,7 @@ void UpdateHistoryScreenProbeGather(
 			DiffuseIndirectHistoryViewRect.Max.X,
 			DiffuseIndirectHistoryViewRect.Max.Y);
 
+		PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 		PassParameters->DiffuseIndirect = DiffuseIndirect;
 		PassParameters->LightIsMoving = LightIsMoving;
 		PassParameters->BackfaceDiffuseIndirect = BackfaceDiffuseIndirect;
@@ -1977,7 +1976,12 @@ void UpdateHistoryScreenProbeGather(
 		ScreenProbeGatherState.LumenGatherCvars = GLumenGatherCvars;
 		ScreenProbeGatherState.HistoryEffectiveResolution = EffectiveResolution;
 		ScreenProbeGatherState.HistorySubstrateMaxClosureCount = ClosureCount;
-		ScreenProbeGatherState.HistorySceneTexturesExtent = SceneTextures.Config.Extent;
+
+		ScreenProbeGatherState.HistoryBufferSizeAndInvSize = FVector4f(
+			SceneTextures.Config.Extent.X,
+			SceneTextures.Config.Extent.Y,
+			1.0f / SceneTextures.Config.Extent.X,
+			1.0f / SceneTextures.Config.Extent.Y);
 
 		if (GLumenScreenProbeTemporalFilter != 0)
 		{

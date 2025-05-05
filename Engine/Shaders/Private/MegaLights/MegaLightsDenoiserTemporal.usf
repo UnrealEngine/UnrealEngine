@@ -31,6 +31,7 @@ Texture2D<UNORM float> NumFramesAccumulatedHistoryTexture;
 float4 HistoryScreenPositionScaleBias;
 float4 HistoryUVMinMax;
 float4 HistoryGatherUVMinMax;
+float4 HistoryBufferSizeAndInvSize;
 float PrevSceneColorPreExposureCorrection;
 float MinFramesAccumulatedForHistoryMiss;
 float MinFramesAccumulatedForHighConfidence;
@@ -266,9 +267,9 @@ void DenoiserTemporalCS(
 				{
 					HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
 
-					uint2 HistoryScreenCoord = floor(HistoryScreenUV * View.BufferSizeAndInvSize.xy - 0.5f);
-					float2 HistoryBilinearWeights = frac(HistoryScreenUV * View.BufferSizeAndInvSize.xy - 0.5f);
-					float2 HistoryGatherUV = (HistoryScreenCoord + 1.0f) * View.BufferSizeAndInvSize.zw;
+					uint2 HistoryScreenCoord = floor(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
+					float2 HistoryBilinearWeights = frac(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
+					float2 HistoryGatherUV = (HistoryScreenCoord + 1.0f) * HistoryBufferSizeAndInvSize.zw;
 
 					float4 HistorySampleSceneDepth4 = MegaLightsDepthHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
 					HistorySampleSceneDepth4.x = ConvertFromDeviceZ(HistorySampleSceneDepth4.x);

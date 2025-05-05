@@ -836,6 +836,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
 		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
+		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewMinInTiles)
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewSizeInTiles)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1375,6 +1376,7 @@ class FDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
 		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
+		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
 		SHADER_PARAMETER(float, MinFramesAccumulatedForHistoryMiss)
 		SHADER_PARAMETER(float, MinFramesAccumulatedForHighConfidence)
@@ -1683,6 +1685,7 @@ static void InternalRenderMegaLights(
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		FVector4f HistoryBufferSizeAndInvSize = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FIntPoint HistoryVisibleLightHashViewMinInTiles = 0;
 		FIntPoint HistoryVisibleLightHashViewSizeInTiles = 0;
 		FRDGTextureRef DiffuseLightingAndSecondMomentHistory = nullptr;
@@ -1708,6 +1711,7 @@ static void InternalRenderMegaLights(
 				HistoryScreenPositionScaleBias = MegaLightsViewState.HistoryScreenPositionScaleBias;
 				HistoryUVMinMax = MegaLightsViewState.HistoryUVMinMax;
 				HistoryGatherUVMinMax = MegaLightsViewState.HistoryGatherUVMinMax;
+				HistoryBufferSizeAndInvSize = MegaLightsViewState.HistoryBufferSizeAndInvSize;
 				HistoryVisibleLightHashViewMinInTiles = MegaLightsViewState.HistoryVisibleLightHashViewMinInTiles;
 				HistoryVisibleLightHashViewSizeInTiles = MegaLightsViewState.HistoryVisibleLightHashViewSizeInTiles;
 
@@ -1726,9 +1730,7 @@ static void InternalRenderMegaLights(
 				if (bTemporal &&
 					MegaLightsViewState.DiffuseLightingAndSecondMomentHistory
 					&& MegaLightsViewState.SpecularLightingAndSecondMomentHistory
-					&& MegaLightsViewState.NumFramesAccumulatedHistory
-					&& MegaLightsViewState.DiffuseLightingAndSecondMomentHistory->GetDesc().Extent == View.GetSceneTexturesConfig().Extent
-					&& MegaLightsViewState.SpecularLightingAndSecondMomentHistory->GetDesc().Extent == View.GetSceneTexturesConfig().Extent)
+					&& MegaLightsViewState.NumFramesAccumulatedHistory)
 				{
 					DiffuseLightingAndSecondMomentHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.DiffuseLightingAndSecondMomentHistory);
 					SpecularLightingAndSecondMomentHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.SpecularLightingAndSecondMomentHistory);
@@ -1737,17 +1739,14 @@ static void InternalRenderMegaLights(
 
 				if (bGuideByHistory
 					&& MegaLightsViewState.VisibleLightHashHistory
-					&& MegaLightsViewState.VisibleLightMaskHashHistory
-					&& VisibleLightHashBufferSize == MegaLightsViewState.VisibleLightHashHistory->GetSize() / sizeof(uint32)
-					&& VisibleLightHashBufferSize == MegaLightsViewState.VisibleLightMaskHashHistory->GetSize() / sizeof(uint32))
+					&& MegaLightsViewState.VisibleLightMaskHashHistory)
 				{
 					VisibleLightHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VisibleLightHashHistory);
 					VisibleLightMaskHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VisibleLightMaskHashHistory);
 				}
 
 				if (bVolumeGuideByHistory
-					&& MegaLightsViewState.VolumeVisibleLightHashHistory
-					&& VolumeVisibleLightHashBufferSize == MegaLightsViewState.VolumeVisibleLightHashHistory->GetSize() / sizeof(uint32))
+					&& MegaLightsViewState.VolumeVisibleLightHashHistory)
 				{
 					VolumeVisibleLightHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VolumeVisibleLightHashHistory);
 				}
@@ -2026,6 +2025,7 @@ static void InternalRenderMegaLights(
 				PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 				PassParameters->HistoryUVMinMax = HistoryUVMinMax;
 				PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
+				PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 				PassParameters->HistoryVisibleLightHashViewMinInTiles = HistoryVisibleLightHashViewMinInTiles;
 				PassParameters->HistoryVisibleLightHashViewSizeInTiles = HistoryVisibleLightHashViewSizeInTiles;
 
@@ -2392,6 +2392,7 @@ static void InternalRenderMegaLights(
 			PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 			PassParameters->HistoryUVMinMax = HistoryUVMinMax;
 			PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
+			PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 			PassParameters->RWDiffuseLightingAndSecondMoment = GraphBuilder.CreateUAV(DiffuseLightingAndSecondMoment);
 			PassParameters->RWSpecularLightingAndSecondMoment = GraphBuilder.CreateUAV(SpecularLightingAndSecondMoment);
 			PassParameters->RWNumFramesAccumulated = GraphBuilder.CreateUAV(NumFramesAccumulated);
@@ -2462,6 +2463,12 @@ static void InternalRenderMegaLights(
 				(View.ViewRect.Min.Y + 0.51f) * InvBufferSize.Y,
 				(View.ViewRect.Max.X - 0.51f) * InvBufferSize.X,
 				(View.ViewRect.Max.Y - 0.51f) * InvBufferSize.Y);
+
+			MegaLightsViewState.HistoryBufferSizeAndInvSize = FVector4f(
+				SceneTextures.Config.Extent.X,
+				SceneTextures.Config.Extent.Y,
+				1.0f / SceneTextures.Config.Extent.X,
+				1.0f / SceneTextures.Config.Extent.Y);
 
 			MegaLightsViewState.HistoryVisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 			MegaLightsViewState.HistoryVisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;

@@ -938,6 +938,7 @@ class FLumenReflectionDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
 		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
+		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWSpecularAndSecondMoment)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWNumFramesAccumulated)
@@ -1507,6 +1508,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		FVector4f HistoryBufferSizeAndInvSize = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FRDGTextureRef SpecularAndSecondMomentHistory = nullptr;
 		FRDGTextureRef NumFramesAccumulatedHistory = nullptr;
 
@@ -1535,10 +1537,10 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			HistoryScreenPositionScaleBias = ReflectionState->HistoryScreenPositionScaleBias;
 			HistoryUVMinMax = ReflectionState->HistoryUVMinMax;
 			HistoryGatherUVMinMax = ReflectionState->HistoryGatherUVMinMax;
+			HistoryBufferSizeAndInvSize = ReflectionState->HistoryBufferSizeAndInvSize;
 
 			if (ReflectionState->SpecularAndSecondMomentHistory
-				&& ReflectionState->NumFramesAccumulatedHistory
-				&& ReflectionState->SpecularAndSecondMomentHistory->GetDesc().Extent == View.GetSceneTexturesConfig().Extent)
+				&& ReflectionState->NumFramesAccumulatedHistory)
 			{
 				SpecularAndSecondMomentHistory = GraphBuilder.RegisterExternalTexture(ReflectionState->SpecularAndSecondMomentHistory);
 				NumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(ReflectionState->NumFramesAccumulatedHistory);
@@ -1569,6 +1571,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 			PassParameters->HistoryUVMinMax = HistoryUVMinMax;
 			PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
+			PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 			PassParameters->RWSpecularAndSecondMoment = GraphBuilder.CreateUAV(SpecularAndSecondMoment);
 			PassParameters->RWNumFramesAccumulated = GraphBuilder.CreateUAV(NumFramesAccumulated);
 
@@ -1670,6 +1673,12 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 				(View.ViewRect.Min.Y + 0.51f) * InvBufferSize.Y,
 				(View.ViewRect.Max.X - 0.51f) * InvBufferSize.X,
 				(View.ViewRect.Max.Y - 0.51f) * InvBufferSize.Y);
+
+			ReflectionState->HistoryBufferSizeAndInvSize = FVector4f(
+				SceneTextures.Config.Extent.X,
+				SceneTextures.Config.Extent.Y,
+				1.0f / SceneTextures.Config.Extent.X,
+				1.0f / SceneTextures.Config.Extent.Y);
 
 			if (SpecularAndSecondMoment && NumFramesAccumulated && bTemporal)
 			{

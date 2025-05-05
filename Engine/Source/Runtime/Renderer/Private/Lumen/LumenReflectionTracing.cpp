@@ -1070,8 +1070,14 @@ FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 		FIntPoint ViewportOffsetForDepth = View.PrevViewInfo.ViewRect.Min;
 		FIntPoint ViewportExtentForDepth = View.PrevViewInfo.ViewRect.Size();
 
-		const float InvBufferSizeX = 1.0f / SceneTextures.Config.Extent.X;
-		const float InvBufferSizeY = 1.0f / SceneTextures.Config.Extent.Y;
+		FIntPoint HistorySceneTextureExtent = SceneTextures.Config.Extent;
+		if (View.PrevViewInfo.DepthBuffer)
+		{
+			HistorySceneTextureExtent = View.PrevViewInfo.DepthBuffer->GetDesc().Extent;
+		}
+
+		float InvBufferSizeX = 1.0f / HistorySceneTextureExtent.X;
+		float InvBufferSizeY = 1.0f / HistorySceneTextureExtent.Y;
 
 		Parameters.PrevScreenPositionScaleBiasForDepth = FVector4f(
 			ViewportExtentForDepth.X * 0.5f * InvBufferSizeX,
