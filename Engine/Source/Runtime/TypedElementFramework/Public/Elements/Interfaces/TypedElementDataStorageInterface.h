@@ -60,10 +60,15 @@ public:
 	/** Finds a factory instance registered with TEDS */
 	virtual const UEditorDataStorageFactory* FindFactory(const UClass* FactoryType) const = 0;
 
+	virtual UEditorDataStorageFactory* FindFactory(const UClass* FactoryType) = 0;
+
 	/** Convenience function for FindFactory */
 	template<typename FactoryT>
 	const FactoryT* FindFactory() const;
 	
+	template<typename FactoryT>
+	FactoryT* FindFactory();
+
 	/**
 	 * @section Table management
 	 * 
@@ -473,6 +478,12 @@ template <typename FactoryT>
 const FactoryT* ICoreProvider::FindFactory() const
 {
 	return static_cast<const FactoryT*>(FindFactory(FactoryT::StaticClass()));
+}
+
+template <typename FactoryT>
+FactoryT* ICoreProvider::FindFactory()
+{
+	return static_cast<FactoryT*>(FindFactory(FactoryT::StaticClass()));
 }
 
 template<TColumnType... Columns>

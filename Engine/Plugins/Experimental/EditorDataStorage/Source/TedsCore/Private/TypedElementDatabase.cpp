@@ -235,6 +235,11 @@ const UEditorDataStorageFactory* UEditorDataStorage::FindFactory(const UClass* F
 	return nullptr;
 }
 
+UEditorDataStorageFactory* UEditorDataStorage::FindFactory(const UClass* FactoryType)
+{
+	return const_cast<UEditorDataStorageFactory*>(static_cast<const UEditorDataStorage*>(this)->FindFactory(FactoryType));
+}
+
 void UEditorDataStorage::Deinitialize()
 {
 	checkf(Factories.IsEmpty(), TEXT("ResetFactories should have been called before deinitialized"));

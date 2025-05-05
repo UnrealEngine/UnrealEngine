@@ -69,9 +69,8 @@ public:
 
 	/** Returns factory instance given the type of factory */
 	virtual const UEditorDataStorageFactory* FindFactory(const UClass* FactoryType) const override;
-	/** Helper for FindFactory(const UClass*) */
-	template<typename FactoryTypeT>
-	const FactoryTypeT* FindFactory() const;
+
+	virtual UEditorDataStorageFactory* FindFactory(const UClass* FactoryType) override;
 	
 	void Deinitialize();
 
@@ -236,10 +235,4 @@ template <typename FactoryType, typename DatabaseType>
 UEditorDataStorage::TFactoryIterator<FactoryType, DatabaseType>::operator bool() const
 {
 	return Database != nullptr && Index < Database->Factories.Num();
-}
-
-template <typename FactoryTypeT>
-const FactoryTypeT* UEditorDataStorage::FindFactory() const
-{
-	return static_cast<const FactoryTypeT*>(FindFactory(FactoryTypeT::StaticClass()));
 }
