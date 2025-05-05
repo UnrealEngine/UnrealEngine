@@ -101,16 +101,16 @@ namespace FastGeo
 		}
 	};
 
-	static const TMap<TSubclassOf<UPrimitiveComponent>, FFastGeoElementType> FastGeoComponentTypeMapping =
-	{
-		{ UStaticMeshComponent::StaticClass(), FFastGeoStaticMeshComponent::Type },
-		{ UInstancedStaticMeshComponent::StaticClass(), FFastGeoInstancedStaticMeshComponent::Type },
-		{ USkinnedMeshComponent::StaticClass(), FFastGeoSkinnedMeshComponent::Type },
-		{ UInstancedSkinnedMeshComponent::StaticClass(), FFastGeoInstancedSkinnedMeshComponent::Type }
-	};
-		
 	FFastGeoElementType GetFastGeoComponentType(TSubclassOf<UPrimitiveComponent> InClass)
 	{
+		static const TMap<TSubclassOf<UPrimitiveComponent>, FFastGeoElementType> FastGeoComponentTypeMapping =
+		{
+			{ UStaticMeshComponent::StaticClass(), FFastGeoStaticMeshComponent::Type },
+			{ UInstancedStaticMeshComponent::StaticClass(), FFastGeoInstancedStaticMeshComponent::Type },
+			{ USkinnedMeshComponent::StaticClass(), FFastGeoSkinnedMeshComponent::Type },
+			{ UInstancedSkinnedMeshComponent::StaticClass(), FFastGeoInstancedSkinnedMeshComponent::Type }
+		};
+
 		// Walk the component class hierarchy and look for a fast geo mapping
 		for (UClass* Class = InClass; Class; Class = Class->GetSuperClass())
 		{
