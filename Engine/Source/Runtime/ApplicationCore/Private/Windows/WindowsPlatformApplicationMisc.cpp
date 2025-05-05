@@ -143,6 +143,7 @@ void FWindowsPlatformApplicationMisc::PumpMessages(bool bFromMainLoop)
 
 	GPumpingMessagesOutsideOfMainLoop = false;
 	WinPumpMessages();
+	FWindowsApplication::StaticPostPumpMessages();
 
 	// Determine if application has focus
 	bool bHasFocus = FApp::HasFocus();
