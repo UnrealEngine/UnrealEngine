@@ -254,7 +254,7 @@
 			"arguments":
 			[
 				"-Script=Engine/Build/Graph/Examples/BuildEditorAndTools.xml",
-				"-Target=Stage for UGS",
+				"-Target=Submit PCBs",
 				"-set:UProjectPath=$(ProjectPath)",
 				"-set:EditorTarget=$(EditorTarget)",
 				"-set:PreferredAgent=IncrementalWin64;CompileWin64;Win64"
