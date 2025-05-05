@@ -27,16 +27,13 @@ void FGenerateCardsGeometryNode::Evaluate(UE::Dataflow::FContext& Context, const
 			{
 				for(const FCardsGeometrySettings& OverideSettings : GeometrySettings)
 				{
-					if(GenerationSettings->GetLODIndex() == OverideSettings.LODIndex || OverideSettings.LODIndex == INDEX_NONE)
+					for(TObjectPtr<UHairCardGeneratorGroupSettings> FilterSettings : GenerationSettings->GetFilterGroupSettings())
 					{
-						for(TObjectPtr<UHairCardGeneratorGroupSettings> FilterSettings : GenerationSettings->GetFilterGroupSettings())
-						{
-							if(FilterSettings.Get())
-                        	{
-								if((OverideSettings.CardGroup != NAME_None && FilterSettings->ApplyToCardGroups.Contains(OverideSettings.CardGroup)) || OverideSettings.CardGroup == NAME_None)
-								{
-									FilterSettings->TargetTriangleCount = OverideSettings.NumTriangles;
-								}
+						if(FilterSettings.Get())
+                        {
+							if((OverideSettings.FilterName != NAME_None && FilterSettings->GetFilterName() == OverideSettings.FilterName) || OverideSettings.FilterName == NAME_None)
+							{
+								FilterSettings->TargetTriangleCount = OverideSettings.NumTriangles;
 							}
 						}
 					}
@@ -62,7 +59,13 @@ void FGenerateCardsGeometryNode::Evaluate(UE::Dataflow::FContext& Context, const
 						bool bHasGeometry = FHairCardGeneratorUtils::RunCardsGeneration(GenerationSettings, LODSettings.PipelineFlags,
                         	[&ClumpsGeometry](const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
 						{
-							return FHairCardGeneratorUtils::GenerateCardsGeometry(GenerationSettings, FilterIndex, GenFlags, ClumpsGeometry);
+                        	TArray<TArray<FVector3f>> FilterGeometry;
+                        	if(FHairCardGeneratorUtils::GenerateCardsGeometry(GenerationSettings, FilterIndex, GenFlags, FilterGeometry))
+                        	{
+								ClumpsGeometry.Append(FilterGeometry);
+                        		return true;
+                        	}
+							return false;
 						}, false);
    
 						if(bHasGeometry)

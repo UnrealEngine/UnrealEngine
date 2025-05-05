@@ -22,15 +22,25 @@ void FCardsAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataf
 	{
 		TArray<FGroomCardsSettings> LocalSettings = GetValue<TArray<FGroomCardsSettings>>(Context, &CardsSettings);
 
-		if(GroomAsset && !GroomAsset->GetHairGroupsCards().IsEmpty() && (LocalSettings.Num() == GroomAsset->GetHairGroupsCards().Num()))
+		if(GroomAsset && !GroomAsset->GetHairGroupsCards().IsEmpty())
 		{
-			GroomAsset->Modify();
-			int32 GroupIndex = 0;
-			for(FHairGroupsCardsSourceDescription& HairCardsDescription : GroomAsset->GetHairGroupsCards())
+			int32 SettingsIndex = 0;
+			for(int32 DescriptionIndex = 0, NumDescriptions = GroomAsset->GetHairGroupsCards().Num(); DescriptionIndex < NumDescriptions; ++DescriptionIndex)
 			{
-				FHairCardGeneratorUtils::BuildCardsAssets(GroomAsset, HairCardsDescription,
-					LocalSettings[GroupIndex].GenerationSettings,  LocalSettings[GroupIndex].GenerationFlags);
-				++GroupIndex;
+				// Use a copy so we can only apply changes on success
+				FHairGroupsCardsSourceDescription HairCardsDescription = GroomAsset->GetHairGroupsCards()[DescriptionIndex];
+				if(HairCardsDescription.LODIndex != INDEX_NONE && LocalSettings.IsValidIndex(SettingsIndex))
+				{ 
+					const bool bSuccess = FHairCardGeneratorUtils::BuildCardsAssets(GroomAsset, HairCardsDescription,
+						LocalSettings[SettingsIndex].GenerationSettings, LocalSettings[SettingsIndex].GenerationFlags);
+
+					if (bSuccess)
+					{
+						GroomAsset->Modify();
+						GroomAsset->GetHairGroupsCards()[DescriptionIndex] = HairCardsDescription;
+					}
+					++SettingsIndex;
+				}
 			}
 		}
 	}

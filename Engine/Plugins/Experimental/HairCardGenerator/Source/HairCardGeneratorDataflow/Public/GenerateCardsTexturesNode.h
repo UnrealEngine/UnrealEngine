@@ -15,17 +15,13 @@ USTRUCT()
 struct FCardsTextureSettings
 {
 	GENERATED_BODY()
-	
-	// LOD index for which we will override the number of cards/triangles/texture/flyaways
-	UPROPERTY(EditAnywhere, Category="GroomCards")
-	int32 LODIndex = -1;
 
-	// Card group name for which we will override the number of cards/triangles/texture/flyaways
-	UPROPERTY(EditAnywhere, Category="GroomCards")
-	FName CardGroup = NAME_None;
+	// Card filter name for which we will override the number of textures
+	UPROPERTY(EditAnywhere, Category="Groom Cards")
+	FName FilterName = NAME_None;
 
 	// Total number of triangles to generate for this LOD settings
-	UPROPERTY(EditAnywhere, Category="GroomCards")
+	UPROPERTY(EditAnywhere, Category="Groom Cards")
 	int32 NumTextures = 75;
 };
 

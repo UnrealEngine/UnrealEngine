@@ -25,16 +25,13 @@ void FGenerateCardsTexturesNode::Evaluate(UE::Dataflow::FContext& Context, const
 			{
 				for(const FCardsTextureSettings& OverideSettings : TextureSettings)
 				{
-					if(GenerationSettings->GetLODIndex() == OverideSettings.LODIndex || OverideSettings.LODIndex == INDEX_NONE)
+					for(TObjectPtr<UHairCardGeneratorGroupSettings> FilterSettings : GenerationSettings->GetFilterGroupSettings())
 					{
-						for(TObjectPtr<UHairCardGeneratorGroupSettings> FilterSettings : GenerationSettings->GetFilterGroupSettings())
+						if (FilterSettings.Get())
 						{
-							if(FilterSettings.Get())
+							if ((OverideSettings.FilterName != NAME_None && FilterSettings->GetFilterName() == OverideSettings.FilterName) || OverideSettings.FilterName == NAME_None)
 							{
-								if((OverideSettings.CardGroup != NAME_None && FilterSettings->ApplyToCardGroups.Contains(OverideSettings.CardGroup)) || OverideSettings.CardGroup == NAME_None)
-								{
-									FilterSettings->NumberOfTexturesInAtlas = OverideSettings.NumTextures;
-								}
+								FilterSettings->NumberOfTexturesInAtlas = OverideSettings.NumTextures;
 							}
 						}
 					}
@@ -56,55 +53,70 @@ void FGenerateCardsTexturesNode::Evaluate(UE::Dataflow::FContext& Context, const
 					if(FHairCardGeneratorUtils::LoadGenerationSettings(GenerationSettings))
 					{
 						TArray<int32> CardsTextures;
-						int32 NumTextures = 0;
-						TArray<float> VertexUVs;
+						TArray<FVector2f> VertexUVs;
 						
 						bool bHasTextures = FHairCardGeneratorUtils::RunCardsGeneration(GenerationSettings, LODSettings.PipelineFlags,
-							[&CardsTextures, &NumTextures, &VertexUVs](const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
+							[&CardsTextures, &VertexUVs](const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
 						{
-							return FHairCardGeneratorUtils::GenerateCardsTextures(GenerationSettings, FilterIndex, GenFlags, CardsTextures, NumTextures, VertexUVs);
+							TArray<int32> FilterTextures;
+							int32 TexturesCount = 0;
+							if(FHairCardGeneratorUtils::GenerateCardsTexturesClusters(GenerationSettings, FilterIndex, GenFlags, FilterTextures, TexturesCount))
+							{
+								const int32 CardCount = FilterTextures.Num() - 1 - TexturesCount;
+								const int32 CardOffset = CardsTextures.Num();
+
+								CardsTextures.Reserve(CardOffset + CardCount);
+								for (int32 CardIndex = 0; CardIndex < CardCount; ++CardIndex)
+								{
+									CardsTextures.Add((FilterTextures[CardIndex] < TexturesCount) ? FilterTextures[CardCount + FilterTextures[CardIndex]] + CardOffset : INDEX_NONE);
+								}
+								return true;
+							}
+							return false;
 						}, false);
 			
 						if(bHasTextures)
 						{
-							const int32 NumCards = CardsTextures.Num()-1-NumTextures;
-							
-							FString CardsObjectsLODGroup = CardsObjectsGroup.ToString();
-							CardsObjectsLODGroup.AppendInt(GenerationSettings->GetLODIndex());
-			
-							FString CardsVerticesLODGroup = FGenerateCardsGeometryNode::CardsVerticesGroup.ToString();
-							CardsVerticesLODGroup.AppendInt(GenerationSettings->GetLODIndex());
-							
-							TManagedArray<int32>& ObjectTextureIndices = GroomCollection.AddAttribute<int32>(ObjectTextureIndicesAttribute, FName(CardsObjectsLODGroup));
-							TManagedArray<FVector2f>& VertexTextureUvs = GroomCollection.AddAttribute<FVector2f>(VertexTextureUVsAttribute, FName(CardsVerticesLODGroup));
-							
-							GroomCollection.EmptyGroup(FName(CardsObjectsLODGroup));
-							GroomCollection.AddElements(NumCards, FName(CardsObjectsLODGroup));
-							
-							for(int32 CardIndex = 0; CardIndex < NumCards; ++CardIndex)
+							TArray<float> FilterUVs;
+							if(FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(GenerationSettings, LODSettings.PipelineFlags, FilterUVs))
 							{
-								ObjectTextureIndices[CardIndex] = (CardsTextures[CardIndex] < NumTextures) ? CardsTextures[NumCards+CardsTextures[CardIndex]] : INDEX_NONE;
-							}
-			
-							TArray<FVector2f> UVsCoords;
-							int32 UVsIndex = 0;
-							while(UVsIndex < VertexUVs.Num())
-							{
-								if(VertexUVs[UVsIndex] != -1.0)
+								VertexUVs.Reserve(FilterUVs.Num());
+								int32 UVsIndex = 0;
+								while (UVsIndex < FilterUVs.Num())
 								{
-									UVsCoords.Add(FVector2f(VertexUVs[UVsIndex], VertexUVs[UVsIndex+1]));
-									UVsIndex += 2;
+									if (FilterUVs[UVsIndex] != -1.0)
+									{
+										VertexUVs.Add(FVector2f(FilterUVs[UVsIndex], FilterUVs[UVsIndex + 1]));
+										UVsIndex += 2;
+									}
+									else
+									{
+										UVsIndex += 1;
+									}
 								}
-								else
+								FString CardsObjectsLODGroup = CardsObjectsGroup.ToString();
+								CardsObjectsLODGroup.AppendInt(GenerationSettings->GetLODIndex());
+			
+								FString CardsVerticesLODGroup = FGenerateCardsGeometryNode::CardsVerticesGroup.ToString();
+								CardsVerticesLODGroup.AppendInt(GenerationSettings->GetLODIndex());
+							
+								TManagedArray<int32>& ObjectTextureIndices = GroomCollection.AddAttribute<int32>(ObjectTextureIndicesAttribute, FName(CardsObjectsLODGroup));
+								TManagedArray<FVector2f>& VertexTextureUvs = GroomCollection.AddAttribute<FVector2f>(VertexTextureUVsAttribute, FName(CardsVerticesLODGroup));
+							
+								GroomCollection.EmptyGroup(FName(CardsObjectsLODGroup));
+								GroomCollection.AddElements(CardsTextures.Num(), FName(CardsObjectsLODGroup));
+							
+								for(int32 CardIndex = 0, NumCards = CardsTextures.Num(); CardIndex < NumCards; ++CardIndex)
 								{
-									UVsIndex += 1;
+									ObjectTextureIndices[CardIndex] = CardsTextures[CardIndex];
 								}
-							}
-							if(UVsCoords.Num() == VertexTextureUvs.Num())
-							{
-								for(int32 VertexIndex = 0; VertexIndex < UVsCoords.Num(); ++VertexIndex)
+
+								if(VertexUVs.Num() == VertexTextureUvs.Num())
 								{
-									VertexTextureUvs[VertexIndex] = UVsCoords[VertexIndex];
+									for(int32 VertexIndex = 0, NumVertices = VertexUVs.Num(); VertexIndex < NumVertices; ++VertexIndex)
+									{
+										VertexTextureUvs[VertexIndex] = VertexUVs[VertexIndex];
+									}
 								}
 							}
 						}

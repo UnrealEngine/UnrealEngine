@@ -55,17 +55,36 @@ void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 			FManagedArrayCollection GroomCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 			for(FHairGroupsCardsSourceDescription& HairCardsDescription : LocalAsset->GetHairGroupsCards())
 			{
-				HairCardsDescription.Textures = FHairGroupCardsTextures();
+				if(HairCardsDescription.LODIndex != INDEX_NONE)
+				{ 
+					HairCardsDescription.Textures = FHairGroupCardsTextures();
 				
-				OutputSettings.AddDefaulted();
-				FHairCardGeneratorUtils::BuildGenerationSettings(false, LocalAsset, HairCardsDescription,
-					OutputSettings.Last().GenerationSettings, OutputSettings.Last().GenerationFlags, OutputSettings.Last().PipelineFlags);
+					OutputSettings.AddDefaulted();
+					FHairCardGeneratorUtils::BuildGenerationSettings(false, LocalAsset, HairCardsDescription,
+						OutputSettings.Last().GenerationSettings, OutputSettings.Last().GenerationFlags, OutputSettings.Last().PipelineFlags);
+				
+					if(!FilterSettings.IsEmpty())
+					{
+						TArray<TArray<FName>> FilterCardGroups;
+						TArray<FName> FilterGroupNames;
+						for(const FGroomFilterSettings& LocalSettings : FilterSettings)
+						{
+							if((LocalSettings.GroupIndex == HairCardsDescription.GroupIndex) &&
+								(LocalSettings.LODIndex == HairCardsDescription.LODIndex) && (HairCardsDescription.LODIndex != INDEX_NONE))
+							{
+								FilterCardGroups.Add(LocalSettings.CardGroups);
+								FilterGroupNames.Add(LocalSettings.FilterName);
+							}
+						}
+						OutputSettings.Last().GenerationSettings->BuildFilterGroupSettings(FilterCardGroups, FilterGroupNames);
+					}
 
-				FHairCardGeneratorUtils::LoadGroomStrands(LocalAsset, [&GroomCollection](TArray<TArray<FVector>>& StrandsPositions)
-				{
-					UE::CardGen::Private::BuildStrandsPositions(GroomCollection, StrandsPositions);
-				});
-				OutputSettings.Last().GenerationSettings->UpdateStrandFilterAssignment();
+					FHairCardGeneratorUtils::LoadGroomStrands(LocalAsset, [&GroomCollection](TArray<TArray<FVector>>& StrandsPositions)
+					{
+						UE::CardGen::Private::BuildStrandsPositions(GroomCollection, StrandsPositions);
+					});
+					OutputSettings.Last().GenerationSettings->UpdateStrandFilterAssignment();
+				}
 			}
 		}
 		SetValue(Context, MoveTemp(OutputSettings), &CardsSettings);

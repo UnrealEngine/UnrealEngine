@@ -26,7 +26,7 @@ namespace UE::CardGen::Private
 		}
 
 		virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State) override;
-		virtual void ComputeVertexColors(const TSharedRef<const FManagedArrayCollection> GroomCollection, TArray<FLinearColor>& VertexColors) const {}
+		virtual void ComputeVertexColors(const FManagedArrayCollection& Collection, const int32 CardIndex, TArray<FLinearColor>& VertexColors) const {}
 	};
 
 	class FCardsClumpsRenderingCallbacks : public UE::Groom::FGroomStrandsRenderingCallbacks
@@ -64,7 +64,7 @@ namespace UE::CardGen::Private
 			return RenderKey;
 		}
 		virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State) override;
-		virtual void ComputeVertexColors(const TSharedRef<const FManagedArrayCollection> GroomCollection, TArray<FLinearColor>& VertexColors) const override;
+		virtual void ComputeVertexColors(const FManagedArrayCollection& Collection, const int32 CardIndex, TArray<FLinearColor>& VertexColors) const override;
 	};
 	
 	static void RegisterRenderingCallbacks()

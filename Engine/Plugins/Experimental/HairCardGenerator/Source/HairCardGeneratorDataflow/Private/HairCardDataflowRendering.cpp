@@ -32,9 +32,7 @@ namespace UE::CardGen::Private
 			const FManagedArrayCollection Default;
 			checkf(State.GetRenderOutputs().Num() == 1, TEXT("Expected FGraphRenderingState object to have one render output"));
 			const FName PrimaryOutput = State.GetRenderOutputs()[0];
-			FManagedArrayCollection Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
-			
-			const TSharedRef<const FManagedArrayCollection> GroomCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
+			const FManagedArrayCollection& Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
 
 			FString CardsVerticesLODGroup = FGenerateCardsGeometryNode::CardsVerticesGroup.ToString();
 			CardsVerticesLODGroup.AppendInt(GGroomDataflowCardsLod);
@@ -42,64 +40,102 @@ namespace UE::CardGen::Private
 			FString CardsFacesLODGroup = FGenerateCardsGeometryNode::CardsFacesGroup.ToString();
 			CardsFacesLODGroup.AppendInt(GGroomDataflowCardsLod);
 
-			if (GroomCollection->HasAttribute(FGenerateCardsGeometryNode::VertexClumpPositionsAttribute, FName(CardsVerticesLODGroup)) &&
-				GroomCollection->HasAttribute(FGenerateCardsGeometryNode::FaceVertexIndicesAttribute, FName(CardsFacesLODGroup)))
+			if (Collection.HasAttribute(FGenerateCardsGeometryNode::VertexClumpPositionsAttribute, FName(CardsVerticesLODGroup)) &&
+				Collection.HasAttribute(FGenerateCardsGeometryNode::FaceVertexIndicesAttribute, FName(CardsFacesLODGroup)) && 
+				Collection.HasAttribute(FGenerateCardsGeometryNode::VertexCardIndicesAttribute, FName(CardsVerticesLODGroup)))
 			{
-				TArray<FVector3f> VertexPositions;
-				TArray<FVector3f> VertexNormals;
-				TArray<FIntVector> FaceIndices;
-			
 				if (State.GetViewMode().GetName() == Dataflow::FDataflowConstruction3DViewMode::Name)
 				{
-					const TManagedArray<FVector3f>& VertexPositionsArray = GroomCollection->GetAttribute<FVector3f>(
+					const TManagedArray<FVector3f>& VertexGlobalPositions = Collection.GetAttribute<FVector3f>(
 						FGenerateCardsGeometryNode::VertexClumpPositionsAttribute, FName(CardsVerticesLODGroup));
 						
-					const TManagedArray<FIntVector3>& FaceIndicesArray = GroomCollection->GetAttribute<FIntVector3>(
+					const TManagedArray<FIntVector3>& FaceGlobalVertices = Collection.GetAttribute<FIntVector3>(
 						FGenerateCardsGeometryNode::FaceVertexIndicesAttribute, FName(CardsFacesLODGroup));
 
-					VertexPositions = VertexPositionsArray.GetConstArray();
-					FaceIndices = FaceIndicesArray.GetConstArray();
+					const TManagedArray<int32>& VertexCardIndices = Collection.GetAttribute<int32>(
+						FGenerateCardsGeometryNode::VertexCardIndicesAttribute, FName(CardsVerticesLODGroup));
 
-					TArray<int32> NumFaces;
-					
-					VertexNormals.Init(FVector3f::Zero(), VertexPositions.Num());
-					NumFaces.Init(0, VertexPositions.Num());
-					
-					for(int32 FaceIndex = 0; FaceIndex < FaceIndices.Num(); ++FaceIndex)
+					int32 NumCards = 0;
+					for(const int32& CardIndex : VertexCardIndices.GetConstArray())
 					{
-						const FVector3f FaceNormal =  (VertexPositions[FaceIndices[FaceIndex][2]] - VertexPositions[FaceIndices[FaceIndex][0]]).Cross(
-							VertexPositions[FaceIndices[FaceIndex][1]] - VertexPositions[FaceIndices[FaceIndex][0]]).GetSafeNormal();
-						
-						VertexNormals[FaceIndices[FaceIndex][0]] += FaceNormal;
-						VertexNormals[FaceIndices[FaceIndex][1]] += FaceNormal;
-						VertexNormals[FaceIndices[FaceIndex][2]] += FaceNormal;
+						NumCards = FMath::Max(NumCards, CardIndex);
+					}
+					++NumCards;
 
-						NumFaces[FaceIndices[FaceIndex][0]]++;
-						NumFaces[FaceIndices[FaceIndex][1]]++;
-						NumFaces[FaceIndices[FaceIndex][2]]++;
+					TArray<TArray<int32>> CardVertexIndices;
+					TArray<TArray<int32>> CardFaceIndices;
+					TArray<int32> VertexLocalIndices;
+
+					CardVertexIndices.SetNum(NumCards);
+					CardFaceIndices.SetNum(NumCards);
+					VertexLocalIndices.SetNum(VertexCardIndices.Num());
+					
+					for (int32 VertexIndex = 0, NumVertices = VertexCardIndices.Num(); VertexIndex < NumVertices; ++VertexIndex)
+					{
+						VertexLocalIndices[VertexIndex] = CardVertexIndices[VertexCardIndices[VertexIndex]].Num();
+						CardVertexIndices[VertexCardIndices[VertexIndex]].Add(VertexIndex);
 					}
 
-					for(int32 VertexIndex = 0; VertexIndex < VertexPositions.Num(); ++VertexIndex)
+					for (int32 FaceIndex = 0, NumFaces = FaceGlobalVertices.Num(); FaceIndex < NumFaces; ++FaceIndex)
 					{
-						if(NumFaces[VertexIndex] > 0)
+						CardFaceIndices[VertexCardIndices[FaceGlobalVertices[FaceIndex][0]]].Add(FaceIndex);
+					}
+
+					for(int32 CardIndex = 0; CardIndex < NumCards; ++CardIndex)
+					{	
+						TArray<FVector3f> VertexLocalPositions;
+						TArray<FVector3f> VertexLocalNormals;
+						TArray<FIntVector> FaceLocalVertices;
+						TArray<int32> VertexNumFaces;
+
+						VertexLocalPositions.Init(FVector3f::Zero(), CardVertexIndices[CardIndex].Num());
+						VertexLocalNormals.Init(FVector3f::Zero(), CardVertexIndices[CardIndex].Num());
+						VertexNumFaces.Init(0, CardVertexIndices[CardIndex].Num());
+						FaceLocalVertices.Init(FIntVector::ZeroValue, CardFaceIndices.Num());
+
+						for (int32 FaceIndex = 0, NumFaces = CardFaceIndices[CardIndex].Num(); FaceIndex < NumFaces; ++FaceIndex)
 						{
-							VertexNormals[VertexIndex] /= NumFaces[VertexIndex];
+							const FIntVector3 GlobalVertices = FaceGlobalVertices[CardFaceIndices[CardIndex][FaceIndex]];
+							FaceLocalVertices[FaceIndex] = FIntVector(VertexLocalIndices[GlobalVertices[0]], VertexLocalIndices[GlobalVertices[1]], VertexLocalIndices[GlobalVertices[2]]);
+
+							const FVector3f FaceNormal = (VertexGlobalPositions[GlobalVertices[2]] - VertexGlobalPositions[GlobalVertices[0]]).Cross(
+								VertexGlobalPositions[GlobalVertices[1]] - VertexGlobalPositions[GlobalVertices[0]]).GetSafeNormal();
+
+							VertexLocalNormals[FaceLocalVertices[FaceIndex][0]] += FaceNormal;
+							VertexLocalNormals[FaceLocalVertices[FaceIndex][1]] += FaceNormal;
+							VertexLocalNormals[FaceLocalVertices[FaceIndex][2]] += FaceNormal;
+
+							VertexNumFaces[FaceLocalVertices[FaceIndex][0]]++;
+							VertexNumFaces[FaceLocalVertices[FaceIndex][1]]++;
+							VertexNumFaces[FaceLocalVertices[FaceIndex][2]]++;
 						}
+
+						for (int32 VertexIndex = 0, NumVertices = CardVertexIndices[CardIndex].Num(); VertexIndex < NumVertices; ++VertexIndex)
+						{
+							if (VertexNumFaces[VertexIndex] > 0)
+							{
+								VertexLocalNormals[VertexIndex] /= VertexNumFaces[VertexIndex];
+							}
+							VertexLocalPositions[VertexIndex] = VertexGlobalPositions[CardVertexIndices[CardIndex][VertexIndex]];
+						}
+
+						const FLinearColor GroupColor = FLinearColor::IntToDistinctColor(CardIndex, 0.75f, 1.0f, 90.0f);
+
+						TArray<FLinearColor> VertexLocalColors;
+						VertexLocalColors.Init(GroupColor, VertexLocalPositions.Num());
+
+						ComputeVertexColors(Collection, CardIndex, VertexLocalColors);
+
+						const FString GeometryName = TEXT("Groom_Card_") + FString::FromInt(CardIndex);
+						const int32 GeometryIndex = RenderCollection.StartGeometryGroup(GeometryName);
+						RenderCollection.AddSurface(MoveTemp(VertexLocalPositions), MoveTemp(FaceLocalVertices), MoveTemp(VertexLocalNormals), MoveTemp(VertexLocalColors));
+						RenderCollection.EndGeometryGroup(GeometryIndex);
 					}
 				}
 				else
 				{
-					checkf(false, TEXT("Invalid View Mode for FClothCollection rendering"));
+					checkf(false, TEXT("Invalid View Mode for groom cards geometry rendering"));
 				}
-			
-				TArray<FLinearColor> Colors;
-				Colors.Init(FLinearColor::Gray, VertexPositions.Num());	// TODO: Choose a vertex color
-
-				ComputeVertexColors(GroomCollection, Colors);
-			
-				const int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
-				RenderCollection.AddSurface(MoveTemp(VertexPositions), MoveTemp(FaceIndices), MoveTemp(VertexNormals), MoveTemp(Colors));
-				RenderCollection.EndGeometryGroup(GeometryIndex);
 			}
 		}
 	}
@@ -119,9 +155,7 @@ namespace UE::CardGen::Private
 				const FManagedArrayCollection Default;
 				checkf(State.GetRenderOutputs().Num() == 1, TEXT("Expected FGraphRenderingState object to have one render output"));
 				const FName PrimaryOutput = State.GetRenderOutputs()[0];
-				FManagedArrayCollection Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
-			
-				const TSharedRef<const FManagedArrayCollection> GroomCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
+				const FManagedArrayCollection& Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
 
 				FString CardsVerticesLODGroup = FGenerateCardsGeometryNode::CardsVerticesGroup.ToString();
 				CardsVerticesLODGroup.AppendInt(GGroomDataflowCardsLod);
@@ -129,13 +163,13 @@ namespace UE::CardGen::Private
 				FString CardsFacesLODGroup = FGenerateCardsGeometryNode::CardsFacesGroup.ToString();
 				CardsFacesLODGroup.AppendInt(GGroomDataflowCardsLod);
 
-				if (GroomCollection->HasAttribute(FGenerateCardsTexturesNode::VertexTextureUVsAttribute, FName(CardsVerticesLODGroup)) &&
-					GroomCollection->HasAttribute(FGenerateCardsGeometryNode::FaceVertexIndicesAttribute, FName(CardsFacesLODGroup)))
+				if (Collection.HasAttribute(FGenerateCardsTexturesNode::VertexTextureUVsAttribute, FName(CardsVerticesLODGroup)) &&
+					Collection.HasAttribute(FGenerateCardsGeometryNode::FaceVertexIndicesAttribute, FName(CardsFacesLODGroup)))
 				{
-					const TManagedArray<FVector2f>& VertexUVsArray = GroomCollection->GetAttribute<FVector2f>(
+					const TManagedArray<FVector2f>& VertexUVsArray = Collection.GetAttribute<FVector2f>(
 							FGenerateCardsTexturesNode::VertexTextureUVsAttribute, FName(CardsVerticesLODGroup));
 						
-					const TManagedArray<FIntVector3>& FaceIndicesArray = GroomCollection->GetAttribute<FIntVector3>(
+					const TManagedArray<FIntVector3>& FaceIndicesArray = Collection.GetAttribute<FIntVector3>(
 						FGenerateCardsGeometryNode::FaceVertexIndicesAttribute, FName(CardsFacesLODGroup));
 					
 					TArray<FIntVector> FaceIndices = FaceIndicesArray.GetConstArray();
@@ -161,49 +195,23 @@ namespace UE::CardGen::Private
 			}
 		}
 	}
-	
-	void FCardsTextureRenderingCallbacks::ComputeVertexColors(const TSharedRef<const FManagedArrayCollection> GroomCollection, TArray<FLinearColor>& VertexColors) const
+
+	void FCardsTextureRenderingCallbacks::ComputeVertexColors(const FManagedArrayCollection& Collection, const int32 CardIndex, TArray<FLinearColor>& VertexColors) const
 	{
 		FString CardsObjectsLODGroup = FGenerateCardsTexturesNode::CardsObjectsGroup.ToString();
 		CardsObjectsLODGroup.AppendInt(GGroomDataflowCardsLod);
 
-		FString CardsVerticesLODGroup = FGenerateCardsGeometryNode::CardsVerticesGroup.ToString();
-		CardsVerticesLODGroup.AppendInt(GGroomDataflowCardsLod);
-
-		if (GroomCollection->HasAttribute(FGenerateCardsTexturesNode::ObjectTextureIndicesAttribute, FName(CardsObjectsLODGroup)) &&
-			GroomCollection->HasAttribute(FGenerateCardsGeometryNode::VertexCardIndicesAttribute,FName(CardsVerticesLODGroup)))
+		if (Collection.HasAttribute(FGenerateCardsTexturesNode::ObjectTextureIndicesAttribute, FName(CardsObjectsLODGroup)))
 		{
-			const TManagedArray<int32>& VertexCardsArray = GroomCollection->GetAttribute<int32>(
-					FGenerateCardsGeometryNode::VertexCardIndicesAttribute, FName(CardsVerticesLODGroup));
-						
-			const TManagedArray<int32>& CardsTextureArray = GroomCollection->GetAttribute<int32>(
-					FGenerateCardsTexturesNode::ObjectTextureIndicesAttribute, FName(CardsObjectsLODGroup));
+			const TManagedArray<int32>& CardsTextureArray = Collection.GetAttribute<int32>(
+				FGenerateCardsTexturesNode::ObjectTextureIndicesAttribute, FName(CardsObjectsLODGroup));
 
-			int32 NumTextures = 0;
-			for(int32 CardTexture = 0; CardTexture < CardsTextureArray.Num(); ++CardTexture)
-			{
-				NumTextures = FMath::Max(NumTextures, CardsTextureArray[CardTexture]);
-			}
-			NumTextures += 1;
+			const int32 TextureIndex = (CardIndex < CardsTextureArray.Num()) ? CardsTextureArray[CardIndex] : INDEX_NONE;
+			FLinearColor CardColor = (TextureIndex != INDEX_NONE) ? FLinearColor::IntToDistinctColor(TextureIndex, 0.75f, 1.0f, 90.0f) : FLinearColor::Black;
+			CardColor *= (TextureIndex == CardIndex) ? 1.0 : GGroomDataflowCardsAlpha;
 
-			TArray<FLinearColor> TextureColors;
-			TextureColors.Init(FLinearColor::Black, NumTextures);
-
-			for(int32 TextureIndex = 0; TextureIndex < NumTextures; ++TextureIndex)
-			{
-				TextureColors[TextureIndex] = FLinearColor::IntToDistinctColor(TextureIndex, 0.75f, 1.0f, 90.0f);
-			}
-
-			const int32 NumVertices = VertexCardsArray.Num();
-			VertexColors.Init(FLinearColor::Black, NumVertices);
-			
-			for(int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-			{
-				const int32 TextureIndex = (VertexCardsArray[VertexIndex] < CardsTextureArray.Num()) ?
-					CardsTextureArray[VertexCardsArray[VertexIndex]] : INDEX_NONE;
-				VertexColors[VertexIndex] = (TextureIndex != INDEX_NONE) ? TextureColors[TextureIndex] : FLinearColor::Black;
-				VertexColors[VertexIndex] *= (TextureIndex == VertexCardsArray[VertexIndex]) ? 1.0 : GGroomDataflowCardsAlpha;
-			}
+			const int32 NumVertices = VertexColors.Num();
+			VertexColors.Init(CardColor, NumVertices);
 		}
 	}
 
@@ -213,17 +221,20 @@ namespace UE::CardGen::Private
 	{
 		GroupAttribute = FGenerateCardsClumpsNode::CurveClumpIndicesAttribute.ToString();
 		GroupAttribute.AppendInt(GGroomDataflowCardsLod);
-
-		FString NumClumpsLOD = FGenerateCardsClumpsNode::ObjectNumClumpsAttribute.ToString();
-		NumClumpsLOD.AppendInt(GGroomDataflowCardsLod);
-
 		GroupName = FString("Clump");
 
 		const FManagedArrayCollection& GroomCollection = StrandsFacade.GetManagedArrayCollection();
-		if(GroomCollection.HasAttribute(FName(NumClumpsLOD), UE::Groom::FGroomStrandsFacade::ObjectsGroup))
+		if (GroomCollection.HasAttribute(FName(GroupAttribute), UE::Groom::FGroomStrandsFacade::CurvesGroup))
 		{
-			const TManagedArray<int32>& NumClumps = GroomCollection.GetAttribute<int32>(FName(NumClumpsLOD), UE::Groom::FGroomStrandsFacade::ObjectsGroup);
-			return (NumClumps.Num() > 0) ? NumClumps[0] : 0;
+			const TManagedArray<int32>& ClumpIndices = GroomCollection.GetAttribute<int32>(FName(GroupAttribute), UE::Groom::FGroomStrandsFacade::CurvesGroup);
+
+			int32 NumClumps = INDEX_NONE;
+			for(int32 ElementIndex = 0, NumElements = GroomCollection.NumElements(UE::Groom::FGroomStrandsFacade::CurvesGroup); ElementIndex < NumElements; ++ElementIndex)
+			{	
+				NumClumps = FMath::Max(NumClumps, ClumpIndices[ElementIndex]);
+			}
+			++NumClumps;
+			return NumClumps;
 		}
 		return 0;
 	}

@@ -28,8 +28,11 @@ struct HAIRCARDGENERATOREDITOR_API FHairCardGeneratorUtils
 	/** Generate the cards geometry based on the settings given a filter index */
 	static bool GenerateCardsGeometry(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags, TArray<TArray<FVector3f>>& ClumpsGeometry);
 
-	/** Generate the cards texture based on the settings given a filter index */
-	static bool GenerateCardsTextures(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags, TArray<int32>& CardsTextures, int32& NumTextures, TArray<float>& VertexUVs);
+	/** Generate the cards texture clusters based on the settings given a filter index */
+	static bool GenerateCardsTexturesClusters(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags, TArray<int32>& CardsTextures, int32& NumTextures);
+
+	/** Generate the cards texture layout and atlases */
+	static bool GenerateTexturesLayoutAndAtlases(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const uint8 GenFlags, TArray<float>& VertexUVs);
 	
 	/** Run the cards generation function */
 	static bool RunCardsGeneration(const TObjectPtr<UHairCardGeneratorPluginSettings>& GenerationSettings, const uint8 PipelineFlags, const FGeneratorFunction& PipelineFunction, const bool bCheckFlags = true);

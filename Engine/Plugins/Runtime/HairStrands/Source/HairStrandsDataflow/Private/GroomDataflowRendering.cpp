@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomDataflowRendering.h"
 #include "GroomCollectionFacades.h"
@@ -108,8 +108,8 @@ namespace UE::Groom
 	}
 
 	template<typename FacadeType>
-	FORCEINLINE void BuildRenderingGroups(const FacadeType& GroomFacade, TArray<TArray<FVector3f>>& GroupVertexPositions,
-		TArray<TArray<FVector3f>>& GroupVertexNormals, TArray<TArray<FIntVector>>& GroupFaceVertices, const FString& GroupAttribute, const int32)
+	static void BuildRenderingGroups(const FacadeType& GroomFacade, TArray<TArray<FVector3f>>& GroupVertexPositions,
+		TArray<TArray<FVector3f>>& GroupVertexNormals, TArray<TArray<FIntVector>>& GroupFaceVertices, const FString& GroupAttribute)
 	{
 		const int32 NumCurves = GroomFacade.GetNumCurves();
 
@@ -118,74 +118,83 @@ namespace UE::Groom
 		{
 			const TManagedArray<int32>& CurveGroups = GroomCollection.GetAttribute<int32>(FName(GroupAttribute), FacadeType::CurvesGroup);
 
-			int32 NumGroups = 0;
+			int32 NumGroups = INDEX_NONE;
 			for(int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
 			{
 				NumGroups = FMath::Max(NumGroups, CurveGroups[CurveIndex]);
 			}
 			++NumGroups;
+
+			if(NumGroups > 0)
+			{ 
+				GroupVertexPositions.SetNum(NumGroups);
+				GroupVertexNormals.SetNum(NumGroups);
+				GroupFaceVertices.SetNum(NumGroups);
+
+				TArray<int32> GroupsPoints;
+				GroupsPoints.Init(0, NumGroups);
 			
-			GroupVertexPositions.SetNum(NumGroups);
-			GroupVertexNormals.SetNum(NumGroups);
-			GroupFaceVertices.SetNum(NumGroups);
+				TArray<int32> GroupsCurves;
+				GroupsCurves.Init(0, NumGroups);
 
-			TArray<int32> GroupsPoints;
-			GroupsPoints.Init(0, NumGroups);
-			
-			TArray<int32> GroupsCurves;
-			GroupsCurves.Init(0, NumGroups);
-
-			int32 PointOffset = 0;
-			for(int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
-			{
-				const int32 CurvePoints =  GroomFacade.GetCurvePointOffsets()[CurveIndex] - PointOffset;
-				GroupsPoints[CurveGroups[CurveIndex]] += CurvePoints;
-				++GroupsCurves[CurveGroups[CurveIndex]];
-				PointOffset = GroomFacade.GetCurvePointOffsets()[CurveIndex];
-			}
-
-			for(int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
-			{
-				GroupVertexPositions[GroupIndex].SetNum(GroupsPoints[GroupIndex] * 2);
-				GroupVertexNormals[GroupIndex].SetNum(GroupsPoints[GroupIndex] * 2);
-				GroupFaceVertices[GroupIndex].SetNum((GroupsPoints[GroupIndex]-GroupsCurves[GroupIndex]) * 2);
-			}
-
-			GroupsPoints.Init(0, NumGroups);
-			GroupsCurves.Init(0, NumGroups);
-			
-			PointOffset = 0;
-			for(int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
-			{
-				const int32 GroupIndex = CurveGroups[CurveIndex];
-				
-				TArray<FVector3f>& VertexPositions = GroupVertexPositions[GroupIndex];
-				TArray<FVector3f>& VertexNormals = GroupVertexNormals[GroupIndex];
-				TArray<FIntVector>& FaceVertices = GroupFaceVertices[GroupIndex];
-				
-				for (int32 PointIndex = PointOffset, PointEnd = GroomFacade.GetCurvePointOffsets()[CurveIndex];
-						   PointIndex < PointEnd; ++PointIndex)
+				int32 PointOffset = 0;
+				for(int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
 				{
-					// Build 2 vertices for each points
-					const int32 EdgeIndex = (PointIndex == (PointEnd-1)) ? PointIndex-CurveIndex-1 : PointIndex-CurveIndex;
-										
-					const FVector3f SideVector = GroomFacade.GetEdgeRestOrientations()[EdgeIndex].GetAxisX();
-					BuildVertexPositions(GroupsPoints[GroupIndex], GroomFacade.GetPointRestPositions()[PointIndex], SideVector, GGroomDataflowRenderingThickness, VertexPositions);
-
-					const FVector3f NormalVector = GroomFacade.GetEdgeRestOrientations()[EdgeIndex].GetAxisZ();
-					BuildVertexNormals(GroupsPoints[GroupIndex], NormalVector, VertexNormals);
-							
-					// Build 2 faces for each edges perpendicular to the up-vector curve
-					if(PointIndex < (PointEnd-1))
-					{
-						BuildFaceVertices(GroupsPoints[GroupIndex], GroupsCurves[GroupIndex], FaceVertices);
+					const int32 GroupIndex = CurveGroups[CurveIndex];
+					if(GroupsPoints.IsValidIndex(GroupIndex) && GroupsCurves.IsValidIndex(GroupIndex))
+					{ 
+						const int32 CurvePoints = GroomFacade.GetCurvePointOffsets()[CurveIndex] - PointOffset;
+						GroupsPoints[GroupIndex] += CurvePoints;
+						++GroupsCurves[GroupIndex];
 					}
-
-					++GroupsPoints[GroupIndex];
-					
+					PointOffset = GroomFacade.GetCurvePointOffsets()[CurveIndex];
 				}
-				++GroupsCurves[GroupIndex];
-				PointOffset = GroomFacade.GetCurvePointOffsets()[CurveIndex];
+
+				for(int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+				{
+					GroupVertexPositions[GroupIndex].SetNum(GroupsPoints[GroupIndex] * 2);
+					GroupVertexNormals[GroupIndex].SetNum(GroupsPoints[GroupIndex] * 2);
+					GroupFaceVertices[GroupIndex].SetNum((GroupsPoints[GroupIndex]-GroupsCurves[GroupIndex]) * 2);
+				}
+
+				GroupsPoints.Init(0, NumGroups);
+				GroupsCurves.Init(0, NumGroups);
+			
+				PointOffset = 0;
+				for(int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
+				{
+					const int32 GroupIndex = CurveGroups[CurveIndex];
+					if (GroupsPoints.IsValidIndex(GroupIndex) && GroupsCurves.IsValidIndex(GroupIndex))
+					{
+						TArray<FVector3f>& VertexPositions = GroupVertexPositions[GroupIndex];
+						TArray<FVector3f>& VertexNormals = GroupVertexNormals[GroupIndex];
+						TArray<FIntVector>& FaceVertices = GroupFaceVertices[GroupIndex];
+				
+						for (int32 PointIndex = PointOffset, PointEnd = GroomFacade.GetCurvePointOffsets()[CurveIndex];
+								   PointIndex < PointEnd; ++PointIndex)
+						{
+							// Build 2 vertices for each points
+							const int32 EdgeIndex = (PointIndex == (PointEnd-1)) ? PointIndex-CurveIndex-1 : PointIndex-CurveIndex;
+										
+							const FVector3f SideVector = GroomFacade.GetEdgeRestOrientations()[EdgeIndex].GetAxisX();
+							BuildVertexPositions(GroupsPoints[GroupIndex], GroomFacade.GetPointRestPositions()[PointIndex], SideVector, GGroomDataflowRenderingThickness, VertexPositions);
+
+							const FVector3f NormalVector = GroomFacade.GetEdgeRestOrientations()[EdgeIndex].GetAxisZ();
+							BuildVertexNormals(GroupsPoints[GroupIndex], NormalVector, VertexNormals);
+							
+							// Build 2 faces for each edges perpendicular to the up-vector curve
+							if(PointIndex < (PointEnd-1))
+							{
+								BuildFaceVertices(GroupsPoints[GroupIndex], GroupsCurves[GroupIndex], FaceVertices);
+							}
+
+							++GroupsPoints[GroupIndex];
+					
+						}
+						++GroupsCurves[GroupIndex];
+					}
+					PointOffset = GroomFacade.GetCurvePointOffsets()[CurveIndex];
+				}
 			}
 		}
 	}
@@ -269,10 +278,9 @@ namespace UE::Groom
 			const FManagedArrayCollection Default;
 			checkf(State.GetRenderOutputs().Num() == 1, TEXT("Expected FGraphRenderingState object to have one render output"));
 			const FName PrimaryOutput = State.GetRenderOutputs()[0];
-			FManagedArrayCollection Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
+			const FManagedArrayCollection& Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
 
-			const TSharedRef<const FManagedArrayCollection> GroomCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
-			const FacadeType GroomFacade(*GroomCollection);
+			const FacadeType GroomFacade(Collection);
 			if (GroomFacade.IsValid())
 			{
 				TArray<FVector3f> VertexPositions;
@@ -301,7 +309,7 @@ namespace UE::Groom
 	}
 
 	template<typename FacadeType>
-	FORCEINLINE void RenderGroupCollection(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State,
+	static void RenderGroupCollection(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State,
 		const TFunction<int32(const FacadeType&, FString&, FString&)>& GroupLambda)
 	{
 		if (State.GetRenderOutputs().Num())
@@ -309,10 +317,9 @@ namespace UE::Groom
 			const FManagedArrayCollection Default;
 			checkf(State.GetRenderOutputs().Num() == 1, TEXT("Expected FGraphRenderingState object to have one render output"));
 			const FName PrimaryOutput = State.GetRenderOutputs()[0];
-			FManagedArrayCollection Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
+			const FManagedArrayCollection& Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
 
-			const TSharedRef<const FManagedArrayCollection> GroomCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
-			const FacadeType GroomFacade(*GroomCollection);
+			const FacadeType GroomFacade(Collection);
 			if (GroomFacade.IsValid())
 			{
 				FString GroupAttribute, GroupName;
@@ -324,25 +331,27 @@ namespace UE::Groom
 
 				if (State.GetViewMode().GetName() == Dataflow::FDataflowConstruction3DViewMode::Name)
 				{
-					BuildRenderingGroups(GroomFacade, VertexPositions, VertexNormals, FaceIndices, GroupAttribute, NumGroups);
+					BuildRenderingGroups(GroomFacade, VertexPositions, VertexNormals, FaceIndices, GroupAttribute);
 				}
 				else
 				{
 					UE_LOG(LogTemp, Error, TEXT("Invalid View Mode for Groom dataflow rendering"));
 				}
+				if(VertexPositions.Num() == NumGroups && VertexNormals.Num() == NumGroups && FaceIndices.Num() == NumGroups)
+				{ 
+					for (int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+					{
+						const FLinearColor GroupColor = FLinearColor::IntToDistinctColor(GroupIndex, 0.75f, 1.0f, 90.0f);
 
-				for(int32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
-				{
-					const FLinearColor GroupColor = FLinearColor::IntToDistinctColor(GroupIndex, 0.75f, 1.0f, 90.0f);
-					
-					TArray<FLinearColor> VertexColors;
-					VertexColors.Init(GroupColor, VertexPositions[GroupIndex].Num());
-					
-					const FString GeometryName = GroomFacade.GetObjectGroupNames().Last() + TEXT("_") + GroupName + TEXT("_") + FString::FromInt(GroupIndex);
-					const int32 GeometryIndex = RenderCollection.StartGeometryGroup(GeometryName);
-					RenderCollection.AddSurface(MoveTemp(VertexPositions[GroupIndex]),
-						MoveTemp(FaceIndices[GroupIndex]), MoveTemp(VertexNormals[GroupIndex]), MoveTemp(VertexColors));
-					RenderCollection.EndGeometryGroup(GeometryIndex);
+						TArray<FLinearColor> VertexColors;
+						VertexColors.Init(GroupColor, VertexPositions[GroupIndex].Num());
+
+						const FString GeometryName = GroomFacade.GetObjectGroupNames().Last() + TEXT("_") + GroupName + TEXT("_") + FString::FromInt(GroupIndex);
+						const int32 GeometryIndex = RenderCollection.StartGeometryGroup(GeometryName);
+						RenderCollection.AddSurface(MoveTemp(VertexPositions[GroupIndex]),
+							MoveTemp(FaceIndices[GroupIndex]), MoveTemp(VertexNormals[GroupIndex]), MoveTemp(VertexColors));
+						RenderCollection.EndGeometryGroup(GeometryIndex);
+					}
 				}
 			}
 		}

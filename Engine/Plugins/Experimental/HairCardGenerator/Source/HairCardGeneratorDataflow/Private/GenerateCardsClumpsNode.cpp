@@ -24,17 +24,14 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 			{
 				for(const FCardsClumpsSettings& OverideSettings : ClumpsSettings)
 				{
-					if(GenerationSettings->GetLODIndex() == OverideSettings.LODIndex || OverideSettings.LODIndex == INDEX_NONE)
+					for(TObjectPtr<UHairCardGeneratorGroupSettings> FilterSettings : GenerationSettings->GetFilterGroupSettings())
 					{
-						for(TObjectPtr<UHairCardGeneratorGroupSettings> FilterSettings : GenerationSettings->GetFilterGroupSettings())
+						if(FilterSettings.Get())
 						{
-							if(FilterSettings.Get())
+							if((OverideSettings.FilterName != NAME_None && FilterSettings->GetFilterName() == OverideSettings.FilterName) || OverideSettings.FilterName == NAME_None)
 							{
-								if((OverideSettings.CardGroup != NAME_None && FilterSettings->ApplyToCardGroups.Contains(OverideSettings.CardGroup)) || OverideSettings.CardGroup == NAME_None)
-								{
-									FilterSettings->TargetNumberOfCards = OverideSettings.NumCards;
-									FilterSettings->MaxNumberOfFlyaways = OverideSettings.NumFlyaways;
-								}
+								FilterSettings->TargetNumberOfCards = OverideSettings.NumCards;
+								FilterSettings->MaxNumberOfFlyaways = OverideSettings.NumFlyaways;
 							}
 						}
 					}
@@ -56,15 +53,30 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 					if(FHairCardGeneratorUtils::LoadGenerationSettings(GenerationSettings))
 					{
 						TArray<int32> StrandsClumps;
-						int32 NumClumps;
+						int32 NumClumps = 0;
+
+						StrandsClumps.Init(INDEX_NONE, GroomCollection.NumElements(UE::Groom::FGroomStrandsFacade::CurvesGroup));
 						
 						bool bHasClumps = FHairCardGeneratorUtils::RunCardsGeneration(GenerationSettings, LODSettings.PipelineFlags,
 				[&StrandsClumps, &NumClumps](const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
 						{
-							return FHairCardGeneratorUtils::GenerateCardsClumps(GenerationSettings, FilterIndex, GenFlags, StrandsClumps, NumClumps);
+							TArray<int32> FilterClumps; int32 ClumpCount = 0;
+							if(FHairCardGeneratorUtils::GenerateCardsClumps(GenerationSettings, FilterIndex, GenFlags, FilterClumps, ClumpCount))
+							{ 
+								for (int32 CurveIndex = 0, NumCurves = FilterClumps.Num()-1; CurveIndex < NumCurves; ++CurveIndex)
+								{
+									if (StrandsClumps.IsValidIndex(CurveIndex) && (FilterClumps[CurveIndex] != INDEX_NONE))
+									{
+										StrandsClumps[CurveIndex] = FilterClumps[CurveIndex] + NumClumps;
+									}
+								}
+								NumClumps += ClumpCount;
+								return true;
+							}
+							return false;
 						}, false);
 			
-						if(bHasClumps)
+ 						if(bHasClumps)
 						{
 							FString ClumpIndicesLOD = CurveClumpIndicesAttribute.ToString();
 							ClumpIndicesLOD.AppendInt(GenerationSettings->GetLODIndex());
@@ -75,12 +87,9 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 							TManagedArray<int32>& CurveClumpIndices = GroomCollection.AddAttribute<int32>(FName(ClumpIndicesLOD), UE::Groom::FGroomStrandsFacade::CurvesGroup);
 							TManagedArray<int32>& ObjectNumClumps = GroomCollection.AddAttribute<int32>(FName(NumClumpsLOD), UE::Groom::FGroomStrandsFacade::ObjectsGroup);
 							
-							if(CurveClumpIndices.Num() == (StrandsClumps.Num()-1))
+							for(int32 CurveIndex = 0, NumCurves = CurveClumpIndices.Num(); CurveIndex < NumCurves; ++CurveIndex)
 							{
-								for(int32 CurveIndex = 0, NumCurves = CurveClumpIndices.Num(); CurveIndex < NumCurves; ++CurveIndex)
-								{
-									CurveClumpIndices[CurveIndex] = StrandsClumps[CurveIndex];
-								}
+								CurveClumpIndices[CurveIndex] = StrandsClumps[CurveIndex];
 							}
 							for(int32 ObjectIndex = 0, NumObjects = ObjectNumClumps.Num(); ObjectIndex < NumObjects; ++ObjectIndex)
 							{

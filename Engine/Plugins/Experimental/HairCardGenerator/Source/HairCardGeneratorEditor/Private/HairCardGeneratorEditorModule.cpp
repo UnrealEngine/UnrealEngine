@@ -246,8 +246,8 @@ bool FHairCardGeneratorUtils::GenerateCardsGeometry(const TObjectPtr<const UHair
 	return true;
 }
 
-bool FHairCardGeneratorUtils::GenerateCardsTextures(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags,
-	TArray<int32>& CardsTextures, int32& NumTextures, TArray<float>& VertexUVs)
+bool FHairCardGeneratorUtils::GenerateCardsTexturesClusters(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags,
+	TArray<int32>& CardsTextures, int32& NumTextures)
 {
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
@@ -266,6 +266,16 @@ bool FHairCardGeneratorUtils::GenerateCardsTextures(const TObjectPtr<const UHair
 		{
 			NumTextures = CardsTextures.Last();
 		}
+	}
+	return true;
+}
+
+bool FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const uint8 GenFlags, TArray<float>& VertexUVs)
+{
+	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
+	if ( !CardGenController )
+	{
+		return false;
 	}
 	if ( UHairCardGeneratorPluginSettings::CheckGenerationFlags(GenFlags, EHairCardGenerationPipeline::TextureLayout) && !GenerationSettings->bReduceCardsFromPreviousLOD )
 	{
@@ -767,8 +777,7 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsForCardGroup(const TObjec
 	SlowTask.EnterProgressFrame(4);
 	TArray<int32> CardsTextures;
 	int32 NumTextures= 0;
-	TArray<float> VertexUVs;
-	if(!FHairCardGeneratorUtils::GenerateCardsTextures(GenerationSettings, FilterIndex, GenFlags, CardsTextures, NumTextures, VertexUVs))
+	if(!FHairCardGeneratorUtils::GenerateCardsTexturesClusters(GenerationSettings, FilterIndex, GenFlags, CardsTextures, NumTextures))
 	{
 		return false;
 	}
@@ -963,6 +972,12 @@ bool FHairCardGeneratorEditorModule::GenerateHairCardsForLOD(UGroomAsset* NewGro
 		{
 			return HairCardGeneratorEditor_Impl::GenerateCardsForCardGroup(GenerationSettings, FilterIndex, GenFlags);
 		}))
+	{
+		return false;
+	}
+
+	TArray<float> VertexUVs;
+	if(!FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(GenerationSettings, AllGenFlags, VertexUVs))
 	{
 		return false;
 	}
