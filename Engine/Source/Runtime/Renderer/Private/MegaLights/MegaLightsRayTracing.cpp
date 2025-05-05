@@ -196,6 +196,7 @@ namespace MegaLights
 			// Update MegaLights::WriteWarnings(...) when conditions below are changed
 			if (IsRayTracingEnabled()
 				&& CVarMegaLightsHardwareRayTracing.GetValueOnRenderThread() != 0
+				&& (GRHISupportsRayTracingShaders || (GRHISupportsInlineRayTracing && CVarMegaLightsHardwareRayTracingInline.GetValueOnRenderThread() != 0))
 				// HWRT does not support multiple views yet due to TLAS, but stereo views can be allowed as they reuse TLAS for View[0]
 				&& (ViewFamily.Views.Num() == 1 || (ViewFamily.Views.Num() == 2 && IStereoRendering::IsStereoEyeView(*ViewFamily.Views[0])))
 				&& ViewFamily.Views[0]->IsRayTracingAllowedForView())
@@ -310,7 +311,22 @@ namespace MegaLights
 
 	EMaterialMode GetMaterialMode()
 	{
-		return (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread(), 0, 2);
+		EMaterialMode MaterialMode = (EMaterialMode)FMath::Clamp(CVarMegaLightsHardwareRayTracingEvaluateMaterialMode.GetValueOnRenderThread(), 0, 2);
+
+		if (!GRHISupportsRayTracingShaders)
+		{
+			static bool bWarnOnce = true;
+
+			if (bWarnOnce && MaterialMode != EMaterialMode::Disabled)
+			{
+				UE_LOG(LogRenderer, Warning, TEXT("Ignoring r.MegaLights.HardwareRayTracing.EvaluateMaterialMode because RHI doesn't support ray tracing shaders. Check platform settings."));
+				bWarnOnce = false;
+			}
+
+			return EMaterialMode::Disabled;
+		}
+
+		return MaterialMode;
 	}
 
 	struct FTraceStats
@@ -1313,7 +1329,7 @@ void MegaLights::RayTraceLightSamples(
 				PermutationVector.Set<FHardwareRayTraceLightSamples::FDebugMode>(bDebug);
 				PermutationVector = FHardwareRayTraceLightSamples::RemapPermutation(PermutationVector);
 
-				if (MegaLights::UseInlineHardwareRayTracing(ViewFamily))
+				if (MegaLights::UseInlineHardwareRayTracing(ViewFamily) && !PermutationVector.Get<FHardwareRayTraceLightSamples::FEvaluateMaterials>())
 				{
 					FHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
 						GraphBuilder,
