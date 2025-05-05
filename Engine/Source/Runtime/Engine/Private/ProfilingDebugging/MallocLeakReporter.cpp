@@ -43,7 +43,7 @@ void FMallocLeakReporter::Start(int32 FilterSize/*=0*/, float ReportOnTime /*= 0
 		MALLOC_LEAKDETECTION, PLATFORM_USES_FIXED_GMalloc_CLASS);
 
 #else
-	UE_LOG(LogLeakDetector, Log, TEXT("Started Tracking Allocations > %d KB"), FilterSize / 1024);
+	UE_LOG(LogLeakDetector, Log, TEXT("Started Tracking Allocations > %d KiB"), FilterSize / 1024);
 	FMallocLeakDetection::Get().SetAllocationCollection(true, FilterSize);
 
 	// Create a ticker to issue checkpoints
@@ -162,17 +162,18 @@ int32 FMallocLeakReporter::WriteReport(const TCHAR* ReportName, const FMallocLea
 
 static FAutoConsoleCommand LeakReporterStartCommand(
 	TEXT("mallocleak.start"),
-	TEXT("Starts tracking allocations. Args -report=[secs] -size=[filter]"),
+	TEXT("Starts tracking allocations. Args -report=[secs] -size=[filter (KiB)]"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) {
 		FString ArgString = FString::Join(Args, TEXT(" "));
 		int32 Size = 0;
 		float ReportTime = 0;
-		FParse::Value(*ArgString, TEXT("size="), Size);
-		FParse::Value(*ArgString, TEXT("report="), ReportTime);
+		FParse::Value(*ArgString, TEXT("size="), Size); // KiB
+		FParse::Value(*ArgString, TEXT("report="), ReportTime); // Seconds
 
+		// FMallocLeakReporter expects FilterSize in bytes
 		FMallocLeakReporter::Get().Start(Size * 1024, ReportTime);
 
-		UE_LOG(LogConsoleResponse, Display, TEXT("Tracking allocations >=  %d KB and reporting every %f seconds"), Size / 1024, ReportTime);
+		UE_LOG(LogConsoleResponse, Display, TEXT("Tracking allocations >= %d KiB and reporting every %f seconds"), Size, ReportTime);
 	})
 );
 

@@ -15,7 +15,7 @@
 	reports of low-level memory leaks.
 
 	The reporter can be operated from the console where it can be started/stopped and used to periodically
-	or manually report leaks, or it can be called from game code to implemnent this funtionality at desired times.
+	or manually report leaks, or it can be called from game code to implement this functionality at desired times.
 
 	Example Console Usage:
 
@@ -25,7 +25,7 @@
 
 	Example Code usage
 
-	FMallocLeakReporter::Get().Start(0, 300) - start tracking allocs > 0KB and generate a report every 300 secs
+	FMallocLeakReporter::Get().Start(0, 300) - start tracking allocs > 0 bytes and generate a report every 300 secs
 	FMallocLeakReporter::Get().WriteReports() - Writes reports and returns the number of suspected leaks
 	FMallocLeakReporter::Get().WriteReport(TEXT("BigAllocs"), Options); - Write custom report of allocations that matches "Options"
 	FMallocLeakReporter::Get().Stop() - stop tracking allocations
@@ -57,7 +57,7 @@ public:
 	/**
 	 * Starts tracking allocations.
 	 *
-	 * @param: 	FilterSize		Only track allocations >= this value in KB. Higher values affect performance less
+	 * @param: 	FilterSize		Only track allocations >= this value in bytes. Higher values affect performance less
 	 * @param: 	ReportOnTime	Write out a report every N seconds
 	 * @return: void		
 	*/ENGINE_API void		Start(int32 FilterSize = 0, float ReportOnTime = 0.0f);
@@ -125,13 +125,11 @@ protected:
 
 	bool						Enabled;
 	int32						ReportCount;
-	FTSTicker::FDelegateHandle				CheckpointTicker;
-	FTSTicker::FDelegateHandle				ReportTicker;
+	FTSTicker::FDelegateHandle	CheckpointTicker;
+	FTSTicker::FDelegateHandle	ReportTicker;
 	FMallocLeakReportDelegate	ReportDelegate;
 
 	// Report vars
 	FMallocLeakReportOptions	DefaultLeakReportOptions;
 	FMallocLeakReportOptions	DefaultAllocReportOptions;
-	
 };
-
