@@ -507,24 +507,13 @@ TSharedRef<SWidget> UE::AnimationEditor::MakeFollowBoneWidget(
 
 FToolMenuEntry UE::AnimationEditor::CreateShowSubmenu()
 {
-	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
-		"Show",
-		LOCTEXT("ShowSubmenuLabel", "Show"),
-		LOCTEXT("ShowSubmenuTooltip", "Show options"),
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* Submenu) -> void
-			{
-				AddSceneElementsSection(Submenu);
-				UE::AnimationEditor::FillShowSubmenu(Submenu);
-			}
-		)
-	);
-
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-	Entry.ToolBarData.LabelOverride = FText();
-	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
-
-	return Entry;
+	return UE::UnrealEd::CreateShowSubmenu(FNewToolMenuDelegate::CreateLambda(
+		[](UToolMenu* Submenu) -> void
+		{
+			AddSceneElementsSection(Submenu);
+			UE::AnimationEditor::FillShowSubmenu(Submenu);
+		}
+	));
 }
 
 void UE::AnimationEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle)

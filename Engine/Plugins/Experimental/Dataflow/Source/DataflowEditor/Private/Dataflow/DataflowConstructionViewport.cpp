@@ -88,10 +88,7 @@ TSharedPtr<SWidget> SDataflowConstructionViewport::BuildViewportToolbar()
 				
 					{
 						// Show Menu
-						FToolMenuEntry& Entry = Section.AddSubMenu(
-							"Show",
-							LOCTEXT("ShowSubmenuLabel", "Show"),
-							LOCTEXT("ShowSubmenuTooltip", "Display options for the construction viewport."),
+						Section.AddEntry(UE::UnrealEd::CreateShowSubmenu(
 							FNewMenuDelegate::CreateLambda([WeakViewport = ConstructionViewport.ToWeakPtr()](FMenuBuilder& Menu)
 							{
 								if (const TSharedPtr<SDataflowConstructionViewport> PinnedEditorViewport = WeakViewport.Pin())
@@ -105,10 +102,7 @@ TSharedPtr<SWidget> SDataflowConstructionViewport::BuildViewportToolbar()
 									}
 								}
 							})
-						);
-						Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-						Entry.ToolBarData.LabelOverride = FText();
-						Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+						));
 					}
 					
 					{

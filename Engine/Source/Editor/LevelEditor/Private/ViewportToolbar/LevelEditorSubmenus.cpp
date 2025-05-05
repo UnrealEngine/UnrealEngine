@@ -1949,118 +1949,100 @@ FToolMenuEntry CreateShowStatsSubmenu(bool bInAddToggleStatsCheckbox, TAttribute
 
 FToolMenuEntry CreateShowSubmenu()
 {
-	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
-		"Show",
-		LOCTEXT("ShowSubmenuLabel", "Show"),
-		LOCTEXT("ShowSubmenuTooltip", "Show flags related to the current viewport"),
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* InMenu) -> void
+	return UE::UnrealEd::CreateShowSubmenu(
+		FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu) -> void
+		{
 			{
-				{
-					FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+				FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
 
-					UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().UseDefaultShowFlags);
+				UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().UseDefaultShowFlags);
 
-					UnnamedSection.AddSeparator("ViewportStatsSeparator");
+				UnnamedSection.AddSeparator("ViewportStatsSeparator");
 
 #if STATS
-					// Override the label of the stats submenu for the new viewport toolbar.
-					UnnamedSection.AddEntry(
-						UE::LevelEditor::CreateShowStatsSubmenu(true, LOCTEXT("ViewportStatsLabel", "Viewport Stats"))
-					);
+				// Override the label of the stats submenu for the new viewport toolbar.
+				UnnamedSection.AddEntry(
+					UE::LevelEditor::CreateShowStatsSubmenu(true, LOCTEXT("ViewportStatsLabel", "Viewport Stats"))
+				);
 #endif
-				}
-
-				// Starting from commonly used flags
-				UE::UnrealEd::AddDefaultShowFlags(InMenu);
-
-				// Add Level Editor specific entries to the All Show Flags Section
-				{
-					FToolMenuSection& AllShowFlagsSection =
-						InMenu->FindOrAddSection("AllShowFlags", LOCTEXT("AllShowFlagsLabel", "All Show Flags"));
-
-					// Show Foliage
-					{
-						FToolMenuEntry ShowFoliageSubmenu = CreateShowFoliageSubmenu();
-						ShowFoliageSubmenu.Label = LOCTEXT("ShowFoliageLabel", "Foliage");
-						ShowFoliageSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-						AllShowFlagsSection.AddEntry(ShowFoliageSubmenu);
-					}
-
-					// Show HLODs
-					{
-						FToolMenuEntry ShowHLODSubmenu = CreateShowHLODsSubmenu();
-						ShowHLODSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-						AllShowFlagsSection.AddEntry(ShowHLODSubmenu);
-					}
-
-					// Show Layers
-					{
-						FToolMenuEntry ShowLayersSubmenu = CreateShowLayersSubmenu();
-						ShowLayersSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-						AllShowFlagsSection.AddEntry(ShowLayersSubmenu);
-					}
-
-					// Show Sprites
-					{
-						FToolMenuEntry ShowSpriteSubmenu = CreateShowSpritesSubmenu();
-						ShowSpriteSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-						AllShowFlagsSection.AddEntry(ShowSpriteSubmenu);
-					}
-
-					// Show Volumes
-					{
-						FToolMenuEntry ShowVolumesSubmenu = CreateShowVolumesSubmenu();
-						ShowVolumesSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-						AllShowFlagsSection.AddEntry(ShowVolumesSubmenu);
-					}
-				}
-
-				// Adds show flags sections for backward compatibility with the old viewport toolbar.
-				//  If your entries end up in this section, you should move it to the new "CommonShowFlags" section instead.
-				InMenu->FindOrAddSection(
-					"ShowFlagsMenuSectionCommon",
-					LOCTEXT("ShowFlagsMenuSectionCommonLabel", "Common Show Flags (Deprecated section)")
-				);
-
-				// If your entries end up in these sections, you should move them to the above "AllShowFlags" section instead.
-				InMenu->FindOrAddSection(
-					"LevelViewportShowFlags", LOCTEXT("LevelViewportShowFlagsLabel", "All Show Flags (Deprecated section)")
-				);
-				InMenu->FindOrAddSection(
-					"LevelViewportEditorShow", LOCTEXT("LevelViewportEditorShowLabel", "Editor (Deprecated section)")
-				);
 			}
-		)
-	);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-	Entry.ToolBarData.LabelOverride = FText();
-	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
-	return Entry;
+
+			// Starting from commonly used flags
+			UE::UnrealEd::AddDefaultShowFlags(InMenu);
+
+			// Add Level Editor specific entries to the All Show Flags Section
+			{
+				FToolMenuSection& AllShowFlagsSection =
+					InMenu->FindOrAddSection("AllShowFlags", LOCTEXT("AllShowFlagsLabel", "All Show Flags"));
+
+				// Show Foliage
+				{
+					FToolMenuEntry ShowFoliageSubmenu = CreateShowFoliageSubmenu();
+					ShowFoliageSubmenu.Label = LOCTEXT("ShowFoliageLabel", "Foliage");
+					ShowFoliageSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					AllShowFlagsSection.AddEntry(ShowFoliageSubmenu);
+				}
+
+				// Show HLODs
+				{
+					FToolMenuEntry ShowHLODSubmenu = CreateShowHLODsSubmenu();
+					ShowHLODSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					AllShowFlagsSection.AddEntry(ShowHLODSubmenu);
+				}
+
+				// Show Layers
+				{
+					FToolMenuEntry ShowLayersSubmenu = CreateShowLayersSubmenu();
+					ShowLayersSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					AllShowFlagsSection.AddEntry(ShowLayersSubmenu);
+				}
+
+				// Show Sprites
+				{
+					FToolMenuEntry ShowSpriteSubmenu = CreateShowSpritesSubmenu();
+					ShowSpriteSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					AllShowFlagsSection.AddEntry(ShowSpriteSubmenu);
+				}
+
+				// Show Volumes
+				{
+					FToolMenuEntry ShowVolumesSubmenu = CreateShowVolumesSubmenu();
+					ShowVolumesSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					AllShowFlagsSection.AddEntry(ShowVolumesSubmenu);
+				}
+			}
+
+			// Adds show flags sections for backward compatibility with the old viewport toolbar.
+			//  If your entries end up in this section, you should move it to the new "CommonShowFlags" section instead.
+			InMenu->FindOrAddSection(
+				"ShowFlagsMenuSectionCommon",
+				LOCTEXT("ShowFlagsMenuSectionCommonLabel", "Common Show Flags (Deprecated section)")
+			);
+
+			// If your entries end up in these sections, you should move them to the above "AllShowFlags" section instead.
+			InMenu->FindOrAddSection(
+				"LevelViewportShowFlags", LOCTEXT("LevelViewportShowFlagsLabel", "All Show Flags (Deprecated section)")
+			);
+			InMenu->FindOrAddSection(
+				"LevelViewportEditorShow", LOCTEXT("LevelViewportEditorShowLabel", "Editor (Deprecated section)")
+			);
+		}
+	));
 }
 
 FToolMenuEntry CreatePIEShowSubmenu()
 {
-	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
-		"Show",
-		LOCTEXT("PIEShowSubmenuLabel", "Show"),
-		LOCTEXT("PIEShowSubmenuTooltip", "Show flags related to the game viewport"),
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* InMenu) -> void
+	return UE::UnrealEd::CreateShowSubmenu(FNewToolMenuDelegate::CreateLambda(
+		[](UToolMenu* InMenu) -> void
+		{
 			{
-				{
-					FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
-					UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().UseDefaultShowFlags);
-				}
-
-				UE::UnrealEd::AddDefaultShowFlags(InMenu);
+				FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+				UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().UseDefaultShowFlags);
 			}
-		)
-	);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-	Entry.ToolBarData.LabelOverride = FText();
-	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
-	return Entry;
+
+			UE::UnrealEd::AddDefaultShowFlags(InMenu);
+		}
+	));
 }
 
 FToolMenuEntry CreateFeatureLevelPreviewSubmenu()

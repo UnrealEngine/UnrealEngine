@@ -412,10 +412,7 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 					}
 					UToolMenus::Get()->RegisterMenu(UToolMenus::JoinMenuPaths(ViewportToolbarName, "Show"), "ViewportToolbarBase.Show");
 				
-					FToolMenuEntry& ShowMenu = RightSection.AddSubMenu(
-						"Show",
-						LOCTEXT("ShowSubmenuLabel", "Show"),
-						LOCTEXT("ShowSubmenuTooltip", "Show flags related to the current viewport"),
+					RightSection.AddEntry(UE::UnrealEd::CreateShowSubmenu(
 						FNewToolMenuDelegate::CreateLambda([](UToolMenu* Submenu)
 						{
 							Submenu->AddDynamicSection("Flags", FNewToolMenuDelegate::CreateLambda([](UToolMenu* Menu)
@@ -425,7 +422,7 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 								{
 									return;
 								}
-								
+									
 								if (!ToolbarWidget->bIsGeneratingToolMenuWidget)
 								{
 									if (TSharedPtr<SWidget> LegacyWidget = ToolbarWidget->MakeLegacyShowMenu())
@@ -447,10 +444,7 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 								}
 							}));
 						})
-					);
-					ShowMenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-					ShowMenu.ToolBarData.LabelOverride = FText();
-					ShowMenu.ToolBarData.ResizeParams.ClippingPriority = 800;
+					));
 				}
 				
 				RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());

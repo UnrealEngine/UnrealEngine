@@ -415,23 +415,14 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 
 			// Add the "Show" submenu.
 			{
-				FToolMenuEntry ShowSubmenu = FToolMenuEntry::InitSubMenu(
-					"Show",
-					LOCTEXT("ShowLabel", "Show"),
-					LOCTEXT("ShowTooltip", "Show or hide elements from the viewport"),
-					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* Submenu) -> void
-						{
-							FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
-							UnnamedSection.AddMenuEntry(FBlueprintEditorCommands::Get().ShowFloor);
-							UnnamedSection.AddMenuEntry(FBlueprintEditorCommands::Get().ShowGrid);
-						}
-					)
-				);
-				ShowSubmenu.ToolBarData.LabelOverride = FText();
-				ShowSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-				ShowSubmenu.ToolBarData.ResizeParams.ClippingPriority = 800;
-				RightSection.AddEntry(ShowSubmenu);
+				RightSection.AddEntry(UE::UnrealEd::CreateShowSubmenu(FNewToolMenuDelegate::CreateLambda(
+					[](UToolMenu* Submenu) -> void
+					{
+						FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
+						UnnamedSection.AddMenuEntry(FBlueprintEditorCommands::Get().ShowFloor);
+						UnnamedSection.AddMenuEntry(FBlueprintEditorCommands::Get().ShowGrid);
+					})
+				));
 			}
 
 			// Add the "Performance & Scalability" submenu.

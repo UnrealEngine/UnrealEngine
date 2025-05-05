@@ -335,27 +335,17 @@ TSharedPtr<SWidget> SChaosClothAssetEditorRestSpaceViewport::BuildViewportToolba
 			
 			{
 				// Show Menu
-				FToolMenuEntry& ShowEntry = RightSection.AddSubMenu(
-					"Show",
-					LOCTEXT("ShowSubmenuLabel", "Show"),
-					LOCTEXT("ShowSubmenuTooltip", "Show flags related to the current viewport"),
-					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* InMenu) -> void
-						{
-							FToolMenuSection& Section = InMenu->FindOrAddSection("Cloth", LOCTEXT("ClothShowMenu", "Chaos Cloth"));
-							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleMeshStats);
-							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSeams);
-							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSeamsCollapse);
-							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().TogglePatternColor);
-							Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSurfaceNormals);
-						}
-					),
-					false,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x")
-				);
-				
-				ShowEntry.ToolBarData.LabelOverride = FText();
-				ShowEntry.ToolBarData.ResizeParams.ClippingPriority = 800;
+				RightSection.AddEntry(UE::UnrealEd::CreateShowSubmenu(
+					FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+					{
+						FToolMenuSection& Section = InMenu->FindOrAddSection("Cloth", LOCTEXT("ClothShowMenu", "Chaos Cloth"));
+						Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleMeshStats);
+						Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSeams);
+						Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSeamsCollapse);
+						Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().TogglePatternColor);
+						Section.AddMenuEntry(FChaosClothAssetEditorCommands::Get().ToggleConstructionViewSurfaceNormals);
+					})
+				));
 			}
 			
 			RightSection.AddEntry(CreateDynamicSimulationMenuItem());

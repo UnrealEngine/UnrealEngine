@@ -30,6 +30,7 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Input/SCheckBox.h"
 
 
@@ -133,35 +134,26 @@ public:
 
 			// Show (eye) dropdown.
 			{
-				FToolMenuEntry& ShowEntry = RightSection.AddSubMenu(
-					"Show",
-					LOCTEXT("ShowSubmenuLabel", "Show"),
-					LOCTEXT("ShowSubmenuTooltip", "Show flags related to the current viewport"),
-					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* InMenu)
-						{
-							FToolMenuSection& SubSection = InMenu->FindOrAddSection("ShowFlags", LOCTEXT("ShowFlagsSection", "Show Flags"));
+				RightSection.AddEntry(UE::UnrealEd::CreateShowSubmenu(FNewToolMenuDelegate::CreateLambda(
+					[](UToolMenu* InMenu)
+					{
+						FToolMenuSection& SubSection = InMenu->FindOrAddSection("ShowFlags", LOCTEXT("ShowFlagsSection", "Show Flags"));
 
-							SubSection.AddMenuEntry(
-								FDisplayClusterLightCardEditorCommands::Get().ToggleAllLabels,
-								TAttribute<FText>(),
-								TAttribute<FText>(),
-								TAttribute<FSlateIcon>(FSlateIcon(FDisplayClusterLightCardEditorStyle::Get().GetStyleSetName(), "DisplayClusterLightCardEditor.LabelSymbol"))
-							);
+						SubSection.AddMenuEntry(
+							FDisplayClusterLightCardEditorCommands::Get().ToggleAllLabels,
+							TAttribute<FText>(),
+							TAttribute<FText>(),
+							TAttribute<FSlateIcon>(FSlateIcon(FDisplayClusterLightCardEditorStyle::Get().GetStyleSetName(), "DisplayClusterLightCardEditor.LabelSymbol"))
+						);
 
-							SubSection.AddMenuEntry(
-								FDisplayClusterLightCardEditorCommands::Get().ToggleIconVisibility,
-								TAttribute<FText>(),
-								TAttribute<FText>(),
-								TAttribute<FSlateIcon>(FSlateIcon(FDisplayClusterLightCardEditorStyle::Get().GetStyleSetName(), "DisplayClusterLightCardEditor.IconSymbol"))
-							);
-						}
-					),
-					false,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x")
-				);
-				ShowEntry.ToolBarData.LabelOverride = FText();
-				ShowEntry.ToolBarData.ResizeParams.ClippingPriority = 800;
+						SubSection.AddMenuEntry(
+							FDisplayClusterLightCardEditorCommands::Get().ToggleIconVisibility,
+							TAttribute<FText>(),
+							TAttribute<FText>(),
+							TAttribute<FSlateIcon>(FSlateIcon(FDisplayClusterLightCardEditorStyle::Get().GetStyleSetName(), "DisplayClusterLightCardEditor.IconSymbol"))
+						);
+					})
+				));
 			}
 
 			// DrawLightCard button as a widget (it is more straight forward to customize the style of a Widget than a ToolBarButton).
