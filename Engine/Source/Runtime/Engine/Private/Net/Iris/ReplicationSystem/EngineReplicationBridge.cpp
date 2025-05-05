@@ -822,6 +822,30 @@ void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleE
 	}
 }
 
+void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraNetRefHandle)
+{
+	if (NetDriver)
+	{
+		if (UNetConnection* ClientConnection = NetDriver->GetConnectionByHandle(UE::Net::FConnectionHandle(ConnectionId)))
+		{
+			uint64 HandleId = RefHandle.GetId();
+
+			TArray<uint64> ArrayIds;
+			ArrayIds.Reserve(ExtraNetRefHandle.Num());
+			for(FNetRefHandle ExtraHandle : ExtraNetRefHandle)
+			{
+				ArrayIds.Emplace(ExtraHandle.GetId());
+			}
+
+			FNetControlMessage<NMT_IrisNetRefHandleErrorWithArray>::Send(ClientConnection, ErrorType, HandleId, ArrayIds);
+		}
+		else
+		{
+			UE_LOG(LogIrisBridge, Error, TEXT("UEngineReplicationBridge::SendErrorWithNetRefHandle could not find Connection for id:%u"), ConnectionId);
+		}
+	}
+}
+
 void UEngineReplicationBridge::ActorChangedLevel(const AActor* Actor, const ULevel* PreviousLevel)
 {
 	if (!UE::Net::Private::bEnableActorLevelChanges)

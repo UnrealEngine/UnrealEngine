@@ -119,6 +119,12 @@ static FAutoConsoleVariableRef CVarQueuedBatchTimeoutSeconds(
 	QueuedBatchTimeoutSeconds,
 	TEXT("Time in seconds to wait for queued batches to flush before logging a warning."));
 
+static int32 MaxMustBeMappedHandleArray = 16;
+static FAutoConsoleVariableRef CVarMaxMustBeMappedHandleArray(
+	TEXT("net.Iris.MaxMustBeMappedHandleArray"),
+	MaxMustBeMappedHandleArray,
+	TEXT("Maximum number of unresolved references that will be included with the QueuedBatch timeout error message."));
+
 static const FName NetError_FailedToFindAttachmentQueue("Failed to find attachment queue");
 
 //------------------------------------------------------------------------
@@ -2765,13 +2771,19 @@ void FReplicationReader::ProcessQueuedBatches()
 						, PendingBatchData.PendingMustBeMappedReferences.Num()
 						, QueuedBatchPendingTime);
 
-					if (UE_LOG_ACTIVE(LogIris, Log))
+					TArray<FNetRefHandle> PendingMustBeMapped;
+					PendingMustBeMapped.Reserve(MaxMustBeMappedHandleArray);
+
+					for (const FNetRefHandle& NetRefHandle : PendingBatchData.PendingMustBeMappedReferences)
 					{
-						for (const FNetRefHandle& NetRefHandle : PendingBatchData.PendingMustBeMappedReferences)
+						UE_LOG(LogIris, Log, TEXT("  NetRefHandle Pending resolve [%s]"), *ObjectReferenceCache->DescribeObjectReference(FObjectReferenceCache::MakeNetObjectReference(NetRefHandle), ResolveContext));
+						if (PendingMustBeMapped.Num() < MaxMustBeMappedHandleArray)
 						{
-							UE_LOG(LogIris, Log, TEXT("  NetRefHandle Pending resolve [%s]"), *ObjectReferenceCache->DescribeObjectReference(FObjectReferenceCache::MakeNetObjectReference(NetRefHandle), ResolveContext));
+							PendingMustBeMapped.Emplace(NetRefHandle);
 						}
 					}
+
+					ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::BlockedByMustBeMapped, PendingBatchData.Handle, Parameters.ConnectionId, PendingMustBeMapped);
 
 					// Reset counter
 					PendingBatchData.PendingBatchTryProcessCount = 0;

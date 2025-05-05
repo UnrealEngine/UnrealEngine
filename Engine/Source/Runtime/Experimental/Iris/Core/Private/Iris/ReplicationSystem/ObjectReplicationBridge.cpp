@@ -2513,6 +2513,10 @@ void UObjectReplicationBridge::OnErrorWithNetRefHandleReported(UE::Net::ENetRefH
 				{
 					ensureMsgf(false, TEXT("NetRefHandle error: Replication disabled for %s. Client was unable to read the creation data and did not spawn the netobject."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
 				} break;
+				case ENetRefHandleError::BlockedByMustBeMapped:
+				{
+					ensureMsgf(false, TEXT("NetRefHandle error: Replication blocked for %s due to ? unmapped references."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
+				} break;
 				default:
 				{
 					ensureMsgf(false, TEXT("NetRefHandle error: %s reported for %s. This should not occur. Missing switch case or wrong error type used."), LexToString(ErrorType), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
@@ -2529,6 +2533,74 @@ void UObjectReplicationBridge::OnErrorWithNetRefHandleReported(UE::Net::ENetRefH
 	}
 
 	UE_LOG_BRIDGEID(LogIris, Error, TEXT("OnErrorWithNetRefHandleReported: %s from client %s. Problematic object was %s"),  LexToString(ErrorType), *PrintConnectionInfo(ConnectionId), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex));
+}
+
+void UObjectReplicationBridge::OnErrorWithNetRefHandleReported(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, const TArray<FNetRefHandle>& ExtraHandles)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	// Ensure at the end so the log contains all the relevant information
+	ON_SCOPE_EXIT
+	{
+		if (GEnsureNetRefHandleError != -1 && (GEnsureNetRefHandleError == 0 || EnumHasAnyFlags((ENetRefHandleError)GEnsureNetRefHandleError,ErrorType)))
+		{
+			// Use different calls for every error type to prevent only reporting the first error that occured.
+			switch (ErrorType)
+			{
+				case ENetRefHandleError::BitstreamCorrupted:
+				{
+					ensureMsgf(false, TEXT("NetRefHandle error: Bitstream corrupted reported with %s. Look at the log for important information on the object tied to the handle."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
+				} break;
+				case ENetRefHandleError::ReplicationDisabled:
+				{
+					ensureMsgf(false, TEXT("NetRefHandle error: Replication disabled for %s. Client was unable to read the creation data and did not spawn the netobject."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
+				} break;
+				case ENetRefHandleError::BlockedByMustBeMapped:
+				{
+					ensureMsgf(false, TEXT("NetRefHandle error: Replication blocked for %s due to %d unmapped references."), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), ExtraHandles.Num());
+				} break;
+				default:
+				{
+					ensureMsgf(false, TEXT("NetRefHandle error: %s reported for %s. This should not occur. Missing switch case or wrong error type used."), LexToString(ErrorType), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle));
+				} break;
+			}
+		}
+	};
+
+	// Print the blocked object
+	{
+		const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(RefHandle);
+		if (ObjectInternalIndex == FNetRefHandleManager::InvalidInternalIndex)
+		{
+			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("OnErrorWithNetRefHandleReported: %s from client %s for %s but object has no InternalIndex."), LexToString(ErrorType), *PrintConnectionInfo(ConnectionId), *RefHandle.ToString());
+			return;
+		}
+
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("OnErrorWithNetRefHandleReported: %s from client %s. Problematic object was %s"), LexToString(ErrorType), *PrintConnectionInfo(ConnectionId), *NetRefHandleManager->PrintObjectFromIndex(ObjectInternalIndex));
+	}
+
+	// Make a custom printer for the specific error
+	auto PrintExtraObjectInfo = [&](FNetRefHandle ObjectHandle) -> FString
+	{
+		// Error specific message
+		if (ErrorType == ENetRefHandleError::BlockedByMustBeMapped)
+		{
+			return FString::Printf(TEXT("MustBeMapped reference: %s | PathName: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(ObjectHandle), GetObjectReferenceCache()->GetObjectRelativePath(ObjectHandle));
+		}
+
+		// For not yet implemented errors
+		return FString::Printf(TEXT("Extra object: %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(ObjectHandle));
+	};
+
+	// Print the extra objects sent with the error
+	for (FNetRefHandle ExtraHandle : ExtraHandles)
+	{
+		UE_LOG_BRIDGEID(LogIris, Error, TEXT("\t%s"), *PrintExtraObjectInfo(ExtraHandle));
+	}
+
+	// All all internal info we have on the blocked object
+	PrintDebugInfoForNetRefHandle(RefHandle, ConnectionId, UObjectReplicationBridge::EPrintDebugInfoTraits::NoProtocolState);
 }
 
 TArray<uint32> UObjectReplicationBridge::FindConnectionsFromArgs(const TArray<FString>& Args) const

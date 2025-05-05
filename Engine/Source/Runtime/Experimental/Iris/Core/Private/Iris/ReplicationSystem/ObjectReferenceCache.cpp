@@ -2029,7 +2029,7 @@ void FObjectReferenceCache::AsyncPackageCallback(const FName& PackageName, UPack
 
 		// This won't be the exact amount of time that we spent loading the package, but should
 		// give us a close enough estimate (within a frame time).
-		const double LoadTime = (ReplicationSystem->GetElapsedTime() - PendingLoadRequest->RequestStartTime);
+		//const double LoadTime = (ReplicationSystem->GetElapsedTime() - PendingLoadRequest->RequestStartTime);
 		//if (GGuidCacheTrackAsyncLoadingGUIDThreshold > 0.f &&
 		//	LoadTime >= GGuidCacheTrackAsyncLoadingGUIDThreshold)
 		//{
@@ -2125,5 +2125,16 @@ void FObjectReferenceCache::RemoveTrackedQueuedBatchObjectReference(const FNetRe
 	}
 }
 
+const TCHAR* FObjectReferenceCache::GetObjectRelativePath(FNetRefHandle NetRefHandle) const
+{
+	if (const FCachedNetObjectReference* CacheObject = ReferenceHandleToCachedReference.Find(NetRefHandle))
+	{
+		const TCHAR* ResolvedToken = StringTokenStore->ResolveToken(CacheObject->RelativePath);
+		return ResolvedToken;
+	}
 
+	return nullptr;
 }
+
+
+} // end namespace UE::Net::Private

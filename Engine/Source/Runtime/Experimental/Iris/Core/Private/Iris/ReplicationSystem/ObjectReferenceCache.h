@@ -151,6 +151,9 @@ public:
 
 	FString DescribeObjectReference(const FNetObjectReference Ref, const FNetObjectResolveContext& ResolveContext);
 
+	/** Return the stored relative path of a replicated object if it's in the cache. */
+	const TCHAR* GetObjectRelativePath(FNetRefHandle NetRefHandle) const;
+
 private:
 
 	struct FCachedNetObjectReference
