@@ -376,7 +376,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			const int32 Y = 20;
 
 			TArray<TPair<FText, FText>> StatusInfos;
-			FText RigStateTextKey = LOCTEXT("RigStateUnrigged", "Rig State");
+			FText RigStateTextKey = LOCTEXT("RigState", "Rig State");
 			FText RigStateTextValue = LOCTEXT("RigStateUnrigged", "Unrigged");
 			FLinearColor Color = FLinearColor::White;
 			if (Character->HasFaceDNA())
@@ -401,7 +401,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			FInt32Point FaceResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor);
 			FInt32Point BodyResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Basecolor);
 			
-			FText TextureSourcesAvailable = LOCTEXT("TextureSourcesUnavailable", "Available");
+			FText TextureSourcesAvailable = LOCTEXT("TextureSourcesAvailable", "Available");
 			FText TextureSourcesUnavailable = LOCTEXT("TextureSourcesUnavailable", "Unavailable");
 			FText FaceTextValue = TextureSourcesUnavailable;
 			FText BodyTextValue = TextureSourcesUnavailable;
@@ -430,10 +430,10 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 
 
 			FText BodyTypeTextKey = LOCTEXT("BodyTypeKey", "Body Type");
-			FText BodyTypeTextValue = LOCTEXT("BodyTypeValue", "Parameteric");
+			FText BodyTypeTextValue = LOCTEXT("BodyTypeValueParameteric", "Parameteric");
 			if (Subsystem->IsFixedBodyType(Character))
 			{
-				BodyTypeTextValue = LOCTEXT("BodyTypeValue", "Fixed");
+				BodyTypeTextValue = LOCTEXT("BodyTypeValueFixed", "Fixed");
 			}
 			StatusInfos.Add(TPair<FText, FText>(BodyTypeTextKey, BodyTypeTextValue));
 			
