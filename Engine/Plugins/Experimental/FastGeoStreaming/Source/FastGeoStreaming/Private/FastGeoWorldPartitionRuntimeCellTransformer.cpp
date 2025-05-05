@@ -44,9 +44,6 @@
 #endif
 
 #if WITH_EDITORONLY_DATA
-#include "Engine/StaticMeshActor.h"
-#include "LevelInstance/LevelInstanceComponent.h"
-#include "PackedLevelActor/PackedLevelActor.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #endif
 
@@ -77,18 +74,6 @@ namespace FastGeo
 		Builder += InComponent->GetName();
 		return *Builder;
 	}
-
-	struct FClassHelper
-	{
-		template <typename T>
-		static void AddClass(const TCHAR* Name, TArray<TSubclassOf<T>>& OutClassArray)
-		{
-			if (UClass* Class = FindObject<UClass>(nullptr, Name, true); ensure(Class))
-			{
-				OutClassArray.Add(Class);
-			}
-		}
-	};
 
 	struct FTransformationStats
 	{
@@ -146,35 +131,8 @@ UFastGeoWorldPartitionRuntimeCellTransformer::UFastGeoWorldPartitionRuntimeCellT
 #if WITH_EDITOR
 	if (GIsEditor && !IsTemplate())
 	{
-		USelection::SelectionChangedEvent.AddUObject(this, &UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged);	}
-#endif
-
-#if WITH_EDITORONLY_DATA
-	// Allowed actor/component classes
-	AllowedActorClasses.Add(APackedLevelActor::StaticClass());
-	AllowedActorClasses.Add(AStaticMeshActor::StaticClass());
-	AllowedActorClasses.Add(AWorldPartitionHLOD::StaticClass());
-	AllowedActorClasses.Add(AWorldPartitionAutoInstancedActor::StaticClass());
-	AllowedComponentClasses.Add(UStaticMeshComponent::StaticClass());
-
-	// Disallowed actor/component classes
-	FastGeo::FClassHelper::AddClass(TEXT("/Script/Foliage.InteractiveFoliageComponent"), DisallowedComponentClasses);
-	FastGeo::FClassHelper::AddClass(TEXT("/Script/Landscape.LandscapeNaniteComponent"), DisallowedComponentClasses);
-	FastGeo::FClassHelper::AddClass(TEXT("/Script/Landscape.LandscapeMeshProxyComponent"), DisallowedComponentClasses);
-	if (FModuleManager::Get().LoadModule(TEXT("Water")))
-	{
-		FastGeo::FClassHelper::AddClass(TEXT("/Script/Water.WaterBodyMeshComponent"), DisallowedComponentClasses);
-		FastGeo::FClassHelper::AddClass(TEXT("/Script/Water.WaterBody"), DisallowedActorClasses);
+		USelection::SelectionChangedEvent.AddUObject(this, &UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged);
 	}
-	DisallowedActorClasses.Add(AInfo::StaticClass());
-	DisallowedComponentClasses.Add(USplineMeshComponent::StaticClass());
-
-	// Ignored component classes
-	IgnoredRemainingComponentClasses.Add(ULevelInstanceComponent::StaticClass());
-	IgnoredRemainingComponentClasses.Add(UActorTextureStreamingBuildDataComponent::StaticClass());
-
-	// Ignored remaining exact component classes
-	IgnoredRemainingExactComponentClasses.Add(USceneComponent::StaticClass());
 #endif
 }
 
@@ -495,6 +453,14 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
+	for (TSubclassOf<AActor> DisallowedActorClass : BuiltinDisallowedActorClasses)
+	{
+		if (ActorClass->IsChildOf(DisallowedActorClass))
+		{
+			return { EFastGeoTransform::Reject, [InActor, DisallowedActorClass] { return FString::Printf(TEXT("Actor %s class is child of a built-in disallowed class (%s)"), *InActor->GetName(), *DisallowedActorClass->GetName()); } };
+		}
+	}
+
 	for (TSubclassOf<AActor> DisallowedActorClass : DisallowedExactActorClasses)
 	{
 		if (ActorClass == DisallowedActorClass)
@@ -510,6 +476,14 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 	}
 
 	for (TSubclassOf<AActor> AllowedActorClass : AllowedActorClasses)
+	{
+		if (ActorClass->IsChildOf(AllowedActorClass))
+		{
+			return EFastGeoTransform::Allow;
+		}
+	}
+
+	for (TSubclassOf<AActor> AllowedActorClass : BuiltinAllowedActorClasses)
 	{
 		if (ActorClass->IsChildOf(AllowedActorClass))
 		{
@@ -637,6 +611,14 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 		}
 	}
 
+	for (TSubclassOf<UActorComponent> DisallowedComponentClass : BuiltinDisallowedComponentClasses)
+	{
+		if (ComponentClass->IsChildOf(DisallowedComponentClass))
+		{
+			return { EFastGeoTransform::Reject, [InComponent, DisallowedComponentClass] { return FString::Printf(TEXT("Component %s class is child of a built-in disallowed class (%s)"), *FastGeo::GetComponentShortName(InComponent), *DisallowedComponentClass->GetName()); } };
+		}
+	}
+
 	for (TSubclassOf<UActorComponent> DisallowedComponentClass : DisallowedExactComponentClasses)
 	{
 		if (ComponentClass == DisallowedComponentClass)
@@ -646,6 +628,14 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 	}
 
 	for (TSubclassOf<UActorComponent> AllowedComponentClass : AllowedComponentClasses)
+	{
+		if (ComponentClass->IsChildOf(AllowedComponentClass))
+		{
+			return EFastGeoTransform::Allow;
+		}
+	}
+
+	for (TSubclassOf<UActorComponent> AllowedComponentClass : BuiltinAllowedComponentClasses)
 	{
 		if (ComponentClass->IsChildOf(AllowedComponentClass))
 		{
@@ -803,7 +793,23 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		}
 	}
 
+	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingComponentClasses)
+	{
+		if (ComponentClass->IsChildOf(IgnoredComponentClass))
+		{
+			return { EFastGeoTransform::Discard };
+		}
+	}
+
 	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : IgnoredRemainingExactComponentClasses)
+	{
+		if (ComponentClass == IgnoredComponentClass)
+		{
+			return { EFastGeoTransform::Discard };
+		}
+	}
+
+	for (const TSubclassOf<UActorComponent>& IgnoredComponentClass : BuiltinIgnoredRemainingExactComponentClasses)
 	{
 		if (ComponentClass == IgnoredComponentClass)
 		{

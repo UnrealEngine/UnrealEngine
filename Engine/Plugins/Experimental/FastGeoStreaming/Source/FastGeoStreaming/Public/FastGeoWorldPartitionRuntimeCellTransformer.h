@@ -40,7 +40,7 @@ private:
 	EFastGeoTransform TransformResult;
 };
 
-UCLASS()
+UCLASS(Config = FastGeoStreaming, DefaultConfig)
 class FASTGEOSTREAMING_API UFastGeoWorldPartitionRuntimeCellTransformer : public UWorldPartitionRuntimeCellTransformer
 {
 	GENERATED_UCLASS_BODY()
@@ -137,5 +137,25 @@ protected:
 	static bool IsFastGeoEnabled;
 	static FAutoConsoleVariableRef CVarIsDebugModeEnabled;
 	static FAutoConsoleVariableRef CVarIsFastGeoEnabled;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Config)
+	TArray<TSubclassOf<AActor>> BuiltinAllowedActorClasses;
+
+	UPROPERTY(Config)
+	TArray<TSubclassOf<AActor>> BuiltinDisallowedActorClasses;
+
+	UPROPERTY(Config)
+	TArray<TSubclassOf<UActorComponent>> BuiltinAllowedComponentClasses;
+
+	UPROPERTY(Config)
+	TArray<TSubclassOf<UActorComponent>> BuiltinDisallowedComponentClasses;
+
+	UPROPERTY(Config)
+	TArray<TSubclassOf<UActorComponent>> BuiltinIgnoredRemainingComponentClasses;
+
+	UPROPERTY(Config)
+	TArray<TSubclassOf<UActorComponent>> BuiltinIgnoredRemainingExactComponentClasses;
 #endif
 };
