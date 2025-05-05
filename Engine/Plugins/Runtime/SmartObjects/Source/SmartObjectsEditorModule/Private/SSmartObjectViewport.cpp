@@ -2,6 +2,7 @@
 
 #include "SSmartObjectViewport.h"
 
+#include "EditorViewportCommands.h"
 #include "PreviewProfileController.h"
 #include "SmartObjectAssetEditorViewportClient.h"
 #include "SSmartObjectViewportToolbar.h"
@@ -26,6 +27,14 @@ void SSmartObjectViewport::Construct(const FArguments& InArgs)
 void SSmartObjectViewport::BindCommands()
 {
 	SEditorViewport::BindCommands();
+
+	// We don't support scaling widget mode (see  FSmartObjectAssetEditorViewportClient::CanSetWidgetMode)
+	// so we also disable scale grid snap
+	CommandList->MapAction(
+		FEditorViewportCommands::Get().ScaleGridSnap,
+		FExecuteAction(),
+		FCanExecuteAction::CreateLambda([] { return false; }),
+		FIsActionChecked::CreateLambda([] { return false; }));
 }
 
 TSharedRef<FEditorViewportClient> SSmartObjectViewport::MakeEditorViewportClient()
@@ -54,6 +63,8 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 		// Add the left-aligned part of the viewport toolbar.
 		{
 			FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
+			LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
 		}
 
 		// Add the right-aligned part of the viewport toolbar.
@@ -96,6 +107,11 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 		{
 			UUnrealEdViewportToolbarContext* const ContextObject = NewObject<UUnrealEdViewportToolbarContext>();
 			ContextObject->Viewport = SharedThis(this);
+
+			// No support for multiple coordinate systems
+			ContextObject->bShowCoordinateSystemControls = false;
+			// No surface snap
+			ContextObject->bShowSurfaceSnap = false;
 
 			// Hook up our toolbar's filter for supported view modes.
 			ContextObject->IsViewModeSupported = UE::UnrealEd::IsViewModeSupportedDelegate::CreateLambda(
