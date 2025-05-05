@@ -11,6 +11,8 @@
 
 #include <atomic>
 
+#define UE_API MUTABLERUNTIME_API
+
 namespace mu::MemoryCounters
 {
 	struct FImageMemoryCounter
@@ -206,3 +208,4 @@ public:
 
 }
 
+#undef UE_API
