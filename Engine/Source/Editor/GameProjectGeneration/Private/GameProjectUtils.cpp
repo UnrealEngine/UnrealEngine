@@ -182,7 +182,7 @@ namespace
 
 		ConfigValues.Emplace(TEXT("DefaultEngine.ini"),
 			TEXT("/Script/Engine.RendererSettings"),
-			TEXT("r.RayTracing"),
+			TEXT("r.RayTracing.RayTracingProxies.ProjectEnabled"),
 			TEXT("True"),
 			false /* ShouldReplaceExistingValue */);
 	}
