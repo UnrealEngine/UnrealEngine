@@ -590,6 +590,27 @@ FScopedCVarOverrideInt::~FScopedCVarOverrideInt()
 
 //------------------------------------------------------------------------
 
+FScopedCVarOverrideFloat::FScopedCVarOverrideFloat(const TCHAR* VariableName, float Value)
+: Variable(IConsoleManager::Get().FindConsoleVariable(VariableName))
+{
+	if (Variable)
+	{
+		SavedValue = Variable->GetFloat();
+		Variable->Set(Value, ECVF_SetByConsole /* Use highest priority so we override even console setters */);
+	}
+}
+
+FScopedCVarOverrideFloat::~FScopedCVarOverrideFloat()
+{
+	if (Variable)
+	{
+		Variable->Set(SavedValue, ECVF_SetByConsole);
+	}
+}
+
+
+//------------------------------------------------------------------------
+
 FScopedTestSettings::FScopedTestSettings()
 	: AddressResolutionDisabled(TEXT("net.IpConnectionDisableResolution"), 1)
 	, BandwidthThrottlingDisabled(TEXT("net.DisableBandwithThrottling"), 1)

@@ -23,7 +23,7 @@ namespace UE::Net
 /*
  * Used to set a cvar and restore it to it's original value when destroyed
  */
-class FScopedCVarOverrideInt
+class [[nodiscard]] FScopedCVarOverrideInt
 {
 public:
 	ENGINE_API FScopedCVarOverrideInt(const TCHAR* VariableName, int32 Value);
@@ -37,6 +37,22 @@ public:
 private:
 	IConsoleVariable* Variable = nullptr;
 	int32 SavedValue = 0;
+};
+
+class [[nodiscard]] FScopedCVarOverrideFloat
+{
+public:
+	ENGINE_API FScopedCVarOverrideFloat(const TCHAR* VariableName, float Value);
+	ENGINE_API ~FScopedCVarOverrideFloat();
+
+	FScopedCVarOverrideFloat(FScopedCVarOverrideFloat&&) = delete;
+	FScopedCVarOverrideFloat(const FScopedCVarOverrideFloat&) = delete;
+	FScopedCVarOverrideFloat& operator=(FScopedCVarOverrideFloat&&) = delete;
+	FScopedCVarOverrideFloat& operator=(const FScopedCVarOverrideFloat&) = delete;
+
+private:
+	IConsoleVariable* Variable = nullptr;
+	float SavedValue = 0;
 };
 
 /**
