@@ -50,6 +50,7 @@ namespace UE::Editor::ContentBrowser::Private
 
 		public:
 			SSplitter::ESizeRule GetExpandedSizeRule() const;
+			SSplitter::ESizeRule GetEmptyExpandedSizeRule() const;
 			float GetMinHeight() const;
 			float GetHeaderHeight() const;
 			float GetInitialSlotSize() const;
@@ -62,6 +63,7 @@ namespace UE::Editor::ContentBrowser::Private
 
 		private:
 			SSplitter::ESizeRule ExpandedSizeRule = SSplitter::ESizeRule::FractionOfParent;
+			SSplitter::ESizeRule EmptyExpandedSizeRule = SSplitter::ESizeRule::FractionOfParent;
 			float HeaderHeight = 36.0f;
 			float InitialSlotSize = 0.0f;
 			float SlotSize = 0.0f; // The current slot height
