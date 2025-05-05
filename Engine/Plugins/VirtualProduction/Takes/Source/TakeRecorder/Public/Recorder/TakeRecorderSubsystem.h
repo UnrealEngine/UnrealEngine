@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "ITakeRecorderSubsystemInterface.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "TakeRecorder.h"
 #include "TakeRecorderSources.h"
-#include "Tickable.h"
 
 #include "TakeRecorderSubsystem.generated.h"
 
@@ -38,7 +38,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTakeRecorderSourceRemovedDynamic,
 * and register the subsystem as tickable currently required to cache level metadata.
 */
 UCLASS()
-class TAKERECORDER_API UTakeRecorderSubsystem : public UEngineSubsystem, public FTickableGameObject
+class TAKERECORDER_API UTakeRecorderSubsystem final : public UEngineSubsystem, public ITakeRecorderSubsystemInterface
 {
 	GENERATED_BODY()
 
@@ -47,15 +47,7 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	// Begin FTickableGameObject
-	virtual ETickableTickType GetTickableTickType() const override;
-	virtual UWorld* GetTickableGameObjectWorld() const override;
-	virtual bool IsTickable() const override;
-	virtual bool IsTickableWhenPaused() const override;
-	virtual bool IsTickableInEditor() const override;
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
-	// ~End FTickableGameObject
+	// ~Begin ITakeRecorderSubsystem interface
 	
 	/**
 	 * Provide sequence data for this take recorder. This will also perform initialization of the subsystem.
@@ -64,21 +56,21 @@ public:
 	 * @param InData The sequence parameters, which are mutually exclusive. They can all be null.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder, meta=(AutoCreateRefTerm="InData"))
-	void SetTargetSequence(const FTakeRecorderSequenceParameters& InData = FTakeRecorderSequenceParameters());
+	virtual void SetTargetSequence(const FTakeRecorderSequenceParameters& InData = FTakeRecorderSequenceParameters()) override;
 	
 	/** Set the record into level sequence. */
-	void SetRecordIntoLevelSequence(ULevelSequence* LevelSequence);
+	virtual void SetRecordIntoLevelSequence(ULevelSequence* LevelSequence) override;
 
 	/** Can we review the last recording? */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	bool CanReviewLastRecording() const;
+	virtual bool CanReviewLastRecording() const override;
 	
 	/**
 	 * Supply the last recording if it exists.
 	 * @return true if it can be reviewed, false if it there isn't a recording to review.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	bool ReviewLastRecording();
+	virtual bool ReviewLastRecording() override;
 
 	/**
 	 * Begin a new recording.
@@ -87,59 +79,59 @@ public:
 	 * @return true if the recording was started successfully.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	bool StartRecording(bool bOpenSequencer = true, bool bShowErrorMessage = true);
+	virtual bool StartRecording(bool bOpenSequencer = true, bool bShowErrorMessage = true) override;
 
 	/**
 	 * Stop an existing recording.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void StopRecording();
+	virtual void StopRecording() override;
 
 	/**
 	 * Cancel an in-progress recording.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void CancelRecording(bool bShowConfirmMessage = true);
+	virtual void CancelRecording(bool bShowConfirmMessage = true) override;
 
 	/**
 	 * Reset to the pending take.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void ResetToPendingTake();
+	virtual void ResetToPendingTake() override;
 
 	/**
 	 * Clear the pending take.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void ClearPendingTake();
+	virtual void ClearPendingTake() override;
 
 	/** Retrieve the pending take. This may be null. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	UTakePreset* GetPendingTake() const;
+	virtual UTakePreset* GetPendingTake() const override;
 
 	/** Revert any changes restoring the preset origin. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void RevertChanges();
+	virtual void RevertChanges() override;
 	
 	// ~Begin Sources
 	/** Add a source by a source class. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder, meta = (DeterminesOutputType = "InSourceClass"))
-	UTakeRecorderSource* AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass);
+	virtual UTakeRecorderSource* AddSource(const TSubclassOf<UTakeRecorderSource> InSourceClass) override;
 	
 	/** Remove a given source. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void RemoveSource(UTakeRecorderSource* InSource);
+	virtual void RemoveSource(UTakeRecorderSource* InSource) override;
 
 	/** Remove all sources from the current sequence. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void ClearSources();
+	virtual void ClearSources() override;
 
 	/** Retrieve the sources. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	UTakeRecorderSources* GetSources() const;
+	virtual UTakeRecorderSources* GetSources() const override;
 	
 	/** Retrieve all sources for the current sequence. */
-	TArrayView<UTakeRecorderSource* const> GetAllSources() const;
+	virtual TArrayView<UTakeRecorderSource* const> GetAllSources() const override;
 
 	/**
 	 * Retrieves a copy of the list of sources that are being recorded. This is intended for Blueprint usages which cannot
@@ -147,11 +139,11 @@ public:
 	 * DO NOT MODIFY THIS ARRAY, modifications will be lost.
 	 */
 	UFUNCTION(BlueprintPure, DisplayName = "Get Sources (Copy)", Category = TakeRecorder)
-	TArray<UTakeRecorderSource*> GetAllSourcesCopy() const;
+	virtual TArray<UTakeRecorderSource*> GetAllSourcesCopy() const override;
 
 	/** Retrieve the first source of the given class. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder, meta = (DeterminesOutputType = "InSourceClass"))
-	UTakeRecorderSource* GetSourceByClass(const TSubclassOf<UTakeRecorderSource> InSourceClass) const;
+	virtual UTakeRecorderSource* GetSourceByClass(const TSubclassOf<UTakeRecorderSource> InSourceClass) const override;
 
 	/*
 	 * Add an actor as a source.
@@ -161,22 +153,22 @@ public:
 	 * @param bShowProgress Enable/disable the dialog box showing progress for the potentially slow parts of finalizing the take
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void AddSourceForActor(AActor* InActor, bool bReduceKeys = true, bool bShowProgress = true);
+	virtual void AddSourceForActor(AActor* InActor, bool bReduceKeys = true, bool bShowProgress = true) override;
 
 	/**
 	 * Remove an actor from available sources.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void RemoveActorFromSources(AActor* InActor);
+	virtual void RemoveActorFromSources(AActor* InActor) override;
 
 	/** Retrieve the actor from a source, if applicable. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	AActor* GetSourceActor(UTakeRecorderSource* InSource) const;
+	virtual AActor* GetSourceActor(UTakeRecorderSource* InSource) const override;
 	// ~End Sources
 	
 	/** Retrieve the current take recorder state. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	ETakeRecorderState GetState() const;
+	virtual ETakeRecorderState GetState() const override;
 
 	/**
 	 * Directly set the take number.
@@ -184,22 +176,22 @@ public:
 	 * @param bEmitChanged Whether to broadcast events signaling the take number has changed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged = true);
+	virtual void SetTakeNumber(int32 InNewTakeNumber, bool bEmitChanged = true) override;
 
 	/** Compute the next take number given a slate. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	int32 GetNextTakeNumber(const FString& InSlate) const;
+	virtual int32 GetNextTakeNumber(const FString& InSlate) const override;
 
 	/** Find both the current maximum take value and the total number of takes for a given slate. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void GetNumberOfTakes(const FString& InSlate, int32& OutMaxTake, int32& OutNumTakes) const;
+	virtual void GetNumberOfTakes(const FString& InSlate, int32& OutMaxTake, int32& OutNumTakes) const override;
 
 	/**
 	 * Retrieve all slates.
 	 * @param InPackagePath [Optional] Scope the search to a specific folder, recursively.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	TArray<FAssetData> GetSlates(FName InPackagePath = NAME_None) const;
+	virtual TArray<FAssetData> GetSlates(FName InPackagePath = NAME_None) const override;
 	
 	/**
 	 * Directly set the slate name.
@@ -207,40 +199,40 @@ public:
 	 * @param bEmitChanged Whether to broadcast events signaling the slate name has changed.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void SetSlateName(const FString& InSlateName, bool bEmitChanged = true);
+	virtual void SetSlateName(const FString& InSlateName, bool bEmitChanged = true) override;
 
 	/** Mark the current frame. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	bool MarkFrame();
+	virtual bool MarkFrame() override;
 
 	/**
 	 * Access the frame rate for this take
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	FFrameRate GetFrameRate() const;
+	virtual FFrameRate GetFrameRate() const override;
 	
 	/**
 	 * Set the frame rate for this take
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void SetFrameRate(FFrameRate InFrameRate);
+	virtual void SetFrameRate(FFrameRate InFrameRate) override;
 	
 	/**
 	 * Set if the frame rate is set from the Timecode frame rate
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void SetFrameRateFromTimecode();
+	virtual void SetFrameRateFromTimecode() override;
 
 	/** Import a preset to the transient preset. */
-	void ImportPreset(const FAssetData& InPreset);
+	virtual void ImportPreset(const FAssetData& InPreset) override;
 
 	/** If Take Recorder is currently reviewing. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	bool IsReviewing() const;
+	virtual bool IsReviewing() const override;
 
 	/** If Take Recorder is currently recording. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	bool IsRecording() const;
+	virtual bool IsRecording() const override;
 
 	/**
 	 * Retrieve the current sequence's countdown.
@@ -248,60 +240,60 @@ public:
 	 * @return True if we are in a countdown sequence, false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	bool TryGetSequenceCountdown(float& OutValue) const;
+	virtual bool TryGetSequenceCountdown(float& OutValue) const override;
 
 	/**
 	 * Sets the current sequence's countdown.
 	 * @param InSeconds Time in seconds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void SetSequenceCountdown(float InSeconds);
+	virtual void SetSequenceCountdown(float InSeconds) override;
 
 	/** Retrieve additional settings objects from a source. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	TArray<UObject*> GetSourceRecordSettings(UTakeRecorderSource* InSource) const;
+	virtual TArray<UObject*> GetSourceRecordSettings(UTakeRecorderSource* InSource) const override;
 
 	/** Retrieve the global take recorder settings. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	FTakeRecorderParameters GetGlobalRecordSettings() const;
+	virtual FTakeRecorderParameters GetGlobalRecordSettings() const override;
 
 	/** Set the global take recorder settings. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	void SetGlobalRecordSettings(const FTakeRecorderParameters& InParameters);
+	virtual void SetGlobalRecordSettings(const FTakeRecorderParameters& InParameters) override;
 	
 	/** Retrieve the current meta data. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	UTakeMetaData* GetTakeMetaData() const;
+	virtual UTakeMetaData* GetTakeMetaData() const override;
 
 	/** Return the level sequence we are using. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	ULevelSequence* GetLevelSequence() const;
+	virtual ULevelSequence* GetLevelSequence() const override;
 
 	/** Retrieve the Supplied Level Sequence if it exists. */
-	ULevelSequence* GetSuppliedLevelSequence() const;
+	virtual ULevelSequence* GetSuppliedLevelSequence() const override;
 
 	/** Retrieve the Recording Level Sequence if it exists. */
-	ULevelSequence* GetRecordingLevelSequence() const;
+	virtual ULevelSequence* GetRecordingLevelSequence() const override;
 
 	/** Retrieve the Record Into Level Sequence if it exists. */
-	ULevelSequence* GetRecordIntoLevelSequence() const;
+	virtual ULevelSequence* GetRecordIntoLevelSequence() const override;
 
 	/** Retrieve the Last Recorded Level Sequence if it exists. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	ULevelSequence* GetLastRecordedLevelSequence() const;
+	virtual ULevelSequence* GetLastRecordedLevelSequence() const override;
 
 	/** Retrieve the transient preset the subsystem is using. */
-	UTakePreset* GetTransientPreset() const;
+	virtual UTakePreset* GetTransientPreset() const override;
 	
 	/** The current take recorder mode. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
-	ETakeRecorderMode GetTakeRecorderMode() const;
+	virtual ETakeRecorderMode GetTakeRecorderMode() const override;
 
 	/** Retrieve relevant Naming Tokens data for Take Recorder. */
-	UTakeRecorderNamingTokensData* GetNamingTokensData() const;
+	virtual UTakeRecorderNamingTokensData* GetNamingTokensData() const override;
 
 	/** @return Whether there are any pending changes, which ClearPendingTake would discard. */
-	bool HasPendingChanges() const;
+	virtual bool HasPendingChanges() const override;
 	
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when a recording pre-initializes
@@ -335,90 +327,16 @@ public:
 	 * Retrieve a multi-cast delegate that is triggered when a source is removed.
 	 */
 	UTakeRecorderSources::FOnSourceRemoved& GetOnRecordingSourceRemovedEvent();
+
+	// ~End ITakeRecorderSubsystem interface
 	
 private:
-	/**
-	 * Allocate the preset required for interacting with this subsystem. Re-uses an existing preset if necessary
-	 */
-	static UTakePreset* AllocateTransientPreset();
-
-	/** Cache the current available metadata. */
-	void CacheMetaData();
-
-	/** Sets the frame rate. */
-	void SetFrameRateImpl(const FFrameRate& InFrameRate, bool bFromTimecode);
-
-	/** Calculate and apply the next take number. */
-	void IncrementTakeNumber();
-
-	void OnAssetRegistryFilesLoaded();
-	void OnRecordingInitialized(UTakeRecorder* Recorder);
-	void OnRecordingStarted(UTakeRecorder* Recorder);
-	void OnRecordingStopped(UTakeRecorder* Recorder);
-	void OnRecordingFinished(UTakeRecorder* Recorder);
-	void OnRecordingCancelled(UTakeRecorder* Recorder);
-	void OnTakeSlateChanged(const FString& InSlate, UTakeMetaData* InTakeMetaData);
-	void OnTakeNumberChanged(int32 InTakeNumber, UTakeMetaData* InTakeMetaData);
+	// Friend class declared as a precaution in case the implementation needs to access private members.
+	friend class UTakeRecorderSubsystemImplementation;
 	
-	/** Update the last level sequence. */
-	void SetLastLevelSequence(ULevelSequence *InSequence);
-
-	/** Callback when any source is added. */
-	void OnSourceAdded(UTakeRecorderSource* Source);
-
-	/** Callback when any source is removed. */
-	void OnSourceRemoved(UTakeRecorderSource* Source);
-
-	/** Setup bindings to our naming tokens. */
-	void BindToNamingTokenEvents();
-	
-	/** Remove bindings to our naming tokens. */
-	void UnbindNamingTokensEvents();
-
-	/** Called before our naming tokens class evaluates. Used to populate naming token data with our custom token definitions. */
-	void OnTakeRecorderNamingTokensPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
-	
-	/** Handles the UTakePresetSettings::RecordTargetClass changing: Recreates the transient level sequence if recording a transaction. */
-	void OnTakePresetSettingsChanged();
-
-	/** Callback when the engine is attempting to force delete objects. */
-	void OnPreForceDeleteObjects(const TArray<UObject*>& InObjects);
-	
-private:
-	/** Last data used for initialization. */
-	FTakeRecorderSequenceParameters TargetSequenceData;
-
-	/** A transient preset available for the subsystem. */
-	UPROPERTY(Transient)
-	TObjectPtr<UTakePreset> TransientPreset;
-
-	/** Current supplied level sequence. */
+	/** The actual Take Recorder Subsystem implementation. */
 	UPROPERTY()
-	TObjectPtr<ULevelSequence> SuppliedLevelSequence;
-
-	/** Current record into level sequence. */
-	UPROPERTY()
-	TObjectPtr<ULevelSequence> RecordIntoLevelSequence;
-
-	/** Current recording level sequence. */
-	UPROPERTY()
-	TObjectPtr<ULevelSequence> RecordingLevelSequence;
-
-	/** The last recorded level sequence. */
-	UPROPERTY()
-	TWeakObjectPtr<ULevelSequence> LastRecordedLevelSequence;
-
-	/** Take meta-data cached from the level sequence if it exists. */
-	UPROPERTY()
-	TObjectPtr<UTakeMetaData> TakeMetaData;
-	
-	/** Transient take meta-data owned by this subsystem. Only used if none exists on the level sequence already. */
-	UPROPERTY(Transient)
-	TObjectPtr<UTakeMetaData> TransientTakeMetaData;
-
-	/** Stored data relevant to our naming tokens. Managed as UObject for transactions. */
-	UPROPERTY(Transient)
-	TObjectPtr<UTakeRecorderNamingTokensData> NamingTokensData;
+	TScriptInterface<ITakeRecorderSubsystemInterface> Implementation;
 	
 	// These native delegates are declared elsewhere throughout Take Recorder and we reuse them here. However, it's important
 	// the editor subsystem manage its own variants because the order they fire is important for listeners, such as the panel. For example, the
@@ -442,19 +360,8 @@ private:
 	UTakeRecorderSources::FOnSourceAdded OnRecordingSourceAddedEvent;
 	/** Multicast delegate when any source has been added. For native binding. */
 	UTakeRecorderSources::FOnSourceRemoved OnRecordingSourceRemovedEvent;
-	
-	FDelegateHandle OnAssetRegistryFilesLoadedHandle;
-	FDelegateHandle OnRecordingInitializedHandle, OnRecordingStoppedHandle, OnRecordingFinishedHandle, OnRecordingCancelledHandle;
-	FDelegateHandle OnPreForceDeleteObjectsHandle;
-	
-	/** Whether we should auto apply the next available take number when asset discovery has finished or not */
-	bool bAutoApplyTakeNumber;
 
-	/** If SetTargetSequence has been called, and we're fully initialized. */
-	bool bHasTargetSequenceBeenSet = false;
-	
 public:
-
 	/** Called before initialization occurs (ie. when the recording button is pressed and before the countdown starts) */
 	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
 	FTakeRecorderPreInitialize TakeRecorderPreInitialize;
