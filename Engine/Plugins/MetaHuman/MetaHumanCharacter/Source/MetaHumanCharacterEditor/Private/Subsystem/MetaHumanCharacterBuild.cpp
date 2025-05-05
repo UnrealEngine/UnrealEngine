@@ -51,6 +51,7 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/EngineVersion.h"
 #include "BlueprintCompilationManager.h"
+#include "AssetCompilingManager.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
@@ -398,10 +399,10 @@ namespace UE::MetaHuman::Build
 	}
 
 	// Check if the pipeline is about to overwrite pre 5.6 MH Common assets in the given 
-	static bool CanWriteInCommonFolder(const FString& InCommonAssetsPath)
+	static bool ShouldWriteInTargetFolders(const FString& InRootPath, const FString& InCommonAssetsPath)
 	{
-		// Get all MetaHumans installed in the pre 5.6 default folders
-		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FMetaHumanProjectUtilities::GetInstalledMetaHumans();
+		// Get all MetaHumans installed in the target folders
+		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(InRootPath, InCommonAssetsPath);
 		if (!DefaultInstalledMetaHumans.IsEmpty())
 		{
 			const FName VersionTag("MHAssetVersion");
@@ -411,7 +412,7 @@ namespace UE::MetaHuman::Build
 			TArray<FInstalledMetaHuman> OldMetaHumans;
 			for (const FInstalledMetaHuman& InstalledMH : DefaultInstalledMetaHumans)
 			{
-				if (const UObject* Asset = LoadObject<UObject>(nullptr, *InstalledMH.GetRootAsset()))
+				if (const UObject* Asset = LoadObject<UObject>(nullptr, *InstalledMH.GetRootAsset(), nullptr, LOAD_Quiet | LOAD_EditorOnly))
 				{
 					if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
 					{
@@ -458,7 +459,114 @@ namespace UE::MetaHuman::Build
 		return true;
 	}
 
-	static void CollectDependencies(TNotNull<UObject*> InRootObject, TSet<UObject*>& OutDependencies)
+	static void CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects)
+	{
+		if (StructType == nullptr || StructPtr == nullptr)
+		{
+			return;
+		}
+
+		for (TFieldIterator<FProperty> PropIt(StructType/*, EFieldIteratorFlags::IncludeSuper*/); PropIt; ++PropIt)
+		{
+			FProperty* Property = *PropIt;
+			if (Property == nullptr)
+			{
+				continue;
+			}
+
+			// UObject property
+			if (FObjectProperty* ObjProp = CastField<FObjectProperty>(Property))
+			{
+				if (UObject* Obj = ObjProp->GetObjectPropertyValue_InContainer(StructPtr))
+				{
+					OutObjects.Add(Obj);
+				}
+			}
+			// Soft object ptr
+			else if (FSoftObjectProperty* SoftObjectProp = CastField<FSoftObjectProperty>(Property))
+			{
+				const FSoftObjectPtr& SoftObjectRef = SoftObjectProp->GetPropertyValue_InContainer(StructPtr);
+				if (UObject* Obj = SoftObjectRef.LoadSynchronous())
+				{
+					OutObjects.Add(Obj);
+				}
+			}
+			// Inlined struct
+			else if (FStructProperty* StructProp = CastField<FStructProperty>(Property))
+			{
+				const void* InnerStructPtr = StructProp->ContainerPtrToValuePtr<void>(StructPtr);
+				CollectUObjectReferencesFromStruct(StructProp->Struct, InnerStructPtr, OutObjects);
+			}
+			// Array property
+			else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
+			{
+				FScriptArrayHelper Helper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(StructPtr));
+
+				if (FObjectProperty* InnerObj = CastField<FObjectProperty>(ArrayProp->Inner))
+				{
+					for (int32 i = 0; i < Helper.Num(); ++i)
+					{
+						if (Helper.IsValidIndex(i))
+						{
+							if (UObject* Obj = InnerObj->GetObjectPropertyValue(Helper.GetRawPtr(i)))
+							{
+								OutObjects.Add(Obj);
+							}
+						}
+					}
+				}
+				else if (FSoftObjectProperty* InnerSoft = CastField<FSoftObjectProperty>(ArrayProp->Inner))
+				{
+					for (int32 i = 0; i < Helper.Num(); ++i)
+					{
+						if (Helper.IsValidIndex(i))
+						{
+							const FSoftObjectPtr& SoftObjectRef = InnerSoft->GetPropertyValue(Helper.GetRawPtr(i));
+							if (UObject* Obj = SoftObjectRef.LoadSynchronous())
+							{
+								OutObjects.Add(Obj);
+							}
+						}
+					}
+				}
+				else if (FStructProperty* InnerStruct = CastField<FStructProperty>(ArrayProp->Inner))
+				{
+					for (int32 i = 0; i < Helper.Num(); ++i)
+					{
+						if (Helper.IsValidIndex(i))
+						{
+							void* ElemPtr = Helper.GetRawPtr(i);
+							CollectUObjectReferencesFromStruct(InnerStruct->Struct, ElemPtr, OutObjects);
+						}
+					}
+				}
+			}
+			// TMap property
+			else if (FMapProperty* MapProp = CastField<FMapProperty>(Property))
+			{
+				// Only check for values of UObjects for simplicity
+
+				FScriptMapHelper Helper(MapProp, MapProp->ContainerPtrToValuePtr<void>(StructPtr));
+
+				//FProperty* KeyProp = MapProp->KeyProp;
+				FProperty* ValueProp = MapProp->ValueProp;
+
+				if (FObjectProperty* ObjValue = CastField<FObjectProperty>(ValueProp))
+				{
+					for (FScriptMapHelper::FIterator It(Helper); It; ++It)
+					{
+						if (UObject* ValObj = ObjValue->GetObjectPropertyValue(Helper.GetValuePtr(It)))
+						{
+							OutObjects.Add(ValObj);
+						}
+					}
+				}
+			}
+		}
+	}
+
+
+	static void CollectDependencies(TArray<UObject*> InRootObjects, TSet<UObject*>& OutDependencies)
 	{
 		// Helper archive to walk through all object dependencies
 		// Based on the implementation FPackageReferenceFinder & FImportExportCollector
@@ -522,7 +630,7 @@ namespace UE::MetaHuman::Build
 
 		// Initialize with the root object
 		TArray<UObject*> PendingRefs;
-		PendingRefs.Add(InRootObject);
+		PendingRefs.Append(InRootObjects);
 
 		// Keep track of all visited objects
 		TSet<UObject*> RefsProcessed;
@@ -671,6 +779,9 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 		}
 	}
 
+	// Ensure compilation has finished for duplicated objects since replacing refs can potentially trigger further compilation requests
+	FAssetCompilingManager::Get().FinishCompilationForObjects(DuplicatedDependenciesArray);
+
 	ObjectTools::ForceReplaceReferences(ReplaceRequests, InOutObjectsToReplaceWithin);
 
 	// Compile duplicated BPs as needed
@@ -726,10 +837,10 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.GetLogListing(UE::MetaHuman::MessageLogName)->ClearMessages();
 
-	// Check if we can write to the Common folder if needed
+	// If we are using a Common path, then check if we are about to overwrite other MH assets
 	if (!InParams.CommonFolderPath.IsEmpty())
 	{
-		if (!CanWriteInCommonFolder(InParams.CommonFolderPath))
+		if (!ShouldWriteInTargetFolders(InParams.AbsoluteBuildPath, InParams.CommonFolderPath))
 		{
 			const FText SuccessMessageText = FText::GetEmpty();
 			const FText FailureMessageText = LOCTEXT("CanWriteInCommonFolderFailed", "Cannot write to the Common folder");
@@ -862,69 +973,82 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 
 		bool bWasSuccessful = false;
 		Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
-			[&bWasSuccessful, Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, InParams](EMetaHumanCharacterAssetsUnpackResult Result)
+			[&bWasSuccessful, Instance, Collection](EMetaHumanCharacterAssetsUnpackResult Result)
 			{
-				bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
+				bWasSuccessful = Result == EMetaHumanCharacterAssetsUnpackResult::Succeeded;
 
-				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, GeneratedBlueprint]()
+				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection]()
 					{
 						Instance->TryUnpack(Collection->GetUnpackFolder());
-
-						Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
 					});
 			}));
 
-		// Copy dependencies from the plugin assets
-		if (!InParams.CommonFolderPath.IsEmpty())
+		// Update the BP if everything was unpacked successfully
+		if (bWasSuccessful)
 		{
 			// Protect the objects in these TSets from being deleted in case a GC is triggered while copying
 			FGCScopeGuard GCGuard;
 
-			TSet<UObject*> AllAssetDependencies;
-			CollectDependencies(GeneratedBlueprint, AllAssetDependencies);
+			// Copy dependencies from the plugin assets
+			// Note that we do this *before* updating the BP components since resolving references trigger multiple post edit events
+			// This is particularly problematic for Groom Components who rebuild on every event and may result in crashes from race conditions
+			if (Instance != nullptr && !InParams.CommonFolderPath.IsEmpty())
+			{
+				// Gather the root objects of the assembled output
+				TArray<UObject*> RootObjects;
+				const FInstancedStruct& AssemblyOutput = Instance->GetAssemblyOutput();
+				CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
+				RootObjects.Add(GeneratedBlueprint);
 
-			TSet<UObject*> PluginDependencies;
-			TSet<UObject*> UnpackedDependencies;
+				TSet<UObject*> AllAssetDependencies;
+				CollectDependencies(RootObjects, AllAssetDependencies);
 
+				TSet<UObject*> PluginDependencies;
+				TSet<UObject*> UnpackedDependencies;
 
-			// Select the packages of the objects that are in the plugin content
-			Algo::CopyIf(AllAssetDependencies, PluginDependencies,
-				[](const UObject* Obj) -> bool
-				{
-					const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
-					return PackageRoot == UE_PLUGIN_NAME;
-				});
+				// Select the packages of the objects that are in the plugin content
+				Algo::CopyIf(AllAssetDependencies, PluginDependencies,
+					[](const UObject* Obj) -> bool
+					{
+						const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
+						return PackageRoot == UE_PLUGIN_NAME;
+					});
 
-			// Select the packages of the objects that are in the plugin content
-			// The following is based on the assumption that unpacked assets were create in the project and do not reference any non-assembled assets
-			const FString UnpackFolder = Collection->GetUnpackFolder();
-			Algo::CopyIf(AllAssetDependencies, UnpackedDependencies,
-				[UnpackFolder](const UObject* Obj) -> bool
-				{
-					const FString PackageName = Obj->GetPackage()->GetName();
-					return PackageName.StartsWith(UnpackFolder);
-				});
+				// Select the packages of the objects that are in the plugin content
+				// The following is based on the assumption that unpacked assets were create in the project and do not reference any non-assembled assets
+				const FString UnpackFolder = Collection->GetUnpackFolder();
+				Algo::CopyIf(AllAssetDependencies, UnpackedDependencies,
+					[UnpackFolder](const UObject* Obj) -> bool
+					{
+						const FString PackageName = Obj->GetPackage()->GetName();
+						return PackageName.StartsWith(UnpackFolder);
+					});
 
-			TMap<UObject*, UObject*> DuplicatedDependencies;
-			DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies, [](const UObject* Obj) { return true; });
+				// Add the root objects to get the full array of everything unpacked by the assembly
+				UnpackedDependencies.Append(RootObjects);
+
+				TMap<UObject*, UObject*> DuplicatedDependencies;
+				DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
+					[](const UObject* Obj) -> bool
+					{
+						return true;
+					});
+			}
+
+			Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
 
 			// Recompile the BP since some of its references were updated to point to the common assets
-			{
-				const FBPCompileRequest Request(GeneratedBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
-				FBlueprintCompilationManager::CompileSynchronously(Request);
-				GeneratedBlueprint->PreEditChange(nullptr);
-				GeneratedBlueprint->PostEditChange();
-			}
+			const FBPCompileRequest Request(GeneratedBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
+			FBlueprintCompilationManager::CompileSynchronously(Request);
+			GeneratedBlueprint->PreEditChange(nullptr);
+			GeneratedBlueprint->PostEditChange();
+
+			UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, InParams.PipelineOverride->GetClass());
 		}
 
 		const FText SuccessMessageText = LOCTEXT("CharacterAssemblySucceeded", "MetaHuman Character assembly succeeded");
 		const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
 		ReportMessageLogErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
-
-		if (bWasSuccessful)
-		{
-			UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, InParams.PipelineOverride->GetClass());
-		}
 	}
 	else
 	{
