@@ -130,6 +130,7 @@ private:
 		};
 
 		FStatus Status = FStatus::StreamedOut;
+		bool bEvicted = false;
 	};
 
 	struct FStreamingRequest
@@ -171,6 +172,10 @@ private:
 	// Helper function to stream out geometry
 	// Must call this instead of FRayTracingGeometry::ReleaseRHIForStreaming() directly
 	void StreamOutGeometry(FRHIResourceReplaceBatcher& Batcher, FRegisteredGeometry& RegisteredGeometry);
+
+	// Helper function to make geometry resident + necessary management
+	// Must call this instead of FRayTracingGeometry::MakeResident() directly
+	void MakeGeometryResident(FRHICommandList& RHICmdList, FRegisteredGeometry& RegisteredGeometry);
 
 	// Helper function to evict geometry + necessary streaming management
 	// Must call this instead of FRayTracingGeometry::Evict() directly
