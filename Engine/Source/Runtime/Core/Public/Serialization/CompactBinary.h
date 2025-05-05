@@ -1336,6 +1336,9 @@ public:
 		}
 	}
 
+	/** Call MakeRangeOwned() to make the range of the iterator owned. */
+	void MakeOwned() = delete;
+
 private:
 	using TCbFieldIterator::TCbFieldIterator;
 };
