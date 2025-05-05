@@ -11,17 +11,18 @@
 #include "Algo/Find.h"
 #include "Logging/StructuredLog.h"
 
-void UMetaHumanCharacterInstance::Assemble(const FMetaHumanCharacterAssembled& OnAssembled)
+void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled)
 {
-	Assemble(OnAssembled, FMetaHumanCharacterAssembledNative());
+	Assemble(Quality, OnAssembled, FMetaHumanCharacterAssembledNative());
 }
 
-void UMetaHumanCharacterInstance::Assemble(const FMetaHumanCharacterAssembledNative& OnAssembledNative)
+void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
-	Assemble(FMetaHumanCharacterAssembled(), OnAssembledNative);
+	Assemble(Quality, FMetaHumanCharacterAssembled(), OnAssembledNative);
 }
 
 void UMetaHumanCharacterInstance::Assemble(
+	EMetaHumanCharacterPaletteBuildQuality Quality,
 	const FMetaHumanCharacterAssembled& OnAssembled,
 	const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
@@ -42,6 +43,7 @@ void UMetaHumanCharacterInstance::Assemble(
 
 	Collection->GetPipeline()->AssembleCollection(
 		Collection,
+		Quality,
 		RealSlotSelections,
 		FInstancedStruct(),
 		this,
@@ -515,38 +517,17 @@ void UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaH
 
 void UMetaHumanCharacterInstance::RegisterOnInstanceUpdated(const FMetaHumanCharacterInstanceUpdated_Unicast& Delegate)
 {
-	if (!bIsConsoleVariableSinkRegistered)
-	{
-		ConsoleVariableSinkHandle = IConsoleManager::Get().RegisterConsoleVariableSink_Handle(
-			FConsoleCommandDelegate::CreateUObject(this, &UMetaHumanCharacterInstance::OnConsoleVariablesChanged));
-
-		bIsConsoleVariableSinkRegistered = true;
-	}
-
 	OnInstanceUpdated.Add(Delegate);
 }
 
 void UMetaHumanCharacterInstance::UnregisterOnInstanceUpdated(UObject* Object)
 {
 	OnInstanceUpdated.RemoveAll(Object);
-
-	if (!OnInstanceUpdated.IsBound()
-		&& bIsConsoleVariableSinkRegistered)
-	{
-		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(ConsoleVariableSinkHandle);
-		bIsConsoleVariableSinkRegistered = false;
-	}
 }
 
 void UMetaHumanCharacterInstance::BeginDestroy()
 {
 	Super::BeginDestroy();
-
-	if (bIsConsoleVariableSinkRegistered)
-	{
-		IConsoleManager::Get().UnregisterConsoleVariableSink_Handle(ConsoleVariableSinkHandle);
-		bIsConsoleVariableSinkRegistered = false;
-	}
 
 	if (OnPaletteBuiltHandle.IsValid())
 	{
@@ -560,19 +541,10 @@ void UMetaHumanCharacterInstance::BeginDestroy()
 	}
 }
 
-void UMetaHumanCharacterInstance::OnConsoleVariablesChanged()
-{
-	// TODO: Only re-assemble if any cvars that affect the Parameter Mapping Table have changed
-	if (Collection)
-	{
-		Assemble();
-	}
-}
-
-void UMetaHumanCharacterInstance::OnPaletteBuilt()
+void UMetaHumanCharacterInstance::OnPaletteBuilt(EMetaHumanCharacterPaletteBuildQuality Quality)
 {
 	check(Collection);
 	check(OnPaletteBuiltHandle.IsValid());
 
-	Assemble();
+	Assemble(Quality);
 }

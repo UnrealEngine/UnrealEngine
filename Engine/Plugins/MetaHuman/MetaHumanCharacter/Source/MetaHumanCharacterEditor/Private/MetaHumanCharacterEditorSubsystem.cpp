@@ -2751,8 +2751,6 @@ void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHum
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollection::FOnBuildComplete());
-
-	Collection->GetMutableDefaultInstance()->Assemble();
 }
 
 
@@ -4147,8 +4145,6 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollection::FOnBuildComplete());
-
-	OutCollection->GetMutableDefaultInstance()->Assemble();
 }
 
 static TArray<FVector3f> GetVertices(const UStaticMesh* InTemplateStaticMesh)

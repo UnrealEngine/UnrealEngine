@@ -5,7 +5,7 @@
 #include "UObject/Object.h"
 
 #include "MetaHumanCharacterPaletteItem.h"
-#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanParameterMappingTable.h"
 
 #include "HAL/CriticalSection.h"
@@ -16,22 +16,7 @@
 #include "MetaHumanCharacterPalette.generated.h"
 
 struct FMetaHumanPipelineSlotSelection;
-class UMetaHumanCharacterInstance;
 class UMetaHumanCharacterPipeline;
-
-/** 
- * The level of quality that the Palette content should be or was built for.
- * 
- * In future, Pipelines may be able to define their own quality levels. For now, this is a fixed list.
- */
-UENUM()
-enum class EMetaHumanCharacterPaletteBuildQuality : uint8
-{
-	/** Full, shipping quality */
-	Production,
-	/** Reduced quality for the purpose of quick preview while editing */
-	Preview
-};
 
 /** 
  * The output of a single Character Pipeline's build step.

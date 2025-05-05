@@ -110,6 +110,7 @@ public:
 
 	virtual void AssembleCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FInstancedStruct& AssemblyInput,
 		TNotNull<UObject*> OuterForGeneratedObjects,

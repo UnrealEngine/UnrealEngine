@@ -307,7 +307,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreviewActor()
 {
 	UMetaHumanCharacterInstance* Instance = GetCharacterEditor()->GetCharacterInstance();
 
-	Instance->Assemble(FMetaHumanCharacterAssembledNative::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
+	Instance->Assemble(EMetaHumanCharacterPaletteBuildQuality::Preview, FMetaHumanCharacterAssembledNative::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status)

@@ -50,9 +50,9 @@ public:
 	 * Fails gracefully if no MetaHuman Collection is set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
-	void Assemble(const FMetaHumanCharacterAssembled& OnAssembled);
-	void Assemble(const FMetaHumanCharacterAssembledNative& OnAssembledNative = FMetaHumanCharacterAssembledNative());
-	void Assemble(const FMetaHumanCharacterAssembled& OnAssembled, const FMetaHumanCharacterAssembledNative& OnAssembledNative);
+	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled);
+	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative = FMetaHumanCharacterAssembledNative());
+	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled, const FMetaHumanCharacterAssembledNative& OnAssembledNative);
 
 	/** Fetch the result of the last assembly, if any */
 	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
@@ -254,16 +254,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCollection> Collection;
 
-
-	// TODO: Part of the WIP OnInstanceUpdated interface
-	void OnConsoleVariablesChanged();
-	void OnPaletteBuilt();
+	void OnPaletteBuilt(EMetaHumanCharacterPaletteBuildQuality Quality);
 
 	UPROPERTY(Transient, BlueprintAssignable, Category = CharacterInstance)
 	FMetaHumanCharacterInstanceUpdated OnInstanceUpdated;
-
-	FConsoleVariableSinkHandle ConsoleVariableSinkHandle;
-	bool bIsConsoleVariableSinkRegistered;
 
 	FDelegateHandle OnPaletteBuiltHandle;
 };

@@ -106,19 +106,19 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 
 void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	TNotNull<const UMetaHumanCollection*> Collection,
+	EMetaHumanCharacterPaletteBuildQuality Quality,
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 	const FInstancedStruct& AssemblyInput,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnAssemblyComplete& OnComplete) const
 {
-	if (!Collection->GetRunningPlatformBuiltData().IsValid())
+	if (!Collection->GetBuiltData(Quality).IsValid())
 	{
-		// Can't evaluate, as there's no way to return the results
 		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
-	const FMetaHumanCollectionBuiltData& BuildOutput = Collection->GetRunningPlatformBuiltData();
+	const FMetaHumanCollectionBuiltData& BuildOutput = Collection->GetBuiltData(Quality);
 
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanDefaultAssemblyOutput& AssemblyStruct = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanDefaultAssemblyOutput>();

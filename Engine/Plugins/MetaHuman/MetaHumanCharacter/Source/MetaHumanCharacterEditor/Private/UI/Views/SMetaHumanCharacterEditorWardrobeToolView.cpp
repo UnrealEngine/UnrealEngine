@@ -28,8 +28,10 @@
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterEditorModule.h"
+#include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanWardrobeItemFactory.h"
 #include "Modules/ModuleManager.h"
@@ -997,8 +999,6 @@ void SMetaHumanCharacterEditorWardrobeToolView::BuildCollection()
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollection::FOnBuildComplete(),
 		Collection->GetDefaultInstance()->ToPinnedSlotSelections());
-
-	Collection->GetMutableDefaultInstance()->Assemble();
 }
 
 void SMetaHumanCharacterEditorWardrobeToolView::PrepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)

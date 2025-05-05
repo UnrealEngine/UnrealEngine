@@ -5,6 +5,7 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"

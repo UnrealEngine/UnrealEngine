@@ -76,7 +76,7 @@ class METAHUMANCHARACTERPALETTE_API UMetaHumanCollection : public UMetaHumanChar
 	GENERATED_BODY()
 
 public:
-	DECLARE_MULTICAST_DELEGATE(FOnPaletteBuilt);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPaletteBuilt, EMetaHumanCharacterPaletteBuildQuality /* Quality */);
 	DECLARE_MULTICAST_DELEGATE(FOnPipelineChanged);
 	
 	UMetaHumanCollection();
@@ -148,7 +148,7 @@ public:
 	virtual const UMetaHumanCharacterPipeline* GetPalettePipeline() const override;
 
 	/** Note that the returned data is not guaranteed to be valid. Call IsValid on the result to check. */
-	const FMetaHumanCollectionBuiltData& GetRunningPlatformBuiltData() const;
+	const FMetaHumanCollectionBuiltData& GetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality) const;
 	
 	/** 
 	 * The Collection contains a default instance that is used for preview. 
@@ -161,28 +161,14 @@ public:
 	TNotNull<const UMetaHumanCharacterInstance*> GetDefaultInstance() const;
 		
 #if WITH_EDITORONLY_DATA
-	/**
-	 * Built data is stored per-platform. Call this to set the data for the given platform. 
-	 * 
-	 * May be called from any thread.
-	 */
-	void SetPlatformBuiltData(ITargetPlatform* TargetPlatform, const TSharedRef<FMetaHumanCollectionBuiltData>& Data);
-
-	/** 
-	 * If the returned pointer is non-null, the data is guaranteed to be valid.
-	 * 
-	 * May be called from any thread.
-	 */
-	TSharedPtr<const FMetaHumanCollectionBuiltData> GetPlatformBuiltData(FTargetPlatform TargetPlatform) const;
-
-	// Begin UObject interface
-    static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	virtual void FinishDestroy() override;
+	void SetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality, FMetaHumanCollectionBuiltData&& Data);
 #endif // WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR
+	// Begin UObject interface
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif // WITH_EDITOR
 	// End UObject interface
+#endif // WITH_EDITOR
 
 	/**
 	 * Resolves virtual slots in the given array of selections.
@@ -239,19 +225,16 @@ private:
 	TObjectPtr<UMetaHumanCharacterInstance> DefaultInstance;
 
 	UPROPERTY()
-	FMetaHumanCollectionBuiltData RunningPlatformBuiltData;
+	FMetaHumanCollectionBuiltData ProductionBuiltData;
 
 #if WITH_EDITORONLY_DATA
-	/**
-	 * The FMetaHumanCollectionBuiltData is only non-const here because GC may write to it if
-	 * reference elimination is enabled. Apart from that, it's immutable.
-	 *
-	 * TODO: When this data is cached in the DDC, use the DDC key as the key to this map, so that
-	 * if two platforms can share the same data, they share it instead of building it separately 
-	 * for each.
+	/** 
+	 * Built data from Preview quality builds.
+	 * 
+	 * Should be recreated as needed for preview. Shouldn't be saved or copied.
 	 */
-	TMap<FTargetPlatform, TSharedRef<FMetaHumanCollectionBuiltData>> PlatformBuiltData;
-	FCriticalSection* PlatformBuiltDataMutex;
+	UPROPERTY(Transient, DuplicateTransient)
+	FMetaHumanCollectionBuiltData PreviewBuiltData;
 
 	/**
 	 * A per-item cache that persists between builds.

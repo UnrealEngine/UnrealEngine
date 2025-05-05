@@ -352,8 +352,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 
 	Super::UnpackCollectionAssets(InCharacterPalette, InCollectionBuiltData, InOnComplete);
 
-	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	TSharedPtr<const FMetaHumanCollectionBuiltData> BuiltData = InCharacterPalette->GetPlatformBuiltData(*RunningPlatform);
+	const FMetaHumanCollectionBuiltData& BuiltData = InCharacterPalette->GetBuiltData(EMetaHumanCharacterPaletteBuildQuality::Production);
 
 	for (const FMetaHumanCharacterPaletteItem& Item : InCharacterPalette->GetItems())
 	{
@@ -373,7 +372,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 			continue;
 		}
 
-		const FMetaHumanPipelineBuiltData* ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+		const FMetaHumanPipelineBuiltData* ItemBuildOutput = BuiltData.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(Item.GetItemKey()));
 		if (!ItemBuildOutput)
 		{
 			continue;

@@ -377,18 +377,16 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	
 	UMetaHumanCollection* Collection = Character->GetMutableInternalCollection();
 
+	UpdateWardrobe(Character, MigrationInfo, SlotSelections);
+	
+	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("AssemblingForPreview", "Assembling MetaHuman for Preview"));
+
 	Collection->Build(
 		FInstancedStruct(),
-		EMetaHumanCharacterPaletteBuildQuality::Production,
+		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollection::FOnBuildComplete(),
 		Collection->GetDefaultInstance()->ToPinnedSlotSelections());
-
-	UpdateWardrobe(Character, MigrationInfo, SlotSelections);
-
-	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("AssemblingForPreview", "Assembling MetaHuman for Preview"));
-
-	Collection->GetMutableDefaultInstance()->Assemble();
 }
 
 void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanMigrationInfo& InMigrationInfo)

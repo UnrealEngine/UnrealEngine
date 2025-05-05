@@ -26,10 +26,6 @@ UMetaHumanCollection::UMetaHumanCollection()
 	// Allow the Default Instance to be referenced from other packages, such as actors in a level
 	DefaultInstance->SetFlags(RF_Public);
 	DefaultInstance->SetMetaHumanCollection(this);
-
-#if WITH_EDITORONLY_DATA
-	PlatformBuiltDataMutex = new FCriticalSection();
-#endif
 }
 
 
@@ -159,14 +155,14 @@ void UMetaHumanCollection::Build(
 					// addressed when we make building properly async.
 					BuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
 
-					SetPlatformBuiltData(TargetPlatform, BuiltData.ToSharedRef());
+					SetBuiltData(Quality, MoveTemp(*BuiltData));
 				}
 
 				OnComplete.ExecuteIfBound(Status);
 
 				if (Status == EMetaHumanBuildStatus::Succeeded)
 				{
-					OnPaletteBuilt.Broadcast();
+					OnPaletteBuilt.Broadcast(Quality);
 				}
 			}));
 }
@@ -180,7 +176,7 @@ void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacke
 		return;
 	}
 
-	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, RunningPlatformBuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
+	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, ProductionBuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
 		this,
 		[OnComplete, this](EMetaHumanBuildStatus Result)
 		{
@@ -268,9 +264,25 @@ const UMetaHumanCharacterPipeline* UMetaHumanCollection::GetPalettePipeline() co
 	return GetPipeline();
 }
 
-const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetRunningPlatformBuiltData() const
+const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality) const
 {
-	return RunningPlatformBuiltData;
+#if WITH_EDITORONLY_DATA
+	switch (Quality)
+	{
+		case EMetaHumanCharacterPaletteBuildQuality::Production:
+			return ProductionBuiltData;
+
+		case EMetaHumanCharacterPaletteBuildQuality::Preview:
+			return PreviewBuiltData;
+
+		default:
+			checkNoEntry();
+	}
+#else
+	check(Quality == EMetaHumanCharacterPaletteBuildQuality::Production);
+#endif
+
+	return ProductionBuiltData;
 }
 
 TNotNull<UMetaHumanCharacterInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
@@ -284,61 +296,21 @@ TNotNull<const UMetaHumanCharacterInstance*> UMetaHumanCollection::GetDefaultIns
 }
 
 #if WITH_EDITORONLY_DATA
-void UMetaHumanCollection::SetPlatformBuiltData(ITargetPlatform* TargetPlatform, const TSharedRef<FMetaHumanCollectionBuiltData>& Data)
+void UMetaHumanCollection::SetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality, FMetaHumanCollectionBuiltData&& Data)
 {
-	check(TargetPlatform);
-
-	if (TargetPlatform->IsRunningPlatform())
+	switch (Quality)
 	{
-		// TODO: Refactor to avoid this copy
-		RunningPlatformBuiltData = *Data;
+		case EMetaHumanCharacterPaletteBuildQuality::Production:
+			ProductionBuiltData = MoveTemp(Data);
+			break;
+
+		case EMetaHumanCharacterPaletteBuildQuality::Preview:
+			PreviewBuiltData = MoveTemp(Data);
+			break;
+
+		default:
+			checkNoEntry();
 	}
-
-	FScopeLock Lock(PlatformBuiltDataMutex);
-	PlatformBuiltData.Add(FTargetPlatform(*TargetPlatform), Data);
-}
-
-TSharedPtr<const FMetaHumanCollectionBuiltData> UMetaHumanCollection::GetPlatformBuiltData(FTargetPlatform TargetPlatform) const
-{
-	FScopeLock Lock(PlatformBuiltDataMutex);
-
-	const TSharedRef<FMetaHumanCollectionBuiltData>* DataPtr = PlatformBuiltData.Find(TargetPlatform);
-	if (DataPtr != nullptr)
-	{
-		return *DataPtr;
-	}
-
-	return TSharedPtr<const FMetaHumanCollectionBuiltData>();
-}
-
-void UMetaHumanCollection::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	Super::AddReferencedObjects(InThis, Collector);
-
-	UMetaHumanCollection* This = CastChecked<UMetaHumanCollection>(InThis);
-
-	// Even though PlatformBuiltDataMutex is set in the constructor, it can somehow be null here during hot reload
-	if (!This->PlatformBuiltDataMutex)
-	{
-		return;
-	}
-
-	TObjectPtr<const UScriptStruct> BuiltDataStruct = FMetaHumanCollectionBuiltData::StaticStruct();
-
-	FScopeLock Lock(This->PlatformBuiltDataMutex);
-	for (TPair<FTargetPlatform, TSharedRef<FMetaHumanCollectionBuiltData>>& Pair : This->PlatformBuiltData)
-	{
-		FMetaHumanCollectionBuiltData* Data = &Pair.Value.Get();
-		Collector.AddReferencedObjects(BuiltDataStruct, Data, This);
-	}
-}
-
-void UMetaHumanCollection::FinishDestroy()
-{
-	Super::FinishDestroy();
-
-	delete PlatformBuiltDataMutex;
-	PlatformBuiltDataMutex = nullptr;
 }
 #endif // WITH_EDITORONLY_DATA
 

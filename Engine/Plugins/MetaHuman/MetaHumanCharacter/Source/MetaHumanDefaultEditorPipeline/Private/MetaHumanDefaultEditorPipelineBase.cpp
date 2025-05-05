@@ -233,13 +233,16 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 			{
 				if (PipelineData.FaceMesh && PipelineData.BodyMesh)
 				{
+					// Note that this creates a mesh that has no render data and can't safely be 
+					// passed to other engine systems, other than Outfit resizing.
 					PipelineData.MergedHeadAndBody = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
 						PipelineData.FaceMesh,
 						PipelineData.BodyMesh,
 						OuterForGeneratedAssets);
 
 					// Add body user data for measurements
-					if (PipelineData.BodyMeasurements.Num() > 0)
+					if (PipelineData.MergedHeadAndBody
+						&& PipelineData.BodyMeasurements.Num() > 0)
 					{
 						UChaosOutfitAssetBodyUserData* BodyUserData = PipelineData.MergedHeadAndBody->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
 
@@ -987,6 +990,13 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 
 				if (Pair.Value.CombinedBodyMesh)
 				{
+					// This mesh has no render data, which can cause crashes if the engine tries to
+					// render it or save it to disk.
+					//
+					// Now that it's being unpacked, it's going to be visible to other systems and 
+					// therefore its render data needs to be built.
+					Pair.Value.CombinedBodyMesh->PostEditChange();
+
 					// There should only be one combined head/body mesh per Character, so the name 
 					// only needs to reference the Character name in order to be unique.
 					const FString AssetName = FString::Format(TEXT("{0}_CombinedBody"), { Pair.Key.ToAssetNameString() });
