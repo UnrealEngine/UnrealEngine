@@ -38,11 +38,11 @@ namespace UE::Audio::Insights
 			// @TODO UE-274216: Decide what to do with the Viewport dashboard
 			//DashboardFactory->RegisterViewFactory(MakeShared<FViewportDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FLogDashboardViewFactory>());
+			DashboardFactory->RegisterViewFactory(MakeShared<FSoundDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FMixerSourceDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FVirtualLoopDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FSubmixesDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FAudioBusesDashboardViewFactory>());
-			DashboardFactory->RegisterViewFactory(MakeShared<FSoundDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FAudioMetersDashboardViewFactory>());
 			DashboardFactory->RegisterViewFactory(MakeShared<FAudioAnalyzerRackDashboardViewFactory>());
 		}

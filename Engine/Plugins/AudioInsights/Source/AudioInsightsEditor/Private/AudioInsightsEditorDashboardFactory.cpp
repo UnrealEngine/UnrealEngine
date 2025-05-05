@@ -616,7 +616,7 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		AnalysisTabStack->SetForegroundTab(FName("MixerSources"));
+		AnalysisTabStack->SetForegroundTab(FName("Sounds"));
 
 		return FTabManager::NewLayout("AudioDashboard_Editor_Layout_v2")
 		->AddArea
