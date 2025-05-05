@@ -6,11 +6,6 @@ import { Status } from './status';
 
 const logger = new ContextualLogger('preview')
 
-// let branchSpecsRootPath = ''
-export function init(_root: string) {
-	// branchSpecsRootPath = root
-}
-
 export async function getPreview(cl: number, singleBot?: string) {
 
 	let p4 = PerforceContext.getServerContext(logger)

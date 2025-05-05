@@ -26,7 +26,6 @@ import { notificationsInit } from './notifications'
 import { roboArgsInit } from './roboargs'
 import { settingsInit } from './settings'
 import { Vault } from './vault'
-import * as Preview from './preview'
 
 /*************************
  * RoboMerge main process
@@ -225,7 +224,6 @@ const vault = new Vault(args.vault)
 notificationsInit(args, vault)
 roboArgsInit(args)
 settingsInit(args)
-Preview.init(args.branchSpecsRootPath)
 
 const env = args.epicEnv || (args.nodeEnv === "production" ? "prod" : "dev")
 const sentryEnv = `${env}-${args.epicDeployment}`
