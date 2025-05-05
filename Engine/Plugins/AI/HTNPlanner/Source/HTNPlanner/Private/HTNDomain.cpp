@@ -261,14 +261,22 @@ FHTNDomain::FHTNDomain()
 
 FHTNDomain::~FHTNDomain()
 {
-	delete[] RawData;
+	ReleaseRawData();
+}
+
+void FHTNDomain::ReleaseRawData()
+{
+	if (RawData)
+	{
+		FMemory::Free(RawData);
+		RawData = nullptr;
+	}
 }
 
 void FHTNDomain::Reset()
 {
 	//Tasks.Reset();
-	delete[] RawData;
-	RawData = nullptr;
+	ReleaseRawData();
 	TaskNameMap.Reset();
 	FirstCompositeTaskID = FHTNPolicy::InvalidTaskID;
 	RootTaskID = FHTNPolicy::InvalidTaskID;
@@ -282,7 +290,6 @@ FHTNPolicy::FTaskID FHTNDomain::FindTaskID(const FName& TaskName) const
 	const FHTNPolicy::FTaskID* TaskID = TaskNameMap.Find(TaskName);
 	return TaskID ? *TaskID : FHTNPolicy::InvalidTaskID;
 }
-
 
 FName FHTNDomain::GetTaskName(const FHTNPolicy::FTaskID TaskID) const
 {

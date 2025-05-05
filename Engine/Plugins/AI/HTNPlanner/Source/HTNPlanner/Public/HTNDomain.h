@@ -181,6 +181,8 @@ struct HTNPLANNER_API FHTNDomain : public TSharedFromThis<FHTNDomain>
 	FHTNDomain(); 
 	~FHTNDomain();
 
+	UE_NONCOPYABLE(FHTNDomain);
+
 	FHTNPolicy::FTaskID FindTaskID(const FName& TaskName) const;
 	FORCEINLINE bool IsPrimitiveTask(const FHTNPolicy::FTaskID TaskID) const
 	{
@@ -209,13 +211,14 @@ struct HTNPLANNER_API FHTNDomain : public TSharedFromThis<FHTNDomain>
 
 protected:
 	friend struct FHTNBuilder_Domain;
+	void ReleaseRawData();
 
-	//TArray<FHTNTaskWrapper> Tasks;
-	uint8* RawData;
+	uint8* RawData = nullptr;
 	TMap<FName, FHTNPolicy::FTaskID> TaskNameMap;
 	FHTNPolicy::FTaskID FirstCompositeTaskID;
-	/** Root task is the default task we start planning from
-	 *	*/
+	/**
+	 * Root task is the default task we start planning from
+	 */
 	FHTNPolicy::FTaskID RootTaskID;
 #if WITH_HTN_DEBUG
 	TMap<FHTNPolicy::FTaskID, FName> TaskIDToName;
