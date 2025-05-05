@@ -4,11 +4,11 @@
 
 #include "PCGEditorCommon.h"
 #include "PCGEditorGraph.h"
+#include "PCGEditorGraphSchema.h"
 #include "PCGEditorModule.h"
 #include "Nodes/PCGEditorGraphNode.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
 
-#include "PCGEditorGraphSchema.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGSubgraph.h"
@@ -17,6 +17,8 @@
 #include "Elements/PCGLoopElement.h"
 #include "Elements/PCGReroute.h"
 #include "Elements/PCGUserParameterGet.h"
+
+#include "UObject/UObjectGlobals.h"
 
 #include "EdGraphNode_Comment.h"
 #include "GraphEditor.h"
