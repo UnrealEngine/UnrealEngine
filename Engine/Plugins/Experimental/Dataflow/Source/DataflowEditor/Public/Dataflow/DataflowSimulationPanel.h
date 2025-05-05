@@ -48,7 +48,7 @@ private:
 
 	/** Main simulation delegates */
 	void OnTickPlayback(double InCurrentTime, float InDeltaTime);
-	void UpdateSimulationTimeFromScrubValue(float ScrubValue);
+	void UpdateSimulationTimeFromScrubValue(float ScrubValue, const bool bRoundedFrame = true);
 	void OnValueChanged(float NewValue);
 	void SetFrameIndex(const FText& InNewText, ETextCommit::Type InCommitType);
 	void OnBeginSliderMovement();

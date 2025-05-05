@@ -225,6 +225,7 @@ void FDataflowSimulationScene::CreateSimulationScene()
 
 		TimeRange = SceneDescription->CacheParams.TimeRange;
 		NumFrames = (TimeRange[1] > TimeRange[0]) ? FMath::Floor((TimeRange[1] - TimeRange[0] + UE_SMALL_NUMBER) * SceneDescription->CacheParams.FrameRate) + 1 : 1;
+		
 		DeltaTime = (SceneDescription->CacheParams.FrameRate > 0) ? 1.f / SceneDescription->CacheParams.FrameRate: 0.f;
 		PreviewActor = UE::Dataflow::SpawnSimulatedActor(SceneDescription->BlueprintClass, Cast<AChaosCacheManager>(RootSceneActor),
 			SceneDescription->CacheAsset, false, GetEditorContent(), SceneDescription->BlueprintTransform);
@@ -276,7 +277,7 @@ void FDataflowSimulationScene::RecordSimulationCache()
 	}
 }
 
-void FDataflowSimulationScene::UpdateSimulationCache(float DeltaSeconds)
+void FDataflowSimulationScene::UpdateSimulationCache(float& ElapsedTime)
 {
 	if(RootSceneActor)
 	{
@@ -292,6 +293,7 @@ void FDataflowSimulationScene::UpdateSimulationCache(float DeltaSeconds)
 		}
 		else
 		{
+			ElapsedTime = DeltaTime;
 			SimulationTime += DeltaTime;
 
 			if(SimulationTime >= TimeRange[1]+UE_SMALL_NUMBER)
@@ -380,6 +382,7 @@ FBox FDataflowSimulationScene::GetBoundingBox() const
 
 void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
 {
+	float ElapsedTime = DeltaSeconds;
 	if(const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
 		if (const TObjectPtr<UDataflow> DataflowGraph = EditorContent->GetDataflowAsset())
@@ -410,13 +413,13 @@ void FDataflowSimulationScene::TickDataflowScene(const float DeltaSeconds)
 		if(SceneDescription->CacheAsset)
 		{
 			// Update the simulation cache (loading/recording)
-			UpdateSimulationCache(DeltaSeconds);
+			UpdateSimulationCache(ElapsedTime);
 			
 			// Update all the skelmesh animations at the simulation time
 			UE::Dataflow::UpdateSkeletonAnimation(PreviewActor, SimulationTime);
 		}
 	}
-	GetWorld()->Tick(ELevelTick::LEVELTICK_All, DeltaSeconds);
+	GetWorld()->Tick(ELevelTick::LEVELTICK_All, ElapsedTime);
 }
 
 void FDataflowSimulationScene::AddReferencedObjects(FReferenceCollector& Collector)

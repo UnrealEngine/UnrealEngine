@@ -173,7 +173,7 @@ public:
 private:
 
 	/** Update the simulation cache at some point in time (loading/recording)*/
-	void UpdateSimulationCache(float DeltaSeconds);
+	void UpdateSimulationCache(float& DeltaSeconds);
 
 	/** Bind the scene selection to the components */
 	void BindSceneSelection();

@@ -235,13 +235,12 @@ void SDataflowSimulationPanel::OnTickPlayback(double InCurrentTime, float InDelt
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
 		const float SequenceLength = GetSequenceLength();
-		
 		const float ScrubValue = (PlaybackMode == EPlaybackMode::PlayingForward) ?
 			GetScrubValue() + InDeltaTime : GetScrubValue() - InDeltaTime;
 		
 		if(PreviewPlaybackMode == EDataflowPlaybackMode::Looping)
 		{
-			UpdateSimulationTimeFromScrubValue(ScrubValue - SequenceLength * FMath::Floor(ScrubValue / SequenceLength));
+			UpdateSimulationTimeFromScrubValue(ScrubValue - SequenceLength * FMath::Floor(ScrubValue / SequenceLength), false);
 		}
 		else
 		{
@@ -257,7 +256,7 @@ void SDataflowSimulationPanel::OnTickPlayback(double InCurrentTime, float InDelt
 					PlaybackMode = EPlaybackMode::PlayingForward;
 				}
 			}
-			UpdateSimulationTimeFromScrubValue(FMath::Clamp(ScrubValue, 0.f, SequenceLength));
+			UpdateSimulationTimeFromScrubValue(FMath::Clamp(ScrubValue, 0.f, SequenceLength), false);
 		}
 	}
 }
@@ -267,18 +266,19 @@ EPlaybackMode::Type SDataflowSimulationPanel::GetPlaybackMode() const
 	return PlaybackMode;
 }
 
-void SDataflowSimulationPanel::UpdateSimulationTimeFromScrubValue(float ScrubValue)
+void SDataflowSimulationPanel::UpdateSimulationTimeFromScrubValue(float ScrubValue, const bool bRoundedFrame)
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
 		const int32 TotalFrameRate = PreviewScene->GetFrameRate() * PreviewScene->GetSubframeRate();
-		const float RoundedFrameTime = FMath::RoundToFloat(ScrubValue * TotalFrameRate) / TotalFrameRate;
+		const float RoundedFrameTime = bRoundedFrame ? FMath::RoundToFloat(ScrubValue * TotalFrameRate) / TotalFrameRate : ScrubValue;
+
 		PreviewScene->SimulationTime = RoundedFrameTime + PreviewScene->GetTimeRange()[0];
 		FrameIndexWidget->SetText(FText::AsNumber(RoundedFrameTime * PreviewScene->GetFrameRate()));
 	}
 }
 
-void SDataflowSimulationPanel::OnValueChanged(float NewValue)
+void SDataflowSimulationPanel::OnValueChanged(float NewValue) 
 {
 	UpdateSimulationTimeFromScrubValue(NewValue);
 }
