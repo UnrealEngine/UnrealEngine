@@ -187,7 +187,6 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		{
 			const EStateTreeStateSelectionBehavior EnumValue = static_cast<EStateTreeStateSelectionBehavior>(EnumPtr->GetValueByIndex(Index));
 			if (!Schema->IsStateSelectionAllowed(EnumValue))
-			if (Index == 1 || Index == 2 || Index == 3)
 			{
 				SchemaSupported->AddHiddenValue(EnumPtr->GetNameStringByIndex(Index));
 			}
