@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 
 class UCustomizableObject;
 class UCustomizableObjectNodeObject;
@@ -95,11 +97,11 @@ namespace GraphTraversal
 	void VisitNodes(UCustomizableObjectNode& StartNode, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction,
 		const TMultiMap<FGuid, UCustomizableObjectNodeObject*>* ObjectGroupMap = nullptr, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr);
 
-	/** Given an output pin, return the output pin where the string node is located.
-	* @param Pin: Input pin where the search starts.
+	/** Returns a pin linked to the original pin. This function goes through Macro and Tunnel Nodes.
+	* @param Pin: Input/Output pin where the search starts.
 	* @param MacroContext: Copy of the current macro context.
 	*/
-	const UEdGraphPin* FindStringSource(const UEdGraphPin& Pin, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr);
+	const UEdGraphPin* FindIOPinSourceThroughMacroContext(const UEdGraphPin& Pin, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr);
 }
 
 /** Given an output pin, return the output pin where the mesh is located. */

@@ -387,6 +387,8 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 	// Array to store all the Child Object Nodes
 	TArray<const UCustomizableObjectNodeObject*> AllObjectNodes;
 
+	//TODO(Max) Use the Visit function of the GraphTraversal to take into account macro parameters?
+
 	for (const UCustomizableObject* Object : CustomObjectTree)
 	{
 		// Cheking Private to avoid a static analysis waring

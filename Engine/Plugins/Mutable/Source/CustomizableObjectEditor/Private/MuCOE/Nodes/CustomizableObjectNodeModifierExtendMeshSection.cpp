@@ -240,7 +240,7 @@ TArray<FString> UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTags(
 
 		for (const UEdGraphPin* StringPin : FollowInputPinArray(*TagsPin))
 		{
-			const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, MacroContext);
+			const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*StringPin, MacroContext);
 
 			if (SourceStringPin)
 			{

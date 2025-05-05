@@ -539,7 +539,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		{
 			if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin))
 			{
-				if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*ConnectedStringPin, &GenerationContext.MacroNodesStack))
+				if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedStringPin, &GenerationContext.MacroNodesStack))
 				{
 					if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
 					{
@@ -557,39 +557,46 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMorph->FactorPin()))
 		{
-			UEdGraphNode* floatNode = ConnectedPin->GetOwningNode();
+			// Checking if it's linked to a Macro or tunnel node
+			const UEdGraphPin* FloatPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack);
 			bool validStaticFactor = true;
-			if (const UCustomizableObjectNodeFloatParameter* floatParameterNode = Cast<UCustomizableObjectNodeFloatParameter>(floatNode))
+
+			if (FloatPin)
 			{
-				if (floatParameterNode->DefaultValue < -1.0f || floatParameterNode->DefaultValue > 1.0f)
+				UEdGraphNode* floatNode = FloatPin->GetOwningNode();
+				if (const UCustomizableObjectNodeFloatParameter* floatParameterNode = Cast<UCustomizableObjectNodeFloatParameter>(floatNode))
 				{
-					validStaticFactor = false;
-					FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the default value of the float parameter node is (%f). Factor will be ignored."), floatParameterNode->DefaultValue);
-					GenerationContext.Log(FText::FromString(msg), Node);
+					if (floatParameterNode->DefaultValue < -1.0f || floatParameterNode->DefaultValue > 1.0f)
+					{
+						validStaticFactor = false;
+						FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the default value of the float parameter node is (%f). Factor will be ignored."), floatParameterNode->DefaultValue);
+						GenerationContext.Log(FText::FromString(msg), Node);
+					}
+					if (floatParameterNode->ParamUIMetadata.MinimumValue < -1.0f)
+					{
+						validStaticFactor = false;
+						FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the minimum UI value for the input float parameter node is (%f). Factor will be ignored."), floatParameterNode->ParamUIMetadata.MinimumValue);
+						GenerationContext.Log(FText::FromString(msg), Node);
+					}
+					if (floatParameterNode->ParamUIMetadata.MaximumValue > 1.0f)
+					{
+						validStaticFactor = false;
+						FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the maximum UI value for the input float parameter node is (%f). Factor will be ignored."), floatParameterNode->ParamUIMetadata.MaximumValue);
+						GenerationContext.Log(FText::FromString(msg), Node);
+					}
 				}
-				if (floatParameterNode->ParamUIMetadata.MinimumValue < -1.0f)
+				else if (const UCustomizableObjectNodeFloatConstant* floatConstantNode = Cast<UCustomizableObjectNodeFloatConstant>(floatNode))
 				{
-					validStaticFactor = false;
-					FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the minimum UI value for the input float parameter node is (%f). Factor will be ignored."), floatParameterNode->ParamUIMetadata.MinimumValue);
-					GenerationContext.Log(FText::FromString(msg), Node);
-				}
-				if (floatParameterNode->ParamUIMetadata.MaximumValue > 1.0f)
-				{
-					validStaticFactor = false;
-					FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the maximum UI value for the input float parameter node is (%f). Factor will be ignored."), floatParameterNode->ParamUIMetadata.MaximumValue);
-					GenerationContext.Log(FText::FromString(msg), Node);
-				}
-			}
-			else if (const UCustomizableObjectNodeFloatConstant* floatConstantNode = Cast<UCustomizableObjectNodeFloatConstant>(floatNode))
-			{
-				if (floatConstantNode->Value < -1.0f || floatConstantNode->Value > 1.0f)
-				{
-					validStaticFactor = false;
-					FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the value of the float constant node is (%f). Factor will be ignored."), floatConstantNode->Value);
-					GenerationContext.Log(FText::FromString(msg), Node);
+					if (floatConstantNode->Value < -1.0f || floatConstantNode->Value > 1.0f)
+					{
+						validStaticFactor = false;
+						FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the value of the float constant node is (%f). Factor will be ignored."), floatConstantNode->Value);
+						GenerationContext.Log(FText::FromString(msg), Node);
+					}
 				}
 			}
 
+			// If is a valid factor, continue the Generation
 			if (validStaticFactor)
 			{
 				mu::Ptr<mu::NodeScalar> FactorNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);

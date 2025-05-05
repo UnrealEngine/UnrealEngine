@@ -46,7 +46,7 @@ TArray<FString> UCustomizableObjectNodeModifierBase::GetNodeRequiredTags(TArray<
 
 		for (const UEdGraphPin* StringPin : FollowInputPinArray(*ReqTagsPin))
 		{
-			const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, MacroContext);
+			const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*StringPin, MacroContext);
 
 			if (SourceStringPin)
 			{

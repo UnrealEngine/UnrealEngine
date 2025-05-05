@@ -1267,7 +1267,7 @@ TArray<FString> UCustomizableObjectNodeMaterial::GetEnableTags(TArray<const UCus
 
 		for (const UEdGraphPin* StringPin : FollowInputPinArray(*EnableTagsPin))
 		{
-			const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, MacroContext);
+			const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*StringPin, MacroContext);
 
 			if (SourceStringPin)
 			{

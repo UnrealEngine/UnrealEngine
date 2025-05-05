@@ -15,6 +15,7 @@
 #include "MuCOE/ExtensionDataCompilerInterface.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuT/NodeComponentNew.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeMeshConstant.h"
@@ -35,7 +36,6 @@
 class UCustomizableObjectNodeGroupProjectorParameter;
 class UCustomizableObjectNodeMaterialBase;
 class UCustomizableObjectNodeModifierClipWithMesh;
-class UCustomizableObjectNodeTable;
 struct FCustomizableObjectClothingAssetData;
 
 class FCustomizableObjectCompiler;
@@ -45,6 +45,7 @@ class UCompositeDataTable;
 class UCustomizableObjectNodeMacroInstance;
 class UCustomizableObjectNodeMaterial;
 class UCustomizableObjectNodeMeshMorph;
+class UCustomizableObjectNodeMeshMorphStackDefinition;
 class UCustomizableObjectNodeObjectGroup;
 class UCustomizableObjectNodeVariation;
 class UEdGraphNode;
@@ -541,10 +542,10 @@ struct FGeneratedMutableDataTableKey
 	// Compilation Restrictions:
 	// Name of the column that determines de version control
 	FName VersionColumn;
-	
+
 	// Name of the column that determines the compilation filter
 	FName CompilationFilterColumn;
-	
+
 	// Compilation Filter
 	TArray<FString> CompilationFilters;
 
@@ -746,6 +747,11 @@ struct FMutableGraphGenerationContext
 	// Check if the Id of the node Node already exists, if it's new adds it to NodeIds array, otherwise, returns new Id
 	const FGuid GetNodeIdUnique(const UCustomizableObjectNode* Node);
 
+	/** Same as GetNodeIdUnique but does not triggers any warning on repeated IDs.
+	* Use only if GetNodeIdUnique is used in another part of the code.
+	*/
+	const FGuid GetNodeIdUnchecked(const UCustomizableObjectNode* Node);
+
 	/** Generates shared surface IDs for all surface nodes. If one or more nodes are equal, they will use the same SharedSurfaceId */
 	void GenerateSharedSurfacesUniqueIds();
 
@@ -850,7 +856,7 @@ struct FMutableGraphGenerationContext
 
 	struct FSharedSurface
 	{
-		FSharedSurface(uint8 InLOD, const mu::Ptr<mu::NodeSurfaceNew>& InNodeSurfaceNew);
+		FSharedSurface(uint8 InLOD, const mu::Ptr<mu::NodeSurfaceNew>& InNodeSurfaceNew, TArray<const UCustomizableObjectNodeMacroInstance*> CurrentMacroContext);
 
 		bool operator==(const FSharedSurface& o) const;
 
@@ -859,6 +865,7 @@ struct FMutableGraphGenerationContext
 
 		bool bMakeUnique = false;
 		TArray<SIZE_T> NodeModifierIDs;
+		TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
 	};
 
 	// Material to SharedSurfaceId

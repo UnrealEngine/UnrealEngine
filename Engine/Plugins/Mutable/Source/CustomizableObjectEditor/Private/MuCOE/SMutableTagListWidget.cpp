@@ -204,12 +204,12 @@ void SMutableTagComboBox::RefreshOptions()
 				continue;
 			}
 
-			const TArray<FString>& EnableTags = Typed->GetEnableTags();
-			if (EnableTags.Num())
+			const TArray<FString>* EnableTags = Typed->GetEnableTagsArray();
+			if (EnableTags)
 			{
 				TSharedPtr<SMutableSearchComboBox::FFilteredOption> NodeOption = AddNodeHierarchyOptions(Typed, AddedOptions);
 
-				for (const FString& OneTag : EnableTags)
+				for (const FString& OneTag : *EnableTags)
 				{
 					if (OneTag.IsEmpty())
 					{

@@ -91,7 +91,7 @@ FString UCustomizableObjectNodeVariation::GetVariationTag(int32 Index, TArray<co
 	{
 		if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*TagPin))
 		{
-			const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*ConnectedStringPin, MacroContext);
+			const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedStringPin, MacroContext);
 
 			if (SourceStringPin)
 			{

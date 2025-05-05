@@ -203,7 +203,7 @@ FString UCustomizableObjectNodeObjectGroup::GetGroupName(TArray<const UCustomiza
 	{
 		if (const UEdGraphPin* LinkedPin = FollowInputPin(*NamePin.Get()))
 		{
-			const UEdGraphPin* StringPin = GraphTraversal::FindStringSource(*LinkedPin, MacroContext);
+			const UEdGraphPin* StringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*LinkedPin, MacroContext);
 
 			if (const UCustomizableObjectNodeStaticString* StringNode = StringPin ? Cast<UCustomizableObjectNodeStaticString>(StringPin->GetOwningNode()) : nullptr)
 			{

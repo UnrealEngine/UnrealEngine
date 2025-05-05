@@ -10,7 +10,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeExposePin.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
@@ -25,7 +24,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
+
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeReroute.h"
@@ -545,6 +544,62 @@ void GraphTraversal::VisitNodes(UCustomizableObjectNode& StartNode, const TFunct
 }
 
 
+const UEdGraphPin* GraphTraversal::FindIOPinSourceThroughMacroContext(const UEdGraphPin& Pin, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
+{
+	const UEdGraphPin* ReturnPin = nullptr;
+	const UEdGraphNode* Node = Pin.GetOwningNode();
+	check(Node);
+
+	if (const UCustomizableObjectNodeMacroInstance* NodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
+	{
+		if (const UEdGraphPin* OutputPin = NodeMacro->GetMacroIOPin(Pin.Direction == EGPD_Output ? ECOMacroIOType::COMVT_Output : ECOMacroIOType::COMVT_Input, Pin.PinName))
+		{
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
+			{
+				TArray<const UCustomizableObjectNodeMacroInstance*> NewMacroContext;
+
+				if (!MacroContext)
+				{
+					MacroContext = &NewMacroContext;
+				}
+
+				MacroContext->Push(NodeMacro);
+				ReturnPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, MacroContext);
+				MacroContext->Pop();
+			}
+		}
+	}
+
+	else if (const UCustomizableObjectNodeTunnel* NodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
+	{
+		if (MacroContext && MacroContext->Num())
+		{
+			const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = MacroContext->Pop();
+
+			if (MacroInstanceNode)
+			{
+				if (const UEdGraphPin* FollowPin = MacroInstanceNode->FindPin(Pin.PinName, NodeTunnel->bIsInputNode ? EEdGraphPinDirection::EGPD_Input : EEdGraphPinDirection::EGPD_Output))
+				{
+					if (const UEdGraphPin* ConnectedPin = NodeTunnel->bIsInputNode ? FollowInputPin(*FollowPin) : FollowOutputPin(*FollowPin))
+					{
+						ReturnPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, MacroContext);
+					}
+				}
+			}
+
+			MacroContext->Push(MacroInstanceNode);
+		}
+	}
+
+	else
+	{
+		ReturnPin = &Pin;
+	}
+
+	return ReturnPin;
+}
+
+
 UCustomizableObjectNodeObject* GraphTraversal::GetFullGraphRootNode(const UCustomizableObject* Object, TArray<const UCustomizableObject*>& VisitedObjects)
 {
 	if (Object != nullptr)
@@ -913,68 +968,3 @@ void NodePinConnectionListChanged(const TArray<UEdGraphPin*>& Pins)
 }
 
 
-const UEdGraphPin* GraphTraversal::FindStringSource(const UEdGraphPin& Pin, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
-{
-	const UEdGraphPin* ReturnPin = nullptr;
-	const UEdGraphNode* Node = Pin.GetOwningNode();
-	check(Node);
-
-	if (Cast<UCustomizableObjectNodeStaticString>(Node))
-	{
-		return &Pin;
-	}
-
-	else if (const UCustomizableObjectNodeMacroInstance* NodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
-	{
-		if (const UEdGraphPin* OutputPin = NodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin.PinName))
-		{
-			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
-			{
-				TArray<const UCustomizableObjectNodeMacroInstance*> NewMacroContext;
-
-				if (!MacroContext)
-				{
-					MacroContext = &NewMacroContext;
-				}
-
-				MacroContext->Push(NodeMacro);
-				ReturnPin = GraphTraversal::FindStringSource(*ConnectedPin, MacroContext);
-				MacroContext->Pop();
-
-				return ReturnPin;
-			}
-		}
-	}
-
-	else if (const UCustomizableObjectNodeTunnel* NodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
-	{
-		check(NodeTunnel->bIsInputNode);
-
-		if (MacroContext && MacroContext->Num())
-		{
-			const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = MacroContext->Pop();
-
-			if (MacroInstanceNode)
-			{
-				if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin.PinName, EEdGraphPinDirection::EGPD_Input))
-				{
-					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
-					{
-						ReturnPin = GraphTraversal::FindStringSource(*ConnectedPin, MacroContext);
-					}
-				}
-			}
-
-			MacroContext->Push(MacroInstanceNode);
-
-			return ReturnPin;
-		}
-	}
-
-	else
-	{
-		unimplemented(); // Case missing.
-	}
-
-	return nullptr;
-}

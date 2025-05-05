@@ -2969,41 +2969,48 @@ mu::Ptr<mu::NodeScalar> GenerateMorphFactor(const UCustomizableObjectNode* Node,
 
 	if (const UEdGraphPin* ConnectedPin = FollowInputPin(FactorPin))
 	{
-		UEdGraphNode* floatNode = ConnectedPin->GetOwningNode();
+		// Checking if it's linked to a Macro or tunnel node
+		const UEdGraphPin* FloatPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack);
 		bool validStaticFactor = true;
-		
-		if (const UCustomizableObjectNodeFloatParameter* floatParameterNode = Cast<UCustomizableObjectNodeFloatParameter>(floatNode))
+
+		if (FloatPin)
 		{
-			if (floatParameterNode->DefaultValue < -1.0f || floatParameterNode->DefaultValue > 1.0f)
+			UEdGraphNode* floatNode = FloatPin->GetOwningNode();
+
+			if (const UCustomizableObjectNodeFloatParameter* floatParameterNode = Cast<UCustomizableObjectNodeFloatParameter>(floatNode))
 			{
-				validStaticFactor = false;
-				FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the default value of the float parameter node is (%f). Factor will be ignored."), floatParameterNode->DefaultValue);
-				GenerationContext.Log(FText::FromString(msg), Node);
+				if (floatParameterNode->DefaultValue < -1.0f || floatParameterNode->DefaultValue > 1.0f)
+				{
+					validStaticFactor = false;
+					FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the default value of the float parameter node is (%f). Factor will be ignored."), floatParameterNode->DefaultValue);
+					GenerationContext.Log(FText::FromString(msg), Node);
+				}
+				if (floatParameterNode->ParamUIMetadata.MinimumValue < -1.0f)
+				{
+					validStaticFactor = false;
+					FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the minimum UI value for the input float parameter node is (%f). Factor will be ignored."), floatParameterNode->ParamUIMetadata.MinimumValue);
+					GenerationContext.Log(FText::FromString(msg), Node);
+				}
+				if (floatParameterNode->ParamUIMetadata.MaximumValue > 1.0f)
+				{
+					validStaticFactor = false;
+					FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the maximum UI value for the input float parameter node is (%f). Factor will be ignored."), floatParameterNode->ParamUIMetadata.MaximumValue);
+					GenerationContext.Log(FText::FromString(msg), Node);
+				}
 			}
-			if (floatParameterNode->ParamUIMetadata.MinimumValue < -1.0f)
+
+			else if (const UCustomizableObjectNodeFloatConstant* floatConstantNode = Cast<UCustomizableObjectNodeFloatConstant>(floatNode))
 			{
-				validStaticFactor = false;
-				FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the minimum UI value for the input float parameter node is (%f). Factor will be ignored."), floatParameterNode->ParamUIMetadata.MinimumValue);
-				GenerationContext.Log(FText::FromString(msg), Node);
-			}
-			if (floatParameterNode->ParamUIMetadata.MaximumValue > 1.0f)
-			{
-				validStaticFactor = false;
-				FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the maximum UI value for the input float parameter node is (%f). Factor will be ignored."), floatParameterNode->ParamUIMetadata.MaximumValue);
-				GenerationContext.Log(FText::FromString(msg), Node);
-			}
-		}
-		
-		else if (const UCustomizableObjectNodeFloatConstant* floatConstantNode = Cast<UCustomizableObjectNodeFloatConstant>(floatNode))
-		{
-			if (floatConstantNode->Value < -1.0f || floatConstantNode->Value > 1.0f)
-			{
-				validStaticFactor = false;
-				FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the value of the float constant node is (%f). Factor will be ignored."), floatConstantNode->Value);
-				GenerationContext.Log(FText::FromString(msg), Node);
+				if (floatConstantNode->Value < -1.0f || floatConstantNode->Value > 1.0f)
+				{
+					validStaticFactor = false;
+					FString msg = FString::Printf(TEXT("Mesh morph nodes only accept factors between -1.0 and 1.0 inclusive but the value of the float constant node is (%f). Factor will be ignored."), floatConstantNode->Value);
+					GenerationContext.Log(FText::FromString(msg), Node);
+				}
 			}
 		}
 
+		// If is a valid factor, continue the Generation
 		if (validStaticFactor)
 		{
 			FactorNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
@@ -3634,6 +3641,89 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 }
 
 
+TArray<FMorphNodeData> GenerateMeshMorphStackDefinition(const UEdGraphPin* Pin, UEdGraphPin* MeshPin, const TArray<FString>& MorphTargetNames, FMutableGraphGenerationContext& GenerationContext)
+{
+	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
+	TArray<FMorphNodeData> OutMorphData;
+
+	if (const UCustomizableObjectNodeMeshMorphStackDefinition* TypedNodeMeshMorphStackDef = Cast<UCustomizableObjectNodeMeshMorphStackDefinition>(Node))
+	{
+		if (Node->IsNodeOutDatedAndNeedsRefresh())
+		{
+			Node->SetRefreshNodeWarning();
+		}
+
+		TArray<UEdGraphPin*> MorphPins = TypedNodeMeshMorphStackDef->GetAllNonOrphanPins();
+
+		for (const UEdGraphPin* MorphPin : MorphPins)
+		{
+			if (MorphPin->LinkedTo.Num() && MorphTargetNames.Contains(MorphPin->PinFriendlyName.ToString()))
+			{
+				// Generate Factor
+				mu::Ptr<mu::NodeScalar> FactorNode = GenerateMorphFactor(Node, *MorphPin, GenerationContext);
+
+				OutMorphData.Add({ Node, MorphPin->PinFriendlyName.ToString(), FactorNode, MeshPin });
+			}
+		}
+	}
+
+	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
+	{
+		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
+			{
+				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
+				OutMorphData = GenerateMeshMorphStackDefinition(FollowPin, MeshPin, MorphTargetNames, GenerationContext);
+				GenerationContext.MacroNodesStack.Pop();
+			}
+			else
+			{
+				FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNotLinked", "Macro Output node Pin {0} not linked."), FText::FromName(Pin->PinName));
+				GenerationContext.Log(Msg, Node);
+			}
+		}
+		else
+		{
+			FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound", "Macro Output node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+			GenerationContext.Log(Msg, Node);
+		}
+	}
+
+	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
+	{
+		check(TypedNodeTunnel->bIsInputNode);
+		check(GenerationContext.MacroNodesStack.Num());
+
+		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
+		check(MacroInstanceNode);
+
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+			{
+				OutMorphData = GenerateMeshMorphStackDefinition(FollowPin, MeshPin, MorphTargetNames, GenerationContext);
+			}
+		}
+		else
+		{
+			FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound", "Macro Instance Node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+			GenerationContext.Log(Msg, Node);
+		}
+
+		// Push the Macro again even if the result is null
+		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
+	}
+
+	else
+	{
+		GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
+	}
+
+	return OutMorphData;
+}
+
+
 mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	FMutableGraphGenerationContext& GenerationContext,
 	const FMutableSourceMeshData& BaseMeshData,
@@ -3950,7 +4040,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			{
 				if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin))
 				{
-					if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*ConnectedStringPin, &GenerationContext.MacroNodesStack))
+					if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedStringPin, &GenerationContext.MacroNodesStack))
 					{
 						if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
 						{
@@ -3982,77 +4072,33 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 	else if (const UCustomizableObjectNodeMeshMorphStackApplication* TypedNodeMeshMorphStackApp = Cast< UCustomizableObjectNodeMeshMorphStackApplication >(Node))
 	{
-		const TArray<FString> MorphNames = TypedNodeMeshMorphStackApp->GetMorphList();
-		
+		Result = nullptr;
+
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMeshMorphStackApp->GetStackPin()))
 		{
-			UEdGraphNode* OwningNode = ConnectedPin->GetOwningNode();
-			if (UCustomizableObjectNodeMeshMorphStackDefinition* TypedNodeMeshMorphStackDef = Cast<UCustomizableObjectNodeMeshMorphStackDefinition>(OwningNode))
+			const TArray<FString> MorphTargetNames = TypedNodeMeshMorphStackApp->GetMorphList();
+			TArray<FMorphNodeData> MorphDataArray = GenerateMeshMorphStackDefinition(ConnectedPin, TypedNodeMeshMorphStackApp->GetMeshPin(), MorphTargetNames, GenerationContext);
+			int32 AddedMorphs = 0;
+
+			for (const FMorphNodeData& MorphData : MorphDataArray)
 			{
-				// Checking if is out of data
-				if (TypedNodeMeshMorphStackDef->IsNodeOutDatedAndNeedsRefresh())
-				{
-					TypedNodeMeshMorphStackDef->SetRefreshNodeWarning();
-				}
-
-				mu::Ptr<mu::NodeMeshMorph> MeshNode = new mu::NodeMeshMorph();
-				Result = MeshNode;
-
-				TArray<UEdGraphPin*> MorphPins = TypedNodeMeshMorphStackDef->GetAllNonOrphanPins();
-
-				int32 AddedMorphs = 0;
-
-				for (int32 PinIndex = 0; PinIndex < MorphPins.Num(); ++PinIndex)
-				{
-					UEdGraphPin* MorphPin = MorphPins[PinIndex];
-
-					const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-					// Checking if it's a valid pin
-					if (MorphPin->Direction == EEdGraphPinDirection::EGPD_Output 
-						|| MorphPin->PinType.PinCategory != Schema->PC_Float 
-						|| !MorphPins[PinIndex]->LinkedTo.Num())
-					{
-						continue;
-					}
-
-					// Checking if the morph exists in the application node
-					FString MorphName = MorphPin->PinFriendlyName.ToString();
-					if (!MorphNames.Contains(MorphName))
-					{
-						continue;
-					}
-
-					//Factor
-					mu::Ptr<mu::NodeScalar> FactorNode = GenerateMorphFactor(Node, *MorphPin, GenerationContext);
-
-					// Mesh Morph Stack Management. TODO(Max): should we add the stack application node here instead of the def? Or both?
-					FMorphNodeData NewMorphData = { TypedNodeMeshMorphStackDef, MorphName, FactorNode, TypedNodeMeshMorphStackApp->GetMeshPin() };
-					GenerationContext.MeshMorphStack.Push(NewMorphData);
-
-					AddedMorphs++;
-				}
-
-				if (const UEdGraphPin* MeshConnectedPin = FollowInputPin(*TypedNodeMeshMorphStackApp->GetMeshPin()))
-				{
-					Result = GenerateMutableSourceMesh(MeshConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
-				}
-
-				for (int32 MorphIndex = 0; MorphIndex < AddedMorphs; ++MorphIndex)
-				{
-					GenerationContext.MeshMorphStack.Pop(EAllowShrinking::Yes);
-				}
+				GenerationContext.MeshMorphStack.Push(MorphData);
+				AddedMorphs++;
 			}
-			else
+
+			if (const UEdGraphPin* MeshConnectedPin = FollowInputPin(*TypedNodeMeshMorphStackApp->GetMeshPin()))
 			{
-				GenerationContext.Log(LOCTEXT("MorphStackGenerationFailed", "Stack definition Generation failed."), Node);
-				Result = nullptr;
+				Result = GenerateMutableSourceMesh(MeshConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
+			}
+
+			for (int32 MorphIndex = 0; MorphIndex < AddedMorphs; ++MorphIndex)
+			{
+				GenerationContext.MeshMorphStack.Pop(EAllowShrinking::No);
 			}
 		}
 		else
 		{
 			GenerationContext.Log(LOCTEXT("MorphStackConnectionFailed", "Stack definition connection not found."), Node);
-			Result = nullptr;
 		}
 	}
 
@@ -4349,16 +4395,13 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				}
 				else if (const UEdGraphPin* TablePosePin = FollowInputPin(*TypedNode->GetTablePosePin()))
 				{
-					if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(TablePosePin->GetOwningNode()))
-					{
-						mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = new mu::NodeMeshApplyPose();
-						mu::Ptr<mu::NodeMesh> MeshTableNode = GenerateMutableSourceMesh(TablePosePin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
+					mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = new mu::NodeMeshApplyPose();
+					mu::Ptr<mu::NodeMesh> MeshTableNode = GenerateMutableSourceMesh(TablePosePin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 
-						NodeMeshApplyPose->Base = InputMeshNode;
-						NodeMeshApplyPose->Pose = MeshTableNode;
+					NodeMeshApplyPose->Base = InputMeshNode;
+					NodeMeshApplyPose->Pose = MeshTableNode;
 
-						Result = NodeMeshApplyPose;
-					}
+					Result = NodeMeshApplyPose;
 				}
 				else
 				{

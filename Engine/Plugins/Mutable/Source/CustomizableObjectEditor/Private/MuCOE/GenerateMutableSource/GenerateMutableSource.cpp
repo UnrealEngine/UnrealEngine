@@ -329,18 +329,7 @@ int32 FMutableGraphGenerationContext::AddStreamedResource(UAssetUserData& AssetU
 
 const FGuid FMutableGraphGenerationContext::GetNodeIdUnique(const UCustomizableObjectNode* Node)
 {
-	FGuid NodeID = Node->NodeGuid;
-
-	if (Node->IsInMacro())
-	{
-		check(MacroNodesStack.Num()); // To ensure that we only enter here when compiling
-		
-		for (int32 MacroIndex = 0; MacroIndex < MacroNodesStack.Num(); ++MacroIndex)
-		{
-			NodeID = FGuid::Combine(NodeID, MacroNodesStack[MacroIndex]->NodeGuid);
-		}
-	}
-
+	FGuid NodeID = GetNodeIdUnchecked(Node);
 	TArray<const UObject*>* ArrayResult = NodeIdsMap.Find(NodeID);
 
 	if (ArrayResult == nullptr)
@@ -353,6 +342,24 @@ const FGuid FMutableGraphGenerationContext::GetNodeIdUnique(const UCustomizableO
 
 	ArrayResult->Add(Node);
 	return FGuid::NewGuid();
+}
+
+
+const FGuid FMutableGraphGenerationContext::GetNodeIdUnchecked(const UCustomizableObjectNode* Node)
+{
+	FGuid NodeID = Node->NodeGuid;
+
+	if (Node->IsInMacro())
+	{
+		check(MacroNodesStack.Num()); // To ensure that we only enter here when compiling
+
+		for (int32 MacroIndex = 0; MacroIndex < MacroNodesStack.Num(); ++MacroIndex)
+		{
+			NodeID = FGuid::Combine(NodeID, MacroNodesStack[MacroIndex]->NodeGuid);
+		}
+	}
+
+	return NodeID;
 }
 
 
@@ -389,6 +396,11 @@ void FMutableGraphGenerationContext::GenerateSharedSurfacesUniqueIds()
 				}
 
 				if (SharedSurfaces[AuxSurfaceIndex].NodeModifierIDs != CurrentSharedSurface.NodeModifierIDs)
+				{
+					continue;
+				}
+
+				if (SharedSurfaces[AuxSurfaceIndex].MacroContext != CurrentSharedSurface.MacroContext)
 				{
 					continue;
 				}
@@ -683,6 +695,39 @@ UTexture2D* FindReferenceImage(const UEdGraphPin* Pin, FMutableGraphGenerationCo
 			Result = TypedNodeTable->GetColumnDefaultAssetByType<UTexture2D>(Pin);
 		}
 	}
+
+	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
+	{
+		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+		{
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
+			{
+				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
+				Result = FindReferenceImage(ConnectedPin, GenerationContext);
+				GenerationContext.MacroNodesStack.Pop();
+			}
+		}
+	}
+
+	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
+	{
+		check(TypedNodeTunnel->bIsInputNode);
+		check(GenerationContext.MacroNodesStack.Num());
+
+		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
+		check(MacroInstanceNode);
+
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
+		{
+			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+			{
+				Result = FindReferenceImage(FollowPin, GenerationContext);
+			}
+		}
+
+		// Push the Macro again even if the result is null
+		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
+	}
 	
 	return Result;
 }
@@ -830,6 +875,7 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetad
 	return SurfaceMetadataUniqueHash;
 }
 
+
 // Convert a CustomizableObject Source Graph into a mutable source graph  
 mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableGraphGenerationContext & GenerationContext)
 {
@@ -958,7 +1004,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 
 				if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(ChildNodePin->GetOwningNode()))
 				{
-					if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
+					if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, ChildNodePin->PinName))
 					{
 						// Get the modifier pin inside the macro
 						if (UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
@@ -1049,18 +1095,26 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 		// All sockets from all mesh parts plugged into this group node will have the following priority when there's a socket name clash
 		GenerationContext.SocketPriorityStack.Push(TypedNodeGroup->SocketPriority);
 
+		// Getting node Id. We may need a different ID if the group node is inside a Macro and this Macro is used more than once.
+		// Group nodes of Macros Can Not have external children so we can change their ids here safetely.
+		FGuid GroupNodeId = GenerationContext.GetNodeIdUnchecked(TypedNodeGroup);
+
 		GroupNode->SetMessageContext(Node);
 		GroupNode->SetName(TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack));
-		GroupNode->SetUid(TypedNodeGroup->NodeGuid.ToString());
+		GroupNode->SetUid(GroupNodeId.ToString());
 		
 		TArray<UCustomizableObjectNodeGroupProjectorParameter*> GroupProjectors;
 		if (UEdGraphPin* ProjectorsPin = TypedNodeGroup->GroupProjectorsPin())
 		{
 			for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*ProjectorsPin))
 			{
-				if (UCustomizableObjectNodeGroupProjectorParameter* GroupProjectorNode = Cast<UCustomizableObjectNodeGroupProjectorParameter>(ConnectedPin->GetOwningNode()))
+				// Checking if it's linked to a Macro or tunnel node
+				if (const UEdGraphPin* GroupProjectorPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack))
 				{
-					GroupProjectors.Add(GroupProjectorNode);
+					if (UCustomizableObjectNodeGroupProjectorParameter* GroupProjectorNode = Cast<UCustomizableObjectNodeGroupProjectorParameter>(GroupProjectorPin->GetOwningNode()))
+					{
+						GroupProjectors.Add(GroupProjectorNode);
+					}
 				}
 			}
 		}
@@ -1086,13 +1140,25 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 
 		// External children
 		TArray<UCustomizableObjectNodeObject*> ExternalChildNodes;
-		GenerationContext.GroupIdToExternalNodeMap.MultiFind(TypedNodeGroup->NodeGuid, ExternalChildNodes);
+
+		GenerationContext.GroupIdToExternalNodeMap.MultiFind(GroupNodeId, ExternalChildNodes);
 		FMutableGraphGenerationContext::FParamInfo ParamInfo(TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack),
 															 TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_TOGGLE);
-		GenerationContext.GuidToParamNameMap.Add(TypedNodeGroup->NodeGuid, ParamInfo);
+		GenerationContext.GuidToParamNameMap.Add(GroupNodeId,ParamInfo);
 
 		// Children
-		const TArray<UEdGraphPin*> ConnectedChildrenPins = FollowInputPinArray(*TypedNodeGroup->ObjectsPin());
+		TArray<const UEdGraphPin*> ConnectedChildrenPins;
+
+		for (const UEdGraphPin* LinkedPin : FollowInputPinArray(*TypedNodeGroup->ObjectsPin()))
+		{
+			// Checking if it's linked to a macro node and the macro node is linked to something
+			if (const UEdGraphPin* MacroCheckPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*LinkedPin, &GenerationContext.MacroNodesStack))
+			{
+				// We use the original pins to generate the children objects. GenerateMutableSourceX functions already go through macro nodes.
+				ConnectedChildrenPins.Add(LinkedPin);
+			}
+		}
+
 		const int32 NumChildren = ConnectedChildrenPins.Num();
 		const int32 TotalNumChildren = NumChildren + ExternalChildNodes.Num();
 
@@ -1115,7 +1181,11 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 			bool bLastChildNode = (ChildIndex == NumChildren - 1) && (ExternalChildNodes.Num() == 0);
 			bool bConnectAtLeastTheLastChild = bLastChildNode && !bAtLeastOneConnected;
 
-			UCustomizableObjectNodeObject* CustomizableObjectNodeObject = Cast<UCustomizableObjectNodeObject>(ConnectedChildrenPins[ChildIndex]->GetOwningNode());
+			// Check if this node is linked to a MacroNode
+			const UEdGraphPin* MacroContextPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedChildrenPins[ChildIndex], &GenerationContext.MacroNodesStack);
+			check(MacroContextPin);
+
+			UCustomizableObjectNodeObject* CustomizableObjectNodeObject = Cast<UCustomizableObjectNodeObject>(MacroContextPin->GetOwningNode());
 
 			const FString* SelectedOptionName = GenerationContext.CompilationContext.Options.ParamNamesToSelectedOptions.Find(TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack)); // If the param is in the map restrict to only the selected option
 			mu::Ptr<mu::NodeObject> ChildNode;
@@ -1168,56 +1238,65 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowOutputPin(*Pin))
 			{
-				const FGuid* ParentId = nullptr;
-				FString ValueName;
+				// Checking if it's linked to a Macro or tunnel node
+				const UEdGraphPin* NodeLinkedPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, &GenerationContext.MacroNodesStack);
 
-				if (UCustomizableObjectNodeObject* NodeObject = Cast<UCustomizableObjectNodeObject>(ConnectedPin->GetOwningNode()))
+				if (NodeLinkedPin)
 				{
-					ParentId = GenerationContext.GroupIdToExternalNodeMap.FindKey(NodeObject);
-					ValueName = NodeObject->GetObjectName(&GenerationContext.MacroNodesStack);
+					const FGuid* ParentId = nullptr;
+					FString ValueName;
 
-					// Group objects in the same graph aren't in the GroupIdToExternalNodeMap, so follow the pins instead
-					if (!ParentId && NodeObject->OutputPin())
+					if (UCustomizableObjectNodeObject* NodeObject = Cast<UCustomizableObjectNodeObject>(NodeLinkedPin->GetOwningNode()))
 					{
-						if (const UEdGraphPin* ConnectedPinToObject = FollowOutputPin(*NodeObject->OutputPin()))
+						ParentId = GenerationContext.GroupIdToExternalNodeMap.FindKey(NodeObject);
+						ValueName = NodeObject->GetObjectName(&GenerationContext.MacroNodesStack);
+
+						// Group objects in the same graph aren't in the GroupIdToExternalNodeMap, so follow the pins instead
+						if (!ParentId && NodeObject->OutputPin())
 						{
-							if (UCustomizableObjectNodeObjectGroup* ParentGroupNode = Cast<UCustomizableObjectNodeObjectGroup>(ConnectedPinToObject->GetOwningNode()))
+							if (const UEdGraphPin* ConnectedPinToObject = FollowOutputPin(*NodeObject->OutputPin()))
 							{
-								ParentId = &ParentGroupNode->NodeGuid;
+								if (UCustomizableObjectNodeObjectGroup* ParentGroupNode = Cast<UCustomizableObjectNodeObjectGroup>(ConnectedPinToObject->GetOwningNode()))
+								{
+									FGuid ParentGroupNodeId = GenerationContext.GetNodeIdUnchecked(ParentGroupNode);
+									ParentId = &ParentGroupNodeId;
+								}
 							}
 						}
 					}
-				}
-				else if (UCustomizableObjectNodeObjectGroup* NodeObjectGroup = Cast<UCustomizableObjectNodeObjectGroup>(ConnectedPin->GetOwningNode()))
-				{
-					ParentId = &NodeObjectGroup->NodeGuid;
-					ValueName = TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack);
-				}
-
-				if (ParentId)
-				{
-					FMutableGraphGenerationContext::FParamInfo* ParentParamInfo = GenerationContext.GuidToParamNameMap.Find(*ParentId);
-
-					if (ParentParamInfo)
+					else if (UCustomizableObjectNodeObjectGroup* NodeObjectGroup = Cast<UCustomizableObjectNodeObjectGroup>(NodeLinkedPin->GetOwningNode()))
 					{
-						FString ParentParamName = ParentParamInfo->ParamName;
+						FGuid ParentGroupNodeId = GenerationContext.GetNodeIdUnchecked(NodeObjectGroup);
+						ParentId = &ParentGroupNodeId;
 
-						ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__ParentParamName"), 
-							ParentParamInfo->bIsToggle ? ValueName : *ParentParamName);
+						ValueName = TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack);
+					}
 
-						if (bHideWhenNotSelected)
+					if (ParentId)
+					{
+						FMutableGraphGenerationContext::FParamInfo* ParentParamInfo = GenerationContext.GuidToParamNameMap.Find(*ParentId);
+
+						if (ParentParamInfo)
 						{
-							ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__DisplayWhenParentValueEquals"), 
-								ParentParamInfo->bIsToggle ? FString("1") : ValueName);
-						}
+							FString ParentParamName = ParentParamInfo->ParamName;
 
-						if (bCollapseUnderParent)
-						{
-							ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("CollapseUnderParent"));
+							ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__ParentParamName"),
+								ParentParamInfo->bIsToggle ? ValueName : *ParentParamName);
 
-							FMutableParameterData ParentParameterUIData;
-							ParentParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__HasCollapsibleChildren"));
-							GenerationContext.ParameterUIDataMap.Add(*ParentParamName, ParentParameterUIData);
+							if (bHideWhenNotSelected)
+							{
+								ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__DisplayWhenParentValueEquals"),
+									ParentParamInfo->bIsToggle ? FString("1") : ValueName);
+							}
+
+							if (bCollapseUnderParent)
+							{
+								ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("CollapseUnderParent"));
+
+								FMutableParameterData ParentParameterUIData;
+								ParentParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__HasCollapsibleChildren"));
+								GenerationContext.ParameterUIDataMap.Add(*ParentParamName, ParentParameterUIData);
+							}
 						}
 					}
 				}
@@ -1876,10 +1955,11 @@ void FMutableComponentInfo::AccumulateBonesToRemovePerLOD(const TArray<FLODReduc
 
 #undef LOCTEXT_NAMESPACE
 
-FMutableGraphGenerationContext::FSharedSurface::FSharedSurface(uint8 InLOD, const mu::Ptr<mu::NodeSurfaceNew>& InNodeSurfaceNew)
+FMutableGraphGenerationContext::FSharedSurface::FSharedSurface(uint8 InLOD, const mu::Ptr<mu::NodeSurfaceNew>& InNodeSurfaceNew, TArray<const UCustomizableObjectNodeMacroInstance*> CurrentMacroContext)
 {
 	LOD = InLOD;
 	NodeSurfaceNew = InNodeSurfaceNew;
+	MacroContext = CurrentMacroContext;
 }
 
 

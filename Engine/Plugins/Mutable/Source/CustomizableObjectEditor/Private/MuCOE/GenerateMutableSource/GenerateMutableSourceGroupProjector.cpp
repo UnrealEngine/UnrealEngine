@@ -318,6 +318,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 	if (GroupProjectorTempData.NodeProjectorParameterPtr)
 	{
 		// Use the projector parameter uid + num to identify parameters derived from this node
+		// TODO(Max UE-247783): Get Node UID taking into account the macro context
 		FGuid NumLayersParamUid = ProjParamNode->NodeGuid;
 		NumLayersParamUid.D += 1;
 		FGuid SelectedPoseParamUid = ProjParamNode->NodeGuid;
