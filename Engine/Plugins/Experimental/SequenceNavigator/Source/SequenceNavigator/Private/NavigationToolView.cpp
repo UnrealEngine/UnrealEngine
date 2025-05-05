@@ -348,10 +348,13 @@ void FNavigationToolView::RequestRefresh()
 
 void FNavigationToolView::Refresh()
 {
-	UpdateRootVisibleItems();
-
+	// Filter items before doing anything else so we can reliably use the filter data cache.
+	// For example, in cases where a FNavigationToolAddItem is executed and a new item is added
+	// to the tree, UpdateRootVisibleItems() below uses the filter data to show/hide items.
 	bFilterUpdateRequested = true;
 	UpdateFilters();
+
+	UpdateRootVisibleItems();
 
 	UpdateItemExpansions();
 	
@@ -534,8 +537,7 @@ void FNavigationToolView::GetChildrenOfItem(const FNavigationToolItemPtr& InItem
 			continue;
 		}
 
-		const bool bShouldShowItem = ShouldShowItem(ChildItem, true, InViewMode);
-		if (bShouldShowItem)
+		if (const bool bShouldShowItem = ShouldShowItem(ChildItem, true, InViewMode))
 		{
 			// If the current item is visible in outliner, add it to the children
 			OutChildren.Add(ChildItem);
@@ -580,7 +582,7 @@ FLinearColor FNavigationToolView::GetItemBrushColor(const FNavigationToolItemPtr
 {
 	if (InItem.IsValid())
 	{
-		FLinearColor OutColor = InItem->GetItemBrushColor();
+		FLinearColor OutColor = InItem->GetItemTintColor();
 
 		// If NextSelectedItemIntoView is valid, it means we're scrolling items into view with Next/Previous, 
 		// so Make everything that's not the Current Item a bit more translucent to make the Current Item stand out

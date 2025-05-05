@@ -67,7 +67,7 @@ TSharedRef<SWidget> FNavigationToolComponent::GenerateLabelWidget(const TSharedR
 	return SNew(SNavigationToolLabelComponent, SharedThis(this), InRow);
 }
 
-FLinearColor FNavigationToolComponent::GetItemBrushColor() const
+FLinearColor FNavigationToolComponent::GetItemTintColor() const
 {
 	return FStyleColors::White25.GetSpecifiedColor();
 }

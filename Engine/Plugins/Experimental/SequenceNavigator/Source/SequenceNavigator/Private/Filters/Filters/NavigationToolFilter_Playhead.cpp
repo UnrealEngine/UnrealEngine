@@ -97,7 +97,7 @@ bool FNavigationToolFilter_Playhead::PassesFilter(FNavigationToolFilterType InIt
 		return false;
 	}
 
-	return PlayheadItem->ContainsPlayhead() == EItemContainsPlayhead::ContainsPlayhead;
+	return PlayheadItem->ContainsPlayhead() != EItemContainsPlayhead::None;
 }
 
 void FNavigationToolFilter_Playhead::OnPlayEvent()

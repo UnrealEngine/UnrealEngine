@@ -12,6 +12,7 @@
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "TrackEditors/SubTrackEditorBase.h"
+#include "Utils/NavigationToolMiscUtils.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolItemUtils"
 
@@ -173,6 +174,38 @@ void AppendSequenceDisplayNameDirtyStatus(FText& InOutDisplayName
 	{
 		InOutDisplayName = FText::Format(LOCTEXT("DirtySymbol", "{0}*"), InOutDisplayName);
 	}
+}
+
+FSlateColor GetItemBindingColor(const ISequencer& InSequencer
+	, UMovieSceneSequence& InSequence
+	, const FGuid& InObjectGuid
+	, const FSlateColor& DefaultColor)
+{
+	const TArrayView<TWeakObjectPtr<>> BoundObjects = ResolveBoundObjects(InSequencer, &InSequence, InObjectGuid);
+	if (BoundObjects.Num() > 0)
+	{
+		int32 NumValidObjects = 0;
+
+		for (const TWeakObjectPtr<>& BoundObject : BoundObjects)
+		{
+			if (BoundObject.IsValid())
+			{
+				++NumValidObjects;
+			}
+		}
+
+		if (NumValidObjects == BoundObjects.Num())
+		{
+			return DefaultColor;
+		}
+
+		if (NumValidObjects > 0)
+		{
+			return FStyleColors::Warning;
+		}
+	}
+
+	return FStyleColors::Error;
 }
 
 } // namespace UE::SequenceNavigator

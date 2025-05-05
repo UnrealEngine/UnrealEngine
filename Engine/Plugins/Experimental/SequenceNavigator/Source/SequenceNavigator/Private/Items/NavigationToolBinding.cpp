@@ -3,17 +3,17 @@
 #include "Items/NavigationToolBinding.h"
 #include "INavigationTool.h"
 #include "ISequencer.h"
+#include "Items/NavigationToolItemUtils.h"
 #include "Items/NavigationToolSequence.h"
 #include "MovieScene.h"
 #include "ScopedTransaction.h"
-#include "MVVM/Extensions/ILayerBarExtension.h"
 #include "MVVM/ObjectBindingModelStorageExtension.h"
-#include "MVVM/TrackModelStorageExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "NavigationToolScopedSelection.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Styling/SlateIconFinder.h"
+#include "Styling/StyleColors.h"
 #include "Utils/NavigationToolMiscUtils.h"
 #include "Widgets/Views/STableRow.h"
 
@@ -66,11 +66,16 @@ FText FNavigationToolBinding::GetDisplayName() const
 
 FText FNavigationToolBinding::GetClassName() const
 {
-	if (const UClass* const BoundObjectClass = GetBoundObjectClass())
+	if (WeakBoundObjectClass.IsValid())
 	{
-		return BoundObjectClass->GetDisplayNameText();
+		return WeakBoundObjectClass->GetDisplayNameText();
 	}
 	return FText::GetEmpty();
+}
+
+FSlateColor FNavigationToolBinding::GetItemLabelColor() const
+{
+	return IconColor;
 }
 
 FSlateIcon FNavigationToolBinding::GetIcon() const
@@ -89,44 +94,9 @@ FText FNavigationToolBinding::GetIconTooltipText() const
 		, FText::FromString(LexToString(Binding.GetObjectGuid())));
 }
 
-FLinearColor FNavigationToolBinding::GetItemBrushColor() const
+FSlateColor FNavigationToolBinding::GetIconColor() const
 {
-	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return FLinearColor::Red;
-	}
-
-	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!Sequence)
-	{
-		return FLinearColor::Red;
-	}
-
-	const TArrayView<TWeakObjectPtr<>> BoundObjects = ResolveBoundObjects(*Sequencer, Sequence, Binding.GetObjectGuid());
-	if (BoundObjects.Num() > 0)
-	{
-		int32 NumValidObjects = 0;
-		for (const TWeakObjectPtr<>& BoundObject : BoundObjects)
-		{
-			if (BoundObject.IsValid())
-			{
-				++NumValidObjects;
-			}
-		}
-
-		if (NumValidObjects == BoundObjects.Num())
-		{
-			return FNavigationToolItem::GetItemBrushColor();
-		}
-
-		if (NumValidObjects > 0)
-		{
-			return FLinearColor::Yellow;
-		}
-	}
-
-	return FLinearColor::Red;
+	return IconColor;
 }
 
 bool FNavigationToolBinding::IsSelected(const FNavigationToolScopedSelection& InSelection) const
@@ -247,58 +217,21 @@ EItemContainsPlayhead FNavigationToolBinding::ContainsPlayhead() const
 		return EItemContainsPlayhead::None;
 	}
 
-	FTrackModelStorageExtension* const TrackModelStorage = Sequencer->GetViewModel()->CastDynamic<FTrackModelStorageExtension>();
-	if (!TrackModelStorage)
-	{
-		return EItemContainsPlayhead::None;
-	}
-
 	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
 
-	for (UMovieSceneTrack* const Track : Binding.GetTracks())
+	for (const UMovieSceneTrack* const Track : Binding.GetTracks())
 	{
-		const TSharedPtr<FTrackModel> TrackModel = TrackModelStorage->FindModelForTrack(Track);
-		if (!TrackModel.IsValid())
+		const TArray<UMovieSceneSection*> Sections = Track->GetAllSections();
+		for (const UMovieSceneSection* const Section : Sections)
 		{
-			continue;
-		}
-
-		for (const TViewModelPtr<ILayerBarExtension>& TrackAreaModel : TrackModel->GetTrackAreaModelListAs<ILayerBarExtension>())
-		{
-			if (const TViewModelPtr<ILayerBarExtension> BarModel = TrackAreaModel.ImplicitCast())
+			if (Section->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber))
 			{
-				if (BarModel->GetLayerBarRange().Contains(PlayheadTime.Time.FrameNumber))
-				{
-					return EItemContainsPlayhead::ContainsPlayhead;
-				}
+				return EItemContainsPlayhead::ContainsPlayhead;
 			}
 		}
 	}
 
 	return EItemContainsPlayhead::None;
-}
-
-const UClass* FNavigationToolBinding::GetBoundObjectClass() const
-{
-	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return nullptr;
-	}
-
-	UMovieSceneSequence* const Sequence = GetSequence();
-	if (!Sequence)
-	{
-		return nullptr;
-	}
-
-	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!MovieScene)
-	{
-		return nullptr;
-	}
-
-	return MovieSceneHelpers::GetBoundObjectClass(Sequence, Binding.GetObjectGuid());
 }
 
 UObject* FNavigationToolBinding::GetCachedBoundObject() const
@@ -323,8 +256,12 @@ UObject* FNavigationToolBinding::CacheBoundObject()
 	const TArrayView<TWeakObjectPtr<>> WeakBoundObjects = ResolveBoundObjects(*Sequencer, Sequence, Binding.GetObjectGuid());
 	WeakBoundObject = WeakBoundObjects.IsEmpty() ? nullptr : WeakBoundObjects[0];
 
-	const UClass* const BoundObjectClass = MovieSceneHelpers::GetBoundObjectClass(Sequence, Binding.GetObjectGuid());
-	Icon = FSlateIconFinder::FindIconForClass(BoundObjectClass);
+	WeakBoundObjectClass = MovieSceneHelpers::GetBoundObjectClass(Sequence, Binding.GetObjectGuid());
+
+	Icon = FSlateIconFinder::FindIconForClass(WeakBoundObjectClass.Get());
+
+	const FSlateColor DefaultColor = FNavigationToolItem::GetItemLabelColor();
+	IconColor = GetItemBindingColor(*Sequencer, *Sequence, Binding.GetObjectGuid(), DefaultColor);
 
 	return WeakBoundObject.Get();
 }

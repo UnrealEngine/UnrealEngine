@@ -1,10 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Items/NavigationToolTrack.h"
 #include "INavigationTool.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
 #include "Items/NavigationToolItemUtils.h"
+#include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneTrack.h"
 #include "MVVM/TrackModelStorageExtension.h"
@@ -214,24 +215,30 @@ EItemContainsPlayhead FNavigationToolTrack::ContainsPlayhead() const
 		return EItemContainsPlayhead::None;
 	}
 
+	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
+
 	if (WeakSection.IsValid())
 	{
-		const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
 		return WeakSection.Pin()->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber)
 			? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
 	}
 
-	const ENavigationToolCompareState State = CompareChildrenItemState<IPlayheadExtension>(this,
-		[](const IPlayheadExtension* const InPlayheadItem)
-			{
-				return InPlayheadItem->ContainsPlayhead() == EItemContainsPlayhead::ContainsPlayhead;
-			},
-		[](const IPlayheadExtension* const InPlayheadItem)
-			{
-				return InPlayheadItem->ContainsPlayhead() != EItemContainsPlayhead::ContainsPlayhead;
-			});
+	UMovieSceneTrack* const Track = GetTrack();
+	if (!Track)
+	{
+		return EItemContainsPlayhead::None;
+	}
 
-	return static_cast<EItemContainsPlayhead>(State);
+	const TArray<UMovieSceneSection*> Sections = Track->GetAllSections();
+	for (const UMovieSceneSection* const Section : Sections)
+	{
+		if (Section->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber))
+		{
+			return EItemContainsPlayhead::ContainsPlayhead;
+		}
+	}
+
+	return EItemContainsPlayhead::None;
 }
 
 void FNavigationToolTrack::OnTrackObjectChanged()

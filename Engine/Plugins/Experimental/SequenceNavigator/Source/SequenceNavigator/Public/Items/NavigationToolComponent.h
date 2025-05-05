@@ -34,7 +34,7 @@ public:
 	virtual bool CanReceiveParentVisibilityPropagation() const override { return false; }
 	virtual TSharedRef<SWidget> GenerateLabelWidget(const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 
-	virtual FLinearColor GetItemBrushColor() const override;
+	virtual FLinearColor GetItemTintColor() const override;
 	virtual TArray<FName> GetTags() const override;
 
 	virtual bool ShowVisibility() const override { return true; }

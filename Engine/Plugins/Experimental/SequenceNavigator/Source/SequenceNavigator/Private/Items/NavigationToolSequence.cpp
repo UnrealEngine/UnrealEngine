@@ -76,8 +76,9 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 	}
 
 	const TSharedRef<FNavigationToolSequence> SharedThisRef = SharedThis(this);
-
+	const TSharedPtr<FNavigationToolProvider> Provider = GetProvider();
 	const TArray<UMovieSceneTrack*> MovieSceneTracks = MovieScene->GetTracks();
+
 	for (UMovieSceneTrack* const Track : MovieSceneTracks)
 	{
 		FNavigationToolItemPtr NewItem;
@@ -524,19 +525,35 @@ EItemContainsPlayhead FNavigationToolSequence::ContainsPlayhead() const
 		return EItemContainsPlayhead::None;
 	}
 
-	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
-
-	if (UMovieSceneSubSection* const SubSection = GetSubSection())
+	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
+	if (!IsValid(Sequence))
 	{
-		return SubSection->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber)
-			? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
+		return EItemContainsPlayhead::None;
 	}
 
-	if (UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence())
+	UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!IsValid(FocusedSequence))
 	{
-		if (UMovieScene* const RootSequenceMovieScene = RootSequence->GetMovieScene())
+		return EItemContainsPlayhead::None;
+	}
+
+	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
+
+	if (Sequence == FocusedSequence)
+	{
+		UMovieScene* const SequenceMovieScene = Sequence->GetMovieScene();
+		if (IsValid(SequenceMovieScene))
 		{
-			return RootSequenceMovieScene->GetPlaybackRange().Contains(PlayheadTime.Time.FrameNumber)
+			return SequenceMovieScene->GetPlaybackRange().Contains(PlayheadTime.Time.FrameNumber)
+				? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
+		}
+	}
+	else
+	{
+		UMovieSceneSubSection* const SubSection = GetSubSection();
+		if (IsValid(SubSection))
+		{
+			return SubSection->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber)
 				? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
 		}
 	}

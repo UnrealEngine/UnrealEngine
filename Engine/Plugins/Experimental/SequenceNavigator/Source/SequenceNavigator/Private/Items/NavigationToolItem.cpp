@@ -224,6 +224,11 @@ FNavigationToolItemId FNavigationToolItem::GetItemId() const
 	return ItemId;
 }
 
+FSlateColor FNavigationToolItem::GetItemLabelColor() const
+{
+	return FStyleColors::Foreground;
+}
+
 const FSlateBrush* FNavigationToolItem::GetIconBrush() const
 {
 	const FSlateIcon Icon = FNavigationToolExtender::FindOverrideIcon(SharedThis(this));
@@ -340,7 +345,7 @@ FReply FNavigationToolItem::AcceptDrop(const FDragDropEvent& InDragDropEvent, EI
 	return OutReply;
 }
 
-FLinearColor FNavigationToolItem::GetItemBrushColor() const
+FLinearColor FNavigationToolItem::GetItemTintColor() const
 {
 	return FStyleColors::White.GetSpecifiedColor();
 }

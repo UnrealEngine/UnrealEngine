@@ -420,6 +420,12 @@ public:
 	/** Gets the Class/Type of this Item (e.g. for Items that represent UObjects, it will be the UObject class) */
 	virtual FText GetClassName() const = 0;
 
+	/** Gets the color to use for the item label */
+	virtual FSlateColor GetItemLabelColor() const = 0;
+
+	/** Gets the color to use to tint the entire item row (all column content) */
+	virtual FLinearColor GetItemTintColor() const = 0;
+
 	/** Gets the slate icon for the item */
 	virtual FSlateIcon GetIcon() const = 0;
 
@@ -535,9 +541,6 @@ public:
 
 	/** Processes the Drag and Drop Event for this Item */
 	virtual FReply AcceptDrop(const FDragDropEvent& InDragDropEvent, const EItemDropZone InDropZone) = 0;
-
-	/** Gets the Text Color to use for the Item in the Navigation Tool (e.g. Components should be grayed out a bit) */
-	virtual FLinearColor GetItemBrushColor() const = 0;
 
 	/** Whether Ignoring Pending Kill. Useful to get underlying UObjects that are pending kill and get the pointer to it and not a null value */
 	bool IsIgnoringPendingKill() const { return HasAllFlags(ENavigationToolItemFlags::IgnorePendingKill); }

@@ -7,6 +7,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class SInlineEditableTextBlock;
+struct FSlateColor;
 
 namespace UE::SequenceNavigator
 {
@@ -44,7 +45,9 @@ public:
 
 	virtual const FInlineEditableTextBlockStyle* GetTextBlockStyle() const;
 
-private:
+	virtual FSlateColor GetForegroundColor() const;
+
+protected:
 	FNavigationToolItemWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;

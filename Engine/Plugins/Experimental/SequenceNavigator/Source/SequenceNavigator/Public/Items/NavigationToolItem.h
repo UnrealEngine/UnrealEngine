@@ -56,6 +56,8 @@ public:
 	virtual FText GetClassName() const override { return FText::GetEmpty(); }
 	virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	virtual FNavigationToolItemId GetItemId() const override final;
+	virtual FSlateColor GetItemLabelColor() const override;
+	virtual FLinearColor GetItemTintColor() const override;
 	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual FSlateColor GetIconColor() const override;
 	virtual TSharedRef<SWidget> GenerateLabelWidget(const TSharedRef<SNavigationToolTreeRow>& InRow) override;
@@ -74,7 +76,6 @@ public:
 	virtual TArray<FName> GetTags() const override { return TArray<FName>(); };
 	virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone) override;
 	virtual FReply AcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone) override;
-	virtual FLinearColor GetItemBrushColor() const override;
 	virtual FOnRenameAction& OnRenameAction() override { return OnRenameActionDelegate; }
 	virtual FOnExpansionChanged& OnExpansionChanged() override { return OnExpansionChangedDelegate; }
 	virtual bool IsExpanded() const override;

@@ -8,6 +8,7 @@
 #include "NavigationToolDefines.h"
 #include "NavigationToolSequence.h"
 
+class ISequencer;
 class UMovieSceneMetaData;
 class UMovieSceneSubSection;
 
@@ -235,5 +236,10 @@ ENavigationToolCompareState CompareArrayStateSimple(const TArray<InItemType*>& I
 
 	return ENavigationToolCompareState::PartialTrue;
 }
+
+FSlateColor GetItemBindingColor(const ISequencer& InSequencer
+	, UMovieSceneSequence& InSequence
+	, const FGuid& InObjectGuid
+	, const FSlateColor& DefaultColor = FSlateColor::UseForeground());
 
 } // namespace UE::SequenceNavigator

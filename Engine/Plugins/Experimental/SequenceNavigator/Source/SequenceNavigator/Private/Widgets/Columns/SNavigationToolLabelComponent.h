@@ -4,10 +4,13 @@
 
 #include "SNavigationToolLabelItem.h"
 
+struct FInlineEditableTextBlockStyle;
+
 namespace UE::SequenceNavigator
 {
 
 class FNavigationToolComponent;
+class SNavigationToolTreeRow;
 
 class SNavigationToolLabelComponent : public SNavigationToolLabelItem
 {
@@ -19,7 +22,9 @@ public:
 		, const TSharedRef<FNavigationToolComponent>& InItem
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
+	//~ Begin SNavigationToolLabelItem
 	virtual const FInlineEditableTextBlockStyle* GetTextBlockStyle() const override;
+	//~ End SNavigationToolLabelItem
 };
 
 } // namespace UE::SequenceNavigator

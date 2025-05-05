@@ -9,6 +9,7 @@
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "NavigationToolItem.h"
 #include "SequencerCoreFwd.h"
+#include "Styling/SlateColor.h"
 #include "Textures/SlateIcon.h"
 
 namespace UE::Sequencer
@@ -55,9 +56,10 @@ public:
 
 	virtual FText GetDisplayName() const override;
 	virtual FText GetClassName() const override;
+	virtual FSlateColor GetItemLabelColor() const override;
 	virtual FSlateIcon GetIcon() const override;
 	virtual FText GetIconTooltipText() const override;
-	virtual FLinearColor GetItemBrushColor() const override;
+	virtual FSlateColor GetIconColor() const override;
 
 	virtual bool IsSelected(const FNavigationToolScopedSelection& InSelection) const override;
 	virtual void Select(FNavigationToolScopedSelection& InSelection) const override;
@@ -85,8 +87,6 @@ public:
 	virtual EItemContainsPlayhead ContainsPlayhead() const override;
 	//~ End IPlayheadExtension
 
-	const UClass* GetBoundObjectClass() const;
-
 	const FMovieSceneBinding& GetBinding() const;
 
 	/** @return The Sequence this binding belongs to */
@@ -105,9 +105,11 @@ protected:
 
 	FMovieSceneBinding Binding;
 
+	TWeakObjectPtr<const UClass> WeakBoundObjectClass;
 	TWeakObjectPtr<> WeakBoundObject;
 
 	FSlateIcon Icon;
+	FSlateColor IconColor;
 };
 
 } // namespace UE::SequenceNavigator
