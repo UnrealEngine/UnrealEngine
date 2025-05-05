@@ -51,7 +51,7 @@ struct FPCGAttributeFilterThresholdSettings
 };
 
 /**
-* Attribute filter that allows to do "A op B" type filtering, where A is the input spatial data or Attribute set,
+* Filter elements by attribute that allows to do "A op B" type filtering, where A is the input spatial data or Attribute set,
 * and B is either a constant, another spatial data (if input is a spatial data), an Attribute set (in filter) or the input itself.
 * The filtering can be done either on properties or attributes.
 * Some examples:
@@ -77,7 +77,7 @@ public:
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("AttributeFilter")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGAttributeFilteringElement", "NodeTitle", "Attribute Filter"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGAttributeFilteringElement", "NodeTitle", "Filter Attribute Elements"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Filter; }
 
 	// Expose 2 nodes: Attribute filter and Point Filter that will not have the same defaults.
@@ -156,7 +156,7 @@ public:
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("AttributeFilterRange")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGAttributeFilteringElement", "NodeTitleRange", "Attribute Filter Range"); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGAttributeFilteringElement", "NodeTitleRange", "Filter Attribute Elements by Range"); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Filter; }
 
 	// Expose 2 nodes: "Attribute Filter Range" and "Point Filter Range" that will not have the same defaults.
@@ -217,3 +217,72 @@ class FPCGAttributeFilterRangeElement : public FPCGAttributeFilterElementBase
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };
+
+namespace PCGAttributeFilterConstants
+{
+	const FName FilterLabel = TEXT("Filter");
+	const FName FilterMinLabel = TEXT("FilterMin");
+	const FName FilterMaxLabel = TEXT("FilterMax");
+}
+
+namespace PCGAttributeFilterHelpers
+{
+	template <typename T>
+	bool ApplyCompare(const T& Input1, const T& Input2, EPCGAttributeFilterOperator Operation)
+	{
+		if (Operation == EPCGAttributeFilterOperator::Equal)
+		{
+			return PCG::Private::MetadataTraits<T>::Equal(Input1, Input2);
+		}
+		else if (Operation == EPCGAttributeFilterOperator::NotEqual)
+		{
+			return !PCG::Private::MetadataTraits<T>::Equal(Input1, Input2);
+		}
+
+		if constexpr (PCG::Private::MetadataTraits<T>::CanCompare)
+		{
+			switch (Operation)
+			{
+			case EPCGAttributeFilterOperator::Greater:
+				return PCG::Private::MetadataTraits<T>::Greater(Input1, Input2);
+			case EPCGAttributeFilterOperator::GreaterOrEqual:
+				return PCG::Private::MetadataTraits<T>::GreaterOrEqual(Input1, Input2);
+			case EPCGAttributeFilterOperator::Lesser:
+				return PCG::Private::MetadataTraits<T>::Less(Input1, Input2);
+			case EPCGAttributeFilterOperator::LesserOrEqual:
+				return PCG::Private::MetadataTraits<T>::LessOrEqual(Input1, Input2);
+			default:
+				break;
+			}
+		}
+
+		if constexpr (PCG::Private::MetadataTraits<T>::CanSearchString)
+		{
+			switch (Operation)
+			{
+			case EPCGAttributeFilterOperator::Substring:
+				return PCG::Private::MetadataTraits<T>::Substring(Input1, Input2);
+			case EPCGAttributeFilterOperator::Matches:
+				return PCG::Private::MetadataTraits<T>::Matches(Input1, Input2);
+			default:
+				break;
+			}
+		}
+
+		return false;
+	}
+
+	template <typename T>
+	bool ApplyRange(const T& Input, const T& InMin, const T& InMax, bool bMinIncluded, bool bMaxIncluded)
+	{
+		if constexpr (PCG::Private::MetadataTraits<T>::CanCompare)
+		{
+			return (bMinIncluded ? PCG::Private::MetadataTraits<T>::GreaterOrEqual(Input, InMin) : PCG::Private::MetadataTraits<T>::Greater(Input, InMin)) &&
+				(bMaxIncluded ? PCG::Private::MetadataTraits<T>::LessOrEqual(Input, InMax) : PCG::Private::MetadataTraits<T>::Less(Input, InMax));
+		}
+		else
+		{
+			return false;
+		}
+	}
+}

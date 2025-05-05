@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
+#include "Algo/AnyOf.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h" // IWYU pragma: keep
@@ -85,7 +86,7 @@ namespace PCGMetadataElementCommon
 	/**
 	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values range get from the accessor.
 	* ChunkSize influence the max number of values to get in one go with GetRange.
-	* Callback should have a signature: void(const TArrayView<T>& View, int32 Start, int32 Range)
+	* Callback should have a signature: void(const TArrayView<T>& View, int32 Start, int32 Range) or bool(const TArrayView<T>& View, int32 Start, int32 Range) which returns true if we continue, false otherwise.
 	* Return false if it process nothing.
 	*/
 	template <typename T, typename Func>
@@ -108,6 +109,8 @@ namespace PCGMetadataElementCommon
 			TempValues.SetNum(ChunkSize);
 		}
 
+		using ReturnType = decltype(Callback(TArrayView<T>{}, 0, 0));
+
 		const int32 NumberOfIterations = (NumberOfEntries + ChunkSize - 1) / ChunkSize;
 
 		for (int32 i = 0; i < NumberOfIterations; ++i)
@@ -121,7 +124,17 @@ namespace PCGMetadataElementCommon
 				return false;
 			}
 
-			Callback(View, StartIndex, Range);
+			if constexpr (std::is_same_v<ReturnType, bool>)
+			{
+				if (!Callback(View, StartIndex, Range))
+				{
+					break;
+				}
+			}
+			else
+			{
+				Callback(View, StartIndex, Range);
+			}
 		}
 
 		return true;
@@ -130,7 +143,7 @@ namespace PCGMetadataElementCommon
 	/**
 	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values get from the accessor.
 	* ChunkSize influence the max number of values to get in one go with GetRange.
-	* Callback should have a signature: void(const T& Value, int32 Index) / void(T Value, int32 Index)
+	* Callback should have a signature: void(const T& Value, int32 Index) / void(T Value, int32 Index). Can also return a bool to know if we need to continue or not.
 	* Return false if it process nothing.
 	*/
 	template <typename T, typename Func>
@@ -138,10 +151,27 @@ namespace PCGMetadataElementCommon
 	{
 		auto RangeCallback = [Callback = std::forward<Func>(InCallback)](const TArrayView<T>& View, int32 Start, int32 Range)
 		{
+			using ReturnType = decltype(Callback(T{}, 0));
+			
 			for (int32 j = 0; j < Range; ++j)
 			{
 				// We can move the value since we don't use it afterward. If the callback is taking a const ref, it's fine.
-				Callback(std::move(View[j]), Start + j);
+				if constexpr (std::is_same_v<ReturnType, bool>)
+				{
+					if (!Callback(std::move(View[j]), Start + j))
+					{
+						return false;
+					}
+				}
+				else
+				{
+					Callback(std::move(View[j]), Start + j);
+				}
+			}
+
+			if constexpr (std::is_same_v<ReturnType, bool>)
+			{
+				return true;
 			}
 		};
 
@@ -150,18 +180,30 @@ namespace PCGMetadataElementCommon
 
 	/**
 	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values ranges get from the multiple accessors.
-	* Keys needs to be the same for all accessors.
+	* There can be 1 Keys for all accessors or 1 per accessor, but in that case if Count is set to -1, it will use the first key for the number of elements to process.
 	* ChunkSize influence the max number of values to get in one go with GetRange.
-	* Callback should have a signature: void(const TArrayView<T>&... Args, int32 Start, int32 Range)
+	* Callback should have a signature: void(const TArrayView<T>&... Args, int32 Start, int32 Range). Can also return a bool to know if we need to continue.
 	* Return false if it processes nothing.
 	*/
 	template <typename... T, typename Func = TFunction<void(const TArrayView<T>&..., int32 Start, int32 Range)>>
-	bool ApplyOnMultiAccessorsRange(const IPCGAttributeAccessorKeys& Keys, const TArray<const IPCGAttributeAccessor*>& Accessors, Func&& InCallback, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType, const int32 ChunkSize = DefaultChunkSize, const int32 Count = -1)
+	bool ApplyOnMultiAccessorsRange(const TConstArrayView<IPCGAttributeAccessorKeys const*> MultiKeys, const TConstArrayView<IPCGAttributeAccessor const*> Accessors, Func&& InCallback, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType, const int32 ChunkSize = DefaultChunkSize, const int32 Count = -1)
 	{
 		// We use C++20 functionality here, so make sure we are at this version at least
 		static_assert(__cplusplus >= 202002L);
 
-		const int32 NumberOfEntries = Count < 0 ? Keys.GetNum() : Count;
+		// We support 1 key for all accessors or 1 key per accessor.
+		if (MultiKeys.IsEmpty() || Accessors.IsEmpty() || (MultiKeys.Num() != Accessors.Num() && MultiKeys.Num() != 1) || !ensure(Algo::AllOf(MultiKeys))|| !ensure(Algo::AllOf(Accessors)))
+		{
+			return false;
+		}
+
+		// Also make sure that the keys are matching in num (or just have a single entry)
+		if (!ensure(Algo::AllOf(MultiKeys, [FirstKeys=MultiKeys[0]](const IPCGAttributeAccessorKeys* Keys){ return Keys->GetNum() == FirstKeys->GetNum() || Keys->GetNum() == 1; })))
+		{
+			return false;
+		}
+
+		const int32 NumberOfEntries = Count < 0 ? MultiKeys[0]->GetNum() : Count;
 
 		if (NumberOfEntries == 0)
 		{
@@ -225,7 +267,7 @@ namespace PCGMetadataElementCommon
 			[&]
 			{
 				TArrayView<T> View(reinterpret_cast<T*>(RawBuffers[i].GetData()), Range);
-				bSuccess &= Accessors[i]->GetRange<T>(View, StartIndex, Keys, Flags);
+				bSuccess &= Accessors[i]->GetRange<T>(View, StartIndex, *MultiKeys[i % MultiKeys.Num()], Flags);
 				++i;
 			}(), ...);
 
@@ -244,32 +286,88 @@ namespace PCGMetadataElementCommon
 				return TupleType(TArrayView<T>(reinterpret_cast<T*>(RawBuffers[I].GetData()), Range)...);
 			}(std::make_index_sequence<NumArgs>{});
 
-			TempTuple.ApplyBefore(InCallback, StartIndex, Range);
+			using ReturnType = decltype(TempTuple.ApplyBefore(InCallback, StartIndex, Range));
+
+			if constexpr (std::is_same_v<ReturnType, bool>)
+			{
+				if (!TempTuple.ApplyBefore(InCallback, StartIndex, Range))
+				{
+					break;
+				}
+			}
+			else
+			{
+				TempTuple.ApplyBefore(InCallback, StartIndex, Range);
+			}
 		}
 
 		return true;
 	}
 
 	/**
-	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values get from multiple accessor.
+	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values ranges get from the multiple accessors.
 	* ChunkSize influence the max number of values to get in one go with GetRange.
-	* Callback should have a signature: void(const T&... Values, int32 Index) / void(T... Values, int32 Index)
+	* Callback should have a signature: void(const TArrayView<T>&... Args, int32 Start, int32 Range)
+	* Return false if it processes nothing.
+	*/
+	template <typename... T, typename Func = TFunction<void(const TArrayView<T>&..., int32 Start, int32 Range)>>
+	bool ApplyOnMultiAccessorsRange(const IPCGAttributeAccessorKeys& Keys, const TConstArrayView<IPCGAttributeAccessor const*> Accessors, Func&& InCallback, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType, const int32 ChunkSize = DefaultChunkSize, const int32 Count = -1)
+	{
+		const IPCGAttributeAccessorKeys* KeysPtr = &Keys;
+		return ApplyOnMultiAccessorsRange<T...>(TConstArrayView<IPCGAttributeAccessorKeys const*>(&KeysPtr, 1), Accessors, std::forward<Func>(InCallback), Flags, ChunkSize, Count);
+	}
+
+	/**
+	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values get from the multiple accessors.
+	* There can be 1 keys for all accessors or 1 per accessor, but in that case if Count is set to -1, it will use the first key for the number of elements to process.
+	* ChunkSize influence the max number of values to get in one go with GetRange.
+	* Callback should have a signature: void(const T&... Values, int32 Index) / void(T... Values, int32 Index). Can return a bool to know if we need to continue.
 	* Return false if it process nothing.
 	*/
 	template <typename ...T, typename Func = TFunction<void(const T&..., int32 Index)>>
-	bool ApplyOnMultiAccessors(const IPCGAttributeAccessorKeys& Keys, const TArray<const IPCGAttributeAccessor*>& Accessors, Func&& InCallback, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType, const int32 ChunkSize = DefaultChunkSize, const int32 Count = -1)
+	bool ApplyOnMultiAccessors(const TConstArrayView<IPCGAttributeAccessorKeys const*> MultiKeys, const TConstArrayView<IPCGAttributeAccessor const*> Accessors, Func&& InCallback, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType, const int32 ChunkSize = DefaultChunkSize, const int32 Count = -1)
 	{
 		auto RangeCallback = [Callback = std::forward<Func>(InCallback)](const TArrayView<T>& ...Views, int32 Start, int32 Range)
 		{
+			using ReturnType = decltype(Callback(Views[0]..., 0));
+
 			for (int32 j = 0; j < Range; ++j)
 			{
 				// We can move the value since we don't use it afterward. If the callback is taking a const ref, it's fine.
-				Callback(std::move(Views[j])..., Start + j);
+				if constexpr (std::is_same_v<ReturnType, bool>)
+				{
+					if (!Callback(std::move(Views[j])..., Start + j))
+					{
+						return false;
+					}
+				}
+				else
+				{
+					Callback(std::move(Views[j])..., Start + j);
+				}
+			}
+
+			if constexpr (std::is_same_v<ReturnType, bool>)
+			{
+				return true;
 			}
 		};
 
-		return ApplyOnMultiAccessorsRange<T...>(Keys, Accessors, std::move(RangeCallback), Flags, ChunkSize, Count);
-	}	
+		return ApplyOnMultiAccessorsRange<T...>(MultiKeys, Accessors, std::move(RangeCallback), Flags, ChunkSize, Count);
+	}
+
+	/**
+	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values get from the multiple accessors.
+	* ChunkSize influence the max number of values to get in one go with GetRange.
+	* Callback should have a signature: void(const T&... Values, int32 Index) / void(T... Values, int32 Index). Can return a bool to know if we need to continue.
+	* Return false if it process nothing.
+	*/
+	template <typename ...T, typename Func = TFunction<void(const T&..., int32 Index)>>
+	bool ApplyOnMultiAccessors(const IPCGAttributeAccessorKeys& Keys, const TConstArrayView<IPCGAttributeAccessor const*> Accessors, Func&& InCallback, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType, const int32 ChunkSize = DefaultChunkSize, const int32 Count = -1)
+	{
+		const IPCGAttributeAccessorKeys* KeysPtr = &Keys;
+		return ApplyOnMultiAccessors<T...>(TConstArrayView<IPCGAttributeAccessorKeys const*>(&KeysPtr, 1), Accessors, std::forward<Func>(InCallback), Flags, ChunkSize, Count);
+	}
 
 	/**
 	* Read all the values from in accessor and write to out accessor. Iterate as many times than the out accessor keys

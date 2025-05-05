@@ -17,11 +17,6 @@
 
 namespace PCGAttributeFilterConstants
 {
-	const FName DataToFilterLabel = TEXT("In");
-	const FName FilterLabel = TEXT("Filter");
-	const FName FilterMinLabel = TEXT("FilterMin");
-	const FName FilterMaxLabel = TEXT("FilterMax");
-
 	constexpr int32 ChunkSize = 256;
 
 #if WITH_EDITOR
@@ -30,69 +25,14 @@ namespace PCGAttributeFilterConstants
 	const FText FilterPinTooltip = LOCTEXT("FilterPinTooltip", "This pin accepts Statial data and Attribute Sets. If the data is Spatial, it will automatically sample input points in it. "
 		"If it is points, it will sample if \"Spatial Query\" is enabled, otherwise points number need to match with input.");
 #endif // WITH_EDITOR
+
+	constexpr int32 DefaultAliasIndex = 0;
+	constexpr int32 PointFilterAliasIndex = 1;
+	constexpr int32 AttributeFilterAliasIndex = 2;
 }
 
 namespace PCGAttributeFilterHelpers
 {
-	template <typename T>
-	bool ApplyCompare(const T& Input1, const T& Input2, EPCGAttributeFilterOperator Operation)
-	{
-		if (Operation == EPCGAttributeFilterOperator::Equal)
-		{
-			return PCG::Private::MetadataTraits<T>::Equal(Input1, Input2);
-		}
-		else if (Operation == EPCGAttributeFilterOperator::NotEqual)
-		{
-			return !PCG::Private::MetadataTraits<T>::Equal(Input1, Input2);
-		}
-
-		if constexpr (PCG::Private::MetadataTraits<T>::CanCompare)
-		{
-			switch (Operation)
-			{
-			case EPCGAttributeFilterOperator::Greater:
-				return PCG::Private::MetadataTraits<T>::Greater(Input1, Input2);
-			case EPCGAttributeFilterOperator::GreaterOrEqual:
-				return PCG::Private::MetadataTraits<T>::GreaterOrEqual(Input1, Input2);
-			case EPCGAttributeFilterOperator::Lesser:
-				return PCG::Private::MetadataTraits<T>::Less(Input1, Input2);
-			case EPCGAttributeFilterOperator::LesserOrEqual:
-				return PCG::Private::MetadataTraits<T>::LessOrEqual(Input1, Input2);
-			default:
-				break;
-			}
-		}
-
-		if constexpr (PCG::Private::MetadataTraits<T>::CanSearchString)
-		{
-			switch (Operation)
-			{
-			case EPCGAttributeFilterOperator::Substring:
-				return PCG::Private::MetadataTraits<T>::Substring(Input1, Input2);
-			case EPCGAttributeFilterOperator::Matches:
-				return PCG::Private::MetadataTraits<T>::Matches(Input1, Input2);
-			default:
-				break;
-			}
-		}
-
-		return false;
-	}
-
-	template <typename T>
-	bool ApplyRange(const T& Input, const T& InMin, const T& InMax, bool bMinIncluded, bool bMaxIncluded)
-	{
-		if constexpr (PCG::Private::MetadataTraits<T>::CanCompare)
-		{
-			return (bMinIncluded ? PCG::Private::MetadataTraits<T>::GreaterOrEqual(Input, InMin) : PCG::Private::MetadataTraits<T>::Greater(Input, InMin)) &&
-				(bMaxIncluded ? PCG::Private::MetadataTraits<T>::LessOrEqual(Input, InMax) : PCG::Private::MetadataTraits<T>::Less(Input, InMax));
-		}
-		else
-		{
-			return false;
-		}
-	}
-
 	struct ThresholdInfo
 	{
 		TUniquePtr<const IPCGAttributeAccessor> ThresholdAccessor;
@@ -288,7 +228,7 @@ EPCGDataType UPCGAttributeFilteringSettings::GetCurrentPinTypes(const UPCGPin* I
 TArray<FPCGPinProperties> UPCGAttributeFilteringSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& DataToFilterPinProperty = PinProperties.Emplace_GetRef(PCGAttributeFilterConstants::DataToFilterLabel, EPCGDataType::PointOrParam);
+	FPCGPinProperties& DataToFilterPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::PointOrParam);
 	DataToFilterPinProperty.SetRequiredPin();
 
 #if WITH_EDITOR
@@ -354,8 +294,9 @@ UPCGAttributeFilteringSettings::UPCGAttributeFilteringSettings()
 TArray<FPCGPreConfiguredSettingsInfo> UPCGAttributeFilteringSettings::GetPreconfiguredInfo() const
 {
 	TArray<FPCGPreConfiguredSettingsInfo> PreconfiguredInfo;
-	PreconfiguredInfo.Emplace(0, GetDefaultNodeTitle());
-	PreconfiguredInfo.Emplace(1, LOCTEXT("PointNodeTitle", "Point Filter"));
+	PreconfiguredInfo.Emplace(PCGAttributeFilterConstants::DefaultAliasIndex, GetDefaultNodeTitle());
+	PreconfiguredInfo.Emplace(PCGAttributeFilterConstants::PointFilterAliasIndex, LOCTEXT("PointNodeTitle", "Point Filter"));
+	PreconfiguredInfo.Emplace(PCGAttributeFilterConstants::AttributeFilterAliasIndex, LOCTEXT("AttributeNodeTitle", "Attribute Filter"));
 
 	return PreconfiguredInfo;
 }
@@ -364,7 +305,7 @@ TArray<FPCGPreConfiguredSettingsInfo> UPCGAttributeFilteringSettings::GetPreconf
 void UPCGAttributeFilteringSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
 {
 	// If index is 1, it is the default ($Density)
-	if (PreconfigureInfo.PreconfiguredIndex == 0)
+	if (PreconfigureInfo.PreconfiguredIndex != PCGAttributeFilterConstants::PointFilterAliasIndex)
 	{
 		TargetAttribute.SetAttributeName(PCGMetadataAttributeConstants::LastAttributeName);
 		ThresholdAttribute.SetAttributeName(PCGMetadataAttributeConstants::LastAttributeName);
@@ -410,8 +351,9 @@ void UPCGAttributeFilteringRangeSettings::PostLoad()
 TArray<FPCGPreConfiguredSettingsInfo> UPCGAttributeFilteringRangeSettings::GetPreconfiguredInfo() const
 {
 	TArray<FPCGPreConfiguredSettingsInfo> PreconfiguredInfo;
-	PreconfiguredInfo.Emplace(0, GetDefaultNodeTitle());
-	PreconfiguredInfo.Emplace(1, LOCTEXT("PointRangeNodeTitle", "Point Filter Range"));
+	PreconfiguredInfo.Emplace(PCGAttributeFilterConstants::DefaultAliasIndex, GetDefaultNodeTitle());
+	PreconfiguredInfo.Emplace(PCGAttributeFilterConstants::PointFilterAliasIndex, LOCTEXT("PointRangeNodeTitle", "Point Filter Range"));
+	PreconfiguredInfo.Emplace(PCGAttributeFilterConstants::AttributeFilterAliasIndex, LOCTEXT("AttributeRangeNodeTitle", "Attribute Filter Range"));
 
 	return PreconfiguredInfo;
 }
@@ -420,7 +362,7 @@ TArray<FPCGPreConfiguredSettingsInfo> UPCGAttributeFilteringRangeSettings::GetPr
 void UPCGAttributeFilteringRangeSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
 {
 	// If index is 1, it is the default ($Density)
-	if (PreconfigureInfo.PreconfiguredIndex == 0)
+	if (PreconfigureInfo.PreconfiguredIndex != PCGAttributeFilterConstants::PointFilterAliasIndex)
 	{
 		TargetAttribute.SetAttributeName(PCGMetadataAttributeConstants::LastAttributeName);
 		MinThreshold.ThresholdAttribute.SetAttributeName(PCGMetadataAttributeConstants::LastAttributeName);
@@ -490,7 +432,7 @@ EPCGDataType UPCGAttributeFilteringRangeSettings::GetCurrentPinTypes(const UPCGP
 TArray<FPCGPinProperties> UPCGAttributeFilteringRangeSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& DataToFilterPinProperty = PinProperties.Emplace_GetRef(PCGAttributeFilterConstants::DataToFilterLabel, EPCGDataType::PointOrParam);
+	FPCGPinProperties& DataToFilterPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::PointOrParam);
 	DataToFilterPinProperty.SetRequiredPin();
 
 #if WITH_EDITOR
@@ -550,7 +492,7 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 		bool bIsInputPointData = false;
 	} OperationData;
 
-	TArray<FPCGTaggedData> DataToFilter = Context->InputData.GetInputsByPin(PCGAttributeFilterConstants::DataToFilterLabel);
+	TArray<FPCGTaggedData> DataToFilter = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 	TArray<FPCGTaggedData> FirstFilterData = SecondThreshold ? Context->InputData.GetInputsByPin(PCGAttributeFilterConstants::FilterMinLabel) : Context->InputData.GetInputsByPin(PCGAttributeFilterConstants::FilterLabel);
 	TArray<FPCGTaggedData> SecondFilterData = SecondThreshold ? Context->InputData.GetInputsByPin(PCGAttributeFilterConstants::FilterMaxLabel) : TArray<FPCGTaggedData>{};
