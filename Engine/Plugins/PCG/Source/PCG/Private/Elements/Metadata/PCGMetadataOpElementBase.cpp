@@ -381,6 +381,18 @@ FString UPCGMetadataSettingsBase::GetPinDefaultValueAsString(const FName PinLabe
 
 	return FString();
 }
+
+void UPCGMetadataSettingsBase::ResetDefaultValue(const FName PinLabel)
+{
+	const FName PropertyName = PCGMetadataBase::Helpers::GetDefaultValuePropertyName(GetInputPinIndex(PinLabel));
+	if (PropertyName != NAME_None && DefaultValues.FindProperty(PropertyName))
+	{
+		Modify();
+		const EPCGMetadataTypes CurrentType = DefaultValues.GetCurrentPropertyType(PropertyName);
+		DefaultValues.RemoveProperty(PropertyName);
+		DefaultValues.CreateNewProperty(PropertyName, CurrentType);
+	}
+}
 #endif // WITH_EDITOR
 
 EPCGMetadataTypes UPCGMetadataSettingsBase::GetPinInitialDefaultValueType(const FName PinLabel) const

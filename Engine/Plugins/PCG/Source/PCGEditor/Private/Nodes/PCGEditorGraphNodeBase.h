@@ -107,6 +107,12 @@ public:
 	/** The target type is valid for this pin's default value and this pin is not already this type. */
 	bool CanConvertToDefaultValueMetadataType(FName PinLabel, EPCGMetadataTypes DataType) const;
 
+	/** User is resetting the inline constant value back to the default. */
+	void OnUserResetPinDefaultValue(FName PinLabel, UEdGraphPin* OutPin) const;
+
+	/** The pin can be reset back to the default value. */
+	bool CanResetPinDefaultValue(FName PinLabel) const;
+
 	/** Get the default value type on the pin. */
 	EPCGMetadataTypes GetPinDefaultValueType(FName PinLabel) const;
 

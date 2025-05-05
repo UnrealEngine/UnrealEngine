@@ -112,6 +112,7 @@ public:
 	UE_API virtual void ResetDefaultValues() override;
 	virtual FString GetPinInitialDefaultValueString(FName PinLabel) const override { return PCG::Private::MetadataTraits<double>::ZeroValueString(); }
 	UE_API virtual FString GetPinDefaultValueAsString(FName PinLabel) const override;
+	UE_API virtual void ResetDefaultValue(FName PinLabel) override;
 #endif // WITH_EDITOR
 
 protected:

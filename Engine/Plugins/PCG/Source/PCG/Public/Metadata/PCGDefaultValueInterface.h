@@ -50,6 +50,9 @@ public:
 	/** Resets all default values to their 'reset' value and deactivates them. */
 	virtual void ResetDefaultValues() {}
 
+	/** Resets the pin's default value to the initial value. */
+	virtual void ResetDefaultValue(FName PinLabel) {}
+
 	/** Sets the pin's default value string directly. */
 	virtual void SetPinDefaultValue(FName PinLabel, const FString& DefaultValue, bool bCreateIfNeeded = false) {}
 

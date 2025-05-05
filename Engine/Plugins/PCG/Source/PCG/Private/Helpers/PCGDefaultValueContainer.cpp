@@ -38,6 +38,11 @@ const FProperty* FPCGDefaultValueContainer::FindProperty(const FName PropertyNam
 	return PropertyDesc ? PropertyDesc->CachedProperty : nullptr;
 }
 
+void FPCGDefaultValueContainer::RemoveProperty(const FName PropertyName)
+{
+	PropertyBag.RemovePropertyByName(PropertyName);
+}
+
 EPCGMetadataTypes FPCGDefaultValueContainer::GetCurrentPropertyType(const FName PropertyName) const
 {
 	const FProperty* Property = FindProperty(PropertyName);

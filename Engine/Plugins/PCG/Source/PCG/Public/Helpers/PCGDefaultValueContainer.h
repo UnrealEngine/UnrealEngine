@@ -23,6 +23,9 @@ struct FPCGDefaultValueContainer
 	/** Finds an FProperty in the property bag. Returns nullptr if it does not exist. */
 	const FProperty* FindProperty(FName PropertyName) const;
 
+	/** Removes the property in the property bag, if it exists. */
+	void RemoveProperty(FName PropertyName);
+
 	/** Find the current metadata subtype of the specified FProperty. */
 	EPCGMetadataTypes GetCurrentPropertyType(FName PropertyName) const;
 

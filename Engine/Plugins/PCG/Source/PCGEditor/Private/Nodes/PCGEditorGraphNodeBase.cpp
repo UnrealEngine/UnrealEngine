@@ -282,6 +282,18 @@ void UPCGEditorGraphNodeBase::GetNodeContextMenuActions(UToolMenu* Menu, class U
 									FCanExecuteAction::CreateLambda([this, Pin = Context->Pin] { return IsPinDefaultValueEnabled(Pin->PinName) && !Pin->HasAnyConnections(); })));
 					}
 				}
+
+				Section.AddMenuEntry(
+					TEXT("ResetInlineConstantPin"),
+					LOCTEXT("ResetInlineConstantPinLabel", "Reset Inline Constant Value"),
+					LOCTEXT("ResetInlineConstantPinTooltip", "Reset the inline constant to its default value."),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([this, Pin = Context->Pin]
+						{
+							OnUserResetPinDefaultValue(Pin->PinName, const_cast<UEdGraphPin*>(Pin));
+						}),
+						FCanExecuteAction::CreateLambda([this, Pin = Context->Pin] { return CanResetPinDefaultValue(Pin->PinName) && !Pin->HasAnyConnections(); })));
 			}
 		}
 	}
@@ -850,6 +862,29 @@ bool UPCGEditorGraphNodeBase::CanConvertToDefaultValueMetadataType(const FName P
 
 	const IPCGSettingsDefaultValueProvider* Interface = GetDefaultValueInterface();
 	return Interface && Interface->IsPinDefaultValueMetadataTypeValid(PinLabel, DataType);
+}
+
+void UPCGEditorGraphNodeBase::OnUserResetPinDefaultValue(const FName PinLabel, UEdGraphPin* OutPin) const
+{
+	if (IPCGSettingsDefaultValueProvider* Interface = GetDefaultValueInterface())
+	{
+		FScopedTransaction Transaction(
+			*FPCGEditorCommon::ContextIdentifier,
+			LOCTEXT("PCGEditorResetInlineConstantDefaultValue", "Reset Pin Inline Constant to Default Value"),
+			OutPin ? OutPin->GetOwningNode() : nullptr);
+		Interface->ResetDefaultValue(PinLabel);
+		if (OutPin)
+		{
+			OutPin->Modify();
+			OutPin->DefaultValue = Interface->GetPinDefaultValueAsString(PinLabel);
+		}
+	}
+}
+
+bool UPCGEditorGraphNodeBase::CanResetPinDefaultValue(const FName PinLabel) const
+{
+	const IPCGSettingsDefaultValueProvider* Interface = GetDefaultValueInterface();
+	return Interface && Interface->DefaultValuesAreEnabled() && Interface->IsPinDefaultValueActivated(PinLabel);
 }
 
 EPCGMetadataTypes UPCGEditorGraphNodeBase::GetPinDefaultValueType(const FName PinLabel) const
