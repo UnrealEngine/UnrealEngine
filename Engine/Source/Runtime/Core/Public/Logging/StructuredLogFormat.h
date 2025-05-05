@@ -192,40 +192,25 @@ using FInlineLogTemplate = TLogTemplate<Logging::Private::FInlineLogTemplateStor
 /** A log template that stores its data on the heap. A reasonable default when for non-temporary templates. */
 using FUniqueLogTemplate = TLogTemplate<Logging::Private::FUniqueLogTemplateStorage>;
 
-/**
- * Create a log template with explicit lifetime management.
- *
- * Destroy with DestroyLogTemplate.
- * Prefer FInlineLogTemplate and FUniqueLogTemplate.
- */
+UE_DEPRECATED(5.6, "Use FInlineLogTemplate or FUniqueLogTemplate.")
 inline FLogTemplate* CreateLogTemplate(const TCHAR* Format, const FLogTemplateOptions& Options = {})
 {
 	return TLogTemplate<Logging::Private::FMemoryLogTemplateStorage>(Format, Options).Detach();
 }
 
-/**
- * Create a localized log template with explicit lifetime management.
- *
- * Destroy with DestroyLogTemplate.
- * Prefer FInlineLogTemplate and FUniqueLogTemplate.
- */
+UE_DEPRECATED(5.6, "Use FInlineLogTemplate or FUniqueLogTemplate.")
 inline FLogTemplate* CreateLogTemplate(const FText& Format, const FLogTemplateOptions& Options = {})
 {
 	return TLogTemplate<Logging::Private::FMemoryLogTemplateStorage>(Format, Options).Detach();
 }
 
-/**
- * Create a localized log template with explicit lifetime management.
- *
- * Destroy with DestroyLogTemplate.
- * Prefer FInlineLogTemplate and FUniqueLogTemplate.
- */
+UE_DEPRECATED(5.6, "Use FInlineLogTemplate or FUniqueLogTemplate.")
 inline FLogTemplate* CreateLogTemplate(const TCHAR* TextNamespace, const TCHAR* TextKey, const TCHAR* Format, const FLogTemplateOptions& Options = {})
 {
 	return TLogTemplate<Logging::Private::FMemoryLogTemplateStorage>(TextNamespace, TextKey, Format, Options).Detach();
 }
 
-/** Destroy a log template created by CreateLogTemplate. */
+UE_DEPRECATED(5.6, "Use FInlineLogTemplate or FUniqueLogTemplate.")
 inline void DestroyLogTemplate(FLogTemplate* Template)
 {
 	Logging::Private::DestroyLogTemplate(Template);
