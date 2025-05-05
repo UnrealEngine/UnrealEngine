@@ -59,6 +59,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FHairStrandsInstanceCommonParameters, RENDERER_API
 	SHADER_PARAMETER(uint32, bSingleGuide)
 	SHADER_PARAMETER(uint32, bPointRemapping)
 	SHADER_PARAMETER(uint32, bCurveRemapping)
+	SHADER_PARAMETER(uint32, SourcePointCount)
+	SHADER_PARAMETER(uint32, SourceCurveCount)
 	SHADER_PARAMETER(FVector3f, PositionOffset)
 	SHADER_PARAMETER(FVector3f, PrevPositionOffset)
 	SHADER_PARAMETER(FMatrix44f, LocalToWorldPrimitiveTransform)

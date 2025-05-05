@@ -68,6 +68,10 @@ float3 ReadCardPositionOffset(StructuredBuffer<float4> In, uint InIndex, uint In
 	uint						Prefix##_CurveCount; \
 	uint						Prefix##_bSimulation; \
 	uint						Prefix##_bSingleGuide; \
+	uint						Prefix##_bPointRemapping; \
+	uint						Prefix##_bCurveRemapping; \
+	uint						Prefix##_SourcePointCount; \
+	uint						Prefix##_SourceCurveCount; \
 	float4x4					Prefix##_LocalToWorldPrimitiveTransform; \
 	float4x4					Prefix##_LocalToTranslatedWorldPrimitiveTransform; \
 	uint4						Prefix##_CurveAttributeOffsets[HAIR_CURVE_ATTRIBUTE_OFFSET_COUNT]; \

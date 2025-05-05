@@ -54,6 +54,7 @@ void FHairStrandsCurves::Reset()
 	CurvesClosestGuideIDs.Reset();
 	CurvesClosestGuideWeights.Reset();
 	CurvesMapping.Reset();
+	SourceCurveCount = 0;
 }
 
 void FHairStrandsCurves::SetNum(const uint32 NumCurves, uint32 InAttributes, bool bHasMapping)
@@ -87,6 +88,7 @@ void FHairStrandsPoints::Reset()
 	PointsRoughness.Reset();
 	PointsAO.Reset();
 	PointsMapping.Reset();
+	SourcePointCount = 0;
 }
 
 void FHairStrandsPoints::SetNum(const uint32 NumPoints, uint32 InAttributes, bool bHasMapping)
@@ -606,6 +608,9 @@ void FHairStrandsBulkData::SerializeHeader(FArchive& Ar, UObject* Owner)
 	}
 	Ar << Header.ImportedAttributes;
 	Ar << Header.ImportedAttributeFlags;
+
+	Ar << Header.SourceCurveCount;
+	Ar << Header.SourcePointCount;
 
 	Ar << Header.CurveToPointCount;
 	Ar << Header.CoverageScales;

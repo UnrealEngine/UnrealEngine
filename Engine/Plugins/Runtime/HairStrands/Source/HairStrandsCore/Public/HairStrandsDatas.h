@@ -528,6 +528,9 @@ struct FHairStrandsPoints
 
 	/** Points source mapping */
 	TArray<uint32> PointsMapping;
+
+	/** Source point count */
+	uint32 SourcePointCount = 0;
 };
 
 /** Hair strands Curves attribute */
@@ -578,6 +581,9 @@ struct FHairStrandsCurves
 	
 	/** Curves source mapping */
 	TArray<uint32> CurvesMapping;
+
+	/** Source curve count */
+	uint32 SourceCurveCount = 0;
 };
 
 /** Hair strands datas that are stored on CPU */
@@ -655,6 +661,8 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 
 	uint32 GetNumCurves() const { return Header.CurveCount;  };
 	uint32 GetNumPoints() const { return Header.PointCount; };
+	uint32 GetNumSourceCurves() const { return Header.SourceCurveCount; };
+	uint32 GetNumSourcePoints() const { return Header.SourcePointCount; };
 	float  GetMaxLength() const	{ return Header.MaxLength; };
 	float  GetMaxRadius() const { return Header.MaxRadius; }
 	FVector GetPositionOffset() const { return Header.BoundingBox.GetCenter(); }
@@ -683,6 +691,10 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 		/** Imported attribute info */
 		uint32 ImportedAttributes = 0;
 		uint32 ImportedAttributeFlags = 0;
+
+		/** Imported (Source) point/curve info */
+		uint32 SourceCurveCount = 0;
+		uint32 SourcePointCount = 0;
 
 		// Map 'curve' count to 'point' count (used for CLOD)
 		TArray<uint32> CurveToPointCount;

@@ -1817,6 +1817,8 @@ FHairGroupPublicData::FVertexFactoryInput InternalComputeHairStrandsVertexInputD
 	OutVFInput.Strands.Common.bSingleGuide = (Instance->Strands.InterpolationResource && (Instance->Strands.InterpolationResource->BulkData.Header.Flags & FHairStrandsInterpolationBulkData::DataFlags_HasSingleGuideData) != 0) ? 1 : 0;
 	OutVFInput.Strands.Common.bCurveRemapping = (Instance->Strands.RestResource && (Instance->Strands.RestResource->BulkData.Header.Flags & FHairStrandsBulkData::DataFlags_HasCurveMapping) != 0) ? 1 : 0;
 	OutVFInput.Strands.Common.bPointRemapping = (Instance->Strands.RestResource && (Instance->Strands.RestResource->BulkData.Header.Flags & FHairStrandsBulkData::DataFlags_HasPointMapping) != 0) ? 1 : 0;
+	OutVFInput.Strands.Common.SourcePointCount = bUseGuideAttributeOffsets ? Instance->Guides.RestResource->GetSourcePointCount() : Instance->Strands.RestResource->GetSourcePointCount();
+	OutVFInput.Strands.Common.SourceCurveCount = bUseGuideAttributeOffsets ? Instance->Guides.RestResource->GetSourceCurveCount() : Instance->Strands.RestResource->GetSourceCurveCount();
 
 	// Add local transform assignement here ...
 

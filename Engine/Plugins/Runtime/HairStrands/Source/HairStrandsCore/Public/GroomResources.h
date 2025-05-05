@@ -208,6 +208,9 @@ struct FHairStrandsRestResource : public FHairCommonResource
 	inline uint32 GetPointCount() const { return BulkData.GetNumPoints(); }
 	inline uint32 GetCurveCount() const { return BulkData.GetNumCurves(); }
 
+	inline uint32 GetSourcePointCount() const { return BulkData.GetNumSourcePoints(); }
+	inline uint32 GetSourceCurveCount() const { return BulkData.GetNumSourceCurves(); }
+
 	uint32 CachedTangentPointCount = 0;
 };
 

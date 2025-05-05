@@ -54,7 +54,7 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	FString Out = TEXT("v19_Debug4");
+	FString Out = TEXT("v20");
 	if (IsRenderCurveEnabled())
 	{
 		Out += TEXT("_Curve3e");
@@ -604,6 +604,8 @@ namespace HairStrandsBuilder
 		OutBulkData.Header.BoundingBox.IsValid = 1;
 		OutBulkData.Header.CurveCount = HairStrands.GetNumCurves();
 		OutBulkData.Header.PointCount = HairStrands.GetNumPoints();
+		OutBulkData.Header.SourceCurveCount = HairStrands.StrandsCurves.SourceCurveCount;
+		OutBulkData.Header.SourcePointCount = HairStrands.StrandsPoints.SourcePointCount;
 		OutBulkData.Header.MinPointPerCurve = MinPointPerCurve;
 		OutBulkData.Header.MaxPointPerCurve = MaxPointPerCurve;
 		OutBulkData.Header.AvgPointPerCurve = FMath::DivideAndRoundDown(AccPointPerCurve, NumCurves);
@@ -2147,6 +2149,22 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 
 		int32 CurveNumVertices = StrandNumVertices[StrandID];
 
+		FHairStrandsRawDatas* CurrentHairStrandsDatas = nullptr;
+		FHairDescriptionGroup& Group = FindOrAdd(StrandID, Out);
+
+		// Source curve/point count needs to be kept as vanilla as possible, so we count even invalid curve and invalid point
+		if (bIsGuide)
+		{
+			Group.Guides.StrandsCurves.SourceCurveCount += 1;
+			Group.Guides.StrandsPoints.SourcePointCount += CurveNumVertices;
+		}
+		else
+		{
+			Group.Strands.StrandsCurves.SourceCurveCount += 1;
+			Group.Strands.StrandsPoints.SourcePointCount += CurveNumVertices;
+		}
+
+		// Check if the current curve has any data
 		if (CurveNumVertices <= 0)
 		{
 			continue;
@@ -2167,8 +2185,6 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			}
 		}
 
-		FHairStrandsRawDatas* CurrentHairStrandsDatas = nullptr;
-		FHairDescriptionGroup& Group = FindOrAdd(StrandID, Out);
 		bool bNumCurveValid = false;
 		if (bHasInvalidPosition)
 		{
@@ -2847,6 +2863,8 @@ void Decimate(
 	OutData.StrandsCurves.SetNum(OutCurveCount, InAttributes, bBuildSourceMapping);
 	OutData.StrandsPoints.SetNum(OutTotalPointCount, InAttributes, bBuildSourceMapping);
 	OutData.HairDensity = InData.HairDensity;
+	OutData.StrandsCurves.SourceCurveCount = InData.StrandsCurves.SourceCurveCount;
+	OutData.StrandsPoints.SourcePointCount = InData.StrandsPoints.SourcePointCount;
 
 	uint32 OutPointOffset = 0; 
 	for (uint32 OutCurveIndex = 0; OutCurveIndex < OutCurveCount; ++OutCurveIndex)

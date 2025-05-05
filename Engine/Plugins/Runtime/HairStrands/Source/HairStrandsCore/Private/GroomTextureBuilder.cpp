@@ -1170,6 +1170,8 @@ static bool TraceTextures(
 			Instance.Common.GroupCount = GroupCount;
 			Instance.Common.PointCount = GroupResource.Strands.RestResource->BulkData.GetNumPoints();
 			Instance.Common.CurveCount = GroupResource.Strands.RestResource->BulkData.GetNumCurves();
+			Instance.Common.SourcePointCount = GroupResource.Strands.RestResource->BulkData.GetNumSourcePoints();
+			Instance.Common.SourceCurveCount = GroupResource.Strands.RestResource->BulkData.GetNumSourceCurves();
 			Instance.Common.Radius = RenderingData.GeometrySettings.HairWidth * 0.5f;
 			Instance.Common.RootScale = 1.0f;
 			Instance.Common.TipScale = 1.0f;
