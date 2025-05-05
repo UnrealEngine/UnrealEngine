@@ -751,7 +751,9 @@
 
 /* Use before a class data member declaration allow it to be overlapped with other non-static data members or base class subobjects of its class. */
 #if !defined(UE_NO_UNIQUE_ADDRESS) && defined(__has_cpp_attribute)
-	#if __has_cpp_attribute(no_unique_address)
+	#if __has_cpp_attribute(msvc::no_unique_address)
+		#define UE_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]] 
+	#elif __has_cpp_attribute(no_unique_address)
 		#define UE_NO_UNIQUE_ADDRESS [[no_unique_address]]
 	#endif
 #endif

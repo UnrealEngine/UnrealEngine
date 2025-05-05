@@ -22,11 +22,9 @@ namespace UE::Core::Private
 		);
 	};
 
-	template <size_t N>
-	struct TNonIntrusiveOptionalStorage
+	// Empty structure used for bIsSet member for intrusive optional types
+	struct FEmptyOptionalFlag
 	{
-		uint8 Storage[N];
-		bool bIsSet;
 	};
 }
 
@@ -62,16 +60,17 @@ public:
 	using ElementType = OptionalType;
 
 	/** Construct an OptionalType with a valid value. */
-	[[nodiscard]] TOptional(const OptionalType& InValue)
+	[[nodiscard]] constexpr TOptional(const OptionalType& InValue)
 		: TOptional(InPlace, InValue)
 	{
 	}
-	[[nodiscard]] TOptional(OptionalType&& InValue)
+	[[nodiscard]] constexpr TOptional(OptionalType&& InValue)
 		: TOptional(InPlace, MoveTempIfPossible(InValue))
 	{
 	}
 	template <typename... ArgTypes>
-	[[nodiscard]] explicit TOptional(EInPlace, ArgTypes&&... Args)
+	[[nodiscard]] explicit constexpr TOptional(EInPlace, ArgTypes&&... Args)
+		: TypedValue(Forward<ArgTypes>(Args)...)
 	{
 		// If this fails to compile when trying to call TOptional(EInPlace, ...) with a non-public constructor,
 		// do not make TOptional a friend.
@@ -93,11 +92,10 @@ public:
 		//     // Won't compile if the caller doesn't have access to FMyType::FPrivateToken
 		//     TOptional<FMyType> Opt(InPlace, FMyType::FPrivateToken{}, 5, 3.14f, TEXT("Banana"));
 		//
-		::new((void*)&Value) OptionalType(Forward<ArgTypes>(Args)...);
 
 		if constexpr (!bUsingIntrusiveUnsetState)
 		{
-			Value.bIsSet = true;
+			bIsSet = true;
 		}
 		else
 		{
@@ -107,67 +105,66 @@ public:
 	}
 	
 	/** Construct an OptionalType with an invalid value. */
-	[[nodiscard]] TOptional(FNullOpt)
+	[[nodiscard]] constexpr TOptional(FNullOpt)
 		: TOptional()
 	{
 	}
 
+	/** Construct an OptionalType intrusively with no value; i.e. unset */
+	[[nodiscard]] constexpr TOptional() requires bUsingIntrusiveUnsetState
+		: TypedValue(FIntrusiveUnsetOptionalState{})
+	{
+	}
+
 	/** Construct an OptionalType with no value; i.e. unset */
-	[[nodiscard]] TOptional()
+	[[nodiscard]] constexpr TOptional() requires (!bUsingIntrusiveUnsetState)
+		: bIsSet(false)
+	{
+	}
+
+	// Allow trivial destruction if contained type is trivially destructible
+	constexpr ~TOptional() requires std::is_trivially_destructible_v<OptionalType> = default;
+	constexpr ~TOptional() requires (!std::is_trivially_destructible_v<OptionalType>)
 	{
 		if constexpr (bUsingIntrusiveUnsetState)
 		{
-			::new ((void*)&Value) OptionalType(FIntrusiveUnsetOptionalState{});
+			// For intrusive optionals, destroy the value regardless of whether it is set
+			DestroyValue();
 		}
-		else
+		else if (IsSet())
 		{
-			Value.bIsSet = false;
+			DestroyValue();
 		}
-	}
-
-	~TOptional()
-	{
-		Reset();
 	}
 
 	/** Copy/Move construction */
 	[[nodiscard]] TOptional(const TOptional& Other)
+		: TOptional()
 	{
 		bool bLocalIsSet = Other.IsSet();
 		if constexpr (!bUsingIntrusiveUnsetState)
 		{
-			Value.bIsSet = bLocalIsSet;
+			bIsSet = bLocalIsSet;
 		}
 		if (bLocalIsSet)
 		{
-			::new((void*)&Value) OptionalType(*(const OptionalType*)&Other.Value);
+			::new((void*)std::addressof(TypedValue)) OptionalType(Other.TypedValue);
 		}
-		else
-		{
-			if constexpr (bUsingIntrusiveUnsetState)
-			{
-				::new ((void*)&Value) OptionalType(FIntrusiveUnsetOptionalState{});
-			}
-		}
+		// Default constructor initialized unset intrusive optional if necessary
 	}
 	[[nodiscard]] TOptional(TOptional&& Other)
+		: TOptional()
 	{
 		bool bLocalIsSet = Other.IsSet();
 		if constexpr (!bUsingIntrusiveUnsetState)
 		{
-			Value.bIsSet = bLocalIsSet;
+			bIsSet = bLocalIsSet;
 		}
 		if (bLocalIsSet)
 		{
-			::new((void*)&Value) OptionalType(MoveTempIfPossible(*(OptionalType*)&Other.Value));
+			::new((void*)std::addressof(TypedValue)) OptionalType(MoveTempIfPossible(Other.TypedValue));
 		}
-		else
-		{
-			if constexpr (bUsingIntrusiveUnsetState)
-			{
-				::new ((void*)&Value) OptionalType(FIntrusiveUnsetOptionalState{});
-			}
-		}
+		// Default constructor initialized unset intrusive optional if necessary
 	}
 
 	TOptional& operator=(const TOptional& Other)
@@ -203,7 +200,7 @@ public:
 
 	TOptional& operator=(const OptionalType& InValue)
 	{
-		if (&InValue != (const OptionalType*)&Value)
+		if (std::addressof(InValue) != std::addressof(TypedValue))
 		{
 			Emplace(InValue);
 		}
@@ -211,7 +208,7 @@ public:
 	}
 	TOptional& operator=(OptionalType&& InValue)
 	{
-		if (&InValue != (const OptionalType*)&Value)
+		if (std::addressof(InValue) != std::addressof(TypedValue))
 		{
 			Emplace(MoveTempIfPossible(InValue));
 		}
@@ -225,11 +222,11 @@ public:
 			DestroyValue();
 			if constexpr (bUsingIntrusiveUnsetState)
 			{
-				::new((void*)&Value) OptionalType(FIntrusiveUnsetOptionalState{});
+				::new((void*)std::addressof(TypedValue)) OptionalType(FIntrusiveUnsetOptionalState{});
 			}
 			else
 			{
-				Value.bIsSet = false;
+				bIsSet = false;
 			}
 		}
 	}
@@ -272,11 +269,11 @@ public:
 		//     // Won't compile if the caller doesn't have access to FMyType::FPrivateToken
 		//     Opt.Emplace(FMyType::FPrivateToken{}, 5, 3.14f, TEXT("Banana"));
 		//
-		OptionalType* Result = ::new((void*)&Value) OptionalType(Forward<ArgsType>(Args)...);
+		OptionalType* Result = ::new((void*)std::addressof(TypedValue)) OptionalType(Forward<ArgsType>(Args)...);
 
 		if constexpr (!bUsingIntrusiveUnsetState)
 		{
-			Value.bIsSet = true;
+			bIsSet = true;
 		}
 		else
 		{
@@ -287,7 +284,7 @@ public:
 		return *Result;
 	}
 
-	[[nodiscard]] friend bool operator==(const TOptional& Lhs, const TOptional& Rhs)
+	[[nodiscard]] friend constexpr bool operator==(const TOptional& Lhs, const TOptional& Rhs)
 	{
 		bool bIsLhsSet = Lhs.IsSet();
 		bool bIsRhsSet = Rhs.IsSet();
@@ -301,10 +298,10 @@ public:
 			return true;
 		}
 
-		return (*(const OptionalType*)&Lhs.Value) == (*(const OptionalType*)&Rhs.Value);
+		return Lhs.TypedValue == Rhs.TypedValue;
 	}
 
-	[[nodiscard]] friend bool operator!=(const TOptional& Lhs, const TOptional& Rhs)
+	[[nodiscard]] friend constexpr bool operator!=(const TOptional& Lhs, const TOptional& Rhs)
 	{
 		return !(Lhs == Rhs);
 	}
@@ -340,63 +337,63 @@ public:
 	}
 
 	/** @return true when the value is meaningful; false if calling GetValue() is undefined. */
-	[[nodiscard]] bool IsSet() const
+	[[nodiscard]] constexpr bool IsSet() const
 	{
 		if constexpr (bUsingIntrusiveUnsetState)
 		{
-			return !(*(const OptionalType*)&Value == FIntrusiveUnsetOptionalState{});
+			return !(TypedValue == FIntrusiveUnsetOptionalState{});
 		}
 		else
 		{
-			return Value.bIsSet;
+			return bIsSet;
 		}
 	}
-	[[nodiscard]] FORCEINLINE explicit operator bool() const
+	[[nodiscard]] FORCEINLINE explicit constexpr operator bool() const
 	{
 		return IsSet();
 	}
 
 	/** @return The optional value; undefined when IsSet() returns false. */
-	[[nodiscard]] OptionalType& GetValue()
+	[[nodiscard]] constexpr OptionalType& GetValue()
 	{
 		checkf(IsSet(), TEXT("It is an error to call GetValue() on an unset TOptional. Please either check IsSet() or use Get(DefaultValue) instead."));
-		return *(OptionalType*)&Value;
+		return TypedValue;
 	}
-	[[nodiscard]] FORCEINLINE const OptionalType& GetValue() const
+	[[nodiscard]] FORCEINLINE constexpr const OptionalType& GetValue() const
 	{
 		return const_cast<TOptional*>(this)->GetValue();
 	}
 
-	[[nodiscard]] OptionalType* operator->()
+	[[nodiscard]] constexpr OptionalType* operator->()
 	{
-		return &GetValue();
+		return std::addressof(GetValue());
 	}
-	[[nodiscard]] FORCEINLINE const OptionalType* operator->() const
+	[[nodiscard]] FORCEINLINE constexpr const OptionalType* operator->() const
 	{
 		return const_cast<TOptional*>(this)->operator->();
 	}
 
-	[[nodiscard]] OptionalType& operator*()
+	[[nodiscard]] constexpr OptionalType& operator*()
 	{
 		return GetValue();
 	}
-	[[nodiscard]] FORCEINLINE const OptionalType& operator*() const
+	[[nodiscard]] FORCEINLINE constexpr const OptionalType& operator*() const
 	{
 		return const_cast<TOptional*>(this)->operator*();
 	}
 
 	/** @return The optional value when set; DefaultValue otherwise. */
-	[[nodiscard]] const OptionalType& Get(const OptionalType& DefaultValue UE_LIFETIMEBOUND) const UE_LIFETIMEBOUND
+	[[nodiscard]] constexpr const OptionalType& Get(const OptionalType& DefaultValue UE_LIFETIMEBOUND) const UE_LIFETIMEBOUND
 	{
-		return IsSet() ? *(const OptionalType*)&Value : DefaultValue;
+		return IsSet() ? TypedValue : DefaultValue;
 	}
 
 	/** @return A pointer to the optional value when set, nullptr otherwise. */
-	[[nodiscard]] OptionalType* GetPtrOrNull()
+	[[nodiscard]] constexpr OptionalType* GetPtrOrNull()
 	{
-		return IsSet() ? (OptionalType*)&Value : nullptr;
+		return IsSet() ? std::addressof(TypedValue) : nullptr;
 	}
-	[[nodiscard]] FORCEINLINE const OptionalType* GetPtrOrNull() const
+	[[nodiscard]] FORCEINLINE constexpr const OptionalType* GetPtrOrNull() const
 	{
 		return const_cast<TOptional*>(this)->GetPtrOrNull();
 	}
@@ -407,18 +404,15 @@ private:
 	 */
 	FORCEINLINE void DestroyValue()
 	{
-		if constexpr (bUsingIntrusiveUnsetState)
-		{
-			DestructItem((OptionalType*)&Value);
-		}
-		else
-		{
-			DestructItem((OptionalType*)Value.Storage);
-		}
+		DestructItem(std::addressof(TypedValue));
 	}
 
-	using ValueStorageType = std::conditional_t<bUsingIntrusiveUnsetState, uint8[sizeof(OptionalType)], UE::Core::Private::TNonIntrusiveOptionalStorage<sizeof(OptionalType)>>;
-	alignas(OptionalType) ValueStorageType Value;
+	union
+	{
+		OptionalType TypedValue;
+	};
+	// Set flag takes up no space if bIsUsingIntrusiveUnsetState
+	UE_NO_UNIQUE_ADDRESS std::conditional_t<bUsingIntrusiveUnsetState, UE::Core::Private::FEmptyOptionalFlag, bool> bIsSet;
 };
 
 template<typename OptionalType>
