@@ -14,6 +14,7 @@
 #include "Serialization/Formatters/JsonArchiveOutputFormatter.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/Package.h"
@@ -681,14 +682,16 @@ void FJsonStringifyImpl::WriteStructToJson(const void* StructInstance, const voi
 	const UScriptStruct* DefaultInstancedStructType = DefaultInstanceTyped ? 
 		DefaultInstanceTyped->GetScriptStruct() : nullptr;
 
-	// for structs with an ambiguous type (like instanced structs), we want to disambiguate
-	// the type stored in the json:
+	// For structs with an ambiguous type (like instanced structs), we want to disambiguate
+	// the type stored in the json, additionally for UPropertyBag, which is a transient 
+	// non native struct and is regenerated on load we want to store its current layout.
+	// It's possible we could allow structures to customize their representation, but 
+	// there are enough serialization customization facilities already and I do not want
+	// to introduce more.
+	const UPropertyBag* const PropertyBag = Cast<UPropertyBag>(InstancedStructType);
 	const bool bWriteStructType = InstancedStructType && 
-		// UPropertyBag is a transient non native struct, and is regenerated on load. It 
-		// is not meant to have persisent identity - so we don't want to even try
-		// to write it out:
-		(!InstancedStructType->HasAnyFlags(RF_Transient) || InstancedStructType->IsNative());
-		
+		!PropertyBag;
+
 	TUniquePtr<FInstancedStruct> FallbackStruct;
 	if(InstancedStructType)
 	{
@@ -710,12 +713,16 @@ void FJsonStringifyImpl::WriteStructToJson(const void* StructInstance, const voi
 
 	FPendingScope ObjectStartIdentifier( 
 		this, 
-		[Impl = this, Struct, bWriteStructType]() 
+		[Impl = this, InstancedStructType, bWriteStructType, PropertyBag]() 
 		{ 
 			Impl->Writer->WriteObjectStartInline(); 
-			if(bWriteStructType)
+			if(PropertyBag)
 			{
-				Impl->Writer->WriteUtf8Value(UE_JSON_SCRIPTSTRUCT_TCHAR, Impl->WriteObjectReference(Struct));
+				Impl->WritePropertyBagDescToJson(PropertyBag);
+			}
+			else if(bWriteStructType)
+			{
+				Impl->Writer->WriteUtf8Value(UE_JSON_SCRIPTSTRUCT_TCHAR, Impl->WriteObjectReference(InstancedStructType));
 			}
 		}, 
 		[Impl = this]() { Impl->Writer->WriteObjectEnd(); }
@@ -844,6 +851,21 @@ void FJsonStringifyImpl::WriteOptionalToJson(const void* OptionalInstnace, const
 		Writer->WriteIdentifierPrefix(UE_JSON_OPTIONAL_VALUE_KEY_TCHAR);
 		WriteValueToJson(ValueAddress, nullptr, OptionalProperty->GetValueProperty());
 	}
+	Writer->WriteObjectEnd();
+}
+
+void FJsonStringifyImpl::WritePropertyBagDescToJson(const UPropertyBag* PropertyBag)
+{
+	const FArrayProperty* PropertyDescsProperty = CastFieldChecked<FArrayProperty>(
+		PropertyBag->GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UPropertyBag, PropertyDescs)));
+
+	Writer->WriteIdentifierPrefix(UE_JSON_PROPERTYBAG_TCHAR);
+	Writer->WriteObjectStartInline();
+	Writer->WriteIdentifierPrefix(UE_JSON_PROPERTYDESCS_TCHAR);
+	WriteArrayToJson(
+		PropertyDescsProperty->ContainerPtrToValuePtr<void>(PropertyBag),
+		PropertyDescsProperty
+	);
 	Writer->WriteObjectEnd();
 }
 

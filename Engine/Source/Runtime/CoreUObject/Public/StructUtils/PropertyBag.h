@@ -1261,7 +1261,7 @@ class UPropertyBagMissingObject : public UObject
 	GENERATED_BODY()
 };
 
-
+namespace UE::Private { struct FJsonStringifyImpl; }
 /**
  * A script struct that is used to store the value of the property bag instance.
  * References to UPropertyBag cannot be serialized, instead the array of the properties
@@ -1325,7 +1325,9 @@ protected:
 
 	std::atomic<int32> RefCount = 0;
 	
+	// both of these types need to serialize their property bag:
 	friend struct FInstancedPropertyBag;
+	friend struct ::UE::Private::FJsonStringifyImpl;
 };
 
 #undef UE_API

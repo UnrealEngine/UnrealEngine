@@ -12,6 +12,7 @@ class FArrayProperty;
 class FSetProperty;
 class FMapProperty;
 class FOptionalProperty;
+class UPropertyBag;
 
 namespace UE::Private 
 {
@@ -61,6 +62,7 @@ private:
 	void WriteSetToJson(const void* SetInstance, const FSetProperty* SetProperty);
 	void WriteMapToJson(const void* MapInstance, const FMapProperty* MapProperty);
 	void WriteOptionalToJson(const void* OptionalInstnace, const FOptionalProperty* OptionalProperty);
+	void WritePropertyBagDescToJson(const UPropertyBag* PropertyBag);
 
 	TArray<uint8> SerialDataToJson(const UObject* Object, int32 InitialIndentLevel);
 #if WITH_TEXT_ARCHIVE_SUPPORT
