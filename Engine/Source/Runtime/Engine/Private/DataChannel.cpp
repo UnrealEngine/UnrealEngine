@@ -2513,7 +2513,7 @@ void UActorChannel::MoveMappedObjectToUnmapped(const UObject* Object)
 	}
 }
 
-void UActorChannel::DestroyActorAndComponents()
+void UActorChannel::DestroyActorAndComponents(EChannelCloseReason Reason)
 {
 	// Destroy any sub-objects we created
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2686,11 +2686,11 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 			{
 				UE_LOG(LogNetTraffic, Verbose, TEXT("UActorChannel::CleanUp: Skipped Destroying NetStartupActor %s due to EChannelCloseReason::LevelUnloaded"), *Describe());
 			}
-			else if (!Actor->bNetTemporary && Actor->GetWorld() != NULL && !IsEngineExitRequested() && Connection->Driver->ShouldClientDestroyActor(Actor))
+			else if (!Actor->bNetTemporary && Actor->GetWorld() != NULL && !IsEngineExitRequested() && Connection->Driver->ShouldClientDestroyActor(Actor, CloseReason))
 			{
 				UE_LOG(LogNetDormancy, Verbose, TEXT("UActorChannel::CleanUp: Destroying Actor (ChIndex: %i): %s"), ChIndex, *GetFullNameSafe(Actor));
 
-				DestroyActorAndComponents();
+				DestroyActorAndComponents(CloseReason);
 			}
 		}
 	}

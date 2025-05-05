@@ -63,6 +63,7 @@
 #include "Engine/SCS_Node.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "Engine/PackageMapClient.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/RemoteExecutor.h"
@@ -1312,7 +1313,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 					{
 						if (Driver.NetDriver != nullptr && Driver.NetDriver->ShouldReplicateActor(this))
 						{
-							Driver.NetDriver->NotifyActorDestroyed(this);
+							Driver.NetDriver->NotifyActorDestroyed(this, false, EChannelCloseReason::Migrated);
 						}
 					}
 				}
@@ -1333,6 +1334,18 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 
 			// Unregister the actor's tick function
 			RegisterAllActorTickFunctions(/*bRegisterTickFunctions*/ false, /*bIncludeComponents*/ true);
+		}
+
+		if (MigrationSendType == EObjectMigrationSendType::ReturnBorrowed)
+		{
+			if (GetWorld()->GetNetDriver()->GuidCache->RemoveNetGUID(this))
+			{
+				UE_LOG(LogActor, Verbose, TEXT("Deregistering loaned object %s from the NetGUID cache."), *this->GetName());
+			}
+			else
+			{
+				UE_LOG(LogActor, Warning, TEXT("Loaned object %s isn't registered in the NetGUID cache."), *GetName());
+			}
 		}
 	}
 	else if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
@@ -1413,6 +1426,30 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 				GetLevel()->TryAddActorToList(this, bOnlyAddIfUnique);
 			}
 		}
+
+		if (MigrationRecvType == EObjectMigrationRecvType::Borrowed)
+		{
+			TSharedPtr<FNetGUIDCache>& GuidCache = GetWorld()->GetNetDriver()->GuidCache;
+			const bool bIsStatic = !GuidCache->IsDynamicObject(this);
+			FRemoteObjectId RemoteObjectId = FRemoteObjectId(this);
+			FNetworkGUID NetGUID = FNetGUIDCache::GetNetworkGUIDFromRemoteObjectId(RemoteObjectId, bIsStatic);
+
+			UE_LOG(LogActor, Verbose, TEXT("Registering borrowed object %s (NetGUID=%s RemoteObjectId=%s) in the NetGUID cache."),
+				   *this->GetName(),
+				   *NetGUID.ToString(),
+				   *RemoteObjectId.ToString());
+
+			if (!GuidCache->GetNetGUID(this).IsValid())
+			{
+				GuidCache->RegisterNetGUID_Server(NetGUID, this);
+			}
+			else
+			{
+				UE_LOG(LogActor, Warning, TEXT("Borrowed object %s is already registered in the NetGUID cache."), *GetName());
+			}
+		}
+
+		ActorHasBegunPlay = EActorBeginPlayState::HasBegunPlay;
 	}
 }
 

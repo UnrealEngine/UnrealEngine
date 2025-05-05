@@ -12,11 +12,17 @@ class UObjectBase;
 class UObject;
 class FArchive;
 
+constexpr int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
+constexpr int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 53;
+
+constexpr uint64 MAX_REMOTE_OBJECT_SERVER_ID = ((uint64_t)1 << REMOTE_OBJECT_SERVER_ID_BIT_SIZE) - 1;
+constexpr uint64 MAX_REMOTE_OBJECT_SERIAL_NUMBER = ((uint64_t)1 << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE) - 1;
+
 enum class ERemoteServerIdConstants : uint32
 {
 	Invalid = 0,
 	FirstValid,
-	Max = (1 << 10) - 1,
+	Max = MAX_REMOTE_OBJECT_SERVER_ID,
 
 	Database = Max,
 	Asset = Max - 1,
@@ -103,8 +109,9 @@ private:
 	{
 		struct
 		{
-			uint64 SerialNumber : 54;
-			uint64 ServerId : 10;
+			uint64 Reserved : 1;	/* Reserved for static flag in NetGUID */
+			uint64 SerialNumber : REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE;
+			uint64 ServerId : REMOTE_OBJECT_SERVER_ID_BIT_SIZE;
 		};
 		uint64 Id = 0;
 	};
@@ -113,10 +120,20 @@ public:
 
 	FRemoteObjectId() = default;
 
+	static FRemoteObjectId CreateFromInt(uint64 InRawId)
+	{
+		FRemoteObjectId RemoteObjectId;
+		RemoteObjectId.Id = InRawId;
+		return RemoteObjectId;
+	}
+
 	FRemoteObjectId(FRemoteServerId InServerId, uint64 InSerialNumber)
 		: SerialNumber(InSerialNumber)
 		, ServerId(InServerId.Id)
 	{
+		// Make sure the arguments will fit into the different bitfields.
+		ensure((uint64_t)SerialNumber <= MAX_REMOTE_OBJECT_SERIAL_NUMBER);
+		ensure((uint64_t)InServerId.Id <= MAX_REMOTE_OBJECT_SERVER_ID);
 	}
 
 	explicit COREUOBJECT_API FRemoteObjectId(const UObjectBase* InObject);
@@ -172,7 +189,7 @@ public:
 
 	COREUOBJECT_API FString ToString() const;
 
-	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
+	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
 
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id);
 };

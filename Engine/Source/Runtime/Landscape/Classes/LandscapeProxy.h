@@ -891,7 +891,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bIsRegisteredWithSubsystem : 1 = false;
 
 	/** Used to detect incorrect registration/unregistration behavior */
-	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<ULandscapeSubsystem> RegisteredToSubsystem;
 
 	/** Data set at creation time */

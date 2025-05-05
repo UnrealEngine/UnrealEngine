@@ -127,5 +127,27 @@ public:
 
 	/** Set to true if last received move request  is bad and needs correction */
 	uint8 bLastRequestNeedsForcedUpdates : 1;
+
+	virtual void Serialize(FArchive& Archive)
+	{
+		if (Archive.IsMigratingRemoteObjects())
+		{
+			Archive << ServerTimeStamp;
+			Archive << ServerTimeBeginningForcedUpdates;
+			Archive << ServerTimeLastForcedUpdate;
+			
+			bool bTempTriggeringForcedUpdates = bTriggeringForcedUpdates;
+			Archive << bTempTriggeringForcedUpdates;
+			bTriggeringForcedUpdates = bTempTriggeringForcedUpdates;
+
+			bool bTempForcedUpdateDurationExceeded = bForcedUpdateDurationExceeded;
+			Archive << bTempForcedUpdateDurationExceeded;
+			bForcedUpdateDurationExceeded = bTempForcedUpdateDurationExceeded;
+
+			bool bTempLastRequestNeedsForcedUpdates = bLastRequestNeedsForcedUpdates;
+			Archive << bTempLastRequestNeedsForcedUpdates;
+			bLastRequestNeedsForcedUpdates = bTempLastRequestNeedsForcedUpdates;
+		}
+	}
 };
 

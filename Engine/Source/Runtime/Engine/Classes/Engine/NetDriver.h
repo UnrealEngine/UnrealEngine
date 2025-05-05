@@ -1754,7 +1754,7 @@ public:
 	ENGINE_API virtual void AddNetworkActor(AActor* Actor);
 
 	/** Called when a spawned actor is destroyed. */
-	ENGINE_API virtual void NotifyActorDestroyed( AActor* Actor, bool IsSeamlessTravel=false );
+	ENGINE_API virtual void NotifyActorDestroyed(AActor* Actor, bool IsSeamlessTravel = false, EChannelCloseReason CloseReason = EChannelCloseReason::Destroyed);
 
 	void NotifySubObjectDestroyed(UObject* SubObject);
 
@@ -1765,7 +1765,7 @@ public:
 	/** Called when an actor is renamed. */
 	ENGINE_API virtual void NotifyActorRenamed(AActor* Actor, UObject* PreviousOuter, FName PreviousName);
 
-	ENGINE_API void RemoveNetworkActor(AActor* Actor);
+	ENGINE_API virtual void RemoveNetworkActor(AActor* Actor);
 
 	/** Called when an authoritative actor wants to delete a replicated subobject on the clients it was already replicated to */
 	void DeleteSubObjectOnClients(AActor* Actor, UObject* SubObject);
@@ -2024,7 +2024,7 @@ public:
 	ENGINE_API virtual bool ShouldCallRemoteFunction(UObject* Object, UFunction* Function, const FReplicationFlags& RepFlags) const;
 
 	/** Returns true if clients should destroy the actor when the channel is closed. */
-	ENGINE_API virtual bool ShouldClientDestroyActor(AActor* Actor) const;
+	ENGINE_API virtual bool ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason = EChannelCloseReason::Destroyed) const;
 
 	/** Called when an actor channel is remotely opened for an actor. */
 	ENGINE_API virtual void NotifyActorChannelOpen(UActorChannel* Channel, AActor* Actor);

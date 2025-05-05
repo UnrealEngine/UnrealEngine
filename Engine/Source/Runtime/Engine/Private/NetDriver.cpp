@@ -835,7 +835,7 @@ void UNetDriver::AddNetworkActor(AActor* Actor)
 	LLM_SCOPE_BYTAG(NetDriver);
 	ensureMsgf(Actor == nullptr || !(Actor->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject)), TEXT("%s is a CDO or Archetype and should not be replicated."), *GetFullNameSafe(Actor));
 
-	UE_LOG(LogNetLifecycle, Log, TEXT("Registering for replication: Actor: %s"), *GetFullNameSafe(Actor));
+	UE_LOG(LogNetLifecycle, Log, TEXT("[%s] Registering for replication: Actor: %s"), *GetName(), *GetFullNameSafe(Actor));
 
 #if UE_WITH_IRIS
 	// We currently only want to do this on the server as we want to replicate the actor to the client
@@ -4064,7 +4064,7 @@ bool UNetDriver::CanCreateDestructionInfo() const
 	return !GIsReconstructingBlueprintInstances && !UE::Net::ShouldIgnoreStaticActorDestruction();
 }
 
-void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel)
+void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel, EChannelCloseReason CloseReason)
 {
 #if UE_WITH_IRIS
 	if (ReplicationSystem)
@@ -4133,7 +4133,7 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel)
 			{
 				check(Channel->OpenedLocally);
 				Channel->bClearRecentActorRefs = false;
-				Channel->Close(EChannelCloseReason::Destroyed);
+				Channel->Close(CloseReason);
 			}
 			else
 			{
@@ -4174,7 +4174,7 @@ void UNetDriver::NotifySubObjectDestroyed(UObject* SubObject)
 void UNetDriver::RemoveNetworkActor(AActor* Actor)
 {
 	LLM_SCOPE_BYTAG(NetDriver);
-	UE_LOG(LogNetLifecycle, Log, TEXT("Deregistering for replication: Actor: %s"), *GetFullNameSafe(Actor));
+	UE_LOG(LogNetLifecycle, Log, TEXT("[%s] Deregistering for replication: Actor: %s"), *GetName(), *GetFullNameSafe(Actor));
 
 	// This is a hack: Sometimes world streaming will stream out levels even though some players can still see them
 	// Usually this is not a problem since the clients will remove the actors when it's told the level is gone. 
@@ -8010,7 +8010,7 @@ bool UNetDriver::ShouldCallRemoteFunction(UObject* Object, UFunction* Function, 
 	return ((!IsServer() || RepFlags.bNetOwner) && !RepFlags.bIgnoreRPCs);
 }
 
-bool UNetDriver::ShouldClientDestroyActor(AActor* Actor) const
+bool UNetDriver::ShouldClientDestroyActor(AActor* Actor, EChannelCloseReason CloseReason) const
 {
 	return (Actor && !Actor->IsA(ALevelScriptActor::StaticClass()));
 }

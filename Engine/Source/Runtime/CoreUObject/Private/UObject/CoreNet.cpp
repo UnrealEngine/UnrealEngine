@@ -686,6 +686,8 @@ const TCHAR* LexToString(const EChannelCloseReason Value)
 		return TEXT("Relevancy");
 	case EChannelCloseReason::TearOff:
 		return TEXT("TearOff");
+	case EChannelCloseReason::Migrated:
+		return TEXT("Migrated");
 	}
 
 	return TEXT("Unknown");

@@ -194,7 +194,8 @@ namespace UE::Net::Private
 class FNetGUIDCache
 {
 public:
-	ENGINE_API FNetGUIDCache( UNetDriver * InDriver );
+	ENGINE_API FNetGUIDCache(UNetDriver* InDriver, uint64 NetworkGuidSeed = 0);
+	ENGINE_API virtual ~FNetGUIDCache() {};
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FNetGUIDCache(FNetGUIDCache&&) = default;
@@ -220,12 +221,12 @@ public:
 	ENGINE_API void			CleanReferences();
 	ENGINE_API bool			SupportsObject( const UObject* Object, const TWeakObjectPtr<UObject>* WeakObjectPtr=nullptr /** Optional: pass in existing weakptr to prevent this function from constructing one internally */ ) const;
 	ENGINE_API bool			IsDynamicObject( const UObject* Object );
-	ENGINE_API bool			IsNetGUIDAuthority() const;
+	ENGINE_API virtual bool	IsNetGUIDAuthority() const;
 	ENGINE_API FNetworkGUID	GetOrAssignNetGUID( UObject* Object, const TWeakObjectPtr<UObject>* WeakObjectPtr=nullptr /** Optional: pass in existing weakptr to prevent this function from constructing one internally */ );
 	ENGINE_API FNetworkGUID	GetNetGUID( const UObject* Object ) const;
 	ENGINE_API FNetworkGUID	GetOuterNetGUID( const FNetworkGUID& NetGUID ) const;
-	ENGINE_API FNetworkGUID	AssignNewNetGUID_Server( UObject* Object );
-	ENGINE_API FNetworkGUID	AssignNewNetGUIDFromPath_Server( const FString& PathName, UObject* ObjOuter, UClass* ObjClass );
+	ENGINE_API virtual FNetworkGUID	AssignNewNetGUID_Server( UObject* Object );
+	ENGINE_API virtual FNetworkGUID	AssignNewNetGUIDFromPath_Server( const FString& PathName, UObject* ObjOuter, UClass* ObjClass );
 	ENGINE_API void			RegisterNetGUID_Internal( const FNetworkGUID& NetGUID, const FNetGuidCacheObject& CacheObject );
 	ENGINE_API void			RegisterNetGUID_Server( const FNetworkGUID& NetGUID, UObject* Object );
 	ENGINE_API void			RegisterNetGUID_Client( const FNetworkGUID& NetGUID, const UObject* Object );
@@ -248,6 +249,8 @@ public:
 	ENGINE_API bool			ShouldAsyncLoad() const;
 	ENGINE_API bool			CanClientLoadObject( const UObject* Object, const FNetworkGUID& NetGUID ) const;
 	ENGINE_API FString			Describe(const FNetworkGUID& NetGUID) const;
+
+	ENGINE_API bool 		RemoveNetGUID(const UObject* Object);
 
 	ENGINE_API void			AsyncPackageCallback(const FName& PackageName, UPackage * Package, EAsyncLoadingResult::Type Result);
 
@@ -291,6 +294,11 @@ public:
 	EAsyncLoadMode									AsyncLoadMode;
 
 	bool											IsExportingNetGUIDBunch;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	static FNetworkGUID GetNetworkGUIDFromRemoteObjectId(const FRemoteObjectId RemoteObjectId, const bool bIsStatic);
+	static FRemoteObjectId GetRemoteObjectIdFromNetworkGUID(const FNetworkGUID NetGuid);
+#endif
 
 private:
 

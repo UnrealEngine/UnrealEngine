@@ -19,6 +19,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "String/LexFromString.h"
+#include "Hash/CityHash.h"
 #include <atomic>
 
 DEFINE_LOG_CATEGORY(LogRemoteObject);
@@ -673,7 +674,7 @@ namespace UE::CoreUObject::Private
 #define UE_WITH_REMOTE_ASSET_ID 1 // set this to 0 to disable remote asset IDs
 #endif
 
-FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, EInternalObjectFlags InInitialFlags /*= EInternalObjectFlags::None*/)
+FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, const TCHAR* InName, EInternalObjectFlags InInitialFlags /*= EInternalObjectFlags::None*/)
 {
 	using namespace UE::RemoteObject::Private;
 	using namespace UE::CoreUObject::Private;
@@ -719,13 +720,38 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, EInternalObject
 #endif // UE_WITH_REMOTE_ASSET_ID
 
 	FRemoteObjectId Result;
+
 	if (!bIsAsset)
 	{
 		Result = FRemoteObjectId(RemoteServerId, RemoteObjectSerialNumber.fetch_add(1));
+		UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectId::Generate: Type=Dynamic Object=%s RemoteId=%s"), InObject ? *InObject->GetFName().ToString() : TEXT("None"), *Result.ToString());
 	}
 	else
 	{
-		Result = FRemoteObjectId(FRemoteServerId(ERemoteServerIdConstants::Asset), AssetObjectSerialNumber.fetch_add(1));
+		// An asset must have the same remote object id on each game server. In order to achieve this the object's full path is converted into a 53-bit hash (the lower
+		// 53 bits of a 64-bit hash) and used as the remote id.
+
+		FString ObjectOuterPath = (InObject && InObject->GetOuter()) ? InObject->GetOuter()->GetPathName() : TEXT("");
+		FString ObjectName(InName);
+
+		FStringBuilderBase ObjectPathBuilder;
+		if (ObjectOuterPath.Len() > 0)
+		{
+			ObjectPathBuilder << ObjectOuterPath;
+			ObjectPathBuilder << SUBOBJECT_DELIMITER_CHAR;
+		}
+		ObjectPathBuilder << ObjectName;
+
+		const uint64 ObjectPathHash64 = CityHash64(
+			reinterpret_cast<const char*>(ObjectPathBuilder.GetData()), 
+			ObjectPathBuilder.Len() * sizeof(FStringBuilderBase::ElementType)
+		);
+
+		const uint64 MaskLowBits = (1ULL << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE) - 1;
+		const uint64 ObjectPathHash53 = ObjectPathHash64 & MaskLowBits;
+
+		Result = FRemoteObjectId(FRemoteServerId(ERemoteServerIdConstants::Asset), ObjectPathHash53);
+		UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectId::Generate: Type=Asset Object=%s RemoteId=%s Base64BitHash=%llu"), ObjectPathBuilder.ToString(), *Result.ToString(), ObjectPathHash64);
 	}
 
 	return Result;

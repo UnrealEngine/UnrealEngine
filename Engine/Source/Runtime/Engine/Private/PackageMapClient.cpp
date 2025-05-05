@@ -44,6 +44,10 @@ static const int GUID_PACKET_ACKED		= -1;
 
 CSV_DEFINE_CATEGORY(PackageMap, true);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+DEFINE_LOG_CATEGORY_STATIC(LogNetPackageMapRemoteObject, Warning, All);
+#endif
+
 /**
  * Don't allow infinite recursion of InternalLoadObject - an attacker could
  * send malicious packets that cause a stack overflow on the server.
@@ -509,6 +513,11 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 	FNetworkGUID NetGUID;
 	UObject *NewObj = Actor;
 	SerializeObject(Ar, AActor::StaticClass(), NewObj, &NetGUID);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("UPackageMapClient::SerializeNewActor: Actor=%s NetGUID=%s"),
+		   *GetNameSafe(NewObj), *NetGUID.ToString());
+#endif
 
 	if ( Ar.IsError() )
 	{
@@ -1114,6 +1123,28 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 	if ( NetGUID.IsValid() && !NetGUID.IsDefault() )
 	{
 		Object = GetObjectFromNetGUID( NetGUID, GuidCache->IsExportingNetGUIDBunch );
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Looking up NetGUID %s in the local cache and found '%s'"), *NetGUID.ToString(), *GetNameSafe(Object));
+
+		if (Object == nullptr)
+		{
+			FRemoteObjectId RemoteObjectId = FNetGUIDCache::GetRemoteObjectIdFromNetworkGUID(NetGUID);
+			if (UE::RemoteObject::Handle::IsRemote(RemoteObjectId))
+			{
+				if (AutoRTFM::IsTransactional())
+				{
+					UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Dereferencing a remote NetGUID %s (%s)."), *NetGUID.ToString(), *RemoteObjectId.ToString());
+					TObjectPtr<UObject> RemoteObjectPtr = TObjectPtr<UObject>(FObjectPtr(RemoteObjectId));
+					Object = RemoteObjectPtr.Get();
+				}
+				else
+				{
+					UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Dereferencing a remote NetGUID %s (%s) that is outside a transaction."), *NetGUID.ToString(), *RemoteObjectId.ToString());
+				}
+			}
+		}
+#endif
 
 		UE_LOG(LogNetPackageMap, VeryVerbose, TEXT( "InternalLoadObject loaded %s from NetGUID <%s>" ), Object ? *Object->GetFullName() : TEXT( "NULL" ), *NetGUID.ToString() );
 	}
@@ -2902,6 +2933,21 @@ const TArray<FNetworkGUID>* FNetGUIDCache::FindUnmappedStablyNamedGuidsWithOuter
 	return nullptr;
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FNetworkGUID FNetGUIDCache::GetNetworkGUIDFromRemoteObjectId(const FRemoteObjectId RemoteObjectId, const bool bIsStatic)
+{
+	// Ignore the first bit of FRemoteObjectId which is reserved for the NetGUID static flag.
+	return FNetworkGUID::CreateFromIndex(RemoteObjectId.GetIdNumber() >> 1, bIsStatic);
+}
+
+FRemoteObjectId FNetGUIDCache::GetRemoteObjectIdFromNetworkGUID(const FNetworkGUID NetGuid)
+{
+	// The NetGUID ObjectId is a 64-bit value with the first bit as the static flag. Since this value is ignored by
+	// FRemoteObjectId (it's a reserved bit) the value is masked away.
+	return FRemoteObjectId::CreateFromInt(NetGuid.ObjectId & ~1);
+}
+#endif
+
 void UPackageMapClient::AddUnmappedNetGUIDReference(FNetworkGUID UnmappedGUID)
 {
 	using namespace UE::Net::Private;
@@ -2953,7 +2999,7 @@ void UPackageMapClient::RemoveUnmappedNetGUIDReference(FNetworkGUID NetGUID)
 //	FNetGUIDCache
 //----------------------------------------------------------------------------------------
 
-FNetGUIDCache::FNetGUIDCache(UNetDriver* InDriver) 
+FNetGUIDCache::FNetGUIDCache(UNetDriver* InDriver, uint64 NetworkGuidSeed) 
 	: Driver(InDriver)
 	, NetworkChecksumMode(ENetworkChecksumMode::SaveAndUse)
 	, AsyncLoadMode(EAsyncLoadMode::UseCVar)
@@ -2961,8 +3007,6 @@ FNetGUIDCache::FNetGUIDCache(UNetDriver* InDriver)
 	, DelinquentAsyncLoads(GDelinquencyNumberOfTopOffendersToTrack > 0 ? GDelinquencyNumberOfTopOffendersToTrack : 0)
 {
 	UniqueNetFieldExportGroupPathIndex = 0;
-
-	uint64 NetworkGuidSeed = 0;
 
 #if !UE_BUILD_SHIPPING
 	FParse::Value(FCommandLine::Get(), TEXT("NetworkGuidSeed="), NetworkGuidSeed);
@@ -3244,7 +3288,18 @@ FNetworkGUID FNetGUIDCache::AssignNewNetGUID_Server( UObject* Object )
 	// Generate new NetGUID and assign it
 	const int32 IsStatic = IsDynamicObject( Object ) ? 0 : 1;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const FRemoteObjectId RemoteObjectId = TObjectPtr<UObject>(Object).GetRemoteId();
+	const FNetworkGUID NewNetGuid = GetNetworkGUIDFromRemoteObjectId(RemoteObjectId, IsStatic != 0);
+
+	UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Assigning object %s to use NetGUID %s based on remote object id %s"),
+		   *Object->GetName(),
+		   *NewNetGuid.ToString(),
+		   *RemoteObjectId.ToString());
+
+#else
 	const FNetworkGUID NewNetGuid = FNetworkGUID::CreateFromIndex(++NetworkGuidIndex[IsStatic], IsStatic != 0);
+#endif
 
 	RegisterNetGUID_Server( NewNetGuid, Object );
 
@@ -3263,7 +3318,18 @@ FNetworkGUID FNetGUIDCache::AssignNewNetGUIDFromPath_Server( const FString& Path
 	FNetworkGUID OuterGUID = GetOrAssignNetGUID( ObjOuter );
 
 	// Generate new NetGUID and assign it
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const FRemoteObjectId RemoteObjectId = TObjectPtr<UObject>(ObjOuter).GetRemoteId();
+	const FNetworkGUID NewNetGuid = FNetworkGUID::CreateFromIndex(RemoteObjectId.GetIdNumber(), true);
+
+	UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Assigning object %s from path %s to use NetGUID %s based on remote object id %s"),
+		   *ObjOuter->GetName(),
+		   *PathName,
+		   *NewNetGuid.ToString(),
+		   *RemoteObjectId.ToString());
+#else
 	const FNetworkGUID NewNetGuid = FNetworkGUID::CreateFromIndex(++NetworkGuidIndex[1], true);
+#endif
 
 	uint32 NetworkChecksum = GetClassNetworkChecksum( ObjClass );
 
@@ -4116,6 +4182,23 @@ FString	FNetGUIDCache::Describe(const FNetworkGUID& NetGUID) const
 	}
 
 	return Desc;
+}
+
+bool FNetGUIDCache::RemoveNetGUID(const UObject* Object)
+{
+	FNetworkGUID* NetGUIDPtr = NetGUIDLookup.Find(Object);
+	if (NetGUIDPtr)
+	{
+		FNetworkGUID NetGUID = *NetGUIDPtr;
+
+		ensure(ObjectLookup.Contains(NetGUID));
+		ObjectLookup.Remove(NetGUID);
+		NetGUIDLookup.Remove(Object);
+
+		return true;
+	}
+
+	return false;
 }
 
 void FNetGUIDCache::GenerateFullNetGUIDPath_r( const FNetworkGUID& NetGUID, FString& FullPath ) const

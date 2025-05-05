@@ -434,7 +434,7 @@ protected:
 	/** Unmap all references to this object, so that if later we receive this object again, we can remap the original references */
 	ENGINE_API void MoveMappedObjectToUnmapped(const UObject* Object);
 
-	ENGINE_API void DestroyActorAndComponents();
+	ENGINE_API void DestroyActorAndComponents(EChannelCloseReason Reason = EChannelCloseReason::Destroyed);
 
 	ENGINE_API virtual bool CleanUp( const bool bForDestroy, EChannelCloseReason CloseReason ) override;
 

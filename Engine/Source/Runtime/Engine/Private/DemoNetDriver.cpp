@@ -5113,7 +5113,7 @@ void UDemoNetDriver::OnActorPreDestroy(AActor* DestroyedActor)
 	}
 }
 
-void UDemoNetDriver::NotifyActorDestroyed(AActor* Actor, bool IsSeamlessTravel)
+void UDemoNetDriver::NotifyActorDestroyed(AActor* Actor, bool IsSeamlessTravel, EChannelCloseReason CloseReason)
 {
 	check(Actor != nullptr);
 
@@ -5169,7 +5169,7 @@ void UDemoNetDriver::NotifyActorDestroyed(AActor* Actor, bool IsSeamlessTravel)
 		}
 	}
 
-	Super::NotifyActorDestroyed(Actor, IsSeamlessTravel);
+	Super::NotifyActorDestroyed(Actor, IsSeamlessTravel, CloseReason);
 }
 
 void UDemoNetDriver::NotifyActorTornOff(AActor* Actor)

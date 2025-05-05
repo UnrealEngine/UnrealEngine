@@ -587,7 +587,7 @@ public:
 	/** Called when a "go to time" operation is completed. */
 	ENGINE_API void NotifyGotoTimeFinished(bool bWasSuccessful);
 
-	ENGINE_API virtual void NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel=false) override;
+	ENGINE_API virtual void NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel=false, EChannelCloseReason CloseReason = EChannelCloseReason::Destroyed) override;
 	ENGINE_API virtual void NotifyActorLevelUnloaded(AActor* Actor) override;
 	ENGINE_API virtual void NotifyStreamingLevelUnload(ULevel* InLevel) override;
 

@@ -1848,9 +1848,7 @@ public:
 	ENGINE_API virtual void DisableInput(class APlayerController* PlayerController) override;
 
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	ENGINE_API virtual void Tick(float DeltaTime) override;
-#endif
+
 protected:
 	ENGINE_API virtual void BeginPlay() override;
 	//~ End AActor Interface
@@ -2315,9 +2313,6 @@ public:
 	ENGINE_API void SetClientHandshakeId(uint32 InClientHandshakeId);
 
 private:
-	
-	// This is a server-specific variable so it should not be migrated between servers and remain non-UPROPERTY().
-	bool bSendClientRestartRPC = false;
 
 	/** The player id associated with this player controller. */
 	UPROPERTY()

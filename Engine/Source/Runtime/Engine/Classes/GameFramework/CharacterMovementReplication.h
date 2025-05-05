@@ -8,6 +8,7 @@
 #include "Serialization/BitWriter.h"
 #include "Containers/BitArray.h"
 #include "Net/Core/NetToken/NetTokenExportContext.h"
+#include "Components/PrimitiveComponent.h"
 #if UE_WITH_IRIS
 #include "Iris/Serialization/IrisObjectReferencePackageMap.h"
 #endif
@@ -285,6 +286,25 @@ public:
 	bool bBaseRelativePosition;
 	bool bBaseRelativeVelocity;
 	uint8 MovementMode;
+
+	void Serialize(FArchive& Archive)
+	{
+		if (Archive.IsMigratingRemoteObjects())
+		{
+			Archive << TimeStamp;
+			Archive << DeltaTime;
+			Archive << NewLoc;
+			Archive << NewVel;
+			Archive << NewRot;
+			Archive << GravityDirection;
+			Archive << NewBase;
+			Archive << NewBaseBoneName;
+			Archive.SerializeBits(&bAckGoodMove, 1);
+			Archive.SerializeBits(&bBaseRelativePosition, 1);
+			Archive.SerializeBits(&bBaseRelativeVelocity, 1);
+			Archive << MovementMode;
+		}
+	}
 };
 
 

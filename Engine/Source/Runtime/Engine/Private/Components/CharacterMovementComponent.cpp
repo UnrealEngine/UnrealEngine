@@ -1571,6 +1571,32 @@ void UCharacterMovementComponent::Serialize(FArchive& Archive)
 		// Since UpdatedComponent is transient, we'll have to wait until we're registered.
 		bNeedsSweepWhileWalkingUpdate = true;
 	}
+	
+	if (Archive.IsMigratingRemoteObjects())
+	{
+		bool bHasServerPredictionData = false;
+
+		if (Archive.IsSaving())
+		{
+			bHasServerPredictionData = (ServerPredictionData != nullptr);
+			Archive << bHasServerPredictionData;
+		}
+		else if (Archive.IsLoading())
+		{
+			Archive << bHasServerPredictionData;
+			if (bHasServerPredictionData && ServerPredictionData == nullptr)
+			{
+				ServerPredictionData = new FNetworkPredictionData_Server_Character(*this);
+			}
+		}
+
+		if (bHasServerPredictionData)
+		{
+			ensure(ServerPredictionData);
+
+			ServerPredictionData->Serialize(Archive);
+		}
+	}
 }
 
 void UCharacterMovementComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -12315,6 +12341,34 @@ float FNetworkPredictionData_Server_Character::GetBaseServerMoveDeltaTime(float 
 	const float DeltaTime = FMath::Min(ServerScalar * MaxMoveDeltaTime * ActorTimeDilation, ClientTimeStamp - CurrentClientTimeStamp);
 	return DeltaTime;
 }
+
+void FNetworkPredictionData_Server_Character::Serialize(FArchive& Archive)
+{
+	if (Archive.IsMigratingRemoteObjects())
+	{
+		FNetworkPredictionData_Server::Serialize(Archive);
+
+		PendingAdjustment.Serialize(Archive);
+
+		Archive << CurrentClientTimeStamp;
+		Archive << LastReceivedClientTimeStamp;
+		Archive << ServerAccumulatedClientTimeStamp;
+		Archive << LastUpdateTime;
+		Archive << ServerTimeStampLastServerMove;
+		Archive << MaxMoveDeltaTime;
+		
+		bool bTempForceClientUpdate = bForceClientUpdate;
+		Archive.SerializeBits(&bTempForceClientUpdate, 1);
+		bForceClientUpdate = bTempForceClientUpdate;
+
+		Archive << LifetimeRawTimeDiscrepancy;
+		Archive << TimeDiscrepancy;
+		Archive.SerializeBits(&bResolvingTimeDiscrepancy, 1);
+		Archive << TimeDiscrepancyResolutionMoveDeltaOverride;
+		Archive << TimeDiscrepancyAccumulatedClientDeltasSinceLastServerTick;
+		Archive << WorldCreationTime;
+	}
+};
 
 
 FSavedMove_Character::FSavedMove_Character()

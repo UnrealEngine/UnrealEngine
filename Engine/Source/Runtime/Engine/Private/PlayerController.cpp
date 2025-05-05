@@ -5008,7 +5008,6 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 
 		if (bRegisterWithWorld)
 		{
-			bSendClientRestartRPC = true;
 			GetWorld()->AddController(this);
 		}
 	}
@@ -5123,29 +5122,6 @@ void APlayerController::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 #endif
 }
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-void APlayerController::Tick(float DeltaTime)
-{
-	Super::Tick(DeltaTime);
-
-	if (bSendClientRestartRPC)
-	{
-		if (!GetPawn().IsRemote())
-		{
-			UE_LOG(LogPlayerController, Log, TEXT("[%s] APlayerController::Tick [%s]: Repossessing pawn %s after migration."), 
-				   *UE::RemoteObject::GetGlobalServerId().ToString(),
-				   *FRemoteObjectId(this).ToString(),
-				   *GetPawn()->GetName());
-
-			GetPawn()->OnDestroyed.Clear();
-			Possess(GetPawn());
-			
-			bSendClientRestartRPC = false;
-		}
-	}
-}
-#endif
 
 void APlayerController::SetTargetViewRotation(const FRotator& InRotation)
 {

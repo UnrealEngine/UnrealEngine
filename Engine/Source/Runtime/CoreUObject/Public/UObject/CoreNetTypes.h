@@ -52,6 +52,7 @@ enum class EChannelCloseReason : uint8
 	LevelUnloaded,
 	Relevancy,
 	TearOff,
+	Migrated,
 	/* reserved */
 	MAX	= 15		// this value is used for serialization, modifying it may require a network version change
 };
