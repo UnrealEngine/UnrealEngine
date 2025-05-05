@@ -1110,6 +1110,18 @@ class METAHUMANCHARACTER_API UMetaHumanCharacterThumbnailAux : public UObject
 };
 
 /**
+ * Camera framing positions for taking character's thumbnail.
+ */
+UENUM()
+enum class EMetaHumanCharacterThumbnailCameraPosition : uint8
+{
+	Face,
+	Body,
+	Character_Body,
+	Character_Face
+};
+
+/**
  * The MetaHuman Character Asset holds all the information required build a MetaHuman.
  * Any data that needs to be serialized for a MetaHuman should be stored in this class
  * This class relies on the UMetaHumanCharacterEditorSubsystem to have its properties
@@ -1347,14 +1359,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnRiggingStateChanged);
 	FOnRiggingStateChanged OnRiggingStateChanged;
 
-	/** Path to the character face thumbnail in the package */
-	FName GetThumbnailPathCharacterFace() const;
-
-	/** Path to the face thumbnail in the package */
-	FName GetThumbnailPathFace() const;
-
-	/** Path to the body thumbnail in the package */
-	FName GetThumbnailPathBody() const;
+	/** Generates a full object path from the character object path and camera position to be used in the package thumbnail map. */
+	static FName GetThumbnailPathInPackage(const FString& InObjectPath, EMetaHumanCharacterThumbnailCameraPosition InThumbnailPosition);
 
 private:
 	/**

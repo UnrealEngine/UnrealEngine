@@ -10,18 +10,7 @@
 #include "MetaHumanCharacterThumbnailRenderer.generated.h"
 
 class UMetaHumanCharacter;
-
-/**
- * Camera framing positions for taking character's thumbnail.
- */
-UENUM()
-enum class EMetaHumanCharacterThumbnailCameraPosition : uint8
-{
-	Face,
-	Body,
-	Character_Body,
-	Character_Face
-};
+enum class EMetaHumanCharacterThumbnailCameraPosition : uint8;
 
 /**
  * Scene containing a MetaHumanCharacter actor.
@@ -51,7 +40,7 @@ private:
 	TWeakObjectPtr<UMetaHumanCharacter> Character;
 
 	/** Camera position for this scene */
-	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character_Body;
+	EMetaHumanCharacterThumbnailCameraPosition CameraPosition;
 };
 
 /**
@@ -65,6 +54,8 @@ class UMetaHumanCharacterThumbnailRenderer
 	GENERATED_BODY()
 
 public:
+	UMetaHumanCharacterThumbnailRenderer();
+
 	//~Begin UObject interface
 	virtual void BeginDestroy() override;
 	//~End UObject interface
@@ -76,7 +67,7 @@ public:
 	//~End UDefaultSizedThumbnailRenderer interface
 
 	/** Specifies the camera to be used for the next thumbnail capture */
-	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character_Body;
+	EMetaHumanCharacterThumbnailCameraPosition CameraPosition;
 
 private:
 	/** Scene that we're rendering */

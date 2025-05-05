@@ -26,6 +26,40 @@
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
 
+namespace UE::MetaHuman::Private
+{
+	UTexture2D* ThumbnailToTexture(const FObjectThumbnail* InThumbnailObject)
+	{
+		if (InThumbnailObject)
+		{
+			return UTexture2D::CreateTransient(
+				InThumbnailObject->GetImageWidth(),
+				InThumbnailObject->GetImageHeight(),
+				FImageCoreUtils::GetPixelFormatForRawImageFormat(InThumbnailObject->GetImage().Format),
+				NAME_None,
+				InThumbnailObject->GetUncompressedImageData()); // This will decompress thumbnail image data, if necessary
+		}
+
+		return nullptr;
+	}
+
+	UTexture2D* LoadThumbnailAsTextureFromAssetData(const FAssetData& InAssetData, EMetaHumanCharacterThumbnailCameraPosition InCameraPosition)
+	{
+		UTexture2D* Texture = nullptr;
+		const FString ObjectPath = InAssetData.GetObjectPathString();
+		const FName ThumbnailPath = UMetaHumanCharacter::GetThumbnailPathInPackage(ObjectPath, InCameraPosition);
+		FThumbnailMap ThumbnailMap;
+		ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ ThumbnailPath }, ThumbnailMap);
+
+		if (FObjectThumbnail* ThumbnailObject = ThumbnailMap.Find(ThumbnailPath))
+		{
+			return ThumbnailToTexture(ThumbnailObject);
+		}
+
+		return Texture;
+	}
+}
+
 FName SMetaHumanCharacterEditorHeadBlendToolView::HeadBlendAssetsSlotName = FName(TEXT("Head Blend"));
 FName SMetaHumanCharacterEditorBodyBlendToolView::BodyBlendAssetsSlotName = FName(TEXT("Body Blend"));
 
@@ -170,55 +204,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 
 void SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
-	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	if (!Item.IsValid() || !Subsystem)
+	if (!Item.IsValid())
 	{
 		return;
 	}
 
-	const bool bIsLoaded = Item->AssetData.IsAssetLoaded();
-	if (!bIsLoaded)
+	if (UTexture2D* Texture = UE::MetaHuman::Private::LoadThumbnailAsTextureFromAssetData(Item->AssetData, EMetaHumanCharacterThumbnailCameraPosition::Face))
 	{
-		const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(Item->AssetData);
-		const FSlateBrush* ClassThumbBrush = FClassIconFinder::FindThumbnailForClass(AssetClass);
-		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
-		return;
-	}
-
-	UObject* AssetObject = Item->AssetData.GetAsset();
-	FObjectThumbnail* ThumbnailObject = nullptr;
-	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetObject))
-	{
-		const FName ObjectName = Character->GetThumbnailPathFace();
-		FThumbnailMap ThumbnailMap;
-		ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ ObjectName }, ThumbnailMap);
-
-		if (FObjectThumbnail* FoundThumbnailObject = ThumbnailMap.Find(ObjectName))
-		{
-			// We need to decompress thumbnails when they're not cached
-			if (FoundThumbnailObject->AccessImageData().IsEmpty() && !FoundThumbnailObject->AccessCompressedImageData().IsEmpty())
-			{
-				FoundThumbnailObject->DecompressImageData();
-			}
-
-			ThumbnailObject = FoundThumbnailObject;
-		}
-	}
-
-	if (ThumbnailObject)
-	{
-		UTexture2D* Texture = UTexture2D::CreateTransient(
-			ThumbnailObject->GetImageWidth(),
-			ThumbnailObject->GetImageHeight(),
-			FImageCoreUtils::GetPixelFormatForRawImageFormat(ThumbnailObject->GetImage().Format),
-			NAME_None,
-			ThumbnailObject->GetUncompressedImageData());
-
-		if (Texture)
-		{
-			Texture->UpdateResource();
-			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
-		}
+		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
 	}
 }
 
@@ -314,55 +307,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 
 void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
-	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	if (!Item.IsValid() || !Subsystem)
+	if (!Item.IsValid())
 	{
 		return;
 	}
 
-	const bool bIsLoaded = Item->AssetData.IsAssetLoaded();
-	if (!bIsLoaded)
+	if (UTexture2D* Texture = UE::MetaHuman::Private::LoadThumbnailAsTextureFromAssetData(Item->AssetData, EMetaHumanCharacterThumbnailCameraPosition::Body))
 	{
-		const UClass* AssetClass = FClassIconFinder::GetIconClassForAssetData(Item->AssetData);
-		const FSlateBrush* ClassThumbBrush = FClassIconFinder::FindThumbnailForClass(AssetClass);
-		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(*ClassThumbBrush);
-		return;
-	}
-
-	UObject* AssetObject = Item->AssetData.GetAsset();
-	FObjectThumbnail* ThumbnailObject = nullptr;
-	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetObject))
-	{
-		const FName ObjectName = Character->GetThumbnailPathBody();
-		FThumbnailMap ThumbnailMap;
-		ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ ObjectName }, ThumbnailMap);
-
-		if (FObjectThumbnail* FoundThumbnailObject = ThumbnailMap.Find(ObjectName))
-		{
-			// We need to decompress thumbnails when they're not cached
-			if (FoundThumbnailObject->AccessImageData().IsEmpty() && !FoundThumbnailObject->AccessCompressedImageData().IsEmpty())
-			{
-				FoundThumbnailObject->DecompressImageData();
-			}
-
-			ThumbnailObject = FoundThumbnailObject;
-		}
-	}
-
-	if (ThumbnailObject)
-	{
-		UTexture2D* Texture = UTexture2D::CreateTransient(
-			ThumbnailObject->GetImageWidth(),
-			ThumbnailObject->GetImageHeight(),
-			FImageCoreUtils::GetPixelFormatForRawImageFormat(ThumbnailObject->GetImage().Format),
-			NAME_None,
-			ThumbnailObject->GetUncompressedImageData());
-
-		if (Texture)
-		{
-			Texture->UpdateResource();
-			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
-		}
+		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
 	}
 }
 

@@ -18,6 +18,15 @@
 
 namespace UE::MetaHuman
 {
+#if WITH_EDITOR
+	namespace ThumbnailObjectName
+	{
+		static constexpr FStringView CharacterFace = TEXTVIEW("ThumbnailAux_CharacterFace");
+		static constexpr FStringView Face = TEXTVIEW("ThumbnailAux_Face");
+		static constexpr FStringView Body = TEXTVIEW("ThumbnailAux_Body");
+	}
+#endif
+
 	/**
 	* Utility function to read and write compressed editor bulk data
 	*/
@@ -124,9 +133,9 @@ UMetaHumanCharacter::UMetaHumanCharacter()
 		InternalCollection->SetFlags(RF_Public);
 
 #if WITH_EDITORONLY_DATA
-		ThumbnailAux_CharacterFace = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(TEXT("ThumbnailAux_CharacterFace"));
-		ThumbnailAux_Face = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(TEXT("ThumbnailAux_Face"));
-		ThumbnailAux_Body = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(TEXT("ThumbnailAux_Body"));
+		ThumbnailAux_CharacterFace = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(UE::MetaHuman::ThumbnailObjectName::CharacterFace.GetData());
+		ThumbnailAux_Face = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(UE::MetaHuman::ThumbnailObjectName::Face.GetData());
+		ThumbnailAux_Body = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(UE::MetaHuman::ThumbnailObjectName::Body.GetData());
 #endif
 
 #if WITH_EDITOR
@@ -496,20 +505,39 @@ void UMetaHumanCharacter::ConfigureCollection()
 	InternalCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InternalCollectionKey);
 }
 
-FName UMetaHumanCharacter::GetThumbnailPathCharacterFace() const
+FName UMetaHumanCharacter::GetThumbnailPathInPackage(const FString& InObjectPath, EMetaHumanCharacterThumbnailCameraPosition InThumbnailPosition)
 {
-	return *ThumbnailAux_CharacterFace->GetFullName();
-}
+	TOptional<FString> SubobjectPath;
 
-FName UMetaHumanCharacter::GetThumbnailPathFace() const
-{
-	return *ThumbnailAux_Face->GetFullName();
-}
+	switch (InThumbnailPosition)
+	{
+		case EMetaHumanCharacterThumbnailCameraPosition::Character_Face:
+		{
+			SubobjectPath = UE::MetaHuman::ThumbnailObjectName::CharacterFace.GetData();
+			break;
+		}
+		case EMetaHumanCharacterThumbnailCameraPosition::Face:
+		{
+			SubobjectPath = UE::MetaHuman::ThumbnailObjectName::Face.GetData();
+			break;
+		}
+		case EMetaHumanCharacterThumbnailCameraPosition::Body:
+		{
+			SubobjectPath = UE::MetaHuman::ThumbnailObjectName::Body.GetData();
+			break;
+		}
+		default:
+			break;
+	}
 
-FName UMetaHumanCharacter::GetThumbnailPathBody() const
-{
-	return *ThumbnailAux_Body->GetFullName();
+	if (SubobjectPath.IsSet())
+	{
+		return *FString::Format(TEXT("{0} {1}{2}{3}"), { UMetaHumanCharacterThumbnailAux::StaticClass()->GetName(), InObjectPath, SUBOBJECT_DELIMITER, SubobjectPath.GetValue()});
+	}
+	else
+	{
+		return *FString::Format(TEXT("{0} {1}"), { UMetaHumanCharacterThumbnailAux::StaticClass()->GetName(), InObjectPath });
+	}
 }
-
 
 #endif // WITH_EDITOR

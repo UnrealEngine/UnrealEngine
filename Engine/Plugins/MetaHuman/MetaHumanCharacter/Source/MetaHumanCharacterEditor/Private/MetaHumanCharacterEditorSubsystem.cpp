@@ -4,6 +4,7 @@
 
 #include "Editor/EditorEngine.h"
 #include "Algo/Find.h"
+#include "Algo/Transform.h"
 #include "Engine/World.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
@@ -260,20 +261,26 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 		return;
 	}
 
-	const TMap<EMetaHumanCharacterThumbnailCameraPosition, FName> ThumbnailsToRender =
+	const TArray<EMetaHumanCharacterThumbnailCameraPosition> ThumbnailPositionsToUpdate =
 	{
-		{ EMetaHumanCharacterThumbnailCameraPosition::Face, InCharacter->GetThumbnailPathFace() },
-		{ EMetaHumanCharacterThumbnailCameraPosition::Body, InCharacter->GetThumbnailPathBody() },
-		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Face, InCharacter->GetThumbnailPathCharacterFace() },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Face },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Body },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Face },
 	};
 
+	UPackage* CharacterPackage = InCharacter->GetPackage();
 	FThumbnailMap ThumbnailMap;
 	TArray<FName> ObjectNames;
-	ThumbnailsToRender.GenerateValueArray(ObjectNames);
+	Algo::Transform(
+		ThumbnailPositionsToUpdate,
+		ObjectNames,
+		[ObjectPath = InCharacter->GetPathName()](EMetaHumanCharacterThumbnailCameraPosition Position)
+		{
+			return UMetaHumanCharacter::GetThumbnailPathInPackage(ObjectPath, Position);
+		});
 	ThumbnailTools::ConditionallyLoadThumbnailsForObjects(ObjectNames, ThumbnailMap);
-	UPackage* CharacterPackage = InCharacter->GetPackage();
 
-	for (const TPair<EMetaHumanCharacterThumbnailCameraPosition, FName>& ThumbnailIt : ThumbnailsToRender)
+	for (int32 i = 0; i < ThumbnailPositionsToUpdate.Num(); ++i)
 	{
 		// Empty thumbnail
 		FObjectThumbnail EmptyThumbnail;
@@ -282,12 +289,12 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 		FObjectThumbnail* ThumbnailObj = &EmptyThumbnail;
 
 		// Check if we have thumbnail for that position
-		if (FObjectThumbnail* FoundThumbnailObj = ThumbnailMap.Find(ThumbnailIt.Value))
+		if (FObjectThumbnail* FoundThumbnailObj = ThumbnailMap.Find(ObjectNames[i]))
 		{
 			ThumbnailObj = FoundThumbnailObj;
 		}
 
-		ThumbnailRenderer->CameraPosition = ThumbnailIt.Key;
+		ThumbnailRenderer->CameraPosition = ThumbnailPositionsToUpdate[i];
 
 		ThumbnailTools::RenderThumbnail(
 			InCharacter,
@@ -300,7 +307,7 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 
 		// Save thumbnail to the package
 		ThumbnailTools::CacheThumbnail(
-			ThumbnailIt.Value.ToString(),
+			ObjectNames[i].ToString(),
 			ThumbnailObj,
 			CharacterPackage);
 	}

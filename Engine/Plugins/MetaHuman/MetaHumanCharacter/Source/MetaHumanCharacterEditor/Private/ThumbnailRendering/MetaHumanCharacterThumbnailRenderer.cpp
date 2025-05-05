@@ -68,6 +68,7 @@ FMetaHumanCharacterThumbnailScene::FMetaHumanCharacterThumbnailScene()
 		.SetSkyCubeMap(false)
 		.SetCreateFloorPlane(false)
 	)
+	, CameraPosition(EMetaHumanCharacterThumbnailCameraPosition::Character_Body)
 {
 	SetLightBrightness(0.0f);
 
@@ -235,6 +236,11 @@ float FMetaHumanCharacterThumbnailScene::GetFOV() const
 
 /////////////////////////////////////////////////////
 // UMetaHumanCharacterThumbnailRenderer
+
+UMetaHumanCharacterThumbnailRenderer::UMetaHumanCharacterThumbnailRenderer()
+	: CameraPosition(EMetaHumanCharacterThumbnailCameraPosition::Character_Body)
+{
+}
 
 bool UMetaHumanCharacterThumbnailRenderer::CanVisualizeAsset(UObject* InObject)
 {
