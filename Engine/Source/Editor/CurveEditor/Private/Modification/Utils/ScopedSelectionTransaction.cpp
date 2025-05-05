@@ -27,7 +27,10 @@ FScopedSelectionTransaction::FScopedSelectionTransaction(TWeakPtr<FCurveEditor> 
 
 FScopedSelectionTransaction::~FScopedSelectionTransaction()
 {
-	if (!IsOutstanding())
+	if (!IsOutstanding()
+		// This happens when this is a sub-transaction (Index > 1) and somebody cancels the root transaction (GUndo->Cancel()).
+		// That's technically a valid use of API. Now, calling AppendChange no longer makes sense as the owning root transaction was cancelled. 
+		|| !GUndo)
 	{
 		return;
 	}

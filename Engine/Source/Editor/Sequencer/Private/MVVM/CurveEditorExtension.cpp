@@ -650,12 +650,6 @@ void FCurveEditorExtension::RequestSyncSelection()
 			This->SyncSelection();
 		}
 
-		// Some external tools may reset GUndo in the meantime, e.g. USD Stage Editor during Actions->Import
-		if (!GUndo)
-		{
-			SelectionChange->Cancel();
-		}
-
 		SelectionChange.Reset();
 	});
 }
