@@ -179,8 +179,12 @@ void FTestRunner::ParseCommandLine(TConstArrayView<const ANSICHAR*> Args)
 			CatchArgs.Add(Arg.GetData());
 		}
 	}
-	// Break in the debugger on failed assertions when attached.
-	CatchArgs.Add("--break");
+
+	if (!CatchArgs.Contains(ANSITEXTVIEW("--break")))
+	{
+		// Break in the debugger on failed assertions when attached.
+		CatchArgs.Add("--break");
+	}
 }
 
 void FTestRunner::SleepOnInit() const
