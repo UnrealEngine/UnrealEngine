@@ -65,7 +65,7 @@ namespace Chaos
 
 		// This should be enabled but it exposes a bug that must be fixed first: collisions with 
 		// invalid particle pointers are being activated causing a crash in CCDUtilities::ApplyCorrections
-		bool bChaosMidPhaseActivateWakingConstraints = false;
+		bool bChaosMidPhaseActivateWakingConstraints = true;
 		FAutoConsoleVariableRef CVarChaosMidPhaseActivateWakingConstraints(TEXT("p.Chaos.Bugs.ActivateWakingConstraints"), bChaosMidPhaseActivateWakingConstraints, TEXT(""));
 
 		// See FGenericParticlePairMidPhase::SetConvexOptimizationIsActive

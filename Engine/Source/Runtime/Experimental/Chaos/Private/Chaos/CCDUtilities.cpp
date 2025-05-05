@@ -97,20 +97,19 @@ namespace Chaos
 		return INDEX_NONE;
 	}
 
-	void FCCDManager::ApplyConstraintsPhaseCCD(const FReal Dt, Private::FCollisionConstraintAllocator *CollisionAllocator, const int32 NumDynamicParticles)
+	void FCCDManager::ApplyCCD(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> SweptConstraints, const int32 NumDynamicParticles)
 	{
-		SweptConstraints = CollisionAllocator->GetCCDConstraints();
 		if (SweptConstraints.Num() > 0)
 		{
 			ApplySweptConstraints(Dt, SweptConstraints, NumDynamicParticles);
-			UpdateSweptConstraints(Dt, CollisionAllocator);
+			UpdateSweptConstraints(Dt);
 			OverwriteXUsingV(Dt);
 		}
 	}
 
-	void FCCDManager::ApplySweptConstraints(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> InSweptConstraints, const int32 NumDynamicParticles)
+	void FCCDManager::ApplySweptConstraints(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> SweptConstraints, const int32 NumDynamicParticles)
 	{
-		const bool bNeedCCDSolve = Init(Dt, NumDynamicParticles);
+		const bool bNeedCCDSolve = Init(Dt, SweptConstraints, NumDynamicParticles);
 		if (!bNeedCCDSolve)
 		{
 			return;
@@ -136,10 +135,13 @@ namespace Chaos
 		});
 	}
 
-	bool FCCDManager::Init(const FReal Dt, const int32 NumDynamicParticles)
+	bool FCCDManager::Init(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> SweptConstraints, const int32 NumDynamicParticles)
 	{
+		// We store pointers to CCDParticle in CCDConstraint and GroupedCCDParticles, therefore we need to make sure to reserve enough space 
+		// for TArray CCDParticles so that reallocation does not happen in the for loop. If reallocation happens, some pointers may become 
+		// invalid and this could cause serious bugs. We know that the number of CCDParticles cannot exceed SweptConstraints.Num() * 2 or NumDynamicParticles. 
+		// Therefore this makes sure reallocation does not happen.
 		CCDParticles.Reset();
-		// We store pointers to CCDParticle in CCDConstraint and GroupedCCDParticles, therefore we need to make sure to reserve enough space for TArray CCDParticles so that reallocation does not happen in the for loop. If reallocation happens, some pointers may become invalid and this could cause serious bugs. We know that the number of CCDParticles cannot exceed SweptConstraints.Num() * 2 or NumDynamicParticles. Therefore this makes sure reallocation does not happen.
 		CCDParticles.Reserve(FMath::Min(SweptConstraints.Num() * 2, NumDynamicParticles));
 		ParticleToCCDParticle.Reset();
 		CCDConstraints.Reset();
@@ -167,7 +169,8 @@ namespace Chaos
 				continue;
 			}
 
-			// Create CCDParticle for all dynamic particles affected by swept constraints (UseCCD() could be either true or false). For static or kinematic particles, this pointer remains to be nullptr.
+			// Create CCDParticle for all dynamic particles affected by swept constraints (UseCCD() could be either true or false). 
+			// For static or kinematic particles, this pointer remains to be nullptr.
 			FCCDParticle* CCDParticlePair[2] = {nullptr, nullptr};
 			bool IsDynamic[2] = {false, false};
 			FVec3 Displacements[2] = {FVec3(0.f), FVec3(0.f)};
@@ -181,6 +184,9 @@ namespace Chaos
 					FCCDParticle** FoundCCDParticle = ParticleToCCDParticle.Find(RigidParticle);
 					if (!FoundCCDParticle)
 					{
+						// See comments above - we cannot allow CCDParticles to resize
+						// @todo(chaos): clean this up - use indices, chunked array, or something
+						check(CCDParticles.Num() < CCDParticles.Max());
 						CCDParticles.Add(FCCDParticle(RigidParticle));
 						CCDParticle = &CCDParticles.Last();
 						ParticleToCCDParticle.Add(RigidParticle, CCDParticle);
@@ -196,7 +202,8 @@ namespace Chaos
 
 				if (RigidParticle)
 				{
-					// One can also use P - X for dynamic particles. But notice that for kinematic particles, both P and X are end-frame positions and P - X won't work for kinematic particles.
+					// One can also use P - X for dynamic particles. But notice that for kinematic particles, 
+					// both P and X are end-frame positions and P - X won't work for kinematic particles.
 					Displacements[i] = RigidParticle->GetV() * Dt;
 				}
 			}
@@ -872,7 +879,7 @@ namespace Chaos
 		}
 	}
 
-	void FCCDManager::UpdateSweptConstraints(const FReal Dt, Private::FCollisionConstraintAllocator *CollisionAllocator)
+	void FCCDManager::UpdateSweptConstraints(const FReal Dt)
 	{
 		// Build the set of collision whose contact data will be out of date because we moved one or both of its particles. 
 		// This is all collision constraints, including non-swept ones, for any particle that was relocated by the CCD sweep 
@@ -908,20 +915,17 @@ namespace Chaos
 		}
 	}
 
-	void FCCDManager::ApplyCorrections(const FReal Dt)
+	void FCCDManager::ProjectCCD(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> SweptConstraints)
 	{
-		// Build a list of CCD constraints sorted so that the most important ones are last.
-		// The primary goal is to prevent CCD objects from leaving the world, so we process collisions
-		// with statics/kinematics last. The secondary goal is to prevent CCD objects passing through each 
-		// other. And finally we try to prevent CCD object passing through non-CCD dynamics but aren't
-		// too worried if that happens.
-		// Sort order: 
-		//		CCD - Dynamic
-		//		CCD - CCD
-		//		CCD - Kinematic
-		TArray<FPBDCollisionConstraint*> Constraints;
-		Constraints.Append(SweptConstraints);
+		// NOTE: The SweptConstraints list may be different that the one used in ApplyCCD
+		// earlier in the frame but that's ok - we still want to enforce depenetration.
+		// - some may be removed (or nulled) if particles were destroyed
+		// - some may be added if an island was awakened
+		TArray<FPBDCollisionConstraint*> Constraints = TArray<FPBDCollisionConstraint*>(SweptConstraints);
 
+		// Remove null constraints in the active list. Also check for null pointers (which is probably not required 
+		// any more - we used to just null the particle pointers in collisions and let them auto-clean up later
+		// but now we destroy them immediately).
 		if(Chaos::CVars::bClearNullCCDConstraintsOnApply)
 		{
 			Constraints.RemoveAll(
@@ -934,6 +938,16 @@ namespace Chaos
 			);
 		}
 
+		// Build a list of CCD constraints sorted so that the most important ones are last.
+		// The primary goal is to prevent CCD objects from leaving the world, so we process collisions
+		// with statics/kinematics last. The secondary goal is to prevent CCD objects passing through each 
+		// other. And finally we try to prevent CCD object passing through non-CCD dynamics but aren't
+		// too worried if that happens.
+		//
+		// Sort order based on the two particle types in the collision:
+		//		CCD - Dynamic
+		//		CCD - CCD
+		//		CCD - Kinematic
 		Constraints.Sort([](const FPBDCollisionConstraint& L, const FPBDCollisionConstraint& R)
 			{
 				const FGenericParticleHandle LP0 = L.GetParticle0();

@@ -84,18 +84,28 @@ namespace Chaos
 	{
 	public:
 		FCCDManager(){}
-		void ApplyConstraintsPhaseCCD(const FReal Dt, Private::FCollisionConstraintAllocator *CollisionAllocator, const int32 NumDynamicParticles = TNumericLimits<int32>::Max());
 
-		// A post process on CCD contacts to ensure that CCD objects never pass through non-dynamic objects
-		void ApplyCorrections(const FReal Dt);
+		// Apply the CCD solver to the set of constraints. Currently this just moves the particles so that they overlap by
+		// an amount that can be resolved by the standard collision solver.
+		void ApplyCCD(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> SweptConstraints, const int32 NumDynamicParticles);
+
+		// Fix up any remaining penetration following the main constraint solver phase. E.g., this prevents heavy objects
+		// pushing light CCD objects through the world.
+		void ProjectCCD(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> SweptConstraints);
+
+		UE_DEPRECATED(5.6, "No longer functioning. Use ApplyCCD")
+		void ApplyConstraintsPhaseCCD(const FReal Dt, Private::FCollisionConstraintAllocator* CollisionAllocator, const int32 NumDynamicParticles = TNumericLimits<int32>::Max()) {}
+
+		UE_DEPRECATED(5.6, "No longer functioning. Use ProjectCCD")
+		void ApplyCorrections(const FReal Dt) {}
 
 	private:
-		void ApplySweptConstraints(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> InSweptConstraints, const int32 NumDynamicParticles = TNumericLimits<int32>::Max());
+		void ApplySweptConstraints(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> SweptConstraints, const int32 NumDynamicParticles = TNumericLimits<int32>::Max());
 		bool UpdateParticleSweptConstraints(FCCDParticle* CCDParticle, const FReal IslandTOI, const FReal Dt);
 		// This is called after ApplySweptConstraints. This function updates manifold data which will be used in normal solve.
-		void UpdateSweptConstraints(const FReal Dt, Private::FCollisionConstraintAllocator *CollisionAllocator);
+		void UpdateSweptConstraints(const FReal Dt);
 		void OverwriteXUsingV(const FReal Dt);
-		bool Init(const FReal Dt, const int32 NumDynamicParticles = TNumericLimits<int32>::Max());
+		bool Init(const FReal Dt, TArrayView<FPBDCollisionConstraint* const> SweptConstraints, const int32 NumDynamicParticles = TNumericLimits<int32>::Max());
 		void AssignParticleIslandsAndGroupParticles();
 		void AssignConstraintIslandsAndRecordConstraintNum();
 		void GroupConstraintsWithIslands();
@@ -109,10 +119,9 @@ namespace Chaos
 		void ClipParticleP(FCCDParticle *CCDParticle, const FVec3 Offset) const;
 		void ApplyImpulse(FCCDConstraint *CCDConstraint);
 
-		TArrayView<FPBDCollisionConstraint* const> SweptConstraints;
 		TArray<FCCDParticle> CCDParticles;
 		TArray<FCCDParticle*> GroupedCCDParticles; // FCCDParticles are grouped based on their islands.
-		TMap<TPBDRigidParticleHandle<FReal, 3>*, FCCDParticle*> ParticleToCCDParticle; // This map only contains dynamic particles.
+		TMap<FPBDRigidParticleHandle*, FCCDParticle*> ParticleToCCDParticle; // This map only contains dynamic particles.
 		TArray<FCCDConstraint> CCDConstraints;
 		TArray<FCCDConstraint*> SortedCCDConstraints; // Constraints are first grouped into islands and then sorted based on TOI.
 

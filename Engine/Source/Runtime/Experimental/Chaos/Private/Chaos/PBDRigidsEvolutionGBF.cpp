@@ -621,7 +621,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Evolution_CCD);
 		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, CCD);
-		CCDManager.ApplyConstraintsPhaseCCD(Dt, &CollisionConstraints.GetConstraintAllocator(), Particles.GetActiveParticlesView().Num());
+		CCDManager.ApplyCCD(Dt, CollisionConstraints.GetConstraintAllocator().GetCCDConstraints(), Particles.GetActiveParticlesView().Num());
 	}
 
 	if (CollisionModifiers && !CVars::bChaosCollisionModiferBeforeCCD)
@@ -696,7 +696,7 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 		{
 			SCOPE_CYCLE_COUNTER(STAT_Evolution_CCDCorrection);
 			CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_CCDCorrection);
-			CCDManager.ApplyCorrections(Dt);
+			CCDManager.ProjectCCD(Dt, CollisionConstraints.GetConstraintAllocator().GetCCDConstraints());
 		}
 	}
 
