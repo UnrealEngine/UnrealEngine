@@ -50,6 +50,15 @@ enum class EStateTreeBindableStructSource : uint8
 	Transition,
 };
 
+namespace UE::StateTree
+{
+	/**
+	 * Can that binding type accept a task instance data to be the source.
+	 * Condition and Utility are constructed before the task instance data is constructed.
+	 */
+	[[nodiscard]] UE_API bool AcceptTaskInstanceData(EStateTreeBindableStructSource Target);
+}
+
 
 /**
  * Describes how the copy should be performed.

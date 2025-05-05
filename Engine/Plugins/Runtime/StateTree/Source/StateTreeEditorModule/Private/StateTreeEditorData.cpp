@@ -28,6 +28,14 @@
 
 namespace UE::StateTree::Editor
 {
+	FAutoConsoleVariable CVarLogEnableBindingSelectionNodeToInstanceData(
+		TEXT("StateTree.Compiler.EnableBindingSelectionNodeToInstanceData"),
+		true,
+		TEXT("Enable binding from enter condition, utility/consideration and state argument to bind to task instance data.\n")
+		TEXT("The task instance data is only available once the transition is completed.")
+		TEXT("A parent state can enter a child state during state selection (before the transition completes).")
+	);
+
 	const FString GlobalStateName(TEXT("Global"));
 	const FString PropertyFunctionStateName(TEXT("Property Functions"));
 	const FName ParametersNodeName(TEXT("Parameters"));
@@ -371,11 +379,16 @@ void UStateTreeEditorData::GetAccessibleStructsInExecutionPath(const TConstArray
 	const UStateTree* StateTree = GetTypedOuter<UStateTree>();
 	checkf(StateTree, TEXT("UStateTreeEditorData should only be allocated within a UStateTree"));
 
+	bool bAcceptTaskInstanceData = true;
 	TInstancedStruct<FPropertyBindingBindableStructDescriptor> TargetStructDesc;
 	bool bIsTargetPropertyFunction = false;
 	if (GetBindableStructByID(TargetStructID, TargetStructDesc))
 	{
 		bIsTargetPropertyFunction = TargetStructDesc.Get<FStateTreeBindableStructDesc>().DataSource == EStateTreeBindableStructSource::PropertyFunction;
+		if (!UE::StateTree::Editor::CVarLogEnableBindingSelectionNodeToInstanceData->GetBool())
+		{
+			bAcceptTaskInstanceData = UE::StateTree::AcceptTaskInstanceData(TargetStructDesc.Get<FStateTreeBindableStructDesc>().DataSource);
+		}
 	}
 
 	EStateTreeVisitor BaseProgress = VisitGlobalNodes([&OutStructDescs, TargetStructID]
@@ -402,7 +415,8 @@ void UStateTreeEditorData::GetAccessibleStructsInExecutionPath(const TConstArray
 				continue;
 			}
 			
-			const EStateTreeVisitor StateProgress = VisitStateNodes(*State, [&OutStructDescs, &BindableDescs, &Path, TargetStructID, bIsTargetPropertyFunction, this]
+			const EStateTreeVisitor StateProgress = VisitStateNodes(*State,
+				[&OutStructDescs, &BindableDescs, &Path, TargetStructID, bIsTargetPropertyFunction, bAcceptTaskInstanceData, this]
 				(const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
 				{
 					// Stop iterating as soon as we find the target node.
@@ -416,9 +430,15 @@ void UStateTreeEditorData::GetAccessibleStructsInExecutionPath(const TConstArray
 					switch (Desc.DataSource)
 					{
 						case EStateTreeBindableStructSource::StateParameter:
-						case EStateTreeBindableStructSource::Task:
 						case EStateTreeBindableStructSource::StateEvent:
 							BindableDescs.Add(TInstancedStruct<FStateTreeBindableStructDesc>::Make(Desc));
+							break;
+
+						case EStateTreeBindableStructSource::Task:
+							if (bAcceptTaskInstanceData)
+							{
+								BindableDescs.Add(TInstancedStruct<FStateTreeBindableStructDesc>::Make(Desc));
+							}
 							break;
 
 						case EStateTreeBindableStructSource::TransitionEvent:

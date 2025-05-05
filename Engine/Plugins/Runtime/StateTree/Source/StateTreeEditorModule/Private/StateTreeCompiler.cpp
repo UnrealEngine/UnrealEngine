@@ -2350,11 +2350,26 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 
 		if (!bSourceAccessible)
 		{
-			Log.Reportf(EMessageSeverity::Error, TargetStruct,
-						TEXT("Property at %s cannot be bound to %s, because the binding source %s is not updated before %s in the tree."),
-						*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()),
-						*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
-						*SourceStruct->ToString(), *TargetStruct.ToString());
+			TInstancedStruct<FPropertyBindingBindableStructDescriptor> SourceStructDescriptor;
+			const bool bFoundSourceStructDescriptor = EditorData->GetBindableStructByID(SourceStructID, SourceStructDescriptor);
+			if (bFoundSourceStructDescriptor
+				&& SourceStructDescriptor.Get<FStateTreeBindableStructDesc>().DataSource == EStateTreeBindableStructSource::Task
+				&& !UE::StateTree::AcceptTaskInstanceData(TargetStruct.DataSource))
+			{
+				Log.Reportf(EMessageSeverity::Error, TargetStruct,
+					TEXT("Property at %s cannot be bound to %s, because the binding source %s is an instance data that is possibly not instantiated before %s in the tree."),
+					* UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()),
+					* UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
+					* SourceStruct->ToString(), * TargetStruct.ToString());
+			}
+			else
+			{
+				Log.Reportf(EMessageSeverity::Error, TargetStruct,
+					TEXT("Property at %s cannot be bound to %s, because the binding source %s is not updated before %s in the tree."),
+					*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()),
+					*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
+					*SourceStruct->ToString(), *TargetStruct.ToString());
+			}
 			bSucceeded = false;
 			continue;
 		}

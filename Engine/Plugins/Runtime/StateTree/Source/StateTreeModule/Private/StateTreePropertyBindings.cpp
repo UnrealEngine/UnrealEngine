@@ -18,6 +18,13 @@
 
 namespace UE::StateTree
 {
+	bool AcceptTaskInstanceData(EStateTreeBindableStructSource Target)
+	{
+		return Target != EStateTreeBindableStructSource::StateParameter
+			&& Target != EStateTreeBindableStructSource::Condition
+			&& Target != EStateTreeBindableStructSource::Consideration;
+	}
+
 	FString GetDescAndPathAsString(const FStateTreeBindableStructDesc& Desc, const FPropertyBindingPath& Path)
 	{
 		return PropertyBinding::GetDescriptorAndPathAsString(Desc, Path);
