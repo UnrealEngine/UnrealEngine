@@ -28,7 +28,7 @@ struct FDataflowSkinWeightData
 };
 
 /** Edit skin weights vertex properties. */
-USTRUCT(Meta = (DataflowCollection))
+USTRUCT(Meta = (Experimental,DataflowCollection))
 struct FDataflowCollectionEditSkinWeightsNode : public FDataflowPrimitiveNode
 {
 	GENERATED_BODY()

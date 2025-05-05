@@ -18,12 +18,14 @@
 #include "Dataflow/DataflowToolRegistry.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+
 #include "Dataflow/DataflowInstanceDetails.h"
 
 #include "PropertyEditorModule.h"
 #include "EditorModeRegistry.h"
 #include "Dataflow/DataflowCollectionEditSkinWeightsNode.h"
 #include "DataflowEditorTools/DataflowEditorSkinWeightsPaintTool.h"
+#include "DataflowEditorTools/DataflowEditorCorrectSkinWeightsNode.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditor"
 
@@ -131,6 +133,8 @@ void FDataflowEditorModule::StartupModule()
 	ToolRegistry.AddNodeToToolMapping(FDataflowCollectionEditSkinWeightsNode::StaticType(), 
 		NewObject<UDataflowEditorSkinWeightsPaintToolBuilder>(), Actions,
 		FSlateIcon(FName("DataflowEditorStyle"), FName("Dataflow.EditSkinWeights")), LOCTEXT("AddSkinWeightNodeButtonText", "Edit Skin Weights"));
+		
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCorrectSkinWeightsNode);
 	
 	UE::Dataflow::FDataflowConstructionVisualizationRegistry& ConstructionVisualizationRegistry = UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance();
 	ConstructionVisualizationRegistry.RegisterVisualization(MakeUnique<UE::Dataflow::FMeshStatsConstructionVisualization>());
