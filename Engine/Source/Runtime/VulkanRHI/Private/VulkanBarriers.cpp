@@ -646,13 +646,6 @@ static void SetupSubresourceRange(VkImageSubresourceRange& SubresRange, const FR
 	}
 }
 
-struct FVulkanTransitionData
-{
-	ERHIPipeline SrcPipelines, DstPipelines;
-	VulkanRHI::FSemaphore* Semaphore = nullptr;
-	TArray<FRHITransitionInfo> TransitionInfos;
-};
-
 void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FRHITransitionCreateInfo& CreateInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RHICreateTransition);

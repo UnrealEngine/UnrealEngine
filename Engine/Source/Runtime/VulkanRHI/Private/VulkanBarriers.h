@@ -35,3 +35,11 @@ struct FVulkanPipelineBarrier
 	static VkImageLayout GetDefaultLayout(const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess);
 	static VkImageLayout GetDepthOrStencilLayout(ERHIAccess Access);
 };
+
+struct FVulkanTransitionData
+{
+	ERHIPipeline SrcPipelines, DstPipelines;
+	VulkanRHI::FSemaphore* Semaphore = nullptr;  // used for cross queue
+	VkEvent EventHandle = VK_NULL_HANDLE;  // used for split barriers
+	TArray<FRHITransitionInfo> TransitionInfos;
+};
