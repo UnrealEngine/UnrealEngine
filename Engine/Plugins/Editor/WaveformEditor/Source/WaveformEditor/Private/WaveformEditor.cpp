@@ -139,6 +139,13 @@ FWaveformEditor::~FWaveformEditor()
 		SoundWave->bLooping = TransformationChainConfig.bCachedSoundWaveLoopState;
 		SoundWave->PostEditChange();
 	}
+
+	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
+
+	if (MarkerTransformation != nullptr && bCueChangeRegisteredByWaveformEditor)
+	{
+		MarkerTransformation->Markers->CueChanged.Unbind();
+	}
 }
 
 void FWaveformEditor::AddDefaultTransformations()
@@ -240,6 +247,18 @@ TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransf
 {
 	check(SoundWave);
 
+	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation = GetMarkerTransformation();
+
+	if (MarkersTransformation == nullptr)
+	{
+		MarkersTransformation = AddMarkerTransformation();
+	}
+
+	return MarkersTransformation;
+}
+
+TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetMarkerTransformation()
+{
 	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation;
 
 	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
@@ -247,30 +266,32 @@ TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransf
 		MarkersTransformation = Cast<UWaveformTransformationMarkers>(Transformation);
 		if (MarkersTransformation)
 		{
-			break;
+			return MarkersTransformation;
 		}
 	}
 
-	if (MarkersTransformation == nullptr)
+	return nullptr;
+}
+
+TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::AddMarkerTransformation()
+{
+	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation;
+	EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
+
+	if (SoundWave->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
-		EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
-
-		if (SoundWave->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-		{
-			MaskedOuterFlags |= RF_ArchetypeObject;
-		}
-
-		MarkersTransformation = NewObject<UWaveformTransformationMarkers>(SoundWave, UWaveformTransformationMarkers::StaticClass(), NAME_None, MaskedOuterFlags);
-
-		SoundWave->Modify();
-		SoundWave->Transformations.Add(MarkersTransformation);
-
-		NotifyPostTransformationChange();
+		MaskedOuterFlags |= RF_ArchetypeObject;
 	}
+
+	MarkersTransformation = NewObject<UWaveformTransformationMarkers>(SoundWave, UWaveformTransformationMarkers::StaticClass(), NAME_None, MaskedOuterFlags);
+
+	SoundWave->Modify();
+	SoundWave->Transformations.Add(MarkersTransformation);
+
+	NotifyPostTransformationChange();
 
 	return MarkersTransformation;
 }
-
 
 void FWaveformEditor::ToggleFadeIn()
 {
@@ -474,6 +495,15 @@ void FWaveformEditor::SkipToNextMarker()
 			}
 		}
 	}
+}
+
+void FWaveformEditor::RegenerateTransformations()
+{
+	WaveformView.DataProvider->GenerateLayersChain();
+	WaveformView.DataProvider->UpdateRenderElements();
+	TransformationChainConfig = SoundWave->GetTransformationChainConfig();
+
+	UpdateTransportState();
 }
 
 void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
@@ -1277,54 +1307,68 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 
 	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
 	{
-		if (!TransportController->IsPlaying())
-		{
-			// StartTime=0, EndTime=-1 if no transformations
-			const float TransformationDuration = TransformationChainConfig.EndTime - TransformationChainConfig.StartTime;
-
-			// Clamp Playback/Start times to start if out of range of TransformationChainConfig.
-			// If no active+initialized transformation, TransformationDuration will be <= 0.0f, ignore in this case.
-			if ( (PlaybackTimeBeforeTransformInteraction + StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime <= 0)
-			  || (TransformationDuration > 0.0f && PlaybackTimeBeforeTransformInteraction + StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime >= TransformationDuration) )
-			{
-				PlaybackTimeBeforeTransformInteraction = 0;
-				StartTimeBeforeTransformInteraction = TransformationChainConfig.StartTime;
-			}
-			const float StartTimeDifference = StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime;
-			const float AdjustedPlaybackTime = PlaybackTimeBeforeTransformInteraction + StartTimeDifference;
-			
-			switch (TransformInteractionPlayState)
-			{
-			case EAudioComponentPlayState::Playing:
-				TransportController->Play(AdjustedPlaybackTime);
-				TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
-				break;
-			case EAudioComponentPlayState::Paused:
-				TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
-			case EAudioComponentPlayState::Stopped:
-				// Set TransportController and displayed TransportCoordinator to value clamped within TransformationChainConfig.
-				TransportController->CacheStartTime(AdjustedPlaybackTime);
-				if (!TransportCoordinator->IsScrubbing())
-				{
-					const float CachedAudioStartTimeAsPercentage = TransportController->GetCachedAudioStartTimeAsPercentage();
-					TransportCoordinator->SetProgressRatio(CachedAudioStartTimeAsPercentage);
-				}
-				break;
-			default:
-				break;
-			}
-
-			if (bWasPlayingBeforeChange)
-			{
-				AudioComponent->Play();
-			}
-		}
+		UpdateTransportState();
 
 		bIsInteractingWithTransformations = false;
 	}
+	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
+
+	if (MarkerTransformation != nullptr && !bCueChangeRegisteredByWaveformEditor)
+	{
+		MarkerTransformation->Markers->CueChanged.BindLambda([this]() { RegenerateTransformations(); });
+		bCueChangeRegisteredByWaveformEditor = true;
+	}
+	else if (MarkerTransformation == nullptr)
+	{
+		bCueChangeRegisteredByWaveformEditor = false;
+	}
 }
 
+void FWaveformEditor::UpdateTransportState()
+{
+	if (!TransportController->IsPlaying())
+	{
+		// StartTime=0, EndTime=-1 if no transformations
+		const float TransformationDuration = TransformationChainConfig.EndTime - TransformationChainConfig.StartTime;
 
+		// Clamp Playback/Start times to start if out of range of TransformationChainConfig.
+		// If no active+initialized transformation, TransformationDuration will be <= 0.0f, ignore in this case.
+		if ((PlaybackTimeBeforeTransformInteraction + StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime <= 0)
+			|| (TransformationDuration > 0.0f && PlaybackTimeBeforeTransformInteraction + StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime >= TransformationDuration))
+		{
+			PlaybackTimeBeforeTransformInteraction = 0;
+			StartTimeBeforeTransformInteraction = TransformationChainConfig.StartTime;
+		}
+		const float StartTimeDifference = StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime;
+		const float AdjustedPlaybackTime = PlaybackTimeBeforeTransformInteraction + StartTimeDifference;
+
+		switch (TransformInteractionPlayState)
+		{
+		case EAudioComponentPlayState::Playing:
+			TransportController->Play(AdjustedPlaybackTime);
+			TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
+			break;
+		case EAudioComponentPlayState::Paused:
+			TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
+		case EAudioComponentPlayState::Stopped:
+			// Set TransportController and displayed TransportCoordinator to value clamped within TransformationChainConfig.
+			TransportController->CacheStartTime(AdjustedPlaybackTime);
+			if (!TransportCoordinator->IsScrubbing())
+			{
+				const float CachedAudioStartTimeAsPercentage = TransportController->GetCachedAudioStartTimeAsPercentage();
+				TransportCoordinator->SetProgressRatio(CachedAudioStartTimeAsPercentage);
+			}
+			break;
+		default:
+			break;
+		}
+
+		if (bWasPlayingBeforeChange)
+		{
+			AudioComponent->Play();
+		}
+	}
+}
 
 void FWaveformEditor::PostUndo(bool bSuccess)
 {
@@ -1332,6 +1376,18 @@ void FWaveformEditor::PostUndo(bool bSuccess)
 	{
 		WaveformView.DataProvider->GenerateLayersChain();
 		WaveformView.DataProvider->UpdateRenderElements();
+
+		TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetMarkerTransformation();
+
+		if (MarkerTransformation != nullptr && !bCueChangeRegisteredByWaveformEditor)
+		{
+			MarkerTransformation->Markers->CueChanged.BindLambda([this]() { RegenerateTransformations(); });
+			bCueChangeRegisteredByWaveformEditor = true;
+		}
+		else if (MarkerTransformation == nullptr)
+		{
+			bCueChangeRegisteredByWaveformEditor = false;
+		}
 	}
 }
 

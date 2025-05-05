@@ -272,6 +272,8 @@ void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 			}
 		}
 	}
+
+	CueChanged.ExecuteIfBound();
 }
 
 void UWaveCueArray::InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMarkers)

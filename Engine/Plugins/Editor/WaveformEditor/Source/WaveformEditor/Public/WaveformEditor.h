@@ -107,6 +107,8 @@ private:
 	TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation();
 
 	TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
+	TObjectPtr<UWaveformTransformationMarkers> GetMarkerTransformation();
+	TObjectPtr<UWaveformTransformationMarkers> AddMarkerTransformation();
 	void ToggleFadeIn();
 	bool CanFadeIn();
 
@@ -115,6 +117,8 @@ private:
 	void CreateMarker(bool bIsLoopRegion);
 	void DeleteMarker();
 	void SkipToNextMarker(); // Skips the playhead to the next marker
+	void RegenerateTransformations();
+	void UpdateTransportState();
 
 	void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
 	void CycleMarkerLoopRegion(ELoopModificationControls Modification);
@@ -166,6 +170,10 @@ private:
 	static constexpr float DefaultFadeOutAmount = 0.5f;
 	float CachedFadeOutAmount = 0.f;
 	float FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial];
+
+	// Tracking bool to ensure we detect wave cue changes and regenerate transformations
+	// Checking the event is bound may have issues if other systems need to subscribe for wave cue array changes
+	bool bCueChangeRegisteredByWaveformEditor = false;
 
 	enum class EWaveEditorReimportMode : uint8
 	{
