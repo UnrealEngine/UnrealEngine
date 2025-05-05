@@ -6,6 +6,7 @@
 #include "IDetailsView.h"
 #include "IStructureDetailsView.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Modules/ModuleManager.h"
