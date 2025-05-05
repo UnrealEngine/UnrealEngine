@@ -26,6 +26,7 @@ import { notificationsInit } from './notifications'
 import { RoboArgs } from './roboargs'
 import { settingsInit } from './settings'
 import { Vault } from './vault'
+import { doDBPersistedMessagesHousekeeping } from './persistedmessages';
 
 /*************************
  * RoboMerge main process
@@ -234,12 +235,13 @@ settingsInit(args)
  * Connect to MongoDB.
  */
 if (RoboArgs.useMongo()) {
-	var mongoose = require('mongoose');
-	mongoose.connect(args.mongoDB_URI);
-	  mongoose.connection.on('error', (err: any) => {
-		console.log(`MongoDB Connection Error: ${err}`);
+	var mongoose = require('mongoose')
+	mongoose.connect(args.mongoDB_URI)
+	mongoose.connection.on('connected', () => doDBPersistedMessagesHousekeeping())
+	mongoose.connection.on('error', (err: any) => {
+		console.log(`MongoDB Connection Error: ${err}`)
 		process.exit(1);
-	  });
+	})
 }
 
 const env = args.epicEnv || (args.nodeEnv === "production" ? "prod" : "dev")

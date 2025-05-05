@@ -7,6 +7,7 @@ import { VersionReader } from '../common/version';
 import { PerforceContext, Workspace } from '../common/perforce';
 import { RoboArgs } from './roboargs';
 import semver = require('semver');
+import { migrateMessagesToDB } from './persistedmessages';
 
 const BotModel = require('./models/bot');
 
@@ -104,6 +105,7 @@ export class Settings {
 	botname: string
 	enableSave: boolean
 	object: { [key: string]: any }
+	private savingState: 'Idle' | 'Saving' | 'NeedsSave' = 'Idle'
 	private	lastPersistBackupTime: Date
 	private readonly settingsLogger: ContextualLogger
 	private readonly p4backupWorkspace?: Workspace
@@ -141,12 +143,15 @@ export class Settings {
 		}
 
 		let objVersion : semver.SemVer
+		let loadedFromFile = false
 		if (!settings.object)
 		{
 			// load the object from disk
 			let filebits = readFileToString(settings.getFilename('PERSISTENCE'));
-			if (filebits)
+			if (filebits) {
 				settings.object = jsonlint.parse(filebits);
+				loadedFromFile = true
+			}
 			else {
 				// Create "empty" settings object, but include latest version so we don't needless enter migration code
 				settings.object = {
@@ -182,6 +187,11 @@ export class Settings {
 		// For comparison later
 		const previousObjVersion = new semver.SemVer(objVersion)
 
+		// Transition slack messages out of the settings object and into the database
+		if (loadedFromFile && RoboArgs.useMongo()) {
+			await migrateMessagesToDB(settings)
+		}
+
 		// We're up to date!
 		if (previousObjVersion.compare(VERSION) !== 0) {
 			settings.settingsLogger.info(`Changing settings version from '${previousObjVersion.raw}' to '${VERSION.raw}'`)
@@ -207,9 +217,25 @@ export class Settings {
 
 	_saveObject(ensureInP4?: boolean) {
 		if (this.enableSave) {
-
 			if (RoboArgs.useMongo()) {
-				BotModel.collection.updateOne({botname:this.botname},{$set:{botname:this.botname,details:this.object}},{upsert:true})
+				const saveToDB = () => {
+					this.savingState = 'Saving'
+					BotModel.collection.updateOne({botname:this.botname},{$set:{botname:this.botname,details:this.object}},{upsert:true})
+					.then(() => {
+						if (this.savingState == 'NeedsSave') {
+							saveToDB()
+						}
+						else {
+							this.savingState = 'Idle'
+						}
+					})
+				}
+				if (this.savingState == 'Idle') {
+					saveToDB()
+				}
+				else {
+					this.savingState = 'NeedsSave'
+				}
 			}
 			else {
 				const persistentFile = this.getFilename('PERSISTENCE')

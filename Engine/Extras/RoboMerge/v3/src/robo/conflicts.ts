@@ -408,7 +408,7 @@ export class Conflicts {
 		return null
 	}
 
-	applyStatus(conflictsForStatus: Partial<ConflictStatusFields>[], slackMessages?: SlackMessages) {
+	async applyStatus(conflictsForStatus: Partial<ConflictStatusFields>[], slackMessages?: SlackMessages) {
 		for (const conflict of this.conflicts) {
 			const conflictObj: Partial<ConflictStatusFields> = {}
 
@@ -428,8 +428,8 @@ export class Conflicts {
 			conflictObj.owner = conflict.owner
 
 			if (slackMessages) {
-				const findResult = slackMessages.findAll(conflict.cl, conflict.targetBranchName || conflict.kind)
-				for (const result of findResult.messages) {
+				const messages = await slackMessages.findAll(conflict.cl, conflict.targetBranchName || conflict.kind)
+				for (const result of messages) {
 					if (result.messageOpts.channel.startsWith('C') && result.permalink) {
 						if (!conflictObj.slackLinks) {
 							conflictObj.slackLinks = []

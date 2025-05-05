@@ -10,18 +10,15 @@ import { Blockage, Branch, BranchArg,  ExclusiveLockInfo, ForcedCl, MergeAction,
 import { PersistentConflict, Resolution } from './conflict-interfaces';
 import { BotEventHandler, BotEvents } from './events';
 import { NodeBot } from './nodebot';
+import { PersistedSlackMessage, PersistedSlackMessages } from './persistedmessages';
 import { BlockageNodeOpUrls } from './roboserver';
-import { Context } from './settings';
 import { Slack, SlackAttachment, SlackFile, SlackLinkButtonAction, SlackLinkButtonsAttachment, SlackMessageField, SlackMessage, SlackMessageStyles } from './slack';
 import { Vault } from './vault'
 import { WebServer } from '../common/webserver'
 import { DummySlackApp } from '../common/dummyslackserver'
 
-export const NOTIFICATIONS_PERSISTENCE_KEY = 'notifications'
-export const SLACK_MESSAGES_PERSISTENCE_KEY = 'slackMessages'
 const CHANGELIST_FIELD_TITLE = 'Change'
 const ACKNOWLEDGED_FIELD_TITLE = 'Acknowledged'
-const SUNSET_PERSISTED_NOTIFICATIONS_DAYS = 30
 const EPIC_TIME_OPTIONS: DateTimeFormatOptions = {timeZone: 'EST5EDT', timeZoneName: 'short'}
 
 const KNOWN_BOT_NAMES = ['buildmachine', 'robomerge'];
@@ -55,7 +52,6 @@ export function notificationsInit(inArgs: Args, vault: Vault) {
 export function isUserAKnownBot(user: string) {
 	return KNOWN_BOT_NAMES.indexOf(user) !== -1 || KNOWN_BOT_EMAILS.indexOf(user) !== -1
 }
-
 
 export async function postToRobomergeAlerts(message: string) {
 	// 'C044ZUSS71S' is #dt-robomerge-alert-ext
@@ -95,11 +91,6 @@ export async function getPingTarget(userEmail: string|null, owner: string, slack
 	: isUserSlackGroup(owner)
 		? owner 
 		: `@${owner}`
-}
-
-function generatePersistedSlackMessageKey(sourceCl: number, targetBranchArg: BranchArg, channel: string) {
-	const branchName = resolveBranchArg(targetBranchArg, true)
-	return `${sourceCl}:${branchName}:${channel}`
 }
 
 function formatDuration(durationSeconds: number) {
@@ -203,57 +194,38 @@ function formatResolution(info: PersistentConflict) {
 	return message
 }
 
-//////////
-
-type SlackConflictMessage = {
-	timestamp: string
-	permalink: string
-	messageOpts: SlackMessage
-}
-
-type PersistedSlackMessages = {[key: string]: SlackConflictMessage}
-
 /** Wrapper around Slack, keeping track of messages keyed on target branch and source CL */
 export class SlackMessages {
 	private readonly smLogger: ContextualLogger
-	constructor(private slack: Slack, private persistence: Context, parentLogger: ContextualLogger) {
+	constructor(private slack: Slack, private persistedMessages: PersistedSlackMessages, parentLogger: ContextualLogger) {
 		this.smLogger = parentLogger.createChild('SlackMsgs')
-		const slackMessages: PersistedSlackMessages | null = this.persistence.get(SLACK_MESSAGES_PERSISTENCE_KEY)
-
-		if (slackMessages) {
-			this.doHouseKeeping(slackMessages)
-		}
-		else {
-			this.persistence.set(SLACK_MESSAGES_PERSISTENCE_KEY, {})
-		}
 	}
 
 	async postOrUpdate(cl: number, branchArg: BranchArg, message: SlackMessage, persistMessage = true) {
-		const findResult = this.find(cl, branchArg, message.channel)
+		const findResult = await this.find(cl, branchArg, message.channel)
 
 		// If we find a message, simply update the contents
-		if (findResult.messageRecord) {
+		if (findResult) {
 			// keep ack field if present and not in new message
 
-			if (findResult.messageRecord.messageOpts.fields && (
+			if (findResult.messageOpts.fields && (
 				!message.fields || !message.fields.some(field =>
 				field.title === ACKNOWLEDGED_FIELD_TITLE))) {
 
-				for (const field of findResult.messageRecord.messageOpts.fields) {
+				for (const field of findResult.messageOpts.fields) {
 					if (field.title === ACKNOWLEDGED_FIELD_TITLE) {
 						message.fields = [...(message.fields || []), field]
 						break
 					}
 				}
 			}
-			findResult.messageRecord.messageOpts = message
-			await this.update(findResult.messageRecord, findResult.persistedMessages)
+			findResult.messageOpts = message
+			await this.update(findResult)
 
-			return findResult.messageRecord.permalink
+			return findResult.permalink
 		}
 		// Otherwise, we will need to create a new one
 		else {
-
 			message.target = resolveBranchArg(branchArg, true)
 			message.cl = cl
 
@@ -270,8 +242,7 @@ export class SlackMessages {
 
 			// Used for messages we don't care to keep, currently the /api/test/directmessage endpoint
 			if (persistMessage) {
-				findResult.persistedMessages[findResult.conflictKey] = {timestamp, permalink, messageOpts: message}
-				this.persistence.set(SLACK_MESSAGES_PERSISTENCE_KEY, findResult.persistedMessages)
+				this.persistedMessages.add(message, timestamp, permalink)
 			}
 
 			return permalink
@@ -279,11 +250,11 @@ export class SlackMessages {
 	}
 
 	async postReply(cl: number, branchArg: BranchArg, message: SlackMessage) {
-		const findResult = this.find(cl, branchArg, message.channel)
+		const findResult = await this.find(cl, branchArg, message.channel)
 
-		if (findResult.messageRecord) {
+		if (findResult) {
 			try {
-				await this.slack.reply(findResult.messageRecord.timestamp, message)
+				await this.slack.reply(findResult.timestamp, message)
 			}
 			catch (err) {
 				console.error('Error updating message in Slack! ' + err.toString())
@@ -296,11 +267,11 @@ export class SlackMessages {
 	}
 
 	async postFile(cl: number, branchArg: BranchArg, file: SlackFile) {
-		const findResult = this.find(cl, branchArg, file.channels)
+		const findResult = await this.find(cl, branchArg, file.channels)
 
-		if (findResult.messageRecord) {
+		if (findResult) {
 			try {
-				file.thread_ts = findResult.messageRecord.timestamp
+				file.thread_ts = findResult.timestamp
 				await this.slack.uploadFile(file)
 			}
 			catch (err) {
@@ -348,7 +319,7 @@ export class SlackMessages {
 		if (channelId) {
 			dm.channel = channelId
 			// Add the channel/conversation ID to the messageOpts and proceed normally.
-			this.smLogger.info(`Creating direct message for ${emailAddress} (key: ${generatePersistedSlackMessageKey(cl, branchArg, channelId)})`)
+			this.smLogger.info(`Creating direct message for ${emailAddress} (key: ${PersistedSlackMessages.generateKey(cl, branchArg, channelId)})`)
 			this.postOrUpdate(cl, branchArg, dm, persistMessage)
 		}
 	}
@@ -363,41 +334,24 @@ export class SlackMessages {
 		this.postFile(cl, branchArg, file)
 	}
 
-	// 
 	findAll(cl: number, branchArg: BranchArg) {
-		// Get key to search our list of all messages
-		const persistedMessages = this.persistence.get(SLACK_MESSAGES_PERSISTENCE_KEY) as PersistedSlackMessages
-		const conflictKey = generatePersistedSlackMessageKey(cl, branchArg, "") // pass empty string as channel name
-
-		// Filter messages
-		const messages: SlackConflictMessage[] = []
-
-		for (const key in persistedMessages) {
-			if (key.startsWith(conflictKey)) {
-				messages.push(persistedMessages[key])
-			}
-		}
-
-		return {messages, persistedMessages}
+		return this.persistedMessages.findAll(cl, branchArg)
 	}
 
 	find(cl: number, branchArg: BranchArg, channel: string) {
-		// Get key to search our list of all messages
-		const persistedMessages = this.persistence.get(SLACK_MESSAGES_PERSISTENCE_KEY) as PersistedSlackMessages
-		const conflictKey = generatePersistedSlackMessageKey(cl, branchArg, channel)
-		return {messageRecord: persistedMessages[conflictKey], conflictKey, persistedMessages}
+		return this.persistedMessages.find(cl, branchArg, channel)
 	}
 
-	async update(messageRecord: SlackConflictMessage, persistedMessages: PersistedSlackMessages) {
+	async update(persistedMessage: PersistedSlackMessage) {
 		try {
-			await this.slack.update(messageRecord.timestamp, messageRecord.messageOpts)
+			await this.slack.update(persistedMessage.timestamp, persistedMessage.messageOpts)
 		}
 		catch (err) {
 			console.error('Error updating message in Slack! ' + err.toString())
 			return
 		}
 
-		this.persistence.set(SLACK_MESSAGES_PERSISTENCE_KEY, persistedMessages)
+		persistedMessage.update()
 	}
 
 	/** Deliberately ugly function name to avoid accidentally posting duplicate messages about conflicts! */
@@ -458,27 +412,6 @@ export class SlackMessages {
 	getSlackUser(emailAddress: string) {
 		
 		return this.slack.lookupUserIdByEmail(emailAddress.toLowerCase())
-	}
-
-	private doHouseKeeping(messages: PersistedSlackMessages) {
-		const nowTicks = Date.now() / 1000.
-
-		const keys = Object.keys(messages)
-		for (const key of keys) {
-			const message = messages[key]
-			const messageAgeDays = (nowTicks - parseFloat(message.timestamp))/24/60/60
-
-			// note: serialisation was briefly wrong (11/11/2019), leaving some message records without a message
-			if (!message.messageOpts || messageAgeDays > SUNSET_PERSISTED_NOTIFICATIONS_DAYS) {
-				this.smLogger.info(`Sunsetting Slack Message "${key}"`)
-				delete messages[key]
-			}
-		}
-
-		// if we removed any messages, persist
-		if (Object.keys(messages).length < keys.length) {
-			this.persistence.set(SLACK_MESSAGES_PERSISTENCE_KEY, messages)
-		}
 	}
 }
 
@@ -747,11 +680,14 @@ export class BotNotifications implements BotEventHandler {
 
 			const messageText = formatResolution(info)
 			const targetKey = info.targetBranchName || info.kind
-			if (!this.updateMessagesAfterUnblock(info.cl, targetKey, '', messageStyle, messageText, newClDesc)) {
-				this.botNotificationsLogger.warn(`Conflict message not found to update (${info.blockedBranchName} -> ${targetKey} CL#${info.sourceCl})`)
-				const message = this.makeSlackChannelMessage('', messageText, messageStyle, makeClLink(info.cl), info.blockedBranchName, info.targetBranchName, info.author)
-				this.slackMessages.postOrUpdate(info.cl, targetKey, message)
-			}
+			this.updateMessagesAfterUnblock(info.cl, targetKey, '', messageStyle, messageText, newClDesc)
+			.then(success => {
+				if (!success) {
+					this.botNotificationsLogger.warn(`Conflict message not found to update (${info.blockedBranchName} -> ${targetKey} CL#${info.sourceCl})`)
+					const message = this.makeSlackChannelMessage('', messageText, messageStyle, makeClLink(info.cl), info.blockedBranchName, info.targetBranchName, info.author)
+					this.slackMessages!.postOrUpdate(info.cl, targetKey, message)
+				}
+			})
 		}
 	}
 
@@ -983,16 +919,16 @@ export class BotNotifications implements BotEventHandler {
 	
 
 	/** Pre-condition: this.slackMessages must be valid */
-	private updateMessagesAfterUnblock(cl: number, targetBranch: BranchArg, newTitle: string,
+	private async updateMessagesAfterUnblock(cl: number, targetBranch: BranchArg, newTitle: string,
 										newStyle: SlackMessageStyles, newText: string, newClDesc?: string) {
 		// Find all messages relating to CL and branch
-		const findResult = this.slackMessages!.findAll(cl, targetBranch)
+		const messages = await this.slackMessages!.findAll(cl, targetBranch)
 
-		if (findResult.messages.length == 0) {
+		if (messages.length == 0) {
 			return false
 		}
 
-		for (const messageRecord of findResult.messages) {
+		for (const messageRecord of messages) {
 			const message = messageRecord.messageOpts
 			if (newTitle) {
 				message.title = newTitle
@@ -1043,7 +979,7 @@ export class BotNotifications implements BotEventHandler {
 				delete message.footer
 			}
 
-			this.slackMessages!.update(messageRecord, findResult.persistedMessages)
+			this.slackMessages!.update(messageRecord)
 		}
 		
 		return true
@@ -1052,50 +988,52 @@ export class BotNotifications implements BotEventHandler {
 	/** Pre-condition: this.slackMessages must be valid */
 	private tryAddFieldToChannelMessages(cl: number, targetBranch: BranchArg, newField: SlackMessageField) {
 		// Find all messages relating to CL and branch
-		const findResult = this.slackMessages!.findAll(cl, targetBranch)
+		this.slackMessages!.findAll(cl, targetBranch)
+		.then(messages => {
+			for (const messageRecord of messages) {
+				const message = messageRecord.messageOpts
+				if (message.attachments) {
+					// skip DMs
+					continue
+				}
 
-		for (const messageRecord of findResult.messages) {
-			const message = messageRecord.messageOpts
-			if (message.attachments) {
-				// skip DMs
-				continue
+				if (message.fields && message.fields.find(field => field.title === newField.title)) {
+					// do not add same field twice (shouldn't happen, but hey)
+					continue
+				}
+
+				message.fields = [...(message.fields || []), newField]
+				this.slackMessages!.update(messageRecord)
 			}
-
-			if (message.fields && message.fields.find(field => field.title === newField.title)) {
-				// do not add same field twice (shouldn't happen, but hey)
-				continue
-			}
-
-			message.fields = [...(message.fields || []), newField]
-			this.slackMessages!.update(messageRecord, findResult.persistedMessages)
-		}
+		})
 	}
 
 	/** Pre-condition: this.slackMessages must be valid */
 	private tryRemoveFieldFromChannelMessages(cl: number, targetBranch: BranchArg, fieldTitle: string) {
 		// Find all messages relating to CL and branch
-		const findResult = this.slackMessages!.findAll(cl, targetBranch)
+		this.slackMessages!.findAll(cl, targetBranch)
+		.then(messages => {
+			for (const messageRecord of messages) {
+				const message = messageRecord.messageOpts
+				if (message.attachments || !message.fields) {
+					// skip DMs (expecting there to be fields usually, but skipping if not)
+					continue
+				}
 
-		for (const messageRecord of findResult.messages) {
-			const message = messageRecord.messageOpts
-			if (message.attachments || !message.fields) {
-				// skip DMs (expecting there to be fields usually, but skipping if not)
-				continue
+				const replacementFields = message.fields.filter(field => field.title !== fieldTitle)
+				if (message.fields.length > replacementFields.length) {
+					message.fields = replacementFields
+					this.slackMessages!.update(messageRecord)
+				}
 			}
-
-			const replacementFields = message.fields.filter(field => field.title !== fieldTitle)
-			if (message.fields.length > replacementFields.length) {
-				message.fields = replacementFields
-				this.slackMessages!.update(messageRecord, findResult.persistedMessages)
-			}
-		}
+		})
 	}
 
 	private readonly slackMessages?: SlackMessages
 	private readonly additionalBlockChannelIds = new Map<string, [string, boolean]>()
 }
 
-export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [Branch, Branch, string, boolean][], persistence: Context, blockageUrlGenerator: NodeOpUrlGenerator, 
+export function bindBotNotifications(events: BotEvents, slackChannelOverrides: [Branch, Branch, string, boolean][], persistence: PersistedSlackMessages, blockageUrlGenerator: NodeOpUrlGenerator, 
 	externalUrl: string, logger: ContextualLogger) {
 
 	let slackMessages

@@ -1297,7 +1297,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return this.edges.size
 	}
 
-	applyStatus(status: BranchStatus) {
+	async applyStatus(status: BranchStatus) {
 		status.display_name = this.displayName
 		status.last_cl = this.lastCl
 		status.swarmURL = this.p4.swarmURL
@@ -1327,7 +1327,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		status.conflicts = [] as any[]
-		this.conflicts.applyStatus(status.conflicts, this.slackMessages)
+		await this.conflicts.applyStatus(status.conflicts, this.slackMessages)
 
 		status.tick_count = this.tickCount
 

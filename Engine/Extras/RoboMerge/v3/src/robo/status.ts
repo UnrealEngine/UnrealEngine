@@ -12,12 +12,12 @@ export class Status {
 		this.statusLogger = parentLogger.createChild('Status')
 	}
 
-	addBranch(branch: Branch) {
+	async addBranch(branch: Branch) {
 		const status: BranchStatus = {def: Status.makeBranchDef(branch), bot: branch.parent.botname, branch_spec_cl: -1}
 		this.allBranches.push(status)
 
 		if (branch.bot) {
-			branch.bot.applyStatus(status)
+			await branch.bot.applyStatus(status)
 		}
 	}
 

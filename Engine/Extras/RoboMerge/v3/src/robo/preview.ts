@@ -59,9 +59,7 @@ export async function getPreview(cl: number, singleBot?: string) {
 			continue
 		}
 
-		for (const branch of graph.branches) {
-			status.addBranch(branch)
-		}
+		await Promise.all(graph.branches.map(branch => status.addBranch(branch)))
 	}
 
 	if (errors.length > 0) {

@@ -86,21 +86,22 @@ export class IPC {
 		}
 	}
 
-	private getBranches() {
+	private async getBranches() {
 		const status = new Status(START_TIME, this.robo.VERSION_STRING, this.ipcLogger)
 		for (let graphBot of this.robo.graphBots.values()) {
 			graphBot.applyStatus(status)
-			for (let branch of graphBot.branchGraph.branches) {
+			await Promise.all(graphBot.branchGraph.branches.map(branch => {
 				if (branch.isMonitored) {
-					status.addBranch(branch)
+					return status.addBranch(branch)
 				}
-			}
+				return undefined
+			}))
 		}
 
 		return { ...OPERATION_SUCCESS, data: status }
 	}
 
-	private getBranch(botname: string, branchname: string) {
+	private async getBranch(botname: string, branchname: string) {
 		const status = new Status(START_TIME, this.robo.VERSION_STRING, this.ipcLogger)
 		botname = botname.toUpperCase()
 		branchname = branchname.toUpperCase()
@@ -110,7 +111,7 @@ export class IPC {
 		if (graphBot) {
 			const branch = graphBot.branchGraph.getBranch(branchname)
 			if (branch) {
-				status.addBranch(branch)
+				await status.addBranch(branch)
 			}
 		}
 
