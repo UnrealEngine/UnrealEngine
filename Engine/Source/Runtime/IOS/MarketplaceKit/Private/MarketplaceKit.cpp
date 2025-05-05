@@ -217,7 +217,7 @@ void FMarketplaceKitModule::GetEffectiveType(EMarketplaceType& OutType, FString&
 		// Other == run from XCode
 		|| CachedType == EMarketplaceType::Other)
 	{
-		OutType = TestFlightMarketplaceType);
+		OutType = TestFlightMarketplaceType;
 		OutName = TestFlightMarketplaceBundleId;
 		return;
 	}
