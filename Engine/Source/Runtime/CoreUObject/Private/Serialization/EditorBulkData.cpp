@@ -239,10 +239,17 @@ FString GetDebugNameFromOwner(UObject* Owner)
  * be added to themselves. The duplication will load the editor bulkdata to a transient package before
  * it is re-parented.
  */
-bool ShouldGenerateNewIdentifier(FLinkerLoad* LinkerLoad, UObject* Owner)
+bool ShouldGenerateNewIdentifier(FArchive& Ar, UObject* Owner)
 {
 	UPackage* Package = Owner != nullptr ? Owner->GetPackage() : nullptr;
 	if (Package != nullptr && Package->HasAnyFlags(RF_Transient))
+	{
+		return true;
+	}
+
+	const FLinkerLoad* LinkerLoad = Cast<FLinkerLoad>(Ar.GetLinker());
+
+	if (Ar.HasAllPortFlags(PPF_Duplicate) || (LinkerLoad && LinkerLoad->GetInstancingContext().IsInstanced()))
 	{
 		return true;
 	}
@@ -1154,19 +1161,9 @@ void FEditorBulkData::Serialize(FArchive& Ar, UObject* Owner, bool bAllowRegiste
 		}
 		else if (Ar.IsLoading())
 		{
-			if (BulkDataId.IsValid())
+			if (BulkDataId.IsValid() && ShouldGenerateNewIdentifier(Ar, Owner))
 			{
-				FLinkerLoad* LinkerLoad = Cast<FLinkerLoad>(Ar.GetLinker());
-
-				if (ShouldGenerateNewIdentifier(LinkerLoad, Owner))
-				{
-					BulkDataId = FGuid::NewGuid();
-				}
-				else if (Ar.HasAllPortFlags(PPF_Duplicate) || (LinkerLoad && LinkerLoad->GetInstancingContext().IsInstanced()))
-				{
-					// When duplicating BulkDatas we need to create a new BulkDataId to respect the uniqueness contract
-					BulkDataId = CreateUniqueGuid(BulkDataId, Owner, TEXT("PPF_Duplicate serialization"));
-				}
+				BulkDataId = FGuid::NewGuid();
 			}
 
 			OffsetInFile = INDEX_NONE;
