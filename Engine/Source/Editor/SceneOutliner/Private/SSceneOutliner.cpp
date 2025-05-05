@@ -2688,7 +2688,7 @@ void SSceneOutliner::FilterByType(TSharedPtr<FCustomClassFilterData> CustomClass
 {
 	if (FilterBar)
 	{
-		FilterBar->FilterByTypeClicked(CustomClassFilterData);
+		FilterBar->FilterByType(CustomClassFilterData);
 	}
 }
 
@@ -2696,7 +2696,7 @@ void SSceneOutliner::FilterByTypeCategory(TSharedPtr<FFilterCategory> TypeCatego
 {
 	if (FilterBar)
 	{
-		FilterBar->FilterByTypeCategoryClicked(TypeCategory, Classes);
+		FilterBar->FilterByTypeCategory(TypeCategory, Classes);
 	}
 }
 

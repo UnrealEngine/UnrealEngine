@@ -530,7 +530,7 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
                 MenuExpansion->Tooltip,
                 FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PlacementBrowser.Icons.Basic"),
                 FUIAction(
-                FExecuteAction::CreateSP( this, &SFilterList::FilterByTypeCategoryClicked, MenuExpansion, ExpandedCategory->Classes ),
+                FExecuteAction::CreateSP( this, &SFilterList::FilterByTypeCategory, MenuExpansion, ExpandedCategory->Classes ),
                 FCanExecuteAction(),
                 FGetActionCheckState::CreateSP(this, &SFilterList::IsTypeCategoryChecked, MenuExpansion, ExpandedCategory->Classes ) ),
                 EUserInterfaceActionType::ToggleButton
@@ -569,7 +569,7 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 					CategoryMenuPair.Key->Tooltip,
 					FNewToolMenuDelegate::CreateSP(this, &SFilterList::CreateFiltersMenuCategory, CategoryMenuPair.Value.Classes),
 					FUIAction(
-					FExecuteAction::CreateSP(this, &SFilterList::FilterByTypeCategoryClicked, CategoryMenuPair.Key, CategoryMenuPair.Value.Classes),
+					FExecuteAction::CreateSP(this, &SFilterList::FilterByTypeCategory, CategoryMenuPair.Key, CategoryMenuPair.Value.Classes),
 					FCanExecuteAction(),
 					FGetActionCheckState::CreateSP(this, &SFilterList::IsTypeCategoryChecked, CategoryMenuPair.Key, CategoryMenuPair.Value.Classes)),
 					EUserInterfaceActionType::ToggleButton
