@@ -1422,9 +1422,6 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	// Enabled just so the GVarDumpLandscapeLODsCurrentFrame debug feature only runs once per render proxy in GetDynamicMeshElements
 	bSinglePassGDME = true;
 
-	// Disable GDRTI since there's seems to be a race condition in FLandscapeRenderSystem::GetSectionLODValue(...) otherwise
-	bSupportsParallelGDRTI = false;
-
 	bNaniteActive = InComponent->IsNaniteActive();
 	bUsesLandscapeCulling = (!bNaniteActive && Culling::UseCulling(GetScene().GetShaderPlatform()));
 

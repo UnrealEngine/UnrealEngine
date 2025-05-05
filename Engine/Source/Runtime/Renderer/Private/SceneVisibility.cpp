@@ -47,6 +47,7 @@
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
 #include "PostProcess/TemporalAA.h"
 #include "RayTracing/RayTracingInstanceCulling.h"
+#include "RayTracing/RayTracing.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "RendererModule.h"
 #include "SceneViewExtension.h"
@@ -5681,6 +5682,14 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 
 	// Start processing dynamic mesh elements tasks early enough to overlap with shadows and GPU scene update.
 	TaskDatas.VisibilityTaskData->StartGatherDynamicMeshElements();
+
+#if RHI_RAYTRACING
+	// Start processing dynamic ray tracing instances early enough to overlap with shadows and GPU scene update.
+	if (TaskDatas.RayTracingGatherInstances != nullptr)
+	{
+		RayTracing::BeginGatherDynamicRayTracingInstances(*TaskDatas.RayTracingGatherInstances);
+	}
+#endif
 
 	if (!ViewFamily.EngineShowFlags.HitProxies)
 	{

@@ -316,6 +316,9 @@ namespace RayTracing
 		// This task must complete before PostRenderAllViewports().
 		UE::Tasks::FTask AddUsedStreamingHandlesTask;
 
+		UE::Tasks::FTaskEvent GatherDynamicRayTracingInstancesPrerequisites{ UE_SOURCE_LOCATION };
+		bool bGatherDynamicRayTracingInstancesPrerequisitesTriggered = false;
+
 		// Array of primitives that should update their cached ray tracing instances via FPrimitiveSceneInfo::UpdateCachedRaytracingData()
 		TArray<FPrimitiveSceneInfo*> DirtyCachedRayTracingPrimitives; // TODO: remove this since it seems to be transient
 
@@ -1759,14 +1762,15 @@ namespace RayTracing
 				GatherRelevantStaticPrimitives(TaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency);
 			}, TaskData.GatherRelevantPrimitivesTask);
 
-		UE::Tasks::FTask GPUSkinCacheTask = TaskData.Scene.GetGPUSkinCacheTask();
+		TaskData.GatherDynamicRayTracingInstancesPrerequisites.AddPrerequisites(TaskData.GatherRelevantPrimitivesTask);
+		TaskData.GatherDynamicRayTracingInstancesPrerequisites.AddPrerequisites(TaskData.Scene.GetGPUSkinCacheTask());
 
 		// TODO: Could gather dynamic ray tracing instances using multiple tasks / FDynamicRayTracingInstancesContext
 		TaskData.GatherDynamicRayTracingInstancesTask = GraphBuilder.AddSetupTask([&TaskData]
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 				TaskData.DynamicRayTracingInstancesContext.GatherDynamicRayTracingInstances(TaskData.DynamicPrimitivesIndices);
-			}, MakeArrayView({ TaskData.GatherRelevantPrimitivesTask, GPUSkinCacheTask }));
+			}, TaskData.GatherDynamicRayTracingInstancesPrerequisites);
 
 
 		TaskData.AddUsedStreamingHandlesTask = GraphBuilder.AddSetupTask([&TaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency]
@@ -1782,6 +1786,15 @@ namespace RayTracing
 			}, TaskData.GatherRelevantPrimitivesTask);
 
 		TaskData.bValid = true;
+	}
+
+	void BeginGatherDynamicRayTracingInstances(FGatherInstancesTaskData& TaskData)
+	{
+		if (!TaskData.bGatherDynamicRayTracingInstancesPrerequisitesTriggered)
+		{
+			TaskData.GatherDynamicRayTracingInstancesPrerequisites.Trigger();
+			TaskData.bGatherDynamicRayTracingInstancesPrerequisitesTriggered = true;
+		}
 	}
 
 	bool FinishGatherInstances(
