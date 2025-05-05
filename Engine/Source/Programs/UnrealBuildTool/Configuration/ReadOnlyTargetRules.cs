@@ -573,6 +573,8 @@ namespace UnrealBuildTool
 
 		public IReadOnlyList<string> MergePlugins => Inner.MergePlugins;
 
+		public IReadOnlyList<string> MergePluginsIgnored => Inner.MergePluginsIgnored;
+
 		public IReadOnlyDictionary<string, IEnumerable<string>> MergePluginsShared => Inner.MergePluginsShared.ToDictionary(k => k.Key, v => v.Value.AsEnumerable());
 
 		public IReadOnlyList<string> MergePluginsLaunch => Inner.MergePluginsLaunch;

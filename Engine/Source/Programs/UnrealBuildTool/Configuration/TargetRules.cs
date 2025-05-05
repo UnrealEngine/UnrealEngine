@@ -2629,6 +2629,15 @@ namespace UnrealBuildTool
 		public List<string> MergePlugins { get; } = new();
 
 		/// <summary>
+		/// Experimental: List of plugins (and their dependencies) to ignore when processing merged libraries. Requires bMergeModules to be enabled
+		/// Ignored plugins will still be compiled, but if they're kept in the base executable, their dependencies will not be forced out of merged library with them.
+		/// This should be used carefully, for organisational plugins known to have dependencies they don't actually need at runtime.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-MergePluginsIgnored=", ListSeparator = '+')]
+		public List<string> MergePluginsIgnored { get; } = new();
+
+		/// <summary>
 		/// Experimental: List of merged plugins to move common dependencies to a shared library, requires MergePlugins. Can be chained
 		/// </summary>
 		public Dictionary<string, HashSet<string>> MergePluginsShared { get; } = new();
