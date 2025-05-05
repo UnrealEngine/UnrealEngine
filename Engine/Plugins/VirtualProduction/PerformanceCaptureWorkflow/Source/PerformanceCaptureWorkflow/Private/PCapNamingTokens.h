@@ -9,7 +9,7 @@
 class UPCapSessionTemplate;
 
 /**
- * 
+ * Naming tokens class for Pcap workflow
  */
 UCLASS(NotBlueprintable)
 class PERFORMANCECAPTUREWORKFLOW_API UPCapNamingTokens : public UNamingTokens
@@ -40,11 +40,7 @@ private:
 	TObjectPtr<UPCapNamingTokensContext> Context;
 };
 
-/*
- *Context Object that references the current session template and allows it to be passed to the naming token functions
- * 
- */
-
+/** Context Object that references the current session template and allows it to be passed to the naming token functions */
 UCLASS(MinimalAPI)
 
 class UPCapNamingTokensContext : public UObject
@@ -53,7 +49,7 @@ class UPCapNamingTokensContext : public UObject
 	
 public:
 	
-	//The current template in use. This all seems rather circular
+	//The current template in use. This is so the session template can pass a reference of itself. 
 	UPROPERTY(Transient)
 	TObjectPtr<const UPCapSessionTemplate> SessionTemplate;
 };

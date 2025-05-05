@@ -22,6 +22,7 @@ public:
 	// Sets default values for this actor's properties
 	ALiveLinkDataPreview();
 
+	/** The list of Live Link subjects this actor will draw. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LiveLink, meta=(ShowOnlyInnerProperties="true"))
 	TArray<FLiveLinkSubjectName> Subjects;
 
@@ -35,22 +36,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LiveLink)
 	bool bDrawLabels;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LiveLink)
+	// Enable Live Link evaluation
+	UPROPERTY(EditAnywhere, Category = LiveLink)
 	bool bEvaluateLiveLink;
 
 	TArray<ULiveLinkDataPreviewComponent> Visualizers;
-	
+
+	/**
+	 * Stop Start animation evaluation.
+	 * @param bNewEvaluate Enable Live Link Evaluation
+	 */
 	UFUNCTION(CallInEditor, BlueprintCallable, DisplayName="Evaluate Live Link", Category = LiveLink)
 	void SetEnableLiveLinkData(bool bNewEvaluate);
 
+	/** The billboard component showing the actor's root position. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Components)
 	TObjectPtr<UBillboardComponent> BillboardComponent;
 
 	protected:
-
+	/**
+	 * Initialize all the subjects.
+	 */
 	UFUNCTION(BlueprintCallable, DisplayName="Initialize All Subjects", Category = LiveLink)
 	void InitializeSubjects();
 
+	/**
+	 * Set the material instance on a Live Link data preview component.
+	 * @param InDataPreviewComponent Preview component instanced static mesh.
+	 */
 	void SetMaterialInstance(ULiveLinkDataPreviewComponent* InDataPreviewComponent);
 	
 	// Called every frame

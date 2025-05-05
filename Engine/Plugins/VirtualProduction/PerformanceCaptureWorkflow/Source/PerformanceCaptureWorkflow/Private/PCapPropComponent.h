@@ -36,7 +36,7 @@ public:
 	bool bEvaluateLiveLink = true;
 
 	/**
-	 * Overrides all LiveLink data and offset transform. Must be manually set on possessable bindings.
+	 * Overrides all LiveLink data and the offset transform. Must be manually set on possessable bindings.
 	 */
 	UPROPERTY(BlueprintReadOnly, EditInstanceOnly, Category = "Performance Capture")
 	bool bIsControlledBySequencer = false;
@@ -71,6 +71,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Performance Capture")
 	void SetControlledComponent(USceneComponent* InComponent);
 
+	/**
+	 * Set the Live Link subject used by this prop component. 
+	 * @param Subject Live Link Subject Name
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Prop")
 	void SetLiveLinkSubject(FLiveLinkSubjectName Subject);
 	

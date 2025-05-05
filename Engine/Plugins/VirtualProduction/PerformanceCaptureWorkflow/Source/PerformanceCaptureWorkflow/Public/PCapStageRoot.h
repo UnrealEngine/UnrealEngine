@@ -21,13 +21,16 @@ class APerformanceCaptureStageRoot : public AActor
 public:
 	// Sets default values for this actor's properties
 	APerformanceCaptureStageRoot(const FObjectInitializer& ObjectInitializer);
-	
+
+	/** Scene capture component for capturing the overhead, orthographic map. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite,  Category="Peformance Capture|StageRoot")
 	TObjectPtr<USceneCaptureComponent2D> MapCaptureComponent;
 
+	/** Decal component for rendering a grid to the floor. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite,  Category="Peformance Capture|StageRoot")
 	TObjectPtr<UDecalComponent> DecalComponent;
 
+	/** Scene component, under which all stage ghost meshes should be parented. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite,  Category="Peformance Capture|StageRoot")
 	TObjectPtr<USceneComponent> StageMeshParent;
 	

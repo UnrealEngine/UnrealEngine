@@ -10,6 +10,9 @@
 
 class UMaterialInstanceDynamic;
 
+/**
+ * Sign of the axis, to handle data coming from non-left handed systems.
+ */
 UENUM(BlueprintType)
 enum class EAxisSign : uint8
 {
@@ -40,29 +43,31 @@ public:
 
 	static void DrawLabels(TArray<FName> Labels);
 
-	/*UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PerformanceCapture|Visualization")
-	EMarkerVisualType VisualizationType;*/
-	
+	/** Dynamic material to use on the instance static meshes. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="PerformanceCapture|Visualization")
 	TObjectPtr<UMaterialInstanceDynamic> DynamicMaterial;
 
+	/** Live Link subject to drive the instanced static mesh transforms. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PerformanceCapture|Visualization")
 	FLiveLinkSubjectName LiveLinkSubject;
 
-	//To Do - add text labels to drawn markers
+	/** Bool to control evaluation of Live Link data. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PerformanceCapture|Visualization")
 	bool bEvaluateLiveLink;
 
 	//To Do - add text labels to drawn markers
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PerformanceCapture|Visualization")
 	bool bDrawLabels;
-	
+
+	/** Sign for the x axis of the marker. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PerformanceCapture|Visualization")
 	EAxisSign XAxisSign;
 
+	/** Sign for the y axis of the marker. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PerformanceCapture|Visualization")
 	EAxisSign YAxisSign;
-	
+
+	/** Array of Transforms for the markers.  */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="PerformanceCapture|Visualization")
 	TArray<FTransform> MarkerLocations;
 

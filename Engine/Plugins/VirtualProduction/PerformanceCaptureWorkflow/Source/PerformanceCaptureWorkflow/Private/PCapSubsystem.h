@@ -33,12 +33,20 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	// ~End UEditorSubsystem
 
+	/**
+	 * Get the Performance Capture Database helper.
+	 * @return Databasehelper object
+	 */
 	UFUNCTION(BlueprintCallable, Category="Performance Capture|Database")
 	UPerformanceCaptureDatabaseHelper* GetDatabaseHelper() const
 	{
 		return DatabaseHelper;
 	}
 
+	/**
+	 * Get the Performance Capture Viewmodel collection.
+	 * @return Performance Capture Viewmodel collection.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Performance Capture|Viewmodel")
 	UMVVMViewModelCollectionObject* GetViewModelCollection() const
 	{

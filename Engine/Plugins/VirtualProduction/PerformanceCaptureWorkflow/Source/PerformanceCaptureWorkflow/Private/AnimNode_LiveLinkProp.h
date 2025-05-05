@@ -15,7 +15,7 @@ class ULiveLinkRole;
 struct FLiveLinkSubjectFrameData;
 
 /**
- * This animnode is exclusively for Mocap props - single bone skeleton meshes. Not exposed to the animation graph
+ * This animnode is exclusively for Mocap props - single bone skeleton meshes. Not exposed to the animation graph.
  */
 
 USTRUCT(BlueprintInternalUseOnly)
@@ -24,16 +24,20 @@ struct FAnimNode_LiveLinkProp : public FAnimNode_Base
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Performance Capture|Prop")
+	/** Input pose */
+	UPROPERTY(EditAnywhere, Category = "Performance Capture|Prop")
 	FPoseLink InputPose;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Performance Capture|Prop")
+	/** The Live Link subject to use. */
+	UPROPERTY(EditAnywhere, Category = "Performance Capture|Prop")
 	FLiveLinkSubjectName LiveLinkSubjectName;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Transient, Category = "Performance Capture|Prop")
+	/** Bool to control evaluation of animation. */
+	UPROPERTY(EditAnywhere, Transient, Category = "Performance Capture|Prop")
 	bool bDoLiveLinkEvaluation = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Performance Capture|Prop")
+	/* Transform to apply local space to offset to the incoming data. */
+	UPROPERTY(EditAnywhere, Category = "Performance Capture|Prop")
 	FTransform OffsetTransform = FTransform::Identity;
 
 	
@@ -58,7 +62,6 @@ private:
 
 	ILiveLinkClient* LiveLinkClient_AnyThread;
 
-	//Delta time - TODO: might not need this because there is no retarget class at play
 	float CachedDeltaTime;
 
 	TSharedPtr<FLiveLinkSubjectFrameData> CachedLiveLinkFrameData;

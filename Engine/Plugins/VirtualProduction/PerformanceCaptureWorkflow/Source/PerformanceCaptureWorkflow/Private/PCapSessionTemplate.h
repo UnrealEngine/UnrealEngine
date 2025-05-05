@@ -68,23 +68,32 @@ public:
 
 	virtual void PostLoad() override;
 	
+	/** String for production name. Will be sanitized for illegal filesystem characters*/
 	UPROPERTY(EditAnywhere, Category="Template", BlueprintGetter = GetProductionName, BlueprintSetter = SetProductionName,  meta = (DisplayName = "Production Name", EditCondition="bIsEditable"))
 	FString ProductionName;
 
+	/** String for session name. Will be sanitized for illegal filesystem character */
 	UPROPERTY(EditAnywhere, Category="Template", BlueprintGetter = GetSessionName, BlueprintSetter = SetSessionName, meta = (DisplayName = "Session Name", EditCondition="bIsEditable"))
 	FString SessionName;
 
-
-		
+	/** The final name of the session, evaluated from the given tokens and static strings */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Template", meta = (DisplayName = "Session Token", ContentDir, EditCondition="bIsEditable", tooltip="The final name of our session, including any tokens you include in it's construction. You can use tokens to build this string, including the Session Name above"))
 	FPCapTokenisedString SessionToken;
 
+	/**
+	 * Get the Session Name.
+	 * @return SessionName string.
+	 */
 	UFUNCTION(BlueprintGetter)
 	FString GetSessionName()
 	{
 		return SessionName;
 	}
 
+	/**
+	 * Set the session name
+	 * @param NewSessionName New session name string. This will be sanitized for illegal filesystem characters.
+	 */
 	UFUNCTION(BlueprintSetter)
 	void SetSessionName(FString NewSessionName)
 	{
@@ -92,12 +101,20 @@ public:
 		UpdateAllFields();
 	}
 
+	/**
+	 * Get the Production Name string.
+	 * @return ProductionName  
+	 */
 	UFUNCTION(BlueprintGetter)
 	FString GetProductionName()
 	{
 		return ProductionName;
 	}
 
+	/**
+	 * Set New Production Name string. This will be sanitized for illegal filesystem characters 
+	 * @param NewProductionName 
+	 */
 	UFUNCTION(BlueprintSetter)
 	void SetProductionName(FString NewProductionName)
 	{
@@ -140,53 +157,64 @@ public:
 	/**Take Recorder folder template*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Folders|Session Subfolders", meta = (DisplayName = "Takes Folder", ContentDir, EditCondition="bIsEditable"))
 	FPCapTokenisedFolderPath TakeFolder;
-	
+
+	/** Additional folders. Create any additional folders you want under the session folder. You can use the Map key to label what each folder is for*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Folders|Session Subfolders", meta=(DisplayAfter="Additional Folders", EditCondition="bIsEditable", ToolTip="Use the additional folders for any extra data you want contain in your session - eg audio and facial capture data"))
 	TMap<FName, FPCapTokenisedFolderPath> AdditionalFolders;
 	
-	/*
-	 * Take Record related fields
-	 */
+	// Take Record related fields */
 
+	/** Bool to control if timecode is recorded or not. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder", meta = (DisplayName = "Record Timecode", EditCondition="bIsEditable"))
 	bool bRecordTimecode = true;
 
+	/** Bool to control if all actors should be recorded to possessable or spawnable. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder", meta = (DisplayName = "Record to Possessable", EditCondition="bIsEditable"))
 	bool bRecordPossessable = false;
 
+	/** Bool to control if recorded sequences should start at the current timecode value. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder", meta = (DisplayName = "Start at Current Timecode", EditCondition="bIsEditable"))
 	bool bStartAtCurrentTimecode = true;
 
+	/** Bool to control if each recording source is placed into a subscene at the start of recording. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder", meta = (DisplayName = "Record to Subsequences", EditCondition="bIsEditable"))
 	bool bRecordSubscenes = true;
 
+	/** Take name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder", DisplayName = "Take Save Name", meta=(EditCondition="bIsEditable",  tooltip ="This be used by take recorder as the name of the recorded level sequence and the folder for any sub-scenes and assets"))
 	FPCapTokenisedString TakeSaveName;
 
+	/** Animation track name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Animation", DisplayName = "Animation Track Name", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AnimationTrackName;
 
+	/** Animation Asset name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Animation", DisplayName = "Animation Asset Name", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AnimationAssetName;
 
+	/**Animation subdirectory token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Animation", DisplayName = "Animation Sub Directory", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AnimationSubDirectory;
 
+	/** Audio source name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Audio", DisplayName = "Audio Source Name", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AudioSourceName;
 
+	/** Audio track name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Audio", DisplayName = "Audio Track Name", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AudioTrackName;
 
+	/** Audio asset name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Audio", DisplayName = "Audio Asset Name", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AudioAssetName;
 
+	/** Audio subdirectory token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Audio", DisplayName = "Audio Sub Directory", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AudioSubDirectory;
+
 	/*
 	 * Read only fields to show the user what tokens are available to them in the pcap, global, and take recorder namespaces
 	 */
-	
 	UPROPERTY(VisibleAnywhere, Category="Tokens", meta= (displayname = "PCap Tokens", tooltip="Use these  tokens in your template strings. The namespace for these tokens is 'pcap.'")) // this is for display purposes only, not to be used in code.
 	FString PCapTokens =
 	"{session} - Name for your Performance Capture session\n"
@@ -240,6 +268,7 @@ protected:
 	 * Behind the scenes, this prevents PostEditUpdates from modifying data such that makes all
 	 * the strings and folder paths become static
 	 */
+	/** Bool to control edit condition on the members of this asset. Prevents user from editing after a session has been created.*/
 	UPROPERTY(BlueprintReadWrite, VisibleAnywhere, Category="Admin")
 	bool bIsEditable;
 	
@@ -247,11 +276,24 @@ protected:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
+	/**
+	 * Update all members and ensure illegal characters are removed. 
+	 */
 	UFUNCTION(BlueprintCallable, Category="Performance Capture|Session Template")
 	void UpdateAllFields();
 
+	/**
+	 * Update string token from the given template.
+	 * @param TokenisedTemplate 
+	 * @return Updated string token struct.
+	 */
 	FPCapTokenisedString UpdateStringTemplate(FPCapTokenisedString& TokenisedTemplate);
 
+	/**
+	 * Upate a token for a folder path.
+	 * @param FolderPathTokenisedTemplate 
+	 * @return Updated folder path struct.
+	 */
 	FPCapTokenisedFolderPath UpdateFolderPathTemplate(FPCapTokenisedFolderPath& FolderPathTokenisedTemplate);
 	
 private:

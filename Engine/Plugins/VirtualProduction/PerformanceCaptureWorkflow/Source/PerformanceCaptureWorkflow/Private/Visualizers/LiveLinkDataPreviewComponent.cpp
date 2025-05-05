@@ -27,6 +27,7 @@ ULiveLinkDataPreviewComponent::ULiveLinkDataPreviewComponent(const FObjectInitia
 void ULiveLinkDataPreviewComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	//TODO: add drawing labels for bones and transforms. 
 	
 	ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
@@ -34,7 +35,7 @@ void ULiveLinkDataPreviewComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	
 	if (SubjectRole && !bIsDirty)
 	{
-		//Process Animation Data
+		//Process Animation Data. Animation Role handling.
 		if(LiveLinkClient.DoesSubjectSupportsRole_AnyThread(SubjectName, ULiveLinkAnimationRole::StaticClass()))
 		{
 			if(LiveLinkClient.IsSubjectValid(SubjectName)) //Check there is valid data on the subject before evaluate it. 
@@ -72,6 +73,7 @@ void ULiveLinkDataPreviewComponent::TickComponent(float DeltaTime, ELevelTick Ti
 				}
 			}
 		}
+		//Locator role handling
 		else if(LiveLinkClient.DoesSubjectSupportsRole_AnyThread(SubjectName, ULiveLinkLocatorRole::StaticClass()) && bEvaluateLiveLink)
 		{
 			
@@ -87,6 +89,7 @@ void ULiveLinkDataPreviewComponent::TickComponent(float DeltaTime, ELevelTick Ti
 			}
 			BatchUpdateInstancesTransforms(0, Transforms, true, true, false);
 		}
+		//Transform role handling.
 		else if(LiveLinkClient.DoesSubjectSupportsRole_AnyThread(SubjectName, ULiveLinkTransformRole::StaticClass()) && bEvaluateLiveLink)
 		{
 			BatchUpdateInstancesTransform(0,1,GetSingleTransform() * GetComponentTransform(),true,true,false);
@@ -195,6 +198,7 @@ void ULiveLinkDataPreviewComponent::GetTransformRootSpace(const int32 InTransfor
 	}
 }
 
+//Add the static mesh instances to represent the Live Link data. 
 void ULiveLinkDataPreviewComponent::CreateInstances()
 {
 	ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
@@ -245,6 +249,7 @@ void ULiveLinkDataPreviewComponent::CreateInstances()
 	}
 }
 
+//Loop through a bone's parent's to get it's transform in actor space. Live Link bone transforms are expressed in parent bone space so we need to do this to convert to actor space. 
 TArray<FTransform> ULiveLinkDataPreviewComponent::GetBoneTransforms() const
 {
 	TArray<FTransform> JointTransforms;
@@ -274,6 +279,7 @@ TArray<FTransform> ULiveLinkDataPreviewComponent::GetBoneTransforms() const
 	return JointTransforms;
 }
 
+//Get bone transforms from the cached skeleton data.
 TArray<FTransform> ULiveLinkDataPreviewComponent::GetJointTransforms() const
 {
 	TArray<FTransform> BoneTransforms;
@@ -291,6 +297,7 @@ TArray<FTransform> ULiveLinkDataPreviewComponent::GetJointTransforms() const
 	return BoneTransforms;
 }
 
+//Get the location of each locator in the locator role and apply it to the instanced static meshes.
 TArray<FVector> ULiveLinkDataPreviewComponent::GetLocatorPositions() const
 {
 	ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
@@ -324,6 +331,7 @@ TArray<FVector> ULiveLinkDataPreviewComponent::GetLocatorPositions() const
 	return MarkerPostions;
 }
 
+//Get a tranform role's data and applying it to the instance static mesh in actor space.
 FTransform ULiveLinkDataPreviewComponent::GetSingleTransform() const
 {
 	ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
@@ -345,6 +353,7 @@ FTransform ULiveLinkDataPreviewComponent::GetSingleTransform() const
 	return Transform;
 }
 
+//Cached a frame's Live Link Animation role bone data for use later in the frame, updating in the instance static mesh components. 
 void ULiveLinkDataPreviewComponent::CacheSkeletalAnimationData(const FLiveLinkSkeletonStaticData* InStaticData, const FLiveLinkAnimationFrameData* InFrameData)
 {
 	{
@@ -365,6 +374,7 @@ void ULiveLinkDataPreviewComponent::CacheSkeletalAnimationData(const FLiveLinkSk
 	}
 }
 
+//Check a transform is valid, based on the given index. 
 bool ULiveLinkDataPreviewComponent::IsValidTransformIndex(int32 InTransformIndex, FLiveLinkAnimationFrameData InAnimData)
 {
 	return (InTransformIndex >= 0) && (InTransformIndex < InAnimData.Transforms.Num());

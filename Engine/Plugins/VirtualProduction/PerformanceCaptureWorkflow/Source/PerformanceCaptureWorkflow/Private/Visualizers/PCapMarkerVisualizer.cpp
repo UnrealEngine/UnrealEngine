@@ -31,11 +31,12 @@ void UPCapMarkerVisualizer::TickComponent(float DeltaTime, ELevelTick TickType, 
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	//If there are no instances, add them. 
 	if(GetInstanceCount() == 0)
 	{
 		AddInstances(GetMarkerTransforms(), true,true,false);
 	}
-
+	
 	if(bEvaluateLiveLink)
 	{
 		BatchUpdateInstancesTransforms(0, GetMarkerTransforms(), true,true,false);

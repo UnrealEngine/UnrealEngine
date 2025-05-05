@@ -15,6 +15,7 @@ class PERFORMANCECAPTUREWORKFLOW_API UPCapViewmodel : public UMVVMViewModelBase
 	GENERATED_BODY()
 public:
 
+	/** Initialise the viewmodel. Implemented in Blueprint. */
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category="Performance Capture|Viewmodel")
 	void Initialize();
 };

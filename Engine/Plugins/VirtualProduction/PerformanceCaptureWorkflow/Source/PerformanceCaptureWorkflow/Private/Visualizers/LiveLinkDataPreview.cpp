@@ -58,6 +58,7 @@ void ALiveLinkDataPreview::Tick(float DeltaTime)
 	
 		TArray<FLiveLinkSubjectKey> SubjectKeys = LiveLinkClient.GetSubjects(false, false);
 
+		//If the number of Live Link subjects changes, force reinitialization. 
 		if(SubjectKeys.Num() != CachedSubjects.Num())
 		{
 			InitializeSubjects();
@@ -92,9 +93,12 @@ void ALiveLinkDataPreview::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	}
 }
 
+
 void ALiveLinkDataPreview::SetEnableLiveLinkData(bool bNewEvaluate)
 {
 	bEvaluateLiveLink = bNewEvaluate;
+
+	//Loop through each subject's preview component and set it's bEvaluateLiveLink member.
 
 	TArray<ULiveLinkDataPreviewComponent*> DebugComponents;
 	GetComponents(DebugComponents);
@@ -105,6 +109,7 @@ void ALiveLinkDataPreview::SetEnableLiveLinkData(bool bNewEvaluate)
 	}
 }
 
+//Initialize each subject's preview component and depending on the role type, add a component with the mesh of the correct type.
 void ALiveLinkDataPreview::InitializeSubjects()
 {
 	if((GetWorld() && !GetWorld()->IsPreviewWorld())) //Do not spawn the preview components unless we are a non-preview world
@@ -183,6 +188,7 @@ void ALiveLinkDataPreview::InitializeSubjects()
 	}
 }
 
+//Set the material instance and set a nice random color. 
 void ALiveLinkDataPreview::SetMaterialInstance(ULiveLinkDataPreviewComponent* InDataPreviewComponent)
 {
 	UMaterialInterface* DebugMaterial = InDataPreviewComponent->GetMaterial(0);

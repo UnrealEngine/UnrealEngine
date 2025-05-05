@@ -11,7 +11,7 @@ class ACapturePerformer;
 struct FTypedElementHandle;
 
 /**
- * 
+ * Actor factory for spawning Capture Character from the PCapCharacterDataAsset.
  */
 
 UCLASS()

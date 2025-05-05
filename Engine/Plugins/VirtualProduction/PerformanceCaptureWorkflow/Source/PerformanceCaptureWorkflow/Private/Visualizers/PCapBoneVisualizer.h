@@ -29,23 +29,29 @@ public:
 	// Called every frame
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	/** Get all the transforms from the skelmesh*/
+	/** Get all the transforms from the skelmesh. */
 	TArray<FTransform> GetJointTransforms(USkeletalMeshComponent* InSkelMeshComponent) const;
 
-	/** Get all the bones' transforms for drawing a joint (point to point mesh)*/
+	/** Get all the bones' transforms for drawing a joint (point to point mesh). */
 	TArray<FTransform> GetBoneTransforms(USkeletalMeshComponent* InSkelMeshComponent) const;
 	
-	/** Whether to draw joints along the length of the bone, or just at the pivot or scaled by the distance to the parent bone*/
+	/** Whether to draw joints along the length of the bone, or just at the pivot or scaled by the distance to the parent bone. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PerformanceCapture|Visualization")
 	EBoneVisualType VisualizationType;
 
+	/** Color to use on the instanced static meshes. Can only be set during construction. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter="UpdateColor", Category="PerformanceCapture|Visualization")
 	FLinearColor Color;
-	
+
+	/** Dynamic Material to use on the instanced static meshes. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="PerformanceCapture|Visualization")
 	TObjectPtr<UMaterialInstanceDynamic> DynamicMaterial;
 
-	UFUNCTION()
+	/**
+	 * Update the color for this bone visaulizer.
+	 * @param NewColor New color to apply in the material.
+	 */
+	UFUNCTION(BlueprintCallable, Category="PerformanceCapture|Visualization")
 	void UpdateColor(FLinearColor NewColor);
 
 #if WITH_EDITOR
