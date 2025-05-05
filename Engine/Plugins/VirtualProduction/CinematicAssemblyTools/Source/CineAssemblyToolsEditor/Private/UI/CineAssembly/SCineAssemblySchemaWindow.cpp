@@ -36,15 +36,15 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, const FStrin
 {
 	// Create a new transient CineAssemblySchema to configure in the UI.
 	// If the configuration is successful, this will turn into the persistent object created by the factory.
-	SchemaToConfigure = NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient);
+	UCineAssemblySchema* NewSchema = NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient);
 	CreateAssetPath = InCreateAssetPath;
 
-	Construct(InArgs, SchemaToConfigure, ESchemaConfigMode::CreateNew);
+	Construct(InArgs, NewSchema, ESchemaConfigMode::CreateNew);
 }
 
 void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema, ESchemaConfigMode InConfigMode)
 {
-	SchemaToConfigure = InSchema;
+	SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(InSchema);
 	Mode = InConfigMode;
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
@@ -366,7 +366,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeDetailsWidget(bool bShowMetad
 
 	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SCineAssemblySchemaWindow::IsPropertyVisible, bShowMetadata));
 
-	DetailsView->SetObject(SchemaToConfigure, true);
+	DetailsView->SetObject(SchemaToConfigure.Get(), true);
 	DetailsView->OnFinishedChangingProperties().AddSP(this, &SCineAssemblySchemaWindow::OnSchemaPropertiesChanged);
 
 	return DetailsView;
@@ -1163,7 +1163,7 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 
 FReply SCineAssemblySchemaWindow::OnCreateAssetClicked()
 {
-	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure, CreateAssetPath);
+	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure.Get(), CreateAssetPath);
 
 	RequestDestroyWindow();
 	return FReply::Handled();

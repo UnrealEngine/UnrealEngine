@@ -107,7 +107,7 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the Factory */
-	UCineAssembly* CineAssemblyToConfigure = nullptr;
+	TStrongObjectPtr<UCineAssembly> CineAssemblyToConfigure = nullptr;
 
 	/** The currently selected schema to use as a base for configuring the new cine assembly */
 	UCineAssemblySchema* SelectedSchema = nullptr;

@@ -47,7 +47,7 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 	CreateAssetPath = InCreateAssetPath;
 
 	// Create a new transient CineAssembly to configure in the UI.
-	CineAssemblyToConfigure = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
+	CineAssemblyToConfigure = TStrongObjectPtr<UCineAssembly>(NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient));
 
 	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 	CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
@@ -124,7 +124,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
 	Config.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SCineAssemblyConfigWindow::OnSchemaSelected);
 
 	const FString PackageName = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetMountedAssetPath();
-	const FString NoSchemaName = TEXT("No Schema");
+	const FString NoSchemaName = TEXT("NoSchema");
 	const FString PackagePath = PackageName / NoSchemaName;
 
 	FAssetData NoSchemaAssetData = FAssetData(*PackagePath, *PackageName, *NoSchemaName, FTopLevelAssetPath());
@@ -158,13 +158,18 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
 
 void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 {
-	if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
+	const FString NoSchemaName = TEXT("NoSchema");
+	if (AssetData.AssetName == NoSchemaName)
+	{
+		SelectedSchema = nullptr;
+	}
+	else if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
 	{
 		SelectedSchema = CineAssemblySchema;
 	}
 	else
 	{
-		SelectedSchema = nullptr;
+		return;
 	}
 
 	CineAssemblyToConfigure->ChangeSchema(SelectedSchema);
@@ -178,7 +183,7 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 {
-	DetailsView = UE::CineAssemblyWidgets::Private::MakeDetailsWidget(CineAssemblyToConfigure);
+	DetailsView = UE::CineAssemblyWidgets::Private::MakeDetailsWidget(CineAssemblyToConfigure.Get());
 
 	TabSwitcher = SNew(SWidgetSwitcher)
 		+ SWidgetSwitcher::Slot()
@@ -275,7 +280,7 @@ void SCineAssemblyConfigWindow::EvaluateTokenString(FTemplateString& StringToEva
 	FDateTime CurrentTime = FDateTime::Now();
 	if ((CurrentTime - LastTokenUpdateTime).GetSeconds() >= 1.0f)
 	{
-		StringToEvaluate.Resolved = UCineAssemblyNamingTokens::GetResolvedText(StringToEvaluate.Template, CineAssemblyToConfigure);
+		StringToEvaluate.Resolved = UCineAssemblyNamingTokens::GetResolvedText(StringToEvaluate.Template, CineAssemblyToConfigure.Get());
 		LastTokenUpdateTime = CurrentTime;
 	}
 }
@@ -461,7 +466,7 @@ void SCineAssemblyConfigWindow::PopulateHierarchyTree()
 void SCineAssemblyConfigWindow::EvaluateHierarchyTokensRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem)
 {
 	// Evaluate the token template string for this tree item
-	TreeItem->Path.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TreeItem->Path.Template, CineAssemblyToConfigure);
+	TreeItem->Path.Resolved = UCineAssemblyNamingTokens::GetResolvedText(TreeItem->Path.Template, CineAssemblyToConfigure.Get());
 
 	// Evaluate the tokens for all of the child assets, then resort them alphabetically based on the resolved paths
 	for (const TSharedPtr<FHierarchyTreeItem>& Asset : TreeItem->ChildAssets)
@@ -630,7 +635,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeButtonsPanel()
 
 FReply SCineAssemblyConfigWindow::OnCreateAssetClicked()
 {
-	UCineAssemblyFactory::CreateConfiguredAssembly(CineAssemblyToConfigure, CreateAssetPath);
+	UCineAssemblyFactory::CreateConfiguredAssembly(CineAssemblyToConfigure.Get(), CreateAssetPath);
 
 	RequestDestroyWindow();
 	return FReply::Handled();

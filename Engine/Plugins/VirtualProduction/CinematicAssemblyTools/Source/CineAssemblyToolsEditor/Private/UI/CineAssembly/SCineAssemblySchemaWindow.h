@@ -229,7 +229,7 @@ private:
 	TSharedPtr<SWidgetSwitcher> AssetTabSwitcher;
 
 	/** Transient object used only by this UI to configure the properties of the new asset that will get created by the factory */
-	UCineAssemblySchema* SchemaToConfigure = nullptr;
+	TStrongObjectPtr<UCineAssemblySchema> SchemaToConfigure = nullptr;
 
 	/** Mode that configures the UI based on the intended user interactions with the Cine Assembly schema asset */
 	ESchemaConfigMode Mode = ESchemaConfigMode::CreateNew;
