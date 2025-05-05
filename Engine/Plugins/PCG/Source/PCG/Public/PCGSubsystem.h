@@ -5,11 +5,12 @@
 #include "Subsystems/WorldSubsystem.h"
 
 #include "PCGCommon.h"
-#include "PCGActorAndComponentMapping.h"
+#include "Elements/PCGActorSelector.h"
 #include "Grid/PCGGridDescriptor.h"
 #include "Grid/PCGComponentOctree.h"
-#include "UObject/ObjectKey.h"
 #include "Utils/PCGNodeVisualLogs.h"
+
+#include "UObject/ObjectKey.h"
 
 #include "PCGSubsystem.generated.h"
 
@@ -17,8 +18,11 @@
 
 class APCGPartitionActor;
 class APCGWorldActor;
+class FPCGActorAndComponentMapping;
+class FPCGGenSourceManager;
 class FPCGRuntimeGenScheduler;
 class UPCGComputeGraph;
+class UPCGData;
 class UPCGGraph;
 class UPCGLandscapeCache;
 
@@ -220,22 +224,22 @@ public:
 	UE_API void ClearOutputData(FPCGTaskId InTaskId);
 
 	/** Register a new PCG Component or update it, will be added to the octree if it doesn't exists yet. Returns true if it was added/updated. Thread safe */
-	bool RegisterOrUpdatePCGComponent(UPCGComponent* InComponent, bool bDoActorMapping = true) { return ActorAndComponentMapping.RegisterOrUpdatePCGComponent(InComponent, bDoActorMapping); }
+	UE_API bool RegisterOrUpdatePCGComponent(UPCGComponent* InComponent, bool bDoActorMapping = true);
 
 	/** In case of BP Actors, we need to remap the old component destroyed by the construction script to the new one. Returns true if re-mapping succeeded. */
-	bool RemapPCGComponent(const UPCGComponent* OldComponent, UPCGComponent* NewComponent, bool bDoActorMapping) { return ActorAndComponentMapping.RemapPCGComponent(OldComponent, NewComponent, bDoActorMapping); }
+	UE_API bool RemapPCGComponent(const UPCGComponent* OldComponent, UPCGComponent* NewComponent, bool bDoActorMapping);
 
 	/** Unregister a PCG Component, will be removed from the octree. Can force it, if we have a delayed unregister. Thread safe */
-	void UnregisterPCGComponent(UPCGComponent* InComponent, bool bForce = false) { ActorAndComponentMapping.UnregisterPCGComponent(InComponent, bForce); }
+	UE_API void UnregisterPCGComponent(UPCGComponent* InComponent, bool bForce = false);
 
 	/** Register a new Partition actor, will be added to a map and will query all intersecting volume to bind to them if asked. Thread safe */
-	void RegisterPartitionActor(APCGPartitionActor* InActor) { ActorAndComponentMapping.RegisterPartitionActor(InActor); }
+	UE_API void RegisterPartitionActor(APCGPartitionActor* InActor);
 
 	/** Unregister a Partition actor, will be removed from the map and remove itself to all intersecting volumes. Thread safe */
-	void UnregisterPartitionActor(APCGPartitionActor* InActor) { ActorAndComponentMapping.UnregisterPartitionActor(InActor); }
+	UE_API void UnregisterPartitionActor(APCGPartitionActor* InActor);
 
-	TSet<UPCGComponent*> GetAllRegisteredPartitionedComponents() const { return ActorAndComponentMapping.GetAllRegisteredPartitionedComponents(); }
-	TSet<UPCGComponent*> GetAllRegisteredComponents() const { return ActorAndComponentMapping.GetAllRegisteredComponents(); }
+	UE_API TSet<UPCGComponent*> GetAllRegisteredPartitionedComponents() const;
+	UE_API TSet<UPCGComponent*> GetAllRegisteredComponents() const;
 
 	/** Returns the interface to the cache, required for element per-data caching */
 	UE_API IPCGGraphCache* GetCache();
@@ -250,10 +254,10 @@ public:
 	UE_API void ForAllRegisteredIntersectingLocalComponents(UPCGComponent* InOriginalComponent, const FBoxCenterAndExtent& InBounds, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
 
 	/** Get all components in specified bounds. */
-	void ForAllIntersectingPartitionedComponents(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(UPCGComponent*)> InFunc) const { return ActorAndComponentMapping.ForAllIntersectingPartitionedComponents(InBounds, std::move(InFunc)); }
+	UE_API void ForAllIntersectingPartitionedComponents(const FBoxCenterAndExtent& InBounds, TFunctionRef<void(UPCGComponent*)> InFunc) const;
 
 	/** Gather all the PCG components within some bounds. */
-	TArray<UPCGComponent*> GetAllIntersectingComponents(const FBoxCenterAndExtent& InBounds) const { return ActorAndComponentMapping.GetAllIntersectingComponents(InBounds); }
+	UE_API TArray<UPCGComponent*> GetAllIntersectingComponents(const FBoxCenterAndExtent& InBounds) const;
 
 	/** Traverses the hierarchy associated with the given component and calls InFunc for each overlapping component. */
 	UE_API void ForAllOverlappingComponentsInHierarchy(UPCGComponent* InComponent, const TFunctionRef<void(UPCGComponent*)>& InFunc) const;
@@ -320,7 +324,7 @@ public:
 	UE_API void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType);
 
 	/** Update the tracking on a given component. */
-	void UpdateComponentTracking(UPCGComponent* InComponent, bool bShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr) { ActorAndComponentMapping.UpdateTracking(InComponent, bShouldDirtyActors, OptionalChangedKeys); }
+	UE_API void UpdateComponentTracking(UPCGComponent* InComponent, bool bShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
 
 	/** Propagates transient state change from an original component to the relevant partition actors */
 	UE_API void PropagateEditingModeToLocalComponents(UPCGComponent* InOriginalComponent, EPCGEditorDirtyMode EditingMode);
@@ -332,7 +336,7 @@ public:
 	UE_API void ClearPCGLink(UPCGComponent* InComponent, const FBox& InBounds, AActor* InNewActor);
 
 	/** If the partition grid size change, call this to empty the Partition actors map */
-	void ResetPartitionActorsMap() { ActorAndComponentMapping.ResetPartitionActorsMap(); }
+	UE_API void ResetPartitionActorsMap();
 
 	/** Builds the landscape data cache. If force build is true, then it will build the cache even if it is never serialized. */
 	UE_API void BuildLandscapeCache(bool bQuiet = false, bool bForceBuild = true);
@@ -439,7 +443,7 @@ private:
 	TSharedPtr<FPCGGraphExecutor> GraphExecutor;
 	FPCGRuntimeGenScheduler* RuntimeGenScheduler = nullptr;
 	bool bHasTickedOnce = false;
-	FPCGActorAndComponentMapping ActorAndComponentMapping;
+	TUniquePtr<FPCGActorAndComponentMapping> ActorAndComponentMapping;
 
 	/** Functions will be executed at the beginning of the tick and then removed from this array. */
 	TArray<FTickAction> BeginTickActions;
