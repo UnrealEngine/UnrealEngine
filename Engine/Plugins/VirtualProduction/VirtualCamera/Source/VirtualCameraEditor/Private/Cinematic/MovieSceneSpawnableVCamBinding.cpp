@@ -33,6 +33,7 @@ UMovieSceneCustomBinding* UMovieSceneSpawnableVCamBinding::CreateNewCustomBindin
 	CopyParams.bNotifyObjectReplacement = false;
 	CopyParams.bPreserveRootComponent = false;
 	CopyParams.bPerformDuplication = true;
+	CopyParams.bDoDelta = false; // Required so all properties are copied over correctly. 
 	UEngine::CopyPropertiesForUnrelatedObjects(SourceObject, CineCameraActor, CopyParams);
 
 	// Specific for VCam: The asymmetric overscan needs to be zero in the resulting level sequence.
