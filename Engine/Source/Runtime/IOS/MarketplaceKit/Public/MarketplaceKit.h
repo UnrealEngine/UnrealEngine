@@ -47,6 +47,9 @@ private:
 	EMarketplaceType CachedType = EMarketplaceType::NotAvailable;
 	FString CachedName;
 
+	EMarketplaceType TestFlightMarketplaceType = EMarketplaceType::TestFlight;
+	FString TestFlightMarketplaceBundleId;
+
 	void CacheValue();
 	
 	// Redirects TestFlight to an emulated Type/Name set by CVar for testing.
