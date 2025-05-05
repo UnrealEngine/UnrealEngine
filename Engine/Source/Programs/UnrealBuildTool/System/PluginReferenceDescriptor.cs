@@ -30,6 +30,11 @@ namespace UnrealBuildTool
 		public bool bOptional;
 
 		/// <summary>
+		/// Whether this plugin should be activated, if it is a Game Feature Plugin
+		/// </summary>
+		public bool bActivate;
+
+		/// <summary>
 		/// Description of the plugin for users that do not have it installed.
 		/// </summary>
 		public string? Description;
@@ -110,6 +115,10 @@ namespace UnrealBuildTool
 			{
 				Writer.WriteValue("Optional", bOptional);
 			}
+			if (bEnabled && bActivate)
+			{
+				Writer.WriteValue("Activate", bActivate);
+			}
 			if (!String.IsNullOrEmpty(Description))
 			{
 				Writer.WriteValue("Description", Description);
@@ -165,6 +174,10 @@ namespace UnrealBuildTool
 			if (bEnabled && bOptional)
 			{
 				PluginReferenceObject.AddOrSetFieldValue("Optional", bOptional);
+			}
+			if (bEnabled && bActivate)
+			{
+				PluginReferenceObject.AddOrSetFieldValue("Activate", bActivate);
 			}
 			if (!String.IsNullOrEmpty(Description))
 			{
@@ -275,6 +288,7 @@ namespace UnrealBuildTool
 		{
 			PluginReferenceDescriptor Descriptor = new PluginReferenceDescriptor(RawObject.GetStringField("Name"), null, RawObject.GetBoolField("Enabled"));
 			RawObject.TryGetBoolField("Optional", out Descriptor.bOptional);
+			RawObject.TryGetBoolField("Activate", out Descriptor.bActivate);
 			RawObject.TryGetStringField("Description", out Descriptor.Description);
 			RawObject.TryGetStringField("MarketplaceURL", out Descriptor.MarketplaceURL);
 

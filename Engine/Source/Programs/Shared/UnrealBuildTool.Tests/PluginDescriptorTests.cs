@@ -105,6 +105,21 @@ namespace UnrealBuildTool.Tests
 		}
 
 		[TestMethod]
+		public void Save2PluginGameFeatureActivation()
+		{
+			string json = CreateUpluginWithGameFeatureActivation();
+			string filename = "GameFeatureActivation-Save.uplugin";
+			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
+			PluginDescriptor descriptor = PluginDescriptor.FromFile(fileToWrite);
+			string fileToSave = GetAbsolutePathToTempFile("GameFeatureActivation-Save.uplugin");
+			descriptor.Save2(fileToSave);
+			string saveContents = File.ReadAllText(fileToSave);
+
+			// Nothing should change between the format of the json and what was written to disk 
+			Assert.AreEqual(json, saveContents);
+		}
+
+		[TestMethod]
 		public void Save2CompareWithSave()
 		{
 			string json = CreateUpluginWithDefaultFields();
@@ -250,6 +265,63 @@ namespace UnrealBuildTool.Tests
 			string json = @"
 				{ 
 					""FileVersion"": 4
+				}";
+			return FixVerbatimStringIdentation(json);
+		}
+
+		private static string CreateUpluginWithGameFeatureActivation()
+		{
+			string json = @"
+				{
+					""FileVersion"": 3,
+					""Version"": 1,
+					""VersionName"": """",
+					""FriendlyName"": """",
+					""Description"": """",
+					""Category"": """",
+					""CreatedBy"": """",
+					""CreatedByURL"": """",
+					""DocsURL"": """",
+					""MarketplaceURL"": """",
+					""SupportURL"": """",
+					""CanContainContent"": true,
+					""ExplicitlyLoaded"": true,
+					""EnabledByDefault"": false,
+					""EditorCustomVirtualPath"": ""MyPlugin"",
+					""Modules"": [
+						{
+							""Name"": ""Module1"",
+							""Type"": ""Runtime"",
+							""LoadingPhase"": ""Default""
+						},
+						{
+							""Name"": ""Module2"",
+							""Type"": ""ClientOnly"",
+							""LoadingPhase"": ""Default""
+						}
+					],
+					""Plugins"": [
+						{
+							""Name"": ""Plugin1"",
+							""Enabled"": true
+						},
+						{
+							""Name"": ""Plugin2"",
+							""Enabled"": true,
+							""Activate"": true
+						},
+						{
+							""Name"": ""Plugin3"",
+							""Enabled"": true,
+							""Optional"": true,
+							""Activate"": true
+						},
+						{
+							""Name"": ""Plugin4"",
+							""Enabled"": true,
+							""Optional"": true
+						}
+					]
 				}";
 			return FixVerbatimStringIdentation(json);
 		}
