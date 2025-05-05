@@ -308,7 +308,7 @@ public:
 	// for each VisualizationDesc.InstancedMeshes
 	// @warning No more than 254 visualizations may be registered at any time to allow for uint8 indexing.
 	// @return Index handle to refer to the registered visualization
-	UE_API uint8 AddVisualization(const FInstancedActorsVisualizationDesc& VisualizationDesc);
+	UE_API uint8 AddVisualization(FInstancedActorsVisualizationDesc& InOutVisualizationDesc);
 
 	// Register additional / alternate VisualizationDesc for instances to switch to, creating ISMC's
 	// for each VisualizationDesc.InstancedMeshes

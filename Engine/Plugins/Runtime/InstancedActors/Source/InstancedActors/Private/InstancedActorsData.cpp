@@ -1502,13 +1502,18 @@ void UInstancedActorsData::InitializeVisualization(uint8 AllocatedVisualizationI
 	}
 }
 
-uint8 UInstancedActorsData::AddVisualization(const FInstancedActorsVisualizationDesc& VisualizationDesc)
+uint8 UInstancedActorsData::AddVisualization(FInstancedActorsVisualizationDesc& InOutVisualizationDesc)
 {
 	// Reuse free or create new InstanceVisualizations entry
 	uint8 NewVisualizationIndex = AllocateVisualization();
 
+	if (ExemplarActorData.IsValid() && ExemplarActorData->Actor)
+	{
+		GetManagerChecked().GetInstancedActorSubsystemChecked().ModifyVisualDescriptionForActor(TNotNull<AActor*>(ExemplarActorData->Actor.Get()), InOutVisualizationDesc);
+	}
+
 	// Init new visualization
-	InitializeVisualization(NewVisualizationIndex, VisualizationDesc);
+	InitializeVisualization(NewVisualizationIndex, InOutVisualizationDesc);
 
 	return NewVisualizationIndex;
 }
@@ -1524,10 +1529,6 @@ uint8 UInstancedActorsData::AddVisualizationAsync(const FInstancedActorsSoftVisu
 	{
 		// Nothing needing to load. Resolve hard visualization description and add immediately.
 		FInstancedActorsVisualizationDesc VisualizationDesc(SoftVisualizationDesc);
-		if (ExemplarActorData.IsValid() && ExemplarActorData->Actor)
-		{
-			GetManagerChecked().GetInstancedActorSubsystemChecked().ModifyVisualDescriptionForActor(TNotNull<AActor*>(ExemplarActorData->Actor.Get()), VisualizationDesc);
-		}
 		const uint8 NewVisualizationIndex = AddVisualization(VisualizationDesc);
 		return NewVisualizationIndex;
 	}
