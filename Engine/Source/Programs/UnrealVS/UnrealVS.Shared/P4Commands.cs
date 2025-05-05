@@ -511,20 +511,7 @@ namespace UnrealVS
 			}
 
 			string Command = $"history \"{DTE.ActiveDocument.FullName}\"";
-			P4OutputPane.OutputStringThreadSafe($"1>------ Running P4FileHistory with args: {Command}{Environment.NewLine}");
-
-			Process ChildProcess = new Process()
-			{
-				StartInfo = new ProcessStartInfo()
-				{
-					FileName = P4VCCmd,
-					Arguments = Command,
-					WorkingDirectory = P4WorkingDirectory,
-					UseShellExecute = false,
-					CreateNoWindow = true
-				}
-			};
-			ChildProcess.Start();
+			TryP4VCCommand(Command);
 		}
 
 		private void P4IntegrationAwareTimeLapseHandler(object Sender, EventArgs Args)

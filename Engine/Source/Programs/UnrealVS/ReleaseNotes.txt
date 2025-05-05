@@ -1,3 +1,6 @@
+1.84.9.1
+* Fix issue where running UnrealVS.P4->History would occasionally spawn an empty p4 history window.
+
 1.84.9.0
 * Display errors during test discovery in the Tests output log.
 * Don't run AutoSDK when executing tests from the Test Explorer.
