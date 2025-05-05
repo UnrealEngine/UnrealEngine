@@ -2,6 +2,7 @@
 
 #include "SCineAssemblySchemaWindow.h"
 
+#include "Algo/Contains.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "CineAssemblyNamingTokens.h"
@@ -545,6 +546,40 @@ FReply SCineAssemblySchemaWindow::OnAddAssetClicked()
 	return FReply::Handled();
 }
 
+FString SCineAssemblySchemaWindow::MakeUniqueFolderPath(TSharedPtr<FSchemaTreeItem> InItem)
+{
+	// This implementation is based on a similar utility in AssetTools for creating a unique asset name.
+	const FString BaseName = InItem->Path / TEXT("NewFolder");
+
+	// Find the index in the string of the last non-numeric character
+	int32 CharIndex = BaseName.Len() - 1;
+	while (CharIndex >= 0 && BaseName[CharIndex] >= TEXT('0') && BaseName[CharIndex] <= TEXT('9'))
+	{
+		--CharIndex;
+	}
+
+	// Trim the numeric characters off the end of the BaseName string, but remember the integer that was trimmed off to increment and append to the output
+	int32 IntSuffix = 1;
+	FString TrimmedBaseName = BaseName;
+	if (CharIndex >= 0 && CharIndex < BaseName.Len() - 1)
+	{
+		TrimmedBaseName = BaseName.Left(CharIndex + 1);
+
+		const FString TrailingInteger = BaseName.RightChop(CharIndex + 1);
+		IntSuffix = FCString::Atoi(*TrailingInteger) + 1;
+	}
+
+	FString WorkingName = TrimmedBaseName;
+
+	while (Algo::ContainsBy(InItem->ChildFolders, WorkingName, &FSchemaTreeItem::Path))
+	{
+		WorkingName = FString::Printf(TEXT("%s%d"), *TrimmedBaseName, IntSuffix);
+		IntSuffix++;
+	}
+
+	return WorkingName;
+}
+
 FReply SCineAssemblySchemaWindow::OnAddFolderClicked()
 {
 	TSharedPtr<FSchemaTreeItem> NewFolder = MakeShared<FSchemaTreeItem>();
@@ -561,8 +596,7 @@ FReply SCineAssemblySchemaWindow::OnAddFolderClicked()
 	}
 
 	const FString ParentPath = SelectedTreeItem->Path;
-	const FString NewFolderName = TEXT("NewFolder");
-	NewFolder->Path = ParentPath / NewFolderName;
+	NewFolder->Path = MakeUniqueFolderPath(SelectedTreeItem);
 	NewFolder->Parent = SelectedTreeItem;
 
 	SelectedTreeItem->ChildFolders.Add(NewFolder);
@@ -1048,8 +1082,11 @@ bool SCineAssemblySchemaWindow::ValidateFolderName(const FText& InText, FText& O
 		return false;
 	}
 
+	// These characters are actually valid, because we want to support naming tokens
+	const FString FolderNameWithoutTokenChars = InText.ToString().Replace(TEXT(":"), TEXT(""));
+
 	// Check for invalid characters
-	if (!AssetViewUtils::IsValidFolderName(InText.ToString(), OutErrorMessage))
+	if (!AssetViewUtils::IsValidFolderName(FolderNameWithoutTokenChars, OutErrorMessage))
 	{
 		return false;
 	}
@@ -1081,6 +1118,11 @@ void SCineAssemblySchemaWindow::DeleteTreeItem(TSharedPtr<FSchemaTreeItem> TreeI
 {
 	if (TreeItem->Type == FSchemaTreeItem::EItemType::Folder)
 	{
+		if (ContainsRecursive(TreeItem, TopLevelAssemblyItem))
+		{
+			TreeItem->Parent->ChildAssets.Add(TopLevelAssemblyItem);
+		}
+
 		TreeItem->Parent->ChildFolders.Remove(TreeItem);
 	}
 	else
@@ -1088,6 +1130,22 @@ void SCineAssemblySchemaWindow::DeleteTreeItem(TSharedPtr<FSchemaTreeItem> TreeI
 		TreeItem->Parent->ChildAssets.Remove(TreeItem);
 	}
 	TreeView->RequestTreeRefresh();
+}
+
+bool SCineAssemblySchemaWindow::ContainsRecursive(TSharedPtr<FSchemaTreeItem> InParent, TSharedPtr<FSchemaTreeItem> InItem)
+{
+	if (InParent->ChildAssets.Contains(InItem))
+	{
+		return true;
+	}
+
+	bool bFoundRecursively = false;
+	for (TSharedPtr<FSchemaTreeItem> ChildFolder : InParent->ChildFolders)
+	{
+		bFoundRecursively |= ContainsRecursive(ChildFolder, InItem);
+	}
+
+	return bFoundRecursively;
 }
 
 void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent)
@@ -1255,6 +1313,22 @@ FReply SCineAssemblySchemaWindow::OnTreeRowAcceptDrop(const FDragDropEvent& InDr
 			// This must be a new item from the asset list, so we need to make a new tree item for it
 			NewItem = MakeShared<FSchemaTreeItem>();
 			NewItem->Type = FSchemaTreeItem::EItemType::Asset;
+		}
+
+		// If an item with the same name already exists in the drop location, do not handle the drop (the dragged item will be reset to its original location)
+		if (NewItem->Type == FSchemaTreeItem::EItemType::Asset)
+		{
+			if (Algo::ContainsBy(InItem->ChildAssets, InItem->Path / Operation->ItemName, &FSchemaTreeItem::Path))
+			{
+				return FReply::Unhandled();
+			}
+		}
+		else if (NewItem->Type == FSchemaTreeItem::EItemType::Folder)
+		{
+			if (Algo::ContainsBy(InItem->ChildFolders, InItem->Path / Operation->ItemName, &FSchemaTreeItem::Path))
+			{
+				return FReply::Unhandled();
+			}
 		}
 
 		const FString ParentPath = InItem->Path;

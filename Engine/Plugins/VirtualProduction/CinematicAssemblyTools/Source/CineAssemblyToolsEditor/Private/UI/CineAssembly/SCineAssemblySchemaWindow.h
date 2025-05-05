@@ -215,6 +215,12 @@ private:
 	/** Callback when an item is dropped onto a folder in the content tree view to add it to the children of that row */
 	FReply OnTreeRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FSchemaTreeItem> InItem);
 
+	/** Generates a unique folder path name, assuming the input item will be the parent */
+	FString MakeUniqueFolderPath(TSharedPtr<FSchemaTreeItem> InItem);
+
+	/** Returns true if the input parent, or any of its child folders, contains in the input item */
+	bool ContainsRecursive(TSharedPtr<FSchemaTreeItem> InParent, TSharedPtr<FSchemaTreeItem> InItem);
+
 private:
 	/** Switcher that controls which menu tab is currently visible */
 	TSharedPtr<SWidgetSwitcher> MenuTabSwitcher;
