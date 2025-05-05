@@ -1614,22 +1614,10 @@ export class PerforceContext {
 
 	// revert a CL deleting any files marked for add
 	// output format is just error or not
-	async revert(roboWorkspace: RoboWorkspace, changelist: number, opts?: string[], edgeServerAddress?: string): Promise<void>
-	async revert(roboWorkspace: RoboWorkspace, file: string, opts?: string[], edgeServerAddress?: string): Promise<void>
-	async revert(roboWorkspace: RoboWorkspace, arg: number|string, opts?: string[], edgeServerAddress?: string) {
+	private async _revert(roboWorkspace: RoboWorkspace, revertArgs: string[], edgeServerAddress?: string) {
 		const workspace = coercePerforceWorkspace(roboWorkspace);
 		try {
-			if (typeof arg === 'number') {
-				const path = workspace && workspace.name ? `//${workspace.name}/...` : ''
-				await this._execP4(workspace, ['revert',
-					/*"-w", seems to cause ENOENT occasionally*/ ...(opts || []), '-c', arg.toString(), path],
-					{serverAddress: edgeServerAddress});
-			}
-			else {
-				await this._execP4(workspace, ['revert',
-					/*"-w", seems to cause ENOENT occasionally*/ ...(opts || []), arg],
-					{serverAddress: edgeServerAddress});
-			}
+			await this._execP4(workspace, revertArgs, {serverAddress: edgeServerAddress});
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -1643,6 +1631,18 @@ export class PerforceContext {
 				throw err;
 			}
 		}
+	}
+
+	revertFile(roboWorkspace: RoboWorkspace, file: string, opts?: string[], edgeServerAddress?: string) {
+		return this._revert(roboWorkspace, ['revert', ...(opts || []), file], edgeServerAddress)
+	}
+
+	// revert a CL deleting any files marked for add
+	// output format is just error or not
+	revert(roboWorkspace: RoboWorkspace, changelist: number, opts?: string[], edgeServerAddress?: string) {
+		const workspace = coercePerforceWorkspace(roboWorkspace);
+		const path = workspace && workspace.name ? `//${workspace.name}/...` : ''
+		return this._revert(roboWorkspace, ['revert', ...(opts || []), '-c', changelist.toString(), path], edgeServerAddress)
 	}
 
 	revertAndDelete(roboWorkspace: string, cl: number, edgeServerAddress?: string) {
