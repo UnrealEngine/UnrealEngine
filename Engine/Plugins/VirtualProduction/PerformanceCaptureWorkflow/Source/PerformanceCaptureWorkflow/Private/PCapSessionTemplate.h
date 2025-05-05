@@ -187,7 +187,7 @@ public:
 	/** Animation track name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Animation", DisplayName = "Animation Track Name", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AnimationTrackName;
-
+	
 	/** Animation Asset name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Animation", DisplayName = "Animation Asset Name", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AnimationAssetName;
@@ -196,6 +196,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Animation", DisplayName = "Animation Sub Directory", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AnimationSubDirectory;
 
+	/** Subsequence directory name token. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Animation", DisplayName = "Subsequence Directory", meta=(EditCondition="bIsEditable", tooltip ="This affects the directory created for subsequences. It cannot be set per actor, only globally across the whole recording."))
+	FPCapTokenisedString SubsequenceDirectory;
+	
 	/** Audio source name token. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Take Recorder|Audio", DisplayName = "Audio Source Name", meta=(EditCondition="bIsEditable"))
 	FPCapTokenisedString AudioSourceName;

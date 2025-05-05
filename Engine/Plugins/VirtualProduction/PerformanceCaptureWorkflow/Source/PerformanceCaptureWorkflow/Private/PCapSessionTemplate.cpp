@@ -10,7 +10,7 @@ UPCapSessionTemplate::UPCapSessionTemplate(const FObjectInitializer& ObjectIniti
 {
 	bIsEditable = true;
 	NamingTokensContext = NewObject<UPCapNamingTokensContext>();
-	
+	SubsequenceDirectory.Template = FString("{takeName}_Subscenes"); //Matched to the default in take recorder.
 }
 
 void UPCapSessionTemplate::PostLoad()
@@ -55,6 +55,7 @@ void UPCapSessionTemplate::UpdateAllFields()
 		AnimationTrackName	= UpdateStringTemplate(AnimationTrackName);
 		AnimationAssetName	= UpdateStringTemplate(AnimationAssetName);
 		AnimationSubDirectory= UpdateStringTemplate(AnimationSubDirectory);
+		SubsequenceDirectory= UpdateStringTemplate(SubsequenceDirectory);
 		AudioSourceName		= UpdateStringTemplate(AudioSourceName);
 		AudioTrackName		= UpdateStringTemplate(AudioTrackName);
 		AudioAssetName		= UpdateStringTemplate(AudioAssetName);
