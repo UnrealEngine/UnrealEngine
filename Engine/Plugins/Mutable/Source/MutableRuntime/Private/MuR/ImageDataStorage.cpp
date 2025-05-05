@@ -52,6 +52,15 @@ namespace mu::FImageDataStorageInternal
 	}
 }
 
+namespace mu::MemoryCounters
+{
+	std::atomic<SSIZE_T>& FImageMemoryCounter::Get()
+	{
+		static std::atomic<SSIZE_T> Counter{0};
+		return Counter;
+	}
+}
+
 namespace mu
 {
 	FImageDataStorage::FImageDataStorage()

@@ -52,6 +52,15 @@ static FAutoConsoleVariableRef CVarEnableDetailedMemoryBudgetExceededLogging (
 	ECVF_Default);
 }
 
+namespace mu::MemoryCounters
+{
+	std::atomic<SSIZE_T>& FInternalMemoryCounter::Get()
+	{
+		static std::atomic<SSIZE_T> Counter{0};
+		return Counter;
+	}
+}
+
 namespace mu
 {
 	MUTABLE_IMPLEMENT_ENUM_SERIALISABLE(ETextureCompressionStrategy);

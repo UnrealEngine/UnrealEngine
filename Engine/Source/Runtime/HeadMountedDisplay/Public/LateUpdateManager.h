@@ -13,7 +13,7 @@ class FPrimitiveSceneInfo;
 class FLateUpdateManager
 {
 public:
-	HEADMOUNTEDDISPLAY_API FLateUpdateManager() {}
+	FLateUpdateManager() {}
 	virtual ~FLateUpdateManager() {}
 
 	/** Setup state for applying the render thread late update */

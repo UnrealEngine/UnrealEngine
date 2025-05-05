@@ -129,6 +129,15 @@ namespace mu::Private
 
 #endif
 
+namespace mu::MemoryCounters
+{
+	std::atomic<SSIZE_T>& FStreamingMemoryCounter::Get()
+	{
+		static std::atomic<SSIZE_T> Counter{0};
+		return Counter;
+	}
+}
+
 namespace mu
 {
 

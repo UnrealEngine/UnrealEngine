@@ -122,7 +122,7 @@ public:
 	 * Apply modifiers to particle pair midphases
 	 */
 	UE_DEPRECATED(5.6, "Not supported. Use FPBDRigidsEvolutionGBF::ApplyMidPhaseModifier")
-	CHAOS_API void ApplyMidPhaseModifier(const TArray<ISimCallbackObject*>& MidPhaseModifiers, FReal Dt) {}
+	void ApplyMidPhaseModifier(const TArray<ISimCallbackObject*>& MidPhaseModifiers, FReal Dt) {}
 
 	/**
 	 * Apply modifiers to CCD results

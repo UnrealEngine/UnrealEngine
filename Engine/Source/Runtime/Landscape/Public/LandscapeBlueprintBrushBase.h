@@ -145,7 +145,7 @@ public:
 	LANDSCAPE_API virtual bool AffectsWeightmap() const;
 	LANDSCAPE_API virtual bool AffectsWeightmapLayer(const FName& InLayerName) const;
 	LANDSCAPE_API virtual bool AffectsVisibilityLayer() const;
-	LANDSCAPE_API virtual bool SupportsBlueprintBrushTool() const { return true; }
+	virtual bool SupportsBlueprintBrushTool() const { return true; }
 
 	bool IsVisible() const { return bIsVisible; }
 	LANDSCAPE_API bool IsLayerUpdatePending() const;

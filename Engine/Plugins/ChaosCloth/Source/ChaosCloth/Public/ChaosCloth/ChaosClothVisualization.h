@@ -92,7 +92,7 @@ namespace Chaos
 		void DrawFictitiousAngularForces(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
 		void DrawMultiResConstraint(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
 		void DrawClothClothConstraints(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
-		CHAOSCLOTH_API void DrawTeleportReset(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
+		void DrawTeleportReset(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
 
 #endif  // #if CHAOS_DEBUG_DRAW
 

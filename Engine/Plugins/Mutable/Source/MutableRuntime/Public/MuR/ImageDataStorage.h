@@ -13,13 +13,9 @@
 
 namespace mu::MemoryCounters
 {
-	struct  FImageMemoryCounter
+	struct FImageMemoryCounter
 	{
-		MUTABLERUNTIME_API static std::atomic<SSIZE_T>& Get()
-		{
-			static std::atomic<SSIZE_T> Counter{0};
-			return Counter;
-		}
+		static UE_API std::atomic<SSIZE_T>& Get();
 	};
 }
 

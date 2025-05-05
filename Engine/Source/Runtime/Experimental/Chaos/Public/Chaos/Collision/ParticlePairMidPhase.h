@@ -365,7 +365,7 @@ namespace Chaos
 		 * NOTE: when this setting is changed, collisions will be destroyed so any external systems referencing them will need to 
 		 * drop their references.
 		 */
-		CHAOS_API virtual void SetConvexOptimizationIsActive(bool bSetConvexOptimizationIsActive, TFunctionRef<void(FPBDCollisionConstraint*)> OnDestroyingCollision) {}
+		virtual void SetConvexOptimizationIsActive(bool bSetConvexOptimizationIsActive, TFunctionRef<void(FPBDCollisionConstraint*)> OnDestroyingCollision) {}
 
 		/*
 		 * True if CCD is supported by either particle

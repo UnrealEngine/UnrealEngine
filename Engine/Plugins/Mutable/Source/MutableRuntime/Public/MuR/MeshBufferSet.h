@@ -14,11 +14,7 @@ namespace mu::MemoryCounters
 {
 	struct FMeshMemoryCounter
 	{
-		MUTABLERUNTIME_API static std::atomic<SSIZE_T>& Get()
-		{
-			static std::atomic<SSIZE_T> Counter{0};
-			return Counter;
-		}
+		static MUTABLERUNTIME_API std::atomic<SSIZE_T>& Get();
 	};
 }
 
