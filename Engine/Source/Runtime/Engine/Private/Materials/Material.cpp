@@ -1165,13 +1165,19 @@ void UMaterial::PostInitProperties()
 	LLM_SCOPE(ELLMTag::Materials);
 
 	Super::PostInitProperties();
-	if(!HasAnyFlags(RF_ClassDefaultObject))
+	
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// CDO needs a deterministic guid for incremental cook of blueprints.
+		StateId = FGuid();
+	}
+	else
 	{
 		DefaultMaterialInstance = new FDefaultMaterialInstance(this);
-	}
 
-	// Initialize StateId to something unique, in case this is a new material
-	FPlatformMisc::CreateGuid(StateId);
+		// Initialize StateId to something unique, in case this is a new material
+		FPlatformMisc::CreateGuid(StateId);
+	}
 }
 
 FMaterialResource* UMaterial::AllocateResource()
