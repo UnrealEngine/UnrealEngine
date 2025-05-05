@@ -442,7 +442,7 @@ struct FShaderCompilerError
 	static void RENDERCORE_API ExtractSourceLocations(TArray<FShaderCompilerError>& InOutErrors);
 
 	/** Returns the path of the underlying source file relative to the process base dir. */
-	FString RENDERCORE_API GetShaderSourceFilePath() const;
+	FString RENDERCORE_API GetShaderSourceFilePath(TArray<FShaderCompilerError>* InOutErrors = nullptr) const;
 
 	friend FArchive& operator<<(FArchive& Ar,FShaderCompilerError& Error)
 	{
@@ -637,7 +637,7 @@ extern RENDERCORE_API void CompileShaderPipeline(const TArray<const IShaderForma
 /**
  * Validates the format of a virtual shader file path.
  * Meant to be use as such: check(CheckVirtualShaderFilePath(VirtualFilePath));
- * CompileErrors output array is optional.
+ * CompileErrors output array is optional. If this is non-null, all validation errors are returned to this array instead of logging them to LogShaders.
  */
 extern RENDERCORE_API bool CheckVirtualShaderFilePath(FStringView VirtualPath, TArray<FShaderCompilerError>* CompileErrors = nullptr);
 

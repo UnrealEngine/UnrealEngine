@@ -1539,10 +1539,12 @@ static void ReportVirtualShaderFilePathError(TArray<FShaderCompilerError>* Compi
 {
 	if (CompileErrors)
 	{
-		CompileErrors->Add(FShaderCompilerError(*ErrorString));
+		CompileErrors->Add(FShaderCompilerError(MoveTemp(ErrorString)));
 	}
-
-	UE_LOG(LogShaders, Error, TEXT("%s"), *ErrorString);
+	else
+	{
+		UE_LOG(LogShaders, Error, TEXT("%s"), *ErrorString);
+	}
 }
 
 
@@ -3894,7 +3896,7 @@ void FShaderCompilerError::ExtractSourceLocations(TArray<FShaderCompilerError>& 
 	}
 }
 
-FString FShaderCompilerError::GetShaderSourceFilePath() const
+FString FShaderCompilerError::GetShaderSourceFilePath(TArray<FShaderCompilerError>* InOutErrors) const
 {
 	// Always return error file path as-is if it doesn't denote a virtual path.
 	// We don't wont to report errors when accessing a compile error's message.
@@ -3904,7 +3906,7 @@ FString FShaderCompilerError::GetShaderSourceFilePath() const
 	}
 	else
 	{
-		return ::GetShaderSourceFilePath(ErrorVirtualFilePath, nullptr);
+		return ::GetShaderSourceFilePath(ErrorVirtualFilePath, InOutErrors);
 	}
 }
 
