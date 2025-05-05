@@ -1181,7 +1181,7 @@ FVideoDecoderImpl::ENextDecodingState FVideoDecoderImpl::HandleDecoding()
 				// Likewise we are no longer waiting for a sync sample.
 				bWaitForSyncSample = false;
 			}
-			else if (DecErr == IElectraDecoder::EDecoderError::NoBuffer)
+			else if (DecErr == IElectraDecoder::EDecoderError::NoBuffer || DecErr == IElectraDecoder::EDecoderError::EndOfData)
 			{
 				// Try again later...
 				return ENextDecodingState::NormalDecoding;
