@@ -43,6 +43,7 @@ public:
 	virtual void NodeConnectionListChanged() override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual UObject* GetJumpTargetForDoubleClick() const override;
+	virtual void FindDiffs(UEdGraphNode* OtherNode, struct FDiffResults& Results) override;
 	virtual void AddSearchMetaDataInfo(TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const override;
 	// End of UEdGraphNode interface
 

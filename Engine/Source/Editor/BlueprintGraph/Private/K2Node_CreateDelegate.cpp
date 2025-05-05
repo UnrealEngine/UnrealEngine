@@ -5,6 +5,7 @@
 #include "BlueprintNodeSpawner.h"
 #include "Containers/UnrealString.h"
 #include "DelegateNodeHandlers.h"
+#include "DiffResults.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
@@ -461,6 +462,27 @@ UObject* UK2Node_CreateDelegate::GetJumpTargetForDoubleClick() const
 	}
 
 	return GetDelegateSignature();
+}
+
+void UK2Node_CreateDelegate::FindDiffs(UEdGraphNode* OtherNode, struct FDiffResults& Results)
+{
+	Super::FindDiffs(OtherNode, Results);
+
+	UK2Node_CreateDelegate* OtherCreateDelegate = Cast<UK2Node_CreateDelegate>(OtherNode);
+	if (OtherCreateDelegate && OtherCreateDelegate->SelectedFunctionName != SelectedFunctionName)
+	{		
+		FDiffSingleResult Diff;
+		Diff.Diff = EDiffType::NODE_PROPERTY;
+		Diff.Node1 = this;
+		Diff.Node2 = OtherNode;
+		Diff.DisplayString = FText::Format(
+			NSLOCTEXT("K2Node", "DIF_SignatureFunction", "Signature function changed from {0} to {1}"), 
+			FText::FromName(SelectedFunctionName), 
+			FText::FromName(OtherCreateDelegate->SelectedFunctionName));
+		Diff.Category = EDiffType::MODIFICATION;
+
+		Results.Add(Diff);
+	}
 }
 
 void UK2Node_CreateDelegate::AddSearchMetaDataInfo(TArray<struct FSearchTagDataPair>& OutTaggedMetaData) const
