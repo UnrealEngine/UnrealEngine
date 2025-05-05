@@ -1078,6 +1078,14 @@ void UScriptableInteractiveTool::DestroyTRSGizmo(
 		return;
 	}
 
+	if ((*Found)->ActiveTarget)
+	{
+		(*Found)->ActiveTarget->OnTransformChanged.RemoveAll(this);
+		(*Found)->ActiveTarget->OnBeginTransformEdit.RemoveAll(this);
+		(*Found)->ActiveTarget->OnEndTransformEdit.RemoveAll(this);
+		(*Found)->ActiveTarget->OnTransformChangedUndoRedo.RemoveAll(this);
+	}
+
 	GetToolManager()->GetPairedGizmoManager()->DestroyGizmo(*Found);
 	Gizmos.Remove(Identifier);
 	Outcome = EToolsFrameworkOutcomePins::Success;
