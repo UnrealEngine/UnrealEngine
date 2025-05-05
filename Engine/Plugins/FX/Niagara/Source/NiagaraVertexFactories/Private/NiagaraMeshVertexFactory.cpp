@@ -144,7 +144,7 @@ void FNiagaraMeshVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	if (bAddPrimitiveIDElement)
 	{
 		// TODO: Support GPU Scene on mobile? Maybe only for CPU particles?
-		AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 13);
+		AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 0xFF);
 	}
 #endif
 
@@ -173,17 +173,13 @@ void FNiagaraMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactor
 
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
 	const ERHIFeatureLevel::Type MaxSupportedFeatureLevel = GetMaxSupportedFeatureLevel(Parameters.Platform);
-	const bool bUseGPUScene = UseGPUScene(Parameters.Platform, MaxSupportedFeatureLevel);
+
+	// TODO: Support GPU Scene on mobile?
+	const bool bUseGPUScene = UseGPUScene(Parameters.Platform, MaxSupportedFeatureLevel) && MaxSupportedFeatureLevel > ERHIFeatureLevel::ES3_1;
 	const bool bSupportsPrimitiveIdStream = Parameters.VertexFactoryType->SupportsPrimitiveIdStream();
 	
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
 	OutEnvironment.SetDefine(TEXT("VF_REQUIRES_PER_INSTANCE_CUSTOM_DATA"), bSupportsPrimitiveIdStream && bUseGPUScene);
-
-	// Mobile GPUScene implementation relies on USE_INSTANCE_CULLING define for rendering instanced meshes
-	if (bUseGPUScene && MaxSupportedFeatureLevel == ERHIFeatureLevel::ES3_1)
-	{
-		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), 1);
-	}
 #endif
 
 	if (RHISupportsManualVertexFetch(Parameters.Platform))
