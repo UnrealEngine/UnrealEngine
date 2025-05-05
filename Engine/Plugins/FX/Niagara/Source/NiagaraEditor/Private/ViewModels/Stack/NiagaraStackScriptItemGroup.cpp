@@ -67,7 +67,7 @@ public:
 		bool bIsInLibrary = false;
 		FNiagaraVariable ModuleParameterVariable;
 		FAssetData ModuleAssetData;
-		UNiagaraScript* ModuleScript;
+		UNiagaraScript* ModuleScript = nullptr;
 		TSharedPtr<FModuleWizardModel> ModuleWizardModel;
 		TOptional<ESpecificActionType> SpecificActionType;
 		FNiagaraActionSourceData SourceData = FNiagaraActionSourceData(EScriptSource::Niagara, FText::FromString("Niagara"), true);
@@ -348,7 +348,7 @@ private:
 	bool bIsInLibrary;
 	FNiagaraVariable ModuleParameterVariable;
 	FAssetData ModuleAssetData;
-	UNiagaraScript* ModuleScript;
+	UNiagaraScript* ModuleScript = nullptr;
 	TSharedPtr<FModuleWizardModel> ModuleWizardModel;
 	TOptional<ESpecificActionType> SpecificActionType;
 	FNiagaraActionSourceData SourceData;
