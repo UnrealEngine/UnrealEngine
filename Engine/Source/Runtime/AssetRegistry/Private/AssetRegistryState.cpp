@@ -1554,11 +1554,6 @@ bool FAssetRegistryState::GetDependencies(const FAssetIdentifier& AssetIdentifie
 
 	if (Node != nullptr)
 	{
-		if (!Node->IsDependenciesInitialized())
-		{
-			return false;
-		}
-
 		Node->GetDependencies(OutDependencies, Category, Flags);
 		return true;
 	}
@@ -3057,29 +3052,6 @@ void FAssetRegistryState::RemoveAssetData(FAssetData* AssetData, const FCachedAs
 	bOutRemovedAssetData = true;
 }
 
-void FAssetRegistryState::Shrink()
-{
-	CachedAssets.Shrink();
-
-#if UE_ASSETREGISTRY_INDIRECT_ASSETDATA_POINTERS
-	IndirectAssetDataArrays.Shrink();
-#endif
-
-	CachedAssetsByPackageName.Shrink();
-	CachedAssetsByPath.Shrink();
-	CachedAssetsByClass.Shrink();
-
-
-#if UE_ASSETREGISTRY_CACHEDASSETSBYTAG
-	CachedAssetsByTag.Shrink();
-#else
-	CachedClassesByTag.Shrink();
-#endif
-
-	CachedDependsNodes.Shrink();
-	CachedPackageData.Shrink();
-}
-
 FDependsNode* FAssetRegistryState::FindDependsNode(const FAssetIdentifier& Identifier) const
 {
 	FDependsNode*const* FoundNode = CachedDependsNodes.Find(Identifier);
@@ -3093,22 +3065,14 @@ FDependsNode* FAssetRegistryState::FindDependsNode(const FAssetIdentifier& Ident
 	}
 }
 
-FDependsNode* FAssetRegistryState::CreateOrFindDependsNode(const FAssetIdentifier& Identifier, bool* bAlreadyExists)
+FDependsNode* FAssetRegistryState::CreateOrFindDependsNode(const FAssetIdentifier& Identifier)
 {
-	bool bLocalAlreadyExists = true;
 	FDependsNode*& Node = CachedDependsNodes.FindOrAdd(Identifier);
 	if (Node == nullptr)
 	{
-		bLocalAlreadyExists = false;
 		Node = new FDependsNode(Identifier);
 		NumDependsNodes++;
 	}
-
-	if (bAlreadyExists)
-	{
-		*bAlreadyExists = bLocalAlreadyExists;
-	}
-
 	return Node;
 }
 

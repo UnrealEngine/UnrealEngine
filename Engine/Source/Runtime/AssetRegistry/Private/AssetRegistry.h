@@ -439,7 +439,6 @@ private:
 	FTSTicker::FDelegateHandle TickRequestHandle;
 	FCriticalSection DeferredEventsCriticalSection;
 
-	friend class FAssetDataGatherer;
 	friend class UE::AssetRegistry::FAssetRegistryImpl;
 	friend struct UE::AssetRegistry::Premade::FAsyncConsumer;
 };

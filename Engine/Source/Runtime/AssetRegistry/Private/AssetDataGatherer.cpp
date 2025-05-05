@@ -2,7 +2,6 @@
 
 #include "AssetDataGatherer.h"
 #include "AssetDataGathererPrivate.h"
-#include "AssetRegistryImpl.h"
 #include "AssetRegistry.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
 
@@ -3752,7 +3751,7 @@ FPreloader GPreloader;
 
 } // namespace UE::AssetDataGather::Private
 
-FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
+FAssetDataGatherer::FAssetDataGatherer(UE::AssetRegistry::FAssetRegistryImpl& InRegistryImpl)
 	: AssetRegistry(InRegistryImpl)
 	, Thread(nullptr)
 	, bAsyncEnabled(false)
@@ -4018,20 +4017,18 @@ void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAsset
 	using namespace UE::AssetDataGather::Private;
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("Save Cache")
 	
-	// Collect any DependsNode information, if we have gathered any so far, to 
-	// record how many nodes to create when loading the cache next time.
+	// If we recently saved or loaded the file then pause for 0.5 seconds before trying to save on
+	// top of it, to avoid failure to be able to delete the file we just saved/loaded.
+	double LocalLastCacheWriteTime;
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(GatherDependsNodesForSaving)
-		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(AssetRegistry.InterfaceLock);
-		const FAssetRegistryState& AssetRegistryState = AssetRegistry.GuardedData.GetState();
-		for (const TPair<FName, FDiskCachedAssetData*>& Entry : AssetsToSave)
-		{
-			FDiskCachedAssetData* CachedData = Entry.Value;
-			if (FDependsNode* Node = AssetRegistryState.FindDependsNode(Entry.Key))
-			{
-				CachedData->DependencyData.DependsNodeReservations = FDependsNodeReservations(*Node);
-			}
-		}
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		LocalLastCacheWriteTime = LastCacheWriteTime;
+	}
+	double CurrentTime = FPlatformTime::Seconds();
+	constexpr float WaitTimeBeforeReopen = 0.5f;
+	if (CurrentTime < LastCacheWriteTime + WaitTimeBeforeReopen)
+	{
+		FPlatformProcess::Sleep(static_cast<float>(LastCacheWriteTime + WaitTimeBeforeReopen - CurrentTime));
 	}
 
 	const int32 MaxShards = FPlatformMisc::NumberOfCores();
@@ -4064,20 +4061,6 @@ void FAssetDataGatherer::SaveCacheFile(const TArray<TPair<FName,FDiskCachedAsset
 			int32 Index = (Hash & ShardMask);
 			DataPerShard[Index].Add(Entry);
 		}
-	}
-
-	// If we recently saved or loaded the file then pause for 0.5 seconds before trying to save on
-	// top of it, to avoid failure to be able to delete the file we just saved/loaded.
-	double LocalLastCacheWriteTime;
-	{
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-		LocalLastCacheWriteTime = LastCacheWriteTime;
-	}
-	double CurrentTime = FPlatformTime::Seconds();
-	constexpr float WaitTimeBeforeReopen = 0.5f;
-	if (CurrentTime < LastCacheWriteTime + WaitTimeBeforeReopen)
-	{
-		FPlatformProcess::Sleep(static_cast<float>(LastCacheWriteTime + WaitTimeBeforeReopen - CurrentTime));
 	}
 
 	ParallelFor(CacheShards, [this, &AssetsToSave, &TotalCacheSize, &DataPerShard, ShardMask](int32 Shard) 
@@ -4232,6 +4215,11 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 				}
 				const bool bWasInitialDiscoveryFinished = bFinishedInitialDiscovery;
 				SetIsIdle(true, TickStartTime);
+				if (!bWasInitialDiscoveryFinished && bFinishedInitialDiscovery)
+				{
+					UE_LOG(LogAssetRegistry, Display, TEXT("Triggering cache save on discovery complete"));
+					bSaveAsyncCacheTriggered = true;
+				}
 			}
 			else if (TickResult == ETickResult::KeepTicking)
 			{
@@ -4427,6 +4415,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			}
 			TargetDependencyResults.Add(DiskCachedAssetData->DependencyData);
 
+
 			AddToCache(PackageName, DiskCachedAssetData);
 		}
 		else
@@ -4608,7 +4597,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			&& FPlatformTime::Seconds() - LocalLastCacheWriteTime >= FGatherSettings::MinSecondsToElapseBeforeCacheWrite
 			&& NumAssetsReadSinceLastCacheWrite >= FGatherSettings::MinAssetReadsBeforeCacheWrite)
 		{
-			RequestAsyncCacheSave();
+			bSaveAsyncCacheTriggered = true;
 			TickResult = ETickResult::Interrupt;
 		}
 	}
@@ -5183,9 +5172,7 @@ void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName,FDisk
 	{
 		FName AssetName = Pair.Key;
 		Ar << AssetName;
-
-		FDiskCachedAssetData* CachedData = Pair.Value;
-		CachedData->SerializeForCache(Ar);
+		Pair.Value->SerializeForCache(Ar);
 	}
 
 	UE_LOG(LogAssetRegistry, Verbose, TEXT("Asset data gatherer serialized in %0.6f seconds"), FPlatformTime::Seconds() - SerializeStartTime);

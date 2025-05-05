@@ -48,7 +48,6 @@ struct FARCompiledFilter;
 struct FAssetRegistryHeader;
 struct FPrimaryAssetId;
 template <typename FuncType> class TFunctionRef;
-class FAssetDataGatherer;
 
 /**
  * Load/Save options used to modify how the cache is serialized.
@@ -664,7 +663,7 @@ private:
 	FDependsNode* FindDependsNode(const FAssetIdentifier& Identifier) const;
 
 	/** Creates a node in the CachedDependsNodes map or finds the existing node and returns it */
-	FDependsNode* CreateOrFindDependsNode(const FAssetIdentifier& Identifier, bool* bAlreadyExists = nullptr);
+	FDependsNode* CreateOrFindDependsNode(const FAssetIdentifier& Identifier);
 
 	/** Removes the depends node and updates the dependencies to no longer contain it as as a referencer. */
 	bool RemoveDependsNode(const FAssetIdentifier& Identifier);
@@ -686,9 +685,6 @@ private:
 #endif
 		bool& bOutRemovedAssetData, bool& bOutRemovedPackageData
 	);
-
-	/** Free slack memory accumulated in cache containers. */
-	void Shrink();
 
 	/**
 	 * Returns true if the given package should be filtered from the results because the package belongs
@@ -764,7 +760,6 @@ private:
 	friend class FAssetRegistryGenerator;
 	friend class UAssetRegistryImpl;
 	friend class UE::AssetRegistry::FAssetRegistryImpl;
-	friend class FAssetDataGatherer;
 };
 
 

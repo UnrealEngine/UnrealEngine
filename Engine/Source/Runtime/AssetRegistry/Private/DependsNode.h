@@ -9,8 +9,6 @@
 #include "Misc/AssetRegistryInterface.h"
 #include "PropertyCombinationSet.h"
 
-struct FDependsNodeReservations;
-
 /** Implementation of IDependsNode */
 class FDependsNode
 {
@@ -132,11 +130,7 @@ public:
 
 	void Reserve(int32 InNumPackageDependencies, int32 InNumNameDependencies,
 		int32 InNumManageDependencies, int32 InNumReferencers);
-	void Reserve(const FDependsNodeReservations& InReservations);
 	void Reserve(const FDependsNode* Other);
-
-	bool GetAllowShrinking() const;
-	void SetAllowShrinking(bool bAllowShrinking);
 
 	static uint8 PackagePropertiesToByte(UE::AssetRegistry::EDependencyProperty Properties);
 	static UE::AssetRegistry::EDependencyProperty ByteToPackageProperties(uint8 Bits);
@@ -210,34 +204,8 @@ private:
 	uint32 ReferencersIsSorted : 1;
 	uint32 DependenciesInitialized : 1;
 	uint32 bScriptPath : 1;
-	/** Used to control FDependsNodeList shrinking behaviour */
-	uint32 bAllowShrinking : 1;
-
-	friend FDependsNodeReservations;
 };
 
-struct FDependsNodeReservations
-{
-	int32 PackageDependenciesSize = 0;
-	int32 NameDependenciesSize = 0;
-	int32 ManageDependenciesSize = 0;
-	int32 ReferencersSize = 0;
-	
-	FDependsNodeReservations() = default;
-	FDependsNodeReservations(const FDependsNode& Node)
-	{
-		PackageDependenciesSize = Node.PackageDependencies.Num();
-		NameDependenciesSize = Node.NameDependencies.Num();
-		ManageDependenciesSize = Node.ManageDependencies.Num();
-		ReferencersSize = Node.Referencers.Num();
-	}
-
-	friend FArchive& operator<<(FArchive& Ar, FDependsNodeReservations& Reservations)
-	{
-		Ar << Reservations.PackageDependenciesSize << Reservations.NameDependenciesSize << Reservations.ManageDependenciesSize << Reservations.ReferencersSize;
-		return Ar;
-	}
-};
 
 ///////////////////////////////////////////////////////
 // Inline implementations
@@ -296,26 +264,10 @@ inline void FDependsNode::Reserve(int32 InNumPackageDependencies, int32 InNumNam
 	Referencers.Reserve(InNumReferencers);
 }
 
-inline void FDependsNode::Reserve(const FDependsNodeReservations& InReservations)
-{
-	Reserve(InReservations.PackageDependenciesSize, InReservations.NameDependenciesSize,
-		InReservations.ManageDependenciesSize, InReservations.ReferencersSize);
-}
-
 inline void FDependsNode::Reserve(const FDependsNode* Other)
 {
 	Reserve(Other->PackageDependencies.Num(), Other->NameDependencies.Num(),
 		Other->ManageDependencies.Num(), Other->Referencers.Num());
-}
-
-inline bool FDependsNode::GetAllowShrinking() const
-{
-	return bAllowShrinking;
-}
-
-inline void FDependsNode::SetAllowShrinking(bool InAllowShrinking)
-{
-	bAllowShrinking = InAllowShrinking;
 }
 
 inline uint8 FDependsNode::PackagePropertiesToByte(UE::AssetRegistry::EDependencyProperty Properties)

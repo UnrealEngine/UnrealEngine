@@ -78,12 +78,11 @@ struct FAssetGatherDiagnostics
 class FAssetDataGatherer : public FRunnable
 {
 public:
-	FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl);
+	FAssetDataGatherer(UE::AssetRegistry::FAssetRegistryImpl& InRegistryImpl);
 	virtual ~FAssetDataGatherer();
 
 	void OnInitialSearchCompleted();
 	void OnAdditionalMountSearchCompleted();
-	void RequestAsyncCacheSave();
 
 	// Controlling Async behavior
 
@@ -381,7 +380,7 @@ private:
 	mutable FGathererCriticalSection ResultsLock;
 
 	// Variable section for variables that are constant during threading.
-	UAssetRegistryImpl& AssetRegistry;
+	UE::AssetRegistry::FAssetRegistryImpl& AssetRegistry;
 
 	/**
 	 * Thread to run async Ticks on. Constant during threading.
@@ -525,10 +524,6 @@ private:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
-inline void FAssetDataGatherer::RequestAsyncCacheSave()
-{
-	bSaveAsyncCacheTriggered = true;
-}
 
 inline void FAssetDataGatherer::SetGatherOnGameThreadOnly(bool bValue)
 {

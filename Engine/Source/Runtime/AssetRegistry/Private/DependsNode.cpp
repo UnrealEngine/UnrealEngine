@@ -443,10 +443,8 @@ template <uint32 FlagWidth>
 void RemoveDependency(FDependsNode* InDependency,
 	TArray<FDependsNode*>& Dependencies,
 	TBitArray<>* FlagBits,
-	bool IsSorted,
-	bool bAllowShrinking)
+	bool IsSorted)
 {
-	const EAllowShrinking ShrinkPolicy = bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No;
 	check(FlagWidth == 0 || FlagBits != nullptr);
 	if (IsSorted)
 	{
@@ -456,7 +454,7 @@ void RemoveDependency(FDependsNode* InDependency,
 			return;
 		}
 
-		Dependencies.RemoveAt(ListIndex, ShrinkPolicy);
+		Dependencies.RemoveAt(ListIndex);
 		if (FlagWidth != 0)
 		{
 			constexpr uint32 FlagSetWidth = TPropertyCombinationSet<FlagWidth>::StorageBitCount;
@@ -474,7 +472,7 @@ void RemoveDependency(FDependsNode* InDependency,
 			}
 			else
 			{
-				Dependencies.RemoveAtSwap(ListIndex, ShrinkPolicy);
+				Dependencies.RemoveAtSwap(ListIndex);
 				if (FlagWidth != 0)
 				{
 					constexpr uint32 FlagSetWidth = TPropertyCombinationSet<FlagWidth>::StorageBitCount;
@@ -489,23 +487,23 @@ void FDependsNode::RemoveDependency(FDependsNode* InDependency, UE::AssetRegistr
 {
 	if (!!(Category & UE::AssetRegistry::EDependencyCategory::Package))
 	{
-		::RemoveDependency<PackageFlagWidth>(InDependency, PackageDependencies, &PackageFlags, PackageIsSorted, bAllowShrinking);
+		::RemoveDependency<PackageFlagWidth>(InDependency, PackageDependencies, &PackageFlags, PackageIsSorted);
 	}
 
 	if (!!(Category & UE::AssetRegistry::EDependencyCategory::SearchableName))
 	{
-		::RemoveDependency<SearchableNameFlagWidth>(InDependency, NameDependencies, nullptr, SearchableNameIsSorted, bAllowShrinking);
+		::RemoveDependency<SearchableNameFlagWidth>(InDependency, NameDependencies, nullptr, SearchableNameIsSorted);
 	}
 
 	if (!!(Category & UE::AssetRegistry::EDependencyCategory::Manage))
 	{
-		::RemoveDependency<ManageFlagWidth>(InDependency, ManageDependencies, &ManageFlags, ManageIsSorted, bAllowShrinking);
+		::RemoveDependency<ManageFlagWidth>(InDependency, ManageDependencies, &ManageFlags, ManageIsSorted);
 	}
 }
 
 void FDependsNode::RemoveReferencer(FDependsNode* InReferencer)
 {
-	::RemoveDependency<0>(InReferencer, Referencers, nullptr, ReferencersIsSorted, bAllowShrinking);
+	::RemoveDependency<0>(InReferencer, Referencers, nullptr, ReferencersIsSorted);
 }
 
 void FDependsNode::RefreshReferencers()
@@ -531,44 +529,27 @@ void FDependsNode::ClearDependencies(UE::AssetRegistry::EDependencyCategory Cate
 	using namespace UE::AssetRegistry;
 	if (!!(Category & EDependencyCategory::Package))
 	{
-		if (bAllowShrinking)
-		{
-			PackageDependencies.Empty();
-			PackageFlags.Empty();
-		}
-		else
-		{
-			PackageDependencies.Empty(PackageDependencies.Max());
-			PackageFlags.Reset();
-		}
+		PackageDependencies.Empty();
+		PackageFlags.Empty();
 	}
 	if (!!(Category & EDependencyCategory::SearchableName))
 	{
-		NameDependencies.Empty(bAllowShrinking ? 0 : NameDependencies.Max());
+		NameDependencies.Empty();
 	}
 	if (!!(Category & EDependencyCategory::Manage))
 	{
-		if (bAllowShrinking)
-		{
-			ManageDependencies.Empty();
-			ManageFlags.Empty();
-		}
-		else
-		{
-			ManageDependencies.Empty(ManageDependencies.Max());
-			ManageFlags.Reset();
-		}
+		ManageDependencies.Empty();
+		ManageFlags.Empty();
 	}
 }
 
 void FDependsNode::ClearReferencers()
 {
-	Referencers.Empty(bAllowShrinking ? 0 : Referencers.Max());
+	Referencers.Empty();
 }
 
 void FDependsNode::RemoveManageReferencesToNode()
 {
-	const EAllowShrinking ShrinkPolicy = bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No;
 	UE::AssetRegistry::EDependencyCategory InCategory = UE::AssetRegistry::EDependencyCategory::Manage;
 
 	// Iterate referencers array, possibly removing 
@@ -579,11 +560,11 @@ void FDependsNode::RemoveManageReferencesToNode()
 		{
 			if (ReferencersIsSorted)
 			{
-				Referencers.RemoveAt(i, ShrinkPolicy);
+				Referencers.RemoveAt(i);
 			}
 			else
 			{
-				Referencers.RemoveAtSwap(i, ShrinkPolicy);
+				Referencers.RemoveAtSwap(i);
 			}
 		}
 	}
@@ -593,8 +574,7 @@ template <uint32 FlagWidth>
 void RemoveAll(const TUniqueFunction<bool(const FDependsNode*)>& ShouldRemove,
 	TArray<FDependsNode*>& Dependencies,
 	TBitArray<>* FlagBits,
-	bool IsSorted,
-	EAllowShrinking ShrinkPolicy)
+	bool IsSorted)
 {
 	check(FlagWidth == 0 || FlagBits != nullptr);
 	if (IsSorted)
@@ -643,7 +623,7 @@ void RemoveAll(const TUniqueFunction<bool(const FDependsNode*)>& ShouldRemove,
 				bKeep = !bKeep;
 			} while (ReadIndex < OriginalNum);
 
-			Dependencies.SetNum(WriteIndex, ShrinkPolicy);
+			Dependencies.SetNum(WriteIndex);
 			FlagBits->SetNumUninitialized(WriteIndex * FlagSetWidth);
 		}
 	}
@@ -651,7 +631,7 @@ void RemoveAll(const TUniqueFunction<bool(const FDependsNode*)>& ShouldRemove,
 	{
 		if (FlagWidth == 0)
 		{
-			Dependencies.RemoveAllSwap(ShouldRemove, ShrinkPolicy);
+			Dependencies.RemoveAllSwap(ShouldRemove);
 		}
 		else
 		{
@@ -660,7 +640,7 @@ void RemoveAll(const TUniqueFunction<bool(const FDependsNode*)>& ShouldRemove,
 			{
 				if (ShouldRemove(Dependencies[ListIndex]))
 				{
-					Dependencies.RemoveAtSwap(ListIndex, ShrinkPolicy);
+					Dependencies.RemoveAtSwap(ListIndex);
 					FlagBits->RemoveAtSwap(ListIndex * FlagSetWidth, FlagSetWidth);
 				}
 				else
@@ -674,11 +654,10 @@ void RemoveAll(const TUniqueFunction<bool(const FDependsNode*)>& ShouldRemove,
 
 void FDependsNode::RemoveLinks(const TUniqueFunction<bool(const FDependsNode*)>& ShouldRemove)
 {
-	const EAllowShrinking ShrinkPolicy = bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No;
-	::RemoveAll<PackageFlagWidth>(ShouldRemove, PackageDependencies, &PackageFlags, PackageIsSorted, ShrinkPolicy);
-	::RemoveAll<SearchableNameFlagWidth>(ShouldRemove, NameDependencies, nullptr, SearchableNameIsSorted, ShrinkPolicy);
-	::RemoveAll<ManageFlagWidth>(ShouldRemove, ManageDependencies, &ManageFlags, ManageIsSorted, ShrinkPolicy);
-	::RemoveAll<0>(ShouldRemove, Referencers, nullptr, ReferencersIsSorted, ShrinkPolicy);
+	::RemoveAll<PackageFlagWidth>(ShouldRemove, PackageDependencies, &PackageFlags, PackageIsSorted);
+	::RemoveAll<SearchableNameFlagWidth>(ShouldRemove, NameDependencies, nullptr, SearchableNameIsSorted);
+	::RemoveAll<ManageFlagWidth>(ShouldRemove, ManageDependencies, &ManageFlags, ManageIsSorted);
+	::RemoveAll<0>(ShouldRemove, Referencers, nullptr, ReferencersIsSorted);
 }
 
 
@@ -1052,14 +1031,13 @@ void FDependsNode::GetPropertySetBits_BeforeFlags(uint32& HardBits,
 }
 
 template <uint32 FlagWidth>
-void SortDependencyList(TArray<FDependsNode*>& Dependencies, TBitArray<>* Flags, EAllowShrinking ShrinkPolicy)
+void SortDependencyList(TArray<FDependsNode*>& Dependencies, TBitArray<>* Flags)
 {
 	const int32 Num = Dependencies.Num();
 	if (Num == 0)
 	{
 		return;
 	}
-
 	FDependsNode** const DependencyData = Dependencies.GetData();
 
 	if (FlagWidth == 0)
@@ -1086,7 +1064,7 @@ void SortDependencyList(TArray<FDependsNode*>& Dependencies, TBitArray<>* Flags,
 					DependencyData[WriteIndex++] = DependencyData[ReadIndex];
 				}
 			}
-			Dependencies.SetNum(WriteIndex, ShrinkPolicy);
+			Dependencies.SetNum(WriteIndex);
 		}
 	}
 	else
@@ -1168,12 +1146,11 @@ bool FDependsNode::IsDependencyListSorted(UE::AssetRegistry::EDependencyCategory
 void FDependsNode::SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCategory Category, bool bValue)
 {
 	using namespace UE::AssetRegistry;
-	const EAllowShrinking ShrinkPolicy = bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No;
 	if (!!(Category & EDependencyCategory::Package))
 	{
 		if (bValue && PackageIsSorted == 0)
 		{
-			SortDependencyList<PackageFlagWidth>(PackageDependencies, &PackageFlags, ShrinkPolicy);
+			SortDependencyList<PackageFlagWidth>(PackageDependencies, &PackageFlags);
 		}
 		PackageIsSorted = bValue ? 1 : 0;
 	}
@@ -1181,7 +1158,7 @@ void FDependsNode::SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCateg
 	{
 		if (bValue && SearchableNameIsSorted == 0)
 		{
-			SortDependencyList<SearchableNameFlagWidth>(NameDependencies, nullptr, ShrinkPolicy);
+			SortDependencyList<SearchableNameFlagWidth>(NameDependencies, nullptr);
 		}
 		SearchableNameIsSorted = bValue ? 1 : 0;
 	}
@@ -1189,7 +1166,7 @@ void FDependsNode::SetIsDependencyListSorted(UE::AssetRegistry::EDependencyCateg
 	{
 		if (bValue && ManageIsSorted == 0)
 		{
-			SortDependencyList<ManageFlagWidth>(ManageDependencies, &ManageFlags, ShrinkPolicy);
+			SortDependencyList<ManageFlagWidth>(ManageDependencies, &ManageFlags);
 		}
 		ManageIsSorted = bValue ? 1 : 0;
 	}
@@ -1204,8 +1181,7 @@ void FDependsNode::SetIsReferencersSorted(bool bValue)
 {
 	if (bValue && ReferencersIsSorted == 0)
 	{
-		const EAllowShrinking ShrinkPolicy = bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No;
-		SortDependencyList<0>(Referencers, nullptr, ShrinkPolicy);
+		SortDependencyList<0>(Referencers, nullptr);
 	}
 	ReferencersIsSorted = bValue ? 1 : 0;
 }
