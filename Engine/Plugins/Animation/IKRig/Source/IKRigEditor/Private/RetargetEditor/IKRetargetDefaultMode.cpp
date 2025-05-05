@@ -82,7 +82,7 @@ void FIKRetargetDefaultMode::RenderDebugProxies(FPrimitiveDrawInterface* PDI, co
 	int32 SelectedOpIndex = Controller->GetSelectedOpIndex();
 	UDebugSkelMeshComponent* TargetSkelMesh = Controller->GetSkeletalMeshComponent(ERetargetSourceOrTarget::Target);
 	const FIKRetargetDebugDrawState& EditorState = Controller->GetSelectionState();
-	RetargetProcessor->DebugDrawOpAtIndex(SelectedOpIndex, PDI, TargetSkelMesh->GetComponentTransform(), EditorState);
+	RetargetProcessor->DebugDrawAllOps(PDI, TargetSkelMesh->GetComponentTransform(), EditorState, SelectedOpIndex);
 }
 
 bool FIKRetargetDefaultMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click)

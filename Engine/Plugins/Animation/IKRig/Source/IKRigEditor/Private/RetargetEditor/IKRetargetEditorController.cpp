@@ -1030,6 +1030,11 @@ int32 FIKRetargetEditorController::GetSelectedOpIndex() const
 		return INDEX_NONE;
 	}
 
+	if (Selection.LastSelectedType != ERetargetSelectionType::OP)
+	{
+		return INDEX_NONE;
+	}
+	
 	return AssetController->GetIndexOfOpByName(Selection.LastSelectedOpName);
 }
 

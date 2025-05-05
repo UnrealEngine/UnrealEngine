@@ -526,17 +526,12 @@ public:
 	UE_API FName GetFirstChainMappedToChain(const FName InChainName, const ERetargetSourceOrTarget InSourceOrTarget) const;
 	/** Attach a delegate to be notified whenever this processor is initialized. */
 	FOnRetargeterInitialized& OnRetargeterInitialized(){ return RetargeterInitialized; };
-	/** Run all debug drawing on all ops in the stack */
+	/** Run all debug drawing on all ops in the stack (or just selected op if one is provided) */
 	UE_API void DebugDrawAllOps(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
-		const FIKRetargetDebugDrawState& EditorState) const;
-	/** Run debug drawing on the specified op */
-	UE_API void DebugDrawOpAtIndex(
-		const int32 InOpIndex,
-		FPrimitiveDrawInterface* InPDI,
-		const FTransform& InComponentTransform,
-		const FIKRetargetDebugDrawState& EditorState) const;
+		const FIKRetargetDebugDrawState& EditorState,
+		const int32 InSelectedOpIndex) const;
 	
 #endif
 

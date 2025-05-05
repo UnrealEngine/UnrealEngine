@@ -1703,35 +1703,27 @@ FName FIKRetargetProcessor::GetFirstChainMappedToChain(
 void FIKRetargetProcessor::DebugDrawAllOps(
 	FPrimitiveDrawInterface* InPDI,
 	const FTransform& InComponentTransform,
-	const FIKRetargetDebugDrawState& EditorState) const
+	const FIKRetargetDebugDrawState& EditorState,
+	const int32 InSelectedOpIndex) const
 {
 	const float ComponentScale = static_cast<float>(InComponentTransform.GetScale3D().GetMax());
 	
-	for (const FInstancedStruct& OpStruct : OpStack)
+	for (int32 OpIndex=0; OpIndex<OpStack.Num(); ++OpIndex)
 	{
-		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
-		if (Op->IsEnabled() && Op->IsInitialized())
+		// filter unselected ops if any op is selected
+		if (InSelectedOpIndex != INDEX_NONE && OpIndex != InSelectedOpIndex)
 		{
-			Op->DebugDraw(InPDI, InComponentTransform, ComponentScale, EditorState);
+			continue;
 		}
-	}
-}
 
-void FIKRetargetProcessor::DebugDrawOpAtIndex(
-	const int32 InOpIndex,
-	FPrimitiveDrawInterface* InPDI,
-	const FTransform& InComponentTransform,
-	const FIKRetargetDebugDrawState& EditorState) const
-{
-	if (!OpStack.IsValidIndex(InOpIndex))
-	{
-		return;
-	}
+		const FIKRetargetOpBase* Op = OpStack[OpIndex].GetPtr<FIKRetargetOpBase>();
 
-	const FIKRetargetOpBase* Op = OpStack[InOpIndex].GetPtr<FIKRetargetOpBase>();
-	if (Op->IsEnabled() && Op->IsInitialized())
-	{
-		const float ComponentScale = static_cast<float>(InComponentTransform.GetScale3D().GetMax());
+		// filter disabled or uninitialized ops
+		if (!Op->IsEnabled() || !Op->IsInitialized())
+		{
+			continue;
+		}
+
 		Op->DebugDraw(InPDI, InComponentTransform, ComponentScale, EditorState);
 	}
 }
