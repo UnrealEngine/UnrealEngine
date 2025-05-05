@@ -30,7 +30,7 @@ namespace UE::StateTree::Editor
 {
 	FAutoConsoleVariable CVarLogEnableBindingSelectionNodeToInstanceData(
 		TEXT("StateTree.Compiler.EnableBindingSelectionNodeToInstanceData"),
-		true,
+		false,
 		TEXT("Enable binding from enter condition, utility/consideration and state argument to bind to task instance data.\n")
 		TEXT("The task instance data is only available once the transition is completed.")
 		TEXT("A parent state can enter a child state during state selection (before the transition completes).")

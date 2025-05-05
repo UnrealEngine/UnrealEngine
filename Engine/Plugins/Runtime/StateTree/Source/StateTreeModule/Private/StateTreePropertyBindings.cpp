@@ -20,6 +20,7 @@ namespace UE::StateTree
 {
 	bool AcceptTaskInstanceData(EStateTreeBindableStructSource Target)
 	{
+		// Condition and Utility are constructed before the task instance data is constructed.
 		return Target != EStateTreeBindableStructSource::StateParameter
 			&& Target != EStateTreeBindableStructSource::Condition
 			&& Target != EStateTreeBindableStructSource::Consideration;
