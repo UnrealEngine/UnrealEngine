@@ -301,7 +301,7 @@ void FAudioOutputDeviceCustomization::AddPlatformRow(IDetailCategoryBuilder& Cat
 
 bool FAudioOutputDeviceCustomization::IsDeviceSettingsEnabled()
 {
-#if ENABLE_AUDIO_DEVICE_EDITOR_SETTINGS
+#if ENABLE_DEVICE_SETTINGS
 	return true;
 #else
 	return false;
