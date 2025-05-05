@@ -105,6 +105,12 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 			{
 				return false; // if copying from another mesh, pose must be copied already from the PreUpdate()
 			}
+
+			const int32 NumBonesInSource = Processor.GetSkeleton(ERetargetSourceOrTarget::Source).BoneNames.Num();
+			if (NumBonesInSource != PoseToRetargetFromComponentSpace.Num())
+			{
+				return false; // the source pose has not been copied yet (can happen if Evaluate() is called before PreUpdate() with a different mesh)	
+			}
 		}
 
 		if (!bCopyingFromOtherComponent && !Source.GetLinkNode())
