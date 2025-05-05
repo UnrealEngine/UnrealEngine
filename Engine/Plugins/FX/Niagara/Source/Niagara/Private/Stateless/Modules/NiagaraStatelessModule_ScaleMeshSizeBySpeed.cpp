@@ -90,7 +90,7 @@ void UNiagaraStatelessModule_ScaleMeshSizeBySpeed::BuildEmitterData(const FNiaga
 	}
 	else
 	{
-		const float Values[] = { 1.0f, 1.0f };
+		const float Values[] = { 0.0f, 1.0f };
 		BuiltData->ScaleDistribution.X = BuildContext.AddStaticData(Values);
 		BuiltData->ScaleDistribution.Y = 1;
 	}
