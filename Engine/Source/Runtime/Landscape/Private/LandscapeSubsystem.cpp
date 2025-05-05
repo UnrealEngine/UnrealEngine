@@ -515,8 +515,9 @@ void ULandscapeSubsystem::Deinitialize()
 	
 #if WITH_EDITOR
 	
-	FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags::Default);
-	check(NaniteBuildsInFlight == 0);
+	const bool bAllNaniteBuildsDone = FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
+	// Not passing ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::AllowCancel, so there should be no way that FinishAllNaniteBuildsInFlightNow returns false :
+	check(bAllNaniteBuildsDone && (NaniteBuildsInFlight == 0));
 
 	delete PhysicalMaterialBuilder;
 	delete NotificationManager;
@@ -927,7 +928,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 		}
 	}
 
-
+	TickNaniteFinalizeBuildEvents();
 #endif // WITH_EDITOR
 }
 
@@ -1183,7 +1184,7 @@ void ULandscapeSubsystem::BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, T
 	// Don't keep those that are null or already up to date :
 	FinalProxiesToBuild.SetNum(Algo::RemoveIf(FinalProxiesToBuild, [bForceRebuild](ALandscapeProxy* InProxy) { return (InProxy == nullptr) || (!bForceRebuild && InProxy->IsNaniteMeshUpToDate()); }));
 
-	FGraphEventArray AsyncEvents;
+	bool bDoFinishAllNaniteBuildsInFlightNow = false;
 	for (ALandscapeProxy* LandscapeProxy : FinalProxiesToBuild)
 	{
 		// reset the nanite content guid so we force rebuild nanite
@@ -1197,16 +1198,17 @@ void ULandscapeSubsystem::BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, T
 		{
 			continue;
 		}
-		AsyncEvents.Add(LandscapeProxy->UpdateNaniteRepresentationAsync(nullptr));
+
+		FGraphEventRef GraphEvent = LandscapeProxy->UpdateNaniteRepresentationAsync(nullptr);
+		bDoFinishAllNaniteBuildsInFlightNow |= GraphEvent.IsValid();
 	}
 
-	// It's not clear what this GraphTask does -- it waits for all AsyncEvents to complete, does nothing, and no one depends on it.
-	FGraphEventRef WaitForAllNaniteUpdates = FFunctionGraphTask::CreateAndDispatchWhenReady([]() {},
-		TStatId(),
-		&AsyncEvents,
-		ENamedThreads::GameThread);
-	
-	FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags::DisplaySlowTaskDialog);
+	if (bDoFinishAllNaniteBuildsInFlightNow)
+	{
+		const bool bAllNaniteBuildsDone = FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::DisplaySlowTaskDialog);
+		// Not passing ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::AllowCancel, so there should be no way that FinishAllNaniteBuildsInFlightNow returns false :
+		check(bAllNaniteBuildsDone);
+	}
 	check(NaniteBuildsInFlight == 0);
 
 	if (EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::WriteFinalLog))
@@ -1498,6 +1500,11 @@ TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> ULandscapeSubsystem::CreateTr
 	return AsyncBuildData;
 }
 
+void ULandscapeSubsystem::AddNaniteFinalizeBuildEvent(FGraphEventRef InNaniteFinalizeBuildEvent)
+{
+	NaniteFinalizeBuildEvents.Add(InNaniteFinalizeBuildEvent);
+}
+
 bool ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags FinishFlags)
 {
 	check(IsInGameThread());
@@ -1533,9 +1540,6 @@ bool ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuild
 				FText::AsNumber(TotalMeshes - LastRemainingMeshes),
 				FText::AsNumber(TotalMeshes)));
 		}
-
-		// what does this do, exactly?
-		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 
 		IncompleteMeshes.Reset();
 		bool bAnyStalled = false;
@@ -1577,6 +1581,13 @@ bool ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuild
 			bCancelled = true;
 			break;
 		}
+
+		// Make sure we have also executed all deferred "finalize Nanite build tasks"
+		// Nanite finalize build events run on the game thread so drain all game thread tasks here
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		// Tick NaniteFinalizeBuildEvents in order to empty the list of those that have been processed, that will allow us to eventually leave that while 
+		// statement by having AreNaniteBuildsInProgress return true :
+		TickNaniteFinalizeBuildEvents();
 	}
 
 	if (SlowTask.IsSet())
@@ -1586,6 +1597,12 @@ bool ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuild
 	}
 
 	return !bCancelled && !AreNaniteBuildsInProgress();
+}
+
+void ULandscapeSubsystem::TickNaniteFinalizeBuildEvents()
+{
+	check(IsInGameThread());
+	NaniteFinalizeBuildEvents.RemoveAllSwap([](const FGraphEventRef& Ref) -> bool { return Ref->IsComplete(); });
 }
 
 bool ULandscapeSubsystem::IsMultithreadedNaniteBuildEnabled()
@@ -1600,7 +1617,8 @@ bool ULandscapeSubsystem::IsLiveNaniteRebuildEnabled()
 
 bool ULandscapeSubsystem::AreNaniteBuildsInProgress() const
 {
-	return NaniteBuildsInFlight.load() > 0;
+	check(IsInGameThread());
+	return (NaniteBuildsInFlight.load() > 0) || !NaniteFinalizeBuildEvents.IsEmpty();
 }
 
 void ULandscapeSubsystem::IncNaniteBuild()

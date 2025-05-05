@@ -1494,7 +1494,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Returns true if the Nanite representation is missing or outdated */
 	LANDSCAPE_API bool IsNaniteMeshUpToDate() const;
 
-	/** Update Nanite representation if it's missing or outdated */
+	/** Update Nanite representation if it's missing or outdated. 
+	  *  Important note : despite what the name might imply when compared with UpdateNaniteRepresentationAsync, this is not necessarily a synchronous call. If waiting for completion
+	  *  is absolutely needed, it should be performed by ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow.
+	  */
 	LANDSCAPE_API void UpdateNaniteRepresentation(const ITargetPlatform* InTargetPlatform);
 
 	/** Update Nanite representation if it's missing or outdated Async */

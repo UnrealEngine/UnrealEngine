@@ -228,6 +228,8 @@ public:
 		AllowCancel = 0x02,
 	};
 
+	void AddNaniteFinalizeBuildEvent(FGraphEventRef InNaniteFinalizeBuildEvent);
+
 	// returns true if all nanite builds were completed (false if cancelled, or failed to complete)
 	bool FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuildsInFlightFlags FinishFlags);
 
@@ -285,6 +287,11 @@ private:
 	// When proxies move, we may need to update their position in the landscape group
 	void OnProxyMoved(USceneComponent*, EUpdateTransformFlags, ETeleportType);
 
+#if WITH_EDITOR
+	void TickNaniteFinalizeBuildEvents();
+#endif // WITH_EDITOR
+
+private:
 	// LODGroupKey --> Landscape Group
 	TMap<uint32, FLandscapeGroup*> Groups;
 
@@ -318,6 +325,8 @@ private:
 	FDateTime AppCurrentDateTime; // Represents FDateTime::Now(), at the beginning of the frame (useful to get a human-readable date/time that is fixed during the frame)
 	int32 LastTickFrameNumber = -1;
 
+	// A list of graph events that track the status of 
+	TArray<FGraphEventRef> NaniteFinalizeBuildEvents;
 	TArray<TSharedRef<UE::Landscape::Nanite::FAsyncBuildData>> NaniteMeshBuildStates;
 	float NumNaniteMeshUpdatesAvailable = 0.0f;
 

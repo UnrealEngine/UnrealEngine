@@ -459,7 +459,6 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 			UE_LOG(LogLandscape, Display, TEXT("Landscape Nanite out of date. Map requires resaving. Actor: '%s' Package: '%s'"), *GetActorNameOrLabel(), *GetPackage()->GetName());
 		}
 
-		ULandscapeSubsystem* Subsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
 		FGraphEventArray UpdateDependencies;
 		for (int32 i = 0; i < NumNewNaniteComponents; ++i)
 		{
@@ -491,6 +490,10 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 		}
 
 		BatchBuildEvent = FFunctionGraphTask::CreateAndDispatchWhenReady([] {}, TStatId(), &UpdateDependencies, ENamedThreads::GameThread);
+
+		// Register the finalize build event so that it can be tracked globally by : 
+		ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
+		LandscapeSubsystem->AddNaniteFinalizeBuildEvent(BatchBuildEvent);
 	}
 	else
 	{
@@ -503,19 +506,21 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 void ALandscapeProxy::UpdateNaniteRepresentation(const ITargetPlatform* InTargetPlatform)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::UpdateNaniteRepresentation);
+	check(IsInGameThread());
 
 	FGraphEventRef GraphEvent = UpdateNaniteRepresentationAsync(InTargetPlatform);
-	ULandscapeSubsystem* Subsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
+	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
 
 	if (!GraphEvent.IsValid())
 	{
 		return;
 	}
 
-	if (!Subsystem->IsMultithreadedNaniteBuildEnabled() || IsRunningCookCommandlet())
+	if (!LandscapeSubsystem->IsMultithreadedNaniteBuildEnabled() || IsRunningCookCommandlet())
 	{
-		Subsystem->FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
-		check(!Subsystem->AreNaniteBuildsInProgress());
+		const bool bAllNaniteBuildsDone = LandscapeSubsystem->FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
+		// Not passing ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::AllowCancel, so there should be no way that FinishAllNaniteBuildsInFlightNow returns false :
+		check(bAllNaniteBuildsDone);
 	}
 }
 
@@ -5703,12 +5708,13 @@ void ULandscapeInfo::UpdateNanite(const ITargetPlatform* InTargetPlatform)
 	}
 
 	UWorld* World = nullptr;
-	FGraphEventArray AsyncEvents;
-	ForEachLandscapeProxy([&AsyncEvents, InTargetPlatform, &World](ALandscapeProxy* LandscapeProxy)
+	bool bDoFinishAllNaniteBuildsInFlightNow = false;
+	ForEachLandscapeProxy([&bDoFinishAllNaniteBuildsInFlightNow, InTargetPlatform, &World](ALandscapeProxy* LandscapeProxy)
 		{
-			AsyncEvents.Add(LandscapeProxy->UpdateNaniteRepresentationAsync(InTargetPlatform));
+			FGraphEventRef GraphEvent = LandscapeProxy->UpdateNaniteRepresentationAsync(InTargetPlatform);
 			if (!World)
 			{
+				bDoFinishAllNaniteBuildsInFlightNow |= GraphEvent.IsValid();
 				World = LandscapeProxy->GetWorld();
 			}
 			
@@ -5716,15 +5722,13 @@ void ULandscapeInfo::UpdateNanite(const ITargetPlatform* InTargetPlatform)
 		});
 
 
-	if (!World)
+	if ((World != nullptr) && bDoFinishAllNaniteBuildsInFlightNow)
 	{
-		return;
+		ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
+		const bool bAllNaniteBuildsDone = LandscapeSubsystem->FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
+		// Not passing ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::AllowCancel, so there should be no way that FinishAllNaniteBuildsInFlightNow returns false :
+		check(bAllNaniteBuildsDone);
 	}
-
-	// we have to drain the game thread tasks and static mesh builds
-	ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
-	LandscapeSubsystem->FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
-	check(!LandscapeSubsystem->AreNaniteBuildsInProgress());
 #endif //WITH_EDITOR
 
 }
