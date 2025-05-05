@@ -2,7 +2,7 @@
 
 import { ContextualLogger } from '../common/logger';
 import { runTests as gate_runTests } from './gate';
-import { runTests as graph_runTests } from '../new/graph';
+import { runTests as graph_runTests } from './graph';
 import { runTests as notifications_runTests } from './notifications';
 import { runTests as targets_runTests } from './targets';
 

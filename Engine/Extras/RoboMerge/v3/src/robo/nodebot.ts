@@ -24,7 +24,7 @@ import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from '
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
 import { computeTargets, descriptionParsers, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
-import { GraphAPI } from '../new/graph';
+import { GraphAPI } from './graph';
 
 /**********************************
  * Bot monitoring a single stream

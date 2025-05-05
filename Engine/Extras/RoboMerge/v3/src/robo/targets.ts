@@ -2,7 +2,7 @@
 
 import { Branch, MergeAction, MergeMode } from './branch-interfaces';
 import { BranchGraphInterface, PendingChange, Target, TargetInfo } from './branch-interfaces';
-import { BotName, Edge, GraphAPI, Node, makeTargetName } from '../new/graph';
+import { BotName, Edge, GraphAPI, Node, makeTargetName } from './graph';
 import { ContextualLogger } from '../common/logger';
 import { Change } from '../common/perforce';
 

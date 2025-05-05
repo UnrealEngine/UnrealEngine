@@ -21,7 +21,7 @@ import { Settings } from './settings';
 import { Status } from './status';
 import { GraphBotState } from "./status-types"
 import { TickJournal } from './tick-journal';
-import { GraphAPI } from '../new/graph';
+import { GraphAPI } from './graph';
 import * as p4util from '../common/p4util';
 
 // probably get the gist after 2000 characters

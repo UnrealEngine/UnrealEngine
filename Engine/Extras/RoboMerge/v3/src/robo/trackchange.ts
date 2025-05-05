@@ -2,7 +2,7 @@
 
 import { ContextualLogger } from '../common/logger';
 import { DescribeResult, isExecP4Error, PerforceContext } from '../common/perforce';
-import { Node } from '../new/graph';
+import { Node } from './graph';
 import { NodeBotInterface } from './bot-interfaces';
 import { RoboMerge } from './robo';
 import { Status } from './status';

@@ -13,7 +13,7 @@ import { Mailer } from '../common/mailer';
 import { initializePerforce, PerforceContext } from '../common/perforce';
 import { BuildVersion, VersionReader } from '../common/version';
 import { CertFiles } from '../common/webserver';
-import { addBranchGraph, Graph, GraphAPI } from '../new/graph';
+import { addBranchGraph, Graph, GraphAPI } from './graph';
 import { AutoBranchUpdater } from './autobranchupdater';
 import { Branch } from './branch-interfaces';
 import { Gate } from './gate';
