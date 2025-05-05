@@ -120,12 +120,16 @@ FReply FPCGOverrideInstancedPropertyBagDataDetails::OnResetToDefaultValue(TShare
 	{
 		return FReply::Handled();
 	}
-
-	FScopedTransaction Transaction(FText::Format(LOCTEXT("OnResetToDefaultValue", "Reset Override for {0}"), FText::FromName(InPropertyHandle->GetProperty()->GetFName())));
-
+	
 	if (Owner.IsValid())
 	{
-		Owner->ResetPropertyToDefault(InPropertyHandle->GetProperty());
+		bool bHasChanged = false;
+		FString DefaultValue = Owner->GetDefaultPropertyValueForEditor(InPropertyHandle->GetProperty(), bHasChanged);
+		if (bHasChanged)
+		{
+			FScopedTransaction Transaction(FText::Format(LOCTEXT("OnResetToDefaultValue", "Reset Override for {0}"), FText::FromName(InPropertyHandle->GetProperty()->GetFName())));
+			InPropertyHandle->SetPerObjectValues({std::move(DefaultValue)});
+		}
 	}
 
 	return FReply::Handled();

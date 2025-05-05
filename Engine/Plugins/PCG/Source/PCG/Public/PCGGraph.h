@@ -67,6 +67,11 @@ public:
 	/** Reset overridden property to its parent value. Return true if the value was different. */
 	UE_API bool ResetPropertyToDefault(const FProperty* InProperty, const FInstancedPropertyBag* ParentUserParameters);
 
+#if WITH_EDITOR
+	/** Get parent value of overridden property for re-importing. Will set bIsDifferent true if the value for the property in this struct is different from the one in the parent struct. */
+	UE_API FString GetDefaultPropertyValueForEditor(const FProperty* InProperty, const FInstancedPropertyBag* ParentUserParameters, bool& bIsDifferent) const;
+#endif // WITH_EDITOR
+
 	/** Return if the property is currently marked overridden. */
 	UE_API bool IsPropertyOverridden(const FProperty* InProperty) const;
 
@@ -637,13 +642,19 @@ public:
 	UE_API void ResetPropertyToDefault(const FProperty* InProperty);
 	bool IsPropertyOverridden(const FProperty* InProperty) const { return ParametersOverrides.IsPropertyOverridden(InProperty); }
 	UE_API bool IsPropertyOverriddenAndNotDefault(const FProperty* InProperty) const;
-	
+
 #if WITH_EDITOR
 	/** For properties to be propagated correctly, changes need to happen with ImportText.
 	 * This function will make a copy of the currently overridden property ids, add/remove the InProperty (depending on bMarkAsOverridden)
 	 * and return the ExportText of the set of overridden property ids, for it to be re-imported by the Editor to effectively make the change.
 	 */
-	UE_API FString ExportOverriddenPropertyIdsChangeForEditor(const FProperty* InProperty, bool bMarkAsOverridden, bool& bHasChanged);
+	UE_API FString ExportOverriddenPropertyIdsChangeForEditor(const FProperty* InProperty, bool bMarkAsOverridden, bool& bIsDifferent) const;
+
+	 /** Same thing for the default value reset, for properties to be propagated correctly, changes need to happen with ImportText.
+	  * This function will return the default value as string, to be re-imported with ImportText. bHasChanged will be set to true if
+	  * the value for this instance is different than the value from the parent.
+	  */
+	UE_API FString GetDefaultPropertyValueForEditor(const FProperty* InProperty, bool& bIsDifferent) const;
 #endif // WITH_EDITOR
 
 	/** Because subgraph nodes hold graph instances, delegation of the selection can't be done elsewhere, so this function gets called when the dialog is opened and will forward to the graph customization if filtering is applied. */

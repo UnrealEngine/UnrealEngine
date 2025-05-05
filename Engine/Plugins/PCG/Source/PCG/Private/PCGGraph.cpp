@@ -28,6 +28,7 @@
 #include "Dialogs/Dialogs.h"
 #include "EdGraph/EdGraphPin.h"
 #include "GameFramework/Actor.h"
+#include "UObject/ObjectSaveContext.h"
 #else
 #include "UObject/Package.h"
 #endif
@@ -95,6 +96,20 @@ namespace PCGGraphUtils
 
 		InSourcePropertyDesc->CachedProperty->CopyCompleteValue(TargetValueAddress, SourceValueAddress);
 	}
+
+#if WITH_EDITOR
+	/** Get the value for a source property as string to be used with Export and Import text. */
+	bool GetDefaultPropertyValueForEditor(const FPropertyBagPropertyDesc* InSourcePropertyDesc, const FInstancedPropertyBag& InSourceInstance, FString& OutValueString)
+	{
+		if (!InSourceInstance.IsValid() || !InSourcePropertyDesc || !InSourcePropertyDesc->CachedProperty)
+		{
+			return false;
+		}
+
+		InSourcePropertyDesc->CachedProperty->ExportText_Direct(OutValueString, InSourceInstance.GetValue().GetMemory(), InSourceInstance.GetValue().GetMemory(), nullptr, PPF_None);
+		return true;
+	}
+#endif // WITH_EDITOR
 
 	EPCGChangeType NotifyTouchedNodes(const TSet<UPCGNode*>& InTouchedNodes, EPCGChangeType InChangeType)
 	{
@@ -2493,11 +2508,24 @@ bool UPCGGraphInstance::IsPropertyOverriddenAndNotDefault(const FProperty* InPro
 	return Graph ? ParametersOverrides.IsPropertyOverriddenAndNotDefault(InProperty, Graph->GetUserParametersStruct()) : false;
 }
 
+
 #if WITH_EDITOR
-FString UPCGGraphInstance::ExportOverriddenPropertyIdsChangeForEditor(const FProperty* InProperty, bool bMarkAsOverridden, bool& bHasChanged)
+FString UPCGGraphInstance::GetDefaultPropertyValueForEditor(const FProperty* InProperty, bool& bIsDifferent) const
+{
+	bIsDifferent = false;
+	
+	if (!IsPropertyOverridden(InProperty))
+	{
+		return {};
+	}
+	
+	return ParametersOverrides.GetDefaultPropertyValueForEditor(InProperty, Graph->GetUserParametersStruct(), bIsDifferent);
+}
+
+FString UPCGGraphInstance::ExportOverriddenPropertyIdsChangeForEditor(const FProperty* InProperty, bool bMarkAsOverridden, bool& bIsDifferent) const
 {
 	TSet<FGuid> CopyOfPropertyIDsOverridden;
-	bHasChanged = false;
+	bIsDifferent = false;
 	
 	if (const FPropertyBagPropertyDesc* PropertyDesc = ParametersOverrides.Parameters.FindPropertyDescByName(InProperty->GetFName()))
 	{
@@ -2505,17 +2533,17 @@ FString UPCGGraphInstance::ExportOverriddenPropertyIdsChangeForEditor(const FPro
 		{
 			CopyOfPropertyIDsOverridden = ParametersOverrides.PropertiesIDsOverridden;
 			CopyOfPropertyIDsOverridden.Add(PropertyDesc->ID);
-			bHasChanged = true;
+			bIsDifferent = true;
 		}
 		else if (!bMarkAsOverridden && ParametersOverrides.PropertiesIDsOverridden.Contains(PropertyDesc->ID))
 		{
 			CopyOfPropertyIDsOverridden = ParametersOverrides.PropertiesIDsOverridden;
 			CopyOfPropertyIDsOverridden.Remove(PropertyDesc->ID);
-			bHasChanged = true;
+			bIsDifferent = true;
 		}
 	}
 
-	if (bHasChanged)
+	if (bIsDifferent)
 	{
 		const FProperty* PropertyIDsOverriddenProperty = FPCGOverrideInstancedPropertyBag::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FPCGOverrideInstancedPropertyBag, PropertiesIDsOverridden));
 		check(PropertyIDsOverriddenProperty);
@@ -2731,6 +2759,32 @@ bool FPCGOverrideInstancedPropertyBag::ResetPropertyToDefault(const FProperty* I
 
 	return false;
 }
+
+#if WITH_EDITOR
+FString FPCGOverrideInstancedPropertyBag::GetDefaultPropertyValueForEditor(const FProperty* InProperty, const FInstancedPropertyBag* ParentUserParameters, bool& bIsDifferent) const
+{
+	bIsDifferent = false;
+	check(ParentUserParameters);
+
+	const FPropertyBagPropertyDesc* OriginalPropertyDesc = ParentUserParameters->FindPropertyDescByName(InProperty->GetFName());
+	const FPropertyBagPropertyDesc* ThisPropertyDesc = Parameters.FindPropertyDescByName(InProperty->GetFName());
+
+	if (OriginalPropertyDesc && ThisPropertyDesc)
+	{
+		if (!PCGGraphUtils::ArePropertiesIdentical(OriginalPropertyDesc, *ParentUserParameters, ThisPropertyDesc, Parameters))
+		{
+			FString OutValueString;
+			if (PCGGraphUtils::GetDefaultPropertyValueForEditor(OriginalPropertyDesc, *ParentUserParameters, OutValueString))
+			{
+				bIsDifferent = true;
+				return OutValueString;
+			}
+		}
+	}
+
+	return {};
+}
+#endif // WITH_EDITOR
 
 bool FPCGOverrideInstancedPropertyBag::IsPropertyOverridden(const FProperty* InProperty) const
 {
