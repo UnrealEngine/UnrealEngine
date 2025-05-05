@@ -14,6 +14,10 @@ export class RoboArgs {
 		return this._args.exclusiveLockOpenedsToRun
 	}
 
+	static useMongo() {
+		return this._args.mongoDB_URI.length > 0
+	}
+
 	static get args() {
 		return this._args
 	}

@@ -28,6 +28,7 @@
     "ldapauth-fork": "^4.0.2",
     "markdown-toc": "^1.2.0",
     "marked": "^4.0.12",
+    "mongoose": "^8.13.2",
     "mustache": "^3.2.1",
     "node-gzip": "^1.1.2",
     "nodemailer": "^6.7.0",

@@ -189,6 +189,11 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		env: 'ROBO_SLACK_DOMAIN',
 		dflt: 'https://slack.com'
 	},
+	mongoDB_URI: {
+		match: /^-mongoDB_URI=(.+)$/,
+		env: 'ROBO_MONGODB_URI',
+		dflt: ''
+	},
 	persistenceDir: {
 		match: /^-persistenceDir=(.+)$/,
 		env: 'ROBO_PERSISTENCE_DIR',
@@ -224,6 +229,18 @@ RoboArgs.Init(args)
 const vault = new Vault(args.vault)
 notificationsInit(args, vault)
 settingsInit(args)
+
+/**
+ * Connect to MongoDB.
+ */
+if (RoboArgs.useMongo()) {
+	var mongoose = require('mongoose');
+	mongoose.connect(args.mongoDB_URI);
+	  mongoose.connection.on('error', (err: any) => {
+		console.log(`MongoDB Connection Error: ${err}`);
+		process.exit(1);
+	  });
+}
 
 const env = args.epicEnv || (args.nodeEnv === "production" ? "prod" : "dev")
 const sentryEnv = `${env}-${args.epicDeployment}`

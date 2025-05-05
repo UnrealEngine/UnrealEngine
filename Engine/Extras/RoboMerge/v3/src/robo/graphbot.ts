@@ -92,7 +92,7 @@ export class GraphBot implements BotEventHandler {
 			graphBot.botLogger.error(`Problem starting up bot ${botname}: ${error}`);
 		}
 
-		graphBot._settings = new Settings(botname, graphBot.botLogger, graphBot.p4)
+		graphBot._settings = await Settings.CreateAsync(botname, graphBot.botLogger, graphBot.p4)
 
 		graphBot.externalUrl = externalUrl
 
