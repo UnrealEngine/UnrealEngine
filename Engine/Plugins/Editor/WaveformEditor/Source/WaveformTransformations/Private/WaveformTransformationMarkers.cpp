@@ -98,6 +98,11 @@ void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectCo
 	check(Markers != nullptr);
 	Markers->InitMarkersIfNotSet(InOutConfiguration.WaveCues);
 
+	// Assert that InOutConfiguration is initialized and valid
+	check(InOutConfiguration.SampleRate > 0);
+	check(InOutConfiguration.StartTime >= 0);
+	StartFrameOffset = static_cast<int64>(InOutConfiguration.StartTime * InOutConfiguration.SampleRate);
+
 	if (!bCachedIsPreviewingLoopRegion)
 	{
 		bCachedSoundWaveLoopState = InOutConfiguration.bCachedSoundWaveLoopState;
@@ -136,38 +141,37 @@ void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationCont
 #if WITH_EDITOR
 void UWaveformTransformationMarkers::OverwriteSoundWaveData(USoundWave& InOutSoundWave)
 {
-	uint32 TransformationMarkerCount = 0;
-	uint32 ThisTransformationNumber = 0;
+	// Overwriting soundwave data can cause a change in number of samples, invalidating the FramePositions of CuesAndLoops
+	// Subtracting StartFrameOffset from FramePosition shifts the CuesAndLoops to the correct relative position
+	TArray<FSoundWaveCuePoint> FrameAdjustedCuesAndLoops = Markers->CuesAndLoops;
 
-	for (TObjectPtr<UWaveformTransformationBase> Transformation : InOutSoundWave.Transformations)
+	// Users can export a loop region, shift FramePositions relative to the Loop region
+	if (bIsPreviewingLoopRegion)
 	{
-		TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation = Cast<UWaveformTransformationMarkers>(Transformation);
-		if (MarkersTransformation)
+		check(InOutSoundWave.GetImportedSampleRate() > 0);
+		int64 StartLoopFramePosition = StartLoopTime * InOutSoundWave.GetImportedSampleRate();
+		StartFrameOffset = StartFrameOffset < StartLoopFramePosition ? StartLoopFramePosition : StartFrameOffset;
+	}
+
+	if (StartFrameOffset != 0)
+	{
+		for (FSoundWaveCuePoint& Marker : FrameAdjustedCuesAndLoops)
 		{
-			TransformationMarkerCount++;
-			if (this == MarkersTransformation)
+			const int64 NewPosition = Marker.FramePosition - StartFrameOffset;
+
+			// If loop region is cut, resize it to maintain proper relative loop end point
+			// else maintain original loop region size
+			if (NewPosition < 0 && Marker.IsLoopRegion())
 			{
-				ThisTransformationNumber = TransformationMarkerCount;
-				break;
+				Marker.FrameLength = Marker.FrameLength + NewPosition > 0 ? Marker.FrameLength + NewPosition : Marker.FrameLength;
+				Marker.FrameLength = FMath::Max(Marker.FrameLength, UWaveCueArray::MinLoopSize);
 			}
+
+			Marker.FramePosition = FMath::Max(NewPosition, 0);
 		}
 	}
 
-	check(ThisTransformationNumber > 0);
-
-	// If this is the first Marker transformation, overwrite the soundwave original SoundWaveCuePoints
-	if (ThisTransformationNumber == 1)
-	{
-		InOutSoundWave.SetSoundWaveCuePoints(Markers->CuesAndLoops);
-	}
-	// Handles the case if there are multiple marker transformations to preserve all marker "tracks"
-	else
-	{
-		TArray<FSoundWaveCuePoint> SoundWaveCuePoints(InOutSoundWave.GetSoundWaveCuePoints());
-		SoundWaveCuePoints.Append(Markers->CuesAndLoops);
-		
-		InOutSoundWave.SetSoundWaveCuePoints(SoundWaveCuePoints);
-	}
+	InOutSoundWave.SetSoundWaveCuePoints(FrameAdjustedCuesAndLoops);
 }
 
 void UWaveformTransformationMarkers::GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const

@@ -79,14 +79,15 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Markers")
 	TObjectPtr<UWaveCueArray> Markers;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Loop Preview", meta = (ClampMin = 0.0))
+	// These properties are hidden in editor by an IPropertyTypeCustomization
+	UPROPERTY(EditAnywhere, Category = "Loop Preview", meta = (ClampMin = 0.0))
 	double StartLoopTime = 0.0;
-	UPROPERTY(EditAnywhere, Transient, Category = "Loop Preview")
+	// When EndLoopTime is < 0 it skips processing the audio in FWaveTransformationMarkers::ProcessAudio 
+	UPROPERTY(EditAnywhere, Category = "Loop Preview")
 	double EndLoopTime = -1.0;
-	UPROPERTY(EditAnywhere, Transient, Category = "Loop Preview")
+	UPROPERTY(EditAnywhere, Category = "Loop Preview")
 	bool bIsPreviewingLoopRegion = false;
 
-	// Default value for EndLoopTime is < 0 to aid with proper initialization in UpdateDurationProperties()
 	
 	virtual Audio::FTransformationPtr CreateTransformation() const override;
 
@@ -104,6 +105,13 @@ public:
 
 private:
 	float AvailableWaveformDuration = -1.f;
+
+	/* Made a UPROPERTY so that it is captured when the soundwave is duplicated during export
+	 * Given these specifiers to prevent a crash in the property handle caching system used for transformations
+	 * Note: hidden in the details panel by the IPropertyTypeCustomization
+	 */
+	UPROPERTY(VisibleAnywhere, Category = "Markers")
+	int64 StartFrameOffset = 0;
 
 	bool bCachedIsPreviewingLoopRegion = false;
 	bool bCachedSoundWaveLoopState = false;
