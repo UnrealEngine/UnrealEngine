@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import { FunctionalTest, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 
-// const jsonlint: any = require('jsonlint')
-
 export const streams: Stream[] = [
 	{name: 'Main', streamType: 'mainline'},
 	{name: 'DevBranch1', streamType: 'development', parent: 'Main'},

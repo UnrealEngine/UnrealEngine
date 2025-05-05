@@ -25,7 +25,7 @@ export function settingsInit(inArgs: Args) {
 }
 	
 
-const jsonlint: any = require('jsonlint')
+const jsonlint: any = require('jsonlint-mod')
 
 function readFileToString(filename: string) {
 	try {

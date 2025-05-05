@@ -3,7 +3,7 @@
 import { PerforceContext } from '../common/perforce'
 import { ContextualLogger } from '../common/logger';
 
-const jsonlint: any = require('jsonlint')
+const jsonlint: any = require('jsonlint-mod')
 
 const RESERVED_BRANCH_NAMES = ['NONE', 'DEFAULT', 'IGNORE', 'DEADEND', ''];
 

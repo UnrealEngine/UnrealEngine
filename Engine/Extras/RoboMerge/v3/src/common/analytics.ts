@@ -2,7 +2,6 @@
 
 import { ANALYTICS_SIMPLE_COUNTERS, newTickJournal, SimpleCounters, TickJournal } from '../robo/tick-journal';
 import { ContextualLogger } from './logger';
-import * as request from './request';
 
 const INFLUX_URL = '<influx end-point goes here>';
 const MEASUREMENT = 'robomerge';
@@ -204,7 +203,10 @@ export class Analytics {
 			return
 		}
 
-		request.post({url: INFLUX_URL, body})
+		fetch(INFLUX_URL, {
+			method: 'POST',
+			body
+		})
 		.catch(error => this.analyticsLogger!.printException(error, 'Analytics error'));
 	}
 
