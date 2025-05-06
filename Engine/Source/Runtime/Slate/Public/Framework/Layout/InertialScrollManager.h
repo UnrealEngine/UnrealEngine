@@ -13,15 +13,6 @@
  */
 class FInertialScrollManager
 {
-	/**
-	 * This is the percentage of velocity loss per second.
-	 */
-	static SLATE_API float FrictionCoefficient;
-
-	/**
-	 * This is a constant amount of velocity lost per second.
-	 */
-	static SLATE_API float StaticVelocityDrag;
 
 public:
 	/**
