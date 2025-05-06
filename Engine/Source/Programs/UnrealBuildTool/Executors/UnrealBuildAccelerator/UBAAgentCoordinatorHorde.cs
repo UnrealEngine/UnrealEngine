@@ -275,7 +275,7 @@ namespace UnrealBuildTool
 				{
 					ModePreference = _connectionMode,
 					Encryption = _encryption,
-					Ports = { { UbaPortName, UbaPort }, { UbaProxyPortName, UbaProxyPort } },
+					Ports = { { UbaPortName, UbaPort } },
 					InactivityTimeoutMs = 90000
 				};
 				
