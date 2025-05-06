@@ -84,11 +84,6 @@ UE_API UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Ar, int64 Sta
 /** Returns the IDO for the object if it has one, otherwise returns the object. */
 UE_API UObject* ResolveInstanceDataObject(UObject* Object);
 
-namespace Private
-{
-	UE_API bool TryCreateIDOForConstructedObject(UObject* Object);
-} // Private
-
 } // UE
 
 #undef UE_API

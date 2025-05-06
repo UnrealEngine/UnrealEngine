@@ -5022,10 +5022,6 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 		Result->ClearGarbage();
 	}
 
-#if WITH_EDITORONLY_DATA
-	UE::Private::TryCreateIDOForConstructedObject(Result);
-#endif
-
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectConstructed.Broadcast(Result);
 #endif
