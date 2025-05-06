@@ -75,7 +75,7 @@ TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::FFactory::Cre
 	if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(InObject))
 	{
 		return MakeShared<FMaterialInterfaceImageViewer::FItem>(
-			FText::FromName(MaterialInterface->GetFName()),
+			FMediaImageViewer::GetObjectDisplayName(MaterialInterface),
 			FText::Format(LOCTEXT("ToolTipFromat", "{0} [Material]"), FText::FromString(MaterialInterface->GetPathName())),
 			MaterialInterface->HasAnyFlags(EObjectFlags::RF_Transient) || MaterialInterface->IsIn(GetTransientPackage()),
 			MaterialInterface
@@ -211,7 +211,7 @@ FMaterialInterfaceImageViewer::FMaterialInterfaceImageViewer(const FGuid& InId, 
 		InId,
 		FIntPoint(1, 1),
 		1,
-		FText::FromName(InMaterialInterface->GetFName())
+		FMediaImageViewer::GetObjectDisplayName(InMaterialInterface)
 	})
 {
 	DrawEffects |= ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
@@ -242,7 +242,7 @@ TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::CreateLibrary
 
 	return MakeShared<FItem>(
 		ImageInfo.Id,
-		FText::FromName(MaterialInterface->GetFName()),
+		FMediaImageViewer::GetObjectDisplayName(MaterialInterface),
 		FText::Format(LOCTEXT("ToolTipFromat", "{0} [Material]"), FText::FromString(MaterialInterface->GetPathName())),
 		MaterialInterface->HasAnyFlags(EObjectFlags::RF_Transient) || MaterialInterface->IsIn(GetTransientPackage()),
 		MaterialInterface

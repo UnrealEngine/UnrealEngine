@@ -65,22 +65,10 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 		.Padding(0.f, 0.f, 5.f, 0.f)
 		[
 			SNew(STextBlock)
+			.Clipping(EWidgetClipping::ClipToBounds)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 			.Text(Item->GetItemTypeDisplayName())
 		];
-
-	if (!Item->IsTransient())
-	{
-		Details->AddSlot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Icons.Save"))
-				.DesiredSizeOverride(FVector2D(12.f))
-				.ToolTipText(LOCTEXT("NotTransientToolTip", "Saved between sessions."))
-			];
-	}
 
 	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

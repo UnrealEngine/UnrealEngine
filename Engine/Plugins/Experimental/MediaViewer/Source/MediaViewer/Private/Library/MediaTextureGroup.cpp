@@ -48,6 +48,13 @@ TArray<TSharedRef<FMediaViewerLibraryItem>> FMediaTextureGroup::GetMediaTextureI
 			continue;
 		}
 
+		constexpr int32 MinimumSize = 3;
+
+		if (MediaTexture->GetSurfaceWidth() < MinimumSize || MediaTexture->GetSurfaceHeight() < MinimumSize)
+		{
+			continue;
+		}
+
 		if (TSharedPtr<FMediaViewerLibraryItem> NewItem = Factory->CreateLibraryItem(TNotNull<UMediaTexture*>(MediaTexture)))
 		{
 			MediaTextureItems.Add(NewItem.ToSharedRef());

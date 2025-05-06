@@ -94,26 +94,9 @@ void FMediaViewerLibraryItemDragDropOperation::CreateDecorator(const TSharedPtr<
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Save"))
-					.ColorAndOpacity(FSlateColor(SaveColor))
-					.DesiredSizeOverride(FVector2D(12.f))
-					.ToolTipText(SaveToolTip)
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(3.f, 0.f, 0.f, 0.f)
-				[
-					SNew(STextBlock)
-					.Text(InItem->GetItemTypeDisplayName())
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-				]
+				SNew(STextBlock)
+				.Text(InItem->GetItemTypeDisplayName())
+				.Font(IDetailLayoutBuilder::GetDetailFont())
 			]
 		]
 	);

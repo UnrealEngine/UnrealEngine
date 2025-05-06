@@ -4,6 +4,7 @@
 
 #include "Engine/Texture.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "GameFramework/Actor.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
 #include "Misc/TVariant.h"
@@ -13,6 +14,28 @@ namespace UE::MediaViewer
 {
 
 const FSlateColorBrush FMediaImageViewer::BackgroundColorBrush(FLinearColor::White);
+
+MEDIAVIEWER_API FText FMediaImageViewer::GetObjectDisplayName(const UObject* InObject)
+{
+	if (!InObject)
+	{
+		return FText::GetEmpty();
+	}
+
+	if (AActor* Actor = InObject->GetTypedOuter<AActor>())
+	{
+		const FString ActorLabel = Actor->GetActorLabel(/* Create if none */ false);
+
+		if (ActorLabel.IsEmpty())
+		{
+			return FText::FromName(Actor->GetFName());
+		}
+
+		return FText::FromString(ActorLabel);
+	}
+
+	return FText::FromName(InObject->GetFName());
+}
 
 FMediaImageViewer::FMediaImageViewer(const FMediaImageViewerInfo& InImageInfo)
 	: ImageInfo(InImageInfo)

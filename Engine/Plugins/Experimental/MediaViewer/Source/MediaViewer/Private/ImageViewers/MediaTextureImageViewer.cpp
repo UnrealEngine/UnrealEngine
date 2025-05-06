@@ -70,7 +70,7 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::FFactory::CreateLi
 	if (UMediaTexture* MediaTexture = Cast<UMediaTexture>(InObject))
 	{
 		return MakeShared<FMediaTextureImageViewer::FItem>(
-			FText::FromName(MediaTexture->GetFName()),
+			FMediaImageViewer::GetObjectDisplayName(InObject),
 			FText::Format(LOCTEXT("ToolTipFromat", "{0} [Media Texture - {1}x{2}]"), FText::FromString(MediaTexture->GetPathName()), FText::AsNumber(MediaTexture->GetSurfaceWidth()), FText::AsNumber(MediaTexture->GetSurfaceHeight())),
 			MediaTexture->HasAnyFlags(EObjectFlags::RF_Transient) || MediaTexture->IsIn(GetTransientPackage()),
 			MediaTexture
@@ -167,7 +167,7 @@ FMediaTextureImageViewer::FMediaTextureImageViewer(const FGuid& InId, TNotNull<U
 		InId,
 		FIntPoint(InMediaTexture->GetSurfaceWidth(), InMediaTexture->GetSurfaceHeight()),
 		InMediaTexture->GetTextureNumMips(),
-		FText::FromName(InMediaTexture->GetFName())
+		FMediaImageViewer::GetObjectDisplayName(InMediaTexture)
 	})
 {
 	MediaTextureSettings.MediaTexture = InMediaTexture;
@@ -197,7 +197,7 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::CreateLibraryItem(
 
 	return MakeShared<FItem>(
 		ImageInfo.Id,
-		FText::FromName(MediaTexture->GetFName()),
+		FMediaImageViewer::GetObjectDisplayName(MediaTexture),
 		FText::Format(LOCTEXT("ToolTipFromat", "{0} [Media Texture - {1}x{2}]"), FText::FromString(MediaTexture->GetPathName()), FText::AsNumber(MediaTexture->GetSurfaceWidth()), FText::AsNumber(MediaTexture->GetSurfaceHeight())),
 		MediaTexture->HasAnyFlags(EObjectFlags::RF_Transient) || MediaTexture->IsIn(GetTransientPackage()),
 		MediaTexture

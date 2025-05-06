@@ -68,7 +68,7 @@ TSharedPtr<FMediaViewerLibraryItem> FTexture2DImageViewer::FFactory::CreateLibra
 	if (UTexture2D* Texture = Cast<UTexture2D>(InObject))
 	{
 		return MakeShared<FTexture2DImageViewer::FItem>(
-			FText::FromName(Texture->GetFName()),
+			FMediaImageViewer::GetObjectDisplayName(Texture),
 			FText::Format(LOCTEXT("ToolTipFromat", "{0} [Texture 2D - {1}x{2}]"), FText::FromString(Texture->GetPathName()), FText::AsNumber(Texture->GetSurfaceWidth()), FText::AsNumber(Texture->GetSurfaceHeight())),
 			Texture->HasAnyFlags(EObjectFlags::RF_Transient) || Texture->IsIn(GetTransientPackage()),
 			Texture
@@ -195,7 +195,7 @@ FTexture2DImageViewer::FTexture2DImageViewer(const FGuid& InId, TNotNull<UTextur
 		InId,
 		FIntPoint(InTexture->GetSurfaceWidth(), InTexture->GetSurfaceHeight()),
 		InTexture->GetPlatformData()->Mips.Num(),
-		FText::FromName(InTexture->GetFName())
+		FMediaImageViewer::GetObjectDisplayName(InTexture)
 	})
 	, SampleCache(InTexture, InTexture->GetPixelFormat())
 {
@@ -218,7 +218,7 @@ TSharedPtr<FMediaViewerLibraryItem> FTexture2DImageViewer::CreateLibraryItem() c
 
 	return MakeShared<FItem>(
 		ImageInfo.Id,
-		FText::FromName(Texture->GetFName()),
+		FMediaImageViewer::GetObjectDisplayName(Texture),
 		FText::Format(LOCTEXT("ToolTipFromat", "{0} [Texture 2D - {1}x{2}]"), FText::FromString(Texture->GetPathName()), FText::AsNumber(Texture->GetSurfaceWidth()), FText::AsNumber(Texture->GetSurfaceHeight())),
 		Texture->HasAnyFlags(EObjectFlags::RF_Transient) || Texture->IsIn(GetTransientPackage()),
 		Texture

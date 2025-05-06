@@ -174,6 +174,13 @@ protected:
 	struct FPrivateToken {};
 
 public:
+	/**
+	 * Given an object, tries to fetch a nice display name for it.
+	 * If it's contained within an actor, it will return the actor's label / name.
+	 * Otherwise it returns the object's name.
+	 */
+	MEDIAVIEWER_API static FText GetObjectDisplayName(const UObject* InObject);
+
 	MEDIAVIEWER_API FMediaImageViewer(const FMediaImageViewerInfo& InImageInfo);
 
 	virtual ~FMediaImageViewer() = default;

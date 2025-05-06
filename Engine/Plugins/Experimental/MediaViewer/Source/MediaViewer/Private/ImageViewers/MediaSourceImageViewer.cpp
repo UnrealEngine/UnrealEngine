@@ -79,7 +79,7 @@ TSharedPtr<FMediaImageViewer> FMediaSourceImageViewer::FFactory::CreateImageView
 {
 	if (UMediaSource* MediaSource = Cast<UMediaSource>(InObject))
 	{
-		return MakeShared<FMediaSourceImageViewer>(MediaSource, FText::FromName(MediaSource->GetFName()));
+		return MakeShared<FMediaSourceImageViewer>(MediaSource, FMediaImageViewer::GetObjectDisplayName(MediaSource));
 	}
 
 	return nullptr;
@@ -90,7 +90,7 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::FFactory::CreateLib
 	if (UMediaSource* MediaSource = Cast<UMediaSource>(InObject))
 	{
 		return MakeShared<FMediaSourceImageViewer::FAssetItem>(
-			FText::FromName(MediaSource->GetFName()),
+			FMediaImageViewer::GetObjectDisplayName(MediaSource),
 			FText::Format(LOCTEXT("FactoryToolTipFormat", "{0} [Media Source]"), FText::FromString(MediaSource->GetPathName())),
 			MediaSource->HasAnyFlags(EObjectFlags::RF_Transient) || MediaSource->IsIn(GetTransientPackage()),
 			MediaSource
@@ -182,7 +182,7 @@ TSharedPtr<FMediaImageViewer> FMediaSourceImageViewer::FAssetItem::CreateImageVi
 		return nullptr;
 	}
 
-	const FText DisplayName = FText::FromName(MediaSource->GetFName());
+	const FText DisplayName = FMediaImageViewer::GetObjectDisplayName(MediaSource);
 
 	if (Id.IsValid())
 	{
@@ -329,7 +329,7 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::CreateLibraryItem()
 	{
 		return MakeShared<FAssetItem>(
 			ImageInfo.Id,
-			FText::FromName(MediaSource->GetFName()),
+			FMediaImageViewer::GetObjectDisplayName(MediaSource),
 			FText::Format(LOCTEXT("LibraryToolTipFormat", "{0} [Media Texture - {1}x{2}]"), FText::FromString(MediaSource->GetPathName()), FText::AsNumber(ImageInfo.Size.X), FText::AsNumber(ImageInfo.Size.Y)),
 			bIsTransient,
 			MediaSource

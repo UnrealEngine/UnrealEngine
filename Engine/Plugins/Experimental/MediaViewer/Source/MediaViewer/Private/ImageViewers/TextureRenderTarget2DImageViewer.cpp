@@ -67,7 +67,7 @@ TSharedPtr<FMediaViewerLibraryItem> FTextureRenderTarget2DImageViewer::FFactory:
 	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(InObject))
 	{
 		return MakeShared<FTextureRenderTarget2DImageViewer::FItem>(
-			FText::FromName(RenderTarget->GetFName()),
+			FMediaImageViewer::GetObjectDisplayName(RenderTarget),
 			FText::Format(LOCTEXT("ToolTipFromat", "{0} [Render Target 2D - {1}x{2}]"), FText::FromString(RenderTarget->GetPathName()), FText::AsNumber(RenderTarget->GetSurfaceWidth()), FText::AsNumber(RenderTarget->GetSurfaceHeight())),
 			RenderTarget->HasAnyFlags(EObjectFlags::RF_Transient) || RenderTarget->IsIn(GetTransientPackage()),
 			RenderTarget
@@ -164,7 +164,7 @@ FTextureRenderTarget2DImageViewer::FTextureRenderTarget2DImageViewer(const FGuid
 		InId,
 		FIntPoint(InRenderTarget->GetSurfaceWidth(), InRenderTarget->GetSurfaceHeight()),
 		InRenderTarget->GetNumMips(),
-		FText::FromName(InRenderTarget->GetFName())
+		FMediaImageViewer::GetObjectDisplayName(InRenderTarget)
 	})
 {
 	DrawEffects |= ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
@@ -190,7 +190,7 @@ TSharedPtr<FMediaViewerLibraryItem> FTextureRenderTarget2DImageViewer::CreateLib
 
 	return MakeShared<FItem>(
 		ImageInfo.Id,
-		FText::FromName(RenderTarget->GetFName()),
+		FMediaImageViewer::GetObjectDisplayName(RenderTarget),
 		FText::Format(LOCTEXT("ToolTipFromat", "{0} [Render Target 2D - {1}x{2}]"), FText::FromString(RenderTarget->GetPathName()), FText::AsNumber(RenderTarget->GetSurfaceWidth()), FText::AsNumber(RenderTarget->GetSurfaceHeight())),
 		RenderTarget->HasAnyFlags(EObjectFlags::RF_Transient) || RenderTarget->IsIn(GetTransientPackage()),
 		RenderTarget
