@@ -42,6 +42,23 @@ static FAutoConsoleVariableRef CVarDirectControlRigMode(
 	UAnimationSequencerDataModel::UseDirectFKControlRigMode,
 	TEXT("1 = FKControl rig uses Direct method for setting Control transforms. 0 = FKControl rig uses Replace method (transform offsets) for setting Control transforms"));
 
+int32 UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode = 0;
+static FAutoConsoleVariableRef CVarLazyRigHierarchyInitializationMode(
+	TEXT("a.AnimSequencer.LazyRigHierarchyInitMode"),
+	UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode,
+	TEXT("0 = RigHierarchy is always initialized during PostLoad.\n1 = RigHierarchy is lazily initialized _while_ running CookCommandlet otherwise during PostLoad\n2 = RigHierarchy is always lazily initialized when required for pose evaluation or model modification _while not_ running CookCommandlet\n3 =RigHierarchy is always lazily initialized"),
+	ECVF_ReadOnly);
+
+static bool ShouldInitializeHierarchyDuringCook()
+{
+	return UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode != 1 && UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode != 3;
+}
+
+static bool ShouldInitializeHierarchyDuringPostLoad()
+{
+	return (ShouldInitializeHierarchyDuringCook() && IsRunningCookCommandlet()) || UAnimationSequencerDataModel::LazyRigHierarchyInitializationMode == 0;
+}
+
 void UAnimationSequencerDataModel::RemoveOutOfDateControls() const
 {
 	if (UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
@@ -102,7 +119,36 @@ USkeleton* UAnimationSequencerDataModel::GetSkeleton() const
 	return Skeleton;
 }
 
-void UAnimationSequencerDataModel::InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton) const
+void UAnimationSequencerDataModel::InitializeRigHierarchy(UFKControlRig* FKControlRig, USkeleton* Skeleton) const
+{
+	FScopeLock Lock(&EvaluationLock);
+	
+	UFKControlRig::FRigElementInitializationOptions InitOptions;
+	InitOptions.bImportCurves = false;	
+	if(UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
+	{
+		for (const FScalarParameterNameAndCurve& AnimCurve : Section->GetScalarParameterNamesAndCurves())
+		{
+			InitOptions.CurveNames.Add(UFKControlRig::GetControlTargetName(AnimCurve.ParameterName, ERigElementType::Curve));
+		}
+
+		for (const FTransformParameterNameAndCurves& BoneCurve : Section->GetTransformParameterNamesAndCurves())
+		{
+			InitOptions.BoneNames.Add(UFKControlRig::GetControlTargetName(BoneCurve.ParameterName, ERigElementType::Bone));
+		}
+	}
+	InitOptions.bGenerateBoneControls = InitOptions.BoneNames.Num() > 0;
+	FKControlRig->SetInitializationOptions(InitOptions);
+
+	FKControlRig->Initialize();
+
+	FKControlRig->SetApplyMode(UseDirectFKControlRigMode == 1 ? EControlRigFKRigExecuteMode::Direct : EControlRigFKRigExecuteMode::Replace);
+	FKControlRig->SetBoneInitialTransformsFromRefSkeleton(Skeleton->GetReferenceSkeleton());
+	FKControlRig->Evaluate_AnyThread();
+	bRigHierarchyInitialized = true;
+}
+
+void UAnimationSequencerDataModel::InitializeFKControlRig(UFKControlRig* FKControlRig, USkeleton* Skeleton, bool bForceHierarchyInitialization /*=false*/) const
 {
 	checkf(FKControlRig, TEXT("Invalid FKControlRig provided"));
 	if (Skeleton)
@@ -112,31 +158,17 @@ void UAnimationSequencerDataModel::InitializeFKControlRig(UFKControlRig* FKContr
 		FKControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
 		FKControlRig->GetObjectBinding()->BindToObject(Skeleton);
 
-		UFKControlRig::FRigElementInitializationOptions InitOptions;
-		InitOptions.bImportCurves = false;	
-		if(UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
+		if (bForceHierarchyInitialization)
 		{
-			for (const FScalarParameterNameAndCurve& AnimCurve : Section->GetScalarParameterNamesAndCurves())
-			{
-				InitOptions.CurveNames.Add(UFKControlRig::GetControlTargetName(AnimCurve.ParameterName, ERigElementType::Curve));
-			}
-
-			for (const FTransformParameterNameAndCurves& BoneCurve : Section->GetTransformParameterNamesAndCurves())
-			{
-				InitOptions.BoneNames.Add(UFKControlRig::GetControlTargetName(BoneCurve.ParameterName, ERigElementType::Bone));
-			}
+			InitializeRigHierarchy(FKControlRig, Skeleton);
 		}
-		InitOptions.bGenerateBoneControls = InitOptions.BoneNames.Num() > 0;
-		FKControlRig->SetInitializationOptions(InitOptions);
-
-		FKControlRig->Initialize();
-
-		FKControlRig->SetApplyMode(UseDirectFKControlRigMode == 1 ? EControlRigFKRigExecuteMode::Direct : EControlRigFKRigExecuteMode::Replace);
-		FKControlRig->SetBoneInitialTransformsFromRefSkeleton(Skeleton->GetReferenceSkeleton());
-		FKControlRig->Evaluate_AnyThread();
 		
 		UnlockEvaluationAndModification();
 	}
+	else
+	{
+		IAnimationDataController::ReportObjectErrorf(this, LOCTEXT("InvalidFKControlRig", "Unable to initialize FKControlRig for AnimationSequencerDataModel for {0}, provided FKControlRig is invalid"), FText::FromString(*GetAnimationSequence()->GetPathName()));
+	}	
 }
 
 UControlRig* UAnimationSequencerDataModel::GetControlRig() const
@@ -175,7 +207,9 @@ void UAnimationSequencerDataModel::PostLoad()
 		{
 			if (UFKControlRig* ControlRig = Cast<UFKControlRig>(Section->GetControlRig()))
 			{
-				InitializeFKControlRig(ControlRig, GetSkeleton());
+				// Allocate RigHierarchy UObject on game-thread
+				ControlRig->PostInitInstanceIfRequired();
+				InitializeFKControlRig(ControlRig, GetSkeleton(), ShouldInitializeHierarchyDuringPostLoad());
 			}
 		}
 
@@ -218,6 +252,11 @@ void UAnimationSequencerDataModel::PreSave(FObjectPreSaveContext ObjectSaveConte
 void UAnimationSequencerDataModel::WillNeverCacheCookedPlatformDataAgain()
 {
 	Super::WillNeverCacheCookedPlatformDataAgain();
+	// Only allow clearing hierarchy data in case we are in lazy-initialize mode
+	if (!ShouldInitializeHierarchyDuringCook())
+    {    
+	    ClearControlRigData();
+    }
 }
 
 void UAnimationSequencerDataModel::PreEditUndo()
@@ -697,6 +736,15 @@ void UAnimationSequencerDataModel::Evaluate(FAnimationPoseData& InOutPoseData, c
 	if (UMovieSceneControlRigParameterTrack* Track = GetControlRigTrack())
 	{
 		FScopeLock Lock(&EvaluationLock);
+
+		if(!bRigHierarchyInitialized)
+		{
+			if (UFKControlRig* FKControlRig = Cast<UFKControlRig>(GetControlRig()))
+			{
+				InitializeRigHierarchy(FKControlRig, GetSkeleton());
+			}
+		}
+		
 		// Evaluates and applies control curves from track to ControlRig
 		EvaluateTrack(Track, EvaluationContext);
 
@@ -820,6 +868,27 @@ UMovieSceneControlRigParameterSection* UAnimationSequencerDataModel::GetFKContro
 				}
 			}
 		}
+	}
+
+	return nullptr;
+}
+
+URigHierarchy* UAnimationSequencerDataModel::GetControlRigHierarchy() const
+{	
+	if (const UMovieSceneControlRigParameterSection* Section = GetFKControlRigSection())
+	{
+		UControlRig* ControlRig = Section->GetControlRig();
+		if (UFKControlRig* FKRig = Cast<UFKControlRig>(ControlRig))
+		{
+			if (!bRigHierarchyInitialized)
+			{
+				InitializeRigHierarchy(FKRig, GetSkeleton());
+			}
+
+			return FKRig->GetHierarchy();
+		}
+
+		IAnimationDataController::ReportObjectErrorf(this, LOCTEXT("UnableToFindRigHierarchy", "Unable to retrieve RigHierarchy for ControlRig ({0})"), FText::FromString(ControlRig->GetPathName()));
 	}
 
 	return nullptr;
@@ -1135,6 +1204,19 @@ void UAnimationSequencerDataModel::GenerateTransformKeysForControl(const FName& 
 	{
 		InOutTransforms.Add(Transform);
 	}, &FrameNumbers);
+}
+
+void UAnimationSequencerDataModel::ClearControlRigData()
+{
+	if (bRigHierarchyInitialized)
+	{
+		FScopeLock Lock(&EvaluationLock);
+		if (UFKControlRig* FKControlRig = Cast<UFKControlRig>(GetControlRig()))
+		{
+			FKControlRig->GetHierarchy()->Reset();
+			bRigHierarchyInitialized = false;
+		}
+	}	
 }
 
 UMovieScene* UAnimationSequencerDataModel::GetMovieScene() const
