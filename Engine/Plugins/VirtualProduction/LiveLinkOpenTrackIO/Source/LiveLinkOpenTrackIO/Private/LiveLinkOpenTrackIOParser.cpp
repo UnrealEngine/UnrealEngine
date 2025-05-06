@@ -94,20 +94,118 @@ namespace UE::OpenTrackIO::Private
 {
 
 /**
-* Callback for importing JSON values into TOptional (currently numeric) properties.
-* If the property is not an FOptionalProperty or does not wrap a numeric type, 
-* the callback returns false to let the default parser take over.
-*
-* @param JsonValue   The JSON value to import.
-* @param Property    The TOptional property to write into.
-* @param Value       Pointer to memory holding the optional property value.
-* 
-* @return            True if this callback handled the import (optional set successfully).
-*/
-bool JsonOptionalImporterCallback(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+ * Tries to parse our custom Optional USTRUCT from JSON.
+ * 
+ * @param JsonValue   The JSON value to import.
+ * @param Property    The TOptional property to write into.
+ * @param Value       Pointer to memory holding the optional property value.
+ * 
+ * @return true on success.
+ */
+static bool TryReadStructOptional(
+	const TSharedPtr<FJsonValue>& JsonValue,
+	FProperty* Property,
+	void* ContainerPtr)
 {
-	// Only handle optionals
+	// See if this is a struct property
 
+	FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+
+	if (!StructProperty)
+	{
+		return false;
+	}
+
+	// Make sure it is one of our toptional replacement structs.
+
+	UScriptStruct* ScriptStruct = StructProperty->Struct;
+
+	if (!IsOpenTrackIOOptionalType(ScriptStruct))
+	{
+		return false;
+	}
+
+	// Find the 'Value' member
+
+	FProperty* ValueProperty = ScriptStruct->FindPropertyByName(OptionalTypeValueName);
+
+	if (!ValueProperty)
+	{
+		return false;
+	}
+
+	// Only handle numeric inner properties
+
+	FNumericProperty* NumericProperty = CastField<FNumericProperty>(ValueProperty);
+
+	if (!NumericProperty)
+	{
+		return false;
+	}
+
+	// Get pointer to the numeric field inside the struct
+
+	if (!ContainerPtr)
+	{
+		return false;
+	}
+
+	void* NumericPtr = NumericProperty->ContainerPtrToValuePtr<void>(ContainerPtr);
+
+	if (!NumericPtr)
+	{
+		return false;
+	}
+
+	// Set numeric value
+
+	if (NumericProperty->IsFloatingPoint())
+	{
+		NumericProperty->SetFloatingPointPropertyValue(NumericPtr, JsonValue->AsNumber());
+	}
+	else if (NumericProperty->IsInteger())
+	{
+		if (JsonValue->Type == EJson::String)
+		{
+			// parse string -> int64 ourselves so we don't lose any precision going through AsNumber (aka double)
+			NumericProperty->SetIntPropertyValue(NumericPtr, FCString::Atoi64(*JsonValue->AsString()));
+		}
+		else
+		{
+			NumericProperty->SetIntPropertyValue(NumericPtr, (int64)JsonValue->AsNumber());
+		}
+	}
+	else
+	{
+		return false;
+	}
+
+	// Mark bIsSet = true
+
+	FBoolProperty* BoolProp = CastField<FBoolProperty>(ScriptStruct->FindPropertyByName(OptionalTypeIsSetName));
+
+	if (BoolProp)
+	{
+		BoolProp->SetPropertyValue_InContainer(ContainerPtr, true);
+	}
+
+	return true;
+}
+
+/**
+ * Tries to parse a TOptional numeric property from JSON.
+ * 
+ * @param JsonValue   The JSON value to import.
+ * @param Property    The TOptional property to write into.
+ * @param Value       Pointer to memory holding the optional property value.
+ * 
+ * @return true if successful.
+ */
+static bool TryReadTOptional(
+	const TSharedPtr<FJsonValue>& JsonValue,
+	FProperty* Property,
+	void* Value)
+{
 	FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property);
 
 	if (!OptionalProperty)
@@ -139,7 +237,7 @@ bool JsonOptionalImporterCallback(const TSharedPtr<FJsonValue>& JsonValue, FProp
 
 		return true;
 	}
-		
+
 	// Handle integer property types.
 
 	if (NumericProperty->IsInteger())
@@ -166,6 +264,28 @@ bool JsonOptionalImporterCallback(const TSharedPtr<FJsonValue>& JsonValue, FProp
 
 	// We did not write into this type, so we return false for the default parser to handle it.
 	return false;
+}
+
+/**
+* Callback for importing JSON values into TOptional (currently numeric) properties,
+* or our custom OptionalStruct types that can be natively exposed to Blueprints.
+*
+* @param JsonValue   The JSON value to import.
+* @param Property    The TOptional property to write into.
+* @param Value       Pointer to memory holding the optional property value.
+* 
+* @return            True if this callback handled the import (optional set successfully).
+*/
+static bool JsonOptionalImporterCallback(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* Value)
+{
+	// Try struct-based optionals
+	if (TryReadStructOptional(JsonValue, Property, Value))
+	{
+		return true;
+	}
+
+	// Try TOptional
+	return TryReadTOptional(JsonValue, Property, Value);
 }
 
 TOptional<FLiveLinkOpenTrackIOData> ParseJsonBlob(const FString& JsonBlob)
@@ -231,7 +351,7 @@ TOptional<FLiveLinkOpenTrackIOData> ParseCborBlob(TArrayView<const uint8> InByte
  * OpenTrackIO specifies using Fletcher-16 algorithm for checksum. 
  * Optimized version from: https://en.wikipedia.org/wiki/Fletcher%27s_checksum
  */
-uint16_t CalculateChecksum(TArrayView<const uint8> HeaderBytes, TArrayView<const uint8> PayloadBytes)
+static uint16_t CalculateChecksum(TArrayView<const uint8> HeaderBytes, TArrayView<const uint8> PayloadBytes)
 {
 	uint32_t C0 = 0;
 	uint32_t C1 = 0;
@@ -315,7 +435,7 @@ inline FArchive& operator<<(FArchive& Ar, FLiveLinkOpenTrackIODatagramHeader& He
 	return Ar;
 }
 
-bool IsHeaderValid(TArrayView<const uint8> Bytes)
+static bool IsHeaderValid(TArrayView<const uint8> Bytes)
 {
 	const uint32 HeaderSize = sizeof(FLiveLinkOpenTrackIODatagramHeader);
 	/** No way this is a valid datagram if we can't fit it in our header. */
@@ -343,7 +463,7 @@ bool IsHeaderValid(TArrayView<const uint8> Bytes)
 	return true;
 }
 
-TOptional<FLiveLinkOpenTrackIOData> ConvertPayloadToData(const FLiveLinkOpenTrackIODatagramHeader& Header, TArrayView<const uint8> Payload)
+static TOptional<FLiveLinkOpenTrackIOData> ConvertPayloadToData(const FLiveLinkOpenTrackIODatagramHeader& Header, TArrayView<const uint8> Payload)
 {
 	/** Now attempt to parse the payload using either JSON or CBOR. */
 	TOptional<FLiveLinkOpenTrackIOData> Data;
@@ -370,7 +490,7 @@ TOptional<FLiveLinkOpenTrackIOData> ConvertPayloadToData(const FLiveLinkOpenTrac
  *
  * If this fails then the optional will be unset. 
  */
-TOptional<FLiveLinkOpenTrackIOData> TryEmitOpenTrackData(FLiveLinkOpenTrackIODatagramHeader Header, TArrayView<const uint8> Payload)
+static TOptional<FLiveLinkOpenTrackIOData> TryEmitOpenTrackData(FLiveLinkOpenTrackIODatagramHeader Header, TArrayView<const uint8> Payload)
 {
 	TOptional<FLiveLinkOpenTrackIOData> Data = ConvertPayloadToData(Header, Payload);
 	if (Data && Data->Protocol.IsSupported())

@@ -334,61 +334,52 @@ void FLiveLinkOpenTrackIOSource::OnSettingsChanged(ULiveLinkSourceSettings* Sett
 	}
 }
 	
-void FLiveLinkOpenTrackIOSource::HandleInboundData(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& Data, const FIPv4Endpoint& InSender)
+void FLiveLinkOpenTrackIOSource::HandleInboundData(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& InData, const FIPv4Endpoint& InSender)
 {
-	Inbound.Enqueue(FInboundMessage{ Data, InSender });
-	ConsumeInboundData();
-}
+	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::HandleInboundData);
 
-void FLiveLinkOpenTrackIOSource::ConsumeInboundData()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(OpenTrackIO::ConsumeInboundData);
+	FInboundMessage Message{ InData, InSender };
 
-	FInboundMessage Message;
-
-	while (Inbound.Dequeue(Message))
+	if (!Message.Data.IsValid())
 	{
-		if (!Message.Data.IsValid())
+		return;
+	}
+
+	TArrayView<const uint8> MessageData(Message.Data->GetData(), Message.Data->Num());
+
+	FOpenTrackIOHeaderWithPayload& PayloadContainer = WorkingPayloads.FindOrAdd(Message.Sender);
+	if (UE::OpenTrackIO::Private::GetHeaderAndPayloadFromBytes(MessageData, PayloadContainer))
+	{
+		// Update Source Machine so the user can identify the sending machine.
+		if (LastSender_RunnableThread != Message.Sender)
 		{
-			continue;
+			LastSender_RunnableThread = Message.Sender;
+			AsyncTask(ENamedThreads::GameThread, [this, Sender = Message.Sender]() {
+					SourceMachineName = Sender.Address.ToText();
+			});
 		}
 
-		TArrayView<const uint8> MessageData(Message.Data->GetData(), Message.Data->Num());
+		LastDataReadTime = FPlatformTime::Seconds();
 
-		FOpenTrackIOHeaderWithPayload& PayloadContainer = WorkingPayloads.FindOrAdd(Message.Sender);
-		if (UE::OpenTrackIO::Private::GetHeaderAndPayloadFromBytes(MessageData, PayloadContainer))
+		if (PayloadContainer.GetHeader().IsLastSegment())
 		{
-			// Update Source Machine so the user can identify the sending machine.
-			if (LastSender_RunnableThread != Message.Sender)
 			{
-				LastSender_RunnableThread = Message.Sender;
-				AsyncTask(ENamedThreads::GameThread, [this, Sender = Message.Sender]() {
-						SourceMachineName = Sender.Address.ToText();
-				});
-			}
-
-			LastDataReadTime = FPlatformTime::Seconds();
-
-			if (PayloadContainer.GetHeader().IsLastSegment())
-			{
+				// Scoped because want to prevent access to const & Header beyond this use.
+				const FLiveLinkOpenTrackIODatagramHeader& Header = PayloadContainer.GetHeader();
+				TOptional<FLiveLinkOpenTrackIOData> Data = UE::OpenTrackIO::Private::ParsePayload(PayloadContainer);
+				if (Data)
 				{
-					// Scoped because want to prevent access to const & Header beyond this use.
-					const FLiveLinkOpenTrackIODatagramHeader& Header = PayloadContainer.GetHeader();
-					TOptional<FLiveLinkOpenTrackIOData> Data = UE::OpenTrackIO::Private::ParsePayload(PayloadContainer);
-					if (Data)
-					{
-						// This is a sink and we give up FLiveLinkOpenTrackData to optimize moving the OpenTrack data around.
-						PushDataToLiveLink_AnyThread(Header, MoveTemp(*Data));
-					}
+					// This is a sink and we give up FLiveLinkOpenTrackData to optimize moving the OpenTrack data around.
+					PushDataToLiveLink_AnyThread(Header, MoveTemp(*Data));
 				}
-				// Remove the working payload from our table. This must happen 
-				WorkingPayloads.Remove(Message.Sender);
 			}
+			// Remove the working payload from our table.
+			WorkingPayloads.Remove(Message.Sender);
 		}
-		else
-		{
-			UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("Failed to handle inbound data."));
-		}
+	}
+	else
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("Failed to handle inbound data."));
 	}
 }
 

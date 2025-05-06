@@ -3,6 +3,7 @@
 #include "OpenTrackIOCborStructDeserializerBackend.h"
 
 #include "LiveLinkOpenTrackIO.h"
+#include "LiveLinkOpenTrackIOLiveLinkTypes.h"
 
 #include "UObject/Class.h"
 #include "UObject/AnsiStrProperty.h"
@@ -13,7 +14,7 @@
 #include "UObject/Utf8StrProperty.h"
 
 
-namespace UE::OpenTrackIOCbor::Private
+namespace UE::OpenTrackIO::Cbor::Private
 {
 	/**
 	* Clears the value of the given property.
@@ -152,6 +153,41 @@ namespace UE::OpenTrackIOCbor::Private
 
 		return false;
 	}
+
+	/**
+	 * Attempts to read one of our optional USTRUCTs. Returns true on successful parse,
+	 * false otherwise (leaving bIsSet unchanged on failure).
+	 */
+	bool TryReadOurOptionalStruct(
+		FOpenTrackIOCborStructDeserializerBackend* Backend,
+		const UScriptStruct* OptionalStruct,
+		FStructProperty* StructProp,
+		FProperty* Outer,
+		void* Data,
+		int32 ArrayIndex)
+	{
+		void* StructData = GetPropertyValuePtr(StructProp, Outer, Data, ArrayIndex);
+		if (!StructData)
+		{
+			return false;
+		}
+
+		if (FProperty* ValueProp = OptionalStruct->FindPropertyByName(OptionalTypeValueName))
+		{
+			if (!Backend->ReadProperty(ValueProp, StructProp, StructData, /* Inner ArrayIndex */ 0))
+			{
+				return false;
+			}
+
+			if (FBoolProperty* BoolProp = CastField<FBoolProperty>(OptionalStruct->FindPropertyByName(OptionalTypeIsSetName)))
+			{
+				BoolProp->SetPropertyValue_InContainer(StructData, true);
+			}
+
+			return true;
+		}
+		return false;
+	}
 };
 
 
@@ -263,10 +299,23 @@ bool FOpenTrackIOCborStructDeserializerBackend::GetNextToken(EStructDeserializer
 
 bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property, FProperty* Outer, void* Data, int32 ArrayIndex)
 {
+	// Support for our custom USTRUCT replacement of TOptionals, since TOptionals are not currently supported in blueprint,
+	// and we need that to effectively expose many of these optional parameters.
+	//
+	if (FStructProperty* StructProp = CastField<FStructProperty>(Property))
+	{
+		const UScriptStruct* UDStruct = StructProp->Struct;
+
+		if (UE::OpenTrackIO::IsOpenTrackIOOptionalType(UDStruct))
+		{
+			return UE::OpenTrackIO::Cbor::Private::TryReadOurOptionalStruct(this, UDStruct, StructProp, Outer, Data, ArrayIndex);
+		}
+	}
+
 	// Unwrap TOptional and recurse back into this function
 	if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
 	{
-		void* ValuePtr = UE::OpenTrackIOCbor::Private::GetPropertyValuePtr(OptionalProperty, Outer, Data, ArrayIndex);
+		void* ValuePtr = UE::OpenTrackIO::Cbor::Private::GetPropertyValuePtr(OptionalProperty, Outer, Data, ArrayIndex);
 
 		if (!ValuePtr)
 		{
@@ -283,6 +332,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 		}
 
 		// Get the property inside the optional
+
 		FProperty* ValueProp = OptionalProperty->GetValueProperty();
 
 		if (!ValueProp)
@@ -307,7 +357,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 	// Unsigned Integers
 	case ECborCode::Uint:
 	{
-		const bool bWasSet = UE::OpenTrackIOCbor::Private::SetNumericPropertyValue(Property, Outer, Data, ArrayIndex, LastContext.AsUInt());
+		const bool bWasSet = UE::OpenTrackIO::Cbor::Private::SetNumericPropertyValue(Property, Outer, Data, ArrayIndex, LastContext.AsUInt());
 
 		if (!bWasSet)
 		{
@@ -321,7 +371,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 	// Signed Integers
 	case ECborCode::Int:
 	{
-		const bool bWasSet = UE::OpenTrackIOCbor::Private::SetNumericPropertyValue(Property, Outer, Data, ArrayIndex, LastContext.AsInt());
+		const bool bWasSet = UE::OpenTrackIO::Cbor::Private::SetNumericPropertyValue(Property, Outer, Data, ArrayIndex, LastContext.AsInt());
 
 		if (!bWasSet)
 		{
@@ -337,24 +387,24 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 	{
 		if (FAnsiStrProperty* AnsiStrProperty = CastField<FAnsiStrProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(AnsiStrProperty, Outer, Data, ArrayIndex, LastContext.AsAnsiString());
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(AnsiStrProperty, Outer, Data, ArrayIndex, LastContext.AsAnsiString());
 		}
 
 		if (FUtf8StrProperty* Utf8StrProperty = CastField<FUtf8StrProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(Utf8StrProperty, Outer, Data, ArrayIndex, LastContext.AsUtf8String());
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(Utf8StrProperty, Outer, Data, ArrayIndex, LastContext.AsUtf8String());
 		}
 
 		const FString StringValue = LastContext.AsString();
 
 		if (FStrProperty* StrProperty = CastField<FStrProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(StrProperty, Outer, Data, ArrayIndex, StringValue);
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(StrProperty, Outer, Data, ArrayIndex, StringValue);
 		}
 
 		if (FNameProperty* NameProperty = CastField<FNameProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(NameProperty, Outer, Data, ArrayIndex, FName(*StringValue));
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(NameProperty, Outer, Data, ArrayIndex, FName(*StringValue));
 		}
 
 		if (FTextProperty* TextProperty = CastField<FTextProperty>(Property))
@@ -364,7 +414,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 			{
 				TextValue = FText::FromString(StringValue);
 			}
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(TextProperty, Outer, Data, ArrayIndex, TextValue);
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(TextProperty, Outer, Data, ArrayIndex, TextValue);
 		}
 
 		if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
@@ -380,7 +430,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 				return false;
 			}
 
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(ByteProperty, Outer, Data, ArrayIndex, (uint8)Value);
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(ByteProperty, Outer, Data, ArrayIndex, (uint8)Value);
 		}
 
 		if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
@@ -391,7 +441,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 				return false;
 			}
 
-			if (void* ElementPtr = UE::OpenTrackIOCbor::Private::GetPropertyValuePtr(EnumProperty, Outer, Data, ArrayIndex))
+			if (void* ElementPtr = UE::OpenTrackIO::Cbor::Private::GetPropertyValuePtr(EnumProperty, Outer, Data, ArrayIndex))
 			{
 				EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(ElementPtr, Value);
 				return true;
@@ -402,27 +452,27 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 
 		if (FClassProperty* ClassProperty = CastField<FClassProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(ClassProperty, Outer, Data, ArrayIndex, LoadObject<UClass>(NULL, *StringValue, NULL, LOAD_NoWarn));
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(ClassProperty, Outer, Data, ArrayIndex, LoadObject<UClass>(NULL, *StringValue, NULL, LOAD_NoWarn));
 		}
 
 		if (FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(SoftClassProperty, Outer, Data, ArrayIndex, FSoftObjectPtr(FSoftObjectPath(StringValue)));
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(SoftClassProperty, Outer, Data, ArrayIndex, FSoftObjectPtr(FSoftObjectPath(StringValue)));
 		}
 
 		if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(ObjectProperty, Outer, Data, ArrayIndex, StaticFindObject(ObjectProperty->PropertyClass, nullptr, *StringValue));
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(ObjectProperty, Outer, Data, ArrayIndex, StaticFindObject(ObjectProperty->PropertyClass, nullptr, *StringValue));
 		}
 
 		if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(WeakObjectProperty, Outer, Data, ArrayIndex, FWeakObjectPtr(StaticFindObject(WeakObjectProperty->PropertyClass, nullptr, *StringValue)));
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(WeakObjectProperty, Outer, Data, ArrayIndex, FWeakObjectPtr(StaticFindObject(WeakObjectProperty->PropertyClass, nullptr, *StringValue)));
 		}
 
 		if (FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(SoftObjectProperty, Outer, Data, ArrayIndex, FSoftObjectPtr(FSoftObjectPath(StringValue)));
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(SoftObjectProperty, Outer, Data, ArrayIndex, FSoftObjectPtr(FSoftObjectPath(StringValue)));
 		}
 
 		UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("String field %s with value '%s' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), *StringValue, *Property->GetClass()->GetName(), *GetDebugString());
@@ -442,11 +492,11 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 
 		if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(ByteProperty, Outer, Data, ArrayIndex, ByteValue);
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(ByteProperty, Outer, Data, ArrayIndex, ByteValue);
 		}
 		else if (FInt8Property* Int8Property = CastField<FInt8Property>(Property))
 		{
-			return UE::OpenTrackIOCbor::Private::SetPropertyValue(Int8Property, Outer, Data, ArrayIndex, (int8)ByteValue);
+			return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(Int8Property, Outer, Data, ArrayIndex, (int8)ByteValue);
 		}
 
 		UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Error while deserializing field %s. Unexpected UProperty type %s. Expected a UByteProperty/UInt8Property to deserialize a TArray<uint8>/TArray<int8>"), *Property->GetFName().ToString(), *Property->GetClass()->GetName());
@@ -467,7 +517,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 
 			if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
 			{
-				return UE::OpenTrackIOCbor::Private::SetPropertyValue(BoolProperty, Outer, Data, ArrayIndex, LastContext.AsBool());
+				return UE::OpenTrackIO::Cbor::Private::SetPropertyValue(BoolProperty, Outer, Data, ArrayIndex, LastContext.AsBool());
 			}
 			UE_LOG(LogLiveLinkOpenTrackIO, Verbose, TEXT("Boolean field %s with value '%s' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), LastContext.AsBool() ? *(CoreTexts.True.ToString()) : *(CoreTexts.False.ToString()), *Property->GetClass()->GetName(), *GetDebugString());
 			return false;
@@ -476,13 +526,13 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 		// Null
 		case ECborCode::Null:
 		{
-			return UE::OpenTrackIOCbor::Private::ClearPropertyValue(Property, Outer, Data, ArrayIndex);
+			return UE::OpenTrackIO::Cbor::Private::ClearPropertyValue(Property, Outer, Data, ArrayIndex);
 		}
 
 		// Float
 		case ECborCode::Value_4Bytes:
 		{
-			const bool bWasSet = UE::OpenTrackIOCbor::Private::SetNumericPropertyValue(Property, Outer, Data, ArrayIndex, LastContext.AsFloat());
+			const bool bWasSet = UE::OpenTrackIO::Cbor::Private::SetNumericPropertyValue(Property, Outer, Data, ArrayIndex, LastContext.AsFloat());
 
 			if (!bWasSet)
 			{
@@ -496,7 +546,7 @@ bool FOpenTrackIOCborStructDeserializerBackend::ReadProperty(FProperty* Property
 		// Double
 		case ECborCode::Value_8Bytes:
 		{
-			const bool bWasSet = UE::OpenTrackIOCbor::Private::SetNumericPropertyValue(Property, Outer, Data, ArrayIndex, LastContext.AsDouble());
+			const bool bWasSet = UE::OpenTrackIO::Cbor::Private::SetNumericPropertyValue(Property, Outer, Data, ArrayIndex, LastContext.AsDouble());
 
 			if (!bWasSet)
 			{

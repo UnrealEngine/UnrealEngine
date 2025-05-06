@@ -12,11 +12,221 @@
 
 #include "LiveLinkOpenTrackIOTypes.generated.h"
 
-namespace UE::OpenTrackIO
+
+/**
+ * Contains a float and bIsSet flag, mimicking TOptional, to be exposed in Blueprints.
+ * The intention is that it is clear to the user if the value contained has been set
+ * by the sender or not.
+ */
+USTRUCT(BlueprintType, meta = (DisplayName = "Optional Float (OpenTrackIO)"))
+struct FOpenTrackIOOptionalFloat
 {
-	/** Brown-Conrady D-U, the default for nameless distortion model per opentrackio.org */
-	static const FName BrownConradyDU = TEXT("Brown-Conrady D-U");
-}
+	GENERATED_BODY()
+
+	/** Whether Value has been set or not */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Optional")
+	bool bIsSet = false;
+
+	/** The actual float value (only valid when bIsSet == true) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Optional", meta = (EditCondition = "bIsSet"))
+	float Value = 0;
+
+public:
+
+	/** Equals Operator */
+	bool operator==(const FOpenTrackIOOptionalFloat& Other) const
+	{
+		if (bIsSet != Other.bIsSet)
+		{
+			return false;
+		}
+
+		// If neither is set, we consider them equal even if the Value is different.
+		if (!bIsSet)
+		{
+			return true;
+		}
+
+		// both are set, we compare the Value
+		return FMath::IsNearlyEqual(Value, Other.Value);
+	}
+
+	/** Different Than operator */
+	bool operator!=(const FOpenTrackIOOptionalFloat& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	/** Check if Value has been set. Mimicks IsSet() in TOptional */
+	bool IsSet() const
+	{
+		return bIsSet;
+	}
+
+	/** Gets the set Value. Mimicks GetValue() in TOptional */
+	float GetValue() const
+	{
+		return Value;
+	}
+
+	/** Sets the Value of this container */
+	void SetValue(float InValue)
+	{
+		bIsSet = true;
+		Value = InValue;
+	}
+
+	/** Clears the bIsSet flag. Mimicks Reset() in TOptional */
+	void Reset()
+	{
+		bIsSet = false;
+		Value = 0.0f;
+	}
+};
+
+
+/**
+ * Contains an int32 and bIsSet flag, mimicking TOptional, to be exposed in Blueprints.
+ * The intention is that it is clear to the user if the value contained has been set
+ * by the sender or not.
+ */
+USTRUCT(BlueprintType, meta = (DisplayName = "Optional Int32 (OpenTrackIO)"))
+struct FOpenTrackIOOptionalInt32
+{
+	GENERATED_BODY()
+
+	/** Whether Value has been set or not */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Optional")
+	bool bIsSet = false;
+
+	/** The actual int32 value (only valid when bIsSet == true) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Optional", meta = (EditCondition = "bIsSet"))
+	int32 Value = 0;
+
+public:
+
+	/** Equals Operator */
+	bool operator==(const FOpenTrackIOOptionalInt32& Other) const
+	{
+		if (bIsSet != Other.bIsSet)
+		{
+			return false;
+		}
+
+		// If neither is set, we consider them equal even if the Value is different.
+		if (!bIsSet)
+		{
+			return true;
+		}
+
+		// both are set, we compare the Value
+		return Value == Other.Value;
+	}
+
+	/** Different Than operator */
+	bool operator!=(const FOpenTrackIOOptionalInt32& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	/** Check if Value has been set. Mimicks IsSet() in TOptional */
+	bool IsSet() const
+	{
+		return bIsSet;
+	}
+
+	/** Gets the set Value. Mimicks GetValue() in TOptional */
+	int32 GetValue() const
+	{
+		return Value;
+	}
+
+	/** Sets the Value of this container */
+	void SetValue(int32 InValue)
+	{
+		bIsSet = true;
+		Value = InValue;
+	}
+
+	/** Clears the bIsSet flag. Mimicks Reset() in TOptional */
+	void Reset()
+	{
+		bIsSet = false;
+		Value = 0;
+	}
+};
+
+
+/**
+ * Contains a double and bIsSet flag, mimicking TOptional, to be exposed in Blueprints.
+ * The intention is that it is clear to the user if the value contained has been set
+ * by the sender or not.
+ */
+USTRUCT(BlueprintType, meta = (DisplayName = "Optional Double (OpenTrackIO)"))
+struct FOpenTrackIOOptionalDouble
+{
+	GENERATED_BODY()
+
+	/** Whether Value has been set or not */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Optional")
+	bool bIsSet = false;
+
+	/** The actual double value (only valid when bIsSet == true) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Optional", meta = (EditCondition = "bIsSet"))
+	double Value = 0.0;
+
+public:
+
+	/** Equals Operator */
+	bool operator==(const FOpenTrackIOOptionalDouble& Other) const
+	{
+		if (bIsSet != Other.bIsSet)
+		{
+			return false;
+		}
+
+		// If neither is set, we consider them equal even if the Value is different.
+		if (!bIsSet)
+		{
+			return true;
+		}
+
+		// both are set, we compare the Value
+		return FMath::IsNearlyEqual(Value, Other.Value, UE_DOUBLE_SMALL_NUMBER);
+	}
+
+	/** Different Than operator */
+	bool operator!=(const FOpenTrackIOOptionalDouble& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	/** Check if Value has been set. Mimicks IsSet() in TOptional */
+	bool IsSet() const
+	{
+		return bIsSet;
+	}
+
+	/** Gets the set Value. Mimicks GetValue() in TOptional */
+	double GetValue() const
+	{
+		return Value;
+	}
+
+	/** Sets the Value of this container */
+	void SetValue(double InValue)
+	{
+		bIsSet = true;
+		Value = InValue;
+	}
+
+	/** Clears the bIsSet flag. Mimicks Reset() in TOptional */
+	void Reset()
+	{
+		bIsSet = false;
+		Value = 0.0;
+	}
+};
 
 
 /**
@@ -112,10 +322,10 @@ struct FLiveLinkOpenTrackIOSensorDimensions
 	bool operator!=(const FLiveLinkOpenTrackIOSensorDimensions&) const = default;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<float> Height;
+	FOpenTrackIOOptionalFloat Height;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<float> Width;
+	FOpenTrackIOOptionalFloat Width;
 };
 
 /**
@@ -1006,15 +1216,15 @@ struct FLiveLinkOpenTrackIOLens
 
 	/** The linear f-number of the lens, equal to the focal length divided by the diameter of the entrance pupil. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<float> FStop;
+	FOpenTrackIOOptionalFloat FStop;
 
 	/** Distance between the pinhole and the image plane in the simple CGI pinhole camera model. (millimeters) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<float> PinholeFocalLength;
+	FOpenTrackIOOptionalFloat PinholeFocalLength;
 
 	/** Focus distance/position of the lens in meters. */ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	TOptional<float> FocusDistance;
+	FOpenTrackIOOptionalFloat FocusDistance;
 
 	/**  Offset in x and y of the centre of perspective projection of the virtual camera */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
@@ -1026,7 +1236,7 @@ struct FLiveLinkOpenTrackIOLens
 
 	/** T-stop: Linear t-number of the lens, equal to the F-number of the lens divided by the square root of the transmittance of the lens. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "OpenTrackIO")
-	float TStop = 0.0;
+	FOpenTrackIOOptionalFloat TStop;
 };
 
 /**
@@ -1364,3 +1574,37 @@ struct FLiveLinkOpenTrackIOData
 	FLiveLinkOpenTrackIOCustomData Custom;
 };
 
+
+namespace UE::OpenTrackIO
+{
+	/** Brown-Conrady D-U, the default for nameless distortion model per opentrackio.org */
+	static const FName BrownConradyDU = TEXT("Brown-Conrady D-U");
+
+	/** Name of the FOpenTrackIOOptional "bIsSet" property */
+	static const FName OptionalTypeIsSetName = GET_MEMBER_NAME_CHECKED(FOpenTrackIOOptionalFloat, bIsSet);
+
+	/** Name of the FOpenTrackIOOptional "Value" property */
+	static const FName OptionalTypeValueName = GET_MEMBER_NAME_CHECKED(FOpenTrackIOOptionalFloat, Value);
+
+	/**
+	 * Returns true if Struct is one of our custom optional USTRUCT types.
+	 */
+	static bool IsOpenTrackIOOptionalType(const UScriptStruct* ScriptStruct)
+	{
+		static UScriptStruct* OptionalStructs[] = {
+			FOpenTrackIOOptionalFloat::StaticStruct(),
+			FOpenTrackIOOptionalInt32::StaticStruct(),
+			FOpenTrackIOOptionalDouble::StaticStruct()
+		};
+
+		for (UScriptStruct* OptionalStruct : OptionalStructs)
+		{
+			if (ScriptStruct == OptionalStruct)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}

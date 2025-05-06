@@ -96,10 +96,7 @@ private:
 	bool ParseEndpointFromSourceSettings();
 
 	/** Delegate for handling inbound segments. */
-	void HandleInboundData(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& Data, const FIPv4Endpoint& InSender);
-
-	/** Consume inbound data. Fetch any data packets off of the inbound socket queue and process them. Returns true if data was processed. */
-	void ConsumeInboundData();
+	void HandleInboundData(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& InData, const FIPv4Endpoint& InSender);
 
 	/** Copy the open track data into Live Link equivalent data. This will establish any static data if the InData specifies it. */
 	void PushDataToLiveLink_AnyThread(const FLiveLinkOpenTrackIODatagramHeader& Header, FLiveLinkOpenTrackIOData InData);
@@ -140,9 +137,6 @@ private:
 	/** Cache of data relevant to open track protocol. It is keyed by the sourceId. We can support multiple source ids */
 	TMap<FString, FOpenTrackIOCachePtr> OpenTrackIOCacheMap;
 	
-	/** Holds the queue of inbound messages. */
-	TMpscQueue<FInboundMessage> Inbound;
-
 	/** The LiveLink client provided via ReceiveClient*/
 	ILiveLinkClient* Client = nullptr;
 
