@@ -356,8 +356,6 @@ FSharedFileOpenAsyncResult FCas::OpenAsyncRead(FCasBlockId BlockId)
 	{
 		if (FSharedAsyncFileHandle Handle = MaybeHandle->Pin(); Handle.IsValid())
 		{
-			BlockIds.FindOrAdd(BlockId, 0)++;
-
 			return MakeValue(MoveTemp(Handle));
 		}
 	}
