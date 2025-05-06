@@ -10,6 +10,7 @@
 #include "Helpers/PCGHelpers.h"
 
 #include "LandscapeProxy.h"
+#include "StaticMeshResources.h"
 #include "Algo/AnyOf.h"
 #include "Components/BrushComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -218,10 +219,12 @@ namespace PCGWorldQueryHelpers
 		bResult &= CreateAttribute(PCGPointDataConstants::ActorReferenceAttribute, QueryParams.bGetReferenceToActorHit, FSoftObjectPath());
 		bResult &= CreateAttribute(PCGWorldQueryConstants::PhysicalMaterialReferenceAttribute, QueryParams.bGetReferenceToPhysicalMaterial, FSoftObjectPath());
 		bResult &= CreateAttribute(PCGWorldQueryConstants::RenderMaterialReferenceAttribute, QueryParams.bGetReferenceToRenderMaterial, FSoftObjectPath());
+		bResult &= CreateAttribute(PCGWorldQueryConstants::RenderMaterialIndexAttribute, QueryParams.bTraceComplex && QueryParams.bGetRenderMaterialIndex, int32{0});
 		bResult &= CreateAttribute(PCGWorldQueryConstants::StaticMeshReferenceAttribute, QueryParams.bGetReferenceToStaticMesh, FSoftObjectPath());
 		bResult &= CreateAttribute(PCGWorldQueryConstants::ElementIndexAttribute, QueryParams.bGetElementIndex, int32{0});
 		bResult &= CreateAttribute(PCGWorldQueryConstants::UVCoordAttribute, QueryParams.bTraceComplex && QueryParams.bGetUVCoords, FVector2D::ZeroVector);
 		bResult &= CreateAttribute(PCGWorldQueryConstants::FaceIndexAttribute, QueryParams.bTraceComplex && QueryParams.bGetFaceIndex, int32{0});
+		bResult &= CreateAttribute(PCGWorldQueryConstants::SectionIndexAttribute, QueryParams.bTraceComplex && QueryParams.bGetSectionIndex, int32{0});
 
 		return bResult;
 	}
@@ -299,6 +302,7 @@ namespace PCGWorldQueryHelpers
 		bResult &= ApplyAttribute(PCGWorldQueryConstants::PhysicalMaterialReferenceAttribute, FSoftObjectPath(Hit.PhysMaterial.Get()), QueryParams.bGetReferenceToPhysicalMaterial);
 		bResult &= ApplyAttribute(PCGWorldQueryConstants::ElementIndexAttribute, static_cast<int32>(Hit.ElementIndex), QueryParams.bGetElementIndex);
 
+		// Handle landscape related hit result
 		if (ALandscapeProxy* Landscape = Cast<ALandscapeProxy>(Hit.GetActor()))
 		{
 			if (const UMaterialInterface* RenderMaterial = Landscape->GetLandscapeMaterial())
@@ -322,20 +326,16 @@ namespace PCGWorldQueryHelpers
 				}
 			}
 		}
+		// Handle primitive component related hit result
 		else if (UPrimitiveComponent* HitComponent = Hit.GetComponent())
 		{
-			if (QueryParams.bGetReferenceToRenderMaterial)
-			{
-				const UMaterialInterface* RenderMaterial = HitComponent->GetMaterial(QueryParams.RenderMaterialIndex);
-				bResult &= RenderMaterial && ApplyAttribute(PCGWorldQueryConstants::RenderMaterialReferenceAttribute, FSoftObjectPath(RenderMaterial));
-			}
-
 			if (QueryParams.bGetLocalImpactPoint)
 			{
 				const FVector LocalHitLocation = HitComponent->GetComponentToWorld().InverseTransformPosition(Hit.ImpactPoint);
 				bResult &= ApplyAttribute(PCGWorldQueryConstants::LocalImpactPointAttribute, LocalHitLocation);
 			}
 
+			// Handle static mesh component related hit result
 			if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(HitComponent))
 			{
 				if (UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh())
@@ -346,12 +346,72 @@ namespace PCGWorldQueryHelpers
 				// Implementation note: FaceIndex will return -1 if complex queries are disabled
 				bResult &= ApplyAttribute(PCGWorldQueryConstants::FaceIndexAttribute, Hit.FaceIndex, QueryParams.bTraceComplex && QueryParams.bGetFaceIndex);
 
-				if (QueryParams.bTraceComplex && QueryParams.bGetUVCoords && UPhysicsSettings::Get()->bSupportUVFromHitResults)
+				if (QueryParams.bTraceComplex)
 				{
-					FVector2D UVCoords;
-					if (UGameplayStatics::FindCollisionUV(Hit, QueryParams.UVChannel, UVCoords))
+					int32 SectionIndex = INDEX_NONE;
+					int32 MaterialIndex = INDEX_NONE;
+					UMaterialInterface* RenderMaterial = nullptr;
+
+					// Attempt to get these values from LOD0, only if needed.
+					if (QueryParams.bGetSectionIndex
+						|| QueryParams.bGetRenderMaterialIndex
+						|| (QueryParams.bGetReferenceToRenderMaterial && !QueryParams.bUseRenderMaterialIndex))
 					{
-						bResult &= ApplyAttribute(PCGWorldQueryConstants::UVCoordAttribute, UVCoords);
+						if (Hit.FaceIndex != INDEX_NONE
+							&& StaticMeshComponent->GetStaticMesh()
+							&& StaticMeshComponent->GetStaticMesh()->GetRenderData()
+							&& !StaticMeshComponent->GetStaticMesh()->GetRenderData()->LODResources.IsEmpty())
+						{
+							const FStaticMeshLODResources& LOD = StaticMeshComponent->GetStaticMesh()->GetRenderData()->LODResources[0];
+							for (int32 CurrentIndex = 0; CurrentIndex < LOD.Sections.Num(); ++CurrentIndex)
+							{
+								const FStaticMeshSection& Section = LOD.Sections[CurrentIndex];
+								const uint32 HitFaceIndex = static_cast<uint32>(Hit.FaceIndex);
+
+								// Find the section by iterating through the indices 3 at a time.
+								const uint32 FirstFaceIndex = Section.FirstIndex / 3u;
+								const uint32 LastFaceIndex = FirstFaceIndex + Section.NumTriangles;
+
+								// Find the section index
+								if (HitFaceIndex >= FirstFaceIndex && HitFaceIndex <= LastFaceIndex)
+								{
+									SectionIndex = CurrentIndex;
+									MaterialIndex = Section.MaterialIndex;
+									break;
+								}
+							}
+						}
+					}
+
+					if (QueryParams.bUseRenderMaterialIndex)  // Use explicit Render Material Index
+					{
+						RenderMaterial = HitComponent->GetMaterial(QueryParams.RenderMaterialIndex);
+						bResult &= ApplyAttribute(PCGWorldQueryConstants::RenderMaterialIndexAttribute, QueryParams.RenderMaterialIndex, QueryParams.bGetRenderMaterialIndex);
+					}
+					else
+					{
+						RenderMaterial = HitComponent->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, SectionIndex);
+						bResult &= ApplyAttribute(PCGWorldQueryConstants::RenderMaterialIndexAttribute, MaterialIndex, QueryParams.bGetRenderMaterialIndex);
+					}
+
+					bResult &= ApplyAttribute(PCGWorldQueryConstants::SectionIndexAttribute, SectionIndex, QueryParams.bGetSectionIndex);
+					bResult &= ApplyAttribute(PCGWorldQueryConstants::RenderMaterialReferenceAttribute, FSoftObjectPath(RenderMaterial), QueryParams.bGetReferenceToRenderMaterial);
+
+					if (QueryParams.bGetUVCoords && UPhysicsSettings::Get()->bSupportUVFromHitResults)
+					{
+						FVector2D UVCoords;
+						if (UGameplayStatics::FindCollisionUV(Hit, QueryParams.UVChannel, UVCoords))
+						{
+							bResult &= ApplyAttribute(PCGWorldQueryConstants::UVCoordAttribute, UVCoords);
+						}
+					}
+				}
+				else // @todo_pcg: Address other primitive types here
+				{
+					if (QueryParams.bGetReferenceToRenderMaterial)
+					{
+						const UMaterialInterface* RenderMaterial = HitComponent->GetMaterial(QueryParams.RenderMaterialIndex);
+						bResult &= RenderMaterial && ApplyAttribute(PCGWorldQueryConstants::RenderMaterialReferenceAttribute, FSoftObjectPath(RenderMaterial));
 					}
 				}
 			}

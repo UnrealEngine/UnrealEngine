@@ -167,7 +167,7 @@ struct FPCGWorldRaycastQueryParams : public FPCGWorldCommonQueryParams
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable))
 	uint8 bGetLocalImpactPoint : 1 = false;
 
-	/** Create an attribute for the render material. */
+	/** Create an attribute for the render material. Requires 'bTraceComplex' for use with Primitive Components. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable))
 	uint8 bGetReferenceToRenderMaterial : 1 = false;
 
@@ -187,13 +187,25 @@ struct FPCGWorldRaycastQueryParams : public FPCGWorldCommonQueryParams
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable))
 	uint8 bGetElementIndex : 1 = false;
 
+	/** Create an attribute for the index of the section hit. Currently only works for Static Meshes. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable, EditCondition = "bTraceComplex"))
+	uint8 bGetSectionIndex : 1 = false;
+
 	/** Will apply landscape layers and their values at the impact point. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable, EditCondition = "SelectLandscapeHits != EPCGWorldQuerySelectLandscapeHits::Exclude"))
 	uint8 bApplyMetadataFromLandscape : 1 = false;
 
-	/** The index of the render material when it is queried from the hit. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable, EditCondition = "bGetReferenceToRenderMaterial", EditConditionHides, DisplayAfter = "bGetReferenceToRenderMaterial"))
+	/** Retrieve the material index explicitly. If false, the render material will be assumed from the primitive. Currently only works for Static Meshes. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", DisplayName = "Set Render Material Index", meta = (PCG_Overridable, EditCondition = "bTraceComplex && bGetReferenceToRenderMaterial", EditConditionHides, DisplayAfter = "bGetReferenceToRenderMaterial"))
+	uint8 bUseRenderMaterialIndex : 1 = false;
+
+	/** Define the index of the render material to retrieve when a primitive is hit. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable, EditCondition = "bTraceComplex && bUseRenderMaterialIndex", EditConditionHides, DisplayAfter = "bUseRenderMaterialIndex"))
 	int32 RenderMaterialIndex = 0;
+
+	/** The index of the render material to query when a primitive is hit. Currently only works for Static Meshes. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable, EditCondition = "bTraceComplex && !bUseRenderMaterialIndex", EditConditionHides, DisplayAfter = "bUseRenderMaterialIndex"))
+	uint8 bGetRenderMaterialIndex : 1 = false;
 
 	/** This UV Channel will be selected when retrieving UV Coordinates from a raycast query. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable, EditCondition = "bTraceComplex && bGetUVCoords", EditConditionHides, DisplayAfter = "bGetUVCoords"))

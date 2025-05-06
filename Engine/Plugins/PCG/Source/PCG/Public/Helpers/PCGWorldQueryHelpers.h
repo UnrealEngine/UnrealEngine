@@ -43,6 +43,8 @@ namespace PCGWorldQueryConstants
 	const FName ElementIndexAttribute = TEXT("ImpactElementIndex");
 	const FName UVCoordAttribute = TEXT("ImpactUVCoords");
 	const FName FaceIndexAttribute = TEXT("ImpactFaceIndex");
+	const FName SectionIndexAttribute = TEXT("ImpactSectionIndex");
+	const FName RenderMaterialIndexAttribute = TEXT("ImpactRenderMaterialIndex");
 }
 
 namespace PCGWorldQueryHelpers
