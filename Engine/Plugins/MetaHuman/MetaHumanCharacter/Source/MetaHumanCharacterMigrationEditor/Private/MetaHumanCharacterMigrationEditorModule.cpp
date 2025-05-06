@@ -62,17 +62,18 @@ namespace UE::MetaHuman::Private
 	}
 
 	template<>
-	void SetPropertyBagValue<FConstStructView>(FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, FConstStructView InValue)
-	{
-		InOutPropertyBag.AddProperty(InPropertyName, EPropertyBagPropertyType::Struct);
-		InOutPropertyBag.SetValueStruct(InPropertyName, InValue);
-	}
-
-	template<>
 	void SetPropertyBagValue<UObject*>(FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, UObject* InValue)
 	{
 		InOutPropertyBag.AddProperty(InPropertyName, EPropertyBagPropertyType::Object);
 		InOutPropertyBag.SetValueObject(InPropertyName, InValue);
+	}
+
+	template<typename T>
+	void SetPropertyBagValueStruct(FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, FConstStructView InValue)
+	{
+		FPropertyBagPropertyDesc PropertyDesc(InPropertyName, EPropertyBagPropertyType::Struct, TBaseStructure<T>::Get());
+		InOutPropertyBag.AddProperties({ PropertyDesc });
+		InOutPropertyBag.SetValueStruct(InPropertyName, InValue);
 	}
 
 	bool TryGetGroomMigrationInfo(const FMetaHumanMigrationInfo& MigrationInfo, EMetaHumanMigrationDataAssetType InType, FMetaHumanGroomMigrationInfo& OutInfo)
@@ -795,6 +796,18 @@ void FMetaHumanCharacterMigrationEditorModule::UpdateWardrobe(
 				}
 			}
 
+			auto UseCustomOrWhiteColor = [](bool bUseCustom, FLinearColor CustomColor)
+			{
+				if (bUseCustom)
+				{
+					return CustomColor;
+				}
+				else
+				{
+					return FLinearColor::White;
+				}
+			};
+
 			// Copy over parameters from the migration info and override default values
 			FInstancedPropertyBag OverrideParams;
 
@@ -808,7 +821,10 @@ void FMetaHumanCharacterMigrationEditorModule::UpdateWardrobe(
 				SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Roughness), GroomInfo.Roughness);
 				SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Whiteness), GroomInfo.Whiteness);
 				SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Lightness), GroomInfo.Lightness);
-				SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, DyeColor), FConstStructView::Make(GroomInfo.DyeColor));
+				SetPropertyBagValueStruct<FLinearColor>(
+					OverrideParams,
+					GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, DyeColor),
+					FConstStructView::Make(UseCustomOrWhiteColor(GroomInfo.bUseDyeColor, GroomInfo.DyeColor)));
 			}
 
 			// Secondary colors
@@ -821,7 +837,10 @@ void FMetaHumanCharacterMigrationEditorModule::UpdateWardrobe(
 					SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseOmbre), GroomInfo.bUseOmbre);
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreU), GroomInfo.OmbreUV.X);
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreV), GroomInfo.OmbreUV.Y);
-					SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreColor), FConstStructView::Make(GroomInfo.OmbreColor));
+					SetPropertyBagValueStruct<FLinearColor>(
+						OverrideParams,
+						GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreColor),
+						FConstStructView::Make(UseCustomOrWhiteColor(GroomInfo.bUseOmbreColor, GroomInfo.OmbreColor)));
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreShift), GroomInfo.OmbreShift);
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreContrast), GroomInfo.OmbreContrast);
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreIntensity), GroomInfo.OmbreIntensity);
@@ -832,13 +851,19 @@ void FMetaHumanCharacterMigrationEditorModule::UpdateWardrobe(
 					SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseRegions), GroomInfo.bUseRegions);
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsU), GroomInfo.RegionsUV.X);
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsV), GroomInfo.RegionsUV.Y);
-					SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsColor), FConstStructView::Make(GroomInfo.RegionsColor));
+					SetPropertyBagValueStruct<FLinearColor>(
+						OverrideParams,
+						GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsColor),
+						FConstStructView::Make(UseCustomOrWhiteColor(GroomInfo.bUseRegionsColor, GroomInfo.RegionsColor)));
 				}
 
 				// Highlights
 				{
 					SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseHighlights), GroomInfo.bUseHighlights);
-					SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsColor), FConstStructView::Make(GroomInfo.HighlightsColor));
+					SetPropertyBagValueStruct<FLinearColor>(
+						OverrideParams,
+						GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsColor),
+						FConstStructView::Make(UseCustomOrWhiteColor(GroomInfo.bUseHighlightsColor, GroomInfo.HighlightsColor)));
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsU), GroomInfo.HighlightsUV.X);
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsV), GroomInfo.HighlightsUV.Y);
 					SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsBlending), GroomInfo.HighlightsBlending);
