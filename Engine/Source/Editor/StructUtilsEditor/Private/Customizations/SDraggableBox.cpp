@@ -5,47 +5,50 @@
 #include "IDetailDragDropHandler.h"
 #include "Framework/Application/SlateApplication.h"
 
-void SDraggableBox::Construct(const FArguments& InArgs)
+namespace StructUtilsEditor
 {
-	DragDropHandler = InArgs._DragDropHandler;
-	bRequireDirectHover = InArgs._RequireDirectHover;
-
-	ChildSlot
-	[
-		InArgs._Content.Widget
-	];
-}
-
-FReply SDraggableBox::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	return FReply::Handled().DetectDrag(SharedThis<SWidget>(this), EKeys::LeftMouseButton);
-}
-
-FReply SDraggableBox::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (!bRequireDirectHover || IsDirectlyHovered())
+	void SDraggableBox::Construct(const FArguments& InArgs)
 	{
-		if (DragDropHandler && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+		DragDropHandler = InArgs._DragDropHandler;
+		bRequireDirectHover = InArgs._RequireDirectHover;
+
+		ChildSlot
+		[
+			InArgs._Content.Widget
+		];
+	}
+
+	FReply SDraggableBox::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		return FReply::Handled().DetectDrag(SharedThis<SWidget>(this), EKeys::LeftMouseButton);
+	}
+
+	FReply SDraggableBox::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (!bRequireDirectHover || IsDirectlyHovered())
 		{
-			const TSharedPtr<FDragDropOperation> DragDropOp = DragDropHandler->CreateDragDropOperation();
-			if (DragDropOp.IsValid())
+			if (DragDropHandler && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 			{
-				return FReply::Handled().BeginDragDrop(DragDropOp.ToSharedRef());
+				const TSharedPtr<FDragDropOperation> DragDropOp = DragDropHandler->CreateDragDropOperation();
+				if (DragDropOp.IsValid())
+				{
+					return FReply::Handled().BeginDragDrop(DragDropOp.ToSharedRef());
+				}
 			}
 		}
+
+		return FReply::Unhandled();
 	}
 
-	return FReply::Unhandled();
-}
-
-FCursorReply SDraggableBox::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
-{
-	if (!bRequireDirectHover || IsDirectlyHovered())
+	FCursorReply SDraggableBox::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 	{
-		return CursorEvent.IsMouseButtonDown(EKeys::LeftMouseButton) ? FCursorReply::Cursor(EMouseCursor::GrabHandClosed) : FCursorReply::Cursor(EMouseCursor::GrabHand);
-	}
-	else
-	{
-		return FCursorReply::Unhandled();
+		if (!bRequireDirectHover || IsDirectlyHovered())
+		{
+			return CursorEvent.IsMouseButtonDown(EKeys::LeftMouseButton) ? FCursorReply::Cursor(EMouseCursor::GrabHandClosed) : FCursorReply::Cursor(EMouseCursor::GrabHand);
+		}
+		else
+		{
+			return FCursorReply::Unhandled();
+		}
 	}
 }

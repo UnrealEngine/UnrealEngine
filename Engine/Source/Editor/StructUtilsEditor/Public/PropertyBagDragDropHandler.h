@@ -34,7 +34,7 @@ public:
 		explicit FDecoration(const FText& InMessage, const FSlateBrush* InIcon = nullptr, const FLinearColor& InColor = FLinearColor::White);
 
 		const FText& Message;
-		const FSlateBrush*& Icon;
+		const FSlateBrush* Icon;
 		const FLinearColor& IconColor;
 	};
 

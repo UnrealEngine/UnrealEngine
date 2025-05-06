@@ -1816,7 +1816,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 			ChildRow.DragDropHandler(DragDropHandler);
 
 			// Add draggability for the name widget.
-			NameWidget = SNew(SDraggableBox)
+			NameWidget = SNew(StructUtilsEditor::SDraggableBox)
 				.DragDropHandler(DragDropHandler)
 				.RequireDirectHover(true)
 				.Content()
@@ -1825,7 +1825,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				];
 
 			// Add draggability for the value widget, maximizing draggable space, but not at the cost of the value widget.
-			PropertyValueWidget = SNew(SDraggableBox)
+			PropertyValueWidget = SNew(StructUtilsEditor::SDraggableBox)
 				.DragDropHandler(DragDropHandler)
 				.RequireDirectHover(true)
 				.Content()
