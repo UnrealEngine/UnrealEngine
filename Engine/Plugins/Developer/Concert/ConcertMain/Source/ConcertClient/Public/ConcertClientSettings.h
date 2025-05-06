@@ -64,12 +64,8 @@ struct FConcertClientSettings
 	UPROPERTY(config, EditAnywhere, DisplayName="Latency Compensation", AdvancedDisplay, Category="Client Settings", meta=(ForceUnits=ms))
 	float LatencyCompensationMs;
 
-	/**
-	 * When level editor changes are made, reflect those changes to the game equivalent property.
-	 * This settings can be specified on the editor cmd with `-CONCERTREFLECTVISIBILITY=`.
-	 */
-	UPROPERTY(config, EditAnywhere, DisplayName="Reflect Level Visibility to Game", AdvancedDisplay, Category="Client Settings")
-	bool bReflectLevelEditorInGame = false;
+	UPROPERTY()
+	bool bReflectLevelEditorInGame_DEPRECATED = false;
 
 	/**
 	 * Enable extended version support when using Multi-user with precompiled and source builds.  When using Unreal Game

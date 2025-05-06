@@ -61,13 +61,6 @@ DEFINE_LOG_CATEGORY(LogLevelTools);
 
 #define LOCTEXT_NAMESPACE "EditorLevelUtils"
 
-static TAutoConsoleVariable<int32>  CVarReflectEditorLevelVisibilityWithGame(
-	TEXT("Editor.ReflectEditorLevelVisibilityWithGame"),
-	0,
-	TEXT("Enables the transaction of game visibility state when editor visibility state changes.\n")
-	TEXT("0 - game state is *not* reflected with editor.\n")
-	TEXT("1 - game state is relfected with editor.\n"), ECVF_Default);
-
 UEditorLevelUtils::FCanMoveActorToLevelDelegate UEditorLevelUtils::CanMoveActorToLevelDelegate;
 UEditorLevelUtils::FOnMoveActorsToLevelEvent UEditorLevelUtils::OnMoveActorsToLevelEvent;
 
@@ -1225,7 +1218,6 @@ void SetLevelVisibilityNoGlobalUpdateInternal(ULevel* Level, const bool bShouldB
 	}
 	else
 	{
-		const bool bReflectVisibilityToGame = CVarReflectEditorLevelVisibilityWithGame.GetValueOnGameThread() != 0;
 		ULevelStreaming* StreamingLevel = NULL;
 		if (Level->OwningWorld == NULL || Level->OwningWorld->PersistentLevel != Level)
 		{
@@ -1249,10 +1241,6 @@ void SetLevelVisibilityNoGlobalUpdateInternal(ULevel* Level, const bool bShouldB
 
 			// Set the visibility state for this streaming level.
 			StreamingLevel->SetShouldBeVisibleInEditor(bShouldBeVisible);
-			if (bReflectVisibilityToGame)
-			{
-				StreamingLevel->SetShouldBeVisible(bShouldBeVisible);
-			}
 		}
 
 		ULayersSubsystem* Layers = GEditor->GetEditorSubsystem<ULayersSubsystem>();
@@ -1343,10 +1331,6 @@ void SetLevelVisibilityNoGlobalUpdateInternal(ULevel* Level, const bool bShouldB
 					{
 						Actor->UnregisterAllComponents();
 					}
-				}
-				if (bReflectVisibilityToGame)
-				{
-					Actor->SetActorHiddenInGame(Actor->bHiddenEdLevel);
 				}
 			}
 		}

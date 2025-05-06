@@ -44,11 +44,6 @@ public:
 		PresetImportMode = EConsoleVariablesEditorPresetImportMode::AddToExisting;
 		
 		bAddAllChangedConsoleVariablesToCurrentPreset = true;
-
-		ChangedConsoleVariableSkipList =
-		{
-			"Editor.ReflectEditorLevelVisibilityWithGame"
-		};
 	}
 
 	/**
