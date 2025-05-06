@@ -21,6 +21,8 @@
 #include "Filters/FilterBase.h"
 #include "Widgets/Input/SComboBox.h"
 
+class SPoseWatchPicker;
+
 namespace UE::Anim
 {
 enum class ECurveElementFlags : uint8;
@@ -280,10 +282,6 @@ private:
 
 	TSharedRef<SWidget> CreateCurveSourceSelector();
 	
-	/** Handle building list of available pose watches */
-	void HandlePoseWatchesChanged(UAnimBlueprint* /*InAnimBlueprint*/, UEdGraphNode* /*InNode*/);
-	void RebuildPoseWatches();
-
 	void BindCommands();
 	
 	/** Build context menu */
@@ -328,14 +326,13 @@ private:
 	/** Delegate called to select objects */
 	FOnObjectsSelected OnObjectsSelected;
 
-	/** Valid when viewing a pose watch's data */
-	TWeakObjectPtr<UPoseWatchPoseElement> PoseWatch;
-
 	/** Names of each pose watch that can be selected */
 	TArray<TSharedPtr<TWeakObjectPtr<UPoseWatchPoseElement>>> PoseWatches;
 	
 	/** Combobox used to select pose watch */
 	TSharedPtr<SComboBox<TSharedPtr<TWeakObjectPtr<UPoseWatchPoseElement>>>> PoseWatchCombo;
+
+	TSharedPtr<SPoseWatchPicker> PoseWatchPicker;
 
 	/** All filters that can be applied to the widget's display */
 	TArray<TSharedRef<FFilterBase<EAnimCurveViewerFilterFlags>>> Filters;

@@ -421,7 +421,7 @@ void FPoseLink::Evaluate(FPoseContext& Output)
 #endif
 
 #if WITH_EDITOR
-		Output.AnimInstanceProxy->RegisterWatchedPose(Output.Pose, Output.Curve, LinkID);
+		Output.AnimInstanceProxy->RegisterWatchedPose(Output, LinkID);
 #endif
 	}
 	else
@@ -489,7 +489,7 @@ void FComponentSpacePoseLink::EvaluateComponentSpace(FComponentSpacePoseContext&
 #endif
 
 #if WITH_EDITOR
-		Output.AnimInstanceProxy->RegisterWatchedPose(Output.Pose, Output.Curve, LinkID);
+		Output.AnimInstanceProxy->RegisterWatchedPose(Output, LinkID);
 #endif
 	}
 	else

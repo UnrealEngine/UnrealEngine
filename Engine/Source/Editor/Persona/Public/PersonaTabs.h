@@ -48,6 +48,8 @@ struct PERSONA_API FPersonaTabs
 	static const FName FindReplaceID;
 
 	static const FName ToolboxID;
+
+	static const FName AnimAttributeViewID;
 private:
 	FPersonaTabs() {}
 };

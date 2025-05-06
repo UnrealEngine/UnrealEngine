@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/PoseWatchRenderData.h"
+#include "Animation/AttributesRuntime.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -21,6 +22,11 @@ FAnimNodePoseWatch::FAnimNodePoseWatch()
 void FAnimNodePoseWatch::SetCurves(const FBlendedCurve& InCurves)
 {
 	Curves.CopyFrom(InCurves);
+}
+
+void FAnimNodePoseWatch::SetAttributes(const UE::Anim::FStackAttributeContainer& InAttributes)
+{
+	HeapAttributes.CopyFrom(InAttributes);
 }
 
 void FAnimNodePoseWatch::SetWorldTransform(const FTransform& InWorldTransform)
@@ -75,6 +81,11 @@ const TArray<FTransform>& FAnimNodePoseWatch::GetBoneTransforms() const
 const FBlendedHeapCurve& FAnimNodePoseWatch::GetCurves() const
 {
 	return Curves;
+}
+
+const UE::Anim::FHeapAttributeContainer& FAnimNodePoseWatch::GetAttributes() const
+{
+	return HeapAttributes;
 }
 
 const FTransform& FAnimNodePoseWatch::GetWorldTransform() const

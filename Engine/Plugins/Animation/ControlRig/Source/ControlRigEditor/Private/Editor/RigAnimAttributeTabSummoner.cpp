@@ -14,6 +14,7 @@ FRigAnimAttributeTabSummoner::FRigAnimAttributeTabSummoner(const TSharedRef<ICon
 	, ControlRigEditor(InControlRigEditor)
 {
 	TabLabel = LOCTEXT("RigAnimAttributeTabLabel", "Animation Attributes");
+	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "AnimGraph.Attribute.Attributes.Icon");
 
 	bIsSingleton = true;
 

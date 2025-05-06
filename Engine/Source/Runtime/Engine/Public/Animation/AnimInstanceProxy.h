@@ -14,6 +14,7 @@
 
 #include "AnimInstanceProxy.generated.h"
 
+struct FComponentSpacePoseContext;
 class UAnimInstance;
 class UAnimNotify;
 class UAnimNotifyState;
@@ -198,14 +199,15 @@ public:
 		return ActualAnimClass ? Cast<UAnimBlueprint>(ActualAnimClass->ClassGeneratedBy) : nullptr;
 	}
 
-	UE_DEPRECATED(5.3, "Please use RegisterWatchedPose that takes a pose and a curve")
-	ENGINE_API void RegisterWatchedPose(const FCompactPose& Pose, int32 LinkID);
-	UE_DEPRECATED(5.3, "Please use RegisterWatchedPose that takes a pose and a curve")
-	ENGINE_API void RegisterWatchedPose(const FCSPose<FCompactPose>& Pose, int32 LinkID);
+	// Record pose for node of ID LinkID if it is currently being watched
+	UE_DEPRECATED(5.6, "Please use RegisterWatchedPose that takes a pose context")
+	ENGINE_API void RegisterWatchedPose(const FCompactPose& Pose, const FBlendedCurve& InCurve, int32 LinkID);
+	UE_DEPRECATED(5.6, "Please use RegisterWatchedPose that takes a pose context")
+	ENGINE_API void RegisterWatchedPose(const FCSPose<FCompactPose>& Pose, const FBlendedCurve& InCurve, int32 LinkID);
 
 	// Record pose for node of ID LinkID if it is currently being watched
-	ENGINE_API void RegisterWatchedPose(const FCompactPose& Pose, const FBlendedCurve& InCurve, int32 LinkID);
-	ENGINE_API void RegisterWatchedPose(const FCSPose<FCompactPose>& Pose, const FBlendedCurve& InCurve, int32 LinkID);
+	ENGINE_API void RegisterWatchedPose(const FPoseContext& Pose, int32 LinkID);
+	ENGINE_API void RegisterWatchedPose(const FComponentSpacePoseContext& Pose, int32 LinkID);
 #endif
 
 	UE_DEPRECATED(5.0, "Function renamed to FlipBufferWriteIndex as this no longer deals with sync groups.")

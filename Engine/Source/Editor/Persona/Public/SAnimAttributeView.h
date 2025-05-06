@@ -9,6 +9,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Animation/AttributesRuntime.h"
 #include "Animation/AnimData/AttributeIdentifier.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 class ITableRow;
 class STableViewBase;
@@ -16,6 +18,8 @@ class IStructureDetailsView;
 class FStructOnScope;
 class SHeaderRow;
 class SScrollBox;
+class SPoseWatchPicker;
+class UAnimInstance;
 
 namespace EColumnSortMode
 {
@@ -119,9 +123,95 @@ public:
 	
 	void Construct(const FArguments& InArgs);
 
+	template <typename ContainerType>
 	void DisplayNewAttributeContainerSnapshots(
-		const TArray<TTuple<FName, const UE::Anim::FHeapAttributeContainer&>>& InSnapshots, 
-		const USkeletalMeshComponent* InOwningComponent);
+		const TArray<TTuple<FName, const ContainerType&>>& InSnapshots, 
+		const USkeletalMeshComponent* InOwningComponent)
+	{
+		if (!ensure(InSnapshots.Num() != 0))
+		{
+			ClearListView();
+			return;
+		}
+		
+		// we need the SKM to look up bone names
+		if (!InOwningComponent || !InOwningComponent->GetSkeletalMeshAsset())
+		{
+			ClearListView();
+			return;
+		}
+
+		if (ShouldInvalidateListViewCache(InSnapshots, InOwningComponent))
+		{
+			CachedNumSnapshots = InSnapshots.Num();
+			CachedSnapshotNameIndexMap.Reset();
+			
+			CachedAttributeIdentifierLists.Reset(InSnapshots.Num());
+			CachedAttributeSnapshotMap.Reset();
+			
+			CachedAttributeIdentifierLists.AddDefaulted( InSnapshots.Num());
+			
+			for (int32 SnapshotIndex = 0; SnapshotIndex < InSnapshots.Num(); SnapshotIndex++)
+			{
+				const TTuple<FName, const ContainerType&> Snapshot = InSnapshots[SnapshotIndex];
+				CachedSnapshotNameIndexMap.FindOrAdd(Snapshot.Key) = SnapshotIndex;
+				
+				TTuple<FName, TArray<FAnimationAttributeIdentifier>>& CachedIdentifierList = CachedAttributeIdentifierLists[SnapshotIndex];
+				CachedIdentifierList.Key = Snapshot.Key;
+
+				const ContainerType& AttributeContainer = Snapshot.Value;
+				TArray<FAnimationAttributeIdentifier>& CachedIdentifiers = CachedIdentifierList.Value;
+
+				CachedIdentifiers.AddDefaulted(AttributeContainer.Num());
+				
+				const TArray<TWeakObjectPtr<UScriptStruct>>& Types = AttributeContainer.GetUniqueTypes();
+
+				int32 CachedListIdentifierIndex = 0;
+				for (int32 TypeIndex = 0; TypeIndex < Types.Num(); TypeIndex++)
+				{
+					const TArray<UE::Anim::FAttributeId>& Ids = AttributeContainer.GetKeys(TypeIndex);
+				
+					for (int32 IdIndex = 0; IdIndex < Ids.Num(); IdIndex++)
+					{
+						const UE::Anim::FAttributeId& Id = Ids[IdIndex];
+						const FName BoneName = InOwningComponent->GetSkeletalMeshAsset()->GetRefSkeleton().GetBoneName(Id.GetIndex());
+					
+						const FAnimationAttributeIdentifier Identifier(
+							Id.GetName(), Id.GetIndex() ,BoneName, Types[TypeIndex].Get());
+
+						CachedIdentifiers[CachedListIdentifierIndex] = Identifier;
+
+						CachedAttributeSnapshotMap.FindOrAdd(Identifier).Add(Snapshot.Key);
+					
+						CachedListIdentifierIndex++;
+					}
+				}
+			}
+
+			// filtered list should also be refreshed since it depends on the cache
+			RefreshFilteredAttributeEntries();
+
+			// delay value view refresh until tick since this function can be called from animation thread
+			bShouldRefreshValueView = true;
+
+			return;
+		}
+
+		if (SelectedAttribute.IsSet())
+		{
+			for (const FAttributeValueView& ValueView : SelectedAttributeSnapshotValueViews)
+			{
+				const int32* SnapshotIndex = CachedSnapshotNameIndexMap.Find(ValueView.SnapshotName);
+				if (ensure(SnapshotIndex) && ensure(InSnapshots.IsValidIndex(*SnapshotIndex)))
+				{
+					const TTuple<FName, const ContainerType&> Snapshot = InSnapshots[*SnapshotIndex];
+					const ContainerType& AttributeContainer = Snapshot.Value;
+
+					ValueView.UpdateValue(AttributeContainer);
+				}
+			}
+		}	
+	}
 
 	void ClearListView();
 	
@@ -129,9 +219,72 @@ public:
 	
 private:
 
+	template <typename ContainerType>
 	bool ShouldInvalidateListViewCache(
-		const TArray<TTuple<FName, const UE::Anim::FHeapAttributeContainer&>>& InSnapshots,
-		const USkeletalMeshComponent* InOwningComponent);
+		const TArray<TTuple<FName, const ContainerType&>>& InSnapshots,
+		const USkeletalMeshComponent* InOwningComponent)
+	{
+		// we need the SKM to look up bone names
+		// it should have been checked
+		check(InOwningComponent);
+
+		if (InSnapshots.Num() != CachedAttributeIdentifierLists.Num())
+		{
+			return true;
+		}
+	
+		for (int32 SnapshotIndex = 0; SnapshotIndex < InSnapshots.Num(); SnapshotIndex++)
+		{
+			const TTuple<FName, const ContainerType&> Snapshot = InSnapshots[SnapshotIndex];
+			const TTuple<FName, TArray<FAnimationAttributeIdentifier>>& CachedIdList = CachedAttributeIdentifierLists[SnapshotIndex];
+		
+			if (Snapshot.Key != CachedIdList.Key)
+			{
+				return true;
+			}
+
+			if (Snapshot.Value.Num() != CachedIdList.Value.Num())
+			{
+				return true;
+			}
+		}
+
+		for (int32 SnapshotIndex = 0; SnapshotIndex < InSnapshots.Num(); SnapshotIndex++)
+		{
+			const TTuple<FName, const ContainerType&> Snapshot = InSnapshots[SnapshotIndex];
+			const TTuple<FName, TArray<FAnimationAttributeIdentifier>> CachedIdentifierList = CachedAttributeIdentifierLists[SnapshotIndex];
+
+			const ContainerType& AttributeContainer = Snapshot.Value;
+			const TArray<FAnimationAttributeIdentifier>& CachedIdentifiers = CachedIdentifierList.Value;
+		
+			const TArray<TWeakObjectPtr<UScriptStruct>>& Types = AttributeContainer.GetUniqueTypes();
+
+			int32 CachedListIdentifierIndex = 0;
+			for (int32 TypeIndex = 0; TypeIndex < Types.Num(); TypeIndex++)
+			{
+				const TArray<UE::Anim::FAttributeId>& Ids = AttributeContainer.GetKeys(TypeIndex);
+			
+				for (int32 IdIndex = 0; IdIndex < Ids.Num(); IdIndex++)
+				{
+					const UE::Anim::FAttributeId& Id = Ids[IdIndex];
+					const FName BoneName = InOwningComponent->GetSkeletalMeshAsset()->GetRefSkeleton().GetBoneName(Id.GetIndex());
+				
+					FAnimationAttributeIdentifier Identifier(
+						Id.GetName(), Id.GetIndex() ,BoneName, Types[TypeIndex].Get());
+
+					if (!(Identifier == CachedIdentifiers[CachedListIdentifierIndex]))
+					{
+						return true;
+					}
+
+					CachedListIdentifierIndex++;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	
 	void OnSelectionChanged(TSharedPtr<FAnimAttributeEntry> InEntry, ESelectInfo::Type InSelectType);
 
@@ -188,7 +341,20 @@ private:
 	{
 		FAttributeValueView(FName InSnapshotName, const FAnimAttributeEntry& InSelectedAttribute);
 
-		void UpdateValue(const UE::Anim::FHeapAttributeContainer& InAttributeContainer) const;
+		template<typename ContainerType>
+		void UpdateValue(const ContainerType& InAttributeContainer) const
+		{
+			const uint8* ValuePtr = InAttributeContainer.Find(SubjectAttribute.GetScriptStruct(), SubjectAttribute.GetAttributeId());
+
+			if (ensure(ValuePtr))
+			{
+				FMemory::Memcpy(
+					StructData->GetStructMemory(),
+					ValuePtr,
+					StructData->GetStruct()->GetStructureSize());
+			}
+		}
+
 
 		FAnimAttributeEntry SubjectAttribute;
 		FName SnapshotName;
@@ -210,3 +376,29 @@ inline void SAnimAttributeView::ClearListView()
 
 	bShouldRefreshListView = true;
 }
+
+class PERSONA_API SAnimAttributeViewer : public SCompoundWidget
+{
+	SLATE_BEGIN_ARGS( SAnimAttributeViewer )
+	{}
+	
+	SLATE_END_ARGS()
+	
+	void Construct( const FArguments& InArgs, const TSharedRef<class IEditableSkeleton>& InEditableSkeleton, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene);
+	
+	virtual ~SAnimAttributeViewer() override {}
+	
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	UAnimInstance* GetAnimInstance() const;
+
+protected:
+	/** Pointer to the preview scene we are bound to */
+	TWeakPtr<class IPersonaPreviewScene> PreviewScenePtr;
+
+	/** Pointer to the editable skeleton */
+	TWeakPtr<class IEditableSkeleton> EditableSkeletonPtr;
+
+	TSharedPtr<SAnimAttributeView> AttributeView;	
+	TSharedPtr<SPoseWatchPicker> PoseWatchPicker;
+};

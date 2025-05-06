@@ -16,6 +16,7 @@
 #include "PersonaUtils.h"
 #include "SMorphTargetViewer.h"
 #include "SAnimCurveViewer.h"
+#include "SAnimAttributeView.h"
 #include "SAnimationSequenceBrowser.h"
 #include "SAnimationEditorViewport.h"
 #include "SPoseWatchManager.h"
@@ -77,6 +78,8 @@ const FName FPersonaTabs::DetailsID("DetailsTab");
 const FName FPersonaTabs::FindReplaceID("FindReplaceTab");
 
 const FName FPersonaTabs::ToolboxID("ToolBox");
+
+const FName FPersonaTabs::AnimAttributeViewID("AnimAttributeViewerTab");
 
 /////////////////////////////////////////////////////
 // FPersonaMode
@@ -829,6 +832,30 @@ TSharedRef<SWidget> FAssetPropertiesSummoner::CreateTabBody(const FWorkflowTabSp
 		.OnGetAsset(OnGetAsset)
 		.OnDetailsCreated(OnDetailsCreated);
 }
+
+/////////////////////////////////////////////////////
+// FAnimAttributeViewerTabSummoner
+
+FAnimAttributeViewerTabSummoner::FAnimAttributeViewerTabSummoner(TSharedPtr<class FAssetEditorToolkit> InHostingApp, const TSharedRef<IEditableSkeleton>& InEditableSkeleton, const TSharedRef<IPersonaPreviewScene>& InPreviewScene)
+	: FWorkflowTabFactory(FPersonaTabs::AnimAttributeViewID, InHostingApp)
+	, EditableSkeleton(InEditableSkeleton)
+	, PreviewScene(InPreviewScene)
+{
+	TabLabel = LOCTEXT("AnimAttributeViewTabTitle", "Animation Attributes");	
+	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "AnimGraph.Attribute.Attributes.Icon");
+
+	EnableTabPadding();
+	bIsSingleton = true;
+
+	ViewMenuDescription = LOCTEXT("AnimAttributeTabView", "Animation Attributes");
+	ViewMenuTooltip = LOCTEXT("AnimAttributeTabView_ToolTip", "Shows the animation attribute viewer");
+}
+
+TSharedRef<SWidget> FAnimAttributeViewerTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
+{
+	return SNew(SAnimAttributeViewer, EditableSkeleton.Pin().ToSharedRef(), PreviewScene.Pin().ToSharedRef());
+}
+
 
 #undef LOCTEXT_NAMESPACE
 

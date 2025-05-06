@@ -3430,12 +3430,25 @@ void FAnimInstanceProxy::RecordNodeAttribute(const FAnimInstanceProxy& InSourceP
 	}
 }
 
-void FAnimInstanceProxy::RegisterWatchedPose(const FCompactPose& Pose, int32 LinkID)
+void FAnimInstanceProxy::RegisterWatchedPose(const FCompactPose& Pose, const FBlendedCurve& Curve, int32 LinkID)
 {
-	RegisterWatchedPose(Pose, FBlendedCurve(), LinkID);
+	FPoseContext Context(this);
+	Context.Pose = Pose;
+	Context.Curve = Curve;
+
+	RegisterWatchedPose(Context, LinkID);
 }
 
-void FAnimInstanceProxy::RegisterWatchedPose(const FCompactPose& Pose, const FBlendedCurve& InCurve, int32 LinkID)
+void FAnimInstanceProxy::RegisterWatchedPose(const FCSPose<FCompactPose>& Pose, const FBlendedCurve& Curve, int32 LinkID)
+{
+	FComponentSpacePoseContext Context(this);
+	Context.Pose = Pose;
+	Context.Curve = Curve;
+
+	RegisterWatchedPose(Context, LinkID);
+}
+
+void FAnimInstanceProxy::RegisterWatchedPose(const FPoseContext& PoseContext, int32 LinkID)
 {
 	if (bIsBeingDebugged)
 	{
@@ -3452,22 +3465,22 @@ void FAnimInstanceProxy::RegisterWatchedPose(const FCompactPose& Pose, const FBl
 						PoseWatch.PoseWatch->SetIsNodeEnabled(true);
 
 						TArray<FTransform> BoneTransforms;
-						BoneTransforms.AddUninitialized(Pose.GetBoneContainer().GetNumBones());
+						BoneTransforms.AddUninitialized(PoseContext.Pose.GetBoneContainer().GetNumBones());
 
 						TArray<FBoneIndexType> TmpRequiredBones;
-						TmpRequiredBones.Reserve(Pose.GetBoneContainer().GetNumBones());
+						TmpRequiredBones.Reserve(PoseContext.Pose.GetBoneContainer().GetNumBones());
 
-						for (FCompactPoseBoneIndex BoneIndex : Pose.ForEachBoneIndex())
+						for (FCompactPoseBoneIndex BoneIndex : PoseContext.Pose.ForEachBoneIndex())
 						{
-							FMeshPoseBoneIndex MeshBoneIndex = Pose.GetBoneContainer().MakeMeshPoseIndex(BoneIndex);
-
-							BoneTransforms[MeshBoneIndex.GetInt()] = Pose[BoneIndex];
+							FMeshPoseBoneIndex MeshBoneIndex = PoseContext.Pose.GetBoneContainer().MakeMeshPoseIndex(BoneIndex);
+							BoneTransforms[MeshBoneIndex.GetInt()] = PoseContext.Pose[BoneIndex];
 							TmpRequiredBones.Add(MeshBoneIndex.GetInt());
 						}
 
 						PoseWatch.SetPose(TmpRequiredBones, BoneTransforms);
-						PoseWatch.SetCurves(InCurve);
+						PoseWatch.SetCurves(PoseContext.Curve);
 						PoseWatch.SetWorldTransform(SkelMeshComponent->GetComponentTransform());
+						PoseWatch.SetAttributes(PoseContext.CustomAttributes);
 
 						TRACE_ANIM_POSE_WATCH(*this, PoseWatch.PoseWatchPoseElement, PoseWatch.NodeID, PoseWatch.GetBoneTransforms(), PoseWatch.GetCurves(), PoseWatch.GetRequiredBones(), PoseWatch.GetWorldTransform(), PoseWatch.PoseWatchPoseElement->GetIsVisible());
 						break;
@@ -3478,17 +3491,38 @@ void FAnimInstanceProxy::RegisterWatchedPose(const FCompactPose& Pose, const FBl
 	}
 }
 
-void FAnimInstanceProxy::RegisterWatchedPose(const FCSPose<FCompactPose>& Pose, int32 LinkID)
+void FAnimInstanceProxy::RegisterWatchedPose(const FComponentSpacePoseContext& PoseContext, int32 LinkID)
 {
-	RegisterWatchedPose(Pose, FBlendedCurve(), LinkID);
-}
+	if (bIsBeingDebugged)
+	{
+		FAnimBlueprintDebugData* DebugData = GetAnimBlueprintDebugData();
+		if (DebugData)
+		{
+			if (USkeletalMeshComponent* SkelMeshComponent = GetSkelMeshComponent())
+			{
+				for (FAnimNodePoseWatch& PoseWatch : DebugData->AnimNodePoseWatch)
+				{
+					if (PoseWatch.PoseWatch && PoseWatch.NodeID == LinkID)
+					{
+						FCompactPose TempPose;
+						FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(PoseContext.Pose, TempPose);
+						PoseWatch.Object = GetAnimInstanceObject();
+						PoseWatch.PoseWatch->SetIsNodeEnabled(true);
 
-void FAnimInstanceProxy::RegisterWatchedPose(const FCSPose<FCompactPose>& Pose, const FBlendedCurve& InCurve, int32 LinkID)
-{
-	FCompactPose LocalPose;
-	FCSPose<FCompactPose>::ConvertComponentPosesToLocalPoses(Pose, LocalPose);
+						const TArray<FTransform, FAnimStackAllocator>& BoneTransforms = TempPose.GetBones();
+						const TArray<FBoneIndexType>& TmpRequiredBones = TempPose.GetBoneContainer().GetBoneIndicesArray();
+						PoseWatch.SetPose(TmpRequiredBones, BoneTransforms);
+						PoseWatch.SetCurves(PoseContext.Curve);
+						PoseWatch.SetWorldTransform(SkelMeshComponent->GetComponentTransform());
+						PoseWatch.SetAttributes(PoseContext.CustomAttributes);
 
-	RegisterWatchedPose(LocalPose, InCurve, LinkID);
+						TRACE_ANIM_POSE_WATCH(*this, PoseWatch.PoseWatchPoseElement, PoseWatch.NodeID, PoseWatch.GetBoneTransforms(), PoseWatch.GetCurves(), PoseWatch.GetRequiredBones(), PoseWatch.GetWorldTransform(), PoseWatch.PoseWatchPoseElement->GetIsVisible());
+						break;
+					}
+				}
+			}
+		}
+	}
 }
 #endif
 

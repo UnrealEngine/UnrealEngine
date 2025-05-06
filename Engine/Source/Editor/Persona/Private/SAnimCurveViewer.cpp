@@ -30,6 +30,7 @@
 #include "PersonaTabs.h"
 #include "SAnimAssetFindReplace.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "SPoseWatchPicker.h"
 
 #define LOCTEXT_NAMESPACE "SAnimCurveViewer"
 
@@ -101,10 +102,11 @@ private:
 
 bool FDisplayedAnimCurveInfo::GetActiveFlag(const TSharedPtr<SAnimCurveViewer>& InAnimCurveViewer, bool bInMorphTarget) const
 {
-	if(const UAnimInstance* AnimInstance = InAnimCurveViewer->GetAnimInstance())
+	const UAnimInstance* AnimInstance = InAnimCurveViewer->GetAnimInstance();
+	if(AnimInstance && InAnimCurveViewer->PoseWatchPicker.IsValid())
 	{
 		// Find if we want to use a pose watch
-		if(UPoseWatchPoseElement* PoseWatchPoseElement = InAnimCurveViewer->PoseWatch.Get())
+		if(UPoseWatchPoseElement* PoseWatchPoseElement = InAnimCurveViewer->PoseWatchPicker->GetCurrentPoseWatch())
 		{
 			if(UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstance->GetClass()))
 			{
@@ -398,10 +400,11 @@ bool SAnimCurveListRow::GetActiveWeight(float& OutWeight) const
 	TSharedPtr<SAnimCurveViewer> AnimCurveViewer = AnimCurveViewerPtr.Pin();
 	if (AnimCurveViewer.IsValid())
 	{
-		if(const UAnimInstance* AnimInstance = AnimCurveViewer->GetAnimInstance())
+		const UAnimInstance* AnimInstance = AnimCurveViewer->GetAnimInstance();
+		if(AnimInstance && AnimCurveViewer->PoseWatchPicker.IsValid())
 		{
 			// Find if we want to use a pose watch
-			if(UPoseWatchPoseElement* PoseWatchPoseElement = AnimCurveViewer->PoseWatch.Get())
+			if(UPoseWatchPoseElement* PoseWatchPoseElement = AnimCurveViewer->PoseWatchPicker->GetCurrentPoseWatch())
 			{
 				if(UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstance->GetClass()))
 				{
@@ -794,10 +797,11 @@ void SAnimCurveViewer::CreateAnimCurveList( const FString& SearchText, bool bInF
 
 	// Add active curves if required
 	TSet<FName> ActiveCurves;
-	if(const UAnimInstance* AnimInstance = GetAnimInstance())
+	const UAnimInstance* AnimInstance = GetAnimInstance();
+	if(AnimInstance && PoseWatchPicker.IsValid())
 	{
 		// Find if we want to use a pose watch
-		if(UPoseWatchPoseElement* PoseWatchPoseElement = PoseWatch.Get())
+		if(UPoseWatchPoseElement* PoseWatchPoseElement = PoseWatchPicker->GetCurrentPoseWatch())
 		{
 			if(UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstance->GetClass()))
 			{
@@ -935,183 +939,22 @@ TSharedRef<SWidget> SAnimCurveViewer::CreateCurveSourceSelector()
 
 	if(bShowPoseWatches)
 	{
-		AnimationEditorUtils::OnPoseWatchesChanged().AddSP(this, &SAnimCurveViewer::HandlePoseWatchesChanged);
-
-		// Add selector for pose watches
-		SAssignNew(PoseWatchCombo, SComboBox<TSharedPtr<TWeakObjectPtr<UPoseWatchPoseElement>>>)
-		.ToolTipText_Lambda([this]()
+		PoseWatchPicker = SNew(SPoseWatchPicker)
+		.AnimBlueprintGeneratedClass_Lambda([this]() -> const UAnimBlueprintGeneratedClass*
 		{
-			return PoseWatch.Get() != nullptr && PoseWatch->GetParent() != nullptr ? FText::Format(LOCTEXT("PoseWatchTooltipFormat", "Viewing Pose Watch Curves for '{0}'"), PoseWatch->GetParent()->GetLabel()) : LOCTEXT("PoseWatchViewingOutputCurves", "Viewing output Curves");
-		})
-		.OptionsSource(&PoseWatches)
-		.OnGenerateWidget_Lambda([this](TSharedPtr<TWeakObjectPtr<UPoseWatchPoseElement>> InElement)
-		{
-			TWeakObjectPtr<UPoseWatchPoseElement> Element = *InElement;
-
-			return
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(2.0f, 0.0f)
-				[
-					SNew(SColorBlock)
-					.Visibility_Lambda([Element]()
-					{
-						return Element.Get() != nullptr ? EVisibility::Visible : EVisibility::Collapsed;
-					})
-					.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
-					.ShowBackgroundForAlpha(true)
-					.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
-					.Size(FVector2D(16.0f, 16.0f))
-					.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))	
-					.Color_Lambda([Element]()
-					{
-						if(UPoseWatchPoseElement* PoseWatchPoseElement = Element.Get())
-						{
-							return FLinearColor(PoseWatchPoseElement->GetColor());
-						}
-						return FLinearColor::Gray;
-					})
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(2.0f, 0.0f)
-				[
-					SNew(STextBlock)
-					.Text_Lambda([Element]()
-					{
-						return Element.Get() != nullptr && Element->GetParent() != nullptr ? Element->GetParent()->GetLabel() : LOCTEXT("PoseWatchOutputCurves", "Output Curves");
-					})
-				];
-		})
-		.OnSelectionChanged_Lambda([this](TSharedPtr<TWeakObjectPtr<UPoseWatchPoseElement>> InElement, ESelectInfo::Type InSelectionType)
-		{
-			if(!InElement.IsValid())
-			{
-				return;
-			}
-			
-			if((*InElement).Get() == nullptr)
-			{
-				PoseWatch = nullptr;
-				return;
-			}
-
 			if(const UAnimInstance* AnimInstance = GetAnimInstance())
 			{
-				if(UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstance->GetClass()))
-				{
-					TWeakObjectPtr<UPoseWatchPoseElement> Element = *InElement;
-
-					// We have to grab our pose watches from the root class as no pose watches can be set on child anim BPs
-					if(const UAnimBlueprintGeneratedClass* RootClass = Cast<UAnimBlueprintGeneratedClass>(AnimClass->GetRootClass()))
-					{
-						for(const FAnimNodePoseWatch& AnimNodePoseWatch : RootClass->AnimBlueprintDebugData.AnimNodePoseWatch)
-						{
-							if(AnimNodePoseWatch.PoseWatchPoseElement && Element.Get() == AnimNodePoseWatch.PoseWatchPoseElement)
-							{
-								PoseWatch = AnimNodePoseWatch.PoseWatchPoseElement;
-								break;
-							}
-						}
-					}
-				}
+				return Cast<UAnimBlueprintGeneratedClass>(AnimInstance->GetClass());
 			}
+			
+			return nullptr;
 		})
-		.Content()
-		[
-			SNew(SHorizontalBox)
-			.Clipping(EWidgetClipping::OnDemand)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(2.0f, 0.0f)
-			[
-				SNew(SColorBlock)
-				.Visibility_Lambda([this]()
-				{
-					return PoseWatch.Get() != nullptr ? EVisibility::Visible : EVisibility::Collapsed;
-				})
-				.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
-				.ShowBackgroundForAlpha(true)
-				.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
-				.Size(FVector2D(16.0f, 16.0f))
-				.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))	
-				.Color_Lambda([this]()
-				{
-					if(UPoseWatchPoseElement* Element = PoseWatch.Get())
-					{
-						return FLinearColor(Element->GetColor());
-					}
-					return FLinearColor::Gray;
-				})
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(2.0f, 0.0f)
-			[
-				SNew(STextBlock)
-				.Text_Lambda([this]()
-				{
-					return PoseWatch.Get() != nullptr && PoseWatch->GetParent() != nullptr ? PoseWatch->GetParent()->GetLabel() : LOCTEXT("PoseWatchOutputCurves", "Output Curves");
-				})
-			]
-		];
+		.DefaultEntryDisplayText(LOCTEXT("PoseWatchOutputCurves", "Output Curves"));
 
-		RebuildPoseWatches();
-
-		return PoseWatchCombo.ToSharedRef();
+		return PoseWatchPicker.ToSharedRef();
 	}
 
 	return SNullWidget::NullWidget;
-}
-
-void SAnimCurveViewer::RebuildPoseWatches()
-{
-	if(PoseWatchCombo.IsValid())
-	{
-		PoseWatches.Empty();
-
-		PoseWatches.Add(MakeShared<TWeakObjectPtr<UPoseWatchPoseElement>>());
-
-		if(const UAnimInstance* AnimInstance = GetAnimInstance())
-		{
-			if(UAnimBlueprintGeneratedClass* AnimClass = Cast<UAnimBlueprintGeneratedClass>(AnimInstance->GetClass()))
-			{
-				// We have to grab our pose watches from the root class as no pose watches can be set on child anim BPs
-				if(const UAnimBlueprintGeneratedClass* RootClass = Cast<UAnimBlueprintGeneratedClass>(AnimClass->GetRootClass()))
-				{
-					for(const FAnimNodePoseWatch& AnimNodePoseWatch : RootClass->AnimBlueprintDebugData.AnimNodePoseWatch)
-					{
-						if(AnimNodePoseWatch.PoseWatchPoseElement)
-						{
-							PoseWatches.Add(MakeShared<TWeakObjectPtr<UPoseWatchPoseElement>>(AnimNodePoseWatch.PoseWatchPoseElement));
-						}
-					}
-				}
-			}
-		}
-
-		PoseWatchCombo->RefreshOptions();
-	}
-}
-
-void SAnimCurveViewer::HandlePoseWatchesChanged(UAnimBlueprint* InAnimBlueprint, UEdGraphNode* /*InNode*/)
-{
-	if(UAnimInstance* AnimInstance = GetAnimInstance())
-	{
-		if(AnimInstance->GetClass()->IsChildOf(InAnimBlueprint->GeneratedClass))
-		{
-			RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([this](double /*InCurrentTime*/, float /*InDeltaTime*/)
-			{
-				RebuildPoseWatches();
-				return EActiveTimerReturnType::Stop;
-			}));
-		}
-	}
 }
 
 void SAnimCurveViewer::AddAnimCurveOverride( FName& Name, float Weight)

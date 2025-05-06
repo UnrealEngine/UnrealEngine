@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Animation/AttributesRuntime.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -10,6 +11,12 @@
 #include "UObject/Object.h"
 #include "BoneIndices.h"
 #include "Animation/AnimCurveTypes.h"
+
+namespace UE::Anim
+{
+struct FStackAttributeContainer;
+struct FHeapAttributeContainer;
+}
 
 struct FReferenceSkeleton;
 
@@ -27,6 +34,8 @@ public:
 	ENGINE_API bool IsValid() const;
 
 	ENGINE_API void SetCurves(const FBlendedCurve& InCurves);
+
+	ENGINE_API void SetAttributes(const UE::Anim::FStackAttributeContainer& InAttributes);
 
 	template<class TAllocator>
 	bool SetPose(const TArray<FBoneIndexType>& InRequiredBones, const TArray<FTransform, TAllocator>& InBoneTransforms)
@@ -50,6 +59,8 @@ public:
 
 	ENGINE_API const FBlendedHeapCurve& GetCurves() const;
 	
+	ENGINE_API const UE::Anim::FHeapAttributeContainer& GetAttributes() const;
+	
 	ENGINE_API const FTransform& GetWorldTransform() const;
 
 	ENGINE_API FLinearColor GetBoneColor() const;
@@ -65,6 +76,7 @@ private:
 	TArray<FBoneIndexType> RequiredBones;
 	TArray<FTransform> BoneTransforms;
 	FBlendedHeapCurve Curves;
+	UE::Anim::FHeapAttributeContainer HeapAttributes;
 	
 	// Mirrored properties updated on CopyPoseWatchData
 	FLinearColor BoneColor;
