@@ -41,6 +41,8 @@ public:
 	FAnimStateMachineNodeNameValidator(const UAnimGraphNode_StateMachineBase* InStateMachineNode)
 		: FStringSetNameValidator(FString())
 	{
+		Names.Add(TEXT("None"));
+
 		TArray<UAnimGraphNode_StateMachineBase*> Nodes;
 
 		UAnimationGraph* StateMachine = CastChecked<UAnimationGraph>(InStateMachineNode->GetOuter());
