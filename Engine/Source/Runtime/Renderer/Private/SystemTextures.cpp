@@ -14,6 +14,7 @@
 #include "GlobalRenderResources.h"
 #include "Engine/Texture2D.h"
 #include "Engine/Engine.h"
+#include "Containers/ResourceArray.h"
 
 /*-----------------------------------------------------------------------------
  Export System textures (LTC / EnergyConservation / Hair LUT / ...)
@@ -172,25 +173,20 @@ void FSystemTextures::InitializeTextures(FRHICommandListImmediate& RHICmdList, c
 	}
 }
 
-template <typename DataType>
-void SetDummyTextureData(FRHITexture* Texture, const DataType& DummyData)
-{
-	uint32 DestStride;
-	DataType* DestBuffer = (DataType*)RHILockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
-	*DestBuffer = DummyData;
-	RHIUnlockTexture2D(Texture, 0, false);
-}
-
-template <typename DataType>
-void SetDummyTextureArrayData(FRHITexture* Texture, const DataType& DummyData)
-{
-	uint32 DestStride;
-	DataType* DestBuffer = (DataType*)RHILockTexture2DArray(Texture, 0, 0, RLM_WriteOnly, DestStride, false);
-	*DestBuffer = DummyData;
-	RHIUnlockTexture2DArray(Texture, 0, 0, false);
-}
-
 const static FLazyName SystemTexturesName(TEXT("FSystemTextures"));
+
+template <typename DataType>
+static FTextureRHIRef CreateDummyTexture(FRHICommandListImmediate& RHICmdList, const FRHITextureCreateDesc& InCreateDesc, const DataType& DummyData)
+{
+	FResourceBulkDataArrayView InitData(&DummyData, sizeof(DataType));
+
+	FRHITextureCreateDesc CreateDesc(InCreateDesc);
+	CreateDesc.AddFlags(ETextureCreateFlags::ShaderResource);
+	CreateDesc.SetClassName(SystemTexturesName);
+	CreateDesc.SetInitActionBulkData(&InitData);
+
+	return RHICmdList.CreateTexture(CreateDesc);
+}
 
 static TRefCountPtr<IPooledRenderTarget> CreateTexture(FRHICommandListImmediate& RHICmdList, TObjectPtr<class UTexture2D>& InCPUTexture, EPixelFormat InFormat, const TCHAR* InName)
 {
@@ -202,23 +198,25 @@ static TRefCountPtr<IPooledRenderTarget> CreateTexture(FRHICommandListImmediate&
 	const FIntPoint DataSize(Data->SizeX, Data->SizeY);
 
 	const FRHITextureCreateDesc Desc =
-	FRHITextureCreateDesc::Create2D(InName, DataSize.X, DataSize.Y, InFormat)
-	.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::FastVRAM)
-	.SetClassName(SystemTexturesName);
+		FRHITextureCreateDesc::Create2D(InName, DataSize.X, DataSize.Y, InFormat)
+		.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::FastVRAM)
+		.SetClassName(SystemTexturesName)
+		.SetInitActionInitializer();
 
-	FTextureRHIRef Texture = RHICreateTexture(Desc);
+	FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
 
 	check(InFormat == PF_FloatRGBA || InFormat == PF_G16R16F);
 	const uint32 ComponentCount = InFormat == PF_G16R16F ? 2u: 4u;
 
 	// Write the contents of the texture.
-	uint32 DestStride;
-	uint8* DestBuffer = (uint8*)RHICmdList.LockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
+	FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(0);
+
+	uint8* DestBuffer = reinterpret_cast<uint8*>(Subresource.Data);
 	for (int32 y = 0; y < DataSize.Y; ++y)
 	{
 		for (int32 x = 0; x < DataSize.X; ++x)
 		{
-			uint16* Dest = (uint16*)(DestBuffer + x * ComponentCount * sizeof(uint16) + y * DestStride);
+			uint16* Dest = (uint16*)(DestBuffer + x * ComponentCount * sizeof(uint16) + y * Subresource.Stride);
 
 			const FFloat16Color Value = DataView[x + y * DataSize.X];
 			Dest[0] = Value.R.Encoded;
@@ -227,7 +225,8 @@ static TRefCountPtr<IPooledRenderTarget> CreateTexture(FRHICommandListImmediate&
 			if (ComponentCount > 3) { Dest[3] = Value.A.Encoded; }
 		}
 	}
-	RHICmdList.UnlockTexture2D(Texture, 0, false);
+
+	FTextureRHIRef Texture = Initializer.Finalize();
 
 	// Release CPU data which are no longer needed
 	#if !WITH_EDITORONLY_DATA
@@ -257,60 +256,45 @@ void FSystemTextures::InitializeCommonTextures(FRHICommandListImmediate& RHICmdL
 	// Create a BlackDummy texture
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("BlackDummy"), 1, 1, PF_B8G8R8A8)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2D(TEXT("BlackDummy"), 1, 1, PF_B8G8R8A8);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureData<FColor>(Texture, FColor(0, 0, 0, 0));
+		FTextureRHIRef Texture = CreateDummyTexture<FColor>(RHICmdList, Desc, FColor(0, 0, 0, 0));
 		BlackDummy = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 	
 	// Create a texture array that has a single black dummy slice 
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2DArray(TEXT("BlackArrayDummy"), 1, 1, 1, PF_B8G8R8A8)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2DArray(TEXT("BlackArrayDummy"), 1, 1, 1, PF_B8G8R8A8);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureArrayData<FColor>(Texture, FColor(0, 0, 0, 0));
+		FTextureRHIRef Texture = CreateDummyTexture<FColor>(RHICmdList, Desc, FColor(0, 0, 0, 0));
 		BlackArrayDummy = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
 	// Create a texture that is a single UInt32 value set to 0
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("ZeroUIntDummy"), 1, 1, PF_R32_UINT)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2D(TEXT("ZeroUIntDummy"), 1, 1, PF_R32_UINT);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureData<uint32>(Texture, 0u);
+		FTextureRHIRef Texture = CreateDummyTexture<uint32>(RHICmdList, Desc, 0u);
 		ZeroUIntDummy = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
 	// Create a texture array that is a single UInt32 value set to 0
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2DArray(TEXT("ZeroUIntArrayDummy"), 1, 1, 1, PF_R32_UINT)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2DArray(TEXT("ZeroUIntArrayDummy"), 1, 1, 1, PF_R32_UINT);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureArrayData<uint32>(Texture, 0u);
+		FTextureRHIRef Texture = CreateDummyTexture<uint32>(RHICmdList, Desc, 0u);
 		ZeroUIntArrayDummy = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
 	// Create a BlackAlphaOneDummy texture
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("BlackAlphaOneDummy"), 1, 1, PF_B8G8R8A8)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2D(TEXT("BlackAlphaOneDummy"), 1, 1, PF_B8G8R8A8);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureData<FColor>(Texture, FColor(0, 0, 0, 255));
+		FTextureRHIRef Texture = CreateDummyTexture<FColor>(RHICmdList, Desc, FColor(0, 0, 0, 255));
 		BlackAlphaOneDummy = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
@@ -321,20 +305,16 @@ void FSystemTextures::InitializeCommonTextures(FRHICommandListImmediate& RHICmdL
 			.SetFlags(ETextureCreateFlags::ShaderResource)
 			.SetClassName(SystemTexturesName);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureData<FColor>(Texture, FColor(0, 255, 0, 255));
+		FTextureRHIRef Texture = CreateDummyTexture<FColor>(RHICmdList, Desc, FColor(0, 255, 0, 255));
 		GreenDummy = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
 	// Create a DefaultNormal8Bit texture
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("DefaultNormal8Bit"), 1, 1, PF_B8G8R8A8)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2D(TEXT("DefaultNormal8Bit"), 1, 1, PF_B8G8R8A8);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureData<FColor>(Texture, FColor(128, 128, 128, 255));
+		FTextureRHIRef Texture = CreateDummyTexture<FColor>(RHICmdList, Desc, FColor(128, 128, 128, 255));
 		DefaultNormal8Bit = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
@@ -345,13 +325,16 @@ void FSystemTextures::InitializeCommonTextures(FRHICommandListImmediate& RHICmdL
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("PerlinNoiseGradient"), Extent, Extent, PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
-	
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+			.SetClassName(SystemTexturesName)
+			.SetInitActionInitializer();
+
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
 
 		// Write the contents of the texture.
-		uint32 DestStride;
-		uint8* DestBuffer = (uint8*)RHICmdList.LockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
+		FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(0);
+
+		uint8* DestBuffer = reinterpret_cast<uint8*>(Subresource.Data);
+
 		// seed the pseudo random stream with a good value
 		FRandomStream RandomStream(12345);
 		// Values represent float3 values in the -1..1 range.
@@ -367,44 +350,37 @@ void FSystemTextures::InitializeCommonTextures(FRHICommandListImmediate& RHICmdL
 		{
 			for (int32 x = 0; x < Extent; ++x)
 			{
-				uint32* Dest = (uint32*)(DestBuffer + x * sizeof(uint32) + y * DestStride);
+				uint32* Dest = (uint32*)(DestBuffer + x * sizeof(uint32) + y * Subresource.Stride);
 
 				// pick a random direction (hacky way to overcome the quality issues FRandomStream has)
 				*Dest = gradtable[(uint32)(RandomStream.GetFraction() * 11.9999999f)];
 			}
 		}
-		RHICmdList.UnlockTexture2D(Texture, 0, false);
 
+		FTextureRHIRef Texture = Initializer.Finalize();
 		PerlinNoiseGradient = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
 	if (GPixelFormats[PF_FloatRGBA].Supported)
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("MaxFP16Depth"), 1, 1, PF_FloatRGBA)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2D(TEXT("MaxFP16Depth"), 1, 1, PF_FloatRGBA);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureData<FFloat16Color>(Texture, FFloat16Color(FLinearColor(65500.0f, 65500.0f, 65500.0f, 65500.0f)));
+		FTextureRHIRef Texture = CreateDummyTexture<FFloat16Color>(RHICmdList, Desc, FFloat16Color(FLinearColor(65500.0f, 65500.0f, 65500.0f, 65500.0f)));
 		MaxFP16Depth = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
 	{
 		DepthDummy = static_cast<bool>(ERHIZBuffer::IsInverted) ? BlackDummy : WhiteDummy;
-
 		BlackDepthCube = CreateRenderTarget(GBlackTextureDepthCube->TextureRHI, TEXT("BlackDepthCube"));
 	}
 
 	// Create a dummy stencil SRV.
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("StencilDummy"), 1, 1, PF_R8G8B8A8_UINT)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2D(TEXT("StencilDummy"), 1, 1, PF_R8G8B8A8_UINT);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureData<FColor>(Texture, FColor::White);
+		FTextureRHIRef Texture = CreateDummyTexture<FColor>(RHICmdList, Desc, FColor::White);
 		StencilDummy = CreateRenderTarget(Texture, Desc.DebugName);
 		StencilDummySRV = RHICmdList.CreateShaderResourceView(StencilDummy->GetRHI(), FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Texture));
 	}
@@ -412,12 +388,9 @@ void FSystemTextures::InitializeCommonTextures(FRHICommandListImmediate& RHICmdL
 	if (GPixelFormats[PF_FloatRGBA].Supported)
 	{
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("MidGreyDummy"), 1, 1, PF_FloatRGBA)
-			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			FRHITextureCreateDesc::Create2D(TEXT("MidGreyDummy"), 1, 1, PF_FloatRGBA);
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDummyTextureData<FFloat16Color>(Texture, FFloat16Color(FLinearColor(0.5f, 0.5f, 0.5f, 0.5f)));
+		FTextureRHIRef Texture = CreateDummyTexture<FFloat16Color>(RHICmdList, Desc, FFloat16Color(FLinearColor(0.5f, 0.5f, 0.5f, 0.5f)));
 		MidGreyDummy = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
@@ -449,17 +422,19 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("SobolSampling"), 32, 16, PF_R16_UINT)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			.SetClassName(SystemTexturesName)
+			.SetInitActionInitializer();
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
+
 		// Write the contents of the texture.
-		uint32 DestStride;
-		uint8* DestBuffer = (uint8*)RHICmdList.LockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
+		FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(0);
 
-		uint16 *Dest;
+		uint8* DestBuffer = reinterpret_cast<uint8*>(Subresource.Data);
+
 		for (int y = 0; y < 16; ++y)
 		{
-			Dest = (uint16*)(DestBuffer + y * DestStride);
+			uint16* Dest = (uint16*)(DestBuffer + y * Subresource.Stride);
 
 			// 16x16 block starting at 0,0 = Sobol X,Y from bottom 4 bits of cell X,Y
 			for (int x = 0; x < 16; ++x, ++Dest)
@@ -473,8 +448,8 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 				*Dest = FSobol::ComputeGPUSpatialSeed(x, y, /* Index = */ 1);
 			}
 		}
-		RHICmdList.UnlockTexture2D(Texture, 0, false);
 
+		FTextureRHIRef Texture = Initializer.Finalize();
 		SobolSampling = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
@@ -577,13 +552,15 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("PreintegratedGF"), Extent, Format)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			.SetClassName(SystemTexturesName)
+			.SetInitActionInitializer();
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
 
 		// Write the contents of the texture.
-		uint32 DestStride;
-		uint8* DestBuffer = (uint8*)RHICmdList.LockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
+		FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(0);
+
+		uint8* DestBuffer = reinterpret_cast<uint8*>(Subresource.Data);
 
 		// x is NoV, y is roughness
 		for (int32 y = 0; y < Extent.Y; y++)
@@ -665,14 +642,14 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 
 				if (Format == PF_A16B16G16R16)
 				{
-					uint16* Dest = (uint16*)(DestBuffer + x * 8 + y * DestStride);
+					uint16* Dest = (uint16*)(DestBuffer + x * 8 + y * Subresource.Stride);
 					Dest[0] = (int32)(FMath::Clamp(A, 0.0f, 1.0f) * 65535.0f + 0.5f);
 					Dest[1] = (int32)(FMath::Clamp(B, 0.0f, 1.0f) * 65535.0f + 0.5f);
 					Dest[2] = (int32)(FMath::Clamp(C, 0.0f, 1.0f) * 65535.0f + 0.5f);
 				}
 				else if (Format == PF_G16R16)
 				{
-					uint16* Dest = (uint16*)(DestBuffer + x * 4 + y * DestStride);
+					uint16* Dest = (uint16*)(DestBuffer + x * 4 + y * Subresource.Stride);
 					Dest[0] = (int32)(FMath::Clamp(A, 0.0f, 1.0f) * 65535.0f + 0.5f);
 					Dest[1] = (int32)(FMath::Clamp(B, 0.0f, 1.0f) * 65535.0f + 0.5f);
 				}
@@ -680,14 +657,14 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 				{
 					check(Format == PF_R8G8);
 
-					uint8* Dest = (uint8*)(DestBuffer + x * 2 + y * DestStride);
+					uint8* Dest = (uint8*)(DestBuffer + x * 2 + y * Subresource.Stride);
 					Dest[0] = (int32)(FMath::Clamp(A, 0.0f, 1.0f) * 255.f + 0.5f);
 					Dest[1] = (int32)(FMath::Clamp(B, 0.0f, 1.0f) * 255.f + 0.5f);
 				}
 			}
 		}
-		RHICmdList.UnlockTexture2D(Texture, 0, false);
 
+		FTextureRHIRef Texture = Initializer.Finalize();
 		PreintegratedGF = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
@@ -847,19 +824,20 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 				const FRHITextureCreateDesc Desc =
 					FRHITextureCreateDesc::Create2D(TEXT("SSAORandomization"), Extent, Extent, PF_R8G8)
 					.SetFlags(ETextureCreateFlags::ShaderResource)
-					.SetClassName(SystemTexturesName);
+					.SetClassName(SystemTexturesName)
+					.SetInitActionInitializer();
 
-				FTextureRHIRef Texture = RHICreateTexture(Desc);
+				FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
 
 				// Write the contents of the texture.
-				uint32 DestStride;
-				uint8* DestBuffer = (uint8*)RHICmdList.LockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
+				FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(0);
+				uint8* DestBuffer = (uint8*)Subresource.Data;
 
 				for (int32 y = 0; y < Extent; ++y)
 				{
 					for (int32 x = 0; x < Extent; ++x)
 					{
-						uint8* Dest = (uint8*)(DestBuffer + x * sizeof(uint16) + y * DestStride);
+						uint8* Dest = (uint8*)(DestBuffer + x * sizeof(uint16) + y * Subresource.Stride);
 
 						uint32 Index = (x % 4) + (y % 4) * 4;
 
@@ -868,8 +846,7 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 					}
 				}
 
-				RHICmdList.UnlockTexture2D(Texture, 0, false);
-
+				FTextureRHIRef Texture = Initializer.Finalize();
 				SSAORandomization = CreateRenderTarget(Texture, Desc.DebugName);
 			}
 		}
@@ -891,9 +868,10 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 			.SetDepth(bGTAOPreIngegratedUsingVolumeLUT ? Extent : 1)
 			.SetFormat(PF_R16F)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(SystemTexturesName);
+			.SetClassName(SystemTexturesName)
+			.SetInitAction(bGTAOPreIngegratedUsingVolumeLUT ? ERHITextureInitAction::Default : ERHITextureInitAction::Initializer);
 
-		TRefCountPtr<FRHITexture> Texture = RHICreateTexture(Desc);
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
 
 		// Write the contents of the texture.
 		TArray<FFloat16> TempBuffer;
@@ -907,8 +885,8 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 		}
 		else
 		{
-			uint32 DestStride;
-			DestBuffer = (FFloat16*)RHICmdList.LockTexture2D(Texture.GetReference(), 0, RLM_WriteOnly, DestStride, false);
+			FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(0);
+			DestBuffer = (FFloat16*)Subresource.Data;
 		}
 
 		for (uint32 z = 0; z < Extent; ++z)
@@ -952,6 +930,8 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 			}
 		}
 
+		TRefCountPtr<FRHITexture> Texture = Initializer.Finalize();
+
 		if (bGTAOPreIngegratedUsingVolumeLUT)
 		{
 			FUpdateTextureRegion3D Region(0, 0, 0, 0, 0, 0, Extent, Extent, Extent);
@@ -964,30 +944,22 @@ void FSystemTextures::InitializeFeatureLevelDependentTextures(FRHICommandListImm
 				Extent * Extent * sizeof(FFloat16),
 				(const uint8*)DestBuffer);
 		}
-		else
-		{
-			RHICmdList.UnlockTexture2D(Texture.GetReference(), 0, false);
-		}
 
 		GTAOPreIntegrated = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 
     // Create a texture array that is a single UInt32 value set to 0, this texture is AtomicCompatible on SM6
     {
-        ETextureCreateFlags TextureCreateFlags = ETextureCreateFlags::ShaderResource;
-        
-        if(InFeatureLevel >= ERHIFeatureLevel::SM6)
-        {
-            TextureCreateFlags |= ETextureCreateFlags::AtomicCompatible;
-        }
-        
-        const FRHITextureCreateDesc Desc =
-            FRHITextureCreateDesc::Create2DArray(TEXT("ZeroUIntArrayAtomicCompatDummy"), 1, 1, 1, PF_R32_UINT)
-            .SetFlags(TextureCreateFlags)
-            .SetClassName(SystemTexturesName);
+        FRHITextureCreateDesc Desc =
+			FRHITextureCreateDesc::Create2DArray(TEXT("ZeroUIntArrayAtomicCompatDummy"), 1, 1, 1, PF_R32_UINT)
+			.SetFlags(ETextureCreateFlags::ShaderResource);
 
-        FTextureRHIRef Texture = RHICreateTexture(Desc);
-        SetDummyTextureArrayData<uint32>(Texture, 0u);
+		if (InFeatureLevel >= ERHIFeatureLevel::SM6)
+		{
+			Desc.AddFlags(ETextureCreateFlags::AtomicCompatible);
+		}
+
+		FTextureRHIRef Texture = CreateDummyTexture<uint32>(RHICmdList, Desc, 0u);
         ZeroUIntArrayAtomicCompatDummy = CreateRenderTarget(Texture, Desc.DebugName);
     }
     
@@ -1456,40 +1428,29 @@ void InitializeData(const TInType& InData, EPixelFormat InFormat, uint8* OutData
 }
 
 template <typename DataType>
-void SetDefaultTextureData2D(FRHITexture* Texture, const DataType& InData)
+void SetDefaultTextureData2D(FRHITextureInitializer& Initializer, const FRHITextureCreateDesc& InDesc, const DataType& InData)
 {
-	uint8 SrcData[16] = { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, };
-	uint32 SrcByteCount = 0;
-	const EPixelFormat Format = Texture->GetFormat();
-	InitializeData(ToVector(InData), Format, SrcData, SrcByteCount);
+	FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(0);
 
-	uint32 DestStride;
-	uint8* Dest = (uint8*)RHILockTexture2D(Texture, 0, RLM_WriteOnly, DestStride, false);
-	FMemory::Memcpy(Dest, SrcData, SrcByteCount);
-	RHIUnlockTexture2D(Texture, 0, false);
+	uint32 SrcByteCount = 0;
+	InitializeData(ToVector(InData), InDesc.Format, (uint8*)Subresource.Data, SrcByteCount);
 }
 
 template <typename DataType>
-void SetDefaultTextureData2DArray(FRHITexture* Texture, const DataType& InData)
+void SetDefaultTextureData2DArray(FRHITextureInitializer& Initializer, const FRHITextureCreateDesc& InDesc, const DataType& InData)
 {
-	uint8 SrcData[16] = { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, };
-	uint32 SrcByteCount = 0;
-	const EPixelFormat Format = Texture->GetFormat();
-	InitializeData(ToVector(InData), Format, SrcData, SrcByteCount);
+	FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DArraySubresource(0, 0);
 
-	uint32 DestStride;
-	uint8* Dest = (uint8*)RHILockTexture2DArray(Texture, 0, 0, RLM_WriteOnly, DestStride, false);
-	FMemory::Memcpy(Dest, SrcData, SrcByteCount);
-	RHIUnlockTexture2DArray(Texture, 0, 0, false);
+	uint32 SrcByteCount = 0;
+	InitializeData(ToVector(InData), InDesc.Format, (uint8*)Subresource.Data, SrcByteCount);
 }
 
 template <typename DataType>
-void SetDefaultTextureData3D(FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, const DataType& InData)
+void SetDefaultTextureData3D(FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, const FRHITextureCreateDesc& InDesc, const DataType& InData)
 {
 	uint8 SrcData[16] = { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, };
 	uint32 SrcByteCount = 0;
-	const EPixelFormat Format = Texture->GetFormat();
-	InitializeData(ToVector(InData), Format, SrcData, SrcByteCount);
+	InitializeData(ToVector(InData), InDesc.Format, SrcData, SrcByteCount);
 
 	FUpdateTextureRegion3D Region(0, 0, 0, 0, 0, 0, 1, 1, 1);
 	RHICmdList.UpdateTexture3D(
@@ -1505,19 +1466,16 @@ void SetDefaultTextureData3D(FRHICommandListImmediate& RHICmdList, FRHITexture* 
 }
 
 template <typename DataType>
-void SetDefaultTextureDataCube(FRHITexture* Texture, const DataType& InData)
+void SetDefaultTextureDataCube(FRHITextureInitializer& Initializer, const FRHITextureCreateDesc& InDesc, const DataType& InData)
 {
 	uint8 SrcData[16] = { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, };
 	uint32 SrcByteCount = 0;
-	const EPixelFormat Format = Texture->GetFormat();
-	InitializeData(ToVector(InData), Format, SrcData, SrcByteCount);
+	InitializeData(ToVector(InData), InDesc.Format, SrcData, SrcByteCount);
 
 	for (uint32 FaceIt = 0; FaceIt < 6; ++FaceIt)
 	{
-		uint32 DestStride;
-		uint8* Dest = (uint8*)RHILockTextureCubeFace(Texture, FaceIt, 0u, 0u, RLM_WriteOnly, DestStride, false);
-		FMemory::Memcpy(Dest, SrcData, SrcByteCount);
-		RHIUnlockTextureCubeFace(Texture, FaceIt, 0, 0, false);
+		FRHITextureSubresourceInitializer Subresource = Initializer.GetTextureCubeSubresource(FaceIt, 0);
+		Subresource.WriteData(SrcData, SrcByteCount);
 	}
 }
 
@@ -1561,20 +1519,26 @@ FRDGTextureRef GetInternalDefaultTexture(
 	{
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("DefaultTexture2D"), 1, 1, Format)
-			.SetFlags(ETextureCreateFlags::ShaderResource);
+			.SetFlags(ETextureCreateFlags::ShaderResource)
+			.SetInitActionInitializer();
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDefaultTextureData2D(Texture, Value);
+		FRHITextureInitializer Initializer = GraphBuilder.RHICmdList.CreateTextureInitializer(Desc);
+		SetDefaultTextureData2D(Initializer, Desc, Value);
+
+		FTextureRHIRef Texture = Initializer.Finalize();
 		Entry.Texture = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 	else if (Dimension == ETextureDimension::Texture2DArray)
 	{
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2DArray(TEXT("DefaultTexture2DArray"), 1, 1, 1, Format)
-			.SetFlags(ETextureCreateFlags::ShaderResource);
+			.SetFlags(ETextureCreateFlags::ShaderResource)
+			.SetInitActionInitializer();
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDefaultTextureData2DArray(Texture, Value);
+		FRHITextureInitializer Initializer = GraphBuilder.RHICmdList.CreateTextureInitializer(Desc);
+		SetDefaultTextureData2DArray(Initializer, Desc, Value);
+
+		FTextureRHIRef Texture = Initializer.Finalize();
 		Entry.Texture = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 	else if (Dimension == ETextureDimension::Texture3D)
@@ -1584,27 +1548,33 @@ FRDGTextureRef GetInternalDefaultTexture(
 			.SetFlags(ETextureCreateFlags::ShaderResource);
 
 		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDefaultTextureData3D(GraphBuilder.RHICmdList, Texture, Value);
+		SetDefaultTextureData3D(GraphBuilder.RHICmdList, Texture, Desc, Value);
 		Entry.Texture = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 	else if (Dimension == ETextureDimension::TextureCube)
 	{
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::CreateCube(TEXT("DefaultTextureCube"), 1, Format)
-			.SetFlags(ETextureCreateFlags::ShaderResource);
+			.SetFlags(ETextureCreateFlags::ShaderResource)
+			.SetInitActionInitializer();
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDefaultTextureDataCube(Texture, Value);
+		FRHITextureInitializer Initializer = GraphBuilder.RHICmdList.CreateTextureInitializer(Desc);
+		SetDefaultTextureDataCube(Initializer, Desc, Value);
+
+		FTextureRHIRef Texture = Initializer.Finalize();
 		Entry.Texture = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 	else if (Dimension == ETextureDimension::TextureCubeArray)
 	{
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::CreateCubeArray(TEXT("DefaultTextureCubeArray"), 1, 1, Format)
-			.SetFlags(ETextureCreateFlags::ShaderResource);
+			.SetFlags(ETextureCreateFlags::ShaderResource)
+			.SetInitActionInitializer();
 
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-		SetDefaultTextureDataCube(Texture, Value);
+		FRHITextureInitializer Initializer = GraphBuilder.RHICmdList.CreateTextureInitializer(Desc);
+		SetDefaultTextureDataCube(Initializer, Desc, Value);
+
+		FTextureRHIRef Texture = Initializer.Finalize();
 		Entry.Texture = CreateRenderTarget(Texture, Desc.DebugName);
 	}
 	else

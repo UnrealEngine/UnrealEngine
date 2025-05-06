@@ -538,7 +538,10 @@ FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, ui
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable | ETextureCreateFlags::ResolveTargetable)
 			.DetermineInititialState();
 
-		return new FOpenGLTexture(FRHICommandListImmediate::Get(), CreateDesc);
+		FOpenGLTexture* Texture = new FOpenGLTexture(CreateDesc);
+		Texture->Initialize(FRHICommandListImmediate::Get());
+
+		return Texture;
 	}
 	else
 	{

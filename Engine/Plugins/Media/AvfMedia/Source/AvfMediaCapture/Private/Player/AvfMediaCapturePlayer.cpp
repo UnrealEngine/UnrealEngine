@@ -740,7 +740,7 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
 		FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("FAvfMediaCapturePlayer"), Width, Height, PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::SRGB | ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-			.SetBulkData(new FAvfTexture2DResourceWrapper(TextureRef));
+			.SetInitActionBulkData(new FAvfTexture2DResourceWrapper(TextureRef));
 
 		CFRelease(TextureRef);
 		

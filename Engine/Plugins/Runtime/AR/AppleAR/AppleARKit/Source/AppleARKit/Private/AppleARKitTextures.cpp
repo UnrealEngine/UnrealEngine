@@ -956,12 +956,12 @@ public:
 			const FRHITextureCreateDesc YDesc =
 				FRHITextureCreateDesc::Create2D(TEXT("VideoTextureY"), CapturedYImageSize, PF_B8G8R8A8)
 				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetBulkData(new FAppleARKitCameraTextureResourceWrapper(CapturedYImage));
+				.SetInitActionBulkData(new FAppleARKitCameraTextureResourceWrapper(CapturedYImage));
 
 			const FRHITextureCreateDesc cBcRDesc =
 				FRHITextureCreateDesc::Create2D(TEXT("VideoTextureCbCr"), CapturedCbCrImageSize, PF_B8G8R8A8)
 				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
-				.SetBulkData(new FAppleARKitCameraTextureResourceWrapper(CapturedCbCrImage));
+				.SetInitActionBulkData(new FAppleARKitCameraTextureResourceWrapper(CapturedCbCrImage));
 
 			// pull the Y and CbCr textures out of the captured image planes (format is fake here, it will get the format from the FAppleARKitCameraTextureResourceWrapper)
 			VideoTextureY = RHICreateTexture(YDesc);

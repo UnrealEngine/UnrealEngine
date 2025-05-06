@@ -161,7 +161,7 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::Create(TSharedPtr<FAVDevice> co
         
         if (Descriptor.BulkData)
         {
-            TextureDesc.SetBulkData(Descriptor.BulkData);
+            TextureDesc.SetInitActionBulkData(Descriptor.BulkData);
         }
 
 		// Unreals support for NV12 asnd P010 is not universally supported so we actually use R8 or G16 under the hood
@@ -213,7 +213,7 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::Create(TSharedPtr<FAVDevice> co
 		FTextureRHIRef Texture;
 		ENQUEUE_RENDER_COMMAND(CreateTexture)
 			([&Texture, TextureDesc, Fence](FRHICommandListImmediate& RHICmdList) {
-				Texture = GDynamicRHI->RHICreateTexture(RHICmdList, TextureDesc);
+				Texture = RHICmdList.CreateTexture(TextureDesc);
 				RHICmdList.WriteGPUFence(Fence);
 				});
 

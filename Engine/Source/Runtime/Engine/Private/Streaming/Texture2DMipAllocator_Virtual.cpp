@@ -148,13 +148,16 @@ void FTexture2DMipAllocator_Virtual::DoConvertToVirtualWithNewMips(const FTextur
 			FTexture2DResource* Resource2D = Context.Resource->GetTexture2DResource();
 
 			// Create a copy of the texture that is a virtual texture.
-			const FRHITextureCreateDesc Desc =
+			FRHITextureCreateDesc CreateDesc =
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), MipMap0.SizeX, MipMap0.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.MaxNumLODs)
-				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual)
-				.SetBulkData(Resource2D->ResourceMem);
+				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual);
+			if (Resource2D->ResourceMem)
+			{
+				CreateDesc.SetInitActionBulkData(Resource2D->ResourceMem);
+			}
 
-			IntermediateTextureRHI = RHICreateTexture(Desc);
+			IntermediateTextureRHI = RHICreateTexture(CreateDesc);
 
 			RHIVirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
 			RHIVirtualTextureSetFirstMipVisible(IntermediateTextureRHI, CurrentFirstLODIdx);

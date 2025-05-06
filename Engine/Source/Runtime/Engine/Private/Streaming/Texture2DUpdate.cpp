@@ -94,11 +94,17 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(const FContext& Context)
 			ensure(!IntermediateTextureRHI);
 
 			// Create a copy of the texture that is a virtual texture.
-			const FRHITextureCreateDesc Desc =
+			FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), MipMap0.SizeX, MipMap0.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.MaxNumLODs)
-				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual)
-				.SetBulkData(Context.Resource->ResourceMem);
+				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual);
+
+			if (Context.Resource->ResourceMem)
+			{
+				Desc.SetInitActionBulkData(Context.Resource->ResourceMem);
+			}
+
+			Desc.DetermineInititialState();
 
 			IntermediateTextureRHI = RHICreateTexture(Desc);
 
@@ -132,11 +138,17 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(const FContext& Context)
 
 			ensure(!IntermediateTextureRHI);
 
-			const FRHITextureCreateDesc Desc =
+			FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), PendingFirstMipMap.SizeX, PendingFirstMipMap.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.NumRequestedLODs)
-				.SetFlags(Context.Resource->GetCreationFlags())
-				.SetBulkData(Context.Resource->ResourceMem);
+				.SetFlags(Context.Resource->GetCreationFlags());
+
+			if (Context.Resource->ResourceMem)
+			{
+				Desc.SetInitActionBulkData(Context.Resource->ResourceMem);
+			}
+
+			Desc.DetermineInititialState();
 
 			IntermediateTextureRHI = RHICreateTexture(Desc);
 

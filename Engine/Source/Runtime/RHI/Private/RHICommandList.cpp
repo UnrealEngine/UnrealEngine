@@ -266,6 +266,21 @@ void FRHICommandListBase::FinishRecording()
 
 		UE_LOG(LogRHI, Fatal, TEXT("Detected pending buffer uploads on RHICmdList submission: %s"), BufferList.ToString());
 	}
+	if (PendingTextureUploads.Num() > 0)
+	{
+		FStringBuilderBase TextureList;
+
+		for (const FRHITexture* Texture : PendingTextureUploads)
+		{
+			if (TextureList.Len() > 0)
+			{
+				TextureList.Append(TEXT(", "));
+			}
+			TextureList.Append(Texture->GetName().ToString());
+		}
+
+		UE_LOG(LogRHI, Fatal, TEXT("Detected pending texture uploads on RHICmdList submission: %s"), TextureList.ToString());
+	}
 
 	// "Complete" the dispatch event.
 	DispatchEvent->DispatchSubsequents();

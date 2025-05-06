@@ -27,7 +27,7 @@ void FVolumetricLightmapDataLayer::CreateTexture(FIntVector Dimensions)
 	const FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create3D(TEXT("VolumetricLightmap"), Dimensions, Format)
 		.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV)
-		.SetBulkData(this)
+		.SetInitActionBulkData(this)
 		.SetClassName(VolumetricLightmapDataLayerName);
 
 	Texture = RHICreateTexture(Desc);

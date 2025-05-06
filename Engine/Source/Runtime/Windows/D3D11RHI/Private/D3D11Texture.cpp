@@ -23,6 +23,7 @@
 #include "RHICoreStats.h"
 #include "RHICoreTexture.h"
 #include "RHIUtilities.h"
+#include "RHICoreTextureInitializer.h"
 #include "RHITextureUtils.h"
 
 int64 FD3D11GlobalStats::GDedicatedVideoMemory = 0;
@@ -817,21 +818,46 @@ FD3D11Texture* FD3D11DynamicRHI::CreateTextureInternal(const FRHITextureCreateDe
 	return FinalizeCreateTextureInternal(Texture, CreateDesc, InitialData);
 }
 
-FTextureRHIRef FD3D11DynamicRHI::RHICreateTexture(FRHICommandListBase&, const FRHITextureCreateDesc& CreateDesc)
+FRHITextureInitializer FD3D11DynamicRHI::RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
 {
-	TConstArrayView<uint8> InitialData;
-	if (CreateDesc.BulkData)
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
+
+	if (CreateDesc.InitAction == ERHITextureInitAction::Default)
 	{
-		InitialData = CreateDesc.BulkData->GetBulkDataView<uint8>();
+		return UE::RHICore::FDefaultTextureInitializer(RHICmdList, CreateTextureInternal(CreateDesc, {}));
 	}
 
-	FD3D11Texture* Texture = CreateTextureInternal(CreateDesc, InitialData);
-	if (CreateDesc.BulkData)
+	if (CreateDesc.InitAction == ERHITextureInitAction::BulkData)
 	{
+		check(CreateDesc.BulkData);
+
+		FD3D11Texture* Texture = CreateTextureInternal(CreateDesc, CreateDesc.BulkData->GetBulkDataView<uint8>());
+
+		// Discard the bulk data's contents.
 		CreateDesc.BulkData->Discard();
+
+		return UE::RHICore::FDefaultTextureInitializer(RHICmdList, Texture);
 	}
 
-	return Texture;
+	if (CreateDesc.InitAction == ERHITextureInitAction::Initializer)
+	{
+		FD3D11Texture* Texture = BeginCreateTextureInternal(CreateDesc);
+
+		const uint64 UploadMemorySize = UE::RHITextureUtils::CalculateTextureSize(CreateDesc);
+		void* UploadMemory = FMemory::Malloc(UploadMemorySize, 16);
+
+		return UE::RHICore::FDefaultLayoutTextureInitializer(RHICmdList, Texture, UploadMemory, UploadMemorySize,
+			[this, Texture = TRefCountPtr<FD3D11Texture>(Texture), UploadMemory = UE::RHICore::FInitializerScopedMemory(UploadMemory), UploadMemorySize](FRHICommandListBase& RHICmdList) mutable
+			{
+				TConstArrayView<uint8> InitialData(reinterpret_cast<const uint8*>(UploadMemory.Pointer), UploadMemorySize);
+
+				return TRefCountPtr<FRHITexture>(FinalizeCreateTextureInternal(Texture, Texture->GetDesc(), InitialData));
+			});
+	}
+
+	return UE::RHICore::HandleUnknownTextureInitializerInitAction(RHICmdList, CreateDesc);
 }
 
 FTextureRHIRef FD3D11DynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent)

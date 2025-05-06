@@ -125,7 +125,7 @@ void FDisplayClusterRender_TextureResource::InitRHI(FRHICommandListBase&)
 	const FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(TEXT("DisplayClusterRender_TextureResource"), Width, Height, PixelFormat)
 		.SetFlags(ETextureCreateFlags::ShaderResource)
-		.SetBulkData(&BulkDataInterface);
+		.SetInitActionBulkData(&BulkDataInterface);
 
 	TextureRHI = RHICreateTexture(Desc);
 

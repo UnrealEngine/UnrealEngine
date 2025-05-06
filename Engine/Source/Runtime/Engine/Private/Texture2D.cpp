@@ -1677,14 +1677,19 @@ void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVir
 		if (bUseFallbackTexture)
 		{
 			// Fallback to simple 1x1 texture of the fallback color.
-			FRHITextureCreateDesc TextureDesc = FRHITextureCreateDesc::Create2D(*Name, 1, 1, EPixelFormat::PF_B8G8R8A8);
-			TextureDesc.SetFlags(TexCreateFlags);
-			
-			const FColor Color = VTData->LayerFallbackColors[0].ToFColor(true);
-			FResourceBulkDataArrayView BulkDataInterface(&Color, sizeof(FColor));
-			TextureDesc.SetBulkData(&BulkDataInterface);
+			const FRHITextureCreateDesc TextureDesc =
+				FRHITextureCreateDesc::Create2D(*Name, 1, 1, EPixelFormat::PF_B8G8R8A8)
+				.AddFlags(TexCreateFlags);
 
-			Texture2DRHI = RHICreateTexture(TextureDesc);
+			FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+			FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(TextureDesc);
+
+			{
+				FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(0);
+				Subresource.WriteColor(VTData->LayerFallbackColors[0].ToFColor(true));
+			}
+
+			Texture2DRHI = Initializer.Finalize();
 		}
 		else
 		{

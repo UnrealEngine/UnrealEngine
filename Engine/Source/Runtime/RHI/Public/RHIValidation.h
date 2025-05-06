@@ -529,16 +529,30 @@ public:
 		return RHI->RHIGetTextureMemoryVisualizeData(TextureData, SizeX, SizeY, Pitch, PixelSize);
 	}
 
-	/**
-	* Creates an RHI texture resource.
-	*/
-	virtual FTextureRHIRef RHICreateTexture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) override final
+	struct FRHIValidationTextureInitializer : public FRHITextureInitializer
+	{
+		FRHIValidationTextureInitializer(const FRHITextureCreateDesc& CreateDesc, FRHITextureInitializer&& InOther)
+			: FRHITextureInitializer(MoveTemp(InOther))
+		{
+			FFinalizeCallback OriginalFinalizeCallback = MoveTemp(FinalizeCallback);
+			FinalizeCallback = [OriginalFinalizeCallback = MoveTemp(OriginalFinalizeCallback)](FRHICommandListBase& RHICmdList)
+				{
+					FTextureRHIRef Texture = OriginalFinalizeCallback(RHICmdList);
+					ensure(Texture->IsBarrierTrackingInitialized());
+					return Texture;
+				};
+
+			// ue-todo: custom GetSubresourceCallback?
+		}
+	};
+
+	[[nodiscard]]
+	virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) override final
 	{
 		CreateDesc.CheckValidity();
-		FTextureRHIRef Texture = RHI->RHICreateTexture(RHICmdList, CreateDesc);
-		ensure(Texture->IsBarrierTrackingInitialized());
-		return Texture;
+		return FRHIValidationTextureInitializer(CreateDesc, RHI->RHICreateTextureInitializer(RHICmdList, CreateDesc));
 	}
+
 
 	/**
 	* Thread-safe function that can be used to create a texture outside of the

@@ -945,12 +945,11 @@ class FOpenGLTexture : public FRHITexture, public FOpenGLViewableResource
 
 public:
 	// Standard constructor.
-	UE_API explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc);
+	UE_API explicit FOpenGLTexture(FOpenGLTextureCreateDesc const& CreateDesc);
 #if PLATFORM_ANDROID
 	// Constructor for external hardware buffer.
-	UE_API explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc, 
-		const AHardwareBuffer_Desc& HardwareBufferDesc, AHardwareBuffer* HardwareBuffer);
-#endif //PLATFORM_ANDROID
+	UE_API explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc, const AHardwareBuffer_Desc& HardwareBufferDesc, AHardwareBuffer* HardwareBuffer);
+#endif
 
 	// Constructor for external resources (RHICreateTexture2DFromResource etc).
 	UE_API explicit FOpenGLTexture(FOpenGLTextureCreateDesc const& CreateDesc, GLuint Resource);
@@ -958,9 +957,11 @@ public:
 	// Constructor for RHICreateAliasedTexture
 	enum EAliasConstructorParam { AliasResource };
 	UE_API explicit FOpenGLTexture(FOpenGLTexture& Texture, const FString& Name, EAliasConstructorParam);
-	UE_API void AliasResources(FOpenGLTexture& Texture);
 
 	UE_API virtual ~FOpenGLTexture();
+
+	UE_API void Initialize(FRHICommandListBase& RHICmdList);
+	UE_API void AliasResources(FOpenGLTexture& Texture);
 
 	GLuint GetResource()
 	{
@@ -1011,7 +1012,7 @@ public:
 	/**
 	* Returns the size of the memory block that is returned from Lock, threadsafe
 	*/
-	UE_API uint32 GetLockSize(uint32 MipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride);
+	UE_API uint32 GetLockSize(uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride);
 
 	/** Unlocks a previously locked mip-map. */
 	UE_API void Unlock(uint32 MipIndex, uint32 ArrayIndex);
@@ -1082,7 +1083,7 @@ private:
 
 	UE_API void DeleteGLResource();
 
-	UE_API void Fill2DGLTextureImage(const FOpenGLTextureFormat& GLFormat, const bool bSRGB, uint32 MipIndex, const void* LockedBuffer, uint32 LockedSize, uint32 ArrayIndex);
+	UE_API void FillGLTextureImage(const FOpenGLTextureFormat& GLFormat, bool bSRGB, uint32 MipIndex, uint32 ArrayIndex, const FUintVector3& MipExtents, const void* BufferOrPBOOffset, size_t ImageSize);
 
 public:
 	uint32 GetEffectiveSizeZ() const

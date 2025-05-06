@@ -50,17 +50,20 @@ public:
 	// FResource interface.
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the texture RHI.
-		FColorBulkData BulkData(R, G, B, A);
-
 		// BGRA typed UAV is unsupported per D3D spec, use RGBA here.
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("ColoredTexture"), 1, 1, PF_R8G8B8A8)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetBulkData(&BulkData)
-			.SetClassName(TEXT("FColoredTexture"));
+			.SetClassName(TEXT("FColoredTexture"))
+			.SetInitActionInitializer();
 
-		TextureRHI = RHICreateTexture(Desc);
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
+
+		const FColor ColorValue(R, G, B, A);
+		Initializer.GetTexture2DSubresource(0).WriteColor(ColorValue);
+
+		// Create the texture RHI.
+		TextureRHI = Initializer.Finalize();
 
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap);
@@ -276,31 +279,18 @@ class FBlackVolumeTexture : public FTexture
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		if (GSupportsTexture3D)
-		{
-			// Create the texture.
-			FColorBulkData BulkData(Alpha);
+		FColorBulkData BulkData(Alpha);
 
-			const FRHITextureCreateDesc Desc =
-				FRHITextureCreateDesc::Create3D(TEXT("BlackVolumeTexture3D"), 1, 1, 1, PixelFormat)
-				.SetFlags(ETextureCreateFlags::ShaderResource)
-				.SetBulkData(&BulkData)
-				.SetClassName(TEXT("FBlackVolumeTexture"));
+		FRHITextureCreateDesc Desc =
+			GSupportsTexture3D
+			? FRHITextureCreateDesc::Create3D(TEXT("BlackVolumeTexture3D"), 1, 1, 1, PixelFormat)
+			: FRHITextureCreateDesc::Create2D(TEXT("BlackVolumeTexture2D"), 1, 1, PixelFormat);
 
-			TextureRHI = RHICreateTexture(Desc);
-		}
-		else
-		{
-			// Create a texture, even though it's not a volume texture
-			FColorBulkData BulkData(Alpha);
+		Desc.SetFlags(ETextureCreateFlags::ShaderResource)
+			.SetClassName(TEXT("FBlackVolumeTexture"))
+			.SetInitActionBulkData(&BulkData);
 
-			const FRHITextureCreateDesc Desc =
-				FRHITextureCreateDesc::Create2D(TEXT("BlackVolumeTexture2D"), 1, 1, PixelFormat)
-				.SetFlags(ETextureCreateFlags::ShaderResource)
-				.SetBulkData(&BulkData);
-
-			TextureRHI = RHICreateTexture(Desc);
-		}
+		TextureRHI = RHICmdList.CreateTexture(Desc);
 
 		// Create the sampler state.
 		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap);
@@ -323,16 +313,19 @@ class FBlackArrayTexture : public FTexture
 public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// Create the texture RHI.
-		FColorBulkData BulkData(0);
-
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2DArray(TEXT("BlackArrayTexture"), 1, 1, 1, PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetBulkData(&BulkData)
-			.SetClassName(TEXT("FBlackArrayTexture"));
+			.SetClassName(TEXT("FBlackArrayTexture"))
+			.SetInitActionInitializer();
 
-		TextureRHI = RHICreateTexture(Desc);
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
+
+		const FColor ColorValue(0, 0, 0, 0);
+		Initializer.GetTexture2DSubresource(0).WriteColor(ColorValue);
+
+		// Create the texture RHI.
+		TextureRHI = Initializer.Finalize();
 
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap);
@@ -371,27 +364,34 @@ public:
 			FRHITextureCreateDesc::Create2D(TEXT("FMipColorTexture"), TextureSize, TextureSize, PF_B8G8R8A8)
 			.SetNumMips(NumMips)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(TEXT("FMipColorTexture"));
+			.SetClassName(TEXT("FMipColorTexture"))
+			.SetInitActionInitializer();
 
-		TextureRHI = RHICreateTexture(Desc);
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
 
 		// Write the contents of the texture.
-		uint32 DestStride;
 		int32 Size = TextureSize;
 		for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 		{
-			FColor* DestBuffer = (FColor*)RHILockTexture2D(TextureRHI, MipIndex, RLM_WriteOnly, DestStride, false);
+			const FRHITextureSubresourceInitializer Subresource = Initializer.GetTexture2DSubresource(MipIndex);
+
+			FColor* DestBuffer = reinterpret_cast<FColor*>(Subresource.Data);
+			uint64 DestBufferOffset = 0;
+
 			for (int32 Y = 0; Y < Size; ++Y)
 			{
 				for (int32 X = 0; X < Size; ++X)
 				{
-					DestBuffer[X] = MipColors[NumMips - 1 - MipIndex];
+					DestBuffer[X + DestBufferOffset] = MipColors[NumMips - 1 - MipIndex];
 				}
-				DestBuffer += DestStride / sizeof(FColor);
+				DestBufferOffset += Subresource.Stride / sizeof(FColor);
+				check(DestBufferOffset <= Subresource.Size);
 			}
-			RHIUnlockTexture2D(TextureRHI, MipIndex, false);
+
 			Size >>= 1;
 		}
+
+		TextureRHI = Initializer.Finalize();
 
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap);
@@ -457,30 +457,29 @@ public:
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
 		// Create the texture RHI.
-		const FRHITextureCreateDesc Desc =
+		const FRHITextureCreateDesc CreateDesc =
 			FRHITextureCreateDesc::CreateCube(TEXT("SolidColorCube"), 1, PixelFormat)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
 			.SetClassName(TEXT("FSolidColorTextureCube"))
-			.SetInitialState(ERHIAccess::SRVMask);
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
 
-		FTextureRHIRef TextureCube = RHICreateTexture(Desc);
-		TextureRHI = TextureCube;
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(CreateDesc);
 
-		// Write the contents of the texture.
 		for (uint32 FaceIndex = 0; FaceIndex < 6; FaceIndex++)
 		{
-			uint32 DestStride;
-			void* DestBuffer = RHILockTextureCubeFace(TextureCube, FaceIndex, 0, 0, RLM_WriteOnly, DestStride, false);
+			FRHITextureSubresourceInitializer Subresource = Initializer.GetTextureCubeSubresource(FaceIndex, 0);
 			if (bInitToZero)
 			{
-				FMemory::Memzero(DestBuffer, GPixelFormats[PixelFormat].BlockBytes);
+				FMemory::Memzero(Subresource.Data, GPixelFormats[PixelFormat].BlockBytes);
 			}
 			else
 			{
-				FMemory::Memcpy(DestBuffer, &ColorData, sizeof(ColorData));
+				FMemory::Memcpy(Subresource.Data, &ColorData, sizeof(ColorData));
 			}
-			RHIUnlockTextureCubeFace(TextureCube, FaceIndex, 0, 0, false);
 		}
+
+		TextureRHI = Initializer.Finalize();
 
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap);
@@ -511,25 +510,25 @@ public:
 	// FResource interface.
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		const TCHAR* Name = TEXT("BlackCubeArray");
-
-		const FRHITextureCreateDesc Desc =
+		const FRHITextureCreateDesc CreateDesc =
 			FRHITextureCreateDesc::CreateCubeArray(TEXT("BlackCubeArray"), 1, 1, PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
 			.SetClassName(TEXT("FBlackCubeArrayTexture"))
-			.SetInitialState(ERHIAccess::SRVMask);
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetInitActionInitializer();
 
-		// Create the texture RHI.
-		TextureRHI = RHICreateTexture(Desc);
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(CreateDesc);
 
 		for (uint32 FaceIndex = 0; FaceIndex < 6; FaceIndex++)
 		{
-			uint32 DestStride;
-			FColor* DestBuffer = (FColor*)RHILockTextureCubeFace(TextureRHI, FaceIndex, 0, 0, RLM_WriteOnly, DestStride, false);
+			FRHITextureSubresourceInitializer Subresource = Initializer.GetTextureCubeSubresource(FaceIndex, 0);
+
 			// Note: alpha is used by reflection environment to say how much of the foreground texture is visible, so 0 says it is completely invisible
-			*DestBuffer = FColor(0, 0, 0, 0);
-			RHIUnlockTextureCubeFace(TextureRHI, FaceIndex, 0, 0, false);
+			Subresource.WriteColor(FColor(0, 0, 0, 0));
 		}
+
+		// Create the texture RHI.
+		TextureRHI = Initializer.Finalize();
 
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap);
@@ -544,25 +543,24 @@ FTexture* GBlackCubeArrayTexture = new TGlobalResource<FBlackCubeArrayTexture, F
 /**
  * A UINT 1x1 texture.
  */
-template <EPixelFormat Format, uint32 R = 0, uint32 G = 0, uint32 B = 0, uint32 A = 0>
-class FUintTexture : public FTextureWithSRV
+class FBlackUintTexture : public FTextureWithSRV
 {
 public:
 	// FResource interface.
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("UintTexture"), 1, 1, Format)
+		const FRHITextureCreateDesc CreateDesc =
+			FRHITextureCreateDesc::Create2D(TEXT("BlackUintTexture"), 1, 1, PF_R32G32B32A32_UINT)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(TEXT("FUintTexture"));
+			.SetClassName(TEXT("FBlackUintTexture"))
+			.SetInitActionInitializer();
 
-		TextureRHI = RHICreateTexture(Desc);
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(CreateDesc);
 
-		// Write the contents of the texture.
-		uint32 DestStride;
-		void* DestBuffer = RHILockTexture2D(TextureRHI, 0, RLM_WriteOnly, DestStride, false);
-		WriteData(DestBuffer);
-		RHIUnlockTexture2D(TextureRHI, 0, false);
+		FRHITextureSubresourceInitializer Subresource = Initializer.GetTextureCubeSubresource(0, 0);
+		FMemory::Memzero(Subresource.Data, Subresource.Size);
+
+		TextureRHI = Initializer.Finalize();
 
 		// Create the sampler state RHI resource.
 		FSamplerStateInitializerRHI SamplerStateInitializer(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap);
@@ -574,48 +572,9 @@ public:
 
 	virtual uint32 GetSizeX() const override { return 1; }
 	virtual uint32 GetSizeY() const override { return 1; }
-
-protected:
-	static int32 GetNumChannels()
-	{
-		return GPixelFormats[Format].NumComponents;
-	}
-
-	static int32 GetBytesPerChannel()
-	{
-		return GPixelFormats[Format].BlockBytes / GPixelFormats[Format].NumComponents;
-	}
-
-	template<typename T>
-	static void DoWriteData(T* DataPtr)
-	{
-		T Values[] = { R, G, B, A };
-		for (int32 i = 0; i < GetNumChannels(); ++i)
-		{
-			DataPtr[i] = Values[i];
-		}
-	}
-
-	static void WriteData(void* DataPtr)
-	{
-		switch (GetBytesPerChannel())
-		{
-		case 1:
-			DoWriteData((uint8*)DataPtr);
-			return;
-		case 2:
-			DoWriteData((uint16*)DataPtr);
-			return;
-		case 4:
-			DoWriteData((uint32*)DataPtr);
-			return;
-		}
-		// Unsupported format
-		check(0);
-	}
 };
 
-FTexture* GBlackUintTexture = new TGlobalResource<FUintTexture<PF_R32G32B32A32_UINT>, FRenderResource::EInitPhase::Pre>;
+FTexture* GBlackUintTexture = new TGlobalResource<FBlackUintTexture, FRenderResource::EInitPhase::Pre>;
 
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

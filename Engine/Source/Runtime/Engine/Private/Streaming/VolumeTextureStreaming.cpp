@@ -88,8 +88,10 @@ bool FVolumeTextureMipAllocator_Reallocate::UploadMips(const FTextureUpdateConte
 
 		if (GUseTexture3DBulkDataRHI)
 		{
-			Desc.SetBulkData(&StreamedInMipData);
+			Desc.SetInitActionBulkData(&StreamedInMipData);
 		}
+
+		Desc.DetermineInititialState();
 
 		IntermediateTextureRHI = RHICreateTexture(Desc);
 	}

@@ -6,9 +6,14 @@
 
 namespace UE::RHITextureUtils
 {
+	static uint32 CalculateMipExtent(uint32 Extent, uint32 MipIndex)
+	{
+		return FMath::Max<uint32>(Extent >> MipIndex, 1);
+	}
+
 	static uint32 CalculateMipBlockCount(uint32 Extent, uint32 MipIndex, uint32 BlockSize)
 	{
-		return FMath::Max<uint32>(1, FMath::DivideAndRoundUp(Extent >> MipIndex, BlockSize));
+		return FMath::Max<uint32>(1, FMath::DivideAndRoundUp(CalculateMipExtent(Extent, MipIndex), BlockSize));
 	}
 
 	static FUintVector3 CalculateMipBlockCounts(const FRHITextureDesc& Desc, uint32 MipIndex, const FPixelFormatInfo& PixelFormat)
@@ -26,6 +31,15 @@ namespace UE::RHITextureUtils
 		return CalculateMipBlockCounts(Desc, MipIndex, PixelFormat);
 	}
 
+	static FUintVector3 CalculateMipExtents(const FRHITextureDesc& Desc, uint32 MipIndex)
+	{
+		return FUintVector3(
+			CalculateMipExtent(Desc.Extent.X, MipIndex),
+			CalculateMipExtent(Desc.Extent.Y, MipIndex),
+			CalculateMipExtent(Desc.Depth,    MipIndex)
+		);
+	}
+
 	static uint64 CalculateTextureMipSize(const FRHITextureDesc& Desc, uint32 MipIndex, uint64& OutStride)
 	{
 		const FPixelFormatInfo& PixelFormat = GPixelFormats[Desc.Format];
@@ -36,6 +50,12 @@ namespace UE::RHITextureUtils
 
 		OutStride = MipStride;
 		return SubresourceSize;
+	}
+
+	static uint64 CalculateTextureMipSize(const FRHITextureDesc& Desc, uint32 MipIndex)
+	{
+		uint64 TempStride{};
+		return CalculateTextureMipSize(Desc, MipIndex, TempStride);
 	}
 
 	static uint64 CalculateTexturePlaneSize(const FRHITextureDesc& Desc)

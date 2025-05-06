@@ -166,12 +166,14 @@ public:
 	/** 
 	 * Constructor that will create Texture and Color/DepthBuffers as needed
 	 */
-	FMetalSurface(FMetalDevice& Device, FRHICommandListBase* RHICmdList, FMetalTextureCreateDesc const& CreateDesc);
+	FMetalSurface(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc);
 	
 	/**
 	 * Destructor
 	 */
 	virtual ~FMetalSurface();
+
+	void Initialize(FRHICommandListBase& RHICmdList);
 
 	/** @returns A newly allocated buffer object large enough for the surface within the texture specified. */
 	MTL::Buffer* AllocSurface(const FRHILockTextureArgs& Arguments, uint32 MipBytes, uint32 DestStride);
@@ -273,9 +275,6 @@ private:
 	
 	// The movie playback IOSurface/CVTexture wrapper to avoid page-off
 	CFTypeRef ImageSurfaceRef;
-
-	// Count of outstanding async. texture uploads
-	static volatile int64 ActiveUploads;
 };
 
 class FMetalBufferData

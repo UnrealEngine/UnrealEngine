@@ -603,6 +603,8 @@ public:
 
 	void AliasTextureResources(FTextureRHIRef& SrcTextureRHI);
 
+	void UploadInitialData(FRHICommandListBase& RHICmdList, VulkanRHI::FStagingBuffer* UploadBuffer);
+
 	// View with all mips/layers
 	FVulkanView* DefaultView = nullptr;
 

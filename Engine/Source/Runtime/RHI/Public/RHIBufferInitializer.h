@@ -6,7 +6,7 @@
 #include "Templates/Function.h"
 
 // Structure used to allow optimal buffer initialization at creation time.
-// Should only ever be obtained by calling RHIBufferBeginCreate() and should be either moved for a RHIBufferEndCreate call or destroyed normally.
+// Should only ever be obtained by calling RHICreateBufferInitializer().
 // NO COPIES ALLOWED
 struct FRHIBufferInitializer
 {

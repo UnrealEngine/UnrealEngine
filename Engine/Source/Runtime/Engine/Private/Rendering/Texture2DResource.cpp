@@ -117,14 +117,18 @@ void FTexture2DResource::CreateTexture()
 	const FTexture2DMipMap* RequestedMip = GetPlatformMip(RequestedMipIdx);
 
 	// create texture with ResourceMem data when available
-	const FRHITextureCreateDesc Desc =
+	FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(TEXT("FTexture2DResource"), RequestedMip->SizeX, RequestedMip->SizeY, PixelFormat)
 		.SetNumMips(State.NumRequestedLODs)
 		.SetFlags(CreationFlags)
 		.SetExtData(PlatformData->GetExtData())
-		.SetBulkData(ResourceMem)
 		.SetClassName(Texture2DResourceName)
 		.SetOwnerName(GetOwnerName());
+
+	if (ResourceMem)
+	{
+		Desc.SetInitActionBulkData(ResourceMem);
+	}
 
 	TextureRHI = RHICreateTexture(Desc);
 
@@ -171,7 +175,6 @@ void FTexture2DResource::CreatePartiallyResidentTexture()
 		.SetNumMips(State.MaxNumLODs)
 		.SetFlags(CreationFlags | ETextureCreateFlags::Virtual)
 		.SetExtData(PlatformData->GetExtData())
-		.SetBulkData(ResourceMem)
 		.SetClassName(Texture2DResourceName)
 		.SetOwnerName(GetOwnerName());
 
@@ -237,22 +240,22 @@ uint64 FTexture2DResource::GetPlatformMipsSize(uint32 NumMips) const
 	return 0;
 }
 
-uint32 FTexture2DResource::CalculateTightPackedMipSize(int32 MipSizeX,int32 MipSizeY,EPixelFormat PixelFormat,
-	uint32 & OutPitch)
+uint32 FTexture2DResource::CalculateTightPackedMipSize(int32 MipSizeX, int32 MipSizeY, EPixelFormat PixelFormat, uint32& OutPitch)
 {
-	const uint32 BlockSizeX = GPixelFormats[PixelFormat].BlockSizeX;		// Block width in pixels
-	const uint32 BlockSizeY = GPixelFormats[PixelFormat].BlockSizeY;		// Block height in pixels
-	const uint32 BlockBytes = GPixelFormats[PixelFormat].BlockBytes;
-	uint32 NumColumns		= (MipSizeX + BlockSizeX - 1) / BlockSizeX;	// Num-of columns in the source data (in blocks)
-	uint32 NumRows			= (MipSizeY + BlockSizeY - 1) / BlockSizeY;	// Num-of rows in the source data (in blocks)
-	if ( PixelFormat == PF_PVRTC2 || PixelFormat == PF_PVRTC4 )
+	const FPixelFormatInfo& Format = GPixelFormats[PixelFormat];
+
+	uint32 NumColumns = FMath::DivideAndRoundUp(MipSizeX, Format.BlockSizeX); // Num-of columns in the source data (in blocks)
+	uint32 NumRows    = FMath::DivideAndRoundUp(MipSizeY, Format.BlockSizeY); // Num-of rows in the source data (in blocks)
+
+	if (PixelFormat == PF_PVRTC2 || PixelFormat == PF_PVRTC4)
 	{
 		// PVRTC has minimum 2 blocks width and height
 		NumColumns = FMath::Max<uint32>(NumColumns, 2);
 		NumRows = FMath::Max<uint32>(NumRows, 2);
 	}
-	const uint32 SrcPitch   = NumColumns * BlockBytes;						// Num-of bytes per row in the source data
-	const uint32 EffectiveSize = BlockBytes*NumColumns*NumRows;
+
+	const uint32 SrcPitch   = NumColumns * Format.BlockBytes; // Num-of bytes per row in the source data
+	const uint32 EffectiveSize = Format.BlockBytes * NumColumns * NumRows;
 
 	OutPitch = SrcPitch;
 	return EffectiveSize;

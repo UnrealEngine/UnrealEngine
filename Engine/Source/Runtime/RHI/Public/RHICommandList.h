@@ -921,7 +921,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		GDynamicRHI->RHIUpdateTexture2D(*this, Texture, MipIndex, UpdateRegion, SourcePitch, SourceData);
 	}
 
-	FORCEINLINE FTextureRHIRef CreateTexture(const FRHITextureCreateDesc& CreateDesc)
+	[[nodiscard]]
+	FORCEINLINE FRHITextureInitializer CreateTextureInitializer(const FRHITextureCreateDesc& CreateDesc)
 	{
 		LLM_SCOPE(EnumHasAnyFlags(CreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable) ? ELLMTag::RenderTargets : ELLMTag::Textures);
 
@@ -931,10 +932,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FRHITextureCreateDesc NewCreateDesc(CreateDesc);
 			NewCreateDesc.SetInitialState(RHIGetDefaultResourceState(CreateDesc.Flags, CreateDesc.BulkData != nullptr));
 
-			return GDynamicRHI->RHICreateTexture(*this, NewCreateDesc);
+			return GDynamicRHI->RHICreateTextureInitializer(*this, NewCreateDesc);
 		}
 
-		return GDynamicRHI->RHICreateTexture(*this, CreateDesc);
+		return GDynamicRHI->RHICreateTextureInitializer(*this, CreateDesc);
+	}
+
+	FORCEINLINE FTextureRHIRef CreateTexture(const FRHITextureCreateDesc& CreateDesc)
+	{
+		FRHITextureInitializer Initializer = CreateTextureInitializer(CreateDesc);
+		return Initializer.Finalize();
 	}
 
 	FORCEINLINE void UpdateFromBufferTexture2D(FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, FRHIBuffer* Buffer, uint32 BufferOffset)
@@ -1310,6 +1317,17 @@ protected:
 		PendingBufferUploads.Remove(InBuffer);
 	}
 
+	void AddPendingTextureUpload(FRHITexture* InTexture)
+	{
+		PendingTextureUploads.Emplace(InTexture);
+	}
+
+	void RemovePendingTextureUpload(FRHITexture* InTexture)
+	{
+		check(PendingTextureUploads.Contains(InTexture));
+		PendingTextureUploads.Remove(InTexture);
+	}
+
 protected:
 	FRHICommandBase*    Root            = nullptr;
 	FRHICommandBase**   CommandLink     = nullptr;
@@ -1485,6 +1503,7 @@ protected:
 	FRHIDrawStats DrawStats {};
 
 	TArray<FRHIBuffer*> PendingBufferUploads;
+	TArray<FRHITexture*> PendingTextureUploads;
 
 public:
 #if WITH_RHI_BREADCRUMBS
@@ -1545,6 +1564,7 @@ private:
 	friend class FRHIComputeCommandList_RecursiveHazardous;
 	friend struct FRHICommandSetGPUMask;
 	friend struct FRHIBufferInitializer;
+	friend struct FRHITextureInitializer;
 
 	template <typename RHICmdListType, typename LAMBDA>
 	friend struct TRHILambdaCommandMultiPipe;

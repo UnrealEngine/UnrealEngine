@@ -312,7 +312,8 @@ void FOpenGLViewport::Resize(uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen)
 				.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ResolveTargetable)
 				.DetermineInititialState();
 
-			BackBuffer = new FOpenGLTexture(RHICmdList, Desc);
+			BackBuffer = new FOpenGLTexture(Desc);
+			BackBuffer->Initialize(RHICmdList);
 		}
 
 		RHICmdList.EnqueueLambda([this, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen](FRHICommandListImmediate&)

@@ -596,7 +596,7 @@ bool FAVPlayerMovieStreamer::CheckForNextFrameAndCopy()
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("FAVPlayerMovieStreamer"), Width, Height, PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::NoTiling)
-			.SetBulkData(new FAppleMovieStreamerTexture2DResourceWrapper(TextureCacheRef));
+			.SetInitActionBulkData(new FAppleMovieStreamerTexture2DResourceWrapper(TextureCacheRef));
 
 		FTextureRHIRef MediaWrappedTexture = RHICreateTexture(Desc);
 

@@ -11,6 +11,7 @@ DynamicRHI.h: Dynamically bound Render Hardware Interface definitions.
 #include "RHIContext.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderLibrary.h"
+#include "RHITextureInitializer.h"
 #include "MultiGPU.h"
 #include "Serialization/MemoryLayout.h"
 #include "Containers/ArrayView.h"
@@ -505,10 +506,9 @@ public:
 	// FlushType: Flush Immediate
 	virtual bool RHIGetTextureMemoryVisualizeData(FColor* TextureData, int32 SizeX, int32 SizeY, int32 Pitch, int32 PixelSize) = 0;
 
-	/**
-	* Creates an RHI texture resource.
-	*/
-	virtual FTextureRHIRef RHICreateTexture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) = 0;
+	// Create a texture initializer, used for creating a RHITexture with data.
+	[[nodiscard]]
+	virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) = 0;
 
 	/**
 	* Thread-safe function that can be used to create a texture outside of the

@@ -16,7 +16,9 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Engine/Texture.h"
 #include "RHICoreStats.h"
+#include "RHITextureUtils.h"
 #include "RHICoreTexture.h"
+#include "RHICoreTextureInitializer.h"
 
 #if PLATFORM_ANDROID
 #include "ThirdParty/Android/detex/AndroidETC.h"
@@ -82,6 +84,18 @@ static FAutoConsoleVariableRef CVarTextureEvictionMinLRUCapacity(
 	,
 	ECVF_RenderThreadSafe
 );
+
+struct FScopedPackAlignment
+{
+	FScopedPackAlignment()
+	{
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	}
+	~FScopedPackAlignment()
+	{
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	}
+};
 
 /*-----------------------------------------------------------------------------
 	Texture allocator support.
@@ -329,12 +343,12 @@ FOpenGLTexture::FOpenGLTexture(FOpenGLTextureCreateDesc const& CreateDesc, GLuin
 	, bDepthStencil      (CreateDesc.bDepthStencil)
 	, bAlias             (true)
 	, bMultisampleRenderbuffer(CreateDesc.bMultisampleRenderbuffer)
-{}
+{
+}
 
 #if PLATFORM_ANDROID
 // Constructor for external hardware buffer.
-FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc, 
-	const AHardwareBuffer_Desc& HardwareBufferDesc, AHardwareBuffer* HardwareBuffer)
+FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc, const AHardwareBuffer_Desc& HardwareBufferDesc, AHardwareBuffer* HardwareBuffer)
 	: FRHITexture(CreateDesc)
 	, Target(CreateDesc.Target)
 	, Attachment(CreateDesc.Attachment)
@@ -392,10 +406,10 @@ FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCr
 
 	UpdateTextureStats(this, true);
 }
-#endif//PLATFORM_ANDROID
+#endif
 
 // Standard constructor.
-FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc)
+FOpenGLTexture::FOpenGLTexture(const FOpenGLTextureCreateDesc& CreateDesc)
 	: FRHITexture        (CreateDesc)
 	, Target             (CreateDesc.Target)
 	, Attachment         (CreateDesc.Attachment)
@@ -416,48 +430,9 @@ FOpenGLTexture::FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCr
 		EvictionParamsPtr = MakeUnique<FTextureEvictionParams>(CreateDesc.NumMips);
 	}
 
-	void* BulkDataPtr = nullptr;
-	uint64 BulkDataSize = 0;
-	bool bFreeBulkData = false;
-
-	if (CreateDesc.BulkData)
-	{
- 		if (RHICmdList.IsTopOfPipe())
-		{
-			// If bulk data is provided, and texture initialization is done by the RHI thread, it needs to be copied out of the FResourceBulkDataInterface.
-			// It is not safe to pass this pointer to the RHI thread, as the interface may have been stack allocated in the renderer.
-			// @todo: remove this memcpy when the new resource creation API is available.
-			BulkDataSize = CreateDesc.BulkData->GetResourceBulkDataSize();
-			BulkDataPtr = FMemory::Malloc(BulkDataSize);
-
-			FMemory::Memcpy(BulkDataPtr, CreateDesc.BulkData->GetResourceBulkData(), BulkDataSize);
-			bFreeBulkData = true;
-		}
-		else
-		{
-			// Otherwise, initialization will be done on this thread.
-			// Just use the raw pointer / size as-is.
-			BulkDataSize = CreateDesc.BulkData->GetResourceBulkDataSize();
-			BulkDataPtr = const_cast<void*>(CreateDesc.BulkData->GetResourceBulkData());
-		}
-	}
- 	RHICmdList.EnqueueLambda([this, BulkDataPtr, BulkDataSize, bFreeBulkData](FRHICommandListBase&)
-	{
-		FOpenGLDynamicRHI::Get().InitializeGLTexture(this, BulkDataPtr, BulkDataSize);
-		if (bFreeBulkData)
-		{
-			FMemory::Free(BulkDataPtr);
-		}
-	});
-
 	UpdateTextureStats(this, true);
 
 	PixelBuffers.AddZeroed(CreateDesc.NumMips * (bCubemap ? 6 : 1) * GetEffectiveSizeZ());
-
-	if (CreateDesc.BulkData)
-	{
-		CreateDesc.BulkData->Discard();
-	}
 }
 
 FOpenGLTexture::~FOpenGLTexture()
@@ -473,6 +448,14 @@ FOpenGLTexture::~FOpenGLTexture()
 
 	DeleteGLResource();
 	UpdateTextureStats(this, false);
+}
+
+void FOpenGLTexture::Initialize(FRHICommandListBase& RHICmdList)
+{
+	RHICmdList.EnqueueLambda([this](FRHICommandListBase&)
+	{
+		FOpenGLDynamicRHI::Get().InitializeGLTexture(this, nullptr, 0);
+	});
 }
 
 void FOpenGLTexture::DeleteGLResource()
@@ -677,53 +660,35 @@ void FOpenGLDynamicRHI::InitializeGLTextureInternal(FOpenGLTexture* Texture, voi
 
 		if (Target != GL_TEXTURE_EXTERNAL_OES)
 		{
-			auto EnumerateSubresources = [&](void const* Data, TFunctionRef<bool(GLenum Target, uint32 SizeX, uint32 SizeY, uint32 SizeZ, uint32 MipIndex, uint32 ArraySlice, void const* MipSliceData, uint32 MipSliceSize)> Callback)
+			using TEnumerationCallback = TFunctionRef<bool(GLenum Target, FUintVector3 Extent, uint32 MipIndex, uint32 ArraySlice, const void* MipSliceData, uint64 MipSliceSize)>;
+
+			auto EnumerateSubresources = [&](void const* Data, TEnumerationCallback&& Callback)
 			{
-				struct FScopedPackAlignment
-				{
-					 FScopedPackAlignment() { glPixelStorei(GL_UNPACK_ALIGNMENT, 1); }
-					~FScopedPackAlignment() { glPixelStorei(GL_UNPACK_ALIGNMENT, 4); }
-				} PackAlignment;
+				FScopedPackAlignment PackAlignment;
 
-				uint64 DataOffset = 0;
+				const FPixelFormatInfo& PixelFormat = GPixelFormats[Desc.Format];
 
-				for (uint32 MipIndex = 0; MipIndex < Desc.NumMips; ++MipIndex)
+				for (uint32 ArraySlice = 0; ArraySlice < Desc.ArraySize; ++ArraySlice)
 				{
-					for (uint32 ArraySlice = 0; ArraySlice < Desc.ArraySize; ++ArraySlice)
+					for (uint32 FaceIndex = 0; FaceIndex < (Desc.IsTextureCube() ? 6u : 1u); ++FaceIndex)
 					{
-						for (uint32 FaceIndex = 0; FaceIndex < (Desc.IsTextureCube() ? 6u : 1u); ++FaceIndex)
+						for (uint32 MipIndex = 0; MipIndex < Desc.NumMips; ++MipIndex)
 						{
-							const uint32 MipPixelSizeX = FMath::Max<uint32>(1u, Desc.Extent.X >> MipIndex);
-							const uint32 MipPixelSizeY = FMath::Max<uint32>(1u, Desc.Extent.Y >> MipIndex);
-							const uint32 MipPixelSizeZ = FMath::Max<uint32>(1u, Desc.Depth >> MipIndex);
+							uint64 SubresourceStride{};
+							uint64 SubresourceSize{};
+							uint64 ResourceOffset = UE::RHITextureUtils::CalculateSubresourceOffset(Desc, FaceIndex, ArraySlice, MipIndex, SubresourceStride, SubresourceSize);
+							const uint64 MipSize = SubresourceSize;
+
+							const FUintVector3 BlockCounts = UE::RHITextureUtils::CalculateMipBlockCounts(Desc, MipIndex);
+							const FUintVector3 MipExtents = FUintVector3(BlockCounts.X * PixelFormat.BlockSizeX, BlockCounts.Y * PixelFormat.BlockSizeY, BlockCounts.Z * PixelFormat.BlockSizeZ);
 
 							const GLenum CurrentTarget = Target == GL_TEXTURE_CUBE_MAP
 								? GL_TEXTURE_CUBE_MAP_POSITIVE_X + FaceIndex
 								: Target;
 
-							if (Data)
+							if (!Callback(CurrentTarget, MipExtents, MipIndex, ArraySlice, reinterpret_cast<const uint8*>(Data) + ResourceOffset, MipSize))
 							{
-								const uint32 MipBlockSizeX = FMath::DivideAndRoundUp<uint32>(MipPixelSizeX, GPixelFormats[Desc.Format].BlockSizeX);
-								const uint32 MipBlockSizeY = FMath::DivideAndRoundUp<uint32>(MipPixelSizeY, GPixelFormats[Desc.Format].BlockSizeY);
-								const uint32 MipBlockSizeZ = FMath::DivideAndRoundUp<uint32>(MipPixelSizeZ, GPixelFormats[Desc.Format].BlockSizeZ);
-
-								const uint32 MipNumBlocks = MipBlockSizeX * MipBlockSizeY * MipBlockSizeZ;
-								const uint32 MipSize = MipNumBlocks * GPixelFormats[Desc.Format].BlockBytes * Desc.ArraySize;
-
-								if (!Callback(CurrentTarget, MipPixelSizeX, MipPixelSizeY, MipPixelSizeZ, MipIndex, ArraySlice, Data, MipSize))
-									return;
-
-								DataOffset += MipSize;
-								if (DataOffset >= BulkDataSize)
-								{
-									// Reach the end of bulk data. Only pass nullptr to the callback for any subsequent mips / slices
-									Data = nullptr;
-								}
-							}
-							else
-							{
-								if (!Callback(CurrentTarget, MipPixelSizeX, MipPixelSizeY, MipPixelSizeZ, MipIndex, ArraySlice, nullptr, 0))
-									return;
+								return;
 							}
 						}
 					}
@@ -746,22 +711,20 @@ void FOpenGLDynamicRHI::InitializeGLTextureInternal(FOpenGLTexture* Texture, voi
 
 					if (BulkDataPtr)
 					{
-						EnumerateSubresources(BulkDataPtr, [&](GLenum CurrentTarget, uint32 MipSizeX, uint32 MipSizeY, uint32 MipSizeZ, uint32 MipIndex, uint32 ArraySlice, void const* MipSliceData, uint32 MipSliceSize)
+						EnumerateSubresources(BulkDataPtr, [&](GLenum CurrentTarget, FUintVector3 MipExtent, uint32 MipIndex, uint32 ArraySlice, void const* MipSliceData, uint32 MipSliceSize)
 						{
-							// Stop when there's no more bulk data
-							if (MipSliceData == nullptr)
-								return false;
-
 							if (GLFormat.bCompressed)
 							{
 								glCompressedTexSubImage2D(
 									CurrentTarget,
 									MipIndex,
 									0, 0, // X/Y offset
-									MipSizeX, MipSizeY,
+									MipExtent.X, MipExtent.Y,
 									GLFormat.Format,
 									MipSliceSize,
-									MipSliceData);
+									MipSliceData
+								);
+								GL_CHECK();
 							}
 							else
 							{
@@ -769,10 +732,12 @@ void FOpenGLDynamicRHI::InitializeGLTextureInternal(FOpenGLTexture* Texture, voi
 									CurrentTarget,
 									MipIndex,
 									0, 0, // X/Y offset
-									MipSizeX, MipSizeY,
+									MipExtent.X, MipExtent.Y,
 									GLFormat.Format,
 									GLFormat.Type,
-									MipSliceData);
+									MipSliceData
+								);
+								GL_CHECK();
 							}
 
 							return true;
@@ -797,22 +762,20 @@ void FOpenGLDynamicRHI::InitializeGLTextureInternal(FOpenGLTexture* Texture, voi
 					// Texture created with immutable storage. Now fill in the bulk data.
 					if (BulkDataPtr)
 					{
-						EnumerateSubresources(BulkDataPtr, [&](GLenum CurrentTarget, uint32 MipSizeX, uint32 MipSizeY, uint32 MipSizeZ, uint32 MipIndex, uint32 ArraySlice, void const* MipSliceData, uint32 MipSliceSize)
+						EnumerateSubresources(BulkDataPtr, [&](GLenum CurrentTarget, FUintVector3 MipExtent, uint32 MipIndex, uint32 ArraySlice, void const* MipSliceData, uint32 MipSliceSize)
 						{
-							// Stop when there's no more bulk data
-							if (MipSliceData == nullptr)
-								return false;
-
 							if (GLFormat.bCompressed)
 							{
 								glCompressedTexSubImage3D(
 									CurrentTarget,
 									MipIndex,
 									0, 0, ArraySlice, // X/Y/Z offset
-									MipSizeX, MipSizeY, MipSizeZ,
+									MipExtent.X, MipExtent.Y, MipExtent.Z,
 									GLFormat.Format,
 									MipSliceSize,
-									MipSliceData);
+									MipSliceData
+								);
+								GL_CHECK();
 							}
 							else
 							{
@@ -820,10 +783,12 @@ void FOpenGLDynamicRHI::InitializeGLTextureInternal(FOpenGLTexture* Texture, voi
 									CurrentTarget,
 									MipIndex,
 									0, 0, ArraySlice, // X/Y/Z offset
-									MipSizeX, MipSizeY, MipSizeZ,
+									MipExtent.X, MipExtent.Y, MipExtent.Z,
 									GLFormat.Format,
 									GLFormat.Type,
-									MipSliceData);
+									MipSliceData
+								);
+								GL_CHECK();
 							}
 
 							return true;
@@ -941,71 +906,103 @@ void FOpenGLDynamicRHI::ResolveTexture(FOpenGLTexture* Texture, uint32 MipIndex,
 	// next operation that needs the stage will switch something else in on it.
 }
 
-uint32 FOpenGLTexture::GetLockSize(uint32 InMipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride)
+uint32 FOpenGLTexture::GetLockSize(uint32 InMipIndex, EResourceLockMode LockMode, uint32& DestStride)
 {
 	check(LockMode != EResourceLockMode::RLM_WriteOnly_NoOverwrite);
-	// Calculate the dimensions of the mip-map.
-	EPixelFormat PixelFormat = this->GetFormat();
-	const uint32 BlockSizeX = GPixelFormats[PixelFormat].BlockSizeX;
-	const uint32 BlockSizeY = GPixelFormats[PixelFormat].BlockSizeY;
-	const uint32 BlockBytes = GPixelFormats[PixelFormat].BlockBytes;
-	const uint32 MipSizeX = FMath::Max(this->GetSizeX() >> InMipIndex, BlockSizeX);
-	const uint32 MipSizeY = FMath::Max(this->GetSizeY() >> InMipIndex, BlockSizeY);
-	uint32 NumBlocksX = (MipSizeX + BlockSizeX - 1) / BlockSizeX;
-	uint32 NumBlocksY = (MipSizeY + BlockSizeY - 1) / BlockSizeY;
-	const uint32 MipBytes = NumBlocksX * NumBlocksY * BlockBytes;
-	DestStride = NumBlocksX * BlockBytes;
-	return MipBytes;
+	uint64 LargerStride{};
+	const uint64 MipSize = UE::RHITextureUtils::CalculateTextureMipSize(GetDesc(), InMipIndex, LargerStride);
+
+	DestStride = static_cast<uint32>(LargerStride);
+	return MipSize;
 }
 
-void FOpenGLTexture::Fill2DGLTextureImage(const FOpenGLTextureFormat& GLFormat, const bool bSRGB, uint32 MipIndex, const void* BufferOrPBOOffset, uint32 ImageSize, uint32 ArrayIndex)
+void FOpenGLTexture::FillGLTextureImage(const FOpenGLTextureFormat& GLFormat, bool bSRGB, uint32 MipIndex, uint32 ArrayIndex, const FUintVector3& MipExtents, const void* BufferOrPBOOffset, size_t ImageSize)
 {
-	if (GLFormat.bCompressed)
+	FScopedPackAlignment PackAlignment;
+
+	if (GetDesc().IsTextureArray() || GetDesc().IsTexture3D())
 	{
-		if (GetAllocatedStorageForMip(MipIndex,ArrayIndex))
+		const GLsizei Depth = 1;
+
+		if (GLFormat.bCompressed)
 		{
-			glCompressedTexSubImage2D(
-				bCubemap ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + ArrayIndex : Target,
+			FOpenGL::CompressedTexSubImage3D(
+				Target,
 				MipIndex,
-				0,
-				0,
-				FMath::Max<uint32>(1,(this->GetSizeX() >> MipIndex)),
-				FMath::Max<uint32>(1,(this->GetSizeY() >> MipIndex)),
+				0, 0, ArrayIndex,
+				MipExtents.X, MipExtents.Y, Depth,
 				GLFormat.InternalFormat[bSRGB],
 				ImageSize,
-				BufferOrPBOOffset);	// offset into PBO
+				BufferOrPBOOffset
+			);
+			GL_CHECK();
 		}
 		else
 		{
-			glCompressedTexImage2D(
-				bCubemap ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + ArrayIndex : Target,
+			check(FOpenGL::SupportsTexture3D());
+			FOpenGL::TexSubImage3D(
+				Target,
 				MipIndex,
-				GLFormat.InternalFormat[bSRGB],
-				FMath::Max<uint32>(1,(this->GetSizeX() >> MipIndex)),
-				FMath::Max<uint32>(1,(this->GetSizeY() >> MipIndex)),
-				0,
-				ImageSize,
-				BufferOrPBOOffset);	// offset into PBO
-			SetAllocatedStorageForMip(MipIndex,ArrayIndex);
+				0, 0, ArrayIndex,
+				MipExtents.X, MipExtents.Y, Depth,
+				GLFormat.Format,
+				GLFormat.Type,
+				BufferOrPBOOffset
+			);
+			GL_CHECK();
 		}
 	}
 	else
 	{
-		// All construction paths should have called TexStorage2D or TexImage2D. So we will
-		// always call TexSubImage2D.
-		check(GetAllocatedStorageForMip(MipIndex,ArrayIndex) == true);
-		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-		glTexSubImage2D(
-			bCubemap ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + ArrayIndex : Target,
-			MipIndex,
-			0,
-			0,
-			FMath::Max<uint32>(1,(this->GetSizeX() >> MipIndex)),
-			FMath::Max<uint32>(1,(this->GetSizeY() >> MipIndex)),
-			GLFormat.Format,
-			GLFormat.Type,
-			BufferOrPBOOffset);	// offset into PBO
-		glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+		const GLenum ActualTarget = bCubemap ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + ArrayIndex : Target;
+
+		if (GLFormat.bCompressed)
+		{
+			if (GetAllocatedStorageForMip(MipIndex, ArrayIndex))
+			{
+				glCompressedTexSubImage2D(
+					ActualTarget,
+					MipIndex,
+					0, 0,
+					MipExtents.X, MipExtents.Y,
+					GLFormat.InternalFormat[bSRGB],
+					ImageSize,
+					BufferOrPBOOffset
+				);
+				GL_CHECK();
+			}
+			else
+			{
+				glCompressedTexImage2D(
+					ActualTarget,
+					MipIndex,
+					GLFormat.InternalFormat[bSRGB],
+					MipExtents.X, MipExtents.Y,
+					0,
+					ImageSize,
+					BufferOrPBOOffset
+				);
+				GL_CHECK();
+
+				SetAllocatedStorageForMip(MipIndex, ArrayIndex);
+			}
+		}
+		else
+		{
+			// All construction paths should have called TexStorage2D or TexImage2D. So we will always call TexSubImage2D.
+			check(GetAllocatedStorageForMip(MipIndex, ArrayIndex) == true);
+
+			glTexSubImage2D(
+				ActualTarget,
+				MipIndex,
+				0, 0,
+				MipExtents.X, MipExtents.Y,
+				GLFormat.Format,
+				GLFormat.Type,
+				BufferOrPBOOffset
+			);
+			GL_CHECK();
+		}
 	}
 }
 
@@ -1016,7 +1013,7 @@ void* FOpenGLTexture::Lock(uint32 InMipIndex,uint32 ArrayIndex,EResourceLockMode
 
 	SCOPE_CYCLE_COUNTER(STAT_OpenGLLockTextureTime);
 	
-	const uint32 MipBytes = GetLockSize(InMipIndex, ArrayIndex, LockMode, DestStride);
+	const uint32 MipBytes = GetLockSize(InMipIndex, LockMode, DestStride);
 
 	check(!IsEvicted() || ArrayIndex==0);
 	void* result = NULL;
@@ -1136,6 +1133,8 @@ void FOpenGLTexture::Unlock(uint32 MipIndex,uint32 ArrayIndex)
 	const int32 BufferIndex = MipIndex * (bCubemap ? 6 : 1) * this->GetEffectiveSizeZ() + ArrayIndex;
 	const FOpenGLTextureFormat& GLFormat = GOpenGLTextureFormats[this->GetFormat()];
 	const bool bSRGB = EnumHasAnyFlags(this->GetFlags(), TexCreate_SRGB);
+
+	check(BufferIndex < PixelBuffers.Num());
 	TRefCountPtr<FOpenGLPixelBuffer> PixelBuffer = PixelBuffers[BufferIndex];
 
 	check(IsValidRef(PixelBuffer));
@@ -1213,46 +1212,9 @@ void FOpenGLTexture::Unlock(uint32 MipIndex,uint32 ArrayIndex)
 		// Use a texture stage that's not likely to be used for draws, to avoid waiting
 		FOpenGLDynamicRHI::Get().CachedSetupTextureStage(FOpenGL::GetMaxCombinedTextureImageUnits() - 1, Target, GetResource(), -1, this->GetNumMips());
 
-		if (GetDesc().IsTextureArray() || GetDesc().IsTexture3D())
-		{
-			if (GLFormat.bCompressed)
-			{
-				FOpenGL::CompressedTexSubImage3D(
-					Target,
-					MipIndex,
-					0,
-					0,
-					ArrayIndex,
-					FMath::Max<uint32>(1,(this->GetSizeX() >> MipIndex)),
-					FMath::Max<uint32>(1,(this->GetSizeY() >> MipIndex)),
-					1,
-					GLFormat.InternalFormat[bSRGB],
-					PixelBuffer->GetSize(),
-					0);
-			}
-			else
-			{
-				glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-				check( FOpenGL::SupportsTexture3D() );
-				FOpenGL::TexSubImage3D(
-					Target,
-					MipIndex,
-					0,
-					0,
-					ArrayIndex,
-					FMath::Max<uint32>(1,(this->GetSizeX() >> MipIndex)),
-					FMath::Max<uint32>(1,(this->GetSizeY() >> MipIndex)),
-					1,
-					GLFormat.Format,
-					GLFormat.Type,
-					0);	// offset into PBO
-				glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-			}
-		}
-		else
-		{
-			Fill2DGLTextureImage(GLFormat, bSRGB, MipIndex, 0, PixelBuffer->GetSize(), ArrayIndex);
-		}
+		const FUintVector3 MipExtents = UE::RHITextureUtils::CalculateMipExtents(GetDesc(), MipIndex);
+
+		FillGLTextureImage(GLFormat, bSRGB, MipIndex, ArrayIndex, MipExtents, nullptr, PixelBuffer->GetSize());
 	}
 
 	//need to free PBO if we aren't keeping shadow copies
@@ -1297,12 +1259,14 @@ void FOpenGLTexture::RestoreEvictedGLResource(bool bAttemptToRetainMips)
 
 	FOpenGLDynamicRHI::Get().CachedBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 
-	for (int i = EvictionParamsPtr->MipImageData.Num() - 1; i >= 0; i--)
+	for (int32 MipIndex = EvictionParamsPtr->MipImageData.Num() - 1; MipIndex >= 0; MipIndex--)
 	{
-		auto& MipMem = EvictionParamsPtr->MipImageData[i];
-		if(MipMem.Num())
+		TConstArrayView<uint8> MipMem = EvictionParamsPtr->MipImageData[MipIndex];
+		if (MipMem.Num())
 		{
-			Fill2DGLTextureImage(GLFormat, bSRGB, i, MipMem.GetData(), MipMem.Num(), 0);
+			const FUintVector3 MipExtents = UE::RHITextureUtils::CalculateMipExtents(GetDesc(), MipIndex);
+
+			FillGLTextureImage(GLFormat, bSRGB, MipIndex, 0, MipExtents, MipMem.GetData(), MipMem.Num());
 		}
 	}
 
@@ -1471,13 +1435,95 @@ void FOpenGLTexture::CloneViaCopyImage(FOpenGLTexture* Src, uint32 InNumMips, in
 	2D texture support.
 -----------------------------------------------------------------------------*/
 
-FTextureRHIRef FOpenGLDynamicRHI::RHICreateTexture(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
+static UE::RHICore::FDefaultLayoutTextureInitializer CreateWritableTextureInitializer(FRHICommandListBase& RHICmdList, FOpenGLTexture* Texture, const FRHITextureCreateDesc& CreateDesc)
+{
+	const uint64 WritableMemorySize = UE::RHITextureUtils::CalculateTextureSize(CreateDesc);
+	void* WritableMemory = FMemory::Malloc(WritableMemorySize, 16);
+
+	// TODO: when not evicted, we can use PixelBuffer memory for the Initializer. This may get too complicated to justify.
+
+	return UE::RHICore::FDefaultLayoutTextureInitializer(RHICmdList, Texture, WritableMemory, WritableMemorySize,
+		[Texture = TRefCountPtr<FOpenGLTexture>(Texture), WritableMemory = UE::RHICore::FInitializerScopedMemory(WritableMemory), WritableMemorySize](FRHICommandListBase& RHICmdList) mutable
+		{
+			RHICmdList.EnqueueLambda(
+				[Texture, WritableMemory = MoveTemp(WritableMemory), WritableMemorySize](FRHICommandListBase& RHICmdList)
+				{
+					FOpenGLDynamicRHI::Get().InitializeGLTexture(Texture, nullptr, 0);
+
+					const FRHITextureDesc& TextureDesc = Texture->GetDesc();
+					const uint32 FaceCount = TextureDesc.IsTextureCube() ? 6 : 1;
+
+					for (uint32 FaceIndex = 0; FaceIndex < FaceCount; FaceIndex++)
+					{
+						for (uint32 ArrayIndex = 0; ArrayIndex < TextureDesc.ArraySize; ArrayIndex++)
+						{
+							for (uint32 MipIndex = 0; MipIndex < TextureDesc.NumMips; MipIndex++)
+							{
+								uint64 SubresourceStride = 0;
+								uint64 SubresourceSize = 0;
+								const uint64 Offset = UE::RHITextureUtils::CalculateSubresourceOffset(TextureDesc, FaceIndex, ArrayIndex, MipIndex, SubresourceStride, SubresourceSize);
+
+								check((Offset + SubresourceSize) <= WritableMemorySize);
+
+								const uint32 GLArrayIndex = FaceIndex + ArrayIndex * FaceCount;
+
+								uint32 DestStride = 0;
+								void* DestinationMemory = Texture->Lock(MipIndex, GLArrayIndex, RLM_WriteOnly, DestStride);
+
+								FMemory::Memcpy(DestinationMemory, reinterpret_cast<const uint8*>(WritableMemory.Pointer) + Offset, SubresourceSize);
+								Texture->Unlock(MipIndex, GLArrayIndex);
+							}
+						}
+					}
+				}
+			);
+
+			return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
+		}
+	);
+}
+
+FRHITextureInitializer FOpenGLDynamicRHI::RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc)
 {
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
-	return new FOpenGLTexture(RHICmdList, CreateDesc);
+
+	FOpenGLTexture* Texture = new FOpenGLTexture(CreateDesc);
+
+	if (CreateDesc.InitAction == ERHITextureInitAction::Default)
+	{
+		return UE::RHICore::FBaseTextureInitializerImplementation(RHICmdList, Texture,
+			[Texture = TRefCountPtr<FOpenGLTexture>(Texture)](FRHICommandListBase& RHICmdList) mutable
+			{
+				Texture->Initialize(RHICmdList);
+				return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
+			}
+		);
+	}
+
+	if (CreateDesc.InitAction == ERHITextureInitAction::BulkData)
+	{
+		check(CreateDesc.BulkData);
+
+		UE::RHICore::FDefaultLayoutTextureInitializer Initializer = CreateWritableTextureInitializer(RHICmdList, Texture, CreateDesc);
+		check(CreateDesc.BulkData->GetResourceBulkDataSize() <= Initializer.GetWritableSize());
+
+		FMemory::Memcpy(Initializer.GetWritableData(), CreateDesc.BulkData->GetResourceBulkData(), CreateDesc.BulkData->GetResourceBulkDataSize());
+
+		CreateDesc.BulkData->Discard();
+
+		return MoveTemp(Initializer);
+	}
+
+	if (CreateDesc.InitAction == ERHITextureInitAction::Initializer)
+	{
+		return CreateWritableTextureInitializer(RHICmdList, Texture, CreateDesc);
+	}
+
+	return UE::RHICore::HandleUnknownTextureInitializerInitAction(RHICmdList, CreateDesc);
 }
+
 
 FTextureRHIRef FOpenGLDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent)
 {
@@ -1547,11 +1593,13 @@ FTextureRHIRef FOpenGLDynamicRHI::RHIAsyncReallocateTexture2D(FRHITexture* Textu
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
 
-	FOpenGLTexture* NewTexture = new FOpenGLTexture(RHICmdList, CreateDesc);
+	FOpenGLTexture* NewTexture = new FOpenGLTexture(CreateDesc);
 
 	RHICmdList.EnqueueLambda([OldTexture, NewTexture, SourceMipCount, NewMipCount, RequestStatus](FRHICommandListImmediate& RHICmdList)
 	{
 		VERIFY_GL_SCOPE();
+
+		NewTexture->Initialize(RHICmdList);
 
 		// Use the GPU to asynchronously copy the old mip-maps into the new texture.
 		const uint32 NumSharedMips = FMath::Min(SourceMipCount, NewMipCount);
@@ -1634,6 +1682,7 @@ void FOpenGLDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHI
 				GLFormat.Format,
 				UpdatePitch * FMath::DivideAndRoundUp<uint32>(UpdateRegion.Height, FormatInfo.BlockSizeY),
 				UpdateMemory);
+			GL_CHECK();
 		}
 		else
 		{
@@ -1645,6 +1694,7 @@ void FOpenGLDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHI
 				GLFormat.Format,
 				GLFormat.Type,
 				UpdateMemory);
+			GL_CHECK();
 		}
 
 		glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -1999,11 +2049,11 @@ FRHILockTextureResult FOpenGLDynamicRHI::RHILockTexture(FRHICommandListImmediate
 
 		RHITHREAD_GLTRACE_BLOCKING;
 		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		Result.ByteCount = Texture->GetLockSize(Arguments.MipIndex, ArrayIndex, RLM_ReadOnly, Result.Stride);
+		Result.ByteCount = Texture->GetLockSize(Arguments.MipIndex, RLM_ReadOnly, Result.Stride);
 	}
 	else
 	{
-		Result.ByteCount = Texture->GetLockSize(Arguments.MipIndex, 0, RLM_WriteOnly, Result.Stride);
+		Result.ByteCount = Texture->GetLockSize(Arguments.MipIndex, RLM_WriteOnly, Result.Stride);
 		Result.Data = FMemory::Malloc(Result.ByteCount, 16);
 	}
 

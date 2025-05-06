@@ -174,7 +174,7 @@ public:
 			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create3D(TEXT("FVectorFieldStaticResource"), SizeX, SizeY, SizeZ, PF_FloatRGBA)
 				.SetFlags(ETextureCreateFlags::ShaderResource)
-				.SetBulkData(&BulkDataInterface);
+				.SetInitActionBulkData(&BulkDataInterface);
 
 			VolumeTextureRHI = RHICreateTexture(Desc);
 

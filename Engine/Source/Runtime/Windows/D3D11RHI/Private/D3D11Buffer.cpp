@@ -201,7 +201,7 @@ FRHIBufferInitializer FD3D11DynamicRHI::RHICreateBufferInitializer(FRHICommandLi
 		void* UploadMemory = FMemory::Malloc(CreateDesc.Size, 16);
 
 		return UE::RHICore::FCustomBufferInitializer(RHICmdList, Buffer, UploadMemory, CreateDesc.Size,
-			[this, Buffer = TRefCountPtr<FD3D11Buffer>(Buffer), UploadMemory = UE::RHICore::FScopedMemory(UploadMemory)](FRHICommandListBase& RHICmdList) mutable
+			[this, Buffer = TRefCountPtr<FD3D11Buffer>(Buffer), UploadMemory = UE::RHICore::FInitializerScopedMemory(UploadMemory)](FRHICommandListBase& RHICmdList) mutable
 			{
 				FinalizeCreateBufferInternal(Buffer, TConstArrayView<uint8>(reinterpret_cast<const uint8*>(UploadMemory.Pointer), Buffer->GetDesc().Size));
 				return TRefCountPtr<FRHIBuffer>(MoveTemp(Buffer));

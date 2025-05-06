@@ -1941,6 +1941,18 @@ using FRHITextureCreateInfo = FRHITextureDesc;
 
 extern RHI_API ERHIAccess RHIGetDefaultResourceState(ETextureCreateFlags InUsage, bool bInHasInitialData);
 
+enum class ERHITextureInitAction
+{
+	// Default for the RHI, data can be "undefined" after creation.
+	Default,
+
+	// Upload data from a provided FResourceBulkDataInterface. This data will be discarded after it's used.
+	BulkData,
+
+	// Caller will use FRHITextureInitializer to set the initial texture contents.
+	Initializer,
+};
+
 struct FRHITextureCreateDesc : public FRHITextureDesc
 {
 	static FRHITextureCreateDesc Create(const TCHAR* InDebugName, ETextureDimension InDimension)
@@ -2051,10 +2063,14 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 		, FResourceBulkDataInterface* InBulkData     = nullptr
 		)
 		: FRHITextureDesc(InDesc)
-		, InitialState   (InInitialState)
-		, DebugName      (InDebugName)
-		, BulkData       (InBulkData)
-	{}
+		, DebugName(InDebugName)
+		, InitialState(InInitialState)
+	{
+		if (InBulkData)
+		{
+			SetInitActionBulkData(InBulkData);
+		}
+	}
 
 	void CheckValidity() const
 	{
@@ -2077,27 +2093,75 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 	FRHITextureCreateDesc& SetDimension(ETextureDimension InDimension)         { Dimension = InDimension;                  return *this; }
 	FRHITextureCreateDesc& SetFormat(EPixelFormat InFormat)                    { Format = InFormat;                        return *this; }
 	FRHITextureCreateDesc& SetUAVFormat(EPixelFormat InUAVFormat)              { UAVFormat = InUAVFormat;                  return *this; }
-	FRHITextureCreateDesc& SetInitialState(ERHIAccess InInitialState)          { InitialState = InInitialState;            return *this; }
 	FRHITextureCreateDesc& SetDebugName(const TCHAR* InDebugName)              { DebugName = InDebugName;                  return *this; }
+	FRHITextureCreateDesc& SetInitialState(ERHIAccess InInitialState)          { InitialState = InInitialState;            return *this; }
+	FRHITextureCreateDesc& SetInitAction(ERHITextureInitAction InInitAction)   { InitAction = InInitAction;                return *this; }
 	FRHITextureCreateDesc& SetGPUMask(FRHIGPUMask InGPUMask)                   { GPUMask = InGPUMask;                      return *this; }
-	FRHITextureCreateDesc& SetBulkData(FResourceBulkDataInterface* InBulkData) { BulkData = InBulkData;                    return *this; }
-	FRHITextureCreateDesc& DetermineInititialState()                           { if (InitialState == ERHIAccess::Unknown) InitialState = RHIGetDefaultResourceState(Flags, BulkData != nullptr); return *this; }
-	FRHITextureCreateDesc& SetFastVRAMPercentage(float In)                     { FastVRAMPercentage = uint8(FMath::Clamp(In, 0.f, 1.0f) * 0xFF); return *this; }
 	FRHITextureCreateDesc& SetClassName(const FName& InClassName)			   { ClassName = InClassName;				   return *this; }
 	FRHITextureCreateDesc& SetOwnerName(const FName& InOwnerName)			   { OwnerName = InOwnerName;                  return *this; }
-	FName GetTraceClassName() const											   { const static FLazyName FRHITextureName(TEXT("FRHITexture")); return (ClassName == NAME_None) ? FRHITextureName : ClassName; }
 
-	/* The RHI access state that the resource will be created in. */
-	ERHIAccess InitialState = ERHIAccess::Unknown;
+	FRHITextureCreateDesc& SetFastVRAMPercentage(float InFastVRAMPercentage)
+	{
+		FastVRAMPercentage = uint8(FMath::Clamp(InFastVRAMPercentage, 0.f, 1.0f) * 0xFF);
+		return *this;
+	}
+
+	FRHITextureCreateDesc& DetermineInititialState()
+	{
+		if (InitialState == ERHIAccess::Unknown)
+		{
+			InitialState = RHIGetDefaultResourceState(Flags, BulkData != nullptr);
+		}
+		return *this;
+	}
+
+	FRHITextureCreateDesc& SetInitActionNone()
+	{
+		return SetInitAction(ERHITextureInitAction::Default);
+	}
+	FRHITextureCreateDesc& SetInitActionInitializer()
+	{
+		return SetInitAction(ERHITextureInitAction::Initializer);
+	}
+	FRHITextureCreateDesc& SetInitActionBulkData(FResourceBulkDataInterface* InBulkData)
+	{
+		BulkData = InBulkData;
+		return SetInitAction(ERHITextureInitAction::BulkData);
+	}
+
+	UE_DEPRECATED(5.6, "SetBulkData has been renamed to SetInitActionBulkData")
+	FRHITextureCreateDesc& SetBulkData(FResourceBulkDataInterface* InBulkData)
+	{
+		if (InBulkData)
+		{
+			SetInitActionBulkData(InBulkData);
+		}
+		return *this;
+	}
+
+	FName GetTraceClassName() const
+	{
+		const static FLazyName FRHITextureName(TEXT("FRHITexture"));
+		return (ClassName == NAME_None) ? FRHITextureName : ClassName;
+	}
 
 	/* A friendly name for the resource. */
 	const TCHAR* DebugName = nullptr;
 
+	/* The RHI access state that the resource will be created in. */
+	ERHIAccess InitialState = ERHIAccess::Unknown;
+
+	/* Tells how to initialize (or not) the texture's data. */
+	ERHITextureInitAction InitAction = ERHITextureInitAction::Default;
+
 	/* Optional initial data to fill the resource with. */
 	FResourceBulkDataInterface* BulkData = nullptr;
 
-	FName ClassName = NAME_None;	// The owner class of FRHITexture used for Insight asset metadata tracing
-	FName OwnerName = NAME_None;	// The owner name used for Insight asset metadata tracing
+	/* The owner class of FRHITexture used for Insight asset metadata tracing */
+	FName ClassName = NAME_None;
+
+	/* The owner name used for Insight asset metadata tracing */
+	FName OwnerName = NAME_None;
 };
 
 class FRHITexture : public FRHIViewableResource

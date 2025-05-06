@@ -328,7 +328,7 @@ struct FTextureReadBuffer2D
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(InDebugName, SizeX, SizeY, Format)
 			.SetFlags(Flags)
-			.SetBulkData(InBulkData);
+			.SetInitActionBulkData(InBulkData);
 
 		Buffer = RHICreateTexture(Desc);
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));

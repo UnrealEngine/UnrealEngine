@@ -136,8 +136,10 @@ void FTexture3DResource::CreateTexture()
 		if (GUseTexture3DBulkDataRHI)
 		{
 			InitialData.MergeMips(State.MaxNumLODs);
-			Desc.SetBulkData(&InitialData);
+			Desc.SetInitActionBulkData(&InitialData);
 		}
+
+		Desc.DetermineInititialState();
 
 		TextureRHI = RHICreateTexture(Desc);
 	}
