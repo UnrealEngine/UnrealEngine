@@ -4072,10 +4072,9 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	CommitEyesSettings(InMetaHumanCharacter, InPresetCharacter->EyesSettings);
 	CommitHeadModelSettings(InMetaHumanCharacter, InPresetCharacter->HeadModelSettings);
 
-	TNotNull<UMetaHumanCollection*> InCollection = InPresetCharacter->GetMutableInternalCollection();	
-	TNotNull<UMetaHumanCollection*> OutCollection = InMetaHumanCharacter->GetMutableInternalCollection();	
+	TNotNull<UMetaHumanCollection*> TargetCollection = InMetaHumanCharacter->GetMutableInternalCollection();	
 	TArray<FName> SpecificationSlotNames;
-	OutCollection->GetPipeline()->GetSpecification()->Slots.GetKeys(SpecificationSlotNames);
+	TargetCollection->GetPipeline()->GetSpecification()->Slots.GetKeys(SpecificationSlotNames);
 	// Remove all the existing palette items from the editing character.
 	for (FName SlotName : SpecificationSlotNames)
 	{
@@ -4083,11 +4082,26 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		{
 			continue;
 		}
-
-		OutCollection->RemoveAllItemsForSlot(SlotName);
+		TargetCollection->RemoveAllItemsForSlot(SlotName);
 	}
-	const TArray<FMetaHumanCharacterPaletteItem>& PresetItems = InCollection->GetItems();
+	// Remove all existing selections from Target instance.
+	TNotNull<UMetaHumanCharacterInstance*> TargetInstance = TargetCollection->GetMutableDefaultInstance();
+	TArray<FMetaHumanPipelineSlotSelectionData> ExistingSlotSelections = TargetInstance->GetSlotSelectionData();
+	for (const FMetaHumanPipelineSlotSelectionData& ExistingSelection : ExistingSlotSelections)
+	{
+		if (ExistingSelection.Selection.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
+		{
+			continue;
+		}
+		if (!TargetInstance->TryRemoveSlotSelection(ExistingSelection.Selection))
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Could not remove slot selection %s from the character mutable instance."), *ExistingSelection.Selection.SlotName.ToString());
+		}
+	}
+	TNotNull<UMetaHumanCollection*> SourceCollection = InPresetCharacter->GetMutableInternalCollection();	
+	const TArray<FMetaHumanCharacterPaletteItem>& PresetItems = SourceCollection->GetItems();
 	InitFromPresetTask.EnterProgressFrame();
+	// Copy all used collection items.
 	for (int32 ItemIndex = 0; ItemIndex < PresetItems.Num(); ItemIndex++)
 	{
 		const FMetaHumanCharacterPaletteItem& PresetItem = PresetItems[ItemIndex];
@@ -4097,32 +4111,48 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		{
 			continue;
 		}
-		FMetaHumanCharacterPaletteItem CopyItem;
-		CopyItem.DisplayName = PresetItem.DisplayName;
-		CopyItem.SlotName = PresetItem.SlotName;
-		CopyItem.Variation = PresetItem.Variation;
 
-		if (PresetItem.WardrobeItem->IsExternal())
+		FMetaHumanPaletteItemKey PaletteItemKey = PresetItem.GetItemKey();
+		const FMetaHumanPipelineSlotSelection SlotSelectionItem(PresetItem.SlotName, PaletteItemKey);
+		if (SourceCollection->GetMutableDefaultInstance()->ContainsSlotSelection(SlotSelectionItem))
 		{
-			CopyItem.WardrobeItem = PresetItem.WardrobeItem;
-		}
-		else
-		{
-			CopyItem.WardrobeItem = DuplicateObject<UMetaHumanWardrobeItem>(PresetItem.WardrobeItem, OutCollection);
-		}
+			FMetaHumanCharacterPaletteItem CopyItem;
+			CopyItem.DisplayName = PresetItem.DisplayName;
+			CopyItem.SlotName = PresetItem.SlotName;
+			CopyItem.Variation = PresetItem.Variation;
 
-		ensure(OutCollection->TryAddItem(CopyItem));
-		FMetaHumanPaletteItemKey PaletteItemKey = CopyItem.GetItemKey();
-		const FMetaHumanPipelineSlotSelection SlotSelectionItem(CopyItem.SlotName, PaletteItemKey);
-		const FMetaHumanCharacterPipelineSlot* Slot = OutCollection->GetPipeline()->GetSpecification()->Slots.Find(CopyItem.SlotName);
-		if (Slot->bAllowsMultipleSelection)
-		{
-			ensure(OutCollection->GetMutableDefaultInstance()->TryAddSlotSelection(SlotSelectionItem));
+			if (PresetItem.WardrobeItem->IsExternal())
+			{
+				CopyItem.WardrobeItem = PresetItem.WardrobeItem;
+			}
+			else
+			{
+				CopyItem.WardrobeItem = DuplicateObject<UMetaHumanWardrobeItem>(PresetItem.WardrobeItem, TargetCollection);
+			}
+
+			if ((TargetCollection->TryAddItem(CopyItem)))
+			{
+				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Failed to copy wardobe item %s from a preset."), *CopyItem.DisplayName.ToString());
+			}
 		}
-		else
+	}
+
+	// Copy over all selections from Source instance.
+	TNotNull<const UMetaHumanCharacterInstance*> SourceInstance = SourceCollection->GetMutableDefaultInstance();
+	for (const FMetaHumanPipelineSlotSelectionData& SourceSelectionData : SourceInstance->GetSlotSelectionData())
+	{
+		if (SourceSelectionData.Selection.SlotName != UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
-			OutCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(CopyItem.SlotName, PaletteItemKey);
+			if (!TargetInstance->TryAddSlotSelection(SourceSelectionData.Selection))
+			{
+				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Failed to copy wardrobe %s selection from a preset."), *SourceSelectionData.Selection.SlotName.ToString());
+			}
 		}
+	}
+	// Copy parameter overrides from Source instance.
+	for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& Pair : SourceInstance->GetOverriddenInstanceParameters())
+	{
+		TargetInstance->OverrideInstanceParameters(Pair.Key, Pair.Value);
 	}
 
 	FInstancedStruct BuildInput;
@@ -4140,7 +4170,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TypedBuildInput.EditorPreviewCharacter = InMetaHumanCharacter->GetInternalCollectionKey();
 	}
 	
-	OutCollection->Build(
+	TargetCollection->Build(
 		BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
