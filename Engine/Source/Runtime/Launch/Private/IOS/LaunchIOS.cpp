@@ -318,7 +318,11 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 
 #if !PLATFORM_TVOS
 	// reset badge count on launch
+	// Deprecated iOS17 - suppress warning if deployment target	> iOS17
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 	Application.applicationIconBadgeNumber = 0;
+#pragma clang diagnostic pop
 #endif
 	
 #endif

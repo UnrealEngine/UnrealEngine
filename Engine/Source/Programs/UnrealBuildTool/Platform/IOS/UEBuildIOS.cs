@@ -398,10 +398,19 @@ namespace UnrealBuildTool
 						return "16.0";
 					case "IOS_17":
 						return "17.0";
+					case "IOS_18":
+						return "18.0";
 					case "IOS_Minimum":
 					default:
-						// default to the UE min in IOS_SDK.json
-						return UEBuildPlatformSDK.GetSDKForPlatform("IOS")!.GetSoftwareInfo()!.Min!;
+						if (String.IsNullOrEmpty(MinimumIOSVersion) || MinimumIOSVersion.StartsWith("IOS_"))
+						{
+							return UEBuildPlatformSDK.GetSDKForPlatform("IOS")!.GetSoftwareInfo()!.Min!;
+						}
+						else
+						{
+							// Assume the user is overriding the defaults, ie: "17.4.1"
+							return MinimumIOSVersion;
+						}
 				}
 			}
 		}

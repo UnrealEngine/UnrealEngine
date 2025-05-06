@@ -491,7 +491,11 @@ void FIOSPlatformMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation NewA
 #if !PLATFORM_VISIONOS
 			else
 			{
+// Deprecated iOS16 - suppress warning if deployment target	>= iOS16
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 				[UIViewController attemptRotationToDeviceOrientation];
+#pragma clang diagnostic pop
 			}
 #endif
 		}
