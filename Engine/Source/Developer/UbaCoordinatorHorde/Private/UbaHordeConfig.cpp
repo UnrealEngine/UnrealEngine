@@ -249,6 +249,7 @@ void FUbaHordeConfigParser::ParseConfigFromCommandline(const TCHAR* CmdLine)
 	ParseCmdLineInt(CmdLine, TEXT("UBAHordeMaxCores="), MaxCores);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeHost="), Host);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeCluster="), Cluster);
+	ParseCmdLineString(CmdLine, TEXT("UBAHordeRequirements="), Condition);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeConnectionMode="), ConnectionMode);
 	ParseCmdLineString(CmdLine, TEXT("UBAHordeEncryption="), Encryption);
 	ParseCmdLineString(CmdLine, TEXT("UBASentryUrl="), SentryUrl);

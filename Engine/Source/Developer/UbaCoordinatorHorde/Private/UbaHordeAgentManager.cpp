@@ -161,8 +161,10 @@ static FDirectoryEntry CreateHordeBundleDirectoryEntry(const std::filesystem::pa
 	return FDirectoryEntry(DirectoryHandle, FIoHash(), FUtf8String(Path.filename().string().c_str()), Length);
 }
 
-bool CreateHordeBundleFromFile(const std::filesystem::path& InputFilename, const std::filesystem::path& OutputFilename)
+static bool CreateHordeBundleFromFile(const std::filesystem::path& InputFilename, const std::filesystem::path& OutputFilename)
 {
+	check(!InputFilename.empty());
+
 	TSharedRef<FFileStorageClient> FileStorage = MakeShared<FFileStorageClient>(OutputFilename.parent_path());
 	TSharedRef<FBundleStorageClient> Storage = MakeShared<FBundleStorageClient>(FileStorage);
 
@@ -342,7 +344,15 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 		// Initialize horde request with connection mode preference and encryption.
 		// Pool ID is superseded by cluster ID, but it still has to be provided if default cluster and direct mode is used.
-		const FString HordeRequestJsonBody = HordeMetaClient->BuildHordeRequestJsonBody(Config.HordeConnectionMode == EUbaHordeConnectionMode::Direct ? Config.GetHordePool() : TEXT(""), Config.HordeConnectionMode, Config.HordeEncryption);
+		constexpr bool bExclusiveAccess = true;
+		const FString HordeRequestJsonBody = HordeMetaClient->BuildHordeRequestJsonBody(
+			Config.HordeConnectionMode == EUbaHordeConnectionMode::Direct ? Config.GetHordePool() : TEXT(""),
+			Config.HordeConnectionMode,
+			Config.HordeEncryption,
+			*Config.HordeCondition,
+			bExclusiveAccess,
+			Config.bHordeAllowWine
+		);
 
 		// Resolve cluster ID through Horde if "_auto" was specified
 		FHordeClusterInfo ClusterInfo;

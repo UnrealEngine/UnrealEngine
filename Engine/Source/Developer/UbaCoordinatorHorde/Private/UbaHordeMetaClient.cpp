@@ -39,7 +39,7 @@ bool FUbaHordeMetaClient::RefreshHttpClient()
 	return true;
 }
 
-FString FUbaHordeMetaClient::BuildHordeRequestJsonBody(const FString& PoolId, EUbaHordeConnectionMode ConnectionMode, EUbaHordeEncryption Encryption, bool bExclusiveAccess)
+FString FUbaHordeMetaClient::BuildHordeRequestJsonBody(const FString& PoolId, EUbaHordeConnectionMode ConnectionMode, EUbaHordeEncryption Encryption, const TCHAR* ConditionSuffix, bool bExclusiveAccess, bool bAllowWine)
 {
 	// Construct JSON body for Horde request, e.g. '{ "connection": { "modePreference": "relay", "encryption": "aes" } }'
 	const TSharedPtr<FJsonObject> RequestJNode = MakeShared<FJsonObject>();
@@ -52,6 +52,21 @@ FString FUbaHordeMetaClient::BuildHordeRequestJsonBody(const FString& PoolId, EU
 				{
 					RequirementsJNode->SetStringField(TEXT("pool"), PoolId);
 				}
+
+				FString Condition;
+#if PLATFORM_WINDOWS
+				Condition.Appendf(TEXT("(OSFamily == 'Windows' || WineEnabled == '%s')"), bAllowWine ? TEXT("true") : TEXT("false"));
+#elif PLATFORM_MAC
+				Condition.Append(TEXT("OSFamily == 'MacOS'"));
+#elif PLATFORM_LINUX
+				Condition.Append(TEXT("OSFamily == 'Linux'"));
+#endif
+				if (ConditionSuffix && *ConditionSuffix != TEXT('\0'))
+				{
+					Condition.Appendf(TEXT(" %s"), ConditionSuffix);
+				}
+				RequirementsJNode->SetStringField(TEXT("condition"), Condition);
+
 				RequirementsJNode->SetBoolField(TEXT("exclusive"), bExclusiveAccess);
 			}
 			RequestJNode->SetObjectField(TEXT("requirements"), RequirementsJNode);
