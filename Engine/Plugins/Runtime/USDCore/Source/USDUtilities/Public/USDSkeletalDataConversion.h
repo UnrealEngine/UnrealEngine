@@ -215,7 +215,6 @@ namespace UsdToUnreal
 		{
 			FString Name;
 
-			UE_DEPRECATED(5.6, "Skeleton transforms are exclusively derived from the bind pose for now.")
 			FTransform LocalRestTransform = FTransform::Identity;
 			FTransform LocalBindTransform = FTransform::Identity;
 
