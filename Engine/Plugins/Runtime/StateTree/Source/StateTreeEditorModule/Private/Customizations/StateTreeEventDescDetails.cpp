@@ -230,6 +230,10 @@ void FStateTreeEventDescDetails::CustomizeChildren(TSharedRef<IPropertyHandle> P
 	{
 		PropUtils->RequestForceRefresh(); 
 	}));
+
+	TSharedPtr<IPropertyHandle> ConsumeEventOnSelectProperty = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEventDesc, bConsumeEventOnSelect));
+	check(ConsumeEventOnSelectProperty);
+	ChildBuilder.AddProperty(ConsumeEventOnSelectProperty.ToSharedRef());
 }
 
 #undef LOCTEXT_NAMESPACE
