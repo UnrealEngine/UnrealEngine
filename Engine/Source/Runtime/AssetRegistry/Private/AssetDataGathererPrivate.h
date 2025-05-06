@@ -863,7 +863,7 @@ public:
 	static constexpr int32 MinSecondsToElapseBeforeCacheWrite = 30;
 	static constexpr int32 MinAssetReadsBeforeCacheWrite = 100000;
 	static constexpr int32 CacheShardAssetCount = 250000;
-	static constexpr uint32 CacheSerializationMagic = 0xA46B0FDA; // Versioning and integrity checking
+	static constexpr uint32 CacheSerializationMagic = 0x29FE48B0; // Versioning and integrity checking
 	static constexpr uint64 CurrentVersion = FAssetRegistryVersion::LatestVersion | (uint64(CacheSerializationMagic) << 32);
 	static inline const FTimespan CachePruneAge = FTimespan(7, 0, 0, 0);
 
