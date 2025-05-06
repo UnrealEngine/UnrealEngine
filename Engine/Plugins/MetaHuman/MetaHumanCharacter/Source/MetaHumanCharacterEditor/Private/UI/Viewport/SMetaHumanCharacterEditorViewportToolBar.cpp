@@ -125,7 +125,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 								Args.bOnlyRefreshOnMouseUp = false;
 								Args.bOnlyRefreshOnOk = false;
 								Args.bUseAlpha = false;
-								Args.bOpenAsMenu = true;
+								Args.bOpenAsMenu = false;
 								Args.bClampValue = true;
 								Args.ParentWidget = MetaHumanCharacterEditorViewport;
 								Args.InitialColor = MetaHumanCharacter->ViewportSettings.BackgroundColor;
