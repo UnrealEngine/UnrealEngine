@@ -79,6 +79,27 @@ protected:
 	bool CanAlwaysIgnoreActor(AActor* InActor) const;
 	void OnSelectionChanged(UObject* Object);
 	bool IsDebugMode() const;
+
+	struct FTransformableActor
+	{
+		int32 ActorIndex = 0;
+		bool bIsActorFullyTransformable = false;
+		TArray<UActorComponent*> TransformableComponents;
+	};
+
+	struct FTransformationStats
+	{
+		int32 TotalActorCount = 0;
+		int32 TotalComponentCount = 0;
+		int32 FullyTransformableActorCount = 0;
+		int32 PartiallyTransformableActorCount = 0;
+		int32 TransformedComponentCount = 0;
+
+		void DumpStats(const TCHAR* InPrefixString);
+	};
+
+	TMap<AActor*, TArray<AActor*>> BuildActorsReferencesMap(const TArray<AActor*>& InActors);
+	void GatherTransformableActors(const TArray<AActor*>& InActors, const ULevel* InLevel, TMap<AActor*, FTransformableActor>& OutTransformableActors, FTransformationStats& OutStats);
 #endif
 
 #if WITH_EDITORONLY_DATA
