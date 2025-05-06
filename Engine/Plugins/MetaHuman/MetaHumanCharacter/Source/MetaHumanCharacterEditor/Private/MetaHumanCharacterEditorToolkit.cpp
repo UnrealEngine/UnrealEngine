@@ -165,10 +165,10 @@ FMetaHumanCharacterEditorToolkit::FMetaHumanCharacterEditorToolkit(UMetaHumanCha
 				(
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.3f)
-					->AddTab(DetailsTabID, ETabState::OpenedTab)
+					->AddTab(DetailsTabID, ETabState::ClosedTab)
 					->AddTab(MetaHumanCharacterPreviewTabID, ETabState::OpenedTab)
 					->SetExtensionId(TEXT("DetailsArea"))
-					->SetHideTabWell(true)
+					->SetHideTabWell(false)
 				)
 			)
 		);
@@ -1222,7 +1222,7 @@ TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_AnimationBar(con
 {
 	TSharedRef<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(ViewportClient).ToSharedRef();
 	return SNew(SDockTab)
-		.CanEverClose(false)
+		.CanEverClose(true)
 		.Label(FText::GetEmpty())
 		.ToolTipText(LOCTEXT("AnimationBarTabTooltip", "Animation Controls for MetaHuman Character"))
 		[
@@ -1234,13 +1234,18 @@ TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_AnimationBar(con
 
 TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_PreviewSceneDetails(const FSpawnTabArgs& Args)
 {
-	SAssignNew(PreviewSceneDockTab, SDockTab)
-		.Label(LOCTEXT("MHPreviewSettings", "Preview Settings"))
-		.ToolTipText(LOCTEXT("MHPreviewSettingsTooltip", "Preview Settings for MetaHuman Character"));
+	if(!PreviewSettingsWidget.IsValid())
+	{
+		InitPreviewSceneDetails();
+	}
 
-	InitPreviewSceneDetails();
-
-	return PreviewSceneDockTab.ToSharedRef();
+	return SNew(SDockTab)
+		.CanEverClose(true)
+		.Label(FText::GetEmpty())
+		.ToolTipText(LOCTEXT("MHPreviewSettingsTooltip", "Preview Settings for MetaHuman Character"))
+		[
+			PreviewSettingsWidget ? PreviewSettingsWidget.ToSharedRef() : SNullWidget::NullWidget
+		];
 }
 
 void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
@@ -1326,11 +1331,6 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 
 	SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)
 			.SettingsObject(SceneDescription);
-
-	if (PreviewSceneDockTab.IsValid())
-	{
-		PreviewSceneDockTab->SetContent(PreviewSettingsWidget.ToSharedRef());
-	}
 }
 
 ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftObjectPath& LevelPath)
@@ -1359,7 +1359,7 @@ ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftO
 
 	if (!NewLevel)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to add lighting scenario %s."), *LevelPath.ToString());
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to add lighting scenario {LightingScenario}.", *LevelPath.ToString());
 		return nullptr;
 	}
 

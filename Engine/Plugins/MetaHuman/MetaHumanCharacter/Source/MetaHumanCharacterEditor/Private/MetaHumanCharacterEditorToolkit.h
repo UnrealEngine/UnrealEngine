@@ -149,7 +149,6 @@ private:
 	TArray<class ULevelStreaming*> PostProcessLevels;
 
 	// The preview settings widget where different options for preview can be adjusted and the tab where it's docked
-	TSharedPtr<SDockTab> PreviewSceneDockTab;
 	TSharedPtr<SWidget> PreviewSettingsWidget;
 	
 	TSharedRef<SDockTab> SpawnTab_AnimationBar(const FSpawnTabArgs& Args);
