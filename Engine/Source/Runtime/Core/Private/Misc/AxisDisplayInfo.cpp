@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AxisDisplayInfo.h"
+#include "Math/IntVector.h"
 
 #include "Features/IModularFeatures.h"
 #include "Internationalization/Internationalization.h"
@@ -52,22 +53,34 @@ FText AxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Type Axis)
 		return DisplayInfo.GetAxisDisplayNameShort(Axis);
 	}
 
-	if (Axis == EAxisList::X || Axis == EAxisList::Forward)
+	if (Axis == EAxisList::X)
 	{
 		return LOCTEXT("XDisplayNameShort", "X");
 	}
-	else if (Axis == EAxisList::Y || Axis == EAxisList::Left)
+	else if (Axis == EAxisList::Y)
 	{
 		return LOCTEXT("YDisplayNameShort", "Y");
 	}
-	else if (Axis == EAxisList::Z || Axis == EAxisList::Up)
+	else if (Axis == EAxisList::Z)
 	{
 		return LOCTEXT("ZDisplayNameShort", "Z");
+	}
+	else if (Axis == EAxisList::Forward)
+	{
+		return LOCTEXT("ForwardDisplayNameShort", "Forward");
+	}
+	else if (Axis == EAxisList::Left)
+	{
+		return LOCTEXT("LeftDisplayNameShort", "Left");
+	}
+	else if (Axis == EAxisList::Up)
+	{
+		return LOCTEXT("UpDisplayNameShort", "Up");
 	}
 
 	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
 
-	return LOCTEXT("UnsupportedDisplayNameShort", "?");
+	return LOCTEXT("UnsupportedGetAxisDisplayNameShort", "?");
 }
 
 FLinearColor AxisDisplayInfo::GetAxisColor(EAxisList::Type Axis)
@@ -105,6 +118,55 @@ bool AxisDisplayInfo::UseForwardRightUpDisplayNames()
 	}
 
 	return false;
+}
+
+FText AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Type Axis)
+{
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
+	{
+		IAxisDisplayInfo& DisplayInfo = IModularFeatures::Get().GetModularFeature<IAxisDisplayInfo>(IAxisDisplayInfo::GetModularFeatureName());
+		return DisplayInfo.GetRotationAxisNameShort(Axis);
+	}
+
+	if (Axis == EAxisList::X)
+	{
+		return LOCTEXT("Roll_ToolTipTextFormat", "Roll");
+	}
+	else if (Axis == EAxisList::Y)
+	{
+		return LOCTEXT("Pitch_ToolTipTextFormat", "Pitch");
+	}
+	else if (Axis == EAxisList::Z)
+	{
+		return LOCTEXT("Yaw_ToolTipTextFormat", "Yaw");
+	}
+	else if (Axis == EAxisList::Forward)
+	{
+		return LOCTEXT("Forward_ToolTipTextFormat", "Forward");
+	}
+	else if (Axis == EAxisList::Left)
+	{
+		return LOCTEXT("Left_ToolTipTextFormat", "Left");
+	}
+	else if (Axis == EAxisList::Up)
+	{
+		return LOCTEXT("Up_ToolTipTextFormat", "Up");
+	}
+
+	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
+
+	return LOCTEXT("UnsupportedRotationAxisNameShort", "?");
+}
+
+FIntVector4 AxisDisplayInfo::DefaultAxisComponentDisplaySwizzle()
+{
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
+	{
+		IAxisDisplayInfo& DisplayInfo = IModularFeatures::Get().GetModularFeature<IAxisDisplayInfo>(IAxisDisplayInfo::GetModularFeatureName());
+		return DisplayInfo.DefaultAxisComponentDisplaySwizzle();
+	}
+	
+	return FIntVector4(0, 1, 2, 3);
 }
 
 #undef LOCTEXT_NAMESPACE

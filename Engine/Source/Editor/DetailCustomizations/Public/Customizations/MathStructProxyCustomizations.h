@@ -294,6 +294,7 @@ protected:
 	/** FMathStructProxyCustomization interface */
 	virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
 	virtual bool FlushValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
+	virtual FIntVector4 GetSwizzle() const;
 
 	void OnCopy(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr);
 	void OnPaste(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr);
@@ -347,6 +348,7 @@ protected:
 	/** FMathStructProxyCustomization interface */
 	virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
 	virtual bool FlushValues(TWeakPtr<IPropertyHandle> PropertyHandlePtr) const override;
+	virtual FIntVector4 GetSwizzle() const override;
 };
 
 /**

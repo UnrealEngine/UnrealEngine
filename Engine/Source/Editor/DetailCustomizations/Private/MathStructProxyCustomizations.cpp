@@ -51,7 +51,12 @@ void FMathStructProxyCustomization::MakeHeaderRow( TSharedRef<class IPropertyHan
 }
 
 template<typename ProxyType, typename NumericType>
-TSharedRef<SWidget> FMathStructProxyCustomization::MakeNumericProxyWidget(TSharedRef<IPropertyHandle>& StructPropertyHandle, TSharedRef< TProxyProperty<ProxyType, NumericType> >& ProxyValue, const FText& Label, bool bRotationInDegrees, const FLinearColor& LabelBackgroundColor)
+TSharedRef<SWidget> FMathStructProxyCustomization::MakeNumericProxyWidget(
+	TSharedRef<IPropertyHandle>& StructPropertyHandle,
+	TSharedRef< TProxyProperty<ProxyType, NumericType> >& ProxyValue,
+	const FText& Label,
+	bool bRotationInDegrees,
+	const FLinearColor& LabelBackgroundColor)
 {
 	TWeakPtr<IPropertyHandle> WeakHandlePtr = StructPropertyHandle;
 
@@ -180,6 +185,46 @@ void FMatrixStructCustomization<T>::CustomizeLocation(TSharedRef<class IProperty
 	const EAxisList::Type YAxis = bUseLeftUpForwardAxisDisplayCoordinateSystem ? EAxisList::Left : EAxisList::Y;
 	const EAxisList::Type ZAxis = bUseLeftUpForwardAxisDisplayCoordinateSystem ? EAxisList::Up : EAxisList::Z;
 
+	constexpr int32 NumComponents = 3;
+	TStaticArray<TFunction<TSharedRef<SWidget>()>, NumComponents> ComponentConstructors = {
+		[this, &StructPropertyHandle, XAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationX, AxisDisplayInfo::GetAxisDisplayName(XAxis), false, AxisDisplayInfo::GetAxisColor(XAxis));
+		},
+		[this, &StructPropertyHandle, YAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationY, AxisDisplayInfo::GetAxisDisplayName(YAxis), false, AxisDisplayInfo::GetAxisColor(YAxis));
+		},
+		[this, &StructPropertyHandle, ZAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationZ, AxisDisplayInfo::GetAxisDisplayName(ZAxis), false, AxisDisplayInfo::GetAxisColor(ZAxis));
+		}
+	};
+	const TStaticArray<FMargin, NumComponents> Paddings =
+	{
+		FMargin(0.0f, 2.0f, 3.0f, 2.0f),
+		FMargin(0.0f, 2.0f, 3.0f, 2.0f),
+		FMargin(0.0f, 2.0f, 0.0f, 2.0f)
+	};
+
+	TSharedRef<SHorizontalBox> HBox = MakeShared<SHorizontalBox>();
+	FIntVector4 Swizzle = GetSwizzle();
+	for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ComponentIndex++)
+	{
+		TSharedRef<SWidget> Widget = SNullWidget::NullWidget;
+		if (ensure(Swizzle[ComponentIndex] < NumComponents))
+		{
+			const int32 SwizzledComponentIndex = Swizzle[ComponentIndex];
+			Widget = ComponentConstructors[SwizzledComponentIndex]();
+		}
+
+		HBox->AddSlot()
+			.Padding(Paddings[ComponentIndex])
+			[
+				Widget
+			];
+	}
+
 	Row
 	.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FMatrixStructCustomization<T>::OnCopy, FTransformField::Location, WeakHandlePtr)))
 	.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FMatrixStructCustomization<T>::OnPaste, FTransformField::Location, WeakHandlePtr)))
@@ -191,22 +236,7 @@ void FMatrixStructCustomization<T>::CustomizeLocation(TSharedRef<class IProperty
 	.MinDesiredWidth(375.0f)
 	.MaxDesiredWidth(375.0f)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationX, AxisDisplayInfo::GetAxisDisplayName(XAxis), false, AxisDisplayInfo::GetAxisColor(XAxis))
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationY, AxisDisplayInfo::GetAxisDisplayName(YAxis), false, AxisDisplayInfo::GetAxisColor(YAxis))
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 0.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedTranslationZ, AxisDisplayInfo::GetAxisDisplayName(ZAxis), false, AxisDisplayInfo::GetAxisColor(ZAxis))
-		]
+		HBox
 	];
 }
 
@@ -223,6 +253,46 @@ void FMatrixStructCustomization<T>::CustomizeRotation(TSharedRef<class IProperty
 	const EAxisList::Type XAxis = bUseLeftUpForwardAxisDisplayCoordinateSystem ? EAxisList::Forward : EAxisList::X;
 	const EAxisList::Type YAxis = bUseLeftUpForwardAxisDisplayCoordinateSystem ? EAxisList::Left : EAxisList::Y;
 	const EAxisList::Type ZAxis = bUseLeftUpForwardAxisDisplayCoordinateSystem ? EAxisList::Up : EAxisList::Z;
+	
+	constexpr int32 NumComponents = 3;
+	TStaticArray<TFunction<TSharedRef<SWidget>()>, NumComponents> ComponentConstructors = {
+		[this, &StructPropertyHandle, XAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationRoll, AxisDisplayInfo::GetRotationAxisNameShort(XAxis), true, AxisDisplayInfo::GetAxisColor(XAxis));
+		},
+		[this, &StructPropertyHandle, YAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationPitch, AxisDisplayInfo::GetRotationAxisNameShort(YAxis), true, AxisDisplayInfo::GetAxisColor(YAxis));
+		},
+		[this, &StructPropertyHandle, ZAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationYaw, AxisDisplayInfo::GetRotationAxisNameShort(ZAxis), true, AxisDisplayInfo::GetAxisColor(ZAxis));
+		}
+	};
+	const TStaticArray<FMargin, NumComponents> Paddings =
+	{
+		FMargin(0.0f, 2.0f, 3.0f, 2.0f),
+		FMargin(0.0f, 2.0f, 3.0f, 2.0f),
+		FMargin(0.0f, 2.0f, 0.0f, 2.0f)
+	};
+
+	TSharedRef<SHorizontalBox> HBox = MakeShared<SHorizontalBox>();
+	FIntVector4 Swizzle = GetSwizzle();
+	for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ComponentIndex++)
+	{
+		TSharedRef<SWidget> Widget = SNullWidget::NullWidget;
+		if (ensure(Swizzle[ComponentIndex] < NumComponents))
+		{
+			const int32 SwizzledComponentIndex = Swizzle[ComponentIndex];
+			Widget = ComponentConstructors[SwizzledComponentIndex]();
+		}
+
+		HBox->AddSlot()
+			.Padding(Paddings[ComponentIndex])
+			[
+				Widget
+			];
+	}
 
 	Row
 	.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FMatrixStructCustomization<T>::OnCopy, FTransformField::Rotation, WeakHandlePtr)))
@@ -235,22 +305,7 @@ void FMatrixStructCustomization<T>::CustomizeRotation(TSharedRef<class IProperty
 	.MinDesiredWidth(375.0f)
 	.MaxDesiredWidth(375.0f)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationRoll, LOCTEXT("RotationRoll", "Roll"), true, AxisDisplayInfo::GetAxisColor(XAxis))
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationPitch, LOCTEXT("RotationPitch", "Pitch"), true, AxisDisplayInfo::GetAxisColor(YAxis))
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 0.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TRotator<T>, T>(StructPropertyHandle, CachedRotationYaw, LOCTEXT("RotationYaw", "Yaw"), true, AxisDisplayInfo::GetAxisColor(ZAxis))
-		]
+		HBox
 	];
 }
 
@@ -268,6 +323,46 @@ void FMatrixStructCustomization<T>::CustomizeScale(TSharedRef<class IPropertyHan
 	const EAxisList::Type YAxis = bUseLeftUpForwardAxisDisplayCoordinateSystem ? EAxisList::Left : EAxisList::Y;
 	const EAxisList::Type ZAxis = bUseLeftUpForwardAxisDisplayCoordinateSystem ? EAxisList::Up : EAxisList::Z;
 
+	constexpr int32 NumComponents = 3;
+	TStaticArray<TFunction<TSharedRef<SWidget>()>, NumComponents> ComponentConstructors = {
+		[this, &StructPropertyHandle, XAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleX, AxisDisplayInfo::GetAxisDisplayName(XAxis), false, AxisDisplayInfo::GetAxisColor(XAxis));
+		},
+		[this, &StructPropertyHandle, YAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleY, AxisDisplayInfo::GetAxisDisplayName(YAxis), false, AxisDisplayInfo::GetAxisColor(YAxis));
+		},
+		[this, &StructPropertyHandle, ZAxis]()->TSharedRef<SWidget>
+		{
+			return MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleZ, AxisDisplayInfo::GetAxisDisplayName(ZAxis), false, AxisDisplayInfo::GetAxisColor(ZAxis));
+		}
+	};
+	const TStaticArray<FMargin, NumComponents> Paddings =
+	{
+		FMargin(0.0f, 2.0f, 3.0f, 2.0f),
+		FMargin(0.0f, 2.0f, 3.0f, 2.0f),
+		FMargin(0.0f, 2.0f, 0.0f, 2.0f)
+	};
+
+	TSharedRef<SHorizontalBox> HBox = MakeShared<SHorizontalBox>();
+	FIntVector4 Swizzle = GetSwizzle();
+	for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ComponentIndex++)
+	{
+		TSharedRef<SWidget> Widget = SNullWidget::NullWidget;
+		if (ensure(Swizzle[ComponentIndex] < NumComponents))
+		{
+			const int32 SwizzledComponentIndex = Swizzle[ComponentIndex];
+			Widget = ComponentConstructors[SwizzledComponentIndex]();
+		}
+
+		HBox->AddSlot()
+			.Padding(Paddings[ComponentIndex])
+			[
+				Widget
+			];
+	}
+
 	Row
 	.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FMatrixStructCustomization<T>::OnCopy, FTransformField::Scale, WeakHandlePtr)))
 	.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FMatrixStructCustomization<T>::OnPaste, FTransformField::Scale, WeakHandlePtr)))
@@ -279,22 +374,7 @@ void FMatrixStructCustomization<T>::CustomizeScale(TSharedRef<class IPropertyHan
 	.MinDesiredWidth(375.0f)
 	.MaxDesiredWidth(375.0f)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleX, AxisDisplayInfo::GetAxisDisplayName(XAxis), false, AxisDisplayInfo::GetAxisColor(XAxis))
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 3.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleY, AxisDisplayInfo::GetAxisDisplayName(YAxis), false, AxisDisplayInfo::GetAxisColor(YAxis))
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(FMargin(0.0f, 2.0f, 0.0f, 2.0f))
-		[
-			MakeNumericProxyWidget<UE::Math::TVector<T>, T>(StructPropertyHandle, CachedScaleZ, AxisDisplayInfo::GetAxisDisplayName(ZAxis), false, AxisDisplayInfo::GetAxisColor(ZAxis))
-		]
+		HBox
 	];
 }
 
@@ -601,6 +681,12 @@ bool FMatrixStructCustomization<T>::FlushValues( TWeakPtr<IPropertyHandle> Prope
 	return true;
 }
 
+template <typename T>
+FIntVector4 FMatrixStructCustomization<T>::GetSwizzle() const
+{
+	return {0, 1, 2, 3};
+}
+
 template<typename T>
 TSharedRef<IPropertyTypeCustomization> FTransformStructCustomization<T>::MakeInstance() 
 {
@@ -766,6 +852,12 @@ bool FTransformStructCustomization<T>::FlushValues( TWeakPtr<IPropertyHandle> Pr
 	}
 
 	return true;
+}
+
+template <typename T>
+FIntVector4 FTransformStructCustomization<T>::GetSwizzle() const
+{
+	return AxisDisplayInfo::DefaultAxisComponentDisplaySwizzle();
 }
 
 template<typename T>

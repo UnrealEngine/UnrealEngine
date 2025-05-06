@@ -6,6 +6,7 @@
 #include "Internationalization/Text.h"
 #include "Math/Axis.h"
 #include "Math/Color.h"
+#include "Math/MathFwd.h"
 
 namespace AxisDisplayInfo
 {
@@ -59,6 +60,15 @@ namespace AxisDisplayInfo
 	 * it should not be cached until the editor has finished loading.
 	 */
 	CORE_API bool UseForwardRightUpDisplayNames();
+	
+	CORE_API FText GetRotationAxisName(EAxisList::Type Axis);
+	CORE_API FText GetRotationAxisNameShort(EAxisList::Type Axis);
+	
+
+	/**
+	 * Default swizzle for axis displays in areas like the details panel
+	 */
+	CORE_API FIntVector4 DefaultAxisComponentDisplaySwizzle();
 };
 
 class IAxisDisplayInfo : public IModularFeature
@@ -105,6 +115,16 @@ public:
 	 * @return The color corresponding to the given axis
 	 */
 	virtual FLinearColor GetAxisColor(EAxisList::Type Axis) = 0;
+
+	virtual FText GetRotationAxisName(EAxisList::Type Axis) = 0;
+	virtual FText GetRotationAxisNameShort(EAxisList::Type Axis) = 0;
+
+	/**
+	 * Defines the swizzle for slate widgets displaying axis components
+	 * such as SVectorInputBox and SRotatorInputBox
+	 * Generally, these widgets will be ordered X, Y and Z
+	 */
+	virtual FIntVector4 DefaultAxisComponentDisplaySwizzle() const = 0;
 
 	/**
 	 * Gets whether or not the engine uses forward/right/up nomenclature for display names.

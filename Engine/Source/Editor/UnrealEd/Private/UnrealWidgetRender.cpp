@@ -1208,6 +1208,13 @@ void FWidget::DrawRotationArc(const FSceneView* View, FPrimitiveDrawInterface* P
 				{
 					float OffsetAngle = IsRotationLocalSpace() ? 0 : AdjustedDeltaRotation;
 
+					if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+					{
+						if (InAxis == EAxisList::Y || InAxis == EAxisList::Z)
+						{
+							DeltaRotation = -DeltaRotation;
+						}
+					}
 					CacheRotationHUDText(View, PDI, InLocation, Axis0.RotateAngleAxis(OffsetAngle, ZAxis), Axis1.RotateAngleAxis(OffsetAngle, ZAxis), DeltaRotation, InScale);
 				}
 			}

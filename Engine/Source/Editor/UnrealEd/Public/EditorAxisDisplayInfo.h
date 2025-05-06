@@ -21,6 +21,11 @@ public:
 
 	virtual bool UseForwardRightUpDisplayNames() override;
 
+	virtual FText GetRotationAxisName(EAxisList::Type Axis) override;
+	virtual FText GetRotationAxisNameShort(EAxisList::Type Axis) override;
+	
+	virtual FIntVector4 DefaultAxisComponentDisplaySwizzle() const override;
+
 private:
 	// Maps the given axis from FLU -> XYZ if the AxisDisplayCoordinateSystem is XYZ
 	EAxisList::Type MapAxis(EAxisList::Type Axis);

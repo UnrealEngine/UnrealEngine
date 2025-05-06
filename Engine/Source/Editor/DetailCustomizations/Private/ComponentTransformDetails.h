@@ -231,29 +231,29 @@ private:
 	void OnZScaleMirrored();
 
 	/** @return The X component of location */
-	TOptional<FVector::FReal> GetLocationX() const { return CachedLocation.X; }
+	TOptional<FVector::FReal> GetLocationX() const;
 	/** @return The Y component of location */
 	TOptional<FVector::FReal> GetLocationY() const;
 	/** @return The Z component of location */
-	TOptional<FVector::FReal> GetLocationZ() const { return CachedLocation.Z; }
+	TOptional<FVector::FReal> GetLocationZ() const;
 	/** @return The visibility of the "Reset to Default" button for the location component */
 	bool GetLocationResetVisibility() const;
 
 	/** @return The X component of rotation */
-	TOptional<FRotator::FReal> GetRotationX() const { return CachedRotation.X; }
+	TOptional<FRotator::FReal> GetRotationX() const;
 	/** @return The Y component of rotation */
-	TOptional<FRotator::FReal> GetRotationY() const { return CachedRotation.Y; }
+	TOptional<FRotator::FReal> GetRotationY() const;
 	/** @return The Z component of rotation */
-	TOptional<FRotator::FReal> GetRotationZ() const { return CachedRotation.Z; }
+	TOptional<FRotator::FReal> GetRotationZ() const;
 	/** @return The visibility of the "Reset to Default" button for the rotation component */
 	bool GetRotationResetVisibility() const;
 
 	/** @return The X component of scale */
-	TOptional<FVector::FReal> GetScaleX() const { return CachedScale.X; }
+	TOptional<FVector::FReal> GetScaleX() const;
 	/** @return The Y component of scale */
-	TOptional<FVector::FReal> GetScaleY() const { return CachedScale.Y; }
+	TOptional<FVector::FReal> GetScaleY() const;
 	/** @return The Z component of scale */
-	TOptional<FVector::FReal> GetScaleZ() const { return CachedScale.Z; }
+	TOptional<FVector::FReal> GetScaleZ() const;
 	/** @return The visibility of the "Reset to Default" button for the scale component */
 	bool GetScaleResetVisibility() const;
 
@@ -267,6 +267,15 @@ private:
 
 	/** Delegate called when the OnObjectsReplaced is broadcast by the engine. */
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
+
+	// Gets Euler angles from Unreal's Rotator space and converts to the display/edit space
+	// If display space is the Rotator space, then just Euler()
+	// Otherwise performs handedness and rotation order calculations
+	FVector ConvertFromUnrealSpace_EulerDeg(const FRotator& Rotator) const;
+	// Converts back to Unreal's Rotator if display space is different than Rotator's space
+	// Assumes that the Rotation provided is in degrees
+	FRotator ConvertToUnrealSpace_EulerDeg(const FVector& Rotation) const;
+	
 private:
 	/** A vector where it may optionally be unset */
 	template <typename NumericType>
@@ -297,6 +306,12 @@ private:
 		{
 			// The vector is set if all values are set
 			return X.IsSet() && Y.IsSet() && Z.IsSet();
+		}
+
+		FVector ToVector() const
+		{
+			check(IsSet());
+			return FVector(X.GetValue(), Y.GetValue(), Z.GetValue());
 		}
 
 		TOptional<NumericType> X;

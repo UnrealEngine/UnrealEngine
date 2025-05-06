@@ -166,6 +166,7 @@ FText FEditorAxisDisplayInfo::GetAxisDisplayNameShort(EAxisList::Type Axis)
 	}
 	else if (Axis == EAxisList::Forward)
 	{
+		
 		return ForwardDisplayNameShort;
 	}
 
@@ -196,6 +197,11 @@ FLinearColor FEditorAxisDisplayInfo::GetAxisColor(EAxisList::Type Axis)
 	return FLinearColor::Black;
 }
 
+FIntVector4 FEditorAxisDisplayInfo::DefaultAxisComponentDisplaySwizzle() const
+{
+	return FIntVector4(0, 1, 2, 3);
+}
+
 bool FEditorAxisDisplayInfo::UseForwardRightUpDisplayNames()
 {
 	if (!bUseForwardRightUpDisplayNames.IsSet())
@@ -205,6 +211,31 @@ bool FEditorAxisDisplayInfo::UseForwardRightUpDisplayNames()
 	}
 
 	return bUseForwardRightUpDisplayNames.Get(false/*DefaultValue*/);
+}
+
+FText FEditorAxisDisplayInfo::GetRotationAxisName(EAxisList::Type Axis)
+{
+	return FEditorAxisDisplayInfo::GetRotationAxisNameShort(Axis);
+}
+
+FText FEditorAxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Type Axis)
+{
+	if (Axis == EAxisList::X || Axis == EAxisList::Forward)
+	{
+		return LOCTEXT("Roll", "Roll");
+	}
+	else if (Axis == EAxisList::Y || Axis == EAxisList::Left)
+	{
+		return LOCTEXT("Pitch", "Pitch");
+	}
+	else if (Axis == EAxisList::Z || Axis == EAxisList::Up)
+	{
+		return LOCTEXT("Yaw", "Yaw");
+	}
+
+	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);
+
+	return LOCTEXT("UnsupportedDisplayNameShort", "?");
 }
 
 EAxisList::Type FEditorAxisDisplayInfo::MapAxis(EAxisList::Type Axis)

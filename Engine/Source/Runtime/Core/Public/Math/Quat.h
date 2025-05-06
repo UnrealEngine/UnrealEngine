@@ -702,6 +702,11 @@ public:
 	 */
 	static CORE_API void CalcTangents(const TQuat<T>& PrevP, const TQuat<T>& P, const TQuat<T>& NextP, T Tension, TQuat<T>& OutTan);
 
+	[[nodiscard]] TTuple<T, T, T> ToLUFEuler() const;
+
+	// Converts to euler angles (in rads) in verse conventions
+	[[nodiscard]] static TQuat MakeFromLUFEuler(const TTuple<T, T, T>& InLUFEuler);
+
 public:
 
 	bool Serialize(FArchive& Ar)
@@ -1408,6 +1413,41 @@ FORCEINLINE uint32 GetTypeHash(const TQuat<T>& Quat)
 	// Note: this assumes there's no padding in Quat that could contain uncompared data.
 	static_assert(sizeof(TQuat<T>) == sizeof(T[4]), "Unexpected padding in TQuat");
 	return FCrc::MemCrc_DEPRECATED(&Quat, sizeof(Quat));
+}
+
+template<typename T>
+[[nodiscard]] TTuple<T, T, T> TQuat<T>::ToLUFEuler() const
+{
+	auto ThreeAxisRot = [](T R11, T R12, T R21, T R31, T R32, T Euler[])
+	{
+		Euler[0] = FMath::Atan2(R31, R32);
+		Euler[1] = FMath::Asin(R21);
+		Euler[2] = FMath::Atan2(R11, R12);
+	};
+	
+	T Euler[3];
+	ThreeAxisRot(2*(Y*Z + W*X),
+				 W*W - X*X + Y*Y - Z*Z,
+				 -2*(X*Y - W*Z),
+				 2*(X*Z + W*Y),
+				 W*W + X*X - Y*Y - Z*Z,
+				 Euler);
+	// Going from left-handed to right-handed
+	return {Euler[0], -Euler[1], -Euler[2]};
+}
+
+template<typename T>
+[[nodiscard]] TQuat<T> TQuat<T>::MakeFromLUFEuler(const TTuple<T, T, T>& InLUFEuler)
+{
+	const T LeftAxisAngle = InLUFEuler.template Get<0>();
+	const T UpAxisAngle = InLUFEuler.template Get<1>();
+	const T ForwardAxisAngle = InLUFEuler.template Get<2>();
+		
+	// Going from left-handed to right-handed
+	TQuat LeftRotation(TVector<T>::LeftVector, -LeftAxisAngle);
+	TQuat UpRotation(TVector<T>::UpVector, -UpAxisAngle);
+	TQuat ForwardRotation(TVector<T>::ForwardVector, -ForwardAxisAngle);
+	return ForwardRotation * UpRotation * LeftRotation;
 }
 
 } // namespace UE::Math
