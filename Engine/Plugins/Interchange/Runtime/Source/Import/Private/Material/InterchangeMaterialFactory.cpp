@@ -975,6 +975,12 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 	}
 #endif //WITH_EDITOR
 
+	if (bSkipImport)
+	{
+		// Don't assign to ImportAssetResult.ImportedObject here or else Interchange will dirty the object
+		return ImportAssetResult;
+	}
+
 	// Setup material instance based on reimport policy if applicable
 	if (const UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(MaterialFactoryNode))
 	{

@@ -60,11 +60,19 @@ struct FInterchangePipelineContextParams
 {
 	GENERATED_BODY()
 
+	UPROPERTY()
 	EInterchangePipelineContext ContextType = EInterchangePipelineContext::None;
-	UClass* ImportObjectType = nullptr;
-	TObjectPtr<UObject> ReimportAsset = nullptr;
-	const UInterchangeBaseNodeContainer* BaseNodeContainer = nullptr;
 
+	UPROPERTY()
+	TObjectPtr<UClass> ImportObjectType = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UObject> ReimportAsset = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<const UInterchangeBaseNodeContainer> BaseNodeContainer = nullptr;
+
+	friend FArchive& operator<<(FArchive& Ar, FInterchangePipelineContextParams& Params);
 };
 
 USTRUCT(BlueprintType)
@@ -75,6 +83,8 @@ struct FInterchangePipelinePropertyStatePerContext
 	/** If true, the property is visible. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Property States")
 	bool bVisible = true;
+
+	friend FArchive& operator<<(FArchive& Ar, FInterchangePipelinePropertyStatePerContext& Params);
 };
 
 USTRUCT(BlueprintType)
@@ -156,6 +166,8 @@ struct FInterchangePipelinePropertyStates
 	/** The property states for the reimport context. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Context Properties States")
 	FInterchangePipelinePropertyStatePerContext ReimportStates;
+
+	friend FArchive& operator<<(FArchive& Ar, FInterchangePipelinePropertyStates& Params);
 };
 
 struct FInterchangeConflictInfo
@@ -528,6 +540,7 @@ public:
 
 	/** Begin UObject overrides*/
 	INTERCHANGECORE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	INTERCHANGECORE_API virtual void Serialize(FArchive& Ar) override;
 	/** End UObject overrides */
 
 	/*
@@ -622,6 +635,7 @@ protected:
 	 * Note: If you open a pipeline asset in the Content Browser, you will be able to edit the property states.
 	 *       If you import a file with Interchange, the import dialog will apply property states.
 	 */
+	UPROPERTY(Transient)
 	bool bAllowPropertyStatesEdition = true;
 
 	/**
@@ -630,6 +644,7 @@ protected:
 	 *
 	 * Note: This context must be set by the owner instancing this pipeline. This context will be used to determine whether to hide some properties.
 	 */
+	UPROPERTY(Transient)
 	bool bIsReimportContext = false;
 
 	/**
@@ -638,26 +653,30 @@ protected:
 	 *
 	 * Note: This layout must be set by the owner instancing this pipeline. This layout will be use to hide or not some properties.
 	 */
+	UPROPERTY(Transient)
 	bool bIsShowEssentials = false;
 
 	/*
 	 * If true, this pipeline was create to re-import an asset or override the project settings pipelines.
 	 * That kind of pipeline will not be treat like project settings pipeline in the UI. PredialogCleanup will not be called.
 	 */
-	UPROPERTY()
+	UPROPERTY(Transient)
 	bool bFromReimportOrOverride = false;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UInterchangeResultsContainer> Results;
 
 	/**
 	 * Map of property path and lock status. Any properties that have a true lock status will be readonly when showing the import dialog.
 	 * Use the API to Get and Set the properties states.
 	*/
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TMap<FName, FInterchangePipelinePropertyStates> PropertiesStates;
 
+	UPROPERTY(Transient)
 	mutable TMap<FName, FInterchangePipelinePropertyStates> CachePropertiesStates;
+
+	UPROPERTY(Transient)
 	mutable FInterchangePipelineContextParams CacheContextParam;
 
 	TArray<FInterchangeConflictInfo> ConflictInfos; 

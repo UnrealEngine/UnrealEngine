@@ -72,6 +72,31 @@ FString UInterchangePipelineBase::GetDefaultConfigFileName()
 	return PipelineConfigFilename;
 }
 
+FArchive& operator<<(FArchive& Ar, FInterchangePipelineContextParams& Params)
+{
+	Ar << Params.ContextType;
+	Ar << Params.ImportObjectType;
+	Ar << Params.ReimportAsset;
+	Ar << Params.BaseNodeContainer;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FInterchangePipelinePropertyStatePerContext& States)
+{
+	Ar << States.bVisible;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FInterchangePipelinePropertyStates& States)
+{
+	Ar << States.bLocked;
+	Ar << States.bPreDialogReset;
+	Ar << States.BasicLayoutStates;
+	Ar << States.ImportStates;
+	Ar << States.ReimportStates;
+	return Ar;
+}
+
 void UInterchangePipelineBase::LoadSettings(const FName PipelineStackName, bool bResetPreDialog /*= false*/)
 {
 	bool bOutRequiresSaving = false;
@@ -546,4 +571,21 @@ void UInterchangePipelineBase::PostDuplicate(bool bDuplicateForPIE)
 	Super::PostDuplicate(bDuplicateForPIE);
 
 	UpdateWeakObjectPtrs();
+}
+
+void UInterchangePipelineBase::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.GetPortFlags() & PPF_Duplicate)
+	{
+		Ar << bAllowPropertyStatesEdition;
+		Ar << bIsReimportContext;
+		Ar << bIsShowEssentials;
+		Ar << bFromReimportOrOverride;
+		Ar << Results;
+		Ar << PropertiesStates;
+		Ar << CachePropertiesStates;
+		Ar << CacheContextParam;
+	}
 }

@@ -1050,35 +1050,46 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		OverrideAssetName = AssetName;
 	}
 
+	// Enable or disable factory nodes according to import/reimport context
 	const bool bCombinedImportMaterials = bImportMaterials || bImportUnusedMaterial;
 	for (UInterchangeBaseMaterialFactoryNode* BaseMaterialFactoryNode : BaseMaterialFactoryNodes)
 	{
 		using namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private;
 
-		BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bCombinedImportMaterials);
+		bool bEnableFactoryNode = bCombinedImportMaterials;
 
-		// Disable all materials if the toggle is off
-		if (!bCombinedImportMaterials)
+		if (bEnableFactoryNode)
 		{
-			BaseMaterialFactoryNode->SetEnabled(false);
+			FString MaterialName = BaseMaterialFactoryNode->GetDisplayLabel();
+			if (UMaterialInterface* ExistingMaterial = FindExistingMaterialFromSearchLocation(MaterialName, ContentBasePath, SearchLocation))
+			{
+				BaseMaterialFactoryNode->SetCustomReferenceObject(ExistingMaterial);
+
+				// We're reimporting the existing material we found: Enable the factory node if we can.
+				// TODO: Can this potentially lead to issues, since the existing material to reimport is discovered by name and search location?
+				if (CacheContextParam.ReimportAsset && CacheContextParam.ReimportAsset == ExistingMaterial)
+				{
+					const bool bIsMaterial = BaseMaterialFactoryNode->IsA<UInterchangeMaterialFactoryNode>()
+											 && ExistingMaterial->IsA<UMaterial>();
+
+					const bool bIsMaterialinstance = BaseMaterialFactoryNode->IsA<UInterchangeMaterialInstanceFactoryNode>()
+													 && ExistingMaterial->IsA<UMaterialInstance>();
+
+					// Reimport can only be done on material instances
+					bEnableFactoryNode = bEnableFactoryNode && !bIsMaterial && bIsMaterialinstance;
+				}
+				// Found an existing material on the search location during an import --> Just use it as-is
+				else
+				{
+					// Disabling the factory node here is important so that we don't overwrite the existing asset.
+					// The existing material will still actually be used for the import's material assignments and etc.
+					bEnableFactoryNode = false;
+				}
+			}
 		}
 
-		// See if we can assign an existing material from the search location
-		FString MaterialName = BaseMaterialFactoryNode->GetDisplayLabel();
-		if (UMaterialInterface* ExistingMaterial = FindExistingMaterialFromSearchLocation(MaterialName, ContentBasePath, SearchLocation))
-		{
-			// Make sure we have the correct type of material (can be material instance) before setting the custom object reference.
-			const bool bIsMaterial = BaseMaterialFactoryNode->IsA<UInterchangeMaterialFactoryNode>() && ExistingMaterial->IsA<UMaterial>();
-			const bool bIsMaterialinstance = BaseMaterialFactoryNode->IsA<UInterchangeMaterialInstanceFactoryNode>()
-				&& ExistingMaterial->IsA<UMaterialInstance>();
-
-			BaseMaterialFactoryNode->SetCustomReferenceObject(ExistingMaterial);
-
-			// Reimport can only be done on material instances
-			const bool bEnableReimport = !bIsMaterial && bIsMaterialinstance;
-			BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bEnableReimport);
-			BaseMaterialFactoryNode->SetEnabled(bEnableReimport);
-		}
+		BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bEnableFactoryNode);
+		BaseMaterialFactoryNode->SetEnabled(bEnableFactoryNode);
 	}
 
 	if (IsStandAlonePipeline() && !OverrideAssetName.IsEmpty() && BaseMaterialFactoryNodes.Num() == 1)
