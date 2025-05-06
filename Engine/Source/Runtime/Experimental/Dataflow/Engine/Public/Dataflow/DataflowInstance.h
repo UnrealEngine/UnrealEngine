@@ -17,7 +17,7 @@ namespace UE::Dataflow::InstanceUtils::Private
 {
 	// need to be in the header to be used by the templated structure override methods
 	template<typename T, typename TWriteElementFunction>
-	bool OverrideVariableArray(FInstancedPropertyBag& Variables, FName VariableName, const TArray<T>& Values, const TWriteElementFunction& WriteElementFunction, TArray<FGuid>& InOutOverrideGuids)
+	bool OverrideVariableArray(FInstancedPropertyBag& Variables, FName VariableName, const TArray<T>& Values, const TWriteElementFunction& WriteElementFunction, FGuid& OutGuid)
 	{
 		if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
 		{
@@ -32,11 +32,12 @@ namespace UE::Dataflow::InstanceUtils::Private
 				}
 				if (bSuccess)
 				{
-					InOutOverrideGuids.AddUnique(Desc->ID);
+					OutGuid = Desc->ID;
 				}
 				return bSuccess;
 			}
 		}
+		OutGuid.Invalidate();
 		return false;
 	}
 }
@@ -80,7 +81,7 @@ struct FDataflowVariableOverrides
 	DATAFLOWENGINE_API static FName GetVariablePropertyName();
 
 	/** override a dataflow boolean variable for this asset */
-	DATAFLOWENGINE_API bool OverrideVariableBool(FName VariableName, bool Value);
+	DATAFLOWENGINE_API bool OverrideVariableBool(FName VariableName, bool bValue);
 
 	/** override a dataflow boolean array variable for this asset */
 	DATAFLOWENGINE_API bool OverrideVariableBoolArray(FName VariableName, const TArray<bool>& Values);
@@ -145,7 +146,7 @@ struct FDataflowVariableOverrides
 				return ArrayRef.SetValueStruct(Idx, Value);
 			};
 
-		return OverrideVariableArray(Variables, VariableName, Values, WriteStructValue, OverriddenVariableGuids);
+		return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteStructValue);
 	}
 
 #if WITH_EDITOR
@@ -170,6 +171,22 @@ private:
 	void RemoveOverridenVariablesNotInDataflowAsset();
 
 private:
+	void SetVariableOverrideAndNotify(const FGuid& PropertyID, bool bOverrideState);
+
+	template<typename T, typename TWriteElementFunction>
+	bool OverrideVariableArrayAndNotify(FInstancedPropertyBag& InVariables, FName InVariableName, const TArray<T>& InValues, const TWriteElementFunction& InWriteElementFunction)
+	{
+		FGuid PropertyGuid;
+		const bool bSuccess = UE::Dataflow::InstanceUtils::Private::OverrideVariableArray(InVariables, InVariableName, InValues, InWriteElementFunction, PropertyGuid);
+		if (bSuccess)
+		{
+			SetVariableOverrideAndNotify(PropertyGuid, true);
+		}
+		return bSuccess;
+	}
+
+private:
+
 	/** Variables to override */
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag Variables;

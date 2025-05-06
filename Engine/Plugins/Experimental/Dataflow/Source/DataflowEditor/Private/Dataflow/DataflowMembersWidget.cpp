@@ -320,6 +320,7 @@ void SDataflowMembersWidget::Construct(const FArguments& InArgs, TSharedPtr<FDat
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SDataflowMembersWidget::OnObjectPropertyChanged);
 	FDataflowAssetDelegates::OnSubGraphsChanged.AddRaw(this, &SDataflowMembersWidget::OnSubGraphsChanged);
+	FDataflowAssetDelegates::OnVariablesOverrideStateChanged.AddRaw(this, &SDataflowMembersWidget::OnVariablesOverrideStateChanged);
 }
 
 void SDataflowMembersWidget::CreateVariableOverrideDetailView()
@@ -377,6 +378,7 @@ SDataflowMembersWidget::~SDataflowMembersWidget()
 {
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	FDataflowAssetDelegates::OnSubGraphsChanged.RemoveAll(this);
+	FDataflowAssetDelegates::OnVariablesOverrideStateChanged.RemoveAll(this); 
 }
 
 const TSharedPtr<SDataflowGraphEditor> SDataflowMembersWidget::GetGraphEditor() const
@@ -538,10 +540,19 @@ namespace DataflowMembersWidget::Private
 	}
 }
 
+void SDataflowMembersWidget::OnVariablesOverrideStateChanged(const UDataflow* InDataflowAsset, FName InVariableName, bool bInNewOverrideState)
+{
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (DataflowAsset.Get() == InDataflowAsset)
+		{
+			InvalidateVariableNode(*DataflowAsset, InVariableName);
+		}
+	}
+}
+
 void SDataflowMembersWidget::OverridesDetailsViewFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
-///InPropertyChangedEvent.Property->GetOwnerProperty
-
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
 		if (IDataflowInstanceInterface* InstanceInterface = GetDataflowInstanceInterface())
@@ -552,18 +563,23 @@ void SDataflowMembersWidget::OverridesDetailsViewFinishedChangingProperties(cons
 			InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
 
 			const FName VariableName = DataflowMembersWidget::Private::ExtractVariableNameFromPropertyChangeEvent(InPropertyChangedEvent);
-			if (DataflowAsset->Variables.FindPropertyDescByName(VariableName))
+			InvalidateVariableNode(*DataflowAsset, VariableName);
+		}
+	}
+}
+
+void SDataflowMembersWidget::InvalidateVariableNode(const UDataflow& InDataflowAsset, FName InVariableName)
+{
+	if (InDataflowAsset.Variables.FindPropertyDescByName(InVariableName))
+	{
+		// invalidate all the get nodes all the nodes that match the variable name 
+		for (const TSharedPtr<FDataflowNode>& Node : InDataflowAsset.GetDataflow()->GetNodes())
+		{
+			if (FGetDataflowVariableNode* VariableNode = Node->AsType<FGetDataflowVariableNode>())
 			{
-				// invalidate all the get nodes all the nodes that match the variable name 
-				for (const TSharedPtr<FDataflowNode>& Node : DataflowAsset->Dataflow->GetNodes())
+				if (VariableNode->GetVariableName() == InVariableName)
 				{
-					if (FGetDataflowVariableNode* VariableNode = Node->AsType<FGetDataflowVariableNode>())
-					{
-						if (VariableNode->GetVariableName() == VariableName)
-						{
-							VariableNode->Invalidate();
-						}
-					}
+					VariableNode->Invalidate();
 				}
 			}
 		}

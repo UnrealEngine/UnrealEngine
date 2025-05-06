@@ -47,6 +47,9 @@ struct FDataflowAssetDelegates
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVariablesChanged, const UDataflow*, FName);
 	static DATAFLOWENGINE_API FOnVariablesChanged OnVariablesChanged;
 
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnVariablesOverrideStateChanged, const UDataflow*, FName, bool);
+	static DATAFLOWENGINE_API FOnVariablesOverrideStateChanged OnVariablesOverrideStateChanged;
+
 	/** Called when sub-graphs are edited ( add, remove ) */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnSubGraphsChanged, const UDataflow*, const FGuid&, UE::Dataflow::ESubGraphChangedReason);
 	static DATAFLOWENGINE_API FOnSubGraphsChanged OnSubGraphsChanged;

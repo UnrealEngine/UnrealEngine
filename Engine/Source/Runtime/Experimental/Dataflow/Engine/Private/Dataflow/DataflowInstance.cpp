@@ -140,13 +140,33 @@ FDataflowVariableOverrides& FDataflowVariableOverrides::operator=(const FDataflo
 	return *this;
 }
 
-bool FDataflowVariableOverrides::OverrideVariableBool(FName VariableName, bool Value)
+void FDataflowVariableOverrides::SetVariableOverrideAndNotify(const FGuid& PropertyID, bool bOverrideState)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByID(PropertyID))
+	{
+		if (bOverrideState)
+		{
+			OverriddenVariableGuids.AddUnique(Desc->ID);
+		}
+		else
+		{
+			OverriddenVariableGuids.Remove(Desc->ID);
+		}
+		if (FDataflowAssetDelegates::OnVariablesOverrideStateChanged.IsBound())
+		{
+			const UDataflow* DataflowAsset = Owner ? Owner->GetDataflowAsset() : nullptr;
+			FDataflowAssetDelegates::OnVariablesOverrideStateChanged.Broadcast(DataflowAsset, Desc->Name, bOverrideState);
+		}
+	}
+}
+
+bool FDataflowVariableOverrides::OverrideVariableBool(FName VariableName, bool bValue)
 {
 	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
 	{
-		if (Variables.SetValueBool(*Desc, Value) == EPropertyBagResult::Success)
+		if (Variables.SetValueBool(*Desc, bValue) == EPropertyBagResult::Success)
 		{
-			OverriddenVariableGuids.AddUnique(Desc->ID);
+			SetVariableOverrideAndNotify(Desc->ID, true);
 			return true;
 		}
 	}
@@ -162,7 +182,7 @@ bool FDataflowVariableOverrides::OverrideVariableBoolArray(FName VariableName, c
 			return ArrayRef.SetValueBool(Idx, Value);
 		};
 
-	return OverrideVariableArray(Variables, VariableName, Values, WriteBoolValue, OverriddenVariableGuids);
+	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteBoolValue);
 }
 
 bool FDataflowVariableOverrides::OverrideVariableInt(FName VariableName, int64 Value)
@@ -171,7 +191,7 @@ bool FDataflowVariableOverrides::OverrideVariableInt(FName VariableName, int64 V
 	{
 		if (Variables.SetValueInt64(*Desc, Value) == EPropertyBagResult::Success)
 		{
-			OverriddenVariableGuids.AddUnique(Desc->ID);
+			SetVariableOverrideAndNotify(Desc->ID, true);
 			return true;
 		}
 	}
@@ -187,7 +207,7 @@ bool FDataflowVariableOverrides::OverrideVariableInt32Array(FName VariableName, 
 			return ArrayRef.SetValueInt32(Idx, Value);
 		};
 
-	return OverrideVariableArray(Variables, VariableName, Values, WriteInt32Value, OverriddenVariableGuids);
+	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteInt32Value);
 }
 
 bool FDataflowVariableOverrides::OverrideVariableInt64Array(FName VariableName, const TArray<int64>& Values)
@@ -199,7 +219,7 @@ bool FDataflowVariableOverrides::OverrideVariableInt64Array(FName VariableName, 
 			return ArrayRef.SetValueInt64(Idx, Value);
 		};
 
-	return OverrideVariableArray(Variables, VariableName, Values, WriteInt64Value, OverriddenVariableGuids);
+	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteInt64Value);
 }
 
 bool FDataflowVariableOverrides::OverrideVariableFloat(FName VariableName, float Value)
@@ -208,7 +228,7 @@ bool FDataflowVariableOverrides::OverrideVariableFloat(FName VariableName, float
 	{
 		if (Variables.SetValueFloat(*Desc, Value) == EPropertyBagResult::Success)
 		{
-			OverriddenVariableGuids.AddUnique(Desc->ID);
+			SetVariableOverrideAndNotify(Desc->ID, true);
 			return true;
 		}
 	}
@@ -224,7 +244,7 @@ bool FDataflowVariableOverrides::OverrideVariableFloatArray(FName VariableName, 
 			return ArrayRef.SetValueFloat(Idx, Value);
 		};
 
-	return OverrideVariableArray(Variables, VariableName, Values, WriteFloatValue, OverriddenVariableGuids);
+	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteFloatValue);
 }
 
 bool FDataflowVariableOverrides::OverrideVariableObject(FName VariableName, const UObject* Value)
@@ -233,7 +253,7 @@ bool FDataflowVariableOverrides::OverrideVariableObject(FName VariableName, cons
 	{
 		if (Variables.SetValueObject(*Desc, Value) == EPropertyBagResult::Success)
 		{
-			OverriddenVariableGuids.AddUnique(Desc->ID);
+			SetVariableOverrideAndNotify(Desc->ID, true);
 			return true;
 		}
 	}
@@ -249,7 +269,7 @@ bool FDataflowVariableOverrides::OverrideVariableObjectArray(FName VariableName,
 			return ArrayRef.SetValueObject(Idx, Value);
 		};
 
-	return OverrideVariableArray(Variables, VariableName, Values, WriteObjectValue, OverriddenVariableGuids);
+	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteObjectValue);
 }
 
 bool FDataflowVariableOverrides::OverrideVariableObjectArray(FName VariableName, const TArray<UObject*>& Values)
@@ -261,7 +281,7 @@ bool FDataflowVariableOverrides::OverrideVariableObjectArray(FName VariableName,
 			return ArrayRef.SetValueObject(Idx, Value);
 		};
 
-	return OverrideVariableArray(Variables, VariableName, Values, WriteObjectValue, OverriddenVariableGuids);
+	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteObjectValue);
 }
 
 bool FDataflowVariableOverrides::OverrideVariableName(FName VariableName, FName Value)
@@ -270,7 +290,7 @@ bool FDataflowVariableOverrides::OverrideVariableName(FName VariableName, FName 
 	{
 		if (Variables.SetValueName(*Desc, Value) == EPropertyBagResult::Success)
 		{
-			OverriddenVariableGuids.AddUnique(Desc->ID);
+			SetVariableOverrideAndNotify(Desc->ID, true);
 			return true;
 		}
 	}
@@ -286,7 +306,7 @@ bool FDataflowVariableOverrides::OverrideVariableName(FName VariableName, const 
 			return ArrayRef.SetValueName(Idx, Value);
 		};
 
-	return OverrideVariableArray(Variables, VariableName, Values, WriteNameValue, OverriddenVariableGuids);
+	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteNameValue);
 }
 
 bool FDataflowVariableOverrides::OverrideVariableString(FName VariableName, FString Value)
@@ -295,7 +315,7 @@ bool FDataflowVariableOverrides::OverrideVariableString(FName VariableName, FStr
 	{
 		if (Variables.SetValueString(*Desc, Value) == EPropertyBagResult::Success)
 		{
-			OverriddenVariableGuids.AddUnique(Desc->ID);
+			SetVariableOverrideAndNotify(Desc->ID, true);
 			return true;
 		}
 	}
@@ -311,7 +331,7 @@ bool FDataflowVariableOverrides::OverrideVariableString(FName VariableName, cons
 			return ArrayRef.SetValueString(Idx, Value);
 		};
 
-	return OverrideVariableArray(Variables, VariableName, Values, WriteStringValue, OverriddenVariableGuids);
+	return OverrideVariableArrayAndNotify(Variables, VariableName, Values, WriteStringValue);
 }
 
 const FInstancedPropertyBag* FDataflowVariableOverrides::GetDefaultVariablesFromAsset() const 
@@ -406,14 +426,7 @@ bool FDataflowVariableOverrides::IsVariableOverridden(FName VariableName) const
 
 void FDataflowVariableOverrides::SetVariableOverridden(const FGuid PropertyID, const bool bIsOverridden)
 {
-	if (bIsOverridden)
-	{
-		OverriddenVariableGuids.AddUnique(PropertyID);
-	}
-	else
-	{
-		OverriddenVariableGuids.Remove(PropertyID);
-	}
+	SetVariableOverrideAndNotify(PropertyID, bIsOverridden);
 	SyncVariables();
 }
 
