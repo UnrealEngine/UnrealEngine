@@ -74,9 +74,13 @@ public:
 	TWeakPtr<FSolverStackElement> Element;
 };
 
+struct FIKRigSolverMetaData
+{
+	UScriptStruct* ScriptStruct;
+	FText NiceName;
+};
 
 typedef SListView< TSharedPtr<FSolverStackElement> > SSolverStackListViewType;
-
 class SIKRigSolverStack : public SCompoundWidget, public FEditorUndoClient
 {
 public:
@@ -103,6 +107,10 @@ private:
 	void BuildAddNewMenu(FMenuBuilder& MenuBuilder);
 	bool IsAddSolverEnabled() const;
 	/** END solver stack menu */
+
+	/** all type info about all available solver types (cached at startup) */
+	TArray<FIKRigSolverMetaData> AllSolversMetaData;
+	void CacheSolverMetaData();
 	
 	/** menu command callback for adding a new solver */
 	void AddNewSolver(UScriptStruct* SolverType);

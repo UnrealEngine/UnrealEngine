@@ -240,6 +240,8 @@ void SIKRigSolverStack::Construct(const FArguments& InArgs, TSharedRef<FIKRigEdi
 	EditorController = InEditorController;
 	EditorController.Pin()->SetSolverStackView(SharedThis(this));
 	
+	CacheSolverMetaData();
+	
 	CommandList = MakeShared<FUICommandList>();
 
 	ChildSlot
@@ -307,25 +309,12 @@ TSharedRef<SWidget> SIKRigSolverStack::CreateAddNewMenuWidget()
 void SIKRigSolverStack::BuildAddNewMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.BeginSection("AddNewSolver", LOCTEXT("AddOperations", "Add New Solver"));
-	
+
 	// add menu option to create each solver type
-	TArray<UStruct*> SolverTypes;
-	const UStruct* BaseStruct = FIKRigSolverBase::StaticStruct();
-	for(TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
+	for (const FIKRigSolverMetaData& SolverMetaData : AllSolversMetaData)
 	{
-		UStruct* Struct = *StructIt;
-
-		if(!Struct->IsChildOf(BaseStruct) || Struct == BaseStruct)
-		{
-			continue;
-		}
-
-		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct))
-		{
-			FString TypeName = ScriptStruct->GetName();
-			FUIAction Action = FUIAction( FExecuteAction::CreateSP(this, &SIKRigSolverStack::AddNewSolver, ScriptStruct));
-			MenuBuilder.AddMenuEntry(FText::FromString(TypeName), FText::GetEmpty(), FSlateIcon(), Action);
-		}
+		FUIAction Action = FUIAction( FExecuteAction::CreateSP(this, &SIKRigSolverStack::AddNewSolver, SolverMetaData.ScriptStruct));
+		MenuBuilder.AddMenuEntry(SolverMetaData.NiceName, FText::GetEmpty(), FSlateIcon(), Action);
 	}
 	
 	MenuBuilder.EndSection();
@@ -348,6 +337,37 @@ bool SIKRigSolverStack::IsAddSolverEnabled() const
 	}
 	
 	return false;
+}
+
+void SIKRigSolverStack::CacheSolverMetaData()
+{
+	AllSolversMetaData.Reset();
+
+	// instantiate all types of solvers to cache their meta data
+	const UStruct* BaseStruct = FIKRigSolverBase::StaticStruct();
+	for (TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
+	{
+		UStruct* Struct = *StructIt;
+		if (!Struct->IsChildOf(BaseStruct) || Struct == BaseStruct)
+		{
+			continue;
+		}
+
+		UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct);
+		if (!ScriptStruct)
+		{
+			continue;
+		}
+
+		FInstancedStruct TempInstancedStruct = FInstancedStruct(ScriptStruct);
+		const FIKRigSolverBase& TempSolver = TempInstancedStruct.Get<FIKRigSolverBase>();
+
+		// store meta data for this type
+		FIKRigSolverMetaData SolverMetaData;
+		SolverMetaData.NiceName = TempSolver.GetNiceName();
+		SolverMetaData.ScriptStruct = ScriptStruct;
+		AllSolversMetaData.Add(SolverMetaData);
+	}
 }
 
 void SIKRigSolverStack::AddNewSolver(UScriptStruct* SolverType)
