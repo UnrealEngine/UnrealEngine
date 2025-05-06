@@ -329,9 +329,19 @@ struct FWindowsPlatformMisc
 	}
 
 	/**
-	 * Returns whether the platform is running on battery power or not.
+	 * Returns whether the platform is running on battery power or not. For Windows laptops this is true regardless of charging state.
 	 */
 	static CORE_API bool IsRunningOnBattery();
+
+	/**
+	 * Returns the current battery level between 0 and 100, or -1 if a battery is not present or if the current battery level cannot be retrieved.
+	 */
+	static CORE_API int GetBatteryLevel();
+
+	/**
+	 * Returns whether the platform is currently running with battery saver enabled.
+	 */
+	static CORE_API bool IsUsingBatterySaver();
 
 	FORCEINLINE static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{

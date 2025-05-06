@@ -4201,14 +4201,8 @@ FText FWindowsPlatformMisc::GetFileManagerName()
 	return NSLOCTEXT("WindowsPlatform", "FileManagerName", "Explorer");
 }
 
-bool FWindowsPlatformMisc::IsRunningOnBattery()
+static bool IsRunningOnBatteryInternal(SYSTEM_POWER_STATUS Status)
 {
-	SYSTEM_POWER_STATUS status;
-	if (GetSystemPowerStatus(&status) == 0)
-	{
-		return false;
-	}
-
 	BYTE BatteryPresentFlags = 4  // Critical-the battery capacity is at less than five percent.
 		| 2  // Low-the battery capacity is at less than 33 percent.
 		| 1  // High-the battery capacity is at more than 66 percent.
@@ -4216,10 +4210,46 @@ bool FWindowsPlatformMisc::IsRunningOnBattery()
 
 	BYTE BatteryNotPresentFlags = 128; // No system battery.
 
-	bool BatteryPresent = ((status.BatteryFlag & BatteryPresentFlags) != 0) && ((status.BatteryFlag & BatteryNotPresentFlags) == 0);
+	bool BatteryPresent = ((Status.BatteryFlag & BatteryPresentFlags) != 0) && ((Status.BatteryFlag & BatteryNotPresentFlags) == 0);
 
 	// We also need to check for 0, which means "the battery is not being charged and the battery capacity is between low and high".
-	return BatteryPresent || status.BatteryFlag == 0;
+	return BatteryPresent || Status.BatteryFlag == 0;
+}
+
+bool FWindowsPlatformMisc::IsRunningOnBattery()
+{
+	SYSTEM_POWER_STATUS Status;
+	if (GetSystemPowerStatus(&Status) == 0)
+	{
+		return false;
+	}
+	return IsRunningOnBatteryInternal(Status);
+}
+
+int FWindowsPlatformMisc::GetBatteryLevel()
+{
+	SYSTEM_POWER_STATUS Status;
+	if (GetSystemPowerStatus(&Status) == 0 || !IsRunningOnBatteryInternal(Status))
+	{
+		return -1; 
+	}
+	if (Status.BatteryLifePercent == 255)
+	{
+		return -1; // Unknown battery status
+	}
+	return Status.BatteryLifePercent;
+}
+
+bool FWindowsPlatformMisc::IsUsingBatterySaver()
+{
+	SYSTEM_POWER_STATUS Status;
+	if (GetSystemPowerStatus(&Status) == 0 || !IsRunningOnBatteryInternal(Status))
+	{
+		return false;
+	}
+	// A SystemStatusFlag value of 1 indicates battery saver is enabled
+	// https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-system_power_status
+	return Status.SystemStatusFlag == 1;
 }
 
 FString FWindowsPlatformMisc::GetOperatingSystemId()
