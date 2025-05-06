@@ -261,11 +261,6 @@ bool FScriptInterfaceNetSerializer::Validate(FNetSerializationContext& Context, 
 	if (UObject* Object = Value.GetObject())
 	{
 		void* Interface = Value.GetInterface();
-		if (Interface == nullptr)
-		{
-			return false;
-		}
-
 		const FScriptInterfaceNetSerializerConfig& Config = *static_cast<const FScriptInterfaceNetSerializerConfig*>(Args.NetSerializerConfig);
 		if (Interface != Object->GetInterfaceAddress(Config.InterfaceClass))
 		{
