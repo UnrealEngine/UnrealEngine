@@ -17,7 +17,7 @@ namespace UnrealBuildTool.Rules
 				// Add the third party include folders so that we can use Razer types
 				PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "ThirdParty"));
 				
-				if (Target.Architecture.bIsX64)
+				if (Target.Architecture != UnrealArch.Arm64)
 				{
 					// Redist the CChromaEditorLibrary64.dll with the game
 					string DllPath = Path.GetFullPath(Path.Combine(PluginDirectory, "Binaries/ThirdParty/Win64"));

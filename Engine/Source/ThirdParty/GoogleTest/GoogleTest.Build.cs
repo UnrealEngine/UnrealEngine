@@ -32,7 +32,7 @@ public class GoogleTest : ModuleRules
                 PartialLibraryPath += "/" + DefaultConfiguration;
             }
 
-            if (!Target.Architecture.bIsX64)
+            if (Target.Architecture == UnrealArch.Arm64)
             {
                 PartialLibraryPath += "/ARM64";
             }
