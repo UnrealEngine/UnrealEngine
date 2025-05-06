@@ -167,6 +167,8 @@ float4 PrevTranslucencyLightingVolumeInvSize;
 float3 HistoryTextureBilinearUVMin;
 float3 HistoryTextureBilinearUVMax;
 
+float HistoryWeight;
+
 float GetBorderLerpFactor(float3 UVW)
 {
 	// Larger values result in a shorter transition distance
@@ -213,7 +215,7 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	float4 HistoryTextureValue0 = HistoryAmbient[HistoryCoord];
 	float4 HistoryTextureValue1 = HistoryDirectional[HistoryCoord];
 
-	float HistoryAlpha = 0.9f;
+	float HistoryAlpha = HistoryWeight;
 
 	if (any(HistoryCoord < 0) || any(HistoryCoord >= VolumeSize))
 	{

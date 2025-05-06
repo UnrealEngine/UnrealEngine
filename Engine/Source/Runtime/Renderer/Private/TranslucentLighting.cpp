@@ -135,6 +135,13 @@ static TAutoConsoleVariable<bool> CVarTranslucencyLightingVolumeTemporal(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarTranslucencyLightingVolumeHistoryWeight(
+	TEXT("r.TranslucencyLightingVolume.Temporal.HistoryWeight"),
+	0.9,
+	TEXT("How much the history value should be weighted each frame.  This is a tradeoff between visible jittering and responsiveness."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarTranslucencyLightingVolumeMarkVoxelsSupported(
 	TEXT("r.TranslucencyLightingVolume.MarkVoxels.Supported"),
 	true,
@@ -835,6 +842,7 @@ public:
 		SHADER_PARAMETER(FVector3f, HistoryTextureBilinearUVMin)
 		SHADER_PARAMETER(FVector3f, HistoryTextureBilinearUVMax)
 
+		SHADER_PARAMETER(float, HistoryWeight)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FUseTemporalReprojection : SHADER_PERMUTATION_BOOL("USE_TEMPORAL_REPROJECTION");
@@ -2249,6 +2257,8 @@ void FilterTranslucencyLightingVolume(
 				PassParameters->HistoryDirectionalSampler = SamplerStateRHI;
 
 				PassParameters->HistoryMark = HistoryMark;
+
+				PassParameters->HistoryWeight = CVarTranslucencyLightingVolumeHistoryWeight.GetValueOnRenderThread();;
 
 				FFilterTranslucentVolumeCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FFilterTranslucentVolumeCS::FUseTemporalReprojection>(bTemporal);
