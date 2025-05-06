@@ -34,6 +34,10 @@ class UPCGProceduralISMComponent : public UStaticMeshComponent
 	GENERATED_UCLASS_BODY()
 
 public:
+	//~Begin UObject interface
+	UE_API virtual void PostLoad() override;
+	//~End UObject interface
+
 #if WITH_EDITOR
 	//~Begin UActorComponent Interface
 	virtual void OnRegister() override;
@@ -55,11 +59,15 @@ public:
 	void SetNumCustomDataFloats(int32 InNumCustomDataFloats);
 
 	/** Get local bounds that were previously set for all instances of this component. */
-	void GetLocalBounds(FBox& OutLocalBounds) { OutLocalBounds = LocalBounds; }
+	FBox GetLocalBounds();
 
-	/** Set local bounds for all instances of this component (bounds are not computed automatically from instances). */
+	/** Get world bounds for all instances of this component. */
 	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC")
-	void SetLocalBounds(const FBox& InLocalBounds);
+	void GetBounds(FBox& OutWorldBounds);
+
+	/** Set world bounds for all instances of this component (bounds are not computed automatically from instances and must be set using this function). */
+	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC")
+	void SetBounds(const FBox& InWorldBounds);
 
 	/** Clear all instances being rendered by this component. */
 	UFUNCTION(BlueprintCallable, Category="Components|PCGProceduralISMC")
@@ -143,7 +151,7 @@ protected:
 	static inline const float DefaultBoundsExtent = 500.0f;
 
 	UPROPERTY(EditAnywhere, Category = Instances)
-	FBox LocalBounds = FBox(-FVector::OneVector * DefaultBoundsExtent, FVector::OneVector * DefaultBoundsExtent);
+	FBox WorldBounds = FBox(-FVector::OneVector * DefaultBoundsExtent, FVector::OneVector * DefaultBoundsExtent);
 
 	/** Distance from camera at which each instance begins to draw. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Culling)
@@ -161,6 +169,14 @@ protected:
 	/** Used for dynamic stats */
 	TStatId StatId;
 #endif
+
+	UE_DEPRECATED(5.6, "Use WorldBounds instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WorldBounds instead."))
+	FBox LocalBounds;
+
+	UE_DEPRECATED(5.6, "Use SetBounds to set world-space bounds instead.")
+	UFUNCTION(BlueprintCallable, Category = "Components|PCGProceduralISMC", meta = (DeprecatedProperty, DeprecationMessage = "Use SetBounds to set world-space bounds instead."))
+	void SetLocalBounds(const FBox& InWorldBounds) {}
 };
 
 /** Struct that holds properties that can be used to initialize Procedural ISM Components. */
@@ -221,7 +237,7 @@ public:
 	int32 NumCustomFloats;
 
 	UPROPERTY()
-	FBox LocalBounds;
+	FBox WorldBounds;
 
 	UPROPERTY()
 	int32 InstanceMinDrawDistance;
@@ -309,6 +325,10 @@ public:
 
 	UPROPERTY()
 	TEnumAsByte<enum EDetailMode> DetailMode;
+
+	UE_DEPRECATED(5.6, "Use WorldBounds instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WorldBounds instead."))
+	FBox LocalBounds;
 };
 
 struct FPCGProceduralISMCBuilderParameters

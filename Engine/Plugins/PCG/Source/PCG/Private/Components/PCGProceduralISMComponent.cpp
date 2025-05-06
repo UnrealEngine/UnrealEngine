@@ -176,7 +176,7 @@ void FPCGProceduralISMComponentDescriptor::InitComponent(UPCGProceduralISMCompon
 	InProceduralISMComponent->RuntimeVirtualTextures = RuntimeVirtualTextures;
 	InProceduralISMComponent->SetNumInstances(NumInstances);
 	InProceduralISMComponent->SetNumCustomDataFloats(NumCustomFloats);
-	InProceduralISMComponent->SetLocalBounds(LocalBounds);
+	InProceduralISMComponent->SetBounds(WorldBounds);
 	InProceduralISMComponent->SetMinDrawDistance(InstanceMinDrawDistance);
 	InProceduralISMComponent->SetCullDistances(InstanceStartCullDistance, InstanceEndCullDistance);
 	InProceduralISMComponent->ComponentTags = ComponentTags;
@@ -215,7 +215,7 @@ void FPCGProceduralISMComponentDescriptor::InitFrom(UPCGProceduralISMComponent* 
 	RuntimeVirtualTextures = InProceduralISMComponent->RuntimeVirtualTextures;
 	NumInstances = InProceduralISMComponent->GetNumInstances();
 	NumCustomFloats = InProceduralISMComponent->GetNumCustomDataFloats();
-	InProceduralISMComponent->GetLocalBounds(LocalBounds);
+	InProceduralISMComponent->GetBounds(WorldBounds);
 	InstanceMinDrawDistance = InProceduralISMComponent->MinDrawDistance;
 	InProceduralISMComponent->GetCullDistances(InstanceStartCullDistance, InstanceEndCullDistance);
 	ComponentTags = InProceduralISMComponent->ComponentTags;
@@ -270,7 +270,7 @@ bool FPCGProceduralISMComponentDescriptor::operator==(const FPCGProceduralISMCom
 		&& RuntimeVirtualTextures == Other.RuntimeVirtualTextures
 		&& NumInstances == Other.NumInstances
 		&& NumCustomFloats == Other.NumCustomFloats
-		&& LocalBounds == Other.LocalBounds
+		&& WorldBounds == Other.WorldBounds
 		&& InstanceMinDrawDistance == Other.InstanceMinDrawDistance
 		&& InstanceStartCullDistance == Other.InstanceStartCullDistance
 		&& InstanceEndCullDistance == Other.InstanceEndCullDistance
@@ -331,6 +331,16 @@ UPCGProceduralISMComponent::UPCGProceduralISMComponent(const FObjectInitializer&
 		StatId = StatObject->GetStatID(true);
 	}
 #endif
+}
+
+void UPCGProceduralISMComponent::PostLoad()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (LocalBounds.IsValid)
+	{
+		WorldBounds = LocalBounds.TransformBy(GetComponentTransform());
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
@@ -404,7 +414,7 @@ FMatrix UPCGProceduralISMComponent::GetRenderMatrix() const
 
 FBoxSphereBounds UPCGProceduralISMComponent::CalcBounds(const FTransform& BoundTransform) const
 {
-	return LocalBounds.TransformBy(BoundTransform);
+	return WorldBounds.InverseTransformBy(GetComponentTransform()).TransformBy(BoundTransform);
 }
 
 #if WITH_EDITOR
@@ -510,8 +520,8 @@ void UPCGProceduralISMComponent::BuildSceneDesc(FPrimitiveSceneProxyDesc* InScen
 	OutPrimitiveSceneDesc.PrimitiveSceneData = &GetSceneData();
 	OutPrimitiveSceneDesc.RenderMatrix = GetRenderMatrix();
 	OutPrimitiveSceneDesc.AttachmentRootPosition = GetComponentLocation();
-	OutPrimitiveSceneDesc.LocalBounds = LocalBounds;
-	OutPrimitiveSceneDesc.Bounds = CalcBounds(GetComponentToWorld());
+	OutPrimitiveSceneDesc.Bounds = WorldBounds;
+	OutPrimitiveSceneDesc.LocalBounds = GetLocalBounds();
 	OutPrimitiveSceneDesc.Mobility = InSceneProxyDesc->Mobility;
 }
 
@@ -619,11 +629,21 @@ void UPCGProceduralISMComponent::SetNumCustomDataFloats(int32 InNumCustomDataFlo
 	}
 }
 
-void UPCGProceduralISMComponent::SetLocalBounds(const FBox& InLocalBounds)
+FBox UPCGProceduralISMComponent::GetLocalBounds()
 {
-	if (InLocalBounds != LocalBounds)
+	return WorldBounds.InverseTransformBy(GetComponentTransform());
+}
+
+void UPCGProceduralISMComponent::GetBounds(FBox& OutWorldBounds)
+{
+	OutWorldBounds = WorldBounds;
+}
+
+void UPCGProceduralISMComponent::SetBounds(const FBox& InWorldBounds)
+{
+	if (InWorldBounds != WorldBounds)
 	{
-		LocalBounds = InLocalBounds;
+		WorldBounds = InWorldBounds;
 		MarkRenderStateDirty();
 	}
 }
