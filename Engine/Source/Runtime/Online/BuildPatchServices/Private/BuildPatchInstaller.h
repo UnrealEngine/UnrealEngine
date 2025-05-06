@@ -136,6 +136,9 @@ namespace BuildPatchServices
 		// The files that were removed during installation due to destructive patch behavior.
 		TSet<FString> OldFilesRemovedBySystem;
 
+		// With bInstallToMemory, files end up here after construction.
+		TMap<FString, TArray64<uint8>> FilesInstalledToMemory;
+
 		// Map of registered installations.
 		TMultiMap<FString, FBuildPatchAppManifestRef> InstallationInfo;
 
@@ -256,6 +259,7 @@ namespace BuildPatchServices
 #if !UE_BUILD_SHIPPING
 		virtual void GetDebugText(TArray<FString>& Output) override;
 #endif
+		virtual TMap<FString, TArray64<uint8>>& GetFilesInstalledToMemory() override;
 		// IBuildInstaller interface end.
 
 		/**

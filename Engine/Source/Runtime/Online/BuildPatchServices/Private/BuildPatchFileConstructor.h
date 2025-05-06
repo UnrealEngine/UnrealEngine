@@ -80,6 +80,10 @@ namespace BuildPatchServices
 
 		IBuildInstallerSharedContext* SharedContext;
 
+		// See comments in installer config
+		bool bInstallToMemory = false;
+		bool bConstructInMemory = false;
+
 		bool bDeleteChunkDBFilesAfterUse = false;
 
 		static const bool bDefaultSpawnAdditionalIOThreads = true;
@@ -156,6 +160,11 @@ namespace BuildPatchServices
 		DECLARE_EVENT_OneParam(FBuildPatchFileConstructor, FOnBeforeDeleteFile, const FString& /*BuildFile*/);
 		FOnBeforeDeleteFile& OnBeforeDeleteFile();
 
+		void GrabFilesInstalledToMemory(TMap<FString, TArray64<uint8>>& OutFilesInstalledToMemory)
+		{
+			OutFilesInstalledToMemory = MoveTemp(MemoryOutputFiles);
+		}
+
 	private:
 
 		void SetChunkLocation(const FGuid& InGuid, EConstructorChunkLocation InNewLocation);
@@ -187,12 +196,6 @@ namespace BuildPatchServices
 		 * files.
 		 */
 		void ConstructFiles(const FResumeData& ResumeData);
-
-		/**
-		 * Delete all contents of a directory
-		 * @param RootDirectory	 	Directory to make empty
-		 */
-		void DeleteDirectoryContents(const FString& RootDirectory);
 
 	private:
 		// The configuration for the constructor.
@@ -240,6 +243,9 @@ namespace BuildPatchServices
 		IConstructorChunkDbChunkSource* ChunkDbSource; // can be null if not using.
 		IConstructorInstallChunkSource* InstallSource;
 		IConstructorCloudChunkSource* CloudSource;
+
+		// Keyed off of the filename relative to the install directory.
+		TMap<FString, TArray64<uint8>> MemoryOutputFiles;
 
 		// We always want to know exactly where we think a chunk should be. If it's not there,
 		// we update this list to where it can be found (i.e. cloud)

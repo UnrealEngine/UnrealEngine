@@ -19,6 +19,8 @@ namespace BuildPatchServices
 		static const TCHAR* ChunkReferenceTracking = TEXT("05");
 		static const TCHAR* MissingPrereqForPrereqOnlyInstall = TEXT("06");
 		static const TCHAR* InvalidDataInManifest = TEXT("07");
+		static const TCHAR* InvalidInstallToMemory = TEXT("08");
+		static const TCHAR* InvalidMemoryConstructionConfig = TEXT("09");
 	}
 
 	/**

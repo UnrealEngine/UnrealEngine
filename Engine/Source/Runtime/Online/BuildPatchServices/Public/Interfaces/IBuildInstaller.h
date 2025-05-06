@@ -466,6 +466,13 @@ public:
 	 */
 	virtual void GetDebugText(TArray<FString>& Output) {}
 #endif
+
+	/**
+	 * Get the completed files when installing to memory. This must not be called before installation
+	 * completes, and is non-const so that clients can Move the memory as needed. Once installation is complete
+	 * the installer does not touch this other than to delete it on destruction.
+	 */
+	virtual TMap<FString, TArray64<uint8>>& GetFilesInstalledToMemory() = 0; 
 };
 
 static_assert((uint32)EBuildPatchInstallError::NumInstallErrors == 12, "Please add support for the extra values to the Lex functions below.");

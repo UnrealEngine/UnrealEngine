@@ -644,6 +644,30 @@ namespace BuildPatchServices
 			}
 		}
 
+		if (Configuration.bInstallToMemory && Configuration.bConstructFilesInMemory)
+		{
+			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Can't construct in memory and install to memory."));
+			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::InvalidMemoryConstructionConfig, 0,
+				NSLOCTEXT("BuildPatchInstallError", "InvalidMemoryConstructionConfig", "This installation could not continue due to a configuration issue. Please contact support."));
+			bInstallerInitSuccess = false;
+		}
+
+		// We can't be patching if we are installing to memory.
+		if (Configuration.bInstallToMemory)
+		{
+			for (const FBuildPatchInstallerAction& InstallerAction : InstallerActions)
+			{
+				if (!InstallerAction.IsInstall())
+				{
+					UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Installation to memory only supports installs (e.g. no updates/repairs)."));
+					InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::InvalidInstallToMemory, 0,
+						NSLOCTEXT("BuildPatchInstallError", "InvalidInstallToMemory", "This installation could not continue due to a configuration issue. Please contact support."));
+					bInstallerInitSuccess = false;
+					break;
+				}
+			}
+		}
+
 		// Check that we were provided with a bound delegate.
 		if (!CompleteDelegate.IsBound())
 		{
@@ -653,23 +677,26 @@ namespace BuildPatchServices
 		}
 
 		// Make sure we have install directory access.
-		IFileManager::Get().MakeDirectory(*Configuration.InstallDirectory, true);
-		if (!IFileManager::Get().DirectoryExists(*Configuration.InstallDirectory))
+		if (!Configuration.bInstallToMemory)
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Inability to create InstallDirectory %s."), *Configuration.InstallDirectory);
-			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingInstallDirectory, 0,
-				FText::Format(NSLOCTEXT("BuildPatchInstallError", "MissingInstallDirectory", "The installation directory could not be created.\n{0}"), FText::FromString(Configuration.InstallDirectory)));
-			bInstallerInitSuccess = false;
-		}
+			IFileManager::Get().MakeDirectory(*Configuration.InstallDirectory, true);
+			if (!IFileManager::Get().DirectoryExists(*Configuration.InstallDirectory))
+			{
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Inability to create InstallDirectory %s."), *Configuration.InstallDirectory);
+				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingInstallDirectory, 0,
+					FText::Format(NSLOCTEXT("BuildPatchInstallError", "MissingInstallDirectory", "The installation directory could not be created.\n{0}"), FText::FromString(Configuration.InstallDirectory)));
+				bInstallerInitSuccess = false;
+			}
 
-		// Make sure we have staging directory access.
-		IFileManager::Get().MakeDirectory(*Configuration.StagingDirectory, true);
-		if (!IFileManager::Get().DirectoryExists(*Configuration.StagingDirectory))
-		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Inability to create StagingDirectory %s."), *Configuration.StagingDirectory);
-			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingStageDirectory, 0,
-				FText::Format(NSLOCTEXT("BuildPatchInstallError", "MissingStageDirectory", "The following directory could not be created.\n{0}"), FText::FromString(Configuration.StagingDirectory)));
-			bInstallerInitSuccess = false;
+			// Make sure we have staging directory access.
+			IFileManager::Get().MakeDirectory(*Configuration.StagingDirectory, true);
+			if (!IFileManager::Get().DirectoryExists(*Configuration.StagingDirectory))
+			{
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Inability to create StagingDirectory %s."), *Configuration.StagingDirectory);
+				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingStageDirectory, 0,
+					FText::Format(NSLOCTEXT("BuildPatchInstallError", "MissingStageDirectory", "The following directory could not be created.\n{0}"), FText::FromString(Configuration.StagingDirectory)));
+				bInstallerInitSuccess = false;
+			}
 		}
 
 		// Make sure that we have a prereq if we've specified a prereq only install.
@@ -854,7 +881,8 @@ namespace BuildPatchServices
 					bProcessSuccess = bInstallSuccess && RunVerification(CorruptFiles);
 
 					// Clean staging if INSTALL success, we still do cleanup if we failed at the verify stage.
-					if (bInstallSuccess)
+					if (bInstallSuccess && 
+						!Configuration.bInstallToMemory)
 					{
 						CleanUpTimer.Start();
 						if (Configuration.InstallMode == EInstallMode::StageFiles)
@@ -878,10 +906,13 @@ namespace BuildPatchServices
 					const bool bWillRetry = !bProcessSuccess && bCanRetry;
 
 					// If successful or we will retry, remove the moved files marker
-					if (bProcessSuccess || bCanRetry)
+					if (!Configuration.bInstallToMemory)
 					{
-						UE_LOG(LogBuildPatchServices, Log, TEXT("Reset MM."));
-						IFileManager::Get().Delete(*PreviousMoveMarker, false, true);
+						if (bProcessSuccess || bCanRetry)
+						{
+							UE_LOG(LogBuildPatchServices, Log, TEXT("Reset MM."));
+							IFileManager::Get().Delete(*PreviousMoveMarker, false, true);
+						}
 					}
 
 					// Setup end of attempt stats
@@ -1233,11 +1264,9 @@ namespace BuildPatchServices
 		FPaths::NormalizeDirectoryName(InstallStagingDir);
 		FPaths::NormalizeDirectoryName(MetaStagingDir);
 
-		// Make sure staging directories exist		
-		IFileManager::Get().MakeDirectory(*InstallStagingDir, true);
-
-		// These we don't make here - we make them only if we need them because for basic small installs
-		// on some platforms we want to minimize io operations.
+		// UE file system abstractions create all necessary directories when creating files.
+		// By not doing this up front we avoid any unnecessary file operations as some platforms are sensitive to that.
+		//IFileManager::Get().MakeDirectory(*InstallStagingDir, true);
 		//IFileManager::Get().MakeDirectory(*DataStagingDir, true);
 		//IFileManager::Get().MakeDirectory(*MetaStagingDir, true);
 
@@ -1249,7 +1278,17 @@ namespace BuildPatchServices
 		TaggedFiles.Empty();
 		ManifestSet->GetExpectedFiles(TaggedFiles);
 		OutdatedFiles.Empty();
-		ManifestSet->GetOutdatedFiles(Configuration.InstallDirectory, OutdatedFiles);
+		
+		if (Configuration.bInstallToMemory)
+		{
+			// When installing to memory we know we aren't patching and we know we don't have an installation
+			// directory, so we are always installing everything.
+			OutdatedFiles = TaggedFiles;
+		}
+		else
+		{
+			ManifestSet->GetOutdatedFiles(Configuration.InstallDirectory, OutdatedFiles);
+		}
 
 		const bool bIsPrereqOnly = Configuration.InstallMode == EInstallMode::PrereqOnly;
 		const bool bHasCorruptFiles = CorruptFiles.Num() > 0;
@@ -1259,7 +1298,9 @@ namespace BuildPatchServices
 
 		// Check if we should skip out of this process due to existing installation,
 		// that will mean we start with the verification stage
-		if (!bHasCorruptFiles && (bIsPrereqOnly || CheckForExternallyInstalledFiles(FilesToConstruct)))
+		if (!Configuration.bInstallToMemory &&
+			!bHasCorruptFiles && 
+			(bIsPrereqOnly || CheckForExternallyInstalledFiles(FilesToConstruct)))
 		{
 			UE_LOG(LogBuildPatchServices, Log, TEXT("Detected previous staging completed, or existing files in target directory"));
 			// Add required files to the verifier as 'touched' since we do not know their state.
@@ -1287,21 +1328,24 @@ namespace BuildPatchServices
 		}
 
 		// Make sure all the files won't exceed the maximum path length
-		for (const FString& FileToConstruct : FilesToConstruct)
+		if (!Configuration.bInstallToMemory)
 		{
-			const FString InstallConstructionFile = Configuration.InstallDirectory / FileToConstruct;
-			const FString StagedConstructionFile = InstallStagingDir / FileToConstruct;
-			if (InstallConstructionFile.Len() >= FPlatformMisc::GetMaxPathLength())
+			for (const FString& FileToConstruct : FilesToConstruct)
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Could not create new file due to exceeding maximum path length %s"), *InstallConstructionFile);
-				InstallerError->SetError(EBuildPatchInstallError::PathLengthExceeded, PathLengthErrorCodes::InstallDirectory);
-				return false;
-			}
-			if (StagedConstructionFile.Len() >= FPlatformMisc::GetMaxPathLength())
-			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Could not create new file due to exceeding maximum path length %s"), *StagedConstructionFile);
-				InstallerError->SetError(EBuildPatchInstallError::PathLengthExceeded, PathLengthErrorCodes::StagingDirectory);
-				return false;
+				const FString InstallConstructionFile = Configuration.InstallDirectory / FileToConstruct;
+				const FString StagedConstructionFile = InstallStagingDir / FileToConstruct;
+				if (InstallConstructionFile.Len() >= FPlatformMisc::GetMaxPathLength())
+				{
+					UE_LOG(LogBuildPatchServices, Error, TEXT("Could not create new file due to exceeding maximum path length %s"), *InstallConstructionFile);
+					InstallerError->SetError(EBuildPatchInstallError::PathLengthExceeded, PathLengthErrorCodes::InstallDirectory);
+					return false;
+				}
+				if (StagedConstructionFile.Len() >= FPlatformMisc::GetMaxPathLength())
+				{
+					UE_LOG(LogBuildPatchServices, Error, TEXT("Could not create new file due to exceeding maximum path length %s"), *StagedConstructionFile);
+					InstallerError->SetError(EBuildPatchInstallError::PathLengthExceeded, PathLengthErrorCodes::StagingDirectory);
+					return false;
+				}
 			}
 		}
 
@@ -1345,15 +1389,21 @@ namespace BuildPatchServices
 
 			// Add a source for pulling from the existing directory (for patching). This uses the manifest for the
 			// currently deployed files to create a list of available chunks to read from.
-			TUniquePtr<IConstructorInstallChunkSource> InstallChunkSource(IConstructorInstallChunkSource::CreateInstallSource(
-				FileSystem.Get(),
-				InstallChunkSourceStatistics.Get(),
-				InstallationInfo,
-				ReferencedChunks));
+			TUniquePtr<IConstructorInstallChunkSource> InstallChunkSource;
+			
+			TSet<FGuid> EmptySet;
+			if (!Configuration.bInstallToMemory)
+			{
+				InstallChunkSource.Reset(IConstructorInstallChunkSource::CreateInstallSource(
+					FileSystem.Get(),
+					InstallChunkSourceStatistics.Get(),
+					InstallationInfo,
+					ReferencedChunks));
+			}
 
 			// Sub out the chunks we have available on disk - anything we don't we have to download.
 			const TSet<FGuid>& ChunkDbChunksAvailable = ChunkDbChunkSource->GetAvailableChunks();
-			const TSet<FGuid>& InstallChunksAvailable = InstallChunkSource->GetAvailableChunks();
+			const TSet<FGuid>& InstallChunksAvailable = InstallChunkSource.IsValid() ? InstallChunkSource->GetAvailableChunks() : EmptySet;
 			
 			TSet<FGuid> CloudChunks = ReferencedChunks.Difference(InstallChunksAvailable).Difference(ChunkDbChunksAvailable);
 			TSet<FGuid> ChunkDbChunks = ReferencedChunks.Intersect(ChunkDbChunksAvailable);
@@ -1404,6 +1454,8 @@ namespace BuildPatchServices
 
 			// Set up the class that actually requests chunks and writes them to disk.
 			FFileConstructorConfig FCC;
+			FCC.bInstallToMemory = Configuration.bInstallToMemory;
+			FCC.bConstructInMemory = Configuration.bConstructFilesInMemory;
 			FCC.ConstructList = FilesToConstruct.Array();
 			FCC.InstallDirectory = Configuration.InstallDirectory;
 			FPaths::NormalizeDirectoryName(FCC.InstallDirectory);
@@ -1502,6 +1554,11 @@ namespace BuildPatchServices
 				FileConstructor->OnBeforeDeleteFile().Remove(OnBeforeDeleteFileHandle);
 			}
 			UE_LOG(LogBuildPatchServices, Log, TEXT("File construction complete"));
+
+			if (Configuration.bInstallToMemory)
+			{
+				FileConstructor->GrabFilesInstalledToMemory(FilesInstalledToMemory);
+			}
 
 			// Set any final stats before system destruction.
 			{
@@ -1669,7 +1726,9 @@ namespace BuildPatchServices
 		BuildProgress.SetStateProgress(EBuildPatchState::MovingToInstall, 0.0f);
 		// We skip this step if performing stage only
 		bool bRunBackupAndMoveSuccess = true;
-		if (Configuration.InstallMode == EInstallMode::StageFiles || (bFirstInstallIteration && Configuration.InstallMode == EInstallMode::PrereqOnly))
+		if (Configuration.InstallMode == EInstallMode::StageFiles || 
+			(bFirstInstallIteration && Configuration.InstallMode == EInstallMode::PrereqOnly) ||
+			Configuration.bInstallToMemory)
 		{
 			UE_LOG(LogBuildPatchServices, Log, TEXT("Skipping backup and stage relocation"));
 			BuildProgress.SetStateProgress(EBuildPatchState::MovingToInstall, 1.0f);
@@ -1783,6 +1842,11 @@ namespace BuildPatchServices
 
 	bool FBuildPatchInstaller::RunFileAttributes()
 	{
+		if (Configuration.bInstallToMemory)
+		{
+			return true;
+		}
+
 		// Only provide stage directory if stage-only mode
 		FString EmptyString;
 		FString& OptionalStageDirectory = Configuration.InstallMode == EInstallMode::StageFiles ? InstallStagingDir : EmptyString;
@@ -1801,6 +1865,13 @@ namespace BuildPatchServices
 
 	bool FBuildPatchInstaller::RunVerification(TArray< FString >& CorruptFiles)
 	{
+		if (Configuration.bInstallToMemory)
+		{
+			// We hash all the files during construction and can only install (not repair) so this
+			// doesn't do anything other than rehash files in memory.
+			return true;
+		}
+
 		// Make sure this function can never be parallelized
 		static FCriticalSection SingletonFunctionLockCS;
 		const bool bShouldLock = !Configuration.bAllowConcurrentExecution;
@@ -2015,6 +2086,11 @@ namespace BuildPatchServices
 	{
 		FScopeLock Lock(&ThreadLock);
 		return BuildStats.ErrorCode;
+	}
+
+	TMap<FString, TArray64<uint8>>& FBuildPatchInstaller::GetFilesInstalledToMemory()
+	{
+		return FilesInstalledToMemory;
 	}
 
 	//@todo this is deprecated and shouldn't be used anymore [6/4/2014 justin.sargent]

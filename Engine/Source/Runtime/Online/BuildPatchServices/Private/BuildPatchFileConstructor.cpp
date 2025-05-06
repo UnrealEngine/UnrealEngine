@@ -222,7 +222,11 @@ struct FFileConstructionState
 	// Can be nonzero in the first batch due to resume.
 	int32 NextChunkPartToRead = 0;
 
+	// This is null if we are constructing/install in memory.
 	TUniquePtr<FArchive> NewFile;
+
+	// Which index in the chunk reference tracker this file starts at.
+	int32 BaseReferenceIndex = 0;
 
 	int32 ConstructionIndex = -1;
 	const FFileManifest* FileManifest;
@@ -239,6 +243,33 @@ struct FFileConstructionState
 			bSuccess = false;
 			ConstructionError = EConstructionError::MissingFileInfo;
 		}
+	}
+
+	void SetAttributes()
+	{
+#if PLATFORM_MAC
+		if (bSuccess && 
+			EnumHasAllFlags(FileManifest->FileMetaFlags, EFileMetaFlags::UnixExecutable))
+		{
+			// Enable executable permission bit
+			struct stat FileInfo;
+			if (stat(TCHAR_TO_UTF8(*NewFilename), &FileInfo) == 0)
+			{
+				bSuccess = chmod(TCHAR_TO_UTF8(*NewFilename), FileInfo.st_mode | S_IXUSR | S_IXGRP | S_IXOTH) == 0;
+				if (!bSuccess)
+				{
+					UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Failed to set exec bit %s"), *BuildFilename);
+				}
+			}
+		}
+#endif
+
+#if PLATFORM_ANDROID
+		if (bSuccess)
+		{
+			IFileManager::Get().SetTimeStamp(*NewFilename, FDateTime::UtcNow());
+		}
+#endif
 	}
 };
 
@@ -832,6 +863,12 @@ public:
 
 		bool bUseDiskOverflowStore = true;
 		GConfig->GetBool(TEXT("BuildPatchServices"), TEXT("bEnableDiskOverflowStore"), bUseDiskOverflowStore, GEngineIni);
+
+		if (ParentConstructor->Configuration.bInstallToMemory)
+		{
+			UE_LOG(LogBuildPatchServices, Display, TEXT("Disabling backing store due to InstallToMemory"));
+			bUseDiskOverflowStore = false;
+		}
 		
 		// Is there a hard limit on how much disk space we can use?
 		// negative = no
@@ -868,7 +905,7 @@ public:
 		if (!BackingStoreFileHandle)
 		{
 			// Prevent any pageouts.
-			UE_LOG(LogBuildPatchServices, Warning, TEXT("Unable to open disk backing store at %s"), *BackingStoreFileName);
+			UE_CLOG(bUseDiskOverflowStore, LogBuildPatchServices, Warning, TEXT("Unable to open disk backing store at %s"), *BackingStoreFileName);
 			UE_LOG(LogBuildPatchServices, Warning, TEXT("Disk backing store will be disabled"));
 			MaxDiskSpaceBytes = 0;
 		}
@@ -1000,13 +1037,15 @@ public:
 
 	~FChunkBackingStore()
 	{
-		BackingStoreFileHandle.Reset(); // have to close the file before we try to delete it.
-		if (!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*BackingStoreFileName))
+		if (BackingStoreFileHandle.IsValid())
 		{
-			UE_LOG(LogBuildPatchServices, Warning, TEXT("Unable to delete disk backing store: %s"), *BackingStoreFileName);
+			BackingStoreFileHandle.Reset(); // have to close the file before we try to delete it.
+			if (!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*BackingStoreFileName))
+			{
+				UE_LOG(LogBuildPatchServices, Warning, TEXT("Unable to delete disk backing store: %s"), *BackingStoreFileName);
+			}
+			UE_LOG(LogBuildPatchServices, Verbose, TEXT("BackingStore Reads: %d Writes: %d"), ReadCount, WriteCount);
 		}
-
-		UE_LOG(LogBuildPatchServices, Verbose, TEXT("BackingStore Reads: %d Writes: %d"), ReadCount, WriteCount);
 	}
 
 	// Set the amount of disk space the installation needs to we can ensure that we don't 
@@ -1531,8 +1570,11 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 	int32 ThreadCount = 0;
 	if (bSpawnAdditionalIOThreads)
 	{
-		WriteThreadIndex = 0;
-		ThreadCount++;
+		if (!Configuration.bInstallToMemory && !Configuration.bConstructInMemory)
+		{
+			WriteThreadIndex = 0;
+			ThreadCount++;
+		}
 
 		if (bHasInstallSource)
 		{
@@ -1928,6 +1970,12 @@ void FBuildPatchFileConstructor::Run()
 		}
 	}
 
+	if (Configuration.bInstallToMemory)
+	{
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Disabling resume: install to memory"));
+		bResumeEnabled = false;
+	}
+
 	const FString ResumeDataFilename = Configuration.MetaDirectory / TEXT("$resumeData");
 	FResumeData ResumeData(FileSystem, Configuration.ManifestSet, Configuration.StagingDirectory, ResumeDataFilename);
 
@@ -2162,6 +2210,8 @@ struct FRequestInfo
 	bool bFailedToRead = false;
 	bool bLaunchedFallback = false;
 
+	// Which index in the chunk reference tracker we are requesting.
+	int32 ChunkIndexInFile;
 	int32 ChunkUnavailableAt = TNumericLimits<int32>::Max();
 };
 
@@ -2485,6 +2535,7 @@ void FBuildPatchFileConstructor::StartReadBatch(FFileConstructionState& CurrentF
 			Request.Batch = &Batch;
 			Request.ChunkSize = Configuration.ManifestSet->GetChunkInfo(ChunkPart.Guid)->WindowSize;
 			Request.File = &CurrentFile;
+			Request.ChunkIndexInFile = EndChunkIdx;
 			
 			FRequestInfo::FRequestSplat& Splat = Request.Splats.AddDefaulted_GetRef();
 			Splat.DestinationOffset = BufferFillLevel;
@@ -2590,7 +2641,12 @@ void FBuildPatchFileConstructor::StartReadBatch(FFileConstructionState& CurrentF
 			Request.ChunkUnavailableAt = ThisChunkSource->GetChunkUnavailableAt(Request.Guid);
 				
 			const bool bNeedsEntireChunk = Request.Splats.Num() == 1 && Request.Splats[0].BytesToCopy == Request.ChunkSize && Request.Splats[0].OffsetInChunk == 0;
-			const bool bNeededAfterRetirement = LastUsageIndex >= Request.ChunkUnavailableAt;
+
+			int32 ThisUsageIndex = CurrentFile.BaseReferenceIndex + Request.ChunkIndexInFile;
+
+			// Unavailable might be reported before the current usage which would force this to route through
+			// memory store even though it could read direct, so only check needed after retirement if we need it again.
+			const bool bNeededAfterRetirement = (LastUsageIndex > ThisUsageIndex) && LastUsageIndex >= Request.ChunkUnavailableAt;
 
 			if (bNeedsEntireChunk && !bNeededAfterRetirement)
 			{
@@ -2671,7 +2727,11 @@ void FBuildPatchFileConstructor::InitFile(FFileConstructionState& CurrentFile, c
 		!CurrentFile.FileManifest->SymlinkTarget.IsEmpty())
 	{
 #if PLATFORM_MAC
-		CurrentFile.bSuccess = symlink(TCHAR_TO_UTF8(*CurrentFile.FileManifest->SymlinkTarget), TCHAR_TO_UTF8(*CurrentFile.NewFilename)) == 0;
+		CurrentFile.bSuccess = true;
+		if (!Configuration.bInstallToMemory && !Configuration.bConstructInMemory)
+		{
+			CurrentFile.bSuccess = symlink(TCHAR_TO_UTF8(*CurrentFile.FileManifest->SymlinkTarget), TCHAR_TO_UTF8(*CurrentFile.NewFilename)) == 0;
+		}
 		CurrentFile.bSkippedConstruction = true;
 #else
 		const bool bSymlinkNotImplemented = false;
@@ -2679,10 +2739,26 @@ void FBuildPatchFileConstructor::InitFile(FFileConstructionState& CurrentFile, c
 		CurrentFile.bSuccess = false;
 #endif
 	}
+
+	if (Configuration.bInstallToMemory || Configuration.bConstructInMemory)
+	{
+		// Allocate the destination buffer. This is most likely where we would run out of memory, but UE doesn't
+		// really have any way to gracefully handle OOM the way we might handle running out of disk space.
+		TArray64<uint8> OutputFile;
+		OutputFile.SetNumUninitialized(CurrentFile.FileManifest->FileSize);
+
+		MemoryOutputFiles.Add(CurrentFile.BuildFilename, MoveTemp(OutputFile));
+	}
 }
 
 bool FBuildPatchFileConstructor::HandleInitialDiskSizeCheck(const FFileManifest& FileManifest, int64 StartPosition)
 {
+	if (Configuration.bInstallToMemory)
+	{
+		bInitialDiskSizeCheck = true;
+		return true;
+	}
+
 	// Returns false if we failed the disk space check.
 	if (!bInitialDiskSizeCheck)
 	{
@@ -2739,6 +2815,9 @@ void FBuildPatchFileConstructor::ResumeFile(FFileConstructionState& FileToResume
 	{
 		return;
 	}
+
+	check(!Configuration.bInstallToMemory);
+	check(!Configuration.bConstructInMemory);
 
 	// We have to read in the existing file so that the hash check can still be done.
 	TUniquePtr<FArchive> NewFileReader(IFileManager::Get().CreateFileReader(*FileToResume.NewFilename));
@@ -2807,7 +2886,7 @@ void FBuildPatchFileConstructor::ResumeFile(FFileConstructionState& FileToResume
 
 void FBuildPatchFileConstructor::OpenFileToConstruct(FFileConstructionState& CurrentFile)
 {
-	if (!CurrentFile.bSuccess || CurrentFile.bSkippedConstruction)
+	if (!CurrentFile.bSuccess || CurrentFile.bSkippedConstruction || Configuration.bInstallToMemory || Configuration.bConstructInMemory)
 	{
 		return;
 	}
@@ -2847,30 +2926,31 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 	TRACE_CPUPROFILER_EVENT_SCOPE(Constructor_CompleteFile);
 	if (!CurrentFile.bSkippedConstruction)
 	{
-		if (CurrentFile.bSuccess && CurrentFile.NewFile->IsError())
+		if (CurrentFile.NewFile) // we don't have a file when constructing/installing in memory.
 		{
-			CurrentFile.ConstructionError = EConstructionError::SerializeError;
-			CurrentFile.bSuccess = false;
-		}
+			if (CurrentFile.bSuccess && CurrentFile.NewFile->IsError())
+			{
+				CurrentFile.ConstructionError = EConstructionError::SerializeError;
+				CurrentFile.bSuccess = false;
+			}
 
-		// Close the file writer
-		bool bArchiveSuccess = false;
-		if (CurrentFile.NewFile)
-		{
-			FAdministrationScope _(FileConstructorStat);
-			bArchiveSuccess = CurrentFile.NewFile->Close();
-			CurrentFile.NewFile.Reset();
-		}
-		else
-		{
-			bArchiveSuccess = true;
-		}
+			if (CurrentFile.bSuccess)
+			{
+				// Close the file writer
+				bool bArchiveSuccess = false;
+				{
+					FAdministrationScope _(FileConstructorStat);
+					bArchiveSuccess = CurrentFile.NewFile->Close();
+					CurrentFile.NewFile.Reset();
+				}
 
-		// Check for final success
-		if (CurrentFile.bSuccess && !bArchiveSuccess)
-		{
-			CurrentFile.ConstructionError = EConstructionError::SerializeError;
-			CurrentFile.bSuccess = false;
+				// Check for final success
+				if (CurrentFile.bSuccess && !bArchiveSuccess)
+				{
+					CurrentFile.ConstructionError = EConstructionError::SerializeError;
+					CurrentFile.bSuccess = false;
+				}
+			}
 		}
 
 		// We can't check for zero locks if we have multiple files in flight because the other
@@ -2898,39 +2978,17 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 			}
 		}
 
-#if PLATFORM_MAC
-		if (CurrentFile.bSuccess && 
-			EnumHasAllFlags(CurrentFile.FileManifest->FileMetaFlags, EFileMetaFlags::UnixExecutable))
+		if (!Configuration.bInstallToMemory && !Configuration.bConstructInMemory)
 		{
-			// Enable executable permission bit
-			struct stat FileInfo;
-			if (stat(TCHAR_TO_UTF8(*CurrentFile.NewFilename), &FileInfo) == 0)
-			{
-				CurrentFile.bSuccess = chmod(TCHAR_TO_UTF8(*CurrentFile.NewFilename), FileInfo.st_mode | S_IXUSR | S_IXGRP | S_IXOTH) == 0;
-				if (!CurrentFile.bSuccess)
-				{
-					UE_LOG(LogBuildPatchServices, Error, TEXT("FBuildPatchFileConstructor: Failed to set exec bit %s"), *CurrentFile.BuildFilename);
-				}
-			}
+			CurrentFile.SetAttributes();
 		}
-#endif
 
-#if PLATFORM_ANDROID
-		if (CurrentFile.bSuccess)
-		{
-			IFileManager::Get().SetTimeStamp(*CurrentFile.NewFilename, FDateTime::UtcNow());
-		}
-#endif
 	} // end if we did actual construction work for this file.
-
-	if (CurrentFile.bSuccess)
-	{
-		ChunkDbSource->ReportFileCompletion(ChunkReferenceTracker->GetRemainingChunkCount());
-	}
 
 	// If we are destructive, remove the old file.
 	if (CurrentFile.bSuccess &&
-		Configuration.InstallMode == EInstallMode::DestructiveInstall)
+		Configuration.InstallMode == EInstallMode::DestructiveInstall &&
+		!Configuration.bInstallToMemory) // Install to memory never patches/has an existing installation dir.
 	{
 		FString FileToDelete = Configuration.InstallDirectory / CurrentFile.BuildFilename;
 		FPaths::NormalizeFilename(FileToDelete);
@@ -2955,12 +3013,102 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 		}
 	}
 
+	if (Configuration.bConstructInMemory)
+	{
+		// Now that we have the entire file ready, we write it in one big pass. This
+		// is synchronous to avoid complexity, but we do eat some performance since we
+		// aren't overlapping work with these writes.
+		
+		// This is specifically after the deletion of the old installation file in order to
+		// manage disk space requirements - we never want to have two copies of the same file (independent
+		// of version) on the disk at the same time - avoiding that is the entire reason we added bConstructInMemory!
+
+		{
+			FAdministrationScope _(FileConstructorStat);
+			CurrentFile.NewFile = FileSystem->CreateFileWriter(*CurrentFile.NewFilename, EWriteFlags::None);
+			CurrentFile.CreateFilePlatformLastError = FPlatformMisc::GetLastError();
+		}
+		
+		CurrentFile.bSuccess = CurrentFile.NewFile != nullptr;
+		if (!CurrentFile.bSuccess)
+		{
+			CurrentFile.ConstructionError = EConstructionError::CannotCreateFile;
+		}
+		else
+		{
+			TArray64<uint8>& Data = MemoryOutputFiles[CurrentFile.BuildFilename];
+
+			
+			FileConstructorStat->OnBeforeWrite();
+			ISpeedRecorder::FRecord ActivityRecord;
+			ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
+		
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(MemoryConstruction_Write)
+				int64 WritePosition = 0;
+				for (;;)
+				{
+					if (WritePosition == Data.Num())
+					{
+						break;
+					}
+					int64 WriteAmount = 4 << 20; // 4mb write chunks.
+					if (WritePosition + WriteAmount > Data.Num())
+					{
+						WriteAmount = Data.Num() - WritePosition;
+					}
+
+					CurrentFile.NewFile->Serialize(Data.GetData() + WritePosition, WriteAmount);
+
+					WritePosition += WriteAmount;
+				}
+			}
+
+			ActivityRecord.Size = Data.Num();
+			ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
+			FileConstructorStat->OnAfterWrite(ActivityRecord);
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(MemoryConstruction_WriteFree)
+				Data.Empty();
+			}
+			
+			if (CurrentFile.NewFile->IsError())
+			{
+				CurrentFile.bSuccess = false;
+				CurrentFile.ConstructionError = EConstructionError::SerializeError;
+			}
+
+			bool bArchiveSuccess = true;
+			{
+				FAdministrationScope _(FileConstructorStat);
+				bArchiveSuccess = CurrentFile.NewFile->Close();
+				CurrentFile.NewFile.Reset();
+			}
+
+			// Check for final success
+			if (CurrentFile.bSuccess && !bArchiveSuccess)
+			{
+				CurrentFile.ConstructionError = EConstructionError::SerializeError;
+				CurrentFile.bSuccess = false;
+			}
+		}
+
+		CurrentFile.SetAttributes();
+	}
+
+	if (CurrentFile.bSuccess)
+	{
+		ChunkDbSource->ReportFileCompletion(ChunkReferenceTracker->GetRemainingChunkCount());
+	}
+
 	FileConstructorStat->OnFileCompleted(CurrentFile.BuildFilename, CurrentFile.bSuccess);
 	
 	// Report errors.
 	if (!CurrentFile.bSuccess)
 	{
-		if (CurrentFile.ConstructionError == EConstructionError::SerializeError)
+		if (!Configuration.bInstallToMemory &&
+			CurrentFile.ConstructionError == EConstructionError::SerializeError)
 		{
 			// Serialize error is our catchall file error right now. This should probably get
 			// migrated such that it's when we fail to load an existing chunk (i.e. corruption)
@@ -3193,7 +3341,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 	}
 	if (Configuration.IOBatchSizeMB.IsSet())
 	{
-		MaxWriteBatchSize = Configuration.IOBatchSizeMB.Get(MaxWriteBatchSize);
+		MaxWriteBatchSize = FMath::Max(1, Configuration.IOBatchSizeMB.Get(MaxWriteBatchSize));
 		UE_LOG(LogBuildPatchServices, Verbose, TEXT("Got override ConstructorIOBatchSizeMB = %d"), MaxWriteBatchSize);
 	}
 	MaxWriteBatchSize <<= 20; // to MB;
@@ -3205,14 +3353,20 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 	}
 	if (Configuration.IOBufferSizeMB.IsSet())
 	{
-		IOBufferSize = Configuration.IOBufferSizeMB.Get(IOBufferSize);
+		IOBufferSize = FMath::Max(1, Configuration.IOBufferSizeMB.Get(IOBufferSize));
 		UE_LOG(LogBuildPatchServices, Verbose, TEXT("Got override ConstructorIOBufferSizeMB = %d"), IOBufferSize);
 	}
 	IOBufferSize <<= 20; // to MB;
 
+	// This is the buffer we issue reads into and writes out of. We segment it up
+	// based on batch sizing.	
+	TArray<uint8> IOBuffer;
+
 	// Ensure that our batch size can always make progress (all chunks can fit)
-	uint32 LargestChunkSize = 0;
+	if (!Configuration.bInstallToMemory &&
+		!Configuration.bConstructInMemory)
 	{
+		uint32 LargestChunkSize = 0;
 		for (const FFileToConstruct& FileToConstruct : ConstructionList)
 		{
 			if (FileToConstruct.FileManifest)
@@ -3238,6 +3392,8 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 				UE_LOG(LogBuildPatchServices, Display, TEXT("Increasing IO buffer size to fit batch size: %u bytes"), IOBufferSize);
 			}
 		}
+
+		IOBuffer.SetNumUninitialized(IOBufferSize);
 	}
 
 	uint64 ConstructStartCycles = FPlatformTime::Cycles64();
@@ -3256,17 +3412,12 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 	// List of batches in flight. These must be dispatched in order.
 	TArray<TUniquePtr<FBatchState>> Batches;
 
-	// This is the buffer we issue reads into and writes out of. We segment it up
-	// based on batch sizing.
-	TArray<uint8> IOBUffer;
-	IOBUffer.SetNumUninitialized(IOBufferSize);
-
 	struct Range
 	{
 		uint64 Start=0, End=0;
 	};
 	TArray<Range, TInlineAllocator<3>> IOBufferFreeBlockList;
-	IOBufferFreeBlockList.Add({0, IOBufferSize});
+	IOBufferFreeBlockList.Add({0, (uint64)IOBuffer.Num()});
 
 	auto SortAndCoalesceFreeList = [](TArray<Range, TInlineAllocator<3>>& FreeList)
 	{
@@ -3300,8 +3451,6 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 	bool bStillProcessingFiles = true;
 	for (;bStillProcessingFiles;)
 	{		
-		
-
 		bool bHasAnyFileFailed = false;
 		// Check state. We can continue to run this after a failure has been encountered in order
 		// to drain any async tasks so we know we can shut down safely.
@@ -3312,30 +3461,34 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 			{
 				uint64 WriteDoneStartCycles = FPlatformTime::Cycles64();
 
-				// Could be empty buffer if sentinel
-				if (Batches[0]->BatchBuffer.GetSize())
-				{
-					uint64 BufferBase = (uint64)((uint8*)Batches[0]->BatchBuffer.GetData() - (uint8*)IOBUffer.GetData());
-
-					IOBufferFreeBlockList.Add({BufferBase, BufferBase + Batches[0]->BatchBuffer.GetSize()});
-					SortAndCoalesceFreeList(IOBufferFreeBlockList);
-				}
-
 				FFileConstructionState* File = Batches[0]->OwningFile;
 				File->OutstandingBatches--;
 
+				if (!Configuration.bInstallToMemory && 
+					!Configuration.bConstructInMemory)
+				{
+					// Could be empty buffer if sentinel
+					if (Batches[0]->BatchBuffer.GetSize())
+					{
+						uint64 BufferBase = (uint64)((uint8*)Batches[0]->BatchBuffer.GetData() - (uint8*)IOBuffer.GetData());
+
+						IOBufferFreeBlockList.Add({BufferBase, BufferBase + Batches[0]->BatchBuffer.GetSize()});
+						SortAndCoalesceFreeList(IOBufferFreeBlockList);
+					}
+				
+					if (File->NewFile->IsError())
+					{
+						File->bSuccess = false;
+
+						// SerializeError signals the error management code to check for low disk space
+						// since we currently have no way of routing out of disk errors from the UE low level
+						// writing code.
+						File->ConstructionError = EConstructionError::SerializeError;
+					}
+				}
+
 				Batches.RemoveAt(0);
 				
-				if (File->NewFile->IsError())
-				{
-					File->bSuccess = false;
-
-					// SerializeError signals the error management code to check for low disk space
-					// since we currently have no way of routing out of disk errors from the UE low level
-					// writing code.
-					File->ConstructionError = EConstructionError::SerializeError;
-				}
-					
 				// If we have nothing further to read and all the file's reads are done,
 				// since we only ever have 1 write batch we know it must be done.
 				if (File->NextChunkPartToRead == File->FileManifest->ChunkParts.Num() &&
@@ -3442,18 +3595,23 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 					// We only check for another if we got one queued so we fill up the buffer space asap.
 					bCheckForAnotherRead = false;
 
+					bool bNeedsIoBufferSpace = !Configuration.bInstallToMemory && !Configuration.bConstructInMemory;
+					
 					int32 BiggestFreeBlockSize = 0;
 					int32 BiggestFreeBlockSlotIndex = 0;
-					for (int32 Slot = 0; Slot < IOBufferFreeBlockList.Num(); Slot++)
+					if (bNeedsIoBufferSpace)
 					{
-						if (IOBufferFreeBlockList[Slot].End - IOBufferFreeBlockList[Slot].Start > BiggestFreeBlockSize)
+						for (int32 Slot = 0; Slot < IOBufferFreeBlockList.Num(); Slot++)
 						{
-							BiggestFreeBlockSize = IOBufferFreeBlockList[Slot].End - IOBufferFreeBlockList[Slot].Start;
-							BiggestFreeBlockSlotIndex = Slot;
+							if (IOBufferFreeBlockList[Slot].End - IOBufferFreeBlockList[Slot].Start > BiggestFreeBlockSize)
+							{
+								BiggestFreeBlockSize = IOBufferFreeBlockList[Slot].End - IOBufferFreeBlockList[Slot].Start;
+								BiggestFreeBlockSlotIndex = Slot;
+							}
 						}
 					}
 
-					if (BiggestFreeBlockSize > 0)
+					if (!bNeedsIoBufferSpace || BiggestFreeBlockSize > 0)
 					{
 						// Default to continue to work on the last file.
 						FFileConstructionState* FileToStart = nullptr;
@@ -3466,7 +3624,37 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 						// No more work do to on active files - is there another to start?
 						if (!FileToStart)
 						{
-							bool bAllowAnotherFile = bAllowMultipleFilesInFlight || (ActiveFiles.Num() == 0);
+							bool bAllowAnotherFile = ActiveFiles.Num() == 0;
+							if (!bAllowAnotherFile)
+							{
+								if (bAllowMultipleFilesInFlight)
+								{
+									bAllowAnotherFile = true;
+
+									// The IOBuffer size (i.e. memory) is what limits how many files can be in flight. 
+									// For normal operation, this happens implicitly below when we look for a read destination,
+									// but for situations where we are writing directly to the destination, we need to explictly
+									// govern this.
+									if (Configuration.bInstallToMemory || Configuration.bConstructInMemory)
+									{
+										// For install to memory, we are going to eventually have anything in memory _anyway_,
+										// but this also limits how many requests get queued up so we still limit.
+										// For construct in memory, if we don't limit here it'll freely allocate the entire
+										// installation when we almost certainly don't want that.
+										//
+										// Note that the IOBuffer isn't actually getting allocated in these situations - but
+										// we can use the user provided limitation as a limit on how much to have in flight.
+										uint64 TotalActiveData = 0;
+										for (const TUniquePtr<FFileConstructionState>& ActiveFile : ActiveFiles)
+										{
+											const TArray64<uint8>& Data = MemoryOutputFiles[ActiveFile->BuildFilename];
+											TotalActiveData += Data.Num();
+										}
+
+										bAllowAnotherFile = TotalActiveData < IOBufferSize;
+									}
+								}
+							}
 
 							// This is not a race because the only place we ever increment is this thread, this function right
 							// below.
@@ -3498,6 +3686,12 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 										ConstructionList[IndexToConstruct].FileManifest, 
 										Configuration.ConstructList[IndexToConstruct], 
 										MoveTemp(StagingFileName));
+
+									AnotherFile->BaseReferenceIndex = 0;
+									if (IndexToConstruct)
+									{
+										AnotherFile->BaseReferenceIndex = FileCompletionPositions[IndexToConstruct-1];
+									}
 
 									AnotherFile->ConstructionIndex = IndexToConstruct;
 
@@ -3574,9 +3768,44 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 
 								bCheckForAnotherRead = true;
 							}
+							else if (Configuration.bInstallToMemory || Configuration.bConstructInMemory)
+							{
+								// When installing to memory we can start a batch for the entirety of the file.
+								TArray64<uint8>& Output = MemoryOutputFiles[FileToStart->BuildFilename];
+
+								// \todo break up the batches a bit so that the hash overlaps with other
+								// work. Right now its a giant hit on the constructor thread.
+
+								TUniquePtr<FBatchState> Batch = MakeUnique<FBatchState>();
+								Batch->bNeedsWrite = true;
+								Batch->bIsReading = true;
+								Batch->OwningFile = FileToStart;
+								Batch->bIsFinished.store(false, std::memory_order_release);
+
+								Batch->BatchBuffer = FMutableMemoryView(Output.GetData(), FileToStart->FileManifest->FileSize);
+
+								StartReadBatch(*FileToStart, *Batch.Get());
+	
+								// This should use the entire buffer. If it doesn't we've violated some assumptions here.
+								if (Batch->BatchBuffer.GetSize() != FileToStart->FileManifest->FileSize)
+								{
+									FileToStart->bSuccess = false;
+									FileToStart->ConstructionError = EConstructionError::InternalConsistencyError;
+									bHasAnyFileFailed = true;
+																	
+									UE_LOG(LogBuildPatchServices, Error, TEXT("Memory construction setup failed - batch buffer didn't fill entirely: Expected %llu, got %llu. File %s"),
+										FileToStart->FileManifest->FileSize,
+										Batch->BatchBuffer.GetSize(),
+										*FileToStart->BuildFilename);
+								}
+								else
+								{
+									bCheckForAnotherRead = true;								
+									Batches.Push(MoveTemp(Batch));
+								}
+							}
 							else
 							{
-
 								uint32 MaxBufferSize = BiggestFreeBlockSize;
 								if (MaxBufferSize > MaxWriteBatchSize)
 								{
@@ -3624,7 +3853,7 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 									Batch->bNeedsWrite = true;
 									Batch->bIsReading = true;
 									Batch->OwningFile = FileToStart;
-									Batch->BatchBuffer = FMutableMemoryView(IOBUffer.GetData() + IOBufferFreeBlockList[BiggestFreeBlockSlotIndex].Start, MaxBufferSize);
+									Batch->BatchBuffer = FMutableMemoryView(IOBuffer.GetData() + IOBufferFreeBlockList[BiggestFreeBlockSlotIndex].Start, MaxBufferSize);
 									Batch->bIsFinished.store(false, std::memory_order_release);
 									StartReadBatch(*FileToStart, *Batch.Get());
 
@@ -3664,21 +3893,33 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 					uint64 WriteStartStartCycles = FPlatformTime::Cycles64();
 
 					FFileConstructionState* FirstFile = ActiveFiles[0].Get();
+					if (Configuration.bInstallToMemory || Configuration.bConstructInMemory)
+					{
+						// We read directly into the output - nothing needs to be done. However we need to
+						// catch the write completion logic so we mark bIsFinished and signal our wakeup
+						// event so we immediately do another pass
+						Batches[0]->bNeedsWrite = false;
+						Batches[0]->bIsWriting = true;
+						Batches[0]->bIsFinished.store(true, std::memory_order_release);
+						WakeUpDispatchThreadEvent->Trigger();
+					}
+					else
+					{
+						Batches[0]->bNeedsWrite = false;
+						Batches[0]->bIsWriting = true;
+						Batches[0]->bIsFinished.store(false, std::memory_order_release);
 
-					Batches[0]->bNeedsWrite = false;
-					Batches[0]->bIsWriting = true;
-					Batches[0]->bIsFinished.store(false, std::memory_order_relaxed);
-
-					// Launch the write and hash the buffer on this thread.
-					UE_LOG(LogBuildPatchServices, VeryVerbose, TEXT("Writing Batch: %d, file %s [%d - %d]"),
-						Batches[0]->BatchId, 
-						*FirstFile->BuildFilename,
-						Batches[0]->StartChunkPartIndex,
-						Batches[0]->StartChunkPartIndex + Batches[0]->ChunkCount
+						// Launch the write and hash the buffer on this thread.
+						UE_LOG(LogBuildPatchServices, VeryVerbose, TEXT("Writing Batch: %d, file %s [%d - %d]"),
+							Batches[0]->BatchId, 
+							*FirstFile->BuildFilename,
+							Batches[0]->StartChunkPartIndex,
+							Batches[0]->StartChunkPartIndex + Batches[0]->ChunkCount
 						);
 
-					IConstructorChunkSource::FRequestProcessFn WriteFn = CreateWriteRequest(FirstFile->NewFile.Get(), *Batches[0].Get());
-					QueueGenericThreadTask(WriteThreadIndex, MoveTemp(WriteFn));
+						IConstructorChunkSource::FRequestProcessFn WriteFn = CreateWriteRequest(FirstFile->NewFile.Get(), *Batches[0].Get());
+						QueueGenericThreadTask(WriteThreadIndex, MoveTemp(WriteFn));
+					}
 					
 					uint64 HashStartCycles = FPlatformTime::Cycles64();
 					WriteStartCycles += HashStartCycles - WriteStartStartCycles;
@@ -3738,7 +3979,16 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 			// 16 issues old - 32 downloads and you'll wait on one 32 issues old. We try to bound this by capping the issued
 			// downloads here, and in the cloud source we prevent queues if we get too far ahead of the last download.
 			// Note this also gets adjusted by the connection health stuff internal to the cloud source.
-			const uint32 MaxDownloads = FMath::Max(1U, FMath::DivideAndRoundUp(MaxWriteBatchSize, ExpectedChunkSize));
+			uint32 MaxDownloads = FMath::Max(1U, FMath::DivideAndRoundUp(MaxWriteBatchSize, ExpectedChunkSize));
+
+			// If we are reading directly, then we don't have to worry about individual batches anymore - but we don't want to wait
+			// too long at the end of each file either. We expose IoBuffer as a conceptual limit to how much the user wants going
+			// on in these cases, so we use it here as well.
+			if (Configuration.bInstallToMemory || Configuration.bConstructInMemory)
+			{
+				MaxDownloads = FMath::Max(1U, FMath::DivideAndRoundUp(IOBufferSize, ExpectedChunkSize));
+			}
+
 			
 			// WaitTimeMs is an OUT param
 			CloudSource->Tick(!bIsPaused && !bHasAnyFileFailed, WaitTimeMs, MaxDownloads);
@@ -3834,21 +4084,4 @@ void FBuildPatchFileConstructor::ConstructFiles(const FResumeData& ResumeData)
 		100.0 * CloudTickCycles / ConstructCycles,
 		100.0 * UnaccountedForCycles / ConstructCycles
 		);
-}
-
-void FBuildPatchFileConstructor::DeleteDirectoryContents(const FString& RootDirectory)
-{
-	TArray<FString> SubDirNames;
-	IFileManager::Get().FindFiles(SubDirNames, *(RootDirectory / TEXT("*")), false, true);
-	for (const FString& DirName : SubDirNames)
-	{
-		IFileManager::Get().DeleteDirectory(*(RootDirectory / DirName), false, true);
-	}
-
-	TArray<FString> SubFileNames;
-	IFileManager::Get().FindFiles(SubFileNames, *(RootDirectory / TEXT("*")), true, false);
-	for (const FString& FileName : SubFileNames)
-	{
-		IFileManager::Get().Delete(*(RootDirectory / FileName), false, true);
-	}
 }

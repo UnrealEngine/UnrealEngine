@@ -303,6 +303,7 @@ namespace BuildPatchServices
 		// File constructor buffer size, in MB. This affects constructor performance heavily and must be at least big enough to fit a batch. 
 		// For purely disk->disk installs, this can be relatively small - even 2x batch size will facilitate multiple GB/s installations. However
 		// for cloud/download installs this needs to be fairly large to mitigate the effect of out of order download completion. 
+		// When bConstructFilesInMemory or bInstallToMemory is set, this is used to determine how many active files can be in flight.
 		// Unset uses Engine.ini value [Portal.BuildPatch]ConstructorIOBufferSizeMB if present, FFileConstructorConfig::DefaultIOBufferSizeMB otherwise.
 		TOptional<int32> ConstructorIOBufferSizeMB;
 
@@ -317,6 +318,20 @@ namespace BuildPatchServices
 		// CVar BuildPatchFileConstructor.DisableResumeBelowMB, which defaults to 0.
 		// if set, this member
 		TOptional<int32> ConstructorDisableResumeBelowMB;
+
+		// If set, files will be built entirely in memory - requiring at least the largest file's size worth of memory.
+		// IO batch and buffer sizes are ignored as operations operate directly on the output memory buffer. If allowing
+		// multiple files in flight, this causes the size of the entire installation to be allocated as there's no IO buffer
+		// size limiting the number of in flight requests.
+		// Once the file completes construction it is written to disk in the normal place defined by InstallMode. This occurs
+		// after the old file is deleted for Destructive installations in order to manage peak disk space usage.
+		//
+		// This mode does not support resuming mid-file.
+		bool bConstructFilesInMemory = false;
+
+		// As bConstructFilesInMemory, except the file is never written to disk and is instead made available after via 
+		// GetFilesInstalledToMemory 
+		bool bInstallToMemory = false;
 	};
 
 	/**
