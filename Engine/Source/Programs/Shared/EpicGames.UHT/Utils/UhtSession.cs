@@ -7,6 +7,7 @@ using System.IO.Enumeration;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -45,6 +46,71 @@ namespace EpicGames.UHT.Utils
 		/// Data of the source file
 		/// </summary>
 		public StringView Data { get; set; }
+	}
+
+	/// <summary>
+	/// A structure that represents an engine version.
+	/// </summary>
+	public struct EngineVersion
+	{
+		/// <summary>
+		/// The major engine version.
+		/// </summary>
+		public int MajorVersion { get; set; } = 0;
+		/// <summary>
+		/// The minor engine version.
+		/// </summary>
+		public int MinorVersion { get; set; } = 0;
+		/// <summary>
+		/// The patch engine version.
+		/// </summary>
+		public int PatchVersion { get; set; } = 0;
+
+		/// <summary>
+		/// Build a default engine version (0.0.0).
+		/// </summary>
+		public EngineVersion() { }
+
+		/// <summary>
+		/// Build a new engine version with the given numbers.
+		/// </summary>
+		public EngineVersion(int major, int minor, int patch)
+		{
+			MajorVersion = major;
+			MinorVersion = minor;
+			PatchVersion = patch;
+		}
+
+		/// <summary>
+		/// Compares this engine version to another one.
+		/// </summary>
+		/// <param name="other">The other engine version</param>
+		/// <returns>Returns -1 if this version is less than the other, 1 if it is greater than the other, and 0 if they're equal</returns>
+		public int CompareTo(EngineVersion other)
+		{
+			if (MajorVersion != other.MajorVersion)
+			{
+				return MajorVersion.CompareTo(other.MajorVersion);
+			}
+			if (MinorVersion != other.MinorVersion)
+			{
+				return MinorVersion.CompareTo(other.MinorVersion);
+			}
+			if (PatchVersion != other.PatchVersion)
+			{
+				return PatchVersion.CompareTo(other.PatchVersion);
+			}
+			return 0;
+		}
+
+		/// <summary>
+		/// Generates a string representation of the engine version.
+		/// </summary>
+		/// <returns></returns>
+		public override string ToString()
+		{
+			return String.Format("{0}.{1}.{2}", MajorVersion, MinorVersion, PatchVersion);
+		}
 	}
 
 	/// <summary>
@@ -567,7 +633,7 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// Session object that represents a UHT run
 	/// </summary>
-	public class UhtSession : IUhtMessageSite, IUhtMessageSession
+	public partial class UhtSession : IUhtMessageSite, IUhtMessageSession
 	{
 
 		/// <summary>
@@ -747,6 +813,11 @@ namespace EpicGames.UHT.Utils
 		public IReadOnlyDictionary<string, UhtHeaderFile> HeaderFileDictionary => _headerFileDictionary;
 
 		/// <summary>
+		/// Gets the version of the engine this session belongs to.
+		/// </summary>
+		public EngineVersion EngineVersion => _engineVersion.Value;
+
+		/// <summary>
 		/// After headers are parsed, returns the UObject class.
 		/// </summary>
 		public UhtClass UObject
@@ -840,6 +911,7 @@ namespace EpicGames.UHT.Utils
 		private readonly List<UhtHeaderFile> _headerFiles = new();
 		private readonly List<UhtHeaderFile> _sortedHeaderFiles = new();
 		private readonly Dictionary<string, UhtHeaderFile> _headerFileDictionary = new(StringComparer.OrdinalIgnoreCase);
+		private readonly Lazy<EngineVersion> _engineVersion;
 		private long _errorCount = 0;
 		private long _warningCount = 0;
 		private readonly List<UhtMessage> _messages = new();
@@ -892,6 +964,8 @@ namespace EpicGames.UHT.Utils
 		public UhtSession(ILogger logger)
 		{
 			Logger = logger;
+
+			_engineVersion = new Lazy<EngineVersion>(() => LoadEngineVersion(), true);
 		}
 
 		/// <summary>
@@ -1916,6 +1990,69 @@ namespace EpicGames.UHT.Utils
 					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSource, null, 1, $"{e.GetType()} - {e.Message}"));
 					break;
 			}
+		}
+
+		[GeneratedRegex(@"^\#define\s+ENGINE_(?<Name>[A-Z]+)_VERSION\s+(?<Number>\d+)\s*$")]
+		private static partial Regex GetEngineVersionFragmentRegex();
+
+		private EngineVersion LoadEngineVersion()
+		{
+			if (EngineDirectory == null)
+			{
+				throw new UhtException("Can't parse engine version without an engine directory");
+			}
+
+			string versionHeader = Path.Combine(EngineDirectory, @"Source\Runtime\Launch\Resources\Version.h");
+			Log.Logger.LogDebug("Reading engine version from file: {VersionHeader}", versionHeader);
+			string[] lines;
+			try
+			{
+				lines = File.ReadAllLines(versionHeader);
+			}
+			catch (Exception ex)
+			{
+				throw new UhtException(String.Format("Error reading engine version header '{0}': {1}", versionHeader, ex));
+			}
+
+			EngineVersion loadedVersion = new EngineVersion();
+			bool gotMajor = false, gotMinor = false, gotPatch = false;
+			Regex versionRegex = GetEngineVersionFragmentRegex();
+			foreach (string line in lines)
+			{
+				Match match = versionRegex.Match(line);
+				if (match.Success)
+				{
+					int matchNumber = Int32.Parse(match.Groups["Number"].Value);
+					switch (match.Groups["Name"].Value)
+					{
+						case "MAJOR":
+							loadedVersion.MajorVersion = matchNumber;
+							gotMajor = true;
+							break;
+						case "MINOR":
+							loadedVersion.MinorVersion = matchNumber;
+							gotMinor = true;
+							break;
+						case "PATCH":
+							loadedVersion.PatchVersion = matchNumber;
+							gotPatch = true;
+							break;
+					}
+
+					if (gotMajor && gotMinor && gotPatch)
+					{
+						break;
+					}
+				}
+			}
+
+			if (!gotMajor || !gotMinor || !gotPatch)
+			{
+				throw new UhtException(String.Format("Got incomplete engine version {0}", loadedVersion));
+			}
+
+			Log.Logger.LogDebug("Got engine version {EngineVersion}", loadedVersion);
+			return loadedVersion;
 		}
 
 		#region Run steps

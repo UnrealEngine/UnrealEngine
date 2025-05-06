@@ -765,6 +765,29 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Gets the timestamp of the Version.h header file. Throws an exception if not found.
+		/// </summary>
+		/// <returns>Last write time of Version.h</returns>
+		private static DateTime GetEngineVersionHeaderTimestampUtc()
+		{
+			// In Installed Builds, we don't check the timestamps on engine headers.  Default to a very old date.
+			if (Unreal.IsEngineInstalled())
+			{
+				return DateTime.MinValue;
+			}
+
+			string EngineVersionHeaderPath = Path.Combine(Unreal.EngineSourceDirectory.FullName, "Runtime", "Launch", "Resources", "Version.h");
+			FileInfo EngineVersionHeaderFileInfo = new(EngineVersionHeaderPath);
+			if (EngineVersionHeaderFileInfo.Exists)
+			{
+				return EngineVersionHeaderFileInfo.LastWriteTimeUtc;
+			}
+
+			// The Version.h header doesn't exist somehow (maybe it was moved).
+			throw new BuildException("Could not find engine version header, expected: {0}", EngineVersionHeaderPath);
+		}
+
+		/// <summary>
 		/// Checks the class header files and determines if generated UObject code files are out of date in comparison.
 		/// </summary>
 		/// <param name="BuildConfiguration">Build configuration</param>
@@ -792,6 +815,10 @@ namespace UnrealBuildTool
 					throw new BuildException("Could not find CoreUObject in list of all UObjectModules");
 				}
 			}
+
+			// Also get the Version.h timestamp.  If it is newer than the last UHT run, it could affect preprocessor conditionals
+			// that check for the engine version
+			DateTime EngineVersionHeaderTimestampUtc = GetEngineVersionHeaderTimestampUtc();
 
 			foreach (UHTModuleInfo Module in UObjectModules)
 			{
@@ -836,6 +863,12 @@ namespace UnrealBuildTool
 				{
 					// Generated code is older than CoreUObject headers.  Out of date!
 					Logger.LogDebug("UnrealHeaderTool needs to run because CoreUObject timestamp ({Time}) is newer than timestamp for module {ModuleName} ({ModuleTime})", CoreGeneratedTimestampUtc.Value.ToLocalTime(), Module.ModuleName, SavedTimestampUtc.ToLocalTime());
+					return true;
+				}
+				if (EngineVersionHeaderTimestampUtc > SavedTimestampUtc)
+				{
+					// Generated code is older than engine version header.  Out of date!
+					Logger.LogDebug("UnrealHeaderTool needs to run because engine version header timestamp ({Time}) is newer than timestamp for module {ModuleName} ({ModuleTime})", EngineVersionHeaderTimestampUtc.ToLocalTime(), Module.ModuleName, SavedTimestampUtc.ToLocalTime());
 					return true;
 				}
 

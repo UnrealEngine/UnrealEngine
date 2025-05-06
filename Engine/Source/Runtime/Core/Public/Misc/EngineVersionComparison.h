@@ -8,6 +8,12 @@
 #define UE_GREATER_SORT(Value, ValueToBeGreaterThan, TieBreaker) \
 	(((Value) > (ValueToBeGreaterThan)) || (((Value) == (ValueToBeGreaterThan)) && (TieBreaker)))
 
+// Version comparison macro that is defined to true if the UE version is newer or equal than MajorVer.MinorVer.PatchVer 
+// and false otherwise
+// (a typical use is for backward compatible code)
+#define UE_VERSION_NEWER_THAN_OR_EQUAL(MajorVersion, MinorVersion, PatchVersion)\
+	UE_GREATER_SORT(ENGINE_MAJOR_VERSION, MajorVersion, UE_GREATER_SORT(ENGINE_MINOR_VERSION, MinorVersion, UE_GREATER_SORT(ENGINE_PATCH_VERSION, PatchVersion, true)))
+
 // Version comparison macro that is defined to true if the UE version is newer than MajorVer.MinorVer.PatchVer and false otherwise
 // (a typical use is to alert integrators to revisit this code when upgrading to a new engine version)
 #define UE_VERSION_NEWER_THAN(MajorVersion, MinorVersion, PatchVersion) \

@@ -994,6 +994,10 @@ namespace EpicGames.UHT.Parsers
 					{
 						return notPresent ? UhtCompilerDirective.NotCPPBlock : UhtCompilerDirective.CPPBlock;
 					}
+					else if (define.ValueStartsWith("UE_VERSION"))
+					{
+						return ParserEngineVersionConditional(define, notPresent, lineTokenReader);
+					}
 					break;
 
 				case UhtTokenType.EndOfFile:
@@ -1004,6 +1008,52 @@ namespace EpicGames.UHT.Parsers
 			}
 
 			return UhtCompilerDirective.Unrecognized;
+		}
+
+		private UhtCompilerDirective ParserEngineVersionConditional(UhtToken define, bool notPresent, UhtTokenBufferReader lineTokenReader)
+		{
+			lineTokenReader.Require('(');
+			UhtToken majorToken = lineTokenReader.GetToken();
+			lineTokenReader.Require(',');
+			UhtToken minorToken = lineTokenReader.GetToken();
+			lineTokenReader.Require(',');
+			UhtToken patchToken = lineTokenReader.GetToken();
+			lineTokenReader.Require(')');
+
+			EngineVersion engineVersion = HeaderFile.Session.EngineVersion;
+
+			int major, minor, patch;
+			majorToken.GetConstInt(out major);
+			minorToken.GetConstInt(out minor);
+			patchToken.GetConstInt(out patch);
+			EngineVersion defineVersion = new EngineVersion(major, minor, patch);
+
+			bool? conditionPasses = null;
+			if (define.IsValue("UE_VERSION_NEWER_THAN_OR_EQUAL"))
+			{
+				conditionPasses = engineVersion.CompareTo(defineVersion) >= 0;
+			}
+			else if (define.IsValue("UE_VERSION_NEWER_THAN"))
+			{
+				conditionPasses = engineVersion.CompareTo(defineVersion) > 0;
+			}
+			else if (define.IsValue("UE_VERSION_OLDER_THAN"))
+			{
+				conditionPasses = engineVersion.CompareTo(defineVersion) < 0;
+			}
+			
+			if (conditionPasses.HasValue)
+			{
+				if (notPresent)
+				{
+					conditionPasses = !conditionPasses.Value;
+				}
+				return conditionPasses.Value ? UhtCompilerDirective.OneBlock : UhtCompilerDirective.ZeroBlock;
+			}
+			else
+			{
+				throw new UhtException(String.Format("Unknown engine version preprocessor conditional: {0}", define.Value));
+			}
 		}
 
 		/// <summary>
