@@ -39,7 +39,6 @@ FD3D12MemoryPool::FD3D12MemoryPool(
 
 FD3D12MemoryPool::~FD3D12MemoryPool()
 {
-	Destroy();
 }
 
 

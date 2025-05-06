@@ -303,6 +303,7 @@ FRHIMemoryPool::~FRHIMemoryPool()
 	*/
 
 	Validate();
+	Destroy();
 }
 
 
@@ -333,6 +334,18 @@ void FRHIMemoryPool::Init()
 void FRHIMemoryPool::Destroy()
 {
 	// Validate state?
+
+	for (FRHIPoolAllocationData* FreeBlock : FreeBlocks)
+	{
+		ReleaseAllocationData(FreeBlock);
+	}
+	FreeBlocks.Empty();
+	
+	for (FRHIPoolAllocationData* AllocationData : AllocationDataPool)
+	{
+		delete AllocationData;
+	}
+	AllocationDataPool.Empty();
 }
 
 
