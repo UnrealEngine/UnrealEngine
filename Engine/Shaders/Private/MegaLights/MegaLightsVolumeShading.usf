@@ -19,6 +19,8 @@ Texture3D<uint> VolumeLightSamples;
 
 RWTexture3D<float3> RWVolumeResolvedLighting;
 
+uint DebugLightId;
+
 void LoadPackedLightSamples(inout uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], int3 DownsampledVolumeCoord)
 {
 	DownsampledVolumeCoord = clamp(DownsampledVolumeCoord, int3(0, 0, 0), int3(DownsampledVolumeViewSize - 1));
@@ -187,15 +189,20 @@ void VolumeShadeLightSamplesCS(
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
-						Print(DebugContext, LocalLightIndex, FontValue);
+						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
 						Print(DebugContext, SampleWeight, FontValue);
-						Print(DebugContext, LightScattering, FontValue);
 					}
 
 					if (SampleWeight > 0.01f)
 					{
 						const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(ForwardLightData);
-						LightScattering += GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity) * SampleWeight;
+						float3 Lighting = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity) * SampleWeight;
+						LightScattering += Lighting;
+
+						if (DebugContext.bIsActive)
+						{
+							Print(DebugContext, Lighting, FontValue);
+						}
 					}
 				}
 			}
