@@ -123,7 +123,8 @@ void FMediaStreamAssetSchemeHandler::AddAssetSelector(UMediaStream* InMediaStrea
 		.DisplayThumbnail(true)
 		.AllowedClass(UMediaSource::StaticClass()),
 		/* Enabled */ true,
-		TAttribute<EVisibility>::CreateSP(this, &FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility, MediaStreamWeak)
+		TAttribute<EVisibility>::CreateSP(this, &FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility, MediaStreamWeak),
+		FMediaStreamSource::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMediaStreamSource, Object))
 	});
 }
 

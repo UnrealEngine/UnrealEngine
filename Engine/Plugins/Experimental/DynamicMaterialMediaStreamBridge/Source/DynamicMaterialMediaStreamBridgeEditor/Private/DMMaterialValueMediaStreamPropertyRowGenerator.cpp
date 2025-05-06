@@ -134,12 +134,15 @@ void FDMMaterialValueMediaStreamPropertyRowGenerator::AddSourceCategory(FDMCompo
 			continue;
 		}
 
-		FDMPropertyHandle& Handle = InParams.PropertyRows->AddDefaulted_GetRef();
+		FDMPropertyHandle Handle = IDynamicMaterialEditorModule::Get().GetWidgetLibrary().GetPropertyHandle(InParams.CreatePropertyHandleParams(WidgetRow.SourceProperty->GetFName()));
 		Handle.bEnabled = WidgetRow.Enabled.Get();
 		Handle.bKeyframeable = false;
-		Handle.ValueName = *WidgetRow.Name.ToString();
+		Handle.NameOverride = WidgetRow.SourceProperty->GetDisplayNameText();
+		Handle.ValueName = *WidgetRow.Name.ToString();                           
 		Handle.ValueWidget = WidgetRow.Widget;
 		Handle.CategoryOverrideName = CategoryName;
+
+		InParams.PropertyRows-> Add(Handle);
 	}
 }
 

@@ -59,8 +59,11 @@ void FMediaStreamSourceCustomization::AddSourceSchemeSelector(IMediaStreamScheme
 	 */
 
 	InOutCustomWidgets.CustomRows.Add({
-		LOCTEXT("SourceSchemeName", "Source Scheme"),
-		SchemeSelector
+		LOCTEXT("SourceSchemeName", "Scheme"),
+		SchemeSelector,
+		/* Enabled */ true,
+		EVisibility::Visible,
+		FMediaStreamSource::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMediaStreamSource, Scheme))
 	});
 }
 

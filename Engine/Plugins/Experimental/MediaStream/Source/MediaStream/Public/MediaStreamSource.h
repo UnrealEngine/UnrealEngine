@@ -29,7 +29,7 @@ struct FMediaStreamSource
 	 * Used by the handler subsystem to identifer the scheme used.
 	 * A value of NAME_None identifies a null or invalid source.
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Media Stream|Source",
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Media Stream|Source",
 		meta = (GetOptions = "/Script/MediaStream.MediaStreamSourceBlueprintFunctionLibrary:GetSchemeTypes"))
 	FName Scheme = NAME_None;
 
@@ -37,13 +37,13 @@ struct FMediaStreamSource
 	 * Path to the referenced source, such as a file/asset path or a managed source name.
 	 * A path must be provided to have a valid scheme.
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Media Stream|Source")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Media Stream|Source")
 	FString Path;
 
 	/**
 	 * Source of the Media. Either a UMediaStream, UMediaSource or a UMediaPlaylist
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Media Stream|Source",
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Media Stream|Source",
 		meta = (AllowedClasses="MediaStream,MediaSource,MediaPlaylist"))
 	TObjectPtr<UObject> Object = nullptr;
 

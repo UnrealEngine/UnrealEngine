@@ -79,6 +79,7 @@ public:
 		TSharedRef<SWidget> Widget;
 		TAttribute<bool> Enabled = true;
 		TAttribute<EVisibility> Visibility = EVisibility::Visible;
+		FProperty* SourceProperty = nullptr;
 	};
 
 	struct FCustomWidgets

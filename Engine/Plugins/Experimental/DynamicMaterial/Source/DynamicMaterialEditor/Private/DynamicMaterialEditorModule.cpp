@@ -393,6 +393,11 @@ void FDynamicMaterialEditorModule::ClearDynamicMaterialModel(UWorld* InWorld) co
 	OpenMaterialModel(nullptr, InWorld, /* Invoke tab */ false);
 }
 
+IDMWidgetLibrary& FDynamicMaterialEditorModule::GetWidgetLibrary() const
+{
+	return FDMWidgetLibrary::Get();
+}
+
 TSharedRef<SWidget> FDynamicMaterialEditorModule::CreateEditor(UDynamicMaterialModelBase* InMaterialModelBase, UWorld* InAssetEditorWorld)
 {
 	TSharedRef<SDMMaterialDesigner> NewDesigner = SNew(SDMMaterialDesigner);

@@ -73,6 +73,7 @@ public:
 	virtual void OpenMaterial(UDynamicMaterialInstance* InMaterial, UWorld* InWorld, bool bInInvokeTab) const override;
 	virtual void OnActorSelected(AActor* InActor, UWorld* InWorld, bool bInInvokeTab) const override;
 	virtual void ClearDynamicMaterialModel(UWorld* InWorld) const override;
+	virtual IDMWidgetLibrary& GetWidgetLibrary() const override;
 	//~ End IDynamicMaterialEditorModule
 
 	//~ Begin IModuleInterface

@@ -152,7 +152,8 @@ void FMediaStreamFileSchemeHandler::AddFileSelector(UMediaStream* InMediaStream,
 		.FileTypeFilter(TEXT("All files (*.*)|*.*"))
 		.OnPathPicked(this, &FMediaStreamFileSchemeHandler::OnFilePicked, MediaStreamWeak),
 		/* Enabled */ true,
-		TAttribute<EVisibility>::CreateSP(this, &FMediaStreamFileSchemeHandler::GetFileSelectorVisibility, MediaStreamWeak)
+		TAttribute<EVisibility>::CreateSP(this, &FMediaStreamFileSchemeHandler::GetFileSelectorVisibility, MediaStreamWeak),
+		FMediaStreamSource::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMediaStreamSource, Path))
 	});
 }
 

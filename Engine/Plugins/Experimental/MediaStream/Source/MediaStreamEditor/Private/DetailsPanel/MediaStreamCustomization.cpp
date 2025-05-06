@@ -158,9 +158,18 @@ void FMediaStreamCustomization::AddSourceCategory(IDetailLayoutBuilder& InDetail
 
 	for (const IMediaStreamSchemeHandler::FWidgetRow& WidgetRow : WidgetRows.CustomRows)
 	{
-		SourceCategory.AddCustomRow(WidgetRow.Name)
+		if (!WidgetRow.SourceProperty)
+		{
+			continue;
+		}
+
+		TSharedPtr<IPropertyHandle> ChildHandle = SourceHandle->GetChildHandle(WidgetRow.SourceProperty->GetFName());
+		
+		SourceCategory.AddProperty(ChildHandle)
 			.IsEnabled(WidgetRow.Enabled)
 			.Visibility(WidgetRow.Visibility)
+			.DisplayName(WidgetRow.Name)
+			.CustomWidget()
 			.NameContent()
 			[
 				SNew(STextBlock)

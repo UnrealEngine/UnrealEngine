@@ -188,6 +188,7 @@ FDMPropertyHandle FDMWidgetLibrary::CreatePropertyHandle(const FDMPropertyHandle
 
 	FPropertyRowGeneratorArgs PreviewRowGeneratorArgs;
 	PreviewRowGeneratorArgs.NotifyHook = InParams.NotifyHook;
+	PreviewRowGeneratorArgs.bShouldShowHiddenProperties = true;
 
 	PropertyHandle.PreviewHandle.PropertyRowGenerator = PropertyEditor.CreatePropertyRowGenerator(PreviewRowGeneratorArgs);
 	PropertyHandle.PreviewHandle.PropertyRowGenerator->SetObjects({InParams.Object});
@@ -217,6 +218,7 @@ FDMPropertyHandle FDMWidgetLibrary::CreatePropertyHandle(const FDMPropertyHandle
 		{
 			// No notify hook for the original
 			FPropertyRowGeneratorArgs OriginalRowGeneratorArgs;
+			OriginalRowGeneratorArgs.bShouldShowHiddenProperties = true;
 
 			PropertyHandle.OriginalHandle.PropertyRowGenerator = PropertyEditor.CreatePropertyRowGenerator(OriginalRowGeneratorArgs);
 			PropertyHandle.OriginalHandle.PropertyRowGenerator->SetObjects({OriginalObject});

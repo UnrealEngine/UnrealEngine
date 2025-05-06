@@ -109,4 +109,6 @@ public:
 	virtual void OnActorSelected(AActor* InActor, UWorld* InWorld, bool bInInvokeTab) const = 0;
 
 	virtual void ClearDynamicMaterialModel(UWorld* InWorld) const = 0;
+	
+	virtual IDMWidgetLibrary& GetWidgetLibrary() const = 0;
 };
