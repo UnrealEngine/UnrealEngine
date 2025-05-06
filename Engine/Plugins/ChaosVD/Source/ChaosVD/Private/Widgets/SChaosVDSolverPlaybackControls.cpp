@@ -164,20 +164,19 @@ bool SChaosVDSolverPlaybackControls::CanPlayback() const
 
 	if (const TSharedPtr<FChaosVDPlaybackController> CurrentPlaybackControllerPtr = PlaybackController.Pin())
 	{
-
-		bCanControlPlayback = !CurrentPlaybackControllerPtr->IsPlayingLiveSession();
+		TSharedRef<FChaosVDTrackInfo> ActivePlaybackTrack = CurrentPlaybackControllerPtr->GetActiveTrackInfo();
+		bCanControlPlayback = CurrentPlaybackControllerPtr->IsPlayingLiveSession() ? !ActivePlaybackTrack->bIsPlaying : true;
 
 		// When it is not a live session, the Game Frames timeline follows the same rule as other timelines. The controls are locked unless we are who started a Play action
 		if (bCanControlPlayback)
 		{
-			bool bIsCompatibleSyncMode = CurrentPlaybackControllerPtr->GetTimelineSyncMode() == EChaosVDSyncTimelinesMode::NetworkTick ? SolverTrackInfoRef->bHasNetworkSyncData : true;
+			const bool bIsCompatibleSyncMode = CurrentPlaybackControllerPtr->IsCompatibleWithSyncMode(SolverTrackInfoRef, CurrentPlaybackControllerPtr->GetTimelineSyncMode());
 
-			if(!bIsCompatibleSyncMode)
+			if (!bIsCompatibleSyncMode)
 			{
 				return false;
 			}
 
-			TSharedRef<FChaosVDTrackInfo> ActivePlaybackTrack = CurrentPlaybackControllerPtr->GetActiveTrackInfo();
 			bool bActiveTrackIsThisTrack = FChaosVDTrackInfo::AreSameTrack(ActivePlaybackTrack, SolverTrackInfoRef);
 			bCanControlPlayback =  bActiveTrackIsThisTrack || (!bActiveTrackIsThisTrack && !ActivePlaybackTrack->bIsPlaying);
 		}

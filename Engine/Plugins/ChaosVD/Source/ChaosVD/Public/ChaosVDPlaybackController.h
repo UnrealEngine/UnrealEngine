@@ -404,6 +404,15 @@ public:
 	 * @param SyncMode New timeline Sync Mode
 	 * */
 	TSharedPtr<const FChaosVDTrackInfo> GetTrackToReSyncFromOnModeChange(EChaosVDSyncTimelinesMode SyncMode);
+	TSharedPtr<const FChaosVDTrackInfo> GetTrackToReSyncFromOnModeChange_AssumesLocked(EChaosVDSyncTimelinesMode SyncMode);
+
+	/**
+	 * Checks if the provided track is compatible with a specific sync mode
+	 * @param InTrackRef Track to check against
+	 * @param SyncMode Timeline sync mode to verify if the provided track is compatible with
+	 * @return true if the provided track is compatible with the provided sync mode
+	 */
+	bool IsCompatibleWithSyncMode(const TSharedRef<const FChaosVDTrackInfo>& InTrackRef, EChaosVDSyncTimelinesMode SyncMode);
 
 	/** Sets a new sync mode to be used between tracks */
 	void SetTimelineSyncMode(EChaosVDSyncTimelinesMode SyncMode);
