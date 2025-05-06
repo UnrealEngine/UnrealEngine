@@ -17,7 +17,7 @@ class FSpawnTabArgs;
 struct FGuid;
 
 /** Main module class for the Chaos Visual Debugger editor */
-DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDEditor, Log, Log);
+DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDEditor, Log, VeryVerbose);
 class FChaosVDModule : public IModuleInterface
 {
 public:

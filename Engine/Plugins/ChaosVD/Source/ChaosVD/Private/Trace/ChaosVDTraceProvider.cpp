@@ -141,6 +141,8 @@ int32 FChaosVDTraceProvider::RemapSolverID(int32 SolverID)
 		InternalRecording->ReserveSolverID_AssumesLocked(RemappedSolverID);
 	}
 
+	UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Remapped solver id from [%d] to [%d]."), __func__, SolverID, RemappedSolverID);
+
 	RemappedSolversIDs.Emplace(SolverID, RemappedSolverID);
 
 	return RemappedSolverID;
@@ -156,6 +158,7 @@ int32 FChaosVDTraceProvider::GetRemappedSolverID(int32 SolverID)
 	}
 	else
 	{
+		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Failed to get remapped solver id [%d]. Data that references the invalid solver id will be ignored."), __func__, SolverID);
 		RemappedSolverID = INDEX_NONE; 
 	}
 
@@ -229,8 +232,9 @@ FChaosVDSolverFrameData* FChaosVDTraceProvider::GetCurrentSolverFrame(const int3
 	// middle of a frame and therefore the solver hasn't been open in CVD yet.
 	bool bIsInvalidSolverID = InSolverID == INDEX_NONE && (!CurrentSolverFramesByID.IsEmpty() && RemappedGameThreadTrackID != INDEX_NONE);
 
-	if (!ensure(!bIsInvalidSolverID))
+	if (bIsInvalidSolverID)
 	{
+		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] was called with an invalid solver ID. Data that references the invalid solver id will be ignored."), __func__);
 		return nullptr;
 	}
 
