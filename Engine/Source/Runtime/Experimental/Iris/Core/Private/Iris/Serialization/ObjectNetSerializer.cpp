@@ -244,11 +244,6 @@ void FScriptInterfaceNetSerializer::Dequantize(FNetSerializationContext& Context
 	{
 		const FScriptInterfaceNetSerializerConfig& Config = *static_cast<const FScriptInterfaceNetSerializerConfig*>(Args.NetSerializerConfig);
 		void* Interface = Object->GetInterfaceAddress(Config.InterfaceClass);
-		if (Interface == nullptr)
-		{
-			Context.SetError(GNetError_InvalidValue);
-			return;
-		}
 
 		Target.SetObject(Object);
 		Target.SetInterface(Interface);
