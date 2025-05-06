@@ -2593,8 +2593,9 @@ bool UMetaHumanPerformance::EstimateFocalLength(FString &OutErrorMessage)
 void UMetaHumanPerformance::EstimateFocalLengthFrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
 	const FString FocalLengthPin = RealtimeMonoSolver->Name + ".Focal Length Out";
+	const FString ConfidencePin = RealtimeMonoSolver->Name + ".Confidence Out";
 
-	if (InPipelineData->HasData<float>(FocalLengthPin))
+	if (InPipelineData->HasData<float>(FocalLengthPin) && InPipelineData->HasData<float>(ConfidencePin) && InPipelineData->GetData<float>(ConfidencePin) > 0.5)
 	{
 		FocalLength = InPipelineData->GetData<float>(FocalLengthPin);
 	}

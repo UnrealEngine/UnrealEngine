@@ -146,7 +146,14 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 	bIsNeutralFrame = InPipelineData->GetData<bool>(NeutralFrame->Name + TEXT(".Neutral Frame Out"));
 	if (bIsNeutralFrame)
 	{
-		VideoBaseLiveLinkSubjectSettings->FocalLength = InPipelineData->GetData<float>(RealtimeMonoSolver->Name + TEXT(".Focal Length Out"));
+		if (InPipelineData->GetData<float>(RealtimeMonoSolver->Name + TEXT(".Confidence Out")) > 0.5)
+		{
+			VideoBaseLiveLinkSubjectSettings->FocalLength = InPipelineData->GetData<float>(RealtimeMonoSolver->Name + TEXT(".Focal Length Out"));
+		}
+		else
+		{
+			NeutralFrame->bIsNeutralFrame = true;
+		}
 	}
 
 	HeadPoseMode = bHeadTranslation ? 1 : 0;
