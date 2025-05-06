@@ -178,4 +178,22 @@ namespace UE
 		return bResult;
 	}
 
+	FMatrix FUsdSkelSkinningQuery::GetGeomBindTransform(double UsdTimeCode) const
+	{
+		FMatrix Result = FMatrix::Identity;
+
+#if USE_USD_SDK
+		pxr::GfMatrix4d USDMatrix = Impl->PxrUsdSkelSkinningQuery.Get().GetGeomBindTransform(UsdTimeCode);
+
+		Result = FMatrix(
+			FPlane(USDMatrix[0][0], USDMatrix[0][1], USDMatrix[0][2], USDMatrix[0][3]),
+			FPlane(USDMatrix[1][0], USDMatrix[1][1], USDMatrix[1][2], USDMatrix[1][3]),
+			FPlane(USDMatrix[2][0], USDMatrix[2][1], USDMatrix[2][2], USDMatrix[2][3]),
+			FPlane(USDMatrix[3][0], USDMatrix[3][1], USDMatrix[3][2], USDMatrix[3][3])
+		);
+#endif
+
+		return Result;
+	}
+
 }	 // namespace UE

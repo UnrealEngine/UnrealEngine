@@ -64,6 +64,9 @@ namespace UE
 
 		bool GetBlendShapeOrder(TArray<FString>& BlendShapes) const;
 
+		// Note: This matrix is in USD space, retrieved as-is 
+		FMatrix GetGeomBindTransform(double UsdTimeCode) const;
+
 	private:
 		TUniquePtr<Internal::FUsdSkelSkinningQueryImpl> Impl;
 	};

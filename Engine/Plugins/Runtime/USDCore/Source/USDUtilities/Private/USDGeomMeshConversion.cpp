@@ -1393,34 +1393,6 @@ namespace UE::UsdGeomMeshConversion::Private
 
 		const bool bProcessSkeletalAttributes = SkeletonQuery && SkeletonQuery->IsValid() && SkinningQuery && SkinningQuery->IsValid();
 
-		pxr::VtArray<pxr::GfMatrix4d> MeshToSkeletonRestPose;
-		if (bProcessSkeletalAttributes)
-		{
-			bool bSuccess = true;
-
-			// Get world-space restTransforms
-			pxr::VtArray<pxr::GfMatrix4d> WorldSpaceRestTransforms;
-			{
-				pxr::VtArray<pxr::GfMatrix4d> JointLocalRestTransforms;
-				const bool bAtRest = true;
-				bSuccess &= SkeletonQuery->ComputeJointLocalTransforms(&JointLocalRestTransforms, Options.TimeCode, bAtRest);
-				bSuccess &= pxr::UsdSkelConcatJointTransforms(SkeletonQuery->GetTopology(), JointLocalRestTransforms, &WorldSpaceRestTransforms);
-			}
-
-			// Get world-space bindTransforms
-			pxr::VtArray<pxr::GfMatrix4d> WorldSpaceBindTransforms;
-			bSuccess &= SkeletonQuery->GetJointWorldBindTransforms(&WorldSpaceBindTransforms);
-
-			if (bSuccess)
-			{
-				MeshToSkeletonRestPose.resize(WorldSpaceRestTransforms.size());
-				for (uint32 Index = 0; Index < WorldSpaceRestTransforms.size(); ++Index)
-				{
-					MeshToSkeletonRestPose[Index] = WorldSpaceBindTransforms[Index].GetInverse() * WorldSpaceRestTransforms[Index];
-				}
-			}
-		}
-
 		auto GetOrEarliest = [&Prim](const auto& AttributeOrPrimvar, auto& OutputArray, pxr::UsdTimeCode TimeCode)
 		{
 			const bool bResult = AttributeOrPrimvar.Get(&OutputArray, TimeCode);
@@ -1452,6 +1424,29 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 		};
 
+		// Collect GeomBindTransform if we have one
+		bool bApplyGeomBindTransform = false;
+		pxr::GfMatrix4d GeomBindTransform{1.0};
+		pxr::GfMatrix4d InvTransposeGeomBindTransform{1.0};
+		if (bProcessSkeletalAttributes && SkinningQuery)
+		{
+			GeomBindTransform = SkinningQuery->GetGeomBindTransform(Options.TimeCode);
+			if (GeomBindTransform != pxr::GfMatrix4d(1.0))	  // This is USD's identity
+			{
+				if (GeomBindTransform.GetDeterminant() == 0.0)
+				{
+					// Can't invert, just use as-is
+					USD_LOG_WARNING(TEXT("Failed to invert geomBindTransform for prim '%s'"), *UsdToUnreal::ConvertPath(Prim.GetPrimPath()));
+					InvTransposeGeomBindTransform = GeomBindTransform;
+				}
+				else
+				{
+					InvTransposeGeomBindTransform = GeomBindTransform.GetInverse().GetTranspose();
+				}
+				bApplyGeomBindTransform = true;
+			}
+		}
+
 		// All pointsBased/Gprim attributes we'll retrieve happen to have default varying interpolation
 		const pxr::TfToken DefaultInterpolation = pxr::UsdGeomTokens->varying;
 
@@ -1478,7 +1473,7 @@ namespace UE::UsdGeomMeshConversion::Private
 		if (pxr::UsdGeomMesh UsdMesh{Prim})
 		{
 			// Faces
-			if (pxr::UsdAttribute FaceVertexCountsAttr = UsdMesh.GetFaceVertexCountsAttr())
+			if (pxr::UsdAttribute FaceVertexCountsAttr = UsdMesh.GetFaceVertexCountsAttr())  
 			{
 				GetOrEarliest(FaceVertexCountsAttr, InOutMeshData.FaceVertexCounts, Options.TimeCode);
 			}
@@ -1503,11 +1498,12 @@ namespace UE::UsdGeomMeshConversion::Private
 				GetOrEarliest(PointsAttr, InOutMeshData.Points, Options.TimeCode);
 				InOutMeshData.PointInterpolation = GetAttrInterpolation(PointsAttr, pxr::UsdGeomTokens->vertex);
 			}
-
-			// Apply Skinning if applicable.
-			if (bProcessSkeletalAttributes)
+			if (bApplyGeomBindTransform)
 			{
-				SkinningQuery->ComputeSkinnedPoints(MeshToSkeletonRestPose, &InOutMeshData.Points, Options.TimeCode);
+				for (pxr::GfVec3f& Point : InOutMeshData.Points)
+				{
+					Point = static_cast<pxr::GfVec3f>(GeomBindTransform.Transform(Point));
+				}
 			}
 
 			// Normals
@@ -1521,6 +1517,13 @@ namespace UE::UsdGeomMeshConversion::Private
 			{
 				GetOrEarliest(NormalsAttr, InOutMeshData.Normals, Options.TimeCode);
 				InOutMeshData.NormalInterpolation = GetAttrInterpolation(NormalsAttr, DefaultInterpolation);
+			}
+			if (bApplyGeomBindTransform)
+			{
+				for (pxr::GfVec3f& Normal : InOutMeshData.Normals)
+				{
+					Normal = static_cast<pxr::GfVec3f>(InvTransposeGeomBindTransform.TransformDir(Normal));
+				}
 			}
 
 			// Velocities

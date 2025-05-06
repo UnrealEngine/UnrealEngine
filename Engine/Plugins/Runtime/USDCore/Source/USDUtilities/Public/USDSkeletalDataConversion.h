@@ -181,6 +181,8 @@ namespace UsdUtils
 	 * Note that we expect InOutMeshDescription and InBlendShapePrim to at least have a matching number of vertices/points.
 	 * @param InOutMeshDescription - The mesh data to deform with the blend shape
 	 * @param InBlendShapePrim - The UsdSkelBlendShape prim to deform the mesh with
+	 * @param GeomBindTransform - USD-space transform applied to the point/normal deltas before any other transformation
+	 * @param AdditionalTransform - Unreal-space transform applied to the normal deltas after all other transformations
 	 * @param Weight - Scalar that multiplies the deltas before they're applied to the mesh deformation:
 	 *                 0.0f means no effect, 1.0f adds the deltas at full strength, etc.
 	 * @param InInbetweenName - The name of the inbetween shape of InBlendShapePrim to apply instead, if any.
@@ -190,6 +192,14 @@ namespace UsdUtils
 	USDUTILITIES_API bool ApplyBlendShape(
 		FMeshDescription& InOutMeshDescription,
 		const pxr::UsdPrim& InBlendShapePrim,
+		const FTransform& AdditionalTransform,
+		float Weight = 1.0f,		
+		const FString InInbetweenName = {}
+	);
+	USDUTILITIES_API bool ApplyBlendShape(
+		FMeshDescription& InOutMeshDescription,
+		const pxr::UsdPrim& InBlendShapePrim,
+		const FMatrix& GeomBindTransform,
 		const FTransform& AdditionalTransform,
 		float Weight = 1.0f,		
 		const FString InInbetweenName = {}
@@ -204,6 +214,8 @@ namespace UsdToUnreal
 		struct FBone
 		{
 			FString Name;
+
+			UE_DEPRECATED(5.6, "Skeleton transforms are exclusively derived from the bind pose for now.")
 			FTransform LocalRestTransform = FTransform::Identity;
 			FTransform LocalBindTransform = FTransform::Identity;
 
@@ -250,6 +262,8 @@ namespace UsdToUnreal
 	 * @param UsedMorphTargetNames - Names that the newly created FUsdBlendShapes cannot have (this function will also add the names of the newly
 	 * created FUsdBlendShapes to it)
 	 * @param OutBlendShapes - Where the newly created blend shapes will be added to
+	 * @param Options - Generic mesh conversion options to use when converting the blend shape
+	 * @param GeomBindTransform - USD-space transform to be applied to the point and normal offsets before any other coordinate space conversion
 	 * @return Whether the conversion was successful or not.
 	 */
 	USDUTILITIES_API bool ConvertBlendShape(
@@ -267,7 +281,8 @@ namespace UsdToUnreal
 		uint32 PointIndexOffset,
 		TSet<FString>& UsedMorphTargetNames,
 		UsdUtils::FBlendShapeMap& OutBlendShapes,
-		const FUsdMeshConversionOptions& Options
+		const FUsdMeshConversionOptions& Options,
+		const pxr::GfMatrix4d* GeomBindTransform = nullptr
 	);
 
 	/**

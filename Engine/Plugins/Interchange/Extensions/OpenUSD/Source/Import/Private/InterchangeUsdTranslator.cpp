@@ -71,6 +71,7 @@
 
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
+#include "pxr/usd/usd/timeCode.h"
 #include "pxr/usd/usdGeom/tokens.h"
 #include "pxr/usd/usdLux/tokens.h"
 #include "pxr/usd/usdShade/tokens.h"
@@ -3226,9 +3227,9 @@ namespace UE::InterchangeUsdTranslator::Private
 			// of bake in our skeleton bind pose directly into our skinned mesh, so we really just want to put the
 			// rest pose on the skeleton asset/ReferenceSkeleton
 			constexpr bool bResetCache = false;
-			BoneNode->SetCustomBindPoseLocalTransform(&NodeContainer, Bone.LocalRestTransform, bResetCache);
-			BoneNode->SetCustomTimeZeroLocalTransform(&NodeContainer, Bone.LocalRestTransform, bResetCache);
-			BoneNode->SetCustomLocalTransform(&NodeContainer, Bone.LocalRestTransform, bResetCache);
+			BoneNode->SetCustomBindPoseLocalTransform(&NodeContainer, Bone.LocalBindTransform, bResetCache);
+			BoneNode->SetCustomTimeZeroLocalTransform(&NodeContainer, Bone.LocalBindTransform, bResetCache);
+			BoneNode->SetCustomLocalTransform(&NodeContainer, Bone.LocalBindTransform, bResetCache);
 
 			BoneToUidAndBoneIndex.Add(ConcatBonePath, {BoneNodeUid, BoneIndex});
 
@@ -3874,8 +3875,39 @@ namespace UE::InterchangeUsdTranslator::Private
 			OutMorphTargetName += TEXT("_") + InbetweenName;
 		}
 
+		// Collect GeomBindTransform if we have one
+		FMatrix GeomBindTransform = FMatrix::Identity;
+		{
+			UE::FUsdSkelSkeletonQuery SkelQuery;
+			{
+				FReadScopeLock ReadLock{Impl.CachedTraversalInfoLock};
+
+				const FString& MeshNodeUid = MeshPrefix + MeshPrim.GetPrimPath().GetString();
+				const FTraversalInfo* MeshInfo = Impl.NodeUidToCachedTraversalInfo.Find(MeshNodeUid);
+				if (MeshInfo)
+				{
+					SkelQuery = MeshInfo->ResolveSkelQuery(Impl.UsdStage);
+				}
+			}
+
+			if (SkelQuery)
+			{
+				if (UE::FUsdSkelSkinningQuery SkinningQuery = UsdUtils::CreateSkinningQuery(MeshPrim, SkelQuery))
+				{
+					GeomBindTransform = SkinningQuery.GetGeomBindTransform(Options.TimeCode.GetValue());
+				}
+			}
+		}
+
 		const float Weight = 1.0f;
-		return UsdUtils::ApplyBlendShape(OutMeshDescription, BlendShape.GetPrim(), Options.AdditionalTransform, Weight, InbetweenName);
+		return UsdUtils::ApplyBlendShape(
+			OutMeshDescription,
+			BlendShape.GetPrim(),
+			GeomBindTransform,
+			Options.AdditionalTransform,
+			Weight,
+			InbetweenName
+		);
 	}
 
 	// Volume animations need a special property reader because in USD it's an animation of the file path attribute within

@@ -598,6 +598,8 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 			if (OutBlendShapes)
 			{
+				pxr::GfMatrix4d GeomBindTransform = SkinningQuery.GetGeomBindTransform(Options.TimeCode);
+
 				pxr::SdfPath MeshPrimPath = LODMeshPrim.GetPrimPath();
 
 				pxr::UsdSkelBindingAPI SkelBindingAPI{Stage->GetPrimAtPath(MeshPrimPath)};
@@ -612,7 +614,8 @@ namespace UsdSkelSkeletonTranslatorImpl
 							NumPointsBeforeThisMesh,
 							InOutUsedMorphTargetNames,
 							*OutBlendShapes,
-							Options
+							Options,
+							&GeomBindTransform
 						);
 					}
 				}
