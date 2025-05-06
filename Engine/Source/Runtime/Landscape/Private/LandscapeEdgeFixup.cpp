@@ -1372,7 +1372,7 @@ void ULandscapeHeightmapTextureEdgeFixup::RequestEdgeSnapshotUpdateFromHeightmap
 	ActiveGroup->HeightmapsNeedingEdgeSnapshotCapture.Add(this);
 }
 
-UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSnapshotFromHeightmapSource(const FVector& LandscapeGridScale)
+UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSnapshotFromHeightmapSource(const FVector& LandscapeGridScale, bool bForceUpdate)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateEdgeSnapshotFromHeightmapSource);
 
@@ -1380,9 +1380,15 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 
 	ENeighborFlags ChangedEdges = ENeighborFlags::None;
 
+	if (bForceUpdateSnapshot)
+	{
+		bForceUpdate = true;
+		bForceUpdateSnapshot = false;
+	}
+
 	// no need to update if source ID matches (we assume texture has not actually changed)		
 	FGuid HeightmapSourceID = ULandscapeTextureHash::GetHash(HeightmapTexture);
-	if (HeightmapSourceID != EdgeSnapshot->TextureSourceID)
+	if (bForceUpdate || (HeightmapSourceID != EdgeSnapshot->TextureSourceID))
 	{
 		FIXUP_DEBUG_LOG_DETAIL(TEXT("  UpdateEdgeSnapshotFromHeightmapSource %p HeightMap: %p -- UPDATED (ID: %s --> %s)"), ActiveComponent.Get(), HeightmapTexture.Get(),
 			*EdgeSnapshot->TextureSourceID.ToString(), *HeightmapSourceID.ToString());
@@ -1413,7 +1419,7 @@ UE::Landscape::ENeighborFlags ULandscapeHeightmapTextureEdgeFixup::UpdateEdgeSna
 	bUpdateGPUEdgeHashes = false;
 	bDoNotPatchUntilGPUEdgeHashesUpdated = false;
 
-	return ENeighborFlags::None;
+	return ChangedEdges;
 }
 #endif // WITH_EDITOR
 

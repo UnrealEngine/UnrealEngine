@@ -233,6 +233,7 @@ private:
 
 	// per-group settings (apply to the active group/component)
 	bool bMapped = false;
+	bool bForceUpdateSnapshot = true;					// set to true initially so that we do a force update on the very first request
 	FIntPoint GroupCoord = FIntPoint::ZeroValue;		// coordinate of this heightmap in the active group (when bMapped)
 
 	// components that also want to use this heightmap & edge fixup, but were disabled as we can only support one active component at a time.
@@ -276,7 +277,7 @@ public:
 	void RequestEdgeSnapshotUpdateFromHeightmapSource(bool bUpdateGPUEdgeHashes = false);
 
 	// Update the edge snapshot from heightmap source.  Returns the set of edges that changed since the previous snapshot.
-	UE::Landscape::EEdgeFlags UpdateEdgeSnapshotFromHeightmapSource(const FVector& LandscapeGridScale);
+	UE::Landscape::EEdgeFlags UpdateEdgeSnapshotFromHeightmapSource(const FVector& LandscapeGridScale, bool bForceUpdate = false);
 #endif // WITH_EDITOR
 
 	// Patch the GPU texture edges if needed, using the current snapshot and corresponding neighbor snapshots as source data.

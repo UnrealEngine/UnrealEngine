@@ -2138,7 +2138,8 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 #if WITH_EDITOR
 		if (bUpdateSnapshotNow)
 		{
-			EdgeFixup->UpdateEdgeSnapshotFromHeightmapSource(LandscapeGridScale);
+			const bool bForceUpdate = true;
+			EdgeFixup->UpdateEdgeSnapshotFromHeightmapSource(LandscapeGridScale, bForceUpdate);
 		}
 #endif // WITH_EDITOR
 	}
