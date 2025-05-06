@@ -66,6 +66,7 @@ namespace UE::MetaHuman::Private
 			Params.NewClass = TComponent::StaticClass();
 			Params.bConformTransformToParent = true;
 			Params.BlueprintContext = InBlueprint;
+			Params.bSkipMarkBlueprintModified = true;
 
 			FText OutFailText;
 			FSubobjectDataHandle NewComponentHandle = SubobjectDataSubsystem->AddNewSubobject(Params, OutFailText);
