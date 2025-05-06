@@ -140,13 +140,31 @@ class SCineAssemblyEditWidget : public SCompoundWidget
 {
 public:
 	SCineAssemblyEditWidget() = default;
+	~SCineAssemblyEditWidget();
 
 	SLATE_BEGIN_ARGS(SCineAssemblyEditWidget) {}
 	SLATE_END_ARGS()
 
+	/** Widget construction, initialized with the assembly asset being edited */
 	void Construct(const FArguments& InArgs, UCineAssembly* InAssembly);
 
+	/**
+	 * Widget construction, initialized with the GUID of the assembly to be edited
+	 * The widget will search the asset registry to find the assembly asset with the matching GUID,
+	 * and then update the widget contents accordingly. 
+	 */
+	void Construct(const FArguments& InArgs, FGuid InAssemblyGuid);
+
+	/** Returns the name of the assembly asset being edited */
+	FString GetAssemblyName();
+
+	/** Searches the asset registry for a Cine Assembly matching the input ID and updates the UI */
+	void FindAssembly(FGuid AssemblyID);
+
 private:
+	/** Constructs the main UI for the widget */ 
+	TSharedRef<SWidget> BuildUI();
+
 	/** Creates the widget to display for the Overview tab */
 	TSharedRef<SWidget> MakeOverviewWidget();
 

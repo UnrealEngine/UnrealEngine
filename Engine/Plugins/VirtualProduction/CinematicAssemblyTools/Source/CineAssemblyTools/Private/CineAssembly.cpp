@@ -21,15 +21,26 @@
 #define LOCTEXT_NAMESPACE "CineAssembly"
 
 const FName UCineAssembly::AssetRegistryTag_AssemblyType = "AssemblyType";
+const FName UCineAssembly::AssemblyGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssembly, AssemblyGuid);
 
 UCineAssembly::UCineAssembly()
 {
 	MetadataJsonObject = MakeShared<FJsonObject>();
+
+	if (!AssemblyGuid.IsValid())
+	{
+		AssemblyGuid = FGuid::NewGuid();
+	}
 }
 
 void UCineAssembly::Initialize()
 {
 	Super::Initialize();
+}
+
+FGuid UCineAssembly::GetAssemblyGuid() const
+{
+	return AssemblyGuid;
 }
 
 const UCineAssemblySchema* UCineAssembly::GetSchema() const

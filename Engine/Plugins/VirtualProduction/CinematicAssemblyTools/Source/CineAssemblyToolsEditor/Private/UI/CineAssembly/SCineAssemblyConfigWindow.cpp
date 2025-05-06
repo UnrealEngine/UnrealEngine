@@ -2,6 +2,7 @@
 
 #include "SCineAssemblyConfigWindow.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsStyle.h"
@@ -684,52 +685,122 @@ FReply SCineAssemblyConfigWindow::OnCancelClicked()
 void SCineAssemblyEditWidget::Construct(const FArguments& InArgs, UCineAssembly* InAssembly)
 {
 	CineAssembly = InAssembly;
+	ChildSlot [ BuildUI() ];
+}
+
+void SCineAssemblyEditWidget::Construct(const FArguments& InArgs, FGuid InAssemblyGuid)
+{
+	// The UI will be temporary because no CineAssembly has been found yet
+	ChildSlot [ BuildUI() ];
+
+	// If the asset registry is still scanning assets, add a callback to find the assembly asset matching the input GUID and update this widget once the scan is finished.
+	// Otherwise, we can find the assembly asset and update the UI immediately. 
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	if (AssetRegistryModule.Get().IsLoadingAssets())
+	{
+		AssetRegistryModule.Get().OnFilesLoaded().AddSP(this, &SCineAssemblyEditWidget::FindAssembly, InAssemblyGuid);
+	}
+	else
+	{
+		FindAssembly(InAssemblyGuid);
+	}
+}
+
+SCineAssemblyEditWidget::~SCineAssemblyEditWidget()
+{
+	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
+	{
+		AssetRegistryModule->Get().OnFilesLoaded().RemoveAll(this);
+	}
+}
+
+TSharedRef<SWidget> SCineAssemblyEditWidget::BuildUI()
+{
+	// Build a temporary UI to display while waiting for the assembly to be loaded
+	if (!CineAssembly)
+	{
+		return SNew(SBorder)
+			.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
+			.Padding(8.0f)
+			[
+				SNew(STextBlock).Text(LOCTEXT("LoadingAssemblyText", "Loading Cine Assembly..."))
+			];
+	}
 
 	TabSwitcher = SNew(SWidgetSwitcher)
 		+ SWidgetSwitcher::Slot()
 		[MakeOverviewWidget()]
 
 		+ SWidgetSwitcher::Slot()
-		[ UE::CineAssemblyWidgets::Private::MakeDetailsWidget(InAssembly) ];
+		[UE::CineAssemblyWidgets::Private::MakeDetailsWidget(CineAssembly)];
 
-	ChildSlot
+	return SNew(SBorder)
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
+		.Padding(8.0f)
 		[
-			SNew(SBorder)
-				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
-				.Padding(8.0f)
+			SNew(SScrollBox)
+				.Orientation(Orient_Vertical)
+
+			+ SScrollBox::Slot()
+				.AutoSize()
+				.HAlign(HAlign_Center)
+				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
 				[
-					SNew(SScrollBox)
-					.Orientation(Orient_Vertical)
+					SNew(SSegmentedControl<int32>)
+						.Value(0)
+						.OnValueChanged_Lambda([Switcher = TabSwitcher](int32 NewValue)
+							{
+								Switcher->SetActiveWidgetIndex(NewValue);
+							})
 
-					+SScrollBox::Slot()
-						.AutoSize()
-						.HAlign(HAlign_Center)
-						.Padding(0.0f, 0.0f, 0.0f, 8.0f)
-						[
-							SNew(SSegmentedControl<int32>)
-								.Value(0)
-								.OnValueChanged_Lambda([Switcher = TabSwitcher](int32 NewValue)
-									{
-										Switcher->SetActiveWidgetIndex(NewValue);
-									})
+						+ SSegmentedControl<int32>::Slot(0)
+						.Text(LOCTEXT("OverviewTab", "Overview"))
+						.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Animation").GetIcon())
 
-								+ SSegmentedControl<int32>::Slot(0)
-								.Text(LOCTEXT("OverviewTab", "Overview"))
-								.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Animation").GetIcon())
+						+ SSegmentedControl<int32>::Slot(1)
+						.Text(LOCTEXT("DetailsTab", "Details"))
+						.Icon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Details").GetIcon())
+				]
 
-								+ SSegmentedControl<int32>::Slot(1)
-								.Text(LOCTEXT("DetailsTab", "Details"))
-								.Icon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Details").GetIcon())
-						]
-
-					+ SScrollBox::Slot()
-						.FillSize(1.0f)
-						.HAlign(HAlign_Fill)
-						[
-							TabSwitcher.ToSharedRef()
-						]
+			+ SScrollBox::Slot()
+				.FillSize(1.0f)
+				.HAlign(HAlign_Fill)
+				[
+					TabSwitcher.ToSharedRef()
 				]
 		];
+}
+
+void SCineAssemblyEditWidget::FindAssembly(FGuid AssemblyID)
+{
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+	// The only search criterion for the asset search is for an asset with an AssemblyID matching the input GUID
+	const TMultiMap<FName, FString> TagValues = { { UCineAssembly::AssemblyGuidPropertyName, AssemblyID.ToString() } };
+
+	TArray<FAssetData> AssemblyAssets;
+	AssetRegistryModule.Get().GetAssetsByTagValues(TagValues, AssemblyAssets);
+
+	// The Assembly ID is unique, so at most one asset should ever be found
+	if (AssemblyAssets.Num() > 0)
+	{
+		CineAssembly = Cast<UCineAssembly>(AssemblyAssets[0].GetAsset());
+
+		// Update the widget's UI
+		ChildSlot.DetachWidget();
+		ChildSlot.AttachWidget(BuildUI());
+	}
+}
+
+FString SCineAssemblyEditWidget::GetAssemblyName()
+{
+	if (CineAssembly)
+	{
+		FString AssemblyName;
+		CineAssembly->GetName(AssemblyName);
+		return AssemblyName;
+	}
+	return TEXT("CineAssembly");
 }
 
 TSharedRef<SWidget> SCineAssemblyEditWidget::MakeOverviewWidget()

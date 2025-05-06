@@ -40,6 +40,9 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
+	/** Get the unique ID of this assembly */
+	CINEASSEMBLYTOOLS_API FGuid GetAssemblyGuid() const;
+
 	/** Get the base schema for this assembly */
 	CINEASSEMBLYTOOLS_API const UCineAssemblySchema* GetSchema() const;
 
@@ -148,8 +151,13 @@ public:
 
 	/** The asset registry tag that contains the assembly type information */
 	static CINEASSEMBLYTOOLS_API const FName AssetRegistryTag_AssemblyType;
+	static CINEASSEMBLYTOOLS_API const FName AssemblyGuidPropertyName;
 
 private:
+	/** Unique ID for this assembly, assigned at object creation */
+	UPROPERTY(AssetRegistrySearchable, meta = (IgnoreForMemberInitializationTest))
+	FGuid AssemblyGuid;
+
 	/** The schema that was used as a base when creating this assembly (can be null if no schema was used) */
 	UPROPERTY()
 	TObjectPtr<UCineAssemblySchema> BaseSchema;
