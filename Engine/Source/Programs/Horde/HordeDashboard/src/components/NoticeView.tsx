@@ -37,7 +37,7 @@ const NoticePanel: React.FC = observer(() => {
 
       if (column?.name === "Message") {
 
-         if (item.createdByUser) {
+         if (item.createdByUser && !!dashboard.user?.dashboardFeatures?.showNoticeEditor) {
             return <div onClick={() => { setState({ showEditor: true, editNotice: item }) }} style={{ "cursor": "pointer" }}>
                <Stack horizontal tokens={{ childrenGap: 24 }}>
                   <Icon style={{ paddingTop: 2 }} iconName="Edit" />
@@ -100,7 +100,7 @@ const NoticePanel: React.FC = observer(() => {
       <Stack style={{ paddingBottom: 12 }}>
          <Stack verticalAlign="center">
             <Stack horizontalAlign="end">
-               <PrimaryButton styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }} onClick={() => setState({ showEditor: true, editNotice: userNotice })}>Set Notice</PrimaryButton>
+               { !!dashboard.user?.dashboardFeatures?.showNoticeEditor &&<PrimaryButton styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }} onClick={() => setState({ showEditor: true, editNotice: userNotice })}>Set Notice</PrimaryButton> }
             </Stack>
             {!allNotices.length && <Stack horizontalAlign="center">
                <Text variant="mediumPlus">No Service Notices Found</Text>

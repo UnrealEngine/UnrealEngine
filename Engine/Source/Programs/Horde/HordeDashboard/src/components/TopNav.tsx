@@ -604,14 +604,11 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
          });
       }
 
-
-      if (features?.showNoticeEditor !== false) {
-         monitoringItems.push({
-            key: "admin_notices",
-            text: "Notices",
-            link: `/notices`
-         });
-      }
+      monitoringItems.push({
+         key: "admin_notices",
+         text: "Notices",
+         link: `/notices`
+      });
 
       if (features?.showPerforceServers !== false) {
          monitoringItems.push({
