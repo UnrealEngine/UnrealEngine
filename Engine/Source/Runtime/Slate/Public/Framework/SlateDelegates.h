@@ -162,6 +162,12 @@ public:
 		/** param: The owning widget */
 		const TSharedRef< class STableViewBase >& );
 
+	/** A delegate to be invoked to update an existing item (or its containing widget) when the owning view is invalidated. */
+	DECLARE_DELEGATE_OneParam(
+		FOnRefreshRow,
+		/** param: An item to update */
+		ArgumentType);
+
 	/** A delegate to be invoked when an item has come into view after it was requested to come into view. */
 	DECLARE_DELEGATE_TwoParams (
 		FOnItemScrolledIntoView,

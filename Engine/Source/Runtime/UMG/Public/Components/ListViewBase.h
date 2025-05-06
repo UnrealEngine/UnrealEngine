@@ -252,7 +252,7 @@ protected:
 		const FListViewConstructArgs& Args = FListViewConstructArgs())
 	{
 		static_assert(TIsDerivedFrom<ListViewT<ItemType>, SListView<ItemType>>::IsDerived, "ConstructListView can only construct instances of SListView classes");
-		return SNew(ListViewT<ItemType>)
+		TSharedRef<ListViewT<ItemType>> ListView = SNew(ListViewT<ItemType>)
 			.HandleGamepadEvents(true)
 			.ListItemsSource(&ListItems)
 			.IsFocusable(Args.bAllowFocus)
@@ -276,6 +276,9 @@ protected:
 			.OnFinishedScrolling_UObject(Implementer, &UListViewBaseT::HandleFinishedScrolling)
 			.OnMouseButtonClick_UObject(Implementer, &UListViewBaseT::HandleItemClicked)
 			.OnMouseButtonDoubleClick_UObject(Implementer, &UListViewBaseT::HandleItemDoubleClicked);
+		ListView->BindToRefreshRow(TSlateDelegates< ItemType >::FOnRefreshRow::CreateUObject(Implementer, &UListViewBaseT::HandleRefreshRow));
+
+		return ListView;
 	}
 
 	struct FTileViewConstructArgs : public FListViewConstructArgs
@@ -294,7 +297,7 @@ protected:
 		const FTileViewConstructArgs& Args = FTileViewConstructArgs())
 	{
 		static_assert(TIsDerivedFrom<TileViewT<ItemType>, STileView<ItemType>>::IsDerived, "ConstructTileView can only construct instances of STileView classes");
-		return SNew(TileViewT<ItemType>)
+		TSharedRef<TileViewT<ItemType>> TileView = SNew(TileViewT<ItemType>)
 			.HandleGamepadEvents(true)
 			.ListItemsSource(&ListItems)
 			.IsFocusable(Args.bAllowFocus)
@@ -317,6 +320,9 @@ protected:
 			.OnFinishedScrolling_UObject(Implementer, &UListViewBaseT::HandleFinishedScrolling)
 			.OnMouseButtonClick_UObject(Implementer, &UListViewBaseT::HandleItemClicked)
 			.OnMouseButtonDoubleClick_UObject(Implementer, &UListViewBaseT::HandleItemDoubleClicked);
+		TileView->BindToRefreshRow(TSlateDelegates< ItemType >::FOnRefreshRow::CreateUObject(Implementer, &UListViewBaseT::HandleRefreshRow));
+
+		return TileView;
 	}
 
 	struct FTreeViewConstructArgs
@@ -335,7 +341,7 @@ protected:
 		const FTreeViewConstructArgs& Args = FTreeViewConstructArgs())
 	{
 		static_assert(TIsDerivedFrom<TreeViewT<ItemType>, STreeView<ItemType>>::IsDerived, "ConstructTreeView can only construct instances of STreeView classes");
-		return SNew(TreeViewT<ItemType>)
+		TSharedRef<TreeViewT<ItemType>> TreeView = SNew(TreeViewT<ItemType>)
 			.HandleGamepadEvents(true)
 			.TreeItemsSource(&ListItems)
 			.ClearSelectionOnClick(Args.bClearSelectionOnClick)
@@ -355,6 +361,9 @@ protected:
 			.OnMouseButtonDoubleClick_UObject(Implementer, &UListViewBaseT::HandleItemDoubleClicked)
 			.OnGetChildren_UObject(Implementer, &UListViewBaseT::HandleGetChildren)
 			.OnExpansionChanged_UObject(Implementer, &UListViewBaseT::HandleExpansionChanged);
+		TreeView->BindToRefreshRow(TSlateDelegates< ItemType >::FOnRefreshRow::CreateUObject(Implementer, &UListViewBaseT::HandleRefreshRow));
+
+		return TreeView;
 	}
 
 protected:
@@ -408,6 +417,16 @@ private:
 		TSharedPtr<SWidget> CachedWidget = EntryWidget.GetCachedWidget();
 		CachedWidget->SetCanTick(true); // this is a hack to force ticking to true so selection works (which should NOT require ticking! but currently does)
 		return StaticCastSharedPtr<SObjectTableRow<ItemType>>(CachedWidget).ToSharedRef();
+	}
+
+	void HandleRefreshRow(ItemType Item)
+	{
+		UUserWidget* RowWidget = GetEntryWidgetFromItem(Item);
+		if (RowWidget)
+		{
+			const FMargin DefaultPadding = RowWidget->GetClass()->GetDefaultObject<UUserWidget>()->GetPadding();
+			RowWidget->SetPadding(DefaultPadding + GetDesiredEntryPadding(Item));
+		}
 	}
 
 	void HandleItemClicked(ItemType Item)

@@ -99,6 +99,7 @@ public:
 
 	using FOnGetChildren            = typename TSlateDelegates< ItemType >::FOnGetChildren;
 	using FOnGenerateRow            = typename TSlateDelegates< ItemType >::FOnGenerateRow;
+	using FOnRefreshRow				= typename TSlateDelegates< ItemType >::FOnRefreshRow;
 	using FOnSetExpansionRecursive  = typename TSlateDelegates< ItemType >::FOnSetExpansionRecursive;
 	using FOnItemScrolledIntoView   = typename TSlateDelegates< ItemType >::FOnItemScrolledIntoView;
 	using FOnSelectionChanged       = typename TSlateDelegates< NullableItemType >::FOnSelectionChanged;
@@ -117,6 +118,7 @@ public:
 		: _TreeViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("TreeView"))
 		, _OnGenerateRow()
 		, _OnGeneratePinnedRow()
+		, _OnRefreshRow()
 		, _OnGetChildren()
 		, _OnSetExpansionRecursive()
 		, _MaxPinnedItems(6) // Having more than the max amount of items leads to the extra items in the middle being collapsed into ellipses, and the last item is fully shown
@@ -154,6 +156,8 @@ public:
 		SLATE_EVENT( FOnGenerateRow, OnGenerateRow )
 
 		SLATE_EVENT( FOnGenerateRow, OnGeneratePinnedRow )
+
+		SLATE_EVENT( FOnRefreshRow, OnRefreshRow )
 
 		SLATE_EVENT( FOnWidgetToBeRemoved, OnRowReleased )
 
@@ -246,6 +250,7 @@ public:
 
 		this->OnGenerateRow = InArgs._OnGenerateRow;
 		this->OnGeneratePinnedRow = InArgs._OnGeneratePinnedRow;
+		this->OnRefreshRow = InArgs._OnRefreshRow;
 		this->OnRowReleased = InArgs._OnRowReleased;
 		this->OnItemScrolledIntoView = InArgs._OnItemScrolledIntoView;
 		this->OnGetChildren = InArgs._OnGetChildren;

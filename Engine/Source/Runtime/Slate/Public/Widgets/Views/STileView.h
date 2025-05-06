@@ -26,6 +26,7 @@ public:
 	typedef typename TListTypeTraits< ItemType >::NullableType NullableItemType;
 
 	typedef typename TSlateDelegates< ItemType >::FOnGenerateRow FOnGenerateRow;
+	typedef typename TSlateDelegates< ItemType >::FOnRefreshRow FOnRefreshRow;
 	typedef typename TSlateDelegates< ItemType >::FOnItemScrolledIntoView FOnItemScrolledIntoView;
 	typedef typename TSlateDelegates< ItemType >::FOnMouseButtonClick FOnMouseButtonClick;
 	typedef typename TSlateDelegates< ItemType >::FOnMouseButtonDoubleClick FOnMouseButtonDoubleClick;
@@ -40,6 +41,7 @@ public:
 
 	SLATE_BEGIN_ARGS(STileView<ItemType>)
 		: _OnGenerateTile()
+		, _OnRefreshTile()
 		, _OnTileReleased()
 		, _ItemHeight(128)
 		, _ItemWidth(128)
@@ -73,6 +75,8 @@ public:
 		}
 
 		SLATE_EVENT( FOnGenerateRow, OnGenerateTile )
+
+		SLATE_EVENT( FOnRefreshRow, OnRefreshTile )
 
 		SLATE_EVENT( FOnWidgetToBeRemoved, OnTileReleased )
 
@@ -153,6 +157,7 @@ public:
 		this->Clipping = InArgs._Clipping;
 
 		this->OnGenerateRow = InArgs._OnGenerateTile;
+		this->OnRefreshRow = InArgs._OnRefreshTile;
 		this->OnRowReleased = InArgs._OnTileReleased;
 		this->OnItemScrolledIntoView = InArgs._OnItemScrolledIntoView;
 		

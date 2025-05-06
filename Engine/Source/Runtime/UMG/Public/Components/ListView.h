@@ -240,10 +240,10 @@ protected:
 #endif  // WITH_EDITOR
 
 private:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Getter, Category = ListView, meta = (ClampMin = 0, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = ListView, meta = (ClampMin = 0, AllowPrivateAccess = "true"))
 	float HorizontalEntrySpacing = 0.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Getter, Category = ListView, meta = (ClampMin = 0, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = ListView, meta = (ClampMin = 0, AllowPrivateAccess = "true"))
 	float VerticalEntrySpacing = 0.f;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = ListView, meta = (AllowPrivateAccess = "true", DisplayAfter="ScrollBarStyle"))
@@ -262,8 +262,17 @@ public:
 	UFUNCTION(Category = ListView)
 	FMargin GetScrollBarPadding() const { return ScrollBarPadding; }
 
+	/** Set the vertical spacing between entries. */
+	UMG_API void SetVerticalEntrySpacing(float InVerticalEntrySpacing);
+
+	/** Set the horizontal spacing between entries. */
+	UMG_API void SetHorizontalEntrySpacing(float InHorizontalEntrySpacing);
+
 protected:
+	UE_DEPRECATED(5.6, "InitHorizontalEntrySpacing is deprecated, please use SetHorizontalEntrySpacing instead.")
 	UMG_API void InitHorizontalEntrySpacing(float InHorizontalEntrySpacing);
+
+	UE_DEPRECATED(5.6, "InitVerticalEntrySpacing is deprecated, please use SetVerticalEntrySpacing instead.")
 	UMG_API void InitVerticalEntrySpacing(float InVerticalEntrySpacing);
 
 private:

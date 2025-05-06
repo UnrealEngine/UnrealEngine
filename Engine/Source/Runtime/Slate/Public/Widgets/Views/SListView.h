@@ -72,6 +72,7 @@ public:
 	using TItemSet          = TSet< TObjectPtrWrapTypeOf<ItemType>, typename TListTypeTraits< TObjectPtrWrapTypeOf<ItemType> >::SetKeyFuncs >;
 
 	using FOnGenerateRow            = typename TSlateDelegates< ItemType >::FOnGenerateRow;
+	using FOnRefreshRow				= typename TSlateDelegates< ItemType >::FOnRefreshRow;
 	using FOnItemScrolledIntoView   = typename TSlateDelegates< ItemType >::FOnItemScrolledIntoView;
 	using FOnSelectionChanged       = typename TSlateDelegates< NullableItemType >::FOnSelectionChanged;
 	using FIsSelectableOrNavigable	= typename TSlateDelegates< ItemType >::FIsSelectableOrNavigable;
@@ -89,6 +90,7 @@ public:
 		: _ListViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("ListView"))
 		, _OnGenerateRow()
 		, _OnGeneratePinnedRow()
+		, _OnRefreshRow()
 		, _OnEntryInitialized()
 		, _OnRowReleased()
 		, _MaxPinnedItems(6)
@@ -129,6 +131,8 @@ public:
 
 		SLATE_EVENT( FOnGenerateRow, OnGeneratePinnedRow )
 		
+		SLATE_EVENT( FOnRefreshRow, OnRefreshRow )
+
 		SLATE_EVENT( FOnEntryInitialized, OnEntryInitialized )
 
 		SLATE_EVENT( FOnWidgetToBeRemoved, OnRowReleased )
@@ -224,6 +228,7 @@ public:
 
 		this->OnGenerateRow = InArgs._OnGenerateRow;
 		this->OnGeneratePinnedRow = InArgs._OnGeneratePinnedRow;
+		this->OnRefreshRow = InArgs._OnRefreshRow;
 		this->OnEntryInitialized = InArgs._OnEntryInitialized;
 		this->OnRowReleased = InArgs._OnRowReleased;
 		this->OnItemScrolledIntoView = InArgs._OnItemScrolledIntoView;
@@ -1522,6 +1527,13 @@ public:
 			// Make a new widget for it.
 			WidgetForItem = this->GenerateNewWidget(CurItem);
 		}
+		else
+		{
+			if (OnRefreshRow.IsBound())
+			{
+				OnRefreshRow.Execute(CurItem);
+			}
+		}
 
 		// It is useful to know the item's index that the widget was generated from.
 		// Helps with even/odd coloring
@@ -1744,6 +1756,11 @@ public:
 	void ClearItemsSource()
 	{
 		SetItemsSource(TUniquePtr<UE::Slate::ItemsSource::IItemsSource<ItemType>>());
+	}
+
+	void BindToRefreshRow(const FOnRefreshRow& Binding)
+	{
+		OnRefreshRow = Binding;
 	}
 
 public:
@@ -2594,6 +2611,9 @@ protected:
 
 	/** Delegate to be invoked when the list needs to generate a new pinned widget from a data item. */
 	FOnGenerateRow OnGeneratePinnedRow;
+
+	/** Delegate to be invoked when the list needs to update an existing widget for an item. */
+	FOnRefreshRow OnRefreshRow;
 
 	/** Assign this to get more diagnostics from the list view. */
 	FOnItemToString_Debug OnItemToString_Debug;
