@@ -193,7 +193,7 @@ APPLICATIONCORE_API
 #endif
 
 /** True if the engine has been initialized */
-@property (readonly) bool bEngineInit;
+@property (atomic, readonly) bool bEngineInit;
 
 /** Delays game initialization slightly in case we have a URL launch to handle */
 @property (retain) NSTimer* CommandLineParseTimer;
