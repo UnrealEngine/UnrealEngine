@@ -333,7 +333,10 @@ void UAnimInstance::UninitializeAnimation()
 	
 	NativeUninitializeAnimation();
 
-	GetProxyOnGameThread<FAnimInstanceProxy>().Uninitialize(this);
+	if (AnimInstanceProxy != nullptr)
+	{
+		GetProxyOnGameThread<FAnimInstanceProxy>().Uninitialize(this);
+	}
 
 	StopAllMontages(0.f);
 
