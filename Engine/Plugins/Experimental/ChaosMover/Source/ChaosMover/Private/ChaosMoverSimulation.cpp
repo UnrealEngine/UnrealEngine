@@ -305,29 +305,30 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
 	{
-		// Store the delta position and rotation locally
-		FRotator DeltaRotation = PostSimDefaultSyncState->GetOrientation_WorldSpace() - FRotator(ParticleHandle->GetR());
-		FRotator Winding, Remainder;
-		DeltaRotation.GetWindingAndRemainder(Winding, Remainder);
-
+		// Linear motion
 		CharacterSimState.TargetDeltaPosition = PostSimDefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
-		CharacterSimState.TargetDeltaFacing = FMath::DegreesToRadians(Remainder.Yaw);
-
-		// Set the particle velocity to hit the target sync state transform
 		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
-		const float DeltaTimeSeconds = TimeStep.StepMs * 0.001f;
-		if (DeltaTimeSeconds > UE_SMALL_NUMBER)
+
+		// Angular motion
+		FQuat TgtQuat = PostSimDefaultSyncState->GetOrientation_WorldSpace().Quaternion();
+		TgtQuat.EnforceShortestArcWith(ParticleHandle->GetR());
+		FQuat QuatRotation = TgtQuat * ParticleHandle->GetR().Inverse();
+		FVector AngularDisplacement = QuatRotation.ToRotationVector();
+
+		FVector UpDir = FVector::UpVector;
+		if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
 		{
-			FVector AngularVelocity = (CharacterSimState.TargetDeltaFacing / DeltaTimeSeconds) * FVector::UpVector;
+			UpDir = SimInputs->UpDir;
+		}
+		CharacterSimState.TargetDeltaFacing = AngularDisplacement.Dot(UpDir);
 
-			if (!CharacterMode.ShouldCharacterRemainUpright())
+		if (CharacterMode.ShouldCharacterRemainUpright())
+		{
+			const float DeltaTimeSeconds = TimeStep.StepMs * 0.001f;
+			if (DeltaTimeSeconds > UE_SMALL_NUMBER)
 			{
-				FVector PreviousUp = ParticleHandle->GetR().RotateVector(FVector::UpVector).GetSafeNormal();
-				FVector TargetUp = PostSimDefaultSyncState->GetOrientation_WorldSpace().Quaternion().RotateVector(FVector::UpVector).GetSafeNormal();
-				AngularVelocity += (PreviousUp.Cross(TargetUp).GetSafeNormal() * FMath::Acos(TargetUp.Dot(PreviousUp))) / DeltaTimeSeconds;
+				ParticleHandle->SetW(AngularDisplacement / DeltaTimeSeconds);
 			}
-
-			ParticleHandle->SetW(AngularVelocity);
 		}
 	}
 	else
@@ -366,6 +367,13 @@ void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCh
 	{
 		DisableCharacterConstraint();
 		return;
+	}
+
+	// Update the up direction in the settings
+	Chaos::FCharacterGroundConstraintSettings& Settings = ConstraintHandle->GetSettings_Mutable();
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	{
+		Settings.VerticalAxis = SimInputs->UpDir;
 	}
 
 	check(Blackboard.Get());

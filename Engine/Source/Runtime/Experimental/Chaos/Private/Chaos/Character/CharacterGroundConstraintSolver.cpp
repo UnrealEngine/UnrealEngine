@@ -194,7 +194,7 @@ namespace Chaos
 			const Chaos::FMatrix33 CharacterInvInertia = Utilities::ComputeWorldSpaceInertia(Character_Q, CharacterInvILocal);
 			ConstraintData.CharacterInvI = FSolverMatrix33(CharacterInvInertia);
 			ConstraintData.VerticalAxis = FSolverVec3(Settings.VerticalAxis);
-			ConstraintData.CharacterVerticalAxis = FSolverVec3(Character_Q.RotateVector(Settings.VerticalAxis));
+			ConstraintData.CharacterVerticalAxis = FSolverVec3(Character_Q.RotateVector(FVector::UpVector));
 
 			//////////////////////////////////////////////////////////////////////////
 			// Motion Target

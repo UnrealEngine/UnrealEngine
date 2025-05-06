@@ -213,7 +213,7 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		// This is so that the gravity in this mode will be consistent with the gravity
 		// set on the mover, not the default physics gravity
 		const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + DefaultSimInputs->Gravity * DeltaSeconds;
-		FVector TargetVelocity = ProjectedVelocity - DefaultSimInputs->PhysicsObjectGravity * DefaultSimInputs->UpDir * DeltaSeconds;
+		FVector TargetVelocity = ProjectedVelocity - DefaultSimInputs->PhysicsObjectGravity * FVector::UpVector * DeltaSeconds;
 
 		// If we have movement intent and not moving straight up/down then use the proposed move plane velocity
 		// otherwise just fall with gravity

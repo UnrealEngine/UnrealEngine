@@ -200,7 +200,7 @@ void UChaosFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 	}
 
 	// The physics simulation applies Z-only gravity acceleration via physics volumes, so we need to account for it here 
-	FVector TargetVel = ProposedMove.LinearVelocity - DefaultSimInputs->PhysicsObjectGravity * DefaultSimInputs->UpDir * DeltaSeconds;
+	FVector TargetVel = ProposedMove.LinearVelocity - DefaultSimInputs->PhysicsObjectGravity * FVector::UpVector * DeltaSeconds;
 	FVector TargetPos = StartingSyncState->GetLocation_WorldSpace() + TargetVel * DeltaSeconds;
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
