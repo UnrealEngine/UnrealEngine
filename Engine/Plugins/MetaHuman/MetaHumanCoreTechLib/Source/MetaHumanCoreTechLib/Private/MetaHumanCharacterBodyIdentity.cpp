@@ -657,8 +657,8 @@ TArray<PhysicsBodyVolume> FMetaHumanCharacterBodyIdentity::FState::GetPhysicsBod
 
 		// Extract transform and extents in UE coordinates
 		PhysicsBodyVolume OutPhysicsVolume;
-		OutPhysicsVolume.Center = {BoundingBoxCenter[0], BoundingBoxCenter[2], BoundingBoxCenter[1]};
-		OutPhysicsVolume.Extent = {BoundingBoxExtents[0], BoundingBoxExtents[2], BoundingBoxExtents[1]};
+		OutPhysicsVolume.Center = FVector{BoundingBoxCenter[0], -BoundingBoxCenter[1], BoundingBoxCenter[2]};
+		OutPhysicsVolume.Extent = FVector{BoundingBoxExtents[0], BoundingBoxExtents[1], BoundingBoxExtents[2]};
 
 		OutPhysicsBodyVolumes.Add(OutPhysicsVolume);
 	}

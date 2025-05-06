@@ -3579,10 +3579,10 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePhysicsAssetFromBodyState(TNotNul
 			else if (PhysicsBodyIndex < BodySetup->AggGeom.BoxElems.Num())
 			{
 				FKBoxElem& BoxElem = BodySetup->AggGeom.BoxElems[PhysicsBodyIndex];
-				FTransform BodyTransform = BoxElem.GetTransform();
+				FTransform BodyTransform;
 				BodyTransform.SetTranslation(PhysicsBodyVolumes[PhysicsBodyIndex].Center);
 				BoxElem.SetTransform(BodyTransform);
-				
+
 				BoxElem.X = PhysicsBodyVolumes[PhysicsBodyIndex].Extent.X;
 				BoxElem.Y = PhysicsBodyVolumes[PhysicsBodyIndex].Extent.Y;
 				BoxElem.Z = PhysicsBodyVolumes[PhysicsBodyIndex].Extent.Z;
