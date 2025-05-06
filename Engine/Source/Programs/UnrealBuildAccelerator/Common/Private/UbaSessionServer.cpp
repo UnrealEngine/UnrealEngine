@@ -58,7 +58,7 @@ namespace uba
 
 		virtual const tchar* GetExecutingHost() const override { return m_executingHost.c_str(); }
 		virtual bool IsRemote() const override { return true; }
-		virtual ProcessExecutionType GetExecutionType() const override { return ProcessExecutionType_Detoured; }
+		virtual ProcessExecutionType GetExecutionType() const override { return ProcessExecutionType_Remote; }
 		virtual bool IsChild() override { return false; }
 
 		void CallProcessExit(ProcessHandle& h)
@@ -70,7 +70,8 @@ namespace uba
 			auto userData = m_startInfo.userData;
 			m_startInfo.exitedFunc = nullptr;
 			m_startInfo.userData = nullptr;
-			exitedFunc(userData, h);
+			ProcessExitedResponse response = ProcessExitedResponse_None;
+			exitedFunc(userData, h, response);
 		}
 
 		SessionServer* m_server;
@@ -438,6 +439,11 @@ namespace uba
 			m_logger.Info(TC("Disable remote execution (remote sessions will finish current processes)"));
 		m_remoteExecutionEnabled = false;
 		m_trace.RemoteExecutionDisabled();
+	}
+
+	bool SessionServer::IsRemoteExecutionDisabled()
+	{
+		return !m_remoteExecutionEnabled;
 	}
 
 	void SessionServer::SetCustomCasKeyFromTrackedInputs(const tchar* fileName_, const tchar* workingDir_, const u8* trackedInputs, u32 trackedInputsBytes)

@@ -1632,16 +1632,25 @@ namespace uba
 			return;
 		}
 
+		bool reportPing = false;
+
 		u32 timeoutSeconds = m_pingTimeoutSecondsPrintCallstacks ? m_pingTimeoutSecondsPrintCallstacks : 20;
 		if (!response.done.IsSet(timeoutSeconds*1000))
 		{
+			reportPing = true;
 			LoggerWithWriter logger(g_consoleLogWriter);
-			logger.Info(TC("Took more than %u seconds to send/receive ping.%s"), timeoutSeconds, (m_pingTimeoutSecondsPrintCallstacks ? TC(" Printing callstacks") : TC("")));
+			logger.Info(TC("Took more than %u seconds to send/receive ping%s"), timeoutSeconds, (m_pingTimeoutSecondsPrintCallstacks ? TC(". Printing callstacks") : TC("")));
 			if (m_pingTimeoutSecondsPrintCallstacks)
 				PrintAllCallstacks(logger);
 		}
 		
 		response.done.IsSet(); // Wait forever (until message trigger error or finishes)
+
+		if (reportPing)
+		{
+			LoggerWithWriter logger(g_consoleLogWriter);
+			logger.Info(TC("Ping finished after %s"), TimeToText(GetTime() - time).str);
+		}
 
 		if (!msg.ProcessAsyncResults(reader) || msg.GetError())
 		{
@@ -1988,7 +1997,7 @@ namespace uba
 
 					ExitedRec* exitedRec = new ExitedRec(*this, activeWeightLock, activeWeight, rec);
 					startInfo.userData = exitedRec;
-					startInfo.exitedFunc = [](void* userData, const ProcessHandle& h)
+					startInfo.exitedFunc = [](void* userData, const ProcessHandle& h, ProcessExitedResponse& exitedResponse)
 					{
 						auto er = (ExitedRec*)userData;
 						SessionClient& session = er->session;

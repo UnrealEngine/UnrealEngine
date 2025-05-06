@@ -1007,6 +1007,7 @@ namespace uba
 
 	void StorageClient::Ping()
 	{
+		LOG_STALL_SCOPE(m_logger, 5, TC("StorageClient::Ping took more than %s"));
 		SCOPED_FUTEX(m_proxyClientLock, lock);
 		auto proxy = m_proxyClient;
 		if (!proxy || !proxy->client.IsConnected())

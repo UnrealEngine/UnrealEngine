@@ -30,8 +30,9 @@ namespace uba
 		// This can be useful if there are free local cores and we know local machine is faster or network connection to remote is slow
 		ProcessHandle RunProcessRacing(u32 raceAgainstRemoteProcessId);
 
-		// Disable remote execution. This will tell all clients to take on new processes and disconnect as soon as their current processes are finished
+		// Disable remote execution. This will tell all clients to stop taking on new processes and disconnect as soon as their current processes are finished
 		void DisableRemoteExecution();
+		bool IsRemoteExecutionDisabled();
 
 		// This can be used to set a custom cas key based on a file and its inputs. Can be used for non-deterministic outputs to still be able to use cached cas content on clients
 		// For example, when a pch is built on the host we can use all the input involved to create the pch and use that as the cas key for the resulting huge file

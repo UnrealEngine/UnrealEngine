@@ -30,7 +30,7 @@ namespace uba
 		const u8* knownInputs;
 		u32 knownInputsCount;
 		float weight = 1.0f;
-		u64 queryCacheTime = 0;
+		u32 cacheBucketId = 0;
 	};
 
 
@@ -56,7 +56,8 @@ namespace uba
 		virtual const Vector<u8>& GetTrackedInputs() const override { static Vector<u8> v; return v;}
 		virtual const Vector<u8>& GetTrackedOutputs() const override { static Vector<u8> v; return v;}
 		virtual bool IsRemote() const override { return false; }
-		virtual ProcessExecutionType GetExecutionType() const override { return ProcessExecutionType_Native; }
+		virtual bool IsCache() const { return false; }
+		virtual ProcessExecutionType GetExecutionType() const override { return ProcessExecutionType_Skipped; }
 		ProcessStartInfoHolder startInfo;
 	};
 
@@ -72,6 +73,7 @@ namespace uba
 		virtual const Vector<u8>& GetTrackedInputs() const override { static Vector<u8> v; return v;}
 		virtual const Vector<u8>& GetTrackedOutputs() const override { static Vector<u8> v; return v;}
 		virtual bool IsRemote() const override { return false; }
+		virtual bool IsCache() const { return false; }
 		virtual ProcessExecutionType GetExecutionType() const override { return ProcessExecutionType_FromCache; }
 		ProcessStartInfoHolder startInfo;
 		Vector<ProcessLogLine> logLines;
@@ -97,9 +99,9 @@ namespace uba
 	,	m_forceRemote(info.forceRemote)
 	,	m_forceNative(info.forceNative)
 	,	m_processConfigs(info.processConfigs)
-	,	m_cacheClient(info.cacheClient)
-	,	m_writeToCache(info.writeToCache && info.cacheClient)
+	,	m_writeToCache(info.writeToCache && info.cacheClientCount)
 	{
+		m_cacheClients.insert(m_cacheClients.end(), info.cacheClients, info.cacheClients + info.cacheClientCount);
 		m_session.RegisterGetNextProcess([this](Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode)
 			{
 				return HandleReuseMessage(process, outNextProcess, prevExitCode);
@@ -128,7 +130,20 @@ namespace uba
 		m_updateThreadLoop.Set();
 		m_thread.Wait();
 		m_session.WaitOnAllTasks();
+		Cleanup();
+	}
 
+	void Scheduler::Cancel()
+	{
+		m_loop = false;
+		m_updateThreadLoop.Set();
+		m_thread.Wait();
+		m_session.CancelAllProcessesAndWait();
+		Cleanup();
+	}
+
+	void Scheduler::Cleanup()
+	{
 		SCOPED_WRITE_LOCK(m_processEntriesLock, lock);
 		for (auto& entry : m_processEntries)
 		{
@@ -144,6 +159,11 @@ namespace uba
 	{
 		m_maxLocalProcessors = maxLocalProcessors;
 		m_updateThreadLoop.Set();
+	}
+
+	void Scheduler::SetAllowDisableRemoteExecution(bool allow)
+	{
+		m_allowDisableRemoteExecution = allow;
 	}
 
 	u32 Scheduler::EnqueueProcess(const EnqueueProcessInfo& info)
@@ -165,11 +185,12 @@ namespace uba
 		auto info2 = new ProcessStartInfo2(info.info, ki, info.knownInputsCount);
 		info2->Expand();
 		info2->weight = info.weight;
+		info2->cacheBucketId = info.cacheBucketId;
 
 		const ApplicationRules* rules = m_session.GetRules(*info2);
 		info2->rules = rules;
 
-		bool useCache = m_cacheClient && !m_writeToCache && rules->IsCacheable();
+		bool useCache = info.cacheBucketId && !m_cacheClients.empty() && !m_writeToCache && rules->IsCacheable();
 
 		SCOPED_WRITE_LOCK(m_processEntriesLock, lock);
 		u32 index = u32(m_processEntries.size());
@@ -198,6 +219,8 @@ namespace uba
 
 		lock.Leave();
 
+		++m_totalProcesses;
+
 		UpdateQueueCounter(1);
 
 		m_updateThreadLoop.Set();
@@ -215,7 +238,7 @@ namespace uba
 	bool Scheduler::IsEmpty()
 	{
 		SCOPED_READ_LOCK(m_processEntriesLock, lock);
-		return m_processEntries.size() == m_finishedProcesses;
+		return m_processEntries.size() <= m_finishedProcesses;
 	}
 
 	void Scheduler::SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished)
@@ -225,6 +248,9 @@ namespace uba
 
 	u32 Scheduler::GetProcessCountThatCanRunRemotelyNow()
 	{
+		if (m_session.IsRemoteExecutionDisabled())
+			return 0;
+
 		u32 count = 0;
 		SCOPED_READ_LOCK(m_processEntriesLock, lock);
 		for (auto& entry : m_processEntries)
@@ -239,6 +265,35 @@ namespace uba
 		count += m_activeRemoteProcesses;
 
 		return count;
+	}
+
+	float Scheduler::GetProcessWeightThatCanRunRemotelyNow()
+	{
+		if (m_session.IsRemoteExecutionDisabled())
+			return 0;
+
+		float weight = 0;
+		SCOPED_READ_LOCK(m_processEntriesLock, lock);
+		for (auto& entry : m_processEntries)
+		{
+			if (!entry.canExecuteRemotely)
+				continue;
+			if (entry.status != ProcessStatus_QueuedForRun)
+				continue;
+			bool canRun = true;
+			for (u32 j=0, je=entry.dependencyCount; j!=je; ++j)
+			{
+				auto depIndex = entry.dependencies[j];
+				if (m_processEntries[depIndex].status == ProcessStatus_Success)
+					continue;
+				canRun = false;
+				break;
+			}
+			if (!canRun)
+				continue;
+			weight += entry.info->weight;
+		}
+		return weight;
 	}
 
 	void Scheduler::ThreadLoop()
@@ -277,11 +332,8 @@ namespace uba
 		m_updateThreadLoop.Set();
 	}
 
-	void Scheduler::HandleCacheMissed(ExitProcessInfo* ei)
+	void Scheduler::HandleCacheMissed(u32 processIndex)
 	{
-		u32 processIndex = ei->processIndex;
-		delete ei;
-
 		if (processIndex == ~0u)
 			return;
 
@@ -301,7 +353,21 @@ namespace uba
 	void Scheduler::RemoteSlotAvailable(bool isCrossArchitecture)
 	{
 		UBA_ASSERTF(!isCrossArchitecture, TC("Cross architecture code path not implemented"));
-		RunQueuedProcess(false);
+		if (RunQueuedProcess(false))
+			return;
+		if (!m_allowDisableRemoteExecution)
+			return;
+		if (m_session.IsRemoteExecutionDisabled())
+			return;
+		u32 count = 0;
+		SCOPED_READ_LOCK(m_processEntriesLock, lock);
+		for (auto& entry : m_processEntries)
+			count += u32(entry.canExecuteRemotely && entry.status <= ProcessStatus_QueuedForRun);
+		lock.Leave();
+		if (count < m_maxLocalProcessors)
+			m_session.DisableRemoteExecution();
+		else
+			m_session.SetMaxRemoteProcessCount(count);
 	}
 
 	void Scheduler::ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle)
@@ -316,13 +382,6 @@ namespace uba
 		{
 			UBA_ASSERT(info->processIndex == ~0u);
 			return;
-		}
-
-		if (si->queryCacheTime) // A bit hacky but we know this is a local process
-		{
-			Timer& timer = ((ProcessImpl*)handle.m_process)->m_processStats.queryCache;
-			timer.count = 1;
-			timer.time = si->queryCacheTime;
 		}
 
 		ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
@@ -436,6 +495,48 @@ namespace uba
 
 			UpdateActiveProcessCounter(isLocal, 1);
 	
+			if (prevStatus == ProcessStatus_QueuedForCache)
+			{
+				// TODO: This should not use work manager since it is mostly waiting on network
+				m_session.GetServer().AddWork([this, indexToRun, info](const WorkContext&)
+					{
+						ProcessStartInfo2& si = *info;
+
+						CacheResult cacheResult;
+						bool isHit = false;
+						for (auto& cacheClient : m_cacheClients)
+						{
+							if (!cacheClient->FetchFromCache(cacheResult, si.rootsHandle, si.cacheBucketId, si) && cacheResult.hit)
+								continue;
+
+							isHit = true;
+							auto process = new CachedProcess(si);
+							process->logLines.swap(cacheResult.logLines);
+							ProcessHandle ph(process);
+							ExitProcessInfo exitInfo;
+							exitInfo.scheduler = this;
+							exitInfo.startInfo = info;
+							exitInfo.isLocal = true;
+							exitInfo.processIndex = indexToRun;
+							ExitProcess(exitInfo, *process, 0, true);
+							++m_cacheHitCount;
+							break;
+						}
+
+						if (!isHit)
+						{
+							HandleCacheMissed(indexToRun);
+							++m_cacheMissCount;
+						}
+
+						StringBuffer<> str;
+						str.Appendf(TC("Hits %u Misses %u"), m_cacheHitCount.load(), m_cacheMissCount.load());
+						m_session.GetTrace().StatusUpdate(1, 6, str.data, LogEntryType_Info, nullptr);
+
+					}, 1, TC("DownloadCache"));
+				return true;
+			}
+
 			auto exitInfo = new ExitProcessInfo();
 			exitInfo->scheduler = this;
 			exitInfo->startInfo = info;
@@ -444,39 +545,13 @@ namespace uba
 
 			ProcessStartInfo si = *info;
 			si.userData = exitInfo;
-			si.exitedFunc = [](void* userData, const ProcessHandle& handle)
+			si.trackInputs = m_writeToCache && si.rules->IsCacheable();
+			si.exitedFunc = [](void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
 				{
 					auto ei = (ExitProcessInfo*)userData;
 					ei->scheduler->ProcessExited(ei, handle);
 				};
-
 			UBA_ASSERT(si.rules);
-			if (m_writeToCache && si.rules->IsCacheable())
-				si.trackInputs = true;
-			else if (prevStatus == ProcessStatus_QueuedForCache)
-			{
-				// TODO: This should not use work manager since it is mostly waiting on network
-				m_session.GetServer().AddWork([this, exitInfo](const WorkContext&)
-					{
-						ProcessStartInfo& si = *exitInfo->startInfo;
-						u64 startTime = GetTime();
-
-						CacheResult cacheResult;
-						if (m_cacheClient->FetchFromCache(cacheResult, *m_rootPaths[0], 0, si) && cacheResult.hit)
-						{
-							auto process = new CachedProcess(si);
-							ProcessHandle ph(process);
-							exitInfo->startInfo->queryCacheTime = GetTime() - startTime;
-							ExitProcess(*exitInfo, *process, 0, true);
-						}
-						else
-						{
-							exitInfo->startInfo->queryCacheTime = GetTime() - startTime;
-							HandleCacheMissed(exitInfo);
-						}
-					}, 1, TC("DownloadCache"));
-				return true;
-			}
 
 			if (isLocal)
 				m_session.RunProcess(si, true, canDetour);
@@ -566,15 +641,31 @@ namespace uba
 		ProcessHandle ph;
 		ph.m_process = &process;
 
+		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
 		if (auto func = si->exitedFunc)
-			func(si->userData, ph);
+			func(si->userData, ph, exitedResponse);
+
+		bool isDone = exitedResponse == ProcessExitedResponse_None;
 
 		SCOPED_WRITE_LOCK(m_processEntriesLock, lock);
 		auto& entry = m_processEntries[info.processIndex];
+
 		u32* dependencies = entry.dependencies;
-		entry.status = exitCode == 0 ? ProcessStatus_Success : ProcessStatus_Failed;
-		entry.info = nullptr;
-		entry.dependencies = nullptr;
+
+		if (isDone)
+		{
+			entry.status = exitCode == 0 ? ProcessStatus_Success : ProcessStatus_Failed;
+			entry.info = nullptr;
+			entry.dependencies = nullptr;
+		}
+		else
+		{
+			entry.canExecuteRemotely = false;
+			entry.canDetour = exitedResponse != ProcessExitedResponse_RerunNative;
+			entry.status = ProcessStatus_QueuedForRun;
+			m_processEntriesStart = Min(m_processEntriesStart, info.processIndex);
+		}
+
 		if (info.isLocal)
 		{
 			if (fromCache)
@@ -582,13 +673,21 @@ namespace uba
 			else
 				m_activeLocalProcessWeight -= si->weight;
 		}
+
 		lock.Leave();
 
 		UpdateActiveProcessCounter(info.isLocal, -1);
-		FinishProcess(ph);
 		m_updateThreadLoop.Set();
-		delete[] dependencies;
-		delete si;
+
+		if (isDone)
+		{
+			if (exitCode != 0)
+				++m_errorCount;
+
+			FinishProcess(ph);
+			delete[] dependencies;
+			delete si;
+		}
 
 		if (m_writeToCache && exitCode == 0)
 		{
@@ -602,15 +701,17 @@ namespace uba
 	void Scheduler::SkipProcess(ProcessStartInfo2& info)
 	{
 		ProcessHandle ph(new SkippedProcess(info));
+		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
 		if (auto func = info.exitedFunc)
-			func(info.userData, ph);
+			func(info.userData, ph, exitedResponse);
+		UBA_ASSERT(exitedResponse == ProcessExitedResponse_None);
 		FinishProcess(ph);
 	}
 
 	void Scheduler::UpdateQueueCounter(int offset)
 	{
 		m_queuedProcesses += u32(offset);
-		m_session.UpdateProgress(m_queuedProcesses + m_activeLocalProcesses + m_activeRemoteProcesses + m_finishedProcesses, m_finishedProcesses, 0);
+		m_session.UpdateProgress(m_totalProcesses, m_finishedProcesses, m_errorCount);
 	}
 
 	void Scheduler::UpdateActiveProcessCounter(bool isLocal, int offset)
@@ -626,7 +727,7 @@ namespace uba
 		if (m_processFinished)
 			m_processFinished(handle);
 		++m_finishedProcesses;
-		m_session.UpdateProgress(m_queuedProcesses + m_activeLocalProcesses + m_activeRemoteProcesses + m_finishedProcesses, m_finishedProcesses, 0);
+		m_session.UpdateProgress(m_totalProcesses, m_finishedProcesses, m_errorCount);
 	}
 
 	bool Scheduler::EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued)

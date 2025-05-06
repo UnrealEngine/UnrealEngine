@@ -55,6 +55,7 @@ namespace uba
 
 	void Process::Release()
 	{
+		UBA_ASSERT(m_refCount);
 		if (!--m_refCount)
 			delete this;
 	}
@@ -643,7 +644,8 @@ namespace uba
 			m_startInfo.userData = nullptr;
 			ProcessHandle h;
 			h.m_process = this;
-			exitedFunc(userData, h);
+			ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
+			exitedFunc(userData, h, exitedResponse);
 			h.m_process = nullptr;
 		}
 

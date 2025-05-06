@@ -9,6 +9,7 @@ namespace uba
 {
 	class ApplicationRules;
 	class ProcessHandle;
+	enum ProcessExitedResponse : u8;
 	using RootsHandle = u64;
 
 	struct ProcessStartInfo
@@ -38,11 +39,18 @@ namespace uba
 		LogLineCallback* logLineFunc = nullptr;	// Callback for when log entries happens
 		void* logLineUserData = nullptr;		// User data provided to logLine callback
 
-		using ExitedCallback = void(void* userData, const ProcessHandle&);
+		using ExitedCallback = void(void* userData, const ProcessHandle&, ProcessExitedResponse&);
 		ExitedCallback* exitedFunc = nullptr;	// Callback for when process is done (it has already exited)
 		void* userData = nullptr;				// User data provided to exit callback
 
 		const ApplicationRules* rules = nullptr;// Internal use (for now)
 		int uiLanguage = 1033;					// Internal use
+	};
+
+	enum ProcessExitedResponse : u8
+	{
+		ProcessExitedResponse_None,
+		ProcessExitedResponse_RerunLocal,
+		ProcessExitedResponse_RerunNative,
 	};
 }

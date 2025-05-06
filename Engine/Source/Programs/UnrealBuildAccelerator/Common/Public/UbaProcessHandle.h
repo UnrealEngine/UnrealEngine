@@ -23,9 +23,11 @@ namespace uba
 
 	enum ProcessExecutionType : u8
 	{
-		ProcessExecutionType_Native,
-		ProcessExecutionType_Detoured,
-		ProcessExecutionType_FromCache,
+		ProcessExecutionType_Native,    // Local with no detour
+		ProcessExecutionType_Local,     // Local with detour
+		ProcessExecutionType_Remote,    // Remotely with detour
+		ProcessExecutionType_FromCache, // Downloaded from cache (scheduler only)
+		ProcessExecutionType_Skipped,   // Skipped (scheduler only)
 	};
 
 	class ProcessHandle

@@ -94,7 +94,7 @@ namespace uba
 			return config;
 		LoggerWithWriter logger(g_nullLogWriter);
 		StringBuffer<> temp;
-		if (!fileName)
+		if (!fileName || !*fileName)
 		{
 			GetDirectoryOfCurrentModule(logger, temp);
 			temp.EnsureEndsWithSlash().Append(TCV("UbaHost.toml"));
@@ -360,6 +360,11 @@ extern "C"
 		return handle->GetExitCode();
 	}
 
+	uba::u8 ProcessHandle_GetExecutionType(const uba::ProcessHandle* handle)
+	{
+		return handle->GetExecutionType();
+	}
+
 	const uba::tchar* ProcessHandle_GetExecutingHost(uba::ProcessHandle* handle)
 	{
 		return handle->GetExecutingHost();
@@ -609,7 +614,8 @@ extern "C"
 
 	uba::ProcessStartInfo* ProcessStartInfo_Create(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 outputStatsThresholdMs, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback* exit)
 	{
-		auto info = new uba::ProcessStartInfoHolder();
+		using namespace uba;
+		auto info = new ProcessStartInfoHolder();
 
 		info->applicationStr = application;
 		info->argumentsStr = arguments;
@@ -624,13 +630,13 @@ extern "C"
 		info->logFile = info->logFileStr.c_str();
 		info->priorityClass = priorityClass;
 		info->trackInputs = trackInputs;
-		info->exitedFunc = exit;
+		info->exitedFunc = (ProcessStartInfo::ExitedCallback*)exit;
 		return info;
 	}
 
-	uba::ProcessStartInfo* ProcessStartInfo_Create2(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 rootsHandle, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback* exit)
+	uba::ProcessStartInfo* ProcessStartInfo_Create2(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 rootsHandle, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback2* exit)
 	{
-		auto info = ProcessStartInfo_Create(application, arguments, workingDir, description, priorityClass, 0, trackInputs, logFile, exit);
+		auto info = ProcessStartInfo_Create(application, arguments, workingDir, description, priorityClass, 0, trackInputs, logFile, (ProcessHandle_ExitCallback*)exit);
 		info->rootsHandle = rootsHandle;
 		return info;
 	}
@@ -644,7 +650,7 @@ extern "C"
 
 	void ProcessStartInfo_SetExitedCallback(uba::ProcessStartInfo& info, ProcessHandle_ExitCallback* exitedFunc, void* exitedUserData)
 	{
-		info.exitedFunc = exitedFunc;
+		info.exitedFunc = (uba::ProcessStartInfo::ExitedCallback*)exitedFunc;
 		info.userData = exitedUserData;
 	}
 	
@@ -671,6 +677,16 @@ extern "C"
 		return new uba::Scheduler(info);
 	}
 
+	uba::Scheduler* Scheduler_Create3(uba::SessionServer& session, uba::CacheClient** cacheClients, uba::u32 cacheClientCount, const uba::Config& config)
+	{
+		uba::SchedulerCreateInfo info{session};
+		info.cacheClients = cacheClients;
+		info.cacheClientCount = cacheClientCount;
+		info.Apply(config);
+		info.processConfigs = &uba::GetConfig(); // TODO: Clone provided config?
+		return new uba::Scheduler(info);
+	}
+
 	void Scheduler_Start(uba::Scheduler* scheduler)
 	{
 		scheduler->Start();
@@ -686,6 +702,21 @@ extern "C"
 		return scheduler->EnqueueProcess(epi);
 	}
 
+	uba::u32 Scheduler_EnqueueProcess2(uba::Scheduler* scheduler, const uba::ProcessStartInfo& info, float weight, bool canDetour, bool canExecuteRemotely, const uba::u32* dependencies, uba::u32 dependencyCount, const void* knownInputs, uba::u32 knownInputsBytes, uba::u32 knownInputsCount, uba::u32 cacheBucket)
+	{
+		uba::EnqueueProcessInfo epi(info);
+		epi.weight = weight;
+		epi.dependencies = dependencies;
+		epi.dependencyCount = dependencyCount;
+		epi.knownInputs = knownInputs;
+		epi.knownInputsBytes = knownInputsBytes;
+		epi.knownInputsCount = knownInputsCount;
+		epi.canDetour = canDetour;
+		epi.canExecuteRemotely = canExecuteRemotely;
+		epi.cacheBucketId = cacheBucket;
+		return scheduler->EnqueueProcess(epi);
+	}
+
 	void Scheduler_SetMaxLocalProcessors(uba::Scheduler* scheduler, uba::u32 maxLocalProcessors)
 	{
 		scheduler->SetMaxLocalProcessors(maxLocalProcessors);
@@ -694,6 +725,11 @@ extern "C"
 	void Scheduler_Stop(uba::Scheduler* scheduler)
 	{
 		scheduler->Stop();
+	}
+
+	void Scheduler_Cancel(uba::Scheduler* scheduler)
+	{
+		scheduler->Cancel();
 	}
 
 	void Scheduler_Destroy(uba::Scheduler* scheduler)
@@ -709,6 +745,23 @@ extern "C"
 	bool Scheduler_IsEmpty(uba::Scheduler* scheduler)
 	{
 		return scheduler->IsEmpty();
+	}
+
+	void Scheduler_SetProcessFinishedCallback(uba::Scheduler* scheduler)
+	{
+		scheduler->SetProcessFinishedCallback([](const uba::ProcessHandle&)
+			{
+			});
+	}
+
+	float Scheduler_GetProcessWeightThatCanRunRemotelyNow(uba::Scheduler* scheduler)
+	{
+		return scheduler->GetProcessWeightThatCanRunRemotelyNow();
+	}
+
+	void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow)
+	{
+		scheduler->SetAllowDisableRemoteExecution(true);
 	}
 
 	uba::CacheClient* CacheClient_Create(uba::SessionServer* session, bool reportMissReason, const uba::tchar* crypto, const uba::tchar* hint)
@@ -1010,7 +1063,7 @@ extern "C"
 		info.workingDir = workDir;
 		info.description = desc;
 		info.userData = userData;
-		info.exitedFunc = exit;
+		info.exitedFunc = (uba::ProcessStartInfo::ExitedCallback*)exit;
 		return Scheduler_EnqueueProcess(scheduler, info, 1.0f, nullptr, 0, 0);
 	}
 
