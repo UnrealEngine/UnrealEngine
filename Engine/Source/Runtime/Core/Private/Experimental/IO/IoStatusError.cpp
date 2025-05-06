@@ -19,18 +19,43 @@ namespace UE::UnifiedError::IoStore
 		{
 			ErrorMessage = InErrorMessage;
 		}
+		/*
 
-		virtual const FUtf8String& GetErrorName(const FError& Error) const final
+		virtual UE::UnifiedError::FAnyString GetErrorCodeString(const FError& Error) const final
 		{
-			if (CachedErrorName.IsEmpty() && (ErrorMessage[0] != TEXT('\0')))
-			{
-				CachedErrorName = TCHAR_TO_UTF8(GetIoErrorText(EIoErrorCode(Error.GetErrorCode())));
-			}
-			return CachedErrorName;
+			UE::UnifiedError::FAnyString Result; 
+			Result.CopyString(TCHAR_TO_UTF8(GetIoErrorText(EIoErrorCode(Error.GetErrorCode()))));
+			return Result;
 		}
-		virtual const FText GetErrorFormatString(const FError& Error) const final
+
+		virtual UE::UnifiedError::FAnyString GetModuleIdString(const FError& Error) const final
 		{
+			UE::UnifiedError::FAnyString Result;
+			Result.ReferenceString(UE::UnifiedError::IoStore::StaticModuleName);
+			return Result;
+
+		}
+*/
+
+		virtual const FText GetErrorFormatString(const FError& Error) const final
+		{	
 			return GenericErrorFormatString;
+		}
+
+		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const override
+		{
+			Writer.BeginObject();
+			if (Error.GetModuleId() == UE::UnifiedError::IoStore::StaticModuleId)
+			{
+				Writer.AddString(UTF8TEXTVIEW("ErrorCodeString"), GetIoErrorText(EIoErrorCode(Error.GetErrorCode())));
+				Writer.AddString(UTF8TEXTVIEW("ModuleIdString"), UE::UnifiedError::IoStore::StaticModuleName);
+				Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), Error.GetErrorCode());
+				Writer.AddInteger(UTF8TEXTVIEW("ModuleId"), Error.GetModuleId());
+			}
+			Writer.AddString(UTF8TEXTVIEW("IoStoreErrorMessage"), ErrorMessage);
+			Writer.AddString(UTF8TEXTVIEW("$format"), UTF8TEXTVIEW("{IoStoreErrorMessage}"));
+			Writer.AddString(UTF8TEXTVIEW("$type"), UTF8TEXTVIEW("FIoStoreErrorDetails"));
+			Writer.EndObject();
 		}
 
 		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
@@ -42,13 +67,17 @@ namespace UE::UnifiedError::IoStore
 			OutProperties.AddProperty(UTF8TEXTVIEW("IoStoreErrorMessage"), ErrorMessage);
 		}
 
-		virtual const FAnsiStringView GetErrorDetailsTypeName() const
+		virtual const FAnsiStringView GetErrorDetailsTypeName() const override
+		{
+			return ANSITEXTVIEW("FIoStoreErrorDetails");
+		}
+		virtual const FAnsiStringView GetErrorDetailsTypeNameForLog() const override 
 		{
 			return ANSITEXTVIEW("FIoStoreErrorDetails");
 		}
 	};
 
-	const FText FIoStoreErrorDetails::GenericErrorFormatString = NSLOCTEXT("IoStore", "GenericErrorMessage", "{IoStoreErrorMessage}");
+	const FText FIoStoreErrorDetails::GenericErrorFormatString = NSLOCTEXT("IoStore", "GenericErrorMessage", "{FIoStoreErrorDetails}");
 
 
 	CORE_API UE::UnifiedError::FError ConvertError(const FIoStatus& Status)

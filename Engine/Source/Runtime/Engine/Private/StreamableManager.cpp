@@ -1225,12 +1225,20 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 		if (Result != EAsyncLoadingResult::Succeeded)
 		{
 			MaybeError = UE::UnifiedError::StreamableManager::GetStreamableError(Result);
-			TRefCountPtr<UE::UnifiedError::IErrorDetails> ErrorDetails(new UE::UnifiedError::StreamableManager::FStreamableManagerErrorDetails(TargetName.ToString()));
-			MaybeError->PushErrorDetails(ErrorDetails);
+			/*TRefCountPtr<UE::UnifiedError::IErrorDetails> ErrorDetails(new UE::UnifiedError::StreamableManager::FStreamableManagerErrorDetails(TargetName.ToString()));
+			MaybeError->PushErrorDetails(ErrorDetails);*/
 
-			/*UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext MoreContext = {TargetName.ToString()};
-			MaybeError->PushErrorStruct(MoveTemp(MoreContext));*/
+			UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext MoreContext = {TargetName.ToString()};
+			MaybeError->PushErrorContext(MoveTemp(MoreContext));
+
+			// todo: Daniel, Devin, this shouldn't be nessisary just use PushErrorContent(T, true) after we have support for $format
+			MaybeError->AppendFormatString(NSLOCTEXT("StreamableManager", "AdditionalContextFormatString", "Missing streamable asset: {StreamableManager_FStreamableManagerAdditionalContext/SoftObjectPath}"));
+
 			SetError(*MaybeError);
+		}
+		else
+		{
+			//if (TargetName.ToString())
 		}
 
 		OwningManager->AsyncLoadCallback(MoveTemp(TargetName), Package, MaybeError);
