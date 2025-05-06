@@ -36,7 +36,7 @@ ENUM_CLASS_FLAGS(EChaosVDAccelerationStructureDataVisualizationFlags);
 /**
  * Settings object that stores the values that control how acceleration structures are debug drawn
  */
-UCLASS()
+UCLASS(config=ChaosVD, PerObjectConfig)
 class UChaosVDAccelerationStructureVisualizationSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()

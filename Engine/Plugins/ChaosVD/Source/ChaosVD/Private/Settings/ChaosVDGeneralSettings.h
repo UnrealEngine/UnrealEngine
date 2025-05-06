@@ -8,7 +8,7 @@
 /**
  * General settings that controls how CVD behaves
  */
-UCLASS()
+UCLASS(config=ChaosVD, PerObjectConfig)
 class CHAOSVD_API UChaosVDGeneralSettings : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()
