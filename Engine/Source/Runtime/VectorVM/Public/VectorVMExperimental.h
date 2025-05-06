@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "VectorVMSerialization.h"
 #include "VectorVMCommon.h"
 #include "Math/RandomStream.h"
 
@@ -127,7 +126,7 @@ enum EVectorVMFlags
 	VVMFlag_DataMapCacheSetup        = 1 << 4,
 };
 
-//prototypes for serialization that are required whether or not serialization is enabled
+//prototypes for optimizer
 typedef uint32 (VectorVMOptimizeErrorCallback)     (struct FVectorVMOptimizeContext *OptimizeContext, uint32 ErrorFlags);	//return new error flags
 
 union FVecReg {
@@ -436,7 +435,7 @@ public:
 //normal functions
 VECTORVM_API FVectorVMState * AllocVectorVMState                     (FVectorVMOptimizeContext *OptimizeCtx);
 VECTORVM_API void             FreeVectorVMState                      (FVectorVMState *VectorVMState);
-VECTORVM_API void             ExecVectorVMState                      (FVectorVMExecContext *ExecCtx, FVectorVMSerializeState *SerializeState, FVectorVMSerializeState *CmpSerializeState);
+VECTORVM_API void             ExecVectorVMState                      (FVectorVMExecContext *ExecCtx);
 
 #if WITH_EDITORONLY_DATA
 //optimize functions
@@ -446,12 +445,6 @@ VECTORVM_API void             FreezeVectorVMOptimizeContext          (const FVec
 VECTORVM_API void             GenerateHumanReadableVectorVMScript    (const FVectorVMOptimizeContext& Context, FString& VMScript);
 #endif
 VECTORVM_API void             ReinterpretVectorVMOptimizeContextData (TConstArrayView<uint8> ContextData, FVectorVMOptimizeContext& Context);
-
-//serialize functions
-VECTORVM_API uint32           SerializeVectorVMInputDataSets         (FVectorVMSerializeState *SerializeState, FVectorVMExecContext *ExecContext);
-VECTORVM_API uint32           SerializeVectorVMOutputDataSets        (FVectorVMSerializeState *SerializeState, FVectorVMExecContext *ExecContext);
-VECTORVM_API void             SerializeVectorVMWriteToFile           (FVectorVMSerializeState *SerializeState, uint8 WhichStateWritten, const wchar_t *Filename);
-VECTORVM_API void             FreeVectorVMSerializeState             (FVectorVMSerializeState *SerializeState);
 
 //debug helper functions
 VECTORVM_API uint16           VVMDbgGetRemappedInputIdx              (FVectorVMState *VectorVMState, int InputRegisterIdx, int DataSetIdx, bool IntReg, uint16 *OptOutIdxInRegTable);

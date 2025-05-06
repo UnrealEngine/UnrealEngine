@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VectorVM.h"
-#include "VectorVMSerialization.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -261,7 +260,7 @@ UEnum* g_VectorVMEnumOperandObj = nullptr;
 static const char *VVM_OP_NAMES[] {
 	VVM_OP_XM_LIST
 };
-#undef VVM_OP_XM
+#undef VVM_OP_XMd 
 
 FString VectorVM::GetOpName(EVectorVMOp Op)
 {

@@ -251,7 +251,7 @@ bool FNiagaraScriptExecutionContextBase::ExecuteInternal(uint32 NumInstances, co
 
 	if (VectorVMState)
 	{
-		ExecVectorVMState(&ExecCtx, nullptr, nullptr);
+		ExecVectorVMState(&ExecCtx);
 	}
 
 #if STATS

@@ -15,8 +15,6 @@
 #include "VectorVMExperimental.h"
 #include "VectorVMCommon.h"
 
-struct FVectorVMSerializeState;
-
 using FVectorVMExternalFunctionContext = FVectorVMExternalFunctionContextExperimental;
 
 namespace VectorVM
