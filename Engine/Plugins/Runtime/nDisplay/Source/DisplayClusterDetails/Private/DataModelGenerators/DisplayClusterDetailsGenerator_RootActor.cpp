@@ -261,7 +261,10 @@ public:
 		};
 
 		IDetailCategoryBuilder& ICVFXCategoryBuilder = DetailBuilder.EditCategory(TEXT("CustomICVFXCategory"), LOCTEXT("CustomICVFXCategoryLabel", "In-Camera VFX"));
+
+		AddProperty(ICVFXCategoryBuilder, TEXT("UpscalerSettingsRef"));
 		AddProperty(ICVFXCategoryBuilder, TEXT("BufferRatioRef"));
+
 		AddProperty(ICVFXCategoryBuilder, TEXT("ExternalCameraActorRef"));
 		AddProperty(ICVFXCategoryBuilder, TEXT("HiddenICVFXViewportsRef"));
 

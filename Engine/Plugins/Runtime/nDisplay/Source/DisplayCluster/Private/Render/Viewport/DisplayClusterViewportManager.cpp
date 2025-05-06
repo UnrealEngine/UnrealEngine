@@ -29,6 +29,7 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration_Viewport.h"
 
 #include "Render/Viewport/DisplayClusterViewportStrings.h"
+#include "Render/Upscaler/DisplayClusterUpscaler.h"
 
 #include "IDisplayClusterWarpBlend.h"
 
@@ -825,105 +826,38 @@ void FDisplayClusterViewportManager::PostConfigureViewFamily(
 	const float InDPIScale
 )
 {
-#if WITH_EDITOR
-	if (GIsEditor)
-	{
-		// Force enable view family show flag for HighDPI derived's screen percentage.
-		ViewFamily.EngineShowFlags.ScreenPercentage = true;
-	}
-#endif
+	const float DisplayClusterScreenPercentage = FMath::Clamp(InFrameViewFamily.CustomBufferRatio, 0.01f, 1.0f);
 
-	// Force screen percentage show flag to be turned off if not supported.
-	if (!ViewFamily.SupportsScreenPercentage())
-	{
-		ViewFamily.EngineShowFlags.ScreenPercentage = false;
-	}
+	// Configure upscaler
+	const FName CustomUpscalerName = FDisplayClusterUpscaler::PostConfigureViewFamily(InFrameViewFamily.UpscalerSettings, DisplayClusterScreenPercentage, InDPIScale, ViewFamily, Views);
 
-	const float DisplayClusterScreenPercentage = FMath::Max(0.01f, InFrameViewFamily.CustomBufferRatio);
-
-	// Get DPIDerivedResolutionFraction value:
-	float DPIDerivedResolutionFraction = 1.0f;
-	{
-#if WITH_EDITOR
-		// Automatically compute secondary resolution fraction from DPI.
-		// When in high res screenshot do not modify screen percentage based on dpi scale
-		if (GIsEditor && !GIsHighResScreenshot)
+	// Add ViewExtensions from the Custom Upscaler to this view family
+	if (!CustomUpscalerName.IsNone() && InFrameViewFamily.UpscalerSettings.CustomUpscalerName == CustomUpscalerName)
 		{
-			static auto CVarEditorViewportHighDPIPtr = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Editor.Viewport.HighDPI"));
+		// Enable all necessary ViewExtension for the custom upscaler settings
+		FDisplayClusterUpscaler::SetupUpscalerViewExtensionsForSettings(InFrameViewFamily.UpscalerSettings);
 
-			if (CVarEditorViewportHighDPIPtr && CVarEditorViewportHighDPIPtr->GetInt() == 0)
+		// Iterate over all viewports, and collect all used ViewExtensions
+		for (const FDisplayClusterRenderFrameTargetView& FrameTargetViewIt : InFrameViewFamily.Views)
 			{
-				DPIDerivedResolutionFraction = FMath::Min(1.0f / InDPIScale, 1.0f);
-			}
-		}
-#endif
-	}
-
-	// Setup the screen percentage and upscaling method for the view family.
-	if (ViewFamily.EngineShowFlags.ScreenPercentage)
-	{
-		// Set up secondary resolution fraction for the view family.
-		{
-			static IConsoleVariable* CVarCustomSecondaryScreenPercentage =
-				IConsoleManager::Get().FindConsoleVariable(TEXT("r.SecondaryScreenPercentage.GameViewport"), false);
-			const float CustomSecondaryScreenPercentage = CVarCustomSecondaryScreenPercentage ?
-				CVarCustomSecondaryScreenPercentage->GetFloat() : -1.f;
-
-			if (CustomSecondaryScreenPercentage > 0.0)
-			{
-				// Override secondary resolution fraction with CVar.
-				ViewFamily.SecondaryViewFraction = FMath::Min(CustomSecondaryScreenPercentage / 100.0f, 1.0f);
-			}
-			else
-			{
-				ViewFamily.SecondaryViewFraction = DPIDerivedResolutionFraction;
-			}
-
-			check(ViewFamily.SecondaryViewFraction > 0.0f);
-		}
-
-		// nDisplay cannot use the dynamic resolution feature because it uses multiple viewports (view families) in a single frame.
-		const bool bUsesDynamicResolution = false;
-
-		// If a screen percentage interface was not set by dynamic resolution, then create one matching legacy behavior.
-		if (ViewFamily.GetScreenPercentageInterface() == nullptr)
-		{
-			float GlobalResolutionFraction = 1.0f;
-			float SecondaryScreenPercentage = ViewFamily.SecondaryViewFraction;
-
-			if (ViewFamily.EngineShowFlags.ScreenPercentage)
-			{
-				// Get global view fraction set by r.ScreenPercentage.
-				GlobalResolutionFraction = DisplayClusterScreenPercentage;
-
-				// We need to split the screen percentage if below 0.5 because TAA upscaling only works well up to 2x.
-				if (GlobalResolutionFraction < 0.5f)
+			if (FrameTargetViewIt.Viewport.IsValid())
 				{
-					SecondaryScreenPercentage = 2.0f * GlobalResolutionFraction;
-					GlobalResolutionFraction = 0.5f;
-				}
-			}
+				TArray<FSceneViewExtensionRef> ViewExtensions = FrameTargetViewIt.Viewport->ToSharedRef()->GatherActiveExtensions(FrameTargetViewIt.ContextNum, InFrameTarget.Viewport);
 
-			ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
-				ViewFamily, GlobalResolutionFraction));
-
-			ViewFamily.SecondaryViewFraction = SecondaryScreenPercentage;
-		}
-
-		check(ViewFamily.GetScreenPercentageInterface() != nullptr);
-
-		// Change screen percentage method to raw output when doing dynamic resolution with VR if not using TAA upsample.
-		if (EnumHasAnyFlags(InRenderingFlags, EDisplayClusterViewportRenderingFlags::StereoRendering)
-			&& bUsesDynamicResolution)
+				// Lookup for the new ViewExtensions, and register it for that ViewFamily
+				for (FSceneViewExtensionRef& ViewExtensionIt : ViewExtensions)
 		{
-			for (FSceneView* View : Views)
+					if (!ViewFamily.ViewExtensions.Contains(ViewExtensionIt))
 			{
-				if (View->PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::SpatialUpscale)
-				{
-					View->PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::RawOutput;
+						ViewFamily.ViewExtensions.Add(ViewExtensionIt);
+						ViewExtensionIt->SetupViewFamily(ViewFamily);
 				}
 			}
 		}
+	}
+
+		// Restore default behaviour of ViewExtensions of upscalers
+		FDisplayClusterUpscaler::SetupUpscalerViewExtensions(true);
 	}
 }
 

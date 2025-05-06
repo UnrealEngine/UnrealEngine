@@ -122,6 +122,9 @@ void FDisplayClusterViewportConfigurationHelpers::UpdateBaseViewportSetting(FDis
 	{
 		DstViewport.SetViewportBufferRatio(InRenderSettings.BufferRatio);
 
+		// Update viewport Upscaler method
+		InRenderSettings.UpscalerSettings.GetUpscalerSettings(InOutRenderSettings.UpscalerSettings);
+
 		DstViewport.UpdateConfiguration_Overscan(GetViewportOverscanSettings(InRenderSettings.Overscan));
 
 		DstViewport.UpdateConfiguration_PostRenderOverride(InRenderSettings.Replace);

@@ -49,6 +49,7 @@ public class DisplayClusterConfigurator : ModuleRules
 				"Settings",
 				"Slate",
 				"SlateCore",
+				"StructUtilsEditor",
 				"ToolMenus",
 				"UnrealEd",
 				"SubobjectEditor",

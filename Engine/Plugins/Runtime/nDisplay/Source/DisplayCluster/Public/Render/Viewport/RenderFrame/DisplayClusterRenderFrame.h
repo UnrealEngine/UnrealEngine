@@ -46,6 +46,9 @@ struct FDisplayClusterRenderFrameTargetViewFamily
 	// Customize ScreenPercentage feature for viewfamily
 	float CustomBufferRatio = 1;
 
+	// ViewFamily Upscaler settings
+	FDisplayClusterUpscalerSettings UpscalerSettings;
+
 	// Extensions that can modify view parameters
 	TArray<FSceneViewExtensionRef> ViewExtensions;
 
@@ -72,6 +75,9 @@ struct FDisplayClusterRenderFrameTarget
 
 	// Render target resource ref
 	TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe> RenderTargetResource;
+
+	// UE Viewport used to render
+	FViewport* Viewport = nullptr;
 
 	// Families, rendered on this target
 	TArray<FDisplayClusterRenderFrameTargetViewFamily> ViewFamilies;

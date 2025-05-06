@@ -5,6 +5,7 @@
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
+#include "Render/Upscaler/DisplayClusterUpscaler.h"
 
 #include "Misc/Parse.h"
 
@@ -79,8 +80,6 @@ bool FDisplayClusterRenderFrameManager::BuildRenderFrame(FViewport* InViewport, 
 
 bool FDisplayClusterRenderFrameManager::BuildSimpleFrame(FViewport* InViewport, const TArray<TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>>& InViewports, FDisplayClusterRenderFrame& OutRenderFrame)
 {
-	const FDisplayClusterRenderFrameSettings& InRenderFrameSettings = Configuration->GetRenderFrameSettings();
-
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : InViewports)
 	{
 		if (ViewportIt.IsValid())
@@ -99,11 +98,19 @@ bool FDisplayClusterRenderFrameManager::BuildSimpleFrame(FViewport* InViewport, 
 				{
 					FrameViewFamily.Views.Add(FrameView);
 					FrameViewFamily.CustomBufferRatio = ContextIt.CustomBufferRatio;
+					FrameViewFamily.UpscalerSettings = ViewportIt->GetRenderSettings().UpscalerSettings;
+
+					// Do not collect ViewExtension of upscalers for the initial list.
+					// We need to determine if we can use upscalers in the future when AntiAliasing methods are configured in SceneViews.
+					FDisplayClusterUpscaler::SetupUpscalerViewExtensions(false);
 					FrameViewFamily.ViewExtensions = ViewportIt->GatherActiveExtensions(ContextIt.ContextNum, InViewport);
+					FDisplayClusterUpscaler::SetupUpscalerViewExtensions(true);
 				}
 
 				FDisplayClusterRenderFrameTarget FrameRenderTarget;
 				{
+					FrameRenderTarget.Viewport = InViewport;
+
 					// Simple frame use unique RTT  for each viewport, so disable RTT when viewport rendering disabled
 					FrameRenderTarget.bShouldUseRenderTarget = ViewportIt->GetViewportResources(EDisplayClusterViewportResource::RenderTargets).Num() > 0;
 

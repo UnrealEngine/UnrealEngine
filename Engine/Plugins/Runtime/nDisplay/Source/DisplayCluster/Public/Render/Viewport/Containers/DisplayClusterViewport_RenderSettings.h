@@ -9,6 +9,7 @@
 #include "DisplayClusterViewport_TileSettings.h"
 
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
+#include "Render/Upscaler/DisplayClusterUpscalerSettings.h"
 
 /**
  * nDisplay viewport render settings.
@@ -81,6 +82,9 @@ public:
 
 	// Performance: Render target adaptive resolution multiplier
 	float RenderTargetAdaptRatio = 1;
+
+	// Upscaler settings
+	FDisplayClusterUpscalerSettings UpscalerSettings;
 
 	// Viewport can overlap each other on backbuffer. This value uses to sorting order
 	int32 OverlapOrder = 0;

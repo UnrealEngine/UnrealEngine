@@ -22,6 +22,7 @@ public class DisplayCluster : ModuleRules
 				"Engine",
 				"EngineSettings",
 				"EnhancedInput",
+				"VirtualProduction",
 			});
 
 		PrivateDependencyModuleNames.AddRange(

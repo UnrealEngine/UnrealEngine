@@ -251,3 +251,29 @@ enum class EDisplayClusterConfigurationRootActorPreviewSettingsSource : uint8
 	// This option is used when the preview settings need to be customized in a different way, but not to change the RootActor properties.
 	Configuration
 };
+
+/** Determines Upscaling method.
+* Not used as an enum in the UI.
+* Used in the FDisplayClusterConfigurationUpscalerSettingsDetailCustomization.
+*/
+UENUM()
+enum class EDisplayClusterConfigurationUpscalingMethod : uint8
+{
+	/** Use configuration project settings. */
+	Default = 0 UMETA(DisplayName = "Default"),
+
+	/** No Antialiasing. No upscaling. */
+	Disable UMETA(DisplayName = "Disable"),
+
+	/** Fast Approximate Anti-Aliasing. No upscaling. */
+	FXAA UMETA(DisplayName = "FXAA"),
+
+	/** Multisample Anti-Aliasing. No upscaling. (Only supported with forward shading.) */
+	MSAA UMETA(DisplayName = "MSAA"),
+
+	/** Temporal Super-Resolution. Use TSR upscaler with built-in AntiAliasing. */
+	TSR UMETA(DisplayName = "TSR"),
+
+	/** Temporal Anti-Aliasing. No upscaling. */
+	TAA UMETA(DisplayName = "TAA"),
+};

@@ -28,6 +28,7 @@
 #include "Render/Viewport/Preview/DisplayClusterViewportPreview.h"
 
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
+#include "Render/Upscaler/DisplayClusterUpscaler.h"
 
 #include "EngineUtils.h"
 #include "OpenColorIORendering.h"
@@ -247,7 +248,7 @@ void FDisplayClusterViewport::ImplGatherActiveExtensions(const int32 ViewIndex, 
 		{
 			if (ViewportManager->GetViewportManagerViewPointExtension().IsValid())
 			{
-				// To call SetupView() as early as possible: integration with other VEs
+				// To call SetupView() as early as possible: integration with other ViewExtensions
 				OutExtensions.Add(ViewportManager->GetViewportManagerViewPointExtension()->AsShared());
 			}
 			if (ViewportManager->GetViewportManagerViewExtension().IsValid())
@@ -399,6 +400,10 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	{
 		InDisplayDeviceComponent->SetupSceneView(*ViewportPreview, ContextNum, InOutViewFamily, InOutView);
 	}
+
+	// Handle upscalers
+	FDisplayClusterUpscaler::SetupSceneView(RenderSettings.UpscalerSettings, InOutView);
+
 
 	if (InOutView.State && World && World->Scene)
 	{
