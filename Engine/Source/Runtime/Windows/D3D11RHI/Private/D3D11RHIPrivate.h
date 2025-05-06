@@ -717,6 +717,10 @@ protected:
 	/** The global D3D device's immediate context */
 	TRefCountPtr<FD3D11DeviceContext> Direct3DDeviceIMContext;
 
+#if WITH_DX_PERF
+	TRefCountPtr<ID3DUserDefinedAnnotation> Direct3DDeviceIMAnnotation;
+#endif
+
 #if NV_AFTERMATH
 	UE::RHICore::Nvidia::Aftermath::D3D11::FCommandList AftermathHandle = nullptr;
 #endif

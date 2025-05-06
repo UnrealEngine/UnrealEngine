@@ -238,6 +238,9 @@ FD3D11DynamicRHI::FD3D11DynamicRHI(IDXGIFactory1* InDXGIFactory1, D3D_FEATURE_LE
 FD3D11DynamicRHI::~FD3D11DynamicRHI()
 {
 	// Removed until shutdown crashes in exception handler are fixed.
+#if WITH_DX_PERF
+	//check(Direct3DDeviceIMAnnotation == nullptr);
+#endif
 	//check(Direct3DDeviceIMContext == nullptr);
 	//check(Direct3DDevice == nullptr);
 }
@@ -267,6 +270,25 @@ void FD3D11DynamicRHI::Shutdown()
 	#if NV_AFTERMATH
 		UE::RHICore::Nvidia::Aftermath::D3D11::BeginBreadcrumb(AftermathHandle, Breadcrumb);
 	#endif
+
+		// Only emit formatted strings to platform APIs when requested.
+		if (ShouldEmitBreadcrumbs())
+		{
+			const TCHAR* NameStr = nullptr;
+			FRHIBreadcrumb::FBuffer Buffer;
+			auto GetNameStr = [&]()
+			{
+				if (!NameStr)
+				{
+					NameStr = Breadcrumb->GetTCHAR(Buffer);
+				}
+				return NameStr;
+			};
+
+		#if WITH_DX_PERF
+			Direct3DDeviceIMAnnotation->BeginEvent(GetNameStr());
+		#endif
+		}
 
 	#if RHI_NEW_GPU_PROFILER
 		FlushProfilerStats();
@@ -298,6 +320,14 @@ void FD3D11DynamicRHI::Shutdown()
 			GPUProfilingData.PopEvent();
 		}
 	#endif
+
+		// Only emit formatted strings to platform APIs when requested.
+		if (ShouldEmitBreadcrumbs())
+		{
+		#if WITH_DX_PERF
+			Direct3DDeviceIMAnnotation->EndEvent();
+		#endif
+		}
 
 	#if NV_AFTERMATH
 		UE::RHICore::Nvidia::Aftermath::D3D11::EndBreadcrumb(AftermathHandle, Breadcrumb);
@@ -619,6 +649,9 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 	{
 		check(Direct3DDevice);
 		check(Direct3DDeviceIMContext);
+	#if WITH_DX_PERF
+		check(Direct3DDeviceIMAnnotation);
+	#endif
 
 		// Reset the RHI initialized flag.
 		GIsRHIInitialized = false;
@@ -696,6 +729,19 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
 		if (1) // (IsRHIDeviceNVIDIA())
 		{
+		#if WITH_DX_PERF
+			//UE-18906: Workaround to trap crash in NV driver
+			__try
+			{
+				// Perform a detailed live object report (with resource types)
+				Direct3DDeviceIMAnnotation = nullptr;
+			}
+			__except (ReportDiedDuringDeviceShutdown(GetExceptionInformation()))
+			{
+				FPlatformMisc::MemoryBarrier();
+			}
+		#endif
+
 			//UE-18906: Workaround to trap crash in NV driver
 			__try
 			{
@@ -721,6 +767,9 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 		else
 #endif
 		{
+		#if WITH_DX_PERF
+			Direct3DDeviceIMAnnotation = nullptr;
+		#endif
 			Direct3DDeviceIMContext = nullptr;
 			Direct3DDevice = nullptr;
 		}

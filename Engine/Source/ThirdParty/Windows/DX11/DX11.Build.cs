@@ -17,7 +17,6 @@ public class DX11 : ModuleRules
 			string[] AllD3DLibs = new string[]
 			{
 				"dxgi.lib",
-				"d3d9.lib",
 				"d3d11.lib",
 				"dxguid.lib",
 				"dinput8.lib",
@@ -29,7 +28,6 @@ public class DX11 : ModuleRules
 			string DirectXSDKDir = Target.WindowsPlatform.DirectXLibDir;
 			PublicAdditionalLibraries.AddRange(AllD3DLibs.Select(LibName => Path.Combine(DirectXSDKDir, LibName)));
 
-			PublicDelayLoadDLLs.Add("d3d9.dll");
 			PublicDelayLoadDLLs.Add("d3d11.dll");
 		}
 	}

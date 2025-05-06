@@ -1479,6 +1479,10 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		// We should get the feature level we asked for as earlier we checked to ensure it is supported.
 		check(ActualFeatureLevel == FeatureLevel);
 
+#if WITH_DX_PERF
+		Direct3DDeviceIMContext->QueryInterface<ID3DUserDefinedAnnotation>(Direct3DDeviceIMAnnotation.GetInitReference());
+#endif
+
 #if NV_AFTERMATH
 		AftermathHandle = UE::RHICore::Nvidia::Aftermath::D3D11::InitializeDevice(Direct3DDevice, Direct3DDeviceIMContext);
 #endif 

@@ -12,12 +12,6 @@
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "RHICoreStats.h"
 
-#if WITH_DX_PERF
-	// For perf events
-	#include "Windows/AllowWindowsPlatformTypes.h"
-		#include "d3d9.h"
-	#include "Windows/HideWindowsPlatformTypes.h"
-#endif	//WITH_DX_PERF
 #include "OneColorShader.h"
 
 DEFINE_LOG_CATEGORY(LogD3D11RHI);
@@ -532,19 +526,11 @@ FD3DGPUProfiler::FD3DGPUProfiler(class FD3D11DynamicRHI* InD3DRHI)
 
 void FD3DGPUProfiler::PushEvent(const TCHAR* Name, FColor Color)
 {
-#if WITH_DX_PERF
-	D3DPERF_BeginEvent(Color.DWColor(),Name);
-#endif
-
 	FGPUProfiler::PushEvent(Name, Color);
 }
 
 void FD3DGPUProfiler::PopEvent()
 {
-#if WITH_DX_PERF
-	D3DPERF_EndEvent();
-#endif
-
 	FGPUProfiler::PopEvent();
 }
 
