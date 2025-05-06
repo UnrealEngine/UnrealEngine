@@ -64,14 +64,19 @@ struct FNiagaraValidationContext
 Base class for system validation logic. 
 These allow Niagara systems to be inspected for content validation either at save time or from a commandlet.
 */
-UCLASS(abstract, EditInlineNew, MinimalAPI)
+UCLASS(abstract, EditInlineNew, MinimalAPI, Config=Editor)
 class UNiagaraValidationRule : public UObject
 {
 	GENERATED_BODY()
-public:
 
+public:
+	NIAGARA_API bool IsEnabled() const { return bIsConfigDisabled == false; }
 #if WITH_EDITOR
 	NIAGARA_API virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const;
 #endif
-};
 
+protected:
+	// Allows disabling validation rules from config
+	UPROPERTY(Config)
+	bool bIsConfigDisabled = false;
+};

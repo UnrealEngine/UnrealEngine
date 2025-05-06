@@ -63,7 +63,7 @@ bool NiagaraValidation::HasValidationRules(UNiagaraSystem* NiagaraSystem)
 		{
 			for (UNiagaraValidationRule* Rule : EffectType->ValidationRules)
 			{
-				if (Rule != nullptr)
+				if (Rule && Rule->IsEnabled())
 				{
 					return true;
 				}
@@ -102,7 +102,7 @@ void NiagaraValidation::ValidateAllRulesInSystem(TSharedPtr<FNiagaraSystemViewMo
 		{
 			for (const UNiagaraValidationRule* ValidationRule : ValidationRules)
 			{
-				if (ValidationRule)
+				if (ValidationRule && ValidationRule->IsEnabled())
 				{
 					ValidationRule->CheckValidity(Context, NiagaraValidationResults);
 				}
@@ -145,7 +145,7 @@ void NiagaraValidation::ValidateAllRulesInSystem(TSharedPtr<FNiagaraSystemViewMo
 				Context.Source = Module;
 				for (UNiagaraValidationRule* ValidationRule : Script->ValidationRules)
 				{
-					if (ValidationRule)
+					if (ValidationRule && ValidationRule->IsEnabled())
 					{
 						ValidationRule->CheckValidity(Context, NiagaraValidationResults);
 					}

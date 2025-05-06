@@ -15,7 +15,7 @@ class UNiagaraValidationRuleSet : public UObject
 public:
 	bool HasAnyRules() const
 	{
-		return ValidationRules.ContainsByPredicate([](UNiagaraValidationRule* Rule) { return Rule != nullptr; });
+		return ValidationRules.ContainsByPredicate([](UNiagaraValidationRule* Rule) { return Rule && Rule->IsEnabled(); });
 	}
 
 	UPROPERTY(EditAnywhere, Category = "Validation", Instanced)
