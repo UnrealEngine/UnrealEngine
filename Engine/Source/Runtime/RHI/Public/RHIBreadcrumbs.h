@@ -648,7 +648,7 @@ namespace UE::RHI::GPUProfiler
 		{
 			if (TraceCpuMetadataId > 0)
 			{
-				FCpuProfilerTrace::OutputBeginEventWithMetadata(TraceCpuSpecId, TraceCpuMetadataId);
+				FCpuProfilerTrace::OutputBeginEventWithMetadata(TraceCpuMetadataId);
 			}
 			else
 			{

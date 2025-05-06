@@ -104,10 +104,9 @@ struct FCpuProfilerTrace
 
 	/*
 	 * Output begin event marker with metadata for a given spec. Must always be matched with an end event.
-	 * @param SpecId - The event definition id.
 	 * @param MetadataId - The MetadataId returned from OutputMetadata.
 	 */
-	CORE_API static void OutputBeginEventWithMetadata(uint32 SpecId, uint32 MetadataId);
+	CORE_API static void OutputBeginEventWithMetadata(uint32 MetadataId);
 
 	/*
 	 * Output end event marker for an event traced with OutputBeginEventWithMetadata.

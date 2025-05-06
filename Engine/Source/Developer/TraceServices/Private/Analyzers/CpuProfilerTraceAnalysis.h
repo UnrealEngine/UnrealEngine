@@ -61,18 +61,18 @@ private:
 	{
 		RouteId_EventSpec,
 		RouteId_EndThread,
-		RouteId_EventBatchV2,
+		RouteId_EventBatchV3,
+		RouteId_EventBatchV2, // backward compatibility
 		RouteId_EventBatch, // backward compatibility
 		RouteId_EndCapture, // backward compatibility
 		RouteId_CpuScope,
 		RouteId_MetadataSpec,
 		RouteId_Metadata,
-		RouteId_BeginMetadataEvent,
-		RouteId_EndMetadataEvent,
 	};
 
 	void ProcessBuffer(const FEventTime& EventTime, FThreadState& ThreadState, const uint8* BufferPtr, uint32 BufferSize);
 	void ProcessBufferV2(const FEventTime& EventTime, FThreadState& ThreadState, const uint8* BufferPtr, uint32 BufferSize);
+	void ProcessBufferV3(const FEventTime& EventTime, FThreadState& ThreadState, const uint8* BufferPtr, uint32 BufferSize);
 	void DispatchPendingEvents(uint64& LastCycle, uint64 CurrentCycle, FThreadState& ThreadState, const FPendingEvent*& PendingCursor, int32& RemainingPending, bool bIsBeginEvent);
 	void DispatchRemainingPendingEvents(FThreadState& ThreadState);
 	void EndOpenEvents(FThreadState& ThreadState, double Timestamp);
@@ -95,6 +95,7 @@ private:
 
 	uint32 CoroutineTimerId = ~0;
 	uint32 CoroutineUnknownTimerId = ~0;
+	uint32 MetadataUnknownTimerId = ~0;
 	uint64 TotalEventSize = 0;
 	uint64 TotalScopeCount = 0;
 	double BytesPerScope = 0.0;

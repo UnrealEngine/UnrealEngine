@@ -45,17 +45,7 @@ UE_TRACE_EVENT_BEGIN(CpuProfiler, Metadata, NoSync)
 	UE_TRACE_EVENT_FIELD(uint8[], Metadata)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(CpuProfiler, BeginMetadataEvent, NoSync)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(uint32, MetadataId)
-	UE_TRACE_EVENT_FIELD(uint32, SpecId)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(CpuProfiler, EndMetadataEvent, NoSync)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(CpuProfiler, EventBatchV2, NoSync)
+UE_TRACE_EVENT_BEGIN(CpuProfiler, EventBatchV3, NoSync)
 	UE_TRACE_EVENT_FIELD(uint8[], Data)
 UE_TRACE_EVENT_END()
 
@@ -161,8 +151,8 @@ FCpuProfilerTraceInternal::FThreadBuffer* FCpuProfilerTraceInternal::CreateThrea
 
 void FCpuProfilerTraceInternal::FlushThreadBuffer(FThreadBuffer* InThreadBuffer)
 {
-	UE_TRACE_LOG(CpuProfiler, EventBatchV2, true)
-		<< EventBatchV2.Data(InThreadBuffer->Buffer, InThreadBuffer->BufferSize);
+	UE_TRACE_LOG(CpuProfiler, EventBatchV3, true)
+		<< EventBatchV3.Data(InThreadBuffer->Buffer, InThreadBuffer->BufferSize);
 	InThreadBuffer->BufferSize = 0;
 	InThreadBuffer->LastCycle = 0;
 }
@@ -175,13 +165,13 @@ void FCpuProfilerTraceInternal::FlushThreadBuffer(FThreadBuffer* InThreadBuffer)
 		ThreadBuffer = FCpuProfilerTraceInternal::CreateThreadBuffer(); \
 	} \
 
-#define CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE() \
+#define CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(InSpecId) \
 	uint64 Cycle = FPlatformTime::Cycles64(); \
 	uint64 CycleDiff = Cycle - ThreadBuffer->LastCycle; \
 	ThreadBuffer->LastCycle = Cycle; \
 	uint8* BufferPtr = ThreadBuffer->Buffer + ThreadBuffer->BufferSize; \
 	FTraceUtils::Encode7bit((CycleDiff << 2) | 1ull, BufferPtr); \
-	FTraceUtils::Encode7bit(SpecId, BufferPtr); \
+	FTraceUtils::Encode7bit(InSpecId, BufferPtr); \
 	ThreadBuffer->BufferSize = (uint16)(BufferPtr - ThreadBuffer->Buffer); \
 	if (ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold) \
 	{ \
@@ -253,7 +243,7 @@ void FCpuProfilerTrace::OutputBeginEvent(uint32 SpecId)
 	}
 
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_PROLOGUE();
-	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
+	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(SpecId << 1 | 0);
 }
 
 void FCpuProfilerTrace::OutputBeginDynamicEvent(const ANSICHAR* Name, const ANSICHAR* File, uint32 Line)
@@ -275,7 +265,7 @@ void FCpuProfilerTrace::OutputBeginDynamicEvent(const ANSICHAR* Name, const ANSI
 
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_PROLOGUE();
 	uint32 SpecId = OutputDynamicEventType(Name, File, Line);
-	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
+	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(SpecId << 1 | 0);
 }
 
 void FCpuProfilerTrace::OutputBeginDynamicEvent(const TCHAR* Name, const ANSICHAR* File, uint32 Line)
@@ -297,7 +287,7 @@ void FCpuProfilerTrace::OutputBeginDynamicEvent(const TCHAR* Name, const ANSICHA
 
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_PROLOGUE();
 	uint32 SpecId = OutputDynamicEventType(Name, File, Line);
-	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
+	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(SpecId << 1 | 0);
 }
 
 void FCpuProfilerTrace::OutputBeginDynamicEvent(FNameParam Name, const ANSICHAR* File, uint32 Line)
@@ -319,7 +309,7 @@ void FCpuProfilerTrace::OutputBeginDynamicEvent(FNameParam Name, const ANSICHAR*
 
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_PROLOGUE();
 	uint32 SpecId = OutputDynamicEventType(Name, File, Line);
-	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
+	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(SpecId << 1 | 0);
 }
 
 void FCpuProfilerTrace::OutputBeginDynamicEventWithId(FNameParam Id, const ANSICHAR* Name, const ANSICHAR* File, uint32 Line)
@@ -341,7 +331,7 @@ void FCpuProfilerTrace::OutputBeginDynamicEventWithId(FNameParam Id, const ANSIC
 
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_PROLOGUE();
 	uint32 SpecId = OutputDynamicEventTypeWithId(Id, Name, File, Line);
-	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
+	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(SpecId << 1 | 0);
 }
 
 void FCpuProfilerTrace::OutputBeginDynamicEventWithId(FNameParam Id, const TCHAR* Name, const ANSICHAR* File, uint32 Line)
@@ -363,7 +353,7 @@ void FCpuProfilerTrace::OutputBeginDynamicEventWithId(FNameParam Id, const TCHAR
 
 	CPUPROFILERTRACE_OUTPUTBEGINEVENT_PROLOGUE();
 	uint32 SpecId = OutputDynamicEventTypeWithId(Id, Name, File, Line);
-	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE();
+	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(SpecId << 1 | 0);
 }
 
 void FCpuProfilerTrace::OutputResumeEvent(uint64 SpecId, uint32& TimerScopeDepth)
@@ -414,6 +404,27 @@ void FCpuProfilerTrace::OutputSuspendEvent()
 	{
 		FCpuProfilerTraceInternal::FlushThreadBuffer(ThreadBuffer);
 	}
+}
+
+void FCpuProfilerTrace::OutputBeginEventWithMetadata(uint32 MetadataId)
+{
+	if (AutoRTFM::IsClosed())
+	{
+		AutoRTFM::Open([&]
+			{
+				OutputBeginEventWithMetadata(MetadataId);
+			});
+
+		AutoRTFM::PushOnAbortHandler(&FCpuProfilerTrace::OnAbortKey, []
+			{
+				OutputEndEventWithMetadata();
+			});
+
+		return;
+	}
+
+	CPUPROFILERTRACE_OUTPUTBEGINEVENT_PROLOGUE();
+	CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(MetadataId << 1 | 1);
 }
 
 #undef CPUPROFILERTRACE_OUTPUTBEGINEVENT_PROLOGUE
@@ -544,37 +555,9 @@ uint32 FCpuProfilerTrace::OutputMetadata(uint32 SpecId, const TArray<uint8>& InM
 	return MetadataId;
 }
 
-void FCpuProfilerTrace::OutputBeginEventWithMetadata(uint32 SpecId, uint32 MetadataId)
-{
-	if (AutoRTFM::IsClosed())
-	{
-		AutoRTFM::Open([&]
-			{
-				OutputBeginEventWithMetadata(SpecId, MetadataId);
-			});
-
-		AutoRTFM::PushOnAbortHandler(&FCpuProfilerTrace::OnAbortKey, []
-			{
-				OutputEndEventWithMetadata();
-			});
-
-		return;
-	}
-
-	uint64 Cycle = FPlatformTime::Cycles64();
-
-	UE_TRACE_LOG(CpuProfiler, BeginMetadataEvent, CpuChannel)
-		<< BeginMetadataEvent.Cycle(Cycle)
-		<< BeginMetadataEvent.MetadataId(MetadataId)
-		<< BeginMetadataEvent.SpecId(SpecId);
-}
-
 void FCpuProfilerTrace::OutputEndEventWithMetadata()
 {
-	uint64 Cycle = FPlatformTime::Cycles64();
-
-	UE_TRACE_LOG(CpuProfiler, EndMetadataEvent, CpuChannel)
-		<< EndMetadataEvent.Cycle(Cycle);
+	OutputEndEvent();
 }
 
 uint32 FCpuProfilerTrace::OutputEventType(const ANSICHAR* Name, const ANSICHAR* File, uint32 Line)
