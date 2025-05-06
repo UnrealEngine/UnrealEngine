@@ -558,6 +558,7 @@ private:
 	bool CreateLayersRenderingResource();
 	void PrepareEditLayersLocalMergeResources();
 	void UpdateLayersContent(bool bInWaitForStreaming = false, bool bInSkipMonitorLandscapeEdModeChanges = false, bool bIntermediateRender = false, bool bFlushRender = false);
+	bool CanUpdateLayersContent() const;
 	void MonitorShaderCompilation();
 	void MonitorLandscapeEdModeChanges();
 	
