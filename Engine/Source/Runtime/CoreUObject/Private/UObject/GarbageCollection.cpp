@@ -6,6 +6,8 @@
 
 #include "UObject/GarbageCollection.h"
 #include "Algo/Find.h"
+#include "Async/UniqueLock.h"
+#include "Containers/ConsumeAllMpmcQueue.h"
 #include "Containers/Deque.h"
 #include "Containers/StaticBitArray.h"
 #include "HAL/MallocLeakDetection.h"
@@ -621,8 +623,9 @@ namespace UE::GC::Private
 	using FGatherUnreachableObjectsState = TThreadedGather<TArray<UE::GC::FUnreachableObject>>;
 	static FGatherUnreachableObjectsState GGatherUnreachableObjectsState;
 
+	static TConsumeAllMpmcQueue<int32> GDirtyRoots;
 	static TSet<int32> GRoots;
-	static FCriticalSection GRootsCritical;
+	static UE::FMutex  GRootsMutex;
 
 	/** Current EInternalObjectFlags value representing a reachable object */
 	EInternalObjectFlags FGCFlags::ReachableObjectFlag = EInternalObjectFlags::ReachabilityFlag0;
@@ -634,9 +637,61 @@ namespace UE::GC::Private
 	{
 		GSkipDestroyGarbage.store(bSkip, std::memory_order_relaxed);
 	}
+	
+	void ProcessDirtyRootNoLock(int32 Index)
+	{
+		// If this somehow race with a SetRootFlags or ClearRootFlags its not the end of the world
+		// since another MarkRootAsDirty will be queued for later processing.
+		const FUObjectItem* ObjectItem = GUObjectArray.IndexToObjectUnsafeForGC(Index);
+
+		if (ObjectItem->HasAnyFlags(EInternalObjectFlags_RootFlags) || ObjectItem->GetRefCount() != 0)
+		{
+			GRoots.Add(Index);
+		}
+		else
+		{
+			GRoots.Remove(Index);
+		}
+	}
+
+	void ProcessDirtyRootsNoLock()
+	{
+		// The order is not important since the calls are stateless
+		GDirtyRoots.ConsumeAllLifo(
+			[](int32 Index)
+			{
+				ProcessDirtyRootNoLock(Index);
+			}
+		);
+	}
+
+	void MarkRootAsDirty(int32 Index)
+	{
+		if (GRootsMutex.TryLock())
+		{
+			// Process the whole list first to cooperatively help other threads when
+			// we get the lock.
+			ProcessDirtyRootsNoLock();
+
+			// No need to queue anything since we have the lock, process it right away.
+			ProcessDirtyRootNoLock(Index);
+			GRootsMutex.Unlock();
+		}
+		else
+		{
+			// This will be eventually consistent as each thread able to take the lock
+			// will update the value before using the GRoots content.
+			GDirtyRoots.ProduceItem(Index);
+		}
+	}
 }
 
 static bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit = 0.0);
+
+void FUObjectItem::MarkRootAsDirty()
+{
+	UE::GC::Private::MarkRootAsDirty(GUObjectArray.ObjectToIndex(GetObject()));
+}
 
 bool FUObjectItem::SetRootFlags(EInternalObjectFlags FlagsToSet)
 {
@@ -646,16 +701,23 @@ bool FUObjectItem::SetRootFlags(EInternalObjectFlags FlagsToSet)
 	constexpr int32 RootFlags = (int32)EInternalObjectFlags_RootFlags;
 	bool bIChangedIt = false;
 	{
-		FScopeLock RootsLock(&GRootsCritical);
-		const int32 OldFlags = GetFlagsInternal();
-		if ((OldFlags & RootFlags) == 0)
+		int32 OldFlags;
+		int32 OldRefCount;
+		bIChangedIt = AtomicallySetFlag_ForGC(FlagsToSet, OldFlags, OldRefCount);
+		if (bIChangedIt)
 		{
-			if (!(GUObjectArray.IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
+			// Only dirty the root if there was no root flags before and no refcount
+			if ((OldFlags & RootFlags) == 0 && OldRefCount == 0)
 			{
-				GRoots.Add(GUObjectArray.ObjectToIndex(GetObject()));
+				// RootFlags can only be added while GC is not running, otherwise GC might not see the change
+				checkSlow(IsInGameThread() || IsInParallelGameThread() || IsGarbageCollectionLocked());
+
+				if (!(GUObjectArray.IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
+				{
+					MarkRootAsDirty();
+				}
 			}
 		}
-		bIChangedIt = AtomicallySetFlag_ForGC(FlagsToSet);
 	}
 	if (bIChangedIt & GIsIncrementalReachabilityPending) //-V792
 	{
@@ -672,49 +734,23 @@ bool FUObjectItem::ClearRootFlags(EInternalObjectFlags FlagsToClear)
 	using namespace UE::GC::Private;
 
 	constexpr int32 RootFlags = (int32)EInternalObjectFlags_RootFlags;
-	FScopeLock RootsLock(&GRootsCritical);
-	const int32 OldFlags = GetFlagsInternal();
 
-	// Now that we have the lock, we prevent the removal if refcount is not 0
-	// This avoids a race condition between ReleaseRef and AddRef.
-	if ((FlagsToClear & EInternalObjectFlags::RefCounted) == EInternalObjectFlags::RefCounted && GetRefCountInternal())
+	int32 OldFlags;
+	int32 OldRefCount;
+	bool bIChangedIt = AtomicallyClearFlag_ForGC(FlagsToClear, OldFlags, OldRefCount);
+	if (bIChangedIt)
 	{
-		FlagsToClear &= ~EInternalObjectFlags::RefCounted;
+		if ((OldFlags & RootFlags) != 0 && ((OldFlags & ~(int32)FlagsToClear) & RootFlags) == 0 && OldRefCount == 0)
+		{
+			if (!(GUObjectArray.IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
+			{
+				MarkRootAsDirty();
+			}
+		}
 	}
 
-	if ((OldFlags & RootFlags) != 0 && ((OldFlags & ~(int32)FlagsToClear) & RootFlags) == 0)
-	{
-		GRoots.Remove(GUObjectArray.ObjectToIndex(GetObject()));
-	}
-	return AtomicallyClearFlag_ForGC((EInternalObjectFlags)FlagsToClear);
+	return bIChangedIt;
 }
-
-// BEGIN Deprecated FUObjectItem functions. These functions will be removed in the next release and are not used internally by the engine
-bool FUObjectItem::IsMaybeUnreachable() const
-{
-	return UE::GC::Private::FGCFlags::IsMaybeUnreachable_ForGC(this);
-}
-
-void FUObjectItem::SetMaybeUnreachable()
-{
-	UE::GC::Private::FGCFlags::SetMaybeUnreachable_ForGC(this);
-}
-
-void FUObjectItem::FastMarkAsReachableAndClearReachaleInClusterInterlocked_ForGC()
-{
-	UE::GC::Private::FGCFlags::FastMarkAsReachableAndClearReachableInClusterInterlocked_ForGC(this);
-}
-
-void FUObjectItem::FastMarkAsReachableInterlocked_ForGC()
-{
-	UE::GC::Private::FGCFlags::FastMarkAsReachableInterlocked_ForGC(this);
-}
-
-bool FUObjectItem::MarkAsReachableInterlocked_ForGC()
-{
-	return UE::GC::Private::FGCFlags::MarkAsReachableInterlocked_ForGC(this);
-}
-// END Deprecated FUObjectItem functions
 
 // BEGIN Hidden (but DLL exported) functions that can only be used for testing GC and GC flags
 namespace UE::GC::Test
@@ -768,7 +804,8 @@ void OnDisregardForGCSetDisabled(int32 NumObjects)
 		}
 	}, (DisregardSetDisabledState.NumWorkerThreads() == 1) ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 
-	FScopeLock RootsLock(&GRootsCritical);
+	UE::TUniqueLock RootsLock(GRootsMutex);
+	ProcessDirtyRootsNoLock();
 	DisregardSetDisabledState.Finish(GRoots);
 }
 
@@ -4207,9 +4244,10 @@ public:
 		FMarkRootsState MarkRootsState;		
 
 		{
-			GRootsCritical.Lock();
+			GRootsMutex.Lock();
+			ProcessDirtyRootsNoLock();
 			TArray<int32> RootsArray(GRoots.Array());				
-			GRootsCritical.Unlock();
+			GRootsMutex.Unlock();
 			MarkRootsState.Start(Options, RootsArray.Num());
 			FMarkRootsState::FThreadIterators& ThreadIterators = MarkRootsState.GetThreadIterators();
 
@@ -6284,7 +6322,8 @@ void PurgeAllUObjectsOnExit()
 
 	{
 		// Since we just destroyed all objects regardless of their flags, make sure the roots list is empty
-		FScopeLock RootsLock(&GRootsCritical);
+		UE::TUniqueLock RootsLock(GRootsMutex);
+		ProcessDirtyRootsNoLock();
 		GRoots.Empty();
 	}
 

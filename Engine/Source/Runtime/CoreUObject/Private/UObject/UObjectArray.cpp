@@ -290,15 +290,14 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	FUObjectItem* ObjectItem = IndexToObject(Index);
 	UE_CLOG(ObjectItem->GetObject() != nullptr, LogUObjectArray, Fatal, TEXT("Attempting to add %s at index %d but another object (0x%016llx) exists at that index!"), *Object->GetFName().ToString(), Index, (int64)(PTRINT)ObjectItem->GetObject());
 	// At this point all not-compiled-in objects are not fully constructed yet and this is the earliest we can mark them as such
-	ObjectItem->Flags = (int32)EInternalObjectFlags::PendingConstruction;
+	ObjectItem->FlagsAndRefCount = ((int64)EInternalObjectFlags::PendingConstruction) << 32;
 	if (!(IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
 	{
 		// It's safe to access FGCFlags::GetReachableFlagValue_ForGC() here because creating new objects is being performed 
 		// under the same UObjectArray lock as swapping reachability flags inside of GC, see FGCFlags::SwapReachableAndMaybeUnreachable()
-		ObjectItem->Flags |= (int32)UE::GC::Private::FGCFlags::GetReachableFlagValue_ForGC();
+		ObjectItem->FlagsAndRefCount |= ((int64)UE::GC::Private::FGCFlags::GetReachableFlagValue_ForGC()) << 32;
 	}
 	ObjectItem->SetObject(Object);
-	ObjectItem->RefCount = 0;
 	ObjectItem->ClusterRootIndex = 0;
 	ObjectItem->SerialNumber = SerialNumber;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -381,10 +380,10 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	UE_CLOG(ObjectItem->GetObject() != Object, LogUObjectArray, Fatal, TEXT("Removing object (0x%016llx) at index %d but the index points to a different object (0x%016llx)!"), (int64)(PTRINT)Object, Index, (int64)(PTRINT)ObjectItem->GetObject());
 
 	// Can't destroy a refcounted object
-	check((ObjectItem->RefCount == 0 && (ObjectItem->GetFlags() & EInternalObjectFlags::RefCounted) == EInternalObjectFlags::None) || GExitPurge);
+	check(ObjectItem->GetRefCount() == 0 || GExitPurge);
 
 	// Clear root flags to remove this object's index from UE::GC::Private::GRoots array 
-	if ((ObjectItem->Flags & (int32)EInternalObjectFlags_RootFlags) != 0)
+	if ((ObjectItem->GetFlagsInternal() & (int32)EInternalObjectFlags_RootFlags) != 0)
 	{
 		ObjectItem->ThisThreadAtomicallyClearedFlag(EInternalObjectFlags_RootFlags);
 	}
@@ -394,8 +393,7 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	// so, reset these fields in the open.
 	UE_AUTORTFM_OPEN
 	{
-		ObjectItem->Flags = 0;
-		ObjectItem->RefCount = 0;
+		ObjectItem->FlagsAndRefCount = 0;
 	};
 
 	ObjectItem->SetObject(nullptr);

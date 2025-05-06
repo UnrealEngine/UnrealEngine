@@ -9455,7 +9455,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 					continue;
 				}
 
-				if (bOnlyListRefCountedObjects && !It->HasAnyInternalFlags(EInternalObjectFlags::RefCounted))
+				if (bOnlyListRefCountedObjects && !It->GetRefCount())
 				{
 					continue;
 				}

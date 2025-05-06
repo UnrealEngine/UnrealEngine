@@ -224,6 +224,16 @@ public:
 		return GUObjectArray.IndexToObject(InternalIndex)->IsRootSet();
 	}
 
+	/**
+	 * Returns the refcount of the object
+	 *
+	 * @return the refcount of the object.
+	 */
+	FORCEINLINE int32 GetRefCount() const
+	{
+		return GUObjectArray.IndexToObject(InternalIndex)->GetRefCount();
+	}
+
 	 /**
 	 * Atomically clear the unreachable flag
 	 *

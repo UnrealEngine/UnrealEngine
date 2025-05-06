@@ -80,6 +80,7 @@ namespace UE::ReferenceChainSearch
 		{
 			const UObject* Object = VertexToObject(Vertex);
 			return Object->HasAnyInternalFlags(EInternalObjectFlags_RootFlags)
+				|| Object->GetRefCount() != 0
 				|| (GARBAGE_COLLECTION_KEEPFLAGS != RF_NoFlags && Object->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS)
 					&& !(SearchMode & EReferenceChainSearchMode::FullChain));
 		}
@@ -190,6 +191,7 @@ namespace UE::ReferenceChainSearch
 		{
 			ObjectType Object = VertexToObject(Vertex);
 			return Object->HasAnyInternalFlags(EInternalObjectFlags_RootFlags)
+				|| Object->GetRefCount() != 0
 				|| (GARBAGE_COLLECTION_KEEPFLAGS != RF_NoFlags && Object->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS)
 					&& !(SearchMode & EReferenceChainSearchMode::FullChain));
 		}
@@ -1293,7 +1295,7 @@ FString FReferenceChainSearch::GetObjectFlags(const FGCObjectInfo& InObject)
 		Flags += TEXT("(Unreachable) ");
 	}
 
-	if (InObject.HasAnyInternalFlags(EInternalObjectFlags::RefCounted))
+	if (InObject.GetRefCount())
 	{
 		Flags += FString::Printf(TEXT("(refcounted<%d>) "), InObject.GetRefCount());
 	}
@@ -1741,6 +1743,13 @@ int32 FReferenceChainSearch::PrintResults(TFunctionRef<bool(FCallbackParams& Par
 					TEXT("%s%s is not currently reachable but it does have some of GARBAGE_COLLECTION_KEEPFLAGS set."), *GetObjectFlags(ObjInfo), *ObjInfo.GetFullName());
 #endif
 			}
+			else if (ObjInfo.GetRefCount() != 0)
+			{
+#if !NO_LOGGING
+				GWarn->CategorizedLogf(LogReferenceChain.GetCategoryName(), InVerbosityForPrint,
+					TEXT("%s%s is not currently reachable but it does have %d refcount set."), *GetObjectFlags(ObjInfo), *ObjInfo.GetFullName(), ObjInfo.GetRefCount());
+#endif
+			}
 			else
 			{
 #if !NO_LOGGING
@@ -1834,7 +1843,7 @@ void FReferenceChainSearch::Cleanup()
 
 static FORCEINLINE bool HasGarbageCollectionKeepFlags(FGCObjectInfo* ObjectInfo)
 {
-	return ObjectInfo && (ObjectInfo->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) || ObjectInfo->HasAnyInternalFlags(EInternalObjectFlags_RootFlags));
+	return ObjectInfo && (ObjectInfo->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) || ObjectInfo->HasAnyInternalFlags(EInternalObjectFlags_RootFlags) || ObjectInfo->GetRefCount() != 0);
 }
 
 static bool PrintStaleReferenceChainsAndFindReferencingObjects(UObject* ObjectToFindReferencesTo, FReferenceChainSearch& RefChainSearch, FGCObjectInfo*& OutGarbageObject, FGCObjectInfo*& OutReferencingObject, ELogVerbosity::Type Verbosity)

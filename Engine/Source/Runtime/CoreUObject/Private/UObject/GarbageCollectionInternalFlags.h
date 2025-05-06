@@ -86,31 +86,31 @@ public:
 
 	FORCEINLINE static void FastMarkAsReachableInterlocked_ForGC(FUObjectItem* ObjectItem)
 	{
-		FPlatformAtomics::InterlockedAnd(&ObjectItem->Flags, ~int32(MaybeUnreachableObjectFlag));
-		FPlatformAtomics::InterlockedOr(&ObjectItem->Flags, int32(ReachableObjectFlag));
+		FPlatformAtomics::InterlockedAnd(&ObjectItem->FlagsAndRefCount, ~(int64(MaybeUnreachableObjectFlag) << 32));
+		FPlatformAtomics::InterlockedOr(&ObjectItem->FlagsAndRefCount, int64(ReachableObjectFlag) << 32);
 	}
 
 	FORCEINLINE static void FastMarkAsReachableAndClearReachableInClusterInterlocked_ForGC(FUObjectItem* ObjectItem)
 	{
-		FPlatformAtomics::InterlockedAnd(&ObjectItem->Flags, ~int32(MaybeUnreachableObjectFlag | EInternalObjectFlags::ReachableInCluster));
-		FPlatformAtomics::InterlockedOr(&ObjectItem->Flags, int32(ReachableObjectFlag));
+		FPlatformAtomics::InterlockedAnd(&ObjectItem->FlagsAndRefCount, ~(int64(MaybeUnreachableObjectFlag | EInternalObjectFlags::ReachableInCluster) << 32));
+		FPlatformAtomics::InterlockedOr(&ObjectItem->FlagsAndRefCount, int64(ReachableObjectFlag) << 32);
 	}
 
 	FORCEINLINE static bool MarkAsReachableInterlocked_ForGC(FUObjectItem* ObjectItem)
 	{
 		const int32 FlagToClear = int32(MaybeUnreachableObjectFlag);
-		if (FPlatformAtomics::AtomicRead_Relaxed(&ObjectItem->Flags) & FlagToClear)
+		if (ObjectItem->GetFlagsInternal() & FlagToClear)
 		{
-			int32 Old = FPlatformAtomics::InterlockedAnd(&ObjectItem->Flags, ~FlagToClear);
-			FPlatformAtomics::InterlockedOr(&ObjectItem->Flags, int32(ReachableObjectFlag));
-			return Old & FlagToClear;
+			int64 Old = FPlatformAtomics::InterlockedAnd(&ObjectItem->FlagsAndRefCount, ~((int64)FlagToClear << 32));
+			FPlatformAtomics::InterlockedOr(&ObjectItem->FlagsAndRefCount, int64(ReachableObjectFlag) << 32);
+			return FUObjectItem::GetFlagsInternal(Old) & FlagToClear;
 		}
 		return false;
 	}
 
 	FORCEINLINE static constexpr ::size_t OffsetOfFlags_ForGC()
 	{
-		return offsetof(FUObjectItem, Flags);
+		return offsetof(FUObjectItem, FlagsAndRefCount);
 	}
 
 	FORCEINLINE static void SwapReachableAndMaybeUnreachable()
