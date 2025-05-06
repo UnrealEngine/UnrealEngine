@@ -972,6 +972,7 @@ public:
 	friend class UE::Anim::FAnimSequenceCompilingManager;
 	friend UE::AnimNext::FDecompressionTools;
 	friend class FAnimSequenceDetails;
+	friend class FCompressedAnimationDataNodeBuilder;
 	friend class UAnimBank;
 	friend class FAnimBankBuildAsyncCacheTask;
 	friend struct FAnimCurveBufferAccess;
