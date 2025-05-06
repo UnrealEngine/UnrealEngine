@@ -96,6 +96,11 @@ void FNavigationToolExtender::OnSequencerCreated(const TSharedRef<ISequencer> In
 
 void FNavigationToolExtender::OnSequencerActivated(const FName InToolId, FMovieSceneSequenceIDRef InSequenceId)
 {
+	if (GIsTransacting)
+	{
+		return;
+	}
+
 	FNavigationToolInstance* const ToolInstance = ToolInstances.Find(InToolId);
 	if (!ToolInstance || !ToolInstance->WeakSequencer.IsValid())
 	{
