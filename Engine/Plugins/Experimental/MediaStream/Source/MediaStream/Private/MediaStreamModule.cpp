@@ -2,6 +2,7 @@
 
 #include "MediaStreamModule.h"
 
+#include "HAL/IConsoleManager.h"
 #include "MediaStreamObjectHandlerManager.h"
 #include "MediaStreamSchemeHandlerManager.h"
 #include "Modules/ModuleManager.h"
@@ -20,6 +21,17 @@
 
 DEFINE_LOG_CATEGORY(LogMediaStream);
 
+#if WITH_EDITOR
+namespace UE::MediaStream
+{
+	TAutoConsoleVariable<bool> CVarAutoLoadMediaStreamsOnMapLoad = TAutoConsoleVariable<bool>(
+		TEXT("MediaStream.OpenOnMapLoad"),
+		/* Default */ true,
+		TEXT("Automatically loads media streams when loading a level. If set to false, media streams must be manually loaded. Only applies to the Level Editor, not PIE or runtime.")
+	);
+}
+#endif
+
 FMediaStreamModule& FMediaStreamModule::Get()
 {
 	return FModuleManager::Get().GetModuleChecked<FMediaStreamModule>(UE_MODULE_NAME);
@@ -28,7 +40,9 @@ FMediaStreamModule& FMediaStreamModule::Get()
 bool FMediaStreamModule::CanOpenSourceOnLoad()
 {
 #if WITH_EDITOR
-	return !GIsEditor || !bIsMapLoading;
+	using namespace UE::MediaStream;
+
+	return !GIsEditor || !bIsMapLoading || CVarAutoLoadMediaStreamsOnMapLoad.GetValueOnAnyThread();
 #else
 	return true;
 #endif
@@ -37,7 +51,9 @@ bool FMediaStreamModule::CanOpenSourceOnLoad()
 bool FMediaStreamModule::CanAutoplay() const
 {
 #if WITH_EDITOR
-	return !GIsEditor || !bIsMapLoading;
+	using namespace UE::MediaStream;
+
+	return !GIsEditor || !bIsMapLoading || CVarAutoLoadMediaStreamsOnMapLoad.GetValueOnAnyThread();
 #else
 	return true;
 #endif	

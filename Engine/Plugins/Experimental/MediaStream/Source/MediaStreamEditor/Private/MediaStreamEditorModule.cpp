@@ -6,7 +6,6 @@
 #include "ISequencerModule.h"
 #include "MediaStream.h"
 #include "MediaStreamEditorStyle.h"
-#include "MediaStreamEditorToolbar.h"
 #include "MediaStreamObjectSchema.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorDelegates.h"
@@ -28,8 +27,6 @@ void FMediaStreamEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout(UMediaStream::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&UE::MediaStreamEditor::FMediaStreamCustomization::MakeInstance));
 
-	FMediaStreamEditorToolbar::Get().Integrate();
-
 	ISequencerModule& SequencerModule = FModuleManager::Get().GetModuleChecked<ISequencerModule>(SequencerModuleName);
 
 	MediaStreamObjectSchema = MakeShared<FMediaStreamObjectSchema>();
@@ -39,8 +36,6 @@ void FMediaStreamEditorModule::StartupModule()
 void FMediaStreamEditorModule::ShutdownModule()
 {
 	using namespace UE::MediaStream::Private;
-
-	FMediaStreamEditorToolbar::Get().Disintegrate();
 
 	if (MediaStreamObjectSchema.IsValid())
 	{
