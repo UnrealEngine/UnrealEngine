@@ -162,7 +162,7 @@ void UAudioMotorModelComponent::Reset()
 {
 	for(FMotorSimEntry& Entry : SimComponents)
 	{
-		if(Entry.Sim.GetObject() && Entry.Sim.GetObject()->IsValidLowLevel())
+		if(Entry.Sim)
 		{
 			Entry.Sim->Reset();
 		}
@@ -228,7 +228,6 @@ void UAudioMotorModelComponent::AddMotorSimComponent(TScriptInterface<IAudioMoto
 	}
 	
 	SimComponents.Add(NewEntry);
-	NewEntry.Sim->Init();
 }
 	
 void UAudioMotorModelComponent::RemoveMotorSimComponent(TScriptInterface<IAudioMotorSim> InComponent)
@@ -249,7 +248,7 @@ void UAudioMotorModelComponent::ConfigureMotorSimComponents(const TArray<FInstan
 	{
 		for(FMotorSimEntry& SimComponent : SimComponents)
 		{
-			if(SimComponent.Sim.GetObject() && SimComponent.Sim.GetObject()->IsValidLowLevel())
+			if(SimComponent.Sim)
 			{
 				SimComponent.Sim->ConfigMotorSim(ConfigData);
 			}
