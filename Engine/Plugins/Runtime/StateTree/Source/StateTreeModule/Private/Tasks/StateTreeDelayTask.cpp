@@ -10,6 +10,8 @@
 FStateTreeDelayTask::FStateTreeDelayTask()
 {
 	bConsideredForScheduling = false;
+	bShouldCopyBoundPropertiesOnTick = false;
+	bShouldCopyBoundPropertiesOnExitState = false;
 }
 
 EStateTreeRunStatus FStateTreeDelayTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
