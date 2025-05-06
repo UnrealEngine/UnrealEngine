@@ -1024,7 +1024,7 @@ void FMetaHumanCharacterIdentity::FState::SetHighFrequenctVariant(int32 InHighFr
 float FMetaHumanCharacterIdentity::FState::GetFaceScale() const
 {
 	check(Impl->MHCState);
-	float Scale;
+	float Scale = 1.0f;
 	check(Impl->MHCState->GetFaceScale(Scale));
 	return Scale;
 }
