@@ -69,6 +69,7 @@ public:
 	bool HasAnyPendingTasks() const;
 	bool HasAnyPendingCreateTasks() const;
 	bool HasAnyPendingDestroyTasks() const;
+	void PrecachePSOs();
 	UWorld* GetWorld() const;
 	ULevel* GetLevel() const;
 	FFastGeoComponentCluster* GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex);
@@ -77,7 +78,6 @@ public:
 	virtual void BeginDestroy() override;
 	virtual bool IsReadyForFinishDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #endif
@@ -241,6 +241,11 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
 	TSet<TObjectPtr<UObject>> EditorProxyObjects;
+#endif
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	bool bPrecachedPSOs = false;
+	UE::Tasks::TTask<void> PrecachePSOsTask;
 #endif
 
 	// Transient data

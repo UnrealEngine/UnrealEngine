@@ -116,8 +116,6 @@ bool FFastGeoStaticMeshComponentBase::UseNaniteOverrideMaterials(bool bDoingMate
 
 UMaterialInterface* FFastGeoStaticMeshComponentBase::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoStaticMeshComponentBase::GetMaterial)
-
 	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
 }
 

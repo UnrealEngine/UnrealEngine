@@ -308,13 +308,13 @@ FPrimitiveSceneDesc FFastGeoPrimitiveComponent::BuildSceneDesc()
 
 void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Context)
 {
-	ProxyState = ProxyCreationState::Creating;
+	ProxyState = EProxyCreationState::Creating;
 	bRenderStateDirty = false;
 
 #if WITH_EDITOR
 	GetEditorProxy<EditorProxyType>()->NotifyRenderStateChanged();
 #endif
-
+	
 	FSceneInterface* Scene = GetScene();
 	check(Scene);
 
@@ -326,15 +326,15 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 		FPrimitiveSceneDesc Desc = BuildSceneDesc();
 		Scene->AddPrimitive(&Desc);
 
-		ProxyState = ProxyCreationState::Created;
+		ProxyState = EProxyCreationState::Created;
 	}
 	else if (Error == ESceneProxyCreationError::WaitingPSOs)
 	{
-		ProxyState = ProxyCreationState::Delayed;
+		ProxyState = EProxyCreationState::Delayed;
 	}
 	else
 	{
-		ProxyState = ProxyCreationState::None;
+		ProxyState = EProxyCreationState::None;
 	}
 }
 
@@ -372,13 +372,13 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 {
 	if (GetSceneProxy())
 	{
-		check(ProxyState == ProxyCreationState::Created);
+		check(ProxyState == EProxyCreationState::Created);
 
 		FFastGeoDestroyRenderStateContext::DestroyProxy(Context, GetSceneProxy());
 
 		PrimitiveSceneData.SceneProxy = nullptr;
 
-		ProxyState = ProxyCreationState::Pending;
+		ProxyState = EProxyCreationState::Pending;
 
 		bRenderStateDirty = false;
 
@@ -484,7 +484,12 @@ void FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsState()
 
 bool FFastGeoPrimitiveComponent::IsRenderStateCreated() const
 {
-	return ProxyState == ProxyCreationState::Created;
+	return ProxyState == EProxyCreationState::Created;
+}
+
+bool FFastGeoPrimitiveComponent::IsRenderStateDelayed() const
+{
+	return ProxyState == EProxyCreationState::Delayed;
 }
 
 bool FFastGeoPrimitiveComponent::IsRenderStateDirty() const
@@ -523,7 +528,7 @@ FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::GetSceneProxy() const
 
 void FFastGeoPrimitiveComponent::MarkRenderStateDirty()
 {
-	if ((IsRenderStateCreated() || ProxyState == ProxyCreationState::Delayed) && !IsRenderStateDirty())
+	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !IsRenderStateDirty())
 	{
 		bRenderStateDirty = true;
 
@@ -661,7 +666,8 @@ void FFastGeoPrimitiveComponent::SetupPrecachePSOParams(FPSOPrecacheParams& Para
 bool FFastGeoPrimitiveComponent::IsPSOPrecaching() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	return LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet;
+	// Consider as precaching when marked as required to do PSOs precaching (even if task has not been launched yet) 
+	return bPSOPrecacheRequired || (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet);
 #else
 	return false;
 #endif
@@ -681,42 +687,59 @@ bool FFastGeoPrimitiveComponent::CheckPSOPrecachingAndBoostPriority(EPSOPrecache
 {
 	bool bPrecacheStillRunning = IsPSOPrecaching();
 
-	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
+	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled || bPSOPrecacheRequired);
 	check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
 
 	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority)
 	{
-		BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
+		// Only boost PSO priority if PSO task was started
+		if (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet)
+		{
+			BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
+		}
 		PSOPrecacheRequestPriority = NewPSOPrecachePriority;
 	}
 	return bPrecacheStillRunning;
 }
 #endif
 
+void FFastGeoPrimitiveComponent::MarkPrecachePSOsRequired()
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	if (bPSOPrecacheCalled || !FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
+	{
+		return;
+	}
+	bPSOPrecacheRequired = true;
+	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
+#endif
+}
+
 void FFastGeoPrimitiveComponent::PrecachePSOs()
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoPrimitiveComponent::PrecachePSOs);
-
-	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
-	{
-		return;
-	}
+	check(bPSOPrecacheRequired);
 
 	// Clear the current request data
 	MaterialPSOPrecacheRequestIDs.Empty();
-	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
 
 	// Collect the data from the derived classes
 	FPSOPrecacheParams PSOPrecacheParams;
 	SetupPrecachePSOParams(PSOPrecacheParams);
 	FMaterialInterfacePSOPrecacheParamsList PSOPrecacheDataArray;
 	CollectPSOPrecacheData(PSOPrecacheParams, PSOPrecacheDataArray);
+	// Set priority
+	for (FMaterialInterfacePSOPrecacheParams& Params : PSOPrecacheDataArray)
+	{
+		Params.Priority = PSOPrecacheRequestPriority;
+	}
 
 	FGraphEventArray GraphEvents;
 	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, GraphEvents);
 
 	RequestRecreateRenderStateWhenPSOPrecacheFinished(GraphEvents);
+	bPSOPrecacheRequired = false;
 #endif
 }
 

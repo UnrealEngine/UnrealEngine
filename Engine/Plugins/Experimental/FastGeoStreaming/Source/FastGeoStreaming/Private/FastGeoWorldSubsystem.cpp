@@ -8,15 +8,19 @@
 #include "Streaming/LevelStreamingDelegates.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Engine/LevelStreaming.h"
 #include "WorldPartition/HLOD/HLODRuntimeSubsystem.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 #include "Engine/GameViewportClient.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #define LOCTEXT_NAMESPACE "FastGeoWorldSubsystem"
 
 static FName NAME_FastGeoColorHandler(TEXT("FastGeo"));
 bool UFastGeoWorldSubsystem::bEnableDebugView = false;
+
+CSV_DEFINE_CATEGORY(FastGeo, true);
 
 bool UFastGeoWorldSubsystem::IsEnableDebugView()
 {
@@ -114,6 +118,7 @@ void UFastGeoWorldSubsystem::PostInitialize()
 		FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelAddedToWorld);
 		FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelRemovedFromWorld);
 #endif
+		Handle_OnLevelStreamingStateChanged = FLevelStreamingDelegates::OnLevelStreamingStateChanged.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelStreamingStateChanged);
 		Handle_OnLevelBeginAddToWorld = FLevelStreamingDelegates::OnLevelBeginMakingVisible.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelStartedAddToWorld);
 		Handle_OnLevelBeginRemoveFromWorld = FLevelStreamingDelegates::OnLevelBeginMakingInvisible.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld);
 
@@ -133,8 +138,10 @@ void UFastGeoWorldSubsystem::Deinitialize()
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
 #endif
+	FLevelStreamingDelegates::OnLevelStreamingStateChanged.Remove(Handle_OnLevelStreamingStateChanged);
 	FLevelStreamingDelegates::OnLevelBeginMakingVisible.Remove(Handle_OnLevelBeginAddToWorld);
 	FLevelStreamingDelegates::OnLevelBeginMakingInvisible.Remove(Handle_OnLevelBeginRemoveFromWorld);
+	Handle_OnLevelStreamingStateChanged.Reset();
 	Handle_OnLevelBeginAddToWorld.Reset();
 	Handle_OnLevelBeginRemoveFromWorld.Reset();
 
@@ -142,6 +149,22 @@ void UFastGeoWorldSubsystem::Deinitialize()
 	Handle_OnForEachHLODObjectInCell.Reset();
 
 	Super::Deinitialize();
+}
+
+void UFastGeoWorldSubsystem::OnLevelStreamingStateChanged(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* LevelIfLoaded, ELevelStreamingState PrevState, ELevelStreamingState NewState)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+
+	if (LevelIfLoaded && ((NewState == ELevelStreamingState::LoadedNotVisible) || (NewState == ELevelStreamingState::LoadedVisible)))
+	{
+		if (UFastGeoContainer* FastGeo = LevelIfLoaded->GetAssetUserData<UFastGeoContainer>())
+		{
+			FastGeo->PrecachePSOs();
+		}
+	}
 }
 
 void UFastGeoWorldSubsystem::OnLevelStartedAddToWorld(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* Level)
@@ -282,10 +305,21 @@ void UFastGeoWorldSubsystem::RemoveFromComponentsPendingRecreate(FFastGeoPrimiti
 
 void UFastGeoWorldSubsystem::ProcessPendingRecreate()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::ProcessPendingRecreate);
+
+	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, ComponentsPendingRecreate.Num(), ECsvCustomStatOp::Set);
+
+	int32 NumPrimitiveDelayed = 0;
 	for (FWeakFastGeoComponent WeakComponentPendingRecreate : ComponentsPendingRecreate)
 	{
 		if (FFastGeoPrimitiveComponent* ComponentPendingRecreate = WeakComponentPendingRecreate.Get<FFastGeoPrimitiveComponent>())
 		{
+#if CSV_PROFILER && !CSV_PROFILER_MINIMAL
+			if (ComponentPendingRecreate->IsRenderStateDelayed())
+			{
+				++NumPrimitiveDelayed;
+			}
+#endif
 			// Skip component if its container was unregistered before we process it
 			if (ComponentPendingRecreate->GetOwnerContainer()->IsRegistered())
 			{
@@ -294,6 +328,8 @@ void UFastGeoWorldSubsystem::ProcessPendingRecreate()
 			}
 		}
 	}
+
+	CSV_CUSTOM_STAT(FastGeo, PendingRecreateDelayed, NumPrimitiveDelayed, ECsvCustomStatOp::Set);
 
 	ComponentsPendingRecreate.Reset();
 }

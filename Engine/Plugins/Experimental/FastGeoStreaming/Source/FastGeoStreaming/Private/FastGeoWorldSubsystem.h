@@ -10,6 +10,7 @@ class FFastGeoPrimitiveComponent;
 class ULevelStreaming;
 class ULevel;
 class IWorldPartitionHLODObject;
+enum class ELevelStreamingState : uint8;
 
 UCLASS()
 class FASTGEOSTREAMING_API UFastGeoWorldSubsystem : public UWorldSubsystem
@@ -37,6 +38,7 @@ public:
 
 private:
 	void OnUpdateLevelStreaming();
+	void OnLevelStreamingStateChanged(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* LevelIfLoaded, ELevelStreamingState PrevState, ELevelStreamingState NewState);
 	void OnLevelStartedAddToWorld(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* Level);
 	void OnLevelStartedRemoveFromWorld(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* Level);
 	void OnLevelComponentsUpdated(UWorld* World, ULevel* Level);
@@ -51,6 +53,7 @@ private:
 
 	void ForEachHLODObjectInCell(const UWorldPartitionRuntimeCell*, TFunction<void(IWorldPartitionHLODObject*)>);
 
+	FDelegateHandle Handle_OnLevelStreamingStateChanged;
 	FDelegateHandle Handle_OnLevelBeginAddToWorld;
 	FDelegateHandle Handle_OnLevelBeginRemoveFromWorld;
 	FDelegateHandle Handle_OnForEachHLODObjectInCell;

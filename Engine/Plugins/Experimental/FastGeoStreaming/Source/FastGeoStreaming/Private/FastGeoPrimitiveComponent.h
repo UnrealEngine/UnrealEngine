@@ -109,10 +109,12 @@ public:
 
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context);
 	bool IsRenderStateCreated() const;
+	bool IsRenderStateDelayed() const;
 	bool IsRenderStateDirty() const;
 	bool IsVisible() const;
 	bool ShouldCreateRenderState() const;
 	void MarkRenderStateDirty();
+	void MarkPrecachePSOsRequired();
 	void PrecachePSOs();
 	bool IsPSOPrecaching() const;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
@@ -193,7 +195,7 @@ protected:
 	/** Payload used to release BodyInstance resources in asynchronous mode (see OnAsyncDestroyPhysicsState). */
 	TOptional<FBodyInstance::FAsyncTermBodyPayload> AsyncTermBodyPayload;
 
-	enum class  ProxyCreationState : uint8
+	enum class EProxyCreationState : uint8
 	{
 		None, // Constructed/Initialized
 		Pending, // AddedToWorld & proxy creation is pending
@@ -202,7 +204,7 @@ protected:
 		Delayed // Proxy creation delayed (used when PSO precaching is not ready when creating proxy)
 	};
 
-	ProxyCreationState ProxyState = ProxyCreationState::None;
+	EProxyCreationState ProxyState = EProxyCreationState::None;
 	bool bRenderStateDirty = false;
 
 private:
@@ -224,9 +226,10 @@ protected:
 	std::atomic<int> LatestPSOPrecacheJobSetCompleted = 0;
 	int32 LatestPSOPrecacheJobSet = 0;
 	// Helper flag to check if PSOs have been precached already
-	uint8 bPSOPrecacheCalled : 1 = false;
+	std::atomic<bool> bPSOPrecacheCalled = false;
+	std::atomic<bool> bPSOPrecacheRequired = false;
 	// PSOs requested priority
-	EPSOPrecachePriority PSOPrecacheRequestPriority : 2 = EPSOPrecachePriority::Medium;
+	std::atomic<EPSOPrecachePriority> PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
 #endif
 

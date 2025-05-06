@@ -20,6 +20,7 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "PSOPrecache.h"
+#include "Templates/Invoke.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartition.h"
 
@@ -46,60 +47,130 @@ namespace FastGeo
 		GAsyncRenderStateTaskMaxNumComponentsToProcess,
 		TEXT("Maximum number of components to process (0 = no component limit)"),
 		ECVF_Default);
-}
 
-class FFastGeoAssetRemapArchive : public FArchiveProxy
-{
-public:
-	FFastGeoAssetRemapArchive(FArchive& InArchive, TArray<TObjectPtr<UObject>>& InUniqueAssetsArray)
-		: FArchiveProxy(InArchive)
-		, UniqueAssetsArray(InUniqueAssetsArray)
+	class FAssetRemapArchive : public FArchiveProxy
 	{
-		// For some unknown reason, copy constructor resets ArIsFilterEditorOnly flag copied from the input archive (see FArchiveState(const FArchiveState&))
-		ArIsFilterEditorOnly = InArchive.ArIsFilterEditorOnly;
-		for (int32 Index = 0, Num = UniqueAssetsArray.Num(); Index < Num; ++Index)
+	public:
+		FAssetRemapArchive(FArchive& InArchive, TArray<TObjectPtr<UObject>>& InUniqueAssetsArray)
+			: FArchiveProxy(InArchive)
+			, UniqueAssetsArray(InUniqueAssetsArray)
 		{
-			UniqueAssets.Add(UniqueAssetsArray[Index], Index);
-		}
-	}
-
-	virtual FArchive& operator<<(UObject*& Obj) override
-	{
-		if (IsLoading())
-		{
-			int32 Index;
-			*this << Index;
-			Obj = UniqueAssetsArray.IsValidIndex(Index) ? UniqueAssetsArray[Index] : nullptr;
-		}
-		else if (IsSaving())
-		{
-			int32 Index = INDEX_NONE;
-			if (int32* ExistingIndex = Obj ? UniqueAssets.Find(Obj) : nullptr)
+			// For some unknown reason, copy constructor resets ArIsFilterEditorOnly flag copied from the input archive (see FArchiveState(const FArchiveState&))
+			ArIsFilterEditorOnly = InArchive.ArIsFilterEditorOnly;
+			for (int32 Index = 0, Num = UniqueAssetsArray.Num(); Index < Num; ++Index)
 			{
-				Index = *ExistingIndex;
+				UniqueAssets.Add(UniqueAssetsArray[Index], Index);
 			}
-			*this << Index;
 		}
-		return *this;
-	}
 
-	virtual FArchive& operator<<(FObjectPtr& Obj) override
+		virtual FArchive& operator<<(UObject*& Obj) override
+		{
+			if (IsLoading())
+			{
+				int32 Index;
+				*this << Index;
+				Obj = UniqueAssetsArray.IsValidIndex(Index) ? UniqueAssetsArray[Index] : nullptr;
+			}
+			else if (IsSaving())
+			{
+				int32 Index = INDEX_NONE;
+				if (int32* ExistingIndex = Obj ? UniqueAssets.Find(Obj) : nullptr)
+				{
+					Index = *ExistingIndex;
+				}
+				*this << Index;
+			}
+			return *this;
+		}
+
+		virtual FArchive& operator<<(FObjectPtr& Obj) override
+		{
+			UObject* ObjPtr = Obj.Get();
+			FArchive& Result = operator<<(ObjPtr);
+			Obj = ObjPtr;
+			return Result;
+		}
+
+		virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override { unimplemented(); return *this; }
+		virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override { unimplemented(); return *this; }
+		virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override { unimplemented(); return *this; }
+		virtual FArchive& operator<<(FWeakObjectPtr& Value) override { unimplemented(); return *this; }
+
+	private:
+		TMap<UObject*, int32> UniqueAssets;
+		TArray<TObjectPtr<UObject>>& UniqueAssetsArray;
+	};
+
+	class FAsyncTaskAssetReferenceManager : public FGCObject
 	{
-		UObject* ObjPtr = Obj.Get();
-		FArchive& Result = operator<<(ObjPtr);
-		Obj = ObjPtr;
-		return Result;
-	}
+	public:
+		TMap<FGuid, TArray<TObjectPtr<UObject>>> TasksAssets;
 
-	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override { unimplemented(); return *this; }
-	virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override { unimplemented(); return *this; }
-	virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override { unimplemented(); return *this; }
-	virtual FArchive& operator<<(FWeakObjectPtr& Value) override { unimplemented(); return *this; }
+		// Made an on-demand singleton rather than a static global, to avoid issues with FGCObject initialization
+		static FAsyncTaskAssetReferenceManager& Get()
+		{
+			static FAsyncTaskAssetReferenceManager Manager;
+			return Manager;
+		}
 
-private:
-	TMap<UObject*, int32> UniqueAssets;
-	TArray<TObjectPtr<UObject>>& UniqueAssetsArray;
-};
+		void RegisterTaskAssets(const FGuid& TaskId, const TArray<TObjectPtr<UObject>>& Assets)
+		{
+			TasksAssets.Add(TaskId, Assets);
+		}
+
+		void UnregisterTask(const FGuid& TaskId)
+		{
+			TasksAssets.Remove(TaskId);
+		}
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+		{
+			for (auto& Pair : TasksAssets)
+			{
+				Collector.AddReferencedObjects(Pair.Value);
+			}
+		}
+
+		virtual FString GetReferencerName() const override
+		{
+			return TEXT("FAsyncTaskAssetReferenceManager");
+		}
+	};
+
+	struct FAsyncTaskWithAssetRefs : public TSharedFromThis<FAsyncTaskWithAssetRefs>
+	{
+		explicit FAsyncTaskWithAssetRefs(const TArray<TObjectPtr<UObject>>& InAssets)
+			: TaskId(FGuid::NewGuid())
+			, Assets(InAssets)
+		{
+			FAsyncTaskAssetReferenceManager::Get().RegisterTaskAssets(TaskId, Assets);
+		}
+
+		~FAsyncTaskWithAssetRefs()
+		{
+			// Ensure unregistration happens on the game thread
+			UE::Tasks::Launch(TEXT("UnregisterFastGeoTask"), [MyTaskId = TaskId]()
+			{
+				FAsyncTaskAssetReferenceManager::Get().UnregisterTask(MyTaskId);
+			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		}
+
+		template<typename TaskBodyType>
+		static UE::Tasks::TTask<TInvokeResult_T<TaskBodyType>> Launch(const TCHAR* TaskName, const TArray<TObjectPtr<UObject>>& AssetRefs, TaskBodyType&& Work, LowLevelTasks::ETaskPriority Priority)
+		{
+			TSharedRef<FAsyncTaskWithAssetRefs> TaskData = MakeShared<FAsyncTaskWithAssetRefs>(AssetRefs);
+
+			return UE::Tasks::Launch(TaskName, [TaskData, Work = MoveTemp(Work)]() mutable
+			{
+				Work();
+			}, Priority);
+		}
+
+	private:
+		FGuid TaskId;
+		TArray<TObjectPtr<UObject>> Assets;
+	};
+}
 
 void UFastGeoContainer::Register()
 {
@@ -346,13 +417,13 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 	const bool bTimeLimit = FastGeo::GAsyncRenderStateTaskTimeBudgetMS != 0;
 	const double TimeBudgetSeconds = FastGeo::GAsyncRenderStateTaskTimeBudgetMS / 1000.0;
 	UE::FTimeout Timeout = bTimeLimit ? UE::FTimeout(TimeBudgetSeconds) : UE::FTimeout::Never();
-	
+
 	TAtomic<int32> NextIndex = 0;
 	TAtomic<int32> NumProcessed = 0;
 
 	ParallelFor(NumThreads, [&](int32 Index)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE("UFastGeoContainer::OnCreateRenderState_Concurrent");
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreateRenderState_Concurrent);
 		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 
 		while(true)
@@ -408,7 +479,6 @@ void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 	PendingCreate.RenderState.TotalNumProcessed += PendingCreate.RenderState.NumProcessed;
 	PendingCreate.RenderState.NumToProcess = 0;
 	PendingCreate.RenderState.NumProcessed = 0;
-	
 
 	if (PendingCreate.RenderState.TotalNumProcessed < PendingCreate.RenderState.ComponentsToProcess.Num())
 	{
@@ -440,6 +510,9 @@ void UFastGeoContainer::BeginDestroy()
 bool UFastGeoContainer::IsReadyForFinishDestroy()
 {
 	bool bResult = Super::IsReadyForFinishDestroy() && DestroyFence.IsFenceComplete();
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	bResult = bResult && PrecachePSOsTask.IsCompleted();
+#endif
 	return bResult;
 }
 
@@ -568,7 +641,7 @@ void UFastGeoContainer::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	FFastGeoAssetRemapArchive AssetRemapAr(Ar, Assets);
+	FastGeo::FAssetRemapArchive AssetRemapAr(Ar, Assets);
 	SerializeComponentClusters(AssetRemapAr);
 
 #if !WITH_EDITOR
@@ -586,24 +659,39 @@ void UFastGeoContainer::SerializeComponentClusters(FArchive& Ar)
 	Ar << HLODs;
 }
 
-void UFastGeoContainer::PostLoad()
+void UFastGeoContainer::PrecachePSOs()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PostLoad);
-
-	Super::PostLoad();
-
-	UE_CLOG(!FPhysScene::SupportsAsyncPhysicsStateCreation() || !FPhysScene::SupportsAsyncPhysicsStateDestruction(), LogFastGeoStreaming, Error, TEXT("FastGeoStreaming requires 'p.Chaos.EnableAsyncInitBody' to be enabled."));
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs_GameThread);
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (IsComponentPSOPrecachingEnabled())
+	if (bPrecachedPSOs)
 	{
-		ForEachComponentCluster([](FFastGeoComponentCluster& ComponentCluster)
+		return;
+	}
+	bPrecachedPSOs = true;
+
+	if (IsComponentPSOPrecachingEnabled() && (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate))
+	{
+		TArray<FFastGeoPrimitiveComponent*> Components;
+		ForEachComponentCluster([&Components](FFastGeoComponentCluster& ComponentCluster)
 		{
-			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([](FFastGeoPrimitiveComponent& Component)
+			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([&Components](FFastGeoPrimitiveComponent& Component)
 			{
-				Component.PrecachePSOs();
+				// Mark component so that IsPSOPrecaching() return true even if component's PSO task has not started
+				Component.MarkPrecachePSOsRequired();
+				Components.Add(&Component);
 			});
 		});
+
+		check(PrecachePSOsTask.IsCompleted());
+		PrecachePSOsTask = FastGeo::FAsyncTaskWithAssetRefs::Launch(TEXT("UFastGeoContainer::PrecachePSOs_Task"), Assets, [this, Components = MoveTemp(Components)]()
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs_Task);
+			for (FFastGeoPrimitiveComponent* Component : Components)
+			{
+				Component->PrecachePSOs();
+			}
+		}, LowLevelTasks::ETaskPriority::BackgroundNormal);
 	}
 #endif
 }
