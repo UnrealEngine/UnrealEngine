@@ -380,9 +380,10 @@ public:
 	* Creates a new edit layer
 	* @Param InName is the name of the new edit layer
 	* @Param InEditLayerClass is the class of the edit layer to create. Passing null will create a standard layer of type ULandscapeEditLayer
+	* @Param bInIgnoreLayerCountLimit create the layer even if this would exceed MaxNumberOfLayers
 	* @return the index of the newly-created layer
 	*/
-	LANDSCAPE_API int32 CreateLayer(FName InName = NAME_None, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass = TSubclassOf<ULandscapeEditLayerBase>());
+	LANDSCAPE_API int32 CreateLayer(FName InName = NAME_None, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass = TSubclassOf<ULandscapeEditLayerBase>(), bool bInIgnoreLayerCountLimit = false);
 
 	/** 
 	* Creates a new edit layer by copying all the settings from the layer passed in parameter

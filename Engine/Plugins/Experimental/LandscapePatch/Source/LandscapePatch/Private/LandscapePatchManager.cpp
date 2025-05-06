@@ -334,7 +334,6 @@ bool ALandscapePatchManager::ContainsPatch(ULandscapePatchComponent* Patch) cons
 void ALandscapePatchManager::AddPatch(ULandscapePatchComponent* Patch)
 {
 	using namespace LandscapePatchManagerLocals;
-	ensure(!IsDead());
 
 	if (Patch && Patch->IsPatchInWorld() && !IsDead())
 	{
@@ -361,6 +360,12 @@ void ALandscapePatchManager::AddPatch(ULandscapePatchComponent* Patch)
 			{
 				RequestLandscapeUpdate(!UE::GetIsEditorLoadingPackage());
 			}
+	}
+	else if (Patch && IsDead())
+	{
+		// IsDead means the migration code ran.  A patch showing up here means it wasn't successfully migrated, possibly from failing to load.
+		UE_LOG(LogLandscapePatch, Error, TEXT("Landscape patch is not correctly connected to a LandscapePatchEditLayer.  Fix this by first clicking Build->Build Landscape and then running LandscapePatch.FixPatchBindings. "
+			"(Package: %s, Actor : %s)"), *GetNameSafe(Patch->GetPackage()), *GetNameSafe(Patch->GetAttachmentRootActor()));
 	}
 }
 
@@ -513,7 +518,9 @@ void ALandscapePatchManager::MigrateToPrioritySystemAndDeleteInternal(bool bAllo
 			if (!Layer)
 			{
 				const FName PatchLayerName = OwningLandscape->GenerateUniqueLayerName(*ULandscapePatchEditLayer::StaticClass()->GetDefaultObject<ULandscapePatchEditLayer>()->GetDefaultName());
-				int32 LayerIdx = OwningLandscape->CreateLayer(PatchLayerName, ULandscapePatchEditLayer::StaticClass());
+				// Ignore the layer count limit to avoid failing here.  It's only a soft limit to aid performance.  The old non-ULandscapePatchEditLayer is probably unused after this, but
+				// it could have also been used for manual painting and we can't safely delete it.
+				int32 LayerIdx = OwningLandscape->CreateLayer(PatchLayerName, ULandscapePatchEditLayer::StaticClass(), /*bIgnoreLayerCountLimit=*/ true);
 				check(LayerIdx != INDEX_NONE);
 
 				// Move the new layer beside the old-style "LandscapePatches" layer
