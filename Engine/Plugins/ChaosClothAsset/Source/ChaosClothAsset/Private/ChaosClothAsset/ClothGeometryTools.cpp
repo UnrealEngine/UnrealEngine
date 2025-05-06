@@ -14,6 +14,7 @@
 #include "Util/IndexUtil.h"
 #include "Utils/ClothingMeshUtils.h"
 #include "Algo/RemoveIf.h"
+#include "RenderMath.h"
 
 namespace UE::Chaos::ClothAsset
 {
@@ -1786,7 +1787,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								TangentU = (TangentPosition - AveragedSimPosition).GetSafeNormal();
 								Normal = (NormalPosition - AveragedSimPosition).GetSafeNormal();
 
-								TangentV = FVector3f::CrossProduct(TangentU, Normal).GetSafeNormal();
+								TangentV = FVector3f::CrossProduct(Normal, TangentU).GetSafeNormal();
+
+								// GetBasisDeterminantSign to determine if we need to flip TangentV.
+								TangentV *= GetBasisDeterminantSign(FVector(RenderTangentU[Index]), FVector(RenderTangentV[Index]), FVector(RenderNormal[Index]));
 							}
 							else
 							{

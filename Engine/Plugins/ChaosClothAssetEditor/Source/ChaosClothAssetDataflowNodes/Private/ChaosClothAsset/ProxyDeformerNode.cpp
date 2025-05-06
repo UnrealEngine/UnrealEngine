@@ -23,6 +23,7 @@ namespace UE::Chaos::ClothAsset::Private
 		TConstArrayView<FIntVector3> SimIndices;
 		TConstArrayView<FVector3f> RenderPositions;
 		TConstArrayView<FVector3f> RenderNormals;
+		TConstArrayView<FVector3f> RenderTangentUs;
 		TConstArrayView<FIntVector3> RenderIndices;
 		FPointWeightMap PointWeightMap;
 		TArray<ClothingMeshUtils::FMeshToMeshFilterSet> MeshToMeshFilterSet;
@@ -67,7 +68,7 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 
 			const ClothingMeshUtils::ClothMeshDesc SimMeshDesc(SimPositions, ScalarSimIndices);
-			const ClothingMeshUtils::ClothMeshDesc RenderMeshDesc(RenderPositions, RenderNormals, ScalarRenderIndices);
+			const ClothingMeshUtils::ClothMeshDesc RenderMeshDesc(RenderPositions, RenderNormals, RenderTangentUs, ScalarRenderIndices);
 
 			TArray<FMeshToMeshVertData> MeshToMeshVertData;
 
@@ -226,8 +227,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 }  // End namespace UE::Chaos::ClothAsset::Private
 
-FChaosClothAssetProxyDeformerNode_v2::FChaosClothAssetProxyDeformerNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+FChaosClothAssetProxyDeformerNode_v3::FChaosClothAssetProxyDeformerNode_v3(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FChaosClothAssetProxyDeformerNode_v2(InParam, InGuid, true)
+{
+}
+
+FChaosClothAssetProxyDeformerNode_v2::FChaosClothAssetProxyDeformerNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid, bool bInPreserveRenderTangents)
 	: FDataflowNode(InParam, InGuid)
+	, bPreserveRenderTangents(bInPreserveRenderTangents)
 {
 	RegisterInputConnection(&Collection);
 	RegisterOutputConnection(&Collection)
@@ -270,6 +277,7 @@ void FChaosClothAssetProxyDeformerNode_v2::Evaluate(UE::Dataflow::FContext& Cont
 			DeformerMappingDataGenerator.SimIndices = ClothFacade.GetSimIndices3D();
 			DeformerMappingDataGenerator.RenderPositions = ClothFacade.GetRenderPosition();
 			DeformerMappingDataGenerator.RenderNormals = ClothFacade.GetRenderNormal();
+			DeformerMappingDataGenerator.RenderTangentUs = bPreserveRenderTangents ? ClothFacade.GetRenderTangentU() : TConstArrayView<FVector3f>();
 			DeformerMappingDataGenerator.RenderIndices = ClothFacade.GetRenderIndices();
 			DeformerMappingDataGenerator.PointWeightMap = FPointWeightMap(); // _v2 no longer compute SkinningBlend transitions
 			DeformerMappingDataGenerator.MeshToMeshFilterSet = Private::SelectionsToMeshToMeshFilterSets_v2(ClothCollection, GetSelectionFilterNames(Context));
@@ -477,6 +485,7 @@ void FChaosClothAssetProxyDeformerNode::Evaluate(UE::Dataflow::FContext& Context
 			DeformerMappingDataGenerator.SimIndices = ClothFacade.GetSimIndices3D();
 			DeformerMappingDataGenerator.RenderPositions = ClothFacade.GetRenderPosition();
 			DeformerMappingDataGenerator.RenderNormals = ClothFacade.GetRenderNormal();
+			DeformerMappingDataGenerator.RenderTangentUs = TConstArrayView<FVector3f>();
 			DeformerMappingDataGenerator.RenderIndices = ClothFacade.GetRenderIndices();
 			DeformerMappingDataGenerator.PointWeightMap = Private::SelectionToPointWeightMap(ClothCollection, ClothFacade, SimVertexSelectionName);
 			DeformerMappingDataGenerator.MeshToMeshFilterSet = Private::SelectionsToMeshToMeshFilterSets(ClothCollection, GetSelectionFilterNames(Context));

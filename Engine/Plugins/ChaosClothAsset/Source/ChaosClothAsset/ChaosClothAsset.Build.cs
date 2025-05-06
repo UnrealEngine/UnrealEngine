@@ -15,6 +15,7 @@ public class ChaosClothAsset : ModuleRules
 				"GeometryCore",
 				"MeshConversion",
 				"ClothingSystemRuntimeCommon",
+				"RenderCore"
 			}
 		);
 		PublicDependencyModuleNames.AddRange(
