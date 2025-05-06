@@ -815,7 +815,7 @@ namespace JobDriver.Utility
 					}
 					catch (FileNotFoundException ex) when (attempt == 0)
 					{
-						logger.LogError(ex, "File not found: {Message}", ex.Message);
+						logger.LogWarning(ex, "File not found: {Message}", ex.Message);
 						logger.LogInformation("Running extract again with verbose logging.");
 					}
 				}
