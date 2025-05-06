@@ -145,9 +145,6 @@ private:
 
 	/** Groom assets group indices the proxy instance is linked to */
 	TArray<TPair<UGroomAsset*, UE::Groom::Private::FGroupElements>> GroupElements;
-
-	/** Groom attribute buffers built from the deformer */
-	TArray<FRDGBufferRef> AttributeValuesBuffers;
 	
 	/** Attribute Resources used to dispatch CS on GPU */
 	TArray<FRDGBufferSRVRef> AttributeValuesResources;

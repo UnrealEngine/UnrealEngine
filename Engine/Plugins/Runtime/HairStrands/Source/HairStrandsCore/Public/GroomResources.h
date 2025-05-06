@@ -212,6 +212,9 @@ struct FHairStrandsRestResource : public FHairCommonResource
 	inline uint32 GetSourceCurveCount() const { return BulkData.GetNumSourceCurves(); }
 
 	uint32 CachedTangentPointCount = 0;
+
+	/** List of external buffers */
+	TMap<FString,FRDGExternalBuffer> ExternalBuffers;
 };
 
 struct FHairStrandsDeformedResource : public FHairCommonResource
@@ -291,6 +294,9 @@ struct FHairStrandsDeformedResource : public FHairCommonResource
 	HAIRSTRANDSCORE_API FRDGExternalBuffer& GetDeformerBuffer(FRDGBuilder& GraphBuilder);
 	HAIRSTRANDSCORE_API FRDGExternalBuffer& GetDeformerCurveAttributeBuffer(FRDGBuilder& GraphBuilder);
 	HAIRSTRANDSCORE_API FRDGExternalBuffer& GetDeformerPointAttributeBuffer(FRDGBuilder& GraphBuilder);
+
+	/** List of external buffers */
+	TMap<FString,FRDGExternalBuffer> ExternalBuffers;
 };
 
 

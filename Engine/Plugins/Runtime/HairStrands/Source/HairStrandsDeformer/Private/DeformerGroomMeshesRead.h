@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -84,9 +84,11 @@ private:
 
 	/** Bones refs to locals matrices */
 	TArray<TArray<FMatrix44f>> BonesRefToLocals;
+
+	/** List of instances (invocations) used in that data interface */
+	TArray<const FHairGroupInstance*> GroupInstances;
 	
 	/** Bones Resources used to dispatch CS on GPU */
-	TArray<FRDGBufferRef> BoneMatricesBuffers;
 	TArray<FRDGBufferSRVRef> BoneMatricesResources;
 
 	/** Fallback resources */

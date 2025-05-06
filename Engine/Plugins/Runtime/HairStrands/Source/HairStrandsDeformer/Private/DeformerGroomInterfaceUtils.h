@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "GroomComponent.h"
@@ -62,11 +62,13 @@ namespace UE::Groom::Private
  			}
  		}
  	}
-	static void GroomComponentsToSkelmeshes(const TArray<const UGroomComponent*>& GroomComponents, TArray<const FSkeletalMeshObject*>& SkeletalMeshes, TArray<FMatrix44f>& SkeletalTransforms, TArray<TArray<FMatrix44f>>& BonesRefToLocals)
+	FORCEINLINE void GroomComponentsToSkelmeshes(const TArray<const UGroomComponent*>& GroomComponents, TArray<const FSkeletalMeshObject*>& SkeletalMeshes, TArray<FMatrix44f>& SkeletalTransforms,
+		TArray<TArray<FMatrix44f>>& BonesRefToLocals, TArray<const FHairGroupInstance*>& GroupInstances)
 	{
 		SkeletalMeshes.Reset();
 		SkeletalTransforms.Reset();
 		BonesRefToLocals.Reset();
+		GroupInstances.Reset();
 
 		TArray<FTransform> BonesTransforms;
 		TArray<FMatrix44f> RefToLocals;
@@ -115,6 +117,7 @@ namespace UE::Groom::Private
 									SkeletalTransforms.Add(FMatrix44f(BonesTransform.ToMatrixWithScale() * GroupTransform.ToInverseMatrixWithScale()));
 									BonesRefToLocals.Add(RefToLocals);
 									SkeletalMeshes.Add(SkelMesh->MeshObject);
+									GroupInstances.Add(GroomComponent->GetGroupInstance(GroupIndex));
 								}
 							}
 						}
@@ -148,12 +151,12 @@ namespace UE::Groom::Private
 		GroomComponentsToInstances(GroomComponents, GroupInstances);
 	}
 
-	FORCEINLINE void GatherGroupSkelmeshes(const UActorComponent* ActorComponent, TArray<const FSkeletalMeshObject*>& SkeletalMeshes, TArray<FMatrix44f>& SkeletalTransforms, TArray<TArray<FMatrix44f>>& BonesRefToLocals)
+	FORCEINLINE void GatherGroupSkelmeshes(const UActorComponent* ActorComponent, TArray<const FSkeletalMeshObject*>& SkeletalMeshes, TArray<FMatrix44f>& SkeletalTransforms, TArray<TArray<FMatrix44f>>& BonesRefToLocals, TArray<const FHairGroupInstance*>& GroupInstances)
 	{
 		TArray<const UGroomComponent*> GroomComponents;
 		GatherGroomComponents(ActorComponent, GroomComponents);
 
-		GroomComponentsToSkelmeshes(GroomComponents, SkeletalMeshes, SkeletalTransforms, BonesRefToLocals);
+		GroomComponentsToSkelmeshes(GroomComponents, SkeletalMeshes, SkeletalTransforms, BonesRefToLocals, GroupInstances);
 	}
 
 	template<typename DataType>
@@ -255,9 +258,9 @@ namespace UE::Groom::Private
 		return true;
 	}
 
-	FORCEINLINE void GetGroomGroupElementOffsets(const UGroomComponent* GroomComponent, const FName DomainName, TArray<int32>& GroupOffsets, const int32 GroupSize = INDEX_NONE)
+	FORCEINLINE void GetGroomGroupElementOffsets(const UGroomComponent* GroomComponent, const FName DomainName, TArray<int32>& GroupOffsets, const int32 GroupSize = INDEX_NONE, const bool bSourceElements = false)
 	{
-		if(GroomComponent)
+		if(GroomComponent) 
 		{
 			const uint32 NumGroups = GroomComponent->GetGroupCount();
 			const float GroupAlignment = static_cast<float>(GroupSize);
@@ -295,30 +298,32 @@ namespace UE::Groom::Private
 					{
 						if(DomainName == UOptimusGroomAssetComponentSource::FStrandsExecutionDomains::Curves)
 						{
-							NumElements += Instance->Strands.GetData().GetNumCurves();
+							NumElements += bSourceElements ? Instance->Strands.GetData().GetNumSourceCurves() : Instance->Strands.GetData().GetNumCurves();
 						}
 						else if (DomainName == UOptimusGroomAssetComponentSource::FStrandsExecutionDomains::Edges)
 						{
-							NumElements += Instance->Strands.GetData().GetNumPoints() - Instance->Strands.GetData().GetNumCurves();
+							NumElements +=  bSourceElements ? Instance->Strands.GetData().GetNumSourcePoints() - Instance->Strands.GetData().GetNumSourceCurves() :
+									Instance->Strands.GetData().GetNumPoints() - Instance->Strands.GetData().GetNumCurves();
 						}
 						else if (DomainName == UOptimusGroomAssetComponentSource::FStrandsExecutionDomains::Points)
 						{
-							NumElements += Instance->Strands.GetData().GetNumPoints();
+							NumElements += bSourceElements ? Instance->Strands.GetData().GetNumSourcePoints() : Instance->Strands.GetData().GetNumPoints();
 						}
 					}
 					if(Instance->Guides.IsValid())
 					{
 						if(DomainName == UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Curves)
 						{
-							NumElements += Instance->Guides.GetData().GetNumCurves();
+							NumElements += bSourceElements ? Instance->Guides.GetData().GetNumSourceCurves() : Instance->Guides.GetData().GetNumCurves();
 						}
 						else if (DomainName == UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Edges)
 						{
-							NumElements += Instance->Guides.GetData().GetNumPoints() - Instance->Guides.GetData().GetNumCurves();
+							NumElements += bSourceElements ? Instance->Guides.GetData().GetNumSourcePoints() - Instance->Guides.GetData().GetNumSourceCurves() :
+								Instance->Guides.GetData().GetNumPoints() - Instance->Guides.GetData().GetNumCurves();
 						}
 						else if (DomainName == UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Points)
 						{
-							NumElements += Instance->Guides.GetData().GetNumPoints();
+							NumElements += bSourceElements ? Instance->Guides.GetData().GetNumSourcePoints() : Instance->Guides.GetData().GetNumPoints();
 						}
 					}
 				}
@@ -329,7 +334,7 @@ namespace UE::Groom::Private
 		}
 	}
 
-	FORCEINLINE int32 GetGroomInvocationElementCounts(const TArray<const UGroomComponent*>& GroomComponents, const FName DomainName, TArray<int32>& InvocationCounts, int32 GroupSize = INDEX_NONE)
+	FORCEINLINE int32 GetGroomInvocationElementCounts(const TArray<const UGroomComponent*>& GroomComponents, const FName DomainName, TArray<int32>& InvocationCounts, int32 GroupSize = INDEX_NONE, const bool bSourceElements = false)
 	{
 		TArray<int32> GroupOffsets;
 		int32 TotalCount = 0;
@@ -338,7 +343,7 @@ namespace UE::Groom::Private
 		{
 			if(GroomComponent)
 			{
-				GetGroomGroupElementOffsets(GroomComponent, DomainName, GroupOffsets, GroupSize);
+				GetGroomGroupElementOffsets(GroomComponent, DomainName, GroupOffsets, GroupSize, bSourceElements);
 
 				const uint32 NumGroups = GroomComponent->GetGroupCount();
 				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
@@ -358,9 +363,10 @@ namespace UE::Groom::Private
 	{
 		TArray<int32> GroupIndices;
 		TArray<int32> GroupOffsets;
+		TArray<const FHairGroupInstance*> GroupInstances;
 	};
 	
-	FORCEINLINE void GetGroomInvocationElementGroups(const TArray<const UGroomComponent*>& GroomComponents, const FName DomainName, TArray<TPair<UGroomAsset*, FGroupElements>>& InvocationGroups, int32 GroupSize = INDEX_NONE)
+	FORCEINLINE void GetGroomInvocationElementGroups(const TArray<const UGroomComponent*>& GroomComponents, const FName DomainName, TArray<TPair<UGroomAsset*, FGroupElements>>& InvocationGroups, int32 GroupSize = INDEX_NONE, const bool bSourceElements = false)
 	{
 		InvocationGroups.Reset();
 		for(const UGroomComponent* GroomComponent : GroomComponents)
@@ -368,7 +374,7 @@ namespace UE::Groom::Private
 			if(GroomComponent)
 			{
 				FGroupElements GroupData;
-				GetGroomGroupElementOffsets(GroomComponent, DomainName, GroupData.GroupOffsets, GroupSize);
+				GetGroomGroupElementOffsets(GroomComponent, DomainName, GroupData.GroupOffsets, GroupSize, bSourceElements);
 				
 				const uint32 NumGroups = GroomComponent->GetGroupCount();
 				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
@@ -376,6 +382,7 @@ namespace UE::Groom::Private
 					if(HasDeformationEnabledOrHasMeshDeformer(GroomComponent, GroupIndex) && GroomComponent->GetGroupInstance(GroupIndex))
 					{
 						GroupData.GroupIndices.Add(GroupIndex);
+						GroupData.GroupInstances.Add(GroomComponent->GetGroupInstance(GroupIndex));
 					}
 				}
 				InvocationGroups.Add(MakeTuple(GroomComponent->GroomAsset, GroupData));

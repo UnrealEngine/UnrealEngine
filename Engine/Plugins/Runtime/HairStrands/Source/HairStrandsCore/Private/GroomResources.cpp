@@ -1375,6 +1375,11 @@ void FHairStrandsRestResource::InternalRelease()
 	PointMappingBuffer.Release();
 	MaxAvailableCurveCount = 0;
 	CachedTangentPointCount = 0;
+	
+	for (TPair<FString, FRDGExternalBuffer>& ExternalBuffer : ExternalBuffers)
+	{
+		ExternalBuffer.Value.Release();
+	}
 }
 
 void FHairStrandsRestResource::InternalResetLoadedSize()
@@ -1466,6 +1471,11 @@ void FHairStrandsDeformedResource::InternalRelease()
 
 	DeformedOffsetBuffer[0].Release();
 	DeformedOffsetBuffer[1].Release();
+
+	for (TPair<FString, FRDGExternalBuffer>& ExternalBuffer : ExternalBuffers)
+	{
+		ExternalBuffer.Value.Release();
+	}
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
