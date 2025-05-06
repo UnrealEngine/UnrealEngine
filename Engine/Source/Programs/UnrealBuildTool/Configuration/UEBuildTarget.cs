@@ -2536,7 +2536,7 @@ namespace UnrealBuildTool
 			Makefile.PreBuildTargets = Rules.PreBuildTargets.ToArray();
 
 			// Setup the hot reload module list
-			Makefile.HotReloadModuleNames = GetHotReloadModuleNames();
+			Makefile.HotReloadModuleNames = GetHotReloadModuleNames(TargetDescriptor);
 
 			// If we're compiling monolithic, make sure the executable knows about all referenced modules
 			if (ShouldCompileMonolithic())
@@ -4156,15 +4156,19 @@ namespace UnrealBuildTool
 		/// Finds a list of module names which can be hot-reloaded
 		/// </summary>
 		/// <returns>Set of module names</returns>
-		private HashSet<string> GetHotReloadModuleNames()
+		private HashSet<string> GetHotReloadModuleNames(TargetDescriptor TargetDescriptor)
 		{
 			HashSet<string> HotReloadModuleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			if (Rules.bAllowHotReload && !ShouldCompileMonolithic())
 			{
-				foreach (UEBuildBinary Binary in Binaries)
+				// Legacy hot reload cannot reload modules from the executable binary
+				IEnumerable<UEBuildBinary> ValidBinaries = TargetDescriptor.HotReloadMode == HotReloadMode.FromEditor || TargetDescriptor.HotReloadMode == HotReloadMode.FromIDE
+					? Binaries.Skip(1)
+					: Binaries;
+				foreach (UEBuildBinary Binary in ValidBinaries)
 				{
-					List<UEBuildModule> GameModules = Binary.FindHotReloadModules();
-					if (GameModules != null && GameModules.Count > 0)
+					IEnumerable<UEBuildModule> GameModules = Binary.FindHotReloadModules();
+					if (GameModules.Any())
 					{
 						if (!Unreal.IsProjectInstalled() || EnabledPlugins!.Where(x => x.Type == PluginType.Mod).Any(x => Binary.OutputFilePaths[0].IsUnderDirectory(x.Directory)))
 						{

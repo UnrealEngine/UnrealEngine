@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using OpenTracing.Util;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -8,9 +11,6 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -743,18 +743,15 @@ namespace UnrealBuildTool
 				for (int LastNumFilesWithNewSuffix = 0; FilesRequiringSuffix.Count > LastNumFilesWithNewSuffix;)
 				{
 					LastNumFilesWithNewSuffix = FilesRequiringSuffix.Count;
-					foreach (LinkedAction PrerequisiteAction in PrerequisiteActions)
+					foreach (LinkedAction PrerequisiteAction in PrerequisiteActions.Where(x => !TargetActionsToExecute.Contains(x) && x.PrerequisiteItems.Intersect(FilesRequiringSuffix).Any()))
 					{
-						if (!TargetActionsToExecute.Contains(PrerequisiteAction))
+						foreach (FileItem ProducedItem in PrerequisiteAction.ProducedItems)
 						{
-							foreach (FileItem ProducedItem in PrerequisiteAction.ProducedItems)
+							FileItem[]? DependentItems;
+							if (HotReloadItemToDependentItems.TryGetValue(ProducedItem, out DependentItems))
 							{
-								FileItem[]? DependentItems;
-								if (HotReloadItemToDependentItems.TryGetValue(ProducedItem, out DependentItems))
-								{
-									TargetActionsToExecute.Add(PrerequisiteAction);
-									FilesRequiringSuffix.UnionWith(DependentItems);
-								}
+								TargetActionsToExecute.Add(PrerequisiteAction);
+								FilesRequiringSuffix.UnionWith(DependentItems);
 							}
 						}
 					}
@@ -1056,13 +1053,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static Dictionary<FileReference, FileReference> PatchActionGraph(IEnumerable<LinkedAction> Actions, Dictionary<FileReference, FileReference> OriginalFileToHotReloadFile)
 		{
-			// Gather all of the response files for link actions.  We're going to need to patch 'em up after we figure out new
+			// Gather all of the files for link action to be patched.  We're going to need to patch 'em up after we figure out new
 			// names for all of the output files and import libraries
-			List<string> ResponseFilePaths = new List<string>();
-
-			// Same as Response files but for all of the link.sh files for link actions.
-			// Only used on BuildHostPlatform Linux
-			List<string> LinkScriptFilePaths = new List<string>();
+			Dictionary<FileReference, FileReference> OriginalToNewFilePaths = [];
 
 			// Keep a map of the original file names and their new file names, so we can fix up response files after
 			Dictionary<string, string> OriginalFileNameAndNewFileNameList_NoExtensions = new Dictionary<string, string>();
@@ -1070,111 +1063,71 @@ namespace UnrealBuildTool
 			// Finally, we'll keep track of any file items that we had to create counterparts for change file names, so we can fix those up too
 			Dictionary<FileItem, FileItem> AffectedOriginalFileItemAndNewFileItemMap = new Dictionary<FileItem, FileItem>();
 
+			string ResponseFileExtension = UEToolChain.ResponseExt;
+			string ScriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
+
 			foreach (LinkedAction Action in Actions.Where((Action) => Action.ActionType == ActionType.Link))
 			{
-				FileItem FirstProducedItem = Action.ProducedItems.First();
-
-				// Assume that the first produced item (with no extension) is our output file name
-				FileReference? HotReloadFile;
-				if (!OriginalFileToHotReloadFile.TryGetValue(FirstProducedItem.Location, out HotReloadFile))
+				// Find the first produced item that needs to be renamed
+				FileItem? ProducedItem = Action.ProducedItems.FirstOrDefault(x => OriginalFileToHotReloadFile.ContainsKey(x.Location));
+				if (ProducedItem == null)
 				{
 					continue;
 				}
 
-				string OriginalFileNameWithoutExtension = Utils.GetFilenameWithoutAnyExtensions(FirstProducedItem.AbsolutePath);
-				string NewFileNameWithoutExtension = Utils.GetFilenameWithoutAnyExtensions(HotReloadFile.FullName);
-
-				// Find the response file in the command line.  We'll need to make a copy of it with our new file name.
-				string ResponseFileExtension = UEToolChain.ResponseExt;
-				int ResponseExtensionIndex = Action.CommandArguments.IndexOf(ResponseFileExtension, StringComparison.InvariantCultureIgnoreCase);
-				if (ResponseExtensionIndex != -1)
+				FileReference? HotReloadFile;
+				if (!OriginalFileToHotReloadFile.TryGetValue(ProducedItem.Location, out HotReloadFile))
 				{
-					int ResponseFilePathIndex = Action.CommandArguments.LastIndexOf("@\"", ResponseExtensionIndex);
-					if (ResponseFilePathIndex == -1)
-					{
-						throw new BuildException("Couldn't find response file path in action's command arguments when hot reloading");
-					}
-
-					string OriginalResponseFilePathWithoutExtension = Action.CommandArguments.Substring(ResponseFilePathIndex + 2, (ResponseExtensionIndex - ResponseFilePathIndex) - 2);
-					string OriginalResponseFilePath = OriginalResponseFilePathWithoutExtension + ResponseFileExtension;
-
-					string NewResponseFilePath = ReplaceBaseFileName(OriginalResponseFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
-
-					// Copy the old response file to the new path
-					if (!String.Equals(OriginalResponseFilePath, NewResponseFilePath, StringComparison.OrdinalIgnoreCase))
-					{
-						File.Copy(OriginalResponseFilePath, NewResponseFilePath, overwrite: true);
-					}
-
-					// Keep track of the new response file name.  We'll have to do some edits afterwards.
-					ResponseFilePaths.Add(NewResponseFilePath);
+					continue;
 				}
+
+				string OriginalFileNameWithoutExtension = Utils.GetFilenameWithoutAnyExtensions(ProducedItem.AbsolutePath);
+				string NewFileNameWithoutExtension = Utils.GetFilenameWithoutAnyExtensions(HotReloadFile.FullName);
 
 				// Duplicate the action
 				Action NewAction = new Action(Action);
 				Action.Inner = NewAction;
 
-				// Find the *.link.sh file in the command line.  We'll need to make a copy of it with our new file name.
-				// Only currently used on Linux
-				if (UEBuildPlatform.IsPlatformInGroup(BuildHostPlatform.Current.Platform, UnrealPlatformGroup.Unix))
+				// Update this action's list of prerequisite items too
+				List<FileItem> UpdatePrerequisiteItems = new List<FileItem>(NewAction.PrerequisiteItems);
+				for (int ItemIndex = 0; ItemIndex < UpdatePrerequisiteItems.Count; ++ItemIndex)
 				{
-					string LinkScriptFileExtension = ".link.sh";
-					int LinkScriptExtensionIndex = Action.CommandArguments.IndexOf(LinkScriptFileExtension, StringComparison.InvariantCultureIgnoreCase);
-					if (LinkScriptExtensionIndex != -1)
+					FileItem OriginalPrerequisiteItem = UpdatePrerequisiteItems[ItemIndex];
+					string NewPrerequisiteItemFilePath = ReplaceBaseFileName(OriginalPrerequisiteItem.AbsolutePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
+
+					if (OriginalPrerequisiteItem.AbsolutePath != NewPrerequisiteItemFilePath)
 					{
-						// We expect the script invocation to be quoted
-						int LinkScriptFilePathIndex = Action.CommandArguments.LastIndexOf("\"", LinkScriptExtensionIndex);
-						if (LinkScriptFilePathIndex == -1)
+						// OK, the prerequisite item's file name changed so we'll update it to point to our new file
+						FileItem NewPrerequisiteItem = FileItem.GetItemByPath(NewPrerequisiteItemFilePath);
+						UpdatePrerequisiteItems[ItemIndex] = NewPrerequisiteItem;
+
+						// Keep track of it so we can fix up dependencies in a second pass afterwards
+						AffectedOriginalFileItemAndNewFileItemMap.Add(OriginalPrerequisiteItem, NewPrerequisiteItem);
+
+						int ResponseExtensionIndex = OriginalPrerequisiteItem.AbsolutePath.IndexOf(ResponseFileExtension, StringComparison.InvariantCultureIgnoreCase);
+						if (ResponseExtensionIndex != -1)
 						{
-							throw new BuildException("Couldn't find link script file path in action's command arguments when hot reloading. Is the path quoted?");
+							string OriginalResponseFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath.Substring(0, ResponseExtensionIndex);
+							string OriginalResponseFilePath = OriginalResponseFilePathWithoutExtension + ResponseFileExtension;
+
+							string NewResponseFilePath = ReplaceBaseFileName(OriginalResponseFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
+
+							OriginalToNewFilePaths.Add(new FileReference(OriginalResponseFilePath), new FileReference(NewResponseFilePath));
 						}
 
-						string OriginalLinkScriptFilePathWithoutExtension = Action.CommandArguments.Substring(LinkScriptFilePathIndex + 1, (LinkScriptExtensionIndex - LinkScriptFilePathIndex) - 1);
-						string OriginalLinkScriptFilePath = OriginalLinkScriptFilePathWithoutExtension + LinkScriptFileExtension;
-
-						string NewLinkScriptFilePath = ReplaceBaseFileName(OriginalLinkScriptFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
-
-						// Copy the old response file to the new path
-						File.Copy(OriginalLinkScriptFilePath, NewLinkScriptFilePath, overwrite: true);
-
-						// Keep track of the new response file name.  We'll have to do some edits afterwards.
-						LinkScriptFilePaths.Add(NewLinkScriptFilePath);
-					}
-
-					// Update this action's list of prerequisite items too
-					List<FileItem> UpdatePrerequisiteItems = new List<FileItem>(NewAction.PrerequisiteItems);
-					for (int ItemIndex = 0; ItemIndex < UpdatePrerequisiteItems.Count; ++ItemIndex)
-					{
-						FileItem OriginalPrerequisiteItem = UpdatePrerequisiteItems[ItemIndex];
-						string NewPrerequisiteItemFilePath = ReplaceBaseFileName(OriginalPrerequisiteItem.AbsolutePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
-
-						if (OriginalPrerequisiteItem.AbsolutePath != NewPrerequisiteItemFilePath)
+						int ScriptExtensionIndex = OriginalPrerequisiteItem.AbsolutePath.IndexOf(ScriptExtension, StringComparison.InvariantCultureIgnoreCase);
+						if (ScriptExtensionIndex != -1)
 						{
-							// OK, the prerequisite item's file name changed so we'll update it to point to our new file
-							FileItem NewPrerequisiteItem = FileItem.GetItemByPath(NewPrerequisiteItemFilePath);
-							UpdatePrerequisiteItems[ItemIndex] = NewPrerequisiteItem;
+							string OriginalScriptFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath.Substring(0, ScriptExtensionIndex);
+							string OriginalScriptFilePath = OriginalScriptFilePathWithoutExtension + ScriptExtension;
 
-							// Keep track of it so we can fix up dependencies in a second pass afterwards
-							AffectedOriginalFileItemAndNewFileItemMap.Add(OriginalPrerequisiteItem, NewPrerequisiteItem);
+							string NewScriptFilePath = ReplaceBaseFileName(OriginalScriptFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
 
-							ResponseExtensionIndex = OriginalPrerequisiteItem.AbsolutePath.IndexOf(ResponseFileExtension, StringComparison.InvariantCultureIgnoreCase);
-							if (ResponseExtensionIndex != -1)
-							{
-								string OriginalResponseFilePathWithoutExtension = OriginalPrerequisiteItem.AbsolutePath.Substring(0, ResponseExtensionIndex);
-								string OriginalResponseFilePath = OriginalResponseFilePathWithoutExtension + ResponseFileExtension;
-
-								string NewResponseFilePath = ReplaceBaseFileName(OriginalResponseFilePath, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
-
-								// Copy the old response file to the new path
-								File.Copy(OriginalResponseFilePath, NewResponseFilePath, overwrite: true);
-
-								// Keep track of the new response file name.  We'll have to do some edits afterwards.
-								ResponseFilePaths.Add(NewResponseFilePath);
-							}
+							OriginalToNewFilePaths.Add(new FileReference(OriginalScriptFilePath), new FileReference(NewScriptFilePath));
 						}
 					}
-					NewAction.PrerequisiteItems = new SortedSet<FileItem>(UpdatePrerequisiteItems);
 				}
+				NewAction.PrerequisiteItems = new SortedSet<FileItem>(UpdatePrerequisiteItems);
 
 				// Update this action's list of produced items too
 				List<FileItem> UpdateProducedItems = new List<FileItem>(NewAction.ProducedItems);
@@ -1257,10 +1210,10 @@ namespace UnrealBuildTool
 					}
 				}
 
-				foreach (string ResponseFilePath in ResponseFilePaths)
+				foreach (KeyValuePair<FileReference, FileReference> Item in OriginalToNewFilePaths)
 				{
 					// Load the file up
-					string FileContents = Utils.ReadAllText(ResponseFilePath);
+					string FileContents = FileReference.ReadAllText(Item.Key);
 
 					// Replace all of the old file names with new ones
 					foreach (KeyValuePair<string, string> FileNameTuple in OriginalFileNameAndNewFileNameList_NoExtensions)
@@ -1271,29 +1224,8 @@ namespace UnrealBuildTool
 						FileContents = ReplaceBaseFileName(FileContents, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
 					}
 
-					// Overwrite the original file
-					File.WriteAllText(ResponseFilePath, FileContents, new System.Text.UTF8Encoding(false));
-				}
-
-				if (UEBuildPlatform.IsPlatformInGroup(BuildHostPlatform.Current.Platform, UnrealPlatformGroup.Unix))
-				{
-					foreach (string LinkScriptFilePath in LinkScriptFilePaths)
-					{
-						// Load the file up
-						string FileContents = Utils.ReadAllText(LinkScriptFilePath);
-
-						// Replace all of the old file names with new ones
-						foreach (KeyValuePair<string, string> FileNameTuple in OriginalFileNameAndNewFileNameList_NoExtensions)
-						{
-							string OriginalFileNameWithoutExtension = FileNameTuple.Key;
-							string NewFileNameWithoutExtension = FileNameTuple.Value;
-
-							FileContents = ReplaceBaseFileName(FileContents, OriginalFileNameWithoutExtension, NewFileNameWithoutExtension);
-						}
-
-						// Overwrite the original file
-						File.WriteAllText(LinkScriptFilePath, FileContents, new System.Text.UTF8Encoding(false));
-					}
+					// Write out the updated file location
+					FileReference.WriteAllText(Item.Value, FileContents, new System.Text.UTF8Encoding(false));
 				}
 			}
 

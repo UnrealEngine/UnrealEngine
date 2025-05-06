@@ -398,20 +398,12 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Called to allow the binary to find game modules.
+		/// Called to allow the binary to find hot reloadable modules.
 		/// </summary>
-		/// <returns>The OnlyModule if found, null if not</returns>
-		public List<UEBuildModule> FindHotReloadModules()
+		/// <returns>Enumerable of modules</returns>
+		public IEnumerable<UEBuildModule> FindHotReloadModules()
 		{
-			List<UEBuildModule> GameModules = new List<UEBuildModule>();
-			foreach (UEBuildModule Module in Modules)
-			{
-				if (Module.Rules.Context.bCanHotReload)
-				{
-					GameModules.Add(Module);
-				}
-			}
-			return GameModules;
+			return Modules.Where(x => x.Rules.Context.bCanHotReload);
 		}
 
 		/// <summary>

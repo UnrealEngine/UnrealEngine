@@ -156,6 +156,7 @@ namespace UnrealBuildTool
 			using (GlobalTracer.Instance.BuildSpan("Finding plugin modules").StartActive())
 			{
 				ModuleRulesContext PluginsModuleContext = new ModuleRulesContext(PluginsScope, RootDirectories[0]);
+				PluginsModuleContext.bCanHotReload = true;
 				FindModuleRulesForPlugins(Plugins, PluginsModuleContext, ModuleFileToContext);
 				// Plugin test target rules only
 				FindTestRulesForPlugins(Plugins, PluginsModuleContext, ModuleFileToContext, ProgramTargetFiles);
