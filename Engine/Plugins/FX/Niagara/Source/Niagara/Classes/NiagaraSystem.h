@@ -607,6 +607,7 @@ protected:
 		None,
 		RequestPending,
 		RequestPendingOnDemand,
+		RequestPendingForcedRetry,
 	};
 	ERequestCompileStatus RequestCompileStatus = ERequestCompileStatus::None;
 

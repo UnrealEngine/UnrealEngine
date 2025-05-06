@@ -3360,8 +3360,9 @@ bool UNiagaraSystem::QueryCompileComplete(bool bWait)
 	const bool ResultsConsistent = CurrentCompilation->ValidateConsistentResults(Options);
 	if (!ResultsConsistent && !CurrentCompilation->WasForced())
 	{
-		RequestCompile(true, nullptr);
-		return false;
+		ForceGraphToRecompileOnNextCheck();
+		RequestCompileStatus = ERequestCompileStatus::RequestPendingForcedRetry;
+		return true;
 	}
 
 	CurrentCompilation->Apply(Options);
@@ -3579,6 +3580,11 @@ bool UNiagaraSystem::RequestCompile(bool bForce, FNiagaraSystemUpdateContext* Op
 {
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNiagaraSystem::RequestCompile)
+
+	if (RequestCompileStatus == ERequestCompileStatus::RequestPendingForcedRetry)
+	{
+		bForce = true;
+	}
 
 	RequestCompileStatus = ERequestCompileStatus::None;
 
