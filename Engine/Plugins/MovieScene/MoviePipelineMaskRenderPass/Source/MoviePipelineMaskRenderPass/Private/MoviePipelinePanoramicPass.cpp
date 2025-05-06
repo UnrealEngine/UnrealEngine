@@ -45,7 +45,7 @@ void UMoviePipelinePanoramicPass::MoviePipelineRenderShowFlagOverride(FEngineSho
 	OutShowFlag.SetVignette(false);
 	OutShowFlag.SetSceneColorFringe(false);
 	OutShowFlag.SetPhysicalMaterialMasks(false);
-
+	OutShowFlag.SetDepthOfField(false);
 	/*if(bPathTracer)
 	{
 		OutShowFlag.SetPathTracing(true);
@@ -119,7 +119,7 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 	// Create a class to blend the Panoramic Panes into equirectangular maps. When all of the samples for a given
 	// Panorama are provided to the Blender and it is blended, it will pass the data onto the normal OutputBuilder
 	// who is none the wiser that we're handing it complex blended images instead of normal stills.
-	PanoramicOutputBlender = MakeShared<FMoviePipelinePanoramicBlender>(GetPipeline()->OutputBuilder, InPassInitSettings.BackbufferResolution);
+	PanoramicOutputBlender = MakeShared<UE::MoviePipeline::FMoviePipelinePanoramicBlender>(GetPipeline()->OutputBuilder, InPassInitSettings.BackbufferResolution);
 
 	// Allocate an OCIO extension to do color grading if needed.
 	OCIOSceneViewExtension = FSceneViewExtensions::NewExtension<FOpenColorIODisplayExtension>();
@@ -476,12 +476,15 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 	// Wait for a surface to be available to write to. This will stall the game thread while the RHI/Render Thread catch up.
 	Super::RenderSample_GameThreadImpl(InSampleState);
 
+	UMoviePipelinePrimaryConfig* PrimaryConfig = GetPipeline()->GetPipelinePrimaryConfig();
+	UMoviePipelineExecutorShot* CurrentShot = GetPipeline()->GetActiveShotList()[GetPipeline()->GetCurrentShotIndex()];
+
 	const FIntPoint PaneResolution = GetPaneResolution(InSampleState.BackbufferSize);
 	
 	// Auto-exposure is rendered for the first sample, and shared across all panes
 	if (AutoExposureViewStates.Num() && InSampleState.SpatialSampleIndex == 0 && InSampleState.TemporalSampleIndex == 0)
 	{
-		FMoviePipelineRenderPassMetrics InOutSampleState = InSampleState;
+		FMoviePipelineRenderPassMetrics InOutSampleState = UE::MoviePipeline::GetRenderPassMetrics(PrimaryConfig, CurrentShot, InSampleState, PaneResolution);
 		InOutSampleState.bAutoExposureCubePass = true;
 		InOutSampleState.BackbufferSize = PaneResolution;
 		InOutSampleState.TileIndexes = FIntPoint(-1, -1);		// Marks this as the auto exposure pass
@@ -500,6 +503,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 		Pane.Data.EyeSeparation = EyeSeparation;
 		Pane.Data.EyeConvergenceDistance = EyeConvergenceDistance;
 		Pane.Data.bUseLocalRotation = bFollowCameraOrientation;
+		Pane.Data.FilterType = Filter;
 		
 		UE::MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.Data.CameraLocation, /*Out*/ Pane.Data.CameraRotation, /*Out*/ Pane.Data.CameraLocalRotation, Pane.Data, -1, /*bInPrevPos*/ false);
 		FRotator DummyPrevLocalRot;
@@ -538,7 +542,8 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 			int32 NumEyeRenders = bStereo ? 2 : 1;
 			for (int32 EyeLoopIndex = 0; EyeLoopIndex < NumEyeRenders; EyeLoopIndex++)
 			{
-				FMoviePipelineRenderPassMetrics InOutSampleState = InSampleState;
+
+				FMoviePipelineRenderPassMetrics InOutSampleState = UE::MoviePipeline::GetRenderPassMetrics(PrimaryConfig, CurrentShot, InSampleState, PaneResolution);
 
 				// Construct a pane that will be attached to the render information
 				FPanoPane Pane;
@@ -556,6 +561,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 				Pane.Data.EyeSeparation = EyeSeparation;
 				Pane.Data.EyeConvergenceDistance = EyeConvergenceDistance;
 				Pane.Data.bUseLocalRotation = bFollowCameraOrientation;
+				Pane.Data.FilterType = Filter;
 
 				// Get the actual camera location/rotation for this particular pane, the above values are from the global camera.
 				UE::MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.Data.CameraLocation, /*Out*/ Pane.Data.CameraRotation, /*Out*/ Pane.Data.CameraLocalRotation, Pane.Data, StereoIndex, /*bInPrevPos*/ false);
@@ -576,25 +582,25 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 					SceneViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
 				}
 
-				// Create the View Family for this render. This will only contain one view to better fit into the existing
-				// architecture of MRQ we have. Calculating the view family requires calculating the FSceneView itself which
-				// is highly customized for panos. So we provide the FPanoPlane as 'raw' data that gets passed along so we can
-				// use it when we calculate our individual view.
-				TSharedPtr<FSceneViewFamilyContext> ViewFamily = CalculateViewFamily(InOutSampleState, &Pane);
-
-				EAntiAliasingMethod AAMethod = ViewFamily->Views[0]->AntiAliasingMethod;
-				const bool bRequiresHistory = (AAMethod == EAntiAliasingMethod::AAM_TemporalAA) || (AAMethod == EAntiAliasingMethod::AAM_TSR);
+				// We need to check and set the AA method first before calculating the view family, otherwise it uses the wrong
+				// AA method and doesn't apply jitter when it should.
+				const bool bRequiresHistory = (InOutSampleState.AntiAliasingMethod == EAntiAliasingMethod::AAM_TemporalAA) || (InOutSampleState .AntiAliasingMethod == EAntiAliasingMethod::AAM_TSR);
 				if (!bAllocateHistoryPerPane && bRequiresHistory)
 				{
 					if (!bHasWarnedSettings)
 					{
 						bHasWarnedSettings = true;
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Panoramic Renders do not support TAA without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off."));
+						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off."));
 					}
 					
-					FSceneView* NonConstView = const_cast<FSceneView*>(ViewFamily->Views[0]);
-					NonConstView->AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
+					InOutSampleState.AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
 				}
+
+				// Create the View Family for this render. This will only contain one view to better fit into the existing
+				// architecture of MRQ we have. Calculating the view family requires calculating the FSceneView itself which
+				// is highly customized for panos. So we provide the FPanoPlane as 'raw' data that gets passed along so we can
+				// use it when we calculate our individual view.
+				TSharedPtr<FSceneViewFamilyContext> ViewFamily = CalculateViewFamily(InOutSampleState, &Pane);
 
 				// Submit the view to be rendered.
 				TWeakObjectPtr<UTextureRenderTarget2D> ViewRenderTarget = GetOrCreateViewRenderTarget(PaneResolution);
@@ -644,7 +650,7 @@ void UMoviePipelinePanoramicPass::ScheduleReadbackAndAccumulation(const FMoviePi
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MoviePipeline_WaitForAvailableAccumulator);
 		
-		// Generate a unique PassIdentifier for this Panoramic Pane.Data. High Res tile isn't taken into account because
+		// Generate a unique PassIdentifier for this Panoramic Pane. High Res tile isn't taken into account because
 		// the same accumulator is used for all tiles.
 		FMoviePipelinePassIdentifier PanePassIdentifier = FMoviePipelinePassIdentifier(FString::Printf(TEXT("%s_x%d_y%d"), *PassIdentifier.Name, InPane.Data.VerticalStepIndex, InPane.Data.HorizontalStepIndex));
 		SampleAccumulator = AccumulatorPool->BlockAndGetAccumulator_GameThread(InSampleState.OutputState.OutputFrameNumber, PanePassIdentifier);

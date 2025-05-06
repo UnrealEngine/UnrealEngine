@@ -10,6 +10,7 @@
 #include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
 #include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/Nodes/MovieGraphDeferredPanoramicPassNode.h"
+#include "MoviePipelinePanoramicBlenderBase.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderOverlappedImage.h"
@@ -18,39 +19,245 @@
 
 namespace UE::MovieGraph::Rendering
 {
-FMovieGraphOutputMergerFrame FMovieGraphPanoramicBlender::MovieGraphDummyOutputFrame;
-TQueue<FMovieGraphOutputMergerFrame> FMovieGraphPanoramicBlender::MovieGraphDummyOutputQueue;
+	struct FMovieGraphPanoSampleState : public FMovieGraphSampleState
+	{
+		virtual TSharedRef<FMovieGraphSampleState> Copy() const override
+		{
+			return MakeShared<FMovieGraphPanoSampleState>(*this);
+		}
+
+		UE::MoviePipeline::FPanoramicPane Pane;
+	};
+
+	static_assert(std::is_base_of<FMovieGraphSampleState, FMovieGraphPanoSampleState>::value,
+		"PanoSampleState must inherit from FMovieGraphSampleState due to shared basecode that does static casting.");
+
+	class FMovieGraphPanoramicBlender : public UE::MovieGraph::IMovieGraphOutputMerger
+	{
+	public:
+		FMovieGraphPanoramicBlender(TSharedPtr<UE::MovieGraph::IMovieGraphOutputMerger> InOutputMerger, const FIntPoint InOutputResolution)
+		{
+			OutputMerger = InOutputMerger;
+			OutputResolution = InOutputResolution;
+		}
+
+		static FMovieGraphOutputMergerFrame MovieGraphDummyOutputFrame;
+		static TQueue<FMovieGraphOutputMergerFrame> MovieGraphDummyOutputQueue;
+
+		virtual FMovieGraphOutputMergerFrame& AllocateNewOutputFrame_GameThread(const int32 InRenderedFrameNumber) override
+		{
+			// Unsupported, the main Output Builder should be the one tracking this.
+			// Since these are references we have to return something, so we return some dummy data.
+			check(0);
+			return MovieGraphDummyOutputFrame;
+		}
+
+		virtual FMovieGraphOutputMergerFrame& GetOutputFrame_GameThread(const int32 InRenderedFrameNumber) override
+		{
+			// Unsupported, the main Output Builder should be the one tracking this.
+			check(0);
+			return MovieGraphDummyOutputFrame;
+		}
+		virtual void OnCompleteRenderPassDataAvailable_AnyThread(TUniquePtr<FImagePixelData>&& InData)
+		{
+
+			// Copy the payload at the start, because it will get destroyed when the pixel data is moved to a task, which then
+			// uses it and discards it before this function finishes.
+			TSharedRef<FMovieGraphPanoSampleState> DataPayload = StaticCastSharedRef<FMovieGraphPanoSampleState>(InData->GetPayload<FMovieGraphPanoSampleState>()->Copy());
+			
+			// This function is called every time a sample comes in from the GPU (after being accumulated) and needs to handle
+			// multiple samples from multiple frames being in flight at once. First step is to search to see if we're already
+			// working on an output frame for this sample.
+			FPoolEntry* TargetBlender = nullptr;
+			{
+				// Do a quick lock while we're iterating/adding to the PendingData array so a second sample
+				// doesn't come in mid iteration.
+				FScopeLock ScopeLock(&GlobalQueueDataMutex);
+
+				for (TUniquePtr<FPoolEntry>& Item : PendingData)
+				{
+					if (Item->OutputFrameNumber == DataPayload->TraversalContext.Time.OutputFrameNumber && Item->bActive)
+					{
+						TargetBlender = Item.Get();
+						break;
+					}
+				}
+
+				if (!TargetBlender)
+				{
+					// UE_LOG(LogMovieRenderPipeline, Log, TEXT("Starting a new Output Frame in the Panoramic Blender for frame: %d"), DataPayload->SampleState.OutputState.OutputFrameNumber);
+
+					// If we didn't find a blender already working on this frame, we'll try to re-use a previously allocated blender.
+					for (TUniquePtr<FPoolEntry>& Item : PendingData)
+					{
+						if (!Item->bActive)
+						{
+							TargetBlender = Item.Get();
+						}
+					}
+
+					// If we still don't have a target blender, then this is a new one and we need to allocate an entry.
+					if (!TargetBlender)
+					{
+						TUniquePtr<FPoolEntry> NewEntry = MakeUnique<FPoolEntry>();
+						int32 NewIndex = PendingData.Add(MoveTemp(NewEntry));
+						TargetBlender = PendingData[NewIndex].Get();
+					}
+
+					check(TargetBlender);
+
+					// If we were already working on this frame, the first for loop through the pending data would have found it.
+					// So we know that if we get here, that we need to initialize whatever blender we ended up with.
+					TargetBlender->OutputFrameNumber = DataPayload->TraversalContext.Time.OutputFrameNumber;
+					TargetBlender->bActive = true;
+					TargetBlender->NumCompletedAccumulations = 0;
+					TargetBlender->Blender.Initialize(OutputResolution);
+				}
+			}
+
+			// This can get called later (due to blending being async) so only capture by value.
+			auto OnDebugSampleAvailable = [
+			DataPayloadCopy = DataPayload->Copy(),
+			WeakOutputMerger = OutputMerger](FLinearColor* Data, FIntPoint Resolution)
+				{
+					TSharedRef<FMovieGraphPanoSampleState> PayloadAsPano = StaticCastSharedRef<FMovieGraphPanoSampleState>(DataPayloadCopy);
+					if(!PayloadAsPano->bWriteSampleToDisk)
+					{
+						return;
+					}
+
+					if (PayloadAsPano->Pane.EyeIndex >= 0)
+					{
+						PayloadAsPano->Debug_OverrideFilename = FString::Printf(TEXT("/%s_PaneX_%d_PaneY_%dEye_%d-Blended.%d"),
+							*PayloadAsPano->TraversalContext.RenderDataIdentifier.LayerName, PayloadAsPano->Pane.HorizontalStepIndex,
+							PayloadAsPano->Pane.VerticalStepIndex, PayloadAsPano->Pane.EyeIndex, PayloadAsPano->TraversalContext.Time.OutputFrameNumber);
+					}
+					else
+					{
+						PayloadAsPano->Debug_OverrideFilename = FString::Printf(TEXT("/%s_PaneX_%d_PaneY_%d-Blended.%d"),
+							*PayloadAsPano->TraversalContext.RenderDataIdentifier.LayerName, PayloadAsPano->Pane.HorizontalStepIndex,
+							PayloadAsPano->Pane.VerticalStepIndex, PayloadAsPano->TraversalContext.Time.OutputFrameNumber);
+					}
+					
+					// We have to copy the memory because the blender is going to re-use it.
+					TArray64<FLinearColor> BlendDataCopy = TArray64<FLinearColor>(Data, Resolution.X * Resolution.Y);
+					TUniquePtr<TImagePixelData<FLinearColor>> FinalPixelData = MakeUnique<TImagePixelData<FLinearColor>>(Resolution, MoveTemp(BlendDataCopy), PayloadAsPano->Copy());
+					
+					if (ensure(WeakOutputMerger.IsValid()))
+					{
+						WeakOutputMerger.Pin()->OnSingleSampleDataAvailable_AnyThread(MoveTemp(FinalPixelData));
+					}
+				};
+
+			// Now that we know which blender we're trying to accumulate to, we can just send the data to it directly. We're already
+			// on a task thread, and the blending process supports multiple task threads working on blending at the same time.
+			TargetBlender->Blender.BlendSample_AnyThread(MoveTemp(InData), DataPayload->Pane, OnDebugSampleAvailable);
+			
+			// Checking to see if this is the last sample is slightly complicated, because we can have multiple threads in this function at the same time.
+			// Inside the blender, it only lets one thread increment the sample count at the same time, but that means when we look at it, we need to
+			// go through the same lock so that we don't have two threads (in this function) read the value, and both decide they're the last sample.
+			
+			{
+				// We put this behind our lock just so that we don't have two threads get the same value one after the other and still decide
+				// they're the last.
+				FScopeLock ScopeLock(&GlobalQueueDataMutex);
+				TargetBlender->NumCompletedAccumulations++;
+			
+				int32 NumCompletedAccumulations = TargetBlender->NumCompletedAccumulations;
+				const bool bLastSample = NumCompletedAccumulations == DataPayload->Pane.NumHorizontalSteps * DataPayload->Pane.NumVerticalSteps;
+			
+				if (bLastSample)
+				{
+					// BlendSample_AnyThread returns immediately and we'll increment it as completed, so if this is the last sample,
+					// we'll wait for the outstanding work to finish.
+					{
+						TargetBlender->Blender.TaskConcurrencyLimiter->Wait();
+					}
+
+					if (ensure(OutputMerger.IsValid()))
+					{
+						TUniquePtr<TImagePixelData<FLinearColor> > FinalPixelData = MakeUnique<TImagePixelData<FLinearColor>>(OutputResolution, DataPayload->Copy());
+						TargetBlender->Blender.FetchFinalPixelDataLinearColor(FinalPixelData->Pixels);
+			
+						OutputMerger.Pin()->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(FinalPixelData));
+					}
+			
+					// Release the pool item so future frames can use it.
+					TargetBlender->bActive = false;
+				}
+			}
+		}
+		virtual void OnSingleSampleDataAvailable_AnyThread(TUniquePtr<FImagePixelData>&& InData) override
+		{
+			// This is used for debug output, just pass it straight through.
+			ensure(OutputMerger.IsValid());
+			OutputMerger.Pin()->OnSingleSampleDataAvailable_AnyThread(MoveTemp(InData));
+		}
+		virtual void AbandonOutstandingWork() override
+		{
+			// Not implemented
+			check(0);
+		}
+		virtual int32 GetNumOutstandingFrames() const
+		{
+			// Not implemented (this function isn't called anywhere right now)
+			return 0;
+		}
+		virtual TQueue<FMovieGraphOutputMergerFrame>& GetFinishedFrames()
+		{
+			// Not implemented
+			check(0);
+			return MovieGraphDummyOutputQueue;
+		}
+
+	private:
+		struct FPoolEntry
+		{
+			UE::MoviePipeline::FMoviePipelinePanoramicBlenderBase Blender;
+			bool bActive;
+			int32 OutputFrameNumber;
+			std::atomic<int32> NumCompletedAccumulations;
+		};
+
+		// Pool entries are allocated as pointers on the heap so that if the array is resized while a thread is
+		// working on a previous frame, it doesn't have the memory moved out from underneath it.
+		TArray<TUniquePtr<FPoolEntry>> PendingData;
+
+		FCriticalSection GlobalQueueDataMutex;
+
+		FIntPoint OutputResolution;
+
+		TWeakPtr<UE::MovieGraph::IMovieGraphOutputMerger> OutputMerger;
+	};
+
+	FMovieGraphOutputMergerFrame FMovieGraphPanoramicBlender::MovieGraphDummyOutputFrame;
+	TQueue<FMovieGraphOutputMergerFrame> FMovieGraphPanoramicBlender::MovieGraphDummyOutputQueue;
 
 FMovieGraphDeferredPanoramicPass::FMovieGraphDeferredPanoramicPass()
 {
 }
 
-namespace
+static void GetFieldOfView(float& OutHorizontal, float& OutVertical)
 {
-	void GetFieldOfView(float& OutHorizontal, float& OutVertical)
-	{
-		// Hard-coded for the moment as we don't support stereo or allowing users to override the pane FOV
-		OutHorizontal = 90.f;
-		OutVertical = 90.f;
-	}
+	// Hard-coded for the moment as we don't support stereo or allowing users to override the pane FOV
+	OutHorizontal = 90.f;
+	OutVertical = 90.f;
+}
 
-	FIntPoint GetPaneResolution(const FIntPoint& InSize)
-	{
-		// We calculate a different resolution than the final output resolution.
-		float HorizontalFoV;
-		float VerticalFoV;
-		GetFieldOfView(HorizontalFoV, VerticalFoV);
+static FIntPoint GetPaneResolution(const FIntPoint& InSize)
+{
+	// We calculate a different resolution than the final output resolution.
+	float HorizontalFoV;
+	float VerticalFoV;
+	GetFieldOfView(HorizontalFoV, VerticalFoV);
 
-		// Horizontal FoV is a proportion of the global horizontal resolution
-		// ToDo: We might have to check which is higher, if numVerticalPanes > numHorizontalPanes this math might be backwards.
-		float HorizontalRes = (HorizontalFoV / 360.0f) * InSize.X;
-		float Intermediate = FMath::Tan(FMath::DegreesToRadians(VerticalFoV) * 0.5f) / FMath::Tan(FMath::DegreesToRadians(HorizontalFoV) * 0.5f);
-		float VerticalRes = HorizontalRes * Intermediate;
+	// Horizontal FoV is a proportion of the global horizontal resolution
+	// ToDo: We might have to check which is higher, if numVerticalPanes > numHorizontalPanes this math might be backwards.
+	float HorizontalRes = (HorizontalFoV / 360.0f) * InSize.X;
+	float Intermediate = FMath::Tan(FMath::DegreesToRadians(VerticalFoV) * 0.5f) / FMath::Tan(FMath::DegreesToRadians(HorizontalFoV) * 0.5f);
+	float VerticalRes = HorizontalRes * Intermediate;
 
-		return FIntPoint(FMath::CeilToInt(HorizontalRes), FMath::CeilToInt(VerticalRes));
-	}
-
-
+	return FIntPoint(FMath::CeilToInt(HorizontalRes), FMath::CeilToInt(VerticalRes));
 }
 
 void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> InRenderer, TWeakObjectPtr<UMovieGraphImagePassBaseNode> InRenderPassNode, const FMovieGraphRenderPassLayerData& InLayer)
@@ -272,8 +479,9 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 
 	if (!bHasPrintedRenderingInfo)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Set-up Deferred Panoramic Renderer: %s Layer: %s PaneResolution: [%d, %d] PaneCount: [%d, %d] bPageToSystemMemory: %d bAutoExposurePass: %d"),
+		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Set-up Deferred Panoramic Renderer: %s Layer: %s OutputRes: [%d, %d] PaneRes: [%d, %d] PaneCount: [%d, %d] bPageToSystemMemory: %d bAutoExposurePass: %d"),
 			*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName,
+			DesiredOutputResolution.X, DesiredOutputResolution.Y,
 			PaneResolution.X, PaneResolution.Y, ParentNodeThisFrame->NumHorizontalSteps, ParentNodeThisFrame->NumVerticalSteps,
 			ParentNodeThisFrame->GetEnablePageToSystemMemory(), AutoExposureViewStates.Num() > 0);
 
@@ -305,7 +513,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					Data.PrevOriginalCameraLocation = PrevTransform.GetLocation();
 					Data.PrevOriginalCameraRotation = FRotator(PrevTransform.GetRotation());
 
-					constexpr int32 StereoIndex = 0;
+					constexpr int32 StereoIndex = -1;
 					Data.EyeIndex = StereoIndex;
 					Data.VerticalStepIndex = PaneY;
 					Data.HorizontalStepIndex = PaneX;
@@ -315,6 +523,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					Data.EyeConvergenceDistance = 0.f;
 					Data.bUseLocalRotation = ParentNodeThisFrame->bFollowCameraOrientation;
 					Data.Resolution = PaneResolution;
+					Data.FilterType = ParentNodeThisFrame->Filter;
 
 					// The calculations above are for the main camera, now transform this pane's information to be specific to the current pane.
 					bool bInPrevPos = false;
@@ -325,10 +534,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					UE::MoviePipeline::Panoramic::GetCameraOrientationForStereo(Data.PrevCameraLocation, Data.PrevCameraRotation, DummyPrevLocalRot, Data, StereoIndex, bInPrevPos);
 
 					GetFieldOfView(Data.HorizontalFieldOfView, Data.VerticalFieldOfView);
-
 				}
-
-
 
 				UTextureRenderTarget2D* RenderTarget = GraphRenderer->GetOrCreateViewRenderTarget(RenderTargetInitParams, RenderDataIdentifier);
 				FRenderTarget* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
@@ -361,7 +567,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				CameraInfo.SamplingParams.SpatialSampleIndex = SpatialIndex;
 				CameraInfo.SamplingParams.SpatialSampleCount = NumSpatialSamples;
 				CameraInfo.SamplingParams.SeedOffset = 0;
-				CameraInfo.ProjectionMatrixJitterAmount = FVector2D(0.f, 0.f);
+				CameraInfo.ProjectionMatrixJitterAmount = FVector2D((SpatialShiftAmount.X) * 2.0f / (float)PaneResolution.X, SpatialShiftAmount.Y * -2.0f / (float)PaneResolution.Y);
 				CameraInfo.bUseCameraManagerPostProcess = !bRenderAllCameras;
 				CameraInfo.ViewInfo.ClearOverscan();
 				
@@ -370,6 +576,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					CameraInfo.ViewInfo.Location = Data.CameraLocation;
 					CameraInfo.ViewInfo.Rotation = Data.CameraRotation;
 					CameraInfo.ViewInfo.PreviousViewTransform = FTransform(Data.PrevCameraRotation, Data.PrevCameraLocation, FVector::OneVector);
+					CameraInfo.ViewInfo.bConstrainAspectRatio = false;
 				}
 
 				// The Scene View Family must be constructed first as the FSceneView needs it to be constructed
@@ -398,6 +605,26 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 
 				CalculateProjectionMatrix(CameraInfo, SceneViewInitOptions, PaneResolution, PaneResolution);
 
+				float MinZ = GNearClippingPlane;
+				const float MaxZ = MinZ;
+				// Avoid zero ViewFOV's which cause divide by zero's in projection matrix
+				const float MatrixFOV = FMath::Max(0.001f, Data.HorizontalFieldOfView) * (float)PI / 360.0f;
+				// ToDo: I think this is a FMath::DegreesToRadians, easier to read that way than PI/360
+				Data.NearClippingPlane = MinZ;
+
+				static_assert((int32)ERHIZBuffer::IsInverted != 0, "ZBuffer should be inverted");
+
+				float XAxisMultiplier = 1.f;
+				float YAxisMultiplier = 1.f;
+				SceneViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(
+					MatrixFOV,
+					MatrixFOV,
+					XAxisMultiplier,
+					YAxisMultiplier,
+					MinZ,
+					MaxZ
+				);
+
 				// Construct a View to go within this family.
 				FSceneView* NewView = CreateSceneView(SceneViewInitOptions, ViewFamily, CameraInfo);
 
@@ -419,7 +646,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				FCanvas Canvas = FCanvas(RenderTargetResource, HitProxyConsumer, GraphRenderer->GetWorld(), GraphRenderer->GetWorld()->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, DPIScale);
 
 				// Construct the sample state that reflects the current render sample
-				UE::MovieGraph::FMovieGraphSampleState SampleState;
+				FMovieGraphPanoSampleState SampleState;
 				{
 					// Take our per-frame Traversal Context and update it with context specific to this sample.
 					FMovieGraphTraversalContext UpdatedTraversalContext = InFrameTraversalContext;
@@ -429,16 +656,16 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					UpdatedTraversalContext.RenderDataIdentifier = RenderDataIdentifier;
 
 					SampleState.TraversalContext = MoveTemp(UpdatedTraversalContext);
-					SampleState.OverscannedResolution = PaneResolution;
+					SampleState.OverscannedResolution = DesiredOutputResolution;
 					SampleState.UnpaddedTileSize = PaneResolution;
 					SampleState.BackbufferResolution = PaneResolution;
 					SampleState.AccumulatorResolution = PaneResolution;
 					SampleState.bWriteSampleToDisk = bWriteAllSamples;
-					SampleState.bRequiresAccumulator = true;
-					SampleState.bFetchFromAccumulator = InTimeData.bIsLastTemporalSampleForFrame && (SpatialIndex == (NumSpatialSamples - 1)) && bIsLastPane;
-					SampleState.OverlappedPad = FIntPoint(0, 0);;
-					SampleState.OverlappedOffset = FIntPoint(0, 0);;
-					SampleState.OverlappedSubpixelShift = FVector2D(0.f, 0.f);
+					SampleState.bRequiresAccumulator = InTimeData.bRequiresAccumulator || (NumSpatialSamples > 1);
+					SampleState.bFetchFromAccumulator = InTimeData.bIsLastTemporalSampleForFrame && (SpatialIndex == (NumSpatialSamples - 1));
+					SampleState.OverlappedPad = FIntPoint(0, 0);
+					SampleState.OverlappedOffset = FIntPoint(0, 0);
+					SampleState.OverlappedSubpixelShift = FVector2D(0.5, 0.5);
 					SampleState.OverscanFraction = 0.f;
 					SampleState.CropRectangle = FIntRect(0, 0, DesiredOutputResolution.X, DesiredOutputResolution.Y); // ToDo: Output resolution will be forced to a 2:1 ratio but this currently respects what the user put in.
 					SampleState.bAllowOCIO = ParentNodeThisFrame->GetAllowOCIO();
@@ -446,6 +673,12 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					SampleState.SceneCaptureSource = SceneCaptureSource;
 					SampleState.CompositingSortOrder = 10;
 					SampleState.RenderLayerIndex = LayerData.LayerIndex;
+					SampleState.Pane = Data;
+
+					// The TileX and TileY are hard-coded to zero to match the MoviePipeline version which did support tiles.
+					SampleState.Debug_OverrideFilename = FString::Printf(TEXT("/%s_SS_%d_TS_%d_TileX_0_TileY_0_PaneX_%d_PaneY_%d.%d"),
+						*SampleState.TraversalContext.RenderDataIdentifier.LayerName, SpatialIndex, InTimeData.TemporalSampleIndex,
+						PaneX, PaneY, InTimeData.OutputFrameNumber);
 				}
 
 				ApplyMovieGraphOverridesToSampleState(SampleState);
@@ -499,12 +732,19 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 TSharedRef<::MoviePipeline::IMoviePipelineAccumulationArgs> FMovieGraphDeferredPanoramicPass::GetOrCreateAccumulator(const TObjectPtr<UMovieGraphDefaultRenderer> InGraphRenderer, const FMovieGraphSampleState& InSampleState) const
 {
 	const FMoviePipelineAccumulatorPoolPtr SampleAccumulatorPool = InGraphRenderer->GetOrCreateAccumulatorPool<FImageOverlappedAccumulator>();
-	const DefaultRenderer::FSurfaceAccumulatorPool::FInstancePtr AccumulatorInstance = SampleAccumulatorPool->GetAccumulatorInstance_GameThread<FImageOverlappedAccumulator>(InSampleState.TraversalContext.Time.OutputFrameNumber, InSampleState.TraversalContext.RenderDataIdentifier);
 
+	// Because this is a virtual function and we need to get data out of the polymorphic SampleState 
+	TSharedRef<FMovieGraphPanoSampleState> PanoSampleState = StaticCastSharedRef<FMovieGraphPanoSampleState>(InSampleState.Copy());
+	// Generate a unique PassIdentifier for this Panoramic Pane, to ensure each pane gets its own accumulator.
+	FMovieGraphRenderDataIdentifier RenderDataIdentifierCopy = RenderDataIdentifier;
+	RenderDataIdentifierCopy.SubResourceName = FString::Printf(TEXT("%s_x%d_y%d"), *RenderDataIdentifier.SubResourceName, PanoSampleState->Pane.HorizontalStepIndex, PanoSampleState->Pane.VerticalStepIndex);
+
+
+	const DefaultRenderer::FSurfaceAccumulatorPool::FInstancePtr AccumulatorInstance = SampleAccumulatorPool->GetAccumulatorInstance_GameThread<FImageOverlappedAccumulator>(InSampleState.TraversalContext.Time.OutputFrameNumber, RenderDataIdentifierCopy);
 	TSharedRef<FMovieGraphRenderDataAccumulationArgs> AccumulationArgs = MakeShared<FMovieGraphRenderDataAccumulationArgs>();
 	AccumulationArgs->OutputMerger = PanoramicOutputBlender;
 	AccumulationArgs->ImageAccumulator = StaticCastSharedPtr<FImageOverlappedAccumulator>(AccumulatorInstance->Accumulator);
-	AccumulationArgs->AccumulatorInstance = SampleAccumulatorPool->GetAccumulatorInstance_GameThread<FImageOverlappedAccumulator>(InSampleState.TraversalContext.Time.OutputFrameNumber, InSampleState.TraversalContext.RenderDataIdentifier);
+	AccumulationArgs->AccumulatorInstance = AccumulatorInstance;
 
 	return AccumulationArgs;
 }

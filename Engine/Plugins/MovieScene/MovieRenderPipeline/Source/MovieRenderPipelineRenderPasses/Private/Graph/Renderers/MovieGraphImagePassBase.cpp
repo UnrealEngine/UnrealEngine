@@ -497,17 +497,20 @@ void FMovieGraphImagePassBase::PostRendererSubmission(
 	TSharedRef<FMovieGraphRenderDataAccumulationArgs> AccumulationArgs =
 		StaticCastSharedRef<FMovieGraphRenderDataAccumulationArgs>(GetOrCreateAccumulator(GraphRenderer, InSampleState));
 
-	auto OnSurfaceReadbackFinished = [this, InSampleState, AccumulationArgs](TUniquePtr<FImagePixelData>&& InPixelData)
+	// Panoramic renders need sample state to be polymorphic, so we don't want to capture the parameter by value.
+	TSharedRef<UE::MovieGraph::FMovieGraphSampleState> SampleStateCopy = InSampleState.Copy();
+
+	auto OnSurfaceReadbackFinished = [this, SampleStateCopy, AccumulationArgs](TUniquePtr<FImagePixelData>&& InPixelData)
 	{
 		FAccumulatorSampleFunc AccumulateFunction = GetAccumulateSampleFunction();
 		
-		const UE::Tasks::TTask<void> Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [PixelData = MoveTemp(InPixelData), InSampleState, AccumulationArgs, AccumulateFunction]() mutable
+		const UE::Tasks::TTask<void> Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [PixelData = MoveTemp(InPixelData), SampleStateCopy, AccumulationArgs, AccumulateFunction]() mutable
 		{
 			// Enqueue a encode for this frame onto our worker thread.
-			AccumulateFunction(MoveTemp(PixelData), InSampleState, AccumulationArgs);
+			AccumulateFunction(MoveTemp(PixelData), SampleStateCopy, AccumulationArgs);
 
 			// We have to defer clearing the accumulator until after sample accumulation has finished
-			if (InSampleState.bFetchFromAccumulator)
+			if (SampleStateCopy->bFetchFromAccumulator)
 			{
 				// Final sample has now been executed, free the accumulator for reuse.
 				AccumulationArgs->AccumulatorInstance->SetIsActive(false);
@@ -559,11 +562,12 @@ TFunction<void(TUniquePtr<FImagePixelData>&&)> FMovieGraphImagePassBase::MakeFor
 	// TODO: Is this correct? The prior code is *slightly* different.
 	TSharedRef<FMovieGraphRenderDataAccumulationArgs> AccumulationArgs =
 		StaticCastSharedRef<FMovieGraphRenderDataAccumulationArgs>(GetOrCreateAccumulator(GraphRenderer, InSampleState));
+	TSharedRef<FMovieGraphSampleState> SampleStateCopy = InSampleState.Copy();
 
 	// The legacy surface reader takes the payload just so it can shuffle it into our callback, but we can just include the data
 	// directly in the callback, so this is just a dummy payload.
 	TSharedRef<FImagePixelDataPayload, ESPMode::ThreadSafe> FramePayload = MakeShared<FImagePixelDataPayload, ESPMode::ThreadSafe>();
-	auto Callback = [this, InSampleState, FramePayload, AccumulationArgs](TUniquePtr<FImagePixelData>&& InPixelData)
+	auto Callback = [this, SampleStateCopy, FramePayload, AccumulationArgs](TUniquePtr<FImagePixelData>&& InPixelData)
 	{
 		// Transfer the framePayload to the returned data
 		TUniquePtr<FImagePixelData> PixelDataWithPayload = nullptr;
@@ -593,13 +597,13 @@ TFunction<void(TUniquePtr<FImagePixelData>&&)> FMovieGraphImagePassBase::MakeFor
 
 		FAccumulatorSampleFunc AccumulateFunction = GetAccumulateSampleFunction();
 
-		UE::Tasks::TTask<void> Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [PixelData = MoveTemp(PixelDataWithPayload), InSampleState, AccumulationArgs, AccumulateFunction]() mutable
+		UE::Tasks::TTask<void> Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [PixelData = MoveTemp(PixelDataWithPayload), SampleStateCopy, AccumulationArgs, AccumulateFunction]() mutable
 		{
 			// Enqueue a encode for this frame onto our worker thread.
-			AccumulateFunction(MoveTemp(PixelData), InSampleState, AccumulationArgs);
+			AccumulateFunction(MoveTemp(PixelData), SampleStateCopy, AccumulationArgs);
 
 			// We have to defer clearing the accumulator until after sample accumulation has finished
-			if (InSampleState.bFetchFromAccumulator)
+			if (SampleStateCopy->bFetchFromAccumulator)
 			{
 				// Final sample has now been executed, free the accumulator for reuse.
 				AccumulationArgs->AccumulatorInstance->SetIsActive(false);
@@ -631,7 +635,7 @@ FMovieGraphImagePassBase::FAccumulatorSampleFunc FMovieGraphImagePassBase::GetAc
 	return AccumulateSample_TaskThread;
 }
 
-void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, const ::UE::MovieGraph::FMovieGraphSampleState InSampleState, const TSharedRef<::MoviePipeline::IMoviePipelineAccumulationArgs> InAccumulatorArgs)
+void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, const TSharedRef<::UE::MovieGraph::FMovieGraphSampleState> InSampleState, const TSharedRef<::MoviePipeline::IMoviePipelineAccumulationArgs> InAccumulatorArgs)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MoviePipeline_AccumulateSample);
 		
@@ -639,7 +643,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 
 	// Associate the sample state with the image as payload data, this allows downstream systems to fetch the values without us having to store the data
 	// separately and ensure they stay paired the whole way down.
-	TSharedPtr<FMovieGraphSampleState> SampleStatePayload = MakeShared<FMovieGraphSampleState>(InSampleState);
+	TSharedPtr<FMovieGraphSampleState> SampleStatePayload = InSampleState->Copy();
 	SamplePixelData->SetPayload(StaticCastSharedPtr<IImagePixelDataPayload>(SampleStatePayload));
 
 	const TSharedRef<FMovieGraphRenderDataAccumulationArgs, ESPMode::ThreadSafe> AccumulatorArgs = StaticCastSharedRef<FMovieGraphRenderDataAccumulationArgs>(InAccumulatorArgs);

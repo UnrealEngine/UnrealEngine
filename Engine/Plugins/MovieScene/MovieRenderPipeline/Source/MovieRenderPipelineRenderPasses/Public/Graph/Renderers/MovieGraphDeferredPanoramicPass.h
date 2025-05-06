@@ -7,62 +7,6 @@
 
 namespace UE::MovieGraph::Rendering
 {
-
-	class FMovieGraphPanoramicBlender : public UE::MovieGraph::IMovieGraphOutputMerger
-	{
-	public:
-		FMovieGraphPanoramicBlender(TSharedPtr<UE::MovieGraph::IMovieGraphOutputMerger> InOutputMerger, const FIntPoint InOutputResolution)
-		{
-			OutputMerger = InOutputMerger;
-		}
-
-		static FMovieGraphOutputMergerFrame MovieGraphDummyOutputFrame;
-		static TQueue<FMovieGraphOutputMergerFrame> MovieGraphDummyOutputQueue;
-
-		virtual FMovieGraphOutputMergerFrame& AllocateNewOutputFrame_GameThread(const int32 InRenderedFrameNumber) override
-		{
-			// Unsupported, the main Output Builder should be the one tracking this.
-			check(0);
-			return MovieGraphDummyOutputFrame;
-		}
-
-		virtual FMovieGraphOutputMergerFrame& GetOutputFrame_GameThread(const int32 InRenderedFrameNumber) override
-		{
-			// Unsupported, the main Output Builder should be the one tracking this.
-			check(0);
-			return MovieGraphDummyOutputFrame;
-		}
-		virtual void OnCompleteRenderPassDataAvailable_AnyThread(TUniquePtr<FImagePixelData>&& InData)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("OnCompleteRenderPassDataAvailable_AnyThread"));
-		}
-		virtual void OnSingleSampleDataAvailable_AnyThread(TUniquePtr<FImagePixelData>&& InData) override
-		{
-			// This is used for debug output, just pass it straight through.
-			ensure(OutputMerger.IsValid());
-			OutputMerger.Pin()->OnSingleSampleDataAvailable_AnyThread(MoveTemp(InData));
-		}
-		virtual void AbandonOutstandingWork() override
-		{
-			// Not implemented
-			check(0);
-		}
-		virtual int32 GetNumOutstandingFrames() const
-		{
-			return 0; // temp
-		}
-		virtual TQueue<FMovieGraphOutputMergerFrame>& GetFinishedFrames()
-		{
-			// Not implemented
-			check(0);
-			return MovieGraphDummyOutputQueue;
-		}
-
-	private:
-		TWeakPtr<UE::MovieGraph::IMovieGraphOutputMerger> OutputMerger;
-
-	};
-
 	struct MOVIERENDERPIPELINERENDERPASSES_API FMovieGraphDeferredPanoramicPass : public FMovieGraphImagePassBase
 	{
 		FMovieGraphDeferredPanoramicPass();
@@ -98,7 +42,7 @@ namespace UE::MovieGraph::Rendering
 		bool bHasPrintedWarnings = false;
 		FMovieGraphRenderDataIdentifier RenderDataIdentifier;
 		FMovieGraphRenderPassLayerData LayerData;
-		TSharedPtr<FMovieGraphPanoramicBlender> PanoramicOutputBlender;
+		TSharedPtr<UE::MovieGraph::IMovieGraphOutputMerger> PanoramicOutputBlender;
 		
 	};
 }

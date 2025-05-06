@@ -4,12 +4,28 @@
 #include "Graph/Renderers/MovieGraphDeferredPanoramicPass.h"
 #include "MoviePipelineTelemetry.h"
 
+UMovieGraphDeferredPanoramicNode::UMovieGraphDeferredPanoramicNode()
+	: NumHorizontalSteps(8)
+	, NumVerticalSteps(3)
+	, bFollowCameraOrientation(true)
+	, bAllocateHistoryPerPane(false)
+	, bPageToSystemMemory(false)
+	, SpatialSampleCount(1)
+	, AntiAliasingMethod(EAntiAliasingMethod::AAM_TSR)
+	, Filter(EMoviePipelinePanoramicFilterType::Bilinear)
+	, bWriteAllSamples(false)
+	, bDisableToneCurve(false)
+	, bAllowOCIO(true)
+	, ViewModeIndex(VMI_Lit)
+{}
+
 FEngineShowFlags UMovieGraphDeferredPanoramicNode::GetShowFlags() const
 {
-	FEngineShowFlags Flags(ESFIM_Game);
+	FEngineShowFlags Flags = Super::GetShowFlags();
 	Flags.SetVignette(false);
 	Flags.SetSceneColorFringe(false);
 	Flags.SetPhysicalMaterialMasks(false);
+	Flags.SetDepthOfField(false);
 
 	return Flags;
 }

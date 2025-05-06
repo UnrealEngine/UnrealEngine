@@ -1,18 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Engine/Scene.h"
-#include "Engine/Engine.h"
-#include "MovieRenderPipelineDataTypes.h"
-#include "Evaluation/MovieSceneTimeTransform.h"
-#include "Misc/FrameNumber.h"
-#include "Math/Range.h"
-#include "Misc/FrameRate.h"
-#include "Evaluation/MovieSceneSequenceHierarchy.h"
-#include "MovieSceneSequenceID.h"
 #include "CineCameraComponent.h"
+#include "CoreMinimal.h"
+#include "Engine/Engine.h"
+#include "Engine/Scene.h"
+#include "Evaluation/MovieSceneSequenceHierarchy.h"
+#include "Evaluation/MovieSceneTimeTransform.h"
+#include "Math/Range.h"
+#include "Misc/FrameNumber.h"
+#include "Misc/FrameRate.h"
+#include "MoviePipelinePanoramicBlenderBase.h"
 #include "MoviePipelineQueue.h"
+#include "MovieRenderPipelineDataTypes.h"
+#include "MovieSceneSequenceID.h"
 
 // Forward Declare
 class UClass;
@@ -162,8 +163,11 @@ namespace UE
 {
 	namespace MovieRenderPipeline
 	{
+		/** Finds UMoviePipelineSetting classes declared in the project using the asset registry, potentially including blueprint implemented classes. */
 		MOVIERENDERPIPELINECORE_API TArray<UClass*> FindMoviePipelineSettingClasses(UClass* InBaseClass, const bool bIncludeBlueprints = true);
+		/** Anti-aliasing is defined as a Project Setting, and then MRG can optionally override it. Utility function for getting the project setting and optionally applying the MRQ override to the return value. */
 		MOVIERENDERPIPELINECORE_API EAntiAliasingMethod GetEffectiveAntiAliasingMethod(bool bOverride, EAntiAliasingMethod OverrideMethod);
+		/** Anti-aliasing is defined as a Project Setting, and then MRQ can optionally override it. Utility function for getting the project setting and optionally applying the MRQ override to the return value. */
 		MOVIERENDERPIPELINECORE_API EAntiAliasingMethod GetEffectiveAntiAliasingMethod(const UMoviePipelineAntiAliasingSetting* InSetting);
 		
 		UE_DEPRECATED(5.3, "Do not use, this is here as a temporary workaround for another issue.")
@@ -211,8 +215,11 @@ namespace UE
 		MOVIERENDERPIPELINECORE_API FIntPoint ScaleResolutionByOverscan(const float OverscanPercentage, const FIntPoint& InOutputResolution);
 		namespace Panoramic
 		{
+			/** Returns an array of values distributed throughout the given range, used to calculate which angles the Panoramic renderers should orient the camera to. */
 			MOVIERENDERPIPELINECORE_API TArray<float> DistributeValuesInInterval(float InMin, float InMax, int32 InNumDivisions, bool bInInclusiveMax);
+			/** Given the primary camera rotation and a pane describing the current pane, calculate a new rotation / location for the camera. If stereo was supported, the location would change with the rotation. */
 			MOVIERENDERPIPELINECORE_API void GetCameraOrientationForStereo(FVector& OutLocation, FRotator& OutRotation, FRotator& OutLocalRotation, const UE::MoviePipeline::FPanoramicPane& InPane, const int32 InStereoIndex, const bool bInPrevPosition);
+			/** Auto-exposure cubemap passes are laid out in a 3x2 arrangement, and rounded down to a multiple of 8 pixels. */
 			MOVIERENDERPIPELINECORE_API int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution);
 		}
 	}

@@ -432,6 +432,12 @@ namespace UE::MovieGraph
 		/** Debug feature, should this sample be written to disk, not being accumulated? */
 		bool bWriteSampleToDisk;
 
+		/**
+		* When bWriteSampleToDisk is true, if this string is specified then the single-sample debug writing will use this filename for the format
+		* token instead of the default one. Useful for render passes with complex output cases (like Panoramics) that need pass-specific names.
+		*/
+		FString Debug_OverrideFilename;
+
 		/** Set this to true for every sample if an accumulator is required (ie: has temporal/spatial sub-samples, or high res tiling). */
 		bool bRequiresAccumulator;
 

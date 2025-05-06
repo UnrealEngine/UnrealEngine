@@ -64,15 +64,25 @@ namespace UE::MovieGraph
 			FString FinalFilePath;
 			{
 				// TODO: Add Tile X/Y when tiling is available
-				const FString OutputName = FString::Printf(TEXT("%s_%s_%s_%s_%s_SS_%d_TS_%d.%d"),
-					*TraversalContext.Shot->OuterName,
-					*TraversalContext.RenderDataIdentifier.LayerName,
-					*TraversalContext.RenderDataIdentifier.RendererName,
-					*TraversalContext.RenderDataIdentifier.SubResourceName,
-					*TraversalContext.RenderDataIdentifier.CameraName,
-					TraversalContext.Time.SpatialSampleIndex,
-					TraversalContext.Time.TemporalSampleIndex,
-					TraversalContext.Time.OutputFrameNumber);
+				FString OutputName;
+				if (Payload->Debug_OverrideFilename.IsEmpty())
+				{
+
+					OutputName = FString::Printf(TEXT("%s_%s_%s_%s_%s_SS_%d_TS_%d.%d"),
+						*TraversalContext.Shot->OuterName,
+						*TraversalContext.RenderDataIdentifier.LayerName,
+						*TraversalContext.RenderDataIdentifier.RendererName,
+						*TraversalContext.RenderDataIdentifier.SubResourceName,
+						*TraversalContext.RenderDataIdentifier.CameraName,
+						TraversalContext.Time.SpatialSampleIndex,
+						TraversalContext.Time.TemporalSampleIndex,
+						TraversalContext.Time.OutputFrameNumber);
+				}
+				else
+				{
+					// If provided, we assume they've already resolved the formatting for the exact name they want.
+					OutputName = Payload->Debug_OverrideFilename;
+				}
 
 				const UMovieGraphGlobalOutputSettingNode* OutputSettings =
 					EvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(UMovieGraphNode::GlobalsPinName);

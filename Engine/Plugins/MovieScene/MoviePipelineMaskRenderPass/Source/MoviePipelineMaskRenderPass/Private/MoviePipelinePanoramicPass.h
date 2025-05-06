@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MoviePipelineImagePassBase.h"
+#include "MoviePipelinePanoramicBlenderBase.h"
 #include "Templates/PimplPtr.h"
 #include "MoviePipelinePanoramicPass.generated.h"
 
@@ -120,6 +121,12 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Panoramic Settings")
 	bool bFollowCameraOrientation;
+	
+	/**
+	* Filter used when blending panoramic. Bilinear is fastest (Samples a 2x2 pixel grid) and produces nearly as good results as the others which require sampling 4x4 pixels.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Panoramic Settings")
+	EMoviePipelinePanoramicFilterType Filter = EMoviePipelinePanoramicFilterType::Bilinear;
 	
 	/**
 	* If true we will capture a stereo panorama. This doubles everything (all render times, memory requirements, etc.)

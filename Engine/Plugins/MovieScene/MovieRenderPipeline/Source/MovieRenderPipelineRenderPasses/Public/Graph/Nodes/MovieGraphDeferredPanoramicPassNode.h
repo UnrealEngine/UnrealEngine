@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
+#include "MoviePipelinePanoramicBlenderBase.h"
 #include "MovieGraphDeferredPanoramicPassNode.generated.h"
 
 UCLASS(BlueprintType, MinimalAPI)
@@ -11,7 +12,7 @@ class UMovieGraphDeferredPanoramicNode : public UMovieGraphImagePassBaseNode
 	GENERATED_BODY()
 
 public:
-	UMovieGraphDeferredPanoramicNode() = default;
+	UMovieGraphDeferredPanoramicNode();
 
 	// UMovieGraphImagePassBaseNode Interface
 	virtual FEngineShowFlags GetShowFlags() const override;
@@ -59,6 +60,9 @@ public:
 	uint8 bOverride_AntiAliasingMethod : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_Filter : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bDisableToneCurve : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -71,22 +75,30 @@ public:
 	uint8 bOverride_bWriteAllSamples : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 8, ClampMin = 8), Category = "Sampling", meta = (EditCondition = "bOverride_NumHorizontalSteps"))
-	int32 NumHorizontalSteps = 8;
+	int32 NumHorizontalSteps;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 3, ClampMin = 3), Category = "Sampling", meta = (EditCondition = "bOverride_NumVerticalSteps"))
-	int32 NumVerticalSteps = 8;
+	int32 NumVerticalSteps;
 	
 	/**
 	* Should the Pitch, Yaw and Roll of the camera be respected? If false, only the location will be taken from the camera.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sampling", meta = (EditCondition = "bOverride_bFollowCameraOrientation"))
-	bool bFollowCameraOrientation = true;
-
+	bool bFollowCameraOrientation;
+	
+	/**
+	* Should we store the render scene history per individual render? This can consume a great deal of memory with many renders,
+	* but enables TAA/TSR and other history-based effects (denoisers, auto-exposure, Lumen, etc.) to work.
+	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sampling", meta = (EditCondition = "bOverride_bAllocateHistoryPerPane"))
-	bool bAllocateHistoryPerPane = false;
-
+	bool bAllocateHistoryPerPane;
+	
+	/*
+	* If true, persistented GPU data per panoramic pane is paged to system memory, allowing higher resolutions, but significantly 
+	* increasing render times. The GPU data is downloaded after each tile is rendered, and then re-uploaded for the next tile.
+	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sampling", meta = (EditCondition = "bOverride_bPageToSystemMemory"))
-	bool bPageToSystemMemory = false;
+	bool bPageToSystemMemory;
 
 	/**
 	* How many sub-pixel jitter renders should we do per temporal sample? This can be used to achieve high
@@ -95,7 +107,7 @@ public:
 	* temporal samples and you will get SpatialSampleCount many renders per temporal sample.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 1, ClampMin = 1), Category = "Sampling", meta = (EditCondition = "bOverride_SpatialSampleCount"))
-	int32 SpatialSampleCount = 1;
+	int32 SpatialSampleCount;
 
 	/**
 	* Which anti-aliasing method should this render use. If this is set to None, then Movie Render Graph
@@ -106,6 +118,12 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sampling", meta = (EditCondition = "bOverride_AntiAliasingMethod"))
 	TEnumAsByte<EAntiAliasingMethod> AntiAliasingMethod;
+
+	/**
+	* Filter used when blending panoramic. Bilinear is fastest (Samples a 2x2 pixel grid) and produces nearly as good results as the others which require sampling 4x4 pixels.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sampling", meta = (EditCondition = "bOverride_Filter"))
+	EMoviePipelinePanoramicFilterType Filter;
 
 	/**
 	* Debug Feature. Can use this to write out each individual Temporal and Spatial sample rendered by this render pass,

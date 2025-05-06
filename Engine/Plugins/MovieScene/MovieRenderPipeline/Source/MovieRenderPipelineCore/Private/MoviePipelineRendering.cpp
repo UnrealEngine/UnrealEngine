@@ -53,6 +53,17 @@ static TAutoConsoleVariable<int> CVarMoviePipelineThrottleFrameCount(
 	TEXT("This option only applies to path traced renders, as deferred rendering is synchronized through pixel readbacks.\n"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarMoviePipelineDisableMaxResolutionCheck(
+	TEXT("MoviePipeline.DisableMaxResolutionCheck"),
+	false,
+	TEXT("When true, the Movie Pipeline will not consider an output resolution higher than the maximum texture size an error. "
+		"When using high resolution tiles the system can calculate the size of an individual tile to correctly detect an overly "
+		"large render, but when using panoramic renders the system cannot, artificially limiting the resolution to 16k. Set this "
+		"true to disable the check, with the understanding that user settings can then choose crash-inducing values."),
+	ECVF_Default
+);
+
+
 #define LOCTEXT_NAMESPACE "MoviePipeline"
 
 void UMoviePipeline::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot)
@@ -101,11 +112,17 @@ void UMoviePipeline::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* I
 		int32 MaxResolution = GetMax2DTextureDimension();
 		if (BackbufferResolution.X > MaxResolution || BackbufferResolution.Y > MaxResolution)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Resolution %dx%d exceeds maximum allowed by GPU (%dx%d). Consider using the HighRes setting and increasing the tile count."), BackbufferResolution.X, BackbufferResolution.Y, MaxResolution, MaxResolution);
-			Shutdown(true);
-			return;
+			// Panoramic Tiling doesn't correctly pass this check so the system unnecessarily prevents users
+			// from making large panoramic renders. This cvar allows the user to disable this check, but we
+			// keep the log above as it contains good information to have.
+			if (!CVarMoviePipelineDisableMaxResolutionCheck.GetValueOnGameThread())
+			{
+				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Resolution %dx%d exceeds maximum allowed by GPU (%dx%d). Consider using the HighRes setting and increasing the tile count. If using a tiled render pass that does not use HighRes tiles (such as the Panoramic Pass), set MoviePipeline.DisableMaxResolutionCheck to true to bypass this and allow rendering."), BackbufferResolution.X, BackbufferResolution.Y, MaxResolution, MaxResolution);
+				Shutdown(true);
+				return;
+			}
 		}
-		if (BackbufferResolution.X == 0 || BackbufferResolution.Y == 0)
+		if (BackbufferResolution.X <= 0 || BackbufferResolution.Y <= 0)
 		{
 			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Resolution %dx%d must be greater than zero in both dimensions."), BackbufferResolution.X, BackbufferResolution.Y);
 			Shutdown(true);
