@@ -115,6 +115,11 @@ public class ScyllaSettings : IValidatableObject
 	/// </summary>
 	public bool AllowParallelRecordFetch { get; set; } = false;
 
+	/// <summary>
+	/// Can be used to disable the cleanup of unused namespaces and buckets
+	/// </summary>
+	public bool CleanupOldTrackedState { get; set; } = true;
+
 	public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 	{
 		List<ValidationResult> results = new List<ValidationResult>();

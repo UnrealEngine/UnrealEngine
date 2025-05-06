@@ -652,16 +652,21 @@ namespace Jupiter.Implementation
 					}
 					_logger.LogWarning("Namespace {Namespace} Bucket {Bucket} has no refs. Should be removed from tracking.", ns, bucket);
 
-					// TODO: introduce option to actually delete this and not just report
-					//await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ? and bucket = ?", ns.ToString(), bucket.ToString()));
+					if (_settings.CurrentValue.CleanupOldTrackedState)
+					{
+						await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ? and bucket = ?", ns.ToString(), bucket.ToString()));
+					}
 				}
 
 				if (!refFound)
 				{
 					_logger.LogWarning("Namespace {Namespace} has no refs. Should be removed from tracking.", ns);
 
-					// TODO: introduce option to actually delete this and not just report
-					// await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ?", ns.ToString()));
+
+					if (_settings.CurrentValue.CleanupOldTrackedState)
+					{
+						await _session.ExecuteAsync(new SimpleStatement("DELETE FROM buckets_v2 WHERE namespace = ?", ns.ToString()));
+					}
 				}
 			}
 
