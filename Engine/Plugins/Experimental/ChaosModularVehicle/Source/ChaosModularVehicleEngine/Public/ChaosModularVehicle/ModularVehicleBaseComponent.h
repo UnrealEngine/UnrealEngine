@@ -208,6 +208,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
 	TSubclassOf<UVehicleInputProducerBase> InputProducerClass;
 
+	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
+	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
+	
 	// CONTROLS
 	// 
 	//void SetInput(const FName& Name, const FModuleInputValue& Value);

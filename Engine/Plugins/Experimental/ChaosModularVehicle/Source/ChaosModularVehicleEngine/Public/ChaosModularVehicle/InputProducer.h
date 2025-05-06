@@ -16,7 +16,7 @@ class UVehicleDefaultInputProducer : public UVehicleInputProducerBase
 public:
 
 	/* initialize the input buffer container */
-	UE_API virtual void InitializeContainer(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut) override;
+	UE_API virtual void InitializeContainer(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut, EModuleInputQuantizationType InInputQuantizationType) override;
 
 	/** capture input at game thread frequency */
 	UE_API virtual void BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue) override;
@@ -37,7 +37,7 @@ class UVehiclePlaybackInputProducer : public UVehicleInputProducerBase
 public:
 
 	/* initialize the input buffer containers */
-	UE_API virtual void InitializeContainer(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut) override;
+	UE_API virtual void InitializeContainer(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut, EModuleInputQuantizationType InInputQuantizationType) override;
 
 	/** capture input at game thread frequency */
 	UE_API virtual void BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue) override;
@@ -66,7 +66,7 @@ class UVehicleRandomInputProducer : public UVehicleInputProducerBase
 public:
 
 	/* initialize the input buffer containers */
-	UE_API virtual void InitializeContainer(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut) override;
+	UE_API virtual void InitializeContainer(TArray<FModuleInputSetup>& SetupData, FInputNameMap& NameMapOut, EModuleInputQuantizationType InInputQuantizationType) override;
 
 	/** capture input at game thread frequency */
 	UE_API virtual void BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue) override;

@@ -5,15 +5,64 @@
 #include "HAL/IConsoleManager.h"
 #include "Net/Core/NetBitArray.h"
 
+DEFINE_LOG_CATEGORY(LogModularInput);
+
 TArray<struct FModuleInputSetup>* FScopedModuleInputInitializer::InitSetupData = nullptr;
 
 namespace ChaosModularVehicleCVars
 {
 	bool bEnableInputSendingTypeInfo = true;
 	FAutoConsoleVariableRef EnableInputSendingTypeInfo(TEXT("p.ModularVehicle.EnableInputSendingTypeInfo"), bEnableInputSendingTypeInfo, TEXT("Enable/Disable Input sending type info. Default: true"));
+
+	bool bEnableCustomInputQuantization = false;
+	FAutoConsoleVariableRef EnableCustomInputQuantization(TEXT("p.ModularVehicle.EnableCustomInputQuantization"), bEnableCustomInputQuantization, TEXT("Enable/Disable Custom Input Quantization info. Default: false"));	
 };
 
-DEFINE_LOG_CATEGORY(LogModularInput);
+namespace UInt8Quantize 
+{
+	uint8 Compress(const double InValue)
+	{
+		const double Result = FMath::RoundToDouble(128.0 + FMath::FloatSelect(InValue, FMath::Min(127 * InValue, 127.0), FMath::Max(128 * InValue, -128.0)));
+		return static_cast<uint8>(Result);
+	}
+
+	double UnCompress(const uint8 InValue)
+	{
+		const double Result = (InValue < 128) ? (InValue - 128.0) / 128.0 : (InValue - 128.0) / 127.0;
+		return Result; 
+	}
+
+	void Quantize(double& InOutValue)
+	{
+		const uint8 CompressedValue = Compress(InOutValue);
+		InOutValue = UnCompress(CompressedValue);
+	}
+
+	bool WriteCompressed(const double Value, FArchive& Ar)
+	{
+		uint8 CompressedValue = Compress(Value);
+		Ar << CompressedValue;
+		return true;
+	}
+
+	bool ReadCompressed(double& Value, FArchive& Ar)
+	{
+		uint8 CompressedValue;
+		Ar << CompressedValue;
+		Value = UnCompress(CompressedValue);
+		return true;
+	}
+
+	bool Serialize(double& InOutValue, FArchive& Ar)
+	{
+		if (Ar.IsSaving())
+		{
+			return WriteCompressed(InOutValue, Ar);
+		}
+
+		return ReadCompressed(InOutValue, Ar);
+	}
+}
 
 bool FModuleInputValue::IsNonZero(float Tolerance) const
 {
@@ -59,7 +108,7 @@ float FModuleInputValue::GetMagnitude() const
 	case EModuleInputValueType::MBoolean:
 	case EModuleInputValueType::MInteger:
 		return ValueInt;
-	case EModuleInputValueType::MAxis1D:
+	case EModuleInputValueType::MAxis1D: 
 		return Value.X;
 	case EModuleInputValueType::MAxis2D:
 		return Value.Size2D();
@@ -115,11 +164,91 @@ void FModuleInputValue::SetMagnitude(float NewSize)
 	}
 }
 
-void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+void FModuleInputValue::Quantize(double& InOutValue, EModuleInputQuantizationType InInputQuantizationType)
+{
+	if (ChaosModularVehicleCVars::bEnableCustomInputQuantization == false)
+	{
+		ModularQuantize::QuantizeValue<1, 16>(InOutValue);
+		return;
+	}
+	
+	switch (InInputQuantizationType)
+	{
+		case EModuleInputQuantizationType::Default_16Bits:
+			ModularQuantize::QuantizeValue<1, 16>(InOutValue);
+			break;
+
+		case EModuleInputQuantizationType::Custom_8Bits:
+			UInt8Quantize::Quantize(InOutValue);
+			break;
+
+		default:
+			checkf(false, TEXT("Unsupported value type for input quantization type!"));
+	}
+}
+
+bool FModuleInputValue::SerializeQuantized(double& InOutValue, FArchive& Ar, EModuleInputQuantizationType InInputQuantizationType)
+{
+	if (ChaosModularVehicleCVars::bEnableCustomInputQuantization == false)
+	{
+		return ModularQuantize::SerializeFixedFloat<1, 16>(InOutValue, Ar);
+	}
+	
+	switch (InInputQuantizationType)
+	{
+		case EModuleInputQuantizationType::Default_16Bits:
+			return ModularQuantize::SerializeFixedFloat<1, 16>(InOutValue, Ar);
+
+		case EModuleInputQuantizationType::Custom_8Bits:
+			return UInt8Quantize::Serialize(InOutValue, Ar);
+			
+		default:
+			checkf(false, TEXT("Unsupported value type for input quantization type!"));
+			return false;
+	}
+}
+
+FModuleInputValue FModuleInputValue::ReturnQuantized(EModuleInputQuantizationType InInputQuantizationType) const
+{
+	FModuleInputValue OutValue = FModuleInputValue(ValueType, Value);
+
+	switch (ValueType)
+	{
+		case EModuleInputValueType::MBoolean:
+		case EModuleInputValueType::MInteger:
+			OutValue = FModuleInputValue(ValueType, ValueInt);
+			break;
+
+		case EModuleInputValueType::MAxis1D:
+			Quantize(OutValue.Value.X, InInputQuantizationType);
+			break;
+
+		case EModuleInputValueType::MAxis2D:
+			Quantize(OutValue.Value.X, InInputQuantizationType);
+			Quantize(OutValue.Value.Y, InInputQuantizationType);
+			break;
+
+		case EModuleInputValueType::MAxis3D:
+			Quantize(OutValue.Value.X, InInputQuantizationType);
+			Quantize(OutValue.Value.Y, InInputQuantizationType);
+			Quantize(OutValue.Value.Z, InInputQuantizationType);
+			break;
+
+		default:
+			checkf(false, TEXT("Unsupported value type for module input value!"));
+			break;
+	}
+
+	//UE_LOG(LogTemp, Warning, TEXT("Original %f vs Quantized %f"), Value.X, OutValue.Value.X);
+
+	return OutValue;
+}
+
+void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, EModuleInputQuantizationType InInputQuantizationType)
 {
 	// #TODO: send only value changes/deltas
 
-	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero();
+	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero(InInputQuantizationType);
 	Ar.SerializeBits(&bIsNonZero, 1);
 	Ar.SerializeBits(&ValueType, 3);
 	Ar.SerializeBits(&bApplyInputDecay, 1);
@@ -146,12 +275,13 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 			}
 			break;
 
+
 		case EModuleInputValueType::MAxis3D:
-			ModularQuantize::SerializeFixedFloat<1, 16>(Value.Z, Ar);
+			SerializeQuantized(Value.Z, Ar, InInputQuantizationType);
 		case EModuleInputValueType::MAxis2D:
-			ModularQuantize::SerializeFixedFloat<1, 16>(Value.Y, Ar);
+			SerializeQuantized(Value.Y, Ar, InInputQuantizationType);
 		case EModuleInputValueType::MAxis1D:
-			ModularQuantize::SerializeFixedFloat<1, 16>(Value.X, Ar);
+			SerializeQuantized(Value.X, Ar, InInputQuantizationType);
 			break;
 
 		default:
@@ -166,9 +296,9 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 	bOutSuccess = true;
 }
 
-void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess,  EModuleInputQuantizationType InInputQuantizationType)
 {
-	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero();
+	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero(InInputQuantizationType);
 	Ar.SerializeBits(&bIsNonZero, 1);
 	if (ChaosModularVehicleCVars::bEnableInputSendingTypeInfo)
 	{
@@ -198,11 +328,11 @@ void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 			break;
 
 		case EModuleInputValueType::MAxis3D:
-			ModularQuantize::SerializeFixedFloat<1, 16>(Value.Z, Ar);
+			SerializeQuantized(Value.Z, Ar, InInputQuantizationType);
 		case EModuleInputValueType::MAxis2D:
-			ModularQuantize::SerializeFixedFloat<1, 16>(Value.Y, Ar);
+			SerializeQuantized(Value.Y, Ar, InInputQuantizationType);
 		case EModuleInputValueType::MAxis1D:
-			ModularQuantize::SerializeFixedFloat<1, 16>(Value.X, Ar);
+			SerializeQuantized(Value.X, Ar, InInputQuantizationType);
 			break;
 
 		default:
@@ -217,7 +347,7 @@ void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	bOutSuccess = true;
 }
 
-void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, const FModuleInputValue& PreviousInputValue)
+void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, const FModuleInputValue& PreviousInputValue, EModuleInputQuantizationType InInputQuantizationType)
 {
 	bool bHasSamePreviousValue = Value == PreviousInputValue.Value;
 	bool bHasSamePreviousType = ValueType == PreviousInputValue.ValueType;
@@ -239,7 +369,7 @@ void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 		return;
 	}
 
-	NetSerialize(Ar, Map, bOutSuccess);
+	NetSerialize(Ar, Map, bOutSuccess, InInputQuantizationType);
 }
 
 void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha)
@@ -412,7 +542,7 @@ void FModuleInputContainer::ZeroValues()
 	}
 }
 
-void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess, EModuleInputQuantizationType InInputQuantizationType)
 {
 	using namespace UE::Net;
 
@@ -428,7 +558,7 @@ void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 
 	for (uint32 I = 0; I < Number; I++)
 	{
-		InputValues[I].Serialize(Ar, Map, bOutSuccess);
+		InputValues[I].Serialize(Ar, Map, bOutSuccess, InInputQuantizationType);
 	}
 
 	return;
@@ -486,7 +616,7 @@ void FInputInterface::SetValue(const FName& InName, const FModuleInputValue& InV
 	{
 		if (const int* Index = NameMap.Find(InName))
 		{
-			ValueContainer.SetValueAtIndex(*Index, InValue, Quantize);
+			ValueContainer.SetValueAtIndex(*Index, InValue, InputQuantizationType, Quantize);
 		}
 		else
 		{
@@ -501,7 +631,7 @@ void FInputInterface::MergeValue(const FName& InName, const FModuleInputValue& I
 	{
 		if (const int* Index = NameMap.Find(InName))
 		{
-			ValueContainer.MergeValueAtIndex(*Index, InValue);
+			ValueContainer.MergeValueAtIndex(*Index, InValue, InputQuantizationType);
 		}
 		else
 		{

@@ -6,6 +6,7 @@
 #include "ChaosModularVehicle/ModularVehicleSimulationCU.h"
 #include "ChaosModularVehicle/ModuleInputTokenStore.h"
 #include "PBDRigidsSolver.h"
+#include "ChaosModularVehicle/ModularVehicleBaseComponent.h"
 #include "ChaosModularVehicle/ModuleInputTokenStore.h"
 #include "GeometryCollection/GeometryCollectionParticlesData.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
@@ -260,6 +261,12 @@ void FModularVehicleAsyncInput::ProcessInputs()
 
 bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
+	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
+	if (const UModularVehicleBaseComponent* ModularVehicleBaseComponent = Cast<UModularVehicleBaseComponent>(ImplementationComponent.Get()))
+	{
+		InputQuantizationType = ModularVehicleBaseComponent->InputQuantizationType;	
+	}
+
 	FNetworkPhysicsData::SerializeFrames(Ar);
 
 	Ar.SerializeBits(&VehicleInputs.Reverse, 1);
@@ -295,20 +302,20 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 			InputValues[I].SetApplyInputDecay(InputStateData.DecayValues[I]);
 			if (PreviousInputValues.Num() == InputValues.Num())
 			{
-				InputValues[I].DeltaNetSerialize(Ar, Map, bOutSuccess, PreviousInputValues[I]);
+				InputValues[I].DeltaNetSerialize(Ar, Map, bOutSuccess, PreviousInputValues[I], InputQuantizationType);
 			}
 			else
 			{
 				bOutSuccess = false;
 				//Fail case.
-				InputValues[I].DeltaNetSerialize(Ar, Map, bOutSuccess, InputValues[I]);
+				InputValues[I].DeltaNetSerialize(Ar, Map, bOutSuccess, InputValues[I], InputQuantizationType);
 			}
 		
 		}
 	}
 	else
 	{
-		VehicleInputs.Container.Serialize(Ar, Map, bOutSuccess);
+		VehicleInputs.Container.Serialize(Ar, Map, bOutSuccess, InputQuantizationType);
 	}
 	
 	return bOutSuccess;

@@ -674,7 +674,7 @@ void UModularVehicleBaseComponent::BeginPlay()
 
 	if (InputProducer)
 	{
-		InputProducer->InitializeContainer(CombinedInputConfiguration, InputNameMap);
+		InputProducer->InitializeContainer(CombinedInputConfiguration, InputNameMap, InputQuantizationType);
 		if (InputProducer->GetTestInputBuffer())
 		{
 			// deliberate deep copy rather than copy pointer
@@ -693,6 +693,7 @@ void UModularVehicleBaseComponent::BeginPlay()
 
 	if (VehicleSimulationPT)
 	{
+		VehicleSimulationPT->SetInputQuantizationType(InputQuantizationType);
 		VehicleSimulationPT->SetInputMappings(InputNameMap);
 		VehicleSimulationPT->SetStateMappings(StateNameMap);
 	}
@@ -1595,31 +1596,31 @@ void UModularVehicleBaseComponent::SetInput(const FName& Name, const FVector& Va
 
 void UModularVehicleBaseComponent::SetState(const FName& InName, const bool InValue)
 {
-	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	FInputInterface Inputs(StateNameMap, StateInputContainer, InputQuantizationType);
 	Inputs.SetBool(InName, InValue);
 }
 
 void UModularVehicleBaseComponent::SetState(const FName& InName, const int32 InValue)
 {
-	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	FInputInterface Inputs(StateNameMap, StateInputContainer, InputQuantizationType);
 	Inputs.SetInteger(InName, InValue);
 }
 
 void UModularVehicleBaseComponent::SetState(const FName& InName, const double InValue)
 {
-	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	FInputInterface Inputs(StateNameMap, StateInputContainer, InputQuantizationType);
 	Inputs.SetFloat(InName, InValue);
 }
 
 void UModularVehicleBaseComponent::SetState(const FName& InName, const FVector2D& InValue)
 {
-	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	FInputInterface Inputs(StateNameMap, StateInputContainer, InputQuantizationType);
 	Inputs.SetVector2D(InName, InValue);
 }
 
 void UModularVehicleBaseComponent::SetState(const FName& InName, const FVector& InValue)
 {
-	FInputInterface Inputs(StateNameMap, StateInputContainer);
+	FInputInterface Inputs(StateNameMap, StateInputContainer, InputQuantizationType);
 	Inputs.SetVector(InName, InValue);
 }
 

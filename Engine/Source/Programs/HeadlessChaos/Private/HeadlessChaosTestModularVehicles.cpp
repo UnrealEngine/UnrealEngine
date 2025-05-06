@@ -70,7 +70,7 @@ namespace ChaosTest
 
 			ValueContainer.Initialize(InputSetupData, NameMap);
 
-			ControlInputs = MakeUnique<FInputInterface>(NameMap, ValueContainer);
+			ControlInputs = MakeUnique<FInputInterface>(NameMap, ValueContainer, EModuleInputQuantizationType::Default_16Bits);
 			Inputs.ControlInputs = ControlInputs.Get();
 		}
 

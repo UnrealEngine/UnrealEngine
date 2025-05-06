@@ -57,11 +57,19 @@ public:
 
 	UE_API void Initialize(TUniquePtr<Chaos::FSimModuleTree>& InSimModuleTree);
 	UE_API void Terminate();
+
+	void SetInputQuantizationType(EModuleInputQuantizationType InInputQuantizationType)
+	{ 
+		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
+		InputQuantizationType = InInputQuantizationType; 
+	}	
+
 	void SetInputMappings(const FInputNameMap& InNameMap)
 	{ 
 		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
 		InputNameMap = InNameMap; 
 	}
+
 	void SetStateMappings(const FInputNameMap& InNameMap)
 	{
 		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
@@ -105,6 +113,7 @@ public:
 
 	/** Current control inputs that is being used on the PT */
 	FModularVehicleInputs VehicleInputs;
+	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
 	FInputNameMap InputNameMap;
 	FInputNameMap StateNameMap;
 	FTransactionallySafeRWLock InputConfigurationLock;

@@ -115,10 +115,10 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 			}
 		}
 
-		FInputInterface InputInterface(InputNameMap, Container);
+		FInputInterface InputInterface(InputNameMap, Container, InputQuantizationType);
 
 		FModuleInputContainer StateInputContainer = InputData.PhysicsInputs.StateInputs.StateInputContainer;
-		FInputInterface StateInterface(StateNameMap, StateInputContainer);
+		FInputInterface StateInterface(StateNameMap, StateInputContainer, InputQuantizationType);
 
 		SimInputData.ControlInputs = &InputInterface;
 		SimInputData.StateInputs = &StateInterface;
