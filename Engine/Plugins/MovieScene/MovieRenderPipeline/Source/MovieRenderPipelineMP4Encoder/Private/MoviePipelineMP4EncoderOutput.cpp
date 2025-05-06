@@ -49,7 +49,7 @@ bool UMoviePipelineMP4EncoderOutput::Initialize_EncodeThread(MovieRenderPipeline
 	FMP4CodecWriter* CodecWriter = static_cast<FMP4CodecWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Media Foundation Sink Writer."));
+		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Movie Pipeline MP4 writer. An encoder that supports the render resolution and requested MP4 encode options was not found. Try again with a different resolution and/or encoder settings."));
 		return false;
 	}
 
