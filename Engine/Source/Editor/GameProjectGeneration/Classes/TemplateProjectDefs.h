@@ -74,6 +74,31 @@ struct FLocalizedTemplateString
 	static FText GetLocalizedText(const TArray<FLocalizedTemplateString>& LocalizedStrings);
 };
 
+USTRUCT()
+struct FTemplateVariant
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(config)
+	FName Name;
+	
+	UPROPERTY(config)
+	TArray<FLocalizedTemplateString> LocalizedDisplayNames;
+
+	UPROPERTY(config)
+	TArray<FLocalizedTemplateString> LocalizedDescriptions;
+
+	/* Shared feature packs. The files in these packs listed in these structures marked as 'additionalfiles' will be copied on project generation*/
+	UPROPERTY(config)
+	TArray<FFeaturePackLevelSet> SharedContentPacks;
+
+	/** Returns the display name for the current culture, or English if the current culture has no translation */
+	FText GetDisplayNameText() const;
+
+	/** Returns the display name for the current culture, or English if the current culture has no translation */
+	FText GetLocalizedDescription() const;
+};
+
 UENUM()
 enum class ETemplateSetting
 {
@@ -83,6 +108,7 @@ enum class ETemplateSetting
 	StarterContent UE_DEPRECATED(5.6, "Ability to add Starter Content has been removed"),
 	XR,
 	Raytracing_DEPRECATED,
+	Variants,
 	All
 };
 
@@ -163,6 +189,10 @@ public:
 	FString StarterContent_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 
+	/** List of variants for this template. Using an Array instead of a Map purely for ease of writing the ini file (allowing one variant per line) */
+	UPROPERTY(config)
+	TArray<FTemplateVariant> Variants;
+
 	/** Fixes up all strings in this definitions object to replace \%TEMPLATENAME\% with the supplied template name and \%PROJECTNAME\% with the supplied project name */
 	void FixupStrings(const FString& TemplateName, const FString& ProjectName);
 
@@ -171,6 +201,9 @@ public:
 
 	/** Returns the display name for the current culture, or English if the current culture has no translation */
 	FText GetLocalizedDescription();
+
+	/** Finds a Variant with the given name, returns null if not found */
+	const FTemplateVariant* FindVariant(FName VariantName) const;
 
 	/** Does this template generate C++ source? */
 	virtual bool GeneratesCode(const FString& ProjectTemplatePath) const PURE_VIRTUAL(UTemplateProjectDefs::GeneratesCode, return false;)

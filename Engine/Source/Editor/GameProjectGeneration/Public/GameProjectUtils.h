@@ -37,6 +37,7 @@ struct FProjectInformation
 	FString ProjectFilename;
 	FString TemplateFile;
 	FName TemplateCategory;
+	FName Variant;
 
 	bool bShouldGenerateCode = false;
 	bool bIsBlankTemplate = false;

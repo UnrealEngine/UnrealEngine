@@ -1372,6 +1372,29 @@ UTemplateProjectDefs* GameProjectUtils::LoadTemplateDefs(const FString& ProjectD
 		{
 			UE_LOG(LogGameProjectGeneration, Warning, TEXT("Template '%s' contains 'All' in HiddenSettings in addition to other entries. This is a mistake, and means that all settings will be hidden."), *ProjectDirectory);
 		}
+		
+		if (TemplateDefs->Variants.Num() > 0) // We make sure the Variants are valid
+		{
+			TSet<FName> VariantNames;
+			for (TArray<FTemplateVariant>::TIterator It = TemplateDefs->Variants.CreateIterator(); It; ++It)
+			{
+				const FTemplateVariant& Variant = *It;
+				if (VariantNames.Contains(Variant.Name))
+				{
+					UE_LOG(LogGameProjectGeneration, Warning, TEXT("Template '%s' contains multiple Variants with the name '%s', only the first one will be kept."), *ProjectDirectory, *Variant.Name.ToString());
+				}
+				else if (Variant.Name.IsNone()) // NAME_None is used to represent no Variant selected
+				{
+					UE_LOG(LogGameProjectGeneration, Error, TEXT("Template '%s' contains a Variant with the name '%s' which is not allowed, it will be discarded."), *ProjectDirectory, *Variant.Name.ToString());
+				}
+				else
+				{
+					VariantNames.Add(Variant.Name);
+					continue;
+				}
+				It.RemoveCurrent();
+			}
+		}
 	}
 
 	return TemplateDefs;
@@ -4238,6 +4261,29 @@ bool GameProjectUtils::AddSharedContentToProject(const FProjectInformation &InPr
 			Args.Add(TEXT("TemplateName"), FText::FromString(SrcFolder));
 			OutFailReason = FText::Format(LOCTEXT("SharedResourceError", "Error adding shared resources for '{TemplateName}'."), Args);
 			return false;
+		}
+
+		if (!TemplateDefs->Variants.IsEmpty() && InProjectInfo.Variant != NAME_None)
+		{
+			const FTemplateVariant* Variant = TemplateDefs->FindVariant(InProjectInfo.Variant);
+			if (!Variant)
+			{
+				FFormatNamedArguments Args;
+				Args.Add(TEXT("TemplateName"), FText::FromString(SrcFolder));
+				OutFailReason = FText::Format(LOCTEXT("SharedResourceError", "Unknown variant specified for '{TemplateName}'."), Args);
+				return false;
+			}
+			
+			TUniquePtr<FFeaturePackContentSource> TempVariantFeaturePack = MakeUnique<FFeaturePackContentSource>();
+			bool bVariantCopied = TempVariantFeaturePack->InsertAdditionalResources(Variant->SharedContentPacks, RequiredDetail, DestFolder, CreatedFiles);
+			if( bVariantCopied == false )
+			{
+				FFormatNamedArguments Args;
+				Args.Add(TEXT("VariantName"), Variant->GetDisplayNameText());
+				Args.Add(TEXT("TemplateName"), FText::FromString(SrcFolder));
+				OutFailReason = FText::Format(LOCTEXT("SharedResourceError", "Error adding variant '{VariantName}' shared resources for '{TemplateName}'."), Args);
+				return false;
+			}
 		}
 	}
 	return true;

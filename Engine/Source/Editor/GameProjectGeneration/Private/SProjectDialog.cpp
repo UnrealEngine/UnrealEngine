@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SProjectDialog.h"
+#include "Algo/Transform.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "GameProjectGenerationModule.h"
@@ -14,6 +15,8 @@
 #include "SourceCodeNavigation.h"
 #include "GameProjectUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Commands/UIAction.h"
 #include "Editor.h"
 #include "Internationalization/BreakIterator.h"
 #include "Settings/EditorSettings.h"
@@ -32,6 +35,7 @@
 #include "Widgets/SToolTip.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SButton.h"
 #include "SWarningOrErrorBox.h"
@@ -43,7 +47,6 @@
 #include "SPrimaryButton.h"
 #include "Styling/StyleColors.h"
 #include "Styling/AppStyle.h"
-
 
 #define LOCTEXT_NAMESPACE "GameProjectGeneration"
 
@@ -838,6 +841,9 @@ TSharedRef<SWidget> SProjectDialog::MakeHybridView(EProjectDialogModeMode Mode)
 TSharedRef<SWidget> SProjectDialog::MakeProjectOptionsWidget()
 {
 	IHardwareTargetingModule& HardwareTargeting = IHardwareTargetingModule::Get();
+	TemplateVariantNames.Empty();
+	SelectedVariantName = NAME_None;
+	const UTemplateProjectDefs* ProjectDefs = GetSelectedTemplateDefs();
 
 	TSharedPtr<SVerticalBox> ProjectOptionsBox;
 
@@ -938,10 +944,9 @@ TSharedRef<SWidget> SProjectDialog::MakeProjectOptionsWidget()
 			]
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
+			.HAlign(HAlign_Fill)
 			[
 				SNew(SBox)
-				.WidthOverride(120.0f)
 				[
 					HardwareClassTarget
 				]
@@ -970,15 +975,51 @@ TSharedRef<SWidget> SProjectDialog::MakeProjectOptionsWidget()
 			]
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Left)
+			.HAlign(HAlign_Fill)
 			[
 				SNew(SBox)
-				.WidthOverride(120.0f)
 				[
 					GraphicsPreset
 				]
 			]
 		];
+	}
+	
+	if (!HiddenSettings.Contains(ETemplateSetting::Variants) && ProjectDefs)
+	{
+		TemplateVariantNames.Add(NAME_None); // The user can choose to have no variants
+		Algo::Transform(ProjectDefs->Variants, TemplateVariantNames, [](const FTemplateVariant& Variant) { return Variant.Name; });
+		
+		ProjectOptionsBox->AddSlot()
+			.Padding(0.0f, 8.0f, 0.0f, 0.0f)
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				.ToolTipText(LOCTEXT("Variants_ToolTip", "Which variant would you like to use?"))
+				.Visibility(this, &SProjectDialog::GetVariantsVisibility)
+				+ SHorizontalBox::Slot()
+				.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Right)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("Variant", "Variant"))
+				]
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(SComboButton)
+					.ContentPadding(FMargin(4.0f, 0.0f))
+					.OnGetMenuContent(this, &SProjectDialog::GetVariantsDropdownContent)
+					.ButtonContent()
+					[
+						SNew(STextBlock)
+						.Text(this, &SProjectDialog::GetVariantsButtonText)
+						.ToolTipText(this, &SProjectDialog::GetVariantsButtonTooltip)
+					]
+				]
+			];
 	}
 
 #if 0 // @todo: XR settings cannot be shown at the moment as the setting causes issues with binary builds.
@@ -1137,6 +1178,20 @@ void SProjectDialog::OnSetBlueprintOrCppIndex(int32 Index)
 	bShouldGenerateCode = Index == 1;
 	UpdateProjectFileValidity();
 	FProjectInformation ProjectInfo = CreateProjectInfo();
+
+	// Recreate the VariantNames as BP and CPP templates can have different variants
+	const UTemplateProjectDefs* ProjectDefs = GetSelectedTemplateDefs();
+	TemplateVariantNames.Empty();
+	if (ProjectDefs)
+	{
+		Algo::Transform(ProjectDefs->Variants, TemplateVariantNames, [](const FTemplateVariant& Variant) { return Variant.Name; });
+	}
+	// Check if this template has a variant of the same name, otherwise resets it
+	const bool bFoundVariant = ProjectDefs && ProjectDefs->FindVariant(SelectedVariantName);
+	if (!bFoundVariant)
+	{
+		SelectedVariantName = NAME_None;
+	}
 }
 
 void SProjectDialog::SetHardwareClassTarget(EHardwareClass InHardwareClass)
@@ -1147,6 +1202,48 @@ void SProjectDialog::SetHardwareClassTarget(EHardwareClass InHardwareClass)
 void SProjectDialog::SetGraphicsPreset(EGraphicsPreset InGraphicsPreset)
 {
 	SelectedGraphicsPreset = InGraphicsPreset;
+}
+
+EVisibility SProjectDialog::GetVariantsVisibility() const
+{
+	const UTemplateProjectDefs* ProjectDefs = GetSelectedTemplateDefs();
+	return ProjectDefs && !ProjectDefs->Variants.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+TSharedRef<SWidget> SProjectDialog::GetVariantsDropdownContent()
+{
+	FMenuBuilder MenuBuilder(true, nullptr, nullptr, true);
+
+	for (const FName& VariantName : TemplateVariantNames)
+	{
+		const FTemplateVariant* Variant = GetSelectedTemplateDefsVariant(VariantName);
+		MenuBuilder.AddMenuEntry(
+			Variant ? Variant->GetDisplayNameText() : LOCTEXT("NoVariant", "None"),
+			Variant ? Variant->GetLocalizedDescription() : LOCTEXT("NoVariantDescription", "Do not include a variant"),
+			FSlateIcon(),
+			FUIAction
+			(
+				FExecuteAction::CreateLambda([this, VariantName]()
+				{
+					SelectedVariantName = VariantName;
+				})
+			)
+		);
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+FText SProjectDialog::GetVariantsButtonText() const
+{
+	const FTemplateVariant* Variant = GetSelectedTemplateDefsVariant();
+    return Variant ? Variant->GetDisplayNameText() : LOCTEXT("NoVariant", "None");
+}
+
+FText SProjectDialog::GetVariantsButtonTooltip() const
+{
+	const FTemplateVariant* Variant = GetSelectedTemplateDefsVariant();
+	return Variant ? Variant->GetLocalizedDescription() : LOCTEXT("NoVariantDescription", "Do not include a variant");
 }
 
 void SProjectDialog::HandleTemplateListViewSelectionChanged(TSharedPtr<FTemplateItem> TemplateItem, ESelectInfo::Type SelectInfo)
@@ -1168,6 +1265,21 @@ TSharedPtr<FTemplateItem> SProjectDialog::GetSelectedTemplateItem() const
 	}
 
 	return nullptr;
+}
+
+UTemplateProjectDefs* SProjectDialog::GetSelectedTemplateDefs() const
+{
+	if (const TSharedPtr<FTemplateItem> TemplateItem = GetSelectedTemplateItem())
+	{
+		return bShouldGenerateCode ? TemplateItem->CodeTemplateDefs : TemplateItem->BlueprintTemplateDefs;
+	}
+	return nullptr;
+}
+
+const FTemplateVariant* SProjectDialog::GetSelectedTemplateDefsVariant(FName VariantName) const
+{
+	const UTemplateProjectDefs* ProjectDefs = GetSelectedTemplateDefs();
+	return ProjectDefs ? ProjectDefs->FindVariant(VariantName) : nullptr;
 }
 
 namespace
@@ -1510,6 +1622,7 @@ FProjectInformation SProjectDialog::CreateProjectInfo() const
 	FProjectInformation ProjectInfo;
 	ProjectInfo.bShouldGenerateCode = bShouldGenerateCode;
 	ProjectInfo.TemplateFile = bShouldGenerateCode ? SelectedTemplate->CodeProjectFile : SelectedTemplate->BlueprintProjectFile;
+	ProjectInfo.Variant = SelectedVariantName;
 	ProjectInfo.TemplateCategory = ActiveCategory;
 	ProjectInfo.bIsEnterpriseProject = SelectedTemplate->bIsEnterprise;
 	ProjectInfo.bIsBlankTemplate = SelectedTemplate->bIsBlankTemplate;

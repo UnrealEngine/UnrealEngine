@@ -3,6 +3,7 @@
 
 #include "TemplateProjectDefs.h"
 
+#include "Algo/Find.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
@@ -49,6 +50,16 @@ FText FLocalizedTemplateString::GetLocalizedText(const TArray<FLocalizedTemplate
 	}
 
 	return FText();
+}
+
+FText FTemplateVariant::GetDisplayNameText() const
+{
+	return FLocalizedTemplateString::GetLocalizedText(LocalizedDisplayNames);
+}
+
+FText FTemplateVariant::GetLocalizedDescription() const
+{
+	return FLocalizedTemplateString::GetLocalizedText(LocalizedDescriptions);
 }
 
 FTemplateConfigValue::FTemplateConfigValue(const FString& InFile, const FString& InSection, const FString& InKey, const FString& InValue, bool InShouldReplaceExistingValue)
@@ -111,6 +122,14 @@ FText UTemplateProjectDefs::GetDisplayNameText()
 FText UTemplateProjectDefs::GetLocalizedDescription()
 {
 	return FLocalizedTemplateString::GetLocalizedText(LocalizedDescriptions);
+}
+
+const FTemplateVariant* UTemplateProjectDefs::FindVariant(FName VariantName) const
+{
+	return VariantName == NAME_None ? nullptr : Algo::FindByPredicate(Variants, [&](const FTemplateVariant& Variant)
+	{
+		return Variant.Name == VariantName;
+	});
 }
 
 void UTemplateProjectDefs::FixString(FString& InOutStringToFix, const FString& TemplateName, const FString& ProjectName)
