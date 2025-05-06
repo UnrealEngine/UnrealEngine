@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Trace/Config.h"
-#include "Trace/Platform.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED && TRACE_PRIVATE_ALLOW_IMPORTANTS
 
+#include "Trace/Platform.h"
 #include "Trace/Detail/Atomic.h"
 #include "Trace/Detail/Protocol.h"
 #include "Trace/Detail/Transport.h"
@@ -88,19 +88,38 @@ static void Writer_CacheCommit(const FCacheBuffer* Collector)
 		GCacheActiveBuffer = NewBuffer;
 	}
 
-	uint32 Used = GCacheActiveBuffer->Size - GCacheActiveBuffer->Remaining;
-	auto* Packet = (FTidPacketEncoded*)(GCacheActiveBuffer->Data + Used);
-	uint32 OutputSize = Encode(Collector->Data, InputSize, Packet->Data, EncodeMaxSize);
+	const uint32 ActiveBufferOffset = GCacheActiveBuffer->Size - GCacheActiveBuffer->Remaining;
+	uint32 PacketTotalSize = 0;
+	auto* Packet = (FTidPacketEncoded*)(GCacheActiveBuffer->Data + ActiveBufferOffset);
+	const int32 CompressedSize = Encode(Collector->Data, InputSize, Packet->Data, EncodeMaxSize);
+	if (CompressedSize > 0)
+	{
+		Packet->PacketSize = uint16(CompressedSize + sizeof(FTidPacketEncoded));
+		Packet->ThreadId = FTidPacketBase::EncodedMarker | uint16(ETransportTid::Importants);
+		Packet->DecodedSize = uint16(InputSize);
 
-	Packet->PacketSize = uint16(OutputSize + sizeof(FTidPacketEncoded));
-	Packet->ThreadId = FTidPacketBase::EncodedMarker | uint16(ETransportTid::Importants);
-	Packet->DecodedSize = uint16(InputSize);
+		PacketTotalSize = sizeof(FTidPacketEncoded) + CompressedSize;
+	}
+	else
+	{
+		// Compression failed. We can reuse the same buffer for uncompressed packet
+		// since the worst case size for compression is (size + compressionoverhead)
+		// and FTidPacket < FTidPackedEncoded.
+		auto* UncompressedPacket = (FTidPacket*)(GCacheActiveBuffer->Data + ActiveBufferOffset);
+		UncompressedPacket->ThreadId = uint16(ETransportTid::Importants);
+#if UE_TRACE_PACKET_VERIFICATION
+		Packet->ThreadId |= FTidPacketBase::Verification;
+#endif
+		UncompressedPacket->PacketSize = uint16(InputSize) + sizeof(FTidPacket);
+		::memcpy(UncompressedPacket->Data, Collector->Data, InputSize);
 
-	Used = sizeof(FTidPacketEncoded) + OutputSize;
-	GCacheActiveBuffer->Remaining -= Used;
+		PacketTotalSize = sizeof(FTidPacket) + InputSize;
+	}
+
+	GCacheActiveBuffer->Remaining -= PacketTotalSize;
 
 #if TRACE_PRIVATE_STATISTICS
-	AtomicAddRelaxed(&GTraceStatistics.CacheUsed, Used);
+	AtomicAddRelaxed(&GTraceStatistics.CacheUsed, PacketTotalSize);
 #endif
 }
 
