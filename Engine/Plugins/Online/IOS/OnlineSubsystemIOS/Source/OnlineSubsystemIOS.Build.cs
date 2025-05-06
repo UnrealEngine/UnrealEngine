@@ -36,6 +36,7 @@ public class OnlineSubsystemIOS : ModuleRules
 		{
 			PublicWeakFrameworks.Add("MultipeerConnectivity");
 			PrivateDependencyModuleNames.Add("MarketplaceKit");
+			SwiftInteropHeader = System.IO.Path.Combine(ModuleDirectory, "Private/StoreKitSwiftInterop.h");
 		}
 	}
 }

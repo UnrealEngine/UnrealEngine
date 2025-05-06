@@ -633,8 +633,12 @@ namespace UnrealBuildTool
 			Arguments.Add($"-sdk {ToolChainSettings.Value.GetSDKPath(CompileEnvironment.Architecture)}");
 
 			Arguments.Add($"-swift-version 5");
+			if (CompileEnvironment.bCreateDebugInfo)
+			{
+				Arguments.Add($"-g");
+			}
 
-			Arguments.Add($"-module-name {ModuleName}");
+			Arguments.Add($"-module-name {ModuleName}Swift");
 
 			if (CompileEnvironment.ForceIncludeFiles.Count() > 0)
 			{

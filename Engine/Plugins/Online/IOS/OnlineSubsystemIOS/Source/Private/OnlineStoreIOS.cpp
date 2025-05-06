@@ -11,6 +11,10 @@
 #import <StoreKit/SKProductsRequest.h>
 #include "Misc/ConfigCacheIni.h"
 
+#include "StoreKit2-Swift.h"
+#include "StoreKitSwiftInterop.h"
+#include "IOSAppDelegate.h"
+
 @interface FSKProductsRequestHelper : SKProductsRequest
 {
 };
@@ -314,5 +318,34 @@ SKProduct* FOnlineStoreIOS::GetSKProductByOfferId(const FUniqueOfferId& OfferId)
 	
 	return nil;
 }
+
+#if !UE_BUILD_SHIPPING
+class FStoreExec : public FSelfRegisteringExec
+{
+	virtual bool Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override
+	{
+		if (!FParse::Command(&Cmd, TEXT("ASC")))
+		{
+			return false;
+		}
+
+		if (FParse::Command(&Cmd, TEXT("REFUND")))
+		{
+			TCHAR TransIdStr[256];
+			if (FParse::Token(Cmd, TransIdStr, UE_ARRAY_COUNT(TransIdStr), true))
+			{
+				uint64 TransactionId = FCString::Atoi64(TransIdStr);
+				[StoreKit2 testRefund:TransactionId inScene:[IOSAppDelegate GetDelegate].window.windowScene];
+			}
+
+			return true;
+		}
+		
+		return false;
+	}
+	
+} GStoreExec;
+
+#endif
 
 #endif //UE_WITH_STORE_KIT
