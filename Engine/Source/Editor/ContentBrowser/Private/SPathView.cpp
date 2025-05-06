@@ -2217,7 +2217,7 @@ void SPathView::FilterUpdated()
 		}
 
 		TArray<TSharedPtr<FTreeItem>> SelectedItems = TreeViewPtr->GetSelectedItems();
-		if (SelectedItems.IsEmpty())
+		if (!SelectedItems.IsEmpty())
 		{
 			for (const TSharedPtr<FTreeItem>& SelectedItem : SelectedItems)
 			{
