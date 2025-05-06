@@ -14,6 +14,7 @@
 
 #include <string>
 #include <vector>
+#include <limits>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -54,6 +55,8 @@ public:
     float GetMinInputValue() const { return minInputValue; }
     const std::vector<BarycentricCoordinates<float>>& GetBarycentricCoordinates() const { return m_barycentricCoordinates; }
 
+	static constexpr float InvalidValue = std::numeric_limits<float>::min();
+
 private:
     type_t m_type;
     std::string m_name;
@@ -63,8 +66,8 @@ private:
     int m_numVertices{};
     std::vector<BarycentricCoordinates<float>> m_barycentricCoordinates;
     std::vector<Eigen::Vector3f> m_debugPoints;
-    float minInputValue = 0.0f;
-    float maxInputValue = 0.0f;
+	float minInputValue = InvalidValue; 
+	float maxInputValue = InvalidValue; 
     Eigen::Matrix<float, 3, -1> m_points;
 };
 

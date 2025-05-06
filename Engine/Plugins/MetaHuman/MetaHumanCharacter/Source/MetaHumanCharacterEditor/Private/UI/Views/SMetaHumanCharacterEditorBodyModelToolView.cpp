@@ -251,7 +251,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 		.AutoHeight()
 		[
 			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelGlobal", "Global"), {
-				FName(TEXT("Body Type")),
+				FName(TEXT("Masculine/Feminine")),
 				FName(TEXT("Muscularity")),
 				FName(TEXT("Fat")),
 				FName(TEXT("Height"))
@@ -266,6 +266,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 			[
 				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelUpperTorso", "Upper Torso"), {
 					FName(TEXT("Across Shoulder")),
+					FName(TEXT("Shoulder to Apex")),
 					FName(TEXT("Front Interscye Length")),
 					FName(TEXT("Bust")),
 					FName(TEXT("Bust Span")),
@@ -296,7 +297,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 			[
 				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelNeck", "Neck"), {
 					FName(TEXT("Neck")),
-					FName(TEXT("Neck Base"))
+					FName(TEXT("Neck Base")),
+					FName(TEXT("Neck Length"))
 				})
 			]
 
@@ -309,6 +311,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelArms", "Arms"), {
 					FName(TEXT("Upper Arm Length")),
 					FName(TEXT("Lower Arm Length")),
+					FName(TEXT("Forearm")),
 					FName(TEXT("Bicep")),
 					FName(TEXT("Elbow")),
 					FName(TEXT("Wrist"))
@@ -328,7 +331,17 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 					FName(TEXT("Calf"))
 				})
 			]
-
+		+ SVerticalBox::Slot()
+        			.HAlign(HAlign_Fill)
+        			.VAlign(VAlign_Fill)
+        			.Padding(4.f)
+        			.AutoHeight()
+        			[
+        				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelDiagnostics", "Diagnostics"), {
+        					FName(TEXT("Shoulder Height")),
+        				},
+        				true)
+        			]
 		+ SVerticalBox::Slot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Bottom)
