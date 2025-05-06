@@ -2,7 +2,16 @@
 
 #include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeExecutionContext.h"
-#include "StateTreeTaskBase.h"
+
+namespace UE::StateTree::Async
+{
+	const FStateTreeNodeBase& FActivePathInfo::GetNode() const
+	{
+		check(IsValid() && Frame->StateTree && NodeIndex.IsValid());
+
+		return *(Frame->StateTree->GetNode(NodeIndex.AsInt32()).GetPtr<const FStateTreeNodeBase>());
+	}
+}
 
 template <bool bWithWriteAccess>
 TStateTreeStrongExecutionContext<bWithWriteAccess>::TStateTreeStrongExecutionContext(const FStateTreeWeakExecutionContext& WeakContext)
@@ -68,7 +77,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::RequestTransition(FStat
 {
 	static_assert(bWithWriteAccess);
 
-	FActivePathInfo ActivePath = GetActivePathInfo();
+	UE::StateTree::Async::FActivePathInfo ActivePath = GetActivePathInfo();
 	if (ActivePath.IsValid())
 	{
 		FStateTreeTransitionRequest Request;
@@ -100,7 +109,7 @@ const
 		return true;
 	}
 
-	FActivePathInfo ActivePath = GetActivePathInfo();
+	UE::StateTree::Async::FActivePathInfo ActivePath = GetActivePathInfo();
 	if (ActivePath.IsValid())
 	{
 		FStateTreeExecutionState& Exec = Storage->GetMutableExecutionState();
@@ -128,7 +137,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::BindDelegate(const FSta
 		return true;
 	}
 
-	FActivePathInfo ActivePath = GetActivePathInfo();
+	UE::StateTree::Async::FActivePathInfo ActivePath = GetActivePathInfo();
 	if (ActivePath.IsValid())
 	{
 		FStateTreeExecutionState& Exec = Storage->GetMutableExecutionState();
@@ -174,41 +183,42 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::FinishTask(EStateTreeFi
 
 	bool bSucceed = false;
 
-	FActivePathInfo ActivePath = GetActivePathInfo();
+	UE::StateTree::Async::FActivePathInfo ActivePath = GetActivePathInfo();
 	if (ActivePath.IsValid())
 	{
 		FStateTreeExecutionState& Exec = Storage->GetMutableExecutionState();
-		if (ensure(ActivePath.Frame->StateTree))
+		FStateTreeExecutionFrame* NonConstFrame = const_cast<FStateTreeExecutionFrame*>(ActivePath.Frame);
+		if (ensure(NonConstFrame->StateTree))
 		{
 			using namespace UE::StateTree;
 
-			const UStateTree* FrameStateTree = ActivePath.Frame->StateTree;
+			const UStateTree* FrameStateTree = NonConstFrame->StateTree;
 
-			const int32 AssetNodeIndex = NodeIndex.AsInt32();
+			const int32 AssetNodeIndex = ActivePath.NodeIndex.AsInt32();
 			const int32 GlobalTaskBeginIndex = FrameStateTree->GlobalTasksBegin;
 			const int32 GlobalTaskEndIndex = FrameStateTree->GlobalTasksBegin + FrameStateTree->GlobalTasksNum;
 			const bool bIsGlobalTask = AssetNodeIndex >= GlobalTaskBeginIndex && AssetNodeIndex < GlobalTaskEndIndex;
 			const ETaskCompletionStatus TaskStatus = ExecutionContext::CastToTaskStatus(FinishType);
 
 			bool bCompleted = false;
-			if (ActivePath.Frame->bIsGlobalFrame && bIsGlobalTask)
+			if (NonConstFrame->bIsGlobalFrame && bIsGlobalTask)
 			{
 				const int32 FrameTaskIndex = AssetNodeIndex - GlobalTaskBeginIndex;
-				FTasksCompletionStatus GlobalTasksStatus = ActivePath.Frame->ActiveTasksStatus.GetStatus(ActivePath.Frame->StateTree);
+				FTasksCompletionStatus GlobalTasksStatus = NonConstFrame->ActiveTasksStatus.GetStatus(NonConstFrame->StateTree);
 				GlobalTasksStatus.SetStatusWithPriority(FrameTaskIndex, TaskStatus);
 				bCompleted = GlobalTasksStatus.IsCompleted();
 				bSucceed = true;
 			}
 			else
 			{
-				const FCompactStateTreeState& State = ActivePath.Frame->StateTree->States[ActivePath.StateHandle.Index];
+				const FCompactStateTreeState& State = NonConstFrame->StateTree->States[ActivePath.StateHandle.Index];
 				const int32 StateTaskBeginIndex = State.TasksBegin;
 				const int32 StateTaskEndIndex = State.TasksBegin + State.TasksNum;
 				const bool bIsStateTask = AssetNodeIndex >= StateTaskBeginIndex && AssetNodeIndex < StateTaskEndIndex;
 				if (bIsStateTask)
 				{
 					const int32 StateTaskIndex = AssetNodeIndex - State.TasksBegin;
-					FTasksCompletionStatus StateTasksStatus = ActivePath.Frame->ActiveTasksStatus.GetStatus(State);
+					FTasksCompletionStatus StateTasksStatus = NonConstFrame->ActiveTasksStatus.GetStatus(State);
 					StateTasksStatus.SetStatusWithPriority(StateTaskIndex, TaskStatus);
 					bCompleted = StateTasksStatus.IsCompleted();
 					bSucceed = true;
@@ -247,7 +257,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::UpdateScheduledTickRequ
 }
 
 template <bool bWithWriteAccess>
-typename TStateTreeStrongExecutionContext<bWithWriteAccess>::FActivePathInfo TStateTreeStrongExecutionContext<bWithWriteAccess>::GetActivePathInfo() const
+UE::StateTree::Async::FActivePathInfo TStateTreeStrongExecutionContext<bWithWriteAccess>::GetActivePathInfo() const
 {
 	if (IsValidInstanceStorage())
 	{
@@ -261,9 +271,31 @@ typename TStateTreeStrongExecutionContext<bWithWriteAccess>::FActivePathInfo TSt
 			if (!StateID.IsValid() || StateHandle.IsValid())
 			{
 				FStateTreeExecutionFrame* ParentFrame = FrameIndex != 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
-				return {Frame, ParentFrame, StateHandle};
+				return {Frame, ParentFrame, StateHandle, NodeIndex};
 			}
 		}
+	}
+
+	return {};
+}
+
+template <bool bWithWriteAccess>
+FStateTreeDataView TStateTreeStrongExecutionContext<bWithWriteAccess>::GetInstanceDataPtrInternal() const
+{
+	using namespace UE::StateTree;
+
+	Async::FActivePathInfo ActivePath = GetActivePathInfo();
+	if (ActivePath.IsValid())
+	{
+		const FStateTreeNodeBase& Node = ActivePath.GetNode();
+		FStateTreeDataView InstanceDataView = InstanceData::GetDataViewOrTemporary(
+			*Storage,
+			/* SharedInstanceStorage */ nullptr,
+			ActivePath.ParentFrame,
+			*ActivePath.Frame,
+			ActivePath.GetNode().InstanceDataHandle);
+
+		return InstanceDataView;
 	}
 
 	return {};
@@ -316,26 +348,23 @@ FStateTreeWeakExecutionContext::FStateTreeWeakExecutionContext(const FStateTreeE
 
 bool FStateTreeWeakExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
 {
-	constexpr bool bWithWriteAccess = true;
-	return MakeStrongExecutionContext<bWithWriteAccess>().SendEvent(Tag, Payload, Origin);
+	return MakeStrongExecutionContext().SendEvent(Tag, Payload, Origin);
 }
 
 bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority, const EStateTreeSelectionFallback Fallback) const
 {
-	constexpr bool bWithWriteAccess = true;
-	return MakeStrongExecutionContext<bWithWriteAccess>().RequestTransition(TargetState, Priority, Fallback);
+	return MakeStrongExecutionContext().RequestTransition(TargetState, Priority, Fallback);
 }
 
 bool FStateTreeWeakExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const
 {
-	constexpr bool bWithWriteAccess = true;
-	return MakeStrongExecutionContext<bWithWriteAccess>().BroadcastDelegate(Dispatcher);
+	return MakeStrongExecutionContext().BroadcastDelegate(Dispatcher);
 }
 
 bool FStateTreeWeakExecutionContext::BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const
 {
 	constexpr bool bWithWriteAccess = true;
-	return MakeStrongExecutionContext<bWithWriteAccess>().BindDelegate(Listener, Delegate);
+	return MakeStrongExecutionContext().BindDelegate(Listener, Delegate);
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -353,14 +382,12 @@ bool FStateTreeWeakExecutionContext::RemoveDelegateListener(const FStateTreeDele
 
 bool FStateTreeWeakExecutionContext::UnbindDelegate(const FStateTreeDelegateListener& Listener) const
 {
-	constexpr bool bWithWriteAccess = true;
-	return MakeStrongExecutionContext<bWithWriteAccess>().UnbindDelegate(Listener);
+	return MakeStrongExecutionContext().UnbindDelegate(Listener);
 }
 
 bool FStateTreeWeakExecutionContext::FinishTask(EStateTreeFinishTaskType FinishType) const
 {
-	constexpr bool bWithWriteAccess = true;
-	return MakeStrongExecutionContext<bWithWriteAccess>().FinishTask(FinishType);
+	return MakeStrongExecutionContext().FinishTask(FinishType);
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -372,6 +399,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FStateTreeWeakExecutionContext::UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const
 {
-	constexpr bool bWithWriteAccess = true;
-	return MakeStrongExecutionContext<bWithWriteAccess>().UpdateScheduledTickRequest(Handle, ScheduledTick);
+	return MakeStrongExecutionContext().UpdateScheduledTickRequest(Handle, ScheduledTick);
 }

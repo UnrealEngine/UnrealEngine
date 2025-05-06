@@ -2,6 +2,7 @@
 
 #pragma once
 #include "StateTree.h"
+#include "StateTreeInstanceData.h"
 
 #define UE_API STATETREEMODULE_API
 
@@ -20,6 +21,25 @@ struct FStateTreeExecutionContext;
 struct FStateTreeWeakExecutionContext;
 
 enum class EStateTreeFinishTaskType : uint8;
+
+
+namespace UE::StateTree::Async
+{
+	struct FActivePathInfo
+	{
+		bool IsValid() const
+		{
+			return Frame != nullptr;
+		}
+
+		const FStateTreeNodeBase& GetNode() const;
+
+		const FStateTreeExecutionFrame* Frame = nullptr;
+		const FStateTreeExecutionFrame* ParentFrame = nullptr;
+		const FStateTreeStateHandle StateHandle;
+		const FStateTreeIndex16 NodeIndex;
+	};
+}
 
 /**
  * Execution context to interact with the state tree instance data asynchronously.
@@ -55,6 +75,12 @@ struct TStateTreeStrongExecutionContext
 	TStrongObjectPtr<const UStateTree> GetStateTree() const
 	{
 		return StateTree;
+	}
+
+	/** @return the Instance Storage. */
+	TSharedPtr<const FStateTreeInstanceStorage> GetStorage() const
+	{
+		return Storage;
 	}
 
 	//@todo: Replace UE_REQUIRES with requires and UE_API once past 5.6 for c++20 support
@@ -120,6 +146,28 @@ struct TStateTreeStrongExecutionContext
 	bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const;
 
 	/**
+	 * Get the Instance Data of recorded node.
+	 * @return nullptr if the frame or state containing the node is no longer active.
+	 */
+	template<typename T>
+	std::conditional_t<bWithWriteAccess, T*, const T*> GetInstanceDataPtr() const
+	{
+		FStateTreeDataView DataView = GetInstanceDataPtrInternal();
+		if (DataView.IsValid() && ensure(DataView.GetStruct() == T::StaticStruct()))
+		{
+			return static_cast<T*>(DataView.GetMutableMemory());
+		}
+
+		return nullptr;
+	}
+
+	/**
+	 * Get the info of active frame, state and node this Context is based on
+	 * @return an invalid FActivePathInfo if the frame or state containing the node is no longer active.
+	 */
+	UE_API UE::StateTree::Async::FActivePathInfo GetActivePathInfo() const;
+
+	/**
 	 * Checks if the context is valid.
 	 * Validity: Pinned Members are valid AND (WeakContext is created outside the ExecContext loop OR the recorded frame and state are still active)    
 	 * @return false if the context is not valid.
@@ -136,19 +184,7 @@ private:
 		return Owner && StateTree && Storage;
 	}
 
-	struct FActivePathInfo
-	{
-		bool IsValid() const
-		{
-			return Frame != nullptr; 
-		}
-
-		FStateTreeExecutionFrame* Frame = nullptr;
-		FStateTreeExecutionFrame* ParentFrame = nullptr;
-		FStateTreeStateHandle StateHandle;
-	};
-
-	UE_API FActivePathInfo GetActivePathInfo() const;
+	UE_API FStateTreeDataView GetInstanceDataPtrInternal() const;
 
 	template<bool bWriteAccess = bWithWriteAccess UE_REQUIRES(bWriteAccess)>
 	static void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
@@ -161,10 +197,12 @@ private:
 	UE::StateTree::FActiveStateID StateID;
 	FStateTreeIndex16 NodeIndex;
 	uint8 bAccessAcquired : 1 = false;
+
+	friend struct FStateTreePropertyRef;
 };
 
 using FStateTreeStrongExecutionContext = TStateTreeStrongExecutionContext<true>;
-using FStateTreeReadOnlyStrongExecutionContext = TStateTreeStrongExecutionContext<false>;
+using FStateTreeStrongReadOnlyExecutionContext = TStateTreeStrongExecutionContext<false>;
 
 /**
  * Execution context that can be saved/copied and used asynchronously. 
@@ -203,10 +241,14 @@ public:
 		return StateTree.Pin();
 	}
 
-	template<bool bRequireWriteAccess>
-	TStateTreeStrongExecutionContext<bRequireWriteAccess> MakeStrongExecutionContext() const
+	FStateTreeStrongReadOnlyExecutionContext MakeStrongReadOnlyExecutionContext() const
 	{
-		return TStateTreeStrongExecutionContext<bRequireWriteAccess>(*this);
+		return FStateTreeStrongReadOnlyExecutionContext(*this);
+	}
+
+	FStateTreeStrongExecutionContext MakeStrongExecutionContext() const
+	{
+		return FStateTreeStrongExecutionContext(*this);
 	}
 
 	/**

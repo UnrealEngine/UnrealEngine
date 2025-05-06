@@ -583,7 +583,7 @@ T* FStateTreePropertyBindings::GetMutablePropertyPtr(FStateTreeDataView SourceVi
 {
 	check(SourceView.GetStruct() == PropertyAccess.SourceStructType);
 
-	if (!UE::StateTree::PropertyRefHelpers::Validator<T>::IsValid(*PropertyAccess.SourceLeafProperty))
+	if (!UE::StateTree::PropertyRefHelpers::Validator<std::remove_cv_t<T>>::IsValid(*PropertyAccess.SourceLeafProperty))
 	{
 		return nullptr;
 	}

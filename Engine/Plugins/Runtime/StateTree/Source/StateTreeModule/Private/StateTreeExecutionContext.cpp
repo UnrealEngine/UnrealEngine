@@ -2119,12 +2119,20 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecu
 				return {};
 			}
 
-			return GetDataViewFromInstanceStorage(Storage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+			return UE::StateTree::InstanceData::GetDataView(Storage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+		}
+
+	case EStateTreeDataSourceType::ExternalGlobalParameterData:
+		{
+			checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
+			break;
 		}
 
 	default:
-		return GetDataViewFromInstanceStorage(Storage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+		return UE::StateTree::InstanceData::GetDataView(Storage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
 	}
+
+	return {};
 }
 
 FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo)
@@ -2164,87 +2172,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedS
 	return EnterState(TransitionResult.GetValue());
 }
 
-FStateTreeDataView FStateTreeExecutionContext::GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle)
-{
-	switch (Handle.GetSource())
-	{
-	case EStateTreeDataSourceType::None:
-		return {};
-
-	case EStateTreeDataSourceType::GlobalInstanceData:
-		return InstanceDataStorage.GetMutableStruct(CurrentFrame.GlobalInstanceIndexBase.Get() + Handle.GetIndex());
-	case EStateTreeDataSourceType::GlobalInstanceDataObject:
-		return InstanceDataStorage.GetMutableObject(CurrentFrame.GlobalInstanceIndexBase.Get() + Handle.GetIndex());
-		
-	case EStateTreeDataSourceType::ActiveInstanceData:
-		return InstanceDataStorage.GetMutableStruct(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
-	case EStateTreeDataSourceType::ActiveInstanceDataObject:
-		return InstanceDataStorage.GetMutableObject(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
-
-	case EStateTreeDataSourceType::SharedInstanceData:
-		check(CurrentlyProcessedSharedInstanceStorage);
-		return CurrentlyProcessedSharedInstanceStorage->GetMutableStruct(Handle.GetIndex());
-	case EStateTreeDataSourceType::SharedInstanceDataObject:
-		check(CurrentlyProcessedSharedInstanceStorage);
-		return CurrentlyProcessedSharedInstanceStorage->GetMutableObject(Handle.GetIndex());
-
-	case EStateTreeDataSourceType::GlobalParameterData:
-		// Defined in parent frame or is root state tree parameters
-		if (ParentFrame)
-		{
-			return GetDataViewFromInstanceStorage(InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, nullptr, *ParentFrame, CurrentFrame.GlobalParameterDataHandle);
-		}
-		return InstanceDataStorage.GetMutableGlobalParameters();
-
-	case EStateTreeDataSourceType::ExternalGlobalParameterData:
-	    {		    
-			checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
-	    }
-	    break;
-
-	case EStateTreeDataSourceType::SubtreeParameterData:
-		{
-			// Defined in parent frame.
-			if (ParentFrame)
-			{
-				// Linked subtree, params defined in parent scope.
-				return GetDataViewFromInstanceStorage(InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, nullptr, *ParentFrame, CurrentFrame.StateParameterDataHandle);
-			}
-			// Standalone subtree, params define as state params.
-			FCompactStateTreeParameters& SubtreeParams = InstanceDataStorage.GetMutableStruct(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex()).Get<FCompactStateTreeParameters>();
-			return SubtreeParams.Parameters.GetMutableValue();
-		}
-
-	case EStateTreeDataSourceType::StateParameterData:
-		{
-			FCompactStateTreeParameters& StateParams = InstanceDataStorage.GetMutableStruct(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex()).Get<FCompactStateTreeParameters>();
-			return StateParams.Parameters.GetMutableValue();
-		}
-
-	case EStateTreeDataSourceType::StateEvent:
-		{
-			// Return FStateTreeEvent from shared event.
-			FStateTreeSharedEvent& SharedEvent = InstanceDataStorage.GetMutableStruct(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex()).Get<FStateTreeSharedEvent>();
-			if (ensure(SharedEvent.IsValid()))
-			{
-				// Events are read only, but we cannot express that in FStateTreeDataView.
-				return FStateTreeDataView(FStructView::Make(*SharedEvent.GetMutable()));
-			}
-			return {};
-		}
-
-	case EStateTreeDataSourceType::ContextData:
-	case EStateTreeDataSourceType::ExternalData:
-	case EStateTreeDataSourceType::TransitionEvent:
-		return {};
-	
-	default:
-		checkf(false, TEXT("Unhandle case %s"), *UEnum::GetValueAsString(Handle.GetSource()));
-	}
-
-	return {};
-}
-
 const FStateTreeExecutionFrame* FStateTreeExecutionContext::FindFrame(const UStateTree* StateTree, FStateTreeStateHandle RootState, TConstArrayView<FStateTreeExecutionFrame> Frames, const FStateTreeExecutionFrame*& OutParentFrame)
 {
 	const int32 FrameIndex = Frames.IndexOfByPredicate([&StateTree, RootState](const FStateTreeExecutionFrame& Frame)
@@ -2268,34 +2195,9 @@ const FStateTreeExecutionFrame* FStateTreeExecutionContext::FindFrame(const USta
 
 bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const
 {
-	// Checks that the instance data is valid for specific handle types.
-	// 
-	// The CurrentFrame may not be yet properly initialized, for that reason we need to check
-	// that the path to the handle makes sense (it's part of the active states) as well as that
-	// we actually have instance data for the handle (index is valid).
-	// 
-	// The (base) indices can be invalid if the frame/state is not entered yet.
-	// For active instance data we need to check that the frame is initialized for a specific state,
-	// as well as that the instance data is initialized.
-
 	switch (Handle.GetSource())
 	{
 	case EStateTreeDataSourceType::None:
-		return true;
-
-	case EStateTreeDataSourceType::GlobalInstanceData:
-	case EStateTreeDataSourceType::GlobalInstanceDataObject:
-		return CurrentFrame.GlobalInstanceIndexBase.IsValid()
-			&& Storage.IsValidIndex(CurrentFrame.GlobalInstanceIndexBase.Get() + Handle.GetIndex());
-
-	case EStateTreeDataSourceType::ActiveInstanceData:
-	case EStateTreeDataSourceType::ActiveInstanceDataObject:
-		return CurrentFrame.ActiveInstanceIndexBase.IsValid()
-			&& CurrentFrame.ActiveStates.Contains(Handle.GetState(), CurrentFrame.NumCurrentlyActiveStates)
-			&& Storage.IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
-		
-	case EStateTreeDataSourceType::SharedInstanceData:
-	case EStateTreeDataSourceType::SharedInstanceDataObject:
 		return true;
 
 	case EStateTreeDataSourceType::ContextData:
@@ -2304,37 +2206,6 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 	case EStateTreeDataSourceType::ExternalData:
 		return CurrentFrame.ExternalDataBaseIndex.IsValid()
 			&& ContextAndExternalDataViews.IsValidIndex(CurrentFrame.ExternalDataBaseIndex.Get() + Handle.GetIndex());
-
-	case EStateTreeDataSourceType::GlobalParameterData:
-		return ParentFrame
-			? IsHandleSourceValid(nullptr, *ParentFrame, CurrentFrame.GlobalParameterDataHandle)
-			: CurrentFrame.GlobalParameterDataHandle.IsValid();
-
-	case EStateTreeDataSourceType::ExternalGlobalParameterData:
-		{
-			checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
-		}
-		break;
-	case EStateTreeDataSourceType::SubtreeParameterData:
-		if (ParentFrame)
-		{
-			// If the current subtree state is not instantiated yet, we cannot assume that the parameter data is instantiated in the parent frame either. 
-			if (!CurrentFrame.ActiveInstanceIndexBase.IsValid())
-			{
-				return false;
-			}
-			// Linked subtree, params defined in parent scope.
-			return IsHandleSourceValid(nullptr, *ParentFrame, CurrentFrame.StateParameterDataHandle);
-		}
-		// Standalone subtree, params define as state params.
-		return CurrentFrame.ActiveInstanceIndexBase.IsValid()
-			&& CurrentFrame.ActiveStates.Contains(Handle.GetState(), CurrentFrame.NumCurrentlyActiveStates)
-			&& Storage.IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
-
-	case EStateTreeDataSourceType::StateParameterData:
-		return CurrentFrame.ActiveInstanceIndexBase.IsValid()
-			&& CurrentFrame.ActiveStates.Contains(Handle.GetState(), CurrentFrame.NumCurrentlyActiveStates)
-			&& Storage.IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
 
 	case EStateTreeDataSourceType::TransitionEvent:
 		return CurrentlyProcessedTransitionEvent != nullptr;
@@ -2345,8 +2216,14 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 			&& CurrentFrame.ActiveStates.Contains(Handle.GetState())
 			&& Storage.IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex()));
 
+	case EStateTreeDataSourceType::ExternalGlobalParameterData:
+	{
+		checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
+		break;
+	}
+
 	default:
-		checkf(false, TEXT("Unhandle case %s"), *UEnum::GetValueAsString(Handle.GetSource()));
+		return UE::StateTree::InstanceData::Internal::IsHandleSourceValid(Storage, ParentFrame, CurrentFrame, Handle);
 	}
 
 	return false;
@@ -2370,60 +2247,7 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FSta
 		return GetDataView(ParentFrame, CurrentFrame, Handle);
 	}
 	
-	switch (Handle.GetSource())
-	{
-	case EStateTreeDataSourceType::GlobalInstanceData:
-	case EStateTreeDataSourceType::ActiveInstanceData:
-		return Storage.GetMutableTemporaryStruct(CurrentFrame, Handle);
-		
-	case EStateTreeDataSourceType::GlobalInstanceDataObject:
-	case EStateTreeDataSourceType::ActiveInstanceDataObject:
-		return Storage.GetMutableTemporaryObject(CurrentFrame, Handle);
-
-	case EStateTreeDataSourceType::GlobalParameterData:
-		if (ParentFrame)
-		{
-			if (FCompactStateTreeParameters* Params = Storage.GetMutableTemporaryStruct(*ParentFrame, CurrentFrame.GlobalParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
-			{
-				return Params->Parameters.GetMutableValue();
-			}
-		}
-		break;
-		
-	case EStateTreeDataSourceType::ExternalGlobalParameterData:
-	    {
-			checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
-	    }
-		break;
-		
-	case EStateTreeDataSourceType::SubtreeParameterData:
-		if (ParentFrame)
-		{
-			// Linked subtree, params defined in parent scope.
-			if (FCompactStateTreeParameters* Params = Storage.GetMutableTemporaryStruct(*ParentFrame, CurrentFrame.StateParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
-			{
-				return Params->Parameters.GetMutableValue();
-			}
-		}
-		// Standalone subtree, params define as state params.
-		if (FCompactStateTreeParameters* Params = Storage.GetMutableTemporaryStruct(CurrentFrame, Handle).GetPtr<FCompactStateTreeParameters>())
-		{
-			return Params->Parameters.GetMutableValue();
-		}
-		break;
-
-	case EStateTreeDataSourceType::StateParameterData:
-		if (FCompactStateTreeParameters* Params = Storage.GetMutableTemporaryStruct(CurrentFrame, Handle).GetPtr<FCompactStateTreeParameters>())
-		{
-			return Params->Parameters.GetMutableValue();
-		}
-		break;
-
-	default:
-		return {};
-	}
-
-	return {};
+	return GetTemporaryDataView(ParentFrame, CurrentFrame, Handle);
 }
 
 FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo)
@@ -2436,6 +2260,21 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FSta
 	}
 
 	return GetDataViewOrTemporary(ParentFrame, CurrentFrame, Handle);	
+}
+
+FStateTreeDataView FStateTreeExecutionContext::GetTemporaryDataView(const FStateTreeExecutionFrame* ParentFrame,
+	const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle)
+{
+	switch (Handle.GetSource())
+	{
+	case EStateTreeDataSourceType::ExternalGlobalParameterData:
+		checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
+		return {};
+
+	default:
+		return UE::StateTree::InstanceData::Internal::GetTemporaryDataView(Storage, ParentFrame, CurrentFrame, Handle);
+	}
+
 }
 
 FStateTreeDataView FStateTreeExecutionContext::AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData)

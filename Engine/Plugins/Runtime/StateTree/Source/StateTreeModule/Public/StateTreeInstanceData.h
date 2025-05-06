@@ -25,6 +25,43 @@ namespace UE::StateTree::Debug
 }
 #endif
 
+namespace UE::StateTree::InstanceData
+{
+	namespace Internal
+	{
+		/** @return true if handle source is valid cified handle relative to given frame. */
+		bool IsHandleSourceValid(
+			const FStateTreeInstanceStorage& InstanceStorage,
+			const FStateTreeExecutionFrame* ParentFrame,
+			const FStateTreeExecutionFrame& CurrentFrame,
+			const FStateTreeDataHandle Handle);
+
+		/** @return data view of the specified handle in temporary instance. */
+		FStateTreeDataView GetTemporaryDataView(
+			FStateTreeInstanceStorage& InstanceStorage,
+			const FStateTreeExecutionFrame* ParentFrame,
+			const FStateTreeExecutionFrame& CurrentFrame,
+			const FStateTreeDataHandle Handle);
+	}
+
+	/** @return data view of the specified handle relative to given frame. */
+	UE_API FStateTreeDataView GetDataView(
+		FStateTreeInstanceStorage& InstanceStorage, 
+		FStateTreeInstanceStorage* SharedInstanceStorage, 
+		const FStateTreeExecutionFrame* ParentFrame, 
+		const FStateTreeExecutionFrame& CurrentFrame, 
+		const FStateTreeDataHandle Handle);
+
+	/** @return data view of the specified handle relative to the given frame, or tries to find a matching temporary instance. */
+	UE_API FStateTreeDataView GetDataViewOrTemporary(
+		FStateTreeInstanceStorage& InstanceStorage,
+		FStateTreeInstanceStorage* SharedInstanceStorage,
+		const FStateTreeExecutionFrame* ParentFrame,
+		const FStateTreeExecutionFrame& CurrentFrame,
+		const FStateTreeDataHandle Handle);
+
+}
+
 /** Wrapper class to store an object amongst the structs. */
 USTRUCT()
 struct FStateTreeInstanceObjectWrapper
