@@ -540,9 +540,9 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 				SNew(SBorder)
 				.Padding(FMargin(6, 2))
 				.BorderImage(FStateTreeEditorStyle::Get().GetBrush("StateTree.Node.Label"))
-				.Visibility_Lambda([StructPropertyHandle]
+				.Visibility_Lambda([bIsTask, StructPropertyHandle]
 					{
-						return IsTaskDisabled(StructPropertyHandle) ? EVisibility::Visible : EVisibility::Collapsed;
+						return bIsTask && IsTaskDisabled(StructPropertyHandle) ? EVisibility::Visible : EVisibility::Collapsed;
 					})
 				[
 					SNew(STextBlock)

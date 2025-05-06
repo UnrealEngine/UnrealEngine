@@ -19,6 +19,10 @@ UStateTreeTaskBlueprintBase::UStateTreeTaskBlueprintBase(const FObjectInitialize
 	, bShouldCallTickOnlyOnEvents(false)
 	, bShouldCopyBoundPropertiesOnTick(true)
 	, bShouldCopyBoundPropertiesOnExitState(true)
+#if WITH_EDITORONLY_DATA
+	, bConsideredForCompletion(true)
+	, bCanEditConsideredForCompletion(true)
+#endif
 	, bIsProcessingEnterStateOrTick(false)
 {
 	bHasExitState = BlueprintNodeHelpers::HasBlueprintFunction(TEXT("ReceiveExitState"), *this, *StaticClass());

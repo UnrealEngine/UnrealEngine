@@ -21,6 +21,7 @@ UCLASS(MinimalAPI, Abstract, Blueprintable)
 class UStateTreeTaskBlueprintBase : public UStateTreeNodeBlueprintBase
 {
 	GENERATED_BODY()
+
 public:
 	UE_API UStateTreeTaskBlueprintBase(const FObjectInitializer& ObjectInitializer);
 
@@ -75,7 +76,6 @@ public:
 	UE_API EStateTreeRunStatus ReceiveTick(const float DeltaTime);
 
 protected:
-
 	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition);
 	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition);
 
@@ -137,7 +137,22 @@ protected:
 	/** If set to true, copy the values of bound properties before calling ExitState(). Default true. */
 	UPROPERTY(EditDefaultsOnly, Category="Default")
 	uint8 bShouldCopyBoundPropertiesOnExitState : 1;
-	
+
+public:
+#if WITH_EDITORONLY_DATA
+	/**
+	 * True if the task is considered for completion.
+	 * False if the task runs in the background without affecting the state completion.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Default")
+	uint8 bConsideredForCompletion : 1;
+
+	/** True if the user can edit bConsideredForCompletion in the editor. */
+	UPROPERTY(EditDefaultsOnly, Category = "Default")
+	uint8 bCanEditConsideredForCompletion : 1;
+#endif
+
+protected:
 	uint8 bHasExitState : 1;
 	uint8 bHasStateCompleted : 1;
 	uint8 bHasLatentEnterState : 1;
@@ -160,7 +175,10 @@ struct FStateTreeBlueprintTaskWrapper : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
 
-	virtual const UStruct* GetInstanceDataType() const override { return TaskClass; };
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return TaskClass;
+	};
 	UE_API virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) override;
 	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
@@ -178,6 +196,13 @@ struct FStateTreeBlueprintTaskWrapper : public FStateTreeTaskBase
 
 	UPROPERTY()
 	uint8 TaskFlags = 0;
+
+private:
+#if WITH_EDITORONLY_DATA
+	// The node will use the blueprint data instead.
+	using FStateTreeTaskBase::bConsideredForCompletion;
+	using FStateTreeTaskBase::bCanEditConsideredForCompletion;
+#endif
 };
 
 #undef UE_API

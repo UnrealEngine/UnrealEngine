@@ -674,7 +674,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnPasteNode)));
 
 	// Task completion
-	if (const FStateTreeEditorNode * Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
+	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
 	{
 		if (const FStateTreeTaskBase* TaskBase = Node->Node.GetPtr<FStateTreeTaskBase>())
 		{
@@ -693,7 +693,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 						.ColorAndOpacity(this, &FStateTreeEditorNodeDetails::GetToggleCompletionTaskColor)
 						.Image(FAppStyle::Get().GetBrush("Icons.Star"))
 					]
-					.IsEnabled(TaskBase->bCanEditConsideredForCompletion)
+					.IsEnabled(UE::StateTreeEditor::EditorNodeUtils::CanEditTaskConsideredForCompletion(*Node))
 				];
 		}
 	}
@@ -1622,10 +1622,8 @@ FReply FStateTreeEditorNodeDetails::HandleToggleCompletionTaskClicked()
 {
 	if (FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetMutableCommonNode(StructProperty))
 	{
-		if (FStateTreeTaskBase* TaskBase = Node->Node.GetMutablePtr<FStateTreeTaskBase>())
-		{
-			TaskBase->bConsideredForCompletion = !TaskBase->bConsideredForCompletion;
-		}
+		const bool bCurrentValue = UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*Node);
+		UE::StateTreeEditor::EditorNodeUtils::SetTaskConsideredForCompletion(*Node, !bCurrentValue);
 	}
 	return FReply::Handled();
 }
@@ -1634,12 +1632,9 @@ FSlateColor FStateTreeEditorNodeDetails::GetToggleCompletionTaskColor() const
 {
 	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
 	{
-		if (const FStateTreeTaskBase* TaskBase = Node->Node.GetPtr<FStateTreeTaskBase>())
+		if (UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*Node))
 		{
-			if (TaskBase->bConsideredForCompletion)
-			{
-				return FSlateColor(EStyleColor::Foreground);
-			}
+			return FSlateColor(EStyleColor::Foreground);
 		}
 	}
 	return FSlateColor(EStyleColor::Recessed);

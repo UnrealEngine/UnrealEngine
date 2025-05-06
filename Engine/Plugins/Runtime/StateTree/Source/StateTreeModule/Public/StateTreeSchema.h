@@ -113,7 +113,7 @@ public:
 		return true;
 	}
 
-	/** @return True if modifying the tasks completion is allowed. */
+	/** @return True if modifying the tasks completion is allowed. If not allowed, "any" will be used.*/
 	virtual bool AllowTasksCompletion() const
 	{
 		return true;

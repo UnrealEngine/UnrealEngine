@@ -16,6 +16,7 @@
 #include "StateTreePropertyRefHelpers.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeDelegate.h"
+#include "Customizations/StateTreeEditorNodeUtils.h"
 
 
 namespace UE::StateTree::Compiler
@@ -243,9 +244,9 @@ namespace UE::StateTree::Compiler
 			for (int32 Index = NumberOfTasks-1; Index >= 0; --Index)
 			{
 				const int32 TaskIndex = ValidTasks[Index];
-				const FStateTreeTaskBase& Task = AllTasks[TaskIndex].Node.Get<FStateTreeTaskBase>();
 				Mask <<= 1;
-				if (Task.bConsideredForCompletion)
+				if (UE::StateTreeEditor::EditorNodeUtils::IsTaskEnabled(AllTasks[TaskIndex])
+					&& UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(AllTasks[TaskIndex]))
 				{
 					Mask |= 1;
 				}
@@ -756,7 +757,7 @@ bool FStateTreeCompiler::CreateGlobalTasks()
 	const UE::StateTree::Compiler::FCompletionTasksMaskResult MaskResult = UE::StateTree::Compiler::MakeCompletionTasksMask(CompletionGlobalTaskStartBitIndex, EditorData->GlobalTasks, ValidTaskNodeIndex);
 	StateTree->CompletionGlobalTasksMask = MaskResult.Mask;
 	GlobalTaskEndBit = MaskResult.FullMaskEndTaskBitOffset;
-	StateTree->CompletionGlobalTasksControl = EditorData->GlobalTasksCompletion;
+	StateTree->CompletionGlobalTasksControl = (Schema && Schema->AllowTasksCompletion()) ? EditorData->GlobalTasksCompletion : EStateTreeTaskCompletionType::Any;
 
 	if (MaskResult.MaskFirstTaskBitOffset != 0)
 	{
@@ -1039,7 +1040,7 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 			}
 
 			CompactState.CompletionTasksMask = MaskResult.Mask;
-			CompactState.CompletionTasksControl = State->TasksCompletion;
+			CompactState.CompletionTasksControl = (Schema && Schema->AllowTasksCompletion()) ? State->TasksCompletion : EStateTreeTaskCompletionType::Any;
 			CompactState.CompletionTasksMaskBufferIndex = static_cast<uint8>(CompletionTasksMaskBufferIndex);
 			CompactState.CompletionTasksMaskBitsOffset = static_cast<uint8>(CompletionTasksMaskBitsOffset);
 			StateInfos[StateIndex].NextBitIndexForCompletionMask = MaskResult.FullMaskEndTaskBitOffset;
@@ -2357,7 +2358,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 				&& !UE::StateTree::AcceptTaskInstanceData(TargetStruct.DataSource))
 			{
 				Log.Reportf(EMessageSeverity::Error, TargetStruct,
-					TEXT("Property at %s cannot be bound to %s, because the binding source %s is an instance data that is possibly not instantiated before %s in the tree."),
+					TEXT("Property at %s cannot be bound to %s, because the binding source %s is a task instance data that is possibly not instantiated before %s in the tree."),
 					* UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()),
 					* UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
 					* SourceStruct->ToString(), * TargetStruct.ToString());

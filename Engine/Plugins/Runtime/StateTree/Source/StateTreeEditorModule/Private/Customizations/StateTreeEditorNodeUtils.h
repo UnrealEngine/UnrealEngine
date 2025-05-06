@@ -65,9 +65,24 @@ EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const TSharedPtr<IP
 
 /**
  * @param StructProperty Property handle pointing to a FStateTreeEditorNode. 
- * @return true if the specified task is marked as disable, or false if node not found. 
+ * @return Whether specified task node is marked as disable. Will return false if node is not a valid task.
  */
 bool IsTaskDisabled(const TSharedPtr<IPropertyHandle>& StructProperty);
+
+/**
+ * @param StructProperty Property handle pointing to a FStateTreeEditorNode.
+ * @return Whether the specified task node is marked as enabled. Will return false if node is not a valid task.
+ */
+bool IsTaskEnabled(const FStateTreeEditorNode& EditorNode);
+
+/** @return Whether the specified task is marked as ConsideredForCompletion.  Will return false if node is not a valid task. */
+bool IsTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode);
+
+/** Set the ConsideredForCompletion flag on the specified task. */
+void SetTaskConsideredForCompletion(FStateTreeEditorNode& EditorNode, bool bIsConsidered);
+
+/** @return Whether the ConsideredForCompletion flag can be edited on the specified task. */
+bool CanEditTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode);
 
 /**
  * Execute the provided function within a Transaction 

@@ -64,12 +64,66 @@ bool IsTaskDisabled(const TSharedPtr<IPropertyHandle>& StructProperty)
 {
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructProperty))
 	{
-		if (const FStateTreeTaskBase* TaskBase = Node->Node.GetPtr<FStateTreeTaskBase>())
-		{
-			return !TaskBase->bTaskEnabled;
-		}
+		return !IsTaskEnabled(*Node);
 	}
 
+	return false;
+}
+
+bool IsTaskEnabled(const FStateTreeEditorNode& EditorNode)
+{
+	if (const FStateTreeTaskBase* TaskBase = EditorNode.Node.GetPtr<FStateTreeTaskBase>())
+	{
+		return TaskBase->bTaskEnabled;
+	}
+	return false;
+}
+
+bool IsTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
+{
+	// We use the Blueprint flag to have a default value that behaves like the other flags. Sadly, it duplicates the flags.
+	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.Node.GetPtr<FStateTreeBlueprintTaskWrapper>())
+	{
+		if (UStateTreeTaskBlueprintBase* BPTaskBase = Cast<UStateTreeTaskBlueprintBase>(EditorNode.InstanceObject))
+		{
+			return BPTaskBase->bConsideredForCompletion;
+		}
+	}
+	else if (const FStateTreeTaskBase* TaskBase = EditorNode.Node.GetPtr<FStateTreeTaskBase>())
+	{
+		return TaskBase->bConsideredForCompletion;
+	}
+	return false;
+}
+
+void SetTaskConsideredForCompletion(FStateTreeEditorNode& EditorNode, bool bIsConsidered)
+{
+	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.Node.GetPtr<FStateTreeBlueprintTaskWrapper>())
+	{
+		if (UStateTreeTaskBlueprintBase* BPTaskBase = Cast<UStateTreeTaskBlueprintBase>(EditorNode.InstanceObject))
+		{
+			BPTaskBase->bConsideredForCompletion = bIsConsidered;
+		}
+	}
+	else if (FStateTreeTaskBase* TaskBase = EditorNode.Node.GetMutablePtr<FStateTreeTaskBase>())
+	{
+		TaskBase->bConsideredForCompletion = bIsConsidered;
+	}
+}
+
+bool CanEditTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
+{
+	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.Node.GetPtr<FStateTreeBlueprintTaskWrapper>())
+	{
+		if (UStateTreeTaskBlueprintBase* BPTaskBase = Cast<UStateTreeTaskBlueprintBase>(EditorNode.InstanceObject))
+		{
+			return BPTaskBase->bCanEditConsideredForCompletion;
+		}
+	}
+	else if (const FStateTreeTaskBase* TaskBase = EditorNode.Node.GetPtr<FStateTreeTaskBase>())
+	{
+		return TaskBase->bCanEditConsideredForCompletion;
+	}
 	return false;
 }
 
