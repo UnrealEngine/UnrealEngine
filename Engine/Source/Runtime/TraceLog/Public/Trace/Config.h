@@ -119,7 +119,21 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
  */
 #if !defined(UE_TRACE_BLOCK_POOL_MAXSIZE)
 #	define UE_TRACE_BLOCK_POOL_MAXSIZE 79 << 20
-#endif
+#endif // !defined(UE_TRACE_BLOCK_POOL_MAXSIZE)
+
+/**
+* Default size of each block in the block pool.
+*/
+#if !defined(UE_TRACE_BLOCK_SIZE)
+#	define UE_TRACE_BLOCK_SIZE (4 << 10)
+#endif // UE_TRACE_BLOCK_SIZE
+
+/**
+* Time for writer thread to sleep in between writes
+*/
+#if !defined(UE_TRACE_WRITER_SLEEP_MS)
+#	define UE_TRACE_WRITER_SLEEP_MS (17)
+#endif // UE_TRACE_BLOCK_SIZE
 
 /**
  * Enable packet verification. Only useful when looking for transmission bugs. Note that in order

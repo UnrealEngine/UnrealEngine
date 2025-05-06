@@ -421,7 +421,7 @@ void Writer_SendDataNoInstr(uint32 ThreadId, uint8* __restrict Data, uint32 Size
 		return;
 	}
 
-	constexpr uint32 MaxEncodedBuffer = 8192;
+	constexpr uint32 MaxEncodedBuffer = UE_TRACE_BLOCK_SIZE;
 	constexpr uint32 EncodingOverhead = 64;
 
 	// Smaller buffers usually aren't redundant enough to benefit from being
@@ -491,7 +491,7 @@ void Writer_SendData(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 
 	FProfilerScope _(__func__);
 
-	constexpr uint32 MaxEncodedBuffer = 8192;
+	constexpr uint32 MaxEncodedBuffer = UE_TRACE_BLOCK_SIZE;
 	constexpr uint32 EncodingOverhead = 64;
 
 	// Smaller buffers usually aren't redundant enough to benefit from being
@@ -831,7 +831,7 @@ void Writer_CallbackOnConnect()
 ////////////////////////////////////////////////////////////////////////////////
 static UPTRINT			GWorkerThread;		// = 0;
 static volatile bool	GWorkerThreadQuit;	// = false;
-static uint32			GSleepTimeInMS = 17;
+static uint32			GSleepTimeInMS = UE_TRACE_WRITER_SLEEP_MS;
 static volatile uint32	GUpdateInProgress = 1;	// Don't allow updates until initialized
 
 ////////////////////////////////////////////////////////////////////////////////

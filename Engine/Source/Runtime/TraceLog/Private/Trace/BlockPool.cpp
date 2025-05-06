@@ -38,7 +38,7 @@ struct FPoolBlockList
 
 ////////////////////////////////////////////////////////////////////////////////
 #define T_ALIGN alignas(PLATFORM_CACHE_LINE_SIZE)
-static const uint32						GPoolBlockSize		= 4 << 10;
+static const uint32						GPoolBlockSize		= UE_TRACE_BLOCK_SIZE;
 static const uint32						GPoolPageSize		= GPoolBlockSize << 4;
 static const uint32						GPoolInitPageSize	= GPoolBlockSize << 6;
 T_ALIGN static volatile uint32			GPoolTotalAllocated;// = 0
