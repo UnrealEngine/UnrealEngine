@@ -419,7 +419,7 @@ void FNiagaraRendererMeshes::PrepareParticleMeshRenderData(FRHICommandListBase& 
 		// Validate what we setup
 		if (SimTarget == ENiagaraSimTarget::GPUComputeSim)
 		{
-			if (!ensureMsgf(!ParticleMeshRenderData.bNeedsCull || ParticleMeshRenderData.bSortCullOnGpu, TEXT("Culling is requested on GPU but we don't support sorting, this will result in incorrect rendering.")))
+			if (!ensureMsgf(!ParticleMeshRenderData.bNeedsCull || ParticleMeshRenderData.bSortCullOnGpu, TEXT("Culling is requested on GPU but sorting is disabled, this will result in incorrect rendering. Asset(%s)."), *SceneProxy->GetResourceName().ToString()))
 			{
 				ParticleMeshRenderData.bNeedsCull = false;
 				ParticleMeshRenderData.bAllowPerParticleMeshLODs = false;
