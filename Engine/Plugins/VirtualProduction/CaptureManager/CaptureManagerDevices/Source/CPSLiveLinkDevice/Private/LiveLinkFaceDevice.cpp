@@ -74,6 +74,11 @@ void ULiveLinkFaceDevice::UpdateTakeList_Implementation(UIngestCapability_Update
 
 	RemoveAllTakes();
 
+	if (!Device)
+	{
+		return;
+	}
+
 	TProtocolResult<TArray<FGetTakeMetadataResponse::FTakeObject>> TakesResult = Device->FetchTakeList();
 
 	if (TakesResult.HasError())

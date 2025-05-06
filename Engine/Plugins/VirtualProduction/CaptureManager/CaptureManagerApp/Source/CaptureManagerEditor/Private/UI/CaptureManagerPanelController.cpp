@@ -200,6 +200,27 @@ void FCaptureManagerPanelController::OnDeviceAdded(FGuid InDeviceId, ULiveLinkDe
 	}
 
 	TakesView->CaptureDeviceAdded(InDevice);
+
+	if (SourcesReachableMap.Contains(InDeviceId) && SourcesReachableMap[InDeviceId])
+	{
+		TakesView->CaptureDeviceStarted(InDeviceId);
+	}
+	else if (!SourcesReachableMap.Contains(InDeviceId))
+	{
+		ELiveLinkDeviceConnectionStatus ConnectionStatus = ILiveLinkDeviceCapability_Connection::Execute_GetConnectionStatus(InDevice);
+
+		bool bConnectionStatus = ConnectionStatus == ELiveLinkDeviceConnectionStatus::Connected ? true : false;
+		SourcesReachableMap.Add(InDeviceId, bConnectionStatus);
+
+		if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Connected)
+		{
+			TakesView->CaptureDeviceStarted(InDeviceId);
+		}
+		else
+		{
+			ILiveLinkDeviceCapability_Connection::Execute_Connect(InDevice);
+		}
+	}
 }
 
 void FCaptureManagerPanelController::OnDeviceRemoved(FGuid InDeviceId, ULiveLinkDevice* InDevice)
@@ -216,6 +237,7 @@ void FCaptureManagerPanelController::OnDeviceRemoved(FGuid InDeviceId, ULiveLink
 	}
 
 	TakesView->CaptureDeviceToBeRemoved(InDevice);
+	SourcesReachableMap.Remove(InDeviceId);
 }
 
 void FCaptureManagerPanelController::OnReachableEvent(ELiveLinkDeviceConnectionStatus InStatus, FGuid InDeviceId)
