@@ -51,6 +51,34 @@ namespace UE::Zen
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenServiceInstance, Log, All);
 
+FZenServiceEndpoint::FZenServiceEndpoint(FStringView InName, uint16 InPort)
+: Name(InName)
+, Port(InPort)
+{
+	if (InName.EndsWith(TEXT(".sock")))
+	{
+		checkf(Port == 0, TEXT("Host name appears to be a Unix socket path (contains slashes) and therefore port should be 0"));
+		SocketType = ESocketType::Unix;
+	}
+}
+
+FStringView FZenServiceEndpoint::GetHostName() const
+{
+	return (GetSocketType() == ESocketType::Tcp) ? Name : TEXTVIEW("localhost");
+}
+
+FString FZenServiceEndpoint::GetURL() const
+{
+	TStringBuilder<128> Builder;
+	Builder << TEXTVIEW("http://");
+	Builder << GetHostName();
+	if (Port > 0)
+	{
+		Builder << TEXT(":") << Port;
+	}
+	return FString(Builder);
+}
+
 struct FZenServiceLink
 {
 	FString ServicePath;
@@ -1057,6 +1085,14 @@ FServiceSettings::ReadFromURL(FStringView InstanceURL)
 		InstanceURL.RightChopInline(7);
 	}
 
+	// Is the given URL perhaps a Unix domain socket path?
+	if (InstanceURL.EndsWith(TEXT(".sock")))
+	{
+		ConnectExistingSettings.HostName = InstanceURL;
+		ConnectExistingSettings.Port = 0;
+		return true;
+	}
+
 	int32 PortDelimIndex = INDEX_NONE;
 	InstanceURL.FindLastChar(TEXT(':'), PortDelimIndex);
 	if (PortDelimIndex != INDEX_NONE)
@@ -1868,7 +1904,7 @@ const FString FZenServiceInstance::GetPath() const
 	{
 		return Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>().DataPath;
 	}
-	return GetURL();
+	return GetEndpoint().GetURL();
 }
 
 bool
@@ -1891,14 +1927,12 @@ FZenServiceInstance::PingService(uint32_t AttemptCount)
 	{
 		Attempt++;
 
-		TStringBuilder<128> ZenDomain;
-		ZenDomain << HostName << TEXT(":") << Port;
-		Zen::FZenHttpRequest Request(ZenDomain, false, 500);
+		Zen::FZenHttpRequest Request(Endpoint, false, 500);
 		Zen::FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("health/ready"), nullptr, Zen::EContentType::Text);
 		
 		if (Result == Zen::FZenHttpRequest::Result::Success && Zen::IsSuccessCode(Request.GetResponseCode()))
 		{
-			UE_LOGFMT(LogZenServiceInstance, Display, "Unreal Zen Storage Server HTTP service at {Domain} status: {Response}.", ZenDomain, Request.GetResponseAsString());
+			UE_LOGFMT(LogZenServiceInstance, Display, "Unreal Zen Storage Server HTTP service at {Domain} status: {Response}.", Endpoint.GetURL(), Request.GetResponseAsString());
 			return true;
 		}
 
@@ -1906,13 +1940,13 @@ FZenServiceInstance::PingService(uint32_t AttemptCount)
 		{
 			if (Attempt == AttemptCount)
 			{
-				UE_LOGFMT(LogZenServiceInstance, Warning, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}. Status: {Code}. Response: {Response}", ZenDomain, Request.GetResponseCode(), Request.GetResponseAsString());
+				UE_LOGFMT(LogZenServiceInstance, Warning, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}. Status: {Code}. Response: {Response}", Endpoint.GetURL(), Request.GetResponseCode(), Request.GetResponseAsString());
 				break;
 			}
 		}
 		else
 		{
-			UE_LOGFMT(LogZenServiceInstance, Display, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}. Status: {Code}. Response: {Response}", ZenDomain, Request.GetResponseCode(), Request.GetResponseAsString());
+			UE_LOGFMT(LogZenServiceInstance, Display, "Unable to reach Unreal Zen Storage Server HTTP service at {Domain}. Status: {Code}. Response: {Response}", Endpoint.GetURL(), Request.GetResponseCode(), Request.GetResponseAsString());
 			break;
 		}
 	}
@@ -1960,6 +1994,8 @@ FZenServiceInstance::TryRecovery()
 			{
 				UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer recovery being attempted..."));
 
+				uint16 Port = GetEndpoint().GetPort();
+
 				bool bShutdownExistingInstance = true;
 				{
 					const ZenServerState ServerState(/* ReadOnly */true);
@@ -1978,7 +2014,8 @@ FZenServiceInstance::TryRecovery()
 					return false;
 				}
 
-				AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, HostName, Port);
+				AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, Endpoint);
+				Port = GetEndpoint().GetPort();
 
 				FDateTime StartedWaitingForHealth = FDateTime::UtcNow();
 				bLastRecoveryResult = PingService(1);
@@ -1994,7 +2031,7 @@ FZenServiceInstance::TryRecovery()
 					FPlatformProcess::Sleep(0.5f);
 					if (!IsZenProcessUsingEffectivePort(Port))
 					{
-						AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, HostName, Port);
+						AutoLaunch(Settings.SettingsVariant.Get<FServiceAutoLaunchSettings>(), ExecutablePath, ExecutionContextFilePath, Endpoint);
 					}
 					bLastRecoveryResult = PingService(1);
 				}
@@ -2018,6 +2055,7 @@ FZenServiceInstance::TryRecovery()
 bool
 FZenServiceInstance::AddSponsorProcessIDs(TArrayView<uint32> SponsorProcessIDs)
 {
+	uint16 Port = GetEndpoint().GetPort();
 	ZenServerState State(/*bReadOnly*/ false);
 	ZenServerState::ZenServerEntry* Entry = State.LookupByEffectiveListenPort(Port);
 	if (Entry)
@@ -2068,7 +2106,9 @@ FZenServiceInstance::Initialize()
 					}
 					else
 					{
-						bHasLaunchedLocal = AutoLaunch(AutoLaunchSettings, ExecutablePath, ExecutionContextFilePath, HostName, Port);
+						uint16 Port = GetEndpoint().GetPort();
+
+						bHasLaunchedLocal = AutoLaunch(AutoLaunchSettings, ExecutablePath, ExecutionContextFilePath, Endpoint);
 						if (bHasLaunchedLocal)
 						{
 							const ZenServerState State(/*ReadOnly*/true);
@@ -2077,7 +2117,7 @@ FZenServiceInstance::Initialize()
 							{
 								AutoLaunchedPid = RunningEntry->Pid.load(std::memory_order_relaxed);
 							}
-							AutoLaunchedPort = Port;
+							AutoLaunchedPort = GetEndpoint().GetPort();
 							bIsRunningLocally = true;
 							if (PingService(2))
 							{
@@ -2106,11 +2146,9 @@ FZenServiceInstance::Initialize()
 	else
 	{
 		const FServiceConnectSettings& ConnectExistingSettings = Settings.SettingsVariant.Get<FServiceConnectSettings>();
-		HostName = ConnectExistingSettings.HostName;
-		Port = ConnectExistingSettings.Port;
-		bIsRunningLocally = IsLocalHost(HostName);
+		bIsRunningLocally = IsLocalHost(ConnectExistingSettings.HostName);
+		Endpoint = FZenServiceEndpoint(ConnectExistingSettings.HostName, ConnectExistingSettings.Port);
 	}
-	URL = WriteToString<64>(TEXT("http://"), HostName, TEXT(":"), Port, TEXT("/"));
 }
 
 static void
@@ -2426,7 +2464,7 @@ FZenServiceInstance::WriteLocalPluginsConfig()
 }
 
 bool
-FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FString& OutHostName, uint16& OutPort)
+FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FZenServiceEndpoint& OutEndpoint)
 {
 	IFileManager& FileManager = IFileManager::Get();
 	const FString LockFilePath = FPaths::Combine(InSettings.DataPath, TEXT(".lock"));
@@ -2616,9 +2654,8 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 		GConfig->SetString(TEXT("/Script/UnrealEd.ZenServerSettings"), TEXT("InUseDefaultDataPath"), *InSettings.DataPath, GEditorSettingsIni);
 	}
 
-	OutHostName = TEXT("[::1]");
-	// Default to assuming that we get to run on the port we want
-	OutPort = InSettings.DesiredPort;
+	FStringView HostName = TEXT("[::1]");
+	OutEndpoint = FZenServiceEndpoint(HostName, InSettings.DesiredPort);
 
 	ZenLockFileData RunningLockFileState = ZenLockFileData::ReadCbLockFile(*LockFilePath);
 	if (!RunningLockFileState.IsValid)
@@ -2629,7 +2666,8 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 	{
 		return false;
 	}
-	OutPort = RunningLockFileState.EffectivePort;
+
+	OutEndpoint = FZenServiceEndpoint(HostName, RunningLockFileState.EffectivePort);
 	return true;
 }
 
@@ -2660,18 +2698,15 @@ FZenServiceInstance::GetCacheStats(FZenCacheStats& Stats)
 		}
 	}
 
-	TStringBuilder<128> ZenDomain;
-	ZenDomain << HostName << TEXT(":") << Port;
-
 #if WITH_EDITOR
 	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
 #else
 	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
 		// We've not got any requests in flight and we've met a given time requirement for requests
-	CacheStatsRequest = Async(ThreadPool, [ZenDomain = FString(ZenDomain)]
+	CacheStatsRequest = Async(ThreadPool, [&Endpoint = Endpoint]
 		{
-			UE::Zen::FZenHttpRequest Request(ZenDomain, false);
+			UE::Zen::FZenHttpRequest Request(Endpoint, false);
 
 			TArray64<uint8> GetBuffer;
 			FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/stats/z$"), &GetBuffer, Zen::EContentType::CbObject);
@@ -2717,18 +2752,15 @@ FZenServiceInstance::GetProjectStats(FZenProjectStats& Stats)
 		}
 	}
 
-	TStringBuilder<128> ZenDomain;
-	ZenDomain << HostName << TEXT(":") << Port;
-
 #if WITH_EDITOR
 	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
 #else
 	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
 			// We've not got any requests in flight and we've met a given time requirement for requests
-	ProjectStatsRequest = Async(ThreadPool, [ZenDomain = FString(ZenDomain)]
+	ProjectStatsRequest = Async(ThreadPool, [&Endpoint = Endpoint]
 		{
-			UE::Zen::FZenHttpRequest Request(ZenDomain, false);
+			UE::Zen::FZenHttpRequest Request(Endpoint, false);
 
 			TArray64<uint8> GetBuffer;
 			FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/stats/prj"), &GetBuffer, Zen::EContentType::CbObject);
@@ -2778,13 +2810,10 @@ FZenServiceInstance::GetGCStatus(FGCStatus& Status)
 #else
 		EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
-		TStringBuilder<128> ZenDomain;
-		ZenDomain << HostName << TEXT(":") << Port;
-
 		// We've not got any requests in flight and we've met a given time requirement for requests
-		GCStatusRequest = Async(ThreadPool, [this, ZenDomain = FString(ZenDomain)]
+		GCStatusRequest = Async(ThreadPool, [this]
 			{
-				UE::Zen::FZenHttpRequest Request(ZenDomain, false);
+				UE::Zen::FZenHttpRequest Request(Endpoint, false);
 
 				TArray64<uint8> GetBuffer;
 				FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/admin/gc"), &GetBuffer, Zen::EContentType::CbObject);
@@ -2809,7 +2838,7 @@ FZenServiceInstance::GetGCStatus(FGCStatus& Status)
 bool 
 FZenServiceInstance::RequestGC(const bool* OverrideCollectSmallObjects, const uint32* OverrideMaxCacheDuration)
 {
-	UE::Zen::FZenHttpRequest Request(WriteToString<128>(HostName, ':', Port), /*bLogErrors*/ false);
+	UE::Zen::FZenHttpRequest Request(Endpoint, /*bLogErrors*/ false);
 
 	TCHAR Separators[] = {TEXT('?'), TEXT('&')};
 	int32 SeparatorIndex = 0;
@@ -3096,18 +3125,15 @@ FZenServiceInstance::GatherAnalytics(TArray<FAnalyticsEventAttribute>& Attribute
 bool
 FZenServiceInstance::GetWorkspaces(FZenWorkspaces& Workspaces) const
 {
-	TStringBuilder<128> ZenDomain;
-	ZenDomain << HostName << TEXT(":") << Port;
-
 #if WITH_EDITOR
 	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
 #else
 	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
 
-	WorkspacesRequest = Async(ThreadPool, [ZenDomain = FString(ZenDomain)]
+	WorkspacesRequest = Async(ThreadPool, [&Endpoint = Endpoint]
 	{
-		UE::Zen::FZenHttpRequest Request(ZenDomain, false);
+		UE::Zen::FZenHttpRequest Request(Endpoint, false);
 
 		FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/ws"), nullptr, Zen::EContentType::CbObject);
 

@@ -76,7 +76,7 @@ FZenStoreHttpClient::~FZenStoreHttpClient()
 void
 FZenStoreHttpClient::InitCommon()
 {
-	RequestPool = MakeUnique<Zen::FZenHttpRequestPool>(ZenService.GetInstance().GetURL(), PoolEntryCount);
+	RequestPool = MakeUnique<Zen::FZenHttpRequestPool>(ZenService.GetInstance().GetEndpoint(), PoolEntryCount);
 	ClientState = MakeUnique<Zen::Internal::FZenHttpClientState>();
 
 	const uint32 MaxConnections = uint32(FMath::Clamp(FPlatformMisc::NumberOfCoresIncludingHyperthreads(), 8, 64));
@@ -167,7 +167,7 @@ FZenStoreHttpClient::TryCreateProject(FStringView InProjectId,
 
 	ProjectPath = WriteToString<128>("/prj/", InProjectId);
 	OplogPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId);
-	OplogRpcPath = WriteToAnsiString<128>(ZenService.GetInstance().GetURL(), "/prj/", InProjectId, "/oplog/", InOplogId, "/rpc");
+	OplogRpcPath = WriteToAnsiString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/rpc");
 	OplogNewEntryPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/new");
 	OplogPrepNewEntryPath = WriteToString<128>("/prj/", InProjectId, "/oplog/", InOplogId, "/prep");
 
@@ -327,6 +327,29 @@ bool FZenStoreHttpClient::Post(Zen::FZenHttpRequest& Request, FStringView Uri, F
 	return Res == Zen::FZenHttpRequest::Result::Success;
 }
 
+void FZenStoreHttpClient::SetRequestUri(IHttpRequest& Request, FAnsiStringView Path)
+{
+	using namespace Zen;
+
+	check(Path.Len() && Path[0] == '/');
+
+	const FZenServiceEndpoint& Endpoint = ZenService.GetInstance().GetEndpoint();
+
+	TAnsiStringBuilder<128> Uri;
+	Uri << Endpoint.GetURL();
+	Uri << Path;
+	Request.SetUri(Uri);
+
+	if (Endpoint.GetSocketType() != FZenServiceEndpoint::ESocketType::Unix)
+	{
+		return;
+	}
+
+	FStringView UnixSocketPath = Endpoint.GetName();
+	const auto& AsAnsi = StringCast<ANSICHAR>(UnixSocketPath.GetData(), UnixSocketPath.Len());
+	Request.SetUnixSocketPath(AsAnsi);
+}
+
 void FZenStoreHttpClient::Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, FCbPackage& OutResponse)
 {
 	THttpUniquePtr<IHttpRequest> Request = ClientState->RequestQueue->CreateRequest({});
@@ -338,7 +361,7 @@ void FZenStoreHttpClient::Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, F
 	constexpr int MaxAttempts = 2;
 	int Attempt = 0;
 	bool bRetry = false;
-	Request->SetUri(Uri);
+	SetRequestUri(*Request, Uri);
 	Request->SetMethod(EHttpMethod::Post);
 	Request->AddAcceptType(EHttpMediaType::CbPackage);
 	Request->SetContentType(EHttpMediaType::CbObject);
@@ -365,7 +388,7 @@ void FZenStoreHttpClient::RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObje
 		return;
 	}
 
-	Request->SetUri(Uri);
+	SetRequestUri(*Request, Uri);
 	Request->SetMethod(EHttpMethod::Post);
 	Request->AddAcceptType(EHttpMediaType::CbPackage);
 	Request->SetContentType(EHttpMediaType::CbObject);

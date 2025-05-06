@@ -211,6 +211,29 @@ struct FGCStatus
 	FString Description;
 };
 
+class FZenServiceEndpoint
+{
+public:
+	enum class ESocketType : uint8
+	{
+		Tcp,
+		Unix,
+	};
+
+	FZenServiceEndpoint() = default;
+	FZenServiceEndpoint(FStringView InName, uint16 InPort);
+	ESocketType GetSocketType() const { return SocketType; }
+	FStringView GetName() const { return Name; }
+	UE_API FStringView GetHostName() const;
+	UE_API FString GetURL() const;
+	uint16 GetPort() const { return Port; }
+
+private:
+	FString Name = TEXT("localhost");
+	uint16 Port = 8558;
+	ESocketType SocketType = ESocketType::Tcp;
+};
+
 /**
  * Type used to declare usage of a Zen server instance whether the shared default instance or a unique non-default instance.
  * Used to help manage launch, and optionally in the future, shutdown a shared default instance.  Use the default constructor
@@ -264,13 +287,11 @@ public:
 	UE_API ~FZenServiceInstance();
 
 	UE_API const FString GetPath() const;
-	inline const TCHAR* GetURL() const { return *URL; }
-	inline const TCHAR* GetHostName() const { return *HostName; }
-	inline uint16 GetPort() const { return Port; }
 	inline const FServiceSettings& GetServiceSettings() const { return Settings; }
 	UE_API bool IsServiceRunning();
 	UE_API bool IsServiceReady();
 	bool IsServiceRunningLocally() const { return bIsRunningLocally; }
+	const FZenServiceEndpoint& GetEndpoint() const { return Endpoint; }
 
 	UE_API bool TryRecovery();
 
@@ -293,7 +314,7 @@ private:
 	void Initialize();
 	bool ConditionalUpdateLocalInstall(FServiceAutoLaunchSettings::EInstallMode InstallMode);
 	bool WriteLocalPluginsConfig();
-	static bool AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FString& OutHostName, uint16& OutPort);
+	static bool AutoLaunch(const FServiceAutoLaunchSettings& InSettings, const FString& ExecutablePath, const FString& ExecutionContextFilePath, FZenServiceEndpoint& OutEndpoint);
 	bool PingService(uint32_t AttemptCount);
 
 	mutable TFuture<TOptional<FGCStatus>> GCStatusRequest;
@@ -313,9 +334,8 @@ private:
 	mutable TFuture<FZenWorkspaces> WorkspacesRequest;
 
 	FServiceSettings Settings;
-	FString URL;
-	FString HostName;
-	uint16 Port;
+
+	FZenServiceEndpoint Endpoint;
 	static uint16 AutoLaunchedPort;
 	static uint32 AutoLaunchedPid;
 	bool bHasLaunchedLocal = false;

@@ -679,7 +679,7 @@ private:
 						41899,	// Network file server, DEFAULT_TCP_FILE_SERVING_PORT in NetworkMessage.h
 						1981,	// Unreal Insights data collection, TraceInsightsModule.cpp
 #if UE_WITH_ZEN
-						UE::Zen::IsDefaultServicePresent() ? UE::Zen::GetDefaultServiceInstance().GetPort() : uint16(0), // Zen Store, usually defaults to 8558
+						UE::Zen::IsDefaultServicePresent() ? UE::Zen::GetDefaultServiceInstance().GetEndpoint().GetPort() : uint16(0), // Zen Store, usually defaults to 8558
 #endif
 						0 // end of list
 					};

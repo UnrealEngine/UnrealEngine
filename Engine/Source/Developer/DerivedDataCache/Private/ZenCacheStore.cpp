@@ -213,6 +213,8 @@ private:
 		FValue& OutValue,
 		FRequestStats& Stats) const;
 
+	void SetRequestUri(IHttpRequest& Request, FAnsiStringView Path);
+
 	class FPutOp;
 	class FGetOp;
 	class FPutValueOp;
@@ -247,7 +249,7 @@ private:
 	int32 CacheRecordBatchSize = 8;
 	int32 CacheChunksBatchSize = 8;
 	FBackendDebugOptions DebugOptions;
-	TAnsiStringBuilder<256> RpcUri;
+	FAnsiStringView RpcUri = ANSITEXTVIEW("/z$/$rpc");
 	std::atomic<int64> LastPerformanceEvaluationTicks;
 	TOptional<FThread> PerformanceEvaluationThread;
 	FManualResetEvent PerformanceEvaluationThreadShutdownEvent;
@@ -301,6 +303,29 @@ void FZenCacheStore::StartRequests(
 		RequestWithStats.Stats.Op = Op;
 		RequestWithStats.Stats.StartTime = Now;
 	}
+}
+
+void FZenCacheStore::SetRequestUri(IHttpRequest& Request, FAnsiStringView Path)
+{
+	using namespace Zen;
+
+	check(Path.Len() && Path[0] == '/');
+
+	const FZenServiceEndpoint& Endpoint = ZenService.GetInstance().GetEndpoint();
+
+	TAnsiStringBuilder<128> Uri;
+	Uri << Endpoint.GetURL();
+	Uri << Path;
+	Request.SetUri(Uri);
+
+	if (Endpoint.GetSocketType() != FZenServiceEndpoint::ESocketType::Unix)
+	{
+		return;
+	}
+
+	FStringView UnixSocketPath = Endpoint.GetName();
+	const auto& AsAnsi = StringCast<ANSICHAR>(UnixSocketPath.GetData(), UnixSocketPath.Len());
+	Request.SetUnixSocketPath(AsAnsi);
 }
 
 bool FZenCacheStore::ValidateAndPrepareReceivedValue(
@@ -1694,8 +1719,6 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	LastStorageSizeUpdateTicks.store(FDateTime::UtcNow().GetTicks(), std::memory_order_relaxed);
 	Namespace = Params.Namespace;
 
-	RpcUri << ZenService.GetInstance().GetURL() << ANSITEXTVIEW("/z$/$rpc");
-
 	const uint32 MaxConnections = uint32(FMath::Clamp(FPlatformMisc::NumberOfCoresIncludingHyperthreads(), 8, 64));
 	constexpr uint32 RequestPoolSize = 128;
 	constexpr uint32 RequestPoolOverflowSize = 128;
@@ -1717,9 +1740,7 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 		ReadinessClientParams.bBypassProxy = Params.bBypassProxy;
 		THttpUniquePtr<IHttpClient> ReadinessClient = ConnectionPool->CreateClient(ReadinessClientParams);
 		THttpUniquePtr<IHttpRequest> ReadinessRequest = ReadinessClient->TryCreateRequest({});
-		TAnsiStringBuilder<256> StatusUri;
-		StatusUri << ZenService.GetInstance().GetURL() << ANSITEXTVIEW("/health/ready");
-		ReadinessRequest->SetUri(StatusUri);
+		SetRequestUri(*ReadinessRequest, ANSITEXTVIEW("/health/ready"));
 		ReadinessRequest->SetMethod(EHttpMethod::Get);
 		ReadinessRequest->AddAcceptType(EHttpMediaType::Text);
 		EHealth Health = EHealth::Unknown;
@@ -1729,12 +1750,14 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 		ReadinessRequest->Send(&HealthReceiver, ReadinessResponse);
 		bReady = Health == EHealth::Ok; // -V547
 
+		const Zen::FZenServiceEndpoint& ZenServiceEndpoint = ZenService.GetInstance().GetEndpoint();
+
 		if (ReadinessResponse->GetErrorCode() == EHttpErrorCode::None &&
 			(ReadinessResponse->GetStatusCode() >= 200 && ReadinessResponse->GetStatusCode() <= 299))
 		{
 			UE_LOG(LogDerivedDataCache, Display,
 				TEXT("%s: Using ZenServer HTTP service at %s with namespace %s status: %s."),
-				*GetName(), ZenService.GetInstance().GetURL(), *Namespace, *ResponseString);
+				*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace, *ResponseString);
 		}
 		else
 		{
@@ -1742,14 +1765,14 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 			{
 				UE_LOG(LogDerivedDataCache, Warning,
 					TEXT("%s: Unable to reach ZenServer HTTP service at %s with namespace %s. Status: %d . Response: %s"),
-					*GetName(), ZenService.GetInstance().GetURL(), *Namespace, ReadinessResponse->GetStatusCode(),
+					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace, ReadinessResponse->GetStatusCode(),
 					*ResponseString);
 			}
 			else
 			{
 				UE_LOG(LogDerivedDataCache, Display,
 					TEXT("%s: Unable to reach ZenServer HTTP service at %s with namespace %s. Status: %d . Response: %s"),
-					*GetName(), ZenService.GetInstance().GetURL(), *Namespace, ReadinessResponse->GetStatusCode(),
+					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace, ReadinessResponse->GetStatusCode(),
 					*ResponseString);
 			}
 		}
@@ -1852,7 +1875,7 @@ void FZenCacheStore::CreateRpcRequest(IRequestOwner& Owner, FHttpRequestQueue::F
 	{
 		if (Request)
 		{
-			Request->SetUri(RpcUri);
+			SetRequestUri(*Request, RpcUri);
 			Request->SetMethod(EHttpMethod::Post);
 			Request->AddAcceptType(EHttpMediaType::CbPackage);
 		}
@@ -1918,9 +1941,7 @@ void FZenCacheStore::ActivatePerformanceEvaluationThread()
 					{
 						return;
 					}
-					TAnsiStringBuilder<256> StatusUri;
-					StatusUri << ZenService.GetInstance().GetURL() << ANSITEXTVIEW("/health/ready");
-					Request->SetUri(StatusUri);
+					SetRequestUri(*Request, ANSITEXTVIEW("/health/ready"));
 					Request->SetMethod(EHttpMethod::Get);
 					Request->AddAcceptType(EHttpMediaType::Text);
 					new FAsyncHealthReceiver(MoveTemp(Request), &Owner, ZenService.GetInstance(), [this, StartTime = FMonotonicTimePoint::Now()](const THttpUniquePtr<IHttpResponse>& HttpResponse, EHealth Health)

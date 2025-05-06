@@ -165,7 +165,7 @@ public:
 			
 			if (bEnabled)
 			{
-				RequestPool = MakeUnique<UE::Zen::FZenHttpRequestPool>(ZenServiceInstance.GetURL());
+				RequestPool = MakeUnique<UE::Zen::FZenHttpRequestPool>(ZenServiceInstance.GetEndpoint());
 				IModularFeatures::Get().RegisterModularFeature(IBuildWorkerExecutor::FeatureName, this);
 			}
 			else

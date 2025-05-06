@@ -60,9 +60,10 @@ namespace UE::Zen {
 #endif //PLATFORM_WINDOWS
 	};
 
-	FZenHttpRequest::FZenHttpRequest(FStringView InDomain, bool bInLogErrors, uint32_t ConnectTimeoutMS)
+	FZenHttpRequest::FZenHttpRequest(const FZenServiceEndpoint& InEndpoint, bool bInLogErrors, uint32 ConnectTimeoutMS)
 		: bLogErrors(bInLogErrors)
-		, Domain(InDomain)
+		, Domain(InEndpoint.GetURL())
+		, Endpoint(InEndpoint)
 	{
 		Curl = curl_easy_init();
 		Reset();
@@ -118,6 +119,13 @@ namespace UE::Zen {
 		curl_easy_setopt(Curl, CURLOPT_DEBUGFUNCTION, &FZenHttpRequest::FStatics::StaticDebugCallback);
 		curl_easy_setopt(Curl, CURLOPT_VERBOSE, 1L);
 #endif
+
+		if (Endpoint.GetSocketType() == FZenServiceEndpoint::ESocketType::Unix)
+		{
+			FStringView UnixSocketPath = Endpoint.GetName();
+			const auto& AsUtf8 = StringCast<UTF8CHAR>(UnixSocketPath.GetData(), UnixSocketPath.Len());
+			curl_easy_setopt(Curl, CURLOPT_UNIX_SOCKET_PATH, AsUtf8.Get());
+		}
 	}
 
 	void FZenHttpRequest::Initialize(bool bInLogErrors)
@@ -744,20 +752,14 @@ namespace UE::Zen {
 
 	//////////////////////////////////////////////////////////////////////////
 
-	FZenHttpRequestPool::FZenHttpRequestPool(FStringView InServiceUrl, uint32 PoolEntryCount)
+	FZenHttpRequestPool::FZenHttpRequestPool(const FZenServiceEndpoint& Endpoint, uint32 PoolEntryCount)
 	{
-		int32 LastSlash = 0;
-		while (InServiceUrl.FindLastChar(TEXT('/'), /* out */ LastSlash) && (LastSlash == (InServiceUrl.Len() - 1)))
-		{
-			InServiceUrl.LeftChopInline(1);
-		}
-
 		Pool.SetNum(PoolEntryCount);
 
 		for (uint8 i = 0; i < Pool.Num(); ++i)
 		{
 			Pool[i].IsAllocated = 0u;
-			Pool[i].Request = new FZenHttpRequest(InServiceUrl, true /* bLogErrors */);
+			Pool[i].Request = new FZenHttpRequest(Endpoint, true /* bLogErrors */);
 		}
 	}
 

@@ -32,6 +32,8 @@ class FCbPackage;
 
 namespace UE::Zen {
 
+class FZenServiceEndpoint;
+
 static bool IsSuccessCode(int ResponseCode)
 {
 	return 200 <= ResponseCode && ResponseCode < 300;
@@ -86,7 +88,7 @@ inline FStringView GetMimeType(EContentType Type)
 class FZenHttpRequest
 {
 public:
-	ZEN_API FZenHttpRequest(FStringView InDomain, bool bInLogErrors, uint32_t ConnectTimeoutMS = 0);
+	ZEN_API FZenHttpRequest(const FZenServiceEndpoint& InDomain, bool bInLogErrors, uint32 ConnectTimeoutMS = 0);
 	ZEN_API ~FZenHttpRequest();
 
 	/**
@@ -221,6 +223,7 @@ private:
 	TArray64<uint8>			ResponseBuffer;	// If no other response buffer is set, this is where the response payload goes
 	TArray<FString>			Headers;
 	FString					Domain;
+	const FZenServiceEndpoint& Endpoint;
 
 	void AddHeader(FStringView Header, FStringView Value);
 
@@ -262,7 +265,7 @@ private:
   */
 struct FZenHttpRequestPool
 {
-	ZEN_API explicit FZenHttpRequestPool(FStringView InServiceUrl, uint32 PoolEntryCount = 16);
+	ZEN_API explicit FZenHttpRequestPool(const FZenServiceEndpoint& Endpoint, uint32 PoolEntryCount = 16);
 	ZEN_API ~FZenHttpRequestPool();
 
 	/** Block until a request is free. Once a request has been returned it is

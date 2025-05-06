@@ -486,15 +486,21 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 
 		if (bOplogEstablished && OplogMarker)
 		{
+			FStringView ServiceHostName = TEXT("localhost");
+			uint16 ServicePort = 8558;
 			bool IsRunningLocally = false;
+
 #if UE_WITH_ZEN
-			IsRunningLocally = HttpClient->GetZenServiceInstance().IsServiceRunningLocally();
+			const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
+			IsRunningLocally = ZenServiceInstance.IsServiceRunningLocally();
+			ServiceHostName = ZenServiceInstance.GetEndpoint().GetHostName();
+			ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
 #endif
 			TSharedRef<TJsonWriter<UTF8CHAR, TPrettyJsonPrintPolicy<UTF8CHAR>>> Writer = TJsonWriterFactory<UTF8CHAR, TPrettyJsonPrintPolicy<UTF8CHAR>>::Create(OplogMarker.Get());
 			Writer->WriteObjectStart();
 			Writer->WriteObjectStart(TEXT("zenserver"));
 			Writer->WriteValue(TEXT("islocalhost"), IsRunningLocally);
-			Writer->WriteValue(TEXT("hostname"), HttpClient->GetHostName());
+			Writer->WriteValue(TEXT("hostname"), ServiceHostName);
 			if (IsRunningLocally)
 			{
 				ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
@@ -545,7 +551,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 					}
 				}
 			}
-			Writer->WriteValue(TEXT("hostport"), HttpClient->GetPort());
+			Writer->WriteValue(TEXT("hostport"), ServicePort);
 			Writer->WriteValue(TEXT("projectid"), ProjectId);
 			Writer->WriteValue(TEXT("oplogid"), OplogId);
 			Writer->WriteObjectEnd();
@@ -729,6 +735,8 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 
 FZenStoreWriter::ZenHostInfo FZenStoreWriter::GetHostInfo() const
 {
+	const Zen::FZenServiceInstance& Instance = HttpClient->GetZenServiceInstance();
+
 	FZenStoreWriter::ZenHostInfo Info;
 	Info.ProjectId = ProjectId;
 	Info.OplogId = OplogId;
@@ -738,9 +746,9 @@ FZenStoreWriter::ZenHostInfo FZenStoreWriter::GetHostInfo() const
 	}
 	else
 	{
-		Info.HostName = HttpClient->GetHostName();
+		Info.HostName = Instance.GetEndpoint().GetHostName();
 	}
-	Info.HostPort = HttpClient->GetPort();
+	Info.HostPort = Instance.GetEndpoint().GetPort();
 	return Info;
 }
 

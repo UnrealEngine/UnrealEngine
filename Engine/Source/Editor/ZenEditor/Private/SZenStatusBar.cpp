@@ -191,7 +191,8 @@ void FZenStausBarCommands::ViewZenStore_Clicked()
 
 	if (ServerInstance.IsValid())
 	{
-		FPlatformProcess::LaunchURL(*FString::Printf(TEXT("%s/dashboard/?"), ServerInstance->GetURL()), nullptr, nullptr);
+		FString URL = ServerInstance->GetEndpoint().GetURL();
+		FPlatformProcess::LaunchURL(*FString::Printf(TEXT("%s/dashboard/?"), *URL), nullptr, nullptr);
 	}
 }
 
