@@ -21,8 +21,9 @@
 
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void SCustomLaunchMapListView::Construct(const FArguments& InArgs)
+void SCustomLaunchMapListView::Construct(const FArguments& InArgs, TSharedRef<ProjectLauncher::FModel> InModel)
 {
+	Model = InModel.ToSharedPtr();
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	SelectedMaps = InArgs._SelectedMaps;
 	ProjectPath = InArgs._ProjectPath;
@@ -209,6 +210,13 @@ void SCustomLaunchMapListView::OnProjectChanged()
 
 void SCustomLaunchMapListView::RefreshMapList()
 {
+	bMapListDirty = true;
+}
+
+void SCustomLaunchMapListView::RefreshMapListInternal()
+{
+	bMapListDirty = false;
+
 	// helper to build the node tree
 	MapTreeRoot = MakeShared<FMapTreeNode>();
 	auto AddMapPath = [this]( const FString& Path )
@@ -265,8 +273,7 @@ void SCustomLaunchMapListView::RefreshMapList()
 			ProjectContentDir = FPaths::Combine(FPaths::RootDir(), ProjectContentDir);
 		}
 
-		TArray<FString> ProjectMaps;
-		IFileManager::Get().FindFilesRecursive(ProjectMaps, *ProjectContentDir, *WildCard, true, false);
+		TArray<FString> ProjectMaps = Model->GetAvailableProjectMapPaths(ProjectBasePath);
 		for (FString& ProjectMap : ProjectMaps)
 		{
 			AvailableMaps.AddUnique(FPaths::GetBaseFilename(ProjectMap));
@@ -286,8 +293,7 @@ void SCustomLaunchMapListView::RefreshMapList()
 	if (bShowEngineMaps)
 	{
 		FString EngineMapDir = FPaths::Combine(FPaths::EngineContentDir(), TEXT("Maps"));
-		TArray<FString> EngineMaps;
-		IFileManager::Get().FindFilesRecursive(EngineMaps, *EngineMapDir, *WildCard, true, false);
+		TArray<FString> EngineMaps = Model->GetAvailableEngineMapPaths();
 		for (FString& EngineMap : EngineMaps)
 		{
 			AvailableMaps.AddUnique(FPaths::GetBaseFilename(EngineMap));
@@ -394,6 +400,25 @@ void SCustomLaunchMapListView::SetCheckBoxStateRecursive(FMapTreeNodePtr Node, E
 		}
 	}
 }
+
+
+void SCustomLaunchMapListView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	if (bMapListDirty && bHasPaintedThisFrame)
+	{
+		RefreshMapListInternal();
+	}
+
+	bHasPaintedThisFrame = false;
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+}
+
+int32 SCustomLaunchMapListView::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	bHasPaintedThisFrame = true;
+    return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+}
+
 
 
 

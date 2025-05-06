@@ -171,7 +171,7 @@ namespace ProjectLauncher
 
 		virtual void OnPropertyChanged() override;
 		void RefreshContentScheme();
-		void CacheStartupMapList();
+		void CacheStartupMapList() const;
 		void CacheArchitectures();
 		TSharedRef<SWidget> OnGenerateComboWidget( TSharedPtr<FString> InComboString );
 
@@ -185,7 +185,8 @@ namespace ProjectLauncher
 
 		EContentScheme ContentScheme;
 		bool bShouldCook;
-		TArray<TSharedPtr<FString>> CachedStartupMaps;
+		mutable bool bStartupMapCacheDirty = true;
+		mutable TArray<TSharedPtr<FString>> CachedStartupMaps;
 		TSharedPtr<SSearchableComboBox> InitalMapCombo;
 		TSharedPtr<SCustomLaunchMapListView> MapListView;
 		TSharedPtr<SCustomLaunchDeviceListView> DeployDeviceListView;

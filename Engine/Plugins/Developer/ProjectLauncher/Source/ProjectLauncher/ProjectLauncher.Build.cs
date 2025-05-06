@@ -28,5 +28,14 @@ public class ProjectLauncher : ModuleRules
 			"SlateCore",
 			"LauncherServices",
 		]);
+
+		if (Target.bCompileAgainstEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+			[
+				"Engine",
+				"AssetRegistry",
+			]);
+		}
 	}
 }

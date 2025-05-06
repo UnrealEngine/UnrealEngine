@@ -92,7 +92,6 @@ namespace ProjectLauncher
 		ContentScheme = Model->DetermineProfileContentScheme(Profile);
 		CachedBuildTargetType = Model->GetBuildTargetInfo(Profile).Type;
 	
-		CacheStartupMapList();
 		CacheArchitectures();
 	}
 
@@ -500,10 +499,11 @@ namespace ProjectLauncher
 			.OptionsSource(&CachedStartupMaps)
 			.OnSelectionChanged( this, &FGenericProfileTreeBuilder::OnInitialMapChanged )
 			.OnGenerateWidget( this, &FGenericProfileTreeBuilder::OnGenerateComboWidget )
+			.OnComboBoxOpening( this, &FGenericProfileTreeBuilder::CacheStartupMapList )
 			.Content()
 			[
 				SNew(STextBlock)
-				.Text_Lambda( [this]() { return FText::FromString( *GetInitialMap() ); } )
+				.Text_Lambda( [this]() { return FText::FromString( *Profile->GetDefaultLaunchRole()->GetInitialMap() ); } )
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 			]
 		);
@@ -557,11 +557,17 @@ namespace ProjectLauncher
 	}
 
 
-	void FGenericProfileTreeBuilder::CacheStartupMapList()
+	void FGenericProfileTreeBuilder::CacheStartupMapList() const
 	{
+		if (!bStartupMapCacheDirty)
+		{
+			return;
+		}
+		bStartupMapCacheDirty = false;
+
 		CachedStartupMaps.Reset();
 		CachedStartupMaps.Add(MakeShared<FString>());
-		for ( const FString& Map : FGameProjectHelper::GetAvailableMaps(Profile->GetProjectBasePath(), Profile->SupportsEngineMaps(), true))
+		for ( const FString& Map : Model->GetAvailableProjectMapNames(Profile->GetProjectBasePath()))
 		{
 			CachedStartupMaps.Add(MakeShared<FString>(Map));
 		}
@@ -692,7 +698,7 @@ namespace ProjectLauncher
 			MapListView->RefreshMapList();
 		}
 
-		CacheStartupMapList();
+		bStartupMapCacheDirty = true;
 	}
 
 	bool FGenericProfileTreeBuilder::HasProject() const
@@ -858,7 +864,7 @@ namespace ProjectLauncher
 	TSharedRef<SWidget> FGenericProfileTreeBuilder::CreateMapListWidget()
 	{
 		MapListView = 
-			SNew(SCustomLaunchMapListView)
+			SNew(SCustomLaunchMapListView, Model)
 			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetMapsToCook)
 			.SelectedMaps(this, &FGenericProfileTreeBuilder::GetMapsToCook)
 			.ProjectPath(this, &FGenericProfileTreeBuilder::GetProjectPath)
@@ -1341,6 +1347,8 @@ namespace ProjectLauncher
 
 	TSharedPtr<FString> FGenericProfileTreeBuilder::GetInitialMap() const
 	{
+		CacheStartupMapList();
+
 		FString InitialMap = Profile->GetDefaultLaunchRole()->GetInitialMap();
 		const TSharedPtr<FString>* FoundMapPtr = CachedStartupMaps.FindByPredicate( [InitialMap]( const TSharedPtr<FString>& Map )
 		{

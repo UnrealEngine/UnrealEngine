@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Model/ProjectLauncherModel.h"
 
 class ITableRow;
 class STableViewBase;
@@ -22,12 +23,13 @@ public:
 	SLATE_END_ARGS()
 
 public:
-	void Construct(	const FArguments& InArgs );
+	void Construct( const FArguments& InArgs, TSharedRef<ProjectLauncher::FModel> InModel );
 
 	void RefreshMapList();
 	TSharedRef<SWidget> MakeControlsWidget();
 
 protected:
+	TSharedPtr<ProjectLauncher::FModel> Model;
 	TAttribute<TArray<FString>> SelectedMaps;
 	TAttribute<FString> ProjectPath;
 	FOnSelectionChanged OnSelectionChanged;
@@ -67,4 +69,11 @@ private:
 	void SetMapTreeNodeCheckState(ECheckBoxState CheckBoxState, FMapTreeNodePtr Item);
 	const FSlateBrush* GetMapTreeNodeIcon(FMapTreeNodePtr Node) const;
 	FSlateColor GetMapTreeNodeColor(FMapTreeNodePtr Node) const;
+
+	mutable bool bHasPaintedThisFrame = false;
+	virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
+	bool bMapListDirty = false;
+	void RefreshMapListInternal();
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 };
