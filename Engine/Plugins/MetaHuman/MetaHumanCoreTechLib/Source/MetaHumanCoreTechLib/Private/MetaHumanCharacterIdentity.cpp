@@ -1025,7 +1025,7 @@ float FMetaHumanCharacterIdentity::FState::GetFaceScale() const
 {
 	check(Impl->MHCState);
 	float Scale = 1.0f;
-	check(Impl->MHCState->GetFaceScale(Scale));
+	ensure(Impl->MHCState->GetFaceScale(Scale));
 	return Scale;
 }
 
