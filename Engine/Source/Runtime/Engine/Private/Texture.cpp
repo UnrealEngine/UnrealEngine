@@ -43,6 +43,7 @@
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Async/ParallelFor.h"
+#include "VirtualTextureEnum.h"
 
 #if WITH_EDITOR
 #include "Cooker/CookDeterminismHelper.h"
@@ -152,6 +153,7 @@ UTexture::UTexture(const FObjectInitializer& ObjectInitializer)
 	SRGB = true;
 	Filter = TF_Default;
 	MipLoadOptions = ETextureMipLoadOptions::Default;
+	VirtualTextureStreamingPriority = EVTProducerPriority::Normal;
 #if WITH_EDITORONLY_DATA
 	LoadedMainStreamObjectVersion = FUE5MainStreamObjectVersion::LatestVersion;
 	SourceColorSettings = FTextureSourceColorSettings();

@@ -9,6 +9,7 @@
 #include "TextureLODSettings.generated.h"
 
 class UTexture;
+enum class EVTProducerPriority : uint8;
 
 /** LOD settings for a single texture group. */
 USTRUCT()
@@ -114,6 +115,9 @@ struct FTextureLODGroup
 
 	UPROPERTY()
 	int32 VirtualTextureTileSizeBias = 0;
+
+	UPROPERTY()
+	EVTProducerPriority VirtualTextureStreamingPriority;
 
 	/** Allows us to override max anisotropy. If unspecified, uses r.MaxAnisotropy */
 	UPROPERTY()

@@ -30,6 +30,7 @@
 #include "Texture.generated.h"
 
 namespace FOodleDataCompression {enum class ECompressor : uint8; enum class ECompressionLevel : int8; }
+enum class EVTProducerPriority : uint8;
 
 class FTextureReference;
 class FTextureResource;
@@ -1292,7 +1293,7 @@ public:
 	/** If enabled, defer compression of the texture until save or manually compressed in the texture editor. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Transient, SkipSerialization, Category=Compression, meta=(NoResetToDefault), meta=(DisplayName="Editor Defer Compression"))
 	uint32 DeferCompression:1;
-	
+
 	/** How aggressively should any relevant lossy compression be applied. For compressors that support EncodeSpeed (i.e. Oodle), this is only
 	*	applied if enabled (see Project Settings -> Texture Encoding). Note that this is *in addition* to any
 	*	unavoidable loss due to the target format - selecting "No Lossy Compression" will not result in zero distortion for BCn formats.
@@ -1473,6 +1474,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Texture, AssetRegistrySearchable, AdvancedDisplay)
 	ETextureMipLoadOptions MipLoadOptions;
 
+	/** Priority to use when using virtual texture streaming for this texture. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Texture, AdvancedDisplay, meta=(EditCondition = "bUseVirtualTextureStreamingPriority"))
+	EVTProducerPriority VirtualTextureStreamingPriority;
+
 	/** If the platform supports it, tile the texture when cooking, or keep it linear and tile it when it's actually submitted to the GPU. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Compression, AdvancedDisplay)
 	TEnumAsByte<enum TextureCookPlatformTilingSettings> CookPlatformTilingSettings;
@@ -1551,6 +1556,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Is this texture streamed in using VT								*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Texture, AssetRegistrySearchable, AdvancedDisplay)
 	uint8 VirtualTextureStreaming : 1;
+
+	/** Use a virtual texture streaming priority set on this texture instead of the setting from the texture LOD group. */
+	UPROPERTY(EditAnywhere, Category = Texture, AdvancedDisplay, meta=(EditCondition = "VirtualTextureStreaming", InlineEditConditionToggle))
+	uint32 bUseVirtualTextureStreamingPriority : 1;
 
 #if WITH_EDITOR
 	UFUNCTION(BlueprintCallable, Category = Texture)

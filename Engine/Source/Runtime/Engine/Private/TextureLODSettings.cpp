@@ -5,6 +5,7 @@
 #include "HAL/IConsoleManager.h"
 #include "ImageCoreUtils.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "VirtualTextureEnum.h"
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 #include "UObject/UObjectIterator.h"
@@ -109,6 +110,8 @@ void FTextureLODGroup::SetupGroup()
 			Filter = ETextureSamplerFilter::AnisotropicLinear;
 		}
 	}
+
+	VirtualTextureStreamingPriority = EVTProducerPriority::Normal;
 }
 
 bool FTextureLODGroup::operator==(const FTextureLODGroup& Other) const

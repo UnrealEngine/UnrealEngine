@@ -1511,6 +1511,8 @@ FVirtualTexture2DResource::FVirtualTexture2DResource()
 
 	// Initialize this resource FeatureLevel, so it gets re-created on FeatureLevel changes
 	SetFeatureLevel(GMaxRHIFeatureLevel);
+
+	VirtualTextureStreamingPriority = EVTProducerPriority::Normal;
 }
 
 FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, FVirtualTextureBuiltData* InVTData, int32 InFirstMipToUse)
@@ -1523,7 +1525,8 @@ FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, 
 	TextureName = InOwner->GetFName();
 	PackageName = InOwner->GetOutermost()->GetFName();
 
-	Filter = (ESamplerFilter)UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings()->GetSamplerFilter(InOwner);
+	UTextureLODSettings* TextureLODSettings = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
+	Filter = (ESamplerFilter)TextureLODSettings->GetSamplerFilter(InOwner);
 	AddressU = InOwner->AddressX == TA_Wrap ? AM_Wrap : (InOwner->AddressX == TA_Clamp ? AM_Clamp : AM_Mirror);
 	AddressV = InOwner->AddressY == TA_Wrap ? AM_Wrap : (InOwner->AddressY == TA_Clamp ? AM_Clamp : AM_Mirror);
 
@@ -1533,7 +1536,16 @@ FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, 
 
 	bSinglePhysicalSpace = InOwner->IsVirtualTexturedWithSinglePhysicalSpace();
 	bRequiresSinglePhysicalPool = InOwner->IsVirtualTexturedWithSinglePhysicalPool();
-
+	
+	if (InOwner->bUseVirtualTextureStreamingPriority)
+	{
+		VirtualTextureStreamingPriority = InOwner->VirtualTextureStreamingPriority;
+	}
+	else
+	{
+		VirtualTextureStreamingPriority = TextureLODSettings->GetTextureLODGroup(InOwner->LODGroup).VirtualTextureStreamingPriority;
+	}
+	
 	check(InVTData);
 	VTData = InVTData;
 
@@ -1615,8 +1627,7 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 		ProducerDesc.bIsLayerSRGB[LayerIndex] = bSRGB;
 	}
 	ProducerDesc.bRequiresSinglePhysicalPool = bRequiresSinglePhysicalPool;
-	// TODO [jonathan.bard] : For now, let's use the normal priority, but that could come from the texture asset and/or the texture group too : 
-	ProducerDesc.Priority = EVTProducerPriority::Normal;
+	ProducerDesc.Priority = VirtualTextureStreamingPriority;
 
 	FUploadingVirtualTexture* VirtualTexture = new FUploadingVirtualTexture(ProducerDesc.Name, VTData, FirstMipToUse);
 	ProducerHandle = GetRendererModule().RegisterVirtualTextureProducer(RHICmdList, ProducerDesc, VirtualTexture);

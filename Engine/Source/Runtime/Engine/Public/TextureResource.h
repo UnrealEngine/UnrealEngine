@@ -34,6 +34,7 @@ class FTexture3DResource;
 class FTexture2DArrayResource;
 class FVirtualTexture2DResource;
 struct IPooledRenderTarget;
+enum class EVTProducerPriority : uint8;
 
 /** Maximum number of slices in texture source art. */
 #define MAX_TEXTURE_SOURCE_SLICES 6
@@ -232,6 +233,7 @@ protected:
 	/** Cached owner settings */
 	bool bSinglePhysicalSpace = false;
 	bool bRequiresSinglePhysicalPool = false;
+	EVTProducerPriority VirtualTextureStreamingPriority;
 	/** Mip offset */
 	int32 FirstMipToUse = 0;
 	/** Built data owned by texture asset */
