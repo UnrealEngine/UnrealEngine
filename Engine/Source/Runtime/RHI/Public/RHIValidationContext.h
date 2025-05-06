@@ -924,6 +924,11 @@ public:
 		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
 	}
 
+	virtual void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset) override final
+	{
+		RHIContext->RHISetUniformBufferDynamicOffset(Slot, Offset);
+	}
+
 	virtual void RHISetStencilRef(uint32 StencilRef) override final
 	{
 		//checkf(State.bGfxPSOSet, TEXT("A Graphics PSO has to be set to change stencil ref!"));
@@ -1169,6 +1174,11 @@ public:
 		RHIContext->RHIEndRenderPass();
 		State.bInsideBeginRenderPass = false;
 		State.PreviousRenderPassName = State.RenderPassName;
+	}
+
+	virtual void RHINextSubpass() override final
+	{
+		RHIContext->RHINextSubpass();
 	}
 
 	virtual void RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName) override final
