@@ -965,6 +965,9 @@
 							<Property Name="GauntletTestArgs" Value="$(GauntletTestArgs) $(GauntletTestSkipInstallArgs)"/>
 						</Do>
 
+						<!-- Expand the tests here -->
+						<Expand Name="PreTargetTests"/>
+
 						<!-- Declare a boot test for the target-->
 						<Property Name="NodeAnnotations" Value=""/>
 						<Property Name="NodeAnnotations" Value="Workflow=$(AnnotationsTarget)" If="ContainsItem('$(AnnotationsPlatforms)', '$(TargetPlatform)', ';') and ContainsItem('$(AnnotationsTests)', 'BootTest', ';')"/>
@@ -978,15 +981,13 @@
 							<!-- Run the boot test -->
 							<Command Name="RunUnreal" Arguments="-project=$(TargetProject) -test=&quot;UE.BootTest&quot; -platform=$(TargetPlatform) -configuration=$(TestConfiguration) -target=$(TargetName) $(GauntletBuildArg) $(GauntletTestArgs) $(GauntletReportArgs) $(TestConfigArgs)" />
 						</Node>
+
 						<!-- Link the boot test in to the prerequisites and generated nodes if its enabled-->
 						<Property Name="TestPrerequisites" Value="$(TestPrerequisites);$(PlatformEditorNodeName)" />
 						<Do If="$(TargetBootTest) and !ContainsItem('$(TargetPlatformsToSkipBootTests)', '$(TargetPlatform)', '+')">
 							<Property Name="TestPrerequisites" Value="$(TestPrerequisites);$(BootTestName)" />
 							<Property Name="AllPlatformBootTestNodes" Value="$(AllPlatformBootTestNodes);$(BootTestName)"/>
 						</Do>
-
-						<!-- Expand the tests here -->
-						<Expand Name="PreTargetTests"/>
 
 						<!-- Go through the list of tests -->
 						<ForEach Name="TestName" Values="$(TargetTestList)" Separator="+">
