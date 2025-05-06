@@ -8,6 +8,8 @@
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterAssetObserver.h"
+#include "MetaHumanCharacterEditorWardrobeSettings.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/Images/SImage.h"
@@ -425,23 +427,34 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorBlendToolPanel
 {
 	TArray<FMetaHumanCharacterAssetsSection> Sections;
 
+	auto MakeSection = [](const FDirectoryPath& PathToMonitor)
+	{
+		const TArray<TSubclassOf<UObject>> ClassesToFiler = { UMetaHumanCharacter::StaticClass() };
+
+		FMetaHumanCharacterAssetsSection Section;
+		Section.ClassesToFilter = ClassesToFiler;
+		Section.ContentDirectoryToMonitor = PathToMonitor;
+		Section.SlotName = NAME_None;
+
+		return Section;
+	};
+
+	// Append preset directories from the wardrobe settings
+	if (FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
+	{
+		const UMetaHumanCharacterEditorWardrobeSettings* Settings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
+		for (const FDirectoryPath& Path : Settings->PresetDirectories)
+		{
+			Sections.AddUnique(MakeSection(Path));
+		}
+	}
+
 	// Append user sections from project settings
-	TArray<TSubclassOf<UObject>> ClassesToFiler = { UMetaHumanCharacter::StaticClass() };
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 	for (const FDirectoryPath& Path : Settings->PresetsDirectories)
 	{
-		FMetaHumanCharacterAssetsSection Section;
-		Section.ClassesToFilter = ClassesToFiler;
-		Section.ContentDirectoryToMonitor = Path;
-		Section.SlotName = NAME_None;
-		Sections.AddUnique(Section);
+		Sections.AddUnique(MakeSection(Path));
 	}
-
-	FMetaHumanCharacterAssetsSection ProjectContentSection;
-	ProjectContentSection.ClassesToFilter = ClassesToFiler;
-	ProjectContentSection.ContentDirectoryToMonitor = FDirectoryPath(TEXT("/Game"));
-	ProjectContentSection.SlotName = NAME_None;
-	Sections.AddUnique(ProjectContentSection);
 
 	// Filter valid section settings
 	return Sections.FilterByPredicate([](const FMetaHumanCharacterAssetsSection& Section)

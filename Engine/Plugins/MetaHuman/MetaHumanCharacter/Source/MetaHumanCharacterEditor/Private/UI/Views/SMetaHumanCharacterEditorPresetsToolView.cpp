@@ -519,17 +519,12 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorPresetsToolVie
 		}
 	}
 
-	// Append preset directories from the project settings
+	// Append user sections from project settings
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	for (const FDirectoryPath& Path : Settings->PresetsDirectories)
 	{
-		const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-		for (const FDirectoryPath& Path : Settings->PresetsDirectories)
-		{
-			Sections.AddUnique(MakeSection(Path));
-		}
+		Sections.AddUnique(MakeSection(Path));
 	}
-
-	// Add game directory
-	Sections.AddUnique(MakeSection(FDirectoryPath(TEXT("/Game"))));
 
 	// Filter valid section settings
 	return Sections.FilterByPredicate([](const FMetaHumanCharacterAssetsSection& Section)
