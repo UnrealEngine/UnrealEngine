@@ -1430,7 +1430,7 @@ namespace UnrealGameSync
 									logger.LogWarning("No exact match found for target changelist {}. Closest changelist found was {}. You may require an incremental cook for this snapshot to function properly.", Context.ChangeNumber, build.GetChangelist());
 								}
 
-								build.Import(project.LocalFileName, cookedPlatformDir, false, false);
+								build.Import(project.LocalFileName, project.LocalRootPath, project.EngineDir, cookedPlatformDir, false, false);
 							}
 
 							await Task.WhenAll(snapshotTasks);
