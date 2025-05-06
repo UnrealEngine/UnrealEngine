@@ -342,7 +342,6 @@ public:
 	 * Get the elements (from the current selection set) that this viewport can manipulate (eg, via the transform gizmo).
 	 */
 	UNREALED_API FTypedElementListConstRef GetElementsToManipulate(const bool bForceRefresh = false);
-	UNREALED_API void NormalizeElementsByWidgetMode(FTypedElementListRef& OutElementList, UE::Widget::EWidgetMode InWidgetMode) const;
 
 	UNREALED_API virtual void SetIsSimulateInEditorViewport( bool bInIsSimulateInEditorViewport ) override;
 
