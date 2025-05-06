@@ -22,6 +22,7 @@
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
 #include "UObject/CookedMetaData.h"
+#include "UObject/PropertyBagRepository.h"
 #endif
 
 #if WITH_VERSE_BPVM
@@ -292,6 +293,20 @@ bool UVerseClass::SupportsDynamicInstancedReference() const
 	// If this type was generated using explicit instanced reference semantics, disallow dynamic
 	// subobject instancing at runtime to ensure backwards compatibility with legacy script code.
 	return !HasInstancedSemantics();
+}
+
+bool UVerseClass::IsAsset() const
+{
+#if WITH_EDITOR
+	// Don't include placeholder types that were created for missing type imports on load.
+	// These allow exports to be serialized to avoid data loss, but should not be an asset.
+	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(this))
+	{
+		return false;
+	}
+#endif
+
+	return true;
 }
 
 void UVerseClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)

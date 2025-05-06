@@ -2635,6 +2635,16 @@ bool UObject::IsAsset() const
 
 	if ( bHasValidObjectFlags && !GetClass()->HasAnyClassFlags(CLASS_Optional) )
 	{
+#if WITH_EDITOR
+		// Don't count placeholder-typed objects (e.g. exports that were missing their type import on load).
+		// This allows exports to be serialized to avoid data loss, but should not be registered as an asset.
+		// Note: Currently, this requires that placeholders are always parented to UObject. If placeholders are
+		// extended to other subtypes in the future, it may be necessary to also modify their IsAsset() overrides.
+		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(this))
+		{
+			return false;
+		}
+#endif
 		// Don't count objects embedded in other objects (e.g. font textures, sequences, material expressions)
 		UPackage* ObjectPackage = Cast<UPackage>(GetOuter());
 

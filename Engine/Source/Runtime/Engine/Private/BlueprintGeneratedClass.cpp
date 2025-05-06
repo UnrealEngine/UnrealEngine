@@ -45,6 +45,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
 #include "UObject/CookedMetaData.h"
+#include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectGlobals.h"
 extern UNREALED_API class UEditorEngine* GEditor;
 #else
@@ -2267,6 +2268,15 @@ void UBlueprintGeneratedClass::PostSaveRoot(FObjectPostSaveRootContext ObjectSav
 
 bool UBlueprintGeneratedClass::IsAsset() const
 {
+#if WITH_EDITOR
+	// Don't include placeholder types that were created for missing type imports on load.
+	// These allow exports to be serialized to avoid data loss, but should not be an asset.
+	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(this))
+	{
+		return false;
+	}
+#endif
+
 	// UClass::IsAsset returns false; override that to return true for BlueprintGeneratedClasses,
 	// but only if the instance satisfies the regular definition of an asset (RF_Public, not transient, etc)
 	// and only if it is the active BPGC matching the Blueprint

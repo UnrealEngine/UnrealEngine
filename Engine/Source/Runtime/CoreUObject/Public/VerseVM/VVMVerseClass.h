@@ -156,7 +156,7 @@ public:
 
 private:
 	//~ Begin UObject interface
-	virtual bool IsAsset() const override { return true; }
+	virtual bool IsAsset() const override;
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
