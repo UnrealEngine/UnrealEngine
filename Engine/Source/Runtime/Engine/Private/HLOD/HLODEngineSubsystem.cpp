@@ -161,6 +161,7 @@ bool UHLODEngineSubsystem::CleanupHLOD(ALODActor* InLODActor)
 	if (bShouldDestroyActor)
 	{
 		InLODActor->GetWorld()->EditorDestroyActor(InLODActor, true);
+		ReleaseUniquelyNamedObject(InLODActor);
 	}
 
 	return bShouldDestroyActor;

@@ -2825,6 +2825,48 @@ namespace NameReuse
 }
 #endif
 
+#if WITH_EDITOR
+void RecycleUniqueObjectSuffixAnnotation(UObject* Parent, UClass* ForClass)
+{
+	int32 MaxIndex = 0;
+	FName BaseName = ForClass->GetFName();
+	BaseName.SetNumber(0);
+
+	ForEachObjectWithOuter(Parent, [&MaxIndex, BaseName](UObject* Object)
+		{
+			FName ObjectName = Object->GetFName();
+			int32 Index = ObjectName.GetNumber();
+			ObjectName.SetNumber(0);
+
+			if (BaseName == ObjectName)
+			{
+				if (Index > MaxIndex)
+				{
+					MaxIndex = Index;
+				}
+			}
+		}, false);
+
+	UpdateSuffixForNextNewObject(Parent, ForClass, [MaxIndex](int32& Index)
+		{
+			Index = MaxIndex;
+		});
+}
+
+void ReleaseUniquelyNamedObject(UObject* Object)
+{
+	UObject* Outer = Object->GetOuter();
+	UClass* Class = Object->GetClass();
+
+	// Make the name available again for other objects
+	Object->Rename(nullptr, GetTransientPackage());
+
+	// Reset the suffix in FPerClassNumberSuffixAnnotation to the lowest we can 
+	RecycleUniqueObjectSuffixAnnotation(Outer, Class);
+}
+#endif
+
+
 FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseName/*=NAME_None*/, EUniqueObjectNameOptions Options /*= EUniqueObjectNameOptions::None*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MakeUniqueObjectName);

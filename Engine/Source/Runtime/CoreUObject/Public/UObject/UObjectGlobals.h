@@ -987,6 +987,22 @@ enum class EUniqueObjectNameOptions
 };
 ENUM_CLASS_FLAGS(EUniqueObjectNameOptions);
 
+
+#if WITH_EDITOR
+/**
+ * Renames a uniquely named objects obtained by MakeUniqueObjectName and 
+ * attempts to lower the arbitrary per-class suffix used to make names unique if possible.
+ * 
+ * This is intended to allow code to recreate sequences of uniquely named objects with identical  
+ * names.
+ *
+ * @param	Object		The objects to rename 
+ */
+
+
+COREUOBJECT_API void ReleaseUniquelyNamedObject(UObject* Object);
+#endif
+
 /**
  * Create a unique name by combining a base name and an arbitrary number string.
  * The object name returned is guaranteed not to exist.
