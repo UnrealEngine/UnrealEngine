@@ -17,6 +17,16 @@ public class WebSockets : ModuleRules
 		}
 	}
 
+	protected virtual bool bPlatformSupportEventLoop
+	{
+		get
+		{
+			return
+				Target.Platform == UnrealTargetPlatform.Win64 ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix);
+		}
+	}
+
 	protected virtual bool bPlatformSupportsWinHttpWebSockets
 	{
 		get
@@ -122,6 +132,8 @@ public class WebSockets : ModuleRules
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "WinHttp");
 			}
 		}
+
+		PrivateDefinitions.Add("UE_WEBSOCKETS_PLATFORM_SUPPORT_EVENT_LOOP=" + (bPlatformSupportEventLoop ? "1" : "0"));
 
 		PublicDefinitions.Add("WEBSOCKETS_PACKAGE=1");
 		PublicDefinitions.Add("WITH_WEBSOCKETS=" + (bWithWebSockets ? "1" : "0"));

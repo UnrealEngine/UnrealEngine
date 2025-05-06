@@ -90,6 +90,15 @@ void FLwsWebSocketsManager::UpdateConfigs()
 	FParse::Bool(FCommandLine::Get(), TEXT("lws-insecure="), bDisableCertValidation);
 #endif
 
+	// Check if it's supported on platform
+#if !UE_WEBSOCKETS_PLATFORM_SUPPORT_EVENT_LOOP
+	if (!bPollService)
+	{
+		UE_LOG(LogWebSockets, Warning, TEXT("FLwsWebSocketsManager::UpdateConfigs: Service polling disabled by config while it's not supported on platform. Forcing service polling to avoid blocking service call"));
+		bPollService = true;
+	}
+#endif
+
 	// Check blocking service calls are supported if requested
 	if (!bPollService)
 	{
