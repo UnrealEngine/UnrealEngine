@@ -14,7 +14,6 @@
 #include "RHIContext.h"
 #include "RHIFwd.h"
 #include "RHITransition.h"
-#include "Stats/StatsSystem.h"
 #include "Stats/StatsTrace.h"
 #include "Stats/ThreadIdleStats.h"
 #include "HAL/PlatformMisc.h"
@@ -1430,7 +1429,7 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 				  this
 				, State = SubmitState
 			#if STATS
-				, LocalStatsFrame = UE::Stats::FStats::StatsFrameRT
+				, LocalStatsFrame = StatsFrame
 			#endif
 			]() mutable
 			{

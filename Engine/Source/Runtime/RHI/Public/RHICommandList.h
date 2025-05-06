@@ -5477,6 +5477,19 @@ private:
 	// Counts the number of calls to RHIEndFrame, and is used in GPU profiler frame boundary events.
 	uint32 FrameNumber = 0;
 
+#if STATS
+	// The engine stats system maintains its own frame counter. We need to propagate this to
+	// the end-of-pipe thread so that stat data it submits is attributed to the correct frame.
+	// This is done inside AdvanceRenderingThreadStats.
+	int64 StatsFrame = 0;
+public:
+	void SetStatsFrame(int64 InStatsFrame)
+	{
+		StatsFrame = InStatsFrame;
+	}
+private:
+#endif
+
 	bool AllowParallel() const;
 };
 
