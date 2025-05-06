@@ -121,6 +121,12 @@ namespace PCGPropertyHelpers
 	* Since the names in editor and at runtime can be different for the properties defined in a UserDefinedStruct, the search will also look for sanitized version of the name if it is not a valid name.
 	*/
 	const FProperty* FindPropertyInUserDefinedStruct(const UUserDefinedStruct* InStruct, const FName InName);
+
+	namespace Constants
+	{
+		const FName EnableCategoriesMetadataName("EnableCategories");
+		const FName CategoryMetadataName("Category");
+	}
 }
 
 //////
