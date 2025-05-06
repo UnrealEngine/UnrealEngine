@@ -46,6 +46,7 @@ public:
 	TSharedPtr<FUICommandInfo> SaveBodyDNA;
 	TSharedPtr<FUICommandInfo> SaveFaceTextures;
 	TSharedPtr<FUICommandInfo> SaveEyePreset;
+	TSharedPtr<FUICommandInfo> TakeHighResScreenshot;
 };
 
 class FMetaHumanCharacterEditorToolCommands : public TInteractiveToolCommands<FMetaHumanCharacterEditorToolCommands>

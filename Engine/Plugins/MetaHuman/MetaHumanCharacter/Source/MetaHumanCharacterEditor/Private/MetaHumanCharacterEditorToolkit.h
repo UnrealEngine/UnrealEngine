@@ -129,6 +129,7 @@ private:
 	void SaveBodyDNA();				// Save the DNA for the body to a file
 	void SaveFaceTextures();		// Save all synthesized textures of the edited character as images files
 	void SaveEyePreset();			// Save the current eye as a preset
+	void TakeHighResScreenshot();	// Take a high resolution screenshot of the asset editor
 
 private:
 

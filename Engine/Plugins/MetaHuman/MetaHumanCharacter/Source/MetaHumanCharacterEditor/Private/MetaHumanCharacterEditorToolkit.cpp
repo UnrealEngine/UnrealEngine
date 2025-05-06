@@ -604,6 +604,9 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 
 					// Presets
 					DataSection.AddMenuEntry(DataCommands.SaveEyePreset);
+
+					// Screenshot
+					DataSection.AddMenuEntry(DataCommands.TakeHighResScreenshot);
 				}
 			}
 		}));
@@ -705,6 +708,10 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveEyePreset,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveEyePreset),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveEyePreset));
+
+		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().TakeHighResScreenshot,
+								   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::TakeHighResScreenshot),
+								   FCanExecuteAction());
 	}
 }
 
@@ -1216,6 +1223,18 @@ void FMetaHumanCharacterEditorToolkit::SaveEyePreset()
 								{
 									.EyesSettings = Character->EyesSettings
 								});
+}
+
+void FMetaHumanCharacterEditorToolkit::TakeHighResScreenshot()
+{
+	if (ViewportClient)
+	{
+		// Need to reset the resolution for it to use the current viewport size
+		GScreenshotResolutionX = 0;
+		GScreenshotResolutionY = 0;
+
+		ViewportClient->TakeHighResScreenShot();
+	}
 }
 
 TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_AnimationBar(const FSpawnTabArgs& Args)
