@@ -637,7 +637,7 @@ void SChaosVDMainTab::ProccessKeyEventForPlaybackTrackSelector(const FKeyEvent& 
 		
 		if (KeyCode >= AlphaNumKeyCodeLowerBound && KeyCode <= AlphaNumKeyCodeUpperBound)
 		{
-			TrackSlotIndex = KeyCode - AlphaNumKeyCodeUpperBound;
+			TrackSlotIndex = KeyCode - AlphaNumKeyCodeLowerBound;
 		}
 
 		if (KeyCode >= NumPadNumberKeyCodeLowerBound && KeyCode <= NumPadNumberKeyCodeUpperBound)
