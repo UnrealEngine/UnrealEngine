@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/Allocators/CachedOSVeryLargePageAllocator.h"
+#include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
@@ -169,7 +170,7 @@ void FCachedOSVeryLargePageAllocator::Refresh()
 	}
 }
 
-void* FCachedOSVeryLargePageAllocator::Allocate(SIZE_T Size, uint32 AllocationHint, FCriticalSection* Mutex)
+void* FCachedOSVeryLargePageAllocator::Allocate(SIZE_T Size, uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex)
 {
 	Size = Align(Size, 4096);
 
@@ -210,7 +211,7 @@ void* FCachedOSVeryLargePageAllocator::Allocate(SIZE_T Size, uint32 AllocationHi
 }
 
 
-FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::GetOrAllocLargePage(uint32 AllocationHint, FCriticalSection* Mutex)
+FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::GetOrAllocLargePage(uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex)
 {
 	// Use an existing page with space if one is available
 	FLargePage* LargePage = UsedLargePagesWithSpaceHead[AllocationHint];
@@ -243,7 +244,7 @@ FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::Ge
 	return LargePage;
 }
 
-FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::AllocNewLargePage(uint32 AllocationHint, FCriticalSection* Mutex, bool& bOutCommitFailure)
+FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::AllocNewLargePage(uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex, bool& bOutCommitFailure)
 {
 	// If there's a limit for this allocation type then check first
 	bOutCommitFailure = false;
@@ -259,7 +260,7 @@ FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::Al
 		LargePage->Unlink();
 		{
 #if UE_ALLOW_OSMEMORYLOCKFREE
-			FScopeUnlock ScopeUnlock(Mutex);
+			UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 			LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 			if (!Block.Commit(LargePage->BaseAddress - AddressSpaceReserved, SizeOfLargePage, false))
@@ -267,7 +268,7 @@ FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::Al
 #if UE_ALLOW_OSMEMORYLOCKFREE
 				if (Mutex != nullptr)
 				{
-					FScopeLock Lock(Mutex);
+					UE::TUniqueLock Lock(*Mutex);
 					LargePage->LinkHead(FreeLargePagesHead[AllocationHint]);
 				}
 				else
@@ -290,7 +291,7 @@ FCachedOSVeryLargePageAllocator::FLargePage* FCachedOSVeryLargePageAllocator::Al
 	return LargePage;
 }
 
-void FCachedOSVeryLargePageAllocator::Free(void* Ptr, SIZE_T Size, FCriticalSection* Mutex, bool ThreadIsTimeCritical)
+void FCachedOSVeryLargePageAllocator::Free(void* Ptr, SIZE_T Size, UE::FPlatformRecursiveMutex* Mutex, bool ThreadIsTimeCritical)
 {
 	Size = Align(Size, 4096);
 	uint64 Index = ((uintptr_t)Ptr - (uintptr_t)AddressSpaceReserved) / SizeOfLargePage;
@@ -318,7 +319,7 @@ void FCachedOSVeryLargePageAllocator::Free(void* Ptr, SIZE_T Size, FCriticalSect
 				// need to move which list we are in and remove the backing store
 				{
 #if UE_ALLOW_OSMEMORYLOCKFREE
-					FScopeUnlock ScopeUnlock(Mutex);
+					UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 					Block.Decommit(LargePage->BaseAddress - AddressSpaceReserved, SizeOfLargePage);
 					LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, (void*)LargePage->BaseAddress));
@@ -388,7 +389,7 @@ void FCachedOSVeryLargePageAllocator::ShrinkEmptyBackStore(int32 NewEmptyBackSto
 }
 
 
-void FCachedOSVeryLargePageAllocator::FreeAll(FCriticalSection* Mutex)
+void FCachedOSVeryLargePageAllocator::FreeAll(UE::FPlatformRecursiveMutex* Mutex)
 {
 	for (int i = 0; i < FMemory::AllocationHints::Max; i++)
 	{

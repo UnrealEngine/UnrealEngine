@@ -3,8 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
+#include "HAL/PlatformMutex.h"
 
 /**
  * This class pools OS allocations made from FMallocBinned2.
@@ -61,9 +61,9 @@ struct FPooledVirtualMemoryAllocator
 {
 	FPooledVirtualMemoryAllocator();
 
-	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, FCriticalSection* Mutex = nullptr);
-	void Free(void* Ptr, SIZE_T Size, FCriticalSection* Mutex = nullptr, bool ThreadIsTimeCritical = false);
-	void FreeAll(FCriticalSection* Mutex = nullptr);
+	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, UE::FPlatformRecursiveMutex* Mutex = nullptr);
+	void Free(void* Ptr, SIZE_T Size, UE::FPlatformRecursiveMutex* Mutex = nullptr, bool ThreadIsTimeCritical = false);
+	void FreeAll(UE::FPlatformRecursiveMutex* Mutex = nullptr);
 
 	/** A structure that describes a pool of a particular size */
 	struct FPoolDescriptorBase
@@ -138,7 +138,7 @@ private:
 	FPoolDescriptorBase* ClassesListHeads[Limits::NumAllocationSizeClasses];
 
 	/** Per-class locks */
-	mutable FCriticalSection ClassesLocks[Limits::NumAllocationSizeClasses];
+	mutable UE::FPlatformRecursiveMutex ClassesLocks[Limits::NumAllocationSizeClasses];
 
 	/** Increases the number of pooled allocations next time we need a pool
 	 *
@@ -153,8 +153,12 @@ private:
 	void DestroyPool(FPoolDescriptorBase* Pool);
 
 	/** Lock for accessing the caching allocator for larger allocs */
-	FCriticalSection OsAllocatorCacheLock;
+	UE::FPlatformRecursiveMutex OsAllocatorCacheLock;
 
 	/** Caching allocator for larger allocs */
 	TCachedOSPageAllocator<MaxOSAllocsCached, MaxOSAllocCacheSize> OsAllocatorCache;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#	include "HAL/CriticalSection.h"
+#endif

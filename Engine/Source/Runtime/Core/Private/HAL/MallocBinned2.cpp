@@ -38,7 +38,7 @@ namespace
 
 #if UE_MB2_ALLOCATOR_STATS_VALIDATION
 	int64 AllocatedSmallPoolMemoryValidation = 0;
-	FCriticalSection ValidationCriticalSection;
+	UE::FPlatformRecursiveMutex ValidationCriticalSection;
 	int32 RecursionCounter = 0;
 #endif
 
@@ -237,7 +237,7 @@ struct FMallocBinned2::Private
 	{
 		FPoolTable& Table = Allocator.SmallPoolTables[InPoolIndex];
 
-		FScopeLock Lock(&Table.Mutex);
+		UE::TUniqueLock Lock(Table.Mutex);
 
 		FBundleNode* Bundle = BundlesToRecycle;
 		while (Bundle)
@@ -287,7 +287,7 @@ struct FMallocBinned2::Private
 					// Free the OS memory.
 					NodePool->Unlink();
 					{
-						FScopeLock InnerLock(&Allocator.ExternalAllocMutex);
+						UE::TUniqueLock InnerLock(Allocator.ExternalAllocMutex);
 						Allocator.CachedOSPageAllocator.Free(BasePtrOfNode, GMB2PageSize);
 					}
 
@@ -316,7 +316,7 @@ struct FMallocBinned2::Private
 	{
 		if(GMallocBinnedPerThreadCaches)
 		{
-			FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
+			UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 			TArray<FPerThreadFreeBlockLists*>& List = GetRegisteredFreeBlockLists();
 			UE_CLOG(List.Num() == 1 && List[0] != FPerThreadFreeBlockLists::Get(), LogMemory, Fatal, TEXT("There was a thread-local free list at fork time which did not belong to the main forking thread. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned2::ClearAndDisableTLSCachesOnCurrentThread() must be called."));
 			UE_CLOG(List.Num() > 1, LogMemory, Fatal, TEXT("There were multiple thread-local free lists at fork time. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned2::ClearAndDisableTLSCachesOnCurrentThread() must be called."));
@@ -361,7 +361,7 @@ FMallocBinned2::FPoolInfo& FMallocBinned2::FPoolList::PushNewPoolToFront(FMalloc
 
 	void* FreePtr;
 	{
-		FScopeLock Lock(&Allocator.ExternalAllocMutex);
+		UE::TUniqueLock Lock(Allocator.ExternalAllocMutex);
 		FreePtr = Allocator.CachedOSPageAllocator.Allocate(GMB2PageSize, FMemory::AllocationHints::SmallPool);
 	}
 	if (!FreePtr)
@@ -378,7 +378,7 @@ FMallocBinned2::FPoolInfo& FMallocBinned2::FPoolList::PushNewPoolToFront(FMalloc
 	AllocatedOSSmallPoolMemory.fetch_add((int64)GMB2PageSize, std::memory_order_relaxed);
 #endif
 
-	FScopeLock Lock(&Allocator.ExternalAllocMutex);
+	UE::TUniqueLock Lock(Allocator.ExternalAllocMutex);
 	// Create pool
 	FPoolInfo* Result = Internal::GetOrCreatePoolInfo(Allocator, Free, FPoolInfo::ECanary::FirstFreeBlockIsPtr);
 	Result->Link(Front);
@@ -455,14 +455,14 @@ void FMallocBinned2::OnMallocInitialized()
 #if UE_USE_VERYLARGEPAGEALLOCATOR
 	FCoreDelegates::GetLowLevelAllocatorMemoryTrimDelegate().AddLambda([this]()
 		{
-			FScopeLock Lock(&ExternalAllocMutex);
+			UE::TUniqueLock Lock(ExternalAllocMutex);
 			CachedOSPageAllocator.FreeAll(&ExternalAllocMutex);
 		}
 	);
 
 	FCoreDelegates::GetRefreshLowLevelAllocatorDelegate().AddLambda([this]()
 		{
-			FScopeLock Lock(&ExternalAllocMutex);
+			UE::TUniqueLock Lock(ExternalAllocMutex);
 			CachedOSPageAllocator.Refresh();
 		}
 	);
@@ -490,7 +490,7 @@ void FMallocBinned2::OnPreFork()
 	}
 
 #if !UE_USE_VERYLARGEPAGEALLOCATOR
-	FScopeLock Lock(&ExternalAllocMutex);
+	UE::TUniqueLock Lock(ExternalAllocMutex);
 	CachedOSPageAllocator.FreeAll(&ExternalAllocMutex);
 #endif
 
@@ -514,7 +514,7 @@ void FMallocBinned2::OnPostFork()
 
 	for (FPoolTable& Table : SmallPoolTables)
 	{
-		FScopeLock Lock(&Table.Mutex);
+		UE::TUniqueLock Lock(Table.Mutex);
 		// Clear our list of partially used pages so we don't dirty them and cause them to become unshared with the parent process
 		Table.ActivePools.Clear();
 		Table.ExhaustedPools.Clear();
@@ -565,7 +565,7 @@ void* FMallocBinned2::MallocExternalSmall(SIZE_T Size, uint32 Alignment)
 	// Allocate from small object pool.
 	FPoolTable& Table = SmallPoolTables[PoolIndex];
 
-	FScopeLock Lock(&Table.Mutex);
+	UE::TUniqueLock Lock(Table.Mutex);
 
 	FPoolInfo* Pool;
 	if (!Table.ActivePools.IsEmpty())
@@ -627,7 +627,7 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 	{
 		NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_MallocExternalLarge);
 
-		FScopeLock Lock(&ExternalAllocMutex);
+		UE::TUniqueLock Lock(ExternalAllocMutex);
 
 		// Use OS for non-pooled allocations.
 		Result = CachedOSPageAllocator.Allocate(AlignedSize, 0, &ExternalAllocMutex);
@@ -803,7 +803,7 @@ void FMallocBinned2::FreeExternal(void* Ptr)
 	}
 	else if (Ptr)
 	{
-		FScopeLock Lock(&ExternalAllocMutex);
+		UE::TUniqueLock Lock(ExternalAllocMutex);
 		FPoolInfo* Pool = Internal::FindPoolInfo(*this, Ptr);
 		if (!Pool)
 		{
@@ -854,7 +854,7 @@ bool FMallocBinned2::ValidateHeap()
 	
 	for (FPoolTable& Table : SmallPoolTables)
 	{
-		FScopeLock Lock(&Table.Mutex);
+		UE::TUniqueLock Lock(Table.Mutex);
 		Table.ActivePools.ValidateActivePools();
 		Table.ExhaustedPools.ValidateExhaustedPools();
 	}
@@ -879,7 +879,7 @@ void FMallocBinned2::Trim(bool bTrimThreadCaches)
 		FMallocBinnedCommonUtils::Trim(*this);
 
 #if !UE_USE_VERYLARGEPAGEALLOCATOR
-		FScopeLock Lock(&ExternalAllocMutex);
+		UE::TUniqueLock Lock(ExternalAllocMutex);
 		// this cache is recycled anyway, if you need to trim it based on being OOM, it's already too late.
 		CachedOSPageAllocator.FreeAll(&ExternalAllocMutex);
 #endif

@@ -149,7 +149,7 @@ public:
 		// Skip on desktop as we may have too many threads and this could cause some hitches.
 		if (!PLATFORM_DESKTOP && GMallocBinnedFlushRegisteredThreadCachesOnOneThread != 0)
 		{
-			FScopeLock FreeBlockLock(&AllocType::GetFreeBlockListsRegistrationMutex());
+			UE::TUniqueLock FreeBlockLock(AllocType::GetFreeBlockListsRegistrationMutex());
 			for (typename AllocType::FPerThreadFreeBlockLists* BlockList : AllocType::GetRegisteredFreeBlockLists())
 			{
 				// If we're unable to lock, it's because the thread is currently active so it

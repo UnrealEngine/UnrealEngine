@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/MallocBinned.h"
-#include "Misc/ScopeLock.h"
+#include "Async/UniqueLock.h"
 #include "Misc/BufferedOutputDevice.h"
 
 #include "HAL/MemoryMisc.h"
@@ -203,9 +203,9 @@ struct FMallocBinned::Private
 		uint64 AddressOffset = ((uint64)ptr) - SmallBlockStartPtr;
 		return ((AddressOffset % PAGE_SIZE_LIMIT) == 0);
 	}
-	
-	static FCriticalSection SmallLock;
-	
+
+	inline static UE::FPlatformRecursiveMutex SmallLock;
+
 	static FFreeMem* GetAllocFromSmallBlockGrab(FMallocBinned& Allocator, UPTRINT OsBytes)
 	{
 		//Make sure we can hold this memory in a free SmallBlockGrab
@@ -215,7 +215,7 @@ struct FMallocBinned::Private
 			return nullptr;
 		}
 		
-		FScopeLock ScopedLock( &SmallLock );
+		UE::TUniqueLock ScopedLock(SmallLock);
 		if (Private::NumFreeSmallBlockGrabAllocations == 0)
 		{
 			//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("OSBytes: %d  FreeAllocations: %d"), OsBytes, Private::NumFreeSmallBlockGrabAllocations);
@@ -237,7 +237,7 @@ struct FMallocBinned::Private
 	
 	static void FreeSmallBlockGrab(void* ptr, FMallocBinned& Allocator, SIZE_T Size)
 	{
-		FScopeLock ScopedLock( &SmallLock );
+		UE::TUniqueLock ScopedLock(SmallLock);
 
 		check(IsSmallBlockGrabAllocation(ptr));
 		check(!SMALL_BLOCK_GRAB_ENSURE_PAGE_ALIGNMENT || IsNanoMallocPageAligned(ptr));
@@ -638,7 +638,7 @@ struct FMallocBinned::Private
 		FPoolInfo* Pool;
 		{
 #ifdef USE_FINE_GRAIN_LOCKS
-			FScopeLock PoolInfoLock(&Allocator.AccessGuard);
+			UE::TUniqueLock PoolInfoLock(Allocator.AccessGuard);
 #endif
 			Pool = GetPoolInfo(Allocator, (UPTRINT)Free);
 			for (UPTRINT i = (UPTRINT)PageSize, Offset = 0; i < OsBytes; i += PageSize, ++Offset)
@@ -719,7 +719,7 @@ struct FMallocBinned::Private
 		{
 			FPoolTable* Table = Allocator.MemSizeToPoolTable[Pool->TableIndex];
 #ifdef USE_FINE_GRAIN_LOCKS
-			FScopeLock TableLock(&Table->CriticalSection);
+			UE::TUniqueLock TableLock(Table->CriticalSection);
 #endif
 #if STATS
 			Table->ActiveRequests--;
@@ -784,7 +784,7 @@ struct FMallocBinned::Private
 		Allocator.PendingFreeList->Push(Ptr);
 #else
 #ifdef USE_COARSE_GRAIN_LOCKS
-		FScopeLock ScopedLock(&Allocator.AccessGuard);
+		UE::TUniqueLock ScopedLock(Allocator.AccessGuard);
 #endif
 		FreeInternal(Allocator, Ptr);
 #endif
@@ -823,7 +823,7 @@ struct FMallocBinned::Private
 	{
 #ifdef CACHE_FREED_OS_ALLOCS
 #ifdef USE_FINE_GRAIN_LOCKS
-		FScopeLock MainLock(&Allocator.AccessGuard);
+		UE::TUniqueLock MainLock(Allocator.AccessGuard);
 #endif
 		if (Size > MAX_CACHED_OS_FREES_BYTE_LIMIT / 4)
 		{
@@ -899,7 +899,7 @@ struct FMallocBinned::Private
 #ifdef USE_FINE_GRAIN_LOCKS
 			// We want to hold the lock a little as possible so release it
 			// before the big call to the OS
-			FScopeLock MainLock(&Allocator.AccessGuard);
+			UE::TUniqueLock MainLock(Allocator.AccessGuard);
 #endif
 			for (uint32 i=0; i < Allocator.FreedPageBlocksNum; ++i)
 			{
@@ -978,7 +978,7 @@ struct FMallocBinned::Private
 	static void FlushAllocCache(FMallocBinned& Allocator)
 	{
 #ifdef USE_FINE_GRAIN_LOCKS
-		FScopeLock MainLock(&Allocator.AccessGuard);
+		UE::TUniqueLock MainLock(Allocator.AccessGuard);
 #endif
 		for (int i = 0, n = Allocator.FreedPageBlocksNum; i<n; ++i) 
 		{
@@ -1013,7 +1013,6 @@ struct FMallocBinned::Private
 #if USE_OS_SMALL_BLOCK_GRAB_MEMORY_FROM_OS
 uint64 FMallocBinned::Private::SmallBlockGrab_FreeStartPointers[MAX_NUM_BLOCK_START_ADDRESSES];
 int FMallocBinned::Private::NumFreeSmallBlockGrabAllocations = 0;
-FCriticalSection FMallocBinned::Private::SmallLock;
 #endif
 
 bool FMallocBinned::Private::bHasInitializedStatsMetadata = false;
@@ -1047,7 +1046,7 @@ void FMallocBinned::GetAllocatorStats( FGenericMemoryStats& out_Stats )
 	
 	{
 #ifdef USE_INTERNAL_LOCKS
-		FScopeLock ScopedLock( &AccessGuard );
+		UE::TUniqueLock ScopedLock(AccessGuard);
 #endif
 
 		Private::UpdateSlackStat(*this);
@@ -1287,10 +1286,10 @@ bool FMallocBinned::IsInternallyThreadSafe() const
 void* FMallocBinned::Malloc(SIZE_T Size, uint32 Alignment)
 {
 #ifdef USE_COARSE_GRAIN_LOCKS
-	FScopeLock ScopedLock(&AccessGuard);
+	UE::TUniqueLock ScopedLock(AccessGuard);
 #endif
-    
-    ensure(Alignment <= PageSize);
+
+	ensure(Alignment <= PageSize);
 
 	Private::FlushPendingFrees(*this);
 
@@ -1298,7 +1297,7 @@ void* FMallocBinned::Malloc(SIZE_T Size, uint32 Alignment)
 	
 	BINNED_INCREMENT_STATCOUNTER(CurrentAllocs);
 	BINNED_INCREMENT_STATCOUNTER(TotalAllocs);
-	
+
 	Size = FMath::Max(Size, (SIZE_T)1);
 	FFreeMem* Free = nullptr;
 	bool bUsePools = true;
@@ -1338,7 +1337,7 @@ void* FMallocBinned::Malloc(SIZE_T Size, uint32 Alignment)
 			// Allocate from pool.
 			FPoolTable* Table = MemSizeToPoolTable[Size];
 #ifdef USE_FINE_GRAIN_LOCKS
-			FScopeLock TableLock(&Table->CriticalSection);
+			UE::TUniqueLock TableLock(Table->CriticalSection);
 #endif
 			Private::TrackStats(Table, (uint32)Size);
 
@@ -1358,7 +1357,7 @@ void* FMallocBinned::Malloc(SIZE_T Size, uint32 Alignment)
 			uint32 PageCount = 3*BinType + 3;
 			FPoolTable* Table = &PagePoolTable[BinType];
 #ifdef USE_FINE_GRAIN_LOCKS
-			FScopeLock TableLock(&Table->CriticalSection);
+			UE::TUniqueLock TableLock(Table->CriticalSection);
 #endif
 			Private::TrackStats(Table, (uint32)Size);
 
@@ -1387,7 +1386,7 @@ void* FMallocBinned::Malloc(SIZE_T Size, uint32 Alignment)
 			FPoolInfo* Pool;
 			{
 #ifdef USE_FINE_GRAIN_LOCKS
-				FScopeLock PoolInfoLock(&AccessGuard);
+				UE::TUniqueLock PoolInfoLock(AccessGuard);
 #endif
 				Pool = Private::GetPoolInfo(*this, (UPTRINT)Free);
 
@@ -1483,7 +1482,7 @@ void* FMallocBinned::Realloc( void* Ptr, SIZE_T NewSize, uint32 Alignment )
 				{
 //need a lock to cover the SetAllocationSizes()
 #ifdef USE_FINE_GRAIN_LOCKS
-					FScopeLock PoolInfoLock(&AccessGuard);
+					UE::TUniqueLock PoolInfoLock(AccessGuard);
 #endif
 					int32 UsedChange = (NewSize - Pool->GetBytes());
 				
@@ -1604,13 +1603,13 @@ SIZE_T FMallocBinned::QuantizeSize(SIZE_T Size, uint32 Alignment)
 bool FMallocBinned::ValidateHeap()
 {
 #ifdef USE_COARSE_GRAIN_LOCKS
-	FScopeLock ScopedLock(&AccessGuard);
+	UE::TUniqueLock ScopedLock(AccessGuard);
 #endif
 	for( int32 i = 0; i < POOL_COUNT; i++ )
 	{
 		FPoolTable* Table = &PoolTable[i];
 #ifdef USE_FINE_GRAIN_LOCKS
-		FScopeLock TableLock(&Table->CriticalSection);
+		UE::TUniqueLock TableLock(Table->CriticalSection);
 #endif
 		for( FPoolInfo** PoolPtr = &Table->FirstPool; *PoolPtr; PoolPtr = &(*PoolPtr)->Next )
 		{
@@ -1656,7 +1655,7 @@ void FMallocBinned::UpdateStats()
 	
 	{
 #ifdef USE_INTERNAL_LOCKS
-		FScopeLock ScopedLock( &AccessGuard );
+		UE::TUniqueLock ScopedLock(AccessGuard);
 #endif
 		Private::UpdateSlackStat(*this);
 
@@ -1703,7 +1702,7 @@ void FMallocBinned::DumpAllocatorStats( class FOutputDevice& Ar )
 	FBufferedOutputDevice BufferedOutput;
 	{
 #ifdef USE_COARSE_GRAIN_LOCKS
-		FScopeLock ScopedLock( &AccessGuard );
+		UE::TUniqueLock ScopedLock(AccessGuard);
 #endif
 		ValidateHeap();
 #if STATS

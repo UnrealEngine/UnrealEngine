@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/Allocators/CachedOSPageAllocator.h"
-#include "HAL/UnrealMemory.h"
-#include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/UnrealMemory.h"
+#include "Logging/LogMacros.h"
+#include "Misc/ScopeLock.h"
 
 
-void* FCachedOSPageAllocator::AllocateImpl(SIZE_T Size, uint32 CachedByteLimit, FFreePageBlock* First, FFreePageBlock* Last, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal, FCriticalSection* Mutex)
+void* FCachedOSPageAllocator::AllocateImpl(SIZE_T Size, uint32 CachedByteLimit, FFreePageBlock* First, FFreePageBlock* Last, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal, UE::FPlatformRecursiveMutex* Mutex)
 {
 	if (!IsOSAllocation(Size, CachedByteLimit))
 	{
@@ -57,7 +58,7 @@ void* FCachedOSPageAllocator::AllocateImpl(SIZE_T Size, uint32 CachedByteLimit, 
 
 			{
 #if UE_ALLOW_OSMEMORYLOCKFREE
-				FScopeUnlock ScopeUnlock(Mutex);
+				UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 				LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 				void* Ptr = FPlatformMemory::BinnedAllocFromOS(Size);
@@ -82,7 +83,7 @@ void* FCachedOSPageAllocator::AllocateImpl(SIZE_T Size, uint32 CachedByteLimit, 
 	void* Ret = nullptr;
 	{
 #if UE_ALLOW_OSMEMORYLOCKFREE
-		FScopeUnlock ScopeUnlock(Mutex);
+		UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 		Ret = FPlatformMemory::BinnedAllocFromOS(Size);
@@ -90,12 +91,12 @@ void* FCachedOSPageAllocator::AllocateImpl(SIZE_T Size, uint32 CachedByteLimit, 
 	return Ret;
 }
 
-void FCachedOSPageAllocator::FreeImpl(void* Ptr, SIZE_T Size, uint32 NumCacheBlocks, uint32 CachedByteLimit, FFreePageBlock* First, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal, FCriticalSection* Mutex, bool ThreadIsTimeCritical)
+void FCachedOSPageAllocator::FreeImpl(void* Ptr, SIZE_T Size, uint32 NumCacheBlocks, uint32 CachedByteLimit, FFreePageBlock* First, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal, UE::FPlatformRecursiveMutex* Mutex, bool ThreadIsTimeCritical)
 {
 	if (IsOSAllocation(Size, CachedByteLimit))
 	{
 #if UE_ALLOW_OSMEMORYLOCKFREE
-		FScopeUnlock ScopeUnlock(Mutex);
+		UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 		FPlatformMemory::BinnedFreeToOS(Ptr, Size);
 		return;
@@ -114,7 +115,7 @@ void FCachedOSPageAllocator::FreeImpl(void* Ptr, SIZE_T Size, uint32 NumCacheBlo
 		}
 		{
 #if UE_ALLOW_OSMEMORYLOCKFREE
-			FScopeUnlock ScopeUnlock(Mutex);
+			UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 			FPlatformMemory::BinnedFreeToOS(FreePtr, FreeSize);
 		}
@@ -127,7 +128,7 @@ void FCachedOSPageAllocator::FreeImpl(void* Ptr, SIZE_T Size, uint32 NumCacheBlo
 	++FreedPageBlocksNum;
 }
 
-void FCachedOSPageAllocator::FreeAllImpl(FFreePageBlock* First, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal, FCriticalSection* Mutex)
+void FCachedOSPageAllocator::FreeAllImpl(FFreePageBlock* First, uint32& FreedPageBlocksNum, SIZE_T& CachedTotal, UE::FPlatformRecursiveMutex* Mutex)
 {
 	while (FreedPageBlocksNum)
 	{

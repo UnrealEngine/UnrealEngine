@@ -5,7 +5,7 @@
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
 #if PLATFORM_HAS_FPlatformVirtualMemoryBlock
-#include "Misc/ScopeLock.h"
+#include "Async/UniqueLock.h"
 #include "Templates/Function.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Stats/Stats.h"
@@ -311,7 +311,7 @@ struct FMallocBinned3::Private
 	static void FreeBundles(FMallocBinned3& Allocator, FBundleNode* BundlesToRecycle, uint32 InBinSize, uint32 InPoolIndex)
 	{
 		FPoolTable& Table = Allocator.SmallPoolTables[InPoolIndex];
-		FScopeLock Lock(&Table.Mutex);
+		UE::TUniqueLock Lock(Table.Mutex);
 
 		FBundleNode* Bundle = BundlesToRecycle;
 		while (Bundle)
@@ -710,7 +710,7 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 		// Allocate from small object pool.
 		FPoolTable& Table = SmallPoolTables[PoolIndex];
 
-		FScopeLock Lock(&Table.Mutex);
+		UE::TUniqueLock Lock(Table.Mutex);
 
 		uint32 BlockIndex = MAX_uint32;
 		FPoolInfoSmall* Pool = GetFrontPool(Table, PoolIndex, BlockIndex);
@@ -780,7 +780,7 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned3_MallocExternalLarge);
 
 #if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
-	FScopeLock Lock(&Mutex);
+	UE::TUniqueLock Lock(Mutex);
 	void* Result = GetCachedOSPageAllocator().Allocate(AlignedSize);
 	check(IsAligned(Result, Alignment));
 #else
@@ -810,7 +810,7 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 	check(IsOSAllocation(Result));
 
 #if! UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
-	FScopeLock Lock(&ExternalAllocMutex);
+	UE::TUniqueLock Lock(ExternalAllocMutex);
 #endif
 
 #if UE_MB3_ALLOCATOR_STATS
@@ -946,12 +946,12 @@ void FMallocBinned3::FreeExternal(void* Ptr, uint64 PoolIndex)
 	else if (Ptr)
 	{
 #if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
-		FScopeLock Lock(&Mutex);
+		UE::TUniqueLock Lock(Mutex);
 #endif
 		uint32 VMPages;
 		{
 #if !UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
-			FScopeLock Lock(&ExternalAllocMutex);
+			UE::TUniqueLock Lock(ExternalAllocMutex);
 #endif
 			FPoolInfo* Pool = Internal::FindPoolInfo(*this, Ptr);
 			if (!Pool)

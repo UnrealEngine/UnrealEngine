@@ -6,9 +6,10 @@
 #include "CoreGlobals.h"
 #include <atomic>
 #include "HAL/MemoryBase.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformTLS.h"
-#include "HAL/CriticalSection.h"
-#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
+#include "Async/WordMutex.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Logging/LogMacros.h"
@@ -386,7 +387,7 @@ protected:
 	FPtrToPoolMapping PtrToPoolMapping;
 	uint64 NumPoolsPerPage;		// Number of AllocType::FPoolInfo
 	static uint32 OsAllocationGranularity;
-	FCriticalSection ExternalAllocMutex;
+	UE::FPlatformRecursiveMutex ExternalAllocMutex;
 
 	static CORE_API uint32 BinnedTlsSlot;
 
@@ -606,7 +607,7 @@ protected:
 		int64 AllocatedMemory = 0;
 #endif
 	private:
-		UE::FMutex Mutex;
+		UE::FWordMutex Mutex;
 		uint64 MemoryTrimEpoch = 0;
 		FFreeBlockList FreeLists[NUM_SMALL_POOLS];
 		bool bLockedByOwnerThread = false;
@@ -729,9 +730,9 @@ protected:
 		}
 	};
 
-	static FCriticalSection& GetFreeBlockListsRegistrationMutex()
+	static UE::FPlatformRecursiveMutex& GetFreeBlockListsRegistrationMutex()
 	{
-		static FCriticalSection FreeBlockListsRegistrationMutex;
+		static UE::FPlatformRecursiveMutex FreeBlockListsRegistrationMutex;
 		return FreeBlockListsRegistrationMutex;
 	}
 
@@ -884,7 +885,7 @@ protected:
 		typename AllocType::FPoolInfo* Pool;
 		{
 			//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_GetAllocationSizeExternal);
-			FScopeLock Lock(&ExternalAllocMutex);
+			UE::TUniqueLock Lock(ExternalAllocMutex);
 			Pool = Internal::FindPoolInfo(*(AllocType*)this, Ptr);
 		}
 
@@ -905,7 +906,7 @@ protected:
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_GetTotalAllocatedSmallPoolMemory);
 		int64 FreeBlockAllocatedMemory = 0;
 		{
-			FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
+			UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 			for (const FPerThreadFreeBlockLists* FreeBlockLists : GetRegisteredFreeBlockLists())
 			{
 				FreeBlockAllocatedMemory += FreeBlockLists->AllocatedMemory;
@@ -988,15 +989,19 @@ private:
 	static void RegisterThreadFreeBlockLists(FPerThreadFreeBlockLists* FreeBlockLists)
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_RegisterThreadFreeBlockLists);
-		FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
+		UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 		GetRegisteredFreeBlockLists().Add(FreeBlockLists);
 	}
 
 	static void UnregisterThreadFreeBlockLists(FPerThreadFreeBlockLists* FreeBlockLists)
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_UnregisterThreadFreeBlockLists);
-		FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
+		UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 		GetRegisteredFreeBlockLists().Remove(FreeBlockLists);
 		UE_MBC_UPDATE_STATS(ConsolidatedMemory.fetch_add(FreeBlockLists->AllocatedMemory, std::memory_order_relaxed));
 	}
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#	include "HAL/CriticalSection.h"
+#endif

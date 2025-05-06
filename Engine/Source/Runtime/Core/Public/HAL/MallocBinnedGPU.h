@@ -11,13 +11,14 @@
 #include "Templates/MemoryOps.h"
 
 #if PLATFORM_64BITS && PLATFORM_HAS_FPlatformVirtualMemoryBlock
+#include "Async/UniqueLock.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocBinnedCommon.h"
 #include "HAL/MemoryBase.h"
 #include "HAL/PlatformMath.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
@@ -647,7 +648,7 @@ public:
 	PoolHashBucket* HashBucketFreeList;
 	uint64 NumLargePoolsPerPage;
 
-	FCriticalSection Mutex;
+	UE::FPlatformRecursiveMutex Mutex;
 	FGlobalRecycler GGlobalRecycler;
 	FPtrToPoolMapping PtrToPoolMapping;
 
@@ -678,8 +679,8 @@ public:
 		TAtomic<int64> GPUProxyMemory;
 	)
 
-	FCriticalSection FreeBlockListsRegistrationMutex;
-	FCriticalSection& GetFreeBlockListsRegistrationMutex()
+	UE::FPlatformRecursiveMutex FreeBlockListsRegistrationMutex;
+	UE::FPlatformRecursiveMutex& GetFreeBlockListsRegistrationMutex()
 	{
 		return FreeBlockListsRegistrationMutex;
 	}
@@ -690,12 +691,12 @@ public:
 	}
 	void RegisterThreadFreeBlockLists(FPerThreadFreeBlockLists* FreeBlockLists)
 	{
-		FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
+		UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 		GetRegisteredFreeBlockLists().Add(FreeBlockLists);
 	}
 	int64 UnregisterThreadFreeBlockLists(FPerThreadFreeBlockLists* FreeBlockLists)
 	{
-		FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
+		UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 		GetRegisteredFreeBlockLists().Remove(FreeBlockLists);
 		return FreeBlockLists->AllocatedMemory;
 	}
@@ -704,5 +705,9 @@ public:
 };
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#	include "HAL/CriticalSection.h"
+#endif
 
 #endif

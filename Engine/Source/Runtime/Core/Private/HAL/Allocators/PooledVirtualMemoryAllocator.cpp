@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
+#include "Async/UniqueLock.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
@@ -47,7 +48,7 @@ FPooledVirtualMemoryAllocator::FPooledVirtualMemoryAllocator()
 	}
 }
 
-void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint, FCriticalSection* Mutex)
+void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex)
 {
 	if (Size > Limits::MaxAllocationSizeToPool)
 	{
@@ -55,14 +56,14 @@ void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint
 		{
 			// do not report to LLM here, the platform functions will do that
 #if UE_ALLOW_OSMEMORYLOCKFREE
-			FScopeUnlock FScopeUnlock(Mutex);
+			UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 			return FPlatformMemory::BinnedAllocFromOS(Size);
 		}
 		else
 		{
 			// do not report to LLM here, the platform functions will do that
-			FScopeLock Lock(&OsAllocatorCacheLock);
+			UE::TUniqueLock Lock(OsAllocatorCacheLock);
 			void* Ptr = OsAllocatorCache.Allocate(Size);
 			return Ptr;
 		}
@@ -74,7 +75,7 @@ void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint
 		LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 
 		// [RCL] TODO: find a way to convert to lock-free
-		FScopeLock Lock(&ClassesLocks[SizeClass]);
+		UE::TUniqueLock Lock(ClassesLocks[SizeClass]);
 
 		// follow the list until we can allocate
 		for(FPoolDescriptorBase* BaseDesc = ClassesListHeads[SizeClass]; BaseDesc; BaseDesc = BaseDesc->Next)
@@ -117,7 +118,7 @@ void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint
 	}
 };
 
-void FPooledVirtualMemoryAllocator::Free(void* Ptr, SIZE_T Size, FCriticalSection* Mutex, bool /*ThreadIsTimeCritical = false*/)
+void FPooledVirtualMemoryAllocator::Free(void* Ptr, SIZE_T Size, UE::FPlatformRecursiveMutex* Mutex, bool /*ThreadIsTimeCritical = false*/)
 {
 	if (Size > Limits::MaxAllocationSizeToPool)
 	{
@@ -125,14 +126,14 @@ void FPooledVirtualMemoryAllocator::Free(void* Ptr, SIZE_T Size, FCriticalSectio
 		{
 			// do not report to LLM here, the platform functions will do that
 #if UE_ALLOW_OSMEMORYLOCKFREE
-			FScopeUnlock FScopeUnlock(Mutex);
+			UE::TScopeUnlock ScopeUnlock(Mutex);
 #endif
 			FPlatformMemory::BinnedFreeToOS(Ptr, Size);
 		}
 		else
 		{
 			// do not report to LLM here, the platform functions will do that
-			FScopeLock Lock(&OsAllocatorCacheLock);
+			UE::TUniqueLock Lock(OsAllocatorCacheLock);
 			OsAllocatorCache.Free(Ptr, Size);
 		}
 	}
@@ -141,7 +142,7 @@ void FPooledVirtualMemoryAllocator::Free(void* Ptr, SIZE_T Size, FCriticalSectio
 		int32 SizeClass = GetAllocationSizeClass(Size);
 
 		// [RCL] TODO: find a way to convert to lock-free
-		FScopeLock Lock(&ClassesLocks[SizeClass]);
+		UE::TUniqueLock Lock(ClassesLocks[SizeClass]);
 
 		// follow the list until we can find the pool it came from
 		FPoolDescriptorBase* PrevBaseDesc = nullptr;
@@ -269,9 +270,9 @@ void FPooledVirtualMemoryAllocator::DestroyPool(FPoolDescriptorBase* Pool)
 	VMBlock.FreeVirtual();
 }
 
-void FPooledVirtualMemoryAllocator::FreeAll(FCriticalSection* /*Mutex = nullptr*/)
+void FPooledVirtualMemoryAllocator::FreeAll(UE::FPlatformRecursiveMutex* /*Mutex = nullptr*/)
 {
-	FScopeLock Lock(&OsAllocatorCacheLock);
+	UE::TUniqueLock Lock(OsAllocatorCacheLock);
 	OsAllocatorCache.FreeAll();
 
 	// Currently, there's nothing else to trim.
@@ -285,7 +286,7 @@ uint64 FPooledVirtualMemoryAllocator::GetCachedFreeTotal() const
 
 	for (int32 IdxSizeClass = 0; IdxSizeClass < Limits::NumAllocationSizeClasses; ++IdxSizeClass)
 	{
-		FScopeLock Lock(&ClassesLocks[IdxSizeClass]);
+		UE::TUniqueLock Lock(ClassesLocks[IdxSizeClass]);
 
 		for(FPoolDescriptorBase* BaseDesc = ClassesListHeads[IdxSizeClass]; BaseDesc; BaseDesc = BaseDesc->Next)
 		{
@@ -304,7 +305,7 @@ void FPooledVirtualMemoryAllocator::DumpAllocatorStats(FOutputDevice& Ar)
 {
 	for (int32 IdxSizeClass = 0; IdxSizeClass < Limits::NumAllocationSizeClasses; ++IdxSizeClass)
 	{
-		FScopeLock Lock(&ClassesLocks[IdxSizeClass]);
+		UE::TUniqueLock Lock(ClassesLocks[IdxSizeClass]);
 		SIZE_T AllocationSizeForClass = CalculateAllocationSizeFromClass(IdxSizeClass);
 		Ar.Logf(TEXT("PooledVirtualMemoryAllocator Index: %d, SizeClass: %.2fKB"),
 			IdxSizeClass,
@@ -320,7 +321,7 @@ void FPooledVirtualMemoryAllocator::DumpAllocatorStats(FOutputDevice& Ar)
 		}
 	}
 
-	FScopeLock Lock(&OsAllocatorCacheLock);
+	UE::TUniqueLock Lock(OsAllocatorCacheLock);
 	OsAllocatorCache.DumpAllocatorStats(Ar);
 }
 #endif

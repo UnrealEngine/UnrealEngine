@@ -4,12 +4,12 @@
 
 #include "Containers/Array.h"
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocJemalloc.h"
 #include "HAL/MemoryBase.h"
 #include "HAL/PlatformAtomics.h"
+#include "HAL/PlatformMutex.h"
 #include "Math/UnrealMathUtility.h"
 #include "Stats/Stats.h"
 
@@ -155,7 +155,7 @@ private:
 		FPoolInfo*			ExhaustedPool;
 		uint32				BlockSize;
 #ifdef USE_FINE_GRAIN_LOCKS
-		FCriticalSection	CriticalSection;
+		UE::FPlatformRecursiveMutex CriticalSection;
 #endif
 #if STATS
 		/** Number of currently active pools */
@@ -215,7 +215,7 @@ private:
 	bool							bDoneFreeListInit;
 #endif
 
-	FCriticalSection	AccessGuard;
+	UE::FPlatformRecursiveMutex AccessGuard;
 
 	// PageSize dependent constants
 	uint64 MaxHashBuckets;
@@ -340,3 +340,7 @@ public:
 
 	virtual const TCHAR* GetDescriptiveName() override;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#	include "HAL/CriticalSection.h"
+#endif

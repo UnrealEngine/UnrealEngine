@@ -800,8 +800,8 @@ void FMallocBinnedGPU::Decommit(uint32 InPoolIndex, void *Ptr, SIZE_T Size)
 
 FMallocBinnedGPU::~FMallocBinnedGPU()
 {
-	FScopeLock Lock(&Mutex);
-	FScopeLock Lock2(&GetFreeBlockListsRegistrationMutex());
+	UE::TUniqueLock Lock(Mutex);
+	UE::TUniqueLock Lock2(GetFreeBlockListsRegistrationMutex());
 
 	MBG_STAT(
 		UE_CLOG(BinnedGPUAllocatedOSSmallPoolMemory > 0, LogCore, Error, TEXT("FMallocBinnedGPU leaked small block memory: %fmb"), ((double)BinnedGPUAllocatedOSSmallPoolMemory) / (1024.0f * 1024.0f));
@@ -872,7 +872,7 @@ void* FMallocBinnedGPU::MallocExternal(SIZE_T Size, uint32 Alignment)
 			}
 		}
 
-		FScopeLock Lock(&Mutex);
+		UE::TUniqueLock Lock(Mutex);
 
 		// Allocate from small object pool.
 		FPoolTable& Table = SmallPoolTables[PoolIndex];
@@ -923,7 +923,7 @@ void* FMallocBinnedGPU::MallocExternal(SIZE_T Size, uint32 Alignment)
 		Private::OutOfMemory(Size);
 	}
 	check(IsOSAllocation(Result));
-	FScopeLock Lock(&Mutex);
+	UE::TUniqueLock Lock(Mutex);
 
 	MBG_STAT(BinnedGPUAllocatedLargePoolMemory += (int64)Size;)
 	MBG_STAT(BinnedGPUAllocatedLargePoolMemoryWAlignment += CommitSize;)
@@ -964,7 +964,7 @@ void FMallocBinnedGPU::FreeExternal(void* Ptr)
 		if (BundlesToRecycle)
 		{
 			BundlesToRecycle->NextBundle = nullptr;
-			FScopeLock Lock(&Mutex);
+			UE::TUniqueLock Lock(Mutex);
 			Private::FreeBundles(*this, BundlesToRecycle, BlockSize, PoolIndex);
 			if (!Lists)
 			{
@@ -978,7 +978,7 @@ void FMallocBinnedGPU::FreeExternal(void* Ptr)
 		uint32 VMSizeDivVirtualSizeAlignment;
 
 		{
-			FScopeLock Lock(&Mutex);
+			UE::TUniqueLock Lock(Mutex);
 			FPoolInfoLarge* Pool = Private::FindPoolInfo(*this, Ptr);
 			if (!Pool)
 			{
@@ -1012,7 +1012,7 @@ bool FMallocBinnedGPU::GetAllocationSizeExternal(void* Ptr, SIZE_T& SizeOut)
 	{
 		return false;
 	}
-	FScopeLock Lock(&Mutex);
+	UE::TUniqueLock Lock(Mutex);
 	FPoolInfoLarge* Pool = Private::FindPoolInfo(*this, Ptr);
 	if (!Pool)
 	{
@@ -1048,7 +1048,7 @@ void FMallocBinnedGPU::FlushCurrentThreadCache()
 
 	if (Lists)
 	{
-		FScopeLock Lock(&Mutex);
+		UE::TUniqueLock Lock(Mutex);
 		WaitForMutexTime = FPlatformTime::Seconds() - StartTimeInner;
 		for (int32 PoolIndex = 0; PoolIndex != ArenaParams.PoolCount; ++PoolIndex)
 		{
@@ -1216,7 +1216,7 @@ int64 FMallocBinnedGPU::GetTotalAllocatedSmallPoolMemory()
 {
 	int64 FreeBlockAllocatedMemory = 0;
 	{
-		FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
+		UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 		for (const FPerThreadFreeBlockLists* FreeBlockLists : GetRegisteredFreeBlockLists())
 		{
 			FreeBlockAllocatedMemory += FreeBlockLists->AllocatedMemory;

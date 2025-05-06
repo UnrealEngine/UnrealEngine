@@ -4,8 +4,8 @@
 #include "Containers/List.h"
 #include "CoreTypes.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/PlatformMemory.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/UnrealMemory.h"
 
 
@@ -51,11 +51,11 @@ public:
 		// this leaks everything!
 	}
 
-	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, FCriticalSection* Mutex = nullptr);
+	void* Allocate(SIZE_T Size, uint32 AllocationHint = 0, UE::FPlatformRecursiveMutex* Mutex = nullptr);
 
-	void Free(void* Ptr, SIZE_T Size, FCriticalSection* Mutex = nullptr, bool ThreadIsTimeCritical = false);
+	void Free(void* Ptr, SIZE_T Size, UE::FPlatformRecursiveMutex* Mutex = nullptr, bool ThreadIsTimeCritical = false);
 
-	void FreeAll(FCriticalSection* Mutex = nullptr);
+	void FreeAll(UE::FPlatformRecursiveMutex* Mutex = nullptr);
 
 	// Refresh cached os allocator if needed. Will preallocate / reduce backstore if preallocation is enabled
 	void Refresh();
@@ -120,8 +120,8 @@ private:
 
 	void Init();
 	void ShrinkEmptyBackStore(int32 NewEmptyBackStoreSize, FMemory::AllocationHints AllocationHint);
-	FLargePage* GetOrAllocLargePage(uint32 AllocationHint, FCriticalSection* Mutex);
-	FLargePage* AllocNewLargePage(uint32 AllocationHint, FCriticalSection* Mutex, bool& bOutCommitFailure);
+	FLargePage* GetOrAllocLargePage(uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex);
+	FLargePage* AllocNewLargePage(uint32 AllocationHint, UE::FPlatformRecursiveMutex* Mutex, bool& bOutCommitFailure);
 
 	bool bEnabled;
 	uintptr_t	AddressSpaceReserved;
@@ -148,5 +148,9 @@ private:
 
 };
 CORE_API extern bool GEnableVeryLargePageAllocator;
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "HAL/CriticalSection.h"
+#endif
 
 #endif // UE_USE_VERYLARGEPAGEALLOCATOR

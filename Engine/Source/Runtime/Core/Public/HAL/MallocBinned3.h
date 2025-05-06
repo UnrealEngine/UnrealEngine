@@ -8,10 +8,10 @@
 #include "AutoRTFM.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocBinnedCommon.h"
 #include "HAL/PlatformMemory.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
@@ -149,7 +149,7 @@ public:
 		uint32 TotalAllocatedMem = 0;
 #endif
 
-		FCriticalSection Mutex;
+		UE::FPlatformRecursiveMutex Mutex;
 
 #if UE_M3_ALLOCATOR_PER_BIN_STATS
 		// these are "head end" stats, above the TLS cache
@@ -501,6 +501,10 @@ PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
 		#define FMEMORY_INLINE_GMalloc (FMallocBinned3::MallocBinned3)
 		#include "FMemory.inl" // IWYU pragma: export
 	#endif
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#	include "HAL/CriticalSection.h"
 #endif
 
 #endif	//~PLATFORM_HAS_FPlatformVirtualMemoryBlock

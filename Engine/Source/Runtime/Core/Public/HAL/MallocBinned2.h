@@ -3,13 +3,14 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Async/UniqueLock.h"
 #include "AutoRTFM.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/CachedOSVeryLargePageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocBinnedCommon.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AssertionMacros.h"
@@ -43,10 +44,8 @@
 #define UE_MB2_ALLOCATOR_STATS_VALIDATION	(UE_MB2_ALLOCATOR_STATS && 0)
 
 #if UE_MB2_ALLOCATOR_STATS_VALIDATION
-#	include "Misc/ScopeLock.h"
-
 	extern int64 AllocatedSmallPoolMemoryValidation;
-	extern FCriticalSection ValidationCriticalSection;
+	extern UE::FPlatformRecursiveMutex ValidationCriticalSection;
 	extern int32 RecursionCounter;
 #endif
 
@@ -197,7 +196,7 @@ public:
 		uint32 TotalAllocatedMem = 0;
 #endif
 
-		FCriticalSection Mutex;
+		UE::FPlatformRecursiveMutex Mutex;
 
 		FPoolTable() = default;
 	};
@@ -248,7 +247,7 @@ public:
 	FORCEINLINE virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
 	{
 #if UE_MB2_ALLOCATOR_STATS_VALIDATION
-		FScopeLock Lock(&ValidationCriticalSection);
+		UE::TUniqueLock Lock(ValidationCriticalSection);
 		++RecursionCounter;
 		void *Result = MallocInline(Size, Alignment);
 		if (!IsOSAllocation(Result))
@@ -321,7 +320,7 @@ public:
 			ensure(GetAllocationSize(Ptr, OldSize));
 		}
 
-		FScopeLock Lock(&ValidationCriticalSection);
+		UE::TUniqueLock Lock(ValidationCriticalSection);
 		++RecursionCounter;
 		void *Result = ReallocInline(Ptr, NewSize, Alignment);
 		if (!bOldIsOsAllocation)
@@ -413,7 +412,7 @@ public:
 	FORCEINLINE virtual void Free(void* Ptr) override
 	{
 #if UE_MB2_ALLOCATOR_STATS_VALIDATION
-		FScopeLock Lock(&ValidationCriticalSection);
+		UE::TUniqueLock Lock(ValidationCriticalSection);
 		++RecursionCounter;
 		if (!IsOSAllocation(Ptr))
 		{
@@ -550,3 +549,9 @@ public:
 	#endif
 #endif
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#	include "HAL/CriticalSection.h"
+#	if UE_MB2_ALLOCATOR_STATS_VALIDATION
+#		include "Misc/ScopeLock.h"
+#	endif
+#endif
