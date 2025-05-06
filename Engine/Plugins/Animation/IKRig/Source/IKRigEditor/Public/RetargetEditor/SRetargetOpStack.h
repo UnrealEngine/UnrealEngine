@@ -83,6 +83,7 @@ struct FIKRetargetOpMetaData
 	FName NiceName;
 	const UScriptStruct* OpType = nullptr;
 	const UScriptStruct* ParentType = nullptr;
+	bool bIsSingleton = false;
 };
 
 // an SListView customized for retarget ops

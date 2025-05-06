@@ -50,6 +50,8 @@ struct FIKRetargetScaleSourceOp : public FIKRetargetOpBase
 	
 	UE_API virtual const UScriptStruct* GetType() const override;
 
+	virtual bool IsSingleton() const override { return true; };
+
 	UPROPERTY()
 	FIKRetargetScaleSourceOpSettings Settings;
 };

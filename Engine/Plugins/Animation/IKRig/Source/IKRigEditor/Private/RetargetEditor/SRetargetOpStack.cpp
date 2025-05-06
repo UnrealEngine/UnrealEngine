@@ -301,6 +301,7 @@ void SRetargetOpList::CacheOpTypeMetaData()
 		OpMetaData.NiceName = TempOp->GetDefaultName();
 		OpMetaData.OpType = TempOpStruct.GetScriptStruct();
 		OpMetaData.ParentType = TempOp->GetParentOpType();
+		OpMetaData.bIsSingleton = TempOp->IsSingleton();
 		AllOpsMetaData.Add(OpMetaData);
 	}
 }
@@ -515,9 +516,32 @@ TSharedRef<SWidget> SRetargetOpList::CreateAddNewOpMenu()
 	MenuBuilder.BeginSection("AddNewRetargetOp", LOCTEXT("AddOperations", "Add New Retarget Op"));
 
 	// add menu option to create each retarget op type
+	const TObjectPtr<UIKRetargeterController> AssetController = EditorController.Pin()->AssetController;
 	for (FIKRetargetOpMetaData& OpMetaData : AllOpsMetaData)
 	{
-		FUIAction Action = FUIAction(FExecuteAction::CreateSP(this, &SRetargetOpList::AddNewRetargetOp, OpMetaData.OpType));
+		FUIAction Action = FUIAction(
+			FExecuteAction::CreateSP(this, &SRetargetOpList::AddNewRetargetOp, OpMetaData.OpType),
+			FCanExecuteAction::CreateLambda([AssetController, OpMetaData]()
+			{
+				if (!OpMetaData.bIsSingleton)
+				{
+					return true;
+				}
+
+				// check if another instance of this type already exists in the op stack
+				const int32 NumOps = AssetController->GetNumRetargetOps();
+				for (int32 OpIndex = 0; OpIndex < NumOps; ++OpIndex)
+				{
+					FIKRetargetOpBase* Op = AssetController->GetRetargetOpByIndex(OpIndex);
+					if (Op->GetType() == OpMetaData.OpType)
+					{
+						return false; // can only have one instance of this op type
+					}
+				}
+				
+				return true;
+			}));
+			
 		MenuBuilder.AddMenuEntry(FText::FromName(OpMetaData.NiceName), FText::GetEmpty(), FSlateIcon(), Action);
 	}
 	
