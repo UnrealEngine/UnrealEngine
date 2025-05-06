@@ -48,7 +48,7 @@ namespace UE::NaniteDisplacedMesh::Private
 
 	
 	static TAutoConsoleVariable<bool> CVarNaniteDisplacedMeshEstimate(
-		TEXT("r.CookMemory.NaniteDisplacedMeshEstimate"), false,
+		TEXT("r.CookMemory.NaniteDisplacedMeshEstimate"), true,
 		TEXT("Enable memory estimates for nanite displaced mesh asset cooks"),
 		ECVF_ReadOnly
 	); 
@@ -323,10 +323,10 @@ void FNaniteBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
 			{
 				FStaticMeshSourceModel& SourceModel = GetBaseMeshSourceModel(*BaseMesh);
 	
-				FMeshDescription MeshDescription;
-				if (SourceModel.CloneMeshDescription(MeshDescription))
+				if (SourceModel.StaticMeshDescriptionBulkData != nullptr)
 				{
-					RequiredMemory = UE::Private::StaticMeshBuilder::RequiredMemoryBuildVertexBuffer(MeshDescription);
+					FMeshDescriptionBulkData& BulkData = SourceModel.StaticMeshDescriptionBulkData->GetBulkData();
+					RequiredMemory = static_cast<int64>(BulkData.GetBulkDataSize() * 1.5f);
 				}
 			}
 		}
