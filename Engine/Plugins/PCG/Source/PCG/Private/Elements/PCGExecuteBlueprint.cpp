@@ -374,10 +374,7 @@ void UPCGBlueprintSettings::SetupBlueprintEvent()
 #if WITH_EDITOR
 	if (BlueprintElementType)
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintElementType->ClassGeneratedBy))
-		{
-			Blueprint->OnChanged().AddUObject(this, &UPCGBlueprintSettings::OnBlueprintChanged);
-		}
+		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UPCGBlueprintSettings::OnObjectsReplaced);
 	}
 #endif
 }
@@ -387,10 +384,7 @@ void UPCGBlueprintSettings::TeardownBlueprintEvent()
 #if WITH_EDITOR
 	if (BlueprintElementType)
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintElementType->ClassGeneratedBy))
-		{
-			Blueprint->OnChanged().RemoveAll(this);
-		}
+		FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	}
 #endif
 }
@@ -495,23 +489,32 @@ void UPCGBlueprintSettings::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-void UPCGBlueprintSettings::OnBlueprintChanged(UBlueprint* InBlueprint)
+void UPCGBlueprintSettings::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances)
 {
-	// When the blueprint changes, the element gets recreated, so we must rewire it here.
-	DirtyCache();
-	TeardownBlueprintElementEvent();
-	SetupBlueprintElementEvent();
-
-	// We are responsible for calling Initialize on the newly recreated element
-	if (BlueprintElementInstance)
+	if (!BlueprintElementInstance)
 	{
-		BlueprintElementInstance->Initialize();
+		return;
 	}
 
-	// Also, reconstruct overrides
-	InitializeCachedOverridableParams(/*bReset=*/true);
+	if (UObject* NewObject = InOldToNewInstances.FindRef(BlueprintElementInstance))
+	{
+		// When the blueprint changes, the element gets recreated, so we must rewire it here.
+		TeardownBlueprintElementEvent();
+		BlueprintElementInstance = Cast<UPCGBlueprintElement>(NewObject);
+		SetupBlueprintElementEvent();
+		
+		DirtyCache();
 
-	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Settings);
+		if (BlueprintElementInstance)
+		{
+			BlueprintElementInstance->Initialize();
+		}
+
+		// Also, reconstruct overrides
+		InitializeCachedOverridableParams(/*bReset=*/true);
+
+		OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Settings);
+	}
 }
 
 void UPCGBlueprintSettings::OnBlueprintElementChanged(UPCGBlueprintElement* InElement)

@@ -48,7 +48,7 @@ protected:
 	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 	//~End UPCGSettings interface
 
-	void OnBlueprintChanged(UBlueprint* Blueprint);
+	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
 	void SetupBlueprintEvent();
 	void TeardownBlueprintEvent();
 

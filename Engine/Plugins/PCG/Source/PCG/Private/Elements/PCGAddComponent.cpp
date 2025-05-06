@@ -116,21 +116,26 @@ FPCGElementPtr UPCGAddComponentSettings::CreateElement() const
 }
 
 #if WITH_EDITOR
-void UPCGAddComponentSettings::OnBlueprintChanged(UBlueprint* InBlueprint)
+void UPCGAddComponentSettings::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances)
 {
-	RefreshTemplateComponent();
-	DirtyCache();
-	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Settings);
+	if (!TemplateComponent)
+	{
+		return;
+	}
+
+	if (UObject* NewObject = InOldToNewInstances.FindRef(TemplateComponent))
+	{
+		TemplateComponent = Cast<UActorComponent>(NewObject);
+		DirtyCache();
+		OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Settings);
+	}
 }
 
 void UPCGAddComponentSettings::SetupOnBlueprintChangedEvent()
 {
 	if (UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(TemplateComponentClass))
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintClass->ClassGeneratedBy))
-		{
-			Blueprint->OnChanged().AddUObject(this, &UPCGAddComponentSettings::OnBlueprintChanged);
-		}
+		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UPCGAddComponentSettings::OnObjectsReplaced);
 	}
 }
 
@@ -138,10 +143,7 @@ void UPCGAddComponentSettings::TeardownOnBlueprintChangedEvent()
 {
 	if (UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(TemplateComponentClass))
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintClass->ClassGeneratedBy))
-		{
-			Blueprint->OnChanged().RemoveAll(this);
-		}
+		FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	}
 }
 
@@ -459,19 +461,19 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 			ComponentReferencesView[j] = FSoftObjectPath();
 
 			const FTransform& Transform = TransformsView[j];
-			AActor* TargetActor = TSoftObjectPtr<AActor>(TargetActorsView[j]).LoadSynchronous();
+			AActor* TargetActor = TSoftObjectPtr<AActor>(TargetActorsView[j]).Get();
 			const FSoftObjectPath& ClassOrTemplatePath = ComponentsClassOrTemplateView[j];
 
 			TSubclassOf<UActorComponent> ComponentClass;
 			UActorComponent* ComponentTemplate = nullptr;
 
 			TSoftClassPtr<UActorComponent> ComponentClassPtr(ClassOrTemplatePath);
-			ComponentClass = ComponentClassPtr.LoadSynchronous();
+			ComponentClass = ComponentClassPtr.Get();
 
 			if (!ComponentClass)
 			{
 				TSoftObjectPtr<UActorComponent> ComponentObjectPtr(ClassOrTemplatePath);
-				ComponentTemplate = ComponentObjectPtr.LoadSynchronous();
+				ComponentTemplate = ComponentObjectPtr.Get();
 				ComponentClass = ComponentTemplate ? ComponentTemplate->GetClass() : nullptr;
 			}
 			

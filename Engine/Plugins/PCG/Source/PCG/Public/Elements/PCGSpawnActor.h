@@ -119,7 +119,6 @@ public:
 	virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
-	void OnBlueprintChanged(UBlueprint* Blueprint);
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PreEditUndo() override;
@@ -163,7 +162,7 @@ protected:
 
 	void SetupBlueprintEvent();
 	void TeardownBlueprintEvent();
-
+	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
 private:
 	void RefreshTemplateActor();
 #endif

@@ -390,8 +390,10 @@ protected:
 
 protected:
 #if WITH_EDITOR
-	UE_API void OnBlueprintChanged(UBlueprint* InBlueprint);
+	UE_DEPRECATED(5.6, "No longer supported")
+	void OnBlueprintChanged(UBlueprint* InBlueprint) {}
 	UE_API void OnBlueprintElementChanged(UPCGBlueprintElement* InElement);
+	UE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
 #endif
 
 	UE_API void RefreshBlueprintElement();

@@ -240,10 +240,7 @@ void UPCGSpawnActorSettings::SetupBlueprintEvent()
 {
 	if (UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(TemplateActorClass))
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintClass->ClassGeneratedBy))
-		{
-			Blueprint->OnChanged().AddUObject(this, &UPCGSpawnActorSettings::OnBlueprintChanged);
-		}
+		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UPCGSpawnActorSettings::OnObjectsReplaced);
 	}
 }
 
@@ -251,10 +248,7 @@ void UPCGSpawnActorSettings::TeardownBlueprintEvent()
 {
 	if (UBlueprintGeneratedClass* BlueprintClass = Cast<UBlueprintGeneratedClass>(TemplateActorClass))
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(BlueprintClass->ClassGeneratedBy))
-		{
-			Blueprint->OnChanged().RemoveAll(this);
-		}
+		FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	}
 }
 #endif
@@ -378,11 +372,19 @@ void UPCGSpawnActorSettings::PostEditUndo()
 	RefreshTemplateActor();
 }
 
-void UPCGSpawnActorSettings::OnBlueprintChanged(UBlueprint* InBlueprint)
+void UPCGSpawnActorSettings::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances)
 {
-	RefreshTemplateActor();
-	DirtyCache();
-	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Settings);
+	if (!TemplateActor)
+	{
+		return;
+	}
+
+	if (UObject* NewObject = InOldToNewInstances.FindRef(TemplateActor))
+	{
+		TemplateActor = Cast<AActor>(NewObject);
+		DirtyCache();
+		OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Settings);
+	}
 }
 
 void UPCGSpawnActorSettings::RefreshTemplateActor()
