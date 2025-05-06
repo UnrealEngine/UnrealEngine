@@ -349,8 +349,8 @@ void UMetaHumanCharacterEditorHeadModelTool::RegisterSubTools()
 	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
 	SubTools->RegisterSubTools(
 		{
-			{ Commands.BeginHeadModelEyelashesTool, EyelashesProperties },
 			{ Commands.BeginHeadModelTeethTool, TeethProperties },
+			{ Commands.BeginHeadModelEyelashesTool, EyelashesProperties }
 		}, Commands.BeginHeadModelTeethTool);
 }
 

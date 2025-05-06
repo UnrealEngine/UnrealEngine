@@ -103,7 +103,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPipelineToolView::CreatePipelineToo
 				.Padding(4.f)
 				[
 					SNew(SWarningOrErrorBox)
-					.AutoWrapText(false)
+					.AutoWrapText(true)
 					.MessageStyle(EMessageStyle::Warning)
 					.Visibility(this, &SMetaHumanCharacterEditorPipelineToolView::GetWarningVisibility)
 					.Message_Lambda([this](){ return BuildErrorMsg; })

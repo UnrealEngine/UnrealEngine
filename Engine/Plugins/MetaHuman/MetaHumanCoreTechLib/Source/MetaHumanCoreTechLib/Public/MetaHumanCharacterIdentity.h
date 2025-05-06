@@ -169,6 +169,9 @@ public:
 	/** Reset the face to the archetype */
 	void Reset();
 
+	/** Reset the neck region to the body state */
+	void ResetNeckRegion();
+
 	/** Randomize the face */
 	void Randomize(float InMagnitude);
 
@@ -208,6 +211,12 @@ public:
 	/** Translate the landmarks */
 	void TranslateLandmark(int32 InLandmarkIndex, const FVector3f& InDelta, bool bInSymmetric);
 
+	/** Set the face scale relative to the body. */
+	void SetFaceScale(float InFaceScale);
+
+	/** Returns the face scale relative to the body. */
+	float GetFaceScale() const;
+
 	/* Update the face state from body (bind pose, vertices) */
 	void SetBodyJointsAndBodyFaceVertices(const TArray<FMatrix44f>& InBodyJoints, const TArray<FVector3f>& InVertices);
 
@@ -235,6 +244,7 @@ public:
 
 	/** Returns the high frequency variant used by this state. */
 	int32 GetHighFrequenctVariant() const;
+
 
 	/** 
 	 * Fit the Character Identity to the map of supplied part vertices (which must contain the Head, but also optionally can contain Eyes and Teeth), using the supplied options.

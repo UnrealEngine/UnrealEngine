@@ -581,6 +581,20 @@ void FMetaHumanCharacterIdentity::FState::Reset()
 	Impl->CachedEvaluatedState.Reset();
 }
 
+void FMetaHumanCharacterIdentity::FState::ResetNeckRegion()
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	int neckRegionIndex = Impl->MHCAPI->GetNeckRegionIndex();
+	if (neckRegionIndex >= 0)
+	{
+		ensure(NewMHCState->ResetRegion(neckRegionIndex, 1.0f, TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Both, /*bInBlendSymmetrically*/true));
+		Impl->MHCState = NewMHCState;
+		Impl->CachedEvaluatedState.Reset();
+	}
+}
+
 void FMetaHumanCharacterIdentity::FState::Randomize(float InMagnitude)
 {
 	check(Impl->MHCState);
@@ -1003,6 +1017,23 @@ void FMetaHumanCharacterIdentity::FState::SetHighFrequenctVariant(int32 InHighFr
 	check(Impl->MHCState);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
 	ensure(NewMHCState->SetHFVariant(static_cast<int>(InHighFrequencyVariant)));
+	Impl->MHCState = NewMHCState;
+	Impl->CachedEvaluatedState.Reset();
+}
+
+float FMetaHumanCharacterIdentity::FState::GetFaceScale() const
+{
+	check(Impl->MHCState);
+	float Scale;
+	check(Impl->MHCState->GetFaceScale(Scale));
+	return Scale;
+}
+
+void FMetaHumanCharacterIdentity::FState::SetFaceScale(float InFaceScale)
+{
+	check(Impl->MHCState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->SetFaceScale(InFaceScale));
 	Impl->MHCState = NewMHCState;
 	Impl->CachedEvaluatedState.Reset();
 }

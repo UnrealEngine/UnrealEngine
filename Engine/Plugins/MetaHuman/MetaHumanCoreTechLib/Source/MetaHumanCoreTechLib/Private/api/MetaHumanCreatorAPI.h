@@ -121,6 +121,9 @@ public:
 	//! Selects a vertex from @p Vertices based on the ray defined by @p Origin and @p Direction.
 	int TITAN_API SelectVertex(const Eigen::Matrix<float, 3, -1>& Vertices, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction) const;
 
+	//! @returns the neck region index
+	int TITAN_API GetNeckRegionIndex() const;
+
 private:
     MetaHumanCreatorAPI();
 
@@ -162,7 +165,7 @@ public:
     bool ResetRegion(int GizmoIndex, float Alpha, FaceAttribute Type, bool bInBlendSymmetrically);
 
     /**
-     * Blend region @p GizmoIndex (all regions if -1) to @p States.
+     * Blend region @p GizmoIndex (all regions besides neck if -1) to @p States.
      * @p Type defines whether proportions, features, or both are blended.
      */
     bool Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& States, FaceAttribute Type, bool bInBlendSymmetrically);

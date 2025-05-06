@@ -47,18 +47,18 @@ void SMetaHumanCharacterEditorHeadModelToolView::MakeToolView()
 			[
 				SNew(SVerticalBox)
 
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(TeethSubToolView, SVerticalBox)
+						.Visibility(this, &SMetaHumanCharacterEditorHeadModelToolView::GetTeethSubToolViewVisibility)
+				]
+
 				+SVerticalBox::Slot()
 				.AutoHeight()
 				[
 					SAssignNew(EyelashesSubToolView, SVerticalBox)
 					.Visibility(this, &SMetaHumanCharacterEditorHeadModelToolView::GetEyelashesSubToolViewVisibility)
-				]
-
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SAssignNew(TeethSubToolView, SVerticalBox)
-					.Visibility(this, &SMetaHumanCharacterEditorHeadModelToolView::GetTeethSubToolViewVisibility)
 				]
 			];
 
@@ -400,33 +400,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Jaw Open"), JawOpenProperty, TeethProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
-			+ SVerticalBox::Slot()
-			.VAlign(VAlign_Top)
-			[
-				SNew(SVerticalBox)
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					SNew(SBox)
-					.Padding(4.f)
-					[
-						SNew(SWarningOrErrorBox)
-						.AutoWrapText(false)
-						.MessageStyle(EMessageStyle::Warning)
-						.Message_Lambda([this] { return LOCTEXT("TeethToolLOD0Warning", "Teeth modeling is visible only on LOD0."); })		
-					]
-				]
 			]
 		];
 

@@ -103,7 +103,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Blend", Icon16));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH("UI/Icons/FaceMoveTool_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/ScreenSpaceMove", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_ResetHead", Icon16));
 
@@ -136,6 +136,13 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditor.Toolbar.AddRigSkeletal"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_AddRigSkeletal", Icon16));
 	Set(TEXT("MetaHumanCharacterEditor.Toolbar.RemoveRig"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_RemoveRig", Icon16));
 	Set(TEXT("MetaHumanCharacterEditor.Toolbar.SaveThumbnail"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_Thumbnail", Icon16));
+
+	// Move
+	Set(TEXT("MetaHumanCharacterEditorTools.Face.ScreenSpaceMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/ScreenSpaceMove", Icon32));
+	Set(TEXT("MetaHumanCharacterEditorTools.Face.TranslateMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_Translate", Icon32));
+	Set(TEXT("MetaHumanCharacterEditorTools.Face.RotateMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_Rotate", Icon32));
+	Set(TEXT("MetaHumanCharacterEditorTools.Face.ScaleMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_Scale", Icon32));
+	Set(TEXT("MetaHumanCharacterEditorTools.Face.SculptTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon32));
 
 	// Parametric Body Checkbox
 	Set("MetaHumanCharacterEditorTools.ParametricBody.CheckBox", FCheckBoxStyle()

@@ -103,11 +103,10 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginConformImportDNATool, "Import DNA", "Conform or Import from DNA", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginConformImportIdentityTool, "From Identity", "Conform from Identity", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginConformImportTemplateTool, "From Template", "Conform from Template", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginHeadModelTools, "Model", "Tool to edit head model", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadModelTools, "Teeth & Eyelashes", "Tool to edit head model", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelEyelashesTool, "Eyelashes", "Eyelashes Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelTeethTool, "Teeth", "Teeth Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(ResetFaceTool, "Reset", "Resets the Face Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginFaceMoveTool, "Move", "Face Move Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginFaceMoveTool, "Transform", "Face Move Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceSculptTool, "Sculpt", "Face Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceBlendTool, "Blend", "Tool for face blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
@@ -140,7 +139,6 @@ void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInt
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyBlendTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorResetTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceMoveTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceSculptTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceBlendTool>());

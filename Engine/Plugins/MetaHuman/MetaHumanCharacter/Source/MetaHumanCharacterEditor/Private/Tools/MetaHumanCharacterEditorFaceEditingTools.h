@@ -14,7 +14,6 @@
 UENUM()
 enum class EMetaHumanCharacterFaceEditingTool : uint8
 {
-	Reset,
 	Move,
 	Sculpt,
 	Blend,
@@ -32,7 +31,7 @@ public:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 	UPROPERTY()
-	EMetaHumanCharacterFaceEditingTool ToolType = EMetaHumanCharacterFaceEditingTool::Reset;
+	EMetaHumanCharacterFaceEditingTool ToolType = EMetaHumanCharacterFaceEditingTool::Move;
 
 protected:
 
@@ -41,32 +40,6 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
-
-UCLASS()
-class UMetaHumanCharacterEditorResetTool : public USingleSelectionTool
-{
-	GENERATED_BODY()
-
-public:
-	//~Begin USingleTargetWithSelectionTool interface
-	virtual void Setup() override;
-	//virtual void Shutdown(EToolShutdownType InShutdownType) override;
-
-	virtual bool HasCancel() const { return true; }
-	virtual bool HasAccept() const { return true; }
-	virtual bool CanAccept() const { return true; }
-	//~End USingleTargetWithSelectionTool interface#
-
-	/**
-	 * Resets the character face to the average face.
-	 */
-	void Reset();
-
-private:
-
-	// Hold the original state of the character, used to undo changes on cancel
-	TSharedPtr<FMetaHumanCharacterIdentity::FState> OriginalState;
-};
 
 UCLASS()
 class UFaceStateChangeTransactor : public UObject, public IMeshStateChangeTransactorInterface
@@ -90,6 +63,7 @@ protected:
 	// Hold the state of the character when a dragging operation begins so it can be undone while the tool is active
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> BeginDragState;
 };
+
 
 UENUM()
 enum class EMetaHumanCharacterMoveToolManipulationGizmos : uint8
@@ -119,7 +93,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnPropertyValueSetDelegate, const FPropertyChangedEvent&);
 	FOnPropertyValueSetDelegate OnPropertyValueSetDelegate;
 
-	UPROPERTY(EditAnywhere, Category = "Gizmos")
+	UPROPERTY(EditAnywhere, Category = "Manipulators")
 	EMetaHumanCharacterMoveToolManipulationGizmos GizmoType = EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace;
 };
 
@@ -145,9 +119,15 @@ struct FGizmoBoundaryConstraintFunctions
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorFaceMoveTool : public UMetaHumanCharacterEditorMeshEditingTool
+class UMetaHumanCharacterEditorFaceMoveTool : public UMetaHumanCharacterEditorFaceTool
 {
 	GENERATED_BODY()
+
+public:
+	UMetaHumanCharacterEditorFaceMoveToolProperties* GetFaceMoveToolProperties() const { return MoveProperties; }
+
+	void SetGizmoType(EMetaHumanCharacterMoveToolManipulationGizmos InSelection);
+
 protected:
 	//~Begin UMeshSurfacePointTool interface
 	virtual void Setup() override;
@@ -158,7 +138,8 @@ protected:
 	virtual void OnBeginDrag(const FRay& InRay) override;
 	virtual void OnUpdateDrag(const FRay& InRay) override;
 	virtual void OnEndDrag(const FRay& InRay) override;
-	//~End UMeshSurfacePointTool interface
+	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
+	//~End UMeshSurfacePointTool interface	
 
 	//~Begin UMetaHumanCharacterEditorMeshEditingTool interface
 	virtual void InitStateChangeTransactor() override;
@@ -201,7 +182,7 @@ private:
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorFaceSculptTool : public UMetaHumanCharacterEditorMeshEditingTool
+class UMetaHumanCharacterEditorFaceSculptTool : public UMetaHumanCharacterEditorFaceTool
 {
 	GENERATED_BODY()
 
@@ -238,6 +219,9 @@ private:
 	bool CtrlToggledOnBeginDrag;
 
 	TArray<FVector3f> DebugVertices;
+
+	/** Keep track of previously set face evaluation settings */
+	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
 };
 
 UCLASS()
@@ -246,9 +230,7 @@ class UMetaHumanCharacterEditorFaceBlendToolProperties : public UMetaHumanCharac
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "BlendTool")
-	bool bBlendSymmetrically = true;
-
+	/** Blend facial features, proportions, or both */
 	UPROPERTY(EditAnywhere, Category = "BlendTool", meta = (ShowOnlyInnerProperties))
 	EBlendOptions BlendOptions = EBlendOptions::Both;
 };
@@ -261,6 +243,7 @@ class UMetaHumanCharacterEditorFaceBlendTool : public UMetaHumanCharacterEditorM
 public:
 	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface
 	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType InShutdownType) override;
 	virtual void AddMetaHumanCharacterPreset(class UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) override;
 	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) override;
 	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) override;
@@ -280,7 +263,7 @@ protected:
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
 
 private:
-	void UpdateFaceBlendToolProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings);
+	//void UpdateFaceBlendToolProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings);
 
 private:
 	/** Holds the face states of the presets. */

@@ -95,7 +95,7 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 			if (GetInteractiveToolsContext()->HasActiveTool())
 			{
 				const TArray<FString> ToolsToDeactivate = { "BeginConformTools",  "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyBlendTool", 
-					"BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginFaceBlendTool", "BeginSkinTool", "ResetFaceTool", "BeginBodyModelTool" };
+					"BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginFaceBlendTool", "BeginSkinTool", "BeginBodyModelTool" };
 
 
 				if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
@@ -279,10 +279,6 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	UMetaHumanCharacterEditorHeadModelToolBuilder* HeadModelToolBuilder = NewObject<UMetaHumanCharacterEditorHeadModelToolBuilder>(this);
 	HeadModelToolBuilder->ToolType = EMetaHumanCharacterHeadModelTool::Model;
 	RegisterToolHelper(ToolCommands.BeginHeadModelTools, HeadModelToolBuilder);
-
-	UMetaHumanCharacterEditorFaceEditingToolBuilder* ResetFaceToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
-	ResetFaceToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Reset;
-	RegisterToolHelper(ToolCommands.ResetFaceTool, ResetFaceToolBuilder);
 
 	UMetaHumanCharacterEditorFaceEditingToolBuilder* FaceMoveToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
 	FaceMoveToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Move;

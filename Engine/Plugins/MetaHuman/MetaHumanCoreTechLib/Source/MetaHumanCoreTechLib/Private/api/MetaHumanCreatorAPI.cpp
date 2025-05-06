@@ -519,6 +519,9 @@ struct MetaHumanCreatorAPI::Private
     std::vector<std::pair<Eigen::Vector3f, Eigen::Vector3f>> regionRotationRanges;
     std::vector<std::pair<float, float>> regionScaleRanges;
 
+	//! the neck region index
+	int neckRegionIndex{ -1 };
+
 	//! mesh search struct
 	mutable struct MeshQuery {
 		std::mutex mutex;
@@ -1216,6 +1219,15 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->regionScaleRanges = newRegionScaleRanges;
         }
 
+		mhcApi->m->neckRegionIndex = -1;
+		for (int i = 0; i < (int)mhcApi->m->patchBlendModel->PatchNames().size(); ++i)
+		{
+			if (mhcApi->m->patchBlendModel->PatchNames()[i] == "neck")
+			{
+				mhcApi->m->neckRegionIndex = i;
+			}
+		}
+
         return mhcApi;
     }
     catch (const std::exception& e)
@@ -1257,6 +1269,11 @@ std::shared_ptr<MetaHumanCreatorAPI::State> MetaHumanCreatorAPI::CreateState() c
 int MetaHumanCreatorAPI::NumVertices() const
 {
     return m->patchBlendModelDataManipulator ? m->patchBlendModelDataManipulator->Size() : 0;
+}
+
+int MetaHumanCreatorAPI::GetNeckRegionIndex() const
+{
+	return m->neckRegionIndex;
 }
 
 const std::vector<int>& MetaHumanCreatorAPI::GetVertexSymmetries() const
@@ -3083,10 +3100,13 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
 
         if ((GizmoIndex < 0) || (GizmoIndex >= newFaceState->NumPatches()))
         {
-            for (int r = 0; r < newFaceState->NumPatches(); ++r)
-            {
-                updateNewState(r);
-                patchesBlended[r] = true;
+			for (int r = 0; r < newFaceState->NumPatches(); ++r)
+			{
+				if (r != m->mhcApi->GetNeckRegionIndex())
+				{
+					updateNewState(r);
+					patchesBlended[r] = true;
+				}
             }
         }
         else

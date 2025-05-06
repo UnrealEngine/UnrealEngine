@@ -68,29 +68,10 @@ void SMetaHumanCharacterEditorBlendToolView::Construct(const FArguments& InArgs,
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
 }
 
-void SMetaHumanCharacterEditorBlendToolView::MakeToolView()
-{
-	if (ToolViewScrollBox.IsValid())
-	{
-		ToolViewScrollBox->AddSlot()
-			.VAlign(VAlign_Top)
-			[
-				SNew(SVerticalBox)
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					CreateBlendToolViewBlendPanelSection()
-				]
-			];
-	}
-}
-
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorBlendToolView::GetToolProperties() const
 {
 	const UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
-	return IsValid(BlendTool) ? BlendTool->GetBlendToolProperties() : nullptr;
+	return IsValid(BlendTool) ? BlendTool->GetFaceToolHeadParameterProperties() : nullptr;
 }
 
 void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, int32 InItemIndex)
@@ -139,19 +120,54 @@ void SMetaHumanCharacterEditorHeadBlendToolView::Construct(const FArguments& InA
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
 }
 
+void SMetaHumanCharacterEditorHeadBlendToolView::MakeToolView()
+{
+	if (ToolViewScrollBox.IsValid())
+	{
+		ToolViewScrollBox->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Bottom)
+					.Padding(4.f)
+					.AutoHeight()
+					[
+						CreateManipulatorsViewSection()
+					]
+
+					+ SVerticalBox::Slot()
+					.Padding(4.f)
+					.AutoHeight()
+					[
+						CreateBlendToolViewBlendPanelSection()
+					]
+
+					+ SVerticalBox::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Bottom)
+					.Padding(4.f)
+					.AutoHeight()
+					[
+						CreateHeadParametersViewSection()
+					]
+			];
+	}
+}
+
 TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolViewBlendPanelSection()
 {
-	UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendToolProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(GetToolProperties());
-	FProperty* BlendSymmetricallyProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, bBlendSymmetrically));
-	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, BlendOptions));
-	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshBlendToolProperties, GlobalDelta));
-
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(BlendTool->GetTarget());
+	if (!IsValid(BlendTool))
+	{
+		return SNullWidget::NullWidget;
+	}
 
 	const TSharedRef<SWidget> BlendToolSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("BlendSectionLabel", "Blend Preset Selection"))
+		.Label(LOCTEXT("HeadBlendSectionLabel", "Blend Preset Selection"))
 		.Content()
 		[
 			SNew(SVerticalBox)
@@ -170,36 +186,123 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 				.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
 				.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush)
 			]
-
-			// Blend symmetrically check box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(TEXT("Blend Symmetry"), BlendSymmetricallyProperty, FaceBlendToolProperties)
-			]
-
-			// Blend options
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyComboBoxWidget<EBlendOptions>(TEXT("Blend Space"), FaceBlendToolProperties->BlendOptions, BlendOptionsProperty, FaceBlendToolProperties)
-			]
-
-			// Global delta
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Global Delta"), GlobalDeltaProperty, FaceBlendToolProperties)
-			]
 		];
 
 	return BlendToolSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateManipulatorsViewSection()
+{
+	const UMetaHumanCharacterEditorFaceBlendTool* FaceTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool);
+	if (!IsValid(FaceTool))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	UMetaHumanCharacterEditorMeshEditingToolProperties* ManipulatorProperties = Cast<UMetaHumanCharacterEditorMeshEditingToolProperties>(FaceTool->GetMeshEditingToolProperties());
+	UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendToolProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(FaceTool->GetBlendToolProperties());
+	if (!IsValid(ManipulatorProperties) || !IsValid(FaceBlendToolProperties))
+	{
+		return SNullWidget::NullWidget;
+	}
+	
+
+	FProperty* SizeProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, Size));
+	FProperty* SymmetricProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, bSymmetricModeling));
+	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, BlendOptions));
+
+	return SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("HeadBlendToolManipulatorSection", "Manipulator"))
+		.Content()
+		[
+			SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(LOCTEXT("HeadManipulatorSize", "Size").ToString(), SizeProperty, ManipulatorProperties)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreatePropertyCheckBoxWidget(LOCTEXT("HeadManipulatorSymmetricManipulation", "Symmetric Manipulation").ToString(), SymmetricProperty, ManipulatorProperties)
+				]
+				
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreatePropertyComboBoxWidget<EBlendOptions>(TEXT("Blend Space"), FaceBlendToolProperties->BlendOptions, BlendOptionsProperty, FaceBlendToolProperties)
+				]
+		];
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateHeadParametersViewSection()
+{
+	const UMetaHumanCharacterEditorFaceTool* FaceTool = Cast<UMetaHumanCharacterEditorFaceTool>(Tool);
+	if (!IsValid(FaceTool))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties* HeadParameterProperties = Cast<UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties>(FaceTool->GetFaceToolHeadParameterProperties());
+	if (!HeadParameterProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties, GlobalDelta));
+	FProperty* HeadScaleProperty = UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties, HeadScale));
+
+	return SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("HeadBlendToolHeadParametersSection", "Head Parameters"))
+		.Content()
+		[
+			SNew(SVerticalBox)
+				// Global delta
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Global Delta"), GlobalDeltaProperty, HeadParameterProperties)
+				]
+
+				// Head size
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Head Scale"), HeadScaleProperty, HeadParameterProperties)
+				]
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				[
+					SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+						.ForegroundColor(FLinearColor::White)
+						.OnClicked(this, &SMetaHumanCharacterEditorHeadBlendToolView::OnResetButtonClicked)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.ToolTipText(LOCTEXT("ResetFaceToolTip", "Reverts the face back to default."))
+						[
+							SNew(STextBlock)
+								.Text(LOCTEXT("ResetFace", "Reset Head Parameters"))
+								.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+						]
+				]
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				[
+					SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+						.ForegroundColor(FLinearColor::White)
+						.OnClicked(this, &SMetaHumanCharacterEditorHeadBlendToolView::OnResetNeckButtonClicked)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.ToolTipText(LOCTEXT("ResetFaceNeckToolTip", "Reverts the neck region and aligns it to the body."))
+						[
+							SNew(STextBlock)
+								.Text(LOCTEXT("ResetFaceNeck", "Align Neck to Body"))
+								.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+						]
+				]
+		];
 }
 
 void SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
@@ -215,26 +318,101 @@ void SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush(TS
 	}
 }
 
+FReply SMetaHumanCharacterEditorHeadBlendToolView::OnResetButtonClicked() const
+{
+	Cast<UMetaHumanCharacterEditorFaceTool>(Tool)->ResetFace();
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorHeadBlendToolView::OnResetNeckButtonClicked() const
+{
+	Cast<UMetaHumanCharacterEditorFaceTool>(Tool)->ResetFaceNeck();
+	return FReply::Handled();
+}
+
+
+
 void SMetaHumanCharacterEditorBodyBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
 }
 
+void SMetaHumanCharacterEditorBodyBlendToolView::MakeToolView()
+{
+	if (ToolViewScrollBox.IsValid())
+	{
+		ToolViewScrollBox->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.Padding(4.f)
+					.AutoHeight()
+					[
+						CreateManipulatorsViewSection()
+					]
+
+					+ SVerticalBox::Slot()
+					.Padding(4.f)
+					.AutoHeight()
+					[
+						CreateBlendToolViewBlendPanelSection()
+					]
+			];
+	}
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateManipulatorsViewSection()
+{
+	const UMetaHumanCharacterEditorMeshEditingTool* MeshTool = Cast<UMetaHumanCharacterEditorMeshEditingTool>(Tool);
+	if (!IsValid(MeshTool))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	UMetaHumanCharacterEditorMeshEditingToolProperties* ManipulatorProperties = Cast<UMetaHumanCharacterEditorMeshEditingToolProperties>(MeshTool->GetMeshEditingToolProperties());
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = GetBodyBlendToolProperties();
+	if (!IsValid(ManipulatorProperties) || !IsValid(BodyBlendToolProperties))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FProperty* SizeProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, Size));
+	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, BlendOptions));
+	
+	return SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("BodyBlendToolManipulatorSection", "Manipulator"))
+		.Content()
+		[
+			SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(LOCTEXT("BodyManipulatorSize", "Size").ToString(), SizeProperty, ManipulatorProperties)
+				]
+
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertyComboBoxWidget<EBodyBlendOptions>(TEXT("Blend Type"), BodyBlendToolProperties->BlendOptions, BlendOptionsProperty, BodyBlendToolProperties)
+				]
+		];
+}
+
 TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolViewBlendPanelSection()
 {
-	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
-	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, BlendOptions));
-
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(BlendTool->GetTarget());
 
-	const TSharedRef<SWidget> BlendToolSectionWidget =
-		SNew(SVerticalBox)
+	return SNew(SVerticalBox)
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
 			SNew(SMetaHumanCharacterEditorToolPanel)
-			.Label(LOCTEXT("BlendSectionLabel", "Blend Preset Selection"))
+			.Label(LOCTEXT("BodyBlendSectionLabel", "Blend Preset Selection"))
 			.Visibility(this, &SMetaHumanCharacterEditorBodyBlendToolView::GetBodyBlendSubToolVisibility)
 			.Content()
 			[
@@ -253,15 +431,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 					.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 					.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
 					.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush)
-				]
-
-				// Blend type
-				+ SVerticalBox::Slot()
-				.MinHeight(24.f)
-				.Padding(2.f, 0.f)
-				.AutoHeight()
-				[
-					CreatePropertyComboBoxWidget<EBodyBlendOptions>(TEXT("Blend Type"), BodyBlendToolProperties->BlendOptions, BlendOptionsProperty, BodyBlendToolProperties)
 				]
 			]
 		]
@@ -301,8 +470,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 				]
 			]
 		];
-	
-	return BlendToolSectionWidget;
 }
 
 void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
@@ -318,9 +485,19 @@ void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TS
 	}
 }
 
+UMetaHumanCharacterEditorBodyBlendToolProperties* SMetaHumanCharacterEditorBodyBlendToolView::GetBodyBlendToolProperties() const
+{
+	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
+	if (!IsValid(BlendTool))
+	{
+		return nullptr;
+	}
+	return Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(BlendTool->GetBlendToolProperties());
+}
+
 EVisibility SMetaHumanCharacterEditorBodyBlendToolView::GetBodyBlendSubToolVisibility() const
 {
-	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = GetBodyBlendToolProperties();
 	if (IsValid(BodyBlendToolProperties))
 	{
 		if (!BodyBlendToolProperties->IsFixedBodyType())
@@ -334,7 +511,7 @@ EVisibility SMetaHumanCharacterEditorBodyBlendToolView::GetBodyBlendSubToolVisib
 
 EVisibility SMetaHumanCharacterEditorBodyBlendToolView::GetFixedBodyWarningVisibility() const
 {
-	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = GetBodyBlendToolProperties();
 	if (IsValid(BodyBlendToolProperties))
 	{
 		if (BodyBlendToolProperties->IsFixedBodyType())
@@ -348,7 +525,7 @@ EVisibility SMetaHumanCharacterEditorBodyBlendToolView::GetFixedBodyWarningVisib
 
 FReply SMetaHumanCharacterEditorBodyBlendToolView::OnPerformParametricFitButtonClicked() const
 {
-	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
+	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = GetBodyBlendToolProperties();
 	BodyBlendToolProperties->PerformParametricFit();
 	return FReply::Handled();
 }

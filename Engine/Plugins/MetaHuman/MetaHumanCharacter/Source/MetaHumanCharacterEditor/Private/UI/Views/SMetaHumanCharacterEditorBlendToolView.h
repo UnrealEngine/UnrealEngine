@@ -8,6 +8,7 @@ struct FMetaHumanCharacterAssetViewItem;
 class SMetaHumanCharacterEditorBlendToolPanel;
 class UMetaHumanCharacter;
 class UMetaHumanCharacterEditorMeshBlendTool;
+class UMetaHumanCharacterEditorBodyBlendToolProperties;
 
 /** View for displaying the Blend Tool in the MetahHumanCharacter editor */
 class SMetaHumanCharacterEditorBlendToolView
@@ -33,7 +34,6 @@ public:
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface
-	virtual void MakeToolView() override;
 	virtual UInteractiveToolPropertySet* GetToolProperties() const override;
 	//~ End of SMetaHumanCharacterEditorToolView interface
 
@@ -59,6 +59,10 @@ public:
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
 
+	//~ Begin SMetaHumanCharacterEditorToolView interface
+	virtual void MakeToolView() override;
+	//~ End of SMetaHumanCharacterEditorToolView interface
+
 protected:
 	/** Creates the section widget for showing the head blend properties. */
 	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() override;
@@ -68,6 +72,18 @@ protected:
 
 	/** Name identifier for the slot where virtual assets from the head blend tool are stored. */
 	static FName HeadBlendAssetsSlotName;
+
+	/** Creates the section widget for showing the manipulator properties. */
+	TSharedRef<SWidget> CreateManipulatorsViewSection();
+
+	/** Creates the section widget for showing the head parameter properties. */
+	TSharedRef<SWidget> CreateHeadParametersViewSection();
+
+	/** Reset the head model */
+	FReply OnResetButtonClicked() const;
+
+	/** Revert the neck region of the head based on the body */
+	FReply OnResetNeckButtonClicked() const;
 };
 
 class SMetaHumanCharacterEditorBodyBlendToolView
@@ -82,12 +98,22 @@ public:
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
 
+	//~ Begin SMetaHumanCharacterEditorToolView interface
+	virtual void MakeToolView() override;
+	//~ End of SMetaHumanCharacterEditorToolView interface
+
 protected:
 	/** Creates the section widget for showing the head blend properties. */
 	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() override;
 
+	/** Creates the section widget for showing the manipulator properties. */
+	TSharedRef<SWidget> CreateManipulatorsViewSection();
+
 	/** Called to override the item thumbnail brush. */
 	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const override;
+
+	/** Returns the body blend tool properties */
+	UMetaHumanCharacterEditorBodyBlendToolProperties* GetBodyBlendToolProperties() const;
 
 private:
 	/** Gets the visibility for the fixed body warning. */

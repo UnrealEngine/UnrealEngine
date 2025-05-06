@@ -663,6 +663,7 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 
 	// Set the texture index for the face state
 	OutFaceState->SetHighFrequenctVariant(InCharacter->SkinSettings.Skin.FaceTextureIndex);
+	OutFaceState->SetFaceScale(InCharacter->FaceEvaluationSettings.HeadScale);
 
 	// Apply body state
 	const FSharedBuffer BodyStateData = InCharacter->GetBodyStateData();
@@ -1316,6 +1317,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TSharedRef<FMetaHumanCha
 	FMetaHumanCharacterFaceEvaluationSettings FaceEvaluationSettings = InCharacterData->FaceEvaluationSettings.Get({});
 	FaceEvaluationSettings.GlobalDelta = InState->GetSettings().GlobalVertexDeltaScale();
 	FaceEvaluationSettings.HighFrequencyDelta = InState->GetSettings().GlobalHighFrequencyScale();
+	FaceEvaluationSettings.HeadScale = InState->GetFaceScale();
 	InCharacterData->FaceEvaluationSettings = FaceEvaluationSettings;
 	
 	UpdateFaceMeshInternal(InCharacterData, InState->Evaluate(), ELodUpdateOption::All);
@@ -1342,9 +1344,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceState(TNotNull<UMetaHumanChar
 	InState->Serialize(FaceStateData);
 	
 	InCharacter->SetFaceStateData(FaceStateData);
-
 	InCharacter->FaceEvaluationSettings.GlobalDelta = InState->GetSettings().GlobalVertexDeltaScale();
 	InCharacter->FaceEvaluationSettings.HighFrequencyDelta = InState->GetSettings().GlobalHighFrequencyScale();
+	InCharacter->FaceEvaluationSettings.HeadScale = InState->GetFaceScale();
 	InCharacter->MarkPackageDirty();
 
 	ApplyFaceState(InCharacter, InState);
@@ -2612,6 +2614,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyFaceEvaluationSettings(TNotNull<UM
 	Settings.SetGlobalVertexDeltaScale(InFaceEvaluationSettings.GlobalDelta);
 	Settings.SetGlobalHighFrequencyScale(InFaceEvaluationSettings.HighFrequencyDelta);
 	CharacterData->FaceState->SetSettings(Settings);
+	CharacterData->FaceState->SetFaceScale(InFaceEvaluationSettings.HeadScale);
 	
 	// Update the actor face skel mesh to apply face settings
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();

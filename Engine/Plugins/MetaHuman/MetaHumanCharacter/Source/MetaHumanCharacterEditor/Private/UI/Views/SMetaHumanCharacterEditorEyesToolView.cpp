@@ -236,8 +236,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// Iris Rotation
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(IrisRotationProperty->GetDisplayNameText().ToString(), IrisRotationProperty, IrisProperties)
@@ -246,16 +244,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			// TODO: Replace with a UV color picker
 
 			+ SVerticalBox::Slot()
-			.MinHeight(24.0f)
-			.Padding(2.0f, 0.0f)
 			.AutoHeight()
 			[
 				CreatePropertyUVColorPickerWidget(PrimaryColorUProperty, PrimaryColorVProperty, IrisProperties, LOCTEXT("IrisPrimaryColor", "Primary Color"), IrisColorPicker)
 			]
 
 			+ SVerticalBox::Slot()
-			.MinHeight(24.0f)
-			.Padding(2.0f, 0.0f)
 			.AutoHeight()
 			[
 				CreatePropertyUVColorPickerWidget(SecondaryColorUProperty, SecondaryColorVProperty, IrisProperties, LOCTEXT("IrisSecondaryColor", "Secondary Color"), IrisColorPicker)
@@ -263,8 +257,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// Color Blend
 			+ SVerticalBox::Slot()
-			.MinHeight(24.0f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(ColorBlendProperty->GetDisplayNameText().ToString(), ColorBlendProperty, IrisProperties)
@@ -272,8 +264,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// BlendMethod combo box section
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertyComboBoxWidget<EMetaHumanCharacterEyesBlendMethod>(BlendMethodProperty->GetDisplayNameText().ToString(), IrisProperties->BlendMethod, BlendMethodProperty, IrisProperties)
@@ -281,8 +271,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// ShadowDetails spinbox section
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(ShadowDetailsProperty->GetDisplayNameText().ToString(), ShadowDetailsProperty, IrisProperties)
@@ -290,8 +278,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// LimbalRingSize spinbox section
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidgetNormalized(LimbalRingSizeProperty, IrisProperties, 0.6f, 0.85f)
@@ -299,8 +285,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// LimbalRingSoftness spinbox section
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidgetNormalized(LimbalRingSoftnessProperty, IrisProperties, 0.02f, 0.15f)
@@ -308,8 +292,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// LimbalRingColor color picker
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertyColorPickerWidget(LimbalRingColorProperty->GetDisplayNameText().ToString(), LimbalRingColorProperty, IrisProperties)
@@ -317,8 +299,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// Global Saturation
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidgetNormalized(GlobalSaturationProperty, IrisProperties, 0.0f, 4.0f)
@@ -326,8 +306,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// Global Tint
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				CreatePropertyColorPickerWidget(GlobalTintProperty->GetDisplayNameText().ToString(), GlobalTintProperty, IrisProperties)

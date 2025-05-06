@@ -174,8 +174,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 			// SpinBox slider section
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
 			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 80.f, 2.f)
+			.Padding(4.f, 2.f, 40.f, 2.f)
 			[
 				CreatePropertyNumericEntry(Property, PropertyContainerPtr, Label, FractionalDigits)
 			]
@@ -221,8 +222,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 			// SpinBox slider section
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
 			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 80.f, 2.f)
+			.Padding(4.f, 2.f, 40.f, 2.f)
 			[
 				CreatePropertyNumericEntryNormalized(InProperty, InPropertyContainerPtr, InMinValue, InMaxValue, InLabelOverride)
 			]
@@ -255,7 +257,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 		[
 			SNew(SHorizontalBox)
 
-			// Color Picker Label section
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
@@ -267,11 +268,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 			]
 
-			// Color Picker block section
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
 			.FillWidth(.65f)
-			.Padding(4.f)
+			.Padding(2.f)
 			[
 				SNew(SCheckBox)
 				.IsChecked(this, &SMetaHumanCharacterEditorToolView::IsPropertyCheckBoxChecked, Property, PropertyContainerPtr)
@@ -317,8 +318,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 			// Color Picker block section
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
 			.FillWidth(.7f)
-			.Padding(8.f, 4.f, 80.f, 4.f)
+			.Padding(4.f, 2.f, 40.f, 2.f)
 			[
 				SNew(SColorBlock)
 				.Color(this, &SMetaHumanCharacterEditorToolView::GetColorPropertyValue, Property, PropertyContainerPtr)
@@ -352,51 +354,58 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPick
 	}
 
 	return SNew(SVerticalBox)
-
-	+ SVerticalBox::Slot()
-	.AutoHeight()
-	[
-		SNew(SHorizontalBox)
-
-		// Color Picker Label
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Center)
-		.FillWidth(.3f)
-		.Padding(10.f, 0.f)
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(STextBlock)
-			.Text(InColorPickerLabel)
-			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-		]
+			SNew(SHorizontalBox)
 
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Fill)
-		.FillWidth(0.7f)
-		.Padding(8.0f, 4.0f, 80.0f, 4.0f)
-		[
-			SNew(SUVColorPicker)
-			.UV_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr]
-			{
-				return FVector2f
-				(
-					GetFloatPropertyValue(InPropertyU, InPropertyContainerPtr).GetValue(),
-					GetFloatPropertyValue(InPropertyV, InPropertyContainerPtr).GetValue()
-				);
-			})
-			.OnUVChanged_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr](const FVector2f& InUV, bool bIsDragging)
-			{
-				OnPreEditChangeProperty(InPropertyU);
-				OnPreEditChangeProperty(InPropertyV);
-				OnFloatPropertyValueChanged(InUV.X, bIsDragging, InPropertyU, InPropertyContainerPtr);
-				OnFloatPropertyValueChanged(InUV.Y, bIsDragging, InPropertyV, InPropertyContainerPtr);
-			})
-			.ColorPickerLabel(InColorPickerLabel)
-			.ULabelOverride(InULabelOverride)
-			.VLabelOverride(InVLabelOverride)
-			.ColorPickerTexture(InColorPickerTexture)
+			// Color Picker Label
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.FillWidth(.3f)
+			.Padding(10.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(InColorPickerLabel)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+			]
+
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
+			.FillWidth(0.7f)
+			.Padding(4.f, 2.f, 40.f, 2.f)
+			[
+				SNew(SUVColorPicker)
+				.UV_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr]
+				{
+					return FVector2f
+					(
+						GetFloatPropertyValue(InPropertyU, InPropertyContainerPtr).GetValue(),
+						GetFloatPropertyValue(InPropertyV, InPropertyContainerPtr).GetValue()
+					);
+				})
+				.OnUVChanged_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr](const FVector2f& InUV, bool bIsDragging)
+				{
+					OnPreEditChangeProperty(InPropertyU);
+					OnPreEditChangeProperty(InPropertyV);
+					OnFloatPropertyValueChanged(InUV.X, bIsDragging, InPropertyU, InPropertyContainerPtr);
+					OnFloatPropertyValueChanged(InUV.Y, bIsDragging, InPropertyV, InPropertyContainerPtr);
+				})
+				.ColorPickerLabel(InColorPickerLabel)
+				.ULabelOverride(InULabelOverride)
+				.VLabelOverride(InVLabelOverride)
+				.ColorPickerTexture(InColorPickerTexture)
+			]		
 		]
-	];
+		
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SSeparator)
+				.Thickness(1.f)
+		];
 }
 
 ECheckBoxState SMetaHumanCharacterEditorToolView::IsPropertyCheckBoxChecked(FProperty* Property, void* PropertyContainerPtr) const

@@ -432,6 +432,8 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 					FMetaHumanCharacterEditorToolkit* AssetEditor = Context->MetaHumanCharacterAssetEditor.Pin().Get();
 					FToolMenuSection& CharacterToolsSection = InMenu->AddSection(TEXT("MetaHumanCharacterTools"));
 
+					/*
+					// Disable save thumbnail for now
 					CharacterToolsSection.AddEntry
 					(
 						FToolMenuEntry::InitToolBarButton
@@ -444,6 +446,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 					);
 
 					CharacterToolsSection.AddSeparator(NAME_None);
+					*/
 
 					CharacterToolsSection.AddEntry
 					(

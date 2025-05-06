@@ -40,42 +40,6 @@ static TAutoConsoleVariable<bool> CVarMHCharacterShowSculptingVertices
 };
 
 
-/**
- * Face Tool Command change for undo/redo transactions.
- */
-class FMetaHumanCharacterEditorFaceToolCommandChange : public FMetaHumanCharacterEditorToolCommandChange
-{
-public:
-	FMetaHumanCharacterEditorFaceToolCommandChange(
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState, 
-		TNotNull<UMetaHumanCharacter*> InCharacter, 
-		TNotNull<UInteractiveToolManager*> InToolManager)
-		: FMetaHumanCharacterEditorToolCommandChange(InToolManager)
-		, OldState{ InOldState }
-		, NewState{ GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CopyFaceState(InCharacter) }
-	{
-	}
-
-	//~Begin FToolCommandChange interface
-	virtual void Apply(UObject* InObject) override
-	{
-		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitFaceState(Character, NewState);
-	}
-
-	virtual void Revert(UObject* InObject) override
-	{
-		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitFaceState(Character, OldState);
-	}
-//~End FToolCommandChange interface
-
-private:
-	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldState;
-	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewState;
-};
-
-
 UInteractiveTool* UMetaHumanCharacterEditorFaceEditingToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
@@ -83,14 +47,6 @@ UInteractiveTool* UMetaHumanCharacterEditorFaceEditingToolBuilder::BuildTool(con
 
 	switch (ToolType)
 	{
-		case EMetaHumanCharacterFaceEditingTool::Reset:
-		{
-			UMetaHumanCharacterEditorResetTool* ResetTool = NewObject<UMetaHumanCharacterEditorResetTool>(InSceneState.ToolManager);
-			ResetTool->SetTarget(Target);
-
-			return ResetTool;
-		}
-
 		case EMetaHumanCharacterFaceEditingTool::Move:
 		{
 			UMetaHumanCharacterEditorFaceMoveTool* MoveTool = NewObject<UMetaHumanCharacterEditorFaceMoveTool>(InSceneState.ToolManager);
@@ -134,42 +90,6 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorFaceEditingToolBuild
 	);
 
 	return TypeRequirements;
-}
-
-// -----------------------------------------------------
-// ResetTool implementation ------------------------
-// -----------------------------------------------------
-
-void UMetaHumanCharacterEditorResetTool::Setup()
-{
-	Super::Setup();
-
-	SetToolDisplayName(LOCTEXT("ResetToolName", "Reset"));
-
-	// This is actually the call to Randomize button.
-	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(MetaHumanCharacter);
-
-	// Save the original state to restored in case the tool is cancelled
-	const UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	OriginalState = Subsystem->CopyFaceState(MetaHumanCharacter);
-
-	Reset();
-}
-
-void UMetaHumanCharacterEditorResetTool::Reset()
-{
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(MetaHumanCharacter);
-
-	TSharedPtr<FMetaHumanCharacterIdentity::FState> NewState = Subsystem->CopyFaceState(MetaHumanCharacter);
-	NewState->Reset();
-	Subsystem->CommitFaceState(MetaHumanCharacter, NewState.ToSharedRef());
-
-	TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(OriginalState.ToSharedRef(), MetaHumanCharacter, GetToolManager());
-	GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), LOCTEXT("FaceResetCommandChange", "Reset Face"));
 }
 
 // -----------------------------------------------------
@@ -233,6 +153,27 @@ bool UFaceStateChangeTransactor::IsDragStateValid() const
 	return BeginDragState.IsValid();
 }
 
+void UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Override function to process EPropertyChangeType::ValueSet events for the edited properties
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	OnPropertyValueSetDelegate.ExecuteIfBound(PropertyChangedEvent);
+}
+
+void UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::CopyFrom(const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings)
+{
+	GlobalDelta = InFaceEvaluationSettings.GlobalDelta;
+	HeadScale = InFaceEvaluationSettings.HeadScale;
+}
+
+void UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties::CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings)
+{
+	OutFaceEvaluationSettings.GlobalDelta = GlobalDelta;
+	OutFaceEvaluationSettings.HeadScale = HeadScale;
+}
+
+
 // -----------------------------------------------------
 // FaceMoveTool implementation -------------------------
 // -----------------------------------------------------
@@ -283,25 +224,11 @@ void UMetaHumanCharacterEditorFaceMoveTool::Setup()
 
 	MoveProperties = NewObject<UMetaHumanCharacterEditorFaceMoveToolProperties>(this);
 	AddToolPropertySource(MoveProperties);
+	MoveProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
 
 	MoveProperties->OnPropertyValueSetDelegate.BindWeakLambda(this, [this](const FPropertyChangedEvent& PropertyChangedEvent)
 	{
-		switch(MoveProperties->GizmoType)
-		{
-			case EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace:
-				TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::NoGizmo;
-				SelectedGizmoManipulator = INDEX_NONE;
-				break;
-			case EMetaHumanCharacterMoveToolManipulationGizmos::Translate:
-				TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Translation;
-				break;
-			case EMetaHumanCharacterMoveToolManipulationGizmos::Rotate:
-				TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Rotation;
-				break;
-			case EMetaHumanCharacterMoveToolManipulationGizmos::UniformScale:
-				TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Scale;
-				break;
-		}
+		SetGizmoType(MoveProperties->GizmoType);
 	});
 
 
@@ -427,6 +354,8 @@ void UMetaHumanCharacterEditorFaceMoveTool::Setup()
 void UMetaHumanCharacterEditorFaceMoveTool::Shutdown(EToolShutdownType InShutdownType)
 {	
 	Super::Shutdown(InShutdownType);
+
+	MoveProperties->SaveProperties(this, GetCommandChangeDescription().ToString());
 
 	GetToolManager()->GetPairedGizmoManager()->DestroyAllGizmosByOwner(this);
 }
@@ -642,6 +571,65 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::TranslateManipulator(in
 {
 	// unused
 	return UMetaHumanCharacterEditorSubsystem::Get()->GetFaceGizmos(MetaHumanCharacter);
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::SetGizmoType(EMetaHumanCharacterMoveToolManipulationGizmos InSelection)
+{
+	if (BeginDragTransform.IsSet())
+	{
+		return;
+	}
+
+	MoveProperties->GizmoType = InSelection;
+	switch (MoveProperties->GizmoType)
+	{
+	case EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace:
+		TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::NoGizmo;
+		SelectedGizmoManipulator = INDEX_NONE;
+		break;
+	case EMetaHumanCharacterMoveToolManipulationGizmos::Translate:
+		TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Translation;
+		break;
+	case EMetaHumanCharacterMoveToolManipulationGizmos::Rotate:
+		TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Rotation;
+		break;
+	case EMetaHumanCharacterMoveToolManipulationGizmos::UniformScale:
+		TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Scale;
+		break;
+	}
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
+{
+	Super::RegisterActions(ActionSet);
+
+	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 1201,
+		TEXT("MoveToolSelectScreenSpace"),
+		LOCTEXT("MoveToolSelectScreenSpace", "Select Screen Space Move Tool"),
+		LOCTEXT("MoveToolSelectScreenSpaceTooltip", "Select Screen Space Move Tool"),
+		EModifierKey::None, EKeys::Q,
+		[this]() { SetGizmoType(EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace); });
+
+	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 1202,
+		TEXT("MoveToolSelectTranslate"),
+		LOCTEXT("MoveToolSelectTranslate", "Select Translate Move Tool"),
+		LOCTEXT("MoveToolSelectTranslateTooltip", "Select Translate Move Tool"),
+		EModifierKey::None, EKeys::W,
+		[this]() { SetGizmoType(EMetaHumanCharacterMoveToolManipulationGizmos::Translate); });
+
+	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 1203,
+		TEXT("MoveToolSelectRotation"),
+		LOCTEXT("MoveToolSelectRotation", "Select Rotate Move Tool"),
+		LOCTEXT("MoveToolSelectRotationTooltip", "Select Rotate Move Tool"),
+		EModifierKey::None, EKeys::E,
+		[this]() { SetGizmoType(EMetaHumanCharacterMoveToolManipulationGizmos::Rotate); });
+
+	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 1204,
+		TEXT("MoveToolScaleRotation"),
+		LOCTEXT("MoveToolScaleRotation", "Select Scale Move Tool"),
+		LOCTEXT("MoveToolScaleRotationTooltip", "Select Scale Move Tool"),
+		EModifierKey::None, EKeys::R,
+		[this]() { SetGizmoType(EMetaHumanCharacterMoveToolManipulationGizmos::UniformScale); });
 }
 
 // -----------------------------------------------------
@@ -934,71 +922,13 @@ void UMetaHumanCharacterEditorFaceBlendTool::Setup()
 	AddToolPropertySource(BlendProperties);
 
 	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
-
-	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(Character);
-
-	BlendProperties->CopyFrom(Character->FaceEvaluationSettings);
-
-	PreviousFaceEvaluationSettings = Character->FaceEvaluationSettings;
-
-	// Bind to the ValueSet event of the Blend Properties to fill in the undo stack
-	GetBlendToolProperties()->OnPropertyValueSetDelegate.BindWeakLambda(this, [this](const FPropertyChangedEvent& PropertyChangedEvent)
-		{
-			if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
-			{
-				// update the face settings only if they differ
-				FMetaHumanCharacterFaceEvaluationSettings NewFaceEvaluationSettings = Character->FaceEvaluationSettings;
-				GetBlendToolProperties()->CopyTo(NewFaceEvaluationSettings);
-
-				if (Character->FaceEvaluationSettings == NewFaceEvaluationSettings)
-				{
-					return;
-				}
-				
-				UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-				check(Subsystem);
-				
-				if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u && ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0u))
-				{
-					Subsystem->CommitFaceEvaluationSettings(Character, NewFaceEvaluationSettings);
-
-					FOnSettingsUpdateDelegate OnSettingsUpdateDelegate;
-					OnSettingsUpdateDelegate.BindWeakLambda(this, [this](TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings)
-						{
-							UpdateFaceBlendToolProperties(ToolManager, FaceEvaluationSettings);
-						});
-
-					TUniquePtr<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange>(Character, PreviousFaceEvaluationSettings, OnSettingsUpdateDelegate, GetToolManager());
-					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("FaceBlendToolVertexDataCommandChange", "Face Blend Tool Vertex Delta"));
-					PreviousFaceEvaluationSettings = NewFaceEvaluationSettings;
-				}
-				else
-				{
-					Subsystem->ApplyFaceEvaluationSettings(Character, NewFaceEvaluationSettings);
-				}
-			}
-		});
 }
 
-void UMetaHumanCharacterEditorFaceBlendTool::UpdateFaceBlendToolProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings)
+void UMetaHumanCharacterEditorFaceBlendTool::Shutdown(EToolShutdownType InShutdownType)
 {
-	if (ToolManager.IsValid())
-	{
-		if (UMetaHumanCharacterEditorFaceBlendTool* FaceBlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(ToolManager->GetActiveTool(EToolSide::Left)))
-		{
-			UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendToolProperties = nullptr;
-			if (FaceBlendTool->GetToolProperties().FindItemByClass<UMetaHumanCharacterEditorFaceBlendToolProperties>(&FaceBlendToolProperties))
-			{
-				FaceBlendToolProperties->CopyFrom(FaceEvaluationSettings);
-				FaceBlendToolProperties->SilentUpdateWatched();
+	Super::Shutdown(InShutdownType);
 
-				// Restore the PreviousSkinSettings of the tool to what we are applying so that
-				// new commands are created with the correct previous settings
-				PreviousFaceEvaluationSettings = FaceEvaluationSettings;
-			}
-		}
-	}
+	BlendProperties->SaveProperties(this, GetCommandChangeDescription().ToString());
 }
 
 const FText UMetaHumanCharacterEditorFaceBlendTool::GetDescription() const
@@ -1027,7 +957,7 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::BlendPresets(int32 InM
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();	
 	const UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(BlendProperties);
-	return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, InManipulatorIndex, BeginDragState, PresetStates, Weights, FaceBlendProperties->BlendOptions, FaceBlendProperties->bBlendSymmetrically);
+	return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, InManipulatorIndex, BeginDragState, PresetStates, Weights, FaceBlendProperties->BlendOptions, MeshEditingToolProperties->bSymmetricModeling);
 }
 
 void UMetaHumanCharacterEditorFaceBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex)

@@ -376,7 +376,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			const int32 Y = 20;
 
 			TArray<TPair<FText, FText>> StatusInfos;
-			FText RigStateTextKey = LOCTEXT("RigState", "Rig State");
+			FText RigStateTextKey = LOCTEXT("RigStateKey", "Rig State");
 			FText RigStateTextValue = LOCTEXT("RigStateUnrigged", "Unrigged");
 			FLinearColor Color = FLinearColor::White;
 			if (Character->HasFaceDNA())
@@ -430,7 +430,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 
 
 			FText BodyTypeTextKey = LOCTEXT("BodyTypeKey", "Body Type");
-			FText BodyTypeTextValue = LOCTEXT("BodyTypeValueParameteric", "Parameteric");
+			FText BodyTypeTextValue = LOCTEXT("BodyTypeValueParametric", "Parametric");
 			if (Subsystem->IsFixedBodyType(Character))
 			{
 				BodyTypeTextValue = LOCTEXT("BodyTypeValueFixed", "Fixed");

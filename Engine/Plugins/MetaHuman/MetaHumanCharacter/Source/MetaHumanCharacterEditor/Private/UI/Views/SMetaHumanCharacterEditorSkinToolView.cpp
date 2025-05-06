@@ -148,10 +148,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled);
 
 	VerticalBox->AddSlot()// Skin Tone Picker section
-		.VAlign(VAlign_Top)
+		.VAlign(VAlign_Center)
 		.HAlign(HAlign_Fill)
-		.MinHeight(24.f)
-		.Padding(2.f)
 		.AutoHeight()
 		[
 			CreatePropertyUVColorPickerWidget(UProperty,
@@ -161,17 +159,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 											  MetaHumanCharacterSubsystem->GetOrCreateSkinToneTexture().Get())
 		];
 
-	VerticalBox->AddSlot()
-		.AutoHeight()
-		[
-			SNew(SSeparator)
-				.Thickness(1.f)
-		];
-
 	// Body texture index section
 	VerticalBox->AddSlot()
-		.MinHeight(24.f)
-		.Padding(2.f, 0.f)
 		.AutoHeight()
 		[
 			CreatePropertySpinBoxWidget(TEXT("Body Texture Index"), BodyTextureIndexProperty, SkinProperties, 4)
@@ -179,8 +168,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 
 	// Texture spinbox section
 	VerticalBox->AddSlot()
-		.MinHeight(24.f)
-		.Padding(2.f, 0.f)
 		.AutoHeight()
 		[
 			CreatePropertyCheckBoxWidget(TEXT("Skin Filter"), SkinFilterEnabledProperty, SkinToolProperties)
@@ -189,23 +176,21 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 	for (int32 Idx = 0; Idx < NumTextureAttributes; ++Idx)
 	{
 		VerticalBox->AddSlot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
 				SNew(SHorizontalBox)
 					.Visibility_Lambda([this]() -> EVisibility {
-						if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
-						{
-							return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
-						}
-						return EVisibility::Collapsed;
-					})
+							if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+							{
+								return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
+							}
+							return EVisibility::Collapsed;
+						})
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Left)
 					.VAlign(VAlign_Center)
 					.FillWidth(.3f)
-					.Padding(10.f, 0.f)
+					.Padding(14.f, 0.f)
 					[
 						SNew(STextBlock)
 							.Text(FText::FromString(MetaHumanCharacterSubsystem->GetFaceTextureAttributeMap().GetAttributeName(Idx)))
@@ -215,25 +200,36 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Fill)
 					.FillWidth(.7f)
-					.Padding(4.f, 2.f, 80.f, 2.f)
+					.Padding(4.f, 2.f, 40.f, 2.f)
 					[
 						SNew(SMetaHumanCharacterEditorTextComboBox, AttributeValueNames[Idx], AttributeValueNames[Idx][0])
 							.OnSelectionChanged_Lambda([this, Idx](int32 ItemIdx) {
-								if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
-								{
-									SkinToolProperties->SkinFilterValues[Idx] = ItemIdx - 1;
-									FProperty* SkinFilterProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterValues));
-									OnPostEditChangeProperty(SkinFilterProperty, /*bIsInteractive*/false);
-								}
-							})
+							if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+							{
+								SkinToolProperties->SkinFilterValues[Idx] = ItemIdx - 1;
+								FProperty* SkinFilterProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterValues));
+								OnPostEditChangeProperty(SkinFilterProperty, /*bIsInteractive*/false);
+							}
+								})
 					]
 			];
+		VerticalBox->AddSlot()
+			.AutoHeight()
+			[
+				SNew(SSeparator)
+					.Thickness(1.f)
+					.Visibility_Lambda([this]() -> EVisibility {
+							if (UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties()))
+							{
+								return SkinToolProperties->bIsSkinFilterEnabled ? EVisibility::Visible : EVisibility::Collapsed;
+							}
+							return EVisibility::Collapsed;
+						})
+			];;
 
 	}
 
 	VerticalBox->AddSlot()
-		.MinHeight(24.f)
-		.Padding(2.f, 0.f)
 		.AutoHeight()
 		[
 			SNew(SVerticalBox)
@@ -265,7 +261,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 						+ SHorizontalBox::Slot()
 						.HAlign(HAlign_Fill)
 						.FillWidth(.7f)
-						.Padding(4.f, 2.f, 80.f, 2.f)
+						.Padding(4.f, 2.f, 40.f, 2.f)
 						[
 							CreatePropertyNumericEntry(SkinFilterIndexProperty, SkinToolProperties, TEXT("Face Filter Index"), 4)
 						]
@@ -273,8 +269,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		];
 
 	VerticalBox->AddSlot()
-		.MinHeight(24.f)
-		.Padding(2.f, 0.f)
 		.AutoHeight()
 		[
 			CreatePropertySpinBoxWidget(TEXT("Face Texture Index"), FaceTextureIndexProperty, SkinProperties, 4)
@@ -282,8 +276,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 
 	// Roughness spinbox section
 	VerticalBox->AddSlot()
-		.MinHeight(24.f)
-		.Padding(2.f, 0.f)
 		.AutoHeight()
 		[
 			CreatePropertySpinBoxWidgetNormalized(RoughnessProperty, SkinProperties, 0.85f, 1.15f)
@@ -291,8 +283,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 
 	// Show underwear
 	VerticalBox->AddSlot()
-		.Padding(2.f, 0.f)
-		.MinHeight(24.f)
 		.AutoHeight()
 		[
 			CreatePropertyCheckBoxWidget(TEXT("Show Top Underwear"), ShowTopUnderwearProperty, SkinProperties)
@@ -300,8 +290,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 
 	// Geometry HF Delta spinbox section
 	VerticalBox->AddSlot()
-		.MinHeight(24.f)
-		.Padding(2.f, 0.f)
 		.AutoHeight()
 		[
 			CreatePropertySpinBoxWidget(TEXT("Texture Position Offset"), HighFrequencyDeltaProperty, FaceEvaluationProperties)

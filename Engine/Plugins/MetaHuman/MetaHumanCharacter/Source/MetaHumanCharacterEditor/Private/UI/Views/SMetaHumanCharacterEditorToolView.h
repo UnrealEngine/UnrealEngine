@@ -88,8 +88,9 @@ protected:
 
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Center)
 				.FillWidth(.7f)
-				.Padding(4.f, 2.f, 80.f, 2.f)
+				.Padding(4.f, 2.f, 40.f, 2.f)
 				[
 					SNew(SMetaHumanCharacterEditorComboBox<TEnum>)
 					.InitiallySelectedItem(SelectedItem)

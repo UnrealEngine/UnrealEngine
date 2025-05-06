@@ -35,6 +35,7 @@
 #include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorCostumeToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorFaceToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadMaterialsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorMakeupToolView.h"
@@ -292,6 +293,14 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, FaceBlendTool);
 	}
+	else if (UMetaHumanCharacterEditorFaceSculptTool* FaceSculptTool = Cast<UMetaHumanCharacterEditorFaceSculptTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorFaceSculptToolView, FaceSculptTool);
+	}
+	else if (UMetaHumanCharacterEditorFaceMoveTool* FaceMoveTool = Cast<UMetaHumanCharacterEditorFaceMoveTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorFaceMoveToolView, FaceMoveTool);
+	}
 	else if (UMetaHumanCharacterEditorBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorBodyBlendTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorBodyBlendToolView, BodyBlendTool);
@@ -438,10 +447,9 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	{
 		Commands.BeginFaceBlendTool,
 		Commands.BeginConformTools,
-		Commands.BeginHeadModelTools,
-		Commands.ResetFaceTool,
 		Commands.BeginFaceMoveTool,
-		Commands.BeginFaceSculptTool
+		Commands.BeginFaceSculptTool,
+		Commands.BeginHeadModelTools
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHeadTools, HeadToolsCommand));
 
