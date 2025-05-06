@@ -1260,11 +1260,6 @@ public:
 	[[nodiscard]] TFuture<FSharedBuffer> GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const;
 
 	/**
-	 * Does character have high res texture data for body texture type
-	 */
-	bool HasHighResBodyTextureData(EBodyTextureType InTextureType) const;
-
-	/**
 	 * Gets a future that can be used to obtain the actual body texture data
 	 */
 	[[nodiscard]] TFuture<FSharedBuffer> GetHighResBodyTextureDataAsync(EBodyTextureType InTextureType) const;
