@@ -246,7 +246,7 @@ void ConvertToGroomAsset(UGroomAsset* OutGroom, const FEditableGroom* InGroom, u
 	// Commit & build data for the groom asset
 	// Internally, this will derived the build data, recreate resources, and 
 	// recreate all components using this groom assets
-	OutGroom->CommitHairDescription(MoveTemp(HairDescription), UGroomAsset::EHairDescriptionType::Edit);
+	OutGroom->CommitHairDescription(MoveTemp(HairDescription), UGroomAsset::EHairDescriptionType::Source);
 	OutGroom->CacheDerivedDatas();
 	OutGroom->OnGroomAssetChanged.Broadcast();
 #endif

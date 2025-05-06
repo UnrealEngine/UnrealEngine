@@ -2600,7 +2600,7 @@ static FHairLOD ComputeHairLODIndex(const FHairGroupInstance* Instance, const TA
 	// Auto LOD
 	const bool bNeedAutoLOD = MaxLODIndexWithStrands != INDEX_NONE && int32(Out.HairLODIndex) <= MaxLODIndexWithStrands;
 	const float OriginalHairLODIndex = Out.HairLODIndex;
-	if (Instance->Strands.ClusterResource && Instance->Strands.RestResource)
+	if (Instance->Strands.ClusterResource && Instance->Strands.RestResource && Instance->bSupportStreaming)
 	{
 		uint32 EffectiveCurveCount = 0;
 		if (bNeedAutoLOD && (Instance->HairGroupPublicData->bAutoLOD || UseHairStrandsForceAutoLOD()))

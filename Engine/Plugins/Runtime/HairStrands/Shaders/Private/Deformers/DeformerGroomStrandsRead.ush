@@ -3,6 +3,7 @@
 #include "/Plugin/ComputeFramework/Private/ComputeKernelCommon.ush"
 #include "/Engine/Private/HairStrands/HairStrandsVertexFactoryCommon.ush"
 #include "/Engine/Private/HairStrands/HairStrandsAttributeCommon.ush"
+#include "/Engine/Private/HairStrands/HairStrandsBindingCommon.ush"
 
 HAIR_STRANDS_INSTANCE_PARAMETERS({DataInterfaceName})
 
@@ -33,13 +34,13 @@ Buffer<float4> {DataInterfaceName}_TriangleDeformedPositions;
 Buffer<uint> {DataInterfaceName}_CurveBarycentricCoordinates;
 Buffer<uint> {DataInterfaceName}_CurveTriangleIndices;
 
-float3x4 BuildSkinnedTransform(uint CurveIndex, Buffer<float4> TrianglePositions,
+float3x4 BuildStrandsSkinnedTransform(uint CurveIndex, Buffer<float4> TrianglePositions,
 	Buffer<uint> CurveBarycentricCoordinates, Buffer<uint> CurveTriangleIndices)
 {
 	const float3 BarycentricCoord = UnpackBarycentrics(CurveBarycentricCoordinates[CurveIndex]);
 	const uint TriangleIndex = CurveTriangleIndices[CurveIndex];
 
-	const FHairMeshBasis MeshBasis = GetHairMeshBasis(TriangleIndex, TrianglePositions, RootBarycentric);
+	const FHairMeshBasis MeshBasis = GetHairMeshBasis(TriangleIndex, TrianglePositions, BarycentricCoord);
 	
 	return float3x4(MeshBasis.BaseT.x, MeshBasis.BaseB.x, MeshBasis.BaseN.x, MeshBasis.BaseO.x,
 					MeshBasis.BaseT.y, MeshBasis.BaseB.y, MeshBasis.BaseN.y, MeshBasis.BaseO.y,
@@ -165,6 +166,7 @@ uint ReadCurveNumPoints_{DataInterfaceName}(uint CurveIndex)
 
 uint ReadPointCurveIndex_{DataInterfaceName}(uint PointIndex)
 {
+	return {DataInterfaceName}_BaseCurveIndex;
 	PointIndex -= {DataInterfaceName}_BasePointIndex;
 	return ReadHairPointToCurveIndex({DataInterfaceName}_PointToCurveBuffer, PointIndex) + {DataInterfaceName}_BaseCurveIndex;
 }
@@ -201,7 +203,7 @@ float3x4 ReadCurveRestTransform_{DataInterfaceName}(uint CurveIndex)
 {
 	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
 #if ENABLE_SKINNED_TRANSFORM == 1
-		return BuildSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleRestPositions,
+		return BuildStrandsSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleRestPositions,
 			{DataInterfaceName}_CurveBarycentricCoordinates, {DataInterfaceName}_CurveTriangleIndices);
 #endif
 
@@ -214,7 +216,7 @@ float3x4 ReadCurveDeformedTransform_{DataInterfaceName}(uint CurveIndex)
 {
 	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
 #if ENABLE_SKINNED_TRANSFORM == 1
-		return BuildSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleDeformedPositions,
+		return BuildStrandsSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleDeformedPositions,
 			{DataInterfaceName}_CurveBarycentricCoordinates, {DataInterfaceName}_CurveTriangleIndices);
 #endif
 
@@ -223,14 +225,14 @@ float3x4 ReadCurveDeformedTransform_{DataInterfaceName}(uint CurveIndex)
 #endif
 }
 
-uint ReadSourceCurveIndex_{DataInterfaceName}(uint CurveIndex)
+uint ReadCurveSourceIndex_{DataInterfaceName}(uint CurveIndex)
 {
 	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
-	return ReadHairSourceCurveIndex({DataInterfaceName}_CurveRemappingBuffer, CurveIndex, {DataInterfaceName}_bCurveRemapping);
+	return ReadHairSourceCurveIndex({DataInterfaceName}_CurveMappingBuffer, CurveIndex, {DataInterfaceName}_bCurveRemapping);
 }
 
-uint ReadSourcePointIndex_{DataInterfaceName}(uint PointIndex)
+uint ReadPointSourceIndex_{DataInterfaceName}(uint PointIndex)
 {
 	PointIndex -= {DataInterfaceName}_BasePointIndex;
-	return ReadHairSourcePointIndex({DataInterfaceName}_PointRemappingBuffer, PointIndex, {DataInterfaceName}_bPointRemapping);
+	return ReadHairSourcePointIndex({DataInterfaceName}_PointMappingBuffer, PointIndex, {DataInterfaceName}_bPointRemapping);
 }

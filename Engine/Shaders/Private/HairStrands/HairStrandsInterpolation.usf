@@ -779,11 +779,17 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint ThreadIndex : SV_
 				#endif
 
 				// 3. Apply deformer
-				#if PERMUTATION_DEFORMER
+				#if PERMUTATION_DEFORMER == DEFORMER_ADDITIVE
 				{
 					const FPackedHairPosition PackedDeformerPosition = ReadPackedHairPosition(RenDeformerPositionBuffer, VertexIndex);
 					const float3 DeformerPosition = UnpackHairControlPointPosition(PackedDeformerPosition, InRenHairPositionOffset);
 					OutPosition = ApplyDeformer(RenTri, RestPosition, DeformerPosition, OutPosition);
+					CopyPackedAttribute(PackedRestPosition, PackedDeformerPosition);
+				}
+				#elif PERMUTATION_DEFORMER == DEFORMER_OVERWRITE
+				{
+					const FPackedHairPosition PackedDeformerPosition = ReadPackedHairPosition(RenDeformerPositionBuffer, VertexIndex);
+					OutPosition = UnpackHairControlPointPosition(PackedDeformerPosition, InRenHairPositionOffset);
 					CopyPackedAttribute(PackedRestPosition, PackedDeformerPosition);
 				}
 				#endif

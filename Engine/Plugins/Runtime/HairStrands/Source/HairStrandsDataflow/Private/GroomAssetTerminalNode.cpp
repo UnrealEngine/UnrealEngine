@@ -72,7 +72,7 @@ namespace UE::Groom::Private
 	}
 
 	template<typename FacadeType, typename AttributeType>
-	FORCEINLINE void BuildVerticesAttribute(const FManagedArrayCollection& InCollection, FManagedArrayCollection* OutCollection, const int32 NumPoints, const FName& AttributeName)
+	static void BuildVerticesAttribute(const FManagedArrayCollection& InCollection, FManagedArrayCollection* OutCollection, const int32 NumPoints, const FName& AttributeName)
 	{
 		const TManagedArray<AttributeType>& VerticesAttribute = InCollection.GetAttribute<AttributeType>(AttributeName, FacadeType::VerticesGroup);
 		if(OutCollection->NumElements(FacadeType::PointsGroup) != NumPoints)
@@ -92,12 +92,13 @@ namespace UE::Groom::Private
 	}
 
 	template<typename FacadeType>
-	FORCEINLINE void TransferVerticesAttributes(const FManagedArrayCollection& InCollection, FManagedArrayCollection* OutCollection, const int32 NumPoints)
+	static void TransferVerticesAttributes(const FManagedArrayCollection& InCollection, FManagedArrayCollection* OutCollection, const int32 NumPoints)
 	{
 		// Transfer vertices weight maps onto the points to be stored onto the rest collection
 		const TArray<FName> AttributeNames = InCollection.AttributeNames(FacadeType::VerticesGroup);
 		for(const FName& AttributeName : AttributeNames)
 		{
+			
 			if(InCollection.GetAttributeType(AttributeName, FacadeType::VerticesGroup) == EManagedArrayType::FFloatType)
 			{
 				BuildVerticesAttribute<FacadeType, float>(InCollection, OutCollection, NumPoints, AttributeName);
@@ -211,6 +212,11 @@ void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 
 				// Convert to groom asset
 				ConvertToGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, EEditableGroomOperations::ControlPoints_Modified);
+			}
+			// To prevent future reconstruction in the BuildData we set the type to be imported
+			for(FHairGroupsInterpolation& GroupInterpolation : GroomAsset->GetHairGroupsInterpolation())
+			{
+				GroupInterpolation.InterpolationSettings.GuideType = EGroomGuideType::Imported;
 			}
 		}  
 

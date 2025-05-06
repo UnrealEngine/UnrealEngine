@@ -32,7 +32,7 @@ Buffer<float4> {DataInterfaceName}_TriangleDeformedPositions;
 Buffer<uint> {DataInterfaceName}_CurveBarycentricCoordinates;
 Buffer<uint> {DataInterfaceName}_CurveTriangleIndices;
 
-float3x4 BuildSkinnedTransform(uint CurveIndex, Buffer<float4> TrianglePositions,
+float3x4 BuildGuidesSkinnedTransform(uint CurveIndex, Buffer<float4> TrianglePositions,
 	Buffer<uint> BarycentricCoordinates, Buffer<uint> TriangleIndices)
 {
 	const float3 BarycentricCoord = UnpackBarycentrics(BarycentricCoordinates[CurveIndex]);
@@ -91,7 +91,7 @@ float3x4 ReadCurveRestTransform_{DataInterfaceName}(uint CurveIndex)
 {
 	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;	
 #if ENABLE_SKINNED_TRANSFORM == 1
-		return BuildSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleRestPositions,
+		return BuildGuidesSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleRestPositions,
 			{DataInterfaceName}_CurveBarycentricCoordinates, {DataInterfaceName}_CurveTriangleIndices);
 #endif
 
@@ -104,7 +104,7 @@ float3x4 ReadCurveDeformedTransform_{DataInterfaceName}(uint CurveIndex)
 {
 	CurveIndex -= {DataInterfaceName}_BaseCurveIndex;
 #if ENABLE_SKINNED_TRANSFORM == 1
-		return BuildSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleDeformedPositions,
+		return BuildGuidesSkinnedTransform(CurveIndex, {DataInterfaceName}_TriangleDeformedPositions,
 			{DataInterfaceName}_CurveBarycentricCoordinates, {DataInterfaceName}_CurveTriangleIndices);
 #endif
 
