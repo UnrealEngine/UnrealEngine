@@ -120,7 +120,7 @@ namespace uba
 				Atomic<bool>& error;
 			};
 			pi.userData = new Rec { logger, fileName, activeCount, error };
-			pi.exitedFunc = [](void* userData, const ProcessHandle& ph)
+			pi.exitedFunc = [](void* userData, const ProcessHandle& ph, ProcessExitedResponse&)
 				{
 					auto rec = (Rec*)userData;
 					for (auto& line : ph.GetLogLines())

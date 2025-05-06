@@ -1131,11 +1131,13 @@ namespace uba
 			*/
 			auto g = MakeGuard([&]() { if (cacheClient) cacheClient->GetClient().Disconnect(); });
 
+			CacheClient* cacheClients[] = { cacheClient };
 			SchedulerCreateInfo info(sessionServer);
 			info.forceRemote = isRemote;
 			info.forceNative = commandType == CommandType_Native;
 			info.maxLocalProcessors = maxProcessCount;
-			info.cacheClient = cacheClient;
+			info.cacheClients = cacheClients;
+			info.cacheClientCount = cacheClient ? 1 : 0;
 			info.writeToCache = populateCache;
 			Scheduler scheduler(info);
 
