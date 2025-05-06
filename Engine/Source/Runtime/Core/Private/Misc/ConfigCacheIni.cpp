@@ -3869,10 +3869,18 @@ FConfigFile* FConfigCacheIni::Find(const FString& Filename)
 				Result = &Add(UnrealFileName, FConfigFile());
 				UE_LOG(LogConfig, Verbose, TEXT("GConfig::Find is looking for file:  %s"), *UnrealFileName);
 				{
-					Result->Read(UnrealFileName);
 					// Files added through Find are treated the same as ReadSingleIntoConfigSystem contexts,
 					// and do not use a hierarchy so they do not use a generatedini and should never be saved.
 					Result->NoSave = true;
+#if UE_WITH_CONFIG_TRACKING
+					Result->LoadType = UE::ConfigAccessTracking::ELoadType::LocalSingleIniFile;
+					UE::ConfigAccessTracking::FFile* FileAccess = Result->GetFileAccess();
+					if (FileAccess)
+					{
+						FileAccess->OverrideFilenameToLoad = FName(FStringView(UnrealFileName));
+					}
+#endif
+					Result->Read(UnrealFileName);
 					UE_LOG(LogConfig, Verbose, TEXT("GConfig::Find has loaded file:  %s"), *UnrealFileName);
 				}
 			}
