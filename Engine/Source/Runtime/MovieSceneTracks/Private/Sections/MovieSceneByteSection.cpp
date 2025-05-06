@@ -5,6 +5,7 @@
 #include "Evaluation/MovieScenePropertyTemplates.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Systems/MovieScenePiecewiseByteBlenderSystem.h"
+#include "Tracks/MovieSceneByteTrack.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "UObject/SequencerObjectVersion.h"
 
@@ -47,12 +48,24 @@ void UMovieSceneByteSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* Ent
 		return;
 	}
 
+	const UMovieSceneByteTrack* ParentByteTrack = GetTypedOuter<UMovieSceneByteTrack>();
+	const UEnum* EnumClass = ParentByteTrack ? ParentByteTrack->GetEnum() : nullptr;
+
 	const FBuiltInComponentTypes* Components = FBuiltInComponentTypes::Get();
 	const FMovieSceneTracksComponentTypes* TracksComponents = FMovieSceneTracksComponentTypes::Get();
 
-	FPropertyTrackEntityImportHelper(TracksComponents->Byte)
-		.Add(Components->ByteChannel, &ByteCurve)
-		.Add(Components->BlenderType, UMovieScenePiecewiseByteBlenderSystem::StaticClass())
-		.Commit(this, Params, OutImportedEntity);
+	if (EnumClass)
+	{
+		FPropertyTrackEntityImportHelper(TracksComponents->Enum)
+			.Add(Components->ByteChannel, &ByteCurve)
+			.Commit(this, Params, OutImportedEntity);
+	}
+	else
+	{
+		FPropertyTrackEntityImportHelper(TracksComponents->Byte)
+			.Add(Components->ByteChannel, &ByteCurve)
+			.Add(Components->BlenderType, UMovieScenePiecewiseByteBlenderSystem::StaticClass())
+			.Commit(this, Params, OutImportedEntity);
+	}
 }
 

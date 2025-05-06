@@ -3,7 +3,6 @@
 #include "Sections/MovieSceneEnumSection.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "MovieSceneTracksComponentTypes.h"
-#include "Systems/MovieScenePiecewiseEnumBlenderSystem.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "UObject/SequencerObjectVersion.h"
 #include "UObject/SequencerObjectVersion.h"
@@ -52,7 +51,6 @@ void UMovieSceneEnumSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* Ent
 
 	FPropertyTrackEntityImportHelper(TracksComponents->Enum)
 		.Add(Components->ByteChannel, &EnumCurve)
-		.Add(Components->BlenderType, UMovieScenePiecewiseEnumBlenderSystem::StaticClass())
 		.Commit(this, Params, OutImportedEntity);
 }
 

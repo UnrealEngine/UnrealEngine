@@ -12,7 +12,6 @@
 #include "EntitySystem/MovieSceneBlenderSystem.h"
 #include "Systems/MovieScenePiecewiseBoolBlenderSystem.h"
 #include "Systems/MovieScenePiecewiseByteBlenderSystem.h"
-#include "Systems/MovieScenePiecewiseEnumBlenderSystem.h"
 #include "Systems/MovieScenePiecewiseIntegerBlenderSystem.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
@@ -695,9 +694,9 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 
 	// --------------------------------------------------------------------------------------------
 	// Set up enum properties
+	// No blender system specified, enums aren't supposed blend
 	BuiltInComponents->PropertyRegistry.DefineProperty(Enum, TEXT("Apply Enum Properties"))
 	.AddSoleChannel(BuiltInComponents->ByteResult)
-	.SetBlenderSystem<UMovieScenePiecewiseEnumBlenderSystem>()
 	.SetCustomAccessors(&Accessors.Enum)
 	.Commit();
 
