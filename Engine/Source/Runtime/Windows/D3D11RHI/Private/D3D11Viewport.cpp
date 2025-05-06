@@ -411,6 +411,7 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 
 			{
 				FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
+				TRACE_CPUPROFILER_EVENT_SCOPE(D3D11_Present);
 				Result = SwapChain->Present(SyncInterval, Flags);
 			}
 
