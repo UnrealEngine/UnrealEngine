@@ -841,6 +841,7 @@ class DevicenDisplay(DeviceUnreal):
             DevicenDisplay.csettings['mediaprofile'],
             DevicenDisplay.csettings['graphics_adapter'],
             DevicenDisplay.csettings['packaged_game_path'],
+            DevicenDisplay.csettings['render_mode'],
             CONFIG.ENGINE_DIR,
             CONFIG.SOURCE_CONTROL_WORKSPACE,
             CONFIG.PROJECT_WORKSPACE,
