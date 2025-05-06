@@ -85,9 +85,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	LoadModules();
 	PostInit();
 
-	GEngine = NewObject<UAutoRTFMTestEngine>(GetTransientPackage());
-	GEngine->DefaultPhysMaterial = NewObject<UPhysicalMaterial>();
-	GEngine->WorldSettingsClass = AWorldSettings::StaticClass();
+	UAutoRTFMTestEngine* TestEngine = NewObject<UAutoRTFMTestEngine>(GetTransientPackage());
+	TestEngine->DefaultPhysMaterial = NewObject<UPhysicalMaterial>();
+	TestEngine->WorldSettingsClass = AWorldSettings::StaticClass();
+	TestEngine->InitializeEngineSubsystemCollection();
+	GEngine = TestEngine;
 
 	FGenericDataDrivenShaderPlatformInfo::Initialize();
 
@@ -186,7 +188,10 @@ static void PreventLoadingOfEditorOnlyData()
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Opaque_OneSided"),
 		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Masked"),
-		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Masked_OneSided")
+		TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Masked_OneSided"),
+		TEXT("/Engine/BasicShapes/Cube"),
+		TEXT("/CameraCalibrationCore/Materials/M_DefaultEvenSquare"),
+		TEXT("/CameraCalibrationCore/Materials/M_DefaultOddSquare"),
 	};
 	FCoreRedirectObjectName InvalidName(NAME_None, NAME_None, TEXT("/Engine/DoesNotExist"));
 	TArray<FCoreRedirect> NewRedirects;

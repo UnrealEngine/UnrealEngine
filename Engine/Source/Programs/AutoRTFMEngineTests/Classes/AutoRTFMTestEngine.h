@@ -11,7 +11,12 @@ class UAutoRTFMTestEngine : public UEngine
     GENERATED_BODY()
 
 public:
-    int Value = 42;
+	void InitializeEngineSubsystemCollection()
+	{
+		EngineSubsystemCollection.Initialize(this);
+	}
+
+	int Value = 42;
 
 	void Tick(float, bool) override {}
 };
