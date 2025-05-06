@@ -54,7 +54,7 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	FString Out = TEXT("v20");
+	FString Out = TEXT("v20_debug4");
 	if (IsRenderCurveEnabled())
 	{
 		Out += TEXT("_Curve3e");
@@ -115,6 +115,7 @@ namespace HairStrandsBuilder
 
 		Out.StrandsCurves = In.StrandsCurves;
 		Out.StrandsPoints = In.StrandsPoints;
+		Out.Flags = In.Flags;
 		Out.BoundingBox.Min = {  FLT_MAX,  FLT_MAX ,  FLT_MAX };
 		Out.BoundingBox.Max = { -FLT_MAX, -FLT_MAX , -FLT_MAX };
 		Out.BoundingBox.IsValid = 0;
@@ -204,7 +205,7 @@ namespace HairStrandsBuilder
 	}
 
 	/** Build the bulk/packed datas for gpu rendering/simulation */
-	void BuildBulkData(const FHairStrandsDatas& HairStrands, const TArray<uint8>& RandomSeeds, const TArray<GroomBuilder_Voxelization::FCoverageScale>& InCoverageScales, FHairStrandsBulkData& OutBulkData, bool bAllowTranscoding, uint32 InGroupFlags)
+	void BuildBulkData(const FHairStrandsDatas& HairStrands, const TArray<uint8>& RandomSeeds, const TArray<GroomBuilder_Voxelization::FCoverageScale>& InCoverageScales, FHairStrandsBulkData& OutBulkData, bool bAllowTranscoding)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(HairStrandsBuilder::BuildBulkData);
 
@@ -619,13 +620,21 @@ namespace HairStrandsBuilder
 
 		// Transfer group trimmed pt./curve info from group to header. This allows to display this information 
 		// in the groom editor by reading the bulk data header
-		if (InGroupFlags & uint32(EHairGroupInfoFlags::HasTrimmedCurve))
+		if (HairStrands.HasFlags(EHairStrandsFlags::HasTrimmedCurve))
 		{
 			OutBulkData.Header.Flags |= FHairStrandsBulkData::DataFlags_HasTrimmedCurve;
 		}
-		if (InGroupFlags & uint32(EHairGroupInfoFlags::HasTrimmedPoint))
+		if (HairStrands.HasFlags(EHairStrandsFlags::HasTrimmedPoint))
 		{
 			OutBulkData.Header.Flags |= FHairStrandsBulkData::DataFlags_HasTrimmedPoint;
+		}
+		if (HairStrands.HasFlags(EHairStrandsFlags::HasShuffledCurve))
+		{
+			OutBulkData.Header.Flags |= FHairStrandsBulkData::DataFlags_HasShuffledCurves;
+		}
+		if (HairStrands.HasFlags(EHairStrandsFlags::HasExtraEndingPoint))
+		{
+			OutBulkData.Header.Flags |= FHairStrandsBulkData::DataFlags_HasExtraEndingPoint;
 		}
 	
 		// Transcoding
@@ -2030,8 +2039,6 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 	TStrandAttributesConstRef<int> StrandIDs = HairDescription.StrandAttributes().GetAttributesRef<int>(HairAttribute::Strand::ID);
 	TStrandAttributesConstRef<FName> GroupNames = HairDescription.StrandAttributes().GetAttributesRef<FName>(HairAttribute::Strand::GroupName);
 
-	bool bImportGuides = true;
-
 	// For precomputed weights, there is two variants with single or triplet IDs/weights
 	// Single
 	TStrandAttributesConstRef<int> ClosestGuide		  = HairDescription.StrandAttributes().GetAttributesRef<int>(HairAttribute::Strand::ClosestGuides);
@@ -2044,7 +2051,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 	// must include StrandID attribute since ClosestGuides references those IDs
 	const bool bPrecomputedWeight1 = ClosestGuide.IsValid()  && GuideWeight.IsValid();
 	const bool bPrecomputedWeight3 = ClosestGuides.IsValid() && GuideWeights.IsValid();
-	const bool bCanUseClosestGuidesAndWeights = bImportGuides && StrandIDs.IsValid() && (bPrecomputedWeight1 || bPrecomputedWeight3);
+	const bool bCanUseClosestGuidesAndWeights = StrandIDs.IsValid() && (bPrecomputedWeight1 || bPrecomputedWeight3);
 	check(bCanUseClosestGuidesAndWeights == HairDescription.HasAttribute(EHairAttribute::PrecomputedGuideWeights)); // Sanity check
 
 	auto FindOrAdd = [&GroupIDs, &GroupNames](FStrandID StrandID, FHairDescriptionGroups& OutGroups) -> FHairDescriptionGroup&
@@ -2185,12 +2192,25 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			}
 		}
 
+		auto SetFlag = [bIsGuide, &Group](EHairStrandsFlags In)
+		{
+			if (bIsGuide)
+			{
+				Group.Guides.Flags |= uint32(In);
+			}
+			else
+			{
+				Group.Strands.Flags |= uint32(In);
+			}
+		};
+
 		bool bNumCurveValid = false;
 		if (bHasInvalidPosition)
 		{
 			// Remove curve with NaN positions
 			GlobalVertexIndex += CurveNumVertices;
 			Group.Info.Flags |= uint32(EHairGroupInfoFlags::HasInvalidPoint);
+			SetFlag(EHairStrandsFlags::HasInvalidPoint);
 			continue;
 		}
 		else if (!bIsGuide)
@@ -2202,7 +2222,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 				++Group.Info.NumCurves;
 			}
 		}
-		else if (bImportGuides)
+		else
 		{
 			CurrentHairStrandsDatas = &Group.Guides;
 			if (Group.Info.NumGuides < HAIR_MAX_NUM_CURVE_PER_GROUP)
@@ -2210,12 +2230,6 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 				bNumCurveValid = true;
 				++Group.Info.NumGuides;
 			}
-		}
-		else
-		{
-			// A guide but don't want to import it, so skip it
-			GlobalVertexIndex += CurveNumVertices;
-			continue;
 		}
 
 		// If the current curve has more control point than allows, issue a warning
@@ -2226,6 +2240,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			// * This is visible in Groom editor
 			//UE_LOG(LogGroomBuilder, Warning, TEXT("[Groom] Groom contains strands with more than %d control points. Control points beyond that limit will be trimmed"), uint32(HAIR_MAX_NUM_POINT_PER_CURVE));
 			Group.Info.Flags |= uint32(EHairGroupInfoFlags::HasTrimmedPoint);
+			SetFlag(EHairStrandsFlags::HasTrimmedPoint);
 		}
 
 		// If the current group has reached the max number of curve, skip them
@@ -2240,7 +2255,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 				bCurveCountWarningIssued = true;
 			}
 			Group.Info.Flags |= uint32(EHairGroupInfoFlags::HasTrimmedCurve);
-
+			SetFlag(EHairStrandsFlags::HasTrimmedCurve);
 
 			// Skip it
 			GlobalVertexIndex += CurveNumVertices;
@@ -2254,6 +2269,10 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 
 		const bool bAddEndingControlPoint = NeedsToAddEndingControlPoint(CurveNumVertices) && bAllowAddEndControlPoint && !bIsGuide;
 		CurrentHairStrandsDatas->StrandsCurves.CurvesCount.Add(FMath::Min(uint32(CurveNumVertices + (bAddEndingControlPoint ? 1u : 0u)), HAIR_MAX_NUM_POINT_PER_CURVE));
+		if (bAddEndingControlPoint)
+		{
+			SetFlag(EHairStrandsFlags::HasExtraEndingPoint);
+		}
 
 		if (bCanUseClosestGuidesAndWeights)
 		{
@@ -2525,6 +2544,19 @@ void FGroomBuilder::BuildData(
 		{
 			OutRen = HairStrandsBuilder::BuildInternalData(InHairDescriptionGroup.Strands);
 			
+			if (bCurveReordering)
+			{
+				OutRen.Flags |= uint32(EHairStrandsFlags::HasShuffledCurve);
+			}
+			if (CurveDecimation < 1)
+			{
+				OutRen.Flags |= uint32(EHairStrandsFlags::HasDecimatedCurve);
+			}
+			if (VertexDecimation < 1)
+			{
+				OutRen.Flags |= uint32(EHairStrandsFlags::HasDecimatedPoint);
+			}
+			
 			// Decimate
 			if (CurveDecimation < 1 || VertexDecimation < 1 || bCurveReordering)
 			{
@@ -2624,7 +2656,7 @@ void FGroomBuilder::BuildBulkData(
 	}
 
 	// 3. Build bulk data
-	HairStrandsBuilder::BuildBulkData(InData, CurveSeeds, CoverageScales, OutBulkData, bAllowTranscoding, InInfo.Flags);
+	HairStrandsBuilder::BuildBulkData(InData, CurveSeeds, CoverageScales, OutBulkData, bAllowTranscoding);
 }
 
 void FGroomBuilder::BuildInterplationData(
@@ -2912,6 +2944,8 @@ void Decimate(
 		OutPointOffset += OutPointCount;
 	}
 
+	// Copy flags from the source (trimmed curve/point, added ending point, shuffle curve, ...)
+	OutData.Flags = InData.Flags;
 	OutData = HairStrandsBuilder::BuildInternalData(OutData);
 }
 } // namespace FHairStrandsDecimation

@@ -279,7 +279,7 @@ void AddGroomCacheUpdatePass(
 	uint32 CurveCount,
 	float InterpolationFactor,
 	float InMaxHairRadius,
-	bool bAllowAddedControlPoint,
+	bool bHasAddedControlPoint,
 	FGroomCacheResources CacheResources0,
 	FGroomCacheResources CacheResources1,
 	FRDGBufferSRVRef InRestPositionBuffer,
@@ -312,7 +312,7 @@ void AddGroomCacheUpdatePass(
 	Parameters->InterpolationFactor = InterpolationFactor;
 	Parameters->MaxHairRadius = InMaxHairRadius;
 	Parameters->bHasRadiusData = CacheResources0.bHasRadiusData ? 1u : 0u;
-	Parameters->bHasAddedControlPoint = (bAllowAddedControlPoint && GetHairStrandsUsesTriangleStrips()) ? 1u : 0u;
+	Parameters->bHasAddedControlPoint = bHasAddedControlPoint ? 1u : 0u;
 
 	const FIntVector DispatchCount = FIntVector(FMath::DivideAndRoundUp(PointCount, FGroomCacheUpdatePassCS::GetGroupSize()), 1, 1);
 	TShaderMapRef<FGroomCacheUpdatePassCS> ComputeShader(ShaderMap);

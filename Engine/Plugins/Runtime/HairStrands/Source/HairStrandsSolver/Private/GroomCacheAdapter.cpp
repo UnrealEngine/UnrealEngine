@@ -223,8 +223,7 @@ void FGroomCacheAdapter::FillCacheProcessor(const UGroomComponent* GroomComponen
 	if(UGroomAsset* GroomAsset = GroomComponent->GroomAsset)
 	{
 		TArray<FGroomCacheInputData> GroupsData;
-		if( UE::Groom::BuildGroupsData(GroomAsset->GetHairDescription(), GroomAsset->GetHairGroupsPlatformData(),
-			GroomAsset->GetHairGroupsInfo(), GroomAsset->GetHairGroupsInterpolation(), GroupsData))
+		if(UE::Groom::BuildGroupsData(GroomAsset->GetHairDescription(), GroomAsset->GetHairGroupsPlatformData(), GroomAsset->GetHairGroupsInfo(), GroomAsset->GetHairGroupsInterpolation(), GroupsData))
 		{
 			if(GroomCache.PositionsBuffer.Num() == NumFrames)
 			{

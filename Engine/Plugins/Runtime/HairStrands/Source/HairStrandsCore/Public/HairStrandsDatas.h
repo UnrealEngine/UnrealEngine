@@ -494,6 +494,17 @@ struct FHairStrandsBulkCommon
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Strands Data/Bulk
 
+enum class EHairStrandsFlags : uint8
+{
+	HasTrimmedPoint		= 1<<0,
+	HasTrimmedCurve		= 1<<1,
+	HasInvalidPoint		= 1<<2,
+	HasExtraEndingPoint	= 1<<3,
+	HasShuffledCurve	= 1<<4,
+	HasDecimatedPoint	= 1<<5,
+	HasDecimatedCurve	= 1<<6,
+};
+
 /** Hair strands points attribute */
 struct FHairStrandsPoints
 {
@@ -597,6 +608,7 @@ struct FHairStrandsCommonDatas
 
 	UE_API uint32 GetAttributes() const;
 	UE_API uint32 GetAttributeFlags() const;
+	UE_API bool HasFlags(EHairStrandsFlags In) const { return !!(Flags & uint32(In)); }
 
 	UE_API void Reset();
 
@@ -607,6 +619,9 @@ struct FHairStrandsCommonDatas
 
 	/** List of all the strands curves */
 	FHairStrandsCurves StrandsCurves;
+
+	/** General flags (shuffled curve, extra ending point, ...) */
+	uint32 Flags = 0;
 };
 
 /** Hair strands raw datas that are stored on CPU */
@@ -643,7 +658,9 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 		DataFlags_HasTrimmedCurve = 0x8u,		// Source data had more curves per group than the limit and some curves were trimmed
 		DataFlags_HasTrimmedPoint = 0x10u,		// Source data had more points per curve than the limit and some points were trimmed
 		DataFlags_HasPointMapping = 0x20u,		// Contains platform to source points mapping data
-		DataFlags_HasCurveMapping = 0x40u		// Contains platform to source curves mapping data
+		DataFlags_HasCurveMapping = 0x40u,		// Contains platform to source curves mapping data
+		DataFlags_HasShuffledCurves = 0x80u,	// Curve data has been shuffled
+		DataFlags_HasExtraEndingPoint = 0x100u	// Curve contains an extra ending control point
 	};
 
 	UE_API virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
@@ -668,6 +685,7 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 	FVector GetPositionOffset() const { return Header.BoundingBox.GetCenter(); }
 	const FBox& GetBounds() const { return Header.BoundingBox; }
 	UE_API uint32 GetSize() const;
+	bool HasFlags(EDataFlags In) const { return !!(Header.Flags & In); }
 
 	uint32 GetCurveAttributeSizeInBytes(uint32 InCurveCount=HAIR_MAX_NUM_CURVE_PER_GROUP) const			{ return InCurveCount > 0 ? FMath::DivideAndRoundUp(FMath::Min(Header.CurveCount, InCurveCount), Header.Strides.CurveAttributeChunkElementCount) * Header.Strides.CurveAttributeChunkStride : 0; }
 	uint32 GetPointAttributeSizeInBytes(uint32 InPointCount=HAIR_MAX_NUM_POINT_PER_GROUP) const			{ return InPointCount > 0 ? FMath::DivideAndRoundUp(FMath::Min(Header.PointCount, InPointCount), Header.Strides.PointAttributeChunkElementCount) * Header.Strides.PointAttributeChunkStride : 0; }
