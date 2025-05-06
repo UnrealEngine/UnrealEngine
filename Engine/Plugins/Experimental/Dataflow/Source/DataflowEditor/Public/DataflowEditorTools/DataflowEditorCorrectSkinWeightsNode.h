@@ -30,6 +30,12 @@ struct DATAFLOWEDITOR_API FDataflowCorrectSkinWeightsNode : public FDataflowNode
 
 public:
 
+	static const FName PruneSkinWeightsSelectionName;
+	static const FName HammerSkinWeightsSelectionName;
+	static const FName RelaxSkinWeightsSelectionName;
+	static const FName ClampSkinWeightsSelectionName;
+	static const FName NormalizeSkinWeightsSelectionName;
+
 	FDataflowCorrectSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
@@ -99,3 +105,82 @@ private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	//~ End FDataflowPrimitiveNode interface
 };
+
+/** Set skin weights selection attributes. */
+USTRUCT(Meta = (Experimental, DataflowCollection))
+struct DATAFLOWEDITOR_API FDataflowSetSkinningSelectionNode : public FDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowSetSkinningSelectionNode, "SetSkinningSelection", "Collection", "Set the skin weights selection for a future correction")
+
+public:
+
+	FDataflowSetSkinningSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
+	FManagedArrayCollection Collection;
+
+	/** Map name to be used to select vertices to correct */
+	UPROPERTY(EditAnywhere, Category = "Vertex Attributes", meta = (DisplayName = "Selection Map"))
+	FString SelectionMapName;
+
+	/** Target group in which the attributes are stored */
+	UPROPERTY(EditAnywhere, Category = "Vertex Attributes", meta = (DisplayName = "Vertex Group"))
+	FScalarVertexPropertyGroup VertexGroup;
+
+	/** Selection map key to be used in other nodes if necessary */
+	UPROPERTY(meta = (DisplayName = "Selection Map Key", DataflowInput))
+	FCollectionAttributeKey SelectionMapKey;
+	
+	/** Selection map key to be used in other nodes if necessary */
+	UPROPERTY(EditAnywhere, Category = "Skin Weights", meta = (DisplayName = "Correction Type"))
+	ESkinWeightsCorrectionType CorrectionType = ESkinWeightsCorrectionType::Relax;
+
+	/** Get the selection map key to get the vertex selection on which the correction will be applied */
+	FCollectionAttributeKey GetSelectionMapKey(UE::Dataflow::FContext& Context) const;
+	
+private:
+
+	//~ Begin FDataflowPrimitiveNode interface
+	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowPrimitiveNode interface
+};
+
+
+
+/** Get skin weights selection attributes. */
+USTRUCT(Meta = (Experimental, DataflowCollection))
+struct DATAFLOWEDITOR_API FDataflowGetSkinningSelectionNode : public FDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetSkinningSelectionNode, "GetSkinningSelection", "Collection", "Get the skin weights selection for a future correction")
+
+public:
+
+	FDataflowGetSkinningSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
+	FManagedArrayCollection Collection;
+
+	/** Target group in which the attributes are stored */
+	UPROPERTY(EditAnywhere, Category = "Vertex Attributes", meta = (DisplayName = "Vertex Group"))
+	FScalarVertexPropertyGroup VertexGroup;
+
+	/** Selection map key to be used in other nodes if necessary */
+	UPROPERTY(meta = (DisplayName = "Selection Map Key", DataflowOutput))
+	FCollectionAttributeKey SelectionMapKey;
+	
+	/** Selection map key to be used in other nodes if necessary */
+	UPROPERTY(EditAnywhere, Category = "Skin Weights", meta = (DisplayName = "Correction Type"))
+	ESkinWeightsCorrectionType CorrectionType = ESkinWeightsCorrectionType::Relax;
+	
+private:
+
+	//~ Begin FDataflowPrimitiveNode interface
+	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	//~ End FDataflowPrimitiveNode interface
+};
+
+

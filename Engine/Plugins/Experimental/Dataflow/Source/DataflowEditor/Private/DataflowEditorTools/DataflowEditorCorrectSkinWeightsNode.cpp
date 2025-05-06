@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataflowEditorTools/DataflowEditorCorrectSkinWeightsNode.h"
 
@@ -14,6 +14,7 @@
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "Operations/SmoothBoneWeights.h"
 #include "SkeletalMeshAttributes.h"
+#include "Chaos/CollectionPropertyFacade.h"
 #include "Parameterization/MeshDijkstra.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorCorrectSkinWeightsNode)
@@ -308,6 +309,12 @@ static bool GetAttributeValues(FManagedArrayCollection& SelectedCollection,
 // FDataflowCorrectSkinWeightsNode
 //
 
+const FName FDataflowCorrectSkinWeightsNode::PruneSkinWeightsSelectionName = "PruneSkinWeightsSelection";
+const FName FDataflowCorrectSkinWeightsNode::HammerSkinWeightsSelectionName = "HammerSkinWeightsSelection";
+const FName FDataflowCorrectSkinWeightsNode::RelaxSkinWeightsSelectionName = "RelaxSkinWeightsSelection";
+const FName FDataflowCorrectSkinWeightsNode::ClampSkinWeightsSelectionName = "ClampSkinWeightsSelection";
+const FName FDataflowCorrectSkinWeightsNode::NormalizeSkinWeightsSelectionName = "NormalizeSkinWeightsSelection";
+
 FDataflowCorrectSkinWeightsNode::FDataflowCorrectSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
@@ -448,6 +455,135 @@ FCollectionAttributeKey FDataflowCorrectSkinWeightsNode::GetSelectionMapKey(UE::
 		Key.Attribute = SelectionMapName;
 	}
 	return Key;
+}
+
+FDataflowSetSkinningSelectionNode::FDataflowSetSkinningSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&SelectionMapKey);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+TArray<UE::Dataflow::FRenderingParameter> FDataflowSetSkinningSelectionNode::GetRenderParametersImpl() const
+{
+	return FDataflowAddScalarVertexPropertyCallbackRegistry::Get().GetRenderingParameters(VertexGroup.Name);
+}
+
+void FDataflowSetSkinningSelectionNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Dataflow;
+	
+	// Get the pin value if plugged
+	FCollectionAttributeKey SelectionMapKeyValue = GetSelectionMapKey(Context);
+
+	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	{
+		// Evaluate in collection
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		const TSharedRef<FManagedArrayCollection> OutCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
+		
+		Chaos::Softs::FCollectionPropertyMutableFacade PropertyFacade(OutCollection);
+		PropertyFacade.DefineSchema();
+
+		if(CorrectionType == ESkinWeightsCorrectionType::Prune)
+		{
+			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::PruneSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+		}
+		else if(CorrectionType == ESkinWeightsCorrectionType::Relax)
+		{
+			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::RelaxSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+		}
+		else if(CorrectionType == ESkinWeightsCorrectionType::Hammer)
+		{
+			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::HammerSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+		}
+		else if(CorrectionType == ESkinWeightsCorrectionType::Clamp)
+		{
+			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::ClampSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+		}
+		else if(CorrectionType == ESkinWeightsCorrectionType::Normalize)
+		{
+			PropertyFacade.AddStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::NormalizeSkinWeightsSelectionName.ToString(), SelectionMapKeyValue.Attribute);
+		}
+
+		SetValue(Context, MoveTemp(*OutCollection), &Collection);
+	}
+}
+
+FCollectionAttributeKey FDataflowSetSkinningSelectionNode::GetSelectionMapKey(UE::Dataflow::FContext& Context) const
+{
+	// Get the pin value if plugged
+	FCollectionAttributeKey Key = GetValue(Context, &SelectionMapKey, SelectionMapKey);
+
+	// If nothing set used the local value
+	if(Key.Attribute.IsEmpty() && Key.Group.IsEmpty())
+	{
+		Key.Group = VertexGroup.Name.ToString();
+		Key.Attribute = SelectionMapName;
+	}
+	return Key;
+}
+
+
+FDataflowGetSkinningSelectionNode::FDataflowGetSkinningSelectionNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&SelectionMapKey);
+}
+
+TArray<UE::Dataflow::FRenderingParameter> FDataflowGetSkinningSelectionNode::GetRenderParametersImpl() const
+{
+	return FDataflowAddScalarVertexPropertyCallbackRegistry::Get().GetRenderingParameters(VertexGroup.Name);
+}
+
+void FDataflowGetSkinningSelectionNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Dataflow;
+	
+	if (Out->IsA<FManagedArrayCollection>(&Collection) || Out->IsA<FCollectionAttributeKey>(&SelectionMapKey))
+	{
+		// Evaluate in collection
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		const TSharedRef<FManagedArrayCollection> OutCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
+
+		if(Out->IsA<FCollectionAttributeKey>(&SelectionMapKey))
+		{
+			// Get the pin value if plugged
+			FCollectionAttributeKey SelectionMapKeyValue;
+			SelectionMapKeyValue.Group = VertexGroup.Name.ToString();
+			
+			Chaos::Softs::FCollectionPropertyConstFacade PropertyFacade(OutCollection);  
+
+			if(CorrectionType == ESkinWeightsCorrectionType::Prune)
+			{
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::PruneSkinWeightsSelectionName.ToString());
+			}
+			else if(CorrectionType == ESkinWeightsCorrectionType::Relax)
+			{
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::RelaxSkinWeightsSelectionName.ToString());
+			}
+			else if(CorrectionType == ESkinWeightsCorrectionType::Hammer)
+			{
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::HammerSkinWeightsSelectionName.ToString());
+			}
+			else if(CorrectionType == ESkinWeightsCorrectionType::Clamp)
+			{
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::ClampSkinWeightsSelectionName.ToString());
+			}
+			else if(CorrectionType == ESkinWeightsCorrectionType::Normalize)
+			{
+				SelectionMapKeyValue.Attribute = PropertyFacade.GetStringValue(SelectionMapKeyValue.Group + FString("::") + FDataflowCorrectSkinWeightsNode::NormalizeSkinWeightsSelectionName.ToString());
+			}
+			SetValue(Context, MoveTemp(SelectionMapKeyValue), &SelectionMapKey);
+		}
+		if(Out->IsA<FManagedArrayCollection>(&Collection))
+		{
+			SetValue(Context, MoveTemp(*OutCollection), &Collection);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
