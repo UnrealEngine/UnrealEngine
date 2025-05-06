@@ -398,6 +398,8 @@ namespace Metasound
 			{}
 		};
 	
+		uint64 CurrentGeneratorInstanceID;
+
 		TSpscQueue<FOutputPayload> ChangedOutputs;
 
 		// Keep ChangedOutputs from growing infinitely

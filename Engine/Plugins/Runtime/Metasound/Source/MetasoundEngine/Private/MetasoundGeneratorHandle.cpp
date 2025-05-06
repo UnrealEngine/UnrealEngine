@@ -605,6 +605,8 @@ namespace Metasound
 					
 		if (GeneratorInfo.AudioComponentID == GetAudioComponentId())
 		{
+			CurrentGeneratorInstanceID = GeneratorInfo.InstanceID;
+
 			// Set the generator on the game thread. We grab a weak pointer in case this gets destroyed while we wait.
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak(), WeakGenerator = GeneratorInfo.Generator]()
 			{
@@ -621,7 +623,7 @@ namespace Metasound
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::HandleGeneratorDestroyed);
 
-		if (GeneratorInfo.AudioComponentID == GetAudioComponentId())
+		if (GeneratorInfo.AudioComponentID == GetAudioComponentId() && GeneratorInfo.InstanceID == CurrentGeneratorInstanceID)
 		{
 			// Unset the generator on the game thread. We grab a weak pointer in case this gets destroyed while we wait.
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak()]()
