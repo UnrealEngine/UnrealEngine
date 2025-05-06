@@ -152,7 +152,7 @@ void SImContextMenuAnchor::EndSubMenu()
 
 FReply SImContextMenuAnchor::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (MenuWidget)
+	if (MenuWidget && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
 		FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 		OpenedMenu = FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuWidget.ToSharedRef(), MouseEvent.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
