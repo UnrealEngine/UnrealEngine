@@ -809,7 +809,6 @@ protected:
 	mutable FCompressedAnimSequence* CurrentPlatformData = nullptr; 
 	TMap<FIoHash, TUniquePtr<FCompressedAnimSequence>> DataByPlatformKeyHash;
 	TMap<FIoHash, TPimplPtr<UE::Anim::FAnimationSequenceAsyncCacheTask>> CacheTasksByKeyHash;
-	mutable FRWLock CompressedDataLock;
 	mutable UE::FSharedRecursiveMutex SharedCompressedDataMutex;
 
 	// Cached FIoHash keys stored according to ITargetPlatform type-hash
@@ -904,23 +903,23 @@ public:
 #if WITH_EDITOR
 		~FScopedCompressedAnimSequence()
 		{
-			ReadScopeLock.Reset();
+			SharedLock.Reset();
 		}
 #endif // WITH_EDITOR
 		
 	protected:
 		FScopedCompressedAnimSequence(const UAnimSequence* InAnimSequence, const FCompressedAnimSequence* InCompressedData) :
 			CompressedData(InCompressedData)
-#if WITH_EDITOR
-			, ReadScopeLock(MakeUnique<FReadScopeLock>(InAnimSequence->CompressedDataLock))
-#endif // WITH_EDITOR
 		{
-			check(CompressedData && InAnimSequence);
+			check(CompressedData && InAnimSequence);			
+#if WITH_EDITOR
+			SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(InAnimSequence->SharedCompressedDataMutex);
+#endif // WITH_EDITOR
 		}
 
 		const FCompressedAnimSequence* CompressedData = nullptr;
 #if WITH_EDITOR
-		TUniquePtr<FReadScopeLock> ReadScopeLock;
+		TUniquePtr<UE::TSharedLock<UE::FSharedRecursiveMutex>> SharedLock;
 #endif // WITH_EDITOR
 		friend class UAnimSequence;
 	};
@@ -933,9 +932,9 @@ public:
 	ENGINE_API FScopedCompressedAnimSequence GetCompressedData(const ITargetPlatform* InTargetPlatform) const;	
 protected:
 	/** Helper struct to enter/leave compressed data lock in read-mode */
-	struct FCompressedAnimationDataReadScope : public FReadScopeLock
+	struct FCompressedAnimationDataReadScope
 	{
-		FCompressedAnimationDataReadScope(const UAnimSequence* InAnimSequence) : FReadScopeLock(InAnimSequence->CompressedDataLock)
+		FCompressedAnimationDataReadScope(const UAnimSequence* InAnimSequence)
 		{
 			check(InAnimSequence);
 			SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(InAnimSequence->SharedCompressedDataMutex);
@@ -944,9 +943,9 @@ protected:
 	};
 	
 	/** Helper struct to enter/leave compressed data lock in write-mode */
-	struct FCompressedAnimationDataWriteScope : public FWriteScopeLock
+	struct FCompressedAnimationDataWriteScope
 	{
-		FCompressedAnimationDataWriteScope(const UAnimSequence* InAnimSequence) : FWriteScopeLock(InAnimSequence->CompressedDataLock), AnimSequence(InAnimSequence)
+		FCompressedAnimationDataWriteScope(const UAnimSequence* InAnimSequence) : AnimSequence(InAnimSequence)
 		{
 			check(InAnimSequence);
 			InAnimSequence->SharedCompressedDataMutex.Lock();

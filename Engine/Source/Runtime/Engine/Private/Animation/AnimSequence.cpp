@@ -758,14 +758,16 @@ void UAnimSequence::Serialize(FArchive& Ar)
 				{
 					const bool bIsLoading = Ar.IsLoading();
 					const bool bIsSaving = Ar.IsSaving();
+					
+					TUniquePtr<UE::TSharedLock<UE::FSharedRecursiveMutex>> SharedLock;
 
 					if (bIsLoading)
 					{
-						CompressedDataLock.WriteLock();
+						SharedCompressedDataMutex.Lock();
 					}
 					else
 					{
-						CompressedDataLock.ReadLock();
+						SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(SharedCompressedDataMutex);
 					}
 
 					if (bCookingTargetNeedsCompressedData)
@@ -829,11 +831,11 @@ void UAnimSequence::Serialize(FArchive& Ar)
 
 					if (bIsLoading)
 					{
-						CompressedDataLock.WriteUnlock();
+						SharedCompressedDataMutex.Unlock();
 					}
 					else
 					{
-						CompressedDataLock.ReadUnlock();
+						SharedLock.Reset();
 					}
 				}
 				else
