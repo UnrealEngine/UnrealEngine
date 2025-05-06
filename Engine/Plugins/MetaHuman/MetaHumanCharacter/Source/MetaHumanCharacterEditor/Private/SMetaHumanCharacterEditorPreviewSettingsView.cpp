@@ -88,12 +88,14 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::PostTransacted(const FTra
 	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.HasPropertyChanges())
 	{
 		const TArray<FName>& PropertyNames = TransactionEvent.GetChangedProperties();
+
 		for (const FName& PropertyName : PropertyNames)
 		{
-			// TODO: For undo/redo support, add similar code as the one in PostEditChangeProperty
+			SceneDescriptionPropertyChanged(PropertyName);
 		}
 	}
 }
+
 
 FName UMetaHumanCharacterEditorPreviewSceneDescription::GetFirstLiveLinkSubject() const
 {
@@ -150,15 +152,9 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::SetAnimationController(EM
 	}
 }
 
-void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UMetaHumanCharacterEditorPreviewSceneDescription::SceneDescriptionPropertyChanged(const FName& PropertyName)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-	
-	const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
-	const FName PropertyMemberName = PropertyChangedEvent.Property->GetFName();
-
-	// Get current animations
-	UAnimSequence* FaceAnim = FaceAnimationType == EMetaHumanAnimationType::SpecificAnimation? FaceSpecificAnimation.Get() : GetTemplateAnimation(true, FaceTemplateAnimation);
+	UAnimSequence* FaceAnim = FaceAnimationType == EMetaHumanAnimationType::SpecificAnimation ? FaceSpecificAnimation.Get() : GetTemplateAnimation(true, FaceTemplateAnimation);
 	UAnimSequence* BodyAnim = BodyAnimationType == EMetaHumanAnimationType::SpecificAnimation ? BodySpecificAnimation.Get() : GetTemplateAnimation(false, BodyTemplateAnimation);
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, AnimationController))
@@ -179,12 +175,10 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FP
 		// We don't need else here because when AnimationType changes it only affects visibility
 	}
 
-	if(PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, FaceAnimationType))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, FaceAnimationType))
 	{
 		OnAnimationChanged.ExecuteIfBound(FaceAnim, BodyAnim);
 	}
-	
-
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, BodySpecificAnimation))
 	{
@@ -202,17 +196,26 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FP
 	{
 		OnAnimationChanged.ExecuteIfBound(FaceAnim, BodyAnim);
 	}
-	
+
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, PlayRate))
 	{
 		OnPlayRateChanged.ExecuteIfBound(PlayRate);
 	}
 
-	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, LiveLinkSubjectName))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, LiveLinkSubjectName))
 	{
 		OnLiveLinkSubjectChanged.ExecuteIfBound(LiveLinkSubjectName);
 	}
+}
+
+void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
+
+	SceneDescriptionPropertyChanged(PropertyName);
 }
 
 void UMetaHumanCharacterEditorPreviewSceneDescription::AddTemplateAnimationsFromDataTable(const FSoftObjectPath& DataTableObjectPath)

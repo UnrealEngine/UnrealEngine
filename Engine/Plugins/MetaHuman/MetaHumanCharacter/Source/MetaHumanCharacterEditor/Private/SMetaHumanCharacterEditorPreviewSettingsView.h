@@ -71,8 +71,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Animation")
 	EMetaHumanCharacterAnimationController AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
 
-	void SetAnimationController(EMetaHumanCharacterAnimationController InAnimationController);
-
 	// Anim sequence Face Animation options 
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation|FaceAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence", EditConditionHides))
 	EMetaHumanAnimationType FaceAnimationType = EMetaHumanAnimationType::SpecificAnimation;
@@ -112,6 +110,10 @@ public:
 	void AddTemplateAnimationsFromDataTable(const FSoftObjectPath& DataTableObjectPath);
 
 	void OnRiggingStateChanged(TNotNull<const UMetaHumanCharacter*> Character, EMetaHumanCharacterRigState State);
+
+	void SetAnimationController(EMetaHumanCharacterAnimationController InAnimationController);
+
+	void SceneDescriptionPropertyChanged(const FName& PropertyName);
 
 private:
 	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
