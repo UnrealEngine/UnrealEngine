@@ -523,8 +523,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 
 		if (!IsServerAllowedToExecuteRPC(Context))
 		{
-			// Cause error?
-			UE_LOG(LogIrisRpc, Error, TEXT("Rejected %s RPC function %s due to server not allowed to execute access rights. %s : %s"), (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName()); 
+			UE_LOG(LogIrisRpc, Verbose, TEXT("Rejected %s RPC function %s due to target not being owned by the connection. %s : %s"), (Function->FunctionFlags & FUNC_NetReliable ? TEXT("reliable") : TEXT("unreliable")), ToCStr(Function->GetName()), *NetObjectReference.ToString(), *Object->GetFullName()); 
 			return;
 		}
 
