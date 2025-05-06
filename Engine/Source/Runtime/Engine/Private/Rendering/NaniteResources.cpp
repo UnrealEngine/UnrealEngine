@@ -2884,7 +2884,7 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 	}
 	else
 	{
-		check(RenderData->LODRenderData[LODIndex].RenderSections.Num() != CachedRayTracingMaterials.Num());
+		check(RenderData->LODRenderData[LODIndex].RenderSections.Num() == CachedRayTracingMaterials.Num());
 
 		// Skip computing the mask and flags in the renderer since material didn't change
 		RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
