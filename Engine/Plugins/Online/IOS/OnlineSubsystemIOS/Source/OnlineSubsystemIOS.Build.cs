@@ -32,11 +32,12 @@ public class OnlineSubsystemIOS : ModuleRules
             );
 
 		PublicWeakFrameworks.Add("Cloudkit");
+		SwiftInteropHeader = System.IO.Path.Combine(ModuleDirectory, "Private/StoreKitSwiftInterop.h");
+		
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
 			PublicWeakFrameworks.Add("MultipeerConnectivity");
 			PrivateDependencyModuleNames.Add("MarketplaceKit");
-			SwiftInteropHeader = System.IO.Path.Combine(ModuleDirectory, "Private/StoreKitSwiftInterop.h");
 		}
 	}
 }
