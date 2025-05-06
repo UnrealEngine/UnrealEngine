@@ -50,7 +50,7 @@ public:
 
 	//////////////////////////////////////////////////
 
-	FInsightsFrontendSettings& GetSettings() { return Settings; }
+	FInsightsFrontendSettings& GetSettings();
 
 private:
 	void RegisterTabSpawners();
@@ -70,7 +70,7 @@ private:
 
 private:
 	/** An instance of the main settings. */
-	FInsightsFrontendSettings Settings;
+	TSharedPtr<FInsightsFrontendSettings> Settings;
 
 	FCreateFrontendWindowParams CreateWindowParams;
 

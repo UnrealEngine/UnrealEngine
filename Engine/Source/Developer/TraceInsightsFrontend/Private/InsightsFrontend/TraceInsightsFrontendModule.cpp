@@ -332,6 +332,18 @@ void FTraceInsightsFrontendModule::OnConnectionTabClosed(TSharedRef<SDockTab> Ta
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FInsightsFrontendSettings& FTraceInsightsFrontendModule::GetSettings()
+{
+	if (!Settings.IsValid())
+	{
+		Settings = MakeShared<FInsightsFrontendSettings>();
+	}
+
+	return *Settings;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FTraceInsightsFrontendModule::RunAutomationTests(const FString& InCmd)
 {
 #if INSIGHTS_ENABLE_AUTOMATION
