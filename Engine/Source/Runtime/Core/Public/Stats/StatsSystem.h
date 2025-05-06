@@ -42,6 +42,13 @@ namespace UE::Stats
 
 		/** Current game thread stats frame. */
 		static CORE_API TAtomic<int32> GameThreadStatsFrame;
+
+	#if STATS
+		// The engine stats system maintains its own frame counter. We need to propagate this to
+		// the end-of-pipe thread so that stat data it submits is attributed to the correct frame.
+		// This is done inside AdvanceRenderingThreadStats.
+		static CORE_API int64 StatsFrameRT;
+	#endif
 	};
 } // namespace UE::Stats
 

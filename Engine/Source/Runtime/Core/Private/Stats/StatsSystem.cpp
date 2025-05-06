@@ -22,6 +22,13 @@ DEFINE_STAT(STAT_SecondsPerCycle);
 
 namespace UE::Stats
 {
+#if STATS
+	// The engine stats system maintains its own frame counter. We need to propagate this to
+	// the end-of-pipe thread so that stat data it submits is attributed to the correct frame.
+	// This is done inside AdvanceRenderingThreadStats.
+	CORE_API int64 FStats::StatsFrameRT = 0;
+#endif
+
 	TAtomic<int32> FStats::GameThreadStatsFrame(1);
 
 	namespace Private
@@ -83,7 +90,7 @@ namespace UE::Stats
 		{
 			// There is no rendering thread, so this message is sufficient to make stats happy and don't leak memory.
 			FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventRenderThread, Frame);
-			FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, Frame);
+			FStats::StatsFrameRT = Frame;
 		}
 
 		FThreadStats::ExplicitFlush(bDiscardCallstack);

@@ -2343,7 +2343,7 @@ namespace UE::RHI::GPUProfiler
 			check(FrameState.StatsFrame.IsSet());
 			FEndOfPipeStats* Stats = FEndOfPipeStats::Get();
 
-			if (!LastStatsFrame.IsSet() || *LastStatsFrame < *FrameState.StatsFrame)
+			if (!LastStatsFrame.IsSet() || *LastStatsFrame != *FrameState.StatsFrame)
 			{
 				Stats->AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, *FrameState.StatsFrame);
 				LastStatsFrame = *FrameState.StatsFrame;
