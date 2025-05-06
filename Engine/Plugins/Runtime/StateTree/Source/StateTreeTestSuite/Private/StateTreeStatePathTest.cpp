@@ -349,7 +349,8 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 			const UE::StateTree::FActiveStatePath ExecPath = InstanceData.GetExecutionState()->GetActiveStatePath();
 			AITEST_TRUE("Has the correct number of path elements", ExecPath.Num() == 9);
 			AITEST_TRUE("Has the correct number of active states", InstanceData.GetExecutionState()->ActiveFrames.Num() == 4);
-			AITEST_TRUE("The last frame changed", TestFrameId(3));
+			//@todo Temporary reverted the frameID fixed until TransitionID
+			//AITEST_TRUE("The last frame changed", TestFrameId(3));
 			Exec.LogClear();
 		}
 		{
@@ -385,7 +386,8 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 			UE::StateTree::FActiveStatePath ExecPath = InstanceData.GetExecutionState()->GetActiveStatePath();
 			AITEST_TRUE("Has the correct number of path elements", ExecPath.Num() == 9);
 			AITEST_TRUE("Has the correct number of active states", InstanceData.GetExecutionState()->ActiveFrames.Num() == 4);
-			AITEST_TRUE("All frames are the same", TestFrameId(2));
+			//@todo Temporary reverted the frameID fixed until TransitionID
+			//AITEST_TRUE("All frames are the same", TestFrameId(2));
 			Exec.LogClear();
 		}
 		{
@@ -400,7 +402,8 @@ struct FStateTreeTest_StatePath_LinkStates : FStateTreeTestBase
 			Status = Exec.Tick(1.0f);
 			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE("Should be in the correct state", Exec.ExpectInActiveStates("Tree1Root", "Tree1RootState1", "Tree1State1StateSub1A", "Tree1Sub1", "Tree1Sub1StateLinkTree2B", "Tree2StateRoot", "Tree2RootStateSub1B", "Tree2Sub1", "Tree2Sub1State1")); 
-			AITEST_TRUE("All frames are the same", TestFrameId(3));
+			//@todo Temporary reverted the frameID fixed until TransitionID
+			//AITEST_TRUE("All frames are the same", TestFrameId(3));
 			Exec.LogClear();
 
 			PreTestFrameId();

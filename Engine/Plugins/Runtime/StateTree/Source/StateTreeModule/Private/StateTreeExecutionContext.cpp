@@ -5429,12 +5429,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				FStateTreeExecutionFrame NewFrame;
 				NewFrame.StateTree = CurrentFrame.StateTree;
 				NewFrame.RootState = NextState.LinkedState;
-				NewFrame.FrameID = UE::StateTree::FActiveFrameID(Storage.GenerateUniqueId());
 				NewFrame.ExternalDataBaseIndex = CurrentFrame.ExternalDataBaseIndex;
-
-				const FCompactStateTreeFrame* FrameInfo = NewFrame.StateTree->GetFrameFromHandle(NewFrame.RootState);
-				ensureAlwaysMsgf(FrameInfo, TEXT("The compiled data is invalid. It should contains the information for the new root frame."));
-				NewFrame.ActiveTasksStatus = FrameInfo ? FStateTreeTasksCompletionStatus(*FrameInfo) : FStateTreeTasksCompletionStatus();
 
 				// Check and prevent recursion.
 				const bool bNewFrameAlreadySelected = OutSelectionResult.GetSelectedFrames().ContainsByPredicate([&NewFrame](const FStateTreeExecutionFrame& Frame) {
@@ -5456,7 +5451,8 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 					});
 				if (ExistingFrame)
 				{
-					// Note. Do not copy the FrameID. This is a new frame and the enter/exit state should be executed.
+					NewFrame.FrameID = ExistingFrame->FrameID;
+					NewFrame.ActiveTasksStatus = ExistingFrame->ActiveTasksStatus;
 					NewFrame.ActiveInstanceIndexBase = ExistingFrame->ActiveInstanceIndexBase;
 					NewFrame.GlobalInstanceIndexBase = ExistingFrame->GlobalInstanceIndexBase;
 					NewFrame.StateParameterDataHandle = ExistingFrame->StateParameterDataHandle;
@@ -5464,7 +5460,13 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				}
 				else
 				{
-					// Since the StateTree is the same, we can access the global tasks of CurrentFrame, if they are initialized.   
+					NewFrame.FrameID = UE::StateTree::FActiveFrameID(Storage.GenerateUniqueId());
+
+					const FCompactStateTreeFrame* FrameInfo = NewFrame.StateTree->GetFrameFromHandle(NewFrame.RootState);
+					ensureAlwaysMsgf(FrameInfo, TEXT("The compiled data is invalid. It should contains the information for the new root frame."));
+					NewFrame.ActiveTasksStatus = FrameInfo ? FStateTreeTasksCompletionStatus(*FrameInfo) : FStateTreeTasksCompletionStatus();
+
+					// Since the StateTree is the same, we can access the global tasks of CurrentFrame, if they are initialized.
 					NewFrame.GlobalParameterDataHandle = CurrentFrame.GlobalParameterDataHandle;
 					NewFrame.GlobalInstanceIndexBase = CurrentFrame.GlobalInstanceIndexBase;
 					NewFrame.StateParameterDataHandle = NextState.ParameterDataHandle; // Temporary allocated earlier if did not exists.
@@ -5511,14 +5513,9 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			}
 				
 			FStateTreeExecutionFrame NewFrame;
-			NewFrame.FrameID = UE::StateTree::FActiveFrameID(Storage.GenerateUniqueId());
 			NewFrame.StateTree = NextLinkedStateAsset;
 			NewFrame.RootState = FStateTreeStateHandle::Root;
 			NewFrame.bIsGlobalFrame = true;
-
-			const FCompactStateTreeFrame* FrameInfo = NewFrame.StateTree->GetFrameFromHandle(NewFrame.RootState);
-			ensureAlwaysMsgf(FrameInfo, TEXT("The compiled data is invalid. It should contains the information for the root frame."));
-			NewFrame.ActiveTasksStatus = FrameInfo ? FStateTreeTasksCompletionStatus(*FrameInfo) : FStateTreeTasksCompletionStatus();
 
 			// Check and prevent recursion.
 			const bool bNewFrameAlreadySelected = OutSelectionResult.GetSelectedFrames().ContainsByPredicate([&NewFrame](const FStateTreeExecutionFrame& Frame) {
@@ -5542,7 +5539,8 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			bool bStartedTemporaryEvaluatorsAndGlobalTasks = false;
 			if (ExistingFrame)
 			{
-				// Note. Do not copy the FrameID. This is a new frame and the enter/exit state should be executed.
+				NewFrame.FrameID = ExistingFrame->FrameID;
+				NewFrame.ActiveTasksStatus = ExistingFrame->ActiveTasksStatus;
 				NewFrame.ActiveInstanceIndexBase = ExistingFrame->ActiveInstanceIndexBase;
 				NewFrame.GlobalInstanceIndexBase = ExistingFrame->GlobalInstanceIndexBase;
 				NewFrame.StateParameterDataHandle = ExistingFrame->StateParameterDataHandle;
@@ -5551,6 +5549,11 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			}
 			else
 			{
+				NewFrame.FrameID = UE::StateTree::FActiveFrameID(Storage.GenerateUniqueId());
+				const FCompactStateTreeFrame* FrameInfo = NewFrame.StateTree->GetFrameFromHandle(NewFrame.RootState);
+				ensureMsgf(FrameInfo, TEXT("The compiled data is invalid. It should contains the information for the root frame."));
+				NewFrame.ActiveTasksStatus = FrameInfo ? FStateTreeTasksCompletionStatus(*FrameInfo) : FStateTreeTasksCompletionStatus();
+
 				// Pass the linked state's parameters as global parameters to the linked asset.
 				NewFrame.GlobalParameterDataHandle = NextState.ParameterDataHandle;
 
