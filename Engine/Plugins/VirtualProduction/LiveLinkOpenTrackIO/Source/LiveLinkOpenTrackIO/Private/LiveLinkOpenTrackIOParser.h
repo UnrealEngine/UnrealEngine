@@ -33,6 +33,15 @@ struct FLiveLinkOpenTrackIOPayload
 	bool IsComplete() const;
 
 	/**
+	 * Returns true if any payload data exists on this struct. This is useful for detecting continuity of
+	 * data between header values. 
+	 */
+	bool HasAnyPayloadData() const
+	{
+		return Sections.Num() > 0;
+	}
+	
+	/**
 	 * Return a view into the data such that it can be passed into the CBOR or JSON parsers.
 	 *
 	 * You must ensure that you check that the payload is complete. 
