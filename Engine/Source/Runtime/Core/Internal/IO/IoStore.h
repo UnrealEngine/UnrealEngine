@@ -217,7 +217,7 @@ private:
 		static constexpr bool InlineBlockAllocation = false;
 		static constexpr const char* TagName = "IOStoreLinear";
 
-		using Allocator = TBlockAllocationLockFreeCache<BlockSize, FOsAllocator>;
+		using Allocator = TBlockAllocationLockFreeCache<BlockSize, FAlignedAllocator>;
 	};
 	using FDataAllocator = TConcurrentLinearArrayAllocator<FIOStoreAllocationTag>;
 	using FLocalAllocator = TInlineAllocator<10>;

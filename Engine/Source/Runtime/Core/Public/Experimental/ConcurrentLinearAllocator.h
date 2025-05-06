@@ -4,20 +4,12 @@
 #include <atomic>
 #include "HAL/UnrealMemory.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/MallocBinnedCommon.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Containers/LockFreeFixedSizeAllocator.h"
 #include "Misc/MemStack.h"
 
-#ifdef USE_MALLOC_BINNED3
-#	if USE_MALLOC_BINNED3
-#		define SUPPORTS_VERY_LARGE_ALIGNMENTS 0
-#	else
-#		define SUPPORTS_VERY_LARGE_ALIGNMENTS 1
-#	endif
-#else
-#	define SUPPORTS_VERY_LARGE_ALIGNMENTS 1
-#endif
 
 #if PLATFORM_HAS_ASAN_INCLUDE
 #	include <sanitizer/asan_interface.h>
@@ -38,54 +30,28 @@
 #	define IS_ASAN_ENABLED 0
 #endif
 
-struct FOsAllocator
-{
-	static constexpr bool SupportsAlignment = false;
-	static constexpr uint32 MaxAlignment	= 16;
-
-	// Indicates whether memory is acquired from the same source as used by FMalloc i.e. FMemory/FPlatformMemory::BaseAllocator().
-	// It's needed so that ConcurrentLinearAllocator could correctly account for this memory in the memory stats and tracking systems.
-	// It is 'true' by default, which is suitable for most implementations. However, if you create a custom allocator that
-	// acquires memory in a different way e.g. directly from the OS using FPlatformMemory::BinnedAllocFromOS, then you
-	// should set this variable to 'false'.
-	static constexpr bool UsesFMalloc = true;
-
-	CORE_API static void* Malloc(SIZE_T Size, uint32 Alignment);
-	CORE_API static void Free(void* Pointer, SIZE_T Size);
-};
 
 struct FAlignedAllocator
 {
 	static constexpr bool SupportsAlignment = true;
 	static constexpr bool UsesFMalloc       = true;
-	static constexpr uint32 MaxAlignment	= 256;
+	static constexpr uint32 MaxAlignment	= UE_MBC_MAX_SMALL_POOL_ALIGNMENT;
 
 	FORCEINLINE static void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
-		Alignment = FMath::Max(Alignment, (uint32)sizeof(void*));
-		Size += Alignment;
-		uint8* Result = nullptr;
-		uint8* Ptr = (uint8*)FMemory::Malloc(Size);
-		if (Ptr)
-		{
-			Result = Align(Ptr + sizeof(void*), Alignment);
-			*((void**)(Result - sizeof(void*))) = Ptr;
-		}
-
-		return Result;
+		return FMemory::Malloc(Size, Alignment);
 	}
 
 	FORCEINLINE static void Free(void* Pointer, SIZE_T Size)
 	{
-		if (Pointer)
-		{
-			void* OriginalPtr = *((void**)((uint8*)Pointer - sizeof(void*)));
-			FMemory::Free(OriginalPtr);
-		}
+		FMemory::Free(Pointer);
 	}
 };
 
-template<uint32 BlockSize, typename Allocator = FOsAllocator>
+UE_DEPRECATED(5.6, "FOsAllocator is deprecated, use FAlignedAllocator instead")
+typedef FAlignedAllocator FOsAllocator;
+
+template<uint32 BlockSize, typename Allocator = FAlignedAllocator>
 class TBlockAllocationCache
 {
 	struct FTLSCleanup
@@ -141,7 +107,7 @@ public:
 	}
 };
 
-template <uint32 BlockSize, typename Allocator = FOsAllocator>
+template <uint32 BlockSize, typename Allocator = FAlignedAllocator>
 class TBlockAllocationLockFreeCache
 {
 public:
@@ -183,7 +149,7 @@ struct FDefaultBlockAllocationTag
 	static constexpr bool InlineBlockAllocation = false;  // Inline or Noinline the BlockAllocation which can have an impact on Performance
 	static constexpr const char* TagName = "DefaultLinear";
 
-	using Allocator = TBlockAllocationLockFreeCache<BlockSize, FOsAllocator>;
+	using Allocator = TBlockAllocationLockFreeCache<BlockSize, FAlignedAllocator>;
 };
 
 // This concurrent fast linear Allocator can be used for temporary allocations that are usually produced and consumed on different threads and within the lifetime of a frame.
@@ -197,7 +163,7 @@ struct FDefaultBlockAllocationTag
 template<typename BlockAllocationTag>
 class TConcurrentLinearAllocator
 {
-	static constexpr bool SupportsFastPath = ((BlockAllocationTag::BlockSize <= (64 * 1024)) || SUPPORTS_VERY_LARGE_ALIGNMENTS) //MallocBinned3 only supports Alignment up to (64 * 1024)
+	static constexpr bool SupportsFastPath = ((BlockAllocationTag::BlockSize <= (64 * 1024)) || !USE_MALLOC_BINNED3) //MallocBinned3 doesn't guarantee 64KB alignment
 		&& FMath::IsPowerOfTwo(BlockAllocationTag::BlockSize) //Aligndown only works with Pow2
 		&& !IS_ASAN_ENABLED && !BlockAllocationTag::RequiresAccurateSize // Only enabled when not using ASAN or when the Size of an allocation is not required 
 		&& BlockAllocationTag::Allocator::SupportsAlignment; //The allocator needs to align the BlockHeader by Blocksize to find the BlockHeader

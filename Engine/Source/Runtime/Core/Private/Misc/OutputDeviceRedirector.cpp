@@ -41,7 +41,7 @@ struct FOutputDeviceBlockAllocationTag : FDefaultBlockAllocationTag
 {
 	static constexpr const char* TagName = "OutputDeviceLinear";
 
-	using Allocator = FOsAllocator;
+	using Allocator = FAlignedAllocator;
 };
 
 struct FOutputDeviceLinearAllocator

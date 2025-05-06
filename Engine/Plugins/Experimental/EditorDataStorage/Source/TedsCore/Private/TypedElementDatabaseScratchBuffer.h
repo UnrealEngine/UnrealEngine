@@ -21,7 +21,7 @@ namespace UE::Editor::DataStorage
 			static constexpr bool InlineBlockAllocation = true;  // Inline or Noinline the BlockAllocation which can have an impact on Performance
 			static constexpr const char* TagName = "TedsScratchBuffer";
 	
-			using Allocator = TBlockAllocationLockFreeCache<BlockSize, FOsAllocator>;
+			using Allocator = TBlockAllocationLockFreeCache<BlockSize, FAlignedAllocator>;
 		};
 		using MemoryAllocator = TConcurrentLinearBulkObjectAllocator<FAllocationTag>;
 	

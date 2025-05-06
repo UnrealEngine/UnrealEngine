@@ -17,7 +17,7 @@ struct FCommandListBaseBlockAllocationTag
 	static constexpr bool InlineBlockAllocation = false;  // Inline or Noinline the BlockAllocation which can have an impact on Performance
 	static constexpr const char* TagName = "RHICommandListBaseAllocator";
 
-	using Allocator = TBlockAllocationLockFreeCache<BlockSize, FOsAllocator>;
+	using Allocator = TBlockAllocationLockFreeCache<BlockSize, FAlignedAllocator>;
 };
 
 using FRHICmdListBaseArrayAllocator = TConcurrentLinearArrayAllocator<FCommandListBaseBlockAllocationTag>;

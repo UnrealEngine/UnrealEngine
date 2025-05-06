@@ -60,7 +60,7 @@ struct FSceneRenderingBlockAllocationTag
 	static constexpr bool InlineBlockAllocation = false;  // Inline or Noinline the BlockAllocation which can have an impact on Performance
 	static constexpr const char* TagName = "SceneRenderingAllocator";
 
-	using Allocator = TBlockAllocationLockFreeCache<BlockSize, FOsAllocator>;
+	using Allocator = TBlockAllocationLockFreeCache<BlockSize, FAlignedAllocator>;
 };
 
 using FSceneRenderingBulkObjectAllocator = TConcurrentLinearBulkObjectAllocator<FSceneRenderingBlockAllocationTag>;

@@ -45,7 +45,7 @@
 
 #define UE_MBC_MIN_SMALL_POOL_ALIGNMENT					16	// Minimum alignment of bins
 #define UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT			4	// Alignment of bins, expressed as a shift
-#define UE_MBC_MAX_SMALL_POOL_ALIGNMENT					128
+#define UE_MBC_MAX_SMALL_POOL_ALIGNMENT					256
 
 #if !defined(AGGRESSIVE_MEMORY_SAVING)
 #	error "AGGRESSIVE_MEMORY_SAVING must be defined"
