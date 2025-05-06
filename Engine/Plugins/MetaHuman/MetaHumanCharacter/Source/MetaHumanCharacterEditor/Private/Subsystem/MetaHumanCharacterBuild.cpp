@@ -973,78 +973,80 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 
 		bool bWasSuccessful = false;
 		Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
-			[&bWasSuccessful, Instance, Collection](EMetaHumanCharacterAssetsUnpackResult Result)
+			[&bWasSuccessful, Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, InParams](EMetaHumanCharacterAssetsUnpackResult Result)
 			{
 				bWasSuccessful = Result == EMetaHumanCharacterAssetsUnpackResult::Succeeded;
 
-				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection]()
+				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, bWasSuccessful, GeneratedBlueprint, InMetaHumanCharacter, InParams]()
 					{
 						Instance->TryUnpack(Collection->GetUnpackFolder());
+
+						// Update the BP if everything was unpacked successfully
+						// NOTE: keep this block in the lambda as the UEFN pipeline requires UpdateActorBlueprint() to be called 
+						// in the scope of UnpackAssets() to have a valid reference to the mounted UEFN plugin
+						if (bWasSuccessful)
+						{
+							// Protect the objects in these TSets from being deleted in case a GC is triggered while copying
+							FGCScopeGuard GCGuard;
+
+							// Copy dependencies from the plugin assets
+							// Note that we do this *before* updating the BP components since resolving references trigger multiple post edit events
+							// This is particularly problematic for Groom Components who rebuild on every event and may result in crashes from race conditions
+							if (Instance != nullptr && !InParams.CommonFolderPath.IsEmpty())
+							{
+								// Gather the root objects of the assembled output
+								TArray<UObject*> RootObjects;
+								const FInstancedStruct& AssemblyOutput = Instance->GetAssemblyOutput();
+								CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
+								RootObjects.Add(GeneratedBlueprint);
+
+								TSet<UObject*> AllAssetDependencies;
+								CollectDependencies(RootObjects, AllAssetDependencies);
+
+								TSet<UObject*> PluginDependencies;
+								TSet<UObject*> UnpackedDependencies;
+
+								// Select the packages of the objects that are in the plugin content
+								Algo::CopyIf(AllAssetDependencies, PluginDependencies,
+									[](const UObject* Obj) -> bool
+									{
+										const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
+										return PackageRoot == UE_PLUGIN_NAME;
+									});
+
+								// Select the packages of the objects that are in the plugin content
+								// The following is based on the assumption that unpacked assets were create in the project and do not reference any non-assembled assets
+								const FString UnpackFolder = Collection->GetUnpackFolder();
+								Algo::CopyIf(AllAssetDependencies, UnpackedDependencies,
+									[UnpackFolder](const UObject* Obj) -> bool
+									{
+										const FString PackageName = Obj->GetPackage()->GetName();
+										return PackageName.StartsWith(UnpackFolder);
+									});
+
+								// Add the root objects to get the full array of everything unpacked by the assembly
+								UnpackedDependencies.Append(RootObjects);
+
+								TMap<UObject*, UObject*> DuplicatedDependencies;
+								DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
+									[](const UObject* Obj) -> bool
+									{
+										return true;
+									});
+							}
+
+							Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
+
+							// Recompile the BP since some of its references were updated to point to the common assets
+							const FBPCompileRequest Request(GeneratedBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
+							FBlueprintCompilationManager::CompileSynchronously(Request);
+							GeneratedBlueprint->PreEditChange(nullptr);
+							GeneratedBlueprint->PostEditChange();
+
+							UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, InParams.PipelineOverride->GetClass());
+						}
 					});
 			}));
-
-		// Update the BP if everything was unpacked successfully
-		if (bWasSuccessful)
-		{
-			// Protect the objects in these TSets from being deleted in case a GC is triggered while copying
-			FGCScopeGuard GCGuard;
-
-			// Copy dependencies from the plugin assets
-			// Note that we do this *before* updating the BP components since resolving references trigger multiple post edit events
-			// This is particularly problematic for Groom Components who rebuild on every event and may result in crashes from race conditions
-			if (Instance != nullptr && !InParams.CommonFolderPath.IsEmpty())
-			{
-				// Gather the root objects of the assembled output
-				TArray<UObject*> RootObjects;
-				const FInstancedStruct& AssemblyOutput = Instance->GetAssemblyOutput();
-				CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
-				RootObjects.Add(GeneratedBlueprint);
-
-				TSet<UObject*> AllAssetDependencies;
-				CollectDependencies(RootObjects, AllAssetDependencies);
-
-				TSet<UObject*> PluginDependencies;
-				TSet<UObject*> UnpackedDependencies;
-
-				// Select the packages of the objects that are in the plugin content
-				Algo::CopyIf(AllAssetDependencies, PluginDependencies,
-					[](const UObject* Obj) -> bool
-					{
-						const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
-						return PackageRoot == UE_PLUGIN_NAME;
-					});
-
-				// Select the packages of the objects that are in the plugin content
-				// The following is based on the assumption that unpacked assets were create in the project and do not reference any non-assembled assets
-				const FString UnpackFolder = Collection->GetUnpackFolder();
-				Algo::CopyIf(AllAssetDependencies, UnpackedDependencies,
-					[UnpackFolder](const UObject* Obj) -> bool
-					{
-						const FString PackageName = Obj->GetPackage()->GetName();
-						return PackageName.StartsWith(UnpackFolder);
-					});
-
-				// Add the root objects to get the full array of everything unpacked by the assembly
-				UnpackedDependencies.Append(RootObjects);
-
-				TMap<UObject*, UObject*> DuplicatedDependencies;
-				DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
-					[](const UObject* Obj) -> bool
-					{
-						return true;
-					});
-			}
-
-			Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
-
-			// Recompile the BP since some of its references were updated to point to the common assets
-			const FBPCompileRequest Request(GeneratedBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
-			FBlueprintCompilationManager::CompileSynchronously(Request);
-			GeneratedBlueprint->PreEditChange(nullptr);
-			GeneratedBlueprint->PostEditChange();
-
-			UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, InParams.PipelineOverride->GetClass());
-		}
 
 		const FText SuccessMessageText = LOCTEXT("CharacterAssemblySucceeded", "MetaHuman Character assembly succeeded");
 		const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
