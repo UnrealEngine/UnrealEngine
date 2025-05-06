@@ -755,6 +755,10 @@ FString UKismetStringLibrary::DiffString(const FString& First, const FString& Se
 		{
 			return TAttribute<TArray<FTokenizedStringNode>>::CreateLambda([String]()->TArray<FTokenizedStringNode>
 			{
+				if(String.IsEmpty())
+				{
+					return {};
+				}
 				return {FTokenizedStringNode{String}};
 			});
 		}
