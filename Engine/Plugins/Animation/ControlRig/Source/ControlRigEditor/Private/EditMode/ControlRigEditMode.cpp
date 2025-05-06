@@ -502,10 +502,13 @@ void FControlRigEditMode::Enter()
 		}
 	}
 
-	UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
-	UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(
-		"LevelEditor.ViewportToolbar.Show");
-
+	if (&Owner->GetToolkitHost()->GetEditorModeManager() == &GLevelEditorModeTools())
+	{
+		UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
+		UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(
+			"LevelEditor.ViewportToolbar.Show");
+	}
+	
 	RegisterPendingFocusMode();
 
 	// initialize the gizmo context
