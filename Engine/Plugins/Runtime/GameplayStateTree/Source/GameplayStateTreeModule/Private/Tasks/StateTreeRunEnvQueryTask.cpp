@@ -4,9 +4,17 @@
 
 #include "EnvironmentQuery/EnvQuery.h"
 #include "EnvironmentQuery/EnvQueryManager.h"
+#include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeExecutionContext.h"
 
 #define LOCTEXT_NAMESPACE "GameplayStateTree"
+
+FStateTreeRunEnvQueryTask::FStateTreeRunEnvQueryTask()
+{
+	bShouldCallTick = false;
+	bShouldCopyBoundPropertiesOnTick = false;
+	bShouldCopyBoundPropertiesOnExitState = false;
+}
 
 EStateTreeRunStatus FStateTreeRunEnvQueryTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
@@ -24,49 +32,42 @@ EStateTreeRunStatus FStateTreeRunEnvQueryTask::EnterState(FStateTreeExecutionCon
 	}
 
 	InstanceData.RequestId = Request.Execute(InstanceData.RunMode,
-		FQueryFinishedSignature::CreateLambda([InstanceDataRef = Context.GetInstanceDataStructRef(*this)](TSharedPtr<FEnvQueryResult> QueryResult) mutable
+		FQueryFinishedSignature::CreateLambda([WeakContext = Context.MakeWeakExecutionContext()](TSharedPtr<FEnvQueryResult> QueryResult) mutable
+		{
+			const FStateTreeStrongExecutionContext StrongContext = WeakContext.MakeStrongExecutionContext();
+			if (FInstanceDataType* InstanceDataPtr = StrongContext.GetInstanceDataPtr<FInstanceDataType>())
 			{
-				if (FInstanceDataType* InstanceData = InstanceDataRef.GetPtr())
-				{
-					InstanceData->QueryResult = QueryResult;
-					InstanceData->RequestId = INDEX_NONE;
-				}
-			}));
-	return InstanceData.RequestId != INDEX_NONE ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
-}
+				InstanceDataPtr->RequestId = INDEX_NONE;
 
-EStateTreeRunStatus FStateTreeRunEnvQueryTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
-{
-	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	if (InstanceData.QueryResult)
-	{
-		if (InstanceData.QueryResult->IsSuccessful())
-		{
-			auto [VectorPtr, ActorPtr, ArrayOfVector, ArrayOfActor] = InstanceData.Result.GetMutablePtrTuple<FVector, AActor*, TArray<FVector>, TArray<AActor*>>(Context);
-			if (VectorPtr)
-			{
-				*VectorPtr = InstanceData.QueryResult->GetItemAsLocation(0);
+				bool bSuccess = false;
+				if (QueryResult && QueryResult->IsSuccessful())
+				{
+					auto [VectorPtr, ActorPtr, ArrayOfVector, ArrayOfActor] = InstanceDataPtr->Result.GetPtrTupleFromStrongExecutionContext<FVector,AActor*, TArray<FVector>, TArray<AActor*>>(StrongContext);
+					if (VectorPtr)
+					{
+						*VectorPtr = QueryResult->GetItemAsLocation(0);
+					}
+					else if (ActorPtr)
+					{
+						*ActorPtr = QueryResult->GetItemAsActor(0);
+					}
+					else if (ArrayOfVector)
+					{
+						QueryResult->GetAllAsLocations(*ArrayOfVector);
+					}
+					else if (ArrayOfActor)
+					{
+						QueryResult->GetAllAsActors(*ArrayOfActor);
+					}
+
+					bSuccess = true;
+				}
+
+				StrongContext.FinishTask(bSuccess ? EStateTreeFinishTaskType::Succeeded : EStateTreeFinishTaskType::Failed);
 			}
-			else if (ActorPtr)
-			{
-				*ActorPtr = InstanceData.QueryResult->GetItemAsActor(0);
-			}
-			else if (ArrayOfVector)
-			{
-				InstanceData.QueryResult->GetAllAsLocations(*ArrayOfVector);
-			}
-			else if (ArrayOfActor)
-			{
-				InstanceData.QueryResult->GetAllAsActors(*ArrayOfActor);
-			}
-			return EStateTreeRunStatus::Succeeded;
-		}
-		else
-		{
-			return EStateTreeRunStatus::Failed;
-		}
-	}
-	return EStateTreeRunStatus::Running;
+		}));
+
+	return InstanceData.RequestId != INDEX_NONE ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
 }
 
 void FStateTreeRunEnvQueryTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
@@ -80,7 +81,6 @@ void FStateTreeRunEnvQueryTask::ExitState(FStateTreeExecutionContext& Context, c
 		}
 		InstanceData.RequestId = INDEX_NONE;
 	}
-	InstanceData.QueryResult.Reset();
 }
 
 #if WITH_EDITOR

@@ -869,11 +869,11 @@ struct FCompactStateTreeState
 	uint8 bHasTickTasksOnlyOnEvents : 1 = false;
 	
 	
-	/** True if any global tasks request a tick every frame. */
+	/** True if any state tasks request a tick every frame. */
 	uint8 bCachedRequestTick : 1 = false;
 
 	/**
-	 * True if any global tasks request a tick every frame but only if there are events.
+	 * True if any state tasks request a tick every frame but only if there are events.
 	 * No effect if bCachedRequestTick is true.
 	 */
 	uint8 bCachedRequestTickOnlyOnEvents : 1 = false;

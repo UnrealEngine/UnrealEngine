@@ -3,10 +3,8 @@
 #pragma once
 
 #include "StateTreeTaskBase.h"
-
-#include "EnvironmentQuery/EnvQueryTypes.h"
-#include "NativeGameplayTags.h"
 #include "StateTreePropertyRef.h"
+#include "EnvironmentQuery/EnvQueryTypes.h"
 
 #include "StateTreeRunEnvQueryTask.generated.h"
 
@@ -35,8 +33,6 @@ struct FStateTreeRunEnvQueryInstanceData
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	TEnumAsByte<EEnvQueryRunMode::Type> RunMode = EEnvQueryRunMode::SingleResult;
 
-	TSharedPtr<FEnvQueryResult> QueryResult = nullptr;
-
 	int32 RequestId = INDEX_NONE;
 };
 
@@ -54,10 +50,11 @@ struct FStateTreeRunEnvQueryTask : public FStateTreeTaskCommonBase
 
 	using FInstanceDataType = FStateTreeRunEnvQueryInstanceData;
 
+	FStateTreeRunEnvQueryTask();
+
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 
 #if WITH_EDITOR
