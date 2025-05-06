@@ -4,6 +4,7 @@
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendTransform.h"
 
 
@@ -21,6 +22,7 @@ namespace Metasound::Engine
 		virtual const FMetasoundFrontendInterface& GetInterface() const override;
 		virtual bool IsDeprecated() const override;
 		virtual bool UpdateRootGraphInterface(Frontend::FDocumentHandle InDocument) const override;
+		virtual bool UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) const override;
 
 	private:
 		FMetasoundFrontendInterface Interface;

@@ -1684,6 +1684,22 @@ bool FMetaSoundFrontendDocumentBuilder::AddInterface(FName InterfaceName)
 			return true;
 		}
 
+		// Get all versions of the interface, excluding the latest
+		TArray<FMetasoundFrontendVersion> PreviousVersions = ISearchEngine::Get().FindAllRegisteredInterfacesWithName(Interface.Metadata.Version.Name);
+		PreviousVersions.Remove(Interface.Metadata.Version);
+
+		// Collect the metasound frontend interface definitions registered to the previous versions
+		TArray<FMetasoundFrontendInterface> PreviousVersionInterfaces;
+
+		for (const FMetasoundFrontendVersion& PreviousVersion : PreviousVersions)
+		{
+			FMetasoundFrontendInterface PreviousVersionInterface;
+			if (IInterfaceRegistry::Get().FindInterface(GetInterfaceRegistryKey(PreviousVersion), PreviousVersionInterface))
+			{
+				PreviousVersionInterfaces.Add(MoveTemp(PreviousVersionInterface));
+			}
+		}
+
 		const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(Interface.Metadata.Version);
 		if (const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(Key))
 		{
@@ -1696,9 +1712,10 @@ bool FMetaSoundFrontendDocumentBuilder::AddInterface(FName InterfaceName)
 				return false;
 			}
 
+			// Remove old versions and add new interfaces simultaneously to support node reconnection
 			TArray<FMetasoundFrontendInterface> InterfacesToAdd;
 			InterfacesToAdd.Add(Entry->GetInterface());
-			FModifyInterfaceOptions Options({ }, MoveTemp(InterfacesToAdd));
+			FModifyInterfaceOptions Options(MoveTemp(PreviousVersionInterfaces), MoveTemp(InterfacesToAdd));
 			return ModifyInterfaces(MoveTemp(Options));
 		}
 	}

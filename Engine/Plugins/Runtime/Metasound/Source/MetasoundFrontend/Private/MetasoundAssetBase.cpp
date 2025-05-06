@@ -160,14 +160,14 @@ namespace Metasound
 				}
 			}
 
-			bool UpdateDocumentInterface(const TArray<const IInterfaceRegistryEntry*>& InUpgradePath, const FMetasoundFrontendVersion& InterfaceVersion, FDocumentHandle InDocument)
+			bool UpdateDocumentInterface(const TArray<const IInterfaceRegistryEntry*>& InUpgradePath, const FMetasoundFrontendVersion& InterfaceVersion, FMetaSoundFrontendDocumentBuilder& Builder)
 			{
 				const FMetasoundFrontendVersionNumber* LastVersionUpdated = nullptr;
 				for (const IInterfaceRegistryEntry* Entry : InUpgradePath)
 				{
 					if (ensure(nullptr != Entry))
 					{
-						if (Entry->UpdateRootGraphInterface(InDocument))
+						if (Entry->UpdateRootGraphInterface(Builder))
 						{
 							LastVersionUpdated = &Entry->GetInterface().Metadata.Version.Number;
 						}
@@ -176,10 +176,11 @@ namespace Metasound
 
 				if (LastVersionUpdated)
 				{
+					const FMetasoundFrontendClassMetadata& Metadata = Builder.GetMetasoundAsset().GetDocumentChecked().RootGraph.Metadata;
 #if WITH_EDITOR
-					const FString AssetName = *InDocument->GetRootGraphClass().Metadata.GetDisplayName().ToString();
+					const FString AssetName = *Metadata.GetDisplayName().ToString();
 #else
-					const FString AssetName = *InDocument->GetRootGraphClass().Metadata.GetClassName().ToString();
+					const FString AssetName = *Metadata.GetClassName().ToString();
 #endif // !WITH_EDITOR
 					UE_LOG(LogMetaSound, Display, TEXT("Asset '%s' interface '%s' updated: '%s' --> '%s'"),
 						*AssetName,
@@ -563,7 +564,7 @@ bool FMetasoundAssetBase::VersionAsset(FMetaSoundFrontendDocumentBuilder& Builde
 
 			for (const FMetasoundFrontendVersion& Version : Versions)
 			{
-				bPassUpdated |= TryUpdateInterfaceFromVersion(Version);
+				bPassUpdated |= TryUpdateInterfaceFromVersion(Version, Builder);
 			}
 
 			bInterfaceUpdated |= bPassUpdated;
@@ -998,7 +999,7 @@ bool FMetasoundAssetBase::AutoUpdate(bool bInLogWarningsOnDroppedConnection)
 #endif // !WITH_EDITORONLY_DATA
 }
 
-bool FMetasoundAssetBase::TryUpdateInterfaceFromVersion(const FMetasoundFrontendVersion& Version)
+bool FMetasoundAssetBase::TryUpdateInterfaceFromVersion(const FMetasoundFrontendVersion& Version, FMetaSoundFrontendDocumentBuilder& Builder)
 {
 	using namespace Metasound::Frontend;
 	using namespace AssetBasePrivate;
@@ -1008,7 +1009,7 @@ bool FMetasoundAssetBase::TryUpdateInterfaceFromVersion(const FMetasoundFrontend
 	{
 		TArray<const IInterfaceRegistryEntry*> UpgradePath;
 		GetUpdatePathForDocument(Version, TargetInterface.Metadata.Version, UpgradePath);
-		const bool bUpdated = UpdateDocumentInterface(UpgradePath, Version, GetDocumentHandle());
+		const bool bUpdated = UpdateDocumentInterface(UpgradePath, Version, Builder);
 		ensureMsgf(bUpdated, TEXT("Target interface '%s' was out-of-date but interface failed to be updated"), *TargetInterface.Metadata.Version.ToString());
 		return bUpdated;
 	}

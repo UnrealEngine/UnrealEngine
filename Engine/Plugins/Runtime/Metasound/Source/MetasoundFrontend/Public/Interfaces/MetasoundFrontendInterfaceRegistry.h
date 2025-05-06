@@ -32,7 +32,10 @@ namespace Metasound::Frontend
 		virtual FName GetRouterName() const = 0;
 
 		// How to update a given document if versioning is required to this interface from a deprecated version.
-		virtual bool UpdateRootGraphInterface(FDocumentHandle InDocument) const = 0;
+		UE_DEPRECATED(5.7, "Please implement UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) instead")
+		virtual bool UpdateRootGraphInterface(FDocumentHandle InDocument) const { return false; };
+
+		virtual bool UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) const = 0;
 	};
 
 	class FInterfaceRegistryTransaction

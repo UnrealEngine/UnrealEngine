@@ -69,7 +69,18 @@ namespace Metasound::Engine
 		{
 			return UpdateTransform->Transform(InDocument);
 		}
+		
 		return false;
+	}
+
+	bool FInterfaceRegistryEntry::UpdateRootGraphInterface(FMetaSoundFrontendDocumentBuilder& InDocumentBuilder) const
+	{
+		if (UpdateTransform.IsValid())
+		{
+			return UpdateRootGraphInterface(InDocumentBuilder.GetMetasoundAsset().GetDocumentHandle());
+		}
+
+		return InDocumentBuilder.AddInterface(GetInterface().Metadata.Version.Name);
 	}
 
 	void RegisterAudioFormatInterfaces()
