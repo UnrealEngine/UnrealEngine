@@ -1269,7 +1269,9 @@ namespace UE::MLDeformer
 		}
 		else if (Property->GetFName() == UMLDeformerModel::GetMaxTrainingFramesPropertyName())
 		{
+			UpdateNumTrainingFrames();
 			SetResamplingInputOutputsNeeded(true);
+			GetEditor()->GetModelDetailsView()->ForceRefresh();
 		}
 		else
 		if (Property->GetFName() == UMLDeformerModel::GetBoneIncludeListPropertyName() ||

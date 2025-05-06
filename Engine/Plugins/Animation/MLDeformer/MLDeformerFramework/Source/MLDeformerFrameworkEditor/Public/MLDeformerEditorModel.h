@@ -1348,6 +1348,7 @@ namespace UE::MLDeformer
 
 		// Perform the training.
 		// This will trigger the Python class train function to be called.
+		EditorModel->TriggerInputAssetChanged(false);
 		TrainingModelClass* TrainingModel = Cast<TrainingModelClass>(TrainingModels.Last()->GetDefaultObject());
 		TrainingModel->Init(EditorModel);
 		const int32 ReturnCode = TrainingModel->Train();
