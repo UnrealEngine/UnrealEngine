@@ -137,7 +137,7 @@ namespace Jupiter.Controllers
 					}
 					else
 					{
-						_logger.LogWarning("Subnet {Subnet} in rule {Rule} does not to be in a CIDR format", subnet, rule.Name);
+						_logger.LogWarning("Subnet {Subnet} in rule {Rule} is not in a CIDR format", subnet, rule.Name);
 					}
 				}
 

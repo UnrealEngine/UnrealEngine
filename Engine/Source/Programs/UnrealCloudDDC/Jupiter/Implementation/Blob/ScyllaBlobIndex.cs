@@ -197,6 +197,35 @@ public class ScyllaBlobIndex : IBlobIndex
 		}
 	}
 
+	public async IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+	{
+		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_all_blob_references");
+
+		string cqlOptions = _scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
+
+		foreach (ScyllaBlobIncomingReference incomingReference in await _mapper.FetchAsync<ScyllaBlobIncomingReference>(cqlOptions))
+		{
+			NamespaceId ns = new NamespaceId(incomingReference.Namespace);
+			ScyllaBlobIncomingReference.BlobReferenceType referenceType = (ScyllaBlobIncomingReference.BlobReferenceType)incomingReference.ReferenceType;
+			if (referenceType == ScyllaBlobIncomingReference.BlobReferenceType.Ref)
+			{
+				if (incomingReference.BucketId == null)
+				{
+					continue;
+				}
+				yield return (ns, new RefBlobReference(new BlobId(incomingReference.BlobId), new BucketId(incomingReference.BucketId), new RefId(StringUtils.FormatAsHexString(incomingReference.ReferenceId))));
+			}
+			else if (referenceType == ScyllaBlobIncomingReference.BlobReferenceType.Blob)
+			{
+				yield return (ns, new BlobToBlobReference(new BlobId(incomingReference.BlobId), new BlobId(incomingReference.ReferenceId)));
+			}
+			else
+			{
+				throw new NotImplementedException("Unknown blob reference type");
+			}
+		}
+	}
+
 	public async Task<List<string>> GetBlobRegionsAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken)
 	{
 		List<string> regions = new List<string>();
@@ -258,11 +287,11 @@ public class ScyllaBlobIndex : IBlobIndex
 				{
 					continue;
 				}
-				yield return new RefBlobReference(new BucketId(incomingReference.BucketId), new RefId(StringUtils.FormatAsHexString(incomingReference.ReferenceId)));
+				yield return new RefBlobReference(new BlobId(incomingReference.BlobId), new BucketId(incomingReference.BucketId), new RefId(StringUtils.FormatAsHexString(incomingReference.ReferenceId)));
 			}
 			else if (referenceType == ScyllaBlobIncomingReference.BlobReferenceType.Blob)
 			{
-				yield return new BlobToBlobReference(new BlobId(incomingReference.ReferenceId));
+				yield return new BlobToBlobReference(new BlobId(incomingReference.BlobId), new BlobId(incomingReference.ReferenceId));
 			}
 			else
 			{
@@ -280,7 +309,7 @@ public class ScyllaBlobIndex : IBlobIndex
 					BucketId bucket = new BucketId(scyllaObjectReference.Bucket);
 					RefId key = new RefId(scyllaObjectReference.Key);
 					await AddRefToBlobsAsync(ns, bucket, key, new[] { id }, cancellationToken);
-					yield return new RefBlobReference(bucket, key);
+					yield return new RefBlobReference(id, bucket, key);
 				}
 			}
 		}
@@ -320,22 +349,21 @@ public class ScyllaBlobIndex : IBlobIndex
 			for (int i = 0; i < countOfReferencesToRemove; i++)
 			{
 				BaseBlobReference baseRef = referencesToRemove[i];
-				ScyllaBlobIncomingReference incomingReference;
-
+				byte[] refId;
 				if (baseRef is RefBlobReference refBlobReference)
 				{
-					incomingReference = new ScyllaBlobIncomingReference(nsAsString, id, refBlobReference.Key, refBlobReference.Bucket);
+					refId = StringUtils.ToHashFromHexString(refBlobReference.Key.ToString());
 				}
 				else if (baseRef is BlobToBlobReference blobToBlobReference)
 				{
-					incomingReference = new ScyllaBlobIncomingReference(nsAsString, id, blobToBlobReference.Blob);
+					refId = blobToBlobReference.Blob.HashData;
 				}
 				else
 				{
 					throw new NotImplementedException("Unknown blob reference type");
 				}
 
-				removeRefTasks[i] = _mapper.DeleteAsync<ScyllaBlobIncomingReference>(incomingReference);
+				removeRefTasks[i] = _mapper.DeleteAsync<ScyllaBlobIncomingReference>("WHERE namespace = ? AND blob_id = ? AND reference_id = ?", nsAsString, id.HashData, refId);
 			}
 
 			await Task.WhenAll(removeRefTasks);

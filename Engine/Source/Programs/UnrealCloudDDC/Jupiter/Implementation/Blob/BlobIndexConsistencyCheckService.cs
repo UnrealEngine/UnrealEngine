@@ -30,7 +30,7 @@ namespace Jupiter.Implementation
 
 		protected override bool ShouldStartPolling()
 		{
-			return _settings.CurrentValue.EnableBlobIndexChecks;
+			return _settings.CurrentValue.EnableBlobIndexChecks || _settings.CurrentValue.EnableBlobReferenceChecks;
 		}
 
 		public BlobIndexConsistencyCheckService(IOptionsMonitor<ConsistencyCheckSettings> settings, IOptionsMonitor<JupiterSettings> jupiterSettings, ILeaderElection leaderElection, IBlobIndex blobIndex, IBlobService blobService, Tracer tracer, ILogger<BlobIndexConsistencyCheckService> logger) : base(serviceName: nameof(BlobIndexConsistencyCheckService), TimeSpan.FromSeconds(settings.CurrentValue.ConsistencyCheckPollFrequencySeconds), new BlobIndexConsistencyState(), logger)
@@ -46,7 +46,8 @@ namespace Jupiter.Implementation
 
 		public override async Task<bool> OnPollAsync(BlobIndexConsistencyState state, CancellationToken cancellationToken)
 		{
-			if (!_settings.CurrentValue.EnableBlobIndexChecks)
+			bool shouldEnable = _settings.CurrentValue.EnableBlobIndexChecks || _settings.CurrentValue.EnableBlobReferenceChecks;
+			if (!shouldEnable)
 			{
 				_logger.LogInformation("Skipped running blob index consistency check as it is disabled");
 				return false;
@@ -58,9 +59,59 @@ namespace Jupiter.Implementation
 				return false;
 			}
 
-			await RunConsistencyCheckAsync(cancellationToken);
+			if (!_settings.CurrentValue.EnableBlobReferenceChecks)
+			{
+				await RunConsistencyCheckBlobReferencesAsync(cancellationToken);
+			}
+			if (!_settings.CurrentValue.EnableBlobIndexChecks)
+			{
+				await RunConsistencyCheckAsync(cancellationToken);
+			}
 
 			return true;
+		}
+
+		private async Task RunConsistencyCheckBlobReferencesAsync(CancellationToken cancellationToken)
+		{
+			ulong countOfBlobsChecked = 0;
+			ulong countOfIncorrectBlobsFound = 0;
+
+			_logger.LogInformation("Blob References Consistency check started.");
+			await Parallel.ForEachAsync(_blobIndex.GetAllBlobReferencesAsync(cancellationToken), new ParallelOptions
+			{
+				CancellationToken = cancellationToken,
+				MaxDegreeOfParallelism = _settings.CurrentValue.BlobIndexMaxParallelOperations,
+			},
+				async (tuple, token) =>
+				{
+					(NamespaceId ns, BaseBlobReference blobReference) = tuple;
+					BlobId blobIdentifier = blobReference.SourceBlob;
+					Interlocked.Increment(ref countOfBlobsChecked);
+
+					if (countOfBlobsChecked % 100 == 0)
+					{
+						_logger.LogInformation("Consistency check running on blob references, count of blobs processed so far: {CountOfBlobs}", countOfBlobsChecked);
+					}
+
+					using TelemetrySpan scope = _tracer.StartActiveSpan("consistency_check.blob_references").SetAttribute("resource.name", $"{ns}.{blobIdentifier}").SetAttribute("operation.name", "consistency_check.blob_references");
+
+					try
+					{
+						bool exists = await _blobIndex.BlobExistsInRegionAsync(ns, blobIdentifier, cancellationToken: token);
+						if (!exists)
+						{
+							Interlocked.Increment(ref countOfIncorrectBlobsFound);
+							_logger.LogWarning("Blob {Blob} in namespace {Namespace} had entries in the ref table but does not exist.", blobIdentifier, ns);
+						}
+					}
+					catch (Exception e)
+					{
+						_logger.LogWarning(e, "Unknown exception {Exception} when checking reference consistency for blob {Blob} in namespace {Namespace}", e, blobIdentifier, ns);
+					}
+				}
+			);
+
+			_logger.LogInformation("Blob References Consistency check finished, found {CountOfIncorrectBlobs} incorrect blobs. Processed {CountOfBlobs} blobs.", countOfIncorrectBlobsFound, countOfBlobsChecked);
 		}
 
 		private async Task RunConsistencyCheckAsync(CancellationToken cancellationToken)

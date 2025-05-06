@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +29,7 @@ namespace Jupiter.Implementation.Blob
 		Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId blobIdentifier, string? region = null, CancellationToken cancellationToken = default);
 		IAsyncEnumerable<(NamespaceId, BlobId)> GetAllBlobsAsync(CancellationToken cancellationToken = default);
 
+		IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync(CancellationToken cancellationToken = default);
 		IAsyncEnumerable<BaseBlobReference> GetBlobReferencesAsync(NamespaceId ns, BlobId id, CancellationToken cancellationToken = default);
 		Task AddRefToBlobsAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId[] blobs, CancellationToken cancellationToken = default);
 
@@ -40,14 +42,44 @@ namespace Jupiter.Implementation.Blob
 		Task<BucketStats> CalculateBucketStatisticsAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default);
 	}
 
-	public abstract class BaseBlobReference
+	public abstract class BaseBlobReference : IEquatable<BaseBlobReference>
 	{
+		protected BaseBlobReference(BlobId sourceBlob)
+		{
+			SourceBlob = sourceBlob;
+		}
 
+		public BlobId SourceBlob { get; init; }
+
+		public override bool Equals(object? o)
+		{
+			if (o is BaseBlobReference baseBlob)
+			{
+				return Equals(baseBlob);
+			}
+
+			return false;
+		}
+
+		public override int GetHashCode()
+		{
+			return SourceBlob.GetHashCode();
+		}
+
+		public virtual bool Equals(BaseBlobReference? other)
+		{
+			if (other != null && other.SourceBlob.Equals(SourceBlob))
+			{
+				return true;
+			}
+
+			return false;
+		}
 	}
 
 	public class RefBlobReference : BaseBlobReference
 	{
-		public RefBlobReference(BucketId bucket, RefId key)
+		public RefBlobReference(BlobId sourceBlob, BucketId bucket, RefId key) : base(sourceBlob)
 		{
 			Bucket = bucket;
 			Key = key;
@@ -55,15 +87,33 @@ namespace Jupiter.Implementation.Blob
 
 		public BucketId Bucket { get; set; }
 		public RefId Key { get; set; }
+		public override bool Equals(BaseBlobReference? other)
+		{
+			if (other is RefBlobReference otherRefBlob)
+			{
+				return otherRefBlob.Key.Equals(Key) && otherRefBlob.Bucket.Equals(Bucket) && otherRefBlob.SourceBlob.Equals(SourceBlob);
+			}
+
+			return false;
+		}
 	}
 
 	public class BlobToBlobReference : BaseBlobReference
 	{
-		public BlobToBlobReference(BlobId blob)
+		public BlobToBlobReference(BlobId sourceBlob, BlobId blob) : base(sourceBlob)
 		{
 			Blob = blob;
 		}
 
 		public BlobId Blob { get; set; }
+		public override bool Equals(BaseBlobReference? other)
+		{
+			if (other is BlobToBlobReference otherBlobToBlob)
+			{
+				return otherBlobToBlob.Blob.Equals(Blob) && otherBlobToBlob.SourceBlob.Equals(SourceBlob);
+			}
+
+			return false;
+		}
 	}
 }

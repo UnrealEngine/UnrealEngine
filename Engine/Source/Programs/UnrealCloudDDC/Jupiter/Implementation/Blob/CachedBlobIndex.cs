@@ -34,7 +34,12 @@ public class CachedBlobIndex : IBlobIndex
 		// We do not actually track any blob information when running in cached mode
 		await Task.CompletedTask;
 	}
-	
+
+	public IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync(CancellationToken cancellationToken = default)
+	{
+		throw new NotImplementedException();
+	}
+
 	public IAsyncEnumerable<BaseBlobReference> GetBlobReferencesAsync(NamespaceId ns, BlobId id, CancellationToken cancellationToken)
 	{
 		throw new NotImplementedException();

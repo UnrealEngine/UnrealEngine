@@ -25,6 +25,7 @@ namespace Jupiter.Implementation
 		private readonly IReferencesStore _referencesStore;
 		private readonly IRefService _objectService;
 		private readonly IBlobIndex _blobIndex;
+		private readonly IRefService _refService;
 		private readonly IReplicationLog _replicationLog;
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly Tracer _tracer;
@@ -33,7 +34,7 @@ namespace Jupiter.Implementation
 		private readonly IOptionsMonitor<UnrealCloudDDCSettings> _cloudDDCSettings;
 
 		public RefLastAccessCleanup(IOptionsMonitor<GCSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> cloudDDCSettings,
-			IReferencesStore referencesStore, IRefService objectService, IBlobIndex blobIndex,
+			IReferencesStore referencesStore, IRefService objectService, IBlobIndex blobIndex, IRefService refService,
 			IReplicationLog replicationLog, INamespacePolicyResolver namespacePolicyResolver, Meter meter, Tracer tracer, ILogger<RefLastAccessCleanup> logger)
 		{
 			_settings = settings;
@@ -41,6 +42,7 @@ namespace Jupiter.Implementation
 			_referencesStore = referencesStore;
 			_objectService = objectService;
 			_blobIndex = blobIndex;
+			_refService = refService;
 			_replicationLog = replicationLog;
 			_namespacePolicyResolver = namespacePolicyResolver;
 			_tracer = tracer;
@@ -187,7 +189,7 @@ namespace Jupiter.Implementation
 					await _blobIndex.RemoveBlobFromBucketListAsync(ns, bucket, name, blobs, cancellationToken);
 				}
 
-				storeDelete = await _referencesStore.DeleteAsync(ns, bucket, name, cancellationToken);
+				storeDelete = await _refService.DeleteAsync(ns, bucket, name, cancellationToken);
 				if (storeDelete && _settings.CurrentValue.WriteDeleteToReplicationLog)
 				{
 					// insert a delete event into the transaction log

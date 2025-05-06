@@ -19,6 +19,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
 using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Implementation.Blob;
 using Jupiter.Implementation.Objects;
 using Jupiter.Implementation.Replication;
 using Jupiter.Tests.Functional;
@@ -1921,6 +1922,17 @@ namespace Jupiter.FunctionalTests.References
 				result.EnsureSuccessStatusCode();
 			}
 
+			IReferencesStore refStore = _server!.Services.GetService<IReferencesStore>()!;
+			RefRecord refRecord = await refStore.GetAsync(TestNamespace, new BucketId("bucket"), key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+			BlobId inlinedObjectId = refRecord.BlobIdentifier;
+
+			IBlobIndex index = _server!.Services.GetService<IBlobIndex>()!;
+			// verify that references are being tracked
+			{
+				List<BaseBlobReference> blobRefs = await index.GetBlobReferencesAsync(TestNamespace, inlinedObjectId).ToListAsync();
+				Assert.AreEqual(1, blobRefs.Count);
+			}
+
 			// verify it is present
 			{
 				HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v1/refs/{TestNamespace}/bucket/{key}.raw", UriKind.Relative));
@@ -1943,6 +1955,12 @@ namespace Jupiter.FunctionalTests.References
 			{
 				HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v1/refs/{TestNamespace}/bucket/{key}", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
+			}
+
+			// verify that the reference tracking have been cleaned up
+			{
+				List<BaseBlobReference> blobRefs = await index.GetBlobReferencesAsync(TestNamespace, inlinedObjectId).ToListAsync();
+				Assert.AreEqual(0, blobRefs.Count);
 			}
 		}
 

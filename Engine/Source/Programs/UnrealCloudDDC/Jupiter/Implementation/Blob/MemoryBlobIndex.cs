@@ -113,6 +113,11 @@ public class MemoryBlobIndex : IBlobIndex
 		return blobInfo?.Regions.Contains(expectedRegion) ?? false;
 	}
 
+	public IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync(CancellationToken cancellationToken = default)
+	{
+		throw new NotImplementedException();
+	}
+
 	public async IAsyncEnumerable<BaseBlobReference> GetBlobReferencesAsync(NamespaceId ns, BlobId id, [EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		MemoryBlobInfo? blobInfo = await GetBlobInfo(ns, id);
@@ -135,11 +140,11 @@ public class MemoryBlobIndex : IBlobIndex
 			index.AddOrUpdate(id, _ =>
 			{
 				MemoryBlobInfo info = NewBlobInfo(ns, id, _jupiterSettings.CurrentValue.CurrentSite);
-				info.References!.Add(new RefBlobReference(bucket, key));
+				info.References!.Add(new RefBlobReference(id, bucket, key));
 				return info;
 			}, (_, info) =>
 			{
-				info.References!.Add(new RefBlobReference(bucket, key));
+				info.References!.Add(new RefBlobReference(id, bucket, key));
 				return info;
 			});
 		}
@@ -203,7 +208,7 @@ public class MemoryBlobIndex : IBlobIndex
 			throw new BlobNotFoundException(ns, sourceBlob);
 		}
 
-		blobInfo.References.Add(new BlobToBlobReference(targetBlob));
+		blobInfo.References.Add(new BlobToBlobReference(sourceBlob, targetBlob));
 	}
 
 	public Task AddBlobToBucketListAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobId, long blobSize, CancellationToken cancellationToken)

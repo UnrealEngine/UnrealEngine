@@ -92,7 +92,12 @@ public class MongoBlobIndex : MongoStore, IBlobIndex
 		FilterDefinition<MongoBlobIndexModelV0> filter = Builders<MongoBlobIndexModelV0>.Filter.Where(m => m.Ns == ns.ToString() && m.BlobId == id.ToString());
 		await collection.DeleteOneAsync(filter, cancellationToken);
 	}
-	
+
+	public IAsyncEnumerable<(NamespaceId, BaseBlobReference)> GetAllBlobReferencesAsync(CancellationToken cancellationToken = default)
+	{
+		throw new NotImplementedException();
+	}
+
 	public async IAsyncEnumerable<BaseBlobReference> GetBlobReferencesAsync(NamespaceId ns, BlobId id, [EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		MongoBlobIndexModelV0? blobInfo = await GetBlobInfoAsync(ns, id, cancellationToken);
@@ -107,12 +112,12 @@ public class MongoBlobIndex : MongoStore, IBlobIndex
 			{
 				string bucket = reference["bucket"];
 				string key = reference["key"];
-				yield return new RefBlobReference(new BucketId(bucket), new RefId(key));
+				yield return new RefBlobReference(id, new BucketId(bucket), new RefId(key));
 			}
 			else if (reference.ContainsKey("blob_id"))
 			{
 				string blobId = reference["blob_id"];
-				yield return new BlobToBlobReference(new BlobId(blobId));
+				yield return new BlobToBlobReference(id, new BlobId(blobId));
 			}
 			else
 			{

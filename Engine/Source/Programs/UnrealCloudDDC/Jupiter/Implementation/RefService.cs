@@ -294,9 +294,11 @@ namespace Jupiter.Implementation
 			return _referencesStore.GetRecordsInBucketAsync(ns, bucket, cancellationToken);
 		}
 
-		public Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
+		public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
-			return _referencesStore.DeleteAsync(ns, bucket, key, cancellationToken);
+			RefRecord refRecord = await _referencesStore.GetAsync(ns, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, cancellationToken);
+			await _blobIndex.RemoveReferencesAsync(ns, refRecord.BlobIdentifier, new List<BaseBlobReference> { new RefBlobReference(refRecord.BlobIdentifier, bucket, key) }, cancellationToken);
+			return await _referencesStore.DeleteAsync(ns, bucket, key, cancellationToken);
 		}
 
 		public Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken)
