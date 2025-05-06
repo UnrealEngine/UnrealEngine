@@ -36,6 +36,7 @@ UControlRigEditorSettings::UControlRigEditorSettings(const FObjectInitializer& O
 	bFlattenModules = false;
 	bFocusOnSelection = true;
 	ElementNameDisplayMode = EElementNameDisplayMode::AssetDefault;
+	OutlinerMultiRigDisplayMode = EMultiRigTreeDisplayMode::All;
 #endif
 }
 

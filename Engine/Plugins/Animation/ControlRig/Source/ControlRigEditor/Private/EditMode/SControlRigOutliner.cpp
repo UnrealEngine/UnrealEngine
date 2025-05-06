@@ -931,6 +931,22 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 	FMultiRigData ParentData;
 	ParentData.WeakControlRig = InControlRig;
 
+	// If only showing selected modules, 
+	if (InControlRig->IsModularRig() && Settings.bArrangeByModules)
+	{
+		if (Settings.OutlinerDisplayMode == EMultiRigTreeDisplayMode::SelectedModules)
+		{
+			if (const URigHierarchy* Hierarchy = InControlRig->GetHierarchy())
+			{
+				ParentData.SetItemName(FMultiRigData::EMultiRigDataType_Module, *Hierarchy->GetModuleName(InElement->GetKey()));
+				if (!ElementMap.Contains(ParentData))
+				{
+					return false;
+				}
+			}
+		}
+	}
+
 	if (!AddElement(Data, ParentData))
 	{
 		return false;
@@ -945,11 +961,6 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 			if (InControlRig->IsModularRig() && Settings.bArrangeByModules)
 			{
 				ParentData.SetItemName(FMultiRigData::EMultiRigDataType_Module, *Hierarchy->GetModuleName(InElement->GetKey()));
-
-				FMultiRigData NewData;
-				NewData.Type = FMultiRigData::EMultiRigDataType_Element;
-				NewData.WeakControlRig = InControlRig;
-				NewData.SetElementKey(InElement->GetKey());
 
 				if (TSharedPtr<FMultiRigTreeElement>* ParentElementPtr = ElementMap.Find(ParentData))
 				{
@@ -979,8 +990,6 @@ bool SMultiRigHierarchyTreeView::AddElement(UControlRig* InControlRig, const FRi
 						}
 					}
 				}
-				
-				AddElement(NewData, ParentData);
 			}
 			else
 			{
@@ -1199,6 +1208,46 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 
+	const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
+
+	TMap<UControlRig*, TArray<FRigElementKey>> SelectedControls;
+	TArray<FRigModuleInstance*> SelectedModules;
+	if (Settings.OutlinerDisplayMode != EMultiRigTreeDisplayMode::All)
+	{
+		EditMode->GetAllSelectedControls(SelectedControls);
+		if (Settings.OutlinerDisplayMode == EMultiRigTreeDisplayMode::SelectedModules)
+		{
+			// If showing current module, always expand
+			ExpansionState.Reset();
+			
+			for (TTuple<UControlRig*, TArray<FRigElementKey>> RigControls : SelectedControls)
+			{
+				if (UModularRig* ModularRig = Cast<UModularRig>(RigControls.Key))
+				{
+					URigHierarchy* Hierarchy = RigControls.Key->GetHierarchy();
+					for (FRigElementKey& Control : RigControls.Value)
+					{
+						// Do not change selected modules because of animation channels or visual cues
+						if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Hierarchy->Find(Control)))
+						{
+							const ERigControlAnimationType& Type = ControlElement->Settings.AnimationType;
+							if (Type == ERigControlAnimationType::AnimationChannel || Type == ERigControlAnimationType::VisualCue)
+							{
+								continue;
+							}
+						}
+						
+						FString ModuleName = Hierarchy->GetModuleName(Control);
+						if (FRigModuleInstance* Module = ModularRig->FindModule(*ModuleName))
+						{
+							SelectedModules.AddUnique(Module);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	auto GetAscestorName = [Sequencer](UObject* Object, FString& InOutName)
 	{
 		if (Sequencer && Object)
@@ -1232,6 +1281,14 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	{
 		if (UControlRig* ControlRig  = ControlRigPtr.Get())
 		{
+			if (Settings.OutlinerDisplayMode != EMultiRigTreeDisplayMode::All)
+			{
+				if (!SelectedControls.Contains(ControlRig))
+				{
+					continue;
+				}
+			}
+			
 			if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRigPtr->GetObjectBinding())
 			{
 				TArray<FMultiRigData> DataHierarchy;
@@ -1278,17 +1335,23 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 				// add root element
 				AddElement(CRData, *ParentData);
 
-
-				const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 				if (ControlRig->IsModularRig() && Settings.bArrangeByModules)
 				{
 					if (UModularRig* ModularRig = Cast<UModularRig>(ControlRig))
 					{
 						ModularRig->ForEachModule([&](FRigModuleInstance* Module)
 						{
+							if (Settings.OutlinerDisplayMode == EMultiRigTreeDisplayMode::SelectedModules)
+							{
+								if (!SelectedModules.Contains(Module))
+								{
+									return true;
+								}
+							}
 							FMultiRigData ParentData;
 							ParentData.WeakControlRig = ControlRig;
-							if (Settings.bFlattenModules || Module->ParentModuleName.IsNone())
+							if (Settings.bFlattenModules || Module->ParentModuleName.IsNone() ||
+								Settings.OutlinerDisplayMode == EMultiRigTreeDisplayMode::SelectedModules)
 							{
 								ParentData = CRData;
 							}
@@ -1455,7 +1518,6 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 		else 
 		{
 			// otherwise, iterate thru the elements if there's a filter as the root might have been skipped because of it  
-			const FRigTreeDisplaySettings& Settings = Delegates.GetDisplaySettings();
 			const FString FilteredString = Settings.FilterText.ToString();
 			if (!FilteredString.IsEmpty())
 			{
@@ -1656,6 +1718,7 @@ const FRigTreeDisplaySettings& SSearchableMultiRigHierarchyTreeView::GetDisplayS
 	Settings.bFlattenModules = UControlRigEditorSettings::Get()->bFlattenModules;
 	Settings.bFocusOnSelection = UControlRigEditorSettings::Get()->bFocusOnSelection;
 	Settings.NameDisplayMode = UControlRigEditorSettings::Get()->ElementNameDisplayMode;
+	Settings.OutlinerDisplayMode = UControlRigEditorSettings::Get()->OutlinerMultiRigDisplayMode;
 	return Settings;
 }
 
@@ -1670,6 +1733,27 @@ TSharedRef<SWidget> SSearchableMultiRigHierarchyTreeView::OnGetOptionsMenu()
 		const FControlRigEditModeCommands& EditModeActions = FControlRigEditModeCommands::Get();
 		MenuBuilder.AddMenuEntry(Actions.ArrangeByModules);
 		MenuBuilder.AddMenuEntry(Actions.FlattenModules);
+		
+		MenuBuilder.AddWidget(
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(3)
+			[
+				SNew(SEnumComboBox, StaticEnum<EMultiRigTreeDisplayMode>())
+				.CurrentValue_Lambda([this]() -> int32
+				{
+					return static_cast<int32>(GetMultiRigMode());
+				})
+				.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type)
+				{
+					SetMultiRigMode(static_cast<EMultiRigTreeDisplayMode>(InEnumValue));
+				})
+			]
+			,
+			LOCTEXT("MultiRigMode", "MultiRig Display Mode")
+		);
 
 		MenuBuilder.AddWidget(
 			SNew(SVerticalBox)
@@ -1868,6 +1952,30 @@ void SSearchableMultiRigHierarchyTreeView::ToggleFocusOnSelection()
 	}
 }
 
+void SSearchableMultiRigHierarchyTreeView::SetMultiRigMode(const EMultiRigTreeDisplayMode InMode)
+{
+	UControlRigEditorSettings* EditorSettings = UControlRigEditorSettings::Get();
+	EditorSettings->OutlinerMultiRigDisplayMode = InMode;
+
+	if (FProperty* Property = UControlRigEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, bFocusOnSelection)))
+	{
+		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+		EditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+	}
+
+	GetTreeView()->RequestTreeViewRefresh();
+}
+
+bool SSearchableMultiRigHierarchyTreeView::IsMultiRigMode(const EMultiRigTreeDisplayMode InMode)
+{
+	return UControlRigEditorSettings::Get()->OutlinerMultiRigDisplayMode == InMode;
+}
+
+EMultiRigTreeDisplayMode SSearchableMultiRigHierarchyTreeView::GetMultiRigMode()
+{
+	return UControlRigEditorSettings::Get()->OutlinerMultiRigDisplayMode;
+}
+
 void SSearchableMultiRigHierarchyTreeView::OnFilterTextChanged(const FText& SearchText)
 {
 	FilterText = SearchText;
@@ -1895,6 +2003,7 @@ void SControlRigOutliner::Construct(const FArguments& InArgs, FControlRigEditMod
 	DisplaySettings.bFlattenModules = false;
 	DisplaySettings.bFocusOnSelection = true;
 	DisplaySettings.NameDisplayMode = EElementNameDisplayMode::AssetDefault;
+	DisplaySettings.OutlinerDisplayMode = EMultiRigTreeDisplayMode::All;
 
 	FMultiRigTreeDelegates RigTreeDelegates;
 	RigTreeDelegates.OnGetDisplaySettings = FOnGetRigTreeDisplaySettings::CreateSP(this, &SControlRigOutliner::GetDisplaySettings);
@@ -1986,6 +2095,38 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 	{
 		// This action was initiated by the outliner
 		return;
+	}
+	const EMultiRigTreeDisplayMode Mode = HierarchyTreeView->GetDisplaySettings().OutlinerDisplayMode;
+	if (Mode != EMultiRigTreeDisplayMode::All)
+	{
+		if (!bSelected)
+		{
+			HierarchyTreeView->GetTreeView()->RequestTreeViewRefresh();
+			return;
+		}
+		
+		FMultiRigData RigData;
+		RigData.WeakControlRig = Subject;
+		RigData.Type = FMultiRigData::EMultiRigDataType_ControlRig;
+		TSharedPtr<FMultiRigTreeElement> Element = HierarchyTreeView->GetTreeView()->FindElement(RigData);
+		if (!Element.IsValid())
+		{
+			HierarchyTreeView->GetTreeView()->RequestTreeViewRefresh();
+		}
+		else if (Mode == EMultiRigTreeDisplayMode::SelectedModules)
+		{
+			if (UModularRig* ModularRig = Cast<UModularRig>(Subject))
+			{
+				FMultiRigData ModuleData;
+				ModuleData.WeakControlRig = Subject;
+				ModuleData.SetItemName(FMultiRigData::EMultiRigDataType_Module, *ModularRig->GetHierarchy()->GetModuleName(ControlElement->GetKey()));
+				TSharedPtr<FMultiRigTreeElement> ModuleElement = HierarchyTreeView->GetTreeView()->FindElement(ModuleData);
+				if (!ModuleElement.IsValid())
+				{
+					HierarchyTreeView->GetTreeView()->RequestTreeViewRefresh();
+				}
+			}
+		}
 	}
 	
 	const FRigElementKey Key = ControlElement->GetKey();

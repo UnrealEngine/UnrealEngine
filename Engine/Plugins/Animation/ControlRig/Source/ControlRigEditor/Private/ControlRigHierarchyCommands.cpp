@@ -35,6 +35,9 @@ void FControlRigHierarchyCommands::RegisterCommands()
 	UI_COMMAND(HideParentsWhenFiltering, "Hide Parents When Filtering", "Whether to show parent items grayed out, or hide them entirely when filtering", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(ArrangeByModules, "Arrange by Modules", "Arrange the hierarchy by the modules that spawn each control", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(FlattenModules, "Flatten Modules", "Flatten the modular rig into a list of modules", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(SetMultiRigMode_All, "All", "Change outliner multi rig display mode", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(SetMultiRigMode_SelectedRigs, "Selected Rigs", "Change outliner multi rig display mode", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(SetMultiRigMode_SelectedModules, "Selected Modules", "Change outliner multi rig display mode", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(FocusOnSelection, "Focus On Selection", "Focus on the selection when it changes", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(ShowImportedBones, "Show Imported Bones", "Whether to show or hide imported bones", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(ShowBones, "Show Bones", "Whether to show or hide bones", EUserInterfaceActionType::ToggleButton, FInputChord());

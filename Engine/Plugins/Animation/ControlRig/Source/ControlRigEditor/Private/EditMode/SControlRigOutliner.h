@@ -317,6 +317,9 @@ public:
 	bool CanToggleModuleManipulators() const;
 	bool IsFocusingOnSelection() const;
 	void ToggleFocusOnSelection();
+	void SetMultiRigMode(const EMultiRigTreeDisplayMode InMode);
+	bool IsMultiRigMode(const EMultiRigTreeDisplayMode InMode);
+	EMultiRigTreeDisplayMode GetMultiRigMode();
 
 private:
 

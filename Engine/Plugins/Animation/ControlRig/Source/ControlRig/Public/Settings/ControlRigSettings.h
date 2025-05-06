@@ -29,6 +29,14 @@ struct FControlRigSettingsPerPinBool
 	TMap<FString, bool> Values;
 };
 
+UENUM()
+enum class EMultiRigTreeDisplayMode
+{
+	All, // show all rigs
+	SelectedRigs, // show only rigs with selected controls
+	SelectedModules // show only modules with selected controls (for modular rigs)
+};
+
 /**
  * Default ControlRig settings.
  */
@@ -144,6 +152,12 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
 	bool bFlattenModules;
+
+	/**
+	 *  Outliner reflection mode for multi rigs 
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Outliner)
+	EMultiRigTreeDisplayMode OutlinerMultiRigDisplayMode;
 
 	/**
 	 * Defines how the element names will be displayed in treeviews, anim outliner etc

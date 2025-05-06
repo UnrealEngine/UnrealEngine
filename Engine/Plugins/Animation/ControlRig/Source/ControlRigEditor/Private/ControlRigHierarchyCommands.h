@@ -105,6 +105,11 @@ public:
 	/* Flatten the modules in a modular rig */
 	TSharedPtr< FUICommandInfo > FlattenModules;
 
+	/* Options of outliner reflection mode for multi rigs */
+	TSharedPtr< FUICommandInfo > SetMultiRigMode_All; // show all rigs
+	TSharedPtr< FUICommandInfo > SetMultiRigMode_SelectedRigs; // show only rigs with selected controls
+	TSharedPtr< FUICommandInfo > SetMultiRigMode_SelectedModules; // show only modules with selected controls (for modular rigs)
+
 	/* Show imported bones */
 	TSharedPtr< FUICommandInfo > ShowImportedBones;
 

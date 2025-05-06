@@ -6,6 +6,7 @@
 #include "Widgets/Views/STreeView.h"
 #include "Rigs/RigHierarchy.h"
 #include "SRigHierarchyTagWidget.h"
+#include "Settings/ControlRigSettings.h"
 
 class SSearchBox;
 class SRigHierarchyTreeView;
@@ -32,6 +33,7 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 		bShowIconColors = true;
 		bArrangeByModules = false;
 		bFlattenModules = false;
+		OutlinerDisplayMode = EMultiRigTreeDisplayMode::All;
 	}
 	
 	FText FilterText;
@@ -80,6 +82,9 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 
 	/** Whether or not to expand and focus the selection when this changes */
 	bool bFocusOnSelection;
+
+	/** Identify which rigs to display based on selection */
+	EMultiRigTreeDisplayMode OutlinerDisplayMode;
 };
 
 DECLARE_DELEGATE_RetVal(const URigHierarchy*, FOnGetRigTreeHierarchy);
