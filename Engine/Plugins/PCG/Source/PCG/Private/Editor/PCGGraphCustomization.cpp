@@ -71,6 +71,6 @@ bool FPCGGraphEditorCustomization::FilterSubgraph(const FSoftObjectPath& InSubgr
 	}
 	else
 	{
-		return bFilterSubgraphs && NodeFilterType == EPCGGraphEditorFiltering::Allow;
+		return bFilterSubgraphs && SubgraphFilterType == EPCGGraphEditorFiltering::Allow;
 	} 
 }
