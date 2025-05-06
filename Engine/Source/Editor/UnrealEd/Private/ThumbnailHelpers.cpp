@@ -700,6 +700,7 @@ bool FAnimationSequenceThumbnailScene::SetAnimation(UAnimSequenceBase* InAnimati
 		CleanupComponentChildren(PreviewActor->GetSkeletalMeshComponent());
 		PreviewActor->GetSkeletalMeshComponent()->SetAnimation(NULL);
 		PreviewActor->GetSkeletalMeshComponent()->SetSkeletalMesh(nullptr);
+		PreviewActor->GetSkeletalMeshComponent()->ClearAnimScriptInstance();
 	}
 
 	return bSetSucessfully;
