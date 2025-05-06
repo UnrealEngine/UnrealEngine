@@ -395,15 +395,15 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	{
 
 		TAttribute<EFrameNumberDisplayFormats> GetDisplayFormatAttr = MakeAttributeLambda(
-			[this]
+			[Settings = this->Settings]
 			{
-				return GetSequencerSettings()->GetTimeDisplayFormat();
+				return Settings->GetTimeDisplayFormat();
 			}
 		);
 		TAttribute<uint8> GetZeroPadFramesAttr = MakeAttributeLambda(
-			[this]()->uint8
+			[Settings = this->Settings]()->uint8
 			{
-				return GetSequencerSettings()->GetZeroPadFrames();
+				return Settings->GetZeroPadFrames();
 			}
 		);
 
