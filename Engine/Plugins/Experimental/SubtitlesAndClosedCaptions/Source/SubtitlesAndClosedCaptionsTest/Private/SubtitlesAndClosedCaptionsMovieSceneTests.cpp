@@ -32,7 +32,8 @@ namespace SubtitlesAndClosedCaptions::Test
 			, Subsystem(NewObject<USubtitlesSubsystem>(World, NAME_None, RF_Transient))
 			, Subtitle(NewObject<USubtitleAssetUserData>(GetTransientPackage(), NAME_None, RF_Transient))
 			, Section(NewObject<UMovieSceneSubtitleSection>(GetTransientPackage(), NAME_None, RF_Transient))
-			, SequenceInstance(TSharedPtr<FSharedPlaybackState>(MakeShareable(new FSharedPlaybackState())).ToSharedRef())
+			, PlaybackState(MakeShared<FSharedPlaybackState>())
+			, SequenceInstance(PlaybackState)
 			, SubtitleData({ Section })
 			, EvaluateTask(nullptr)
 		{
@@ -40,12 +41,26 @@ namespace SubtitlesAndClosedCaptions::Test
 			Section->SetRange(TRange<FFrameNumber>(1, SubtitleDurationFrames));
 			Subsystem->BindDelegates();
 			Section->SetSubtitle(*Subtitle);
+
+			// Reset TSharedRef FPlaybackState to avoid tripping an ensure in FSequenceInstance
+			// Necessary because the tests are only using as little of the MovieScene system as possible
+			PlaybackState = MakeShared<FSharedPlaybackState>();
 		}
 
+		UPROPERTY(Transient)
 		UWorld* World = nullptr;
+
+		UPROPERTY(Transient)
 		USubtitlesSubsystem* Subsystem = nullptr;
+
+		UPROPERTY(Transient)
 		USubtitleAssetUserData* Subtitle = nullptr;
+
+		UPROPERTY(Transient)
 		UMovieSceneSubtitleSection* Section = nullptr;
+
+		UPROPERTY(Transient)
+		TSharedRef<FSharedPlaybackState> PlaybackState;
 
 		FSequenceInstance SequenceInstance;
 		FSubtitleDataComponent SubtitleData;
