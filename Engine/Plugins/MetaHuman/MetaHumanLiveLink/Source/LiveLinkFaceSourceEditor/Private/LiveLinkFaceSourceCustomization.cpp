@@ -13,8 +13,9 @@
 #define LOCTEXT_NAMESPACE "LiveLinkFaceSourceCustomization"
 
 FLiveLinkFaceSourceCustomization::FLiveLinkFaceSourceCustomization()
+	: LiveLinkFaceDiscovery(MakeShared<FLiveLinkFaceDiscovery>())
 {
-	LiveLinkFaceDiscovery.OnServersUpdated.BindLambda([this](const TSet<FLiveLinkFaceDiscovery::FServer>& InServers)
+	LiveLinkFaceDiscovery->OnServersUpdated.BindLambda([this](const TSet<FLiveLinkFaceDiscovery::FServer>& InServers)
 	{
 		ListServers.Reset();
 		for (const FLiveLinkFaceDiscovery::FServer& Server : InServers)
@@ -38,12 +39,12 @@ FLiveLinkFaceSourceCustomization::FLiveLinkFaceSourceCustomization()
 			DiscoveryPanel->Refresh();
 		}
 	});
-	LiveLinkFaceDiscovery.Start();
+	LiveLinkFaceDiscovery->Start();
 }
 
 FLiveLinkFaceSourceCustomization::~FLiveLinkFaceSourceCustomization()
 {
-	LiveLinkFaceDiscovery.Stop();
+	LiveLinkFaceDiscovery->Stop();
 }
 
 void FLiveLinkFaceSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)

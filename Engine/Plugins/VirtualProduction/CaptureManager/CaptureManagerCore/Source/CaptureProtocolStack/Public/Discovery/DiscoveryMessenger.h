@@ -26,7 +26,7 @@ public:
 	TProtocolResult<void> Start();
 	TProtocolResult<void> Stop();
 
-	TProtocolResult<void> SendMulticastRequest();
+	TProtocolResult<void> SendRequest();
 
 	void SetResponseHandler(FOnResponseArrived InOnResponse);
 	void SetNotifyHandler(FOnNotifyArrived InOnNotify);

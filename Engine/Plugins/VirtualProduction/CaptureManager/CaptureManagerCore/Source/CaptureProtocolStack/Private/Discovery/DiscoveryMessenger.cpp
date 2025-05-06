@@ -31,10 +31,8 @@ TProtocolResult<void> FDiscoveryMessenger::Stop()
 	return Communication.Stop();
 }
 
-TProtocolResult<void> FDiscoveryMessenger::SendMulticastRequest()
+TProtocolResult<void> FDiscoveryMessenger::SendRequest()
 {
-	constexpr int32 NumberOfRequests = 3;
-
 	FDiscoveryRequest Request;
 	TProtocolResult<FDiscoveryPacket> SerializeResult = FDiscoveryRequest::Serialize(Request);
 
@@ -42,12 +40,9 @@ TProtocolResult<void> FDiscoveryMessenger::SendMulticastRequest()
 	{
 		return FCaptureProtocolError(TEXT("Failed to serialize request"));
 	}
-
-	for (int32 Counter = 0; Counter < NumberOfRequests; ++Counter)
-	{
-		FDiscoveryPacket Packet = SerializeResult.GetValue();
-		Communication.SendMessage(MoveTemp(Packet), FDiscoveryCommunication::MulticastAddress, FDiscoveryCommunication::MulticastPort);
-	}
+	
+	FDiscoveryPacket Packet = SerializeResult.GetValue();
+	Communication.SendMessage(MoveTemp(Packet), FDiscoveryCommunication::MulticastAddress, FDiscoveryCommunication::MulticastPort);
 
 	return ResultOk;
 }

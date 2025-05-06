@@ -37,7 +37,7 @@ private:
 	
 	bool Validate(const ULiveLinkFaceSourceSettings* InSettings);
 
-	FLiveLinkFaceDiscovery LiveLinkFaceDiscovery;
+	TSharedRef<FLiveLinkFaceDiscovery> LiveLinkFaceDiscovery;
 	
 	TArray<TSharedPtr<FLiveLinkFaceDiscovery::FServer>> ListServers;
 
