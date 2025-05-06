@@ -96248,6 +96248,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/MarketplacePlugins/mongo-cxx-driver_v3.7.1.LICENSE" Hash="59c45150d9b8ae1e5f78260aa1fae2986e74c49a" />
     <File Name="Engine/Source/ThirdParty/Licenses/MarketplacePlugins/zstd_v1.5.4.LICENSE" Hash="2d9ce69ee9f971faaed5335dbc50dbe20ed3a27e" />
     <File Name="Engine/Source/ThirdParty/Licenses/MarkupSafe_v2.1.3.LICENSE" Hash="21d8da081f2f1aab15bb954ada0b01c73b12a9c4" />
+    <File Name="Engine/Source/ThirdParty/Licenses/MetalCPP_vmetal-cpp_macOS15.2_iOS18.2.license" Hash="d798b58022d0222216530a4786ce08b76d1b1165" />
     <File Name="Engine/Source/ThirdParty/Licenses/Microsoft Cognitive Toolkit_CNTK.license" Hash="afd60dacf7b9033f1b647b14914634cdc54ed7a3" />
     <File Name="Engine/Source/ThirdParty/Licenses/Microsoft Detours_v4.0.1.LICENSE" Hash="f1e268d7e3865ced188a12e09f7c0ef3eea35fe7" />
     <File Name="Engine/Source/ThirdParty/Licenses/Microsoft GSL_v4.0.0.license" Hash="4582d46bacc97e5ac2b5aa245c24e5678a45547a" />
@@ -96411,7 +96412,6 @@
     <File Name="Engine/Source/ThirdParty/Licenses/logfactorial.LICENSE" Hash="4f7b2bf06c806fbbf07ec3b1784e29e58a044136" />
     <File Name="Engine/Source/ThirdParty/Licenses/ltc-sheen.LICENSE" Hash="adba48566b68f348f5dffbce3e259666c947b8ce" />
     <File Name="Engine/Source/ThirdParty/Licenses/madler_zlib_v1.3.1.license" Hash="0481fa7d3c6569f86ef066df68287d276071ced9" />
-    <File Name="Engine/Source/ThirdParty/Licenses/metal-cpp_macOS14_iOS17-beta.LICENSE" Hash="e18d2dcf7ad8b7cc243002ea85ac2a459a527d0e" />
     <File Name="Engine/Source/ThirdParty/Licenses/microsoft-gsl_v4.0.0.LICENSE" Hash="db722a0fd26b65eb42a0cd7c9626623c6e6454c3" />
     <File Name="Engine/Source/ThirdParty/Licenses/microsoft_mimalloc_v2.1.1.license" Hash="4a159c020697ee77fd494a2b35fbb6e2b297450d" />
     <File Name="Engine/Source/ThirdParty/Licenses/microsoft_wil_1.0.230629.license" Hash="577b398b8ac971e7699bd41caeee9bcde49f2394" />
@@ -98474,6 +98474,7 @@
     <File Name="Engine/Source/ThirdParty/MaterialX/MaterialX-1.39.3/source/MaterialXTest/MaterialXRenderOsl/Utilities/envmap.osl" Hash="3167686f5c5364b9b0ca3465a51f974a6a2858e9" />
     <File Name="Engine/Source/ThirdParty/MaterialX/MaterialX-1.39.3/source/MaterialXTest/MaterialXRenderOsl/Utilities/raytype_background.osl" Hash="cb4c07a2b922c06740a2fbf455f0e2022766939e" />
     <File Name="Engine/Source/ThirdParty/MaterialX/MaterialX-1.39.3/source/PyMaterialX/External/PyBind11/tools/pybind11Config.cmake.in" Hash="829a515ec63ead1b7c5e3b0f51337b4c3c87292d" />
+    <File Name="Engine/Source/ThirdParty/MetalCPP/MetalCPP_vmetal-cpp_macOS15.2_iOS18.2.license" Hash="d798b58022d0222216530a4786ce08b76d1b1165" />
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Mac/libMikkTSpace.a" Hash="03598e8e98af5c23b629f89a8861d506231617c1" />
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Unix/aarch64-unknown-linux-gnueabi/libMikkTSpace.a" Hash="1331c90245afe453483af5c94e835eb267425a5c" />
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Unix/x86_64-unknown-linux-gnu/libMikkTSpace.a" Hash="a89a8690a92a22c9861beae6038bc7ebc7aef236" />
@@ -168597,6 +168598,7 @@
     <Blob Hash="d798078c9eb742a6ac5a1e0c9cee671b173839e3" Size="15013" PackHash="4dbbcf4a9915d59a71d452356e8f5559c6cd3f71" PackOffset="704080" />
     <Blob Hash="d798780b253a7379436d5de6a9bb1c0e3ca18d80" Size="157682" PackHash="161a14969ca82665bc2371895980e18a99de5c51" PackOffset="1762506" />
     <Blob Hash="d798ab8b3dbd0d05730bacd2df991200cccad4ca" Size="775" PackHash="2cbd3ec92267e1f0cfff13e4e39f40e67e8e592c" PackOffset="29783" />
+    <Blob Hash="d798b58022d0222216530a4786ce08b76d1b1165" Size="11672" PackHash="064ba4d20438ed113e88afa67e8f44f78ba82bfb" PackOffset="8" />
     <Blob Hash="d7990290449fe8c11725722986a03c2760658994" Size="317" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1585850" />
     <Blob Hash="d799cb5b627d9342861e522bb7cb2e595c118052" Size="4269" PackHash="580d18257611b4389738f0cd68956902016f6a75" PackOffset="1639412" />
     <Blob Hash="d79acdb0ab07a01980b8152d23af6ffb917cab6a" Size="447" PackHash="c44aa71efe452139feac9277984758de17261a91" PackOffset="2049355" />
@@ -171379,7 +171381,6 @@
     <Blob Hash="e18a3c2fccb636b17c6df5cb5de5a4c12e3d187e" Size="13039616" PackHash="76df062f34d07e8e45aeb2017e17c2ec912a6368" PackOffset="8" />
     <Blob Hash="e18abd1f72d7037778e68aa57be70cca07fda7e1" Size="21504" PackHash="5075e4fda23ac342c315efe4d6d57de1a40b1e34" PackOffset="1982472" />
     <Blob Hash="e18ae3f575e2bf9e517c128eb9638c693c7e0922" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="736789" />
-    <Blob Hash="e18d2dcf7ad8b7cc243002ea85ac2a459a527d0e" Size="11660" PackHash="f44d4d7dbe70c534380bc63adce3c4302270c8dc" PackOffset="1818441" />
     <Blob Hash="e18daf2fdbf73c64a5006ed68460cdf773f6c745" Size="85347" PackHash="225f679e38238a539c5bee706c0561c60886d6e7" PackOffset="1467784" />
     <Blob Hash="e18e58d69659df912d6dd2993e0284eebec80f40" Size="6937" PackHash="5c188a8b657a946744061122cbdff0a09a073a20" PackOffset="933814" />
     <Blob Hash="e1907938a875a4327ed38b1f014f836f24e94fd0" Size="2900" PackHash="711b0d45426da128fad48cf208a368fc824785b6" PackOffset="341482" />
@@ -179987,6 +179988,7 @@
     <Pack Hash="063d1c4563032b86a3b4779ab56b89aa0d081e2e" Size="597268" CompressedSize="230913" RemotePath="UnrealEngine-30572015" />
     <Pack Hash="063dcdc3575c0972b2f1b1eec13d2386cb75637d" Size="2096378" CompressedSize="587409" RemotePath="UnrealEngine-33808901" />
     <Pack Hash="0649824c7b11091665bd2c385d3c4986e1c9f904" Size="965021" CompressedSize="518263" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="064ba4d20438ed113e88afa67e8f44f78ba82bfb" Size="11680" CompressedSize="4103" RemotePath="UnrealEngine-42281400" />
     <Pack Hash="06555a169a5123512635fb0e7a5aecf4ecccf610" Size="2049796" CompressedSize="826692" RemotePath="UnrealEngine-38305390" />
     <Pack Hash="06784946f8655fe692a68d5f02432855f5aaa497" Size="1937969" CompressedSize="264037" RemotePath="UnrealEngine-40040570" />
     <Pack Hash="0679fb8e78f647b6d46d4462eca4f9f38c9b1f93" Size="6891327" CompressedSize="6889746" RemotePath="UnrealEngine-25357016" />

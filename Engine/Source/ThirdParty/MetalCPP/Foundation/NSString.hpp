@@ -2,7 +2,7 @@
 //
 // Foundation/NSString.hpp
 //
-// Copyright 2020-2023 Apple Inc.
+// Copyright 2020-2024 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -87,8 +87,7 @@ public:
     String*          init();
     String*          init(const String* pString);
     String*          init(const char* pString, StringEncoding encoding);
-    String*          init(void* pBytes, UInteger len, StringEncoding encoding);
-    String*          initNoCopy(void* pBytes, UInteger len, StringEncoding encoding, bool freeBuffer);
+    String*          init(void* pBytes, UInteger len, StringEncoding encoding, bool freeBuffer);
 
     unichar          character(UInteger index) const;
     UInteger         length() const;
@@ -169,14 +168,7 @@ _NS_INLINE NS::String* NS::String::init(const char* pString, StringEncoding enco
 
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-_NS_INLINE NS::String* NS::String::init(void* pBytes, UInteger len, StringEncoding encoding)
-{
-    return Object::sendMessage<String*>(this, _NS_PRIVATE_SEL(initWithBytes_length_encoding_), pBytes, len, encoding);
-}
-
-//-------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-_NS_INLINE NS::String* NS::String::initNoCopy(void* pBytes, UInteger len, StringEncoding encoding, bool freeBuffer)
+_NS_INLINE NS::String* NS::String::init(void* pBytes, UInteger len, StringEncoding encoding, bool freeBuffer)
 {
     return Object::sendMessage<String*>(this, _NS_PRIVATE_SEL(initWithBytesNoCopy_length_encoding_freeWhenDone_), pBytes, len, encoding, freeBuffer);
 }
