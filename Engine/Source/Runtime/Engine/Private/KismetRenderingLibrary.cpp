@@ -31,6 +31,7 @@
 #include "UObject/Package.h"
 #include "EngineModule.h"
 #include "SceneInterface.h"
+#include "ShaderPipelineCache.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(KismetRenderingLibrary)
 
@@ -964,6 +965,11 @@ ENGINE_API void UKismetRenderingLibrary::RefreshPathTracingOutput()
 			World->Scene->InvalidatePathTracedOutput();
 		}
 	}
+}
+
+ENGINE_API int32 UKismetRenderingLibrary::NumPrecompilingPSOsRemaining()
+{
+	return (int32)FShaderPipelineCache::NumPrecompilesRemaining();
 }
 
 #undef LOCTEXT_NAMESPACE

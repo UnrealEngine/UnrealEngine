@@ -258,4 +258,8 @@ class UKismetRenderingLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Rendering", meta = (Keywords = "PathTracing"))
 	static ENGINE_API void RefreshPathTracingOutput();
+
+	/** Returns the number of active PSO precompilation tasks which are still running - can be used to extend loading screens to wait for PSO precaching to be finished */
+	UFUNCTION(BlueprintCallable, Category = "Rendering | Pipeline Cache")
+	static ENGINE_API int32 NumPrecompilingPSOsRemaining();
 };
