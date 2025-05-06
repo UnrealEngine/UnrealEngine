@@ -343,7 +343,7 @@ void RigLogicImpl::collectCalculationStats(const RigInstance* instance, Stats* s
     stats->blendShapeChannelCount = static_cast<std::uint16_t>(blendShapes->getBlendShapeChannelIndicesForLOD(lod).size());
     stats->animatedMapCount = static_cast<std::uint16_t>(animatedMaps->getAnimatedMapIndicesForLOD(lod).size());
     stats->jointCount = static_cast<std::uint16_t>(joints->getJointIndicesForLOD(lod).size());
-    stats->jointDeltaValueCount = static_cast<std::uint16_t>(joints->getJointDeltaValueCountForLOD(lod));
+    stats->jointDeltaValueCount = joints->getJointDeltaValueCountForLOD(lod);
 }
 
 MemoryResource* RigLogicImpl::getMemoryResource() {
