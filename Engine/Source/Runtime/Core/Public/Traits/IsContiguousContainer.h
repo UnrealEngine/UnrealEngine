@@ -15,7 +15,9 @@ template <typename T>
 struct TIsContiguousContainer
 {
 	UE_STATIC_ASSERT_COMPLETE_TYPE(T, "TIsContiguousContainer instantiated with an incomplete type");
-	enum { Value = false };
+	// This sizeof(T) == 0 test will let Clang treat zero-sized arrays as contiguous containers.
+	// An alternate fix using a specialization of TIsContiguousContainer (which Clang doesn't support) can be found below.
+	enum { Value = sizeof(T) == 0 };
 };
 
 template <typename T> struct TIsContiguousContainer<             T& > : TIsContiguousContainer<T> {};
@@ -31,6 +33,16 @@ template <typename T, size_t N> struct TIsContiguousContainer<               T[N
 template <typename T, size_t N> struct TIsContiguousContainer<const          T[N]> { enum { Value = true }; };
 template <typename T, size_t N> struct TIsContiguousContainer<      volatile T[N]> { enum { Value = true }; };
 template <typename T, size_t N> struct TIsContiguousContainer<const volatile T[N]> { enum { Value = true }; };
+
+/**
+ * Specialization for zero-sized arrays - which are not handled by the above Clang-specific fix in the primary TIsContiguousContainer template.
+ */
+#ifndef __clang__
+	template <typename T> struct TIsContiguousContainer<               T[0]> { enum { Value = true }; };
+	template <typename T> struct TIsContiguousContainer<const          T[0]> { enum { Value = true }; };
+	template <typename T> struct TIsContiguousContainer<      volatile T[0]> { enum { Value = true }; };
+	template <typename T> struct TIsContiguousContainer<const volatile T[0]> { enum { Value = true }; };
+#endif
 
 /**
  * Specialization for unbounded C arrays (never contiguous - should be treated as pointers which are not regarded as contiguous containers)

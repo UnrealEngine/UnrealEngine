@@ -69,6 +69,39 @@ FORCEINLINE void Move(T& A,typename TMoveSupportTraits<T>::Move B)
 	::new((void*)&A) T(MoveTemp(B));
 }
 
+namespace UE::Core::Private
+{
+	template <typename T>
+	[[nodiscard]] constexpr auto GetDataImpl(T&& Container) -> decltype(Container.GetData())
+	{
+		return Container.GetData();
+	}
+
+	template <
+		typename T
+		UE_REQUIRES(std::is_pointer_v<decltype(+std::declval<T>())>)
+	>
+	[[nodiscard]] constexpr auto GetDataImpl(T&& Container)
+	{
+		return +Container;
+	}
+
+	template <typename T>
+	[[nodiscard]] constexpr auto GetNumImpl(const T& Container) -> decltype(Container.Num())
+	{
+		return Container.Num();
+	}
+
+	template <
+		typename T
+		UE_REQUIRES(std::is_pointer_v<decltype(+std::declval<T>())>)
+	>
+	[[nodiscard]] constexpr auto GetNumImpl(const T& Container) -> SIZE_T
+	{
+		return sizeof(Container) / sizeof(*Container);
+	}
+}
+
 /**
  * Generically gets the data pointer of a contiguous container
  */
@@ -76,15 +109,10 @@ template <
 	typename T
 	UE_REQUIRES(TIsContiguousContainer<T>::Value)
 >
-constexpr auto GetData(T&& Container) -> decltype(Container.GetData())
+[[nodiscard]] constexpr auto GetData(T&& Container) -> decltype(UE::Core::Private::GetDataImpl((T&&)Container))
 {
-	return Container.GetData();
+	return UE::Core::Private::GetDataImpl((T&&)Container);
 }
-
-template <typename T, SIZE_T N> constexpr T* GetData(      T (& Container)[N]) { return Container; }
-template <typename T, SIZE_T N> constexpr T* GetData(      T (&&Container)[N]) { return Container; }
-template <typename T, SIZE_T N> constexpr const T* GetData(const T (& Container)[N]) { return Container; }
-template <typename T, SIZE_T N> constexpr const T* GetData(const T (&&Container)[N]) { return Container; }
 
 template <typename T>
 constexpr const T* GetData(std::initializer_list<T> List)
@@ -99,15 +127,10 @@ template <
 	typename T
 	UE_REQUIRES(TIsContiguousContainer<T>::Value)
 >
-constexpr auto GetNum(T&& Container) -> decltype(Container.Num())
+[[nodiscard]] constexpr auto GetNum(const T& Container) -> decltype(UE::Core::Private::GetNumImpl(Container))
 {
-	return Container.Num();
+	return UE::Core::Private::GetNumImpl(Container);
 }
-
-template <typename T, SIZE_T N> constexpr SIZE_T GetNum(      T (& Container)[N]) { return N; }
-template <typename T, SIZE_T N> constexpr SIZE_T GetNum(      T (&&Container)[N]) { return N; }
-template <typename T, SIZE_T N> constexpr SIZE_T GetNum(const T (& Container)[N]) { return N; }
-template <typename T, SIZE_T N> constexpr SIZE_T GetNum(const T (&&Container)[N]) { return N; }
 
 /**
  * Gets the number of items in an initializer list.
