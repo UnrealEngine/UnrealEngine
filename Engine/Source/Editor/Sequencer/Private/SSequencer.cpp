@@ -1918,6 +1918,7 @@ TSharedRef<SWidget> SSequencer::MakeViewMenu()
 		{
 			MenuBuilder.AddMenuEntry(FSequencerCommands::Get().TogglePilotCamera);
 			MenuBuilder.AddMenuEntry(FSequencerCommands::Get().ToggleRestoreOriginalViewportOnCameraCutUnlock);
+			MenuBuilder.AddMenuEntry(FSequencerCommands::Get().TogglePreviewCameraCutsInSimulate);
 		}
 		MenuBuilder.EndSection();
 	}

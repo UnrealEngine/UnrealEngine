@@ -160,6 +160,9 @@ public:
 	 */
 	TSharedPtr< FUICommandInfo > ToggleRestoreOriginalViewportOnCameraCutUnlock;
 
+	/** Toggle whether to preview camera cuts while in SIE, or after ejecting from the player controller in PIE. */
+	TSharedPtr< FUICommandInfo > TogglePreviewCameraCutsInSimulate;
+
 	/** Expand/collapse nodes */
 	TSharedPtr< FUICommandInfo > ToggleExpandCollapseNodes;
 

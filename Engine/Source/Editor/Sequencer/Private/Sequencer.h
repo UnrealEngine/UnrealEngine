@@ -71,6 +71,7 @@ class UMovieSceneCopyableBinding;
 class UMovieSceneCompiledDataManager;
 class UMovieSceneCopyableTrack;
 class UMovieSceneNodeGroup;
+class UMovieSceneTracksSettings;
 template <class TClass> class TSubclassOf;
 class UMovieSceneCustomBinding;
 
@@ -1297,6 +1298,9 @@ private:
 
 	/** User-supplied settings object for this sequencer */
 	TObjectPtr<USequencerSettings> Settings;
+
+	/** User-supplied settings object for this sequencer */
+	TObjectPtr<UMovieSceneTracksSettings> TracksSettings;
 
 	/** Command list for sequencer commands (Sequencer widgets only). */
 	TSharedRef<FUICommandList> SequencerCommandBindings;
