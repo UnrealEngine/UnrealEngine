@@ -6,9 +6,11 @@
 #include "IDetailDragDropHandler.h"
 #include "StructUtils/PropertyBag.h"
 
+class FPropertyBagDetailsDragDropOp;
 class IPropertyBagEdGraphDragAndDrop;
 
-DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnPropertyBagDetailsRowDropOp, const FPropertyBagPropertyDesc&, EItemDropZone);
+DECLARE_DELEGATE_RetVal_TwoParams(TOptional<EItemDropZone>, FCanAcceptPropertyBagDetailsRowDropOp, TSharedPtr<FPropertyBagDetailsDragDropOp> /*DropOperation*/, EItemDropZone /*DropZone*/);
+DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnPropertyBagDetailsRowDropOp, const FPropertyBagPropertyDesc& /*PropertyDescription*/, EItemDropZone /*DropZone*/);
 
 /** State of the drop, useful for source-is-target validation on details rows. */
 enum class EPropertyBagDropState
@@ -27,6 +29,15 @@ class STRUCTUTILSEDITOR_API FPropertyBagDetailsDragDropOp : public FGraphEditorD
 public:
 	DRAG_DROP_OPERATOR_TYPE(FPropertyBagDetailsDragDropOp, FGraphEditorDragDropAction);
 
+	struct FDecoration
+	{
+		explicit FDecoration(const FText& InMessage, const FSlateBrush* InIcon = nullptr, const FLinearColor& InColor = FLinearColor::White);
+
+		const FText& Message;
+		const FSlateBrush*& Icon;
+		const FLinearColor& IconColor;
+	};
+
 	/**
 	 * Property Bag Details - Drop Operation Constructor
 	 * @param InPropertyDesc Property description for the dropped property.
@@ -36,8 +47,9 @@ public:
 	/**
 	 * Sets the pop up widget's icon and text.
 	 * @param NewDropState The state of the drop operation.
+	 * @param OverriddenDecoration
 	 */
-	void SetDecoration(EPropertyBagDropState NewDropState);
+	void SetDecoration(EPropertyBagDropState NewDropState, TOptional<FDecoration> OverriddenDecoration = {});
 
 	// ~Begin FGraphEditorDragDropAction interface
 	/** Event when the drag and drop operation changes hover targets. */
@@ -84,23 +96,41 @@ private:
 	IPropertyBagEdGraphDragAndDrop* GetPropertyBagEdGraphDragAndDropInterface() const;
 };
 
-/** Handles drag-and-drop (as both source and target) for a single property's child widget row */
-class STRUCTUTILSEDITOR_API FPropertyBagDetailsDragDropHandler : public IDetailDragDropHandler
+/** Handles drag-and-drop (as a target) for a single property's child widget row. */
+class STRUCTUTILSEDITOR_API FPropertyBagDetailsDragDropHandlerTarget : public IDetailDragDropHandler
 {
 public:
 	/**
-	 * Property Bag Details - Drag/Drop Handler Constructor
-	 * @param InPropertyDesc Property description for the child row.
-	 * @param InOnHandleDragDrop Custom function for handling receipt of a drop operation for this Property Bag details view.
+	 * Property Bag Details - Drag/Drop Handler Default Constructor
 	 */
-	FPropertyBagDetailsDragDropHandler(const FPropertyBagPropertyDesc& InPropertyDesc, FOnPropertyBagDetailsRowDropOp InOnHandleDragDrop);
+	FPropertyBagDetailsDragDropHandlerTarget() = default;
 
 	/**
-	 * Creates the drag and drop operation object that contains necessary information for a drag and drop operation.
-	 * @return Shared pointer to the drag and drop operation.
+	 * Property Bag Details - Drag/Drop Handler Constructor
+	 * @param CanAcceptDragDrop [Signature]: TOptional<EItemDropZone>(TSharedPtr<FPropertyBagDetailsDragDropOp>, EItemDropZone)
+	 * @param OnDragDrop [Signature]: FReply(const FPropertyBagPropertyDesc&, EItemDropZone)
 	 */
+	FPropertyBagDetailsDragDropHandlerTarget(const FCanAcceptPropertyBagDetailsRowDropOp& CanAcceptDragDrop, const FOnPropertyBagDetailsRowDropOp& OnDragDrop);
+
+	/** Creates the drag and drop operation. Disabled for the target. Enabled in subclasses. */
 	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation() const override;
 
+	/**
+	 * Bind the delegate for determining if this handler can accept this drag and drop operation.
+	 * @param CanAcceptDragDrop [Signature]: TOptional<EItemDropZone>(TSharedPtr<FPropertyBagDetailsDragDropOp>, EItemDropZone)
+	 */
+	virtual void BindCanAcceptDragDrop(FCanAcceptPropertyBagDetailsRowDropOp&& CanAcceptDragDrop);
+
+	/**
+	 * Bind the delegate to handle a valid drag and drop operation.
+	 * @param OnDragDrop [Signature]: FReply(const FPropertyBagPropertyDesc&, EItemDropZone)
+	 */
+	virtual void BindOnHandleDragDrop(FOnPropertyBagDetailsRowDropOp&& OnDragDrop);
+
+	/** Disable automatic creation of the handle widget for targets. It is overridden in the source below. */
+	virtual bool UseHandleWidget() const override { return false; }
+
+protected:
 	/**
 	 * Whether the details view child row can accept a drag and drop operation. 
 	 * @param DragDropSource The source dragged onto this row.
@@ -118,15 +148,40 @@ public:
 	virtual bool AcceptDrop(const FDragDropEvent& DragDropSource, EItemDropZone DropZone) const override;
 
 private:
-	/** CanAcceptDrop helper for Property Bag Details row cases, specifically. */
-	TOptional<EItemDropZone> CanAcceptPropertyBagDetailsDrop(const TSharedPtr<FPropertyBagDetailsDragDropOp>& DragOp, EItemDropZone DropZone) const;
+	/**
+	 * Callback to determine if the target is acceptable for a details view child row drag and drop operation.
+	 * Signature: Optional<EItemDropZone>(TSharedPtr<FPropertyBagDetailsDragDropOp>, EItemDropZone)
+	 */
+	FCanAcceptPropertyBagDetailsRowDropOp CanAcceptDetailsRowDropOp;
 
-	/** AcceptDrop helper for Property Bag Details row cases, specifically. */
-	FReply OnPropertyBagDetailsDrop(const TSharedPtr<FPropertyBagDetailsDragDropOp>& DragOp, EItemDropZone DropZone) const;
+	/**
+	 * Callback to determine if the drag to a details view child row was handled successfully.
+	 * Signature: FReply(const FPropertyBagPropertyDesc&, EItemDropZone)
+	 */
+	FOnPropertyBagDetailsRowDropOp OnHandleDetailsRowDropOp;
+};
 
-	/** The current row's property bag property description. */
+/** Handles drag-and-drop (as a source or target) for a single property's child widget row. */
+class STRUCTUTILSEDITOR_API FPropertyBagDetailsDragDropHandler : public FPropertyBagDetailsDragDropHandlerTarget
+{
+public:
+	/**
+	 * Constructor.
+	 * @param InPropertyDesc The property desc of the property represented by this child widget row.
+	 */
+	FPropertyBagDetailsDragDropHandler(const FPropertyBagPropertyDesc& InPropertyDesc);
+
+protected:
+	/**
+	 * Creates the drag and drop operation object that contains necessary information for a drag and drop operation.
+	 * @return Shared pointer to the drag and drop operation.
+	 */
+	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation() const override;
+
+	/** Enable the automatic creation of the handle (grip) widget for the source. */
+	virtual bool UseHandleWidget() const override { return true; }
+
+private:
+	/** The current child row's property bag property description. */
 	const FPropertyBagPropertyDesc PropertyDesc;
-
-	/** Callback for widget to determine if the drag to a details view child row was handled successfully. Signature: FReply(const FPropertyBagPropertyDesc&, EItemDropZone)*/
-	FOnPropertyBagDetailsRowDropOp OnHandleDetailsRowDragDrop;
 };

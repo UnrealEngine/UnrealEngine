@@ -146,7 +146,7 @@ void STypeSelector::Construct(const FArguments& InArgs, FGetPinTypeTree GetPinTy
 	.OnGetMenuContent(this, &STypeSelector::GetMenuContent, false)
 	.ContentPadding(0.0f)
 	.ToolTipText(this, &STypeSelector::GetToolTipForSelector)
-	.HasDownArrow(true)
+	.HasDownArrow(false)
 	.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 	.ButtonContent()
 	[
@@ -162,7 +162,7 @@ void STypeSelector::Construct(const FArguments& InArgs, FGetPinTypeTree GetPinTy
 		SNew(SWidgetSwitcher)
 		.WidgetIndex_Lambda([this]() { return ReadOnly.Get() ? 1 : 0; })
 		+ SWidgetSwitcher::Slot() // editable version
-		.Padding(SelectorType == ESelectorType::Partial ? FMargin(-6.0f, 0.0f, 0.0f, 0.0f) : FMargin(0))
+		.Padding(-6.0f, 0.0f, 0.0f, 0.0f)
 		[
 			TypeComboButton.ToSharedRef()
 		]
@@ -206,14 +206,15 @@ FReply STypeSelector::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointe
 
 FText STypeSelector::GetToolTipForSelector() const
 {
-	FText EditText;
+	FText TooltipText;
 	if (IsEnabled())
 	{
-		EditText = NSLOCTEXT("STypeSelector", "PinTypeSelectorTooltip", "Left click to select the variable's type. Right click to select a container type.\n");
+		TooltipText = NSLOCTEXT("STypeSelector", "PinTypeSelectorTooltip", "Left click to select the variable's type. Right click to select a container type.");
 	}
 	else
 	{
-		EditText = NSLOCTEXT("STypeSelector", "DisabledPinTypeSelectorTooltip", "Cannot edit variable type when they are inherited from parent.\n");
+		TooltipText = NSLOCTEXT("STypeSelector", "DisabledPinTypeSelectorTooltip", "Cannot edit variable type when they are inherited from parent.");
 	}
-	return EditText;
+
+	return FText::Format(INVTEXT("Type: {0}\n{1}"), GetTypeDescription(/*bIncludeSubcategory=*/false), TooltipText);
 }

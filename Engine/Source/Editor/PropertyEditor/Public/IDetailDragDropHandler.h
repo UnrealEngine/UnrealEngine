@@ -25,4 +25,7 @@ public:
 	 * The handler can return a different drop zone if desired, or no drop zone if it can't accept the drop.
 	 */
 	virtual TOptional<EItemDropZone> CanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone) const = 0;
+
+	/** Determines whether the reorder handle widget is added automatically. */
+	virtual bool UseHandleWidget() const { return true; }
 };

@@ -3,8 +3,23 @@
 #include "PropertyBagDragDropHandler.h"
 
 #include "IPropertyBagEditorGraph.h"
+#include "StructUtilsMetadata.h"
 #include "EdGraph/EdGraph.h"
 #include "Input/Reply.h"
+
+#define LOCTEXT_NAMESPACE "StructUtilsEditor"
+
+namespace PropertyBagDragDrop::Constants
+{
+	const FText DefaultValidTargetText = LOCTEXT("ValidTargetTooltip", "Drop property here");
+	const FText DefaultSourceIsTargetText = LOCTEXT("SourceIsTargetTooltip", "Choose a different target");
+	const FText DefaultInvalidTargetText = LOCTEXT("InvalidTargetTooltip", "Invalid target");
+}
+
+FPropertyBagDetailsDragDropOp::FDecoration::FDecoration(const FText& InMessage, const FSlateBrush* InIcon, const FLinearColor& InColor)
+	: Message(InMessage)
+	, Icon(InIcon)
+	, IconColor(InColor) {}
 
 FPropertyBagDetailsDragDropOp::FPropertyBagDetailsDragDropOp(const FPropertyBagPropertyDesc& InPropertyDesc)
 	: PropertyDesc(InPropertyDesc)
@@ -12,32 +27,49 @@ FPropertyBagDetailsDragDropOp::FPropertyBagDetailsDragDropOp(const FPropertyBagP
 	FGraphEditorDragDropAction::Construct();
 }
 
-void FPropertyBagDetailsDragDropOp::SetDecoration(const EPropertyBagDropState NewDropState)
+void FPropertyBagDetailsDragDropOp::SetDecoration(const EPropertyBagDropState NewDropState, TOptional<FDecoration> OverriddenDecoration)
 {
 	if (CurrentDropState == NewDropState)
 	{
 		return;
 	}
 
-	if (NewDropState == EPropertyBagDropState::Valid)
+	FText Message;
+	const FSlateBrush* Icon = nullptr;
+	FLinearColor Color = FLinearColor::White;
+
+	if (OverriddenDecoration)
 	{
-		SetSimpleFeedbackMessage(FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.OK"), FLinearColor::White, NSLOCTEXT("StructUtilsEditor", "ValidTargetTooltip", "Drop property here"));
+		Icon = OverriddenDecoration->Icon;
+		Message = OverriddenDecoration->Message;
+		Color = OverriddenDecoration->IconColor;
+		bDropTargetValid = NewDropState == EPropertyBagDropState::Valid;
+	}
+	else if (NewDropState == EPropertyBagDropState::Valid)
+	{
+		Icon = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.OK");
+		Message = PropertyBagDragDrop::Constants::DefaultValidTargetText;
 		bDropTargetValid = true;
 	}
 	else if (NewDropState == EPropertyBagDropState::SourceIsTarget)
 	{
-		SetSimpleFeedbackMessage(FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.OKWarn"), FLinearColor::White.CopyWithNewOpacity(0.5f), NSLOCTEXT("StructUtilsEditor", "SourceIsTargetTooltip", "Choose a different target"));
+		Icon = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.OKWarn");
+		Color = FLinearColor::White.CopyWithNewOpacity(0.5f);
+		Message = PropertyBagDragDrop::Constants::DefaultSourceIsTargetText;
 		bDropTargetValid = false;
 	}
 	else // DragDropTarget == EPropertyBagDragDropTargetState::Invalid
 	{
 		check(NewDropState == EPropertyBagDropState::Invalid);
-		SetSimpleFeedbackMessage(FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.Error"), FLinearColor::White, NSLOCTEXT("StructUtilsEditor", "InvalidTargetTooltip", "Invalid target"));
+		Icon = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.Error");
+		Message = PropertyBagDragDrop::Constants::DefaultSourceIsTargetText;
 		bDropTargetValid = false;
 	}
 
-	CurrentDropState = NewDropState;
+	SetSimpleFeedbackMessage(Icon, Color, Message);
 	SetDecoratorVisibility(true);
+
+	CurrentDropState = NewDropState;
 }
 
 void FPropertyBagDetailsDragDropOp::HoverTargetChanged()
@@ -126,9 +158,55 @@ IPropertyBagEdGraphDragAndDrop* FPropertyBagDetailsDragDropOp::GetPropertyBagEdG
 	return Graph ? Cast<IPropertyBagEdGraphDragAndDrop>(Graph) : nullptr;
 }
 
-FPropertyBagDetailsDragDropHandler::FPropertyBagDetailsDragDropHandler(const FPropertyBagPropertyDesc& InPropertyDesc, FOnPropertyBagDetailsRowDropOp InOnHandleDragDrop)
-	: PropertyDesc(InPropertyDesc)
-	, OnHandleDetailsRowDragDrop(std::move(InOnHandleDragDrop)) {}
+FPropertyBagDetailsDragDropHandlerTarget::FPropertyBagDetailsDragDropHandlerTarget(const FCanAcceptPropertyBagDetailsRowDropOp& CanAcceptDragDrop, const FOnPropertyBagDetailsRowDropOp& OnDragDrop)
+	: CanAcceptDetailsRowDropOp(CanAcceptDragDrop)
+	, OnHandleDetailsRowDropOp(OnDragDrop) {}
+
+TSharedPtr<FDragDropOperation> FPropertyBagDetailsDragDropHandlerTarget::CreateDragDropOperation() const
+{
+	return nullptr;
+}
+
+void FPropertyBagDetailsDragDropHandlerTarget::BindCanAcceptDragDrop(FCanAcceptPropertyBagDetailsRowDropOp&& CanAcceptDragDrop)
+{
+	CanAcceptDetailsRowDropOp = std::move(CanAcceptDragDrop);
+}
+
+void FPropertyBagDetailsDragDropHandlerTarget::BindOnHandleDragDrop(FOnPropertyBagDetailsRowDropOp&& OnDragDrop)
+{
+	OnHandleDetailsRowDropOp = std::move(OnDragDrop);
+}
+
+TOptional<EItemDropZone> FPropertyBagDetailsDragDropHandlerTarget::CanAcceptDrop(const FDragDropEvent& DragDropSource, const EItemDropZone DropZone) const
+{
+	// Property Bag Details Drag and Drop Handler
+	if (const TSharedPtr<FPropertyBagDetailsDragDropOp> DropOp = DragDropSource.GetOperationAs<FPropertyBagDetailsDragDropOp>())
+	{
+		if (CanAcceptDetailsRowDropOp.IsBound())
+		{
+			return CanAcceptDetailsRowDropOp.Execute(DropOp, DropZone);
+		}
+	}
+
+	return TOptional<EItemDropZone>();
+}
+
+bool FPropertyBagDetailsDragDropHandlerTarget::AcceptDrop(const FDragDropEvent& DragDropSource, const EItemDropZone DropZone) const
+{
+	// Property Bag Details Drag and Drop Handler
+	if (const TSharedPtr<FPropertyBagDetailsDragDropOp> DropOp = DragDropSource.GetOperationAs<FPropertyBagDetailsDragDropOp>())
+	{
+		if (OnHandleDetailsRowDropOp.IsBound())
+		{
+			return OnHandleDetailsRowDropOp.Execute(DropOp->PropertyDesc, DropZone).IsEventHandled();
+		}
+	}
+
+	return false;
+}
+
+FPropertyBagDetailsDragDropHandler::FPropertyBagDetailsDragDropHandler(const FPropertyBagPropertyDesc& InPropertyDesc)
+	: PropertyDesc(InPropertyDesc) {}
 
 TSharedPtr<FDragDropOperation> FPropertyBagDetailsDragDropHandler::CreateDragDropOperation() const
 {
@@ -140,62 +218,4 @@ TSharedPtr<FDragDropOperation> FPropertyBagDetailsDragDropHandler::CreateDragDro
 	return nullptr;
 }
 
-TOptional<EItemDropZone> FPropertyBagDetailsDragDropHandler::CanAcceptDrop(const FDragDropEvent& DragDropSource, const EItemDropZone DropZone) const
-{
-	// Property Bag Details Drag and Drop Handler
-	if (const TSharedPtr<FPropertyBagDetailsDragDropOp> DragOp = DragDropSource.GetOperationAs<FPropertyBagDetailsDragDropOp>())
-	{
-		return CanAcceptPropertyBagDetailsDrop(DragOp, DropZone);
-	}
-
-	return TOptional<EItemDropZone>();
-}
-
-bool FPropertyBagDetailsDragDropHandler::AcceptDrop(const FDragDropEvent& DragDropSource, const EItemDropZone DropZone) const
-{
-	// Property Bag Details Drag and Drop Handler
-	if (const TSharedPtr<FPropertyBagDetailsDragDropOp> DragOp = DragDropSource.GetOperationAs<FPropertyBagDetailsDragDropOp>())
-	{
-		return OnPropertyBagDetailsDrop(DragOp, DropZone).IsEventHandled();
-	}
-
-	return false;
-}
-
-TOptional<EItemDropZone> FPropertyBagDetailsDragDropHandler::CanAcceptPropertyBagDetailsDrop(const TSharedPtr<FPropertyBagDetailsDragDropOp>& DragOp, EItemDropZone DropZone) const
-{
-	if (!DragOp.IsValid())
-	{
-		DragOp->SetDecoration(EPropertyBagDropState::Invalid);
-		return TOptional<EItemDropZone>();
-	}
-
-	if (DropZone == EItemDropZone::OntoItem && PropertyDesc.ID != DragOp->PropertyDesc.ID)
-	{
-		DragOp->SetDecoration(EPropertyBagDropState::Invalid);
-		return TOptional<EItemDropZone>();
-	}
-
-	// No effect to drop in these cases. Either source == target, or moving source above/below target puts source in same location.
-	if (PropertyDesc == DragOp->PropertyDesc
-		|| (DropZone == EItemDropZone::AboveItem && DragOp->PropertyDesc.GetCachedIndex() == PropertyDesc.GetCachedIndex() - 1)
-		|| (DropZone == EItemDropZone::BelowItem && DragOp->PropertyDesc.GetCachedIndex() == PropertyDesc.GetCachedIndex() + 1))
-	{
-		DragOp->SetDecoration(EPropertyBagDropState::SourceIsTarget);
-		return TOptional<EItemDropZone>();
-	}
-
-	DragOp->SetDecoration(EPropertyBagDropState::Valid);
-	return DropZone;
-}
-
-FReply FPropertyBagDetailsDragDropHandler::OnPropertyBagDetailsDrop(const TSharedPtr<FPropertyBagDetailsDragDropOp>& DragOp, const EItemDropZone DropZone) const
-{
-	// Currently no functional options for receiving the item onto the property.
-	if (!DragOp.IsValid() || !ensure(DropZone != EItemDropZone::OntoItem) || PropertyDesc == DragOp->PropertyDesc)
-	{
-		return FReply::Unhandled();
-	}
-
-	return OnHandleDetailsRowDragDrop.IsBound() ? OnHandleDetailsRowDragDrop.Execute(DragOp->PropertyDesc, DropZone) : FReply::Unhandled();
-}
+#undef LOCTEXT_NAMESPACE

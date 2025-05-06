@@ -459,16 +459,21 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 			if (WidgetRow.CustomDragDropHandler)
 			{
 				TSharedPtr<SDetailSingleItemRow> InRow = SharedThis(this);
-				TSharedRef<SWidget> ReorderHandle = PropertyEditorHelpers::MakePropertyReorderHandle(InRow, IsEnabledAttribute);
-				
-				NameColumnBox->AddSlot()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.Padding(-4.0f, 0.0f, -10.0f, 0.0f)
-					.AutoWidth()
-					[
-						ReorderHandle
-					];
+
+				// Let the handler subclasses decide if they want the handle widget. 
+				if (WidgetRow.CustomDragDropHandler->UseHandleWidget())
+				{
+					TSharedRef<SWidget> ReorderHandle = PropertyEditorHelpers::MakePropertyReorderHandle(InRow, IsEnabledAttribute);
+
+					NameColumnBox->AddSlot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.Padding(-4.0f, 0.0f, -10.0f, 0.0f)
+						.AutoWidth()
+						[
+							ReorderHandle
+						];
+				}
 
 				DragLeaveDelegate = FOnTableRowDragLeave::CreateSP(this, &SDetailSingleItemRow::OnArrayOrCustomDragLeave);
 				AcceptDropDelegate = FOnAcceptDrop::CreateSP(this, &SDetailSingleItemRow::OnCustomAcceptDrop);

@@ -68,6 +68,8 @@ public:
 	virtual FName GetName() const override;
 	//~ End IDetailCustomNodeBuilder interface
 
+	// Called when a group is added, override to customize a group row.
+	virtual void OnGroupRowAdded(IDetailGroup& GroupRow, int32 Level, const FString& Category) const {}
 	// Called when a child is added, override to customize a child row.
 	virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) {}
 

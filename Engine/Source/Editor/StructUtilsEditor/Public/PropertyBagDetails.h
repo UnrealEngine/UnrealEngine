@@ -28,14 +28,15 @@ UENUM(meta = (Bitflags))
 enum class EPropertyBagChildRowFeatures : uint64
 {
 	/** General Options */
-	Fixed                  = 0,      // Fixed layout. No features enabled.
-	Renaming               = 1ULL << 0, // The property name is editable from the details view.
-	Deletion               = 1ULL << 1, // The property is able to be deleted.
-	DragAndDrop            = 1ULL << 2, // Drag and dropping properties is enabled.
-	CompactTypeSelector    = 1ULL << 3, // A compact type selector widget is enabled to the left of the name.
-	AccessSpecifierButton  = 1ULL << 4, // The property metadata can be set for public/private access.
-	DropDownMenuButton     = 1ULL << 5, // Drop-down menu (down arrow button) is enabled.
-	AllGeneralOptions = Renaming | Deletion | DragAndDrop | CompactTypeSelector | AccessSpecifierButton | DropDownMenuButton,
+	Fixed                 = 0,         // Fixed layout. No features enabled.
+	Renaming              = 1ULL << 0, // The property name is editable from the details view.
+	Deletion              = 1ULL << 1, // The property is able to be deleted.
+	DragAndDrop           = 1ULL << 2, // Drag and dropping properties is enabled.
+	CompactTypeSelector   = 1ULL << 3, // A compact type selector widget is enabled to the left of the name.
+	AccessSpecifierButton = 1ULL << 4, // The property metadata can be set for public/private access.
+	DropDownMenuButton    = 1ULL << 5, // Drop-down menu (down arrow button) is enabled.
+	Categories            = 1ULL << 6, // Categories are enabled (UPROPERTY categories).
+	AllGeneralOptions     = Renaming | Deletion | DragAndDrop | CompactTypeSelector | AccessSpecifierButton | DropDownMenuButton | Categories,
 
 	// Insert new drop general features above this line.
 
@@ -43,15 +44,20 @@ enum class EPropertyBagChildRowFeatures : uint64
 	Menu_TypeSelector = 1ULL << 17, // Adds the type selector pill widget to the drop-down.
 	Menu_Rename       = 1ULL << 18, // Renaming the property from the drop-down menu. Requires property renaming enabled.
 	Menu_Delete       = 1ULL << 19, // Deleting the property from the drop-down menu.
-	AllMenuOptions    = Menu_TypeSelector | Menu_Rename | Menu_Delete,
+	Menu_Categories   = 1ULL << 20, // Create new/remove from categories
+
+	AllMenuOptions = Menu_TypeSelector | Menu_Rename | Menu_Delete | Menu_Categories,
 
 	// Insert new menu features above this line.
 	Deprecated = 1ULL << 63, // To allow for deprecating older features.
 
-	// Below are configurations for convenience.
+	// Below are configurations for convenience. These can be set via the Metadata specifier on the property bag.
 	ReadOnly = Fixed,
-	Core     = Renaming | DropDownMenuButton | AllMenuOptions,
-	Extended = Renaming | Deletion | DragAndDrop | CompactTypeSelector | AccessSpecifierButton | DropDownMenuButton | Menu_Rename | Menu_Delete,
+	// Renaming and deleting enabled, with type selection happening in the drop-down menu.
+	Core     = Renaming | Deletion | DropDownMenuButton | Menu_TypeSelector | Menu_Rename | Menu_Delete,
+	// Also enables the compact type selector icon, drag and drop, and categories support.
+	Extended = Core | DragAndDrop | CompactTypeSelector | Categories | Menu_Categories,
+	// All options.
 	All      = AllGeneralOptions | AllMenuOptions,
 	// The default version includes deprecated UI features to support previous behavior.
 	Default = Renaming | Deletion | Deprecated
@@ -137,6 +143,7 @@ public:
 	FPropertyBagInstanceDataDetails& operator=(FPropertyBagInstanceDataDetails&& Other) noexcept = delete;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	virtual void OnGroupRowAdded(IDetailGroup& GroupRow, int32 Level, const FString& Category) const override;
 	virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) override;
 	
 	/** Enum describing if a property is overridden, or undetermined (e.g. multiselection) */

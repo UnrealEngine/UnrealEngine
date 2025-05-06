@@ -205,7 +205,10 @@ TArray<TWeakObjectPtr<const UStruct>> FInstancedStructDataDetails::GetInstanceTy
 	return Result;
 }
 
-void FInstancedStructDataDetails::GetPropertyGroups(const TArray<TSharedPtr<IPropertyHandle>>& InProperties, IDetailChildrenBuilder& InChildBuilder, TMap<TSharedPtr<IPropertyHandle>, IDetailGroup*>& OutPropertyToGroup) const
+void FInstancedStructDataDetails::GetPropertyGroups(
+	const TArray<TSharedPtr<IPropertyHandle>>& InProperties,
+	IDetailChildrenBuilder& InChildBuilder,
+	TMap<TSharedPtr<IPropertyHandle>, IDetailGroup*>& OutPropertyToGroup) const
 {
 	static const FName CategoryName = FName(TEXT("Category"));
 	static const FName EnableCategoriesName = FName(TEXT("EnableCategories"));
@@ -241,8 +244,9 @@ void FInstancedStructDataDetails::GetPropertyGroups(const TArray<TSharedPtr<IPro
 
 		// For this property, add all of the groups needed for its category (eg, Foo, Foo|Bar, and Foo|Bar|Baz)
 		IDetailGroup* CurrentGroup = nullptr;
-		for (FString& CategoryToAdd : CategoriesToAdd)
+		for (int32 Index = 0; Index < CategoriesToAdd.Num(); ++Index)
 		{
+			FString& CategoryToAdd = CategoriesToAdd[Index];
 			CategoryToAdd.TrimStartAndEndInline();
 
 			// Cover the edge case where there's a category like "Foo|", which is invalid
@@ -266,6 +270,7 @@ void FInstancedStructDataDetails::GetPropertyGroups(const TArray<TSharedPtr<IPro
 					CurrentGroup = &InChildBuilder.AddGroup(FName(CompleteCategory), FText::FromString(CategoryToAdd));
 				}
 
+				OnGroupRowAdded(*CurrentGroup, Index, CategoryToAdd);
 				CategoryToGroup.Add(CompleteCategory, CurrentGroup);
 			}
 			else

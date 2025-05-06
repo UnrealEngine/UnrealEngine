@@ -5,9 +5,11 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "PropertyBagDragDropHandler.h"
 #include "ScopedTransaction.h"
+#include "SDraggableBox.h" // Custom widget for drag and drop sections
 #include "StructUtilsMetadata.h"
 #include "STypeSelector.h" // Custom widget for pill type selector
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -427,6 +429,30 @@ void ApplyChangesToPropertyDescs(const FText& SessionName, const TSharedPtr<IPro
 	{
 		PropUtils->ForceRefresh();
 	}
+}
+
+template <typename TFunc>
+void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const TSharedPtr<IPropertyHandle> PropertyHandle, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunc Function)
+{
+	ApplyChangesToPropertyDescs(SessionName, StructProperty, PropUtils, [Function = std::move(Function), Property = PropertyHandle->GetProperty()](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+	{
+		if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& OutDesc) { return OutDesc.CachedProperty == Property; }))
+		{
+			Function(*Desc);
+		}
+	});
+}
+
+template <typename TFunc>
+void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const FPropertyBagPropertyDesc& PropertyDesc, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunc Function)
+{
+	ApplyChangesToPropertyDescs(SessionName, StructProperty, PropUtils, [Function = std::move(Function), &PropertyDesc](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+	{
+		if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([&PropertyDesc](const FPropertyBagPropertyDesc& OutDesc) { return OutDesc == PropertyDesc; }))
+		{
+			Function(*Desc);
+		}
+	});
 }
 
 bool CanHaveMemberVariableOfType(const FEdGraphPinType& PinType)
@@ -966,6 +992,11 @@ TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildP
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 }
+
+namespace Constants
+{
+	static constexpr int32 MaxCategoryLength = 255;
+}
 } // UE::StructUtils
 
 //----------------------------------------------------------------//
@@ -1004,6 +1035,233 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	ensure(UE::StructUtils::Private::IsScriptStruct<FInstancedPropertyBag>(BagStructProperty));
 	ensure(PropUtils != nullptr);
+}
+
+void FPropertyBagInstanceDataDetails::OnGroupRowAdded(IDetailGroup& GroupRow, int32 Level, const FString& Category) const
+{
+	FDetailWidgetRow& FolderRow = GroupRow.HeaderRow();
+	TWeakPtr<const FPropertyBagInstanceDataDetails> WeakSelf = SharedThis<const FPropertyBagInstanceDataDetails>(this);
+	FString FullCategoryName = GroupRow.GetGroupName().ToString();
+
+	/*** DRAG AND DROP HANDLER ***/
+	if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::DragAndDrop | EPropertyBagChildRowFeatures::Menu_Categories))
+	{
+		TSharedPtr<FPropertyBagDetailsDragDropHandlerTarget> DragDropHandler = MakeShared<FPropertyBagDetailsDragDropHandlerTarget>();
+
+		DragDropHandler->BindCanAcceptDragDrop(
+			FCanAcceptPropertyBagDetailsRowDropOp::CreateLambda(
+				[FullCategoryName](const TSharedPtr<FPropertyBagDetailsDragDropOp>& DropOp, EItemDropZone DropZone) -> TOptional<EItemDropZone>
+				{
+					if (!DropOp.IsValid() || DropZone != EItemDropZone::OntoItem)
+					{
+						DropOp->SetDecoration(EPropertyBagDropState::Invalid);
+						return TOptional<EItemDropZone>();
+					}
+
+					TOptional<FPropertyBagDetailsDragDropOp::FDecoration> DecorationOverride;
+
+					if (UE::StructUtils::Metadata::AreCategoriesEnabled(DropOp->PropertyDesc)
+						&& UE::StructUtils::Metadata::GetCategory(DropOp->PropertyDesc).Equals(FullCategoryName))
+					{
+						const FSlateBrush* Brush = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.OKWarn");
+						DecorationOverride.Emplace(LOCTEXT("OnSameCategoryDragDropDecoratorMessage", "Already in this category"), Brush);
+						DropOp->SetDecoration(EPropertyBagDropState::SourceIsTarget, std::move(DecorationOverride));
+						return TOptional<EItemDropZone>();
+					}
+
+					const FSlateBrush* Brush = FAppStyle::Get().GetBrush("Graph.ConnectorFeedback.OK");
+					DecorationOverride.Emplace(LOCTEXT("OnNewCategoryDragDropDecoratorMessage", "Move to this category"), Brush);
+					DropOp->SetDecoration(EPropertyBagDropState::Valid, std::move(DecorationOverride));
+					return DropZone;
+				}));
+
+		DragDropHandler->BindOnHandleDragDrop(
+			FOnPropertyBagDetailsRowDropOp::CreateLambda(
+				[WeakSelf, FullCategoryName, BagStructProperty = BagStructProperty, PropUtils = PropUtils](const FPropertyBagPropertyDesc& DroppedPropertyDesc, const EItemDropZone DropZone) -> FReply
+				{
+					if (ensure(DroppedPropertyDesc.CachedProperty && DropZone == EItemDropZone::OntoItem))
+					{
+						const TSharedPtr<const FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
+						const UPropertyBag* ChildBagStruct = DetailsSP ? UE::StructUtils::Private::GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
+						// Validate these properties are still part of the bag.
+						if (!ChildBagStruct || !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
+						{
+							return FReply::Unhandled();
+						}
+
+						UE::StructUtils::Private::ApplyChangesToSinglePropertyDesc(
+							LOCTEXT("DragToChangeCategory", "Change property category"),
+							DroppedPropertyDesc,
+							BagStructProperty,
+							PropUtils,
+							[&DroppedPropertyDesc, &FullCategoryName](FPropertyBagPropertyDesc& Desc)
+							{
+								UE::StructUtils::Metadata::SetCategory(Desc, FullCategoryName);
+							});
+
+						return FReply::Handled();
+					}
+
+					return FReply::Unhandled();
+				}));
+
+		// Add the drag and drop handler as a target for the folder row.
+		FolderRow.DragDropHandler(std::move(DragDropHandler));
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bIsFixed = bFixedLayout || (ChildRowFeatures == EPropertyBagChildRowFeatures::Fixed);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/*** EDITABLE NAME BLOCK ***/
+	const TSharedPtr<SInlineEditableTextBlock> EditableInlineNameWidget = SNew(SInlineEditableTextBlock)
+		.MultiLine(false)
+		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.Font(IDetailLayoutBuilder::GetDetailFontBold())
+		.Text(FText::FromString(Category))
+		.OnVerifyTextChanged_Lambda([](const FText& InText, FText& OutErrorMessage)
+		{
+			if (InText.IsEmpty())
+			{
+				OutErrorMessage = LOCTEXT("InlineEmptyCategoryName", "Name is empty");
+				return false;
+			}
+
+			if (InText.ToString().Len() > UE::StructUtils::Constants::MaxCategoryLength)
+			{
+				OutErrorMessage = LOCTEXT("InlineInvalidCategoryName", "Invalid category name");
+				return false;
+			}
+
+			return true;
+		})
+		.OnTextCommitted_Lambda([FullCategoryName, Category = Category, BagStructProperty = BagStructProperty, PropUtils = PropUtils](const FText& InNewText, const ETextCommit::Type InCommitType)
+		{
+			if (InCommitType == ETextCommit::OnEnter || InCommitType == ETextCommit::OnUserMovedFocus)
+			{
+				using namespace UE::StructUtils;
+
+				Private::ApplyChangesToPropertyDescs(
+					LOCTEXT("InlineRenameCategory", "Rename category"),
+					BagStructProperty,
+					PropUtils,
+					[&InNewText, OldCategory = FullCategoryName, &Category](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+					{
+						FString NewCategory = OldCategory;
+						NewCategory.ReplaceInline(*Category, *InNewText.ToString(), ESearchCase::CaseSensitive);
+						for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
+						{
+							if (Metadata::AreCategoriesEnabled(Desc))
+							{
+								FString DescCategory = Metadata::GetCategory(Desc);
+								if (DescCategory.StartsWith(OldCategory))
+								{
+									DescCategory.ReplaceInline(*OldCategory, *NewCategory);
+									Metadata::SetCategory(Desc, DescCategory);
+								}
+							}
+						}
+					});
+			}
+		})
+		.IsReadOnly(bIsFixed || !EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Renaming));
+
+	/*** CATEGORY NAME AND BUTTONS ***/
+	const TSharedPtr<SBorder> NameContent = SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryMiddle"))
+		.Content()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(1, 0)
+			[
+				EditableInlineNameWidget.ToSharedRef()
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1)
+			[
+				SNew(SSpacer).Size(1)
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("DeleteCategory", "Delete this category."))
+				.OnClicked_Lambda([GroupName = GroupRow.GetGroupName(), BagStructProperty = BagStructProperty, PropUtils = PropUtils]()
+				{
+					UE::StructUtils::Private::ApplyChangesToPropertyDescs(
+						LOCTEXT("OnCategoryDeleted", "Delete category"),
+						BagStructProperty,
+						PropUtils,
+						[GroupName](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+						{
+							for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
+							{
+								if (UE::StructUtils::Metadata::GetCategory(Desc).Equals(GroupName.ToString()))
+								{
+									UE::StructUtils::Metadata::RemoveCategory(Desc);
+								}
+							}
+						});
+
+					return FReply::Handled();
+				})
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				[
+					SNew(SImage)
+					.DesiredSizeOverride(FVector2D(16))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+				]
+			]
+		];
+
+	// Mirrors PropertyEditorConstants::GetRowBackgroundColor, which is private.
+	NameContent->SetBorderBackgroundColor(TAttribute<FSlateColor>::CreateLambda([NameContent, Level]()
+	{
+		int32 ColorIndex = 0;
+		int32 Increment = 1;
+
+		for (int i = 0; i < Level + 1; ++i)
+		{
+			ColorIndex += Increment;
+
+			if (ColorIndex == 0 || ColorIndex == 3)
+			{
+				Increment = -Increment;
+			}
+		}
+
+		static constexpr uint8 ColorOffsets[] =
+		{
+			0, 4, (4 + 2), (6 + 4), (10 + 6)
+		};
+
+		const FSlateColor BaseSlateColor = NameContent->IsHovered() ? FAppStyle::Get().GetSlateColor("Colors.Header") : FAppStyle::Get().GetSlateColor("Colors.Panel");
+
+		const FColor BaseColor = BaseSlateColor.GetSpecifiedColor().ToFColor(true);
+
+		const FColor ColorWithOffset(
+			BaseColor.R + ColorOffsets[ColorIndex],
+			BaseColor.G + ColorOffsets[ColorIndex],
+			BaseColor.B + ColorOffsets[ColorIndex]);
+
+		return FSlateColor(FLinearColor::FromSRGBColor(ColorWithOffset));
+	}));
+
+	FolderRow
+		.ShouldAutoExpand(true)
+		.WholeRowContent()
+		.HAlign(HAlign_Fill)
+		[
+			NameContent.ToSharedRef()
+		];
 }
 
 void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildRow)
@@ -1139,7 +1397,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				];
 		}
 
-		// Choose the name text box, editable inline or not.
+		/*** EDITABLE NAME BLOCK ***/
 		TSharedPtr<SInlineEditableTextBlock> EditableInlineNameWidget = SNew(SInlineEditableTextBlock)
 			.IsReadOnly(!EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Renaming))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
@@ -1196,6 +1454,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 					});
 			});
 
+		/*** CURRENT UI AS IT BECOMES DEPRECATED ***/
 		// Deprecated in 5.6 - the combo button on the name widget will be removed in favor of the new drop-down menu.
 		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Deprecated))
 		{
@@ -1243,6 +1502,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				.Size(1)
 			];
 
+		/*** ACCESS SPECIFIER BUTTON ***/
 		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::AccessSpecifierButton))
 		{
 			using namespace UE::StructUtils::Metadata;
@@ -1264,10 +1524,11 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 							LOCTEXT("OnPropertyAccessSpecifierChanged", "Set access specifier."),
 							BagStructProperty,
 							PropUtils,
-							[Property](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+							[Property, BagStructProperty](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
 							{
-								if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; }))
+								if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property, BagStructProperty](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; }))
 								{
+									BagStructProperty->NotifyPreChange();
 									const bool bIsPrivate = Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPrivate | CPF_NativeAccessSpecifierProtected);
 									Desc->PropertyFlags &= ~CPF_NativeAccessSpecifiers;
 									if (bIsPrivate)
@@ -1278,6 +1539,8 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 									{
 										Desc->PropertyFlags |= CPF_NativeAccessSpecifierPrivate;
 									}
+									BagStructProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+									BagStructProperty->NotifyFinishedChangingProperties();
 								}
 							});
 
@@ -1306,6 +1569,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				];
 		}
 
+		/*** DROP-DOWN MENU OPTIONS ***/
 		// Check drop-down is enabled and at least one option as well.
 		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::DropDownMenuButton)
 			&& EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::AllMenuOptions))
@@ -1315,44 +1579,133 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 
 			if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Menu_TypeSelector))
 			{
-				MenuBuilder.AddWidget(UE::StructUtils::CreateTypeSelectionWidget(ChildPropertyHandle,
-						BagStructProperty, PropUtils,
+				MenuBuilder.BeginSection(/*InExtensionHook=*/NAME_None, LOCTEXT("DropDownMenuSectionTypeSelector", "Type"));
+				MenuBuilder.AddWidget(
+					UE::StructUtils::CreateTypeSelectionWidget(
+						ChildPropertyHandle,
+						BagStructProperty,
+						PropUtils,
 						SPinTypeSelector::ESelectorType::Full,
 						bAllowContainers),
 					/*InLabel=*/FText::GetEmpty());
-				MenuBuilder.AddMenuSeparator();
+				MenuBuilder.EndSection();
 			}
 
-			// Must have property renaming enabled or the editable inline widget will be invalid.
-			if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Renaming | EPropertyBagChildRowFeatures::Menu_Rename))
+			const bool bMenuRenameEnabled = EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Renaming | EPropertyBagChildRowFeatures::Menu_Rename);
+			const bool bMenuDeleteEnabled = EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Deletion | EPropertyBagChildRowFeatures::Menu_Delete);
+
+			if (bMenuRenameEnabled | bMenuDeleteEnabled)
 			{
-				MenuBuilder.AddMenuEntry(
-					LOCTEXT("Rename", "Rename"),
-					LOCTEXT("Rename_ToolTip", "Rename property"),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
-					FUIAction(FExecuteAction::CreateLambda([NameWidget = EditableInlineNameWidget]()
-					{
-						if (NameWidget)
+				MenuBuilder.BeginSection(/*InExtensionHook=*/NAME_None, LOCTEXT("DropDownMenuSectionGeneral", "General"));
+
+				// Must have property renaming enabled or the editable inline widget will be invalid.
+				if (bMenuRenameEnabled)
+				{
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("DropDownMenuRenameProperty", "Rename property"),
+						LOCTEXT("DropDownMenuRenamePropertyToolTip", "Enable the inline property renaming."),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+						FUIAction(FExecuteAction::CreateLambda([NameWidget = EditableInlineNameWidget]()
 						{
-							NameWidget->EnterEditingMode();
-						}
-					})));
+							if (NameWidget)
+							{
+								NameWidget->EnterEditingMode();
+							}
+						})));
+				}
+
+				if (bMenuDeleteEnabled)
+				{
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("DropDownMenuRemoveProperty", "Remove property"),
+						LOCTEXT("DropDownMenuRemovePropertyToolTip", "Delete the property."),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+						FUIAction(FExecuteAction::CreateLambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]()
+						{
+							UE::StructUtils::Private::DeleteProperty(BagStructProperty, ChildPropertyHandle, PropUtils);
+						}))
+					);
+				}
+
+				MenuBuilder.EndSection();
 			}
 
-			if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Deletion | EPropertyBagChildRowFeatures::Menu_Delete))
+			// The property's category (grouping) can be edited here.
+			if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Categories | EPropertyBagChildRowFeatures::Menu_Categories))
 			{
-				MenuBuilder.AddMenuEntry(
-					LOCTEXT("Remove", "Remove"),
-					LOCTEXT("Remove_ToolTip", "Remove property"),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-					FUIAction(FExecuteAction::CreateLambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]()
+				MenuBuilder.BeginSection(/*InExtensionHook=*/NAME_None, LOCTEXT("DropDownMenuSectionCategory", "Category"));
+
+				if (ChildPropertyHandle && ChildPropertyHandle->HasMetaData(UE::StructUtils::Metadata::CategoryName))
+				{
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("DropDownMenuClearCategory", "Clear category"),
+						LOCTEXT("DropDownMenuClearCategoryToolTip", "Remove the property from its current category."),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+						FUIAction(FExecuteAction::CreateLambda([ChildPropertyHandle, StructProperty = BagStructProperty, PropUtils = PropUtils]()
+						{
+							UE::StructUtils::Private::ApplyChangesToSinglePropertyDesc(
+								LOCTEXT("DropDownMenuOnCategoryCleared", "Clear property category"),
+								ChildPropertyHandle,
+								StructProperty,
+								PropUtils,
+								[](FPropertyBagPropertyDesc& Desc)
+								{
+									UE::StructUtils::Metadata::RemoveCategory(Desc);
+								});
+						})));
+				}
+
+				// TODO: AddVerifiedEditableText seems to bypass the MenuBuilder Section, so this was added temporarily to force the section to exist.
+				MenuBuilder.AddWidget(SNullWidget::NullWidget, FText::GetEmpty(), false, false);
+
+				MenuBuilder.AddVerifiedEditableText(
+					LOCTEXT("DropDownMenuSubMenuCategoryName", "Category"),
+					LOCTEXT("DropDownMenuSubMenuCategoryTooltip", "Edit this value to change the category of this property. Subcategories can be created with the '|' character."),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderOpen"),
+					TAttribute<FText>::CreateLambda([ChildPropertyHandle]()
 					{
-						UE::StructUtils::Private::DeleteProperty(BagStructProperty, ChildPropertyHandle, PropUtils);
-					}))
-				);
+						FText GroupLabel = FText::FromString("");
+						if (ChildPropertyHandle && ChildPropertyHandle->HasMetaData(UE::StructUtils::Metadata::CategoryName))
+						{
+							GroupLabel = FText::FromString(ChildPropertyHandle->GetMetaData(UE::StructUtils::Metadata::CategoryName));
+						}
+
+						return GroupLabel;
+					}),
+					FOnVerifyTextChanged::CreateLambda([](const FText& InText, FText& OutMessage)
+					{
+						if (InText.ToString().Len() > UE::StructUtils::Constants::MaxCategoryLength)
+						{
+							OutMessage = LOCTEXT("DropDownMenuInvalidCategoryName", "Invalid category name");
+							return false;
+						}
+						else
+						{
+							return true;
+						}
+					}),
+					FOnTextCommitted::CreateLambda([StructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const FText& CommittedText, const ETextCommit::Type CommitType)
+					{
+						if (CommitType == ETextCommit::OnEnter || CommitType == ETextCommit::OnUserMovedFocus)
+						{
+							UE::StructUtils::Private::ApplyChangesToSinglePropertyDesc(
+								LOCTEXT("DropDownMenuOnCategoryEdited", "Edit property category"),
+								ChildPropertyHandle,
+								StructProperty,
+								PropUtils,
+								[&CommittedText](FPropertyBagPropertyDesc& Desc)
+								{
+									UE::StructUtils::Metadata::SetCategory(Desc, CommittedText.ToString());
+								});
+						}
+					}),
+					FOnTextChanged(),
+					!bEditable);
+
+				MenuBuilder.EndSection();
 			}
 
-					/*** Drop-down arrow menu. ***/
+			/*** DROP-DOWN ARROW MENU ***/
 			PropertyDetailsWidget->AddSlot()
 				.HAlign(HAlign_Right)
 				.AutoWidth()
@@ -1379,46 +1732,137 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 		/*** DRAG AND DROP HANDLER ***/
 		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::DragAndDrop) && PropertyDesc != nullptr)
 		{
-			ChildRow.DragDropHandler(MakeShared<FPropertyBagDetailsDragDropHandler>(*PropertyDesc, FOnPropertyBagDetailsRowDropOp::CreateLambda(
-				[WeakSelf = SharedThis<FPropertyBagInstanceDataDetails>(this).ToWeakPtr(), PropertyDesc = *PropertyDesc](const FPropertyBagPropertyDesc& DroppedPropertyDesc, EItemDropZone DropZone) -> FReply
-				{
-					const TSharedPtr<FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
-					const UPropertyBag* ChildBagStruct = DetailsSP ? UE::StructUtils::Private::GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
-					// Validate these properties are still part of the bag.
-					if (!ChildBagStruct || !ChildBagStruct->FindPropertyDescByProperty(PropertyDesc.CachedProperty) || !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
-					{
-						return FReply::Unhandled();
-					}
+			TSharedPtr<FPropertyBagDetailsDragDropHandler> DragDropHandler = MakeShared<FPropertyBagDetailsDragDropHandler>(*PropertyDesc);
 
-					EPropertyBagAlterationResult Result = EPropertyBagAlterationResult::InternalError;
-
-					DetailsSP->BagStructProperty->EnumerateRawData([DropZone, &PropertyDesc, &DroppedPropertyDesc, &Result](void* RawData, const int32 /*DataIndex*/, const int32 /*NumData*/)
+			// Can accept drag and drop check for if this is a valid drop
+			DragDropHandler->BindCanAcceptDragDrop(
+				FCanAcceptPropertyBagDetailsRowDropOp::CreateLambda(
+					[PropertyDesc](const TSharedPtr<FPropertyBagDetailsDragDropOp>& DropOp, EItemDropZone DropZone) -> TOptional<EItemDropZone>
 					{
-						if (FInstancedPropertyBag* PropertyBag = RawData ? static_cast<FInstancedPropertyBag*>(RawData) : nullptr)
+						if (!PropertyDesc || !DropOp.IsValid())
 						{
-							Result = PropertyBag->ReorderProperty(DroppedPropertyDesc.Name, PropertyDesc.Name, DropZone == EItemDropZone::AboveItem);
+							DropOp->SetDecoration(EPropertyBagDropState::Invalid);
+							return TOptional<EItemDropZone>();
 						}
 
-						return true;
-					});
+						if (DropZone == EItemDropZone::OntoItem && PropertyDesc->ID != DropOp->PropertyDesc.ID)
+						{
+							DropOp->SetDecoration(EPropertyBagDropState::Invalid);
+							return TOptional<EItemDropZone>();
+						}
 
-					return Result == EPropertyBagAlterationResult::Success ? FReply::Handled() : FReply::Unhandled();
-				})));
+						// No effect to drop in these cases. Either source == target, or moving source above/below target puts source in same location.
+						if (*PropertyDesc == DropOp->PropertyDesc
+							|| (DropZone == EItemDropZone::AboveItem && DropOp->PropertyDesc.GetCachedIndex() == PropertyDesc->GetCachedIndex() - 1)
+							|| (DropZone == EItemDropZone::BelowItem && DropOp->PropertyDesc.GetCachedIndex() == PropertyDesc->GetCachedIndex() + 1))
+						{
+							DropOp->SetDecoration(EPropertyBagDropState::SourceIsTarget);
+							return TOptional<EItemDropZone>();
+						}
+
+						DropOp->SetDecoration(EPropertyBagDropState::Valid);
+						return DropZone;
+					}));
+
+			DragDropHandler->BindOnHandleDragDrop(
+				FOnPropertyBagDetailsRowDropOp::CreateLambda(
+					[WeakSelf, PropertyDesc = *PropertyDesc, BagStructProperty = BagStructProperty, PropUtils = PropUtils](const FPropertyBagPropertyDesc& DroppedPropertyDesc, EItemDropZone DropZone) -> FReply
+					{
+						using namespace UE::StructUtils;
+
+						const TSharedPtr<FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
+						const UPropertyBag* ChildBagStruct = DetailsSP ? Private::GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
+						// Validate these properties are still part of the bag.
+						if (!ChildBagStruct
+							|| !ChildBagStruct->FindPropertyDescByProperty(PropertyDesc.CachedProperty)
+							|| !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
+						{
+							return FReply::Unhandled();
+						}
+
+						EPropertyBagAlterationResult Result = EPropertyBagAlterationResult::InternalError;
+
+						DetailsSP->BagStructProperty->EnumerateRawData([DropZone, &PropertyDesc, &DroppedPropertyDesc, &Result](void* RawData, const int32 /*DataIndex*/, const int32 /*NumData*/)
+						{
+							if (FInstancedPropertyBag* PropertyBag = RawData ? static_cast<FInstancedPropertyBag*>(RawData) : nullptr)
+							{
+								Result = PropertyBag->ReorderProperty(DroppedPropertyDesc.Name, PropertyDesc.Name, DropZone == EItemDropZone::AboveItem);
+							}
+
+							return true;
+						});
+
+						if (Result == EPropertyBagAlterationResult::Success)
+						{
+							Private::ApplyChangesToSinglePropertyDesc(
+								LOCTEXT("DragDropReorderProperties", "Reordered properties"),
+								DroppedPropertyDesc,
+								BagStructProperty,
+								PropUtils,
+								[PropertyDesc](FPropertyBagPropertyDesc& Desc)
+								{
+									Metadata::SetCategory(Desc, Metadata::GetCategory(PropertyDesc));
+								});
+
+							return FReply::Handled();
+						}
+						else
+						{
+							return FReply::Unhandled();
+						}
+					}));
+
+			// Bind the drag and drop handler for receiving.
+			ChildRow.DragDropHandler(DragDropHandler);
+
+			// Add draggability for the name widget.
+			NameWidget = SNew(SDraggableBox)
+				.DragDropHandler(DragDropHandler)
+				.RequireDirectHover(true)
+				.Content()
+				[
+					PropertyDetailsWidget
+				];
+
+			// Add draggability for the value widget, maximizing draggable space, but not at the cost of the value widget.
+			PropertyValueWidget = SNew(SDraggableBox)
+				.DragDropHandler(DragDropHandler)
+				.RequireDirectHover(true)
+				.Content()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.AutoWidth()
+					[
+						PropertyValueWidget.ToSharedRef()
+					]
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					.FillWidth(1)
+					[
+						SNullWidget::NullWidget
+					]
+				];
 		}
+		else // Update the name widget with our new property details composition.
+		{
+			NameWidget = PropertyDetailsWidget;
+		}
+	}
 
-		// Update the name widget with our new property details composition.
-		NameWidget = PropertyDetailsWidget;
-	} // Fixed layouts will pass through and use the default widgets.
-
+	/*** FINAL WIDGET ***/
 	ChildRow
 		.IsEnabled(bEditable)
-		.CustomWidget(/*bShowChildren*/true)
+		.CustomWidget(/*bShowChildren=*/true)
 		.NameContent()
 		.HAlign(HAlign_Fill)
 		[
 			NameWidget.ToSharedRef()
 		]
 		.ValueContent()
+		.HAlign(HAlign_Fill)
 		[
 			PropertyValueWidget.ToSharedRef()
 		];
@@ -1728,9 +2172,14 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 	if (!bFixedLayout && ChildRowFeatures != EPropertyBagChildRowFeatures::Fixed)
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		ValueWidget = MakeAddPropertyWidget(StructProperty, PropUtils, DefaultType);
+		SAssignNew(ValueWidget, SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			MakeAddPropertyWidget(StructProperty, PropUtils, DefaultType).ToSharedRef()
+		];
 	}
-	
+
 	HeaderRow
 		.NameContent()
 		[
