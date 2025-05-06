@@ -70,7 +70,7 @@ private:
 	 *	@param Builder Layout builder for this object
 	 *	@param NotifyProperty The property that contains the linking properties
 	 */
-	void CustomizeLinkProperties(IDetailLayoutBuilder& Builder, TSharedRef<IPropertyHandle> NotifyProperty, UEditorNotifyObject* EditorObject);
+	void CustomizeLinkProperties(IDetailLayoutBuilder& Builder, TSharedRef<IPropertyHandle> NotifyProperty, UAnimSequenceBase* AnimSequenceBase);
 
 	/** Hide any properties relating to notify linking
 	 *	@param Builder Layout builder for this object
