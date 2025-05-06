@@ -1341,11 +1341,8 @@ void UDataflowEditorWeightMapPaintTool::ApplyVisibilityFilter(const TArray<int32
 
 
 
-int32 UDataflowEditorWeightMapPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
+int32 UDataflowEditorWeightMapPaintTool::FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const
 {
-	// TODO: Figure out what the actual position on the triangle is when hit.
-	CurrentBaryCentricCoords = FVector3d(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0);
-
 	if (!IsInBrushSubMode())
 	{
 		return IndexConstants::InvalidID;
@@ -1357,7 +1354,7 @@ int32 UDataflowEditorWeightMapPaintTool::FindHitSculptMeshTriangle(const FRay3d&
 	}
 	else
 	{
-		FDynamicMesh3* Mesh = GetSculptMesh();
+		const FDynamicMesh3* Mesh = GetSculptMesh();
 
 		FViewCameraState StateOut;
 		GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(StateOut);
@@ -1373,13 +1370,17 @@ int32 UDataflowEditorWeightMapPaintTool::FindHitSculptMeshTriangle(const FRay3d&
 	}
 }
 
-int32 UDataflowEditorWeightMapPaintTool::FindHitTargetMeshTriangle(const FRay3d& LocalRay)
+int32 UDataflowEditorWeightMapPaintTool::FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const
 {
 	check(false);
 	return IndexConstants::InvalidID;
 }
 
-
+void UDataflowEditorWeightMapPaintTool::UpdateHitSculptMeshTriangle(int32 TriangleID, const FRay3d& LocalRay)
+{
+	// TODO: Figure out what the actual position on the triangle is when hit.
+	CurrentBaryCentricCoords = FVector3d(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0);
+}
 
 bool UDataflowEditorWeightMapPaintTool::UpdateBrushPosition(const FRay& WorldRay)
 {
@@ -1528,7 +1529,7 @@ void UDataflowEditorWeightMapPaintTool::OnTick(float DeltaTime)
 	if (bUndoUpdatePending)
 	{
 		// wait for updates
-		WaitForPendingUndoRedo();
+		WaitForPendingUndoRedoUpdate();
 
 		// post rendering update
 		DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(AccumulatedTriangleROI, EMeshRenderAttributeFlags::VertexColors);
@@ -1563,23 +1564,9 @@ void UDataflowEditorWeightMapPaintTool::OnTick(float DeltaTime)
 		bPendingPickWeight = false;
 	}
 
-
-	if (IsInBrushSubMode())
-	{
-		if (InStroke())
+	auto ExecuteStampOperation = [this](const FRay& StampRay)
 		{
 			SCOPE_CYCLE_COUNTER(WeightMapPaintTool_Tick_ApplyStampBlock);
-
-			// update brush position
-			if (UpdateStampPosition(GetPendingStampRayWorld()) == false)
-			{
-				return;
-			}
-			UpdateStampPendingState();
-			if (IsStampPending() == false)
-			{
-				return;
-			}
 
 			// update sculpt ROI
 			UpdateROI(CurrentStamp);
@@ -1587,9 +1574,9 @@ void UDataflowEditorWeightMapPaintTool::OnTick(float DeltaTime)
 			// append updated ROI to modified region (async)
 			FDynamicMesh3* Mesh = GetSculptMesh();
 			TFuture<void> AccumulateROI = Async(UE::Dataflow::Private::WeightPaintToolAsyncExecTarget, [&]()
-			{
-				UE::Geometry::VertexToTriangleOneRing(Mesh, VertexROI, AccumulatedTriangleROI);
-			});
+				{
+					UE::Geometry::VertexToTriangleOneRing(Mesh, VertexROI, AccumulatedTriangleROI);
+				});
 
 			// apply the stamp
 			bool bWeightsModified = ApplyStamp();
@@ -1604,7 +1591,15 @@ void UDataflowEditorWeightMapPaintTool::OnTick(float DeltaTime)
 
 			// we don't really need to wait for these to happen to end Tick()...
 			AccumulateROI.Wait();
-		}
+		};
+
+
+	if (IsInBrushSubMode())
+	{
+		ProcessPerTickStamps(
+			[this](const FRay& StampRay) -> bool {
+				return UpdateStampPosition(StampRay);
+			}, ExecuteStampOperation);
 	}
 
 }
@@ -1878,7 +1873,7 @@ void UDataflowEditorWeightMapPaintTool::EndChange()
 	NewChange->WrappedChange = MoveTemp(DataflowWeightPaintMeshChange);
 	NewChange->BeforeModify = [this](bool bRevert)
 	{
-		this->WaitForPendingUndoRedo();
+		this->WaitForPendingUndoRedoUpdate();
 	};
 
 	GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), LOCTEXT("WeightPaintChange", "Weight Stroke"));
@@ -1886,7 +1881,7 @@ void UDataflowEditorWeightMapPaintTool::EndChange()
 }
 
 
-void UDataflowEditorWeightMapPaintTool::WaitForPendingUndoRedo()
+void UDataflowEditorWeightMapPaintTool::WaitForPendingUndoRedoUpdate()
 {
 	if (bUndoUpdatePending)
 	{
@@ -1902,8 +1897,8 @@ void UDataflowEditorWeightMapPaintTool::OnDynamicMeshComponentChanged(UDynamicMe
 	// make sure any previous async computations are done, and update the undo ROI
 	if (bUndoUpdatePending)
 	{
-		// we should never hit this anymore, because of pre-change calling WaitForPendingUndoRedo()
-		WaitForPendingUndoRedo();
+		// we should never hit this anymore, because of pre-change calling WaitForPendingUndoRedoUpdate()
+		WaitForPendingUndoRedoUpdate();
 
 		// this is not right because now we are going to do extra recomputation, but it's very messy otherwise...
 		UE::Geometry::VertexToTriangleOneRing(Mesh, Change->Vertices, AccumulatedTriangleROI);

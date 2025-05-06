@@ -105,12 +105,15 @@ public:
 	bool bIsStrengthPressureEnabled = true;
 };
 
-/** Mesh Sculpting Brush Stroke Behaviors */
+/** Mesh Sculpting Brush Stroke Types */
 UENUM()
 enum class EMeshSculptStrokeType : uint8
 {
+	// Brushes stamp at regular distance intervals as the stroke is drawn
 	Spacing = 0,
+	// Brushes stamp at regular time intervals as the stroke is drawn
 	Airbrush = 1,
+	// Brushes stamp once per frame as the stroke is drawn.
 	Dots = 2,
 
 	LastValue UMETA(Hidden)
@@ -272,9 +275,9 @@ public:
 		return false;
 	}
 
-	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeBehavior) const
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const
 	{
-		switch (StrokeBehavior)
+		switch (StrokeType)
 		{
 		case EMeshSculptStrokeType::Airbrush:
 		case EMeshSculptStrokeType::Dots:

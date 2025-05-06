@@ -852,7 +852,7 @@ void UMeshGroupPaintTool::ApplyVisibilityFilter(const TArray<int32>& Triangles, 
 
 
 
-int32 UMeshGroupPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
+int32 UMeshGroupPaintTool::FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const
 {
 	if (!IsInBrushSubMode())
 	{
@@ -865,7 +865,7 @@ int32 UMeshGroupPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
 	}
 	else
 	{
-		FDynamicMesh3* Mesh = GetSculptMesh();
+		const FDynamicMesh3* Mesh = GetSculptMesh();
 
 		FViewCameraState StateOut;
 		GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(StateOut);
@@ -881,7 +881,7 @@ int32 UMeshGroupPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
 	}
 }
 
-int32 UMeshGroupPaintTool::FindHitTargetMeshTriangle(const FRay3d& LocalRay)
+int32 UMeshGroupPaintTool::FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const
 {
 	check(false);
 	return IndexConstants::InvalidID;
@@ -1012,7 +1012,7 @@ void UMeshGroupPaintTool::OnTick(float DeltaTime)
 	if (bUndoUpdatePending)
 	{
 		// wait for updates
-		WaitForPendingUndoRedo();
+		WaitForPendingUndoRedoUpdate();
 
 		// post rendering update
 		DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(AccumulatedTriangleROI, EMeshRenderAttributeFlags::VertexColors);
@@ -1045,32 +1045,18 @@ void UMeshGroupPaintTool::OnTick(float DeltaTime)
 		bPendingPickGroup = bPendingToggleFreezeGroup = false;
 	}
 
-
-	if (IsInBrushSubMode())
-	{
-		if (InStroke())
+	auto ExecuteStampOperation = [this](const FRay& StampRay)
 		{
 			SCOPE_CYCLE_COUNTER(GroupPaintTool_Tick_ApplyStampBlock);
-
-			// update brush position
-			if (UpdateStampPosition(GetPendingStampRayWorld()) == false)
-			{
-				return;
-			}
-			UpdateStampPendingState();
-			if (IsStampPending() == false)
-			{
-				return;
-			}
 
 			// update sculpt ROI
 			UpdateROI(CurrentStamp);
 
 			// append updated ROI to modified region (async)
 			TFuture<void> AccumulateROI = Async(GroupPaintToolAsyncExecTarget, [&]()
-			{
-				AccumulatedTriangleROI.Append(TriangleROI);
-			});
+				{
+					AccumulatedTriangleROI.Append(TriangleROI);
+				});
 
 			// apply the stamp
 			bool bGroupsModified = ApplyStamp();
@@ -1084,7 +1070,14 @@ void UMeshGroupPaintTool::OnTick(float DeltaTime)
 
 			// we don't really need to wait for these to happen to end Tick()...
 			AccumulateROI.Wait();
-		}
+		};
+
+	if (IsInBrushSubMode())
+	{
+		ProcessPerTickStamps(
+			[this](const FRay& StampRay) -> bool {
+				return UpdateStampPosition(StampRay);
+			}, ExecuteStampOperation);
 	}
 
 }
@@ -1357,7 +1350,7 @@ void UMeshGroupPaintTool::EndChange()
 	NewChange->WrappedChange = MakeUnique<FMeshPolygroupChange>(MoveTemp(EditResult));
 	NewChange->BeforeModify = [this](bool bRevert)
 	{
-		this->WaitForPendingUndoRedo();
+		this->WaitForPendingUndoRedoUpdate();
 	};
 
 	GetToolManager()->EmitObjectChange(DynamicMeshComponent, MoveTemp(NewChange), LOCTEXT("GroupPaintChange", "Group Stroke"));
@@ -1368,7 +1361,7 @@ void UMeshGroupPaintTool::EndChange()
 }
 
 
-void UMeshGroupPaintTool::WaitForPendingUndoRedo()
+void UMeshGroupPaintTool::WaitForPendingUndoRedoUpdate()
 {
 	if (bUndoUpdatePending)
 	{
@@ -1384,8 +1377,8 @@ void UMeshGroupPaintTool::OnDynamicMeshComponentChanged()
 	// make sure any previous async computations are done, and update the undo ROI
 	if (bUndoUpdatePending)
 	{
-		// we should never hit this anymore, because of pre-change calling WaitForPendingUndoRedo()
-		WaitForPendingUndoRedo();
+		// we should never hit this anymore, because of pre-change calling WaitForPendingUndoRedoUpdate()
+		WaitForPendingUndoRedoUpdate();
 
 		// TODO: do we need to read from mesh change here??
 		//UE::Geometry::VertexToTriangleOneRing(Mesh, Change->Vertices, AccumulatedTriangleROI);

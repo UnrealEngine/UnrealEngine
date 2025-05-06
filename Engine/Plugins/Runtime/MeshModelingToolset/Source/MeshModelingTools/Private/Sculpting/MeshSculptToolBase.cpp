@@ -10,6 +10,8 @@
 #include "BaseGizmos/GizmoComponents.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "Drawing/MeshDebugDrawing.h"
+#include "Drawing/PreviewGeometryActor.h"
+
 
 #include "Sculpting/StampFalloffs.h"
 
@@ -17,6 +19,8 @@
 
 #include "ModelingToolTargetUtil.h"
 #include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
+#include "Drawing/PreviewGeometryActor.h"
+#include "Polyline3.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshSculptToolBase)
 
@@ -30,6 +34,13 @@ namespace
 	const FString VertexSculptIndicatorGizmoType = TEXT("VertexSculptIndicatorGizmoType");
 }
 
+namespace MeshSculptBaseLocals
+{
+	const FString& StrokePointSetID(TEXT("StrokePointSet"));
+	const FString& StrokeLineSetID(TEXT("StrokeLineSet"));
+
+	static FAutoConsoleVariable EnableMouseTrail(TEXT("modeling.Sculpting.EnableMouseTrail"), 0.0f, TEXT("Enable visualizing the path the mouse takes while sculpting."));
+}
 
 void FBrushToolRadius::InitializeWorldSizeRange(TInterval<float> Range, bool bValidateWorldRadius)
 {
@@ -154,6 +165,14 @@ void UMeshSculptToolBase::Setup()
 	ViewProperties->WatchProperty(ViewProperties->Image,
 		[this](UTexture2D* NewImage) { UpdateImageSetting(NewImage); });
 	
+	// Set up all the components we need to visualize things.
+	StrokeGeometry = NewObject<UPreviewGeometry>();
+	StrokeGeometry->CreateInWorld(TargetWorld, FTransform());
+
+	// These visualize the current spline edges that would be extracted
+	StrokeGeometry->AddPointSet(MeshSculptBaseLocals::StrokePointSetID);
+	StrokeGeometry->AddLineSet(MeshSculptBaseLocals::StrokeLineSetID);
+
 	// add input behavior to click-drag while holding hotkey to adjust brush size and strength
     {
         BrushEditBehavior = NewObject<ULocalTwoAxisPropertyEditInputBehavior>(this);
@@ -218,6 +237,12 @@ void UMeshSculptToolBase::OnCompleteSetup()
 
 void UMeshSculptToolBase::Shutdown(EToolShutdownType ShutdownType)
 {
+	if (StrokeGeometry)
+	{
+		StrokeGeometry->Disconnect();
+		StrokeGeometry = nullptr;
+	}
+
 	if (ShutdownType == EToolShutdownType::Accept && AreAllTargetsValid() == false)
 	{
 		UE_LOG(LogTemp, Error, TEXT("Tool Target has become Invalid (possibly it has been Force Deleted). Aborting Tool."));
@@ -307,6 +332,104 @@ void UMeshSculptToolBase::OnTick(float DeltaTime)
 	}
 
 	UpdateHoverStamp(GetBrushFrameWorld());
+
+	if (MeshSculptBaseLocals::EnableMouseTrail->GetBool() && StrokePath.Num() > 1)
+	{
+		TArray<FVector3d> UnProjectedStampPoints;
+
+		double Spacing = FMath::Clamp(BrushProperties->Spacing * BrushProperties->BrushSize.GetWorldRadius() * 2 , 0.1, 100000);
+
+		TArray<UE::Geometry::FPolyline3d> SpacingSections;
+		int32 SectionIndex = 0;
+		SpacingSections.Add(UE::Geometry::FPolyline3d());
+		SpacingSections[SectionIndex].AppendVertex(StrokePath[0].Position);
+		UnProjectedStampPoints.Add(StrokePath[0].Position);
+		for (int32 Index = 0; Index < StrokePath.Num() - 1; Index++)
+		{
+			FVector3d Span = StrokePath[Index + 1].Position - StrokePath[Index].Position;
+			FVector3d SpanDir = Span.GetSafeNormal();
+
+			double RemainingSpace = FMath::Max(0, Spacing - SpacingSections[SectionIndex].Length());
+			double OverflowSpace = Span.Length() - RemainingSpace;
+			if (OverflowSpace < 0)
+			{
+				SpacingSections[SectionIndex].AppendVertex(StrokePath[Index + 1].Position);
+			}
+			else
+			{
+				SpacingSections[SectionIndex].AppendVertex(StrokePath[Index].Position + (SpanDir * RemainingSpace));
+				
+				while (OverflowSpace > Spacing)
+				{
+					FVector3d TerminalPosition = SpacingSections[SectionIndex].End();
+					SpacingSections.Add(UE::Geometry::FPolyline3d());
+					SectionIndex++;
+					UnProjectedStampPoints.Add(TerminalPosition);
+					SpacingSections[SectionIndex].AppendVertex(TerminalPosition);
+					SpacingSections[SectionIndex].AppendVertex(TerminalPosition + (SpanDir * Spacing));
+					OverflowSpace -= Spacing;
+				}
+				
+				FVector3d TerminalPosition = SpacingSections[SectionIndex].End();
+				SpacingSections.Add(UE::Geometry::FPolyline3d());
+				SectionIndex++;
+				UnProjectedStampPoints.Add(TerminalPosition);
+				SpacingSections[SectionIndex].AppendVertex(TerminalPosition);
+				SpacingSections[SectionIndex].AppendVertex(TerminalPosition + (SpanDir * OverflowSpace));
+			}
+		}
+
+		ULineSetComponent* LineSet = StrokeGeometry->FindLineSet(MeshSculptBaseLocals::StrokeLineSetID);
+		if (LineSet)
+		{
+			LineSet->Clear();
+			for (int32 StrokeSectionIndex = 0; StrokeSectionIndex < SpacingSections.Num(); ++StrokeSectionIndex)
+			{
+				FColor SectionColor = (StrokeSectionIndex % 2) ? FColor::Red : FColor::Cyan;
+				for (int32 SegmentIndex = 0; SegmentIndex < SpacingSections[StrokeSectionIndex].SegmentCount(); ++SegmentIndex)
+				{
+
+					LineSet->AddLine(SpacingSections[StrokeSectionIndex].GetSegment(SegmentIndex).StartPoint(),
+									 SpacingSections[StrokeSectionIndex].GetSegment(SegmentIndex).EndPoint(),
+									 SectionColor, 3.0);
+				}
+			}
+		}
+
+		UPointSetComponent* PointSet = StrokeGeometry->FindPointSet(MeshSculptBaseLocals::StrokePointSetID);
+		if (PointSet)
+		{
+			PointSet->Clear();
+			for (int32 UnProjectedStampPointsIndex = 0; UnProjectedStampPointsIndex < UnProjectedStampPoints.Num(); ++UnProjectedStampPointsIndex)
+			{
+				FRay3d CameraToPathRay(CameraState.Position, (UnProjectedStampPoints[UnProjectedStampPointsIndex] - CameraState.Position).GetSafeNormal());
+
+				TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
+				ESculptBrushOpTargetType TargetType = UseBrushOp->GetBrushTargetType();
+
+				FVector3d ProjectedPosition;
+				FVector3d ProjectedNormal;
+				int32 HitTriangle = IndexConstants::InvalidID;
+
+				switch (TargetType)
+				{
+				case ESculptBrushOpTargetType::SculptMesh:
+					ProjectWorldRayOnSculptMesh(CameraToPathRay, true, ProjectedPosition, ProjectedNormal, HitTriangle);
+					break;
+				case ESculptBrushOpTargetType::TargetMesh:
+					ProjectWorldRayOnTargetMesh(CameraToPathRay, true, ProjectedPosition, ProjectedNormal, HitTriangle);
+					break;
+				case ESculptBrushOpTargetType::ActivePlane:
+					ProjectWorldRayOnActivePlane(CameraToPathRay, ProjectedPosition, ProjectedNormal);
+					break;
+				}				
+
+				FColor PointColor = FColor::Green;
+				PointSet->AddPoint(ProjectedPosition, PointColor, 6.0, 0.0);
+			}
+		}
+	}
+
 
 	// always using HoverStamp here because it's position should always be up-to-date for the current apply-stamp...
 	BrushIndicator->Update((float)GetCurrentBrushRadius(),
@@ -610,6 +733,19 @@ bool UMeshSculptToolBase::HitTest(const FRay& Ray, FHitResult& OutHit)
 }
 
 
+void UMeshSculptToolBase::ClearStrokePath()
+{
+	StrokePath.Empty();
+}
+
+void UMeshSculptToolBase::AppendStrokePath(const FVector3d& NextPoint)
+{
+	if(StrokePath.Num() == 0 || !FMath::IsNearlyZero((StrokePath.Last().Position - NextPoint).SquaredLength()))
+	{
+		StrokePath.Add({ .Timestamp = ActiveStrokeTime, .Position = NextPoint, .Pressure = GetActivePressure() });
+	}
+}
+
 void UMeshSculptToolBase::OnBeginDrag(const FRay& WorldRay)
 {
 	SaveActiveStrokeModifiers();
@@ -638,6 +774,28 @@ void UMeshSculptToolBase::OnUpdateDrag(const FRay& WorldRay)
 	if (InStroke())
 	{
 		PendingStampRay = WorldRay;
+
+		TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
+		ESculptBrushOpTargetType TargetType = UseBrushOp->GetBrushTargetType();
+
+		FVector3d ProjectedPosition;
+		FVector3d ProjectedNormal;
+		int32 HitTriangle = IndexConstants::InvalidID;
+
+		switch (TargetType)
+		{
+		case ESculptBrushOpTargetType::SculptMesh:
+			ProjectWorldRayOnSculptMesh(WorldRay, true, ProjectedPosition, ProjectedNormal, HitTriangle);
+			break;
+		case ESculptBrushOpTargetType::TargetMesh:
+			ProjectWorldRayOnTargetMesh(WorldRay, true, ProjectedPosition, ProjectedNormal, HitTriangle);
+			break;
+		case ESculptBrushOpTargetType::ActivePlane:
+			ProjectWorldRayOnActivePlane(WorldRay, ProjectedPosition, ProjectedNormal);
+			break;
+		}
+
+		AppendStrokePath(ProjectedPosition);
 	}
 }
 
@@ -746,80 +904,111 @@ void UMeshSculptToolBase::UpdateBrushTargetPlaneFromHit(const FRay& WorldRayIn, 
 	ActiveBrushTargetPlaneWorld = FFrame3d(WorldPosWithBrushDepth, -WorldRay.Direction);
 }
 
+bool UMeshSculptToolBase::ProjectWorldRayOnActivePlane(const FRay& WorldRayIn, FVector3d& ProjectedPosition, FVector3d& ProjectedNormal) const
+{
+	FRay3d WorldRay(WorldRayIn);	
+	ActiveBrushTargetPlaneWorld.RayPlaneIntersection(WorldRay.Origin, WorldRay.Direction, 2, ProjectedPosition);
+	ProjectedNormal = ActiveBrushTargetPlaneWorld.Z();
+	return true;
+}
+
+bool UMeshSculptToolBase::ProjectWorldRayOnTargetMesh(const FRay& WorldRayIn, bool bFallbackToViewPlane, FVector3d& ProjectedPosition, FVector3d& ProjectedNormal, int32& HitTriangle) const
+{
+	FRay3d WorldRay(WorldRayIn);
+	FRay3d LocalRay = GetLocalRay(WorldRayIn);
+	int32 HitTID = FindHitTargetMeshTriangleConst(LocalRay);
+	if (HitTID != IndexConstants::InvalidID)
+	{
+		const FDynamicMesh3* BaseMesh = GetBaseMesh();
+		FIntrRay3Triangle3d Query = TMeshQueries<FDynamicMesh3>::TriangleIntersection(*BaseMesh, HitTID, LocalRay);
+		ProjectedNormal = CurTargetTransform.TransformNormal(BaseMesh->GetTriNormal(HitTID));
+		ProjectedPosition = CurTargetTransform.TransformPosition(LocalRay.PointAt(Query.RayParameter));
+		HitTriangle = HitTID;
+		return true;
+	}
+
+	if (bFallbackToViewPlane)
+	{
+		FFrame3d BrushPlane(GetBrushFrameWorld().Origin, (FVector3d)CameraState.Forward());
+		BrushPlane.RayPlaneIntersection(WorldRay.Origin, WorldRay.Direction, 2, ProjectedPosition);
+		ProjectedNormal = ActiveBrushTargetPlaneWorld.Z();
+		return true;
+	}
+
+	return false;
+}
+
+bool UMeshSculptToolBase::ProjectWorldRayOnSculptMesh(const FRay& WorldRayIn, bool bFallbackToViewPlane, FVector3d& ProjectedPosition, FVector3d& ProjectedNormal, int32& HitTriangle) const
+{
+	HitTriangle = IndexConstants::InvalidID;
+
+	FRay3d WorldRay(WorldRayIn);
+	FRay3d LocalRay = GetLocalRay(WorldRayIn);
+	int32 HitTID = FindHitSculptMeshTriangleConst(LocalRay);
+	if (HitTID != IndexConstants::InvalidID)
+	{
+		const FDynamicMesh3* SculptMesh = GetSculptMesh();
+		FIntrRay3Triangle3d Query = TMeshQueries<FDynamicMesh3>::TriangleIntersection(*SculptMesh, HitTID, LocalRay);
+		ProjectedNormal = CurTargetTransform.TransformNormal(SculptMesh->GetTriNormal(HitTID));
+		ProjectedPosition = CurTargetTransform.TransformPosition(LocalRay.PointAt(Query.RayParameter));
+		HitTriangle = HitTID;
+		return true;
+	}
+
+	if (bFallbackToViewPlane)
+	{
+		FFrame3d BrushPlane(GetBrushFrameWorld().Origin, (FVector3d)CameraState.Forward());
+		BrushPlane.RayPlaneIntersection(WorldRay.Origin, WorldRay.Direction, 2, ProjectedPosition);
+		ProjectedNormal = ActiveBrushTargetPlaneWorld.Z();
+		return true;
+	}
+
+	return false;
+}
+
 bool UMeshSculptToolBase::UpdateBrushPositionOnActivePlane(const FRay& WorldRayIn)
 {
 	LastBrushTriangleID = IndexConstants::InvalidID;
-
-	FRay3d WorldRay(WorldRayIn);
 	FVector3d NewHitPosWorld;
-	ActiveBrushTargetPlaneWorld.RayPlaneIntersection(WorldRay.Origin, WorldRay.Direction, 2, NewHitPosWorld);
+	FVector3d NewHitNormalWorld;
+	bool bHit = ProjectWorldRayOnActivePlane(WorldRayIn, NewHitPosWorld, NewHitNormalWorld);
 	UpdateBrushFrameWorld(NewHitPosWorld, ActiveBrushTargetPlaneWorld.Z());
-	return true;
+	return bHit;
 }
 
 bool UMeshSculptToolBase::UpdateBrushPositionOnTargetMesh(const FRay& WorldRayIn, bool bFallbackToViewPlane)
 {
 	LastBrushTriangleID = IndexConstants::InvalidID;
-
-	FRay3d WorldRay(WorldRayIn);
 	FRay3d LocalRay = GetLocalRay(WorldRayIn);
-	int32 HitTID = FindHitTargetMeshTriangle(LocalRay);
+	FVector3d NewHitPosWorld;
+	FVector3d NewHitNormalWorld;
+	int32 HitTID;
+	bool bHit = ProjectWorldRayOnTargetMesh(WorldRayIn, bFallbackToViewPlane, NewHitPosWorld, NewHitNormalWorld, HitTID);
+	UpdateBrushFrameWorld(NewHitPosWorld, NewHitNormalWorld);
+	UpdateHitTargetMeshTriangle(HitTID, LocalRay);
 	if (HitTID != IndexConstants::InvalidID)
 	{
-		const FDynamicMesh3* BaseMesh = GetBaseMesh();
-		FIntrRay3Triangle3d Query = TMeshQueries<FDynamicMesh3>::TriangleIntersection(*BaseMesh, HitTID, LocalRay);
-		FVector3d WorldNormal = CurTargetTransform.TransformNormal(BaseMesh->GetTriNormal(HitTID));
-		FVector3d WorldPos = CurTargetTransform.TransformPosition(LocalRay.PointAt(Query.RayParameter));
 		LastBrushTriangleID = HitTID;
-		UpdateBrushFrameWorld(WorldPos, WorldNormal);
-		return true;
 	}
-
-	if (bFallbackToViewPlane)
-	{
-		FFrame3d BrushPlane(GetBrushFrameWorld().Origin, (FVector3d)CameraState.Forward());
-		FVector3d NewHitPosWorld;
-		BrushPlane.RayPlaneIntersection(WorldRay.Origin, WorldRay.Direction, 2, NewHitPosWorld);
-		UpdateBrushFrameWorld(NewHitPosWorld, ActiveBrushTargetPlaneWorld.Z());
-		return true;
-	}
-
-	return false;
+	return bHit;
 }
 
 bool UMeshSculptToolBase::UpdateBrushPositionOnSculptMesh(const FRay& WorldRayIn, bool bFallbackToViewPlane)
 {
 	LastBrushTriangleID = IndexConstants::InvalidID;
-
-	FRay3d WorldRay(WorldRayIn);
 	FRay3d LocalRay = GetLocalRay(WorldRayIn);
-	int32 HitTID = FindHitSculptMeshTriangle(LocalRay);
+	FVector3d NewHitPosWorld;
+	FVector3d NewHitNormalWorld;
+	int32 HitTID;
+	bool bHit = ProjectWorldRayOnSculptMesh(WorldRayIn, bFallbackToViewPlane, NewHitPosWorld, NewHitNormalWorld, HitTID);
+	UpdateBrushFrameWorld(NewHitPosWorld, NewHitNormalWorld);
+	UpdateHitSculptMeshTriangle(HitTID, LocalRay);
 	if (HitTID != IndexConstants::InvalidID)
 	{
-		const FDynamicMesh3* SculptMesh = GetSculptMesh();
-		FIntrRay3Triangle3d Query = TMeshQueries<FDynamicMesh3>::TriangleIntersection(*SculptMesh, HitTID, LocalRay);
-		FVector3d WorldNormal = CurTargetTransform.TransformNormal(SculptMesh->GetTriNormal(HitTID));
-		FVector3d WorldPos = CurTargetTransform.TransformPosition(LocalRay.PointAt(Query.RayParameter));
 		LastBrushTriangleID = HitTID;
-		UpdateBrushFrameWorld(WorldPos, WorldNormal);
-		return true;
 	}
-
-	if (bFallbackToViewPlane)
-	{
-		FFrame3d BrushPlane(GetBrushFrameWorld().Origin, (FVector3d)CameraState.Forward());
-		FVector3d NewHitPosWorld;
-		BrushPlane.RayPlaneIntersection(WorldRay.Origin, WorldRay.Direction, 2, NewHitPosWorld);
-		UpdateBrushFrameWorld(NewHitPosWorld, ActiveBrushTargetPlaneWorld.Z());
-		return true;
-	}
-
-	return false;
+	return bHit;
 }
-
-
-
-
 
 void UMeshSculptToolBase::SaveActiveStrokeModifiers()
 {
@@ -840,55 +1029,217 @@ float UMeshSculptToolBase::GetStampTemporalFlowRate() const
 	return BrushProperties->FlowRate;
 }
 
+void UMeshSculptToolBase::ProcessPerTickStamps(TFunction<bool(const FRay& StampRay)> UpdateStampPosition, TFunction<void(const FRay& StampRay)> ExecuteStampOperation)
+{
+	if (InStroke())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(BaseSculptTool_Tick_ProcessPerTickStamps);
+		// We save the active pressure here, so we can then override and fake it during the stamp application to generate interpolated pressures along the stroke.
+		TGuardValue<double> CachedActivePressure(ActivePressure, ActivePressure);
+
+		// update brush position
+		if (UpdateStampPosition(GetPendingStampRayWorld()) == false)
+		{
+			return;
+		}
+
+		UpdateStampPendingState();
+		if (IsStampPending() == false)
+		{
+			return;
+		}
+
+		if (!PendingStampRays.IsEmpty())
+		{
+			for (const FStampRayData& StampRay : PendingStampRays)
+			{
+				ActivePressure = StampRay.Pressure;
+
+				UpdateStampPosition(StampRay.StampRay);
+				ExecuteStampOperation(StampRay.StampRay);
+				StampsDuringStroke++;
+			}
+		}
+
+	}
+}
+
+
 void UMeshSculptToolBase::UpdateStampPendingState()
 {
 	if (InStroke() == false) return;
+	PendingStampRays.Empty();
 
-	bool bFlowStampPending = false;
-	float UseStampFlowRate = GetStampTemporalFlowRate();
-	if (UseStampFlowRate >= 1.0)
+	// Fail out early with a stamp if we don't support the currently requested stroke type
+	if (!GetActiveBrushOp()->SupportsStrokeType(BrushProperties->StrokeType))
 	{
-		bFlowStampPending = true;
-	}
-	else if (UseStampFlowRate == 0.0)
-	{
-		bFlowStampPending = (LastFlowTimeStamp++ == 0);
-	}
-	else
-	{
-		double dt = (1.0 - UseStampFlowRate);
-		int FlowTimestamp = (int)(ActiveStrokeTime / dt);
-		if (FlowTimestamp > LastFlowTimeStamp)
-		{
-			LastFlowTimeStamp = FlowTimestamp;
-			bFlowStampPending = true;
-		}
-	}
-
-	// if brush does not support variable spacing, we only use flow
-	if (GetActiveBrushOp()->SupportsStrokeType(EMeshSculptStrokeType::Spacing) == false)
-	{
-		bIsStampPending = bFlowStampPending;
+		PendingStampRays.Add({ .StampRay = PendingStampRay, .Pressure = GetActivePressure() });
+		bIsStampPending = true;
 		return;
 	}
 
-	bool bSpacingStampPending = false;
-	if (BrushProperties->Spacing == 0)
+	switch (BrushProperties->StrokeType)
 	{
-		bSpacingStampPending = true;
-	}
-	else
+	case EMeshSculptStrokeType::Airbrush:
 	{
-		double ArcSpacing = BrushProperties->Spacing * (2 * GetCurrentBrushRadius());
-		int SpacingTimestamp = 1 + (int)(ActiveStrokePathArcLen / ArcSpacing);
-		if (SpacingTimestamp > LastSpacingTimestamp)
+		bool bFlowStampPending = false;
+		float UseStampFlowRate = GetStampTemporalFlowRate();
+		if (UseStampFlowRate >= 1.0)
 		{
-			LastSpacingTimestamp = SpacingTimestamp;
-			bSpacingStampPending = true;
+			bFlowStampPending = true;
 		}
+		else if (UseStampFlowRate == 0.0)
+		{
+			bFlowStampPending = (LastFlowTimeStamp++ == 0);
+		}
+		else
+		{
+			double dt = (1.0 - UseStampFlowRate);
+			int FlowTimestamp = (int)(ActiveStrokeTime / dt);
+			if (FlowTimestamp > LastFlowTimeStamp)
+			{
+				LastFlowTimeStamp = FlowTimestamp;
+				bFlowStampPending = true;
+			}
+		}
+
+		PendingStampRays.Add({ .StampRay = PendingStampRay, .Pressure = GetActivePressure() });
+		bIsStampPending = bFlowStampPending;
+		return;
+	}
+		break;
+	case EMeshSculptStrokeType::Spacing:
+	{
+		// Save our active pressure since we'll be manipulating it during the next block
+		TGuardValue<double> CachedActivePressure(ActivePressure, ActivePressure);
+
+		TArray<FTimedStrokePoint> UnProjectedStampPoints;
+		if (StrokePath.Num() > 1)
+		{
+			TArray<FTimedStrokePoint> UnconsumedPathPoints;
+
+			int32 SectionIndex = 0;
+			double SpacingSectionConsumedLength = 0.0;
+
+			UnProjectedStampPoints.Add(StrokePath[0]);
+			UnconsumedPathPoints.Add(StrokePath[0]);
+
+			for (int32 Index = 0; Index < StrokePath.Num() - 1; Index++)
+			{
+				// Compute average spacing over stroke section - needed for dynamic spacing as the pressure changes over the path.
+				double Spacing = 1.0;
+				{
+					ActivePressure = StrokePath[Index].Pressure;
+					double SpacingAtBeginning = FMath::Clamp(BrushProperties->Spacing * GetActiveBrushRadius() * 2, 0.1, 100000);
+					ActivePressure = StrokePath[Index + 1].Pressure;
+					double SpacingAtEnding = FMath::Clamp(BrushProperties->Spacing * GetActiveBrushRadius() * 2, 0.1, 100000);
+					Spacing = (SpacingAtBeginning + SpacingAtEnding) * 0.5;
+				}
+
+				FVector3d Span = StrokePath[Index + 1].Position - StrokePath[Index].Position; // Vector representing our stroke segment
+				FVector3d SpanDir = Span.GetSafeNormal(); // The direction of our stroke segment
+
+				double RemainingSpace = FMath::Max(0, Spacing - SpacingSectionConsumedLength); // How much space do we have left before a stamp happens
+				double OverflowSpace = Span.Length() - RemainingSpace; // If positive, our stroke section meets or exceeds the remaining space for a stamp to happen
+
+				if (OverflowSpace < 0)
+				{
+					SpacingSectionConsumedLength += Span.Length();
+					UnconsumedPathPoints.Add(StrokePath[Index + 1]);
+				}
+				else
+				{
+					double SpanAlpha = FMath::IsNearlyZero(Span.Length()) ? 0.0 : RemainingSpace / Span.Length(); // How far along, within the current stroke segment, are we?
+					double OverflowAlphaIncrement = FMath::IsNearlyZero(Span.Length()) ? 0.0 : Spacing / Span.Length(); // For our current stroke segment, what is the percentage of it's length in terms of a spacing interval?
+					
+					FVector3d TerminalPosition = FMath::LerpStable(StrokePath[Index].Position, StrokePath[Index + 1].Position, SpanAlpha);
+					SpacingSectionConsumedLength += RemainingSpace;
+
+					UnProjectedStampPoints.Add({ .Position = TerminalPosition, .Pressure = FMath::LerpStable(StrokePath[Index].Pressure, StrokePath[Index + 1].Pressure, SpanAlpha) });
+
+					while (OverflowSpace > Spacing) // Handle cases where we have so much line we inject multiple points...
+					{
+						SpanAlpha += OverflowAlphaIncrement;
+						TerminalPosition = FMath::LerpStable(StrokePath[Index].Position, StrokePath[Index + 1].Position, SpanAlpha);
+						UnProjectedStampPoints.Add({ .Position = TerminalPosition, .Pressure = FMath::LerpStable(StrokePath[Index].Pressure, StrokePath[Index + 1].Pressure, SpanAlpha) });
+						OverflowSpace -= Spacing;
+					}
+
+					ensure(SpanAlpha <= 1.0);
+
+					SpacingSectionConsumedLength = OverflowSpace;
+					UnconsumedPathPoints.Empty();
+					UnconsumedPathPoints.Add(
+						{
+								.Timestamp = FMath::LerpStable(StrokePath[Index].Timestamp, StrokePath[Index + 1].Timestamp, SpanAlpha),
+								.Position = TerminalPosition,
+								.Pressure = FMath::LerpStable(StrokePath[Index].Pressure, StrokePath[Index + 1].Pressure, SpanAlpha)
+						});
+					UnconsumedPathPoints.Add({ StrokePath[Index + 1] });
+				}
+			}
+
+			StrokePath = UnconsumedPathPoints;
+		}
+
+		// We want to ensure that when starting the stroke, we stamp right at the beginning of the path
+		int StartIndex = 1;
+		if (StampsDuringStroke == 0)
+		{
+			StartIndex = 0;
+		}
+
+		for (int32 UnProjectedStampPointsIndex = StartIndex; UnProjectedStampPointsIndex < UnProjectedStampPoints.Num(); ++UnProjectedStampPointsIndex)
+		{
+			FRay3d CameraToPathRay(CameraState.Position, (UnProjectedStampPoints[UnProjectedStampPointsIndex].Position - CameraState.Position).GetSafeNormal());
+
+			TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
+			ESculptBrushOpTargetType TargetType = UseBrushOp->GetBrushTargetType();
+
+			FVector3d ProjectedPosition = FVector3d::ZeroVector;
+			FVector3d ProjectedNormal = FVector3d::ZeroVector;
+			int32 HitTriangle = IndexConstants::InvalidID;
+
+			switch (TargetType)
+			{
+			case ESculptBrushOpTargetType::SculptMesh:
+				ProjectWorldRayOnSculptMesh(CameraToPathRay, true, ProjectedPosition, ProjectedNormal, HitTriangle);
+				break;
+			case ESculptBrushOpTargetType::TargetMesh:
+				ProjectWorldRayOnTargetMesh(CameraToPathRay, true, ProjectedPosition, ProjectedNormal, HitTriangle);
+				break;
+			case ESculptBrushOpTargetType::ActivePlane:
+				ProjectWorldRayOnActivePlane(CameraToPathRay, ProjectedPosition, ProjectedNormal);
+				break;
+			}
+
+			PendingStampRays.Add({ .StampRay = FRay3d(CameraState.Position, (ProjectedPosition - CameraState.Position).GetSafeNormal()), .Pressure = UnProjectedStampPoints[UnProjectedStampPointsIndex].Pressure });
+		}
+
+		if (!PendingStampRays.IsEmpty())
+		{
+			bIsStampPending = true;
+		}
+
+		return;
+	}
+		break;
+
+	case EMeshSculptStrokeType::Dots:
+	{
+		PendingStampRays.Add({ .StampRay = PendingStampRay, .Pressure = GetActivePressure() });
+		bIsStampPending = true;
+		return;
+	}
+		break;
+
+	default:
+		break;
 	}
 
-	bIsStampPending = bFlowStampPending && bSpacingStampPending;
+
+
+
 }
 
 
@@ -898,6 +1249,8 @@ void UMeshSculptToolBase::ResetStrokeTime()
 	LastFlowTimeStamp = 0;
 	ActiveStrokePathArcLen = 0;
 	LastSpacingTimestamp = 0;
+	StampsDuringStroke = 0;
+	ClearStrokePath();
 }
 
 void UMeshSculptToolBase::AccumulateStrokeTime(float DeltaTime)

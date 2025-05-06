@@ -273,9 +273,9 @@ public:
 		return true;
 	}
 
-	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeBehavior) const override
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const override
 	{
-		switch (StrokeBehavior)
+		switch (StrokeType)
 		{
 		case EMeshSculptStrokeType::Airbrush:
 		case EMeshSculptStrokeType::Dots:

@@ -279,7 +279,7 @@ void UMeshVertexPaintTool::Setup()
 	UMeshSculptToolBase::BrushProperties->bShowFalloff = true;
 	UMeshSculptToolBase::BrushProperties->bShowLazyness = true;
 	UMeshSculptToolBase::BrushProperties->bShowFlowRate = true;
-	UMeshSculptToolBase::BrushProperties->bShowSpacing = false;
+	UMeshSculptToolBase::BrushProperties->bShowSpacing = true;
 	UMeshSculptToolBase::BrushProperties->BrushFalloffAmount = 0.66f;
 	UMeshSculptToolBase::BrushProperties->BrushSize.bToolSupportsPressureSensitivity = true;
 	CalculateBrushRadius();
@@ -563,7 +563,7 @@ void UMeshVertexPaintTool::OnBeginStroke(const FRay& WorldRay)
 	else
 	{
 		UseBrushOp->PropertySet->SetStrength(
-			FMathf::Pow(UMeshSculptToolBase::BrushProperties->FlowRate, 2.0f));
+			FMathf::Pow(BasicProperties->Strength, 2.0f));
 	}
 	UseBrushOp->PropertySet->SetFalloff(UMeshSculptToolBase::BrushProperties->BrushFalloffAmount);
 
@@ -1162,7 +1162,7 @@ void UMeshVertexPaintTool::ApplyVisibilityFilter(const TArray<int32>& Triangles,
 
 
 
-int32 UMeshVertexPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
+int32 UMeshVertexPaintTool::FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const
 {
 	if (!IsInBrushSubMode())
 	{
@@ -1180,7 +1180,7 @@ int32 UMeshVertexPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
 	}
 	else
 	{
-		FDynamicMesh3* Mesh = GetSculptMesh();
+		const FDynamicMesh3* Mesh = GetSculptMesh();
 
 		FViewCameraState StateOut;
 		GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(StateOut);
@@ -1200,7 +1200,7 @@ int32 UMeshVertexPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
 	}
 }
 
-int32 UMeshVertexPaintTool::FindHitTargetMeshTriangle(const FRay3d& LocalRay)
+int32 UMeshVertexPaintTool::FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const
 {
 	check(false);
 	return IndexConstants::InvalidID;
@@ -1248,7 +1248,7 @@ bool UMeshVertexPaintTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 		// update strength and falloff for current brush
 		TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
 		UseBrushOp->PropertySet->SetStrength(
-			FMathf::Pow(UMeshSculptToolBase::BrushProperties->FlowRate, 2.0f) );
+			FMathf::Pow(BasicProperties->Strength, 2.0f) );
 		UseBrushOp->PropertySet->SetFalloff(UMeshSculptToolBase::BrushProperties->BrushFalloffAmount);
 
 	}
@@ -1319,7 +1319,7 @@ void UMeshVertexPaintTool::OnTick(float DeltaTime)
 	if (bUndoUpdatePending)
 	{
 		// wait for updates
-		WaitForPendingUndoRedo();
+		WaitForPendingUndoRedoUpdate();
 
 		// post rendering update
 		DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(AccumulatedTriangleROI, EMeshRenderAttributeFlags::VertexColors);
@@ -1367,32 +1367,18 @@ void UMeshVertexPaintTool::OnTick(float DeltaTime)
 		bPendingPickColor = bPendingPickEraseColor = false;
 	}
 
-
-	if (IsInBrushSubMode())
-	{
-		if (InStroke())
+	auto ExecuteStampOperation = [this](const FRay& StampRay)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshVPaint_OnTick_InStroke);
-
-			// update brush position
-			if (UpdateStampPosition(GetPendingStampRayWorld()) == false)
-			{
-				return;
-			}
-			UpdateStampPendingState();
-			if (IsStampPending() == false)
-			{
-				return;
-			}
 
 			// update sculpt ROI
 			UpdateROI(CurrentStamp);
 
 			// append updated ROI to modified region (async)
 			TFuture<void> AccumulateROI = Async(VertexPaintToolAsyncExecTarget, [&]()
-			{
-				AccumulatedTriangleROI.Append(TriangleROI);
-			});
+				{
+					AccumulatedTriangleROI.Append(TriangleROI);
+				});
 
 			// apply the stamp
 			bool bColorModified = ApplyStamp();
@@ -1406,7 +1392,14 @@ void UMeshVertexPaintTool::OnTick(float DeltaTime)
 
 			// we don't really need to wait for these to happen to end Tick()...
 			AccumulateROI.Wait();
-		}
+		};
+
+	if (IsInBrushSubMode())
+	{
+		ProcessPerTickStamps(
+			[this](const FRay& StampRay) -> bool {
+				return UpdateStampPosition(StampRay);
+			}, ExecuteStampOperation);
 	}
 
 }
@@ -1950,7 +1943,7 @@ void UMeshVertexPaintTool::EndChange()
 	NewChange->WrappedChange = MoveTemp(EditResult);
 	NewChange->BeforeModify = [this](bool bRevert)
 	{
-		this->WaitForPendingUndoRedo();
+		this->WaitForPendingUndoRedoUpdate();
 	};
 
 	GetToolManager()->EmitObjectChange(this, MoveTemp(NewChange), LOCTEXT("VertexPaintChange", "Paint Stroke"));
@@ -1978,7 +1971,7 @@ void UMeshVertexPaintTool::ExternalUpdateValues(const TArray<int32>& ElementIDs,
 
 
 
-void UMeshVertexPaintTool::WaitForPendingUndoRedo()
+void UMeshVertexPaintTool::WaitForPendingUndoRedoUpdate()
 {
 	if (bUndoUpdatePending)
 	{
@@ -1994,8 +1987,8 @@ void UMeshVertexPaintTool::OnDynamicMeshComponentChanged()
 	// make sure any previous async computations are done, and update the undo ROI
 	if (bUndoUpdatePending)
 	{
-		// we should never hit this anymore, because of pre-change calling WaitForPendingUndoRedo()
-		WaitForPendingUndoRedo();
+		// we should never hit this anymore, because of pre-change calling WaitForPendingUndoRedoUpdate()
+		WaitForPendingUndoRedoUpdate();
 
 		// TODO: do we need to read from mesh change here??
 		//UE::Geometry::VertexToTriangleOneRing(Mesh, Change->Vertices, AccumulatedTriangleROI);

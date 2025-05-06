@@ -174,7 +174,7 @@ void UMorphTargetVertexSculptTool::OnEndStroke()
 	NewChange->WrappedChange = MoveTemp(ActiveVertexChange->Change);
 	NewChange->BeforeModify = [this](bool bRevert)
 	{
-		this->WaitForPendingUndoRedo();
+		this->WaitForPendingUndoRedoUpdate();
 		// Any sculpt change needs to be applied to the latest posed mesh during undo / redo, so pose the mesh immediately instead of waiting
 		// for the next tick
 		this->PoseToolMesh();
@@ -194,11 +194,6 @@ void UMorphTargetVertexSculptTool::OnEndStroke()
 	ActiveVertexChange = nullptr;
 }
 
-int32 UMorphTargetVertexSculptTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
-{
-	WaitForPendingUndoRedo();
-	return Super::FindHitSculptMeshTriangle(LocalRay);
-}
 
 void UMorphTargetVertexSculptTool::OnToolMeshChanged(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert)
 {
@@ -258,8 +253,8 @@ void UMorphTargetVertexSculptTool::InitializeCache()
 
 void UMorphTargetVertexSculptTool::UpdateCacheIfNeeded()
 {
-	WaitForPendingStampUpdate();
-	WaitForPendingUndoRedo();
+	WaitForPendingStampUpdateConst();
+	WaitForPendingUndoRedoUpdate();
 	UPrimitiveComponent* Component = Cast<IPrimitiveComponentBackedTarget>(GetTarget())->GetOwnerComponent();
 	USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
 
@@ -445,8 +440,8 @@ void UMorphTargetVertexSculptTool::PoseToolMesh()
 	PreviousMorphWeights = MorphTargetWeights;
 
 	// have to wait for any outstanding stamp/undo update to finish...
-	WaitForPendingStampUpdate();
-	WaitForPendingUndoRedo();
+	WaitForPendingStampUpdateConst();
+	WaitForPendingUndoRedoUpdate();
 
 	TArray<FTransform> RefComponentSpaceTransforms;
 	for (int32 BoneIndex = 0; BoneIndex < ComponentSpaceTransforms.Num(); ++BoneIndex)

@@ -401,8 +401,10 @@ protected:
 	virtual FDynamicMesh3* GetBaseMesh() { check(false); return nullptr; }
 	virtual const FDynamicMesh3* GetBaseMesh() const { check(false); return nullptr; }
 
-	virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
-	virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) override;
+	virtual int32 FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const override;
+	virtual int32 FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const override;
+	virtual void UpdateHitSculptMeshTriangle(int32 TriangleID, const FRay3d& LocalRay) override;
+
 
 	virtual void OnBeginStroke(const FRay& WorldRay) override;
 	virtual void OnCancelStroke() override;
@@ -537,7 +539,7 @@ protected:
 	TSet<int32> AccumulatedTriangleROI;
 	bool bUndoUpdatePending = false;
 	TArray<int> NormalsBuffer;
-	void WaitForPendingUndoRedo();
+	void WaitForPendingUndoRedoUpdate();
 
 	TArray<int> TempROIBuffer;
 	TArray<int> VertexROI;

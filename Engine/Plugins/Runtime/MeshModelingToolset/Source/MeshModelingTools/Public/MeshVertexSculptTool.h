@@ -320,9 +320,9 @@ protected:
 	virtual FDynamicMesh3* GetBaseMesh() override{ return &BaseMesh; }
 	virtual const FDynamicMesh3* GetBaseMesh() const override{ return &BaseMesh; }
 
-	UE_API virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) override;
-	UE_API virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) override;
-	UE_API bool IsHitTriangleBackFacing(int32 TriangleID, const FDynamicMesh3* QueryMesh);
+	UE_API virtual int32 FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const override;
+	UE_API virtual int32 FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const override;
+	UE_API bool IsHitTriangleBackFacing(int32 TriangleID, const FDynamicMesh3* QueryMesh) const;
 
 	UE_API virtual void UpdateHoverStamp(const FFrame3d& StampFrameWorld) override;
 
@@ -355,18 +355,26 @@ protected:
 	int32 InitialStrokeTriangleID = -1;
 
 	TSet<int32> AccumulatedTriangleROI;
+	
 	bool bUndoUpdatePending = false;
 	TFuture<bool> UndoNormalsFuture;
 	TFuture<bool> UndoUpdateOctreeFuture;
 	TFuture<bool> UndoUpdateBaseMeshFuture;
+	TFuture<void> UndoUpdateFuture;
 	TArray<int> NormalsBuffer;
-	UE_API void WaitForPendingUndoRedo();
+
+	UE_DEPRECATED(5.7, "Vertex sculpt now uses a const version of WaitForPendingUndoRedo")
+	UE_API void WaitForPendingUndoRedo() {};
+	UE_API void WaitForPendingUndoRedoUpdate() const;
 
 	TArray<uint32> OctreeUpdateTempBuffer;
 	TArray<bool> OctreeUpdateTempFlagBuffer;
 	TFuture<void> StampUpdateOctreeFuture;
 	bool bStampUpdatePending = false;
-	UE_API void WaitForPendingStampUpdate();
+
+	UE_DEPRECATED(5.7, "Vertex sculpt now uses a const version of WaitForPendingStampUpdate")
+	UE_API void WaitForPendingStampUpdate() {};
+	UE_API void WaitForPendingStampUpdateConst() const;
 
 	TArray<int> RangeQueryTriBuffer;
 	UE::Geometry::FUniqueIndexSet VertexROIBuilder;

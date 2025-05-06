@@ -21,6 +21,7 @@ class UMaterialInstanceDynamic;
 class UCombinedTransformGizmo;
 class UTransformProxy;
 class UPreviewMesh;
+class UPreviewGeometry;
 
 /**
  * Type of Brush Size currently active in FBrushToolRadius
@@ -100,14 +101,14 @@ enum class EMeshSculptFalloffType : uint8
 };
 
 
-
-
-
 UCLASS(MinimalAPI)
 class USculptBrushProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 public:
+
+	UPROPERTY(EditAnywhere, Category = Stroke)
+	EMeshSculptStrokeType StrokeType = EMeshSculptStrokeType::Spacing;
 
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayPriority = 1, ModelingQuickEdit, ModelingQuickSettings = 100))
 	FBrushToolRadius BrushSize;
@@ -129,12 +130,12 @@ public:
 	bool bHitBackFaces = true;
 
 	/** Brush stamps are applied at this time interval. 0 for a single stamp, 1 for continuous stamps, 0.5 is a stamp every half-second */
-	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Flow", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", DisplayPriority = 7, HideEditConditionToggle, EditConditionHides, EditCondition = "bShowFlowRate"))
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Flow", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", DisplayPriority = 7, HideEditConditionToggle, EditConditionHides, EditCondition = "bShowFlowRate && StrokeType == EMeshSculptStrokeType::Airbrush"))
 	float FlowRate = 1.0f;
 
 	/** Space out stamp centers at distances Spacing*BrushDiameter along the stroke (so Spacing of 1 means that stamps will be adjacent but non-overlapping). Zero spacing means continuous stamps. */
-	UPROPERTY(EditAnywhere, Category = Brush, meta = (UIMin = "0.0", UIMax = "4.0", ClampMin = "0.0", ClampMax = "1000.0", DisplayPriority = 8, HideEditConditionToggle, EditConditionHides, EditCondition = "bShowSpacing"))
-	float Spacing = 0.0f;
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (UIMin = "0.0", UIMax = "4.0", ClampMin = "0.0", ClampMax = "1000.0", DisplayPriority = 8, HideEditConditionToggle, EditConditionHides, EditCondition = "bShowSpacing && StrokeType == EMeshSculptStrokeType::Spacing"))
+	float Spacing = .05f;
 
 	/** Lazy brush smooths out the brush path by averaging the cursor positions */
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Lazy", UIMin = "0", UIMax = "1.0", ClampMin = "0", ClampMax = "1.0", DisplayPriority = 9, HideEditConditionToggle, EditConditionHides, EditCondition = "bShowLazyness"))
@@ -464,16 +465,44 @@ protected:
 
 	bool GetBrushCanHitBackFaces() const { return BrushProperties->bHitBackFaces; }
 
-	/** @return hit triangle at ray position - subclass must implement this */
-	virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) { check(false); return IndexConstants::InvalidID; }
-	/** @return hit triangle at ray position - subclass should implement this for most brushes */
-	virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) { check(false); return IndexConstants::InvalidID;	}
+	// These routines handle the actual ray intersection queries againt the sculpt and target meshes. There 
+	// are two versions for each - a const version and a non-const version. The versions have different names
+	// to avoid running afoul of deprecation rules. Subclasses may leave the non-const versions unimplemented,
+	// as the default implementation simply calls the const version. Subclasses should implement the const versions,
+	// to provide correct ray intersection logic for thier specific sculpt/target situation.
+
+	/** @return hit triangle at ray position - subclass *may* implement this */
+	virtual int32 FindHitSculptMeshTriangle(const FRay3d& LocalRay) { return FindHitSculptMeshTriangleConst(LocalRay); }
+	/** @return hit triangle at ray position - subclass *must* implement this */
+	virtual int32 FindHitSculptMeshTriangleConst(const FRay3d& LocalRay) const { check(false); return IndexConstants::InvalidID; }
+	/** @return hit triangle at ray position - subclass *may* implement this */
+	virtual int32 FindHitTargetMeshTriangle(const FRay3d& LocalRay) { return FindHitTargetMeshTriangleConst(LocalRay); }
+	/** @return hit triangle at ray position - subclass *should* implement this for most brushes  */
+	virtual int32 FindHitTargetMeshTriangleConst(const FRay3d& LocalRay) const { check(false); return IndexConstants::InvalidID;	}
+
+	bool ProjectWorldRayOnActivePlane(const FRay& WorldRay, FVector3d& ProjectedPosition, FVector3d& ProjectedNormal) const;
+	bool ProjectWorldRayOnTargetMesh(const FRay& WorldRay, bool bFallbackToViewPlane, FVector3d& ProjectedPosition, FVector3d& ProjectedNormal, int32& HitTriangle) const;
+	bool ProjectWorldRayOnSculptMesh(const FRay& WorldRay, bool bFallbackToViewPlane, FVector3d& ProjectedPosition, FVector3d& ProjectedNormal, int32& HitTriangle) const;
 
 	UE_API virtual bool UpdateBrushPositionOnActivePlane(const FRay& WorldRay);
 	UE_API virtual bool UpdateBrushPositionOnTargetMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
 	UE_API virtual bool UpdateBrushPositionOnSculptMesh(const FRay& WorldRay, bool bFallbackToViewPlane);
 
+	/**
+	* Provides a hook for informing subclasses which triangle was last hit during a brush update.
+	* Subclass should implement this if it needs to know which triangle was hit
+	* @param TriangleID the triangle last hit during brush updates on the Sculpt Mesh
+	* @param LocalRay the ray in local space which caused the triangle to be hit
+	*/
+	virtual void UpdateHitSculptMeshTriangle(int32 TriangleID, const FRay3d& LocalRay) {};
 
+	/**
+	* Provides a hook for informing subclasses which triangle was last hit during a brush update.
+	* Subclass should implement this if it needs to know which triangle was hit
+	* @param TriangleID the triangle last hit during brush updates on the Target Mesh
+	* @param LocalRay the ray in local space which caused the triangle to be hit
+	*/
+	virtual void UpdateHitTargetMeshTriangle(int32 TriangleID, const FRay3d& LocalRay) {};
 
 	//
 	// Brush Target Plane is plane that some brushes move on
@@ -495,6 +524,20 @@ protected:
 	virtual bool GetInSmoothingStroke() const { return bSmoothing; }
 	virtual bool GetInInvertStroke() const { return bInvert; }
 
+	struct FTimedStrokePoint
+	{
+		double Timestamp;
+		FVector3d Position;		
+		double Pressure;
+	};
+	TArray<FTimedStrokePoint> StrokePath;
+
+
+	UPROPERTY()
+	TObjectPtr<UPreviewGeometry> StrokeGeometry;
+	UE_API virtual void ClearStrokePath();
+	UE_API virtual void AppendStrokePath(const FVector3d& NextPoint);
+
 	// when in a stroke, this function determines when a new stamp should be emitted, based on spacing and flow rate settings
 	UE_API virtual void UpdateStampPendingState();
 
@@ -505,6 +548,7 @@ protected:
 	int LastSpacingTimestamp = 0;
 	UE_API virtual void ResetStrokeTime();
 	UE_API virtual void AccumulateStrokeTime(float DeltaTime);
+	int StampsDuringStroke = 0;
 
 	//
 	// Stamps
@@ -512,6 +556,14 @@ protected:
 protected:
 	bool bIsStampPending = false;
 	FRay PendingStampRay;
+
+	struct FStampRayData
+	{
+		FRay StampRay;
+		double Pressure;
+	};
+
+	TArray<FStampRayData> PendingStampRays;
 	FSculptBrushStamp HoverStamp;
 	FSculptBrushStamp CurrentStamp;
 	FSculptBrushStamp LastStamp;
@@ -521,6 +573,7 @@ protected:
 	// Temporal Flow Rate defines the frequency of stamp placement. 1 is max rate, 0 is no stamps. Defaults to BrushProperties->FlowRate, but subclasses can re-use that setting for other things
 	UE_API virtual float GetStampTemporalFlowRate() const;
 
+	UE_API void ProcessPerTickStamps(TFunction<bool(const FRay& StampRay)> UpdateStampPosition, TFunction<void(const FRay& StampRay)> ExecuteStampOperation);
 
 	//
 	// Stamp ROI Plane is a plane used by some brush ops
