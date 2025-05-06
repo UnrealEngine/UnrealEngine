@@ -647,6 +647,13 @@ namespace Gauntlet
 		}
 #nullable disable
 
+
+		// Check if the RPC in the available list
+		public static bool IsRpcAvailable(this RpcTarget RpcTarget, string RPCName)
+		{
+			return RpcTarget.AvailableRPCs.Any(R => Equals(RPCName, R.Name));
+		}
+
 		public static bool AutomationControllerClearReports(this RpcTarget InTarget)
 		{
 			const string RPCName = "AutomationControllerClearReports";

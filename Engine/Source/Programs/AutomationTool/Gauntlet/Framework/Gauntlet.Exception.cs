@@ -20,6 +20,24 @@ namespace Gauntlet
 		}
 	}
 
+	public class NonCriticalTestException : TestException
+	{
+		public NonCriticalTestException(string Msg) : base(Msg)
+		{
+		}
+
+		public NonCriticalTestException(string Message, System.Exception InnerException)
+			: base(Message, InnerException)
+		{
+		}
+
+		public NonCriticalTestException(string Format, params object[] Args)
+			: base(string.Format(Format, Args))
+		{
+		}
+	}
+
+
 	public class DeviceException : TestException
 	{
 		public DeviceException(string Msg)
