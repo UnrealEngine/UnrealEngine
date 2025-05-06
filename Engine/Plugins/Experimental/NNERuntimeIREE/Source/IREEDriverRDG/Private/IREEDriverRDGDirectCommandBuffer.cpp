@@ -260,7 +260,6 @@ private:
 
 		const uint32 StructSize = ShaderParameterMetadata->GetSize();
 
-		check(Members.Num() >= Bindings.count);
 		uint32 BufferIdx = 0;
 
 		for (int32 i = 0; i < Members.Num(); i++)
