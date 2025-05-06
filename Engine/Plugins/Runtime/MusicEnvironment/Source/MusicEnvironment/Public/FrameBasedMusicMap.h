@@ -163,9 +163,9 @@ struct FFrameBasedTimeSignature
 		, Denominator(static_cast<int16>(InDenominator))
 	{}
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category="Time Signature")
 	int16 Numerator = 4;
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category="Time Signature")
 	int16 Denominator = 4;
 
 	bool operator==(const FFrameBasedTimeSignature& Other)
