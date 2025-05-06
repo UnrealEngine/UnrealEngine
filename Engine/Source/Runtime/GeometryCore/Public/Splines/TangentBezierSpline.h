@@ -189,6 +189,17 @@ public:
         return *this;
     }
 
+	virtual bool IsEqual(const ISplineInterface* OtherSpline) const override
+	{
+		if (OtherSpline->GetTypeId() == GetTypeId())
+		{
+			const TTangentBezierSpline* Other = static_cast<const TTangentBezierSpline*>(OtherSpline);
+			return operator==(*Other);
+		}
+		
+		return false;
+	}
+
     virtual bool Serialize(FArchive& Ar) override
     {
 		// Call immediate parent's Serialize (TSplineWrapper)
@@ -230,7 +241,10 @@ public:
 
 	bool operator==(const TTangentBezierSpline<ValueType>& Other) const
 	{
-		return InternalSpline == Other.InternalSpline;
+		return	InternalSpline == Other.InternalSpline &&
+				Tension == Other.Tension &&
+				TangentModes == Other.TangentModes &&
+				bStationaryEndpoint == Other.bStationaryEndpoint;
 	}
 
 	// Static shape generators

@@ -68,6 +68,18 @@ public:
 		Values.Empty();
 		Knots.Empty();
 	}
+
+	virtual bool IsEqual(const ISplineInterface* OtherSpline) const override
+	{
+		if (OtherSpline->GetTypeId() == GetTypeId())
+		{
+			const TBSpline* Other = static_cast<const TBSpline*>(OtherSpline);
+			return operator==(*Other);
+		}
+		
+		return false;
+	}
+	
 	virtual bool Serialize(FArchive& Ar) override
 	{
 		// Call immediate parent's Serialize
@@ -115,7 +127,6 @@ public:
     
 		return Clone;
 	}
-	// virtual bool IsEqual(const ISplineInterface& Other) const override { /*todo*/ }
 
 	// TSplineInterface Implementation
 	virtual ValueType EvaluateImpl(float Parameter) const override

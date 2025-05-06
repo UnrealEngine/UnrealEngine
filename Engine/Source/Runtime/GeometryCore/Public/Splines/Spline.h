@@ -28,6 +28,7 @@ public:
 
     // ISplineInterface Forwarding
     virtual void Clear() override { InternalSpline.Clear(); }
+	virtual bool IsEqual(const ISplineInterface* OtherSpline) const override { return InternalSpline.IsEqual(OtherSpline); }
     virtual bool Serialize(FArchive& Ar) override
     {
     	// Call parent's Serialize

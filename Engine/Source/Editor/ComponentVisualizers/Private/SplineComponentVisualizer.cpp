@@ -1594,6 +1594,10 @@ bool FSplineComponentVisualizer::TransformSelectedAttribute(EPropertyChangeType:
 		check(SelectedAttributeName != NAME_None);
 
 		SplineComp->Modify();
+		if (AActor* Owner = SplineComp->GetOwner())
+		{
+			Owner->Modify();
+		}
 		
 		const float CurrentParam = SplineComp->GetFloatPropertyInputKeyAtIndex(SelectedAttributeIndex, SelectedAttributeName);
 		const FVector CurrentPosition = SplineComp->GetLocationAtSplineInputKey(CurrentParam, ESplineCoordinateSpace::World);
@@ -3339,7 +3343,7 @@ bool FSplineComponentVisualizer::CanResetToDefault() const
 
 void FSplineComponentVisualizer::OnAddAttributeKey()
 {
-	const FScopedTransaction Transaction(LOCTEXT("AddSplinePoint", "Add Spline Point"));
+	const FScopedTransaction Transaction(LOCTEXT("AddAttributePoint", "Add Attribute Point"));
 
 	ResetTempModes();
 
@@ -3349,6 +3353,12 @@ void FSplineComponentVisualizer::OnAddAttributeKey()
 
 	SelectionState->Modify();
 
+	SplineComp->Modify();
+	if (AActor* Owner = SplineComp->GetOwner())
+	{
+		Owner->Modify();
+	}
+	
 	const float NearestParam = SplineComp->FindInputKeyClosestToWorldLocation(SelectionState->GetSelectedSplinePosition());
 	// const float 
 	int32 NewAttributeIndex = SplineComp->SetFloatPropertyAtSplineInputKey(NearestParam, 0.f, SelectionState->GetSelectedAttributeName());
@@ -3358,6 +3368,9 @@ void FSplineComponentVisualizer::OnAddAttributeKey()
 	SelectionState->SetSelectedAttribute(NewAttributeIndex, SelectionState->GetSelectedAttributeName());
 	SelectionState->SetSelectedSplinePosition(FVector::ZeroVector);
 	SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplineInputKey(NearestParam, ESplineCoordinateSpace::World));
+
+	SplineComp->bSplineHasBeenEdited = true;
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ArrayAdd);
 }
 
 bool FSplineComponentVisualizer::CanAddAttributeKey() const
@@ -3369,7 +3382,7 @@ bool FSplineComponentVisualizer::CanAddAttributeKey() const
 
 void FSplineComponentVisualizer::OnDeleteAttributeKey()
 {
-	const FScopedTransaction Transaction(LOCTEXT("RemoveSplinePoint", "Remove Spline Point"));
+	const FScopedTransaction Transaction(LOCTEXT("RemoveAttributePoint", "Remove Attribute Point"));
 
 	ResetTempModes();
 
@@ -3378,6 +3391,12 @@ void FSplineComponentVisualizer::OnDeleteAttributeKey()
 	check(SelectionState);
 
 	SelectionState->Modify();
+
+	SplineComp->Modify();
+	if (AActor* Owner = SplineComp->GetOwner())
+	{
+		Owner->Modify();
+	}
 
 	SplineComp->RemovePropertyAtIndex(SelectionState->GetSelectedAttributeIndex(), SelectionState->GetSelectedAttributeName());
 
@@ -3396,6 +3415,9 @@ void FSplineComponentVisualizer::OnDeleteAttributeKey()
 		SelectionState->SetCachedRotation(SplineComp->GetQuaternionAtSplineInputKey(NewParam, ESplineCoordinateSpace::World));
 	}
 
+	SplineComp->bSplineHasBeenEdited = true;
+	NotifyPropertyModified(SplineComp, SplineCurvesProperty, EPropertyChangeType::ArrayRemove);
+	
 	// Necessary because the attribute proxies store invalid indices, we must redraw them.
 	GEditor->RedrawAllViewports();
 }
@@ -3835,14 +3857,23 @@ TSharedPtr<SWidget> FSplineComponentVisualizer::GenerateAttributeEditorWidget() 
 	
 				if (AttributeIndex != INDEX_NONE && AttributeName != NAME_None)
 				{
-					const float NewParam = FMath::Clamp(NewParameter, LowerBound, UpperBound);
-					const int32 NewIndex = LocalSplineComp->SetFloatPropertyInputKeyAtIndex(AttributeIndex, NewParam, AttributeName);
+					const FScopedTransaction Transaction(LOCTEXT("SetAttributeParameter", "Set Attribute Parameter"));
 
-					// Necessary if SetFloatPropertyInputKeyAtIndex caused attribute storage reordering.
-					SelectionState->SetSelectedAttribute(NewIndex, SelectionState->GetSelectedAttributeName());
+					LocalSplineComp->Modify();
+					if (AActor* Owner = LocalSplineComp->GetOwner())
+					{
+						Owner->Modify();
+					}
 					
-					// Without this, the viewport will not reflect changes until the context menu is closed.
+					const float NewParam = FMath::Clamp(NewParameter, LowerBound, UpperBound);
 					SelectionState->SetCachedRotation(LocalSplineComp->GetQuaternionAtSplineInputKey(NewParam, ESplineCoordinateSpace::World));
+					if (const int32 NewIndex = LocalSplineComp->SetFloatPropertyInputKeyAtIndex(AttributeIndex, NewParam, AttributeName); NewIndex != AttributeIndex)
+					{
+						SelectionState->SetSelectedAttribute(NewIndex, SelectionState->GetSelectedAttributeName());
+					}
+
+					LocalSplineComp->bSplineHasBeenEdited = true;
+					NotifyPropertyModified(LocalSplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
 					GEditor->RedrawAllViewports();
 				}
 			}
@@ -3874,8 +3905,19 @@ TSharedPtr<SWidget> FSplineComponentVisualizer::GenerateAttributeEditorWidget() 
 	
 			if (AttributeIndex != INDEX_NONE && AttributeName != NAME_None)
 			{
+				const FScopedTransaction Transaction(LOCTEXT("SetAttributeValue", "Set Attribute Value"));
+
+				LocalSplineComp->Modify();
+				if (AActor* Owner = LocalSplineComp->GetOwner())
+				{
+					Owner->Modify();
+				}
+				
 				LocalSplineComp->SetFloatPropertyAtIndex(AttributeIndex, NewValue, AttributeName);
-				GEditor->RedrawAllViewports();	// Force redraw while context menu is preventing it
+				
+				LocalSplineComp->bSplineHasBeenEdited = true;
+				NotifyPropertyModified(LocalSplineComp, SplineCurvesProperty, EPropertyChangeType::ValueSet);
+				GEditor->RedrawAllViewports();
 			}
 		}
 	};

@@ -20,7 +20,9 @@ namespace Spline
  * Provides attribute functionality while allowing direct access to implementation-specific methods
  */
 template <typename SPLINETYPE>
-class TMultiSpline : public TSplineWrapper<SPLINETYPE>
+class TMultiSpline :
+	public TSplineWrapper<SPLINETYPE>,
+	private TSelfRegisteringSpline<TMultiSpline<SPLINETYPE>, typename SPLINETYPE::ValueType>
 {
 public:
     enum class EMappingRangeSpace: uint8
@@ -205,6 +207,12 @@ public:
     using SplineType = typename TSplineWrapper<SPLINETYPE>::SplineType;
 	typedef typename TSplineWrapper<SPLINETYPE>::ValueType ValueType;
 	
+	// Generate compile-time type ID for MultiSpline
+	DECLARE_SPLINE_TYPE_ID(
+		TEXT("MultiSpline"),
+		*TSplineValueTypeTraits<ValueType>::Name.ToString()
+	);
+	
     SplineType& GetSpline() { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
     const SplineType& GetSpline() const { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
 
@@ -230,7 +238,13 @@ public:
     			return false;
     		}
 
-    		// todo: compare attribute splines
+			const ISplineInterface* Child = Children[Name].Spline.Get();
+    		const ISplineInterface* OtherChild = Other.Children[Name].Spline.Get();
+
+    		if (!Child || !OtherChild || !Child->IsEqual(OtherChild))
+    		{
+    			return false;
+    		}
     	}
     	
 	    return true;
@@ -244,6 +258,17 @@ public:
 		{
 			ClearAttributeChannel(Name);
 		}
+    }
+
+	virtual bool IsEqual(const ISplineInterface* OtherSpline) const override
+    {
+    	if (OtherSpline->GetTypeId() == GetTypeId())
+    	{
+    		const TMultiSpline* Other = static_cast<const TMultiSpline*>(OtherSpline);
+    		return operator==(*Other);
+    	}
+    	
+    	return false;
     }
 
 	virtual bool Serialize(FArchive& Ar) override

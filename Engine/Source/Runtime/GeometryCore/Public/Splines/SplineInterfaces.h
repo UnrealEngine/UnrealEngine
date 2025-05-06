@@ -38,6 +38,7 @@ public:
 
     virtual void Clear() = 0;
     virtual TUniquePtr<ISplineInterface> Clone() const = 0;
+	virtual bool IsEqual(const ISplineInterface* OtherSpline) const = 0;
     
     virtual FName GetValueTypeName() const = 0;
     virtual FName GetImplementationName() const = 0;
