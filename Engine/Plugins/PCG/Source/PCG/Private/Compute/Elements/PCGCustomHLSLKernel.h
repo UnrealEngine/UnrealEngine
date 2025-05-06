@@ -183,8 +183,8 @@ protected:
 	bool IsThreadCountMultiplierInUse() const;
 	bool AreAttributesValid(FPCGContext* InContext, FText* OutErrorText) const;
 
-	const FPCGPinProperties* GetFirstPointInputPin() const;
-	const FPCGPinPropertiesGPU* GetFirstPointOutputPin() const;
+	const FPCGPinProperties* GetFirstInputPin() const;
+	const FPCGPinPropertiesGPU* GetFirstOutputPin() const;
 
 	int GetElementCountForInputPin(const FPCGPinProperties& InInputPinProps, const UPCGDataBinding* InBinding) const;
 

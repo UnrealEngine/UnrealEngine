@@ -70,16 +70,6 @@ UComputeDataProvider* UPCGNormalToDensityDataInterface::CreateDataProvider() con
 	return NewObject<UPCGNormalToDensityProvider>();
 }
 
-void UPCGNormalToDensityProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGNormalToDensityProvider::Initialize);
-
-	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
-
-	const UPCGNormalToDensityDataInterface* DataInterface = CastChecked<UPCGNormalToDensityDataInterface>(InDataInterface);
-	ProducerKernel = DataInterface->ProducerKernel;
-}
-
 FComputeDataProviderRenderProxy* UPCGNormalToDensityProvider::GetRenderProxy()
 {
 	const UPCGNormalToDensitySettings* Settings = CastChecked<UPCGNormalToDensitySettings>(ProducerKernel->GetSettings());
@@ -91,13 +81,6 @@ FComputeDataProviderRenderProxy* UPCGNormalToDensityProvider::GetRenderProxy()
 	ProxyData.DensityMode = Settings->DensityMode;
 
 	return new FPCGNormalToDensityDataProviderProxy(MoveTemp(ProxyData));
-}
-
-void UPCGNormalToDensityProvider::Reset()
-{
-	ProducerKernel = nullptr;
-
-	Super::Reset();
 }
 
 bool FPCGNormalToDensityDataProviderProxy::IsValid(FValidationData const& InValidationData) const

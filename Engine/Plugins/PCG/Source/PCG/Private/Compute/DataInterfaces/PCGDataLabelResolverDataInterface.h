@@ -15,7 +15,7 @@ class FPCGDataLabelResolverDataInterfaceParameters;
 
 /** Data interface for mapping from data label to data index. */
 UCLASS(MinimalAPI, ClassGroup = (Procedural))
-class UPCGDataLabelResolverDataInterface : public UComputeDataInterface
+class UPCGDataLabelResolverDataInterface : public UPCGComputeDataInterface
 {
 	GENERATED_BODY()
 

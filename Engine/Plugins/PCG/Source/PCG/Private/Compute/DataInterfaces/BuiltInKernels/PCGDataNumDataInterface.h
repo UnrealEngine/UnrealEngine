@@ -38,9 +38,6 @@ public:
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
-	UPROPERTY()
-	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
-
 	FName OutputAttributeName = NAME_None;
 	int32 OutputAttributeId = INDEX_NONE;
 };

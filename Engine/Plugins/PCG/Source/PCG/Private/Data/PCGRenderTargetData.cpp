@@ -17,29 +17,32 @@ void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, co
 
 	ColorData.Reset();
 
-	if (RenderTarget && !bSkipReadbackToCPU)
+	if (RenderTarget)
 	{
-		if (FTextureRenderTargetResource* RTResource = RenderTarget->GameThread_GetRenderTargetResource())
+		Width = RenderTarget->SizeX;
+		Height = RenderTarget->SizeY;
+
+		if (!bSkipReadbackToCPU)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGRenderTargetData::Initialize::ReadData);
-			ETextureRenderTargetFormat Format = RenderTarget->RenderTargetFormat;
-			if ((Format == RTF_RGBA16f) || (Format == RTF_RGBA32f) || (Format == RTF_RGBA8) || (Format == RTF_R8) || (Format == RTF_RGB10A2))
+			if (FTextureRenderTargetResource* RTResource = RenderTarget->GameThread_GetRenderTargetResource())
 			{
-				const FIntRect Rect = FIntRect(0, 0, RenderTarget->SizeX, RenderTarget->SizeY);
-				const FReadSurfaceDataFlags ReadPixelFlags(RCM_MinMax);
-				RTResource->ReadLinearColorPixels(ColorData, ReadPixelFlags, Rect);
+				TRACE_CPUPROFILER_EVENT_SCOPE(UPCGRenderTargetData::Initialize::ReadData);
+				ETextureRenderTargetFormat Format = RenderTarget->RenderTargetFormat;
+				if ((Format == RTF_RGBA16f) || (Format == RTF_RGBA32f) || (Format == RTF_RGBA8) || (Format == RTF_R8) || (Format == RTF_RGB10A2))
+				{
+					const FIntRect Rect = FIntRect(0, 0, RenderTarget->SizeX, RenderTarget->SizeY);
+					const FReadSurfaceDataFlags ReadPixelFlags(RCM_MinMax);
+					RTResource->ReadLinearColorPixels(ColorData, ReadPixelFlags, Rect);
+				}
 			}
 		}
-	}
 
-	// Never take resource ownership on assets.
-	if (RenderTarget && RenderTarget->IsAsset())
-	{
-		bOwnsRenderTarget = false;
+		// Never take resource ownership on assets.
+		if (RenderTarget->IsAsset())
+		{
+			bOwnsRenderTarget = false;
+		}
 	}
-
-	Width = !ColorData.IsEmpty() ? RenderTarget->SizeX : 0;
-	Height = !ColorData.IsEmpty() ? RenderTarget->SizeY : 0;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);

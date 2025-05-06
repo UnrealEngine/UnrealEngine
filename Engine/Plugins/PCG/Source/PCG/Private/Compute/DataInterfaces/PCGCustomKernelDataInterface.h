@@ -15,7 +15,7 @@ class UPCGComputeKernel;
 
 /** Interface for any meta data provided to the compute kernel, such as num threads. */
 UCLASS(MinimalAPI, ClassGroup = (Procedural))
-class UPCGCustomKernelDataInterface : public UComputeDataInterface
+class UPCGCustomKernelDataInterface : public UPCGComputeDataInterface
 {
 	GENERATED_BODY()
 

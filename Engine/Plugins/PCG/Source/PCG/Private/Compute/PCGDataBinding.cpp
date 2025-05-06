@@ -167,11 +167,22 @@ const FPCGDataCollectionDesc* UPCGDataBinding::GetCachedKernelPinDataDesc(int32 
 }
 
 void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
-	UPCGProxyForGPUData* InData,
+	UPCGData* InData,
 	const UPCGSettings* InProducerSettings,
 	EPCGExportMode InExportMode,
 	FName InPinLabel,
 	FName InPinLabelAlias)
+{
+	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, /*InAdditionalTags=*/{});
+}
+
+void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
+	UPCGData* InData,
+	const UPCGSettings* InProducerSettings,
+	EPCGExportMode InExportMode,
+	FName InPinLabel,
+	FName InPinLabelAlias,
+	const TSet<FString>& InAdditionalTags)
 {
 	check(IsInGameThread());
 
@@ -180,16 +191,17 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 		FPCGTaggedData& TaggedData = OutputDataCollection.TaggedData.Emplace_GetRef();
 		TaggedData.Pin = InPinLabelAlias;
 		TaggedData.Data = InData;
+		TaggedData.Tags = InAdditionalTags;
 	}
 
 	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
 	{
-		DataToDebug.Add(FPCGDataToDebug{ .Proxy = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias });
+		DataToDebug.Add(FPCGDataToDebug{ .Data = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias, .AdditionalTags = InAdditionalTags });
 	}
 
 	if (!!(InExportMode & EPCGExportMode::Inspection))
 	{
-		DataToInspect.Add(FPCGDataToDebug{ .Proxy = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias });
+		DataToInspect.Add(FPCGDataToDebug{ .Data = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias, .AdditionalTags = InAdditionalTags });
 	}
 }
 
@@ -215,10 +227,13 @@ void UPCGDataBinding::ApplyElementCounts_GameThread()
 	{
 		for (FPCGDataToDebug& Data : DebugData)
 		{
-			const TArray<uint32>* FoundElementCounts = This->PinToElementCounts.Find(Data.PinLabelAlias);
-			if (FoundElementCounts && Data.Proxy)
+			if (UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data.Data))
 			{
-				Data.Proxy->UpdateElementCountsFromReadback(*FoundElementCounts);
+				const TArray<uint32>* FoundElementCounts = This->PinToElementCounts.Find(Data.PinLabelAlias);
+				if (FoundElementCounts)
+				{
+					Proxy->UpdateElementCountsFromReadback(*FoundElementCounts);
+				}
 			}
 		}
 	};

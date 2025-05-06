@@ -68,22 +68,6 @@ namespace PCGComputeConstants
 	constexpr int POINT_SEED_ATTRIBUTE_ID = 7;
 	constexpr int POINT_STEEPNESS_ATTRIBUTE_ID = 8;
 
-	/** PCG data types supported in GPU node inputs. */
-	constexpr EPCGDataType AllowedInputTypes =
-		EPCGDataType::Point
-		| EPCGDataType::Param
-		| EPCGDataType::Landscape
-		| EPCGDataType::BaseTexture
-		| EPCGDataType::VirtualTexture
-		| EPCGDataType::Resource
-		| EPCGDataType::ProxyForGPU;
-
-	/** PCG data types supported in GPU node outputs. */
-	constexpr EPCGDataType AllowedOutputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU;
-
-	/** PCG data types supported in GPU data collections. */
-	constexpr EPCGDataType AllowedDataCollectionTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU;
-
 	constexpr uint32 KernelExecutedFlag = 1 << 31;
 
 	constexpr uint32 MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER = 256;
@@ -101,6 +85,9 @@ namespace PCGComputeHelpers
 {
 	/** Gets the element count for a given data. E.g. number of points in a PointData, number of metadata entries in a ParamData, etc. */
 	int GetElementCount(const UPCGData* InData);
+
+	/** Gets the 2D element count for a given data. E.g. texture size for UPCGTextureData. */
+	FIntPoint GetElementCount2D(const UPCGData* InData);
 
 	/** True if 'Type' is valid on a GPU input pin. */
 	bool IsTypeAllowedAsInput(EPCGDataType Type);

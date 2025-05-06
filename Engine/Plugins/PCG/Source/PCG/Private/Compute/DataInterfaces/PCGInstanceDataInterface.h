@@ -49,15 +49,11 @@ class UPCGInstanceDataProvider : public UPCGComputeDataProvider
 
 public:
 	//~ Begin UComputeDataProvider Interface
-	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
 	virtual bool PostExecute(UPCGDataBinding* InBinding) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
-
-	UPROPERTY()
-	TObjectPtr<const UComputeKernel> ProducerKernel;
 
 	TArray<FPCGPrimitiveComponentAndNumInstances> Primitives;
 

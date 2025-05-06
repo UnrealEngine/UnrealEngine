@@ -725,9 +725,20 @@ bool FPCGKernelAttributeDesc::operator==(const FPCGKernelAttributeDesc& Other) c
 	return AttributeId == Other.AttributeId && AttributeKey == Other.AttributeKey;
 }
 
+FPCGDataDesc::FPCGDataDesc(EPCGDataType InType)
+	: FPCGDataDesc(InType, 0, FIntPoint::ZeroValue)
+{
+}
+
 FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, int InElementCount)
+	: FPCGDataDesc(InType, InElementCount, FIntPoint::ZeroValue)
+{
+}
+
+FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, int InElementCount, FIntPoint InElementCount2D)
 	: Type(InType)
 	, ElementCount(InElementCount)
+	, ElementCount2D(InElementCount2D)
 {
 	InitializeAttributeDescs(/*InData=*/nullptr, /*InBinding*/nullptr);
 }
@@ -738,6 +749,7 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 
 	Type = InTaggedData.Data->GetDataType();
 	ElementCount = PCGComputeHelpers::GetElementCount(InTaggedData.Data);
+	ElementCount2D = PCGComputeHelpers::GetElementCount2D(InTaggedData.Data);
 
 	TagStringKeys.Reserve(InTaggedData.Tags.Num());
 
@@ -932,7 +944,7 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
 
 	for (const FPCGTaggedData& Data : InDataCollection.TaggedData)
 	{
-		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedInDataCollection(Data.Data->GetDataType()))
+		if (!Data.Data || !PCGComputeHelpers::IsTypeAllowedAsOutput(Data.Data->GetDataType()))
 		{
 			continue;
 		}
@@ -1619,7 +1631,14 @@ uint32 FPCGDataCollectionDesc::ComputeDataElementCount(EPCGDataType InDataType) 
 	{
 		if (!!(DataDesc.Type & InDataType))
 		{
-			ElementCount += DataDesc.ElementCount;
+			if (!!(DataDesc.Type & EPCGDataType::BaseTexture))
+			{
+				ElementCount += DataDesc.ElementCount2D.X * DataDesc.ElementCount2D.Y;
+			}
+			else
+			{
+				ElementCount += DataDesc.ElementCount;
+			}
 		}
 	}
 

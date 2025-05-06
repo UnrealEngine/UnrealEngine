@@ -8,6 +8,7 @@
 #include "PCGSubsystem.h"
 #include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Data/PCGTextureData.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
@@ -223,19 +224,19 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		// Register all providers running async operations.
 		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance->GetDataProviders())
 		{
-			UPCGDataCollectionDataProvider* DataProvider = Cast<UPCGDataCollectionDataProvider>(ComputeDataProvider);
+			UPCGExportableDataProvider* DataProvider = Cast<UPCGExportableDataProvider>(ComputeDataProvider);
 			if (!DataProvider)
 			{
 				continue;
 			}
 
-			const bool bDataProviderDebugged = DataProvider->ProducerSettings && DataProvider->ProducerSettings->bDebug;
+			const bool bDataProviderDebugged = DataProvider->GetProducerSettings() && DataProvider->GetProducerSettings()->bDebug;
 
 			if (DataProvider->IsExportRequired() || bDataProviderDebugged)
 			{
 				Context->ProvidersWithBufferExports.Add(DataProvider);
 
-				TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeak = DataProvider;
+				TWeakObjectPtr<UPCGExportableDataProvider> DataProviderWeak = DataProvider;
 
 				const uint64 OriginatingGenerationCount = DataProvider->GenerationCounter;
 
@@ -245,7 +246,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 					TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin();
 					FPCGComputeGraphContext* ContextPtr = static_cast<FPCGComputeGraphContext*>(SharedHandle ? SharedHandle->GetContext() : nullptr);
-					UPCGDataCollectionDataProvider* DataProvider = DataProviderWeak.Get();
+					UPCGExportableDataProvider* DataProvider = DataProviderWeak.Get();
 
 					if (!DataProvider || !ContextPtr || GenerationCount != DataProvider->GenerationCounter)
 					{
@@ -262,13 +263,15 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 				});
 			}
 
-			if (DataProvider->bExposeElementCounters)
+			UPCGDataCollectionDataProvider* DataCollectionDataProvider = Cast<UPCGDataCollectionDataProvider>(ComputeDataProvider);
+
+			if (DataCollectionDataProvider && DataCollectionDataProvider->bExposeElementCounters)
 			{
-				Context->ProvidersWithReadbacks.Add(DataProvider);
+				Context->ProvidersWithReadbacks.Add(DataCollectionDataProvider);
 
-				TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeak = DataProvider;
+				TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeak = DataCollectionDataProvider;
 
-				DataProvider->OnCountersReadBack_GameThread().AddLambda([ContextHandle = Context->GetOrCreateHandle(), DataProviderWeak]()
+				DataCollectionDataProvider->OnCountersReadBack_GameThread().AddLambda([ContextHandle = Context->GetOrCreateHandle(), DataProviderWeak]()
 				{
 					check(IsInGameThread());
 
@@ -585,15 +588,31 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return false;
 		}
 
-		// Call both to start all required readbacks.
-		const bool bDebugDrawDone = ExecuteDebugDraw(Context);
-		const bool bInspectionDone = StoreDataForInspection(Context);
+		CollectDebugDataPrepareActions(Context);
 
-		if (!bDebugDrawDone || !bInspectionDone)
+		bool bAllReady = true;
+
+		for (int32 Index = Context->DebugDataPrepareActions.Num() - 1; Index >= 0; --Index)
+		{
+			FPCGComputeGraphContext::FDebugDataPrepareAction Action = Context->DebugDataPrepareActions[Index];
+			const bool bActionIsDone = !Action.IsSet() || Action(Context);
+
+			bAllReady &= bActionIsDone;
+
+			if (bActionIsDone)
+			{
+				Context->DebugDataPrepareActions.RemoveAtSwap(Index);
+			}
+		}
+
+		if (!bAllReady)
 		{
 			SleepUntilNextFrame();
 			return false;
 		}
+
+		ExecuteDebugDraw(Context);
+		StoreDataForInspection(Context);
 #endif
 	}
 	}
@@ -645,107 +664,125 @@ void FPCGComputeGraphElement::ResetAsyncOperations(FPCGContext* InContext) const
 }
 
 #if WITH_EDITOR
-bool FPCGComputeGraphElement::ExecuteDebugDraw(FPCGComputeGraphContext* InContext) const
+void FPCGComputeGraphElement::CollectDebugDataPrepareActions(FPCGComputeGraphContext* InContext) const
 {
-	if (!InContext || !InContext->DataBinding || InContext->DataBinding->DataToDebug.IsEmpty())
+	if (!InContext || !InContext->DataBinding)
 	{
-		return true;
+		return;
+	}
+
+	auto CollectDebugDataPrepareAction = [InContext](FPCGDataToDebug& DataToDebug)
+	{
+		if (const UPCGProxyForGPUData* ProxyData = Cast<UPCGProxyForGPUData>(DataToDebug.Data.Get()))
+		{
+			InContext->DebugDataPrepareActions.Add([&DataToDebug](FPCGComputeGraphContext* InContext)
+			{
+				const UPCGProxyForGPUData* ProxyData = CastChecked<UPCGProxyForGPUData>(DataToDebug.Data.Get());
+				UPCGProxyForGPUData::FReadbackResult Readback = ProxyData->GetCPUData(InContext);
+				return Readback.bComplete;
+			});
+		}
+		else if (const UPCGTextureData* TextureData = Cast<UPCGTextureData>(DataToDebug.Data.Get()))
+		{
+			InContext->DebugDataPrepareActions.Add([&DataToDebug](FPCGComputeGraphContext* InContext)
+			{
+				// Duplicate and CPU-initialize the debug texture data.
+				const UPCGTextureData* TextureData = CastChecked<UPCGTextureData>(DataToDebug.Data.Get());
+				TObjectPtr<UPCGTextureData> DuplicateTextureData = Cast<UPCGTextureData>(DataToDebug.DataPendingInit);
+
+				if (!DuplicateTextureData)
+				{
+					DuplicateTextureData = InContext->NewObject_AnyThread<UPCGTextureData>(InContext, GetTransientPackage());
+					DuplicateTextureData->TexelSize = TextureData->TexelSize;
+					DataToDebug.DataPendingInit = DuplicateTextureData;
+				}
+
+				return DuplicateTextureData->Initialize(TextureData->GetRefCountedTexture(), TextureData->TextureIndex, TextureData->GetTransform(), /*bInSkipReadbackToCPU=*/false);
+			});
+		}
+	};
+
+	for (FPCGDataToDebug& DataToDebug : InContext->DataBinding->DataToDebug)
+	{
+		CollectDebugDataPrepareAction(DataToDebug);
+	}
+
+	for (FPCGDataToDebug& DataToDebug : InContext->DataBinding->DataToInspect)
+	{
+		CollectDebugDataPrepareAction(DataToDebug);
+	}
+}
+
+void FPCGComputeGraphElement::ExecuteDebugDraw(FPCGComputeGraphContext* InContext) const
+{
+	if (!InContext || !InContext->DataBinding)
+	{
+		return;
 	}
 
 	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
-
-	bool bAllDone = true;
 
 	for (int Index = InContext->DataBinding->DataToDebug.Num() - 1; Index >= 0; --Index)
 	{
 		FPCGDataToDebug& DataToDebug = InContext->DataBinding->DataToDebug[Index];
-		const UPCGProxyForGPUData* Proxy = DataToDebug.Proxy.Get();
+		const UPCGData* DataToDisplay = nullptr;
+
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(DataToDebug.Data.Get()))
+		{
+			UPCGProxyForGPUData::FReadbackResult Readback = Proxy->GetCPUData(InContext);
+			ensure(Readback.bComplete);
+
+			DataToDisplay = Readback.TaggedData.Data.Get();
+		}
+		else if (const UPCGTextureData* Data = Cast<UPCGTextureData>(DataToDebug.Data.Get()))
+		{
+			DataToDisplay = DataToDebug.DataPendingInit;
+		}
+
+		InContext->DataBinding->DataToDebug.RemoveAtSwap(Index);
+
 		const UPCGSettings* ProducerSettings = DataToDebug.ProducerSettings.Get();
 
-		if (Proxy && ProducerSettings)
+		if (DataToDisplay && ProducerSettings)
 		{
-			UPCGProxyForGPUData::FReadbackResult Readback = Proxy->GetCPUData(InContext);
-			if (Readback.bComplete)
+			if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(DataToDisplay->GetClass()))
 			{
-				if (Readback.TaggedData.Data)
-				{
-					if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Readback.TaggedData.Data->GetClass()))
-					{
-						DataVis->ExecuteDebugDisplay(InContext, ProducerSettings, Readback.TaggedData.Data, InContext->GetTargetActor(nullptr));
-					}
-				}
-
-				InContext->DataBinding->DataToDebug.RemoveAtSwap(Index);
-			}
-			else
-			{
-				// Readback needs another frame to complete.
-				bAllDone = false;
+				DataVis->ExecuteDebugDisplay(InContext, ProducerSettings, DataToDisplay, InContext->GetTargetActor(nullptr));
 			}
 		}
-		else
-		{
-			// Could not obtain proxy, remove this data.
-			InContext->DataBinding->DataToDebug.RemoveAtSwap(Index);
-		}
 	}
-
-	if (bAllDone)
-	{
-		InContext->DataBinding->DataToDebug.Empty();
-	}
-
-	return bAllDone;
 }
 
-bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* InContext) const
+void FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* InContext) const
 {
-	if (!InContext || !InContext->DataBinding || InContext->DataBinding->DataToInspect.IsEmpty() || !InContext->ExecutionSource.IsValid())
+	if (!InContext || !InContext->DataBinding || !InContext->ExecutionSource.IsValid())
 	{
-		return true;
+		return;
 	}
 
-	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
-
-	bool bAllReady = true;
-
-	// First ensure all are read back.
-	for (FPCGDataToDebug& DataToInspect : InContext->DataBinding->DataToInspect)
-	{
-		const UPCGProxyForGPUData* Proxy = DataToInspect.Proxy.Get();
-		const UPCGSettings* ProducerSettings = DataToInspect.ProducerSettings.Get();
-
-		if (Proxy && ProducerSettings)
-		{
-			UPCGProxyForGPUData::FReadbackResult Readback = Proxy->GetCPUData(InContext);
-			if (!Readback.bComplete)
-			{
-				bAllReady = false;
-			}
-		}
-	}
-
-	if (!bAllReady)
-	{
-		return false;
-	}
-
-	// Now collect all data into a collection and store it.
+	// Collect all data into a collection and store it.
 	TMap<const UPCGSettings*, FPCGDataCollection> SettingsToDataCollection;
 
 	for (FPCGDataToDebug& DataToInspect : InContext->DataBinding->DataToInspect)
 	{
-		const UPCGProxyForGPUData* Proxy = DataToInspect.Proxy.Get();
-		const UPCGSettings* ProducerSettings = DataToInspect.ProducerSettings.Get();
-
-		if (Proxy && ProducerSettings)
+		if (const UPCGSettings* ProducerSettings = DataToInspect.ProducerSettings.Get())
 		{
-			UPCGProxyForGPUData::FReadbackResult Readback = Proxy->GetCPUData(InContext);
-			if (ensure(Readback.bComplete && Readback.TaggedData.Data))
+			FPCGDataCollection& DataCollection = SettingsToDataCollection.FindOrAdd(ProducerSettings);
+
+			if (const UPCGProxyForGPUData* ProxyData = Cast<UPCGProxyForGPUData>(DataToInspect.Data.Get()))
 			{
-				FPCGDataCollection& DataCollection = SettingsToDataCollection.FindOrAdd(ProducerSettings);
+				UPCGProxyForGPUData::FReadbackResult Readback = ProxyData->GetCPUData(InContext);
 				FPCGTaggedData TaggedData = Readback.TaggedData;
 				TaggedData.Pin = DataToInspect.PinLabel;
+				TaggedData.Tags.Append(DataToInspect.AdditionalTags);
+				DataCollection.TaggedData.Add(TaggedData);
+			}
+			else if (const UPCGTextureData* TextureData = Cast<UPCGTextureData>(DataToInspect.Data.Get()))
+			{
+				FPCGTaggedData TaggedData;
+				TaggedData.Data = DataToInspect.DataPendingInit;
+				TaggedData.Pin = DataToInspect.PinLabel;
+				TaggedData.Tags = DataToInspect.AdditionalTags;
 				DataCollection.TaggedData.Add(TaggedData);
 			}
 		}
@@ -763,8 +800,6 @@ bool FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 	}
 
 	InContext->DataBinding->DataToInspect.Empty();
-
-	return bAllReady;
 }
 
 void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* InContext) const

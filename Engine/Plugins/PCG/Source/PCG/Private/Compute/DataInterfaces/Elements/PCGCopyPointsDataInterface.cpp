@@ -142,16 +142,6 @@ UComputeDataProvider* UPCGCopyPointsDataInterface::CreateDataProvider() const
 	return NewObject<UPCGCopyPointsDataProvider>();
 }
 
-void UPCGCopyPointsDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsDataProvider::Initialize);
-
-	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
-
-	const UPCGCopyPointsDataInterface* DataInterface = CastChecked<UPCGCopyPointsDataInterface>(InDataInterface);
-	ProducerKernel = DataInterface->ProducerKernel;
-}
-
 bool UPCGCopyPointsDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCopyPointsDataProvider::PerformPreExecuteReadbacks_GameThread);
@@ -271,10 +261,9 @@ FComputeDataProviderRenderProxy* UPCGCopyPointsDataProvider::GetRenderProxy()
 
 void UPCGCopyPointsDataProvider::Reset()
 {
-	ProducerKernel = nullptr;
-	SourceAndTargetDataIndices.Empty();
-
 	Super::Reset();
+
+	SourceAndTargetDataIndices.Empty();
 }
 
 bool FPCGCopyPointsDataProviderProxy::IsValid(FValidationData const& InValidationData) const

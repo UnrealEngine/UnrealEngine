@@ -132,19 +132,6 @@ UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider() const
 	return NewObject<UPCGInstanceDataProvider>();
 }
 
-void UPCGInstanceDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::Initialize);
-
-	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
-
-	const UPCGInstanceDataInterface* DataInterface = CastChecked<UPCGInstanceDataInterface>(InDataInterface);
-	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-
-	ProducerKernel = CastChecked<UComputeKernel>(DataInterface->ProducerKernel);
-	check(ProducerKernel);
-}
-
 bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::PrepareForExecute_GameThread);
@@ -202,15 +189,12 @@ FComputeDataProviderRenderProxy* UPCGInstanceDataProvider::GetRenderProxy()
 
 void UPCGInstanceDataProvider::Reset()
 {
-	ProducerKernel = nullptr;
+	Super::Reset();
+
 	Primitives.Empty(Primitives.Num());
 	NumInstancesAllPrimitives = 0;
 	NumCustomFloatsPerInstance = 0;
 	bWroteInstances = false;
-
-	++GenerationCounter;
-
-	Super::Reset();
 }
 
 FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(TArray<FPCGPrimitiveComponentAndNumInstances> InPrimitives, uint32 InNumInstancesAllPrimitives, uint32 InNumCustomFloatsPerInstance, TWeakObjectPtr<UPCGInstanceDataProvider> InDataProvider)

@@ -16,7 +16,7 @@ class UPCGDataBinding;
 
 /** Compute Framework Data Interface for reading PCG data. */
 UCLASS(ClassGroup = (Procedural))
-class UPCGDataCollectionDataInterface : public UPCGComputeDataInterface
+class UPCGDataCollectionDataInterface : public UPCGExportableDataInterface
 {
 	GENERATED_BODY()
 
@@ -38,10 +38,6 @@ public:
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
-	void SetProducerSettings(const UPCGSettings* InProducerSettings) { ProducerSettings = InProducerSettings; }
-
-	void SetRequiresExport(bool bInRequiresExport) { bRequiresExport = bInRequiresExport; }
-
 	void SetRequiresZeroInitialization(bool bInZeroInit) { bRequiresZeroInitialization = bInZeroInit; }
 
 	void SetElementCountMultiplier(uint32 InElementCountMultiplier) { ElementCountMultiplier = InElementCountMultiplier; }
@@ -49,17 +45,9 @@ public:
 	void SetExposeElementCounters(bool bInExposeElementCounters) { bExposeElementCounters = bInExposeElementCounters; }
 
 public:
-	/** Settings of node that produces this data, normally the upstream node. */
-	UPROPERTY()
-	TObjectPtr<const UPCGSettings> ProducerSettings;
-
 	/** Whether to perform full 0-initialization of the buffer. */
 	UPROPERTY()
 	bool bRequiresZeroInitialization = false;
-
-	/** Whether this data is passed to downstream tasks outside of this compute graph. */
-	UPROPERTY()
-	bool bRequiresExport = false;
 
 	UPROPERTY()
 	uint32 ElementCountMultiplier = 0;
@@ -73,7 +61,7 @@ protected:
 
 /** Compute Framework Data Provider for reading a PCG Data Collection. */
 UCLASS()
-class UPCGDataCollectionDataProvider : public UPCGComputeDataProvider
+class UPCGDataCollectionDataProvider : public UPCGExportableDataProvider
 {
 	GENERATED_BODY()
 
@@ -88,28 +76,10 @@ public:
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
-	/** Returns true if the generated buffer should be exported to a persistent buffer to be passed to downstream nodes. */
-	bool IsExportRequired() const { return ExportMode != EPCGExportMode::NoExport; }
-
-	DECLARE_EVENT(UPCGDataCollectionDataProvider, FOnDataExported);
-	FOnDataExported& OnDataExported_GameThread() { return OnDataExported; }
-
 	DECLARE_EVENT(UPCGDataCollectionDataProvider, FOnCountersReadBack);
 	FOnCountersReadBack& OnCountersReadBack_GameThread() { return OnCountersReadBack; }
 
 public:
-	/** Settings of node that produces this data, normally the upstream node. */
-	UPROPERTY()
-	TObjectPtr<const UPCGSettings> ProducerSettings;
-
-	TWeakObjectPtr<UPCGDataBinding> Binding;
-
-	UPROPERTY()
-	int32 GraphBindingIndex = INDEX_NONE;
-
-	UPROPERTY()
-	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
-
 	UPROPERTY()
 	uint32 ElementCountMultiplier = 0;
 
@@ -119,21 +89,7 @@ public:
 	UPROPERTY()
 	bool bExposeElementCounters = false;
 
-	UPROPERTY()
-	FName OutputPinLabel;
-
-	UPROPERTY()
-	FName OutputPinLabelAlias;
-
-	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
-	std::atomic<uint64> GenerationCounter = 0;
-
-protected:
-	const FPCGDataCollectionDesc* PinDesc = nullptr;
-
 private:
-	FOnDataExported OnDataExported;
-
 	FOnCountersReadBack OnCountersReadBack;
 
 	std::atomic<bool> bReadbackComplete = false;

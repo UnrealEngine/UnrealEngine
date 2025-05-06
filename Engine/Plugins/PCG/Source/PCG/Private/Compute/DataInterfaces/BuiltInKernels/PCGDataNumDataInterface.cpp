@@ -56,9 +56,6 @@ void UPCGDataNumDataProvider::Initialize(const UComputeDataInterface* InDataInte
 
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
-	const UPCGDataNumDataInterface* DataInterface = CastChecked<UPCGDataNumDataInterface>(InDataInterface);
-	ProducerKernel = DataInterface->ProducerKernel;
-
 	const UPCGDataNumSettings* Settings = CastChecked<UPCGDataNumSettings>(ProducerKernel->GetSettings());
 	OutputAttributeName = Settings->OutputAttributeName;
 }
@@ -88,11 +85,10 @@ bool UPCGDataNumDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBi
 
 void UPCGDataNumDataProvider::Reset()
 {
-	ProducerKernel = nullptr;
+	Super::Reset();
+
 	OutputAttributeName = NAME_None;
 	OutputAttributeId = INDEX_NONE;
-
-	Super::Reset();
 }
 
 bool FPCGDataNumDataProviderProxy::IsValid(FValidationData const& InValidationData) const

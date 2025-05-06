@@ -10,11 +10,31 @@
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGTextureData.h"
 #include "Editor/IPCGEditorModule.h"
 
 #include "DynamicRHI.h"
 #include "RHIStats.h"
 #include "RenderResource.h"
+
+namespace PCGComputeConstants
+{
+	/** PCG data types supported in GPU node inputs. */
+	constexpr EPCGDataType AllowedInputTypes =
+		EPCGDataType::Point
+		| EPCGDataType::Param
+		| EPCGDataType::Landscape
+		| EPCGDataType::BaseTexture
+		| EPCGDataType::VirtualTexture
+		| EPCGDataType::Resource
+		| EPCGDataType::ProxyForGPU;
+
+	/** PCG data types supported in GPU node outputs. */
+	constexpr EPCGDataType AllowedOutputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU | EPCGDataType::BaseTexture;
+
+	/** PCG data types supported in GPU data collections. */
+	constexpr EPCGDataType AllowedDataCollectionTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU;
+}
 
 namespace PCGComputeHelpers
 {
@@ -42,6 +62,16 @@ namespace PCGComputeHelpers
 		}
 
 		return 0;
+	}
+
+	FIntPoint GetElementCount2D(const UPCGData* InData)
+	{
+		if (const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(InData))
+		{
+			return TextureData->GetTextureSize();
+		}
+
+		return FIntPoint::ZeroValue;
 	}
 
 	bool IsTypeAllowedAsInput(EPCGDataType Type)

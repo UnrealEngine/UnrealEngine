@@ -172,8 +172,8 @@ void UPCGCustomHLSLSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredS
 		{
 			KernelType = EPCGKernelType(PreconfiguredInfo.PreconfiguredIndex);
 
-			// Point Generator doesn't utilize the default input pin, so let's not add it by default.
-			if (KernelType == EPCGKernelType::PointGenerator)
+			// Generators don't utilize the default input pin, so let's not add it by default.
+			if (IsGeneratorKernel())
 			{
 				InputPins.Empty();
 			}
@@ -231,39 +231,11 @@ const UPCGPin* UPCGCustomHLSLSettings::GetFirstInputPin() const
 	return nullptr;
 }
 
-const UPCGPin* UPCGCustomHLSLSettings::GetPointProcessingInputPin() const
-{
-	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
-	{
-		const UPCGPin* FirstPin = !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0] : nullptr;
-		if (FirstPin && FirstPin->Properties.AllowedTypes == EPCGDataType::Point)
-		{
-			return FirstPin;
-		}
-	}
-
-	return nullptr;
-}
-
 const UPCGPin* UPCGCustomHLSLSettings::GetFirstOutputPin() const
 {
 	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
 	{
 		return !Node->GetOutputPins().IsEmpty() ? Node->GetOutputPins()[0] : nullptr;
-	}
-
-	return nullptr;
-}
-
-const UPCGPin* UPCGCustomHLSLSettings::GetFirstPointOutputPin() const
-{
-	if (const UPCGNode* Node = Cast<UPCGNode>(GetOuter()))
-	{
-		const UPCGPin* FirstPin = !Node->GetOutputPins().IsEmpty() ? Node->GetOutputPins()[0] : nullptr;
-		if (FirstPin && FirstPin->Properties.AllowedTypes == EPCGDataType::Point)
-		{
-			return FirstPin;
-		}
 	}
 
 	return nullptr;
@@ -374,31 +346,40 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 
 	// Constants category
 	{
-		if (KernelType == EPCGKernelType::PointGenerator)
+		if (IsGeneratorKernel())
 		{
 			InputDeclarations += TEXT("/*** INPUT CONSTANTS ***/\n\n");
+		}
+
+		if (KernelType == EPCGKernelType::PointGenerator)
+		{
+			// @todo_pcg: NumPoints should also be ElementCount.
 			InputDeclarations += FString::Format(TEXT("const uint NumPoints = {0};\n\n"), { PointCount });
+		}
+		else if (KernelType == EPCGKernelType::TextureGenerator)
+		{
+			InputDeclarations += FString::Format(TEXT("const uint2 ElementCount = uint2({0}, {1});\n\n"), { TextureSize.X, TextureSize.Y });
 		}
 
 		InputDeclarations += TEXT("/*** INPUT PER-THREAD CONSTANTS ***/\n\n");
 		InputDeclarations += TEXT("const uint ThreadIndex;\n");
 
-		if (KernelType == EPCGKernelType::PointProcessor)
+		if (IsProcessorKernel())
 		{
-			const UPCGPin* PointProcessingInputPin = GetPointProcessingInputPin();
-			const UPCGPin* PointProcessingOutputPin = GetFirstPointOutputPin();
+			const UPCGPin* InputPin = GetFirstInputPin();
+			const UPCGPin* OutputPin = GetFirstOutputPin();
 
-			if (PointProcessingInputPin && PointProcessingOutputPin)
+			if (InputPin && OutputPin)
 			{
 				InputDeclarations += FString::Format(TEXT(
 					"const uint {0}_DataIndex;\n"
 					"const uint {1}_DataIndex;\n"),
-					{ PointProcessingInputPin->Properties.Label.ToString(),  PointProcessingOutputPin->Properties.Label.ToString() });
+					{ InputPin->Properties.Label.ToString(),  OutputPin->Properties.Label.ToString() });
 			}
 		}
-		else if (KernelType == EPCGKernelType::PointGenerator)
+		else if (IsGeneratorKernel())
 		{
-			if (const UPCGPin* PointProcessingOutputPin = GetFirstPointOutputPin())
+			if (const UPCGPin* PointProcessingOutputPin = GetFirstOutputPin())
 			{
 				InputDeclarations += FString::Format(
 					TEXT("const uint {0}_DataIndex;\n"),
@@ -406,12 +387,20 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			}
 		}
 
-		InputDeclarations += TEXT("const uint ElementIndex;\n\n");
+		if (IsPointKernel())
+		{
+			InputDeclarations += TEXT("const uint ElementIndex;\n");
+		}
+		else if (IsTextureKernel())
+		{
+			InputDeclarations += TEXT("const uint2 ElementIndex;\n");
+		}
+
+		InputDeclarations += TEXT("\n");
 	}
 
 	TArray<FString> DataCollectionDataPins;
 	TArray<FString> PointDataPins;
-	TArray<FString> SplineDataPins;
 	TArray<FString> LandscapeDataPins;
 	TArray<FString> TextureDataPins;
 	TArray<FString> VirtualTextureDataPins;
@@ -430,17 +419,12 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			PointDataPins.Add(Pin.Label.ToString());
 		}
 
-		if (!!(Pin.AllowedTypes & EPCGDataType::Spline))
-		{
-			SplineDataPins.Add(Pin.Label.ToString());
-		}
-
 		if (!!(Pin.AllowedTypes & EPCGDataType::Landscape))
 		{
 			LandscapeDataPins.Add(Pin.Label.ToString());
 		}
 
-		if (!!(Pin.AllowedTypes & EPCGDataType::Texture))
+		if (!!(Pin.AllowedTypes & EPCGDataType::BaseTexture))
 		{
 			TextureDataPins.Add(Pin.Label.ToString());
 		}
@@ -543,10 +527,14 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		}
 
 		InputDeclarations += FString::Format(TEXT(
-			"float2 {0}_GetTexCoords(float2 WorldPos, float2 Min, float2 Max);\n"
+			"uint {0}_GetNumData();\n"
+			"uint2 {0}_GetNumElements(uint DataIndex);\n"
+			"// Computes a texture coordinate as if WorldPos lies in a UV plane defined by WorldMin and WorldMax.\n"
+			"float2 {0}_GetTexCoords(float2 WorldPos, float2 WorldMin, float2 WorldMax);\n"
 			"float4 {0}_Sample(uint DataIndex, float2 TexCoords);\n"
 			"// Computes sample coordinates of the WorldPos relative to the texture data's bounds.\n"
-			"float4 {0}_SampleWorldPos(uint DataIndex, float2 WorldPos);\n"),
+			"float4 {0}_SampleWorldPos(uint DataIndex, float2 WorldPos);\n"
+			"float4 {0}_Load(uint DataIndex, uint2 ElementIndex);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
@@ -642,7 +630,7 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 
 	TArray<FString> DataCollectionDataPins;
 	TArray<FString> PointDataPins;
-	TArray<FString> SplineDataPins;
+	TArray<FString> TextureDataPins;
 	TArray<FString> RawBufferDataPins;
 
 	for (const FPCGPinProperties& Pin : OutputPinProperties())
@@ -657,9 +645,9 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 			PointDataPins.Add(Pin.Label.ToString());
 		}
 
-		if (!!(Pin.AllowedTypes & EPCGDataType::Spline))
+		if (!!(Pin.AllowedTypes & EPCGDataType::BaseTexture))
 		{
-			SplineDataPins.Add(Pin.Label.ToString());
+			TextureDataPins.Add(Pin.Label.ToString());
 		}
 	}
 
@@ -720,6 +708,26 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		OutputDeclarations += TEXT("\n");
 	}
 
+	if (!TextureDataPins.IsEmpty())
+	{
+		OutputDeclarations += TEXT("/*** OUTPUT TEXTURE DATA FUNCTIONS ***/\n\n");
+
+		const bool bMultiPin = TextureDataPins.Num() > 1;
+
+		if (bMultiPin)
+		{
+			OutputDeclarations += TEXT("// Valid pins: ") + FString::Join(TextureDataPins, TEXT(", ")) + TEXT("\n\n");
+		}
+
+		OutputDeclarations += FString::Format(TEXT(
+			"uint {0}_GetNumData();\n"
+			"uint2 {0}_GetNumElements(uint DataIndex);\n"
+			"void {0}_Store(uint DataIndex, uint2 ElementIndex, float4 Value);\n"),
+			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
+
+		OutputDeclarations += TEXT("\n");
+	}
+
 	if (!RawBufferDataPins.IsEmpty())
 	{
 		OutputDeclarations += TEXT("/*** OUTPUT BYTE ADDRESS BUFFER DATA FUNCTIONS ***/\n\n");
@@ -755,32 +763,67 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 
 		// Get thread data - useful in all kernel types for secondary pins.
 		{
-			TArray<FString> PinNames;
+			TArray<FString> DataCollectionPinNames;
+			TArray<FString> TextureDataPinNames;
 
 			for (const FPCGPinProperties& Properties : InputPinProperties())
 			{
-				PinNames.Add(Properties.Label.ToString());
+				if (PCGComputeHelpers::IsTypeAllowedInDataCollection(Properties.AllowedTypes))
+				{
+					DataCollectionPinNames.Add(Properties.Label.ToString());
+				}
+
+				if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
+				{
+					TextureDataPinNames.Add(Properties.Label.ToString());
+				}
 			}
 
 			for (const FPCGPinProperties& Properties : OutputPinProperties())
 			{
-				PinNames.Add(Properties.Label.ToString());
+				if (PCGComputeHelpers::IsTypeAllowedInDataCollection(Properties.AllowedTypes))
+				{
+					DataCollectionPinNames.Add(Properties.Label.ToString());
+				}
+
+				if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
+				{
+					TextureDataPinNames.Add(Properties.Label.ToString());
+				}
 			}
 
-			if (!PinNames.IsEmpty())
+			if (!DataCollectionPinNames.IsEmpty())
 			{
 				HelperDeclarations += TEXT("\n// Returns false if thread has no data to operate on.\n");
 
-				const bool bMultiPin = PinNames.Num() > 1;
+				const bool bMultiPin = DataCollectionPinNames.Num() > 1;
 
 				if (bMultiPin)
 				{
-					HelperDeclarations += TEXT("// Valid pins: ") + FString::Join(PinNames, TEXT(", ")) + TEXT("\n");
+					HelperDeclarations += TEXT("// Valid pins: ") + FString::Join(DataCollectionPinNames, TEXT(", ")) + TEXT("\n");
 				}
 
 				HelperDeclarations += FString::Format(
 					TEXT("bool {0}_GetThreadData(uint ThreadIndex, out uint OutDataIndex, out uint OutElementIndex);\n"),
-					{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : PinNames[0] });
+					{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : DataCollectionPinNames[0] });
+
+				HelperDeclarations += TEXT("\n");
+			}
+
+			if (!TextureDataPinNames.IsEmpty())
+			{
+				HelperDeclarations += TEXT("\n// Returns false if thread has no data to operate on.\n");
+
+				const bool bMultiPin = TextureDataPinNames.Num() > 1;
+
+				if (bMultiPin)
+				{
+					HelperDeclarations += TEXT("// Valid pins: ") + FString::Join(TextureDataPinNames, TEXT(", ")) + TEXT("\n");
+				}
+
+				HelperDeclarations += FString::Format(
+					TEXT("bool {0}_GetThreadData(uint ThreadIndex, out uint OutDataIndex, out uint2 OutElementIndex);\n"),
+					{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPinNames[0] });
 
 				HelperDeclarations += TEXT("\n");
 			}
@@ -806,7 +849,7 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 		{
 			HelperDeclarations += FString::Format(TEXT(
 				"\n"
-				"// Writes floats to the debug buffer array, which will be readback and logged in the console for inspection."
+				"// Writes floats to the debug buffer array, which will be readback and logged in the console for inspection.\n"
 				"void WriteDebugValue(uint Index, float Value); // Index in [0, {0}] (set from 'Debug Buffer Size' property)\n"),
 				{ DebugBufferSize - 1 });
 		}
@@ -826,6 +869,23 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		if (Properties.AllowedTypes == EPCGDataType::Any)
 		{
 			Properties.AllowedTypes = EPCGDataType::Point;
+		}
+
+		// Allow kernel type to drive the first pin type.
+		if (PinIndex == 0)
+		{
+			if (KernelType == EPCGKernelType::PointProcessor)
+			{
+				Properties.AllowedTypes = EPCGDataType::Point;
+			}
+			else if (KernelType == EPCGKernelType::TextureProcessor)
+			{
+				Properties.AllowedTypes = EPCGDataType::BaseTexture;
+
+				// Texture kernels are single-data for now.
+				Properties.bAllowMultipleData = false;
+				Properties.bAllowEditMultipleData = false;
+			}
 		}
 
 		if (!!(Properties.AllowedTypes & EPCGDataType::Landscape))
@@ -860,7 +920,28 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		}
 
 		// Only allow editing the initialization mode if it's not driven by the kernel type.
-		const bool bInitModeDrivenByKernel = PinIndex == 0 && (KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::PointGenerator);
+		bool bInitModeDrivenByKernel = false;
+		if (PinIndex == 0)
+		{
+			if (KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::PointGenerator)
+			{
+				bInitModeDrivenByKernel = true;
+				Properties.AllowedTypes = EPCGDataType::Point;
+			}
+			else if (KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::TextureGenerator)
+			{
+				bInitModeDrivenByKernel = true;
+				Properties.AllowedTypes = EPCGDataType::BaseTexture;
+			}
+		}
+
+		if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
+		{
+			// Texture outputs are single-data for now.
+			Properties.bAllowMultipleData = false;
+			Properties.bAllowEditMultipleData = false;
+		}
+
 		Properties.PropertiesGPU.bAllowEditInitMode = !bInitModeDrivenByKernel;
 		Properties.PropertiesGPU.bMultipleInitPins = Properties.PropertiesGPU.PinsToInititalizeFrom.Num() > 1;
 

@@ -20,6 +20,8 @@ enum class EPCGKernelType : uint8
 {
 	PointProcessor UMETA(Tooltip = "Kernel executes on each point in first input pin."),
 	PointGenerator UMETA(Tooltip = "Kernel executes for fixed number of points, configurable on node."),
+	TextureProcessor UMETA(Tooltip = "Kernel executes on each texel in the first input pin."),
+	TextureGenerator UMETA(Tooltip = "Kernel executes for each texel in a fixed size texture, configurable on node."),
 	Custom UMETA(Tooltip = "Execution thread counts and output buffer sizes configurable on node. All data read/write indices must be manually bounds checked."),
 };
 
@@ -120,12 +122,15 @@ protected:
 	const UPCGPin* GetInputPin(FName Label) const;
 	const UPCGPin* GetOutputPin(FName Label) const;
 	const UPCGPin* GetFirstInputPin() const;
-	const UPCGPin* GetPointProcessingInputPin() const;
 	const UPCGPin* GetFirstOutputPin() const;
-	const UPCGPin* GetFirstPointOutputPin() const;
 
 	/** Will the ThreadCountMultiplier value be applied when calculating the dispatch thread count. */
 	bool IsThreadCountMultiplierInUse() const { return KernelType == EPCGKernelType::Custom && DispatchThreadCount != EPCGDispatchThreadCount::Fixed; }
+
+	bool IsProcessorKernel() const { return KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::TextureProcessor; }
+	bool IsGeneratorKernel() const { return KernelType == EPCGKernelType::PointGenerator || KernelType == EPCGKernelType::TextureGenerator; }
+	bool IsTextureKernel() const { return KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::TextureGenerator; }
+	bool IsPointKernel() const { return KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::PointGenerator; }
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -133,6 +138,9 @@ protected:
 
 	UPROPERTY(EditAnywhere, DisplayName = "Number of Points", Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::PointGenerator", EditConditionHides))
 	int PointCount = 256;
+
+	UPROPERTY(EditAnywhere, DisplayName = "Element Count", Category = "Settings", meta = (EditCondition = "KernelType == EPCGKernelType::TextureGenerator", EditConditionHides))
+	FIntPoint TextureSize = FIntPoint(64, 64);
 
 	UPROPERTY(EditAnywhere, Category = "Settings|Thread Count", meta = (EditCondition = "KernelType == EPCGKernelType::Custom", EditConditionHides))
 	EPCGDispatchThreadCount DispatchThreadCount = EPCGDispatchThreadCount::FromFirstOutputPin;
@@ -169,7 +177,7 @@ protected:
 	TArray<TObjectPtr<UComputeSource>> AdditionalSources;
 #endif
 
-	/** Mute uninitialized data warnings. */
+	/** Mute uninitialized data errors. */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bMuteUnwrittenPinDataErrors = false;
 

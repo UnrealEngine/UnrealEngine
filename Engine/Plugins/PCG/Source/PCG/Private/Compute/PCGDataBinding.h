@@ -58,7 +58,10 @@ struct FPCGDataToDebug
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TObjectPtr<UPCGProxyForGPUData> Proxy;
+	TObjectPtr<UPCGData> Data;
+
+	UPROPERTY()
+	TObjectPtr<UPCGData> DataPendingInit;
 	
 	UPROPERTY()
 	TWeakObjectPtr<const UPCGSettings> ProducerSettings;
@@ -68,6 +71,11 @@ struct FPCGDataToDebug
 	
 	UPROPERTY()
 	FName PinLabelAlias;
+
+	// @todo_pcg: This is a big hack to support tags on texture data proxies. Should be replaced with a proper abstraction.
+	/** Allow appending additional tags to the CPU tagged data. */
+	UPROPERTY()
+	TSet<FString> AdditionalTags;
 };
 
 UCLASS(Transient, Category = PCG)
@@ -102,7 +110,8 @@ public:
 	const FPCGDataCollectionDesc* GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
 	const FPCGDataCollectionDesc* GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const;
 
-	void ReceiveDataFromGPU_GameThread(UPCGProxyForGPUData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
+	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
+	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
 
 	void ReceiveElementCountsFromGPU_GameThread(FName InPinLabel, const TArray<uint32>& InCounters);
 

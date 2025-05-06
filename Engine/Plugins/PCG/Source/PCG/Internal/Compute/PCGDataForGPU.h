@@ -155,7 +155,9 @@ struct FPCGDataDesc
 {
 public:
 	FPCGDataDesc() = default;
+	explicit FPCGDataDesc(EPCGDataType InType);
 	FPCGDataDesc(EPCGDataType InType, int32 InElementCount);
+	FPCGDataDesc(EPCGDataType InType, int32 InElementCount, FIntPoint InElementCount2D);
 	FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
 
 	uint64 ComputePackedSize() const;
@@ -170,10 +172,14 @@ public:
 
 	int32 GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const;
 
+	bool IsDomain2D() const { return !!(Type & EPCGDataType::BaseTexture); }
+
 public:
 	EPCGDataType Type = EPCGDataType::Point;
 	TArray<FPCGKernelAttributeDesc> AttributeDescs;
+	// @todo_pcg: These counts should be merged into one FIntVector
 	int32 ElementCount = 0;
+	FIntPoint ElementCount2D = FIntPoint::ZeroValue;
 	TArray<int32, TInlineAllocator<4>> TagStringKeys;
 
 private:

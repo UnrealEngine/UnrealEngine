@@ -895,7 +895,6 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			}
 
 			check(DataInterfacePCGData);
-			DataInterfacePCGData->SetProducerSettings(ProducerSettings);
 			DataInterfacePCGData->SetRequiresExport(bRequiresExport);
 
 			if (ProducerPin)
@@ -917,7 +916,12 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		case EPCGDataType::Texture:
 		case EPCGDataType::RenderTarget:
 		{
-			DataInterface = InOutContext.NewObject_AnyThread<UPCGTextureDataInterface>(InOutComputeGraph);
+			UPCGTextureDataInterface* TextureDataInterface = InOutContext.NewObject_AnyThread<UPCGTextureDataInterface>(InOutComputeGraph);
+			TextureDataInterface->SetRequiresExport(bRequiresExport);
+			TextureDataInterface->SetInitializeFromDataCollection(!bUpstreamIsGPUTask);
+
+			DataInterface = TextureDataInterface;
+
 			break;
 		}
 		case EPCGDataType::Landscape:
@@ -944,6 +948,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 		if (DataInterface)
 		{
 			DataInterface->ProducerKernel = ProducerKernel;
+			DataInterface->SetProducerSettings(ProducerSettings);
 			DataInterface->SetOutputPin(InOutputPinProperties.Label);
 		}
 

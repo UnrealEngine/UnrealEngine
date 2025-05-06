@@ -82,6 +82,9 @@ public:
 	EPCGComputeGraphExecutionPhase ExecutionSubPhase = EPCGComputeGraphExecutionPhase::GetComputeGraph;
 
 	std::atomic<bool> bGraphValid = false;
+
+	using FDebugDataPrepareAction = TFunction<bool(FPCGComputeGraphContext*)>;
+	TArray<FDebugDataPrepareAction> DebugDataPrepareActions;
 };
 
 /** Executes a CF graph. Created by the compiler when collapsing GPU nodes rather than by a settings/node. */
@@ -122,11 +125,13 @@ protected:
 	void ResetAsyncOperations(FPCGContext* InContext) const;
 
 #if WITH_EDITOR
+	void CollectDebugDataPrepareActions(FPCGComputeGraphContext* InContext) const;
+
 	// TODO: Debug draw has a special path here because the compute graph element represents a set of original elements which do not themselves
 	// execute. Review if this can be reconciled or unified with the normal debug draw path.
-	bool ExecuteDebugDraw(FPCGComputeGraphContext* InContext) const;
+	void ExecuteDebugDraw(FPCGComputeGraphContext* InContext) const;
 
-	bool StoreDataForInspection(FPCGComputeGraphContext* InContext) const;
+	void StoreDataForInspection(FPCGComputeGraphContext* InContext) const;
 
 	void LogCompilationMessages(FPCGComputeGraphContext* InContext) const;
 #endif

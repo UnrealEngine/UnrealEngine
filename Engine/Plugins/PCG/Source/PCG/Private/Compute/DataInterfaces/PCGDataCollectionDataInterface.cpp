@@ -457,46 +457,15 @@ void UPCGDataCollectionDataProvider::Initialize(const UComputeDataInterface* InD
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::Initialize);
 
-	// Bump counter so any async callbacks from previous usages of this provider will be invalidated.
-	++GenerationCounter;
-
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
 	const UPCGDataCollectionDataInterface* DataInterface = CastChecked<UPCGDataCollectionDataInterface>(InDataInterface);
-
-	Binding = CastChecked<UPCGDataBinding>(InBinding);
-
-	check(DataInterface->ProducerSettings);
-
-	ProducerSettings = DataInterface->ProducerSettings;
-	GraphBindingIndex = DataInterface->GraphBindingIndex;
-
-	ExportMode = DataInterface->bRequiresExport ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
 
 	bRequiresZeroInitialization = DataInterface->bRequiresZeroInitialization;
 
 	ElementCountMultiplier = DataInterface->ElementCountMultiplier;
 
 	bExposeElementCounters = DataInterface->bExposeElementCounters;
-
-#if WITH_EDITOR
-	const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
-	if (ProducerSettings->bIsInspecting && ExecutionSource && ExecutionSource->GetExecutionState().GetInspection().IsInspecting())
-	{
-		ExportMode |= EPCGExportMode::Inspection;
-	}
-
-	if (ProducerSettings->bDebug)
-	{
-		ExportMode |= EPCGExportMode::DebugVisualization;
-	}
-#endif
-
-	// Use the aliased label for normal data output as this is the output from the compute graph.
-	OutputPinLabelAlias = DataInterface->OutputPinLabelAlias;
-
-	// The original label is needed to store inspection data.
-	OutputPinLabel = DataInterface->OutputPinLabel;
 }
 
 bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -509,9 +478,9 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 		return false;
 	}
 
-	PinDesc = Binding->GetCachedKernelPinDataDesc(GraphBindingIndex);
+	check(PinDesc);
 
-	if (ensure(PinDesc) && PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc->ComputePackedSizeBytes()))
+	if (PCGComputeHelpers::IsBufferSizeTooLarge(PinDesc->ComputePackedSizeBytes()))
 	{
 		PinDesc = nullptr;
 	}
@@ -576,25 +545,14 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 
 void UPCGDataCollectionDataProvider::Reset()
 {
-	// Bump counter so any async callbacks from usages of this provider will be invalidated.
-	++GenerationCounter;
+	Super::Reset();
 
-	OnDataExported = {};
 	OnCountersReadBack = {};
-	ProducerSettings = nullptr;
-	Binding.Reset();
-	GraphBindingIndex = INDEX_NONE;
-	ExportMode = EPCGExportMode::NoExport;
 	ElementCountMultiplier = 0;
 	bExposeElementCounters = false;
-	OutputPinLabel = NAME_None;
-	OutputPinLabelAlias = NAME_None;
-	PinDesc = nullptr;
 	bReadbackComplete = false;
 	ReadbackCounters.Empty();
 	bRequiresZeroInitialization = false;
-
-	Super::Reset();
 }
 
 FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(
@@ -739,7 +697,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 				return;
 			}
 
-			UPCGDataBinding* Binding = DataProvider ? DataProvider->Binding.Get() : nullptr;
+			UPCGDataBinding* Binding = DataProvider ? DataProvider->GetDataBinding() : nullptr;
 			UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
 
 			if (Binding && Subsystem)
@@ -752,7 +710,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 					Proxy->Initialize(DataCollectionOnGPU, DataIndex);
 
 					// TODO - binding is doing a lot of work. Could store a context handle in the data provider instead?
-					Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->ProducerSettings, ExportMode, OutputPinLabel, OutputPinLabelAlias);
+					Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias);
 				}
 
 				DataProvider->OnDataExported_GameThread().Broadcast();

@@ -33,14 +33,8 @@ class UPCGNormalToDensityProvider : public UPCGComputeDataProvider
 
 public:
 	//~ Begin UComputeDataProvider Interface
-	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
-	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
-
-public:
-	UPROPERTY()
-	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
 };
 
 class FPCGNormalToDensityDataProviderProxy : public FComputeDataProviderRenderProxy

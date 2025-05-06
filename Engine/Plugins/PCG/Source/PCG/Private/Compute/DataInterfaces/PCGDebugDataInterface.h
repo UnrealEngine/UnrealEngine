@@ -2,8 +2,7 @@
 
 #pragma once
 
-#include "ComputeFramework/ComputeDataInterface.h"
-#include "ComputeFramework/ComputeDataProvider.h"
+#include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
 #include "PCGDebugDataInterface.generated.h"
 
@@ -15,7 +14,7 @@ class FRDGBufferUAV;
 
 /** Interface for data about the kernel debug, such as debug value buffer. */
 UCLASS(MinimalAPI, ClassGroup = (Procedural))
-class UPCGDebugDataInterface : public UComputeDataInterface
+class UPCGDebugDataInterface : public UPCGComputeDataInterface
 {
 	GENERATED_BODY()
 
@@ -39,7 +38,7 @@ public:
 
 /** Compute Framework Data Provider for each custom compute kernel. */
 UCLASS()
-class UPCGDebugDataProvider : public UComputeDataProvider
+class UPCGDebugDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 

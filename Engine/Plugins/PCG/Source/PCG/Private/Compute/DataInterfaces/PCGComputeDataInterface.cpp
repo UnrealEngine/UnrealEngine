@@ -1,0 +1,106 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Compute/DataInterfaces/PCGComputeDataInterface.h"
+
+#include "PCGGraphExecutionInspection.h"
+#include "PCGGraphExecutionStateInterface.h"
+#include "PCGSettings.h"
+#include "Compute/PCGComputeKernel.h"
+#include "Compute/PCGDataBinding.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeDataInterface)
+
+void UPCGComputeDataInterface::AddDownstreamInputPin(FName InInputPinLabel, const FName* InOptionalInputPinLabelAlias)
+{
+	DownstreamInputPinLabelAliases.AddUnique(InOptionalInputPinLabelAlias ? *InOptionalInputPinLabelAlias : InInputPinLabel);
+}
+
+void UPCGComputeDataInterface::SetOutputPin(FName InOutputPinLabel, const FName* InOptionalOutputPinLabelAlias)
+{
+	OutputPinLabel = InOutputPinLabel;
+	OutputPinLabelAlias = InOptionalOutputPinLabelAlias ? *InOptionalOutputPinLabelAlias : InOutputPinLabel;
+}
+
+void UPCGComputeDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	// Bump counter so any async callbacks from previous usages of this provider will be invalidated.
+	++GenerationCounter;
+
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+
+	const UPCGComputeDataInterface* DataInterface = CastChecked<UPCGComputeDataInterface>(InDataInterface);
+	ProducerKernel = DataInterface->ProducerKernel;
+	ProducerSettings = DataInterface->ProducerSettings;
+	GraphBindingIndex = DataInterface->GraphBindingIndex;
+
+	// The original label is needed to store inspection data.
+	OutputPinLabel = DataInterface->OutputPinLabel;
+
+	// Use the aliased label for normal data output as this is the output from the compute graph.
+	OutputPinLabelAlias = DataInterface->OutputPinLabelAlias;
+
+	DownstreamInputPinLabelAliases = DataInterface->DownstreamInputPinLabelAliases;
+}
+
+void UPCGComputeDataProvider::Reset()
+{
+	Super::Reset();
+
+	// Bump counter so any async callbacks from usages of this provider will be invalidated.
+	++GenerationCounter;
+
+	ProducerKernel = nullptr;
+	ProducerSettings = nullptr;
+	GraphBindingIndex = INDEX_NONE;
+	OutputPinLabel = NAME_None;
+	OutputPinLabelAlias = NAME_None;
+	DownstreamInputPinLabelAliases.Empty();
+}
+
+void UPCGExportableDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+	Binding = CastChecked<UPCGDataBinding>(InBinding);
+
+	const UPCGExportableDataInterface* DataInterface = CastChecked<UPCGExportableDataInterface>(InDataInterface);
+	ExportMode = DataInterface->GetRequiresExport() ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
+
+#if WITH_EDITOR
+	check(ProducerSettings);
+
+	const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
+	if (ProducerSettings->bIsInspecting && ExecutionSource && ExecutionSource->GetExecutionState().GetInspection().IsInspecting())
+	{
+		ExportMode |= EPCGExportMode::Inspection;
+	}
+
+	if (ProducerSettings->bDebug)
+	{
+		ExportMode |= EPCGExportMode::DebugVisualization;
+	}
+#endif
+}
+
+void UPCGExportableDataProvider::Reset()
+{
+	Super::Reset();
+
+	ExportMode = EPCGExportMode::NoExport;
+	OnDataExported = {};
+	Binding.Reset();
+	PinDesc = nullptr;
+}
+
+bool UPCGExportableDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
+{
+	check(InBinding);
+
+	if (!Super::PrepareForExecute_GameThread(InBinding))
+	{
+		return false;
+	}
+
+	PinDesc = InBinding->GetCachedKernelPinDataDesc(GraphBindingIndex);
+
+	return true;
+}

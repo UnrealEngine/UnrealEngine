@@ -398,7 +398,7 @@ const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* C
 
 bool UPCGBaseTextureData::IsValid() const
 {
-	return (Height > 0 && Width > 0 && !ColorData.IsEmpty()) || bSkipReadbackToCPU;
+	return Height > 0 && Width > 0 && (!ColorData.IsEmpty() || bSkipReadbackToCPU);
 }
 
 bool UPCGBaseTextureData::SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const
@@ -496,6 +496,11 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 
 	if (bInSkipReadbackToCPU)
 	{
+		FTextureRHIRef ResourceRHI = GetTextureRHI();
+		const FIntPoint Extent = ResourceRHI ? ResourceRHI->GetDesc().Extent : FIntPoint::ZeroValue;
+		Width = Extent.X;
+		Height = Extent.Y;
+
 		bSuccessfullyInitialized = true;
 		SetInitCompleted(true);
 		return;
@@ -643,6 +648,9 @@ bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHand
 
 	if (bInSkipReadbackToCPU)
 	{
+		const FIntPoint Extent = InTextureHandle.IsValid() ? InTextureHandle->GetDesc().Extent : FIntPoint::ZeroValue;
+		Width = Extent.X;
+		Height = Extent.Y;
 		bSuccessfullyInitialized = true;
 	}
 	else

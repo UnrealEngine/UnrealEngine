@@ -200,16 +200,6 @@ UComputeDataProvider* UPCGSkinnedMeshSpawnerDataInterface::CreateDataProvider() 
 	return NewObject<UPCGSkinnedMeshSpawnerDataProvider>();
 }
 
-void UPCGSkinnedMeshSpawnerDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSpawnerDataProvider::Initialize);
-
-	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
-
-	const UPCGSkinnedMeshSpawnerDataInterface* DataInterface = CastChecked<UPCGSkinnedMeshSpawnerDataInterface>(InDataInterface);
-	ProducerKernel = CastChecked<UPCGSkinnedMeshSpawnerKernel>(DataInterface->ProducerKernel);
-}
-
 bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread);
@@ -441,7 +431,8 @@ FComputeDataProviderRenderProxy* UPCGSkinnedMeshSpawnerDataProvider::GetRenderPr
 
 void UPCGSkinnedMeshSpawnerDataProvider::Reset()
 {
-	ProducerKernel = nullptr;
+	Super::Reset();
+
 	AttributeIdOffsetStrides.Empty();
 	PrimitiveStringKeys.Empty();
 	PrimitiveMeshBounds.Empty();
@@ -458,8 +449,6 @@ void UPCGSkinnedMeshSpawnerDataProvider::Reset()
 	NumPrimitivesSetup = 0;
 	bRegisteredPrimitives = false;
 	bStaticMeshesLoaded = false;
-
-	Super::Reset();
 }
 
 void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* InContext, UPCGDataBinding* InBinding)
