@@ -70,7 +70,7 @@ UAnimStateNodeBase::UAnimStateNodeBase(const FObjectInitializer& ObjectInitializ
 void UAnimStateNodeBase::PostPasteNode()
 {
 	Super::PostPasteNode();
-
+	
 	for(UEdGraph* SubGraph : GetSubGraphs())
 	{
 		if(SubGraph)
@@ -83,9 +83,12 @@ void UAnimStateNodeBase::PostPasteNode()
 				ParentGraph->SubGraphs.Add(SubGraph);
 			}
 
-			//@TODO: CONDUIT: Merge conflict - May no longer be necessary due to other changes?
-	//		FBlueprintEditorUtils::RenameGraphWithSuggestion(SubGraph, NameValidator, GetDesiredNewNodeName());
-			//@ENDTODO
+			for (UEdGraphNode* SubGraphNode : SubGraph->Nodes)
+			{
+				SubGraphNode->CreateNewGuid();
+				SubGraphNode->PostPasteNode();
+				SubGraphNode->ReconstructNode();
+			}
 
 			// Restore transactional flag that is lost during copy/paste process
 			SubGraph->SetFlags(RF_Transactional);

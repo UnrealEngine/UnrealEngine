@@ -210,7 +210,7 @@ void UAnimStateTransitionNode::PostPasteNode()
 		GraphNode->PostPasteNode();
 		GraphNode->ReconstructNode();
 	}
-
+	
 	if(CustomTransitionGraph)
 	{
 		// Needs to be added to the parent graph
@@ -223,6 +223,13 @@ void UAnimStateTransitionNode::PostPasteNode()
 
 		// Transactional flag is lost in copy/paste, restore it.
 		CustomTransitionGraph->SetFlags(RF_Transactional);
+
+		for (UEdGraphNode* TransitionGraphNode : CustomTransitionGraph->Nodes)
+		{
+			TransitionGraphNode->CreateNewGuid();
+			TransitionGraphNode->PostPasteNode();
+			TransitionGraphNode->ReconstructNode();
+		}
 	}
 
 	ValidateBlendProfile();
