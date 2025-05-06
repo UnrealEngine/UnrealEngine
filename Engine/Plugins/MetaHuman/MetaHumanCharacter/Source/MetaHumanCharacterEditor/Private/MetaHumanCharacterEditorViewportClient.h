@@ -68,6 +68,9 @@ private:
 	/** Flag whether an initial viewport camera framing has been performed. */
 	bool bIsViewportFramed;
 
+	/** Stores the last camera yaw value, used to rotate the light rig with the camera */
+	float LastCameraYaw = 0.0f;
+
 	/** Camera framing for auto framing mode. */
 	EMetaHumanCharacterCameraFrame AutoSelectedFrame;
 

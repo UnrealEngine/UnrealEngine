@@ -15,6 +15,7 @@
 #include "Components/LightComponent.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
+#include "MetaHumanCharacterEnvironmentLightRig.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewportClient"
 
@@ -73,6 +74,44 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 			FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, /*bInRotate*/ true);
 		}
 		bIsViewportFramed = true;
+
+		// Make sure orbit is enabled before reading the value 
+		ToggleOrbitCamera(true);
+		LastCameraYaw = GetViewTransform().GetRotation().Yaw;
+	}
+
+	// Rotate the light rig with the camera
+	if (bIsViewportFramed)
+	{
+		if (UWorld* World = GetPreviewScene()->GetWorld())
+		{
+			// Make sure orbit is enabled before reading the value
+			ToggleOrbitCamera(true);
+			const float CurrentCameraYaw = GetViewTransform().GetRotation().Yaw;
+			const float DeltaCameraYaw = LastCameraYaw - CurrentCameraYaw;			
+
+			if (DeltaCameraYaw != 0.0f)
+			{
+				for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
+				{
+					AActor* Actor = *It;
+
+					if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+					{
+						if (AActor* ParentActor = Actor->GetAttachParentActor())
+						{
+							// Rotate the parent of the light rig which makes it follow the camera rotation
+							// The light rig rotates it self when the user changes the slider in the Environment dropdown menu
+							FRotator ParentRotation = ParentActor->GetActorRotation();
+							ParentRotation.Yaw += DeltaCameraYaw;
+							ParentActor->SetActorRotation(ParentRotation);
+						}
+					}
+				}
+			}
+			
+			LastCameraYaw = CurrentCameraYaw;
+		}
 	}
 }
 
