@@ -1139,12 +1139,14 @@ private:
 		const ValueType& P3,
 		EParameterizationPolicy ParameterizationPolicy)
     {
+		constexpr float MinSegmentLength = UE_KINDA_SMALL_NUMBER;
+		
     	switch (ParameterizationPolicy)
     	{
     	case EParameterizationPolicy::ChordLength:
-    		return static_cast<float>(Math::Distance(P0, P3));
+    		return static_cast<float>(FMath::Max(Math::Distance(P0, P3), MinSegmentLength));
     	case EParameterizationPolicy::Centripetal:
-    		return static_cast<float>(Math::CentripetalDistance(P0, P3));
+    		return static_cast<float>(FMath::Max(Math::CentripetalDistance(P0, P3), MinSegmentLength));
     	case EParameterizationPolicy::Uniform:
     	default:
 			return 1.0f;
@@ -1337,106 +1339,119 @@ public:
         return Range.Interpolate(T);
 	}
 
-	virtual bool SetParameter(int32 Index, float NewParameter) override
+	virtual int32 SetParameter(int32 Index, float NewParameter) override
 	{
-		static constexpr int32 Degree = 3;
-
 		if (Index < 0 || Index >= Base::NumKeys() || Base::NumKeys() < 4)
 		{
-			return false;
+			return INDEX_NONE;
 		}
-
-		const int32 PointsPerSegment = 4;
+		
+		constexpr int32 PointsPerSegment = 4;
 		const int32 SegmentIndex = Index / PointsPerSegment;
 		const int32 LocalPointIndex = Index % PointsPerSegment;
 		int32 NumSegments = GetNumSegments();
+
+		// Prevent segment degeneration.
+		TArray<float> DistinctKnots = Base::GetDistinctKnotValues();
+		DistinctKnots.Remove(GetParameter(Index));
+		NewParameter = Base::GetNearestValidKnot(NewParameter, DistinctKnots);
+		
 		if (LocalPointIndex == 0) // P0
 		{
-			float OldParam = GetSegmentParameterRange(SegmentIndex).Min;
-			int32 Multiplicity = (Base::IsClampedEnds() && SegmentIndex == 0) ? (Degree + 1) : Degree;
-			//Base::RemoveKnotsCompletely(OldParam, GetExpectedNumKnots());
-			Base::Knots.Remove(OldParam);
-			Base::InsertKnot(NewParameter, Multiplicity);
+			int32 LeftSegmentIndex = SegmentIndex - 1;
+			int32 RightSegmentIndex = SegmentIndex;
+			
+			float OldParameter = GetSegmentParameterRange(SegmentIndex).Min;
+			Base::ReplaceKnot(OldParameter, NewParameter);
 
-			// Fix ordering
 			int32 Segment = SegmentIndex;
-			while (Segment > 0 && GetSegmentParameterRange(Segment).Min < GetSegmentParameterRange(Segment - 1).Min)
+			if (NewParameter < OldParameter)
 			{
-				SwapSegments(Segment, Segment - 1);
-				--Segment;
+				while (LeftSegmentIndex >= 0 && GetSegmentParameterRange(LeftSegmentIndex).Min > GetSegmentParameterRange(LeftSegmentIndex).Max)
+				{
+					FlipSegment(LeftSegmentIndex);
+					LeftSegmentIndex--;
+					RightSegmentIndex--;
+					Segment = RightSegmentIndex;
+				}
 			}
-			while (Segment < NumSegments - 1 && GetSegmentParameterRange(Segment).Min > GetSegmentParameterRange(Segment + 1).Min)
+			else if (NewParameter > OldParameter)
 			{
-				SwapSegments(Segment, Segment + 1);
-				++Segment;
+				while (RightSegmentIndex <= NumSegments - 1 && GetSegmentParameterRange(RightSegmentIndex).Min > GetSegmentParameterRange(RightSegmentIndex).Max)
+				{
+					FlipSegment(RightSegmentIndex);
+					LeftSegmentIndex++;
+					RightSegmentIndex++;
+					Segment = RightSegmentIndex;
+				}
 			}
-			return true;
+			
+			return Segment * PointsPerSegment + LocalPointIndex;
 		}
 		else if (LocalPointIndex == 3) // P3
 		{
-			float OldParam = GetSegmentParameterRange(SegmentIndex).Max;
-			int32 Multiplicity = (Base::IsClampedEnds() && SegmentIndex == GetNumSegments() - 1) ? (Degree + 1) : Degree;
-			// Base::RemoveKnotsCompletely(OldParam, GetExpectedNumKnots());
-			Base::Knots.Remove(OldParam);
-			Base::InsertKnot(NewParameter, Multiplicity);
+			int32 LeftSegmentIndex = SegmentIndex;
+			int32 RightSegmentIndex = SegmentIndex + 1;
+			
+			float OldParameter = GetSegmentParameterRange(SegmentIndex).Max;
+			Base::ReplaceKnot(OldParameter, NewParameter);
 
 			int32 Segment = SegmentIndex;
-            while (Segment > 0 && GetSegmentParameterRange(Segment).Max < GetSegmentParameterRange(Segment - 1).Max)
-            {
-                SwapSegments(Segment, Segment - 1);
-                --Segment;
-            }
-            while (Segment < NumSegments - 1 && GetSegmentParameterRange(Segment).Max > GetSegmentParameterRange(Segment + 1).Max)
-            {
-                SwapSegments(Segment, Segment + 1);
-                ++Segment;
-            }
-			return true;
+			if (NewParameter < OldParameter)
+			{
+				while (LeftSegmentIndex >= 0 && GetSegmentParameterRange(LeftSegmentIndex).Min > GetSegmentParameterRange(LeftSegmentIndex).Max)
+				{
+					FlipSegment(LeftSegmentIndex);
+					LeftSegmentIndex--;
+					RightSegmentIndex--;
+					Segment = LeftSegmentIndex;
+				}
+			}
+			else if (NewParameter > OldParameter)
+			{
+				while (RightSegmentIndex <= NumSegments - 1 && GetSegmentParameterRange(RightSegmentIndex).Min > GetSegmentParameterRange(RightSegmentIndex).Max)
+				{
+					FlipSegment(RightSegmentIndex);
+					LeftSegmentIndex++;
+					RightSegmentIndex++;
+					Segment = LeftSegmentIndex;
+				}
+			}
+			
+			return Segment * PointsPerSegment + LocalPointIndex;
 		}
 
-		return false;
+		return INDEX_NONE;
 	}
-	void SwapSegments(int32 SegmentA, int32 SegmentB)
+	
+	void FlipSegment(int32 Segment)
 	{
 		static constexpr int32 Degree = 3; // Cubic
 		static constexpr int32 ControlPointsPerSegment = 4;
 		static constexpr int32 KnotsPerSegment = Degree; // Not degree+1 because knot overlap between segments
-
-		if (SegmentA == SegmentB || SegmentA < 0 || SegmentB < 0)
-		{
-			return;
-		}
-
+		
 		const int32 NumSegments = GetNumSegments();
-		if (SegmentA >= NumSegments || SegmentB >= NumSegments)
+		if (Segment < 0 || Segment >= NumSegments)
 		{
 			return;
 		}
 
-		// Swap control points
-		int32 ControlIndexA = SegmentA * ControlPointsPerSegment;
-		int32 ControlIndexB = SegmentB * ControlPointsPerSegment;
+		// Swap P0 && P3
+		// Swap P1 && P2
+		
+		int32 P0 = Segment * ControlPointsPerSegment + 0;
+		int32 P1 = Segment * ControlPointsPerSegment + 1;
+		int32 P2 = Segment * ControlPointsPerSegment + 2;
+		int32 P3 = Segment * ControlPointsPerSegment + 3;
 
-		for (int32 i = 0; i < ControlPointsPerSegment; ++i)
-		{
-			Base::Values.Swap(ControlIndexA + i, ControlIndexB + i);
-		}
-
-		// Swap repeated knots
-		// Important: due to clamping at endpoints, segments share some knots
-
-		// Degree + 1 knots define a segment (for Cubic: 4 knots)
-		int32 KnotStartA = Degree + SegmentA;
-		int32 KnotStartB = Degree + SegmentB;
-
-		for (int32 i = 0; i < Degree; ++i)
-		{
-			if ((KnotStartA + i) < Base::Knots.Num() && (KnotStartB + i) < Base::Knots.Num())
-			{
-				Base::Knots.Swap(KnotStartA + i, KnotStartB + i);
-			}
-		}
+		Base::Values.Swap(P0, P3);
+		Base::Values.Swap(P1, P2);
+		
+		// Fix up the knot vector
+		FInterval1f SegmentParamRange = GetSegmentParameterRange(Segment);
+		Base::SwapKnots(SegmentParamRange.Min, SegmentParamRange.Max);
 	}
+	
 	virtual int32 FindIndexForParameter(float Parameter, float& OutLocalParam) const override
 	{
 		TArray<float> Knots = Base::GetDistinctKnotValues();

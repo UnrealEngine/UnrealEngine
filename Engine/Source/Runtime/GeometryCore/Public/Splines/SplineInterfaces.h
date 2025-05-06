@@ -112,6 +112,11 @@ public:
      */
     ValueType Evaluate(float Parameter) const
     {
+    	if (GetParameterSpace().IsEmpty())
+    	{
+    		return ValueType();
+    	}
+    	
         return EvaluateImpl(HandleOutOfBounds(Parameter));
     }
     

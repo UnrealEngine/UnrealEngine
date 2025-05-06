@@ -74,6 +74,13 @@ private:
     
     	// Move assignment
     	FChildSpline& operator=(FChildSpline&& Other) = default;
+
+    	friend FArchive& operator<<( FArchive& Ar, FChildSpline& Child )
+    	{
+    		Child.Serialize(Ar);
+    		return Ar;
+    	}
+    	
 		bool Serialize(FArchive& Ar)
 		{
 			Ar << MappingRangeSpace;
@@ -196,9 +203,38 @@ private:
 
 public:
     using SplineType = typename TSplineWrapper<SPLINETYPE>::SplineType;
+	typedef typename TSplineWrapper<SPLINETYPE>::ValueType ValueType;
 	
     SplineType& GetSpline() { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
     const SplineType& GetSpline() const { return TSplineWrapper<SPLINETYPE>::InternalSpline; }
+
+	virtual bool operator==(const TMultiSpline<SplineType>& Other) const
+    {
+    	if (GetSpline() != Other.GetSpline())
+    	{
+    		return false;
+    	}
+
+    	TArray<FName> AttributeNames = GetAllAttributeChannelNames();
+    	TArray<FName> OtherAttributeNames = Other.GetAllAttributeChannelNames();
+
+    	if (AttributeNames.Num() != OtherAttributeNames.Num())
+    	{
+    		return false;
+    	}
+    	
+    	for (FName& Name : AttributeNames)
+    	{
+    		if (!OtherAttributeNames.Contains(Name))
+    		{
+    			return false;
+    		}
+
+    		// todo: compare attribute splines
+    	}
+    	
+	    return true;
+    }
 	
 	virtual void Clear() override
     {
@@ -217,13 +253,7 @@ public:
 			return false;
 		}
 
-		for (const FName& Name : GetAllAttributeChannelNames())
-		{
-			if (FChildSpline& Child = Children[Name]; !Child.Serialize(Ar))
-			{
-				return false;
-			}
-		}
+		Ar << Children;
 
 		return true;
 	}
@@ -433,7 +463,20 @@ public:
         return 0.f;
     }
 
+    /**
+     * Map a child spline's domain into the primary spline's domain.
+     * @param Name Name of the child spline
+     * @return The domain of the child spline in parent space.
+     */
+    FInterval1f GetMappedChildSpace(FName Name) const
+    {
+		if (const FChildSpline* Child = Children.Find(Name))
+		{
+			return Child->GetParentSpaceRange(GetSpline().GetParameterSpace());
+		}
     
+		return FInterval1f::Empty();
+    }
 
 	/**
      * Creates an attribute channel and returns the typed implementation
@@ -446,18 +489,18 @@ public:
     ImplType* CreateAttributeChannel(const FName& Name)
     {
         // Extract the value type from the implementation type
-        using ValueType = typename ImplType::ValueType;
+        using AttrType = typename ImplType::ValueType;
 
     	// Check if the type is already registered
     	uint32 TypeId = FSplineTypeRegistry::GetTypeId(ImplType::GetSplineTypeName(), 
-													  TSplineValueTypeTraits<ValueType>::Name);
+													  TSplineValueTypeTraits<AttrType>::Name);
     	// If not registered, register it manually
     	if (TypeId == 0)
     	{
     		// Get type information for registration
     		TypeId = ImplType::GetStaticTypeId();
     		FName ImplName = ImplType::GetSplineTypeName();
-    		FName ValueName = TSplineValueTypeTraits<ValueType>::Name;
+    		FName ValueName = TSplineValueTypeTraits<AttrType>::Name;
         
     		// Register with a factory function that creates this specific type
     		bool bSuccess = FSplineTypeRegistry::RegisterType(
@@ -476,7 +519,7 @@ public:
     	}
     	
         // Create the channel using the existing name-based method
-        CreateAttributeChannelInternal<ValueType>(Name, ImplType::GetSplineTypeName());
+        CreateAttributeChannelInternal<AttrType>(Name, ImplType::GetSplineTypeName());
     
         // Return the typed implementation
         return GetTypedAttributeChannel<ImplType>(Name);

@@ -2,6 +2,7 @@
 
 #include "Curves/Spline.h"
 
+#include "BoxTypes.h"
 #include "Components/SplineComponent.h"	// for FSplineCurves, ideally removed
 #include "Misc/Base64.h"
 #include "Serialization/MemoryReader.h"
@@ -11,6 +12,8 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Spline)
+
+using UE::Geometry::FInterval1f;
 
 namespace UE::Spline
 {
@@ -137,7 +140,6 @@ public:
 	virtual ~FNewSpline() override = default;
     FNewSpline& operator=(const FNewSpline& Other);
 
-	bool operator==(const FNewSpline& Other) const;
 	bool operator!=(const FNewSpline& Other) const;
 
     virtual bool Serialize(FArchive& Ar) override;
@@ -222,7 +224,7 @@ private:
 	static inline const FName RotationAttrName = FName("Rotation");
 	static inline const FName ScaleAttrName = FName("Scale");
 	static inline const FName ParamToLengthAttrName = FName("ParamToLength");
-	static inline const FName LengthToParamAttrName = FName("LengthToParam");
+	static inline const FName NormalizedLengthToParamAttrName = FName("LengthToParam");
 
     /**
      * We keep these up to date with Points.
@@ -291,35 +293,55 @@ int32 FNewSpline::AddAttributeValue(FName Name, const AttrType& Value, float Par
 	{
 		ControlPointType ControlPoint = ControlPointType(Value);
 		int32 NumPoints = Channel->GetNumPoints();
+
+		float ParentSpaceParameter = ToInternalSplineSpace(Parameter);
+		FInterval1f MappedChildSpace = GetMappedChildSpace(Name);
 		
 		// Special case for empty spline
 		if (NumPoints == 0)
 		{
 			Channel->AppendPoint(ControlPoint);
+			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceParameter, ParentSpaceParameter), EMappingRangeSpace::Parent);
 			return 0;
 		}
-		else if (NumPoints == 1)
+
+		if (NumPoints == 1)
 		{
-			if (Parameter > 0)
+			if (ParentSpaceParameter > MappedChildSpace.Min)
 			{
 				Channel->AppendPoint(ControlPoint);
 				Channel->Reparameterize(EParameterizationPolicy::Uniform);
+				SetAttributeChannelRange(Name, FInterval1f(MappedChildSpace.Min, ParentSpaceParameter), EMappingRangeSpace::Parent);
 				return 1;
 			}
 			else
 			{
 				Channel->PrependPoint(ControlPoint);
 				Channel->Reparameterize(EParameterizationPolicy::Uniform);
+				SetAttributeChannelRange(Name, FInterval1f(ParentSpaceParameter, MappedChildSpace.Min), EMappingRangeSpace::Parent);
 				return 0;
 			}
 		}
+
+		// append case
+		if (ParentSpaceParameter > MappedChildSpace.Max)
+		{
+			Channel->AppendPoint(ControlPoint);
+			return SetAttributeParameter<AttrType>(Name, Channel->GetNumPoints() - 1, Parameter);
+		}
+
+		// prepend case
+		if (ParentSpaceParameter < MappedChildSpace.Min)
+		{
+			Channel->PrependPoint(ControlPoint);
+			return SetAttributeParameter<AttrType>(Name, 0, Parameter);
+		}
 		
-		float InternalParameter = ToInternalSplineSpace(Parameter);
+		float ChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
 		float LocalT;
-		int32 SegmentIndex = GetSpline().FindSegmentIndex(InternalParameter, LocalT);
+		int32 SegmentIndex = Channel->FindSegmentIndex(ChildSpaceParameter, LocalT);
 		
 		int NewPointIndex = Channel->InsertPointAtSegmentParam(SegmentIndex, LocalT, ControlPoint);
-		Channel->Reparameterize(EParameterizationPolicy::Uniform);
 		return NewPointIndex;
 	}
 
@@ -344,6 +366,22 @@ void FNewSpline::RemoveAttributeValue(FName Name, int32 Index)
 
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
+		if (Channel->GetNumPoints() > 1)
+		{
+			if (Index == 0)
+			{
+				FInterval1f NewMappingRange = GetMappedChildSpace(Name);
+				NewMappingRange.Min = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index + 1));
+				SetAttributeChannelRange(Name, NewMappingRange, EMappingRangeSpace::Parent);
+			}
+			else if (Index == Channel->GetNumPoints() - 1)
+			{
+				FInterval1f NewMappingRange = GetMappedChildSpace(Name);
+				NewMappingRange.Max = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index - 1));
+				SetAttributeChannelRange(Name, NewMappingRange, EMappingRangeSpace::Parent);
+			}
+		}
+		
 		Channel->RemovePoint(Index);
 	}
 }
@@ -381,9 +419,131 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
+		float ParentSpaceParameter = ToInternalSplineSpace(Parameter);
+
+		// Helper to prevent code duplication.
+		// Uses current value of Index and ParentSpaceParameter at the time of calling to update the attribute parameter.
+		auto SetParentSpaceParameter = [this, &ParentSpaceParameter, Name, Channel, &Index]() -> int32
+		{
+			const float CurrentChildSpaceParameter = MapParameterToChildSpace(Name, ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index)));
+			const float DesiredChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
+
+			constexpr float MinStep = 2.f * UE_KINDA_SMALL_NUMBER;
+			float NewChildSpaceParameter = DesiredChildSpaceParameter > CurrentChildSpaceParameter
+				? FMath::Max(DesiredChildSpaceParameter, CurrentChildSpaceParameter + MinStep)
+				: FMath::Min(DesiredChildSpaceParameter, CurrentChildSpaceParameter - MinStep);
+			
+			return Channel->SetParameter(Index, NewChildSpaceParameter);
+		};
+
+		/**
+		 * Cases we handle below:
+		 * 1) Moving the only existing attribute.
+		 * 2) Moving an endpoint for a 2 point channel.
+		 * 3) Moving the first endpoint for a 3+ point channel.
+		 * 4) Moving the last endpoint for a 3+ point channel.
+		 * 5) Moving an internal point.
+		 */
 		
-		return Channel->SetParameter(Index, MapParameterToChildSpace(Name, ToInternalSplineSpace(Parameter)));
+		if (Channel->GetNumPoints() == 1)						// Case 1: Moving the only attribute
+		{
+			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceParameter, ParentSpaceParameter), EMappingRangeSpace::Parent);
+			return Index;
+		}
+		else if (Channel->GetNumPoints() == 2)					// Case 2: Moving an end point while no internal points exist.
+		{
+			FInterval1f MappedRange = GetMappedChildSpace(Name);
+			float& RangeBound = Index == 0 ? MappedRange.Min : MappedRange.Max;
+			RangeBound = ParentSpaceParameter;
+
+			if (MappedRange.Min > MappedRange.Max)
+			{
+				// If range flips, swap end points and un-flip.
+				Channel->SetParameter(1, Channel->GetParameter(0) - 1.f);
+				SetAttributeChannelRange(Name, FInterval1f(MappedRange.Max, MappedRange.Min), EMappingRangeSpace::Parent);
+				Index = Index == 0 ? 1 : 0;
+			}
+			else
+			{
+				SetAttributeChannelRange(Name, MappedRange, EMappingRangeSpace::Parent);
+			}
+
+			return Index;
+		}
+		else if (Index == 0)									// Case 3: Moving the first point (which has exactly 1 neighbor)
+		{
+			TArray<float> InternalParameters;
+			for (int InternalIdx = 1; InternalIdx < Channel->GetNumPoints() - 1; ++InternalIdx)
+			{
+				InternalParameters.Add(MapParameterFromChildSpace(Name, Channel->GetParameter(InternalIdx)));
+			}
+
+			float ParentSpaceUpperBound = GetMappedChildSpace(Name).Max;
+			const float NeighborParentSpaceParameter = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index + 1));
+			const bool bAttributesWillReorder = ParentSpaceParameter > NeighborParentSpaceParameter;
+
+			// If the end point is passing its neighbor, we need to actually reshuffle the points.
+			if (bAttributesWillReorder)
+			{
+				Index = SetParentSpaceParameter();
+				
+				// Update InternalParameters to properly re-parameterize the new internal point at Index - 1
+				InternalParameters[Index - 1] = ParentSpaceParameter;
+			}
+			
+			// Updates the lower bound of the mapping range.
+			const float ParentSpaceLowerBound = bAttributesWillReorder ? NeighborParentSpaceParameter : ParentSpaceParameter;
+			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceLowerBound, ParentSpaceUpperBound), EMappingRangeSpace::Parent);
+
+			// Re-parameterize the internal points so that they do not move in parent space after the mapping range changed
+			for (int InternalIdx = 1; InternalIdx < Channel->GetNumPoints() - 1; ++InternalIdx)
+			{
+				Channel->SetParameter(InternalIdx, MapParameterToChildSpace(Name, InternalParameters[InternalIdx - 1]));
+			}
+			
+			return Index;
+		}
+		else if (Index == Channel->GetNumPoints() - 1)			// Case 4: Moving the last point (which has exactly 1 neighbor)
+		{
+			// Save internal attribute point parameters for later re-parameterization after changing the child space mapping.
+			TArray<float> InternalParameters;
+			for (int InternalIdx = 1; InternalIdx < Channel->GetNumPoints() - 1; ++InternalIdx)
+			{
+				InternalParameters.Add(MapParameterFromChildSpace(Name, Channel->GetParameter(InternalIdx)));
+			}
+
+			float ParentSpaceLowerBound = GetMappedChildSpace(Name).Min;
+			const float NeighborParentSpaceParameter = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index - 1));
+			const bool bAttributesWillReorder = ParentSpaceParameter < NeighborParentSpaceParameter;
+			
+			// If the end point is passing its neighbor, we need to actually reshuffle the points.
+			if (bAttributesWillReorder)
+			{
+				Index = SetParentSpaceParameter();
+
+				// Update InternalParameters to properly re-parameterize the new internal point at Index - 1
+				InternalParameters[Index - 1] = ParentSpaceParameter;
+			}
+
+			// Update the child space mapping
+			float ParentSpaceUpperBound = bAttributesWillReorder ? NeighborParentSpaceParameter : ParentSpaceParameter; // Prevent over-shrinking if we reshuffle.
+			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceLowerBound, ParentSpaceUpperBound), EMappingRangeSpace::Parent);
+			
+			// Re-parameterize the internal points so that they do not move in parent space after the mapping range changed
+			for (int InternalIdx = 1; InternalIdx < Channel->GetNumPoints() - 1; ++InternalIdx)
+			{
+				Channel->SetParameter(InternalIdx, MapParameterToChildSpace(Name, InternalParameters[InternalIdx - 1]));
+			}
+		
+			return Index;
+		}
+		else													// Case 5: Moving an internal point (which has exactly 2 neighbors)
+		{
+			Index = SetParentSpaceParameter();
+			return Index;
+		}
 	}
+	
 	return INDEX_NONE;
 }
 
@@ -861,7 +1021,7 @@ TArray<FName> FSpline::GetFloatPropertyChannels() const
 
 		// Don't report these internal attribute channels to the caller
 		ChannelNames.Remove(NewData->ParamToLengthAttrName);
-		ChannelNames.Remove(NewData->LengthToParamAttrName);
+		ChannelNames.Remove(NewData->NormalizedLengthToParamAttrName);
 	}
 	return ChannelNames;
 }
@@ -1365,7 +1525,7 @@ FNewSpline::FNewSpline()
 	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
-	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(NormalizedLengthToParamAttrName);
     
     ResetToDefault();
 	
@@ -1377,7 +1537,7 @@ FNewSpline::FNewSpline(const FNewSpline& Other)
 	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
-	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(NormalizedLengthToParamAttrName);
 	
     *this = Other;
 
@@ -1389,7 +1549,7 @@ FNewSpline::FNewSpline(const FLegacySpline& Other)
 	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
-	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(NormalizedLengthToParamAttrName);
 	
 	TArray<FTangentBezierControlPoint> Points;
     for (int32 Idx = 0; Idx < Other.GetNumControlPoints(); Idx++)
@@ -1427,7 +1587,7 @@ FNewSpline::FNewSpline(const FSplineCurves& Other)
 	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
 	CreateAttributeChannel<TTangentBezierSpline<float>>(ParamToLengthAttrName);
-	CreateAttributeChannel<TTangentBezierSpline<float>>(LengthToParamAttrName);
+	CreateAttributeChannel<TTangentBezierSpline<float>>(NormalizedLengthToParamAttrName);
 	
 	TArray<FTangentBezierControlPoint> Points;
     for (int32 Idx = 0; Idx < Other.Position.Points.Num(); Idx++)
@@ -1477,11 +1637,6 @@ FNewSpline& FNewSpline::operator=(const FNewSpline& Other)
     }
 	
     return *this;
-}
-
-bool FNewSpline::operator==(const FNewSpline& Other) const
-{
-    return GetSpline() == Other.GetSpline() && GetSpline().GetTension() == Other.GetSpline().GetTension();
 }
 
 bool FNewSpline::operator!=(const FNewSpline& Other) const
@@ -1565,8 +1720,16 @@ float FNewSpline::GetSegmentLength(const int32 Index, const float Param, const F
 
 float FNewSpline::GetSplineLength() const
 {
+	float AccumulatedLength = 0.f;
+	for (int Idx = 0; Idx < GetSpline().GetNumSegments(); ++Idx)
+	{
+		AccumulatedLength += GetSegmentLength(Idx, 1.f);
+	}
+	return AccumulatedLength;
+	
 	// Evaluate the ParamToLength channel at the very end of the spline
-    return GetDistanceAtParameter(FromNormalizedSpace(1.0f));
+	//const float MaxParameter = static_cast<float>(GetSpline().GetNumSegments());
+    //return GetDistanceAtParameter(MaxParameter);
 }
 
 void FNewSpline::SetClosedLoop(bool bInClosedLoop)
@@ -1604,6 +1767,7 @@ void FNewSpline::ResetRotation()
     	AddAttributeValue<FQuat>(RotationAttrName, FQuat::Identity, static_cast<float>(Idx));
     }
 
+	SetAttributeChannelRange(RotationAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
 	TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
 	RotSpline->SetKnotVector(GetSpline().GetKnotVector());
 }
@@ -1617,6 +1781,7 @@ void FNewSpline::ResetScale()
         AddAttributeValue<FVector>(ScaleAttrName, FVector::OneVector, static_cast<float>(Idx));
     }
 
+	SetAttributeChannelRange(ScaleAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
 	TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
 	ScaleSpline->SetKnotVector(GetSpline().GetKnotVector());
 }
@@ -1626,6 +1791,9 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
 	ValidateRotScale();
 	ON_SCOPE_EXIT
 	{
+		SetAttributeChannelRange(ScaleAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
+		SetAttributeChannelRange(RotationAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
+
 		ValidateRotScale();
 	};
 	
@@ -1691,6 +1859,9 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	ValidateRotScale();
 	ON_SCOPE_EXIT
 	{
+		SetAttributeChannelRange(ScaleAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
+		SetAttributeChannelRange(RotationAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
+		
 		ValidateRotScale();
 	};
 	
@@ -1773,6 +1944,9 @@ void FNewSpline::RemovePoint(int32 Index)
 	ValidateRotScale();
 	ON_SCOPE_EXIT
 	{
+		SetAttributeChannelRange(ScaleAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
+		SetAttributeChannelRange(RotationAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
+		
 		ValidateRotScale();
 	};
 	
@@ -1937,23 +2111,19 @@ float FNewSpline::GetParameterAtIndex(int32 Index) const
     }
 
 	return FromInternalSplineSpace(GetSpline().GetParameter(Index));
-	
-    //return static_cast<float>(Index);
 }
 
 float FNewSpline::GetParameterAtDistance(float Distance) const
 {
-	const float NormalizedDistance = FMath::Clamp(Distance / FMath::Max(GetSplineLength(), UE_SMALL_NUMBER), 0.f, 1.f);
-	return EvaluateAttribute<float>(LengthToParamAttrName, NormalizedDistance);
+	return 0.f;
+	//const float NormalizedDistance = FMath::Clamp(Distance / FMath::Max(GetSplineLength(), UE_SMALL_NUMBER), 0.f, 1.f);
+	//return EvaluateAttribute<float>(NormalizedLengthToParamAttrName, ToInternalSplineSpace(NormalizedDistance));
 }
 
 float FNewSpline::GetDistanceAtParameter(float Parameter) const
 {
-	// a bit of a hack, we convert to normalized but then treat
-	// the resulting value as if it were in internal parent space.
-	// see the todo in UpdateReparamTable
-	Parameter = ToNormalizedSpace(Parameter);
-	return EvaluateAttribute<float>(ParamToLengthAttrName, Parameter);
+	return 0.f;
+	//return EvaluateAttribute<float>(ParamToLengthAttrName, ToInternalSplineSpace(Parameter));
 }
 
 float FNewSpline::FindNearest(const FVector& InLocation, float& OutSquaredDistance) const
@@ -2051,46 +2221,41 @@ float FNewSpline::ToInternalSplineSpace(float Parameter) const
 
 void FNewSpline::UpdateReparamTable()
 {
-    const int32 NumPoints = GetSpline().GetNumPoints();
-  	const int32 NumSegments = NumPoints - 1;
-    const int32 TotalSteps = NumSegments * ReparamStepsPerSegment + 1;
-	
-    // Start by clearing it
-    ClearAttributeChannel(ParamToLengthAttrName);
-    ClearAttributeChannel(LengthToParamAttrName);
-
-	// Todo: convert normalized parameters below into [0, NumSegments] space.
-	// This does not work when last tested, but should be corrected.
-	
-    // Here we get Param -> Length mapping.
-    float AccumulatedLength = 0.0f;
-    for (int32 SegmentIndex = 0; SegmentIndex < NumSegments; ++SegmentIndex)
-    {
-    	for (int32 Step = 0; Step < ReparamStepsPerSegment; ++Step)
-    	{
-    		// These are with respect to current segment.
-    		const float SegmentParam = static_cast<float>(Step) / ReparamStepsPerSegment;
-    		const float OffsetLength = GetSegmentLength(SegmentIndex, SegmentParam);
-
-    		// Map the above values to 'spline space' (i.e. [0, NumSegments]) by normalizing and converting.
-    		const float SplineParam = (static_cast<float>(SegmentIndex * ReparamStepsPerSegment + Step) / TotalSteps);
-    		const float CurrentLength = OffsetLength + AccumulatedLength;
-
-    		AddAttributeValue<float>(ParamToLengthAttrName, CurrentLength, SplineParam);
-    	}
-
-    	AccumulatedLength += GetSegmentLength(SegmentIndex, 1.0f);
-    }
-    AddAttributeValue<float>(ParamToLengthAttrName, AccumulatedLength, 1.0f);
-
-    // Here we get Length -> Param mapping
-    for (int32 Step = 0; Step <= NumSegments * ReparamStepsPerSegment + 1; ++Step)
-    {
-    	const float SplineParam = FMath::Clamp(static_cast<float>(Step) / TotalSteps, 0.0f, 1.0f);
-    	const float CurrentLength = EvaluateAttribute<float>(ParamToLengthAttrName, SplineParam);
-    	
-    	AddAttributeValue<float>(LengthToParamAttrName, FromNormalizedSpace(SplineParam), CurrentLength / AccumulatedLength);
-    }
+ //    const int32 NumPoints = GetSpline().GetNumPoints();
+ //  	const int32 NumSegments = NumPoints - 1;
+	//
+ //    // Start by clearing it
+ //    ClearAttributeChannel(ParamToLengthAttrName);
+ //    ClearAttributeChannel(NormalizedLengthToParamAttrName);
+	//
+ //    // Here we get Param -> Length mapping.
+ //    float AccumulatedLength = 0.0f;
+ //    for (int32 SegmentIndex = 0; SegmentIndex < NumSegments; ++SegmentIndex)
+ //    {
+ //    	for (int32 Step = 0; Step < ReparamStepsPerSegment; ++Step)
+ //    	{
+ //    		// These are with respect to current segment.
+ //    		const float SegmentParam = static_cast<float>(Step) / ReparamStepsPerSegment;
+ //    		const float OffsetLength = GetSegmentLength(SegmentIndex, SegmentParam);
+ //    
+ //    		// Map the above values to 'spline space' (i.e. [0, NumSegments]) by normalizing and converting.
+ //    		const float SplineParam = SegmentIndex + SegmentParam;
+ //    		const float CurrentLength = OffsetLength + AccumulatedLength;
+ //    		AddAttributeValue<float>(ParamToLengthAttrName, CurrentLength, SplineParam);
+ //    	}
+ //    
+ //    	AccumulatedLength += GetSegmentLength(SegmentIndex, 1.0f);
+ //    }
+ //    AddAttributeValue<float>(ParamToLengthAttrName, AccumulatedLength, static_cast<float>(NumSegments));
+	//
+ //    // Here we get Length -> Param mapping
+	// const int32 TotalSteps = NumSegments * ReparamStepsPerSegment + 1;
+ //    for (int32 Step = 0; Step <= TotalSteps; ++Step)
+ //    {
+ //    	const float SplineParam = FromNormalizedSpace(FMath::Clamp(static_cast<float>(Step) / TotalSteps, 0.0f, 1.0f));
+ //    	const float NormalizedLength = EvaluateAttribute<float>(ParamToLengthAttrName, ToInternalSplineSpace(SplineParam)) / AccumulatedLength;
+ //    	AddAttributeValue<float>(NormalizedLengthToParamAttrName, SplineParam, NormalizedLength);
+ //    }
 }
 
 void FNewSpline::RebuildLegacyCurves()

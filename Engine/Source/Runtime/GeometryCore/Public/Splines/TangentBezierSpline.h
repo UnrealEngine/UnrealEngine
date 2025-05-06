@@ -1333,20 +1333,27 @@ public:
 		InternalSpline.Clear();
 		TangentModes.Empty();
 	}
+	
 	float GetParameter(int32 Index) const
 	{
 		const int32 ControlPointIndex = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
 		return InternalSpline.GetParameter(ControlPointIndex);
 	}
-	virtual bool SetParameter(int32 Index, float NewParameter)
+
+	int32 SetParameter(int32 Index, float NewParameter)
     {
 		const int32 ControlPointIndex = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
-        return InternalSpline.SetParameter(ControlPointIndex, NewParameter);
+		return (InternalSpline.SetParameter(ControlPointIndex, NewParameter) + 1) / 4;
     }
 
-	FInterval1f GetParameterRange() const
+	virtual FInterval1f GetParameterSpace() const override
 	{
-		return InternalSpline.GetParameterRange();
+		if (GetNumPoints() == 1)
+		{
+			return FInterval1f(0.f, 0.f);
+		}
+		
+		return InternalSpline.GetParameterSpace();
 	}
 	
 	FInterval1f GetSegmentParameterRange(int32 SegmentIndex) const

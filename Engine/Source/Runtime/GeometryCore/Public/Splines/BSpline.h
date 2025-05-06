@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include <cmath>
 #include "Spline.h"
 #include "InterpolationPolicies.h"
 #include "SplineMath.h"
+
 namespace UE
 {
 namespace Geometry
@@ -163,10 +165,10 @@ public:
 	}
     
 	// Parameterization methods
-	virtual bool SetParameter(int32 Index, float NewParameter)
+	virtual int32 SetParameter(int32 Index, float NewParameter)
 	{
 		UE_LOG(LogSpline, Warning, TEXT("SetParameter is disabled. Use Reparameterize() or a linear spline if you need manual control."));
-		return false;
+		return INDEX_NONE;
 	}
 	
 	// Returns parameter value for a control point index using Greville Abscissae
@@ -624,6 +626,44 @@ public:
 	}
 
 	/**
+	 * Replaces all instances of a knot.
+	 * 
+	 * @param OldParameter - Parameter value to search for
+	 * @param NewParameter - Value to replace instances of OldParameter
+	 */
+	void ReplaceKnot(float OldParameter, float NewParameter)
+	{
+		for (int32 i = 0; i < Knots.Num(); ++i)
+		{
+			if (FMath::IsNearlyEqual(Knots[i], OldParameter))
+			{
+				Knots[i] = NewParameter;
+			}
+		}
+	}
+
+	/**
+	 * Swaps all instances of two knots.
+	 * 
+	 * @param ParameterA - Values which should be replaced with ParameterB
+	 * @param ParameterB - Values which should be replaced with ParameterA
+	 */
+	void SwapKnots(float ParameterA, float ParameterB)
+	{
+		for (int32 i = 0; i < Knots.Num(); ++i)
+		{
+			if (FMath::IsNearlyEqual(Knots[i], ParameterA))
+			{
+				Knots[i] = ParameterB;
+			}
+			else if (FMath::IsNearlyEqual(Knots[i], ParameterB))
+			{
+				Knots[i] = ParameterA;
+			}
+		}
+	}
+
+	/**
 	 * Returns how many times a given knot value appears.
 	 * @param Parameter - Knot value to check
 	 * @return Number of times the knot appears
@@ -639,6 +679,84 @@ public:
 	        }
 	    }
 	    return Count;
+	}
+
+	// Given a parameter and an array of distinct knots (mult = 1),
+	// find the parameter closest to DesiredParameter which corresponds to no distinct knots.
+	static float GetNearestValidKnot(float DesiredParameter, const TArray<float>& Knots, float Epsilon = UE_KINDA_SMALL_NUMBER)
+	{
+		if (Knots.Num() == 0)
+		{
+			// If we have an empty knot vector, DesiredParameter is definitely valid.
+			return DesiredParameter;
+		}
+
+		if (Knots.Num() == 1)
+		{
+			// If we have 1 knot, we can special case to simplify logic in the loop below.
+			return DesiredParameter < Knots[0]
+				? FMath::Min(DesiredParameter, Knots[0] - Epsilon)
+				: FMath::Max(DesiredParameter, Knots[0] + Epsilon);
+		}
+
+		// A candidate is valid if it is not too close to any existing knots (including the knot which was used to generate the candidate)
+		auto IsCandidateValid = [&Knots, Epsilon](const float Candidate) -> bool
+		{
+			for (const float Knot : Knots)
+			{
+				if (FMath::Abs(Candidate - Knot) < Epsilon)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		};
+		
+		// Candidates are closest valid parameters to existing knots which are too close
+		// to DesiredParameter to allow DesiredParameter to be considered a valid knot.
+		TArray<float> Candidates;
+		bool bDegenerate = false;
+		for (int Idx = 0; Idx < Knots.Num(); ++Idx)
+		{
+			const float Knot = Knots[Idx];
+
+			if (FMath::Abs(DesiredParameter - Knot) < Epsilon)
+			{
+				bDegenerate = true;
+				UE_LOG(LogSpline, Warning, TEXT("Parameter %f is too close to existing knot value %f."), DesiredParameter, Knot);
+
+				if (float Candidate = std::nextafter(Knot - Epsilon, -INFINITY); IsCandidateValid(Candidate))
+				{
+					Candidates.Add(Candidate);
+				}
+
+				if (float Candidate = std::nextafter(Knot + Epsilon, +INFINITY); IsCandidateValid(Candidate))
+				{
+					Candidates.Add(Candidate);
+				}
+			}
+		}
+
+		if (bDegenerate && Candidates.Num() == 0)
+		{
+			UE_LOG(LogSpline, Warning, TEXT("Parameter %f is invalid and no good alternatives were found, expect a degenerate segment."), DesiredParameter);
+		}
+		
+		float BestCandidate = DesiredParameter;
+		float BestCandidateDistanceToDesiredParameter = INFINITY;	// Set to infinity so that we take a candidate if one exists.
+		
+		for (const float Candidate : Candidates)
+		{
+			if (const float CandidateDistanceToDesiredParameter = FMath::Abs(DesiredParameter - Candidate);
+				CandidateDistanceToDesiredParameter < BestCandidateDistanceToDesiredParameter)
+			{
+				BestCandidate = Candidate;
+				BestCandidateDistanceToDesiredParameter = CandidateDistanceToDesiredParameter;
+			}
+		}
+
+		return BestCandidate;
 	}
 
 	void RemoveKnotsCompletely(float Parameter, int32 ExpectedKnotCount)
@@ -868,12 +986,6 @@ public:
 			Knots.Add(NewEndKnot);
 		}
 	}
-
-	FInterval1f GetParameterRange() const
-	{
-		return GetKnotRange();
-	}
-
 	
 protected:
 	
