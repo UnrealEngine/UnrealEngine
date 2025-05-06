@@ -28,7 +28,7 @@ static FAutoConsoleVariableRef CVarBindlessSamplerDescriptorHeapSize(
 	ECVF_ReadOnly
 );
 
-static int32_t GMetalBindlessUpdateDescriptorOnCompute = 1;
+static int32_t GMetalBindlessUpdateDescriptorOnCompute = 0;
 static FAutoConsoleVariableRef CVarBindlessUpdateDescriptorOnCompute(
 	TEXT("Metal.Bindless.UpdateDescriptorOnCompute"),
 	GMetalBindlessUpdateDescriptorOnCompute,
