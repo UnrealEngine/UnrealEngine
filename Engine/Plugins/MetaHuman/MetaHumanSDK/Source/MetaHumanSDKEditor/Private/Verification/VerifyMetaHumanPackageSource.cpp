@@ -21,7 +21,7 @@ enum class EDependencyState: int8
 	Forbidden
 };
 
-EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
+static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
 {
 	static TArray<FString> AllowedPaths = {
 		// Core Engine Assets
@@ -110,6 +110,16 @@ EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> Content
 	return EDependencyState::Forbidden;
 }
 
+static FString StripPrefix(const FString& BaseName)
+{
+	int32 Index;
+	if (BaseName.FindChar('_', Index) && Index < 3)
+	{
+		return BaseName.RightChop(Index + 1);
+	}
+	return BaseName;
+}
+
 void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
 	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))
@@ -123,7 +133,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 	const UPackage* RootPackage = ToVerify->GetPackage();
 	FName ThisPackage(RootPackage->GetFName());
 	FString RootPath = FPaths::GetPath(RootPackage->GetName()); // The path containing all assets in the asset group
-	FString AssetGroupName = FPaths::GetBaseFilename(RootPackage->GetName()); // The name of the asset group given the name of the main asset
+	FString AssetGroupName = StripPrefix(FPaths::GetBaseFilename(RootPackage->GetName())); // The name of the asset group given the name of the main asset
 	FString ExpectedName = FPaths::GetBaseFilename(RootPath); // The expected name of the main asset given the folder name
 	TArray<FString> AllowedDependenciesPaths = {RootPath / AssetGroupName};
 
@@ -138,11 +148,6 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 			Report->AddError({FText::Format(LOCTEXT("CharacterMainAssetPathIncorrect", "The Asset {AssetName} is in the folder \"{NewRootPath}\\{RootPath}\" when it should either be in \"{RootPath}\\{RootPath}\" or \"{NewRootPath}\\{NewRootPath}\""), Args), ToVerify});
 		}
 		RootPath = FPaths::GetPath(RootPath); // Go up one in the hierarchy for MetaHumans
-		if (!AssetGroupName.StartsWith(TEXT("BP_")))
-		{
-			Report->AddError({FText::Format(LOCTEXT("CharacterMainAssetNameIncorrect", "The Asset {AssetName} should start with \"BP_\""), Args), ToVerify});
-		}
-		AssetGroupName = AssetGroupName.RightChop(3);
 		ExpectedName = ExpectedName / "BP_" + ExpectedName;
 		AllowedDependenciesPaths = {RootPath / AssetGroupName, {RootPath / "Common"}};
 	}
