@@ -89,21 +89,21 @@ void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCusto
 {
 	Super::AllocateDefaultPins(RemapPins);
 
-	if (!Mesh.IsValid())
+	if (!SkeletalMesh.IsValid())
 	{
 		return;
 	}
 	
 	// Support SkeletalMeshes only, for now.
-	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(Mesh));
-	if (!SkeletalMesh)
+	USkeletalMesh* StrongSkeletalMesh = MutablePrivate::LoadObject<USkeletalMesh>(SkeletalMesh);
+	if (!StrongSkeletalMesh)
 	{
 		return;
 	}
 	
-	if (const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel())
+	if (const FSkeletalMeshModel* ImportedModel = StrongSkeletalMesh->GetImportedModel())
 	{
-		const int32 NumLODs = SkeletalMesh->GetLODNum();
+		const int32 NumLODs = StrongSkeletalMesh->GetLODNum();
 		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
 			const int32 NumSections = ImportedModel->LODModels[LODIndex].Sections.Num();
@@ -182,8 +182,8 @@ void UCustomizableObjectNodeComponentPassthroughMesh::GetPinSection(const UEdGra
 
 UMaterialInterface* UCustomizableObjectNodeComponentPassthroughMesh::GetMaterialFor(const UEdGraphPin* Pin) const
 {
-	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(Mesh));
-	if (SkeletalMesh)
+	USkeletalMesh* StrongSkeletalMesh = MutablePrivate::LoadObject<USkeletalMesh>(SkeletalMesh);
+	if (StrongSkeletalMesh)
 	{
 		if (FSkeletalMaterial* SkeletalMaterial = GetSkeletalMaterialFor(*Pin))
 		{
@@ -224,8 +224,8 @@ UMaterialInterface* UCustomizableObjectNodeComponentPassthroughMesh::GetMaterial
 
 FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalMaterialFor(const int32 LODIndex, const int32 SectionIndex, const FSkeletalMeshModel* ImportedModel) const
 {
-	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(Mesh));
-	if (!SkeletalMesh)
+	USkeletalMesh* StrongSkeletalMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(SkeletalMesh));
+	if (!StrongSkeletalMesh)
 	{
 		return nullptr;
 	}
@@ -234,7 +234,7 @@ FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalM
 	int32 SkeletalMeshMaterialIndex = INDEX_NONE;
 	
 	// Check if we have lod info map to get the correct material index
-	if (const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LODIndex))
+	if (const FSkeletalMeshLODInfo* LodInfo = StrongSkeletalMesh->GetLODInfo(LODIndex))
 	{
 		if (LodInfo->LODMaterialMap.IsValidIndex(SectionIndex))
 		{
@@ -251,7 +251,7 @@ FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalM
 	}
 	else
 	{
-		FSkeletalMeshModel* AuxImportedModel = SkeletalMesh->GetImportedModel();
+		FSkeletalMeshModel* AuxImportedModel = StrongSkeletalMesh->GetImportedModel();
 
 		if (AuxImportedModel)
 		{
@@ -263,9 +263,9 @@ FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalM
 	}
 	}
 	
-	if (SkeletalMesh->GetMaterials().IsValidIndex(SkeletalMeshMaterialIndex))
+	if (StrongSkeletalMesh->GetMaterials().IsValidIndex(SkeletalMeshMaterialIndex))
 	{
-		return &SkeletalMesh->GetMaterials()[SkeletalMeshMaterialIndex];
+		return &StrongSkeletalMesh->GetMaterials()[SkeletalMeshMaterialIndex];
 	}
 	
 	return nullptr;

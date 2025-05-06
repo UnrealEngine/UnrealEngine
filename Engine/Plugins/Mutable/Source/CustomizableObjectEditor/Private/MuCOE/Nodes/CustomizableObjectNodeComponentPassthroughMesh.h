@@ -67,8 +67,8 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentPassthroughMe
 public:
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = PassthroughMesh, Meta = (DisplayName = Mesh, AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
-	FSoftObjectPath Mesh;
+	UPROPERTY(EditAnywhere, Category = PassthroughMesh)
+	TSoftObjectPtr<USkeletalMesh> SkeletalMesh;
 
 	// UObject interface.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
