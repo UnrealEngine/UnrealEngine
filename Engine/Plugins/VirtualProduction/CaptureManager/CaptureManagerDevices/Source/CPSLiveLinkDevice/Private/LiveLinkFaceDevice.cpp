@@ -200,6 +200,11 @@ bool ULiveLinkFaceDevice::Connect_Implementation()
 	const ULiveLinkFaceDeviceSettings* DeviceSettings = GetSettings();
 
 	using namespace UE::CaptureManager;
+	
+	if (DeviceSettings->IpAddress.IpAddressString.IsEmpty())
+	{
+		return false;
+	}
 
 	Device = FCPSDevice::MakeCPSDevice(DeviceSettings->IpAddress.IpAddressString, static_cast<uint16>(DeviceSettings->Port));
 	

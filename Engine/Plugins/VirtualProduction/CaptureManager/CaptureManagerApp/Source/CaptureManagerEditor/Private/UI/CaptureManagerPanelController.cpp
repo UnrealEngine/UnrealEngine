@@ -209,7 +209,7 @@ void FCaptureManagerPanelController::OnDeviceAdded(FGuid InDeviceId, ULiveLinkDe
 	{
 		ELiveLinkDeviceConnectionStatus ConnectionStatus = ILiveLinkDeviceCapability_Connection::Execute_GetConnectionStatus(InDevice);
 
-		bool bConnectionStatus = ConnectionStatus == ELiveLinkDeviceConnectionStatus::Connected ? true : false;
+		bool bConnectionStatus = ConnectionStatus == ELiveLinkDeviceConnectionStatus::Connected;
 		SourcesReachableMap.Add(InDeviceId, bConnectionStatus);
 
 		if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Connected)
@@ -244,7 +244,7 @@ void FCaptureManagerPanelController::OnReachableEvent(ELiveLinkDeviceConnectionS
 {
 	using namespace UE::CaptureManager;
 
-	bool ConnectionStatus = InStatus == ELiveLinkDeviceConnectionStatus::Connected ? true : false;
+	bool ConnectionStatus = InStatus == ELiveLinkDeviceConnectionStatus::Connected;
 	SourcesReachableMap.Add(InDeviceId, ConnectionStatus);
 
 	if (ConnectionStatus)
