@@ -10,9 +10,11 @@
 #include "IContentBrowserSingleton.h"
 #include "Interfaces/IPluginManager.h"
 #include "IStructureDetailsView.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "UObject/Package.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "STemplateStringEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
@@ -51,6 +53,8 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 
 	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 	CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
+
+	GetOnWindowClosedEvent().AddSP(this, &SCineAssemblyConfigWindow::OnAssemblyWindowClosed);
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
 
@@ -102,6 +106,22 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 		]);
 }
 
+void SCineAssemblyConfigWindow::OnAssemblyWindowClosed(const TSharedRef<SWindow>& InWindow)
+{
+	// Save the UI config settings for whether to display engine/plugin content
+	UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
+
+	const bool bShowEngineContent = ContentBrowserSettings->GetDisplayEngineFolder();
+	const bool bShowPluginContent = ContentBrowserSettings->GetDisplayPluginFolders();
+
+	GConfig->SetBool(TEXT("NewCineAssemblyUI"), TEXT("bShowEngineContent"), bShowEngineContent, GEditorPerProjectIni);
+	GConfig->SetBool(TEXT("NewCineAssemblyUI"), TEXT("bShowPluginContent"), bShowPluginContent, GEditorPerProjectIni);
+	GConfig->Flush(false, GEditorPerProjectIni);
+
+	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContentCached);
+	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContentCached);
+}
+
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
 {
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
@@ -147,6 +167,20 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
 		{
 			return SNew(SToolTip).Text(LOCTEXT("NoSchemaToolTip", "Create a new assembly with no schema"));
 		});
+
+	// Check the UI config settings to determine whether or not to display engine/plugin content by default in this window
+	UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
+
+	bool bShowEngineContent = true;
+	bool bShowPluginContent = true;
+	GConfig->GetBool(TEXT("NewCineAssemblyUI"), TEXT("bShowEngineContent"), bShowEngineContent, GEditorPerProjectIni);
+	GConfig->GetBool(TEXT("NewCineAssemblyUI"), TEXT("bShowPluginContent"), bShowPluginContent, GEditorPerProjectIni);
+
+	bShowEngineContentCached = ContentBrowserSettings->GetDisplayEngineFolder();
+	bShowPluginContentCached = ContentBrowserSettings->GetDisplayPluginFolders();
+
+	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContent);
+	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContent);
 
 	return SNew(SBorder)
 		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))

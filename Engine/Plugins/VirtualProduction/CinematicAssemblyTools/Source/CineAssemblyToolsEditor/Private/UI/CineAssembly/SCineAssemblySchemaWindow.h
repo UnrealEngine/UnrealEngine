@@ -221,6 +221,10 @@ private:
 	/** Returns true if the input parent, or any of its child folders, contains in the input item */
 	bool ContainsRecursive(TSharedPtr<FSchemaTreeItem> InParent, TSharedPtr<FSchemaTreeItem> InItem);
 
+	/** Cached content browser settings, used to restore defaults when closing the window */
+	bool bShowEngineContentCached = false;
+	bool bShowPluginContentCached = false;
+
 private:
 	/** Switcher that controls which menu tab is currently visible */
 	TSharedPtr<SWidgetSwitcher> MenuTabSwitcher;

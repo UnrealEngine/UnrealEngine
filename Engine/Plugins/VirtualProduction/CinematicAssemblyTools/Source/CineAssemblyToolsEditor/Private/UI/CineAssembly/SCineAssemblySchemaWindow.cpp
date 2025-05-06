@@ -10,10 +10,12 @@
 #include "CineAssemblyToolsStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IStructureDetailsView.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "Styling/StyleColors.h"
 #include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
@@ -61,6 +63,20 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssembl
 
 	// Initialize the content tree view with the current list of assets and folders saved in the schema
 	InitializeContentTree();
+
+	// Check the UI config settings to determine whether or not to display engine/plugin content by default in this window
+	UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
+
+	bool bShowEngineContent = true;
+	bool bShowPluginContent = true;
+	GConfig->GetBool(TEXT("NewCineAssemblySchemaUI"), TEXT("bShowEngineContent"), bShowEngineContent, GEditorPerProjectIni);
+	GConfig->GetBool(TEXT("NewCineAssemblySchemaUI"), TEXT("bShowPluginContent"), bShowPluginContent, GEditorPerProjectIni);
+
+	bShowEngineContentCached = ContentBrowserSettings->GetDisplayEngineFolder();
+	bShowPluginContentCached = ContentBrowserSettings->GetDisplayPluginFolders();
+
+	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContent);
+	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContent);
 
 	GetOnWindowClosedEvent().AddSP(this, &SCineAssemblySchemaWindow::OnSchemaWindowClosed);
 
@@ -1217,6 +1233,19 @@ void SCineAssemblySchemaWindow::OnSchemaWindowClosed(const TSharedRef<SWindow>& 
 		SchemaToConfigure->Modify();
 		SchemaToConfigure->SubsequencesToCreate = AssetList;
 	}
+
+	// Save the UI config settings for whether to display engine/plugin content
+	UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
+
+	const bool bShowEngineContent = ContentBrowserSettings->GetDisplayEngineFolder();
+	const bool bShowPluginContent = ContentBrowserSettings->GetDisplayPluginFolders();
+
+	GConfig->SetBool(TEXT("NewCineAssemblySchemaUI"), TEXT("bShowEngineContent"), bShowEngineContent, GEditorPerProjectIni);
+	GConfig->SetBool(TEXT("NewCineAssemblySchemaUI"), TEXT("bShowPluginContent"), bShowPluginContent, GEditorPerProjectIni);
+	GConfig->Flush(false, GEditorPerProjectIni);
+
+	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContentCached);
+	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContentCached);
 }
 
 FReply SCineAssemblySchemaWindow::OnAssetRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

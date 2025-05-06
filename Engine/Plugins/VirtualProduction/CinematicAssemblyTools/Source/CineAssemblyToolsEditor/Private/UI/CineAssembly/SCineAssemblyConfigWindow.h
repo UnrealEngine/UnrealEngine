@@ -72,6 +72,9 @@ private:
 	/** Closes the window and indicates that no assets should be created by the asset factory */
 	FReply OnCancelClicked();
 
+	/** Callback when this window is about to be closed */
+	void OnAssemblyWindowClosed(const TSharedRef<SWindow>& InWindow);
+
 	/** Updates the UI and CineAssembly properties based on the selected schema */
 	void OnSchemaSelected(const FAssetData& AssetData);
 
@@ -126,6 +129,10 @@ private:
 
 	/** A read-only tree view of folders and assets that will be created based on the selected schema */
 	TSharedPtr<STreeView<TSharedPtr<FHierarchyTreeItem>>> HierarchyTreeView;
+
+	/** Cached content browser settings, used to restore defaults when closing the window */
+	bool bShowEngineContentCached = false;
+	bool bShowPluginContentCached = false;
 };
 
 /** A panel that displays properties of a Cine Assembly asset */
