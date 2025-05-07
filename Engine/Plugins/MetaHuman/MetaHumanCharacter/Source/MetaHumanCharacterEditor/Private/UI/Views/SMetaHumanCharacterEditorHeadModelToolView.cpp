@@ -227,7 +227,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 
 	const TSharedRef<SWidget> EyelashesMaterialWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("EyelashesMaterialSectionLabel", "Material"))
+		.Label(LOCTEXT("EyelashesMaterialSectionLabel", "Grooms"))
 		.Content()
 		[
 			SNew(SVerticalBox)
@@ -240,61 +240,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 			[				
 				CreatePropertyCheckBoxWidget(TEXT("Enable Grooms"), EnableGroomsProperty, EyelashesProperties)
 			]
-
-			// Color color picker section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyColorPickerWidget(TEXT("Dye Color"), DyeColorProperty, EyelashesProperties)
-			]
-
-			// TODO: Replace Melanin and Redness with a color picker similar to the Skin Tone one
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Melanin"), MelaninProperty, EyelashesProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Redness"), RednessProperty, EyelashesProperties)
-			]
-
-			// Roughness spin box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, EyelashesProperties)
-			]
-
-			// TODO: Salt&Pepper and Lightness are only used in the Groom materials, not in the cards
-			// Reenable this when groom material overrides are supported
-			// Salt&Pepper spin box section
-			// + SVerticalBox::Slot()
-			// .MinHeight(24.f)
-			// .Padding(2.f, 0.f)
-			// .AutoHeight()
-			// [
-			// 	CreatePropertySpinBoxWidget(TEXT("Salt & Pepper"), SaltAndPepperProperty, EyelashesProperties)
-			// ]
-
-			// Lightness spin box section
-			// + SVerticalBox::Slot()
-			// .MinHeight(24.f)
-			// .Padding(2.f, 0.f)
-			// .AutoHeight()
-			// [
-			// 	CreatePropertySpinBoxWidget(TEXT("Lightness"), LightnessProperty, EyelashesProperties)
-			// ]
 	];
 
 	return EyelashesMaterialWidget;

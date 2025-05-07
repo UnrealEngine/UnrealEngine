@@ -375,7 +375,7 @@ struct FMetaHumanCharacterEyelashesProperties
 	float Lightness = 0.50f;
 
 	UPROPERTY(EditAnywhere, Category = "Eyelashes")
-	bool bEnableGrooms = false;
+	bool bEnableGrooms = true;
 
 	bool operator==(const FMetaHumanCharacterEyelashesProperties& InOther) const
 	{
