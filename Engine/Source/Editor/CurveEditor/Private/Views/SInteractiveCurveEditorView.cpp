@@ -2003,6 +2003,12 @@ void SInteractiveCurveEditorView::BufferCurves()
 	if (CurveEditor.IsValid())
 	{
 		CurveEditor->AddBufferedCurves(CurveEditor->GetSelectionFromTreeAndKeys());
+
+		// If the user had previously buffered the curve, moved it, and now re-buffers it again, we need to trigger a re-draw.
+		if (CurveEditor->GetSettings()->GetShowBufferedCurves())
+		{
+			RefreshRetainer(); 
+		}
 	}
 }
 
