@@ -198,3 +198,8 @@ FORCEINLINE uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
 {
 	return ObjectId.GetTypeHash();
 }
+
+FORCEINLINE uint32 GetTypeHash(const FRemoteServerId& ServerId)
+{
+	return ServerId.GetIdNumber();
+}

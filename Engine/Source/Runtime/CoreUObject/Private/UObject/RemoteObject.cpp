@@ -104,7 +104,8 @@ public:
 		{
 			if (Elem.Value)
 			{
-				Elem.Value->PhysicsOverrideServerId = FRemoteServerId();
+				Elem.Value->PhysicsIslandId.PhysicsServerId = FRemoteServerId();
+				Elem.Value->PhysicsIslandId.PhysicsLocalIslandId = 0;
 			}
 		}
 #endif
@@ -121,17 +122,39 @@ public:
 	{
 		return AssetPaths.Find(ObjectId);
 	}
-	void UpdateAllPhysicsServerId(const TMap<uint32, uint32>& PhysicsServerMergingMap)
+
+	/**
+	* This function is called by UE::RemoteObject::Handle::UpdateAllPhysicsServerId. More info is shown in that function's description.
+	*/
+	void UpdateAllPhysicsServerId(const TMap<UE::RemoteObject::Handle::FPhysicsIslandId, UE::RemoteObject::Handle::FPhysicsIslandId>& PhysicsIdMergingMap)
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		using UE::RemoteObject::Handle::FPhysicsIslandId;
+		for (TPair<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>& Elem : RemoteObjects)
+		{
+			if (Elem.Value)
+			{
+				const FPhysicsIslandId OriginalPhysicsId = Elem.Value->PhysicsIslandId;
+				if (const FPhysicsIslandId* MergedPhysicsId = PhysicsIdMergingMap.Find(OriginalPhysicsId))
+				{
+					Elem.Value->PhysicsIslandId.PhysicsServerId = MergedPhysicsId->PhysicsServerId;
+				}
+			}
+		}
+#endif
+	}
+
+	void UpdateAllPhysicsLocalIslandId(const TMap<uint32, uint32>& PhysicsLocalIslandMergingMap)
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		for (TPair<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>& Elem : RemoteObjects)
 		{
 			if (Elem.Value)
 			{
-				const uint32 OriginalPhysicsId = Elem.Value->PhysicsOverrideServerId.GetIdNumber();
-				if (const uint32* MergedPhysicsId = PhysicsServerMergingMap.Find(OriginalPhysicsId))
+				const uint32 OriginalLocalIslandId = Elem.Value->PhysicsIslandId.PhysicsLocalIslandId;
+				if (const uint32* MergedLocalIslandId = PhysicsLocalIslandMergingMap.Find(OriginalLocalIslandId))
 				{
-					Elem.Value->PhysicsOverrideServerId = FRemoteServerId(*MergedPhysicsId);
+					Elem.Value->PhysicsIslandId.PhysicsLocalIslandId = *MergedLocalIslandId;
 				}
 			}
 		}
@@ -460,38 +483,32 @@ void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId
 #endif
 }
 
-FRemoteServerId GetPhysicsServerId(const UObject* Object)
+FPhysicsIslandId GetPhysicsIslandId(const UObject* Object)
 {
 	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Private;
 
-	FRemoteServerId Result;
+	FPhysicsIslandId Result;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
 	if (RemoteStub)
 	{
-		Result = RemoteStub->PhysicsOverrideServerId;
-	}
-	else
-	{
-		//If the object doesn't have stub, then the physics ID is invalid. It should not participate in push migration.
-		Result = FRemoteServerId();
+		Result = RemoteStub->PhysicsIslandId;
 	}
 #endif
 	return Result;
 }
 
-void ChangePhysicsServerId(const UObject* Object, FRemoteServerId NewPhysicsServerId)
+void ChangePhysicsIslandId(const UObject* Object, FPhysicsIslandId NewPhysicsIslandId)
 {
 	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Private;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	FRemoteObjectId ThisObject = FObjectHandleUtils::GetRemoteId(Object);
 	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = ObjectMaps->FindOrAddRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
 	if (RemoteStub)
 	{
-		RemoteStub->PhysicsOverrideServerId = NewPhysicsServerId;
+		RemoteStub->PhysicsIslandId = NewPhysicsIslandId;
 	}
 #endif
 }
@@ -506,12 +523,25 @@ void ClearAllPhysicsServerId()
 #endif
 }
 
-void UpdateAllPhysicsServerId(const TMap<uint32, uint32>& PhysicsServerMergingMap)
+void UpdateAllPhysicsServerId(const TMap<FPhysicsIslandId, FPhysicsIslandId>& PhysicsServerMergingMap)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Private::ObjectMaps)
 	{
 		Private::ObjectMaps->UpdateAllPhysicsServerId(PhysicsServerMergingMap);
+	}
+#endif
+}
+
+/**
+ Updates all FPhysicsIslandId::PhysicsLocalIslandId based on input map. Usage can be found in description of UE::RemoteObject::Handle::UpdateAllPhysicsLocalIslandId
+*/
+void UpdateAllPhysicsLocalIslandId(const TMap<uint32, uint32>& PhysicsLocalIslandMergingMap)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Private::ObjectMaps)
+	{
+		Private::ObjectMaps->UpdateAllPhysicsLocalIslandId(PhysicsLocalIslandMergingMap);
 	}
 #endif
 }
@@ -819,6 +849,13 @@ FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id)
 	Ar << Id.Id;
 	return Ar;
 }
+
+void UE::RemoteObject::Handle::FPhysicsIslandId::Reset()
+{
+	PhysicsServerId = FRemoteServerId();
+	PhysicsLocalIslandId = 0;
+}
+
 
 // Debugging functionality to help us find these objects in debug builds
 #if !UE_BUILD_SHIPPING && UE_WITH_REMOTE_OBJECT_HANDLE

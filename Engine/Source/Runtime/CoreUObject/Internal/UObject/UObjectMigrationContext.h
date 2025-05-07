@@ -68,6 +68,9 @@ struct FUObjectMigrationContext final
 	/** The Server that this Object's Physics reside on */
 	FRemoteServerId PhysicsServerId;
 
+	/** The Local Island Index the Object belongs to for Physics */
+	uint32 PhysicsLocalIslandId;
+
 	/** Which side of the migration does this context apply to? Sending or Receiving? */
 	EObjectMigrationSide MigrationSide = EObjectMigrationSide::Receive;
 
