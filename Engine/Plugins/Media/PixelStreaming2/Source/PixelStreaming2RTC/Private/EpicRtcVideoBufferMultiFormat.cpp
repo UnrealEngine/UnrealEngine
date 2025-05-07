@@ -4,50 +4,46 @@
 
 namespace UE::PixelStreaming2
 {
-    FEpicRtcVideoBufferMultiFormatBase::FEpicRtcVideoBufferMultiFormatBase(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer)
+	FEpicRtcVideoBufferMultiFormatBase::FEpicRtcVideoBufferMultiFormatBase(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer)
 		: FrameCapturer(InFrameCapturer)
 	{
 	}
 
-	FEpicRtcVideoBufferMultiFormatLayered::FEpicRtcVideoBufferMultiFormatLayered(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer)
+	FEpicRtcVideoBufferMultiFormatLayered::FEpicRtcVideoBufferMultiFormatLayered(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, FIntPoint SourceResolution)
 		: FEpicRtcVideoBufferMultiFormatBase(InFrameCapturer)
+		, SourceResolution(SourceResolution)
 	{
 	}
 
 	int FEpicRtcVideoBufferMultiFormatLayered::GetWidth()
 	{
-		return FrameCapturer ? FrameCapturer->GetWidth(GetNumLayers() - 1) : -1;
+		return SourceResolution.X;
 	}
 
 	int FEpicRtcVideoBufferMultiFormatLayered::GetHeight()
 	{
-		return FrameCapturer ? FrameCapturer->GetHeight(GetNumLayers() - 1) : -1;
+		return SourceResolution.Y;
 	}
 
-	int FEpicRtcVideoBufferMultiFormatLayered::GetNumLayers() const
+	TRefCountPtr<FEpicRtcVideoBufferMultiFormat> FEpicRtcVideoBufferMultiFormatLayered::GetLayer(FIntPoint TargetResolution) const
 	{
-		return FrameCapturer ? FrameCapturer->GetNumLayers() : -1;
+		return new FEpicRtcVideoBufferMultiFormat(FrameCapturer, TargetResolution);
 	}
 
-	TRefCountPtr<FEpicRtcVideoBufferMultiFormat> FEpicRtcVideoBufferMultiFormatLayered::GetLayer(int LayerIndex) const
-	{
-		return new FEpicRtcVideoBufferMultiFormat(FrameCapturer, LayerIndex);
-	}
-
-	FEpicRtcVideoBufferMultiFormat::FEpicRtcVideoBufferMultiFormat(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, int InLayerIndex)
+	FEpicRtcVideoBufferMultiFormat::FEpicRtcVideoBufferMultiFormat(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, FIntPoint TargetResolution)
 		: FEpicRtcVideoBufferMultiFormatBase(InFrameCapturer)
-		, LayerIndex(InLayerIndex)
+		, Resolution(TargetResolution)
 	{
 	}
 
 	int FEpicRtcVideoBufferMultiFormat::GetWidth()
 	{
-		return FrameCapturer ? FrameCapturer->GetWidth(LayerIndex) : -1;
+		return Resolution.X;
 	}
 
 	int FEpicRtcVideoBufferMultiFormat::GetHeight()
 	{
-		return FrameCapturer ? FrameCapturer->GetHeight(LayerIndex) : -1;
+		return Resolution.Y;
 	}
 
 	IPixelCaptureOutputFrame* FEpicRtcVideoBufferMultiFormat::RequestFormat(int32 Format) const
@@ -58,13 +54,13 @@ namespace UE::PixelStreaming2
 			return CachedFrame->Get();
 		}
 
-		if(!FrameCapturer)
+		if (!FrameCapturer)
 		{
 			return nullptr;
 		}
-		constexpr uint32 WaitTimeMS = 500;
-		TSharedPtr<IPixelCaptureOutputFrame> Frame = FrameCapturer->WaitForFormat(Format, LayerIndex, WaitTimeMS);
+		constexpr uint32					 WaitTimeMS = 500;
+		TSharedPtr<IPixelCaptureOutputFrame> Frame = FrameCapturer->WaitForFormat(Format, Resolution, WaitTimeMS);
 		CachedFormat.Add(Format, Frame);
 		return Frame.Get();
 	}
-}
+} // namespace UE::PixelStreaming2

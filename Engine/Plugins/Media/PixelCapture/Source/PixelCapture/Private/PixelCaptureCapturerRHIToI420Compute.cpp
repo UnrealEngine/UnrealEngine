@@ -21,13 +21,13 @@ namespace
 	}
 }
 
-TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> FPixelCaptureCapturerRHIToI420Compute::Create(float InScale)
+TSharedPtr<FPixelCaptureCapturerRHIToI420Compute> FPixelCaptureCapturerRHIToI420Compute::Create(FIntPoint InOutputResolution)
 {
-	return TSharedPtr<FPixelCaptureCapturerRHIToI420Compute>(new FPixelCaptureCapturerRHIToI420Compute(InScale));
+	return TSharedPtr<FPixelCaptureCapturerRHIToI420Compute>(new FPixelCaptureCapturerRHIToI420Compute(InOutputResolution));
 }
 
-FPixelCaptureCapturerRHIToI420Compute::FPixelCaptureCapturerRHIToI420Compute(float InScale)
-	: Scale(InScale)
+FPixelCaptureCapturerRHIToI420Compute::FPixelCaptureCapturerRHIToI420Compute(FIntPoint InOutputResolution)
+	: OutputResolution(InOutputResolution)
 {
 }
 
@@ -40,11 +40,8 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
-	const int32 Width = InputWidth * Scale;
-	const int32 Height = InputHeight * Scale;
-
-	PlaneYDimensions = { Width, Height };
-	PlaneUVDimensions = { (Width + 1) / 2, (Height + 1) / 2 }; // UV is halved and rounded up
+	PlaneYDimensions = { OutputResolution.X, OutputResolution.Y };
+	PlaneUVDimensions = { (OutputResolution.X + 1) / 2, (OutputResolution.Y + 1) / 2 }; // UV is halved and rounded up
 
 	FRHITextureCreateDesc TextureDescY =
 		FRHITextureCreateDesc::Create2D(TEXT("Compute YUV Target"), PlaneYDimensions.X, PlaneYDimensions.Y, EPixelFormat::PF_R8)
@@ -99,9 +96,7 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIToI420Compute::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
-	const int32 Width = InputWidth * Scale;
-	const int32 Height = InputHeight * Scale;
-	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(Width, Height));
+	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(OutputResolution.X, OutputResolution.Y));
 }
 
 void FPixelCaptureCapturerRHIToI420Compute::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)

@@ -55,11 +55,15 @@ rtc::scoped_refptr<webrtc::VideoFrameBuffer> FPixelStreamingVideoInput::GetEmpty
 #endif
 }
 
-TSharedPtr<IPixelCaptureOutputFrame> FPixelStreamingVideoInput::RequestFormat(int32 Format, int32 LayerIndex)
+TSharedPtr<IPixelCaptureOutputFrame> FPixelStreamingVideoInput::RequestFormat(int32 Format, TOptional<FIntPoint> Resolution)
 {
 	if (FrameCapturer != nullptr)
 	{
-		return FrameCapturer->RequestFormat(Format, LayerIndex);
+		if (!Resolution.IsSet())
+		{
+			Resolution = { LastFrameWidth, LastFrameHeight };
+		}
+		return FrameCapturer->RequestFormat(Format, *Resolution);
 	}
 	return nullptr;
 }
@@ -73,15 +77,7 @@ void FPixelStreamingVideoInput::CreateFrameCapturer()
 		FrameCapturer = nullptr;
 	}
 
-	TArray<float> LayerScaling;
-
-	for (auto& Layer : UE::PixelStreaming::Settings::SimulcastParameters.Layers)
-	{
-		LayerScaling.Add(1.0f / Layer.Scaling);
-	}
-	LayerScaling.Sort([](float ScaleA, float ScaleB) { return ScaleA < ScaleB; });
-
-	FrameCapturer = FPixelCaptureCapturerMultiFormat::Create(this, LayerScaling);
+	FrameCapturer = FPixelCaptureCapturerMultiFormat::Create(this);
 	CaptureCompleteHandle = FrameCapturer->OnComplete.AddRaw(this, &FPixelStreamingVideoInput::OnCaptureComplete);
 
 	for (auto& Format : PreInitFormats)

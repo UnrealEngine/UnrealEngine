@@ -16,7 +16,7 @@ public:
 	virtual FString ToString() override;
 
 protected:
-	virtual TSharedPtr<FPixelCaptureCapturer> CreateCapturer(int32 FinalFormat, float FinalScale) override;
+	virtual TSharedPtr<FPixelCaptureCapturer> CreateCapturer(int32 FinalFormat, FIntPoint OutputResolution) override;
 	
 private:
 	FPixelStreamingVideoInputVCam();

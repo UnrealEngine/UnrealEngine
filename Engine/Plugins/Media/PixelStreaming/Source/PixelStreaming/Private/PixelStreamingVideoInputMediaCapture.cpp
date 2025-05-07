@@ -85,7 +85,7 @@ FString FPixelStreamingVideoInputMediaCapture::ToString()
 	return TEXT("Video Input Media Capture");
 }
 
-TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputMediaCapture::CreateCapturer(int32 FinalFormat, float FinalScale)
+TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputMediaCapture::CreateCapturer(int32 FinalFormat, FIntPoint Resolution)
 {
 	switch (FinalFormat)
 	{
@@ -96,7 +96,7 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputMediaCapture::CreateC
 			{
 				// If we only have a single layer (and it's scale is 1), we can use the no copy capturer
 				// as we know the output from the media capture will already be the correct format and scale
-				return FPixelCaptureCapturerRHINoCopy::Create(FinalScale);
+				return FPixelCaptureCapturerRHINoCopy::Create();
 			}
 			else
 			{
@@ -105,11 +105,11 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputMediaCapture::CreateC
 				// a significant performance increase
 				if (FPixelStreamingSettings::GetCaptureUseFence())
 				{
-					return FPixelCaptureCapturerRHI::Create(FinalScale);
+					return FPixelCaptureCapturerRHI::Create(Resolution);
 				}
 				else
 				{
-					return FPixelCaptureCapturerRHIRDG::Create(FinalScale);
+					return FPixelCaptureCapturerRHIRDG::Create(Resolution);
 				}
 			}
 		}
@@ -117,11 +117,11 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputMediaCapture::CreateC
 		{
 			if (FPixelStreamingSettings::GetVPXUseCompute())
 			{
-				return FPixelCaptureCapturerRHIToI420Compute::Create(FinalScale);
+				return FPixelCaptureCapturerRHIToI420Compute::Create(Resolution);
 			}
 			else
 			{
-				return FPixelCaptureCapturerRHIToI420CPU::Create(FinalScale);
+				return FPixelCaptureCapturerRHIToI420CPU::Create(Resolution);
 			}
 		}
 		default:

@@ -8,14 +8,9 @@
 
 #include "Async/Async.h"
 
-TSharedPtr<FPixelCaptureCapturerRHINoCopy> FPixelCaptureCapturerRHINoCopy::Create(float InScale)
+TSharedPtr<FPixelCaptureCapturerRHINoCopy> FPixelCaptureCapturerRHINoCopy::Create()
 {
-	return TSharedPtr<FPixelCaptureCapturerRHINoCopy>(new FPixelCaptureCapturerRHINoCopy(InScale));
-}
-
-FPixelCaptureCapturerRHINoCopy::FPixelCaptureCapturerRHINoCopy(float InScale)
-	: Scale(InScale)
-{
+	return TSharedPtr<FPixelCaptureCapturerRHINoCopy>(new FPixelCaptureCapturerRHINoCopy());
 }
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerRHINoCopy::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)

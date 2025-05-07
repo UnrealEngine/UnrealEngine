@@ -32,6 +32,6 @@ namespace UE::PixelStreaming2
 
 	TRefCountPtr<EpicRtcVideoBufferInterface> FEpicRtcVideoCapturer::GetFrameBuffer()
 	{
-		return new FEpicRtcVideoBufferMultiFormatLayered(FrameCapturer);
+		return new FEpicRtcVideoBufferMultiFormatLayered(FrameCapturer, { LastFrameWidth, LastFrameHeight });
 	}
 } // namespace UE::PixelStreaming2

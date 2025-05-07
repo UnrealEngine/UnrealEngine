@@ -208,9 +208,9 @@ void UPixelCaptureMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 	}
 }
 
-TSharedPtr<FPixelCaptureCapturerMediaCapture> FPixelCaptureCapturerMediaCapture::Create(float InScale, int32 InFormat)
+TSharedPtr<FPixelCaptureCapturerMediaCapture> FPixelCaptureCapturerMediaCapture::Create(FIntPoint InOutputResolution, int32 InFormat)
 {
-	TSharedPtr<FPixelCaptureCapturerMediaCapture> Capturer = TSharedPtr<FPixelCaptureCapturerMediaCapture>(new FPixelCaptureCapturerMediaCapture(InScale, InFormat));
+	TSharedPtr<FPixelCaptureCapturerMediaCapture> Capturer = TSharedPtr<FPixelCaptureCapturerMediaCapture>(new FPixelCaptureCapturerMediaCapture(InOutputResolution, InFormat));
 
 	TWeakPtr<FPixelCaptureCapturerMediaCapture> WeakCapturer = Capturer;
 	AsyncTask(ENamedThreads::GameThread, [WeakCapturer]() {
@@ -223,8 +223,8 @@ TSharedPtr<FPixelCaptureCapturerMediaCapture> FPixelCaptureCapturerMediaCapture:
 	return Capturer;
 }
 
-FPixelCaptureCapturerMediaCapture::FPixelCaptureCapturerMediaCapture(float InScale, int32 InFormat)
-	: Scale(InScale)
+FPixelCaptureCapturerMediaCapture::FPixelCaptureCapturerMediaCapture(FIntPoint InOutputResolution, int32 InFormat)
+	: OutputResolution(InOutputResolution)
 	, Format(InFormat)
 {
 	if (Format != PixelCaptureBufferFormat::FORMAT_RHI && Format != PixelCaptureBufferFormat::FORMAT_I420)
@@ -243,6 +243,7 @@ FPixelCaptureCapturerMediaCapture::FPixelCaptureCapturerMediaCapture(float InSca
 	// GPU flush depending on the EMediaCaptureOverrunAction option below). After testing, it was found that 8 textures (the max),
 	// reduced overruns to infrequent levels on the AWS T4 GPU.
 	MediaOutput->NumberOfTextureBuffers = 8;
+	MediaOutput->SetRequestedSize({ OutputResolution.X, OutputResolution.Y });
 	MediaCapture->SetMediaOutput(MediaOutput);
 	MediaCapture->SetFormat(Format);
 }
@@ -280,11 +281,6 @@ void FPixelCaptureCapturerMediaCapture::InitializeMediaCapture()
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerMediaCapture::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
-	const int32 Width = InputWidth * Scale;
-	const int32 Height = InputHeight * Scale;
-
-	MediaOutput->SetRequestedSize({ Width, Height });
-
 	if (Format == PixelCaptureBufferFormat::FORMAT_RHI)
 	{
 		return new FPixelCaptureOutputFrameRHI(nullptr);

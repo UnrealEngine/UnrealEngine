@@ -75,10 +75,10 @@ namespace UE::PixelStreaming2
 				EncoderLocation = TEXT("CPU");
 			}
 
-			FString		ImplementationString = FString::Printf(TEXT("PixelStreamingVideoEncoder(%s)(%s)"), *ToString(CodecInfo->GetCodec()), *EncoderLocation);
+			FString ImplementationString = FString::Printf(TEXT("PixelStreamingVideoEncoder(%s)(%s)"), *ToString(CodecInfo->GetCodec()), *EncoderLocation);
 			return FUtf8String(ImplementationString);
 		}();
-		
+
 		return ToEpicRtcStringView(Utf8ImplementationString);
 	}
 
@@ -89,13 +89,88 @@ namespace UE::PixelStreaming2
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
+	TSharedPtr<TVideoEncoder<TVideoResource>> TEpicRtcVideoEncoder<TVideoResource>::CreateEncoder(const EpicRtcVideoEncoderConfig& Config, const EpicRtcVideoCodec Codec)
+	{
+		switch (Codec)
+		{
+			case EpicRtcVideoCodec::H264:
+			{
+				FVideoEncoderConfigH264 VideoConfig;
+				SetInitialSettings(Config, VideoConfig);
+				VideoConfig.Profile = GetEnumFromCVar<EH264Profile>(UPixelStreaming2PluginSettings::CVarEncoderH264Profile);
+				VideoConfig.RepeatSPSPPS = true;
+				VideoConfig.IntraRefreshPeriodFrames = 0;
+				VideoConfig.IntraRefreshCountFrames = 0;
+				VideoConfig.KeyframeInterval = UPixelStreaming2PluginSettings::CVarEncoderKeyframeInterval.GetValueOnAnyThread();
+				// The WebRTC spec can only guarantee that the Baseline profile is supported. Therefore we use Baseline, but enable these extra
+				// features to improve bitrate usage
+				VideoConfig.AdaptiveTransformMode = EH264AdaptiveTransformMode::Enable;
+				VideoConfig.EntropyCodingMode = EH264EntropyCodingMode::CABAC;
+
+				return FVideoEncoder::Create<TVideoResource>(FAVDevice::GetHardwareDevice(), VideoConfig);
+			}
+			case EpicRtcVideoCodec::AV1:
+			{
+				FVideoEncoderConfigAV1 VideoConfig;
+				SetInitialSettings(Config, VideoConfig);
+				VideoConfig.RepeatSeqHdr = true;
+				VideoConfig.IntraRefreshPeriodFrames = 0;
+				VideoConfig.IntraRefreshCountFrames = 0;
+				VideoConfig.KeyframeInterval = UPixelStreaming2PluginSettings::CVarEncoderKeyframeInterval.GetValueOnAnyThread();
+
+				return FVideoEncoder::Create<TVideoResource>(FAVDevice::GetHardwareDevice(), VideoConfig);
+			}
+			case EpicRtcVideoCodec::VP8:
+			{
+				FVideoEncoderConfigVP8 VideoConfig;
+				SetInitialSettings(Config, VideoConfig);
+
+				return FVideoEncoder::Create<TVideoResource>(FAVDevice::GetHardwareDevice(), VideoConfig);
+			}
+			case EpicRtcVideoCodec::VP9:
+			{
+				FVideoEncoderConfigVP9 VideoConfig;
+				SetInitialSettings(Config, VideoConfig);
+				VideoConfig.ScalabilityMode = GetEnumFromCVar<EScalabilityMode>(UPixelStreaming2PluginSettings::CVarEncoderScalabilityMode);
+				VideoConfig.NumberOfCores = Config._numberOfCores;
+				VideoConfig.bDenoisingOn = static_cast<bool>(Config._isDenoisingOn);
+				VideoConfig.bAdaptiveQpMode = static_cast<bool>(Config._isAdaptiveQpMode);
+				// TODO RTCP-7994 (Eden.Harris) bAutomaticResizeOn can result in sporadic frame corruption.
+				VideoConfig.bAutomaticResizeOn = false; // static_cast<bool>(EncoderConfig._isAutomaticResizeOn);
+				VideoConfig.bFlexibleMode = static_cast<bool>(Config._isFlexibleMode);
+				VideoConfig.InterLayerPrediction = static_cast<UE::AVCodecCore::VP9::EInterLayerPrediction>(Config._interLayerPred);
+				for (size_t i = 0; i < Config._spatialLayers->Size(); i++)
+				{
+					EpicRtcSpatialLayer SpatialLayer = Config._spatialLayers->Get()[i];
+					VideoConfig.SpatialLayers[i] = FSpatialLayer{
+						.Width = static_cast<uint32>(SpatialLayer._resolution._width),
+						.Height = static_cast<uint32>(SpatialLayer._resolution._height),
+						.Framerate = SpatialLayer._maxFramerate,
+						.NumberOfTemporalLayers = SpatialLayer._numberOfTemporalLayers,
+						.MaxBitrate = static_cast<int32>(SpatialLayer._maxBitrate),
+						.TargetBitrate = static_cast<int32>(SpatialLayer._targetBitrate),
+						.MinBitrate = static_cast<int32>(SpatialLayer._minBitrate),
+						.MaxQP = static_cast<int32>(SpatialLayer._qpMax),
+						.bActive = static_cast<bool>(SpatialLayer._active)
+					};
+				}
+
+				return FVideoEncoder::Create<TVideoResource>(FAVDevice::GetHardwareDevice(), VideoConfig);
+			}
+			default:
+				// We don't support encoders for other codecs
+				checkNoEntry();
+				return nullptr;
+		}
+	}
+
+	template <std::derived_from<FVideoResource> TVideoResource>
 	void TEpicRtcVideoEncoder<TVideoResource>::SetInitialSettings(const EpicRtcVideoEncoderConfig& CodecSettings, FVideoEncoderConfig& VideoConfig)
 	{
 		VideoConfig.Preset = GetEnumFromCVar<EAVPreset>(UPixelStreaming2PluginSettings::CVarEncoderQualityPreset);
 		VideoConfig.LatencyMode = GetEnumFromCVar<EAVLatencyMode>(UPixelStreaming2PluginSettings::CVarEncoderLatencyMode);
-		// We set width and height to zero here because we initialize encoder from the first frame dimensions, not this config.
-		VideoConfig.Width = 0;
-		VideoConfig.Height = 0;
+		VideoConfig.Width = CodecSettings._width;
+		VideoConfig.Height = CodecSettings._height;
 		VideoConfig.TargetFramerate = CodecSettings._maxFramerate;
 		VideoConfig.TargetBitrate = CodecSettings._startBitrate;
 		VideoConfig.MaxBitrate = CodecSettings._maxBitrate;
@@ -141,13 +216,15 @@ namespace UE::PixelStreaming2
 		EpicRtcVideoEncoderConfig OldConfig = EncoderConfig;
 		EncoderConfig = MoveTemp(ConfigCopy);
 
-		// We're already initialized, so this SetConfig call is triggered by WebRTC's SetRates. Just update the rates
 		if (Encoder)
 		{
+			// We're already initialized, so this SetConfig call is triggered by WebRTC's SetRates. Just update the rates
+
 			// This call to SetConfig is triggered by a res change. In this case, we don't need to do anything because
 			// the underlying encoder will handle the reconfiguration
 			if (OldConfig._width != EncoderConfig._width || OldConfig._height != EncoderConfig._height)
 			{
+				UpdateConfig();
 				return EpicRtcMediaResult::Ok;
 			}
 
@@ -160,83 +237,23 @@ namespace UE::PixelStreaming2
 			}
 
 			EpicRtcTargetFramerate.Emplace(VideoEncoderConfig._rateControl._framerateFps);
+
+			UpdateConfig();
 			return EpicRtcMediaResult::Ok;
 		}
-
-		// We haven't initialized a encoder, so this SetConfig call is triggered by WebRTC's InitEncode
-		switch (CodecInfo->GetCodec())
+		else
 		{
-			case EpicRtcVideoCodec::H264:
-			{
-				TUniquePtr<FVideoEncoderConfigH264> VideoConfig = MakeUnique<FVideoEncoderConfigH264>();
-				SetInitialSettings(EncoderConfig, *VideoConfig);
-				VideoConfig->Profile = GetEnumFromCVar<EH264Profile>(UPixelStreaming2PluginSettings::CVarEncoderH264Profile);
-				VideoConfig->RepeatSPSPPS = true;
-				VideoConfig->IntraRefreshPeriodFrames = 0;
-				VideoConfig->IntraRefreshCountFrames = 0;
-				VideoConfig->KeyframeInterval = UPixelStreaming2PluginSettings::CVarEncoderKeyframeInterval.GetValueOnAnyThread();
-				// The WebRTC spec can only guarantee that the Baseline profile is supported. Therefore we use Baseline, but enable these extra
-				// features to improve bitrate usage
-				VideoConfig->AdaptiveTransformMode = EH264AdaptiveTransformMode::Enable;
-				VideoConfig->EntropyCodingMode = EH264EntropyCodingMode::CABAC;
-				InitialVideoConfig = MoveTemp(VideoConfig);
-				break;
-			}
-			case EpicRtcVideoCodec::AV1:
-			{
-				TUniquePtr<FVideoEncoderConfigAV1> VideoConfig = MakeUnique<FVideoEncoderConfigAV1>();
-				SetInitialSettings(EncoderConfig, *VideoConfig);
-				VideoConfig->RepeatSeqHdr = true;
-				VideoConfig->IntraRefreshPeriodFrames = 0;
-				VideoConfig->IntraRefreshCountFrames = 0;
-				VideoConfig->KeyframeInterval = UPixelStreaming2PluginSettings::CVarEncoderKeyframeInterval.GetValueOnAnyThread();
-				InitialVideoConfig = MoveTemp(VideoConfig);
-				break;
-			}
-			case EpicRtcVideoCodec::VP8:
-			{
-				TUniquePtr<FVideoEncoderConfigVP8> VideoConfig = MakeUnique<FVideoEncoderConfigVP8>();
-				SetInitialSettings(EncoderConfig, *VideoConfig);
-				InitialVideoConfig = MoveTemp(VideoConfig);
-				break;
-			}
-			case EpicRtcVideoCodec::VP9:
-			{
-				TUniquePtr<FVideoEncoderConfigVP9> VideoConfig = MakeUnique<FVideoEncoderConfigVP9>();
-				SetInitialSettings(EncoderConfig, *VideoConfig);
-				VideoConfig->ScalabilityMode = GetEnumFromCVar<EScalabilityMode>(UPixelStreaming2PluginSettings::CVarEncoderScalabilityMode);
-				VideoConfig->NumberOfCores = EncoderConfig._numberOfCores;
-				VideoConfig->bDenoisingOn = static_cast<bool>(EncoderConfig._isDenoisingOn);
-				VideoConfig->bAdaptiveQpMode = static_cast<bool>(EncoderConfig._isAdaptiveQpMode);
-				// TODO RTCP-7994 (Eden.Harris) bAutomaticResizeOn can result in sporadic frame corruption.
-				VideoConfig->bAutomaticResizeOn = false; // static_cast<bool>(EncoderConfig._isAutomaticResizeOn);
-				VideoConfig->bFlexibleMode = static_cast<bool>(EncoderConfig._isFlexibleMode);
-				VideoConfig->InterLayerPrediction = static_cast<UE::AVCodecCore::VP9::EInterLayerPrediction>(EncoderConfig._interLayerPred);
-				for (size_t i = 0; i < EncoderConfig._spatialLayers->Size(); i++)
-				{
-					EpicRtcSpatialLayer SpatialLayer = EncoderConfig._spatialLayers->Get()[i];
-					VideoConfig->SpatialLayers[i] = FSpatialLayer{
-						.Width = static_cast<uint32>(SpatialLayer._resolution._width),
-						.Height = static_cast<uint32>(SpatialLayer._resolution._height),
-						.Framerate = SpatialLayer._maxFramerate,
-						.NumberOfTemporalLayers = SpatialLayer._numberOfTemporalLayers,
-						.MaxBitrate = static_cast<int32>(SpatialLayer._maxBitrate),
-						.TargetBitrate = static_cast<int32>(SpatialLayer._targetBitrate),
-						.MinBitrate = static_cast<int32>(SpatialLayer._minBitrate),
-						.MaxQP = static_cast<int32>(SpatialLayer._qpMax),
-						.bActive = static_cast<bool>(SpatialLayer._active)
-					};
-				}
-				InitialVideoConfig = MoveTemp(VideoConfig);
-				break;
-			}
-			default:
-				// We don't support encoders for other codecs
-				checkNoEntry();
-				return EpicRtcMediaResult::Error;
-		}
+			// We haven't initialized a encoder, so this SetConfig call is triggered by WebRTC's InitEncode
+			Encoder = CreateEncoder(VideoEncoderConfig, CodecInfo->GetCodec());
 
-		return EpicRtcMediaResult::Ok;
+			if (!Encoder)
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "TEpicRtcVideoEncoder<{0}>::SetConfig: Unable to create {1} encoder!", PREPROCESSOR_TO_STRING(TVideoResource), ToString(CodecInfo->GetCodec()));
+				return EpicRtcMediaResult::Error;
+			}
+
+			return EpicRtcMediaResult::Ok;
+		}
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
@@ -258,64 +275,6 @@ namespace UE::PixelStreaming2
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
-	bool TEpicRtcVideoEncoder<TVideoResource>::LateInitEncoder()
-	{
-		switch (CodecInfo->GetCodec())
-		{
-			case EpicRtcVideoCodec::H264:
-			{
-				FVideoEncoderConfigH264& VideoConfig = *StaticCast<FVideoEncoderConfigH264*>(InitialVideoConfig.Get());
-				Encoder = FVideoEncoder::Create<TVideoResource>(FAVDevice::GetHardwareDevice(), VideoConfig);
-				if (!Encoder)
-				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "PixelStreamingVideoEncoder: Unable to get or create H264 Encoder");
-					return false;
-				}
-				break;
-			}
-			case EpicRtcVideoCodec::AV1:
-			{
-				FVideoEncoderConfigAV1& VideoConfig = *StaticCast<FVideoEncoderConfigAV1*>(InitialVideoConfig.Get());
-				Encoder = FVideoEncoder::Create<TVideoResource>(FAVDevice::GetHardwareDevice(), VideoConfig);
-				if (!Encoder)
-				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "PixelStreamingVideoEncoder: Unable to get or create AV1 Encoder");
-					return false;
-				}
-				break;
-			}
-			case EpicRtcVideoCodec::VP8:
-			{
-				FVideoEncoderConfigVP8& VideoConfig = *StaticCast<FVideoEncoderConfigVP8*>(InitialVideoConfig.Get());
-				Encoder = FVideoEncoder::Create<TVideoResource>(FAVDevice::GetHardwareDevice(), VideoConfig);
-				if (!Encoder)
-				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "PixelStreamingVideoEncoder: Unable to get or create VP8 Encoder");
-					return false;
-				}
-				break;
-			}
-			case EpicRtcVideoCodec::VP9:
-			{
-				FVideoEncoderConfigVP9& VideoConfig = *StaticCast<FVideoEncoderConfigVP9*>(InitialVideoConfig.Get());
-				Encoder = FVideoEncoder::Create<TVideoResource>(FAVDevice::GetHardwareDevice(), VideoConfig);
-				if (!Encoder)
-				{
-					UE_LOGFMT(LogPixelStreaming2RTC, Error, "PixelStreamingVideoEncoder: Unable to get or create VP9 Encoder");
-					return false;
-				}
-				break;
-			}
-			default:
-				// We don't support encoders for other codecs
-				checkNoEntry();
-				return false;
-		}
-
-		return true;
-	}
-
-	template <std::derived_from<FVideoResource> TVideoResource>
 	EpicRtcMediaResult TEpicRtcVideoEncoder<TVideoResource>::Encode(const EpicRtcVideoFrame& VideoFrame, EpicRtcVideoFrameTypeArrayInterface* FrameTypes)
 	{
 		// Capture the Callback to ensure it is not released in a different thread.
@@ -333,19 +292,7 @@ namespace UE::PixelStreaming2
 
 		FEpicRtcVideoBufferMultiFormatLayered* VideoBufferLayered = StaticCast<FEpicRtcVideoBufferMultiFormatLayered*>(InputBuffer.GetReference());
 
-		TRefCountPtr<FEpicRtcVideoBufferMultiFormat> VideoBufferMultiFormat = nullptr;
-
-		for (uint8_t i = 0; i < EncoderConfig._simulcastStreams->Size(); i++)
-		{
-			const EpicRtcSpatialLayer& Layer = EncoderConfig._simulcastStreams->Get()[i];
-			if (Layer._resolution._width == EncoderConfig._width
-				&& Layer._resolution._height == EncoderConfig._height
-				&& Layer._maxFramerate == EncoderConfig._maxFramerate)
-			{
-				VideoBufferMultiFormat = VideoBufferLayered->GetLayer(i);
-				break;
-			}
-		}
+		TRefCountPtr<FEpicRtcVideoBufferMultiFormat> VideoBufferMultiFormat = VideoBufferLayered->GetLayer({ static_cast<int>(EncoderConfig._width), static_cast<int>(EncoderConfig._height) });
 
 		if (!VideoBufferMultiFormat)
 		{
@@ -378,20 +325,7 @@ namespace UE::PixelStreaming2
 		const int Width = VideoBufferMultiFormat->GetWidth();
 		const int Height = VideoBufferMultiFormat->GetHeight();
 
-		// We late init here so we can pull the stream and layer ID off the incoming frames and pull the correct encoder for the stream
-		// Earlier locations do not have this information.
-		if (!Encoder)
-		{
-			InitialVideoConfig->Width = Width;
-			InitialVideoConfig->Height = Height;
-			if (!LateInitEncoder())
-			{
-				return EpicRtcMediaResult::Error;
-			}
-		}
-
 		// Update the encoding config using the incoming frame resolution (required for dynamic res support)
-		UpdateConfig(Width, Height);
 
 		UpdateFrameMetadataPreEncode(*AdaptedLayer);
 
@@ -548,7 +482,7 @@ namespace UE::PixelStreaming2
 			UpdateFrameMetadataPostPacketization(*AdaptedLayer);
 
 			// It is not possible to know if the stream has ended here so a frame may be pushed despite the streaming ending.
-			// This causes the Result to return an error. 
+			// This causes the Result to return an error.
 			// This section only prints if there was an error in the frame before current since that will be caused by an actual error.
 			if (Result._error)
 			{
@@ -585,7 +519,7 @@ namespace UE::PixelStreaming2
 	}
 
 	template <std::derived_from<FVideoResource> TVideoResource>
-	void TEpicRtcVideoEncoder<TVideoResource>::UpdateConfig(uint32 Width, uint32 Height)
+	void TEpicRtcVideoEncoder<TVideoResource>::UpdateConfig()
 	{
 		if (!Encoder)
 		{
@@ -715,8 +649,8 @@ namespace UE::PixelStreaming2
 		VideoConfig->RateControlMode = ERateControlMode::CBR;
 		VideoConfig->MultipassMode = EMultipassMode::Quarter; // Note we probably should add an EMultipassMode::Auto and let presets decide this
 		VideoConfig->bFillData = false;
-		VideoConfig->Width = Width;
-		VideoConfig->Height = Height;
+		VideoConfig->Width = EncoderConfig._width;
+		VideoConfig->Height = EncoderConfig._height;
 
 		Encoder->SetMinimalConfig(*VideoConfig);
 	}

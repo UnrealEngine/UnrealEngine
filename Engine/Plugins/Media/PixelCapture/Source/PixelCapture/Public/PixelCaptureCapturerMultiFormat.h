@@ -17,28 +17,45 @@ public:
 	/**
 	 * Create a new multi-format multi-Layered Capturer.
 	 * @param InCapturerSource A source for capturers for each layer.
+	 * @param InOutputResolutions An optional parameter containing the output resolutions if known.
+	 */
+	static TSharedPtr<FPixelCaptureCapturerMultiFormat> Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<FIntPoint> InOutputResolutions = {});
+
+	/**
+	 * Create a new multi-format multi-Layered Capturer.
+	 * @param InCapturerSource A source for capturers for each layer.
 	 * @param LayerScales A list of scales for each layer.
 	 */
+	UE_DEPRECATED(5.7, "Create taking in an array of layer scales has been deprecated. You no longer need to pass in the scales during construction!")
 	static TSharedPtr<FPixelCaptureCapturerMultiFormat> Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<float> LayerScales);
+
 	virtual ~FPixelCaptureCapturerMultiFormat();
 
 	/**
 	 * Gets the number of layers in the multi-layered capturers.
 	 * @return The number of layers in each multi-layered capturer.
 	 */
-	int32 GetNumLayers() const { return LayerScales.Num(); }
+	int32 GetNumLayers() const { return LayerSizes.Num(); }
+
+	/**
+	 * Gets the layer sizes
+	 * @return The array containing the resolution of each layer
+	 */
+	TArray<FIntPoint> GetLayerSizes() const { return LayerSizes.Array(); }
 
 	/**
 	 * Gets the frame width of a given output layer.
 	 * @return The pixel count of the width of a output layer.
 	 */
-	int32 GetWidth(int LayerIndex) const;
+	UE_DEPRECATED(5.7, "GetWidth for a layer index has been deprecated. You shouldn't need to use this as PixelCapture now uses resolutions directly")
+	int32 GetWidth(int LayerIndex) const { return 0; }
 
 	/**
 	 * Gets the frame height of a given output layer.
 	 * @return The pixel count of the height of a output layer.
 	 */
-	int32 GetHeight(int LayerIndex) const;
+	UE_DEPRECATED(5.7, "GetHeight for a layer index has been deprecated. You shouldn't need to use this as PixelCapture now uses resolutions directly")
+	int32 GetHeight(int LayerIndex) const { return 0; }
 
 	/**
 	 * Begins the capture process of a given frame.
@@ -58,10 +75,34 @@ public:
 	 * call will return nullptr. Otherwise will return the buffer for the format
 	 * provided the capture has completed.
 	 * @param Format The format we want the output in.
+	 * @param LayerSize The resolution of the layer we want to get the output of.
+	 * @return The final buffer of a given format if it exists or null.
+	 */
+	TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, FIntPoint LayerSize);
+
+	/**
+	 * Requests the output in a specific format. If this is the first request for
+	 * the format and AddOutputFormat has not been called for the format then this
+	 * call will return nullptr. Otherwise will return the buffer for the format
+	 * provided the capture has completed.
+	 * @param Format The format we want the output in.
 	 * @param LayerIndex The layer we want to get the output of.
 	 * @return The final buffer of a given format if it exists or null.
 	 */
-	TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, int32 LayerIndex);
+	UE_DEPRECATED(5.7, "RequestFormat taking a layer index has been deprecated. Please use RequestFormat that takes an FIntPoint resolution")
+	TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, int32 LayerIndex) { return nullptr; }
+
+	/**
+	 * Like RequestFormat except if the format does not exist it will add it and then
+	 * wait for the format to have output.
+	 * NOTE: This will block the calling thread so it is important that the capture
+	 * process is not dependent on this calling thread or we will deadlock.
+	 * @param Format The format we want the output in.
+	 * @param LayerSize The resolution of the layer we want to get the output of.
+	 * @param MaxWaitTime The max number of milliseconds to wait for a frame. Default is 5 seconds.
+	 * @return The final buffer of a given format or null in case of timeout or the capturer has been disconnected.
+	 */
+	TSharedPtr<IPixelCaptureOutputFrame> WaitForFormat(int32 Format, FIntPoint LayerSize, uint32 MaxWaitTime = 5000);
 
 	/**
 	 * Like RequestFormat except if the format does not exist it will add it and then
@@ -73,7 +114,8 @@ public:
 	 * @param MaxWaitTime The max number of milliseconds to wait for a frame. Default is 5 seconds.
 	 * @return The final buffer of a given format or null in case of timeout or the capturer has been disconnected.
 	 */
-	TSharedPtr<IPixelCaptureOutputFrame> WaitForFormat(int32 Format, int32 LayerIndex, uint32 MaxWaitTime = 5000);
+	UE_DEPRECATED(5.7, "WaitForFormat taking a layer index has been deprecated. Please use WaitForFormat that takes an FIntPoint resolution")
+	TSharedPtr<IPixelCaptureOutputFrame> WaitForFormat(int32 Format, int32 LayerIndex, uint32 MaxWaitTime = 5000) { return nullptr; }
 
 	/**
 	 * Call to notify this capturer that it has been disconnected and no more frames
@@ -88,22 +130,23 @@ public:
 	FOnComplete OnComplete;
 
 protected:
-	FPixelCaptureCapturerMultiFormat(IPixelCaptureCapturerSource* InCapturerSource, TArray<float> InLayerScales);
+	FPixelCaptureCapturerMultiFormat(IPixelCaptureCapturerSource* InCapturerSource, TArray<FIntPoint> InOutputResolutions);
 	void OnCaptureFormatComplete(int32 Format);
-	
+
 	FEvent* GetEventForFormat(int32 Format);
-	void CheckFormatEvent(int32 Format);
-	void FreeEvent(int32 Format, FEvent* Event);
-	void FlushWaitingEvents();
+	void	CheckFormatEvent(int32 Format);
+	void	FreeEvent(int32 Format, FEvent* Event);
+	void	FlushWaitingEvents();
 
 	IPixelCaptureCapturerSource* CapturerSource;
-	TArray<float> LayerScales;
-	TArray<FIntPoint> LayerSizes;
-	TMap<int32, TSharedPtr<FPixelCaptureCapturerLayered>> FormatCapturers;
-	TAtomic<int> PendingFormats = 0; // atomic because the complete events can come in on multiple threads
-	mutable FCriticalSection FormatGuard;
 
-	FCriticalSection EventMutex;
+	TSet<FIntPoint> LayerSizes;
+
+	TMap<int32, TSharedPtr<FPixelCaptureCapturerLayered>> FormatCapturers;
+	TAtomic<int>										  PendingFormats = 0; // atomic because the complete events can come in on multiple threads
+	mutable FCriticalSection							  FormatGuard;
+
+	FCriticalSection	 EventMutex;
 	TMap<int32, FEvent*> FormatEvents;
 
 	bool bDisconnected = false;

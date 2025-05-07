@@ -38,7 +38,6 @@ namespace UE::PixelStreaming2
 
 	private:
 		EpicRtcVideoEncoderConfig								EncoderConfig;
-		TUniquePtr<FVideoEncoderConfig>							InitialVideoConfig;
 		TSharedPtr<TVideoEncoder<TVideoResource>>				Encoder;
 		TRefCountPtr<EpicRtcVideoEncoderCallbackInterface>		VideoEncoderCallback;
 		TRefCountPtr<EpicRtcVideoCodecInfoInterface>			CodecInfo;
@@ -56,11 +55,11 @@ namespace UE::PixelStreaming2
 		bool		 bDidLastEncodedFramePushFail = false;
 
 	private:
-		bool	 LateInitEncoder();
-		void	 SetInitialSettings(const EpicRtcVideoEncoderConfig& CodecSettings, FVideoEncoderConfig& VideoConfig);
-		void	 UpdateConfig(uint32 Width, uint32 Height);
-		void	 MaybeDumpFrame(EpicRtcEncodedVideoFrame const& EncodedImage);
-		uint32_t SumAndResetBitrates();
+		TSharedPtr<TVideoEncoder<TVideoResource>> CreateEncoder(const EpicRtcVideoEncoderConfig& Config, const EpicRtcVideoCodec Codec);
+		void									  SetInitialSettings(const EpicRtcVideoEncoderConfig& CodecSettings, FVideoEncoderConfig& VideoConfig);
+		void									  UpdateConfig();
+		void									  MaybeDumpFrame(EpicRtcEncodedVideoFrame const& EncodedImage);
+		uint32_t								  SumAndResetBitrates();
 
 		void UpdateFrameMetadataPreEncode(IPixelCaptureOutputFrame& Frame);
 		void UpdateFrameMetadataPostEncode(IPixelCaptureOutputFrame& Frame);

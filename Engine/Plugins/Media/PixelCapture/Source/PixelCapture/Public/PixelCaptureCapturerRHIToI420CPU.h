@@ -16,10 +16,14 @@ class PIXELCAPTURE_API FPixelCaptureCapturerRHIToI420CPU : public FPixelCaptureC
 {
 public:
 	/**
-	 * Creates a new Capturer capturing the input frame at the given scale.
-	 * @param InScale The scale of the resulting output capture.
+	 * Creates a new Capturer capturing the input frame at the given resolution.
+	 * @param InOutputResolution The resolution of the resulting output capture.
 	 */
-	static TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> Create(float InScale);
+	static TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> Create(FIntPoint InOutputResolution);
+
+	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FIntPoint resolution")
+	static TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> Create(float InScale) { return nullptr; }
+
 	virtual ~FPixelCaptureCapturerRHIToI420CPU();
 
 protected:
@@ -29,16 +33,16 @@ protected:
 	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	float Scale = 1.0f;
+	FIntPoint OutputResolution;
 
 	FTextureRHIRef StagingTexture;
 
-	FPixelCaptureCapturerRHIToI420CPU(float InScale);
+	FPixelCaptureCapturerRHIToI420CPU(FIntPoint InOutputResolution);
 
 #if 1
 	TSharedPtr<FRHIGPUTextureReadback> TextureReader;
-	void OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
-	void CheckComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+	void							   OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+	void							   CheckComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 #else
 	FTextureRHIRef ReadbackTexture;
 #endif

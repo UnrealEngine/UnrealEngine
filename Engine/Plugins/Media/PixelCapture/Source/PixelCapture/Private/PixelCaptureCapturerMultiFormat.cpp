@@ -7,14 +7,19 @@
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 
-TSharedPtr<FPixelCaptureCapturerMultiFormat> FPixelCaptureCapturerMultiFormat::Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<float> LayerScales)
+TSharedPtr<FPixelCaptureCapturerMultiFormat> FPixelCaptureCapturerMultiFormat::Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<FIntPoint> InOutputResolutions)
 {
-	return TSharedPtr<FPixelCaptureCapturerMultiFormat>(new FPixelCaptureCapturerMultiFormat(InCapturerSource, LayerScales));
+	return TSharedPtr<FPixelCaptureCapturerMultiFormat>(new FPixelCaptureCapturerMultiFormat(InCapturerSource, InOutputResolutions));
 }
 
-FPixelCaptureCapturerMultiFormat::FPixelCaptureCapturerMultiFormat(IPixelCaptureCapturerSource* InCapturerSource, TArray<float> InLayerScales)
+TSharedPtr<FPixelCaptureCapturerMultiFormat> FPixelCaptureCapturerMultiFormat::Create(IPixelCaptureCapturerSource* InCapturerSource, TArray<float> InLayerScales)
+{
+	return TSharedPtr<FPixelCaptureCapturerMultiFormat>(new FPixelCaptureCapturerMultiFormat(InCapturerSource, {}));
+}
+
+FPixelCaptureCapturerMultiFormat::FPixelCaptureCapturerMultiFormat(IPixelCaptureCapturerSource* InCapturerSource, TArray<FIntPoint> InOutputResolutions)
 	: CapturerSource(InCapturerSource)
-	, LayerScales(InLayerScales)
+	, LayerSizes(InOutputResolutions)
 {
 }
 
@@ -23,31 +28,8 @@ FPixelCaptureCapturerMultiFormat::~FPixelCaptureCapturerMultiFormat()
 	FlushWaitingEvents();
 }
 
-int32 FPixelCaptureCapturerMultiFormat::GetWidth(int LayerIndex) const
-{
-	return LayerIndex < LayerSizes.Num() ? LayerSizes[LayerIndex].X : 0;
-}
-
-int32 FPixelCaptureCapturerMultiFormat::GetHeight(int LayerIndex) const
-{
-	return LayerIndex < LayerSizes.Num() ? LayerSizes[LayerIndex].Y : 0;
-}
-
 void FPixelCaptureCapturerMultiFormat::Capture(const IPixelCaptureInputFrame& SourceFrame)
 {
-	// cache each layer size
-	if (LayerSizes.IsEmpty())
-	{
-		const int Width = SourceFrame.GetWidth();
-		const int Height = SourceFrame.GetHeight();
-		LayerSizes.SetNum(LayerScales.Num());
-		for (int i = 0; i < LayerScales.Num(); ++i)
-		{
-			LayerSizes[i].X = StaticCast<int>(Width * LayerScales[i]);
-			LayerSizes[i].Y = StaticCast<int>(Height * LayerScales[i]);
-		}
-	}
-
 	if (FormatCapturers.Num() > 0)
 	{
 		// UE-173694: Need to acquire the FormatGuard before FPixelCaptureCapturerLayered acquires its LayersGuard
@@ -80,32 +62,38 @@ void FPixelCaptureCapturerMultiFormat::AddOutputFormat(int32 Format)
 
 	if (!FormatCapturers.Contains(Format))
 	{
-		TSharedPtr<FPixelCaptureCapturerLayered> NewCapturer = FPixelCaptureCapturerLayered::Create(CapturerSource, Format, LayerScales);
+		TSharedPtr<FPixelCaptureCapturerLayered> NewCapturer = FPixelCaptureCapturerLayered::Create(CapturerSource, Format, LayerSizes.Array());
 		NewCapturer->OnComplete.AddSP(this, &FPixelCaptureCapturerMultiFormat::OnCaptureFormatComplete, Format);
 		FormatCapturers.Add(Format, NewCapturer);
 	}
 }
 
-TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerMultiFormat::RequestFormat(int32 Format, int32 LayerIndex)
+TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerMultiFormat::RequestFormat(int32 Format, FIntPoint LayerSize)
 {
 	{
 		FScopeLock FormatLock(&FormatGuard);
 
 		if (TSharedPtr<FPixelCaptureCapturerLayered>* FormatCapturerPtr = FormatCapturers.Find(Format))
 		{
-			return (*FormatCapturerPtr)->ReadOutput((LayerIndex != -1 ? LayerIndex : LayerScales.Num() - 1));
+			return (*FormatCapturerPtr)->ReadOutput(LayerSize);
 		}
 	}
+
+	LayerSizes.Add(LayerSize);
+	LayerSizes.Sort([](const FIntPoint& A, const FIntPoint& B) {
+		return A.X * A.Y < B.X * B.Y;
+	});
 
 	// if we reached here then we dont have a pipeline for the given format.
 	// add it and return null
 	AddOutputFormat(Format);
+
 	return nullptr;
 }
 
-TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerMultiFormat::WaitForFormat(int32 Format, int32 LayerIndex, uint32 MaxWaitTime)
+TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerMultiFormat::WaitForFormat(int32 Format, FIntPoint LayerSize, uint32 MaxWaitTime)
 {
-	if (TSharedPtr<IPixelCaptureOutputFrame> Frame = RequestFormat(Format, LayerIndex))
+	if (TSharedPtr<IPixelCaptureOutputFrame> Frame = RequestFormat(Format, LayerSize))
 	{
 		return Frame;
 	}
@@ -116,7 +104,7 @@ TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerMultiFormat::WaitForFo
 	{
 		Event->Wait(MaxWaitTime);
 		FreeEvent(Format, Event);
-		return RequestFormat(Format, LayerIndex);
+		return RequestFormat(Format, LayerSize);
 	}
 	return nullptr;
 }

@@ -7,7 +7,7 @@
 // #include "PixelCaptureCapturerNV12.h"
 #include "PixelCaptureCapturerNV12ToRHI.h"
 
-TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputNV12::CreateCapturer(int32 FinalFormat, float FinalScale)
+TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputNV12::CreateCapturer(int32 FinalFormat, FIntPoint Resolution)
 {
 	switch (FinalFormat)
 	{

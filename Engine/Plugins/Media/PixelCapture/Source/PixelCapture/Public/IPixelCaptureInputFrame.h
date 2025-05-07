@@ -8,7 +8,7 @@
 
 /**
  * The base interface that is fed into the capture system. This wrapper is fed into the
- * FPixelCaptureCapturer objects for each format/scale. The capturer should then cast
+ * FPixelCaptureCapturer objects for each format/resolution. The capturer should then cast
  * to the known type fed into the system to unwrap the data.
  */
 class PIXELCAPTURE_API IPixelCaptureInputFrame

@@ -50,36 +50,16 @@ namespace UE::PixelStreaming2
 	class FEpicRtcVideoBufferMultiFormatLayered : public FEpicRtcVideoBufferMultiFormatBase
 	{
 	public:
-		FEpicRtcVideoBufferMultiFormatLayered(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer);
+		FEpicRtcVideoBufferMultiFormatLayered(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, FIntPoint SourceResolution);
 		virtual ~FEpicRtcVideoBufferMultiFormatLayered() = default;
 
 		virtual int GetWidth() override;
 		virtual int GetHeight() override;
 
-		int											 GetNumLayers() const;
-		TRefCountPtr<FEpicRtcVideoBufferMultiFormat> GetLayer(int LayerIndex) const;
-	};
-
-	/**
-	 * An empty frame, used for stream sharing to keep the encoder alive but do no encoding.
-	 */
-	class FEpicRtcVideoBufferEmpty : public FEpicRtcVideoBufferMultiFormatLayered
-	{
-	public:
-		FEpicRtcVideoBufferEmpty(int InWidth, int InHeight)
-			: FEpicRtcVideoBufferMultiFormatLayered(nullptr)
-			, Width(InWidth)
-			, Height(InHeight)
-		{
-		}
-
-		virtual ~FEpicRtcVideoBufferEmpty() = default;
-		virtual int GetWidth() override { return Width; };
-		virtual int GetHeight() override { return Height; };
+		TRefCountPtr<FEpicRtcVideoBufferMultiFormat> GetLayer(FIntPoint Resolution) const;
 
 	private:
-		int Width = 0;
-		int Height = 0;
+		FIntPoint SourceResolution;
 	};
 
 	/**
@@ -88,7 +68,7 @@ namespace UE::PixelStreaming2
 	class FEpicRtcVideoBufferMultiFormat : public FEpicRtcVideoBufferMultiFormatBase
 	{
 	public:
-		FEpicRtcVideoBufferMultiFormat(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, int InLayerIndex);
+		FEpicRtcVideoBufferMultiFormat(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, FIntPoint InResolution);
 		virtual ~FEpicRtcVideoBufferMultiFormat() = default;
 
 		virtual int GetWidth() override;
@@ -97,7 +77,7 @@ namespace UE::PixelStreaming2
 		IPixelCaptureOutputFrame* RequestFormat(int32 Format) const;
 
 	private:
-		int32 LayerIndex;
+		FIntPoint Resolution;
 		// we want the frame buffer to always refer to the same frame. so the first request for a format
 		// will fill this cache.
 		mutable TMap<int32, TSharedPtr<IPixelCaptureOutputFrame>> CachedFormat;

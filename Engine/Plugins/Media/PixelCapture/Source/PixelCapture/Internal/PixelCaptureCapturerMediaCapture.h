@@ -77,12 +77,12 @@ protected:
 		FVector2D											   CropV) override;
 
 	virtual void OnFrameCaptured_RenderingThread(
-		const FCaptureBaseData& InBaseData,
-		TSharedPtr<FMediaCaptureUserData,ESPMode::ThreadSafe> InUserData,
-		void* InBuffer,
-		int32 Width,
-		int32 Height,
-		int32 BytesPerRow) override;
+		const FCaptureBaseData&								   InBaseData,
+		TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData,
+		void*												   InBuffer,
+		int32												   Width,
+		int32												   Height,
+		int32												   BytesPerRow) override;
 
 	virtual bool ShouldCaptureRHIResource() const override
 	{
@@ -92,11 +92,11 @@ protected:
 	virtual bool SupportsAnyThreadCapture() const
 	{
 #if PLATFORM_MAC
-		// On Mac, Media Capture must capture cpu frames on the render thread. 
-		// This is because MediaCapture Lock_Unsafe uses RHIMapStagingSurface 
+		// On Mac, Media Capture must capture cpu frames on the render thread.
+		// This is because MediaCapture Lock_Unsafe uses RHIMapStagingSurface
 		// which needs to run on the rendering thread with Metal.
 		return Format == PixelCaptureBufferFormat::FORMAT_RHI;
-#else // PLATFORM_MAC
+#else  // PLATFORM_MAC
 		return true;
 #endif // PLATFORM_MAC
 	}
@@ -105,7 +105,7 @@ protected:
 	virtual void				WaitForGPU(FRHITexture* InRHITexture) override;
 
 private:
-	int32					  Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
+	int32 Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
 
 	TDeque<FGPUFenceRHIRef> Fences;
 
@@ -121,10 +121,10 @@ class PIXELCAPTURE_API FPixelCaptureCapturerMediaCapture : public FPixelCaptureC
 {
 public:
 	/**
-	 * Creates a new Capturer capturing the input frame at the given scale.
-	 * @param InScale The scale of the resulting output capture.
+	 * Creates a new Capturer capturing the input frame at the given resolution.
+	 * @param InOutputResolution The resolution of the resulting output capture.
 	 */
-	static TSharedPtr<FPixelCaptureCapturerMediaCapture> Create(float InScale, int32 InFormat);
+	static TSharedPtr<FPixelCaptureCapturerMediaCapture> Create(FIntPoint InOutputResolution, int32 InFormat);
 	virtual ~FPixelCaptureCapturerMediaCapture() override;
 
 protected:
@@ -134,11 +134,11 @@ protected:
 
 private:
 	uint64 LastFrameCounterRenderThread = 0;
-	float Scale = 1.0f;
-	int32 Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
-	bool  bMediaCaptureInitialized = false;
+	FIntPoint OutputResolution;
+	int32	  Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
+	bool	  bMediaCaptureInitialized = false;
 
-	FPixelCaptureCapturerMediaCapture(float InScale, int32 InFormat);
+	FPixelCaptureCapturerMediaCapture(FIntPoint InOutputResolution, int32 InFormat);
 	void InitializeMediaCapture();
 
 	UPROPERTY(Transient)

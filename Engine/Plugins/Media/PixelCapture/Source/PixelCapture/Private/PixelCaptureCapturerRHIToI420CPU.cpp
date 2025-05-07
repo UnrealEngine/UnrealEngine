@@ -11,13 +11,13 @@
 
 #include "libyuv/convert.h"
 
-TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> FPixelCaptureCapturerRHIToI420CPU::Create(float InScale)
+TSharedPtr<FPixelCaptureCapturerRHIToI420CPU> FPixelCaptureCapturerRHIToI420CPU::Create(FIntPoint InOutputResolution)
 {
-	return TSharedPtr<FPixelCaptureCapturerRHIToI420CPU>(new FPixelCaptureCapturerRHIToI420CPU(InScale));
+	return TSharedPtr<FPixelCaptureCapturerRHIToI420CPU>(new FPixelCaptureCapturerRHIToI420CPU(InOutputResolution));
 }
 
-FPixelCaptureCapturerRHIToI420CPU::FPixelCaptureCapturerRHIToI420CPU(float InScale)
-	: Scale(InScale)
+FPixelCaptureCapturerRHIToI420CPU::FPixelCaptureCapturerRHIToI420CPU(FIntPoint InOutputResolution)
+	: OutputResolution(InOutputResolution)
 {
 }
 
@@ -27,20 +27,15 @@ FPixelCaptureCapturerRHIToI420CPU::~FPixelCaptureCapturerRHIToI420CPU()
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIToI420CPU::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
-	const int32 Width = InputWidth * Scale;
-	const int32 Height = InputHeight * Scale;
-	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(Width, Height));
+	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(OutputResolution.X, OutputResolution.Y));
 }
 
 #if 1
 // Old code path that uses a FRHIGPUTextureReadback. This seems to induce extra latency but does not introduce screen tearing
 void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 InputHeight)
 {
-	const int32 Width = InputWidth * Scale;
-	const int32 Height = InputHeight * Scale;
-
 	FRHITextureCreateDesc TextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), Width, Height, EPixelFormat::PF_B8G8R8A8)
+		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), OutputResolution.X, OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::RenderTargetable)
 			.SetInitialState(ERHIAccess::CopySrc)
@@ -140,11 +135,8 @@ void FPixelCaptureCapturerRHIToI420CPU::OnRHIStageComplete(TSharedPtr<IPixelCapt
 
 void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 InputHeight)
 {
-	const int32 Width = InputWidth * Scale;
-	const int32 Height = InputHeight * Scale;
-
 	FRHITextureCreateDesc StagingTextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), Width, Height, EPixelFormat::PF_B8G8R8A8)
+		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), OutputResolution.X, OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::RenderTargetable)
 			.SetInitialState(ERHIAccess::CopySrc)
@@ -161,7 +153,7 @@ void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 Input
 
 	StagingTexture = RHICreateTexture(StagingTextureDesc);
 
-	FRHITextureCreateDesc ReadbackTextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU ReadbackTexture"), Width, Height, EPixelFormat::PF_B8G8R8A8)
+	FRHITextureCreateDesc ReadbackTextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU ReadbackTexture"), OutputResolution.X, OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
 													.SetClearValue(FClearValueBinding::None)
 													.SetFlags(ETextureCreateFlags::CPUReadback | ETextureCreateFlags::HideInVisualizeTexture)
 													.SetInitialState(ERHIAccess::CopyDest)

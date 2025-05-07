@@ -95,15 +95,12 @@ void FPixelCaptureCapturer::Capture(const IPixelCaptureInputFrame& InputFrame)
 		return;
 	}
 
-	const int32 InputWidth = InputFrame.GetWidth();
-	const int32 InputHeight = InputFrame.GetHeight();
-
 	if (!IsInitialized())
 	{
-		Initialize(InputWidth, InputHeight);
+		Initialize(InputFrame.GetWidth(), InputFrame.GetHeight());
 	}
 
-	checkf(InputWidth == ExpectedInputWidth && InputHeight == ExpectedInputHeight, TEXT("Capturer input resolution changes are not supported"));
+	checkf(InputFrame.GetWidth() == ExpectedInputWidth && InputFrame.GetHeight() == ExpectedInputHeight, TEXT("Capturer input resolution changes are not supported"));
 
 	TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer = Buffer->LockProduceBuffer();
 	if (!OutputBuffer)
@@ -119,7 +116,6 @@ void FPixelCaptureCapturer::Capture(const IPixelCaptureInputFrame& InputFrame)
 
 void FPixelCaptureCapturer::Initialize(int32 InputWidth, int32 InputHeight)
 {
-	checkf(InputWidth > 0 && InputHeight > 0, TEXT("Capture should be initialized with non-zero resolution."));
 	Buffer = MakeUnique<UE::PixelCapture::FOutputFrameBuffer>();
 	Buffer->Reset(3, 32, [this, InputWidth, InputHeight]() { return TSharedPtr<IPixelCaptureOutputFrame>(CreateOutputBuffer(InputWidth, InputHeight)); });
 	ExpectedInputWidth = InputWidth;

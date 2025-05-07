@@ -106,11 +106,15 @@ namespace UE::PixelStreaming2
 		FrameCapturer->Capture(InputFrame);
 	}
 
-	TSharedPtr<IPixelCaptureOutputFrame> FVideoCapturer::RequestFormat(int32 Format, int32 LayerIndex)
+	TSharedPtr<IPixelCaptureOutputFrame> FVideoCapturer::RequestFormat(int32 Format, TOptional<FIntPoint> Resolution)
 	{
 		if (FrameCapturer != nullptr)
 		{
-			return FrameCapturer->RequestFormat(Format, LayerIndex);
+			if (!Resolution.IsSet())
+			{
+				Resolution = { LastFrameWidth, LastFrameHeight };
+			}
+			return FrameCapturer->WaitForFormat(Format, *Resolution);
 		}
 		return nullptr;
 	}
@@ -144,14 +148,7 @@ namespace UE::PixelStreaming2
 			FrameCapturer = nullptr;
 		}
 
-		TArray<float> LayerScaling;
-		for (auto& Layer : UE::PixelStreaming2::GetSimulcastParameters())
-		{
-			LayerScaling.Add(1.0f / Layer.Scaling);
-		}
-		LayerScaling.Sort([](float ScaleA, float ScaleB) { return ScaleA < ScaleB; });
-
-		FrameCapturer = FPixelCaptureCapturerMultiFormat::Create(this, LayerScaling);
+		FrameCapturer = FPixelCaptureCapturerMultiFormat::Create(this);
 		CaptureCompleteHandle = FrameCapturer->OnComplete.AddRaw(this, &FVideoCapturer::OnCaptureComplete);
 	}
 
@@ -160,7 +157,7 @@ namespace UE::PixelStreaming2
 		OnFrameCaptured.Broadcast();
 	}
 
-	TSharedPtr<FPixelCaptureCapturer> FVideoCapturer::CreateCapturer(int32 FinalFormat, float FinalScale)
+	TSharedPtr<FPixelCaptureCapturer> FVideoCapturer::CreateCapturer(int32 FinalFormat, FIntPoint OutputResolution)
 	{
 		OnFrameCapturerCreated.Broadcast();
 
@@ -169,38 +166,38 @@ namespace UE::PixelStreaming2
 			switch (FinalFormat)
 			{
 				case PixelCaptureBufferFormat::FORMAT_RHI:
-					if (VideoProducer && VideoProducer->IsFrameAlreadyCopied() && FinalScale == 1.0)
+					if (VideoProducer && VideoProducer->IsFrameAlreadyCopied() && OutputResolution.X == LastFrameWidth && OutputResolution.Y == LastFrameHeight)
 					{
 						// If we only have a single layer (and it's scale is 1), we can use the no copy capturer
 						// as we know the output from the media capture will already be the correct format and scale
-						return FPixelCaptureCapturerRHINoCopy::Create(FinalScale);
+						return FPixelCaptureCapturerRHINoCopy::Create();
 					}
 					else
 					{
 						if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
 						{
-							return FPixelCaptureCapturerMediaCapture::Create(FinalScale, FinalFormat);
+							return FPixelCaptureCapturerMediaCapture::Create(OutputResolution, FinalFormat);
 						}
 						else
 						{
 							if (UPixelStreaming2PluginSettings::CVarCaptureUseFence.GetValueOnAnyThread())
 							{
-								return FPixelCaptureCapturerRHI::Create(FinalScale);
+								return FPixelCaptureCapturerRHI::Create(OutputResolution);
 							}
 							else
 							{
-								return FPixelCaptureCapturerRHIRDG::Create(FinalScale);
+								return FPixelCaptureCapturerRHIRDG::Create(OutputResolution);
 							}
 						}
 					}
 				case PixelCaptureBufferFormat::FORMAT_I420:
 					if (UPixelStreaming2PluginSettings::CVarUseMediaCapture.GetValueOnAnyThread())
 					{
-						return FPixelCaptureCapturerMediaCapture::Create(FinalScale, FinalFormat);
+						return FPixelCaptureCapturerMediaCapture::Create(OutputResolution, FinalFormat);
 					}
 					else
 					{
-						return FPixelCaptureCapturerRHIToI420CPU::Create(FinalScale);
+						return FPixelCaptureCapturerRHIToI420CPU::Create(OutputResolution);
 					}
 				default:
 					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({0}) for RHI input format", FinalFormat);
@@ -214,7 +211,7 @@ namespace UE::PixelStreaming2
 				case PixelCaptureBufferFormat::FORMAT_RHI:
 					return FPixelCaptureCapturerI420ToRHI::Create();
 				case PixelCaptureBufferFormat::FORMAT_I420:
-					return MakeShared<FPixelCaptureCapturerI420>();
+					return FPixelCaptureCapturerI420::Create();
 				default:
 					UE_LOGFMT(LogPixelStreaming2, Error, "Unsupported final format ({0}) for I420 input format", FinalFormat);
 					return nullptr;

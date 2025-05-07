@@ -8,7 +8,7 @@
 /**
  * A basic capturer for receiving copy-safe RHI Texture frames. This pixel capturer will shortcut the need to copy texture is the input
  * and output frame sizes match
- * 
+ *
  * Input: FPixelCaptureInputFrameRHI
  * Output: FPixelCaptureOutputFrameRHI
  */
@@ -16,19 +16,20 @@ class PIXELCAPTURE_API FPixelCaptureCapturerRHINoCopy : public FPixelCaptureCapt
 {
 public:
 	/**
-	 * Creates a new Capturer capturing the input frame at the given scale.
-	 * @param InScale The scale of the resulting output capture.
+	 * Creates a new capturer that assigns the output frame to the input frame. NOTE: This means this capturer doesn't support resolution or format changes
 	 */
-	static TSharedPtr<FPixelCaptureCapturerRHINoCopy> Create(float InScale);
+	static TSharedPtr<FPixelCaptureCapturerRHINoCopy> Create();
+
+	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes no parameter instead")
+	static TSharedPtr<FPixelCaptureCapturerRHINoCopy> Create(float InScale) { return nullptr; }
+
 	virtual ~FPixelCaptureCapturerRHINoCopy() = default;
 
 protected:
-	virtual FString GetCapturerName() const override { return "RHI No Copy"; }
+	virtual FString					  GetCapturerName() const override { return "RHI No Copy"; }
 	virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
-	virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
+	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	float Scale = 1.0f;
-
-	FPixelCaptureCapturerRHINoCopy(float InScale);
+	FPixelCaptureCapturerRHINoCopy() = default;
 };

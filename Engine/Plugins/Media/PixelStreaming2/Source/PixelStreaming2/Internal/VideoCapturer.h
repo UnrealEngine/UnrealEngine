@@ -22,7 +22,7 @@ namespace UE::PixelStreaming2
 		virtual ~FVideoCapturer();
 
 		// Begin IPixelCaptureCapturerSource Interface
-		virtual TSharedPtr<FPixelCaptureCapturer> CreateCapturer(int32 FinalFormat, float FinalScale) override;
+		virtual TSharedPtr<FPixelCaptureCapturer> CreateCapturer(int32 FinalFormat, FIntPoint OutputResolution) override;
 		// End IPixelCaptureCapturerSource Interface
 
 		bool IsReady() const { return bReady; }
@@ -31,7 +31,7 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FVideoProducer> GetVideoProducer() { return VideoProducer; }
 
-		TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, int32 LayerIndex = -1);
+		TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, TOptional<FIntPoint> Resolution = TOptional<FIntPoint>());
 
 		void ResetFrameCapturer();
 

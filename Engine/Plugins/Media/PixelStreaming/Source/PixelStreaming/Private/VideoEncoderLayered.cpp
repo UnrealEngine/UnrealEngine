@@ -270,8 +270,7 @@ namespace UE::PixelStreaming
 
 			// extract the specific layer frame buffer
 			webrtc::VideoFrame NewFrame(input_image);
-			const int LayerIndex = StreamInfos.size() == 1 ? FrameBuffer->GetNumLayers() - 1 : StreamIdx;
-			rtc::scoped_refptr<FFrameBufferMultiFormat> LayerFrameBuffer = FrameBuffer->GetLayer(LayerIndex);
+			rtc::scoped_refptr<FFrameBufferMultiFormat> LayerFrameBuffer = FrameBuffer->GetLayer({ StreamInfos[StreamIdx].Width, StreamInfos[StreamIdx].Height });
 			NewFrame.set_video_frame_buffer(LayerFrameBuffer);
 
 			// Convert timestamp from RTP 90kHz clock.

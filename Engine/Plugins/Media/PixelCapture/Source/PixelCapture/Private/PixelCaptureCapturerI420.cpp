@@ -5,6 +5,11 @@
 #include "PixelCaptureInputFrameI420.h"
 #include "PixelCaptureBufferFormat.h"
 
+TSharedPtr<FPixelCaptureCapturerI420> FPixelCaptureCapturerI420::Create()
+{
+	return TSharedPtr<FPixelCaptureCapturerI420>(new FPixelCaptureCapturerI420());
+}
+
 void FPixelCaptureCapturerI420::Initialize(int32 InputWidth, int32 InputHeight)
 {
 	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
@@ -24,7 +29,7 @@ void FPixelCaptureCapturerI420::BeginProcess(const IPixelCaptureInputFrame& Inpu
 	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
 	// just copy the input frame
-	const FPixelCaptureInputFrameI420& SourceFrame = StaticCast<const FPixelCaptureInputFrameI420&>(InputFrame);
+	const FPixelCaptureInputFrameI420&		 SourceFrame = StaticCast<const FPixelCaptureInputFrameI420&>(InputFrame);
 	TSharedPtr<FPixelCaptureOutputFrameI420> OutputI420Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameI420>(OutputBuffer);
 	OutputI420Buffer->GetI420Buffer()->Copy(*SourceFrame.GetBuffer());
 

@@ -14,10 +14,13 @@ class PIXELCAPTURE_API FPixelCaptureCapturerRHI : public FPixelCaptureCapturer, 
 {
 public:
 	/**
-	 * Creates a new Capturer capturing the input frame at the given scale.
-	 * @param InScale The scale of the resulting output capture.
+	 * Creates a new Capturer capturing the input frame at the given resolution.
 	 */
-	static TSharedPtr<FPixelCaptureCapturerRHI> Create(float InScale);
+	static TSharedPtr<FPixelCaptureCapturerRHI> Create(FIntPoint InOutputResolution);
+
+	UE_DEPRECATED(5.7, "Create taking a scale has been deprecated. Please use Create that takes an FIntPoint resolution")
+	static TSharedPtr<FPixelCaptureCapturerRHI> Create(float InScale) { return nullptr; }
+
 	virtual ~FPixelCaptureCapturerRHI() = default;
 
 protected:
@@ -26,11 +29,11 @@ protected:
 	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
-	float Scale = 1.0f;
+	FIntPoint OutputResolution;
 
 	ERHIInterfaceType RHIType;
 
-	FPixelCaptureCapturerRHI(float InScale);
+	FPixelCaptureCapturerRHI(FIntPoint InOutputResolution);
 	void CheckComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer, FGPUFenceRHIRef Fence);
 	void OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 };

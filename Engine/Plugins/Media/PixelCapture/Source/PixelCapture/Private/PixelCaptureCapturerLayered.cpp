@@ -5,35 +5,45 @@
 #include "PixelCapturePrivate.h"
 #include "Misc/ScopeLock.h"
 
-TSharedPtr<FPixelCaptureCapturerLayered> FPixelCaptureCapturerLayered::Create(IPixelCaptureCapturerSource* InCapturerSource, int32 InDestinationFormat, TArray<float> LayerScales)
+TSharedPtr<FPixelCaptureCapturerLayered> FPixelCaptureCapturerLayered::Create(IPixelCaptureCapturerSource* InCapturerSource, int32 InDestinationFormat, TArray<FIntPoint> InOutputResolutions)
 {
-	return TSharedPtr<FPixelCaptureCapturerLayered>(new FPixelCaptureCapturerLayered(InCapturerSource, InDestinationFormat, LayerScales));
-}
+	TSharedPtr<FPixelCaptureCapturerLayered> LayeredCapturer = TSharedPtr<FPixelCaptureCapturerLayered>(new FPixelCaptureCapturerLayered(InCapturerSource, InDestinationFormat));
 
-FPixelCaptureCapturerLayered::FPixelCaptureCapturerLayered(IPixelCaptureCapturerSource* InCapturerSource, int32 InDestinationFormat, TArray<float> InLayerScales)
-	: CapturerSource(InCapturerSource)
-	, DestinationFormat(InDestinationFormat)
-	, LayerScales(InLayerScales)
-{
-}
-
-TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerLayered::ReadOutput(int32 LayerIndex)
-{
-	FScopeLock LayersLock(&LayersGuard);
-	if (!LayerCapturers.IsEmpty() && LayerCapturers.Num() > LayerIndex)
+	for (FIntPoint OutputResolution : InOutputResolutions)
 	{
-		return LayerCapturers[LayerIndex]->ReadOutput();
+		TSharedPtr<FPixelCaptureCapturer> CaptureProcess = InCapturerSource->CreateCapturer(InDestinationFormat, OutputResolution);
+		CaptureProcess->OnComplete.AddSP(LayeredCapturer.ToSharedRef(), &FPixelCaptureCapturerLayered::OnCaptureComplete);
+		LayeredCapturer->LayerCapturers.Add(OutputResolution, CaptureProcess);
 	}
 
-	UE_LOG(LogPixelCapture, Warning, TEXT("No capturer configured for LayerIndex (%d)!"), LayerIndex);
-	return nullptr;
+	return LayeredCapturer;
 }
 
-void FPixelCaptureCapturerLayered::AddLayer(float Scale)
+TSharedPtr<FPixelCaptureCapturerLayered> FPixelCaptureCapturerLayered::Create(IPixelCaptureCapturerSource* InCapturerSource, int32 InDestinationFormat, TArray<float> InLayerScales)
 {
-	TSharedPtr<FPixelCaptureCapturer> CaptureProcess = CapturerSource->CreateCapturer(DestinationFormat, Scale);
+	return TSharedPtr<FPixelCaptureCapturerLayered>(new FPixelCaptureCapturerLayered(InCapturerSource, InDestinationFormat));
+}
+
+FPixelCaptureCapturerLayered::FPixelCaptureCapturerLayered(IPixelCaptureCapturerSource* InCapturerSource, int32 InDestinationFormat)
+	: CapturerSource(InCapturerSource)
+	, DestinationFormat(InDestinationFormat)
+{
+}
+
+TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturerLayered::ReadOutput(FIntPoint LayerSize)
+{
+	FScopeLock LayersLock(&LayersGuard);
+	if (LayerCapturers.Contains(LayerSize))
+	{
+		return LayerCapturers[LayerSize]->ReadOutput();
+	}
+
+	// A user has requested output for a resolution that hasn't been captured yet. Create a capturer for that resolution
+	TSharedPtr<FPixelCaptureCapturer> CaptureProcess = CapturerSource->CreateCapturer(DestinationFormat, LayerSize);
 	CaptureProcess->OnComplete.AddSP(AsShared(), &FPixelCaptureCapturerLayered::OnCaptureComplete);
-	LayerCapturers.Add(CaptureProcess);
+	LayerCapturers.Add(LayerSize, CaptureProcess);
+
+	return nullptr;
 }
 
 void FPixelCaptureCapturerLayered::OnCaptureComplete()
@@ -47,21 +57,7 @@ void FPixelCaptureCapturerLayered::Capture(const IPixelCaptureInputFrame& Source
 	TArray<TSharedPtr<FPixelCaptureCapturer>> TempLayerCapturers;
 	{
 		FScopeLock LayersLock(&LayersGuard);
-
-		// initial setup. Should only be called on the first frame.
-		// We do this lazily because CreateCaptureProcess is a pure virtual function
-		// so we cannot call it in our constructor. Another option would be to
-		// require the user to call a SetupLayers method or something but that
-		// could be prone to errors.
-		if (LayerCapturers.IsEmpty())
-		{
-			for (auto& Scale : LayerScales)
-			{
-				AddLayer(Scale);
-			}
-		}
-
-		TempLayerCapturers = LayerCapturers;
+		LayerCapturers.GenerateValueArray(TempLayerCapturers);
 	}
 
 	// capture the frame for encoder use

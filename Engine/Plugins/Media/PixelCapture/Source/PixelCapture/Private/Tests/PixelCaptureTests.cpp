@@ -49,13 +49,13 @@ namespace
 
 	struct FMockCapturer : public FPixelCaptureCapturer
 	{
-		int32 Format;
-		float Scale;
-		bool AutoComplete;
+		int32	  Format;
+		FIntPoint OutputResolution;
+		bool	  AutoComplete;
 
-		FMockCapturer(int32 InFormat, float InScale, bool InAutoComplete)
+		FMockCapturer(int32 InFormat, FIntPoint InOutputResolution, bool InAutoComplete)
 			: Format(InFormat)
-			, Scale(InScale)
+			, OutputResolution(InOutputResolution)
 			, AutoComplete(InAutoComplete)
 		{
 		}
@@ -72,10 +72,10 @@ namespace
 			SetIsBusy(true);
 
 			check(InputFrame.GetType() == StaticCast<int32>(EMockFormats::Input));
-			const FMockInput& Input = StaticCast<const FMockInput&>(InputFrame);
+			const FMockInput&		Input = StaticCast<const FMockInput&>(InputFrame);
 			TSharedPtr<FMockOutput> Output = StaticCastSharedPtr<FMockOutput>(OutputBuffer);
-			Output->Width = Input.Width * Scale;
-			Output->Height = Input.Height * Scale;
+			Output->Width = OutputResolution.X;
+			Output->Height = OutputResolution.Y;
 			Output->MagicData = Input.MagicData;
 
 			if (AutoComplete)
@@ -100,19 +100,19 @@ namespace
 
 	struct FMockCaptureSource : public IPixelCaptureCapturerSource
 	{
-		TAtomic<int> FrameCompleteCount = 0;
+		TAtomic<int>			  FrameCompleteCount = 0;
 		TMap<FMockCapturer*, int> LayerCompleteCounts;
-		FCriticalSection CountSection;
+		FCriticalSection		  CountSection;
 
 		virtual ~FMockCaptureSource() = default;
 
-		virtual TSharedPtr<FPixelCaptureCapturer> CreateCapturer(int32 FinalFormat, float FinalScale) override
+		virtual TSharedPtr<FPixelCaptureCapturer> CreateCapturer(int32 FinalFormat, FIntPoint OutputResolution) override
 		{
 			checkf(FinalFormat == StaticCast<int32>(EMockFormats::Output1)
 					|| FinalFormat == StaticCast<int32>(EMockFormats::Output2)
 					|| FinalFormat == StaticCast<int32>(EMockFormats::Output3),
 				TEXT("Unknown destination format."));
-			TSharedPtr<FMockCapturer> NewCapturer = MakeShared<FMockCapturer>(FinalFormat, FinalScale, true);
+			TSharedPtr<FMockCapturer> NewCapturer = MakeShared<FMockCapturer>(FinalFormat, OutputResolution, true);
 			{
 				FScopeLock Lock(&CountSection);
 				LayerCompleteCounts.Add(NewCapturer.Get(), 0);
@@ -134,7 +134,7 @@ namespace UE::PixelCapture
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(MultiCaptureTest, "System.Plugins.PixelCapture.MultiCaptureTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool MultiCaptureTest::RunTest(const FString& Parameters)
 	{
-		const TArray<float> Scales = { 1.0f, 0.5f, 0.25f };
+		const TArray<FIntPoint> Resolutions = { { 1024, 768 }, { 512, 384 }, { 256, 192 } };
 
 		// NOTE: resolution changes with the same capturer are not supported and the capturer will assert.
 		// ideally we would make sure that assert gets fired but AddExpectedError only works on error logs
@@ -163,9 +163,12 @@ namespace UE::PixelCapture
 
 		FMockCaptureSource CaptureSource;
 
-		// testing simple layered capturer
+		// testing simple layered capturer with resolutions known at construction
 		{
-			TSharedPtr<FPixelCaptureCapturerLayered> LayeredCapturer = FPixelCaptureCapturerLayered::Create(&CaptureSource, StaticCast<int32>(EMockFormats::Output1), Scales);
+			CaptureSource.FrameCompleteCount = 0;
+			CaptureSource.LayerCompleteCounts.Empty();
+
+			TSharedPtr<FPixelCaptureCapturerLayered> LayeredCapturer = FPixelCaptureCapturerLayered::Create(&CaptureSource, StaticCast<int32>(EMockFormats::Output1), Resolutions);
 			LayeredCapturer->OnComplete.AddLambda([&]() { CaptureSource.FrameCompleteCount++; });
 			LayeredCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
 			TestTrue("Frame complete callback called once.", CaptureSource.FrameCompleteCount == 3);
@@ -173,15 +176,46 @@ namespace UE::PixelCapture
 			{
 				TestTrue(FString::Printf(TEXT("Layer %p called complete callback once."), CaptureComplete.Key), CaptureComplete.Value == 1);
 			}
-			for (int i = 0; i < Scales.Num(); ++i)
+			for (int i = 0; i < Resolutions.Num(); ++i)
 			{
-				TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(LayeredCapturer->ReadOutput(i));
+				TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(LayeredCapturer->ReadOutput(Resolutions[i]));
 				TestTrue(FString::Printf(TEXT("Layer %d has output with correct values."), i),
-					Layer->Width == InputWidth * Scales[i] && Layer->Height == InputHeight * Scales[i] && Layer->MagicData == InputMagicData);
+					Layer && Layer->Width == Resolutions[i].X && Layer->Height == Resolutions[i].Y && Layer->MagicData == InputMagicData);
 			}
 		}
 
-		TSharedPtr<FPixelCaptureCapturerMultiFormat> FormatCapturer = FPixelCaptureCapturerMultiFormat::Create(&CaptureSource, Scales);
+		// testing simple layered capturer with resolutions NOT known during construction
+		{
+			CaptureSource.FrameCompleteCount = 0;
+			CaptureSource.LayerCompleteCounts.Empty();
+
+			TSharedPtr<FPixelCaptureCapturerLayered> LayeredCapturer = FPixelCaptureCapturerLayered::Create(&CaptureSource, StaticCast<int32>(EMockFormats::Output1));
+			LayeredCapturer->OnComplete.AddLambda([&]() { CaptureSource.FrameCompleteCount++; });
+			LayeredCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
+			TestTrue("Frame complete callback not called as there's no known output resolutions.", CaptureSource.FrameCompleteCount == 0);
+			for (int i = 0; i < Resolutions.Num(); ++i)
+			{
+				// Read output will implicitly create a capturer for this resolution as it hasn't seen it before
+				TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(LayeredCapturer->ReadOutput(Resolutions[i]));
+				TestTrue(FString::Printf(TEXT("Layer %d has no output"), i), !Layer.IsValid());
+			}
+
+			LayeredCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
+			TestTrue("Frame complete callback called once per output resolution.", CaptureSource.FrameCompleteCount == 3);
+
+			for (TMap<FMockCapturer*, int>::ElementType& CaptureComplete : CaptureSource.LayerCompleteCounts)
+			{
+				TestTrue(FString::Printf(TEXT("Layer %p called complete callback once."), CaptureComplete.Key), CaptureComplete.Value == 1);
+			}
+			for (int i = 0; i < Resolutions.Num(); ++i)
+			{
+				TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(LayeredCapturer->ReadOutput(Resolutions[i]));
+				TestTrue(FString::Printf(TEXT("Layer %d has output with correct values."), i),
+					Layer && Layer->Width == Resolutions[i].X && Layer->Height == Resolutions[i].Y && Layer->MagicData == InputMagicData);
+			}
+		}
+
+		TSharedPtr<FPixelCaptureCapturerMultiFormat> FormatCapturer = FPixelCaptureCapturerMultiFormat::Create(&CaptureSource, Resolutions);
 
 		// testing mutli format capture
 		{
@@ -189,9 +223,8 @@ namespace UE::PixelCapture
 
 			// test that WaitForFormat will time out
 			{
-				AddExpectedMessage(TEXT("No capturer configured for LayerIndex (0)!"), EAutomationExpectedMessageFlags::MatchType::Exact, 1, false);
 				const double PreWaitSeconds = FPlatformTime::Seconds();
-				FormatCapturer->WaitForFormat(TestFormat, 0, 500);
+				FormatCapturer->WaitForFormat(TestFormat, Resolutions[0], 500);
 				const double DeltaSeconds = FPlatformTime::Seconds() - PreWaitSeconds;
 				TestTrue("WaitForFormat times out in a reasonable time.", FMath::Abs(DeltaSeconds) < 600);
 			}
@@ -199,18 +232,16 @@ namespace UE::PixelCapture
 			// Test output after implicit format add from WaitForFormat
 			{
 				FormatCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
-				TestTrue("MultiFormat Capturer reports correct layer count after input.", FormatCapturer->GetNumLayers() == Scales.Num());
-				for (int i = 0; i < Scales.Num(); ++i)
+				TestTrue("MultiFormat Capturer reports correct layer count after input.", FormatCapturer->GetNumLayers() == Resolutions.Num());
+				for (int i = 0; i < Resolutions.Num(); ++i)
 				{
-					TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(FormatCapturer->RequestFormat(TestFormat, i));
-					TestTrue(FString::Printf(TEXT("MultiFormat Capturer reports correct layer %d width after input."), i), FormatCapturer->GetWidth(i) == InputWidth * Scales[i]);
-					TestTrue(FString::Printf(TEXT("MultiFormat Capturer reports correct layer %d height after input."), i), FormatCapturer->GetHeight(i) == InputHeight * Scales[i]);
+					TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(FormatCapturer->RequestFormat(TestFormat, Resolutions[i]));
 					TestTrue(FString::Printf(TEXT("Format %d Layer %d has output with correct values."), TestFormat, i),
-						Layer->Width == InputWidth * Scales[i] && Layer->Height == InputHeight * Scales[i] && Layer->MagicData == InputMagicData);
+						Layer && Layer->Width == Resolutions[i].X && Layer->Height == Resolutions[i].Y && Layer->MagicData == InputMagicData);
 				}
 			}
 
-			TestTrue("WaitForFormat returns not null after frame input.", FormatCapturer->WaitForFormat(TestFormat, 0, 10) != nullptr);
+			TestTrue("WaitForFormat returns not null after frame input.", FormatCapturer->WaitForFormat(TestFormat, Resolutions[0], 10) != nullptr);
 		}
 
 		// test explicit format add
@@ -218,11 +249,11 @@ namespace UE::PixelCapture
 			const int32 TestFormat = StaticCast<int>(EMockFormats::Output2);
 			FormatCapturer->AddOutputFormat(TestFormat);
 			FormatCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
-			for (int i = 0; i < Scales.Num(); ++i)
+			for (int i = 0; i < Resolutions.Num(); ++i)
 			{
-				TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(FormatCapturer->RequestFormat(TestFormat, i));
+				TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(FormatCapturer->RequestFormat(TestFormat, Resolutions[i]));
 				TestTrue(FString::Printf(TEXT("Format %d Layer %d has output with correct values."), TestFormat, i),
-					Layer->Width == InputWidth * Scales[i] && Layer->Height == InputHeight * Scales[i] && Layer->MagicData == InputMagicData);
+					Layer && Layer->Width == Resolutions[i].X && Layer->Height == Resolutions[i].Y && Layer->MagicData == InputMagicData);
 			}
 		}
 
@@ -234,11 +265,11 @@ namespace UE::PixelCapture
 			auto CheckFormats = { StaticCast<int>(EMockFormats::Output1), StaticCast<int>(EMockFormats::Output2) };
 			for (auto& TestFormat : CheckFormats)
 			{
-				for (int i = 0; i < Scales.Num(); ++i)
+				for (int i = 0; i < Resolutions.Num(); ++i)
 				{
-					TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(FormatCapturer->RequestFormat(TestFormat, i));
+					TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(FormatCapturer->RequestFormat(TestFormat, Resolutions[i]));
 					TestTrue(FString::Printf(TEXT("Format %d Layer %d has output with correct values."), TestFormat, i),
-						Layer->Width == InputWidth * Scales[i] && Layer->Height == InputHeight * Scales[i] && Layer->MagicData == InputMagicData2);
+						Layer && Layer->Width == Resolutions[i].X && Layer->Height == Resolutions[i].Y && Layer->MagicData == InputMagicData2);
 				}
 			}
 		}
@@ -249,7 +280,7 @@ namespace UE::PixelCapture
 			CaptureSource.LayerCompleteCounts.Empty();
 
 			// new capturer to force clear resolutions
-			FormatCapturer = FPixelCaptureCapturerMultiFormat::Create(&CaptureSource, Scales);
+			FormatCapturer = FPixelCaptureCapturerMultiFormat::Create(&CaptureSource, Resolutions);
 			FormatCapturer->OnComplete.AddLambda([&]() { CaptureSource.FrameCompleteCount++; });
 
 			FormatCapturer->AddOutputFormat(StaticCast<int>(EMockFormats::Output1));
