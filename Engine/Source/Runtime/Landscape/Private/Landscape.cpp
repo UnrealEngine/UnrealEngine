@@ -5316,14 +5316,14 @@ bool ULandscapeInfo::ModifyObject(UObject* InObject, bool bAlwaysMarkDirty)
 	return bWasAddedToModifiedPackages;
 }
 
-void ULandscapeInfo::DeleteActorWhenApplyingModifiedStatus(AActor* InActor)
+void ULandscapeInfo::DeleteActorWhenApplyingModifiedStatus(AActor* InActor, bool bInAllowUI)
 {
 	check(InActor->GetWorld() && InActor->GetWorld()->WorldType == EWorldType::Editor);
 
 	// If we can mark the package dirty, then we can also delete it right away.  If we can't, then enqueue it for deletion at the same time as other deferred package dirtying.
 	if (InActor->MarkPackageDirty())
 	{
-		GUnrealEd->DeleteActors({ InActor }, InActor->GetWorld(), GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
+		UE::Landscape::DeleteActors({ InActor }, InActor->GetWorld(), bInAllowUI);
 	}
 	else
 	{
@@ -5333,12 +5333,18 @@ void ULandscapeInfo::DeleteActorWhenApplyingModifiedStatus(AActor* InActor)
 
 void ULandscapeInfo::ProcessDeferredDeletions()
 {
+	TArray<AActor*> FinalActorsToDelete;
+	FinalActorsToDelete.Reserve(ActorsToDelete.Num());
 	for (TWeakObjectPtr<AActor> WeakActorPtr : ActorsToDelete)
 	{
 		if (AActor* Actor = WeakActorPtr.Get())
 		{
-			GUnrealEd->DeleteActors({ Actor }, Actor->GetWorld(), GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
+			FinalActorsToDelete.Add(Actor);
 		}
+	}
+	if (!FinalActorsToDelete.IsEmpty())
+	{
+		ensure(UE::Landscape::DeleteActors(FinalActorsToDelete, FinalActorsToDelete[0]->GetWorld(), /* bInAllowUI = */true));
 	}
 	ActorsToDelete.Empty();
 }

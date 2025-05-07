@@ -12,8 +12,11 @@
 #include "TextureResource.h"
 
 #if WITH_EDITOR
+#include "Algo/AllOf.h"
+#include "Algo/ForEach.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/UnrealEdEngine.h"
 #include "EditorDirectories.h"
 #include "Engine/Texture2D.h"
 #include "MaterialDomain.h"
@@ -21,6 +24,8 @@
 #include "LandscapeMaterialInstanceConstant.h"
 #include "LandscapeSettings.h"
 #include "ObjectTools.h"
+#include "Selection.h"
+#include "UnrealEdGlobals.h"
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -544,6 +549,26 @@ FString ConvertTargetLayerNamesToString(const TArrayView<const FName>& InTargetL
 	TArray<FString> TargetLayerStrings;
 	Algo::Transform(InTargetLayerNames, TargetLayerStrings, [](FName InTargetLayerName) { return InTargetLayerName.ToString(); });
 	return *FString::Join(TargetLayerStrings, TEXT(","));
+}
+
+bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool bInAllowUI)
+{
+	bool bSuccess = true;
+	check(Algo::AllOf(InActorsToDelete, [InWorld](AActor* Actor) { return (Actor != nullptr) && (Actor->GetWorld() == InWorld); }));
+	// If UI is allowed, prefer UUnrealEdEngine::DeleteActors, which handles references to the actor being deleted and asks the user what to do about it :
+	if (bInAllowUI && GUnrealEd && GUnrealEd->GetSelectedActors() && GUnrealEd->GetSelectedActors()->GetElementSelectionSet())
+	{
+		bSuccess = GUnrealEd->DeleteActors(InActorsToDelete, InWorld, GUnrealEd->GetSelectedActors()->GetElementSelectionSet());
+	}
+	else
+	{
+		Algo::ForEach(InActorsToDelete, [InWorld, &bSuccess](AActor* Actor)
+			{
+				bSuccess &= InWorld->DestroyActor(Actor);
+			});
+	}
+
+	return bSuccess;
 }
 
 #endif // WITH_EDITOR

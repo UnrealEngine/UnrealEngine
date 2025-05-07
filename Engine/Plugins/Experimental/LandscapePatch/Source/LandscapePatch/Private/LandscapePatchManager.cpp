@@ -571,17 +571,12 @@ void ALandscapePatchManager::MigrateToPrioritySystemAndDeleteInternal(bool bAllo
 		// MarkModifiedLandscapesAsDirty, the same place that the deferred dirty state from MarkObjectDirty is finally applied.  This
 		// will leave the scene in a consistent state before and after the user clicks the "Update" button from the landscape check
 		// code.  If the scene is closed without clicking update, it will remain fully un-migrated on disk.
-		LandscapeInfo->DeleteActorWhenApplyingModifiedStatus(this);
+		LandscapeInfo->DeleteActorWhenApplyingModifiedStatus(this, bAllowUI);
 	}
-	else if (UTypedElementSelectionSet* SelectionSet = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>()->GetSelectionSet())
+	else 
 	{
 		// No LandscapeInfo, likely because no OwningLandscape.  Try to delete directly.
-		GUnrealEd->DeleteActors({ this }, GetWorld(), SelectionSet);
-	}
-	else
-	{
-		// No SelectionSet because Editor isn't ready yet.  Print a message and leave the disconnected patch manager in place.
-		UE_LOG(LogLandscapePatch, Display, TEXT("ALandscapePatchManager \"%s\" is unused and can be deleted."), *GetActorLabel(false));
+		UE::Landscape::DeleteActors({ this }, GetWorld(), bAllowUI);
 	}
 }
 

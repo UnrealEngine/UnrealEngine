@@ -295,8 +295,9 @@ public:
 	/**
 	 * Enqueue an actor to be deleted when deferred dirty status from MarkObjectDirty is finally applied.
 	 * @param InActor Actor to delete.
+	 * @param bInAllowUI allows the standard delete actors UX to be displayed, allowing the user to remove lingering reference to these actors, etc.
 	 */
-	LANDSCAPE_API void DeleteActorWhenApplyingModifiedStatus(AActor* InActor);
+	LANDSCAPE_API void DeleteActorWhenApplyingModifiedStatus(AActor* InActor, bool bInAllowUI);
 
 	/** Helper function to invalidate the runtime virtual texture data associated with the specified landscape region. 
 	 *   This forces the dirtied RVT pages to be updated in priority

@@ -13,6 +13,7 @@
 #include "RenderGraphBuilder.h"
 
 enum EShaderPlatform : uint16;
+class AActor;
 class FRDGBuilder;
 class FRDGEventName;
 class ULandscapeComponent;
@@ -21,6 +22,7 @@ class ULandscapeMaterialInstanceConstant;
 class ULevel;
 class UTexture;
 class UTexture2D;
+class UWorld;
 class FTextureResource;
 class FMaterialUpdateContext;
 enum class ELandscapeToolTargetType : uint8;
@@ -353,6 +355,16 @@ LANDSCAPE_API ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailM
 
 /** Concatenates the target layer names in parameter into a string */
 LANDSCAPE_API FString ConvertTargetLayerNamesToString(const TArrayView<const FName>& InTargetLayerNames);
+
+/**
+ * Helper to delete one or multiple actors. 
+ * @param InActorsToDelete the list of actors to delete. Cannot contain null entries and all actors should be part of the world passed in InWorld
+ * @param InWorld world to which all actors to be deleted belong
+ * @param bInAllowUI allows the standard delete actors UX to be displayed, allowing the user to remove lingering reference to these actors, etc.
+ * 
+ * @return true if all actors could be properly deleted
+ */
+LANDSCAPE_API bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool bInAllowUI);
 
 #endif // WITH_EDITOR
 
