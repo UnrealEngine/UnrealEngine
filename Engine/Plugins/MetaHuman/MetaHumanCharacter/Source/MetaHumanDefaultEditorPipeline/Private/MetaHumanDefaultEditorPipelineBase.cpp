@@ -36,6 +36,7 @@
 #include "Editor/EditorEngine.h"
 #include "EditorAssetLibrary.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "Logging/StructuredLog.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
