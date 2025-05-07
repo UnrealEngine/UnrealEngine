@@ -74,8 +74,15 @@ namespace UnrealBuildTool
 			}
 
 			// set up logging (taken from BuildMode)
-			FileReference LogFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Log_GPF.txt");
-			Log.AddFileWriter("DefaultLogTraceListener", LogFile);
+			if (!Log.HasFileWriter())
+			{
+				FileReference LogFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Log_GPF.txt");
+				Log.AddFileWriter("DefaultLogTraceListener", LogFile);
+			}
+			else
+			{
+				Log.RemoveStartupTraceListener();
+			}
 
 			// Parse rocket-specific arguments.
 			FileReference? ProjectFile;
