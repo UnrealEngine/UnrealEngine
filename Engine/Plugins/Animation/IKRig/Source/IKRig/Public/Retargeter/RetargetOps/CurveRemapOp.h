@@ -144,6 +144,7 @@ class UCurveRemapOp : public URetargetOpBase
 	{
 		OutInstancedStruct.InitializeAs(FIKRetargetCurveRemapOp::StaticStruct());
 		FIKRetargetCurveRemapOp& NewOp = OutInstancedStruct.GetMutable<FIKRetargetCurveRemapOp>();
+		NewOp.SetEnabled(bIsEnabled);
 		NewOp.Settings.CurvesToRemap = CurvesToRemap;
 		NewOp.Settings.bCopyAllSourceCurves = bCopyAllSourceCurves;
 	};

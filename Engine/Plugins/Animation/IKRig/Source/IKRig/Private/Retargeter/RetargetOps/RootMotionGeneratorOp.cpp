@@ -333,6 +333,7 @@ void URootMotionGeneratorOp::ConvertToInstancedStruct(FInstancedStruct& OutInsta
 {
 	OutInstancedStruct.InitializeAs(FIKRetargetRootMotionOp::StaticStruct());
 	FIKRetargetRootMotionOp& NewOp = OutInstancedStruct.GetMutable<FIKRetargetRootMotionOp>();
+	NewOp.SetEnabled(bIsEnabled);
 	NewOp.Settings.SourceRoot.BoneName = SourceRootBone;
 	NewOp.Settings.TargetRoot.BoneName = TargetRootBone;
 	NewOp.Settings.TargetPelvis.BoneName = TargetPelvisBone;

@@ -233,6 +233,7 @@ public:
 	{
 		OutInstancedStruct.InitializeAs(FIKRetargetPinBoneOp::StaticStruct());
 		FIKRetargetPinBoneOp& NewOp = OutInstancedStruct.GetMutable<FIKRetargetPinBoneOp>();
+		NewOp.SetEnabled(bIsEnabled);
 		NewOp.Settings.BonesToPin = BonesToPin;
 		NewOp.Settings.SkeletonToCopyFrom = PinTo;
 		NewOp.Settings.bCopyTranslation = bCopyTranslation;
