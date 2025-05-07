@@ -181,6 +181,45 @@ enum class EMetaSoundFrontendGraphCommentMoveMode : uint8
 	NoGroupMovement UMETA(DisplayName = "Comment")
 };
 
+/**
+  * Migratory type to avoid adding dependency on Slate FDeprecateSlateVector2D, and by extension,
+  * bring in unnecessary Engine dependencies therein.  At one point, this dependency was incorrectly
+  * added leading to in-determinant serialization as either a double or a float vector. This type
+  * exists to resolve that discrepancy properly. Considered soft deprecated and not to be used for runtime.
+ */
+USTRUCT()
+struct FMetasoundCommentNodeIntVector : public FIntVector2
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+	UE_API FMetasoundCommentNodeIntVector() = default;
+	UE_API FMetasoundCommentNodeIntVector(const FIntVector2& InValue);
+	UE_API FMetasoundCommentNodeIntVector(const FVector2f& InValue);
+	UE_API FMetasoundCommentNodeIntVector(const FVector2d& InValue);
+
+	UE_API FMetasoundCommentNodeIntVector& operator=(const FVector2f& InValue);
+	UE_API FMetasoundCommentNodeIntVector& operator=(const FVector2d& InValue);
+	UE_API FMetasoundCommentNodeIntVector& operator=(const FIntVector2& InValue);
+
+	UE_API bool Serialize(FStructuredArchive::FSlot Slot);
+	UE_API bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+#endif // WITH_EDITORONLY_DATA
+};
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<FMetasoundCommentNodeIntVector>
+	: TStructOpsTypeTraitsBase2<FMetasoundCommentNodeIntVector>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
+};
+#endif // WITH_EDITORONLY_DATA
+
+
 USTRUCT()
 struct FMetaSoundFrontendGraphComment
 {
@@ -200,10 +239,10 @@ struct FMetaSoundFrontendGraphComment
 	int32 FontSize = 0;
 
 	UPROPERTY()
-	FDeprecateSlateVector2D Position = FVector2f::ZeroVector;
+	FMetasoundCommentNodeIntVector Position = FIntVector2::ZeroValue;
 
 	UPROPERTY()
-	FDeprecateSlateVector2D Size = FVector2f::ZeroVector;
+	FMetasoundCommentNodeIntVector Size = FIntVector2::ZeroValue;
 
 	UPROPERTY()
 	EMetaSoundFrontendGraphCommentMoveMode MoveMode = EMetaSoundFrontendGraphCommentMoveMode::GroupMovement;

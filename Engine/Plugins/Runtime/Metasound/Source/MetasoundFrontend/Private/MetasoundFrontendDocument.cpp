@@ -280,8 +280,91 @@ void FMetasoundFrontendDocumentModifyContext::AddNodeIDsModified(const TSet<FGui
 	bDocumentModified = true;
 	NodeIDsModified.Append(InNodesModified);
 }
-#endif // WITH_EDITORONLY_DATA
 
+FMetasoundCommentNodeIntVector::FMetasoundCommentNodeIntVector(const FIntVector2& InValue)
+	: FIntVector2(InValue)
+{
+}
+
+FMetasoundCommentNodeIntVector::FMetasoundCommentNodeIntVector(const FVector2f& InValue)
+	: FIntVector2(static_cast<int32>(InValue.X), static_cast<int32>(InValue.Y))
+{
+}
+
+FMetasoundCommentNodeIntVector::FMetasoundCommentNodeIntVector(const FVector2d& InValue)
+	: FIntVector2(static_cast<int32>(InValue.X), static_cast<int32>(InValue.Y))
+{
+}
+
+FMetasoundCommentNodeIntVector& FMetasoundCommentNodeIntVector::operator=(const FVector2f& InValue)
+{
+	X = static_cast<int32>(InValue.X);
+	Y = static_cast<int32>(InValue.Y);
+	return *this;
+}
+
+FMetasoundCommentNodeIntVector& FMetasoundCommentNodeIntVector::operator=(const FVector2d& InValue)
+{
+	X = static_cast<int32>(InValue.X);
+	Y = static_cast<int32>(InValue.Y);
+	return *this;
+}
+
+FMetasoundCommentNodeIntVector& FMetasoundCommentNodeIntVector::operator=(const FIntVector2& InValue)
+{
+	X = InValue.X;
+	Y = InValue.Y;
+	return *this;
+}
+
+
+bool FMetasoundCommentNodeIntVector::Serialize(FStructuredArchive::FSlot Slot)
+{
+	Slot << static_cast<FIntVector2&>(*this);
+	return true;
+}
+
+bool FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.GetType().IsStruct(NAME_Vector2d))
+	{
+		FVector2d OldVector;
+		Slot << OldVector;
+		X = static_cast<int32>(OldVector.X);
+		Y = static_cast<int32>(OldVector.Y);
+		return true;
+	}
+	else if (Tag.GetType().IsStruct(NAME_Vector2f))
+	{
+		FVector2f OldVector;
+		Slot << OldVector;
+		X = static_cast<int32>(OldVector.X);
+		Y = static_cast<int32>(OldVector.Y);
+		return true;
+	}
+	else if (Tag.GetType().IsStruct(NAME_Vector2D))
+	{
+		if (Slot.GetUnderlyingArchive().UEVer() < EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+		{
+			FVector2f OldVector;
+			Slot << OldVector;
+			X = static_cast<int32>(OldVector.X);
+			Y = static_cast<int32>(OldVector.Y);
+			return true;
+		}
+		else
+		{
+			FVector2d OldVector;
+			Slot << OldVector;
+			X = static_cast<int32>(OldVector.X);
+			Y = static_cast<int32>(OldVector.Y);
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif // WITH_EDITORONLY_DATA
 
 const FMetasoundFrontendVersionNumber& FMetasoundFrontendVersionNumber::GetInvalid()
 {
