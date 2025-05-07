@@ -36,4 +36,11 @@ struct FAvaPlayableSettings
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = Settings)
 	bool bHidePawnActors = true;
+
+	/**
+	 * List of postfix that can be added to controllers to be ignored by playable, playback and rundown implementation.
+	 * Those controllers can be used by other control systems at runtime.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = Settings)
+	TArray<FString> IgnoredControllerPostfix;
 };

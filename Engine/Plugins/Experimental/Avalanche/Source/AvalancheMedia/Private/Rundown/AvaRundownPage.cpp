@@ -168,11 +168,14 @@ bool FAvaRundownPage::UpdatePageSummary(const UAvaRundown* InRundown, const TArr
 	{
 		for (const URCVirtualPropertyBase* VirtualProperty : Preset->GetControllers())
 		{
-			FString StringValue = VirtualProperty->GetDisplayValueAsString();
-			const FText TextToAdd = FText::FromString(StringValue);
-			if (!TextToAdd.IsEmptyOrWhitespace())
+			if (!FAvaPlayableRemoteControlValues::ShouldIgnoreController(VirtualProperty))
 			{
-				OrderedDescription.FindOrAdd(VirtualProperty->DisplayIndex + DisplayIndexOffset) = TextToAdd;
+				FString StringValue = VirtualProperty->GetDisplayValueAsString();
+				const FText TextToAdd = FText::FromString(StringValue);
+				if (!TextToAdd.IsEmptyOrWhitespace())
+				{
+					OrderedDescription.FindOrAdd(VirtualProperty->DisplayIndex + DisplayIndexOffset) = TextToAdd;
+				}
 			}
 		}
 		DisplayIndexOffset += Preset->GetNumControllers();

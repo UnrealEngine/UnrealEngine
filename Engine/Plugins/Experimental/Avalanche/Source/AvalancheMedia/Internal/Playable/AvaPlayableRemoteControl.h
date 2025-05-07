@@ -32,6 +32,12 @@ enum class EAvaPlayableRemoteControlResult : int8
 
 namespace UE::AvaPlayableRemoteControl
 {
+	/** Returns true if the binding is valid and access to read the property. */
+	AVALANCHEMEDIA_API bool HasReadAccess(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, FString& OutErrorText);
+
+	/** Returns true if the binding is valid and access to write the property. */
+	AVALANCHEMEDIA_API bool HasWriteAccess(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, FString& OutErrorText);
+
 	/** Gets the value (as bytes) of the given property (remote control entity). Returns true if the operation was successful, false otherwise. */
 	AVALANCHEMEDIA_API EAvaPlayableRemoteControlResult GetValueOfEntity(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, TArray<uint8>& OutValue);
 	AVALANCHEMEDIA_API EAvaPlayableRemoteControlResult GetValueOfEntity(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, FString& OutValue);
@@ -47,6 +53,7 @@ namespace UE::AvaPlayableRemoteControl
 	/** Set the value (as bytes) of the given controller. Returns true if the operation was successful, false otherwise. */
 	AVALANCHEMEDIA_API EAvaPlayableRemoteControlResult SetValueOfController(URCVirtualPropertyBase* InController, const TArrayView<const uint8>& InValue);
 	AVALANCHEMEDIA_API EAvaPlayableRemoteControlResult SetValueOfController(URCVirtualPropertyBase* InController, const FString& InValue);
+	AVALANCHEMEDIA_API EAvaPlayableRemoteControlResult SetValueOfController(URCVirtualPropertyBase* InController, const FString& InValue, bool bInBehaviorsEnabled);
 
 	/** Retrieve the entity ids that are controlled by the given controller. */
 	AVALANCHEMEDIA_API bool GetEntitiesControlledByController(const URemoteControlPreset* InRemoteControlPreset, const URCVirtualPropertyBase* InVirtualProperty, TSet<FGuid>& OutEntityIds);

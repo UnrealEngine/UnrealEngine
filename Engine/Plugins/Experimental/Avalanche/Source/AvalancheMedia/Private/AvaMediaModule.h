@@ -17,6 +17,7 @@
 #include "Rundown/AvaRundownServer.h"
 
 class FAvaPlayableGroupSceneViewExtension;
+class FAvaPlayableRemoteControlPresetInfoCache;
 
 class FAvaMediaModule : public IAvaMediaModule
 {
@@ -68,6 +69,7 @@ public:
 	virtual TSharedPtr<IAvaRundownServer> GetRundownServer() const override { return RundownServer; }
 	virtual TSharedPtr<IAvaRundownServer> MakeDetachedRundownServer(const FString& InServerName) override;
 	virtual IAvaBroadcastDeviceProviderProxyManager& GetDeviceProviderProxyManager() override;
+	virtual IAvaPlayableRemoteControlPresetInfoCache& GetPlayableRemoteControlPresetInfoCache() const override;
 	//~ End IAvaMediaModule
 	
 private:
@@ -160,6 +162,7 @@ private:
 	TSharedPtr<FAvaPlaybackServerProcess> LocalPlaybackServerProcess;
 	TSharedPtr<FAvaPlaybackManager> LocalPlaybackManager;
 	TSharedPtr<FAvaRundownManagedInstanceCache> ManagedInstanceCache;
+	TSharedPtr<FAvaPlayableRemoteControlPresetInfoCache> RemoteControlPresetInfoCache;
 
 	TSharedPtr<FAvaPlaybackHttpServer> AvaPlaybackHttpPlaybackServer;
 

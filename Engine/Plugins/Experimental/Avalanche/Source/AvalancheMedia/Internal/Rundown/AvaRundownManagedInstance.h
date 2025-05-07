@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaType.h"
+#include "Playable/AvaPlayableRemoteControlPresetInfo.h"
 #include "Playable/AvaPlayableRemoteControlValues.h"
 #include "UObject/GCObject.h"
 #include "UObject/SoftObjectPath.h"
@@ -10,6 +11,7 @@
 class FAvaRundownManagedInstanceCache;
 class IAvaSceneInterface;
 class URemoteControlPreset;
+struct FAvaPlayableRemoteControlPresetInfo;
 
 class AVALANCHEMEDIA_API FAvaRundownManagedInstance : public IAvaTypeCastable, public FGCObject, public TSharedFromThis<FAvaRundownManagedInstance>
 {
@@ -28,12 +30,20 @@ public:
 	/** Access a copy of the Remote Control values from the source (a.k.a. template). */
 	const FAvaPlayableRemoteControlValues& GetDefaultRemoteControlValues() const { return DefaultRemoteControlValues; }
 
+	/** Access cached preset info for this instance. */
+	const FAvaPlayableRemoteControlPresetInfo& GetRemoteControlPresetInfo() const
+	{
+		return RemoteControlPresetInfo && !RemoteControlPresetInfo->IsDirty() ?
+			*RemoteControlPresetInfo : GetRemoteControlPresetInfoFromCache(GetRemoteControlPreset());
+	}
+
 	/** Get the Ava scene interface from the asset. */
 	virtual IAvaSceneInterface* GetSceneInterface() const { return nullptr; }
 
 	const FSoftObjectPath& GetSourceAssetPath() const { return SourceAssetPath; }
 	
 protected:
+	FAvaPlayableRemoteControlPresetInfo& GetRemoteControlPresetInfoFromCache(URemoteControlPreset* InRemoteControlPreset) const;
 	void InvalidateFromCache();
 
 	void RegisterSourceRemoteControlPresetDelegates(URemoteControlPreset* InSourceRemoteControlPreset);
@@ -52,4 +62,5 @@ protected:
 	FAvaRundownManagedInstanceCache* ParentCache;
 	FSoftObjectPath SourceAssetPath;
 	FAvaPlayableRemoteControlValues DefaultRemoteControlValues;
+	mutable TSharedPtr<FAvaPlayableRemoteControlPresetInfo> RemoteControlPresetInfo;
 };

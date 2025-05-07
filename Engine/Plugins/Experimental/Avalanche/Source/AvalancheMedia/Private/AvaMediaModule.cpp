@@ -13,6 +13,7 @@
 #include "Misc/CoreDelegates.h"
 #include "ModularFeature/AvaMediaSynchronizedEventsFeature.h"
 #include "Playable/AvaPlayableGroupSceneViewExtension.h"
+#include "Playable/AvaPlayableRemoteControlPresetInfoCache.h"
 #include "Playback/AvaPlaybackClientDelegates.h"
 #include "Playback/AvaPlaybackClientDummy.h"
 #include "SceneViewExtension.h"
@@ -186,6 +187,8 @@ void FAvaMediaModule::StartupModule()
 	{
 		AvaMediaSync->SetFeatureEnabled(false);
 	}
+
+	RemoteControlPresetInfoCache = MakeShared<FAvaPlayableRemoteControlPresetInfoCache>();
 }
 
 void FAvaMediaModule::ShutdownModule()
@@ -869,6 +872,11 @@ const IAvaBroadcastSettings& FAvaMediaModule::FBroadcastSettingsBridge::GetSetti
 IAvaBroadcastDeviceProviderProxyManager& FAvaMediaModule::GetDeviceProviderProxyManager()
 {
 	return DeviceProviderProxyManager;
+}
+
+IAvaPlayableRemoteControlPresetInfoCache& FAvaMediaModule::GetPlayableRemoteControlPresetInfoCache() const
+{
+	return *RemoteControlPresetInfoCache;
 }
 
 IMPLEMENT_MODULE(FAvaMediaModule, AvalancheMedia)

@@ -13,6 +13,9 @@ UAvaMediaSettings::UAvaMediaSettings()
 	CategoryName = TEXT("Motion Design");
 	SectionName  = TEXT("Playback & Broadcast");
 	PlayableSettings.SynchronizedEventsFeature.Implementation = SynchronizedEventsFeatureSelection_Default.ToString();
+	// The choice of going with a trailing "__" as the default ignored postfix is inspired by a Python naming convention to
+	// indicate ignored/hidden functions not meant to be called directly by users.
+	PlayableSettings.IgnoredControllerPostfix.Add(TEXT("__"));
 }
 
 UAvaMediaSettings* UAvaMediaSettings::GetSingletonInstance()

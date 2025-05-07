@@ -11,11 +11,12 @@ class ITableRow;
 class SAvaRundownRCControllerPanel;
 class STableViewBase;
 class URCController;
+struct FAvaPlayableRemoteControlPresetInfo;
 
 class FAvaRundownRCControllerItem : public TSharedFromThis<FAvaRundownRCControllerItem>
 {
 public:
-	FAvaRundownRCControllerItem(int32 InInstanceIndex, FName InAssetName, URCController* InController, const TSharedRef<IDetailTreeNode>& InTreeNode);
+	FAvaRundownRCControllerItem(int32 InInstanceIndex, FName InAssetName, URCController* InController, const TSharedRef<IDetailTreeNode>& InTreeNode, const FAvaPlayableRemoteControlPresetInfo& InPresetInfo);
 	
 	TSharedRef<ITableRow> CreateWidget(TSharedRef<SAvaRundownRCControllerPanel> InControllerPanel, const TSharedRef<STableViewBase>& InOwnerTable) const;
 

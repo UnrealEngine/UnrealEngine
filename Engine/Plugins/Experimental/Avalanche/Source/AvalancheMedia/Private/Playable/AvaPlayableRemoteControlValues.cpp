@@ -3,11 +3,13 @@
 #include "Playable/AvaPlayableRemoteControlValues.h"
 
 #include "AvaMediaSerializationUtils.h"
+#include "IAvaMediaModule.h"
 #include "Dom/JsonObject.h"
 #include "Misc/PackageName.h"
 #include "Playable/AvaPlayableRemoteControl.h"
 #include "Playable/AvaPlayableRemoteControlValuesPrivate.h"
 #include "RCVirtualProperty.h"
+#include "Playable/AvaPlayableSettings.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -204,24 +206,6 @@ bool FAvaPlayableRemoteControlValue::Serialize(FArchive& Ar)
 	return true;
 }
 
-void FAvaPlayableRemoteControlValues::RefreshControlledEntities(const URemoteControlPreset* InRemoteControlPreset)
-{
-	EntitiesControlledByController.Reset();
-
-	if (IsValid(InRemoteControlPreset))
-	{
-		const TArray<URCVirtualPropertyBase*> Controllers = InRemoteControlPreset->GetControllers();
-		for (const URCVirtualPropertyBase* PropertyBase : Controllers)
-		{
-			if (!UE::AvaPlayableRemoteControl::GetEntitiesControlledByController(InRemoteControlPreset, PropertyBase, EntitiesControlledByController))
-			{
-				UE_LOG(LogAvaPlayableRemoteControl, Warning, TEXT("Failed to get controlled entities for controller \"%s\" (id:%s)."),
-					*PropertyBase->DisplayName.ToString(), *PropertyBase->Id.ToString());
-			}
-		}
-	}
-}
-
 void FAvaPlayableRemoteControlValues::CopyFrom(const URemoteControlPreset* InRemoteControlPreset, bool bInIsDefault)
 {
 	using namespace UE::AvaPlayableRemoteControl;
@@ -229,8 +213,6 @@ void FAvaPlayableRemoteControlValues::CopyFrom(const URemoteControlPreset* InRem
 	EntityValues.Reset();
 	ControllerValues.Reset();
 
-	RefreshControlledEntities(InRemoteControlPreset);	// will reset ids if invalid.
-	
 	if (IsValid(InRemoteControlPreset))
 	{
 		FString ValueAsString;
@@ -386,7 +368,7 @@ bool FAvaPlayableRemoteControlValues::SetControllerValue(const FGuid& InId, cons
 	return true;
 }
 
-void FAvaPlayableRemoteControlValues::ApplyEntityValuesToRemoteControlPreset(URemoteControlPreset* InRemoteControlPreset) const
+void FAvaPlayableRemoteControlValues::ApplyEntityValuesToRemoteControlPreset(URemoteControlPreset* InRemoteControlPreset, const TSet<FGuid>& InSkipEntities) const
 {
 	if (!InRemoteControlPreset)
 	{
@@ -397,6 +379,13 @@ void FAvaPlayableRemoteControlValues::ApplyEntityValuesToRemoteControlPreset(URe
 	{
 		if (const TSharedPtr<FRemoteControlEntity> Entity = EntityWeakPtr.Pin())
 		{
+			if (InSkipEntities.Contains(Entity->GetId()))
+			{
+				UE_LOG(LogAvaPlayableRemoteControl, Verbose, TEXT("Skipping exposed entity \"%s\" (id:%s)."),
+					*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
+				continue;
+			}
+
 			if (const FAvaPlayableRemoteControlValue* Value = GetEntityValue(Entity->GetId()))
 			{
 				const EAvaPlayableRemoteControlResult Result = SetValueOfEntity(Entity, Value->Value); 
@@ -408,8 +397,17 @@ void FAvaPlayableRemoteControlValues::ApplyEntityValuesToRemoteControlPreset(URe
 			}
 			else
 			{
-				UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Exposed entity \"%s\" (id:%s): value not found in page."),
-					*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
+				FString AccessError;
+				if (!HasReadAccess(Entity, AccessError))
+				{
+					UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Exposed entity \"%s\" (id:%s): value not found in page. Reason: %s."),
+						*Entity->GetLabel().ToString(), *Entity->GetId().ToString(), *AccessError);
+				}
+				else
+				{
+					UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Exposed entity \"%s\" (id:%s): value not found in page."),
+						*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
+				}
 			}
 		}
 	}
@@ -427,16 +425,7 @@ void FAvaPlayableRemoteControlValues::ApplyControllerValuesToRemoteControlPreset
 		if (const FAvaPlayableRemoteControlValue* Value = GetControllerValue(Controller->Id))
 		{
 			using namespace UE::AvaPlayableRemoteControl;
-			EAvaPlayableRemoteControlResult Result;
-			if (bInForceDisableBehaviors)
-			{
-				FScopedPushControllerBehavioursEnable PushBehavioursEnable(Controller, false);
-				Result = SetValueOfController(Controller, Value->Value);
-			}
-			else
-			{
-				Result = SetValueOfController(Controller, Value->Value);
-			}
+			EAvaPlayableRemoteControlResult Result = SetValueOfController(Controller, Value->Value, /*bInBehaviorsEnabled*/ !bInForceDisableBehaviors);
 			if (Failed(Result))
 			{
 				UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Failed to set virtual value of controller \"%s\" (id:%s): %s."),
@@ -463,8 +452,7 @@ bool FAvaPlayableRemoteControlValues::Merge(const FAvaPlayableRemoteControlValue
 	const bool bHasIdCollisions = HasIdCollisions(InOtherValues);
 
 	ControllerValues.Append(InOtherValues.ControllerValues);
-	EntityValues.Append(InOtherValues.EntityValues);		
-	EntitiesControlledByController.Append(InOtherValues.EntitiesControlledByController);
+	EntityValues.Append(InOtherValues.EntityValues);
 
 	return !bHasIdCollisions;
 }
@@ -506,4 +494,23 @@ void FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(const TMap<FGu
 			UE::AvaPlayableRemoteControlValues::Private::CollectReferencedAssetPaths(JsonValue.Value, OutReferencedPaths);
 		}
 	}
+}
+
+bool FAvaPlayableRemoteControlValues::ShouldIgnoreController(const URCVirtualPropertyBase* InController)
+{
+	if (InController)
+	{
+		const FAvaPlayableSettings& PlayableSettings = IAvaMediaModule::Get().GetPlayableSettings();
+		// Current way to identify an ignored controller is by using a postfix in the name.
+		// Other options would be to check meta data. (todo)
+		const FString ControllerName = InController->DisplayName.ToString(); 
+		for (const FString& PostFixToIgnore : PlayableSettings.IgnoredControllerPostfix)
+		{
+			if (ControllerName.EndsWith(PostFixToIgnore))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }

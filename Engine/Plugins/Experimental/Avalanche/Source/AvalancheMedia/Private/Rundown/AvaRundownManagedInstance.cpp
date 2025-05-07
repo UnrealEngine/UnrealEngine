@@ -2,6 +2,7 @@
 
 #include "Rundown/AvaRundownManagedInstance.h"
 
+#include "Playable/AvaPlayableRemoteControlPresetInfoCache.h"
 #include "RemoteControlPreset.h"
 #include "Rundown/AvaRundownManagedInstanceCache.h"
 
@@ -22,6 +23,18 @@ void FAvaRundownManagedInstance::InvalidateFromCache()
 		ParentCache->InvalidateNoDelete(SourceAssetPath);
 		ParentCache = nullptr;
 	}
+}
+
+FAvaPlayableRemoteControlPresetInfo& FAvaRundownManagedInstance::GetRemoteControlPresetInfoFromCache(URemoteControlPreset* InRemoteControlPreset) const
+{
+	RemoteControlPresetInfo = IAvaPlayableRemoteControlPresetInfoCache::Get().GetRemoteControlPresetInfo(GetSourceAssetPath(), InRemoteControlPreset);
+	if (RemoteControlPresetInfo.IsValid())
+	{
+		return *RemoteControlPresetInfo;
+	}
+
+	static FAvaPlayableRemoteControlPresetInfo EmptyPresetInfo;
+	return EmptyPresetInfo;
 }
 
 void FAvaRundownManagedInstance::RegisterSourceRemoteControlPresetDelegates(URemoteControlPreset* InSourceRemoteControlPreset)
@@ -91,7 +104,14 @@ void FAvaRundownManagedInstance::OnSourceRemoteControlExposedPropertiesModified(
 	// can be updated.
 
 	// There is no event called when entities are unbound to actions, so rescan all actions just in case.
-	DefaultRemoteControlValues.RefreshControlledEntities(InSourcePreset);
+	if (RemoteControlPresetInfo.IsValid())
+	{
+		RemoteControlPresetInfo->Refresh(InSourcePreset);
+	}
+	else
+	{
+		GetRemoteControlPresetInfoFromCache(InSourcePreset);
+	}
 
 	for (const FGuid& PropertyId : InModifiedProperties)
 	{
@@ -126,6 +146,7 @@ void FAvaRundownManagedInstance::OnSourceRemoteControlControllerModified(URemote
 	// We don't want to apply those to the managed remote control because we don't want to overwrite the page's values.
 	// We probably need an extra event to propagate a change in default value so pages with no values for that property
 	// can be updated.
+	// Todo: Need to hookup some reimport notification for all templates/pages using this asset.
 	for (const FGuid& ControllerId : InModifiedControllerIds)
 	{
 		// Update existing values only.

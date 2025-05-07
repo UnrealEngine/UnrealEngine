@@ -15,6 +15,7 @@ class FName;
 class IAvaBroadcastDeviceProviderProxyManager;
 class IAvaBroadcastSettings;
 class IAvaMediaSyncProvider;
+class IAvaPlayableRemoteControlPresetInfoCache;
 class IAvaPlaybackClient;
 class IAvaPlaybackServer;
 class IAvaRundownServer;
@@ -227,4 +228,7 @@ public:
 	 * Access the device provider proxy manager.
 	 */
 	virtual IAvaBroadcastDeviceProviderProxyManager& GetDeviceProviderProxyManager() = 0;
+
+	/** Access the global remote control preset info cache. */
+	virtual IAvaPlayableRemoteControlPresetInfoCache& GetPlayableRemoteControlPresetInfoCache() const = 0;
 };

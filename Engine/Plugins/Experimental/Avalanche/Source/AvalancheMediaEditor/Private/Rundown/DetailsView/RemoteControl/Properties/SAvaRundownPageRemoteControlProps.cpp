@@ -4,6 +4,7 @@
 #include "Item/AvaRundownRCFieldItem.h"
 #include "Modules/ModuleManager.h"
 #include "Playable/AvaPlayableRemoteControl.h"
+#include "Playable/AvaPlayableRemoteControlPresetInfo.h"
 #include "Playable/AvaPlayableRemoteControlValues.h"
 #include "Playback/AvaPlaybackUtils.h"
 #include "PropertyEditorModule.h"
@@ -313,8 +314,18 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 						
 						if (!DefaultEntityValue)
 						{
-							UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s) doesn't have a template default value."),
-								*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString());
+							FString AccessError;
+							// Check if the property is correctly bound, that would explain why the value is missing.
+							if (!UE::AvaPlayableRemoteControl::HasReadAccess(FieldEntity, AccessError))
+							{
+								UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s) doesn't have a template default value. Reason: %s."),
+									*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString(), *AccessError);
+							}
+							else
+							{
+								UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s) doesn't have a template default value."),
+									*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString());
+							}
 							// TODO: UX improvement: instead of skipping, could add empty element, with error mark (and error message in tooltip).
 							continue;
 						}
@@ -343,7 +354,7 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 						continue;
 					}
 
-					const bool bEntityControlled = ManagedInstance->GetDefaultRemoteControlValues().EntitiesControlledByController.Contains(FieldEntity->GetId());
+					const bool bEntityControlled = ManagedInstance->GetRemoteControlPresetInfo().EntitiesControlledByController.Contains(FieldEntity->GetId());
 
 					if (!bEntityControlled || bShowControlledProperties)
 					{

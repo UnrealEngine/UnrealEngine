@@ -70,6 +70,7 @@ struct TStructOpsTypeTraits<FAvaPlayableRemoteControlValue> : public TStructOpsT
 	};
 };
 
+/** Container for the remote control values of a playable. */
 USTRUCT()
 struct AVALANCHEMEDIA_API FAvaPlayableRemoteControlValues
 {
@@ -85,10 +86,6 @@ struct AVALANCHEMEDIA_API FAvaPlayableRemoteControlValues
 	UPROPERTY()
 	TMap<FGuid, FAvaPlayableRemoteControlValue> ControllerValues;
 
-	/** Contains a set of entity guids that are bound to a controller action. */
-	UPROPERTY()
-	TSet<FGuid> EntitiesControlledByController;
-	
 	/** Copies the values (properties and controllers) from the given RemoteControlPreset. */
 	void CopyFrom(const URemoteControlPreset* InRemoteControlPreset, bool bInIsDefault);
 
@@ -147,11 +144,6 @@ struct AVALANCHEMEDIA_API FAvaPlayableRemoteControlValues
 		, const FAvaPlayableRemoteControlValue& InReferenceValue, bool bInIsDefaults);
 
 	/**
-	 * Refreshes the EntitiesControlledByController set.
-	 */
-	void RefreshControlledEntities(const URemoteControlPreset* InRemoteControlPreset);
-
-	/**
 	 * Set the entity value from the given preset.
 	 * @return true if the value was set.
 	 */
@@ -167,8 +159,10 @@ struct AVALANCHEMEDIA_API FAvaPlayableRemoteControlValues
 
 	/**
 	 *	Apply the entity values to the given remote control preset.
+	 *	@param InRemoteControlPreset RemoteControlPreset
+	 *	@param InSkipEntities set of entities to skip (will not be updated)
 	 */
-	void ApplyEntityValuesToRemoteControlPreset(URemoteControlPreset* InRemoteControlPreset) const;
+	void ApplyEntityValuesToRemoteControlPreset(URemoteControlPreset* InRemoteControlPreset, const TSet<FGuid>& InSkipEntities = TSet<FGuid>()) const;
 
 	/**
 	 *	Apply the controller values to the given remote control preset.
@@ -198,4 +192,11 @@ struct AVALANCHEMEDIA_API FAvaPlayableRemoteControlValues
 	 * Collect the referenced asset paths from the given values.
 	 */
 	static void CollectReferencedAssetPaths(const TMap<FGuid, FAvaPlayableRemoteControlValue>& InValues,TSet<FSoftObjectPath>& OutReferencedPaths);
+
+	/**
+	 * Utility function to determine if a controller should be ignored by the playable management layer.
+	 * @param InController Controller
+	 * @return true if the controller should be ignored.
+	 */
+	static bool ShouldIgnoreController(const URCVirtualPropertyBase* InController);
 };

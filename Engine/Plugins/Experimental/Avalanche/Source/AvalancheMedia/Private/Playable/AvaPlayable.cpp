@@ -12,6 +12,7 @@
 #include "IAvaSequenceProvider.h"
 #include "Playable/AvaPlayableGroup.h"
 #include "Playable/AvaPlayableRemoteControl.h"
+#include "Playable/AvaPlayableRemoteControlPresetInfo.h"
 #include "Playable/AvaPlayableRemoteControlValues.h"
 #include "Playable/Playables/AvaPlayableLevelStreaming.h"
 #include "Playable/Playables/AvaPlayableRemoteProxy.h"
@@ -30,11 +31,24 @@ static TAutoConsoleVariable<bool> CVarUpdateRCControllerValues(
 	TEXT("Set the controller values without running the behaviors."),
 	ECVF_Default);
 
-// Some "special" controllers, such as texture controller require the behavior to be executed.
+// Some "Special" controllers, such as texture controller require the behavior to be executed.
 static TAutoConsoleVariable<bool> CVarExecuteSpecialRCControllerBehavior(
 	TEXT("MotionDesignPlayable.ExecuteSpecialRCControllerBehavior"),
 	true,
 	TEXT("Execute the special controller behaviors (such as texture controllers)."),
+	ECVF_Default);
+
+// In the pursuit of determinism, we want to restore the state of playables by restoring
+// all the entity values, and if possible the controllers, as more and more controllers
+// are needed to affect the playable state (texture controllers, scene state, etc).
+// We still don't have a guarantee that behaviors are deterministic, but at least, we can know
+// if they are overlapping. Controllers with overlapping controlled states can't be executed, but
+// we can attempt to execute the non-overlapping ones. This is not yet good enough to be enabled by default,
+// but it might be able to solve issues in specific cases. Thus why it is available as a cvar for now.
+static TAutoConsoleVariable<bool> CVarExecuteNonOverlappingRCControllerBehavior(
+	TEXT("MotionDesignPlayable.ExecuteNonOverlappingRCControllerBehavior"),
+	false,
+	TEXT("Execute all non-overlapping controller behaviors."),
 	ECVF_Default);
 
 namespace UE::AvaPlayable::Private
@@ -294,17 +308,22 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	using namespace UE::AvaPlayable::Private;
 	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Executing RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
 
-	TSet<FGuid> AppliedEntities;
+	TSet<FGuid> AppliedOrIgnoredEntities;
 	
 	if (CVarUpdateRCControllerValues.GetValueOnGameThread())
 	{
+		using namespace UE::AvaPlayableRemoteControl;
+
 		// Apply special controllers that don't work just with entity values.
 		const bool bExecuteSpecialControllerBehavior = CVarExecuteSpecialRCControllerBehavior.GetValueOnGameThread();
 		const bool bExecuteAllControllerBehaviors = EnumHasAnyFlags(InFlags, EAvaPlayableRCUpdateFlags::ExecuteControllerBehaviors);
+		const bool bExecuteNonOverlappingControllers = CVarExecuteNonOverlappingRCControllerBehavior.GetValueOnGameThread();
 
 		TSet<FGuid> ModifiedControllers;
 
-		// Behaviors are executed only on the controller values that changed. 
+		// For RC updates, the behaviors are executed only on the controller values that changed.
+		// The expectation is that only a few controllers are changed in an update and there are no collisions
+		// in the underlying entities (order independent update).
 		if (bExecuteAllControllerBehaviors)
 		{
 			for (const TPair<FGuid, FAvaPlayableRemoteControlValue>& Controller : InRemoteControlValues->ControllerValues)
@@ -323,28 +342,44 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 				}
 			}
 		}
+
+		TSharedPtr<FAvaPlayableRemoteControlPresetInfo> RCPInfo =
+			IAvaPlayableRemoteControlPresetInfoCache::Get().GetRemoteControlPresetInfo(GetSourceAssetPath(), RemoteControlPreset);
 		
 		TArray<URCVirtualPropertyBase*> Controllers = RemoteControlPreset->GetControllers();
 		for (URCVirtualPropertyBase* Controller : Controllers)
 		{
+			if (!Controller)
+			{
+				continue;
+			}
+
+			// Skip the ignored controllers
+			if (FAvaPlayableRemoteControlValues::ShouldIgnoreController(Controller))
+			{
+				GetEntitiesControlledByController(RemoteControlPreset, Controller, AppliedOrIgnoredEntities);
+				continue;
+			}
+			
 			if (const FAvaPlayableRemoteControlValue* ControllerValue = InRemoteControlValues->GetControllerValue(Controller->Id))
 			{
-				using namespace UE::AvaPlayableRemoteControl;
 				using namespace UE::RCCustomControllers;
+				
+				const bool bBehaviorsEnabled =
+					// Texture Controller Require the Bind Behavior to be executed to setup the texture in external mode.
+					(bExecuteSpecialControllerBehavior && GetCustomControllerTypeName(Controller) == CustomTextureControllerName)
+					// Modified controller's behavior are executed when updating RC values
+					|| (bExecuteAllControllerBehaviors && ModifiedControllers.Contains(Controller->Id))
+					// Non-overlapping controller's behavior can be enabled (experimental)
+					|| (bExecuteNonOverlappingControllers && RCPInfo.IsValid() && !RCPInfo->IsControllerOverlapping(Controller->Id)); 
 
-				// Texture Controller Require the Bind Behavior to be executed to setup the texture in external mode.
-				if ((bExecuteSpecialControllerBehavior && GetCustomControllerTypeName(Controller) == CustomTextureControllerName)
-					|| (bExecuteAllControllerBehaviors && (ModifiedControllers.Contains(Controller->Id))))
+				SetValueOfController(Controller, ControllerValue->Value, bBehaviorsEnabled);
+
+				if (bBehaviorsEnabled)
 				{
-					SetValueOfController(Controller, ControllerValue->Value);
-					GetEntitiesControlledByController(RemoteControlPreset, Controller, AppliedEntities);
+					GetEntitiesControlledByController(RemoteControlPreset, Controller, AppliedOrIgnoredEntities);
 					UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Updating Controller %s (with behaviors)."),
 						*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *Controller->DisplayName.ToString());
-				}
-				else
-				{
-					FScopedPushControllerBehavioursEnable PushBehaviorsEnable(Controller, /*bInBehaviorsEnabled*/ false);
-					SetValueOfController(Controller, ControllerValue->Value);
 				}
 			}
 		}
@@ -354,36 +389,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	// We assume the controller actions are already executed in the rundown's managed RCP
 	// during page edition and the resulting entity values are already captured.
 
-	// Todo: change this function to support filter predicate.
-	//InRemoteControlValues->ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset);
-
-	for (const TWeakPtr<FRemoteControlEntity>& EntityWeakPtr : RemoteControlPreset->GetExposedEntities<FRemoteControlEntity>())
-	{
-		if (const TSharedPtr<FRemoteControlEntity> Entity = EntityWeakPtr.Pin())
-		{
-			// Skip properties that are already set by controllers at runtime.
-			if (AppliedEntities.Contains(Entity->GetId()))
-			{
-				continue;
-			}
-			
-			if (const FAvaPlayableRemoteControlValue* EntityValue = InRemoteControlValues->GetEntityValue(Entity->GetId()))
-			{
-				using namespace UE::AvaPlayableRemoteControl;
-				const EAvaPlayableRemoteControlResult Result = SetValueOfEntity(Entity, EntityValue->Value);
-				if (Failed(Result))
-				{
-					UE_LOG(LogAvaPlayable, Error, TEXT("Failed to set value of exposed entity \"%s\" (id:%s): %s."),
-						*Entity->GetLabel().ToString(), *Entity->GetId().ToString(), *EnumToString(Result));
-				}
-			}
-			else
-			{
-				UE_LOG(LogAvaPlayable, Error, TEXT("Exposed entity \"%s\" (id:%s): value not found in page."),
-					*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
-			}
-		}
-	}
+	InRemoteControlValues->ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset, AppliedOrIgnoredEntities);
 
 	LatestRemoteControlValues = InRemoteControlValues;
 	OnRemoteControlValuesApplied();

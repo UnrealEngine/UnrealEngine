@@ -4,16 +4,46 @@
 #include "Controller/RCController.h"
 #include "IRemoteControlUIModule.h"
 #include "RCVirtualProperty.h"
+#include "RemoteControlPreset.h"
 #include "SAvaRundownRCControllerItemRow.h"
+#include "Playable/AvaPlayableRemoteControlPresetInfo.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #define LOCTEXT_NAMESPACE "AvaRundownRCControllerItem"
 
-FAvaRundownRCControllerItem::FAvaRundownRCControllerItem(int32 InInstanceIndex, FName InAssetName, URCController* InController, const TSharedRef<IDetailTreeNode>& InTreeNode)
+namespace UE::AvaRundownRCControllerItem::Utils
+{
+	FText GetControllerDisplayName(URemoteControlPreset* InPreset, const FGuid& InControllerId)
+	{
+		if (InPreset)
+		{
+			if (URCVirtualPropertyBase* Controller = InPreset->GetController(InControllerId))
+			{
+				const FName DisplayName = Controller->DisplayName.IsNone() ? Controller->PropertyName : Controller->DisplayName;
+				return FText::FromName(DisplayName);
+			}
+		}
+		return FText::FromString(InControllerId.ToString());
+	}
+
+	FText GetEntityDisplayName(URemoteControlPreset* InPreset, const FGuid& InEntityId)
+	{
+		if (InPreset)
+		{
+			TWeakPtr<FRemoteControlEntity> EntityWeak = InPreset->GetExposedEntity(InEntityId);
+			if (TSharedPtr<FRemoteControlEntity> Entity = EntityWeak.Pin())
+			{
+				return FText::FromName(Entity->GetLabel());
+			}
+		}
+		return FText::FromString(InEntityId.ToString());
+	}
+}
+
+FAvaRundownRCControllerItem::FAvaRundownRCControllerItem(int32 InInstanceIndex, FName InAssetName, URCController* InController, const TSharedRef<IDetailTreeNode>& InTreeNode, const FAvaPlayableRemoteControlPresetInfo& InPresetInfo)
 {
 	AssetName = InAssetName;
 	InstanceIndex = InInstanceIndex;
-
 	Controller = InController;
 	
 	if (InController)
@@ -42,6 +72,34 @@ FAvaRundownRCControllerItem::FAvaRundownRCControllerItem(int32 InInstanceIndex, 
 				ToolTipLines.Add(FText::Format(LOCTEXT("Controller_ToolTipLine_Desc", "Description: {0}"), InController->Description));
 			}
 			ToolTipLines.Add(FText::Format(LOCTEXT("Controller_ToolTipLine_DisplayIndex", "Display Index: {0}"), InController->DisplayIndex));
+			
+			if (InPresetInfo.IsControllerOverlapping(InController->Id))
+			{
+				// We want to report to the user which controller is overlapping and why.
+				using namespace UE::AvaRundownRCControllerItem::Utils;
+				if (URemoteControlPreset* Preset = InController->PresetWeakPtr.Get())
+				{
+					for (const TPair<FGuid, FAvaPlayableRemoteControlControlledEntityInfo>& ControlledEntity : InPresetInfo.EntitiesControlledByController)
+					{
+						if (ControlledEntity.Value.ControlledBy.Contains(InController->Id) && ControlledEntity.Value.ControlledBy.Num() > 1)
+						{
+							for (const FGuid& OtherController : ControlledEntity.Value.ControlledBy)
+							{
+								if (OtherController != InController->Id)
+								{
+									ToolTipLines.Add(
+										FText::Format(LOCTEXT("Controller_ToolTipLine_OverlappingWith", "Controller is overlapping with \"{0}\" because of entity \"{1}\""),
+											GetControllerDisplayName(Preset, OtherController), GetEntityDisplayName(Preset, ControlledEntity.Key)));
+								}
+							}
+						}
+					}
+				}
+			}
+			else
+			{
+				ToolTipLines.Add(LOCTEXT("Controller_ToolTipLine_NonOverlapping", "Controller is non-overlapping"));
+			}
 
 			for (const TPair<FName, FString>& MetaDataEntry : InController->Metadata)
 			{

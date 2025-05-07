@@ -4,18 +4,17 @@
 #include "AvaRundownRCControllerItem.h"
 #include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviour.h"
 #include "Controller/RCController.h"
-#include "IAvaMediaEditorModule.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
+#include "Modules/ModuleManager.h"
 #include "Playable/AvaPlayableRemoteControl.h"
+#include "Playable/AvaPlayableRemoteControlPresetInfo.h"
 #include "RCVirtualProperty.h"
-#include "Rundown/AvaRundownCommands.h"
 #include "Rundown/AvaRundownEditor.h"
 #include "Rundown/AvaRundownEditorUtils.h"
 #include "Rundown/AvaRundownManagedInstanceCache.h"
 #include "Rundown/AvaRundownPage.h"
 #include "Rundown/DetailsView/RemoteControl/Controllers/AvaRundownPageControllerContextMenu.h"
-#include "Rundown/Pages/AvaRundownPageControllerContext.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/SListView.h"
 
@@ -142,7 +141,7 @@ void SAvaRundownRCControllerPanel::RefreshForManagedInstance(int32 InInstanceInd
 
 				URCVirtualPropertyBase* const VirtualProperty = Preset->GetController(Property->GetFName());
 
-				if (!VirtualProperty)
+				if (!VirtualProperty || FAvaPlayableRemoteControlValues::ShouldIgnoreController(VirtualProperty))
 				{
 					continue;
 				}
@@ -153,19 +152,29 @@ void SAvaRundownRCControllerPanel::RefreshForManagedInstance(int32 InInstanceInd
 					if (!ControllerValueFromPage)
 					{
 						// If the value is not set in the page, fallback to default value from the template.
-						ControllerValueFromPage = InManagedInstance.GetDefaultRemoteControlValues().GetControllerValue(VirtualProperty->Id);
+						if (const FAvaPlayableRemoteControlValue* const DefaultControllerValue = InManagedInstance.GetDefaultRemoteControlValues().GetControllerValue(VirtualProperty->Id))
+						{
+							// Ensure the default values have the default flag.
+							ensure(DefaultControllerValue->bIsDefault == true);
 
-						// Note: we are not adding the controller's default value in the page. (Tentative)
-						// Reason: Given that controller values are only applied for the managed RCP (ui),
-						// there is no need to save it in the page unless the user has modified from default.
-						// This way, we only keep user modified values.
-						
-						if (!ControllerValueFromPage)
+							// WYSIWYG (Solution):
+							// Because Deterministic and "special" controllers are applied at runtime, 
+							// we need to add the default value (flagged as default) in the current page.
+							if (!SetSelectedPageControllerValue(VirtualProperty, *DefaultControllerValue))
+							{
+								UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Controller \"%s\" (id:%s): failed to set value in currently selected page."),
+									*VirtualProperty->DisplayName.ToString(), *VirtualProperty->Id.ToString());
+							}
+
+							ControllerValueFromPage = DefaultControllerValue;
+						}
+						else
 						{
 							UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Controller \"%s\" (id:%s) doesn't have a template default value."),
 								*VirtualProperty->DisplayName.ToString(), *VirtualProperty->Id.ToString());
 						}
 					}
+
 					if (ControllerValueFromPage)
 					{
 						using namespace UE::AvaPlayableRemoteControl;
@@ -176,10 +185,8 @@ void SAvaRundownRCControllerPanel::RefreshForManagedInstance(int32 InInstanceInd
 							if (!CurrentControllerValue.IsSameValueAs(*ControllerValueFromPage))
 							{
 								// This serves only to sync the Managed RCP's controller values to the page values.
-								// We want to be able to do this without affecting the entity values (preserve WYSIWYG).
-								// So, we temporarily disable the controller's behaviours.
-								FScopedPushControllerBehavioursEnable PushBehavioursEnable(VirtualProperty, false);
-								if (Failed(RemoteControlResult = SetValueOfController(VirtualProperty, ControllerValueFromPage->Value)))
+								// We want to be able to do this without affecting the entity values (preserve WYSIWYG), thus we disable behaviors.
+								if (Failed(RemoteControlResult = SetValueOfController(VirtualProperty, ControllerValueFromPage->Value, /*bInBehaviorsEnabled*/ false)))
 								{
 									UE_LOG(LogAvaPlayableRemoteControl, Error,
 										TEXT("Controller \"%s\" (id:%s): failed to set value in currently selected page: %s."),
@@ -206,7 +213,9 @@ void SAvaRundownRCControllerPanel::RefreshForManagedInstance(int32 InInstanceInd
 						}
 					}
 
-					ControllerItems.Add(MakeShared<FAvaRundownRCControllerItem>(InInstanceIndex, InManagedInstance.GetSourceAssetPath().GetAssetFName(), Controller, Child));
+					FName SourceAssetName = InManagedInstance.GetSourceAssetPath().GetAssetFName();
+					const FAvaPlayableRemoteControlPresetInfo& PresetInfo = InManagedInstance.GetRemoteControlPresetInfo();
+					ControllerItems.Add(MakeShared<FAvaRundownRCControllerItem>(InInstanceIndex, SourceAssetName, Controller, Child, PresetInfo));
 				}
 			}
 		}
@@ -238,7 +247,14 @@ void SAvaRundownRCControllerPanel::Refresh(const TArray<int32>& InSelectedPageId
 	{
 		if (const URemoteControlPreset* Preset = ManagedInstance ? ManagedInstance->GetRemoteControlPreset() : nullptr)
 		{
-			NumItems += Preset->GetNumControllers();
+			// Only count the controllers that are not ignored.
+			for (const URCVirtualPropertyBase* PropertyBase : Preset->GetControllers())
+			{
+				if (!FAvaPlayableRemoteControlValues::ShouldIgnoreController(PropertyBase))
+				{
+					NumItems++;
+				}
+			}
 		}
 	}
 

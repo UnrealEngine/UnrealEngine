@@ -105,14 +105,57 @@ namespace UE::AvaPlayableRemoteControl::Private
 		}
 		return false;
 	}
+
+	inline bool HasAccess(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, const ERCAccess InAccess, FString& OutErrorText)
+	{
+		using namespace UE::AvaPlayableRemoteControl::Private;
+
+		if (!InRemoteControlEntity.IsValid())
+		{
+			OutErrorText = TEXT("Entity is null"); 
+			return false;
+		}
+
+		TSharedPtr<const FRemoteControlProperty> Field = CastEntity<FRemoteControlProperty>(InRemoteControlEntity);
+		if (!Field.IsValid())
+		{
+			OutErrorText = FString::Printf(TEXT("Wrong Entity type \"%s\", expected \"%s\"."), *GetNameSafe(InRemoteControlEntity->GetStruct()), *GetNameSafe(FRemoteControlProperty::StaticStruct())); 
+			return false;
+		}
+		
+		if (UObject* FieldBoundObject = Field->GetBoundObject(); IsValid(FieldBoundObject))
+		{
+			FRCObjectReference DummyObjectRef;
+			if (InAccess == ERCAccess::READ_ACCESS)
+			{
+				return	ResolveObjectPropertyForReadOnly(FieldBoundObject, Field->FieldPathInfo, DummyObjectRef, OutErrorText);
+			}
+			return IRemoteControlModule::Get().ResolveObjectProperty(InAccess, FieldBoundObject, Field->FieldPathInfo, DummyObjectRef, &OutErrorText);
+		}
+		
+		OutErrorText = TEXT("Invalid bound object");
+		return false;
+	}
 }
 
-EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::GetValueOfEntity(const TSharedPtr<const FRemoteControlEntity>& RemoteControlEntity, TArray<uint8>& OutValue)
+bool UE::AvaPlayableRemoteControl::HasReadAccess(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, FString& OutErrorText)
+{
+	using namespace UE::AvaPlayableRemoteControl::Private;
+	return HasAccess(InRemoteControlEntity, ERCAccess::READ_ACCESS, OutErrorText);
+}
+
+bool UE::AvaPlayableRemoteControl::HasWriteAccess(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, FString& OutErrorText)
+{
+	using namespace UE::AvaPlayableRemoteControl::Private;
+	return HasAccess(InRemoteControlEntity, ERCAccess::WRITE_ACCESS, OutErrorText);
+}
+
+EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::GetValueOfEntity(const TSharedPtr<const FRemoteControlEntity>& InRemoteControlEntity, TArray<uint8>& OutValue)
 {
 	using namespace UE::AvaPlayableRemoteControl::Private;
 	OutValue.Reset();
 
-	TSharedPtr<const FRemoteControlProperty> Field = CastEntity<FRemoteControlProperty>(RemoteControlEntity);
+	TSharedPtr<const FRemoteControlProperty> Field = CastEntity<FRemoteControlProperty>(InRemoteControlEntity);
 	if (!Field.IsValid())
 	{
 		return EAvaPlayableRemoteControlResult::InvalidParameter;
@@ -136,11 +179,11 @@ EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::GetValueOfEntity(c
 	return Result;
 }
 
-EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfEntity(const TSharedPtr<FRemoteControlEntity>& RemoteControlEntity, const TArrayView<const uint8>& InValue)
+EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfEntity(const TSharedPtr<FRemoteControlEntity>& InRemoteControlEntity, const TArrayView<const uint8>& InValue)
 {
 	using namespace UE::AvaPlayableRemoteControl::Private;
 
-	TSharedPtr<FRemoteControlProperty> Field = CastEntity<FRemoteControlProperty>(RemoteControlEntity);
+	TSharedPtr<FRemoteControlProperty> Field = CastEntity<FRemoteControlProperty>(InRemoteControlEntity);
 	if (!Field.IsValid())
 	{
 		return EAvaPlayableRemoteControlResult::InvalidParameter;
@@ -270,6 +313,17 @@ EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfControll
 EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfController(URCVirtualPropertyBase* InController, const FString& InValue)
 {
 	return SetValueOfController(InController, AvaMediaSerializationUtils::JsonValueConversion::ValueToConstBytesView(InValue));
+}
+
+EAvaPlayableRemoteControlResult UE::AvaPlayableRemoteControl::SetValueOfController(URCVirtualPropertyBase* InController, const FString& InValue, bool bInBehaviorsEnabled)
+{
+	if (bInBehaviorsEnabled)
+	{
+		return SetValueOfController(InController, InValue);
+	}
+	
+	FScopedPushControllerBehavioursEnable PushBehavioursEnable(InController, false);
+	return SetValueOfController(InController, InValue);
 }
 
 bool UE::AvaPlayableRemoteControl::GetEntitiesControlledByController(const URemoteControlPreset* InRemoteControlPreset, const URCVirtualPropertyBase* InVirtualProperty, TSet<FGuid>& OutEntityIds)
