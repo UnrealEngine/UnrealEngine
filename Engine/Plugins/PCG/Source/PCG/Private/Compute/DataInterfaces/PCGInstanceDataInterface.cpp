@@ -127,6 +127,13 @@ void UPCGInstanceDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataI
 	}
 }
 
+void UPCGInstanceDataInterface::GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const
+{
+	Super::GetDefines(OutDefinitionSet);
+
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_MAX_PRIMITIVES"), FString::FromInt(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER)));
+}
+
 UComputeDataProvider* UPCGInstanceDataInterface::CreateDataProvider() const
 {
 	return NewObject<UPCGInstanceDataProvider>();

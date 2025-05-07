@@ -3,11 +3,11 @@
 #pragma once
 
 // Must match C++ constants in PCGComputeCommon.h
-#ifndef NUM_RESERVED_ATTRS
-#define NUM_RESERVED_ATTRS 32
+#ifndef PCG_NUM_RESERVED_ATTRS
+#define PCG_NUM_RESERVED_ATTRS 32
 #endif
-#ifndef MAX_NUM_ATTRS
-#define MAX_NUM_ATTRS 128
+#ifndef PCG_MAX_NUM_ATTRS
+#define PCG_MAX_NUM_ATTRS 128
 #endif
 
 // TODO pass in attribute IDs to copy?
@@ -16,9 +16,9 @@
 		const uint NumAttributes = TargetPin##_GetDataNumAttributesInternal(Target_DataIndex); \
 		uint NumAttributesProcessed = 0; \
 		\
-		const int FirstAttributeId = (bMetadataOnly) ? NUM_RESERVED_ATTRS : 0; \
+		const int FirstAttributeId = (bMetadataOnly) ? PCG_NUM_RESERVED_ATTRS : 0; \
 		\
-		for (int AttributeId = FirstAttributeId; AttributeId < MAX_NUM_ATTRS; ++AttributeId) \
+		for (int AttributeId = FirstAttributeId; AttributeId < PCG_MAX_NUM_ATTRS; ++AttributeId) \
 		{ \
 			const uint Target_Stride = TargetPin##_GetAttributeStrideInternal(Target_DataIndex, AttributeId); \
 			\

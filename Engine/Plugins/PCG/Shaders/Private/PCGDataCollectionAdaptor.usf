@@ -23,9 +23,9 @@
 //   For each present attribute:
 //     <Packed element data> (element count * stride)
 
-#define DATA_COLLECTION_HEADER_SIZE_BYTES 4
-#define DATA_HEADER_SIZE_BYTES 1036
-#define ATTRIBUTE_HEADER_SIZE_BYTES 8
+#define PCG_DATA_COLLECTION_HEADER_SIZE_BYTES 4
+#define PCG_DATA_HEADER_SIZE_BYTES 1036
+#define PCG_ATTRIBUTE_HEADER_SIZE_BYTES 8
 
 StructuredBuffer<int2> InSourceToTargetAttributeId;
 StructuredBuffer<uint> InDataElementCounts;
@@ -37,8 +37,8 @@ uint InNumRemappedAttributes;
 void Out_SetNumElements(uint InDataIndex, uint InNumElements)
 {
 	const uint Address =
-		DATA_COLLECTION_HEADER_SIZE_BYTES +
-		InDataIndex * DATA_HEADER_SIZE_BYTES +
+		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
+		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4 + /*Attribute Count*/4;
 
 	return OutDataCollection.Store(Address, InNumElements);
@@ -46,10 +46,10 @@ void Out_SetNumElements(uint InDataIndex, uint InNumElements)
 
 uint GetAttributeHeaderAddress(uint InDataIndex, int InAttributeId)
 {
-	return DATA_COLLECTION_HEADER_SIZE_BYTES +
-		InDataIndex * DATA_HEADER_SIZE_BYTES +
+	return PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
+		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*This TypeId*/4 + /*This Attribute Count*/4 + /*This Element Count*/4 +
-		InAttributeId * ATTRIBUTE_HEADER_SIZE_BYTES;
+		InAttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES;
 }
 
 [numthreads(NUM_THREADS_PER_GROUP, 1, 1)]

@@ -16,27 +16,6 @@
 //   For each present attribute:
 //     <Packed element data> (element count * stride)
 
-// TODO: These defines could be code-gen'd to stay in sync with our PCGComputeConstants, see UComputeDataInterface::GetDefines()
-#define POINT_POSITION_ID 0
-#define POINT_ROTATION_ID 1
-#define POINT_SCALE_ID 2
-#define POINT_BOUNDS_MIN_ID 3
-#define POINT_BOUNDS_MAX_ID 4
-#define POINT_COLOR_ID 5
-#define POINT_DENSITY_ID 6
-#define POINT_SEED_ID 7
-#define POINT_STEEPNESS_ID 8
-#define POINT_METADATA_ENTRY_ID 9
-
-// Used to represent invalid/removed points. We use a value slightly less than max float,
-// as not all platforms support float infinity in shaders.
-#define INVALID_DENSITY 3.402823e+38f
-
-#define DATA_COLLECTION_HEADER_SIZE_BYTES 4
-#define DATA_HEADER_SIZE_BYTES 1036
-#define ATTRIBUTE_HEADER_SIZE_BYTES 8
-#define KERNEL_EXECUTED_FLAG (1u << 31)
-
 RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 
 // Multiplier that can be configured on output pins.
@@ -50,14 +29,14 @@ uint {DataInterfaceName}_ElementCountersPresent;
 uint GetNumData_{DataInterfaceName}()
 {
 	// We use the most significant bit of NumData to store the KernelExecuted flag.
-	return {DataInterfaceName}_DataCollectionBuffer.Load(0) & ~KERNEL_EXECUTED_FLAG;
+	return {DataInterfaceName}_DataCollectionBuffer.Load(0) & ~PCG_KERNEL_EXECUTED_FLAG;
 }
 
 uint GetNumElements_{DataInterfaceName}(uint InDataIndex)
 {
 	const uint ReadAddress =
-		DATA_COLLECTION_HEADER_SIZE_BYTES +
-		InDataIndex * DATA_HEADER_SIZE_BYTES +
+		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
+		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4 + /*Attribute Count*/4;
 
 	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
@@ -128,10 +107,10 @@ void StoreBufferInternal_{DataInterfaceName}(uint Address, uint Value)
 uint GetFirstElementAddressInternal_{DataInterfaceName}(uint InDataIndex, int InAttributeId)
 {
 	const uint ReadAddress =
-		DATA_COLLECTION_HEADER_SIZE_BYTES +
-		InDataIndex * DATA_HEADER_SIZE_BYTES +
+		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
+		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4 + /*Attribute Count*/4 + /*Element Count*/4 +
-		InAttributeId * ATTRIBUTE_HEADER_SIZE_BYTES +
+		InAttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES +
 		/*PackedAttributeIdAndStride*/4;
 
 	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
@@ -140,10 +119,10 @@ uint GetFirstElementAddressInternal_{DataInterfaceName}(uint InDataIndex, int In
 uint GetAttributeStrideInternal_{DataInterfaceName}(uint InDataIndex, int InAttributeId)
 {
 	const uint ReadAddress =
-		DATA_COLLECTION_HEADER_SIZE_BYTES +
-		InDataIndex * DATA_HEADER_SIZE_BYTES +
+		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
+		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4 + /*Attribute Count*/4 + /*Element Count*/4 +
-		InAttributeId * ATTRIBUTE_HEADER_SIZE_BYTES;
+		InAttributeId * PCG_ATTRIBUTE_HEADER_SIZE_BYTES;
 
 	const uint PackedAttributeIdAndStride = {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
 	return PackedAttributeIdAndStride & (0xFFFFFFFF >> 24);
@@ -159,8 +138,8 @@ uint GetElementAddressInternal_{DataInterfaceName}(uint InDataIndex, uint InElem
 uint GetDataNumAttributesInternal_{DataInterfaceName}(uint InDataIndex)
 {
 	const uint ReadAddress =
-		DATA_COLLECTION_HEADER_SIZE_BYTES +
-		InDataIndex * DATA_HEADER_SIZE_BYTES +
+		PCG_DATA_COLLECTION_HEADER_SIZE_BYTES +
+		InDataIndex * PCG_DATA_HEADER_SIZE_BYTES +
 		/*TypeId*/4;
 
 	return {DataInterfaceName}_DataCollectionBuffer.Load(ReadAddress);
@@ -170,7 +149,7 @@ void SetAsExecutedInternal_{DataInterfaceName}()
 {
 	// We use the most significant bit of NumData to store the KernelExecuted flag
 	const uint NumData = GetNumData_{DataInterfaceName}();
-	{DataInterfaceName}_DataCollectionBuffer.Store(0, NumData | KERNEL_EXECUTED_FLAG);
+	{DataInterfaceName}_DataCollectionBuffer.Store(0, NumData | PCG_KERNEL_EXECUTED_FLAG);
 }
 
 // #################### ATTRIBUTE GETTERS ##########################
@@ -396,47 +375,47 @@ int AtomicAddInt_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int Attr
 
 float3 GetPosition_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, POINT_POSITION_ID);
+	return GetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_POSITION_ID);
 }
 
 float4 GetRotation_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetFloat4_{DataInterfaceName}(DataIndex, ElementIndex, POINT_ROTATION_ID);
+	return GetFloat4_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_ROTATION_ID);
 }
 
 float3 GetScale_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, POINT_SCALE_ID);
+	return GetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_SCALE_ID);
 }
 
 float3 GetBoundsMin_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, POINT_BOUNDS_MIN_ID);
+	return GetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_BOUNDS_MIN_ID);
 }
 
 float3 GetBoundsMax_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, POINT_BOUNDS_MAX_ID);
+	return GetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_BOUNDS_MAX_ID);
 }
 
 float4 GetColor_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetFloat4_{DataInterfaceName}(DataIndex, ElementIndex, POINT_COLOR_ID);
+	return GetFloat4_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_COLOR_ID);
 }
 
 float GetDensity_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetFloat_{DataInterfaceName}(DataIndex, ElementIndex, POINT_DENSITY_ID);
+	return GetFloat_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_DENSITY_ID);
 }
 
 float GetSteepness_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetFloat_{DataInterfaceName}(DataIndex, ElementIndex, POINT_STEEPNESS_ID);
+	return GetFloat_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_STEEPNESS_ID);
 }
 
 uint GetSeed_{DataInterfaceName}(uint DataIndex, uint ElementIndex)
 {
-	return GetUint_{DataInterfaceName}(DataIndex, ElementIndex, POINT_SEED_ID);
+	return GetUint_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_SEED_ID);
 }
 
 float4x4 GetPointTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
@@ -459,54 +438,54 @@ float4x4 GetPointTransform_{DataInterfaceName}(uint InDataIndex, uint InElementI
 
 bool IsPointRemoved_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	return GetDensity_{DataInterfaceName}(InDataIndex, InElementIndex) == INVALID_DENSITY;
+	return GetDensity_{DataInterfaceName}(InDataIndex, InElementIndex) == PCG_INVALID_DENSITY;
 }
 
 // #################### POINT ATTRIBUTE SETTERS ##########################
 
 void SetPosition_{DataInterfaceName}(uint DataIndex, uint ElementIndex, float3 Position)
 {
-	SetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, POINT_POSITION_ID, Position);
+	SetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_POSITION_ID, Position);
 }
 
 void SetRotation_{DataInterfaceName}(uint DataIndex, uint ElementIndex, float4 Rotation)
 {
-	SetFloat4_{DataInterfaceName}(DataIndex, ElementIndex, POINT_ROTATION_ID, Rotation);
+	SetFloat4_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_ROTATION_ID, Rotation);
 }
 
 void SetScale_{DataInterfaceName}(uint DataIndex, uint ElementIndex, float3 Scale)
 {
-	SetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, POINT_SCALE_ID, Scale);
+	SetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_SCALE_ID, Scale);
 }
 
 void SetBoundsMin_{DataInterfaceName}(uint DataIndex, uint ElementIndex, float3 BoundsMin)
 {
-	SetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, POINT_BOUNDS_MIN_ID, BoundsMin);
+	SetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_BOUNDS_MIN_ID, BoundsMin);
 }
 
 void SetBoundsMax_{DataInterfaceName}(uint DataIndex, uint ElementIndex, float3 BoundsMax)
 {
-	SetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, POINT_BOUNDS_MAX_ID, BoundsMax);
+	SetFloat3_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_BOUNDS_MAX_ID, BoundsMax);
 }
 
 void SetColor_{DataInterfaceName}(uint DataIndex, uint ElementIndex, float4 Color)
 {
-	SetFloat4_{DataInterfaceName}(DataIndex, ElementIndex, POINT_COLOR_ID, Color);
+	SetFloat4_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_COLOR_ID, Color);
 }
 
 void SetDensity_{DataInterfaceName}(uint DataIndex, uint ElementIndex, float Density)
 {
-	SetFloat_{DataInterfaceName}(DataIndex, ElementIndex, POINT_DENSITY_ID, Density);
+	SetFloat_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_DENSITY_ID, Density);
 }
 
 void SetSteepness_{DataInterfaceName}(uint DataIndex, uint ElementIndex, float Steepness)
 {
-	SetFloat_{DataInterfaceName}(DataIndex, ElementIndex, POINT_STEEPNESS_ID, Steepness);
+	SetFloat_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_STEEPNESS_ID, Steepness);
 }
 
 void SetSeed_{DataInterfaceName}(uint DataIndex, uint ElementIndex, uint Seed)
 {
-	SetUint_{DataInterfaceName}(DataIndex, ElementIndex, POINT_SEED_ID, Seed);
+	SetUint_{DataInterfaceName}(DataIndex, ElementIndex, PCG_POINT_SEED_ID, Seed);
 }
 
 void SetPointTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex, float4x4 Transform)
@@ -529,7 +508,7 @@ void SetPointTransform_{DataInterfaceName}(uint InDataIndex, uint InElementIndex
 
 void RemovePoint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	SetDensity_{DataInterfaceName}(InDataIndex, InElementIndex, INVALID_DENSITY);
+	SetDensity_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_INVALID_DENSITY);
 }
 
 // Initialize a single point with default values.
@@ -547,7 +526,7 @@ void InitializePoint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 	
 	int NumAttributesRemaining = (int)GetDataNumAttributesInternal_{DataInterfaceName}(InDataIndex);
 
-	for (int AttributeId = NUM_RESERVED_ATTRS; AttributeId < MAX_NUM_ATTRS; ++AttributeId)
+	for (int AttributeId = PCG_NUM_RESERVED_ATTRS; AttributeId < PCG_MAX_NUM_ATTRS; ++AttributeId)
 	{
 		const uint Stride = GetAttributeStrideInternal_{DataInterfaceName}(InDataIndex, AttributeId);
 

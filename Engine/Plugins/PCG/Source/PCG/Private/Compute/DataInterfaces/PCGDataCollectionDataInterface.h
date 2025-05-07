@@ -33,6 +33,7 @@ public:
 	TCHAR const* GetShaderVirtualPath() const override; // TODO probably easier to just inline rather than external source?
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	void GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const override;
 	// This data interface only uses the CF readback functionality for the element counters.
 	bool GetRequiresReadback() const override { return bExposeElementCounters; }
 	UComputeDataProvider* CreateDataProvider() const override;

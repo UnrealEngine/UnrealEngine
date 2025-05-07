@@ -3,9 +3,6 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Public/Platform.ush"
 
-// Must match FPCGGrassMapUnpackerCS::MaxNumLandscapeComponents
-#define MAX_NUM_LANDSCAPE_COMPONENTS 64
-
 // Input:
 // First 2 channels of first texture always reserved for heightmap (see constructor of FLandscapeGrassWeightExporter_RenderThread::FComponentInfo).
 // So first two grass maps will be in z & w channels of first set of pass, otherwise packed in remaining channels.
@@ -35,7 +32,7 @@ Texture2D<float4> InPackedGrassMaps;
 //                 * ResX
 RWTexture2DArray<float> OutUnpackedGrassMaps;
 
-int4 InLinearTileIndexToComponentIndex[MAX_NUM_LANDSCAPE_COMPONENTS]; // 16 byte alignment on arrays
+int4 InLinearTileIndexToComponentIndex[PCG_MAX_NUM_LANDSCAPE_COMPONENTS]; // 16 byte alignment on arrays
 uint InNumTilesX;
 uint InLandscapeComponentResolution;
 uint InNumGrassMapPasses;
