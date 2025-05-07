@@ -1987,6 +1987,7 @@ private:
 	FKnownConfigFiles KnownFiles;
 
 	TMap<FString, FConfigBranch*> OtherFiles;
+	mutable FCriticalSection OtherFilesLock;
 	
 	/** Parallel array to OtherFiles */
 	TArray<FString> OtherFileNames;
