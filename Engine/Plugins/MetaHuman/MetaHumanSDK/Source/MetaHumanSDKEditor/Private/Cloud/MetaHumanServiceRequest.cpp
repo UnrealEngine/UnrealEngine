@@ -240,6 +240,9 @@ namespace UE::MetaHuman
 			case EHttpResponseCodes::Forbidden:
 				Result = EMetaHumanServiceRequestResult::EulaNotAccepted;
 				break;
+			case EHttpResponseCodes::TooManyRequests:
+				Result = EMetaHumanServiceRequestResult::Busy;
+				break;
 			default:
 				Result = EMetaHumanServiceRequestResult::InvalidArguments;
 				break;
