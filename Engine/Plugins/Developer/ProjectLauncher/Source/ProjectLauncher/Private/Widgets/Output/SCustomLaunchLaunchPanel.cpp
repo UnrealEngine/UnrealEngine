@@ -387,6 +387,10 @@ void SCustomLaunchLaunchPanel::HandleOutputReceived(const FString& InMessage)
 	{
 		Verbosity = ELogVerbosity::Display;
 	}
+	else if ( InMessage.Contains(TEXT("Fatal error"), ESearchCase::IgnoreCase) )
+	{
+		Verbosity = ELogVerbosity::Fatal;
+	}
 	else if ( InMessage.Contains(TEXT("Error:"), ESearchCase::IgnoreCase) )
 	{
 		Verbosity = ELogVerbosity::Error;
