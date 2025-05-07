@@ -293,8 +293,12 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 
 							if (!InstancedSubobject)
 							{
+								// use dynamic instancing if necessary
+								const UClass* SubobjectClass = SourceSubobject->GetClass();
+								TGuardValue<bool> UseDynamicInstancing(bCanUseDynamicInstancing, SubobjectClass->ShouldUseDynamicSubobjectInstancing());
+
 								// finally, create the subobject instance
-								FStaticConstructObjectParameters Params(SourceSubobject->GetClass());
+								FStaticConstructObjectParameters Params(SubobjectClass);
 								Params.Outer = SubobjectOuter;
 								Params.Name = SubobjectName;
 								Params.SetFlags = SubobjectOuter->GetMaskedFlags(RF_PropagateToSubObjects);
