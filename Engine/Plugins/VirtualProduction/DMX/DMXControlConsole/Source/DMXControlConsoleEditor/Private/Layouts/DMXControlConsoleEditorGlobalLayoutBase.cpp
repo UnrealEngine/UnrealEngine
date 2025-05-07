@@ -10,6 +10,7 @@
 #include "Controllers/DMXControlConsoleCellAttributeController.h"
 #include "Controllers/DMXControlConsoleElementController.h"
 #include "Controllers/DMXControlConsoleFaderGroupController.h"
+#include "DMXControlConsole.h"
 #include "DMXControlConsoleData.h"
 #include "DMXControlConsoleEditorGlobalLayoutRow.h"
 #include "DMXControlConsoleFaderBase.h"
@@ -493,6 +494,24 @@ void UDMXControlConsoleEditorGlobalLayoutBase::PostLoad()
 	Super::PostLoad();
 
 	ClearEmptyLayoutRows();
+
+	if (IsDefaultLayout())
+	{
+		// There may be new fader groups created for fixture patches added while the Control Console was not loaded. 
+		// Add these to the layout. 
+		UDMXControlConsoleEditorLayouts* Layouts = Cast<UDMXControlConsoleEditorLayouts>(GetOuter());
+		UDMXControlConsole* OwnerControlConsole = Layouts ? Cast<UDMXControlConsole>(Layouts->GetOuter()) : nullptr;
+		UDMXControlConsoleData* ControlConsoleData = OwnerControlConsole ? OwnerControlConsole->GetControlConsoleData() : nullptr;
+		const TArray<UDMXControlConsoleFaderGroup*> FaderGroups = ControlConsoleData ? ControlConsoleData->GetAllFaderGroups() : TArray<UDMXControlConsoleFaderGroup*>();
+		for (const UDMXControlConsoleFaderGroup* FaderGroup : FaderGroups)
+		{
+			if (FaderGroup && FaderGroup->HasFixturePatch() && !ContainsFaderGroup(FaderGroup))
+			{
+				// Add the missing fader group as if it was added at editor time
+				OnFaderGroupAddedToData(FaderGroup);
+			}
+		}
+	}
 }
 
 bool UDMXControlConsoleEditorGlobalLayoutBase::IsDefaultLayout() const
