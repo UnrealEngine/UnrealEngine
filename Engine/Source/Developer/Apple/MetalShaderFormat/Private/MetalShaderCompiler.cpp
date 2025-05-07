@@ -524,6 +524,15 @@ void BuildMetalShaderOutput(
     if (bUseMetalShaderConverter)
     {
 #if PLATFORM_MAC || PLATFORM_WINDOWS
+
+	#if PLATFORM_MAC
+		// Xcode 16 is the minimum supported version for MSC
+		if(FPlatformMisc::XCodeVersionCompare(16, 0, 0) < 0)
+		{
+			UE_LOG(LogMetalShaderCompiler, Fatal, TEXT("Compiling shaders for Metal SM6 requires XCode 16.0 or above"));
+		}
+		
+	#endif
 		EnumAddFlags(Header.Bindings.Flags, EMetalBindingsFlags::UseMetalShaderConverter);
 				
 		// Only needed for VS Input (to generate the stage-in function used to convert inputs).

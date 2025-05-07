@@ -114,6 +114,11 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 
 	static FString GetXcodePath();
 
+	/**
+	 * Returns if current < target returns 1, if current > target returns 1, else current == target and returns 0.
+	 */
+	static int32 XCodeVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
+	
 	static bool IsSupportedXcodeVersionInstalled();
 
 #if WITH_EDITOR
