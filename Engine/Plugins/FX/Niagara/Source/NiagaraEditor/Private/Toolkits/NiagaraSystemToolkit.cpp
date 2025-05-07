@@ -548,6 +548,14 @@ void FNiagaraSystemToolkit::SetupCommands()
 		FCanExecuteAction());
 
 	GetToolkitCommands()->MapAction(
+		FNiagaraEditorCommands::Get().EnableSelectedEmitters,
+		FExecuteAction::CreateLambda([this]()
+			{
+				SystemViewModel->EnableSelectedEmitters();
+			}),
+		FCanExecuteAction());
+
+	GetToolkitCommands()->MapAction(
 		FNiagaraEditorCommands::Get().DisableSelectedEmitters,
 		FExecuteAction::CreateLambda([this]()
 		{

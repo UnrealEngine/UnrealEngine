@@ -78,6 +78,7 @@ public:
 	TSharedPtr<FUICommandInfo> ToggleResetDependentSystems;
 
 	TSharedPtr<FUICommandInfo> IsolateSelectedEmitters;
+	TSharedPtr<FUICommandInfo> EnableSelectedEmitters;
 	TSharedPtr<FUICommandInfo> DisableSelectedEmitters;
 	TSharedPtr<FUICommandInfo> HideDisabledModules;
 
