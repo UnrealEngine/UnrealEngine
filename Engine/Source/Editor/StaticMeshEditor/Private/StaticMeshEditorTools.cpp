@@ -5688,7 +5688,7 @@ void FRayTracingProxySettingsLayout::GenerateChildContent(IDetailChildrenBuilder
 			SNew(SSpinBox<float>)
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 			.MinValue(0.0f)
-			.MaxValue(1.0f)
+			.MaxValue(0.9f)
 			.Value(this, &FRayTracingProxySettingsLayout::GetFoliageOverOcclusionBias)
 			.OnValueChanged(this, &FRayTracingProxySettingsLayout::OnFoliageOverOcclusionBiasChanged)
 			.OnValueCommitted(this, &FRayTracingProxySettingsLayout::OnFoliageOverOcclusionBiasCommitted)

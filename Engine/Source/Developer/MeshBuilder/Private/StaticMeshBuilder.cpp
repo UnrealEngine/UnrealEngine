@@ -776,7 +776,9 @@ bool PrepareRayTracingFallbackBuild(
 
 			OutBuildContext.Settings.FallbackPercentTriangles = NaniteSettings.FallbackPercentTriangles;
 			OutBuildContext.Settings.FallbackRelativeError = NaniteSettings.FallbackRelativeError;
-			OutBuildContext.Settings.FoliageOverOcclusionBias = Settings.FoliageOverOcclusionBias;
+
+			// limit FoliageOverOcclusionBias since setting it to 1.0 removes all triangles and causes issues at runtime code paths.
+			OutBuildContext.Settings.FoliageOverOcclusionBias = FMath::Min(Settings.FoliageOverOcclusionBias, 0.9f);
 
 			return true;
 		}
