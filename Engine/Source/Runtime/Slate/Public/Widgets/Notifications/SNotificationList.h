@@ -143,6 +143,7 @@ struct FNotificationInfo
 		bUseThrobber(true),
 		bUseSuccessFailIcons(true),
 		bUseLargeFont(true),
+		bUseCopyToClipboard(false),
 		WidthOverride(320.0f),
 		bFireAndForget(true),
 		CheckBoxState(ECheckBoxState::Unchecked),
