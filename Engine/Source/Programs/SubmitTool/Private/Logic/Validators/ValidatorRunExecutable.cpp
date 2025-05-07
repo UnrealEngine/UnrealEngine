@@ -319,8 +319,11 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 			bAnyProcessRunning |= Process.IsRunning();
 			bAllFinished &= Process.bIsComplete;
 
-			const bool Success = Def->AllowedExitCodes.Contains(Process.ExitCode) && (Def->bOnlyLookAtExitCode || ProcessesData[Process.GetProcessName()].ErrorList.IsEmpty());
-			bAllSucceeded &= Success;
+			if (Process.bIsComplete)
+			{
+				const bool Success = Def->AllowedExitCodes.Contains(Process.ExitCode) && (Def->bOnlyLookAtExitCode || ProcessesData[Process.GetProcessName()].ErrorList.IsEmpty());
+				bAllSucceeded &= Success;
+			}
 		}
 
 		if (bAllFinished)
@@ -383,12 +386,12 @@ const TArray<FAnalyticsEventAttribute> FValidatorRunExecutable::GetTelemetryAttr
 		else
 		{
 			AppendAnalyticsEventAttributeArray(Attributes,
-				TEXT("Executable #") + i , ProcessWrapper.GetExecutable(),
-				TEXT("Args #") + i, ProcessWrapper.GetArgs(),
-				TEXT("Started #") + i, ProcessWrapper.bStarted,
-				TEXT("ExeExitCode #") + i, ProcessWrapper.ExitCode,
-				TEXT("ExeRunTime #") + i, ProcessWrapper.ExecutingTime,
-				TEXT("ErrorCount #") + i, ProcessesData[ProcessWrapper.GetProcessName()].ErrorList.Num()
+				FString::Printf(TEXT("Executable #%i"), i) , ProcessWrapper.GetExecutable(),
+				FString::Printf(TEXT("Args #%i"), i), ProcessWrapper.GetArgs(),
+				FString::Printf(TEXT("Started #%i"), i), ProcessWrapper.bStarted,
+				FString::Printf(TEXT("ExeExitCode #%i"), i), ProcessWrapper.ExitCode,
+				FString::Printf(TEXT("ExeRunTime #%i"), i), ProcessWrapper.ExecutingTime,
+				FString::Printf(TEXT("ErrorCount #%i"), i), ProcessesData[ProcessWrapper.GetProcessName()].ErrorList.Num()
 			);
 		}
 
