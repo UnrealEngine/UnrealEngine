@@ -505,27 +505,15 @@ private:
 	
 	DECLARE_MULTICAST_DELEGATE(FOnRetargeterNeedsInitialized);
 	FOnRetargeterNeedsInitialized RetargeterNeedsInitialized;
+
+	DECLARE_MULTICAST_DELEGATE(FOnOpStackModified);
+	FOnOpStackModified OpStackModified;
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnIKRigReplaced, ERetargetSourceOrTarget);
 	FOnIKRigReplaced IKRigReplaced;
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreviewMeshReplaced, ERetargetSourceOrTarget);
 	FOnPreviewMeshReplaced PreviewMeshReplaced;
-
-	void BroadcastPreviewMeshReplaced(ERetargetSourceOrTarget SourceOrTarget) const
-	{
-		PreviewMeshReplaced.Broadcast(SourceOrTarget);
-	}
-
-	void BroadcastIKRigReplaced(ERetargetSourceOrTarget SourceOrTarget) const
-	{
-		IKRigReplaced.Broadcast(SourceOrTarget);
-	}
-	
-	void BroadcastNeedsReinitialized() const
-	{
-		RetargeterNeedsInitialized.Broadcast();
-	}
 
 	// auto pose generator
 	TUniquePtr<FRetargetAutoPoseGenerator> AutoPoseGenerator;
@@ -551,6 +539,9 @@ public:
 	// Attach a delegate to be notified whenever the retargeter is modified in such a way that would require re-initialization of the processor.
 	FOnRetargeterNeedsInitialized& OnRetargeterNeedsInitialized(){ return RetargeterNeedsInitialized; };
 
+	// Attach a delegate to be notified whenever the op stack is modified.
+	FOnOpStackModified& OnOpStackModified(){ return OpStackModified; };
+
 	// get the singleton struct viewer for editing structs belonging to the asset this controller controls
 	UIKRigStructViewer* GetStructViewer();
 	
@@ -558,21 +549,36 @@ public:
 	friend struct FScopedReinitializeIKRetargeter;
 };
 
+/** Retargeter can reinit just the processor or other UI as well depending on the data model modification type */
+enum class ERetargetRefreshMode : uint8
+{
+	ProcessorOnly,
+	ProcessorAndOpStack,
+	ProcessorAndFullUI
+};
+
 struct FScopedReinitializeIKRetargeter
 {
-	FScopedReinitializeIKRetargeter(const UIKRetargeterController *InController)
+	FScopedReinitializeIKRetargeter(const UIKRetargeterController *InController, ERetargetRefreshMode InRefreshMode = ERetargetRefreshMode::ProcessorOnly)
 	{
 		InController->ReinitializeScopeCounter++;
 		Controller = InController;
+		RefreshMode = InRefreshMode;
 	}
 	~FScopedReinitializeIKRetargeter()
 	{
 		if (--Controller->ReinitializeScopeCounter == 0)
 		{
-			Controller->BroadcastNeedsReinitialized();
+			Controller->RetargeterNeedsInitialized.Broadcast();
+
+			if (RefreshMode == ERetargetRefreshMode::ProcessorAndOpStack)
+			{
+				Controller->OpStackModified.Broadcast();
+			}
 		}
 	};
 
 	const UIKRetargeterController* Controller;
+	ERetargetRefreshMode RefreshMode = ERetargetRefreshMode::ProcessorOnly;
 };
 

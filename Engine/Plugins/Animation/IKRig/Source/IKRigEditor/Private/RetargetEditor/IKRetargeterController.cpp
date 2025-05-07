@@ -108,8 +108,8 @@ void UIKRetargeterController::SetIKRig(const ERetargetSourceOrTarget SourceOrTar
 	}
 
 	// update any editors attached to this asset
-	BroadcastIKRigReplaced(SourceOrTarget);
-	BroadcastPreviewMeshReplaced(SourceOrTarget);
+	IKRigReplaced.Broadcast(SourceOrTarget);
+	PreviewMeshReplaced.Broadcast(SourceOrTarget);
 }
 
 const UIKRigDefinition* UIKRetargeterController::GetIKRig(const ERetargetSourceOrTarget SourceOrTarget) const
@@ -163,7 +163,7 @@ void UIKRetargeterController::SetPreviewMesh(
 	SetAskedToFixRootHeightForMesh(PreviewMesh, false);
 	
 	// update any editors attached to this asset
-	BroadcastPreviewMeshReplaced(SourceOrTarget);
+	PreviewMeshReplaced.Broadcast(SourceOrTarget);
 }
 
 USkeletalMesh* UIKRetargeterController::GetPreviewMesh(const ERetargetSourceOrTarget SourceOrTarget) const
@@ -211,7 +211,7 @@ bool UIKRetargeterController::RemoveRetargetOp(const int32 OpIndex) const
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveRetargetOp_Label", "Remove Retarget Op"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 
 	TArray<int32> IndicesToRemove = GetChildOpIndices(OpIndex);
@@ -234,7 +234,7 @@ bool UIKRetargeterController::RemoveAllOps() const
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveAllRetargetOps_Label", "Remove All Retarget Ops"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 	Asset->RetargetOps.Empty();
 	return true;
@@ -249,7 +249,7 @@ FName UIKRetargeterController::SetOpName(const FName InName, const int32 InOpInd
 	}
 	
 	FScopedTransaction Transaction(LOCTEXT("SetOpName_Label", "Rename Retarget Op"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 
 	const FName OldOpName = GetOpName(InOpIndex);
@@ -305,7 +305,7 @@ bool UIKRetargeterController::SetParentOpByName(
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetOpParent_Label", "Set Op Parent"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 	
 	ChildOp->SetParentOpName(InParentOpName);
@@ -338,7 +338,7 @@ int32 UIKRetargeterController::GetIndexOfOpByName(const FName InOpName) const
 void UIKRetargeterController::AddDefaultOps() const
 {
 	FScopedTransaction Transaction(LOCTEXT("AddDefaultOps_Label", "Add Default Ops"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 
 	// add set of default ops for basic retargeting
@@ -361,7 +361,7 @@ void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const
 	}
 	
 	FScopedTransaction Transaction(LOCTEXT("RunOpInitialSetup_Label", "Run Op Initial Setup"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 
 	FIKRetargetOpBase* ParentOp = GetRetargetOpByIndex(GetParentOpIndex(InOpIndex));
@@ -510,7 +510,7 @@ void UIKRetargeterController::OnOpPropertyChanged(const FName& InOpName, const F
 	}
 
 	// reinitialize
-	BroadcastNeedsReinitialized();
+	RetargeterNeedsInitialized.Broadcast();
 }
 
 FInstancedStruct* UIKRetargeterController::GetRetargetOpStructAtIndex(int32 Index) const
@@ -554,7 +554,7 @@ bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 T
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("ReorderRetargetOps_Label", "Reorder Retarget Ops"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 
 	// extract the element to move
@@ -744,7 +744,7 @@ int32 UIKRetargeterController::AddRetargetOp(const UScriptStruct* InRetargetOpTy
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("AddRetargetOp_Label", "Add Retarget Op"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
+	FScopedReinitializeIKRetargeter Reinitialize(this, ERetargetRefreshMode::ProcessorAndOpStack);
 	Asset->Modify();
 
 	// add the op

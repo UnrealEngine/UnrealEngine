@@ -420,11 +420,6 @@ FReply SRetargetOpList::OnAcceptDrop(
 	
 	const UIKRetargeterController* AssetController = Controller->AssetController;
 	const bool bWasReparented = AssetController->MoveRetargetOpInStack(DraggedElement->GetIndexInStack(),IndexToMoveTo);
-	if (bWasReparented)
-	{
-		// refresh the op stack
-		EditorController.Pin()->RefreshOpStackView();
-	}
 	
 	return FReply::Handled();
 }
@@ -566,9 +561,6 @@ void SRetargetOpList::AddNewRetargetOp(const UScriptStruct* ScriptStruct)
 	// add a new op to the stack
 	const FName ParentOpName = ParentElement.IsValid() ? ParentElement.Pin()->GetName() : NAME_None;
 	int32 NewOpIndex = AssetController->AddRetargetOp(ScriptStruct, ParentOpName);
-
-	// refresh the op stack
-	EditorController.Pin()->RefreshOpStackView();
 }
 
 void SRetargetOpList::DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete)
@@ -579,9 +571,6 @@ void SRetargetOpList::DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToD
 	}
 	
 	EditorController.Pin()->AssetController->RemoveRetargetOp(OpToDelete->GetIndexInStack());
-	
-	// refresh the op stack
-	EditorController.Pin()->RefreshOpStackView();
 }
 
 void SRetargetOpList::RefreshAndRestore()

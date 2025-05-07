@@ -664,7 +664,7 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 
 	const UIKRetargeterController* RetargetController = UIKRetargeterController::GetController(Retargeter);
 	
-	FScopedReinitializeIKRetargeter Reinitialize(RetargetController);
+	FScopedReinitializeIKRetargeter Reinitialize(RetargetController, ERetargetRefreshMode::ProcessorAndOpStack);
 
 	// re-assign both IK Rigs
 	RetargetController->SetIKRig(ERetargetSourceOrTarget::Source, SourceIKRig);

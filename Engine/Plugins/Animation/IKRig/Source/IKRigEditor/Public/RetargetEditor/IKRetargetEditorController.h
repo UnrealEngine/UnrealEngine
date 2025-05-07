@@ -106,6 +106,8 @@ public:
 	// reinitialize retargeter without refreshing UI
 	void ReinitializeRetargeterNoUIRefresh() const;
 	FDelegateHandle RetargeterReInitDelegateHandle;
+	// refresh op stack whenever it's modified
+	FDelegateHandle OpStackModifiedDelegateHandle;
 	// callback when IK Rig asset has been swapped out
 	void HandleIKRigReplaced(ERetargetSourceOrTarget SourceOrTarget);
 	FDelegateHandle IKRigReplacedDelegateHandle;
