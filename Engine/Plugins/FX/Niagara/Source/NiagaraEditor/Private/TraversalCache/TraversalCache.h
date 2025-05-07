@@ -19,6 +19,7 @@ namespace UE::Niagara::TraversalCache
 {
 
 class  FTraversal;
+class  FTraversalBuilder;
 struct FTraversalBuilderDebugData;
 struct FTraversalDebugData;
 
@@ -226,6 +227,8 @@ private:
 		but the data collected by the visitors can depend on external references which aren't captured by the graphs change id.  When this
 		number is updated it signals the traversals to discard any data collected by visitors so that it can be recomputed when requested. */
 	uint32 TraversalCachedDataSerialNumber = 0;
+
+	TSharedPtr<FTraversalBuilder> TraversalBuilder;
 
 	mutable TMap<FScriptTraversalCacheKey, FScriptTraversalCacheValue> CachedTraversals;
 	mutable TMap<FScriptTraversalCacheKey, FParsedRapidIterationParameterData> CachedParsedRapidIterationParameterData;

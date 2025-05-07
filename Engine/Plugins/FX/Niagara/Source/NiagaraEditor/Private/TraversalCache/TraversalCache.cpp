@@ -32,6 +32,8 @@ void FTraversalCache::Initialize()
 		{
 			GEditor->RegisterForUndo(this);
 		}
+		TraversalBuilder = MakeShared<FTraversalBuilder>();
+		TraversalBuilder->Initialize();
 		bInitialized = true;
 	}
 }

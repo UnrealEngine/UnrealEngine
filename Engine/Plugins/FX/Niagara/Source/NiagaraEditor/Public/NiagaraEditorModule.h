@@ -68,7 +68,6 @@ class ITargetPlatform;
 
 namespace UE::Niagara::TraversalCache
 {
-	class FTraversalBuilder;
 	class FTraversalCache;
 }
 
@@ -315,8 +314,6 @@ public:
 
 	UPackage* GetTempPackage() { return TempPackage; }
 
-
-	UE::Niagara::TraversalCache::FTraversalBuilder& GetParameterTraversalBuilder() { return *TraversalBuilder.Get(); };
 	UE::Niagara::TraversalCache::FTraversalCache& GetParameterTraversalCache() { return *TraversalCache.Get(); }
 
 	struct FMoviePreviewObjects
@@ -575,6 +572,5 @@ private:
 
 	UPackage* TempPackage = nullptr;
 
-	TSharedPtr<UE::Niagara::TraversalCache::FTraversalBuilder> TraversalBuilder;
 	TSharedPtr<UE::Niagara::TraversalCache::FTraversalCache> TraversalCache;
 };

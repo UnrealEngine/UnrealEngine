@@ -1624,6 +1624,9 @@ void FNiagaraEditorModule::StartupModule()
 	FAssetCompilingManager::Get().RegisterManager(&FNiagaraSystemCompilingManager::Get());
 	ILevelSequenceModule& LevelSequenceModule = FModuleManager::LoadModuleChecked<ILevelSequenceModule>("LevelSequence");
 	DefaultTrackHandle = LevelSequenceModule.OnNewActorTrackAdded().AddStatic(&FNiagaraSystemTrackEditor::AddDefaultSystemTracks);
+
+	TraversalCache = MakeShared<UE::Niagara::TraversalCache::FTraversalCache>();
+	TraversalCache->Initialize();
 }
 
 void FNiagaraEditorModule::ShutdownModule()
@@ -1756,7 +1759,6 @@ void FNiagaraEditorModule::ShutdownModule()
 	FAssetCompilingManager::Get().UnregisterManager(&FNiagaraSystemCompilingManager::Get());
 
 	TraversalCache.Reset();
-	TraversalBuilder.Reset();
 }
 
 void FNiagaraEditorModule::OnPostEngineInit()
@@ -1836,11 +1838,6 @@ void FNiagaraEditorModule::OnPostEngineInit()
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 	AssetRegistryOnLoadCompleteHandle = AssetRegistry.OnFilesLoaded().AddRaw(this, &FNiagaraEditorModule::OnAssetRegistryLoadComplete);
-
-	TraversalBuilder = MakeShared<UE::Niagara::TraversalCache::FTraversalBuilder>();
-	TraversalBuilder->Initialize();
-	TraversalCache = MakeShared<UE::Niagara::TraversalCache::FTraversalCache>();
-	TraversalCache->Initialize();
 }
 
 void FNiagaraEditorModule::OnDeviceProfileManagerUpdated()
