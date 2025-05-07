@@ -244,7 +244,7 @@ EAILogicResuming::Type UStateTreeComponent::ResumeLogic(const FString& Reason)
 	bIsPaused = false;
 	if (bIsRunning)
 	{
-		FStateTreeMinimalExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+		FStateTreeMinimalExecutionContext Context(GetOwner(), StateTreeRef.GetStateTree(), InstanceData);
 		ScheduleTickFrame(Context.GetNextScheduledTick());
 	}
 	else
@@ -541,7 +541,7 @@ void UStateTreeComponent::SendStateTreeEvent(const FGameplayTag Tag, const FCons
 		return;
 	}
 
-	FStateTreeMinimalExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	FStateTreeMinimalExecutionContext Context(GetOwner(), StateTreeRef.GetStateTree(), InstanceData);
 	Context.SendEvent(Tag, Payload, Origin);
 }
 

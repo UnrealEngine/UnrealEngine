@@ -125,8 +125,7 @@ void FGameplayInteractionContext::Deactivate()
 		return;
 	}
 	
-	FStateTreeExecutionContext StateTreeContext(*ContextActor, *StateTree, StateTreeInstanceData);
-
+	FStateTreeExecutionContext StateTreeContext(ContextActor, StateTree, StateTreeInstanceData);
 	if (SetContextRequirements(StateTreeContext))
 	{
 		StateTreeContext.Stop();
@@ -157,7 +156,7 @@ void FGameplayInteractionContext::SendEvent(const FGameplayTag Tag, const FConst
 	{
 		return;
 	}
-	FStateTreeMinimalExecutionContext StateTreeContext(*ContextActor, *StateTree, StateTreeInstanceData);
+	FStateTreeMinimalExecutionContext StateTreeContext(ContextActor, StateTree, StateTreeInstanceData);
 	StateTreeContext.SendEvent(Tag, Payload, Origin);
 }
 

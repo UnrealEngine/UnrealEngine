@@ -171,15 +171,25 @@ protected:
 struct FStateTreeMinimalExecutionContext : public FStateTreeReadOnlyExecutionContext
 {
 public:
+	UE_DEPRECATED(5.6, "Use FStateTreeMinimalExecutionContext with the not null pointer.")
 	UE_API explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
+	UE_DEPRECATED(5.6, "Use FStateTreeMinimalExecutionContext with the not null pointer.")
 	UE_API explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
+	UE_API explicit FStateTreeMinimalExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceData& InInstanceData);
+	UE_API explicit FStateTreeMinimalExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceStorage& Storage);
 	UE_API virtual ~FStateTreeMinimalExecutionContext();
+
+private:
+	FStateTreeMinimalExecutionContext(const FStateTreeMinimalExecutionContext&) = delete;
+	FStateTreeMinimalExecutionContext& operator=(const FStateTreeMinimalExecutionContext&) = delete;
 
 public:
 	/** 
 	 * Adds a scheduled tick request.
 	 * The result of GetNextScheduledTick is affected by the request.
 	 * This allows a specific task to control when the tree ticks.
+	 * @note A request with a higher priority will supersede all other requests.
+	 * ex: Task A request a custom time of 1FPS and Task B request a custom time of 2FPS. Both tasks will tick at 1FPS.
 	 */
 	UE_API UE::StateTree::FScheduledTickHandle AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick);
 
@@ -281,8 +291,16 @@ public:
 	UE_API FStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData, const FOnCollectStateTreeExternalData& CollectExternalDataCallback = {}, const EStateTreeRecordTransitions RecordTransitions = EStateTreeRecordTransitions::No);
 	/** Construct an execution context from a parent context and another tree. Useful to run a subtree from the parent context with the same schema. */
 	UE_API FStateTreeExecutionContext(const FStateTreeExecutionContext& InContextToCopy, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData);
+	UE_API FStateTreeExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceData& InInstanceData, const FOnCollectStateTreeExternalData& CollectExternalDataCallback = {}, const EStateTreeRecordTransitions RecordTransitions = EStateTreeRecordTransitions::No);
+	/** Construct an execution context from a parent context and another tree. Useful to run a subtree from the parent context with the same schema. */
+	UE_API FStateTreeExecutionContext(const FStateTreeExecutionContext& InContextToCopy, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceData& InInstanceData);
 	UE_API virtual ~FStateTreeExecutionContext();
 
+private:
+	FStateTreeExecutionContext(const FStateTreeExecutionContext&) = delete;
+	FStateTreeExecutionContext& operator=(const FStateTreeExecutionContext&) = delete;
+
+public:
 	/** Sets callback used to collect external data views during State Tree execution. */
 	UE_API void SetCollectExternalDataCallback(const FOnCollectStateTreeExternalData& Callback);
 

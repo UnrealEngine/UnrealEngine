@@ -62,7 +62,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::SendEvent(const FGamepl
 
 	if (IsValid())
 	{
-		FStateTreeMinimalExecutionContext Context(*Owner.Get(), *StateTree.Get(), *Storage.Get());
+		FStateTreeMinimalExecutionContext Context(Owner.Get(), StateTree.Get(), *Storage.Get());
 		Context.SendEvent(Tag, Payload, Origin);
 		return true;
 	}

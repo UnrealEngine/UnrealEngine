@@ -9,7 +9,7 @@
 
 void FStateTreeRunParallelStateTreeExecutionExtension::ScheduleNextTick(const FContextParameters& Context)
 {
-	const FStateTreeMinimalExecutionContext ExecutionContext(Context.Owner, Context.StateTree, Context.InstanceData);
+	const FStateTreeMinimalExecutionContext ExecutionContext(&Context.Owner, &Context.StateTree, Context.InstanceData);
 	const FStateTreeScheduledTick ScheduledTick = ExecutionContext.GetNextScheduledTick();
 	WeakExecutionContext.UpdateScheduledTickRequest(ScheduledTickHandle, ScheduledTick);
 }

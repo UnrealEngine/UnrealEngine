@@ -25,6 +25,12 @@ public:
 			, StateTree(StateTree)
 			, InstanceData(InstanceData)
 		{}
+		FContextParameters(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceStorage& InstanceData)
+			: Owner(*Owner)
+			, StateTree(*StateTree)
+			, InstanceData(InstanceData)
+		{
+		}
 		UObject& Owner;
 		const UStateTree& StateTree;
 		FStateTreeInstanceStorage& InstanceData;
