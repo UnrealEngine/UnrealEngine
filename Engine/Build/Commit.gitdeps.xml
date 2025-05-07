@@ -74037,6 +74037,7 @@
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Pawns/ScriptedAIMannyPawn.uasset" Hash="2efa622939f934ba2d5219b9efd19fedc2ebe582" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Textures/T_GridChecker_A.uasset" Hash="fbe7533e7e13ffbeac6ef0d5ffbe16bc36fba7bb" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Widgets/ControlsDisplay.uasset" Hash="243658da839cd6526ef832bafcde864458a7b17d" />
+    <File Name="Engine/Plugins/Experimental/MoverIntegrations/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/MoverTests/Content/Characters/Mannequins/Animations/ABP_Manny.uasset" Hash="76f35168aa8e013b11b72715f6d33e6f0d0cde78" />
     <File Name="Engine/Plugins/Experimental/MoverTests/Content/Characters/Mannequins/Animations/Manny/BS_MM_WalkRun.uasset" Hash="14e0afd9c586a0b34a7fa77381b335ce4ebd67ac" />
     <File Name="Engine/Plugins/Experimental/MoverTests/Content/Characters/Mannequins/Animations/Manny/BS_MM_WalkRunStrafe.uasset" Hash="3aa8470912e359c6cb47eba6f9114ffd7f42c2ff" />
