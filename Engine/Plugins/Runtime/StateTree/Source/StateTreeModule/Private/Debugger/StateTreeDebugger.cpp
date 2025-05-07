@@ -118,8 +118,6 @@ void FStateTreeDebugger::Tick(const float DeltaTime)
 			LastLiveSessionId = INDEX_NONE;
 		}
 	}
-	
-	UpdateInstances();
 
 	if (bSessionAnalysisPaused == false && StateTreeAsset.IsValid())
 	{
@@ -153,13 +151,17 @@ void FStateTreeDebugger::SyncToCurrentSessionDuration()
 
 const UE::StateTreeDebugger::FInstanceDescriptor* FStateTreeDebugger::GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const
 {
-	const UE::StateTreeDebugger::FInstanceDescriptor* FoundDescriptor = InstanceDescs.FindByPredicate(
-		[InstanceId](const UE::StateTreeDebugger::FInstanceDescriptor& Descriptor)
-		{
-			return Descriptor.Id == InstanceId;
-		});
+	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 
-	return FoundDescriptor;
+		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
+		{
+			return Provider->GetInstanceDescriptor(InstanceId).Get();
+		}
+	}
+
+	return nullptr;
 }
 
 FText FStateTreeDebugger::GetInstanceName(const FStateTreeInstanceDebugId InstanceId) const
@@ -193,8 +195,10 @@ void FStateTreeDebugger::SelectInstance(const FStateTreeInstanceDebugId Instance
 	}
 }
 
+// Deprecated
 void FStateTreeDebugger::GetSessionInstances(TArray<UE::StateTreeDebugger::FInstanceDescriptor>& OutInstances) const
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
@@ -204,9 +208,10 @@ void FStateTreeDebugger::GetSessionInstances(TArray<UE::StateTreeDebugger::FInst
 			Provider->GetInstances(OutInstances);
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void FStateTreeDebugger::UpdateInstances()
+void FStateTreeDebugger::GetSessionInstanceDescriptors(TArray<const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>>& OutInstances) const
 {
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
@@ -214,7 +219,7 @@ void FStateTreeDebugger::UpdateInstances()
 
 		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
-			Provider->GetInstances(InstanceDescs);
+			Provider->GetInstances(OutInstances);
 		}
 	}
 }
@@ -478,11 +483,14 @@ void FStateTreeDebugger::SetScrubTime(const double ScrubTime)
 
 bool FStateTreeDebugger::IsActiveInstance(const double Time, const FStateTreeInstanceDebugId InstanceId) const
 {
-	for (const UE::StateTreeDebugger::FInstanceDescriptor& Desc : InstanceDescs)
+	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		if (Desc.Id == InstanceId && Desc.Lifetime.Contains(Time))
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
+
+		if (const IStateTreeTraceProvider* Provider = Session->ReadProvider<IStateTreeTraceProvider>(FStateTreeTraceProvider::ProviderName))
 		{
-			return true;
+			const TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> Descriptor = Provider->GetInstanceDescriptor(InstanceId);
+			return Descriptor.IsValid() && Descriptor->Lifetime.Contains(Time);
 		}
 	}
 	return false;

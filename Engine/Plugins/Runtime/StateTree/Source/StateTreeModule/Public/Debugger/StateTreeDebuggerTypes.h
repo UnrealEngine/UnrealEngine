@@ -60,7 +60,7 @@ struct FFrameSpan
 /**
  * Struct describing a state tree instance for a given StateTree asset
  */
-struct FInstanceDescriptor
+struct FInstanceDescriptor : TSharedFromThis<FInstanceDescriptor>
 {
 	FInstanceDescriptor() = default;
 	STATETREEMODULE_API FInstanceDescriptor(const UStateTree* InStateTree, const FStateTreeInstanceDebugId InId, const FString& InName, const TRange<double> InLifetime);

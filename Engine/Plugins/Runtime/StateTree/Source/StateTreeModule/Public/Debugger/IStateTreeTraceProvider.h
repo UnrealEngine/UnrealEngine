@@ -18,10 +18,22 @@ public:
 	typedef TraceServices::ITimeline<FStateTreeTraceEventVariantType> FEventsTimeline;
 
 	/**
+	 * Return instance descriptor associated to the given instance id.
+	 * @param InstanceId Id of a specific instance to get the descriptor for.
+	 * @return Shared pointer to the descriptor if the specified instance was found.
+	 */
+	virtual TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const = 0;
+
+	/**
 	 * Return all instances with events in the traces.
 	 * @param OutInstances List of all instances with events in the traces regardless if they are active or not.
 	 */
-	virtual void GetInstances(TArray<UE::StateTreeDebugger::FInstanceDescriptor>& OutInstances) const = 0;
+	virtual void GetInstances(TArray<const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>>& OutInstances) const = 0;
+
+	UE_DEPRECATED(5.7, "Use the version with TSharedRef array instead")
+	virtual void GetInstances(TArray<UE::StateTreeDebugger::FInstanceDescriptor>& OutInstances) const final
+	{
+	}
 
 	/**
 	 * Execute given function receiving an event timeline for a given instance or all timelines if instance not specified.  

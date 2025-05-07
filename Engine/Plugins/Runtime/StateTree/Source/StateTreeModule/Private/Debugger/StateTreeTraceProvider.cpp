@@ -53,9 +53,9 @@ bool FStateTreeTraceProvider::ReadTimelines(const UStateTree& StateTree, TFuncti
 		check(EventsTimelines.IsValidIndex(It.Value()));
 		check(Descriptors.Num() == EventsTimelines.Num());
 
-		if (Descriptors[It.Value()].StateTree == &StateTree)
+		if (Descriptors[It.Value()].Get().StateTree == &StateTree)
 		{
-			Callback(Descriptors[It.Value()].Id, *EventsTimelines[It.Value()]);
+			Callback(Descriptors[It.Value()].Get().Id, *EventsTimelines[It.Value()]);
 		}
 	}
 
@@ -92,7 +92,11 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 		{
 			if (const UStateTree* StateTree = WeakStateTree.Get())
 			{
-				Descriptors.Emplace(StateTree, InInstanceId, InInstanceName, TRange<double>(InWorldRecordingTime, std::numeric_limits<double>::max()));
+				Descriptors.Emplace(MakeShared<UE::StateTreeDebugger::FInstanceDescriptor>(
+					StateTree
+					, InInstanceId
+					, InInstanceName
+					, TRange<double>(InWorldRecordingTime, std::numeric_limits<double>::max())));
 
 				check(InstanceIdToDebuggerEntryTimelines.Find(InInstanceId) == nullptr);
 				InstanceIdToDebuggerEntryTimelines.Add(InInstanceId, EventsTimelines.Num());
@@ -115,7 +119,7 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 		if (const uint32* Index = InstanceIdToDebuggerEntryTimelines.Find(InInstanceId))
 		{
 			check(Descriptors.IsValidIndex(*Index));
-			Descriptors[*Index].Lifetime.SetUpperBound(InWorldRecordingTime);
+			Descriptors[*Index].Get().Lifetime.SetUpperBound(InWorldRecordingTime);
 		}
 	}
 
@@ -150,16 +154,30 @@ bool FStateTreeTraceProvider::GetAssetFromInstanceId(const FStateTreeInstanceDeb
 	if (const uint32* IndexPtr = InstanceIdToDebuggerEntryTimelines.Find(InstanceId))
 	{
 		check(Descriptors.Num() == EventsTimelines.Num());
-		WeakStateTree = Descriptors[*IndexPtr].StateTree;
+		WeakStateTree = Descriptors[*IndexPtr].Get().StateTree;
 		return true;
 	}
 
 	return false;
 }
 
-void FStateTreeTraceProvider::GetInstances(TArray<UE::StateTreeDebugger::FInstanceDescriptor>& OutInstances) const
+TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FStateTreeTraceProvider::GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const
 {
-	OutInstances = Descriptors;
+	const TSharedRef<UE::StateTreeDebugger::FInstanceDescriptor>* Descriptor = Descriptors.FindByPredicate([InstanceId](const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor)
+	{
+		return Descriptor.Get().Id == InstanceId;
+	});
+
+	return Descriptor ? Descriptor->ToSharedPtr() : TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor>{};
+}
+
+void FStateTreeTraceProvider::GetInstances(TArray<const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>>& OutInstances) const
+{
+	OutInstances.Reserve(Descriptors.Num());
+	Algo::Transform(Descriptors, OutInstances, [](const TSharedRef<UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor)
+	{
+		return Descriptor;
+	});
 }
 
 #undef LOCTEXT_NAMESPACE
