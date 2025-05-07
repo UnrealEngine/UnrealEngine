@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 
+enum class EPackageSaveResolutionType : uint8;
 class UObject;
 class USkeletalMesh;
 class UTexture2D;
@@ -22,16 +23,17 @@ class CUSTOMIZABLEOBJECTEDITOR_API FUnrealBakeHelpers
 {
 public:
 
-	static UObject* BakeHelper_DuplicateAsset(UObject* Object, const FString& ObjName, const FString& PkgName, bool ResetDuplicatedFlags,
-											  TMap<UObject*, UObject*>& ReplacementMap, bool OverwritePackage,
-											  const bool bGenerateConstantMaterialInstances);
+	static UObject* BakeHelper_DuplicateAsset(UObject* Object, const FString& ObjName, const FString& PkgName,
+											  TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances,
+											  const EPackageSaveResolutionType SaveResolutionType);
 
 	/**
 	 * Duplicates a texture asset. Duplicates Mutable and non Mutable textures.
 	 *
 	 * @param OrgTex Original source texture from which a Mutable texture has been generated. Only required when SrcTex is a Mutable texture.
 	 */
-	static UTexture2D* BakeHelper_CreateAssetTexture(UTexture2D* SrcTex, const FString& TexObjName, const FString& TexPkgName, const UTexture* OrgTex, bool ResetDuplicatedFlags, TMap<UObject*, UObject*>& ReplacementMap, bool OverwritePackage);
+	static UTexture2D* BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const FString& TexObjName, const FString& TexPkgName, const UTexture* OrgTex,
+													 TMap<UObject*, UObject*>* ReplacementMap, const EPackageSaveResolutionType SaveResolutionType);
 
 	template<typename MaterialType>
 	static void CopyAllMaterialParameters(MaterialType& DestMaterial, UMaterialInterface& OriginMaterial, const TMap<int32, UTexture*>& TextureReplacementMap)

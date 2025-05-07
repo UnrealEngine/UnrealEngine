@@ -17,28 +17,39 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Factories/MaterialInstanceConstantFactoryNew.h"
-#include "Materials/MaterialExpressionTextureBase.h"
 
 #include "TextureResource.h"
 
-UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FString& ObjName, const FString& PkgName, bool ResetDuplicatedFlags, 
-													   TMap<UObject*, UObject*>& ReplacementMap, bool OverwritePackage, 
-													   const bool bGenerateConstantMaterialInstances)
+UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FString& ObjName, const FString& PkgName,
+											  			TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances,
+											  			const EPackageSaveResolutionType SaveResolutionType)
 {
-	FString FinalObjName = ObjName;
-	FString FinalPkgName = PkgName;
-
-	if (!OverwritePackage)
+	FString FinalObjectName = ObjName;
+	FString FinalPackageName = PkgName;
+	
+	if (SaveResolutionType == EPackageSaveResolutionType::NewFile)
 	{
+		// To prevent our file hash from being modified we will append a "_" so the GetModuleChecked do not mess up our number.
+		// If not done the hash will get re-hashed as a way of making the asset name unique. With the char added we make the method append a value at the end instead
+		FinalObjectName += "_";
+		FinalPackageName += "_";
+		
 		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
-		AssetToolsModule.Get().CreateUniqueAssetName(PkgName, "", FinalPkgName, FinalObjName);
+		AssetToolsModule.Get().CreateUniqueAssetName(FinalPackageName, "", FinalPackageName, FinalObjectName);
+
+		// If the last char is our safety char, remove it, otherwise this asset has got a new suffix added to make the name unique
+		FinalPackageName.RemoveFromEnd("_");
+		FinalObjectName.RemoveFromEnd("_");
 	}
 
-	UPackage* Package = CreatePackage(*FinalPkgName);
+	// Create or LOAD the package (if said package exists)
+	UPackage* Package = CreatePackage(*FinalPackageName);
+	check(Package);
 	Package->FullyLoad();
 	
 	UMaterialInstance* MatInstance = Cast<UMaterialInstance>(Object);
 
+	// Duplicated object we will return to the caller
 	UObject* DupObject = nullptr;
 	
 	// Only generate UMaterialInstanceConstant constant material instances if the original material is actually an instance, so check it here. Otherwise just duplicate
@@ -47,7 +58,7 @@ UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FS
 		UMaterialInstanceConstantFactoryNew* MaterialFactory = NewObject<UMaterialInstanceConstantFactoryNew>();
 		MaterialFactory->InitialParent = MatInstance->Parent;
 
-		UMaterialInstanceConstant* MatInstanceConst = CastChecked<UMaterialInstanceConstant>(MaterialFactory->FactoryCreateNew(UMaterialInstanceConstant::StaticClass(), Package, FName(FinalObjName), RF_NoFlags, nullptr, GWarn));
+		UMaterialInstanceConstant* MatInstanceConst = CastChecked<UMaterialInstanceConstant>(MaterialFactory->FactoryCreateNew(UMaterialInstanceConstant::StaticClass(), Package, FName(FinalObjectName), RF_NoFlags, nullptr, GWarn));
 
 		TMap<int32, UTexture*> EmptyTextureReplacementMap;
 		CopyAllMaterialParameters<UMaterialInstanceConstant>(*MatInstanceConst, *MatInstance, EmptyTextureReplacementMap);
@@ -56,7 +67,7 @@ UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FS
 	}
 	else
 	{
-		FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(Object, Package, *FinalObjName, RF_AllFlags, nullptr, EDuplicateMode::Normal);
+		FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(Object, Package, *FinalObjectName, RF_AllFlags, nullptr, EDuplicateMode::Normal);
 		DupObject = StaticDuplicateObjectEx(Params);
 	}
 
@@ -74,11 +85,14 @@ UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FS
 		// Notify the asset registry
 		FAssetRegistryModule::AssetCreated(DupObject);
 
-		// Replace all references
-		ReplacementMap.Add(Object, DupObject);
+		if (ReplacementMap)
+		{
+			// Replace all references
+			ReplacementMap->Add(Object, DupObject);
 
-		constexpr EArchiveReplaceObjectFlags ReplaceFlags = (EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
-		FArchiveReplaceObjectRef<UObject> ReplaceAr(DupObject, ReplacementMap, ReplaceFlags);
+			constexpr EArchiveReplaceObjectFlags ReplaceFlags = (EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
+			FArchiveReplaceObjectRef<UObject> ReplaceAr(DupObject, *ReplacementMap, ReplaceFlags);
+		}
 	}
 
 	return DupObject;
@@ -92,7 +106,7 @@ namespace
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyTextureProperties)
 
-			Texture->NeverStream = SourceTexture->NeverStream;
+		Texture->NeverStream = SourceTexture->NeverStream;
 
 		Texture->SRGB = SourceTexture->SRGB;
 		Texture->Filter = SourceTexture->Filter;
@@ -108,35 +122,48 @@ namespace
 }
 
 
-UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex, const FString& TexObjName, const FString& TexPkgName, const UTexture* OrgTex, bool ResetDuplicatedFlags, TMap<UObject*, UObject*>& ReplacementMap, bool OverwritePackage)
+UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const FString& TexObjName, const FString& TexPkgName, const UTexture* OrgTex,
+																TMap<UObject*, UObject*>* ReplacementMap, const EPackageSaveResolutionType SaveResolutionType)
 {
-	const bool bIsMutableTexture = !SrcTex->Source.IsValid();
+	const bool bIsMutableTexture = !SourceTexture->Source.IsValid();
 	if (!bIsMutableTexture)
 	{
-		return Cast<UTexture2D>(BakeHelper_DuplicateAsset(SrcTex, TexObjName, TexPkgName, ResetDuplicatedFlags, ReplacementMap, OverwritePackage, false));
+		return Cast<UTexture2D>(BakeHelper_DuplicateAsset(SourceTexture, TexObjName, TexPkgName, ReplacementMap,false, SaveResolutionType));
 	}
 
-	int32 sx = SrcTex->GetPlatformData()->SizeX;
-	int32 sy = SrcTex->GetPlatformData()->SizeY;
-	EPixelFormat SrcPixelFormat = SrcTex->GetPlatformData()->PixelFormat;
-	ETextureSourceFormat PixelFormat = (SrcPixelFormat == PF_BC4 || SrcPixelFormat == PF_G8) ? TSF_G8 : TSF_BGRA8;
+	int32 SourceTextureSizeX = SourceTexture->GetPlatformData()->SizeX;
+	int32 SourceTextureSizeY = SourceTexture->GetPlatformData()->SizeY;
+	EPixelFormat SourceTexturePixelFormat = SourceTexture->GetPlatformData()->PixelFormat;
+	ETextureSourceFormat PixelFormat = (SourceTexturePixelFormat == PF_BC4 || SourceTexturePixelFormat == PF_G8) ? TSF_G8 : TSF_BGRA8;
 
 	// Begin duplicate texture
-	FString FinalObjName = TexObjName;
-	FString FinalPkgName = TexPkgName;
+	FString FinalObjectName = TexObjName;
+	FString FinalPackageName = TexPkgName;
 
-	if (!OverwritePackage)
+	if (SaveResolutionType == EPackageSaveResolutionType::NewFile)
 	{
+		// As a safety measure that prevents the update of the hashed integer at the end, add a final char to prevent the the
+		// CreateUniqueAssetName from changing the value for our resource hash.
+		
+		// To prevent our hash from being modified
+		FinalObjectName += "_";
+		FinalPackageName += "_";
+		
+		// This is destroying the hash at the end of the TexObjectName....
+		// note: We are adding a sufix so it gets added to the FinalPkgName to prevent the method from changing the value of the hash
 		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
-		AssetToolsModule.Get().CreateUniqueAssetName(TexPkgName, "", FinalPkgName, FinalObjName);
+		AssetToolsModule.Get().CreateUniqueAssetName(FinalPackageName, TEXT(""), FinalPackageName, FinalObjectName);
+
+		// If the last char is our safety char, remove it, otherwise this asset has got a new sufix added to make the name unique
+		FinalPackageName.RemoveFromEnd("_");
+		FinalObjectName.RemoveFromEnd("_");
 	}
 
-	UPackage* Package = CreatePackage(*FinalPkgName);
+	UPackage* Package = CreatePackage(*FinalPackageName);
+	check(Package);
 	Package->FullyLoad();
 
-	UTexture2D* DupTex = NewObject<UTexture2D>(Package, *FinalObjName, RF_Public | RF_Standalone);
-
-	ReplacementMap.Add(SrcTex, DupTex);
+	UTexture2D* DupTex = NewObject<UTexture2D>(Package, *FinalObjectName, RF_Public | RF_Standalone);
 
 	// The garbage collector is called in the middle of the bake process, and this can destroy this temporary object. 
 	// We add them to the garbage root to prevent this. This will avoid them being unloaded while the editor is running, but this
@@ -148,12 +175,17 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex
 	FAssetRegistryModule::AssetCreated(DupTex);
 
 	// Replace all references
-	constexpr EArchiveReplaceObjectFlags ReplaceFlags = (EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
-	FArchiveReplaceObjectRef<UObject> ReplaceAr(DupTex, ReplacementMap, ReplaceFlags);
+	if (ReplacementMap)
+	{
+		ReplacementMap->Add(SourceTexture, DupTex);
+		
+		constexpr EArchiveReplaceObjectFlags ReplaceFlags = (EArchiveReplaceObjectFlags::IgnoreOuterRef | EArchiveReplaceObjectFlags::IgnoreArchetypeRef);
+		FArchiveReplaceObjectRef<UObject> ReplaceAr(DupTex, *ReplacementMap, ReplaceFlags);
+	}
 
 	// End duplicate texture
 
-	CopyTextureProperties(DupTex, SrcTex);
+	CopyTextureProperties(DupTex, SourceTexture);
 
 	DupTex->RemoveUserDataOfClass(UMutableTextureMipDataProviderFactory::StaticClass());
 	if (OrgTex)
@@ -162,31 +194,31 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex
 	}
 
 	// Mutable textures only have platform data. We need to build the source data for them to be assets.
-	DupTex->Source.Init(sx, sy, 1, 1, PixelFormat);
+	DupTex->Source.Init(SourceTextureSizeX, SourceTextureSizeY, 1, 1, PixelFormat);
 
-	int32 MipCount = SrcTex->GetPlatformData()->Mips.Num();
+	int32 MipCount = SourceTexture->GetPlatformData()->Mips.Num();
 	if (!MipCount)
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Bake Instances: Empty texture found [%s]."), *SrcTex->GetName());
+		UE_LOG(LogMutable, Warning, TEXT("Bake Instances: Empty texture found [%s]."), *SourceTexture->GetName());
 		return DupTex;
 	}
 
 	// Create a mutable image from the platform data.
-	mu::EImageFormat MutableFormat = UnrealToMutablePixelFormat(SrcTex->GetPlatformData()->PixelFormat, SrcTex->HasAlphaChannel());
-	TSharedPtr<mu::FImage> PlatformImage = MakeShared<mu::FImage>(sx, sy, 1, MutableFormat, mu::EInitializationType::NotInitialized);
+	mu::EImageFormat MutableFormat = UnrealToMutablePixelFormat(SourceTexture->GetPlatformData()->PixelFormat, SourceTexture->HasAlphaChannel());
+	TSharedPtr<mu::FImage> PlatformImage = MakeShared<mu::FImage>(SourceTextureSizeX, SourceTextureSizeY, 1, MutableFormat, mu::EInitializationType::NotInitialized);
 
 	constexpr int32 MipIndex = 0;
-	const uint8* SourceData = reinterpret_cast<const uint8*>(SrcTex->GetPlatformData()->Mips[MipIndex].BulkData.LockReadOnly());
+	const uint8* SourceData = reinterpret_cast<const uint8*>(SourceTexture->GetPlatformData()->Mips[MipIndex].BulkData.LockReadOnly());
 	check(SourceData); // A mutable-generated texture should always contain platform data
-	int32 PlatformDataSize = SrcTex->GetPlatformData()->Mips[MipIndex].BulkData.GetBulkDataSize();
+	int32 PlatformDataSize = SourceTexture->GetPlatformData()->Mips[MipIndex].BulkData.GetBulkDataSize();
 	check(PlatformImage->GetDataSize()== PlatformDataSize);
 	FMemory::Memcpy(PlatformImage->GetLODData(0), SourceData, PlatformDataSize);
 	SourceData = nullptr;
-	SrcTex->GetPlatformData()->Mips[MipIndex].BulkData.Unlock();
+	SourceTexture->GetPlatformData()->Mips[MipIndex].BulkData.Unlock();
 
 	// Reformat the mutable image
 	mu::EImageFormat UncompressedMutableFormat = mu::EImageFormat::RGBA_UByte;
-	switch (SrcTex->GetPlatformData()->PixelFormat)
+	switch (SourceTexture->GetPlatformData()->PixelFormat)
 	{
 	case PF_G8:
 	case PF_L8:
@@ -219,7 +251,7 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex
 	const bool bNeedsRBSwizzle = PixelFormat == TSF_BGRA8;
 	if (bNeedsRBSwizzle)
 	{
-		for (int32 x = 0; x < sx * sy; ++x)
+		for (int32 x = 0; x < SourceTextureSizeX * SourceTextureSizeY; ++x)
 		{
 			uint8 temp = Dest[0];
 			Dest[0] = Dest[2];
@@ -232,14 +264,14 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SrcTex
 	DupTex->Source.UnlockMip(MipIndex);
 
 	bool bNeeds_TC_Grayscale = PixelFormat == TSF_G8 || PixelFormat == TSF_G16;
-	bool bDoNotCompress = SrcPixelFormat == PF_R8G8B8A8;
-	bool bIsNormalMap = SrcPixelFormat == PF_BC5;
+	bool bDoNotCompress = SourceTexturePixelFormat == PF_R8G8B8A8;
+	bool bIsNormalMap = SourceTexturePixelFormat == PF_BC5;
 
 	if (bNeeds_TC_Grayscale || bDoNotCompress || bIsNormalMap)
 	{
 		FTextureFormatSettings Settings;
 
-		Settings.SRGB = SrcTex->SRGB;
+		Settings.SRGB = SourceTexture->SRGB;
 
 		if (bNeeds_TC_Grayscale)
 		{

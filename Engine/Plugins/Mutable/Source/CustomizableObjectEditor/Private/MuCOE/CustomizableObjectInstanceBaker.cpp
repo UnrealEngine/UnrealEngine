@@ -36,8 +36,8 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 		return;
 	}
 
-	// If no name is provided then compose one
-	Configuration.OutputFilesBaseName = !Configuration.OutputFilesBaseName.IsEmpty() ? Configuration.OutputFilesBaseName : InstanceToBake.GetName();	
+	// If no name is provided then compose one (allow not having a name)
+	// Configuration.OutputFilesBaseName = !Configuration.OutputFilesBaseName.IsEmpty() ? Configuration.OutputFilesBaseName : InstanceToBake.GetName();	
 
 	// Schedule update of the instance for baking
 	UpdateInstance();
@@ -80,21 +80,12 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	GIsRunningUnattendedScript = true;
 	
 	// Array with all the packages that did get saved. Packages that failed the saving procedure will not appear in this array.
-	TArray<TPair<EPackageSaveResolutionType,UPackage*>> SavedPackages;
+	TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
 
 	// Ensures no interaction from the user will be required (alongside GIsRunningUnattendedScript)
 	constexpr bool bIsUnhandledExecution = true;
 	
-	const bool bBakeWasSuccessful = BakeCustomizableObjectInstance
-	(*InstanceToBake,
-		Configuration.OutputFilesBaseName,
-		Configuration.OutputPath,
-		Configuration.bExportAllResourcesOnBake,
-		Configuration.bGenerateConstantMaterialInstancesOnBake,
-		Configuration.bAllowOverridingOfFiles,
-		bIsUnhandledExecution,					
-		SavedPackages
-	);
+	const bool bBakeWasSuccessful = BakeCustomizableObjectInstance(*InstanceToBake, Configuration, bIsUnhandledExecution, SavedPackages);
 	
 	// Generate the array of structs to output based on the packages reported as saved
 	TArray<FBakedResourceData> SavedPackagesData;
@@ -102,11 +93,11 @@ void UCustomizableObjectInstanceBaker::Bake() const
 		// Display a list with the paths of the assets saved
 		UE_LOG(LogMutable, Log, TEXT("Saved assets (%d) :"), SavedPackages.Num());
 		SavedPackagesData.Reserve(SavedPackages.Num());
-		for (const TPair<EPackageSaveResolutionType, UPackage*>& SavedPackagePair : SavedPackages)
+		for (const TPair<UPackage*, EPackageSaveResolutionType>& SavedPackagePair : SavedPackages)
 		{
 			FBakedResourceData BakeData;
-			BakeData.SaveType = SavedPackagePair.Key;
-			BakeData.AssetPath = SavedPackagePair.Value->GetPathName();
+			BakeData.AssetPath = SavedPackagePair.Key->GetPathName();
+			BakeData.SaveType = SavedPackagePair.Value;
 
 			// Sanity checks
 			check(BakeData.SaveType != EPackageSaveResolutionType::None);

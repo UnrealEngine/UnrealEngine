@@ -174,14 +174,16 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		{
 			UE_LOG(LogMutable,Display,TEXT("Starting Instance Baking operation."));
 			{
-				TArray<TPair<EPackageSaveResolutionType,UPackage*>> SavedPackages;
+				FBakingConfiguration Configuration;
+				Configuration.OutputFilesBaseName = FString::Printf(TEXT("%s_Bake"), *TargetInstance->GetName());
+				Configuration.OutputPath = LocalBakingDirectory;
+				Configuration.bExportAllResourcesOnBake = true;
+				Configuration.bGenerateConstantMaterialInstancesOnBake = true;
+
+				TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
 				bWasBakingSuccessful = BakeCustomizableObjectInstance(
 					*TargetInstance,
-					FString::Printf(TEXT("%s_Bake"), *TargetInstance->GetName()),
-					LocalBakingDirectory,
-					true,
-					true,
-					true,
+					Configuration,
 					true,
 					SavedPackages);
 			}
@@ -211,6 +213,5 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 		return 1;
 	}
 }
-
 
 

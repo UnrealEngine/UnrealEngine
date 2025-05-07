@@ -45,11 +45,14 @@ enum class EPackageSaveResolutionType : uint8
 	/** The package got saved as a new file. */
 	NewFile,
 
+	/** The package was already present on disk so it was used instead of creating a new one. */
+	ReusedFile,
+	
 	/** The package was already present on disk so the old package was deleted and a new one was saved on its place */
-	Overriden,
+	Overriden UMETA(Hidden),			// Deprecated
 
 	/** Error type : An override was required but due to an error or lack of user permission it could not be done. */
-	UnableToOverride
+	UnableToOverride UMETA(Hidden),		// Deprecated
 };
 
 
@@ -105,10 +108,19 @@ DECLARE_DYNAMIC_DELEGATE_OneParam(FBakeOperationCompletedDelegate, const FCustom
  * Configuration data structure designed to serve as variable container for the customizable object instance baking methods.
  */
 USTRUCT(BlueprintType, Blueprintable)
-struct FBakingConfiguration
+struct CUSTOMIZABLEOBJECT_API FBakingConfiguration
 {
 	GENERATED_BODY()
 
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FBakingConfiguration() = default;
+	FBakingConfiguration(const FBakingConfiguration&) = default;
+	FBakingConfiguration(FBakingConfiguration&&) = default;
+	FBakingConfiguration& operator=(const FBakingConfiguration&) = default;
+	FBakingConfiguration& operator=(FBakingConfiguration&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	/**
 	 * The path where to save the baked resources. EX /Game/MyBakingTest
 	 */
@@ -136,9 +148,34 @@ struct FBakingConfiguration
 	/**
 	 * Flag that determines if we should override already exported files or if we should not. If we encounter files to override and we have not permission to override them then the baking operation will fail.
 	 */
-	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = CustomizableObjectInstanceBaker)
-	bool bAllowOverridingOfFiles = false;
+	UE_DEPRECATED(5.6, "The files will get automatically re-used instead")
+	UPROPERTY(meta = (DeprecatedProperty))
+	bool bAllowOverridingOfFiles_DEPRECATED = false;
+	
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString SkeletalMeshAssetPrefix = TEXT("SK_");
 
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString SkeletonAssetPrefix = TEXT("SKEL_");
+
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString PhysicsAssetPrefix = TEXT("PHYS_");
+	
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString TextureAssetPrefix = TEXT("T_");
+
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString MaterialAssetPrefix = TEXT("M_");
+
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString MaterialInstanceAssetPrefix = TEXT("MI_");
+	
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString MaterialDynamicInstanceAssetPrefix = TEXT("MID_");
+
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString MaterialConstantInstanceAssetPrefix = TEXT("MIC_");
+	
 	/**
 	 * Callback executed once the baking operation gets completed. It will return the end success state and also some data about the assets saved.
 	 */
