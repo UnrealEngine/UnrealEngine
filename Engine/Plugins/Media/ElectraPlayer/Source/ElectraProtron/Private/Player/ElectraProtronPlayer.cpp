@@ -211,10 +211,14 @@ void FElectraProtronPlayer::CheckForStateChanges()
 
 		// Rate changes?
 		float CurrentRate = Player->GetRate();
-		if (CurrentRate == 0.0f && CurrentState == EMediaState::Playing)
+		if (CurrentRate == 0.0f && (CurrentState == EMediaState::Playing || CurrentState == EMediaState::Stopped))
 		{
+			const EMediaState PreviousState = CurrentState;
 			CurrentState = EMediaState::Paused;
-			EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackSuspended);
+			if (PreviousState == EMediaState::Playing)
+			{
+				EventSink.ReceiveMediaEvent(EMediaEvent::PlaybackSuspended);
+			}
 		}
 		else if (CurrentRate != 0.0f && (CurrentState == EMediaState::Paused || CurrentState == EMediaState::Stopped))
 		{
