@@ -131,7 +131,7 @@ private:
 
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct CONTROLRIGEDITOR_API FMultiControlRigElementSelection
 {
 	GENERATED_BODY()

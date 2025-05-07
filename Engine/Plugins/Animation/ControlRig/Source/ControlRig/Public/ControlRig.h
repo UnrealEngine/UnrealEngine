@@ -32,7 +32,6 @@
 
 #if WITH_EDITOR
 #include "AnimPreviewInstance.h"
-#include "UnrealWidgetFwd.h"
 #endif 
 
 #include "ControlRig.generated.h"
@@ -44,7 +43,6 @@ class USkeletalMeshComponent;
 class AActor;
 class UTransformableControlHandle;
 class UControlRigReplay;
-class UControlRig;
 class UControlRigOverrideAsset;
 
 struct FReferenceSkeleton;
@@ -54,65 +52,6 @@ struct FRigPhysicsSimulationBase;
 struct FControlRigOverrideContainer;
 
 CONTROLRIG_API DECLARE_LOG_CATEGORY_EXTERN(LogControlRig, Log, All);
-
-UENUM()
-enum class EControlRigInteractionTransformSpace
-{
-	World,
-	Local,
-	Parent,
-	Explicit
-};
-
-/**
- * FTransformContext provides a way of passing the various transform parameters to functions that need to know what the transform context is.
- * Extend it if necessary, particularly to avoid overloading some functions signatures.
- */
-USTRUCT(BlueprintType)
-struct FControlRigInteractionTransformContext
-{
-	GENERATED_BODY()
-	
-	FControlRigInteractionTransformContext() = default;
-
-#if WITH_EDITOR
-	FControlRigInteractionTransformContext(const UE::Widget::EWidgetMode& InWidgetMode)
-		: bTranslation(InWidgetMode == UE::Widget::WM_Translate || InWidgetMode == UE::Widget::WM_TranslateRotateZ)
-		, bRotation(InWidgetMode == UE::Widget::WM_Rotate || InWidgetMode == UE::Widget::WM_TranslateRotateZ)
-		, bScale(InWidgetMode == UE::Widget::WM_Scale)
-	{}
-#endif
-	
-	bool CanTransform() const
-	{
-		return bTranslation || bRotation || bScale;
-	}
-
-	bool bTranslation = false;
-	
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Interaction")
-	FVector Drag = FVector::ZeroVector;
-
-	bool bRotation = false;
-	
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Interaction")
-	FRotator Rot = FRotator::ZeroRotator;
-
-	bool bScale = false;
-
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Interaction")
-	FVector Scale = FVector::OneVector;
-
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Interaction")
-	EControlRigInteractionTransformSpace Space = EControlRigInteractionTransformSpace::World;
-};
-
-#if WITH_EDITORONLY_DATA
-// A delegate for subscribing / reacting to interaction started.
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FControlRigInteractionStartedEvent, UControlRig*, ControlRig, TArray<FRigElementKey>, InteractionKeys, EControlRigInteractionType, InteractionType);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FControlRigInteractionEndedEvent, UControlRig*, ControlRig, TArray<FRigElementKey>, InteractionKeys);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FControlRigInteractionUpdatedEvent, UControlRig*, ControlRig, TArray<FRigElementKey>, InteractionKeys, FControlRigInteractionTransformContext, TransformContext);
-#endif
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FControlRigOverrideAssetsChanged, UControlRig*);
 
