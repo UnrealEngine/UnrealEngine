@@ -10,6 +10,8 @@
 
 #include "MetaHumanCharacterEditorBodyEditingTools.generated.h"
 
+enum class EMetaHumanClothingVisibilityState : uint8;
+
 UENUM()
 enum class EMetaHumanCharacterBodyEditingTool : uint8
 {
@@ -36,6 +38,16 @@ protected:
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
 	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
+};
+
+class FMetaHumanCharacterClothVisibilityBase
+{
+protected:
+	/** Storage for the last preview material set */
+	TOptional<EMetaHumanCharacterSkinPreviewMaterial> SavedPreviewMaterial;
+
+	/** Helper to update the visibility of the input character if needed */
+	void UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, EMetaHumanClothingVisibilityState InVisibilityState);
 };
 
 UCLASS(Abstract)
@@ -68,7 +80,7 @@ using FMetaHumanCharacterBodyConstraintItemPtr = TSharedPtr<FMetaHumanCharacterB
 
 
 UCLASS()
-class UMetaHumanCharacterParametricBodyProperties : public UMetaHumanCharacterBodyModelSubToolBase
+class UMetaHumanCharacterParametricBodyProperties : public UMetaHumanCharacterBodyModelSubToolBase, public FMetaHumanCharacterClothVisibilityBase
 {
 	GENERATED_BODY()
 
@@ -90,7 +102,6 @@ public:
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintItems;
 	TArray<TArray<FVector>> ActiveContours;
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState;
-	TOptional<EMetaHumanCharacterSkinPreviewMaterial> SavedPreviewMaterial;
 };
 
 UENUM()
@@ -146,7 +157,7 @@ public:
 
 
 UCLASS()
-class UBodyStateChangeTransactor : public UObject, public IMeshStateChangeTransactorInterface
+class UBodyStateChangeTransactor : public UObject, public IMeshStateChangeTransactorInterface, public FMetaHumanCharacterClothVisibilityBase
 {
 	GENERATED_BODY()
 

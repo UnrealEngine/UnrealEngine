@@ -25,6 +25,8 @@
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
+#include "MetaHumanCharacterPalette.h"
+#include "MetaHumanCollectionPipeline.h"
 
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Interfaces/IPluginManager.h"
@@ -67,6 +69,7 @@
 #include "ImageUtils.h"
 #include "Animation/MorphTarget.h"
 #include "DNAReaderAdapter.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -204,20 +207,20 @@ FRemoveFaceRigCommandChange::FRemoveFaceRigCommandChange(
 
 void FRemoveFaceRigCommandChange::ApplyChange(UObject* InObject, const TArray<uint8>& InDNABuffer, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
 {
-    UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
 
-    // if an empty buffer, remove the rig from the character (special case)
-    if (InDNABuffer.IsEmpty())
-    {
+	// if an empty buffer, remove the rig from the character (special case)
+	if (InDNABuffer.IsEmpty())
+	{
 		UMetaHumanCharacterEditorSubsystem::Get()->RemoveFaceRig(Character);
-    }
-    else
-    {
-        TArray<uint8> BufferCopy;
-        BufferCopy.SetNumUninitialized(InDNABuffer.Num());
-        FMemory::Memcpy(BufferCopy.GetData(), InDNABuffer.GetData(), InDNABuffer.Num());
+	}
+	else
+	{
+		TArray<uint8> BufferCopy;
+		BufferCopy.SetNumUninitialized(InDNABuffer.Num());
+		FMemory::Memcpy(BufferCopy.GetData(), InDNABuffer.GetData(), InDNABuffer.Num());
 		UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceDNA(Character, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef());
-    }
+	}
 
 	// reset the face state
 	UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, InState);
@@ -1300,6 +1303,48 @@ UMaterialInterface* UMetaHumanCharacterEditorSubsystem::GetTranslucentClothingMa
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Clothing/MI_TranslucentClothing.MI_TranslucentClothing"));
 }
 
+bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+{
+	bool bIsOutfitSelected = false;
+
+	if (const UMetaHumanCollection* CharacterCollection = InMetaHumanCharacter->GetInternalCollection())
+	{
+		// Find the slot names for any slots supporting outfits
+		TArray<FName> OutfitSlots;
+		if (CharacterCollection->GetPipeline())
+		{
+			TNotNull<const UMetaHumanCharacterPipelineSpecification*> Specification = CharacterCollection->GetPipeline()->GetSpecification();
+			for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& Pair : Specification->Slots)
+			{
+				if (Pair.Value.SupportsAssetType(UChaosOutfitAsset::StaticClass()))
+				{
+					OutfitSlots.Add(Pair.Key);
+				}
+			}
+		}
+
+		// Check if the outfit slots have any built data
+		const FMetaHumanCollectionBuiltData& CollectionBuiltData = CharacterCollection->GetBuiltData(EMetaHumanCharacterPaletteBuildQuality::Preview);
+		if (!OutfitSlots.IsEmpty() && CollectionBuiltData.IsValid())
+		{
+			for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
+			{
+				if (Item.GetItemKey() != FMetaHumanPaletteItemKey()
+					&& OutfitSlots.Contains(Item.SlotName))
+				{
+					if (CollectionBuiltData.PaletteBuiltData.HasBuildOutputForItem(FMetaHumanPaletteItemPath{ Item.GetItemKey() }))
+					{
+						bIsOutfitSelected = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	return bIsOutfitSelected;
+}
+
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -1877,7 +1922,7 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		FScopedSlowTask ApplyDNATask{ 0.0f, LOCTEXT("ApplyDNATask", "Applying DNA from Auto-Rigging service") };
 		ApplyDNATask.MakeDialog();
 
-        TArray<uint8> DNABuffer = Character->GetFaceDNABuffer();
+		TArray<uint8> DNABuffer = Character->GetFaceDNABuffer();
 		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CopyFaceState(Character);
 
 
@@ -1894,15 +1939,15 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 
 			RunCharacterEditorPipelineForPreview(Character);
 
-            TUniquePtr<FAutoRigCommandChange> Change = MakeUnique<FAutoRigCommandChange>(
-                DNABuffer,
+			TUniquePtr<FAutoRigCommandChange> Change = MakeUnique<FAutoRigCommandChange>(
+				DNABuffer,
 				OriginalFaceState,
-                Character);
+				Character);
 
-            if (GUndo != nullptr)
-            {
-                GUndo->StoreUndo(Character, MoveTemp(Change));
-            }
+			if (GUndo != nullptr)
+			{
+				GUndo->StoreUndo(Character, MoveTemp(Change));
+			}
 		}
 		else
 		{
@@ -3178,8 +3223,24 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanChar
 	
 	InCharacter->SetBodyStateData(BodyStateData);
 	InCharacter->MarkPackageDirty();
-	
-	ApplyBodyState(InCharacter, InState, InUpdateMode);
+
+	// If the character has any outfit, we need to run the preview pipeline when committing body changes 
+	// so that the outfit is refitted to the new body shape
+	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InCharacter))
+	{
+		FScopedSlowTask RefitClothingSlowTask{ 2.0f, LOCTEXT("RefitClothingSlowTask", "Fitting outfit to body mesh") };
+
+		// Outfit refit requires a full body skel mesh update
+		ApplyBodyState(InCharacter, InState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+
+		RefitClothingSlowTask.EnterProgressFrame();
+
+		RunCharacterEditorPipelineForPreview(InCharacter);
+	}
+	else
+	{
+		ApplyBodyState(InCharacter, InState, InUpdateMode);
+	}
 }
 
 
@@ -3222,11 +3283,11 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 		 FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(CharacterData->BodyMaterial, CharacterData->BodyMesh);
 
 		 ForEachCharacterActor(CharacterData,
-		 	[CharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-		 	{
-		 		Actor->UpdateBodyComponentMesh(CharacterData->BodyMesh);
-		 		Actor->OnBodyMeshUpdated();
-		 	});
+			[CharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+			{
+				Actor->UpdateBodyComponentMesh(CharacterData->BodyMesh);
+				Actor->OnBodyMeshUpdated();
+			});
 
 		bDnaApplied = true;
 	}

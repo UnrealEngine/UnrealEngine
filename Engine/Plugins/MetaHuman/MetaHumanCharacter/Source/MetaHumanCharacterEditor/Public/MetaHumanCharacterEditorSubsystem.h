@@ -548,6 +548,11 @@ public:
 	class UMaterialInterface* GetTranslucentClothingMaterial() const;
 
 	/**
+	 * Returns true when the input Character has an outfit selected in the collection
+	 */
+	static bool IsCharacterOutfitSelected(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
+
+	/**
 	 * Returns the Face Archetype Mesh for the given template type
 	 */
 	static USkeletalMesh* GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);

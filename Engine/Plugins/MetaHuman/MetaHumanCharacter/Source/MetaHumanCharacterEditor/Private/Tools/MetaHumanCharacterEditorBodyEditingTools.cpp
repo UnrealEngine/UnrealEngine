@@ -13,6 +13,7 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolTargetManager.h"
+#include "Misc/ScopedSlowTask.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -94,6 +95,36 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorBodyToolBuilder::Get
 	return TypeRequirements;
 }
 
+void FMetaHumanCharacterClothVisibilityBase::UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, EMetaHumanClothingVisibilityState InVisibilityState)
+{
+	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InMetaHumanCharacter))
+	{
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+		if (InVisibilityState == EMetaHumanClothingVisibilityState::Shown)
+		{
+			// Reset the stored preview material
+			if (SavedPreviewMaterial.IsSet())
+			{
+				MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(InMetaHumanCharacter, SavedPreviewMaterial.GetValue());
+				SavedPreviewMaterial.Reset();
+			}
+		}
+		else
+		{
+			// Hide any outfit and revert to clay mode if the character has selected outfits
+			SavedPreviewMaterial = InMetaHumanCharacter->PreviewMaterialType;
+			MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(InMetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Clay);
+		}
+
+		MetaHumanCharacterSubsystem->ForEachCharacterActor(InMetaHumanCharacter,
+			[InVisibilityState](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+			{
+				Actor->SetClothingVisibilityState(InVisibilityState);
+			});
+	}
+}
+
 bool UMetaHumanCharacterParametricBodyProperties::IsFixedBodyType() const
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -147,20 +178,13 @@ void UMetaHumanCharacterParametricBodyProperties::OnBeginConstraintEditing()
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMaterialInterface* TranslucentMaterial = MetaHumanCharacterSubsystem->GetTranslucentClothingMaterial();
 
-	SavedPreviewMaterial = MetaHumanCharacter->PreviewMaterialType;
-	MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Default);
-
-	MetaHumanCharacterSubsystem->ForEachCharacterActor(MetaHumanCharacter, 
-		[TranslucentMaterial](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-		{
-			Actor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::UseOverrideMaterial, TranslucentMaterial);
-		});
+	UpdateClothVisibility(MetaHumanCharacter, EMetaHumanClothingVisibilityState::Hidden);
 }
 
 void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool bInCommitChange)
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
+	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>(); 
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 
 	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints = BodyConstraintItemsToConstraints(BodyConstraintItems);
@@ -170,19 +194,9 @@ void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool 
 	{
 		TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
 
+		UpdateClothVisibility(MetaHumanCharacter, EMetaHumanClothingVisibilityState::Shown);
+
 		MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
-
-		if (SavedPreviewMaterial.IsSet())
-		{
-			MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, SavedPreviewMaterial.GetValue());
-			SavedPreviewMaterial.Reset();
-		}
-
-		MetaHumanCharacterSubsystem->ForEachCharacterActor(MetaHumanCharacter, 
-			[](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-			{
-				Actor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);
-			});
 
 		const FText CommandChangeDescription = LOCTEXT("BodyParametricCommandChange", "Adjust Parametric Body");
 	
@@ -455,14 +469,17 @@ void UBodyStateChangeTransactor::CommitShutdownState(UInteractiveToolManager* In
 		// Creates a command change that allows the user to revert back the state
 		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(BeginDragState.ToSharedRef(), Subsystem->CopyBodyState(InMetaHumanCharacter), InToolManager);
 		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
-	}
 
+		UpdateClothVisibility(InMetaHumanCharacter, EMetaHumanClothingVisibilityState::Shown);
+	}
 }
 	
 void UBodyStateChangeTransactor::StoreBeginDragState(UMetaHumanCharacter* InMetaHumanCharacter)
 {
 	// Stores the face state when the drag start to allow it to be undone while the tool is active
 	BeginDragState = UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(InMetaHumanCharacter);
+
+	UpdateClothVisibility(InMetaHumanCharacter, EMetaHumanClothingVisibilityState::Hidden);
 }
 
 void UBodyStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, const FText& InCommandChangeDescription)
@@ -474,6 +491,36 @@ void UBodyStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 		InToolManager);
 
 	InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(CommandChange), InCommandChangeDescription);
+
+	// We cannot simply update the cloth visibility here since the body state is not committed and we need to explicitly update the body
+	// This code should be in sync with UMetaHumanCharacterEditorSubsystem::CommitBodyState
+	//UpdateClothVisibility(InMetaHumanCharacter, EMetaHumanClothingVisibilityState::Shown);
+	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InMetaHumanCharacter))
+	{
+		FScopedSlowTask RefitClothingSlowTask{ 2.0f, LOCTEXT("RefitClothingSlowTask", "Fitting outfit to body mesh") };
+
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+		// Outfit refit requires a full body skel mesh update
+		MetaHumanCharacterSubsystem->ApplyBodyState(InMetaHumanCharacter, Subsystem->CopyBodyState(InMetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+
+		RefitClothingSlowTask.EnterProgressFrame();
+
+		MetaHumanCharacterSubsystem->RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
+
+		if (SavedPreviewMaterial.IsSet())
+		{
+			// Reset the stored preview material
+			MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(InMetaHumanCharacter, SavedPreviewMaterial.GetValue());
+			SavedPreviewMaterial.Reset();
+		}
+
+		MetaHumanCharacterSubsystem->ForEachCharacterActor(InMetaHumanCharacter,
+			[](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+			{
+				Actor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);
+			});
+	}
 }
 
 TSharedRef<FMetaHumanCharacterBodyIdentity::FState> UBodyStateChangeTransactor::GetBeginDragState() const
