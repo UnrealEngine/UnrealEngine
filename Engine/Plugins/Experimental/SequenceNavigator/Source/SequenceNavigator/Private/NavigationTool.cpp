@@ -107,8 +107,6 @@ void FNavigationTool::Shutdown()
 {
 	UnbindEvents();
 
-	SaveAllProviderStates();
-
 	ToolTab->OnVisibilityChanged().RemoveAll(this);
 	ToolTab->Shutdown();
 
@@ -145,15 +143,6 @@ void FNavigationTool::ForEachProvider(const TFunction<bool(const TSharedRef<FNav
 				return InPredicate(InProvider);
 			}
 			return true; // Continue processing providers
-		});
-}
-
-void FNavigationTool::SaveAllProviderStates()
-{
-	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
-		{
-			InProvider->SaveState(*this);
-			return true;
 		});
 }
 
@@ -1060,8 +1049,6 @@ void FNavigationTool::ShowHideToolTab(const bool bInVisible)
 	else
 	{
 		UnbindEvents();
-
-		SaveAllProviderStates();
 	}
 }
 

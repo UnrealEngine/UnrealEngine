@@ -44,8 +44,6 @@ public:
 	void Init();
 	void Shutdown();
 
-	void SaveAllProviderStates();
-
 	bool CanProcessSequenceSpawn(UMovieSceneSequence* const InSequence) const;
 
 	FOnToolLoaded OnToolLoaded;
