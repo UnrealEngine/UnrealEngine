@@ -535,6 +535,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			TextureSize = FMath::RoundUpToPowerOfTwo(TextureSize);
 		}
 
+		GroupProjectorTempData.TextureSize = TextureSize;
 		GroupProjectorTempData.NodeImagePtr = SwitchNode;
 	}
 
