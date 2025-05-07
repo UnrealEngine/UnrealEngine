@@ -2049,7 +2049,7 @@ namespace AutomationScripts
 				// Generate a plugin manifest if we're using a pak file and not creating a mod. Mods can be enumerated independently by users copying them into the Mods directory.
 				if (Params.HasDLCName)
 				{
-					CreatePluginManifest(SC, SC.FilesToStage.UFSFiles, StagedFileType.UFS, Params.DLCFile.GetFileNameWithoutAnyExtensions());
+					CreatePluginManifest(SC, Params.DLCPakPluginFile ? SC.FilesToStage.UFSFiles : SC.FilesToStage.NonUFSFiles, Params.DLCPakPluginFile ? StagedFileType.UFS : StagedFileType.NonUFS, Params.DLCFile.GetFileNameWithoutAnyExtensions());
 				}
 				else
 				{
