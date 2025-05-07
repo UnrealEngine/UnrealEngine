@@ -123,6 +123,7 @@ public:
 	
 	void SetElementKey(const FRigElementKey& InKey) { Type = EMultiRigDataType_Element; Key = InKey; }
 	void SetItemName(EMultiRigDataType InType, const FName& InName) { Type = InType; Name = InName; }
+	void SetUniqueID(const uint32 InID) { UniqueID = InID; }
 	
 	TWeakObjectPtr<UControlRig> WeakControlRig;
 	EMultiRigDataType Type;
@@ -131,6 +132,7 @@ private:
 	
 	TOptional<FName> Name;
 	TOptional<FRigElementKey> Key;
+	TOptional<uint32> UniqueID;
 	
 	mutable TOptional<FText> CachedDisplayName;
 };

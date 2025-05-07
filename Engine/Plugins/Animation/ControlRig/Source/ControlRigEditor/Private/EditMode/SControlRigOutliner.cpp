@@ -159,7 +159,8 @@ bool FMultiRigData::operator== (const FMultiRigData & Other) const
 	if (WeakControlRig == Other.WeakControlRig
 		&& Type == Other.Type
 		&& Key == Other.Key
-		&& Name == Other.Name)
+		&& Name == Other.Name
+		&& UniqueID == Other.UniqueID)
 	{
 		return true;
 	}
@@ -182,7 +183,7 @@ bool FMultiRigData::IsValid() const
 		return true;
 	}
 	
-	return (IsActor() || IsComponent());
+	return (IsActor() || IsComponent()) && UniqueID.IsSet();
 }
 
 URigHierarchy* FMultiRigData::GetHierarchy() const
@@ -1305,6 +1306,7 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 							GetAscestorName(Component, ComponentName);
 							
 							Data.SetItemName(FMultiRigData::EMultiRigDataType_Component, *ComponentName);
+							Data.SetUniqueID(Component->GetUniqueID());
 							DataHierarchy.Add(Data);
 						}
 					}
@@ -1316,6 +1318,7 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 						GetAscestorName(Actor, ActorName);
 	
 						Data.SetItemName(FMultiRigData::EMultiRigDataType_Actor, *ActorName);
+						Data.SetUniqueID(Actor->GetUniqueID());
 						DataHierarchy.Add(Data);
 					}
 					ParentObject = ParentObject->GetOuter();
