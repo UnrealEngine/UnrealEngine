@@ -64,6 +64,11 @@ FInputActionValue FInputActionInstance::GetValue() const
 		FInputActionValue(Value.GetValueType(), FInputActionValue::Axis3D::ZeroVector);
  } 
 
+ETriggerState FInputActionInstance::GetEvaluatedActionTriggerState() const
+{
+	return TriggerStateTracker.GetState();
+}
+
 // Calculate a collective representation of trigger state from evaluations of all triggers in one or more trigger groups.
 ETriggerState FTriggerStateTracker::EvaluateTriggers(const UEnhancedPlayerInput* PlayerInput, const TArray<UInputTrigger*>& Triggers, FInputActionValue ModifiedValue, float DeltaTime)
 {

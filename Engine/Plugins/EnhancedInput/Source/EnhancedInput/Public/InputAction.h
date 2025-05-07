@@ -197,7 +197,6 @@ USTRUCT(BlueprintType)
 struct FInputActionInstance
 {
 	friend class UEnhancedPlayerInput;
-	friend class UInputTriggerChordAction;
 
 	GENERATED_BODY()
 
@@ -248,6 +247,9 @@ public:
 
 	// Current action value - Will be zero if the current trigger event is not ETriggerEvent::Triggered!
 	UE_API FInputActionValue GetValue() const;
+
+	// Returns the evaluated trigger state
+	ETriggerState GetEvaluatedActionTriggerState() const;
 
 	// Total time the action has been evaluating triggering (Ongoing & Triggered)
 	float GetElapsedTime() const { return ElapsedProcessedTime; }

@@ -339,7 +339,7 @@ ETriggerState UInputTriggerChordAction::UpdateState_Implementation(const UEnhanc
 {
 	// Inherit state from the chorded action
 	const FInputActionInstance* EventData = PlayerInput->FindActionInstanceData(ChordAction);
-	return EventData ? EventData->TriggerStateTracker.GetState() : ETriggerState::None;
+	return EventData ? EventData->GetEvaluatedActionTriggerState() : ETriggerState::None;
 }
 
 UInputTriggerCombo::UInputTriggerCombo()
