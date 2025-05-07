@@ -97,7 +97,17 @@ void UAutomatedStaticCameraPerfTestBase::RunTest()
 
 FString UAutomatedStaticCameraPerfTestBase::GetTestID()
 {
-	return Super::GetTestID() + "_StaticCamera_" + GetCurrentMap();
+	return Super::GetTestID() + "_StaticCamera";
+}
+
+FString UAutomatedStaticCameraPerfTestBase::GetCSVFilename()
+{
+	if (GetCurrentMap() != CurrentMapPath.GetAssetName())
+	{
+		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Current Map is not the expected path. Current: %s, Expected: %s"), *GetCurrentMap(), *CurrentMapPath.GetAssetName());
+	}
+	
+	return GetTestID() + "_" + GetCurrentMap();
 }
 
 bool UAutomatedStaticCameraPerfTestBase::TryStartCSVProfiler(FString CSVFileName)

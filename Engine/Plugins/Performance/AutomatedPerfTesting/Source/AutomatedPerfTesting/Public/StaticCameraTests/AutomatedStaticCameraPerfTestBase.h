@@ -120,6 +120,8 @@ protected:
 	UE_API virtual void UnbindAllDelegates() override;
 	UE_API virtual void TriggerExitAfterDelay() override;
 
+	UE_API virtual FString GetCSVFilename() override;
+
 private:
 	UPROPERTY()
 	TArray<TObjectPtr<ACameraActor>> CamerasToTest;

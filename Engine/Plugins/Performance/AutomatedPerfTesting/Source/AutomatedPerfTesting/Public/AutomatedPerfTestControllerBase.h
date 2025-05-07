@@ -138,6 +138,9 @@ protected:
 	UE_API void TeardownProfiling();
 	UE_API void MarkProfilingStart();
 	UE_API void MarkProfilingEnd();
+	
+	UE_API virtual FString GetInsightsFilename();
+	UE_API virtual FString GetCSVFilename();
 	/* End Profiling Functions*/
 
 private:

@@ -277,7 +277,7 @@ void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)
 
 FString UAutomatedSequencePerfTest::GetTestID()
 {
-	return CurrentMapSequenceCombo.IsSet() ? Super::GetTestID() + "_Sequence_" + CurrentMapSequenceCombo->ComboName.ToString() : Super::GetTestID();
+	return Super::GetTestID() + "_Sequence";
 }
 
 FString UAutomatedSequencePerfTest::GetCameraCutID()
@@ -368,4 +368,15 @@ void UAutomatedSequencePerfTest::UnbindAllDelegates()
 	{
 		World->GetTimerManager().ClearAllTimersForObject(this);
 	}
+}
+
+FString UAutomatedSequencePerfTest::GetCSVFilename()
+{
+	if (!CurrentMapSequenceCombo.IsSet() || CurrentMapSequenceCombo->ComboName.ToString().IsEmpty())
+	{
+		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Current Map Sequence Combo Name not set"));
+		return Super::GetCSVFilename();
+	}
+
+	return GetTestID() + "_" + CurrentMapSequenceCombo->ComboName.ToString();
 }

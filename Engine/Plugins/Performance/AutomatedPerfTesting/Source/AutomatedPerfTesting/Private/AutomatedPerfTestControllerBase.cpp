@@ -184,7 +184,7 @@ bool UAutomatedPerfTestControllerBase::RequestsLockedDynRes() const
 
 bool UAutomatedPerfTestControllerBase::TryStartInsightsTrace()
 {
-	const FString TraceFileName = GetTestID() + ".utrace";
+	const FString TraceFileName = GetInsightsFilename() + ".utrace";
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Attempting to start insights trace to file %s with channels %s"), *TraceFileName, *GetTraceChannels());
 	return FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *TraceFileName, *GetTraceChannels());
 }
@@ -200,7 +200,7 @@ bool UAutomatedPerfTestControllerBase::TryStopInsightsTrace()
 
 bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler()
 {
-	return TryStartCSVProfiler(GetTestID());
+	return TryStartCSVProfiler(GetCSVFilename());
 }
 
 bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName)
@@ -532,6 +532,16 @@ void UAutomatedPerfTestControllerBase::MarkProfilingEnd()
 			TryStopCSVProfiler();
 		}
 	}
+}
+
+FString UAutomatedPerfTestControllerBase::GetInsightsFilename()
+{
+	return GetTestID();
+}
+
+FString UAutomatedPerfTestControllerBase::GetCSVFilename()
+{
+	return GetTestID();
 }
 
 void UAutomatedPerfTestControllerBase::SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode)
