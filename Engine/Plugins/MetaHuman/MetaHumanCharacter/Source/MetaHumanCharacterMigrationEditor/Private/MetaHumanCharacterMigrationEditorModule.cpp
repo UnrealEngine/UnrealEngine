@@ -459,7 +459,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 	if (Subsystem->GetMaxHighFrequencyIndex() > HighFrequencyTextureMapping.Num())
 	{
 		// Calculate the index to access in the mapping array
-		const int32 HighFrequencyTextureMapIndex = InMigrationInfo.TextureSynthesis.HighFrequency * (HighFrequencyTextureMapping.Num() - 1);
+		const int32 HighFrequencyTextureMapIndex = InMigrationInfo.TextureSynthesis.HighFrequency * (HighFrequencyTextureMapping.Num() - 1) + 0.5f;
 
 		// This will be the corresponding high frequency index in the loaded texture synthesis model
 		const int32 MappedHighFrequencyIndex = HighFrequencyTextureMapping[HighFrequencyTextureMapIndex] - 1;
