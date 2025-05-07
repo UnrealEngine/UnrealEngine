@@ -17,9 +17,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAndroidStats, Log, Log);
 #endif
 
 #if HWCPIPE_SUPPORTED
-#	include "hwcpipe/counter_database.hpp"
-#	include "hwcpipe/gpu.hpp"
-#	include "hwcpipe/sampler.hpp"
+#include "libGPUCounters.h"
 #endif
 #include "Android/AndroidPlatformThermal.h"
 #include "Tasks/Task.h"
@@ -396,66 +394,21 @@ void FAndroidStats::UpdateAndroidStats()
 
 #if HWCPIPE_SUPPORTED
 
-static hwcpipe::counter_database* GHWCPipe_CounterDatabase = nullptr;
-static hwcpipe::gpu* GHWCPipe_Gpu = nullptr;
-static hwcpipe::sampler<>* GHWCPipe_Sampler = nullptr;
-static int64 GHWCPipe_LastFramePrimitiveCounts[3] = { -1, -1, -1 };	// size 3 assumed in code
-static double GHWCPipe_LastSampleDurationMicroSeconds = 0.0;
-
-template<typename T>
-static T GetSampleValue(const hwcpipe::counter_sample& Sample)
+static void GPUStatsLogCallback(uint8_t Level, const char* Message)
 {
-	switch (Sample.type) {
-	case hwcpipe::counter_sample::type::uint64:
-		return static_cast<T>(Sample.value.uint64);
-	case hwcpipe::counter_sample::type::float64:
-		return static_cast<T>(Sample.value.float64);
-	}
-	return -1;
-}
-
-static FString FormatSampleValue(const hwcpipe::counter_sample& Sample, hwcpipe_counter Counter)
-{
-	if (!GHWCPipe_CounterDatabase)
+	switch (static_cast<libGPUCountersLogLevel>(Level))
 	{
-		return {};
-	}
-
-	hwcpipe::counter_metadata Meta;
-	if (GHWCPipe_CounterDatabase->describe_counter(Counter, Meta))
-	{
-		return {};
-	}
-
-	// these are formatted in million
-	if (!FPlatformString::Stricmp(Meta.units, "cycles") ||
-		!FPlatformString::Stricmp(Meta.units, "pixels") ||
-		!FPlatformString::Stricmp(Meta.units, "quads") ||
-		!FPlatformString::Stricmp(Meta.units, "primitives"))
-	{
-		return FString::Printf(TEXT("%hs: %.2fMln"), Meta.name, static_cast<float>(GetSampleValue<uint64>(Sample)) / (1000.f * 1000.f));
-	}
-
-	// these are formatted in megabytes
-	if (!FPlatformString::Stricmp(Meta.units, "bytes"))
-	{
-		return FString::Printf(TEXT("%hs: %.1fMB"), Meta.name, static_cast<float>(GetSampleValue<uint64>(Sample)) / (1024.f * 1024.f));
-	}
-
-	// these are formatted in percentage
-	if (!FPlatformString::Stricmp(Meta.units, "percent"))
-	{
-		return FString::Printf(TEXT("%hs: %.1f%%"), Meta.name, static_cast<float>(GetSampleValue<double>(Sample) * 100.0));
-	}
-
-	// format the rest based on the data type
-	if (Sample.type == hwcpipe::counter_sample::type::uint64)
-	{
-		return FString::Printf(TEXT("%hs: %llu"), Meta.name, GetSampleValue<uint64>(Sample));
-	}
-	else
-	{
-		return FString::Printf(TEXT("%hs: %.3f"), Meta.name, static_cast<float>(GetSampleValue<double>(Sample)));
+		case libGPUCountersLogLevel::Error:
+		{
+			UE_LOG(LogAndroidStats, Error, TEXT("%hs"), Message);
+			break;
+		}
+		case libGPUCountersLogLevel::Log:
+		default:
+		{
+			UE_LOG(LogAndroidStats, Log, TEXT("%hs"), Message);
+			break;
+		}
 	}
 }
 
@@ -467,111 +420,17 @@ static void InitGPUStats()
 		return;
 	}
 
-	static hwcpipe::gpu HWCPipe_Gpu(0);	// probe device 0
-	if (HWCPipe_Gpu.valid())
-	{
-		static hwcpipe::counter_database CounterDatabase;
-
-		// list all available counters
-		hwcpipe::counter_metadata Meta;
-		UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: ProfileGPU 0 Supported counters:"));
-		for (hwcpipe_counter counter : CounterDatabase.counters_for_gpu(HWCPipe_Gpu)) {
-			if (!CounterDatabase.describe_counter(counter, Meta))
-			{
-				UE_LOG(LogAndroidStats, Log, TEXT("   [%d] %hs (unit: '%hs')"), (int)counter, Meta.name, Meta.units);
-			}
-		}
-
-		// setup a config to only add the counter we're interested in
-		static hwcpipe::sampler_config SamplerConfig(HWCPipe_Gpu);
-		if (SamplerConfig.add_counter(MaliGeomTotalPrim))
-		{
-			UE_LOG(LogAndroidStats, Error, TEXT("HWCPipe: Failed to add counter [%d] that supposedly supported"), (int)MaliGeomTotalPrim);
-		}
-		else
-		{
-			static hwcpipe::sampler<> Sampler(SamplerConfig);
-			if (!Sampler.start_sampling())
-			{
-				// all set! enable the system by setting the global pointers pointing to the local statics
-				GHWCPipe_Sampler = &Sampler;
-				GHWCPipe_Gpu = &HWCPipe_Gpu;
-				GHWCPipe_CounterDatabase = &CounterDatabase;
-			}
-			else
-			{
-				UE_LOG(LogAndroidStats, Error, TEXT("HWCPipe: Failed to start sampler"));
-			}
-		}
-	}
-	else
-	{
-		UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: GPU 0 not valid"));
-	}
+	libGPUCountersInit(GPUStatsLogCallback);
 }
 
 static void UpdateGPUStats()
 {
-	if (!GHWCPipe_Sampler)
-	{
-		return;
-	}
-
-	const double StartSampleTime = FPlatformTime::Seconds();
-	int64 TotalPrimitives = -1;	// -1 means sampling failed
-	if (!GHWCPipe_Sampler->sample_now())
-	{
-		hwcpipe::counter_sample Sample;
-		if (!GHWCPipe_Sampler->get_counter_value(MaliGeomTotalPrim, Sample))
-		{
-			TotalPrimitives = GetSampleValue<int64>(Sample);
-		}
-	}
-
-	GHWCPipe_LastFramePrimitiveCounts[2] = GHWCPipe_LastFramePrimitiveCounts[1];
-	GHWCPipe_LastFramePrimitiveCounts[1] = GHWCPipe_LastFramePrimitiveCounts[0];
-	GHWCPipe_LastFramePrimitiveCounts[0] = TotalPrimitives;
-
-	const double FinishedSampleTime = FPlatformTime::Seconds();
-	GHWCPipe_LastSampleDurationMicroSeconds = (FinishedSampleTime - StartSampleTime) * 1000000.0;
+	libGPUCountersUpdate();
 }
 
 static void LogGPUStats()
 {
-	if (!GHWCPipe_Sampler)
-	{
-		UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: not enabled, returning"), GAndroidHWCPipeStatsEnabled);
-		return;
-	}
-
-	if (GHWCPipe_Sampler->sample_now())
-	{
-		UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: sampling failed"));
-		return;
-	}
-
-	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: listing all supported counters"));
-	hwcpipe::counter_sample Sample;
-	for (hwcpipe_counter Counter : GHWCPipe_CounterDatabase->counters_for_gpu(*GHWCPipe_Gpu))
-	{
-		if (!GHWCPipe_Sampler->get_counter_value(Counter, Sample))
-		{
-			UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: [%d]: %s"), Counter, *FormatSampleValue(Sample, Counter));
-		}
-	}
-	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: list complete"));
-
-	int64 TotalPrimitives = -1;
-	if (!GHWCPipe_Sampler->get_counter_value(MaliGeomTotalPrim, Sample))
-	{
-		TotalPrimitives = GetSampleValue<int64>(Sample);
-	}
-	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: primitive counts [%lld] %lld %lld %lld"),
-		TotalPrimitives,
-		(long long)GHWCPipe_LastFramePrimitiveCounts[0],
-		(long long)GHWCPipe_LastFramePrimitiveCounts[1],
-		(long long)GHWCPipe_LastFramePrimitiveCounts[2]);
-	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: primitive sample duration: %.1f micro seconds"), (float)GHWCPipe_LastSampleDurationMicroSeconds);
+	libGPUCountersLog();
 }
 
 #else

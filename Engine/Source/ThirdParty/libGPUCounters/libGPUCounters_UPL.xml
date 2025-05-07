@@ -5,9 +5,6 @@
   <init>
     <log text="libGPUCounters init"/>
     <setBool result="bSupported" value="false"/>
-    <isArch arch="armeabi-v7a">
-      <setBool result="bSupported" value="true"/>
-    </isArch>
     <isArch arch="arm64-v8a">
       <setBool result="bSupported" value="true"/>
     </isArch>
@@ -22,8 +19,8 @@
   <resourceCopies>
     <if condition="bSupported">
       <true>
-        <copyFile src="$S(AbsPluginDir)/lib/$S(Architecture)/libhwcpipe.so" dst="$S(BuildDir)/libs/$S(Architecture)/libhwcpipe.so" />
-        <log text="Copying libhwcpipe.so"/>
+        <copyFile src="$S(AbsPluginDir)/lib/$S(Architecture)/libGPUCounters.so" dst="$S(BuildDir)/libs/$S(Architecture)/libGPUCounters.so" />
+        <log text="Copying libGPUCounters.so"/>
       </true>
     </if>
   </resourceCopies>
