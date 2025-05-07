@@ -194,6 +194,11 @@ public:
 			ReverseMap.Reserve(NumElements);
 		}
 	}
+	
+	SIZE_T GetAllocatedSize() const
+	{
+		return ForwardMap.GetAllocatedSize() + ReverseMap.GetAllocatedSize();
+	}
 };
 
 typedef TIndexMap<int> FIndexMapi;
