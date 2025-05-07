@@ -1012,7 +1012,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						VirtualShadowMapArray,
 						InputType,
 						LocalLightSetup.VirtualShadowMapId,
-						VirtualShadowMapMaskBits,
+						InputType == EVirtualShadowMapProjectionInputType::HairStrands ? VirtualShadowMapMaskBitsHairStrands : VirtualShadowMapMaskBits,
 						OutputScreenShadowMaskTexture);
 				}
 				else
