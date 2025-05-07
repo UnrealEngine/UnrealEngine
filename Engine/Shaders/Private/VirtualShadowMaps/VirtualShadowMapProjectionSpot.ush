@@ -14,11 +14,11 @@ VirtualShadowMapProjectionSpot.ush:
 #include "VirtualShadowMapSMRTCommon.ush"
 
 float2 ComputeDepthSlopeLocalUV(
-	int VirtualShadowMapId,
+	FVirtualShadowMapHandle VirtualShadowMapHandle,
 	float3 ShadowTranslatedWorldPosition,
 	float3 WorldNormal)
 {
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 
 	float4 NormalPlaneTranslatedWorld = float4(WorldNormal, -dot(WorldNormal, ShadowTranslatedWorldPosition));
 	float4 NormalPlaneUV = mul(NormalPlaneTranslatedWorld, ProjectionData.TranslatedWorldToShadowUVNormalMatrix);
@@ -27,17 +27,17 @@ float2 ComputeDepthSlopeLocalUV(
 }
 
 float ComputeOptimalSlopeBiasLocal(
-	int VirtualShadowMapId,
+	FVirtualShadowMapHandle VirtualShadowMapHandle,
 	float3 ShadowTranslatedWorldPosition,
 	float2 DepthSlopeUV,
 	bool bClamp = true)
 {
 	// NOTE: Better to reload the necessary data here based on VSM ID than keep it alive in registers!
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 
 	float4 ShadowUVz = mul(float4(ShadowTranslatedWorldPosition, 1.0f), ProjectionData.TranslatedWorldToShadowUVMatrix);
 	ShadowUVz.xyz /= ShadowUVz.w;
-	FShadowPageTranslationResult Page = ShadowVirtualToPhysicalUV(ProjectionData.VirtualShadowMapId, ShadowUVz.xy, ProjectionData.MinMipLevel);
+	FShadowPageTranslationResult Page = ShadowVirtualToPhysicalUV(ProjectionData.VirtualShadowMapHandle, ShadowUVz.xy, ProjectionData.MinMipLevel);
 
 	float MipLevelDim = float(CalcLevelDimsTexels(Page.LODOffset));
 	float2 TexelCenter = float2(Page.VirtualTexelAddress) + 0.5f;
@@ -51,7 +51,7 @@ float ComputeOptimalSlopeBiasLocal(
 
 struct FSMRTSingleRayState
 {
-	int VirtualShadowMapId;
+	FVirtualShadowMapHandle VirtualShadowMapHandle;
 	float3 RayStartUVz;	
 	float3 RayStepUVz;
 	float ExtrapolateSlope;
@@ -63,7 +63,7 @@ struct FSMRTSingleRayState
 };
 
 FSMRTSingleRayState SMRTSingleRayInitialize(
-	int VirtualShadowMapId,
+	FVirtualShadowMapHandle VirtualShadowMapHandle,
 	// Shadow PreViewTranslation already added in
 	float3 RayStartShadowTranslatedWorld,
 	float3 RayEndShadowTranslatedWorld,
@@ -72,7 +72,7 @@ FSMRTSingleRayState SMRTSingleRayInitialize(
 	uint MipLevel,
 	bool bClampUVs = true)
 {
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 
 	float4 RayStartUVz = mul(float4(RayStartShadowTranslatedWorld, 1), ProjectionData.TranslatedWorldToShadowUVMatrix).xyzw;
 	float4 RayEndUVz   = mul(float4(RayEndShadowTranslatedWorld  , 1), ProjectionData.TranslatedWorldToShadowUVMatrix).xyzw;
@@ -95,7 +95,7 @@ FSMRTSingleRayState SMRTSingleRayInitialize(
 	RayStartUVz.z += DepthBias;
 
 	FSMRTSingleRayState Result;
-	Result.VirtualShadowMapId = VirtualShadowMapId;
+	Result.VirtualShadowMapHandle = VirtualShadowMapHandle;
 	Result.RayStartUVz = RayStartUVz.xyz;
 	Result.RayStepUVz = RayStepUVz.xyz;
 	Result.ExtrapolateSlope = ExtrapolateSlope * RayStepUVz.z;
@@ -117,7 +117,7 @@ FSMRTSample SMRTFindSample(inout FSMRTSingleRayState RayState, float SampleTime)
 
 	if (all(UVz.xy == saturate(UVz.xy)))
 	{
-		FVirtualShadowMapSample SmSample = SampleVirtualShadowMap(RayState.VirtualShadowMapId, UVz.xy, RayState.MinMipLevel);
+		FVirtualShadowMapSample SmSample = SampleVirtualShadowMap(RayState.VirtualShadowMapHandle, UVz.xy, RayState.MinMipLevel);
 		if (SmSample.bValid)
 		{
 			Sample.bValid = true;
@@ -147,8 +147,8 @@ struct FSMRTTwoCubeFaceRayState
 };
 
 FSMRTTwoCubeFaceRayState SMRTTwoCubeFaceRayInitialize(
-	int VirtualShadowMapId0,
-	int VirtualShadowMapId1,
+	FVirtualShadowMapHandle VirtualShadowMapHandle0,
+	FVirtualShadowMapHandle VirtualShadowMapHandle1,
 	float3 RayStartShadowTranslatedWorld,
 	float3 RayEndShadowTranslatedWorld,
 	float ExtrapolateSlope,
@@ -156,8 +156,8 @@ FSMRTTwoCubeFaceRayState SMRTTwoCubeFaceRayInitialize(
 	uint MipLevel)
 {
 	FSMRTTwoCubeFaceRayState Result;
-	Result.Face0 = SMRTSingleRayInitialize(VirtualShadowMapId0, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel, false);
-	Result.Face1 = SMRTSingleRayInitialize(VirtualShadowMapId1, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel, false);
+	Result.Face0 = SMRTSingleRayInitialize(VirtualShadowMapHandle0, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel, false);
+	Result.Face1 = SMRTSingleRayInitialize(VirtualShadowMapHandle1, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel, false);
 	Result.bSampleInFace1 = true;
 	return Result;
 }
@@ -190,7 +190,7 @@ FSMRTSample SMRTFindSample(inout FSMRTTwoCubeFaceRayState RayState, float Sample
 
 
 FSMRTResult ShadowRayCastSpotLight(
-	int VirtualShadowMapId,
+	FVirtualShadowMapHandle VirtualShadowMapHandle,
 	float3 RayStartShadowTranslatedWorld,
 	float3 RayEndShadowTranslatedWorld,
 	float DepthBias,
@@ -201,12 +201,12 @@ FSMRTResult ShadowRayCastSpotLight(
 	// To get debug data out
 	inout FSMRTSingleRayState OutRayState)
 {
-	OutRayState = SMRTSingleRayInitialize(VirtualShadowMapId, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel);
+	OutRayState = SMRTSingleRayInitialize(VirtualShadowMapHandle, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel);
 	return SMRTRayCast(OutRayState, NumSteps, StepOffset);
 }
 
 FSMRTResult ShadowRayCastPointLight(
-	int VirtualShadowMapId,
+	FVirtualShadowMapHandle VirtualShadowMapHandle,
 	float3 RayStartShadowTranslatedWorld,
 	float3 RayEndShadowTranslatedWorld,
 	float DepthBias,
@@ -217,13 +217,13 @@ FSMRTResult ShadowRayCastPointLight(
 	// To get debug data out
 	inout FSMRTSingleRayState OutRayState)
 {
-	uint RayStartFaceId = VirtualShadowMapId + VirtualShadowMapGetCubeFace(RayStartShadowTranslatedWorld);
-	uint RayEndFaceId   = VirtualShadowMapId + VirtualShadowMapGetCubeFace(RayEndShadowTranslatedWorld);
+	FVirtualShadowMapHandle RayStartFaceHandle	= VirtualShadowMapHandle.MakeOffset(VirtualShadowMapGetCubeFace(RayStartShadowTranslatedWorld));
+	FVirtualShadowMapHandle RayEndFaceHandle	= VirtualShadowMapHandle.MakeOffset(VirtualShadowMapGetCubeFace(RayEndShadowTranslatedWorld));
 
 	FSMRTResult Result;
-	if (WaveActiveAnyTrue(RayStartFaceId != RayEndFaceId))
+	if (WaveActiveAnyTrue(RayStartFaceHandle.Id != RayEndFaceHandle.Id))
 	{
-		FSMRTTwoCubeFaceRayState RayState = SMRTTwoCubeFaceRayInitialize(RayStartFaceId, RayEndFaceId,
+		FSMRTTwoCubeFaceRayState RayState = SMRTTwoCubeFaceRayInitialize(RayStartFaceHandle, RayEndFaceHandle,
 			RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel);
 		Result = SMRTRayCast(RayState, NumSteps, StepOffset);
 
@@ -239,7 +239,7 @@ FSMRTResult ShadowRayCastPointLight(
 	else
 	{
 		// Fast path: ray stays on a single cube map face (effectively a spot light)
-		OutRayState = SMRTSingleRayInitialize(RayEndFaceId, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel);
+		OutRayState = SMRTSingleRayInitialize(RayEndFaceHandle, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel);
 		Result = SMRTRayCast(OutRayState, NumSteps, StepOffset);
 	}
 
@@ -297,6 +297,7 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 	float3 WorldNormal,
 	const FSMRTTraceSettings Settings = GetSMRTTraceSettingsLocal())
 {
+	FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId);
 	const uint LightType = Light.SpotAngles.x > -2.0f ? LIGHT_TYPE_SPOT : LIGHT_TYPE_POINT;
 	
 	const float3 ToLight = Light.TranslatedWorldPosition - TranslatedWorldPosition;
@@ -308,19 +309,19 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 	Result.bValid = true;
 	Result.ShadowFactor = 0.0f;
 
-	int OffsetVirtualShadowMapId = VirtualShadowMapId;
+	FVirtualShadowMapHandle OffsetVirtualShadowMapHandle = VirtualShadowMapHandle;
 	if (LightType == LIGHT_TYPE_POINT)
 	{
-		OffsetVirtualShadowMapId += VirtualShadowMapGetCubeFace(-ToLight);
+		OffsetVirtualShadowMapHandle = OffsetVirtualShadowMapHandle.MakeOffset(VirtualShadowMapGetCubeFace(-ToLight));
 	}
 
 	// Move from PrimaryView translated world to Shadow translated world
 	// NOTE: Cube map faces all share the same PreViewTranslation and projection depth scale
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(OffsetVirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(OffsetVirtualShadowMapHandle);
 	const float3 PrimaryToShadowTranslation = DFFastLocalSubtractDemote(ProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
 	const float3 ShadowTranslatedWorld = TranslatedWorldPosition + PrimaryToShadowTranslation;
 
-	const float2 DepthSlopeUV = ComputeDepthSlopeLocalUV(OffsetVirtualShadowMapId, ShadowTranslatedWorld, WorldNormal);
+	const float2 DepthSlopeUV = ComputeDepthSlopeLocalUV(OffsetVirtualShadowMapHandle, ShadowTranslatedWorld, WorldNormal);
 
 	const float ShadowResolutionScale = ComputeShadowResolutionScale(ProjectionData, SceneDepth);
 	// Rough scaling from world units -> post projection depth.
@@ -391,7 +392,7 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 		if (MaxDepthBias > 0.0f)
 		{
 			// Clamp depth bias to avoid excessive degenerate slope biases causing flickering lit pixels
-			DepthBias = min(MaxDepthBias, ComputeOptimalSlopeBiasLocal(OffsetVirtualShadowMapId, RayStart, DepthSlopeUV));
+			DepthBias = min(MaxDepthBias, ComputeOptimalSlopeBiasLocal(OffsetVirtualShadowMapHandle, RayStart, DepthSlopeUV));
 		}
 
 		FSMRTResult SMRTResult;
@@ -399,7 +400,7 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 		if ( LightType == LIGHT_TYPE_SPOT )
 		{
 			SMRTResult = ShadowRayCastSpotLight(
-				VirtualShadowMapId,
+				VirtualShadowMapHandle,
 				RayStart,
 				RayEnd,
 				DepthBias,
@@ -412,7 +413,7 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 		else
 		{
 			SMRTResult = ShadowRayCastPointLight(
-				VirtualShadowMapId,
+				VirtualShadowMapHandle,
 				RayStart,
 				RayEnd,
 				DepthBias,
@@ -429,7 +430,7 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 			float ReceiverDistance = length(RayStart);
 			float OccluderDistance = ComputeOccluderDistancePerspective(
 				// Re-fetch this here to avoid reg pressure
-				GetVirtualShadowMapProjectionData(RayState.VirtualShadowMapId).ShadowViewToClipMatrix,
+				GetVirtualShadowMapProjectionData(RayState.VirtualShadowMapHandle).ShadowViewToClipMatrix,
 				SMRTResult.HitDepth,
 				saturate(RayState.RayStartUVz.z),
 				ReceiverDistance);

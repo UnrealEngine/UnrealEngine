@@ -79,7 +79,7 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 
 	if (Cull.bIsVisible)
 	{
-		bool bAllowWPO = VirtualShadowMapIsWPOAllowed(GetPrimitiveData(InstanceSceneData.PrimitiveId), ProjectionData.VirtualShadowMapId);
+		bool bAllowWPO = VirtualShadowMapIsWPOAllowed(GetPrimitiveData(InstanceSceneData.PrimitiveId), ProjectionData.VirtualShadowMapHandle);
 		bool bShouldCacheAsStatic = ShouldCacheInstanceAsStatic(InstanceSceneData.InstanceId, ProjectionData.bUnCached, bAllowWPO, ProjectionData.SceneRendererPrimaryViewId);
 		uint InvalidationFlags = (bShouldCacheAsStatic ? VSM_EXTENDED_FLAG_INVALIDATE_STATIC : VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC);
 		if (OverrideInvalidationFlags != 0u)
@@ -105,20 +105,20 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 
 				// NOTE: We need to look at all allocated pages here, not just the uncached ones that are used for rendering
 				// We need to include even ones that are not referenced this frame
-				uint4 RectPages = VirtualShadowMapGetAllocatedPageRect(Rect, ProjectionData.VirtualShadowMapId, MipLevel);
+				uint4 RectPages = VirtualShadowMapGetAllocatedPageRect(Rect, ProjectionData.VirtualShadowMapHandle, MipLevel);
 
 				bool bDetailGeometry = IsDetailGeometry(bInvalidateStaticPage, bIsNanite, PixelEstRadius);
 				PixelEstRadius *= 0.5f;
 
 				// Use Hierarchical mip test to speed up (allows skipping invalidating areas that don't have any flags anyway)
-				if (OverlapsAnyValidPage(ProjectionData.VirtualShadowMapId, MipLevel, RectPages, VSM_FLAG_ALLOCATED, bDetailGeometry))
+				if (OverlapsAnyValidPage(ProjectionData.VirtualShadowMapHandle, MipLevel, RectPages, VSM_FLAG_ALLOCATED, bDetailGeometry))
 				{
 #if USE_HZB_OCCLUSION
-					FPageTestScreenRect HZBTestRect = SetupPageHZBRect(Rect, ProjectionData.VirtualShadowMapId, MipLevel);
+					FPageTestScreenRect HZBTestRect = SetupPageHZBRect(Rect, ProjectionData.VirtualShadowMapHandle, MipLevel);
 #endif // USE_HZB_OCCLUSION
 
 					// 3. do invalidation
-					FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(ProjectionData.VirtualShadowMapId, MipLevel);
+					FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(ProjectionData.VirtualShadowMapHandle, MipLevel);
 					for (uint y = RectPages.y; y <= RectPages.w; y++)
 					{
 						for (uint x = RectPages.x; x <= RectPages.z; x++)
@@ -147,9 +147,9 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 	}
 }
 
-void InvalidateInstancePages(int VirtualShadowMapId, uint InstanceId, uint OverrideInvalidationFlags)
+void InvalidateInstancePages(FVirtualShadowMapHandle VirtualShadowMapHandle, uint InstanceId, uint OverrideInvalidationFlags)
 {
 	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InstanceId);
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 	InvalidateInstancePages(ProjectionData, InstanceSceneData, OverrideInvalidationFlags);
 }

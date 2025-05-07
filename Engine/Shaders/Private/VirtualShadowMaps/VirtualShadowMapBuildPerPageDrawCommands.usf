@@ -286,6 +286,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 					uint MipViewId = MipLevel * TotalPrimaryViews + PrimaryViewId;
 					FNaniteView MipView = GetNaniteView(MipViewId);
 					uint VirtualShadowMapId = uint(MipView.TargetLayerIndex);
+					FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(MipView.TargetLayerIndex);
 
 					FScreenRect Rect = GetScreenRect(MipView.ViewRect, FrustumCull, 4);
 
@@ -293,10 +294,10 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 					// Update for next clip level
 					PixelEstRadius *= 0.5f;
 
-					Rect = VirtualShadowMapGetUncachedScreenRect( Rect, VirtualShadowMapId, MipLevel );
+					Rect = VirtualShadowMapGetUncachedScreenRect( Rect, VirtualShadowMapHandle, MipLevel );
 					uint4 RectPages = VirtualShadowMapGetPageRect( Rect );
 
-					if (OverlapsAnyValidPage(VirtualShadowMapId, MipLevel, Rect, FlagMask, bDetailGeometry, Cull.bUseReceiverMask))
+					if (OverlapsAnyValidPage(VirtualShadowMapHandle, MipLevel, Rect, FlagMask, bDetailGeometry, Cull.bUseReceiverMask))
 					{
 #if VSM_GENERATE_STATS
 						TotalPageArea += float(GetInclusiveRectArea(RectPages));
@@ -307,7 +308,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 						{
 							// We are using the current-frame HZB and can use any page whether it is cached or not
 							// TODO: Figure out which flag(s) we actually want here. Also need to check the non-nanite one?
-							if (!IsVisibleMaskedHZB(VirtualShadowMapId, MipLevel, Rect, true, true, 0U, 0xFFFFFFFF, bUseStaticOcclusion))
+							if (!IsVisibleMaskedHZB(VirtualShadowMapHandle, MipLevel, Rect, true, true, 0U, 0xFFFFFFFF, bUseStaticOcclusion))
 							{
 								StatsBufferInterlockedInc(VSM_STAT_NON_NANITE_INSTANCES_HZB_CULLED);
 								continue;
@@ -335,7 +336,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 							if (bIsSmallJob || bMarkingJobQueueOverflow)
 							{
-								FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(VirtualShadowMapId, MipLevel);
+								FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(VirtualShadowMapHandle, MipLevel);
 
 								for (uint Y = RectPages.y; Y <= RectPages.w; ++Y)
 								{
@@ -416,7 +417,8 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 	for (uint JobIndex = 0U; JobIndex < min(MARKING_JOB_QUEUE_SIZE, NumMarkingJobs); ++JobIndex)
 	{
 		FSharedMarkingJob Job = UnpackJob(SharedMarkingJobs[JobIndex]);
-		FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(Job.VirtualShadowMapId, Job.MipLevel);
+		FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(Job.VirtualShadowMapId);
+		FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(VirtualShadowMapHandle, Job.MipLevel);
 		uint2 RectPagesSize = (Job.RectPages.zw + 1u) - Job.RectPages.xy;
 		for (uint Index = GroupThreadIndex; Index < RectPagesSize.x * RectPagesSize.y; Index += NUM_THREADS_PER_GROUP)
 		{

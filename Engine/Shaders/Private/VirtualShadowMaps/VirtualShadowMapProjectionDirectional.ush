@@ -35,50 +35,50 @@ float ComputeOptimalSlopeBiasDirectional(
 	return 2.0f * max(0.0f, dot(DepthSlopeUV, OffsetUV));
 }
 
-int GetMappedClipmapId(int VirtualShadowMapId, float3 RayOriginTranslatedWorld)
+FVirtualShadowMapHandle GetMappedClipmap(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 RayOriginTranslatedWorld)
 {
 	// This is the (unbiased) most detailed clipmap level that we are guaranteed to have a page table entry for
-	const FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);		
+	const FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);		
 	float ClipmapLevelFloat = CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, RayOriginTranslatedWorld);
 	int ClipmapIndex = max(0, int(floor(ClipmapLevelFloat)) - BaseProjectionData.ClipmapLevel);
 
 	if (ClipmapIndex >= BaseProjectionData.ClipmapLevelCountRemaining)
 	{
-		return INDEX_NONE;
+		return FVirtualShadowMapHandle::MakeInvalid();
 	}
 
 	// Clipmap origin should be near shaded samples, so shadow translated world should be regular range
-	int ClipmapId = VirtualShadowMapId + ClipmapIndex;
-	const FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(ClipmapId);
+	FVirtualShadowMapHandle ClipmapHandle = VirtualShadowMapHandle.MakeOffset(ClipmapIndex);
+	const FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(ClipmapHandle);
 	float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(ProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
 	float3 RayOriginShadowTranslatedWorld = RayOriginTranslatedWorld + ViewToShadowTranslation;
 	float3 RayStartUVZ = mul(float4(RayOriginShadowTranslatedWorld, 1.0f), ProjectionData.TranslatedWorldToShadowUVMatrix).xyz;
 
 	// NOTE: We don't need the actual sample here, we're just looking for the best mapped page at the ray origin
 	// Trusting a lot in DCE here... may be better to refactor at some point
-	FVirtualShadowMapSample ShadowSample = SampleVirtualShadowMapClipmap(ClipmapId, RayStartUVZ.xy);
-	if (ShadowSample.bValid && ShadowSample.VirtualShadowMapId > ClipmapId)
+	FVirtualShadowMapSample ShadowSample = SampleVirtualShadowMapClipmap(ClipmapHandle, RayStartUVZ.xy);
+	if (ShadowSample.bValid && ShadowSample.VirtualShadowMapHandle.Id > ClipmapHandle.Id)
 	{
 		// NOTE: We could bias this (as long as we clamp it to 0 still) to allow sampling higher resolution
 		// data in the case where we just happened to hit a pixel with lower resolution, but note that performance
 		// suffers when we have to use fallback levels in the SMRT loop, so this is fine for now.
 		// We may have to revisit this if we start getting finer grained with caching and mapped page resolutions,
 		// but likely if this matters here we would already be seeing visible resolution seams between pages regardless.
-		ClipmapIndex += (ShadowSample.VirtualShadowMapId - ClipmapId);
+		ClipmapIndex += (ShadowSample.VirtualShadowMapHandle.Id - ClipmapHandle.Id);
 	}
 
-	return VirtualShadowMapId + ClipmapIndex;
+	return VirtualShadowMapHandle.MakeOffset(ClipmapIndex);
 }
 
 struct FSMRTClipmapRayState
 {
-	int ClipmapId;			// Pre-offset virtual shadow map ID of specific clipmap level
+	FVirtualShadowMapHandle ClipmapHandle;			// Pre-offset virtual shadow map ID of specific clipmap level
 	float3 RayStartUVZ;	
 	float3 RayStepUVZ;
 	float ExtrapolateSlope;
 	uint2 PhysicalTexelAddress;
 	uint2 VirtualTexelAddress;
-	int SampledClipmapId;
+	FVirtualShadowMapHandle SampledClipmapHandle;
 };
 
 FSMRTClipmapRayState SMRTClipmapRayInitialize(
@@ -111,7 +111,7 @@ FSMRTClipmapRayState SMRTClipmapRayInitialize(
 	}
 
 	FSMRTClipmapRayState Result = (FSMRTClipmapRayState)0;
-	Result.ClipmapId = ProjectionData.VirtualShadowMapId;
+	Result.ClipmapHandle = ProjectionData.VirtualShadowMapHandle;
 	Result.RayStartUVZ = RayStartUVZ;
 	Result.RayStepUVZ = RayStepUVZ;
 	// Max depth slope for slope-based extrapolation when using SMRT. Scale so that it doesn't change based on ZRangeScale.
@@ -124,7 +124,7 @@ FSMRTClipmapRayState SMRTClipmapRayInitialize(
 FSMRTSample SMRTFindSample(inout FSMRTClipmapRayState RayState, float SampleTime)
 {	
 	const float3 SampleUVZ = RayState.RayStartUVZ + RayState.RayStepUVZ * SampleTime;
-	FVirtualShadowMapSample ShadowSample = SampleVirtualShadowMapClipmap(RayState.ClipmapId, SampleUVZ.xy);
+	FVirtualShadowMapSample ShadowSample = SampleVirtualShadowMapClipmap(RayState.ClipmapHandle, SampleUVZ.xy);
 
 	FSMRTSample Sample = InitSMRTSample();
 	Sample.bValid = ShadowSample.bValid;
@@ -138,7 +138,7 @@ FSMRTSample SMRTFindSample(inout FSMRTClipmapRayState RayState, float SampleTime
 		// Debug
 		RayState.VirtualTexelAddress = ShadowSample.VirtualTexelAddress;
 		RayState.PhysicalTexelAddress = ShadowSample.PhysicalTexelAddress;
-		RayState.SampledClipmapId = ShadowSample.VirtualShadowMapId;
+		RayState.SampledClipmapHandle = ShadowSample.VirtualShadowMapHandle;
 	}
 
 	return Sample;
@@ -183,6 +183,7 @@ FVirtualShadowMapSampleResult TraceDirectional(
 	float3 WorldNormal,
 	const FSMRTTraceSettings Settings = GetSMRTTraceSettingsDirectional())
 {
+	FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromIdDirectional(VirtualShadowMapId);
 	float3 ViewPosition = mul(float4(TranslatedWorldPosition, 1.0f), View.TranslatedWorldToView).xyz;
 	float DistanceFromViewOrigin = length(ViewPosition);
 
@@ -191,15 +192,15 @@ FVirtualShadowMapSampleResult TraceDirectional(
 	Result.ShadowFactor = 1.0f;
 
 	// Find the best resolution mapped clipmap at the ray origin location
-	const int ClipmapId = GetMappedClipmapId(VirtualShadowMapId, TranslatedWorldPosition);
-	if (ClipmapId < 0)
+	const FVirtualShadowMapHandle ClipmapHandle = GetMappedClipmap(VirtualShadowMapHandle, TranslatedWorldPosition);
+	if (!ClipmapHandle.IsValid())
 	{
 		// TODO: False for valid probably? But make sure that doesn't do anything weird as we have no fallback here
 		Result.ShadowFactor = 1.0f;		// Fully lit outside clipmap range
 		return Result;
 	}
 
-	const FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(ClipmapId);
+	const FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(ClipmapHandle);
 
 	// This function is designed to vary in depth in roughly the same way as shadow texel density does,
 	// thus the dependence on Clipmap ResolutionLodBias. The goal here is to define a texel dither that
@@ -256,7 +257,7 @@ FVirtualShadowMapSampleResult TraceDirectional(
 		FSMRTResult SMRTResult = SMRTRayCast(RayState, Settings.SamplesPerRay, Noise);
 
 		// Debug output (DCE'd if not used)
-		Result.ClipmapOrMipLevel = GetVirtualShadowMapProjectionData(RayState.SampledClipmapId).ClipmapLevel;
+		Result.ClipmapOrMipLevel = GetVirtualShadowMapProjectionData(RayState.SampledClipmapHandle).ClipmapLevel;
 		Result.VirtualTexelAddress = RayState.VirtualTexelAddress;
 		Result.PhysicalTexelAddress =  RayState.PhysicalTexelAddress;
 		//Result.GeneralDebug = GreenToRedTurbo((RayState.SampledClipmapId - RayState.ClipmapId) / 2.0f);
@@ -264,7 +265,7 @@ FVirtualShadowMapSampleResult TraceDirectional(
 		if (SMRTResult.bValidHit)
 		{
 			float OccluderDistance = ComputeOccluderDistanceOrtho(
-				GetVirtualShadowMapProjectionData(RayState.ClipmapId).ShadowViewToClipMatrix,
+				GetVirtualShadowMapProjectionData(RayState.ClipmapHandle).ShadowViewToClipMatrix,
 				SMRTResult.HitDepth,
 				RayState.RayStartUVZ.z);
 

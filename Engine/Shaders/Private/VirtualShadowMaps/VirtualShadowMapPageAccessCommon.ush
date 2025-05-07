@@ -8,6 +8,7 @@
 #include "../Common.ush"
 #include "../BitPacking.ush"
 #include "/Engine/Shared/VirtualShadowMapDefinitions.h"
+#include "VirtualShadowMapHandle.ush"
 
 // NOTE: These page flags are combined hierarchically using bitwise *OR*, so plan/negate them appropriately
 // Marks pages that are allocated
@@ -49,12 +50,6 @@
 // If the total bit count needs to change be sure it doesn't overlow the page flags for all Hmips
 #define VSM_PAGE_FLAGS_BITS_PER_HMIP (4U)
 #define VSM_PAGE_FLAGS_BITS_MASK     ((1U<<VSM_PAGE_FLAGS_BITS_PER_HMIP)-1U)
-
-
-bool IsSinglePageVirtualShadowMap(int VirtualShadowMapId)
-{
-	return VirtualShadowMapId < int(VSM_MAX_SINGLE_PAGE_SHADOW_MAPS);
-}
 
 struct FPhysicalPageMetaData
 {
@@ -121,26 +116,34 @@ struct FVirtualSMLevelOffset
 /**
  * Compute the offset for a mip level page table given a shadow map ID and a level.
  */
-FVirtualSMLevelOffset CalcPageTableLevelOffset(uint VirtualShadowMapId, uint MipLevel)
+FVirtualSMLevelOffset CalcPageTableLevelOffset(FVirtualShadowMapHandle VirtualShadowMapHandle, uint MipLevel)
 {
 	FVirtualSMLevelOffset Result;
-	Result.bIsSinglePageSM = IsSinglePageVirtualShadowMap(VirtualShadowMapId);
+	Result.bIsSinglePageSM = VirtualShadowMapHandle.IsSinglePage();
 	if (Result.bIsSinglePageSM)
 	{
 		// Map into single page at 0,0
-		Result.LevelTexelOffset.y = uint(VirtualShadowMapId) >> VSM_LOG2_PAGE_SIZE;
-		Result.LevelTexelOffset.x = uint(VirtualShadowMapId) & VSM_PAGE_SIZE_MASK;
+		Result.LevelTexelOffset.y = VirtualShadowMapHandle.Id >> VSM_LOG2_PAGE_SIZE;
+		Result.LevelTexelOffset.x = VirtualShadowMapHandle.Id & VSM_PAGE_SIZE_MASK;
 	}
 	else
 	{
 		// Skip the first one as we reserve that for the single-page bozos
-		uint FullId = uint(VirtualShadowMapId - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS) + 1u; 
+		uint FullId = uint(VirtualShadowMapHandle.Id - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS) + 1u; 
 		Result.LevelTexelOffset.y = (FullId >> VirtualShadowMap.PageTableRowShift) * VSM_PAGE_TABLE_TEX2D_SIZE_Y;
 		Result.LevelTexelOffset.x = (FullId & VirtualShadowMap.PageTableRowMask) * VSM_PAGE_TABLE_TEX2D_SIZE_X;
 
 		Result.LevelTexelOffset += CalcLevelOffsets(MipLevel);
 	}
 	return Result;
+}
+
+/**
+ * Compute the offset for a mip level page table given a shadow map ID and a level.
+ */
+FVirtualSMLevelOffset CalcPageTableLevelOffset(int VirtualShadowMapId, uint MipLevel)
+{
+	return CalcPageTableLevelOffset(FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId), MipLevel);
 }
 
 uint2 CalcPageOffsetInFullLevel(uint Level, uint2 PageAddress)
@@ -192,10 +195,15 @@ FVSMPageOffset CalcPageOffset(FVirtualSMLevelOffset LevelOffset, uint Level, uin
 	return Result;
 }
 
-FVSMPageOffset CalcPageOffset(uint VirtualShadowMapId, uint Level, uint2 PageAddress)
+FVSMPageOffset CalcPageOffset(FVirtualShadowMapHandle VirtualShadowMapHandle, uint Level, uint2 PageAddress)
 {
-	FVirtualSMLevelOffset LevelOffset = CalcPageTableLevelOffset(VirtualShadowMapId, Level);
+	FVirtualSMLevelOffset LevelOffset = CalcPageTableLevelOffset(VirtualShadowMapHandle, Level);
 	return CalcPageOffset(LevelOffset, Level, PageAddress);
+}
+
+FVSMPageOffset CalcPageOffset(int VirtualShadowMapId, uint Level, uint2 PageAddress)
+{
+	return CalcPageOffset(FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId), Level, PageAddress);
 }
 
 bool IsVirtualShadowMapPageAddressValid(int2 PageAddress, uint Level)
@@ -275,30 +283,31 @@ uint VirtualShadowMapGetPageFlag(FVSMPageOffset VSMPageOffset)
 }
 
 // Returns true if the page is valid *for rendering*
+FShadowPhysicalPage VirtualToPhysicalTexelBase(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
+{
+	uint VPageX = VirtualTexelAddress.x >> VSM_LOG2_PAGE_SIZE;
+	uint VPageY = VirtualTexelAddress.y >> VSM_LOG2_PAGE_SIZE;
+
+	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(PageTableLevelOffset, Level, uint2(VPageX, VPageY)));
+	PhysicalTexelAddress = PhysicalPageEntry.PhysicalAddress * VSM_PAGE_SIZE + (VirtualTexelAddress & VSM_PAGE_SIZE_MASK);
+	return PhysicalPageEntry;
+}
+
+// Returns true if the page is valid *for rendering*
 bool VirtualToPhysicalTexelForRendering(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
 {
-	uint VPageX = VirtualTexelAddress.x >> VSM_LOG2_PAGE_SIZE;
-	uint VPageY = VirtualTexelAddress.y >> VSM_LOG2_PAGE_SIZE;
-
-	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(PageTableLevelOffset, Level, uint2(VPageX, VPageY)));
-	PhysicalTexelAddress = PhysicalPageEntry.PhysicalAddress * VSM_PAGE_SIZE + (VirtualTexelAddress & VSM_PAGE_SIZE_MASK);
-	return (PhysicalPageEntry.bThisLODValidForRendering);
+	return VirtualToPhysicalTexelBase(PageTableLevelOffset, Level, VirtualTexelAddress, PhysicalTexelAddress).bThisLODValidForRendering;
 }
 
-// TODO: Rename and clean up some duplication
-bool VirtualToPhysicalTexel_PageTableLevelOffset(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
+// Returns true if the page is valid at all
+bool VirtualToPhysicalTexel(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
 {
-	uint VPageX = VirtualTexelAddress.x >> VSM_LOG2_PAGE_SIZE;
-	uint VPageY = VirtualTexelAddress.y >> VSM_LOG2_PAGE_SIZE;
-
-	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(PageTableLevelOffset, Level, uint2(VPageX, VPageY)));
-	PhysicalTexelAddress = PhysicalPageEntry.PhysicalAddress * VSM_PAGE_SIZE + (VirtualTexelAddress & VSM_PAGE_SIZE_MASK);
-	return (PhysicalPageEntry.bThisLODValid);
+	return VirtualToPhysicalTexelBase(PageTableLevelOffset, Level, VirtualTexelAddress, PhysicalTexelAddress).bThisLODValid;
 }
 
-bool VirtualToPhysicalTexel(uint ShadowMapID, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
+bool VirtualToPhysicalTexel(FVirtualShadowMapHandle VirtualShadowMapHandle, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
 {
-	return VirtualToPhysicalTexel_PageTableLevelOffset(CalcPageTableLevelOffset(ShadowMapID, Level), Level, VirtualTexelAddress, PhysicalTexelAddress);
+	return VirtualToPhysicalTexel(CalcPageTableLevelOffset(VirtualShadowMapHandle, Level), Level, VirtualTexelAddress, PhysicalTexelAddress);
 }
 
 struct FShadowPageTranslationResult
@@ -311,14 +320,14 @@ struct FShadowPageTranslationResult
 };
 
 // Finds the best-resolution mapped page at the given UV
-FShadowPageTranslationResult ShadowVirtualToPhysicalUV(uint VirtualShadowMapID, float2 ShadowMapUV, uint MinMipLevel)
+FShadowPageTranslationResult ShadowVirtualToPhysicalUV(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV, uint MinMipLevel)
 {
 	uint2 vPage = uint2(ShadowMapUV * VSM_LEVEL0_DIM_PAGES_XY);
-	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(VirtualShadowMapID, MinMipLevel, vPage >> MinMipLevel));
+	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(VirtualShadowMapHandle, MinMipLevel, vPage >> MinMipLevel));
 
 	FShadowPageTranslationResult Result;
 	Result.bValid = PhysicalPageEntry.bAnyLODValid;
-	Result.LODOffset = IsSinglePageVirtualShadowMap(VirtualShadowMapID) ? (VSM_MAX_MIP_LEVELS - 1U) : (PhysicalPageEntry.LODOffset + MinMipLevel);
+	Result.LODOffset = VirtualShadowMapHandle.IsSinglePage() ? (VSM_MAX_MIP_LEVELS - 1U) : (PhysicalPageEntry.LODOffset + MinMipLevel);
 	// TODO: Can optimize this slightly based on relative offset
 	Result.VirtualTexelAddressFloat = ShadowMapUV * float(CalcLevelDimsTexels(Result.LODOffset));
 	Result.VirtualTexelAddress = uint2(Result.VirtualTexelAddressFloat);

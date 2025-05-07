@@ -168,8 +168,8 @@ void ProcessInvalidationQueueGPUCS(uint3 GroupId : SV_GroupID, uint GroupThreadI
 	// Brute force all the lights...
 	for (uint VirtualShadowMapIndex = 0; VirtualShadowMapIndex < VirtualShadowMap.NumFullShadowMaps; ++VirtualShadowMapIndex)
 	{
-		const int VirtualShadowMapId = VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + VirtualShadowMapIndex;
-		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+		const FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromFullIndex(VirtualShadowMapIndex);
+		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 
 		// Skip shadow maps for which this scene renderer primary view was not used.
 

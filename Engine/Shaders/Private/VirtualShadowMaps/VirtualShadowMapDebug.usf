@@ -33,12 +33,12 @@ float3 DebugVisualizeClipmap(float2 PixelUV, FVirtualShadowMapProjectionShaderDa
 	// First figure out a scale factor to zoom in on non-empty pages.
 	for (int Index = ProjectionData0.ClipmapLevelCountRemaining - 1; Index >= 0; --Index)
 	{
-		int LevelSmId = ProjectionData0.VirtualShadowMapId + Index;
-		uint4 AllocatedBounds = VirtualShadowMap.AllocatedPageRectBounds[LevelSmId * VSM_MAX_MIP_LEVELS];
+		FVirtualShadowMapHandle LevelSmHandle = ProjectionData0.VirtualShadowMapHandle.MakeOffset(Index);
+		uint4 AllocatedBounds = VirtualShadowMap.AllocatedPageRectBounds[LevelSmHandle.GetDataIndex() * VSM_MAX_MIP_LEVELS];
 
 		if (all(AllocatedBounds.xy <= AllocatedBounds.zw))
 		{
-			FVirtualShadowMapProjectionShaderData Level = GetVirtualShadowMapProjectionData(LevelSmId);
+			FVirtualShadowMapProjectionShaderData Level = GetVirtualShadowMapProjectionData(LevelSmHandle);
 
 			float3 OriginTranslatedWorld = Level.ClipmapWorldOriginOffset;
 			float4 ShadowUVz = mul(float4(OriginTranslatedWorld, 1.0f), Level.TranslatedWorldToShadowUVMatrix);
@@ -72,9 +72,9 @@ float3 DebugVisualizeClipmap(float2 PixelUV, FVirtualShadowMapProjectionShaderDa
 	float3 ResultColor = BlackColor;
 	for (int Index = LastValidLevelIndex; Index >= 0; --Index)
 	{
-		int LevelSmId = ProjectionData0.VirtualShadowMapId  + Index;
+		FVirtualShadowMapHandle LevelSmHandle = ProjectionData0.VirtualShadowMapHandle.MakeOffset(Index);
 
-		FVirtualShadowMapProjectionShaderData Level = GetVirtualShadowMapProjectionData(LevelSmId);
+		FVirtualShadowMapProjectionShaderData Level = GetVirtualShadowMapProjectionData(LevelSmHandle);
 
 		float3 OriginTranslatedWorld = Level.ClipmapWorldOriginOffset;
 		float4 ShadowUVz = mul(float4(OriginTranslatedWorld, 1.0f), Level.TranslatedWorldToShadowUVMatrix);
@@ -87,7 +87,7 @@ float3 DebugVisualizeClipmap(float2 PixelUV, FVirtualShadowMapProjectionShaderDa
 			continue;
 		}
 
-		FVSMPageOffset PageOffset = CalcPageOffset(LevelSmId, 0, vPage);
+		FVSMPageOffset PageOffset = CalcPageOffset(LevelSmHandle, 0, vPage);
 		FShadowPhysicalPage pPage = ShadowGetPhysicalPage(PageOffset);
 
 		if (pPage.bThisLODValid)
@@ -122,7 +122,7 @@ float4 DebugVisualizeClipmap(uint2 OutputPixel, int VirtualShadowMapId)
 	// The pixel we are drawing in 0-1 range UV within the domain
 	float2 PixelUV = float2(OutputPixel - BorderWidth) / float(SquareDomainDim);
 
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId));
 	if (ProjectionData.LightType != LIGHT_TYPE_DIRECTIONAL)
 	{
 		return float4(0, 0, 0, 0);

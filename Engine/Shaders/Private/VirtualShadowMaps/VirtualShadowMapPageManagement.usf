@@ -175,18 +175,16 @@ void GenerateHierarchicalPageFlags(uint ThreadId : SV_DispatchThreadID)
 	}
 
 	// Use the group ID to ensure the compiler knows it is scalar / uniform
-	uint VirtualShadowMapId = MetaData.VirtualShadowMapId;
-	FVSMPageOffset GlobalPageTableEntryIndex = CalcPageOffset(VirtualShadowMapId, MetaData.MipLevel, MetaData.PageAddress);
-
-	// No hierarchy to propagate to for single-page pages.
-	const bool bIsSinglePageSm = IsSinglePageVirtualShadowMap(VirtualShadowMapId);
+	FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(MetaData.VirtualShadowMapId);
+	FVSMPageOffset GlobalPageTableEntryIndex = CalcPageOffset(VirtualShadowMapHandle, MetaData.MipLevel, MetaData.PageAddress);
 
 	uint Flag = InPageFlags[GlobalPageTableEntryIndex.GetResourceAddress()] & VSM_PAGE_FLAGS_BITS_MASK;
 	if (Flag != 0u)
 	{
 		uint MipLevel = MetaData.MipLevel;
 		uint2 PageAddress = MetaData.PageAddress;
-		if (bIsSinglePageSm)
+		// No hierarchy to propagate to for single-page pages.
+		if (VirtualShadowMapHandle.IsSinglePage())
 		{
 			// Note: we need to set the page rect bounds for the last mip level, since that is the only one that is valid, logically, for a single-page VSM.
 			//       This is important since this is what filters all the rendering that would otherwise try to draw stuff to the other levels.
@@ -194,7 +192,7 @@ void GenerateHierarchicalPageFlags(uint ThreadId : SV_DispatchThreadID)
 		}
 
 		// Compute the min/max rect of active pages
-		uint PageBoundIndex = VirtualShadowMapId * VSM_MAX_MIP_LEVELS + MipLevel;
+		uint PageBoundIndex = VirtualShadowMapHandle.GetDataIndex() * VSM_MAX_MIP_LEVELS + MipLevel;
 		InterlockedMin(OutAllocatedPageRectBounds[PageBoundIndex].x, PageAddress.x);
 		InterlockedMin(OutAllocatedPageRectBounds[PageBoundIndex].y, PageAddress.y);
 		InterlockedMax(OutAllocatedPageRectBounds[PageBoundIndex].z, PageAddress.x);
@@ -209,7 +207,8 @@ void GenerateHierarchicalPageFlags(uint ThreadId : SV_DispatchThreadID)
 			InterlockedMax(OutUncachedPageRectBounds[PageBoundIndex].w, PageAddress.y);
 		}
 
-		if (bIsSinglePageSm)
+		// No hierarchy to propagate to for single-page pages.
+		if (VirtualShadowMapHandle.IsSinglePage())
 		{
 			return;
 		}
@@ -271,12 +270,12 @@ struct FMappedMipPropagator
 {
 	void Run(FPerPageDispatchSetup Setup)
 	{
-		if (IsSinglePageVirtualShadowMap(Setup.VirtualShadowMapId))
+		if (Setup.VirtualShadowMapHandle.IsSinglePage())
 		{
 			return;
 		}
 
-		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(Setup.VirtualShadowMapId);
+		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(Setup.VirtualShadowMapHandle);
 	
 		if (ProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL)
 		{
@@ -295,7 +294,7 @@ struct FMappedMipPropagator
 					// but it's still deterministic as long as we only look at pages with "bThisLODValid".
 					// There's some redundant work of course, but this shader is pretty cheap overall
 
-					FVSMPageOffset Page0Offset = CalcPageOffset(Setup.VirtualShadowMapId, 0, Level0Page);
+					FVSMPageOffset Page0Offset = CalcPageOffset(Setup.VirtualShadowMapHandle, 0, Level0Page);
 					FShadowPhysicalPage pPage0 = ShadowDecodePageTable(OutPageTable[Page0Offset.GetResourceAddress()]);
 
 					BRANCH
@@ -309,15 +308,14 @@ struct FMappedMipPropagator
 						uint RemainingLevels = ProjectionData.ClipmapLevelCountRemaining;
 						for (uint ClipmapOffset = 1; ClipmapOffset < RemainingLevels; ++ClipmapOffset)
 						{
-							const int ClipmapLevelId = Setup.VirtualShadowMapId + int(ClipmapOffset);
-
-							FVirtualShadowMapProjectionShaderData LevelProjectionData = GetVirtualShadowMapProjectionData(ClipmapLevelId);								
+							FVirtualShadowMapHandle ClipmapLevelHandle = Setup.VirtualShadowMapHandle.MakeOffset(int(ClipmapOffset));
+							FVirtualShadowMapProjectionShaderData LevelProjectionData = GetVirtualShadowMapProjectionData(ClipmapLevelHandle);								
 							int2 LevelOffset = OffsetScale * LevelProjectionData.ClipmapCornerRelativeOffset;
 
 							int2 LevelPage = (BasePage + (LevelOffset << ClipmapOffset)) >> ClipmapOffset;
 							if (IsVirtualShadowMapPageAddressValid(LevelPage, 0))
 							{
-								FVSMPageOffset LevelPageOffset = CalcPageOffset(ClipmapLevelId, 0, uint2(LevelPage));
+								FVSMPageOffset LevelPageOffset = CalcPageOffset(ClipmapLevelHandle, 0, uint2(LevelPage));
 								FShadowPhysicalPage pPage = ShadowDecodePageTable(OutPageTable[LevelPageOffset.GetResourceAddress()]);
 								if (pPage.bThisLODValid)
 								{
@@ -354,7 +352,7 @@ struct FMappedMipPropagator
 					{
 						int LevelDelta = Level - MinLevel;
 						uint2 vPage = MinLevelPage >> LevelDelta;
-						FVSMPageOffset PageOffset = CalcPageOffset(Setup.VirtualShadowMapId, Level, vPage);
+						FVSMPageOffset PageOffset = CalcPageOffset(Setup.VirtualShadowMapHandle, Level, vPage);
 						FShadowPhysicalPage pPage = ShadowDecodePageTable(OutPageTable[PageOffset.GetResourceAddress()]);
 
 						BRANCH

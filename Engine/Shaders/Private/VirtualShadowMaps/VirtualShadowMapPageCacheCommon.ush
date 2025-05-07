@@ -23,7 +23,7 @@ bool ShouldMaterialInvalidateShadowCache(FPrimitiveSceneData PrimitiveData, bool
 // NOTE: This logic must be constant, or else we could miss invalidations if it swaps suddenly.
 // Any changes to the underlying data (i.e. evaluate WPO flag) need to generate a GPUScene update and
 // associated VSM instance invalidation.
-bool VirtualShadowMapIsWPOAllowed(FPrimitiveSceneData PrimitiveData, int VirtualShadowMapId)
+bool VirtualShadowMapIsWPOAllowed(FPrimitiveSceneData PrimitiveData, FVirtualShadowMapHandle VirtualShadowMapHandle)
 {
 	// If always evaluate WPO is enabled, that takes priority
 	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_ALWAYS_EVALUATE_WPO_MATERIALS) != 0u)
@@ -33,14 +33,19 @@ bool VirtualShadowMapIsWPOAllowed(FPrimitiveSceneData PrimitiveData, int Virtual
 
 	bool bEvaluateWPO = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET) != 0u;
 	bool bWPODisableDistance = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_WPO_DISABLE_DISTANCE) != 0u;
-	if (bEvaluateWPO && bWPODisableDistance && VirtualShadowMapId >= 0)
+	if (bEvaluateWPO && bWPODisableDistance && VirtualShadowMapHandle.IsValid())
 	{
-		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 		// NOTE: ProjectionData set to a safe value for this test even if this is not a clipmap
 		return ProjectionData.ClipmapLevelWPODistanceDisabledThresholdSquared <= PrimitiveData.InstanceWPODisableDistanceSquared;		
 	}
 
 	return bEvaluateWPO;
+}
+
+bool VirtualShadowMapIsWPOAllowed(FPrimitiveSceneData PrimitiveData, int VirtualShadowMapId)
+{
+	return VirtualShadowMapIsWPOAllowed(PrimitiveData, FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId));
 }
 
 bool GetCachePrimitiveAsDynamic(uint PersistentPrimitiveIndex)

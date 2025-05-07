@@ -173,16 +173,16 @@ void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
 	{
 		// Update virtual shadow map ID to the equivalent one this frame if present
 		// NOTE: We need a range check as we only add elements to this mapping if they exist this frame
-		int PrevVirtualShadowMapId = PrevMetaData.VirtualShadowMapId;
-		if (PrevVirtualShadowMapId != INDEX_NONE && PrevVirtualShadowMapId < NextVirtualShadowMapDataCount)
+		FVirtualShadowMapHandle PrevVirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(PrevMetaData.VirtualShadowMapId);
+		if (PrevVirtualShadowMapHandle.IsValid() && PrevVirtualShadowMapHandle.GetDataIndex() < NextVirtualShadowMapDataCount)
 		{
-			PrevGlobalPageOffset = CalcPageOffset(PrevVirtualShadowMapId, PrevMetaData.MipLevel, PrevMetaData.PageAddress);
+			PrevGlobalPageOffset = CalcPageOffset(PrevVirtualShadowMapHandle, PrevMetaData.MipLevel, PrevMetaData.PageAddress);
 
-			FNextVirtualShadowMapData NextData = NextVirtualShadowMapData[PrevVirtualShadowMapId];
-			int VirtualShadowMapId = NextData.NextVirtualShadowMapId;
+			FNextVirtualShadowMapData NextData = NextVirtualShadowMapData[PrevVirtualShadowMapHandle.GetDataIndex()];
+			FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(NextData.NextVirtualShadowMapId);
 
 			// Check if it maps to a valid virtual shadow map this frame
-			if (VirtualShadowMapId != INDEX_NONE)
+			if (VirtualShadowMapHandle.IsValid())
 			{
 				// Clipmap panning; zeroed otherwise so safe
 				int2 TestPageAddress = int2(PrevMetaData.PageAddress) + NextData.PageAddressOffset;
@@ -190,7 +190,7 @@ void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
 				{
 					// Valid physical page in the cache!
 					// It may still be invalidated by flags or over-written by new requests this frame, but for now we will maintain it
-					OutPhysicalPageMetaData[PhysicalPageIndex].VirtualShadowMapId = VirtualShadowMapId;
+					OutPhysicalPageMetaData[PhysicalPageIndex].VirtualShadowMapId = VirtualShadowMapHandle.Id;
 					OutPhysicalPageMetaData[PhysicalPageIndex].PageAddress = uint2(TestPageAddress);
 					// No changes to other fields
 					bKeepPage = true;
@@ -265,11 +265,11 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 		if (PrevMetaData.Flags != 0)
 		{
 			// Convenience
-			const int VirtualShadowMapId = PrevMetaData.VirtualShadowMapId;
+			const FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(PrevMetaData.VirtualShadowMapId);
 			const uint2 PageAddress = PrevMetaData.PageAddress;
 
 			// Look up the request flags for this frame to see if this page was requested again
-			const FVSMPageOffset GlobalPageOffset = CalcPageOffset(VirtualShadowMapId, MipLevel, PageAddress);
+			const FVSMPageOffset GlobalPageOffset = CalcPageOffset(VirtualShadowMapHandle, MipLevel, PageAddress);
 			const uint RequestFlags = PageRequestFlags[GlobalPageOffset.GetResourceAddress()];
 			const bool bRequestedThisFrame = RequestFlags != 0;
 
@@ -278,13 +278,13 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 			// If the light is unreferenced we also allow its pages to live (unless reallocated) regardless of age for now
 			// since we won't be rendering into them so they don't do a lot of harm being present.
 			// TODO: Revisit this... probably make it just age-based now
-			const FVirtualShadowMapProjectionShaderData Projection = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+			const FVirtualShadowMapProjectionShaderData Projection = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 			if (bRequestedThisFrame || Projection.bUnreferenced || PhysicalPageRequestedAge <= MaxPageAgeSinceLastRequest)
 			{
 				const uint PrevPhysicalFlags = PrevMetaData.Flags;
 
 				// Update the mapping data for any valid cached pages so we don't lose it
-				OutPhysicalPageMetaData[PhysicalPageIndex].VirtualShadowMapId = VirtualShadowMapId;
+				OutPhysicalPageMetaData[PhysicalPageIndex].VirtualShadowMapId = VirtualShadowMapHandle.Id;
 				OutPhysicalPageMetaData[PhysicalPageIndex].PageAddress = PageAddress;
 
 				if (!bRequestedThisFrame || Projection.bUnreferenced)
@@ -308,7 +308,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 					uint NextPageFlags = VSM_FLAG_ALLOCATED;
 
 					// Distant lights ignore invalidations as they are round-robin invalidated
-					if (bDynamicPageInvalidation && !IsSinglePageVirtualShadowMap(VirtualShadowMapId))
+					if (bDynamicPageInvalidation && !VirtualShadowMapHandle.IsSinglePage())
 					{
 						if ((PrevPhysicalFlags & VSM_EXTENDED_FLAG_ANY_INVALIDATED) != 0)
 						{
@@ -414,7 +414,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 	SetPhysicalPageListItem(PHYSICAL_PAGE_LIST_LRU, PhysicalPageListIndex, bRemovedPageFromList ? INDEX_NONE : PhysicalPageIndex);
 }
 
-void AllocateNewPageMappings(uint VirtualShadowMapId, FVSMPageOffset GlobalPageOffset, uint MipLevel, uint2 PageAddress)
+void AllocateNewPageMappings(FVirtualShadowMapHandle VirtualShadowMapHandle, FVSMPageOffset GlobalPageOffset, uint MipLevel, uint2 PageAddress)
 {
 	const uint RequestFlags = PageRequestFlags[GlobalPageOffset.GetResourceAddress()];
 	if (RequestFlags != 0)
@@ -442,7 +442,7 @@ void AllocateNewPageMappings(uint VirtualShadowMapId, FVSMPageOffset GlobalPageO
 					FPhysicalPageMetaData PrevMetaData = OutPhysicalPageMetaData[PhysicalPageIndex];
 					if (PrevMetaData.Flags != 0)
 					{
-						FVSMPageOffset PrevGlobalPageOffset = CalcPageOffset(PrevMetaData.VirtualShadowMapId, PrevMetaData.MipLevel, PrevMetaData.PageAddress);
+						FVSMPageOffset PrevGlobalPageOffset = CalcPageOffset(FVirtualShadowMapHandle::MakeFromId(PrevMetaData.VirtualShadowMapId), PrevMetaData.MipLevel, PrevMetaData.PageAddress);
 						OutPageTable[PrevGlobalPageOffset.GetResourceAddress()] = 0;
 						OutPageFlags[PrevGlobalPageOffset.GetResourceAddress()] = 0;
 					}
@@ -455,12 +455,12 @@ void AllocateNewPageMappings(uint VirtualShadowMapId, FVSMPageOffset GlobalPageO
 				OutPageTable[GlobalPageOffset.GetResourceAddress()] = ShadowEncodePageTable(PhysicalPageAddress, true);
 				OutPageFlags[GlobalPageOffset.GetResourceAddress()] = Flags;
 
-				const FVirtualShadowMapProjectionShaderData Projection = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+				const FVirtualShadowMapProjectionShaderData Projection = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 				const uint PhysicalFlags = (Projection.bUnCached ? VSM_EXTENDED_FLAG_VIEW_UNCACHED : 0U);
 
 				OutPhysicalPageMetaData[PhysicalPageIndex].Flags = Flags | PhysicalFlags;
 				OutPhysicalPageMetaData[PhysicalPageIndex].LastRequestedSceneFrameNumber = VirtualShadowMap.SceneFrameNumber;
-				OutPhysicalPageMetaData[PhysicalPageIndex].VirtualShadowMapId = VirtualShadowMapId;
+				OutPhysicalPageMetaData[PhysicalPageIndex].VirtualShadowMapId = VirtualShadowMapHandle.Id;
 				OutPhysicalPageMetaData[PhysicalPageIndex].MipLevel = MipLevel;
 				OutPhysicalPageMetaData[PhysicalPageIndex].PageAddress = PageAddress;
 			}
@@ -511,7 +511,7 @@ struct FClearPageTableWorker
 	{
 		for (uint MipLevel = Setup.MipLevelStart; MipLevel < Setup.MipLevelEnd; ++MipLevel)
 		{
-			FVirtualSMLevelOffset LevelOffset = CalcPageTableLevelOffset(Setup.VirtualShadowMapId, MipLevel);
+			FVirtualSMLevelOffset LevelOffset = CalcPageTableLevelOffset(Setup.VirtualShadowMapHandle, MipLevel);
 
 			uint LoopEndXY = Setup.GetLoopEnd(MipLevel);
 			for (uint PageY = Setup.LoopStart.y; PageY < LoopEndXY; PageY += Setup.LoopStride)
@@ -593,8 +593,8 @@ struct FAllocateNewPageMappingsWorker
 			{
 				for (uint PageX = Setup.LoopStart.x; PageX < LoopEndXY; PageX += Setup.LoopStride)
 				{
-					const FVSMPageOffset PageOffset = CalcPageOffset(Setup.VirtualShadowMapId, MipLevel, uint2(PageX, PageY));
-					AllocateNewPageMappings(Setup.VirtualShadowMapId, PageOffset, MipLevel, uint2(PageX, PageY));
+					const FVSMPageOffset PageOffset = CalcPageOffset(Setup.VirtualShadowMapHandle, MipLevel, uint2(PageX, PageY));
+					AllocateNewPageMappings(Setup.VirtualShadowMapHandle, PageOffset, MipLevel, uint2(PageX, PageY));
 				}
 			}
 		}

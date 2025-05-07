@@ -62,9 +62,9 @@ uint GetMipLevelLocal(FVirtualShadowMapProjectionShaderData ProjectionData, floa
 	return GetMipLevelLocal(Footprint, VirtualShadowMap.MipModeLocal, ProjectionData.ResolutionLodBias, VirtualShadowMap.GlobalResolutionLodBias, ExtraBias);
 }
 
-uint GetMipLevelLocal(int VirtualShadowMapId, float3 TranslatedWorldPosition, float SceneDepth, /* >= 0 */ float ExtraBias = 0.0f)
+uint GetMipLevelLocal(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 TranslatedWorldPosition, float SceneDepth, /* >= 0 */ float ExtraBias = 0.0f)
 {
-	return GetMipLevelLocal(GetVirtualShadowMapProjectionData(VirtualShadowMapId), TranslatedWorldPosition, SceneDepth, ExtraBias);
+	return GetMipLevelLocal(GetVirtualShadowMapProjectionData(VirtualShadowMapHandle), TranslatedWorldPosition, SceneDepth, ExtraBias);
 }
 
 void MarkPageAddress(FVSMPageOffset PageOffset, uint Flags)
@@ -84,12 +84,12 @@ void MarkPageReceiverMask(FVSMPageOffset PageOffset, uint2 VirtualAddress)
 	InterlockedOr(OutPageReceiverMasks[PageOffset.GetResourceAddress() * 2u + MaskQuadrant], 1u << (MaskAddress.y * 4u + MaskAddress.x));
 }
 
-void MarkPage(uint VirtualShadowMapId, uint MipLevel, float3 TranslatedWorldPosition, bool bUsePageDilation, float2 PageDilationOffset)
+void MarkPage(FVirtualShadowMapHandle VirtualShadowMapHandle, uint MipLevel, float3 TranslatedWorldPosition, bool bUsePageDilation, float2 PageDilationOffset)
 {
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 
 	// MarkPage (or mark pixel pages) should never run for a distant light.
-	checkSlow(!IsSinglePageVirtualShadowMap(VirtualShadowMapId));
+	checkSlow(!VirtualShadowMapHandle.IsSinglePage());
 
 	float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(ProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
 	float3 ShadowTranslatedWorldPosition = TranslatedWorldPosition + ViewToShadowTranslation;
@@ -112,7 +112,7 @@ void MarkPage(uint VirtualShadowMapId, uint MipLevel, float3 TranslatedWorldPosi
 	float2 VirtualAddressFloat = ShadowUVz.xy * CalcLevelDimsTexels(MipLevel);
 	uint2 VirtualAddress = clamp(uint2(VirtualAddressFloat), 0U, MaxVirtualAddress);
 	uint2 PageAddress = VirtualAddress >> VSM_LOG2_PAGE_SIZE;
-	FVSMPageOffset PageOffset = CalcPageOffset(VirtualShadowMapId, MipLevel, PageAddress);
+	FVSMPageOffset PageOffset = CalcPageOffset(VirtualShadowMapHandle, MipLevel, PageAddress);
 	MarkPageAddress(PageOffset, Flags);
 
 	BRANCH
@@ -127,13 +127,13 @@ void MarkPage(uint VirtualShadowMapId, uint MipLevel, float3 TranslatedWorldPosi
 		uint MaxPageAddress = MaxVirtualAddress >> VSM_LOG2_PAGE_SIZE;
 		float2 PageAddressFloat = VirtualAddressFloat / float(VSM_PAGE_SIZE);
 		uint2 PageAddress2 = clamp(uint2(PageAddressFloat + PageDilationOffset), 0U, MaxPageAddress);
-		FVSMPageOffset PageOffset2 = CalcPageOffset(VirtualShadowMapId, MipLevel, PageAddress2);
+		FVSMPageOffset PageOffset2 = CalcPageOffset(VirtualShadowMapHandle, MipLevel, PageAddress2);
 		if (PageOffset2.GetPacked() != PageOffset.GetPacked())
 		{
 			MarkPageAddress(PageOffset2, Flags);
 		}
 		uint2 PageAddress3 = clamp(uint2(PageAddressFloat - PageDilationOffset), 0U, MaxPageAddress);
-		FVSMPageOffset PageOffset3 = CalcPageOffset(VirtualShadowMapId, MipLevel, PageAddress3);
+		FVSMPageOffset PageOffset3 = CalcPageOffset(VirtualShadowMapHandle, MipLevel, PageAddress3);
 		if (PageOffset3.GetPacked() != PageOffset.GetPacked())
 		{
 			MarkPageAddress(PageOffset3, Flags);
@@ -153,7 +153,7 @@ void MarkPageClipmap(
 	int ClipmapIndex = max(0, ClipmapLevel - ProjectionData.ClipmapLevel);
 	if (ClipmapIndex < ProjectionData.ClipmapLevelCountRemaining)
 	{
-		MarkPage(ProjectionData.VirtualShadowMapId + ClipmapIndex, 0, TranslatedWorldPosition, bUsePageDilation, PageDilationOffset);
+		MarkPage(ProjectionData.VirtualShadowMapHandle.MakeOffset(ClipmapIndex), 0, TranslatedWorldPosition, bUsePageDilation, PageDilationOffset);
 	}
 }
 
@@ -244,13 +244,13 @@ void MarkPageFroxel(
 		uint2 VirtualAddress = clamp(uint2(VirtualAddressFloat), 0U, MaxVirtualAddress);
 		uint2 PageAddress = VirtualAddress >> VSM_LOG2_PAGE_SIZE;
 		Print(FroxelDebugDrawSetup.Context, PageAddress, FontGreen);
-		FVSMPageOffset PageOffset = CalcPageOffset(ProjectionData.VirtualShadowMapId, 0u, PageAddress);
+		FVSMPageOffset PageOffset = CalcPageOffset(ProjectionData.VirtualShadowMapHandle, 0u, PageAddress);
 		MarkPageAddress(PageOffset, Flags);
 
 	}
 #endif
 
-	FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(ProjectionData.VirtualShadowMapId, MipLevel);
+	FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(ProjectionData.VirtualShadowMapHandle, MipLevel);
 	for (uint y = RectPages.y; y <= RectPages.w; ++y)
 	{
 		for (uint x = RectPages.x; x <= RectPages.z; ++x)
@@ -307,7 +307,7 @@ void MarkPageClipmapFroxel(
 	int ClipmapIndex = max(0, ClipmapLevel - BaseProjectionData.ClipmapLevel);
 	if (ClipmapIndex < BaseProjectionData.ClipmapLevelCountRemaining)
 	{
-		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(BaseProjectionData.VirtualShadowMapId + ClipmapIndex);
+		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(BaseProjectionData.VirtualShadowMapHandle.MakeOffset(ClipmapIndex));
 		MarkPageFroxel(
 			ProjectionData, 
 			bUsePageDilation, 
@@ -349,13 +349,13 @@ void PruneLightGridCS(uint GridLinearIndex : SV_DispatchThreadID)
 	LOOP
 	for (uint Index = MinLocalLightIndex; Index < MaxIndex; ++Index)
 	{
-		int VirtualShadowMapId = GetLocalLightDataFromGrid(CulledLightGridHeader.DataStartIndex + Index, EyeIndex).Internal.VirtualShadowMapId;
-		if (VirtualShadowMapId != INDEX_NONE)
+		FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(GetLocalLightDataFromGrid(CulledLightGridHeader.DataStartIndex + Index, EyeIndex).Internal.VirtualShadowMapId);
+		if (VirtualShadowMapHandle.IsValid())
 		{
 			FirstLightWithVSM = min(FirstLightWithVSM, Index);
 			LastLightWithVSM = max(LastLightWithVSM, Index);
 
-			if (!IsSinglePageVirtualShadowMap(VirtualShadowMapId))
+			if (!VirtualShadowMapHandle.IsSinglePage())
 			{
 				// Copy light grid data index
 				checkStructuredBufferAccessSlow(OutPrunedLightGridData, CulledLightGridHeader.DataStartIndex + NumRetainedLights);
@@ -370,9 +370,9 @@ void PruneLightGridCS(uint GridLinearIndex : SV_DispatchThreadID)
 	LOOP
 	for (uint Index = FirstLightWithVSM; Index <= LastLightWithVSM; ++Index)
 	{
-		int VirtualShadowMapId = GetLocalLightDataFromGrid(CulledLightGridHeader.DataStartIndex + Index, EyeIndex).Internal.VirtualShadowMapId;
+		FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(GetLocalLightDataFromGrid(CulledLightGridHeader.DataStartIndex + Index, EyeIndex).Internal.VirtualShadowMapId);
 		// Discard any light without a VSM
-		if (VirtualShadowMapId != INDEX_NONE && IsSinglePageVirtualShadowMap(VirtualShadowMapId))
+		if (VirtualShadowMapHandle.IsValid() && VirtualShadowMapHandle.IsSinglePage())
 		{
 			checkStructuredBufferAccessSlow(OutPrunedLightGridData, CulledLightGridHeader.DataStartIndex + NumRetainedLights);
 			OutPrunedLightGridData[CulledLightGridHeader.DataStartIndex + NumRetainedLights++] = GetCulledLightDataGrid(CulledLightGridHeader.DataStartIndex + Index);
@@ -629,8 +629,8 @@ void GeneratePageFlagsFromPixels(
 
 		for (uint Index = 0; Index < NumDirectionalLightSmInds; ++Index)
 		{
-			int VirtualShadowMapId = DirectionalLightIds[Index];
-			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+			FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(DirectionalLightIds[Index]);
+			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 
 			bool bMarkPrimary = true;
 			#if PERMUTATION_INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
@@ -685,8 +685,9 @@ void GeneratePageFlagsFromPixels(
 		{
 			const FLocalLightData LightData = VirtualShadowMapGetLocalLightData(LightGridHeader, Index);
 
+			FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(LightData.Internal.VirtualShadowMapId);
 			// If we hit a distant light, we're done as we sorted those to the end. See PruneLightGridCS.
-			if (IsSinglePageVirtualShadowMap(LightData.Internal.VirtualShadowMapId))
+			if (VirtualShadowMapHandle.IsSinglePage())
 			{
 				break;
 			}
@@ -731,15 +732,14 @@ void GeneratePageFlagsFromPixels(
 				continue;
 			}
 		#endif
-			int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
 			bool bSpotLight = GetLightSpotAngles(LightData).x > -2.0f;
 			if( !bSpotLight )
 			{
-				VirtualShadowMapId += VirtualShadowMapGetCubeFace(-ToLight);
+				VirtualShadowMapHandle = VirtualShadowMapHandle.MakeOffset(VirtualShadowMapGetCubeFace(-ToLight));
 			}
 
-			uint MipLevel = GetMipLevelLocal(VirtualShadowMapId, Primary.TranslatedWorldPosition, Primary.SceneDepth, LocalExtraBias);
-			MarkPage(VirtualShadowMapId, MipLevel, Primary.TranslatedWorldPosition, bUsePageDilation, PageDilationOffset);
+			uint MipLevel = GetMipLevelLocal(VirtualShadowMapHandle, Primary.TranslatedWorldPosition, Primary.SceneDepth, LocalExtraBias);
+			MarkPage(VirtualShadowMapHandle, MipLevel, Primary.TranslatedWorldPosition, bUsePageDilation, PageDilationOffset);
 		}
 	}
 }
@@ -846,7 +846,7 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 		for (uint Index = 0; Index < NumDirectionalLightSmInds; ++Index)
 		{
 			int VirtualShadowMapId = DirectionalLightIds[Index];
-			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(FVirtualShadowMapHandle::MakeFromIdDirectional(VirtualShadowMapId));
 
 			MarkPageClipmapFroxel(ProjectionData, bUsePageDilation, PageDilationOffset, FroxelCenterTranslatedWorld, FroxelViewAabb, DebugDrawSetup, PrimaryExtraBias);
 		}
@@ -866,7 +866,8 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 			const FLocalLightData LightData = VirtualShadowMapGetLocalLightData(LightGridData, Index);
 
 			// If we hit a distant light, we're done as we sorted those to the end. See PruneLightGridCS.
-			if (IsSinglePageVirtualShadowMap(LightData.Internal.VirtualShadowMapId))
+			FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(LightData.Internal.VirtualShadowMapId);
+			if (VirtualShadowMapHandle.IsSinglePage())
 			{
 				break;
 			}
@@ -910,10 +911,10 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 			bool bSpotLight = GetLightSpotAngles(LightData).x > -2.0f;
 			if( !bSpotLight )
 			{
-				VirtualShadowMapId += VirtualShadowMapGetCubeFace(-ToLight);
+				VirtualShadowMapHandle = VirtualShadowMapHandle.MakeOffset(VirtualShadowMapGetCubeFace(-ToLight));
 			}
 
-			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 			uint MipLevel = GetMipLevelLocal(ProjectionData, FroxelCenterTranslatedWorld, FroxelCenterView.z, LocalExtraBias);
 
 			MarkPageFroxel(ProjectionData, bUsePageDilation, PageDilationOffset, FroxelCenterTranslatedWorld, FroxelViewAabb, MipLevel, false, DebugDrawSetup);
@@ -952,8 +953,9 @@ void MarkCoarsePages(uint DispatchThreadId : SV_DispatchThreadID)
 			return;
 		}
 	}
+	FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId);
 
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 		
 	// NOTE: Coarse pages are very large and tend to get invalidated a lot due to anything in the scene moving
 	// Rendering non-nanite geometry into these pages can be very expensive and thus isn't always desirable.
@@ -981,26 +983,26 @@ void MarkCoarsePages(uint DispatchThreadId : SV_DispatchThreadID)
 			// NOTE: Page addresses round down/truncate normally, so grab the surrounding 4
 			int4 PageAddressLowHigh = int4(floor(PageAddressFloat - 0.5f), ceil(PageAddressFloat - 0.5f));
 
-			MarkPageAddress(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.xy), Flags);
-			MarkPageAddress(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.xw), Flags);
-			MarkPageAddress(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.zy), Flags);
-			MarkPageAddress(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.zw), Flags);
+			MarkPageAddress(CalcPageOffset(VirtualShadowMapHandle, 0, PageAddressLowHigh.xy), Flags);
+			MarkPageAddress(CalcPageOffset(VirtualShadowMapHandle, 0, PageAddressLowHigh.xw), Flags);
+			MarkPageAddress(CalcPageOffset(VirtualShadowMapHandle, 0, PageAddressLowHigh.zy), Flags);
+			MarkPageAddress(CalcPageOffset(VirtualShadowMapHandle, 0, PageAddressLowHigh.zw), Flags);
 
 			BRANCH
 			if (VirtualShadowMap.bEnableReceiverMasks)
 			{
-				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.xy));
-				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.xw));
-				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.zy));
-				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapId, 0, PageAddressLowHigh.zw));
+				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapHandle, 0, PageAddressLowHigh.xy));
+				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapHandle, 0, PageAddressLowHigh.xw));
+				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapHandle, 0, PageAddressLowHigh.zy));
+				MarkFullPageReceiverMask(CalcPageOffset(VirtualShadowMapHandle, 0, PageAddressLowHigh.zw));
 			}
 		}
 	}
 	// Note: always mark last mip for "distant" light
-	else if (bMarkCoarsePagesLocal != 0U || IsSinglePageVirtualShadowMap(VirtualShadowMapId))
+	else if (bMarkCoarsePagesLocal != 0U || VirtualShadowMapHandle.IsSinglePage())
 	{
 		// Mark last mip
-		FVSMPageOffset PageOffset = CalcPageOffset(VirtualShadowMapId, VSM_MAX_MIP_LEVELS - 1, uint2(0, 0));
+		FVSMPageOffset PageOffset = CalcPageOffset(VirtualShadowMapHandle, VSM_MAX_MIP_LEVELS - 1, uint2(0, 0));
 		MarkPageAddress(PageOffset, Flags);
 		BRANCH
 		if (VirtualShadowMap.bEnableReceiverMasks)

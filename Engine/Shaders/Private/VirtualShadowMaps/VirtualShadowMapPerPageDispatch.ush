@@ -17,7 +17,7 @@ uint bUseThreadPerId;
 struct FPerPageDispatchSetup
 {
 	bool bValid;
-	uint VirtualShadowMapId;
+	FVirtualShadowMapHandle VirtualShadowMapHandle;
 	
 	uint2 LoopStart;
 	uint LoopStride;
@@ -30,7 +30,7 @@ struct FPerPageDispatchSetup
 	void Init(uint3 DispatchThreadId)
 	{
 		bValid = false;
-		VirtualShadowMapId = INDEX_NONE;
+		VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeInvalid();
 		if (bUseThreadPerId)
 		{
 			// regular loop, one thread does all the work
@@ -41,27 +41,27 @@ struct FPerPageDispatchSetup
 			if (LinearThreadId < NumVirtualShadowMapIds)
 			{
 				bValid = true;
-				VirtualShadowMapId = VirtualShadowMapIds[VirtualShadowMapIdsOffset + LinearThreadId];
+				VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapIds[VirtualShadowMapIdsOffset + LinearThreadId]);
 			}
 		}
 		else
 		{
 			bValid = true;
-			VirtualShadowMapId = VirtualShadowMapIds[VirtualShadowMapIdsOffset + DispatchThreadId.z];
+			VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapIds[VirtualShadowMapIdsOffset + DispatchThreadId.z]);
 
 			// Dispatch-stride loop
 			LoopStart = DispatchThreadId.xy;
 			LoopStride = PerPageDispatchDimXY; // e.g. 
 		}
 		
-		if (IsSinglePageVirtualShadowMap(VirtualShadowMapId))
+		if (VirtualShadowMapHandle.IsSinglePage())
 		{
 			MipLevelStart = VSM_MAX_MIP_LEVELS - 1u;
 			MipLevelEnd = VSM_MAX_MIP_LEVELS;
 		}
 		else
 		{
-			const FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+			const FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 			MipLevelStart = ProjectionData.MinMipLevel;
 			MipLevelEnd = VSM_MAX_MIP_LEVELS;
 			if (ProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL)
@@ -79,14 +79,14 @@ struct FPerPageDispatchSetup
 	template <typename FWorkType>
 	void ExecuteInternal(inout FWorkType Work)
 	{
-		if (IsSinglePageVirtualShadowMap(VirtualShadowMapId))
+		if (VirtualShadowMapHandle.IsSinglePage())
 		{
 			MipLevelStart = VSM_MAX_MIP_LEVELS - 1u;
 			MipLevelEnd = VSM_MAX_MIP_LEVELS;
 		}
 		else
 		{
-			const FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+			const FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 			MipLevelStart = ProjectionData.MinMipLevel;
 			MipLevelEnd = VSM_MAX_MIP_LEVELS;
 
@@ -102,7 +102,7 @@ struct FPerPageDispatchSetup
 	void Execute(uint3 DispatchThreadId, inout FWorkType Work)
 	{
 		bValid = false;
-		VirtualShadowMapId = INDEX_NONE;
+		VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeInvalid();
 		if (bUseThreadPerId)
 		{
 			// regular loop, one thread does all the work
@@ -112,13 +112,13 @@ struct FPerPageDispatchSetup
 			uint LinearThreadId = DispatchThreadId.y * PerPageDispatchDimXY + DispatchThreadId.x;
 			if (LinearThreadId < NumVirtualShadowMapIds)
 			{
-				VirtualShadowMapId = VirtualShadowMapIds[VirtualShadowMapIdsOffset + LinearThreadId];
+				VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapIds[VirtualShadowMapIdsOffset + LinearThreadId]);
 				ExecuteInternal(Work);
 			}
 			return;
 		}
 
-		VirtualShadowMapId = VirtualShadowMapIds[VirtualShadowMapIdsOffset + DispatchThreadId.z];
+		VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapIds[VirtualShadowMapIdsOffset + DispatchThreadId.z]);
 
 		// Dispatch-stride loop
 		LoopStart = DispatchThreadId.xy;

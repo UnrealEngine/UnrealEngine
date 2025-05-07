@@ -436,9 +436,10 @@ struct FBoxCull
 		BRANCH
 		if( bIsVisible )
 		{
+			FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(NaniteView.TargetLayerIndex);
 			// Clamp the screen rect to the mapped page area.
-			Rect = VirtualShadowMapGetUncachedScreenRect( Rect, NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel );
-			bIsVisible = OverlapsAnyValidPage( NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel, Rect, PageFlagMask, bDetailGeometry, bUseReceiverMask );
+			Rect = VirtualShadowMapGetUncachedScreenRect( Rect, VirtualShadowMapHandle, NaniteView.TargetMipLevel );
+			bIsVisible = OverlapsAnyValidPage( VirtualShadowMapHandle, NaniteView.TargetMipLevel, Rect, PageFlagMask, bDetailGeometry, bUseReceiverMask );
 			// purvey the rect unto any further uses (cluster culling does)
 			RectPages = VirtualShadowMapGetPageRect( Rect );
 		}

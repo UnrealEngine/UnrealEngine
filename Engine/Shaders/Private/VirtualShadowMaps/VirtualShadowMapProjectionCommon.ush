@@ -75,7 +75,7 @@ struct FVirtualShadowMapSample
 {
 	float Depth;
 	uint MipLevel;
-	int VirtualShadowMapId;		// May be offset from input for clipmaps
+	FVirtualShadowMapHandle VirtualShadowMapHandle;		// May be offset from input for clipmaps
 	bool bValid;
 	uint2 VirtualTexelAddress;
 	float2 VirtualTexelAddressFloat;
@@ -87,7 +87,7 @@ FVirtualShadowMapSample InitVirtualShadowMapSample()
 	FVirtualShadowMapSample Result;
 	Result.Depth = 0.0f;
 	Result.MipLevel = 0;
-	Result.VirtualShadowMapId = -1; 
+	Result.VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeInvalid(); 
 	Result.bValid = false;
 	Result.VirtualTexelAddress = Result.PhysicalTexelAddress = uint2(0U, 0U);
 	Result.VirtualTexelAddressFloat = float2(0.0f, 0.0f);
@@ -99,34 +99,34 @@ float SampleVirtualShadowMapPhysicalDepth(uint2 PhysicalTexelAddress)
 	return asfloat(VirtualShadowMap.PhysicalPagePool.Load(uint4(PhysicalTexelAddress, 0, 0)));
 }
 
-FVirtualShadowMapSample SampleVirtualShadowMapLevel(int VirtualShadowMapId, float2 ShadowMapUV, uint MipLevel)
+FVirtualShadowMapSample SampleVirtualShadowMapLevel(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV, uint MipLevel)
 {
 	FVirtualShadowMapSample Result = InitVirtualShadowMapSample();
 
 	Result.VirtualTexelAddressFloat = ShadowMapUV * float(CalcLevelDimsTexels(MipLevel));
 	Result.VirtualTexelAddress = uint2(Result.VirtualTexelAddressFloat);
 
-	bool PagePresent = VirtualToPhysicalTexel(VirtualShadowMapId, MipLevel, Result.VirtualTexelAddress, Result.PhysicalTexelAddress);
+	bool PagePresent = VirtualToPhysicalTexel(VirtualShadowMapHandle, MipLevel, Result.VirtualTexelAddress, Result.PhysicalTexelAddress);
 	if (PagePresent)
 	{
 		Result.Depth = SampleVirtualShadowMapPhysicalDepth(Result.PhysicalTexelAddress);
 		Result.MipLevel = MipLevel;
-		Result.VirtualShadowMapId = VirtualShadowMapId;
+		Result.VirtualShadowMapHandle = VirtualShadowMapHandle;
 		Result.bValid = true;
 	}
 	
 	return Result;
 }
 
-FVirtualShadowMapSample SampleVirtualShadowMap(int VirtualShadowMapId, float2 ShadowMapUV, uint MinMipLevel)
+FVirtualShadowMapSample SampleVirtualShadowMap(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV, uint MinMipLevel)
 {
-	FShadowPageTranslationResult Page = ShadowVirtualToPhysicalUV(VirtualShadowMapId, ShadowMapUV, MinMipLevel);
+	FShadowPageTranslationResult Page = ShadowVirtualToPhysicalUV(VirtualShadowMapHandle, ShadowMapUV, MinMipLevel);
 	FVirtualShadowMapSample Result = InitVirtualShadowMapSample();
 	if (Page.bValid)
 	{
 		Result.bValid = true;
 		Result.MipLevel = Page.LODOffset;
-		Result.VirtualShadowMapId = VirtualShadowMapId;
+		Result.VirtualShadowMapHandle = VirtualShadowMapHandle;
 		Result.VirtualTexelAddress = Page.VirtualTexelAddress;
 		Result.VirtualTexelAddressFloat = Page.VirtualTexelAddressFloat;
 		Result.PhysicalTexelAddress = Page.PhysicalTexelAddress;
@@ -154,10 +154,10 @@ struct FVirtualShadowMapClipmapRelativeTransform
 // Resulting transform takes UV's/depths from clipmap level ClipmapId to ClipmapId + LevelOffset 
 // ClipmapId + LevelOffset should be a valid level in the same clipmap
 // See VirtualShadowMapClipmap.cpp for construction details
-FVirtualShadowMapClipmapRelativeTransform CalcClipmapRelativeTransform(int ClipmapId, int LevelOffset)
+FVirtualShadowMapClipmapRelativeTransform CalcClipmapRelativeTransform(FVirtualShadowMapHandle ClipmapHandle, int LevelOffset)
 {
-	const FVirtualShadowMapProjectionShaderData ProjectionDataA = GetVirtualShadowMapProjectionData(ClipmapId);
-	const FVirtualShadowMapProjectionShaderData ProjectionDataB = GetVirtualShadowMapProjectionData(ClipmapId + LevelOffset);
+	const FVirtualShadowMapProjectionShaderData ProjectionDataA = GetVirtualShadowMapProjectionData(ClipmapHandle);
+	const FVirtualShadowMapProjectionShaderData ProjectionDataB = GetVirtualShadowMapProjectionData(ClipmapHandle.MakeOffset(LevelOffset));
 
 	float2 OffsetA = float2(ProjectionDataA.ClipmapCornerRelativeOffset);
 	float2 OffsetB = float2(ProjectionDataB.ClipmapCornerRelativeOffset);
@@ -177,10 +177,10 @@ FVirtualShadowMapClipmapRelativeTransform CalcClipmapRelativeTransform(int Clipm
 // Transforms a virtual page in a given clipmap level to a page in the offset coarser level
 // This offset must be positive or else the page would not be guaranteed to exist in the target level
 // This is done entirely in integer math as well to avoid precision issues when looking up coarser fallback pages
-uint2 CalcClipmapOffsetLevelPage(uint2 BasePage, int ClipmapId, uint LevelOffset)
+uint2 CalcClipmapOffsetLevelPage(uint2 BasePage, FVirtualShadowMapHandle ClipmapHandle, uint LevelOffset)
 {
-	const FVirtualShadowMapProjectionShaderData ProjectionDataA = GetVirtualShadowMapProjectionData(ClipmapId);
-	const FVirtualShadowMapProjectionShaderData ProjectionDataB = GetVirtualShadowMapProjectionData(ClipmapId + LevelOffset);
+	const FVirtualShadowMapProjectionShaderData ProjectionDataA = GetVirtualShadowMapProjectionData(ClipmapHandle);
+	const FVirtualShadowMapProjectionShaderData ProjectionDataB = GetVirtualShadowMapProjectionData(ClipmapHandle.MakeOffset(LevelOffset));
 
 	const int OffsetScale = (VSM_LEVEL0_DIM_PAGES_XY >> 2);
 	int2 BasePageOffset  = OffsetScale * ProjectionDataA.ClipmapCornerRelativeOffset;
@@ -190,18 +190,18 @@ uint2 CalcClipmapOffsetLevelPage(uint2 BasePage, int ClipmapId, uint LevelOffset
 
 // Will sample from the given clipmap level Id, onwards to coarser levels if no valid data is present
 // ShadowMapUVs are in terms of the given clipmap level/virtual shadow map
-FVirtualShadowMapSample SampleVirtualShadowMapClipmap(int VirtualShadowMapId, float2 ShadowMapUV)
+FVirtualShadowMapSample SampleVirtualShadowMapClipmap(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 ShadowMapUV)
 {
 	FVirtualShadowMapSample Result = InitVirtualShadowMapSample();
 
 #define DEBUG_VSM_CLIPMAP_LEVEL_SEARCH 0
 #if !DEBUG_VSM_CLIPMAP_LEVEL_SEARCH
 	uint2 BasePage = uint2(ShadowMapUV * VSM_LEVEL0_DIM_PAGES_XY);
-	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(VirtualShadowMapId, 0, BasePage));
+	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(VirtualShadowMapHandle, 0, BasePage));
 	if (PhysicalPageEntry.bAnyLODValid)
 	{	
 		uint ClipmapLevelOffset = PhysicalPageEntry.LODOffset;
-		int ClipmapLevelId = VirtualShadowMapId + ClipmapLevelOffset;
+		FVirtualShadowMapHandle ClipmapLevelHandle = VirtualShadowMapHandle.MakeOffset(ClipmapLevelOffset);
 
 		Result.VirtualTexelAddressFloat = ShadowMapUV * float(CalcLevelDimsTexels(0));
 		Result.VirtualTexelAddress = uint2(Result.VirtualTexelAddressFloat);
@@ -213,11 +213,11 @@ FVirtualShadowMapSample SampleVirtualShadowMapClipmap(int VirtualShadowMapId, fl
 		{
 			// Compute the virtual page in the offset level by integer math and clamp to the edges to avoid any precision
 			// issues at borders that may cause us to miss the mapped page.
-			uint2 vPage = CalcClipmapOffsetLevelPage(BasePage, VirtualShadowMapId, ClipmapLevelOffset);
+			uint2 vPage = CalcClipmapOffsetLevelPage(BasePage, VirtualShadowMapHandle, ClipmapLevelOffset);
 			uint2 VirtualTexelAddressMin = vPage * VSM_PAGE_SIZE;
 			uint2 VirtualTexelAddressMax = VirtualTexelAddressMin + (VSM_PAGE_SIZE - 1);
 
-			FVirtualShadowMapClipmapRelativeTransform Transform = CalcClipmapRelativeTransform(VirtualShadowMapId, ClipmapLevelOffset);
+			FVirtualShadowMapClipmapRelativeTransform Transform = CalcClipmapRelativeTransform(VirtualShadowMapHandle, ClipmapLevelOffset);
 			float2 ClipmapUV = ShadowMapUV * Transform.Scale + Transform.Bias.xy;
 			DepthLevelScale = Transform.Scale;
 			DepthLevelBias = Transform.Bias.z;
@@ -226,7 +226,7 @@ FVirtualShadowMapSample SampleVirtualShadowMapClipmap(int VirtualShadowMapId, fl
 			Result.VirtualTexelAddressFloat = ClipmapUV * float(CalcLevelDimsTexels(0));
 			Result.VirtualTexelAddress = clamp(uint2(Result.VirtualTexelAddressFloat), VirtualTexelAddressMin, VirtualTexelAddressMax);
 
-			PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(ClipmapLevelId, 0, vPage));
+			PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(ClipmapLevelHandle, 0, vPage));
 		}
 
 		// NOTE: This really should be valid if we got here
@@ -239,18 +239,18 @@ FVirtualShadowMapSample SampleVirtualShadowMapClipmap(int VirtualShadowMapId, fl
 			// Convert depth into back into the original reference clipmap level range
 			Result.Depth = (SampleVirtualShadowMapPhysicalDepth(Result.PhysicalTexelAddress) - DepthLevelBias) / DepthLevelScale;
 			Result.MipLevel = 0;
-			Result.VirtualShadowMapId = ClipmapLevelId;
+			Result.VirtualShadowMapHandle = ClipmapLevelHandle;
 			Result.bValid = true;
 		}
 	}
 #else // DEBUG_VSM_CLIPMAP_LEVEL_SEARCH
-	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 	const int MaxOffset = BaseProjectionData.ClipmapLevelCountRemaining;
 	for (int Offset = 0; Offset < MaxOffset; ++Offset)
 	{
-		FVirtualShadowMapClipmapRelativeTransform Transform = CalcClipmapRelativeTransform(VirtualShadowMapId, Offset);		
+		FVirtualShadowMapClipmapRelativeTransform Transform = CalcClipmapRelativeTransform(VirtualShadowMapHandle, Offset);		
 		float2 ClipmapUV = ShadowMapUV * Transform.Scale + Transform.Bias.xy;
-		Result = SampleVirtualShadowMapLevel(VirtualShadowMapId + Offset, ClipmapUV, 0);
+		Result = SampleVirtualShadowMapLevel(VirtualShadowMapHandle.MakeOffset(Offset), ClipmapUV, 0);
 		if (Result.bValid)
 		{
 			// Convert depth into back into the original reference clipmap level range
@@ -265,13 +265,13 @@ FVirtualShadowMapSample SampleVirtualShadowMapClipmap(int VirtualShadowMapId, fl
 
 float ComputeVirtualShadowMapOptimalSlopeBias(
 	// Used to compare to the sampled SmSample.VirtualShadowMapId to adjust depth scale for clipmaps
-	int RequestedVirtualShadowMapId,
+	FVirtualShadowMapHandle RequestedVirtualShadowMapHandle,
 	FVirtualShadowMapSample SmSample,
 	float3 TranslatedWorldPosition,
 	float3 EstimatedGeoWorldNormal,
 	bool bClamp = true)
 {
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(SmSample.VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(SmSample.VirtualShadowMapHandle);
 
 	// Transform geometry world-space plane eq to shadow 'UV' texture space [0-1] ranges
 	float4 NormalPlaneTranslatedWorld = float4(EstimatedGeoWorldNormal, -dot(EstimatedGeoWorldNormal, TranslatedWorldPosition));
@@ -291,7 +291,7 @@ float ComputeVirtualShadowMapOptimalSlopeBias(
 	// Adjust depth scale if we sampled a different clipmap level
 	// NOTE: Sampled clipmap should always be >= the requested one (coarser)
 	// Do this after clamping to be consistent in world space
-	OptimalSlopeBias *= float(1u << (SmSample.VirtualShadowMapId - RequestedVirtualShadowMapId));
+	OptimalSlopeBias *= float(1u << (SmSample.VirtualShadowMapHandle.Id - RequestedVirtualShadowMapHandle.Id));
 
 	return OptimalSlopeBias;
 }
@@ -376,7 +376,7 @@ FVirtualShadowMapSampleResult InitVirtualShadowMapSampleResult()
 *   - The shading normal can be used if the geometric normal is not available, but divergence from the geometric normal can cause biasing issues.
 */
 FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
-	int VirtualShadowMapId,
+	FVirtualShadowMapHandle VirtualShadowMapHandle,
 	float3 TranslatedWorldPosition,
 	float RayStartDistance,
 	float3 EstimatedGeoWorldNormal,
@@ -384,7 +384,7 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 {
 	RayStartDistance = max(RayStartDistance, 0.0f);
 
-	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 	checkSlow(BaseProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL);
 	
 	const int ClipmapLevel = int(floor(CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, TranslatedWorldPosition)));
@@ -394,8 +394,8 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 	FVirtualShadowMapSampleResult Result = InitVirtualShadowMapSampleResult();
 	if (ClipmapIndex < BaseProjectionData.ClipmapLevelCountRemaining)
 	{
-		int ClipmapLevelVirtualShadowMapId = VirtualShadowMapId + ClipmapIndex;
-		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(ClipmapLevelVirtualShadowMapId);
+		FVirtualShadowMapHandle ClipmapLevelVirtualShadowMapHandle = VirtualShadowMapHandle.MakeOffset(ClipmapIndex);
+		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(ClipmapLevelVirtualShadowMapHandle);
 
 		// No perspective divided needed for ortho projection
 		float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(ProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
@@ -403,16 +403,16 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 		float4 ShadowUVz = mul(float4(ShadowTranslatedWorldPosition, 1.0f), ProjectionData.TranslatedWorldToShadowUVMatrix);
 
 		FVirtualShadowMapSample SmSample;
-		SmSample = SampleVirtualShadowMapClipmap(ClipmapLevelVirtualShadowMapId, ShadowUVz.xy);
+		SmSample = SampleVirtualShadowMapClipmap(ClipmapLevelVirtualShadowMapHandle, ShadowUVz.xy);
 
 		if (SmSample.bValid)
 		{
-			int SampledClipmapIndex = SmSample.VirtualShadowMapId - VirtualShadowMapId;
+			int SampledClipmapIndex = SmSample.VirtualShadowMapHandle.Id - VirtualShadowMapHandle.Id;
 
 			Result.bValid = true;
 			Result.ShadowFactor = 1.0f;
 			Result.OccluderDistance = -1.0f;
-			Result.ClipmapOrMipLevel = GetVirtualShadowMapProjectionData(SmSample.VirtualShadowMapId).ClipmapLevel;
+			Result.ClipmapOrMipLevel = GetVirtualShadowMapProjectionData(SmSample.VirtualShadowMapHandle).ClipmapLevel;
 			Result.VirtualTexelAddress = SmSample.VirtualTexelAddress;
 			Result.PhysicalTexelAddress = SmSample.PhysicalTexelAddress;
 			Result.RayCount = 1;
@@ -421,7 +421,7 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 			BRANCH
 			if (bUseOptimalBias)
 			{
-				OptimalSlopeBias = ComputeVirtualShadowMapOptimalSlopeBias(ClipmapLevelVirtualShadowMapId, SmSample, ShadowTranslatedWorldPosition, EstimatedGeoWorldNormal);
+				OptimalSlopeBias = ComputeVirtualShadowMapOptimalSlopeBias(ClipmapLevelVirtualShadowMapHandle, SmSample, ShadowTranslatedWorldPosition, EstimatedGeoWorldNormal);
 			}
 
 			float RayStartBias = -RayStartDistance * ProjectionData.ShadowViewToClipMatrix._33;
@@ -441,6 +441,20 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 	return Result;
 }
 
+FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
+	int VirtualShadowMapId,
+	float3 TranslatedWorldPosition,
+	float RayStartDistance,
+	float3 EstimatedGeoWorldNormal,
+	bool bUseOptimalBias = true)
+{
+	return SampleVirtualShadowMapDirectional(
+		FVirtualShadowMapHandle::MakeFromIdDirectional(VirtualShadowMapId),
+		TranslatedWorldPosition,
+		RayStartDistance,
+		EstimatedGeoWorldNormal,
+		bUseOptimalBias);
+}
 
 /**
 * Sample virtual shadow map for a local light
@@ -450,7 +464,7 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 *	using receiver mask to avoid sampling incomplete data from more detailed mip levels.
 */
 FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
-	int VirtualShadowMapId,
+	FVirtualShadowMapHandle VirtualShadowMapHandle,
 	float3 TranslatedWorldPosition,
 	float RayStartDistance,
 	float3 EstimatedGeoWorldNormal,
@@ -459,14 +473,14 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
 {
 	RayStartDistance = max(RayStartDistance, 0.0f);
 
-	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 	float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(ProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
 	float3 ShadowTranslatedWorldPosition = TranslatedWorldPosition + ViewToShadowTranslation;
 
 	if (ProjectionData.LightType != LIGHT_TYPE_SPOT)
 	{
-		VirtualShadowMapId += VirtualShadowMapGetCubeFace(ShadowTranslatedWorldPosition);
-		ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
+		VirtualShadowMapHandle = VirtualShadowMapHandle.MakeOffset(VirtualShadowMapGetCubeFace(ShadowTranslatedWorldPosition));
+		ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
 	}
 
 	// TODO cubemap math directly instead of vector fetching matrix
@@ -483,7 +497,7 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
 		MipLevel = VirtualShadowMapGetMipLevelLocalFromReceiver(ProjectionData, ShadowTranslatedWorldPosition, SceneDepth);
 	}
 
-	FVirtualShadowMapSample SmSample = SampleVirtualShadowMap(VirtualShadowMapId, ShadowUVz.xy, max(MipLevel, ProjectionData.MinMipLevel));
+	FVirtualShadowMapSample SmSample = SampleVirtualShadowMap(VirtualShadowMapHandle, ShadowUVz.xy, max(MipLevel, ProjectionData.MinMipLevel));
 	if (SmSample.bValid)
 	{
 		FVirtualShadowMapSampleResult Result = InitVirtualShadowMapSampleResult();
@@ -499,7 +513,7 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
 		BRANCH
 		if (bUseOptimalBias)
 		{
-			OptimalSlopeBias = ComputeVirtualShadowMapOptimalSlopeBias(VirtualShadowMapId, SmSample, ShadowTranslatedWorldPosition, EstimatedGeoWorldNormal);
+			OptimalSlopeBias = ComputeVirtualShadowMapOptimalSlopeBias(VirtualShadowMapHandle, SmSample, ShadowTranslatedWorldPosition, EstimatedGeoWorldNormal);
 		}
 
 		float RayStartBias = -RayStartDistance * ProjectionData.ShadowViewToClipMatrix._33 / ShadowUVz.w;
@@ -524,6 +538,22 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
 	return InitVirtualShadowMapSampleResult();
 }
 
+FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
+	int VirtualShadowMapId,
+	float3 TranslatedWorldPosition,
+	float RayStartDistance,
+	float3 EstimatedGeoWorldNormal,
+	bool bUseOptimalBias = true,
+	float SceneDepth = -1.0f)
+{
+	return SampleVirtualShadowMapLocal(
+		FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId),
+		TranslatedWorldPosition,
+		RayStartDistance,
+		EstimatedGeoWorldNormal,
+		bUseOptimalBias,
+		SceneDepth);
+}
 
 // Some common variants/convenience functions
 
@@ -532,10 +562,40 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(int VirtualShado
 {
 	return SampleVirtualShadowMapDirectional(VirtualShadowMapId, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false);
 }
+FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
+{
+	return SampleVirtualShadowMapDirectional(VirtualShadowMapHandle, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false);
+}
 FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(int VirtualShadowMapId, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
 {
 	return SampleVirtualShadowMapLocal(VirtualShadowMapId, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false);
 }
+FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
+{
+	return SampleVirtualShadowMapLocal(VirtualShadowMapHandle, TranslatedWorldPosition, RayStartDistance, float3(0, 0, 0), false);
+}
+
+
+
+/**
+* Sample a virtual shadow map for an unknown light type with no optimal bias.
+* Will route to the appropriate function above.
+* Generally the directional/local variants should be used when the light's type is known to cut down on the
+* code/register overhead of including both paths.
+*/
+FVirtualShadowMapSampleResult SampleVirtualShadowMapTranslatedWorld(FVirtualShadowMapHandle VirtualShadowMapHandle, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
+{
+	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
+	if (BaseProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL)
+	{
+		return SampleVirtualShadowMapDirectional(VirtualShadowMapHandle, TranslatedWorldPosition, RayStartDistance);
+	}
+	else
+	{
+		return SampleVirtualShadowMapLocal(VirtualShadowMapHandle, TranslatedWorldPosition, RayStartDistance);
+	}
+}
+
 /**
 * Sample a virtual shadow map for an unknown light type with no optimal bias.
 * Will route to the appropriate function above.
@@ -544,14 +604,5 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(int VirtualShadowMapId
 */
 FVirtualShadowMapSampleResult SampleVirtualShadowMapTranslatedWorld(int VirtualShadowMapId, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
 {
-	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
-	if (BaseProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL)
-	{
-		return SampleVirtualShadowMapDirectional(VirtualShadowMapId, TranslatedWorldPosition, RayStartDistance);
-	}
-	else
-	{
-		return SampleVirtualShadowMapLocal(VirtualShadowMapId, TranslatedWorldPosition, RayStartDistance);
-	}
+	return SampleVirtualShadowMapTranslatedWorld(FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId), TranslatedWorldPosition, RayStartDistance);
 }
-
