@@ -6,6 +6,7 @@
 #include "Clients/LiveLinkHubProvider.h"
 #include "LevelEditor.h"
 #include "LiveLinkHubLog.h"
+#include "LiveLinkHubMessages.h"
 #include "LiveLinkHubSubjectSettings.h"
 #include "LiveLinkSettings.h"
 #include "Misc/App.h"
@@ -16,9 +17,11 @@
 #include "Recording/LiveLinkHubRecordingController.h"
 #include "Settings/LiveLinkHubSettings.h"
 #include "Settings/LiveLinkHubSettingsCustomization.h"
+#include "Settings/LiveLinkHubCustomTimeStepSettingsCustomization.h"
 #include "Settings/LiveLinkSettingsCustomization.h"
 #include "Textures/SlateIcon.h"
 #include "Widgets/Text/STextBlock.h"
+
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubModule"
 
@@ -48,6 +51,7 @@ void FLiveLinkHubModule::StartupModule()
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	PropertyModule.RegisterCustomClassLayout(ULiveLinkHubSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FLiveLinkHubSettingsCustomization::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout(FLiveLinkHubCustomTimeStepSettings::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FLiveLinkHubCustomTimeStepSettingsCustomization::MakeInstance));
 
 	// Apply our customization for core live link settings, only if we aren't running in the full editor. We hide properties that aren't
 	// supported in a standalone application context, but are needed if loaded in the editor.
@@ -66,6 +70,7 @@ void FLiveLinkHubModule::ShutdownModule()
 		PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkHubSettings::StaticClass()->GetFName());
 		if (bUseSettingsDetailCustomization)
 		{
+			PropertyEditorModule->UnregisterCustomClassLayout(FLiveLinkHubCustomTimeStepSettings::StaticStruct()->GetFName());
 			PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkSettings::StaticClass()->GetFName());
 		}
 	}
