@@ -923,7 +923,8 @@ void SColorThemesViewer::Construct(const FArguments& InArgs)
 		.IsEnabled(false)
 		.OnTextCommitted(this, &SColorThemesViewer::CommitThemeName)
 		.ClearKeyboardFocusOnCommit(false)
-		.SelectAllTextWhenFocused(true);
+		.SelectAllTextWhenFocused(true)
+		.MaximumLength(128);
 
 	MultiBoxWidget = SNew(SMultiBoxWidget);
 	RefreshMenuWidget();
