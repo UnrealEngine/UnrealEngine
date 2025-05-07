@@ -2541,25 +2541,26 @@ namespace Chaos::Private
 					|| (Rigid->WSmooth().SizeSquared() > Node->SleepAngularThresholdSq))
 				{
 					bAllNodesSleeping = false;
-					continue;
 				}
-
-				// If we get here we might want to sleep
-				// Update the sleep counter and sleep if we exceed it
-				static_assert(sizeof(decltype(Rigid->SleepCounter())) == 1, "Expected int8 for SleepCounter(). Update clamp below");
-				SleepCounter = FMath::Min(int32(Rigid->SleepCounter()) + 1, int32(TNumericLimits<int8>::Max()));
-				if (SleepCounter > SleepCounterThreshold)
+				else // motionless
 				{
-					SleptParticles.Add(Rigid->Handle());
-					Node->Flags.bIsSleeping = true;
-					SleepCounter = 0;
+					// If we get here we might want to sleep
+					// Update the sleep counter and sleep if we exceed it
+					static_assert(sizeof(decltype(Rigid->SleepCounter())) == 1, "Expected int8 for SleepCounter(). Update clamp below");
+					SleepCounter = FMath::Min(int32(Rigid->SleepCounter()) + 1, int32(TNumericLimits<int8>::Max()));
+					if (SleepCounter > SleepCounterThreshold)
+					{
+						SleptParticles.Add(Rigid->Handle());
+						Node->Flags.bIsSleeping = true;
+						SleepCounter = 0;
+					}
+					else
+					{
+						bAllNodesSleeping = false;
+					}
 				}
-				else
-				{
-					bAllNodesSleeping = false;
-				}
-				Rigid->SetSleepCounter(int8(SleepCounter));
 			}
+			Rigid->SetSleepCounter(int8(SleepCounter));
 		}
 		// Flag the island if all particles are sleeping
 		if (bAllNodesSleeping)
@@ -2662,6 +2663,9 @@ namespace Chaos::Private
 		if (!CVars::bChaosSolverPartialIslandWake && NumNodesConstraintWake > 0)
 		{
 			PropagateIslandSleep(Island);
+
+			// Particle sleep counter reset is needed to prevent immediate re-sleeping in partial island sleeping.
+			ResetParticleSleepCounter(Island);
 		}
 		else // Otherwise, propagate the partial wake event through the constraint graph.
 		{
@@ -2685,6 +2689,9 @@ namespace Chaos::Private
 		if (!CVars::bChaosSolverPartialIslandWake && NumNodesNodeWake > 0)
 		{
 			PropagateIslandSleep(Island);
+
+			// Particle sleep counter reset is needed to prevent immediate re-sleeping in partial island sleeping.
+			ResetParticleSleepCounter(Island);
 		}
 		else // Otherwise, propagate the partial wake event through the constraint graph.
 		{
@@ -2846,6 +2853,7 @@ namespace Chaos::Private
 
 		// Otherwise, the particle is added to the node queue and woken up if needed.
 		NodeQueue.Add(Node);
+		Rigid->SetSleepCounter(0); // Force reset in partial wake events to prevent immediate re-sleep
 		if (!bIsAwake)
 		{
 			Node->Flags.bIsSleeping = false;
@@ -2940,6 +2948,18 @@ namespace Chaos::Private
 				}
 			}
 			UpdateShapeTransforms(ParticlesToWake);
+		}
+	}
+
+	void FPBDIslandManager::ResetParticleSleepCounter(FPBDIsland* Island)
+	{
+		for (FPBDIslandParticle* Node : Island->Nodes)
+		{
+			FPBDRigidParticleHandle* Rigid = Node->GetParticle()->CastToRigidParticle();
+			if (Rigid != nullptr)
+			{
+				Rigid->SetSleepCounter(0);
+			}
 		}
 	}
 

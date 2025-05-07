@@ -610,6 +610,7 @@ namespace Chaos::Private
 		CHAOS_API bool ProcessParticleWake(FPBDIslandParticle* Node, const FPBDIslandParticle* OtherNode, TArray<FPBDIslandParticle*>& NodeQueue, TArray<FGeometryParticleHandle*>& WakeUpQueue, const bool bAlwaysPropagate);
 		CHAOS_API void SyncConstraintSleepStateToParticles(FPBDIsland* Island);
 		CHAOS_API void WakeUpParticles(TArray<FGeometryParticleHandle*>& ParticlesToWake, const bool bResetSleepCounter = true);
+		CHAOS_API void ResetParticleSleepCounter(FPBDIsland* Island);
 		CHAOS_API void ResetEdgeFlags(FPBDIsland* Island);
 		CHAOS_API void ResetNodeFlags(FPBDIsland* Island);
 

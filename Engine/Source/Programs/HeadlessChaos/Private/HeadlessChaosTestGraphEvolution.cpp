@@ -2200,5 +2200,111 @@ namespace ChaosTest
 		}
 	}
 
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SleepCounterReset)
+	{
+		// Partial island sleeping only
+		if (GetParam())
+		{	
+			FGraphEvolutionTest Test(2, GetParam());
+			Test.MakeChain();
+
+			// Number of steps is a few less than the sleep counter threshold
+			IConsoleVariable* CVarPartialSleeping = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.Defaults.SleepCounterThreshold"), false);
+			check(CVarPartialSleeping && CVarPartialSleeping->IsVariableInt());			
+			const int32 SleepCounterThreshold = CVarPartialSleeping->GetInt();
+			const int32 Steps = SleepCounterThreshold - 2;
+
+			for (int32 I = 0; I < Steps; ++I)
+			{
+				Test.Advance();
+			}
+
+			for (FPBDRigidParticleHandle* Particle : Test.ParticleHandles)
+			{
+				EXPECT_FALSE(Particle->IsSleeping());
+				const int32 SleepCounter = Particle->SleepCounter();
+				EXPECT_EQ(SleepCounter, Steps);
+			}
+
+			// Set a non-zero velocity to make the particle move.
+			FParticleDynamics Dynamics;
+			Dynamics.SetAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
+			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+			for (FPBDRigidParticleHandle* Particle : Test.ParticleHandles)
+			{
+				Particle->SetDynamics(Dynamics);
+				Test.Evolution.ResetVSmoothFromForces(*Particle);
+			}
+
+			// Step one more time, the sleep counter should be reset to 0 because the particles are moving
+		    Test.Advance();
+
+			for (FPBDRigidParticleHandle* Particle : Test.ParticleHandles)
+			{
+				EXPECT_FALSE(Particle->IsSleeping());
+				const int32 SleepCounter = Particle->SleepCounter();
+				EXPECT_EQ(SleepCounter, 0);
+			}
+		}
+	}
+
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_PreventSleepDuringWakeEvent)
+	{
+		// Partial island sleeping only
+		if (GetParam())
+		{
+			FGraphEvolutionTest Test(2, GetParam());
+			Test.MakeChain();
+
+			// Number of steps is the sleep counter threshold
+			IConsoleVariable* CVarPartialSleeping = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.Defaults.SleepCounterThreshold"), false);
+			check(CVarPartialSleeping && CVarPartialSleeping->IsVariableInt());
+			const int32 SleepCounterThreshold = CVarPartialSleeping->GetInt();
+			const int32 Steps = SleepCounterThreshold;
+
+			for (int32 I = 0; I < Steps; ++I)
+			{
+				Test.Advance();
+			}
+
+			for (FPBDRigidParticleHandle* Particle : Test.ParticleHandles)
+			{
+				EXPECT_FALSE(Particle->IsSleeping());
+				const int32 SleepCounter = Particle->SleepCounter();
+				EXPECT_EQ(SleepCounter, Steps);
+			}
+
+			// Add another particle and connect it to the top of the chain
+			Test.ParticleHandles.Add(Test.Evolution.CreateDynamicParticles(1)[0]);
+			Test.Evolution.EnableParticle(Test.ParticleHandles.Last());
+			Test.ConstraintHandles.Add(Test.Constraints.AddConstraint({ Test.ParticleHandles.Last(1), Test.ParticleHandles.Last() }));
+
+			// NOTE: Set a non-zero velocity to make the particle move and trigger a wake-up event.
+			FParticleDynamics Dynamics;
+			Dynamics.SetAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+			Dynamics.SetLinearImpulseVelocity(FVec3(50, 50, 0));
+			Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+			Test.ParticleHandles.Last()->SetDynamics(Dynamics);
+			Test.Evolution.ResetVSmoothFromForces(*Test.ParticleHandles.Last());
+
+			// Step one more time, the particles should not sleep since a wake-up event just happened.
+			Test.Advance();
+
+			for (FPBDRigidParticleHandle* Particle : Test.ParticleHandles)
+			{
+				EXPECT_FALSE(Particle->IsSleeping());
+			}
+
+			// Resting particles
+			EXPECT_EQ(Test.ParticleHandles[0]->SleepCounter(), 1);
+			EXPECT_EQ(Test.ParticleHandles[1]->SleepCounter(), 1);
+			// Moving particle
+			EXPECT_EQ(Test.ParticleHandles[2]->SleepCounter(), 0);
+		}
+	}
+
 	INSTANTIATE_TEST_SUITE_P(, GraphEvolutionTests,	testing::Bool());
 }
