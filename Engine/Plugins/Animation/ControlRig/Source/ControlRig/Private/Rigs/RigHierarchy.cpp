@@ -4405,6 +4405,13 @@ bool URigHierarchy::SetTransformStackIndex(int32 InTransformStackIndex)
 
 #if WITH_EDITOR
 
+void URigHierarchy::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	SelectedKeysBeforeUndo = GetSelectedHierarchyKeys();
+}
+
 void URigHierarchy::PostEditUndo()
 {
 	Super::PostEditUndo();
@@ -4420,6 +4427,8 @@ void URigHierarchy::PostEditUndo()
 	{
 		Controller->SetHierarchy(this);
 	}
+
+	NotifyPostUndoSelectionChanges();
 }
 
 #endif
@@ -8874,6 +8883,35 @@ void URigHierarchy::ComputeAllTransforms()
 		}
 	}
 }
+
+#if WITH_EDITOR
+void URigHierarchy::NotifyPostUndoSelectionChanges()
+{
+	for (const FRigHierarchyKey& PreviouslySelectedKey : SelectedKeysBeforeUndo)
+	{
+		FRigBaseElement* Element = Find<FRigBaseElement>(PreviouslySelectedKey.GetElement());
+		if (!Element) // Was element removed by the transaction?
+		{
+			continue;
+		}
+
+		if (!Element->IsSelected())
+		{
+			Notify(ERigHierarchyNotification::ElementDeselected, FRigNotificationSubject(Element));
+		}
+	}
+
+	for (const FRigBaseElement* Element : GetSelectedElements(ERigElementType::All))
+	{
+		if (!SelectedKeysBeforeUndo.Contains(Element->Key))
+		{
+			Notify(ERigHierarchyNotification::ElementSelected, FRigNotificationSubject(Element));
+		}
+	}
+
+	SelectedKeysBeforeUndo.Reset();
+}
+#endif
 
 bool URigHierarchy::IsAnimatable(const FRigElementKey& InKey) const
 {

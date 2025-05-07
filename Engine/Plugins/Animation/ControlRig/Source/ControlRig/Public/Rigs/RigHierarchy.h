@@ -190,6 +190,7 @@ public:
 	static CONTROLRIG_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 #if WITH_EDITOR
+	virtual void PreEditUndo() override;
 	CONTROLRIG_API virtual void PostEditUndo() override;
 #endif
 
@@ -4890,6 +4891,11 @@ private:
 	 */
 	TArray<FRigTransformStackEntry> TransformRedoStack;
 
+#if WITH_EDITORONLY_DATA
+	/** The keys that were selected before undo / redo. */
+	TArray<FRigHierarchyKey> SelectedKeysBeforeUndo;
+#endif
+
 	/**
 	 * Sets the transform stack index - which in turns performs a series of undos / redos
 	 * @param InTransformStackIndex The new index for the transform stack
@@ -4928,6 +4934,11 @@ private:
 	 * Computes all parts of the pose
 	 */
 	CONTROLRIG_API void ComputeAllTransforms();
+
+#if WITH_EDITOR
+	/** Compares the selection changes made by between the last PreEditUndo and PostEditUndo calls and calls Notify to inform listening systems. */
+	void NotifyPostUndoSelectionChanges();
+#endif
 
 	/**
 	 * Manages merging transform actions into one during an interaction

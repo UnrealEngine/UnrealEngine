@@ -168,8 +168,15 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 		{
 			return false;
 		}
+
+		// If recording into transaction buffer, modify the hierarchy so undoing selection works correctly.
+		if (GUndo)
+		{
+			Hierarchy->Modify();
+		}
+		
 		Element->bSelected = bSelect;
-	
+
 		if(bSelect)
 		{
 			Hierarchy->OrderedSelection.Add(Element->GetKey());
@@ -205,6 +212,12 @@ bool URigHierarchyController::SelectHierarchyKey(FRigHierarchyKey InKey, bool bS
 			return false;
 		}
 
+		// If recording into transaction buffer, modify the hierarchy so undoing selection works correctly.
+		if (GUndo)
+		{
+			Hierarchy->Modify();
+		}
+		
 		Component->bSelected = bSelect;
 	
 		if(bSelect)
