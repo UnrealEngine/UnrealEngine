@@ -44,6 +44,7 @@ FLiveLinkFaceSourceCustomization::FLiveLinkFaceSourceCustomization()
 
 FLiveLinkFaceSourceCustomization::~FLiveLinkFaceSourceCustomization()
 {
+	LiveLinkFaceDiscovery->OnServersUpdated.Unbind();
 	LiveLinkFaceDiscovery->Stop();
 }
 
