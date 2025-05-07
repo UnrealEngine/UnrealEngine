@@ -347,13 +347,13 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					}
 					else
 					{
-						GeneratedAssets.Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[0], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD3"));
-						GeneratedAssets.Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[1], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD4"));
-						GeneratedAssets.Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[2], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD5"));
+						PipelineData.GeneratedAssets->Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[0], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD3"));
+						PipelineData.GeneratedAssets->Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[1], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD4"));
+						PipelineData.GeneratedAssets->Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[2], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD5"));
 					}
 				}
 
-				RemoveLODsIfNeeded(GeneratedAssets, PipelineData.FaceRemovedMaterialSlots);
+				RemoveLODsIfNeeded(*PipelineData.GeneratedAssets, PipelineData.FaceRemovedMaterialSlots);
 			}
 		}
 	}
