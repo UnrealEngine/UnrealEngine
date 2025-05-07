@@ -261,7 +261,7 @@ public:
         
         // Copy base class members
         Clone->Values = this->Values;
-        Clone->Knots = this->Knots;
+        Clone->PairKnots = this->PairKnots;
         Clone->bIsClosedLoop = this->bIsClosedLoop;
         Clone->bClampEnds = this->bClampEnds;
         
@@ -1307,10 +1307,10 @@ public:
     	
     	
 		UE_LOG(LogSpline, Verbose, TEXT("Set Custom knot vector - Points: %d, Knots: %d, Mode: %d"),
-					   NumValues,  this->Knots.Num(), static_cast<int32>(Mode));
-		for (int32 i = 0; i < this->Knots.Num(); ++i)
+					   NumValues,  this->PairKnots.Num(), static_cast<int32>(Mode));
+		for (int32 i = 0; i < this->PairKnots.Num(); ++i)
 		{
-			UE_LOG(LogSpline, Verbose, TEXT("  Knot[%d] = %f"), i, this->Knots[i]);
+			UE_LOG(LogSpline, Verbose, TEXT("  Knot[%d] = %f x %d"), i, this->PairKnots[i].Value, this->PairKnots[i].Multiplicity);
 		}
 	}
 	virtual FInterval1f GetParameterSpace() const override
@@ -1351,17 +1351,23 @@ public:
 		const int32 LocalPointIndex = Index % PointsPerSegment;
 		int32 NumSegments = GetNumSegments();
 
+		// Get the original parameter value
+		float OldParameter = GetParameter(Index);
+    
+		// Early exit if parameter isn't changing
+		if (OldParameter == NewParameter)
+		{
+			return SegmentIndex * PointsPerSegment + LocalPointIndex;
+		}
+		
 		// Prevent segment degeneration.
-		TArray<float> DistinctKnots = Base::GetDistinctKnotValues();
-		DistinctKnots.Remove(GetParameter(Index));
-		NewParameter = Base::GetNearestValidKnot(NewParameter, DistinctKnots);
+		NewParameter = this->GetNearestValidKnot(NewParameter, OldParameter);
 		
 		if (LocalPointIndex == 0) // P0
 		{
 			int32 LeftSegmentIndex = SegmentIndex - 1;
 			int32 RightSegmentIndex = SegmentIndex;
 			
-			float OldParameter = GetSegmentParameterRange(SegmentIndex).Min;
 			Base::ReplaceKnot(OldParameter, NewParameter);
 
 			int32 Segment = SegmentIndex;
@@ -1393,7 +1399,6 @@ public:
 			int32 LeftSegmentIndex = SegmentIndex;
 			int32 RightSegmentIndex = SegmentIndex + 1;
 			
-			float OldParameter = GetSegmentParameterRange(SegmentIndex).Max;
 			Base::ReplaceKnot(OldParameter, NewParameter);
 
 			int32 Segment = SegmentIndex;
@@ -1730,7 +1735,6 @@ private:
 	
 	void GenerateDistanceKnotsForBezier(EParameterizationPolicy Mode)
 	{
-		const int32 NumKnots = this->GetExpectedNumKnots();
 		TArray<ValueType> Points = this->Values;
 
 		// For a Bezier spline, the control points don't all lie on the curve
@@ -1772,16 +1776,13 @@ private:
 		// 1. Bezier segment structure (knot multiplicity)
 		// 2. Proportional chord/centripetal lengths
         
-		TArray<float> DistanceKnots;
-		DistanceKnots.SetNum(NumKnots);
+		// Reset pair knots
+		this->PairKnots.Reset();
         
 		int32 CurrentKnot = 0;
 
-		// Start knots with multiplicity 4
-		for (int32 i = 0; i < 4; ++i)
-		{
-			DistanceKnots[CurrentKnot++] = 0.0f;
-		}
+		// Add start knot with multiplicity 4
+		this->PairKnots.Add(FKnot(0.0f, 4));
         
 		// Calculate accumulated distances for internal knots
 		float AccumLength = 0.0f;
@@ -1795,22 +1796,16 @@ private:
 				const float t = AccumLength;
 				
 				// Interior knots at segment boundaries with multiplicity 3
-				for (int32 j = 0; j < 3; ++j)
-				{
-					DistanceKnots[CurrentKnot++] = t;
-				}
+				this->PairKnots.Add(FKnot(t, 3));
 			}
 		}
 
-		// End knots with multiplicity 4
+		// End knot with multiplicity 4
 		const float EndKnot = AccumLength + (SegmentLengths.Num() > 0 ? SegmentLengths.Last() : 0.0f);
-		while (CurrentKnot < NumKnots)
-		{
-			DistanceKnots[CurrentKnot++] = EndKnot;
-		}
+		this->PairKnots.Add(FKnot(EndKnot, 4));
 
-		// Set the knot vector
-		this->Knots = DistanceKnots;
+		// Mark flat knots cache as dirty
+		this->MarkFlatKnotsCacheDirty();
 	}
 
 	/**
@@ -1827,16 +1822,12 @@ private:
 		const int32 NumKnots = this->GetExpectedNumKnots();             // normal case: n + p + 1 where p = 3
         
 		// Set up knot vector with multiple knots at segment boundaries
-		TArray<float> BezierKnots;
-		BezierKnots.SetNum(NumKnots);
+		this->PairKnots.Reset();
         
 		int32 CurrentKnot = 0;
 
 		// Start knots with multiplicity 4
-		for (int32 i = 0; i < 4; ++i)
-		{
-			BezierKnots[CurrentKnot++] = 0.0f;
-		}
+		this->PairKnots.Add( FKnot(0.0f, 4));
 
 		// For closed loop, add an extra segment to connect back to start
 		const int32 NumSegmentsToProcess = this->IsClosedLoop() ? (NumSegments + 1) : NumSegments;
@@ -1845,21 +1836,15 @@ private:
 		for (int32 i = 1; i < NumSegmentsToProcess; ++i)
 		{
 			const float t = static_cast<float>(i);
-			for (int32 j = 0; j < 3; ++j)
-			{
-				BezierKnots[CurrentKnot++] = t;
-			}
+			this->PairKnots.Add(FKnot(t, 3));
 		}
 
-		// End knots with multiplicity 4
+		// End knot with multiplicity 4
 		const float EndKnot = static_cast<float>(NumSegmentsToProcess);
-		while (CurrentKnot < NumKnots)
-		{
-			BezierKnots[CurrentKnot++] = EndKnot;
-		}
+		this->PairKnots.Add(FKnot(EndKnot, 4));
 
-		// Set the knot vector
-		this->Knots = BezierKnots;
+		// Mark flat knots cache as dirty
+		this->MarkFlatKnotsCacheDirty();
 	}
 
     virtual TArray<const ValueType*> FindWindow(float Parameter) const override
