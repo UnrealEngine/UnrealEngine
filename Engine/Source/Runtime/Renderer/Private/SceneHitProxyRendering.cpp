@@ -565,12 +565,6 @@ void FMobileSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, const FSc
 
 	// Find the visible primitives.
 	InitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, nullptr, InitViewTaskDatas);
-	
-	GetSceneExtensionsRenderers().UpdateViewData(GraphBuilder, ViewDataManager);
-	GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
-
-	GetSceneExtensionsRenderers().PreRender(GraphBuilder);
-	GEngine->GetPreRenderDelegateEx().Broadcast(GraphBuilder);
 
 	// Notify the FX system that the scene is about to be rendered.
 	// TODO: These should probably be moved to scene extensions
@@ -590,6 +584,23 @@ void FMobileSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, const FSc
 			GPUSortManager->OnPostRenderOpaque(GraphBuilder);
 		}
 	}
+
+	{
+		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, UpdateGPUScene);
+
+		for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
+		{
+			FViewInfo& View = *AllViews[ViewIndex];
+			Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, View);
+			Scene->GPUScene.DebugRender(GraphBuilder, GetSceneUniforms(), View);
+		}
+	}
+	
+	GetSceneExtensionsRenderers().UpdateViewData(GraphBuilder, ViewDataManager);
+	GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
+
+	GetSceneExtensionsRenderers().PreRender(GraphBuilder);
+	GEngine->GetPreRenderDelegateEx().Broadcast(GraphBuilder);
 
 	TArray<Nanite::FRasterResults, TInlineAllocator<2>> NaniteRasterResults;
 	::DoRenderHitProxies(GraphBuilder, this, HitProxyTexture, HitProxyDepthTexture, NaniteRasterResults, InstanceCullingManager);

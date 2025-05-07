@@ -722,17 +722,6 @@ void FMobileSceneRenderer::InitViews(
 		}		
 	}
 
-	{
-		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, UpdateGPUScene);
-
-		for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
-		{
-			FViewInfo& View = *AllViews[ViewIndex];
-			Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, View);
-			Scene->GPUScene.DebugRender(GraphBuilder, GetSceneUniforms(), View);
-		}
-	}
-
 	if (bRendererOutputFinalSceneColor)
 	{
 		const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows;
@@ -1169,6 +1158,30 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	{
 		BeginOcclusionScope(GraphBuilder, Views);
 	}
+
+	// Notify the FX system that the scene is about to be rendered.
+	// TODO: These should probably be moved to scene extensions
+	if (FXSystem)
+	{
+		FXSystem->PreRender(GraphBuilder, GetSceneViews(), GetSceneUniforms(), true /*bAllowGPUParticleUpdate*/);
+		if (FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager())
+		{
+			// if GPUSortManager::OnPostRenderOpaque is called below (from RenderOpaqueFX) we must also call OnPreRender (as it sets up
+			// the internal state of the GPUSortManager).  Any optimization to skip this block needs to take that into consideration.
+			GPUSortManager->OnPreRender(GraphBuilder);
+		}
+	}
+
+	{
+		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, UpdateGPUScene);
+
+		for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
+		{
+			FViewInfo& View = *AllViews[ViewIndex];
+			Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, View);
+			Scene->GPUScene.DebugRender(GraphBuilder, GetSceneUniforms(), View);
+		}
+	}
 	
 	GetSceneExtensionsRenderers().UpdateViewData(GraphBuilder, ViewDataManager);
 
@@ -1228,19 +1241,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		else
 		{
 			SetDummyForwardLightUniformBufferOnViews(GraphBuilder, ShaderPlatform, Views);
-		}
-
-		// Notify the FX system that the scene is about to be rendered.
-		// TODO: These should probably be moved to scene extensions
-		if (FXSystem)
-		{
-			FXSystem->PreRender(GraphBuilder, GetSceneViews(), GetSceneUniforms(), true /*bAllowGPUParticleUpdate*/);
-			if (FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager())
-			{
-				// if GPUSortManager::OnPostRenderOpaque is called below (from RenderOpaqueFX) we must also call OnPreRender (as it sets up
-				// the internal state of the GPUSortManager).  Any optimization to skip this block needs to take that into consideration.
-				GPUSortManager->OnPreRender(GraphBuilder);
-			}
 		}
 
 		// Generate the Sky/Atmosphere look up tables
