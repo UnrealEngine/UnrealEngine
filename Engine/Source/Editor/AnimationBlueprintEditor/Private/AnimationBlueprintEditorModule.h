@@ -43,6 +43,7 @@ public:
 private:
 	/** When a new AnimBlueprint is created, this will handle post creation work such as adding non-event default nodes */
 	void OnNewBlueprintCreated(class UBlueprint* InBlueprint);
+	void HandleMessageTokenClicked(const TSharedRef<IMessageToken>& InMessageToken);
 
 private:
 	TSharedPtr<class FExtensibilityManager> MenuExtensibilityManager;
