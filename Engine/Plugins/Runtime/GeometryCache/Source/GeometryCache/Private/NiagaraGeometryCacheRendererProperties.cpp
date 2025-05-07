@@ -363,28 +363,17 @@ const FSlateBrush* UNiagaraGeometryCacheRendererProperties::GetStackIcon() const
 
 void UNiagaraGeometryCacheRendererProperties::GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
 {
-	TSharedRef<SWidget> DefaultThumbnailWidget = SNew(SImage)
-		.Image(FSlateIconFinder::FindIconBrushForClass(StaticClass()));
-
-	int32 ThumbnailSize = 32;
+	TArray<UObject*> Assets;
 	for(const FNiagaraGeometryCacheReference& Entry : GeometryCaches)
 	{
-		TSharedPtr<SWidget> ThumbnailWidget = DefaultThumbnailWidget;
-
 		UGeometryCache* GeometryCache = Entry.GeometryCache;
 		if (GeometryCache)
 		{
-			TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(GeometryCache, ThumbnailSize, ThumbnailSize, InThumbnailPool));
-			ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget();
+			Assets.Add(GeometryCache);
 		}
-		
-		OutWidgets.Add(ThumbnailWidget);
 	}
 
-	if (GeometryCaches.Num() == 0)
-	{
-		OutWidgets.Add(DefaultThumbnailWidget);
-	}
+	CreateRendererWidgetsForAssets(Assets, InThumbnailPool, OutWidgets);
 }
 
 void UNiagaraGeometryCacheRendererProperties::GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> AssetThumbnailPool) const

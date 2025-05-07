@@ -14,6 +14,7 @@
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/Modules/NiagaraStatelessModule_DynamicMaterialParameters.h"
 
+#include "Algo/Copy.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -22,6 +23,11 @@
 #include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "Styling/SlateIconFinder.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Widgets/Images/SImage.h"
+#include "AssetThumbnail.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraRendererProperties)
 
@@ -763,6 +769,54 @@ FNiagaraVariable UNiagaraRendererProperties::GetBoundAttribute(const FNiagaraVar
 	}*/
 
 	return FNiagaraVariable();
+}
+
+void UNiagaraRendererProperties::CreateDefaultRendererWidget(TArray<TSharedPtr<SWidget>>& OutWidgets) const
+{
+	TSharedRef<SWidget> Widget = SNew(SImage)
+		.Image(GetStackIcon());
+	OutWidgets.Add(Widget);
+}
+
+void UNiagaraRendererProperties::CreateRendererWidgetsForAssets(TConstArrayView<UObject*> InAssets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool, TArray<TSharedPtr<SWidget>>& OutWidgets) const
+{
+	constexpr int32 ThumbnailSize = 32;
+
+	bool bNeedsDefaultWidget = true;
+	for (UObject* Asset : InAssets)
+	{
+		if (Asset == nullptr)
+		{
+			continue;
+		}
+		bNeedsDefaultWidget = false;
+
+		TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(Asset, ThumbnailSize, ThumbnailSize, InThumbnailPool));
+
+		FAssetThumbnailConfig ThumbnailConfig;
+		ThumbnailConfig.SmallAssetChipBorder = true;
+
+		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
+		OutWidgets.Add(ThumbnailWidget);
+	}
+
+	if (bNeedsDefaultWidget)
+	{
+		CreateDefaultRendererWidget(OutWidgets);
+	}
+}
+
+void UNiagaraRendererProperties::CreateRendererWidgetsForAssets(TConstArrayView<UMaterialInterface*> InMaterials, TSharedPtr<FAssetThumbnailPool> InThumbnailPool, TArray<TSharedPtr<SWidget>>& OutWidgets) const
+{
+	TArray<UObject*> Assets;
+	Assets.Reserve(InMaterials.Num());
+	Algo::Copy(InMaterials, Assets);
+	CreateRendererWidgetsForAssets(Assets, InThumbnailPool, OutWidgets);
+}
+
+void UNiagaraRendererProperties::GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
+{
+	CreateDefaultRendererWidget(OutWidgets);
 }
 
 void UNiagaraRendererProperties::GetRendererFeedback(const FVersionedNiagaraEmitter& InEmitter, TArray<FNiagaraRendererFeedback>& OutErrors, TArray<FNiagaraRendererFeedback>& OutWarnings,	TArray<FNiagaraRendererFeedback>& OutInfo) const

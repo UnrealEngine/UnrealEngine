@@ -1145,31 +1145,17 @@ void UNiagaraMeshRendererProperties::GetAdditionalVariables(TArray<FNiagaraVaria
 
 void UNiagaraMeshRendererProperties::GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
 {	
-	int32 ThumbnailSize = 32;
+	TArray<UObject*> Assets;
 	for(const FNiagaraMeshRendererMeshProperties& MeshProperties : Meshes)
 	{
-		TSharedRef<SWidget> DefaultThumbnailWidget = SNew(SImage)
-		.Image(FSlateIconFinder::FindIconBrushForClass(StaticClass()));
-		
-		TSharedPtr<SWidget> ThumbnailWidget = DefaultThumbnailWidget;
-	
 		UStaticMesh* Mesh = MeshProperties.Mesh;
 		if (Mesh && Mesh->HasValidRenderData())
 		{
-			TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(Mesh, ThumbnailSize, ThumbnailSize, InThumbnailPool));
-			ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget();
+			Assets.Add(Mesh);
 		}
-		
-		OutWidgets.Add(ThumbnailWidget);
 	}
 	
-	if (Meshes.Num() == 0)
-	{
-		TSharedRef<SWidget> DefaultThumbnailWidget = SNew(SImage)
-		.Image(FSlateIconFinder::FindIconBrushForClass(StaticClass()));
-		
-		OutWidgets.Add(DefaultThumbnailWidget);
-	}
+	CreateRendererWidgetsForAssets(Assets, InThumbnailPool, OutWidgets);
 }
 
 void UNiagaraMeshRendererProperties::GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const

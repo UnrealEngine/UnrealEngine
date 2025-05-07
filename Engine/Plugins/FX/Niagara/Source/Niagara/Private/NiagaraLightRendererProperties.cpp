@@ -246,13 +246,6 @@ const TArray<FNiagaraVariable>& UNiagaraLightRendererProperties::GetOptionalAttr
 	return Attrs;
 }
 
-void UNiagaraLightRendererProperties::GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
-{
-	TSharedRef<SWidget> LightWidget = SNew(SImage)
-		.Image(FSlateIconFinder::FindIconBrushForClass(GetClass()));
-	OutWidgets.Add(LightWidget);
-}
-
 void UNiagaraLightRendererProperties::GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
 {
 	TSharedRef<SWidget> LightTooltip = SNew(STextBlock)

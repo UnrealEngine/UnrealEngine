@@ -285,12 +285,6 @@ const TArray<FNiagaraVariable>& UNiagaraDecalRendererProperties::GetOptionalAttr
 	return Attrs;
 }
 
-void UNiagaraDecalRendererProperties::GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
-{
-	TSharedRef<SWidget> Widget = SNew(SImage).Image(GetStackIcon());
-	OutWidgets.Add(Widget);
-}
-
 const FSlateBrush* UNiagaraDecalRendererProperties::GetStackIcon() const
 {
 	return FSlateIconFinder::FindIconBrushForClass(UDecalComponent::StaticClass());

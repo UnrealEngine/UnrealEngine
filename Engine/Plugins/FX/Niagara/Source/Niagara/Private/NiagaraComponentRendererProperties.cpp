@@ -578,12 +578,6 @@ void UNiagaraComponentRendererProperties::PostEditChangeProperty(struct FPropert
 	Super::PostEditChangeProperty(e);
 }
 
-void UNiagaraComponentRendererProperties::GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
-{
-	TSharedRef<SWidget> Widget = SNew(SImage).Image(GetStackIcon());
-	OutWidgets.Add(Widget);
-}
-
 void UNiagaraComponentRendererProperties::GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
 {
 	TSharedRef<SWidget> Tooltip = SNew(STextBlock)

@@ -616,26 +616,10 @@ FNiagaraVariable UNiagaraRibbonRendererProperties::GetBoundAttribute(const FNiag
 
 void UNiagaraRibbonRendererProperties::GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
 {
-	TSharedRef<SWidget> ThumbnailWidget = SNullWidget::NullWidget;
-	int32 ThumbnailSize = 32;
 	TArray<UMaterialInterface*> Materials;
 	GetUsedMaterials(InEmitter, Materials);
-	for (UMaterialInterface* PreviewedMaterial : Materials)
-	{
-		TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(PreviewedMaterial, ThumbnailSize, ThumbnailSize, InThumbnailPool));
-		if (AssetThumbnail)
-		{
-			ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget();
-		}
-		OutWidgets.Add(ThumbnailWidget);
-	}
 
-	if (Materials.Num() == 0)
-	{
-		TSharedRef<SWidget> SpriteWidget = SNew(SImage)
-			.Image(FSlateIconFinder::FindIconBrushForClass(GetClass()));
-		OutWidgets.Add(SpriteWidget);
-	}
+	CreateRendererWidgetsForAssets(Materials, InThumbnailPool, OutWidgets);
 }
 
 void UNiagaraRibbonRendererProperties::GetRendererTooltipWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
