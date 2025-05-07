@@ -100,14 +100,14 @@ void UAudioMotorSimComponent::GetCachedData(FAudioMotorSimInputContext& OutInput
 	OutInput = CachedInput;
 	OutRuntimeInfo = CachedRuntimeInfo;
 }
+#endif
 
+#if !UE_BUILD_SHIPPING
 bool UAudioMotorSimComponent::ShouldCollectDebugData() const
 {
 	return bCollectDebugData;
 }
-#endif
 
-#if !UE_BUILD_SHIPPING
 void UAudioMotorSimComponent::SendCachedDebugData()
 { 
 	if(!CachedDebugData.IsValid())
