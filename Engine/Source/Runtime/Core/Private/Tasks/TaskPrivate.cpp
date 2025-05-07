@@ -36,7 +36,7 @@ namespace UE::Tasks
 			
 			// In case a thread is waiting on us to perform retraction, now is the time to try retraction again.
 			// This needs to be before the launch as performing the execution can destroy the task.
-			StateChangeEvent.Notify();
+			StateChangeEvent.NotifyWeak();
 
 			// This needs to be the last line touching any of the task's properties.
 			bWakeUpWorker |= LowLevelTasks::FScheduler::Get().TryLaunch(LowLevelTask, bWakeUpWorker ? LowLevelTasks::EQueuePreference::GlobalQueuePreference : LowLevelTasks::EQueuePreference::LocalQueuePreference, bWakeUpWorker);

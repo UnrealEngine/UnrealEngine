@@ -551,7 +551,7 @@ public:
 				TaskTrace::Completed(GetTraceId());
 
 				// In case a thread is waiting on us to perform retraction, now is the time to try retraction again.
-				StateChangeEvent.Notify();
+				StateChangeEvent.NotifyWeak();
 			}
 
 			CORE_API void ClearPipe();
