@@ -1965,7 +1965,7 @@ void FAssetRegistryImpl::SearchAllAssets(Impl::FEventContext& EventContext,
 	if (bSynchronousSearch)
 	{
 		Gatherer.WaitForIdle();
-		Impl::FTickContext TickContext(*this, EventContext, InheritanceContext);
+		Impl::FTickContext TickContext(EventContext, InheritanceContext);
 		TickContext.bHandleDeferred = true;
 		TickContext.bHandleCompletion = false; // Our caller will call WaitForCompletion which will handle this
 		Impl::EGatherStatus UnusedStatus = TickGatherer(TickContext);
@@ -2042,7 +2042,7 @@ void UAssetRegistryImpl::WaitForCompletion()
 
 			GuardedData.WaitForGathererIdleIfSynchronous();
 
-			UE::AssetRegistry::Impl::FTickContext TickContext(GuardedData, EventContext, InheritanceContext);
+			UE::AssetRegistry::Impl::FTickContext TickContext(EventContext, InheritanceContext);
 			TickContext.bHandleCompletion = true;
 			TickContext.bHandleDeferred = true;
 			Status = GuardedData.TickGatherer(TickContext);
@@ -4620,7 +4620,7 @@ UE::AssetRegistry::Impl::EGatherStatus UAssetRegistryImpl::TickOnBackgroundThrea
 					return false;
 				};
 
-			UE::AssetRegistry::Impl::FTickContext TickContext(GuardedData, EventContext, InheritanceContext);
+			UE::AssetRegistry::Impl::FTickContext TickContext(EventContext, InheritanceContext);
 			TickContext.InterruptionContext.SetLimitedTickTime(FPlatformTime::Seconds(),
 				UE::AssetRegistry::Impl::MaxSecondsPerTickBackgroundThread);
 			TickContext.InterruptionContext.SetEarlyExitCallback(EarlyExitHelper);
@@ -4750,7 +4750,7 @@ void UAssetRegistryImpl::Tick(float DeltaTime)
 			if (EventContext.IsEmpty())
 			{
 				// Tick the Gatherer
-				UE::AssetRegistry::Impl::FTickContext TickContext(GuardedData, EventContext, InheritanceContext);
+				UE::AssetRegistry::Impl::FTickContext TickContext(EventContext, InheritanceContext);
 				LocalMaxSecondsPerFrame = GuardedData.MaxSecondsPerFrame;
 				TickContext.InterruptionContext.SetLimitedTickTime(TickStartTime, LocalMaxSecondsPerFrame);
 				TickContext.bHandleCompletion = true;
@@ -4899,58 +4899,198 @@ void FAssetRegistryImpl::UpdateMaxSecondsPerFrame()
 
 Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickContext)
 {
-	using namespace UE::AssetRegistry::Impl;
-
-	if (!GlobalGatherer.IsValid())
-	{
-		return EGatherStatus::Complete;
-	}
-
-	// Gather results from the background search
-	GlobalGatherer->GetAndTrimSearchResults(BackgroundResults, TickContext.ResultContext);
-	TickContext.SetNumGatherFromDiskPendingDirty(); // Invalidate cache if used in an earlier TickGatherer call
-	if (!IsGathering() && !TickContext.ResultContext.bIsSearching && TickContext.GetNumPending() == 0)
-	{
-		// This is the common case of AssetRegistry ticks after the gather completed. We were already complete before
-		// the tick, and found nothing new to gather. Early exit now to avoid doing spending time checking each of the
-		// pieces of gathered data.
-		return EGatherStatus::Complete;
-	}
-
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("FAssetRegistryImpl::TickGatherer", IsGathering());
-	// Initialize per-tick TickContext data and alias some of its fields to reduce duplication
+
+	using namespace UE::AssetRegistry::Impl;
 	FEventContext& EventContext = TickContext.EventContext;
 	FInterruptionContext& InOutInterruptionContext = TickContext.InterruptionContext;
-	TickContext.MountPointsForVerifyAfterGather.Reset();
-	TickContext.bHadAssetsToProcess = BackgroundResults.Assets.Num() > 0 || BackgroundResults.Dependencies.Num() > 0;
-	TickContext.bIsInGameThread = IsInGameThread();
-	TickContext.TimingStartTime = -1.;
+	TOptional<TSet<FString>> MountPointsForVerifyAfterGather;
+	bool bLocalIsInGameThread = IsInGameThread();
+
+	EGatherStatus OutStatus = EGatherStatus::Complete;
+	if (!GlobalGatherer.IsValid())
+	{
+		return OutStatus;
+	}
+	double TimingStartTime = -1.;
+	auto LazyStartTimer = [&TimingStartTime]()
+	{
+		if (TimingStartTime <= 0.)
+		{
+			TimingStartTime = FPlatformTime::Seconds();
+		}
+	};
+	auto RecordTimer = [this, &TimingStartTime]()
+	{
+		if (TimingStartTime > 0.)
+		{
+			StoreGatherResultsTimeSeconds += static_cast<float>(FPlatformTime::Seconds() - TimingStartTime);
+			TimingStartTime = -1.;
+		}
+	};
 	ON_SCOPE_EXIT
 	{
-		TickContext.RecordTimer();
+		RecordTimer();
 	};
 
-	// We will be modifying the arrays that contribute to NumGatherFromDiskPending below, and we will need the updated
-	// value after we finish them or when we early exit, so mark it dirty now.
-	TickContext.SetNumGatherFromDiskPendingDirty();
+	// Gather results from the background search
+	FAssetDataGatherer::FResultContext ResultContext;
+	GlobalGatherer->GetAndTrimSearchResults(BackgroundResults, ResultContext);
 
 	// Report the search times
-	for (double SearchTime : TickContext.ResultContext.SearchTimes)
+	for (double SearchTime : ResultContext.SearchTimes)
 	{
 		UE_LOG(LogAssetRegistry, Verbose, TEXT("### Background search completed in %0.4f seconds"), SearchTime);
 	}
 
+	const bool bHadAssetsToProcess = BackgroundResults.Assets.Num() > 0 || BackgroundResults.Dependencies.Num() > 0;
+	auto GetNumGatherFromDiskPending = [&ResultContext, this]()
+	{
+		return ResultContext.NumFilesToSearch + ResultContext.NumPathsToSearch + BackgroundResults.Paths.Num() + BackgroundResults.Assets.Num() + BackgroundResults.AssetsForGameThread.Num()
+			+ BackgroundResults.Dependencies.Num() + BackgroundResults.DependenciesForGameThread.Num() + BackgroundResults.CookedPackageNamesWithoutAssetData.Num()
+			+ DeferredAssets.Num() + DeferredAssetsForGameThread.Num() + DeferredDependencies.Num() + DeferredDependenciesForGameThread.Num();
+	};
+	
+	auto GetTotalNumPackagesNeedingDependencyCalculation = [this]()
+#if WITH_EDITOR
+	{ return PackagesNeedingDependencyCalculation.Num() + PackagesNeedingDependencyCalculationOnGameThread.Num(); };
+#else
+	{ return 0; };
+#endif
+
+	int32 InitialNumPending = GetNumGatherFromDiskPending() + GetTotalNumPackagesNeedingDependencyCalculation();
+	int32 NumPending = 0;
+	auto CalculateStatus =
+		[&NumPending, &InitialNumPending, &ResultContext, &EventContext, &GetTotalNumPackagesNeedingDependencyCalculation,
+		&OutStatus, &InOutInterruptionContext, this]
+		(int32 NumGatherPending)
+	{
+		// Compute total pending, plus highest pending for this run so we can show a good progress bar
+		NumPending = NumGatherPending + (GetTotalNumPackagesNeedingDependencyCalculation() ? 1 : 0);
+		HighestPending = FMath::Max(this->HighestPending, NumPending);
+
+		if (!InOutInterruptionContext.WasInterrupted() && !ResultContext.bIsSearching && NumPending == 0)
+		{
+			OutStatus = EGatherStatus::Complete;
+		}
+		else if (!InOutInterruptionContext.WasInterrupted() && !ResultContext.bAbleToProgress)
+		{
+			OutStatus = EGatherStatus::UnableToProgress;
+		}
+		else
+		{
+			EGatherStatus NewStatus = ResultContext.bAbleToProgress ? EGatherStatus::TickActiveGatherActive
+				: EGatherStatus::TickActiveGatherIdle;
+			if (InOutInterruptionContext.WasInterrupted())
+			{
+				// When interrupted we don't know the current status, so just keep the previous status, unless
+				// the previous status is a temporary status, in which case just switch it over to TickActive
+				switch (GatherStatus)
+				{
+				case EGatherStatus::WaitingForEvents:
+				case EGatherStatus::UnableToProgress:
+					OutStatus = NewStatus;
+					break;
+				default:
+					OutStatus = this->GatherStatus;
+					break;
+				}
+			}
+			else
+			{
+				OutStatus = NewStatus;
+			}
+		}
+		if (OutStatus == Impl::EGatherStatus::TickActiveGatherIdle)
+		{
+			// if there's no additional work the gatherer thread can perform, change the status from TickActiveGatherIdle
+			// to TickGameThreadActiveGatherIdle.
+			if (DeferredAssets.Num() == 0
+#if WITH_EDITOR
+				&& PackagesNeedingDependencyCalculation.Num() == 0
+#endif
+				&& BackgroundResults.Assets.Num() == 0
+				&& BackgroundResults.Dependencies.Num() == 0
+				&& BackgroundResults.CookedPackageNamesWithoutAssetData.Num() == 0
+				&& BackgroundResults.Paths.Num() == 0
+				&& DeferredDependencies.Num() == 0)
+			{
+				OutStatus = Impl::EGatherStatus::TickGameThreadActiveGatherIdle;
+			}
+		}
+	};
+	auto UpdateStatus = [bHadAssetsToProcess, &NumPending, &ResultContext, &EventContext, &OutStatus, this]()
+		{
+			// Notify the status change, only when something changed, or when sending the final result before going idle
+			if (ResultContext.bIsSearching || bHadAssetsToProcess ||
+				(OutStatus == EGatherStatus::Complete && this->GatherStatus != EGatherStatus::Complete))
+			{
+				EventContext.ProgressUpdateData.Emplace(
+					HighestPending,					// NumTotalAssets
+					HighestPending - NumPending,	// NumAssetsProcessedByAssetRegistry
+					NumPending / 2,					// NumAssetsPendingDataLoad, divided by 2 because assets are double counted due to dependencies
+					ResultContext.bIsDiscoveringFiles // bIsDiscoveringAssetFiles
+				);
+
+				// Clear highest pending if we are complete
+				HighestPending = (OutStatus != EGatherStatus::Complete) * HighestPending;
+			}
+			this->GatherStatus = OutStatus;
+		};
+
 	// Add discovered paths
 	if (BackgroundResults.Paths.Num())
 	{
-		TickContext.LazyStartTimer();
+		LazyStartTimer();
 		PathDataGathered(EventContext, BackgroundResults.Paths, InOutInterruptionContext,
-			TickContext.MountPointsForVerifyAfterGather);
+			MountPointsForVerifyAfterGather);
 	}
 	if (InOutInterruptionContext.ShouldExitEarly())
 	{
-		return TickContext.UpdateIntermediateStatus();
+		CalculateStatus(GetNumGatherFromDiskPending());
+		UpdateStatus();
+		return OutStatus;
 	}
+
+	auto RunAssetSearchDataGathered = [this, &EventContext, &TickContext, &LazyStartTimer,
+		&InOutInterruptionContext, &MountPointsForVerifyAfterGather]
+	(TMultiMap<FName, TUniquePtr<FAssetData>>& InAssetResults,
+		TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredAssetResults)
+		{
+			// Process the asset results
+			if (InAssetResults.Num())
+			{
+				LazyStartTimer();
+				// Mark the first amortize time
+				if (TickContext.AssetsFoundCallback.IsSet())
+				{
+					TMultiMap<FName, FAssetData*> NonOwningContainer;
+					for (auto Iter = InAssetResults.CreateIterator(); Iter; ++Iter)
+					{
+						NonOwningContainer.Add(Iter.Key(), Iter.Value().Get());
+					}
+					TickContext.AssetsFoundCallback.GetValue()(NonOwningContainer);
+				}
+
+				AssetSearchDataGathered(EventContext, InAssetResults, OutDeferredAssetResults,
+					InOutInterruptionContext, MountPointsForVerifyAfterGather);
+			}
+		};
+	auto RunDependencyDataGathered = [this, &bLocalIsInGameThread, &LazyStartTimer, &InOutInterruptionContext,
+		&MountPointsForVerifyAfterGather]
+	(TMultiMap<FName, FPackageDependencyData>& DependenciesToProcess,
+		TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencies,
+		TSet<FName>* OutPackagesNeedingDependencyCalculation)
+		{
+			// Add dependencies
+			if (DependenciesToProcess.Num())
+			{
+				LazyStartTimer();
+
+				DependencyDataGathered(DependenciesToProcess, OutDeferredDependencies,
+					OutPackagesNeedingDependencyCalculation, InOutInterruptionContext, MountPointsForVerifyAfterGather);
+			}
+		};
 
 	bool bRetryAssetGathering = true;
 	int32 OriginalDeferredAssetsCount = 0;
@@ -4960,18 +5100,22 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		bRetryAssetGathering = false;
 
 		// Process the normal results and defer anything that isn't ready
-		TickContext.RunAssetSearchDataGathered(BackgroundResults.Assets, DeferredAssets);
+		RunAssetSearchDataGathered(BackgroundResults.Assets, DeferredAssets);
 		if (InOutInterruptionContext.ShouldExitEarly())
 		{
-			return TickContext.UpdateIntermediateStatus();
+			CalculateStatus(GetNumGatherFromDiskPending());
+			UpdateStatus();
+			return OutStatus;
 		}
 
-		if (TickContext.bIsInGameThread)
+		if (bLocalIsInGameThread)
 		{
-			TickContext.RunAssetSearchDataGathered(BackgroundResults.AssetsForGameThread, DeferredAssetsForGameThread);
+			RunAssetSearchDataGathered(BackgroundResults.AssetsForGameThread, DeferredAssetsForGameThread);
 			if (InOutInterruptionContext.ShouldExitEarly())
 			{
-				return TickContext.UpdateIntermediateStatus();
+				CalculateStatus(GetNumGatherFromDiskPending());
+				UpdateStatus();
+				return OutStatus;
 			}
 		}
 
@@ -4979,34 +5123,36 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 #if WITH_EDITOR
 		PackagesNeedingDependencyCalculationPointer = &PackagesNeedingDependencyCalculation;
 #endif
-		TickContext.RunDependencyDataGathered(BackgroundResults.Dependencies, DeferredDependencies,
-			PackagesNeedingDependencyCalculationPointer);
+		RunDependencyDataGathered(BackgroundResults.Dependencies, DeferredDependencies, PackagesNeedingDependencyCalculationPointer);
 		if (InOutInterruptionContext.ShouldExitEarly())
 		{
-			return TickContext.UpdateIntermediateStatus();
+			CalculateStatus(GetNumGatherFromDiskPending());
+			UpdateStatus();
+			return OutStatus;
 		}
 
-		if (TickContext.bIsInGameThread)
+		if (bLocalIsInGameThread)
 		{
 #if WITH_EDITOR
 			PackagesNeedingDependencyCalculationPointer = &PackagesNeedingDependencyCalculationOnGameThread;
 #endif
-			TickContext.RunDependencyDataGathered(BackgroundResults.DependenciesForGameThread,
-				DeferredDependenciesForGameThread, PackagesNeedingDependencyCalculationPointer);
+			RunDependencyDataGathered(BackgroundResults.DependenciesForGameThread, DeferredDependenciesForGameThread, PackagesNeedingDependencyCalculationPointer);
 			if (InOutInterruptionContext.ShouldExitEarly())
 			{
-				return TickContext.UpdateIntermediateStatus();
+				CalculateStatus(GetNumGatherFromDiskPending());
+				UpdateStatus();
+				return OutStatus;
 			}
 		}
 
 		// Retry deferred assets if we've finished all the other assets; we need to do this in the current tick
 		// so we avoid spuriously reporting status == UnableToProgress
 		if (BackgroundResults.Assets.IsEmpty()
-			&& (!TickContext.bIsInGameThread || BackgroundResults.AssetsForGameThread.IsEmpty())
+			&& (!bLocalIsInGameThread || BackgroundResults.AssetsForGameThread.IsEmpty())
 			&& TickContext.bHandleDeferred)
 		{
 			if (!DeferredAssets.IsEmpty() || !DeferredDependencies.IsEmpty() ||
-				(TickContext.bIsInGameThread && (!DeferredAssetsForGameThread.IsEmpty() || !DeferredDependenciesForGameThread.IsEmpty())))
+				(bLocalIsInGameThread && (!DeferredAssetsForGameThread.IsEmpty() || !DeferredDependenciesForGameThread.IsEmpty())))
 			{
 				if (bProcessedAnyAssetsAfterRetryDeferred)
 				{
@@ -5046,18 +5192,20 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 	// Load cooked packages that do not have asset data
 	if (BackgroundResults.CookedPackageNamesWithoutAssetData.Num())
 	{
-		TickContext.LazyStartTimer();
+		LazyStartTimer();
 		CookedPackageNamesWithoutAssetDataGathered(EventContext, BackgroundResults.CookedPackageNamesWithoutAssetData, InOutInterruptionContext);
 		if (InOutInterruptionContext.ShouldExitEarly())
 		{
-			return TickContext.UpdateIntermediateStatus();
+			CalculateStatus(GetNumGatherFromDiskPending());
+			UpdateStatus();
+			return OutStatus;
 		}
 	}
 
 	// Add Verse files
 	if (BackgroundResults.VerseFiles.Num())
 	{
-		TickContext.LazyStartTimer();
+		LazyStartTimer();
 		if (TickContext.VerseFilesFoundCallback.IsSet())
 		{
 			TickContext.VerseFilesFoundCallback.GetValue()(BackgroundResults.VerseFiles);
@@ -5066,7 +5214,9 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		VerseFilesGathered(EventContext, BackgroundResults.VerseFiles, InOutInterruptionContext);
 		if (InOutInterruptionContext.ShouldExitEarly())
 		{
-			return TickContext.UpdateIntermediateStatus();
+			CalculateStatus(GetNumGatherFromDiskPending());
+			UpdateStatus();
+			return OutStatus;
 		}
 	}
 
@@ -5077,299 +5227,105 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 		BackgroundResults.BlockedFiles.Reset();
 	}
 
-	bool bDiskGatherComplete = !TickContext.ResultContext.bIsSearching
-		&& TickContext.GetNumGatherFromDiskPending() == 0;
-	if (!bDiskGatherComplete)
-	{
-		// We're still gathering from disk or deferred data in the arrays above, we can't run the on-disk-gather
-		// complete code below so there is nothing further to do for now.
-		return TickContext.UpdateIntermediateStatus();
-	}
-
-	// Execute calculations in the gather that have to happen after the gather from disk is completed; the gather is
-	// not marked complete until these are done.
-
-	if (!IsEngineStartupModuleLoadingComplete() || !bPreloadingComplete)
-	{
-		// We can't complete the gather until we've finished startup, because more modules might mount up to that
-		// point, and when mounted add more paths that we need to gather.
-		// We also can't do some of the calculations until then. LoadCalculatedDependencies has to wait because
-		// modules might add new entries to RegisteredDependencyGathererClasses as they are loaded. 
-		// We also cannot complete, or run calculations requiring knowledge of all assets, if we have a preloaded
-		// AssetRegistry and we have not finished preloading it.
-
-		// Since we can not progress on some of the calculations, return now.
-		return TickContext.UpdateIntermediateStatus();
-	}
-
+	int32 NumGatherFromDiskPending = GetNumGatherFromDiskPending();
 #if WITH_EDITOR
-	// Load Calculated Dependencies for types that register for them via REGISTER_ASSETDEPENDENCY_GATHERER
-	if (PackagesNeedingDependencyCalculation.Num() || PackagesNeedingDependencyCalculationOnGameThread.Num())
+	// Load Calculated Dependencies when the gather from disk is complete; the full gather is not complete until after this is done
+	bool bDiskGatherComplete = !ResultContext.bIsSearching && NumGatherFromDiskPending == 0;
+
+	// We can't do do this work until we've finished startup because modules might add new entries to RegisteredDependencyGathererClasses
+	// as they are loaded.
+	if (bDiskGatherComplete && IsEngineStartupModuleLoadingComplete()
+		&& (PackagesNeedingDependencyCalculation.Num() || PackagesNeedingDependencyCalculationOnGameThread.Num()))
 	{
-		TickContext.LazyStartTimer();
-		// Only assets whose classes have a RegisteredDependencyGathererClasses entry need to run through
-		// LoadCalculatedDependencies. Furthermore, we must always perform their gather on the game thread.
-		// PruneAndCoalesce does the non-game thread calculations we can, including removing assets that don't need
-		// any calculations, and moves the remaining issues to the container that needs action from the game thread.
+		LazyStartTimer();
+		// Only assets whose classes have a RegisteredDependencyGathererClasses entry actually need to run through LoadCalculatedDependencies
+		// at all. Furthermore, in that situation, we must always perform the gather on the game thread. This function ensures that happens and
+		// clears out any spurious entries.
 		PruneAndCoalescePackagesRequiringDependencyCalculation(PackagesNeedingDependencyCalculation,
 			PackagesNeedingDependencyCalculationOnGameThread, InOutInterruptionContext);
 		if (InOutInterruptionContext.ShouldExitEarly())
 		{
-			return TickContext.UpdateIntermediateStatus();
+			CalculateStatus(NumGatherFromDiskPending);
+			UpdateStatus();
+			return OutStatus;
 		}
-		// All remaining assets should now be in PackagesNeedingDependencyCalculationOnGameThread.
+		// As currently implemented, we cannot perform the dependency calculations on a background thread. Once we've
+		// called PruneAndCoalesce, all packages that actually need calculations will be in the OnGameThread container
+		// and all other packages will have been removed.
 		ensure(PackagesNeedingDependencyCalculation.Num() == 0);
 
-		if (PackagesNeedingDependencyCalculationOnGameThread.Num() && !TickContext.bIsInGameThread)
+		if (PackagesNeedingDependencyCalculationOnGameThread.Num() && bLocalIsInGameThread)
 		{
-			// Since we can not progress, return now.
-			return TickContext.UpdateIntermediateStatus();
-		}
-
-		LoadCalculatedDependencies(nullptr, TickContext.InheritanceContext,
-			&PackagesNeedingDependencyCalculationOnGameThread, InOutInterruptionContext);
-		if (InOutInterruptionContext.ShouldExitEarly())
-		{
-			return TickContext.UpdateIntermediateStatus();
-		}
-	}
-#endif
-
-	// Finishing the gather is only possible on the game thread (and only for callsites of TickGather that opt into it)
-	// because we need to not mark the gather complete until we have broadcast the events, and broadcasting events by
-	// contract is only allowed from game thread.
-	if (!TickContext.bIsInGameThread || !TickContext.bHandleCompletion)
-	{
-		return TickContext.SetIntermediateStatus(EGatherStatus::TickGameThreadActiveGatherIdle);
-	}
-
-	if (!IsInitialSearchCompleted())
-	{
-		if (!EventContext.AssetEvents.IsEmpty())
-		{
-			// Don't mark the InitialSearch completed until we have sent all the AssetDataAdded events
-			// that arose from the final tick of the gatherer. Some callers might do more expensive
-			// work for assets added after the initial search completed, and we don't want them to do
-			// that more expensive work on the last batch of assets before completion.
-			return TickContext.SetIntermediateStatus(EGatherStatus::WaitingForEvents);
-		}
-
-		TickContext.RecordTimer(); // OnInitialSearchComplete reads data set by RecordTimer
-		OnInitialSearchCompleted(EventContext);
-	}
-	else if (IsAdditionalMountSearchInProgress())
-	{
-		TickContext.RecordTimer(); // OnAdditionalMountSearchComplete reads data set by RecordTimer
-		OnAdditionalMountSearchCompleted(EventContext);
-	}
-
-	// Give ProgressUpdateData a final call before going idle so that listeners can record 0 remaining.
-	EventContext.ProgressUpdateData.Emplace(
-		HighestPending,	// NumTotalAssets
-		HighestPending,	// NumAssetsProcessedByAssetRegistry
-		0,				// NumAssetsPendingDataLoad
-		false			// bIsDiscoveringAssetFiles
-	);
-	// Clear HighestPending 
-	HighestPending = 0;
-	this->GatherStatus = EGatherStatus::Complete;
-	return EGatherStatus::Complete;
-}
-
-namespace Impl // UE::AssetRegistry::Impl
-{
-
-FTickContext::FTickContext(FAssetRegistryImpl& InGuardedData, Impl::FEventContext& InEventContext,
-	Impl::FClassInheritanceContext& InInheritanceContext)
-	: GuardedData(InGuardedData)
-	, EventContext(InEventContext)
-	, InheritanceContext(InInheritanceContext)
-{
-}
-
-void FTickContext::LazyStartTimer()
-{
-	if (TimingStartTime <= 0.)
-	{
-		TimingStartTime = FPlatformTime::Seconds();
-	}
-};
-void FTickContext::RecordTimer()
-{
-	if (TimingStartTime > 0.)
-	{
-		GuardedData.StoreGatherResultsTimeSeconds += static_cast<float>(FPlatformTime::Seconds() - TimingStartTime);
-		TimingStartTime = -1.;
-	}
-};
-
-void FTickContext::SetNumGatherFromDiskPendingDirty()
-{
-	bNumGatherFromDiskPendingDirty = true;
-}
-
-int32 FTickContext::GetNumGatherFromDiskPending()
-{
-	if (bNumGatherFromDiskPendingDirty)
-	{
-		bNumGatherFromDiskPendingDirty = false;
-		NumGatherFromDiskPending = CalculateNumGatherFromDiskPending();
-	}
-	return NumGatherFromDiskPending;
-}
-
-int32 FTickContext::GetNumPending()
-{
-	int32 NumPending = GetNumGatherFromDiskPending();
-#if WITH_EDITOR
-	int32 NumNeedingCalculation = GuardedData.PackagesNeedingDependencyCalculation.Num()
-		+ GuardedData.PackagesNeedingDependencyCalculationOnGameThread.Num();
-	NumPending += NumNeedingCalculation > 0 ? 1 : 0;
-#endif
-	return NumPending;
-}
-
-int32 FTickContext::CalculateNumGatherFromDiskPending()
-{
-	// Structure that holds temporary data for the current call to TickGatherer
-	UE::AssetDataGather::FResultContext& C = this->ResultContext;
-	// Structure that holds persistent data stored across ticks.
-	UE::AssetDataGather::FResults& B = GuardedData.BackgroundResults;
-	// Reference to GuardedData for persistent data stored as fields on GuardedData rather than fields on the
-	// FResults struct
-	FAssetRegistryImpl& G = GuardedData;
-
-	return
-		C.NumFilesToSearch + C.NumPathsToSearch
-
-		+ B.Paths.Num() + B.Assets.Num() + B.AssetsForGameThread.Num() + B.Dependencies.Num()
-		+ B.DependenciesForGameThread.Num() + B.CookedPackageNamesWithoutAssetData.Num()
-		+ B.VerseFiles.Num() + B.BlockedFiles.Num()
-
-		+ G.DeferredAssets.Num() + G.DeferredAssetsForGameThread.Num() + G.DeferredDependencies.Num()
-		+ G.DeferredDependenciesForGameThread.Num()
-		;
-};
-
-EGatherStatus FTickContext::SetIntermediateStatus(EGatherStatus Status)
-{
-	// Report total pending and highest pending for this run so we can show a good progress bar
-	int32 LocalNumPending = GetNumPending();
-	int32& HighestPending = GuardedData.HighestPending;
-	HighestPending = FMath::Max(HighestPending, LocalNumPending);
-	if (ResultContext.bIsSearching || bHadAssetsToProcess)
-	{
-		EventContext.ProgressUpdateData.Emplace(
-			HighestPending,						// NumTotalAssets
-			HighestPending - LocalNumPending,	// NumAssetsProcessedByAssetRegistry
-			LocalNumPending / 2,				// NumAssetsPendingDataLoad, divided by 2 because assets are double counted due to dependencies
-			ResultContext.bIsDiscoveringFiles	// bIsDiscoveringAssetFiles
-		);
-	}
-	GuardedData.GatherStatus = Status;
-	return Status;
-};
-
-EGatherStatus FTickContext::UpdateIntermediateStatus()
-{
-	EGatherStatus Status;
-	if (InterruptionContext.WasInterrupted())
-	{
-		// When interrupted we don't know the current status, so just keep the previous status, unless
-		// the previous status is a temporary status, in which case just switch it over to TickActive
-		switch (GuardedData.GatherStatus)
-		{
-		case EGatherStatus::WaitingForEvents: [[fallthrough]];
-		case EGatherStatus::UnableToProgress:
-			Status = ResultContext.bAbleToProgress ? EGatherStatus::TickActiveGatherActive
-				: EGatherStatus::TickActiveGatherIdle;
-			break;
-		default:
-			Status = GuardedData.GatherStatus;
-			break;
-		}
-	}
-	else if (ResultContext.bIsSearching && !ResultContext.bAbleToProgress)
-	{
-		// Gather from disk is still in progress but is blocked
-		Status = EGatherStatus::UnableToProgress;
-	}
-	else if (ResultContext.bIsSearching)
-	{
-		// We still have work we can do in the gather
-		Status = EGatherStatus::TickActiveGatherActive;
-	}
-	else if (GetNumPending() != 0)
-	{
-		// No work remaining to gather from disk, but we still have calculations we can run
-		Status = EGatherStatus::TickActiveGatherIdle;
-	}
-	else
-	{
-		// We have completed the gather from disk, but we still have calculations we need to run, but we can't
-		// run them now because we have to wait for EngineStartup or some other condition outside our control.
-		Status = EGatherStatus::UnableToProgress;
-	}
-
-	if (Status == Impl::EGatherStatus::TickActiveGatherIdle)
-	{
-		// if there's no additional work the gatherer thread can perform, change the status from TickActiveGatherIdle
-		// to TickGameThreadActiveGatherIdle.
-		UE::AssetDataGather::FResults& B = GuardedData.BackgroundResults;
-		if (GuardedData.DeferredAssets.Num() == 0
-#if WITH_EDITOR
-			&& GuardedData.PackagesNeedingDependencyCalculation.Num() == 0
-#endif
-			&& GuardedData.DeferredDependencies.Num() == 0
-			&& B.Assets.Num() == 0
-			&& B.Dependencies.Num() == 0
-			&& B.CookedPackageNamesWithoutAssetData.Num() == 0
-			&& B.Paths.Num() == 0)
-		{
-			Status = Impl::EGatherStatus::TickGameThreadActiveGatherIdle;
-		}
-	}
-	return SetIntermediateStatus(Status);
-};
-
-void FTickContext::RunAssetSearchDataGathered(TMultiMap<FName, TUniquePtr<FAssetData>>& InAssetResults,
-	TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredAssetResults)
-{
-	// Process the asset results
-	if (InAssetResults.Num())
-	{
-		LazyStartTimer();
-		// Mark the first amortize time
-		if (AssetsFoundCallback.IsSet())
-		{
-			TMultiMap<FName, FAssetData*> NonOwningContainer;
-			for (auto Iter = InAssetResults.CreateIterator(); Iter; ++Iter)
+			LoadCalculatedDependencies(nullptr, TickContext.InheritanceContext,
+				&PackagesNeedingDependencyCalculationOnGameThread, InOutInterruptionContext);
+			if (InOutInterruptionContext.ShouldExitEarly())
 			{
-				NonOwningContainer.Add(Iter.Key(), Iter.Value().Get());
+				CalculateStatus(NumGatherFromDiskPending);
+				UpdateStatus();
+				return OutStatus;
 			}
-			AssetsFoundCallback.GetValue()(NonOwningContainer);
 		}
-
-		GuardedData.AssetSearchDataGathered(EventContext, InAssetResults, OutDeferredAssetResults,
-			InterruptionContext, MountPointsForVerifyAfterGather);
 	}
-};
+#endif
 
-void FTickContext::RunDependencyDataGathered(TMultiMap<FName, FPackageDependencyData>& DependenciesToProcess,
-	TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencies,
-	TSet<FName>* OutPackagesNeedingDependencyCalculation)
-{
-	// Add dependencies
-	if (DependenciesToProcess.Num())
+	CalculateStatus(NumGatherFromDiskPending);
+
+	if (OutStatus == EGatherStatus::Complete)
 	{
-		LazyStartTimer();
+		if (!IsInitialSearchCompleted())
+		{
+			// Finishing the background search is blocked until preloading complete because plugins can be mounted during
+			// startup up until that point, and we need to wait for all the plugins to load before declaring completion.
+			// Only the main thread can know that we're complete because we need to wait until we've broadcast the events
+			bool bCanCompleteInitialSearch = bPreloadingComplete && IsEngineStartupModuleLoadingComplete()
+				&& bLocalIsInGameThread && TickContext.bHandleCompletion;
 
-		GuardedData.DependencyDataGathered(DependenciesToProcess, OutDeferredDependencies,
-			OutPackagesNeedingDependencyCalculation, InterruptionContext, MountPointsForVerifyAfterGather);
+			if (bCanCompleteInitialSearch)
+			{
+				if (!EventContext.AssetEvents.IsEmpty())
+				{
+					// Don't mark the InitialSearch completed until we have sent all the AssetDataAdded events
+					// that arose from the final tick of the gatherer. Some callers might do more expensive
+					// work for assets added after the initial search completed, and we don't want them to do
+					// that more expensive work on the last batch of assets before completion.
+					OutStatus = EGatherStatus::WaitingForEvents;
+					bCanCompleteInitialSearch = false;
+				}
+			}
+			else
+			{
+				if (bLocalIsInGameThread && TickContext.bHandleCompletion)
+				{
+					UE_LOG(LogAssetRegistry, Display, TEXT("TickGatherer returning UnableToProgress because bCanCompleteInitialSearch is false but our work is otherwise complete. "
+						"bPreloadingComplete == %s; IsEngineStartupModuleLoadingComplete() == %s; bLocalIsInGameThread == %s"),
+						bPreloadingComplete ? TEXT("TRUE") : TEXT("FALSE"),
+						IsEngineStartupModuleLoadingComplete() ? TEXT("TRUE") : TEXT("FALSE"),
+						bLocalIsInGameThread ? TEXT("TRUE") : TEXT("FALSE"));
+				}
+
+				OutStatus = EGatherStatus::UnableToProgress;
+			}
+			if (bCanCompleteInitialSearch)
+			{
+				RecordTimer(); // OnInitialSearchComplete reads data set by RecordTimer
+				OnInitialSearchCompleted(EventContext);
+			}
+		}
+		else if (IsAdditionalMountSearchInProgress())
+		{
+			bool bCanCompleteAdditionalMountSearch = bLocalIsInGameThread && TickContext.bHandleCompletion;
+			if (bCanCompleteAdditionalMountSearch)
+			{
+				RecordTimer(); // OnAdditionalMountSearchComplete reads data set by RecordTimer
+				OnAdditionalMountSearchCompleted(EventContext);
+			}
+		}
 	}
-};
 
-} // namespace Impl within UE::AssetRegistry
+	UpdateStatus();
+
+	return OutStatus;
+}
 
 void FAssetRegistryImpl::Shrink()
 {
@@ -6317,7 +6273,7 @@ void FAssetRegistryImpl::ScanPathsSynchronous(Impl::FScanPathContext& Context)
 			}
 		};
 
-	Impl::FTickContext TickContext(*this, Context.EventContext, Context.InheritanceContext);
+	Impl::FTickContext TickContext(Context.EventContext, Context.InheritanceContext);
 	TickContext.AssetsFoundCallback = Impl::FAssetsFoundCallback(AssetsFoundCallback);
 	TickContext.VerseFilesFoundCallback = Impl::FVerseFilesFoundCallback(VerseFileFoundCallback);
 	Context.Status = TickGatherer(TickContext);
@@ -6376,7 +6332,7 @@ void FAssetRegistryImpl::ScanPathsSynchronous(Impl::FScanPathContext& Context)
 
 		bForceCompletionEvenIfPostLoadsFail = bOldForceCompletionEvenIfPostLoadsFail;
 		// Tick to perform any subsequent processing required for these assets beyond AssetSearchDataGathered
-		Impl::FTickContext AssetTickContext(*this, Context.EventContext, Context.InheritanceContext);
+		Impl::FTickContext AssetTickContext(Context.EventContext, Context.InheritanceContext);
 		AssetTickContext.AssetsFoundCallback = Impl::FAssetsFoundCallback(AssetsFoundCallback);
 		Context.Status = TickGatherer(AssetTickContext);
 	}

@@ -4746,8 +4746,7 @@ void FAssetDataGatherer::AddToCache(FName PackageName, FDiskCachedAssetData* Dis
 	}
 }
 
-void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& InOutResults,
-	UE::AssetDataGather::FResultContext& OutContext)
+void FAssetDataGatherer::GetAndTrimSearchResults(FResults& InOutResults, FResultContext& OutContext)
 {
 	auto MoveAppendRangeToRingBuffer = [](auto& InOutRingBuffer, auto& InArray)
 	{
@@ -4799,7 +4798,7 @@ FAssetGatherDiagnostics FAssetDataGatherer::GetDiagnostics()
 	return Diag;
 }
 
-void FAssetDataGatherer::GetPackageResults(UE::AssetDataGather::FResults& InOutResults)
+void FAssetDataGatherer::GetPackageResults(FResults& InOutResults)
 {
 	FGathererScopeLock ResultsScopeLock(&ResultsLock);
 

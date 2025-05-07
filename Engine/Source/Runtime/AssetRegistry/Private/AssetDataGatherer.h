@@ -72,57 +72,6 @@ struct FAssetGatherDiagnostics
 	int32 NumUncachedAssetFiles;
 };
 
-namespace UE::AssetDataGather
-{
-
-/** Structure to accumulate the results of the gather. Appended to from calls to FAssetDataGatherer::GetAndTrimSearchResults. */
-struct FResults
-{
-	TMultiMap<FName, TUniquePtr<FAssetData>> Assets;
-	TMultiMap<FName, TUniquePtr<FAssetData>> AssetsForGameThread;
-	TRingBuffer<FString> Paths;
-	TMultiMap<FName, FPackageDependencyData> Dependencies;
-	TMultiMap<FName, FPackageDependencyData> DependenciesForGameThread;
-	TRingBuffer<FString> CookedPackageNamesWithoutAssetData;
-	TRingBuffer<FName> VerseFiles;
-	TArray<FString> BlockedFiles;
-
-	SIZE_T GetAllocatedSize() const
-	{
-		return Assets.GetAllocatedSize() + AssetsForGameThread.GetAllocatedSize() + Paths.GetAllocatedSize() + Dependencies.GetAllocatedSize() +
-			DependenciesForGameThread.GetAllocatedSize() + CookedPackageNamesWithoutAssetData.GetAllocatedSize() + VerseFiles.GetAllocatedSize() +
-			BlockedFiles.GetAllocatedSize();
-	}
-	void Shrink()
-	{
-		Assets.Shrink();
-		AssetsForGameThread.Shrink();
-		Paths.Trim();
-		Dependencies.Shrink();
-		DependenciesForGameThread.Shrink();
-		CookedPackageNamesWithoutAssetData.Trim();
-		VerseFiles.Trim();
-		BlockedFiles.Shrink();
-	}
-};
-
-/**
- * Structure to receive transient data about the current state of the gather. Repopulated during every call to
- * FAssetDataGatherer::GetAndTrimSearchResults.
- */
-struct FResultContext
-{
-	bool bIsSearching = false;
-	bool bAbleToProgress = false;
-	TArray<double> SearchTimes;
-	int32 NumFilesToSearch = 0;
-	int32 NumPathsToSearch = 0;
-	bool bIsDiscoveringFiles = false;
-};
-
-} // namespace UE::AssetDataGather
-
-
 /**
  * Async task for gathering asset data from from the file list in FAssetRegistry
  */
@@ -158,13 +107,51 @@ public:
 	void EnsureCompletion();
 
 
+	// Receiving Results (possibly while tick is running)
+	struct FResults
+	{
+		TMultiMap<FName, TUniquePtr<FAssetData>> Assets;
+		TMultiMap<FName, TUniquePtr<FAssetData>> AssetsForGameThread;
+		TRingBuffer<FString> Paths;
+		TMultiMap<FName, FPackageDependencyData> Dependencies;
+		TMultiMap<FName, FPackageDependencyData> DependenciesForGameThread;
+		TRingBuffer<FString> CookedPackageNamesWithoutAssetData;
+		TRingBuffer<FName> VerseFiles;
+		TArray<FString> BlockedFiles;
+
+		SIZE_T GetAllocatedSize() const
+		{
+			return Assets.GetAllocatedSize() + AssetsForGameThread.GetAllocatedSize() + Paths.GetAllocatedSize() + Dependencies.GetAllocatedSize() +
+				DependenciesForGameThread.GetAllocatedSize() + 	CookedPackageNamesWithoutAssetData.GetAllocatedSize() + VerseFiles.GetAllocatedSize() +
+				BlockedFiles.GetAllocatedSize();
+		}
+		void Shrink()
+		{
+			Assets.Shrink();
+			AssetsForGameThread.Shrink();
+			Paths.Trim();
+			Dependencies.Shrink();
+			DependenciesForGameThread.Shrink();
+			CookedPackageNamesWithoutAssetData.Trim();
+			VerseFiles.Trim();
+			BlockedFiles.Shrink();
+		}
+	};
+	struct FResultContext
+	{
+		bool bIsSearching = false;
+		bool bAbleToProgress = false;
+		TArray<double> SearchTimes;
+		int32 NumFilesToSearch = 0;
+		int32 NumPathsToSearch = 0;
+		bool bIsDiscoveringFiles = false;
+	};
 	/** Gets search results from the data gatherer. */
-	void GetAndTrimSearchResults(UE::AssetDataGather::FResults& InOutResults,
-		UE::AssetDataGather::FResultContext& OutContext);
+	void GetAndTrimSearchResults(FResults& InOutResults, FResultContext& OutContext);
 	/** Get diagnostics for telemetry or logging. */
 	FAssetGatherDiagnostics GetDiagnostics();
 	/** Gets just the Assets, AssetsForGameThread, Dependencies, and DependenciesForGameThread from the data gatherer. */
-	void GetPackageResults(UE::AssetDataGather::FResults& InOutResults);
+	void GetPackageResults(FResults& InOutResults);
 	/**
 	 * Wait for all monitored assets under the given path to be added to search results.
 	 * Returns immediately if the given path is not monitored.
