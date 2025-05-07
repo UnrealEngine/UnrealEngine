@@ -26,6 +26,7 @@ protected:
 	UE_API virtual void NativeOnCurrentTextStyleChanged() override;
 
 	UE_API virtual void UpdateInputActionWidget() override;
+	UE_API virtual void UpdateHoldData(ECommonInputType CurrentInputType) override;
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Common Bound Action")
 	UE_API void OnUpdateInputAction();
@@ -33,6 +34,10 @@ protected:
 protected:
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget), Category = "Text Block")
 	TObjectPtr<UCommonTextBlock> Text_ActionName;
+	
+	/** Set to true if clicking this button should require holding it when the bound action is a hold action */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input|Hold")
+	bool bLinkRequiresHoldToBindingHold = false;
 
 private:
 	FUIActionBindingHandle BindingHandle;
