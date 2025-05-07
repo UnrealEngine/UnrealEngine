@@ -34,6 +34,7 @@ void SCurveEditorTreeSelect::Construct(const FArguments& InArgs, TWeakPtr<FCurve
 	[
 		SNew(SButton)
 		.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+		.ToolTipText(LOCTEXT("SelectAll", "Select all keys"))
 		.Visibility(this, &SCurveEditorTreeSelect::GetSelectVisibility)
 		.OnClicked(this, &SCurveEditorTreeSelect::SelectAll)
 		[
