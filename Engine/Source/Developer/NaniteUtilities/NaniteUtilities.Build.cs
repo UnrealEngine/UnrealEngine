@@ -19,6 +19,7 @@ public class NaniteUtilities : ModuleRules
 			{
 				"ImageCore",
 				"DesktopWidgets",
+				"GeometryCore"
 			}
 		);
 	}

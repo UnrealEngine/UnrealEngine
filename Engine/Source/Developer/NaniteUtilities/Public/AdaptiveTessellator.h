@@ -8,6 +8,7 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Templates/Function.h"
+#include "Tessellation/AdaptiveTessellator.h"
 
 #include <atomic>
 
@@ -55,7 +56,8 @@ public:
 		bool		bCrackFree,
 		FDispFunc	InGetDisplacement,
 		FBoundsFunc	InGetErrorBounds,
-		FNumFunc	InGetNumSamples
+		FNumFunc	InGetNumSamples,
+		bool        bApplyDisplacement = true
 	);
 
 protected:

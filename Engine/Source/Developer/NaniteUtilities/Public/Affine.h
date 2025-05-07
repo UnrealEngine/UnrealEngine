@@ -5,6 +5,10 @@
 #include "CoreMinimal.h"
 #include "VectorUtil.h"
 
+#include <Templates/EnableIf.h>
+#include <Templates/IsFloatingPoint.h>
+#include <Templates/IsMemberPointer.h>
+
 // [ Thonat et al. 2021, "Tessellation-Free Displacement Mapping for Ray Tracing" ]
 // [ de Figueiredo and Stolf 2004, "Affine Arithmetic: Concepts and Applications" ]
 // [ Rump and Kashiwagi 2015, "Implementation and improvements of affine arithmetic" ]
@@ -95,23 +99,27 @@ struct TAffine
 	}
 
 	// Smaller than (v|v)
-	FORCEINLINE TAffine< float, Num > SizeSquared() const
+	// require that T has SizeSquared and declares floating point type FReal 
+	template <typename Q = T> FORCEINLINE
+	typename TEnableIf<TIsFloatingPoint<typename Q::FReal>::Value && TIsMemberPointer<decltype(&Q::SizeSquared)>::Value, TAffine<typename Q::FReal, Num>>::type
+	SizeSquared() const
 	{
 		using namespace UE::Math::Scalar;
-		
-		TAffine< float, Num > Result;
+		using FReal = typename Q::FReal;
+
+		TAffine< FReal, Num > Result;
 		Result.c = c.SizeSquared();
-		Result.K = 2.0f * Abs( c | K );
+		Result.K = FReal(2.0) * Abs( c | K );
 
 		T Extent = K;
 		for( uint32 i = 0; i < Num; i++ )
 		{
 			Extent += Abs( e[i] );
-			Result.e[i] = 2.0f * ( c | e[i] );
+			Result.e[i] = FReal(2.0) * ( c | e[i] );
 		}
 
-		Result.c += 0.5f * Extent.SizeSquared();
-		Result.K += 0.5f * Extent.SizeSquared();
+		Result.c += FReal(0.5) * Extent.SizeSquared();
+		Result.K += FReal(0.5) * Extent.SizeSquared();
 
 		return Result;
 	}
@@ -165,27 +173,27 @@ FORCEINLINE TAffine< float, Num > operator|( const TAffine< T, Num >& A, const T
 	return Result;
 }
 
-template< uint32 Num >
-FORCEINLINE TAffine< float, Num > Clamp( const TAffine< float, Num >& x, float Min, float Max )
+template< typename T, uint32 Num >
+FORCEINLINE TAffine< T, Num > Clamp( const TAffine< T, Num >& x, T Min, T Max )
 {
 	// Using Chebyshev approximation
-	float xMin = x.GetMin();
-	float xMax = x.GetMax();
-	float FuncMin = FMath::Clamp( xMin, Min, Max );
-	float FuncMax = FMath::Clamp( xMax, Min, Max );
+	T xMin = x.GetMin();
+	T xMax = x.GetMax();
+	T FuncMin = FMath::Clamp( xMin, Min, Max );
+	T FuncMax = FMath::Clamp( xMax, Min, Max );
 
 	if( Min <= xMin && xMax <= Max )
 		return x;
 	if( xMax <= Min )
-		return TAffine< float, Num >( Min );
+		return TAffine< T, Num >( Min );
 	if( xMin >= Max )
-		return TAffine< float, Num >( Max );
+		return TAffine< T, Num >( Max );
 
-	float Alpha = ( FuncMax - FuncMin ) / ( xMax - xMin );
-	float Gamma = 0.5f * ( 1.0f - Alpha ) * ( FuncMax + FuncMin );
-	float Delta = ( 1.0f - Alpha ) * FuncMax - Gamma;
+	T Alpha = ( FuncMax - FuncMin ) / ( xMax - xMin );
+	T Gamma = 0.5f * ( 1.0f - Alpha ) * ( FuncMax + FuncMin );
+	T Delta = ( 1.0f - Alpha ) * FuncMax - Gamma;
 
-	TAffine< float, Num > Result;
+	TAffine<T, Num > Result;
 	Result.c = Alpha * x.c + Gamma;
 	Result.K = FMath::Abs( Alpha * x.K ) + Delta;
 	for( uint32 i = 0; i < Num; i++ )
@@ -194,20 +202,20 @@ FORCEINLINE TAffine< float, Num > Clamp( const TAffine< float, Num >& x, float M
 	return Result;
 }
 
-template< uint32 Num >
-FORCEINLINE TAffine< float, Num > InvSqrt( const TAffine< float, Num >& x )
+template<typename T, uint32 Num >
+FORCEINLINE TAffine< T, Num > InvSqrt( const TAffine< T, Num >& x )
 {
 	// Using min range approximation
-	float xMin = FMath::Max( 1e-4f, x.GetMin() );
-	float xMax = FMath::Max( 1e-4f, x.GetMax() );
-	float FuncMin = FMath::InvSqrt( xMin );
-	float FuncMax = FMath::InvSqrt( xMax );
+	T xMin = FMath::Max( T(1.e-4), x.GetMin() );
+	T xMax = FMath::Max( T(1.e-4), x.GetMax() );
+	T FuncMin = FMath::InvSqrt( xMin );
+	T FuncMax = FMath::InvSqrt( xMax );
 
-	float Alpha = -0.5f * FuncMax * FuncMax * FuncMax;
-	float Gamma = 0.5f * ( FuncMin + FuncMax - Alpha * ( xMin + xMax ) );
-	float Delta = FMath::Abs( 0.5f * ( FuncMin - FuncMax - Alpha * ( xMin - xMax ) ) );
+	T Alpha = -0.5f * FuncMax * FuncMax * FuncMax;
+	T Gamma = 0.5f * ( FuncMin + FuncMax - Alpha * ( xMin + xMax ) );
+	T Delta = FMath::Abs( 0.5f * ( FuncMin - FuncMax - Alpha * ( xMin - xMax ) ) );
 
-	TAffine< float, Num > Result;
+	TAffine< T, Num > Result;
 	Result.c = Alpha * x.c + Gamma;
 	Result.K = FMath::Abs( Alpha * x.K ) + Delta;
 	for( uint32 i = 0; i < Num; i++ )
@@ -219,5 +227,6 @@ FORCEINLINE TAffine< float, Num > InvSqrt( const TAffine< float, Num >& x )
 template< typename T, uint32 Num >
 FORCEINLINE TAffine< T, Num > Normalize( const TAffine< T, Num >& x )
 {
-	return x * InvSqrt( Clamp( x.SizeSquared(), 1e-4f, 1.0f ) );
+	using FReal = typename T::FReal;
+	return x * InvSqrt( Clamp<FReal, Num>( x.SizeSquared(), FReal(1.e-4), FReal(1.0) ) );
 }
