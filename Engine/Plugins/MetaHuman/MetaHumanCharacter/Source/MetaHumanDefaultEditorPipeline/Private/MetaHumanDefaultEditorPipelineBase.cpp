@@ -24,6 +24,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
+#include "GroomCreateFollicleMaskOptions.h"
+#include "GroomTextureBuilder.h"
 
 #include "Algo/Find.h"
 #include "Algo/Contains.h"
@@ -114,6 +116,7 @@ struct FCharacterPipelineData
 
 	TMap<FName, UMaterialInterface*> FaceRemovedMaterialSlots;
 	TArray<UTexture2D*> FaceBakedNormalsTextures;
+	UTexture2D* FollicleMap = nullptr;
 	USkeletalMesh* MergedHeadAndBody = nullptr;
 	bool bSkipTransferSkinWeights = false;
 	bool bStripSimMesh = false;
@@ -401,11 +404,56 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 			{
 				FMetaHumanCharacterGeneratedAssets& GeneratedAssets = PipelineData.GeneratedAssets.GetValue();
 
+				if (GeneratedAssets.FaceMesh
+					&& (PipelineData.FollicleMap || HairProperties.UseFollicleMapMaterialParameterName != NAME_None))
+				{
+					// Either there's a follicle map, or a parameter we need to set to enable/disable the follicle map
+
+					const bool bShouldSetFollicleMap = PipelineData.FollicleMap != nullptr && HairProperties.FollicleMapMaterialParameterName != NAME_None;
+
+					TArray<FSkeletalMaterial>& MeshMaterials = GeneratedAssets.FaceMesh->GetMaterials();
+
+					for (FName MaterialSlotName : HairProperties.FollicleMapMaterialSlotNames)
+					{
+						FSkeletalMaterial* FoundMaterial = Algo::FindBy(MeshMaterials, MaterialSlotName, &FSkeletalMaterial::MaterialSlotName);
+						if (FoundMaterial)
+						{
+							if (Algo::FindBy(GeneratedAssets.Metadata, FoundMaterial->MaterialInterface, &FMetaHumanGeneratedAssetMetadata::Object))
+							{
+								if (UMaterialInstanceConstant* MIC = Cast<UMaterialInstanceConstant>(FoundMaterial->MaterialInterface))
+								{
+									if (HairProperties.UseFollicleMapMaterialParameterName != NAME_None)
+									{
+										MIC->SetStaticSwitchParameterValueEditorOnly(HairProperties.UseFollicleMapMaterialParameterName, bShouldSetFollicleMap);
+									}
+
+									if (bShouldSetFollicleMap)
+									{
+										MIC->SetTextureParameterValueEditorOnly(HairProperties.FollicleMapMaterialParameterName, PipelineData.FollicleMap);
+									}
+								}
+								else
+								{
+									UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Can't set follicle map on material {Material}: Must be MaterialInstanceConstant", GetFullNameSafe(FoundMaterial->MaterialInterface));
+								}
+							}
+							else
+							{
+								UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Can't set follicle map on material {Material}: Must be part of generated character assets", GetFullNameSafe(FoundMaterial->MaterialInterface));
+							}
+						}
+						else
+						{
+							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Can't set follicle map on material slot {MaterialSlot}: Slot not found on face mesh", MaterialSlotName);
+						}
+					}
+				}
+
 				if (bBakeMaterials)
 				{
 					const FString TextureOutputFolder = FPackageName::GetLongPackagePath(CharacterPalette->GetUnpackFolder() / TEXT("Textures"));
 
-					if (!ProcessBakedMaterials(TextureOutputFolder, GeneratedAssets, OuterForGeneratedAssets, PipelineData.FaceRemovedMaterialSlots, PipelineData.FaceBakedNormalsTextures))
+					if (!ProcessBakedMaterials(TextureOutputFolder, GeneratedAssets, OuterForGeneratedAssets, PipelineData))
 					{
 						OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 						return;
@@ -520,15 +568,14 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 	const FString& TextureOutputFolder, 
 	FMetaHumanCharacterGeneratedAssets& GeneratedAssets, 
 	TNotNull<UObject*> OuterForGeneratedAssets,
-	const TMap<FName, UMaterialInterface*>& FaceRemovedMaterialSlots,
-	const TArray<UTexture2D*>& FaceBakedNormalsTextures)  const
+	FCharacterPipelineData& PipelineData)  const
 {
 	// Bake face textures if needed
 	if (!FaceMaterialBakingOptions.BakingSettings.IsNull())
 	{
 		// Output to the unpack folder of defined by palette
 		TArray<FSkeletalMaterial> FaceMeshMaterials = GeneratedAssets.FaceMesh->GetMaterials();
-		if (!TryBakeMaterials(TextureOutputFolder, FaceMaterialBakingOptions, FaceMeshMaterials, FaceRemovedMaterialSlots, OuterForGeneratedAssets, GeneratedAssets))
+		if (!TryBakeMaterials(TextureOutputFolder, FaceMaterialBakingOptions, FaceMeshMaterials, PipelineData.FaceRemovedMaterialSlots, OuterForGeneratedAssets, GeneratedAssets))
 		{
 			return false;
 		}
@@ -537,9 +584,16 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 
 		// Ensure remove materials are not in the generated data
 		// This is safe to do only after baking since potentially all materials will be used during baking
-		for (const TPair<FName, UMaterialInterface*>& Pair : FaceRemovedMaterialSlots)
+		for (const TPair<FName, UMaterialInterface*>& Pair : PipelineData.FaceRemovedMaterialSlots)
 		{
 			GeneratedAssets.RemoveAssetMetadata(Pair.Value);
+		}
+
+		// If there is a follicle map, it's now baked into the face, so we can discard it
+		if (PipelineData.FollicleMap)
+		{
+			GeneratedAssets.RemoveAssetMetadata(PipelineData.FollicleMap);
+			PipelineData.FollicleMap = nullptr;
 		}
 
 		// When baking materials is enabled, Basecolor and Normal synthesized textures are not used, so remove them from the list of exported assets
@@ -562,7 +616,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 		const FMetaHumanCharacterFaceMaterialSet BakedFaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
 
 		BakedFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceConstant>(
-			[&GeneratedAssets, &FaceBakedNormalsTextures](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstanceConstant* BakedSkinMaterial)
+			[&GeneratedAssets, &PipelineData](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstanceConstant* BakedSkinMaterial)
 			{
 				for (EFaceTextureType AnimatedMapType : UE::MetaHuman::Private::GetAnimatedMapTypes())
 				{
@@ -575,17 +629,17 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 
 				UTexture2D* BakedLODNormal = nullptr;
 
-				if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD3 && FaceBakedNormalsTextures.IsValidIndex(0))
+				if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD3 && PipelineData.FaceBakedNormalsTextures.IsValidIndex(0))
 				{
-					BakedLODNormal = FaceBakedNormalsTextures[0];
+					BakedLODNormal = PipelineData.FaceBakedNormalsTextures[0];
 				}
-				else if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD4 && FaceBakedNormalsTextures.IsValidIndex(1))
+				else if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD4 && PipelineData.FaceBakedNormalsTextures.IsValidIndex(1))
 				{
-					BakedLODNormal = FaceBakedNormalsTextures[1];
+					BakedLODNormal = PipelineData.FaceBakedNormalsTextures[1];
 				}
-				else if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD5to7 && FaceBakedNormalsTextures.IsValidIndex(2))
+				else if (Slot == EMetaHumanCharacterSkinMaterialSlot::LOD5to7 && PipelineData.FaceBakedNormalsTextures.IsValidIndex(2))
 				{
-					BakedLODNormal = FaceBakedNormalsTextures[2];
+					BakedLODNormal = PipelineData.FaceBakedNormalsTextures[2];
 				}
 
 				if (IsValid(BakedLODNormal))
@@ -634,6 +688,18 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 	TMap<FMetaHumanPaletteItemKey, FCharacterPipelineData>& CharacterPipelineData) const
 {
 	const bool bCanResizeOutfits = CanResizeOutfits();
+	// Do some basic checks to see if a follicle map would be used
+	const bool bGenerateFollicleMaps = HairProperties.FollicleMapMaterialParameterName != NAME_None && HairProperties.FollicleMapMaterialSlotNames.Num() > 0;
+
+	// Data used to build a follicle map texture for the pinned groom selections
+	TArray<FFollicleInfo> PinnedFollicleMapInfo;
+	const TMap<FName, FFollicleInfo::EChannel> FollicleChannelMapping
+	{
+		{"Hair", FFollicleInfo::EChannel::R},
+		{"Eyebrows", FFollicleInfo::EChannel::G},
+		{"Beard", FFollicleInfo::EChannel::B},
+		{"Mustache", FFollicleInfo::EChannel::B}
+	};
 
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
 	{
@@ -772,6 +838,29 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				}
 
 				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+
+				// Follicle map generation is done here for now. It should move into the groom pipeline.
+				if (bGenerateFollicleMaps
+					&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath)
+					&& FollicleChannelMapping.Contains(Item.SlotName))
+				{
+					const FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData[ItemPath].BuildOutput.Get<FMetaHumanGroomPipelineBuildOutput>();
+
+					UGroomAsset* Groom = nullptr;
+					if (GroomBuildOutput.Bindings.Num() > 0
+						&& GroomBuildOutput.Bindings[0])
+					{
+						Groom = GroomBuildOutput.Bindings[0]->GetGroom();
+					}
+
+					if (Groom)
+					{
+						FFollicleInfo& FollicleInfo = PinnedFollicleMapInfo.AddDefaulted_GetRef();
+						FollicleInfo.GroomAsset = Groom;
+						FollicleInfo.Channel = FollicleChannelMapping[Item.SlotName];
+						FollicleInfo.KernelSizeInPixels = FMath::Max(2, HairProperties.FollicleMapRootRadius);
+					}
+				}
 			}
 		}
 		else if (UChaosOutfitAsset* ClothAsset = Cast<UChaosOutfitAsset>(PrincipalAsset))
@@ -845,6 +934,39 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			FMetaHumanPipelineBuiltData& ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
 			ItemBuildOutput.SlotName = Item.SlotName;
 			ItemBuildOutput.BuildOutput = MoveTemp(PartOutput);
+		}
+	}
+
+	if (PinnedFollicleMapInfo.Num() > 0)
+	{
+		const int32 Resolution = static_cast<int32>(HairProperties.FollicleMapResolution);
+		const int32 MipCount = FMath::FloorLog2(Resolution) + 1;
+
+		UTexture2D* FollicleMap = NewObject<UTexture2D>(OuterForGeneratedAssets);
+		FGroomTextureBuilder::AllocateFollicleTextureResources(FollicleMap, FIntPoint(Resolution), MipCount);
+
+		// Blur the lower mips, as this looks better
+		FollicleMap->MipGenSettings = TMGS_Blur5;
+		
+		// Need Pre/PostEditChange around updating the texture's image data
+		{
+			FollicleMap->PreEditChange(nullptr);
+
+			FGroomTextureBuilder::BuildFollicleTexture(PinnedFollicleMapInfo, FollicleMap, false);
+
+			FollicleMap->PostEditChange();
+		}
+
+		// The follicle map is character-independent, so set the same on all characters
+		for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+		{
+			Pair.Value.FollicleMap = FollicleMap;
+
+			// Add the follicle map to the generated assets metadata so that it gets unpacked with the character's assets
+			if (Pair.Value.GeneratedAssets.IsSet())
+			{
+				Pair.Value.GeneratedAssets.GetValue().Metadata.Emplace(FollicleMap, TEXT("Grooms"), TEXT("T_FollicleMap"));
+			}
 		}
 	}
 }

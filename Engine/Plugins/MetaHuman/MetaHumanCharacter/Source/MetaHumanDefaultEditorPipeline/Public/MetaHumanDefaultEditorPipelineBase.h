@@ -138,6 +138,50 @@ public:
 	TArray<FName> ParametersToCopy;
 };
 
+UENUM()
+enum class EMetaHumanBuildTextureResolution : int32
+{
+	Res256 = 256 UMETA(DisplayName = "256 x 256"),
+	Res512 = 512 UMETA(DisplayName = "512 x 512"),
+	Res1024 = 1024 UMETA(DisplayName = "1024 x 1024"),
+	Res2048 = 2048 UMETA(DisplayName = "2048 x 2048"),
+	Res4196 = 4096 UMETA(DisplayName = "4096 x 4096"),
+	Res8192 = 8192 UMETA(DisplayName = "8192 x 8192"),
+};
+
+USTRUCT()
+struct FMetaHumanHairProperties
+{
+	GENERATED_BODY()
+
+public:
+	/** The material slots on the face mesh to set the follicle map on */
+	UPROPERTY(EditAnywhere, Category = "Hair")
+	TArray<FName> FollicleMapMaterialSlotNames;
+
+	/** The material parameter to set the follicle map on */
+	UPROPERTY(EditAnywhere, Category = "Hair")
+	FName FollicleMapMaterialParameterName;
+
+	/** 
+	 * The material parameter to set to true when a follicle map should be used.
+	 * 
+	 * Will be set to false when there is no follicle map.
+	 * 
+	 * If this parameter isn't required, leave this property as None.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Hair")
+	FName UseFollicleMapMaterialParameterName;
+
+	/** Size of the root in the follicle mask (in pixels) */
+	UPROPERTY(EditAnywhere, Category = "Hair")
+	int32 FollicleMapRootRadius = 8;
+
+	/** The resolution that the follicle map should be generated at */
+	UPROPERTY(EditAnywhere, Category = "Hair")
+	EMetaHumanBuildTextureResolution FollicleMapResolution = EMetaHumanBuildTextureResolution::Res4196;
+};
+
 USTRUCT()
 struct FMetaHumanCostumeProperties
 {
@@ -266,17 +310,6 @@ public:
 	bool bGenerateTextureGraphInstanceAssets = false;
 };
 
-UENUM()
-enum class EMetaHumanBuildTextureResolution : int32
-{
-	Res256 = 256 UMETA(DisplayName = "256 x 256"),
-	Res512 = 512 UMETA(DisplayName = "512 x 512"),
-	Res1024 = 1024 UMETA(DisplayName = "1024 x 1024"),
-	Res2048 = 2048 UMETA(DisplayName = "2048 x 2048"),
-	Res4196 = 4096 UMETA(DisplayName = "4096 x 4096"),
-	Res8192 = 8192 UMETA(DisplayName = "8192 x 8192"),
-};
-
 /**
  * Options to configure how the pipeline should bake textures
  */
@@ -386,6 +419,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "LODs")
 	FMetaHumanLODProperties LODProperties;
 
+	UPROPERTY(EditAnywhere, Category = "Hair")
+	FMetaHumanHairProperties HairProperties;
+
 	UPROPERTY(EditAnywhere, Category = "Costume")
 	FMetaHumanCostumeProperties CostumeProperties;
 
@@ -467,8 +503,7 @@ private:
 		const FString& TextureOutputFolder, 
 		FMetaHumanCharacterGeneratedAssets& GeneratedAssets, 
 		TNotNull<UObject*> OuterForGeneratedAssets, 
-		const TMap<FName, UMaterialInterface*>& FaceRemovedMaterialSlots,
-		const TArray<UTexture2D*>& FaceBakedNormalsTextures) const;
+		FCharacterPipelineData& PipelineData) const;
 
 	bool CanResizeOutfits() const;
 };
