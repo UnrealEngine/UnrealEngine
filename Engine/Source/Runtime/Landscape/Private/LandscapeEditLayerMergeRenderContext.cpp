@@ -1111,7 +1111,13 @@ bool FMergeRenderContext::IsVisualLogEnabled() const
 
 FBox FOOBox2D::BuildAABB() const
 {
-	return FBox::BuildAABB(Transform.GetTranslation(), Transform.TransformVector(FVector(Extents, 0.0)));
+	return FBox(
+		{
+			Transform.TransformPosition(FVector(+Extents.X, +Extents.Y, 0.0)),
+			Transform.TransformPosition(FVector(+Extents.X, -Extents.Y, 0.0)),
+			Transform.TransformPosition(FVector(-Extents.X, +Extents.Y, 0.0)),
+			Transform.TransformPosition(FVector(-Extents.X, -Extents.Y, 0.0)),
+		});
 }
 
 
