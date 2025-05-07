@@ -36,6 +36,12 @@ public:
 	/** Swap Module Class */
 	TSharedPtr< FUICommandInfo > SwapModuleClassItem;
 
+	/** Copy module settings */
+	TSharedPtr< FUICommandInfo > CopyModuleSettings;
+
+	/** Paste module settings */
+	TSharedPtr< FUICommandInfo > PasteModuleSettings;
+
 	/**
 	 * Initialize commands
 	 */

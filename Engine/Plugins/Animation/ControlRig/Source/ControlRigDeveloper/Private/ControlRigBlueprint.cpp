@@ -2000,6 +2000,7 @@ void UControlRigBlueprint::RecompileModularRig()
 		if (UModularRig* DefaultObject = Cast<UModularRig>(MyControlRigClass->GetDefaultObject(false)))
 		{
 			PropagateModuleHierarchyFromBPToInstances();
+			RequestConstructionOnAllModules();
 		}
 	}
 	UpdateModularDependencyDelegates();

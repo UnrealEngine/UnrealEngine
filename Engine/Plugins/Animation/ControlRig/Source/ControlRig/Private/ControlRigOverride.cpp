@@ -57,12 +57,12 @@ FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const 
 	}
 }
 
-FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey)
+FControlRigOverrideValue::FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction)
 	: SubjectKey(InSubjectKey)
 {
 	if(SetPropertiesFromPath(InPath, InOwnerStruct))
 	{
-		SetFromString(InValueAsString);
+		SetFromString(InValueAsString, InReportFunction);
 	}
 }
 
@@ -650,7 +650,7 @@ const FString& FControlRigOverrideValue::ToString() const
 	return CachedStringValue.Get(EmptyPath);
 }
 
-bool FControlRigOverrideValue::SetFromString(const FString& InValue)
+bool FControlRigOverrideValue::SetFromString(const FString& InValue, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction)
 {
 	if(InValue != CachedStringValue.Get(FString()))
 	{
@@ -660,9 +660,9 @@ bool FControlRigOverrideValue::SetFromString(const FString& InValue)
 			void* TempDataPtr = AllocateDataIfRequired(TempDataArray); 
 
 			// first try to import the string value using the property
-			FRigVMMemoryStorageImportErrorContext ErrorPipe(false);
+			FControlRigOverrideValueErrorPipe ErrorPipe(ELogVerbosity::Warning, InReportFunction);
 			LeafProperty->ImportText_Direct(*InValue, TempDataPtr, nullptr, PPF_None, &ErrorPipe);
-			if(ErrorPipe.NumErrors == 0)
+			if(ErrorPipe.GetNumErrors() == 0)
 			{
 				FreeDataIfRequired(DataArray);
 				Swap(DataArray, TempDataArray);

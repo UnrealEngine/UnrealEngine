@@ -417,4 +417,33 @@ private:
 	friend struct FRigModuleReference;
 };
 
+// A transient struct used for copy & paste of module settings
+USTRUCT(BlueprintType)
+struct FModularRigModuleSettingsForClipboard
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module")
+	FSoftObjectPath ModuleClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module")
+   	TMap<FString, FString> Defaults;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module")
+	TMap<FString, FString> Overrides;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module")
+	TMap<FName, FString> Bindings;
+};
+
+// A transient struct used for copy & paste of module settings
+USTRUCT(BlueprintType)
+struct FModularRigModuleSettingsSetForClipboard
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module")
+	TMap<FName, FModularRigModuleSettingsForClipboard> Settings;
+};
+
 #undef UE_API

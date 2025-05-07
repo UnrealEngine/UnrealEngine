@@ -111,6 +111,12 @@ class UModularRigController : public UObject
 
 	UE_API void RefreshModuleVariables(bool bSetupUndo = true);
 	UE_API void RefreshModuleVariables(const FRigModuleReference* InModule, bool bSetupUndo = true);
+	
+	UFUNCTION(BlueprintPure, Category = "ControlRig | Modules")
+	UE_API FString ExportModuleSettingsToString(TArray<FName> InModuleNames) const;
+
+	UFUNCTION(BlueprintCallable, Category = "ControlRig | Modules")
+	UE_API bool ImportModuleSettingsFromString(FString InContent, TArray<FName> InOptionalModuleNames, bool bSetupUndo = true);
 
 	static int32 GetMaxNameLength() { return 100; }
 	static UE_API void SanitizeName(FRigName& InOutName, bool bAllowNameSpaces);

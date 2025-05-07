@@ -91,6 +91,12 @@ private:
 	void HandleSwapClassForModules();
 	void HandleSwapClassForModules(const TArray<FName>& InModuleNames);
 
+	/** Copy & paste module settings */
+	bool CanCopyModuleSettings() const;
+	void HandleCopyModuleSettings();
+	bool CanPasteModuleSettings() const;
+	void HandlePasteModuleSettings();
+
 	/** Resolve connector */
 	void HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets);
 

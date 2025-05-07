@@ -7,6 +7,8 @@
 #include "UObject/WeakFieldPtr.h"
 #include "RigVMStringUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/OutputDevice.h"
+#include "Logging/LogVerbosity.h"
 #include "ControlRigOverride.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -16,6 +18,41 @@ class FPropertyPath;
 #endif
 
 extern CONTROLRIG_API TAutoConsoleVariable<bool> CVarControlRigEnableOverrides;
+
+class FControlRigOverrideValueErrorPipe : public FOutputDevice
+{
+public:
+
+	typedef  TFunction<void(const TCHAR*, ELogVerbosity::Type)> TReportFunction;
+
+	UE_API FControlRigOverrideValueErrorPipe( ELogVerbosity::Type InMaxVerbosity = ELogVerbosity::Warning, TReportFunction InReportFunction = nullptr )
+		: FOutputDevice()
+		, NumErrors(0)
+		, MaxVerbosity(InMaxVerbosity)
+		, ReportFunction(InReportFunction)
+	{
+	}
+
+	UE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
+	{
+		if(Verbosity <= MaxVerbosity)
+		{
+			NumErrors++;
+			if(ReportFunction)
+			{
+				ReportFunction(V, Verbosity);
+			}
+		}
+	}
+
+	UE_API ELogVerbosity::Type GetMaxVerbosity() const { return MaxVerbosity; }
+	UE_API int32 GetNumErrors() const { return NumErrors; }
+
+private:
+	int32 NumErrors;
+	ELogVerbosity::Type MaxVerbosity;
+	TReportFunction ReportFunction;
+};
 
 /**
  * A single value used to represent an override on a subject.
@@ -46,7 +83,7 @@ public:
 	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const void* InSubjectPtr, const FName& InSubjectKey = NAME_None);
 
 	// constructor given the path, the owning structure as well as the value as string
-	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey = NAME_None);
+	UE_API FControlRigOverrideValue(const FString& InPath, const UStruct* InOwnerStruct, const FString& InValueAsString, const FName& InSubjectKey = NAME_None, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction = nullptr);
 
 	UE_API FControlRigOverrideValue(const FControlRigOverrideValue& InOther);
 
@@ -99,7 +136,7 @@ public:
 	UE_API const FString& ToString() const;
 
 	// sets the contents of this value from string
-	UE_API bool SetFromString(const FString& InValue);
+	UE_API bool SetFromString(const FString& InValue, const FControlRigOverrideValueErrorPipe::TReportFunction& InReportFunction = nullptr);
 
 	// copies the override value onto a container
 	[[nodiscard]] UE_API bool CopyToSubject(void* InSubjectPtr, const UStruct* InSubjectStruct = nullptr) const;
@@ -195,6 +232,8 @@ private:
 
 	TArray<FPropertyInfo> Properties;
 	TArray<uint8, TAlignedHeapAllocator<16>> DataArray;
+	
+	friend class UModularRigController;
 };
 
 template<>

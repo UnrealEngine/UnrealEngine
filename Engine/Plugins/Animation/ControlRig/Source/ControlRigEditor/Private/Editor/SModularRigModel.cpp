@@ -306,6 +306,14 @@ void SModularRigModel::BindCommands()
 	CommandList->MapAction(Commands.SwapModuleClassItem,
 		FExecuteAction::CreateSP(this, &SModularRigModel::HandleSwapClassForModules),
 		FCanExecuteAction::CreateSP(this, &SModularRigModel::CanSwapModules));
+
+	CommandList->MapAction(Commands.CopyModuleSettings,
+		FExecuteAction::CreateSP(this, &SModularRigModel::HandleCopyModuleSettings),
+		FCanExecuteAction::CreateSP(this, &SModularRigModel::CanCopyModuleSettings));
+
+	CommandList->MapAction(Commands.PasteModuleSettings,
+		FExecuteAction::CreateSP(this, &SModularRigModel::HandlePasteModuleSettings),
+		FCanExecuteAction::CreateSP(this, &SModularRigModel::CanPasteModuleSettings));
 }
 
 FReply SModularRigModel::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -596,6 +604,8 @@ void SModularRigModel::CreateContextMenu()
 					ModulesSection.AddMenuEntry(Commands.MirrorModuleItem);
 					ModulesSection.AddMenuEntry(Commands.ReresolveModuleItem);
 					ModulesSection.AddMenuEntry(Commands.SwapModuleClassItem);
+					ModulesSection.AddMenuEntry(Commands.CopyModuleSettings);
+					ModulesSection.AddMenuEntry(Commands.PasteModuleSettings);
 				}
 			})
 		);
@@ -1192,6 +1202,96 @@ void SModularRigModel::HandleSwapClassForModules(const TArray<FName>& InModuleNa
 		.WidgetArgs(WidgetArgs);
 	
 	SwapModulesDialog->ShowNormal();
+}
+
+bool SModularRigModel::CanCopyModuleSettings() const
+{
+	if(!ControlRigEditor.IsValid())
+	{
+		return false;
+	}
+	return !GetSelectedItems().IsEmpty();
+}
+
+void SModularRigModel::HandleCopyModuleSettings()
+{
+	if (ControlRigBlueprint.IsValid())
+	{
+		TArray<FName> SelectedModuleNames;
+		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+		for (const TSharedPtr<FModularRigTreeElement>& SelectedItem : SelectedItems)
+		{
+			if (SelectedItem.IsValid())
+			{
+				SelectedModuleNames.AddUnique(SelectedItem->ModuleName);
+			}
+		}
+		
+		const UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
+		check(Controller);
+
+		const FString ContentAsString = Controller->ExportModuleSettingsToString(SelectedModuleNames);
+		if(!ContentAsString.IsEmpty())
+		{
+			FPlatformApplicationMisc::ClipboardCopy(*ContentAsString);
+		}
+	}
+}
+
+bool SModularRigModel::CanPasteModuleSettings() const
+{
+	if(!ControlRigEditor.IsValid())
+	{
+		return false;
+	}
+
+	FString ContentAsString;
+	FPlatformApplicationMisc::ClipboardPaste(ContentAsString);
+	if(ContentAsString.IsEmpty())
+	{
+		return false;
+	}
+
+	FControlRigOverrideValueErrorPipe ErrorPipe;
+	FModularRigModuleSettingsSetForClipboard Content;
+	FModularRigModuleSettingsSetForClipboard::StaticStruct()->ImportText(*ContentAsString, &Content, nullptr, PPF_None, &ErrorPipe, FModularRigModuleSettingsForClipboard::StaticStruct()->GetName(), true);
+	if(ErrorPipe.GetNumErrors() > 0)
+	{
+		return false;
+	}
+	
+	return GetSelectedItems().Num() == Content.Settings.Num();
+}
+
+void SModularRigModel::HandlePasteModuleSettings()
+{
+	if (ControlRigBlueprint.IsValid())
+	{
+		FString ContentAsString;
+		FPlatformApplicationMisc::ClipboardPaste(ContentAsString);
+		if(ContentAsString.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<FName> SelectedModuleNames;
+		const TArray<TSharedPtr<FModularRigTreeElement>> SelectedItems = GetSelectedItems();
+		for (const TSharedPtr<FModularRigTreeElement>& SelectedItem : SelectedItems)
+		{
+			if (SelectedItem.IsValid())
+			{
+				SelectedModuleNames.AddUnique(SelectedItem->ModuleName);
+			}
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("ModularRigModelResolveConnector", "Resolve Connector"));
+
+		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
+		check(Controller);
+
+		(void)Controller->ImportModuleSettingsFromString(ContentAsString, SelectedModuleNames);
+	}
+
 }
 
 void SModularRigModel::HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)

@@ -1446,6 +1446,12 @@ FName UModularRigController::RenameModule(const FName& InModuleName, const FName
 		};
 	}
 
+	// fix overrides
+	for(FControlRigOverrideValue& Override : Module->ConfigOverrides)
+	{
+		Override.SubjectKey = Module->Name;
+	}
+
 	// make sure to update our backwards compat code from path to module name
 	for(TPair<FRigHierarchyModulePath, FName>& Pair : Model->PreviousModulePaths)
 	{
@@ -2039,6 +2045,280 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 #if WITH_EDITOR
 	TransactionPtr.Reset();
 #endif
+}
+
+FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModuleNames) const
+{
+	FModularRigModuleSettingsSetForClipboard Content;
+	for(const FName& ModuleName : InModuleNames)
+	{
+		if(const FRigModuleReference* Module = FindModule(ModuleName))
+		{
+			if(Content.Settings.Contains(ModuleName))
+			{
+				continue;
+			}
+			
+			const UClass* ControlRigClass = Module->Class.Get();
+			if(!ControlRigClass)
+			{
+				UE_LOG(LogControlRig, Error, TEXT("Module '%s' does not have a valid control rig class (%s) associated."), *ModuleName.ToString(), *Module->Class.ToString());
+				return FString();
+			}
+
+			FModularRigModuleSettingsForClipboard& Settings = Content.Settings.Add(ModuleName);
+			
+			Settings.ModuleClass = Module->Class.ToSoftObjectPath();
+
+			// store the overrides as configured by the user
+			for(const FControlRigOverrideValue& Override : Module->ConfigOverrides)
+			{
+				if(Override.IsValid())
+				{
+					Settings.Overrides.Add(Override.GetPath(), Override.ToString());
+				}
+			}
+
+			// also store all of the defaults for the rig (including the changes introduced by the current overrides
+			const UControlRig* CDO = ControlRigClass->GetDefaultObject<UControlRig>();
+			for (TFieldIterator<FProperty> PropertyIt( ControlRigClass ); PropertyIt; ++PropertyIt)
+			{
+				const FProperty* Property = *PropertyIt;
+				if(Property->IsNative())
+				{
+					continue;
+				}
+
+				const FString PropertyPath = Property->GetName();
+
+				// store the default
+				const FControlRigOverrideValue Default(PropertyPath, ControlRigClass, CDO);
+				if(Default.IsValid())
+				{
+					Settings.Defaults.Add(Default.GetPath(), Default.ToString());
+				}
+			}
+
+			// store the bindings as well
+			Settings.Bindings = Module->Bindings;
+		}
+		else
+		{
+			UE_LOG(LogControlRig, Error, TEXT("Module '%s' not found."), *ModuleName.ToString());
+			return FString();
+		}
+	}
+
+	FString ContentAsString;
+	FModularRigModuleSettingsSetForClipboard::StaticStruct()->ExportText(ContentAsString, &Content, &Content, nullptr, PPF_None, nullptr);
+	return ContentAsString; 
+}
+
+bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TArray<FName> InOptionalModuleNames, bool bSetupUndo)
+{
+	FControlRigOverrideValueErrorPipe ErrorPipe(ELogVerbosity::Warning, [this](const TCHAR* V, ELogVerbosity::Type Verbosity)
+	{
+		UE_LOG(LogControlRig, Warning, TEXT("Error during import: %s"), V);
+	});
+	
+	FModularRigModuleSettingsSetForClipboard Content;
+	FModularRigModuleSettingsSetForClipboard::StaticStruct()->ImportText(*InContent, &Content, nullptr, PPF_None, &ErrorPipe, FModularRigModuleSettingsForClipboard::StaticStruct()->GetName(), true);
+	if(ErrorPipe.GetNumErrors() > 0)
+	{
+		return false;
+	}
+
+	TArray<FName> ContentModuleNames;
+	Content.Settings.GenerateKeyArray(ContentModuleNames);
+
+	const TArray<FName> ModuleNames = InOptionalModuleNames.IsEmpty() ? ContentModuleNames : InOptionalModuleNames;
+	if(ModuleNames.Num() != ContentModuleNames.Num())
+	{
+		UE_LOG(LogControlRig, Error, TEXT("The number of modules selected (%d) doesn't match the number of modules on the clipboard (%d)."), ModuleNames.Num(), ContentModuleNames.Num());
+		return false;
+	}
+	
+	TMap<FName, FName> ModuleNameLookup, InvModuleNameLookup;
+	for(int32 Index=0;Index<ModuleNames.Num();Index++)
+	{
+		ModuleNameLookup.Add(ModuleNames[Index], ContentModuleNames[Index]);
+		InvModuleNameLookup.Add(ContentModuleNames[Index], ModuleNames[Index]);
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if (bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("ModularRigController", "ImportModuleSettingsTransaction", "Import Module Settings"), !GIsTransacting);
+	}
+#endif
+
+	TArray<FName> AffectedModules;
+	auto RecordChange = [this, &AffectedModules](const FName& InModuleName)
+	{
+#if WITH_EDITOR
+		if(UBlueprint* Blueprint = Cast<UBlueprint>(GetOuter()))
+		{
+			Blueprint->Modify();
+		}
+#endif
+		AffectedModules.AddUnique(InModuleName);
+	};
+
+	Notify(EModularRigNotification::InteractionBracketOpened, nullptr);
+
+	for(const FName& InputModuleName : ModuleNames)
+	{
+		if(FRigModuleReference* Module = FindModule(InputModuleName))
+		{
+			const FName& ModuleName = ModuleNameLookup.FindChecked(InputModuleName);
+			
+			if(!Content.Settings.Contains(ModuleName))
+			{
+				UE_LOG(LogControlRig, Error, TEXT("There are no settings provided in the content for module '%s'."), *ModuleName.ToString());
+				continue;
+			}
+
+			const UClass* ControlRigClass = Module->Class.Get();
+			if(!ControlRigClass)
+			{
+				UE_LOG(LogControlRig, Error, TEXT("Module '%s' does not have a valid control rig class (%s) associated."), *ModuleName.ToString(), *Module->Class.ToString());
+				return false;
+			}
+			
+			if(Module->Class.ToSoftObjectPath() != Content.Settings.FindChecked(ModuleName).ModuleClass)
+			{
+				UE_LOG(LogControlRig, Warning, TEXT("Classes for Module '%s' don't match between the current rig and the clipboard content. Still attempting to apply settings."), *ModuleName.ToString());
+			}
+
+			// remove all overrides
+			if(!Module->ConfigOverrides.IsEmpty())
+			{
+				RecordChange(Module->Name);
+				Module->ConfigOverrides.Reset();
+			}
+
+			FModularRigModuleSettingsForClipboard& Settings = Content.Settings.FindChecked(ModuleName);
+
+			// first compare if the defaults are different between the copied content and now
+			const UControlRig* CDO = CastChecked<UControlRig>(ControlRigClass->GetDefaultObject());
+
+			UControlRig* TemporaryRig = NewObject<UControlRig>(GetTransientPackage(), ControlRigClass);
+
+			for(const TPair<FString,FString>& Pair : Settings.Defaults)
+			{
+				// if we have a top level override - let's not worry about this one
+				if(Settings.Overrides.Contains(Pair.Key))
+				{
+					continue;
+				}
+
+				const FControlRigOverrideValueErrorPipe::TReportFunction ReportFunction = [ModuleName, Pair](const TCHAR* V, ELogVerbosity::Type Verbosity)
+				{
+					UE_LOG(LogControlRig, Warning, TEXT("Problem during import of property '%s' for module '%s': %s"), *Pair.Key, *ModuleName.ToString(), V);
+				};
+
+				const FControlRigOverrideValue CopiedDefault(Pair.Key, ControlRigClass, Pair.Value, Module->Name, ReportFunction);
+				if(!CopiedDefault.IsValid())
+				{
+					UE_LOG(LogControlRig, Warning, TEXT("Cannot apply top level override Module '%s' with path '%s'."), *ModuleName.ToString(), *Pair.Key);
+					continue;
+				}
+				
+				const FControlRigOverrideValue DefaultOverride(CopiedDefault.GetPath(), ControlRigClass, CDO, Module->Name);
+				if(DefaultOverride.Identical(CopiedDefault))
+				{
+					continue;
+				}
+				
+				// copy the original default to the temporary rig
+				CopiedDefault.CopyToUObject(TemporaryRig);
+
+				// copy all other overrides that potentially sit under there
+				for(const TPair<FString,FString>& OverridePair : Settings.Overrides)
+				{
+					if(!FControlRigOverrideContainer::IsChildPathOf(OverridePair.Key, DefaultOverride.GetPath()))
+					{
+						continue;
+					}
+					const FControlRigOverrideValue ChildOverride(OverridePair.Key, ControlRigClass, OverridePair.Value, Module->Name, ReportFunction);
+					if(!ChildOverride.IsValid())
+					{
+						continue;
+					}
+
+					ChildOverride.CopyToUObject(TemporaryRig);
+				}
+
+				// construct the new override from the temporary rig, combining the copied default and any additional child override
+				const FControlRigOverrideValue CombinedOverride(CopiedDefault.GetPath(), ControlRigClass, TemporaryRig, Module->Name);
+				if(!CombinedOverride.IsValid())
+				{
+					continue;
+				}
+				
+				RecordChange(Module->Name);
+				Module->ConfigOverrides.Add(CombinedOverride);
+			}
+			
+			// now apply all of the user provided overrides as well
+			for(const TPair<FString,FString>& Pair : Settings.Overrides)
+			{
+				const FControlRigOverrideValueErrorPipe::TReportFunction ReportFunction = [ModuleName, Pair](const TCHAR* V, ELogVerbosity::Type Verbosity)
+				{
+					UE_LOG(LogControlRig, Warning, TEXT("Problem during import of property '%s' for module '%s': %s"), *Pair.Key, *ModuleName.ToString(), V);
+				};
+				
+				const FControlRigOverrideValue UserProvidedOverride(Pair.Key, ControlRigClass, Pair.Value, Module->Name, ReportFunction);
+				if(!UserProvidedOverride.IsValid())
+				{
+					UE_LOG(LogControlRig, Warning, TEXT("Cannot apply top level override Module '%s' with path '%s'."), *ModuleName.ToString(), *Pair.Key);
+					continue;
+				}
+
+				// this fails in case there's already an override on the parent property path.
+				// if there's already an override on .Color, the secondary override on say .Color.R is ignored.
+				RecordChange(Module->Name);
+				Module->ConfigOverrides.Add(UserProvidedOverride);
+			}
+
+			Module->Bindings.Reset();
+
+			// apply the bindings
+			for(const TPair<FName, FString>& Pair : Settings.Bindings)
+			{
+				// potentially remap the source path within the provided set
+				FRigHierarchyModulePath Path = Pair.Value;
+				if(const FName* RemappedName = InvModuleNameLookup.Find(Path.GetModuleFName()))
+				{
+					Path.SetModuleName(*RemappedName);
+				}
+				RecordChange(Module->Name);
+				if(!BindModuleVariable(Module->Name, Pair.Key, Path.GetPath(), bSetupUndo))
+				{
+					UE_LOG(LogControlRig, Warning, TEXT("Cannot recreate binding for module '%s', property '%s' to '%s'."), *Module->Name.ToString(), *Pair.Key.ToString(), *Path.GetPath());
+				}
+			}
+		}
+	}
+
+#if WITH_EDITOR
+	TransactionPtr.Reset();
+#endif
+
+	if(!AffectedModules.IsEmpty())
+	{
+		for(const FName& ModuleName : AffectedModules)
+		{
+			if(const FRigModuleReference* Module = FindModule(ModuleName))
+			{
+				Notify(EModularRigNotification::ModuleConfigValueChanged, Module);
+			}
+		}
+	}
+	Notify(EModularRigNotification::InteractionBracketClosed, nullptr);
+
+	return !AffectedModules.IsEmpty();
 }
 
 void UModularRigController::SanitizeName(FRigName& InOutName, bool bAllowNameSpaces)
