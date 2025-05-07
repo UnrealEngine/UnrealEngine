@@ -79,10 +79,10 @@ private:
 #endif
 
 public:
-	// UObject Owner Cluster Index
-	int32 ClusterRootIndex;
 	// Weak Object Pointer Serial number associated with the object
 	int32 SerialNumber;
+	// UObject Owner Cluster Index
+	int32 ClusterRootIndex;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// Globally unique id of this object
@@ -105,8 +105,8 @@ public:
 #else
 		, ObjectPtrLow(0)
 #endif
-		, ClusterRootIndex(0)
 		, SerialNumber(0)
+		, ClusterRootIndex(0)
 #if ENABLE_STATNAMEDEVENTS_UOBJECT
 		, StatIDStringStorage(nullptr)
 #endif
