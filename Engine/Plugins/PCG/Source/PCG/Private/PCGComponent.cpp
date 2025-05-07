@@ -2189,7 +2189,9 @@ void UPCGComponent::RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGCh
 		return;
 	}
 
-	if (ChangeType == EPCGChangeType::Cosmetic || ChangeType == EPCGChangeType::None)
+	if (ChangeType == EPCGChangeType::Cosmetic ||
+		ChangeType == EPCGChangeType::GraphCustomization ||
+		ChangeType == EPCGChangeType::None)
 	{
 		// If it is a cosmetic change (or no change), nothing to do
 		return;

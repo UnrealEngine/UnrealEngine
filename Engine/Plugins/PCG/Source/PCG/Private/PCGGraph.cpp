@@ -1715,7 +1715,7 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		}
 	}
 
-	if (ChangeType != EPCGChangeType::Cosmetic)
+	if ((ChangeType & ~(EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization)) != EPCGChangeType::None)
 	{
 		{
 			// Graph settings, nodes, graph structure can all change the higen grid sizes.
