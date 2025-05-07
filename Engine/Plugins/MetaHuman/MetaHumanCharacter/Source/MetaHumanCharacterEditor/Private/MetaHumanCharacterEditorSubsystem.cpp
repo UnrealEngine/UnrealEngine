@@ -3309,6 +3309,11 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		}
 	}
 
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		UE::MetaHuman::Analytics::RecordImportBodyDNAEvent(InMetaHumanCharacter);
+	}
+
 	return ErrorCode;
 }
 

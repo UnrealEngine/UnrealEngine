@@ -121,6 +121,7 @@ void Record##FuncName##Event(TNotNull<const UMetaHumanCharacter*> InMetaHumanCha
 	DEFINE_RECORD_EVENT(SaveBodyDNA, SaveBodyDNA);
 	DEFINE_RECORD_EVENT(SaveHighResolutionTextures, SaveHighResolutionTextures);
 	DEFINE_RECORD_EVENT(ImportFaceDNA, ImportFaceDNA);
+	DEFINE_RECORD_EVENT(ImportBodyDNA, ImportBodyDNA);
 	DEFINE_RECORD_EVENT(CreateMeshFromDNA, CreateMeshFromDNA);
 	
 	

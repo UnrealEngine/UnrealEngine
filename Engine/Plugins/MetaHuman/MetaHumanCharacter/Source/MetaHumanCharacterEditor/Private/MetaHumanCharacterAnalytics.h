@@ -29,4 +29,5 @@ namespace UE::MetaHuman::Analytics
 	void RecordWardrobeItemPreparedEvent(const FName& ItemSlotName, const FName& ItemAssetName);
 	void RecordWardrobeItemWornEvent(const FName& ItemSlotName, const FName& ItemAssetName);
 	void RecordImportFaceDNAEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
+	void RecordImportBodyDNAEvent(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
 }
