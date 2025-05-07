@@ -11,6 +11,7 @@ UFractureSettings::UFractureSettings(const FObjectInitializer& ObjInit)
 	, ExplodeAmount(0.0)
 	, FractureLevel(-1)
 	, bHideUnselected(false)
+	, SelectionDisplayMode(EFractureSelectionDisplayMode::Highlight)
 {}
 
 #endif

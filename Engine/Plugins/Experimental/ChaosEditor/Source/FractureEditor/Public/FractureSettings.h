@@ -9,6 +9,17 @@
 
 class UGeometryCollection;
 
+UENUM()
+enum class EFractureSelectionDisplayMode : uint8
+{
+	/** Use a glow material to highlight the selection - Nanite Geometry Collection will ignore it and use bounding boxes instead */
+	Highlight,
+
+	/** Use bounding boxes to show selection - Nanite Geometry Collection will default to that */
+	BoundingBox,
+};
+
+
 /** Settings specifically related to viewing fractured meshes **/
 UCLASS()
 class UFractureSettings: public UObject
@@ -29,6 +40,10 @@ public:
 	/** When active, only show selected bones */
 	UPROPERTY(EditAnywhere, Category = ViewSettings, meta = (DisplayName = "Hide Unselected"))
 	bool bHideUnselected;
+
+	/** How to display the selection in the viewport */
+	UPROPERTY(EditAnywhere, Category = ViewSettings, meta = (DisplayName = "Highlight Selected"))
+	EFractureSelectionDisplayMode SelectionDisplayMode;
 
 	UPROPERTY(VisibleAnywhere, Category = ViewSettings)
 	TWeakObjectPtr<const UGeometryCollection> RestCollection = nullptr;
