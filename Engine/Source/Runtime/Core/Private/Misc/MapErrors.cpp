@@ -71,6 +71,7 @@ FLazyName FMapErrors::LODActorNoActorFound(TEXT("LODActorNoActor"));
 FLazyName FMapErrors::InvalidVirtualTextureUsage(TEXT("InvalidVirtualTextureUsage"));
 FLazyName FMapErrors::PrimitiveComponentHasInvalidTranslucentShadowSetting(TEXT("PrimitiveComponentHasInvalidTranslucentShadowSetting"));
 FLazyName FMapErrors::UseFauxOrthoViewPosDeprecation_Warning(TEXT("UseFauxOrthoViewPosDeprecation_Warning"));
+FLazyName FMapErrors::StaticLightWithLumen_Warning(TEXT("StaticLightWithLumen_Warning"));
 
 namespace
 {

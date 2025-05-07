@@ -24,6 +24,7 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "Logging/MessageLog.h"
+#include "Misc/MapErrors.h"
 #include "Misc/UObjectToken.h"
 #include "Components/PointLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -34,12 +35,15 @@
 #include "UObject/UnrealType.h"
 #include "UObject/Package.h"
 #include "WorldPartition/ActorInstanceGuids.h"
+#include "GameFramework/WorldSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LightComponent)
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
 #endif
+
+#define LOCTEXT_NAMESPACE "LightComponent"
 
 #if WITH_EDITOR
 static const TCHAR* GLightSpriteAssetName = TEXT("/Engine/EditorResources/LightIcons/S_LightError.S_LightError");
@@ -855,6 +859,30 @@ void ULightComponent::UpdateLightSpriteTexture()
 	}
 }
 
+void ULightComponent::CheckForErrors()
+{
+	Super::CheckForErrors();
+
+	const bool bUsingStaticLighting = HasStaticLighting() &&
+		!GetWorld()->GetWorldSettings()->bForceNoPrecomputedLighting &&
+		IsStaticLightingAllowed();
+	
+	static const auto CVarDynamicGIMethod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DynamicGlobalIlluminationMethod"));
+	static const auto CVarLumenAllowed = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Lumen.DiffuseIndirect.Allow"));
+
+	const bool bLumenEnabled = CVarDynamicGIMethod->GetValueOnGameThread() == 1 &&
+		CVarLumenAllowed->GetValueOnGameThread() &&
+		DoesPlatformSupportLumenGI(GetScene()->GetShaderPlatform()) &&
+		DoesProjectSupportLumenGI(GetScene()->GetShaderPlatform());
+
+	if (bUsingStaticLighting && bLumenEnabled)
+	{
+		FMessageLog("MapCheck").Warning()
+				->AddToken(FUObjectToken::Create(this))
+				->AddToken(FTextToken::Create(LOCTEXT( "MapCheck_Message_StaticLightWithLumen", "is using static lighting while Lumen is enabled. Static lights will fail to render." )))
+				->AddToken(FMapErrorToken::Create(FMapErrors::StaticLightWithLumen_Warning));
+	}
+}
 #endif // WITH_EDITOR
 
 void ULightComponent::BeginDestroy()
@@ -1760,3 +1788,5 @@ static FAutoConsoleCommand ToggleLightCmd(
 	ECVF_Cheat
 	);
 
+
+#undef LOCTEXT_NAMESPACE

@@ -158,6 +158,9 @@ struct FMapErrors
 	/** bUseFauxOrthoViewPos has been deprecated. Property will be lost on re-save. */
 	static CORE_API FLazyName UseFauxOrthoViewPosDeprecation_Warning;
 
+	/** {LightComponent} is using static lighting while Lumen is enabled. Static lights will fail to render. */
+	static CORE_API FLazyName StaticLightWithLumen_Warning;
+
 	/** Navigation */
 
 	/** Paths need to be rebuilt: **TODO** */
