@@ -55,6 +55,9 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	EngineShowFlags.SetDepthOfField(true);
 
 	ChangeRenderQuality(InCharacter.Get()->ViewportSettings.RenderingQuality);
+
+	// Use the Min float value as a flag to indicate the last camera yaw is not valid
+	LastCameraYaw = TNumericLimits<float>::Min();
 }
 
 void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
@@ -74,21 +77,21 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 			FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, /*bInRotate*/ true);
 		}
 		bIsViewportFramed = true;
-
-		// Make sure orbit is enabled before reading the value 
-		ToggleOrbitCamera(true);
-		LastCameraYaw = GetViewTransform().GetRotation().Yaw;
 	}
 
-	// Rotate the light rig with the camera
-	if (bIsViewportFramed)
+	// Rotate the light rig with the camera if in orbit mode
+	if (bUsingOrbitCamera)
 	{
+		if (LastCameraYaw == TNumericLimits<float>::Min())
+		{
+			// Get the value of the camera yaw the first time the camera changes to orbit mode
+			LastCameraYaw = GetViewTransform().GetRotation().Yaw;
+		}
+
 		if (UWorld* World = GetPreviewScene()->GetWorld())
 		{
-			// Make sure orbit is enabled before reading the value
-			ToggleOrbitCamera(true);
 			const float CurrentCameraYaw = GetViewTransform().GetRotation().Yaw;
-			const float DeltaCameraYaw = LastCameraYaw - CurrentCameraYaw;			
+			const float DeltaCameraYaw = LastCameraYaw - CurrentCameraYaw;
 
 			if (DeltaCameraYaw != 0.0f)
 			{
@@ -105,11 +108,12 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 							FRotator ParentRotation = ParentActor->GetActorRotation();
 							ParentRotation.Yaw += DeltaCameraYaw;
 							ParentActor->SetActorRotation(ParentRotation);
+							break;
 						}
 					}
 				}
 			}
-			
+
 			LastCameraYaw = CurrentCameraYaw;
 		}
 	}
