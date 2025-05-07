@@ -63,6 +63,24 @@ void UCineAssemblyNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 			return FText::GetEmpty();
 		};
 
+	auto ParentTokenFunc = [](TWeakObjectPtr<UCineAssembly> InAssembly) -> FText
+		{
+			if (InAssembly.IsValid() && InAssembly->ParentAssembly.IsValid())
+			{
+				return FText::FromString(InAssembly->ParentAssembly.GetAssetName());
+			}
+			return FText::GetEmpty();
+		};
+
+	auto ProductionTokenFunc = [](TWeakObjectPtr<UCineAssembly> InAssembly) -> FText
+		{
+			if (InAssembly.IsValid() && InAssembly->Production.IsValid())
+			{
+				return FText::FromString(InAssembly->ProductionName);
+			}
+			return FText::GetEmpty();
+		};
+
 	FNamingTokenData AssemblyNameToken;
 	AssemblyNameToken.TokenKey = TEXT("assembly");
 	AssemblyNameToken.DisplayName = LOCTEXT("AssemblyNameToken", "Assembly Name");
@@ -78,9 +96,21 @@ void UCineAssemblyNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 	LevelToken.DisplayName = LOCTEXT("TargetLevelTokenName", "Target Level");
 	LevelToken.TokenProcessorNative.BindLambda([this, LevelTokenFunc]() { return ExecuteTokenFunc(LevelTokenFunc); });
 
+	FNamingTokenData ParentToken;
+	ParentToken.TokenKey = TEXT("parent");
+	ParentToken.DisplayName = LOCTEXT("ParentTokenName", "Parent Assembly");
+	ParentToken.TokenProcessorNative.BindLambda([this, ParentTokenFunc]() { return ExecuteTokenFunc(ParentTokenFunc); });
+
+	FNamingTokenData ProductionToken;
+	ProductionToken.TokenKey = TEXT("production");
+	ProductionToken.DisplayName = LOCTEXT("ProductionTokenName", "Production");
+	ProductionToken.TokenProcessorNative.BindLambda([this, ProductionTokenFunc]() { return ExecuteTokenFunc(ProductionTokenFunc); });
+
 	Tokens.Add(AssemblyNameToken);
 	Tokens.Add(SchemaToken);
 	Tokens.Add(LevelToken);
+	Tokens.Add(ParentToken);
+	Tokens.Add(ProductionToken);
 }
 
 void UCineAssemblyNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)
@@ -114,6 +144,13 @@ void UCineAssemblyNamingTokens::AddMetadataToken(const FString& InTokenKey)
 				FString ValueString;
 				if (InAssembly->GetMetadataAsString(InTokenKey, ValueString))
 				{
+					// Test if the value string could be an object path, and if it is, return just the filename instead of the full path
+					FSoftObjectPath ObjectPath = FSoftObjectPath(ValueString);
+					if (ObjectPath.IsValid())
+					{
+						ValueString = FPaths::GetBaseFilename(ValueString);
+					}
+
 					return FText::FromString(ValueString);
 				}
 			}

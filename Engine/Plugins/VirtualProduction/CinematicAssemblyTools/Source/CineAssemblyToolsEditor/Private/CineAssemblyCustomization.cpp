@@ -129,6 +129,8 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 			continue;
 		}
 
+		CustomizedCineAssembly->AddMetadataNamingToken(MetadataDesc.Key);
+
 		TSharedPtr<SWidget> ValueWidget;
 		if (MetadataDesc.Type == ECineAssemblyMetadataType::String)
 		{
@@ -411,6 +413,7 @@ TSharedRef<SWidget> FCineAssemblyCustomization::BuildProductionNameMenu()
 			{ 
 				CustomizedCineAssembly->Modify();
 				CustomizedCineAssembly->Production = FGuid();
+				CustomizedCineAssembly->ProductionName = TEXT("None");
 			})),
 		NAME_None,
 		EUserInterfaceActionType::None
@@ -430,6 +433,7 @@ TSharedRef<SWidget> FCineAssemblyCustomization::BuildProductionNameMenu()
 				{
 					CustomizedCineAssembly->Modify();
 					CustomizedCineAssembly->Production = Production.ProductionID;
+					CustomizedCineAssembly->ProductionName = Production.ProductionName;
 				})),
 			NAME_None,
 			EUserInterfaceActionType::None

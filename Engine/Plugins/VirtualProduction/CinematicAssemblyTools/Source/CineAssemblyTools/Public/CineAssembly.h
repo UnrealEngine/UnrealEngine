@@ -102,15 +102,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
 	CINEASSEMBLYTOOLS_API bool GetMetadataAsNumber(FString InKey, double& OutValue) const;
 
+	/** Adds a new metadata key to the list of supported naming tokens for assemblies */
+	CINEASSEMBLYTOOLS_API void AddMetadataNamingToken(const FString& InKey);
+
 private:
 	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
 	CINEASSEMBLYTOOLS_API void ChangeSchema(UCineAssemblySchema* InSchema);
 
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
-
-	/** Adds a new metadata key to the list of supported naming tokens for assemblies */
-	void AddMetadataNamingToken(const FString& InKey);
 
 public:
 	/** The assembly name, which supports tokens */
@@ -136,6 +136,10 @@ public:
 	/** The ID of the Cinematic Production that this assembly is associated with */
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FGuid Production;
+
+	/** The name of the Cinematic Production that this assembly is associated with */
+	UPROPERTY()
+	FString ProductionName;
 
 	/** Array of template names (possibly containing tokens), based on the schema, used to create the SubAssemblies */
 	UPROPERTY()
