@@ -14,10 +14,7 @@ namespace Chaos
 		const FPBDRigidParticleHandle* RigidParticle = Particle->CastToRigidParticle();
 		const FKinematicGeometryParticleHandle* KinematicParticle = Particle->CastToKinematicParticle();
 
-		// NOTE: IsDynamic() is true whether the particle is awake or asleep.
-		// In the solver, we want sleeping particles to behave like kinematics
-		// since they do not experience any positional impulse and position correction.
-		if ((RigidParticle != nullptr) && RigidParticle->IsDynamic() && !RigidParticle->IsSleeping())
+		if ((RigidParticle != nullptr) && RigidParticle->IsDynamic())
 		{
 			// Dynamic particle
 			SolverBody.SetX(RigidParticle->XCom());
@@ -26,11 +23,25 @@ namespace Chaos
 			SolverBody.SetQ(RigidParticle->QCom());
 			SolverBody.SetCoM(RigidParticle->CenterOfMass());
 			SolverBody.SetRoM(RigidParticle->RotationOfMass());
-			SolverBody.SetV(RigidParticle->GetV());
-			SolverBody.SetW(RigidParticle->GetW());
-			SolverBody.SetInvM(RigidParticle->InvM());
-			SolverBody.SetInvILocal(RigidParticle->ConditionedInvI());
-			// Note: SetInvILocal also calculates InvI for dynamic
+			if (!RigidParticle->IsSleeping()) // Awake
+			{
+				SolverBody.SetV(RigidParticle->GetV());
+				SolverBody.SetW(RigidParticle->GetW());
+				SolverBody.SetInvM(RigidParticle->InvM());
+				SolverBody.SetInvILocal(RigidParticle->ConditionedInvI());
+				// Note: SetInvILocal also calculates InvI for dynamic
+			}
+			else // Sleeping
+			{
+				// In the solver, we want sleeping particles to behave like kinematics
+				// since they do not experience any positional impulse and position correction.
+				// Thus, we set velocity, mass, and inertia to zero while using the position and orientation of the rigid particle.
+				SolverBody.SetV(FVec3(0));
+				SolverBody.SetW(FVec3(0));
+				SolverBody.SetInvM(0);
+				SolverBody.SetInvILocal(FVec3(0));	// Note: does not set InvI for Kinematic
+				SolverBody.SetInvI(FMatrix33(0));
+			}
 		}
 		else
 		{
