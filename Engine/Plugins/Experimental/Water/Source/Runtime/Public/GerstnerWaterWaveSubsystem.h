@@ -10,7 +10,7 @@ struct FResourceSizeEx;
 class FWaterViewExtension;
 
 /** UGerstnerWaterWaveSubsystem manages all UGerstnerWaterWaves objects, regardless of which world they belong to (it's a UEngineSubsystem) */
-UCLASS()
+UCLASS(MinimalAPI)
 class UGerstnerWaterWaveSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
@@ -19,16 +19,16 @@ public:
 	UGerstnerWaterWaveSubsystem();
 
 	// UEngineSubsystem implementation
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	WATER_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	WATER_API virtual void Deinitialize() override;
 
-	void Register(FWaterViewExtension* ViewExtension);
-	void Unregister(FWaterViewExtension* ViewExtension);
+	WATER_API void Register(FWaterViewExtension* ViewExtension);
+	WATER_API void Unregister(FWaterViewExtension* ViewExtension);
 
-	void RebuildGPUData() { bRebuildGPUData = true; }
+	WATER_API void RebuildGPUData() { bRebuildGPUData = true; }
 
 	//~ Begin UObject Interface.	
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	WATER_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject Interface
 
 private:

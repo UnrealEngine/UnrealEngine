@@ -28,14 +28,14 @@ public:
 	virtual void PreRenderBasePass_RenderThread(FRDGBuilder& GraphBuilder, bool bDepthBufferIsPopulated) override;
 	// End FSceneViewExtensionBase implementation
 
-	void MarkWaterInfoTextureForRebuild(const UE::WaterInfo::FRenderingContext& RenderContext);
+	WATER_API void MarkWaterInfoTextureForRebuild(const UE::WaterInfo::FRenderingContext& RenderContext);
 
-	void MarkGPUDataDirty();
+	WATER_API void MarkGPUDataDirty();
 
-	void AddWaterZone(AWaterZone* InWaterZone);
-	void RemoveWaterZone(AWaterZone* InWaterZone);
+	WATER_API void AddWaterZone(AWaterZone* InWaterZone);
+	WATER_API void RemoveWaterZone(AWaterZone* InWaterZone);
 
-	bool GetZoneLocation(const AWaterZone* InWaterZone, int32 PlayerIndex, FVector& OutLocation) const;
+	WATER_API bool GetZoneLocation(const AWaterZone* InWaterZone, int32 PlayerIndex, FVector& OutLocation) const;
 
 	void CreateSceneProxyQuadtrees(FWaterMeshSceneProxy* SceneProxy);
 

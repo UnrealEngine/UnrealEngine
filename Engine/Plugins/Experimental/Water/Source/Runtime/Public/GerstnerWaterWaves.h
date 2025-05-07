@@ -177,17 +177,17 @@ public:
 	UGerstnerWaterWaves();
 	
 	/** Returns the maximum wave height that can be reached by those waves */
-	virtual float GetMaxWaveHeight() const override { return MaxWaveHeight; }
+	WATER_API virtual float GetMaxWaveHeight() const override { return MaxWaveHeight; }
 
 	/** Computes the raw wave perturbation of the water height/normal */
-	virtual float GetWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime, FVector& OutNormal) const override;
+	WATER_API virtual float GetWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime, FVector& OutNormal) const override;
 
 	/** Computes the raw wave perturbation of the water height only (simple version : faster computation) */
-	virtual float GetSimpleWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime) const override;
+	WATER_API virtual float GetSimpleWaveHeightAtPosition(const FVector& InPosition, float InWaterDepth, float InTime) const override;
 
 	/** Computes the attenuation factor to apply to the raw wave perturbation. Attenuates : normal/wave height/max wave height. 
 	Should match the GPU version (ComputeWaveDepthAttenuationFactor) */
-	virtual float GetWaveAttenuationFactor(const FVector& InPosition, float InWaterDepth, float InTargetWaveMaskDepth) const override;
+	WATER_API virtual float GetWaveAttenuationFactor(const FVector& InPosition, float InWaterDepth, float InTargetWaveMaskDepth) const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = Waves)
 	TObjectPtr<UGerstnerWaterWaveGeneratorBase> GerstnerWaveGenerator;
@@ -200,7 +200,7 @@ protected:
 	float MaxWaveHeight;
 
 public:
-	const TArray<FGerstnerWave>& GetGerstnerWaves() const { return GerstnerWaves; }
+	WATER_API const TArray<FGerstnerWave>& GetGerstnerWaves() const { return GerstnerWaves; }
 
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 #if WITH_EDITOR
