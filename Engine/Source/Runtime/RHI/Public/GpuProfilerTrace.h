@@ -9,7 +9,7 @@
 #include "UObject/NameTypes.h"
 
 #ifndef RHI_NEW_GPU_PROFILER
-#define RHI_NEW_GPU_PROFILER 1
+#define RHI_NEW_GPU_PROFILER 0
 #endif
 
 #if !defined(GPUPROFILERTRACE_ENABLED)
