@@ -426,6 +426,14 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		
 		if (!bAllReady)
 		{
+#if UE_ENABLE_DEBUG_DRAWING
+			if (PCGSystemSwitches::CVarPCGDebugDrawGeneratedCells.GetValueOnGameThread())
+			{
+				FColor DebugColor = FColor::Yellow;
+				PCGHelpers::DebugDrawGenerationVolume(InContext, &DebugColor);
+			}
+#endif
+
 			// Sleep until next frame, no use spinning on this.
 			Context->bIsPaused = true;
 			FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = InContext->GetOrCreateHandle()]()

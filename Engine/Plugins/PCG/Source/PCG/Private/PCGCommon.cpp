@@ -107,6 +107,13 @@ namespace PCGSystemSwitches
 		TEXT("pcg.Experimental.ReleaseTransientResourcesEarly"),
 		false,
 		TEXT("Aggressively release transient (esp. GPU) data when possible."));
+
+#if UE_ENABLE_DEBUG_DRAWING 
+	TAutoConsoleVariable<bool> CVarPCGDebugDrawGeneratedCells(
+		TEXT("pcg.GraphExecution.DebugDrawGeneratedCells"),
+		false,
+		TEXT("Draws debug boxes around any cell that is executing, colored by grid level, and in PIE/standalone labels grid size and coords."));
+#endif // UE_ENABLE_DEBUG_DRAWING 
 }
 
 namespace PCGHiGenGrid

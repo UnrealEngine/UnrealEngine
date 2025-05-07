@@ -173,6 +173,10 @@ namespace PCGHelpers
 			::ExecuteOnGameThread(DebugName, std::forward<FunctorType>(Functor));
 		}
 	}
+
+#if UE_ENABLE_DEBUG_DRAWING 
+	PCG_API void DebugDrawGenerationVolume(FPCGContext* InContext, const FColor* InOverrideColor = nullptr);
+#endif
 }
 
 /** Holds function prototypes used to match against actor function signatures. */

@@ -10,6 +10,7 @@
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
 #include "Grid/PCGPartitionActor.h"
+#include "Helpers/PCGActorHelpers.h"
 
 #include "Components/BillboardComponent.h"
 #include "Landscape.h"
@@ -742,6 +743,57 @@ namespace PCGHelpers
 
 		return RandomIndices;
 	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	void DebugDrawGenerationVolume(FPCGContext* InContext, const FColor* InOverrideColor)
+	{
+		if (!InContext || !InContext->ExecutionSource.IsValid())
+		{
+			return;
+		}
+
+		const UPCGComponent* Component = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
+		const FColor Color = InOverrideColor ? *InOverrideColor : FColor::MakeRandomSeededColor(Component ? (2 + Component->GetGenerationGridSize()) : 0);
+
+		PCGHelpers::ExecuteOnGameThread(TEXT("Execution debug"), [ExecutionSource = InContext->ExecutionSource, Color]()
+		{
+			UWorld* World = ExecutionSource.IsValid() ? ExecutionSource->GetExecutionState().GetWorld() : nullptr;
+			if (!World)
+			{
+				return;
+			}
+
+			const FBox Bounds = ExecutionSource->GetExecutionState().GetBounds();
+			const UPCGComponent* ComponentInner = Cast<UPCGComponent>(ExecutionSource.Get());
+
+			// Unfortunately DrawDebugString does not work in editor.
+			if (ComponentInner && World->IsGameWorld())
+			{
+				FString Text;
+				if (ComponentInner->GetGenerationGrid() == EPCGHiGenGrid::Unbounded)
+				{
+					if (ComponentInner->GetOwner())
+					{
+						Text = ComponentInner->GetOwner()->GetName();
+					}
+				}
+				else
+				{
+					const FIntVector CellCoord = UPCGActorHelpers::GetCellCoord(Bounds.GetCenter(), ComponentInner->GetGenerationGridSize(), ComponentInner->Use2DGrid());
+					Text = FString::Format(TEXT("{0} ({1}, {2}, {3})"), { ComponentInner->GetGenerationGridSize(), CellCoord.X, CellCoord.Y, CellCoord.Z });
+				}
+
+				DrawDebugString(World, Bounds.GetCenter() + FVector(0.0, 0.0, 100.0), Text, /*TestBaseActor=*/nullptr, Color, /*Duration=*/0.0f);
+			}
+
+			DrawDebugBox(World, Bounds.GetCenter(), Bounds.GetExtent(), Color, /*bPersistentLines=*/false, /*LifeTime=*/0.0f);
+
+			// Add additional boxes to visually distinguish this vis and make the wireframe look "thicker".
+			DrawDebugBox(World, Bounds.GetCenter(), Bounds.GetExtent() * FVector(0.95, 1.0, 1.0), Color, /*bPersistentLines=*/false, /*LifeTime=*/0.0f);
+			DrawDebugBox(World, Bounds.GetCenter(), Bounds.GetExtent() * FVector(1.0, 0.95, 1.0), Color, /*bPersistentLines=*/false, /*LifeTime=*/0.0f);
+		});
+	}
+#endif // UE_ENABLE_DEBUG_DRAWING
 }
 
 #undef LOCTEXT_NAMESPACE

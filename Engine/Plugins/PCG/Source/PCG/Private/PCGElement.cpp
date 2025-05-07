@@ -11,12 +11,14 @@
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Graph/PCGGraphCache.h"
+#include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
 #if WITH_EDITOR
 #include "PCGDataVisualization.h"
 #endif
 
+#include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "Utils/PCGExtraCapture.h"
 
@@ -203,6 +205,13 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(EPCGExecutionPhase::Execute);
 				PCG_ELEMENT_EXECUTION_BREAKPOINT();
+
+#if UE_ENABLE_DEBUG_DRAWING 
+				if (PCGSystemSwitches::CVarPCGDebugDrawGeneratedCells.GetValueOnAnyThread())
+				{
+					PCGHelpers::DebugDrawGenerationVolume(Context);
+				}
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 				if (ExecuteInternal(Context))
 				{

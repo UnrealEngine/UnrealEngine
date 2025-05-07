@@ -299,6 +299,7 @@ namespace PCGSystemSwitches
 #endif
 
 	extern PCG_API TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly;
+	extern PCG_API TAutoConsoleVariable<bool> CVarPCGDebugDrawGeneratedCells;
 }
 
 /** Describes space referential for operations that create data */

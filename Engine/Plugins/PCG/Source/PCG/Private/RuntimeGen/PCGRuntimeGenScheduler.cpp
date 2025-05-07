@@ -372,6 +372,10 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		return bIsLoaded;
 	};
 
+#if UE_ENABLE_DEBUG_DRAWING
+	const bool bDebugDrawGenerationSources = PCGSystemSwitches::CVarPCGDebugDrawGeneratedCells.GetValueOnGameThread();
+#endif
+
 	// Collect local components from all partitioned components.
 	for (UPCGComponent* OriginalComponent : Inputs.AllPartitionedComponents)
 	{
@@ -440,6 +444,21 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 				{
 					continue;
 				}
+
+#if UE_ENABLE_DEBUG_DRAWING
+				if (bDebugDrawGenerationSources)
+				{
+					if (TOptional<FVector> Pos = GenSource->GetPosition())
+					{
+						if (const UObject* GenSourceObject = Cast<UObject>(GenSource))
+						{
+							DrawDebugString(World, *GenSourcePositionOptional, GenSourceObject->GetName(), /*TestBaseActor=*/nullptr, FColor::Red, /*Duration=*/0.0f);
+						}
+
+						DrawDebugSphere(World, *GenSourcePositionOptional, MaxGenerationRadius, 64, FColor::Red, /*bPersistentLines=*/false, /*LifeTime=*/0.0f);
+					}
+				}
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 				const FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
 				const FBox OriginalComponentBounds = OriginalComponent->GetGridBounds();
