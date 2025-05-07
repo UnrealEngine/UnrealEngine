@@ -34,7 +34,7 @@ bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const T
 	}
 
 	TSet<FString> UProjects = ExtractUProjectFiles(AssetPaths);
-	TSet<FString> UEFNProjects = ExtractUEFNProjectFiles(AssetPaths);
+	TSet<FString> UEFNProjects = ExtractSubProjectFiles(AssetPaths);
 
 	bValid &= CheckForFilesInUncontrolledCLFile(UProjects, UEFNProjects);
 
@@ -285,7 +285,7 @@ TSet<FString> FCrossChangelistValidator::ExtractUProjectFiles(const TArray<FStri
 }
 
 
-TSet<FString> FCrossChangelistValidator::ExtractUEFNProjectFiles(const TArray<FString>& InFiles)
+TSet<FString> FCrossChangelistValidator::ExtractSubProjectFiles(const TArray<FString>& InFiles)
 {
 	TSet<FString> CheckedDirectories;
 	TSet<FString> ProjectFiles;

@@ -19,6 +19,6 @@ private:
 	TMap<FString, TArray<FString>> LoadUncontrolledCLs(const FString& InFile) const;
 
 	TSet<FString> ExtractUProjectFiles(const TArray<FString>& InFiles);
-	TSet<FString> ExtractUEFNProjectFiles(const TArray<FString>& InFiles);
+	TSet<FString> ExtractSubProjectFiles(const TArray<FString>& InFiles);
 
 };

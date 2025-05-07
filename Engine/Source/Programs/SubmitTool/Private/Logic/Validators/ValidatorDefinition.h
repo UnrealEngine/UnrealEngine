@@ -93,19 +93,18 @@ struct FValidatorDefinition
 	FString NotApplicableToCLMessage;
 
 	///
-	/// DEPRECATED: USE AppliesToCLRegex
+	/// Incompatible with AppliesToCLRegex
 	/// Files with any of these extensions will be included
 	/// 
 	UPROPERTY()
 	TArray<FString> IncludeFilesWithExtension;
 
 	///
-	/// DEPRECATED: USE AppliesToCLRegex
+	/// Incompatible with AppliesToCLRegex
 	///	Only run this validator for files under this directory
 	/// 
 	UPROPERTY()
 	FString IncludeFilesInDirectory;
-	
 
 	///
 	/// Only run this validator for files with this extension under these directories
@@ -224,6 +223,9 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 
 	UPROPERTY()
 	bool bValidateExecutableExists = true;
+
+	UPROPERTY()
+	bool bAllowProcessConcurrency = false;
 
 	///
 	///	Path to the executable that this validator runs
@@ -407,4 +409,16 @@ struct FVirtualizationToolDefinition : public FValidatorRunExecutableDefinition
 
 	UPROPERTY()
 	FString BuildCommandArgs;
+};
+
+USTRUCT()
+struct FEditorCommandletValidatorDefinition : public FValidatorRunExecutableDefinition
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	FString MainProject;
+
+	UPROPERTY()
+	FString EditorRecordsFile;
 };

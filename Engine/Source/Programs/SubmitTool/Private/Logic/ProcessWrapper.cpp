@@ -23,10 +23,7 @@ FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& In
 
 FProcessWrapper::~FProcessWrapper()
 {
-	ProcessHandle = nullptr;
-
-	FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
-	TickerHandle = nullptr;
+	Stop();
 }
 
 bool FProcessWrapper::Start(bool bWaitForExit)
@@ -43,9 +40,12 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 	if (!Pipes->Create())
 	{
 		OutputLine(FString::Format(TEXT("Error creating pipes in process {0}"), { *ProcessName }), EProcessOutputType::ProcessError);
+		ExitCode = 11;
+		bIsComplete = true;
 		return false;
 	}
 
+	bStarted = true;
 	OutputLine(FString::Format(TEXT("Running process {0}: {1} {2}"), { *ProcessName, *Path, *Args }), EProcessOutputType::ProcessInfo);
 
 	ProcessHandle = MakeUnique<FProcHandle>(FPlatformProcess::CreateProc
@@ -65,6 +65,8 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 	if (!ProcessHandle->IsValid())
 	{
 		OutputLine(FString::Format(TEXT("Error creating process {0}"), { *ProcessName }), EProcessOutputType::ProcessError);
+		ExitCode = 11;
+		bIsComplete = true;
 		return false;
 	}
 
@@ -86,15 +88,14 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 
 void FProcessWrapper::Stop()
 {
-	if(!IsRunning())
+	if(IsRunning())
 	{
-		return;
+		OutputLine(FString::Format(TEXT("Process {0} was stopped"), { *ProcessName }), EProcessOutputType::ProcessInfo);
+		FPlatformProcess::TerminateProc(*ProcessHandle, true);
 	}
 
-	OutputLine(FString::Format(TEXT("Process {0} was stopped"), { *ProcessName }), EProcessOutputType::ProcessInfo);
-
-	FPlatformProcess::TerminateProc(*ProcessHandle, true);
-	
+	ExitCode = 10;
+	bIsComplete = true;
 	Cleanup();
 }
 
@@ -122,6 +123,7 @@ bool FProcessWrapper::OnTick(float Delta)
 	// Flush output
 	ReadOutput(true);	
 	FPlatformProcess::GetProcReturnCode(*ProcessHandle, &ExitCode);
+	bIsComplete = true;
 
 	OutputLine(FString::Printf(TEXT("Completed running process %s. Process took %s and exited with code %d"), *ProcessName, *FGenericPlatformTime::PrettyTime(ExecutingTime), ExitCode), EProcessOutputType::ProcessInfo);
 

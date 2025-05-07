@@ -23,7 +23,7 @@ public:
 	virtual void StopInternalValidations() override;
 
 protected:
-	virtual void OnProcessComplete(int32 ReturnCode) override;
+	virtual void OnProcessComplete(const FString& ProcessId, int32 ReturnCode) override;
 	virtual const TArray<FAnalyticsEventAttribute> GetTelemetryAttributes() const override;
 
 private: // methods

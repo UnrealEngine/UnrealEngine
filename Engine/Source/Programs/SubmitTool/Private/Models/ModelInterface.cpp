@@ -16,6 +16,7 @@
 #include "Logic/Validators/PreflightValidator.h"
 #include "Logic/Validators/TagValidator.h"
 #include "Logic/Validators/UBTValidator.h"
+#include "Logic/Validators/EditorCommandletValidator.h"
 #include "Logic/Validators/ValidatorBase.h"
 #include "Logic/Validators/ValidatorRunExecutable.h"
 #include "Logic/Validators/CrossChangelistValidator.h"
@@ -221,6 +222,10 @@ void FModelInterface::ParseValidators() const
 		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::UBTValidator, ESearchCase::IgnoreCase))
 		{
 			Tasks.Add(MakeShared<FUBTValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
+		}
+		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::EditorValidator, ESearchCase::IgnoreCase))
+		{
+			Tasks.Add(MakeShared<FEditorCommandletValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
 		}
 		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CustomValidator, ESearchCase::IgnoreCase))
 		{

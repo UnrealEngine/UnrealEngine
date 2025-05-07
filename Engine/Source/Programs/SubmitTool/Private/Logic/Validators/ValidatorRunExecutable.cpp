@@ -39,6 +39,12 @@ void FValidatorRunExecutable::ParseDefinition(const FString& InDefinition)
 	}
 }
 
+void FValidatorRunExecutable::StartValidation()
+{
+	Processes.Reset();
+	FValidatorBase::StartValidation();
+}
+
 bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
@@ -91,7 +97,7 @@ bool FValidatorRunExecutable::Validate(const FString& InCLDescription, const TAr
 		ExecutablePath = TypedDefinition->ExecutablePath;
 	}
 
-	return StartProcess(ExecutablePath, FinalArgs);
+	return QueueProcess(TEXT("Process #1"), ExecutablePath, FinalArgs);
 }
 
 bool FValidatorRunExecutable::Activate()
@@ -177,69 +183,69 @@ void FValidatorRunExecutable::StopInternalValidations()
 {
 	if(GetValidatorState() == EValidationStates::Running)
 	{
-		if(ProcessWrapper.IsValid())
+		for (FProcessWrapper& ProcessWrapper : Processes)
 		{
-			ProcessWrapper->Stop();
+			ProcessWrapper.Stop();
 		}
 	}
 }
 
-bool FValidatorRunExecutable::StartProcess(const FString& LocalPath, const FString& Args)
+bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& LocalPath, const FString& Args)
 {
-	// run validators from the $(root) dir
-	FString WorkingDir = FConfiguration::Substitute(TEXT("$(root)"));
-	ProcessWrapper = MakeUnique<FProcessWrapper>(GetValidatorName(), LocalPath, Args, FOnCompleted::CreateRaw(this, &FValidatorRunExecutable::OnProcessComplete), FOnOutputLine::CreateRaw(this, &FValidatorRunExecutable::OnProcessOutputLine), WorkingDir, GetTypedDefinition<FValidatorRunExecutableDefinition>()->bLaunchHidden, GetTypedDefinition<FValidatorRunExecutableDefinition>()->bLaunchReallyHidden);
-	const bool ProcessStarted = ProcessWrapper->Start();
-	bIgnoringOutputErrors = !GetTypedDefinition<FValidatorRunExecutableDefinition>()->EnableOutputErrorsAnchor.IsEmpty();
-
-	if (ProcessStarted)
+	if (!IFileManager::Get().FileExists(*LocalPath))
 	{
-		OnProcessOutputLine(FString(TEXT("Task process started.")), EProcessOutputType::ProcessInfo);
+		LogFailure(FString::Printf(TEXT("[%s (%s)] Process executable doesn't exist: %s"), *GetValidatorName(), *InId, *LocalPath));
+		return false;
+	}
+	
+	FProcessTrackingData ProcessData;
+	ProcessData.bIgnoringOutputError = !GetTypedDefinition<FValidatorRunExecutableDefinition>()->EnableOutputErrorsAnchor.IsEmpty();
+	ProcessesData.FindOrAdd(InId) = ProcessData;
+
+	FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this, InId](const FString& InOutput, const EProcessOutputType& InType)
+	{
+		OnProcessOutputLine(InId, InOutput, InType);
+	});
+
+	FOnCompleted CompleteHandler = FOnCompleted::CreateLambda([this, InId](const int& InResult)
+	{
+		OnProcessComplete(InId, InResult);
+	});
+	Processes.Emplace(InId, LocalPath, Args, MoveTemp(CompleteHandler), MoveTemp(LineHandler), FConfiguration::Substitute(TEXT("$(root)")), GetTypedDefinition<FValidatorRunExecutableDefinition>()->bLaunchHidden, GetTypedDefinition<FValidatorRunExecutableDefinition>()->bLaunchReallyHidden);
+	return true;
+}
+
+void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType)
+{
+	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, ProcessesData[ProcessId].bIgnoringOutputError))
+	{
+		const FString& FormattedMessage = FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
+		LogFailure(FormattedMessage);
+		ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
 	}
 	else
 	{
-		FString ErrorMessage = FString::Format(TEXT("Task process failed to start with Process path: '{0}' and arguments: '{1}'"),
-			{
-				*LocalPath,
-				*Args
-			});
-
-		OnProcessOutputLine(ErrorMessage, EProcessOutputType::ProcessError);
-		ValidationFinished(false);
-	}
-
-	return ProcessStarted;
-}
-
-void FValidatorRunExecutable::OnProcessOutputLine(const FString& Line, const EProcessOutputType& OutputType)
-{
-	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line))
-	{
-		LogFailure(FString::Printf(TEXT("[%s]: %s"), *GetValidatorName(), *Line));
-	}
-	else
-	{
-		UE_LOG(LogValidators, Log, TEXT("[%s]: %s"), *GetValidatorName(), *Line);
+		UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
 	}
 }
 
-bool FValidatorRunExecutable::IsLineAnError(const FString& InLine)
+bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbIgnoringOutputErrors)
 {
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 
 	if(!TypedDefinition->EnableOutputErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->EnableOutputErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
 	{
-		bIgnoringOutputErrors = false;
+		InOutbIgnoringOutputErrors = false;
 		return false;
 	}
 	
 	if(!TypedDefinition->DisableOutputErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->DisableOutputErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
 	{
-		bIgnoringOutputErrors = true;
+		InOutbIgnoringOutputErrors = true;
 		return false;
 	}
 
-	if(bIgnoringOutputErrors)
+	if(InOutbIgnoringOutputErrors)
 	{
 		return false;
 	}
@@ -281,39 +287,114 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine)
 	return false;
 }
 
-void FValidatorRunExecutable::OnProcessComplete(int32 ReturnCode)
+void FValidatorRunExecutable::OnProcessComplete(const FString& ProcessId, int32 ReturnCode)
 {
 	const FValidatorRunExecutableDefinition* Def = GetTypedDefinition<FValidatorRunExecutableDefinition>();
-	const bool Success = Def->AllowedExitCodes.Contains(ReturnCode) && (Def->bOnlyLookAtExitCode || ErrorListCache.IsEmpty());
+	const bool Success = Def->AllowedExitCodes.Contains(ReturnCode) && (Def->bOnlyLookAtExitCode || ProcessesData[ProcessId].ErrorList.IsEmpty());
 
 	if(Success)
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s]: Task process succeded (Exit code %d)"), *GetValidatorName(), ReturnCode);
+		UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: Task process succeded (Exit code %d)"), *GetValidatorName(), *ProcessId, ReturnCode);
 	}
 	else
 	{
-		LogFailure(FString::Printf(TEXT("[%s]: Task process failed with exit code %d and %d log errors."), *GetValidatorName(), ReturnCode, ErrorListCache.Num()));
+		LogFailure(FString::Printf(TEXT("[%s (%s)]: Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, ProcessesData[ProcessId].ErrorList.Num()));
 	}
+}
 
-	ValidationFinished(Success);
+void FValidatorRunExecutable::Tick(float DeltaTime)
+{		
+	FValidatorBase::Tick(DeltaTime);
+
+	if (GetIsRunning() && Processes.Num() != 0)
+	{	
+		bool bAnyProcessRunning = false;
+		bool bAllFinished = true;
+		bool bAllSucceeded = true;
+
+		const FValidatorRunExecutableDefinition* Def = GetTypedDefinition<FValidatorRunExecutableDefinition>();
+
+		for (const FProcessWrapper& Process : Processes)
+		{
+			bAnyProcessRunning |= Process.IsRunning();
+			bAllFinished &= Process.bIsComplete;
+
+			const bool Success = Def->AllowedExitCodes.Contains(Process.ExitCode) && (Def->bOnlyLookAtExitCode || ProcessesData[Process.GetProcessName()].ErrorList.IsEmpty());
+			bAllSucceeded &= Success;
+		}
+
+		if (bAllFinished)
+		{
+			ValidationFinished(bAllSucceeded);
+		}
+		else
+		{
+			for (FProcessWrapper& Process : Processes)
+			{
+				if (!Process.bStarted)
+				{
+					if (GetTypedDefinition<FValidatorRunExecutableDefinition>()->bAllowProcessConcurrency || !bAnyProcessRunning)
+					{
+						const bool ProcessStarted = Process.Start();
+						bAnyProcessRunning = true;
+						if (ProcessStarted)
+						{
+							UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: %s"), *GetValidatorName(), *Process.GetProcessName(), TEXT("Task process started."));
+						}
+						else
+						{
+							FString ErrorMessage = FString::Format(TEXT("Task process failed to start with Process path: '{0}' and arguments: '{1}'"),
+								{
+									*Process.GetExecutable(),
+									*Process.GetArgs()
+								});
+
+							LogFailure(FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *Process.GetProcessName(),  *ErrorMessage));
+						}
+					}
+				}
+			}
+		}
+
+	}
 }
 
 const TArray<FAnalyticsEventAttribute> FValidatorRunExecutable::GetTelemetryAttributes() const
 {
 	TArray<FAnalyticsEventAttribute> Attributes = FValidatorBase::GetTelemetryAttributes();
+	AppendAnalyticsEventAttributeArray(Attributes, 
+		TEXT("ProcessCount"), Processes.Num()
+	);
 
-	if (ProcessWrapper)
+	for (size_t i = 0; i < Processes.Num(); ++i)
 	{
-		return AppendAnalyticsEventAttributeArray(Attributes,
-			TEXT("ExeExitCode"), ProcessWrapper->ExitCode,
-			TEXT("ExeRunTime"), ProcessWrapper->ExecutingTime,
-			TEXT("ErrorCount"), ErrorListCache.Num()
+		const FProcessWrapper& ProcessWrapper = Processes[i];
+		if (i == 0)
+		{
+			AppendAnalyticsEventAttributeArray(Attributes,
+				TEXT("Executable"), ProcessWrapper.GetExecutable(),
+				TEXT("Args"), ProcessWrapper.GetArgs(),
+				TEXT("Started"), ProcessWrapper.bStarted,
+				TEXT("ExeExitCode"), ProcessWrapper.ExitCode,
+				TEXT("ExeRunTime"), ProcessWrapper.ExecutingTime,
+				TEXT("ErrorCount"), ProcessesData[ProcessWrapper.GetProcessName()].ErrorList.Num()
 			);
-	}
-	else
-	{
-		return Attributes;
+		}
+		else
+		{
+			AppendAnalyticsEventAttributeArray(Attributes,
+				TEXT("Executable #") + i , ProcessWrapper.GetExecutable(),
+				TEXT("Args #") + i, ProcessWrapper.GetArgs(),
+				TEXT("Started #") + i, ProcessWrapper.bStarted,
+				TEXT("ExeExitCode #") + i, ProcessWrapper.ExitCode,
+				TEXT("ExeRunTime #") + i, ProcessWrapper.ExecutingTime,
+				TEXT("ErrorCount #") + i, ProcessesData[ProcessWrapper.GetProcessName()].ErrorList.Num()
+			);
+		}
+
 	}	
+	
+	return Attributes;		
 }
 
 bool FValidatorRunExecutable::DoesExecutableNeedBuilding() const

@@ -21,10 +21,10 @@ struct FAnalyticsEventAttribute;
 
 namespace SubmitToolParseConstants
 {
-	const FString BranchStateValidator = TEXT("BranchStateValidator");
 	const FString ContentValidator = TEXT("ContentValidator");
 	const FString TagValidator = TEXT("TagValidator");
 	const FString UBTValidator = TEXT("UBTValidator");
+	const FString EditorValidator = TEXT("EditorValidator");
 	const FString ShaderValidator = TEXT("ShaderValidator");
 	const FString CustomValidator = TEXT("CustomValidator");
 	const FString CrossChangelistValidator = TEXT("CrossChangelistValidator");
@@ -76,7 +76,7 @@ public:
 		return ValidatorName;
 	}
 
-	void StartValidation();
+	virtual void StartValidation();
 
 	void Invalidate(bool bForce = false)
 	{
