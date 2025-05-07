@@ -3,9 +3,9 @@
 set -x
 set -eu
 
-ToolChainVersion=v24
-LLVM_VERSION_MAJOR=19
-LLVM_VERSION=${LLVM_VERSION_MAJOR}.1.7
+ToolChainVersion=v25
+LLVM_VERSION_MAJOR=18
+LLVM_VERSION=${LLVM_VERSION_MAJOR}.1.0
 LLVM_BRANCH=release/${LLVM_VERSION_MAJOR}.x
 LLVM_TAG=llvmorg-${LLVM_VERSION}
 
@@ -171,6 +171,7 @@ if [ ! -f copy-linux-toolchain.done ]; then
 		cp -L ${InstallClangDir}/bin/lld             ${OutputDirLinux}/$arch/bin/
 		cp -L ${InstallClangDir}/bin/ld.lld          ${OutputDirLinux}/$arch/bin/
 		cp -L ${InstallClangDir}/bin/llvm-ar         ${OutputDirLinux}/$arch/bin/
+		cp -L ${InstallClangDir}/bin/llvm-ranlib     ${OutputDirLinux}/$arch/bin/
 		cp -L ${InstallClangDir}/bin/llvm-profdata   ${OutputDirLinux}/$arch/bin/
 		cp -L ${InstallClangDir}/bin/llvm-objcopy    ${OutputDirLinux}/$arch/bin/
 		cp -L ${InstallClangDir}/bin/llvm-symbolizer ${OutputDirLinux}/$arch/bin/
@@ -180,9 +181,10 @@ if [ ! -f copy-linux-toolchain.done ]; then
 			cp -r -L ${InstallClangDir}/lib/clang ${OutputDirLinux}/$arch/lib/
 
 			# copy libc++.a and friends to lib64.  This will need to move out to where the libc++ stuff currently lives in the tree
-			mkdir -p install-libc++-$arch/{lib,include/c++}
-			cp -L ${InstallClangDir}/lib/$arch/* install-libc++-$arch/lib
-			cp -r -L ${InstallClangDir}/include/$arch/c++/v1 install-libc++-$arch/include/c++
+			cp -L ${InstallClangDir}/lib/$arch/* ${OutputDirLinux}/$arch/lib64
+			# __config_site ends up in a different dir for x86_64, make sure to grab it and the regular includes
+			cp -r -L ${InstallClangDir}/include/$arch/c++/v1 ${OutputDirLinux}/$arch/include/c++
+			cp -r -L ${InstallClangDir}/include/c++/v1 ${OutputDirLinux}/$arch/include/c++
 		fi
 	done
 	touch copy-linux-toolchain.done
@@ -266,6 +268,10 @@ for arch in $TARGETS; do
 
 		make -j$CORES && make install
 
+	echo "Copying libc++ for ${arch}..."
+	cp -L ../install-libc++-${arch}/lib/* ${OutputDirLinux}/$arch/lib64
+	cp -r -L ../install-libc++-${arch}/include/c++/v1 ${OutputDirLinux}/$arch/include/c++
+
 	popd
 
 done
@@ -302,6 +308,10 @@ if [ ! -f copy-windows-toolchain.done ]; then
 
 			# Copy compiler-rt
 			cp -r -L ${OutputDirLinux}/$arch/lib/clang lib/
+
+			# copy libc++ from the linux builds so that we don't need to build it again in windows
+			cp -r -L ${OutputDirLinux}/$arch/include/c++/v1 include/c++
+			cp -r -L ${OutputDirLinux}/$arch/lib64/libc++* lib64
 
 			# Copy linux llvm-symbolizer so that we can resolve ASan hits
 			cp -r -L ${OutputDirLinux}/$arch/bin/llvm-symbolizer bin
@@ -366,7 +376,5 @@ pushd ${OutputDirWindows}
 	zip -r /src/build/${ToolChainVersionName}-windows.zip *
 popd
 
-
-echo "Don't forget to run update_libc++.sh and perform a p4 reconcile in Engine/Source/ThirdParty/Unix/LibCxx..."
-
 echo done.
+

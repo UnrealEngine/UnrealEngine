@@ -1,9 +1,9 @@
 @REM @echo off
 set BUILD_ONLY=0
-set TOOLCHAIN_VERSION=v24
-set LLVM_VERSION=19.1.7
-set LLVM_BRANCH=release/19.x
-set LLVM_TAG=llvmorg-19.1.7
+set TOOLCHAIN_VERSION=v25
+set LLVM_VERSION=18.1.0
+set LLVM_BRANCH=release/18.x
+set LLVM_TAG=llvmorg-18.1.0
 
 set CMAKE_BINARY=%CD%\..\..\..\..\Extras\ThirdPartyNotUE\CMake\bin\cmake.exe
 set PYTHON_BINARY=%CD%\..\..\..\..\Binaries\ThirdParty\Python\Win64\python.exe
@@ -78,6 +78,7 @@ for %%G in (aarch64-unknown-linux-gnueabi x86_64-unknown-linux-gnu) do (
     copy "install\bin\ld.lld.exe" OUTPUT\%%G\bin
     copy "install\bin\lld.exe" OUTPUT\%%G\bin
     copy "install\bin\llvm-ar.exe" OUTPUT\%%G\bin
+    copy "install\bin\llvm-ranlib.exe" OUTPUT\%%G\bin
     copy "install\bin\llvm-profdata.exe" OUTPUT\%%G\bin
     copy "install\bin\llvm-symbolizer.exe" OUTPUT\%%G\bin
     copy "install\bin\llvm-objcopy.exe" OUTPUT\%%G\bin

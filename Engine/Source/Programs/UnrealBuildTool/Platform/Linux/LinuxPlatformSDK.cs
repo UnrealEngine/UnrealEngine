@@ -93,6 +93,11 @@ namespace UnrealBuildTool
 		private int bForceUseSystemCompiler = -1;
 
 		/// <summary>
+		/// Force using legacy LibCxx in Engine/Source/ThirdParty/Unix
+		/// </summary>
+		private int bForceUseLegacyLibCxx = -1;
+
+		/// <summary>
 		/// Whether to compile with the verbose flag
 		/// </summary>
 		public bool bVerboseCompiler = false;
@@ -179,6 +184,30 @@ namespace UnrealBuildTool
 			}
 
 			return bForceUseSystemCompiler == 1;
+		}
+
+		/// <summary>
+		/// Force use of Legacy LibCxx in Engine/Source/ThirdParty/Unix, which will be deprecated in the future
+		/// </summary>
+		public virtual bool ForceUseLegacyLibCxx()
+		{
+			// by default tools chains don't parse arguments, but we want to be able to check the -bForceUseSystemCompiler flag.
+			if (bForceUseLegacyLibCxx == -1)
+			{
+				bForceUseLegacyLibCxx = 0;
+				string[] CmdLine = Environment.GetCommandLineArgs();
+
+				foreach (string CmdLineArg in CmdLine)
+				{
+					if (CmdLineArg.Equals("-ForceUseLegacyLibCxx", StringComparison.OrdinalIgnoreCase))
+					{
+						bForceUseLegacyLibCxx = 1;
+						break;
+					}
+				}
+			}
+
+			return bForceUseLegacyLibCxx == 1;
 		}
 
 		/// <summary>

@@ -1,7 +1,7 @@
 {
-	"MainVersion" : "v24_clang-19.1.7-rockylinux8",
-	"MinVersion" : "v24_clang-19.1.7-rockylinux8",
-	"MaxVersion" : "v24_clang-19.1.7-rockylinux8",
+	"MainVersion" : "v25_clang-18.1.0-rockylinux8",
+	"MinVersion" : "v25_clang-18.1.0-rockylinux8",
+	"MaxVersion" : "v25_clang-18.1.0-rockylinux8",
 
 	"AutoSDKPlatform" : "Linux_x64"
 }

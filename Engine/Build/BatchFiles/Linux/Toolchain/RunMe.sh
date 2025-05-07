@@ -34,9 +34,6 @@ if ! [ -f "/.dockerenv" ]; then
   #echo Removing ${ImageName}...
   docker rm ${ImageName}
 
-  # Copy LibC++ files into place
-  update_libc++.sh
-
 else
 
 
