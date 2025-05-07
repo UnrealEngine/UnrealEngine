@@ -585,8 +585,8 @@ void ExtractVSMPerformanceFeedback(
 		bool bUseGroupCounterMultiPage = !bIsSinglePageVSM && (VirtualShadowMapId - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS) < GROUP_COUNTER_ENTRIES_MULTI_PAGE;
 		if (bUseGroupCounterSinglePage || bUseGroupCounterMultiPage)
 		{
-			uint EntryIndex = bIsSinglePageVSM ? VirtualShadowMapId : (VirtualShadowMapId - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS);
-			uint EntryOffset = VSM_NPF_SIZEOF_ENTRY * EntryIndex;
+			uint LDSEntryIndex = bIsSinglePageVSM ? VirtualShadowMapId : (GROUP_COUNTER_ENTRIES_SINGLE_PAGE + (VirtualShadowMapId - VSM_MAX_SINGLE_PAGE_SHADOW_MAPS));
+			uint EntryOffset = VSM_NPF_SIZEOF_ENTRY * LDSEntryIndex;
 
 			uint ClusterCounterOffset = bIsHWCluster ? VSM_NPF_ENTRY_HW_CLUSTERS : VSM_NPF_ENTRY_SW_CLUSTERS;
 			InterlockedAdd(LDS[EntryOffset + ClusterCounterOffset], 1);
@@ -606,7 +606,7 @@ void ExtractVSMPerformanceFeedback(
 	for (int Index = GroupThreadIndex; Index < GROUP_COUNTER_ENTRIES; Index += THREADGROUP_SIZE)
 	{
 		bool bIsSinglePageVSM = Index < GROUP_COUNTER_ENTRIES_SINGLE_PAGE;
-		uint VirtualShadowMapId = bIsSinglePageVSM ? Index : (VSM_MAX_SINGLE_PAGE_SHADOW_MAPS + Index);
+		uint VirtualShadowMapId = bIsSinglePageVSM ? Index : (Index - GROUP_COUNTER_ENTRIES_SINGLE_PAGE + VSM_MAX_SINGLE_PAGE_SHADOW_MAPS);
 		
 		uint LDSEntryOffset = VSM_NPF_SIZEOF_ENTRY * Index;
 		uint BufEntryOffset = VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * VirtualShadowMapId;

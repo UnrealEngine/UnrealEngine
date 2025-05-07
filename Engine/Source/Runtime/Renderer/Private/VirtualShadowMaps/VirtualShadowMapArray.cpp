@@ -2711,6 +2711,7 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 		ShaderPrint::SetEnabled(true);
 
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintStruct);
+		ShaderPrint::RequestSpaceForTriangles(8192);
 
 		int ShowStatsValue = CVarShowStats.GetValueOnRenderThread();
 		PassParameters->ShowStatsValue = ShowStatsValue;
