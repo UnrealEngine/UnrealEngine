@@ -1228,52 +1228,72 @@ void UVCamComponent::InjectInputVectorForAction(const UInputAction* Action, FVec
 void UVCamComponent::ApplyInputProfile()
 {
 	IEnhancedInputSubsystemInterface* EnhancedInputSubsystemInterface = GetInputVCamSubsystem();
-	UEnhancedInputUserSettings* Settings = EnhancedInputSubsystemInterface
-		? EnhancedInputSubsystemInterface->GetUserSettings()
-		: nullptr;
-	if (Settings)
+	UEnhancedInputUserSettings* Settings = EnhancedInputSubsystemInterface ? EnhancedInputSubsystemInterface->GetUserSettings() : nullptr;
+	UEnhancedPlayerMappableKeyProfile* KeyProfile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
+	if (!Settings || !KeyProfile)
 	{
+		return;
+	}
+
 #if WITH_EDITOR
-		// Some things in the input system are RF_Transacts, such as the UInputModifier, etc., which are duplicated in RequestRebuildControlMappings
-		// Those are transient by nature and will just pollute the transaction. We handle input manually by calling ApplyInputProfile in PostEditChange.
-		ITransaction* UndoState = GUndo;
-		GUndo = nullptr;
-		ON_SCOPE_EXIT{ GUndo = UndoState; };
+	// Some things in the input system are RF_Transacts, such as the UInputModifier, etc., which are duplicated in RequestRebuildControlMappings
+	// Those are transient by nature and will just pollute the transaction. We handle input manually by calling ApplyInputProfile in PostEditChange.
+	ITransaction* UndoState = GUndo;
+	GUndo = nullptr;
+	ON_SCOPE_EXIT{ GUndo = UndoState; };
 #endif
+	
+	// The modifiers' input mapping contexts must be registered to allow remapping...
+	// Copy intentional since we'll be modifying RegisteredMappingContexts in a for-range loop.
+	const TSet<TObjectPtr<const UInputMappingContext>> CopyOfRegisteredInputs = Settings->GetRegisteredInputMappingContexts();
+	Algo::ForEach(CopyOfRegisteredInputs, [Settings](const TObjectPtr<const UInputMappingContext>& Context){ Settings->UnregisterInputMappingContext(Context.Get()); });
+	Algo::ForEach(AppliedInputContexts, [Settings](const TObjectPtr<const UInputMappingContext>& Context){ Settings->RegisterInputMappingContext(Context.Get()); });
+
+	// ... after registration set their defaults ...
+	FGameplayTagContainer FailureReason;
+	Settings->ResetKeyProfileIdToDefault(Settings->GetActiveKeyProfileId(), FailureReason);
+
+	// ... and then apply only the settings in InputProfile
+	for (const TPair<FName, FKey>& MappableKeyOverride : InputProfile.MappableKeyOverrides)
+	{
+		const FName& MappingName = MappableKeyOverride.Key;
+		const FKey& NewKey = MappableKeyOverride.Value;
 		
-		// The modifiers' input mapping contexts must be registered to allow remapping...
-		// Copy intentional since we'll be modifying RegisteredMappingContexts in a for-range loop.
-		const TSet<TObjectPtr<const UInputMappingContext>> CopyOfRegisteredInputs = Settings->GetRegisteredInputMappingContexts();
-		Algo::ForEach(CopyOfRegisteredInputs, [Settings](const TObjectPtr<const UInputMappingContext>& Context){ Settings->UnregisterInputMappingContext(Context.Get()); });
-		Algo::ForEach(AppliedInputContexts, [Settings](const TObjectPtr<const UInputMappingContext>& Context){ Settings->RegisterInputMappingContext(Context.Get()); });
-
-		// ... after registration set their defaults ...
-		FGameplayTagContainer FailureReason;
-		Settings->ResetKeyProfileIdToDefault(Settings->GetActiveKeyProfileId(), FailureReason);
-
-		// ... and then apply only the settings in InputProfile
-		for (const TPair<FName, FKey>& MappableKeyOverride : InputProfile.MappableKeyOverrides)
+		// Ensure we have a valid name to map
+		if (MappingName == NAME_None)
 		{
-			const FName& MappingName = MappableKeyOverride.Key;
-			const FKey& NewKey = MappableKeyOverride.Value;
-			
-			// Ensure we have a valid name to map
-			if (MappingName != NAME_None)
-			{
-				FMapPlayerKeyArgs Args = {};
-				Args.MappingName = MappingName;
-            	Args.NewKey = NewKey;
-				Args.Slot = EPlayerMappableKeySlot::First;
-
-				// NewKey is allowed to be None, in which case the key mapping should be unmapped
-				NewKey.IsValid() ? Settings->MapPlayerKey(Args, FailureReason) : Settings->UnMapPlayerKey(Args, FailureReason);
-			}
+			continue;
 		}
 
-		FModifyContextOptions Options;
-		Options.bForceImmediately = true;
-		EnhancedInputSubsystemInterface->RequestRebuildControlMappings(Options);
+		FMapPlayerKeyArgs Args {};
+		Args.MappingName = MappingName;
+		Args.NewKey = NewKey;
+		Args.Slot = EPlayerMappableKeySlot::First;
+
+		const FPlayerKeyMapping* Mapping = KeyProfile->FindKeyMapping(Args);
+		const bool bResetToDefault = Mapping && Mapping->GetDefaultKey() == NewKey;
+		
+		FailureReason.Reset();
+		if (bResetToDefault)
+		{
+			Settings->UnMapPlayerKey(Args, FailureReason);
+		}
+		else
+		{
+			Settings->MapPlayerKey(Args, FailureReason);
+		}
+			
+		UE_CLOG(!FailureReason.IsEmpty(), LogVCamComponent, Warning, TEXT("Failed to map %s. Possible Reasons: "
+			"1. The input action is currently not registered: check whether your modifier has registered your input action."
+			"2. Settings class is incorrectly specified for the input action. Go into the InputMappingContext, set SettingBehavior to OverrideSettings, specify a PlayerMappableKeySettings, and set the Name to the entry."),
+			*MappingName.ToString()
+			);
 	}
+
+	FModifyContextOptions Options;
+	Options.bForceImmediately = true;
+	// RebuildWithFlush because input actions are already mapped by modifiers.
+	EnhancedInputSubsystemInterface->RequestRebuildControlMappings(Options, EInputMappingRebuildType::RebuildWithFlush);
 }
 
 void UVCamComponent::SetupVCamSystemsIfNeeded()
