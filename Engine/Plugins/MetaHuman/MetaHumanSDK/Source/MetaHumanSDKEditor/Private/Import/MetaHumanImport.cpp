@@ -14,6 +14,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ContentBrowserModule.h"
+#include "EngineAnalytics.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -689,6 +690,9 @@ public:
 					}
 				}
 				EImportOperationUserResponse Response = DisplayUpgradeWarning(SourceMetaHuman, IncompatibleCharacters, InstalledMetaHumans, AvailableMetaHumans, AssetOperations);
+
+				AnalyticsEvent(TEXT("ImportConflictResolved"), {{TEXT("Result"), Response == EImportOperationUserResponse::Cancel ? TEXT("Cancel") : (Response == EImportOperationUserResponse::BulkImport ? TEXT("BulkImport") : TEXT("OK"))}});
+
 				if (Response == EImportOperationUserResponse::Cancel)
 				{
 					Context.AddMessage(ELogVerbosity::Error, LOCTEXT("OperationCancelled", "The import operation was cancelled by the user"));
@@ -820,6 +824,8 @@ void FMetaHumanImport::SetBulkImportHandler(IMetaHumanBulkImportHandler* Handler
 
 TOptional<UObject*> FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDescription& ImportDescription) const
 {
+	AnalyticsEvent(TEXT("AssemblyImport"), {{TEXT("bIsQuixel"), ImportDescription.QuixelId.IsEmpty() ? TEXT("false") : TEXT("true")}});
+
 	const FSourceMetaHuman SourceMetaHuman = ImportDescription.Archive ? FSourceMetaHuman(ImportDescription.Archive.Get()) : FSourceMetaHuman(ImportDescription.CharacterPath, ImportDescription.CommonPath, ImportDescription.CharacterName);
 	FMetaHumanImportContext Context(ImportDescription, SourceMetaHuman);
 	Context.AutomationHandler = AutomationHandler;
@@ -832,6 +838,8 @@ TOptional<UObject*> FMetaHumanImport::ImportMetaHuman(const FMetaHumanImportDesc
 
 TOptional<UObject*> FMetaHumanImport::ImportAssetGroup(const FAssetGroupImportDescription ImportDescription) const
 {
+	AnalyticsEvent(TEXT("AssetGroupImport"));
+
 	FAssetGroupImportContext Context(ImportDescription);
 	if (!Context.Import())
 	{

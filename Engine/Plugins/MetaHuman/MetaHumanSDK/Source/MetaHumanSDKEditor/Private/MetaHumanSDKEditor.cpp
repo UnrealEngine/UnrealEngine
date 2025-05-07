@@ -2,12 +2,14 @@
 
 #include "MetaHumanSDKEditor.h"
 
+#include "EngineAnalytics.h"
 #include "Import/MetaHumanAssetUpdateHandler.h"
 #include "MetaHumanSDKSettings.h"
 
 #include "Cloud/MetaHumanServiceRequest.h"
 
 #include "ISettingsModule.h"
+#include "Logging/StructuredLog.h"
 #include "Modules/ModuleManager.h"
 #include "UI/MetaHumanManager.h"
 
@@ -52,6 +54,14 @@ public:
 };
 
 IMPLEMENT_MODULE(FMetaHumanSDKEditorModule, MetaHumanSDKEditor);
+
+void AnalyticsEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.MetaHumanCharacter.") + EventName, Attributes);
+	}
+}
 }
 
 #undef LOCTEXT_NAMESPACE

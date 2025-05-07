@@ -8,6 +8,7 @@
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "UI/SImportSummary.h"
 
+#include "EngineAnalytics.h"
 #include "FileUtilities/ZipArchiveReader.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "GroomBindingAsset.h"
@@ -81,6 +82,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	FFormatNamedArguments Args;
 	UObject* MainObject = nullptr;
 	TArray<TSharedPtr<FImportResult>> ImportResults;
+	bool bIsFirst = true;
 	for (const FString& FileRoot : ArchiveContents.ContainedArchives)
 	{
 		UObject* CurrentObject = nullptr;
@@ -106,6 +108,15 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 			Report->AddError({FText::Format(LOCTEXT("InvalidManifest", "The manifest at {ManifestPath} can not be parsed"), Args)});
 			continue;
 		}
+
+		if (bIsFirst)
+		{
+			AnalyticsEvent(TEXT("ArchiveImport"), {
+								{TEXT("AssetType"), UEnum::GetDisplayValueAsText(SourceDescription.AssetType).ToString()},
+								{TEXT("NumAssets"), ArchiveContents.ContainedArchives.Num()},
+							});
+		}
+		bIsFirst = false;
 
 		if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly)
 		{

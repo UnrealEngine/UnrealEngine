@@ -15,6 +15,7 @@
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveReader.h"
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveWriter.h"
 #include "EditorAssetLibrary.h"
+#include "EngineAnalytics.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "GroomAsset.h"
@@ -177,6 +178,14 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 		if (bMultiAssetArchive && bFirstAsset)
 		{
 			AddJsonToArchive(Asset, TEXT("Manifest.json"), ArchiveWriter);
+		}
+
+		if (bFirstAsset)
+		{
+			AnalyticsEvent(TEXT("ArchiveCreated"), {
+								{TEXT("AssetType"), UEnum::GetDisplayValueAsText(Asset.AssetType).ToString()},
+								{TEXT("NumAssets"), Assets.Num()}
+							});
 		}
 		bFirstAsset = false;
 	}

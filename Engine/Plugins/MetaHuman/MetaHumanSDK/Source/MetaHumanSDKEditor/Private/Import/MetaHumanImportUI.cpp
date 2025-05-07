@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Import/MetaHumanImportUI.h"
+
+#include "MetaHumanSDKEditor.h"
 #include "MetaHumanTypes.h"
 #include "MetaHumanVersionService.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "Editor.h"
+#include "EngineAnalytics.h"
 #include "SPrimaryButton.h"
 #include "Misc/MessageDialog.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -668,6 +671,8 @@ EImportOperationUserResponse DisplayUpgradeWarning(const FSourceMetaHuman& Sourc
 			ExistingMetaHumans.Add(MakeShared<FMetaHumanData>(FromMetaHuman(MetaHuman)));
 		}
 	}
+
+	AnalyticsEvent(TEXT("ImportConflictUIShown"), {{TEXT("IncomingMHVersion"), UEVersionFromMhVersion(SourceMetaHuman.GetVersion())}, {TEXT("ExistingMHVersion"), TargetMetaHumanCurrentVersion.AsString()}});
 
 	// Release notes
 	TArray<TSharedRef<FReleaseNoteData>> ReleaseNotes = GetReleaseNotesForVersionUpgrade(TargetMetaHumanCurrentVersion, SourceMetaHuman.GetVersion());

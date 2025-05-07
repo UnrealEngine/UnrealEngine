@@ -16,6 +16,8 @@
 #include "Verification/VerifyObjectValid.h"
 
 #include "DesktopPlatformModule.h"
+#include "EngineAnalytics.h"
+#include "MetaHumanSDKEditor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Misc/ScopedSlowTask.h"
@@ -40,6 +42,8 @@ public:
 
 	void Construct(const FArguments& InArgs)
 	{
+		AnalyticsEvent(TEXT("ManagerShown"));
+
 		SWindow::Construct(
 			SWindow::FArguments()
 			.Title(LOCTEXT("MetaHumanManagerTitle", "MetaHuman Manager"))

@@ -4,6 +4,8 @@
 
 #include "MetaHumanAssetReport.h"
 
+#include "EngineAnalytics.h"
+#include "MetaHumanSDKEditor.h"
 #include "Misc/RuntimeErrors.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanVerificationRuleCollection"
@@ -27,6 +29,8 @@ UMetaHumanAssetReport* UMetaHumanVerificationRuleCollection::ApplyAllRules(const
 		{
 			Rule->Verify(Target, Report, Options);
 		}
+
+		UE::MetaHuman::AnalyticsEvent(TEXT("AssetGroupVerified"), {{TEXT("VerificationResult"), UEnum::GetDisplayValueAsText(Report->GetReportResult()).ToString()}});
 	}
 
 	return Report;
