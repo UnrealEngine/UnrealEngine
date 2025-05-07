@@ -49,7 +49,9 @@ public class WindowsCapabilities(IOptionsMonitor<AgentSettings> settings, ILogge
 		MEMORYSTATUSEX memStatus = new();
 		if (GlobalMemoryStatusEx(memStatus))
 		{
-			SetResource(caps, KnownResourceNames.Ram, (int)(memStatus.ullTotalPhys / (1024 * 1024 * 1024)));
+			int ramGb = (int)(memStatus.ullTotalPhys / (1024 * 1024 * 1024));
+			SetResource(caps, KnownResourceNames.Ram, ramGb);
+			SetProp(caps, KnownResourceNames.Ram, ramGb);
 		}
 		else
 		{
