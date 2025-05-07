@@ -22,10 +22,25 @@ void FNavigationToolFilterTextExpressionContext::SetFilterItem(const FNavigation
 bool FNavigationToolFilterTextExpressionContext::TestBasicStringExpression(const FTextFilterString& InValue
 	, const ETextFilterTextComparisonMode InTextComparisonMode) const
 {
-	if (const TSharedPtr<INavigationToolItem> FilterItem = WeakFilterItem.Pin())
+	const TSharedPtr<INavigationToolItem> FilterItem = WeakFilterItem.Pin();
+	if (!FilterItem.IsValid())
 	{
-		const FString Label = FilterItem->GetDisplayName().ToString();
-		if (TextFilterUtils::TestBasicStringExpression(Label, InValue, ETextFilterTextComparisonMode::Partial))
+		return false;
+	}
+
+	constexpr ETextFilterTextComparisonMode TextComparisonMode = ETextFilterTextComparisonMode::Partial;
+
+	FString Label = FilterItem->GetDisplayName().ToString();
+
+	if (TextFilterUtils::TestBasicStringExpression(Label, InValue, TextComparisonMode))
+	{
+		return true;
+	}
+
+	for (const FNavigationToolItemPtr& ParentItem : FilterItem->GetParents())
+	{
+		Label = ParentItem->GetDisplayName().ToString();
+		if (TextFilterUtils::TestBasicStringExpression(Label, InValue, TextComparisonMode))
 		{
 			return true;
 		}
