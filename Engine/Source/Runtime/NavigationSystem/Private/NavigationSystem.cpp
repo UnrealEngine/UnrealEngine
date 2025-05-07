@@ -3857,10 +3857,9 @@ void UNavigationSystemV1::UpdateActorAndComponentsInNavOctree(AActor& Actor, con
 					}
 				}
 
-				if (NavSys
-					&& ensureMsgf(NavSys->Repository, TEXT("UNavigationObjectRepository is mandatory for navigation system operations.")))
+				if (NavSys)
 				{
-					NavSys->Repository->UnregisterNavRelevantObject(Component);
+					NavSys->UnregisterNavRelevantObjectInternal(*Component);
 				}
 			}
 		};
