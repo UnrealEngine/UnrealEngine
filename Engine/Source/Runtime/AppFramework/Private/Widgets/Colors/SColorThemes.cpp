@@ -1363,8 +1363,6 @@ void SColorThemesViewer::SaveColorThemesToIni()
 			GConfig->SetString(TEXT("RecentColors"), *FString::Printf(TEXT("Color%i"), ColorIndex), *Color->ToString(), GEditorPerProjectIni);
 		}
 	}
-
-	GConfig->Flush(false, GEditorPerProjectIni);
 }
 
 #undef LOCTEXT_NAMESPACE
