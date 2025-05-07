@@ -305,12 +305,12 @@ void UCommonInputSubsystem::RecalculateCurrentInputType()
 
 void UCommonInputSubsystem::SetCurrentInputType(ECommonInputType NewInputType)
 {
-	if ((RawInputType != NewInputType) && PlatformSupportsInputType(NewInputType))
+	if (((RawInputType != NewInputType) || bInputMethodLockedByThrashing) && PlatformSupportsInputType(NewInputType))
 	{
 		RawInputType = NewInputType;
 
-		const bool bIsLockedByThrashing = CheckForInputMethodThrashing(NewInputType);
-		if (!bIsLockedByThrashing)
+		bInputMethodLockedByThrashing = CheckForInputMethodThrashing(NewInputType);
+		if (!bInputMethodLockedByThrashing)
 		{
 			RecalculateCurrentInputType();
 		}

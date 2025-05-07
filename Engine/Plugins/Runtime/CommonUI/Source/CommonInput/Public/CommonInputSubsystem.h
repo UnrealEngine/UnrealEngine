@@ -152,6 +152,10 @@ private:
 	UPROPERTY(Transient)
 	FName GamepadInputType;
 
+	/** Whether the last input type recalculation was locked out by input thrashing */
+	UPROPERTY(Transient)
+	bool bInputMethodLockedByThrashing = false;
+
 	/**  */
 	UPROPERTY(Transient)
 	TMap<FName, ECommonInputType> CurrentInputLocks;
