@@ -158,26 +158,18 @@ const TCHAR* FClassProperty::ImportText_Internal( const TCHAR* Buffer, void* Con
 FString FClassProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const
 {
 	check(MetaClass);
-	return GetCPPTypeCustom(ExtendedTypeText, CPPExportFlags,
-		FString::Printf(TEXT("%s%s"), MetaClass->GetPrefixCPP(), *MetaClass->GetName()));
-}
-
-FString FClassProperty::GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const
-{
 	if (EnumHasAnyFlags(PropertyFlags, CPF_TObjectPtr))
 	{
 		if (!EnumHasAnyFlags((EPropertyExportCPPFlags)CPPExportFlags, CPPF_NoTObjectPtr))
 		{
-			ensure(!InnerNativeTypeName.IsEmpty());
-			return FString::Printf(TEXT("TObjectPtr<%s>"), *InnerNativeTypeName);
+			return FString::Printf(TEXT("TObjectPtr<%s%s>"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
 		}
 	}
 	else if (EnumHasAnyFlags(PropertyFlags, CPF_UObjectWrapper))
 	{
-		ensure(!InnerNativeTypeName.IsEmpty());
-		return FString::Printf(TEXT("TSubclassOf<%s>"), *InnerNativeTypeName);
+		return FString::Printf(TEXT("TSubclassOf<%s%s>"), MetaClass->GetPrefixCPP(), *MetaClass->GetName());
 	}
-	return TEXT("UClass*");
+	return FString::Printf(TEXT("%s%s*"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
 }
 
 FString FClassProperty::GetCPPMacroType( FString& ExtendedTypeText ) const

@@ -2564,7 +2564,8 @@ public:
 	// FObjectPropertyBase interface
 public:
 
-	UE_API virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const PURE_VIRTUAL(FObjectPropertyBase::GetCPPTypeCustom, return TEXT(""););
+	UE_DEPRECATED(5.7, "GetCPPTypeCustom is deprecated, and object properties now implement GetCPPType directly.")
+	UE_API FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const { return {}; }
 
 	/**
 	 * Parses a text buffer into an object reference.
@@ -2839,14 +2840,6 @@ public:
 			|| (EnumHasAnyFlags(InReferenceType, EPropertyObjectReferenceType::Soft) && TIsSoftObjectPointerType<InTCppType>::Value);
 	}
 	// End of FProperty interface
-
-	// TProperty::GetCPPType should not be used here
-	virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override
-	{
-		check(this->PropertyClass);
-		return this->GetCPPTypeCustom(ExtendedTypeText, CPPExportFlags, 
-			FString::Printf(TEXT("%s%s"), this->PropertyClass->GetPrefixCPP(), *this->PropertyClass->GetName()));
-	}
 };
 
 enum class EObjectPropertyOptions
@@ -2877,6 +2870,7 @@ class FObjectProperty : public TFObjectPropertyBase<TObjectPtr<UObject>>
 #endif // WITH_EDITORONLY_DATA
 
 	// UHT interface
+	UE_API virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override;
 	UE_API virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	// End of UHT interface
 
@@ -2913,7 +2907,6 @@ protected:
 	UE_API virtual void SetObjectPropertyValueUnchecked_InContainer(void* ContainerAddress, UObject* Value, int32 ArrayIndex = 0) const override;
 	UE_API virtual void SetObjectPtrPropertyValueUnchecked_InContainer(void* ContainerAddress, TObjectPtr<UObject> Ptr, int32 ArrayIndex = 0) const override;
 public:
-	UE_API virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName)  const override;
 	// End of FObjectPropertyBase interface
 	
 	/**
@@ -2989,7 +2982,6 @@ class FWeakObjectProperty : public TFObjectPropertyBase<FWeakObjectPtr>
 	// UHT interface
 	UE_API virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	UE_API virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_API virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const override;
 	// End of UHT interface
 
 	// FProperty interface
@@ -3048,7 +3040,6 @@ class FLazyObjectProperty : public TFObjectPropertyBase<FLazyObjectPtr>
 	// UHT interface
 	UE_API virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	UE_API virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_API virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const override;
 	// End of UHT interface
 
 	// FProperty interface
@@ -3140,7 +3131,6 @@ protected:
 	UE_API virtual void SetObjectPtrPropertyValueUnchecked_InContainer(void* ContainerAddress, TObjectPtr<UObject> Ptr, int32 ArrayIndex = 0) const override;
 public:
 	UE_API virtual bool AllowCrossLevel() const override;
-	UE_API virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const override;
 	UE_API virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override;
 
 private:
@@ -3202,7 +3192,6 @@ public:
 #endif
 	// End of FProperty interface
 
-	UE_API virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName)  const override;
 
 	/**
 	 * Setter function for this property's MetaClass member. Favor this function 
@@ -3267,7 +3256,6 @@ public:
 	UE_API virtual bool SameType(const FProperty* Other) const override;
 	// End of FProperty interface
 
-	UE_API virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName)  const override;
 
 	/**
 	 * Setter function for this property's MetaClass member. Favor this function 

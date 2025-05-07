@@ -163,10 +163,10 @@ IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectWithClassProperty, UObject,
 			Params.ClassFunc = nullptr;
 			Params.MetaClassFunc = []()
 			{
-				return UClass::StaticClass();
+				return UObject::StaticClass();
 			};
 			auto Property = new FClassProperty(Class, Params);
-			Property->PropertyClass = UObject::StaticClass();
+			Property->PropertyClass = UClass::StaticClass();
 		}
 	
 		{
@@ -178,10 +178,10 @@ IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectWithClassProperty, UObject,
 			Params.ClassFunc = nullptr;
 			Params.MetaClassFunc = []()
 			{
-				return UClass::StaticClass();
+				return UObject::StaticClass();
 			};
 			auto Property = new FClassProperty(Class, Params);
-			Property->PropertyClass = UObject::StaticClass();
+			Property->PropertyClass = UClass::StaticClass();
 		}
 
 		{
@@ -196,7 +196,7 @@ IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectWithClassProperty, UObject,
 				return UObjectPtrTestClass::StaticClass();
 			};
 			auto Property = new FClassProperty(Class, Params);
-			Property->PropertyClass = UObject::StaticClass();
+			Property->PropertyClass = UClass::StaticClass();
 		}
 	}
 );

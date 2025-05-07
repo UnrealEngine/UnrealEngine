@@ -55,14 +55,9 @@ void FSoftClassProperty::PostDuplicate(const FField& InField)
 FString FSoftClassProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const
 {
 	check(MetaClass);
-	return GetCPPTypeCustom(ExtendedTypeText, CPPExportFlags, 
-		FString::Printf(TEXT("%s%s"), MetaClass->GetPrefixCPP(), *MetaClass->GetName()));
+	return FString::Printf(TEXT("TSoftClassPtr<%s%s> "), MetaClass->GetPrefixCPP(), *MetaClass->GetName());
 }
-FString FSoftClassProperty::GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const
-{
-	ensure(!InnerNativeTypeName.IsEmpty());
-	return FString::Printf(TEXT("TSoftClassPtr<%s> "), *InnerNativeTypeName);
-}
+
 FString FSoftClassProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 {
 	ExtendedTypeText = FString::Printf(TEXT("TSoftClassPtr<%s%s> "),MetaClass->GetPrefixCPP(),*MetaClass->GetName());

@@ -30,14 +30,8 @@ FLazyObjectProperty::FLazyObjectProperty(UField* InField)
 
 FString FLazyObjectProperty::GetCPPType(FString* ExtendedTypeText/*=NULL*/, uint32 CPPExportFlags/*=0*/) const
 {
-	return GetCPPTypeCustom(ExtendedTypeText, CPPExportFlags,
-		FString::Printf(TEXT("%s%s"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName()));
-}
-
-FString FLazyObjectProperty::GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const
-{
-	ensure(!InnerNativeTypeName.IsEmpty());
-	return FString::Printf(TEXT("TLazyObjectPtr<%s>"), *InnerNativeTypeName);
+	check(PropertyClass);
+	return FString::Printf(TEXT("TLazyObjectPtr<%s%s>"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
 }
 
 FString FLazyObjectProperty::GetCPPMacroType( FString& ExtendedTypeText ) const

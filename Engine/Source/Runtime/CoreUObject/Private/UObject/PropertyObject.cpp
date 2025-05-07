@@ -34,14 +34,14 @@ FObjectProperty::FObjectProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-FString FObjectProperty::GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName)  const
+FString FObjectProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags)  const
 {
-	ensure(!InnerNativeTypeName.IsEmpty());
+	check(PropertyClass);
 	if (HasAnyPropertyFlags(CPF_TObjectPtr) && !(CPPExportFlags & CPPF_NoTObjectPtr))
 	{
-		return FString::Printf(TEXT("TObjectPtr<%s>"), *InnerNativeTypeName);
+		return FString::Printf(TEXT("TObjectPtr<%s%s>"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
 	}
-	return FString::Printf(TEXT("%s*"), *InnerNativeTypeName);
+	return FString::Printf(TEXT("%s%s*"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
 }
 
 FString FObjectProperty::GetCPPMacroType( FString& ExtendedTypeText ) const

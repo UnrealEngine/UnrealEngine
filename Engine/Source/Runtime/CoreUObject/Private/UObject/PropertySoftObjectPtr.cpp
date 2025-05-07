@@ -35,17 +35,11 @@ FSoftObjectProperty::FSoftObjectProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
-FString FSoftObjectProperty::GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const
-{
-	ensure(!InnerNativeTypeName.IsEmpty());
-	return FString::Printf(TEXT("TSoftObjectPtr<%s>"), *InnerNativeTypeName);
-}
-
 FString FSoftObjectProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const
 {
 	if (ensureMsgf(PropertyClass, TEXT("Soft object property missing PropertyClass: %s"), *GetFullNameSafe(this)))
 	{
-		return Super::GetCPPType(ExtendedTypeText, CPPExportFlags);
+		return FString::Printf(TEXT("TSoftObjectPtr<%s%s>"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
 	}
 	else
 	{
