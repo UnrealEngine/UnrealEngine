@@ -423,11 +423,26 @@ namespace MenuExtension_MetaSoundSourceTemplate
 			{
 				FString PackagePath;
 				FString AssetName;
+				UObject* NewMetaSound;
 
 				IAssetTools::Get().CreateUniqueAssetName(ReferencedMetaSound->GetOutermost()->GetName(), TEXT("_Preset"), PackagePath, AssetName);
 
-				// Duplicate asset to preserve properties from referenced asset (ex. quality settings, soundwave properties)
-				UObject* NewMetaSound = IAssetTools::Get().DuplicateAssetWithDialogAndTitle(AssetName, FPackageName::GetLongPackagePath(PackagePath), ReferencedMetaSound, LOCTEXT("CreateMetaSoundPresetTitle", "Create MetaSound Preset"));
+				Metasound::Editor::IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetaSoundEditor");
+				if (MetaSoundEditorModule.IsRestrictedMode())
+				{
+					// Cannot duplicate cooked assets in restricted mode, so create new object and copy over properties
+					// for sources in InitAsset below. Since copying properties is done manually, 
+					// SetSoundWaveSettingsFromTemplate may need to be updated with properties to be copied. 
+					UMetaSoundBaseFactory* Factory = NewObject<TFactoryClass>();
+					Factory->ReferencedMetaSoundObject = ReferencedMetaSound;
+
+					NewMetaSound = IAssetTools::Get().CreateAssetWithDialog(AssetName, FPackageName::GetLongPackagePath(PackagePath), Factory->GetSupportedClass(), Factory);
+				}
+				else
+				{
+					// Duplicate asset to preserve properties from referenced asset (ex. quality settings, soundwave properties)
+					NewMetaSound = IAssetTools::Get().DuplicateAssetWithDialogAndTitle(AssetName, FPackageName::GetLongPackagePath(PackagePath), ReferencedMetaSound, LOCTEXT("CreateMetaSoundPresetTitle", "Create MetaSound Preset"));
+				}
 				
 				if (NewMetaSound)
 				{

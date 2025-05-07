@@ -98,10 +98,9 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 			// Apply template SoundWave settings 
 			{
 				// Template SoundWave settings only apply to sources
-				// and do not apply to presets, which were duplicated from the referenced preset asset 
-				// and therefore have those object properties 
+				// and will override settings from a preset's referenced asset settings
 				const bool bIsSource = &MetaSoundUClass == UMetaSoundSource::StaticClass();
-				if (TemplateSoundWave != nullptr && bIsSource && !NewDocBuilder.IsPreset())
+				if (TemplateSoundWave != nullptr && bIsSource)
 				{
 					SetSoundWaveSettingsFromTemplate(*CastChecked<USoundWave>(NewMetaSound), *TemplateSoundWave);
 				}
@@ -354,6 +353,17 @@ void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UObject* InRe
 		// Initialize preset with referenced Metasound 
 		TScriptInterface<IMetaSoundDocumentInterface> ReferencedDocInterface = InReferencedMetaSound;
 		Builder.ConvertToPreset(ReferencedDocInterface->GetConstDocument());
+		
+		if (&DocInterface->GetBaseMetaSoundUClass() == UMetaSoundSource::StaticClass())
+		{
+			// If in restricted mode, copy source soundwave settings from referenced MetaSound 
+			// (In non restricted mode, soundwave settings are automatically copied over by creating the new asset using duplicate) 
+			Metasound::Editor::IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetaSoundEditor");
+			if (MetaSoundEditorModule.IsRestrictedMode())
+			{
+				SetSoundWaveSettingsFromTemplate(*CastChecked<USoundWave>(&InNewMetaSound), *CastChecked<USoundWave>(InReferencedMetaSound));
+			}
+		}
 	}
 }
 
