@@ -30,6 +30,9 @@ public:
 
 	virtual FNetworkGUID AssignNewNetGUID_Server(UObject* Object);
 	virtual FNetworkGUID AssignNewNetGUIDFromPath_Server(const FString& PathName, UObject* ObjOuter, UClass* ObjClass);
+
+private:
+	FNetworkGUID LookupNetGUIDFromBackendCache(UObject *Object);
 };
 
 class FProxyBackendNetGUIDCache : public FNetGUIDCache
