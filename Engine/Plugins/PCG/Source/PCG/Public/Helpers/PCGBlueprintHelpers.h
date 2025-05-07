@@ -81,7 +81,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
 	static UE_API UPCGData* CreatePCGDataFromActor(AActor* InActor, bool bParseActor = true);
 
-	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (WorldContext="WorldContextObject"))
 	static UE_API TArray<FPCGLandscapeLayerWeight> GetInterpolatedPCGLandscapeLayerWeights(UObject* WorldContextObject, const FVector& Location);
 
 	UFUNCTION(BLueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))

@@ -273,10 +273,7 @@ void FPCGLandscapeCacheEntry::GetInterpolatedPointInternal(const PCGLandscapeCac
 
 void FPCGLandscapeCacheEntry::GetInterpolatedPointMetadataInternal(const PCGLandscapeCache::FSafeIndices& Indices, int64& OutMetadataEntry, UPCGMetadata* OutMetadata) const
 {
-	check(bDataLoaded);
-	check(2 * Indices.X1Y1 < PositionsAndNormals.Num());
-
-	if (OutMetadata && !LayerData.IsEmpty())
+	if (bDataLoaded && OutMetadata && !LayerData.IsEmpty())
 	{
 		OutMetadata->InitializeOnSet(OutMetadataEntry);
 
@@ -286,6 +283,7 @@ void FPCGLandscapeCacheEntry::GetInterpolatedPointMetadataInternal(const PCGLand
 		{
 			const FName& CurrentLayerName = LayerDataNames[LayerIndex];
 			const TArray<uint8>& CurrentLayerData = LayerData[LayerIndex];
+			check(Indices.X1Y1 < CurrentLayerData.Num());
 
 			if (FPCGMetadataAttributeBase* Attribute = OutMetadata->GetMutableAttribute(CurrentLayerName))
 			{
