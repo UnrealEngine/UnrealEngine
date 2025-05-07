@@ -50,7 +50,7 @@ public:
 	TWeakPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> VideoDecoderResourceDelegate;
 	TWeakPtr<ISurfaceRequestCallback, ESPMode::ThreadSafe> SurfaceRequestCallback;
 	TWeakPtr<IBufferReleaseCallback, ESPMode::ThreadSafe> BufferReleaseCallback;
-	
+
 	IDecoderPlatformResourceAndroid::ISurfaceRequestCallback::ESurfaceType SurfaceType = IDecoderPlatformResourceAndroid::ISurfaceRequestCallback::ESurfaceType::Error;
 	volatile uint32 CurrentID = 0;
 
@@ -183,7 +183,7 @@ public:
 };
 
 
-bool FElectraDecoderResourceManagerAndroid::SetupRenderBufferFromDecoderOutput(IMediaRenderer::IBuffer* InOutBufferToSetup, TSharedPtr<FParamDict, ESPMode::ThreadSafe> InOutBufferPropertes, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, IDecoderPlatformResource* InPlatformSpecificResource)
+bool FElectraDecoderResourceManagerAndroid::SetupRenderBufferFromDecoderOutput(FString& OutErrorMessage, IMediaRenderer::IBuffer* InOutBufferToSetup, TSharedPtr<FParamDict, ESPMode::ThreadSafe> InOutBufferPropertes, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, IDecoderPlatformResource* InPlatformSpecificResource)
 {
 	check(InOutBufferToSetup);
 	check(InOutBufferPropertes.IsValid());
@@ -192,7 +192,7 @@ bool FElectraDecoderResourceManagerAndroid::SetupRenderBufferFromDecoderOutput(I
 	{
 		return false;
 	}
-	
+
 	FInstanceVars* InInst = static_cast<FInstanceVars*>(InPlatformSpecificResource);
 	TSharedPtr<IVideoDecoderResourceDelegate, ESPMode::ThreadSafe> PinnedResourceDelegate = InInst->VideoDecoderResourceDelegate.Pin();
 	TSharedPtr<FElectraPlayerVideoDecoderOutputAndroid, ESPMode::ThreadSafe> DecoderOutput = InOutBufferToSetup->GetBufferProperties().GetValue(RenderOptionKeys::Texture).GetSharedPointer<FElectraPlayerVideoDecoderOutputAndroid>();

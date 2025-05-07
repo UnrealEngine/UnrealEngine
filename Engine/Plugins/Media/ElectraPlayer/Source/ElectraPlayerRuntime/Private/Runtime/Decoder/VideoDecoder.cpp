@@ -1080,9 +1080,17 @@ IElectraDecoder::EOutputStatus FVideoDecoderImpl::HandleOutput()
 						}
 					}
 
-					if (!FPlatformElectraDecoderResourceManager::SetupRenderBufferFromDecoderOutput(CurrentOutputBuffer, BufferProperties, CurrentDecoderOutput, PlatformResource))
+					FString DecoderOutputErrorMsg;
+					if (!FPlatformElectraDecoderResourceManager::SetupRenderBufferFromDecoderOutput(DecoderOutputErrorMsg, CurrentOutputBuffer, BufferProperties, CurrentDecoderOutput, PlatformResource))
 					{
-						PostError(0, TEXT("Failed to set up the decoder output!"), ERRCODE_VIDEO_INTERNAL_FAILED_TO_CONVERT_OUTPUT);
+						if (DecoderOutputErrorMsg.IsEmpty())
+						{
+							PostError(0, TEXT("Failed to set up the decoder output!"), ERRCODE_VIDEO_INTERNAL_FAILED_TO_CONVERT_OUTPUT);
+						}
+						else
+						{
+							PostError(0, FString::Printf(TEXT("Failed to set up the decoder output (%s)!"), *DecoderOutputErrorMsg), ERRCODE_VIDEO_INTERNAL_FAILED_TO_CONVERT_OUTPUT);
+						}
 						return IElectraDecoder::EOutputStatus::Error;
 					}
 					Renderer->ReturnBuffer(CurrentOutputBuffer, bUseOutput, *BufferProperties);

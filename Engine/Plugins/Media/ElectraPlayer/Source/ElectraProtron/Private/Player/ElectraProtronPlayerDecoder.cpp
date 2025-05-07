@@ -986,7 +986,8 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 						}
 					}
 
-					if (ensure(FElectraPlayerDecoderResourceManager::SetupRenderBufferFromDecoderOutput(&DecOutputPtrWrapper, BufferProperties, VideoDecoderOutput, PlatformResource)))
+					FString DecoderOutputErrorMsg;
+					if (ensure(FElectraPlayerDecoderResourceManager::SetupRenderBufferFromDecoderOutput(DecoderOutputErrorMsg, &DecOutputPtrWrapper, BufferProperties, VideoDecoderOutput, PlatformResource)))
 					{
 						FElectraTextureSampleRef TextureSample = Params.TexturePool->AcquireShared();
 						TextureSample->Initialize(NewDecoderOutput.Get());

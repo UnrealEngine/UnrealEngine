@@ -25,7 +25,7 @@ public:
 
 	class IDecoderPlatformResource;
 
-	static bool SetupRenderBufferFromDecoderOutput(Electra::IMediaRenderer::IBuffer* InOutBufferToSetup, Electra::FParamDict* InOutBufferPropertes, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, IDecoderPlatformResource* InPlatformSpecificResource)
+	static bool SetupRenderBufferFromDecoderOutput(FString& OutErrorMessage, Electra::IMediaRenderer::IBuffer* InOutBufferToSetup, Electra::FParamDict* InOutBufferPropertes, TSharedPtr<IElectraDecoderVideoOutput, ESPMode::ThreadSafe> InDecoderOutput, IDecoderPlatformResource* InPlatformSpecificResource)
 	{ return false; }
 };
 
