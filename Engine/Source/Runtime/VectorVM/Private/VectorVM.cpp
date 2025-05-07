@@ -260,7 +260,7 @@ UEnum* g_VectorVMEnumOperandObj = nullptr;
 static const char *VVM_OP_NAMES[] {
 	VVM_OP_XM_LIST
 };
-#undef VVM_OP_XMd 
+#undef VVM_OP_XM
 
 FString VectorVM::GetOpName(EVectorVMOp Op)
 {
