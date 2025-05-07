@@ -353,12 +353,11 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 
 		if (KernelType == EPCGKernelType::PointGenerator)
 		{
-			// @todo_pcg: NumPoints should also be ElementCount.
-			InputDeclarations += FString::Format(TEXT("const uint NumPoints = {0};\n\n"), { PointCount });
+			InputDeclarations += FString::Format(TEXT("const uint NumElements = {0};\n\n"), { PointCount });
 		}
 		else if (KernelType == EPCGKernelType::TextureGenerator)
 		{
-			InputDeclarations += FString::Format(TEXT("const uint2 ElementCount = uint2({0}, {1});\n\n"), { TextureSize.X, TextureSize.Y });
+			InputDeclarations += FString::Format(TEXT("const uint2 NumElements = uint2({0}, {1});\n\n"), { NumElements2D.X, NumElements2D.Y });
 		}
 
 		InputDeclarations += TEXT("/*** INPUT PER-THREAD CONSTANTS ***/\n\n");
@@ -940,6 +939,11 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 			// Texture outputs are single-data for now.
 			Properties.bAllowMultipleData = false;
 			Properties.bAllowEditMultipleData = false;
+			Properties.PropertiesGPU.bShowTexturePinSettings = true;
+		}
+		else
+		{
+			Properties.PropertiesGPU.bShowTexturePinSettings = false;
 		}
 
 		Properties.PropertiesGPU.bAllowEditInitMode = !bInitModeDrivenByKernel;

@@ -197,7 +197,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					else if (Props.ElementCountMode == EPCGElementCountMode::Fixed)
 					{
 						TotalNumElements += Props.ElementCount;
-						TotalNumElements2D += Props.ElementCount2D;
+						TotalNumElements2D += Props.NumElements2D;
 					}
 					else
 					{
@@ -329,7 +329,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 								else if (Props.ElementCountMode == EPCGElementCountMode::Fixed)
 								{
 									DataDesc.ElementCount = Props.ElementCount;
-									DataDesc.ElementCount2D = Props.ElementCount2D;
+									DataDesc.ElementCount2D = Props.NumElements2D;
 								}
 								else
 								{
@@ -396,7 +396,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 	{
 		for (int I = 0; I < Props.DataCount; ++I)
 		{
-			OutPinDesc.DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.ElementCount, Props.ElementCount2D);
+			OutPinDesc.DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.ElementCount, Props.NumElements2D);
 		}
 	}
 	else

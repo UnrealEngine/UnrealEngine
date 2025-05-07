@@ -208,8 +208,16 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 
 			UE_LOG(LogPCG, Display, TEXT("\t\tData Index %d"), DataIndex);
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tType: %s"), *PCGDataTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(DataDesc.Type)).ToString());
-			UE_LOG(LogPCG, Display, TEXT("\t\t\tElementCount: %d"), DataDesc.ElementCount);
-			UE_LOG(LogPCG, Display, TEXT("\t\t\tElementCount2D: (%d, %d)"), DataDesc.ElementCount2D.X, DataDesc.ElementCount2D.Y);
+			
+			if (DataDesc.IsDomain2D())
+			{
+				UE_LOG(LogPCG, Display, TEXT("\t\t\tNum Elements: (%d, %d)"), DataDesc.ElementCount2D.X, DataDesc.ElementCount2D.Y);
+			}
+			else
+			{
+				UE_LOG(LogPCG, Display, TEXT("\t\t\tNum Elements: %d"), DataDesc.ElementCount);
+			}
+
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tAttributes (%d)"), DataDesc.AttributeDescs.Num());
 
 			for (int32 AttributeIndex = 0; AttributeIndex < DataDesc.AttributeDescs.Num(); ++AttributeIndex)

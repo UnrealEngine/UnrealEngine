@@ -274,7 +274,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 		// Generators always produce a single texture data with known size.
 		FPCGDataDesc& NewDataDesc = OutputDataDesc.DataDescs.Emplace_GetRef();
 		NewDataDesc.Type = EPCGDataType::BaseTexture;
-		NewDataDesc.ElementCount2D = CustomHLSLSettings->TextureSize;
+		NewDataDesc.ElementCount2D = CustomHLSLSettings->NumElements2D;
 	}
 	else if (ensure(OutputPinProperties))
 	{
@@ -494,7 +494,11 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 	}
 	else if (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
 	{
-		KernelSpecificPreamble += FString::Format(TEXT("    const uint NumPoints = {0};\n"), { CustomHLSLSettings->PointCount });
+		KernelSpecificPreamble += FString::Format(TEXT(
+			"    const uint NumElements = {0};\n"
+			"    // NumPoints is deprecated.\n"
+			"    const uint NumPoints = NumElements;\n"
+		), { CustomHLSLSettings->PointCount });
 
 		if (const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin())
 		{
@@ -531,7 +535,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 	}
 	else if (CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
-		KernelSpecificPreamble += FString::Format(TEXT("    const uint2 ElementCount = uint2({0}, {1});\n"), { CustomHLSLSettings->TextureSize.X, CustomHLSLSettings->TextureSize.Y });
+		KernelSpecificPreamble += FString::Format(TEXT("    const uint2 NumElements = uint2({0}, {1});\n"), { CustomHLSLSettings->NumElements2D.X, CustomHLSLSettings->NumElements2D.Y });
 
 		if (const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin())
 		{
@@ -598,7 +602,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 	else if (CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
 		// Texture generator has fixed thread count.
-		ThreadCount = CustomHLSLSettings->TextureSize.X * CustomHLSLSettings->TextureSize.Y;
+		ThreadCount = CustomHLSLSettings->NumElements2D.X * CustomHLSLSettings->NumElements2D.Y;
 	}
 	else if (CustomHLSLSettings->IsProcessorKernel())
 	{
@@ -1332,7 +1336,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
 					StaticLogEntries.Emplace(FText::Format(
-						LOCTEXT("InvalidElementCount", "Invalid fixed element count {0} on output pin '{1}'. Must be greater than 0."),
+						LOCTEXT("InvalidElementCount", "Invalid fixed num elements {0} on output pin '{1}'. Must be greater than 0."),
 						FText::AsNumber(Props.ElementCount),
 						FText::FromName(Properties.Label)),
 						EPCGKernelLogVerbosity::Error);
@@ -1340,13 +1344,13 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 					return false;
 				}
 
-				if (Props.ElementCount2D.GetMin() < 1)
+				if (Props.NumElements2D.GetMin() < 1)
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
 					StaticLogEntries.Emplace(FText::Format(
-						LOCTEXT("InvalidElementCount2D", "Invalid fixed element count 2D ({0}, {1}) on output pin '{2}'. Must be greater than 0."),
-						FText::AsNumber(Props.ElementCount2D.X),
-						FText::AsNumber(Props.ElementCount2D.Y),
+						LOCTEXT("InvalidElementCount2D", "Invalid fixed num elements ({0}, {1}) on output pin '{2}'. Must be greater than 0."),
+						FText::AsNumber(Props.NumElements2D.X),
+						FText::AsNumber(Props.NumElements2D.Y),
 						FText::FromName(Properties.Label)),
 						EPCGKernelLogVerbosity::Error);
 #endif
