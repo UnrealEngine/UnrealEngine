@@ -30,6 +30,10 @@
 #include "Misc/EmbeddedCommunication.h"
 #include "Misc/CoreDelegates.h"
 
+#if PLATFORM_VISIONOS && UE_USE_SWIFT_UI_MAIN
+#include "../Apple/SwiftMainBridge.h"
+#endif
+
 FEngineLoop GEngineLoop;
 FGameLaunchDaemonMessageHandler GCommandSystem;
 
@@ -395,8 +399,16 @@ void FAppEntry::PlatformInit()
 
 	// wait until the GLView is fully initialized, so the RHI can be initialized
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
-
+	
 #if UE_USE_SWIFT_UI_MAIN
+#if PLATFORM_VISIONOS
+	// Read Immersive space settings and send them to swift where we will open the immersive space.
+	int ImmersiveStyle = 0;
+	GConfig->GetInt(TEXT("/Script/VisionOSRuntimeSettings.VisionOSRuntimeSettings"), TEXT("ImmersiveStyle"), ImmersiveStyle, GEngineIni);
+	int UpperLimbVisibility = 2;
+	GConfig->GetInt(TEXT("/Script/VisionOSRuntimeSettings.VisionOSRuntimeSettings"), TEXT("UpperLimbVisibility"), UpperLimbVisibility, GEngineIni);
+	UE::SwiftMainBridgeNS::ConfigureImmersiveSpace(ImmersiveStyle, UpperLimbVisibility);
+#endif //PLATFORM_VISIONOS
 	GSwiftTriggerEvent->Wait();
 #else
 	
@@ -407,10 +419,10 @@ void FAppEntry::PlatformInit()
 		// processing occur here
 		FTSTicker::GetCoreTicker().Tick(0.005f);
 		FThreadManager::Get().Tick();
-#endif
+#endif //BUILD_EMBEDDED_APP
 		FPlatformProcess::Sleep(0.005f);
 	}
-#endif
+#endif //UE_USE_SWIFT_UI_MAIN
 	// Set GSystemResolution now that we have the size.
 	FDisplayMetrics DisplayMetrics;
 	FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);

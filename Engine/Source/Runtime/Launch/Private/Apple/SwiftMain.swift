@@ -10,10 +10,14 @@ struct SwiftUIView: View {
 	@Environment(\.openImmersiveSpace) var openImmersiveSpace
 	@Environment(\.dismissWindow) private var dismissWindow
 
-	@State private var buttonDisabled = false
+	@State private var buttonDisabled = true
 	@State private var timerCounter = 3
 	@State private var timerText = "3"
 	let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+	@State private var messageText = "Waiting for configuration..."
+	
+	@Binding var style: ImmersionStyle
+	@Binding var limb: Visibility
 	
 	func Open()
 	{
@@ -35,6 +39,7 @@ struct SwiftUIView: View {
 			Text("Unreal SwiftMain Splash Screen!")
 				.font(.title)
 				.bold()
+			Text(messageText)
 			Button(action: {
 				Open()
 			}
@@ -51,6 +56,46 @@ struct SwiftUIView: View {
 			if timerCounter == 0 {
 				Open()
 			}
+		}
+		.onReceive(NotificationCenter.default.publisher(for: .configureImmersiveSpace)) { notification in
+			guard let userInfo = notification.userInfo else { return }
+			
+			if let styleValue = userInfo["immersiveStyle"] as? Int32 {
+				switch styleValue {
+				case 0:
+					style = .full
+					break
+				case 1:
+					style = .mixed
+					break
+				default:
+					style = .full
+				}
+			}
+
+			if let upperLimbVisibilityValue = userInfo["upperLimbVisibility"] as? Int32 {
+				switch upperLimbVisibilityValue {
+				case 0:
+					limb = .hidden
+					break
+				case 1:
+					limb = .visible
+					break
+#if !UE_SDK_VERSION_1
+// sdk 1 does not support automatic, so fall back to visible
+				case 2:
+					limb = .automatic
+					break
+#endif
+				default:
+					limb = .visible			
+				}
+			}
+			
+			messageText = "ImmersiveStyle: \(String(describing:style))  UpperLimbVisibility: \(String(describing:limb)) "
+			print("messageText: \(messageText)")
+			
+			buttonDisabled = false
 		}
 	}
 }
@@ -93,14 +138,28 @@ struct UEContentConfiguration: CompositorLayerConfiguration {
 }
 
 // unused at the moment, but this is how UE can open a SwiftUI view form the Obj-C side
-class HostingViewFactory: NSObject
-{
-	static var onStartImmersive: (LayerRenderer) -> Void = { layer in }
+//class HostingViewFactory: NSObject {
+//	static var onStartImmersive: (LayerRenderer) -> Void = { layer in }
+//
+//	@objc static func MakeSwiftUIView(OnClick: @escaping (() -> Void)) -> UIViewController
+//	{
+//	  return UIHostingController(rootView: SwiftUIView(onClick: OnClick))
+//	}
+//}
 
-	@objc static func MakeSwiftUIView(OnClick: @escaping (() -> Void)) -> UIViewController
-	{
-	  return UIHostingController(rootView: SwiftUIView(onClick: OnClick))
+// Bridge class for calling into this file from c++
+// Data comes in from SwiftMainBridge.cpp and goes out via the swift notification system to SwiftUI elements.
+@objc class SwiftMainBridge: NSObject {
+
+	@objc static func configureImmersiveSpace(inImmersiveStyle: Int32, inUpperLimbVisibility: Int32) {
+		NotificationCenter.default.post(name: .configureImmersiveSpace, 
+										object: nil, 
+										userInfo: ["immersiveStyle": inImmersiveStyle, "upperLimbVisibility": inUpperLimbVisibility])
 	}
+}
+
+extension Notification.Name {
+	static let configureImmersiveSpace = Notification.Name("configureImmersiveSpace")
 }
 
 #if UE_USE_SWIFT_UI_MAIN
@@ -108,14 +167,8 @@ class HostingViewFactory: NSObject
 @main
 struct UESwiftApp: App {
 	
-#if UE_SDK_VERSION_1
-	// VisionOS 1.x only supports full immersion style in Metal rendering apps.
 	@State private var style: ImmersionStyle = .full
-#else
-	// VisonOS 2+ also supports mixed immersion, which we enable by default.
-	//@State private var style: ImmersionStyle = .full
-	@State private var style: ImmersionStyle = .mixed
-#endif
+	@State private var limb: Visibility = .visible
 	
 	@UIApplicationDelegateAdaptor(IOSAppDelegate.self) var delegate
 	
@@ -123,7 +176,7 @@ struct UESwiftApp: App {
 	{
 		WindowGroup(id: "SwiftUIView")
 		{
-			SwiftUIView()
+			SwiftUIView(style: $style, limb: $limb)
 		}
 
 		ImmersiveSpace(id: "ImmersiveSpace")
@@ -136,16 +189,8 @@ struct UESwiftApp: App {
 					KickoffWithCompositingLayer(layerRenderer)
 			}
 		}
-
-#if UE_SDK_VERSION_1
-		//.upperLimbVisibility(.hidden)
-		.upperLimbVisibility(.visible)
-#else
-		//.upperLimbVisibility(.hidden)
-		//.upperLimbVisibility(.visible)
-		.upperLimbVisibility(.automatic) // Depth occlusion based hand fading, VisionOS 2+ only
-#endif
 		.immersionStyle(selection: $style, in: .mixed, .full)
+		.upperLimbVisibility($limb.wrappedValue)
 	}
 }
 

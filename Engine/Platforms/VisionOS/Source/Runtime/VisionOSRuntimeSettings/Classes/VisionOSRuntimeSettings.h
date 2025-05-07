@@ -38,4 +38,12 @@ public:
 	// If checked, the Swift/ObjC bridging headers will be created.
 	UPROPERTY(config, EditAnywhere, Category = Build, Meta = (DisplayName = "Create Swift/ObjC Bridging Headers", ConfigRestartRequired = true))
     bool bCreateBridgingHeader;
+	
+	// Specify the immersiveStyle we will launch into: 0 = .full, 1 = .mixed.
+	UPROPERTY(config, EditAnywhere, Category = ImmersiveSpace, Meta = (DisplayName = "ImmersiveStyle"))
+	int ImmersiveStyle = 0;
+	
+	// Specify the upperLimbVisibility we will start with: 0 = .hidden, 1 = .visible, 2 = .automatic.
+	UPROPERTY(config, EditAnywhere, Category = ImmersiveSpace, Meta = (DisplayName = "UpperLimbVisibility"))
+	int UpperLimbVisibility = 2;
 };
