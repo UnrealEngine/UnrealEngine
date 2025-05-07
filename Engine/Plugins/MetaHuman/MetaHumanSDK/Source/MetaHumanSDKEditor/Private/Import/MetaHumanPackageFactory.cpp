@@ -14,6 +14,7 @@
 #include "GroomBindingAsset.h"
 #include "HAL/PlatformFileManager.h"
 #include "JsonObjectConverter.h"
+#include "Logging/StructuredLog.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Misc/Paths.h"
