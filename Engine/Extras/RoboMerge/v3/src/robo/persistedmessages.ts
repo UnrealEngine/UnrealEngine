@@ -279,7 +279,7 @@ class FilePersistedSlackMessages extends PersistedSlackMessages {
 	}	
 
 	private doHouseKeeping(logger: ContextualLogger) {
-		const expiredTime = Date.now() - (SUNSET_PERSISTED_NOTIFICATIONS_DAYS * 60 * 60 * 24 * 1000)
+		const expiredTime = (Date.now() / 1000) - (SUNSET_PERSISTED_NOTIFICATIONS_DAYS * 60 * 60 * 24)
 
 		const persistedMessages: PersistedMessagePersistence = this.persistence.get(SLACK_MESSAGES_PERSISTENCE_KEY)
 
