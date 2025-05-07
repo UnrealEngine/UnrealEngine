@@ -101,7 +101,8 @@ namespace Jupiter.Implementation
 						if (!exists)
 						{
 							Interlocked.Increment(ref countOfIncorrectBlobsFound);
-							_logger.LogWarning("Blob {Blob} in namespace {Namespace} had entries in the ref table but does not exist.", blobIdentifier, ns);
+							_logger.LogWarning("Blob {Blob} in namespace {Namespace} had entries in the ref table but does not exist. Cleaning up.", blobIdentifier, ns);
+							await _blobIndex.RemoveReferencesAsync(ns, blobIdentifier, null, cancellationToken);
 						}
 					}
 					catch (Exception e)
