@@ -23,6 +23,7 @@ public:
 		FMouseBehaviorModiferCheckDelegate ModifierCheckFuncIn,
 		FOnKeyStateToggleDelegate OnKeyPressedFuncIn,
 		FOnKeyStateToggleDelegate OnKeyReleasedFuncIn,
+		FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFuncIn,
 		const TArray<FKey>& ListenKeysIn,
 		bool bRequireAllKeys);
 
@@ -31,6 +32,7 @@ public:
 
 	virtual void OnKeyPressed(const FKey& KeyID) override;
 	virtual void OnKeyReleased(const FKey& KeyID) override;
+	virtual void OnForceEndCapture() override;
 
 	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
@@ -50,6 +52,9 @@ private:
 
 	UPROPERTY()
 	FOnKeyStateToggleDelegate OnKeyReleasedFunc;
+
+	UPROPERTY()
+	FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFunc;
 
 	UPROPERTY()
 	TArray<FKey> ListenKeys;

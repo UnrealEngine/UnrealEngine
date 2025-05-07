@@ -235,6 +235,8 @@ public:
 	*	
 	*	@param OnKeyPressed Callback when the target key is pressed.
 	*	@param OnKeyReleased Callback when the target key is released
+	*	@param OnForceEndCaptureFuncIn Callback when capture is ended prematurely, typically due to the viewport losing
+	*	 focus, in which case the release callback will not be called.
 	*	@param Key,Target key to watch for
 	*	@param CaptureCheck Only enable capture if returns true
 	*	@param CapturePriority The priority is used to resolve situations where multiple behaviors want the same capture
@@ -245,16 +247,30 @@ public:
 	void AddSingleKeyInputBehavior(
 		FOnKeyStateToggleDelegate OnKeyPressed,
 		FOnKeyStateToggleDelegate OnKeyReleased,
+		FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFuncIn,
 		FKey Key,
 		const FMouseBehaviorModiferCheckDelegate CaptureCheck,
 		int CapturePriority
 	);
+
+	UE_DEPRECATED(5.6, "Use overload that takes an OnForceEndCaptureFunc parameter as well")
+	void AddSingleKeyInputBehavior(
+		FOnKeyStateToggleDelegate OnKeyPressed,
+		FOnKeyStateToggleDelegate OnKeyReleased,
+		FKey Key,
+		const FMouseBehaviorModiferCheckDelegate CaptureCheck,
+		int CapturePriority)
+	{
+		AddSingleKeyInputBehavior(OnKeyPressed, OnKeyReleased, FOnForceEndCaptureDelegate_ScriptableTools(), Key, CaptureCheck, CapturePriority);
+	}
 
 	/**
 	*	AddMultiKeyInputBehavior implements a generic keyboard multi key listener behavior
 	*	
 	*	@param OnKeyPressed  Callback when the target key(s) is pressed. Only triggers once if bRequireAllKeys is true.
 	*	@param OnKeyReleased  Callback when the target key(s) is pressed. Only triggers once if bRequireAllKeys is true.
+	*	@param OnForceEndCaptureFuncIn Callback when capture is ended prematurely, typically due to the viewport losing
+	*	 focus, in which case the release callback will not be called.
 	*	@param Keys Target keys to watch for
 	*	@param bRequireAllKeys If true, all target keys must be pressed simultaniously to recieve press/release events. Otherwise, any and all keys can trigger events.
 	*	@param CaptureCheck Only enable capture if returns true
@@ -266,12 +282,24 @@ public:
 		void AddMultiKeyInputBehavior(
 			FOnKeyStateToggleDelegate OnKeyPressed,
 			FOnKeyStateToggleDelegate OnKeyReleased,
+			FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFuncIn,
 			TArray<FKey> Keys,
 			bool bRequireAllKeys,
 			const FMouseBehaviorModiferCheckDelegate CaptureCheck,
 			int CapturePriority
 		);
 
+	UE_DEPRECATED(5.6, "Use overload that takes an OnForceEndCaptureFunc parameter as well")
+	void AddMultiKeyInputBehavior(
+		FOnKeyStateToggleDelegate OnKeyPressed,
+		FOnKeyStateToggleDelegate OnKeyReleased,
+		TArray<FKey> Keys,
+		bool bRequireAllKeys,
+		const FMouseBehaviorModiferCheckDelegate CaptureCheck,
+		int CapturePriority)
+	{
+		AddMultiKeyInputBehavior(OnKeyPressed, OnKeyReleased, FOnForceEndCaptureDelegate_ScriptableTools(), Keys, bRequireAllKeys, CaptureCheck, CapturePriority);
+	}
 private:
 
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)

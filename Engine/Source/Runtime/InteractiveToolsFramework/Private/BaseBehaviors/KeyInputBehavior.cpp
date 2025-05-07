@@ -75,6 +75,7 @@ FInputCaptureUpdate UKeyInputBehavior::UpdateCapture(const FInputDeviceState& In
 	if (bRequireAllKeys && (!AreAllKeysPressed() && bAllKeysSeenPressed) )
 	{
 		Target->OnKeyReleased(Input.Keyboard.ActiveKey.Button);
+		bAllKeysSeenPressed = false;
 		return FInputCaptureUpdate::End();
 	}
 
@@ -88,6 +89,10 @@ FInputCaptureUpdate UKeyInputBehavior::UpdateCapture(const FInputDeviceState& In
 
 void UKeyInputBehavior::ForceEndCapture(const FInputCaptureData& Data)
 {
+	if (Target && (bAllKeysSeenPressed || !bRequireAllKeys))
+	{
+		Target->OnForceEndCapture();
+	}
 }
 
 void UKeyInputBehavior::InitializeKeyActivations()

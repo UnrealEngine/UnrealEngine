@@ -153,6 +153,7 @@ void UScriptableModularBehaviorTool::AddMouseHoverBehavior(
 void UScriptableModularBehaviorTool::AddSingleKeyInputBehavior(
 	FOnKeyStateToggleDelegate OnKeyPressedFuncIn,
 	FOnKeyStateToggleDelegate OnKeyReleasedFuncIn,
+	FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFuncIn,
 	FKey Key,
 	const FMouseBehaviorModiferCheckDelegate ModifierCheckFunction,
 	int CapturePriority
@@ -162,7 +163,7 @@ void UScriptableModularBehaviorTool::AddSingleKeyInputBehavior(
 	Keys.Add(Key);
 
 	TObjectPtr<UScriptableToolKeyInputBehavior> BehaviorContainer = NewObject<UScriptableToolKeyInputBehavior>();
-	BehaviorContainer->Init(this, ModifierCheckFunction, OnKeyPressedFuncIn, OnKeyReleasedFuncIn, Keys, true);
+	BehaviorContainer->Init(this, ModifierCheckFunction, OnKeyPressedFuncIn, OnKeyReleasedFuncIn, OnForceEndCaptureFuncIn, Keys, true);
 	BehaviorContainer->SetDefaultPriority(FInputCapturePriority(CapturePriority));
 
 	KeyInputBehaviors.Add(BehaviorContainer);
@@ -172,6 +173,7 @@ void UScriptableModularBehaviorTool::AddSingleKeyInputBehavior(
 void UScriptableModularBehaviorTool::AddMultiKeyInputBehavior(
 	FOnKeyStateToggleDelegate OnKeyPressedFuncIn,
 	FOnKeyStateToggleDelegate OnKeyReleasedFuncIn,
+	FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFuncIn,
 	TArray<FKey> Keys,
 	bool bRequireAllKeys,
 	const FMouseBehaviorModiferCheckDelegate ModifierCheckFunction,
@@ -179,7 +181,7 @@ void UScriptableModularBehaviorTool::AddMultiKeyInputBehavior(
 )
 {
 	TObjectPtr<UScriptableToolKeyInputBehavior> BehaviorContainer = NewObject<UScriptableToolKeyInputBehavior>();
-	BehaviorContainer->Init(this, ModifierCheckFunction, OnKeyPressedFuncIn, OnKeyReleasedFuncIn, Keys, bRequireAllKeys);
+	BehaviorContainer->Init(this, ModifierCheckFunction, OnKeyPressedFuncIn, OnKeyReleasedFuncIn, OnForceEndCaptureFuncIn, Keys, bRequireAllKeys);
 	BehaviorContainer->SetDefaultPriority(FInputCapturePriority(CapturePriority));
 
 	KeyInputBehaviors.Add(BehaviorContainer);

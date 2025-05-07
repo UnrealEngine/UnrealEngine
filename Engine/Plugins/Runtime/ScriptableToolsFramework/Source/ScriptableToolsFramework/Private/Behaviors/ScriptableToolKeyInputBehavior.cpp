@@ -10,6 +10,7 @@ void UScriptableToolKeyInputBehavior::Init(
 	FMouseBehaviorModiferCheckDelegate ModifierCheckFuncIn,
 	FOnKeyStateToggleDelegate OnKeyPressedFuncIn,
 	FOnKeyStateToggleDelegate OnKeyReleasedFuncIn,
+	FOnForceEndCaptureDelegate_ScriptableTools OnForceEndCaptureFuncIn,
 	const TArray<FKey>& ListenKeysIn,
 	bool bRequireAllKeysIn
 )
@@ -19,6 +20,7 @@ void UScriptableToolKeyInputBehavior::Init(
 	ModifierCheckFunc = ModifierCheckFuncIn;
 	OnKeyPressedFunc = OnKeyPressedFuncIn;
 	OnKeyReleasedFunc = OnKeyReleasedFuncIn;
+	OnForceEndCaptureFunc = OnForceEndCaptureFuncIn;
 	ListenKeys = ListenKeysIn;
 
 	Behavior->Initialize(this, ListenKeys);
@@ -56,7 +58,6 @@ void UScriptableToolKeyInputBehavior::OnKeyPressed(const FKey& Key)
 	{
 		OnKeyPressedFunc.Execute(Key, BehaviorHost->GetActiveModifiers());
 	}
-	return;
 }
 
 void UScriptableToolKeyInputBehavior::OnKeyReleased(const FKey& Key)
@@ -65,7 +66,14 @@ void UScriptableToolKeyInputBehavior::OnKeyReleased(const FKey& Key)
 	{
 		OnKeyReleasedFunc.Execute(Key, BehaviorHost->GetActiveModifiers());
 	}
-	return;
+}
+
+void UScriptableToolKeyInputBehavior::OnForceEndCapture()
+{
+	if (OnForceEndCaptureFunc.IsBound())
+	{
+		OnForceEndCaptureFunc.Execute();
+	}
 }
 
 void UScriptableToolKeyInputBehavior::OnUpdateModifierState(int ModifierID, bool bIsOn)

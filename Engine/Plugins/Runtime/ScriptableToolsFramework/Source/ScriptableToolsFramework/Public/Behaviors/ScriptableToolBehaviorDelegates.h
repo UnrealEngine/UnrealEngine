@@ -44,5 +44,5 @@ DECLARE_DYNAMIC_DELEGATE_RetVal_TwoParams(bool, FOnUpdateHoverDelegate, FInputDe
 DECLARE_DYNAMIC_DELEGATE(FOnEndHoverDelegate);
 
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnKeyStateToggleDelegate, FKey, Key, FScriptableToolModifierStates, Modifiers);
-
+DECLARE_DYNAMIC_DELEGATE(FOnForceEndCaptureDelegate_ScriptableTools);
 

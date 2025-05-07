@@ -49,6 +49,10 @@ public:
 	virtual void OnKeyReleased(const FKey& KeyID)
 	{
 	}
+
+	virtual void OnForceEndCapture()
+	{
+	}
 };
 
 
