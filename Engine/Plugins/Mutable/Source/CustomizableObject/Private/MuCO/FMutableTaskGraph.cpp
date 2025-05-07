@@ -336,25 +336,6 @@ int32 FMutableTaskGraph::Tick()
 	
 	TryLaunchMutableTaskLowPriority(false);
 
-	// See if we can clear the last reference to the mutable-thread task
-	if (IsTaskCompleted(LastMutableTask))
-	{
-		FScopeLock Lock(&MutableTaskLock);
-		if (IsTaskCompleted(LastMutableTask))
-		{
-			LastMutableTask = {};
-		}
-	}
-
-	if (IsTaskCompleted(LastMutableTaskLowPriority))
-	{
-		FScopeLock Lock(&MutableTaskLock);
-		if (IsTaskCompleted(LastMutableTaskLowPriority))
-		{
-			LastMutableTaskLowPriorityID = INVALID_ID;
-			LastMutableTaskLowPriority = {};
-		}
-	}
 	
 	return !IsTaskCompleted(LastMutableTask) + !IsTaskCompleted(LastMutableTaskLowPriority) + QueueMutableTasksLowPriority.Num() + !GameThreadTasks.IsEmpty();
 }
