@@ -314,6 +314,7 @@ private:
 		}
 		else
 		{
+			UE::TRWScopeLock AnnotationCacheLock(AnnotationCacheCritical, SLT_Write);
 			AnnotationCacheKey = Key;
 			AnnotationCacheValue = MoveTemp(Value);
 		}
