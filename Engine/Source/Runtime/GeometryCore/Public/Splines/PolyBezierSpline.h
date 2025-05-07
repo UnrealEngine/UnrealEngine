@@ -1324,17 +1324,17 @@ public:
 
 	virtual float GetParameter(int32 Index) const override
 	{
-		const TArray<float> Knots = Base::GetDistinctKnotValues();
-		if (Knots.IsEmpty())
-			return 0;
-        int32 NumSegments = Knots.Num() - 1;
+		if (Base::PairKnots.IsEmpty())
+			return 0.f;
+		
+        int32 NumSegments = Base::PairKnots.Num() - 1;
         int32 SegmentIndex = Index / 4;
         int32 LocalPointIndex = Index % 4;
     
         if (SegmentIndex >= NumSegments)
-            return Knots.Last();
+            return Base::PairKnots.Last().Value;
     
-        FInterval1f Range(Knots[SegmentIndex], Knots[SegmentIndex + 1]);
+        FInterval1f Range(Base::PairKnots[SegmentIndex].Value, Base::PairKnots[SegmentIndex + 1].Value);
         const float T = static_cast<float>(LocalPointIndex) / 3.0f;
         return Range.Interpolate(T);
 	}
@@ -1352,7 +1352,8 @@ public:
 		int32 NumSegments = GetNumSegments();
 
 		// Get the original parameter value
-		float OldParameter = GetParameter(Index);
+		int32 OldParameterIndex = LocalPointIndex == 0 ? SegmentIndex : SegmentIndex + 1;
+		float OldParameter = Base::PairKnots[OldParameterIndex].Value;
     
 		// Early exit if parameter isn't changing
 		if (OldParameter == NewParameter)
@@ -1368,7 +1369,7 @@ public:
 			int32 LeftSegmentIndex = SegmentIndex - 1;
 			int32 RightSegmentIndex = SegmentIndex;
 			
-			Base::ReplaceKnot(OldParameter, NewParameter);
+			Base::SetKnot(OldParameterIndex, NewParameter);
 
 			int32 Segment = SegmentIndex;
 			if (NewParameter < OldParameter)
@@ -1399,7 +1400,7 @@ public:
 			int32 LeftSegmentIndex = SegmentIndex;
 			int32 RightSegmentIndex = SegmentIndex + 1;
 			
-			Base::ReplaceKnot(OldParameter, NewParameter);
+			Base::SetKnot(OldParameterIndex, NewParameter);
 
 			int32 Segment = SegmentIndex;
 			if (NewParameter < OldParameter)
@@ -1453,8 +1454,7 @@ public:
 		Base::Values.Swap(P1, P2);
 		
 		// Fix up the knot vector
-		FInterval1f SegmentParamRange = GetSegmentParameterRange(Segment);
-		Base::SwapKnots(SegmentParamRange.Min, SegmentParamRange.Max);
+		Base::SwapKnots(Segment, Segment + 1);
 	}
 	
 	virtual int32 FindIndexForParameter(float Parameter, float& OutLocalParam) const override

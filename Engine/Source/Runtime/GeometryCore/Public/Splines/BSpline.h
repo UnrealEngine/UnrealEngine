@@ -651,51 +651,36 @@ public:
 	/**
 	 * Replaces all instances of a knot.
 	 * 
-	 * @param OldValue - Knot value to search for
+	 * @param KnotIdx - Index of the knot to replace
 	 * @param NewValue - Value to replace instances of OldValue
 	 */
-	void ReplaceKnot(float OldValue, float NewValue)
+	void SetKnot(int32 KnotIdx, float NewValue)
 	{
-		if (OldValue == NewValue)
+		if (KnotIdx < 0 || KnotIdx >= PairKnots.Num() || PairKnots[KnotIdx].Value == NewValue)
 		{
 			// Nothing to replace
 			return;
 		}
 
-		for (int32 i = 0; i < PairKnots.Num(); ++i)
-		{
-			if (PairKnots[i].Value == OldValue)
-			{
-				uint32 Count = PairKnots[i].Multiplicity;
-				PairKnots.RemoveAt(i);
-
-				// Insert the new knot with the same multiplicity
-				InsertKnot(NewValue, Count); // Will re-mark cache dirty
-
-				return;
-			}
-		}
+		PairKnots[KnotIdx].Value = NewValue;
 	}
 
 	/**
 	 * Swaps all instances of two knots.
 	 * 
-	 * @param ParameterA - Values which should be replaced with ParameterB
-	 * @param ParameterB - Values which should be replaced with ParameterA
+	 * @param KnotIdxA - Index of first knot to swap.
+	 * @param KnotIdxB - Index of second knot to swap.
 	 */
-	void SwapKnots(float ParameterA, float ParameterB)
+	void SwapKnots(int32 KnotIdxA, int32 KnotIdxB)
 	{
-		for (int32 i = 0; i < PairKnots.Num(); ++i)
+		if (KnotIdxA < 0 || KnotIdxB < 0 || KnotIdxA >= PairKnots.Num() || KnotIdxB >= PairKnots.Num())
 		{
-			if (PairKnots[i].Value == ParameterA)
-			{
-				PairKnots[i].Value = ParameterB;
-			}
-			if (PairKnots[i].Value == ParameterB)
-			{
-				PairKnots[i].Value = ParameterA;
-			}
+			return;
 		}
+		
+		float OldA = PairKnots[KnotIdxA].Value;
+		PairKnots[KnotIdxA].Value = PairKnots[KnotIdxB].Value;
+		PairKnots[KnotIdxB].Value = OldA;
 	}
 
 	/**
@@ -1056,9 +1041,6 @@ protected:
 
         // Get valid parameter space
         FInterval1f ParamSpace = GetParameterSpace();
-        
-        // First ensure the desired parameter is within valid range
-        DesiredParameter = FMath::Clamp(DesiredParameter, ParamSpace.Min, ParamSpace.Max);
 
         // Check if DesiredParameter conflicts with any existing knot (excluding ExcludeValue)
         bool bConflict = false;
