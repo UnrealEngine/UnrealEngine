@@ -101,8 +101,9 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 
 	const TArray<FSkeletalMaterial>& MaterialSections = SkeletalMeshAssemblyInput.TargetMesh->GetMaterials();
 
-	for (const FSkeletalMaterial& Section : MaterialSections)
+	for (int32 SlotIndex = 0; SlotIndex < MaterialSections.Num(); SlotIndex++)
 	{
+		const FSkeletalMaterial& Section = MaterialSections[SlotIndex];
 		ParameterContext.AvailableSlots.Add(Section.MaterialSlotName);
 
 		if (SkeletalMeshAssemblyOutput.OverrideMaterials.Contains(Section.MaterialSlotName))
@@ -138,9 +139,17 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 		UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
 
 		const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
-			[SlotName = Section.MaterialSlotName, MaterialSections](const FMetaHumanMaterialParameter& Parameter)
+			[SlotName = Section.MaterialSlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
 			{
-				return Parameter.SlotName == SlotName || MaterialSections.IsValidIndex(Parameter.SlotIndex);
+				switch (Parameter.SlotTarget)
+				{
+				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
+					return Parameter.SlotNames.Contains(SlotName);
+				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
+					return Parameter.SlotIndices.Contains(SlotIndex);
+				default:
+					return false;
+				}
 			});
 
 		const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(

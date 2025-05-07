@@ -30,87 +30,108 @@ namespace UE::MetaHuman::MaterialUtils
 				continue;
 			}
 
-			FName SlotName = Parameter->SlotName;
+			// Slot names are collected either from slot indices or explicit slot names defined on the parameter
+			TArray<FName> SlotNames;
 
-			if (InAvailableSlots.IsValidIndex(Parameter->SlotIndex))
+			switch (Parameter->SlotTarget)
 			{
-				SlotName = InAvailableSlots[Parameter->SlotIndex];
-			}
-
-			UMaterialInstanceDynamic* MaterialInstance = nullptr;
-
-			if (const TObjectPtr<UMaterialInstanceDynamic>* FoundMaterialInstance = InMaterialInstanceMapping.Find(SlotName))
-			{
-				MaterialInstance = *FoundMaterialInstance;
-			}
-
-			if (!MaterialInstance)
-			{
-				// TODO: log error. This shouldn't happen
-				continue;
-			}
-
-			switch (Parameter->ParameterType)
-			{
-				case EMetaHumanRuntimeMaterialParameterType::Toggle:
+				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
 				{
-					const TValueOrError<bool, EPropertyBagResult> Result = InPropertyBag.GetValueBool(PropertyDesc);
-					if (!Result.HasValue())
-					{
-						break;
-					}
-
-					MaterialInstance->SetScalarParameterValueByInfo(Parameter->MaterialParameter, Result.GetValue() ? 1.0f : 0.0f);
-				}
-				break;
-
-				case EMetaHumanRuntimeMaterialParameterType::Scalar:
-				{
-					const TValueOrError<float, EPropertyBagResult> Result = InPropertyBag.GetValueFloat(PropertyDesc);
-					if (!Result.HasValue())
-					{
-						break;
-					}
-
-					MaterialInstance->SetScalarParameterValueByInfo(Parameter->MaterialParameter, Result.GetValue());
-				}
-				break;
-
-				case EMetaHumanRuntimeMaterialParameterType::Vector:
-				{
-					const TValueOrError<FLinearColor*, EPropertyBagResult> Result = InPropertyBag.GetValueStruct<FLinearColor>(PropertyDesc);
-					if (!Result.HasValue()
-						&& Result.GetValue() != nullptr)
-					{
-						break;
-					}
-
-					MaterialInstance->SetVectorParameterValueByInfo(Parameter->MaterialParameter, *Result.GetValue());
-				}
-				break;
-
-				case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
-
-				case EMetaHumanRuntimeMaterialParameterType::Texture:
-				{
-					const TValueOrError<UObject*, EPropertyBagResult> Result = InPropertyBag.GetValueObject(PropertyDesc, UTexture::StaticClass());
-					if (!Result.HasValue())
-					{
-						break;
-					}
-
-					MaterialInstance->SetTextureParameterValueByInfo(Parameter->MaterialParameter, Cast<UTexture>(Result.GetValue()));
+					SlotNames = Parameter->SlotNames;
 					break;
 				}
-
-				case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
-
-				case EMetaHumanRuntimeMaterialParameterType::Font:
-
-				case EMetaHumanRuntimeMaterialParameterType::RuntimeVirtualTexture:
-
-				case EMetaHumanRuntimeMaterialParameterType::SparseVolumeTexture:
+				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
+				{
+					for (int32 SlotIndex : Parameter->SlotIndices)
+					{
+						if (InAvailableSlots.IsValidIndex(SlotIndex))
+						{
+							SlotNames.Add(InAvailableSlots[SlotIndex]);
+						}
+					}
 					break;
+				}
+				default:
+					break;
+			}
+
+			for (const FName SlotName : SlotNames)
+			{
+				UMaterialInstanceDynamic* MaterialInstance = nullptr;
+
+				if (const TObjectPtr<UMaterialInstanceDynamic>* FoundMaterialInstance = InMaterialInstanceMapping.Find(SlotName))
+				{
+					MaterialInstance = *FoundMaterialInstance;
+				}
+
+				if (!MaterialInstance)
+				{
+					// TODO: log error. This shouldn't happen
+					continue;
+				}
+
+				switch (Parameter->ParameterType)
+				{
+					case EMetaHumanRuntimeMaterialParameterType::Toggle:
+					{
+						const TValueOrError<bool, EPropertyBagResult> Result = InPropertyBag.GetValueBool(PropertyDesc);
+						if (!Result.HasValue())
+						{
+							break;
+						}
+
+						MaterialInstance->SetScalarParameterValueByInfo(Parameter->MaterialParameter, Result.GetValue() ? 1.0f : 0.0f);
+					}
+					break;
+
+					case EMetaHumanRuntimeMaterialParameterType::Scalar:
+					{
+						const TValueOrError<float, EPropertyBagResult> Result = InPropertyBag.GetValueFloat(PropertyDesc);
+						if (!Result.HasValue())
+						{
+							break;
+						}
+
+						MaterialInstance->SetScalarParameterValueByInfo(Parameter->MaterialParameter, Result.GetValue());
+					}
+					break;
+
+					case EMetaHumanRuntimeMaterialParameterType::Vector:
+					{
+						const TValueOrError<FLinearColor*, EPropertyBagResult> Result = InPropertyBag.GetValueStruct<FLinearColor>(PropertyDesc);
+						if (!Result.HasValue()
+							&& Result.GetValue() != nullptr)
+						{
+							break;
+						}
+
+						MaterialInstance->SetVectorParameterValueByInfo(Parameter->MaterialParameter, *Result.GetValue());
+					}
+					break;
+
+					case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
+
+					case EMetaHumanRuntimeMaterialParameterType::Texture:
+					{
+						const TValueOrError<UObject*, EPropertyBagResult> Result = InPropertyBag.GetValueObject(PropertyDesc, UTexture::StaticClass());
+						if (!Result.HasValue())
+						{
+							break;
+						}
+
+						MaterialInstance->SetTextureParameterValueByInfo(Parameter->MaterialParameter, Cast<UTexture>(Result.GetValue()));
+						break;
+					}
+
+					case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
+
+					case EMetaHumanRuntimeMaterialParameterType::Font:
+
+					case EMetaHumanRuntimeMaterialParameterType::RuntimeVirtualTexture:
+
+					case EMetaHumanRuntimeMaterialParameterType::SparseVolumeTexture:
+						break;
+				}
 			}
 		}
 	}
@@ -118,15 +139,15 @@ namespace UE::MetaHuman::MaterialUtils
 	bool ParametersToPropertyBag(
 		TNotNull<const UMaterialInstanceDynamic*> InMaterial,
 		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
-		FInstancedPropertyBag& OutPropertyBag)
+		FInstancedPropertyBag& InOutPropertyBag)
 	{
-		const int32 OldNum = OutPropertyBag.GetNumPropertiesInBag();
+		int32 Count = 0;
 
 		for (const FMetaHumanMaterialParameter& MaterialParameter : InMaterialParameters)
 		{
 			FPropertyBagPropertyDesc PropertyDesc;
 			PropertyDesc.Name = MaterialParameter.InstanceParameterName;
-			
+
 	#if WITH_EDITORONLY_DATA
 			for (const TPair<FName, FString>& ItPair : MaterialParameter.PropertyMetadata)
 			{
@@ -145,8 +166,8 @@ namespace UE::MetaHuman::MaterialUtils
 					{
 						float Value = MaterialValue.Value.AsScalar();
 						verify(MaterialValue.Value.Type == EMaterialParameterType::Scalar);
-						OutPropertyBag.AddProperties({ PropertyDesc }); // TODO: Better way to add desc?
-						OutPropertyBag.SetValueBool(MaterialParameter.InstanceParameterName, Value > 0.0f);
+						InOutPropertyBag.AddProperties({ PropertyDesc }); // TODO: Better way to add desc?
+						InOutPropertyBag.SetValueBool(MaterialParameter.InstanceParameterName, Value > 0.0f);
 					}
 				}
 				break;
@@ -160,8 +181,8 @@ namespace UE::MetaHuman::MaterialUtils
 					{
 						float Value = MaterialValue.Value.AsScalar();
 						verify(MaterialValue.Value.Type == EMaterialParameterType::Scalar);
-						OutPropertyBag.AddProperties({ PropertyDesc });
-						OutPropertyBag.SetValueFloat(MaterialParameter.InstanceParameterName, Value);
+						InOutPropertyBag.AddProperties({ PropertyDesc });
+						InOutPropertyBag.SetValueFloat(MaterialParameter.InstanceParameterName, Value);
 					}
 				}
 				break;
@@ -176,8 +197,8 @@ namespace UE::MetaHuman::MaterialUtils
 					{
 						FLinearColor Value = MaterialValue.Value.AsLinearColor();
 						verify(MaterialValue.Value.Type == EMaterialParameterType::Vector);
-						OutPropertyBag.AddProperties({ PropertyDesc });
-						OutPropertyBag.SetValueStruct(MaterialParameter.InstanceParameterName, Value);
+						InOutPropertyBag.AddProperties({ PropertyDesc });
+						InOutPropertyBag.SetValueStruct(MaterialParameter.InstanceParameterName, Value);
 					}
 				}
 				break;
@@ -194,8 +215,8 @@ namespace UE::MetaHuman::MaterialUtils
 					{
 						UTexture* Value = Cast<UTexture>(MaterialValue.Value.AsTextureObject());
 						verify(MaterialValue.Value.Type == EMaterialParameterType::Texture);
-						OutPropertyBag.AddProperties({ PropertyDesc });
-						OutPropertyBag.SetValueObject(MaterialParameter.InstanceParameterName, Value);
+						InOutPropertyBag.AddProperties({ PropertyDesc });
+						InOutPropertyBag.SetValueObject(MaterialParameter.InstanceParameterName, Value);
 					}
 				}
 				break;
@@ -210,9 +231,14 @@ namespace UE::MetaHuman::MaterialUtils
 					break;
 
 			}
+
+			if (InOutPropertyBag.FindPropertyDescByName(MaterialParameter.InstanceParameterName))
+			{
+				Count++;
+			}
 		}
 
-		return OutPropertyBag.GetNumPropertiesInBag() > OldNum;
+		return Count > 0;
 	}
 
 	EMetaHumanRuntimeMaterialParameterType PropertyToParameterType(TNotNull<FProperty*> InProperty)

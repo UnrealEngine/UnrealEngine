@@ -44,10 +44,13 @@ public:
 	//~End UObject interface
 
 	UPROPERTY(EditAnywhere, Category = "Support")
-	FName SlotName;
+	EMetaHumanRuntimeMaterialParameterSlotTarget SlotTarget = EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames;
 
-	UPROPERTY(EditAnywhere, Category = "Support")
-	int32 SlotIndex = INDEX_NONE;
+	UPROPERTY(EditAnywhere, Category = "Support", meta = (EditCondition = "SlotTarget == EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames"))
+	TArray<FName> SlotNames;
+
+	UPROPERTY(EditAnywhere, Category = "Support", meta = (EditCondition = "SlotTarget == EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices"))
+	TArray<int32> SlotIndices;
 
 private:
 #if WITH_EDITOR

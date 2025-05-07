@@ -25,8 +25,9 @@ void UMetaHumanDefaultSkeletalMeshPipeline::PostEditChangeProperty(struct FPrope
 
 	const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultSkeletalMeshPipeline, SlotName)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultSkeletalMeshPipeline, SlotIndex))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultSkeletalMeshPipeline, SlotNames)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultSkeletalMeshPipeline, SlotTarget)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultSkeletalMeshPipeline, SlotIndices))
 	{
 		UpdateParameters();
 	}
@@ -38,8 +39,9 @@ void UMetaHumanDefaultSkeletalMeshPipeline::AddRuntimeParameter(TNotNull<FProper
 
 	FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 	Param.InstanceParameterName = InProperty->GetFName();
-	Param.SlotName = SlotName;
-	Param.SlotIndex = SlotIndex;
+	Param.SlotTarget = SlotTarget;
+	Param.SlotNames = SlotNames;
+	Param.SlotIndices = SlotIndices;
 	Param.MaterialParameter.Name = InMaterialParameterName;
 	Param.ParameterType = PropertyToParameterType(InProperty);
 	Param.PropertyMetadata = CopyMetadataFromProperty(InProperty);

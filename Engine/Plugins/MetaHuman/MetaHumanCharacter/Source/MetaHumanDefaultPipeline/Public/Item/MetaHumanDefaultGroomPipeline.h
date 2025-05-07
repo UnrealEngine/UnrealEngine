@@ -11,6 +11,8 @@ class UTexture;
 /**
  * Class defining the MetaHuman groom standard - it lists all the available parameters
  * and maps them against the material parameter name.
+ * 
+ * This class is not meant to be instantiated, it's only for storing properties and metadata.
  */
 UCLASS()
 class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultGroomPipelineMaterialParameters : public UObject
@@ -87,7 +89,7 @@ public:
 	UPROPERTY(meta = (MaterialParamName = "HighlightsIntensity", GroomCategory = "Highlights", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
 	float HighlightsIntensity = 0.0f;
 
-	UPROPERTY(meta = (MaterialParamName = "HighlightsVariationNumber", GroomCategory = "Highlights", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	UPROPERTY(meta = (MaterialParamName = "HighlightsVariationNumber", GroomCategory = "Highlights", Min = 0.0f, UIMin = 0.0f, Max = 3.0f, UIMax = 3.0f))
 	float HighlightsVariation = 0.0f;
 };
 
@@ -119,10 +121,13 @@ public:
 	//~End UObject interface
 
 	UPROPERTY(EditAnywhere, Category = "Support")
-	FName SlotName;
+	EMetaHumanRuntimeMaterialParameterSlotTarget SlotTarget = EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames;
 
-	UPROPERTY(EditAnywhere, Category = "Support")
-	int32 SlotIndex = INDEX_NONE;
+	UPROPERTY(EditAnywhere, Category = "Support", meta = (EditCondition = "SlotTarget == EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames"))
+	TArray<FName> SlotNames;
+
+	UPROPERTY(EditAnywhere, Category = "Support", meta = (EditCondition = "SlotTarget == EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices"))
+	TArray<int32> SlotIndices;
 
 	UPROPERTY(EditAnywhere, Category = "Support")
 	bool bSupportsOmbre = true;
@@ -133,11 +138,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Support")
 	bool bSupportsHightlights = true;
 
-	UPROPERTY(EditAnywhere, Category = "Groom", meta = (MaterialParamName = "HighlightsRootDistance", GroomCategory = "Highlights"))
+	UPROPERTY(EditAnywhere, Category = "Groom")
 	float HighlightsRootDistance = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Groom", meta = (MaterialParamName = "HighlightsMask", GroomCategory = "Highlights"))
+	UPROPERTY(EditAnywhere, Category = "Groom")
 	TSoftObjectPtr<UTexture> HighlightsMask;
+
+protected:
+	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const override;
 
 private:
 #if WITH_EDITOR

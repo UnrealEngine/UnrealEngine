@@ -3,6 +3,7 @@
 #include "Item/MetaHumanDefaultGroomPipeline.h"
 
 #include "Engine/Texture.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 namespace UE::MetaHuman::DefaultGroomPipeline::Private
 {
@@ -36,8 +37,9 @@ void UMetaHumanDefaultGroomPipeline::PostEditChangeProperty(struct FPropertyChan
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, bSupportsRegions)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, bSupportsOmbre)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, bSupportsHightlights)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, SlotName)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, SlotIndex))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, SlotTarget)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, SlotNames)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipeline, SlotIndices))
 	{
 		UpdateParameters();
 	}
@@ -49,8 +51,9 @@ void UMetaHumanDefaultGroomPipeline::AddRuntimeParameter(TNotNull<FProperty*> In
 
 	FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 	Param.InstanceParameterName = InProperty->GetFName();
-	Param.SlotName = SlotName;
-	Param.SlotIndex = SlotIndex;
+	Param.SlotTarget = SlotTarget;
+	Param.SlotNames = SlotNames;
+	Param.SlotIndices = SlotIndices;
 	Param.MaterialParameter.Name = InMaterialParameterName;
 	Param.ParameterType = PropertyToParameterType(InProperty);
 	Param.PropertyMetadata = CopyMetadataFromProperty(InProperty);
@@ -92,19 +95,11 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 
 		AddRuntimeParameter(Property, FName(MaterialParamName));
 	}
-
-	// Highlights root distance 
-	if (FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ThisClass, HighlightsRootDistance)))
-	{
-		// TODO: Hide in UI
-		AddRuntimeParameter(Property, FName(Property->GetMetaData(MetaDataKey::MaterialParamName)));
-	}
-
-	// Highlights Mask
-	if (FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ThisClass, HighlightsMask)))
-	{
-		// TODO: Hide in UI
-		AddRuntimeParameter(Property, FName(Property->GetMetaData(MetaDataKey::MaterialParamName)));
-	}
 #endif
+}
+
+void UMetaHumanDefaultGroomPipeline::OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const
+{
+	InMID->SetScalarParameterValue(FName("HighlightsRootDistance"), HighlightsRootDistance);
+	InMID->SetTextureParameterValue(FName("HighlightsMask"), HighlightsMask.LoadSynchronous());
 }

@@ -122,8 +122,10 @@ void UMetaHumanGroomPipeline::AssembleItem(
 		{
 			const TArray<FHairGroupsMaterial>& HairGroupMaterials = Groom->GetHairGroupsMaterials();
 
-			for (const FHairGroupsMaterial& GroupMaterial : HairGroupMaterials)
+			for (int32 SlotIndex = 0; SlotIndex < HairGroupMaterials.Num(); ++SlotIndex)
 			{
+				const FHairGroupsMaterial& GroupMaterial = HairGroupMaterials[SlotIndex];
+
 				ParameterContext.AvailableSlots.Add(GroupMaterial.SlotName);
 
 				if (GroomAssemblyOutput.OverrideMaterials.Contains(GroupMaterial.SlotName))
@@ -157,12 +159,20 @@ void UMetaHumanGroomPipeline::AssembleItem(
 				}
 
 				UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
-
+				OverrideInitialMaterialValues(AssemblyMaterialDynamic, GroupMaterial.SlotName, SlotIndex);
 
 				const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
-					[SlotName = GroupMaterial.SlotName, HairGroupMaterials](const FMetaHumanMaterialParameter& Parameter)
+					[SlotName = GroupMaterial.SlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
 					{
-						return Parameter.SlotName == SlotName || HairGroupMaterials.IsValidIndex(Parameter.SlotIndex);
+						switch (Parameter.SlotTarget)
+						{
+						case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
+							return Parameter.SlotNames.Contains(SlotName);
+						case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
+							return Parameter.SlotIndices.Contains(SlotIndex);
+						default:
+							return false;
+						}
 					});
 
 				const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(

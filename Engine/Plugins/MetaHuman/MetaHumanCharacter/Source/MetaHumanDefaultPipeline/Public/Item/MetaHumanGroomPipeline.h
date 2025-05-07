@@ -96,6 +96,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TArray<FMetaHumanMaterialParameter> RuntimeMaterialParameters;
 
+protected:
+	// Allows pipeline to override default material values before they're initialized
+	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const {}
+
 private:
 #if WITH_EDITOR
 	TSubclassOf<UMetaHumanItemEditorPipeline> GetEditorPipelineClass() const;

@@ -26,6 +26,16 @@ enum class EMetaHumanRuntimeMaterialParameterType
 };
 
 /**
+ * Used to determine how to obtain material interface for the given parameter.
+ */
+UENUM()
+enum class EMetaHumanRuntimeMaterialParameterSlotTarget
+{
+	SlotNames,
+	SlotIndices,
+};
+
+/**
  * Used to describe material parameter that we can modify on the material
  * obtained from the slot name or index.
  */
@@ -39,10 +49,13 @@ public:
 	FName InstanceParameterName;
 
 	UPROPERTY(EditAnywhere, Category = "Material")
-	FName SlotName;
+	EMetaHumanRuntimeMaterialParameterSlotTarget SlotTarget = EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames;
 
-	UPROPERTY(EditAnywhere, Category = "Material")
-	int32 SlotIndex = INDEX_NONE;
+	UPROPERTY(EditAnywhere, Category = "Material", meta = (EditCondition = "SlotTarget == EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames"))
+	TArray<FName> SlotNames;
+
+	UPROPERTY(EditAnywhere, Category = "Material", meta = (EditCondition = "SlotTarget == EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices"))
+	TArray<int32> SlotIndices;
 	
 	UPROPERTY(EditAnywhere, Category = "Material")
 	FMaterialParameterInfo MaterialParameter;
@@ -78,12 +91,13 @@ namespace UE::MetaHuman::MaterialUtils
 	 * 
 	 * @param InMaterial Material to get values from
 	 * @param InMaterialParameters Parameters to look for
-	 * @param OutPropertyBag Output result containing property name and the material parameter value
+	 * @param InOutPropertyBag Output result containing property name and the material parameter value
+	 * @return true if any of the parameters were adeded or already in the bag.
 	 */
 	bool ParametersToPropertyBag(
 		TNotNull<const UMaterialInstanceDynamic*> InMaterial,
 		const TArray<FMetaHumanMaterialParameter>& InMaterialParameters,
-		FInstancedPropertyBag& OutPropertyBag);
+		FInstancedPropertyBag& InOutPropertyBag);
 
 	/**
 	 * Converts the given property name to the parameter type.
