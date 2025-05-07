@@ -22,10 +22,20 @@ namespace UnrealBuildTool.Rules
 					"JsonUtilities",
 					"Serialization",
 					"SignalProcessing",
-					"MetasoundGraphCore",
-					"SlateCore"
+					"MetasoundGraphCore"
 				}
 			);
+
+			if (Target.bBuildWithEditorOnlyData)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"Slate",
+						"SlateCore"
+					}
+				);
+			}
 
 			PublicDefinitions.Add("WITH_METASOUND_FRONTEND=1");
 
