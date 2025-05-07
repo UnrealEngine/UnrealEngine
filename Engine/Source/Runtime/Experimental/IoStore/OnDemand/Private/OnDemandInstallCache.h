@@ -32,6 +32,7 @@ public:
 	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) = 0;
 	virtual FIoStatus							PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
 	virtual FIoStatus							DefragAll(const uint64* BytesToFree = nullptr) = 0;
+	virtual FIoStatus							Verify() = 0;
 	virtual FIoStatus							Flush() = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 };

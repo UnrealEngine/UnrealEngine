@@ -359,6 +359,38 @@ static void InstallPackage(const TArray<FString>& Args)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void VerifyCache()
+{
+	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+	if (IoStore == nullptr)
+	{
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
+		return;
+	}
+
+	IoStore->Verify([](FOnDemandVerifyCacheResult&& VerifyResult)
+	{
+		if (VerifyResult.Status.IsOk())
+		{
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install cache verified OK!"));
+		}
+		else
+		{
+			if (VerifyResult.Status.GetErrorCode() == EIoErrorCode::NotFound)
+			{
+				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Verify install cache failed, reason '%s'"),
+					*VerifyResult.Status.ToString());
+			}
+			else
+			{
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Verify install cache failed, reason '%s'"),
+					*VerifyResult.Status.ToString());
+			}
+		}
+	});
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static FAutoConsoleCommand PurgeCacheCommand(
 	TEXT("iostore.PurgeInstallCache"),
 	TEXT("Purge On Demand Install Cache"),
@@ -391,6 +423,12 @@ static FAutoConsoleCommand InstallPackageCommand(
 	TEXT("iostore.InstallPackage"),
 	TEXT("<PackageName>"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(InstallPackage));
+
+static FAutoConsoleCommand VerifyCacheCommand(
+	TEXT("iostore.VerifyCache"),
+	TEXT("Verifies the cache chunks against the mounted container TOCs"),
+	FConsoleCommandDelegate::CreateStatic(VerifyCache),
+	ECVF_Cheat);
 
 } // namespace Commands
 #endif // !UE_BUILD_SHIPPING

@@ -1337,6 +1337,7 @@ public:
 	virtual FIoStatus							Purge(TSet<FIoHash>&& ChunksToInstall) override;
 	virtual FIoStatus							PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) override;
 	virtual FIoStatus							DefragAll(const uint64* BytesToFree = nullptr) override;
+	virtual FIoStatus							Verify() override;
 	virtual FIoStatus							Flush() override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 
@@ -2050,6 +2051,201 @@ FIoStatus FOnDemandInstallCache::DefragAll(const uint64* BytesToFree /*= nullptr
 		ToMiB(MaxCacheSize), ToMiB(TotalCachedBytes), ToMiB(TotalReferencedBlockBytes), ToMiB(ReferencedBytes));
 
 	return Defrag(Containers, ChunkEntryIndices, BlockInfo, BytesToFree);
+}
+
+FIoStatus FOnDemandInstallCache::Verify()
+{
+	struct FChunkLookup
+	{
+		TMap<FCasAddr, int32> AddrToIndex;
+	};
+
+	struct FCasAddrLocation
+	{
+		FCasAddr		Addr;
+		FCasLocation	Location;
+
+		bool operator<(const FCasAddrLocation& Other) const
+		{
+			if (Location.BlockId == Other.Location.BlockId)
+			{
+				return Location.BlockOffset < Other.Location.BlockOffset;
+			}
+			return Location.BlockId.Id < Other.Location.BlockId.Id;
+		}
+	};
+
+	TArray<FSharedOnDemandContainer>	Containers = IoStore.GetContainers(EOnDemandContainerFlags::InstallOnDemand);
+	TArray<FCasAddrLocation>			ChunkLocations;
+	TArray<FChunkLookup>				ChunkLookups;
+
+	{
+		TUniqueLock Lock(Cas.Mutex);
+		ChunkLocations.Reserve(Cas.Lookup.Num());
+		for (const TPair<FCasAddr, FCasLocation>& Kv : Cas.Lookup)
+		{
+			ChunkLocations.Add(FCasAddrLocation
+			{
+				.Addr		= Kv.Key,
+				.Location	= Kv.Value
+			});
+		}
+	}
+	ChunkLocations.Sort();
+
+	ChunkLookups.Reserve(Containers.Num());
+	for (int32 Idx = 0; Idx < Containers.Num(); ++Idx)
+	{
+		FSharedOnDemandContainer& Container = Containers[Idx];
+		FChunkLookup& Lookup				= ChunkLookups.AddDefaulted_GetRef();
+
+		Lookup.AddrToIndex.Reserve(Container->ChunkEntries.Num());
+		for (int32 EntryIndex = 0; const FOnDemandChunkEntry& Entry : Container->ChunkEntries)
+		{
+			const FCasAddr& Addr = *reinterpret_cast<const FCasAddr*>(&Entry.Hash);
+			Lookup.AddrToIndex.Add(Addr, EntryIndex++);
+		}
+	}
+
+	auto FindChunkEntry = [&Containers, &ChunkLookups](const FCasAddr& Addr, int32& OutContainerIndex) -> int32
+	{
+		OutContainerIndex = INDEX_NONE;
+		for (int32 Idx = 0; Idx < Containers.Num(); ++Idx)
+		{
+			FChunkLookup& Lookup = ChunkLookups[Idx];
+			if (const int32* EntryIndex = Lookup.AddrToIndex.Find(Addr))
+			{
+				OutContainerIndex = Idx;
+				return *EntryIndex;
+			}
+		}
+
+		return INDEX_NONE;
+	};
+
+	const int32	ChunkCount			= ChunkLocations.Num();
+	uint32		CorruptChunkCount	= 0;
+	uint32		MissingChunkCount	= 0;
+	uint32		ReadErrorCount		= 0;
+	uint64		TotalVerifiedBytes	= 0;
+	FIoBuffer	Chunk(1 << 20);
+
+	if (ChunkCount == 0)
+	{
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verify skipped, install cache is empty"));
+		return FIoStatus::Ok;
+	}
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verifying %d installed chunks..."), ChunkCount);
+	for (int32 ChunkIndex = 0; const FCasAddrLocation& ChunkLocation : ChunkLocations)
+	{
+		FSharedFileOpenResult OpenResult = Cas.OpenRead(ChunkLocation.Location.BlockId);
+		if (OpenResult.HasError())
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open block %u for reading"), ChunkLocation.Location.BlockId.Id);
+
+			ReadErrorCount++;
+			ChunkIndex++;
+			continue;
+		}
+
+		int32 ContainerIndex	= INDEX_NONE;
+		int32 EntryIndex		= FindChunkEntry(ChunkLocation.Addr, ContainerIndex);
+
+		if (EntryIndex == INDEX_NONE)
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to find chunk entry for CAS adress '%s'"), *LexToString(ChunkLocation.Addr));
+
+			MissingChunkCount++;
+			ChunkIndex++;
+			continue;
+		}
+
+		const FSharedOnDemandContainer& Container	= Containers[ContainerIndex];
+		const FIoChunkId& ChunkId					= Container->ChunkIds[EntryIndex];
+		const FOnDemandChunkEntry& ChunkEntry		= Container->ChunkEntries[EntryIndex];
+		FSharedFileHandle FileHandle				= OpenResult.GetValue();
+		const int64 ChunkSize						= Align(int64(ChunkEntry.EncodedSize), FAES::AESBlockSize);
+		TotalVerifiedBytes							+= ChunkSize;
+
+		if (int64(Chunk.GetSize()) < ChunkSize)
+		{
+			Chunk = FIoBuffer(ChunkSize);
+		}
+
+		if (FileHandle->Seek(int64(ChunkLocation.Location.BlockOffset)) == false)
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d SEEK FAILED, Container='%s', ChunkId='%s', ChunkSize=%lld, Hash='%s', Block=%u, BlockOffset=%u"),
+				ChunkIndex + 1, ChunkCount, *Container->Name, *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
+				ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
+
+			ReadErrorCount++;
+			ChunkIndex++;
+			continue;
+		}
+
+		if (FileHandle->Read(reinterpret_cast<uint8*>(Chunk.GetData()), ChunkSize) == false)
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d READ FAILED, Container='%s', ChunkId='%s', ChunkSize=%lld, Hash='%s', Block=%u, BlockOffset=%u"),
+				ChunkIndex + 1, ChunkCount, *Container->Name, *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
+				ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
+
+			ReadErrorCount++;
+			ChunkIndex++;
+			continue;
+		}
+
+		const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk.GetView().Left(ChunkSize));
+
+		if (ChunkHash == ChunkEntry.Hash)
+		{
+			UE_LOG(LogIoStoreOnDemand, VeryVerbose, TEXT("Chunk %d/%d OK, Container='%s', ChunkId='%s', ChunkSize=%lld, Hash='%s', Block=%u, BlockOffset=%u"),
+				ChunkIndex + 1, ChunkCount, *Container->Name, *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash),
+				ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
+		}
+		else
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Chunk %d/%d CORRUPT, Container='%s', ChunkId='%s', ChunkSize=%lld, Hash='%s', ActualHash='%s', Block=%u, BlockOffset=%u"),
+				ChunkIndex + 1, ChunkCount, *Container->Name, *LexToString(ChunkId), ChunkSize, *LexToString(ChunkEntry.Hash), *LexToString(ChunkHash),
+				ChunkLocation.Location.BlockId.Id, ChunkLocation.Location.BlockOffset);
+
+			CorruptChunkCount++;
+		}
+
+		ChunkIndex++;
+	}
+
+	if (CorruptChunkCount > 0 || MissingChunkCount > 0 || ReadErrorCount > 0)
+	{
+		const FString Reason = FString::Printf(TEXT("Verify install cache failed, Corrupt=%u, Missing=%u, ReadErrors=%u"),
+			CorruptChunkCount, MissingChunkCount, ReadErrorCount);
+
+		if (CorruptChunkCount > 0 || ReadErrorCount > 0)
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *Reason);
+		}
+		else
+		{
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("%s"), *Reason);
+		}
+
+		if (CorruptChunkCount > 0)
+		{
+			return FIoStatus(EIoErrorCode::SignatureError);
+		}
+
+		if (ReadErrorCount > 0)
+		{
+			return FIoStatus(EIoErrorCode::ReadError);
+		}
+
+		return FIoStatus(EIoErrorCode::NotFound);
+	}
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Successfully verified %d chunk(s) of total %.2lf MiB"),
+		ChunkCount, ToMiB(TotalVerifiedBytes));
+
+	return FIoStatus::Ok;
 }
 
 uint64 FOnDemandInstallCache::AddReferencesToBlocks(

@@ -109,7 +109,15 @@ class FOnDemandContentInstaller
 			FOnDemandDefragCompleted	OnCompleted;
 		};
 
-		using FRequestVariant = TVariant<FEmptyVariantState, FInstall, FPurge, FDefrag>;
+		struct FVerify
+		{
+			FVerify(FOnDemandVerifyCacheCompleted&& InOnCompleted)
+				: OnCompleted(MoveTemp(InOnCompleted)) { }
+
+			FOnDemandVerifyCacheCompleted	OnCompleted;
+		};
+
+		using FRequestVariant = TVariant<FEmptyVariantState, FInstall, FPurge, FDefrag, FVerify>;
 
 		FRequest(FOnDemandInstallArgs&& Args, FOnDemandInstallCompleted&& OnCompleted, FOnDemandInstallProgressed&& OnProgress)
 		{
@@ -126,13 +134,20 @@ class FOnDemandContentInstaller
 			Variant.Emplace<FDefrag>(MoveTemp(Args), MoveTemp(OnCompleted));
 		}
 
-		bool			IsInstall() const	{ return Variant.IsType<FInstall>(); } 
-		bool			IsPurge() const		{ return Variant.IsType<FPurge>(); } 
-		bool			IsDefrag() const	{ return Variant.IsType<FDefrag>(); } 
+		FRequest(FOnDemandVerifyCacheCompleted&& OnCompleted)
+		{
+			Variant.Emplace<FVerify>(MoveTemp(OnCompleted));
+		}
+
+		bool			IsInstall() const	{ return Variant.IsType<FInstall>(); }
+		bool			IsPurge() const		{ return Variant.IsType<FPurge>(); }
+		bool			IsDefrag() const	{ return Variant.IsType<FDefrag>(); }
+		bool			IsVerify() const	{ return Variant.IsType<FVerify>(); }
 
 		FInstall&		AsInstall()			{ return Variant.Get<FInstall>(); }
 		FPurge&			AsPurge()			{ return Variant.Get<FPurge>(); }
 		FDefrag&		AsDefrag()			{ return Variant.Get<FDefrag>(); }
+		FVerify&		AsVerify()			{ return Variant.Get<FVerify>(); }
 
 		static uint32	NextSeqNo;
 
@@ -171,6 +186,7 @@ public:
 										FOnDemandInstallProgressed&& OnProgress);
 	void							EnqueuePurgeRequest(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted);
 	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
+	void							EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted);
 	void							CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
 	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
@@ -182,6 +198,7 @@ private:
 	void							ExecuteInstallRequest(FRequest& Request, bool bRemoveAlreadyCachedChunks);
 	void							ExecutePurgeRequest(FRequest& Request);
 	void							ExecuteDefragRequest(FRequest& Request);
+	void							ExecuteVerifyRequest(FRequest& Request);
 	void							ProcessDownloadedChunk(
 										FRequest& Request,
 										FChunkHttpRequestHandle& HttpRequest,
@@ -192,6 +209,7 @@ private:
 	void							CompleteInstallRequest(FRequest& Request);
 	void							CompletePurgeRequest(FRequest& Request);
 	void							CompleteDefragRequest(FRequest& Request);
+	void							CompleteVerifyRequest(FRequest& Request);
 	void							Shutdown();
 
 	FOnDemandIoStore&				IoStore;

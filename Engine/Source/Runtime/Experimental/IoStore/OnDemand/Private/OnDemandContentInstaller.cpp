@@ -269,6 +269,16 @@ void FOnDemandContentInstaller::EnqueueDefragRequest(FOnDemandDefragArgs&& Args,
 	TryExecuteNextRequest();
 }
 
+void FOnDemandContentInstaller::EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted)
+{
+	{
+		TUniqueLock Lock(Mutex);
+		RequestQueue.HeapPush(RequestAllocator.Construct(MoveTemp(OnCompleted)), RequestSortPredicate);
+	}
+
+	TryExecuteNextRequest();
+}
+
 void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
 {
 	InstallerPipe.Launch(
@@ -400,6 +410,11 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 		void operator()(FRequest::FDefrag& Defrag)
 		{
 			Installer.ExecuteDefragRequest(Request);
+		}
+
+		void operator()(FRequest::FVerify& Verify)
+		{
+			Installer.ExecuteVerifyRequest(Request);
 		}
 
 		FOnDemandContentInstaller&	Installer;
@@ -750,6 +765,29 @@ void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 	CompleteDefragRequest(Request); 
 }
 
+void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
+{
+	check(Request.IsVerify());
+	check(&Request == CurrentRequest);
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing verify cache request"));	
+
+	if (Request.ErrorCode.load(std::memory_order_relaxed) == EIoErrorCode::Cancelled)
+	{
+		return CompleteVerifyRequest(Request);
+	}
+
+	const FIoStatus Status	= IoStore.InstallCache->Verify();
+	Request.ErrorCode		= Status.GetErrorCode();
+
+	if (!Status.IsOk())
+	{
+		Request.ErrorReason = Status.ToString();
+	}
+
+	CompleteVerifyRequest(Request); 
+}
+
 void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	FRequest& Request,
 	FChunkHttpRequestHandle& HttpRequest,
@@ -1093,6 +1131,35 @@ void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 	{
 		OnCompleted(MoveTemp(DefragResult));
 	}
+}
+
+void FOnDemandContentInstaller::CompleteVerifyRequest(FRequest& Request)
+{
+	const uint64 DurationCycles = FPlatformTime::Cycles64() - Request.StartTimeCycles; 
+
+	FOnDemandVerifyCacheResult VerifyResult;
+	VerifyResult.Status = Request.ErrorCode == EIoErrorCode::Ok ? FIoStatus::Ok : FIoStatus(Request.ErrorCode, Request.ErrorReason);
+	VerifyResult.DurationInSeconds	= FPlatformTime::ToSeconds64(DurationCycles);
+
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verify request completed, Result='%s', Duration=%d ms"),
+		GetIoErrorText(VerifyResult.Status.GetErrorCode()), int32(VerifyResult.DurationInSeconds * 1000));
+
+	FOnDemandVerifyCacheCompleted OnCompleted = MoveTemp(Request.AsVerify().OnCompleted);
+	{
+		UE::TUniqueLock Lock(Mutex);
+		if (&Request == CurrentRequest)
+		{
+			CurrentRequest = nullptr;
+		}
+		RequestAllocator.Destroy(&Request);
+	}
+
+	if (!OnCompleted)
+	{
+		return;
+	}
+
+	OnCompleted(MoveTemp(VerifyResult));
 }
 
 void FOnDemandContentInstaller::Shutdown()

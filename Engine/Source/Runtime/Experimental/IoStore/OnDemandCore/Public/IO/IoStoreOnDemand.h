@@ -366,7 +366,7 @@ struct FOnDemandDefragResult
 	double DurationInSeconds = 0.0;
 };
 
-/** Purge completion callback */
+/** Defrag completion callback */
 using FOnDemandDefragCompleted = TUniqueFunction<void(FOnDemandDefragResult)>;
 
 /** Options for controlling the behavior of the install size request. */
@@ -448,6 +448,18 @@ struct FOnDemandCacheUsage
 	FOnDemandStreamingCacheUsage StreamingCache;
 };
 
+/** Result from verifying the install cache. */
+struct FOnDemandVerifyCacheResult
+{
+	/** The status of the cache verification request. */
+	FIoStatus Status;
+	/** Duration in seconds. */
+	double DurationInSeconds = 0.0;
+};
+
+/** Verify cache completion callback. */
+using FOnDemandVerifyCacheCompleted = TUniqueFunction<void(FOnDemandVerifyCacheResult)>;
+
 /** Interface for recording analytics over a given time period */
 class IAnalyticsRecording
 {
@@ -484,12 +496,12 @@ public:
 	 * Mount an on-demand container.
 	 * @param	Args		Mount arguments.
 	 * @param	OnCompleted	Completion callback.
-	 **/
+	 */
 	virtual void Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted) = 0;
 	/**
 	 * Unmount all container(s) associated with the specified mount ID.
 	 * @param	MountId	The Mount ID passed to the mount call.
-	 **/
+	 */
 	virtual FIoStatus Unmount(FStringView MountId) = 0;
 	/**
 	 * Install content.
@@ -497,7 +509,7 @@ public:
 	 * @param	OnCompleted			Completion callback.
 	 * @param	OnProgress			Optional progress callback.
 	 * @param	CancellationToken	Optional cancellation token.
-	 **/
+	 */
 	virtual FOnDemandInstallRequest Install(
 			FOnDemandInstallArgs&& Args,
 			FOnDemandInstallCompleted&& OnCompleted,
@@ -506,24 +518,29 @@ public:
 	 * Purge the cache.
 	 * @param	Args		The purge arguments.
 	 * @param	OnComplete	Completion callback.
-	 **/
+	 */
 	virtual void Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) = 0;
 	/**
 	 * Defrag the cache.
 	 * @param	Args		The defrag arguments.
 	 * @param	OnComplete	Completion callback.
-	 **/
+	 */
 	virtual void Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted) = 0;
+	/**
+	 * Verify the install cache.
+	 * @param	OnComplete	Completion callback.
+	 */
+	virtual void Verify(FOnDemandVerifyCacheCompleted&& OnCompleted) = 0;
 	/**
 	 * Get the total space in bytes needed to install the specified content.
 	 * @param Args	Arguments for computing required install size.
-	 **/
+	 */
 	virtual TIoStatusOr<uint64> GetInstallSize(const FOnDemandGetInstallSizeArgs& Args) const = 0;
 	/**
 	 * Get the total space in bytes needed to install the specified content.
 	 * @param Args	Arguments for computing required install size.
 	 * @return		The total size by mount ID.
-	 **/
+	 */
 	virtual FIoStatus GetInstallSizesByMountId(const FOnDemandGetInstallSizeArgs& Args, TMap<FString, uint64>& OutSizesByMountId) const = 0;
 	/** Returns the total cache size in bytes. */
 	virtual FOnDemandCacheUsage GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const = 0;

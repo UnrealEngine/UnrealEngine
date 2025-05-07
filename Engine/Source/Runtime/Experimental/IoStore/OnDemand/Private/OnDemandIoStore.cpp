@@ -577,6 +577,12 @@ void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragComplet
 	Installer->EnqueueDefragRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
+void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
+{
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	Installer->EnqueueVerifyRequest(MoveTemp(OnCompleted));
+}
+
 FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
@@ -1475,6 +1481,24 @@ void FOnDemandIoStore::CreateContainersFromToc(
 		UE_TRACE_METADATA_CLEAR_SCOPE();
 		Out.Add(MoveTemp(Container));
 	}
+}
+
+TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetContainers(EOnDemandContainerFlags ContainerFlags) const
+{
+	TArray<FSharedOnDemandContainer> Out;
+	Out.Reserve(Containers.Num());
+	{
+		UE::TUniqueLock Lock(ContainerMutex);
+		for (const FSharedOnDemandContainer& Container : Containers)
+		{
+			if (ContainerFlags == EOnDemandContainerFlags::None || Container->HasAllFlags(ContainerFlags))
+			{
+				Out.Add(Container);
+			}
+		}
+	}
+
+	return Out;
 }
 
 FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
