@@ -421,6 +421,22 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 	{
 		float ParentSpaceParameter = ToInternalSplineSpace(Parameter);
 
+		// Prevent collapse of the channel space and keep it starting at 0.
+		auto SanitizeChannelSpace = [Channel]()
+		{
+			const FInterval1f ChannelSpace = Channel->GetParameterSpace();
+			const float KnotOffset = -1.f * ChannelSpace.Min;
+			const float KnotScaleFactor = 1.f / (ChannelSpace.Max - ChannelSpace.Min);
+
+			TArray<float> Knots = Channel->GetKnotVector();
+			for (float& Knot : Knots)
+			{
+				Knot += KnotOffset;
+				Knot *= KnotScaleFactor;
+			}
+			Channel->SetKnotVector(Knots);
+		};
+		
 		// Helper to prevent code duplication.
 		// Uses current value of Index and ParentSpaceParameter at the time of calling to update the attribute parameter.
 		auto SetParentSpaceParameter = [this, &ParentSpaceParameter, Name, Channel, &Index]() -> int32
@@ -458,8 +474,8 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 
 			if (MappedRange.Min > MappedRange.Max)
 			{
-				// If range flips, swap end points and un-flip.
-				Channel->SetParameter(1, Channel->GetParameter(0) - 1.f);
+				// The mapping range will flip, swap end points and un-flip.
+				Channel->SetParameter(1, Channel->GetParameter(0) - 1.f);	// It doesn't actually matter what we do here, as long as we get the ordering & mapping range correct.
 				SetAttributeChannelRange(Name, FInterval1f(MappedRange.Max, MappedRange.Min), EMappingRangeSpace::Parent);
 				Index = Index == 0 ? 1 : 0;
 			}
@@ -486,12 +502,29 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 			if (bAttributesWillReorder)
 			{
 				Index = SetParentSpaceParameter();
+
+				// Shift values left up to the last invalidated index.
+				const int32 InvalidatedInternalParameterIdx = FMath::Clamp(Index - 1, 0, InternalParameters.Num() - 1);
+				for (int InternalParameterIdx = 1; InternalParameterIdx <= InvalidatedInternalParameterIdx; ++InternalParameterIdx)
+				{
+					InternalParameters[InternalParameterIdx - 1] = InternalParameters[InternalParameterIdx];
+				}
 				
-				// Update InternalParameters to properly re-parameterize the new internal point at Index - 1
-				InternalParameters[Index - 1] = ParentSpaceParameter;
+				// Do one of 2 things to the actual invalidated index:
+				if (Index == Channel->GetNumPoints() - 1)
+				{
+					// Old upper end point is now an internal point and needs to be re-parameterized.
+					InternalParameters[InvalidatedInternalParameterIdx] = ParentSpaceUpperBound;
+				}
+				else
+				{
+					// Old lower end point is now an internal point and needs to be re-parameterized.
+					InternalParameters[InvalidatedInternalParameterIdx] = ParentSpaceParameter;
+				}
 			}
 			
 			// Updates the lower bound of the mapping range.
+			ParentSpaceUpperBound = Index == Channel->GetNumPoints() - 1 ? ParentSpaceParameter : ParentSpaceUpperBound;
 			const float ParentSpaceLowerBound = bAttributesWillReorder ? NeighborParentSpaceParameter : ParentSpaceParameter;
 			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceLowerBound, ParentSpaceUpperBound), EMappingRangeSpace::Parent);
 
@@ -499,6 +532,11 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 			for (int InternalIdx = 1; InternalIdx < Channel->GetNumPoints() - 1; ++InternalIdx)
 			{
 				Channel->SetParameter(InternalIdx, MapParameterToChildSpace(Name, InternalParameters[InternalIdx - 1]));
+			}
+			
+			if (bAttributesWillReorder)
+			{
+				SanitizeChannelSpace();
 			}
 			
 			return Index;
@@ -521,11 +559,28 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 			{
 				Index = SetParentSpaceParameter();
 
-				// Update InternalParameters to properly re-parameterize the new internal point at Index - 1
-				InternalParameters[Index - 1] = ParentSpaceParameter;
+				// Shift values right up to the last invalidated index.
+				const int32 InvalidatedInternalParameterIdx = FMath::Clamp(Index - 1, 0, InternalParameters.Num() - 1);
+				for (int InternalParameterIdx = InternalParameters.Num() - 2; InternalParameterIdx >= InvalidatedInternalParameterIdx; --InternalParameterIdx)
+				{
+					InternalParameters[InternalParameterIdx + 1] = InternalParameters[InternalParameterIdx];
+				}
+				
+				// Do one of 2 things to the actual invalidated index:
+				if (Index == 0)
+				{
+					// Old upper end point is now an internal point and needs to be re-parameterized.
+					InternalParameters[InvalidatedInternalParameterIdx] = ParentSpaceLowerBound;
+				}
+				else
+				{
+					// Old lower end point is now an internal point and needs to be re-parameterized.
+					InternalParameters[InvalidatedInternalParameterIdx] = ParentSpaceParameter;
+				}
 			}
 
 			// Update the child space mapping
+			ParentSpaceLowerBound = Index == 0 ? ParentSpaceParameter : ParentSpaceLowerBound;
 			float ParentSpaceUpperBound = bAttributesWillReorder ? NeighborParentSpaceParameter : ParentSpaceParameter; // Prevent over-shrinking if we reshuffle.
 			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceLowerBound, ParentSpaceUpperBound), EMappingRangeSpace::Parent);
 			
@@ -534,12 +589,32 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 			{
 				Channel->SetParameter(InternalIdx, MapParameterToChildSpace(Name, InternalParameters[InternalIdx - 1]));
 			}
+
+			if (bAttributesWillReorder)
+			{
+				SanitizeChannelSpace();
+			}
 		
 			return Index;
 		}
 		else													// Case 5: Moving an internal point (which has exactly 2 neighbors)
 		{
+			FInterval1f MappedRange = GetMappedChildSpace(Name);
 			Index = SetParentSpaceParameter();
+			
+			if (Index == 0)
+			{
+				// The internal point is now the lower end point
+				MappedRange.Min = ParentSpaceParameter;
+			}
+			else if (Index == Channel->GetNumPoints() - 1)
+			{
+				// The internal point is now the upper end point
+				MappedRange.Max = ParentSpaceParameter;
+			}
+			
+			SetAttributeChannelRange(Name, MappedRange, EMappingRangeSpace::Parent);
+			
 			return Index;
 		}
 	}
@@ -1735,6 +1810,15 @@ float FNewSpline::GetSplineLength() const
 void FNewSpline::SetClosedLoop(bool bInClosedLoop)
 {
     GetSpline().SetClosedLoop(bInClosedLoop);
+	
+	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	ScaleChild->SetClosedLoop(bInClosedLoop);
+	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
+		
+	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	RotChild->SetClosedLoop(bInClosedLoop);
+	RotChild->SetKnotVector(GetSpline().GetKnotVector());
+	
     UpdateSpline();
 }
 

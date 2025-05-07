@@ -173,7 +173,18 @@ struct TInterval1
 		{
 			return 1;
 		}
-		else if (Min == Max)
+		else
+		{
+			return GetUnclampedT(Value);
+		}
+	}
+
+	/**
+	 * Convert Value into T Value.
+	 */
+	RealType GetUnclampedT(RealType Value) const
+	{
+		if (Min == Max)
 		{
 			return 0.5;
 		}

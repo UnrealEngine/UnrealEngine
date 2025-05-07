@@ -114,45 +114,45 @@ private:
 		    return true;
 		}
     	
-        float MapParameterToChildSpace(float ParentParameter, const FInterval1f& ParentSpace) const
-        {
-            if (!Spline)
-            {
-                return 0.f;
-            }
+		float MapParameterToChildSpace(float ParentParameter, const FInterval1f& ParentSpace) const
+		{
+			if (!Spline)
+			{
+				return 0.f;
+			}
 
 			if (FInterval1f ChildSpace = Spline->GetParameterSpace(); !ChildSpace.IsEmpty())
 			{
 				FInterval1f MappedParentRange = GetParentSpaceRange(ParentSpace);
-    
-				float T = MappedParentRange.GetT(ParentParameter);
+	
+				float T = MappedParentRange.GetUnclampedT(ParentParameter);
 				return ChildSpace.Interpolate(T);
 			}
 			else
 			{
 				return 0.f;
 			}
-        }
-    
-        float MapParameterFromChildSpace(float ChildParameter, const FInterval1f& ParentSpace) const
-        {
-            if (!Spline)
-            {
-                return 0.f;
-            }
+		}
+	
+		float MapParameterFromChildSpace(float ChildParameter, const FInterval1f& ParentSpace) const
+		{
+			if (!Spline)
+			{
+				return 0.f;
+			}
 
 			if (FInterval1f ChildSpace = Spline->GetParameterSpace(); !ChildSpace.IsEmpty())
 			{
 				FInterval1f MappedParentRange = GetParentSpaceRange(ParentSpace);
-    
-				float T = ChildSpace.GetT(ChildParameter);
+	
+				float T = ChildSpace.GetUnclampedT(ChildParameter);
 				return MappedParentRange.Interpolate(T);
 			}
 			else
 			{
 				return 0.f;
 			}
-        }
+		}
 
         FInterval1f GetParentSpaceRange(const FInterval1f& ParentSpace) const
         {
