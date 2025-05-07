@@ -186,6 +186,8 @@ public:
 
 	UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const { return SchedulingPolicy; }
 
+	UE_API bool DoesGridDependOnWorldStreaming(uint32 InGridSize) const;
+
 	UE_API bool CanPartition() const;
 
 	UE_API UPCGGraph* GetGraph() const;

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "PCGCommon.h"
+
 #include "PCGSchedulingPolicyBase.generated.h"
 
 #define UE_API PCG_API
@@ -38,6 +40,20 @@ public:
 	/** Sets whether or not properties should be displayed in the editor.Used to hide instanced SchedulingPolicy properties when runtime generation is not enabled. */
 	void SetShouldDisplayProperties(bool bInShouldDisplayProperties) { bShouldDisplayProperties = bInShouldDisplayProperties; }
 #endif // WITH_EDITOR
+
+	bool DoesGridDependOnWorldStreaming(uint32 InGridSize) const
+	{
+		const EPCGHiGenGrid Grid = PCGHiGenGrid::GridSizeToGrid(InGridSize);
+		return Grid != EPCGHiGenGrid::Uninitialized && GridsDependentOnWorldStreaming.Contains(Grid);
+	}
+
+public:
+	/**
+	* Grids that depend on world streaming. Cells on these grids will only generate if the world within the generation volume is fully streamed. Enable this
+	* if the graph depends on actors in the world such as a landscape or a set of streamable actors.
+	*/
+	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties", EditConditionHides, HideEditConditionToggle))
+	TArray<EPCGHiGenGrid> GridsDependentOnWorldStreaming;
 
 #if WITH_EDITORONLY_DATA
 private:

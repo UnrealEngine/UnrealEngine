@@ -89,9 +89,9 @@ namespace PCGRuntimeGenSchedulerHelpers
 			}
 		}));
 
-	static TAutoConsoleVariable<bool> CVarCheckWorldStreamedIn(
-		TEXT("pcg.RuntimeGeneration.CheckWorldStreamingStatusForLocalComponents"),
-		false,
+	static TAutoConsoleVariable<bool> CVarEnableWorldStreamingQueries(
+		TEXT("pcg.RuntimeGeneration.EnableWorldStreamingQueries"),
+		true,
 		TEXT("Checks that the world is streamed in before triggering generation of local (partitioned) components."));
 
 	static TAutoConsoleVariable<int32> CVarFramesBeforeFirstGenerate(
@@ -332,7 +332,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 	TArray<FWorldPartitionStreamingQuerySource> StreamingQuerySources;
 	StreamingQuerySources.Reserve(1);
 	
-	bool bCheckStreaming = PCGRuntimeGenSchedulerHelpers::CVarCheckWorldStreamedIn.GetValueOnGameThread();
+	bool bCheckStreaming = PCGRuntimeGenSchedulerHelpers::CVarEnableWorldStreamingQueries.GetValueOnGameThread();
 	const UWorldPartitionSubsystem* WorldPartitionSubsystem = bCheckStreaming ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(Inputs.PCGWorldActor->GetWorld()) : nullptr;
 
 	if (WorldPartitionSubsystem)
@@ -395,6 +395,39 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 			if (GridSizes.IsEmpty() && !bHasUnbounded)
 			{
 				continue;
+			}
+
+			// For each relevant grid index, the largest grid size that has been marked in the runtime gen policy as depending on world streaming.
+			PCGHiGenGrid::FSizeArray WorldStreamingQueryGridSizes;
+
+			if (bCheckStreaming)
+			{
+				WorldStreamingQueryGridSizes.SetNumUninitialized(GridSizes.Num());
+
+				for (int GridIndex = 0; GridIndex < GridSizes.Num(); ++GridIndex)
+				{
+					WorldStreamingQueryGridSizes[GridIndex] = PCGHiGenGrid::UninitializedGridSize();
+
+					PCGHiGenGrid::FSizeArray ParentGridsDescending;
+					OriginalComponent->GetGraph()->GetParentGridSizes(GridSizes[GridIndex], ParentGridsDescending);
+					for (uint32 ParentGridSize : ParentGridsDescending)
+					{
+						if (OriginalComponent->DoesGridDependOnWorldStreaming(ParentGridSize) && ensure(ParentGridSize > GridSizes[GridIndex]))
+						{
+							WorldStreamingQueryGridSizes[GridIndex] = ParentGridSize;
+							break;
+						}
+					}
+
+					if (WorldStreamingQueryGridSizes[GridIndex] == PCGHiGenGrid::UninitializedGridSize() && OriginalComponent->DoesGridDependOnWorldStreaming(GridSizes[GridIndex]))
+					{
+						WorldStreamingQueryGridSizes[GridIndex] = GridSizes[GridIndex];
+					}
+				}
+			}
+			else
+			{
+				WorldStreamingQueryGridSizes.SetNumZeroed(GridSizes.Num());
 			}
 
 			const EPCGHiGenGrid MaxGrid = bHasUnbounded ? EPCGHiGenGrid::Unbounded : PCGHiGenGrid::GridSizeToGrid(GridSizes[0]);
@@ -501,26 +534,28 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 								{
 									bool bStreamingComplete = true;
 
-									if (bCheckStreaming)
+									if (WorldStreamingQueryGridSizes[GridIndex] == GridSize)
 									{
-										if (GridIndex > 0)
+										bStreamingComplete = IsWorldStreamingComplete(Center, GridSize);
+
+										if (!bStreamingComplete)
 										{
-											// We use the topmost parent because we don't currently know which ancestor(s) this grid actually relies on.
-											// todo_pcg: Precompute the topmost ancestor that relies on world streaming.
-											const uint32 ParentGridSize = GridSizes[0];
-											const FVector ParentCenter = UPCGActorHelpers::GetCellCenter(Center, ParentGridSize, Key.GetGridDescriptor().Is2DGrid());
-
-											bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize);
-
-											if (!bStreamingComplete)
-											{
-												UE_LOG(LogPCG, VeryVerbose, TEXT("Cell %u (%d, %d, %d) rejected as parent on grid size %u was not fully loaded."),
-													GridSize, GridCoords.X, GridCoords.Y, GridCoords.Z, ParentGridSize);
-											}
+											UE_LOG(LogPCG, VeryVerbose, TEXT("Cell %u (%d, %d, %d) rejected as world is not fully loaded."),
+												GridSize, GridCoords.X, GridCoords.Y, GridCoords.Z);
 										}
-										else
+									}
+									else if (WorldStreamingQueryGridSizes[GridIndex] != PCGHiGenGrid::UninitializedGridSize())
+									{
+										// Check world loaded status using the pre-calculated largest parent grid that depends on world streaming.
+										const uint32 ParentGridSize = WorldStreamingQueryGridSizes[GridIndex];
+										const FVector ParentCenter = UPCGActorHelpers::GetCellCenter(Center, ParentGridSize, Key.GetGridDescriptor().Is2DGrid());
+
+										bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize);
+
+										if (!bStreamingComplete)
 										{
-											bStreamingComplete = IsWorldStreamingComplete(Center, GridSize);
+											UE_LOG(LogPCG, VeryVerbose, TEXT("Cell %u (%d, %d, %d) rejected as parent on grid size %u is not fully loaded."),
+												GridSize, GridCoords.X, GridCoords.Y, GridCoords.Z, ParentGridSize);
 										}
 									}
 

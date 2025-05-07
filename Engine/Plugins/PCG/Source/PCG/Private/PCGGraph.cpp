@@ -1445,6 +1445,53 @@ void UPCGGraph::CacheGridSizesInternalNoLock() const
 	CachedGridInfo = MoveTemp(GridInfo);
 }
 
+void UPCGGraph::GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::FSizeArray& OutParentGridSizes) const
+{
+	if (!PCGHiGenGrid::IsValidGridSize(InChildGridSize))
+	{
+		// Grid size is 0 or Unbounded or some other invalid value, and will not have any parent grids.
+		return;
+	}
+
+	FScopeLock Lock(&CachedGridInfoLock);
+	
+	if (const PCGHiGenGrid::FSizeArray* FoundGridSizeInfo = ChildGridSizeToParentGridSizes.Find(InChildGridSize))
+	{
+		OutParentGridSizes = *FoundGridSizeInfo;
+		return;
+	}
+
+	// No higen means no parent dependencies.
+	if (IsHierarchicalGenerationEnabled())
+	{
+		// Use in parent grid calculations to cache results. Note this map is specific to InChildGridSize 
+		const uint32 DefaultGridSize = GetDefaultGridSize();
+
+		for (const UPCGNode* Node : Nodes)
+		{
+			if (Node)
+			{
+				PCGHiGenGrid::FSizeArray NodeAllGridSizes = CalculateNodeGridSizesRecursiveNoLock(Node, DefaultGridSize);
+
+				if (!NodeAllGridSizes.IsEmpty() && NodeAllGridSizes.Last() == InChildGridSize)
+				{
+					for (uint32 GridSize : NodeAllGridSizes)
+					{
+						OutParentGridSizes.AddUnique(GridSize);
+					}
+				}
+			}
+		}
+
+		OutParentGridSizes.Remove(InChildGridSize);
+
+		// Always output in descending order.
+		OutParentGridSizes.Sort([](const uint32& A, const uint32& B) { return A > B; });
+	}
+
+	ChildGridSizeToParentGridSizes.Add(InChildGridSize, OutParentGridSizes);
+}
+
 double UPCGGraph::GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
 {
 	if (Grid == EPCGHiGenGrid::Unbounded || Grid == EPCGHiGenGrid::Uninitialized)
@@ -1671,10 +1718,27 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGGraph::NotifyGraphChanged);
 
-	if (!!(ChangeType & EPCGChangeType::Structural))
+	const bool bNonCosmeticChange = (ChangeType & ~(EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization)) != EPCGChangeType::None;
+
+	if (bNonCosmeticChange)
 	{
-		FScopeLock Lock(&CachedGridInfoLock);
-		CachedGridInfo.Reset();
+		// Graph settings, nodes, graph structure can all change the higen grid sizes.
+		{
+			FWriteScopeLock GridSizeLock(NodeToGridSizeLock);
+			NodeToGridSize.Reset();
+			NodeToAllGridSizes.Reset();
+		}
+
+		{
+			FScopeLock Lock(&CachedGridInfoLock);
+			CachedGridInfo.Reset();
+			ChildGridSizeToParentGridSizes.Reset();
+		}
+
+		// Any non-trivial change to graph may change compute graphs.
+		check(IsInGameThread());
+		AvailableComputeGraphInstances.Empty(AvailableComputeGraphInstances.Num());
+		AllComputeGraphInstances.Empty(AllComputeGraphInstances.Num());
 	}
 
 	if (GraphChangeNotificationsDisableCounter > 0)
@@ -1715,14 +1779,8 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 		}
 	}
 
-	if ((ChangeType & ~(EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization)) != EPCGChangeType::None)
+	if (bNonCosmeticChange)
 	{
-		{
-			// Graph settings, nodes, graph structure can all change the higen grid sizes.
-			FWriteScopeLock GridSizeLock(NodeToGridSizeLock);
-			NodeToGridSize.Reset();
-		}
-
 		// Also notify other systems that this graph changed, only if the owner is not a PCG Component nor PCG Subgraph.
 		// They already have their own system to trigger a refresh.
 		const UObject* Outer = GetOuter();
@@ -1731,11 +1789,6 @@ void UPCGGraph::NotifyGraphChanged(EPCGChangeType ChangeType)
 			FPropertyChangedEvent EmptyEvent{ nullptr };
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, EmptyEvent);
 		}
-
-		// Any non-trivial change to graph may change compute graphs.
-		check(IsInGameThread());
-		AvailableComputeGraphInstances.Empty(AvailableComputeGraphInstances.Num());
-		AllComputeGraphInstances.Empty(AllComputeGraphInstances.Num());
 	}
 
 	OnGraphChangedDelegate.Broadcast(this, ChangeType);
@@ -1770,6 +1823,8 @@ void UPCGGraph::OnNodeChanged(UPCGNode* InNode, EPCGChangeType ChangeType)
 
 			FWriteScopeLock Lock(NodeToGridSizeLock);
 			NodeToGridSize.Reset();
+			NodeToAllGridSizes.Reset();
+			ChildGridSizeToParentGridSizes.Reset();
 		}
 	}
 
@@ -2115,6 +2170,51 @@ uint32 UPCGGraph::CalculateNodeGridSizeRecursive_Unsafe(const UPCGNode* InNode, 
 	}
 
 	return GridSize;
+}
+
+PCGHiGenGrid::FSizeArray UPCGGraph::CalculateNodeGridSizesRecursiveNoLock(const UPCGNode* InNode, uint32 InDefaultGridSize) const
+{
+	if (!InNode)
+	{
+		return {};
+	}
+
+	if (const PCGHiGenGrid::FSizeArray* CachedGridSizes = NodeToAllGridSizes.Find(InNode))
+	{
+		return *CachedGridSizes;
+	}
+
+	PCGHiGenGrid::FSizeArray AllGridSizes;
+
+	const uint32 NodeGridSize = CalculateNodeGridSizeRecursive_Unsafe(InNode, InDefaultGridSize);
+	AllGridSizes.AddUnique(NodeGridSize);
+
+	for (const UPCGPin* Pin : InNode->GetInputPins())
+	{
+		if (Pin)
+		{
+			for (const UPCGEdge* Edge : Pin->Edges)
+			{
+				const UPCGPin* OtherPin = Edge ? Edge->InputPin : nullptr;
+				if (OtherPin && OtherPin->Node.Get())
+				{
+					PCGHiGenGrid::FSizeArray InputGridSizes = CalculateNodeGridSizesRecursiveNoLock(OtherPin->Node.Get(), InDefaultGridSize);
+
+					for (uint32 GridSize : InputGridSizes)
+					{
+						AllGridSizes.AddUnique(GridSize);
+					}
+				}
+			}
+		}
+	}
+
+	// Descending order.
+	AllGridSizes.Sort([](const uint32& A, const uint32& B) { return A > B; });
+
+	NodeToAllGridSizes.Add(InNode, AllGridSizes);
+
+	return AllGridSizes;
 }
 
 void UPCGGraph::AddUserParameters(const TArray<FPropertyBagPropertyDesc>& InDescs, const UPCGGraph* InOptionalOriginalGraph)

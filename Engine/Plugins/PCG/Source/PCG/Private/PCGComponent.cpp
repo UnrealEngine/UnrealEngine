@@ -3121,6 +3121,11 @@ const UPCGComponent* UPCGComponent::GetConstOriginalComponent() const
 	return ensure(PartitionActor) ? PartitionActor->GetOriginalComponent(this) : this;
 }
 
+bool UPCGComponent::DoesGridDependOnWorldStreaming(uint32 InGridSize) const
+{
+	return SchedulingPolicy && SchedulingPolicy->DoesGridDependOnWorldStreaming(InGridSize);
+}
+
 UPCGData* UPCGComponent::CreateActorPCGData() const
 {
 	return CreateActorPCGData(GetOwner(), bParseActorComponents);

@@ -392,6 +392,9 @@ public:
 	/** Determine the relevant grid sizes by inspecting all HiGenGridSize nodes. */
 	UE_API void GetGridSizes(PCGHiGenGrid::FSizeArray& OutGridSizes, bool& bOutHasUnbounded) const;
 
+	/** Returns all parent grid sizes for the given child grid size, calculated by inspecting nodes. */
+	UE_API void GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::FSizeArray& OutParentGridSizes) const;
+
 	/** Returns exponential on grid size, which represents a shift in the grid */
 	uint32 GetGridExponential() const { return HiGenExponential; }
 
@@ -465,6 +468,9 @@ protected:
 	/** Calculates node grid size. Not thread safe, must be called within write lock. */
 	UE_API uint32 CalculateNodeGridSizeRecursive_Unsafe(const UPCGNode* InNode, uint32 InDefaultGridSize) const;
 
+	/** Calculates all parent grid sizes that a given node depends on. Not thread safe, must be called within write lock. */
+	UE_API PCGHiGenGrid::FSizeArray CalculateNodeGridSizesRecursiveNoLock(const UPCGNode* InNode, uint32 InDefaultGridSize) const;
+
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Graph, meta = (NoResetToDefault))
 	TArray<TObjectPtr<UPCGNode>> Nodes;
 
@@ -513,6 +519,10 @@ protected:
 
 	/** Execution grid size for nodes. */
 	mutable TMap<const UPCGNode*, uint32> NodeToGridSize;
+
+	/** All execution grid sizes for nodes (node grid size and all parent grid sizes that it depends on). */
+	mutable TMap<const UPCGNode*, PCGHiGenGrid::FSizeArray> NodeToAllGridSizes;
+
 	mutable FRWLock NodeToGridSizeLock;
 
 	struct FGridInfo
@@ -523,6 +533,7 @@ protected:
 
 	/** Cached information about higen grids present in graph. */
 	mutable TOptional<FGridInfo> CachedGridInfo;
+	mutable TMap<uint32, PCGHiGenGrid::FSizeArray> ChildGridSizeToParentGridSizes;
 	mutable FCriticalSection CachedGridInfoLock;
 
 	/** Sets whether this graph is marked as editor-only; note that the IsEditorOnly call depends on the local graph value and the value in all subgraphs, recursively. */
