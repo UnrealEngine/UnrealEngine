@@ -519,6 +519,49 @@ static TAutoConsoleVariable<bool> CVarVSMUseReceiverMaskLocal(
 	ECVF_RenderThreadSafe
 );
 
+extern TAutoConsoleVariable<float> CVarVSMDynamicResolutionMaxLodBias;
+extern TAutoConsoleVariable<float> CVarVSMDynamicResolutionMaxLodBiasDirectional;
+extern TAutoConsoleVariable<float> CVarVSMDynamicResolutionMaxLodBiasLocal;
+
+static TAutoConsoleVariable<float> CVarTimeBudgetMs(
+	TEXT("r.Shadow.Virtual.DynamicRes.TimeBudgetMs"),
+	DynamicRenderScaling::FHeuristicSettings::kBudgetMsDisabled,
+	TEXT("Frame's time budget for VSM ShadowDepths in milliseconds. Non-Nanite not included.\n")
+	TEXT("Disabled when set to 0. Experimental."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarThrottleLoadBudget(
+	TEXT("r.Shadow.Virtual.DynamicRes.LoadBudget"),
+	0.0f,
+	TEXT("Scale LOD bias based on an estimate of the ShadowDepths load. Lower value means more aggressive resolution downscaling.\n")
+	TEXT("Disabled when TimeBudgetMs is active, or if set to 0. Experimental."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarThrottleEMAHistoryWeight(
+	TEXT("r.Shadow.Virtual.DynamicRes.PerVSMBiasHistoryWeight"),
+	0.9f,
+	TEXT("Smoothen out the per-VSM LOD bias over time. Value between 0 and 1."),
+	ECVF_RenderThreadSafe
+);
+
+static DynamicRenderScaling::FHeuristicSettings GetDynamicVSMResolutionSettings()
+{
+	DynamicRenderScaling::FHeuristicSettings BucketSetting;
+	BucketSetting.Model = DynamicRenderScaling::EHeuristicModel::Linear;
+	BucketSetting.bModelScalesWithPrimaryScreenPercentage = false;
+	// Resolution fraction is used as throttle strength, not directly as resolution
+	BucketSetting.MinResolutionFraction = DynamicRenderScaling::PercentageToFraction(0.0f);
+	BucketSetting.MaxResolutionFraction = DynamicRenderScaling::PercentageToFraction(100.0f);
+	BucketSetting.BudgetMs = CVarTimeBudgetMs.GetValueOnAnyThread();
+	BucketSetting.ChangeThreshold = DynamicRenderScaling::PercentageToFraction(1.0f);
+	BucketSetting.TargetedHeadRoom = DynamicRenderScaling::PercentageToFraction(5.0f); // 5% headroom
+	BucketSetting.UpperBoundQuantization = DynamicRenderScaling::FHeuristicSettings::kDefaultUpperBoundQuantization;
+	return BucketSetting;
+}
+DynamicRenderScaling::FBudget GDynamicResolutionVSMNaniteBudget(TEXT("DynamicResolutionVSMNanite"), &GetDynamicVSMResolutionSettings);
+
 bool IsVirtualShadowMapLocalReceiverMaskEnabled()
 {
 	return CVarVSMUseReceiverMaskLocal.GetValueOnRenderThread() != 0;
@@ -911,14 +954,64 @@ class FPruneLightGridCS : public FVirtualShadowMapPageManagementShader
 };
 IMPLEMENT_GLOBAL_SHADER(FPruneLightGridCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPageMarking.usf", "PruneLightGridCS", SF_Compute);
 
+BEGIN_SHADER_PARAMETER_STRUCT(FThrottlingParameters, )
+	SHADER_PARAMETER(float, DynResThrottleStrength)
+	SHADER_PARAMETER(float, ThrottleLoadBudget)
+	SHADER_PARAMETER(float, ThrottleEMAHistoryWeight)
+	SHADER_PARAMETER(float, ThrottleMaxBiasDirectional)
+	SHADER_PARAMETER(float, ThrottleMaxBiasLocal)
+END_SHADER_PARAMETER_STRUCT()
+
+class FProcessPrevFramePerfDataCS : public FVirtualShadowMapGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FProcessPrevFramePerfDataCS);
+	SHADER_USE_PARAMETER_STRUCT(FProcessPrevFramePerfDataCS, FVirtualShadowMapGlobalShader)
+public:
+	static constexpr int32 NumThreadsPerGroup = 64;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PrevThrottleBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PrevNanitePerformanceFeedback)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNextVirtualShadowMapData>, NextVirtualShadowMapData)
+		SHADER_PARAMETER(uint32, NextVirtualShadowMapDataCount)
+
+		SHADER_PARAMETER_STRUCT_INCLUDE(FThrottlingParameters, ThrottlingParameters)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutThrottleBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FProcessPrevFramePerfDataCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapThrottle.usf", "ProcessPrevFramePerfDataCS", SF_Compute);
+
+class FUpdateThrottleParametersCS : public FVirtualShadowMapGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FUpdateThrottleParametersCS);
+	SHADER_USE_PARAMETER_STRUCT(FUpdateThrottleParametersCS, FVirtualShadowMapGlobalShader)
+public:
+	static constexpr int32 NumThreadsPerGroup = 64;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PrevThrottleBuffer)
+
+		SHADER_PARAMETER_STRUCT_INCLUDE(FThrottlingParameters, ThrottlingParameters)
+
+		SHADER_PARAMETER(uint32, NumThrottleBufferEntries)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutThrottleBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FUpdateThrottleParametersCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapThrottle.usf", "UpdateThrottleParametersCS", SF_Compute);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FThrottlingShaderParameters, )
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NanitePerformanceFeedback)
+END_SHADER_PARAMETER_STRUCT()
+
 BEGIN_SHADER_PARAMETER_STRUCT(FBaseGeneratePageFlagsParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>, OutPageRequestFlags)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>, OutPageReceiverMasks)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, DirectionalLightIds)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutPageRequestFlags)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, OutPageReceiverMasks)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DirectionalLightIds)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 	SHADER_PARAMETER(float, PageDilationBorderSizeDirectional)
 	SHADER_PARAMETER(float, PageDilationBorderSizeLocal)
@@ -929,6 +1022,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBaseGeneratePageFlagsParameters, )
 	SHADER_PARAMETER(uint32, FirstPersonPixelRequestLevelClamp)	
 	SHADER_PARAMETER(float, DOFBiasStrength)
 	SHADER_PARAMETER_STRUCT_INCLUDE(DiaphragmDOF::FDOFCocModelShaderParameters, CocModel)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FThrottlingParameters, ThrottlingParameters)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ThrottleBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
 class FGeneratePageFlagsFromPixelsCS : public FVirtualShadowMapPageManagementShader
@@ -939,7 +1034,8 @@ class FGeneratePageFlagsFromPixelsCS : public FVirtualShadowMapPageManagementSha
 	class FInputType : SHADER_PERMUTATION_INT("PERMUTATION_INPUT_TYPE", 2); 
 	class FWaterDepth : SHADER_PERMUTATION_BOOL("PERMUTATION_WATER_DEPTH"); 
 	class FTranslucencyDepth : SHADER_PERMUTATION_BOOL("PERMUTATION_TRANSLUCENCY_DEPTH"); 
-	using FPermutationDomain = TShaderPermutationDomain<FInputType, FWaterDepth, FTranslucencyDepth>;
+	class FThrottling : SHADER_PERMUTATION_BOOL("PERMUTATION_THROTTLING"); 
+	using FPermutationDomain = TShaderPermutationDomain<FInputType, FWaterDepth, FTranslucencyDepth, FThrottling>;
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
@@ -980,7 +1076,8 @@ class FGeneratePageFlagsFromFroxelsCS : public FVirtualShadowMapPageManagementSh
 	SHADER_USE_PARAMETER_STRUCT(FGeneratePageFlagsFromFroxelsCS, FVirtualShadowMapPageManagementShader)
 
 	class FDebugRenderDim : SHADER_PERMUTATION_BOOL("DEBUG_DRAW_GENERATE_FROM_FROXELS"); 
-	using FPermutationDomain = TShaderPermutationDomain<FDebugRenderDim>;
+	class FThrottling : SHADER_PERMUTATION_BOOL("PERMUTATION_THROTTLING"); 
+	using FPermutationDomain = TShaderPermutationDomain<FDebugRenderDim, FThrottling>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FBaseGeneratePageFlagsParameters, Base)
@@ -2050,6 +2147,110 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		);
 	}
 
+	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+
+	bThrottlingEnabled = 
+		CVarTimeBudgetMs.GetValueOnRenderThread() > 0 ||
+		CVarThrottleLoadBudget.GetValueOnRenderThread() > 0;
+
+	if (bThrottlingEnabled)
+	{
+		ThrottleBufferRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VSM_TB_SIZEOF_HEADER + VSM_TB_SIZEOF_ENTRY * GetNumShadowMapSlots()), TEXT("ThrottleBuffer"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ThrottleBufferRDG), 0);
+	}
+	else
+	{
+		ThrottleBufferRDG = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0U);
+	}
+
+	FThrottlingParameters ThrottlingParameters {};
+	{
+		if (GDynamicResolutionVSMNaniteBudget.GetSettings().IsEnabled())
+		{
+			ThrottlingParameters.DynResThrottleStrength = FMath::Clamp(1.0f - SceneRenderer.DynamicResolutionFractions[GDynamicResolutionVSMNaniteBudget], 0.0f, 1.0f);
+		}
+		else
+		{
+			ThrottlingParameters.DynResThrottleStrength = -1.0f;
+		}
+
+		float ThrottleLoadBudget = CVarThrottleLoadBudget.GetValueOnRenderThread();
+		ThrottleLoadBudget = (ThrottleLoadBudget <= 0) ? TNumericLimits<float>::Max() : ThrottleLoadBudget;
+		ThrottlingParameters.ThrottleLoadBudget = ThrottleLoadBudget;
+
+		// Memory pressure lod bias is applied first. How much lod bias do we have left for compute-time pressure?
+		const float GlobalMaxBias = CVarVSMDynamicResolutionMaxLodBias.GetValueOnRenderThread();
+		const float DirectionalMaxBias = CVarVSMDynamicResolutionMaxLodBiasDirectional.GetValueOnRenderThread();
+		const float LocalMaxBias = CVarVSMDynamicResolutionMaxLodBiasLocal.GetValueOnRenderThread();
+		
+		float MaxLodBiasDirectional = FMath::Max(0, FMath::Min(GlobalMaxBias, DirectionalMaxBias) 	- CacheManager->GetGlobalResolutionLodBias());
+		float MaxLodBiasLocal 		= FMath::Max(0, FMath::Min(GlobalMaxBias, LocalMaxBias) 		- CacheManager->GetGlobalResolutionLodBias());
+		
+		ThrottlingParameters.ThrottleMaxBiasDirectional = MaxLodBiasDirectional;
+		ThrottlingParameters.ThrottleMaxBiasLocal = MaxLodBiasLocal;
+
+		ThrottlingParameters.ThrottleEMAHistoryWeight = CVarThrottleEMAHistoryWeight.GetValueOnRenderThread();
+	}
+
+	if (bThrottlingEnabled && CacheManager->GetPrevBuffers().NanitePerformanceFeedback)
+	{
+		FProcessPrevFramePerfDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FProcessPrevFramePerfDataCS::FParameters>();
+		
+		check(CacheManager->GetPrevBuffers().ThrottleBuffer);
+		FRDGBufferRef PrevThrottleBuffer = GraphBuilder.RegisterExternalBuffer(CacheManager->GetPrevBuffers().ThrottleBuffer);
+		PassParameters->PrevThrottleBuffer = GraphBuilder.CreateSRV(PrevThrottleBuffer);
+
+		FRDGBufferRef PrevNanitePerformanceFeedback = GraphBuilder.RegisterExternalBuffer(CacheManager->GetPrevBuffers().NanitePerformanceFeedback);
+		PassParameters->PrevNanitePerformanceFeedback = GraphBuilder.CreateSRV(PrevNanitePerformanceFeedback);
+
+		FRDGBufferRef NextVirtualShadowMapData = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.NextVirtualShadowMapData"), NextData);
+		PassParameters->NextVirtualShadowMapData = GraphBuilder.CreateSRV(NextVirtualShadowMapData);
+		PassParameters->NextVirtualShadowMapDataCount = NextData.Num();
+
+		PassParameters->ThrottlingParameters = ThrottlingParameters;
+
+		PassParameters->OutThrottleBuffer = GraphBuilder.CreateUAV(ThrottleBufferRDG);
+
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FProcessPrevFramePerfDataCS>();
+		ClearUnusedGraphResources(ComputeShader, PassParameters);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("ProcessPrevFramePerfData"),
+			ComputeShader,
+			PassParameters,
+			FIntVector(FMath::Max(1, FMath::DivideAndRoundUp(NextData.Num(), FProcessPrevFramePerfDataCS::NumThreadsPerGroup)), 1, 1)
+		);
+	}
+
+	if (bThrottlingEnabled && CacheManager->GetPrevBuffers().ThrottleBuffer)
+	{
+		FUpdateThrottleParametersCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdateThrottleParametersCS::FParameters>();
+		
+		FRDGBufferRef PrevThrottleBuffer = GraphBuilder.RegisterExternalBuffer(CacheManager->GetPrevBuffers().ThrottleBuffer);
+		PassParameters->PrevThrottleBuffer = GraphBuilder.CreateSRV(PrevThrottleBuffer);
+
+		PassParameters->ThrottlingParameters = ThrottlingParameters;
+
+		PassParameters->NumThrottleBufferEntries = GetNumShadowMapSlots();
+		PassParameters->OutThrottleBuffer = GraphBuilder.CreateUAV(ThrottleBufferRDG);
+
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateThrottleParametersCS>();
+		ClearUnusedGraphResources(ComputeShader, PassParameters);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("UpdateThrottleParameters"),
+			ComputeShader,
+			PassParameters,
+			FIntVector(FMath::DivideAndRoundUp(GetNumShadowMapSlots(), FUpdateThrottleParametersCS::NumThreadsPerGroup), 1, 1)
+		);
+	}
+
+	uint32 NanitePerformanceFeedbackSize = VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * uint32(GetNumShadowMapSlots());
+	NanitePerformanceFeedbackRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NanitePerformanceFeedbackSize), TEXT("NanitePerformanceFeedback"));
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NanitePerformanceFeedbackRDG), 0);
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
@@ -2068,8 +2269,6 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		}
 
 		FRDGBufferRef DirectionalLightIdsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.DirectionalLightIds"), DirectionalLightIds);
-
-		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
 		FRDGBufferRef ScreenSpaceGridBoundsRDG = nullptr;
 			
@@ -2177,6 +2376,8 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 				BaseParameters.MipModeLocal = CVarMarkPixelPagesMipModeLocal.GetValueOnRenderThread();
 				BaseParameters.FirstPersonPixelRequestBias = CVarFirstPersonPixelRequestBias.GetValueOnRenderThread();
 				BaseParameters.FirstPersonPixelRequestLevelClamp = CVarFirstPersonPixelRequestLevelClamp.GetValueOnRenderThread();
+				BaseParameters.ThrottleBuffer = GraphBuilder.CreateSRV(ThrottleBufferRDG);
+				BaseParameters.ThrottlingParameters = ThrottlingParameters;
 
 				DiaphragmDOF::FPhysicalCocModel CocModel;
 				CocModel.Compile(View);
@@ -2243,6 +2444,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 					{
 						FGeneratePageFlagsFromPixelsCS::FPermutationDomain PermutationVector;
 						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FInputType>(static_cast<uint32>(InputType));
+						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FThrottling>(bThrottlingEnabled);
 						auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromPixelsCS>(PermutationVector);
 
 						check(View.HairStrandsViewData.VisibilityData.TileData.IsValid());
@@ -2261,6 +2463,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FInputType>(static_cast<uint32>(InputType));
 						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FWaterDepth>(bWaterEnabled);
 						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FTranslucencyDepth>(bFrontLayerEnabled);
+						PermutationVector.Set<FGeneratePageFlagsFromPixelsCS::FThrottling>(bThrottlingEnabled);
 						auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromPixelsCS>(PermutationVector);
 						FComputeShaderUtils::AddPass(
 							GraphBuilder,
@@ -2295,6 +2498,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 							PermutationVector.Set<FGeneratePageFlagsFromFroxelsCS::FDebugRenderDim>(true);
 							ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintStruct);
 						}
+						PermutationVector.Set<FGeneratePageFlagsFromFroxelsCS::FThrottling>(bThrottlingEnabled);
 
 						auto ComputeShader = View.ShaderMap->GetShader<FGeneratePageFlagsFromFroxelsCS>(PermutationVector);
 						FComputeShaderUtils::AddPass(
@@ -2331,10 +2535,6 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 
 	AddClearPageTableUAVPass(GraphBuilder, PageTableRDG, 0u);
 	AddClearPageTableUAVPass(GraphBuilder, PageFlagsRDG, 0u);
-	
-	int NanitePerformanceFeedbackSize = VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * GetNumShadowMapSlots();
-	NanitePerformanceFeedbackRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NanitePerformanceFeedbackSize), TEXT("NanitePerformanceFeedback"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NanitePerformanceFeedbackRDG), 0);
 
 	// Update cached or newly invalidated pages with respect to the new requests
 	{	
@@ -2668,6 +2868,8 @@ class FVirtualSmLogStatsCS : public FVirtualShadowMapPageManagementShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteStats>, NaniteStats)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, NanitePerformanceFeedback)
 		SHADER_PARAMETER(uint32, NanitePerformanceFeedbackNumEntries)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ThrottleBuffer)
+		SHADER_PARAMETER(uint32, bThrottlingEnabled)
 		SHADER_PARAMETER(int, ShowStatsValue)
 		SHADER_PARAMETER(uint32, StatusMessageId)
 		SHADER_PARAMETER(uint32, StatsMessageId)
@@ -2735,6 +2937,8 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 		
 		PassParameters->NanitePerformanceFeedback = GraphBuilder.CreateSRV(NanitePerformanceFeedbackRDG);
 		PassParameters->NanitePerformanceFeedbackNumEntries = GetNumShadowMapSlots();
+		PassParameters->ThrottleBuffer = GraphBuilder.CreateSRV(ThrottleBufferRDG);
+		PassParameters->bThrottlingEnabled = bThrottlingEnabled;
 	}
 	
 	auto ComputeShader = View.ShaderMap->GetShader<FVirtualSmLogStatsCS>(PermutationVector);
@@ -3239,6 +3443,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualShadowMapArray::RenderVirtualShadowMapsNanite);
 	RDG_EVENT_SCOPE(GraphBuilder, "RenderVirtualShadowMaps(Nanite)");
+	DynamicRenderScaling::FRDGScope DynamicVSMResolutionScope(GraphBuilder, GDynamicResolutionVSMNaniteBudget); // Only covers nanite for now, because resolution scaling is not very effective for non-nanite.
 
 	const FIntPoint VirtualShadowSize = GetPhysicalPoolSize();
 	const FIntRect VirtualShadowViewRect = FIntRect(0, 0, VirtualShadowSize.X, VirtualShadowSize.Y);

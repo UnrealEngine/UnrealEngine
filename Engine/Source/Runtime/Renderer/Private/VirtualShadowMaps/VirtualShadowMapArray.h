@@ -462,6 +462,10 @@ public:
 	// Buffer that receives stats from Nanite about the geometry that was rendered into each VSM
 	FRDGBufferRef NanitePerformanceFeedbackRDG = nullptr;
 
+	// Buffer that stores data related to past and current VSM load and performance
+	FRDGBufferRef ThrottleBufferRDG = nullptr;
+	bool bThrottlingEnabled = false;
+
 	// List(s) of physical pages used during allocation/updates
 	// These can be saved frame to frame to allow keeping an LRU-sorted order for cached pages
 	FRDGBufferRef PhysicalPageListsRDG = nullptr;

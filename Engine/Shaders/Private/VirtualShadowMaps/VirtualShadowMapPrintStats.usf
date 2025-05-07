@@ -40,6 +40,25 @@ void PrintLeftAlign(inout FShaderPrintContext Context, uint Value)
 	Print(Context, Value);
 }
 
+void PrintLeftAlign(inout FShaderPrintContext Context, float Value)
+{
+	int Len = 9;
+	
+	uint Tmp = Value;
+	while (Tmp >= 10)
+	{
+		Tmp /= 10;
+		Len--;
+	}
+
+	while (Len > 0)
+	{
+		PrintSymbol(Context, _SPC_);
+		Len--;
+	}
+	
+	Print(Context, Value);
+}
 
 void PrintUnits(inout FShaderPrintContext Context, uint Value)
 {
@@ -67,6 +86,9 @@ uint StatsMessageTimestampLow;
 
 StructuredBuffer<uint> NanitePerformanceFeedback;
 uint NanitePerformanceFeedbackNumEntries;
+
+StructuredBuffer<uint> ThrottleBuffer;
+uint bThrottlingEnabled;
 
 StructuredBuffer<FNaniteStats> NaniteStats;
 
@@ -171,11 +193,12 @@ void PrintStats()
 	const bool bShowPhysicalPages      = (ShowStatsValue == 1) || ShowStatsValue == 2;
 	const bool bShowNonNaniteInstances = (ShowStatsValue == 1) || ShowStatsValue == 3;
 
-	float TopMargin = 0.05f;
-	float HeadlineX = 0.47f;
-	float ItemX = 0.48f;
-	float ValueX = 0.58f;
+	const float TopMargin = 0.05f;
+	const float HeadlineX = 0.47f;
+	const float ItemX = 0.48f;
 	FShaderPrintContext Context = InitShaderPrintContext(true, float2(HeadlineX, TopMargin));
+	const int NumLabelCharacters = 26;
+	const float ValueX = HeadlineX + Context.Config.FontSpacing.x * NumLabelCharacters;
 
 	if (bShowPhysicalPages)
 	{
@@ -255,9 +278,28 @@ void PrintStats()
 
 		Context.Pos.x = HeadlineX;
 		Print(Context, TEXT("Global Resolution Bias   "), FontWhite);
-		Print(Context, VirtualShadowMap.GlobalResolutionLodBias);
+		Context.Pos.x = ValueX;
+		PrintLeftAlign(Context, VirtualShadowMap.GlobalResolutionLodBias);
 		Newline(Context);
 	}
+
+	float GlobalComputeThrottleIntensity = 0.0f;
+	if (bThrottlingEnabled)
+	{
+		GlobalComputeThrottleIntensity = asfloat(ThrottleBuffer[VSM_TB_HEADER_TOTAL_THROTTLE]);
+	}
+
+	Context.Pos.x = HeadlineX;
+	Print(Context, TEXT("Compute Throttle"), FontWhite);
+	Context.Pos *= float2(Context.Config.Resolution);
+	float ValueWidth = Context.Config.FontSpacing.x * 9.5;
+	float BarStartX = ValueX * Context.Config.Resolution.x;
+	float BarEndX = (ValueX + ValueWidth) * Context.Config.Resolution.x;
+	float BarHeight = 8.0f;
+	AddFilledQuadSS(Context, float2(BarStartX, Context.Pos.y - BarHeight/2), float2(BarEndX, Context.Pos.y + BarHeight/2), float4(0,0,0,0.5));
+	AddFilledQuadSS(Context, float2(BarStartX, Context.Pos.y - BarHeight/2), float2(lerp(BarStartX, BarEndX, GlobalComputeThrottleIntensity), Context.Pos.y + BarHeight/2), float4(1,0,0,1.0));
+	Context.Pos /= float2(Context.Config.Resolution);
+	Newline(Context);
 
 	if (bShowNonNaniteInstances)
 	{
@@ -336,15 +378,39 @@ void PrintStats()
 	Context.Pos.y -= HistogramScale.y / Context.Config.Resolution.y;
 
 	Context.Pos *= float2(Context.Config.Resolution);
-	AddFilledQuadSS(Context, Context.Pos, Context.Pos + float2(HistogramScale.x * max(64, NaniteGeoHistogramNonZeroBins), HistogramScale.y), float4(HistogramMaxIndicatorColor.rgb * 0.25,0.4));
+	float4 HistogramRect = float4(
+		Context.Pos,
+		Context.Pos + float2(HistogramScale.x * max(50, NaniteGeoHistogramNonZeroBins), HistogramScale.y)
+	);
+	AddFilledQuadSS(Context, HistogramRect.xy, HistogramRect.zw, float4(HistogramMaxIndicatorColor.rgb * 0.25,0.4));
 	Context.Pos.y += HistogramScale.y;
 	for (int Index = 0; Index < NANITE_GEO_HISTOGRAM_NUM_BINS; Index++)
 	{
 		float HWClusters = (NaniteGeoHistogramHWClusters[Index] / float(HistogramMax)) * HistogramScale.y;
 		float SWClusters = (NaniteGeoHistogramSWClusters[Index] / float(HistogramMax)) * HistogramScale.y;
+		
+		bool bIsSinglePage = Index < VSM_GENERATE_STATS_GROUPSIZE;
+		FVirtualShadowMapHandle VSMHandle;
+		if (bIsSinglePage)
+		{
+			VSMHandle = FVirtualShadowMapHandle::MakeFromId(Index);
+		}
+		else
+		{
+			VSMHandle = FVirtualShadowMapHandle::MakeFromFullIndex(Index - VSM_GENERATE_STATS_GROUPSIZE);
+		}
+		float ThrottleIntensity = 0.0f;
+		if (bThrottlingEnabled)
+		{
+			ThrottleIntensity = asfloat(ThrottleBuffer[VSM_TB_SIZEOF_HEADER + VSM_TB_SIZEOF_ENTRY * VSMHandle.GetDataIndex() + VSM_TB_ENTRY_THROTTLE]);
+		}
+
+		bool bHasClusterData = HWClusters > 0 || SWClusters > 0;
+
 		if (HWClusters > 0) { AddFilledQuadSS(Context, Context.Pos, Context.Pos + float2(HistogramScale.x, -HWClusters), float4(0,0,1,1.0)); }
 		if (SWClusters > 0) { AddFilledQuadSS(Context, Context.Pos + float2(0, -HWClusters), Context.Pos + float2(0, -HWClusters) + float2(HistogramScale.x, -SWClusters), float4(0,1,1,1.0)); }
-		if (SWClusters + HWClusters > 0) { Context.Pos.x += HistogramScale.x; }
+		if (bHasClusterData && ThrottleIntensity > 0) { AddFilledQuadSS(Context, Context.Pos, Context.Pos + float2(HistogramScale.x, ThrottleIntensity * HistogramScale.y), float4(1,0,0,1.0)); }
+		if (bHasClusterData) { Context.Pos.x += HistogramScale.x; }
 	}
 	Context.Pos /= float2(Context.Config.Resolution);
 	Newline(Context);

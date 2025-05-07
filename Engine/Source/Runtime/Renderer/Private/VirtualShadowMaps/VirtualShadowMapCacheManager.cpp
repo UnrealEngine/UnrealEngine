@@ -107,11 +107,30 @@ static TAutoConsoleVariable<int32> CVarVSMReservedResource(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarVSMDynamicResolutionMaxLodBias(
+TAutoConsoleVariable<float> CVarVSMDynamicResolutionMaxLodBias(
 	TEXT("r.Shadow.Virtual.DynamicRes.MaxResolutionLodBias"),
 	2.0f,
-	TEXT("As page allocation approaches the pool capacity, VSM resolution ramps down by biasing the LOD up, similar to 'ResolutionLodBiasDirectional'.\n")
+	TEXT("As memory or compute-time cost limits are approached, VSM resolution ramps down by biasing the LOD up, similar to 'ResolutionLodBiasDirectional'.\n")
+	TEXT("Memory pressure is based on page allocation compared to pool capacity.\n")
 	TEXT("This is the maximum LOD bias to clamp to for global dynamic shadow resolution reduction. 0 = disabled"),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarVSMDynamicResolutionMaxLodBiasDirectional(
+	TEXT("r.Shadow.Virtual.DynamicRes.MaxComputeResolutionLodBiasDirectional"),
+	99999.0f,
+	TEXT("As compute-time cost limits are approached, VSM resolution ramps down by biasing the LOD up.\n")
+	TEXT("The maximum LOD bias that is applied is min(this variable, MaxResolutionLodBias).\n")
+	TEXT("This variable applies to directional lights only."),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarVSMDynamicResolutionMaxLodBiasLocal(
+	TEXT("r.Shadow.Virtual.DynamicRes.MaxComputeResolutionLodBiasLocal"),
+	99999.0f,
+	TEXT("As compute-time cost limits are approached, VSM resolution ramps down by biasing the LOD up.\n")
+	TEXT("The maximum LOD bias that is applied is min(this variable, MaxResolutionLodBias).\n")
+	TEXT("This variable applies to local lights only."),
 	ECVF_RenderThreadSafe
 );
 
@@ -1281,6 +1300,8 @@ void FVirtualShadowMapArrayCacheManager::ExtractFrameData(
 		GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.UncachedPageRectBoundsRDG, &PrevBuffers.UncachedPageRectBounds);
 		GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.AllocatedPageRectBoundsRDG, &PrevBuffers.AllocatedPageRectBounds);
 		GraphBuilder.QueueTextureExtraction(VirtualShadowMapArray.PageFlagsRDG, &PrevBuffers.PageFlags);
+		GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.NanitePerformanceFeedbackRDG, &PrevBuffers.NanitePerformanceFeedback);
+		GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.ThrottleBufferRDG, &PrevBuffers.ThrottleBuffer);
 		GraphBuilder.QueueTextureExtraction(VirtualShadowMapArray.PageReceiverMasksRDG, &PrevBuffers.PageReceiverMasks);
 
 		if (IsCacheEnabled())

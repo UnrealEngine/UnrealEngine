@@ -105,6 +105,18 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_NPF_ENTRY_SW_CLUSTERS						1
 #define VSM_NPF_SIZEOF_ENTRY							2
 
+// Throttle Buffer
+#define VSM_TB_HEADER_TOTAL_HW_CLUSTERS				0
+#define VSM_TB_HEADER_TOTAL_SW_CLUSTERS				1
+#define VSM_TB_HEADER_MAX_HW_CLUSTERS				2
+#define VSM_TB_HEADER_MAX_SW_CLUSTERS				3
+#define VSM_TB_HEADER_TOTAL_THROTTLE				4
+#define VSM_TB_SIZEOF_HEADER						5
+#define VSM_TB_ENTRY_HW_CLUSTERS					0
+#define VSM_TB_ENTRY_SW_CLUSTERS					1
+#define VSM_TB_ENTRY_THROTTLE						2
+#define VSM_TB_SIZEOF_ENTRY							3
+
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
 #include "HLSLMathAliases.h"

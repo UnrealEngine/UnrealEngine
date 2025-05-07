@@ -9,7 +9,34 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
 
-class FVirtualShadowMapPageManagementShader : public FGlobalShader
+class FVirtualShadowMapGlobalShader : public FGlobalShader
+{
+public:
+	FVirtualShadowMapGlobalShader()
+	{
+	}
+
+	FVirtualShadowMapGlobalShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) &&
+			DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+	}
+};
+
+class FVirtualShadowMapPageManagementShader : public FVirtualShadowMapGlobalShader
 {
 public:
 	// Kernel launch group sizes
@@ -21,14 +48,8 @@ public:
 	}
 
 	FVirtualShadowMapPageManagementShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FGlobalShader(Initializer)
+		: FVirtualShadowMapGlobalShader(Initializer)
 	{
-	}
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) &&
-			DoesPlatformSupportVirtualShadowMaps(Parameters.Platform);
 	}
 
 	/**
@@ -36,17 +57,13 @@ public:
 	*/
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
+		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("VSM_DEFAULT_CS_GROUP_X"), DefaultCSGroupX);
 		OutEnvironment.SetDefine(TEXT("VSM_DEFAULT_CS_GROUP_XY"), DefaultCSGroupXY);
 
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
-
-		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 };
 

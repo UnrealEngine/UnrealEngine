@@ -34,6 +34,8 @@ RWTexture2D<uint> OutPageRequestFlags;
 RWTexture2D<uint> OutPageReceiverMasks;
 StructuredBuffer<int> DirectionalLightIds;
 
+StructuredBuffer<uint> ThrottleBuffer;
+
 float PageDilationBorderSizeDirectional;
 float PageDilationBorderSizeLocal;
 uint InputType;
@@ -41,14 +43,50 @@ uint bCullBackfacingPixels;
 uint NumDirectionalLightSmInds;
 
 float DOFBiasStrength;
+float ThrottleMaxBiasDirectional;
+float ThrottleMaxBiasLocal;
 
 #ifdef GeneratePageFlagsFromFroxelsCS
 int PassId;
 #endif
 
+float GetSustainedLoadThrottlingResolutionBiasDirectional(FVirtualShadowMapProjectionShaderData BaseProjectionData, float BiasedLevel)
+{
+	float ResolutionBias = 0.0f;
+
+#if PERMUTATION_THROTTLING
+	const FVirtualShadowMapHandle VSMHandle = BaseProjectionData.VirtualShadowMapHandle.MakeOffset(BiasedLevel - BaseProjectionData.ClipmapLevel);
+
+	float ThrottleIntensity = asfloat(ThrottleBuffer[VSM_TB_SIZEOF_HEADER + VSM_TB_SIZEOF_ENTRY * VSMHandle.GetDataIndex() + VSM_TB_ENTRY_THROTTLE]);
+	
+	ResolutionBias = ThrottleIntensity * ThrottleMaxBiasDirectional;
+#endif
+
+	return ResolutionBias;
+}
+
+float GetSustainedLoadThrottlingResolutionBiasLocal(FVirtualShadowMapProjectionShaderData ProjectionData)
+{
+	float ResolutionBias = 0.0f;
+
+#if PERMUTATION_THROTTLING
+	const FVirtualShadowMapHandle VSMHandle = ProjectionData.VirtualShadowMapHandle;
+
+	float ThrottleIntensity = asfloat(ThrottleBuffer[VSM_TB_SIZEOF_HEADER + VSM_TB_SIZEOF_ENTRY * VSMHandle.GetDataIndex() + VSM_TB_ENTRY_THROTTLE]);
+	
+	ResolutionBias = ThrottleIntensity * ThrottleMaxBiasLocal;
+#endif
+
+	return ResolutionBias;
+}
+
 int GetBiasedClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition, float ExtraBias)
 {
 	float BiasedLevel = CalcAbsoluteClipmapLevel(BaseProjectionData, TranslatedWorldPosition) + BaseProjectionData.ResolutionLodBias + VirtualShadowMap.GlobalResolutionLodBias + ExtraBias;
+
+	float ThrottlingBias = GetSustainedLoadThrottlingResolutionBiasDirectional(BaseProjectionData, BiasedLevel);
+	BiasedLevel += ThrottlingBias;
+
 	return int(floor(BiasedLevel));
 }
 
@@ -57,6 +95,8 @@ uint GetMipLevelLocal(FVirtualShadowMapProjectionShaderData ProjectionData, floa
 	// If local lights are near the primary view the combined offset should be small
 	float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(ProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
 	float3 ShadowTranslatedWorldPosition = TranslatedWorldPosition + ViewToShadowTranslation;
+
+	ExtraBias += GetSustainedLoadThrottlingResolutionBiasLocal(ProjectionData);
 
 	float Footprint = VirtualShadowMapCalcPixelFootprintLocal(ProjectionData, ShadowTranslatedWorldPosition, SceneDepth);
 	return GetMipLevelLocal(Footprint, VirtualShadowMap.MipModeLocal, ProjectionData.ResolutionLodBias, VirtualShadowMap.GlobalResolutionLodBias, ExtraBias);
