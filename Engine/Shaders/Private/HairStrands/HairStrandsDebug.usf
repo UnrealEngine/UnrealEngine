@@ -387,6 +387,9 @@ StructuredBuffer<float4> RestSamplePositionsBuffer;
 StructuredBuffer<float4> DeformedSamplePositionsBuffer;
 #endif
 
+StructuredBuffer<float4> RestPositionOffset;
+StructuredBuffer<float4> DeformedPositionOffset;
+
 void Move(inout FShaderPrintContext Ctx, uint2 InPos)
 {
 	if (Ctx.bIsActive)
@@ -588,6 +591,35 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 		// Settings
 		NormalScale = AddSlider(Ctx, TEXT("Size"), 0.02f, FontWhite) * 10.f; 
+
+		// Position Offsets
+		{
+			bool bRest   = false;
+			bool bDeform = false;
+
+			Move(Ctx, StartPos + OffsetPos*3);
+			Print(Ctx, TEXT("Position Offsets"), FontYellow); Newline(Ctx);
+			{
+				bRest     = AddCheckbox(Ctx, TEXT("Offset Rest    "), false, FontWhite);  Print(Ctx, TEXT("||"), FontCyan); Newline(Ctx);
+				bDeform   = AddCheckbox(Ctx, TEXT("Offset Deformed"), false, FontWhite);  Print(Ctx, TEXT("||"), FontMagenta); Newline(Ctx);
+				Newline(Ctx);	
+			}
+
+			if (DispatchThreadId.x == 0)
+			{
+				if (bRest)
+				{
+					const float3 PositionOffset = mul(RestPositionOffset[0], RootLocalToWorld).xyz;
+					AddCrossWS(PositionOffset, NormalScale, ColorCyan);
+				}
+
+				if (bDeform)
+				{
+					const float3 PositionOffset = mul(DeformedPositionOffset[0], RootLocalToWorld).xyz;
+					AddCrossWS(PositionOffset, NormalScale, ColorMagenta);
+				}
+			}
+		}
 
 		if (!bValid)
 		{

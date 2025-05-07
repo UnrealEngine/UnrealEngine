@@ -101,6 +101,8 @@ class FHairProjectionHairDebugCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, Sim_HairDeformedFrames)
 		SHADER_PARAMETER(uint32, Sim_HairDeformedSamples)
 
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, RestPositionOffset)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, DeformedPositionOffset)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, RestPositionBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DeformedPositionBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, RestSamplePositionsBuffer)
@@ -144,6 +146,8 @@ static void AddDebugProjectionHairPass(
 	FIntRect Viewport,
 	const TUniformBufferRef<FViewUniformShaderParameters>& ViewUniformBuffer,
 	const int32 MeshLODIndex,
+	const FHairStrandsRestResource* RestResources,
+	const FHairStrandsDeformedResource* DeformedResources,
 	const FHairStrandsRestRootResource* RestRootResources,
 	const FHairStrandsDeformedRootResource* DeformedRootResources,
 	const FTransform& LocalToWorld,
@@ -235,6 +239,9 @@ static void AddDebugProjectionHairPass(
 	}
 
 	Parameters->RootToUniqueTriangleIndexBuffer = RegisterAsSRV(GraphBuilder, RestLODDatas.RootToUniqueTriangleIndexBuffer);
+	
+	Parameters->RestPositionOffset = RegisterAsSRV(GraphBuilder, RestResources->PositionOffsetBuffer);	
+	Parameters->DeformedPositionOffset = RegisterAsSRV(GraphBuilder, DeformedResources->GetPositionOffsetBuffer(FHairStrandsDeformedResource::EFrameType::Current));
 
 	Parameters->RestPositionBuffer = RegisterAsSRV(GraphBuilder, RestLODDatas.RestUniqueTrianglePositionBuffer);
 	Parameters->DeformedPositionBuffer = RegisterAsSRV(GraphBuilder, DeformedLODDatas.GetDeformedUniqueTrianglePositionBuffer(FHairStrandsLODDeformedRootResource::Current));
@@ -1267,15 +1274,24 @@ void RunHairStrandsDebug(
 					if (!Instance->HairGroupPublicData || Instance->BindingType != EHairBindingType::Skinning)
 						continue;
 
+					FHairStrandsRestResource* RestResource = nullptr;
+					FHairStrandsDeformedResource* DeformedResource = nullptr;
+
 					FHairStrandsRestRootResource* RestRootResource = nullptr;
 					FHairStrandsDeformedRootResource* DeformedRootResource = nullptr;
 					if (bSim)
 					{
+						RestResource 	 = Instance->Guides.RestResource;
+						DeformedResource = Instance->Guides.DeformedResource;
+
 						RestRootResource 	 = Instance->Guides.RestRootResource;
 						DeformedRootResource = Instance->Guides.DeformedRootResource;
 					}
 					else if (Instance->GetHairGeometry() == EHairGeometryType::Strands)
 					{
+						RestResource 	 = Instance->Strands.RestResource;
+						DeformedResource = Instance->Strands.DeformedResource;
+
 						RestRootResource 	 = Instance->Strands.RestRootResource;
 						DeformedRootResource = Instance->Strands.DeformedRootResource;
 					}
@@ -1284,19 +1300,22 @@ void RunHairStrandsDebug(
 						const int32 LODIndex = Instance->HairGroupPublicData->GetIntLODIndex();
 						if (Instance->Cards.IsValid(LODIndex))
 						{
+							RestResource 	 = Instance->Cards.LODs[LODIndex].Guides.RestResource;
+							DeformedResource = Instance->Cards.LODs[LODIndex].Guides.DeformedResource;
+
 							RestRootResource 	 = Instance->Cards.LODs[LODIndex].Guides.RestRootResource;
 							DeformedRootResource = Instance->Cards.LODs[LODIndex].Guides.DeformedRootResource;
 						}
 					}
-					if (RestRootResource == nullptr || DeformedRootResource == nullptr)
+					if (RestRootResource == nullptr || DeformedRootResource == nullptr || RestResource == nullptr || DeformedResource == nullptr)
 						continue;
 
 					const int32 MeshLODIndex = Instance->Debug.MeshLODIndex;
 
-					AddDebugProjectionHairPass(GraphBuilder, LocalView, ShaderMap, ShaderPrintData, Viewport, ViewUniformBuffer, MeshLODIndex, RestRootResource, DeformedRootResource, Instance->HairGroupPublicData->VFInput.LocalToWorldTransform, DrawIndex++, bSim, EDebugProjectionHairType::HairRoots,    HairStrandsTriangleType::RestPose);
-					AddDebugProjectionHairPass(GraphBuilder, LocalView, ShaderMap, ShaderPrintData, Viewport, ViewUniformBuffer, MeshLODIndex, RestRootResource, DeformedRootResource, Instance->HairGroupPublicData->VFInput.LocalToWorldTransform, DrawIndex++, bSim, EDebugProjectionHairType::HairSamples,  HairStrandsTriangleType::RestPose);
-					AddDebugProjectionHairPass(GraphBuilder, LocalView, ShaderMap, ShaderPrintData, Viewport, ViewUniformBuffer, MeshLODIndex, RestRootResource, DeformedRootResource, Instance->HairGroupPublicData->VFInput.LocalToWorldTransform, DrawIndex++, bSim, EDebugProjectionHairType::HairRoots,    HairStrandsTriangleType::DeformedPose);
-					AddDebugProjectionHairPass(GraphBuilder, LocalView, ShaderMap, ShaderPrintData, Viewport, ViewUniformBuffer, MeshLODIndex, RestRootResource, DeformedRootResource, Instance->HairGroupPublicData->VFInput.LocalToWorldTransform, DrawIndex++, bSim, EDebugProjectionHairType::HairSamples,  HairStrandsTriangleType::DeformedPose);
+					AddDebugProjectionHairPass(GraphBuilder, LocalView, ShaderMap, ShaderPrintData, Viewport, ViewUniformBuffer, MeshLODIndex, RestResource, DeformedResource, RestRootResource, DeformedRootResource, Instance->HairGroupPublicData->VFInput.LocalToWorldTransform, DrawIndex++, bSim, EDebugProjectionHairType::HairRoots,    HairStrandsTriangleType::RestPose);
+					AddDebugProjectionHairPass(GraphBuilder, LocalView, ShaderMap, ShaderPrintData, Viewport, ViewUniformBuffer, MeshLODIndex, RestResource, DeformedResource, RestRootResource, DeformedRootResource, Instance->HairGroupPublicData->VFInput.LocalToWorldTransform, DrawIndex++, bSim, EDebugProjectionHairType::HairSamples,  HairStrandsTriangleType::RestPose);
+					AddDebugProjectionHairPass(GraphBuilder, LocalView, ShaderMap, ShaderPrintData, Viewport, ViewUniformBuffer, MeshLODIndex, RestResource, DeformedResource, RestRootResource, DeformedRootResource, Instance->HairGroupPublicData->VFInput.LocalToWorldTransform, DrawIndex++, bSim, EDebugProjectionHairType::HairRoots,    HairStrandsTriangleType::DeformedPose);
+					AddDebugProjectionHairPass(GraphBuilder, LocalView, ShaderMap, ShaderPrintData, Viewport, ViewUniformBuffer, MeshLODIndex, RestResource, DeformedResource, RestRootResource, DeformedRootResource, Instance->HairGroupPublicData->VFInput.LocalToWorldTransform, DrawIndex++, bSim, EDebugProjectionHairType::HairSamples,  HairStrandsTriangleType::DeformedPose);
 				}
 			};
 
