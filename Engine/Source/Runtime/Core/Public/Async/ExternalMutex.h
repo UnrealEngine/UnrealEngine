@@ -61,25 +61,13 @@ public:
 
 	inline void Unlock()
 	{
-		if constexpr (bUnlockImmediately)
+		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+		const uint8 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
+		if (LIKELY(!(LastState & MayHaveWaitingLockFlag)))
 		{
-			// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
-			const uint8 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
-			if (LIKELY(!(LastState & MayHaveWaitingLockFlag)))
-			{
-				return;
-			}
-			WakeWaitingThread();
+			return;
 		}
-		else
-		{
-			uint8 Expected = (State.load(std::memory_order_relaxed) | IsLockedFlag) & ~MayHaveWaitingLockFlag;
-			if (LIKELY(State.compare_exchange_weak(Expected, Expected & ~IsLockedFlag, std::memory_order_release, std::memory_order_relaxed)))
-			{
-				return;
-			}
-			WakeWaitingThread();
-		}
+		WakeWaitingThread();
 	}
 
 private:
@@ -88,8 +76,6 @@ private:
 
 	static constexpr uint8 IsLockedFlag = 1 << 0;
 	static constexpr uint8 MayHaveWaitingLockFlag = 1 << 1;
-
-	static constexpr bool bUnlockImmediately = true;
 
 	std::atomic<uint8>& State;
 };

@@ -53,32 +53,18 @@ public:
 
 	inline void Unlock()
 	{
-		if constexpr (bUnlockImmediately)
+		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+		const uint8 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
+		if (LIKELY(!(LastState & MayHaveWaitingLockFlag)))
 		{
-			// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
-			const uint8 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
-			if (LIKELY(!(LastState & MayHaveWaitingLockFlag)))
-			{
-				return;
-			}
-			WakeWaitingThread();
+			return;
 		}
-		else
-		{
-			uint8 Expected = IsLockedFlag;
-			if (LIKELY(State.compare_exchange_weak(Expected, 0, std::memory_order_release, std::memory_order_relaxed)))
-			{
-				return;
-			}
-			WakeWaitingThread();
-		}
+		WakeWaitingThread();
 	}
 
 private:
 	UE_API void LockSlow();
 	UE_API void WakeWaitingThread();
-
-	static constexpr bool bUnlockImmediately = true;
 
 	static constexpr uint8 IsLockedFlag = 1 << 0;
 	static constexpr uint8 MayHaveWaitingLockFlag = 1 << 1;

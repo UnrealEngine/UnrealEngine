@@ -60,35 +60,11 @@ void FExternalMutex::LockSlow()
 
 FORCENOINLINE void FExternalMutex::WakeWaitingThread()
 {
-	if constexpr (!bUnlockImmediately)
-	{
-		uint8 CurrentState = State.load(std::memory_order_relaxed);
-		checkSlow(CurrentState & IsLockedFlag);
-
-		// Spin on the fast path because there may be spurious failures.
-		while (LIKELY(!(CurrentState & MayHaveWaitingLockFlag)))
-		{
-			if (LIKELY(State.compare_exchange_weak(CurrentState, CurrentState & ~IsLockedFlag, std::memory_order_release, std::memory_order_relaxed)))
-			{
-				return;
-			}
-		}
-	}
-
 	ParkingLot::WakeOne(&State, [this](ParkingLot::FWakeState WakeState) -> uint64
 	{
-		if constexpr (bUnlockImmediately)
+		if (!WakeState.bHasWaitingThreads)
 		{
-			if (!WakeState.bHasWaitingThreads)
-			{
-				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
-			}
-		}
-		else
-		{
-			const uint8 ClearFlags = IsLockedFlag | (WakeState.bHasWaitingThreads ? 0 : MayHaveWaitingLockFlag);
-			const uint8 OldState = State.fetch_and(~ClearFlags, std::memory_order_release);
-			checkSlow((OldState & IsLockedFlag) && (OldState & MayHaveWaitingLockFlag));
+			State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
 		}
 		return 0;
 	});

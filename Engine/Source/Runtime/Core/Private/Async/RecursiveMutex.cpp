@@ -10,8 +10,6 @@
 namespace UE
 {
 
-static constexpr bool bUnlockRecursiveMutexImmediately = true;
-
 bool FRecursiveMutex::TryLock()
 {
 	const uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
@@ -125,27 +123,12 @@ void FRecursiveMutex::Unlock()
 		// Remove the association with this thread before unlocking.
 		ThreadId.store(0, std::memory_order_relaxed);
 
-		if constexpr (bUnlockRecursiveMutexImmediately)
-		{
-			// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
-			const uint32 LastState = State.fetch_sub(1 << LockCountShift, std::memory_order_release);
+		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
+		const uint32 LastState = State.fetch_sub(1 << LockCountShift, std::memory_order_release);
 
-			// Wake one exclusive waiter if there are waiting threads.
-			if (UNLIKELY(LastState & MayHaveWaitingLockFlag))
-			{
-				WakeWaitingThread();
-			}
-		}
-		else
+		// Wake one exclusive waiter if there are waiting threads.
+		if (UNLIKELY(LastState & MayHaveWaitingLockFlag))
 		{
-			if (LIKELY(!(CurrentState & MayHaveWaitingLockFlag)))
-			{
-				if (LIKELY(State.compare_exchange_strong(CurrentState, 0, std::memory_order_release, std::memory_order_relaxed)))
-				{
-					return;
-				}
-			}
-
 			WakeWaitingThread();
 		}
 	}
@@ -160,18 +143,9 @@ FORCENOINLINE void FRecursiveMutex::WakeWaitingThread()
 {
 	ParkingLot::WakeOne(&State, [this](ParkingLot::FWakeState WakeState) -> uint64
 	{
-		if constexpr (bUnlockRecursiveMutexImmediately)
+		if (!WakeState.bHasWaitingThreads)
 		{
-			if (!WakeState.bHasWaitingThreads)
-			{
-				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
-			}
-		}
-		else
-		{
-			const uint32 NewState = WakeState.bHasWaitingThreads ? MayHaveWaitingLockFlag : 0;
-			const uint32 OldState = State.exchange(NewState, std::memory_order_release);
-			checkSlow((OldState & LockCountMask) && (OldState & MayHaveWaitingLockFlag));
+			State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
 		}
 		return 0;
 	});
