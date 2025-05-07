@@ -52,6 +52,10 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category = Thumbnail)
 	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
+
+	/** A selectable texture that will be used as wardrobe item thumbnail in editor */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Thumbnail)
+	TSoftObjectPtr<UTexture2D> ThumbnailImage;
 #endif
 
 private:
