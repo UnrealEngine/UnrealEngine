@@ -38,15 +38,16 @@ bool FSequencerTextFilterExpression_BindingName::TestComplexExpression(const FNa
 		return true;
 	}
 
-	const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = FilterItem->FindAncestorOfType<FObjectBindingModel>(true);
-	if (!ObjectBindingModel.IsValid())
+	for (const TViewModelPtr<FObjectBindingModel>& ObjectBindingModel : FilterItem->GetAncestorsOfType<FObjectBindingModel>())
 	{
-		return false;
+		const FString Label = ObjectBindingModel->GetLabel().ToString();
+		if (TextFilterUtils::TestComplexExpression(Label, InValue, InComparisonOperation, InTextComparisonMode))
+		{
+			return true;
+		}
 	}
 
-	const FString BindingLabel = ObjectBindingModel->GetLabel().ToString();
-	const bool bPassed = TextFilterUtils::TestComplexExpression(BindingLabel, InValue, InComparisonOperation, InTextComparisonMode);
-	return bPassed;
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
