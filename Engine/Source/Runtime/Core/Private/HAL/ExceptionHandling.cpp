@@ -17,6 +17,7 @@
 #endif
 
 /** Whether we should generate crash reports even if the debugger is attached. */
+/** NOTE: If -nocrashreports is passed in, this will be ignored. */
 CORE_API bool GAlwaysReportCrash = false;
 
 /** Whether to use ClientReportClient rather than the old AutoReporter. */

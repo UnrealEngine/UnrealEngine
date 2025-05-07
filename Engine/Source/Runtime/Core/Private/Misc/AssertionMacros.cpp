@@ -547,7 +547,11 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 				TRACE_LOG_MESSAGE(LogOutputDevice, Warning, TEXT("%s"), ErrorMsg);
 			}
 #endif
-			
+			if (FParse::Param(FCommandLine::Get(), TEXT("nocrashreports")))
+			{
+				return;
+			}
+
 			// Submit the error report to the server! (and display a balloon in the system tray)
 			if (GEnsuresAreErrors)
 			{
@@ -599,6 +603,11 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 		}
 		else
 		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("nocrashreports")))
+			{
+				return;
+			}
+
 			// If we fail to generate the string to identify the crash we don't know if we should skip sending the report,
 			// so we will just send the report anyway.
 			bShouldSendNewReport = !!GEnsuresAreErrors;
