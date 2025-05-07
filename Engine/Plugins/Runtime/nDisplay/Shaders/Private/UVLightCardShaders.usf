@@ -4,6 +4,9 @@
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 
+#include "SubstrateUtils.ush"
+
+
 struct FUVLightCardVSToPS
 {
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
@@ -41,8 +44,5 @@ void MainPS(FUVLightCardVSToPS Input OPTIONAL_IsFrontFace, out float4 OutputColo
 
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 	
-	const float3 Emissive = GetMaterialEmissive(PixelMaterialInputs);
-	const float Opacity = GetMaterialOpacity(PixelMaterialInputs);
-	
-	OutputColor = float4(Emissive, Opacity);
+	OutputColor = GetMaterialProperties(PixelMaterialInputs, MaterialParameters);
 }
