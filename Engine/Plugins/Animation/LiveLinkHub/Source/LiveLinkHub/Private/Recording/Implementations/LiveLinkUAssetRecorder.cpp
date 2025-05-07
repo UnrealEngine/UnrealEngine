@@ -264,25 +264,34 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
 	FString UserPackageName;
 	FString NewPackageName;
 
-	// Get destination for asset
-	bool bFilenameValid = false;
-	while (!bFilenameValid)
+	bool bPromptSaveAs = GetDefault<ULiveLinkHubSettings>()->bPromptSaveAsOnRecord;
+	// this isnt valid, check if file valid with the asset registry
+	if (bPromptSaveAs || FPaths::FileExists(AbsoluteFolderPath / UniqueAssetName + TEXT(".uasset")))
 	{
-		if (!OpenSaveDialog(DialogStartPath, DialogStartName, UserPackageName))
+		// Get destination for asset
+		bool bFilenameValid = false;
+		while (!bFilenameValid)
 		{
-			return false;
-		}
+			if (!OpenSaveDialog(DialogStartPath, DialogStartName, UserPackageName))
+			{
+				return false;
+			}
 
-		NewPackageName = FString::Format(*UserPackageName, FormatArgs);
+			NewPackageName = FString::Format(*UserPackageName, FormatArgs);
 
-		{
-			// Ensure we aren't saving over an existing recording as this isn't supported yet... the package isn't saved properly.
-			// todo: We should support saving over/deleting existing recordings. This is simply a low risk fix to a playback crash for 5.5.0.
-			AssetToolsModule.Get().CreateUniqueAssetName(NewPackageName, TEXT(""), NewPackageName, UniqueAssetName);
+			{
+				// Ensure we aren't saving over an existing recording as this isn't supported yet... the package isn't saved properly.
+				// todo: We should support saving over/deleting existing recordings. This is simply a low risk fix to a playback crash for 5.5.0.
+				AssetToolsModule.Get().CreateUniqueAssetName(NewPackageName, TEXT(""), NewPackageName, UniqueAssetName);
+			}
+
+			FText OutError;
+			bFilenameValid = FFileHelper::IsFilenameValidForSaving(NewPackageName, OutError);
 		}
-		
-		FText OutError;
-		bFilenameValid = FFileHelper::IsFilenameValidForSaving(NewPackageName, OutError);
+	}
+	else
+	{
+		NewPackageName = TEXT("/Game") / UniqueAssetName;
 	}
 
 	OutName = MoveTemp(NewPackageName);

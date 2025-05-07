@@ -22,6 +22,7 @@ public:
 	ULiveLinkHubSessionData()
 	{
 		RecordingSessionName = TEXT("DefaultSession");
+		RecordingSlateName = TEXT("DefaultSlate");
 		RecordingTakeNumber = 1;
 	}
 
