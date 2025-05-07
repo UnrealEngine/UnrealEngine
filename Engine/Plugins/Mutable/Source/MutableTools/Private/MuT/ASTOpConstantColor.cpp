@@ -21,6 +21,14 @@ namespace mu
 		if (OtherUntyped.GetOpType() == GetOpType())
 		{
 			const ASTOpConstantColor* other = static_cast<const ASTOpConstantColor*>(&OtherUntyped);
+
+			// HACK: We encode an invalid value (Nan) for table option "None".
+			// This nan comparison is needed because some compilers will return that 0.0f is equal to Nan...
+			if (FMath::IsNaN(Value[0]) || FMath::IsNaN(other->Value[0]))
+			{
+				return FMath::IsNaN(Value[0]) == FMath::IsNaN(other->Value[0]);
+			}
+
 			return Value == other->Value;
 		}
 		return false;

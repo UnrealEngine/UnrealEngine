@@ -6499,6 +6499,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 								{
 									FLinearColor Color = Param.Vector;
 
+									// HACK: We encode an invalid value (Nan) for table option "None.
 									// Decoding "None" color parameters that use the material color
 									if (FMath::IsNaN(Color.R))
 									{
