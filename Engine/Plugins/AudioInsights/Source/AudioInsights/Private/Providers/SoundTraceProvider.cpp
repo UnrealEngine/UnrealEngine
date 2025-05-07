@@ -348,6 +348,7 @@ namespace UE::Audio::Insights
 			FSoundDashboardEntry& ActiveSoundEntryRef = *OutActiveSoundEntry->Get();
 			ActiveSoundEntryRef.Name = *Msg.Name;
 			ActiveSoundEntryRef.EntryType = Msg.EntryType;
+			ActiveSoundEntryRef.bShouldForceExpandChildren = false;
 		});
 
 		ProcessMessageQueue<FSoundWaveStartMessage>(TraceMessages.SoundWaveStartMessages, GetActiveSoundEntryFromSoundWaveStartMessage,
@@ -377,6 +378,7 @@ namespace UE::Audio::Insights
 			SoundWaveEntry->Name = *Msg.Name;
 			SoundWaveEntry->EntryType = Msg.EntryType;
 			SoundWaveEntry->PinnedEntryType = (*OutActiveSoundEntry)->PinnedEntryType;
+			SoundWaveEntry->bShouldForceExpandChildren = false;
 
 			(*OutActiveSoundEntry)->Children.Add(SoundWaveEntry);
 		});

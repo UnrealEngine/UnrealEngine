@@ -2081,6 +2081,7 @@ namespace UE::Audio::Insights
 				{
 					TSharedPtr<FSoundDashboardEntry> NewPinnedCategoryEntry = MakeShared<FSoundDashboardEntry>(CastEntry(*DataCategoryEntry));
 					NewPinnedCategoryEntry->Children.Reset();
+					NewPinnedCategoryEntry->bShouldForceExpandChildren = true;
 
 					TSharedPtr<FPinnedSoundEntryWrapper> PinnedCategory = PinnedItemEntries->AddChildEntry(NewPinnedCategoryEntry);
 					PinnedCategory->AddChildEntry(Entry);
