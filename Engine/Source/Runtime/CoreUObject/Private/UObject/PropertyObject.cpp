@@ -283,8 +283,8 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		{
 			UE_LOG(LogProperty, Warning,
 				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled%s - will cause a runtime error if accessed."),
-				*GetFullNameSafe(CurrentValue),
 				*GetFullName(),
+				*GetFullNameSafe(CurrentValue),
 				*DefaultValueFailureReason
 			);
 		}
@@ -292,8 +292,8 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		{
 			UE_LOG(LogProperty, Error,
 				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled%s - will cause a runtime error if accessed."),
-				*GetFullNameSafe(CurrentValue),
 				*GetFullName(),
+				*GetFullNameSafe(CurrentValue),
 				*DefaultValueFailureReason
 			);
 		}
