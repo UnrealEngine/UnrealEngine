@@ -11,6 +11,7 @@
 #include "Styling/SlateTypes.h"
 #include "ISequencerPropertyKeyedStatus.h"
 #include "BakingAnimationKeySettings.h"
+#include "Misc/Guid.h"
 #include "AnimLayers.generated.h"
 
 class ULevelSequence;
@@ -75,6 +76,16 @@ struct FAnimLayerSelectionSet
 	GENERATED_BODY()
 	FAnimLayerSelectionSet() :BoundObject(nullptr) {};
 
+	FAnimLayerSelectionSet& operator = (const FAnimLayerSelectionSet& Other)
+	{
+		BoundObject = Other.BoundObject;
+		for (const TPair<FName, FAnimLayerPropertyAndChannels>& Pair : Other.Names)
+		{
+			Names.Add(Pair.Key, Pair.Value);
+		}
+		return *this;
+	}
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	TWeakObjectPtr<UObject> BoundObject; //bound object is either a CR or a bound sequencer object
 
@@ -107,6 +118,12 @@ struct FAnimLayerItem
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	TArray< FAnimLayerSectionItem>  SectionItems;
+
+	UPROPERTY()
+	FGuid SequencerGuid;
+
+	//make copy with new guid
+	void MakeCopy(const FGuid& NewGuid, const TWeakObjectPtr<UObject>& NewObject,  FAnimLayerItem& OutCopy) const;
 
 	//find section that matches based upon incoming section (same type and property)
 	FAnimLayerSectionItem* FindMatchingSectionItem(UMovieSceneSection* InMovieSceneSection);
@@ -175,6 +192,8 @@ struct FAnimLayerSceneObject
 	//UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data")
 	//TArray<FName>  PropertyNames;
 };
+
+
 
 USTRUCT(BlueprintType)
 struct FAnimLayerObjects
@@ -266,6 +285,10 @@ public:
 	//for key property status for weights
 	void SetKey(TSharedPtr<ISequencer>& Sequencer, const IPropertyHandle& KeyedPropertyHandle);
 	EPropertyKeyedStatus GetPropertyKeyedStatus(TSharedPtr<ISequencer>& Sequencer, const IPropertyHandle& PropertyHandle);
+	
+	//function to make sure we have Guids stored on the anim layers now so we can correctly keep track of spawned actors.
+	void UpdateSceneObjectorGuidsForItems(ISequencer* InSequencer);
+
 private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Data")

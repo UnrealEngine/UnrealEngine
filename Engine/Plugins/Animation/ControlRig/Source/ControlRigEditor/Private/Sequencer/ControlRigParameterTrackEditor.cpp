@@ -114,6 +114,7 @@
 #include "FrontendFilterBase.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
 #include "Editor/RigVMEditorTools.h"
+#include "Sequencer/AnimLayers/AnimLayers.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
 
@@ -300,6 +301,9 @@ void FControlRigParameterTrackEditor::OnInitialize()
 	SequencerChangedHandle = Sequencer->OnMovieSceneDataChanged().AddRaw(this, &FControlRigParameterTrackEditor::OnSequencerDataChanged);
 	OnActivateSequenceChangedHandle = Sequencer->OnActivateSequence().AddRaw(this, &FControlRigParameterTrackEditor::OnActivateSequenceChanged);
 	OnChannelChangedHandle = Sequencer->OnChannelChanged().AddRaw(this, &FControlRigParameterTrackEditor::OnChannelChanged);
+	OnMovieSceneBindingsChangeHandle = Sequencer->OnMovieSceneBindingsChanged().AddRaw(this, &FControlRigParameterTrackEditor::OnMovieSceneBindingsChanged);
+
+
 	if (MovieScene)
 	{
 		OnMovieSceneChannelChangedHandle = MovieScene->OnChannelChanged().AddRaw(this, &FControlRigParameterTrackEditor::OnChannelChanged);
@@ -712,6 +716,12 @@ void FControlRigParameterTrackEditor::OnRelease()
 		{
 			Sequencer->OnChannelChanged().Remove(OnChannelChangedHandle);
 			OnChannelChangedHandle.Reset();
+		}
+
+		if (OnMovieSceneBindingsChangeHandle.IsValid())
+		{
+			Sequencer->OnChannelChanged().Remove(OnMovieSceneBindingsChangeHandle);
+			OnMovieSceneBindingsChangeHandle.Reset();
 		}
 
 		if (OnMovieSceneChannelChangedHandle.IsValid())
@@ -2611,6 +2621,24 @@ struct FChannelChangedStruct
 	TMap<UMovieSceneControlRigParameterSection*, TSet<FName>> SectionControlNames;
 };
 
+void FControlRigParameterTrackEditor::OnMovieSceneBindingsChanged()
+{
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer)
+	{
+		return;
+	}
+	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(Sequencer.Get()))
+	{
+		for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+		{
+			if (AnimLayer)
+			{
+				AnimLayer->UpdateSceneObjectorGuidsForItems(Sequencer.Get());
+			}
+		}
+	}
+}
 
 //this function used to set up a set of control names per control and evaluate them on next tick, but this doesn't work with 
 //certain rigs that send events immediately on an evaluation which would happen before the tick. In that case we would get the set key events
@@ -2844,6 +2872,21 @@ void FControlRigParameterTrackEditor::OnActivateSequenceChanged(FMovieSceneSeque
 				});
 			}
 		});
+	}
+
+	//update bindings here
+	if (Sequencer)
+	{
+		if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(Sequencer.Get()))
+		{
+			for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+			{
+				if (AnimLayer)
+				{
+					AnimLayer->UpdateSceneObjectorGuidsForItems(Sequencer.Get());
+				}
+			}
+		}
 	}
 }
 

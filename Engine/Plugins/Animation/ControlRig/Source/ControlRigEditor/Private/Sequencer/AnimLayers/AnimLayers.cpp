@@ -43,6 +43,7 @@
 #include "MovieSceneToolHelpers.h"
 #define LOCTEXT_NAMESPACE "AnimLayers"
 
+
 static TArray<FGuid> GetSelectedOutlinerGuids(ISequencer* SequencerPtr)
 {
 	using namespace UE::Sequencer;
@@ -67,6 +68,7 @@ struct FObjectAndTrack
 {
 	UMovieScenePropertyTrack* Track;
 	UObject* BoundObject;
+	FGuid SequencerGuid;
 };
 
 static void GetSelectedControlRigsAndBoundObjects(ISequencer* SequencerPtr, TArray<FControlRigAndControlsAndTrack>& OutSelectedCRs, TArray<FObjectAndTrack>& OutBoundObjects)
@@ -137,6 +139,7 @@ static void GetSelectedControlRigsAndBoundObjects(ISequencer* SequencerPtr, TArr
 								FObjectAndTrack ObjectAndTrack;
 								ObjectAndTrack.BoundObject = BoundObject;
 								ObjectAndTrack.Track = Track;
+								ObjectAndTrack.SequencerGuid = Binding.GetObjectGuid();
 								OutBoundObjects.Add(ObjectAndTrack);
 							}
 						}
@@ -179,11 +182,96 @@ FText FAnimLayerState::AnimLayerTypeToText() const
 	return FText(LOCTEXT("Base", "Base"));
 }
 
+void FAnimLayerItem::MakeCopy(const FGuid& NewGuid, const TWeakObjectPtr<UObject>& NewObject,  FAnimLayerItem& OutCopy) const
+{
+	OutCopy.SequencerGuid = NewGuid;
+	for (const FAnimLayerSectionItem& SectionItem : SectionItems)
+	{
+		if (SectionItem.Section.IsValid())
+		{
+			FAnimLayerSectionItem CopySectionItem;
+			CopySectionItem.Section = SectionItem.Section;
+			CopySectionItem.AnimLayerSet = SectionItem.AnimLayerSet;
+			CopySectionItem.AnimLayerSet.BoundObject = NewObject;
+			OutCopy.SectionItems.Add(CopySectionItem);
+		}
+	}
+}
+
 
 UAnimLayer::UAnimLayer(class FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	WeightProxy = NewObject<UAnimLayerWeightProxy>(this, TEXT("Weight"), RF_Transactional);
+}
+
+
+
+void UAnimLayer::UpdateSceneObjectorGuidsForItems(ISequencer* InSequencer)
+{
+	TArray<TPair<TWeakObjectPtr<UObject>, FGuid>> DeadObjects;
+	for (TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayerItems)
+	{
+		if (Pair.Key.IsValid() && Pair.Key->IsA<UControlRig>() == false)
+		{
+			UObject* Object = Pair.Key.Pin().Get();
+			//if guid is not set we need to set it.
+			if (Pair.Value.SequencerGuid.IsValid() == false)
+			{
+				USceneComponent* SceneComponent = nullptr;
+				AActor *Actor = nullptr;
+				SceneComponent = Cast<USceneComponent>(Object);
+				if (SceneComponent)
+				{
+					Actor = SceneComponent->GetOwner();
+				}
+				else
+				{
+					Actor = Cast<AActor>(Object);
+				}
+				FGuid Binding;
+				if (SceneComponent)
+				{
+					Binding = InSequencer->GetHandleToObject(SceneComponent, false /*bCreateHandle*/);
+					if (Binding.IsValid())
+					{
+						Pair.Value.SequencerGuid = Binding;
+					}
+					
+				}
+				if(Binding.IsValid() == false && Actor)
+				{
+					Binding = InSequencer->GetHandleToObject(Actor, false /*bCreateHandle*/);
+					if (Binding.IsValid())
+					{
+						Pair.Value.SequencerGuid = Binding;
+					}
+				}
+			}
+		}
+		else if(Pair.Value.SequencerGuid.IsValid())//not valid so update it
+		{
+			TPair<TWeakObjectPtr<UObject>, FGuid> DeadObject;
+			DeadObject.Key = Pair.Key;
+			DeadObject.Value = Pair.Value.SequencerGuid;
+			DeadObjects.Add(DeadObject);
+		}
+	}
+	for (TPair<TWeakObjectPtr<UObject>, FGuid>& DeadObject: DeadObjects)
+	{
+		for (TWeakObjectPtr<> BoundObject : InSequencer->FindBoundObjects(DeadObject.Value, InSequencer->GetFocusedTemplateID()))
+		{
+			if (!BoundObject.IsValid())
+			{
+				continue;
+			}
+			FAnimLayerItem* Item = AnimLayerItems.Find(DeadObject.Key);
+			FAnimLayerItem NewCopy;
+			Item->MakeCopy(DeadObject.Value, BoundObject, NewCopy);
+			AnimLayerItems.Remove(DeadObject.Key);
+			AnimLayerItems.Add(BoundObject,NewCopy);
+		}
+	}
 }
 
 void UAnimLayer::SetKey(TSharedPtr<ISequencer>& Sequencer, const IPropertyHandle& KeyedPropertyHandle)
@@ -547,6 +635,7 @@ bool UAnimLayer::AddSelectedInSequencer()
 	for (FObjectAndTrack& ObjectAndTrack : SelectedBoundObjects)
 	{
 		FAnimLayerItem& AnimLayerItem = AnimLayerItems.FindOrAdd(ObjectAndTrack.BoundObject);
+		AnimLayerItem.SequencerGuid = ObjectAndTrack.SequencerGuid;
 		FAnimLayerSectionItem SectionItem;
 		SectionItem.AnimLayerSet.BoundObject = ObjectAndTrack.BoundObject;
 		/* if we ever support channels
@@ -2867,6 +2956,8 @@ int32 UAnimLayers::AddAnimLayerFromSelection(ISequencer* SequencerPtr)
 			FAnimLayerItem& AnimLayerItem = AnimLayer->AnimLayerItems.FindOrAdd(ObjectAndTrack.BoundObject);
 			FAnimLayerSectionItem SectionItem;
 			SectionItem.AnimLayerSet.BoundObject = ObjectAndTrack.BoundObject;
+			AnimLayerItem.SequencerGuid = ObjectAndTrack.SequencerGuid;
+
 			/*
 			for (FName& ControlName : SelectedControls)
 			{
