@@ -72,6 +72,11 @@ namespace UE::Audio::Insights
 
 		FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
 
+#if !WITH_EDITOR
+		IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+		TraceModule.ResetTicker();
+#endif // !WITH_EDITOR
+
 		Instance.Reset();
 	}
 

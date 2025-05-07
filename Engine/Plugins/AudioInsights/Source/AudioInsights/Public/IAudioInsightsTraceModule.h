@@ -30,5 +30,7 @@ public:
 #if !WITH_EDITOR
 	virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) = 0;
 	virtual void RequestChannelUpdate() = 0;
+	virtual void ResetTicker() = 0;
+	virtual bool TraceControllerIsAvailable() const = 0;
 #endif // !WITH_EDITOR
 };

@@ -97,6 +97,8 @@ namespace UE::Audio::Insights
 					Commands.SetChannels(AudioChannels, EmptyArray);
 				}
 			});
+
+			return true;
 		}
 		return false;
 #endif // WITH_EDITOR
@@ -206,6 +208,40 @@ namespace UE::Audio::Insights
 		}
 
 		return false;
+	}
+
+	void FTraceModule::SendDiscoveryRequestToTraceController() const
+	{
+		// We need to send discovery requests to ITraceController so we can update the active channels later
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+
+		TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
+		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+		if (SessionManager.IsValid() && TraceController.IsValid())
+		{
+			const FGuid SessionId = FApp::GetSessionId();
+
+			if (TraceController.IsValid())
+			{
+				TraceController->SendDiscoveryRequest(SessionId, InstanceID);
+				TraceController->SendStatusUpdateRequest();
+			}
+		}
+	}
+
+	bool FTraceModule::Tick(float DeltaTime)
+	{
+		if (TraceControllerIsAvailable())
+		{
+			RequestChannelUpdate();
+			ResetTicker();
+		}
+		else
+		{
+			SendDiscoveryRequestToTraceController();
+		}
+
+		return true;
 	}
 #endif // !WITH_EDITOR
 
@@ -320,22 +356,10 @@ namespace UE::Audio::Insights
 	{
 		InstanceID = SessionInfo.InstanceId;
 
-		// We need to send discovery requests to ITraceController so we can update the active channels later
-		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+		OnTick = FTickerDelegate::CreateRaw(this, &FTraceModule::Tick);
 
-		TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
-		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
-		if (SessionManager.IsValid() && TraceController.IsValid())
-		{
-			const FGuid SessionId = FApp::GetSessionId();
-
-			if (TraceController.IsValid())
-			{
-				TraceController->SendDiscoveryRequest(SessionId, InstanceID);
-				TraceController->SendStatusUpdateRequest();
-			}
-		}
-
+		constexpr float TickDelay = 0.5f; // 500 ms. delay between ticks
+		OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(OnTick, TickDelay);
 	}
 
 	void FTraceModule::RequestChannelUpdate()
@@ -349,6 +373,31 @@ namespace UE::Audio::Insights
 		}
 
 		TraceController->SendChannelUpdateRequest();
+	}
+
+	void FTraceModule::ResetTicker()
+	{
+		if (OnTickHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(OnTickHandle);
+		}
+	}
+
+	bool FTraceModule::TraceControllerIsAvailable() const
+	{
+		if (!InstanceID.IsValid())
+		{
+			return false;
+		}
+
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+		if (!TraceController.IsValid())
+		{
+			return false;
+		}
+
+		return TraceController->HasAvailableInstance(InstanceID);
 	}
 #endif // !WITH_EDITOR
 

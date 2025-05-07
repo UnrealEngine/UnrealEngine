@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "Containers/Ticker.h"
 #include "IAudioInsightsTraceModule.h"
 #include "ITraceController.h"
 #include "Templates/SharedPointer.h"
@@ -43,6 +44,8 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 		virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) override;
 		virtual void RequestChannelUpdate() override;
+		virtual void ResetTicker() override;
+		virtual bool TraceControllerIsAvailable() const override;
 #endif
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAnalysisStarting, const double /*Timestamp*/);
@@ -62,6 +65,9 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 		const UE::Trace::FStoreClient::FSessionInfo* GetCurrentAnalysisSessionInfo() const;
 		bool GetAudioTracesAreEnabled() const;
+		void SendDiscoveryRequestToTraceController() const;
+
+		bool Tick(float DeltaTime);
 #endif
 
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
@@ -72,6 +78,9 @@ namespace UE::Audio::Insights
 
 #if !WITH_EDITOR
 		FGuid InstanceID;
+
+		FTickerDelegate OnTick;
+		FTSTicker::FDelegateHandle OnTickHandle;
 
 		const TArray<FString> AudioChannels;
 		const TArray<FString> EmptyArray;

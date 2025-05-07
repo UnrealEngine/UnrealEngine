@@ -24,6 +24,8 @@ namespace UE::Audio::Insights
 		static const FText EnableTracesDescription = LOCTEXT("AudioDashboard_AutomaticallyEnableTracesDescription", "Enables the audio and audio mixer trace channels. Audio Insights will not function without these channels enabled.");
 		static const FText NoTracesEnabledWarning = LOCTEXT("AudioDashboard_NoTracesEnabledWarning", "Audio Insights requires the audio and audio mixer trace channels to be enabled to function.");
 		static const FText EnableThemNowText = LOCTEXT("AudioDashboard_EnableNowText", "Enable them now?");
+		static const FText TraceControllerUnavailabledWarning = LOCTEXT("AudioDashboard_TraceControllerUnavailableWarning", "The Trace Controller API is currently unavailable.");
+		static const FText TryEnablingMessagingText = LOCTEXT("AudioDashboard_TryEnablingMessagingText", "Make sure you have launched this package with the -Messaging command line argument.");
 	}
 
 	::Audio::FDeviceId FDashboardFactory::GetDeviceId() const
@@ -321,7 +323,11 @@ namespace UE::Audio::Insights
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-					.Text(NoTracesEnabledWarning)
+					.Text_Lambda([]()
+					{
+						IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+						return TraceModule.TraceControllerIsAvailable() ? NoTracesEnabledWarning : TraceControllerUnavailabledWarning;
+					})
 				]
 
 				+ SVerticalBox::Slot()
@@ -330,7 +336,11 @@ namespace UE::Audio::Insights
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-					.Text(EnableThemNowText)
+					.Text_Lambda([]()
+					{
+						IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+						return TraceModule.TraceControllerIsAvailable() ? EnableThemNowText : TryEnablingMessagingText;
+					})
 				]
 
 				+ SVerticalBox::Slot()
@@ -359,6 +369,11 @@ namespace UE::Audio::Insights
 			.OnClicked(this, &FDashboardFactory::ToggleAutoEnableAudioTraces)
 			.ToolTipText(EnableTracesDescription)
 			.ContentPadding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+			.Visibility_Lambda([]() -> EVisibility
+			{
+				IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+				return TraceModule.TraceControllerIsAvailable() ? EVisibility::Visible : EVisibility::Hidden;
+			})
 			.Content()
 			[
 				SNew(SBox)
