@@ -15,6 +15,7 @@ import com.android.billingclient.api.AcknowledgePurchaseParams;
 import com.android.billingclient.api.AcknowledgePurchaseResponseListener;
 import com.android.billingclient.api.ConsumeParams;
 import com.android.billingclient.api.ConsumeResponseListener;
+import com.android.billingclient.api.PendingPurchasesParams;
 import com.android.billingclient.api.ProductDetails;
 import com.android.billingclient.api.ProductDetailsResponseListener;
 import com.android.billingclient.api.Purchase;
@@ -53,9 +54,13 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 
 		MainActivity = InGameActivity;
 
+		PendingPurchasesParams PendingPurchases = PendingPurchasesParams.newBuilder()
+				.enableOneTimeProducts()
+				.build();
+
 		Client = BillingClient.newBuilder(MainActivity)
 			.setListener(this)
-			.enablePendingPurchases()
+			.enablePendingPurchases(PendingPurchases)
 			.build();
 
 		Client.startConnection(new BillingClientStateListener() {
@@ -167,7 +172,7 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 
 				// We will be querying for in app products and subscriptions 
 				int AwaitingResponseCount = 2;
-				List<ProductDetails> AllProductDetails = new ArrayList<>();
+				final List<ProductDetails> AllProductDetails = new ArrayList<>();
 			};
 
 			Client.queryProductDetailsAsync(QueryProducts, AggregatedListener);
@@ -326,7 +331,7 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 			}
 			// We will be querying for in app products and subscriptions 
 			int AwaitingResponseCount = 2;
-			List<Purchase> AllProducts = new ArrayList<>();
+			final List<Purchase> AllProducts = new ArrayList<>();
 		};
 
 		Client.queryPurchasesAsync(QueryInApp, AggregatedListener);
