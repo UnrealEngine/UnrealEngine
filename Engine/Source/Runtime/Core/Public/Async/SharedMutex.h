@@ -69,9 +69,15 @@ public:
 	inline bool TryLockShared()
 	{
 		uint32 Expected = State.load(std::memory_order_relaxed);
-		return !(Expected & (IsLockedFlag | MayHaveWaitingLockFlag)) &&
-			State.compare_exchange_strong(Expected, Expected + (1 << SharedLockCountShift),
-				std::memory_order_acquire, std::memory_order_relaxed);
+		while (LIKELY(!(Expected & (IsLockedFlag | MayHaveWaitingLockFlag))))
+		{
+			if (LIKELY(State.compare_exchange_weak(Expected, Expected + (1 << SharedLockCountShift),
+					std::memory_order_acquire, std::memory_order_relaxed)))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	inline void LockShared()
