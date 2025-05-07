@@ -454,13 +454,13 @@ void FNavigationToolView::SaveViewItemFlags(const FNavigationToolItemPtr& InItem
 	FNavigationToolSaveState* const SaveState = Provider->GetSaveState(*Tool);
 	if (!SaveState)
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("SaveViewItemFlags(): Sequence Navigator Save State is NULL!"));
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("SaveViewItemFlags(): Save state is NULL!"));
 		return;
 	}
 
 	if (!SaveState->ToolViewSaveStates.IsValidIndex(ToolViewId))
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("SaveViewItemFlags(): '%d' is in invalid saved tool view state index"), ToolViewId);
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("SaveViewItemFlags(): Invalid tool view Id: %d"), ToolViewId);
 		return;
 	}
 
@@ -1709,6 +1709,10 @@ void FNavigationToolView::LoadViewState(const TSharedRef<FNavigationToolProvider
 	{
 		LoadFilterState(*ViewSaveState, false, false);
 		LoadToolViewItems(*ViewSaveState);
+	}
+	else
+	{
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("FNavigationToolView::LoadViewState(): Save state is NULL!"));
 	}
 
 	PostLoad();

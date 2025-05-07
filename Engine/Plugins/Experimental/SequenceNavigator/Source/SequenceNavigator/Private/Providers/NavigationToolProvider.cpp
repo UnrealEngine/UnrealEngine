@@ -92,13 +92,13 @@ FNavigationToolViewSaveState* FNavigationToolProvider::GetViewSaveState(const IN
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
 	if (!SaveState)
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("GetViewSaveState(): Sequence Navigator Save State is NULL!"));
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("GetViewSaveState(): Save state is NULL!"));
 		return nullptr;
 	}
 
 	if (!SaveState->ToolViewSaveStates.IsValidIndex(InToolViewId))
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("GetViewSaveState(): '%d' is in invalid saved tool view state index"), InToolViewId);
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("GetViewSaveState(): Invalid tool view Id: %d"), InToolViewId);
 		return nullptr;
 	}
 
@@ -110,7 +110,7 @@ void FNavigationToolProvider::EnsureToolViewCount(const INavigationTool& InTool,
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
 	if (!SaveState)
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("EnsureToolViewCount(): Sequence Navigator Save State is NULL!"));
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("EnsureToolViewCount(): Save state is NULL!"));
 		return;
 	}
 
@@ -139,6 +139,9 @@ FReply FNavigationToolProvider::OnToolItemAcceptDrop(const FDragDropEvent& InDra
 
 void FNavigationToolProvider::Activate(FNavigationTool& InTool)
 {
+	const FName ProviderId = GetIdentifier();
+	UE_LOG(LogSequenceNavigator, Log, TEXT("Activating provider: %s"), *ProviderId.ToString());
+
 	if (const TSharedPtr<FUICommandList> BaseCommandList = InTool.GetBaseCommandList())
 	{
 		BindCommands(BaseCommandList.ToSharedRef());
@@ -159,6 +162,9 @@ void FNavigationToolProvider::Activate(FNavigationTool& InTool)
 
 void FNavigationToolProvider::Deactivate(FNavigationTool& InTool)
 {
+	const FName ProviderId = GetIdentifier();
+	UE_LOG(LogSequenceNavigator, Log, TEXT("Deactivating provider: %s"), *ProviderId.ToString());
+
 	CleanupExtendedColumnViews();
 
 	OnDeactivate();
@@ -193,6 +199,9 @@ bool FNavigationToolProvider::IsSequenceSupported(UMovieSceneSequence* const InS
 
 void FNavigationToolProvider::SaveState(FNavigationTool& InTool)
 {
+	const FName ProviderId = GetIdentifier();
+	UE_LOG(LogSequenceNavigator, Log, TEXT("Saving provider state: %s"), *ProviderId.ToString());
+
 	SaveSerializedTree(InTool, /*bInResetTree*/true);
 
 	const TSharedRef<FNavigationToolProvider> SharedThisRef = SharedThis(this);
@@ -221,6 +230,9 @@ void FNavigationToolProvider::SaveState(FNavigationTool& InTool)
 
 void FNavigationToolProvider::LoadState(FNavigationTool& InTool)
 {
+	const FName ProviderId = GetIdentifier();
+	UE_LOG(LogSequenceNavigator, Log, TEXT("Loading provider state: %s"), *ProviderId.ToString());
+
 	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
 	if (!ToolSettings)
 	{

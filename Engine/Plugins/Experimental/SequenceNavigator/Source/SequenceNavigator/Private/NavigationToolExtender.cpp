@@ -51,12 +51,9 @@ FNavigationToolExtender::~FNavigationToolExtender()
 		SequencerModule.UnregisterOnSequencerCreated(SequencerCreatedHandle);
 	}
 
-	if (FModuleManager::Get().IsModuleLoaded(TEXT("ToolMenus")))
+	for (const TPair<FName, FNavigationToolInstance>& ToolInstance : ToolInstances)
 	{
-		for (const TPair<FName, FNavigationToolInstance>& ToolInstance : ToolInstances)
-		{
-			RemoveSequencerToolBarExtension(ToolInstance.Value);
-		}
+		RemoveSequencerToolBarExtension(ToolInstance.Value);
 	}
 }
 
@@ -201,7 +198,8 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 	const FName ToolId = GetToolInstanceId(*InSequencer);
 	if (ToolId.IsNone())
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid Sequence Navigator Instance Name"));
+		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid tool instance name: %s")
+			, *ToolId.ToString());
 		return false;
 	}
 
@@ -209,13 +207,14 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 
 	if (NewProviderId.IsNone())
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid Sequence Navigator Provider Name"));
+		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid provider name: %s")
+			, *NewProviderId.ToString());
 		return false;
 	}
 
 	if (const TSharedPtr<FNavigationToolProvider> ExistingProvider = FindToolProvider(ToolId, NewProviderId))
 	{
-		UE_LOG(LogSequenceNavigator, Warning, TEXT("Sequence Navigator provider already registered: %s")
+		UE_LOG(LogSequenceNavigator, Warning, TEXT("Provider already registered: %s")
 			, *NewProviderId.ToString());
 		return true;
 	}
@@ -227,7 +226,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 	FNavigationToolInstance* const ToolInstance = This.ToolInstances.Find(ToolId);
 	if (!ToolInstance)
 	{
-		UE_LOG(LogSequenceNavigator, Error, TEXT("Sequence Navigator instance could not be created for provider: %s")
+		UE_LOG(LogSequenceNavigator, Error, TEXT("Tool instance could not be created for provider: %s")
 			, *NewProviderId.ToString());
 		return true;
 	}
@@ -236,7 +235,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 
 	AddSequencerToolBarExtension(*ToolInstance);
 
-	UE_LOG(LogSequenceNavigator, Log, TEXT("Sequence Navigator '%s' Instance Provider '%s' Registered")
+	UE_LOG(LogSequenceNavigator, Log, TEXT("Tool instance '%s' provider '%s' registered")
 		, *ToolId.ToString(), *NewProviderId.ToString());
 
 	This.ProvidersChangedDelegate.Broadcast(ToolId, InProvider, ENavigationToolProvidersChangeType::Add);
@@ -261,7 +260,7 @@ bool FNavigationToolExtender::UnregisterToolProvider(const FName InToolId, const
 		const TSharedRef<FNavigationToolProvider>& Provider = *It;
 		if (Provider->GetIdentifier() == InProviderId)
 		{
-			UE_LOG(LogSequenceNavigator, Log, TEXT("Sequence Navigator Provider Unregistered: %s")
+			UE_LOG(LogSequenceNavigator, Log, TEXT("Provider unregistered: %s")
 				, *Provider->GetIdentifier().ToString());
 
 			This.ProvidersChangedDelegate.Broadcast(InToolId, Provider, ENavigationToolProvidersChangeType::Remove);
@@ -361,7 +360,18 @@ void FNavigationToolExtender::AddSequencerToolBarExtension(const FNavigationTool
 		return;
 	}
 
-	UToolMenu* const ToolMenu = UToolMenus::Get()->ExtendMenu(TEXT("Sequencer.MainToolBar"));
+	if (!FModuleManager::Get().IsModuleLoaded(TEXT("ToolMenus")))
+	{
+		return;
+	}
+
+	UToolMenus* const ToolMenus = UToolMenus::Get();
+	if (!ToolMenus)
+	{
+		return;
+	}
+
+	UToolMenu* const ToolMenu = ToolMenus->ExtendMenu(TEXT("Sequencer.MainToolBar"));
 	if (!ToolMenu)
 	{
 		return;
@@ -380,7 +390,18 @@ void FNavigationToolExtender::AddSequencerToolBarExtension(const FNavigationTool
 
 void FNavigationToolExtender::RemoveSequencerToolBarExtension(const FNavigationToolInstance& InToolInstance)
 {
-	if (UToolMenu* const ToolMenu = UToolMenus::Get()->FindMenu(TEXT("Sequencer.MainToolBar")))
+	if (!FModuleManager::Get().IsModuleLoaded(TEXT("ToolMenus")))
+	{
+		return;
+	}
+
+	UToolMenus* const ToolMenus = UToolMenus::Get();
+	if (!ToolMenus)
+	{
+		return;
+	}
+
+	if (UToolMenu* const ToolMenu = ToolMenus->FindMenu(TEXT("Sequencer.MainToolBar")))
 	{
 		ToolMenu->RemoveSection(TEXT("NavigationTool"));
 	}
