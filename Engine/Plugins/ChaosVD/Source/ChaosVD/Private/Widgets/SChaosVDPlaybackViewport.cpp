@@ -4,6 +4,7 @@
 
 #include "ChaosVDCommands.h"
 #include "ChaosVDEditorMode.h"
+#include "ChaosVDEngine.h"
 #include "ChaosVDPlaybackController.h"
 #include "ChaosVDPlaybackViewportClient.h"
 #include "ChaosVDScene.h"
@@ -365,6 +366,57 @@ void SChaosVDPlaybackViewport::ExecuteExternalViewportInvalidateRequest()
 void SChaosVDPlaybackViewport::OnFocusViewportToSelection()
 {
 	PlaybackViewportClient->FocusOnSelectedObject();
+}
+
+FReply SChaosVDPlaybackViewport::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	TSharedPtr<SChaosVDMainTab> AsCVDToolkitHost = StaticCastSharedPtr<SChaosVDMainTab>(EditorModeTools->GetToolkitHost());
+	if (!AsCVDToolkitHost)
+	{
+		return SEditorViewport::OnDragOver(MyGeometry, DragDropEvent);
+	}
+	
+	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
+	if (const bool bValidOperation = Operation.IsValid() && Operation->IsOfType<FExternalDragOperation>())
+	{
+		const TSharedPtr<FExternalDragOperation> AsExternalDragOperation = StaticCastSharedPtr<FExternalDragOperation>(Operation);
+		if (AsExternalDragOperation->HasFiles())
+		{
+			for (const FString& DraggedFile : AsExternalDragOperation->GetFiles())
+			{
+				if (!AsCVDToolkitHost->IsSupportedFile(DraggedFile))
+				{
+					return SEditorViewport::OnDragOver(MyGeometry, DragDropEvent);
+				}
+			}
+
+			return FReply::Handled();
+		}
+	}
+
+	return SEditorViewport::OnDragOver(MyGeometry, DragDropEvent);
+}
+
+FReply SChaosVDPlaybackViewport::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	TSharedPtr<SChaosVDMainTab> AsCVDToolkitHost = StaticCastSharedPtr<SChaosVDMainTab>(EditorModeTools->GetToolkitHost());
+	if (!AsCVDToolkitHost)
+	{
+		return SEditorViewport::OnDrop(MyGeometry, DragDropEvent);
+	}
+
+	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
+	if (const bool bValidOperation = Operation.IsValid() && Operation->IsOfType<FExternalDragOperation>())
+	{
+		const TSharedPtr<FExternalDragOperation> AsExternalDragOperation = StaticCastSharedPtr<FExternalDragOperation>(Operation);
+		if (AsExternalDragOperation->HasFiles())
+		{
+			AsCVDToolkitHost->LoadCVDFiles(AsExternalDragOperation->GetFiles(), EChaosVDLoadRecordedDataMode::SingleSource);
+			return FReply::Handled();
+		}
+	}
+
+	return SEditorViewport::OnDrop(MyGeometry, DragDropEvent);
 }
 
 EVisibility SChaosVDPlaybackViewport::GetTrackSelectorKeyVisibility() const

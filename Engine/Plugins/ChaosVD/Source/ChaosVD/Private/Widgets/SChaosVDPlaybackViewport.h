@@ -67,6 +67,9 @@ public:
 
 protected:
 	
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	
 	EVisibility GetTrackSelectorKeyVisibility() const;
 
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;

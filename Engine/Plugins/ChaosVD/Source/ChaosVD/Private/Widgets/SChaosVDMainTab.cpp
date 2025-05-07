@@ -592,13 +592,32 @@ TSharedRef<SWidget> SChaosVDMainTab::GenerateSettingsMenuWidget()
 
 void SChaosVDMainTab::LoadCVDFile(const FString& InFilename, EChaosVDLoadRecordedDataMode LoadingMode)
 {
-	if (ensure(InFilename.EndsWith(TEXT("utrace")) || InFilename.EndsWith("cvdmulti")))
+	if (ensure(IsSupportedFile(InFilename)))
 	{
 		GetChaosVDEngineInstance()->LoadRecording(InFilename, LoadingMode);
 	}
 	else
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Invalid file extension | Only UTrace files are supported | Filename [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *InFilename)			
+	}
+}
+
+void SChaosVDMainTab::LoadCVDFiles(TConstArrayView<FString> InFilenames, EChaosVDLoadRecordedDataMode LoadingMode)
+{
+	// Ideally, we should not need to do this, but the UI to support multi source is not robust yet, The UI improvement task to avoid this scenario is planned as UE-197418
+	const bool bHasMultiFileData = InFilenames.Num() > 1 || (InFilenames.IsValidIndex(0) && InFilenames[0].EndsWith(TEXT("cvdmulti")));
+
+	if (bHasMultiFileData && LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
+	{
+		GetChaosVDEngineInstance()->CloseActiveTraceSessions();
+		LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource;
+	
+		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Single source mode was selected with multiple files. Overriding mode to Multi Source..."), ANSI_TO_TCHAR(__FUNCTION__));
+	}
+
+	for (const FString& Filename : InFilenames)
+	{
+		LoadCVDFile(Filename, LoadingMode);
 	}
 }
 
@@ -740,26 +759,17 @@ void SChaosVDMainTab::BrowseChaosVDRecordingFromFolder(FStringView FolderPath, E
 		);
 	}
 
-	// Ideally, we should not need to do this, but the UI to support multi source is not robust yet, The UI improvement task to avoid this scenario is planned as UE-197418
-	const bool bHasMultiFileData = OutOpenFilenames.Num() > 1 || (OutOpenFilenames.IsValidIndex(0) && OutOpenFilenames[0].EndsWith(TEXT("cvdmulti")));
-
-	if (const bool bShouldOverrideMode = bHasMultiFileData && LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
-	{
-		GetChaosVDEngineInstance()->CloseActiveTraceSessions();
-		LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource;
-	
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Single source mode was selected with multiple files. Overriding mode to Multi Source..."), ANSI_TO_TCHAR(__FUNCTION__));
-	}
-
-	for (const FString& Filename : OutOpenFilenames)
-	{
-		LoadCVDFile(Filename, LoadingMode);
-	}
+	LoadCVDFiles(OutOpenFilenames, LoadingMode);
 }
 
 bool SChaosVDMainTab::ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode) const
 {
 	return GetChaosVDEngineInstance()->ConnectToLiveSession(SessionID, InSessionAddress, LoadingMode);
+}
+
+bool SChaosVDMainTab::IsSupportedFile(const FString& InFilename)
+{
+	return InFilename.EndsWith(TEXT(".utrace")) || InFilename.EndsWith(TEXT(".cvdmulti"));
 }
 
 void SChaosVDMainTab::SetUpDisableCPUThrottlingDelegate()

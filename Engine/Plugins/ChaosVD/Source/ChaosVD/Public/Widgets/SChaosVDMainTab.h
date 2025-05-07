@@ -106,7 +106,26 @@ public:
 	
 	bool ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode) const;
 
+	/**
+	 * Evaluates a filename to determine if it is a supported filetype
+	 * @param InFilename Filename to evaluate
+	 * @return true if the file is supported
+	 */
+	bool IsSupportedFile(const FString& InFilename);
+
+	/**
+	 * Load the provided file into the current CVD instance
+	 * @param InFilename Filename with path to load
+	 * @param LoadingMode Desired loading mode (Single source or multi source)
+	 */
 	void LoadCVDFile(const FString& InFilename, EChaosVDLoadRecordedDataMode LoadingMode);
+	
+	/**
+	 * Load the provided files into the current CVD instance
+	 * @param InFilenames Array view of Filename with paths to load
+	 * @param LoadingMode Desired loading mode (Single source or multi source)
+	 */
+	void LoadCVDFiles(TConstArrayView<FString> InFilenames, EChaosVDLoadRecordedDataMode LoadingMode);
 
 	TSharedRef<IDetailsView> CreateDetailsView(const FDetailsViewArgs& InDetailsViewArgs);
 
