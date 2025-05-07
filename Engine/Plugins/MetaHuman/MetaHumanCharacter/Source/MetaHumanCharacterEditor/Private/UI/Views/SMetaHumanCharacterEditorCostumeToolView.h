@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/NotifyHook.h"
+#include "EditorUndoClient.h"
 #include "SMetaHumanCharacterEditorToolView.h"
 
 class SVerticalBox;
@@ -11,6 +12,7 @@ class UMetaHumanCharacterEditorCostumeTool;
 /** View for displaying the Costume Tool in the MetahHumanCharacter editor */
 class SMetaHumanCharacterEditorCostumeToolView
 	: public SMetaHumanCharacterEditorToolView
+	, public FSelfRegisteringEditorUndoClient
 	, public FNotifyHook
 {
 public:
@@ -32,6 +34,11 @@ protected:
 	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 	//~ End of FNotifyHook interface
+
+	//~ Begin FSelfRegisteringEditorUndoClient interface
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	//~ End FSelfRegisteringEditorUndoClient interface
 
 private:
 	/** Creates the section widget for showing the Warning panel. */
@@ -63,6 +70,9 @@ private:
 
 	/** True if the given name is one of the given enum's values. */
 	bool IsNameEnumValue(UEnum* EnumPtr, const FName& NameToCheck) const;
+
+	/** Refreshes the panel asset views widgets. */
+	void Refresh();
 
 	/** Reference to the container box for grooms. */
 	TSharedPtr<SVerticalBox> GroomsBox;

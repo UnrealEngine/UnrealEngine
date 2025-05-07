@@ -18,6 +18,7 @@
 #include "GroomBindingAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorCostumeToolView"
 
@@ -50,6 +51,8 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeToolView()
 {
 	if(ToolViewScrollBox.IsValid())
 	{
+		ToolViewScrollBox->ClearChildren();
+
 		ToolViewScrollBox->AddSlot()
 			.Padding(0.f, 4.f)
 			.VAlign(VAlign_Top)
@@ -98,6 +101,43 @@ void SMetaHumanCharacterEditorCostumeToolView::NotifyPostChange(const FPropertyC
 {
 	const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
 	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::PostUndo(bool bSuccess)
+{
+	if (bSuccess)
+	{
+		Refresh();
+	}
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::PostRedo(bool bSuccess)
+{
+	if (bSuccess)
+	{
+		Refresh();
+	}
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::Refresh()
+{
+	if (UMetaHumanCharacterEditorCostumeTool* CostumeTool = Cast<UMetaHumanCharacterEditorCostumeTool>(Tool))
+	{
+		CostumeTool->UpdateCostumeItems();
+
+		if (UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = CostumeTool->GetCostumeToolProperties())
+		{
+			TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
+			const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& OverridenParams = Instance->GetOverriddenInstanceParameters();
+
+			for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& ParamIt : OverridenParams)
+			{
+				Instance->OverrideInstanceParameters(ParamIt.Key, ParamIt.Value);
+			}
+		}
+
+		MakeToolView();
+	}
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorCostumeToolView::CreateCostumeToolViewWarningSection()
@@ -264,7 +304,11 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 
 							if (ensure(SetResult == EPropertyBagResult::Success))
 							{
-								CostumeToolProperties->Collection->GetMutableDefaultInstance()->OverrideInstanceParameters(ItemPath, InstanceParameterBag);
+								TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
+								
+								const FScopedTransaction Transaction(LOCTEXT("ApplyOverrideInstanceParameter", "Apply Parameter"));
+								Instance->Modify();
+								Instance->OverrideInstanceParameters(ItemPath, InstanceParameterBag);
 							}
 						}
 					}

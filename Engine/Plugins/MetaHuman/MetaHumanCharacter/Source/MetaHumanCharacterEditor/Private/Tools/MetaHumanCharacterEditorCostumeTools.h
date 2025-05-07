@@ -97,8 +97,6 @@ public:
 	virtual bool CanAccept() const override { return false; }
 	//~End UInteractiveTool interface
 
-private:
-
 	void UpdateCostumeItems();
 
 private:
