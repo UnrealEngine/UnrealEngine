@@ -32,8 +32,4 @@ public:
 
 private:
 	TWeakPtr<ISceneOutliner> WeakOutliner;
-
-	// Map of asset path -> widgets for each asset we encounter
-	TMap<FString, TSharedRef<SUnsavedActorWidget>> UnsavedActorWidgets;
-	
 };
