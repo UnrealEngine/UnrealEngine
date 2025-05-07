@@ -298,6 +298,8 @@ public:
 
 	virtual FLandscapeBrushData ApplyBrush(const TArray<FLandscapeToolInteractorPosition>& InInteractorPositions) override
 	{
+		// bCanPaint is evaluated at an old mouse position, and also does not take interactor positions into account,
+		// so cannot be relied upon to be correct vis-a-vis overlapping unloaded components.  We check those again below.
 		if (!bCanPaint)
 		{
 			return FLandscapeBrushData();
@@ -352,6 +354,14 @@ public:
 			return FLandscapeBrushData();
 		}
 		InclusiveBounds.Clip(FIntRect(MinX, MinY, MaxX, MaxY));
+
+		// check if region to be modified overlaps with an unloaded component
+		// TODO [chris.tchou] : The +1 shouldn't be necessary, but without it, edges can be modified by the brush. Possibly a bug in the brush apply code.
+		bool bHasUnloadedComponents = LandscapeInfo->HasUnloadedComponentsInRegion(InclusiveBounds.Min.X, InclusiveBounds.Min.Y, InclusiveBounds.Max.X+1, InclusiveBounds.Max.Y+1);
+		if (bHasUnloadedComponents)
+		{
+			return FLandscapeBrushData();
+		}
 
 		// FLandscapeBrushData requires exclusive bounds : 
 		FLandscapeBrushData BrushData(FIntRect(InclusiveBounds.Min, InclusiveBounds.Max + 1));
