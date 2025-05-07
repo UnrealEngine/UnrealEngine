@@ -38,6 +38,9 @@ public:
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
+	UPROPERTY(EditAnywhere, Category = "Outfit")
+	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
+
 private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;

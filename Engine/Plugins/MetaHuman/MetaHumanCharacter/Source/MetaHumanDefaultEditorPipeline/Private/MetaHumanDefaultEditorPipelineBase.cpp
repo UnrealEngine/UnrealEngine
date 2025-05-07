@@ -36,6 +36,7 @@
 #include "Editor/EditorEngine.h"
 #include "EditorAssetLibrary.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "LODUtilities.h"
 #include "Logging/StructuredLog.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -57,6 +58,7 @@
 #include "Misc/MessageDialog.h"
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "Rendering/SkeletalMeshModel.h"
 
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanRigLogicUnpackLibrary.h"
@@ -118,6 +120,8 @@ struct FCharacterPipelineData
 	TMap<FName, UMaterialInterface*> FaceRemovedMaterialSlots;
 	TArray<UTexture2D*> FaceBakedNormalsTextures;
 	UTexture2D* FollicleMap = nullptr;
+	TArray<UTexture2D*> BodyHiddenFaceMaps;
+
 	USkeletalMesh* MergedHeadAndBody = nullptr;
 	bool bSkipTransferSkinWeights = false;
 	bool bStripSimMesh = false;
@@ -446,6 +450,25 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						else
 						{
 							UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Can't set follicle map on material slot {MaterialSlot}: Slot not found on face mesh", MaterialSlotName);
+						}
+					}
+				}
+
+				if (GeneratedAssets.BodyMesh
+					&& PipelineData.BodyHiddenFaceMaps.Num() > 0)
+				{
+					FScopedSkeletalMeshPostEditChange ScopedPostEditChange(GeneratedAssets.BodyMesh);
+
+					const FSkeletalMeshModel* Model = GeneratedAssets.BodyMesh->GetImportedModel();
+					const int32 MaxLOD = Model->LODModels.Num();
+
+					for (UTexture2D* HiddenFaceMap : PipelineData.BodyHiddenFaceMaps)
+					{
+						check(HiddenFaceMap);
+
+						for (int32 LODIndex = 0; LODIndex < MaxLOD; LODIndex++)
+						{
+							FLODUtilities::StripLODGeometry(GeneratedAssets.BodyMesh, LODIndex, HiddenFaceMap, 0.1f);
 						}
 					}
 				}
@@ -884,7 +907,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			}
 
 			// Generate a fitted version of this cloth for each Character
-			for (const TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
+			for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
 			{
 				// Try to fit this cloth to the Character's body
 				UChaosOutfitAsset* ClothForCharacter = nullptr;
@@ -913,6 +936,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					ClothForCharacter = ClothAsset;
 				}
 
+				FMetaHumanOutfitGeneratedAssets* OutfitGeneratedAssets = nullptr;
+
 				if (Quality == EMetaHumanCharacterPaletteBuildQuality::Production)
 				{
 					USkeletalMesh* SkeletalMesh = NewObject<USkeletalMesh>(OuterForGeneratedAssets);
@@ -920,15 +945,30 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					// For Production quality, we bake to meshes, because Outfits can't yet be cooked
 					if (ClothForCharacter->ExportToSkeletalMesh(*SkeletalMesh))
 					{
-						FMetaHumanOutfitGeneratedAssets& OutfitGeneratedAssets = OutfitOutputStruct.CharacterAssets.Add(Pair.Key);
-						OutfitGeneratedAssets.OutfitMesh = SkeletalMesh;
+						OutfitGeneratedAssets = &OutfitOutputStruct.CharacterAssets.Add(Pair.Key);
+						OutfitGeneratedAssets->OutfitMesh = SkeletalMesh;
 					}
 				}
 				else
 				{
-					FMetaHumanOutfitGeneratedAssets& OutfitGeneratedAssets = OutfitOutputStruct.CharacterAssets.Add(Pair.Key);
-					OutfitGeneratedAssets.Outfit = ClothForCharacter;
-					OutfitGeneratedAssets.CombinedBodyMesh = Pair.Value.MergedHeadAndBody;
+					OutfitGeneratedAssets = &OutfitOutputStruct.CharacterAssets.Add(Pair.Key);
+					OutfitGeneratedAssets->Outfit = ClothForCharacter;
+					OutfitGeneratedAssets->CombinedBodyMesh = Pair.Value.MergedHeadAndBody;
+				}
+
+				if (OutfitGeneratedAssets)
+				{
+					if (const UMetaHumanOutfitEditorPipeline* OutfitEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(ItemEditorPipeline))
+					{
+						// When we move this code to the outfit editor pipeline, BodyHiddenFaceMap should come from the build output,
+						// and could be different per character, as it will eventually depend on the body measurements.
+						
+						if (OutfitEditorPipeline->BodyHiddenFaceMap
+							&& FMetaHumanPinnedSlotSelection::IsItemPinned(SortedPinnedSlotSelections, ItemPath))
+						{
+							Pair.Value.BodyHiddenFaceMaps.Add(OutfitEditorPipeline->BodyHiddenFaceMap);
+						}
+					}
 				}
 			}
 
