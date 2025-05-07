@@ -28,9 +28,8 @@ public:
 	using ElementType = ObjectType;
 
 	[[nodiscard]] TStrongObjectPtr(TStrongObjectPtr&& InOther)
+		: Object(InOther.Object)
 	{
-		Reset();
-		Object = InOther.Object;
 		InOther.Object = nullptr;
 	}
 
