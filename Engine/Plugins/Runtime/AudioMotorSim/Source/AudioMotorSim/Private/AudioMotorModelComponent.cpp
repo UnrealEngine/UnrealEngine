@@ -228,6 +228,7 @@ void UAudioMotorModelComponent::AddMotorSimComponent(TScriptInterface<IAudioMoto
 	}
 	
 	SimComponents.Add(NewEntry);
+	NewEntry.Sim->Init();
 }
 	
 void UAudioMotorModelComponent::RemoveMotorSimComponent(TScriptInterface<IAudioMotorSim> InComponent)

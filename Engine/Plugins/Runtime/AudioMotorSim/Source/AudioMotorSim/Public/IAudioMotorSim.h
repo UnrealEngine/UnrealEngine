@@ -3,15 +3,25 @@
 
 #include "AudioMotorSimTypes.h"
 #include "Components/ActorComponent.h"
+#include "IAudioMotorModelDebugger.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "IAudioMotorSim.generated.h"
 
 #define UE_API AUDIOMOTORSIM_API
 
+class IAudioMotorModelDebugger;
 struct FAudioMotorSimConfigData;
 struct FAudioMotorSimInputContext;
 struct FAudioMotorSimRuntimeContext;
+
+USTRUCT()
+struct FAudioMotorSimDebugDataBase
+{
+	GENERATED_BODY()
+	
+	TMap<FName, double> ParameterValues;
+};
 
 UINTERFACE(MinimalAPI, BlueprintType, NotBlueprintable)
 class UAudioMotorSim : public UInterface
@@ -24,6 +34,8 @@ class IAudioMotorSim
 	GENERATED_IINTERFACE_BODY()
 
 public:
+	virtual void Init() = 0;
+	
 	virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) = 0;
 
 	// Use to reset any state that might be desired. Will be called automatically if the entire MotorSim is Reset, or call it manually
@@ -46,6 +58,8 @@ public:
 	UE_API UAudioMotorSimComponent(const FObjectInitializer& ObjectInitializer);
 	
 	UE_API virtual void BeginPlay() override;
+
+	UE_API virtual void Init() override;
 
 	UE_API virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;
 
@@ -87,7 +101,21 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="AudioMotorSim")
     bool bEnabled = true;
 
+protected:
+	
+#if !UE_BUILD_SHIPPING
+	UE_API bool ShouldCollectDebugData() const;
+	FInstancedStruct CachedDebugData;
+#endif
+	
 private:
+	
+#if !UE_BUILD_SHIPPING
+	void SendCachedDebugData();
+	TArray<IAudioMotorModelDebugger*> MotorModelDebuggers;
+	bool bCollectDebugData = false;
+#endif
+	
 	bool bUpdateImplemented = true;
 };
 

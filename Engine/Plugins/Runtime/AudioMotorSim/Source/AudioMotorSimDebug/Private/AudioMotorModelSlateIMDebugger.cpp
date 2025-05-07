@@ -15,3 +15,9 @@ void FAudioMotorModelSlateIMDebugger::RegisterComponentWithDebugger(UAudioMotorM
 	SlateIMWindow.DebugWidget.RegisterMotorModelComponent(Component);
 	SlateIMViewportWidget.DebugWidget.RegisterMotorModelComponent(Component);
 }
+
+void FAudioMotorModelSlateIMDebugger::SendAdditionalDebugData(UObject* Object, const FInstancedStruct& InData)
+{
+	SlateIMWindow.DebugWidget.SendAdditionalDebugData(Object, InData);
+	SlateIMViewportWidget.DebugWidget.SendAdditionalDebugData(Object, InData);
+}

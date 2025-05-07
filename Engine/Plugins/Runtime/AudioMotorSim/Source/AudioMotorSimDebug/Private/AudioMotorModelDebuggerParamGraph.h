@@ -124,11 +124,11 @@ namespace AudioMotorModelDebug
 
 	//Param Graph that gets its value from a ParamType*, WITHOUT keeping it alive
 	template <typename ParamType>
-	class FParamGraph : FDoubleRingBufferParamGraph
+	class FParamPtrGraph : public FDoubleRingBufferParamGraph
 	{
 	public:
 		
-		FParamGraph(const FName& InParamName, const ParamType* InParamToDraw, const FParamGraphSettings& InGraphSettings = FParamGraphSettings())
+		FParamPtrGraph(const FName& InParamName, const ParamType* InParamToDraw, const FParamGraphSettings& InGraphSettings = FParamGraphSettings())
 			: FDoubleRingBufferParamGraph(InParamName, InGraphSettings)
 			, ParamToDraw(InParamToDraw)
 		{}

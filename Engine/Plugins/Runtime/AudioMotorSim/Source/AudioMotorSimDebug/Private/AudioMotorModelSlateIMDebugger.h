@@ -12,6 +12,7 @@ public:
 	FAudioMotorModelSlateIMDebugger();
 
 	virtual void RegisterComponentWithDebugger(UAudioMotorModelComponent* MotorModelComponent) override;
+	virtual void SendAdditionalDebugData(UObject* Object, const FInstancedStruct& InData) override;
 
 private:
 	FAudioMotorModelSlateIMWindow SlateIMWindow;

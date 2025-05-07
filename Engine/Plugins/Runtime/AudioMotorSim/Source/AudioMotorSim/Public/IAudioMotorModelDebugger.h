@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Features/IModularFeature.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/NameTypes.h"
 
 namespace AudioMotorModelDebugger
@@ -16,4 +17,5 @@ public:
 	virtual ~IAudioMotorModelDebugger() = default;
 	
 	virtual void RegisterComponentWithDebugger(class UAudioMotorModelComponent* MotorModelComponent) = 0;
+	virtual void SendAdditionalDebugData(UObject* Object, const FInstancedStruct& InData) = 0;
 };
