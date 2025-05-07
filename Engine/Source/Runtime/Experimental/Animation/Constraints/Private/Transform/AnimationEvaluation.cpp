@@ -62,6 +62,8 @@ FAnimationEvaluator::~FAnimationEvaluator()
 		}
 		OnBoneTransformsFinalizedHandle.Reset();
 	}
+
+	PostEvaluationTasks.Reset();
 }
 	
 void FAnimationEvaluator::Update(const bool bRefreshBoneTransforms)
@@ -100,6 +102,17 @@ FTransform FAnimationEvaluator::GetGlobalTransform(const FName InSocketName) con
 	return RawSkeletalMeshComponent->GetSocketTransform(InSocketName);
 }
 
+void FAnimationEvaluator::AddPostEvaluationTask(const FAnimationEvaluationTask& InTask)
+{
+	if (USkeletalMeshComponent* RawSkeletalMeshComponent = SkeletalMeshComponent.Get())
+	{
+		if (InTask.IsValid(RawSkeletalMeshComponent))
+		{
+			PostEvaluationTasks.FindOrAdd(InTask.Guid, InTask);
+		}
+	}
+}
+	
 void FAnimationEvaluator::UpdateContext()
 {
 	if (!SkeletalMeshComponent.IsValid())
@@ -155,7 +168,13 @@ void FAnimationEvaluator::RefreshBoneTransforms()
 }
 
 void FAnimationEvaluator::EvaluateAnimation()
-{	
+{
+	USkeletalMeshComponent* RawSkeletalMeshComponent = SkeletalMeshComponent.Get();
+	if (!RawSkeletalMeshComponent)
+	{
+		return;
+	}
+	
 	// see USkeletalMeshComponent:DoInstancePreEvaluation()
 	{
 		if (Context.AnimInstance)
@@ -178,7 +197,7 @@ void FAnimationEvaluator::EvaluateAnimation()
 			bShouldTickAnimation = !Context.AnimInstance->GetUpdateCounter().HasEverBeenUpdated();
 		}
 
-		const bool bBPEnabled = !SkeletalMeshComponent->GetDisablePostProcessBlueprint() && SkeletalMeshComponent->ShouldEvaluatePostProcessAnimBP();
+		const bool bBPEnabled = !RawSkeletalMeshComponent->GetDisablePostProcessBlueprint() && RawSkeletalMeshComponent->ShouldEvaluatePostProcessAnimBP();
 		if (bBPEnabled && Context.PostProcessAnimInstance && !Context.PostProcessAnimInstance->NeedsUpdate())
 		{
 			bShouldTickAnimation |= !Context.PostProcessAnimInstance->GetUpdateCounter().HasEverBeenUpdated();
@@ -189,24 +208,24 @@ void FAnimationEvaluator::EvaluateAnimation()
 			// We bypass TickPose() and call TickAnimation directly, so URO doesn't intercept us.
 			static constexpr float DeltaTime = 0.0f;
 			static constexpr bool bNeedsValidRootMotion = false;
-			SkeletalMeshComponent->TickAnimation(DeltaTime, bNeedsValidRootMotion);
+			RawSkeletalMeshComponent->TickAnimation(DeltaTime, bNeedsValidRootMotion);
 		}
 	}
 
 	// see USkeletalMeshComponent::DoParallelEvaluationTasks_OnGameThread()
 	{
-		Context.ComponentSpaceTransforms = SkeletalMeshComponent->GetEditableComponentSpaceTransforms();
-		Context.CachedComponentSpaceTransforms = SkeletalMeshComponent->GetCachedComponentSpaceTransforms();
-		Context.BoneSpaceTransforms = SkeletalMeshComponent->GetBoneSpaceTransforms();
-		Context.Curve = SkeletalMeshComponent->GetAnimCurves();
-		Context.RootBoneTranslation = SkeletalMeshComponent->RootBoneTranslation;
+		Context.ComponentSpaceTransforms = RawSkeletalMeshComponent->GetEditableComponentSpaceTransforms();
+		Context.CachedComponentSpaceTransforms = RawSkeletalMeshComponent->GetCachedComponentSpaceTransforms();
+		Context.BoneSpaceTransforms = RawSkeletalMeshComponent->GetBoneSpaceTransforms();
+		Context.Curve = RawSkeletalMeshComponent->GetAnimCurves();
+		Context.RootBoneTranslation = RawSkeletalMeshComponent->RootBoneTranslation;
 
 		// note that don't use curves and custom attributes here 
 	}
 		
 	// see USkeletalMeshComponent::ParallelAnimationEvaluation()
 	{
-		SkeletalMeshComponent->PerformAnimationProcessing(
+		RawSkeletalMeshComponent->PerformAnimationProcessing(
 		   Context.SkeletalMesh,
 		   Context.AnimInstance,
 		   Context.bDoEvaluation,
@@ -217,6 +236,24 @@ void FAnimationEvaluator::EvaluateAnimation()
 		   Context.Curve,
 		   Context.CustomAttributes);
 	}
+
+	// call post evaluation tasks if any
+	for (auto PostEvaluationTaskIt = PostEvaluationTasks.CreateIterator(); PostEvaluationTaskIt; ++PostEvaluationTaskIt)
+	{
+		const FAnimationEvaluationTask& PostEvaluationTask = PostEvaluationTaskIt.Value();
+		if (!PostEvaluationTask.IsValid(RawSkeletalMeshComponent))
+		{
+			PostEvaluationTaskIt.RemoveCurrent();
+		}
+		else
+		{
+			if (bLogNewEvaluation)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("EvaluateTask %s"), *PostEvaluationTask.Guid.ToString() );
+			}
+			PostEvaluationTask.PostEvaluationFunction();
+		}
+	}
 }
 
 void FAnimationEvaluator::BoneTransformsFinalized()
@@ -226,10 +263,12 @@ void FAnimationEvaluator::BoneTransformsFinalized()
 		return;
 	}
 
+	USkeletalMeshComponent* RawSkeletalMeshComponent = SkeletalMeshComponent.Get();
+
 	bool bFinalized = false;
 
 	// NOTE FAnimationEvaluator could store a TBitArray of bones being requested and only check them instead of checking all of them 
-	const TArrayView<const FTransform> BonesTransforms = SkeletalMeshComponent->GetComponentSpaceTransforms();
+	const TArrayView<const FTransform> BonesTransforms = RawSkeletalMeshComponent->GetComponentSpaceTransforms();
 	if (Context.ComponentSpaceTransforms.Num() == BonesTransforms.Num())
 	{
 		for (int32 Index = 0; Index < BonesTransforms.Num(); ++Index)
@@ -243,6 +282,24 @@ void FAnimationEvaluator::BoneTransformsFinalized()
 		}
 	}
 
+	// call post evaluation tasks if any
+	for (auto PostEvaluationTaskIt = PostEvaluationTasks.CreateIterator(); PostEvaluationTaskIt; ++PostEvaluationTaskIt)
+	{
+		const FAnimationEvaluationTask& PostEvaluationTask = PostEvaluationTaskIt.Value();
+		if (!PostEvaluationTask.IsValid(RawSkeletalMeshComponent))
+		{
+			PostEvaluationTaskIt.RemoveCurrent();
+		}
+		else
+		{
+			if (bLogNewEvaluation)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("FinalizeTask %s"), *PostEvaluationTask.Guid.ToString() );
+			}
+			PostEvaluationTask.PostEvaluationFunction();
+		}
+	}
+	
 	if (bLogNewEvaluation && bFinalized)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Finalized %s's evaluator."), *GetComponentName(SkeletalMeshComponent.Get()));
@@ -310,6 +367,43 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 	}
 	
 	FAnimationEvaluator& NewEvaluator = PerSkeletalMeshEvaluator.Emplace(InSkeletalMeshComponent, InSkeletalMeshComponent);
+	NewEvaluator.Update(bRefreshBones);
+
+	if (bLogNewEvaluation)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Create new evaluator for %s."), *GetComponentName(InSkeletalMeshComponent));
+	}
+	
+	return NewEvaluator;
+}
+
+const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent,
+	const FAnimationEvaluationTask& InTask)
+{
+	if (!InSkeletalMeshComponent)
+	{
+		static const FAnimationEvaluator Invalid(nullptr);
+		return Invalid;
+	}
+	
+	constexpr bool bRefreshBones = true;
+
+	if (FAnimationEvaluator* Found = PerSkeletalMeshEvaluator.Find(InSkeletalMeshComponent))
+	{
+		Found->AddPostEvaluationTask(InTask);
+		if (!Found->IsValid())
+		{
+			if (bLogNewEvaluation)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("Update %s's evaluator for evaluation."), *GetComponentName(InSkeletalMeshComponent));
+			}
+			Found->Update(bRefreshBones);
+		}
+		return *Found;
+	}
+	
+	FAnimationEvaluator& NewEvaluator = PerSkeletalMeshEvaluator.Emplace(InSkeletalMeshComponent, InSkeletalMeshComponent);
+	NewEvaluator.AddPostEvaluationTask(InTask);
 	NewEvaluator.Update(bRefreshBones);
 
 	if (bLogNewEvaluation)

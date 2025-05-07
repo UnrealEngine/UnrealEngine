@@ -12,6 +12,23 @@ namespace UE::Anim
 {
 
 /**
+ * FAnimationEvaluationTask allows post-evaluation functions to be added to an evaluator, so that data not cached in FAnimationEvaluationContext
+ * can be handled by external mechanisms.
+*/
+	
+struct FAnimationEvaluationTask
+{
+	bool IsValid(const USkeletalMeshComponent* InSkeletalMeshComponent) const
+	{
+		return Guid.IsValid() && PostEvaluationFunction.IsSet() && InSkeletalMeshComponent && InSkeletalMeshComponent == SkeletalMeshComponent;
+	}
+
+	FGuid Guid;
+	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent = nullptr;
+	TFunction<void()> PostEvaluationFunction;
+};
+	
+/**
  * FAnimationEvaluator allows evaluating the animation of a skeletal mesh without having to tick it directly.
  * USkeletalMeshComponent::TickAnimation & USkeletalMeshComponent::RefreshBoneTransforms update internal data, in particular bones transforms,
  * which leads to several side effects (motion blur for example) as well as poor performance.
@@ -34,6 +51,9 @@ struct FAnimationEvaluator
 	/** Returns InSocketName component space transform composed with the skeletal mesh component's global transform. */
 	FTransform GetGlobalTransform(const FName InSocketName) const;
 
+	/** Adds a post-evaluation task to this evaluator if it has not already been added. */
+	void AddPostEvaluationTask(const FAnimationEvaluationTask& InTask);
+	
 private:
 
 	FAnimationEvaluator() = default;
@@ -53,6 +73,7 @@ private:
 	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent = nullptr;
 	FAnimationEvaluationContext Context;
 	FDelegateHandle OnBoneTransformsFinalizedHandle;
+	TMap<FGuid, FAnimationEvaluationTask> PostEvaluationTasks;
 };
 
 /**
@@ -75,6 +96,12 @@ public:
 	 * Note that calling this function will actually evaluate the animation if the evaluator has been previously dirtied.
 	 */
 	const FAnimationEvaluator& GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent);
+	
+	/**
+	 * Returns and up-to-date evaluator to be queried and adds the post-evaluation task if it has not already been added.
+	 * Note that calling this function will actually evaluate the animation and the post-evaluation tasks if the evaluator has been previously dirtied.
+	 */
+	const FAnimationEvaluator& GetEvaluator(USkeletalMeshComponent* InSkeletalMeshComponent, const FAnimationEvaluationTask& InTask);
 
 private:
 	FAnimationEvaluationCache() = default;

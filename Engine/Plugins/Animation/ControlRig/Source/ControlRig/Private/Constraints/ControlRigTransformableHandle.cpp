@@ -127,16 +127,16 @@ void UTransformableControlHandle::PreEvaluate(const bool bTick) const
 		}
 	}
 
-	if (!bTick)
-	{
-		return ControlRig->Evaluate_AnyThread();
-	}
-	
 	if (TransformableHandleUtils::SkipTicking())
 	{
 		// TODO test UControlRigComponent with FAnimationEvaluationCache 
-		TransformableHandleUtils::EvaluateComponent( GetSkeletalMesh() );
+		TransformableHandleUtils::EvaluateComponent(GetSkeletalMesh(), GetEvaluationTask());
 		return;
+	}
+	
+	if (!bTick)
+	{
+		return ControlRig->Evaluate_AnyThread();
 	}
 
 	// else full tick
@@ -238,11 +238,16 @@ FTransform UTransformableControlHandle::GetGlobalTransform() const
 		return FTransform::Identity;
 	}
 
+	const FTransform& ComponentTransform = BoundComponent->GetComponentTransform();
+	if (TransformableHandleUtils::SkipTicking())
+	{
+		TransformableHandleUtils::EvaluateComponent( GetSkeletalMesh(), GetEvaluationTask() );
+		return Cache * ComponentTransform;
+	}
+
 	const FRigElementKey& ControlKey = ControlElement->GetKey();
 	const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 	const int32 CtrlIndex = Hierarchy->GetIndex(ControlKey);
-
-	const FTransform& ComponentTransform = BoundComponent->GetComponentTransform();
 	return Hierarchy->GetGlobalTransform(CtrlIndex) * ComponentTransform;
 }
 
@@ -472,6 +477,46 @@ FRigControlElement* UTransformableControlHandle::GetControlElement() const
 	}
 
 	return ControlRig->FindControl(ControlName);
+}
+
+const UE::Anim::FAnimationEvaluationTask& UTransformableControlHandle::GetEvaluationTask() const
+{
+	const FRigControlElement* Control = GetControlElement();
+	if (!Control)
+	{
+		EvaluationTask = UE::Anim::FAnimationEvaluationTask();
+		return EvaluationTask;
+	}
+
+	USkeletalMeshComponent* SkeletalMeshComponent = GetSkeletalMesh();
+	if (!SkeletalMeshComponent)
+	{
+		EvaluationTask = UE::Anim::FAnimationEvaluationTask();
+		return EvaluationTask;
+	}
+
+	if (!EvaluationTask.Guid.IsValid())
+	{
+		EvaluationTask.Guid = FGuid::NewGuid();
+	}
+
+	if (EvaluationTask.SkeletalMeshComponent != SkeletalMeshComponent)
+	{
+		EvaluationTask.SkeletalMeshComponent = SkeletalMeshComponent;
+
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		const int32 CtrlIndex = Hierarchy->GetIndex(Control->GetKey());
+		FTransform &CacheRef = Cache;
+		EvaluationTask.PostEvaluationFunction = [&CacheRef, CtrlIndex, WeakHierarchy = TWeakObjectPtr<URigHierarchy>(Hierarchy)]()
+		{
+			if (WeakHierarchy.IsValid())
+			{
+				CacheRef = WeakHierarchy->GetGlobalTransform(CtrlIndex);
+			}
+		};
+	}
+	
+	return EvaluationTask;
 }
 
 void UTransformableControlHandle::UnregisterDelegates() const

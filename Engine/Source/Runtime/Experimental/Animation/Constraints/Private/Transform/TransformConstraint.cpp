@@ -434,9 +434,19 @@ void UTickableTransformConstraint::Evaluate(bool bTickHandlesAlso) const
 {
 	if (IsFullyActive())
 	{
-		if (bTickHandlesAlso && !TransformableHandleUtils::SkipTicking())
+		if (bTickHandlesAlso)
 		{
-			ParentTRSHandle->TickTarget();
+			if (TransformableHandleUtils::SkipTicking())
+			{
+				if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ParentTRSHandle->GetTarget()))
+				{
+					TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
+				}
+			}
+			else
+			{
+				ParentTRSHandle->TickTarget();
+			}
 		}
 		Super::Evaluate();
 	}

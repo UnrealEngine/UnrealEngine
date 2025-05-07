@@ -24,4 +24,9 @@ namespace TransformableHandleUtils
 	
 	/** Returns an updated version of InSceneComponent's animation evaluator. */
 	CONSTRAINTS_API const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent);
+	
+	/** Returns an updated version of InSceneComponent's animation evaluator and adds the input post-evaluation task if not alread added. */
+	CONSTRAINTS_API const UE::Anim::FAnimationEvaluator& EvaluateComponent(
+		USceneComponent* InSceneComponent,
+		const UE::Anim::FAnimationEvaluationTask& InTask);
 }

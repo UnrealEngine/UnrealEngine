@@ -111,5 +111,16 @@ const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneC
 	static const UE::Anim::FAnimationEvaluator Invalid(nullptr);
 	return Invalid;
 }
-	
+
+CONSTRAINTS_API const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent, const UE::Anim::FAnimationEvaluationTask& InTask)
+{
+	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
+	{
+		return UE::Anim::FAnimationEvaluationCache::Get().GetEvaluator(SkeletalMeshComponent, InTask);
+	}
+
+	static const UE::Anim::FAnimationEvaluator Invalid(nullptr);
+	return Invalid;
+}
+
 }

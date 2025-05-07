@@ -4,6 +4,7 @@
 
 #include "Transform/TransformableHandle.h"
 #include "Rigs/RigHierarchyDefines.h"
+#include "Transform/AnimationEvaluation.h"
 
 #include "ControlRigTransformableHandle.generated.h"
 
@@ -150,6 +151,11 @@ private:
 
 	/** Returns the control that this handle wraps. */
 	FRigControlElement* GetControlElement() const;
+
+	/** Returns an post-evaluation task that can be added to the animation evaluator. */
+	const UE::Anim::FAnimationEvaluationTask& GetEvaluationTask() const;
+	mutable UE::Anim::FAnimationEvaluationTask EvaluationTask;
+	mutable FTransform Cache = FTransform::Identity;
 };
 
 #undef UE_API
