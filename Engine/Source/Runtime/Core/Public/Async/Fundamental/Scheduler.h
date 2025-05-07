@@ -228,21 +228,11 @@ namespace LowLevelTasks
 		UE_NONCOPYABLE(FOversubscriptionScope);
 
 	public:
-		FOversubscriptionScope(bool bCondition = true)
+		explicit FOversubscriptionScope(bool bCondition = true)
 		{
-			if (bCondition && Private::FOversubscriptionTls::IsOversubscriptionAllowed())
+			if (bCondition)
 			{
-				bIncrementOversubscriptionEmitted = true;
-
-#if CPUPROFILERTRACE_ENABLED
-				if (CpuChannel)
-				{
-					static uint32 OversubscriptionTraceId = FCpuProfilerTrace::OutputEventType("Oversubscription");
-					FCpuProfilerTrace::OutputBeginEvent(OversubscriptionTraceId);
-					bCpuBeginEventEmitted = true;
-				}
-#endif
-				FScheduler::Get().IncrementOversubscription();
+				TryIncrementOversubscription();
 			}
 		}
 
@@ -250,18 +240,14 @@ namespace LowLevelTasks
 		{
 			if (bIncrementOversubscriptionEmitted)
 			{
-				FScheduler::Get().DecrementOversubscription();
-
-#if CPUPROFILERTRACE_ENABLED
-				if (bCpuBeginEventEmitted)
-				{
-					FCpuProfilerTrace::OutputEndEvent();
-					bCpuBeginEventEmitted = false;
-				}
-#endif
+				DecrementOversubscription();
 			}
 		}
+
 	private:
+		CORE_API void TryIncrementOversubscription();
+		CORE_API void DecrementOversubscription();
+
 		bool bIncrementOversubscriptionEmitted = false;
 		bool bCpuBeginEventEmitted = false;
 	};

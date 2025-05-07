@@ -33,6 +33,38 @@ namespace LowLevelTasks
 		return bIsOversubscriptionAllowed;
 	}
 
+	FORCENOINLINE void FOversubscriptionScope::TryIncrementOversubscription()
+	{
+		if (Private::FOversubscriptionTls::IsOversubscriptionAllowed())
+		{
+		#if CPUPROFILERTRACE_ENABLED
+			if (CpuChannel)
+			{
+				static uint32 OversubscriptionTraceId = FCpuProfilerTrace::OutputEventType("Oversubscription");
+				FCpuProfilerTrace::OutputBeginEvent(OversubscriptionTraceId);
+				bCpuBeginEventEmitted = true;
+			}
+		#endif
+
+			bIncrementOversubscriptionEmitted = true;
+			FScheduler::Get().IncrementOversubscription();
+		}
+	}
+
+	FORCENOINLINE void FOversubscriptionScope::DecrementOversubscription()
+	{
+		FScheduler::Get().DecrementOversubscription();
+		bIncrementOversubscriptionEmitted = false;
+
+	#if CPUPROFILERTRACE_ENABLED
+		if (bCpuBeginEventEmitted)
+		{
+			FCpuProfilerTrace::OutputEndEvent();
+			bCpuBeginEventEmitted = false;
+		}
+	#endif
+	}
+
 	FORCENOINLINE FSchedulerTls::FTlsValues& FSchedulerTls::GetTlsValuesRef()
 	{
 		return *TlsValuesHolder.TlsValues;
