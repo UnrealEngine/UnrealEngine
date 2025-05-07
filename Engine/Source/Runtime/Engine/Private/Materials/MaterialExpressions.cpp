@@ -15244,6 +15244,17 @@ void UMaterialFunctionInstance::UpdateParameterSet()
 						}
 					}
 				}
+				else if (const UMaterialExpressionEnumerationParameter* EnumerationParameter = Cast<const UMaterialExpressionEnumerationParameter>(FunctionExpression))
+				{
+					for (FEnumerationParameterValue& EnumerationParameterValue : EnumerationParameterValues)
+					{
+						if (EnumerationParameterValue.ExpressionGUID == EnumerationParameter->ExpressionGUID)
+						{
+							EnumerationParameterValue.ParameterInfo.Name = EnumerationParameter->ParameterName;
+							break;
+						}
+					}
+				}
 			}
 		}
 	}
@@ -15260,6 +15271,7 @@ void UMaterialFunctionInstance::OverrideMaterialInstanceParameterValues(UMateria
 	Instance->RuntimeVirtualTextureParameterValues = RuntimeVirtualTextureParameterValues;
 	Instance->SparseVolumeTextureParameterValues = SparseVolumeTextureParameterValues;
 	Instance->FontParameterValues = FontParameterValues;
+	Instance->EnumerationParameterValues = EnumerationParameterValues;
 
 	// Static parameters
 	FStaticParameterSet StaticParametersOverride = Instance->GetStaticParameters();
@@ -15483,6 +15495,7 @@ bool UMaterialFunctionInstance::GetParameterOverrideValue(EMaterialParameterType
 	case EMaterialParameterType::Font: bResult = GameThread_GetParameterValue(FontParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::StaticSwitch: bResult = GameThread_GetParameterValue(StaticSwitchParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::StaticComponentMask: bResult = GameThread_GetParameterValue(StaticComponentMaskParameterValues, ParameterInfo, OutResult); break;
+	case EMaterialParameterType::Enumeration: bResult = GameThread_GetParameterValue(EnumerationParameterValues, ParameterInfo, OutResult); break;
 	default: checkNoEntry(); break;
 	}
 
