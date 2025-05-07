@@ -19,7 +19,7 @@ static bool	bDebugGraph = false;
 static FAutoConsoleVariableRef CVarDebugEvaluationGraph(
 	TEXT("Constraints.DebugEvaluationGraph"),
 	bDebugGraph,
-	TEXT("Print debug info about constraitns evaluation graph.") );
+	TEXT("Print debug info about constraints evaluation graph.") );
 	
 }
 
@@ -191,7 +191,14 @@ void FConstraintsEvaluationGraph::Evaluate(FConstraintNode* InNode)
 		return;
 	}
 
+	if (InNode->bEvaluating)
+	{
+		return;
+	}
+	
 	// evaluate
+	TGuardValue<bool> ReentrantGuard(InNode->bEvaluating, true);
+	
 	if (Constraint->IsFullyActive() && InNode->ConstraintTick->IsTickFunctionRegistered() && InNode->ConstraintTick->IsTickFunctionEnabled())
 	{
 		Constraint->Evaluate();

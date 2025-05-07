@@ -28,8 +28,11 @@ struct FConstraintNode
 	TSet<uint32> Parents;
 	TSet<uint32> Children;
 
-	/* internal hierarchy representing dependencies at the nodes level (indices here represent the nodes' NodeIndex)*/
+	/* Whether this node needs to be evaluated on the next flush. */
 	bool bMarkedForEvaluation = false;
+	
+	/* Whether this node is currently being evaluated (used to avoid re-entrant evaluations). */
+	bool bEvaluating = false;
 };
 
 /**
