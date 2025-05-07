@@ -26,7 +26,6 @@ private:
 	void InitTextStyles();
 	void InitRowStyles();
 	void InitButtonStyles();
-	void InitToolbarStyles();
 	void InitInlineDynamicInputBrushes();
 	void InitSystemOverviewMisc();
 	void InitIcons();

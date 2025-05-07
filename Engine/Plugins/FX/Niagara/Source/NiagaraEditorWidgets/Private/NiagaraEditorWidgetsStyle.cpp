@@ -71,7 +71,6 @@ FNiagaraEditorWidgetsStyle::FNiagaraEditorWidgetsStyle() : FSlateStyleSet("Niaga
 	InitTextStyles();
 	InitRowStyles();
 	InitButtonStyles();
-	InitToolbarStyles();
 	InitInlineDynamicInputBrushes();
 	InitSystemOverviewMisc();
 	InitIcons();
@@ -430,18 +429,6 @@ void FNiagaraEditorWidgetsStyle::InitButtonStyles()
 	Set("NiagaraEditor.SystemOverview.InlineParameterButton.Enum", InlineParameterButtonStyleEnum);
 	Set("NiagaraEditor.SystemOverview.InlineParameterButton.NoTint", InlineParameterButtonStyleNoTint);
 	Set("NiagaraEditor.SystemOverview.InlineParameterButton.Icon", InlineParameterButtonStyleIcon);
-}
-
-void FNiagaraEditorWidgetsStyle::InitToolbarStyles()
-{
-	FToolBarStyle SlimToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
-	SlimToolbarStyle
-		.SetBackgroundPadding(FMargin(4.0f, 0.0f))
-		.SetIconSize(Icon16x16);
-	SlimToolbarStyle.ToggleButton
-		.SetPadding(FMargin(8.0f, 2.0f));
-	SlimToolbarStyle.SetBlockPadding(FMargin(2, 0));
-	Set("NiagaraEditor.CurveDetails.SlimToolBar", SlimToolbarStyle);
 }
 
 void FNiagaraEditorWidgetsStyle::InitInlineDynamicInputBrushes()

@@ -1313,7 +1313,7 @@ void FNiagaraDataInterfaceCurveDetailsBase::CustomizeDetails(IDetailLayoutBuilde
 	}
 
 	FToolBarBuilder ToolBarBuilder(CurveEditor->GetCommands(), FMultiBoxCustomization::None, nullptr, true);
-	ToolBarBuilder.SetStyle(&FNiagaraEditorWidgetsStyle::Get(), "NiagaraEditor.CurveDetails.SlimToolBar");
+	ToolBarBuilder.SetStyle(&FAppStyle::Get(), "CurveEditorToolBar");
 
 	ToolBarBuilder.AddComboButton(
 		FUIAction(), 
