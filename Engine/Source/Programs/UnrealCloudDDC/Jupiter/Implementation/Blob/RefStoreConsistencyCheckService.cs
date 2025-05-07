@@ -107,6 +107,19 @@ namespace Jupiter.Implementation
 						}
 					}
 				}
+				if (_settings.CurrentValue.CheckRefStorePartialObjects)
+				{
+					// check if any ref can be found by listing but not when explicitly looked up, indicates it doesn't contain all the expected fields and thus is a partial record that should be removed to fix bugs with how TTL was set when is_finalized was updated
+					try
+					{
+						await _referencesStore.GetAsync(ns, bucket, refId, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.BypassCache, cancellationToken);
+					}
+					catch (RefNotFoundException)
+					{
+						_logger.LogWarning("Partial record {Namespace} {Bucket} {Name} found. Deleting.", ns, bucket, refId);
+						await _referencesStore.DeleteAsync(ns, bucket, refId, cancellationToken);
+					}
+				}
 				Interlocked.Increment(ref countOfRefsChecked);
 			}
 

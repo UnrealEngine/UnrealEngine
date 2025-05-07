@@ -204,7 +204,22 @@ namespace Jupiter.Implementation
 		{
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.finalize").SetAttribute("resource.name", $"{ns}.{bucket}.{name}");
 
-			await _mapper.UpdateAsync<ScyllaObject>("SET is_finalized=true WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), name.ToString());
+			int? ttl = null;
+			NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
+			NamespacePolicy.StoragePoolGCMethod gcMethod = policy.GcMethod ?? NamespacePolicy.StoragePoolGCMethod.LastAccess;
+			if (gcMethod == NamespacePolicy.StoragePoolGCMethod.TTL)
+			{
+				ttl = (int)policy.DefaultTTL.TotalSeconds;
+			}
+
+			if (ttl != null)
+			{
+				await _mapper.UpdateAsync<ScyllaObject>("USING TTL ? SET is_finalized=true WHERE namespace=? AND bucket=? AND name=?", ttl.Value, ns.ToString(), bucket.ToString(), name.ToString());
+			}
+			else
+			{
+				await _mapper.UpdateAsync<ScyllaObject>("SET is_finalized=true WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), name.ToString());
+			}
 		}
 
 		public async Task<DateTime?> GetLastAccessTimeAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
@@ -661,7 +676,6 @@ namespace Jupiter.Implementation
 				if (!refFound)
 				{
 					_logger.LogWarning("Namespace {Namespace} has no refs. Should be removed from tracking.", ns);
-
 
 					if (_settings.CurrentValue.CleanupOldTrackedState)
 					{

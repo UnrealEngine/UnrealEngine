@@ -295,6 +295,7 @@ namespace Jupiter
 		public bool RunBlobStoreConsistencyCheckOnRootStore { get; set; } = false;
 		public bool CheckRefStoreLastAccessTimeConsistency { get; set; } = false;
 		public bool CheckRefStoreRegionalConsistency { get; set; } = false;
+		public bool CheckRefStorePartialObjects { get; set; } = false;
 		public string[] RegionalConsistencyCheckNamespaces { get; set; } = Array.Empty<string>();
 		public bool EnableBlobReferenceChecks { get; set; } = false;
 	}
