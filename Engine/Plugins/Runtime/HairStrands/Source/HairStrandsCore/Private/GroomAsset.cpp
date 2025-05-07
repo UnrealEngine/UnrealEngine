@@ -3545,9 +3545,13 @@ bool UGroomAsset::IsVisible(int32 GroupIndex, int32 LODIndex) const
 bool UGroomAsset::IsDeformationEnable(int32 GroupIndex) const
 {
 	return 
-		(GetHairGroupsInterpolation().IsValidIndex(GroupIndex) && 
-		GetHairGroupsInterpolation()[GroupIndex].InterpolationSettings.GuideType == EGroomGuideType::Rigged) ||
+		(GetGuideType(GroupIndex) == EGroomGuideType::Rigged) ||
 		(GetHairGroupsPhysics().IsValidIndex(GroupIndex) &&	GetHairGroupsPhysics()[GroupIndex].SolverSettings.bEnableDeformation);
+}
+
+EGroomGuideType UGroomAsset::GetGuideType(int32 GroupIndex) const
+{
+	return GetHairGroupsInterpolation().IsValidIndex(GroupIndex) ? GetHairGroupsInterpolation()[GroupIndex].InterpolationSettings.GuideType : EGroomGuideType::Generated;
 }
 
 bool UGroomAsset::IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const 

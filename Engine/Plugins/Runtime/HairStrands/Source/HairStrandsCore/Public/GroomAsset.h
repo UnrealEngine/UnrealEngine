@@ -767,6 +767,7 @@ public:
 	UE_API bool IsGlobalInterpolationEnable(int32 GroupIndex, int32 LODIndex) const;
 	UE_API bool NeedsInterpolationData(int32 GroupIndex) const;
 	UE_API bool NeedsInterpolationData() const;
+	EGroomGuideType GetGuideType(int32 GroupIndex) const;
 
 	UE_API void UpdateHairGroupsInfo();
 	UE_API bool HasGeometryType(EGroomGeometryType Type) const;

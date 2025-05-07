@@ -1495,7 +1495,7 @@ bool UGroomComponent::IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const
 bool UGroomComponent::IsDeformationEnable(int32 GroupIndex) const
 {
 	// To enable deformation groom asset should allow it and we must have a mesh deformer locally or being register to a solver component
-	return GroomAsset->IsDeformationEnable(GroupIndex) && (GroomSolver || MeshDeformer);
+	return GroomAsset->IsDeformationEnable(GroupIndex) && (GroomSolver || MeshDeformer || GroomAsset->GetGuideType(GroupIndex) == EGroomGuideType::Rigged);
 }
 
 void UGroomComponent::ReleaseHairSimulation()
