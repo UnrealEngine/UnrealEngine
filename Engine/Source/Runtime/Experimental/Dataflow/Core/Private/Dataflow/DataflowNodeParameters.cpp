@@ -22,7 +22,7 @@ namespace UE::Dataflow
 
 	void FContextPerfData::Accumulate(const FDataflowConnection* Connection, uint64 TotalTime, uint64 ExternalTime)
 	{
-		if (Connection && bEnabled)
+		if (Connection)
 		{
 			FData& Data = DataPerOutput.FindOrAdd(Connection->GetGuid());
 			Data.ExclusiveTimeMs = FMath::Max(Data.ExclusiveTimeMs, (float)FPlatformTime::ToMilliseconds64(TotalTime - ExternalTime));
