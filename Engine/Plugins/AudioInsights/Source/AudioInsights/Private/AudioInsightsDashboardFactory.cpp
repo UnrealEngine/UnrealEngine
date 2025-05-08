@@ -305,7 +305,13 @@ namespace UE::Audio::Insights
 			.BorderBackgroundColor(FLinearColor(0.2f, 0.2f, 0.2f, 0.8f))
 			.Visibility_Lambda([]() -> EVisibility
 			{
-				IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+				FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr();
+				if (AudioInsightsModulePtr == nullptr)
+				{
+					return EVisibility::Hidden;
+				}
+
+				IAudioInsightsTraceModule& TraceModule = AudioInsightsModulePtr->GetTraceModule();
 				return TraceModule.AudioChannelsCanBeManuallyEnabled() ? EVisibility::Visible : EVisibility::Hidden;
 			})
 			[
@@ -325,7 +331,13 @@ namespace UE::Audio::Insights
 					SNew(STextBlock)
 					.Text_Lambda([]()
 					{
-						IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+						FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr();
+						if (AudioInsightsModulePtr == nullptr)
+						{
+							return FText::GetEmpty();
+						}
+
+						IAudioInsightsTraceModule& TraceModule = AudioInsightsModulePtr->GetTraceModule();
 						return TraceModule.TraceControllerIsAvailable() ? NoTracesEnabledWarning : TraceControllerUnavailabledWarning;
 					})
 				]
@@ -338,7 +350,13 @@ namespace UE::Audio::Insights
 					SNew(STextBlock)
 					.Text_Lambda([]()
 					{
-						IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+						FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr();
+						if (AudioInsightsModulePtr == nullptr)
+						{
+							return FText::GetEmpty();
+						}
+
+						IAudioInsightsTraceModule& TraceModule = AudioInsightsModulePtr->GetTraceModule();
 						return TraceModule.TraceControllerIsAvailable() ? EnableThemNowText : TryEnablingMessagingText;
 					})
 				]
@@ -371,7 +389,14 @@ namespace UE::Audio::Insights
 			.ContentPadding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
 			.Visibility_Lambda([]() -> EVisibility
 			{
-				IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+				FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr();
+				if (AudioInsightsModulePtr == nullptr)
+				{
+					return EVisibility::Hidden;
+				}
+
+				IAudioInsightsTraceModule& TraceModule = AudioInsightsModulePtr->GetTraceModule();
+
 				return TraceModule.TraceControllerIsAvailable() ? EVisibility::Visible : EVisibility::Hidden;
 			})
 			.Content()

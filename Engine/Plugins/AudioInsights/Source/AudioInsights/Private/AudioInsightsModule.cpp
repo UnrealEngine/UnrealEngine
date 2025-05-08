@@ -105,6 +105,16 @@ namespace UE::Audio::Insights
 		return static_cast<FAudioInsightsModule&>(FModuleManager::LoadModuleChecked<IAudioInsightsModule>("AudioInsights"));
 	}
 
+	FAudioInsightsModule* FAudioInsightsModule::GetModulePtr()
+	{
+		if (IAudioInsightsModule* AudioInsightsModulePtr = FModuleManager::LoadModulePtr<IAudioInsightsModule>("AudioInsights"))
+		{
+			return static_cast<FAudioInsightsModule*>(AudioInsightsModulePtr);
+		}
+
+		return nullptr;
+	}
+
 	TSharedRef<FDashboardFactory> FAudioInsightsModule::GetDashboardFactory()
 	{
 		return DashboardFactory->AsShared();

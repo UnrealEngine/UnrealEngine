@@ -35,6 +35,7 @@ namespace UE::Audio::Insights
 		virtual ::Audio::FDeviceId GetDeviceId() const override;
 
 		static FAudioInsightsModule& GetChecked();
+		static FAudioInsightsModule* GetModulePtr();
 		virtual IAudioInsightsTraceModule& GetTraceModule() override;
 
 #if !WITH_EDITOR
