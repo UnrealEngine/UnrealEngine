@@ -134,6 +134,9 @@ private:
 	/** Open the folder containing logs for the app. */
 	void OpenLogsFolder();
 
+	/** Open the help menu. */
+	void OpenAboutMenu();
+
 	/** Handles adding application modes that are registered after LLH has finished initialization. */
 	void OnModularFeatureRegistered(const FName& Type, class IModularFeature* ModularFeature);
 

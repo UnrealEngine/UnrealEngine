@@ -2,7 +2,7 @@
 
 #include "LiveLinkHub.h"
 
-
+#include "AboutScreen.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Clients/LiveLinkHubClientsController.h"
@@ -372,6 +372,7 @@ void FLiveLinkHub::MapToolkitCommands()
 	CommandList->MapAction(Commands.SaveConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfig),
 		FCanExecuteAction::CreateSP(this, &FLiveLinkHub::CanSaveConfig));
 	CommandList->MapAction(Commands.OpenLogsFolder, FExecuteAction::CreateSP(this, &FLiveLinkHub::OpenLogsFolder));
+	CommandList->MapAction(Commands.OpenAboutMenu, FExecuteAction::CreateSP(this, &FLiveLinkHub::OpenAboutMenu));
 
 	FLiveLinkHubApplication::MapToolkitCommands();
 }
@@ -447,6 +448,24 @@ void FLiveLinkHub::OpenLogsFolder()
 	const FString FileDirectory = FPaths::GetPath(AbsoluteFilePath);
 	FPlatformProcess::ExploreFolder(*FileDirectory);
 }
+
+void FLiveLinkHub::OpenAboutMenu()
+{
+	const FText AboutWindowTitle = LOCTEXT("AboutLiveLinkHub", "About Live Link Hub");
+
+	TSharedPtr<SWindow> AboutWindow =
+		SNew(SWindow)
+		.Title(AboutWindowTitle)
+		.ClientSize(FVector2D(720.f, 538.f))
+		.SupportsMaximize(false).SupportsMinimize(false)
+		.SizingRule(ESizingRule::FixedSize)
+		[
+			SNew(SAboutScreen)
+		];
+
+	FSlateApplication::Get().AddWindow(AboutWindow.ToSharedRef());
+}
+
 
 void FLiveLinkHub::OnModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)
 {
