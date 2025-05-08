@@ -56,8 +56,6 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
 	CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
 
-	GetOnWindowClosedEvent().AddSP(this, &SCineAssemblyConfigWindow::OnAssemblyWindowClosed);
-
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
 
 	SWindow::Construct(SWindow::FArguments()
@@ -108,20 +106,23 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 		]);
 }
 
-void SCineAssemblyConfigWindow::OnAssemblyWindowClosed(const TSharedRef<SWindow>& InWindow)
+SCineAssemblyConfigWindow::~SCineAssemblyConfigWindow()
 {
 	// Save the UI config settings for whether to display engine/plugin content
-	UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
+	if (UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>())
+	{
+		const bool bShowEngineContent = ContentBrowserSettings->GetDisplayEngineFolder();
+		const bool bShowPluginContent = ContentBrowserSettings->GetDisplayPluginFolders();
 
-	const bool bShowEngineContent = ContentBrowserSettings->GetDisplayEngineFolder();
-	const bool bShowPluginContent = ContentBrowserSettings->GetDisplayPluginFolders();
+		if (GConfig)
+		{
+			GConfig->SetBool(TEXT("NewCineAssemblyUI"), TEXT("bShowEngineContent"), bShowEngineContent, GEditorPerProjectIni);
+			GConfig->SetBool(TEXT("NewCineAssemblyUI"), TEXT("bShowPluginContent"), bShowPluginContent, GEditorPerProjectIni);
+		}
 
-	GConfig->SetBool(TEXT("NewCineAssemblyUI"), TEXT("bShowEngineContent"), bShowEngineContent, GEditorPerProjectIni);
-	GConfig->SetBool(TEXT("NewCineAssemblyUI"), TEXT("bShowPluginContent"), bShowPluginContent, GEditorPerProjectIni);
-	GConfig->Flush(false, GEditorPerProjectIni);
-
-	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContentCached);
-	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContentCached);
+		ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContentCached);
+		ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContentCached);
+	}
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()

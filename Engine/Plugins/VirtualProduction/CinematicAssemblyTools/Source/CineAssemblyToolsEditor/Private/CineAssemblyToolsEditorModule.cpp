@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Modules/ModuleManager.h"
+#include "CineAssemblyToolsEditorModule.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
@@ -12,9 +12,7 @@
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MoviePipelineQueue.h"
 #include "NamingTokensEngineSubsystem.h"
@@ -25,10 +23,9 @@
 #include "ToolMenus.h"
 #include "UI/SProductionWizard.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
-#include "Widgets/Docking/SDockTab.h"
+#include "UI/CineAssembly/SCineAssemblySchemaWindow.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "TakeRecorder/CineAssemblyTakeRecorderIntegration.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyToolsEditorModule"
 
@@ -36,55 +33,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogCineAssemblyToolsEditorModule, Log, All)
 
 static const FName ProductionWizardTabName("ProductionWizard");
 
-class FCineAssemblyToolsEditorModule : public IModuleInterface
-{
-public:
-
-	//~ Begin IModuleInterface interface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-	//~ End IModuleInterface interface
-
-private:
-	void OnPostEngineInit();
-
-	/** Spawns a nomad tab for the Production Wizard tool */
-	TSharedRef<SDockTab> SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs);
-
-	/** Spawns a nomad tab for an Assembly asset to edit its properties */
-	TSharedRef<SDockTab> SpawnAssemblyTab(const FSpawnTabArgs& SpawnTabArgs, UCineAssembly* Assembly);
-	TSharedRef<SDockTab> SpawnAssemblyTab(const FSpawnTabArgs& SpawnTabArgs, FGuid AssemblyGuid);
-	TSharedRef<SDockTab> SpawnAssemblyTab(const FSpawnTabArgs& SpawnTabArgs, TSharedPtr<SCineAssemblyEditWidget> Widget);
-
-	/** Add context menu actions */
-	void RegisterMenus();
-
-	/** Called whenever a job has its sequence set. */
-	void OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence);
-
-	/** Opens a window to edit the properties of the input assembly */
-	void OpenAssemblyForEdit(UCineAssembly* Assembly);
-
-	/** Returns the next available tab name in the map of managed tabs. If there are no available tabs, returns false */
-	bool TryGetNextAssemblyTab(FTabId& OutTabId);
-
-	/** Callback when an asset is deleted which allows us to check if it was a Cine Assembly and then close the tab for that Assembly (if one was open) */
-	void OnAssetDeleted(UObject* Object);
-
-private:
-	/** Manages all integration of Cinematic Assembly Tools with Take Recorder. */
-	TUniquePtr<FCineAssemblyTakeRecorderIntegration> TakeRecorderIntegration;
-
-	/** Map of TabIds to AssemblyIDs to track which assets are open in which tabs */
-	TMap<FTabId, FGuid> ManagedTabs;
-	const int32 MaxAssemblyTabs = 16;
-
-	static const FString OpenAssemblySection;
-
-	FDelegateHandle OnSequenceSetHandle;
-};
-
-const FString FCineAssemblyToolsEditorModule::OpenAssemblySection = TEXT("OpenAssemblyTabs");
+const FString FCineAssemblyToolsEditorModule::OpenTabSection = TEXT("CinematicAssemblyTools_OpenTabs");
 
 void FCineAssemblyToolsEditorModule::StartupModule()
 {
@@ -125,11 +74,15 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 
 	OnSequenceSetHandle = UMoviePipelineExecutorJob::OnSequenceSetEvent().AddRaw(this, &FCineAssemblyToolsEditorModule::OnSequenceSet);
 
-	// Initialize the map of managed tabs
-	for (int32 TabIndex = 0; TabIndex < MaxAssemblyTabs; ++TabIndex)
+	// Initialize the maps of managed tabs
+	constexpr int32 MaxAssetTabs = 16;
+	for (int32 TabIndex = 0; TabIndex < MaxAssetTabs; ++TabIndex)
 	{
 		const FString AssemblyTabName = FString::Printf(TEXT("CineAssemblyTab%d"), TabIndex);
-		ManagedTabs.Add(FTabId(*AssemblyTabName), FGuid());
+		ManagedAssemblyTabs.Add(FTabId(*AssemblyTabName), FGuid());
+
+		const FString SchemaTabName = FString::Printf(TEXT("CineAssemblySchemaTab%d"), TabIndex);
+		ManagedSchemaTabs.Add(FTabId(*SchemaTabName), FGuid());
 	}
 }
 
@@ -149,17 +102,30 @@ void FCineAssemblyToolsEditorModule::OnPostEngineInit()
 		}));
 
 	// Load any previously opened assembly tabs and register new nomad tab spawners for them so they can be properly restored in the layout.
-	for (TPair<FTabId, FGuid>& TabPair : ManagedTabs)
+	for (TPair<FTabId, FGuid>& TabPair : ManagedAssemblyTabs)
 	{
 		const FName TabName = TabPair.Key.TabType;
+		const FGuid AssetID = FindTabAssetInConfig(TabName);
 
-		FString GuidString;
-		if (GConfig->GetString(*OpenAssemblySection, *TabName.ToString(), GuidString, GEditorPerProjectIni))
+		if (AssetID.IsValid())
 		{
-			const FGuid AssemblyID = FGuid(GuidString);
-			TabPair.Value = AssemblyID;
+			TabPair.Value = AssetID;
 
-			FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateRaw(this, &FCineAssemblyToolsEditorModule::SpawnAssemblyTab, AssemblyID))
+			FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateRaw(this, &FCineAssemblyToolsEditorModule::SpawnAssemblyTab, AssetID))
+				.SetMenuType(ETabSpawnerMenuType::Hidden);
+		}
+	}
+
+	// Load any previously opened schema tabs and register new nomad tab spawners for them so they can be properly restored in the layout.
+	for (TPair<FTabId, FGuid>& TabPair : ManagedSchemaTabs)
+	{
+		const FName TabName = TabPair.Key.TabType;
+		const FGuid AssetID = FindTabAssetInConfig(TabName);
+
+		if (AssetID.IsValid())
+		{
+			TabPair.Value = AssetID;
+			FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateRaw(this, &FCineAssemblyToolsEditorModule::SpawnSchemaTab, AssetID))
 				.SetMenuType(ETabSpawnerMenuType::Hidden);
 		}
 	}
@@ -193,22 +159,9 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 		AssetRegistryModule->Get().OnInMemoryAssetDeleted().RemoveAll(this);
 	}
 
-	// Write out each managed tab that is associated with a valid Assembly to a config file so that we can restore them the next time the editor launches
-	GConfig->EmptySection(*OpenAssemblySection, GEditorPerProjectIni);
-	for (const TPair<FTabId, FGuid>& TabPair : ManagedTabs)
-	{
-		const FGuid AssemblyID = TabPair.Value;
-		if (AssemblyID.IsValid())
-		{
-			GConfig->AddToSection(*OpenAssemblySection, TabPair.Key.TabType, AssemblyID.ToString(), GEditorPerProjectIni);
-
-			if (TSharedPtr<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get())
-			{
-				GlobalTabManager->UnregisterNomadTabSpawner(TabPair.Key.TabType);
-			}
-		}
-	}
-	GConfig->Flush(false, GEditorPerProjectIni);
+	GConfig->EmptySection(*OpenTabSection, GEditorPerProjectIni);
+	SaveOpenTabs(ManagedAssemblyTabs);
+	SaveOpenTabs(ManagedSchemaTabs);
 }
 
 TSharedRef<SDockTab> FCineAssemblyToolsEditorModule::SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs)
@@ -244,15 +197,54 @@ TSharedRef<SDockTab> FCineAssemblyToolsEditorModule::SpawnAssemblyTab(const FSpa
 			Widget.ToSharedRef()
 		];
 
+	AssemblyTab->SetTabIcon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Assembly").GetIcon());
+
 	// Unregister the spawner and reset the map entry when the tab closes
 	const FTabId TabId = SpawnTabArgs.GetTabId();
 	AssemblyTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this, TabId](TSharedRef<SDockTab> Tab)
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(*TabId.ToString());
-			ManagedTabs[TabId].Invalidate();
+			ManagedAssemblyTabs[TabId].Invalidate();
 		}));
 
 	return AssemblyTab;
+}
+
+TSharedRef<SDockTab> FCineAssemblyToolsEditorModule::SpawnSchemaTab(const FSpawnTabArgs& SpawnTabArgs, FGuid SchemaGuid)
+{
+	TSharedPtr<SCineAssemblySchemaWindow> Widget = SNew(SCineAssemblySchemaWindow, SchemaGuid);
+	return SpawnSchemaTab(SpawnTabArgs, Widget);
+}
+
+TSharedRef<SDockTab> FCineAssemblyToolsEditorModule::SpawnSchemaTab(const FSpawnTabArgs& SpawnTabArgs, UCineAssemblySchema* Schema)
+{
+	TSharedPtr<SCineAssemblySchemaWindow> Widget = SNew(SCineAssemblySchemaWindow, Schema);
+	return SpawnSchemaTab(SpawnTabArgs, Widget);
+}
+
+TSharedRef<SDockTab> FCineAssemblyToolsEditorModule::SpawnSchemaTab(const FSpawnTabArgs& SpawnTabArgs, TSharedPtr<SCineAssemblySchemaWindow> Widget)
+{
+	TSharedRef<SDockTab> SchemaTab = SNew(SDockTab)
+		.TabRole(ETabRole::NomadTab)
+		.Label_Lambda([Widget]() -> FText
+			{
+				return FText::FromString(Widget->GetSchemaName());
+			})
+		[
+			Widget.ToSharedRef()
+		];
+
+	SchemaTab->SetTabIcon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Schema").GetIcon());
+
+	// Unregister the spawner and reset the map entry when the tab closes
+	const FTabId TabId = SpawnTabArgs.GetTabId();
+	SchemaTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this, TabId](TSharedRef<SDockTab> Tab)
+		{
+			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(*TabId.ToString());
+			ManagedSchemaTabs[TabId].Invalidate();
+		}));
+
+	return SchemaTab;
 }
 
 void FCineAssemblyToolsEditorModule::RegisterMenus()
@@ -307,7 +299,7 @@ void FCineAssemblyToolsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly
 {
 	// Check if the assembly is already open in one of the managed tabs, and if so, bring focus to the existing tab
 	const FGuid AssemblyID = Assembly->GetAssemblyGuid();
-	const FTabId* ExistingTab = ManagedTabs.FindKey(AssemblyID);
+	const FTabId* ExistingTab = ManagedAssemblyTabs.FindKey(AssemblyID);
 
 	if (ExistingTab)
 	{
@@ -317,8 +309,9 @@ void FCineAssemblyToolsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly
 
 	// Try to get the TabID for the next available tab in the map.
 	FTabId NewTabId;
-	if (!TryGetNextAssemblyTab(NewTabId))
+	if (!TryGetNextTab(ManagedAssemblyTabs, NewTabId))
 	{
+		UE_LOG(LogCineAssemblyToolsEditorModule, Warning, TEXT("The Cine Assembly tab could not be opened because the maximum number of Assembly tabs are already open."));
 		return;
 	}
 
@@ -328,13 +321,42 @@ void FCineAssemblyToolsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly
 
 	FGlobalTabmanager::Get()->TryInvokeTab(NewTabId);
 
-	ManagedTabs[NewTabId] = AssemblyID;
+	ManagedAssemblyTabs[NewTabId] = AssemblyID;
 }
 
-bool FCineAssemblyToolsEditorModule::TryGetNextAssemblyTab(FTabId& OutTabId)
+void FCineAssemblyToolsEditorModule::OpenSchemaForEdit(UCineAssemblySchema* Schema)
 {
-	// Find the first tab in the map that is not currently mapped to a valid assembly
-	for (const TPair<FTabId, FGuid>& TabPair : ManagedTabs)
+	// Check if the assembly is already open in one of the managed tabs, and if so, bring focus to the existing tab
+	const FGuid SchemaID = Schema->GetSchemaGuid();
+	const FTabId* ExistingTab = ManagedSchemaTabs.FindKey(SchemaID);
+
+	if (ExistingTab)
+	{
+		FGlobalTabmanager::Get()->TryInvokeTab(*ExistingTab);
+		return;
+	}
+
+	// Try to get the TabID for the next available tab in the map.
+	FTabId NewTabId;
+	if (!TryGetNextTab(ManagedSchemaTabs, NewTabId))
+	{
+		UE_LOG(LogCineAssemblyToolsEditorModule, Warning, TEXT("The Cine Assembly Schema tab could not be opened because the maximum number of Schema tabs are already open."));
+		return;
+	}
+
+	// Register a new spawner and invoke a new tab to edit the properties of the assembly asset
+	FTabSpawnerEntry& Tmp = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(NewTabId.TabType, FOnSpawnTab::CreateRaw(this, &FCineAssemblyToolsEditorModule::SpawnSchemaTab, Schema))
+		.SetMenuType(ETabSpawnerMenuType::Hidden);
+
+	FGlobalTabmanager::Get()->TryInvokeTab(NewTabId);
+
+	ManagedSchemaTabs[NewTabId] = SchemaID;
+}
+
+bool FCineAssemblyToolsEditorModule::TryGetNextTab(const TMap<FTabId, FGuid>& TabMap, FTabId& OutTabId)
+{
+	// Find the first tab in the map that is not currently mapped to a valid asset
+	for (const TPair<FTabId, FGuid>& TabPair : TabMap)
 	{
 		if (!TabPair.Value.IsValid())
 		{
@@ -343,26 +365,70 @@ bool FCineAssemblyToolsEditorModule::TryGetNextAssemblyTab(FTabId& OutTabId)
 		}
 	}
 
-	// If all tabs are currently mapped, we return false so that no new tab is opened
-	UE_LOG(LogCineAssemblyToolsEditorModule, Warning, TEXT("The Cine Assembly tab could not be opened because the maximum number of Assembly tabs are already open."));
 	return false;
+}
+
+FGuid FCineAssemblyToolsEditorModule::FindTabAssetInConfig(FName TabName)
+{
+	FString GuidString;
+	if (GConfig->GetString(*OpenTabSection, *TabName.ToString(), GuidString, GEditorPerProjectIni))
+	{
+		return FGuid(GuidString);
+	}
+	return FGuid();
+}
+
+void FCineAssemblyToolsEditorModule::SaveOpenTabs(const TMap<FTabId, FGuid>& TabMap)
+{
+	// Write out each managed tab that is associated with a valid asset to a config file so that we can restore them the next time the editor launches
+	for (const TPair<FTabId, FGuid>& TabPair : TabMap)
+	{
+		const FName TabName = TabPair.Key.TabType;
+		const FGuid AssetID = TabPair.Value;
+		if (AssetID.IsValid())
+		{
+			GConfig->AddToSection(*OpenTabSection, TabName, AssetID.ToString(), GEditorPerProjectIni);
+
+			if (TSharedPtr<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get())
+			{
+				GlobalTabManager->UnregisterNomadTabSpawner(TabName);
+			}
+		}
+	}
 }
 
 void FCineAssemblyToolsEditorModule::OnAssetDeleted(UObject* Object)
 {
+	// We only care about CineAssembly and CineAssemblySchema assets
+	if (!(Object->IsA(UCineAssembly::StaticClass()) || Object->IsA(UCineAssemblySchema::StaticClass())))
+	{
+		return;
+	}
+
+	// Find the tab matching the ID of the asset being deleted (if there is one)
+	FTabId AssetTabId;
 	if (const UCineAssembly* Assembly = Cast<UCineAssembly>(Object))
 	{
-		// Find the entry in the tab map matching the ID of the Assembly being deleted (if there is one)
-		if (const FTabId* OpenTabId = ManagedTabs.FindKey(Assembly->GetAssemblyGuid()))
+		if (const FTabId* OpenTabId = ManagedAssemblyTabs.FindKey(Assembly->GetAssemblyGuid()))
 		{
-			// Get the open tab that is already open for this assembly and then close it. 
-			constexpr bool bInvokeAsInactive = true;
-			if (TSharedPtr<SDockTab> AssemblyTab = FGlobalTabmanager::Get()->TryInvokeTab(*OpenTabId, bInvokeAsInactive))
-			{
-				AssemblyTab->RequestCloseTab();
-			}
+			AssetTabId = *OpenTabId;
+		}
+	}
+	else if (const UCineAssemblySchema* Schema = Cast<UCineAssemblySchema>(Object))
+	{
+		if (const FTabId* OpenTabId = ManagedSchemaTabs.FindKey(Schema->GetSchemaGuid()))
+		{
+			AssetTabId = *OpenTabId;
+		}
+	}
 
-			return;
+	// Get the already opened tab and close it
+	if (!AssetTabId.TabType.IsNone())
+	{
+		constexpr bool bInvokeAsInactive = true;
+		if (TSharedPtr<SDockTab> AssetTab = FGlobalTabmanager::Get()->TryInvokeTab(AssetTabId, bInvokeAsInactive))
+		{
+			AssetTab->RequestCloseTab();
 		}
 	}
 }

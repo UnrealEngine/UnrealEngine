@@ -27,8 +27,19 @@ bool UCineAssemblySchemaFactory::ConfigureProperties()
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
 	const FString CurrentPath = ContentBrowser.GetCurrentPath().GetInternalPathString();
 
-	TSharedRef<SCineAssemblySchemaWindow> CineAssemblySchemaWindow = SNew(SCineAssemblySchemaWindow, CurrentPath);
-	FSlateApplication::Get().AddWindow(CineAssemblySchemaWindow);
+	TSharedRef<SCineAssemblySchemaWindow> SchemaWidget = SNew(SCineAssemblySchemaWindow, CurrentPath);
+
+	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
+
+	TSharedRef<SWindow> NewSchemaWindow = SNew(SWindow)
+		.Title(NSLOCTEXT("CineAssemblySchemaFactory", "WindowTitleCreateNew", "Create Assembly Schema"))
+		.SizingRule(ESizingRule::UserSized)
+		.ClientSize(DefaultWindowSize)
+		.SupportsMaximize(false)
+		.SupportsMinimize(false);
+
+	NewSchemaWindow->SetContent(SchemaWidget);
+	FSlateApplication::Get().AddWindow(NewSchemaWindow);
 
 	return false;
 }

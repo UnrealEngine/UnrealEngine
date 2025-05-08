@@ -38,27 +38,53 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, const FStrin
 {
 	// Create a new transient CineAssemblySchema to configure in the UI.
 	// If the configuration is successful, this will turn into the persistent object created by the factory.
-	UCineAssemblySchema* NewSchema = NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient);
+	SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(NewObject<UCineAssemblySchema>(GetTransientPackage(), NAME_None, RF_Transient));
+	Mode = ESchemaConfigMode::CreateNew;
+
 	CreateAssetPath = InCreateAssetPath;
 
-	Construct(InArgs, NewSchema, ESchemaConfigMode::CreateNew);
+	ChildSlot [ BuildUI() ];
 }
 
-void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema, ESchemaConfigMode InConfigMode)
+void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema)
 {
 	SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(InSchema);
-	Mode = InConfigMode;
+	Mode = ESchemaConfigMode::Edit;
 
-	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
+	ChildSlot [ BuildUI() ];
+}
 
-	FText WindowTitle;
-	if (Mode == ESchemaConfigMode::CreateNew)
+void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, FGuid InSchemaGuid)
+{
+	Mode = ESchemaConfigMode::Edit;
+
+	// The UI will be temporary because no CineAssemblySchema has been found yet
+	ChildSlot [ BuildUI() ];
+
+	// If the asset registry is still scanning assets, add a callback to find the schema asset matching the input GUID and update this widget once the scan is finished.
+	// Otherwise, we can find the schema asset and update the UI immediately. 
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	if (AssetRegistryModule.Get().IsLoadingAssets())
 	{
-		WindowTitle = LOCTEXT("WindowTitleCreateNew", "Create Assembly Schema");
+		AssetRegistryModule.Get().OnFilesLoaded().AddSP(this, &SCineAssemblySchemaWindow::FindSchema, InSchemaGuid);
 	}
-	else if (Mode == ESchemaConfigMode::Edit)
+	else
 	{
-		WindowTitle = LOCTEXT("WindowTitleEdit", "Edit Assembly Schema");
+		FindSchema(InSchemaGuid);
+	}
+}
+
+TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
+{
+	// Build a temporary UI to display while waiting for the schema to be loaded
+	if (!SchemaToConfigure)
+	{
+		return SNew(SBorder)
+			.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("Borders.PanelNoBorder"))
+			.Padding(8.0f)
+			[
+				SNew(STextBlock).Text(LOCTEXT("LoadingSchemaText", "Loading Cine Assembly Schema..."))
+			];
 	}
 
 	// Initialize the content tree view with the current list of assets and folders saved in the schema
@@ -78,54 +104,100 @@ void SCineAssemblySchemaWindow::Construct(const FArguments& InArgs, UCineAssembl
 	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContent);
 	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContent);
 
-	GetOnWindowClosedEvent().AddSP(this, &SCineAssemblySchemaWindow::OnSchemaWindowClosed);
-
-	SWindow::Construct(SWindow::FArguments()
-		.Title(WindowTitle)
-		.SizingRule(ESizingRule::UserSized)
-		.ClientSize(DefaultWindowSize)
-		.SupportsMaximize(false)
-		.SupportsMinimize(false)
+	return SNew(SBorder)
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
 		[
-			SNew(SBorder)
-				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
 				[
-					SNew(SVerticalBox)
+					SNew(SSplitter)
+						.Orientation(Orient_Horizontal)
+						.PhysicalSplitterHandleSize(2.0f)
 
-					+ SVerticalBox::Slot()
+					+ SSplitter::Slot()
+						.Value(0.2f)
 						[
-							SNew(SSplitter)
-								.Orientation(Orient_Horizontal)
-								.PhysicalSplitterHandleSize(2.0f)
-
-							+ SSplitter::Slot()
-								.Value(0.2f)
-								[
-									MakeMenuPanel()
-								]
-
-							+ SSplitter::Slot()
-								.Value(0.8f)
-								[
-									MakeContentPanel()
-								]
+							MakeMenuPanel()
 						]
 
-					+ SVerticalBox::Slot()
-						.AutoHeight()
+					+ SSplitter::Slot()
+						.Value(0.8f)
 						[
-							SNew(SSeparator)
-								.Orientation(Orient_Horizontal)
-								.Thickness(2.0f)
-						]
-
-					+ SVerticalBox::Slot()
-						.AutoHeight()
-						[
-							MakeButtonsPanel()
+							MakeContentPanel()
 						]
 				]
-		]);
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SSeparator)
+						.Orientation(Orient_Horizontal)
+						.Thickness(2.0f)
+				]
+
+			+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MakeButtonsPanel()
+				]
+		];
+}
+
+SCineAssemblySchemaWindow::~SCineAssemblySchemaWindow()
+{
+	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
+	{
+		AssetRegistryModule->Get().OnFilesLoaded().RemoveAll(this);
+	}
+
+	// Save the UI config settings for whether to display engine/plugin content
+	if (UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>())
+	{
+		const bool bShowEngineContent = ContentBrowserSettings->GetDisplayEngineFolder();
+		const bool bShowPluginContent = ContentBrowserSettings->GetDisplayPluginFolders();
+		
+		if (GConfig)
+		{
+			GConfig->SetBool(TEXT("NewCineAssemblySchemaUI"), TEXT("bShowEngineContent"), bShowEngineContent, GEditorPerProjectIni);
+			GConfig->SetBool(TEXT("NewCineAssemblySchemaUI"), TEXT("bShowPluginContent"), bShowPluginContent, GEditorPerProjectIni);
+		}
+
+		ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContentCached);
+		ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContentCached);
+	}
+}
+
+void SCineAssemblySchemaWindow::FindSchema(FGuid SchemaID)
+{
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+
+	// The only search criterion for the asset search is for an asset with an SchemaID matching the input GUID
+	const TMultiMap<FName, FString> TagValues = { { UCineAssemblySchema::SchemaGuidPropertyName, SchemaID.ToString() } };
+
+	TArray<FAssetData> SchemaAssets;
+	AssetRegistryModule.Get().GetAssetsByTagValues(TagValues, SchemaAssets);
+
+	// The Schema ID is unique, so at most one asset should ever be found
+	if (SchemaAssets.Num() > 0)
+	{
+		SchemaToConfigure = TStrongObjectPtr<UCineAssemblySchema>(Cast<UCineAssemblySchema>(SchemaAssets[0].GetAsset()));
+
+		// Update the widget's UI
+		ChildSlot.DetachWidget();
+		ChildSlot.AttachWidget(BuildUI());
+	}
+}
+
+FString SCineAssemblySchemaWindow::GetSchemaName()
+{
+	if (SchemaToConfigure)
+	{
+		FString SchemaName;
+		SchemaToConfigure->GetName(SchemaName);
+		return SchemaName;
+	}
+	return TEXT("CineAssemblySchema");
 }
 
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
@@ -224,8 +296,16 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 									})
 								.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 									{
-										SchemaToConfigure->Modify();
-										SchemaToConfigure->SchemaName = InText.ToString();
+										if (SchemaToConfigure->SchemaName != InText.ToString())
+										{
+											SchemaToConfigure->Modify();
+											SchemaToConfigure->SchemaName = InText.ToString();
+
+											if (Mode == ESchemaConfigMode::Edit)
+											{
+												SchemaToConfigure->RenameAsset();
+											}
+										}
 									})
 						]
 				]
@@ -593,6 +673,8 @@ FReply SCineAssemblySchemaWindow::OnAddFolderClicked()
 
 	// Save a reference to this item so that when the tree is rebuilt, we can immediately start editing its name
 	MostRecentlyAddedItem = NewFolder;
+
+	UpdateFolderList();
 
 	TreeView->SetItemExpansion(SelectedTreeItem, true);
 	TreeView->RequestTreeRefresh();
@@ -1037,6 +1119,9 @@ void SCineAssemblySchemaWindow::OnTreeItemTextCommitted(const FText& InText, ETe
 		TreeItem->Parent->ChildAssets.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
 	}
 
+	UpdateFolderList();
+	UpdateAssetList();
+
 	TreeView->RequestTreeRefresh();
 }
 
@@ -1108,6 +1193,7 @@ void SCineAssemblySchemaWindow::DeleteTreeItem(TSharedPtr<FSchemaTreeItem> TreeI
 		if (ContainsRecursive(TreeItem, TopLevelAssemblyItem))
 		{
 			TreeItem->Parent->ChildAssets.Add(TopLevelAssemblyItem);
+			TopLevelAssemblyItem->Parent = TreeItem->Parent;
 		}
 
 		TreeItem->Parent->ChildFolders.Remove(TreeItem);
@@ -1116,6 +1202,10 @@ void SCineAssemblySchemaWindow::DeleteTreeItem(TSharedPtr<FSchemaTreeItem> TreeI
 	{
 		TreeItem->Parent->ChildAssets.Remove(TreeItem);
 	}
+
+	UpdateFolderList();
+	UpdateAssetList();
+
 	TreeView->RequestTreeRefresh();
 }
 
@@ -1143,7 +1233,17 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 	{
 		if (Mode == ESchemaConfigMode::Edit)
 		{
-			bPendingRename = true;
+			SchemaToConfigure->RenameAsset();
+		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, Key))
+	{
+		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+		UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
+
+		for (const FAssemblyMetadataDesc& MetadataDesc : SchemaToConfigure->AssemblyMetadata)
+		{
+			CineAssemblyNamingTokens->AddMetadataToken(MetadataDesc.Key);
 		}
 	}
 }
@@ -1152,35 +1252,28 @@ FReply SCineAssemblySchemaWindow::OnCreateAssetClicked()
 {
 	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure.Get(), CreateAssetPath);
 
-	RequestDestroyWindow();
+	TSharedPtr<SWindow> ContainingWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
+	if (ContainingWindow.IsValid())
+	{
+		ContainingWindow->RequestDestroyWindow();
+	}
+
 	return FReply::Handled();
 }
 
 FReply SCineAssemblySchemaWindow::OnCancelClicked()
 {
-	RequestDestroyWindow();
+	TSharedPtr<SWindow> ContainingWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
+	if (ContainingWindow.IsValid())
+	{
+		ContainingWindow->RequestDestroyWindow();
+	}
+
 	return FReply::Handled();
 }
 
-void SCineAssemblySchemaWindow::OnSchemaWindowClosed(const TSharedRef<SWindow>& InWindow)
+void SCineAssemblySchemaWindow::UpdateFolderList()
 {
-	if (bPendingRename)
-	{
-		SchemaToConfigure->RenameAsset();
-	}
-
-	// Add each metadata key to the list of supported naming tokens
-	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
-
-	for (const FAssemblyMetadataDesc& MetadataDesc : SchemaToConfigure->AssemblyMetadata)
-	{
-		CineAssemblyNamingTokens->AddMetadataToken(MetadataDesc.Key);
-	}
-
-	// Set the path of the top-level assembly
-	SchemaToConfigure->DefaultAssemblyPath = TopLevelAssemblyItem->Parent->Path;
-
 	// Update the schema's folder list
 	const TArray<FString> CachedFolderList = SchemaToConfigure->FoldersToCreate;
 
@@ -1192,31 +1285,23 @@ void SCineAssemblySchemaWindow::OnSchemaWindowClosed(const TSharedRef<SWindow>& 
 		SchemaToConfigure->Modify();
 		SchemaToConfigure->FoldersToCreate = FolderList;
 	}
+}
 
+void SCineAssemblySchemaWindow::UpdateAssetList()
+{
 	// Update the schema's asset list
 	const TArray<FString> CachedAssetList = SchemaToConfigure->SubsequencesToCreate;
 
 	TArray<FString> AssetList;
 	GetAssetListRecursive(RootItem, AssetList);
 
+	SchemaToConfigure->DefaultAssemblyPath = TopLevelAssemblyItem->Parent->Path;
+
 	if (AssetList != CachedAssetList)
 	{
 		SchemaToConfigure->Modify();
 		SchemaToConfigure->SubsequencesToCreate = AssetList;
 	}
-
-	// Save the UI config settings for whether to display engine/plugin content
-	UContentBrowserSettings* ContentBrowserSettings = GetMutableDefault<UContentBrowserSettings>();
-
-	const bool bShowEngineContent = ContentBrowserSettings->GetDisplayEngineFolder();
-	const bool bShowPluginContent = ContentBrowserSettings->GetDisplayPluginFolders();
-
-	GConfig->SetBool(TEXT("NewCineAssemblySchemaUI"), TEXT("bShowEngineContent"), bShowEngineContent, GEditorPerProjectIni);
-	GConfig->SetBool(TEXT("NewCineAssemblySchemaUI"), TEXT("bShowPluginContent"), bShowPluginContent, GEditorPerProjectIni);
-	GConfig->Flush(false, GEditorPerProjectIni);
-
-	ContentBrowserSettings->SetDisplayEngineFolder(bShowEngineContentCached);
-	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContentCached);
 }
 
 FReply SCineAssemblySchemaWindow::OnAssetRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -1348,6 +1433,9 @@ FReply SCineAssemblySchemaWindow::OnTreeRowAcceptDrop(const FDragDropEvent& InDr
 			SetChildrenPathRecursive(NewItem, NewItem->Path);
 			InItem->ChildFolders.Sort(UE::CineAssemblyTools::Private::SortTreeItems);
 		}
+
+		UpdateFolderList();
+		UpdateAssetList();
 
 		TreeView->SetItemExpansion(InItem, true);
 		TreeView->RequestTreeRefresh();

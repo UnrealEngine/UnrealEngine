@@ -26,6 +26,31 @@ const FName UCineAssembly::AssemblyGuidPropertyName = GET_MEMBER_NAME_CHECKED(UC
 UCineAssembly::UCineAssembly()
 {
 	MetadataJsonObject = MakeShared<FJsonObject>();
+}
+
+void UCineAssembly::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad | RF_WasLoaded) && !AssemblyGuid.IsValid())
+	{
+		AssemblyGuid = FGuid::NewGuid();
+	}
+}
+
+void UCineAssembly::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	if (!bDuplicateForPIE)
+	{
+		AssemblyGuid = FGuid::NewGuid();
+	}
+}
+
+void UCineAssembly::PostLoad()
+{
+	Super::PostLoad();
 
 	if (!AssemblyGuid.IsValid())
 	{

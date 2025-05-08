@@ -3,7 +3,7 @@
 #include "AssetDefinition_CineAssemblySchema.h"
 
 #include "CineAssemblySchema.h"
-#include "Framework/Application/SlateApplication.h"
+#include "CineAssemblyToolsEditorModule.h"
 #include "UI/CineAssembly/SCineAssemblySchemaWindow.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
@@ -60,8 +60,8 @@ EAssetCommandResult UAssetDefinition_CineAssemblySchema::OpenAssets(const FAsset
 		const FAssetData& SchemaAssetData = OpenArgs.Assets[0];
 		if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(SchemaAssetData.GetAsset()))
 		{
-			TSharedRef<SCineAssemblySchemaWindow> CineAssemblySchemaWindow = SNew(SCineAssemblySchemaWindow, Cast<UCineAssemblySchema>(CineAssemblySchema), ESchemaConfigMode::Edit);
-			FSlateApplication::Get().AddWindow(CineAssemblySchemaWindow);
+			FCineAssemblyToolsEditorModule& CineAssemblyToolsEditorModule = FModuleManager::GetModuleChecked<FCineAssemblyToolsEditorModule>("CineAssemblyToolsEditor");
+			CineAssemblyToolsEditorModule.OpenSchemaForEdit(CineAssemblySchema);
 		}
 	}
 

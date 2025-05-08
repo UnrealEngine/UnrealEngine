@@ -11,6 +11,7 @@
 #endif
 
 const FSoftObjectPath UCineAssemblySchema::DefaultThumbnailPath = FSoftObjectPath(TEXT("/CinematicAssemblyTools/DefaultSchemaThumbnail.DefaultSchemaThumbnail"));
+const FName UCineAssemblySchema::SchemaGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, SchemaGuid);
 
 UCineAssemblySchema::UCineAssemblySchema()
 {
@@ -22,6 +23,11 @@ UCineAssemblySchema::UCineAssemblySchema()
 	}
 }
 
+FGuid UCineAssemblySchema::GetSchemaGuid() const
+{
+	return SchemaGuid;
+}
+
 void UCineAssemblySchema::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
@@ -31,9 +37,34 @@ void UCineAssemblySchema::Serialize(FArchive& Ar)
 	}
 }
 
+void UCineAssemblySchema::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad | RF_WasLoaded) && !SchemaGuid.IsValid())
+	{
+		SchemaGuid = FGuid::NewGuid();
+	}
+}
+
+void UCineAssemblySchema::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	if (!bDuplicateForPIE)
+	{
+		SchemaGuid = FGuid::NewGuid();
+	}
+}
+
 void UCineAssemblySchema::PostLoad()
 {
 	Super::PostLoad();
+
+	if (!SchemaGuid.IsValid())
+	{
+		SchemaGuid = FGuid::NewGuid();
+	}
 
 	UpdateThumbnailBrush();
 }
@@ -69,13 +100,14 @@ void UCineAssemblySchema::RenameAsset()
 
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
-	const FSoftObjectPath OldObjectPath = FSoftObjectPath(this);
+	const FString PackagePath = FPackageName::GetLongPackagePath(GetOutermost()->GetName());
 
-	const FTopLevelAssetPath NewAssetPath(*GetPathName(), *SchemaName);
-	const FSoftObjectPath NewObjectPath(NewAssetPath);
+	TArray<FAssetRenameData> AssetsAndNames;
+	const bool bSoftReferenceOnly = false;
+	const bool bAlsoRenameLocalizedVariants = true;
+	AssetsAndNames.Emplace(FAssetRenameData(this, PackagePath, SchemaName, bSoftReferenceOnly, bAlsoRenameLocalizedVariants));
 
-	FAssetRenameData RenameData = FAssetRenameData(OldObjectPath, NewObjectPath);
-	AssetTools.RenameAssets({ RenameData });
+	AssetTools.RenameAssetsWithDialog(AssetsAndNames);
 
 	bSupportsRename = false;
 }

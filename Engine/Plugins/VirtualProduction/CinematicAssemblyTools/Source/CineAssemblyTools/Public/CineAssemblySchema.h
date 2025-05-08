@@ -57,12 +57,17 @@ public:
 
 	//~ Begin UObject overrides
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostInitProperties() override;
+	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void PostLoad() override;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject overrides
+
+	/** Get the unique ID of this schema */
+	CINEASSEMBLYTOOLS_API FGuid GetSchemaGuid() const;
 
 	/** Returns the thumbnail brush used by this schema */
 	CINEASSEMBLYTOOLS_API const FSlateBrush* GetThumbnailBrush() const;
@@ -119,7 +124,13 @@ public:
 	UPROPERTY()
 	TArray<FString> FoldersToCreate;
 
+	static CINEASSEMBLYTOOLS_API const FName SchemaGuidPropertyName;
+
 private:
+	/** Unique ID for this schema, assigned at object creation */
+	UPROPERTY(AssetRegistrySearchable, meta = (IgnoreForMemberInitializationTest))
+	FGuid SchemaGuid;
+
 	/** Slate brush used to actually render the thumbnail image */
 	TSharedPtr<FSlateBrush> ThumbnailBrush;
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Widgets/SWindow.h"
+#include "Widgets/SCompoundWidget.h"
 
 #include "CineAssemblySchema.h"
 #include "Input/DragAndDrop.h"
@@ -89,18 +89,39 @@ public:
 /**
  * A window for configuring the properties of a UCineAssemblySchema
  */
-class SCineAssemblySchemaWindow : public SWindow
+class SCineAssemblySchemaWindow : public SCompoundWidget
 {
 public:
 	SCineAssemblySchemaWindow() = default;
+	~SCineAssemblySchemaWindow();
 
 	SLATE_BEGIN_ARGS(SCineAssemblySchemaWindow) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema, ESchemaConfigMode InConfigMode);
+	/** Widget construction, initialized with the path where a new schema asset will be created */
 	void Construct(const FArguments& InArgs, const FString& InCreateAssetPath);
 
+	/** Widget construction, initialized with the schema asset being edited */
+	void Construct(const FArguments& InArgs, UCineAssemblySchema* InSchema);
+
+	/**
+	 * Widget construction, initialized with the GUID of the schema to be edited
+	 * The widget will search the asset registry to find the schema asset with the matching GUID,
+	 * and then update the widget contents accordingly.
+	 */
+	void Construct(const FArguments& InArgs, FGuid InSchemaGuid);
+
+	/** Returns the name of the schema asset being edited */
+	FString GetSchemaName();
+
+	/** Searches the asset registry for a Cine Assembly Schema matching the input ID and updates the UI */
+	void FindSchema(FGuid SchemaID);
+
+
 private:
+	/** Constructs the main UI for the widget */
+	TSharedRef<SWidget> BuildUI();
+
 	/** Creates the panel that displays the tab menu */
 	TSharedRef<SWidget> MakeMenuPanel();
 
@@ -191,9 +212,6 @@ private:
 	/** Callback when one of the properties of the schema being configured changes */
 	void OnSchemaPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 
-	/** Callback when this window is about to be closed */
-	void OnSchemaWindowClosed(const TSharedRef<SWindow>& InWindow);
-
 	/** Validate the text entered by the user to ensure it will be a valid asset name */
 	bool ValidateAssetName(const FText& InText, FText& OutErrorMessage) const;
 
@@ -221,6 +239,12 @@ private:
 	/** Returns true if the input parent, or any of its child folders, contains in the input item */
 	bool ContainsRecursive(TSharedPtr<FSchemaTreeItem> InParent, TSharedPtr<FSchemaTreeItem> InItem);
 
+	/** Update the list of folders to create from the current set in the tree view */
+	void UpdateFolderList();
+
+	/** Update the list of assets to create from the current set in the tree view */
+	void UpdateAssetList();
+
 	/** Cached content browser settings, used to restore defaults when closing the window */
 	bool bShowEngineContentCached = false;
 	bool bShowPluginContentCached = false;
@@ -240,9 +264,6 @@ private:
 
 	/** The root path where the configured schema will be created */
 	FString CreateAssetPath;
-
-	/** Whether the schema asset being configured needs to be renamed */
-	bool bPendingRename = false;
 
 	/** List items sources for the asset list view */
 	TArray<TSharedPtr<FString>> AssetListItems;

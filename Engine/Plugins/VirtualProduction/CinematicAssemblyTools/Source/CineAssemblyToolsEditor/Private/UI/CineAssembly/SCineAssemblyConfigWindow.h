@@ -41,6 +41,7 @@ class SCineAssemblyConfigWindow : public SWindow
 {
 public:
 	SCineAssemblyConfigWindow() = default;
+	~SCineAssemblyConfigWindow();
 
 	SLATE_BEGIN_ARGS(SCineAssemblyConfigWindow) {}
 	SLATE_END_ARGS()
@@ -71,9 +72,6 @@ private:
 
 	/** Closes the window and indicates that no assets should be created by the asset factory */
 	FReply OnCancelClicked();
-
-	/** Callback when this window is about to be closed */
-	void OnAssemblyWindowClosed(const TSharedRef<SWindow>& InWindow);
 
 	/** Updates the UI and CineAssembly properties based on the selected schema */
 	void OnSchemaSelected(const FAssetData& AssetData);
