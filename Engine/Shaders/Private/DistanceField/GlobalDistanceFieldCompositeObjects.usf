@@ -245,6 +245,7 @@ void CompositeObjectsIntoPagesCS(
 
 	}
 
+#if COMPOSITE_COVERAGE_ATLAS
 	GroupMemoryBarrierWithGroupSync();
 
 	// Mark page containing coverage values below 1
@@ -252,6 +253,7 @@ void CompositeObjectsIntoPagesCS(
 	{
 		InterlockedOr(RWPageTableCombinedTexture[PageTableTextureCoord], SharedCompositeMask);
 	}
+#endif
 }
 
 RWStructuredBuffer<uint4> RWPageObjectGridBuffer;

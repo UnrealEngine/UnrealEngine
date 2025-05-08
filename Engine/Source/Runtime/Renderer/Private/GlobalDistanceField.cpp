@@ -304,6 +304,11 @@ bool UseGlobalDistanceField(const FDistanceFieldAOParameters& Parameters)
 	return UseGlobalDistanceField() && Parameters.GlobalMaxOcclusionDistance > 0;
 }
 
+static bool SupportsGlobalDistanceFieldCoverage(EShaderPlatform Platform)
+{
+	return RHISupportsVolumeTextureAtomics(Platform);
+}
+
 FGlobalDistanceFieldParameters2 SetupGlobalDistanceFieldParameters(const FGlobalDistanceFieldParameterData& ParameterData)
 {
 	FGlobalDistanceFieldParameters2 ShaderParameters;
@@ -889,30 +894,41 @@ static void ComputeUpdateRegionsAndUpdateViewState(
 
 			const FIntVector CoverageAtlasTextureSize = GlobalDistanceField::GetCoverageAtlasSize(bLumenEnabled, View.FinalPostProcessSettings.LumenSceneViewDistance);
 
-			if (bLumenEnabled
-				&& (!GlobalDistanceFieldData.CoverageAtlasTexture
-				|| GlobalDistanceFieldData.CoverageAtlasTexture->GetDesc().Extent.X != CoverageAtlasTextureSize.X
-				|| GlobalDistanceFieldData.CoverageAtlasTexture->GetDesc().Extent.Y != CoverageAtlasTextureSize.Y
-				|| GlobalDistanceFieldData.CoverageAtlasTexture->GetDesc().Depth != CoverageAtlasTextureSize.Z))
+			if (bLumenEnabled && SupportsGlobalDistanceFieldCoverage(View.GetShaderPlatform()))
+
 			{
-				FPooledRenderTargetDesc VolumeDesc = FPooledRenderTargetDesc(FPooledRenderTargetDesc::CreateVolumeDesc(
-					CoverageAtlasTextureSize.X,
-					CoverageAtlasTextureSize.Y,
-					CoverageAtlasTextureSize.Z,
-					PF_R8,
-					FClearValueBinding::None,
-					TexCreate_None,
-					TexCreate_ShaderResource | TexCreate_UAV | TexCreate_ReduceMemoryWithTilingMode | TexCreate_3DTiling,
-					false));
+				if (!GlobalDistanceFieldData.CoverageAtlasTexture
+					|| GlobalDistanceFieldData.CoverageAtlasTexture->GetDesc().Extent.X != CoverageAtlasTextureSize.X
+					|| GlobalDistanceFieldData.CoverageAtlasTexture->GetDesc().Extent.Y != CoverageAtlasTextureSize.Y
+					|| GlobalDistanceFieldData.CoverageAtlasTexture->GetDesc().Depth != CoverageAtlasTextureSize.Z)
+				{
+					FPooledRenderTargetDesc VolumeDesc = FPooledRenderTargetDesc(FPooledRenderTargetDesc::CreateVolumeDesc(
+						CoverageAtlasTextureSize.X,
+						CoverageAtlasTextureSize.Y,
+						CoverageAtlasTextureSize.Z,
+						PF_R8,
+						FClearValueBinding::None,
+						TexCreate_None,
+						TexCreate_ShaderResource | TexCreate_UAV | TexCreate_ReduceMemoryWithTilingMode | TexCreate_3DTiling,
+						false));
 
-				GRenderTargetPool.FindFreeElement(
-					RHICmdList,
-					VolumeDesc,
-					GlobalDistanceFieldData.CoverageAtlasTexture,
-					TEXT("GlobalDistanceField.CoverageAtlas")
-				);
+					GRenderTargetPool.FindFreeElement(
+						RHICmdList,
+						VolumeDesc,
+						GlobalDistanceFieldData.CoverageAtlasTexture,
+						TEXT("GlobalDistanceField.CoverageAtlas")
+					);
 
-				bSharedDataReallocated = true;
+					bSharedDataReallocated = true;
+				}
+			}
+			else
+			{
+				if (GlobalDistanceFieldData.CoverageAtlasTexture != nullptr)
+				{
+					bSharedDataReallocated = true;
+				}
+				GlobalDistanceFieldData.CoverageAtlasTexture = nullptr;
 			}
 
 			GlobalDistanceFieldInfo.PageFreeListAllocatorBuffer = GlobalDistanceFieldData.PageFreeListAllocatorBuffer;
