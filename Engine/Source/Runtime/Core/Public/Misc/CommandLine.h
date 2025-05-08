@@ -129,9 +129,10 @@ struct FCommandLine
 	* Builds a commandline of inheritable and subprocess arguments for a specified application context.
 	*
 	* @param Flags 				The flags indicating the subprocess context we want a commandline for.
-	* @param Flags 				The flags indicating the subprocess context we want a commandline for.
+	* @param bOnlyInherited 	If true, only add inherited arguments, not explicitly supplied subprocess arguments.
+	* @param OutCommandline 	[out] The composed commandline.
 	*/
-	CORE_API static void BuildSubprocessCommandLine(ECommandLineArgumentFlags ApplicationContextFlags, FStringBuilderBase& OutCommandline);
+	CORE_API static void BuildSubprocessCommandLine(ECommandLineArgumentFlags ApplicationContextFlags, bool bOnlyInherited, FStringBuilderBase& OutCommandline);
 
 	/** 
 	* Removes the executable name from the passed CmdLine, denoted by parentheses.

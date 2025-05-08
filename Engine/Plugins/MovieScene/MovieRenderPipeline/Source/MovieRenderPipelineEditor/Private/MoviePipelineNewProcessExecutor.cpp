@@ -204,7 +204,7 @@ void UMoviePipelineNewProcessExecutor::Execute_Implementation(UMoviePipelineQueu
 	NamedArguments.Add(TEXT("PlayWorld"), TEXT("MoviePipelineEntryMap")); // Boot up on an empty map, the executor will immediately transition to the correct one.
 	NamedArguments.Add(TEXT("UnrealURL"), UnrealURLParams); // Pass the command line arguments for this job
 	TStringBuilder<64> SubprocessCommandLine;
-	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::GameContexts, SubprocessCommandLine);
+	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::GameContexts, false /*bOnlyInherited*/, SubprocessCommandLine);
 	NamedArguments.Add(TEXT("SubprocessCommandLine"), *SubprocessCommandLine);
 	NamedArguments.Add(TEXT("CommandLineParams"), CommandLineArgs);
 	NamedArguments.Add(TEXT("MoviePipelineArgs"), MoviePipelineArgs);

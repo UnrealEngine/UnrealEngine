@@ -1593,7 +1593,7 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 		}
 	}
 	TStringBuilder<64> SubprocessCommandLine;
-	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, SubprocessCommandLine);
+	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::ProgramContext, false /*bOnlyInherited*/, SubprocessCommandLine);
 	WorkerParameters += SubprocessCommandLine;
 
 #if USE_SHADER_COMPILER_WORKER_TRACE

@@ -395,22 +395,25 @@ const FString& FCommandLine::GetSubprocessCommandline()
 	return GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags::AllContexts);
 }
 
-void FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags ApplicationContextFlags, FStringBuilderBase& OutCommandline)
+void FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags ApplicationContextFlags, bool bOnlyInherited, FStringBuilderBase& OutCommandline)
 {
 	if ((ApplicationContextFlags & ECommandLineArgumentFlags::AllContexts) == ECommandLineArgumentFlags::None)
 	{
 		return;
 	}
 
-	// Append all explicitly supplied subprocess arguments
-	for (int ContextPermutation = 1; ContextPermutation < (int)ECommandLineArgumentFlags::AllContexts; ++ContextPermutation)
+	if (!bOnlyInherited)
 	{
-		if (ContextPermutation & (int)ApplicationContextFlags)
+		// Append all explicitly supplied subprocess arguments
+		for (int ContextPermutation = 1; ContextPermutation < (int)ECommandLineArgumentFlags::AllContexts; ++ContextPermutation)
 		{
-			OutCommandline.Append(GetSubprocessCommandLine_Internal((ECommandLineArgumentFlags)ContextPermutation));
+			if (ContextPermutation & (int)ApplicationContextFlags)
+			{
+				OutCommandline.Append(GetSubprocessCommandLine_Internal((ECommandLineArgumentFlags)ContextPermutation));
+			}
 		}
+		OutCommandline.Append(GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags::AllContexts));
 	}
-	OutCommandline.Append(GetSubprocessCommandLine_Internal(ECommandLineArgumentFlags::AllContexts));
 
 	// Append all inherited arguments
 	const TCHAR* Stream = Get();

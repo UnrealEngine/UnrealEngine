@@ -735,7 +735,7 @@ void FNewProcessCapture::Start()
 	EditorCommandLine += FString::Printf(TEXT(" -messaging -SessionName=\"%s\""), MovieCaptureSessionName);
 
 	TStringBuilder<64> SubprocessCommandLine;
-	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::GameContexts, SubprocessCommandLine);
+	FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::GameContexts, false /*bOnlyInherited*/, SubprocessCommandLine);
 	FString Params;
 	if (FPaths::IsProjectFilePathSet())
 	{

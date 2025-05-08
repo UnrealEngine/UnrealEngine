@@ -618,7 +618,9 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	FString AdditionalCommandLine;
 	TStringBuilder<64> InheritableGameOptions;
 	ECommandLineArgumentFlags CommandLineContextFlags = ECommandLineArgumentFlags::ClientContext | ECommandLineArgumentFlags::ServerContext;
-	FCommandLine::BuildSubprocessCommandLine(CommandLineContextFlags, InheritableGameOptions);
+	const bool bOnlyInherited = true; // Only getting inherited, not explicitly set subprocess commandline args due to issues when passing
+									  // the -Multiprocess explicitly set commandline argument which prevents configs from saving/writing
+	FCommandLine::BuildSubprocessCommandLine(CommandLineContextFlags, bOnlyInherited, InheritableGameOptions);
 	FString EscapedInheritableGameOptions(InheritableGameOptions);
 	EscapedInheritableGameOptions.ReplaceInline(TEXT("\""), TEXT("\\\""));
 	FString AddCmdLine = FString::Printf(TEXT("%s%s %s %s%s"),
@@ -717,7 +719,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			}
 
 			TStringBuilder<64> InheritableCookOptions;
-			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, InheritableCookOptions);
+			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
 			FString AdditionalOptions = InProfile->GetCookOptions();
 			if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))
 			{
@@ -868,7 +870,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			}
 
 			TStringBuilder<64> InheritableCookOptions;
-			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, InheritableCookOptions);
+			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, bOnlyInherited, InheritableCookOptions);
 
 			FString AdditionalOptions = InProfile->GetCookOptions();
 			if (!AdditionalOptions.IsEmpty() || (InheritableCookOptions.Len() > 0))

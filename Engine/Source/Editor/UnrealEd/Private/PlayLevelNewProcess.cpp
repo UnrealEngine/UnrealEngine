@@ -354,7 +354,7 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 	{
 		CommandLineArgFlags = ECommandLineArgumentFlags::ClientContext;
 	}
-	FCommandLine::BuildSubprocessCommandLine(CommandLineArgFlags, SubprocessCommandLine);
+	FCommandLine::BuildSubprocessCommandLine(CommandLineArgFlags, false /*bOnlyInherited*/, SubprocessCommandLine);
 	NamedArguments.Add(TEXT("SubprocessCommandLine"), *SubprocessCommandLine);
 	NamedArguments.Add(TEXT("CommandLineParams"), CommandLine);
 
