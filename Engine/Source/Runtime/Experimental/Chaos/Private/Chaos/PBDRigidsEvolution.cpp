@@ -632,17 +632,19 @@ namespace Chaos
 		const int32 ParticleByContext = FMath::Max(FMath::DivideAndRoundUp(NumParticles, NumWorker), SmallBatchSize);
 		const int32 NumBatch = FMath::DivideAndRoundUp(NumParticles, ParticleByContext);
 
-		TArray<TArray<FPendingSpatialData>> NewPendingDataArray;
-		NewPendingDataArray.SetNum(NumBatch);
-		TArray<UE::Tasks::FTask> PendingTasks;
-		PendingTasks.Reserve(NumBatch);
-		for (int32 BatchIndex = 0; BatchIndex < NumBatch; BatchIndex++)
+		if (Chaos::ShouldExecuteTasksInParallel(NumBatch))
 		{
-			const int32 FirstIndex = BatchIndex * ParticleByContext;
-			int32 LastIndex = (BatchIndex + 1) * ParticleByContext;
-			LastIndex = BatchIndex == NumBatch - 1 ? FMath::Min(NumParticles, LastIndex) : LastIndex;
-			TArray<FPendingSpatialData>& NewPendingData = NewPendingDataArray[BatchIndex];
-			UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &AccelerationStructure, FirstIndex, LastIndex, &NewPendingData]()
+			TArray<TArray<FPendingSpatialData>> NewPendingDataArray;
+			NewPendingDataArray.SetNum(NumBatch);
+			TArray<UE::Tasks::FTask> PendingTasks;
+			PendingTasks.Reserve(NumBatch);
+			for (int32 BatchIndex = 0; BatchIndex < NumBatch; BatchIndex++)
+			{
+				const int32 FirstIndex = BatchIndex * ParticleByContext;
+				int32 LastIndex = (BatchIndex + 1) * ParticleByContext;
+				LastIndex = BatchIndex == NumBatch - 1 ? FMath::Min(NumParticles, LastIndex) : LastIndex;
+				TArray<FPendingSpatialData>& NewPendingData = NewPendingDataArray[BatchIndex];
+				UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &AccelerationStructure, FirstIndex, LastIndex, &NewPendingData]()
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_PruneInternalPendingDataTask);
 					for (int32 Index = FirstIndex; Index < LastIndex; Index++)
@@ -657,16 +659,36 @@ namespace Chaos
 						}
 					}
 				});
-			PendingTasks.Add(PendingTask);
-		}
+				PendingTasks.Add(PendingTask);
+			}
 
-		UE::Tasks::Wait(PendingTasks);
-		// Once all threads are finished merge all data in the acceleration queue
-		// Maybe this could be multi threaded, but since it is really fast not sure if it is worth it.
-		InternalAccelerationQueue.PendingData.Reset();
-		for (int32 BatchIndex = 0; BatchIndex < NumBatch; BatchIndex++)
+			UE::Tasks::Wait(PendingTasks);
+			// Once all threads are finished merge all data in the acceleration queue
+			// Maybe this could be multi threaded, but since it is really fast not sure if it is worth it.
+			InternalAccelerationQueue.PendingData.Reset();
+			for (int32 BatchIndex = 0; BatchIndex < NumBatch; BatchIndex++)
+			{
+				InternalAccelerationQueue.PendingData.Append(NewPendingDataArray[BatchIndex]);
+			}
+		}
+		else
 		{
-			InternalAccelerationQueue.PendingData.Append(NewPendingDataArray[BatchIndex]);
+			// Small enough task to run immediately and avoid parallel overhead
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_PruneInternalPendingDataTask);
+
+			InternalAccelerationQueue.PendingData.Reset();
+
+			for (int32 Index = 0; Index < NumParticles; Index++)
+			{
+				const FPendingSpatialData& PendingData = InternalAccelerationQueue.PendingData[Index];
+				FGeometryParticleHandle* UpdateParticle = PendingData.AccelerationHandle.GetGeometryParticleHandle_PhysicsThread();
+
+				if (PendingData.Operation == EPendingSpatialDataOperation::Delete ||
+					(UpdateParticle->HasBounds() && AccelerationStructure.NeedUpdateElementIn(UpdateParticle, UpdateParticle->WorldSpaceInflatedBounds(), PendingData.SpatialIdx)))
+				{
+					InternalAccelerationQueue.PendingData.Add(PendingData);
+				}
+			}
 		}
 	}
 

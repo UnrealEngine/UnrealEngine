@@ -557,7 +557,7 @@ namespace Chaos
 
 			// Collect all the constraints activated in the collision tasks and register them (calls ActivateConstraintImp on each)
 			CHAOS_API void ProcessNewConstraints();
-			CHAOS_API void ProcessNewNonCcdConstraints(const TArray<FPBDCollisionConstraint*>& NewConstraints, TArray<TArray<FPBDCollisionConstraint*>>& CCDConstraintsBatch);
+			CHAOS_API void ProcessNewNonCcdConstraints(const TArray<FPBDCollisionConstraint*>& NewConstraints, TArray<FPBDCollisionConstraint*>& AllCCDConstraints);
 			CHAOS_API void ProcessNewCcdConstraints();
 
 			CHAOS_API void AddActiveConstraintImpl(FPBDCollisionConstraint* Constraint);

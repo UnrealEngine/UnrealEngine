@@ -13,6 +13,7 @@ namespace Chaos
 	CHAOS_API int32 MaxNumWorkers = 100;
 	CHAOS_API int32 SmallBatchSize = 10;
 	CHAOS_API int32 LargeBatchSize = 100;
+	CHAOS_API int32 MinParallelTaskSize = 0;
 	
 	CHAOS_API bool bDisablePhysicsParallelFor = false;
 	CHAOS_API bool bDisableParticleParallelFor = false;
@@ -26,6 +27,7 @@ namespace Chaos
 	FAutoConsoleVariableRef CVarMaxRangeBatchWorkers(TEXT("p.Chaos.MaxNumWorkers"), MaxNumWorkers, TEXT("Set the max number of workers for physics"));
 	FAutoConsoleVariableRef CVarSmallBatchSize(TEXT("p.Chaos.SmallBatchSize"), SmallBatchSize, TEXT("Small batch size for chaos parallel loops"));
 	FAutoConsoleVariableRef CVarLargeBatchSize(TEXT("p.Chaos.LargeBatchSize"), LargeBatchSize, TEXT("Large batch size for chaos parallel loops"));
+	FAutoConsoleVariableRef CVarMinParallelTaskSize(TEXT("p.Chaos.MinParallelTaskSize"), MinParallelTaskSize, TEXT("Minimum number of tasks required to start parallel task execution on worker threads, set this higher to encourage single threaded execution"));
 }
 
 void Chaos::InnerPhysicsParallelFor(int32 Num, TFunctionRef<void(int32)> InCallable, bool bForceSingleThreaded)
@@ -194,6 +196,26 @@ void Chaos::PhysicsParallelForWithContext(int32 InNum, TFunctionRef<int32 (int32
 	::ParallelForWithTaskContext(TEXT("PhysicsParallelForWithContext"), Contexts, InNum, MinBatchSize, InContextCreator, PassThrough, Flags);
 }
 
+bool Chaos::ShouldExecuteTasksInParallel(int32 InTaskNum)
+{
+	if (GSingleThreadedPhysics)
+	{
+		// Single threaded physics should not run in parallel
+		return false;
+	}
+	else if (InTaskNum >= MinParallelTaskSize)
+	{
+		// Meets threshold so run in parallel
+		return true;
+	}
+	else if (IsInGameThread())
+	{
+		// Game thread should always use workers
+		return true;
+	}
+
+	return false;
+}
 
 //class FRecursiveDivideTask
 //{
