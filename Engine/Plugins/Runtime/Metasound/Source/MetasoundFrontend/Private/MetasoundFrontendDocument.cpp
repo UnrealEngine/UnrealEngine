@@ -282,6 +282,7 @@ void FMetasoundFrontendDocumentModifyContext::AddNodeIDsModified(const TSet<FGui
 	bDocumentModified = true;
 	NodeIDsModified.Append(InNodesModified);
 }
+#endif // WITH_EDITORONLY_DATA
 
 FMetasoundCommentNodeIntVector::FMetasoundCommentNodeIntVector(const FIntVector2& InValue)
 	: FIntVector2(InValue)
@@ -328,6 +329,7 @@ bool FMetasoundCommentNodeIntVector::Serialize(FStructuredArchive::FSlot Slot)
 
 bool FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
 {
+#if WITH_EDITORONLY_DATA
 	const UScriptStruct* DeprecatedSlateType = FDeprecateSlateVector2D::StaticStruct();
 	check(DeprecatedSlateType);
 	if (Tag.GetType().IsStruct(DeprecatedSlateType->GetFName()))
@@ -338,7 +340,18 @@ bool FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag(const struct FPr
 		Y = static_cast<int32>(OldVector.Y);
 		return true;
 	}
-	else if (Tag.GetType().IsStruct(NAME_Vector2d))
+#else
+	if (Tag.GetType().IsStruct("DeprecateSlateVector2D"))
+	{
+		// Missing type, don't care about visualizing this data.
+		// Ignore the serialization.
+		X = 0;
+		Y = 0;
+		return true;
+	}
+#endif // !WITH_EDITORONLY_DATA
+
+	if (Tag.GetType().IsStruct(NAME_Vector2d))
 	{
 		FVector2d OldVector;
 		Slot << OldVector;
@@ -379,7 +392,6 @@ bool FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag(const struct FPr
 	// bother reporting if old data was not translated.
 	return IsRunningCookCommandlet();
 }
-#endif // WITH_EDITORONLY_DATA
 
 const FMetasoundFrontendVersionNumber& FMetasoundFrontendVersionNumber::GetInvalid()
 {

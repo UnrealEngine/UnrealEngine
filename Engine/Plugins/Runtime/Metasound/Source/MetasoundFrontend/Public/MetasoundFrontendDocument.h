@@ -195,7 +195,6 @@ struct FMetasoundCommentNodeIntVector : public FIntVector2
 {
 	GENERATED_BODY()
 
-#if WITH_EDITORONLY_DATA
 	UE_API FMetasoundCommentNodeIntVector() = default;
 	UE_API FMetasoundCommentNodeIntVector(const FIntVector2& InValue);
 	UE_API FMetasoundCommentNodeIntVector(const FVector2f& InValue);
@@ -207,10 +206,8 @@ struct FMetasoundCommentNodeIntVector : public FIntVector2
 
 	UE_API bool Serialize(FStructuredArchive::FSlot Slot);
 	UE_API bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
-#endif // WITH_EDITORONLY_DATA
 };
 
-#if WITH_EDITORONLY_DATA
 template<>
 struct TStructOpsTypeTraits<FMetasoundCommentNodeIntVector>
 	: TStructOpsTypeTraitsBase2<FMetasoundCommentNodeIntVector>
@@ -220,7 +217,6 @@ struct TStructOpsTypeTraits<FMetasoundCommentNodeIntVector>
 		WithStructuredSerializeFromMismatchedTag = true,
 	};
 };
-#endif // WITH_EDITORONLY_DATA
 
 
 USTRUCT()
