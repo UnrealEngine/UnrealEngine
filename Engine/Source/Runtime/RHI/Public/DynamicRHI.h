@@ -243,7 +243,7 @@ public:
 		const TRHIPipelineArray<FRHIBreadcrumbNode*>& GPUBreadcrumbs;
 	#endif
 	#if STATS
-		int64 StatsFrame;
+		TOptional<int64> StatsFrame;
 	#endif
 	};
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) = 0;

@@ -14,6 +14,7 @@
 #include "RHIContext.h"
 #include "RHIFwd.h"
 #include "RHITransition.h"
+#include "Stats/StatsSystem.h"
 #include "Stats/StatsTrace.h"
 #include "Stats/ThreadIdleStats.h"
 #include "HAL/PlatformMisc.h"
@@ -1439,12 +1440,21 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 
 	if (EnumHasAnyFlags(SubmitFlags, ERHISubmitFlags::SubmitToGPU))
 	{
+	#if STATS
+		TOptional<int64> LocalStatsFrame;
+		if (EnumHasAnyFlags(SubmitFlags, ERHISubmitFlags::EndFrame))
+		{
+			LocalStatsFrame = UE::Stats::FStats::StatsFrameRT;
+			UE::Stats::FStats::StatsFrameRT.Reset();
+		}
+	#endif
+
 		EnqueueDispatchTask({},
 			[
 				  this
 				, State = SubmitState
 			#if STATS
-				, LocalStatsFrame = StatsFrame
+				, LocalStatsFrame
 			#endif
 			]() mutable
 			{

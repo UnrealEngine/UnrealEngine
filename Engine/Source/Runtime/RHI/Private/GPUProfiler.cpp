@@ -2137,10 +2137,6 @@ namespace UE::RHI::GPUProfiler
 		TMap<uint32, FFrameState> Frames;
 		TMap<FQueue, TUniquePtr<FQueueState>> QueueStates;
 
-	#if STATS
-		TOptional<int64> LastStatsFrame;
-	#endif
-
 		// Attempts to retrieve the CPU and GPU timestamps of when a fence wait is resolved by a signal on another queue.
 		TOptional<FResolvedWait> ResolveWait(FQueueState& LocalQueue, FEvent::FWaitFence const& WaitFenceEvent)
 		{
@@ -2290,8 +2286,9 @@ namespace UE::RHI::GPUProfiler
 						FFrameState& FrameState = Frames.FindOrAdd(FrameBoundary.FrameNumber);
 
 					#if STATS
-						check(!FrameState.StatsFrame.IsSet() || FrameState.StatsFrame.GetValue() == FrameBoundary.StatsFrame);
-						FrameState.StatsFrame = FrameBoundary.StatsFrame;
+						FrameState.StatsFrame = FrameBoundary.bStatsFrameSet
+							? FrameBoundary.StatsFrame
+							: TOptional<int64>();
 					#endif
 
 					#if WITH_PROFILEGPU
@@ -2340,13 +2337,10 @@ namespace UE::RHI::GPUProfiler
 		void ProcessFrame(FFrameState& FrameState)
 		{
 		#if STATS
-			check(FrameState.StatsFrame.IsSet());
 			FEndOfPipeStats* Stats = FEndOfPipeStats::Get();
-
-			if (!LastStatsFrame.IsSet() || *LastStatsFrame != *FrameState.StatsFrame)
+			if (FrameState.StatsFrame.IsSet())
 			{
 				Stats->AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, *FrameState.StatsFrame);
-				LastStatsFrame = *FrameState.StatsFrame;
 			}
 		#endif
 

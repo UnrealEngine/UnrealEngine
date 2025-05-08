@@ -21,6 +21,7 @@
 #include "RenderCommandFence.h"
 #include "RenderDeferredCleanup.h"
 #include "TickableObjectRenderThread.h"
+#include "Stats/StatsSystem.h"
 #include "Stats/StatsData.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "RenderResource.h"
@@ -347,7 +348,7 @@ static void AdvanceRenderingThreadStats(int64 StatsFrame, int32 DisableChangeTag
 
 #if RHI_NEW_GPU_PROFILER
 	// Propagate the stats frame value down to the end-of-pipe thread.
-	GRHICommandList.SetStatsFrame(Frame);
+	UE::Stats::FStats::StatsFrameRT = Frame;
 #else
 	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, Frame);
 #endif

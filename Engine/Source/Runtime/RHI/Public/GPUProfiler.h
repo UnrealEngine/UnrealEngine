@@ -98,13 +98,15 @@ namespace UE::RHI::GPUProfiler
 			// Very first frame of the engine is frame 0 (from boot to first call to RHIEndFrame).
 			uint32 FrameNumber;
 
+		#if STATS
+			// Should be TOptional<int64> but it is not trivially destructible
+			bool bStatsFrameSet;
+			int64 StatsFrame;
+		#endif
+
 		#if WITH_RHI_BREADCRUMBS
 			// The RHI breadcrumb currently at the top of the stack at the frame boundary.
 			FRHIBreadcrumbNode* Breadcrumb;
-		#endif
-
-		#if STATS
-			int64 StatsFrame;
 		#endif
 
 			FFrameBoundary(
@@ -114,16 +116,17 @@ namespace UE::RHI::GPUProfiler
 				, FRHIBreadcrumbNode* Breadcrumb
 			#endif
 			#if STATS
-				, int64 StatsFrame
+				, TOptional<int64> StatsFrame
 			#endif
 				)
 				: CPUTimestamp(CPUTimestamp)
 				, FrameNumber(FrameNumber)
+			#if STATS
+				, bStatsFrameSet(StatsFrame.IsSet())
+				, StatsFrame(StatsFrame.IsSet() ? *StatsFrame : 0)
+			#endif
 			#if WITH_RHI_BREADCRUMBS
 				, Breadcrumb(Breadcrumb)
-			#endif
-			#if STATS
-				, StatsFrame(StatsFrame)
 			#endif
 			{}
 		};
