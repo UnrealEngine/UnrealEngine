@@ -3859,8 +3859,6 @@ namespace UE::InterchangeUsdTranslator::Private
 			return false;
 		}
 
-		// TODO: This is extremely slow, as it will reimport the mesh for every single morph target!
-		// It seems to be what the other translators do, however. We need some form of FMeshDescription caching here
 		TArray<FString> UnusedJointNames;
 		const FString MeshPayloadKey = bIsLODMesh ? LODPrefix + MeshPrimPath : MeshPrimPath;
 		bool bConverted = GetSkeletalMeshPayloadData(MeshPayloadKey, Impl, Options, OutMeshDescription, UnusedJointNames);
@@ -4645,11 +4643,10 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 	using namespace UsdToUnreal;
 
 	UsdToUnreal::FUsdMeshConversionOptions OptionsCopy = ImplPtr->CachedMeshConversionOptions;
-	PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
 	OptionsCopy.bMergeIdenticalMaterialSlots = false;	 // This must always be false, because we need the material assignments we read from the
 														 // meshes to match up with whatever we cached from AddMeshNode, in order to fixup LOD
 														 // material slots
-		
+
 	static_assert(uint8(EInterchangeUsdPrimvar::All) == FUsdMeshConversionOptions::EImportPrimvar::All, "FUsdMeshConversionOptions::EImportPrimvar::All is different from EInterchangeUsdPrimvar::All");
 	static_assert(uint8(EInterchangeUsdPrimvar::Bake) == FUsdMeshConversionOptions::EImportPrimvar::Bake, "FUsdMeshConversionOptions::EImportPrimvar::Bake is different from EInterchangeUsdPrimvar::Bake");
 	static_assert(uint8(EInterchangeUsdPrimvar::Standard) == FUsdMeshConversionOptions::EImportPrimvar::Standard, "FUsdMeshConversionOptions::EImportPrimvar::Standard is different from EInterchangeUsdPrimvar::Standard");
@@ -4676,6 +4673,8 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 	{
 		case EInterchangeMeshPayLoadType::STATIC:
 		{
+			PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
+
 			bSuccess = UE::InterchangeUsdTranslator::Private::GetStaticMeshPayloadData(
 				PayloadKey.UniqueId,
 				*ImplPtr,
@@ -4686,6 +4685,19 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 		}
 		case EInterchangeMeshPayLoadType::SKELETAL:
 		{
+			// Don't use MeshGlobalTransform here as that will be the scene transform of our Mesh prims, which is not relevant for USD skinning.
+			// With baking, we want to first apply geomBindTransform, and then apply the skeleton's localToWorld transform. ConvertGeomMesh can 
+			// sort out the geomBindTransform (which should always be applied), so here we set the baking transform to the skeleton prim's transform if needed
+			bool bBakeMeshes = false;
+			FTransform RootJointGlobalTransform;
+			PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::BakeMeshes}, bBakeMeshes);
+			PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::RootJointGlobalTransform}, RootJointGlobalTransform);
+
+			if (bBakeMeshes)
+			{
+				OptionsCopy.AdditionalTransform = RootJointGlobalTransform;
+			}
+
 			bSuccess = UE::InterchangeUsdTranslator::Private::GetSkeletalMeshPayloadData(
 				PayloadKey.UniqueId,
 				*ImplPtr,
@@ -4697,6 +4709,17 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 		}
 		case EInterchangeMeshPayLoadType::MORPHTARGET:
 		{
+			// See the ::SKELETAL case
+			bool bBakeMeshes = false;
+			FTransform RootJointGlobalTransform;
+			PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::BakeMeshes}, bBakeMeshes);
+			PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::RootJointGlobalTransform}, RootJointGlobalTransform);
+
+			if (bBakeMeshes)
+			{
+				OptionsCopy.AdditionalTransform = RootJointGlobalTransform;
+			}
+
 			bSuccess = UE::InterchangeUsdTranslator::Private::GetMorphTargetPayloadData(
 				PayloadKey.UniqueId,
 				*ImplPtr,
@@ -4706,8 +4729,10 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 			);
 			break;
 		}
-		case EInterchangeMeshPayLoadType::ANIMATED:
+		case EInterchangeMeshPayLoadType::ANIMATED:	   // Geometry caches
 		{
+			PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
+
 			OptionsCopy.TimeCode = PayloadKey.FrameNumber;
 
 			bSuccess = UE::InterchangeUsdTranslator::Private::GetStaticMeshPayloadData(

@@ -882,7 +882,10 @@ void UInterchangeSkeletalMeshFactory::CreatePayloadTasks(const FImportAssetObjec
 		ImportAssetObjectLODData.LodIndex = CurrentLodIndex;
 
 		SkeletonNode->GetCustomUseTimeZeroForBindPose(ImportAssetObjectLODData.bUseTimeZeroAsBindPose);
-		
+
+		FTransform RootJointGlobalTransform;
+		RootJointNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, RootJointGlobalTransform);
+
 		Private::BuildMeshReferences(
 			Arguments
 			, RootJointNodeId
@@ -925,6 +928,9 @@ void UInterchangeSkeletalMeshFactory::CreatePayloadTasks(const FImportAssetObjec
 
 		UE::Interchange::FAttributeStorage PayloadAttributes;
 		UInterchangeMeshFactoryNode::CopyPayloadKeyStorageAttributes(SkeletalMeshFactoryNode, PayloadAttributes);
+
+		PayloadAttributes.RegisterAttribute(UE::Interchange::FAttributeKey{ UE::Interchange::MeshPayload::Attributes::BakeMeshes }, bBakeMeshes);
+		PayloadAttributes.RegisterAttribute(UE::Interchange::FAttributeKey{ UE::Interchange::MeshPayload::Attributes::RootJointGlobalTransform }, RootJointGlobalTransform);
 
 		for (const FMeshNodeContext& MeshNodeContext : ImportAssetObjectLODData.MeshNodeContexts)
 		{

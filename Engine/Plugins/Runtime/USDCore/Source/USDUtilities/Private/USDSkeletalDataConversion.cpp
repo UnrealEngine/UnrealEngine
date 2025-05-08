@@ -393,7 +393,7 @@ namespace SkelDataConversionImpl
 			// Position offset
 			// Note: TransformDir here because even the position deltas are still *deltas* (i.e. vector offsets)
 			pxr::GfVec3d USDPoint = GeomBindTransform.TransformDir(PointOffsets[OffsetIndex]);
-			ModifiedVertex.PositionDelta = (FVector3f)UsdToUnreal::ConvertVector(StageInfo, USDPoint);
+			ModifiedVertex.PositionDelta = (FVector3f)(FVector4f)TotalMatrix.TransformVector(UsdToUnreal::ConvertVector(StageInfo, USDPoint));
 
 			// Normal offset
 			if (OutBlendShape.bHasAuthoredTangents)
@@ -3405,6 +3405,9 @@ bool UsdUtils::ApplyBlendShape(
 
 	bool bApplied = false;
 
+	FMatrix TotalMatrix = AdditionalTransform.ToMatrixWithScale();
+	FMatrix TotalMatrixForNormal = TotalMatrix.Inverse().GetTransposed();
+
 	// We have one value for each vertex of the mesh description
 	// TODO: Deduplicate this code, since only the indexing differs?
 	if (PointIndices.size() == 0)
@@ -3414,7 +3417,7 @@ bool UsdUtils::ApplyBlendShape(
 		{
 			for (uint32 OffsetIndex = 0; OffsetIndex < PositionOffsets.size(); ++OffsetIndex)
 			{
-				const FVector UEOffset = UsdToUnreal::ConvertVector(StageInfo, PositionOffsets[OffsetIndex]);
+				const FVector UEOffset = TotalMatrix.TransformVector(UsdToUnreal::ConvertVector(StageInfo, PositionOffsets[OffsetIndex]));
 				MeshPositions[OffsetIndex] += FVector3f{UEOffset * Weight};
 			}
 
@@ -3435,9 +3438,6 @@ bool UsdUtils::ApplyBlendShape(
 		// Normal offsets
 		if (NormalOffsets.size() == (size_t)MeshPositions.GetNumElements())
 		{
-			FMatrix TotalMatrix = AdditionalTransform.ToMatrixWithScale();
-			FMatrix TotalMatrixForNormal = TotalMatrix.Inverse().GetTransposed();
-
 			for (uint32 VertexIndex = 0; VertexIndex < NormalOffsets.size(); ++VertexIndex)
 			{
 				const FVector UENormal = TotalMatrixForNormal.TransformVector(UsdToUnreal::ConvertVector(StageInfo, NormalOffsets[VertexIndex])).GetSafeNormal();
@@ -3474,7 +3474,7 @@ bool UsdUtils::ApplyBlendShape(
 				int TargetPointIndex = PointIndices[OffsetIndex];
 				if (TargetPointIndex >= 0 && TargetPointIndex < MeshPositions.GetNumElements())
 				{
-					const FVector UEOffset = UsdToUnreal::ConvertVector(StageInfo, PositionOffsets[OffsetIndex]);
+					const FVector UEOffset = TotalMatrix.TransformVector(UsdToUnreal::ConvertVector(StageInfo, PositionOffsets[OffsetIndex]));
 					MeshPositions[TargetPointIndex] += FVector3f{UEOffset * Weight};
 				}
 			}
@@ -3498,9 +3498,6 @@ bool UsdUtils::ApplyBlendShape(
 		// Normal offsets
 		if (PointIndices.size() == NormalOffsets.size())
 		{
-			FMatrix TotalMatrix = AdditionalTransform.ToMatrixWithScale();
-			FMatrix TotalMatrixForNormal = TotalMatrix.Inverse().GetTransposed();
-
 			for (uint32 NormalIndex = 0; NormalIndex < NormalOffsets.size(); ++NormalIndex)
 			{
 				int TargetPointIndex = PointIndices[NormalIndex];

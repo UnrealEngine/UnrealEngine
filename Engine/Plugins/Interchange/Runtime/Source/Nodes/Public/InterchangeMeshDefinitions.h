@@ -72,7 +72,9 @@ namespace UE
 		{
 			namespace Attributes
 			{
+				const FString RootJointGlobalTransform = TEXT("__Payload__RootJointGlobalTransform");
 				const FString MeshGlobalTransform = TEXT("__Payload__MeshGlobalTransform");
+				const FString BakeMeshes = TEXT("__Payload__BakeMeshes");
 			}
 		}
 	}
