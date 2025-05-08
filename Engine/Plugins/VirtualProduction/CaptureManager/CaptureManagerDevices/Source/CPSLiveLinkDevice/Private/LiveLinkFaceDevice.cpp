@@ -15,6 +15,7 @@
 #include "LiveLinkFaceMetadata.h"
 #include "StereoCameraMetadataParseUtils.h"
 #include "Utils/CaptureExtractTimecode.h"
+#include "Utils/ParseTakeUtils.h"
 
 #include "HAL/FileManager.h"
 
@@ -563,53 +564,42 @@ void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTa
 
 void ULiveLinkFaceDevice::ExtractTimecodeIfNotSet(FTakeMetadata& InOutTakeMetadata)
 {
-	for (auto& Video : InOutTakeMetadata.Video)
+	using namespace UE::CaptureManager;
+
+	bool bVideoFrameRateSet = false;
+	FFrameRate VideoFrameRate;
+	for (FTakeMetadata::FVideo& Video : InOutTakeMetadata.Video)
 	{
 		if (!Video.TimecodeStart.IsSet())
 		{
-			TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Video.Path));
-			FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+			TSharedPtr<FCaptureExtractVideoTimecode> Extractor = MakeShareable(new FCaptureExtractVideoTimecode(Video.Path));
+			FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
 			if (TimecodeAndRateResult.IsValid())
 			{
-				FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-				if (TimecodeAndRate.MaybeTimecode.IsSet())
-				{
-					Video.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
-				}
+				FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+				Video.TimecodeStart = TimecodeAndRate.Timecode.ToString();
 			}
 		}
-	}
 
-	for (auto& Depth : InOutTakeMetadata.Depth)
-	{
-		if (!Depth.TimecodeStart.IsSet())
+		if (!bVideoFrameRateSet)
 		{
-			TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Depth.Path));
-			FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
-			if (TimecodeAndRateResult.IsValid())
-			{
-				FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-				if (TimecodeAndRate.MaybeTimecode.IsSet())
-				{
-					Depth.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
-				}
-			}
+			VideoFrameRate = UE::CaptureManager::ParseFrameRate(Video.FrameRate);
 		}
 	}
 
-	for (auto& Audio : InOutTakeMetadata.Audio)
+	for (FTakeMetadata::FAudio& Audio : InOutTakeMetadata.Audio)
 	{
 		if (!Audio.TimecodeStart.IsSet() && !Audio.TimecodeRate.IsSet())
 		{
-			TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Audio.Path));
-			FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+			TSharedPtr<FCaptureExtractAudioTimecode> Extractor = MakeShareable(new FCaptureExtractAudioTimecode(Audio.Path));
+
+			// The video frame rate will be used to calculate the timecode rate if the timecode rate cannot be extracted from the audio file
+			FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract(VideoFrameRate); 
 			if (TimecodeAndRateResult.IsValid())
 			{
-				FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-				if (TimecodeAndRate.MaybeTimecode.IsSet())
-				{
-					Audio.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
-				}
+				FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+				Audio.TimecodeStart = TimecodeAndRate.Timecode.ToString();
+
 				if (TimecodeAndRate.MaybeTimecodeRate.IsSet())
 				{
 					Audio.TimecodeRate = static_cast<float>(TimecodeAndRate.MaybeTimecodeRate.GetValue().AsDecimal());

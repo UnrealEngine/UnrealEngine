@@ -22,6 +22,7 @@ public class StereoVideoLiveLinkDevice : ModuleRules
 			"Json",
 			"CaptureManagerMediaRW",
 			"IngestLiveLinkDevice",
+			"DataIngestCore",
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",
 			"Media",

@@ -14,6 +14,7 @@
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
 #include "Utils/CaptureExtractTimecode.h"
+#include "Utils/ParseTakeUtils.h"
 
 #include "VideoLiveLinkDeviceLog.h"
 
@@ -472,6 +473,9 @@ TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FT
 
 	int32 AudioNameCounter = 1;
 
+	bool bVideoFrameRateSet = false;
+	FFrameRate VideoFrameRate;
+
 	for (const FTakeWithComponents::Component& TakeComponent : InTakeWithComponents.Components)
 	{
 		if (TakeComponent.Type == ETakeComponentType::VIDEO || TakeComponent.Type == ETakeComponentType::IMAGE_SEQUENCE)
@@ -497,6 +501,12 @@ TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FT
 				{
 					TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
 					Video.FrameRate = static_cast<float>(VideoReader->GetFrameRate().AsDecimal());
+
+					if (!bVideoFrameRateSet)
+					{
+						VideoFrameRate = UE::CaptureManager::ParseFrameRate(Video.FrameRate);
+					}
+
 					TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> TextureSampleResult = VideoReader->Next();
 					if (TextureSampleResult.HasValue())
 					{
@@ -525,15 +535,12 @@ TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FT
 				Video.Path = TakeComponent.Path;
 				
 				FString MediaFilePath = FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, Video.Path);
-				TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(MediaFilePath));
-				FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+				TSharedPtr<FCaptureExtractVideoTimecode> Extractor = MakeShareable(new FCaptureExtractVideoTimecode(MediaFilePath));
+				FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
 				if (TimecodeAndRateResult.IsValid())
 				{
-					FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-					if (TimecodeAndRate.MaybeTimecode.IsSet())
-					{
-						Video.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
-					}
+					FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+					Video.TimecodeStart = TimecodeAndRate.Timecode.ToString();
 				}
 			}
 			else
@@ -597,15 +604,15 @@ TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FT
 			Audio.Duration = 0;
 
 			FString MediaFilePath = FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, Audio.Path);
-			TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(MediaFilePath));
-			FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+			TSharedPtr<FCaptureExtractAudioTimecode> Extractor = MakeShareable(new FCaptureExtractAudioTimecode(MediaFilePath));
+
+			// The video frame rate will be used to calculate the timecode rate if the timecode rate cannot be extracted from the audio file
+			FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract(VideoFrameRate);
 			if (TimecodeAndRateResult.IsValid())
 			{
-				FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-				if (TimecodeAndRate.MaybeTimecode.IsSet())
-				{
-					Audio.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
-				}
+				FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+				Audio.TimecodeStart = TimecodeAndRate.Timecode.ToString();
+			
 				if (TimecodeAndRate.MaybeTimecodeRate.IsSet())
 				{
 					Audio.TimecodeRate = static_cast<float>(TimecodeAndRate.MaybeTimecodeRate.GetValue().AsDecimal());

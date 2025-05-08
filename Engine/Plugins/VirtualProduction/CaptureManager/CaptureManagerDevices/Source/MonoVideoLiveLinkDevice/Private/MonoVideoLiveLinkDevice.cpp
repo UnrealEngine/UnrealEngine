@@ -311,15 +311,12 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 	Video.Path = InCurrentTakeFile;
 	Video.PathType = FTakeMetadata::FVideo::EPathType::File;
 
-	TSharedPtr<FCaptureExtractTimecode> Extractor = MakeShareable(new FCaptureExtractTimecode(Video.Path));
-	FCaptureExtractTimecode::FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+	TSharedPtr<FCaptureExtractVideoTimecode> Extractor = MakeShareable(new FCaptureExtractVideoTimecode(Video.Path));
+	FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
 	if (TimecodeAndRateResult.IsValid())
 	{
-		FCaptureExtractTimecode::FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-		if (TimecodeAndRate.MaybeTimecode.IsSet())
-		{
-			Video.TimecodeStart = TimecodeAndRate.MaybeTimecode.GetValue().ToString();
-		}
+		FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+		Video.TimecodeStart = TimecodeAndRate.Timecode.ToString();
 	}
 
 	TakeMetadata.Video.Add(MoveTemp(Video));

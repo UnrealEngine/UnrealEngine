@@ -22,6 +22,7 @@ public class FilesystemLiveLinkDevice : ModuleRules
 			"Json",
 			"CaptureManagerMediaRW",
 			"IngestLiveLinkDevice",
+			"DataIngestCore",
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",
 			"Media",

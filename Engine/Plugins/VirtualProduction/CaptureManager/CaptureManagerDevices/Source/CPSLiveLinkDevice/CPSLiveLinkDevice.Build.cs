@@ -22,6 +22,7 @@ public class CPSLiveLinkDevice : ModuleRules
 			"Json",
 			"CaptureManagerMediaRW",
 			"CaptureProtocolStack",
+			"DataIngestCore",
 			"IngestLiveLinkDevice",
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",

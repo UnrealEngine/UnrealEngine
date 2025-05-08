@@ -17,6 +17,27 @@
 
 class UMediaPlayer;
 
+namespace UE::CaptureManager
+{
+struct FTimecodeAndRate
+{
+	FTimecode Timecode;
+	TOptional<FFrameRate> MaybeTimecodeRate;
+};
+
+enum ECaptureExtractTimecodeError : int32
+{
+	InternalError = -1,
+	TimecodeNotFound = 1,
+	UnableToParseTimecode = 2,
+	UnableToParseTimecodeRate = 3,
+	TimecodeRateNotFound = 4,
+	UnhandledMedia = 5,
+};
+
+using FTimecodeAndRateResult = TValueOrError<FTimecodeAndRate, ECaptureExtractTimecodeError>;
+}
+
 #if WITH_EDITOR
 
 UCLASS(BlueprintType, MinimalAPI)
@@ -36,37 +57,17 @@ public:
 };
 #endif // WITH_EDITOR
 
-class INGESTLIVELINKDEVICE_API FCaptureExtractTimecode final : public TSharedFromThis<FCaptureExtractTimecode>, public IMediaClockSink
+class INGESTLIVELINKDEVICE_API FCaptureExtractVideoTimecode final : public TSharedFromThis<FCaptureExtractVideoTimecode>, public IMediaClockSink
 {
 public:
 
-	struct FTimecodeAndRate
-	{
-		TOptional<FTimecode> MaybeTimecode;
-		TOptional<FFrameRate> MaybeTimecodeRate;
-	};
+	FCaptureExtractVideoTimecode(const FString& InFilePath);
 
-	enum ECaptureExtractTimecodeError : int32
-	{
-		InternalError = -1,
-		TimecodeNotFound = 1,
-		UnableToParseTimecode = 2,
-		UnableToParseTimecodeRate = 3,
-		TimecodeRateNotFound = 4,
-		UnhandledMedia = 5,
-	};
-
-	using FTimecodeAndRateResult = TValueOrError<FTimecodeAndRate, ECaptureExtractTimecodeError>;
-
-	FCaptureExtractTimecode(const FString& InFilePath);
-
-	FTimecodeAndRateResult Extract();
+	UE::CaptureManager::FTimecodeAndRateResult Extract();
 
 private:
 
-	FString FilePath;
-
-	using FTimecodeAndRatePromise = TPromise<FTimecodeAndRateResult>;
+	using FTimecodeAndRatePromise = TPromise<UE::CaptureManager::FTimecodeAndRateResult>;
 
 	struct FTimecodeExtractionContext
 	{
@@ -74,18 +75,20 @@ private:
 		FTimecodeAndRatePromise& ExtractedTimecodeAndRatePromise;
 	};
 
+	FString FilePath;
+
 	TOptional<FTimecodeExtractionContext> Context;
 
 #if WITH_EDITOR
-	TValueOrError<FTimecode, ECaptureExtractTimecodeError> GetTimecode(TStrongObjectPtr<UMediaPlayer>& MediaPlayer);
-	TValueOrError<FFrameRate, ECaptureExtractTimecodeError> GetTimecodeRate(TStrongObjectPtr<UMediaPlayer>& MediaPlayer);
+	TValueOrError<FTimecode, UE::CaptureManager::ECaptureExtractTimecodeError> GetTimecode(TStrongObjectPtr<UMediaPlayer>& MediaPlayer);
+	TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractTimecodeError> GetTimecodeRate(TStrongObjectPtr<UMediaPlayer>& MediaPlayer);
 #endif
 	void InitializeClockSink();
 	void DeinitializeClockSink();
 
-	FTimecodeAndRateResult ExtractTimecodeFromWavBFWSection();
-	FTimecodeAndRateResult ExtractTimecodeUsingElectraPlayer();
-	
+	UE::CaptureManager::FTimecodeAndRateResult ExtractTimecodeUsingElectraPlayer();
+	UE::CaptureManager::FTimecodeAndRateResult ExtractTimecodeUsingFFProbe(const FString& InEncoderPath);
+
 	bool bGetTimecodeDelay;
 	const int32 TimeoutPeriod = 3;
 	FDateTime MediaPlayerWaitStart;
@@ -94,4 +97,23 @@ private:
 	 * Called from the media clock.
 	 */
 	virtual void TickOutput(FTimespan DeltaTime, FTimespan Timecode) override;
+};
+
+class INGESTLIVELINKDEVICE_API FCaptureExtractAudioTimecode final : public TSharedFromThis<FCaptureExtractAudioTimecode>
+{
+public:
+
+	FCaptureExtractAudioTimecode(const FString& InFilePath);
+	~FCaptureExtractAudioTimecode() = default;
+
+	UE::CaptureManager::FTimecodeAndRateResult Extract();
+	UE::CaptureManager::FTimecodeAndRateResult Extract(FFrameRate InFrameRate);
+
+private:
+
+	FString FilePath;
+
+	const int32 TimeoutPeriod = 3;
+
+	UE::CaptureManager::FTimecodeAndRateResult ExtractTimecodeFromBroadcastWaveFormat(FFrameRate InTimecodeRate);
 };
