@@ -2354,6 +2354,15 @@ public:
 	/** Enumerate all connections to find one that matches a particular player id. */
 	TObjectPtr<UNetConnection> FindConnection(struct FUniqueNetIdRepl& PlayerId);
 
+	/**
+	 * Used by UNetConnection after receiving a packet to determine whether to send an ack packet on the next
+	 * connection flush regardless of whether there's any other data to send. Set via the config property bSendImmediateAcks.
+	 */
+	bool IsSendingImmediateAcks() const
+	{
+		return bSendImmediateAcks;
+	}
+
 protected:
 	
 	/** Stream of random numbers to be used by this instance of UNetDriver */
@@ -2504,4 +2513,13 @@ private:
 
 	/** Server support for NMT_JoinNoPawn and NMT_JoinNoPawnSplit. */
 	bool bSupportNoPawnConnection = false;
+
+	/**
+	 * If true, after receiving a packet, send an ack packet on the next connection flush regardless of whether
+	 * there's any other data to send. This is the default.
+	 * If false, the ack won't be sent until other data is ready or the KeepAliveTime is reached. This can help
+	 * reduce the number of individual packets sent.
+	 */
+	UPROPERTY(Config)
+	bool bSendImmediateAcks = true;
 };

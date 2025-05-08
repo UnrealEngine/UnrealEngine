@@ -3329,9 +3329,12 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 			++Driver->OutTotalAcks;
 		}
 
-		// We do want to let the other side know about the ack, so even if there are no other outgoing data when we tick the connection we will send an ackpacket.
-		TimeSensitive = 1;
-		++HasDirtyAcks;
+		if (Driver->IsSendingImmediateAcks())
+		{
+			// If enabled, we want to let the other side know about the ack, so even if there are no other outgoing data when we tick the connection we will send an ackpacket.
+			TimeSensitive = 1;
+			++HasDirtyAcks;
+		}
 	}
 
 	// Flush trace content collector
