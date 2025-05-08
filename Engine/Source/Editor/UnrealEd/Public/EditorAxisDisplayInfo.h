@@ -11,7 +11,7 @@ public:
 	FEditorAxisDisplayInfo();
 	virtual ~FEditorAxisDisplayInfo() = default;
 
-	virtual EAxisList::Type GetAxisDisplayCoordinateSystem() override;
+	virtual EAxisList::Type GetAxisDisplayCoordinateSystem() const override;
 
 	virtual FText GetAxisDisplayName(EAxisList::Type Axis) override;
 
@@ -34,6 +34,6 @@ private:
 	void InitSettingsInfo(double EditorStartupTime);
 
 	TOptional<bool> bUseForwardRightUpDisplayNames;
-	TOptional<EAxisList::Type> AxisDisplayCoordinateSystem;
+	mutable TOptional<EAxisList::Type> AxisDisplayCoordinateSystem;
 
 };

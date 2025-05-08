@@ -158,7 +158,7 @@ FText AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Type Axis)
 	return LOCTEXT("UnsupportedRotationAxisNameShort", "?");
 }
 
-FIntVector4 AxisDisplayInfo::DefaultAxisComponentDisplaySwizzle()
+FIntVector4 AxisDisplayInfo::GetTransformAxisSwizzle()
 {
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
 	{

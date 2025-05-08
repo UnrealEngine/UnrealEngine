@@ -36,7 +36,7 @@ public:
 		, _PitchDisplayName(AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Y))
 		, _YawDisplayName(AxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Z))
 		, _bColorAxisLabels(false)
-		, _Swizzle(AxisDisplayInfo::DefaultAxisComponentDisplaySwizzle())
+		, _Swizzle(FIntVector4(0, 1, 2, 3))
 		, _Font(FAppStyle::Get().GetFontStyle("NormalFont"))
 		, _AllowSpin(true)
 		, _SpinDelta(1.f)

@@ -78,6 +78,7 @@ public:
 							.YDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left))
 							.ZDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up))
 							.bColorAxisLabels( true )
+							.Swizzle(AxisDisplayInfo::GetTransformAxisSwizzle())
 							.AllowSpin( false )
 							.OnXCommitted( this, &SDlgDeltaTransform::OnSetDelta, 0 )
 							.OnYCommitted( this, &SDlgDeltaTransform::OnSetDelta, 1 )

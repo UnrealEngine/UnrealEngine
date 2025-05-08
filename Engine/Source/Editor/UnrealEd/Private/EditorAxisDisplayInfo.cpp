@@ -24,7 +24,7 @@ FEditorAxisDisplayInfo::FEditorAxisDisplayInfo()
 	FEditorDelegates::OnEditorBoot.AddRaw(this, &FEditorAxisDisplayInfo::InitSettingsInfo);
 }
 
-EAxisList::Type FEditorAxisDisplayInfo::GetAxisDisplayCoordinateSystem()
+EAxisList::Type FEditorAxisDisplayInfo::GetAxisDisplayCoordinateSystem() const
 {
 	if (!AxisDisplayCoordinateSystem.IsSet())
 	{
@@ -199,6 +199,12 @@ FLinearColor FEditorAxisDisplayInfo::GetAxisColor(EAxisList::Type Axis)
 
 FIntVector4 FEditorAxisDisplayInfo::DefaultAxisComponentDisplaySwizzle() const
 {
+	if (GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+	{
+		// Unreal:    -Y    Z     X
+		// Semantic: Left, Up, Forward
+		return FIntVector4(1, 2, 0, 3);
+	}
 	return FIntVector4(0, 1, 2, 3);
 }
 
@@ -220,17 +226,31 @@ FText FEditorAxisDisplayInfo::GetRotationAxisName(EAxisList::Type Axis)
 
 FText FEditorAxisDisplayInfo::GetRotationAxisNameShort(EAxisList::Type Axis)
 {
-	if (Axis == EAxisList::X || Axis == EAxisList::Forward)
+	Axis = MapAxis(Axis);
+	
+	if (Axis == EAxisList::X)
 	{
-		return LOCTEXT("Roll", "Roll");
+		return LOCTEXT("Roll_ToolTipTextFormat", "Roll");
 	}
-	else if (Axis == EAxisList::Y || Axis == EAxisList::Left)
+	else if (Axis == EAxisList::Y)
 	{
-		return LOCTEXT("Pitch", "Pitch");
+		return LOCTEXT("Pitch_ToolTipTextFormat", "Pitch");
 	}
-	else if (Axis == EAxisList::Z || Axis == EAxisList::Up)
+	else if (Axis == EAxisList::Z)
 	{
-		return LOCTEXT("Yaw", "Yaw");
+		return LOCTEXT("Yaw_ToolTipTextFormat", "Yaw");
+	}
+	else if (Axis == EAxisList::Forward)
+	{
+		return LOCTEXT("Forward_ToolTipTextFormat", "Forward");
+	}
+	else if (Axis == EAxisList::Left)
+	{
+		return LOCTEXT("Left_ToolTipTextFormat", "Left");
+	}
+	else if (Axis == EAxisList::Up)
+	{
+		return LOCTEXT("Up_ToolTipTextFormat", "Up");
 	}
 
 	ensureMsgf(false, TEXT("Unsupported Axis: %d"), Axis);

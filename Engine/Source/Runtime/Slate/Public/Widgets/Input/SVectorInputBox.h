@@ -259,19 +259,11 @@ public:
 			, _SpinDelta(1)
 			, _LinearDeltaSensitivity(1)
 			, _bColorAxisLabels(false)
+			, _Swizzle(FIntVector4(0, 1, 2, 3))
 			, _DisplayToggle(false)
 			, _TogglePadding(FMargin(1.f,0.f,1.f,0.f) )
 			, _PreventThrottling(false)
-		{
-			if constexpr (NumberOfComponents == 3)
-			{
-				_Swizzle = AxisDisplayInfo::DefaultAxisComponentDisplaySwizzle();
-			}
-			else
-			{
-				_Swizzle = FIntVector4(0, 1, 2, 3);
-			}
-		}
+		{}
 
 		/** Optional Value of the vector */
 		SLATE_ATTRIBUTE(TOptional<VectorType>, Vector)

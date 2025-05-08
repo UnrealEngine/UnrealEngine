@@ -66,9 +66,11 @@ namespace AxisDisplayInfo
 	
 
 	/**
-	 * Default swizzle for axis displays in areas like the details panel
+	 * Default swizzle for displaying axis in transform displays
+	 * Swizzle maps from the default X, Y, Z, W positions to new position
+	 * { 1, 2, 0, 3 } would map position 0 to fetch Y, position 1 to fetch Z, etc
 	 */
-	CORE_API FIntVector4 DefaultAxisComponentDisplaySwizzle();
+	CORE_API FIntVector4 GetTransformAxisSwizzle();
 };
 
 class IAxisDisplayInfo : public IModularFeature
@@ -90,7 +92,7 @@ public:
 	 *
 	 * @return The display coordinate system, either EAxisList::XYZ or EAxisList::LeftUpForward
 	 */
-	virtual EAxisList::Type GetAxisDisplayCoordinateSystem() = 0;
+	virtual EAxisList::Type GetAxisDisplayCoordinateSystem() const = 0;
 
 	/**
 	 * Gets the display name to use for the given axis.
