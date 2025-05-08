@@ -10,24 +10,20 @@ namespace UE::PixelStreaming
 	{
 	}
 
-	FFrameBufferMultiFormatLayered::FFrameBufferMultiFormatLayered(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, uint32 InStreamId)
+	FFrameBufferMultiFormatLayered::FFrameBufferMultiFormatLayered(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, uint32 InStreamId, FIntPoint SourceResolution)
 		: FFrameBufferMultiFormatBase(InFrameCapturer, InStreamId)
+		, SourceResolution(SourceResolution)
 	{
 	}
 
 	int FFrameBufferMultiFormatLayered::width() const
 	{
-		return FrameCapturer ? FrameCapturer->GetLayerSizes()[GetNumLayers() - 1].X : -1;
+		return SourceResolution.X;
 	}
 
 	int FFrameBufferMultiFormatLayered::height() const
 	{
-		return FrameCapturer ? FrameCapturer->GetLayerSizes()[GetNumLayers() - 1].Y : -1;
-	}
-
-	int FFrameBufferMultiFormatLayered::GetNumLayers() const
-	{
-		return FrameCapturer ? FrameCapturer->GetNumLayers() : -1;
+		return SourceResolution.Y;
 	}
 
 	rtc::scoped_refptr<FFrameBufferMultiFormat> FFrameBufferMultiFormatLayered::GetLayer(FIntPoint Resolution) const

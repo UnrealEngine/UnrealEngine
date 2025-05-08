@@ -45,14 +45,16 @@ namespace UE::PixelStreaming
 	class FFrameBufferMultiFormatLayered : public FFrameBufferMultiFormatBase
 	{
 	public:
-		FFrameBufferMultiFormatLayered(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, uint32 InStreamId);
+		FFrameBufferMultiFormatLayered(TSharedPtr<FPixelCaptureCapturerMultiFormat> InFrameCapturer, uint32 InStreamId, FIntPoint SourceResolution);
 		virtual ~FFrameBufferMultiFormatLayered() = default;
 
 		virtual int width() const override;
 		virtual int height() const override;
 
-		int											GetNumLayers() const;
 		rtc::scoped_refptr<FFrameBufferMultiFormat> GetLayer(FIntPoint Resolution) const;
+
+	private:
+		FIntPoint SourceResolution;
 	};
 
 	/**
