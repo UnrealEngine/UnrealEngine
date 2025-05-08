@@ -96,6 +96,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Defaults")
 	float Weight = 0.f;
 
+	/** Current play rate of the animation */
+	UPROPERTY(BlueprintReadOnly, Category = "Defaults")
+	float PlayRate = 1.f;
+
 	/** Character owner transform at the time this modifier becomes active */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Defaults")
 	FTransform StartTransform;
