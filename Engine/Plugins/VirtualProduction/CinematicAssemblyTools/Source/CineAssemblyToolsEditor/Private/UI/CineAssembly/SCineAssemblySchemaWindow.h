@@ -110,14 +110,14 @@ private:
 	/** Creates the buttons on the bottom of the window */
 	TSharedRef<SWidget> MakeButtonsPanel();
 
-	/** Creates the content for the Assets tab */
-	TSharedRef<SWidget> MakeAssetTabContent();
+	/** Creates the content for the Details tab */
+	TSharedRef<SWidget> MakeDetailsTabContent();
+
+	/** Creates the content for the Metadata tab */
+	TSharedRef<SWidget> MakeMetadataTabContent();
 
 	/** Creates the content for the Hierarchy tab */
 	TSharedRef<SWidget> MakeHierarchyTabContent();
-
-	/** Creates the content for the Overview tab */
-	TSharedRef<SWidget> MakeOverviewWidget();
 
 	/** Creates the content for the Details and Data tabs (metadata properties are only shown in the Data tab) */
 	TSharedRef<SWidget> MakeDetailsWidget(bool bShowMetadata);
