@@ -378,4 +378,5 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardPassUniformParameters, RENDERER_A
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 	SHADER_PARAMETER(float, CachedLightingPreExposure)
+	SHADER_PARAMETER(float, GeneralPurposeTweak)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
