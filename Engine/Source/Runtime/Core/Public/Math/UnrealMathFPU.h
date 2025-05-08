@@ -316,7 +316,7 @@ FORCEINLINE VectorRegister4Int MakeVectorRegisterInt64(int64 X, int64 Y)
  *	Constants:
  *============================================================================*/
 
-#include "Math/UnrealMathVectorConstants.h"
+#include "Math/UnrealMathVectorConstants.h.inl"
 
 
 /*=============================================================================
