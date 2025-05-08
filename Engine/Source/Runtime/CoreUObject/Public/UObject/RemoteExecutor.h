@@ -203,6 +203,9 @@ namespace UE::RemoteExecutor
 	/** Fetch the next deferred RPC request **/
 	extern COREUOBJECT_API TDelegate<TOptional<TTuple<FName, FRemoteWorkPriority, bool, TFunction<void(void)>>>(void)> FetchNextDeferredRPCDelegate;
 
+	/** Delegate executed when a transaction is queued in the executor for execution */
+	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionQueuedDelegate;
+
 	/** Delegate executed when a ExecuteTransactional starts an AutoRTFM transaction */
 	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionStartingDelegate;
 
@@ -211,6 +214,9 @@ namespace UE::RemoteExecutor
 
 	/** Delegate executed when a ExecuteTransactional observes an aborted AutoRTFM transaction */
 	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionAbortedDelegate;
+
+	/** Delegate executed when a transaction is released (execution is finished and the work is removed from the executor) */
+	extern COREUOBJECT_API TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionReleasedDelegate;
 
 	COREUOBJECT_API void RegisterRemoteSubsystem(FRemoteSubsystemBase* Subsystem);
 

@@ -17,9 +17,11 @@ TDelegate<void(FRemoteTransactionId, FRemoteServerId /*ServerId*/)> ReadyRemoteM
 TDelegate<void(FRemoteTransactionId, FRemoteServerId /*ServerId*/)> AbortRemoteMultiServerCommitDelegate;
 TDelegate<TOptional<TTuple<FName, FRemoteWorkPriority, bool, TFunction<void(void)>>>(void)> FetchNextDeferredRPCDelegate;
 
+TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionQueuedDelegate;
 TMulticastDelegate<void(FRemoteTransactionId, FName)> OnTransactionStartingDelegate;
 TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionCompletedDelegate;
 TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionAbortedDelegate;
+TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionReleasedDelegate;
 }
 
 enum class ERemoteExecutorAbortReason : uint8
@@ -98,6 +100,11 @@ public:
 		NewWork.Work = InWork;
 		NewWork.bIsTransactional = bIsTransactional;
 		NewWork.RequestId = GenerateNextTransactionId();
+
+		if (bIsTransactional)
+		{
+			UE::RemoteExecutor::OnTransactionQueuedDelegate.Broadcast(NewWork.RequestId, NewWork.Name);
+		}
 	}
 
 	void ExecutePendingWork()
@@ -554,6 +561,8 @@ public:
 							FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
 							Subsystem->DestroyRequest(ExecutingWork->RequestId);
 						}
+
+						UE::RemoteExecutor::OnTransactionReleasedDelegate.Broadcast(ExecutingWork->RequestId);
 
 						// remove this work from the list and do not increment PendingWorkIndex
 						PendingWorks.RemoveAt(PendingWorkIndex, EAllowShrinking::No);
