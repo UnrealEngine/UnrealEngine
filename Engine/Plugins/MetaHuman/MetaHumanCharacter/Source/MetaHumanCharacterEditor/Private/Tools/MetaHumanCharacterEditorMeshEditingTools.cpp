@@ -50,6 +50,7 @@ bool UMetaHumanCharacterEditorMeshEditingTool::HitTest(const FRay& InRay, FHitRe
 	const FVector EndPoint = InRay.PointAt(HALF_WORLD_MAX);
 
 	SelectedManipulator = INDEX_NONE;
+	float Distance = -1;
 
 	// Simple loop to test if one of the manipulators was hit by the mouse
 	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
@@ -61,8 +62,10 @@ bool UMetaHumanCharacterEditorMeshEditingTool::HitTest(const FRay& InRay, FHitRe
 		{
 			// Store the index of the manipulator that was hit and the hit distance, which is
 			// used to calculate the movement delta of the gizmo translation
-			SelectedManipulator = ManipulatorIndex;
-			break;
+			if(Distance == -1 || OutHit.Distance < Distance)
+			{
+				SelectedManipulator = ManipulatorIndex;
+			}
 		}
 	}
 
