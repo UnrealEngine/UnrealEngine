@@ -46,4 +46,7 @@ private:
 	void UnregisterCustomLayouts();
 
 	void RegisterLevelTemplates();
+
+	/** Delegate handle to when asset registry is done scanning assets */
+	FDelegateHandle OnKnownGathersCompleteHandle;
 };

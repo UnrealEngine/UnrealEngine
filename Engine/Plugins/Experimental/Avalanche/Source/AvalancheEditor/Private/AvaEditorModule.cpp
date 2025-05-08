@@ -126,6 +126,12 @@ void FAvaEditorModule::ShutdownModule()
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnKnownGathersComplete().Remove(OnKnownGathersCompleteHandle);
+		OnKnownGathersCompleteHandle.Reset();
+	}
+
 	if (UObjectInitialized() && !IsEngineExitRequested())
 	{
 		UnregisterCustomLayouts();
@@ -151,7 +157,20 @@ void FAvaEditorModule::PostEngineInit()
 	if (FSlateApplication::IsInitialized())
 	{
 		RegisterPropertyEditorCategories();
-		RegisterLevelTemplates();
+
+		if (IAssetRegistry* AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).TryGet())
+		{
+			// Asset Registry is still gathering assets, get notified when the Asset Registry is done scanning the current plugins to register template assets
+			if (AssetRegistry->IsGathering())
+			{
+				OnKnownGathersCompleteHandle = AssetRegistry->OnKnownGathersComplete().AddRaw(this, &FAvaEditorModule::RegisterLevelTemplates);
+			}
+			// Asset Registry is done gathering assets so can register level templates immediately
+			else
+			{
+				RegisterLevelTemplates();
+			}
+		}
 	}
 }
 
@@ -314,7 +333,6 @@ void FAvaEditorModule::RegisterLevelTemplates()
 	if (GUnrealEd)
 	{
 		// Register original template map,
-		// @todo: Deprecate post-beta 0.1.4
 		if (!GUnrealEd->IsTemplateMap(UE::AvaEditor::Private::DefaultLevelPath))
 		{
 			FTemplateMapInfo MapTemplate;
