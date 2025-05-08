@@ -311,14 +311,22 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 
 				if (BoolProperty)
 				{
-					CompilationFilterColumn = FName(*BoolProperty->GetDisplayNameText().ToString());
-					CompilationFilters.Add("false");
+					CompilationFilterColumn_DEPRECATED = FName(*BoolProperty->GetDisplayNameText().ToString());
+					CompilationFilters_DEPRECATED.Add("false");
 
 					// There should be only one Bool column
 					break;
 				}
 			}
 
+		}
+	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::TableNodeCompilationFilterArray)
+	{
+		if (!CompilationFilterColumn_DEPRECATED.IsNone())
+		{
+			CompilationFilterOptions.Add({ CompilationFilterColumn_DEPRECATED, CompilationFilters_DEPRECATED, FilterOperationType_DEPRECATED });
 		}
 	}
 }
@@ -1590,7 +1598,7 @@ TArray<FName> UCustomizableObjectNodeTable::GetEnabledRows(const UDataTable& Dat
 
 	if (!TableStruct)
 	{
-		return RowNames;
+		return TArray<FName>();
 	}
 
 	TArray<FName> TableRowNames = DataTable.GetRowNames();
@@ -1600,71 +1608,74 @@ TArray<FName> UCustomizableObjectNodeTable::GetEnabledRows(const UDataTable& Dat
 	TableRowNames.Sort([](const FName& A, const FName& B) { return A.ToString() < B.ToString(); });
 
 	// Check if there is any filter condition
-	if (CompilationFilterColumn.IsNone() || !CompilationFilters.Num())
-	{
-		return TableRowNames;
-	}
-
-	FProperty* ColumnProperty = FindColumnProperty(CompilationFilterColumn);
-
-	if (!ColumnProperty)
+	if (CompilationFilterOptions.IsEmpty())
 	{
 		return TableRowNames;
 	}
 
 	RowNames.Reserve(TableRowNames.Num());
 
-	if (UCustomizableObjectNodeTable::SupportedFilterTypes.Contains(ColumnProperty->GetClass()))
+	for (int32 FilterIndex = 0; FilterIndex < CompilationFilterOptions.Num(); ++FilterIndex)
 	{
-		for (int32 RowIndex = 0; RowIndex < TableRowNames.Num(); ++RowIndex)
+		FProperty* ColumnProperty = FindColumnProperty(CompilationFilterOptions[FilterIndex].FilterColumn);
+
+		if (!ColumnProperty)
 		{
-			if (uint8* CellData = UCustomizableObjectNodeTable::GetCellData(TableRowNames[RowIndex], DataTable, *ColumnProperty))
-			{
-				// By getting values as Texts we enable the support to FText columns
-				FString Value = DataTableUtils::GetPropertyValueAsTextDirect(ColumnProperty, CellData).ToString();
-
-				if (CompilationFilters.Contains(Value))
-				{
-					RowNames.Add(TableRowNames[RowIndex]);
-				}
-			}
+			continue;
 		}
-	}
 
-	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ColumnProperty))
-	{
-		FProperty* InnerProperty = ArrayProperty->Inner;
-		check(InnerProperty);
-
-		if (UCustomizableObjectNodeTable::SupportedFilterTypes.Contains(InnerProperty->GetClass()))
+		if (UCustomizableObjectNodeTable::SupportedFilterTypes.Contains(ColumnProperty->GetClass()))
 		{
 			for (int32 RowIndex = 0; RowIndex < TableRowNames.Num(); ++RowIndex)
 			{
-				if (uint8* CellData = UCustomizableObjectNodeTable::GetCellData(TableRowNames[RowIndex], DataTable, *ArrayProperty))
+				if (uint8* CellData = UCustomizableObjectNodeTable::GetCellData(TableRowNames[RowIndex], DataTable, *ColumnProperty))
 				{
-					FScriptArrayHelper ArrayHelper(ArrayProperty, CellData);
-					int32 NumMatchingFilters = 0;
+					// By getting values as Texts we enable the support to FText columns
+					FString Value = DataTableUtils::GetPropertyValueAsTextDirect(ColumnProperty, CellData).ToString();
 
-					for (int32 NameIndex = 0; NameIndex < ArrayHelper.Num(); ++NameIndex)
+					if (CompilationFilterOptions[FilterIndex].Filters.Contains(Value))
 					{
-						// By getting values as Texts we enable the support to FText columns
-						FString Value = DataTableUtils::GetPropertyValueAsTextDirect(InnerProperty, ArrayHelper.GetRawPtr(NameIndex)).ToString();
+						RowNames.Add(TableRowNames[RowIndex]);
+					}
+				}
+			}
+		}
 
-						if (CompilationFilters.Contains(Value))
+		else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ColumnProperty))
+		{
+			FProperty* InnerProperty = ArrayProperty->Inner;
+			check(InnerProperty);
+
+			if (UCustomizableObjectNodeTable::SupportedFilterTypes.Contains(InnerProperty->GetClass()))
+			{
+				for (int32 RowIndex = 0; RowIndex < TableRowNames.Num(); ++RowIndex)
+				{
+					if (uint8* CellData = UCustomizableObjectNodeTable::GetCellData(TableRowNames[RowIndex], DataTable, *ArrayProperty))
+					{
+						FScriptArrayHelper ArrayHelper(ArrayProperty, CellData);
+						int32 NumMatchingFilters = 0;
+
+						for (int32 NameIndex = 0; NameIndex < ArrayHelper.Num(); ++NameIndex)
 						{
-							if (FilterOperationType == ETableCompilationFilterOperationType::TCFOT_OR)
-							{
-								RowNames.Add(TableRowNames[RowIndex]);
-								break;
-							}
-							else
-							{
-								NumMatchingFilters++;
+							// By getting values as Texts we enable the support to FText columns
+							FString Value = DataTableUtils::GetPropertyValueAsTextDirect(InnerProperty, ArrayHelper.GetRawPtr(NameIndex)).ToString();
 
-								if (NumMatchingFilters == CompilationFilters.Num())
+							if (CompilationFilterOptions[FilterIndex].Filters.Contains(Value))
+							{
+								if (CompilationFilterOptions[FilterIndex].OperationType == ETableCompilationFilterOperationType::TCFOT_OR)
 								{
 									RowNames.Add(TableRowNames[RowIndex]);
 									break;
+								}
+								else
+								{
+									NumMatchingFilters++;
+
+									if (NumMatchingFilters == CompilationFilterOptions[FilterIndex].Filters.Num())
+									{
+										RowNames.Add(TableRowNames[RowIndex]);
+										break;
+									}
 								}
 							}
 						}
@@ -1672,9 +1683,13 @@ TArray<FName> UCustomizableObjectNodeTable::GetEnabledRows(const UDataTable& Dat
 				}
 			}
 		}
+
+		// We will iterate through mutliple filters
+		TableRowNames = RowNames;
+		RowNames.Reset();
 	}
 
-	return RowNames;
+	return TableRowNames;
 }
 
 

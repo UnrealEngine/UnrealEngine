@@ -124,23 +124,6 @@ private:
 	// OnComboBoxSelectionChanged Callback for Layout ComboBox
 	void OnVersionColumnComboBoxSelectionReset();
 
-	// Generates MutableMetadata columns combobox options
-	// Returns the current selected option or a null pointer
-	TSharedPtr<FString> GenerateCompilationFilterColumnComboBoxOptions();
-
-	// Callback to regenerate the combobox options
-	void OnOpenCompilationFilterColumnComboBox();
-
-	// OnComboBoxSelectionChanged Callback for Layout ComboBox
-	void OnCompilationFilterColumnComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo);
-
-	// Sets the combo box selection color
-	FSlateColor GetCompilationFilterColumnComboBoxTextColor(TArray<TSharedPtr<FString>>* CurrentOptions) const;
-
-	// OnComboBoxSelectionChanged Callback for Layout ComboBox
-	void OnCompilationFilterColumnComboBoxSelectionReset();
-
-
 private:
 
 	// Details -------------
@@ -195,11 +178,5 @@ private:
 	
 	// ComboBox widget to select a VersionColumn from the NodeTable
 	TSharedPtr<STextComboBox> VersionColumnsComboBox;
-
-	// Array with the name of the Version columns
-	TArray<TSharedPtr<FString>> CompilationFilterColumnOptionNames;
-	
-	// ComboBox widget to select a VersionColumn from the NodeTable
-	TSharedPtr<STextComboBox> CompilationFilterColumnComboBox;
 
 };

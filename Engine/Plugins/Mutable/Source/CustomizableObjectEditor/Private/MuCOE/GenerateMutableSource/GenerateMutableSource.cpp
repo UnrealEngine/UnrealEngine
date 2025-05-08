@@ -1969,8 +1969,8 @@ bool FMutableGraphGenerationContext::FSharedSurface::operator==(const FSharedSur
 }
 
 
-FGeneratedMutableDataTableKey::FGeneratedMutableDataTableKey(FString TableName, FName VersionColumn, FName CompilationFilterColumn, TArray<FString> CompilationFilters, ETableCompilationFilterOperationType FilterOperationType)
-	: TableName(TableName), VersionColumn(VersionColumn), CompilationFilterColumn(CompilationFilterColumn), CompilationFilters(CompilationFilters), FilterOperationType(FilterOperationType)
+FGeneratedMutableDataTableKey::FGeneratedMutableDataTableKey(FString TableName, FName VersionColumn, const TArray<FTableNodeCompilationFilter>& CompilationFilterOptions)
+	: TableName(TableName), VersionColumn(VersionColumn), CompilationFilterOptions(CompilationFilterOptions)
 {}
 
 
@@ -1978,14 +1978,18 @@ uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key)
 {
 	uint32 Hash = GetTypeHash(Key.TableName);
 	Hash = HashCombine(Hash, GetTypeHash(Key.VersionColumn));
-	Hash = HashCombine(Hash, GetTypeHash(Key.CompilationFilterColumn));
 
-	for (int32 NameIndex = 0; NameIndex < Key.CompilationFilters.Num(); ++NameIndex)
+	for (int32 FilterIndex = 0; FilterIndex < Key.CompilationFilterOptions.Num(); ++FilterIndex)
 	{
-		Hash = HashCombine(Hash, GetTypeHash(Key.CompilationFilters[NameIndex]));
-	}
+		Hash = HashCombine(Hash, GetTypeHash(Key.CompilationFilterOptions[FilterIndex].FilterColumn));
 
-	Hash = HashCombine(Hash, GetTypeHash(Key.FilterOperationType));
+		for (int32 NameIndex = 0; NameIndex < Key.CompilationFilterOptions[FilterIndex].Filters.Num(); ++NameIndex)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Key.CompilationFilterOptions[FilterIndex].Filters[NameIndex]));
+		}
+
+		Hash = HashCombine(Hash, GetTypeHash(Key.CompilationFilterOptions[FilterIndex].OperationType));
+	}
 
 	return Hash;
 }

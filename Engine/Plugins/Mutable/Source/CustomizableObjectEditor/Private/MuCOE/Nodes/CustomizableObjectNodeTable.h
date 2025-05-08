@@ -188,6 +188,29 @@ public:
 };
 
 
+USTRUCT()
+struct FTableNodeCompilationFilter
+{
+	GENERATED_USTRUCT_BODY()
+
+	/** Column of the Data Table that contains the compilation filters of each row */
+	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
+	FName FilterColumn;
+
+	/** Compilation filters required for this Table node represented in a string
+		Supported types: Names, Strings, int, bools (true, false). */
+	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
+	TArray<FString> Filters;
+
+	/** Determines how Filters interact with the values of the Compilation Filter Column.
+		Check the tooltip of each operation for more information. */
+	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
+	ETableCompilationFilterOperationType OperationType = ETableCompilationFilterOperationType::TCFOT_OR;
+
+	bool operator==(const FTableNodeCompilationFilter&) const = default;
+};
+
+
 UCLASS()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeTable : public UCustomizableObjectNode
 {
@@ -202,20 +225,6 @@ public:
 	/** If true, adds a "None" parameter option */
 	UPROPERTY(EditAnywhere, Category = TableProperties)
 	bool bAddNoneOption;
-
-	/** Column of the Data Table that contains the compilation filters of each row */
-	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
-	FName CompilationFilterColumn;
-
-	/** Compilation filters required for this Table node represented in a string
-		Supported types: Names, Strings, int, bools (true, false). */
-	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
-	TArray<FString> CompilationFilters;
-
-	/** Determines how Filters interact with the values of the Compilation Filter Column.
-		Check the tooltip of each operation for more information. */
-	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
-	ETableCompilationFilterOperationType FilterOperationType = ETableCompilationFilterOperationType::TCFOT_OR;
 
 	/** Source where table gathers the data */
 	UPROPERTY(EditAnywhere, Category = TableProperties)
@@ -269,6 +278,9 @@ public:
 		Note: if this option is true and the colors are used to generate textures, "None" option colors will be set to black.*/
 	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DisplayAfter = "bAddNoneOption", EditCondition = "bAddNoneOption==true", EditConditionHides))
 	bool bUseMaterialColor = false;
+
+	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
+	TArray<FTableNodeCompilationFilter> CompilationFilterOptions;
 
 	// Array with all the classes supported to be used as row filters
 	static const TArray<FFieldClass*> SupportedFilterTypes;
@@ -442,5 +454,19 @@ private:
 	/** If there is a bool column in the table, checked rows will not be compiled */
 	UPROPERTY()
 	bool bDisableCheckedRows_DEPRECATED = true;
+
+	/** Column of the Data Table that contains the compilation filters of each row */
+	UPROPERTY()
+	FName CompilationFilterColumn_DEPRECATED;
+
+	/** Compilation filters required for this Table node represented in a string
+		Supported types: Names, Strings, int, bools (true, false). */
+	UPROPERTY()
+	TArray<FString> CompilationFilters_DEPRECATED;
+
+	/** Determines how Filters interact with the values of the Compilation Filter Column.
+		Check the tooltip of each operation for more information. */
+	UPROPERTY()
+	ETableCompilationFilterOperationType FilterOperationType_DEPRECATED = ETableCompilationFilterOperationType::TCFOT_OR;
 
 };

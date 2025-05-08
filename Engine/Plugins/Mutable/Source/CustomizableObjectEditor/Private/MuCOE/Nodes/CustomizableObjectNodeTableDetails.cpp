@@ -66,7 +66,6 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 		TSharedPtr<FString> CurrentMutableMetadataColumn = GenerateMutableMetaDataColumnComboBoxOptions();
 		TSharedPtr<FString> CurrentVersionColumn = GenerateVersionColumnComboBoxOptions();
 		TSharedPtr<FString> CurrentThumbnailColumn = GenerateThumbnailColumnComboBoxOptions();
-		TSharedPtr<FString> CurrentCompilationFilterColumn = GenerateCompilationFilterColumnComboBoxOptions();
 
 		CustomizableObjectCategory.AddProperty("ParameterName");
 		TSharedRef<IPropertyHandle> AddNoneOptionProperty = DetailBuilder->GetProperty("bAddNoneOption");
@@ -95,34 +94,6 @@ void FCustomizableObjectNodeTableDetails::CustomizeDetails(const TSharedPtr<IDet
 					.ColorAndOpacity(this, &FCustomizableObjectNodeTableDetails::GetVersionColumnComboBoxTextColor, &VersionColumnsOptionNames)
 			]
 			.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeTableDetails::OnVersionColumnComboBoxSelectionReset)));
-
-		IDetailGroup& CompilationFilterGroup = CompilationRestrictionsCategory.AddGroup(TEXT("CompilationFilterGroupo"), LOCTEXT("CompilationFilterColumn_Selector", "Compilation Filter Column"), false, true);
-		CompilationFilterGroup.HeaderRow()
-			.NameContent()
-			[
-				SNew(STextBlock)
-					.Text(LOCTEXT("CompilationFilterColumn_SelectorText", "Compilation Filter Column"))
-					.ToolTipText(LOCTEXT("CompilationFilterColumn_SelectorTooltip", "Select the column that contains the compilation filter of each row."))
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-			.ValueContent()
-			[
-				SAssignNew(CompilationFilterColumnComboBox, STextComboBox)
-					.InitiallySelectedItem(CurrentCompilationFilterColumn)
-					.OptionsSource(&CompilationFilterColumnOptionNames)
-					.OnComboBoxOpening(this, &FCustomizableObjectNodeTableDetails::OnOpenCompilationFilterColumnComboBox)
-					.OnSelectionChanged(this, &FCustomizableObjectNodeTableDetails::OnCompilationFilterColumnComboBoxSelectionChanged)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
-					.ColorAndOpacity(this, &FCustomizableObjectNodeTableDetails::GetCompilationFilterColumnComboBoxTextColor, &CompilationFilterColumnOptionNames)
-			]
-			.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeTableDetails::OnCompilationFilterColumnComboBoxSelectionReset)));
-		
-		TSharedRef<IPropertyHandle> CompilationFilterPropertyHandle = DetailBuilder->GetProperty("CompilationFilters");
-		TSharedRef<IPropertyHandle> FilterRequiredPropertyHandle = DetailBuilder->GetProperty("FilterOperationType");
-
-		CompilationFilterGroup.AddPropertyRow(FilterRequiredPropertyHandle);
-		CompilationFilterGroup.AddPropertyRow(CompilationFilterPropertyHandle);
-
 
 		UICategory.AddCustomRow(LOCTEXT("MutableUIMetadataColumn_Selector", "MutableUIMetadataColumn"))
 			.NameContent()
@@ -868,121 +839,5 @@ void FCustomizableObjectNodeTableDetails::OnVersionColumnComboBoxSelectionReset(
 		VersionColumnsComboBox->RefreshOptions();
 	}
 }
-
-
-TSharedPtr<FString> FCustomizableObjectNodeTableDetails::GenerateCompilationFilterColumnComboBoxOptions()
-{
-	const UScriptStruct* TableStruct = Node->GetTableNodeStruct();
-	TSharedPtr<FString> CurrentSelection;
-	CompilationFilterColumnOptionNames.Reset();
-
-	FText NothingSelectedText = LOCTEXT("NothingSelectedText", "- Nothing Selected -");
-	CompilationFilterColumnOptionNames.Add(MakeShareable(new FString(NothingSelectedText.ToString())));
-
-	if (!TableStruct)
-	{
-		return CurrentSelection;
-	}
-
-	// Iterating struct Options
-	for (TFieldIterator<FProperty> It(TableStruct); It; ++It)
-	{
-		FProperty* ColumnProperty = *It;
-
-		if (!ColumnProperty)
-		{
-			continue;
-		}
-
-		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ColumnProperty))
-		{
-			ColumnProperty = ArrayProperty->Inner;
-		}
-
-		if (UCustomizableObjectNodeTable::SupportedFilterTypes.Contains(ColumnProperty->GetClass()))
-		{
-			TSharedPtr<FString> Option = MakeShareable(new FString(ColumnProperty->GetDisplayNameText().ToString()));
-			CompilationFilterColumnOptionNames.Add(Option);
-
-			if (*Option == Node->CompilationFilterColumn)
-			{
-				CurrentSelection = CompilationFilterColumnOptionNames.Last();
-			}
-		}
-	}
-
-	if (!CurrentSelection)
-	{
-		if (!Node->CompilationFilterColumn.IsNone())
-		{
-			CompilationFilterColumnOptionNames.Add(MakeShareable(new FString(Node->CompilationFilterColumn.ToString())));
-			CurrentSelection = CompilationFilterColumnOptionNames.Last();
-		}
-		else
-		{
-			CurrentSelection = CompilationFilterColumnOptionNames[0];
-		}
-	}
-
-	return CurrentSelection;
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnOpenCompilationFilterColumnComboBox()
-{
-	TSharedPtr<FString> CurrentSelection = GenerateCompilationFilterColumnComboBoxOptions();
-
-	if (CompilationFilterColumnComboBox.IsValid())
-	{
-		CompilationFilterColumnComboBox->ClearSelection();
-		CompilationFilterColumnComboBox->RefreshOptions();
-		CompilationFilterColumnComboBox->SetSelectedItem(CurrentSelection);
-	}
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnCompilationFilterColumnComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
-{
-	if (Selection && Node->CompilationFilterColumn != FName(*Selection)
-		&& (SelectInfo == ESelectInfo::OnKeyPress || SelectInfo == ESelectInfo::OnMouseClick))
-	{
-		if (Selection == CompilationFilterColumnOptionNames[0])
-		{
-			Node->CompilationFilterColumn = NAME_None;
-		}
-		else
-		{
-			Node->CompilationFilterColumn = FName(*Selection);
-		}
-
-		Node->MarkPackageDirty();
-	}
-}
-
-
-FSlateColor FCustomizableObjectNodeTableDetails::GetCompilationFilterColumnComboBoxTextColor(TArray<TSharedPtr<FString>>* CurrentOptions) const
-{
-	if (Node->FindColumnProperty(Node->CompilationFilterColumn) || Node->CompilationFilterColumn.IsNone())
-	{
-		return FSlateColor::UseForeground();
-	}
-
-	// Table Struct null or does not contain the selected property anymore
-	return FSlateColor(FLinearColor(0.9f, 0.05f, 0.05f, 1.0f));
-}
-
-
-void FCustomizableObjectNodeTableDetails::OnCompilationFilterColumnComboBoxSelectionReset()
-{
-	Node->CompilationFilterColumn = NAME_None;
-
-	if (CompilationFilterColumnComboBox.IsValid())
-	{
-		GenerateCompilationFilterColumnComboBoxOptions();
-		CompilationFilterColumnComboBox->SetSelectedItem(CompilationFilterColumnOptionNames[0]);
-		CompilationFilterColumnComboBox->RefreshOptions();
-	}
-}
-
 
 #undef LOCTEXT_NAMESPACE

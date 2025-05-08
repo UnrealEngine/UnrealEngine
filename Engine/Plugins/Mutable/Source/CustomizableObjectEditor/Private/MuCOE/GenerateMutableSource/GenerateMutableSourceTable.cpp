@@ -800,8 +800,7 @@ void GenerateUniqueRowIds(const TArray<FName>& RowNames, TArray<uint32>& OutRowI
 
 TArray<FName> GetRowsToCompile(const UDataTable& DataTable, const UCustomizableObjectNodeTable& TableNode, FMutableGraphGenerationContext& GenerationContext, TArray<uint32>& OutRowIds)
 {
-	FGeneratedMutableDataTableKey MutableTableKey(DataTable.GetName(), TableNode.VersionColumn,
-		TableNode.CompilationFilterColumn, TableNode.CompilationFilters, TableNode.FilterOperationType);
+	FGeneratedMutableDataTableKey MutableTableKey(DataTable.GetName(), TableNode.VersionColumn, TableNode.CompilationFilterOptions);
 	if (FMutableGraphGenerationContext::FGeneratedDataTablesData* Result = GenerationContext.GeneratedTables.Find(MutableTableKey))
 	{
 		OutRowIds = Result->RowIds;
@@ -1047,8 +1046,7 @@ mu::Ptr<mu::FTable> GenerateMutableSourceTable(const UDataTable* DataTable, cons
 	// Checking if the table is in the cache
 	const FString TableName = DataTable->GetName();
 
-	FGeneratedMutableDataTableKey MutableTableKey(TableName, TableNode->VersionColumn,
-		TableNode->CompilationFilterColumn, TableNode->CompilationFilters, TableNode->FilterOperationType);
+	FGeneratedMutableDataTableKey MutableTableKey(TableName, TableNode->VersionColumn, TableNode->CompilationFilterOptions);
 	if (FMutableGraphGenerationContext::FGeneratedDataTablesData* CachedTable = GenerationContext.GeneratedTables.Find(MutableTableKey))
 	{
 		// Generating Parameter Metadata for parameters that reuse a Table
@@ -1315,7 +1313,9 @@ bool GenerateNoneRow(const UCustomizableObjectNodeTable& TableNode, const UEdGra
 			ColumnId = MutableTable->AddColumn(ColumnName, mu::ETableColumnType::Color);
 		}
 
-		// Encoding an invalid value. QuietNaN does not trigger errors nor checks. 
+		// HACK: Encoding an invalid value (Nan) for table option "None".
+		// Using Nan avoids that color operations modify this encoded number since any operation returns Nan.
+		// Also, QuietNaNs do not trigger errors nor checks.
 		// It's checked in the moment that the material of the COI is generated.
 		FLinearColor InvalidColor(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f);
 		MutableTable->SetCell(ColumnId, RowId, TableNode.bUseMaterialColor ? InvalidColor : FLinearColor::Black);

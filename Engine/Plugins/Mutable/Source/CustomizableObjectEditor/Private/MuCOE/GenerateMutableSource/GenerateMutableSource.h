@@ -534,7 +534,7 @@ public:
 
 struct FGeneratedMutableDataTableKey
 {
-	FGeneratedMutableDataTableKey(FString TableName, FName VersionColumn, FName CompilationFilterColumn, TArray<FString> CompilationFilters, ETableCompilationFilterOperationType FilterOperationType);
+	FGeneratedMutableDataTableKey(FString TableName, FName VersionColumn, const TArray<FTableNodeCompilationFilter>& CompilationFilterOptions);
 
 	// Name of the Data Table Asset
 	FString TableName;
@@ -543,14 +543,8 @@ struct FGeneratedMutableDataTableKey
 	// Name of the column that determines de version control
 	FName VersionColumn;
 
-	// Name of the column that determines the compilation filter
-	FName CompilationFilterColumn;
-
-	// Compilation Filter
-	TArray<FString> CompilationFilters;
-
-	// Restriction option
-	ETableCompilationFilterOperationType FilterOperationType;
+	// Compilation Filters
+	TArray<FTableNodeCompilationFilter> CompilationFilterOptions;
 
 	bool operator==(const FGeneratedMutableDataTableKey&) const = default;
 };
