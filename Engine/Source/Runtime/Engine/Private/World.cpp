@@ -10076,15 +10076,19 @@ FPrimaryAssetId UWorld::GetPrimaryAssetId() const
 void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
 	const int32 NumVolumes = PostProcessVolumes.Num();
-	float TargetPriority = InVolume->GetProperties().Priority;
+	FPostProcessVolumeProperties TargetProperties = InVolume->GetProperties();
 	int32 InsertIndex = 0;
 	// TODO: replace with binary search.
 	for (; InsertIndex < NumVolumes; InsertIndex++)
 	{
 		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumes[InsertIndex];
-		float CurrentPriority = CurrentVolume->GetProperties().Priority;
+		FPostProcessVolumeProperties CurrentProperties = CurrentVolume->GetProperties();
 
-		if (TargetPriority < CurrentPriority)
+		if (TargetProperties.Priority < CurrentProperties.Priority)
+		{
+			break;
+		}
+		if (TargetProperties.bIsUnbound && !CurrentProperties.bIsUnbound)
 		{
 			break;
 		}
