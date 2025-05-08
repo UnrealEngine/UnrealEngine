@@ -64,6 +64,47 @@ void FDefaultXRCamera::ApplyHMDRotation(APlayerController* PC, FRotator& ViewRot
 	}
 }
 
+static void DecayRotatorTowardsTarget(FRotator& Rotator, FRotator Target, float DeltaTime)
+{
+	FRotator DeltaRotation = Target - Rotator;
+
+	// Ensure we take the shortest path and account for winding (e.g. 370 degrees == 10 degrees)
+	DeltaRotation = DeltaRotation.GetNormalized();
+
+	// Gimbal lock is an issue when looking straight up or straight down
+	// But necessary to allow per-axis decay rates
+	const float RollDecay =		CVarCameraSmoothingRollDecay.GetValueOnAnyThread();
+	const float PitchDecay =	CVarCameraSmoothingPitchDecay.GetValueOnAnyThread();
+	const float YawDecay =		CVarCameraSmoothingYawDecay.GetValueOnAnyThread();
+
+	if (RollDecay > UE_KINDA_SMALL_NUMBER)
+	{
+		Rotator.Roll += DeltaRotation.Roll * (DeltaTime / RollDecay);
+	}
+	else
+	{
+		Rotator.Roll = Target.Roll;
+	}
+
+	if (PitchDecay > UE_KINDA_SMALL_NUMBER)
+	{
+		Rotator.Pitch += DeltaRotation.Pitch * (DeltaTime / PitchDecay);
+	}
+	else
+	{
+		Rotator.Pitch = Target.Pitch;
+	}
+		
+	if (YawDecay > UE_KINDA_SMALL_NUMBER)
+	{
+		Rotator.Yaw += DeltaRotation.Yaw * (DeltaTime / YawDecay);
+	}
+	else
+	{
+		Rotator.Yaw = Target.Yaw;
+	}
+}
+
 bool FDefaultXRCamera::UpdatePlayerCamera(FQuat& CurrentOrientation, FVector& CurrentPosition, float DeltaTime)
 {
 	FQuat DeviceOrientation;
@@ -82,43 +123,17 @@ bool FDefaultXRCamera::UpdatePlayerCamera(FQuat& CurrentOrientation, FVector& Cu
 	CurrentPosition = DevicePosition;
 	CurrentOrientation = DeviceOrientation;
 
+	const FRotator CurrentRotation = CurrentOrientation.Rotator();
 	if (CVarCameraSmoothing.GetValueOnAnyThread() == true)
 	{
-		FRotator CurrentRotation = CurrentOrientation.Rotator();
-		FRotator DeltaRotation = CurrentRotation - SmoothedCameraRotation;
+		DecayRotatorTowardsTarget(SmoothedCameraRotation, CurrentRotation, DeltaTime);
 
-		const float RollDecay =		CVarCameraSmoothingRollDecay.GetValueOnAnyThread();
-		const float PitchDecay =	CVarCameraSmoothingPitchDecay.GetValueOnAnyThread();
-		const float YawDecay =		CVarCameraSmoothingYawDecay.GetValueOnAnyThread();
-		
-		if (RollDecay > UE_KINDA_SMALL_NUMBER)
-		{
-			SmoothedCameraRotation.Roll += DeltaRotation.Roll * (DeltaTime / RollDecay);
-		}
-		else
-		{
-			SmoothedCameraRotation.Roll = CurrentRotation.Roll;
-		}
-
-		if (PitchDecay > UE_KINDA_SMALL_NUMBER)
-		{
-			SmoothedCameraRotation.Pitch += DeltaRotation.Pitch * (DeltaTime / PitchDecay);
-		}
-		else
-		{
-			SmoothedCameraRotation.Pitch = CurrentRotation.Pitch;
-		}
-		
-		if (YawDecay > UE_KINDA_SMALL_NUMBER)
-		{
-			SmoothedCameraRotation.Yaw += DeltaRotation.Yaw * (DeltaTime / YawDecay);
-		}
-		else
-		{
-			SmoothedCameraRotation.Yaw = CurrentRotation.Yaw;
-		}
-		
+		// Use the smoothed rotation for our camera orientation this frame
 		CurrentOrientation = SmoothedCameraRotation.Quaternion();
+	}
+	else
+	{
+		SmoothedCameraRotation = CurrentRotation;
 	}
 
 	return true;
