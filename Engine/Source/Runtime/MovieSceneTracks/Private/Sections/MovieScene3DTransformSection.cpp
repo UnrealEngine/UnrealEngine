@@ -70,7 +70,7 @@ struct F3DTransformChannelEditorData
 		const EAxisList::Type YAxis = EAxisList::Left;
 		const EAxisList::Type ZAxis = EAxisList::Up;
 
-		const FIntVector4& Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+		const FIntVector4 Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
 		const FIntVector4 ReverseSwizzle = ReverseSwizzleFunc(Swizzle);
 		const int32 TranslationOrderOffset = 0;
 		const int32 RotationOrderOffset = TranslationOrderOffset + 3;

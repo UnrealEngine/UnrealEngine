@@ -431,7 +431,7 @@ void FCinematicShotSection::AddShotMenuSection(FMenuBuilder& MenuBuilder, const 
 				}
 			};
 
-			const FIntVector4& Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+			const FIntVector4 Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
 			for (int32 MenuItemIndex = 0; MenuItemIndex < NumMenuItems; MenuItemIndex++)
 			{
 				const int32 SwizzledComponentIndex = Swizzle[MenuItemIndex];
