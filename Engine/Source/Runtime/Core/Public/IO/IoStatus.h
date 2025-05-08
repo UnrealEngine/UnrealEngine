@@ -35,6 +35,7 @@ enum class EIoErrorCode
 	Disabled,
 	NotInstalled,
 	PendingHostGroup,
+	Timeout,
 	Last
 };
 

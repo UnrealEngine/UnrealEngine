@@ -58,7 +58,8 @@ static const TCHAR* const GetIoErrorText_ErrorCodeTextArray[] =
 	TEXT("Pending Encryption Key"),
 	TEXT("Disabled"),
 	TEXT("Not Installed"),
-	TEXT("Pending Host Group")
+	TEXT("Pending Host Group"),
+	TEXT("Timeout")
 };
 
 const TCHAR* const* GetIoErrorText_ErrorCodeText = GetIoErrorText_ErrorCodeTextArray;
