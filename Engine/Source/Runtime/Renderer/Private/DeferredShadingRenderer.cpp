@@ -2933,7 +2933,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				for (FViewInfo& View : Views)
 				{
-					if (View.TranslucencyLightVolumeMarkTexture[0] == nullptr || View.TranslucencyLightVolumeMarkTexture[1] == nullptr)
+					if (View.TranslucencyVolumeMarkData[0].MarkTexture == nullptr || View.TranslucencyVolumeMarkData[1].MarkTexture == nullptr)
 					{
 						LumenTranslucencyReflectionsMarkUsedProbes(
 							GraphBuilder,
@@ -2964,6 +2964,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				RenderDitheredLODFadingOutMask(GraphBuilder, Views[0], SceneTextures.Depth.Target);
 			}
 #endif
+
+			GatherTranslucencyVolumeMarkedVoxels(GraphBuilder);
 
 			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
 

@@ -414,16 +414,16 @@ void LumenTranslucencyReflectionsMarkUsedProbes(
 
 	if (bMarkTranslucencyLightingVolume)
 	{
-		View.TranslucencyLightVolumeMarkTexture[0] = GraphBuilder.CreateTexture(
+		View.TranslucencyVolumeMarkData[0].MarkTexture = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create3D(TranslucencyLightingVolumeDim, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("TranslucencyLightVolume.InnerMarkTexture"));
 
-		View.TranslucencyLightVolumeMarkTexture[1] = GraphBuilder.CreateTexture(
+		View.TranslucencyVolumeMarkData[1].MarkTexture = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create3D(TranslucencyLightingVolumeDim, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 			TEXT("TranslucencyLightVolume.OuterMarkTexture"));
 
-		InnerVolumeMarkTextureUAV = GraphBuilder.CreateUAV(View.TranslucencyLightVolumeMarkTexture[0]);
-		OuterVolumeMarkTextureUAV = GraphBuilder.CreateUAV(View.TranslucencyLightVolumeMarkTexture[1]);
+		InnerVolumeMarkTextureUAV = GraphBuilder.CreateUAV(View.TranslucencyVolumeMarkData[0].MarkTexture);
+		OuterVolumeMarkTextureUAV = GraphBuilder.CreateUAV(View.TranslucencyVolumeMarkData[1].MarkTexture);
 
 		AddClearUAVPass(GraphBuilder, InnerVolumeMarkTextureUAV, 0u);
 		AddClearUAVPass(GraphBuilder, OuterVolumeMarkTextureUAV, 0u);

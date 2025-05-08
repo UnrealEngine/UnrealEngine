@@ -1428,7 +1428,15 @@ public:
 	FRDGTextureRef HZB = nullptr;
 	FRDGTextureRef ClosestHZB = nullptr;
 
-	TStaticArray<FRDGTextureRef, TVC_MAX> TranslucencyLightVolumeMarkTexture = {};
+	struct FTranslucencyVolumeMarkData
+	{
+		FRDGTextureRef MarkTexture = nullptr;
+		FRDGBufferRef VoxelAllocator = nullptr;
+		FRDGBufferRef VoxelData = nullptr;
+		FRDGBufferRef VoxelIndirectArgs = nullptr;
+	};
+
+	TStaticArray<FTranslucencyVolumeMarkData, TVC_MAX> TranslucencyVolumeMarkData = {};
 
 	int32 NumBoxReflectionCaptures;
 	int32 NumSphereReflectionCaptures;
