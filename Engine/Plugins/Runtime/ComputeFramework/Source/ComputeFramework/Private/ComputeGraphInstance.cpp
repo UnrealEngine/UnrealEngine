@@ -76,6 +76,7 @@ bool FComputeGraphInstance::EnqueueWork(UComputeGraph* InComputeGraph, FSceneInt
 		// This can happen if we have deferred compilation.
 		// Trigger compilation now.
 		ensure(ComputeFramework::IsDeferredCompilation());
+
 		InComputeGraph->UpdateResources();
 		return false;
 	}

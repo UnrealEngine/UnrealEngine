@@ -125,9 +125,9 @@ public:
 
 	/**
 	 * Call after changing the graph to build the graph resources for rendering.
-	 * This will trigger any required shader compilation.
+	 * This will trigger any required shader compilation. By default it does async compilation
 	 */
-	COMPUTEFRAMEWORK_API void UpdateResources();
+	COMPUTEFRAMEWORK_API void UpdateResources(bool bSync = false);
 
 	/**
 	 * Shader compilations triggered by UpdateResources() are async,

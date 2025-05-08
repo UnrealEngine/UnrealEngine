@@ -109,7 +109,9 @@ void UComputeGraph::PostLoad()
 
 	if (!ComputeFramework::IsDeferredCompilation())
 	{
-		UpdateResources();
+		// Sync compile here so that any downstream tasks like automation tests don't need to wait for shader compilation
+		constexpr bool bSync = true;
+		UpdateResources(bSync);
 	}
 }
 
@@ -340,17 +342,14 @@ enum class EComputeKernelCompilationFlags
 
 	/* Replaces all instances of the shader with the newly compiled version. */
 	ApplyCompletedShaderMapForRendering = 1 << 2,
-
-	IsCooking = 1 << 3,
 };
 
-void UComputeGraph::UpdateResources()
+void UComputeGraph::UpdateResources(bool bSync)
 {
 #if WITH_EDITOR
 	uint32 CompilationFlags = (uint32)EComputeKernelCompilationFlags::ApplyCompletedShaderMapForRendering;
 
-	bool bIsRenderCommandlet = IsRunningCommandlet() && IsAllowCommandletRendering();
-	CompilationFlags |= bIsRenderCommandlet ? (uint32)EComputeKernelCompilationFlags::Synchronous : (uint32)EComputeKernelCompilationFlags::None;
+	CompilationFlags |= bSync ? (uint32)EComputeKernelCompilationFlags::Synchronous : (uint32)EComputeKernelCompilationFlags::None;
 
 	CacheResourceShadersForRendering(CompilationFlags);
 #endif
@@ -910,10 +909,8 @@ void UComputeGraph::CacheShadersForResource(
 	uint32 CompilationFlags,
 	FComputeKernelResource* KernelResource)
 {
-	bool bCooking = (CompilationFlags & uint32(EComputeKernelCompilationFlags::IsCooking)) != 0;
-
 	const bool bIsDefault = (KernelResource->GetKernelFlags() & uint32(EComputeKernelFlags::IsDefaultKernel)) != 0;
-	if (!GIsEditor || GIsAutomationTesting || bIsDefault || bCooking)
+	if (bIsDefault)
 	{
 		CompilationFlags |= uint32(EComputeKernelCompilationFlags::Synchronous);
 	}
@@ -1015,7 +1012,7 @@ void UComputeGraph::BeginCacheForCookedPlatformData(ITargetPlatform const* Targe
 					ShaderParameterMetadata,
 					GetOutermost()->GetFName());
 
-				const uint32 CompilationFlags = uint32(EComputeKernelCompilationFlags::IsCooking);
+				const uint32 CompilationFlags = uint32(EComputeKernelCompilationFlags::Synchronous);
 				CacheShadersForResource(ShaderPlatform, TargetPlatform, CompilationFlags, KernelResource.Get());
 
 				Resources.Add(MoveTemp(KernelResource));
