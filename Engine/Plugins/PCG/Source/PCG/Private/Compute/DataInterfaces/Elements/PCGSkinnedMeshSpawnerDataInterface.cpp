@@ -483,8 +483,6 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 	}
 
 	
-	const FBox LocalBounds = SourceComponent->GetGridBounds().InverseTransformBy(SourceComponent->GetOwner()->GetActorTransform());
-
 	if (Settings->InstanceDataPackerParameters && Settings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
 	{
 		TArray<FName> AttributeNames;
@@ -587,7 +585,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 			
 			Descriptor = Settings->MeshSelectorParameters->TemplateDescriptor;
 			Descriptor.bIsInstanceDataGPUOnly = true;
-			Descriptor.PrimitiveLocalBoundsOverride = LocalBounds;
+			Descriptor.PrimitiveBoundsOverride = SourceComponent->GetGridBounds();
 			Descriptor.NumInstancesGPUOnly = StringKeyAndInstanceCount.Value;
 			Descriptor.NumCustomDataFloatsGPUOnly = CustomFloatCount;
 			Descriptor.SkinnedAsset = FSoftObjectPath(MeshPathString);

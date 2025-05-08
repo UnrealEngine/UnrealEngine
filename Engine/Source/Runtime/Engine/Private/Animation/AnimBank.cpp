@@ -1407,7 +1407,7 @@ void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshCo
 	bVisibleInRayTracing = Template->bVisibleInRayTracing;
 	bAffectDynamicIndirectLighting = Template->bAffectDynamicIndirectLighting;
 	bAffectDistanceFieldLighting = Template->bAffectDistanceFieldLighting;
-	PrimitiveLocalBoundsOverride = Template->GetPrimitiveLocalBoundsOverride();
+	PrimitiveBoundsOverride = Template->GetPrimitiveBoundsOverride();
 #if WITH_EDITOR
 	HLODBatchingPolicy = Template->HLODBatchingPolicy;
 	bIncludeInHLOD = Template->bEnableAutoLODGeneration;
@@ -1430,7 +1430,7 @@ void FSkinnedMeshComponentDescriptorBase::InitComponent(UInstancedSkinnedMeshCom
 	Component->bVisibleInRayTracing = bVisibleInRayTracing;
 	Component->bAffectDynamicIndirectLighting = bAffectDynamicIndirectLighting;
 	Component->bAffectDistanceFieldLighting = bAffectDistanceFieldLighting;
-	Component->SetPrimitiveLocalBoundsOverride(PrimitiveLocalBoundsOverride);
+	Component->SetPrimitiveBoundsOverride(PrimitiveBoundsOverride);
 #if WITH_EDITOR
 	Component->HLODBatchingPolicy = HLODBatchingPolicy;
 	Component->bEnableAutoLODGeneration = bIncludeInHLOD;
@@ -1463,7 +1463,7 @@ bool FSkinnedMeshComponentDescriptorBase::operator==(const FSkinnedMeshComponent
 #endif 
 		bCastShadow == Other.bCastShadow &&
 		bIsInstanceDataGPUOnly == Other.bIsInstanceDataGPUOnly &&
-		PrimitiveLocalBoundsOverride == Other.PrimitiveLocalBoundsOverride &&
+		PrimitiveBoundsOverride == Other.PrimitiveBoundsOverride &&
 		NumInstancesGPUOnly == Other.NumInstancesGPUOnly &&
 		NumCustomDataFloatsGPUOnly == Other.NumCustomDataFloatsGPUOnly &&
 		bVisibleInRayTracing == Other.bVisibleInRayTracing &&

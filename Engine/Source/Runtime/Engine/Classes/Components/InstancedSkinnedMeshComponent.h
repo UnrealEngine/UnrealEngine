@@ -97,7 +97,7 @@ protected:
 	TArray<struct FAnimBankItem> AnimBankItems;
 
 	UPROPERTY()
-	FBox PrimitiveLocalBoundsOverride;
+	FBox PrimitiveBoundsOverride;
 
 	UPROPERTY()
 	bool bIsInstanceDataGPUOnly = false;
@@ -161,8 +161,8 @@ public:
 
 	bool UsesGPUOnlyInstances() const { return bIsInstanceDataGPUOnly; }
 
-	FBox GetPrimitiveLocalBoundsOverride() const { return PrimitiveLocalBoundsOverride; }
-	void SetPrimitiveLocalBoundsOverride(const FBox& InBounds) { PrimitiveLocalBoundsOverride = InBounds; }
+	FBox GetPrimitiveBoundsOverride() const { return PrimitiveBoundsOverride; }
+	void SetPrimitiveBoundsOverride(const FBox& InBounds) { PrimitiveBoundsOverride = InBounds; }
 
 	/** Add an instance to this component. Transform is given in local space of this component unless bWorldSpace is set. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
@@ -306,7 +306,7 @@ public:
 	FInstancedSkinnedMeshComponentInstanceData(const UInstancedSkinnedMeshComponent* InComponent)
 		: FSceneComponentInstanceData(InComponent)
 		, SkinnedAsset(InComponent->GetSkinnedAsset())
-		, PrimitiveLocalBoundsOverride(InComponent->GetPrimitiveLocalBoundsOverride())
+		, PrimitiveBoundsOverride(InComponent->GetPrimitiveBoundsOverride())
 		, bIsInstanceDataGPUOnly(InComponent->UsesGPUOnlyInstances())
 		, NumInstancesGPUOnly(InComponent->GetInstanceCountGPUOnly())
 	{
@@ -346,7 +346,7 @@ public:
 	bool bHasPerInstanceHitProxies = false;
 
 	UPROPERTY()
-	FBox PrimitiveLocalBoundsOverride;
+	FBox PrimitiveBoundsOverride;
 
 	UPROPERTY()
 	bool bIsInstanceDataGPUOnly = false;

@@ -414,7 +414,7 @@ FMatrix UPCGProceduralISMComponent::GetRenderMatrix() const
 
 FBoxSphereBounds UPCGProceduralISMComponent::CalcBounds(const FTransform& BoundTransform) const
 {
-	return WorldBounds.InverseTransformBy(GetComponentTransform()).TransformBy(BoundTransform);
+	return WorldBounds.InverseTransformBy(GetComponentTransform().Inverse() * BoundTransform);
 }
 
 #if WITH_EDITOR

@@ -396,7 +396,7 @@ public:
 	bool bAffectDistanceFieldLighting = true;
 
 	UPROPERTY()
-	FBox PrimitiveLocalBoundsOverride;
+	FBox PrimitiveBoundsOverride;
 
 	UPROPERTY()
 	bool bIsInstanceDataGPUOnly = false;
