@@ -180,7 +180,7 @@ FReply STypeSelector::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 		bIsRightMousePressed = true;
 	}
 
-	return SPinTypeSelector::OnMouseButtonDown(MyGeometry, MouseEvent);
+	return FReply::Unhandled();
 }
 
 FReply STypeSelector::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -200,8 +200,15 @@ FReply STypeSelector::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointe
 	else
 	{
 		bIsRightMousePressed = false;
-		return SPinTypeSelector::OnMouseButtonUp(MyGeometry, MouseEvent);
+		return FReply::Unhandled();
 	}
+}
+
+TSharedRef<SWidget> STypeSelector::GetMenuContent(const bool bForSecondaryType)
+{
+	// Reset the TypeTreeRoot in case property type filters or funcs have changed.
+	TypeTreeRoot.Reset();
+	return SPinTypeSelector::GetMenuContent(bForSecondaryType);
 }
 
 FText STypeSelector::GetToolTipForSelector() const

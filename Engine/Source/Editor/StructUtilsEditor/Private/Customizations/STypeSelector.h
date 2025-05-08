@@ -52,6 +52,8 @@ public:
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	// End of SWidget interface
 
+	virtual TSharedRef<SWidget> GetMenuContent(bool bForSecondaryType) override;
+
 private:
 	FText GetToolTipForSelector() const;
 };
