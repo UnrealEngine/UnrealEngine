@@ -3262,6 +3262,12 @@ namespace uba
 		return true;
 	}
 
+	bool Session::RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer)
+	{
+		UBA_ASSERT(false);
+		return true;
+	}
+	
 	void Session::FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size)
 	{
 	}

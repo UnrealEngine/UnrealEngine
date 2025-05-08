@@ -6,6 +6,7 @@
 #include "UbaNetworkServer.h"
 #include "UbaProcess.h"
 #include "UbaProcessStartInfoHolder.h"
+#include "UbaScheduler.h"
 #include "UbaStorage.h"
 
 namespace uba
@@ -446,6 +447,16 @@ namespace uba
 		return !m_remoteExecutionEnabled;
 	}
 
+	void SessionServer::ReenableRemoteExecution()
+	{
+		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
+		if (m_remoteExecutionEnabled)
+			return;
+		m_logger.Info(TC("Reenabled remote execution"));
+		m_remoteExecutionEnabled = true;
+		//m_trace.RemoteExecutionDisabled();
+	}
+
 	void SessionServer::SetCustomCasKeyFromTrackedInputs(const tchar* fileName_, const tchar* workingDir_, const u8* trackedInputs, u32 trackedInputsBytes)
 	{
 		StringBuffer<> workingDir;
@@ -604,6 +615,17 @@ namespace uba
 	void SessionServer::RegisterCrossArchitectureMapping(const tchar* from, const tchar* to)
 	{
 		m_crossArchitectureMappings.emplace_back(CrossArchitectureMapping{from, to});
+	}
+
+	void SessionServer::SetOuterScheduler(Scheduler* scheduler)
+	{
+		UBA_ASSERT(!m_outerScheduler || !scheduler);
+		m_outerScheduler = scheduler;
+	}
+
+	Scheduler* SessionServer::GetOuterScheduler()
+	{
+		return m_outerScheduler;
 	}
 
 	void SessionServer::OnDisconnected(const Guid& clientUid, u32 clientId)
@@ -2198,6 +2220,32 @@ namespace uba
 		m_nameToHashTableMem.AllocateNoLock(sizeof(StringKey) + sizeof(CasKey), 1, TC("NameToHashTable"));
 		w.WriteStringKey(fileNameKey);
 		w.WriteCasKey(lookupCasKey);
+	}
+
+	bool SessionServer::RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer)
+	{
+		TString application = reader.ReadString();
+		TString cmdLine = reader.ReadLongString();
+		TString workingDir = reader.ReadString();
+		UBA_ASSERT(StringView(application).Contains(TCV("UbaCli.exe")));
+
+		StringBuffer<> jsonFile;
+		ParseArguments(cmdLine.data(), cmdLine.size(), [&](const tchar* arg, u32 argLen)
+			{
+				StringView sv(arg, argLen);
+				if (sv.Contains(TCV(".json")))
+					jsonFile.Append(workingDir).EnsureEndsWithSlash().Append(sv);
+			});
+
+		if (jsonFile.IsEmpty())
+			return false;
+
+		ProcessImpl* rootProcess = &process;
+		while (rootProcess->m_parentProcess)
+			rootProcess = rootProcess->m_parentProcess;
+		auto& startInfo = rootProcess->GetStartInfo();
+		UBA_ASSERTF(m_outerScheduler, TC("No outer scheduler set"));
+		return m_outerScheduler->EnqueueFromSpecialJson(jsonFile.data, workingDir.c_str(), TC("UbaDistributor"), startInfo.rootsHandle, startInfo.userData);
 	}
 
 	void SessionServer::PrintSessionStats(Logger& logger)

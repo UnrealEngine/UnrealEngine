@@ -852,11 +852,11 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	//UBA_ASSERT(CreateDisposition != FILE_SUPERSEDE);
 	bool isDeleteOnClose = (CreateOptions & FILE_DELETE_ON_CLOSE) != 0; // clang is using CreateFile with DeleteOnClose to delete files after build errors
-	bool TODO_DELETE_failIfNotExists = false;//(CreateDisposition & (FILE_CREATE | FILE_OVERWRITE | FILE_OVERWRITE_IF)) == FILE_OVERWRITE;// || CreateDisposition == FILE_OPEN;
 
 	bool useContent = IsContentUse(DesiredAccess, CreateDisposition);
 	bool isWrite = IsWrite(DesiredAccess, CreateDisposition);
-	bool keepInMemory = KeepInMemory(fileName, isWrite) || ((isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName));
+	bool isThrowAway = g_rules->IsThrowAway(fileName, g_runningRemote);
+	bool keepInMemory = KeepInMemory(fileName, isWrite) || ((isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName)) || isThrowAway;
 
 #if UBA_DEBUG_LOG_ENABLED
 	const wchar_t* isWriteStr = isWrite ? L" WRITE" : L""; (void)isWriteStr;
@@ -901,7 +901,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			// This is an optimization where we populate directory table and use that to figure out if file exists or not..
 			// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
 			// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
-			if ((!isWrite || TODO_DELETE_failIfNotExists) && !isSystemOrTempFile) // We need to skip SystemTemp.. lots of stuff going on there.
+			if (!isWrite && !isSystemOrTempFile) // We need to skip SystemTemp.. lots of stuff going on there.
 			{
 				CHECK_PATH(fileNameLower);
 				dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName.data, fileName.count, checkIfDir);
@@ -1048,7 +1048,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (g_validateFileAccess)
 			listHandle->validateHandle = validateHandle;
 #endif
-		* hFileHandle = makeListDirectoryHandle(listHandle);
+		*hFileHandle = makeListDirectoryHandle(listHandle);
 
 		listHandle->originalName = g_memoryBlock.Strdup(fileName).data;
 
@@ -1192,7 +1192,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	if (lpFileName[0] == '^') // It is a HANDLE from session process
 	{
-		UBA_ASSERT(!isWrite);
+		UBA_ASSERTF(!isWrite, TC("Mapped file cant be open for write (%s)"), info.originalName);
 
 		const wchar_t* handleStr = lpFileName + 1;
 		const wchar_t* handleStrEnd = wcschr(handleStr, '-');
@@ -1217,7 +1217,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		lookupLock.Leave();
 
 		UBA_ASSERT(info.size != InvalidValue);
-		UBA_ASSERT(!isDeleteOnClose);
+		UBA_ASSERTF(!isDeleteOnClose, TC("Creating file mapping %s that has delete on close"), info.originalName);
 		*hFileHandle = CreateFileHandle();
 
 		TrackFileInput();
@@ -1310,8 +1310,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			}
 			else
 			{
-				bool isThrowAway = g_rules->IsThrowAway(fileName, g_runningRemote);
-
 				if (!isThrowAway && CreateDisposition == FILE_OPEN)
 				{
 					if (!info.memoryFile)

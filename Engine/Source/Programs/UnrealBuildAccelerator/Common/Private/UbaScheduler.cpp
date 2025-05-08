@@ -106,6 +106,8 @@ namespace uba
 			{
 				return HandleReuseMessage(process, outNextProcess, prevExitCode);
 			});
+
+		m_session.SetOuterScheduler(this);
 	}
 
 	Scheduler::~Scheduler()
@@ -130,6 +132,7 @@ namespace uba
 		m_updateThreadLoop.Set();
 		m_thread.Wait();
 		m_session.WaitOnAllTasks();
+		SkipAllQueued();
 		Cleanup();
 	}
 
@@ -138,8 +141,24 @@ namespace uba
 		m_loop = false;
 		m_updateThreadLoop.Set();
 		m_thread.Wait();
+		SkipAllQueued();
 		m_session.CancelAllProcessesAndWait();
 		Cleanup();
+	}
+
+	void Scheduler::SkipAllQueued()
+	{
+		Vector<ProcessStartInfo2*> skipped;
+		SCOPED_WRITE_LOCK(m_processEntriesLock, lock);
+		for (auto& entry : m_processEntries)
+			if (entry.status < ProcessStatus_Running)
+			{
+				entry.status = ProcessStatus_Skipped;
+				skipped.push_back(entry.info);
+			}
+		lock.Leave();
+		for (auto pi : skipped)
+			SkipProcess(*pi);
 	}
 
 	void Scheduler::Cleanup()
@@ -147,12 +166,13 @@ namespace uba
 		SCOPED_WRITE_LOCK(m_processEntriesLock, lock);
 		for (auto& entry : m_processEntries)
 		{
-			UBA_ASSERTF(entry.status !=ProcessStatus_Running, TC("Found processes in running state when stopping scheduler."));
+			UBA_ASSERTF(entry.status > ProcessStatus_Running, TC("Found processes in queue/running state when stopping scheduler."));
 			delete[] entry.dependencies;
 			delete entry.info;
 		}
 		m_processEntries.clear();
 		m_processEntriesStart = 0;
+		m_session.SetOuterScheduler(nullptr);
 	}
 
 	void Scheduler::SetMaxLocalProcessors(u32 maxLocalProcessors)
@@ -918,4 +938,149 @@ namespace uba
 		return true;
 	}
 
+	bool Scheduler::EnqueueFromSpecialJson(const tchar* jsonFilename, const tchar* workingDir, const tchar* description, RootsHandle rootsHandle, void* userData)
+	{
+		Logger& logger = m_session.GetLogger();
+		FileAccessor fa(logger, jsonFilename);
+		if (!fa.OpenMemoryRead())
+			return false;
+
+		auto data = (const char*)fa.GetData();
+		u64 dataLen = fa.GetSize();
+		auto i = data;
+		auto e = data + dataLen;
+		u32 scope = 0;
+		const char* stringStart = nullptr;
+		std::string lastString;
+		char lastChar = 0;
+
+		struct Command { TString application; TString arguments; };
+		Vector<Command> commands;
+
+		while (i != e)
+		{
+			if (!stringStart)
+			{
+				if (*i == '{')
+				{
+					++scope;
+				}
+				else if (*i == '}')
+				{
+					--scope;
+				}
+				else if (*i == '\"' && lastChar != '\\')
+				{
+					stringStart = i+1;
+				}
+			}
+			else
+			{
+				if (*i == '\"' && lastChar != '\\')
+				{
+					if (lastString == "command")
+					{
+						Command& command = commands.emplace_back();
+						StringBuffer<2048> args;
+						ParseArguments(stringStart, int(i - stringStart), [&](char* arg, u32 argLen)
+						{
+							// Strip out double backslash
+							char* readIt = arg;
+							char* writeIt = arg;
+							char last = 0;
+							while (true)
+							{
+								char c = *readIt;
+								*writeIt = c;
+								if (!(c == '\\' && last == '\\'))
+									++writeIt;
+								if (c == 0)
+									break;
+								++readIt;
+								last = c;
+							};
+							argLen = u32(writeIt - arg);
+
+							if (command.application.empty())
+							{
+								command.application.assign(arg, arg + argLen);
+								return;
+							}
+							if (args.count)
+								args.Append(' ');
+							args.Append(arg, argLen);
+						});
+						command.arguments = args.ToString();
+					}
+					lastString.assign(stringStart, int(i - stringStart));
+					stringStart = nullptr;
+				}
+			}
+			lastChar = *i;
+			++i;
+		}
+		UBA_ASSERT(scope == 0);
+
+		float weight = 0;
+		if (userData)
+		{
+			auto& ei = *(ExitProcessInfo*)userData;
+			weight = ei.startInfo->weight;
+		}
+
+		// Return weight while running these tasks
+		SCOPED_WRITE_LOCK(m_processEntriesLock, lock);
+		m_activeLocalProcessWeight -= weight;
+		lock.Leave();
+
+		Event done(true);
+		struct Context
+		{
+			Logger& logger;
+			Event& done;
+			Atomic<u32> counter;
+		} context { logger, done };
+
+		auto exitedFunc = [](void* userData, const ProcessHandle& ph, ProcessExitedResponse&)
+			{
+				auto& context = *(Context*)userData;
+				if (ph.GetExitCode() != 0 && ph.GetExecutionType() != ProcessExecutionType_Skipped)
+					for (auto& line : ph.GetLogLines())
+						context.logger.Log(LogEntryType_Error, line.text);
+
+				if (!--context.counter)
+					context.done.Set();
+			};
+
+		for (auto& command : commands)
+		{
+			StringBuffer<> application(command.application);
+			m_session.DevirtualizePath(application, rootsHandle);
+			//StringBuffer<> logFile;
+			//logFile.Appendf(L"%s_LOG_FILE_%u.log", description, context.counter.load());
+			++context.counter;
+			ProcessStartInfo si;
+			si.application = application.data;
+			si.workingDir = workingDir;
+			si.arguments = command.arguments.c_str();
+			si.description = description;
+			si.exitedFunc = exitedFunc;
+			si.userData = &context;
+			si.rootsHandle = rootsHandle;
+			//si.logFile = logFile.data;
+			EnqueueProcess({si});
+		}
+
+		m_session.ReenableRemoteExecution();
+
+		if (!done.IsSet(2*60*60*1000))
+			logger.Error(TC("Something went wrong waiting for %s"), description);
+
+		// Take back weight.. TODO: Should this wait for available weight before returning?
+		lock.Enter();
+		m_activeLocalProcessWeight += weight;
+		lock.Leave();
+
+		return true;
+	}
 }

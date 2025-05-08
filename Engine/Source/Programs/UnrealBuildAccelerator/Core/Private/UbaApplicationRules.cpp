@@ -10,7 +10,7 @@ namespace uba
 		if constexpr (!IsWindows)
 			return false;
 		return fileName.EndsWith(TCV(".obj"))
-			|| fileName.EndsWith(TCV(".o"))
+			|| (fileName.EndsWith(TCV(".o")) && !fileName.EndsWith(TCV(".native.o"))) // We can't compress the .native.o because thinlto distributed does messy things
 			|| fileName.EndsWith(TCV(".pch"))
 			|| fileName.EndsWith(TCV(".gch"))
 			|| fileName.EndsWith(TCV(".ifc"))
@@ -496,7 +496,7 @@ namespace uba
 		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
 		{
 			return Super::IsThrowAway(fileName, isRunningRemote)
-				|| (isRunningRemote && fileName.EndsWith(TCV("-telemetry.json")));
+				|| (fileName.EndsWith(TCV("-telemetry.json"))); // Seems like these can collide when running distributed thinlto
 		}
 
 		//virtual bool NeedsSharedMemory(const tchar* file)
@@ -517,7 +517,7 @@ namespace uba
 		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
 		{
 			return Super::IsThrowAway(fileName, isRunningRemote)
-				|| (isRunningRemote && fileName.EndsWith(TCV("-telemetry.json")));
+				|| (fileName.EndsWith(TCV("-telemetry.json"))); // Seems like these can collide when running distributed thinlto
 		}
 
 		//virtual bool NeedsSharedMemory(const tchar* file)

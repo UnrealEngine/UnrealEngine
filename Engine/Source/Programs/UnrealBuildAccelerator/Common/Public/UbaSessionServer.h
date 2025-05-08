@@ -10,6 +10,7 @@
 namespace uba
 {
 	class NetworkServer;
+	class Scheduler;
 	struct ConnectionInfo;
 
 	class SessionServer final : public Session
@@ -33,6 +34,7 @@ namespace uba
 		// Disable remote execution. This will tell all clients to stop taking on new processes and disconnect as soon as their current processes are finished
 		void DisableRemoteExecution();
 		bool IsRemoteExecutionDisabled();
+		void ReenableRemoteExecution();
 
 		// This can be used to set a custom cas key based on a file and its inputs. Can be used for non-deterministic outputs to still be able to use cached cas content on clients
 		// For example, when a pch is built on the host we can use all the input involved to create the pch and use that as the cas key for the resulting huge file
@@ -77,6 +79,9 @@ namespace uba
 		// Register mappings for cross architecture helpers (helpers with different architecture will use the mapping)
 		void RegisterCrossArchitectureMapping(const tchar* from, const tchar* to);
 
+		void SetOuterScheduler(Scheduler* scheduler);
+		Scheduler* GetOuterScheduler();
+
 	protected:
 		struct ClientSession;
 
@@ -103,6 +108,7 @@ namespace uba
 		virtual bool PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir) override final;
 		virtual bool CreateFile(CreateFileResponse& out, const CreateFileMessage& msg) override final;
 		virtual void FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size) override final;
+		virtual bool RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer) override final;
 		virtual void PrintSessionStats(Logger& logger) override final;
 		virtual void TraceSessionUpdate() override final;
 
@@ -206,6 +212,8 @@ namespace uba
 		bool m_remoteLogEnabled = false;
 		bool m_remoteTraceEnabled = false;
 		bool m_traceIOEnabled = false;
+
+		Scheduler* m_outerScheduler = nullptr;
 
 		SessionServer(const SessionServer&) = delete;
 		void operator=(const SessionServer&) = delete;

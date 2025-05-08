@@ -23,6 +23,7 @@ namespace uba
 		const CharType* argStart = arguments;
 		bool isInArg = false;
 		bool isInQuotes = false;
+		bool isInBackslashQuote = false;
 		bool isEnd = *arguments == 0;
 		CharType currentChar = 0;
 		CharType lastChar = 0;
@@ -92,10 +93,11 @@ namespace uba
 
 			if (*it == '\"')
 			{
-				if (isInQuotes && lastChar == '\\' && !isBackslashOwned)
+				if (isInQuotes && lastChar == '\\' && (!isBackslashOwned && !isInBackslashQuote))
 					continue;
 
 				isInQuotes = !isInQuotes;
+				isInBackslashQuote = isInQuotes && lastChar == '\\';
 			}
 
 			if (*it == '\\' && lastChar == '\\')

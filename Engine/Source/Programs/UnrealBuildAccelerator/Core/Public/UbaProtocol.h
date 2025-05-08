@@ -41,6 +41,7 @@ namespace uba
 		UBA_PROCESS_MESSAGE(ResolveCallstack) \
 		UBA_PROCESS_MESSAGE(CheckRemapping) \
 		UBA_PROCESS_MESSAGE(TakeFileOwnership) \
+		UBA_PROCESS_MESSAGE(RunSpecialProgram) \
 
 	enum MessageType : u8
 	{
@@ -50,7 +51,7 @@ namespace uba
 		#undef UBA_PROCESS_MESSAGE
 	};
 
-	inline constexpr u32 ProcessMessageVersion = 1343;
+	inline constexpr u32 ProcessMessageVersion = 1345;
 
 	inline constexpr u32 CommunicationMemSize = IsWindows ? 64*1024 : 64*1024*2; // Macos expands some commandlines to be crazy long
 

@@ -988,9 +988,11 @@ namespace uba
 			u64 fileSize;
 			if (wf.mappingHandle.IsValid())
 				fileSize = wf.mappingWritten;
-			else
-				if (!FileExists(m_session.m_logger, wf.backedName.c_str(), &fileSize))
-					continue;
+			else if (!FileExists(m_session.m_logger, wf.backedName.c_str(), &fileSize))
+				continue;
+			else if (wf.name == wf.backedName)
+				continue;
+
 			writer.WriteStringKey(kv.first);
 			writer.WriteString(wf.name);
 			writer.WriteString(wf.backedName);
@@ -1376,6 +1378,12 @@ namespace uba
 		writer.WriteBool(isOwner);
 		writer.WriteU64(mappingHandle.ToU64());
 		writer.WriteU64(mappingWritten);
+		return true;
+	}
+
+	bool ProcessImpl::HandleRunSpecialProgram(BinaryReader& reader, BinaryWriter& writer)
+	{
+		m_session.RunSpecialProgram(*this, reader, writer);
 		return true;
 	}
 

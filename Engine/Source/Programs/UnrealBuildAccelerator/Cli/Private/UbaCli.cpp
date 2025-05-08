@@ -92,6 +92,8 @@ namespace uba
 		logger.Info(TC("   -storeraw               Disable compression of storage. This will use more storage and might improve performance"));
 		logger.Info(TC("   -maxcpu=<number>        Max number of processes that can be started. Defaults to \"%u\" on this machine"), DefaultProcessorCount);
 		logger.Info(TC("   -visualizer             Spawn a visualizer that visualizes progress"));
+		logger.Info(TC("   -detailedtrace          Add details to the trace"));
+		logger.Info(TC("   -traceChildProcesses    Trace the child processes separately"));
 		logger.Info(TC("   -crypto=<32chars>       Will enable crypto on network client/server"));
 		logger.Info(TC("   -coordinator=<name>     Load a UbaCoordinator<name>.dll to instantiate a coordinator to get helpers"));
 		logger.Info(TC("   -cache=<host>[:<port>]  Connect to cache server. Will fetch from cache unless -populatecache is set"));
@@ -170,6 +172,8 @@ namespace uba
 		bool deleteCas = false;
 		bool enableStdOut = true;
 		bool printSummary = false;
+		bool detailedTrace = false;
+		bool traceChildProcesses = false;
 		bool populateCache = false;
 		bool writeCacheSummary = false;
 		bool logToFile = false;
@@ -365,6 +369,14 @@ namespace uba
 				{
 					printSummary = true;
 				}
+				else if (name.Equals(TCV("-detailedtrace")))
+				{
+					detailedTrace = true;
+				}
+				else if (name.Equals(TCV("-traceChildProcesses")))
+				{
+					traceChildProcesses = true;
+				}
 				else if (name.Equals(TCV("-hackvfs")))
 				{
 					useHackVfs = true;
@@ -501,12 +513,14 @@ namespace uba
 			addOption(TC("-vfs"), TC("Z:/UEVFS/FortniteGame;E:\\dev\\fn\\FortniteGame"));
 			addOption(TC("-vfs"), TC("Z:/UEVFS/QAGame;E:\\dev\\fn\\QAGame"));
 			addOption(TC("-vfs"), TC("Z:/UEVFS/Root;E:\\dev\\fn"));
+
 			//addOption(TC("-vfs"), TC("Z:/UEVFS/Clang;c:\\sdk\\AutoSDK\\HostWin64\\Win64\\LLVM\\18.1.8"));
 			//addOption(TC("-vfs"), TC("Z:/UEVFS/MSVC;c:\\sdk\\AutoSDK\\HostWin64\\Win64\\VS2022\\14.38.33130"));
 			//addOption(TC("-vfs"), TC("Z:/UEVFS/WinSDK;C:\\Program Files (x86)\\Windows Kits\\10"));
 			addOption(TC("-vfs"), TC("Z:/UEVFS/Clang;\\\\localhost\\c$\\sdk\\AutoSDK\\HostWin64\\Win64\\LLVM\\18.1.8"));
 			addOption(TC("-vfs"), TC("Z:/UEVFS/MSVC;\\\\localhost\\c$\\sdk\\AutoSDK\\HostWin64\\Win64\\VS2022\\14.38.33130"));
 			addOption(TC("-vfs"), TC("Z:/UEVFS/WinSDK;C:\\Program Files (x86)\\Windows Kits\\10"));
+			addOption(TC("-vfs"), TC("Z:/UEVFS/SuperLuminal;C:\\Program Files\\Superluminal\\Performance\\API"));
 
 			//addOption(TC("-vfs"), TC("Z:/UEVFS/Root;E:\\dev\\fn"));
 			//addOption(TC("-vfs"), TC("Z:/UEVFS/Compiler;c:\\sdk\\AutoSDK\\HostWin64\\Win64\\LLVM\\18.1.8"));
@@ -910,7 +924,8 @@ namespace uba
 		SessionServerCreateInfo info(storageServer, networkServer, logWriter);
 		info.useUniqueId = useScheduler;
 		info.traceEnabled = cacheCommand.empty() || writeCacheSummary;
-		//info.detailedTrace = true;
+		info.detailedTrace = detailedTrace;
+		info.traceChildProcesses = traceChildProcesses;
 		info.launchVisualizer = launchVisualizer;
 		info.disableCustomAllocator = disableCustomAllocator;
 		//info.shouldWriteToDisk = shouldWriteToDisk;

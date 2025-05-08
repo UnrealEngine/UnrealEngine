@@ -2624,7 +2624,7 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 			if (cchFilePath <= requiredBufferSize)
 			{
 				SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-				DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%ls) -> Error (not enough mem)", uintptr_t(hFile), lpszFilePath);
+				DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%u) (%ls) -> Error (not enough mem)", uintptr_t(hFile), dwFlags, lpszFilePath);
 				return requiredBufferSize + 1;
 			}
 
@@ -2638,7 +2638,7 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 			UBA_ASSERT(requiredBufferSize == buffer.count);
 
 			memcpy(lpszFilePath, buffer.data, (buffer.count + 1) * sizeof(tchar));
-			DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%ls) -> Success", uintptr_t(hFile), lpszFilePath);
+			DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%u) (%ls) -> Success", uintptr_t(hFile), dwFlags, lpszFilePath);
 
 			SetLastError(ERROR_SUCCESS);
 			return buffer.count;
@@ -2648,7 +2648,7 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 	}
 
 	auto res = True_GetFinalPathNameByHandleW(trueHandle, lpszFilePath, cchFilePath, dwFlags); // Calls NtQueryInformationFile and NtQueryObject
-	DEBUG_LOG_TRUE(L"GetFinalPathNameByHandleW", L"%llu (%ls) -> %u", uintptr_t(hFile), (res != 0 ? lpszFilePath : L"UNKNOWN"), res);
+	DEBUG_LOG_TRUE(L"GetFinalPathNameByHandleW", L"%llu (%u) (%ls) -> %u", uintptr_t(hFile), dwFlags, (res != 0 ? lpszFilePath : L"UNKNOWN"), res);
 	return res;
 }
 
@@ -3091,6 +3091,23 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	StringBuffer<> workingDir(lpCurrentDirectory ? lpCurrentDirectory : g_virtualWorkingDir.data);
 	DevirtualizePath(workingDir);
+
+	if (testName.Contains(TC("UbaCli.exe")))
+	{
+		{
+			RPC_MESSAGE(RunSpecialProgram, createProcess)
+			writer.WriteString(application);
+			writer.WriteLongString(commandLineWithoutApplication);
+			writer.WriteString(workingDir);
+			writer.Flush();
+		}
+		Rpc_UpdateTables();
+
+		StringBuffer<256> cmdExe;
+		cmdExe.Append(g_systemRoot).EnsureEndsWithSlash().Append(TCV("system32\\cmd.exe"));
+		SuppressDetourScope _;
+		return True_CreateProcessW(cmdExe.data, (LPWSTR)TC("cmd.exe /c exit 0"), lpProcessAttributes, lpThreadAttributes, bInheritHandles, dwCreationFlags, lpEnvironment, workingDir.data, lpStartupInfo, lpProcessInformation);
+	}
 
 	TString currentDir;
 	u32 processId = 0;

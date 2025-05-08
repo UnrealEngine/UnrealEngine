@@ -73,6 +73,7 @@ namespace uba
 		bool IsEmpty(); // Returns true if scheduler is entirely empty.. as in no processes are left in the system
 
 		bool EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued = {}); // Enqueue actions from file. Example of format of file is at the end of this file
+		bool EnqueueFromSpecialJson(const tchar* jsonFilename, const tchar* workingDir, const tchar* description, RootsHandle rootsHandle, void* userData = nullptr);
 
 		void SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished); // Set callback 
 
@@ -96,6 +97,7 @@ namespace uba
 		};
 
 		void ThreadLoop();
+		void SkipAllQueued();
 		void Cleanup();
 		void RemoteProcessReturned(Process& process);
 		void HandleCacheMissed(u32 processIndex);
