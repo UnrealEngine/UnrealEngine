@@ -61,7 +61,7 @@ namespace PCGGraphExecutor
 {
 	TAutoConsoleVariable<float> CVarTimePerFrame(
 		TEXT("pcg.FrameTime"),
-		1000.0f / 60.0f,
+		5.0f,
 		TEXT("Allocated time in ms per frame"));
 
 	TAutoConsoleVariable<bool> CVarGraphMultithreading(
@@ -72,7 +72,7 @@ namespace PCGGraphExecutor
 #if WITH_EDITOR
 	TAutoConsoleVariable<float> CVarEditorTimePerFrame(
 		TEXT("pcg.EditorFrameTime"),
-		1000.0f / 20.0f,
+		15.0f,
 		TEXT("Allocated time in ms per frame when running in editor (non pie)"));
 
 	TAutoConsoleVariable<float> CVarEditorNotificationDelayInSeconds(

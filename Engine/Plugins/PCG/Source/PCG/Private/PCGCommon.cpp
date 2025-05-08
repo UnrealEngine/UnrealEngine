@@ -104,8 +104,8 @@ namespace PCGSystemSwitches
 #endif
 
 	TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly(
-		TEXT("pcg.Experimental.ReleaseTransientResourcesEarly"),
-		false,
+		TEXT("pcg.ReleaseTransientResourcesEarly"),
+		true,
 		TEXT("Aggressively release transient (esp. GPU) data when possible."));
 
 #if UE_ENABLE_DEBUG_DRAWING 
