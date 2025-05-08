@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once 
+#pragma once
+
+#include "Async/Fundamental/Oversubscription.h"
 #include "Async/Fundamental/Task.h"
 #include "Async/Fundamental/TaskShared.h"
 #include "Async/Fundamental/TaskDelegate.h"
@@ -184,72 +186,6 @@ namespace LowLevelTasks
 		EThreadPriority                                BackgroundPriority = EThreadPriority::TPri_BelowNormal;
 		std::atomic_bool                               TemporaryShutdown{ false };
 		FOversubscriptionLimitReached                  OversubscriptionLimitReachedEvent;
-	};
-
-	namespace Private
-	{
-		class FOversubscriptionTls
-		{
-			static thread_local bool bIsOversubscriptionAllowed;
-
-			friend class FOversubscriptionAllowedScope;
-
-			CORE_API static bool& GetIsOversubscriptionAllowedRef();
-
-		public:
-			static bool IsOversubscriptionAllowed() { return bIsOversubscriptionAllowed; }
-		};
-
-		class FOversubscriptionAllowedScope
-		{
-			UE_NONCOPYABLE(FOversubscriptionAllowedScope);
-
-		public:
-			explicit FOversubscriptionAllowedScope(bool bIsOversubscriptionAllowed)
-				: bValue(FOversubscriptionTls::GetIsOversubscriptionAllowedRef())
-				, bPreviousValue(bValue)
-			{
-				bValue = bIsOversubscriptionAllowed;
-			}
-
-			~FOversubscriptionAllowedScope()
-			{
-				bValue = bPreviousValue;
-			}
-
-		private:
-			bool& bValue;
-			bool bPreviousValue;
-		};
-	}
-
-	class FOversubscriptionScope
-	{
-		UE_NONCOPYABLE(FOversubscriptionScope);
-
-	public:
-		explicit FOversubscriptionScope(bool bCondition = true)
-		{
-			if (bCondition)
-			{
-				TryIncrementOversubscription();
-			}
-		}
-
-		~FOversubscriptionScope()
-		{
-			if (bIncrementOversubscriptionEmitted)
-			{
-				DecrementOversubscription();
-			}
-		}
-
-	private:
-		CORE_API void TryIncrementOversubscription();
-		CORE_API void DecrementOversubscription();
-
-		bool bIncrementOversubscriptionEmitted = false;
-		bool bCpuBeginEventEmitted = false;
 	};
 
 	FORCEINLINE_DEBUGGABLE bool TryLaunch(FTask& Task, EQueuePreference QueuePreference = EQueuePreference::DefaultPreference, bool bWakeUpWorker = true)
