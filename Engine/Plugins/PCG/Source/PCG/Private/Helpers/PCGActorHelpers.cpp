@@ -23,6 +23,7 @@
 #include "Editor.h"
 #include "Engine/Level.h"
 #include "Editor/IPCGEditorModule.h"
+#include "Engine/Blueprint.h"
 #include "Modules/ModuleManager.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
@@ -689,12 +690,43 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 		SpawnParams.OverrideLevel = Params.World->PersistentLevel;
 	}
 
-	if (PCGHelpers::IsRuntimeOrPIE())
+	if (PCGHelpers::IsRuntimeOrPIE() || Params.bIsPreviewActor)
 	{
 		SpawnParams.ObjectFlags |= RF_Transient | RF_NonPIEDuplicateTransient;
 	}
 
 #if WITH_EDITOR
+	// Capture label before potentially changing it for previewing
+	FString Label = SpawnParams.Name.IsNone() ? FString() : SpawnParams.Name.ToString();
+
+	// If we are spawning a preview actor in a world partition world, we need to assign it an external package as Data Layers are not supported on non OFPA actors.
+	// Note: this could at somepoint become an option in the FActorSpawnParameters to allow RF_Transient actors to create their own package in UWorld::SpawnActor.
+	if (Params.bIsPreviewActor && SpawnParams.OverrideLevel->GetWorldPartition())
+	{
+		// Remove trailing _C from BP generated class
+		FString ActorClassName = Params.ActorClass->GetName();
+		if (Cast<UBlueprint>(Params.ActorClass->ClassGeneratedBy))
+		{
+			ActorClassName.RemoveFromEnd(TEXT("_C"), ESearchCase::CaseSensitive);
+		}
+
+		SpawnParams.Name = FActorSpawnUtils::MakeUniqueActorName(SpawnParams.OverrideLevel, Params.ActorClass, *ActorClassName, /*bGloballyUniqueName*/true);
+		
+		// If Label wasn't empty add suffix to it, if not use basename as label
+		if (Label.IsEmpty())
+		{
+			Label = ActorClassName;
+		}
+		
+		SpawnParams.OverridePackage = UPCGActorHelpers::CreatePreviewPackage(SpawnParams.OverrideLevel, SpawnParams.Name.ToString());
+		if (SpawnParams.OverridePackage)
+		{
+			SpawnParams.bCreateActorPackage = false;
+		}
+	}
+
+	SpawnParams.InitialActorLabel = Label;
+
 	// Find External Data Layer if it exists so we can create scope that will allow actor to be properly created
 	const UExternalDataLayerInstance* ExternalDataLayerInstance = nullptr;
 	bool bPushedContext = false;
@@ -730,7 +762,7 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 	{
 		EditorModule->SetOutlinerUIRefreshDelay(UE::PCGActorHelpers::Local::OutlinerUIRefreshDelay);
 	}
-#endif
+#endif // WITH_EDITOR
 
 	AActor* NewActor = Params.World->SpawnActor(*Params.ActorClass, &Params.Transform, SpawnParams);
 	
@@ -755,11 +787,6 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 				DataLayerInstance->AddActor(NewActor);
 			}
 		}
-	}
-	
-	if (SpawnParams.Name != NAME_None)
-	{
-		NewActor->SetActorLabel(SpawnParams.Name.ToString());
 	}
 #endif // WITH_EDITOR
 
@@ -791,6 +818,26 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 
 	return NewActor;
 }
+
+#if WITH_EDITOR
+UPackage* UPCGActorHelpers::CreatePreviewPackage(ULevel* InLevel, const FString& InActorName)
+{
+	check(InLevel);
+	TStringBuilderWithBuffer<TCHAR, NAME_SIZE> ActorPath;
+	ActorPath += InLevel->GetPathName();
+	ActorPath += TEXT(".Preview_");
+	ActorPath += InActorName;
+
+	UPackage* ActorPackage = ULevel::CreateActorPackage(InLevel->GetPackage(), InLevel->GetActorPackagingScheme(), ActorPath.ToString());
+	if (ActorPackage)
+	{
+		// Set dirty flag to false before adding transient flag so that UX updates properly
+		ActorPackage->SetDirtyFlag(false);
+		ActorPackage->SetFlags(RF_Transient);
+	}
+	return ActorPackage;
+}
+#endif // WITH_EDITOR
 
 FIntVector UPCGActorHelpers::GetCellCoord(FVector InPosition, int InGridSize, bool bUse2DGrid)
 {

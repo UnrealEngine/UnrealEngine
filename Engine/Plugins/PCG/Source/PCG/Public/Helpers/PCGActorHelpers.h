@@ -215,6 +215,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FActorSpawnParameters SpawnParams;
 		AActor* Parent = nullptr;
 		bool bForceStaticMobility = true;
+		bool bIsPreviewActor = false;
 #if WITH_EDITOR
 		UHLODLayer* HLODLayer = nullptr;
 		TArray<const UDataLayerInstance*> DataLayerInstances;
@@ -239,6 +240,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Extract the tags and the actor reference of the given actor and hash it. Useful for CRC dependencies that depends on the tags or the instance of the actor.*/
 	static UE_API int ComputeHashFromActorTagsAndReference(const AActor* InActor, const bool bIncludeTags, const bool bIncludeActorReference);
+
+#if WITH_EDITOR
+	static UPackage* CreatePreviewPackage(ULevel* InLevel, const FString& InActorName);
+#endif
 };
 
 #undef UE_API

@@ -65,6 +65,9 @@ public:
 	virtual void MarkTransientOnLoad() { bMarkedTransientOnLoad = true; }
 
 	bool IsMarkedTransientOnLoad() const { return bMarkedTransientOnLoad; }
+
+	bool IsPreview() const { return bIsPreview; }
+	void SetIsPreview(bool bInIsPreview) { bIsPreview = bInIsPreview; }
 #endif // WITH_EDITOR
 
 protected:
@@ -81,6 +84,9 @@ protected:
 	// Note that this flag will be reset if there is a transient state change originating from the component, which might trigger resource deletion, flags change, etc.
 	UPROPERTY(VisibleAnywhere, Category = GeneratedData, meta = (NoResetToDefault))
 	bool bMarkedTransientOnLoad = false;
+
+	UPROPERTY(Transient)
+	bool bIsPreview = false;
 #endif
 };
 

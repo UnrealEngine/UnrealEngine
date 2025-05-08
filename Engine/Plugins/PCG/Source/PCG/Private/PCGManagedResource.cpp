@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGModule.h"
+#include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
 #include "Algo/AnyOf.h"
@@ -61,10 +62,12 @@ bool UPCGManagedResource::DebugForcePurgeAllResourcesOnGenerate()
 }
 
 #if WITH_EDITOR
-void UPCGManagedResource::ChangeTransientState(EPCGEditorDirtyMode /*NewEditingMode*/)
+void UPCGManagedResource::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 {
 	// Any change in the transient state resets the transient state that was set on load, regardless of the bNowTransient flag
 	bMarkedTransientOnLoad = false;
+
+	bIsPreview = (NewEditingMode == EPCGEditorDirtyMode::Preview);
 }
 #endif // WITH_EDITOR
 
@@ -119,8 +122,8 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 		// Here, instead of adding the actors to be deleted (which has the side effect of potentially emptying the package, which leads to its deletion, we will hide the actors instead
 		for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
 		{
-			// In rare cases where the actor wouldn't be currently loaded (in WP) we must make sure it is done here
-			if (AActor* Actor = GeneratedActor.LoadSynchronous())
+			// Hide actor if it is loaded
+			if (AActor* Actor = GeneratedActor.Get())
 			{
 				Actor->SetIsTemporarilyHiddenInEditor(true);
 				Actor->SetHidden(true);
@@ -237,22 +240,46 @@ void UPCGManagedActors::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 {
 	const bool bNowTransient = (NewEditingMode == EPCGEditorDirtyMode::Preview);
 
-	for (TSoftObjectPtr<AActor> GeneratedActor : GeneratedActorsArray)
+	for (TSoftObjectPtr<AActor> GeneratedActorPtr : GeneratedActorsArray)
 	{
 		// Make sure to load if needed because we need to affect the actors regardless of the current WP state
-		if (GeneratedActor.LoadSynchronous() != nullptr)
+		if (AActor* GeneratedActor = GeneratedActorPtr.Get())
 		{
 			const bool bWasTransient = GeneratedActor->HasAnyFlags(RF_Transient);
 
 			if (bNowTransient != bWasTransient)
 			{
+				UPackage* CurrentPackage = GeneratedActor->GetExternalPackage();
 				if (bNowTransient)
 				{
 					GeneratedActor->SetFlags(RF_Transient);
+					if (CurrentPackage)
+					{
+						CurrentPackage->SetDirtyFlag(true);
+
+						// Disable external packaging first because AActor::SetPackageExternal will early out if package is already external.
+						// In this case we want to change the external package so we remove the previous one first.
+						GeneratedActor->SetPackageExternal(/*bExternal=*/false, /*bShouldDirty=*/false);
+
+						UPackage* PreviewPackage = UPCGActorHelpers::CreatePreviewPackage(GeneratedActor->GetLevel(), GeneratedActor->GetName());
+						ensure(PreviewPackage);
+
+						// Use the preview package.
+						GeneratedActor->SetPackageExternal(/*bExternal=*/true, /*bShouldDirty=*/false, PreviewPackage);
+					}
 				}
 				else
 				{
 					GeneratedActor->ClearFlags(RF_Transient);
+					if (CurrentPackage)
+					{
+						// Disable external packaging first because AActor::SetPackageExternal will early out if package is already external.
+						// In this case we want to change the external package so we remove the previous one first.
+						GeneratedActor->SetPackageExternal(/*bExternal=*/false, /*bShouldDirty=*/false);
+
+						// Use the default external package for this actor.
+						GeneratedActor->SetPackageExternal(/*bExternal=*/true, /*bShouldDirty=*/false);
+					}
 				}
 			}
 
@@ -270,26 +297,9 @@ void UPCGManagedActors::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 
 			if (bNowTransient != bWasTransient)
 			{
-				if (GeneratedActor->GetLevel() && GeneratedActor->GetLevel()->IsUsingExternalActors())
+				if (!bNowTransient)
 				{
-					UPackage* PreviousExternalPackage = bNowTransient ? GeneratedActor->GetExternalPackage() : nullptr;
-
-					GeneratedActor->SetPackageExternal(/*bExternal=*/!bNowTransient, /*bShouldDirty=*/false);
-
-					if (PreviousExternalPackage)
-					{
-						PreviousExternalPackage->MarkPackageDirty();
-					}
-				
-					if (!bNowTransient && GeneratedActor->GetExternalPackage())
-					{
-						MarkPackageDirty();
-					}
-				}
-
-				if (!bNowTransient || GeneratedActor->IsPackageExternal())
-				{
-					ForEachObjectWithOuter(GeneratedActor.Get(), [bNowTransient](UObject* Object)
+					ForEachObjectWithOuter(GeneratedActor, [bNowTransient](UObject* Object)
 					{
 						if (bNowTransient)
 						{
