@@ -136,6 +136,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMeshLodData")
 	UE_API bool SetImportCollisionType(EInterchangeMeshCollision AttributeValue);
 
+	/** 
+	 * Gets whether we're generating collision primitive shapes even if the mesh data 
+	 * doesn't match the desired shape very well
+	 */
+	 UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMeshLodData")
+	 UE_API bool GetForceCollisionPrimitiveGeneration(bool& bGenerate) const;
+	 
+	 /** 
+	  * Sets whether we're generating collision primitive shapes even if the mesh data 
+	  * doesn't match the desired shape very well
+	  */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMeshLodData")
+	UE_API bool SetForceCollisionPrimitiveGeneration(bool bGenerate);
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMeshLodData")
 	UE_API bool GetImportCollision(bool& AttributeValue) const;
 
@@ -154,6 +168,7 @@ private:
 	UE::Interchange::TArrayAttributeHelper<FString> ConvexCollisionMeshUids;
 		
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(OneConvexHullPerUCX)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ForceCollisionPrimitiveGeneration)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportCollision)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportCollisionType)
 };

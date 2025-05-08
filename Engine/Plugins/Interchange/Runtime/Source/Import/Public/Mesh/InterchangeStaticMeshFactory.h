@@ -49,36 +49,17 @@ public:
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
 
-private:
-	struct FMeshPayload
-	{
-		FString MeshName;
-		TOptional<UE::Interchange::FMeshPayloadData> PayloadData;
-		FTransform Transform = FTransform::Identity;
-	};
-
+private: 
 	struct FLodPayloads
 	{
-		TMap<FInterchangeMeshPayLoadKey, FMeshPayload> MeshPayloadPerKey;
-		TMap<FInterchangeMeshPayLoadKey, FMeshPayload> CollisionBoxPayloadPerKey;
-		TMap<FInterchangeMeshPayLoadKey, FMeshPayload> CollisionCapsulePayloadPerKey;
-		TMap<FInterchangeMeshPayLoadKey, FMeshPayload> CollisionSpherePayloadPerKey;
-		TMap<FInterchangeMeshPayLoadKey, FMeshPayload> CollisionConvexPayloadPerKey;
+		TMap<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload> MeshPayloadPerKey;
+		TMap<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload> CollisionBoxPayloadPerKey;
+		TMap<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload> CollisionCapsulePayloadPerKey;
+		TMap<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload> CollisionSpherePayloadPerKey;
+		TMap<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload> CollisionConvexPayloadPerKey;
 	};
 
 	TMap<int32, FLodPayloads> PayloadsPerLodIndex;
-
-	UE_API bool AddConvexGeomFromVertices(const FImportAssetObjectParams& Arguments, const FMeshDescription& MeshDescription, const FTransform& Transform, FKAggregateGeom& AggGeom);
-	UE_API bool DecomposeConvexMesh(const FImportAssetObjectParams& Arguments, const FMeshDescription& MeshDescription, const FTransform& Transform, UBodySetup* BodySetup);
-	UE_API bool AddBoxGeomFromTris(const FMeshDescription& MeshDescription, const FTransform& Transform, FKAggregateGeom& AggGeom);
-	UE_API bool AddSphereGeomFromVertices(const FImportAssetObjectParams& Arguments, const FMeshDescription& MeshDescription, const FTransform& Transform, FKAggregateGeom& AggGeom);
-	UE_API bool AddCapsuleGeomFromVertices(const FImportAssetObjectParams& Arguments, const FMeshDescription& MeshDescription, const FTransform& Transform, FKAggregateGeom& AggGeom);
-
-	UE_API bool ImportBoxCollision(const FImportAssetObjectParams& Arguments, UStaticMesh* StaticMesh);
-	UE_API bool ImportCapsuleCollision(const FImportAssetObjectParams& Arguments, UStaticMesh* StaticMesh);
-	UE_API bool ImportSphereCollision(const FImportAssetObjectParams& Arguments, UStaticMesh* StaticMesh);
-	UE_API bool ImportConvexCollision(const FImportAssetObjectParams& Arguments, UStaticMesh* StaticMesh, const UInterchangeStaticMeshLodDataNode* LodDataNode);
-	UE_API bool ImportSockets(const FImportAssetObjectParams& Arguments, UStaticMesh* StaticMesh, const UInterchangeStaticMeshFactoryNode* FactoryNode);
 
 	UE_API void CommitMeshDescriptions(UStaticMesh& StaticMesh);
 	UE_API void BuildFromMeshDescriptions(UStaticMesh& StaticMesh);

@@ -546,7 +546,8 @@ UInterchangeStaticMeshLodDataNode* UInterchangeGenericMeshPipeline::CreateStatic
 	StaticMeshLodDataNode->SetOneConvexHullPerUCX(bOneConvexHullPerUCX);
 	StaticMeshLodDataNode->SetImportCollision(bCollision);
 	StaticMeshLodDataNode->SetImportCollisionType(Collision);
-	
+	StaticMeshLodDataNode->SetForceCollisionPrimitiveGeneration(bForceCollisionPrimitiveGeneration);
+
 	return StaticMeshLodDataNode;
 }
 

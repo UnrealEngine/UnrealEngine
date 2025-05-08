@@ -26,5 +26,12 @@ namespace UE
 			//The name of the morph target
 			FString MorphTargetName;
 		};
+
+		struct FMeshPayload
+		{
+			FString MeshName;
+			TOptional<UE::Interchange::FMeshPayloadData> PayloadData;
+			FTransform Transform = FTransform::Identity;
+		};
 	}//ns Interchange
 }//ns UE

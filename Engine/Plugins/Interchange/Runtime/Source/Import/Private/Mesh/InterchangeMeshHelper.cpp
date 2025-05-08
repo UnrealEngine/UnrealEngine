@@ -1,31 +1,829 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "Mesh/InterchangeMeshHelper.h"
 
+#if WITH_EDITOR
+#include "BSPOps.h"
+#endif
+#include "Engine/Polys.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
-#include "InterchangeHelper.h"
-#include "InterchangeImportLog.h"
-#include "InterchangeMaterialFactoryNode.h"
-#include "InterchangeSceneNode.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/GenericOctree.h"
+#include "Mesh/InterchangeMeshPayload.h"
 #include "MeshDescription.h"
 #include "MeshUVChannelInfo.h"
-#include "Mesh/InterchangeMeshPayload.h"
+#include "Model.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "PhysicsEngine/AggregateGeom.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/ConvexElem.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshTypes.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 
+#include "InterchangeCommonPipelineDataFactoryNode.h"
+#include "InterchangeHelper.h"
+#include "InterchangeImportLog.h"
+#include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMeshNode.h"
+#include "InterchangeSceneNode.h"
+#include "InterchangeStaticMeshFactoryNode.h"
+#include "InterchangeStaticMeshLodDataNode.h"
+#include "Nodes/InterchangeSourceNode.h"
 
 namespace UE::Interchange::Private::MeshHelper
 {
+	bool AddConvexGeomFromVertices(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		const FMeshDescription& MeshDescription,
+		FKAggregateGeom& AggGeom
+	)
+	{
+		FStaticMeshConstAttributes Attributes(MeshDescription);
+		TVertexAttributesRef<const FVector3f> VertexPositions = Attributes.GetVertexPositions();
+
+		if (VertexPositions.GetNumElements() == 0)
+		{
+			return false;
+		}
+
+		FKConvexElem& ConvexElem = AggGeom.ConvexElems.Emplace_GetRef();
+		ConvexElem.VertexData.AddUninitialized(VertexPositions.GetNumElements());
+
+		for (int32 Index = 0; Index < VertexPositions.GetNumElements(); Index++)
+		{
+			ConvexElem.VertexData[Index] = FVector(VertexPositions[Index]);
+		}
+
+		ConvexElem.UpdateElemBox();
+
+		return true;
+	}
+
+	bool DecomposeConvexMesh(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		const FMeshDescription& MeshDescription,
+		UBodySetup* BodySetup
+	)
+	{
+#if WITH_EDITOR
+
+		// Construct a bit array containing a bit for each triangle ID in the mesh description.
+		// We are assuming the mesh description is compact, i.e. it has no holes, and so the number of triangles is equal to the array size.
+		// The aim is to identify 'islands' of adjacent triangles which will form separate convex hulls
+
+		check(MeshDescription.Triangles().Num() == MeshDescription.Triangles().GetArraySize());
+		TBitArray<> BitArray(0, MeshDescription.Triangles().Num());
+
+		// Here we build the groups of triangle IDs
+
+		TArray<TArray<FTriangleID>> TriangleGroups;
+
+		int32 FirstIndex = BitArray.FindAndSetFirstZeroBit();
+		while (FirstIndex != INDEX_NONE)
+		{
+			// Find the first index we haven't used yet, and use it as the beginning of a new triangle group
+
+			TArray<FTriangleID>& TriangleGroup = TriangleGroups.Emplace_GetRef();
+			TriangleGroup.Emplace(FirstIndex);
+
+			// Now iterate through the TriangleGroup array, finding unused adjacent triangles to each index, and appending them
+			// to the end of the array.  Note we deliberately check the array size each time round the loop, as each iteration
+			// can cause it to grow.
+
+			for (int32 CheckIndex = 0; CheckIndex < TriangleGroup.Num(); ++CheckIndex)
+			{
+				for (FTriangleID AdjacentTriangleID : MeshDescription.GetTriangleAdjacentTriangles(TriangleGroup[CheckIndex]))
+				{
+					if (BitArray[AdjacentTriangleID] == 0)
+					{
+						// Append unused adjacent triangles to the TriangleGroup, to be considered for adjacency later
+						TriangleGroup.Emplace(AdjacentTriangleID);
+						BitArray[AdjacentTriangleID] = 1;
+					}
+				}
+			}
+
+			// When we exhaust the triangle group array, there are no more triangles in this island.
+			// Now find the start of the next group.
+
+			FirstIndex = BitArray.FindAndSetFirstZeroBit();
+		}
+
+		// Now iterate through the triangle groups, adding each as a convex hull to the AggGeom
+
+		UModel* TempModel = NewObject<UModel>();
+		TempModel->RootOutside = true;
+		TempModel->EmptyModel(true, true);
+		TempModel->Polys->ClearFlags(RF_Transactional);
+
+		FStaticMeshConstAttributes Attributes(MeshDescription);
+		TTriangleAttributesRef<TArrayView<const FVertexID>> TriangleVertices = Attributes.GetTriangleVertexIndices();
+		TVertexAttributesRef<const FVector3f> VertexPositions = Attributes.GetVertexPositions();
+
+		bool bSuccess = true;
+
+		for (const TArray<FTriangleID>& TriangleGroup : TriangleGroups)
+		{
+			// Initialize a new brush
+			TempModel->Polys->Element.Empty();
+
+			// Add each triangle to the brush
+			int32 Index = 0;
+			for (FTriangleID TriangleID : TriangleGroup)
+			{
+				FPoly& Poly = TempModel->Polys->Element.Emplace_GetRef();
+				Poly.Init();
+				Poly.iLink = Index++;
+
+				// For reasons lost in time, BSP poly vertices have the opposite winding order to regular mesh vertices.
+				// So add them backwards (sigh)
+				Poly.Vertices.Emplace(FVector(VertexPositions[TriangleVertices[TriangleID][2]]));
+				Poly.Vertices.Emplace(FVector(VertexPositions[TriangleVertices[TriangleID][1]]));
+				Poly.Vertices.Emplace(FVector(VertexPositions[TriangleVertices[TriangleID][0]]));
+
+				Poly.CalcNormal(true);
+			}
+
+			// Build bounding box
+			TempModel->BuildBound();
+
+			// Build BSP for the brush
+			FBSPOps::bspBuild(TempModel, FBSPOps::BSP_Good, 15, 70, 1, 0);
+			FBSPOps::bspRefresh(TempModel, true);
+			FBSPOps::bspBuildBounds(TempModel);
+
+			bSuccess &= BodySetup->CreateFromModel(TempModel, false);
+		}
+
+		TempModel->ClearInternalFlags(EInternalObjectFlags::Async);
+		TempModel->Polys->ClearInternalFlags(EInternalObjectFlags::Async);
+
+		return bSuccess;
+
+#else	 // #if WITH_EDITOR
+
+		return false;
+
+#endif
+	}
+
+	static bool AreEqual(float A, float B)
+	{
+		constexpr float MeshToPrimTolerance = 0.001f;
+		return FMath::Abs(A - B) < MeshToPrimTolerance;
+	}
+
+	static bool AreParallel(const FVector3f& A, const FVector3f& B)
+	{
+		float Dot = FVector3f::DotProduct(A, B);
+
+		return (AreEqual(FMath::Abs(Dot), 1.0f));
+	}
+
+	static FVector3f GetTriangleNormal(
+		TVertexAttributesRef<const FVector3f> VertexPositions,
+		TArrayView<const FVertexID> VertexIndices
+	)
+	{
+		const FVector3f& V0 = VertexPositions[VertexIndices[0]];
+		const FVector3f& V1 = VertexPositions[VertexIndices[1]];
+		const FVector3f& V2 = VertexPositions[VertexIndices[2]];
+		// @todo: LWC conversions everywhere here; surely this can be more elegant?
+		return FVector3f(FVector(FVector3f::CrossProduct(V1 - V0, V2 - V0).GetSafeNormal()));
+	}
+
+	bool AddBoxGeomFromTris(
+		const FMeshDescription& MeshDescription,
+		FKAggregateGeom& AggGeom,
+		bool bForcePrimitiveGeneration
+	)
+	{
+		FStaticMeshConstAttributes Attributes{MeshDescription};
+		TTriangleAttributesRef<TArrayView<const FVertexID>> TriangleVertices = Attributes.GetTriangleVertexIndices();
+		TVertexAttributesRef<const FVector3f> VertexPositions = Attributes.GetVertexPositions();
+		FBox Box{ForceInit};
+
+		// Maintain an array of the planes we have encountered so far.
+		// We are expecting two instances of three unique plane orientations, one for each side of the box.
+
+		struct FPlaneInfo
+		{
+			FPlaneInfo(const FVector3f InNormal, float InFirstDistance)
+				: Normal(InNormal)
+				, DistCount(1)
+				, PlaneDist{InFirstDistance, 0.0f}
+			{
+			}
+
+			FVector3f Normal;
+			int32 DistCount;
+			float PlaneDist[2];
+		};
+
+		TArray<FPlaneInfo> Planes;		
+
+		for (FTriangleID TriangleID : MeshDescription.Triangles().GetElementIDs())
+		{
+			TArrayView<const FVertexID> VertexIndices = TriangleVertices[TriangleID];
+
+			// Maintain an AABB, adding points from each triangle.
+			Box += FVector(VertexPositions[VertexIndices[0]]);
+			Box += FVector(VertexPositions[VertexIndices[1]]);
+			Box += FVector(VertexPositions[VertexIndices[2]]);
+
+			FVector3f TriangleNormal = GetTriangleNormal(VertexPositions, VertexIndices);
+			if (TriangleNormal.IsNearlyZero())
+			{
+				continue;
+			}
+
+			bool bFoundPlane = false;
+			bool bFailedPlanes = false;
+			for (int32 PlaneIndex = 0; PlaneIndex < Planes.Num() && !bFoundPlane; PlaneIndex++)
+			{
+				// if this triangle plane is already known...
+				if (AreParallel(TriangleNormal, Planes[PlaneIndex].Normal))
+				{
+					// Always use the same normal when comparing distances, to ensure consistent sign.
+					float Dist = FVector3f::DotProduct(VertexPositions[VertexIndices[0]], Planes[PlaneIndex].Normal);
+
+					// we only have one distance, and its not that one, add it.
+					if (Planes[PlaneIndex].DistCount == 1 && !AreEqual(Dist, Planes[PlaneIndex].PlaneDist[0]))
+					{
+						Planes[PlaneIndex].PlaneDist[1] = Dist;
+						Planes[PlaneIndex].DistCount = 2;
+					}
+					// if we have a second distance, and its not that either, something is wrong.
+					else if (Planes[PlaneIndex].DistCount == 2 
+						&& !AreEqual(Dist, Planes[PlaneIndex].PlaneDist[0])
+						&& !AreEqual(Dist, Planes[PlaneIndex].PlaneDist[1])
+					)
+					{
+						bFailedPlanes = true;
+						break;
+					}
+
+					bFoundPlane = true;
+				}
+			}
+
+			// If this triangle does not match an existing plane, add to list.
+			if (!bFailedPlanes && !bFoundPlane)
+			{
+				Planes.Emplace(TriangleNormal, FVector3f::DotProduct(VertexPositions[VertexIndices[0]], TriangleNormal));
+			}
+		}
+
+		// Now we have our candidate planes, see if we can match all the requirements
+
+		// Check for the right number of planes.
+		if (Planes.Num() == 3)
+		{
+			// Check if we have the 3 pairs we need
+			if ((Planes[0].DistCount == 2) && (Planes[1].DistCount == 2) && (Planes[2].DistCount == 2))
+			{
+				// ensure valid TM by cross-product
+				if (AreParallel(FVector3f::CrossProduct(Planes[0].Normal, Planes[1].Normal), Planes[2].Normal))
+				{
+					// Allocate box in array
+					FKBoxElem BoxElem;
+			
+					// In case we have a box oriented with the world axis system we want to reorder the plane to not introduce axis swap.
+					// If the box was turned, the order of the planes will be arbitrary and the box rotation will make the collision
+					// not playing well if the asset is built or place in a level with a non uniform scale.
+					FVector3f Axis[3] = {FVector3f::XAxisVector, FVector3f::YAxisVector, FVector3f::ZAxisVector};
+					int32 Reorder[3] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
+					for (int32 PlaneIndex = 0; PlaneIndex < 3; ++PlaneIndex)
+					{
+						for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
+						{
+							if (AreParallel(Planes[PlaneIndex].Normal, Axis[AxisIndex]))
+							{
+								Reorder[PlaneIndex] = AxisIndex;
+								break;
+							}
+						}
+					}
+			
+					if (Reorder[0] == INDEX_NONE || Reorder[1] == INDEX_NONE || Reorder[2] == INDEX_NONE)
+					{
+						Reorder[0] = 0;
+						Reorder[1] = 1;
+						Reorder[2] = 2;
+					}
+			
+					BoxElem.SetTransform(
+						FTransform(FVector(Planes[Reorder[0]].Normal), FVector(Planes[Reorder[1]].Normal), FVector(Planes[Reorder[2]].Normal), Box.GetCenter())
+					);
+			
+					// distance between parallel planes is box edge lengths.
+					BoxElem.X = FMath::Abs(Planes[Reorder[0]].PlaneDist[0] - Planes[Reorder[0]].PlaneDist[1]);
+					BoxElem.Y = FMath::Abs(Planes[Reorder[1]].PlaneDist[0] - Planes[Reorder[1]].PlaneDist[1]);
+					BoxElem.Z = FMath::Abs(Planes[Reorder[2]].PlaneDist[0] - Planes[Reorder[2]].PlaneDist[1]);
+			
+					AggGeom.BoxElems.Add(BoxElem);
+					
+					return true;
+				}
+			}
+		}
+
+		// We couldn't produce the box we desired, so fallback to a simple AABB if we must produce anything
+		if (bForcePrimitiveGeneration && Box.IsValid)
+		{
+			FKBoxElem BoxElem;			
+			BoxElem.Center = Box.GetCenter();
+
+			FVector Extents = Box.GetExtent();
+			BoxElem.X = 2.0 * Extents.X;
+			BoxElem.Y = 2.0 * Extents.Y;
+			BoxElem.Z = 2.0 * Extents.Z;
+
+			AggGeom.BoxElems.Add(BoxElem);
+			return true;
+		}
+
+		return false;
+	}
+
+	bool AddSphereGeomFromVertices(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		const FMeshDescription& MeshDescription,
+		FKAggregateGeom& AggGeom,
+		bool bForcePrimitiveGeneration
+	)
+	{
+		FStaticMeshConstAttributes Attributes(MeshDescription);
+		TVertexAttributesRef<const FVector3f> VertexPositions = Attributes.GetVertexPositions();
+
+		if (VertexPositions.GetNumElements() == 0)
+		{
+			return false;
+		}
+
+		FBox Box(ForceInit);
+
+		for (const FVector3f& VertexPosition : VertexPositions.GetRawArray())
+		{
+			Box += FVector(VertexPosition);
+		}
+
+		FVector Center;
+		FVector Extents;
+		Box.GetCenterAndExtents(Center, Extents);
+		float Longest = 2.0f * Extents.GetMax();
+		float Radius = 0.5f * Longest;
+		
+		// Validation
+		if (!bForcePrimitiveGeneration)
+		{
+			float Shortest = 2.0f * Extents.GetMin();
+
+			// check that the AABB is roughly a square (5% tolerance)
+			if ((Longest - Shortest) / Longest > 0.05f)
+			{
+				return false;
+			}
+
+			// Test that all vertices are a similar radius (5%) from the sphere centre.
+			float MaxR = 0;
+			float MinR = BIG_NUMBER;
+
+			for (const FVector3f& VertexPosition : VertexPositions.GetRawArray())
+			{
+				FVector CToV = FVector(VertexPosition) - Center;
+				float RSqr = CToV.SizeSquared();
+
+				MaxR = FMath::Max(RSqr, MaxR);
+
+				// Sometimes vertex at centre, so reject it.
+				if (RSqr > KINDA_SMALL_NUMBER)
+				{
+					MinR = FMath::Min(RSqr, MinR);
+				}
+			}
+
+			MaxR = FMath::Sqrt(MaxR);
+			MinR = FMath::Sqrt(MinR);
+
+			if ((MaxR - MinR) / Radius > 0.05f)
+			{
+				return false;
+			}
+		}
+
+		// Allocate sphere in array
+		FKSphereElem SphereElem;
+		SphereElem.Center = Center;
+		SphereElem.Radius = Radius;
+		AggGeom.SphereElems.Add(SphereElem);
+
+		return true;
+	}
+
+	bool AddCapsuleGeomFromVertices(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		const FMeshDescription& MeshDescription,
+		FKAggregateGeom& AggGeom
+	)
+	{
+		FStaticMeshConstAttributes Attributes(MeshDescription);
+		TVertexAttributesRef<const FVector3f> VertexPositions = Attributes.GetVertexPositions();
+
+		if (VertexPositions.GetNumElements() == 0)
+		{
+			return false;
+		}
+
+		FVector AxisStart = FVector::ZeroVector;
+		FVector AxisEnd = FVector::ZeroVector;
+		float MaxDistSqr = 0.f;
+
+		for (int32 IndexA = 0; IndexA < VertexPositions.GetNumElements() - 1; IndexA++)
+		{
+			for (int32 IndexB = IndexA + 1; IndexB < VertexPositions.GetNumElements(); IndexB++)
+			{
+				FVector TransformedA = FVector(VertexPositions[IndexA]);
+				FVector TransformedB = FVector(VertexPositions[IndexB]);
+
+				float DistSqr = (TransformedA - TransformedB).SizeSquared();
+				if (DistSqr > MaxDistSqr)
+				{
+					AxisStart = TransformedA;
+					AxisEnd = TransformedB;
+					MaxDistSqr = DistSqr;
+				}
+			}
+		}
+
+		// If we got a valid axis, find vertex furthest from it
+		if (MaxDistSqr > SMALL_NUMBER)
+		{
+			float MaxRadius = 0.0f;
+
+			const FVector LineOrigin = AxisStart;
+			const FVector LineDir = (AxisEnd - AxisStart).GetSafeNormal();
+
+			for (int32 IndexA = 0; IndexA < VertexPositions.GetNumElements(); IndexA++)
+			{
+				FVector TransformedA = FVector(VertexPositions[IndexA]);
+
+				float DistToAxis = FMath::PointDistToLine(TransformedA, LineDir, LineOrigin);
+				if (DistToAxis > MaxRadius)
+				{
+					MaxRadius = DistToAxis;
+				}
+			}
+
+			if (MaxRadius > SMALL_NUMBER)
+			{
+				// Allocate capsule in array
+				FKSphylElem SphylElem;
+				SphylElem.Center = 0.5f * (AxisStart + AxisEnd);
+				SphylElem.Rotation = FQuat::FindBetweenVectors(FVector::ZAxisVector, LineDir).Rotator();	// Get quat that takes you from z axis to
+																											// desired axis
+				SphylElem.Radius = MaxRadius;
+				SphylElem.Length = FMath::Max(FMath::Sqrt(MaxDistSqr) - (2.0f * MaxRadius), 0.0f);	  // subtract two radii from total length to get
+																									  // segment length (ensure > 0)
+				AggGeom.SphylElems.Add(SphylElem);
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	bool ImportBoxCollision(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		const TMap<FInterchangeMeshPayLoadKey, FMeshPayload>& BoxCollisionPayloads,
+		UStaticMesh* StaticMesh,
+		bool bForcePrimitiveGeneration
+	)
+	{
+		using namespace UE::Interchange;
+
+		bool bResult = false;
+
+		FKAggregateGeom& AggGeo = StaticMesh->GetBodySetup()->AggGeom;
+
+		for (const TPair<FInterchangeMeshPayLoadKey, FMeshPayload>& BoxCollisionPayload : BoxCollisionPayloads)
+		{
+			const TOptional<FMeshPayloadData>& PayloadData = BoxCollisionPayload.Value.PayloadData;
+			if (!PayloadData.IsSet())
+			{
+				continue;
+			}
+
+			if (AddBoxGeomFromTris(PayloadData->MeshDescription, AggGeo, bForcePrimitiveGeneration))
+			{
+				bResult = true;
+				FKBoxElem& NewElem = AggGeo.BoxElems.Last();
+
+				// Now test the last element in the AggGeo list and remove it if its a duplicate
+				// @TODO: determine why we have to do this. Was it to prevent duplicate boxes accumulating when reimporting?
+				for (int32 ElementIndex = 0; ElementIndex < AggGeo.BoxElems.Num() - 1; ++ElementIndex)
+				{
+					FKBoxElem& CurrentElem = AggGeo.BoxElems[ElementIndex];
+
+					if (CurrentElem == NewElem)
+					{
+						// The new element is a duplicate, remove it
+						AggGeo.BoxElems.RemoveAt(AggGeo.BoxElems.Num() - 1);
+						break;
+					}
+				}
+			}
+		}
+
+		return bResult;
+	}
+
+	bool ImportCapsuleCollision(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		const TMap<FInterchangeMeshPayLoadKey, FMeshPayload>& CapsuleCollisionPayloads,
+		UStaticMesh* StaticMesh
+	)
+	{
+		using namespace UE::Interchange;
+
+		bool bResult = false;
+
+		FKAggregateGeom& AggGeo = StaticMesh->GetBodySetup()->AggGeom;
+
+		for (const TPair<FInterchangeMeshPayLoadKey, FMeshPayload>& CapsuleCollisionPayload : CapsuleCollisionPayloads)
+		{
+			const TOptional<FMeshPayloadData>& PayloadData = CapsuleCollisionPayload.Value.PayloadData;
+
+			if (!PayloadData.IsSet())
+			{
+				continue;
+			}
+
+			if (AddCapsuleGeomFromVertices(Arguments, PayloadData->MeshDescription, AggGeo))
+			{
+				bResult = true;
+
+				FKSphylElem& NewElem = AggGeo.SphylElems.Last();
+
+				// Now test the late element in the AggGeo list and remove it if its a duplicate
+				// @TODO: determine why we have to do this. Was it to prevent duplicate boxes accumulating when reimporting?
+				for (int32 ElementIndex = 0; ElementIndex < AggGeo.SphylElems.Num() - 1; ++ElementIndex)
+				{
+					FKSphylElem& CurrentElem = AggGeo.SphylElems[ElementIndex];
+					if (CurrentElem == NewElem)
+					{
+						// The new element is a duplicate, remove it
+						AggGeo.SphylElems.RemoveAt(AggGeo.SphylElems.Num() - 1);
+						break;
+					}
+				}
+			}
+		}
+
+		return bResult;
+	}
+
+	bool ImportSphereCollision(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		const TMap<FInterchangeMeshPayLoadKey, FMeshPayload>& SphereCollisionPayloads,
+		UStaticMesh* StaticMesh,
+		bool bForcePrimitiveGeneration
+	)
+	{
+		using namespace UE::Interchange;
+
+		bool bResult = false;
+
+		FKAggregateGeom& AggGeo = StaticMesh->GetBodySetup()->AggGeom;
+
+		for (const TPair<FInterchangeMeshPayLoadKey, FMeshPayload>& SphereCollisionPayload : SphereCollisionPayloads)
+		{
+			const TOptional<FMeshPayloadData>& PayloadData = SphereCollisionPayload.Value.PayloadData;
+
+			if (!PayloadData.IsSet())
+			{
+				continue;
+			}
+
+			if (AddSphereGeomFromVertices(Arguments, PayloadData->MeshDescription, AggGeo, bForcePrimitiveGeneration))
+			{
+				bResult = true;
+
+				FKSphereElem& NewElem = AggGeo.SphereElems.Last();
+
+				// Now test the last element in the AggGeo list and remove it if its a duplicate
+				// @TODO: determine why we have to do this. Was it to prevent duplicate boxes accumulating when reimporting?
+				for (int32 ElementIndex = 0; ElementIndex < AggGeo.SphereElems.Num() - 1; ++ElementIndex)
+				{
+					FKSphereElem& CurrentElem = AggGeo.SphereElems[ElementIndex];
+
+					if (CurrentElem == NewElem)
+					{
+						// The new element is a duplicate, remove it
+						AggGeo.SphereElems.RemoveAt(AggGeo.SphereElems.Num() - 1);
+						break;
+					}
+				}
+			}
+		}
+
+		return bResult;
+	}
+
+	bool ImportConvexCollision(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		const TMap<FInterchangeMeshPayLoadKey, FMeshPayload>& ConvexCollisionPayloads,
+		UStaticMesh* StaticMesh,
+		const UInterchangeStaticMeshLodDataNode* LodDataNode
+	)
+	{
+		using namespace UE::Interchange;
+
+		bool bResult = false;
+
+		bool bOneConvexHullPerUCX;
+		if (!LodDataNode->GetOneConvexHullPerUCX(bOneConvexHullPerUCX) || !bOneConvexHullPerUCX)
+		{
+			for (const TPair<FInterchangeMeshPayLoadKey, FMeshPayload>& ConvexCollisionPayload : ConvexCollisionPayloads)
+			{
+				const TOptional<FMeshPayloadData>& PayloadData = ConvexCollisionPayload.Value.PayloadData;
+
+				if (!PayloadData.IsSet())
+				{
+					continue;
+				}
+
+				if (DecomposeConvexMesh(Arguments, PayloadData->MeshDescription, StaticMesh->GetBodySetup()))
+				{
+					bResult = true;
+				}
+			}
+		}
+		else
+		{
+			FKAggregateGeom& AggGeo = StaticMesh->GetBodySetup()->AggGeom;
+
+			for (const TPair<FInterchangeMeshPayLoadKey, FMeshPayload>& ConvexCollisionPayload : ConvexCollisionPayloads)
+			{
+				TOptional<FMeshPayloadData> PayloadData = ConvexCollisionPayload.Value.PayloadData;
+
+				if (!PayloadData.IsSet())
+				{
+					continue;
+				}
+
+				if (AddConvexGeomFromVertices(Arguments, PayloadData->MeshDescription, AggGeo))
+				{
+					bResult = true;
+
+					FKConvexElem& NewElem = AggGeo.ConvexElems.Last();
+
+					// Now test the late element in the AggGeo list and remove it if its a duplicate
+					// @TODO: determine why the importer used to do this. Was it something to do with reimport not adding extra collision or
+					// something?
+					for (int32 ElementIndex = 0; ElementIndex < AggGeo.ConvexElems.Num() - 1; ++ElementIndex)
+					{
+						FKConvexElem& CurrentElem = AggGeo.ConvexElems[ElementIndex];
+
+						if (CurrentElem.VertexData.Num() == NewElem.VertexData.Num())
+						{
+							bool bFoundDifference = false;
+							for (int32 VertexIndex = 0; VertexIndex < NewElem.VertexData.Num(); ++VertexIndex)
+							{
+								if (CurrentElem.VertexData[VertexIndex] != NewElem.VertexData[VertexIndex])
+								{
+									bFoundDifference = true;
+									break;
+								}
+							}
+
+							if (!bFoundDifference)
+							{
+								// The new collision geo is a duplicate, delete it
+								AggGeo.ConvexElems.RemoveAt(AggGeo.ConvexElems.Num() - 1);
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return bResult;
+	}
+
+	bool ImportSockets(
+		const UInterchangeFactoryBase::FImportAssetObjectParams& Arguments,
+		UStaticMesh* StaticMesh,
+		const UInterchangeStaticMeshFactoryNode* FactoryNode
+	)
+	{
+		bool bImportSockets = false;
+		FactoryNode->GetCustomImportSockets(bImportSockets);
+		if (!bImportSockets)
+		{
+			// Skip Import sockets
+			return true;
+		}
+
+		TArray<FString> SocketUids;
+		FactoryNode->GetSocketUids(SocketUids);
+
+		TSet<FName> ImportedSocketNames;
+
+		FTransform GlobalOffsetTransform = FTransform::Identity;
+
+		bool bBakeMeshes = false;
+		bool bBakePivotMeshes = false;
+		if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(
+				Arguments.NodeContainer
+			))
+		{
+			CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
+			CommonPipelineDataFactoryNode->GetBakeMeshes(bBakeMeshes);
+			if (!bBakeMeshes)
+			{
+				CommonPipelineDataFactoryNode->GetBakePivotMeshes(bBakePivotMeshes);
+			}
+		}
+
+		for (const FString& SocketUid : SocketUids)
+		{
+			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(SocketUid)))
+			{
+				FString NodeDisplayName = SceneNode->GetDisplayLabel();
+				if (NodeDisplayName.StartsWith(UInterchangeMeshFactoryNode::GetMeshSocketPrefix()))
+				{
+					NodeDisplayName.RightChopInline(UInterchangeMeshFactoryNode::GetMeshSocketPrefix().Len(), EAllowShrinking::No);
+				}
+				FName SocketName = FName(NodeDisplayName);
+				ImportedSocketNames.Add(SocketName);
+
+				FTransform Transform;
+				if (bBakeMeshes)
+				{
+					SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, Transform);
+				}
+
+				UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(
+					Transform,
+					SceneNode,
+					bBakeMeshes,
+					bBakePivotMeshes
+				);
+
+				// Apply axis transformation inverse to get correct Socket Transform:
+				const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(Arguments.NodeContainer);
+				FTransform AxisConversionInverseTransform;
+				if (SourceNode->GetCustomAxisConversionInverseTransform(AxisConversionInverseTransform))
+				{
+					Transform = AxisConversionInverseTransform * Transform;
+				}
+
+				UStaticMeshSocket* Socket = StaticMesh->FindSocket(SocketName);
+				if (!Socket)
+				{
+					// If the socket didn't exist create a new one now
+					Socket = NewObject<UStaticMeshSocket>(StaticMesh);
+#if WITH_EDITORONLY_DATA
+					Socket->bSocketCreatedAtImport = true;
+#endif
+					Socket->SocketName = SocketName;
+					StaticMesh->AddSocket(Socket);
+				}
+
+				Socket->RelativeLocation = Transform.GetLocation();
+				Socket->RelativeRotation = Transform.GetRotation().Rotator();
+				Socket->RelativeScale = Transform.GetScale3D();
+			}
+		}
+
+		// Delete any sockets which were previously imported but which no longer exist in the imported scene
+		for (TArray<TObjectPtr<UStaticMeshSocket>>::TIterator It = StaticMesh->Sockets.CreateIterator(); It; ++It)
+		{
+			UStaticMeshSocket* Socket = *It;
+			if (
+#if WITH_EDITORONLY_DATA
+			Socket->bSocketCreatedAtImport &&
+#endif
+			!ImportedSocketNames.Contains(Socket->SocketName))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		return true;
+	}
+
 	void RemapPolygonGroups(const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
 	{
 		FStaticMeshConstAttributes SourceAttributes(SourceMesh);

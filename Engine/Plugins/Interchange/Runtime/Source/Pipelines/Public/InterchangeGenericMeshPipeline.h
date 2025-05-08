@@ -95,6 +95,10 @@ public:
 	/** Type used to generate a collision when no custom collisions are present in the file. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (ScriptName = "FallbackCollisionType", DisplayName = "Fallback Collision Type", SubCategory = "Collision", editcondition = "bCollision == true"))
 	EInterchangeMeshCollision Collision = EInterchangeMeshCollision::Convex18DOP;
+	
+	/** Sets whether to generate collision shapes even if the provided mesh data doesn't match the requested collision shape very well */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (SubCategory = "Collision", editcondition = "bCollision == true", PipelineInternalEditionData = "True"))
+	bool bForceCollisionPrimitiveGeneration = false;
 
 	//////	Static Meshes Build settings Properties //////
 
