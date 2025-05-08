@@ -196,6 +196,9 @@ namespace Jupiter
 			services.AddSingleton<RefStoreConsistencyCheckService>();
 			services.AddHostedService<RefStoreConsistencyCheckService>(p => p.GetService<RefStoreConsistencyCheckService>()!);
 
+			services.AddSingleton<BuildStoreConsistencyCheckService>();
+			services.AddHostedService<BuildStoreConsistencyCheckService>(p => p.GetService<BuildStoreConsistencyCheckService>()!);
+			
 			services.AddSingleton<MetricsService>();
 			services.AddHostedService<MetricsService>(p => p.GetService<MetricsService>()!);
 

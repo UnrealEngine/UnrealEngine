@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Cassandra;
 using Cassandra.Mapping;
@@ -14,6 +16,7 @@ namespace Jupiter.Implementation;
 
 public class ScyllaBuildStore : IBuildStore
 {
+	private readonly IScyllaSessionManager _scyllaSessionManager;
 	private readonly Tracer _tracer;
 	private readonly ISession _session;
 	private readonly Mapper _mapper;
@@ -21,6 +24,7 @@ public class ScyllaBuildStore : IBuildStore
 
 	public ScyllaBuildStore(IScyllaSessionManager scyllaSessionManager, IOptionsMonitor<ScyllaSettings> scyllaSettings, Tracer tracer)
 	{
+		_scyllaSessionManager = scyllaSessionManager;
 		_tracer = tracer;
 		_session = scyllaSessionManager.GetSessionForReplicatedKeyspace();
 		_mapper = new Mapper(_session);
@@ -130,6 +134,18 @@ public class ScyllaBuildStore : IBuildStore
 		}
 
 		return null;
+	}
+
+	public async IAsyncEnumerable<(NamespaceId, BucketId, CbObjectId)> ListAllBuildsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	{
+		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_all_builds");
+
+		string cqlOptions = _scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
+
+		foreach (ScyllaBuildEntry buildEntry in await _mapper.FetchAsync<ScyllaBuildEntry>(cqlOptions))
+		{
+			yield return (new NamespaceId(buildEntry.Namespace), new BucketId(buildEntry.BucketId), new CbObjectId(buildEntry.BuildId));
+		}
 	}
 
 	public async Task UpdateTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl)

@@ -4,6 +4,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Storage;
 using EpicGames.Serialization;
@@ -117,6 +119,15 @@ public class MemoryBuildStore : IBuildStore
 		string key = BuildKey(ns, bucket, buildId);
 
 		return Task.FromResult(_builds.TryGetValue(key, out MemoryBuildRecord? value) ? (uint?)(value.ExpireTime - DateTime.Now).TotalSeconds : null);
+	}
+
+	public async IAsyncEnumerable<(NamespaceId, BucketId, CbObjectId)> ListAllBuildsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	{
+		await Task.CompletedTask;
+		foreach (MemoryBuildRecord build in _builds.Values.OrderByDescending(record => record.CreationDate))
+		{
+			yield return (build.Namespace, build.Bucket, build.BuildId);
+		}
 	}
 
 	private static string BuildKey(NamespaceId ns, BucketId bucket, CbObjectId buildId)
