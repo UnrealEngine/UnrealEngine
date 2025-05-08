@@ -159,7 +159,7 @@ FText SAvaRundownRCPropertyItemRow::GetPropertyTooltipText() const
 	FText OwnerText = LOCTEXT("InvalidOwnerText", "(Invalid)");
 	FText SubobjectPathText = LOCTEXT("InvalidSubobjectPathText", "(Invalid)");
 
-	const TSharedPtr<FRemoteControlEntity> Entity = ItemPtr->GetEntity();
+	const TSharedPtr<FRemoteControlEntity> Entity = ItemPtr ? ItemPtr->GetEntity() : nullptr;
 	if (Entity.IsValid())
 	{
 		const FString BindingPath = Entity->GetLastBindingPath().ToString();
