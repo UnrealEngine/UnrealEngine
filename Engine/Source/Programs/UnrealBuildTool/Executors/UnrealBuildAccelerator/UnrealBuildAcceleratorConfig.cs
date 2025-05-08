@@ -16,7 +16,6 @@ namespace UnrealBuildTool
 		/// List of provider names for remote connections.
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
-		[CommandLine("-UBAProviders=", ListSeparator = '+')]
 		public string[] Providers { get; set; } = [];
 
 		/// <summary>
@@ -27,6 +26,7 @@ namespace UnrealBuildTool
 		/// Linux:		~/.config/Epic/Unreal Engine/Engine/Config/SystemEngine.ini
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "Providers")]
+		[CommandLine("-UBAProviders=", ListSeparator = '+')]
 		public List<string> IniProviders { get; set; } = [];
 
 		/// <summary>
@@ -45,13 +45,13 @@ namespace UnrealBuildTool
 		/// List of provider names for remote cache.
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
-		[CommandLine("-UBACacheProviders=", ListSeparator = '+')]
 		public string[] CacheProviders { get; set; } = [];
 
 		/// <summary>
 		/// List of provider names for remote cache from ini
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "CacheProviders")]
+		[CommandLine("-UBACacheProviders=", ListSeparator = '+')]
 		public List<string> IniCacheProviders { get; set; } = [];
 
 		/// <summary>
