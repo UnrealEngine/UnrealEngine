@@ -947,6 +947,8 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					// For Production quality, we bake to meshes, because Outfits can't yet be cooked
 					if (ClothForCharacter->ExportToSkeletalMesh(*SkeletalMesh))
 					{
+						SkeletalMesh->SetSkeleton(Pair.Value.BodyMesh->GetSkeleton());
+
 						OutfitGeneratedAssets = &OutfitOutputStruct.CharacterAssets.Add(Pair.Key);
 						OutfitGeneratedAssets->OutfitMesh = SkeletalMesh;
 					}
