@@ -107,6 +107,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Cased name of the verse field
 		/// </summary>
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1721:Property names should not match get methods", Justification = "<Pending>")]
 		public string? VerseName { get; set; } = null;
 
 		/// <summary>
@@ -147,6 +148,30 @@ namespace EpicGames.UHT.Types
 			AppendVerseScopeAndName(builder, mode);
 			string name = builder.ToString();
 			builder.Clear().AppendEncodedVerseName(name);
+			return builder.ToString();
+		}
+
+		/// <summary>
+		/// Return the verse scope of the field
+		/// </summary>
+		/// <param name="mode">Controls how the name is generated</param>
+		/// <returns></returns>
+		public string GetVerseScope(UhtVerseNameMode mode)
+		{
+			StringBuilder builder = new();
+			AppendVerseScope(builder, mode);
+			return builder.ToString();
+		}
+
+		/// <summary>
+		/// Return the verse name of the field
+		/// </summary>
+		/// <param name="mode">Controls how the name is generated</param>
+		/// <returns></returns>
+		public string GetVerseName(UhtVerseNameMode mode)
+		{
+			StringBuilder builder = new();
+			AppendVerseName(builder, mode);
 			return builder.ToString();
 		}
 
