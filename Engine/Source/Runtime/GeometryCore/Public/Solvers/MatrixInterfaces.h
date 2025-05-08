@@ -28,6 +28,11 @@ namespace UE
 
 			struct FTupleData
 			{
+				FTupleData(int32 IIn, int32 JIn, RealType ValueIn)
+					: I(IIn)
+					, J(JIn)
+					, Value(ValueIn)
+				{}
 				int32 I;
 				int32 J;
 				RealType Value;
