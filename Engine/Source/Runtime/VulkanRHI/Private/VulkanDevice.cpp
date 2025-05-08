@@ -81,22 +81,14 @@ TAutoConsoleVariable<int32> CVarDelayAcquireBackBuffer(
 	1,
 	TEXT("Whether to delay acquiring the back buffer \n")
 	TEXT(" 0: acquire next image on frame start \n")
-	TEXT(" 1: acquire next image just before presenting, rendering is done to intermediate image which is then copied to a real backbuffer (default) \n")
-	TEXT(" 2: acquire next image on first use"),
+	TEXT(" 1: acquire next image just before presenting, rendering is done to intermediate image which is then copied to a real backbuffer (default) \n"),
 	ECVF_ReadOnly
 );
 
 static EDelayAcquireImageType DelayAcquireBackBuffer()
 {
-	int32 DelayType = CVarDelayAcquireBackBuffer.GetValueOnAnyThread();
-	switch (DelayType)
-	{
-	case 1:
-		return EDelayAcquireImageType::DelayAcquire;
-	case 2:
-		return EDelayAcquireImageType::LazyAcquire;
-	}
-	return EDelayAcquireImageType::None;
+	const int32 DelayType = CVarDelayAcquireBackBuffer.GetValueOnAnyThread();
+	return (DelayType == 0) ? EDelayAcquireImageType::None : EDelayAcquireImageType::DelayAcquire;
 }
 
 #if VULKAN_SUPPORTS_VALIDATION_CACHE

@@ -119,7 +119,6 @@ enum class EDelayAcquireImageType
 {
 	None,			// acquire next image on frame start
 	DelayAcquire,	// acquire next image just before presenting, rendering is done to intermediate image which is copied to real backbuffer
-	LazyAcquire,	// acquire next image on first use
 };
 
 extern EDelayAcquireImageType GVulkanDelayAcquireImage;

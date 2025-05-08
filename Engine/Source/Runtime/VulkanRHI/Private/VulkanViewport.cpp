@@ -57,14 +57,6 @@ void FVulkanBackBuffer::OnAdvanceBackBufferFrame(FRHICommandListImmediate& RHICm
 	ReleaseAcquiredImage();
 }
 
-void FVulkanBackBuffer::OnLayoutTransition(FVulkanCommandListContext& Context, VkImageLayout NewLayout)
-{
-	if (GVulkanDelayAcquireImage == EDelayAcquireImageType::LazyAcquire)
-	{
-		AcquireBackBufferImage(Context);
-	}
-}
-
 void FVulkanBackBuffer::AcquireBackBufferImage(FVulkanCommandListContext& Context)
 {
 	check(Viewport);

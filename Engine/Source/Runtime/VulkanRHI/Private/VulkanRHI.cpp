@@ -900,7 +900,7 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHISupportsParallelRHIExecute = false;
 #else
 		GRHISupportsRHIThread = GRHIThreadCvar->GetInt() != 0;
-		GRHISupportsParallelRHIExecute = GRHIThreadCvar->GetInt() > 1;
+		GRHISupportsParallelRHIExecute = Device->SupportsParallelRendering() && (GRHIThreadCvar->GetInt() > 1);
 #endif
 
 		GRHISupportsParallelRenderPasses = GRHISupportsParallelRHIExecute;
