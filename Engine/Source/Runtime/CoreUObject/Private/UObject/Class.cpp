@@ -3104,12 +3104,6 @@ void UScriptStruct::PrepareCppStructOps()
 			bPrepareCppStructOpsCompleted = true;
 			return;
 		}
-		else
-		{
-			// Clean it up so it doesn't linger if we unload this dll
-			GetDeferredCppStructOps().Remove(GetFlattenedStructPathName());
-		}
-
 		StructFlags = EStructFlags(StructFlags | STRUCT_Native);
 		
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
