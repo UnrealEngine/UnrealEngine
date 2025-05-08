@@ -2028,59 +2028,8 @@ void AddPostProcessingPasses(
 	}
 	#endif
 
-	#if !UE_BUILD_SHIPPING
-	{
-		int32 UserSceneTextureDebug = CVarUserSceneTextureDebug.GetValueOnRenderThread();
-		bool bEnableUserSceneTextureDebug = false;
-
-		if (UserSceneTextureDebug == 1)
-		{
-			// Enable always
-			bEnableUserSceneTextureDebug = true;
-		}
-		else if (UserSceneTextureDebug == 2 && GAreScreenMessagesEnabled)
-		{
-			// Enable conditionally if there are errors
-			const FSceneTextures& SceneTextures = View.GetSceneTextures();
-			for (const FUserSceneTextureEventData& EventData : SceneTextures.UserSceneTextureEvents)
-			{
-				if (EventData.Event == EUserSceneTextureEvent::MissingInput || EventData.Event == EUserSceneTextureEvent::CollidingInput)
-				{
-					bEnableUserSceneTextureDebug = true;
-					break;
-				}
-			}
-
-			for (auto& UserSceneTextureElement : SceneTextures.UserSceneTextures)
-			{
-				if (bEnableUserSceneTextureDebug)
-				{
-					break;
-				}
-				for (FTransientUserSceneTexture& UserSceneTexture : UserSceneTextureElement.Value)
-				{
-					if (!UserSceneTexture.bUsed)
-					{
-						bEnableUserSceneTextureDebug = true;
-						break;
-					}
-				}
-			}
-		}
-		else if (UserSceneTextureDebug == 3)
-		{
-			// Enable conditionally for view with texture being visualized
-			if (GVisualizeTexture.IsRequestedView())
-			{
-				bEnableUserSceneTextureDebug = true;
-			}
-		}
-
-		if (bEnableUserSceneTextureDebug)
-		{
-			AddUserSceneTextureDebugPass(GraphBuilder, View, ViewIndex, SceneColor);
-		}
-	}
+#if !UE_BUILD_SHIPPING
+	AddUserSceneTextureDebugPass(GraphBuilder, View, ViewIndex, SceneColor);
 #endif
 
 	if (PassSequence.IsEnabled(EPass::AlphaInvert))
@@ -3408,6 +3357,10 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		SceneColor = AddHMDDistortionPass(GraphBuilder, View, PassInputs);
 	}
 
+#if !UE_BUILD_SHIPPING
+	AddUserSceneTextureDebugPass(GraphBuilder, View, ViewIndex, SceneColor);
+#endif
+
 	// Copy the scene color to back buffer in case there is no post process, such as LDR MSAA.
 	if (SceneColor.Texture != ViewFamilyOutput.Texture)
 	{
@@ -3543,6 +3496,57 @@ static float CanvasDrawShadowedStringReturnWidth(FCanvas& Canvas, float PrintX, 
 
 static void AddUserSceneTextureDebugPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FScreenPassTexture Output)
 {
+	int32 UserSceneTextureDebug = CVarUserSceneTextureDebug.GetValueOnRenderThread();
+	bool bEnableUserSceneTextureDebug = false;
+
+	if (UserSceneTextureDebug == 1)
+	{
+		// Enable always
+		bEnableUserSceneTextureDebug = true;
+	}
+	else if (UserSceneTextureDebug == 2 && GAreScreenMessagesEnabled)
+	{
+		// Enable conditionally if there are errors
+		const FSceneTextures& SceneTextures = View.GetSceneTextures();
+		for (const FUserSceneTextureEventData& EventData : SceneTextures.UserSceneTextureEvents)
+		{
+			if (EventData.Event == EUserSceneTextureEvent::MissingInput || EventData.Event == EUserSceneTextureEvent::CollidingInput)
+			{
+				bEnableUserSceneTextureDebug = true;
+				break;
+			}
+		}
+
+		for (auto& UserSceneTextureElement : SceneTextures.UserSceneTextures)
+		{
+			if (bEnableUserSceneTextureDebug)
+			{
+				break;
+			}
+			for (FTransientUserSceneTexture& UserSceneTexture : UserSceneTextureElement.Value)
+			{
+				if (!UserSceneTexture.bUsed)
+				{
+					bEnableUserSceneTextureDebug = true;
+					break;
+				}
+			}
+		}
+	}
+	else if (UserSceneTextureDebug == 3)
+	{
+		// Enable conditionally for view with texture being visualized
+		if (GVisualizeTexture.IsRequestedView())
+		{
+			bEnableUserSceneTextureDebug = true;
+		}
+	}
+
+	if (!bEnableUserSceneTextureDebug)
+	{
+		return;
+	}
+
 	const FSceneTextures& SceneTextures = View.GetSceneTextures();
 	if (!SceneTextures.UserSceneTextureEvents.IsEmpty())
 	{

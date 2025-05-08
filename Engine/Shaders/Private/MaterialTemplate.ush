@@ -3342,6 +3342,10 @@ float4 SceneTextureLookup(float2 UV, int SceneTextureIndex, bool bFiltered)
 	return float4(0, 0, 0, 0);
 }
 
+#define SceneTextureFetch(SceneTextureIndex, PixelOffset) SceneTextureFetchFunc(Parameters, SceneTextureIndex, PixelOffset)
+
+#endif // SHADING_PATH_DEFERRED
+
 /**
  * Utility function and macro to streamline Custom HLSL fetching from SceneTextures or UserSceneTextures with a pixel offset from default UVs, including
  * multiplication by texture size and clamping.  Example that fetches at offset 1,1 from the default sample:
@@ -3354,7 +3358,11 @@ float4 SceneTextureFetchFunc(FMaterialPixelParameters Parameters, int SceneTextu
 	return float4(0,0,0,0);
 #else
 	float2 UV = ClampSceneTextureUV(GetDefaultSceneTextureUV(Parameters, SceneTextureIndex) + GetSceneTextureViewSize(SceneTextureIndex).zw * PixelOffset, SceneTextureIndex);
+#if SHADING_PATH_MOBILE
+	return MobileSceneTextureLookup(Parameters, SceneTextureIndex, UV);
+#else
 	return SceneTextureLookup(UV, SceneTextureIndex, true);
+#endif
 #endif
 }
 
@@ -3362,10 +3370,6 @@ float4 SceneTextureFetchFunc(FMaterialPixelParameters Parameters, int SceneTextu
 {
 	return SceneTextureFetchFunc(Parameters, SceneTextureIndex, float2(PixelOffsetX, PixelOffsetY));
 }
-
-#define SceneTextureFetch(SceneTextureIndex, PixelOffset) SceneTextureFetchFunc(Parameters, SceneTextureIndex, PixelOffset)
-
-#endif // SHADING_PATH_DEFERRED
 #endif // NEEDS_SCENE_TEXTURES
 
 #if SHADING_PATH_DEFERRED
