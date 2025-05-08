@@ -27,6 +27,7 @@ public class AvalancheSceneState : ModuleRules
 			{
 				"Avalanche",
 				"Engine",
+				"PropertyBindingUtils",
 				"RemoteControl",
 				"RemoteControlLogic",
 				"SceneStateEvent",

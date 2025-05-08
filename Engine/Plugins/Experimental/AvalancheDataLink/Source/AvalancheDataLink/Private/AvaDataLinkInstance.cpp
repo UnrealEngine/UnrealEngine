@@ -14,11 +14,89 @@
 #include "Engine/World.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectWrapper.h"
+#include "PropertyBindingTypes.h"
 #include "RCVirtualProperty.h"
 #include "RCVirtualPropertyContainer.h"
 #include "RemoteControlPreset.h"
 #include "StructUtils/StructView.h"
 #include "UObject/PropertyAccessUtil.h"
+
+namespace UE::AvaDataLink::Private
+{
+	struct FCopyInfo
+	{
+		const FProperty* SourceProperty;
+		const uint8* SourceMemory;
+		FProperty* TargetProperty;
+		uint8* TargetMemory;
+	};
+
+	/**
+	 * Tries promoting a given source property value to match the target property type and copies it to the target memory
+	 * Derived from FPropertyBindingBindingCollection::PerformCopy
+	 */
+	template<typename InSourcePropertyType>
+	class FPromotionCopy
+	{
+		using FSourceCppType = typename InSourcePropertyType::TCppType;
+
+		template<typename InTargetPropertyType>
+		bool CopySingle(const FCopyInfo& InCopyInfo, const InSourcePropertyType& InSourceProperty)
+		{
+			using FTargetCppType = typename InTargetPropertyType::TCppType;
+
+			static_assert(std::is_convertible_v<FSourceCppType, FTargetCppType>);
+
+			if (InTargetPropertyType* TargetProperty = CastField<InTargetPropertyType>(InCopyInfo.TargetProperty))
+			{
+				TargetProperty->SetPropertyValue(InCopyInfo.TargetMemory, static_cast<FTargetCppType>(InSourceProperty.GetPropertyValue(InCopyInfo.SourceMemory)));
+				return true;
+			}
+			return false;
+		}
+
+		template<typename>
+		bool CopyInternal(const FCopyInfo& InCopyInfo, const InSourcePropertyType& InSourceProperty)
+		{
+			return false;
+		}
+
+		template<typename, typename InTargetPropertyType, typename ...InOtherTargetPropertyTypes>
+		bool CopyInternal(const FCopyInfo& InCopyInfo, const InSourcePropertyType& InSourceProperty)
+		{
+			return this->CopySingle<InTargetPropertyType>(InCopyInfo, InSourceProperty) || this->CopyInternal<void, InOtherTargetPropertyTypes...>(InCopyInfo, InSourceProperty);
+		}
+
+	public:
+		/** Tries promoting from a source property type to any of the given target property types */
+		template<typename ...InTargetPropertyTypes>
+		bool Copy(const FCopyInfo& InCopyInfo)
+		{
+			if (const InSourcePropertyType* SourceProperty = CastField<InSourcePropertyType>(InCopyInfo.SourceProperty))
+			{
+				return this->CopyInternal<void, InTargetPropertyTypes...>(InCopyInfo, *SourceProperty);
+			}
+			return false;
+		}
+	};
+
+	bool PromoteCopy(const FCopyInfo& InCopyInfo)
+	{
+		// Bool Promotions
+		return FPromotionCopy<FBoolProperty>().Copy<FByteProperty, FIntProperty, FUInt32Property, FInt64Property, FFloatProperty, FDoubleProperty>(InCopyInfo)
+			// Byte Promotion
+			|| FPromotionCopy<FByteProperty>().Copy<FIntProperty, FUInt32Property, FInt64Property, FFloatProperty, FDoubleProperty>(InCopyInfo)
+			// Int32 Promotions
+			|| FPromotionCopy<FIntProperty>().Copy<FInt64Property, FFloatProperty, FDoubleProperty>(InCopyInfo)
+			// Uint32 Promotions
+			|| FPromotionCopy<FUInt32Property>().Copy<FInt64Property, FFloatProperty, FDoubleProperty>(InCopyInfo)
+			// Float Promotions
+			|| FPromotionCopy<FFloatProperty>().Copy<FIntProperty, FInt64Property, FDoubleProperty>(InCopyInfo)
+			// Double Promotions
+			|| FPromotionCopy<FDoubleProperty>().Copy<FIntProperty, FInt64Property, FFloatProperty>(InCopyInfo)
+		;
+	}
+} // UE::AvaDataLink::Private
 
 void UAvaDataLinkInstance::Execute()
 {
@@ -107,22 +185,46 @@ void UAvaDataLinkInstance::OnExecutionFinished(const FDataLinkExecutor& InExecut
 	else
 	{
 		ForEachResolvedController(InExecutor, Preset, TargetDataView,
-			[&InOutputDataView, &ModifiedControllers](const FResolvedController& InResolvedController)
+			[&InOutputDataView, &ModifiedControllers, &InExecutor](const FResolvedController& InResolvedController)
 			{
 				const FProperty* SourceProperty = PropertyAccessUtil::FindPropertyByName(*InResolvedController.Mapping->OutputFieldName, InOutputDataView.GetScriptStruct());
 				if (!SourceProperty)
 				{
+					UE_LOG(LogAvaDataLink, Warning, TEXT("[%s] Data Link output field name '%s' could not be applied as it was not found in output data struct '%s'")
+						, InExecutor.GetContextName().GetData()
+						, *InResolvedController.Mapping->OutputFieldName
+						, *GetNameSafe(InOutputDataView.GetScriptStruct()));
 					return;
 				}
 
-				if (!SourceProperty->SameType(InResolvedController.TargetProperty))
+				const UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(SourceProperty, InResolvedController.TargetProperty);
+				if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Incompatible)
 				{
+					UE_LOG(LogAvaDataLink, Warning, TEXT("[%s] Data Link output '%s' could not be applied to controller '%s' as types are incompatible")
+						, InExecutor.GetContextName().GetData()
+						, *InResolvedController.Mapping->OutputFieldName
+						, *InResolvedController.Mapping->TargetController.Name.ToString());
 					return;
 				}
 
 				const uint8* SourceMemory = SourceProperty->ContainerPtrToValuePtr<uint8>(InOutputDataView.GetMemory());
-				InResolvedController.TargetProperty->CopyCompleteValue(InResolvedController.TargetMemory, SourceMemory);
-				ModifiedControllers.AddUnique(InResolvedController.Controller);
+				switch (Compatibility)
+				{
+				case UE::PropertyBinding::EPropertyCompatibility::Compatible:
+					InResolvedController.TargetProperty->CopyCompleteValue(InResolvedController.TargetMemory, SourceMemory);
+					ModifiedControllers.AddUnique(InResolvedController.Controller);
+					break;
+
+				case UE::PropertyBinding::EPropertyCompatibility::Promotable:
+					ensureMsgf(UE::AvaDataLink::Private::PromoteCopy({
+						.SourceProperty = SourceProperty,
+						.SourceMemory = SourceMemory,
+						.TargetProperty = InResolvedController.TargetProperty,
+						.TargetMemory = InResolvedController.TargetMemory
+					}), TEXT("Promotion failed even though compatibility was deemed as 'promotable'."));
+					ModifiedControllers.AddUnique(InResolvedController.Controller);
+					break;
+				}
 			});
 	}
 

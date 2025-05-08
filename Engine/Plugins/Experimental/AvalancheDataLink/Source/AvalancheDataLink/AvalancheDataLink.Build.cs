@@ -26,6 +26,7 @@ public class AvalancheDataLink : ModuleRules
                 "Engine",
                 "Json",
                 "JsonUtilities",
+                "PropertyBindingUtils",
                 "RemoteControl",
                 "RemoteControlLogic",
             }
