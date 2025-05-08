@@ -171,7 +171,7 @@ namespace UE::Audio::Insights
 		EPinnedEntryType PinnedEntryType = EPinnedEntryType::None;
 		bool bIsCategory = false;
 		bool bShouldForceExpandChildren = true;
-		bool bIsVisible = true;
+		bool bIsVisible = false;
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataPoints;

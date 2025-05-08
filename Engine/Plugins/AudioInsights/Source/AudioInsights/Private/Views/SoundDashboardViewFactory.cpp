@@ -417,6 +417,7 @@ namespace UE::Audio::Insights
 
 		FSoundDashboardEntry& PinnedSectionSoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*PinnedSectionEntry);
 		PinnedSectionSoundEntry.PinnedEntryType = FSoundDashboardEntry::EPinnedEntryType::PinnedCopy;
+		PinnedSectionSoundEntry.bIsVisible = true;
 
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : OriginalEntry->Children)
 		{
@@ -1171,16 +1172,13 @@ namespace UE::Audio::Insights
 				continue;
 			}
 
+			ResetVisibility(*CategoryEntry);
+
 			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : CategoryEntry->Children)
 			{
-				if (Entry.IsValid())
+				if (Entry.IsValid() && bFilterHasText)
 				{
-					ResetVisibility(*Entry);
-
-					if (bFilterHasText)
-					{
-						SetFilteredVisibility(*Entry, FilterString);
-					}
+					SetFilteredVisibility(*Entry, FilterString);
 				}
 			}
 		}
