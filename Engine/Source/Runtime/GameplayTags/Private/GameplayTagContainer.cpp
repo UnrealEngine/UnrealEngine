@@ -1589,8 +1589,8 @@ void FGameplayTag::PostSerialize(const FArchive& Ar)
 				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency());
 			}
 		}
-	}
 #endif
+	}
 }
 
 bool FGameplayTag::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
