@@ -39,7 +39,7 @@ static TAutoConsoleVariable<int32> CVarMaxUploadRequests(
 	ECVF_RenderThreadSafe);
 
 
-uint32 FVTUploadTileAllocator::Allocate(FRHICommandList& RHICmdList, EVTUploadType InUploadType, EPixelFormat InFormat, uint32 InTileSize)
+uint32 FVTUploadTileAllocator::Allocate(FRHICommandListBase& RHICmdList, EVTUploadType InUploadType, EPixelFormat InFormat, uint32 InTileSize)
 {
 	// Find matching FormatBuffer.
 	const FPixelFormatInfo& FormatInfo = GPixelFormats[InFormat];
@@ -110,7 +110,7 @@ uint32 FVTUploadTileAllocator::Allocate(FRHICommandList& RHICmdList, EVTUploadTy
 	return Handle.PackedValue;
 }
 
-void FVTUploadTileAllocator::Free(FRHICommandList& RHICmdList, uint32 InHandle)
+void FVTUploadTileAllocator::Free(FRHICommandListBase& RHICmdList, uint32 InHandle)
 {
 	FHandle Handle;
 	Handle.PackedValue = InHandle;
@@ -165,7 +165,7 @@ FVTUploadTileAllocator::FStagingBuffer::~FStagingBuffer()
 	Release(nullptr);
 }
 
-void FVTUploadTileAllocator::FStagingBuffer::Init(FRHICommandList& RHICmdList, EVTUploadType InUploadType, uint32 InBufferStrideBytes, uint32 InTileSizeBytes)
+void FVTUploadTileAllocator::FStagingBuffer::Init(FRHICommandListBase& RHICmdList, EVTUploadType InUploadType, uint32 InBufferStrideBytes, uint32 InTileSizeBytes)
 {
 	TileSize = InTileSizeBytes;
 	TileSizeAligned = Align(InTileSizeBytes, 128u);
@@ -206,7 +206,7 @@ void FVTUploadTileAllocator::FStagingBuffer::Init(FRHICommandList& RHICmdList, E
 	}
 }
 
-void FVTUploadTileAllocator::FStagingBuffer::Release(FRHICommandList* RHICmdList)
+void FVTUploadTileAllocator::FStagingBuffer::Release(FRHICommandListBase* RHICmdList)
 {
 	const uint32 BufferSize = TileSizeAligned * NumTiles;
 
@@ -535,7 +535,7 @@ void FVirtualTextureUploadCache::ReleaseRHI()
 	Pools.Empty();
 }
 
-FVTUploadTileHandle FVirtualTextureUploadCache::PrepareTileForUpload(FRHICommandList& RHICmdList, FVTUploadTileBuffer& OutBuffer, EPixelFormat InFormat, uint32 InTileSize)
+FVTUploadTileHandle FVirtualTextureUploadCache::PrepareTileForUpload(FRHICommandListBase& RHICmdList, FVTUploadTileBuffer& OutBuffer, EPixelFormat InFormat, uint32 InTileSize)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VTP_StageTile)
 
@@ -553,7 +553,7 @@ FVTUploadTileHandle FVirtualTextureUploadCache::PrepareTileForUpload(FRHICommand
 	return FVTUploadTileHandle(Index);
 }
 
-void FVirtualTextureUploadCache::SubmitTile(FRHICommandList& RHICmdList, const FVTUploadTileHandle& InHandle, const FVTProduceTargetLayer& Target, int InSkipBorderSize)
+void FVirtualTextureUploadCache::SubmitTile(FRHICommandListBase& RHICmdList, const FVTUploadTileHandle& InHandle, const FVTProduceTargetLayer& Target, int InSkipBorderSize)
 {
 	// Get entry and remove from pending uploads.
 	check(PendingUpload.IsValidIndex(InHandle.Index));
@@ -574,7 +574,7 @@ void FVirtualTextureUploadCache::SubmitTile(FRHICommandList& RHICmdList, const F
 	PoolEntry.PendingSubmit.Emplace(Entry);
 }
 
-void FVirtualTextureUploadCache::CancelTile(FRHICommandList& RHICmdList, const FVTUploadTileHandle& InHandle)
+void FVirtualTextureUploadCache::CancelTile(FRHICommandListBase& RHICmdList, const FVTUploadTileHandle& InHandle)
 {
 	check(PendingUpload.IsValidIndex(InHandle.Index));
 	FTileEntry& Entry = PendingUpload[InHandle.Index];
@@ -582,7 +582,7 @@ void FVirtualTextureUploadCache::CancelTile(FRHICommandList& RHICmdList, const F
 	PendingUpload.RemoveAt(InHandle.Index);
 }
 
-void FVirtualTextureUploadCache::UpdateFreeList(FRHICommandList& RHICmdList, bool bForceFreeAll)
+void FVirtualTextureUploadCache::UpdateFreeList(FRHICommandListBase& RHICmdList, bool bForceFreeAll)
 {
 	// Iterate tiles pending release and free them once we can be sure they have been used.
 	const uint32 CurrentFrame = GFrameNumberRenderThread;

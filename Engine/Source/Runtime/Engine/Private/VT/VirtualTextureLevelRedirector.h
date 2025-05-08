@@ -19,7 +19,7 @@ public:
 	virtual bool IsPageStreamed(uint8 vLevel, uint32 vAddress) const override;
 
 	virtual FVTRequestPageResult RequestPageData(
-		FRHICommandList& RHICmdList,
+		FRHICommandListBase& RHICmdList,
 		const FVirtualTextureProducerHandle& ProducerHandle,
 		uint8 LayerMask,
 		uint8 vLevel,
@@ -28,7 +28,7 @@ public:
 	) override;
 
 	virtual IVirtualTextureFinalizer* ProducePageData(
-		FRHICommandList& RHICmdList,
+		FRHICommandListBase& RHICmdList,
 		ERHIFeatureLevel::Type FeatureLevel,
 		EVTProducePageFlags Flags,
 		const FVirtualTextureProducerHandle& ProducerHandle,

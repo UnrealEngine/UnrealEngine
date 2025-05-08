@@ -74,7 +74,7 @@ public:
 	FVTTranscodeTileHandleAndStatus FindTask(const FVTTranscodeKey& InKey) const;
 
 	FVTTranscodeTileHandle SubmitTask(
-		FRHICommandList& RHICmdList,
+		FRHICommandListBase& RHICmdList,
 		FVirtualTextureUploadCache& InUploadCache,
 		const FVTTranscodeKey& InKey,
 		const FVirtualTextureProducerHandle& InProducerHandle,
@@ -88,7 +88,7 @@ public:
 	FGraphEventRef GetTaskEvent(FVTTranscodeTileHandle InHandle) const;
 	void GatherProducePageDataTasks(FVirtualTextureProducerHandle const& ProducerHandle, FGraphEventArray& InOutTasks) const;
 
-	void RetireOldTasks(FRHICommandList& RHICmdList, FVirtualTextureUploadCache& InUploadCache);
+	void RetireOldTasks(FRHICommandListBase& RHICmdList, FVirtualTextureUploadCache& InUploadCache);
 
 private:
 	enum ListType

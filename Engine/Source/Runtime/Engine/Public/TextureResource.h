@@ -187,7 +187,7 @@ public:
 	virtual const FVirtualTexture2DResource* GetVirtualTexture2DResource() const { return this; }
 
 #if WITH_EDITOR
-	ENGINE_API virtual void InitializeEditorResources(class IVirtualTexture* InVirtualTexture);
+	ENGINE_API virtual void InitializeEditorResources(FRHICommandListBase& RHICmdList, IVirtualTexture* InVirtualTexture);
 #endif
 
 	ENGINE_API virtual uint32 GetSizeX() const override;

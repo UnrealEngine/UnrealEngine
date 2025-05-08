@@ -1634,7 +1634,7 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 
 	// Only create the miptails mini-texture in-editor.
 #if WITH_EDITOR
-	InitializeEditorResources(VirtualTexture);
+	InitializeEditorResources(RHICmdList, VirtualTexture);
 #endif
 
 	if (TextureRHI.IsValid())
@@ -1644,7 +1644,7 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 }
 
 #if WITH_EDITOR
-void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVirtualTexture)
+void FVirtualTexture2DResource::InitializeEditorResources(FRHICommandListBase& RHICmdList, IVirtualTexture* InVirtualTexture)
 {
 	// Create a texture resource for use when we try to access the VT as a regular texture.
 	// This may happen for debugging or when we are in a preview mode that doesn't support VT.
@@ -1682,7 +1682,6 @@ void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVir
 				.AddFlags(TexCreateFlags)
 				.SetInitActionInitializer();
 
-			FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 			FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(TextureDesc);
 
 			{
@@ -1694,8 +1693,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVir
 		}
 		else
 		{
-			FRHICommandListImmediate& RHICommandList = FRHICommandListExecutor::GetImmediateCommandList();
-			FRDGBuilder GraphBuilder(RHICommandList);
+			FRDGBuilder GraphBuilder(RHICmdList.GetAsImmediate());
 
 			// We want to strip borders when compositing tiles since we're just laying out tiles in a regular texture.
 			// But if we have block compressed formats with border not divisible by 4 then doing this will lead to an unaligned copy. We keep the small unwanted borders in that case.
@@ -1711,8 +1709,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVir
 			
 			// First try reusing the current referenced texture.
 			// We do that because swapping the referenced texture can be expensive if we are doing a recreate of all textures.
-			FRHITexture* ReferencedTexture = TextureReferenceRHI->GetReferencedTexture();
-			if (ReferencedTexture != nullptr)
+			if (FRHITexture* ReferencedTexture = TextureReferenceRHI->GetReferencedTexture())
 			{
 				FRHITextureDesc const& ExistingDesc = ReferencedTexture->GetDesc();
 				if (ExistingDesc.Format == PixelFormat && ExistingDesc.GetSize() == FIntVector(MipWidthInTiles * TileSizeInPixels, MipHeightInTiles * TileSizeInPixels, 1))
@@ -1741,7 +1738,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVir
 				for (uint32 TileX = 0u; TileX < MipWidthInTiles; ++TileX)
 				{
 					const uint32 vAddress = FMath::MortonCode2(TileX) | (FMath::MortonCode2(TileY) << 1);
-					const FVTRequestPageResult RequestResult = InVirtualTexture->RequestPageData(RHICommandList, ProducerHandle, LayerMask, MipLevel, vAddress, EVTRequestPagePriority::High);
+					const FVTRequestPageResult RequestResult = InVirtualTexture->RequestPageData(RHICmdList, ProducerHandle, LayerMask, MipLevel, vAddress, EVTRequestPagePriority::High);
 
 					// High priority request should never be Saturated.
 					// It's possible for status to be Invalid, if requesting data from a mip level that doesn't exist for the given producer (when using sparse UDIMs).
@@ -1753,7 +1750,7 @@ void FVirtualTexture2DResource::InitializeEditorResources(IVirtualTexture* InVir
 						TargetLayer.pPageLocation = FIntVector(TileX, TileY, 0);
 
 						IVirtualTextureFinalizer* Finalizer = InVirtualTexture->ProducePageData(
-							RHICommandList,
+							RHICmdList,
 							GMaxRHIFeatureLevel,
 							bCopyUnwantedBordersForAlignment ? EVTProducePageFlags::None : EVTProducePageFlags::SkipPageBorders,
 							ProducerHandle, LayerMask, MipLevel, vAddress,

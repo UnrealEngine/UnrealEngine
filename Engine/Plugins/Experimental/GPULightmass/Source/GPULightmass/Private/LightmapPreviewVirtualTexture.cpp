@@ -61,7 +61,7 @@ FLightmapPreviewVirtualTexture::FLightmapPreviewVirtualTexture(FLightmapRenderSt
 }
 
 FVTRequestPageResult FLightmapPreviewVirtualTexture::RequestPageData(
-	FRHICommandList& RHICmdList,
+	FRHICommandListBase& RHICmdList,
 	const FVirtualTextureProducerHandle& InProducerHandle,
 	uint8 LayerMask,
 	uint8 vLevel,
@@ -72,7 +72,7 @@ FVTRequestPageResult FLightmapPreviewVirtualTexture::RequestPageData(
 }
 
 IVirtualTextureFinalizer* FLightmapPreviewVirtualTexture::ProducePageData(
-	FRHICommandList& RHICmdList,
+	FRHICommandListBase& RHICmdList,
 	ERHIFeatureLevel::Type FeatureLevel,
 	EVTProducePageFlags Flags,
 	const FVirtualTextureProducerHandle& InProducerHandle,

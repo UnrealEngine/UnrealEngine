@@ -22,7 +22,7 @@ bool FVirtualTextureLevelRedirector::IsPageStreamed(uint8 vLevel, uint32 vAddres
 }
 
 FVTRequestPageResult FVirtualTextureLevelRedirector::RequestPageData(
-	FRHICommandList& RHICmdList,
+	FRHICommandListBase& RHICmdList,
 	const FVirtualTextureProducerHandle& ProducerHandle,
 	uint8 LayerMask,
 	uint8 vLevel,
@@ -35,7 +35,7 @@ FVTRequestPageResult FVirtualTextureLevelRedirector::RequestPageData(
 }
 
 IVirtualTextureFinalizer* FVirtualTextureLevelRedirector::ProducePageData(
-	FRHICommandList& RHICmdList,
+	FRHICommandListBase& RHICmdList,
 	ERHIFeatureLevel::Type FeatureLevel,
 	EVTProducePageFlags Flags,
 	const FVirtualTextureProducerHandle& ProducerHandle,

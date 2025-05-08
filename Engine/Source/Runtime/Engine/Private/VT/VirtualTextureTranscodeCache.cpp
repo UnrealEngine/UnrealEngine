@@ -346,7 +346,7 @@ const FVTUploadTileHandle* FVirtualTextureTranscodeCache::AcquireTaskResult(FVTT
 }
 
 FVTTranscodeTileHandle FVirtualTextureTranscodeCache::SubmitTask(
-	FRHICommandList& RHICmdList,
+	FRHICommandListBase& RHICmdList,
 	FVirtualTextureUploadCache& InUploadCache,
 	const FVTTranscodeKey& InKey,
 	const FVirtualTextureProducerHandle& InProducerHandle,
@@ -451,7 +451,7 @@ FVTTranscodeTileHandle FVirtualTextureTranscodeCache::SubmitTask(
 	return FVTTranscodeTileHandle(TaskIndex, TaskEntry.Magic);
 }
 
-void FVirtualTextureTranscodeCache::RetireOldTasks(FRHICommandList& RHICmdList, FVirtualTextureUploadCache& InUploadCache)
+void FVirtualTextureTranscodeCache::RetireOldTasks(FRHICommandListBase& RHICmdList, FVirtualTextureUploadCache& InUploadCache)
 {
 	const uint32 CurrentFrame = GFrameNumberRenderThread;
 
