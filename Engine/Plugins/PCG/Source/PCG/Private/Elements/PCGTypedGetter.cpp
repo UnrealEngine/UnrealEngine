@@ -102,13 +102,13 @@ void FPCGGetLandscapeDataElement::ProcessActors(FPCGContext* Context, const UPCG
 
 	for (AActor* FoundActor : FoundActors)
 	{
-		if (!FoundActor || !IsValid(FoundActor))
+		if (!IsValid(FoundActor))
 		{
 			continue;
 		}
 
 		ALandscapeProxy* Landscape = Cast<ALandscapeProxy>(FoundActor);
-		if (ensure(Landscape))
+		if (Landscape)
 		{
 			Landscapes.Add(Landscape);
 			LandscapeBounds += PCGHelpers::GetGridBounds(Landscape, nullptr);
