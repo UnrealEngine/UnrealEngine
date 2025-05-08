@@ -83,11 +83,12 @@ namespace Jupiter.Implementation
 					if (record == null)
 					{
 						_logger.LogWarning("Partial build {BuildId} in bucket {Bucket} and namespace {Namespace} .", buildId, bucket, ns);
-					}
 
-					if (_settings.CurrentValue.AllowDeletesInBuildStore)
-					{
-						await _buildStore.DeleteBuild(ns, bucket, buildId);
+						Interlocked.Increment(ref countOfIncorrectBuildsFound);
+						if (_settings.CurrentValue.AllowDeletesInBuildStore)
+						{
+							await _buildStore.DeleteBuild(ns, bucket, buildId);
+						}
 					}
 				}
 			);
