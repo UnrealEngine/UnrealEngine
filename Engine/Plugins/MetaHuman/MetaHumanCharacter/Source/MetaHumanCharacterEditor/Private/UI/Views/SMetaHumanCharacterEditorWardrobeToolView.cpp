@@ -142,6 +142,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeToo
 			.IsItemActive(this, &SMetaHumanCharacterEditorWardrobeToolView::IsItemActive)
 			.OnOverrideSlotName(this, &SMetaHumanCharacterEditorWardrobeToolView::OnOverrideSlotName)
 			.OnOverrideThumbnail(this, &SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush)
+			.OnOverrideThumbnailName(this, &SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailName)
 			.OnProcessDroppedItem(this, &SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedItem)
 			.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorWardrobeToolView::OnPopulateAssetViewsItems)
 			.OnItemActivated(this, &SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolItemActivated)
@@ -507,6 +508,19 @@ FName SMetaHumanCharacterEditorWardrobeToolView::OnOverrideSlotName(const FName&
 	}
 
 	return SlotName;
+}
+
+FText SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailName(TSharedPtr<FMetaHumanCharacterAssetViewItem> InItem) const
+{
+	if (InItem.IsValid())
+	{
+		if (UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(InItem->AssetData.GetAsset()))
+		{
+			return WardrobeItem->ThumbnailName;
+		}
+	}
+	
+	return FText::GetEmpty();
 }
 
 void SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const

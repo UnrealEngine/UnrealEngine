@@ -43,6 +43,8 @@ public:
 
 DECLARE_DELEGATE_RetVal_OneParam(FName, FMetaHumanCharacterEditorOnOverrideName, const FName&);
 
+DECLARE_DELEGATE_RetVal_OneParam(FText, FMetaHumanCharacterOnOverrideThumbnailName, TSharedPtr<FMetaHumanCharacterAssetViewItem> /*Item*/);
+
 DECLARE_DELEGATE_RetVal_TwoParams(TArray<FMetaHumanCharacterAssetViewItem>, FMetaHumanCharacterEditorOnPopulateItems, const FMetaHumanCharacterAssetsSection&, const FMetaHumanObserverChanges&);
 
 DECLARE_DELEGATE_RetVal_OneParam(UObject*, FMetaHumanCharacterEditorOnProcessAssetData, const FAssetData&);
@@ -82,6 +84,8 @@ public:
 		/** Called to get thumbnail brushes overrides. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnOverrideThumbnail)
 
+		SLATE_EVENT(FMetaHumanCharacterOnOverrideThumbnailName, OnOverrideThumbnailName)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
@@ -107,6 +111,9 @@ private:
 
 	/** Gets the color for the name area text. */
 	FSlateColor GetNameAreaTextColor() const;
+
+	/** Gets the thumbnail name for current item */
+	FText GetThumbnailName() const;
 
 	/** True is the item asset is dirty. */
 	bool IsItemDirty() const;
@@ -149,6 +156,9 @@ private:
 
 	/** The delegate to execute to get thumbnail brushes overrides. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideThumbnailDelegate;
+
+	/** The delegate to execute to get thumbnail name overrides */
+	FMetaHumanCharacterOnOverrideThumbnailName OnOverrideThumbnailNameDelegate;
 
 	/** Reference to the thumbnail widget. */
 	TSharedPtr<SWidget> Thumbnail;
@@ -200,6 +210,9 @@ public:
 
 		/** Called to get thumbnail brushes overrides. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnOverrideThumbnail)
+
+		/** Called to get thumbnail brushes overrides. */
+		SLATE_EVENT(FMetaHumanCharacterOnOverrideThumbnailName, OnOverrideThumbnailName)
 
 		/** Called to process a dropped item, before checking if it matches class requirements. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnProcessAssetData, OnProcessDroppedItem)
@@ -295,6 +308,9 @@ private:
 	/** The delegate to execute to get thumbnail brushes overrides. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideThumbnailDelegate;
 
+	/** The delegate to execute to get thumbnail name overrides */
+	FMetaHumanCharacterOnOverrideThumbnailName OnOverrideThumbnailNameDelegate;
+
 	/** The delegate to execute to process a dropped item, before checking if it matches class requirements. */
 	FMetaHumanCharacterEditorOnProcessAssetData OnProcessDroppedItemDelegate;
 
@@ -387,6 +403,9 @@ public:
 
 		/** Called to get slot names overrides. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnOverrideName, OnOverrideSlotName)
+
+		/** Called to get slot names overrides. */
+		SLATE_EVENT(FMetaHumanCharacterOnOverrideThumbnailName, OnOverrideThumbnailName)
 
 		/** Called to get thumbnail brushes overrides. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnOverrideThumbnail)
@@ -500,6 +519,9 @@ private:
 
 	/** The delegate to execute to get thumbnail brushes overrides. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideThumbnailDelegate;
+
+	/** The delegate to execute to get thumbnail name overrides */
+	FMetaHumanCharacterOnOverrideThumbnailName OnOverrideThumbnailNameDelegate;
 
 	/** The delegate to execute to process a dropped item, before checking if it matches class requirements. */
 	FMetaHumanCharacterEditorOnProcessAssetData OnProcessDroppedItemDelegate;

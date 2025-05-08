@@ -72,6 +72,9 @@ private:
 	/** Called to override the given slot name. */
 	FName OnOverrideSlotName(const FName& SlotName);
 
+	/** Called to override the name of the thumbnail */
+	FText OnOverrideItemThumbnailName(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
+
 	/** Called to override the item thumbnail brush. */
 	void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
 

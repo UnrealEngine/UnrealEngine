@@ -56,6 +56,10 @@ public:
 	/** A selectable texture that will be used as wardrobe item thumbnail in editor */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Thumbnail)
 	TSoftObjectPtr<UTexture2D> ThumbnailImage;
+
+	/** An editable text that will be used as thumbnail item name */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Thumbnail)
+	FText ThumbnailName;
 #endif
 
 private:

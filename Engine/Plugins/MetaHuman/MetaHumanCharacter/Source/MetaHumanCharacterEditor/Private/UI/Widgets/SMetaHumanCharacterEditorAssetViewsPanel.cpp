@@ -96,6 +96,7 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 	IsAvailable = InArgs._IsAvailable;
 	IsActive = InArgs._IsActive;
 
+	OnOverrideThumbnailNameDelegate = InArgs._OnOverrideThumbnailName;
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
 
 	Thumbnail = GenerateThumbnailWidget();
@@ -123,7 +124,7 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 					SNew(SBorder)
 					.Padding(0)
 					.BorderImage(this, &SMetaHumanCharacterAssetViewItem::GetNameAreaBackgroundImage)
-					.ToolTipText(FText::FromName(AssetItem->AssetData.AssetName))
+					.ToolTipText(this, &SMetaHumanCharacterAssetViewItem::GetThumbnailName)
 					[
 						SNew(SVerticalBox)
 
@@ -241,7 +242,7 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 							[
 								SNew(STextBlock)
 								.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
-								.Text(FText::FromName(AssetItem->AssetData.AssetName))
+								.Text(this, &SMetaHumanCharacterAssetViewItem::GetThumbnailName)
 								.OverflowPolicy(ETextOverflowPolicy::MultilineEllipsis)
 								.ColorAndOpacity(this, &SMetaHumanCharacterAssetViewItem::GetNameAreaTextColor)
 							]
@@ -443,6 +444,21 @@ FSlateColor SMetaHumanCharacterAssetViewItem::GetNameAreaTextColor() const
 	return FSlateColor::UseForeground();
 }
 
+FText SMetaHumanCharacterAssetViewItem::GetThumbnailName() const
+{
+	FText ThumbnailName = FText::FromName(AssetItem->AssetData.AssetName);
+	if (OnOverrideThumbnailNameDelegate.IsBound())
+	{
+		FText NameFromProperty = OnOverrideThumbnailNameDelegate.Execute(AssetItem);
+		if (!NameFromProperty.IsEmpty())
+		{
+			ThumbnailName = NameFromProperty;
+		}
+	}
+
+	return ThumbnailName;
+}
+
 bool SMetaHumanCharacterAssetViewItem::IsItemDirty() const
 {
 	TArray<UPackage*> DirtyPackages;
@@ -538,6 +554,7 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 	bHasVirtualFolder = InArgs._HasVirtualFolder;
 
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
+	OnOverrideThumbnailNameDelegate = InArgs._OnOverrideThumbnailName;
 	OnProcessDroppedItemDelegate = InArgs._OnProcessDroppedItem;
 	OnPopulateItemsDelegate = InArgs._OnPopulateItems;
 	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
@@ -890,7 +907,9 @@ TSharedRef<ITableRow> SMetaHumanCharacterEditorAssetsView::OnGenerateTile(TShare
 		.IsChecked(IsItemChecked)
 		.IsAvailable(IsItemAvailable)
 		.IsActive(IsItemActive)
-		.OnOverrideThumbnail(OnOverrideThumbnailDelegate);
+		.OnOverrideThumbnail(OnOverrideThumbnailDelegate)
+		.OnOverrideThumbnailName(OnOverrideThumbnailNameDelegate);
+	
 
 	TableRowWidget->SetContent(Item);
 	return TableRowWidget.ToSharedRef();
@@ -1000,6 +1019,7 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 
 	OnOverrideSlotNameDelegate = InArgs._OnOverrideSlotName;
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
+	OnOverrideThumbnailNameDelegate = InArgs._OnOverrideThumbnailName;
 	OnProcessDroppedItemDelegate = InArgs._OnProcessDroppedItem;
 	OnPopulateAssetViewsItemsDelegate = InArgs._OnPopulateAssetViewsItems;
 	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
@@ -1281,6 +1301,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.AllowDropping(bHasVirtualFolder)
 		.HasVirtualFolder(bHasVirtualFolder)
 		.OnOverrideThumbnail(OnOverrideThumbnailDelegate)
+		.OnOverrideThumbnailName(OnOverrideThumbnailNameDelegate)
 		.OnProcessDroppedItem(OnProcessDroppedItemDelegate)
 		.IsItemCompatible(IsItemCompatible)
 		.IsItemChecked(IsItemChecked)
