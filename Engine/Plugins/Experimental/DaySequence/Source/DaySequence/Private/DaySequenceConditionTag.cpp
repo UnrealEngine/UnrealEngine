@@ -17,6 +17,11 @@ FString UDaySequenceConditionTag::GetConditionName() const
 	return ConditionName.IsEmpty() ? GetClass()->GetName() : ConditionName;
 }
 
+EDaySequenceConditionTagInitializationPhase UDaySequenceConditionTag::GetInitializationPhase() const
+{
+	return InitializationPhase;
+}
+
 UWorld* UDaySequenceConditionTag::GetWorld() const
 {
 	if (IsTemplate())

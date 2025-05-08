@@ -1760,8 +1760,35 @@ TObjectPtr<UDaySequenceConditionTag> ADaySequenceActor::GetOrInstantiateConditio
 	{
 		TrackConditionMap.Remove(*ConditionClass);
 		TrackConditionMap.Add(*ConditionClass, NewObject<UDaySequenceConditionTag>(this, ConditionClass));
+		UDaySequenceConditionTag* ConditionTag = TrackConditionMap[*ConditionClass];
+		
+		UWorld* World = GetWorld();
 
-		TrackConditionMap[*ConditionClass]->Initialize();
+		switch (TrackConditionMap[*ConditionClass]->GetInitializationPhase())
+		{
+		case EDaySequenceConditionTagInitializationPhase::Immediate:
+			ConditionTag->Initialize();
+			break;
+
+		case EDaySequenceConditionTagInitializationPhase::GameStateReady:
+			if (World)
+			{
+				World->GameStateSetEvent.AddWeakLambda(ConditionTag, [this, ConditionTag](AGameStateBase*)
+				{
+					ConditionTag->Initialize();
+					InvalidateMuteStates();
+				});
+
+				if (World->GetGameState())
+				{
+					ConditionTag->Initialize();
+				}
+			}
+			break;
+			
+		default:
+			break;
+		}
 	}
 
 	return TrackConditionMap[*ConditionClass];

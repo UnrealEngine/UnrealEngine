@@ -10,6 +10,14 @@
 
 class ADaySequenceActor;
 
+/** Enum specifying when a day sequence condition tag will be initialized. */
+UENUM(BlueprintType)
+enum class EDaySequenceConditionTagInitializationPhase : uint8
+{
+	Immediate,
+	GameStateReady
+};
+
 UCLASS(MinimalAPI, Abstract, Blueprintable, Const)
 class UDaySequenceConditionTag
 	: public UObject
@@ -29,6 +37,7 @@ public:
 	UE_API bool Evaluate() const;
 
 	UE_API FString GetConditionName() const;
+	UE_API EDaySequenceConditionTagInitializationPhase GetInitializationPhase() const;
 	
 	DECLARE_MULTICAST_DELEGATE(FOnConditionValueChanged);
 	FOnConditionValueChanged& GetOnConditionValueChanged() { return OnConditionValueChanged; }
@@ -60,9 +69,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "General")
 	FString ConditionName;
 
+	/**
+	 * Determines when SetupOnConditionValueChanged is called.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "General")
+	EDaySequenceConditionTagInitializationPhase InitializationPhase = EDaySequenceConditionTagInitializationPhase::Immediate;
+
 private:
 	FOnConditionValueChanged OnConditionValueChanged;
-
+	
 	/* This is an optional because it is unset until the first time BroadcastOnConditionValueChanged is called. */
 	mutable TOptional<bool> bCachedEvalResult;
 };
