@@ -554,6 +554,8 @@ namespace ProjectLauncher
 		{
 			Model->GetProfileManager()->SaveJSONProfile(Profile);
 		}
+
+		TreeData->RequestTreeRefresh();
 	}
 
 
@@ -997,6 +999,8 @@ namespace ProjectLauncher
 		static const float MinMapListHeight = 100.0f;
 
 		MapListHeight = FMath::Max(NewHeight, MinMapListHeight);
+
+		TreeData->RequestTreeRefresh();
 	}
 
 	FGenericProfileTreeBuilder::EMapOption FGenericProfileTreeBuilder::GetMapOption() const
@@ -1146,6 +1150,8 @@ namespace ProjectLauncher
 		static const float MinDeployDeviceListHeight = 100.0f;
 
 		DeployDeviceListHeight = FMath::Max(NewHeight, MinDeployDeviceListHeight);
+
+		TreeData->RequestTreeRefresh();
 	}
 
 	void FGenericProfileTreeBuilder::OnDeviceRemoved(FString DeviceID)

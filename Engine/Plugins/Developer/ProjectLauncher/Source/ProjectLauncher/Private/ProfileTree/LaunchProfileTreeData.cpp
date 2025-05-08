@@ -63,10 +63,15 @@ namespace ProjectLauncher
 			ExtensionInstance->CustomizeTree(*this);
 		}
 	}
+	
+	void FLaunchProfileTreeData::RequestTreeRefresh()
+	{
+		bRequestTreeRefresh = true;
+	}
 
 
 
-	FLaunchProfileTreeNode::FLaunchProfileTreeNode( const FLaunchProfileTreeData* InTreeData ) 
+	FLaunchProfileTreeNode::FLaunchProfileTreeNode( FLaunchProfileTreeData* InTreeData ) 
 		: TreeData(InTreeData)
 	{
 	}
@@ -79,6 +84,7 @@ namespace ProjectLauncher
 		TreeNode->Callbacks = InWidgetCallbacks;
 		Children.Add(TreeNode);
 
+		TreeData->RequestTreeRefresh();
 		return *this;
 	}
 

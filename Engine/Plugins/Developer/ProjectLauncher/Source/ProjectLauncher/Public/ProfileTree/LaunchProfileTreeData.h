@@ -29,7 +29,7 @@ namespace ProjectLauncher
 	{
 	public:
 		// construction
-		FLaunchProfileTreeNode( const FLaunchProfileTreeData* InTreeData );
+		FLaunchProfileTreeNode( FLaunchProfileTreeData* InTreeData );
 
 		typedef TFunction<void()> FFunction;
 		typedef TFunction<bool()> FGetBool;
@@ -82,10 +82,10 @@ namespace ProjectLauncher
 
 
 		TArray<FLaunchProfileTreeNodePtr> Children;
-		const FLaunchProfileTreeData* TreeData;
+		const FLaunchProfileTreeData* GetTreeData() const { return TreeData; }
 
 	protected:
-
+		FLaunchProfileTreeData* TreeData;
 	};
 
 
@@ -100,6 +100,8 @@ namespace ProjectLauncher
 		FLaunchProfileTreeNode& AddHeading( FText InName );
 		void CreateExtensionsUI();
 
+		void RequestTreeRefresh();
+
 		// member variables
 		ILauncherProfilePtr Profile;
 		TSharedRef<FModel> Model;
@@ -107,6 +109,7 @@ namespace ProjectLauncher
 		ILaunchProfileTreeBuilder* TreeBuilder;
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
 		bool bHasAnyMenuExtensions = false;
+		bool bRequestTreeRefresh = false;
 	};
 
 
