@@ -7,6 +7,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "ScopedTransaction.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/AssertionMacros.h"
 #include "SlotBase.h"
@@ -86,7 +87,8 @@ FReply FAnimationModifierDetailCustomization::OnUpdateRevisionButtonClicked()
 FReply FAnimationModifierDetailCustomization::OnApplyButtonClicked(bool bForceApply)
 {
 	if (ModifierInstance)
-	{
+	{		
+		const FScopedTransaction Transaction(LOCTEXT("UndoAction_ApplyModifiers", "Applying Animation Modifier to Animation Sequence(s)"));		
 		UAnimationModifier::ApplyToAll(ModifierInstance->GetClass(), bForceApply);
 	}
 	return FReply::Handled();

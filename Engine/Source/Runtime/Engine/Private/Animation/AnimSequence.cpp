@@ -756,87 +756,95 @@ void UAnimSequence::Serialize(FArchive& Ar)
 #if WITH_EDITOR
 				if (!GetOutermost()->HasAnyPackageFlags(PKG_Cooked))
 				{
-					const bool bIsLoading = Ar.IsLoading();
-					const bool bIsSaving = Ar.IsSaving();
-					
-					TUniquePtr<UE::TSharedLock<UE::FSharedRecursiveMutex>> SharedLock;
+					if (!bIsTransacting)
+					{
+						const bool bIsLoading = Ar.IsLoading();
+						const bool bIsSaving = Ar.IsSaving();
 
-					if (bIsLoading)
-					{
-						SharedCompressedDataMutex.Lock();
-					}
-					else
-					{
-						SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(SharedCompressedDataMutex);
-					}
+						TUniquePtr<UE::TSharedLock<UE::FSharedRecursiveMutex>> SharedLock;
 
-					if (bCookingTargetNeedsCompressedData)
-					{
-						const ITargetPlatform* Platform = Ar.CookingTarget();
-						checkf(Platform, TEXT("Invalid cooking target platform"));
-						// During cook, serialize out singular (target platform) compressed data 
-						FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(Platform);
-						check(PlatformCompressedData.IsValid(this, true));
-						SerializeCompressedData(Ar, PlatformCompressedData);
-					}
-					else if (bIsDuplicating || bIsTransacting || bIsCountingMemory)
-					{
-						// During duplication/transacting etc. serialize all contained compressed data
-						if (bIsSaving)
+					    if (bIsLoading)
+					    {
+						    SharedCompressedDataMutex.Lock();
+					    }
+					    else
+					    {
+						    SharedLock = MakeUnique<UE::TSharedLock<UE::FSharedRecursiveMutex>>(SharedCompressedDataMutex);
+					    }
+
+						if (bCookingTargetNeedsCompressedData)
 						{
-							uint32 NumPlatforms = DataByPlatformKeyHash.Num();
-							Ar << NumPlatforms;
-
-							FIoHash CurrentPlatformHash = FIoHash::Zero;
-							for (TPair<FIoHash, TUniquePtr<FCompressedAnimSequence>>& CompressedDataPair : DataByPlatformKeyHash)
-							{
-								Ar << CompressedDataPair.Key;
-								SerializeCompressedData(Ar, *CompressedDataPair.Value.Get());
-
-								if (CurrentPlatformData && CurrentPlatformData == CompressedDataPair.Value.Get())
-								{
-									CurrentPlatformHash = CompressedDataPair.Key;
-								}
-							}
-							
-							// Store off the expected hash for CurrentPlatformData
-							Ar << CurrentPlatformHash;
+							const ITargetPlatform* Platform = Ar.CookingTarget();
+							checkf(Platform, TEXT("Invalid cooking target platform"));
+							// During cook, serialize out singular (target platform) compressed data 
+							FCompressedAnimSequence& PlatformCompressedData = GetPlatformCompressedData(Platform);
+							check(PlatformCompressedData.IsValid(this, true));
+							SerializeCompressedData(Ar, PlatformCompressedData);
 						}
-						else
-						{
-							uint32 NumPlatforms = 0;
-							Ar << NumPlatforms;
-							for (uint32 Index = 0; Index < NumPlatforms; ++Index)
+						else if (bIsDuplicating || bIsCountingMemory)
+						{					
+							// During duplication/transacting etc. serialize all contained compressed data
+							if (bIsSaving)
 							{
-								FIoHash PlatformHash;
-								Ar << PlatformHash;
-								FCompressedAnimSequence& TargetData = *DataByPlatformKeyHash.Emplace(PlatformHash, MakeUnique<FCompressedAnimSequence>()).Get();
-								SerializeCompressedData(Ar, TargetData);
-							}
+								uint32 NumPlatforms = DataByPlatformKeyHash.Num();
+								Ar << NumPlatforms;
 
-							CurrentPlatformData = nullptr;
-							
-							// Try and restore short-circuit ptr for CurrentPlatformData according to its previously serialized hash
-							FIoHash CurrentPlatformHash = FIoHash::Zero;
-							Ar << CurrentPlatformHash;
-							if (CurrentPlatformHash != FIoHash::Zero)
-							{
-								if (TUniquePtr<FCompressedAnimSequence>* Entry = DataByPlatformKeyHash.Find(CurrentPlatformHash))
+								FIoHash CurrentPlatformHash = FIoHash::Zero;
+								for (TPair<FIoHash, TUniquePtr<FCompressedAnimSequence>>& CompressedDataPair : DataByPlatformKeyHash)
 								{
-									CurrentPlatformData = Entry->Get();
-								}
-							}	
-						}
-					}
+									Ar << CompressedDataPair.Key;
+									SerializeCompressedData(Ar, *CompressedDataPair.Value.Get());
 
-					if (bIsLoading)
-					{
-						SharedCompressedDataMutex.Unlock();
-					}
-					else
-					{
-						SharedLock.Reset();
-					}
+									if (CurrentPlatformData && CurrentPlatformData == CompressedDataPair.Value.Get())
+									{
+										CurrentPlatformHash = CompressedDataPair.Key;
+									}
+								}
+							
+								// Store off the expected hash for CurrentPlatformData
+								Ar << CurrentPlatformHash;
+							}
+							else
+							{
+								uint32 NumPlatforms = 0;
+								Ar << NumPlatforms;
+								for (uint32 Index = 0; Index < NumPlatforms; ++Index)
+								{
+									FIoHash PlatformHash;
+									Ar << PlatformHash;
+									FCompressedAnimSequence& TargetData = *DataByPlatformKeyHash.Emplace(PlatformHash, MakeUnique<FCompressedAnimSequence>()).Get();
+									SerializeCompressedData(Ar, TargetData);
+								}
+
+								CurrentPlatformData = nullptr;
+							
+								// Try and restore short-circuit ptr for CurrentPlatformData according to its previously serialized hash
+								FIoHash CurrentPlatformHash = FIoHash::Zero;
+								Ar << CurrentPlatformHash;
+								if (CurrentPlatformHash != FIoHash::Zero)
+								{
+									if (TUniquePtr<FCompressedAnimSequence>* Entry = DataByPlatformKeyHash.Find(CurrentPlatformHash))
+									{
+										CurrentPlatformData = Entry->Get();
+									}
+								}	
+							}
+						}
+
+					    if (bIsLoading)
+					    {
+						    SharedCompressedDataMutex.Unlock();
+					    }
+					    else
+					    {
+						    SharedLock.Reset();
+					    }
+				    }
+				    else
+				    {
+						UE_COMPRESSED_DATA_WRITE_SCOPE(this);
+					    CurrentPlatformData = nullptr;
+				    }
 				}
 				else
 #endif
@@ -1101,6 +1109,17 @@ void UAnimSequence::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	if (ObjectSaveContext.IsDeterminismDebug())
 	{
 		ObjectSaveContext.RegisterDeterminismHelper(new FAnimSequenceDeterminismHelper(this));
+	}
+
+	// Updated current platform cache data ptr during non-cook editor runtime
+	if (!ObjectSaveContext.IsCooking())
+	{
+		// Find compressed data for current platform and cache its ptr
+		if(HasCompressedDataForPlatform(nullptr))
+		{
+			UE_COMPRESSED_DATA_WRITE_SCOPE(this);
+			CurrentPlatformData = &GetPlatformCompressedData(nullptr);
+		}
 	}
 #endif
 

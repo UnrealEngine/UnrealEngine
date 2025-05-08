@@ -48,10 +48,7 @@ void UAnimationModifier::ApplyToAnimationSequence(UAnimSequence* AnimSequence) c
 
 	checkf(AnimSequence, TEXT("Invalid Animation Sequence supplied"));
 
-	//TODO: We want to use UE_COMPRESSED_DATA_READ_SCOPE instead of a wait. But the scope is not working since the animation modifier will modify the anim sequence
-	//and will deadlock when closing the animation controller bracket.
-	//UE_COMPRESSED_DATA_READ_SCOPE(AnimSequence);
-	//Make sure Anim sequence compression is done before starting a new one.
+	//Make sure Anim sequence compression is done
 	AnimSequence->WaitOnExistingCompression();
 
 	USkeleton* Skeleton = AnimSequence->GetSkeleton();
@@ -488,14 +485,16 @@ void UAnimationModifier::ApplyToAll(TSubclassOf<UAnimationModifier> ModifierSubC
 	{
 		// Make sure all packages (in this case UAnimSequences) are loaded to ensure the TObjectIterator has any instances to iterate over
 		LoadModifierReferencers(ModifierSubClass);
-		
-		const FScopedTransaction Transaction(LOCTEXT("UndoAction_ApplyModifiers", "Applying Animation Modifier to Animation Sequence(s)"));		
+
 		for (UAnimationModifiersAssetUserData* AssetUserData : TObjectRange<UAnimationModifiersAssetUserData>{})
 		{
 			UAnimSequence* AnimSequence = Cast<UAnimSequence>(AssetUserData->GetOuter());
 			USkeleton* Skeleton = Cast<USkeleton>(AssetUserData->GetOuter());
 			ensure(AnimSequence || Skeleton);
 
+			IAnimationDataController& Controller = AnimSequence->GetController();
+			IAnimationDataController::FScopedBracket ScopedBracket(Controller, LOCTEXT("ApplyingAnimationModifier", "Applying Animation Modifiers"));
+			
 			for (UAnimationModifier* Modifier : AssetUserData->AnimationModifierInstances)
 			{
 				if (Modifier->GetClass() == ModifierClass && IsValidChecked(Modifier))

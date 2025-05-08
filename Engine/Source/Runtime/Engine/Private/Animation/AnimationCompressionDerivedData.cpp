@@ -227,8 +227,10 @@ bool FAnimationSequenceAsyncCacheTask::BuildData() const
 	const bool bCompressionSuccessful = bBoneCompressionOk && bCurveCompressionOk;
 	const FString CompressionName = DataToCompress.BoneCompressionSettings->GetFullName();
 
-	if (bCompressionSuccessful && !bIsCanceled)
+	const UAnimSequence* AnimSequence = WeakAnimSequence.Get();
+	if (bCompressionSuccessful && !bIsCanceled && AnimSequence)
 	{
+		UE_COMPRESSED_DATA_WRITE_SCOPE(AnimSequence);		
 		OutData.CompressedByteStream = MoveTemp(CompressionResult.CompressedByteStream);
 		OutData.CompressedDataStructure = MoveTemp(CompressionResult.AnimData);
 		OutData.BoneCompressionCodec = CompressionResult.Codec;
@@ -248,43 +250,43 @@ bool FAnimationSequenceAsyncCacheTask::BuildData() const
 void FAnimationSequenceAsyncCacheTask::LaunchCompressionTask(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key)
 {
 	Owner.LaunchTask(TEXT("AnimationSequenceCompression"), [this, Name, Key]
+	{
+		COOK_STAT(auto Timer = AnimSequenceCookStats::UsageStats.TimeSyncWork());
+
+		// Release execution resource as soon as the task is done
+		ON_SCOPE_EXIT{ ExecutionResource = nullptr; };
+
+		if (!BuildData())
 		{
-			COOK_STAT(auto Timer = AnimSequenceCookStats::UsageStats.TimeSyncWork());
+			return;
+		}
 
-			// Release execution resource as soon as the task is done
-			ON_SCOPE_EXIT{ ExecutionResource = nullptr; };
-
-			if (!BuildData())
+		if (const UAnimSequence* AnimSequence = WeakAnimSequence.Get())
+		{
+			if (!CompressedData->IsValid(AnimSequence, true))
 			{
-				return;
+				UE_LOG(LogAnimationCompression, Warning, TEXT("Generated invalid compressed animation data for %s"), *CompressibleAnimPtr->FullName);
+			}
+			else
+			{
+				UE_COMPRESSED_DATA_READ_SCOPE(AnimSequence);
+				TArray64<uint8> RecordData;
+				FMemoryWriter64 Ar(RecordData, /*bIsPersistent*/ true);
+				CompressedData->SerializeCompressedData(Ar, true, const_cast<UAnimSequence*>(AnimSequence), nullptr, CompressibleAnimPtr->BoneCompressionSettings, CompressibleAnimPtr->CurveCompressionSettings);
+				UE_LOG(LogAnimationCompression, Display, TEXT("Storing compressed animation data for %s, at %s/%s"), *Name, *FString(Key.Bucket.ToString()), *LexToString(Key.Hash));
+				UE::DerivedData::GetCache().PutValue({ {Name, Key, UE::DerivedData::FValue::Compress(MakeSharedBufferFromArray(MoveTemp(RecordData)))} }, Owner);
+
+				COOK_STAT(Timer.AddMiss(int64(Ar.Tell())));
 			}
 
-			if (const UAnimSequence* AnimSequence = WeakAnimSequence.Get())
+			if (Compression::FAnimationCompressionMemorySummaryScope::ShouldStoreCompressionResults())
 			{
-				if (!CompressedData->IsValid(AnimSequence, true))
-				{
-					UE_LOG(LogAnimationCompression, Warning, TEXT("Generated invalid compressed animation data for %s"), *CompressibleAnimPtr->FullName);
-				}
-				else
-				{
-					UE_COMPRESSED_DATA_WRITE_SCOPE(AnimSequence);					
-					TArray64<uint8> RecordData;
-					FMemoryWriter64 Ar(RecordData, /*bIsPersistent*/ true);
-					CompressedData->SerializeCompressedData(Ar, true, const_cast<UAnimSequence*>(AnimSequence), nullptr, CompressibleAnimPtr->BoneCompressionSettings, CompressibleAnimPtr->CurveCompressionSettings);
-					UE_LOG(LogAnimationCompression, Display, TEXT("Storing compressed animation data for %s, at %s/%s"), *Name, *FString(Key.Bucket.ToString()), *LexToString(Key.Hash));
-					UE::DerivedData::GetCache().PutValue({ {Name, Key, UE::DerivedData::FValue::Compress(MakeSharedBufferFromArray(MoveTemp(RecordData)))} }, Owner);
-
-					COOK_STAT(Timer.AddMiss(int64(Ar.Tell())));
-				}
-
-				if (Compression::FAnimationCompressionMemorySummaryScope::ShouldStoreCompressionResults())
-				{
-					const double CompressionEndTime = FPlatformTime::Seconds();
-					const double CompressionTime = CompressionEndTime - CompressionStartTime;
-					Compression::FAnimationCompressionMemorySummaryScope::CompressionResultSummary().GatherPostCompressionStats(*CompressedData, CompressibleAnimPtr->BoneData, AnimSequence->GetFName(), CompressionTime, true);
-				}
+				const double CompressionEndTime = FPlatformTime::Seconds();
+				const double CompressionTime = CompressionEndTime - CompressionStartTime;
+				Compression::FAnimationCompressionMemorySummaryScope::CompressionResultSummary().GatherPostCompressionStats(*CompressedData, CompressibleAnimPtr->BoneData, AnimSequence->GetFName(), CompressionTime, true);
 			}
-		});
+		}
+	});
 }
 
 void FAnimationSequenceAsyncCacheTask::CalculateRequiredMemoryEstimate()
