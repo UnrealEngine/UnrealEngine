@@ -207,6 +207,16 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::SceneDescriptionPropertyC
 	{
 		OnLiveLinkSubjectChanged.ExecuteIfBound(LiveLinkSubjectName);
 	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, PreviewAssemblyGrooms))
+	{
+		OnGroomHiddenChanged.ExecuteIfBound(PreviewAssemblyGrooms);
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, PreviewAssemblyClothing))
+	{
+		OnClothingHiddenChanged.ExecuteIfBound(PreviewAssemblyClothing);
+	}
 }
 
 void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

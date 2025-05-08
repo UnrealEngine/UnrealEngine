@@ -18,7 +18,15 @@ DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterPlayRateChanged, float)
 DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterLiveLinkSubjectChanged, FLiveLinkSubjectName)
 DECLARE_DELEGATE_ThreeParams(FOnMetaHumanCharacterAnimationControllerChanged, EMetaHumanCharacterAnimationController, UAnimSequence*, UAnimSequence*)
 DECLARE_DELEGATE_OneParam(FOnMetaHumanPreviewModeChanged, EMetaHumanCharacterSkinPreviewMaterial)
+DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterGroomHiddenChanged, EMetaHumanPreviewAssemblyVisibility)
+DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterClothingHiddenChanged, EMetaHumanPreviewAssemblyVisibility)
 
+UENUM()
+enum class EMetaHumanPreviewAssemblyVisibility : uint8
+{
+	Visible,
+	Hidden
+};
 
 UENUM()
 enum class EMetaHumanCharacterAnimationController : uint8
@@ -64,6 +72,8 @@ public:
 	FOnMetaHumanCharacterLiveLinkSubjectChanged OnLiveLinkSubjectChanged;
 	FOnMetaHumanCharacterAnimationControllerChanged OnAnimationControllerChanged;
 	FOnMetaHumanPreviewModeChanged OnPreviewModeChanged;
+	FOnMetaHumanCharacterGroomHiddenChanged OnGroomHiddenChanged;
+	FOnMetaHumanCharacterClothingHiddenChanged OnClothingHiddenChanged;
 
 	UPROPERTY(Transient)
 	bool bAnimationControllerEnabled = true;
@@ -97,6 +107,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::LiveLink", EditConditionHides))
 	FLiveLinkSubjectName LiveLinkSubjectName;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Grooms", DisplayName = "Preview")
+	EMetaHumanPreviewAssemblyVisibility PreviewAssemblyGrooms = EMetaHumanPreviewAssemblyVisibility::Visible;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Outfit Clothing", DisplayName = "Preview")
+	EMetaHumanPreviewAssemblyVisibility PreviewAssemblyClothing = EMetaHumanPreviewAssemblyVisibility::Visible;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDataTable> TemplateAnimationDataTable;

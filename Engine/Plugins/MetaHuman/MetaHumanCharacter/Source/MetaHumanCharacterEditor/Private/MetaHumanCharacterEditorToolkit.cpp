@@ -49,6 +49,7 @@
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "MetaHumanRigEvaluatedState.h"
+#include "MetaHumanWardrobeItem.h"
 #include "Misc/FileHelper.h"
 #include "PackageTools.h"
 #include "PreviewScene.h"
@@ -64,6 +65,7 @@
 #include "MetaHumanCharacterAnimInstance.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Colors/SColorPicker.h"
+#include "GroomComponent.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -1347,6 +1349,16 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	UAnimSequence* DefaultBodyTemplateAnimation = SceneDescription->GetTemplateAnimation(false, SceneDescription->BodyTemplateAnimation);
 	UAnimSequence* DefaultFaceTemplateAnimation = SceneDescription->GetTemplateAnimation(true, SceneDescription->FaceTemplateAnimation);
 	DrivingActor->SetAnimation(DefaultFaceTemplateAnimation, DefaultBodyTemplateAnimation);
+
+	SceneDescription->OnGroomHiddenChanged.BindLambda([this](EMetaHumanPreviewAssemblyVisibility InValue)
+	{
+		PreviewActor->SetHairVisibilityState(InValue == EMetaHumanPreviewAssemblyVisibility::Hidden ? EMetaHumanHairVisibilityState::Hidden : EMetaHumanHairVisibilityState::Shown);		
+	});
+
+	SceneDescription->OnClothingHiddenChanged.BindLambda([this](EMetaHumanPreviewAssemblyVisibility InValue)
+	{
+		PreviewActor->SetClothingVisibilityState(InValue == EMetaHumanPreviewAssemblyVisibility::Hidden ? EMetaHumanClothingVisibilityState::Hidden : EMetaHumanClothingVisibilityState::Shown);
+	});
 
 	SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)
 			.SettingsObject(SceneDescription);

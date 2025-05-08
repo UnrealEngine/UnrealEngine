@@ -148,7 +148,8 @@ void FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(const FMetaHumanCh
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, EyeLeftSlotName, InMaterialSet.EyeLeft);
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, EyeRightSlotName, InMaterialSet.EyeRight);
 	
-	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, SalivaSlotName, InMaterialSet.LacrimalFluid);
+	// Material is still not ready so we just assign the EmptyOne
+	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, SalivaSlotName, UE::MetaHuman::GetEmptyMaterial());
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, EyeEdgeSlotName, InMaterialSet.LacrimalFluid);
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, EyeShellSlotName, InMaterialSet.EyeShell);
 
