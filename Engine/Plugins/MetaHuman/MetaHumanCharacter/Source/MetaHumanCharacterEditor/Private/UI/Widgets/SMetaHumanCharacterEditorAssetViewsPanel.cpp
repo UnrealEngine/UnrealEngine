@@ -107,7 +107,34 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 	constexpr float AssetViewWidgetsShadowPadding = 5.f;
 	constexpr float AssetViewWidgetsNameWidgetPadding = 8.f;
 	constexpr float MaxHeightNameArea = 128.f;
-	constexpr FLinearColor StateOverlayBorderColor = FLinearColor(0.015f, 0.015f, 0.015f, 1.f);
+	constexpr FLinearColor StateOverlayBorderColor = FLinearColor(0.015f, 0.015f, 0.015f, .8f);
+
+	const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+	const TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(AssetItem->AssetData.GetClass()).Pin();
+	FLinearColor AssetColor = FLinearColor::White;
+	if (AssetTypeActions.IsValid())
+	{
+		AssetColor = AssetTypeActions->GetTypeColor();
+	}
+
+	// The asset color chip
+	const TSharedRef<SImage> ChipBorderImage =
+		SNew(SImage)
+		.Image(FAppStyle::GetBrush(TEXT("AssetThumbnail.AssetTileViewWhiteChipBorder")))
+		.ColorAndOpacity(FStyleColors::Secondary)
+		.Visibility_Lambda([this]()
+			{
+				return OnOverrideThumbnailDelegate.IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
+			});
+
+	const TSharedRef<SImage> ChipImage =
+		SNew(SImage)
+		.Image(FAppStyle::GetBrush(TEXT("AssetThumbnail.AssetTileViewWhiteChip")))
+		.ColorAndOpacity(AssetColor)
+		.Visibility_Lambda([this]()
+			{
+				return OnOverrideThumbnailDelegate.IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
+			});
 
 	ChildSlot
 	.Padding(FMargin(0.0f, 0.0f, AssetViewWidgetsShadowPadding, AssetViewWidgetsShadowPadding))
@@ -144,6 +171,28 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 								.Padding(1.f)
 								[
 									Thumbnail.ToSharedRef()
+								]
+
+								// Color strip section
+								+SOverlay::Slot()
+								.HAlign(HAlign_Right)
+								.VAlign(VAlign_Top)
+								[
+									SNew(SBox)
+									.WidthOverride(16.f)
+									.HeightOverride(16.f)
+									[
+										ChipBorderImage
+									]
+								]
+
+								// Color strip section
+								+ SOverlay::Slot()
+								.HAlign(HAlign_Right)
+								.VAlign(VAlign_Top)
+								.Padding(0.f, -2.f, -2.f, 0.f)
+								[
+									ChipImage
 								]
 										
 								// Extra state
@@ -311,14 +360,6 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateThumbnailWidget()
 
 	if (AssetItem->ThumbnailImageOverride.IsValid() && AssetItem->AssetData.IsValid())
 	{
-		const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-		const TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(AssetItem->AssetData.GetClass()).Pin();
-		FLinearColor AssetColor = FLinearColor::White;
-		if (AssetTypeActions.IsValid())
-		{
-			AssetColor = AssetTypeActions->GetTypeColor();
-		}
-
 		ThumbnailWidget =
 			SNew(SOverlay)
 
@@ -332,20 +373,6 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateThumbnailWidget()
 				[
 					SNew(SImage)
 					.Image(AssetItem->ThumbnailImageOverride->GetSlateBrush())
-				]
-			]
-
-			// Color strip section
-			+ SOverlay::Slot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Bottom)
-			[
-				SNew(SBox)
-				.HeightOverride(2.f)
-				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(AssetColor)
 				]
 			];
 	}
@@ -548,7 +575,10 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 	SelectionMode = InArgs._SelectionMode;
 	ExcludedObjects = InArgs._ExcludedObjects;
 	SlotName = InArgs._SlotName;
+	Label = InArgs._Label;
+	MaxHeight = InArgs._MaxHeight;
 
+	bAutoHeight = InArgs._AutoHeight;
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowDropping = InArgs._AllowDropping;
 	bHasVirtualFolder = InArgs._HasVirtualFolder;
@@ -585,13 +615,14 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 				}));
 	}
 
+	TSharedPtr<SVerticalBox> ContainerBox;
+
 	ChildSlot
 		[
-			SNew(SVerticalBox)
+			SAssignNew(ContainerBox, SVerticalBox)
 
 			+SVerticalBox::Slot()
 			.MinHeight(40.f)
-			.MaxHeight(320.f)
 			[
 				SNew(SBox)
 				[
@@ -635,6 +666,19 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 				]
 			]
 		];
+
+	if (ContainerBox.IsValid())
+	{
+		SVerticalBox::FSlot& Slot = ContainerBox->GetSlot(0);
+		if (bAutoHeight)
+		{
+			Slot.SetAutoHeight();
+		}
+		else
+		{
+			Slot.SetMaxHeight(MaxHeight);
+		}
+	}
 
 	PopulateListItems({});
 }
@@ -731,8 +775,6 @@ TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> SMetaHumanCharacterEditorAs
 
 	return Items;
 }
-
-
 
 void SMetaHumanCharacterEditorAssetsView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
@@ -1012,6 +1054,7 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 	ExcludedObjects = InArgs._ExcludedObjects;
 	VirtualFolderClassesToFilter = InArgs._VirtualFolderClassesToFilter;
 
+	bAutoHeight = InArgs._AutoHeight;
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowSlots = InArgs._AllowSlots;
 	bAllowMultiSelection = InArgs._AllowMultiSelection;
@@ -1297,6 +1340,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.Sections(Sections)
 		.ExcludedObjects(ExcludedObjects)
 		.SelectionMode(bAllowMultiSelection ? ESelectionMode::Multi : ESelectionMode::Single)
+		.AutoHeight(bAutoHeight)
 		.AllowDragging(bAllowDragging)
 		.AllowDropping(bHasVirtualFolder)
 		.HasVirtualFolder(bHasVirtualFolder)
@@ -1315,7 +1359,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 			{
 				return ArrowButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
 			});
-
 
 	AssetViews.Add(NewAssetView);
 	return NewAssetView;
@@ -1543,6 +1586,11 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Refresh()
 
 	MakeAssetViewsPanel();
 
+	// Update filters
+	const FText FilterText = SearchBox->GetText();
+	OnSearchBoxTextChanged(FilterText);
+
+	// Synch scroll bars and selection
 	for (const TSharedPtr<SMetaHumanCharacterEditorAssetsView>& AssetView : AssetViews)
 	{
 		if (!AssetView.IsValid())

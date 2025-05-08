@@ -180,8 +180,11 @@ public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorAssetsView)
 		: _SelectionMode(ESelectionMode::Single)
 		, _SlotName(NAME_None)
+		, _MaxHeight(320.f)
+		, _AutoHeight(false)
 		, _AllowDragging(true)
 		, _AllowDropping(false)
+		, _HasVirtualFolder(false)
 		{}
 
 		/** The assets sections this view is based on. */
@@ -198,6 +201,12 @@ public:
 
 		/** The name label of the view. */
 		SLATE_ARGUMENT(FString, Label)
+
+		/** The asset view maximum height. */
+		SLATE_ARGUMENT(float, MaxHeight)
+
+		/** True if the asset view should occupy all the available space. */
+		SLATE_ARGUMENT(bool, AutoHeight)
 
 		/** True if asset dragging is allowed. */
 		SLATE_ARGUMENT(bool, AllowDragging)
@@ -362,9 +371,11 @@ private:
 	ESelectionMode::Type SelectionMode = ESelectionMode::Type::Single;
 	FName SlotName;
 	FString Label;
-	bool bAllowDragging = true;
-	bool bAllowDropping = false;
-	bool bHasVirtualFolder = false;
+	float MaxHeight;
+	bool bAutoHeight;
+	bool bAllowDragging;
+	bool bAllowDropping;
+	bool bHasVirtualFolder;
 };
 
 /** Displays a selection of assets from specified folders into sorted into editor asset views. */
@@ -374,7 +385,8 @@ class SMetaHumanCharacterEditorAssetViewsPanel
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorAssetViewsPanel)
-		: _AllowDragging(true)
+		: _AutoHeight(false)
+		, _AllowDragging(true)
 		, _AllowSlots(true)
 		, _AllowMultiSelection(false)
 		, _AllowSlotMultiSelection(true)
@@ -388,6 +400,9 @@ public:
 
 		/** List of classes to look for when creating virtual folders. */
 		SLATE_ARGUMENT(TArray<TSubclassOf<UObject>>, VirtualFolderClassesToFilter)
+
+		/** True if the asset views should occupy all the available space. */
+		SLATE_ARGUMENT(bool, AutoHeight)
 
 		/** True if asset item dragging is allowed. */
 		SLATE_ARGUMENT(bool, AllowDragging)
@@ -575,8 +590,9 @@ private:
 	TAttribute<TArray<FMetaHumanCharacterAssetsSection>> AssetViewSections;
 	TArray<TWeakObjectPtr<UObject>> ExcludedObjects;
 	TArray<TSubclassOf<UObject>> VirtualFolderClassesToFilter;
-	bool bAllowDragging = true;
-	bool bAllowSlots = true;
-	bool bAllowMultiSelection = false;
-	bool bAllowSlotMultiSelection = true;
+	bool bAutoHeight;
+	bool bAllowDragging;
+	bool bAllowSlots;
+	bool bAllowMultiSelection;
+	bool bAllowSlotMultiSelection;
 };

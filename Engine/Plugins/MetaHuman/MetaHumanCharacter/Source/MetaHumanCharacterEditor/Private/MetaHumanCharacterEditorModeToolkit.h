@@ -66,8 +66,14 @@ private:
 	/** Handles the activation of auto-activating tools. */
 	void HandleAutoActivatingTools();
 
+	/** Handles the recovery of the last tool activation. */
+	void HandleLastToolActivation(UInteractiveTool* Tool);
+
 	/** Called when the active palette has been changed. */
 	void OnActivePaletteChanged();
+
+	/** Called when the property set of a tool with subtools gets modified. */
+	void OnSubToolPropertySetsModified(UInteractiveTool* Tool, const FName ToolName);
 
 private:
 	/** Widget used to display warning messages raised by tools */
@@ -87,6 +93,12 @@ private:
 
 	/** Contains the widget container for the Active Tool view */
 	TSharedPtr<SWidget> ActiveToolViewWidget;
+
+	/** The map used for remembering the last active tool of a mode */
+	TMap<FName, FName> ModeNameToLastActiveToolNameMap;
+
+	/** The map used for remembering the last active subtool of a tool */
+	TMap<FName, FName> ToolNameToLastActiveSubToolNameMap;
 
 	/** Custom warning */
 	FText CustomWarning;

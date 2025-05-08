@@ -139,6 +139,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 			.Padding(0.f, 2.f)
 			[
 				SAssignNew(AssetViewsPanel, SMetaHumanCharacterEditorAssetViewsPanel)
+				.AutoHeight(true)
 				.AllowDragging(false)
 				.AllowSlots(false)
 				.AllowMultiSelection(false)
@@ -245,6 +246,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 		SNew(SBorder)
 		.Padding(-4.f)
 		.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ActiveToolLabel"))
+		.Visibility(EVisibility::Collapsed)
 		[
 			SNew(SVerticalBox)
 

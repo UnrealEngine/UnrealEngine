@@ -34,6 +34,8 @@ public:
 
 	TArray<TSharedPtr<FUICommandInfo>> GetSubToolCommands() const;
 
+	FName GetActiveSubToolName() const { return ActiveSubToolName; }
+
 	TSharedPtr<FUICommandList> GetCommandList() const;
 
 	TSharedPtr<FUICommandInfo> GetDefaultCommand() const { return DefaultCommand; };

@@ -134,10 +134,14 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 {
 	FModeToolkit::OnToolStarted(Manager, Tool);
 
+	ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
+
+	// Update last selected tool
+	HandleLastToolActivation(Tool);
+
 	// Builds the name of the active tool icon based on the active tool name.
 	// Its important to have the tool identifiers used registering tools to match
 	// the command names so we can build the correct icon name here
-	ActiveToolName = Tool->GetToolInfo().ToolDisplayName;
 	FString ActiveToolIdentifier = GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Mouse);
 	ActiveToolIdentifier.InsertAt(0, ".");
 	FName ActiveToolIconName = ISlateStyle::Join(FMetaHumanCharacterEditorToolCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifier));
@@ -146,7 +150,6 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 	// make the standard tool warning area not visible (as we are using a custom warning area)
 	ToolWarningArea->SetVisibility(EVisibility::Collapsed);
 
-	
 	// Sorting order matters. First we need to activate optional subtools, then to create the tool widget.
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
@@ -222,7 +225,6 @@ FText FMetaHumanCharacterEditorModeToolkit::GetCustomWarning() const
 	return CustomWarning;
 }
 
-
 TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool) const
 {
 	const UMetaHumanCharacterEditorToolWithSubTools* ToolWithSubTools = Cast<UMetaHumanCharacterEditorToolWithSubTools>(Tool);
@@ -246,14 +248,30 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(
 		ToolbarBuilder->AddToolBarButton(Args);
 	}
 
-	// Automatically trigger the first subtool action
+	// Automatically trigger the default subtool or the last active subtool action
+	FString ActiveToolIdentifier = GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Mouse);
 	if (SubToolCommands.Num() > 0)
 	{
-		TSharedPtr<FUICommandInfo> FirstCommand = SubTools->GetDefaultCommand();
-		if (!FirstCommand) FirstCommand = SubToolCommands[0];
-		if (FirstCommand.IsValid() && CommandList.IsValid())
+		TSharedPtr<FUICommandInfo> Command = SubTools->GetDefaultCommand();
+		if (ToolNameToLastActiveSubToolNameMap.Contains(*ActiveToolIdentifier))
 		{
-			CommandList->TryExecuteAction(FirstCommand.ToSharedRef());
+			const FName& LastActiveSubToolName = ToolNameToLastActiveSubToolNameMap.FindChecked(*ActiveToolIdentifier);
+			const int32 Index = SubToolCommands.IndexOfByPredicate(
+				[LastActiveSubToolName](const TSharedPtr<FUICommandInfo>& Command)
+				{
+					return Command->GetCommandName() == LastActiveSubToolName;
+				});
+
+			Command = SubToolCommands.IsValidIndex(Index) ? SubToolCommands[Index] : nullptr;
+		}
+		else if (!Command)
+		{
+			Command = SubToolCommands[0];
+		}
+			
+		if (Command.IsValid() && CommandList.IsValid())
+		{
+			CommandList->TryExecuteAction(Command.ToSharedRef());
 		}
 	}
 
@@ -558,25 +576,58 @@ void FMetaHumanCharacterEditorModeToolkit::HandleAutoActivatingTools()
 		return;
 	}
 
-	const TArray<FName> AutoActivatingToolNames =
-	{
-		FMetaHumanCharacterEditorToolCommands::Get().LoadPresetsTools->GetCommandName(),
-		FMetaHumanCharacterEditorToolCommands::Get().LoadPipelineTools->GetCommandName(),
-	};
-
 	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
 	const TArray<TSharedRef<FButtonArgs>> PaletteActions = ToolkitBuilder->ActivePalette->PaletteActions;
-	if (!AutoActivatingToolNames.Contains(PaletteName) || PaletteActions.IsEmpty())
+	if (PaletteActions.IsEmpty())
 	{
 		return;
 	}
 
-	const TSharedPtr<const FUICommandList> CommandList = PaletteActions[0]->CommandList;
-	const TSharedPtr<const FUICommandInfo> FirstCommand = PaletteActions[0]->Command;
-	if (CommandList.IsValid() && FirstCommand.IsValid())
+	TSharedPtr<const FUICommandList> CommandList = PaletteActions[0]->CommandList;
+	TSharedPtr<const FUICommandInfo> Command = PaletteActions[0]->Command;
+	if (ModeNameToLastActiveToolNameMap.Contains(PaletteName))
 	{
-		CommandList->ExecuteAction(FirstCommand.ToSharedRef());
+		const FName& LastActiveToolName = ModeNameToLastActiveToolNameMap.FindChecked(PaletteName);
+		const int32 Index = PaletteActions.IndexOfByPredicate(
+			[LastActiveToolName](const TSharedRef<FButtonArgs>& PaletteAction)
+			{
+				return PaletteAction->Command->GetCommandName() == LastActiveToolName;
+			});
+
+		CommandList = PaletteActions.IsValidIndex(Index) ? PaletteActions[Index]->CommandList : nullptr;
+		Command = PaletteActions.IsValidIndex(Index) ? PaletteActions[Index]->Command : nullptr;
+	}
+	else
+	{
+		CommandList = PaletteActions[0]->CommandList;
+	    Command = PaletteActions[0]->Command;
+	}
+
+	if (!CommandList.IsValid() || !Command.IsValid())
+	{
+		return;
+	}
+
+	CommandList->ExecuteAction(Command.ToSharedRef());
+	if (PaletteActions.Num() == 1)
+	{
 		ToolkitBuilder->SetActivePaletteCommandsVisibility(EVisibility::Collapsed);
+	}
+}
+
+void FMetaHumanCharacterEditorModeToolkit::HandleLastToolActivation(UInteractiveTool* Tool)
+{
+	const FName ToolName = *GetScriptableEditorMode()->GetToolManager()->GetActiveToolName(EToolSide::Mouse);
+	const FName PaletteName = ToolkitBuilder.IsValid() ? ToolkitBuilder->GetActivePaletteName() : NAME_None;
+	if (!PaletteName.IsNone())
+	{
+		ModeNameToLastActiveToolNameMap.Add(PaletteName, ToolName);
+	}
+
+	UMetaHumanCharacterEditorToolWithSubTools* ToolWithSubTools = Cast<UMetaHumanCharacterEditorToolWithSubTools>(Tool);
+	if (ToolWithSubTools && !ToolWithSubTools->OnPropertySetsModified.IsBoundToObject(this))
+	{
+		ToolWithSubTools->OnPropertySetsModified.AddSP(this, &FMetaHumanCharacterEditorModeToolkit::OnSubToolPropertySetsModified, Tool, ToolName);
 	}
 }
 
@@ -605,6 +656,16 @@ void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 	else if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadBodyTools->GetCommandName())
 	{
 		MHCViewportClient->SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame::Body, /*bInRotate*/false);
+	}
+}
+
+void FMetaHumanCharacterEditorModeToolkit::OnSubToolPropertySetsModified(UInteractiveTool* Tool, const FName ToolName)
+{
+	const UMetaHumanCharacterEditorToolWithSubTools* ToolWithSubTools = Cast<UMetaHumanCharacterEditorToolWithSubTools>(Tool);
+	const UMetaHumanCharacterEditorSubToolsProperties* SubTools = IsValid(ToolWithSubTools) ? ToolWithSubTools->GetSubTools() : nullptr;
+	if (SubTools)
+	{
+		ToolNameToLastActiveSubToolNameMap.Add(ToolName, SubTools->GetActiveSubToolName());
 	}
 }
 
