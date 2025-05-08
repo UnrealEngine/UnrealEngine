@@ -18,6 +18,7 @@
 #include "ControlRigEditor/Private/ControlRigEditorModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Rigs/RigHierarchyController.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorRigLogicUnpackLibrary"
 
@@ -390,7 +391,7 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 	UAssetUserData* UserData = SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
 	if (!UserData)
 	{
-		if (bControlRigCreated)
+		if (bControlRigCreated || IsValid(ControlRig))
 		{
 			return ControlRig;
 		}
@@ -405,6 +406,19 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 
 
 	URigVMController* RigController = ControlRig->GetController();
+	if (!IsValid(RigController))
+	{
+		FFormatNamedArguments FormatArguments;
+		FormatArguments.Add(TEXT("ControlRigPath"), FText::FromString(ControlRig->GetPathName()));
+
+		FText Message = FText::Format(
+			LOCTEXT("RigLogicUnpackError", "Unable to unpack RigLogic to control rig. {ControlRigPath} is invalid. Asset may need saving."),
+			FormatArguments);
+		
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+		return nullptr;
+	}
+	
 	URigHierarchyController* HierarchyController = ControlRig->GetHierarchyController();
 	// Ensure that the hierarchy matches the incoming skeleton
 	HierarchyController->ImportBonesFromAsset(SkeletalMesh->GetSkeleton()->GetPathName(), "None");
