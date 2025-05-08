@@ -113,7 +113,7 @@ static FAutoConsoleVariableRef CVarQueuedBatchTimeoutWarningInterval(
 	QueuedBatchTimeoutWarningInterval,
 	TEXT("Number of ticks between checks for queuedbatches timeout."));
 
-static float QueuedBatchTimeoutSeconds = 9.0f;
+static float QueuedBatchTimeoutSeconds = 30.f;
 static FAutoConsoleVariableRef CVarQueuedBatchTimeoutSeconds(
 	TEXT("net.QueuedBatchTimeoutSeconds"),
 	QueuedBatchTimeoutSeconds,
