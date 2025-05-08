@@ -171,16 +171,16 @@ public:
     virtual FName GetValueTypeName() const override { return TypeName; }
 
     /** Set Pre-Infinity handling mode when out of bounds */ 
-    void SetPreInfinityMode(EOutOfBoundsHandlingMode InMode){ PreInfinityMode = InMode; }
+    virtual void SetPreInfinityMode(EOutOfBoundsHandlingMode InMode){ PreInfinityMode = InMode; }
 
     /** Set Post-Infinity handling mode when out of bounds */
-    void SetPostInfinityMode(EOutOfBoundsHandlingMode InMode){ PostInfinityMode = InMode; }
+    virtual void SetPostInfinityMode(EOutOfBoundsHandlingMode InMode){ PostInfinityMode = InMode; }
 
-    /** Get the current post-infinity mode */
-    EOutOfBoundsHandlingMode GetPreInfinityMode() const{ return PreInfinityMode; }
+    /** Get the current Pre-Infinity mode */
+    virtual EOutOfBoundsHandlingMode GetPreInfinityMode() const{ return PreInfinityMode; }
 
-    /** Get the current post-infinity mode */
-    EOutOfBoundsHandlingMode GetPostInfinityMode() const{ return PostInfinityMode; }
+    /** Get the current Post-Infinity mode */
+    virtual EOutOfBoundsHandlingMode GetPostInfinityMode() const{ return PostInfinityMode; }
 
 protected:
     /** How to handle parameters outside the mapped range */

@@ -44,9 +44,26 @@ public:
     virtual FInterval1f GetParameterSpace() const override { return InternalSpline.GetParameterSpace(); }
     virtual void SetClosedLoop(bool bClosed) override { InternalSpline.SetClosedLoop(bClosed); }
     virtual bool IsClosedLoop() const override { return InternalSpline.IsClosedLoop(); }
-    //virtual bool IsEqual(const ISplineInterface& Other) const override { return InternalSpline.IsEqual(Other); }
 
     // TSplineInterface Forwarding
+
+	// TSplineInterface<ValueType>::PreInfinityMode is the one that actually matters, but we propagate to InternalSpline for clarity
+	virtual void SetPreInfinityMode(EOutOfBoundsHandlingMode InMode) override
+    {
+    	InternalSpline.SetPreInfinityMode(InMode);
+	    TSplineInterface<ValueType>::PreInfinityMode = InMode;
+    }
+
+	// TSplineInterface<ValueType>::PostInfinityMode is the one that actually matters, but we propagate to InternalSpline for clarity
+	virtual void SetPostInfinityMode(EOutOfBoundsHandlingMode InMode) override
+    {
+    	InternalSpline.SetPostInfinityMode(InMode);
+	    TSplineInterface<ValueType>::PostInfinityMode = InMode;
+    }
+	
+	virtual EOutOfBoundsHandlingMode GetPreInfinityMode() const override { return InternalSpline.GetPreInfinityMode(); }
+	virtual EOutOfBoundsHandlingMode GetPostInfinityMode() const override { return InternalSpline.GetPostInfinityMode(); }
+	
     virtual ValueType EvaluateImpl(float Parameter) const override { return InternalSpline.EvaluateImpl(Parameter); }
     virtual float FindNearest(const ValueType& Point, float& OutSquaredDistance) const override
         { return InternalSpline.FindNearest(Point, OutSquaredDistance); }
