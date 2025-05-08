@@ -85,6 +85,9 @@ FAutoConsoleVariableRef CVarClothSolverMaxVelocity(TEXT("p.ChaosCloth.Solver.Max
 static bool bClothSolverBrokenAccelerationClampingToZero = false;
 FAutoConsoleVariableRef CVarClothSolverBrokenAccelerationClampingHack(TEXT("p.ChaosCloth.Solver.BrokenAccelerationClampingHack"), bClothSolverBrokenAccelerationClampingToZero, TEXT("Return to previous broken behavior where acceleration clamping would clamp to zero velocity. This cvar will be removed."));
 
+static bool bClothSolverEnableResetIfExtremeEdgeDeformation = true;
+FAutoConsoleVariableRef CVarClothSolverEnableResetIfExtremeEdgeDeformation(TEXT("p.ChaosCloth.Solver.EnableResetIfExtremeEdgeDeformation"), bClothSolverEnableResetIfExtremeEdgeDeformation, TEXT("Set to false to disable reset to animation positions if there's any extreme edge deformation."));
+
 namespace ClothingSimulationSolverDefault
 {
 	static const Softs::FSolverVec3 Gravity((Softs::FSolverReal)0., (Softs::FSolverReal)0., (Softs::FSolverReal)-980.665);  // cm/s^2
@@ -2215,6 +2218,8 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 		SCOPE_CYCLE_COUNTER(STAT_ChaosClothSolverUpdatePostSolverStep);
 		SCOPE_CYCLE_COUNTER(STAT_ClothComputeNormals);
 		
+		ExtremeDeformationReset();
+
 		EventPostSolve.Broadcast(DeltaTime);
 
 		PhysicsParallelFor(Cloths.Num(), [this](int32 ClothIndex)
@@ -2228,6 +2233,46 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 	OldLocalSpaceLocation = LocalSpaceLocation;
 }
 
+void FClothingSimulationSolver::ExtremeDeformationReset()
+{
+	if (bClothSolverEnableResetIfExtremeEdgeDeformation)
+	{
+		if (Evolution)
+		{
+			const TArray<uint32> ActiveGroups = Evolution->GetActiveGroupsArray();
+			PhysicsParallelFor(ActiveGroups.Num(), [this, &ActiveGroups](int32 ActiveGroupIndex)
+				{
+					const uint32 GroupId = ActiveGroups[ActiveGroupIndex];
+					const TSet<int32>& ActiveSoftBodies = Evolution->GetGroupActiveSoftBodies(GroupId);
+					for (const int32 SoftBodyId : ActiveSoftBodies)
+					{
+						if (const Softs::FPBDExtremeDeformationConstraints* const ExtremeDeformationConstraints = GetClothConstraints(SoftBodyId).GetExtremeDeformationConstraints().Get())
+						{
+							if (ExtremeDeformationConstraints->IsExtremelyDeformed(GetParticleXsView(SoftBodyId)))
+							{
+								ResetStartPose(SoftBodyId, Evolution->GetSoftBodyParticleNum(SoftBodyId));
+							}
+						}
+					}
+				});
+		}
+		else
+		{
+			const TPBDActiveView<Softs::FSolverParticles>& ParticlesActiveView = PBDEvolution->ParticlesActiveView();
+			ParticlesActiveView.RangeFor(
+				[this](Softs::FSolverParticles& Particles, int32 Offset, int32 Range)
+			{
+				if (const Softs::FPBDExtremeDeformationConstraints* const ExtremeDeformationConstraints = GetClothConstraints(Offset).GetExtremeDeformationConstraints().Get())
+				{
+					if (ExtremeDeformationConstraints->IsExtremelyDeformed(GetParticleXs()))
+					{
+						ResetStartPose(Offset, PBDEvolution->GetParticleRangeSize(Offset));
+					}
+				}
+			}, /*bForceSingleThreaded =*/ !bClothSolverParallelClothPostUpdate);
+		}
+	}
+}
 
 void FClothingSimulationSolver::UpdateFromCache(const FClothingSimulationCacheData& CacheData)
 {

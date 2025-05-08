@@ -798,6 +798,9 @@ void FClothConstraints::AddRules(
 	// Bending constraints
 	CreateBendingConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData);
 
+	// Extreme deformation constraints
+	CreateExtremeDeformationConstraints(ConfigProperties, WeightMaps, VertexSets, TriangleMesh, PatternData);
+
 	// Area constraints
 	CreateAreaConstraints(ConfigProperties, WeightMaps, TriangleMesh, PatternData);
 
@@ -1182,6 +1185,43 @@ void FClothConstraints::CreateBendingConstraints(
 
 		++NumConstraintInits;  // Uses init to update the property tables
 		++NumConstraintRules;
+	}
+}
+
+void FClothConstraints::CreateExtremeDeformationConstraints(
+	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+	const TMap<FString, const TSet<int32>*>& VertexSets,
+	const FTriangleMesh& TriangleMesh,
+	const FClothingPatternData* PatternData)
+{
+	if (Softs::FPBDExtremeDeformationConstraints::IsEnabled(ConfigProperties))
+	{
+		const TArray<Chaos::TVec2<int32>> CrossEdges = TriangleMesh.GetUniqueAdjacentPoints();
+
+		if (Evolution)
+		{
+			ExtremeDeformationConstraints = MakeShared<Softs::FPBDExtremeDeformationConstraints>(
+				Evolution->GetSoftBodyParticles(ParticleRangeId),
+				CrossEdges,
+				WeightMaps,
+				VertexSets,
+				ConfigProperties,
+				/*bTrimKinematicConstraints =*/ true);
+		}
+		else
+		{
+			ExtremeDeformationConstraints = MakeShared<Softs::FPBDExtremeDeformationConstraints>(
+				PBDEvolution->Particles(),
+				ParticleOffset,
+				NumParticles,
+				CrossEdges,
+				WeightMaps,
+				VertexSets,
+				ConfigProperties,
+				/*bTrimKinematicConstraints =*/ true);
+		}
+		//No ConstraintInits or ConstraintRules
 	}
 }
 
@@ -2449,6 +2489,10 @@ void FClothConstraints::Update(
 	if (XAnisoBendingElementConstraints)
 	{
 		XAnisoBendingElementConstraints->SetProperties(ConfigProperties, WeightMaps);
+	}
+	if (ExtremeDeformationConstraints)
+	{
+		ExtremeDeformationConstraints->SetProperties(ConfigProperties, WeightMaps);
 	}
 	if (AreaConstraints)
 	{

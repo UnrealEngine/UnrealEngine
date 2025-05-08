@@ -96,6 +96,8 @@ namespace Chaos
 		/** Advance the simulation. */
 		CHAOSCLOTH_API void Update(FSolverReal InDeltaTime);
 
+		void ExtremeDeformationReset();
+
 		/** Return the last delta time used for advancing the simulation. */
 		FSolverReal GetDeltaTime() const { return DeltaTime; }
 

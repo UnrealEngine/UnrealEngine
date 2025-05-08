@@ -3119,6 +3119,42 @@ namespace Chaos
 		}
 	}
 
+	void FClothVisualizationNoGC::DrawExtremlyDeformedEdges(FPrimitiveDrawInterface* PDI) const
+	{
+		static const FLinearColor DynamicColor = FColor::Red;
+		static const FLinearColor KinematicColor = FColor::Purple;
+
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+			// Elements are local indexed for new solver
+			const int32 Offset = Solver->IsLegacySolver() ? ParticleRangeId : 0;
+			const FClothConstraints& ClothConstraint = Solver->GetClothConstraints(ParticleRangeId);
+			if (const Softs::FPBDExtremeDeformationConstraints* const ExtremeDeformationConstraints = Solver->GetClothConstraints(ParticleRangeId).GetExtremeDeformationConstraints().Get())
+			{
+				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
+				const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
+				const TArray<TVec2<int32>> ExtremelyDeformedEdges = Solver->IsLegacySolver() ?
+					ExtremeDeformationConstraints->GetExtremelyDeformedEdges(Solver->GetParticleXs()) :
+					ExtremeDeformationConstraints->GetExtremelyDeformedEdges(Solver->GetParticleXsView(ParticleRangeId));
+				check(InvMasses.Num() == Positions.Num());
+				for (int32 EdgeIndex = 0; EdgeIndex < ExtremelyDeformedEdges.Num(); ++EdgeIndex)
+				{
+					const TVec2<int32>& Edge = ExtremelyDeformedEdges[EdgeIndex];
+					const FVector Pos0 = GetWorldPosition(*Solver, Positions[Edge[0] - Offset]); // TODO: Triangle Mesh shouldn't really be solver dependent (ie not use an offset)
+					const FVector Pos1 = GetWorldPosition(*Solver, Positions[Edge[1] - Offset]);
+					const bool bIsKinematic0 = (InvMasses[Edge[0] - Offset] == (Softs::FSolverReal)0.);
+					const bool bIsKinematic1 = (InvMasses[Edge[1] - Offset] == (Softs::FSolverReal)0.);
+					DrawLine(PDI, Pos0, Pos1, bIsKinematic0 && bIsKinematic1 ? KinematicColor : DynamicColor);
+				}
+			}
+		}
+	}
+
 #if WITH_EDITOR
 	TArray<FString> FClothVisualizationNoGC::GetAllWeightMapNames() const
 	{
