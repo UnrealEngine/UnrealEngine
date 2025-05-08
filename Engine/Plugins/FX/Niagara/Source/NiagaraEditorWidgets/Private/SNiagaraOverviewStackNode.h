@@ -53,9 +53,6 @@ protected:
 	TSharedRef<SWidget> CreateTopContentBar_Summary();
 
 	virtual bool IsHidingPinWidgets() const override { return UseLowDetailNodeContent(); }
-	void StackViewModelStructureChanged(ENiagaraStructureChangedFlags Flags);
-	void StackViewModelDataObjectChanged(TArray<UObject*> ChangedObjects, ENiagaraDataObjectChange ChangeType);
-	void OnMaterialCompiled(class UMaterialInterface* MaterialInterface);
 	
 	bool UseLowDetailNodeContent() const;
 	FVector2D GetLowDetailDesiredSize() const;
@@ -66,6 +63,7 @@ protected:
 	TSharedRef<SWidget> CreateEnabledCheckbox();
 	TSharedRef<SButton> CreateIsolateButton();
 	TSharedRef<SWidget> CreateEmitterThumbnail();
+	TSharedRef<SWidget> CreateEmitterRendererThumbnails();
 	TSharedRef<SWidget> CreateSummaryViewToggle();
 	TSharedRef<SWidget> CreateLocalSpaceToggle();
 	TSharedRef<SButton> CreateCaptureThumbnailButton();
@@ -88,9 +86,8 @@ private:
 	const FSlateBrush* GetEnabledImage() const;
 	void OnEnabledCheckStateChanged(ECheckBoxState InCheckState);
 	EVisibility GetShouldShowSummaryControls() const;
-	TSharedRef<SWidget> CreateRendererThumbnailWidget(UNiagaraStackEntry* InData, TSharedPtr<SWidget> InWidget, TSharedPtr<SWidget> InTooltipWidget);
 	FReply OnCaptureThumbnailButtonClicked();
-	FReply OnClickedRenderingPreview(const FGeometry& InGeometry, const FPointerEvent& InEvent, class UNiagaraStackEntry* InEntry);
+	FReply OnRendererThumbnailClicked(class UNiagaraStackRendererItem* StackRendererItem);
 	FReply OnPropertiesButtonClicked() const;
 	
 	FText GetToggleIsolateToolTip() const;
@@ -104,18 +101,6 @@ private:
 	void OnScalabilityModeChanged(bool bActive);
 	EVisibility ShowExcludedOverlay() const;
 	float GetGraphZoomDistanceAlphaMultiplier() const;
-	void SetIsHoveringThumbnail(const FGeometry& InGeometry, const FPointerEvent& InEvent, const bool bInHoveringThumbnail)
-	{
-		SetIsHoveringThumbnail(InEvent, bInHoveringThumbnail);
-	}
-	void SetIsHoveringThumbnail(const FPointerEvent& InEvent, const bool bInHoveringThumbnail)
-	{
-		bIsHoveringThumbnail = bInHoveringThumbnail;
-	}
-	bool IsHoveringThumbnail()
-	{
-		return bIsHoveringThumbnail;
-	}
 
 	FText GetSpawnCountScaleText() const;
 	FText GetSpawnCountScaleTooltip() const;
@@ -141,8 +126,6 @@ private:
 	TSharedPtr<SInvalidationPanel> ContentAreaWidget;
 
 	TArray<UNiagaraStackEntry*> RendererPreviewStackEntries;
-	bool bIsHoveringThumbnail = false;
-	bool bTopContentBarRefreshPending = false;
 	int32 CurrentIssueIndex = 0;
 	bool bScalabilityModeActive = false;
 
@@ -155,6 +138,4 @@ private:
 
 	TSharedPtr<SBox> ThumbnailContainer;
 	TSharedPtr<FAssetThumbnail> PreviewThumbnail;
-	
-	SVerticalBox::FSlot* TopContentBarSlot = nullptr;
 };

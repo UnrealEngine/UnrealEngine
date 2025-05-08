@@ -1146,12 +1146,17 @@ void UNiagaraMeshRendererProperties::GetAdditionalVariables(TArray<FNiagaraVaria
 void UNiagaraMeshRendererProperties::GetRendererWidgets(const FNiagaraEmitterInstance* InEmitter, TArray<TSharedPtr<SWidget>>& OutWidgets, TSharedPtr<FAssetThumbnailPool> InThumbnailPool) const
 {	
 	TArray<UObject*> Assets;
+	// We create a thumbnail per mesh entry even if it's invalid to highlight that there are unused mesh entries
 	for(const FNiagaraMeshRendererMeshProperties& MeshProperties : Meshes)
 	{
 		UStaticMesh* Mesh = MeshProperties.Mesh;
 		if (Mesh && Mesh->HasValidRenderData())
 		{
 			Assets.Add(Mesh);
+		}
+		else
+		{
+			Assets.Add(nullptr);
 		}
 	}
 	

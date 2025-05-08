@@ -47,11 +47,11 @@
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "AssetThumbnail.h"
+#include "SNiagaraEmitterRendererThumbnails.h"
 #include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraOverviewStackNode"
 
-constexpr float RendererThumbnailSize = 24.f;
 constexpr float EmitterThumbnailSize = 200.f;
 constexpr float NodeTitleMaxSize = 125.f;
 
@@ -61,8 +61,6 @@ void SNiagaraOverviewStackNode::Construct(const FArguments& InArgs, UNiagaraOver
 	OverviewStackNode = InNode;
 	StackViewModel = nullptr;
 	OverviewSelectionViewModel = nullptr;
-	bIsHoveringThumbnail = false;
-	bTopContentBarRefreshPending = true;
 	CurrentIssueIndex = -1;
 	// we are reducing the left margin to better place our widgets
 	TitleBorderMargin = FMargin(2.f, 5.f, 30.f, 3.f);
@@ -71,7 +69,7 @@ void SNiagaraOverviewStackNode::Construct(const FArguments& InArgs, UNiagaraOver
 	
 	if (OverviewStackNode->GetOwningSystem() != nullptr)
 	{
-		FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::Get().LoadModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
+		FNiagaraEditorModule& NiagaraEditorModule = FNiagaraEditorModule::Get();
 		TSharedPtr<FNiagaraSystemViewModel> OwningSystemViewModel = NiagaraEditorModule.GetExistingViewModelForSystem(OverviewStackNode->GetOwningSystem());
 		if (OwningSystemViewModel.IsValid())
 		{
@@ -89,12 +87,7 @@ void SNiagaraOverviewStackNode::Construct(const FArguments& InArgs, UNiagaraOver
 					StackViewModel = EmitterHandleViewModelWeak.Pin()->GetEmitterStackViewModel();
 				}
 			}
-			if (StackViewModel)
-			{
-				StackViewModel->OnStructureChanged().AddSP(this, &SNiagaraOverviewStackNode::StackViewModelStructureChanged);
-				StackViewModel->OnDataObjectChanged().AddSP(this, &SNiagaraOverviewStackNode::StackViewModelDataObjectChanged);
-			}
-			UMaterial::OnMaterialCompilationFinished().AddSP(this, &SNiagaraOverviewStackNode::OnMaterialCompiled);
+			
 			OverviewSelectionViewModel = OwningSystemViewModel->GetSelectionViewModel();
 			ScalabilityViewModel = OwningSystemViewModel->GetScalabilityViewModel();
 
@@ -317,42 +310,6 @@ FReply SNiagaraOverviewStackNode::OnCycleThroughIssues()
 	return FReply::Handled();
 }
 
-TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateRendererThumbnailWidget(UNiagaraStackEntry* InData, TSharedPtr<SWidget> InWidget, TSharedPtr<SWidget> InTooltipWidget)
-{
-	TSharedPtr<SToolTip> ThumbnailTooltipWidget;
-	// If this is just text, don't constrain the size
-	if (InTooltipWidget->GetType() == TEXT("STextBlock"))
-	{
-		ThumbnailTooltipWidget = SNew(SToolTip)
-			.Content()
-			[
-				InTooltipWidget.ToSharedRef()
-			];
-	}
-	else
-	{
-
-		ThumbnailTooltipWidget = SNew(SToolTip)
-			.Content()
-			[
-				SNew(SBox)
-				.MaxDesiredHeight(64.0f)
-				.MinDesiredHeight(64.0f)
-				.MaxDesiredWidth(64.0f)
-				.MinDesiredWidth(64.0f)
-				[
-					InTooltipWidget.ToSharedRef()
-				]
-			];
-	}
-	InWidget->SetOnMouseButtonDown(FPointerEventHandler::CreateSP(this, &SNiagaraOverviewStackNode::OnClickedRenderingPreview, InData));
-	InWidget->SetOnMouseEnter(FNoReplyPointerEventHandler::CreateSP(this, &SNiagaraOverviewStackNode::SetIsHoveringThumbnail, true));
-	InWidget->SetOnMouseLeave(FSimpleNoReplyPointerEventHandler::CreateSP(this, &SNiagaraOverviewStackNode::SetIsHoveringThumbnail, false));
-	InWidget->SetToolTip(ThumbnailTooltipWidget);
-
-	return InWidget.ToSharedRef();
-}
-
 FReply SNiagaraOverviewStackNode::OnCaptureThumbnailButtonClicked()
 {
 	if(EmitterHandleViewModelWeak.IsValid())
@@ -365,19 +322,15 @@ FReply SNiagaraOverviewStackNode::OnCaptureThumbnailButtonClicked()
 	return FReply::Unhandled();
 }
 
-FReply SNiagaraOverviewStackNode::OnClickedRenderingPreview(const FGeometry& InGeometry, const FPointerEvent& InEvent, UNiagaraStackEntry* InEntry)
+FReply SNiagaraOverviewStackNode::OnRendererThumbnailClicked(UNiagaraStackRendererItem* StackRendererItem)
 {
-	if (InEvent.GetEffectingButton() == EKeys::LeftMouseButton)
-	{
-		TArray<UNiagaraStackEntry*> SelectedEntries;
-		SelectedEntries.Add(InEntry);
-		TArray<UNiagaraStackEntry*> DeselectedEntries;
-		OverviewSelectionViewModel->UpdateSelectedEntries(SelectedEntries, DeselectedEntries, true);
+	TArray<UNiagaraStackEntry*> SelectedEntries;
+	SelectedEntries.Add(StackRendererItem);
+	TArray<UNiagaraStackEntry*> DeselectedEntries;
+	OverviewSelectionViewModel->UpdateSelectedEntries(SelectedEntries, DeselectedEntries, true);
 
-		CurrentIssueIndex = -1;
-		return FReply::Handled();
-	}
-	return FReply::Unhandled();
+	CurrentIssueIndex = -1;
+	return FReply::Handled();
 }
 
 FReply SNiagaraOverviewStackNode::OnPropertiesButtonClicked() const
@@ -430,12 +383,6 @@ void SNiagaraOverviewStackNode::Tick(const FGeometry& AllottedGeometry, const do
 			OverviewStackNode->RenameStarted();
 		}
 
-		if (bTopContentBarRefreshPending && TopContentBarSlot != nullptr)
-		{
-			CreateTopContentBar();
-			bTopContentBarRefreshPending = false;
-		}
-
 		if (ScalabilityWrapper != nullptr && !UseLowDetailNodeContent())
 		{
 			LastHighDetailSize = ScalabilityWrapper->GetTickSpaceGeometry().Size;
@@ -444,34 +391,6 @@ void SNiagaraOverviewStackNode::Tick(const FGeometry& AllottedGeometry, const do
 				// the stack needs a few tick to fully initialize, so we wait to bit to grab the right low detail geomtry size
 				GeometryTickForSize--;
 			}
-		}
-	}
-}
-
-void SNiagaraOverviewStackNode::OnMaterialCompiled(class UMaterialInterface* MaterialInterface)
-{
-	if (EmitterHandleViewModelWeak.IsValid())
-	{
-		bool bUsingThisMaterial = false;
-		EmitterHandleViewModelWeak.Pin()->GetRendererEntries(RendererPreviewStackEntries);
-		FNiagaraEmitterInstance* InInstance = EmitterHandleViewModelWeak.Pin()->GetEmitterViewModel()->GetSimulation().IsValid() ? EmitterHandleViewModelWeak.Pin()->GetEmitterViewModel()->GetSimulation().Pin().Get() : nullptr;
-		for (UNiagaraStackEntry* Entry : RendererPreviewStackEntries)
-		{
-			if (UNiagaraStackRendererItem* RendererItem = Cast<UNiagaraStackRendererItem>(Entry))
-			{
-				TArray<UMaterialInterface*> Materials;
-				RendererItem->GetRendererProperties()->GetUsedMaterials(InInstance, Materials);
-				if (Materials.Contains(MaterialInterface))
-				{
-					bUsingThisMaterial = true;
-					break;
-				}
-			}
-		}
-
-		if (bUsingThisMaterial)
-		{
-			bTopContentBarRefreshPending = true;
 		}
 	}
 }
@@ -600,7 +519,6 @@ TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateNodeContentArea_Default()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Center)
 			.Padding(2.f)
-			.Expose(TopContentBarSlot)
 			[
 				CreateTopContentBar()
 			]
@@ -700,54 +618,13 @@ TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateTopContentBar_Default()
 				CreateIsolateButton()
 			];
 
-		EmitterHandleViewModelWeak.Pin()->GetRendererEntries(RendererPreviewStackEntries);
-		FNiagaraEmitterInstance* InInstance = EmitterHandleViewModelWeak.Pin()->GetEmitterViewModel()->GetSimulation().IsValid() ? EmitterHandleViewModelWeak.Pin()->GetEmitterViewModel()->GetSimulation().Pin().Get() : nullptr;
-
-		FToolBarBuilder ToolBarBuilder(nullptr, FMultiBoxCustomization::None, nullptr, true);
-		ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed);
-		
-		for (int32 StackEntryIndex = 0; StackEntryIndex < RendererPreviewStackEntries.Num(); StackEntryIndex++)
-		{
-			UNiagaraStackEntry* Entry = RendererPreviewStackEntries[StackEntryIndex];
-			if (UNiagaraStackRendererItem* RendererItem = Cast<UNiagaraStackRendererItem>(Entry))
-			{
-				TArray<TSharedPtr<SWidget>> Widgets;
-				RendererItem->GetRendererProperties()->GetRendererWidgets(InInstance, Widgets, UThumbnailManager::Get().GetSharedThumbnailPool());
-				TArray<TSharedPtr<SWidget>> TooltipWidgets;
-				RendererItem->GetRendererProperties()->GetRendererTooltipWidgets(InInstance, TooltipWidgets, UThumbnailManager::Get().GetSharedThumbnailPool());
-				check(Widgets.Num() == TooltipWidgets.Num());
-				for (int32 WidgetIndex = 0; WidgetIndex < Widgets.Num(); WidgetIndex++)
-				{
-					ToolBarBuilder.AddWidget(
-						SNew(SBox)
-						.VAlign(VAlign_Center)
-						.HAlign(HAlign_Center)
-						.MinDesiredHeight(RendererThumbnailSize)
-						.MinDesiredWidth(RendererThumbnailSize)
-						.MaxDesiredHeight(RendererThumbnailSize)
-						.MaxDesiredWidth(RendererThumbnailSize)
-						.Visibility(this, &SNiagaraOverviewStackNode::GetEnabledCheckBoxVisibility)
-						[
-							CreateRendererThumbnailWidget(Entry, Widgets[WidgetIndex], TooltipWidgets[WidgetIndex])
-						]
-					);
-				}
-
-				// if we had a widget for this entry, add a separator for the next entry's widgets, except for the last entry
-				if(Widgets.Num() > 0 && StackEntryIndex < RendererPreviewStackEntries.Num() - 1)
-				{
-					ToolBarBuilder.AddSeparator();
-				}
-			}
-		}
-
 		TopContentBar->AddSlot()
 		.AutoWidth()
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
 		.MaxWidth(300.f)
 		[
-			ToolBarBuilder.MakeWidget()
+			CreateEmitterRendererThumbnails()
 		];
 	}
 
@@ -1089,6 +966,17 @@ TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateEmitterThumbnail()
 	return SNullWidget::NullWidget;
 }
 
+TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateEmitterRendererThumbnails()
+{
+	if(ensureMsgf(EmitterHandleViewModelWeak.IsValid(), TEXT("This should only ever be called on emitter nodes")))
+	{
+		return SNew(SNiagaraEmitterRendererThumbnails, EmitterHandleViewModelWeak.Pin().ToSharedRef())
+			.OnRendererThumbnailClicked(this, &SNiagaraOverviewStackNode::OnRendererThumbnailClicked);
+	}
+
+	return SNullWidget::NullWidget;
+}
+
 TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateEnabledCheckbox()
 {
 	return SNew(SCheckBox)
@@ -1231,23 +1119,6 @@ TSharedRef<SWidget> SNiagaraOverviewStackNode::CreatePropertiesButton()
 		SNew(SImage)
 		.Image(FAppStyle::Get().GetBrush("Icons.Details"))
 	];
-}
-
-void SNiagaraOverviewStackNode::StackViewModelStructureChanged(ENiagaraStructureChangedFlags Flags)
-{
-	bTopContentBarRefreshPending = true;
-}
-
-void SNiagaraOverviewStackNode::StackViewModelDataObjectChanged(TArray<UObject*> ChangedObjects, ENiagaraDataObjectChange ChangeType)
-{
-	for (UObject* ChangedObject : ChangedObjects)
-	{
-		if (ChangedObject->IsA<UNiagaraRendererProperties>())
-		{
-			bTopContentBarRefreshPending = true;
-			break;
-		}
-	}
 }
 
 EVisibility SNiagaraOverviewStackNode::GetIssueIconVisibility() const
