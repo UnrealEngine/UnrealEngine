@@ -28,6 +28,7 @@
 #include "TextureResource.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/MetadataTrace.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 
 #if !STATS
 #include "Async/ParallelFor.h"
@@ -208,8 +209,12 @@ FRenderAssetStreamingManager::FRenderAssetStreamingManager()
 	AsyncWork = new FAsyncTask<FRenderAssetStreamingMipCalcTask>(this);
 
 	RenderAssetInstanceAsyncWork = new RenderAssetInstanceTask::FDoWorkAsyncTask();
-	DynamicComponentManager.RegisterTasks(RenderAssetInstanceAsyncWork->GetTask());
 
+	if (!FSimpleStreamableAssetManager::IsEnabled())
+	{
+		DynamicComponentManager.RegisterTasks(RenderAssetInstanceAsyncWork->GetTask());
+	}
+	
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FRenderAssetStreamingManager::OnPreGarbageCollect);
 
 	OnPakFileMounted2Handle = FCoreDelegates::GetOnPakFileMounted2().AddLambda([this](const IPakFile& PakFile)
@@ -271,6 +276,11 @@ void FRenderAssetStreamingManager::OnPreGarbageCollect()
 	if (CVarFlushDeferredMipLevelChangeCallbacksBeforeGC.GetValueOnGameThread() != 0)
 	{
 		TickDeferredMipLevelChangeCallbacks();
+	}
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
 	}
 
 	FRemovedRenderAssetArray RemovedRenderAssets;
@@ -465,6 +475,12 @@ void FRenderAssetStreamingManager::IncrementalUpdate(float Percentage, bool bUpd
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRenderAssetStreamingManager::IncrementalUpdate);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRenderAssetStreamingManager_IncrementalUpdate);
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	FRemovedRenderAssetArray RemovedRenderAssets;
 
 	int64 NumStepsLeftForIncrementalBuild = CVarStreamingNumStaticComponentsProcessedPerFrame.GetValueOnGameThread();
@@ -640,7 +656,7 @@ void FRenderAssetStreamingManager::ConditionalUpdateStaticData()
 #endif
 
 		// If the material quality changes, everything needs to be updated.
-		if (bDebugSettingsChanged || PreviousSettings.MaterialQualityLevel != Settings.MaterialQualityLevel)
+		if (!FSimpleStreamableAssetManager::IsEnabled() && (bDebugSettingsChanged || PreviousSettings.MaterialQualityLevel != Settings.MaterialQualityLevel))
 		{
 			TArray<ULevel*, TInlineAllocator<32> > Levels;
 
@@ -680,6 +696,11 @@ void FRenderAssetStreamingManager::ConditionalUpdateStaticData()
 
 void FRenderAssetStreamingManager::ProcessLevelsToReferenceToStreamedTextures()
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	// Iterate through levels and reference Levels to StreamedTexture if needed
 	for (int32 LevelIndex = 0; LevelIndex < LevelRenderAssetManagers.Num(); ++LevelIndex)
 	{
@@ -743,6 +764,12 @@ void FRenderAssetStreamingManager::UpdatePendingStates(bool bUpdateDynamicCompon
 	// Dynamic bounds are not updated here since the async task uses the async view generated from the last frame.
 	// this makes the current dynamic data fully dirty, and it will get refreshed iterativelly for the next full update.
 	IncrementalUpdate(1.f, bUpdateDynamicComponents);
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return; 
+	}
+	
 	if (bUpdateDynamicComponents)
 	{
 		DynamicComponentManager.PrepareAsyncView();
@@ -845,6 +872,11 @@ void FRenderAssetStreamingManager::ProcessPendingLevelManagers()
 /** Adds a ULevel to the streaming manager. This is called from 2 paths : after PostPostLoad and after AddToWorld */
 void FRenderAssetStreamingManager::AddLevel( ULevel* Level )
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+
 	FScopeLock ScopeLock(&CriticalSection);
 	LLM_SCOPE(ELLMTag::StreamingManager);
 #if LLM_ALLOW_ASSETS_TAGS
@@ -910,6 +942,10 @@ void FRenderAssetStreamingManager::AddLevel( ULevel* Level )
 /** Removes a ULevel from the streaming manager. */
 void FRenderAssetStreamingManager::RemoveLevel( ULevel* Level )
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
 	FScopeLock ScopeLock(&CriticalSection);
 
 	check(Level);
@@ -947,6 +983,11 @@ void FRenderAssetStreamingManager::RemoveLevel( ULevel* Level )
 
 void FRenderAssetStreamingManager::NotifyLevelOffset(ULevel* Level, const FVector& Offset)
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	FScopeLock ScopeLock(&CriticalSection);
 
 	for (FLevelRenderAssetManager* LevelManager : LevelRenderAssetManagers)
@@ -1051,6 +1092,11 @@ bool FRenderAssetStreamingManager::IsFullyStreamedIn(UStreamableRenderAsset* Ren
 /** Called when a spawned primitive is deleted, or when an actor is destroyed in the editor. */
 void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	FScopeLock ScopeLock(&CriticalSection);
 
 	STAT(GatheredStats.CallbacksCycles = -(int32)FPlatformTime::Cycles();)
@@ -1093,6 +1139,11 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 
 void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveComponent* Primitive)
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	FScopeLock ScopeLock(&CriticalSection);
 
 	check(Primitive);
@@ -1120,6 +1171,11 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveCompon
  */
 void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComponent* Primitive )
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	FScopeLock ScopeLock(&CriticalSection);
 
 	if (!Primitive || !Primitive->IsAttachedToStreamingManager())
@@ -1193,6 +1249,11 @@ void FRenderAssetStreamingManager::SetRenderAssetsRemovedTimestamp(const FRemove
 
 void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveComponent* Primitive )
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	STAT(GatheredStats.CallbacksCycles = -(int32)FPlatformTime::Cycles();)
 
 	// This can sometime be called from async threads if actor constructor ends up calling SetStaticMesh, for example.
@@ -1243,6 +1304,11 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveCompo
  */
 void FRenderAssetStreamingManager::NotifyPrimitiveUpdated_Concurrent( const UPrimitiveComponent* Primitive )
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	STAT(int32 CallbackCycle = -(int32)FPlatformTime::Cycles();)
 
 	// The level context is not used currently.
@@ -1702,6 +1768,11 @@ void FRenderAssetStreamingManager::CheckUserSettings()
 
 void FRenderAssetStreamingManager::SetLastUpdateTime()
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	// Update the last update time.
 	float WorldTime = 0;
 
@@ -1970,8 +2041,12 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 		// Release the old view now as the destructors can be expensive. Now only the dynamic manager holds a ref.
 		AsyncWork->GetTask().ReleaseAsyncViews();
 		IncrementalUpdate(1.f / (float)FMath::Max(NumRenderAssetProcessingStages - 1, 1), true); // Just in case continue any pending update.
-		DynamicComponentManager.PrepareAsyncView();
 
+		if (!FSimpleStreamableAssetManager::IsEnabled())
+		{
+			DynamicComponentManager.PrepareAsyncView();
+		}
+		
 		ProcessingStage = 0;
 
 		STAT(GatheredStats.StreamRenderAssetsCycles += FPlatformTime::Cycles();)
@@ -2060,7 +2135,7 @@ void FRenderAssetStreamingManager::GetObjectReferenceBounds(const UObject* RefOb
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRenderAssetStreamingManager_GetObjectReferenceBounds);
 
 	const UStreamableRenderAsset* RenderAsset = Cast<const UStreamableRenderAsset>(RefObject);
-	if (RenderAsset)
+	if (RenderAsset && !FSimpleStreamableAssetManager::IsEnabled())
 	{
 		for (FLevelRenderAssetManager *LevelManager : LevelRenderAssetManagers)
 		{
@@ -2087,6 +2162,10 @@ void FRenderAssetStreamingManager::GetObjectReferenceBounds(const UObject* RefOb
 				AssetBoxes.Add(It.GetBounds().GetBox());
 			}
 		}
+	}
+	else if (RenderAsset)
+	{
+		FSimpleStreamableAssetManager::GetAssetReferenceBounds(RenderAsset, AssetBoxes);
 	}
 }
 
@@ -2117,7 +2196,12 @@ static void GatherComponentsFromView(
 void FRenderAssetStreamingManager::GetAssetComponents(const UStreamableRenderAsset* RenderAsset, TArray<const UPrimitiveComponent*>& OutComps, TFunction<bool(const UPrimitiveComponent*)> ShouldChoose)
 {
 	checkSlow(IsInGameThread());
-
+	
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	if (RenderAsset && RenderAsset->StreamingIndex >= 0)
 	{
 		FScopeLock Lock(&CriticalSection);
@@ -2147,6 +2231,11 @@ void FRenderAssetStreamingManager::GetAssetComponents(const UStreamableRenderAss
 
 void FRenderAssetStreamingManager::PropagateLightingScenarioChange()
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		return;
+	}
+	
 	FScopeLock ScopeLock(&CriticalSection);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRenderAssetStreamingManager_PropagateLightingScenarioChange);
 
@@ -2639,6 +2728,12 @@ bool FRenderAssetStreamingManager::HandleStreamingManagerMemoryCommand( const TC
 		}
 	}
 
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		FSimpleStreamableAssetManager::FScopedLock SimpleScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), FSimpleStreamableAssetManager::IsEnabled());
+		MemSize += FSimpleStreamableAssetManager::GetAllocatedSize();
+	}
+
 	Ar.Logf(TEXT("StreamingManagerTexture: %.2f KB used"), MemSize / 1024.0f);
 
 	return true;
@@ -2761,7 +2856,18 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 	if (InvestigateAssetName.Len())
 	{
 		FAsyncRenderAssetStreamingData& StreamingData = AsyncWork->GetTask().StreamingData;
-		StreamingData.Init(CurrentViewInfos, LastWorldUpdateTime, LevelRenderAssetManagers, DynamicComponentManager);
+		
+		FSimpleStreamableAssetManager::FScopedLock ScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), FSimpleStreamableAssetManager::IsEnabled());
+		if (FSimpleStreamableAssetManager::IsEnabled())
+		{
+			FSimpleStreamableAssetManager::Process();
+			StreamingData.Init(CurrentViewInfos, LastWorldUpdateTime);
+		}
+		else
+		{
+			StreamingData.Init(CurrentViewInfos, LastWorldUpdateTime, LevelRenderAssetManagers, DynamicComponentManager);
+		}
+
 		StreamingData.ComputeViewInfoExtras(Settings);
 		StreamingData.UpdateBoundSizes_Async(Settings);
 
@@ -3081,4 +3187,23 @@ bool FRenderAssetStreamingManager::Exec( UWorld* InWorld, const TCHAR* Cmd, FOut
 #endif // !UE_BUILD_SHIPPING
 
 	return false;
+}
+
+void FRenderAssetStreamingManager::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	/* [Note] UStreamableRenderAsset is registering/unregistering from manager
+	 * during the creation/destruction - providing reference to GC will prevent
+	 * Asset destruction -> unregistration but in rare case of background task
+	 * FRenderAssetStreamingMipCalcTask::DoWork when in spans for more than one frame
+	 * it might try touch Asset that just has been removed so to prevent this
+	 * we provide GC with referenced assets only if there is a background task running
+	 */
+	if(!AsyncWork->IsDone())
+	{
+		Collector.AddReferencedObjects(ReferencedRenderAssets);
+	}
+}
+FString FRenderAssetStreamingManager::GetReferencerName() const
+{
+	return FString(TEXT("FRenderAssetStreamingManager"));
 }

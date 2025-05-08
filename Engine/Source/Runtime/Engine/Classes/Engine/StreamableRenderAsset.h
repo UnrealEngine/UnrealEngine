@@ -290,7 +290,10 @@ protected:
 	/** FStreamingRenderAsset index used by the texture streaming system. */
 	UPROPERTY(transient, duplicatetransient, NonTransactional)
 	int32 StreamingIndex = INDEX_NONE;
-
+	
+	friend class FAsyncRenderAssetStreamingData;
+	friend class FSimpleStreamableAssetManager;
+	int32 SimpleStreamableAssetManagerIndex = INDEX_NONE;
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LevelOfDetail, AssetRegistrySearchable, AdvancedDisplay)
 	uint8 NeverStream : 1;

@@ -94,6 +94,8 @@ public:
 
 	ENGINE_API virtual bool GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const override;
 
+	ENGINE_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
+
 protected:
 	UE_DEPRECATED(5.6, "Provide FStaticMeshSection, IndexBuffer and AdditionalIndexBuffers instead of LODIndex, etc.")
 	ENGINE_API uint32 SetMeshElementGeometrySource(
@@ -212,11 +214,10 @@ protected:
 			/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy on each mesh. */
 			HHitProxy* HitProxy = nullptr;
 		#endif
-
-		#if WITH_EDITORONLY_DATA
+			
 			// The material index from the component. Used by the texture streaming accuracy viewmodes.
 			int32 MaterialIndex = 0;
-		#endif
+			
 			/** The overlay material with which to render a second time this section. */
 			UMaterialInterface* OverlayMaterial = nullptr;
 		};

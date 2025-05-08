@@ -15,7 +15,8 @@ public:
 	bool IsUnreachable() const override;
 	UWorld* GetWorld() const override;
 	FSceneInterface* GetScene() const override;
-	FPrimitiveSceneProxy* GetSceneProxy() const override;	
+	FPrimitiveSceneProxy* GetSceneProxy() const override;
+	void GetStreamableRenderAssetInfo(TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const override;
 	void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const;
 	void MarkRenderStateDirty() override;
 	void DestroyRenderState() override;

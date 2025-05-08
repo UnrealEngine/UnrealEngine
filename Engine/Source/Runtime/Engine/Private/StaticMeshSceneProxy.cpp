@@ -41,6 +41,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineModule.h"
 #include "MeshPaintVisualize.h"
+#include "ShadowMap.h"
 #include "VT/MeshPaintVirtualTexture.h"
 #include "TextureResource.h"
 
@@ -282,6 +283,9 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 
 	// Static meshes can write to runtime virtual texture if they are set to do so.
 	bSupportsRuntimeVirtualTexture = true;
+
+	// True by constructors of proxy types whitch support gathering of UStreamableAssets
+	bImplementsStreamableAssetGathering = true;
 
 	bEvaluateWorldPositionOffset = InProxyDesc.bEvaluateWorldPositionOffset;
 
@@ -537,6 +541,69 @@ bool FStaticMeshSceneProxy::GetInstanceWorldPositionOffsetDisableDistance(float&
 {
 	OutWPODisableDistance = WPODisableDistance;
 	return WPODisableDistance > 0.0f;
+}
+
+void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
+{
+	FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num);
+	LevelContext.SetForceNoUseBuiltData(true);
+	
+	for (const FLODInfo& LOD : LODs)
+	{
+		for (const FLODInfo::FSectionInfo Section : LOD.Sections)
+		{
+			if (const UMaterialInterface* ShadingMaterial = Section.Material)
+			{
+				constexpr bool bIsValidTextureStreamingBuiltData = false;
+				const static FMeshUVChannelInfo Fallback(1.0f);
+				// If no material assigned to mesh it will return null - lets use fallback in those cases 
+				const FMeshUVChannelInfo* UVChannelData = StaticMesh->GetUVChannelData(Section.MaterialIndex);
+
+				FPrimitiveMaterialInfo MaterialData;
+				MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
+				MaterialData.UVChannelData = UVChannelData ? UVChannelData : &Fallback;
+				MaterialData.Material = ShadingMaterial;
+		
+				LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, InPrimitiveBounds.SphereRadius, OutStreamableRenderAssets, bIsValidTextureStreamingBuiltData, nullptr);
+			}
+		}
+
+		if (const FLightMap* LightMap = LOD.GetLightMap())
+		{
+			if (const FLightMap2D* LightMap2D = LightMap->GetLightMap2D())
+			{
+				uint32 LightMapIndex = AllowHighQualityLightmaps(GetScene().GetFeatureLevel()) ? 0 : 1;
+				const FVector2D& Scale = LightMap2D->GetCoordinateScale();
+				if (LightMap2D->IsValid(LightMapIndex) && Scale.X > UE_SMALL_NUMBER && Scale.Y > UE_SMALL_NUMBER)
+				{
+					const float TexelFactor = StaticMesh->GetLightmapUVDensity() / FMath::Min(Scale.X, Scale.Y);
+					OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo{const_cast<UTexture2D*>(LightMap2D->GetTexture(LightMapIndex)), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity});
+					OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo{LightMap2D->GetAOMaterialMaskTexture(), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity});
+					OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo{LightMap2D->GetSkyOcclusionTexture(), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity});
+				}
+			}
+		}
+
+		if (const FShadowMap* ShadowMap = LOD.GetShadowMap())
+		{
+			if (const FShadowMap2D* ShadowMap2D = ShadowMap->GetShadowMap2D())
+			{
+				const FVector2D& Scale = ShadowMap2D->GetCoordinateScale();
+				const float TexelFactor = StaticMesh->GetLightmapUVDensity() / FMath::Min(Scale.X, Scale.Y);
+				if (Scale.X > UE_SMALL_NUMBER && Scale.Y > UE_SMALL_NUMBER)
+				{
+					OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo{const_cast<UTexture2D*>(ShadowMap2D->GetTexture()), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity});
+				}
+			}
+		}
+	}
+	
+	if (StaticMesh->RenderResourceSupportsStreaming() && (StaticMesh->GetRenderAssetType() == EStreamableRenderAssetType::StaticMesh))
+	{
+		const FBoxSphereBounds& ProxyBounds = GetBounds();
+		const float TexelFactor = ForcedLodModel > 0 ? - (StaticMesh->GetRenderData()->LODResources.Num() - ForcedLodModel + 1) : ProxyBounds.SphereRadius * 2.0f;
+		OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo(const_cast<UStaticMesh*>(StaticMesh), ProxyBounds, TexelFactor, PackedRelativeBox_Identity, true, false));
+	}
 }
 
 FStaticMeshSceneProxy::~FStaticMeshSceneProxy()
@@ -2459,10 +2526,8 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		// Determine the material applied to this element of the LOD.
 		SectionInfo.Material = InProxyDesc.GetMaterial(Section.MaterialIndex);
 		SectionInfo.OverlayMaterial = FMaterialOverlayHelper::GetOverlayMaterial(ProxyMaterialSlotsOverlayMaterial, Section.MaterialIndex);
-#if WITH_EDITORONLY_DATA
 		SectionInfo.MaterialIndex = Section.MaterialIndex;
-#endif
-
+		
 		if (bForceDefaultMaterial || (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material)))
 		{
 			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);

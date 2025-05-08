@@ -274,6 +274,7 @@ protected:
 	virtual UWorld* GetWorld() const override;
 	virtual FSceneInterface* GetScene() const override;
 	virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
+	virtual void GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& ) const override {} 
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 	virtual void MarkRenderStateDirty() override;
 	virtual void DestroyRenderState() override;

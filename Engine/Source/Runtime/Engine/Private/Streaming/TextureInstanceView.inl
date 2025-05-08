@@ -6,7 +6,7 @@ TextureInstanceView.h: Definitions of classes used for texture streaming.
 
 #pragma once
 
-FRenderAssetInstanceView::FBounds4::FBounds4()
+FBounds4::FBounds4()
 :	OriginX( 0, 0, 0, 0 )
 ,	OriginY( 0, 0, 0, 0 )
 ,	OriginZ( 0, 0, 0, 0 )
@@ -25,7 +25,7 @@ FRenderAssetInstanceView::FBounds4::FBounds4()
 {
 }
 
-void FRenderAssetInstanceView::FBounds4::Clear(int32 Index)
+void FBounds4::Clear(int32 Index)
 {
 	check(Index >= 0 && Index < 4);
 
@@ -46,7 +46,7 @@ void FRenderAssetInstanceView::FBounds4::Clear(int32 Index)
 	LastRenderTime.Component(Index) = -FLT_MAX;
 }
 
-void FRenderAssetInstanceView::FBounds4::OffsetBounds(int32 Index, const FVector& Offset)
+void FBounds4::OffsetBounds(int32 Index, const FVector& Offset)
 {
 	check(Index >= 0 && Index < 4);
 
@@ -55,14 +55,14 @@ void FRenderAssetInstanceView::FBounds4::OffsetBounds(int32 Index, const FVector
 	OriginZ.Component(Index) += Offset.Z;
 }
 
-void FRenderAssetInstanceView::FBounds4::UpdateLastRenderTime(int32 Index, float InLastRenderTime)
+void FBounds4::UpdateLastRenderTime(int32 Index, float InLastRenderTime)
 {
 	check(Index >= 0 && Index < 4);
 
 	LastRenderTime.Component(Index) = InLastRenderTime;
 }
 
-void FRenderAssetInstanceView::FBounds4::UpdateMaxDrawDistanceSquared(int32 Index, float InMaxRangeSq)
+void FBounds4::UpdateMaxDrawDistanceSquared(int32 Index, float InMaxRangeSq)
 {
 	check(Index >= 0 && Index < 4);
 	MaxRangeSq.Component(Index) = InMaxRangeSq;

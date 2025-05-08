@@ -18,69 +18,95 @@ struct FRenderAssetStreamingSettings;
 
 #define MAX_TEXTURE_SIZE (float(1 << (MAX_TEXTURE_MIP_COUNT - 1)))
 
+
+// The bounds are into their own arrays to allow SIMD-friendly processing
+struct FBounds4
+{
+	FORCEINLINE FBounds4();
+
+	/** X coordinates for the bounds origin of 4 texture/mesh instances */
+	FVector4 OriginX;
+	/** Y coordinates for the bounds origin of 4 texture/mesh instances */
+	FVector4 OriginY;
+	/** Z coordinates for the bounds origin of 4 texture/mesh instances */
+	FVector4 OriginZ;
+
+	/** X coordinates for used to compute the distance condition between min and max */
+	FVector4 RangeOriginX;
+	/** Y coordinates for used to compute the distance condition between min and max */
+	FVector4 RangeOriginY;
+	/** Z coordinates for used to compute the distance condition between min and max */
+	FVector4 RangeOriginZ;
+
+	/** X size of the bounds box extent of 4 texture/mesh instances */
+	FVector4f ExtentX;
+	/** Y size of the bounds box extent of 4 texture/mesh instances */
+	FVector4f ExtentY;
+	/** Z size of the bounds box extent of 4 texture/mesh instances */
+	FVector4f ExtentZ;
+
+	/** Sphere radii for the bounding sphere of 4 texture/mesh static instances or component scale for dynamic instances */
+	FVector4f RadiusOrComponentScale;
+
+	/** The relative box the bound was computed with. Aligned to be interpreted as FVector4  */
+	MS_ALIGN(16) FUintVector4 PackedRelativeBox;
+
+	/** Minimal distance (between the bounding sphere origin and the view origin) for which this entry is valid */
+	FVector4f MinDistanceSq;
+	/** Minimal range distance (between the bounding sphere origin and the view origin) for which this entry is valid */
+	FVector4f MinRangeSq;
+	/** Maximal range distance (between the bounding sphere origin and the view origin) for which this entry is valid */
+	FVector4f MaxRangeSq;
+
+	/** Last visibility time for this bound, used for priority */
+	FVector4f LastRenderTime; //(FApp::GetCurrentTime() - Component->LastRenderTime);
+
+
+	void Set(int32 Index, const FBoxSphereBounds& Bounds, uint32 InPackedRelativeBox, float LastRenderTime, const FVector& RangeOrigin, float MinDistanceSq, float MinRangeSq, float MaxRangeSq);
+	void UnpackBounds(int32 Index, const UPrimitiveComponent* Component);
+	void FullUpdate(int32 Index, const FVector& NewOrigin, const FVector& NewBoxExtent, float NewSphereRadius, float LastRenderTime);
+	FORCEINLINE void UpdateLastRenderTime(int32 Index, float LastRenderTime);
+	FORCEINLINE void UpdateMaxDrawDistanceSquared(int32 Index, float InMaxRangeSq);
+
+	// Clears entry between 0 and 4
+	FORCEINLINE void Clear(int32 Index);
+
+	FORCEINLINE void OffsetBounds(int32 Index, const FVector& Offset);
+};
+
+struct FBoundsViewInfo
+{
+	/** The biggest normalized size (ScreenSize / Distance) accross all view.*/
+	float MaxNormalizedSize;
+	/*
+	 * The biggest normalized size accross all view for visible instances only.
+	 * Visible instances are the one that are in range and also that have been seen recently.
+	 */
+	float MaxNormalizedSize_VisibleOnly;
+	/** A custom per component scale applied to the texel factor. */
+	float ComponentScale;
+};
+
+struct FStreamingViewInfoExtra
+{
+	// The screen size factor including the view boost.
+	float ScreenSizeFloat;
+
+	// The extra view boost for visible primitive (if ViewInfo.BoostFactor > "r.Streaming.MaxHiddenPrimitiveViewBoost").
+	float ExtraBoostForVisiblePrimitiveFloat;
+};
+
+typedef TArray<FStreamingViewInfoExtra, TInlineAllocator<4>> FStreamingViewInfoExtraArray;
+
 // Main Thread Job Requirement : find all instance of a component and update it's bound.
 // Threaded Job Requirement : get the list of instance texture or mesh easily from the list of 
 
 // A constant view on the relationship between textures/meshes, components and bounds. 
 // Has everything needed for the worker task to compute the required size per texture/mesh.
+
 class FRenderAssetInstanceView : public FRefCountedObject
 {
 public:
-
-	// The bounds are into their own arrays to allow SIMD-friendly processing
-	struct FBounds4
-	{
-		FORCEINLINE FBounds4();
-
-		/** X coordinates for the bounds origin of 4 texture/mesh instances */
-		FVector4 OriginX;
-		/** Y coordinates for the bounds origin of 4 texture/mesh instances */
-		FVector4 OriginY;
-		/** Z coordinates for the bounds origin of 4 texture/mesh instances */
-		FVector4 OriginZ;
-
-		/** X coordinates for used to compute the distance condition between min and max */
-		FVector4 RangeOriginX;
-		/** Y coordinates for used to compute the distance condition between min and max */
-		FVector4 RangeOriginY;
-		/** Z coordinates for used to compute the distance condition between min and max */
-		FVector4 RangeOriginZ;
-
-		/** X size of the bounds box extent of 4 texture/mesh instances */
-		FVector4f ExtentX;
-		/** Y size of the bounds box extent of 4 texture/mesh instances */
-		FVector4f ExtentY;
-		/** Z size of the bounds box extent of 4 texture/mesh instances */
-		FVector4f ExtentZ;
-
-		/** Sphere radii for the bounding sphere of 4 texture/mesh static instances or component scale for dynamic instances */
-		FVector4f RadiusOrComponentScale;
-
-		/** The relative box the bound was computed with. Aligned to be interpreted as FVector4  */
-		MS_ALIGN(16) FUintVector4 PackedRelativeBox;
-
-		/** Minimal distance (between the bounding sphere origin and the view origin) for which this entry is valid */
-		FVector4f MinDistanceSq;
-		/** Minimal range distance (between the bounding sphere origin and the view origin) for which this entry is valid */
-		FVector4f MinRangeSq;
-		/** Maximal range distance (between the bounding sphere origin and the view origin) for which this entry is valid */
-		FVector4f MaxRangeSq;
-
-		/** Last visibility time for this bound, used for priority */
-		FVector4f LastRenderTime; //(FApp::GetCurrentTime() - Component->LastRenderTime);
-
-
-		void Set(int32 Index, const FBoxSphereBounds& Bounds, uint32 InPackedRelativeBox, float LastRenderTime, const FVector& RangeOrigin, float MinDistanceSq, float MinRangeSq, float MaxRangeSq);
-		void UnpackBounds(int32 Index, const UPrimitiveComponent* Component);
-		void FullUpdate(int32 Index, const FVector& NewOrigin, const FVector& NewBoxExtent, float NewSphereRadius, float LastRenderTime);
-		FORCEINLINE void UpdateLastRenderTime(int32 Index, float LastRenderTime);
-		FORCEINLINE void UpdateMaxDrawDistanceSquared(int32 Index, float InMaxRangeSq);
-
-		// Clears entry between 0 and 4
-		FORCEINLINE void Clear(int32 Index);
-
-		FORCEINLINE void OffsetBounds(int32 Index, const FVector& Offset);
-	};
 
 	struct FElement
 	{
@@ -191,6 +217,7 @@ public:
 
 	FORCEINLINE int32 NumBounds4() const { return Bounds4.Num(); }
 	FORCEINLINE const FBounds4& GetBounds4(int32 Bounds4Index ) const {  return Bounds4[Bounds4Index]; }
+	FORCEINLINE TConstArrayView<FBounds4> GetBoundsView() const {  return Bounds4; }
 
 	FORCEINLINE FRenderAssetLinkIterator GetElementIterator(const UStreamableRenderAsset* InTexture ) {  return FRenderAssetLinkIterator(*this, InTexture); }
 	FORCEINLINE FRenderAssetLinkConstIterator GetElementIterator(const UStreamableRenderAsset* InTexture ) const {  return FRenderAssetLinkConstIterator(*this, InTexture); }
@@ -231,17 +258,6 @@ protected:
 	/** Max texel factor across all elements. Used for early culling */
 	float MaxTexelFactor;
 };
-
-struct FStreamingViewInfoExtra
-{
-	// The screen size factor including the view boost.
-	float ScreenSizeFloat;
-
-	// The extra view boost for visible primitive (if ViewInfo.BoostFactor > "r.Streaming.MaxHiddenPrimitiveViewBoost").
-	float ExtraBoostForVisiblePrimitiveFloat;
-};
-
-typedef TArray<FStreamingViewInfoExtra, TInlineAllocator<4>> FStreamingViewInfoExtraArray;
 
 // Data used to compute visibility
 class FRenderAssetInstanceAsyncView
@@ -295,19 +311,6 @@ private:
 
 	TRefCountPtr<const FRenderAssetInstanceView> View;
 
-	struct FBoundsViewInfo
-	{
-		/** The biggest normalized size (ScreenSize / Distance) accross all view.*/
-		float MaxNormalizedSize;
-		/*
-		 * The biggest normalized size accross all view for visible instances only.
-		 * Visible instances are the one that are in range and also that have been seen recently.
-		 */
-		float MaxNormalizedSize_VisibleOnly;
-		/** A custom per component scale applied to the texel factor. */
-		float ComponentScale;
-	};
-
 	// Normalized Texel Factors for each bounds and view. This is the data built by ComputeBoundsViewInfos
 	// @TODO : store data for different views continuously to improve reads.
 	TArray<FBoundsViewInfo> BoundsViewInfo;
@@ -315,12 +318,24 @@ private:
 	/** The max possible size (conservative) across all elements of this view. */
 	float MaxLevelRenderAssetScreenSize;
 
-	void ProcessElement(
+public:
+	static void UpdateBoundSizes(
+		const TArray<FStreamingViewInfo>& ViewInfos,
+		const FStreamingViewInfoExtraArray& ViewInfoExtras,
+		float LastUpdateTime,
+		float MaxTexelFactor,
+		const FRenderAssetStreamingSettings& Settings,
+		const TConstArrayView<FBounds4>& Bounds,
+		TArray<FBoundsViewInfo>& OutBoundsViewInfos,
+		float& OutMaxLevelRenderAssetScreenSize
+		);
+
+	static void ProcessElement(
 		EStreamableRenderAssetType AssetType,
 		const FBoundsViewInfo& BoundsVieWInfo,
 		float TexelFactor,
 		bool bForceLoad,
 		float& MaxSize,
 		float& MaxSize_VisibleOnly,
-		int32& MaxNumForcedLODs) const;
+		int32& MaxNumForcedLODs);
 };

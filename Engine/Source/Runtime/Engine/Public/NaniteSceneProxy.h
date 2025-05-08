@@ -253,6 +253,7 @@ public:
 		bHasDynamicDisplacement = false;
 		bReverseCulling = false;
 		bHasPerClusterDisplacementFallbackRaster = false;
+		bImplementsStreamableAssetGathering = true;
 	#if WITH_EDITOR
 		bHasSelectedInstances = false;
 	#endif
@@ -268,6 +269,7 @@ public:
 		bHasDynamicDisplacement = false;
 		bReverseCulling = false;
 		bHasPerClusterDisplacementFallbackRaster = false;
+		bImplementsStreamableAssetGathering = true;
 	#if WITH_EDITOR
 		bHasSelectedInstances = false;
 	#endif
@@ -354,6 +356,7 @@ public:
 	inline void SetRayTracingDataOffset(uint32 InRayTracingDataOffset) { RayTracingDataOffset = InRayTracingDataOffset; }
 	inline uint32 GetRayTracingDataOffset() const { return RayTracingDataOffset; }
 
+	ENGINE_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
 #if WITH_EDITOR
 	inline const TConstArrayView<const FHitProxyId> GetHitProxyIds() const
 	{
@@ -440,7 +443,8 @@ public:
 	ENGINE_API virtual SIZE_T GetTypeHash() const override;
 	ENGINE_API virtual FPrimitiveViewRelevance	GetViewRelevance(const FSceneView* View) const override;
 	ENGINE_API virtual void GetLightRelevance(const FLightSceneProxy* LightSceneProxy, bool& bDynamic, bool& bRelevant, bool& bLightMapped, bool& bShadowMapped) const override;
-
+	ENGINE_API virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const override;
+	
 #if WITH_EDITOR
 	ENGINE_API virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component,TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
 	ENGINE_API virtual HHitProxy* CreateHitProxies(IPrimitiveComponent* ComponentInterface,TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;

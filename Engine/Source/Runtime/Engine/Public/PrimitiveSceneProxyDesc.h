@@ -49,6 +49,7 @@ struct FPrimitiveSceneProxyDesc
 		bRenderCustomDepth = false;
 		bVisibleInSceneCaptureOnly = false;
 		bHiddenInSceneCapture = false;
+		bForceMipStreaming = false;
 		bRayTracingFarField = false;
 		bIsVisible = true;
 		bIsVisibleEditor = true;
@@ -122,6 +123,7 @@ struct FPrimitiveSceneProxyDesc
 	uint32 bRenderCustomDepth : 1;
 	uint32 bVisibleInSceneCaptureOnly : 1;
 	uint32 bHiddenInSceneCapture : 1;
+	uint32 bForceMipStreaming : 1;
 	uint32 bRayTracingFarField : 1;
 	uint32 bHoldout : 1;
 	uint32 bIsFirstPerson : 1;

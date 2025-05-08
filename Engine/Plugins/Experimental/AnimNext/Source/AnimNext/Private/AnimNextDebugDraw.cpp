@@ -22,6 +22,9 @@ FAnimNextDebugSceneProxy::FAnimNextDebugSceneProxy(const FPrimitiveSceneProxyDes
 	: FPrimitiveSceneProxy(InProxyDesc)
 {
 	bWillEverBeLit = false;
+
+	// We do not use any streamable assets, no override is needed for Gathering
+	bImplementsStreamableAssetGathering = true;
 }
 
 SIZE_T FAnimNextDebugSceneProxy::GetTypeHash() const

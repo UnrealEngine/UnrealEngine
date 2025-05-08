@@ -6,6 +6,8 @@ TextureInstanceTask.cpp: Definitions of classes used for texture streaming.
 
 #include "Streaming/TextureInstanceTask.h"
 
+#include "Streaming/SimpleStreamableAssetManager.h"
+
 namespace RenderAssetInstanceTask {
 
 FRefreshVisibility::FRefreshVisibility(const FOnWorkDone& InOnWorkDoneDelegate)
@@ -177,6 +179,13 @@ void FDoWorkTask::DoWork()
 {
 	LLM_SCOPE(ELLMTag::Textures);
 	TRACE_CPUPROFILER_EVENT_SCOPE(RenderAssetInstanceTask);
+
+	if(FSimpleStreamableAssetManager::IsEnabled())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSimpleStreamableAssetManager);
+		FSimpleStreamableAssetManager::FScopedLock ScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), FSimpleStreamableAssetManager::IsEnabled());
+		FSimpleStreamableAssetManager::Process();
+	}
 
 	// The order of execution is important in case other tasks need to sync.
 	{

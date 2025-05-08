@@ -64,6 +64,8 @@
 #include "PhysicsEngine/BodySetup.h"
 #endif
 
+#include "ShadowMap.h"
+#include "UnrealEngine.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
@@ -3524,4 +3526,66 @@ void GetNaniteResourcesSizeEx(const TPimplPtr<Nanite::FResources>& InResources, 
 void GetNaniteResourcesSizeEx(const Nanite::FResources& InResources, FResourceSizeEx& CumulativeResourceSize)
 {
 	InResources.GetResourceSizeEx(CumulativeResourceSize);
+}
+
+void Nanite::FSceneProxyBase::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
+{
+	FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num);
+	LevelContext.SetForceNoUseBuiltData(true);
+		
+	for (const FMaterialSection& Section : MaterialSections)
+	{
+		if (const UMaterialInterface* ShadingMaterial = Section.ShadingMaterialProxy->GetMaterialInterface())
+		{
+			constexpr bool bIsValidTextureStreamingBuiltData = false;
+
+			FMeshUVChannelInfo UVChannelData;
+			UVChannelData.bInitialized = true;
+			UVChannelData.LocalUVDensities[0] = Section.LocalUVDensities[0];
+			UVChannelData.LocalUVDensities[1] = Section.LocalUVDensities[1];
+			UVChannelData.LocalUVDensities[2] = Section.LocalUVDensities[2];
+			UVChannelData.LocalUVDensities[3] = Section.LocalUVDensities[3];			
+
+			FPrimitiveMaterialInfo MaterialData;
+			MaterialData.PackedRelativeBox = PackedRelativeBox_Identity;
+			MaterialData.UVChannelData = &UVChannelData;
+			MaterialData.Material = ShadingMaterial;
+			
+			LevelContext.ProcessMaterial(InPrimitiveBounds, MaterialData, 1.0f, OutStreamableRenderAssets, bIsValidTextureStreamingBuiltData, nullptr);
+		}
+	}
+}
+
+void Nanite::FSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
+{
+	Super::GetStreamableRenderAssetInfo(InPrimitiveBounds, OutStreamableRenderAssets);
+	
+	if (const FLightMap* LightMap = MeshInfo.GetLightMap())
+	{
+		if (const FLightMap2D* LightMap2D = LightMap->GetLightMap2D())
+		{
+			uint32 LightMapIndex = AllowHighQualityLightmaps(GetScene().GetFeatureLevel()) ? 0 : 1;
+			const FVector2D& Scale = LightMap2D->GetCoordinateScale();
+			if (LightMap2D->IsValid(LightMapIndex) && Scale.X > UE_SMALL_NUMBER && Scale.Y > UE_SMALL_NUMBER)
+			{
+				const float TexelFactor = StaticMesh->GetLightmapUVDensity() / FMath::Min(Scale.X, Scale.Y);
+				OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo{const_cast<UTexture2D*>(LightMap2D->GetTexture(LightMapIndex)), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity});
+				OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo{LightMap2D->GetAOMaterialMaskTexture(), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity});
+				OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo{LightMap2D->GetSkyOcclusionTexture(), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity});
+			}
+		}
+	}
+
+	if (const FShadowMap* ShadowMap = MeshInfo.GetShadowMap())
+	{
+		if (const FShadowMap2D* ShadowMap2D = ShadowMap->GetShadowMap2D())
+		{
+			const FVector2D& Scale = ShadowMap2D->GetCoordinateScale();
+			const float TexelFactor = StaticMesh->GetLightmapUVDensity() / FMath::Min(Scale.X, Scale.Y);
+			if (Scale.X > UE_SMALL_NUMBER && Scale.Y > UE_SMALL_NUMBER)
+			{
+				OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo{const_cast<UTexture2D*>(ShadowMap2D->GetTexture()), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity});
+			}
+		}
+	}
 }

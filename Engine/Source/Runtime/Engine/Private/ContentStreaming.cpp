@@ -22,6 +22,7 @@
 #include "AutoRTFM.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/MetadataTrace.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 
 #if WITH_EDITOR
 #include "AudioDevice.h"
@@ -813,10 +814,20 @@ FStreamingManagerCollection::FStreamingManagerCollection()
 
 	VirtualTextureStreamingManager = new FVirtualTextureChunkStreamingManager();
 	AddStreamingManager(VirtualTextureStreamingManager);
+
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		FSimpleStreamableAssetManager::Init();
+	}
 }
 
 FStreamingManagerCollection::~FStreamingManagerCollection()
 {
+	if (FSimpleStreamableAssetManager::IsEnabled())
+	{
+		FSimpleStreamableAssetManager::Shutdown();
+	}
+	
 	if (NaniteCoarseMeshStreamingManager)
 	{
 		RemoveStreamingManager(NaniteCoarseMeshStreamingManager);

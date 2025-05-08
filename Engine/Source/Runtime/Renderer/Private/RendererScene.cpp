@@ -116,6 +116,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "Shadows/ShadowScene.h"
 #include "VariableRateShadingImageManager.h"
+#include "Streaming/SimpleStreamableAssetManager.h"
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -1413,7 +1414,12 @@ void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 		INC_DWORD_STAT_BY( STAT_GameToRendererMallocTotal, PrimitiveSceneProxy->GetMemoryFootprint() + PrimitiveSceneInfo->GetMemoryFootprint() );
 
 		// Verify the primitive is valid
-		VerifyProperPIEScene(ToUObject(Primitive), World);		
+		VerifyProperPIEScene(ToUObject(Primitive), World);
+		
+		if (FSimpleStreamableAssetManager::IsEnabled())
+		{
+			FSimpleStreamableAssetManager::Register(FSimpleStreamableAssetManager::FRegister(PrimitiveSceneProxy, Primitive));
+		}
 
 		// Increment the attachment counter, the primitive is about to be attached to the scene.
 		SceneData.AttachmentCounter.Increment();
@@ -1617,6 +1623,22 @@ void FScene::UpdatePrimitiveTransformInternal(T* Primitive)
 								UpdateParams.AttachmentRootPosition,
 								UpdateParams.PreviousTransform
 							);
+							if (FSimpleStreamableAssetManager::IsEnabled())
+							{
+								const FPrimitiveSceneProxy* SceneProxy = UpdateParams.PrimitiveSceneProxy;
+								FSimpleStreamableAssetManager::Update(
+									FSimpleStreamableAssetManager::FUpdate
+									{
+										SceneProxy,
+										SceneProxy->SimpleStreamableAssetManagerIndex,
+										UpdateParams.WorldBounds,
+										SceneProxy->GetMinDrawDistance(),
+										SceneProxy->GetMaxDrawDistance(),
+										SceneProxy->PrimitiveSceneInfo->LastRenderTime,
+										SceneProxy->IsForceMipStreaming()
+									}
+								);
+							}
 						}
 					);
 				}
@@ -1661,6 +1683,22 @@ void FScene::FinishUpdatePrimitiveTransform()
 						UpdateParams.AttachmentRootPosition,
 						UpdateParams.PreviousTransform
 					);
+					if (FSimpleStreamableAssetManager::IsEnabled())
+					{
+						const FPrimitiveSceneProxy* SceneProxy = UpdateParams.PrimitiveSceneProxy;
+						FSimpleStreamableAssetManager::Update(
+							FSimpleStreamableAssetManager::FUpdate
+							{
+								SceneProxy,
+								SceneProxy->SimpleStreamableAssetManagerIndex,
+								UpdateParams.WorldBounds,
+								SceneProxy->GetMinDrawDistance(),
+								SceneProxy->GetMaxDrawDistance(),
+								SceneProxy->GetPrimitiveSceneInfo()->LastRenderTime,
+								SceneProxy->IsForceMipStreaming()
+							}
+						);
+					}
 				}
 			}
 		);
@@ -1944,6 +1982,11 @@ void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 		FPrimitiveSceneProxy* PrimitiveSceneProxy = Primitive->GetSceneProxy();
 		if (PrimitiveSceneProxy)
 		{
+			if (FSimpleStreamableAssetManager::IsEnabled())
+			{
+				FSimpleStreamableAssetManager::Unregister(FSimpleStreamableAssetManager::FUnregister{ PrimitiveSceneProxy });
+			}
+			
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
 
 			// Disassociate the primitive's scene proxy.
@@ -1990,6 +2033,11 @@ void FScene::BatchRemovePrimitives(TArray<FPrimitiveSceneProxy*>&& InPrimitives)
 		{
 			for (FPrimitiveSceneProxy* PrimitiveSceneProxy : InPrimitives)
 			{
+				if (FSimpleStreamableAssetManager::IsEnabled())
+				{
+					FSimpleStreamableAssetManager::Unregister(FSimpleStreamableAssetManager::FUnregister{ PrimitiveSceneProxy });
+				}
+
 				RemovePrimitiveSceneInfo_RenderThread(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
 				PrimitiveSceneProxy->DestroyRenderThreadResources();
 			}

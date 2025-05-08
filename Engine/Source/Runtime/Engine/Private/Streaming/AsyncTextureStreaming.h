@@ -29,6 +29,10 @@ public:
 		TArray<FLevelRenderAssetManager*>& LevelStaticInstanceManagers,
 		FDynamicRenderAssetInstanceManager& DynamicComponentManager);
 
+	void Init(
+		TArray<FStreamingViewInfo> InViewInfos,
+		float InLastUpdateTime);
+
 	void ComputeViewInfoExtras(const FRenderAssetStreamingSettings& Settings);
 
 	/** Update everything internally so to allow calls to CalcWantedMips */

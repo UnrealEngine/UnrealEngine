@@ -5436,6 +5436,12 @@ void FActorPrimitiveComponentInterface::GetUsedMaterials(TArray<UMaterialInterfa
 	UPrimitiveComponent::GetPrimitiveComponent(this)->GetUsedMaterials(OutMaterials, bGetDebugMaterials);
 }
 
+void FActorPrimitiveComponentInterface::GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const
+{
+	FStreamingTextureLevelContext LevelContext{EMaterialQualityLevel::Num,UPrimitiveComponent::GetPrimitiveComponent(this)}; 
+	UPrimitiveComponent::GetPrimitiveComponent(this)->GetStreamingRenderAssetInfo(LevelContext, StreamableRenderAssets);
+}
+
 void FActorPrimitiveComponentInterface::MarkRenderStateDirty()
 {
 	UPrimitiveComponent::GetPrimitiveComponent(this)->MarkRenderStateDirty();

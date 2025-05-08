@@ -10,7 +10,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
 
-void FRenderAssetInstanceView::FBounds4::Set(int32 Index, const FBoxSphereBounds& Bounds, uint32 InPackedRelativeBox, float InLastRenderTime, const FVector& RangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq)
+void FBounds4::Set(int32 Index, const FBoxSphereBounds& Bounds, uint32 InPackedRelativeBox, float InLastRenderTime, const FVector& RangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq)
 {
 	check(Index >= 0 && Index < 4);
 
@@ -31,7 +31,7 @@ void FRenderAssetInstanceView::FBounds4::Set(int32 Index, const FBoxSphereBounds
 	LastRenderTime.Component(Index) = InLastRenderTime;
 }
 
-void FRenderAssetInstanceView::FBounds4::UnpackBounds(int32 Index, const UPrimitiveComponent* Component)
+void FBounds4::UnpackBounds(int32 Index, const UPrimitiveComponent* Component)
 {
 	check(Component);
 	check(Index >= 0 && Index < 4);
@@ -63,7 +63,7 @@ void FRenderAssetInstanceView::FBounds4::UnpackBounds(int32 Index, const UPrimit
 }
 
 /** Dynamic Path, this needs to reset all members since the dynamic data is rebuilt from scratch every update (the previous data is given to the async task) */
-void FRenderAssetInstanceView::FBounds4::FullUpdate(int32 Index, const FVector& NewOrigin, const FVector& NewBoxExtent, float NewSphereRadius, float InLastRenderTime)
+void FBounds4::FullUpdate(int32 Index, const FVector& NewOrigin, const FVector& NewBoxExtent, float NewSphereRadius, float InLastRenderTime)
 {
 	check(Index >= 0 && Index < 4);
 
@@ -269,24 +269,46 @@ void FRenderAssetInstanceAsyncView::UpdateBoundSizes_Async(
 	float LastUpdateTime,
 	const FRenderAssetStreamingSettings& Settings)
 {
+	if (!View.IsValid())
+	{
+		return;
+	}
+	
+	UpdateBoundSizes(ViewInfos,ViewInfoExtras,
+		LastUpdateTime,
+		View->GetMaxTexelFactor(),
+		Settings,
+		View->GetBoundsView(),
+		BoundsViewInfo,
+		MaxLevelRenderAssetScreenSize);
+}
+
+void FRenderAssetInstanceAsyncView::UpdateBoundSizes(
+	const TArray<FStreamingViewInfo>& ViewInfos,
+	const FStreamingViewInfoExtraArray& ViewInfoExtras,
+	float LastUpdateTime,
+	float MaxTexelFactor,
+	const FRenderAssetStreamingSettings& Settings,
+	const TConstArrayView<FBounds4>& Bounds4,
+	TArray<FBoundsViewInfo>& OutBoundsViewInfos,
+	float& OutMaxLevelRenderAssetScreenSize)
+{
 	check(ViewInfos.Num() == ViewInfoExtras.Num());
 
-	if (!View.IsValid())  return;
-
 	const int32 NumViews = ViewInfos.Num();
-	const int32 NumBounds4 = View->NumBounds4();
+	const int32 NumBounds4 = Bounds4.Num();
 
 	const VectorRegister LastUpdateTime4 = VectorSet(LastUpdateTime, LastUpdateTime, LastUpdateTime, LastUpdateTime);
 
-	BoundsViewInfo.Empty(NumBounds4 * 4);
-	BoundsViewInfo.AddUninitialized(NumBounds4 * 4);
+	OutBoundsViewInfos.Empty(NumBounds4 * 4);
+	OutBoundsViewInfos.AddUninitialized(NumBounds4 * 4);
 
 	// Max normalized size from all elements
 	VectorRegister ViewMaxNormalizedSize = VectorZero();
 
 	for (int32 Bounds4Index = 0; Bounds4Index < NumBounds4; ++Bounds4Index)
 	{
-		const FRenderAssetInstanceView::FBounds4& CurrentBounds4 = View->GetBounds4(Bounds4Index);
+		const FBounds4& CurrentBounds4 = Bounds4[Bounds4Index];
 
 		// LWC_TODO - Origin values are loaded from doubles, the remaining values are loaded from floats
 		// Could potentially perform some of these operations with float VectorRegisters, which could potentially be more efficient
@@ -398,7 +420,7 @@ void FRenderAssetInstanceAsyncView::UpdateBoundSizes_Async(
 		}
 
 		// Store results
-		FBoundsViewInfo* BoundsVieWInfo = &BoundsViewInfo[Bounds4Index * 4];
+		FBoundsViewInfo* BoundsVieWInfo = &OutBoundsViewInfos[Bounds4Index * 4];
 		MS_ALIGN(16) float MaxNormalizedSizeScalar[4] GCC_ALIGN(16);
 		VectorStoreAligned(MaxNormalizedSize, MaxNormalizedSizeScalar);
 		MS_ALIGN(16) float MaxNormalizedSize_VisibleOnlyScalar[4] GCC_ALIGN(16);
@@ -422,7 +444,7 @@ void FRenderAssetInstanceAsyncView::UpdateBoundSizes_Async(
 		{
 			ViewMaxNormalizedSizeResult = FMath::Max(ViewMaxNormalizedSizeResult, ViewMaxNormalizedSizeScalar[SubIndex]);
 		}
-		MaxLevelRenderAssetScreenSize = View->GetMaxTexelFactor() * ViewMaxNormalizedSizeResult;
+		OutMaxLevelRenderAssetScreenSize = MaxTexelFactor * ViewMaxNormalizedSizeResult;
 	}
 }
 
@@ -433,7 +455,7 @@ void FRenderAssetInstanceAsyncView::ProcessElement(
 	bool bForceLoad,
 	float& MaxSize,
 	float& MaxSize_VisibleOnly,
-	int32& MaxNumForcedLODs) const
+	int32& MaxNumForcedLODs)
 {
 	if (TexelFactor == FLT_MAX) // If this is a forced load component.
 	{

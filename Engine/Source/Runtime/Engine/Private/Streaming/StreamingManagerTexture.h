@@ -27,7 +27,7 @@ template<typename TTask> class FAsyncTask;
 /**
  * Streaming manager dealing with textures/meshes.
  */
-struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
+struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager, FGCObject
 {
 	/** Constructor, initializing all members */
 	FRenderAssetStreamingManager();
@@ -272,7 +272,7 @@ private:
 		TArray<FStreamingRenderAsset> AsyncUnsafeStreamingRenderAssets;
 
 		/** All the textures/meshes referenced in StreamingRenderAssets. Used to handled deleted textures/meshes.  */
-		TSet<const UStreamableRenderAsset*> ReferencedRenderAssets;
+		TSet<TObjectPtr<UStreamableRenderAsset>> ReferencedRenderAssets;
 
 		/** All the currently installed optional bulkdata files */
 		TSet<FString> OptionalBulkDataFiles;
@@ -443,4 +443,9 @@ private:
 	TArray<FStreamingRenderAsset>& GetStreamingRenderAssetsAsyncSafe();
 
 	friend bool TrackRenderAssetEvent( FStreamingRenderAsset* StreamingRenderAsset, UStreamableRenderAsset* RenderAsset, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager);
+
+	/** FGCObject interface begin **/
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
+	/** FGCObject interface end **/
 };

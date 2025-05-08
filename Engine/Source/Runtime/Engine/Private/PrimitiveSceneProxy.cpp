@@ -321,6 +321,7 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	bRenderCustomDepth = InComponent->bRenderCustomDepth;
 	bVisibleInSceneCaptureOnly = InComponent->bVisibleInSceneCaptureOnly;
 	bHiddenInSceneCapture = InComponent->bHiddenInSceneCapture;
+	bForceMipStreaming = InComponent->bForceMipStreaming;
 	bRayTracingFarField = InComponent->bRayTracingFarField;
 	bHoldout = InComponent->bHoldout;
 	bWantsEditorEffects = InComponent->bWantsEditorEffects;
@@ -523,6 +524,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bIsFirstPerson(InProxyDesc.bIsFirstPerson)
 ,	bIsFirstPersonWorldSpaceRepresentation(InProxyDesc.bIsFirstPersonWorldSpaceRepresentation)
 ,	bSupportsRuntimeVirtualTexture(false)
+,	bImplementsStreamableAssetGathering(false)
 ,	bUseAsOccluder(InProxyDesc.bUseAsOccluder)
 ,	bSelectable(InProxyDesc.bSelectable)
 ,	bHasPerInstanceHitProxies(InProxyDesc.bHasPerInstanceHitProxies)
@@ -532,6 +534,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bRenderCustomDepth(InProxyDesc.bRenderCustomDepth)
 ,	bVisibleInSceneCaptureOnly(InProxyDesc.bVisibleInSceneCaptureOnly)
 ,	bHiddenInSceneCapture(InProxyDesc.bHiddenInSceneCapture)
+,	bForceMipStreaming(InProxyDesc.bForceMipStreaming)
 ,	bRayTracingFarField(InProxyDesc.bRayTracingFarField)
 ,	CustomDepthStencilValue(InProxyDesc.CustomDepthStencilValue)
 ,	CustomDepthStencilWriteMask(FRendererStencilMaskEvaluation::ToStencilMask(InProxyDesc.CustomDepthStencilWriteMask))
