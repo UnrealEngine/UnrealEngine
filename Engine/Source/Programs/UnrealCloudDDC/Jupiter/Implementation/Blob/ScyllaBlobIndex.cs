@@ -340,7 +340,7 @@ public class ScyllaBlobIndex : IBlobIndex
 
 		if (referencesToRemove == null)
 		{
-			await _mapper.DeleteAsync<ScyllaBlobIncomingReference>("WHERE namespace = ? AND blob_id = ?", nsAsString, id.ToString());
+			await _mapper.DeleteAsync<ScyllaBlobIncomingReference>("WHERE namespace = ? AND blob_id = ?", nsAsString, id.HashData);
 		}
 		else
 		{
