@@ -671,6 +671,7 @@ private:
 			(SkeletalMeshComponent->PoseTickedThisFrame() || (SequencerInstance && SequencerInstance->GetSourceAnimInstance() != ExistingAnimInstance))
 			)
 		{
+			SkeletalMeshComponent->HandleExistingParallelEvaluationTask(true, true);
 			SkeletalMeshComponent->TickAnimation(0.f, false);
 
 			SkeletalMeshComponent->RefreshBoneTransforms();
