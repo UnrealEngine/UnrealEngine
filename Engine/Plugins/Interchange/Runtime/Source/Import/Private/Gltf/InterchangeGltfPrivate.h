@@ -11,6 +11,7 @@ namespace GLTF
 	struct FAsset;
 	struct FAnimation;
 	struct FNode;
+	struct FSkinInfo;
 }
 
 namespace UE::Interchange
@@ -43,6 +44,7 @@ namespace UE::Interchange
 		void HandleGLTFAnimations(UInterchangeBaseNodeContainer& NodeContainer,
 			TArray<GLTF::FAnimation> Animations,
 			const TArray<GLTF::FNode>& GLTFNodes,
+			const TArray<GLTF::FSkinInfo>& GLTFSkins,
 			const TMap<const GLTF::FNode*, FString>& GLTFNodeToInterchangeUidMap);
 	}
 }
