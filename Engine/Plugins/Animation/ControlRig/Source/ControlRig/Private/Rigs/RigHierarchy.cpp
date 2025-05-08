@@ -3056,6 +3056,11 @@ int32 URigHierarchy::GetPoseVersion(const FRigTransformElement* InTransformEleme
 FEdGraphPinType URigHierarchy::GetControlPinType(FRigControlElement* InControlElement) const
 {
 	check(InControlElement);
+	return GetControlPinType(InControlElement->Settings.ControlType);
+}
+
+FEdGraphPinType URigHierarchy::GetControlPinType(ERigControlType ControlType)
+{
 	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
 
 	// local copy of UEdGraphSchema_K2::PC_ ... static members
@@ -3067,7 +3072,7 @@ FEdGraphPinType URigHierarchy::GetControlPinType(FRigControlElement* InControlEl
 
 	FEdGraphPinType PinType;
 
-	switch(InControlElement->Settings.ControlType)
+	switch(ControlType)
 	{
 		case ERigControlType::Bool:
 		{

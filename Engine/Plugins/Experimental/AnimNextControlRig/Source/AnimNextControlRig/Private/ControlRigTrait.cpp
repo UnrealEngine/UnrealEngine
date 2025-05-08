@@ -698,26 +698,44 @@ void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedDat
 			}
 
 			// --- Exposed Controls ---
-			if (SharedData->ExposedPropertyControlNames.Num() > 0)
+			const int32 NumExposedControls = SharedData->ExposedPropertyControlNames.Num();
+			if (NumExposedControls > 0)
 			{
-				if (USkeleton* PreviewSkeleton = SharedData->GetPreviewSkeleton())
+				if (NumExposedControls == SharedData->ExposedPropertyControlDefaultValues.Num() && NumExposedControls == SharedData->ExposedPropertyControlTypes.Num())
 				{
-					// Obtain the controls from the RigControlsData helper. This will instantiate a rig using the provided class and cache the controls until the class changes
-					const TArray<FControlRigIOMapping::FControlsInfo>& RigControls = RigControlsData.GetControls(SharedData->ControlRigClass, PreviewSkeleton);
-
-					for (const FControlRigIOMapping::FControlsInfo& Control : RigControls)
+					for (int32 ControlIndex = 0; ControlIndex < NumExposedControls; ControlIndex++)
 					{
-						const FName& ControlName = Control.Name;
-						if (!SharedData->ExposedPropertyControlNames.Contains(ControlName))	// Only process exposed controls
-						{
-							continue;
-						}
+						const FName& ControlName = SharedData->ExposedPropertyControlNames[ControlIndex];
+						const FString& ControlDefaultValue = SharedData->ExposedPropertyControlDefaultValues[ControlIndex];
+						const TRigVMTypeIndex TypeIndex = RigVMTypeUtils::TypeIndexFromPinType(URigHierarchy::GetControlPinType(SharedData->ExposedPropertyControlTypes[ControlIndex]));
 
-						const FString& ControlDefaultValue = Control.DefaultValue;
-						const TRigVMTypeIndex TypeIndex = RigVMTypeUtils::TypeIndexFromPinType(Control.PinType);
 						if (ensure(TypeIndex != INDEX_NONE))
 						{
 							OutPinArray.AddPin(InController, InParentPinIndex, ControlName, ERigVMPinDirection::Input, TypeIndex, ControlDefaultValue, ERigVMPinDefaultValueType::AutoDetect, nullptr, nullptr, true);
+						}
+					}
+				}
+				else
+				{
+					if (USkeleton* PreviewSkeleton = SharedData->GetPreviewSkeleton())
+					{
+						// Obtain the controls from the RigControlsData helper. This will instantiate a rig using the provided class and cache the controls until the class changes
+						const TArray<FControlRigIOMapping::FControlsInfo>& RigControls = RigControlsData.GetControls(SharedData->ControlRigClass, PreviewSkeleton);
+
+						for (const FControlRigIOMapping::FControlsInfo& Control : RigControls)
+						{
+							const FName& ControlName = Control.Name;
+							if (!SharedData->ExposedPropertyControlNames.Contains(ControlName))	// Only process exposed controls
+							{
+								continue;
+							}
+
+							const FString& ControlDefaultValue = Control.DefaultValue;
+							const TRigVMTypeIndex TypeIndex = RigVMTypeUtils::TypeIndexFromPinType(Control.PinType);
+							if (ensure(TypeIndex != INDEX_NONE))
+							{
+								OutPinArray.AddPin(InController, InParentPinIndex, ControlName, ERigVMPinDirection::Input, TypeIndex, ControlDefaultValue, ERigVMPinDefaultValueType::AutoDetect, nullptr, nullptr, true);
+							}
 						}
 					}
 				}

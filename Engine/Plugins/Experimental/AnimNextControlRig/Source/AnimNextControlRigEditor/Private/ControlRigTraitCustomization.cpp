@@ -124,12 +124,14 @@ void FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged(EC
 						static FName ExposedPropertyVariablesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedData, ExposedPropertyVariableNames);
 						static FName ExposedPropertyControlsName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedData, ExposedPropertyControlNames);
 						static FName ExposedPropertyControlTypesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedData, ExposedPropertyControlTypes);
+						static FName ExposedPropertyControlDefaultValuesName = GET_MEMBER_NAME_CHECKED(FControlRigTraitSharedData, ExposedPropertyControlDefaultValues);
 						
 						const FString ControlRigTraitName = FindControlRigTraitPinName(ModelNode);
 						const FString ControlRigTraitPrefix(ControlRigTraitName + TEXT("."));
 						const FString ExposedVariablesSubPath(ControlRigTraitPrefix + ExposedPropertyVariablesName.ToString());
-						FString ExpòsedControlsSubPath(ControlRigTraitPrefix + ExposedPropertyControlsName.ToString());
-						FString ExpòsedControlTypesSubPath(ControlRigTraitPrefix + ExposedPropertyControlTypesName.ToString());
+						const FString ExposedControlsSubPath(ControlRigTraitPrefix + ExposedPropertyControlsName.ToString());
+						const FString ExposedControlTypesSubPath(ControlRigTraitPrefix + ExposedPropertyControlTypesName.ToString());
+						const FString ExposedControlDefaultValuesSubPath(ControlRigTraitPrefix + ExposedPropertyControlDefaultValuesName.ToString());
 
 						static const FText ExposePropertyToPinText = LOCTEXT("ExposePropertyToPin", "Expose Property to Pin");
 						static const FText RemovePropertyPinText = LOCTEXT("RemovePropertyOptionalPin", "Removed Property Optional Pin");
@@ -147,13 +149,15 @@ void FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged(EC
 						}
 
 						URigVMPin* VariablesPin = ModelNode->FindPin(ExposedVariablesSubPath);
-						URigVMPin* ControlsPin = ModelNode->FindPin(ExpòsedControlsSubPath);
-						URigVMPin* ControlsTypesPin = ModelNode->FindPin(ExpòsedControlTypesSubPath);
-						if (ensure(VariablesPin && ControlsPin && ControlsTypesPin))
+						URigVMPin* ControlsPin = ModelNode->FindPin(ExposedControlsSubPath);
+						URigVMPin* ControlsTypesPin = ModelNode->FindPin(ExposedControlTypesSubPath);
+						URigVMPin* ControlsDefaultValuesPin = ModelNode->FindPin(ExposedControlDefaultValuesSubPath);
+						if (ensure(VariablesPin && ControlsPin && ControlsTypesPin && ControlsDefaultValuesPin))
 						{
 							ControlRigTraitSharedData->ExposedPropertyVariableNames.Reset(CustomPinProperties.Num());
 							ControlRigTraitSharedData->ExposedPropertyControlNames.Reset(CustomPinProperties.Num());
 							ControlRigTraitSharedData->ExposedPropertyControlTypes.Reset(CustomPinProperties.Num());
+							ControlRigTraitSharedData->ExposedPropertyControlDefaultValues.Reset(CustomPinProperties.Num());
 
 							for (const FOptionalPinFromProperty& OptionalPin : CustomPinProperties)
 							{
@@ -170,6 +174,7 @@ void FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged(EC
 										{
 											ControlRigTraitSharedData->ExposedPropertyControlNames.Add(OptionalPin.PropertyName);
 											ControlRigTraitSharedData->ExposedPropertyControlTypes.Add(ControlInfo->ControlType);
+											ControlRigTraitSharedData->ExposedPropertyControlDefaultValues.Add(ControlInfo->DefaultValue);
 										}
 									}
 								}
@@ -194,6 +199,7 @@ void FControlRigTraitSharedDataCustomization::OnPropertyExposeCheckboxChanged(EC
 							SetPinArrayDefaultValue(Controller, VariablesPin, ControlRigTraitSharedData, ExposedPropertyVariablesName, &ControlRigTraitSharedData->ExposedPropertyVariableNames);
 							SetPinArrayDefaultValue(Controller, ControlsPin, ControlRigTraitSharedData, ExposedPropertyControlsName, &ControlRigTraitSharedData->ExposedPropertyControlNames);
 							SetPinArrayDefaultValue(Controller, ControlsTypesPin, ControlRigTraitSharedData, ExposedPropertyControlTypesName, &ControlRigTraitSharedData->ExposedPropertyControlTypes);
+							SetPinArrayDefaultValue(Controller, ControlsDefaultValuesPin, ControlRigTraitSharedData, ExposedPropertyControlDefaultValuesName, &ControlRigTraitSharedData->ExposedPropertyControlDefaultValues);
 						}
 
 						Controller->RepopulatePinsOnNode(ModelNode, true, false, true);

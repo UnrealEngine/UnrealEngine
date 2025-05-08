@@ -136,11 +136,6 @@ struct FControlRigTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(meta = (Hidden))
 	TMap<FName, FName> OutputMapping;
 
-	// This is the array of latent input properties
-	// This is computed at load time based on the selected ControlRig class
-	UPROPERTY(meta = (Hidden))
-	TArray<FName> LatentProperties;
-
 	UPROPERTY(meta = (Hidden))
 	TArray<FName> ExposedPropertyVariableNames;
 
@@ -149,6 +144,14 @@ struct FControlRigTraitSharedData : public FAnimNextTraitSharedData
 	
 	UPROPERTY(meta = (Hidden))
 	TArray<ERigControlType> ExposedPropertyControlTypes;
+
+	UPROPERTY(meta = (Hidden))
+	TArray<FString> ExposedPropertyControlDefaultValues;
+
+	// This is the array of latent input properties
+	// This is computed at load time based on the selected ControlRig class
+	UPROPERTY(Transient, meta = (Hidden))
+	TArray<FName> LatentProperties;
 
 	// This is the array that maps a latent property to its memory layout in the trait instance data
 	// This is computed at load time based on the selected ControlRig class
