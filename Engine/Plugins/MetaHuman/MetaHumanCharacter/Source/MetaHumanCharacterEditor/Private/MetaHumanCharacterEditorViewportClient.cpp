@@ -354,10 +354,12 @@ void FMetaHumanCharacterViewportClient::FocusOnBody(float InDistanceScale, const
 {
 	if (IMetaHumanCharacterEditorActorInterface* CharacterActor = WeakCharacterActor.Get())
 	{
+		FBoxSphereBounds FaceBounds = CharacterActor->GetFaceComponent()->Bounds;
 		FBoxSphereBounds BodyBounds = CharacterActor->GetBodyComponent()->Bounds;
-		BodyBounds.Origin += BodyBounds.BoxExtent * InOffset;
-		BodyBounds = BodyBounds.ExpandBy((InDistanceScale - 1.0f) * BodyBounds.SphereRadius);
-		FocusViewportOnBox(BodyBounds.GetBox(), bInInstant);
+		FBox Bounds = BodyBounds.GetBox() + FaceBounds.GetBox();
+		Bounds = Bounds.ShiftBy(Bounds.GetExtent() * InOffset);
+		Bounds = Bounds.ExpandBy((InDistanceScale - 1.0f) * BodyBounds.SphereRadius);
+		FocusViewportOnBox(Bounds, bInInstant);
 	}
 }
 

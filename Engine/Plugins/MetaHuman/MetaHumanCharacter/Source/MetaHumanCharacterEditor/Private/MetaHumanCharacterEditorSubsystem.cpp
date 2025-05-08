@@ -70,6 +70,7 @@
 #include "Animation/MorphTarget.h"
 #include "DNAReaderAdapter.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
+#include "AnimationRuntime.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -3549,6 +3550,26 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterIsFixedBodyType(TNotNull
 	InCharacter->bFixedBodyType = InCharacter->HasBodyDNA() || CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody;
 }
 
+/** Makes a map of all Joints from DNA to Bones in Reference Skeleton. */
+void MapJoints(const USkeletalMesh* InTargetSkelMesh, const dna::Reader* InDNAReader, TArray<int32>& OutRLJointToUEBoneIndices)
+{
+	const FReferenceSkeleton* RefSkeleton = &InTargetSkelMesh->GetRefSkeleton();
+	uint32 JointCount = InDNAReader->getJointCount();
+
+	// Map Joints to Bones.
+	OutRLJointToUEBoneIndices.Empty(JointCount);
+	for (uint32 JntIndex = 0; JntIndex < JointCount; ++JntIndex)
+	{
+		const FString BoneNameFStr = InDNAReader->getJointName(JntIndex).c_str();
+		const FName BoneName = FName{ *BoneNameFStr };
+		const int32 BoneIndex = RefSkeleton->FindBoneIndex(BoneName);
+
+		// BoneIndex can be INDEX_NONE;
+		// We can safely put it into the map with other indices, it will be handled in the Evaluate method.
+		OutRLJointToUEBoneIndices.Add(BoneIndex);
+	}
+}
+
 void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
 	const FMetaHumanRigEvaluatedState& InVerticesAndNormals, 
@@ -3583,15 +3604,136 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
 
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
-				StateDnaReader, 
+				StateDnaReader,
 				UpdateFlags,
-				InCharacterData->BodyDnaToSkelMeshMap, 
+				InCharacterData->BodyDnaToSkelMeshMap,
 				EMetaHumanCharacterOrientation::Y_UP,
 				InCharacterData->BodyMesh);
 		}
 		else
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data."));
+		}
+	}
+	else
+	{
+		// Update the face joints to ensure groom physics are affected correctly
+		// 
+		// Mostly copied from UpdateJoints in MetaHumanCharacterSkelMeshUtils.cpp
+
+		if (UDNAAsset* BodyDNA = InCharacterData->BodyMesh->GetAssetUserData<UDNAAsset>())
+		{
+			USkeletalMesh* InSkelMesh = InCharacterData->BodyMesh;
+			TArray<int32> RLJointToUEBoneIndices;
+			const dna::Reader* DNAReader = BodyDNA->GetBehaviorReader()->Unwrap();
+			MapJoints(InSkelMesh, DNAReader, RLJointToUEBoneIndices);
+
+			TArray<FTransform> RawBonePose;
+
+			const EMetaHumanCharacterOrientation InCharacterOrientation = EMetaHumanCharacterOrientation::Y_UP;
+
+			{	// Scoping of RefSkelModifier
+				FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetSkeleton());
+
+				// copy here
+				RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
+
+				// calculate component space ahead of current transform
+				TArray<FTransform> ComponentTransforms;
+				FAnimationRuntime::FillUpComponentSpaceTransforms(InSkelMesh->GetRefSkeleton(), RawBonePose, ComponentTransforms);
+
+				const TArray<FMeshBoneInfo>& RawBoneInfo = InSkelMesh->GetRefSkeleton().GetRawRefBoneInfo();
+
+				// Skipping root joint (index 0) to avoid blinking of the mesh due to bounding box issue
+				for (uint16 JointIndex = 0; JointIndex < InCharacterData->BodyState->GetNumberOfJoints(); JointIndex++)
+				{
+					int32 BoneIndex = RLJointToUEBoneIndices[JointIndex];
+
+					FTransform DNATransform = FTransform::Identity;
+
+					FVector3f FloatTranslation;
+					FRotator3f FloatRotation;
+					InCharacterData->BodyState->GetNeutralJointTransform(JointIndex, FloatTranslation, FloatRotation);
+
+					// Mappings from FDNAReader<TWrappedReader>::GetNeutralJointTranslation and GetNeutralJointRotation
+					//
+					// Would be neater to move this to FMetaHumanCharacterBodyIdentity::FState::GetNeutralJointTransform
+					const FVector Translation(FloatTranslation.X, -FloatTranslation.Y, FloatTranslation.Z);
+					const FRotator Rotation(-FloatRotation.Yaw, -FloatRotation.Roll, FloatRotation.Pitch);
+
+					if (DNAReader->getJointParentIndex(JointIndex) == JointIndex) // This is the highest joint of the dna - not necessarily the UE root bone  
+					{
+						if (InCharacterOrientation == EMetaHumanCharacterOrientation::Y_UP)
+						{
+							FQuat YUpToZUpRotation = FQuat(FRotator(0, 0, 90));
+							FQuat ComponentRotation = YUpToZUpRotation * FQuat(Rotation);
+
+							DNATransform.SetTranslation(FVector(Translation.X, Translation.Z, -Translation.Y));
+							DNATransform.SetRotation(ComponentRotation);
+						}
+						else if (InCharacterOrientation == EMetaHumanCharacterOrientation::Z_UP)
+						{
+							DNATransform.SetTranslation(Translation);
+							DNATransform.SetRotation(Rotation.Quaternion());
+						}
+						else
+						{
+							check(false);
+						}
+
+						ComponentTransforms[BoneIndex] = DNATransform;
+					}
+					else
+					{
+						DNATransform.SetTranslation(Translation);
+						DNATransform.SetRotation(Rotation.Quaternion());
+
+						if (ensure(RawBoneInfo[BoneIndex].ParentIndex != INDEX_NONE))
+						{
+							ComponentTransforms[BoneIndex] = DNATransform * ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex];
+						}
+					}
+
+					ComponentTransforms[BoneIndex].NormalizeRotation();
+				}
+
+				for (uint16 BoneIndex = 0; BoneIndex < RawBoneInfo.Num(); BoneIndex++)
+				{
+					FTransform LocalTransform;
+
+					if (BoneIndex == 0)
+					{
+						LocalTransform = ComponentTransforms[BoneIndex];
+					}
+					else
+					{
+						LocalTransform = ComponentTransforms[BoneIndex].GetRelativeTransform(ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex]);
+					}
+
+					LocalTransform.NormalizeRotation();
+
+					RefSkelModifier.UpdateRefPoseTransform(BoneIndex, LocalTransform);
+				}
+
+				// given that we revert the bones further below, we do not need to update the ref matrices
+				// but keep it here for consistency in case we decide to update the body joints
+				//InSkelMesh->GetRefBasesInvMatrix().Reset();
+				//InSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
+			}
+
+			FMetaHumanCharacterSkelMeshUtils::UpdateBindPoseFromSource(InCharacterData->BodyMesh, InCharacterData->FaceMesh);
+
+			// revert back the body, only the head is required for grooms
+			{
+				// Scoping of RefSkelModifier
+				FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetSkeleton());
+
+				for (uint16 BoneIndex = 0; BoneIndex < RawBonePose.Num(); BoneIndex++)
+				{
+					RefSkelModifier.UpdateRefPoseTransform(BoneIndex, RawBonePose[BoneIndex]);
+				}
+			}
+
 		}
 	}
 }
