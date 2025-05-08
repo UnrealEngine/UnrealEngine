@@ -58,7 +58,7 @@ private:
 	TSharedRef<SWidget> MakeButtonsPanel();
 
 	/** Creates the widget to display for the Overview tab */
-	TSharedRef<SWidget> MakeOverviewWidget();
+	TSharedRef<SWidget> MakeDetailsWidget();
 
 	/** Creates the widget to display for the Hierarchy tab */
 	TSharedRef<SWidget> MakeHierarchyWidget();
@@ -160,6 +160,9 @@ public:
 
 	/** Searches the asset registry for a Cine Assembly matching the input ID and updates the UI */
 	void FindAssembly(FGuid AssemblyID);
+
+	/** Returns true if the Assembly asset has a rendered thumbnail (such as from the Sequencer preview) */
+	bool HasRenderedThumbnail();
 
 private:
 	/** Constructs the main UI for the widget */ 
