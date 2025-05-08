@@ -89,20 +89,31 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 	SceneViewState.Allocate(InRenderer->GetWorld()->GetFeatureLevel());
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	// Auto Exposure passes are only needed if:
-	// A) The user has requested them
-	// B) High Resolution Tiling is enabled
-	// C) The tile count needed by high resolution is > 1.
-	const bool bCameraUsesAutoExposure = false; // ToDo: Auto-exposure support.
-	const bool bHighRes = ParentNode->GetEnableHighResolutionTiling();
-	const bool bHasTiles = (TileCountWithHistory.X * TileCountWithHistory.Y) > 1;
-
-	bHasAutoExposurePass = bCameraUsesAutoExposure && bHighRes && bHasTiles;
-	if (bHasAutoExposurePass)
+	if (ParentNode->GetEnableHistoryPerTile())
 	{
-		// Auto Exposure passes are always at -1, -1
-		SceneViewStates.Add(FIntPoint(-1, -1));
-		NumSceneViewStateReferencesAllocated++;
+		if (ParentNode->GetEnablePageToSystemMemory())
+		{
+			SystemMemoryMirror = FSceneViewStateInterface::SystemMemoryMirrorAllocate();
+		}
+
+		// ToDo: This doesn't take into account blended post-process values from the world, but we don't have a way to do the blending without having a FSceneView which doesn't exist until render time.
+		const UE::MovieGraph::DefaultRenderer::FCameraInfo& CameraInfo = InRenderer->GetCameraInfo(InLayer.CameraIndex);
+		const bool bUsesAutoExposure = CameraInfo.ViewInfo.PostProcessSettings.bOverride_AutoExposureMethod && CameraInfo.ViewInfo.PostProcessSettings.AutoExposureMethod != EAutoExposureMethod::AEM_Manual;
+
+		const bool bHighRes = ParentNode->GetEnableHighResolutionTiling();
+		const bool bHasTiles = (TileCountWithHistory.X * TileCountWithHistory.Y) > 1;
+
+		// Auto Exposure passes are only needed if:
+		// A) The user has requested them
+		// B) High Resolution Tiling is enabled
+		// C) The tile count needed by high resolution is > 1.
+		bHasAutoExposurePass = bUsesAutoExposure && bHighRes && bHasTiles;
+		if (bHasAutoExposurePass)
+		{
+			// Auto Exposure passes are always at -1, -1
+			SceneViewStates.Add(FIntPoint(-1, -1));
+			NumSceneViewStateReferencesAllocated++;
+		}
 	}
 
 	for (TPair<FIntPoint, FSceneViewStateReference>& Pair : SceneViewStates)
@@ -120,7 +131,7 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 
 	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Initialized Renderer: %s Layer: %s TileCount[%d, %d]/[%d, %d] AutoExposurePass: %d HighRes: %d PageToSystem: %d TotalSceneViewStateReferences: %d"),
 		*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName, ParentNode->GetTileCount().X, ParentNode->GetTileCount().Y, TileCountWithHistory.X, TileCountWithHistory.Y,
-		bHasAutoExposurePass, bHighRes, ParentNode->GetEnablePageToSystemMemory(), NumSceneViewStateReferencesAllocated);
+		bHasAutoExposurePass, ParentNode->GetEnableHighResolutionTiling(), ParentNode->GetEnablePageToSystemMemory(), NumSceneViewStateReferencesAllocated);
 }
 
 void FMovieGraphDeferredPass::Teardown()
@@ -383,9 +394,16 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				ViewFamilyInitData.ViewModeIndex = ParentNodeThisFrame->GetViewModeIndex();
 				ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
 
+				FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, TileX, TileY);
+				
+				// Optional system memory mirroring
+				if (ViewState && ParentNodeThisFrame->GetEnableHistoryPerTile() && ParentNodeThisFrame->GetEnablePageToSystemMemory())
+				{
+					ViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
+				}
+
 				TSharedRef<FSceneViewFamilyContext> ViewFamily = CreateSceneViewFamily(ViewFamilyInitData);
 
-				FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, TileX, TileY);
 				FSceneViewInitOptions SceneViewInitOptions = CreateViewInitOptions(CameraInfo, ViewFamily.ToSharedPtr().Get(), ViewState);
 		
 		
@@ -526,6 +544,11 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 						RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVGraphicsPixel));
 					});
 
+				// After submission, if we're paging to system memory, mark the resources for download into system memory.
+				if (ViewState && ParentNodeThisFrame->GetEnableHistoryPerTile() && ParentNodeThisFrame->GetEnablePageToSystemMemory())
+				{
+					ViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
+				}
 
 				// Data may not be something we actually want to read back and write to disk after rendering.
 				if (bDiscardOutput)

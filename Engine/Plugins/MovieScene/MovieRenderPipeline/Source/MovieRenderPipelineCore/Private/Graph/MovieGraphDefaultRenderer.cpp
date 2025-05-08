@@ -333,9 +333,17 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 #if WITH_EDITOR && !UE_BUILD_SHIPPING
 	TUniquePtr<RenderCaptureInterface::FScopedCapture> ScopedGPUCapture;
 	{
-		UMovieGraphDebugSettingNode* DebugSettings = InTimeStepData.EvaluatedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphNode::GlobalsPinName);
 		bool bIsRendering = GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()]->ShotInfo.State == EMovieRenderShotState::Rendering;
-		if (DebugSettings && DebugSettings->bCaptureFramesWithRenderDoc && bIsRendering)
+		UMovieGraphDebugSettingNode* DebugSettings = InTimeStepData.EvaluatedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphNode::GlobalsPinName);
+
+		const bool bWantsDebugCapture = DebugSettings && DebugSettings->bCaptureFramesWithRenderDoc;
+		bool bIsCorrectFrame = false;
+		if (bWantsDebugCapture)
+		{
+			bIsCorrectFrame = InTimeStepData.RootFrameNumber == DebugSettings->RenderDocCaptureFrame;
+		}
+
+		if (bIsRendering && bWantsDebugCapture && bIsCorrectFrame)
 		{
 			ScopedGPUCapture = MakeUnique<RenderCaptureInterface::FScopedCapture>(true, *FString::Printf(TEXT("MRQ Frame: %d"), InTimeStepData.RootFrameNumber.Value));
 		}

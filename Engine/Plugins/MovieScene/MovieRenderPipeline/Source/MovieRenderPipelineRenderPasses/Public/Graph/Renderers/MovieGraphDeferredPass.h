@@ -3,6 +3,8 @@
 
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
 
+struct FSceneViewStateSystemMemoryMirror;
+
 namespace UE::MovieGraph::Rendering
 {
 	struct FMovieGraphPostRendererSubmissionParams
@@ -42,6 +44,9 @@ namespace UE::MovieGraph::Rendering
 
 		// Scene View history used by the renderer. When using an auto-exposure pass it'll use (-1, -1), otherwise one-per tile (and one at 0,0 if not using tiling).
 		TMap<FIntPoint, FSceneViewStateReference> SceneViewStates;
+
+		// Used when using Page to System Memory
+		TPimplPtr<FSceneViewStateSystemMemoryMirror> SystemMemoryMirror;
 
 		// The number of frames to delay to send frames from SubmissionQueue to post-render submission.
 		int32 FramesToDelayPostSubmission;

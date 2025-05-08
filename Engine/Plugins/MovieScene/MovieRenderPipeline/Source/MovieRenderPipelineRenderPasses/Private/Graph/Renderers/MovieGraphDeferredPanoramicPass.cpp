@@ -272,8 +272,8 @@ void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRe
 	LayerData = InLayer;
 
 	UMovieGraphDeferredPanoramicNode* ParentNode = Cast<UMovieGraphDeferredPanoramicNode>(InLayer.RenderPassNode);
-	int32 NumHorizontalSteps = ParentNode->NumHorizontalSteps;
-	int32 NumVerticalSteps = ParentNode->NumVerticalSteps;
+	int32 NumHorizontalSteps = FMath::Max(0, ParentNode->NumHorizontalSteps);
+	int32 NumVerticalSteps = FMath::Max(0, ParentNode->NumVerticalSteps);
 	int32 NumPanoramicPanes = NumHorizontalSteps * NumVerticalSteps;
 
 	if (ParentNode->bAllocateHistoryPerPane)
@@ -293,6 +293,18 @@ void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRe
 		if (bUsesAutoExposure)
 		{
 			AutoExposureViewStates.SetNum(CubeFace_MAX);
+
+			// ShareOrigin must be called before Allocate.  ShareOrigin is necessary for Lumen to work with 6 way cube split screen
+			// (causes Lumen scene data to be shared for all views, and overrides Lumen's regular 2 view split screen limitation).
+			for (int32 Index = 1; Index < CubeFace_MAX; Index++)
+			{
+				AutoExposureViewStates[Index].ShareOrigin(&AutoExposureViewStates[0]);
+			}
+
+			for (int32 Index = 0; Index < CubeFace_MAX; Index++)
+			{
+				AutoExposureViewStates[Index].Allocate(InRenderer->GetWorld()->GetFeatureLevel());
+			}
 		}
 
 		// Now that we've stopped allocating View States, we can Allocate them all.
@@ -301,17 +313,6 @@ void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRe
 			PaneViewStates[Index].Allocate(InRenderer->GetWorld()->GetFeatureLevel());
 		}
 
-		// ShareOrigin must be called before Allocate.  ShareOrigin is necessary for Lumen to work with 6 way cube split screen
-		// (causes Lumen scene data to be shared for all views, and overrides Lumen's regular 2 view split screen limitation).
-		for (int32 Index = 1; Index < CubeFace_MAX; Index++)
-		{
-			AutoExposureViewStates[Index].ShareOrigin(&AutoExposureViewStates[0]);
-		}
-
-		for (int32 Index = 0; Index < CubeFace_MAX; Index++)
-		{
-			AutoExposureViewStates[Index].Allocate(InRenderer->GetWorld()->GetFeatureLevel());
-		}
 	}
 }
 
@@ -475,8 +476,6 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 	const ESceneCaptureSource SceneCaptureSource = ParentNodeThisFrame->GetDisableToneCurve() ? ESceneCaptureSource::SCS_FinalColorHDR : ESceneCaptureSource::SCS_FinalToneCurveHDR;
 	const EAntiAliasingMethod AntiAliasingMethod = UE::MovieRenderPipeline::GetEffectiveAntiAliasingMethod(ParentNodeThisFrame->GetOverrideAntiAliasing(), ParentNodeThisFrame->GetAntiAliasingMethod());
 
-
-
 	if (!bHasPrintedRenderingInfo)
 	{
 		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Set-up Deferred Panoramic Renderer: %s Layer: %s OutputRes: [%d, %d] PaneRes: [%d, %d] PaneCount: [%d, %d] bPageToSystemMemory: %d bAutoExposurePass: %d"),
@@ -543,13 +542,27 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				// World should be paused for every spatial sample except the last one, so that
 				// the view doesn't update histories until the end, allowing us to render the same
 				// scene multiple times.
-				const bool bIsLastPane = FIntPoint(PaneX, PaneY) == FIntPoint(PaneCount.X - 1, PaneCount.Y - 1);
-				const bool bWorldIsPaused = !(bIsLastPane && SpatialIndex == (NumSpatialSamples - 1));
+				const bool bWorldIsPaused = !(SpatialIndex == (NumSpatialSamples - 1));
 				const int32 FrameIndex = InTimeData.RenderedFrameNumber * ((InTimeData.TemporalSampleCount * NumSpatialSamples) + (InTimeData.TemporalSampleIndex * NumSpatialSamples)) + SpatialIndex;
+
+				// We need to do this check before we start seeing if we need anti-aliasing samples so that when it falls back
+				// to no AA, it still does the right thing and produces AA if they have spatial/temporal samples.
+				EAntiAliasingMethod EffectiveAntiAliasingMethod = AntiAliasingMethod;
+				const bool bRequiresHistory = IsTemporalAccumulationBasedMethod(EffectiveAntiAliasingMethod);
+				if (!ParentNodeThisFrame->bAllocateHistoryPerPane && bRequiresHistory)
+				{
+					if (!bHasPrintedWarnings)
+					{
+						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off."));
+						bHasPrintedWarnings = true;
+					}
+
+					EffectiveAntiAliasingMethod = EAntiAliasingMethod::AAM_None;
+				}
 
 				// We only allow a spatial jitter if we have more than one sample
 				FVector2f SpatialShiftAmount = FVector2f(0.f, 0.f);
-				const bool bAntiAliasingAllowsJitter = AntiAliasingMethod == EAntiAliasingMethod::AAM_None;
+				const bool bAntiAliasingAllowsJitter = EffectiveAntiAliasingMethod == EAntiAliasingMethod::AAM_None;
 				const bool bSampleCountsAllowsJitter = NumSpatialSamples > 1 || InTimeData.TemporalSampleCount > 1;
 				if (bAntiAliasingAllowsJitter && bSampleCountsAllowsJitter)
 				{
@@ -587,13 +600,13 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				ViewFamilyInitData.SceneCaptureSource = SceneCaptureSource;
 				ViewFamilyInitData.bWorldIsPaused = bWorldIsPaused;
 				ViewFamilyInitData.FrameIndex = FrameIndex;
-				ViewFamilyInitData.AntiAliasingMethod = AntiAliasingMethod;
+				ViewFamilyInitData.AntiAliasingMethod = EffectiveAntiAliasingMethod;
 				ViewFamilyInitData.ShowFlags = ParentNodeThisFrame->GetShowFlags();
 				ViewFamilyInitData.ViewModeIndex = ParentNodeThisFrame->GetViewModeIndex();
 				ViewFamilyInitData.ProjectionMode = CameraInfo.ViewInfo.ProjectionMode;
 
 				FSceneViewStateInterface* ViewState = GetSceneViewState(ParentNodeThisFrame, PaneX, PaneY);
-				if (ParentNodeThisFrame->bAllocateHistoryPerPane && ParentNodeThisFrame->bPageToSystemMemory)
+				if (ViewState && ParentNodeThisFrame->bAllocateHistoryPerPane && ParentNodeThisFrame->bPageToSystemMemory)
 				{
 					// If paging to system memory, restore the data needed for this particular Scene View History,
 					// Transfering from CPU->GPU
@@ -665,7 +678,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 					SampleState.bFetchFromAccumulator = InTimeData.bIsLastTemporalSampleForFrame && (SpatialIndex == (NumSpatialSamples - 1));
 					SampleState.OverlappedPad = FIntPoint(0, 0);
 					SampleState.OverlappedOffset = FIntPoint(0, 0);
-					SampleState.OverlappedSubpixelShift = FVector2D(0.5, 0.5);
+					SampleState.OverlappedSubpixelShift = FVector2D(0.5f - SpatialShiftAmount.X, 0.5f - SpatialShiftAmount.Y);
 					SampleState.OverscanFraction = 0.f;
 					SampleState.CropRectangle = FIntRect(0, 0, DesiredOutputResolution.X, DesiredOutputResolution.Y); // ToDo: Output resolution will be forced to a 2:1 ratio but this currently respects what the user put in.
 					SampleState.bAllowOCIO = ParentNodeThisFrame->GetAllowOCIO();
@@ -683,19 +696,6 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 
 				ApplyMovieGraphOverridesToSampleState(SampleState);
 
-				const bool bRequiresHistory = IsTemporalAccumulationBasedMethod(ViewFamily->Views[0]->AntiAliasingMethod);
-				if (!ParentNodeThisFrame->bAllocateHistoryPerPane && bRequiresHistory)
-				{
-					if (!bHasPrintedWarnings)
-					{
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off."));
-						bHasPrintedWarnings = true;
-					}
-
-					FSceneView* NonConstView = const_cast<FSceneView*>(ViewFamily->Views[0]);
-					NonConstView->AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
-				}
-
 				// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
 				bool bDiscardOutput = (InTimeData.bDiscardOutput || ShouldDiscardOutput(ViewFamily, CameraInfo)) && !SampleState.bWriteSampleToDisk;
 
@@ -709,6 +709,12 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 						RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVGraphicsPixel));
 					});
 
+				// After submission, if we're paging to system memory, mark the resources for download into system memory.
+				if (ViewState && ParentNodeThisFrame->bAllocateHistoryPerPane && ParentNodeThisFrame->bPageToSystemMemory)
+				{
+					ViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
+				}
+
 				// Data may not be something we actually want to read back and write to disk after rendering.
 				if (bDiscardOutput)
 				{
@@ -716,12 +722,6 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				}
 
 				PostRendererSubmission(SampleState, RenderTargetInitParams, Canvas, CameraInfo);
-
-				// After submission, if we're paging to system memory, mark the resources for download into system memory.
-				if (ParentNodeThisFrame->bAllocateHistoryPerPane && ParentNodeThisFrame->bPageToSystemMemory)
-				{
-					ViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
-				}
 			}
 		}
 	}

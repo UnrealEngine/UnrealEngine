@@ -5,6 +5,8 @@
 #include "Graph/Renderers/MovieGraphImagePassBase.h"
 #include "Graph/Nodes/MovieGraphDeferredPanoramicPassNode.h"
 
+struct FSceneViewStateSystemMemoryMirror;
+
 namespace UE::MovieGraph::Rendering
 {
 	struct MOVIERENDERPIPELINERENDERPASSES_API FMovieGraphDeferredPanoramicPass : public FMovieGraphImagePassBase
@@ -37,7 +39,9 @@ namespace UE::MovieGraph::Rendering
 		// When using an auto exposure render pass, holds view states for 6 cube faces
 		TArray<FSceneViewStateReference> AutoExposureViewStates;
 
+		// Used when using Page to System Memory
 		TPimplPtr<FSceneViewStateSystemMemoryMirror> SystemMemoryMirror;
+
 		bool bHasPrintedRenderingInfo = false;
 		bool bHasPrintedWarnings = false;
 		FMovieGraphRenderDataIdentifier RenderDataIdentifier;
