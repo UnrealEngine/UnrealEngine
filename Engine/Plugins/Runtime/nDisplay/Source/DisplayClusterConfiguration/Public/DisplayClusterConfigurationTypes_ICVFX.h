@@ -929,6 +929,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX", meta = (DisplayName = "Enable Inner Frustum Chromakey Overlap"))
 	bool bEnableInnerFrustumChromakeyOverlap = false;
 
+	/** Global upscaler settings that all ICVFX camera components can opt to use. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX", meta = (DisplayName = "Default Upscaler Settings"))
+	FDisplayClusterConfigurationUpscalerSettings GlobalInnerFrustumUpscalerSettings;
+
 	/** Default In-Cameras texture resolution. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Configuration, meta = (DisplayName = "Default Frame Resolution"))
 	FDisplayClusterConfigurationICVFX_Size DefaultFrameSize;
@@ -939,6 +943,11 @@ public:
 	/** Freeze rendering for viewports. This improves performance. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Viewports, meta = (DisplayName = "Freeze Viewports"))
 	bool bFreezeRenderOuterViewports = false;
+
+	/** Global upscaler settings for Outer viewports. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Viewports, meta = (DisplayName = "Default Upscaler Settings"))
+	FDisplayClusterConfigurationUpscalerSettings OuterViewportUpscalerSettings;
+
 
 	// Hide list for all icvfx viewports (outer, inner, cameras, etc)
 	// (This allow to hide all actors from layers for icvfx render logic)

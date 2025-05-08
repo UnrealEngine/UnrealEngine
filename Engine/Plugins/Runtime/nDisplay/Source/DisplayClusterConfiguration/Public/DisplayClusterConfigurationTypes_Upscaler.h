@@ -32,7 +32,9 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationUpscalerSetti
 
 public:
 	/** Get upscaler settings. */
-	bool GetUpscalerSettings(FDisplayClusterUpscalerSettings& OutUpscalerSettings) const;
+	bool GetUpscalerSettings(
+		const FDisplayClusterConfigurationUpscalerSettings* InDefaultUpscalerSettings,
+		FDisplayClusterUpscalerSettings& OutUpscalerSettings) const;
 
 public:
 	/** Override the Upscaling method. */

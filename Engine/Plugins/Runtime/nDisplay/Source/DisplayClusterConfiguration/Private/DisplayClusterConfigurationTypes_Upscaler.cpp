@@ -37,7 +37,9 @@ namespace UE::DisplayClusterConfiguration::UpscalerSettings
 
 };
 
-bool FDisplayClusterConfigurationUpscalerSettings::GetUpscalerSettings(FDisplayClusterUpscalerSettings& OutUpscalerSettings) const
+bool FDisplayClusterConfigurationUpscalerSettings::GetUpscalerSettings(
+	const FDisplayClusterConfigurationUpscalerSettings* InDefaultUpscalerSettings,
+	FDisplayClusterUpscalerSettings& OutUpscalerSettings) const
 {
 	using namespace UE::DisplayClusterConfiguration::UpscalerSettings;
 
@@ -53,6 +55,12 @@ bool FDisplayClusterConfigurationUpscalerSettings::GetUpscalerSettings(FDisplayC
 				)
 			{
 				OutUpscalerSettings.AntiAliasingMethod = ToAntiAliasingMethod(static_cast<EDisplayClusterConfigurationUpscalingMethod>(EnumElementIndex));
+
+				// Use default settings
+				if (OutUpscalerSettings.AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::Default && InDefaultUpscalerSettings)
+				{
+					return InDefaultUpscalerSettings->GetUpscalerSettings(nullptr, OutUpscalerSettings);
+				}
 
 				// Custom upscaler not used.
 				OutUpscalerSettings.CustomUpscalerName = NAME_None;
