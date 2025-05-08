@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using Microsoft.VisualStudio.Shell;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq.Expressions;
 using System.Windows.Controls;
+
+#pragma warning disable VSTHRD010
 
 namespace UnrealVS
 {
@@ -54,6 +58,32 @@ namespace UnrealVS
 			}
 		}
 
+		string SearchForVisualizer(string dir)
+		{
+			while (true)
+			{
+				string fullPath = Path.Combine(dir, @"Engine\Binaries\Win64\UnrealBuildAccelerator\x64\UbaVisualizer.exe");
+				try
+				{
+					FileInfo fi = new FileInfo(fullPath);
+					if (fi.Exists)
+					{
+						return fullPath;
+					}
+				}
+				catch
+				{
+				}
+				int lastSlash = dir.LastIndexOf('\\');
+				if (lastSlash == -1)
+				{
+					break;
+				}
+				dir = dir.Substring(0, lastSlash);
+			}
+			return null;
+		}
+
 		public void HandleSolutionChanged()
 		{
 			string path = UnrealVSPackage.Instance.SolutionFilepath;
@@ -74,27 +104,21 @@ namespace UnrealVS
 				return;
 			}
 
-			string engineStr = @"\Engine\";
-			int engineIndex = path.IndexOf(engineStr);
-			if (engineIndex == -1)
+			string fullPath = SearchForVisualizer(Path.GetDirectoryName(path));
+			if (fullPath == null)
 			{
-				path = Path.GetDirectoryName(path);
-				engineIndex = path.Length;
-				path += engineStr;
+				foreach (string projectPath in UnrealVSPackage.Instance.GetLoadedProjectPaths())
+				{
+					if (!projectPath.Contains("\\Engine\\"))
+					{
+						continue;
+					}
+					fullPath = SearchForVisualizer(Path.GetDirectoryName(projectPath));
+					break;
+				}	
 			}
 
-			string fullPath = path.Substring(0, engineIndex + engineStr.Length) + @"Binaries\Win64\UnrealBuildAccelerator\x64\UbaVisualizer.exe";
-			bool exists = false;
-			try
-			{
-				FileInfo fi = new FileInfo(fullPath);
-				exists = fi.Exists;
-			}
-			catch
-			{
-			}
-
-			if (!exists)
+			if (fullPath == null)
 			{
 				SetChild(null, DefaultText);
 				return;
@@ -119,3 +143,5 @@ namespace UnrealVS
 	}
 
 }
+
+#pragma warning restore VSTHRD010

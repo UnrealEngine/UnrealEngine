@@ -1,3 +1,6 @@
+1.84.9.2
+* Fix issue where UbaVisualizer will not work on projects outside of Engine hierarchy.
+
 1.84.9.1
 * Fix issue where running UnrealVS.P4->History would occasionally spawn an empty p4 history window.
 
