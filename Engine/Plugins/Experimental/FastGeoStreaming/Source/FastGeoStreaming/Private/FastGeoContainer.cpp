@@ -424,7 +424,6 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 	ParallelFor(NumThreads, [&](int32 Index)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreateRenderState_Concurrent);
-		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 
 		while(true)
 		{
@@ -441,7 +440,6 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 				return; 
 			}
 
-			// TODO_FASTGEO : Can we call GetUsedMaterials from here? FInstancedStaticMeshSceneProxy -> FStaticMeshSceneProxy -> FStaticMeshSceneProxy::FLODInfo -> FMaterial::MaterialModifiesMeshPosition_RenderThread()
 			FFastGeoPrimitiveComponent* ComponentToProcess = PendingCreate.RenderState.ComponentsToProcess[PendingCreate.RenderState.TotalNumProcessed + LocalIdx];
 			ComponentToProcess->CreateRenderState(/*Context = */ nullptr);
 

@@ -1063,7 +1063,6 @@ bool FMaterial::MaterialModifiesMeshPosition_RenderThread() const
 
 bool FMaterial::MaterialModifiesMeshPosition_GameThread() const
 {
-	check(IsInParallelGameThread() || IsInGameThread());
 	FMaterialShaderMap* ShaderMap = GameThreadShaderMap.GetReference();
 	return ShaderMap ? ShaderMap->ModifiesMeshPosition() : false;
 }

@@ -2504,16 +2504,16 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		FMaterialResource const* MaterialResource = const_cast<UMaterialInterface const*>(SectionInfo.Material)->GetMaterial_Concurrent()->GetMaterialResource(FeatureLevel);
 		if(MaterialResource)
 		{
-			if (IsInParallelGameThread() || IsInGameThread())
+			if (IsInAnyRenderingThread())
 			{
-				if (MaterialResource->MaterialModifiesMeshPosition_GameThread())
+				if (MaterialResource->MaterialModifiesMeshPosition_RenderThread())
 				{
 					bUsesMeshModifyingMaterials = true;
 				}
 			}
 			else
 			{
-				if (MaterialResource->MaterialModifiesMeshPosition_RenderThread())
+				if (MaterialResource->MaterialModifiesMeshPosition_GameThread())
 				{
 					bUsesMeshModifyingMaterials = true;
 				}
