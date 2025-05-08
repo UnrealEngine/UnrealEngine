@@ -7,6 +7,8 @@
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
+#include "EvaluationVM/Tasks/ConvertRotationsToLocalSpace.h"
+#include "EvaluationVM/Tasks/ConvertRotationsToMeshSpace.h"
 #include "HierarchyTable.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "SkeletonHierarchyTableType.h"
@@ -77,9 +79,20 @@ namespace UE::AnimNext
 			const TObjectPtr<USkeleton> Skeleton = TableMetadata.Skeleton;
 
 			const float BlendWeight = ContinuousBlendTrait.GetBlendWeight(Context, 1);
+			const bool bBlendInMeshSpace = SharedData->GetbBlendInMeshSpace(Binding);
+
+			if (bBlendInMeshSpace)
+			{
+				Context.AppendTask(FAnimNextConvertRotationsToMeshSpaceTask::Make(2));
+			}
 
 			Context.AppendTask(FAnimNextBlendKeyframePerBoneWithScaleTask::Make(InterpolationIndexProvider, Skeleton, InstanceData->BoneMaskWeights, InstanceData->CurveMaskWeights, InstanceData->AttributeMaskWeights, BlendWeight));
 			Context.AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
+
+			if (bBlendInMeshSpace)
+			{
+				Context.AppendTask(FAnimNextConvertRotationsToLocalSpaceTask::Make(1));
+			}
 		}
 		else
 		{

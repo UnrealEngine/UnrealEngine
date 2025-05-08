@@ -25,6 +25,7 @@ struct FAnimNextBlendLayerTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY()
 	FAnimNextTraitHandle ChildBlend;
 
+	// The strength with which to apply the blend pose
 	UPROPERTY(EditAnywhere, Category = "Default")
 	float BlendWeight = 1.0f;
 
@@ -33,8 +34,13 @@ struct FAnimNextBlendLayerTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
 	TObjectPtr<UHierarchyTable> BlendProfile = nullptr;
 
+	// Whether or not to blend in mesh space or local space
+	UPROPERTY(EditAnywhere, Category = "Default")
+	bool bBlendInMeshSpace = false;
+
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(BlendWeight) \
+		GeneratorMacro(bBlendInMeshSpace) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextBlendLayerTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
