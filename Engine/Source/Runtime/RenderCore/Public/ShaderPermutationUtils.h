@@ -121,4 +121,17 @@ namespace UE::ShaderPermutationUtils
 			}
 		}
 	}
+
+	template <typename DimensionType>
+	bool DoesDimensionContainValue(const typename DimensionType::Type& Value)
+	{
+		for (int32 PermutationId = 0; PermutationId < DimensionType::PermutationCount; ++PermutationId)
+		{
+			if (Value == DimensionType::FromDimensionValueId(PermutationId))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 }

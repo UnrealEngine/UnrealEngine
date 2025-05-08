@@ -48,7 +48,7 @@ FSMRTResult SMRTRayCast(
 	bool bValidHit =  false;
 #if SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY >= 0
 	NumSteps = SMRT_TEMPLATE_STATIC_SAMPLES_PER_RAY;
-	[unroll]
+	UNROLL
 #endif
 	for (int i = 0; i <= NumSteps; i++)
 	{
