@@ -680,6 +680,8 @@ public:
 #if RHI_RAYTRACING
 	bool bDrawInGame : 1;
 	bool bRayTracingFarField : 1;
+	bool bCastHiddenShadow : 1;
+	bool bAffectIndirectLightingWhileHidden : 1;
 	bool bIsVisibleInSceneCaptures : 1;
 	bool bIsVisibleInSceneCapturesOnly : 1;
 	bool bIsRayTracingRelevant : 1;

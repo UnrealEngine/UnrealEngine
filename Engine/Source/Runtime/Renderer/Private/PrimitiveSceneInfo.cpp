@@ -312,6 +312,8 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 #if RHI_RAYTRACING
 	bDrawInGame(Proxy->IsDrawnInGame()),
 	bRayTracingFarField(Proxy->IsRayTracingFarField()),
+	bCastHiddenShadow(InAdapter.SceneProxy->CastsHiddenShadow()),
+	bAffectIndirectLightingWhileHidden(InAdapter.SceneProxy->AffectsIndirectLightingWhileHidden()),
 	bIsVisibleInSceneCaptures(!InAdapter.SceneProxy->IsHiddenInSceneCapture()),
 	bIsVisibleInSceneCapturesOnly(InAdapter.SceneProxy->IsVisibleInSceneCaptureOnly()),
 	bIsRayTracingRelevant(InAdapter.SceneProxy->IsRayTracingRelevant()),
