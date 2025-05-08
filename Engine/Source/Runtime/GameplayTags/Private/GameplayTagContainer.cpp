@@ -3,6 +3,7 @@
 #include "GameplayTagContainer.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/CoreNet.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/UnrealType.h"
 #include "Engine/PackageMapClient.h"
 #include "UObject/Package.h"
@@ -875,6 +876,18 @@ bool FGameplayTagContainer::Serialize(FStructuredArchive::FSlot Slot)
 		{
 			UnderlyingArchive.MarkSearchableName(FGameplayTag::StaticStruct(), Tag.TagName);
 		}
+
+#if WITH_EDITOR
+		if (UnderlyingArchive.IsCooking())
+		{
+			check(UnderlyingArchive.GetSavePackageData());
+			FObjectSavePackageSerializeContext& SaveContext = UnderlyingArchive.GetSavePackageData()->SavePackageContext;
+			if (SaveContext.IsHarvestingCookDependencies())
+			{
+				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency());
+			}
+		}
+#endif
 	}
 
 	return true;
@@ -1558,10 +1571,25 @@ void FGameplayTag::PostSerialize(const FArchive& Ar)
 		UGameplayTagsManager::Get().SingleGameplayTagLoaded(*this, Ar.GetSerializedProperty());
 	}
 
-	if (Ar.IsSaving() && IsValid())
+	if (Ar.IsSaving())
 	{
-		// This marks the saved name for later searching
-		Ar.MarkSearchableName(FGameplayTag::StaticStruct(), TagName);
+		if (IsValid())
+		{
+			// This marks the saved name for later searching
+			Ar.MarkSearchableName(FGameplayTag::StaticStruct(), TagName);
+		}
+#if WITH_EDITOR
+		if (Ar.IsCooking())
+		{
+			check(const_cast<FArchive&>(Ar).GetSavePackageData());
+			FObjectSavePackageSerializeContext& SaveContext =
+				const_cast<FArchive&>(Ar).GetSavePackageData()->SavePackageContext;
+			if (SaveContext.IsHarvestingCookDependencies())
+			{
+				SaveContext.AddCookLoadDependency(UGameplayTagsManager::Get().CreateCookDependency());
+			}
+		}
+#endif
 	}
 }
 

@@ -10,6 +10,10 @@
 
 #include "GameplayTagRedirectors.generated.h"
 
+#if WITH_EDITOR
+class FBlake3;
+#endif
+
 /** A single redirect from a deleted tag to the new tag that should replace it */
 USTRUCT()
 struct FGameplayTagRedirect
@@ -50,6 +54,11 @@ public:
 
 	/** Refreshes the redirect map after a config change */
 	void RefreshTagRedirects();
+
+#if WITH_EDITOR
+	/** Update the hasher with a deterministic hash of the existing redirects. Used for e.g. IncrementalCook keys. */
+	void Hash(FBlake3& Hasher);
+#endif
 
 private:
 	FGameplayTagRedirectors();
