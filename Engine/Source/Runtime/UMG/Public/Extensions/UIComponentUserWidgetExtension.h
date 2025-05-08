@@ -23,7 +23,7 @@ class UUIComponentUserWidgetExtension : public UUserWidgetExtension // This Cont
 	GENERATED_BODY()
 
 public:
-	//virtual void Initialize() override;
+	UE_API virtual void Initialize() override;
 	UE_API virtual void PreConstruct(bool bIsDesignTime) override;
 	UE_API virtual void Construct() override;
 	UE_API virtual void Destruct() override;

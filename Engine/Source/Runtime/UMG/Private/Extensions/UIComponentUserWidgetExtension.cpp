@@ -8,13 +8,17 @@
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentContainer.h"
 
+void UUIComponentUserWidgetExtension::Initialize()
+{
+	InitializeComponents();
+}
+
 void UUIComponentUserWidgetExtension::PreConstruct(bool bIsDesignTime)
 {
 	Super::PreConstruct(bIsDesignTime);
 
 	if (ComponentContainer)
-	{		
-		InitializeComponents();
+	{
 		ComponentContainer->ForEachComponent([bIsDesignTime](UUIComponent* Component)
 			{
 				if(ensure(Component))

@@ -39,6 +39,9 @@
 #include "Components/NamedSlotInterface.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "HAL/LowLevelMemStats.h"
+#include "Extensions/UIComponentContainer.h"
+#include "Extensions/UIComponent.h"
+#include "Extensions/UIComponentUserWidgetExtension.h"
 #include "Types/InvisibleToWidgetReflectorMetaData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Widget)
@@ -210,6 +213,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	bShouldBroadcastState = true;
 	bWidgetStateInitialized = false;
+	bWrappedByComponent = false;
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -1017,6 +1021,34 @@ TSharedRef<SWidget> UWidget::TakeWidget_Private(ConstructMethodType ConstructMet
 			PublicWidget = SafeGCWidget;
 		}
 	}
+	if(bWrappedByComponent)
+	{
+		// Now, if the Widget instance is wrapped by a component, add it to the hierarchy
+		const UWidgetTree* WidgetTree = Cast<UWidgetTree>(GetOuter());
+		if (const UUserWidget* UserWidget = WidgetTree ? Cast<UUserWidget>(WidgetTree->GetOuter()) : nullptr)
+		{
+			if (UUIComponentUserWidgetExtension* Extension = UserWidget->GetExtension<UUIComponentUserWidgetExtension>())
+			{
+				for (UUIComponent* Component : Extension->GetComponentsFor(this))
+				{
+					if (bNewlyCreated)
+					{
+						TSharedPtr<SWidget> SafeComponentWidget = Component->RebuildWidgetWithContent(PublicWidget.ToSharedRef());
+						// If the Widget is the same of null, we do nothing 
+						if (SafeComponentWidget != PublicWidget)
+						{
+							ComponentWrapperWidget = SafeComponentWidget;
+							PublicWidget = SafeComponentWidget;
+						}
+					}
+					else if (ComponentWrapperWidget.IsValid())
+					{
+						PublicWidget = ComponentWrapperWidget.Pin();
+					}
+				}			
+			}
+		}
+	}
 
 #if WITH_EDITOR
 	if (IsDesignTime())
@@ -1067,6 +1099,11 @@ TSharedPtr<SWidget> UWidget::GetCachedWidget() const
 	}
 #endif
 
+	if (ComponentWrapperWidget.IsValid())
+	{
+		return ComponentWrapperWidget.Pin();
+	}
+	
 	if (MyGCWidget.IsValid())
 	{
 		return MyGCWidget.Pin();

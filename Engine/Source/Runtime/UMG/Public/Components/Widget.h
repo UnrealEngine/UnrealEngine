@@ -396,6 +396,11 @@ protected:
 	bool bWidgetStateInitialized : 1;
 
 public:
+	/** True if the SWidget should be Wrapped in a Component */
+	UPROPERTY(Transient)
+	uint8 bWrappedByComponent : 1;
+
+public:
 #if WITH_EDITORONLY_DATA
 	/** Stores the design time flag setting if the widget is hidden inside the designer */
 	UPROPERTY()
@@ -1170,6 +1175,9 @@ protected:
 	/** The underlying SWidget. */
 	TWeakPtr<SWidget> MyWidget;
 
+	/** The underlying SWidget for the Component wrapper widget. */
+	TWeakPtr<SWidget> ComponentWrapperWidget;
+	
 	/** The underlying SWidget contained in a SObjectWidget */
 	TWeakPtr<SObjectWidget> MyGCWidget;
 

@@ -12,6 +12,7 @@ void UUIComponent::Initialize(UWidget* Target)
 	ensure(Target);
 	ensure(Owner.IsExplicitlyNull());
 	Owner = Target;
+	Owner->bWrappedByComponent = true;
 	OnInitialize();
 }
 
@@ -54,6 +55,11 @@ void UUIComponent::OnConstruct()
 void UUIComponent::OnDestruct()
 {
 
+}
+
+TSharedRef<SWidget> UUIComponent::RebuildWidgetWithContent(TSharedRef<SWidget> Content)
+{
+	return Content;
 }
 
 void UUIComponent::FFieldNotificationClassDescriptor::ForEachField(const UClass* Class, TFunctionRef<bool(::UE::FieldNotification::FFieldId FieldId)> Callback) const

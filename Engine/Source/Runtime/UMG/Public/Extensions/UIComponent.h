@@ -13,6 +13,7 @@
 #include "UIComponent.generated.h"
 
 class UWidget;
+class SWidget;
 
 /** 
  * This is the base class to for UI Components that can be added to any UMG Widgets
@@ -54,6 +55,13 @@ public:
 	 *  @returns The owner widget
 	*/
 	UMG_API TWeakObjectPtr<UWidget> GetOwner() const;
+	
+	/**
+	* Called when the OwnerWidget is Rebuilt to allow to build a more complex hierarchy between the owner parents and the Owner widget.
+	* @param Content The Owner Widget Content.
+	* @returns The SWidget that wraps the Content passed.   
+	*/
+	UMG_API virtual TSharedRef<SWidget> RebuildWidgetWithContent(TSharedRef<SWidget> Content);
 
 	//~ Begin INotifyFieldValueChanged Interface
 	UMG_API virtual FDelegateHandle AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId InFieldId, FFieldValueChangedDelegate InNewDelegate) override final;
@@ -65,6 +73,7 @@ public:
 	//~ End INotifyFieldValueChanged Interface
 
 protected:
+	
 	UMG_API virtual void OnInitialize();
 	UMG_API virtual void OnPreConstruct(bool bIsDesignTime);
 	UMG_API virtual void OnConstruct();

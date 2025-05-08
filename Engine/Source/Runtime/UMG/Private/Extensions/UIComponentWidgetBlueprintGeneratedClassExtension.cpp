@@ -82,6 +82,17 @@ void UUIComponentWidgetBlueprintGeneratedClassExtension::InitializeContainer(UUI
 	ComponentContainer = InComponentContainer;
 }
 
+void UUIComponentWidgetBlueprintGeneratedClassExtension::Initialize(UUserWidget* UserWidget)
+{
+	UUIComponentUserWidgetExtension* UserWidgetExtension = UserWidget->GetExtension<UUIComponentUserWidgetExtension>();
+	if (!UserWidgetExtension)
+	{
+		UserWidgetExtension = UserWidget->AddExtension<UUIComponentUserWidgetExtension>();
+		UserWidgetExtension->InitializeContainer(DuplicateContainer(UserWidget));
+	}
+}
+
+
 void UUIComponentWidgetBlueprintGeneratedClassExtension::PreConstruct(UUserWidget* UserWidget, bool IsDesignTime)
 {
 	// This is where we can add the UserWidgetExtension and Duplicate the Component Container from the GeneratedClassExtension
@@ -92,6 +103,7 @@ void UUIComponentWidgetBlueprintGeneratedClassExtension::PreConstruct(UUserWidge
 	{
 		UserWidgetExtension = UserWidget->AddExtension<UUIComponentUserWidgetExtension>();
 		UserWidgetExtension->InitializeContainer(DuplicateContainer(UserWidget));
+		UserWidgetExtension->Initialize();
 	}
 	else
 	{
