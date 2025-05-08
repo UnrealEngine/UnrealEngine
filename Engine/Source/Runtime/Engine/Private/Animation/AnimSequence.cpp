@@ -5320,14 +5320,20 @@ void UAnimSequence::ClearCompressionData(const FIoHash& InKeyHash)
 bool UAnimSequence::RequiresResidency(const FIoHash& InKeyHash) const
 {
 	FReadScopeLock ScopeLock(ResidencyLock);
-	return ResidencyReferencerHashes.Contains(InKeyHash);
+	return PlatformHashToReferencers.Contains(InKeyHash);
 }
 
 bool UAnimSequence::HasResidency(const ITargetPlatform* InPlatform) const
 {
 	const FIoHash KeyHash = GetDerivedDataKeyHash(InPlatform);
 	FReadScopeLock ScopeLock(ResidencyLock);
-	return ResidencyReferencerHashes.Contains(KeyHash);
+	return PlatformHashToReferencers.Contains(KeyHash);
+}
+
+bool UAnimSequence::HasResidency(uint32 InReferencerHash) const
+{
+	FReadScopeLock ScopeLock(ResidencyLock);
+	return ResidencyReferencerHashes.Contains(InReferencerHash);
 }
 
 void UAnimSequence::RequestResidency(const ITargetPlatform* InPlatform, uint32 InReferencerHash)
@@ -5338,7 +5344,7 @@ void UAnimSequence::RequestResidency(const ITargetPlatform* InPlatform, uint32 I
 	TArray<uint32> ReferencerHashes;
 	{
 		FReadScopeLock ScopeLock(ResidencyLock);
-		ResidencyReferencerHashes.MultiFind(KeyHash, ReferencerHashes);
+		PlatformHashToReferencers.MultiFind(KeyHash, ReferencerHashes);
 	}
 	
 	// First request for residency
@@ -5351,28 +5357,34 @@ void UAnimSequence::RequestResidency(const ITargetPlatform* InPlatform, uint32 I
 	if (!ReferencerHashes.Contains(InReferencerHash))
 	{
 		FWriteScopeLock ScopeLock(ResidencyLock);
-		ResidencyReferencerHashes.Add(KeyHash, InReferencerHash);
+		// Store referencer hash alongside platform has at point of request (as data changes during compression can impact platform hash)
+		ResidencyReferencerHashes.Add(InReferencerHash, KeyHash);
+		PlatformHashToReferencers.Add(KeyHash, InReferencerHash);
 	}
 }
 
 void UAnimSequence::ReleaseResidency(const ITargetPlatform* InPlatform, uint32 InReferencerHash)
 {
-	const FIoHash KeyHash = GetDerivedDataKeyHash(InPlatform);
+	FIoHash KeyHash = FIoHash::Zero;
 	TArray<uint32> ReferencerHashes;
 	{
 		FWriteScopeLock ScopeLock(ResidencyLock);
-	
-		check(ResidencyReferencerHashes.Remove(KeyHash, InReferencerHash) == 1);
+		KeyHash = ResidencyReferencerHashes.FindChecked(InReferencerHash);
 
+		// Remove entry from both maps
+		check(ResidencyReferencerHashes.Remove(InReferencerHash) == 1);
+		check(PlatformHashToReferencers.Remove(KeyHash, InReferencerHash) == 1);
+		
 		// Check if there are any references left
-		ResidencyReferencerHashes.MultiFind(KeyHash, ReferencerHashes);
+		PlatformHashToReferencers.MultiFind(KeyHash, ReferencerHashes);
+
 	
 		UE_CLOG(false, LogAnimationCompression, Display, TEXT("ReleaseResidency platform data [KeyHash]: %s %s %x %s"), *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
 	}
 	
-	if (ReferencerHashes.Num() == 0)
+	if (ReferencerHashes.Num() == 0 && !KeyHash.IsZero())
 	{
-		// If previously this anim sequence was marked as never to be cooked again clear out any compressed data without residency references
+		// If previously this anim sequence was marked as never to be cooked again clear out compressed data without residency references
 		if(bShouldClearCompressedData)
 		{
 			ClearCompressionData(KeyHash);

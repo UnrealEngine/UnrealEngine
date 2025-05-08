@@ -817,8 +817,10 @@ protected:
 	// Whether or not compressed data should be cleared in case of residency releasing (cook-time behaviour only)
 	TAtomic<bool> bShouldClearCompressedData = false;
 	
-	// Multi-map keeping track of required (target-platform specific) compressed data, stored by hash and provided identifier from API usage	
-	TMultiMap<FIoHash, uint32> ResidencyReferencerHashes;
+	// Bi-directional multi-maps keeping track of required (target-platform specific) compressed data, stored by hash and provided identifier from API usage
+	TMultiMap<uint32, FIoHash> ResidencyReferencerHashes;
+	TMultiMap<FIoHash, uint32> PlatformHashToReferencers;
+
 	mutable FRWLock ResidencyLock;
 
 	ENGINE_API bool TryCancelAsyncTasks();
@@ -876,6 +878,7 @@ public:
 	
 	// Whether or not compressed animation data has been requested to stay resident until released 
 	ENGINE_API bool HasResidency(const ITargetPlatform* InPlatform) const;
+	ENGINE_API bool HasResidency(uint32 InReferencerHash) const;
 	// Fetches and keeps resident the compressed animation data for the provided target platform (until released)
 	ENGINE_API void RequestResidency(const ITargetPlatform* InPlatform, uint32 InReferencerHash);
 	// Releases previously requested residency of compressed animation data

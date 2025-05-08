@@ -1449,15 +1449,16 @@ void FPoseSearchDatabaseAsyncCacheTask::ClearAnimSequenceResidency()
 	}
 	
 	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
+	const uint32 DatabaseHash = GetTypeHash(Database.Get());
 	for (TWeakObjectPtr<const UObject>& Dependency : DatabaseDependencies)
 	{
 		if (Dependency.IsValid())
 		{
 			if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(const_cast<UObject*>(Dependency.Get())))
 			{
-				if (AnimSequence->HasResidency(TargetPlatform))
+				if (AnimSequence->HasResidency(DatabaseHash))
 				{
-					AnimSequence->ReleaseResidency(TargetPlatform, GetTypeHash(Database.Get()));
+					AnimSequence->ReleaseResidency(TargetPlatform, DatabaseHash);
 				}
 			}
 		}
