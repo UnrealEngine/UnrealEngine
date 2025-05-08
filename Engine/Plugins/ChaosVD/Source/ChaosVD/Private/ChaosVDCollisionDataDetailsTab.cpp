@@ -17,7 +17,7 @@ TSharedRef<SDockTab> FChaosVDCollisionDataDetailsTab::HandleTabSpawnRequest(cons
 {
 	TSharedRef<SDockTab> DetailsPanelTab =
 		SNew(SDockTab)
-		.TabRole(ETabRole::MajorTab)
+		.TabRole(ETabRole::PanelTab)
 		.Label(LOCTEXT("CollisionInspectorTab", "Collision Data Inspector"))
 		.ToolTipText(LOCTEXT("CollisionInspectorTabTip", "See the details of the any collision data for the selected object"));
 

@@ -143,9 +143,9 @@ TSharedRef<SDockTab> FChaosVDWorldOutlinerTab::HandleTabSpawnRequest(const FSpaw
 
 	TSharedRef<SDockTab> OutlinerTab =
 		SNew(SDockTab)
-		.TabRole(ETabRole::MajorTab)
+		.TabRole(ETabRole::PanelTab)
 		.Label(LOCTEXT("Physics World Outliner", "Physics World Outliner"))
-		.ToolTipText(LOCTEXT("PhysicsWorldOutlinerTabToolTip", "Hierachy view of the physics objects by category"));
+		.ToolTipText(LOCTEXT("PhysicsWorldOutlinerTabToolTip", "Hierarchy view of the physics objects by category"));
 	
 	OutlinerTab->SetContent
 	(

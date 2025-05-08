@@ -37,7 +37,7 @@ TSharedRef<SDockTab> FChaosVDStandAloneObjectDetailsTab::HandleTabSpawnRequest(c
 {
 	TSharedRef<SDockTab> DetailsPanelTab =
 	SNew(SDockTab)
-	.TabRole(ETabRole::MajorTab)
+	.TabRole(ETabRole::PanelTab)
 	.Label(LOCTEXT("DetailsPanel", "Details"))
 	.ToolTipText(LOCTEXT("DetailsPanelToolTip", "See the details of the selected object"));
 

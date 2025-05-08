@@ -15,7 +15,7 @@ TSharedRef<SDockTab> FChaosVDConstraintDataInspectorTab::HandleTabSpawnRequest(c
 {
 	TSharedRef<SDockTab> DetailsPanelTab =
 	SNew(SDockTab)
-	.TabRole(ETabRole::MajorTab)
+	.TabRole(ETabRole::PanelTab)
 	.Label(LOCTEXT("ConstraintDataInspectorTab", "Constraint Inspector"))
 	.ToolTipText(LOCTEXT("ConstraintDataInspectorTabToolTip", "See the details of the any non-collision constraint selected in the viewport"));
 

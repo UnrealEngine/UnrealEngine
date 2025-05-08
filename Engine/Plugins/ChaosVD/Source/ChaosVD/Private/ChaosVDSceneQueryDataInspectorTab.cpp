@@ -17,7 +17,7 @@ TSharedRef<SDockTab> FChaosVDSceneQueryDataInspectorTab::HandleTabSpawnRequest(c
 {
 	TSharedRef<SDockTab> DetailsPanelTab =
 	SNew(SDockTab)
-	.TabRole(ETabRole::MajorTab)
+	.TabRole(ETabRole::PanelTab)
 	.Label(LOCTEXT("SceneQueryInspectorTab", "Scene Query Data Inspector"))
 	.ToolTipText(LOCTEXT("SceneQueryInspectorTabTip", "See the details of the any scene query selected in the viewport"));
 

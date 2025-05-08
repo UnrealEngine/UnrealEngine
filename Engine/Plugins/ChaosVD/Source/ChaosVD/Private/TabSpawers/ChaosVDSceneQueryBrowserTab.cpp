@@ -17,7 +17,7 @@ TSharedRef<SDockTab> FChaosVDSceneQueryBrowserTab::HandleTabSpawnRequest(const F
 {
 	TSharedRef<SDockTab> SceneQueryBrowserTab =
 	SNew(SDockTab)
-	.TabRole(ETabRole::MajorTab)
+	.TabRole(ETabRole::PanelTab)
 	.Label(LOCTEXT("SceneQueryBrowserTab", "Scene Query Browser"))
 	.ToolTipText(LOCTEXT("SceneQueryBrowserTabTabTip", "Shows all recorded scene queries for the current frame, and allows you to select them or play then in order"));
 
