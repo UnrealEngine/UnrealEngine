@@ -908,8 +908,8 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 
 			if constexpr (!bIsLegacyBarrier)
 			{
-				MemoryBarrier.srcStageMask = SrcStageMask;
-				MemoryBarrier.dstStageMask = DstStageMask;
+				MemoryBarrier.srcStageMask |= SrcStageMask;
+				MemoryBarrier.dstStageMask |= DstStageMask;
 			}
 		}
 		else if (Buffer != nullptr)
