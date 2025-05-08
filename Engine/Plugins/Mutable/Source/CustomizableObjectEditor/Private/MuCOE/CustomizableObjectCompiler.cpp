@@ -1447,7 +1447,7 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 			{
 				MUTABLE_CPUPROFILER_SCOPE(GetStreamableDataFromDDC);
 
-				if (ensure(Response.Status == EStatus::Ok))
+				if (Response.Status == EStatus::Ok)
 				{
 					UCustomizableObject* CustomizableObject = CurrentRequest->GetCustomizableObject();
 					const FCompilationOptions& Options = CurrentRequest->Options;
@@ -1570,6 +1570,7 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 
 void FCustomizableObjectCompiler::FinishLoadingStreamableDataFromDDC()
 {
+	DDCHeapMemory.Reset();
 	LoadStreamableDataFromDDCEvent.Reset();
 
 	if (PlatformData->Model && PlatformData->ModelResources && PlatformData->ModelStreamableBulkData)
