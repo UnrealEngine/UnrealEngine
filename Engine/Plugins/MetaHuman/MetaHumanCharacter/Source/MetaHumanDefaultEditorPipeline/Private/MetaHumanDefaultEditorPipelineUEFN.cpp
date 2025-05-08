@@ -354,6 +354,77 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 
 	const FMetaHumanCollectionBuiltData& BuiltData = InCharacterPalette->GetBuiltData(EMetaHumanCharacterPaletteBuildQuality::Production);
 
+	// Do a first pass on the built output to gather dependencies and save to the UEFN project
+	{
+		// Garbage collection may run while duplicating dependencies (when duplicating blueprints for example),
+		// so prevent assets there were already generated from being GC'ed
+		FGCScopeGuard GCGuard;
+
+		TArray<UObject*> RootObjects;
+
+		for (const FMetaHumanCharacterPaletteItem& Item : InCharacterPalette->GetItems())
+		{
+			if (Item.SlotName == NAME_None)
+			{
+				continue;
+			}
+
+			UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
+
+			const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
+			if (!ensure(RealSlotName.IsSet()))
+			{
+				// Since the spec was validated above, this shouldn't happen.
+				//
+				// Handle gracefully anyway by skipping this item.
+				continue;
+			}
+
+			const FMetaHumanPipelineBuiltData* ItemBuildOutput = BuiltData.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+			if (!ItemBuildOutput)
+			{
+				continue;
+			}
+
+			if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
+			{
+				// Save all generated assets since we are targeting UEFN and the plugin will get unloaded
+				const FMetaHumanCharacterPartOutput& CharacterOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanCharacterPartOutput>();
+
+				// Copy the Common assets
+				//UnpackCommonDependencies(CharacterOutputStruct.GeneratedAssets.Metadata, InCharacterPalette);
+				Algo::Transform(CharacterOutputStruct.GeneratedAssets.Metadata, RootObjects, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
+					{
+						return Metadata.Object;
+					});
+				//UnpackCommonDependencies(RootObjects, InCharacterPalette);
+			}
+			else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
+			{
+				// TODO: add root objects for dependencies
+			}
+			else if (const FMetaHumanOutfitPipelineBuildOutput* OutfitPart = ItemBuildOutput->BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
+			{
+				for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanOutfitGeneratedAssets>& Pair : OutfitPart->CharacterAssets)
+				{
+					if (Pair.Value.OutfitMesh)
+					{
+						RootObjects.Add(Pair.Value.OutfitMesh);
+					}
+				}
+			}
+			else
+			{
+				for (const FMetaHumanGeneratedAssetMetadata& Metadata : ItemBuildOutput->Metadata)
+				{
+					RootObjects.Add(Metadata.Object);
+				}
+			}
+		}
+
+		UnpackCommonDependencies(RootObjects, InCharacterPalette);
+	}
+
 	for (const FMetaHumanCharacterPaletteItem& Item : InCharacterPalette->GetItems())
 	{
 		if (Item.SlotName == NAME_None)
@@ -382,9 +453,6 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 		{
 			// Save all generated assets since we are targeting UEFN and the plugin will get unloaded
 			const FMetaHumanCharacterPartOutput& CharacterOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanCharacterPartOutput>();
-			
-			// Copy the Common assets
-			UnpackCommonDependencies(CharacterOutputStruct.GeneratedAssets, InCharacterPalette);
 
 			FScopedSlowTask SavingPackagesTask(CharacterOutputStruct.GeneratedAssets.Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
 			SavingPackagesTask.MakeDialog();
@@ -413,12 +481,23 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 			}
 		}
 		else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
-		{
+		{			
 			const FMetaHumanMeshPartOutput& MeshOutputStruct = ItemBuildOutput->BuildOutput.Get<FMetaHumanMeshPartOutput>();
 			UE::MetaHuman::Private::RemoveAssetGuidelines(MeshOutputStruct.Mesh);
 			UE::MetaHuman::Private::SavePackageDirect(MeshOutputStruct.Mesh);
 			Algo::ForEach(MeshOutputStruct.BakedMaterials, UE::MetaHuman::Private::SavePackageDirect);
 			Algo::ForEach(MeshOutputStruct.OverrideMaterials, UE::MetaHuman::Private::SavePackageDirect);
+		}
+		else if (const FMetaHumanOutfitPipelineBuildOutput* OutfitPart = ItemBuildOutput->BuildOutput.GetPtr<FMetaHumanOutfitPipelineBuildOutput>())
+		{
+			for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanOutfitGeneratedAssets>& Pair : OutfitPart->CharacterAssets)
+			{
+				if (Pair.Value.OutfitMesh)
+				{
+					UE::MetaHuman::Private::RemoveAssetGuidelines(Pair.Value.OutfitMesh);
+					UE::MetaHuman::Private::SavePackageDirect(Pair.Value.OutfitMesh);
+				}
+			}
 		}
 		else
 		{
@@ -705,6 +784,12 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 			{
 				UE::MetaHuman::Private::ResizeTexture(Texture);
 			}
+			else if (UMaterialInterface* Material = Cast<UMaterialInterface>(TargetObject))
+			{
+				// Trying the solution from UE-23902
+				// Call PostEditChange to regenerate material proxies
+				Material->PostEditChange();
+			}
 
 			UE::MetaHuman::Private::RemoveAssetGuidelines(TargetObject);
 			UE::MetaHuman::Private::RemovePathTracingQualitySwitches(TargetObject);
@@ -713,157 +798,46 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 	}
 }
 
-void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(const FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const UMetaHumanCollection*> InCollection) const
+void UMetaHumanDefaultEditorPipelineUEFN::UnpackCommonDependencies(const TArray<UObject*>& InRootObjects, TNotNull<const UMetaHumanCollection*> InCollection) const
 {
-	// Garbage collection may run while duplicating dependencies (when duplicating blueprints for example),
-	// so prevent assets there were already generated from being GC'ed
-	TArray<const UObject*> GeneratedAssetPointers;
-	Algo::Transform(InGeneratedAssets.Metadata, GeneratedAssetPointers, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
-		{
-			return Metadata.Object;
-		});
-
-	const TGCObjectsScopeGuard GCGuard{ GeneratedAssetPointers };
+	// Similar implementation to FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter
 
 	// Build a list of dependencies to check
-	TSet<UObject*> CollectedDependencies;
+	TSet<UObject*> AllAssetDependencies;
+	FMetaHumanCharacterEditorBuild::CollectDependencies(InRootObjects, { MountingPoint }, AllAssetDependencies);
 
-	// Assets are generated in memory, which means they won't report dependencies through the asset registry
-	// Do a first pass on all object projects
-	for (const FMetaHumanGeneratedAssetMetadata& Metadata : InGeneratedAssets.Metadata)
-	{
-		UObject* Object = Metadata.Object;
+	TSet<UObject*> PluginDependencies;
+	TSet<UObject*> UnpackedDependencies;
 
-		if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
+	// Select the packages of the objects that are in the plugin content
+	Algo::CopyIf(AllAssetDependencies, PluginDependencies,
+		[](const UObject* Obj) -> bool
 		{
-			// Material parameters of generated assets need special treatment since they are not properties
-			// and won't be reported back as dependencies by the asset registry
-			TArray<FMaterialParameterInfo> TextureParams;
-			TArray<FGuid> Guids;
-			Material->GetAllTextureParameterInfo(TextureParams, Guids);
-
-			for (const FMaterialParameterInfo& TextureParam : TextureParams)
-			{
-				UTexture* Texture = nullptr;
-				const bool bOverrideOnly = true;
-				if (Material->GetTextureParameterValue(TextureParam, Texture, bOverrideOnly))
-				{
-					if (FPackageName::GetPackageMountPoint(Texture->GetPackage()->GetName()) == UE_PLUGIN_NAME)
-					{
-						CollectedDependencies.Add(Texture);
-					}
-				}
-			}
-		}
-
-		for (TFieldIterator<FProperty> PropertyIt{ Object->GetClass() }; PropertyIt; ++PropertyIt)
-		{
-			FProperty* Property = *PropertyIt;
-			if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property))
-			{
-				if (UObject* Dependency = ObjectProperty->GetObjectPropertyValue_InContainer(Object))
-				{
-					UPackage* DependencyPackage = Dependency->GetPackage();
-
-					if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
-					{
-						if (ObjectProperty->IsA<FClassProperty>())
-						{
-							CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
-						}
-						else
-						{
-							CollectedDependencies.Add(Dependency);
-						}
-					}
-				}
-			}
-			else if (FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
-			{
-				if (UObject* Dependency = SoftObjectProperty->GetObjectPropertyValue_InContainer(Object))
-				{
-					UPackage* DependencyPackage = Dependency->GetPackage();
-
-					if (FPackageName::GetPackageMountPoint(DependencyPackage->GetName()) == UE_PLUGIN_NAME)
-					{
-						if (SoftObjectProperty->IsA(FSoftClassProperty::StaticClass()))
-						{
-							CollectedDependencies.Add(DependencyPackage->FindAssetInPackage());
-						}
-						else
-						{
-							CollectedDependencies.Add(Dependency);
-						}
-					}
-				}
-			}
-			else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
-			{
-				if (UObject* Dependency = WeakObjectProperty->GetObjectPtrPropertyValue_InContainer(Object))
-				{
-					if (FPackageName::GetPackageMountPoint(Dependency->GetPackage()->GetName()) == UE_PLUGIN_NAME)
-					{
-						CollectedDependencies.Add(Dependency);
-					}
-				}
-			}
-		}
-	}
-
-	// Now do a pass checking dependencies as reported by the asset registry
-
-	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-
-	// Collect all dependencies recursively
-	TArray<UObject*> DependenciesStack = CollectedDependencies.Array();
-	while (!DependenciesStack.IsEmpty())
-	{
-		UObject* Object = DependenciesStack.Pop();
-
-		TArray<FAssetIdentifier> AssetDependencyIdentifiers;
-		AssetRegistry.GetDependencies(Object->GetPackage()->GetFName(), AssetDependencyIdentifiers, UE::AssetRegistry::EDependencyCategory::Package);
-
-		for (const FAssetIdentifier& AssetDependencyIdentifier : AssetDependencyIdentifiers)
-		{
-			TArray<FAssetData> AssetsInPackage;
-			AssetRegistry.GetAssetsByPackageName(AssetDependencyIdentifier.PackageName, AssetsInPackage);
-
-			if (!AssetsInPackage.IsEmpty())
-			{
-				const FAssetData& PrimaryAssetData = AssetsInPackage[0];
-
-				const FName PackageRoot = FPackageName::GetPackageMountPoint(PrimaryAssetData.PackageName.ToString());
-
-				// Skip dependencies that are not in the plugin
-				if (PackageRoot == UE_PLUGIN_NAME)
-				{
-					if (UObject* DependencyAsset = PrimaryAssetData.GetAsset())
-					{
-						if (DependencyAsset->IsAsset() && !CollectedDependencies.Contains(DependencyAsset))
-						{
-							CollectedDependencies.Add(DependencyAsset);
-							DependenciesStack.Add(DependencyAsset);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// Make a set of all object pointers so we can replace references within the set
-	TSet<UObject*> ObjectsToReplaceWithin;
-	Algo::Transform(InGeneratedAssets.Metadata, ObjectsToReplaceWithin, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
-		{
-			return Metadata.Object;
+			const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
+			return PackageRoot == UE_PLUGIN_NAME;
 		});
+
+	// Select the packages of the objects that are in the plugin content
+	// The following is based on the assumption that unpacked assets were create in the project and do not reference any non-assembled assets
+	const FString UnpackFolder = InCollection->GetUnpackFolder();
+	Algo::CopyIf(AllAssetDependencies, UnpackedDependencies,
+		[UnpackFolder](const UObject* Obj) -> bool
+		{
+			const FString PackageName = Obj->GetPackage()->GetName();
+			return PackageName.StartsWith(UnpackFolder);
+		});
+
+	// Add the root objects to get the full array of everything unpacked by the assembly
+	UnpackedDependencies.Append(InRootObjects);
 
 	// Get the common dependencies path for UEFN export
 	const FString CommonFolderPath = MountingPoint / TEXT("MetaHumans/Common");
 
-	// Keep track of dependencies already duplicated
+	UnpackedDependencies.Remove(nullptr);
+
 	TMap<UObject*, UObject*> DuplicatedDependencies;
-	FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(CollectedDependencies, CommonFolderPath, ObjectsToReplaceWithin, DuplicatedDependencies, 
-		[](const UObject* InObject)
+	FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(PluginDependencies, CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
+		[](const UObject* InObject) -> bool
 		{
 			// AnimBlueprints are not supported in UEFN
 			if (InObject->IsA<UAnimBlueprint>())

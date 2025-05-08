@@ -565,101 +565,104 @@ namespace UE::MetaHuman::Build
 		}
 	}
 
+}
 
-	static void CollectDependencies(TArray<UObject*> InRootObjects, TSet<UObject*>& OutDependencies)
+void FMetaHumanCharacterEditorBuild::CollectDependencies(const TArray<UObject*>& InRootObjects, const TSet<FString>& InAllowedMountPoints, TSet<UObject*>& OutDependencies)
+{
+	// Helper archive to walk through all object dependencies
+	// Based on the implementation FPackageReferenceFinder & FImportExportCollector
+	struct FObjectDependencyFinder : public FArchiveUObject
 	{
-		// Helper archive to walk through all object dependencies
-		// Based on the implementation FPackageReferenceFinder & FImportExportCollector
-		struct FObjectDependencyFinder : public FArchiveUObject
+		FObjectDependencyFinder(const TSet<FString>& InAllowedMountPoints)
+			: AllowedMountPoints(InAllowedMountPoints)
 		{
-			FObjectDependencyFinder(const TSet<FString>& InAllowedMountPoints)
-				: AllowedMountPoints(InAllowedMountPoints)
+			// TODO: check the archive properties, the values below are from FPackageReferenceFinder and they seem to work in our case
+			SetIsPersistent(true);
+			SetIsSaving(true);
+			ArNoDelta = true;
+			ArIsObjectReferenceCollector = true;
+			ArShouldSkipBulkData = true;
+		}
+
+		virtual FArchive& operator<<(UObject*& ObjRef) override
+		{
+			if (IsValidObject(ObjRef))
 			{
-				// TODO: check the archive properties, the values below are from FPackageReferenceFinder and they seem to work in our case
-				SetIsPersistent(true);
-				SetIsSaving(true);
-				ArNoDelta = true;
-				ArIsObjectReferenceCollector = true;
-				ArShouldSkipBulkData = true;
+				References.Add(ObjRef);
 			}
 
-			virtual FArchive& operator<<(UObject*& ObjRef) override
-			{
-				if (IsValidObject(ObjRef))
-				{
-					References.Add(ObjRef);
-				}
+			return *this;
+		}
 
-				return *this;
-			}
-
-			virtual FArchive& operator<<(FSoftObjectPath& Value) override
+		virtual FArchive& operator<<(FSoftObjectPath& Value) override
+		{
+			if (AllowedMountPoints.Contains(FPackageName::GetPackageMountPoint(Value.GetLongPackageName()).ToString()))
 			{
-				if (AllowedMountPoints.Contains(FPackageName::GetPackageMountPoint(Value.GetLongPackageName()).ToString()))
+				if (UObject* Obj = Value.TryLoad())
 				{
-					if (UObject* Obj = Value.TryLoad())
+					if (IsValidObject(Obj))
 					{
-						if (IsValidObject(Obj))
-						{
-							References.Add(Obj);
-						}
+						References.Add(Obj);
 					}
 				}
-
-				return *this;
 			}
 
-			bool IsValidObject(const UObject* InObject)
-			{
-				return	InObject != nullptr 
-					&& InObject->GetPackage() != nullptr
-					&& AllowedMountPoints.Contains(FPackageName::GetPackageMountPoint(InObject->GetPackage()->GetName()).ToString())
-					//&& !InObject->HasAnyFlags(RF_Transient | RF_ClassDefaultObject)
-						;
-			}
+			return *this;
+		}
 
-			TArray<UObject*> References;
-			const TSet<FString>& AllowedMountPoints;
-		};
-
-		// Do not follow references outside the following packages
-		// The intention here is to identify newly assembled and plugin assets that potentially need to be duplicated
-		TSet<FString> AllowedMountPoints;
-		AllowedMountPoints.Add(UE_PLUGIN_NAME);
-		AllowedMountPoints.Add(TEXT("Game"));
-
-		// Initialize with the root object
-		TArray<UObject*> PendingRefs;
-		PendingRefs.Append(InRootObjects);
-
-		// Keep track of all visited objects
-		TSet<UObject*> RefsProcessed;
-
-		// Iterate on all referenced objects recursively
-		while (PendingRefs.Num())
+		bool IsValidObject(const UObject* InObject)
 		{
-			UObject* Iter = PendingRefs.Pop();
-			RefsProcessed.Add(Iter);
+			return	InObject != nullptr 
+				&& InObject->GetPackage() != nullptr
+				&& AllowedMountPoints.Contains(FPackageName::GetPackageMountPoint(InObject->GetPackage()->GetName()).ToString())
+				//&& !InObject->HasAnyFlags(RF_Transient | RF_ClassDefaultObject)
+					;
+		}
 
-			FObjectDependencyFinder DependencyFinder(AllowedMountPoints);
-			Iter->Serialize(DependencyFinder);
-			for (UObject* Obj : DependencyFinder.References)
+		TArray<UObject*> References;
+		const TSet<FString>& AllowedMountPoints;
+	};
+
+	// Do not follow references outside the following packages
+	// The intention here is to identify newly assembled and plugin assets that potentially need to be duplicated
+	TSet<FString> AllowedMountPoints;
+	AllowedMountPoints.Add(UE_PLUGIN_NAME);
+	AllowedMountPoints.Add(TEXT("Game"));
+	AllowedMountPoints.Append(InAllowedMountPoints);
+
+	// Initialize with the root object
+	TArray<UObject*> PendingRefs;
+	PendingRefs.Append(InRootObjects);
+
+	// Keep track of all visited objects
+	TSet<UObject*> RefsProcessed;
+
+	// Iterate on all referenced objects recursively
+	while (PendingRefs.Num())
+	{
+		UObject* Iter = PendingRefs.Pop();
+		RefsProcessed.Add(Iter);
+
+		FObjectDependencyFinder DependencyFinder(AllowedMountPoints);
+		Iter->Serialize(DependencyFinder);
+		for (UObject* Obj : DependencyFinder.References)
+		{
+			if (!RefsProcessed.Contains(Obj))
 			{
-				if (!RefsProcessed.Contains(Obj))
+				PendingRefs.Add(Obj);
+
+				UObject* Outermost = Obj->GetOutermostObject();
+
+				// Track only the outers
+				//
+				// BPGCs are explicitly excluded, because only the corresponding blueprints 
+				// should be moved, duplicated, etc. The blueprints will handle updating their
+				// generated classes themselves.
+				if (Outermost 
+					&& !Outermost->IsA<UBlueprintGeneratedClass>()
+					&& !Outermost->HasAnyFlags(RF_ClassDefaultObject))
 				{
-					PendingRefs.Add(Obj);
-
-					UObject* Outermost = Obj->GetOutermostObject();
-
-					// Track only the outers
-					//
-					// BPGCs are explicitly excluded, because only the corresponding blueprints 
-					// should be moved, duplicated, etc. The blueprints will handle updating their
-					// generated classes themselves.
-					if (Outermost && !Outermost->IsA<UBlueprintGeneratedClass>())
-					{
-						OutDependencies.Add(Outermost);
-					}
+					OutDependencies.Add(Outermost);
 				}
 			}
 		}
@@ -1011,7 +1014,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 								RootObjects.Add(GeneratedBlueprint);
 
 								TSet<UObject*> AllAssetDependencies;
-								CollectDependencies(RootObjects, AllAssetDependencies);
+								CollectDependencies(RootObjects, {}, AllAssetDependencies);
 
 								TSet<UObject*> PluginDependencies;
 								TSet<UObject*> UnpackedDependencies;

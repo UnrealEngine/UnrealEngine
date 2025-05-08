@@ -127,4 +127,6 @@ struct FMetaHumanCharacterEditorBuild
 	 * Helper to set the latest MetaHuman Asset Version used in the plugin
 	 */
 	METAHUMANCHARACTEREDITOR_API static void SetMetaHumanVersionMetadata(TNotNull<UObject*> InObject);
+
+	METAHUMANCHARACTEREDITOR_API static void CollectDependencies(const TArray<UObject*>& InRootObjects, const TSet<FString>& InAllowedMountPoints, TSet<UObject*>& OutDependencies);
 };

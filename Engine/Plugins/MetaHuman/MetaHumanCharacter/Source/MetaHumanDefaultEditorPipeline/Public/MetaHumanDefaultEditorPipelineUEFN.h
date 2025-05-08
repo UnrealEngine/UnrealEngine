@@ -47,7 +47,7 @@ private:
 	 * Gather dependencies of the generated assets so they can be unpacked in the target folder of the pipeline.
 	 * Dependencies are added as metadata in InGeneratedAssets to be unpacked later
 	 */
-	void UnpackCommonDependencies(const FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const class UMetaHumanCollection*> InCollection) const;
+	void UnpackCommonDependencies(const TArray<UObject*>& InRootObjects, TNotNull<const class UMetaHumanCollection*> InCollection) const;
 
 	void OnCommonDependenciesUnpacked(const TMap<UObject*, UObject*>& InDuplicatedDependencies) const;
 
