@@ -8,6 +8,7 @@
 #include "Templates/UniquePtr.h"
 #include "HAL/CriticalSection.h"
 #include "Dataflow/DataflowContextCache.h"
+#include "Dataflow/DataflowContextAssetStore.h"
 #include "Dataflow/DataflowContextEvaluator.h"
 #include "Serialization/Archive.h"
 
@@ -126,7 +127,7 @@ namespace UE::Dataflow
 	/*
 	* Dataflow context base class
 	*/
-	class FContext: public IContextCacheStore
+	class FContext: public IContextCacheStore, public IContextAssetStoreInterface
 	{
 	protected:
 		FContext(FContext&&) = delete;
@@ -318,6 +319,12 @@ namespace UE::Dataflow
 		}
 		// End - IContextCacheStore
 
+		// Begin - IContextAssetStoreInterface
+		DATAFLOWCORE_API virtual UObject* AddAsset(const FString& AssetPath, const UClass* AssetClass) override;
+		DATAFLOWCORE_API virtual UObject* CommitAsset(const FString& AssetPath) override;
+		DATAFLOWCORE_API virtual void ClearAssets() override;
+		// End - IContextAssetStoreInterface
+
 		DATAFLOWCORE_API FTimestamp GetTimestamp(FContextCacheKey Key) const;
 
 		DATAFLOWCORE_API void PushToCallstack(const FDataflowConnection* Connection);
@@ -375,6 +382,9 @@ namespace UE::Dataflow
 		TSet<const FDataflowNode*> NodesWithWarning;
 		TSet<const FDataflowNode*> NodesWithError;
 		TSet<const FDataflowNode*> NodesFailed;
+
+		/** used to store the dependent asset created during the evaluation of the graph */
+		FContextAssetStore AssetStore;
 	};
 
 	struct FContextScopedCallstack

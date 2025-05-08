@@ -557,6 +557,21 @@ namespace UE::Dataflow
 		}
 	}
 
+	UObject* FContext::AddAsset(const FString& AssetPath, const UClass* AssetClass)
+	{
+		return AssetStore.AddAsset(AssetPath, AssetClass);
+	}
+
+	UObject* FContext::CommitAsset(const FString& AssetPath)
+	{
+		return AssetStore.CommitAsset(AssetPath);
+	}
+
+	void FContext::ClearAssets()
+	{
+		AssetStore.ClearAssets();
+	}
+
 	void FContextCache::Serialize(FArchive& Ar)
 	{
 		if (Ar.IsSaving())

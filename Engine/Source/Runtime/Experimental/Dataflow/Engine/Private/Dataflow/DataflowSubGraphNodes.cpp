@@ -124,6 +124,21 @@ namespace UE::Dataflow::SubGraphNodes::Private
 		void SetCurrentArrayIndex(int32 Index) { CurrentArrayIndex = Index; }
 		int32 GetCurrentArrayIndex() const { return CurrentArrayIndex; }
 
+		virtual UObject* AddAsset(const FString& AssetPath, const UClass* AssetClass) override
+		{
+			return ParentContext.AddAsset(AssetPath, AssetClass);
+		}
+
+		virtual UObject* CommitAsset(const FString& AssetPath) override
+		{
+			return ParentContext.CommitAsset(AssetPath);
+		}
+
+		virtual void ClearAssets() override
+		{
+			ParentContext.ClearAssets();
+		}
+
 	private:
 		int32 CurrentArrayIndex = 0;
 		FContext& ParentContext;
