@@ -468,26 +468,6 @@ TSharedRef<ITableRow> SIKRigSolverStack::MakeListRowWidget(
 		SharedThis(this));
 }
 
-FReply SIKRigSolverStack::OnDragDetected(
-	const FGeometry& MyGeometry,
-	const FPointerEvent& MouseEvent)
-{
-	const TArray<TSharedPtr<FSolverStackElement>> SelectedItems = ListView.Get()->GetSelectedItems();
-	if (SelectedItems.Num() != 1)
-	{
-		return FReply::Unhandled();
-	}
-	
-	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-	{
-		const TSharedPtr<FSolverStackElement> DraggedElement = SelectedItems[0];
-		const TSharedRef<FIKRigSolverStackDragDropOp> DragDropOp = FIKRigSolverStackDragDropOp::New(DraggedElement);
-		return FReply::Handled().BeginDragDrop(DragDropOp);
-	}
-
-	return FReply::Unhandled();
-}
-
 void SIKRigSolverStack::OnSelectionChanged(TSharedPtr<FSolverStackElement> InItem, ESelectInfo::Type SelectInfo)
 {
 	if (SelectInfo != ESelectInfo::Direct)
@@ -528,6 +508,26 @@ void SIKRigSolverStack::ShowDetailsForItem(TSharedPtr<FSolverStackElement> InIte
 	{
 		Controller->ShowDetailsForSolver(InItem.Get()->IndexInStack);
 	}
+}
+
+FReply SIKRigSolverStack::OnDragDetected(
+	const FGeometry& MyGeometry,
+	const FPointerEvent& MouseEvent)
+{
+	const TArray<TSharedPtr<FSolverStackElement>> SelectedItems = ListView.Get()->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return FReply::Unhandled();
+	}
+	
+	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		const TSharedPtr<FSolverStackElement> DraggedElement = SelectedItems[0];
+		const TSharedRef<FIKRigSolverStackDragDropOp> DragDropOp = FIKRigSolverStackDragDropOp::New(DraggedElement);
+		return FReply::Handled().BeginDragDrop(DragDropOp);
+	}
+
+	return FReply::Unhandled();
 }
 
 TOptional<EItemDropZone> SIKRigSolverStack::OnCanAcceptDrop(
@@ -580,6 +580,8 @@ FReply SIKRigSolverStack::OnAcceptDrop(
 	{
 		RefreshStackView();
 		Controller->RefreshTreeView(); // update solver indices in effector items
+		Controller->ShowDetailsForSolver(TargetIndex);
+		ListView->SetSelection(ListViewItems[TargetIndex]);
 	}
 	
 	return FReply::Handled();

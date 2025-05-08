@@ -825,9 +825,14 @@ bool UIKRigController::MoveSolverInStack(int32 SolverToMoveIndex, int32 TargetSo
 	FScopedTransaction Transaction(LOCTEXT("ReorderSolver_Label", "Reorder Solvers"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-
-	Asset->SolverStack.Swap(SolverToMoveIndex, TargetSolverIndex);
-
+	
+	// extract the element to move
+	FInstancedStruct MovedSolver = MoveTemp(Asset->SolverStack[SolverToMoveIndex]);
+	// Remove the element without shrinking the array
+	Asset->SolverStack.RemoveAt(SolverToMoveIndex, 1, EAllowShrinking::No);
+	// Insert at the corrected TargetIndex
+	Asset->SolverStack.Insert(MoveTemp(MovedSolver), TargetSolverIndex);
+	
 	return true;
 }
 
