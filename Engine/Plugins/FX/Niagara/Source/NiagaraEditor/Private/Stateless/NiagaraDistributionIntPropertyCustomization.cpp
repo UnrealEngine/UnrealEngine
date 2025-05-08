@@ -377,18 +377,45 @@ class SNiagaraDistributionIntPropertyWidget : public SCompoundWidget
 	TSharedRef<SWidget> OnGetBindingMenuContent()
 	{
 		FMenuBuilder MenuBuilder(true, nullptr);
-		for (const FNiagaraVariableBase& Variable : GetAvailableBindings())
-		{
-			TSharedRef<SWidget> Widget = SNew(SNiagaraParameterName)
-				.ParameterName(Variable.GetName())
-				.IsReadOnly(true);
 
-			MenuBuilder.AddMenuEntry(
-				FUIAction(
-					FExecuteAction::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::SetBindingValue, Variable)
-				),
-				Widget
-			);
+		const TArray<FNiagaraVariableBase> AvailableBindings = GetAvailableBindings();
+		if (AvailableBindings.Num() > 0)
+		{
+			for (const FNiagaraVariableBase& Variable : AvailableBindings)
+			{
+				TSharedRef<SWidget> Widget = SNew(SNiagaraParameterName)
+					.ParameterName(Variable.GetName())
+					.IsReadOnly(true);
+
+				MenuBuilder.AddMenuEntry(
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SNiagaraDistributionIntPropertyWidget::SetBindingValue, Variable)
+					),
+					Widget
+				);
+			}
+		}
+		else
+		{
+			const FNiagaraTypeDefinition AllowedTypeDef = Distribution->GetBindingTypeDef();
+			if (AllowedTypeDef.IsValid())
+			{
+				MenuBuilder.AddMenuEntry(
+					FText::Format(LOCTEXT("NoBindings", "No bindings of type '{0}' found"), AllowedTypeDef.GetNameText()),
+					LOCTEXT("NoBindingsDesc", "No bindings for the property type were found."),
+					FSlateIcon(),
+					FUIAction()
+				);
+			}
+			else
+			{
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("InvalidTypeDef", "Bindings Unavailable"),
+					LOCTEXT("InvalidTypeDefDesc", "Bindings can not be set on this property."),
+					FSlateIcon(),
+					FUIAction()
+				);
+			}
 		}
 
 		return MenuBuilder.MakeWidget();
