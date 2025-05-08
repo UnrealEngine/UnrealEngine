@@ -1608,10 +1608,7 @@ TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe> FNiagaraEditorModul
 
 			for (int32 BuilderVarIndex = 0; BuilderVarIndex < Builder.StaticVariables.Num() && BuilderVarIndex < Builder.StaticVariableExportable.Num(); ++BuilderVarIndex)
 			{
-				if (Builder.StaticVariableExportable[BuilderVarIndex])
-				{
-					StaticVariables.AddUnique(Builder.StaticVariables[BuilderVarIndex]);
-				}
+				StaticVariables.AddUnique(Builder.StaticVariables[BuilderVarIndex]);
 			}
 		}
 	}
