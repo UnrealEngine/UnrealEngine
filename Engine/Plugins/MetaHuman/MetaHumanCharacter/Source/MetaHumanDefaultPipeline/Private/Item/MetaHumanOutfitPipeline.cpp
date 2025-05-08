@@ -226,12 +226,16 @@ void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(const F
 	InClothComponent->SetAsset(InOutfitAssemblyOutput.Outfit);
 	InClothComponent->EmptyOverrideMaterials();
 
+	const TArray<FName> SlotNames = InClothComponent->GetMaterialSlotNames();
+
 	for (const TPair<FName, TObjectPtr<UMaterialInterface>>& OverrideMaterial : InOutfitAssemblyOutput.OverrideMaterials)
 	{
-		const int32 MaterialIndex = InClothComponent->GetMaterialIndex(OverrideMaterial.Key);
-		if (MaterialIndex != INDEX_NONE)
+		for (int32 MaterialIndex = 0; MaterialIndex < SlotNames.Num(); ++MaterialIndex)
 		{
-			InClothComponent->SetMaterial(MaterialIndex, OverrideMaterial.Value);
+			if (OverrideMaterial.Key == SlotNames[MaterialIndex])
+			{
+				InClothComponent->SetMaterial(MaterialIndex, OverrideMaterial.Value);
+			}
 		}
 	}
 }
