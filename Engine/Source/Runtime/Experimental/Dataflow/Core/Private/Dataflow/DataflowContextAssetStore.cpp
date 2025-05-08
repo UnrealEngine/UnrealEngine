@@ -53,4 +53,10 @@ namespace UE::Dataflow
 	{
 		Assets.Reset();
 	}
+
+	void FContextAssetStore::AddReferencedObjects(FReferenceCollector& Collector) 
+	{ 
+		//for (Assets)
+		Collector.AddReferencedObjects(Assets);
+	}
 }

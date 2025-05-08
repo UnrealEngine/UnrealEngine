@@ -4,6 +4,7 @@
 
 #include "UObject/ObjectPtr.h"
 #include "Containers/StringFwd.h"
+#include "UObject/GCObject.h"
 
 class UObject;
 
@@ -45,7 +46,7 @@ namespace UE::Dataflow
 	};
 
 	/** asset store to managed creation and storage of assets during the evaluation of the Dataflow graph */
-	struct FContextAssetStore
+	struct FContextAssetStore: public FGCObject
 	{
 	public:
 		/**
@@ -66,6 +67,11 @@ namespace UE::Dataflow
 		* Clear all assets from the store 
 		*/
 		DATAFLOWCORE_API void ClearAssets();
+
+		//~ Begin FGCObject interface
+		DATAFLOWCORE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		DATAFLOWCORE_API virtual FString GetReferencerName() const override { return TEXT("FContextAssetStore"); }
+		//~ End FGCObject interface
 
 	private:
 		TMap<FString, TObjectPtr<UObject>> Assets;
