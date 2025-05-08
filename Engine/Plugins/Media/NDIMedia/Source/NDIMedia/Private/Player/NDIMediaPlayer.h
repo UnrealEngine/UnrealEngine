@@ -4,6 +4,7 @@
 
 #include "MediaIOCorePlayerBase.h"
 #include "NDIMediaAPI.h"
+#include "UObject/ObjectKey.h"
 
 class FNDIMediaAudioSamplePool;
 class FNDIMediaBinarySamplePool;
@@ -45,6 +46,10 @@ public:
 	//~ End ITimedDataInput
 
 private:
+#if WITH_EDITOR
+	void OnOptionsChanged(UObject* InOptions, FPropertyChangedEvent& InPropertyChanged);
+#endif
+
 	/** Callback handler for video frame reception. */
 	void HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime);
 
@@ -54,6 +59,12 @@ private:
 	void VerifyFrameDropCount();
 
 private:
+	/** Keep track of the options (media source) object this player was opened with to filter global events. */
+	FObjectKey OptionsObject;
+
+	/** Indicate if currently in a reopening sequence. */
+	bool bIsReopening = false;
+	
 	/** Maximum Audio Sample Pool size */
 	int32 MaxNumAudioFrameBuffer = 0;
 	

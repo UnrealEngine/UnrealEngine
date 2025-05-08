@@ -8,6 +8,10 @@
 #include "NDIMediaModule.h"
 #include "Player/NDIMediaSourceOptions.h"
 
+#if WITH_EDITOR
+UNDIMediaSource::FOnOptionChanged UNDIMediaSource::OnOptionChanged;
+#endif
+
 UNDIMediaSource::UNDIMediaSource()
 	: UCaptureCardMediaSource()
 	, bCaptureAncillary(false)
@@ -206,6 +210,14 @@ void UNDIMediaSource::PostLoad()
 
 	AssignDefaultConfiguration();
 }
+
+#if WITH_EDITOR
+void UNDIMediaSource::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	OnOptionChanged.Broadcast(this, InPropertyChangedEvent);
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+}
+#endif
 
 void UNDIMediaSource::AssignDefaultConfiguration()
 {

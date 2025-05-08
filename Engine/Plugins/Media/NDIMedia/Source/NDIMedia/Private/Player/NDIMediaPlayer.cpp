@@ -11,6 +11,7 @@
 #include "MediaIOCoreTextureSampleBase.h"
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
+#include "NDIMediaSource.h"
 #include "NDIMediaSourceOptions.h"
 #include "NDIMediaTextureSample.h"
 #include "NDIMediaTextureSampleConverter.h"
@@ -62,6 +63,26 @@ FGuid FNDIMediaPlayer::GetPlayerPluginGUID() const
 	return FNDIMediaModule::PlayerPluginGUID;
 }
 
+#if WITH_EDITOR	
+void FNDIMediaPlayer::OnOptionsChanged(UObject* InOptions, FPropertyChangedEvent& InPropertyChanged)
+{
+	if (OptionsObject == InOptions)
+	{
+		if (UMediaSource* InMediaSource = Cast<UMediaSource>(InOptions))
+		{
+			// todo: some options can possibly be modified without needing a complete reset.
+			// For now, handle any options changed by restarting the player.
+			{
+				TGuardValue ReopenGuard(bIsReopening, true);
+				Close();
+				Open(InMediaSource->GetUrl(), InMediaSource);
+			}
+		}
+	}
+}
+#endif
+
+
 bool FNDIMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions)
 {
 	if (!Super::Open(InUrl, InOptions))
@@ -69,6 +90,15 @@ bool FNDIMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions)
 		return false;
 	}
 
+#if WITH_EDITOR
+	if (!bIsReopening)
+	{
+		OptionsObject = InOptions->ToUObject();
+		UNDIMediaSource::OnOptionChanged.RemoveAll(this);
+		UNDIMediaSource::OnOptionChanged.AddSP(this, &FNDIMediaPlayer::OnOptionsChanged);
+	}
+#endif
+	
 	MaxNumVideoFrameBuffer = InOptions->GetMediaOption(UE::NDIMediaSourceOptions::MaxVideoFrameBuffer, (int64)8);
 	MaxNumAudioFrameBuffer = InOptions->GetMediaOption(UE::NDIMediaSourceOptions::MaxAudioFrameBuffer, (int64)8);
 	MaxNumMetadataFrameBuffer = InOptions->GetMediaOption(UE::NDIMediaSourceOptions::MaxAncillaryFrameBuffer, (int64)8);
@@ -168,6 +198,14 @@ void FNDIMediaPlayer::Close()
 	TextureSamplePool->Reset();
 	AudioSamplePool->Reset();
 	MetadataSamplePool->Reset();
+
+#if WITH_EDITOR
+	if (!bIsReopening)
+	{
+		OptionsObject = nullptr;
+		UNDIMediaSource::OnOptionChanged.RemoveAll(this);
+	}
+#endif
 
 	Super::Close();
 }

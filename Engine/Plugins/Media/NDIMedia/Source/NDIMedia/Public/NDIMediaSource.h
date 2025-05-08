@@ -73,6 +73,16 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Debug", meta=(DisplayName="Burn Frame Timecode"))
 	bool bEncodeTimecodeInTexel;
 
+#if WITH_EDITOR
+	/**
+	 * Delegate called when an NDI Media Source is modified.
+	 * This can be used to propagate the change to active players.
+	 * @remark Called from the main thread.
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnOptionChanged, UObject*, FPropertyChangedEvent&);
+	static FOnOptionChanged OnOptionChanged;
+#endif
+	
 	//~ Begin IMediaOptions
 	NDIMEDIA_API virtual bool GetMediaOption(const FName& Key, bool DefaultValue) const override;
 	NDIMEDIA_API virtual int64 GetMediaOption(const FName& Key, int64 DefaultValue) const override;
@@ -88,6 +98,9 @@ public:
 	//~ Begin UObject
 	NDIMEDIA_API virtual void PostLoad() override;
 	NDIMEDIA_API virtual bool SupportsFormatAutoDetection() const override { return true; }
+#if WITH_EDITOR
+	NDIMEDIA_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+#endif
 	//~ End UObject
 
 private:
