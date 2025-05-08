@@ -164,8 +164,7 @@ void FMetaHumanCharacterThumbnailScene::CreatePreview(UMetaHumanCharacter* InCha
 	// Force render thread to pick up material changes at once - if we don't do this
 	// on the first run (when the scene is initiated) we'll end up with world grid
 	// materials on the skeletal meshes.
-	FaceComp->MarkRenderStateDirty();
-	BodyComp->MarkRenderStateDirty();
+	GetWorld()->SendAllEndOfFrameUpdates();
 }
 
 void FMetaHumanCharacterThumbnailScene::DestroyPreview()

@@ -270,6 +270,7 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 		EMetaHumanCharacterThumbnailCameraPosition::Face,
 		EMetaHumanCharacterThumbnailCameraPosition::Body,
 		EMetaHumanCharacterThumbnailCameraPosition::Character_Face,
+		EMetaHumanCharacterThumbnailCameraPosition::Character_Body,
 	};
 
 	UPackage* CharacterPackage = InCharacter->GetPackage();

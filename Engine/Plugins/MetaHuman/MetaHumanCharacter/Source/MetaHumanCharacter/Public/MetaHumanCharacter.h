@@ -1368,7 +1368,7 @@ public:
 	FOnRiggingStateChanged OnRiggingStateChanged;
 
 	/** Generates a full object path from the character object path and camera position to be used in the package thumbnail map. */
-	static FName GetThumbnailPathInPackage(const FString& InObjectPath, EMetaHumanCharacterThumbnailCameraPosition InThumbnailPosition);
+	static FName GetThumbnailPathInPackage(const FString& InCharacterAssetPath, EMetaHumanCharacterThumbnailCameraPosition InThumbnailPosition);
 
 private:
 	/**
@@ -1382,7 +1382,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterThumbnailAux> ThumbnailAux_CharacterFace;
+	TObjectPtr<UMetaHumanCharacterThumbnailAux> ThumbnailAux_CharacterBody;
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterThumbnailAux> ThumbnailAux_Face;

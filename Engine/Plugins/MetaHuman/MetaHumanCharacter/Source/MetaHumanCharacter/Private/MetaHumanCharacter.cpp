@@ -21,7 +21,7 @@ namespace UE::MetaHuman
 #if WITH_EDITOR
 	namespace ThumbnailObjectName
 	{
-		static constexpr FStringView CharacterFace = TEXTVIEW("ThumbnailAux_CharacterFace");
+		static constexpr FStringView CharacterBody = TEXTVIEW("ThumbnailAux_CharacterBody");
 		static constexpr FStringView Face = TEXTVIEW("ThumbnailAux_Face");
 		static constexpr FStringView Body = TEXTVIEW("ThumbnailAux_Body");
 	}
@@ -133,7 +133,7 @@ UMetaHumanCharacter::UMetaHumanCharacter()
 		InternalCollection->SetFlags(RF_Public);
 
 #if WITH_EDITORONLY_DATA
-		ThumbnailAux_CharacterFace = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(UE::MetaHuman::ThumbnailObjectName::CharacterFace.GetData());
+		ThumbnailAux_CharacterBody = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(UE::MetaHuman::ThumbnailObjectName::CharacterBody.GetData());
 		ThumbnailAux_Face = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(UE::MetaHuman::ThumbnailObjectName::Face.GetData());
 		ThumbnailAux_Body = CreateDefaultSubobject<UMetaHumanCharacterThumbnailAux>(UE::MetaHuman::ThumbnailObjectName::Body.GetData());
 #endif
@@ -523,38 +523,22 @@ void UMetaHumanCharacter::ConfigureCollection()
 	InternalCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InternalCollectionKey);
 }
 
-FName UMetaHumanCharacter::GetThumbnailPathInPackage(const FString& InObjectPath, EMetaHumanCharacterThumbnailCameraPosition InThumbnailPosition)
+FName UMetaHumanCharacter::GetThumbnailPathInPackage(const FString& InCharacterAssetPath, EMetaHumanCharacterThumbnailCameraPosition InThumbnailPosition)
 {
-	TOptional<FString> SubobjectPath;
-
-	switch (InThumbnailPosition)
+	static const TMap<EMetaHumanCharacterThumbnailCameraPosition, FString> AuxSubobjectNames =
 	{
-		case EMetaHumanCharacterThumbnailCameraPosition::Character_Face:
-		{
-			SubobjectPath = UE::MetaHuman::ThumbnailObjectName::CharacterFace.GetData();
-			break;
-		}
-		case EMetaHumanCharacterThumbnailCameraPosition::Face:
-		{
-			SubobjectPath = UE::MetaHuman::ThumbnailObjectName::Face.GetData();
-			break;
-		}
-		case EMetaHumanCharacterThumbnailCameraPosition::Body:
-		{
-			SubobjectPath = UE::MetaHuman::ThumbnailObjectName::Body.GetData();
-			break;
-		}
-		default:
-			break;
-	}
+		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Body, UE::MetaHuman::ThumbnailObjectName::CharacterBody.GetData() },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Face, UE::MetaHuman::ThumbnailObjectName::Face.GetData() },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Body, UE::MetaHuman::ThumbnailObjectName::Body.GetData() },
+	};
 
-	if (SubobjectPath.IsSet())
+	if (const FString* SubobjectName = AuxSubobjectNames.Find(InThumbnailPosition))
 	{
-		return *FString::Format(TEXT("{0} {1}{2}{3}"), { UMetaHumanCharacterThumbnailAux::StaticClass()->GetName(), InObjectPath, SUBOBJECT_DELIMITER, SubobjectPath.GetValue()});
+		return *FString::Format(TEXT("{0} {1}{2}{3}"), { UMetaHumanCharacterThumbnailAux::StaticClass()->GetName(), InCharacterAssetPath, SUBOBJECT_DELIMITER, *SubobjectName });
 	}
 	else
 	{
-		return *FString::Format(TEXT("{0} {1}"), { UMetaHumanCharacterThumbnailAux::StaticClass()->GetName(), InObjectPath });
+		return *FString::Format(TEXT("{0} {1}"), { UMetaHumanCharacter::StaticClass()->GetName(), InCharacterAssetPath });
 	}
 }
 
