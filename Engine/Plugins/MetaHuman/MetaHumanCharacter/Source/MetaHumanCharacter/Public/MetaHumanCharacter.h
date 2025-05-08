@@ -1255,6 +1255,11 @@ public:
 	void ResetUnreferencedHighResBodyTextureData();
 
 	/**
+	 * Removes all textures stored in character
+	 */
+	void RemoveAllTextures();
+
+	/**
 	 * Gets a future that can be used to obtain the actual face texture data
 	 */
 	[[nodiscard]] TFuture<FSharedBuffer> GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const;

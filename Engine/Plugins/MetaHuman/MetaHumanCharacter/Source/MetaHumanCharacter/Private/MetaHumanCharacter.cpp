@@ -401,6 +401,24 @@ void UMetaHumanCharacter::ResetUnreferencedHighResBodyTextureData()
 	}
 }
 
+void UMetaHumanCharacter::RemoveAllTextures()
+{
+	SynthesizedFaceTexturesInfo.Empty();
+	HighResBodyTexturesInfo.Empty();
+	
+	for (TPair<EFaceTextureType, UE::Serialization::FEditorBulkData>& Data : SynthesizedFaceTexturesData)
+	{
+		Data.Value.Reset();
+	}
+
+	for (TPair<EBodyTextureType, UE::Serialization::FEditorBulkData>& Data : HighResBodyTexturesData)
+	{
+		Data.Value.Reset();
+	}
+
+	SetHasHighResolutionTextures(false);
+}
+
 FInt32Point UMetaHumanCharacter::GetSynthesizedBodyTexturesResolution(EBodyTextureType InBodyTextureType) const
 {
 	if (const TObjectPtr<class UTexture2D>* Texture = BodyTextures.Find(InBodyTextureType))

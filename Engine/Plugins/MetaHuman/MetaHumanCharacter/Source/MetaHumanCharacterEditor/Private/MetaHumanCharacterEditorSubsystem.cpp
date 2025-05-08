@@ -571,6 +571,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	if (!InCharacter->HasSynthesizedTextures())
 	{
 		StoreSynthesizedTextures(InCharacter);
+		ApplySkinSettings(InCharacter, InCharacter->SkinSettings);
 	}
 
 	return CharacterData.IsValid();
@@ -970,6 +971,56 @@ TObjectPtr<AMetaHumanInvisibleDrivingActor> UMetaHumanCharacterEditorSubsystem::
 	}
 
 	return {};
+}
+
+bool UMetaHumanCharacterEditorSubsystem::RemoveTexturesAndRigs(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	if (CharacterDataMap.Contains(InCharacter))
+	{
+		return false;
+	}
+
+	// Remove the Rigs
+	const bool bInHasFaceDNABlendShapes = false;
+	InCharacter->SetFaceDNABuffer({}, bInHasFaceDNABlendShapes);
+	InCharacter->SetBodyDNABuffer({});
+
+	// Remove all textures
+	InCharacter->RemoveAllTextures();
+
+	// Remove items that are not selected from the collection
+	if (UMetaHumanCollection* Collection = InCharacter->GetMutableInternalCollection())
+	{
+		TArray<FMetaHumanPaletteItemKey> ItemKeysToRemove;
+
+		for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+		{
+			if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character ||
+				Item.SlotName == NAME_None ||
+				Item.WardrobeItem == nullptr)
+			{
+				continue;
+			}		
+
+			TNotNull<const UMetaHumanCharacterInstance*> Instance = Collection->GetDefaultInstance();
+			const FMetaHumanPaletteItemKey PaletteItemKey = Item.GetItemKey();
+
+			const FMetaHumanPipelineSlotSelection SlotSelection{ Item.SlotName, PaletteItemKey };
+			if (!Instance->ContainsSlotSelection(SlotSelection))
+			{
+				ItemKeysToRemove.Add(PaletteItemKey);
+			}
+		}
+
+		for (const FMetaHumanPaletteItemKey& ItemKeyToRemove : ItemKeysToRemove)
+		{
+			verify(Collection->TryRemoveItem(ItemKeyToRemove));
+		}
+	}
+
+	InCharacter->MarkPackageDirty();
+
+	return true;
 }
 
 bool UMetaHumanCharacterEditorSubsystem::TryGetMetaHumanCharacterEditorActorClass(TNotNull<const UMetaHumanCharacter*> InCharacter, TSubclassOf<AActor>& OutActorClass, FText& OutFailureReason) const
@@ -3388,11 +3439,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		{
 			ErrorCode = EImportErrorCode::FittingError;
 		}
-	}
-
-	if (ErrorCode == EImportErrorCode::Success)
-	{
-		UE::MetaHuman::Analytics::RecordImportBodyDNAEvent(InMetaHumanCharacter);
 	}
 
 	return ErrorCode;

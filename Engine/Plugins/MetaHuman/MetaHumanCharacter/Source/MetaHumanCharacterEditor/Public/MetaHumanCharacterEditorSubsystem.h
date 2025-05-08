@@ -499,6 +499,13 @@ public:
 	 */
 	TObjectPtr<class AMetaHumanInvisibleDrivingActor> GetInvisibleDrivingActor(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
+	/**
+	 * Removes all data that is not needed to be in the character to make it a preset.
+	 * Removes any stored textures and rigs.
+	 * The caller is responsible for making sure the character is not opened for edit, returns false if the conversion failed
+	 */
+	bool RemoveTexturesAndRigs(TNotNull<UMetaHumanCharacter*> InCharacter);
+
 	/** Callback when rigging state changes in editor */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FMetaHumanOnRiggingStateChanged, TNotNull<const UMetaHumanCharacter*>, EMetaHumanCharacterRigState);
 	FMetaHumanOnRiggingStateChanged OnRiggingStateChanged;
