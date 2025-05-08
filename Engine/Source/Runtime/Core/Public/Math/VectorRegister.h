@@ -27,7 +27,7 @@ template<typename T>
 using TVectorRegisterType = std::conditional_t<std::is_same_v<T, float>, VectorRegister4Float, std::conditional_t<std::is_same_v<T, double>, VectorRegister4Double, void> >;
 
 // 'Cross-platform' vector intrinsics (built on the platform-specific ones defined above)
-#include "Math/UnrealMathVectorCommon.h"
+#include "Math/UnrealMathVectorCommon.h.inl"
 
 
 #if !defined(UE_SSE_DOUBLE_ALIGNMENT) || (UE_SSE_DOUBLE_ALIGNMENT <= 16)

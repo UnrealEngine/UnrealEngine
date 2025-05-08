@@ -2,7 +2,6 @@
 
 #include "DSP/FloatArrayMath.h"
 #include "CoreMinimal.h"
-#include "Math/UnrealMathVectorConstants.h"
 #include "SignalProcessingModule.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "DSP/Dsp.h"

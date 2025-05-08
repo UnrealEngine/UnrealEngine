@@ -1004,8 +1004,8 @@ MATHTEST_INLINE void TestVectorSinCos(VectorRegisterType& S, VectorRegisterType&
 }
 
 // Generic way to test functions taking a single FloatType param and returning a FloatType value, and comparing to a vectorized version of the same function.
-template<typename FloatType, typename VectorRegisterType, FloatType(*Func)(FloatType), VectorRegisterType(*VectorFunc)(const VectorRegisterType&)>
-FORCENOINLINE bool TestVectorFunction1Param(VectorRegisterType& ReferenceResult, VectorRegisterType& VectorResult, const VectorRegisterType& VParams, FloatType ErrorTolerance)
+template<typename FloatType, typename VectorRegisterType, FloatType(*Func)(FloatType), VectorRegisterType(*VectorFunc)(VectorRegisterType)>
+FORCENOINLINE bool TestVectorFunction1Param(VectorRegisterType& ReferenceResult, VectorRegisterType& VectorResult, VectorRegisterType VParams, FloatType ErrorTolerance)
 {
 	// Load params
 	FloatType FloatParams[4];
@@ -1027,8 +1027,8 @@ FORCENOINLINE bool TestVectorFunction1Param(VectorRegisterType& ReferenceResult,
 }
 
 // Generic way to test functions taking two FloatType params and returning a FloatType value, and comparing to a vectorized version of the same function.
-template<typename FloatType, typename VectorRegisterType, FloatType(*Func)(FloatType, FloatType), VectorRegisterType(*VectorFunc)(const VectorRegisterType&, const VectorRegisterType&)>
-FORCENOINLINE bool TestVectorFunction2Params(VectorRegisterType& ReferenceResult, VectorRegisterType& VectorResult, const VectorRegisterType& VParams0, const VectorRegisterType& VParams1, FloatType ErrorTolerance)
+template<typename FloatType, typename VectorRegisterType, FloatType(*Func)(FloatType, FloatType), VectorRegisterType(*VectorFunc)(VectorRegisterType, VectorRegisterType)>
+FORCENOINLINE bool TestVectorFunction2Params(VectorRegisterType& ReferenceResult, VectorRegisterType& VectorResult, VectorRegisterType VParams0, VectorRegisterType VParams1, FloatType ErrorTolerance)
 {
 	// Load params
 	FloatType FloatParams0[4];

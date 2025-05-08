@@ -5,9 +5,6 @@
 #include "Chaos/AABB.h"
 #include "Chaos/ConvexStructureData.h"
 #include "Chaos/MassProperties.h"
-
-#include "Math/UnrealMathVectorCommon.h"
-
 #include "CollisionConvexMesh.h"
 #include "ChaosArchive.h"
 #include "ChaosCheck.h"

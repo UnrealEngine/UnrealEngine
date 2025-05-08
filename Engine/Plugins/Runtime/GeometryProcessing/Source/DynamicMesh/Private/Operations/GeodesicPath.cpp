@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Operations/GeodesicPath.h"
-#include "Math/UnrealMathVectorCommon.h"
 #include "Operations/MeshGeodesicSurfaceTracer.h" 
 
 

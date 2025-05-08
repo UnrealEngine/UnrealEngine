@@ -135,7 +135,7 @@ struct alignas(UE_SSE_DOUBLE_ALIGNMENT) VectorRegister4Double
 
 	FORCEINLINE VectorRegister4Double() = default;
 
-	FORCEINLINE VectorRegister4Double(const VectorRegister2Double& InXY, const VectorRegister2Double& InZW)
+	FORCEINLINE VectorRegister4Double(VectorRegister2Double InXY, VectorRegister2Double InZW)
 	{
 #if UE_PLATFORM_MATH_USE_AVX
 		XYZW = _mm256_setr_m128d(InXY, InZW);
@@ -151,7 +151,7 @@ struct alignas(UE_SSE_DOUBLE_ALIGNMENT) VectorRegister4Double
 	{}
 
 	// Construct from a vector of 4 floats
-	FORCEINLINE VectorRegister4Double(const VectorRegister4Float& FloatVector)
+	FORCEINLINE VectorRegister4Double(VectorRegister4Float FloatVector)
 	{
 #if !UE_PLATFORM_MATH_USE_AVX
 		XY = _mm_cvtps_pd(FloatVector);
@@ -162,7 +162,7 @@ struct alignas(UE_SSE_DOUBLE_ALIGNMENT) VectorRegister4Double
 	}
 
 	// Assign from a vector of 4 floats
-	FORCEINLINE VectorRegister4Double& operator=(const VectorRegister4Float& FloatVector)
+	FORCEINLINE VectorRegister4Double& operator=(VectorRegister4Float FloatVector)
 	{
 #if !UE_PLATFORM_MATH_USE_AVX
 		XY = _mm_cvtps_pd(FloatVector);
@@ -175,13 +175,13 @@ struct alignas(UE_SSE_DOUBLE_ALIGNMENT) VectorRegister4Double
 
 #if UE_PLATFORM_MATH_USE_AVX
 	// Convenience for things like 'Result = _mm256_add_pd(...)'
-	FORCEINLINE VectorRegister4Double(const __m256d& Register)
+	FORCEINLINE VectorRegister4Double(__m256d Register)
 	{
 		XYZW = Register;
 	}
 
 	// Convenience for things like 'Result = _mm256_add_pd(...)'
-	FORCEINLINE VectorRegister4Double& operator=(const __m256d& Register)
+	FORCEINLINE VectorRegister4Double& operator=(__m256d Register)
 	{
 		XYZW = Register;
 		return *this;
@@ -214,8 +214,8 @@ typedef VectorRegister4Int VectorRegisterInt;
 // Forward declarations
 VectorRegister4Float VectorLoadAligned(const float* Ptr);
 VectorRegister4Double VectorLoadAligned(const double* Ptr);
-void VectorStoreAligned(const VectorRegister4Float& Vec, float* Ptr);
-void VectorStoreAligned(const VectorRegister4Double& Vec, double* Dst);
+void VectorStoreAligned(VectorRegister4Float Vec, float* Ptr);
+void VectorStoreAligned(VectorRegister4Double Vec, double* Dst);
 
 
 // Helper for conveniently aligning a float array for extraction from VectorRegister4Float
@@ -223,7 +223,7 @@ struct alignas(UE_SSE_FLOAT_ALIGNMENT) AlignedFloat4
 {
 	float V[4];
 
-	FORCEINLINE AlignedFloat4(const VectorRegister4Float& Vec)
+	FORCEINLINE AlignedFloat4(VectorRegister4Float Vec)
 	{
 		VectorStoreAligned(Vec, V);
 	}
@@ -243,7 +243,7 @@ struct alignas(alignof(VectorRegister4Double)) AlignedDouble4
 {
 	double V[4];
 
-	FORCEINLINE AlignedDouble4(const VectorRegister4Double& Vec)
+	FORCEINLINE AlignedDouble4(VectorRegister4Double Vec)
 	{
 		VectorStoreAligned(Vec, V);
 	}
@@ -295,7 +295,7 @@ FORCEINLINE VectorRegister2Double MakeVectorRegister2DoubleMask(uint64 X, uint64
  * @param W		4th uint32 component
  * @return		Bitwise equivalent vector with 4 floats
  */
-FORCEINLINE VectorRegister4Float MakeVectorRegisterFloat( uint32 X, uint32 Y, uint32 Z, uint32 W )
+FORCEINLINE VectorRegister4Float MakeVectorRegisterFloat(uint32 X, uint32 Y, uint32 Z, uint32 W)
 {
  	union { VectorRegister4Float v; VectorRegister4Int i; } Tmp;
 	Tmp.i = _mm_setr_epi32( X, Y, Z, W );
@@ -359,19 +359,19 @@ FORCEINLINE VectorRegister4Double MakeVectorRegister(double X, double Y, double 
 	return MakeVectorRegisterDouble(X, Y, Z, W);
 }
 
-FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(const VectorRegister2Double& XY, const VectorRegister2Double& ZW)
+FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(VectorRegister2Double XY, VectorRegister2Double ZW)
 {
 	return VectorRegister4Double(XY, ZW);
 }
 
 // Make double register from float register
-FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(const VectorRegister4Float& From)
+FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(VectorRegister4Float From)
 {
 	return VectorRegister4Double(From);
 }
 
 // Lossy conversion: double->float vector
-FORCEINLINE VectorRegister4Float MakeVectorRegisterFloatFromDouble(const VectorRegister4Double& Vec4d)
+FORCEINLINE VectorRegister4Float MakeVectorRegisterFloatFromDouble(VectorRegister4Double Vec4d)
 {
 #if !UE_PLATFORM_MATH_USE_AVX
 	return _mm_movelh_ps(_mm_cvtpd_ps(Vec4d.XY), _mm_cvtpd_ps(Vec4d.ZW));
@@ -394,7 +394,8 @@ FORCEINLINE VectorRegister4Int MakeVectorRegisterInt(int32 X, int32 Y, int32 Z, 
 	return _mm_setr_epi32(X, Y, Z, W);
 }
 
-FORCEINLINE VectorRegister2Int64 MakeVectorRegisterInt64(int64 X, int64 Y) {
+FORCEINLINE VectorRegister2Int64 MakeVectorRegisterInt64(int64 X, int64 Y)
+{
 	return _mm_set_epi64x(Y, X);
 }
 
@@ -444,7 +445,7 @@ FORCEINLINE constexpr VectorRegister2Double MakeVectorRegister2DoubleConstant(do
  *	Constants:
  *============================================================================*/
 
-#include "Math/UnrealMathVectorConstants.h"
+#include "Math/UnrealMathVectorConstants.h.inl"
 
 /*=============================================================================
  *	Intrinsics:
@@ -496,16 +497,19 @@ FORCEINLINE VectorRegister4Double VectorOneDouble(void)
  */
 
 template <uint32 ComponentIndex>
-FORCEINLINE float VectorGetComponentImpl(const VectorRegister4Float& Vec)
+FORCEINLINE float VectorGetComponentImpl(VectorRegister4Float Vec)
 {
 	return (((float*)&(Vec))[ComponentIndex]);
 }
 
 // Specializations
-template <> FORCEINLINE float VectorGetComponentImpl<0>(const VectorRegister4Float& Vec) { return _mm_cvtss_f32(Vec); }
+template <> FORCEINLINE float VectorGetComponentImpl<0>(VectorRegister4Float Vec)
+{
+	return _mm_cvtss_f32(Vec); 
+}
 
 template <uint32 ComponentIndex>
-FORCEINLINE double VectorGetComponentImpl(const VectorRegister4Double& Vec)
+FORCEINLINE double VectorGetComponentImpl(VectorRegister4Double Vec)
 {
 #if !UE_PLATFORM_MATH_USE_AVX
 	return (((double*)&(Vec.XY))[ComponentIndex]);
@@ -517,20 +521,20 @@ FORCEINLINE double VectorGetComponentImpl(const VectorRegister4Double& Vec)
 // Specializations
 #if UE_PLATFORM_MATH_USE_AVX
 // Lower latency than `vmovsd`, required since MSVC doesn't optimize the above impl well compared to clang/gcc. The latter basically generates something like this below (checked in godbolt).
-template <> FORCEINLINE double VectorGetComponentImpl<0>(const VectorRegister4Double& Vec) { return _mm256_cvtsd_f64(Vec); }
-template <> FORCEINLINE double VectorGetComponentImpl<1>(const VectorRegister4Double& Vec) { return _mm256_cvtsd_f64(_mm256_permute_pd(Vec, 1)); }
-template <> FORCEINLINE double VectorGetComponentImpl<2>(const VectorRegister4Double& Vec) { return _mm_cvtsd_f64(_mm256_extractf128_pd(Vec, 1)); }
-template <> FORCEINLINE double VectorGetComponentImpl<3>(const VectorRegister4Double& Vec) { return _mm_cvtsd_f64(_mm_permute_pd(_mm256_extractf128_pd(Vec, 1), 1)); }
+template <> FORCEINLINE double VectorGetComponentImpl<0>(VectorRegister4Double Vec) { return _mm256_cvtsd_f64(Vec); }
+template <> FORCEINLINE double VectorGetComponentImpl<1>(VectorRegister4Double Vec) { return _mm256_cvtsd_f64(_mm256_permute_pd(Vec, 1)); }
+template <> FORCEINLINE double VectorGetComponentImpl<2>(VectorRegister4Double Vec) { return _mm_cvtsd_f64(_mm256_extractf128_pd(Vec, 1)); }
+template <> FORCEINLINE double VectorGetComponentImpl<3>(VectorRegister4Double Vec) { return _mm_cvtsd_f64(_mm_permute_pd(_mm256_extractf128_pd(Vec, 1), 1)); }
 #endif
 
 #define VectorGetComponent(Vec, ComponentIndex) VectorGetComponentImpl<ComponentIndex>(Vec)
 
-FORCEINLINE float VectorGetComponentDynamic(const VectorRegister4Float& Vec, uint32 ComponentIndex)
+FORCEINLINE float VectorGetComponentDynamic(VectorRegister4Float Vec, uint32 ComponentIndex)
 {
 	return (((float*)&(Vec))[ComponentIndex]);
 }
 
-FORCEINLINE double VectorGetComponentDynamic(const VectorRegister4Double& Vec, uint32 ComponentIndex)
+FORCEINLINE double VectorGetComponentDynamic(VectorRegister4Double Vec, uint32 ComponentIndex)
 {
 #if !UE_PLATFORM_MATH_USE_AVX
 	return (((double*)&(Vec.XY))[ComponentIndex]);
@@ -670,7 +674,7 @@ FORCEINLINE VectorRegister4Double VectorLoadDouble1(const double* Ptr)
 	return Result;
 }
 
-FORCEINLINE VectorRegister4i VectorLoad64Bits(const VectorRegister4i *Ptr)
+FORCEINLINE VectorRegister4i VectorLoad64Bits(const void* Ptr)
 {
 	return _mm_loadu_si64((__m128i *)Ptr);
 }
@@ -759,12 +763,12 @@ FORCEINLINE VectorRegister4Double VectorSetFloat1(double D)
  * @param Vec	Vector to store
  * @param Ptr	Memory pointer
  */
-FORCEINLINE void VectorStore(const VectorRegister4Float& Vec, float* Ptr)
+FORCEINLINE void VectorStore(VectorRegister4Float Vec, float* Ptr)
 {
 	_mm_storeu_ps(Ptr, Vec);
 }
 
-FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, double* Dst)
+FORCEINLINE void VectorStore(VectorRegister4Double Vec, double* Dst)
 {
 #if !UE_PLATFORM_MATH_USE_AVX
 	_mm_storeu_pd(Dst, Vec.XY);
@@ -780,7 +784,7 @@ FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, double* Dst)
  * @param Vec	Vector to store
  * @param Ptr	Memory pointer
  */
-FORCEINLINE void VectorStore16(const VectorRegister4x4Float& Vec, float* Ptr)
+FORCEINLINE void VectorStore16(VectorRegister4x4Float Vec, float* Ptr)
 {
 	VectorStore(Vec.val[0], Ptr);
 	VectorStore(Vec.val[1], Ptr + 4);
@@ -794,12 +798,12 @@ FORCEINLINE void VectorStore16(const VectorRegister4x4Float& Vec, float* Ptr)
  * @param Vec	Vector to store
  * @param Ptr	Aligned memory pointer
  */
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Float& Vec, float* Dst)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Float Vec, float* Dst)
 {
 	_mm_store_ps(Dst, Vec);
 }
 
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Double& Vec, double* Dst)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Double Vec, double* Dst)
 {
 #if !UE_PLATFORM_MATH_USE_AVX
 	_mm_store_pd(Dst, Vec.XY);
@@ -817,12 +821,12 @@ FORCEINLINE void VectorStoreAligned(const VectorRegister4Double& Vec, double* Ds
  * @param Vec	Vector to store
  * @param Ptr	Aligned memory pointer
  */
-FORCEINLINE void VectorStoreAlignedStreamed(const VectorRegister4Float& Vec, float* Dst)
+FORCEINLINE void VectorStoreAlignedStreamed(VectorRegister4Float Vec, float* Dst)
 {
 	_mm_stream_ps(Dst, Vec);
 }
 
-FORCEINLINE void VectorStoreAlignedStreamed(const VectorRegister4Double& Vec, double* Dst)
+FORCEINLINE void VectorStoreAlignedStreamed(VectorRegister4Double Vec, double* Dst)
 {
 #if !UE_PLATFORM_MATH_USE_AVX
 	_mm_stream_pd(Dst, Vec.XY);
@@ -840,14 +844,14 @@ FORCEINLINE void VectorStoreAlignedStreamed(const VectorRegister4Double& Vec, do
  * @param Vec	Vector to store XYZ
  * @param Ptr	Unaligned memory pointer
  */
-FORCEINLINE void VectorStoreFloat3( const VectorRegister4Float& Vec, float* Ptr )
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Float Vec, float* Ptr)
 {
 	VectorRegister4Float Tmp = Vec;
 	_mm_storel_pi((__m64*)(Ptr), Tmp);
 	_mm_store_ss(&Ptr[2], _mm_movehl_ps(Tmp, Tmp));
 }
 
-FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, double* Dst)
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Double Vec, double* Dst)
 {
 #if !UE_PLATFORM_MATH_USE_AVX
 	_mm_storeu_pd(Dst, Vec.XY);
@@ -864,12 +868,12 @@ FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, double* Dst
  * @param Vec	Vector to store X
  * @param Ptr	Unaligned memory pointer
  */
-FORCEINLINE void VectorStoreFloat1(const VectorRegister4Float& Vec, float* Ptr)
+FORCEINLINE void VectorStoreFloat1(VectorRegister4Float Vec, float* Ptr)
 {
 	_mm_store_ss(Ptr, Vec);
 }
 
-FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, double* Dst)
+FORCEINLINE void VectorStoreFloat1(VectorRegister4Double Vec, double* Dst)
 {
 	_mm_store_sd(Dst, Vec.XY);
 }
@@ -889,7 +893,7 @@ namespace SSEPermuteHelpers
 	// Templated swizzles required for double shuffles when using __m128d, since we have to break it down in to two separate operations.
 
 	template <int Index0, int Index1>
-	FORCEINLINE VectorRegister2Double SelectVectorSwizzle2(const VectorRegister4Double& Vec)
+	FORCEINLINE VectorRegister2Double SelectVectorSwizzle2(VectorRegister4Double Vec)
 	{
 		if constexpr (Index0 <= 1)
 		{
@@ -919,13 +923,13 @@ namespace SSEPermuteHelpers
 		}
 	}
 
-	template<> FORCEINLINE VectorRegister2Double SelectVectorSwizzle2<0, 1>(const VectorRegister4Double& Vec) { return Vec.GetXY(); }
-	template<> FORCEINLINE VectorRegister2Double SelectVectorSwizzle2<2, 3>(const VectorRegister4Double& Vec) { return Vec.GetZW(); }
+	template<> FORCEINLINE VectorRegister2Double SelectVectorSwizzle2<0, 1>(VectorRegister4Double Vec) { return Vec.GetXY(); }
+	template<> FORCEINLINE VectorRegister2Double SelectVectorSwizzle2<2, 3>(VectorRegister4Double Vec) { return Vec.GetZW(); }
 
 #if UE_PLATFORM_MATH_USE_SSE4_1
 	// blend can run on more ports than shuffle, so are preferable even if latency is claimed to be the same.
-	template<> FORCEINLINE VectorRegister2Double SelectVectorSwizzle2<0, 3>(const VectorRegister4Double& Vec) { return _mm_blend_pd(Vec.GetXY(), Vec.GetZW(), SHUFFLEMASK2(0, 1)); }
-	template<> FORCEINLINE VectorRegister2Double SelectVectorSwizzle2<2, 1>(const VectorRegister4Double& Vec) { return _mm_blend_pd(Vec.GetZW(), Vec.GetXY(), SHUFFLEMASK2(0, 1)); }
+	template<> FORCEINLINE VectorRegister2Double SelectVectorSwizzle2<0, 3>(VectorRegister4Double Vec) { return _mm_blend_pd(Vec.GetXY(), Vec.GetZW(), SHUFFLEMASK2(0, 1)); }
+	template<> FORCEINLINE VectorRegister2Double SelectVectorSwizzle2<2, 1>(VectorRegister4Double Vec) { return _mm_blend_pd(Vec.GetZW(), Vec.GetXY(), SHUFFLEMASK2(0, 1)); }
 #endif // UE_PLATFORM_MATH_USE_SSE4_1
 
 
@@ -935,20 +939,20 @@ namespace SSEPermuteHelpers
 	constexpr int PERMUTE_LANE_MASK(int A, int B) { return (A == 0 ? 0x00 : 0x01) | (B == 0 ? (0x02 << 4) : (0x03 << 4)); }
 
 	template<int Lane0, int Lane1>
-	FORCEINLINE VectorRegister4Double PermuteLanes(const VectorRegister4Double& Vec)
+	FORCEINLINE VectorRegister4Double PermuteLanes(VectorRegister4Double Vec)
 	{
 		static_assert(Lane0 >= 0 && Lane0 <= 1 && Lane1 >= 0 && Lane1 <= 1, "Invalid Index");
 		return _mm256_permute2f128_pd(Vec, Vec, PERMUTE_LANE_MASK(Lane0, Lane1));
 	}
 
 	// Identity
-	template<> FORCEINLINE VectorRegister4Double PermuteLanes<0, 1>(const VectorRegister4Double& Vec) { return Vec; }
+	template<> FORCEINLINE VectorRegister4Double PermuteLanes<0, 1>(VectorRegister4Double Vec) { return Vec; }
 #if !UE_PLATFORM_MATH_USE_AVX_2
 	// On AVX1, permute2f128 can be quite slow, so look for alternatives (extract + insert). On AVX2, permute2f128 is more efficient and should equal or beat (extract + insert).
 	// Sources: https://www.agner.org/optimize/instruction_tables.pdf, https://uops.info/table.html
-	template<> FORCEINLINE VectorRegister4Double PermuteLanes<0, 0>(const VectorRegister4Double& Vec) { return _mm256_insertf128_pd(Vec, Vec.GetXY(), 1); } // copy XY to lane 1
-	template<> FORCEINLINE VectorRegister4Double PermuteLanes<1, 0>(const VectorRegister4Double& Vec) { return _mm256_setr_m128d(Vec.GetZW(), Vec.GetXY()); } // swap XY and ZW
-	template<> FORCEINLINE VectorRegister4Double PermuteLanes<1, 1>(const VectorRegister4Double& Vec) { return _mm256_insertf128_pd(Vec, Vec.GetZW(), 0); } // copy ZW to lane 0
+	template<> FORCEINLINE VectorRegister4Double PermuteLanes<0, 0>(VectorRegister4Double Vec) { return _mm256_insertf128_pd(Vec, Vec.GetXY(), 1); } // copy XY to lane 1
+	template<> FORCEINLINE VectorRegister4Double PermuteLanes<1, 0>(VectorRegister4Double Vec) { return _mm256_setr_m128d(Vec.GetZW(), Vec.GetXY()); } // swap XY and ZW
+	template<> FORCEINLINE VectorRegister4Double PermuteLanes<1, 1>(VectorRegister4Double Vec) { return _mm256_insertf128_pd(Vec, Vec.GetZW(), 0); } // copy ZW to lane 0
 #endif // !AVX2
 
 	//
@@ -958,7 +962,7 @@ namespace SSEPermuteHelpers
 	constexpr int PERMUTE_MASK(int A, int B, int C, int D) { return ((A == 1 ? (1 << 0) : 0) | (B == 1 ? (1 << 1) : 0) | (C == 3 ? (1 << 2) : 0) | (D == 3 ? (1 << 3) : 0)); }
 
 	template <int Index0, int Index1, int Index2, int Index3>
-	FORCEINLINE VectorRegister4Double SelectVectorSwizzle(const VectorRegister4Double& Vec)
+	FORCEINLINE VectorRegister4Double SelectVectorSwizzle(VectorRegister4Double Vec)
 	{
 		if constexpr (InLane0(Index0, Index1) && InLane1(Index2, Index3))
 		{
@@ -1000,17 +1004,17 @@ namespace SSEPermuteHelpers
 	//
 	// Specializations
 	//
-	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<0, 0, 2, 2>(const VectorRegister4Double& Vec) { return _mm256_movedup_pd(Vec); } // special instruction exists for this.
-	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<0, 1, 2, 3>(const VectorRegister4Double& Vec) { return Vec; } // Identity
-	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<2, 3, 0, 1>(const VectorRegister4Double& Vec) { return PermuteLanes<1, 0>(Vec); }
-	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<0, 1, 0, 1>(const VectorRegister4Double& Vec) { return PermuteLanes<0, 0>(Vec); }
-	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<2, 3, 2, 3>(const VectorRegister4Double& Vec) { return PermuteLanes<1, 1>(Vec); }
+	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<0, 0, 2, 2>(VectorRegister4Double Vec) { return _mm256_movedup_pd(Vec); } // special instruction exists for this.
+	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<0, 1, 2, 3>(VectorRegister4Double Vec) { return Vec; } // Identity
+	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<2, 3, 0, 1>(VectorRegister4Double Vec) { return PermuteLanes<1, 0>(Vec); }
+	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<0, 1, 0, 1>(VectorRegister4Double Vec) { return PermuteLanes<0, 0>(Vec); }
+	template<> FORCEINLINE VectorRegister4Double SelectVectorSwizzle<2, 3, 2, 3>(VectorRegister4Double Vec) { return PermuteLanes<1, 1>(Vec); }
 
 #endif // AVX
 
 	// Double swizzle wrapper
 	template<int Index0, int Index1, int Index2, int Index3>
-	FORCEINLINE VectorRegister4Double VectorSwizzleTemplate(const VectorRegister4Double& Vec)
+	FORCEINLINE VectorRegister4Double VectorSwizzleTemplate(VectorRegister4Double Vec)
 	{
 		static_assert(Index0 >= 0 && Index0 <= 3 && Index1 >= 0 && Index1 <= 3 && Index2 >= 0 && Index2 <= 3 && Index3 >= 0 && Index3 <= 3, "Invalid Index");
 
@@ -1025,14 +1029,14 @@ namespace SSEPermuteHelpers
 	}
 
 	// Specializations
-	template<> FORCEINLINE VectorRegister4Double VectorSwizzleTemplate<0, 1, 2, 3>(const VectorRegister4Double& Vec) { return Vec; } // Identity
+	template<> FORCEINLINE VectorRegister4Double VectorSwizzleTemplate<0, 1, 2, 3>(VectorRegister4Double Vec) { return Vec; } // Identity
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Double replicate
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	template <int Index>
-	FORCEINLINE VectorRegister2Double VectorReplicateImpl2(const VectorRegister2Double& Vec)
+	FORCEINLINE VectorRegister2Double VectorReplicateImpl2(VectorRegister2Double Vec)
 	{
 		// Note: 2 doubles (VectorRegister2Double / m128d)
 		return _mm_shuffle_pd(Vec, Vec, SHUFFLEMASK2(Index, Index));
@@ -1040,7 +1044,7 @@ namespace SSEPermuteHelpers
 
 	// Double replicate (4 doubles)
 	template <int Index>
-	FORCEINLINE VectorRegister4Double VectorReplicateImpl4(const VectorRegister4Double& Vec)
+	FORCEINLINE VectorRegister4Double VectorReplicateImpl4(VectorRegister4Double Vec)
 	{
 		if constexpr (Index <= 1)
 		{
@@ -1058,7 +1062,7 @@ namespace SSEPermuteHelpers
 	// Double replicate wrapper
 	//
 	template<int Index>
-	FORCEINLINE VectorRegister4Double VectorReplicateTemplate(const VectorRegister4Double& Vec)
+	FORCEINLINE VectorRegister4Double VectorReplicateTemplate(VectorRegister4Double Vec)
 	{
 		static_assert(Index >= 0 && Index <= 3, "Invalid Index");
 
@@ -1079,20 +1083,20 @@ namespace SSEPermuteHelpers
 	// Lane shuffle helper
 	//
 	template<int Lane0, int Lane1>
-	FORCEINLINE VectorRegister4Double ShuffleLanes(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+	FORCEINLINE VectorRegister4Double ShuffleLanes(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 	{
 		static_assert(Lane0 >= 0 && Lane0 <= 1 && Lane1 >= 0 && Lane1 <= 1, "Invalid Index");
 		return _mm256_permute2f128_pd(Vec1, Vec2, PERMUTE_LANE_MASK(Lane0, Lane1));
 	}
 
 	// Lane shuffle helper specialization
-	template<> FORCEINLINE VectorRegister4Double ShuffleLanes<0, 1>(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2) { return _mm256_blend_pd(Vec1, Vec2, 0b1100); }
+	template<> FORCEINLINE VectorRegister4Double ShuffleLanes<0, 1>(VectorRegister4Double Vec1, VectorRegister4Double Vec2) { return _mm256_blend_pd(Vec1, Vec2, 0b1100); }
 #if !UE_PLATFORM_MATH_USE_AVX_2
 	// On AVX1, permute2f128 can be quite slow, so look for alternatives (extract + insert). On AVX2, permute2f128 is more efficient and should equal or beat (extract + insert).
 	// Sources: https://www.agner.org/optimize/instruction_tables.pdf, https://uops.info/table.html
-	template<> FORCEINLINE VectorRegister4Double ShuffleLanes<0, 0>(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2) { return _mm256_insertf128_pd(Vec1, Vec2.GetXY(), 1); } // copy XY to lane 1
-	template<> FORCEINLINE VectorRegister4Double ShuffleLanes<1, 0>(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2) { return _mm256_setr_m128d(Vec1.GetZW(), Vec2.GetXY()); } // swap XY and ZW
-	template<> FORCEINLINE VectorRegister4Double ShuffleLanes<1, 1>(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2) { return _mm256_insertf128_pd(Vec2, Vec1.GetZW(), 0); } // copy ZW to lane 0
+	template<> FORCEINLINE VectorRegister4Double ShuffleLanes<0, 0>(VectorRegister4Double Vec1, VectorRegister4Double Vec2) { return _mm256_insertf128_pd(Vec1, Vec2.GetXY(), 1); } // copy XY to lane 1
+	template<> FORCEINLINE VectorRegister4Double ShuffleLanes<1, 0>(VectorRegister4Double Vec1, VectorRegister4Double Vec2) { return _mm256_setr_m128d(Vec1.GetZW(), Vec2.GetXY()); } // swap XY and ZW
+	template<> FORCEINLINE VectorRegister4Double ShuffleLanes<1, 1>(VectorRegister4Double Vec1, VectorRegister4Double Vec2) { return _mm256_insertf128_pd(Vec2, Vec1.GetZW(), 0); } // copy ZW to lane 0
 #endif // !AVX2
 
 	//
@@ -1103,7 +1107,7 @@ namespace SSEPermuteHelpers
 	// then efficiently swizzles within 128-bit lanes using specializations for indices [0..1][0..1][2..3][2..3]
 	// 
 	template <int Index0, int Index1, int Index2, int Index3>
-	FORCEINLINE VectorRegister4Double SelectVectorShuffle(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+	FORCEINLINE VectorRegister4Double SelectVectorShuffle(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 	{
 		if constexpr (InLane0(Index0, Index1) && InLane1(Index2, Index3))
 		{
@@ -1152,16 +1156,16 @@ namespace SSEPermuteHelpers
 
 	// AVX Double Shuffle specializations 
 	// Shuffles of 128-bit pairs, ie combinations of [0,1][2,3].
-	template<> FORCEINLINE VectorRegister4Double SelectVectorShuffle<0, 1, 0, 1>(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2) { return ShuffleLanes<0, 0>(Vec1, Vec2); }
-	template<> FORCEINLINE VectorRegister4Double SelectVectorShuffle<0, 1, 2, 3>(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2) { return ShuffleLanes<0, 1>(Vec1, Vec2); }
-	template<> FORCEINLINE VectorRegister4Double SelectVectorShuffle<2, 3, 0, 1>(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2) { return ShuffleLanes<1, 0>(Vec1, Vec2); }
-	template<> FORCEINLINE VectorRegister4Double SelectVectorShuffle<2, 3, 2, 3>(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2) { return ShuffleLanes<1, 1>(Vec1, Vec2); }
+	template<> FORCEINLINE VectorRegister4Double SelectVectorShuffle<0, 1, 0, 1>(VectorRegister4Double Vec1, VectorRegister4Double Vec2) { return ShuffleLanes<0, 0>(Vec1, Vec2); }
+	template<> FORCEINLINE VectorRegister4Double SelectVectorShuffle<0, 1, 2, 3>(VectorRegister4Double Vec1, VectorRegister4Double Vec2) { return ShuffleLanes<0, 1>(Vec1, Vec2); }
+	template<> FORCEINLINE VectorRegister4Double SelectVectorShuffle<2, 3, 0, 1>(VectorRegister4Double Vec1, VectorRegister4Double Vec2) { return ShuffleLanes<1, 0>(Vec1, Vec2); }
+	template<> FORCEINLINE VectorRegister4Double SelectVectorShuffle<2, 3, 2, 3>(VectorRegister4Double Vec1, VectorRegister4Double Vec2) { return ShuffleLanes<1, 1>(Vec1, Vec2); }
 
 #else
 
 	// Non-AVX implementation
 	template<int Index0, int Index1, int Index2, int Index3>
-	FORCEINLINE VectorRegister4Double SelectVectorShuffle(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+	FORCEINLINE VectorRegister4Double SelectVectorShuffle(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 	{
 		return VectorRegister4Double(
 			SelectVectorSwizzle2<Index0, Index1>(Vec1),
@@ -1175,7 +1179,7 @@ namespace SSEPermuteHelpers
 	// Double shuffle wrapper
 	//
 	template<int Index0, int Index1, int Index2, int Index3>
-	FORCEINLINE VectorRegister4Double VectorShuffleTemplate(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+	FORCEINLINE VectorRegister4Double VectorShuffleTemplate(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 	{
 		static_assert(Index0 >= 0 && Index0 <= 3 && Index1 >= 0 && Index1 <= 3 && Index2 >= 0 && Index2 <= 3 && Index3 >= 0 && Index3 <= 3, "Invalid Index");
 		return SelectVectorShuffle<Index0, Index1, Index2, Index3>(Vec1, Vec2);
@@ -1186,7 +1190,7 @@ namespace SSEPermuteHelpers
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	template<int Index0, int Index1, int Index2, int Index3>
-	FORCEINLINE VectorRegister4Float VectorSwizzleTemplate(const VectorRegister4Float& Vec)
+	FORCEINLINE VectorRegister4Float VectorSwizzleTemplate(VectorRegister4Float Vec)
 	{
 		VectorRegister4Float Result = _mm_shuffle_ps(Vec, Vec, SHUFFLEMASK(Index0, Index1, Index2, Index3));
 		return Result;
@@ -1195,25 +1199,25 @@ namespace SSEPermuteHelpers
 	// Float Swizzle specializations.
 	// These can result in no-ops or simpler ops than shuffle which don't compete with the shuffle unit, or which can copy directly to the destination and avoid an intermediate mov.
 	// See: https://stackoverflow.com/questions/56238197/what-is-the-difference-between-mm-movehdup-ps-and-mm-shuffle-ps-in-this-case
-	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 1, 2, 3>(const VectorRegister4Float& Vec) { return Vec; }
-	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 1, 0, 1>(const VectorRegister4Float& Vec) { return _mm_movelh_ps(Vec, Vec); }
-	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<2, 3, 2, 3>(const VectorRegister4Float& Vec) { return _mm_movehl_ps(Vec, Vec); }
-	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 0, 1, 1>(const VectorRegister4Float& Vec) { return _mm_unpacklo_ps(Vec, Vec); }
-	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<2, 2, 3, 3>(const VectorRegister4Float& Vec) { return _mm_unpackhi_ps(Vec, Vec); }
+	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 1, 2, 3>(VectorRegister4Float Vec) { return Vec; }
+	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 1, 0, 1>(VectorRegister4Float Vec) { return _mm_movelh_ps(Vec, Vec); }
+	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<2, 3, 2, 3>(VectorRegister4Float Vec) { return _mm_movehl_ps(Vec, Vec); }
+	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 0, 1, 1>(VectorRegister4Float Vec) { return _mm_unpacklo_ps(Vec, Vec); }
+	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<2, 2, 3, 3>(VectorRegister4Float Vec) { return _mm_unpackhi_ps(Vec, Vec); }
 
 #if UE_PLATFORM_MATH_USE_SSE4_1
-	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 0, 2, 2>(const VectorRegister4Float& Vec) { return _mm_moveldup_ps(Vec); }
-	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<1, 1, 3, 3>(const VectorRegister4Float& Vec) { return _mm_movehdup_ps(Vec); }
+	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 0, 2, 2>(VectorRegister4Float Vec) { return _mm_moveldup_ps(Vec); }
+	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<1, 1, 3, 3>(VectorRegister4Float Vec) { return _mm_movehdup_ps(Vec); }
 #endif
 
 #if UE_PLATFORM_MATH_USE_AVX_2
-	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 0, 0, 0>(const VectorRegister4Float& Vec) { return _mm_broadcastss_ps(Vec); }
+	template<> FORCEINLINE VectorRegister4Float VectorSwizzleTemplate<0, 0, 0, 0>(VectorRegister4Float Vec) { return _mm_broadcastss_ps(Vec); }
 #endif
 
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Float replicate
 	template<int Index>
-	FORCEINLINE VectorRegister4Float VectorReplicateTemplate(const VectorRegister4Float& Vec)
+	FORCEINLINE VectorRegister4Float VectorReplicateTemplate(VectorRegister4Float Vec)
 	{
 		static_assert(Index >= 0 && Index <= 3, "Invalid Index");
 		return VectorSwizzleTemplate<Index, Index, Index, Index>(Vec);
@@ -1222,15 +1226,15 @@ namespace SSEPermuteHelpers
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Float shuffle
 	template<int Index0, int Index1, int Index2, int Index3>
-	FORCEINLINE VectorRegister4Float VectorShuffleTemplate(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+	FORCEINLINE VectorRegister4Float VectorShuffleTemplate(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 	{
 		static_assert(Index0 >= 0 && Index0 <= 3 && Index1 >= 0 && Index1 <= 3 && Index2 >= 0 && Index2 <= 3 && Index3 >= 0 && Index3 <= 3, "Invalid Index");
 		return _mm_shuffle_ps(Vec1, Vec2, SHUFFLEMASK(Index0, Index1, Index2, Index3));
 	}
 
 	// Float Shuffle specializations
-	template<> FORCEINLINE VectorRegister4Float VectorShuffleTemplate<0, 1, 0, 1>(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2) { return _mm_movelh_ps(Vec1, Vec2); }
-	template<> FORCEINLINE VectorRegister4Float VectorShuffleTemplate<2, 3, 2, 3>(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2) { return _mm_movehl_ps(Vec2, Vec1); } // Note: movehl copies first from the 2nd argument
+	template<> FORCEINLINE VectorRegister4Float VectorShuffleTemplate<0, 1, 0, 1>(VectorRegister4Float Vec1, VectorRegister4Float Vec2) { return _mm_movelh_ps(Vec1, Vec2); }
+	template<> FORCEINLINE VectorRegister4Float VectorShuffleTemplate<2, 3, 2, 3>(VectorRegister4Float Vec1, VectorRegister4Float Vec2) { return _mm_movehl_ps(Vec2, Vec1); } // Note: movehl copies first from the 2nd argument
 
 #undef OutOfLane
 #undef InSameLane
@@ -1246,7 +1250,7 @@ namespace SSEPermuteHelpers
  * @return				VectorRegister4Float( Vec[ElementIndex], Vec[ElementIndex], Vec[ElementIndex], Vec[ElementIndex] )
  */
 
-#define VectorReplicate( Vec, ElementIndex )	SSEPermuteHelpers::VectorReplicateTemplate<ElementIndex>(Vec)
+#define VectorReplicate(Vec, ElementIndex)	SSEPermuteHelpers::VectorReplicateTemplate<ElementIndex>(Vec)
 
  /**
   * Swizzles the 4 components of a vector and returns the result.
@@ -1258,7 +1262,7 @@ namespace SSEPermuteHelpers
   * @param W			Index for which component to use for W (literal 0-3)
   * @return			The swizzled vector
   */
-#define VectorSwizzle( Vec, X, Y, Z, W )		SSEPermuteHelpers::VectorSwizzleTemplate<X,Y,Z,W>( Vec )
+#define VectorSwizzle(Vec, X, Y, Z, W)		SSEPermuteHelpers::VectorSwizzleTemplate<X,Y,Z,W>(Vec)
 
   /**
    * Creates a vector through selecting two components from each vector via a shuffle mask.
@@ -1271,7 +1275,7 @@ namespace SSEPermuteHelpers
    * @param W			Index for which component of Vector2 to use for W (literal 0-3)
    * @return			The swizzled vector
    */
-#define VectorShuffle( Vec1, Vec2, X, Y, Z, W )		SSEPermuteHelpers::VectorShuffleTemplate<X,Y,Z,W>( Vec1, Vec2 )
+#define VectorShuffle(Vec1, Vec2, X, Y, Z, W)		SSEPermuteHelpers::VectorShuffleTemplate<X,Y,Z,W>(Vec1, Vec2)
 
 
 /**
@@ -1280,12 +1284,12 @@ namespace SSEPermuteHelpers
  * @param Vec			Source vector
  * @return				VectorRegister4Float( abs(Vec.x), abs(Vec.y), abs(Vec.z), abs(Vec.w) )
  */
-FORCEINLINE VectorRegister4Float VectorAbs(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorAbs(VectorRegister4Float Vec)
 {
 	return _mm_and_ps(Vec, GlobalVectorConstants::SignMask());
 }
 
-FORCEINLINE VectorRegister4Double VectorAbs(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorAbs(VectorRegister4Double Vec)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1304,12 +1308,12 @@ FORCEINLINE VectorRegister4Double VectorAbs(const VectorRegister4Double& Vec)
  * @param Vec			Source vector
  * @return				VectorRegister4Float( -Vec.x, -Vec.y, -Vec.z, -Vec.w )
  */
-FORCEINLINE VectorRegister4Float VectorNegate(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorNegate(VectorRegister4Float Vec)
 {
 	return _mm_sub_ps(_mm_setzero_ps(), Vec);
 }
 
-FORCEINLINE VectorRegister4Double VectorNegate(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorNegate(VectorRegister4Double Vec)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1329,12 +1333,12 @@ FORCEINLINE VectorRegister4Double VectorNegate(const VectorRegister4Double& Vec)
  * @return		VectorRegister4Float( Vec1.x+Vec2.x, Vec1.y+Vec2.y, Vec1.z+Vec2.z, Vec1.w+Vec2.w )
  */
 
-FORCEINLINE VectorRegister4Float VectorAdd( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorAdd(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_add_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorAdd(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorAdd(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1353,12 +1357,12 @@ FORCEINLINE VectorRegister4Double VectorAdd(const VectorRegister4Double& Vec1, c
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x-Vec2.x, Vec1.y-Vec2.y, Vec1.z-Vec2.z, Vec1.w-Vec2.w )
  */
-FORCEINLINE VectorRegister4Float VectorSubtract( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorSubtract(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_sub_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorSubtract(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorSubtract(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1377,12 +1381,12 @@ FORCEINLINE VectorRegister4Double VectorSubtract(const VectorRegister4Double& Ve
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x*Vec2.x, Vec1.y*Vec2.y, Vec1.z*Vec2.z, Vec1.w*Vec2.w )
  */
-FORCEINLINE VectorRegister4Float VectorMultiply( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorMultiply(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_mul_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorMultiply(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorMultiply(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1404,7 +1408,7 @@ FORCEINLINE VectorRegister4Double VectorMultiply(const VectorRegister4Double& Ve
  * @param C		3rd vector
  * @return		VectorRegister4Float( A.x*B.x + C.x, A.y*B.y + C.y, A.z*B.z + C.z, A.w*B.w + C.w )
  */
-FORCEINLINE VectorRegister4Float VectorMultiplyAdd(const VectorRegister4Float& A, const VectorRegister4Float& B, const VectorRegister4Float& C)
+FORCEINLINE VectorRegister4Float VectorMultiplyAdd(VectorRegister4Float A, VectorRegister4Float B, VectorRegister4Float C)
 {
 #if UE_PLATFORM_MATH_USE_FMA3
 	return _mm_fmadd_ps(A, B, C);
@@ -1413,7 +1417,7 @@ FORCEINLINE VectorRegister4Float VectorMultiplyAdd(const VectorRegister4Float& A
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorMultiplyAdd(const VectorRegister4Double& A, const VectorRegister4Double& B, const VectorRegister4Double& C)
+FORCEINLINE VectorRegister4Double VectorMultiplyAdd(VectorRegister4Double A, VectorRegister4Double B, VectorRegister4Double C)
 {
 #if UE_PLATFORM_MATH_USE_FMA3 && UE_PLATFORM_MATH_USE_AVX
 	return _mm256_fmadd_pd(A, B, C);
@@ -1435,7 +1439,7 @@ FORCEINLINE VectorRegister4Double VectorMultiplyAdd(const VectorRegister4Double&
  * @param C		3rd vector
  * @return		VectorRegister( C.x - A.x*B.x, C.y - A.y*B.y, C.z - A.z*B.z, C.w - A.w*B.w )
  */
-FORCEINLINE VectorRegister4Float VectorNegateMultiplyAdd(const VectorRegister4Float& A, const VectorRegister4Float& B, const VectorRegister4Float& C)
+FORCEINLINE VectorRegister4Float VectorNegateMultiplyAdd(VectorRegister4Float A, VectorRegister4Float B, VectorRegister4Float C)
 {
 #if UE_PLATFORM_MATH_USE_FMA3
 	return _mm_fnmadd_ps(A, B, C);
@@ -1444,7 +1448,7 @@ FORCEINLINE VectorRegister4Float VectorNegateMultiplyAdd(const VectorRegister4Fl
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorNegateMultiplyAdd(const VectorRegister4Double& A, const VectorRegister4Double& B, const VectorRegister4Double& C)
+FORCEINLINE VectorRegister4Double VectorNegateMultiplyAdd(VectorRegister4Double A, VectorRegister4Double B, VectorRegister4Double C)
 {
 #if UE_PLATFORM_MATH_USE_FMA3 && UE_PLATFORM_MATH_USE_AVX
 	return _mm256_fnmadd_pd(A, B, C);
@@ -1466,12 +1470,12 @@ FORCEINLINE VectorRegister4Double VectorNegateMultiplyAdd(const VectorRegister4D
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x/Vec2.x, Vec1.y/Vec2.y, Vec1.z/Vec2.z, Vec1.w/Vec2.w )
  */
-FORCEINLINE VectorRegister4Float VectorDivide(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorDivide(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_div_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorDivide(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorDivide(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1486,7 +1490,7 @@ FORCEINLINE VectorRegister4Double VectorDivide(const VectorRegister4Double& Vec1
 namespace SSEVectorHelperFuncs
 {
 	// Computes VectorDot3 but only with the result in the first (X) element of a VectorRegister4Float
-	FORCEINLINE VectorRegister4Float InternalVectorDot3X(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+	FORCEINLINE VectorRegister4Float InternalVectorDot3X(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 	{
 		// (X, Y, Z, W)
 		VectorRegister4Float Prod = VectorMultiply(Vec1, Vec2);
@@ -1502,7 +1506,7 @@ namespace SSEVectorHelperFuncs
 	}
 
 	// Computes VectorDot3 but only with the result in the first (X) element of a VectorRegister4Double
-	FORCEINLINE VectorRegister4Double InternalVectorDot3X_Full(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+	FORCEINLINE VectorRegister4Double InternalVectorDot3X_Full(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 	{
 		// (X, Y, Z, W)
 		VectorRegister4Double Prod = VectorMultiply(Vec1, Vec2);
@@ -1519,7 +1523,7 @@ namespace SSEVectorHelperFuncs
 	}
 
 	// Computes VectorDot3 but only with the result in the first (X) element of a VectorRegister2Double (half of VectorRegister4Double)
-	FORCEINLINE VectorRegister2Double InternalVectorDot3X_Half(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+	FORCEINLINE VectorRegister2Double InternalVectorDot3X_Half(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 	{
 		VectorRegister2Double T, A;
 
@@ -1552,12 +1556,12 @@ namespace SSEVectorHelperFuncs
  * @param Vec2	2nd vector
  * @return		d = dot3(Vec1.xyz, Vec2.xyz)
  */
-FORCEINLINE float VectorDot3Scalar(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE float VectorDot3Scalar(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return VectorGetComponent(SSEVectorHelperFuncs::InternalVectorDot3X(Vec1, Vec2), 0);
 }
 
-FORCEINLINE double VectorDot3Scalar(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE double VectorDot3Scalar(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 #if UE_PLATFORM_MATH_USE_AVX
 	return VectorGetComponent(SSEVectorHelperFuncs::InternalVectorDot3X_Full(Vec1, Vec2), 0);
@@ -1575,12 +1579,12 @@ FORCEINLINE double VectorDot3Scalar(const VectorRegister4Double& Vec1, const Vec
  * @param Vec2	2nd vector
  * @return		d = dot3(Vec1.xyz, Vec2.xyz), VectorRegister4Float( d, d, d, d )
  */
-FORCEINLINE VectorRegister4Float VectorDot3(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorDot3(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return VectorReplicate(SSEVectorHelperFuncs::InternalVectorDot3X(Vec1, Vec2), 0);
 }
 
-FORCEINLINE VectorRegister4Double VectorDot3(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorDot3(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 #if UE_PLATFORM_MATH_USE_AVX
 	return VectorReplicate(SSEVectorHelperFuncs::InternalVectorDot3X_Full(Vec1, Vec2), 0);
@@ -1600,7 +1604,7 @@ FORCEINLINE VectorRegister4Double VectorDot3(const VectorRegister4Double& Vec1, 
  * @param Vec2	2nd vector
  * @return		d = dot4(Vec1, Vec2), VectorRegister4Float( d, d, d, d )
  */
-FORCEINLINE VectorRegister4Float VectorDot4( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorDot4(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	VectorRegister4Float R, T;
 	R = VectorMultiply(Vec1, Vec2);		// (XX, YY, ZZ, WW)
@@ -1610,7 +1614,7 @@ FORCEINLINE VectorRegister4Float VectorDot4( const VectorRegister4Float& Vec1, c
 	return VectorAdd(R, T);				// (XX + YY + ZZ + WW, YY + XX + WW + ZZ, ZZ + WW + XX + YY, WW + ZZ + YY + XX)
 }
 
-FORCEINLINE VectorRegister4Double VectorDot4(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorDot4(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 #if UE_PLATFORM_MATH_USE_AVX
 	// AVX implementation uses fast permutes
@@ -1649,12 +1653,12 @@ FORCEINLINE VectorRegister4Double VectorDot4(const VectorRegister4Double& Vec1, 
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x == Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
-FORCEINLINE VectorRegister4Float VectorCompareEQ(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCompareEQ(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_cmpeq_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareEQ(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareEQ(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1673,12 +1677,12 @@ FORCEINLINE VectorRegister4Double VectorCompareEQ(const VectorRegister4Double& V
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x != Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
-FORCEINLINE VectorRegister4Float VectorCompareNE(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCompareNE(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_cmpneq_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareNE(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareNE(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1699,12 +1703,12 @@ FORCEINLINE VectorRegister4Double VectorCompareNE(const VectorRegister4Double& V
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x > Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
-FORCEINLINE VectorRegister4Float VectorCompareGT(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCompareGT(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_cmpgt_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareGT(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareGT(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1723,12 +1727,12 @@ FORCEINLINE VectorRegister4Double VectorCompareGT(const VectorRegister4Double& V
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x >= Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
-FORCEINLINE VectorRegister4Float VectorCompareGE(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCompareGE(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_cmpge_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareGE(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareGE(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1747,12 +1751,12 @@ FORCEINLINE VectorRegister4Double VectorCompareGE(const VectorRegister4Double& V
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x < Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
-FORCEINLINE VectorRegister4Float VectorCompareLT(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCompareLT(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_cmplt_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareLT(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareLT(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1771,12 +1775,12 @@ FORCEINLINE VectorRegister4Double VectorCompareLT(const VectorRegister4Double& V
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x <= Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
-FORCEINLINE VectorRegister4Float VectorCompareLE(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCompareLE(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_cmple_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareLE(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareLE(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1798,19 +1802,19 @@ FORCEINLINE VectorRegister4Double VectorCompareLE(const VectorRegister4Double& V
  *
  */
 
-FORCEINLINE VectorRegister4Float VectorSelect(const VectorRegister4Float& Mask, const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorSelect(VectorRegister4Float Mask, VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	// Can't (in general) use BLENDVPS despite our SSE4.1 minimum requirement since
 	// this is defined to be bitwise, not element-wise with MSB as toggle
 	return _mm_or_ps(_mm_and_ps(Mask, Vec1), _mm_andnot_ps(Mask, Vec2));
 }
 
-FORCEINLINE VectorRegister2Double VectorSelect(const VectorRegister2Double& Mask, const VectorRegister2Double& Vec1, const VectorRegister2Double& Vec2)
+FORCEINLINE VectorRegister2Double VectorSelect(VectorRegister2Double Mask, VectorRegister2Double Vec1, VectorRegister2Double Vec2)
 {
 	return _mm_or_pd(_mm_and_pd(Mask, Vec1), _mm_andnot_pd(Mask, Vec2));
 }
 
-FORCEINLINE VectorRegister4Double VectorSelect(const VectorRegister4Double& Mask, const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorSelect(VectorRegister4Double Mask, VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1829,12 +1833,12 @@ FORCEINLINE VectorRegister4Double VectorSelect(const VectorRegister4Double& Mask
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( for each bit i: Vec1[i] | Vec2[i] )
  */
-FORCEINLINE VectorRegister4Float VectorBitwiseOr(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorBitwiseOr(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_or_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorBitwiseOr(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorBitwiseOr(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1853,12 +1857,12 @@ FORCEINLINE VectorRegister4Double VectorBitwiseOr(const VectorRegister4Double& V
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( for each bit i: Vec1[i] & Vec2[i] )
  */
-FORCEINLINE VectorRegister4Float VectorBitwiseAnd(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorBitwiseAnd(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_and_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorBitwiseAnd(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorBitwiseAnd(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1877,12 +1881,12 @@ FORCEINLINE VectorRegister4Double VectorBitwiseAnd(const VectorRegister4Double& 
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( for each bit i: Vec1[i] ^ Vec2[i] )
  */
-FORCEINLINE VectorRegister4Float VectorBitwiseXor(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorBitwiseXor(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_xor_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorBitwiseXor(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorBitwiseXor(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -1901,7 +1905,7 @@ FORCEINLINE VectorRegister4Double VectorBitwiseXor(const VectorRegister4Double& 
  * @param Vec2	2nd vector
  * @return		cross(Vec1.xyz, Vec2.xyz). W of the input should be 0, and will remain 0.
  */
-FORCEINLINE VectorRegister4Float VectorCross( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorCross(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	// YZX
 	VectorRegister4Float A = VectorSwizzle(Vec2, 1, 2, 0, 3);
@@ -1914,7 +1918,7 @@ FORCEINLINE VectorRegister4Float VectorCross( const VectorRegister4Float& Vec1, 
 	return VectorSwizzle(A, 1, 2, 0, 3);
 }
 
-FORCEINLINE VectorRegister4Double VectorCross(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCross(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	// YZX
 	VectorRegister4Double A = VectorSwizzle(Vec2, 1, 2, 0, 3);
@@ -1934,7 +1938,7 @@ FORCEINLINE VectorRegister4Double VectorCross(const VectorRegister4Double& Vec1,
  * @param Exponent	Exponent vector
  * @return			VectorRegister4Float( Base.x^Exponent.x, Base.y^Exponent.y, Base.z^Exponent.z, Base.w^Exponent.w )
  */
-FORCEINLINE VectorRegister4Float VectorPow( const VectorRegister4Float& Base, const VectorRegister4Float& Exponent )
+FORCEINLINE VectorRegister4Float VectorPow(VectorRegister4Float Base, VectorRegister4Float Exponent)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_pow_ps(Base, Exponent);
@@ -1951,7 +1955,7 @@ FORCEINLINE VectorRegister4Float VectorPow( const VectorRegister4Float& Base, co
 */
 }
 
-FORCEINLINE VectorRegister4Double VectorPow(const VectorRegister4Double& Base, const VectorRegister4Double& Exponent)
+FORCEINLINE VectorRegister4Double VectorPow(VectorRegister4Double Base, VectorRegister4Double Exponent)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_pow_pd(Base, Exponent);
@@ -1975,12 +1979,12 @@ FORCEINLINE VectorRegister4Double VectorPow(const VectorRegister4Double& Base, c
  * @param Vector	Vector
  * @return			VectorRegister4Float(sqrt(Vec.X), sqrt(Vec.Y), sqrt(Vec.Z), sqrt(Vec.W))
  */
-FORCEINLINE VectorRegister4Float VectorSqrt(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorSqrt(VectorRegister4Float Vec)
 {
 	return _mm_sqrt_ps(Vec);
 }
 
-FORCEINLINE VectorRegister4Double VectorSqrt(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorSqrt(VectorRegister4Double Vec)
 {
 #if UE_PLATFORM_MATH_USE_AVX
 	return _mm256_sqrt_pd(Vec);
@@ -1995,7 +1999,7 @@ FORCEINLINE VectorRegister4Double VectorSqrt(const VectorRegister4Double& Vec)
  * @param Vector		Vector
  * @return			VectorRegister4Float(1/sqrt(t), 1/sqrt(t), 1/sqrt(t), 1/sqrt(t))
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(VectorRegister4Float Vec)
 {
 	// Warning: Discrepancies between Intel and AMD hardware estimates make this diverge between platforms.
 	return _mm_rsqrt_ps(Vec);
@@ -2007,7 +2011,7 @@ FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(const VectorRegist
  * @param Vector		Vector 
  * @return			VectorRegister4Float(1/sqrt(Vec.X), 1/sqrt(Vec.Y), 1/sqrt(Vec.Z), 1/sqrt(Vec.W))
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(VectorRegister4Float Vec)
 {
 #if UE_PLATFORM_MATH_USE_SVML && 0 // NOTE: DISABLED
 	// TODO: this appears to deliver slightly different results on Intel vs AMD hardware,
@@ -2054,7 +2058,7 @@ FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(const VectorRegister4Float
 	*/
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(VectorRegister4Double Vec)
 {
 #if UE_PLATFORM_MATH_USE_AVX
 	return VectorDivide(GlobalVectorConstants::DoubleOne, _mm256_sqrt_pd(Vec));
@@ -2063,7 +2067,7 @@ FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(const VectorRegister4Doub
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(VectorRegister4Double Vec)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_invsqrt_pd(Vec);
@@ -2081,12 +2085,12 @@ FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(const VectorRegis
  * @param Vector	Vector
  * @return			VectorRegister4Float(rlen, rlen, rlen, rlen) when rlen = 1/sqrt(dot4(V))
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalLen(const VectorRegister4Float& Vector)
+FORCEINLINE VectorRegister4Float VectorReciprocalLen(VectorRegister4Float Vector)
 {
 	return VectorReciprocalSqrt(VectorDot4(Vector, Vector));
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalLen(const VectorRegister4Double& Vector)
+FORCEINLINE VectorRegister4Double VectorReciprocalLen(VectorRegister4Double Vector)
 {
 	return VectorReciprocalSqrt(VectorDot4(Vector, Vector));
 }
@@ -2097,12 +2101,12 @@ FORCEINLINE VectorRegister4Double VectorReciprocalLen(const VectorRegister4Doubl
  * @param Vector	Vector
  * @return			VectorRegister4Float(rlen, rlen, rlen, rlen) when rlen = 1/sqrt(dot4(V))
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(const VectorRegister4Float& Vector)
+FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(VectorRegister4Float Vector)
 {
 	return VectorReciprocalSqrtEstimate(VectorDot4(Vector, Vector));
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(const VectorRegister4Double& Vector)
+FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(VectorRegister4Double Vector)
 {
 	return VectorReciprocalSqrtEstimate(VectorDot4(Vector, Vector));
 }
@@ -2114,7 +2118,7 @@ FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(const VectorRegist
  * @return		VectorRegister4Float( (Estimate) 1.0f / Vec.x, (Estimate) 1.0f / Vec.y, (Estimate) 1.0f / Vec.z, (Estimate) 1.0f / Vec.w )
  */
 
-FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(VectorRegister4Float Vec)
 {
 	// Warning: Discrepancies between Intel and AMD hardware estimates make this diverge between platforms.
 	return _mm_rcp_ps(Vec);
@@ -2126,7 +2130,7 @@ FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(const VectorRegister4F
  * @param Vec	1st vector
  * @return		VectorRegister4Float( 1.0f / Vec.x, 1.0f / Vec.y, 1.0f / Vec.z, 1.0f / Vec.w )
  */
-FORCEINLINE VectorRegister4Float VectorReciprocal(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocal(VectorRegister4Float Vec)
 {
 	return VectorDivide(GlobalVectorConstants::FloatOne, Vec);
 	/*
@@ -2162,12 +2166,12 @@ FORCEINLINE VectorRegister4Float VectorReciprocal(const VectorRegister4Float& Ve
 	*/
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocal(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocal(VectorRegister4Double Vec)
 {
 	return VectorDivide(GlobalVectorConstants::DoubleOne, Vec);
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(VectorRegister4Double Vec)
 {
 	// Not an estimate.
 	return VectorReciprocal(Vec);
@@ -2180,12 +2184,12 @@ FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(const VectorRegister4
  * @param VecW		Source register for ___W (note: the fourth component is used, not the first)
  * @return			VectorRegister4Float(VecXYZ.x, VecXYZ.y, VecXYZ.z, VecW.w)
  */
-FORCEINLINE VectorRegister4Float VectorMergeVecXYZ_VecW(const VectorRegister4Float& VecXYZ, const VectorRegister4Float& VecW)
+FORCEINLINE VectorRegister4Float VectorMergeVecXYZ_VecW(VectorRegister4Float VecXYZ, VectorRegister4Float VecW)
 {
 	return _mm_blend_ps(VecXYZ, VecW, 0b1000);
 }
 
-FORCEINLINE VectorRegister4Double VectorMergeVecXYZ_VecW(const VectorRegister4Double& VecXYZ, const VectorRegister4Double& VecW)
+FORCEINLINE VectorRegister4Double VectorMergeVecXYZ_VecW(VectorRegister4Double VecXYZ, VectorRegister4Double VecW)
 {
 	return VectorRegister4Double(VecXYZ.XY, _mm_move_sd(VecW.ZW, VecXYZ.ZW));
 }
@@ -2196,12 +2200,12 @@ FORCEINLINE VectorRegister4Double VectorMergeVecXYZ_VecW(const VectorRegister4Do
 * @param Vector	VectorRegister4Float
 * @return		VectorRegister4Float(X, Y, Z, 0.0f)
 */
-FORCEINLINE VectorRegister4Float VectorSet_W0(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorSet_W0(VectorRegister4Float Vec)
 {
 	return _mm_insert_ps(Vec, Vec, 0x08); // Copies lane 0 to lane 0 and zero-masks lane 3
 }
 
-FORCEINLINE VectorRegister4Double VectorSet_W0(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorSet_W0(VectorRegister4Double Vec)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -2219,12 +2223,12 @@ FORCEINLINE VectorRegister4Double VectorSet_W0(const VectorRegister4Double& Vec)
 * @param Vector	VectorRegister4Float
 * @return		VectorRegister4Float(X, Y, Z, 1.0f)
 */
-FORCEINLINE VectorRegister4Float VectorSet_W1( const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorSet_W1(VectorRegister4Float Vec)
 {
 	return VectorMergeVecXYZ_VecW(Vec, VectorOneFloat());
 }
 
-FORCEINLINE VectorRegister4Double VectorSet_W1(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorSet_W1(VectorRegister4Double Vec)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -2270,7 +2274,7 @@ FORCEINLINE bool VectorMatrixInverse(FMatrix44f* DstMatrix, const FMatrix44f* Sr
  * @param MatrixM		FMatrix pointer to the Matrix to apply transform
  * @return VectorRegister4Float = VecP*MatrixM
  */
-FORCEINLINE VectorRegister4Float VectorTransformVector(const VectorRegister4Float& VecP, const FMatrix44f* MatrixM)
+FORCEINLINE VectorRegister4Float VectorTransformVector(VectorRegister4Float VecP, const FMatrix44f* MatrixM)
 {
 	const VectorRegister4Float *M = (const VectorRegister4Float *) MatrixM;
 	VectorRegister4Float VTempX, VTempY, VTempZ, VTempW;
@@ -2289,7 +2293,7 @@ FORCEINLINE VectorRegister4Float VectorTransformVector(const VectorRegister4Floa
 	return VTempX;
 }
 
-FORCEINLINE VectorRegister4Float VectorTransformVector(const VectorRegister4Float& VecP, const FMatrix44d* MatrixM)
+FORCEINLINE VectorRegister4Float VectorTransformVector(VectorRegister4Float VecP, const FMatrix44d* MatrixM)
 {
 	// Warning: FMatrix44d alignment may not match VectorRegister4Double, so you can't just cast to VectorRegister4Double*.
 	typedef double Double4x4[4][4];
@@ -2319,7 +2323,7 @@ FORCEINLINE VectorRegister4Float VectorTransformVector(const VectorRegister4Floa
 	return MakeVectorRegisterFloatFromDouble(VTempX);
 }
 
-FORCEINLINE VectorRegister4Double VectorTransformVector(const VectorRegister4Double& VecP, const FMatrix44d* MatrixM)
+FORCEINLINE VectorRegister4Double VectorTransformVector(VectorRegister4Double VecP, const FMatrix44d* MatrixM)
 {
 	// Warning: FMatrix44d alignment may not match VectorRegister4Double, so you can't just cast to VectorRegister4Double*.
 	typedef double Double4x4[4][4];
@@ -2347,7 +2351,7 @@ FORCEINLINE VectorRegister4Double VectorTransformVector(const VectorRegister4Dou
 	return VTempX;
 }
 
-FORCEINLINE VectorRegister4Double VectorTransformVector(const VectorRegister4Double& VecP, const FMatrix44f* MatrixM)
+FORCEINLINE VectorRegister4Double VectorTransformVector(VectorRegister4Double VecP, const FMatrix44f* MatrixM)
 {
 	const VectorRegister4Float* M = (const VectorRegister4Float*) MatrixM;
 	VectorRegister4Double VTempX, VTempY, VTempZ, VTempW;
@@ -2373,12 +2377,12 @@ FORCEINLINE VectorRegister4Double VectorTransformVector(const VectorRegister4Dou
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( min(Vec1.x,Vec2.x), min(Vec1.y,Vec2.y), min(Vec1.z,Vec2.z), min(Vec1.w,Vec2.w) )
  */
-FORCEINLINE VectorRegister4Float VectorMin(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorMin(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_min_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorMin(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorMin(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -2397,12 +2401,12 @@ FORCEINLINE VectorRegister4Double VectorMin(const VectorRegister4Double& Vec1, c
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( max(Vec1.x,Vec2.x), max(Vec1.y,Vec2.y), max(Vec1.z,Vec2.z), max(Vec1.w,Vec2.w) )
  */
-FORCEINLINE VectorRegister4Float VectorMax(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorMax(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return _mm_max_ps(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorMax(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorMax(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -2421,12 +2425,12 @@ FORCEINLINE VectorRegister4Double VectorMax(const VectorRegister4Double& Vec1, c
 * @param Vec2		Source vector2
 * @return			The combined vector
 */
-FORCEINLINE VectorRegister4Float VectorCombineHigh(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCombineHigh(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return VectorShuffle(Vec1, Vec2, 2, 3, 2, 3);
 }
 
-FORCEINLINE VectorRegister4Double VectorCombineHigh(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCombineHigh(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	return VectorShuffle(Vec1, Vec2, 2, 3, 2, 3);
 }
@@ -2438,12 +2442,12 @@ FORCEINLINE VectorRegister4Double VectorCombineHigh(const VectorRegister4Double&
 * @param Vec2		Source vector2
 * @return			The combined vector
 */
-FORCEINLINE VectorRegister4Float VectorCombineLow(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCombineLow(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return VectorShuffle(Vec1, Vec2, 0, 1, 0, 1);
 }
 
-FORCEINLINE VectorRegister4Double VectorCombineLow(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCombineLow(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	return VectorShuffle(Vec1, Vec2, 0, 1, 0, 1);
 }
@@ -2457,13 +2461,13 @@ FORCEINLINE VectorRegister4Double VectorCombineLow(const VectorRegister4Double& 
  * @param OutEvens [Even0, Even1, Even2, Even3]
  * @param OutOdds [Odd0, Odd1, Odd2, Odd3]
 */
-FORCEINLINE void VectorDeinterleave(VectorRegister4Float& RESTRICT OutEvens, VectorRegister4Float& RESTRICT OutOdds, const VectorRegister4Float& RESTRICT Lo, const VectorRegister4Float& RESTRICT Hi)
+FORCEINLINE void VectorDeinterleave(VectorRegister4Float& RESTRICT OutEvens, VectorRegister4Float& RESTRICT OutOdds, VectorRegister4Float Lo, VectorRegister4Float Hi)
 {
 	OutEvens = VectorShuffle(Lo, Hi, 0, 2, 0, 2);
 	OutOdds = VectorShuffle(Lo, Hi, 1, 3, 1, 3);
 }
 
-FORCEINLINE void VectorDeinterleave(VectorRegister4Double& RESTRICT OutEvens, VectorRegister4Double& RESTRICT OutOdds, const VectorRegister4Double& RESTRICT Lo, const VectorRegister4Double& RESTRICT Hi)
+FORCEINLINE void VectorDeinterleave(VectorRegister4Double& RESTRICT OutEvens, VectorRegister4Double& RESTRICT OutOdds, VectorRegister4Double Lo, VectorRegister4Double Hi)
 {
 	OutEvens = VectorShuffle(Lo, Hi, 0, 2, 0, 2);
 	OutOdds = VectorShuffle(Lo, Hi, 1, 3, 1, 3);
@@ -2476,12 +2480,12 @@ FORCEINLINE void VectorDeinterleave(VectorRegister4Double& RESTRICT OutEvens, Ve
  * @param VecMask		Vector
  * @return				Bit 0 = sign(VecMask.x), Bit 1 = sign(VecMask.y), Bit 2 = sign(VecMask.z), Bit 3 = sign(VecMask.w)
  */
-FORCEINLINE int VectorMaskBits(const VectorRegister4Float& VecMask)
+FORCEINLINE int VectorMaskBits(VectorRegister4Float VecMask)
 {
 	return _mm_movemask_ps(VecMask);
 }
 
-FORCEINLINE int VectorMaskBits(const VectorRegister4Double& VecMask)
+FORCEINLINE int VectorMaskBits(VectorRegister4Double VecMask)
 {
 #if !UE_PLATFORM_MATH_USE_AVX
 	const int MaskXY = _mm_movemask_pd(VecMask.XY);
@@ -2500,7 +2504,7 @@ FORCEINLINE int VectorMaskBits(const VectorRegister4Double& VecMask)
  */
 // Looks complex but is really quite straightforward:
 // Load as 32-bit value, convert into 4x 32-bit ints, then convert to 4x floats
-#define VectorLoadByte4( Ptr )			_mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_cvtsi32_si128(*(int32*)Ptr)))
+#define VectorLoadByte4(Ptr)			_mm_cvtepi32_ps(_mm_cvtepu8_epi32(_mm_cvtsi32_si128(*(int32*)Ptr)))
 
 /**
 * Loads 4 signed BYTEs from unaligned memory and converts them into 4 FLOATs.
@@ -2522,7 +2526,7 @@ FORCEINLINE VectorRegister4Float VectorLoadSignedByte4(const void* Ptr)
  * @param Ptr			Unaligned memory pointer to the 4 BYTEs.
  * @return				VectorRegister4Float( float(Ptr[3]), float(Ptr[2]), float(Ptr[1]), float(Ptr[0]) )
  */
-FORCEINLINE VectorRegister4Float VectorLoadByte4Reverse( void* Ptr )
+FORCEINLINE VectorRegister4Float VectorLoadByte4Reverse(void* Ptr)
 {
 	VectorRegister4Float Temp = VectorLoadByte4(Ptr);
 	return VectorSwizzle( Temp, 3, 2, 1, 0 );
@@ -2534,7 +2538,7 @@ FORCEINLINE VectorRegister4Float VectorLoadByte4Reverse( void* Ptr )
  * @param Vec			Vector containing 4 FLOATs
  * @param Ptr			Unaligned memory pointer to store the 4 BYTEs.
  */
-FORCEINLINE void VectorStoreByte4( const VectorRegister4Float& Vec, void* Ptr )
+FORCEINLINE void VectorStoreByte4(VectorRegister4Float Vec, void* Ptr)
 {
 	// Looks complex but is really quite straightforward:
 	// Convert 4x floats to 4x 32-bit ints, then pack into 4x 16-bit ints, then into 4x 8-bit unsigned ints, then store as a 32-bit value
@@ -2550,7 +2554,7 @@ FORCEINLINE void VectorStoreByte4( const VectorRegister4Float& Vec, void* Ptr )
 * @param Vec			Vector containing 4 FLOATs
 * @param Ptr			Unaligned memory pointer to store the 4 BYTEs.
 */
-FORCEINLINE void VectorStoreSignedByte4(const VectorRegister4Float& Vec, void* Ptr)
+FORCEINLINE void VectorStoreSignedByte4(VectorRegister4Float Vec, void* Ptr)
 {
 	// Looks complex but is really quite straightforward:
 	// Convert 4x floats to 4x 32-bit ints, then pack into 4x 16-bit ints, then into 4x 8-bit unsigned ints, then store as a 32-bit value
@@ -2586,7 +2590,7 @@ FORCEINLINE VectorRegister4Float VectorLoadURGB10A2N(void* Ptr)
 * @param Vec			Vector containing 4 FLOATs
 * @param Ptr			Unaligned memory pointer to store the packed RGBA16(8 bytes).
 */
-FORCEINLINE void VectorStoreURGB10A2N(const VectorRegister4Float& Vec, void* Ptr)
+FORCEINLINE void VectorStoreURGB10A2N(VectorRegister4Float Vec, void* Ptr)
 {
 	VectorRegister4Float Tmp;
 	Tmp = _mm_max_ps(Vec, MakeVectorRegisterFloat(0.0f, 0.0f, 0.0f, 0.0f));
@@ -2614,7 +2618,7 @@ FORCEINLINE void VectorStoreURGB10A2N(const VectorRegister4Float& Vec, void* Ptr
  * @param Ptr			Unaligned memory pointer to the RGBA16(8 bytes).
  * @return				VectorRegister4Float with 4 FLOATs loaded from Ptr.
  */
-#define VectorLoadURGBA16N( Ptr ) _mm_cvtepi32_ps(_mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)Ptr)))
+#define VectorLoadURGBA16N(Ptr) _mm_cvtepi32_ps(_mm_cvtepu16_epi32(_mm_loadl_epi64((const __m128i*)Ptr)))
 
 /**
  * Loads packed signed RGBA16(8 bytes) from unaligned memory and converts them into 4 FLOATs.
@@ -2634,7 +2638,7 @@ FORCEINLINE VectorRegister4Float VectorLoadSRGBA16N(const void* Ptr)
 * @param Vec			Vector containing 4 FLOATs
 * @param Ptr			Unaligned memory pointer to store the packed RGBA16(8 bytes).
 */
-FORCEINLINE void VectorStoreURGBA16N(const VectorRegister4Float& Vec, void* Ptr)
+FORCEINLINE void VectorStoreURGBA16N(VectorRegister4Float Vec, void* Ptr)
 {
 	VectorRegister4Float Tmp;
 	Tmp = _mm_max_ps(Vec, MakeVectorRegisterFloat(0.0f, 0.0f, 0.0f, 0.0f));
@@ -2652,12 +2656,12 @@ FORCEINLINE void VectorStoreURGBA16N(const VectorRegister4Float& Vec, void* Ptr)
  * @param Vec2			2nd source vector
  * @return				Non-zero integer if (Vec1.x > Vec2.x) || (Vec1.y > Vec2.y) || (Vec1.z > Vec2.z) || (Vec1.w > Vec2.w)
  */
-FORCEINLINE int VectorAnyGreaterThan(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE int VectorAnyGreaterThan(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return VectorMaskBits(VectorCompareGT(Vec1, Vec2));
 }
 
-FORCEINLINE int VectorAnyGreaterThan(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE int VectorAnyGreaterThan(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	return VectorMaskBits(VectorCompareGT(Vec1, Vec2));
 }
@@ -2711,7 +2715,7 @@ FORCEINLINE int VectorAnyGreaterThan(const VectorRegister4Double& Vec1, const Ve
 * @param Quat2	Pointer to the second quaternion
 * @return Quat1 * Quat2
 */
-FORCEINLINE VectorRegister4Float VectorQuaternionMultiply2( const VectorRegister4Float& Quat1, const VectorRegister4Float& Quat2 )
+FORCEINLINE VectorRegister4Float VectorQuaternionMultiply2(VectorRegister4Float Quat1, VectorRegister4Float Quat2)
 {
 	VectorRegister4Float Result = VectorMultiply(VectorReplicate(Quat1, 3), Quat2);
 	Result = VectorMultiplyAdd( VectorMultiply(VectorReplicate(Quat1, 0), VectorSwizzle(Quat2, 3, 2, 1, 0)), GlobalVectorConstants::QMULTI_SIGN_MASK0, Result);
@@ -2721,7 +2725,7 @@ FORCEINLINE VectorRegister4Float VectorQuaternionMultiply2( const VectorRegister
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Double VectorQuaternionMultiply2(const VectorRegister4Double& Quat1, const VectorRegister4Double& Quat2)
+FORCEINLINE VectorRegister4Double VectorQuaternionMultiply2(VectorRegister4Double Quat1, VectorRegister4Double Quat2)
 {
 	VectorRegister4Double Result = VectorMultiply(VectorReplicate(Quat1, 3), Quat2);
 	Result = VectorMultiplyAdd(VectorMultiply(VectorReplicate(Quat1, 0), VectorSwizzle(Quat2, 3, 2, 1, 0)), GlobalVectorConstants::DOUBLE_QMULTI_SIGN_MASK0, Result);
@@ -2752,7 +2756,7 @@ FORCEINLINE void VectorQuaternionMultiply(VectorRegister4Double* RESTRICT Result
 }
 
 // Returns true if the vector contains a component that is either NAN or +/-infinite.
-FORCEINLINE bool VectorContainsNaNOrInfinite(const VectorRegister4Float& Vec)
+FORCEINLINE bool VectorContainsNaNOrInfinite(VectorRegister4Float Vec)
 {
 	// https://en.wikipedia.org/wiki/IEEE_754-1985
 	// Infinity is represented with all exponent bits set, with the correct sign bit.
@@ -2771,7 +2775,7 @@ FORCEINLINE bool VectorContainsNaNOrInfinite(const VectorRegister4Float& Vec)
 	return !IsFinite;
 }
 
-FORCEINLINE bool VectorContainsNaNOrInfinite(const VectorRegister4Double& Vec)
+FORCEINLINE bool VectorContainsNaNOrInfinite(VectorRegister4Double Vec)
 {
 	// https://en.wikipedia.org/wiki/IEEE_754-1985
 	// Infinity is represented with all exponent bits set, with the correct sign bit.
@@ -2790,17 +2794,17 @@ FORCEINLINE bool VectorContainsNaNOrInfinite(const VectorRegister4Double& Vec)
 	return !IsFinite;
 }
 
-FORCEINLINE VectorRegister4Float VectorTruncate(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorTruncate(VectorRegister4Float Vec)
 {
 	return _mm_round_ps(Vec, _MM_FROUND_TRUNC);
 }
 
-FORCEINLINE VectorRegister2Double TruncateVectorRegister2d(const VectorRegister2Double& V)
+FORCEINLINE VectorRegister2Double TruncateVectorRegister2d(VectorRegister2Double V)
 {
 	return _mm_round_pd(V, _MM_FROUND_TRUNC);
 }
 
-FORCEINLINE VectorRegister4Double VectorTruncate(const VectorRegister4Double& V)
+FORCEINLINE VectorRegister4Double VectorTruncate(VectorRegister4Double V)
 {
 	VectorRegister4Double Result;
 #if !UE_PLATFORM_MATH_USE_AVX
@@ -2812,22 +2816,22 @@ FORCEINLINE VectorRegister4Double VectorTruncate(const VectorRegister4Double& V)
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Float VectorRound(const VectorRegister4Float &Vec)
+FORCEINLINE VectorRegister4Float VectorRound(VectorRegister4Float Vec)
 {
 	return _mm_round_ps(Vec, _MM_FROUND_TO_NEAREST_INT |_MM_FROUND_NO_EXC);
 }
 
-FORCEINLINE VectorRegister4Int VectorRoundToIntHalfToEven(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Int VectorRoundToIntHalfToEven(VectorRegister4Float Vec)
 {
 	return _mm_cvtps_epi32(Vec);
 }
 
-FORCEINLINE VectorRegister4Float VectorCeil(const VectorRegister4Float& V)
+FORCEINLINE VectorRegister4Float VectorCeil(VectorRegister4Float V)
 {
 	return _mm_ceil_ps(V);
 }
 
-FORCEINLINE VectorRegister4Double VectorCeil(const VectorRegister4Double& V)
+FORCEINLINE VectorRegister4Double VectorCeil(VectorRegister4Double V)
 {
 #if UE_PLATFORM_MATH_USE_AVX
 	VectorRegister4Double Result;
@@ -2841,12 +2845,12 @@ FORCEINLINE VectorRegister4Double VectorCeil(const VectorRegister4Double& V)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorFloor(const VectorRegister4Float& V)
+FORCEINLINE VectorRegister4Float VectorFloor(VectorRegister4Float V)
 {
 	return _mm_floor_ps(V);
 }
 
-FORCEINLINE VectorRegister4Double VectorFloor(const VectorRegister4Double& V)
+FORCEINLINE VectorRegister4Double VectorFloor(VectorRegister4Double V)
 {
 #if UE_PLATFORM_MATH_USE_AVX
 	VectorRegister4Double Result;
@@ -2860,7 +2864,7 @@ FORCEINLINE VectorRegister4Double VectorFloor(const VectorRegister4Double& V)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorMod(const VectorRegister4Float& X, const VectorRegister4Float& Y)
+FORCEINLINE VectorRegister4Float VectorMod(VectorRegister4Float X, VectorRegister4Float Y)
 {
 	// Check against invalid divisor
 	VectorRegister4Float InvalidDivisorMask = VectorCompareLE(VectorAbs(Y), GlobalVectorConstants::SmallNumber);
@@ -2881,7 +2885,7 @@ FORCEINLINE VectorRegister4Float VectorMod(const VectorRegister4Float& X, const 
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Double VectorMod(const VectorRegister4Double& X, const VectorRegister4Double& Y)
+FORCEINLINE VectorRegister4Double VectorMod(VectorRegister4Double X, VectorRegister4Double Y)
 {
 	// Check against invalid divisor
 	VectorRegister4Double InvalidDivisorMask = VectorCompareLE(VectorAbs(Y), GlobalVectorConstants::DoubleSmallNumber);
@@ -2904,31 +2908,31 @@ FORCEINLINE VectorRegister4Double VectorMod(const VectorRegister4Double& X, cons
 	return DoubleResult;
 }
 
-FORCEINLINE VectorRegister4Float VectorSign(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorSign(VectorRegister4Float X)
 {
 	VectorRegister4Float Mask = VectorCompareGE(X, GlobalVectorConstants::FloatZero);
 	return VectorSelect(Mask, GlobalVectorConstants::FloatOne, GlobalVectorConstants::FloatMinusOne);
 }
 
-FORCEINLINE VectorRegister4Double VectorSign(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorSign(VectorRegister4Double X)
 {
 	VectorRegister4Double Mask = VectorCompareGE(X, (GlobalVectorConstants::DoubleZero));
 	return VectorSelect(Mask, GlobalVectorConstants::DoubleOne, GlobalVectorConstants::DoubleMinusOne);
 }
 
-FORCEINLINE VectorRegister4Float VectorStep(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorStep(VectorRegister4Float X)
 {
 	VectorRegister4Float Mask = VectorCompareGE(X, GlobalVectorConstants::FloatZero);
 	return VectorSelect(Mask, GlobalVectorConstants::FloatOne, GlobalVectorConstants::FloatZero);
 }
 
-FORCEINLINE VectorRegister4Double VectorStep(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorStep(VectorRegister4Double X)
 {
 	VectorRegister4Double Mask = VectorCompareGE(X, GlobalVectorConstants::DoubleZero);
 	return VectorSelect(Mask, GlobalVectorConstants::DoubleOne, GlobalVectorConstants::DoubleZero);
 }
 
-FORCEINLINE VectorRegister4Float VectorExp(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorExp(VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_exp_ps(X);
@@ -2937,7 +2941,7 @@ FORCEINLINE VectorRegister4Float VectorExp(const VectorRegister4Float& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorExp(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorExp(VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_exp_pd(X);
@@ -2953,7 +2957,7 @@ FORCEINLINE VectorRegister4Double VectorExp(const VectorRegister4Double& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorExp2(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorExp2(VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_exp2_ps(X);
@@ -2967,7 +2971,7 @@ FORCEINLINE VectorRegister4Float VectorExp2(const VectorRegister4Float& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorExp2(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorExp2(VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_exp2_pd(X);
@@ -2983,7 +2987,7 @@ FORCEINLINE VectorRegister4Double VectorExp2(const VectorRegister4Double& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorLog(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorLog(VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_log_ps(X);
@@ -2992,7 +2996,7 @@ FORCEINLINE VectorRegister4Float VectorLog(const VectorRegister4Float& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorLog(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorLog(VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_log_pd(X);
@@ -3008,7 +3012,7 @@ FORCEINLINE VectorRegister4Double VectorLog(const VectorRegister4Double& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorLog2(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorLog2(VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_log2_ps(X);
@@ -3022,7 +3026,7 @@ FORCEINLINE VectorRegister4Float VectorLog2(const VectorRegister4Float& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorLog2(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorLog2(VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_log2_pd(X);
@@ -3054,7 +3058,7 @@ namespace VectorSinConstantsSSE
 	static const VectorRegister4Float B = MakeVectorRegisterFloatConstant(b, b, b, b);
 }
 
-FORCEINLINE VectorRegister4Float VectorSin(const VectorRegister4Float& V)
+FORCEINLINE VectorRegister4Float VectorSin(VectorRegister4Float V)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_sin_ps(V);
@@ -3063,7 +3067,7 @@ FORCEINLINE VectorRegister4Float VectorSin(const VectorRegister4Float& V)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorSin(const VectorRegister4Double& V)
+FORCEINLINE VectorRegister4Double VectorSin(VectorRegister4Double V)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_sin_pd(V);
@@ -3079,7 +3083,7 @@ FORCEINLINE VectorRegister4Double VectorSin(const VectorRegister4Double& V)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorCos(const VectorRegister4Float& V)
+FORCEINLINE VectorRegister4Float VectorCos(VectorRegister4Float V)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_cos_ps(V);
@@ -3088,7 +3092,7 @@ FORCEINLINE VectorRegister4Float VectorCos(const VectorRegister4Float& V)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorCos(const VectorRegister4Double& V)
+FORCEINLINE VectorRegister4Double VectorCos(VectorRegister4Double V)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_cos_pd(V);
@@ -3181,7 +3185,7 @@ FORCEINLINE void VectorSinCos(VectorRegister4Double* RESTRICT VSinAngles, Vector
 }
 
 
-FORCEINLINE VectorRegister4Float VectorTan(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorTan(VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_tan_ps(X);
@@ -3196,7 +3200,7 @@ FORCEINLINE VectorRegister4Float VectorTan(const VectorRegister4Float& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorTan(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorTan(VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_tan_pd(X);
@@ -3212,7 +3216,7 @@ FORCEINLINE VectorRegister4Double VectorTan(const VectorRegister4Double& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorASin(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorASin(VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_asin_ps(X);
@@ -3226,7 +3230,7 @@ FORCEINLINE VectorRegister4Float VectorASin(const VectorRegister4Float& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorASin(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorASin(VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_asin_pd(X);
@@ -3242,7 +3246,7 @@ FORCEINLINE VectorRegister4Double VectorASin(const VectorRegister4Double& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorACos(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorACos(VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_acos_ps(X);
@@ -3256,7 +3260,7 @@ FORCEINLINE VectorRegister4Float VectorACos(const VectorRegister4Float& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorACos(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorACos(VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_acos_pd(X);
@@ -3272,7 +3276,7 @@ FORCEINLINE VectorRegister4Double VectorACos(const VectorRegister4Double& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorATan(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorATan(VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_atan_ps(X);
@@ -3287,7 +3291,7 @@ FORCEINLINE VectorRegister4Float VectorATan(const VectorRegister4Float& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorATan(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorATan(VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_atan_pd(X);
@@ -3303,7 +3307,7 @@ FORCEINLINE VectorRegister4Double VectorATan(const VectorRegister4Double& X)
 #endif
 }
 
-FORCEINLINE VectorRegister4Float VectorATan2(const VectorRegister4Float& Y, const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorATan2(VectorRegister4Float Y, VectorRegister4Float X)
 {
 #if UE_PLATFORM_MATH_USE_SVML
 	return _mm_atan2_ps(Y, X);
@@ -3319,7 +3323,7 @@ FORCEINLINE VectorRegister4Float VectorATan2(const VectorRegister4Float& Y, cons
 #endif
 }
 
-FORCEINLINE VectorRegister4Double VectorATan2(const VectorRegister4Double& Y, const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorATan2(VectorRegister4Double Y, VectorRegister4Double X)
 {
 #if UE_PLATFORM_MATH_USE_SVML_AVX
 	return _mm256_atan2_pd(Y, X);
@@ -3361,7 +3365,7 @@ FORCEINLINE VectorRegister4Double VectorATan2(const VectorRegister4Double& Y, co
 #define VectorIntCompareLE(A, B)	VectorIntNot(VectorIntCompareGT(A,B))
 
 
-FORCEINLINE VectorRegister4Int VectorIntSelect(const VectorRegister4Int& Mask, const VectorRegister4Int& Vec1, const VectorRegister4Int& Vec2)
+FORCEINLINE VectorRegister4Int VectorIntSelect(VectorRegister4Int Mask, VectorRegister4Int Vec1, VectorRegister4Int Vec2)
 {
 	// Can't use PBLENDVB in general because this is a bitwise select, not byte-lane-wise
 	return _mm_or_si128(_mm_and_si128(Mask, Vec1), _mm_andnot_si128(Mask, Vec2));
@@ -3371,56 +3375,56 @@ FORCEINLINE VectorRegister4Int VectorIntSelect(const VectorRegister4Int& Mask, c
 #define VectorIntAdd(A, B)	_mm_add_epi32(A, B)
 #define VectorIntSubtract(A, B)	_mm_sub_epi32(A, B)
 
-FORCEINLINE VectorRegister4Int VectorIntMultiply(const VectorRegister4Int& A, const VectorRegister4Int& B)
+FORCEINLINE VectorRegister4Int VectorIntMultiply(VectorRegister4Int A, VectorRegister4Int B)
 {
 	return _mm_mullo_epi32(A, B);
 }
 
-#define VectorIntNegate(A) VectorIntSubtract( GlobalVectorConstants::IntZero, A)
+#define VectorIntNegate(A) VectorIntSubtract(GlobalVectorConstants::IntZero, A)
 
-FORCEINLINE VectorRegister4Int VectorIntMin(const VectorRegister4Int& A, const VectorRegister4Int& B)
+FORCEINLINE VectorRegister4Int VectorIntMin(VectorRegister4Int A, VectorRegister4Int B)
 {
 	return _mm_min_epi32(A, B);
 }
 
-FORCEINLINE VectorRegister4Int VectorIntMax(const VectorRegister4Int& A, const VectorRegister4Int& B)
+FORCEINLINE VectorRegister4Int VectorIntMax(VectorRegister4Int A, VectorRegister4Int B)
 {
 	return _mm_max_epi32(A, B);
 }
 
-FORCEINLINE VectorRegister4Int VectorIntAbs(const VectorRegister4Int& A)
+FORCEINLINE VectorRegister4Int VectorIntAbs(VectorRegister4Int A)
 {
 	return _mm_abs_epi32(A);
 }
 
-FORCEINLINE VectorRegister4Int VectorIntClamp(const VectorRegister4Int& Vec1, const VectorRegister4Int& Vec2, const VectorRegister4Int& Vec3) 
+FORCEINLINE VectorRegister4Int VectorIntClamp(VectorRegister4Int Vec1, VectorRegister4Int Vec2, VectorRegister4Int Vec3) 
 {
 	return VectorIntMin(VectorIntMax(Vec1, Vec2), Vec3);
 }
 
-#define VectorIntSign(A) VectorIntSelect( VectorIntCompareGE(A, GlobalVectorConstants::IntZero), GlobalVectorConstants::IntOne, GlobalVectorConstants::IntMinusOne )
+#define VectorIntSign(A) VectorIntSelect(VectorIntCompareGE(A, GlobalVectorConstants::IntZero), GlobalVectorConstants::IntOne, GlobalVectorConstants::IntMinusOne)
 
 #define VectorIntToFloat(A) _mm_cvtepi32_ps(A)
 
-FORCEINLINE VectorRegister4Int VectorFloatToInt(const VectorRegister4Float& A)
+FORCEINLINE VectorRegister4Int VectorFloatToInt(VectorRegister4Float A)
 {
 	return _mm_cvttps_epi32(A);
 }
 
 // TODO: LWC: potential loss of data
-FORCEINLINE VectorRegister4Int VectorFloatToInt(const VectorRegister4Double& A)
+FORCEINLINE VectorRegister4Int VectorFloatToInt(VectorRegister4Double A)
 {
 	return VectorFloatToInt(MakeVectorRegisterFloatFromDouble(A));
 }
 
-FORCEINLINE VectorRegister4Int VectorDoubleToInt(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Int VectorDoubleToInt(VectorRegister4Double Vec)
 {
 	VectorRegister4Int A = _mm_cvttpd_epi32(Vec.GetXY());
 	VectorRegister4Int B = _mm_cvttpd_epi32(Vec.GetZW());
 	return _mm_unpacklo_epi64(A, B);
 }
 
-FORCEINLINE VectorRegister4Int VectorShuffleByte4(const VectorRegister4Int& Vec, const VectorRegister4Int& Mask)
+FORCEINLINE VectorRegister4Int VectorShuffleByte4(VectorRegister4Int Vec, VectorRegister4Int Mask)
 {
 	return _mm_shuffle_epi8(Vec, Mask);
 }

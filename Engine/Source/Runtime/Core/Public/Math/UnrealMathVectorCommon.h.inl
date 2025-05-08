@@ -207,44 +207,44 @@ FORCEINLINE VectorRegister4Double VectorLoadFloat1(const double* Ptr)
 
 // TODO: this is lossy, would rather not implement.
 #if SUPPORT_DOUBLE_TO_FLOAT_VECTOR_CONVERSION
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Double& Vec, float* Dst)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Double Vec, float* Dst)
 {
 	VectorStoreAligned(MakeVectorRegisterFloatFromDouble(Vec), Dst);
 }
 #endif
 
 template<typename T>
-FORCEINLINE void VectorStoreAligned(const TVectorRegisterType<T>& Vec, UE::Math::TVector4<T>* Dst)
+FORCEINLINE void VectorStoreAligned(TVectorRegisterType<T> Vec, UE::Math::TVector4<T>* Dst)
 {
 	VectorStoreAligned(Vec, (T*)Dst);
 }
 
 // Specific overload to support promoting float->double vector and storing in TVector4<double>
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Float& Vec, struct UE::Math::TVector4<double>* Dst)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Float Vec, struct UE::Math::TVector4<double>* Dst)
 {
 	VectorRegister4Double DoubleVec(Vec);
 	VectorStoreAligned(DoubleVec, Dst);
 }
 
 template<typename T>
-FORCEINLINE void VectorStoreAligned(const TVectorRegisterType<T>& Vec, struct UE::Math::TQuat<T>* Dst)
+FORCEINLINE void VectorStoreAligned(TVectorRegisterType<T> Vec, struct UE::Math::TQuat<T>* Dst)
 {
 	VectorStoreAligned(Vec, (T*)Dst);
 }
 
 // Specific overload to support promoting float->double vector and storing in TQuat<double>
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Float& Vec, struct UE::Math::TQuat<double>* Dst)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Float Vec, struct UE::Math::TQuat<double>* Dst)
 {
 	VectorRegister4Double DoubleVec(Vec);
 	VectorStoreAligned(DoubleVec, Dst);
 }
 
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Float& Vec, VectorRegister4Float* Dst)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Float Vec, VectorRegister4Float* Dst)
 {
 	*Dst = Vec;
 }
 
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Double& Vec, VectorRegister4Double* Dst)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Double Vec, VectorRegister4Double* Dst)
 {
 	*Dst = Vec;
 }
@@ -255,7 +255,7 @@ FORCEINLINE void VectorStoreAligned(const VectorRegister4Double& Vec, VectorRegi
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if SUPPORT_DOUBLE_TO_FLOAT_VECTOR_CONVERSION
-FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, float* Dst)
+FORCEINLINE void VectorStore(VectorRegister4Double Vec, float* Dst)
 {
 	VectorRegister4Float FloatVec = MakeVectorRegisterFloatFromDouble(Vec);
 	VectorStore(FloatVec, Dst);
@@ -263,36 +263,36 @@ FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, float* Dst)
 #endif
 
 template<typename T>
-FORCEINLINE void VectorStore(const VectorRegister4Float& Vec, UE::Math::TVector4<T>* Dst)
+FORCEINLINE void VectorStore(VectorRegister4Float Vec, UE::Math::TVector4<T>* Dst)
 {
 	VectorStoreAligned(Vec, Dst);
 }
 
 template<typename T>
-FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, UE::Math::TVector4<T>* Dst)
+FORCEINLINE void VectorStore(VectorRegister4Double Vec, UE::Math::TVector4<T>* Dst)
 {
 	VectorStoreAligned(Vec, Dst);
 }
 
 template<typename T>
-FORCEINLINE void VectorStore(const TVectorRegisterType<T>& Vec, struct UE::Math::TQuat<T>* Dst)
+FORCEINLINE void VectorStore(TVectorRegisterType<T> Vec, struct UE::Math::TQuat<T>* Dst)
 {
 	VectorStoreAligned(Vec, Dst);
 }
 
 // Specific overload to support promoting float->double vector and storing in TQuat<double>
-FORCEINLINE void VectorStore(const VectorRegister4Float& Vec, struct UE::Math::TQuat<double>* Dst)
+FORCEINLINE void VectorStore(VectorRegister4Float Vec, struct UE::Math::TQuat<double>* Dst)
 {
 	VectorRegister4Double DoubleVec(Vec);
 	VectorStoreAligned(DoubleVec, Dst);
 }
 
-FORCEINLINE void VectorStore(const VectorRegister4Float& Vec, VectorRegister4Float* Dst)
+FORCEINLINE void VectorStore(VectorRegister4Float Vec, VectorRegister4Float* Dst)
 {
 	*Dst = Vec;
 }
 
-FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, VectorRegister4Double* Dst)
+FORCEINLINE void VectorStore(VectorRegister4Double Vec, VectorRegister4Double* Dst)
 {
 	*Dst = Vec;
 }
@@ -303,7 +303,7 @@ FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, VectorRegister4Do
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if SUPPORT_DOUBLE_TO_FLOAT_VECTOR_CONVERSION
-FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, float* Dst)
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Double Vec, float* Dst)
 {
 	VectorRegister4Float FloatVec = MakeVectorRegisterFloatFromDouble(Vec);
 	VectorStoreFloat3(FloatVec, Dst);
@@ -311,25 +311,25 @@ FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, float* Dst)
 #endif
 
 template<typename T>
-FORCEINLINE void VectorStoreFloat3(const VectorRegister4Float& Vec, UE::Math::TVector<T>* Dst)
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Float Vec, UE::Math::TVector<T>* Dst)
 {
 	VectorStoreFloat3(Vec, (T*)Dst);
 }
 
 template<typename T>
-FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, UE::Math::TVector<T>* Dst)
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Double Vec, UE::Math::TVector<T>* Dst)
 {
 	VectorStoreFloat3(Vec, (T*)Dst);
 }
 
 template<typename T>
-FORCEINLINE void VectorStoreFloat3(const VectorRegister4Float& Vec, UE::Math::TRotator<T>* Dst)
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Float Vec, UE::Math::TRotator<T>* Dst)
 {
 	VectorStoreFloat3(Vec, (T*)Dst);
 }
 
 template<typename T>
-FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, UE::Math::TRotator<T>* Dst)
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Double Vec, UE::Math::TRotator<T>* Dst)
 {
 	VectorStoreFloat3(Vec, (T*)Dst);
 }
@@ -339,7 +339,7 @@ FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, UE::Math::T
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if SUPPORT_DOUBLE_TO_FLOAT_VECTOR_CONVERSION
-FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, float* Dst)
+FORCEINLINE void VectorStoreFloat1(VectorRegister4Double Vec, float* Dst)
 {
 	VectorRegister4Float FloatVec = MakeVectorRegisterFloatFromDouble(Vec);
 	VectorStoreFloat1(FloatVec, Dst);
@@ -347,12 +347,12 @@ FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, float* Dst)
 #endif
 
 
-FORCEINLINE void VectorStoreFloat1(const VectorRegister4Float& Vec, int32* Dst)
+FORCEINLINE void VectorStoreFloat1(VectorRegister4Float Vec, int32* Dst)
 {
 	VectorStoreFloat1(Vec, (float*)Dst);
 }
 
-FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, int32* Dst)
+FORCEINLINE void VectorStoreFloat1(VectorRegister4Double Vec, int32* Dst)
 {
 	// This is used for bit masks, so don't do an actual convert, mask the lower bits instead
 	double X = VectorGetComponent(Vec, 0);
@@ -362,7 +362,7 @@ FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, int32* Dst)
 	VectorStoreFloat1(FloatVec, Dst);
 }
 
-FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, int64* Dst)
+FORCEINLINE void VectorStoreFloat1(VectorRegister4Double Vec, int64* Dst)
 {
 	VectorStoreFloat1(Vec, (double*)Dst);
 }
@@ -372,12 +372,12 @@ FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, int64* Dst)
 // important for old functions which were ambiguous in their precision.
 
 // Returns accurate reciprocal square root.
-FORCEINLINE VectorRegister4Float VectorReciprocalSqrtAccurate(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocalSqrtAccurate(VectorRegister4Float Vec)
 {
 	return VectorReciprocalSqrt(Vec);
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalSqrtAccurate(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocalSqrtAccurate(VectorRegister4Double Vec)
 {
 	return VectorReciprocalSqrt(Vec);
 }
@@ -388,12 +388,12 @@ FORCEINLINE VectorRegister4Double VectorReciprocalSqrtAccurate(const VectorRegis
  * @param Vec	1st vector
  * @return		VectorRegister( 1.0f / Vec.x, 1.0f / Vec.y, 1.0f / Vec.z, 1.0f / Vec.w )
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalAccurate(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocalAccurate(VectorRegister4Float Vec)
 {
 	return VectorReciprocal(Vec);
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalAccurate(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocalAccurate(VectorRegister4Double Vec)
 {
 	return VectorReciprocal(Vec);
 }
@@ -403,26 +403,26 @@ FORCEINLINE VectorRegister4Double VectorReciprocalAccurate(const VectorRegister4
 // Returns a normalized 4 vector = Vector / |Vector|.
 // There is no handling of zero length vectors, use VectorNormalizeSafe if this is a possible input.
 template<typename TVectorRegisterType>
-FORCEINLINE TVectorRegisterType VectorNormalize( const TVectorRegisterType& Vector )
+FORCEINLINE TVectorRegisterType VectorNormalize(TVectorRegisterType Vector)
 {
 	return VectorMultiply(Vector, VectorReciprocalLen(Vector));
 }
 
 template<typename TVectorRegisterType>
-FORCEINLINE TVectorRegisterType VectorNormalizeAccurate(const TVectorRegisterType& Vector)
+FORCEINLINE TVectorRegisterType VectorNormalizeAccurate(TVectorRegisterType Vector)
 {
 	return VectorNormalize(Vector);
 }
 
 template<typename TVectorRegisterType>
-FORCEINLINE TVectorRegisterType VectorNormalizeEstimate(const TVectorRegisterType& Vector)
+FORCEINLINE TVectorRegisterType VectorNormalizeEstimate(TVectorRegisterType Vector)
 {
 	return VectorMultiply(Vector, VectorReciprocalLenEstimate(Vector));
 }
 
 // Returns ((Vector dot Vector) >= 1e-8) ? (Vector / |Vector|) : DefaultValue
 // Uses accurate 1/sqrt, not the estimate
-FORCEINLINE VectorRegister4Float VectorNormalizeSafe( const VectorRegister4Float& Vector, const VectorRegister4Float& DefaultValue )
+FORCEINLINE VectorRegister4Float VectorNormalizeSafe(VectorRegister4Float Vector, VectorRegister4Float DefaultValue)
 {
 	const VectorRegister4Float SquareSum = VectorDot4(Vector, Vector);
 	const VectorRegister4Float NonZeroMask = VectorCompareGE(SquareSum, GlobalVectorConstants::SmallLengthThreshold);
@@ -431,7 +431,7 @@ FORCEINLINE VectorRegister4Float VectorNormalizeSafe( const VectorRegister4Float
 	return VectorSelect(NonZeroMask, NormalizedVector, DefaultValue);
 }
 
-FORCEINLINE VectorRegister4Double VectorNormalizeSafe(const VectorRegister4Double& Vector, const VectorRegister4Double& DefaultValue)
+FORCEINLINE VectorRegister4Double VectorNormalizeSafe(VectorRegister4Double Vector, VectorRegister4Double DefaultValue)
 {
 	const VectorRegister4Double SquareSum = VectorDot4(Vector, Vector);
 	const VectorRegister4Double NonZeroMask = VectorCompareGE(SquareSum, GlobalVectorConstants::DoubleSmallLengthThreshold);
@@ -492,12 +492,12 @@ FORCEINLINE uint32 VectorAllLesserThan(VectorRegister4Double Vec1, VectorRegiste
 }
 
 /** Clamps X to be between VecMin and VecMax, inclusive. */
-FORCEINLINE VectorRegister4Float VectorClamp(const VectorRegister4Float& X, const VectorRegister4Float& VecMin, const VectorRegister4Float& VecMax)
+FORCEINLINE VectorRegister4Float VectorClamp(VectorRegister4Float X, VectorRegister4Float VecMin, VectorRegister4Float VecMax)
 {
 	return VectorMin(VectorMax(X, VecMin), VecMax);
 }
 
-FORCEINLINE VectorRegister4Double VectorClamp(const VectorRegister4Double& X, const VectorRegister4Double& VecMin, const VectorRegister4Double& VecMax)
+FORCEINLINE VectorRegister4Double VectorClamp(VectorRegister4Double X, VectorRegister4Double VecMin, VectorRegister4Double VecMax)
 {
 	return VectorMin(VectorMax(X, VecMin), VecMax);
 }
@@ -507,35 +507,35 @@ FORCEINLINE VectorRegister4Double VectorClamp(const VectorRegister4Double& X, co
 ----------------------------------------------------------------------------*/
 
 /** Returns the smaller of the two values (operates on each component individually) */
-template<> FORCEINLINE VectorRegister4Float FGenericPlatformMath::Min(const VectorRegister4Float A, const VectorRegister4Float B)
+template<> FORCEINLINE VectorRegister4Float FGenericPlatformMath::Min(VectorRegister4Float A, VectorRegister4Float B)
 {
 	return VectorMin(A, B);
 }
 
-template<> FORCEINLINE VectorRegister4Double FGenericPlatformMath::Min(const VectorRegister4Double A, const VectorRegister4Double B)
+template<> FORCEINLINE VectorRegister4Double FGenericPlatformMath::Min(VectorRegister4Double A, VectorRegister4Double B)
 {
 	return VectorMin(A, B);
 }
 
 /** Returns the larger of the two values (operates on each component individually) */
-template<> FORCEINLINE VectorRegister4Float FGenericPlatformMath::Max(const VectorRegister4Float A, const VectorRegister4Float B)
+template<> FORCEINLINE VectorRegister4Float FGenericPlatformMath::Max(VectorRegister4Float A, VectorRegister4Float B)
 {
 	return VectorMax(A, B);
 }
 
-template<> FORCEINLINE VectorRegister4Double FGenericPlatformMath::Max(const VectorRegister4Double A, const VectorRegister4Double B)
+template<> FORCEINLINE VectorRegister4Double FGenericPlatformMath::Max(VectorRegister4Double A, VectorRegister4Double B)
 {
 	return VectorMax(A, B);
 }
 
 /** Lerp between two vectors */
-FORCEINLINE VectorRegister4Float VectorLerp(const VectorRegister4Float& A, const VectorRegister4Float& B, const VectorRegister4Float& Alpha)
+FORCEINLINE VectorRegister4Float VectorLerp(VectorRegister4Float A, VectorRegister4Float B, VectorRegister4Float Alpha)
 {
 	VectorRegister4Float SubVec = VectorSubtract(GlobalVectorConstants::FloatOne, Alpha);
 	return VectorMultiplyAdd(B, Alpha, VectorMultiply(A, SubVec));
 }
 
-FORCEINLINE VectorRegister4Double VectorLerp(const VectorRegister4Double& A, const VectorRegister4Double& B, const VectorRegister4Double& Alpha)
+FORCEINLINE VectorRegister4Double VectorLerp(VectorRegister4Double A, VectorRegister4Double B, VectorRegister4Double Alpha)
 {
 	VectorRegister4Double SubVec = VectorSubtract(GlobalVectorConstants::DoubleOne, Alpha);
 	return VectorMultiplyAdd(B, Alpha, VectorMultiply(A, SubVec));
@@ -548,7 +548,7 @@ struct TCustomLerp<VectorRegister4Float>
 	constexpr static bool Value = true;
 	
 	// Specialization of Lerp function that works with vector registers
-	static FORCEINLINE VectorRegister4Float Lerp(const VectorRegister4Float& A, const VectorRegister4Float& B, const VectorRegister4Float& Alpha)
+	static FORCEINLINE VectorRegister4Float Lerp(VectorRegister4Float A, VectorRegister4Float B, VectorRegister4Float Alpha)
 	{
 		return VectorLerp(A, B, Alpha);
 	}
@@ -561,14 +561,14 @@ struct TCustomLerp<VectorRegister4Double>
 	constexpr static bool Value = true;
 
 	// Specialization of Lerp function that works with vector registers
-	static FORCEINLINE VectorRegister4Double Lerp(const VectorRegister4Double& A, const VectorRegister4Double& B, const VectorRegister4Double& Alpha)
+	static FORCEINLINE VectorRegister4Double Lerp(VectorRegister4Double A, VectorRegister4Double B, VectorRegister4Double Alpha)
 	{
 		return VectorLerp(A, B, Alpha);
 	}
 };
 
 // A and B are quaternions.  The result is A + (|A.B| >= 0 ? 1 : -1) * B
-FORCEINLINE VectorRegister4Float VectorAccumulateQuaternionShortestPath(const VectorRegister4Float& A, const VectorRegister4Float& B)
+FORCEINLINE VectorRegister4Float VectorAccumulateQuaternionShortestPath(VectorRegister4Float A, VectorRegister4Float B)
 {
 	// Blend rotation
 	//     To ensure the 'shortest route', we make sure the dot product between the both rotations is positive.
@@ -582,7 +582,7 @@ FORCEINLINE VectorRegister4Float VectorAccumulateQuaternionShortestPath(const Ve
 	return VectorAdd(A, BiasTimesB);
 }
 
-FORCEINLINE VectorRegister4Double VectorAccumulateQuaternionShortestPath(const VectorRegister4Double& A, const VectorRegister4Double& B)
+FORCEINLINE VectorRegister4Double VectorAccumulateQuaternionShortestPath(VectorRegister4Double A, VectorRegister4Double B)
 {
 	// Blend rotation
 	//     To ensure the 'shortest route', we make sure the dot product between the both rotations is positive.
@@ -597,18 +597,18 @@ FORCEINLINE VectorRegister4Double VectorAccumulateQuaternionShortestPath(const V
 }
 
 // Normalize quaternion ( result = (Q.Q >= 1e-8) ? (Q / |Q|) : (0,0,0,1) )
-FORCEINLINE VectorRegister4Float VectorNormalizeQuaternion(const VectorRegister4Float& UnnormalizedQuat)
+FORCEINLINE VectorRegister4Float VectorNormalizeQuaternion(VectorRegister4Float UnnormalizedQuat)
 {
 	return VectorNormalizeSafe(UnnormalizedQuat, GlobalVectorConstants::Float0001);
 }
 
-FORCEINLINE VectorRegister4Double VectorNormalizeQuaternion(const VectorRegister4Double& UnnormalizedQuat)
+FORCEINLINE VectorRegister4Double VectorNormalizeQuaternion(VectorRegister4Double UnnormalizedQuat)
 {
 	return VectorNormalizeSafe(UnnormalizedQuat, GlobalVectorConstants::Double0001);
 }
 
 // VectorMod360: Essentially VectorMod(X, 360) but using faster computation that is still accurate given the known input constraints.
-FORCEINLINE VectorRegister4Float VectorMod360(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorMod360(VectorRegister4Float X)
 {
 	// R = X - (Y * (Trunc(X / Y))
 	VectorRegister4Float Temp = VectorTruncate(VectorDivide(X, GlobalVectorConstants::Float360));
@@ -616,7 +616,7 @@ FORCEINLINE VectorRegister4Float VectorMod360(const VectorRegister4Float& X)
 	return FloatResult;
 }
 
-FORCEINLINE VectorRegister4Double VectorMod360(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorMod360(VectorRegister4Double X)
 {
 	// R = X - (Y * (Trunc(X / Y))
 	VectorRegister4Double Temp = VectorTruncate(VectorDivide(X, GlobalVectorConstants::Double360));
@@ -625,7 +625,7 @@ FORCEINLINE VectorRegister4Double VectorMod360(const VectorRegister4Double& X)
 }
 
 // Normalize Rotator
-FORCEINLINE VectorRegister4Float VectorNormalizeRotator(const VectorRegister4Float& UnnormalizedRotator)
+FORCEINLINE VectorRegister4Float VectorNormalizeRotator(VectorRegister4Float UnnormalizedRotator)
 {
 	// shift in the range [-360,360]
 	VectorRegister4Float V0	= VectorMod360(UnnormalizedRotator);
@@ -639,7 +639,7 @@ FORCEINLINE VectorRegister4Float VectorNormalizeRotator(const VectorRegister4Flo
 	return  V4;
 }
 
-FORCEINLINE VectorRegister4Double VectorNormalizeRotator(const VectorRegister4Double& UnnormalizedRotator)
+FORCEINLINE VectorRegister4Double VectorNormalizeRotator(VectorRegister4Double UnnormalizedRotator)
 {
 	// shift in the range [-360,360]
 	VectorRegister4Double V0 = VectorMod360(UnnormalizedRotator);
@@ -657,7 +657,7 @@ FORCEINLINE VectorRegister4Double VectorNormalizeRotator(const VectorRegister4Do
  * Fast Linear Quaternion Interpolation for quaternions stored in VectorRegisters.
  * Result is NOT normalized.
  */
-FORCEINLINE VectorRegister4Float VectorLerpQuat(const VectorRegister4Float& A, const VectorRegister4Float& B, const VectorRegister4Float& Alpha)
+FORCEINLINE VectorRegister4Float VectorLerpQuat(VectorRegister4Float A, VectorRegister4Float B, VectorRegister4Float Alpha)
 {
 	// Blend rotation
 	//     To ensure the 'shortest route', we make sure the dot product between the both rotations is positive.
@@ -677,7 +677,7 @@ FORCEINLINE VectorRegister4Float VectorLerpQuat(const VectorRegister4Float& A, c
 	return UnnormalizedResult;
 }
 
-FORCEINLINE VectorRegister4Double VectorLerpQuat(const VectorRegister4Double& A, const VectorRegister4Double& B, const VectorRegister4Double& Alpha)
+FORCEINLINE VectorRegister4Double VectorLerpQuat(VectorRegister4Double A, VectorRegister4Double B, VectorRegister4Double Alpha)
 {
 	// Blend rotation
 	//     To ensure the 'shortest route', we make sure the dot product between the both rotations is positive.
@@ -701,7 +701,7 @@ FORCEINLINE VectorRegister4Double VectorLerpQuat(const VectorRegister4Double& A,
  * Bi-Linear Quaternion interpolation for quaternions stored in VectorRegisters.
  * Result is NOT normalized.
  */
-FORCEINLINE VectorRegister4Float VectorBiLerpQuat(const VectorRegister4Float& P00, const VectorRegister4Float& P10, const VectorRegister4Float& P01, const VectorRegister4Float& P11, const VectorRegister4Float& FracX, const VectorRegister4Float& FracY)
+FORCEINLINE VectorRegister4Float VectorBiLerpQuat(VectorRegister4Float P00, VectorRegister4Float P10, VectorRegister4Float P01, VectorRegister4Float P11, VectorRegister4Float FracX, VectorRegister4Float FracY)
 {
 	return VectorLerpQuat(
 		VectorLerpQuat(P00, P10, FracX),
@@ -709,7 +709,7 @@ FORCEINLINE VectorRegister4Float VectorBiLerpQuat(const VectorRegister4Float& P0
 		FracY);
 }
 
-FORCEINLINE VectorRegister4Double VectorBiLerpQuat(const VectorRegister4Double& P00, const VectorRegister4Double& P10, const VectorRegister4Double& P01, const VectorRegister4Double& P11, const VectorRegister4Double& FracX, const VectorRegister4Double& FracY)
+FORCEINLINE VectorRegister4Double VectorBiLerpQuat(VectorRegister4Double P00, VectorRegister4Double P10, VectorRegister4Double P01, VectorRegister4Double P11, VectorRegister4Double FracX, VectorRegister4Double FracY)
 {
 	return VectorLerpQuat(
 		VectorLerpQuat(P00, P10, FracX),
@@ -720,12 +720,12 @@ FORCEINLINE VectorRegister4Double VectorBiLerpQuat(const VectorRegister4Double& 
 /** 
  * Inverse quaternion ( -X, -Y, -Z, W) 
  */
-FORCEINLINE VectorRegister4Float VectorQuaternionInverse(const VectorRegister4Float& NormalizedQuat)
+FORCEINLINE VectorRegister4Float VectorQuaternionInverse(VectorRegister4Float NormalizedQuat)
 {
 	return VectorMultiply(GlobalVectorConstants::QINV_SIGN_MASK, NormalizedQuat);
 }
 
-FORCEINLINE VectorRegister4Double VectorQuaternionInverse(const VectorRegister4Double& NormalizedQuat)
+FORCEINLINE VectorRegister4Double VectorQuaternionInverse(VectorRegister4Double NormalizedQuat)
 {
 	return VectorMultiply(GlobalVectorConstants::DOUBLE_QINV_SIGN_MASK, NormalizedQuat);
 }
@@ -738,7 +738,7 @@ FORCEINLINE VectorRegister4Double VectorQuaternionInverse(const VectorRegister4D
  * @param VectorW0 Vector to rotate. W component must be zero.
  * @return Vector after rotation by Quat.
  */
-FORCEINLINE VectorRegister4Float VectorQuaternionRotateVector(const VectorRegister4Float& Quat, const VectorRegister4Float& VectorW0)
+FORCEINLINE VectorRegister4Float VectorQuaternionRotateVector(VectorRegister4Float Quat, VectorRegister4Float VectorW0)
 {
 	// Q * V * Q.Inverse
 	//const VectorRegister InverseRotation = VectorQuaternionInverse(Quat);
@@ -762,7 +762,7 @@ FORCEINLINE VectorRegister4Float VectorQuaternionRotateVector(const VectorRegist
 	return Rotated;
 }
 
-FORCEINLINE VectorRegister4Double VectorQuaternionRotateVector(const VectorRegister4Double& Quat, const VectorRegister4Double& VectorW0)
+FORCEINLINE VectorRegister4Double VectorQuaternionRotateVector(VectorRegister4Double Quat, VectorRegister4Double VectorW0)
 {
 	const VectorRegister4Double QW = VectorReplicate(Quat, 3);
 	VectorRegister4Double T = VectorCross(Quat, VectorW0);
@@ -780,7 +780,7 @@ FORCEINLINE VectorRegister4Double VectorQuaternionRotateVector(const VectorRegis
  * @param VectorW0 Vector to rotate. W component must be zero.
  * @return Vector after rotation by the inverse of Quat.
  */
-FORCEINLINE VectorRegister4Float VectorQuaternionInverseRotateVector(const VectorRegister4Float& Quat, const VectorRegister4Float& VectorW0)
+FORCEINLINE VectorRegister4Float VectorQuaternionInverseRotateVector(VectorRegister4Float Quat, VectorRegister4Float VectorW0)
 {
 	// Q.Inverse * V * Q
 	//const VectorRegister InverseRotation = VectorQuaternionInverse(Quat);
@@ -791,7 +791,7 @@ FORCEINLINE VectorRegister4Float VectorQuaternionInverseRotateVector(const Vecto
 	return VectorQuaternionRotateVector(QInv, VectorW0);
 }
 
-FORCEINLINE VectorRegister4Double VectorQuaternionInverseRotateVector(const VectorRegister4Double& Quat, const VectorRegister4Double& VectorW0)
+FORCEINLINE VectorRegister4Double VectorQuaternionInverseRotateVector(VectorRegister4Double Quat, VectorRegister4Double VectorW0)
 {
 	const VectorRegister4Double QInv = VectorQuaternionInverse(Quat);
 	return VectorQuaternionRotateVector(QInv, VectorW0);
@@ -822,12 +822,12 @@ FORCEINLINE VectorRegister4Double VectorSetDouble1(double D)
 	return VectorSetFloat1(D);
 }
 
-FORCEINLINE void VectorStoreDouble3(const VectorRegister4Double& Vec, double* Ptr)
+FORCEINLINE void VectorStoreDouble3(VectorRegister4Double Vec, double* Ptr)
 {
 	VectorStoreFloat3(Vec, Ptr);
 }
 
-FORCEINLINE void VectorStoreDouble1(const VectorRegister4Double& Vec, double* Ptr)
+FORCEINLINE void VectorStoreDouble1(VectorRegister4Double Vec, double* Ptr)
 {
 	VectorStoreFloat1(Vec, Ptr);
 }
@@ -880,12 +880,12 @@ FORCEINLINE VectorRegister4Float VectorSet(uint32 X, uint32 Y, uint32 Z, uint32 
 	return VectorSet(float(X), float(Y), float(Z), float(W));
 }
 
-FORCEINLINE VectorRegister4Float VectorFractional(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorFractional(VectorRegister4Float Vec)
 {
 	return VectorSubtract(Vec, VectorTruncate(Vec));
 }
 
-FORCEINLINE VectorRegister4Double VectorFractional(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorFractional(VectorRegister4Double Vec)
 {
 	return VectorSubtract(Vec, VectorTruncate(Vec));
 }

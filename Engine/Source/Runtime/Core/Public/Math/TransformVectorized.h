@@ -11,9 +11,7 @@
 #include "Math/Quat.h"
 #include "Math/Rotator.h"
 #include "Math/ScalarRegister.h"
-#include "Math/UnrealMathSSE.h"
 #include "Math/UnrealMathUtility.h"
-#include "Math/UnrealMathVectorConstants.h"
 #include "Math/Vector.h"
 #include "Math/Vector4.h"
 #include "Math/VectorRegister.h"
@@ -228,7 +226,7 @@ public:
 	 * @param InTranslation The value to use for the translation component
 	 * @param InScale3D The value to use for the scale component
 	 */
-	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform(const TransformVectorRegister& InRotation, const TransformVectorRegister& InTranslation, const TransformVectorRegister& InScale3D)
+	[[nodiscard]] FORCEINLINE_DEBUGGABLE TTransform(TransformVectorRegister InRotation, TransformVectorRegister InTranslation, TransformVectorRegister InScale3D)
 		: Rotation(InRotation),
 		Translation(InTranslation),
 		Scale3D(InScale3D)
@@ -719,12 +717,12 @@ public:
 
 private:
 
-	FORCEINLINE_DEBUGGABLE static bool Private_AnyHasNegativeScale(const TransformVectorRegister& InScale3D, const TransformVectorRegister& InOtherScale3D)
+	FORCEINLINE_DEBUGGABLE static bool Private_AnyHasNegativeScale(TransformVectorRegister InScale3D, TransformVectorRegister InOtherScale3D)
 	{
 		return !!VectorAnyLesserThan(VectorMin(InScale3D, InOtherScale3D), (TransformVectorRegister)GlobalVectorConstants::FloatZero);
 	}
 
-	FORCEINLINE_DEBUGGABLE bool Private_RotationEquals( const TransformVectorRegister& InRotation, const FReal ToleranceScalar = UE_KINDA_SMALL_NUMBER) const
+	FORCEINLINE_DEBUGGABLE bool Private_RotationEquals(TransformVectorRegister InRotation, const FReal ToleranceScalar = UE_KINDA_SMALL_NUMBER) const
 	{			
 		const TransformVectorRegister MyRotation = Rotation; // Load from persistent value, to avoid repeated loads.
 		const TransformVectorRegister Tolerance = VectorLoadFloat1(&ToleranceScalar);
@@ -735,7 +733,7 @@ private:
 		return !VectorAnyGreaterThan(RotationSub, Tolerance) || !VectorAnyGreaterThan(RotationAdd, Tolerance);
 	}
 
-	FORCEINLINE_DEBUGGABLE bool Private_TranslationEquals( const TransformVectorRegister& InTranslation, const FReal ToleranceScalar = UE_KINDA_SMALL_NUMBER) const
+	FORCEINLINE_DEBUGGABLE bool Private_TranslationEquals(TransformVectorRegister InTranslation, const FReal ToleranceScalar = UE_KINDA_SMALL_NUMBER) const
 	{			
 		const TransformVectorRegister Tolerance = VectorLoadFloat1(&ToleranceScalar);
 		// !( (FMath::Abs(X-V.X) > Tolerance) || (FMath::Abs(Y-V.Y) > Tolerance) || (FMath::Abs(Z-V.Z) > Tolerance) )
@@ -743,7 +741,7 @@ private:
 		return !VectorAnyGreaterThan(TranslationDiff, Tolerance);
 	}
 
-	FORCEINLINE_DEBUGGABLE bool Private_Scale3DEquals( const TransformVectorRegister& InScale3D, const FReal ToleranceScalar = UE_KINDA_SMALL_NUMBER) const
+	FORCEINLINE_DEBUGGABLE bool Private_Scale3DEquals(TransformVectorRegister InScale3D, const FReal ToleranceScalar = UE_KINDA_SMALL_NUMBER) const
 	{
 		const TransformVectorRegister Tolerance = VectorLoadFloat1(&ToleranceScalar);
 		// !( (FMath::Abs(X-V.X) > Tolerance) || (FMath::Abs(Y-V.Y) > Tolerance) || (FMath::Abs(Z-V.Z) > Tolerance) )
@@ -971,11 +969,11 @@ public:
 	}
 	
 	// For low-level VectorRegister programming
-	[[nodiscard]] const TPersistentVectorRegisterType<T>& GetTranslationRegister() const
+	[[nodiscard]] TPersistentVectorRegisterType<T> GetTranslationRegister() const
 	{
 		return Translation;
 	}
-	[[nodiscard]] const TPersistentVectorRegisterType<T>& GetRotationRegister() const
+	[[nodiscard]] TPersistentVectorRegisterType<T> GetRotationRegister() const
 	{
 		return Rotation;
 	}
@@ -1300,7 +1298,7 @@ public:
 	}
 
 private:
-	FORCEINLINE_DEBUGGABLE void ToMatrixInternal( TransformVectorRegister& OutDiagonals, TransformVectorRegister& OutAdds, TransformVectorRegister& OutSubtracts ) const
+	FORCEINLINE_DEBUGGABLE void ToMatrixInternal(TransformVectorRegister& OutDiagonals, TransformVectorRegister& OutAdds, TransformVectorRegister& OutSubtracts) const
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
 		// Make sure Rotation is normalized when we turn it into a matrix.
@@ -1356,7 +1354,7 @@ private:
 		OutSubtracts = VectorMultiply(Subtracts , Scale3DYZXW);
 	}
 
-	FORCEINLINE_DEBUGGABLE void ToMatrixInternalNoScale( TransformVectorRegister& OutDiagonals, TransformVectorRegister& OutAdds, TransformVectorRegister& OutSubtracts ) const
+	FORCEINLINE_DEBUGGABLE void ToMatrixInternalNoScale(TransformVectorRegister& OutDiagonals, TransformVectorRegister& OutAdds, TransformVectorRegister& OutSubtracts) const
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
 		// Make sure Rotation is normalized when we turn it into a matrix.
@@ -1404,7 +1402,7 @@ private:
 	 * also returning BIG_NUMBER causes sequential NaN issues by multiplying 
 	 * so we hardcode as 0
 	 */
-	[[nodiscard]] static FORCEINLINE_DEBUGGABLE TransformVectorRegister		GetSafeScaleReciprocal(const TransformVectorRegister& InScale, const ScalarRegister& Tolerance = ScalarRegister(GlobalVectorConstants::SmallNumber))
+	[[nodiscard]] static FORCEINLINE_DEBUGGABLE TransformVectorRegister	GetSafeScaleReciprocal(TransformVectorRegister InScale, const ScalarRegister& Tolerance = ScalarRegister(GlobalVectorConstants::SmallNumber))
 	{		
 		// SafeReciprocalScale.X = (InScale.X == 0) ? 0.f : 1/InScale.X; // same for YZW
 
@@ -1477,7 +1475,7 @@ private:
 	* @param	DesiredScale - there is no check on if the magnitude is correct here. It assumes that is correct. 
 	* @param	OutTransform the constructed transform 
 	*/
-	FORCEINLINE_DEBUGGABLE static void ConstructTransformFromMatrixWithDesiredScale(const TMatrix<T>& AMatrix, const TMatrix<T>& BMatrix, const TransformVectorRegister& DesiredScale, TTransform<T>& OutTransform);
+	FORCEINLINE_DEBUGGABLE static void ConstructTransformFromMatrixWithDesiredScale(const TMatrix<T>& AMatrix, const TMatrix<T>& BMatrix, TransformVectorRegister DesiredScale, TTransform<T>& OutTransform);
 	/**
 	* Create a new transform: OutTransform = Base * Relative(-1) using the matrix while keeping the scale that's given by Base and Relative
 	* Please note that this operation is a lot more expensive than normal GetRelativeTrnasform
@@ -1555,7 +1553,7 @@ FORCEINLINE_DEBUGGABLE void TTransform<T>::MultiplyUsingMatrixWithScale(TTransfo
 }
 
 template<typename T>
-FORCEINLINE_DEBUGGABLE void TTransform<T>::ConstructTransformFromMatrixWithDesiredScale(const UE::Math::TMatrix<T>& AMatrix, const UE::Math::TMatrix<T>& BMatrix, const TransformVectorRegister& DesiredScale, TTransform<T>& OutTransform)
+FORCEINLINE_DEBUGGABLE void TTransform<T>::ConstructTransformFromMatrixWithDesiredScale(const UE::Math::TMatrix<T>& AMatrix, const UE::Math::TMatrix<T>& BMatrix, TransformVectorRegister DesiredScale, TTransform<T>& OutTransform)
 {
 	// the goal of using M is to get the correct orientation
 	// but for translation, we still need scale
@@ -1925,7 +1923,7 @@ FORCEINLINE_DEBUGGABLE void TTransform<T>::operator*=(const TQuat<T>& Other)
 
 // x = 0, y = 1, z = 2
 template<typename T>
-FORCEINLINE_DEBUGGABLE TVector<T> TTransform<T>::GetScaledAxis( EAxis::Type InAxis ) const
+FORCEINLINE_DEBUGGABLE TVector<T> TTransform<T>::GetScaledAxis(EAxis::Type InAxis) const
 {
 	if ( InAxis == EAxis::X )
 	{
@@ -1941,7 +1939,7 @@ FORCEINLINE_DEBUGGABLE TVector<T> TTransform<T>::GetScaledAxis( EAxis::Type InAx
 
 // x = 0, y = 1, z = 2
 template<typename T>
-FORCEINLINE_DEBUGGABLE TVector<T> TTransform<T>::GetUnitAxis( EAxis::Type InAxis ) const
+FORCEINLINE_DEBUGGABLE TVector<T> TTransform<T>::GetUnitAxis(EAxis::Type InAxis) const
 {
 	if ( InAxis == EAxis::X )
 	{

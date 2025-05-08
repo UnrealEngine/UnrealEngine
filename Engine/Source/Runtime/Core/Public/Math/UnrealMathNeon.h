@@ -147,18 +147,18 @@ struct alignas(16) VectorRegister4Double
 	};
 
 	FORCEINLINE VectorRegister4Double() = default;
-	FORCEINLINE VectorRegister4Double(const VectorRegister2Double& xy, const VectorRegister2Double& zw) : XY(xy), ZW(zw) {}
+	FORCEINLINE VectorRegister4Double(VectorRegister2Double xy, VectorRegister2Double zw) : XY(xy), ZW(zw) {}
 	FORCEINLINE constexpr VectorRegister4Double(VectorRegister2Double xy, VectorRegister2Double zw, VectorRegisterConstInit) : XY(xy), ZW(zw) {}
 
-	FORCEINLINE VectorRegister4Double(const VectorRegister4Float From)
+	FORCEINLINE VectorRegister4Double(VectorRegister4Float From)
 	{
 		XY = vcvt_f64_f32(*(float32x2_t*)&From);
 		ZW = vcvt_high_f64_f32(From);
 	}
 
-	VectorRegister4Double(const VectorRegister2Double& From) = delete;
+	VectorRegister4Double(VectorRegister2Double From) = delete;
 
-	FORCEINLINE VectorRegister4Double& operator=(const VectorRegister4Float& From)
+	FORCEINLINE VectorRegister4Double& operator=(VectorRegister4Float From)
 	{
 		*this = VectorRegister4Double(From);
 		return *this;
@@ -172,8 +172,8 @@ typedef VectorRegister4Double VectorRegister;
 // Forward declarations
 VectorRegister4Float VectorLoadAligned(const float* Ptr);
 VectorRegister4Double VectorLoadAligned(const double* Ptr);
-void VectorStoreAligned(const VectorRegister4Float& Vec, float* Ptr);
-void VectorStoreAligned(const VectorRegister4Double& Vec, double* Dst);
+void VectorStoreAligned(VectorRegister4Float Vec, float* Ptr);
+void VectorStoreAligned(VectorRegister4Double Vec, double* Dst);
 
 
 // Helper for conveniently aligning a float array for extraction from VectorRegister4Float
@@ -181,7 +181,7 @@ struct alignas(alignof(VectorRegister4Float)) AlignedFloat4
 {
 	float V[4];
 
-	FORCEINLINE AlignedFloat4(const VectorRegister4Float& Vec)
+	FORCEINLINE AlignedFloat4(VectorRegister4Float Vec)
 	{
 		VectorStoreAligned(Vec, V);
 	}
@@ -201,7 +201,7 @@ struct alignas(alignof(VectorRegister4Double)) AlignedDouble4
 {
 	double V[4];
 
-	FORCEINLINE AlignedDouble4(const VectorRegister4Double& Vec)
+	FORCEINLINE AlignedDouble4(VectorRegister4Double Vec)
 	{
 		VectorStoreAligned(Vec, V);
 	}
@@ -237,7 +237,7 @@ typedef VectorRegister4Int VectorRegisterInt;
  * @param W		4th uint32 component
  * @return		Bitwise equivalent vector with 4 floats
  */
-FORCEINLINE VectorRegister4Float MakeVectorRegister( uint32 X, uint32 Y, uint32 Z, uint32 W )
+FORCEINLINE VectorRegister4Float MakeVectorRegister(uint32 X, uint32 Y, uint32 Z, uint32 W)
 {
 	union U {
 		VectorRegister4Float V; uint32 F[4];
@@ -271,7 +271,7 @@ FORCEINLINE VectorRegister4Float MakeVectorRegisterFloatMask(uint32 X, uint32 Y,
  * @param W		4th float component
  * @return		Vector of the 4 floats
  */
-FORCEINLINE VectorRegister4Float MakeVectorRegister( float X, float Y, float Z, float W )
+FORCEINLINE VectorRegister4Float MakeVectorRegister(float X, float Y, float Z, float W)
 {
 	union U {
 		VectorRegister4Float V; float F[4];
@@ -317,7 +317,7 @@ FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(double X, double Y, d
 	return MakeVectorRegister(X, Y, Z, W);
 }
 
-FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(const VectorRegister2Double& XY, const VectorRegister2Double& ZW)
+FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(VectorRegister2Double XY, VectorRegister2Double ZW)
 {
 	return VectorRegister4Double(XY, ZW);
 }
@@ -401,13 +401,13 @@ FORCEINLINE VectorRegister4Int MakeVectorRegisterInt64(int64 X, int64 Y)
 }
 
 // Make double register from float register
-FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(const VectorRegister4Float& From)
+FORCEINLINE VectorRegister4Double MakeVectorRegisterDouble(VectorRegister4Float From)
 {
 	return VectorRegister4Double(From);
 }
 
 // Lossy conversion: double->float vector
-FORCEINLINE VectorRegister4Float MakeVectorRegisterFloatFromDouble(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Float MakeVectorRegisterFloatFromDouble(VectorRegister4Double Vec)
 {
 	return vcombine_f32(vcvt_f32_f64(Vec.XY), vcvt_f32_f64(Vec.ZW));
 }
@@ -427,7 +427,7 @@ FORCEINLINE VectorRegister4Float VectorLoadNPlusOneUnalignedBytes(const void* Pt
  *	Constants:
  *============================================================================*/
 
-#include "Math/UnrealMathVectorConstants.h"
+#include "Math/UnrealMathVectorConstants.h.inl"
 
 
 /*=============================================================================
@@ -541,19 +541,19 @@ FORCEINLINE VectorRegister4Double VectorLoadFloat3_W1(const double* Ptr)
  * Sets a single component of a vector. Must be a define since ElementIndex needs to be a constant integer
  */
 template <int ElementIndex>
-FORCEINLINE VectorRegister4Float VectorSetComponentImpl(const VectorRegister4Float& Vec, float Scalar)
+FORCEINLINE VectorRegister4Float VectorSetComponentImpl(VectorRegister4Float Vec, float Scalar)
 {
 	return vsetq_lane_f32(Scalar, Vec, ElementIndex);
 }
 
 template <int ElementIndex>
-FORCEINLINE VectorRegister2Double VectorSetComponentImpl(const VectorRegister2Double& Vec, double Scalar)
+FORCEINLINE VectorRegister2Double VectorSetComponentImpl(VectorRegister2Double Vec, double Scalar)
 {
 	return vsetq_lane_f64(Scalar, Vec, ElementIndex);
 }
 
 template <int ElementIndex>
-FORCEINLINE VectorRegister4Double VectorSetComponentImpl(const VectorRegister4Double& Vec, double Scalar)
+FORCEINLINE VectorRegister4Double VectorSetComponentImpl(VectorRegister4Double Vec, double Scalar)
 {
 	VectorRegister4Double Result;
 	if constexpr (ElementIndex > 1)
@@ -578,7 +578,7 @@ FORCEINLINE VectorRegister4Double VectorSetComponentImpl(const VectorRegister4Do
  * @param Ptr	Aligned memory pointer to the 4 floats
  * @return		VectorRegister4Float(Ptr[0], Ptr[1], Ptr[2], Ptr[3])
  */
-FORCEINLINE VectorRegister4Float VectorLoadAligned( const float* Ptr )
+FORCEINLINE VectorRegister4Float VectorLoadAligned(const float* Ptr)
 {
 	return VectorLoad(Ptr);
 }
@@ -594,7 +594,7 @@ FORCEINLINE VectorRegister4Double VectorLoadAligned(const double* Ptr)
  * @param Ptr	Unaligned memory pointer to the float
  * @return		VectorRegister4Float(Ptr[0], Ptr[0], Ptr[0], Ptr[0])
  */
-FORCEINLINE VectorRegister4Float VectorLoadFloat1( const float *Ptr )
+FORCEINLINE VectorRegister4Float VectorLoadFloat1(const float *Ptr)
 {
 	return vdupq_n_f32(Ptr[0]);
 }
@@ -660,12 +660,12 @@ FORCEINLINE VectorRegister4Double VectorSetFloat1(double X)
  * @param Vec	Vector to store
  * @param Ptr	Aligned memory pointer
  */
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Float& Vec, float* Ptr)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Float Vec, float* Ptr)
 {
 	vst1q_f32(Ptr, Vec);
 }
 
-FORCEINLINE void VectorStoreAligned(const VectorRegister4Double& Vec, double* Ptr)
+FORCEINLINE void VectorStoreAligned(VectorRegister4Double Vec, double* Ptr)
 {
 	vst1q_f64_x2(Ptr, *(float64x2x2_t*)&Vec);
 }
@@ -686,7 +686,7 @@ FORCEINLINE void VectorStoreAligned(VectorRegister4Float Vec, FFloat16* Ptr)
 * @param Vec	Vector to store
 * @param Ptr	Aligned memory pointer
 */
-#define VectorStoreAlignedStreamed( Vec, Ptr )	VectorStoreAligned( Vec, Ptr )
+#define VectorStoreAlignedStreamed(Vec, Ptr)	VectorStoreAligned(Vec, Ptr)
 
 /**
  * Stores a vector to memory (aligned or unaligned).
@@ -694,12 +694,12 @@ FORCEINLINE void VectorStoreAligned(VectorRegister4Float Vec, FFloat16* Ptr)
  * @param Vec	Vector to store
  * @param Ptr	Memory pointer
  */
-FORCEINLINE void VectorStore(const VectorRegister4Float& Vec, float* Ptr)
+FORCEINLINE void VectorStore(VectorRegister4Float Vec, float* Ptr)
 {
 	vst1q_f32(Ptr, Vec);
 }
 
-FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, double* Ptr)
+FORCEINLINE void VectorStore(VectorRegister4Double Vec, double* Ptr)
 {
 	vst1q_f64_x2(Ptr, *(float64x2x2_t*)&Vec);
 }
@@ -710,7 +710,7 @@ FORCEINLINE void VectorStore(const VectorRegister4Double& Vec, double* Ptr)
  * @param Vec	Vector to store
  * @param Ptr	Memory pointer
  */
-FORCEINLINE void VectorStore16(const VectorRegister4x4Float& Vec, float* Ptr)
+FORCEINLINE void VectorStore16(VectorRegister4x4Float Vec, float* Ptr)
 {
 	vst1q_f32_x4(Ptr, Vec);
 }
@@ -721,7 +721,7 @@ FORCEINLINE void VectorStore16(const VectorRegister4x4Float& Vec, float* Ptr)
  * @param Vec	Vector to store XYZ
  * @param Ptr	Unaligned memory pointer
  */
-FORCEINLINE void VectorStoreFloat3( const VectorRegister4Float& Vec, float* Ptr )
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Float Vec, float* Ptr)
 {
 	vst1_f32(Ptr, *(float32x2_t*)&Vec);
 	vst1q_lane_f32(((float32_t*)Ptr) + 2, Vec, 2);
@@ -733,7 +733,7 @@ FORCEINLINE void VectorStoreFloat3( const VectorRegister4Float& Vec, float* Ptr 
  * @param Vec	Vector to store XYZ
  * @param Ptr	Unaligned memory pointer
  */
-FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, double* Ptr)
+FORCEINLINE void VectorStoreFloat3(VectorRegister4Double Vec, double* Ptr)
 {
 	vst1q_f64(Ptr, Vec.XY);
 	vst1q_lane_f64(((float64_t*)Ptr) + 2, Vec.ZW, 0);
@@ -746,12 +746,12 @@ FORCEINLINE void VectorStoreFloat3(const VectorRegister4Double& Vec, double* Ptr
  * @param Vec	Vector to store X
  * @param Ptr	Unaligned memory pointer
  */
-FORCEINLINE void VectorStoreFloat1(VectorRegister4Float Vec, float* Ptr )
+FORCEINLINE void VectorStoreFloat1(VectorRegister4Float Vec, float* Ptr)
 {
 	vst1q_lane_f32( Ptr, Vec, 0 );
 }
 
-FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, double* Ptr)
+FORCEINLINE void VectorStoreFloat1(VectorRegister4Double Vec, double* Ptr)
 {
 	vst1q_lane_f64(Ptr, Vec.XY, 0);
 }
@@ -765,19 +765,19 @@ FORCEINLINE void VectorStoreFloat1(const VectorRegister4Double& Vec, double* Ptr
  * @return				VectorRegister4Float( Vec[ElementIndex], Vec[ElementIndex], Vec[ElementIndex], Vec[ElementIndex] )
  */
 template <int ElementIndex>
-FORCEINLINE VectorRegister4Float VectorReplicateImpl(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReplicateImpl(VectorRegister4Float Vec)
 {
 	return vdupq_n_f32(vgetq_lane_f32(Vec, ElementIndex));
 }
 
 template <int ElementIndex>
-FORCEINLINE VectorRegister2Double VectorReplicateImpl(const VectorRegister2Double& Vec)
+FORCEINLINE VectorRegister2Double VectorReplicateImpl(VectorRegister2Double Vec)
 {
 	return vdupq_n_f64(vgetq_lane_f64(Vec, ElementIndex));
 }
 
 template <int ElementIndex>
-FORCEINLINE VectorRegister4Double VectorReplicateImpl(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReplicateImpl(VectorRegister4Double Vec)
 {
 	VectorRegister4Double Result;
 	if constexpr (ElementIndex <= 1)
@@ -802,7 +802,7 @@ FORCEINLINE VectorRegister4Double VectorReplicateImpl(const VectorRegister4Doubl
  * @param Vec			Source vector
  * @return				VectorRegister4Float( abs(Vec.x), abs(Vec.y), abs(Vec.z), abs(Vec.w) )
  */
-FORCEINLINE VectorRegister4Float VectorAbs(VectorRegister4Float Vec )
+FORCEINLINE VectorRegister4Float VectorAbs(VectorRegister4Float Vec)
 {
 	return vabsq_f32( Vec );
 }
@@ -821,7 +821,7 @@ FORCEINLINE VectorRegister4Double VectorAbs(VectorRegister4Double Vec)
  * @param Vec			Source vector
  * @return				VectorRegister4Float( -Vec.x, -Vec.y, -Vec.z, -Vec.w )
  */
-FORCEINLINE VectorRegister4Float VectorNegate( VectorRegister4Float Vec )
+FORCEINLINE VectorRegister4Float VectorNegate(VectorRegister4Float Vec)
 {
 	return vnegq_f32( Vec );
 }
@@ -841,7 +841,7 @@ FORCEINLINE VectorRegister4Double VectorNegate(VectorRegister4Double Vec)
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x+Vec2.x, Vec1.y+Vec2.y, Vec1.z+Vec2.z, Vec1.w+Vec2.w )
  */
-FORCEINLINE VectorRegister4Float VectorAdd( VectorRegister4Float Vec1, VectorRegister4Float Vec2 )
+FORCEINLINE VectorRegister4Float VectorAdd(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return vaddq_f32( Vec1, Vec2 );
 }
@@ -862,7 +862,7 @@ FORCEINLINE VectorRegister4Double VectorAdd(VectorRegister4Double Vec1, VectorRe
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x-Vec2.x, Vec1.y-Vec2.y, Vec1.z-Vec2.z, Vec1.w-Vec2.w )
  */
-FORCEINLINE VectorRegister4Float VectorSubtract( VectorRegister4Float Vec1, VectorRegister4Float Vec2 )
+FORCEINLINE VectorRegister4Float VectorSubtract(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return vsubq_f32( Vec1, Vec2 );
 }
@@ -883,7 +883,7 @@ FORCEINLINE VectorRegister4Double VectorSubtract(VectorRegister4Double Vec1, Vec
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( Vec1.x*Vec2.x, Vec1.y*Vec2.y, Vec1.z*Vec2.z, Vec1.w*Vec2.w )
  */
-FORCEINLINE VectorRegister4Float VectorMultiply( VectorRegister4Float Vec1, VectorRegister4Float Vec2 ) 
+FORCEINLINE VectorRegister4Float VectorMultiply(VectorRegister4Float Vec1, VectorRegister4Float Vec2) 
 {
 	return vmulq_f32( Vec1, Vec2 );
 }
@@ -931,7 +931,7 @@ FORCEINLINE VectorRegister4Double VectorDivide(VectorRegister4Double Vec1, Vecto
  * @param Acc	3rd vector
  * @return		VectorRegister4Float( Vec1.x*Vec2.x + Acc.x, Vec1.y*Vec2.y + Acc.y, Vec1.z*Vec2.z + Acc.z, Vec1.w*Vec2.w + Acc.w )
  */
-FORCEINLINE VectorRegister4Float VectorMultiplyAdd( VectorRegister4Float Vec1, VectorRegister4Float Vec2, VectorRegister4Float Acc )
+FORCEINLINE VectorRegister4Float VectorMultiplyAdd(VectorRegister4Float Vec1, VectorRegister4Float Vec2, VectorRegister4Float Acc)
 {
 	return vfmaq_f32(Acc, Vec1, Vec2 );
 }
@@ -974,7 +974,7 @@ FORCEINLINE VectorRegister4Double VectorNegateMultiplyAdd(VectorRegister4Double 
  * @param Vec2	2nd vector
  * @return		d = dot3(Vec1.xyz, Vec2.xyz), VectorRegister4Float( d, d, d, d )
  */
-FORCEINLINE VectorRegister4Float VectorDot3( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorDot3(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	VectorRegister4Float Temp = VectorMultiply( Vec1, Vec2 );
 	Temp = vsetq_lane_f32( 0.0f, Temp, 3 );
@@ -983,7 +983,7 @@ FORCEINLINE VectorRegister4Float VectorDot3( const VectorRegister4Float& Vec1, c
 	return vdupq_lane_f32( sum, 0 );
 }
 
-FORCEINLINE VectorRegister4Double VectorDot3(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorDot3(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister2Double A, B;
 	A = vmulq_f64(Vec1.XY, Vec2.XY);
@@ -995,12 +995,12 @@ FORCEINLINE VectorRegister4Double VectorDot3(const VectorRegister4Double& Vec1, 
 	return Temp;
 }
 
-FORCEINLINE float VectorDot3Scalar(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE float VectorDot3Scalar(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return vgetq_lane_f32(VectorDot3(Vec1, Vec2), 0);
 }
 
-FORCEINLINE double VectorDot3Scalar(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE double VectorDot3Scalar(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister2Double A, B;
 	A = vmulq_f64(Vec1.XY, Vec2.XY);
@@ -1047,12 +1047,12 @@ FORCEINLINE VectorRegister4Double VectorDot4(VectorRegister4Double Vec1, VectorR
  * @return		VectorRegister4Float( Vec1.x == Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
 
-FORCEINLINE VectorRegister4Float VectorCompareEQ( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorCompareEQ(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)vceqq_f32( Vec1, Vec2 );
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareEQ(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareEQ(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = (VectorRegister2Double)vceqq_f64(Vec1.XY, Vec2.XY);
@@ -1070,12 +1070,12 @@ FORCEINLINE VectorRegister4Double VectorCompareEQ(const VectorRegister4Double& V
  * @return		VectorRegister4Float( Vec1.x != Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
 
-FORCEINLINE VectorRegister4Float VectorCompareNE( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorCompareNE(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)vmvnq_u32( vceqq_f32( Vec1, Vec2 ) );
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareNE(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareNE(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = (VectorRegister2Double)vmvnq_u32(vceqq_f64(Vec1.XY, Vec2.XY));
@@ -1091,12 +1091,12 @@ FORCEINLINE VectorRegister4Double VectorCompareNE(const VectorRegister4Double& V
  * @return		VectorRegister4Float( Vec1.x > Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
 
-FORCEINLINE VectorRegister4Float VectorCompareGT( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorCompareGT(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)vcgtq_f32( Vec1, Vec2 );
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareGT(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareGT(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = (VectorRegister2Double)vcgtq_f64(Vec1.XY, Vec2.XY);
@@ -1112,12 +1112,12 @@ FORCEINLINE VectorRegister4Double VectorCompareGT(const VectorRegister4Double& V
  * @return		VectorRegister4Float( Vec1.x >= Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
  */
 
-FORCEINLINE VectorRegister4Float VectorCompareGE( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorCompareGE(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)vcgeq_f32( Vec1, Vec2 );
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareGE(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareGE(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = (VectorRegister2Double)vcgeq_f64(Vec1.XY, Vec2.XY);
@@ -1132,12 +1132,12 @@ FORCEINLINE VectorRegister4Double VectorCompareGE(const VectorRegister4Double& V
 * @param Vec2	2nd vector
 * @return		VectorRegister4Float( Vec1.x < Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
 */
-FORCEINLINE VectorRegister4Float VectorCompareLT(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCompareLT(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)vcltq_f32(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareLT(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareLT(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Res;
 	Res.XY = (VectorRegister2Double)vcltq_f64(Vec1.XY, Vec2.XY);
@@ -1152,12 +1152,12 @@ FORCEINLINE VectorRegister4Double VectorCompareLT(const VectorRegister4Double& V
 * @param Vec2	2nd vector
 * @return		VectorRegister4Float( Vec1.x <= Vec2.x ? 0xFFFFFFFF : 0, same for yzw )
 */
-FORCEINLINE VectorRegister4Float VectorCompareLE(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCompareLE(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)vcleq_f32(Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorCompareLE(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCompareLE(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Res;
 	Res.XY = (VectorRegister2Double)vcleq_f64(Vec1.XY, Vec2.XY);
@@ -1175,12 +1175,12 @@ FORCEINLINE VectorRegister4Double VectorCompareLE(const VectorRegister4Double& V
  *
  */
 
-FORCEINLINE VectorRegister4Float VectorSelect(const VectorRegister4Float& Mask, const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorSelect(VectorRegister4Float Mask, VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return vbslq_f32((VectorRegister4Int)Mask, Vec1, Vec2);
 }
 
-FORCEINLINE VectorRegister4Double VectorSelect(const VectorRegister4Double& Mask, const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorSelect(VectorRegister4Double Mask, VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = vbslq_f64((VectorRegister2Int64)Mask.XY, Vec1.XY, Vec2.XY);
@@ -1195,12 +1195,12 @@ FORCEINLINE VectorRegister4Double VectorSelect(const VectorRegister4Double& Mask
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( for each bit i: Vec1[i] | Vec2[i] )
  */
-FORCEINLINE VectorRegister4Float VectorBitwiseOr(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorBitwiseOr(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)vorrq_u32( (VectorRegister4Int)Vec1, (VectorRegister4Int)Vec2 );
 }
 
-FORCEINLINE VectorRegister4Double VectorBitwiseOr(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorBitwiseOr(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = (VectorRegister2Double)vorrq_u64((VectorRegister2Int64)Vec1.XY, (VectorRegister2Int64)Vec2.XY);
@@ -1215,12 +1215,12 @@ FORCEINLINE VectorRegister4Double VectorBitwiseOr(const VectorRegister4Double& V
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( for each bit i: Vec1[i] & Vec2[i] )
  */
-FORCEINLINE VectorRegister4Float VectorBitwiseAnd(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorBitwiseAnd(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)vandq_u32( (VectorRegister4Int)Vec1, (VectorRegister4Int)Vec2 );
 }
 
-FORCEINLINE VectorRegister4Double VectorBitwiseAnd(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorBitwiseAnd(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = (VectorRegister2Double)vandq_u64((VectorRegister2Int64)Vec1.XY, (VectorRegister2Int64)Vec2.XY);
@@ -1235,12 +1235,12 @@ FORCEINLINE VectorRegister4Double VectorBitwiseAnd(const VectorRegister4Double& 
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( for each bit i: Vec1[i] ^ Vec2[i] )
  */
-FORCEINLINE VectorRegister4Float VectorBitwiseXor(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorBitwiseXor(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return (VectorRegister4Float)veorq_u32( (VectorRegister4Int)Vec1, (VectorRegister4Int)Vec2 );
 }
 
-FORCEINLINE VectorRegister4Double VectorBitwiseXor(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorBitwiseXor(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = (VectorRegister2Double)veorq_u64((VectorRegister2Int64)Vec1.XY, (VectorRegister2Int64)Vec2.XY);
@@ -1509,12 +1509,12 @@ FORCEINLINE uint32 VectorMaskBits(VectorRegister4Double VecMask)
 * @param Vec2		Source vector2
 * @return			The combined vector
 */
-FORCEINLINE VectorRegister4Float VectorCombineHigh(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCombineHigh(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return vcombine_f32(vget_high_f32(Vec1), vget_high_f32(Vec2));
 }
 
-FORCEINLINE VectorRegister4Double VectorCombineHigh(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCombineHigh(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = Vec1.ZW;
@@ -1529,12 +1529,12 @@ FORCEINLINE VectorRegister4Double VectorCombineHigh(const VectorRegister4Double&
 * @param Vec2		Source vector2
 * @return			The combined vector
 */
-FORCEINLINE VectorRegister4Float VectorCombineLow(const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2)
+FORCEINLINE VectorRegister4Float VectorCombineLow(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return vcombine_f32(vget_low_f32(Vec1), vget_low_f32(Vec2));
 }
 
-FORCEINLINE VectorRegister4Double VectorCombineLow(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCombineLow(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double Result;
 	Result.XY = Vec1.XY;
@@ -1551,14 +1551,14 @@ FORCEINLINE VectorRegister4Double VectorCombineLow(const VectorRegister4Double& 
  * @param OutEvens [Even0, Even1, Even2, Even3]
  * @param OutOdds [Odd0, Odd1, Odd2, Odd3]
 */
-FORCEINLINE void VectorDeinterleave(VectorRegister4Float& OutEvens, VectorRegister4Float& OutOdds, const VectorRegister4Float& Lo, const VectorRegister4Float& Hi)
+FORCEINLINE void VectorDeinterleave(VectorRegister4Float& RESTRICT OutEvens, VectorRegister4Float& RESTRICT OutOdds, VectorRegister4Float Lo, VectorRegister4Float Hi)
 {
 	float32x4x2_t deinterleaved = vuzpq_f32(Lo, Hi);
 	OutEvens = deinterleaved.val[0];
 	OutOdds = deinterleaved.val[1];
 }
 
-FORCEINLINE void VectorDeinterleave(VectorRegister4Double& RESTRICT OutEvens, VectorRegister4Double& RESTRICT OutOdds, const VectorRegister4Double& Lo, const VectorRegister4Double& Hi)
+FORCEINLINE void VectorDeinterleave(VectorRegister4Double& RESTRICT OutEvens, VectorRegister4Double& RESTRICT OutOdds, VectorRegister4Double Lo, VectorRegister4Double Hi)
 {
 	OutEvens = VectorShuffle(Lo, Hi, 0, 2, 0, 2);
 	OutOdds = VectorShuffle(Lo, Hi, 1, 3, 1, 3);
@@ -1571,7 +1571,7 @@ FORCEINLINE void VectorDeinterleave(VectorRegister4Double& RESTRICT OutEvens, Ve
  * @param Vec2	2nd vector
  * @return		cross(Vec1.xyz, Vec2.xyz). W of the input should be 0, and will remain 0.
  */
-FORCEINLINE VectorRegister4Float VectorCross( const VectorRegister4Float& Vec1, const VectorRegister4Float& Vec2 )
+FORCEINLINE VectorRegister4Float VectorCross(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	VectorRegister4Float C = VectorMultiply(Vec1, VectorSwizzle(Vec2, 1, 2, 0, 3));
 	C = VectorNegateMultiplyAdd(VectorSwizzle(Vec1, 1, 2, 0, 3), Vec2, C);
@@ -1579,7 +1579,7 @@ FORCEINLINE VectorRegister4Float VectorCross( const VectorRegister4Float& Vec1, 
 	return C;
 }
 
-FORCEINLINE VectorRegister4Double VectorCross(const VectorRegister4Double& Vec1, const VectorRegister4Double& Vec2)
+FORCEINLINE VectorRegister4Double VectorCross(VectorRegister4Double Vec1, VectorRegister4Double Vec2)
 {
 	VectorRegister4Double C = VectorMultiply(Vec1, VectorSwizzle(Vec2, 1, 2, 0, 3));
 	C = VectorNegateMultiplyAdd(VectorSwizzle(Vec1, 1, 2, 0, 3), Vec2, C);
@@ -1594,7 +1594,7 @@ FORCEINLINE VectorRegister4Double VectorCross(const VectorRegister4Double& Vec1,
  * @param Exponent	Exponent vector
  * @return			VectorRegister4Float( Base.x^Exponent.x, Base.y^Exponent.y, Base.z^Exponent.z, Base.w^Exponent.w )
  */
-FORCEINLINE VectorRegister4Float VectorPow( const VectorRegister4Float& Base, const VectorRegister4Float& Exponent )
+FORCEINLINE VectorRegister4Float VectorPow(VectorRegister4Float Base, VectorRegister4Float Exponent)
 {
 	//@TODO: Optimize this
 	union U { 
@@ -1606,7 +1606,7 @@ FORCEINLINE VectorRegister4Float VectorPow( const VectorRegister4Float& Base, co
 	return MakeVectorRegister( powf(B.F[0], E.F[0]), powf(B.F[1], E.F[1]), powf(B.F[2], E.F[2]), powf(B.F[3], E.F[3]) );
 }
 
-FORCEINLINE VectorRegister4Double VectorPow(const VectorRegister4Double& Base, const VectorRegister4Double& Exponent)
+FORCEINLINE VectorRegister4Double VectorPow(VectorRegister4Double Base, VectorRegister4Double Exponent)
 {
 	//@TODO: Optimize this
 	AlignedDouble4 Values(Base);
@@ -1625,12 +1625,12 @@ FORCEINLINE VectorRegister4Double VectorPow(const VectorRegister4Double& Base, c
  * @param Vec	1st vector
  * @return		VectorRegister4Float( (Estimate) 1.0f / Vec.x, (Estimate) 1.0f / Vec.y, (Estimate) 1.0f / Vec.z, (Estimate) 1.0f / Vec.w )
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocalEstimate(VectorRegister4Float Vec)
 {
 	return vrecpeq_f32(Vec);
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(VectorRegister4Double Vec)
 {
 	VectorRegister4Double Result;
 	Result.XY = vrecpeq_f64(Vec.XY);
@@ -1645,7 +1645,7 @@ FORCEINLINE VectorRegister4Double VectorReciprocalEstimate(const VectorRegister4
  * @param Vec	1st vector
  * @return		VectorRegister4Float( 1.0f / Vec.x, 1.0f / Vec.y, 1.0f / Vec.z, 1.0f / Vec.w )
  */
-FORCEINLINE VectorRegister4Float VectorReciprocal(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocal(VectorRegister4Float Vec)
 {
 	// Perform two passes of Newton-Raphson iteration on the hardware estimate
 	// The built-in instruction (VRECPS) is not as accurate
@@ -1664,7 +1664,7 @@ FORCEINLINE VectorRegister4Float VectorReciprocal(const VectorRegister4Float& Ve
 	return VectorNegateMultiplyAdd(Vec, Squared, Double);
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocal(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocal(VectorRegister4Double Vec)
 {
 	return VectorDivide(GlobalVectorConstants::DoubleOne, Vec);
 }
@@ -1676,12 +1676,12 @@ FORCEINLINE VectorRegister4Double VectorReciprocal(const VectorRegister4Double& 
  * @param Vector	Vector
  * @return			VectorRegister4Float(sqrt(Vec.X), sqrt(Vec.Y), sqrt(Vec.Z), sqrt(Vec.W))
  */
-FORCEINLINE VectorRegister4Float VectorSqrt(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorSqrt(VectorRegister4Float Vec)
 {
 	return vsqrtq_f32(Vec);
 }
 
-FORCEINLINE VectorRegister4Double VectorSqrt(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorSqrt(VectorRegister4Double Vec)
 {
 	VectorRegister4Double Result;
 	Result.XY = vsqrtq_f64(Vec.XY);
@@ -1695,12 +1695,12 @@ FORCEINLINE VectorRegister4Double VectorSqrt(const VectorRegister4Double& Vec)
  * @param Vector	Vector 
  * @return			VectorRegister4Float(1/sqrt(t), 1/sqrt(t), 1/sqrt(t), 1/sqrt(t))
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocalSqrtEstimate(VectorRegister4Float Vec)
 {
 	return vrsqrteq_f32(Vec);
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(VectorRegister4Double Vec)
 {
 	VectorRegister4Double Result;
 	Result.XY = vrsqrteq_f64(Vec.XY);
@@ -1714,7 +1714,7 @@ FORCEINLINE VectorRegister4Double VectorReciprocalSqrtEstimate(const VectorRegis
  * @param Vector	Vector
  * @return			VectorRegister4Float(1/sqrt(Vec.X), 1/sqrt(Vec.Y), 1/sqrt(Vec.Z), 1/sqrt(Vec.W))
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(VectorRegister4Float Vec)
 {
 	// Initial estimate
 	VectorRegister4Float RecipSqrt = VectorReciprocalSqrtEstimate(Vec);
@@ -1724,7 +1724,7 @@ FORCEINLINE VectorRegister4Float VectorReciprocalSqrt(const VectorRegister4Float
 	return VectorMultiply(vrsqrtsq_f32(Vec, VectorMultiply(RecipSqrt, RecipSqrt)), RecipSqrt);
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(VectorRegister4Double Vec)
 {
 	// Initial estimate
 	VectorRegister4Double RecipSqrt = VectorReciprocalSqrtEstimate(Vec);
@@ -1746,12 +1746,12 @@ FORCEINLINE VectorRegister4Double VectorReciprocalSqrt(const VectorRegister4Doub
  * @param Vector	Vector
  * @return			VectorRegister4Float(rlen, rlen, rlen, rlen) when rlen = 1/sqrt(dot4(V))
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalLen(const VectorRegister4Float& Vector)
+FORCEINLINE VectorRegister4Float VectorReciprocalLen(VectorRegister4Float Vector)
 {
 	return VectorReciprocalSqrt(VectorDot4(Vector, Vector));
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalLen(const VectorRegister4Double& Vector)
+FORCEINLINE VectorRegister4Double VectorReciprocalLen(VectorRegister4Double Vector)
 {
 	return VectorReciprocalSqrt(VectorDot4(Vector, Vector));
 }
@@ -1762,12 +1762,12 @@ FORCEINLINE VectorRegister4Double VectorReciprocalLen(const VectorRegister4Doubl
  * @param Vector	Vector
  * @return			VectorRegister4Float(rlen, rlen, rlen, rlen) when rlen = 1/sqrt(dot4(V)) (estimate)
  */
-FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(const VectorRegister4Float& Vector)
+FORCEINLINE VectorRegister4Float VectorReciprocalLenEstimate(VectorRegister4Float Vector)
 {
 	return VectorReciprocalSqrtEstimate(VectorDot4(Vector, Vector));
 }
 
-FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(const VectorRegister4Double& Vector)
+FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(VectorRegister4Double Vector)
 {
 	return VectorReciprocalSqrtEstimate(VectorDot4(Vector, Vector));
 }
@@ -1779,12 +1779,12 @@ FORCEINLINE VectorRegister4Double VectorReciprocalLenEstimate(const VectorRegist
 * @param Vector	VectorRegister4Float
 * @return		VectorRegister4Float(X, Y, Z, 0.0f)
 */
-FORCEINLINE VectorRegister4Float VectorSet_W0(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorSet_W0(VectorRegister4Float Vec)
 {
 	return VectorSetComponent(Vec, 3, 0.0f);
 }
 
-FORCEINLINE VectorRegister4Double VectorSet_W0(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorSet_W0(VectorRegister4Double Vec)
 {
 	return VectorSetComponent(Vec, 3, 0.0);
 }
@@ -1796,12 +1796,12 @@ FORCEINLINE VectorRegister4Double VectorSet_W0(const VectorRegister4Double& Vec)
 * @param Vector	VectorRegister4Float
 * @return		VectorRegister4Float(X, Y, Z, 1.0f)
 */
-FORCEINLINE VectorRegister4Float VectorSet_W1(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Float VectorSet_W1(VectorRegister4Float Vec)
 {
 	return VectorSetComponent(Vec, 3, 1.0f);
 }
 
-FORCEINLINE VectorRegister4Double VectorSet_W1(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Double VectorSet_W1(VectorRegister4Double Vec)
 {
 	return VectorSetComponent(Vec, 3, 1.0);
 }
@@ -1828,7 +1828,7 @@ FORCEINLINE double VectorGetComponentImpl(VectorRegister2Double Vec)
 }
 
 template <int ElementIndex>
-FORCEINLINE double VectorGetComponentImpl(const VectorRegister4Double& Vec)
+FORCEINLINE double VectorGetComponentImpl(VectorRegister4Double Vec)
 {
 	if constexpr (ElementIndex > 1)
 	{
@@ -1861,7 +1861,7 @@ FORCEINLINE double VectorGetComponentDynamic(VectorRegister4Double Vec, uint32 E
  * @param Matrix1	Pointer to the first matrix
  * @param Matrix2	Pointer to the second matrix
  */
-FORCEINLINE void VectorMatrixMultiply( FMatrix44f* Result, const FMatrix44f* Matrix1, const FMatrix44f* Matrix2 )
+FORCEINLINE void VectorMatrixMultiply(FMatrix44f* Result, const FMatrix44f* Matrix1, const FMatrix44f* Matrix2)
 {
 	float32x4x4_t A = vld1q_f32_x4((const float*)Matrix1);
 	float32x4x4_t B = vld1q_f32_x4((const float*)Matrix2);
@@ -1977,7 +1977,7 @@ FORCEINLINE bool VectorMatrixInverse(FMatrix44f* DstMatrix, const FMatrix44f* Sr
  * @param MatrixM		FMatrix pointer to the Matrix to apply transform
  * @return VectorRegister4Float = VecP*MatrixM
  */
-FORCEINLINE VectorRegister4Float VectorTransformVector(const VectorRegister4Float& VecP, const FMatrix44f* MatrixM )
+FORCEINLINE VectorRegister4Float VectorTransformVector(VectorRegister4Float VecP, const FMatrix44f* MatrixM )
 {
 	float32x4x4_t M = vld1q_f32_x4((const float*)MatrixM);
 	VectorRegister4Float Result;
@@ -1990,7 +1990,7 @@ FORCEINLINE VectorRegister4Float VectorTransformVector(const VectorRegister4Floa
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Float VectorTransformVector(const VectorRegister4Float& VecP, const FMatrix44d* MatrixM)
+FORCEINLINE VectorRegister4Float VectorTransformVector(VectorRegister4Float VecP, const FMatrix44d* MatrixM)
 {
 	float64x2x4_t M1 = vld1q_f64_x4((const double*)MatrixM);
 	float64x2x4_t M2 = vld1q_f64_x4(((const double*)MatrixM) + 8);
@@ -2010,7 +2010,7 @@ FORCEINLINE VectorRegister4Float VectorTransformVector(const VectorRegister4Floa
 	return MakeVectorRegisterFloatFromDouble(Result);
 }
 
-FORCEINLINE VectorRegister4Double VectorTransformVector(const VectorRegister4Double& VecP, const FMatrix44d* MatrixM)
+FORCEINLINE VectorRegister4Double VectorTransformVector(VectorRegister4Double VecP, const FMatrix44d* MatrixM)
 {
 	float64x2x4_t M1 = vld1q_f64_x4((const double*)MatrixM);
 	float64x2x4_t M2 = vld1q_f64_x4(((const double*)MatrixM) + 8);
@@ -2037,7 +2037,7 @@ FORCEINLINE VectorRegister4Double VectorTransformVector(const VectorRegister4Dou
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( min(Vec1.x,Vec2.x), min(Vec1.y,Vec2.y), min(Vec1.z,Vec2.z), min(Vec1.w,Vec2.w) )
  */
-FORCEINLINE VectorRegister4Float VectorMin( VectorRegister4Float Vec1, VectorRegister4Float Vec2 )
+FORCEINLINE VectorRegister4Float VectorMin(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return vminq_f32( Vec1, Vec2 );
 }
@@ -2057,7 +2057,7 @@ FORCEINLINE VectorRegister4Double VectorMin(VectorRegister4Double Vec1, VectorRe
  * @param Vec2	2nd vector
  * @return		VectorRegister4Float( max(Vec1.x,Vec2.x), max(Vec1.y,Vec2.y), max(Vec1.z,Vec2.z), max(Vec1.w,Vec2.w) )
  */
-FORCEINLINE VectorRegister4Float VectorMax( VectorRegister4Float Vec1, VectorRegister4Float Vec2 )
+FORCEINLINE VectorRegister4Float VectorMax(VectorRegister4Float Vec1, VectorRegister4Float Vec2)
 {
 	return vmaxq_f32( Vec1, Vec2 );
 }
@@ -2077,12 +2077,12 @@ FORCEINLINE VectorRegister4Double VectorMax(VectorRegister4Double Vec1, VectorRe
  * @param VecW		Source register for ___W (note: the fourth component is used, not the first)
  * @return			VectorRegister4Float(VecXYZ.x, VecXYZ.y, VecXYZ.z, VecW.w)
  */
-FORCEINLINE VectorRegister4Float VectorMergeVecXYZ_VecW(const VectorRegister4Float& VecXYZ, const VectorRegister4Float& VecW)
+FORCEINLINE VectorRegister4Float VectorMergeVecXYZ_VecW(VectorRegister4Float VecXYZ, VectorRegister4Float VecW)
 {
 	return vsetq_lane_f32(vgetq_lane_f32(VecW, 3), VecXYZ, 3);
 }
 
-FORCEINLINE VectorRegister4Double VectorMergeVecXYZ_VecW(const VectorRegister4Double& VecXYZ, const VectorRegister4Double& VecW)
+FORCEINLINE VectorRegister4Double VectorMergeVecXYZ_VecW(VectorRegister4Double VecXYZ, VectorRegister4Double VecW)
 {
 	VectorRegister4Double Res;
 	Res.XY = VecXYZ.XY;
@@ -2096,7 +2096,7 @@ FORCEINLINE VectorRegister4Double VectorMergeVecXYZ_VecW(const VectorRegister4Do
  * @param Ptr			Unaligned memory pointer to the 4 uint8s.
  * @return				VectorRegister4Float( float(Ptr[0]), float(Ptr[1]), float(Ptr[2]), float(Ptr[3]) )
  */
-FORCEINLINE VectorRegister4Float VectorLoadByte4( const void* Ptr )
+FORCEINLINE VectorRegister4Float VectorLoadByte4(const void* Ptr)
 {
 	uint8x8_t AsUInt8 = vreinterpret_u8_u32(vld1_dup_u32((const uint32*)Ptr));
 	uint16x8_t AsUInt16 = vmovl_u8(AsUInt8);
@@ -2124,7 +2124,7 @@ FORCEINLINE VectorRegister4Float VectorLoadSignedByte4(const void* Ptr)
  * @param Ptr			Unaligned memory pointer to the 4 uint8s.
  * @return				VectorRegister4Float( float(Ptr[3]), float(Ptr[2]), float(Ptr[1]), float(Ptr[0]) )
  */
-FORCEINLINE VectorRegister4Float VectorLoadByte4Reverse( const uint8* Ptr )
+FORCEINLINE VectorRegister4Float VectorLoadByte4Reverse(const uint8* Ptr)
 {
 	uint8x8_t AsUInt8 = vrev32_u8(vreinterpret_u8_u32(vld1_dup_u32((const uint32*)Ptr)));
 	uint16x8_t AsUInt16 = vmovl_u8(AsUInt8);
@@ -2138,7 +2138,7 @@ FORCEINLINE VectorRegister4Float VectorLoadByte4Reverse( const uint8* Ptr )
  * @param Vec			Vector containing 4 floats
  * @param Ptr			Unaligned memory pointer to store the 4 uint8s.
  */
-FORCEINLINE void VectorStoreByte4( VectorRegister4Float Vec, void* Ptr )
+FORCEINLINE void VectorStoreByte4(VectorRegister4Float Vec, void* Ptr)
 {
 	uint32x4_t AsUInt32 = vcvtq_u32_f32(Vec); // Saturates (clamps) to [0,2^32 - 1]
 	uint16x4_t AsUInt16 = vqmovn_u32(AsUInt32); // Saturates further to [0,2^16 - 1]
@@ -2167,7 +2167,7 @@ FORCEINLINE void VectorStoreSignedByte4(VectorRegister4Float Vec, void* Ptr)
  * @param Ptr			Memory pointer to store the 4 fp16's.
  */
 template <bool bAligned>
-FORCEINLINE void VectorStoreHalf4(VectorRegister4Float Vec, void* RESTRICT Ptr)
+FORCEINLINE void VectorStoreHalf4(VectorRegister4Float Vec, void* Ptr)
 {
 	float16x4_t f16x4 = vcvt_f16_f32(Vec);
 	vst1_u8((uint8_t*)Ptr, f16x4);
@@ -2198,7 +2198,7 @@ FORCEINLINE VectorRegister4Float VectorLoadURGB10A2N(void* Ptr)
 * @param Vec			Vector containing 4 FLOATs
 * @param Ptr			Unaligned memory pointer to store the packed RGB10A2(4 bytes).
 */
-FORCEINLINE void VectorStoreURGB10A2N(const VectorRegister4Float& Vec, void* Ptr)
+FORCEINLINE void VectorStoreURGB10A2N(VectorRegister4Float Vec, void* Ptr)
 {
 	union U { 
 		VectorRegister4Float V; float F[4]; 
@@ -2315,7 +2315,7 @@ FORCEINLINE void VectorSetControlRegister(uint32_t ControlStatus)
 * @param Quat2	Pointer to the second quaternion
 * @return Quat1 * Quat2
 */
-FORCEINLINE VectorRegister4Float VectorQuaternionMultiply2( const VectorRegister4Float& Quat1, const VectorRegister4Float& Quat2 )
+FORCEINLINE VectorRegister4Float VectorQuaternionMultiply2(VectorRegister4Float Quat1, VectorRegister4Float Quat2)
 {
 	VectorRegister4Float Result = VectorMultiply(VectorReplicate(Quat1, 3), Quat2);
 	Result = VectorMultiplyAdd( VectorMultiply(VectorReplicate(Quat1, 0), VectorSwizzle(Quat2, 3,2,1,0)), GlobalVectorConstants::QMULTI_SIGN_MASK0, Result);
@@ -2325,7 +2325,7 @@ FORCEINLINE VectorRegister4Float VectorQuaternionMultiply2( const VectorRegister
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Double VectorQuaternionMultiply2(const VectorRegister4Double& Quat1, const VectorRegister4Double& Quat2)
+FORCEINLINE VectorRegister4Double VectorQuaternionMultiply2(VectorRegister4Double Quat1, VectorRegister4Double Quat2)
 {
 	VectorRegister4Double Result = VectorMultiply(VectorReplicate(Quat1, 3), Quat2);
 	Result = VectorMultiplyAdd(VectorMultiply(VectorReplicate(Quat1, 0), VectorSwizzle(Quat2, 3, 2, 1, 0)), GlobalVectorConstants::DOUBLE_QMULTI_SIGN_MASK0, Result);
@@ -2362,7 +2362,7 @@ FORCEINLINE void VectorQuaternionMultiply(VectorRegister4Double* RESTRICT Result
 * @param VCosAngles	VectorRegister4Float Pointer to where the Cos result should be stored
 * @param VAngles VectorRegister4Float Pointer to the input angles 
 */
-FORCEINLINE void VectorSinCos(  VectorRegister4Float* RESTRICT VSinAngles, VectorRegister4Float* RESTRICT VCosAngles, const VectorRegister4Float* RESTRICT VAngles )
+FORCEINLINE void VectorSinCos(VectorRegister4Float* RESTRICT VSinAngles, VectorRegister4Float* RESTRICT VCosAngles, const VectorRegister4Float* RESTRICT VAngles)
 {	
 	// Map to [-pi, pi]
 	// X = A - 2pi * round(A/2pi)
@@ -2416,7 +2416,7 @@ FORCEINLINE void VectorSinCos(  VectorRegister4Float* RESTRICT VSinAngles, Vecto
 }
 
 // Returns true if the vector contains a component that is either NAN or +/-infinite.
-inline bool VectorContainsNaNOrInfinite(const VectorRegister4Float& Vec)
+inline bool VectorContainsNaNOrInfinite(VectorRegister4Float Vec)
 {
 	// https://en.wikipedia.org/wiki/IEEE_754-1985
 	// Infinity is represented with all exponent bits set, with the correct sign bit.
@@ -2439,7 +2439,7 @@ inline bool VectorContainsNaNOrInfinite(const VectorRegister4Float& Vec)
 	return vgetq_lane_u32((uint32x4_t)vqtbx1q_u8(res, res, Table), 0) != 0;
 }
 
-inline bool VectorContainsNaNOrInfinite(const VectorRegister4Double& Vec)
+inline bool VectorContainsNaNOrInfinite(VectorRegister4Double Vec)
 {
 	// https://en.wikipedia.org/wiki/IEEE_754-1985
 	// Infinity is represented with all exponent bits set, with the correct sign bit.
@@ -2466,111 +2466,111 @@ inline bool VectorContainsNaNOrInfinite(const VectorRegister4Double& Vec)
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorExp(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorExp(VectorRegister4Float X)
 {
 	AlignedFloat4 Val(X);
 	return MakeVectorRegister(FMath::Exp(Val[0]), FMath::Exp(Val[1]), FMath::Exp(Val[2]), FMath::Exp(Val[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorExp(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorExp(VectorRegister4Double X)
 {
 	AlignedDouble4 Val(X);
 	return MakeVectorRegister(FMath::Exp(Val[0]), FMath::Exp(Val[1]), FMath::Exp(Val[2]), FMath::Exp(Val[3]));
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorExp2(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorExp2(VectorRegister4Float X)
 {
 	AlignedFloat4 Val(X);
 	return MakeVectorRegister(FMath::Exp2(Val[0]), FMath::Exp2(Val[1]), FMath::Exp2(Val[2]), FMath::Exp2(Val[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorExp2(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorExp2(VectorRegister4Double X)
 {
 	AlignedDouble4 Val(X);
 	return MakeVectorRegister(FMath::Exp2(Val[0]), FMath::Exp2(Val[1]), FMath::Exp2(Val[2]), FMath::Exp2(Val[3]));
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorLog(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorLog(VectorRegister4Float X)
 {
 	AlignedFloat4 Val(X);
 	return MakeVectorRegister(FMath::Loge(Val[0]), FMath::Loge(Val[1]), FMath::Loge(Val[2]), FMath::Loge(Val[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorLog(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorLog(VectorRegister4Double X)
 {
 	AlignedDouble4 Val(X);
 	return MakeVectorRegister(FMath::Loge(Val[0]), FMath::Loge(Val[1]), FMath::Loge(Val[2]), FMath::Loge(Val[3]));
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorLog2(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorLog2(VectorRegister4Float X)
 {
 	AlignedFloat4 Val(X);
 	return MakeVectorRegister(FMath::Log2(Val[0]), FMath::Log2(Val[1]), FMath::Log2(Val[2]), FMath::Log2(Val[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorLog2(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorLog2(VectorRegister4Double X)
 {
 	AlignedDouble4 Val(X);
 	return MakeVectorRegister(FMath::Log2(Val[0]), FMath::Log2(Val[1]), FMath::Log2(Val[2]), FMath::Log2(Val[3]));
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorTan(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorTan(VectorRegister4Float X)
 {
 	AlignedFloat4 Val(X);
 	return MakeVectorRegister(FMath::Tan(Val[0]), FMath::Tan(Val[1]), FMath::Tan(Val[2]), FMath::Tan(Val[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorTan(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorTan(VectorRegister4Double X)
 {
 	AlignedDouble4 Val(X);
 	return MakeVectorRegister(FMath::Tan(Val[0]), FMath::Tan(Val[1]), FMath::Tan(Val[2]), FMath::Tan(Val[3]));
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorASin(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorASin(VectorRegister4Float X)
 {
 	AlignedFloat4 Val(X);
 	return MakeVectorRegister(FMath::Asin(Val[0]), FMath::Asin(Val[1]), FMath::Asin(Val[2]), FMath::Asin(Val[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorASin(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorASin(VectorRegister4Double X)
 {
 	AlignedDouble4 Val(X);
 	return MakeVectorRegister(FMath::Asin(Val[0]), FMath::Asin(Val[1]), FMath::Asin(Val[2]), FMath::Asin(Val[3]));
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorACos(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorACos(VectorRegister4Float X)
 {
 	AlignedFloat4 Val(X);
 	return MakeVectorRegister(FMath::Acos(Val[0]), FMath::Acos(Val[1]), FMath::Acos(Val[2]), FMath::Acos(Val[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorACos(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorACos(VectorRegister4Double X)
 {
 	AlignedDouble4 Val(X);
 	return MakeVectorRegister(FMath::Acos(Val[0]), FMath::Acos(Val[1]), FMath::Acos(Val[2]), FMath::Acos(Val[3]));
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorATan(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorATan(VectorRegister4Float X)
 {
 	AlignedFloat4 Val(X);
 	return MakeVectorRegister(FMath::Atan(Val[0]), FMath::Atan(Val[1]), FMath::Atan(Val[2]), FMath::Atan(Val[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorATan(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorATan(VectorRegister4Double X)
 {
 	AlignedDouble4 Val(X);
 	return MakeVectorRegister(FMath::Atan(Val[0]), FMath::Atan(Val[1]), FMath::Atan(Val[2]), FMath::Atan(Val[3]));
 }
 
 //TODO: Vectorize
-FORCEINLINE VectorRegister4Float VectorATan2(const VectorRegister4Float& X, const VectorRegister4Float& Y)
+FORCEINLINE VectorRegister4Float VectorATan2(VectorRegister4Float X, VectorRegister4Float Y)
 {
 	AlignedFloat4 ValX(X);
 	AlignedFloat4 ValY(Y);
@@ -2581,7 +2581,7 @@ FORCEINLINE VectorRegister4Float VectorATan2(const VectorRegister4Float& X, cons
 							  FMath::Atan2(ValX[3], ValY[3]));
 }
 
-FORCEINLINE VectorRegister4Double VectorATan2(const VectorRegister4Double& X, const VectorRegister4Double& Y)
+FORCEINLINE VectorRegister4Double VectorATan2(VectorRegister4Double X, VectorRegister4Double Y)
 {
 	AlignedDouble4 ValX(X);
 	AlignedDouble4 ValY(Y);
@@ -2592,12 +2592,12 @@ FORCEINLINE VectorRegister4Double VectorATan2(const VectorRegister4Double& X, co
 							  FMath::Atan2(ValX[3], ValY[3]));
 }
 
-FORCEINLINE VectorRegister4Float VectorCeil(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorCeil(VectorRegister4Float X)
 {
 	return vrndpq_f32(X);
 }
 
-FORCEINLINE VectorRegister4Double VectorCeil(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorCeil(VectorRegister4Double X)
 {
 	VectorRegister4Double Result;
 	Result.XY = vrndpq_f64(X.XY);
@@ -2605,12 +2605,12 @@ FORCEINLINE VectorRegister4Double VectorCeil(const VectorRegister4Double& X)
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Float VectorFloor(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorFloor(VectorRegister4Float X)
 {
 	return vrndmq_f32(X);
 }
 
-FORCEINLINE VectorRegister4Double VectorFloor(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorFloor(VectorRegister4Double X)
 {
 	VectorRegister4Double Result;
 	Result.XY = vrndmq_f64(X.XY);
@@ -2618,12 +2618,12 @@ FORCEINLINE VectorRegister4Double VectorFloor(const VectorRegister4Double& X)
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Float VectorTruncate(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorTruncate(VectorRegister4Float X)
 {
 	return vrndq_f32(X);
 }
 
-FORCEINLINE VectorRegister4Double VectorTruncate(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorTruncate(VectorRegister4Double X)
 {
 	VectorRegister4Double Result;
 	Result.XY = vrndq_f64(X.XY);
@@ -2631,7 +2631,7 @@ FORCEINLINE VectorRegister4Double VectorTruncate(const VectorRegister4Double& X)
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Float VectorMod(const VectorRegister4Float& X, const VectorRegister4Float& Y)
+FORCEINLINE VectorRegister4Float VectorMod(VectorRegister4Float X, VectorRegister4Float Y)
 {
 	// Check against invalid divisor
 	VectorRegister4Float InvalidDivisorMask = VectorCompareLE(VectorAbs(Y), GlobalVectorConstants::SmallNumber);
@@ -2648,7 +2648,7 @@ FORCEINLINE VectorRegister4Float VectorMod(const VectorRegister4Float& X, const 
 	return Result;
 }
 
-FORCEINLINE VectorRegister4Double VectorMod(const VectorRegister4Double& X, const VectorRegister4Double& Y)
+FORCEINLINE VectorRegister4Double VectorMod(VectorRegister4Double X, VectorRegister4Double Y)
 {
 	// Check against invalid divisor
 	VectorRegister4Double InvalidDivisorMask = VectorCompareLE(VectorAbs(Y), GlobalVectorConstants::DoubleSmallNumber);
@@ -2665,25 +2665,25 @@ FORCEINLINE VectorRegister4Double VectorMod(const VectorRegister4Double& X, cons
 	return DoubleResult;
 }
 
-FORCEINLINE VectorRegister4Float VectorSign(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorSign(VectorRegister4Float X)
 {
 	VectorRegister4Float Mask = VectorCompareGE(X, GlobalVectorConstants::FloatZero);
 	return VectorSelect(Mask, GlobalVectorConstants::FloatOne, GlobalVectorConstants::FloatMinusOne);
 }
 
-FORCEINLINE VectorRegister4Double VectorSign(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorSign(VectorRegister4Double X)
 {
 	VectorRegister4Double Mask = VectorCompareGE(X, GlobalVectorConstants::DoubleZero);
 	return VectorSelect(Mask, GlobalVectorConstants::DoubleOne, GlobalVectorConstants::DoubleMinusOne);
 }
 
-FORCEINLINE VectorRegister4Float VectorStep(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorStep(VectorRegister4Float X)
 {
 	VectorRegister4Float Mask = VectorCompareGE(X, GlobalVectorConstants::FloatZero);
 	return VectorSelect(Mask, GlobalVectorConstants::FloatOne, GlobalVectorConstants::FloatZero);
 }
 
-FORCEINLINE VectorRegister4Double VectorStep(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorStep(VectorRegister4Double X)
 {
 	VectorRegister4Double Mask = VectorCompareGE(X, GlobalVectorConstants::DoubleZero);
 	return VectorSelect(Mask, GlobalVectorConstants::DoubleOne, GlobalVectorConstants::DoubleZero);
@@ -2698,7 +2698,7 @@ namespace VectorSinConstantsNEON
 	static const VectorRegister4Float B = MakeVectorRegisterConstant(b, b, b, b);
 }
 
-FORCEINLINE VectorRegister4Float VectorSin(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorSin(VectorRegister4Float X)
 {
 	//Sine approximation using a squared parabola restrained to f(0) = 0, f(PI) = 0, f(PI/2) = 1.
 	//based on a good discussion here http://forum.devmaster.net/t/fast-and-accurate-sine-cosine/9648
@@ -2718,7 +2718,7 @@ FORCEINLINE VectorRegister4Float VectorSin(const VectorRegister4Float& X)
 	return VectorMultiply(Y, VectorAdd(VectorSinConstantsNEON::B, VectorAbs(Y)));
 }
 
-FORCEINLINE VectorRegister4Double VectorSin(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorSin(VectorRegister4Double X)
 {
 	AlignedDouble4 Doubles(X);
 	Doubles[0] = FMath::Sin(Doubles[0]);
@@ -2728,12 +2728,12 @@ FORCEINLINE VectorRegister4Double VectorSin(const VectorRegister4Double& X)
 	return Doubles.ToVectorRegister();
 }
 
-FORCEINLINE VectorRegister4Float VectorCos(const VectorRegister4Float& X)
+FORCEINLINE VectorRegister4Float VectorCos(VectorRegister4Float X)
 {
 	return VectorSin(VectorAdd(X, GlobalVectorConstants::PiByTwo));
 }
 
-FORCEINLINE VectorRegister4Double VectorCos(const VectorRegister4Double& X)
+FORCEINLINE VectorRegister4Double VectorCos(VectorRegister4Double X)
 {
 	AlignedDouble4 Doubles(X);
 	Doubles[0] = FMath::Cos(Doubles[0]);
@@ -2781,7 +2781,7 @@ FORCEINLINE VectorRegister4Float VectorLoadSRGBA16N(const void* Ptr)
 * @param Vec			Vector containing 4 FLOATs
 * @param Ptr			Unaligned memory pointer to store the packed RGBA16(8 bytes).
 */
-FORCEINLINE void VectorStoreURGBA16N(const VectorRegister4Float& Vec, uint16* Out)
+FORCEINLINE void VectorStoreURGBA16N(VectorRegister4Float Vec, uint16* Out)
 {
 	VectorRegister4Float Tmp;
 	Tmp = VectorMax(Vec, VectorZeroFloat());
@@ -2816,7 +2816,7 @@ FORCEINLINE void VectorStoreURGBA16N(const VectorRegister4Float& Vec, uint16* Ou
 #define VectorIntCompareLE(A, B)	vcleq_s32(A,B)
 
 
-FORCEINLINE VectorRegister4Int VectorIntSelect(const VectorRegister4Int& Mask, const VectorRegister4Int& Vec1, const VectorRegister4Int& Vec2)
+FORCEINLINE VectorRegister4Int VectorIntSelect(VectorRegister4Int Mask, VectorRegister4Int Vec1, VectorRegister4Int Vec2)
 {
 	return vbslq_s32(Mask, Vec1, Vec2);
 }
@@ -2835,17 +2835,17 @@ FORCEINLINE VectorRegister4Int VectorIntSelect(const VectorRegister4Int& Mask, c
 
 #define VectorIntToFloat(A) vcvtq_f32_s32(A)
 
-FORCEINLINE VectorRegister4Int VectorFloatToInt(const VectorRegister4Float& A)
+FORCEINLINE VectorRegister4Int VectorFloatToInt(VectorRegister4Float A)
 {
 	return vcvtq_s32_f32(A);
 }
 
-FORCEINLINE VectorRegister4Int VectorFloatToInt(const VectorRegister4Double& A)
+FORCEINLINE VectorRegister4Int VectorFloatToInt(VectorRegister4Double A)
 {
 	return VectorFloatToInt(MakeVectorRegisterFloatFromDouble(A));
 }
 
-FORCEINLINE VectorRegister4Int VectorDoubleToInt(const VectorRegister4Double& Vec)
+FORCEINLINE VectorRegister4Int VectorDoubleToInt(VectorRegister4Double Vec)
 {
 	VectorRegister2Int64 A = vcvtq_s64_f64(Vec.XY);
 	VectorRegister2Int64 B = vcvtq_s64_f64(Vec.ZW);
@@ -2853,7 +2853,7 @@ FORCEINLINE VectorRegister4Int VectorDoubleToInt(const VectorRegister4Double& Ve
 	return vcombine_s32(vqmovn_s64(A), vqmovn_s64(B));
 }
 
-FORCEINLINE VectorRegister4Int VectorShuffleByte4(const VectorRegister4Int& Vec, const VectorRegister4Int& Mask)
+FORCEINLINE VectorRegister4Int VectorShuffleByte4(VectorRegister4Int Vec, VectorRegister4Int Mask)
 {
 	return vqtbl1q_u8(Vec, Mask);
 }
@@ -2900,7 +2900,7 @@ FORCEINLINE VectorRegister4Int VectorShuffleByte4(const VectorRegister4Int& Vec,
 * @param Ptr	Unaligned memory pointer to the 4 int32s
 * @return		VectorRegister4Int(*Ptr, *Ptr, *Ptr, *Ptr)
 */
-#define VectorIntLoad1( Ptr )	                    vld1q_dup_s32((int32*)(Ptr))
+#define VectorIntLoad1(Ptr)							vld1q_dup_s32((int32*)(Ptr))
 #define VectorIntLoad1_16(Ptr)                      vld1q_dup_s16((int16*)(Ptr))
 
 #define VectorIntSet1(F)                            (VectorRegister4Int)vdupq_n_s32(F)
@@ -2915,12 +2915,13 @@ FORCEINLINE VectorRegister4Int VectorShuffleByte4(const VectorRegister4Int& Vec,
 #define VectorShiftRightImmLogical(Vec, ImmAmt)     vshrq_n_u32(Vec, ImmAmt)
 #define VectorRound(Vec)							vrndnq_f32(Vec)
 
-FORCEINLINE VectorRegister4Int VectorRoundToIntHalfToEven(const VectorRegister4Float& Vec)
+FORCEINLINE VectorRegister4Int VectorRoundToIntHalfToEven(VectorRegister4Float Vec)
 {
 	return vcvtnq_s32_f32(Vec);
 }
 
-FORCEINLINE VectorRegister4i VectorIntExpandLow16To32(VectorRegister4i V) {
+FORCEINLINE VectorRegister4i VectorIntExpandLow16To32(VectorRegister4i V)
+{
 	return vmovl_u16(vget_low_u16(V));
 }
 

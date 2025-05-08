@@ -103,11 +103,11 @@ protected:
 	 *
 	 * @param V XYZW components of the quaternion packed into a single VectorRegister4Float
 	 */
-	[[nodiscard]] explicit TQuat(const QuatVectorRegister& V);
+	[[nodiscard]] explicit TQuat(QuatVectorRegister V);
 
 public:
 
-	[[nodiscard]] FORCEINLINE static TQuat<T> MakeFromVectorRegister(const QuatVectorRegister& V)
+	[[nodiscard]] FORCEINLINE static TQuat<T> MakeFromVectorRegister(QuatVectorRegister V)
 	{
 		return TQuat<T>(V);
 	}
@@ -882,7 +882,7 @@ FORCEINLINE TQuat<T>::TQuat(T InX, T InY, T InZ, T InW)
 }
 
 template<typename T>
-FORCEINLINE TQuat<T>::TQuat(const QuatVectorRegister& V)
+FORCEINLINE TQuat<T>::TQuat(QuatVectorRegister V)
 {
 	VectorStoreAligned(V, this);
 	DiagnosticCheckNaN();
@@ -1041,8 +1041,7 @@ FORCEINLINE TQuat<T> TQuat<T>::operator*=(const TQuat<T>& Q)
 {
 	QuatVectorRegister A = VectorLoadAligned(this);
 	QuatVectorRegister B = VectorLoadAligned(&Q);
-	QuatVectorRegister Result;
-	VectorQuaternionMultiply(&Result, &A, &B);
+	QuatVectorRegister Result = VectorQuaternionMultiply2(A, B);
 	VectorStoreAligned(Result, this);
 
 	DiagnosticCheckNaN();

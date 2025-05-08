@@ -14,7 +14,7 @@
 // Long-term, we should only have one set of constexpr make functions without the Constant suffix.
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FORCEINLINE constexpr VectorRegister4Double MakeVectorRegisterDoubleConstant(const VectorRegister2Double& XY, const VectorRegister2Double& ZW)
+FORCEINLINE constexpr VectorRegister4Double MakeVectorRegisterDoubleConstant(VectorRegister2Double XY, VectorRegister2Double ZW)
 {
 	return VectorRegister4Double(XY, ZW, VectorRegisterConstInit{});
 }

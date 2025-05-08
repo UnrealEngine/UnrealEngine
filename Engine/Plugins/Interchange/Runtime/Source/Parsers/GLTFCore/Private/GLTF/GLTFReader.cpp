@@ -19,8 +19,6 @@
 
 #include "GenericPlatform/GenericPlatformHttp.h"
 
-#include "Math/UnrealMathVectorConstants.h"
-
 
 #define LOCTEXT_NAMESPACE "InterchangeGLTFReader"
 

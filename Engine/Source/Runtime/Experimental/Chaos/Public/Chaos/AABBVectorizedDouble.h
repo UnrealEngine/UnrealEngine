@@ -5,7 +5,6 @@
 #include "Chaos/Core.h"
 #include "ChaosArchive.h"
 #include "Math/VectorRegister.h"
-#include "Math/UnrealMathVectorConstants.h"
 #include "Chaos/VectorUtility.h"
 
 
