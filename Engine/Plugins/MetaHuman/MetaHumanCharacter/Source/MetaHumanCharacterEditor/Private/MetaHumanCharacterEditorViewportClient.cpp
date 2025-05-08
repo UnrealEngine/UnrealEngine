@@ -370,6 +370,8 @@ void FMetaHumanCharacterViewportClient::SetViewportWidget(const TWeakPtr<SEditor
 
 void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText& Title, const TArray<TPair<FText, FText>>& Infos, const FDrawInfoOptions& InDrawInfoOptions) const
 {
+	const float DPIInvScale = InCanvas->GetDPIScale() > 0 ? (1.0f / InCanvas->GetDPIScale()) : 1.0f;
+
 	const int32 X = InDrawInfoOptions.TopCenter.X;
 	int32 Y = InDrawInfoOptions.TopCenter.Y;
 	const int32 Padding = InDrawInfoOptions.Padding;
@@ -380,7 +382,7 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 		TextItem.SetColor(FLinearColor::Transparent);
 		InCanvas->DrawItem(TextItem);
 		TextItem.SetColor(FLinearColor::White);
-		TextItem.Position.X -= TextItem.DrawnSize.X;
+		TextItem.Position.X -= TextItem.DrawnSize.X * DPIInvScale;
 		InCanvas->DrawItem(TextItem);
 	}
 	else
@@ -388,7 +390,7 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 		InCanvas->DrawItem(TextItem);
 	}
 
-	Y += TextItem.DrawnSize.Y + Padding;
+	Y += TextItem.DrawnSize.Y * DPIInvScale + Padding;
 
 	for (const TPair<FText, FText>& Info : Infos)
 	{
@@ -396,14 +398,14 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 		FCanvasTextItem TextItemKey(FVector2D(X, Y), Key, GEngine->GetSmallFont(), FLinearColor::Transparent);
 		
 		InCanvas->DrawItem(TextItemKey);
-		TextItemKey.Position.X -= TextItemKey.DrawnSize.X;
+		TextItemKey.Position.X -= TextItemKey.DrawnSize.X * DPIInvScale;
 		TextItemKey.SetColor(FLinearColor::Gray);
 		InCanvas->DrawItem(TextItemKey);
 
 		FCanvasTextItem TextItemValue(FVector2D(X, Y), Info.Get<1>(), GEngine->GetSmallFont(), FLinearColor::Gray);
 		InCanvas->DrawItem(TextItemValue);
 
-		Y += TextItem.DrawnSize.Y + Padding;
+		Y += TextItem.DrawnSize.Y * DPIInvScale + Padding;
 	}
 }
 
@@ -411,11 +413,11 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 {
 	FEditorViewportClient::Draw(InViewport, InCanvas);
 
-	if (InCanvas)
+	const UMetaHumanCharacter* Character = WeakCharacter.Get();
+	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	if (InCanvas && Character && Subsystem && Character->ViewportSettings.bShowViewportOverlays)
 	{
-		const UMetaHumanCharacter* Character = WeakCharacter.Get();
-		const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-		if (Character && Subsystem && Character->ViewportSettings.bShowViewportOverlays)
 		{
 			const int32 X = 20;
 			const int32 Y = 20;
@@ -445,7 +447,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			FText TextureSourcesKey = LOCTEXT("TextureSourcesKey", "Texture Sources");
 			FInt32Point FaceResolution = Character->GetSynthesizedFaceTexturesResolution(EFaceTextureType::Basecolor);
 			FInt32Point BodyResolution = Character->GetSynthesizedBodyTexturesResolution(EBodyTextureType::Body_Basecolor);
-			
+
 			FText TextureSourcesAvailable = LOCTEXT("TextureSourcesAvailable", "Available");
 			FText TextureSourcesUnavailable = LOCTEXT("TextureSourcesUnavailable", "Unavailable");
 			FText FaceTextValue = TextureSourcesUnavailable;
@@ -477,11 +479,11 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			FText BodyTypeTextKey = LOCTEXT("BodyTypeKey", "Body Type");
 			FText BodyTypeTextValue = (Character->bFixedBodyType) ? LOCTEXT("BodyTypeValueFixed", "Fixed") : LOCTEXT("BodyTypeValueParametric", "Parametric");
 			StatusInfos.Add(TPair<FText, FText>(BodyTypeTextKey, BodyTypeTextValue));
-			
+
 			FDrawInfoOptions DrawInfoOptions;
 			DrawInfoOptions.bTitleLeft = true;
-			DrawInfoOptions.TopCenter.X = 120 * InCanvas->GetDPIScale();
-			DrawInfoOptions.TopCenter.Y = 20 * InCanvas->GetDPIScale();
+			DrawInfoOptions.TopCenter.X = 120;
+			DrawInfoOptions.TopCenter.Y = 20;
 			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status"), StatusInfos, DrawInfoOptions);
 		}
 
@@ -489,8 +491,8 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 		{
 			FDrawInfoOptions DrawInfoOptions;
 			DrawInfoOptions.bTitleLeft = false;
-			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale() - 120 * InCanvas->GetDPIScale();
-			DrawInfoOptions.TopCenter.Y = 20 * InCanvas->GetDPIScale();
+			DrawInfoOptions.TopCenter.X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale()  - 120;
+			DrawInfoOptions.TopCenter.Y = 20;
 			DrawInfos(InCanvas, LOCTEXT("ShortcutsTitle", "Shortcuts"), Shortcuts, DrawInfoOptions);
 		}
 	}
