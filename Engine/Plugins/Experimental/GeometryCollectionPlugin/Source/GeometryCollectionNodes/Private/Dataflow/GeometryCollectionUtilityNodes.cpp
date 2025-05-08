@@ -151,13 +151,37 @@ namespace UE::Dataflow::Convex
 				N = NumSpheres / CMaxNumberOfSpheres;
 			}
 
+			float MinRadius = FLT_MAX, MaxRadius = -FLT_MAX;
 			for (int32 Idx = 0; Idx < NumSpheres; ++Idx)
 			{
 				if (Idx % N == 0)
 				{
-					if (SphereCoveringDebugDrawRenderSettings.bRandomizeColor)
+					const float Radius = OutSpheres.Spheres.GetRadius(Idx);
+
+					if (Radius < MinRadius)
+					{
+						MinRadius = Radius;
+					}
+					else if (Radius > MaxRadius)
+					{
+							MaxRadius = Radius;
+					}
+				}
+			}
+
+			for (int32 Idx = 0; Idx < NumSpheres; ++Idx)
+			{
+				if (Idx % N == 0)
+				{
+					if (SphereCoveringDebugDrawRenderSettings.ColorMethod == EDataflowSphereCoveringColorMethod::Random)
 					{
 						DataflowRenderingInterface.SetColor(UE::Dataflow::Convex::GetRandomColor(SphereCoveringDebugDrawRenderSettings.ColorRandomSeed + 7, Idx));
+					}
+					else if (SphereCoveringDebugDrawRenderSettings.ColorMethod == EDataflowSphereCoveringColorMethod::ColorByRadius)
+					{
+						float Progress = (OutSpheres.Spheres.GetRadius(Idx) - MinRadius) / (MaxRadius - MinRadius);
+						FLinearColor Color = FLinearColor::LerpUsingHSV(SphereCoveringDebugDrawRenderSettings.ColorA, SphereCoveringDebugDrawRenderSettings.ColorB, Progress);
+						DataflowRenderingInterface.SetColor(Color);
 					}
 
 					DataflowRenderingInterface.DrawSphere(OutSpheres.Spheres.GetCenter(Idx), OutSpheres.Spheres.GetRadius(Idx));

@@ -107,6 +107,14 @@ struct FDataflowNodeDebugDrawSettings
 /**
  * SphereCovering DebugDraw basic common settings
  */
+UENUM(BlueprintType)
+enum class EDataflowSphereCoveringColorMethod : uint8
+{
+	Single UMETA(DisplayName = "Single Color"),
+	ColorByRadius UMETA(DisplayName = "Color by Radius"),
+	Random UMETA(DisplayName = "Random Colors"),
+};
+
 USTRUCT()
 struct FDataflowNodeSphereCoveringDebugDrawSettings
 {
@@ -122,19 +130,24 @@ struct FDataflowNodeSphereCoveringDebugDrawSettings
 	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (EditCondition = "RenderType==EDataflowDebugDrawRenderType::Shaded", EditConditionHides));
 	bool bTranslucent = true;
 
-	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
-	FLinearColor Color = FLinearColor::Red;
-
 	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (ClampMin = "0.1", ClampMax = "10.0"));
 	float LineWidthMultiplier = .25f;
 
-	/** Randomize color per sphere */
-	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering")
-	bool bRandomizeColor = false;
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
+	EDataflowSphereCoveringColorMethod ColorMethod = EDataflowSphereCoveringColorMethod::Single;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (EditCondition = "ColorMethod == EDataflowSphereCoveringColorMethod::Single", EditConditionHides));
+	FLinearColor Color = FLinearColor::Red;
 
 	/** Random seed */
-	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (ClampMin = "0", EditCondition = "bRandomizeColor==true", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (ClampMin = "0", EditCondition = "ColorMethod == EDataflowSphereCoveringColorMethod::Random", EditConditionHides))
 	int32 ColorRandomSeed = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (EditCondition = "ColorMethod == EDataflowSphereCoveringColorMethod::ColorByRadius", EditConditionHides));
+	FLinearColor ColorA = FLinearColor::Red;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (EditCondition = "ColorMethod == EDataflowSphereCoveringColorMethod::ColorByRadius", EditConditionHides));
+	FLinearColor ColorB = FLinearColor::Blue;
 };
 
 static void SetWireframeRender(IDataflowDebugDrawInterface& DataflowRenderingInterface)

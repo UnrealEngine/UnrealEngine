@@ -43,6 +43,7 @@
 #if WITH_EDITOR
 #include "Dataflow/DataflowRenderingViewMode.h"
 #endif
+#include "Dataflow/GeometryCollectionUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionNodes)
 
@@ -1008,41 +1009,14 @@ void FProximityDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflo
 		{
 			const FManagedArrayCollection& OutCollection = Output->GetValue(Context, Collection);
 
-			DataflowRenderingInterface.SetLineWidth(LineWidthMultiplier);
-			DataflowRenderingInterface.SetWireframe(true);
-			DataflowRenderingInterface.SetWorldPriority();
-			DataflowRenderingInterface.SetColor(Color);
-
-			if (OutCollection.HasAttribute("Proximity", FGeometryCollection::GeometryGroup) &&
-				OutCollection.HasAttribute("BoundingBox", FGeometryCollection::GeometryGroup))
-			{
-				const TManagedArray<TSet<int32>>& Proximity = OutCollection.GetAttribute<TSet<int32>>("Proximity", FGeometryCollection::GeometryGroup);
-				const TManagedArray<FBox>& BoundingBox = OutCollection.GetAttribute<FBox>("BoundingBox", FGeometryCollection::GeometryGroup);
-
-				const int32 NumGeometry = OutCollection.NumElements(FGeometryCollection::GeometryGroup);
-				for (int32 Idx = 0; Idx < NumGeometry; ++Idx)
-				{
-					if (Proximity[Idx].Num() > 0)
-					{
-						const FVector Center = BoundingBox[Idx].GetCenter();
-
-						if (bRandomizeColor)
-						{
-							DataflowRenderingInterface.SetColor(UE::Dataflow::Color::GetRandomColor(ColorRandomSeed + 17, Idx));
-						}
-
-						DataflowRenderingInterface.DrawSphere(Center, 1.f);
-
-						for (int32 IdxOther : Proximity[Idx])
-						{
-							const FVector CenterOther = BoundingBox[IdxOther].GetCenter();
-
-							DataflowRenderingInterface.DrawSphere(CenterOther, 1.f);
-							DataflowRenderingInterface.DrawLine(Center, CenterOther);
-						}
-					}
-				}
-			}
+			UE::Dataflow::Utils::DebugDrawProximity(DataflowRenderingInterface,
+				OutCollection,
+				Color,
+				LineWidthMultiplier,
+				CenterSize,
+				CenterColor,
+				bRandomizeColor,
+				ColorRandomSeed);
 		}
 	}
 }

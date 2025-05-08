@@ -1295,6 +1295,12 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ClampMin = "0.1", ClampMax = "10.0"));
 	float LineWidthMultiplier = 2.f;
 
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
+	FLinearColor CenterColor = FLinearColor::Blue;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering");
+	float CenterSize = 12.f;
+
 	/** Randomize color per connection */
 	UPROPERTY(EditAnywhere, Category = "Debug Draw")
 	bool bRandomizeColor = false;
