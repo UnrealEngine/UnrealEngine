@@ -6,7 +6,7 @@
 
 
 // Change this to force recompilation of all volumetric cloud material shaders
-#pragma message("UESHADERMETADATA_VERSION 046409B1-EC51-4A31-AD82-2E8D54C0DA6A")
+#pragma message("UESHADERMETADATA_VERSION 849A6B91-7442-4D77-AA37-77C896193CD5")
 
 
 #include "Common.ush"
