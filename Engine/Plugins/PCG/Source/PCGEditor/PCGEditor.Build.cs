@@ -54,6 +54,7 @@ namespace UnrealBuildTool.Rules
 					"KismetWidgets",
 					"PCG",
 					"PropertyEditor",
+					"RHI",
 					"RenderCore",
 					"Slate",
 					"SlateCore",

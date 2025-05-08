@@ -2,6 +2,8 @@
 
 #include "DataVisualizations/PCGBaseTextureDataVisualization.h"
 
+#include "DataVisualizations/PCGVisualizationTexture2D.h"
+
 #include "Data/PCGTextureData.h"
 
 #include "AdvancedPreviewScene.h"
@@ -42,15 +44,39 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 			return;
 		}
 
-		if (WeakData->GetTextureResourceType() != EPCGTextureResourceType::TextureObject)
+		TObjectPtr<UTexture> Texture = nullptr;
+		bool bIsTextureArray = false;
+
+		if (WeakData->GetTextureResourceType() == EPCGTextureResourceType::TextureObject)
 		{
-			// @todo_pcg: Need to create a dynamic UTexture asset from an exported buffer handle in order to support EPCGTextureResourceType::ExportedTexture
-			UE_LOG(LogPCG, Verbose, TEXT("Texture data uses an unsupported resource type for data viewport visualization."));
+			Texture = WeakData->GetTexture();
+			bIsTextureArray = WeakData->GetTextureRHI() && WeakData->GetTextureRHI()->GetDesc().Dimension == ETextureDimension::Texture2DArray;
+		}
+		else if (WeakData->GetTextureResourceType() == EPCGTextureResourceType::ExportedTexture)
+		{
+			Texture = UPCGVisualizationTexture2D::Create(WeakData);
+			OutManagedResources.Add(Texture);
+		}
+		else
+		{
+			UE_LOG(LogPCG, Error, TEXT("Texture data uses an unsupported resource type for data viewport visualization."));
+			return;
 		}
 
 		UMaterialInterface* DebugMaterial = Cast<UMaterialInterface>(InResources[1]);
 		UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(DebugMaterial, GetTransientPackage());
-		MaterialInstance->SetTextureParameterValue(FName(TEXT("DebugTexture")), WeakData->GetTexture());
+
+		if (bIsTextureArray)
+		{
+			MaterialInstance->SetTextureParameterValue(FName(TEXT("DebugTextureArray")), Texture);
+			MaterialInstance->SetScalarParameterValue(FName(TEXT("SliceIndex")), WeakData->GetTextureSlice());
+			MaterialInstance->SetScalarParameterValue(FName(TEXT("UseTextureArray")), 1.0f);
+		}
+		else
+		{
+			MaterialInstance->SetTextureParameterValue(FName(TEXT("DebugTexture")), Texture);
+		}
+
 		OutManagedResources.Add(MaterialInstance);
 
 		TObjectPtr<UStaticMeshComponent> MeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
