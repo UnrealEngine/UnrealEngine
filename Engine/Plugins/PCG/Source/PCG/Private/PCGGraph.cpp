@@ -107,7 +107,7 @@ namespace PCGGraphUtils
 			return false;
 		}
 
-		InSourcePropertyDesc->CachedProperty->ExportText_Direct(OutValueString, InSourceInstance.GetValue().GetMemory(), InSourceInstance.GetValue().GetMemory(), nullptr, PPF_None);
+		InSourcePropertyDesc->CachedProperty->ExportText_InContainer(0, OutValueString, InSourceInstance.GetValue().GetMemory(), InSourceInstance.GetValue().GetMemory(), nullptr, PPF_None);
 		return true;
 	}
 #endif // WITH_EDITOR
