@@ -6,6 +6,7 @@
 #include "Algo/ForEach.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
+#include "CoreGlobals.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Logging/LogMacros.h"
 #include "MetasoundDocumentInterface.h"
@@ -373,7 +374,10 @@ bool FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag(const struct FPr
 		}
 	}
 
-	return false;
+	// Hack for running cook commandlet, where we don't really care
+	// if it fails as cooked content will never be editable, so don't
+	// bother reporting if old data was not translated.
+	return IsRunningCookCommandlet();
 }
 #endif // WITH_EDITORONLY_DATA
 

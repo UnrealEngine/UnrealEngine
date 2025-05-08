@@ -18,8 +18,11 @@
 #include "Templates/Function.h"
 #include "Templates/Invoke.h"
 #include "Templates/TypeHash.h"
-#include "Types/SlateVector2.h"
 #include "UObject/NoExportTypes.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Types/SlateVector2.h"
+#endif // WITH_EDITORONLY_DATA
 
 #include "MetasoundFrontendDocument.generated.h"
 

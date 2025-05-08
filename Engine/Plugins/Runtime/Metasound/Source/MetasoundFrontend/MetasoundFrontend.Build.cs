@@ -28,7 +28,7 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildWithEditorOnlyData)
 			{
-				PrivateDependencyModuleNames.AddRange(
+				PublicDependencyModuleNames.AddRange(
 					new string[]
 					{
 						"Slate",
