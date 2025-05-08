@@ -87,6 +87,8 @@ FAvaOutliner::~FAvaOutliner()
 
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+
+	UnbindWorldDelegates();
 }
 
 UAvaOutlinerSubsystem* FAvaOutliner::GetOutlinerSubsystem() const
@@ -388,6 +390,9 @@ void FAvaOutliner::Refresh()
 	SceneOutlinerParentMap.Reset();
 	if (UWorld* const World = GetWorld())
 	{
+		// Ensure the latest world has its delegates bound
+		BindWorldDelegates(World);
+
 		auto AddActorToParentMap = [this](UWorld* const InWorld, AActor* const InActor)
 			{
 				if (!IsValid(InWorld) || !IsValid(InActor))
@@ -1326,6 +1331,30 @@ void FAvaOutliner::SetOutlinerModified()
 	if (!bOutlinerDirty)
 	{
 		bOutlinerDirty = true;
+	}
+}
+
+void FAvaOutliner::BindWorldDelegates(UWorld* InWorld)
+{
+	if (BoundWorldWeak == InWorld)
+	{
+		return;
+	}
+
+	UnbindWorldDelegates();
+	BoundWorldWeak = InWorld;
+
+	if (InWorld)
+	{
+		InWorld->OnLevelsChanged().AddSP(this, &FAvaOutliner::RequestRefresh);
+	}
+}
+
+void FAvaOutliner::UnbindWorldDelegates()
+{
+	if (UWorld* const BoundWorld = BoundWorldWeak.Get())
+	{
+		BoundWorld->OnLevelsChanged().RemoveAll(this);
 	}
 }
 

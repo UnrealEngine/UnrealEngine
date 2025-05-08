@@ -262,6 +262,11 @@ public:
 	void SetOutlinerModified();
 
 private:
+	/** Binds a given worlds delegates to the outliner, unbinding the previous bound world's */
+	void BindWorldDelegates(UWorld* InWorld);
+	/** Unbinds the last bound world's delegates from outliner */
+	void UnbindWorldDelegates();
+
 	void AddItem(const FAvaOutlinerItemPtr& InItem);
 	void RemoveItem(const FAvaOutlinerItemId& InItemId);
 	void ForEachItem(TFunctionRef<void(const FAvaOutlinerItemPtr&)> InFunc);
@@ -271,6 +276,9 @@ private:
 
 	/** the base command list gotten from the outliner provider to append our command list to */
 	TWeakPtr<FUICommandList> BaseCommandListWeak;
+
+	/** Latest world with bound delegates. */
+	TWeakObjectPtr<UWorld> BoundWorldWeak;
 
 	/** the map of the registered items */
 	TMap<FAvaOutlinerItemId, FAvaOutlinerItemPtr> ItemMap;
