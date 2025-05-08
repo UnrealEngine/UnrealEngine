@@ -1578,6 +1578,7 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 							AnimSeqExportOption->bUseCustomFrameRate = Item.bUseCustomFrameRate;
 							AnimSeqExportOption->CustomFrameRate = Item.CustomFrameRate;
 
+							TGuardValue<bool> TransactionOptionGuard(AnimSeqExportOption->bTransactRecording, false);
 							FAnimExportSequenceParameters AESP;
 							AESP.Player = SequencerPtr.Get();
 							AESP.RootToLocalTransform = RootToLocalTransform;
