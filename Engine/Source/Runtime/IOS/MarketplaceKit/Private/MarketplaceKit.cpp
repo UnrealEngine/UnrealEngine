@@ -159,7 +159,7 @@ FString FMarketplaceKitModule::GetCurrentTypeAsString()
 		default:								Result.Append(TEXT("Other")); break;
 	}
 	
-	if (!EffectiveName.IsEmpty())
+	if (EffectiveType == EMarketplaceType::Marketplace && !EffectiveName.IsEmpty())
 	{
 		Result.Append(TEXT("-"));
 		Result.Append(MoveTemp(EffectiveName));
