@@ -20,10 +20,13 @@ Once you've verified that it's working, this same functionality will be availabl
 ## Steps
 
 1. If building Lyra from source, ensure the editor is built:
+
    ```
    Engine\Build\BatchFiles\RunUBT.bat LyraEditor ShaderCompileWorker Win64 Development -Project=..\..\Samples\Games\Lyra\Lyra.uproject
    ```
+
 2. Configure `Samples\Games\Lyra\Config\DefaultEngine.ini` with Horde and UBA settings:
+
    ```ini
    [UbaController]
    Enabled=true
@@ -32,16 +35,20 @@ Once you've verified that it's working, this same functionality will be availabl
    [Horde]
    ServerUrl="http://{{ SERVER_HOST_NAME }}:13340/"
    ```
+
    `MaxCores=500` describes how many CPU cores this UBA session should try to allocate for work.
    Adjust as needed for fair use and size of your Horde setup.
 
 3. Cook the data, which will compile shaders among many other asset transformations
+
    ```
    Engine\Binaries\Win64\UnrealEditor-Cmd.exe Samples\Games\Lyra\Lyra.uproject -run=cook -targetplatform=Windows -noshaderddc
    ```
+
    The last argument `-noshaderddc` ensures any shader cache lookups are skipped which is useful during testing or benchmarking UBA.
 
 4. Following the log you should see shader compilation being started with Horde and UBA lines appearing:
+
    ```
    LogUbaHorde: Display: Created Horde bundle for: ../../../Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaAgent.exe
    LogUbaHorde: Display: Getting Horde server URL succeeded [URL: http://{{ SERVER_HOST_NAME }}:13340/, Source: Engine INI configuration]
@@ -50,6 +57,7 @@ Once you've verified that it's working, this same functionality will be availabl
    LogUbaHorde: Display: UBA Horde machine assigned (Linux) [192.168.2.247:7000]: http://{{ SERVER_HOST_NAME }}:13340/lease/670ff187542cd63730a0a23b
    LogUbaHorde: Display: UBA Horde machine assigned (Linux) [192.168.2.132:7000]: http://{{ SERVER_HOST_NAME }}:13340/lease/670ff1886673800f993f56ac
    ```
+
    This indicates work is being sent to remote Horde agents and you can observe them from Horde server as well.
    <br><br>
    By default, authentication via OidcToken and a browser is performed the first time a developer triggers use of Horde and UBA.
