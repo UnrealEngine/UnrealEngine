@@ -182,7 +182,7 @@ FSlateColor FCustomizableObjectNodeTableCompilationFilterEditor::GetCompilationF
 	FName CurrentOption;
 	ColumnPropertyHandle->GetValue(CurrentOption);
 
-	if (Node.IsValid() && Node->FindColumnProperty(CurrentOption) || CurrentOption.IsNone())
+	if ((Node.IsValid() && Node->FindColumnProperty(CurrentOption)) || CurrentOption.IsNone())
 	{
 		return FSlateColor::UseForeground();
 	}
