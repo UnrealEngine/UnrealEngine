@@ -5,6 +5,14 @@
 #include "SplineMeshSceneProxy.h"
 #include "StaticMeshResources.h"
 #include "Components/SplineMeshComponent.h"
+#include "HAL/ConsoleManager.h"
+
+static TAutoConsoleVariable<bool> CVarSplineMeshFitToSourceMeshBounds(
+	TEXT("r.SplineMesh.FitToSourceMeshBounds"),
+	true,
+	TEXT("When true, will use the bounds of the LOD 0 source mesh to fit the mesh to the spline, as opposed to the collective ")
+	TEXT("mesh bounds of all LODs. This prevents gaps that might occur due bounds being expanded by lower LODs or bounds extensions.")
+);
 
 static FVector3f SplineEvalPos(const FVector3f& StartPos, const FVector3f& StartTangent, const FVector3f& EndPos, const FVector3f& EndTangent, float A)
 {
@@ -66,9 +74,25 @@ void FSplineMeshSceneProxyDesc::InitializeFrom(const USplineMeshComponent* InCom
 	SplineBoundaryMax = InComponent->SplineBoundaryMax;
 	bSmoothInterpRollScale = InComponent->bSmoothInterpRollScale;
 	ForwardAxis = InComponent->ForwardAxis;
+
+	if (const UStaticMesh* StaticMesh = InComponent->GetStaticMesh())
+	{
+		SourceMeshBounds = StaticMesh->GetBounds(); // legacy behavior
+
+		if (CVarSplineMeshFitToSourceMeshBounds.GetValueOnAnyThread())
+		{
+			if (const FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData())
+			{
+				if (!RenderData->LODResources.IsEmpty())
+				{
+					SourceMeshBounds = RenderData->LODResources[0].SourceMeshBounds;
+				}
+			}
+		}
+	}
 }
 
-FSplineMeshShaderParams FSplineMeshSceneProxyDesc::CalculateShaderParams(UStaticMesh* StaticMesh) const
+FSplineMeshShaderParams FSplineMeshSceneProxyDesc::CalculateShaderParams() const
 {
 	FSplineMeshShaderParams Output;
 
@@ -97,13 +121,12 @@ FSplineMeshShaderParams FSplineMeshSceneProxyDesc::CalculateShaderParams(UStatic
 	Output.MeshZScale = 1.0f;
 	Output.MeshZOffset = 0.0f;
 
-	if (StaticMesh)
+	if (SourceMeshBounds.SphereRadius > 0.0f)
 	{
-		const FBoxSphereBounds StaticMeshBounds = StaticMesh->GetBounds();
-		const float BoundsXYRadius = FVector3f(StaticMeshBounds.BoxExtent).Dot((Output.MeshX + Output.MeshY).GetUnsafeNormal());
+		const float BoundsXYRadius = FVector3f(SourceMeshBounds.BoxExtent).Dot((Output.MeshX + Output.MeshY).GetUnsafeNormal());
 
-		const float MeshMinZ = UE::SplineMesh::RealToFloatChecked(USplineMeshComponent::GetAxisValueRef(StaticMeshBounds.Origin - StaticMeshBounds.BoxExtent, ForwardAxis));
-		const float MeshZLen = UE::SplineMesh::RealToFloatChecked(2 * USplineMeshComponent::GetAxisValueRef(StaticMeshBounds.BoxExtent, ForwardAxis));
+		const float MeshMinZ = UE::SplineMesh::RealToFloatChecked(USplineMeshComponent::GetAxisValueRef(SourceMeshBounds.Origin - SourceMeshBounds.BoxExtent, ForwardAxis));
+		const float MeshZLen = UE::SplineMesh::RealToFloatChecked(2 * USplineMeshComponent::GetAxisValueRef(SourceMeshBounds.BoxExtent, ForwardAxis));
 		const float InvMeshZLen = (MeshZLen <= 0.0f) ? 1.0f : 1.0f / MeshZLen;
 		constexpr float MeshTexelLen = float(SPLINE_MESH_TEXEL_WIDTH - 1);
 
@@ -232,11 +255,11 @@ void FSplineMeshSceneProxyDesc::InitRayTracingProxyVertexFactory(UStaticMesh* Me
 	InitSplineVertexFactory_Internal((*RenderData->RayTracingProxy->LODVertexFactories)[InLODIndex], *RenderData->RayTracingProxy->LODs[InLODIndex].VertexBuffers, Mesh->GetLightMapCoordinateIndex(), FeatureLevel, InOverrideColorVertexBuffer);
 }
 
-FBox FSplineMeshSceneProxyDesc::ComputeDistortedBounds(UStaticMesh* StaticMesh, const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort) const
+FBox FSplineMeshSceneProxyDesc::ComputeDistortedBounds(const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort) const
 {
 	float MinT = 0.0f;
 	float MaxT = 1.0f;
-	ComputeVisualMeshSplineTRange(StaticMesh, MinT, MaxT);
+	ComputeVisualMeshSplineTRange(MinT, MaxT);
 	const FBoxSphereBounds& BoundsToDistort = InBoundsToDistort ? *InBoundsToDistort : InMeshBounds;
 
 	auto ForwardAxisType = static_cast<ESplineMeshAxis::Type>(ForwardAxis);
@@ -254,7 +277,7 @@ FBox FSplineMeshSceneProxyDesc::ComputeDistortedBounds(UStaticMesh* StaticMesh, 
 	const FVector B(-6 * SplineParams.StartPos - 4 * SplineParams.StartTangent - 2 * SplineParams.EndTangent + 6 * SplineParams.EndPos);
 	const FVector C(SplineParams.StartTangent);
 
-	auto AppendAxisExtrema = [this, &StaticMesh,&BoundingBox, &FlattenedBounds, MinT, MaxT](const double Discriminant, const double A, const double B)
+	auto AppendAxisExtrema = [this, &BoundingBox, &FlattenedBounds, MinT, MaxT](const double Discriminant, const double A, const double B)
 		{
 			// Negative discriminant means no solution; A == 0 implies coincident start/end points
 			if (Discriminant > 0 && !FMath::IsNearlyZero(A))
@@ -292,13 +315,13 @@ FBox FSplineMeshSceneProxyDesc::ComputeDistortedBounds(UStaticMesh* StaticMesh, 
 		const double BoundsMin = USplineMeshComponent::GetAxisValueRef(BoundsToDistort.Origin - BoundsToDistort.BoxExtent, ForwardAxisType);
 		const double BoundsMax = USplineMeshComponent::GetAxisValueRef(BoundsToDistort.Origin + BoundsToDistort.BoxExtent, ForwardAxisType);
 
-		float Alpha = ComputeRatioAlongSpline(StaticMesh, UE::SplineMesh::RealToFloatChecked(BoundsMin));
+		float Alpha = ComputeRatioAlongSpline(UE::SplineMesh::RealToFloatChecked(BoundsMin));
 		if (Alpha < MinT)
 		{
 			BoundingBox += FlattenedBounds.TransformBy(CalcSliceTransformAtSplineOffset(Alpha, MinT, MaxT));
 		}
 
-		Alpha = ComputeRatioAlongSpline(StaticMesh, UE::SplineMesh::RealToFloatChecked(BoundsMax));
+		Alpha = ComputeRatioAlongSpline(UE::SplineMesh::RealToFloatChecked(BoundsMax));
 		if (Alpha > MaxT)
 		{
 			BoundingBox += FlattenedBounds.TransformBy(CalcSliceTransformAtSplineOffset(Alpha, MinT, MaxT));
@@ -308,14 +331,14 @@ FBox FSplineMeshSceneProxyDesc::ComputeDistortedBounds(UStaticMesh* StaticMesh, 
 	return BoundingBox.TransformBy(InLocalToWorld);
 }
 
-FTransform FSplineMeshSceneProxyDesc::CalcSliceTransform(UStaticMesh* StaticMesh, const float DistanceAlong) const
+FTransform FSplineMeshSceneProxyDesc::CalcSliceTransform(const float DistanceAlong) const
 {
-	const float Alpha = ComputeRatioAlongSpline(StaticMesh, DistanceAlong);
+	const float Alpha = ComputeRatioAlongSpline(DistanceAlong);
 	
 
 	float MinT = 0.f;
 	float MaxT = 1.f;
-	ComputeVisualMeshSplineTRange(StaticMesh, MinT, MaxT);
+	ComputeVisualMeshSplineTRange(MinT, MaxT);
 
 	return CalcSliceTransformAtSplineOffset(Alpha, MinT, MaxT);
 }
@@ -411,7 +434,7 @@ FTransform FSplineMeshSceneProxyDesc::CalcSliceTransformAtSplineOffset(const flo
 	return SliceTransform;
 }
 
-float FSplineMeshSceneProxyDesc::ComputeRatioAlongSpline(UStaticMesh* StaticMesh, float DistanceAlong) const
+float FSplineMeshSceneProxyDesc::ComputeRatioAlongSpline(float DistanceAlong) const
 {
 	// Find how far 'along' mesh (or custom boundaries) we are
 	float Alpha = 0.f;
@@ -421,11 +444,10 @@ float FSplineMeshSceneProxyDesc::ComputeRatioAlongSpline(UStaticMesh* StaticMesh
 	{
 		Alpha = (DistanceAlong - SplineBoundaryMin) / (SplineBoundaryMax - SplineBoundaryMin);
 	}
-	else if (StaticMesh)
+	else if (SourceMeshBounds.SphereRadius > 0.0f)
 	{
-		const FBoxSphereBounds StaticMeshBounds = StaticMesh->GetBounds();
-		const double MeshMinZ = USplineMeshComponent::GetAxisValueRef(StaticMeshBounds.Origin, ForwardAxis) - USplineMeshComponent::GetAxisValueRef(StaticMeshBounds.BoxExtent, ForwardAxis);
-		const double MeshRangeZ = 2 * USplineMeshComponent::GetAxisValueRef(StaticMeshBounds.BoxExtent, ForwardAxis);
+		const double MeshMinZ = USplineMeshComponent::GetAxisValueRef(SourceMeshBounds.Origin, ForwardAxis) - USplineMeshComponent::GetAxisValueRef(SourceMeshBounds.BoxExtent, ForwardAxis);
+		const double MeshRangeZ = 2 * USplineMeshComponent::GetAxisValueRef(SourceMeshBounds.BoxExtent, ForwardAxis);
 		if (MeshRangeZ > UE_SMALL_NUMBER)
 		{
 			Alpha = UE::SplineMesh::RealToFloatChecked((DistanceAlong - MeshMinZ) / MeshRangeZ);
@@ -434,18 +456,17 @@ float FSplineMeshSceneProxyDesc::ComputeRatioAlongSpline(UStaticMesh* StaticMesh
 	return Alpha;
 }
 
-void FSplineMeshSceneProxyDesc::ComputeVisualMeshSplineTRange(UStaticMesh* StaticMesh, float& MinT, float& MaxT) const
+void FSplineMeshSceneProxyDesc::ComputeVisualMeshSplineTRange(float& MinT, float& MaxT) const
 {
 	MinT = 0.0;
 	MaxT = 1.0;	
 	const bool bHasCustomBoundary = !FMath::IsNearlyEqual(SplineBoundaryMin, SplineBoundaryMax);
 	if (bHasCustomBoundary)
 	{
-		const FBoxSphereBounds& MeshBounds = StaticMesh->GetBounds();
 		// If there's a custom boundary, alter the min/max of the spline we need to evaluate
 		ESplineMeshAxis::Type ForwardAxisType = static_cast<ESplineMeshAxis::Type>(ForwardAxis);
-		const float BoundsMin = UE::SplineMesh::RealToFloatChecked(USplineMeshComponent::GetAxisValueRef(MeshBounds.Origin - MeshBounds.BoxExtent, ForwardAxisType));
-		const float BoundsMax = UE::SplineMesh::RealToFloatChecked(USplineMeshComponent::GetAxisValueRef(MeshBounds.Origin + MeshBounds.BoxExtent, ForwardAxisType));
+		const float BoundsMin = UE::SplineMesh::RealToFloatChecked(USplineMeshComponent::GetAxisValueRef(SourceMeshBounds.Origin - SourceMeshBounds.BoxExtent, ForwardAxisType));
+		const float BoundsMax = UE::SplineMesh::RealToFloatChecked(USplineMeshComponent::GetAxisValueRef(SourceMeshBounds.Origin + SourceMeshBounds.BoxExtent, ForwardAxisType));
 		const float BoundsMinT = (BoundsMin - SplineBoundaryMin) / (SplineBoundaryMax - SplineBoundaryMin);
 		const float BoundsMaxT = (BoundsMax - SplineBoundaryMin) / (SplineBoundaryMax - SplineBoundaryMin);
 

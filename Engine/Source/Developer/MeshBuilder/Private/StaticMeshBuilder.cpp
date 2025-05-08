@@ -270,7 +270,10 @@ static bool PrepareNaniteStaticMeshBuild(
 	return true;
 }
 
-static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite::IBuilderModule::FInputMeshData& OutData)
+static bool InitNaniteBuildInput(
+	FStaticMeshNaniteBuildContext& Context,
+	Nanite::IBuilderModule::FInputMeshData& OutData,
+	FBoxSphereBounds& OutVertexBounds)
 {
 	FMeshDescription MeshDescription; 
 	if (!Context.SourceModel->CloneMeshDescription(MeshDescription))
@@ -325,7 +328,6 @@ static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite:
 	TArray<int32> WedgeMap;
 
 	// Build the vertex and index buffer
-	FBoxSphereBounds VertexBounds;
 	UE::Private::StaticMeshBuilder::BuildVertexBuffer(
 		Context.StaticMesh,
 		MeshDescription,
@@ -336,7 +338,7 @@ static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite:
 		OutData.Vertices,
 		MeshDescriptionHelper.GetOverlappingCorners(),
 		RemapVerts,
-		VertexBounds,
+		OutVertexBounds,
 		bNeedTangents,
 		bNeedWedgeMap);
 
@@ -357,8 +359,8 @@ static bool InitNaniteBuildInput(FStaticMeshNaniteBuildContext& Context, Nanite:
 		OutData.Sections[SectionIndex].MaterialIndex = Context.StaticMesh->GetSectionInfoMap().Get(0, SectionIndex).MaterialIndex;
 	}
 
-	OutData.VertexBounds.Min = FVector3f(VertexBounds.Origin - VertexBounds.BoxExtent);
-	OutData.VertexBounds.Max = FVector3f(VertexBounds.Origin + VertexBounds.BoxExtent);
+	OutData.VertexBounds.Min = FVector3f(OutVertexBounds.Origin - OutVertexBounds.BoxExtent);
+	OutData.VertexBounds.Max = FVector3f(OutVertexBounds.Origin + OutVertexBounds.BoxExtent);
 
 	TVertexInstanceAttributesRef<FVector2f const> VertexInstanceUVs = MeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
 	OutData.NumTexCoords = VertexInstanceUVs.IsValid() ? VertexInstanceUVs.GetNumChannels() : 0;
@@ -386,7 +388,8 @@ static Nanite::FAssemblyPartResourceRef BuildNaniteAssemblyPart(FStaticMeshNanit
 	}
 
 	Nanite::IBuilderModule::FInputMeshData InputMeshData;
-	if (!InitNaniteBuildInput(ChildContext, InputMeshData))
+	FBoxSphereBounds VertexBounds;
+	if (!InitNaniteBuildInput(ChildContext, InputMeshData, VertexBounds))
 	{
 		return nullptr;
 	}
@@ -619,7 +622,7 @@ static bool BuildNanite(
 
 	// Build new vertex buffers
 	Nanite::IBuilderModule::FInputMeshData InputMeshData;
-	if (!InitNaniteBuildInput(Context, InputMeshData))
+	if (!InitNaniteBuildInput(Context, InputMeshData, LOD0Resources.SourceMeshBounds))
 	{
 		return false;
 	}
@@ -1135,8 +1138,6 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 		TArray<TArray<uint32> > PerSectionIndices;
 		PerSectionIndices.AddDefaulted(MeshDescriptions[LodIndex].PolygonGroups().Num());
 
-		FBoxSphereBounds LODBounds;
-
 		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
 		{
 			return false;
@@ -1153,12 +1154,12 @@ bool FStaticMeshBuilder::Build(FStaticMeshRenderData& StaticMeshRenderData, cons
 			BuildVertexData,
 			MeshDescriptionHelper.GetOverlappingCorners(),
 			RemapVerts,
-			LODBounds,
+			StaticMeshLOD.SourceMeshBounds,
 			true /* bNeedTangents */,
 			true /* bNeedWedgeMap */
 		);
 
-		MeshBoundsBuilder += LODBounds;
+		MeshBoundsBuilder += StaticMeshLOD.SourceMeshBounds;
 
 		TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = MeshDescriptions[LodIndex].VertexInstanceAttributes().GetAttributesRef<FVector2f>(MeshAttribute::VertexInstance::TextureCoordinate);
 		const uint32 NumTextureCoord = VertexInstanceUVs.IsValid() ? VertexInstanceUVs.GetNumChannels() : 0;

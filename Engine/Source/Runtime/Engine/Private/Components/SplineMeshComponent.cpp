@@ -538,7 +538,7 @@ void USplineMeshComponent::UpdateMesh_Concurrent()
 
 FSplineMeshShaderParams USplineMeshComponent::CalculateShaderParams() const
 {
-	return FSplineMeshSceneProxyDesc(this).CalculateShaderParams(GetStaticMesh());
+	return FSplineMeshSceneProxyDesc(this).CalculateShaderParams();
 }
 
 void USplineMeshComponent::UpdateRenderStateAndCollision()
@@ -755,17 +755,17 @@ void USplineMeshComponent::UpdateBounds()
 
 float USplineMeshComponent::ComputeRatioAlongSpline(const float DistanceAlong) const 
 {
-	return FSplineMeshSceneProxyDesc(this).ComputeRatioAlongSpline(GetStaticMesh(), DistanceAlong);
+	return FSplineMeshSceneProxyDesc(this).ComputeRatioAlongSpline(DistanceAlong);
 }
 
 void USplineMeshComponent::ComputeVisualMeshSplineTRange(float& MinT, float& MaxT) const
 {
-	return FSplineMeshSceneProxyDesc(this).ComputeVisualMeshSplineTRange(GetStaticMesh(), MinT, MaxT);
+	return FSplineMeshSceneProxyDesc(this).ComputeVisualMeshSplineTRange(MinT, MaxT);
 }
 
 FBox USplineMeshComponent::ComputeDistortedBounds(const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort) const
 {
-	return FSplineMeshSceneProxyDesc(this).ComputeDistortedBounds(GetStaticMesh(), InLocalToWorld, InMeshBounds, InBoundsToDistort);
+	return FSplineMeshSceneProxyDesc(this).ComputeDistortedBounds(InLocalToWorld, InMeshBounds, InBoundsToDistort);
 }
 
 FTransform USplineMeshComponent::GetSocketTransform(FName InSocketName, ERelativeTransformSpace TransformSpace) const
@@ -805,7 +805,7 @@ FTransform USplineMeshComponent::GetSocketTransform(FName InSocketName, ERelativ
 
 FTransform USplineMeshComponent::CalcSliceTransform(const float DistanceAlong) const
 {
-	return FSplineMeshSceneProxyDesc(this).CalcSliceTransform(GetStaticMesh(), DistanceAlong);
+	return FSplineMeshSceneProxyDesc(this).CalcSliceTransform(DistanceAlong);
 }
 
 FTransform USplineMeshComponent::CalcSliceTransformAtSplineOffset(const float Alpha, const float MinT, const float MaxT) const

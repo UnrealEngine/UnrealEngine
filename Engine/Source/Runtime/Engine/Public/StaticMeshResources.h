@@ -438,6 +438,9 @@ public:
 	/** Geometry for ray tracing. */
 	FRayTracingGeometry* RayTracingGeometry = nullptr;
 
+	/** The bounds of the source mesh data for this LOD */
+	FBoxSphereBounds SourceMeshBounds { ForceInit };
+
 	/** The maximum distance by which this LOD deviates from the base from which it was generated. */
 	float MaxDeviation;
 

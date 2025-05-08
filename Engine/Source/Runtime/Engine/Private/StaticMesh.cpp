@@ -803,6 +803,7 @@ void FStaticMeshLODResources::Serialize(FArchive& Ar, UObject* Owner, int32 Inde
 	FStripDataFlags StripFlags(Ar, ClassDataStripFlags);
 
 	Ar << Sections;
+	Ar << SourceMeshBounds;
 	Ar << MaxDeviation;
 
 #if WITH_EDITORONLY_DATA

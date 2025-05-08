@@ -81,7 +81,7 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	}
 
 	// Copy spline params from component
-	SplineParams = InSplineDesc.CalculateShaderParams(InMeshDesc.GetStaticMesh());
+	SplineParams = InSplineDesc.CalculateShaderParams();
 
 	// If we're using GPU Scene, we place the spline mesh parameters in the instance data buffer, with the
 	// exception of mobile platforms that are unable to pull this data from the structured buffer in the VS
@@ -346,7 +346,7 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 	}
 
 	// Copy spline params from component
-	SplineParams = InSplineDesc.CalculateShaderParams(InMeshDesc.GetStaticMesh());
+	SplineParams = InSplineDesc.CalculateShaderParams();
 	SplineMeshInstanceData.Setup(SplineParams);
 	SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
 

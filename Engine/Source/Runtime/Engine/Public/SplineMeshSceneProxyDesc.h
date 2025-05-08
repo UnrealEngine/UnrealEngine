@@ -19,14 +19,15 @@ struct FSplineMeshSceneProxyDesc
 	float SplineBoundaryMax = 0.0f;
 	TEnumAsByte<ESplineMeshAxis::Type> ForwardAxis = ESplineMeshAxis::X;
 	bool bSmoothInterpRollScale = false;
+	FBoxSphereBounds SourceMeshBounds { ForceInit };
 
 	FSplineMeshParams GetSplineParams() const { return SplineParams; }
 
-	FSplineMeshShaderParams CalculateShaderParams(UStaticMesh* StaticMesh) const;
-	float ComputeRatioAlongSpline(UStaticMesh* StaticMesh, float DistanceAlong) const;
-	void ComputeVisualMeshSplineTRange(UStaticMesh* StaticMesh, float& MinT, float& MaxT) const;
-	ENGINE_API FBox ComputeDistortedBounds(UStaticMesh* StaticMesh, const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort = nullptr) const;
-	FTransform CalcSliceTransform(UStaticMesh* StaticMesh, const float DistanceAlong) const;
+	FSplineMeshShaderParams CalculateShaderParams() const;
+	float ComputeRatioAlongSpline(float DistanceAlong) const;
+	void ComputeVisualMeshSplineTRange(float& MinT, float& MaxT) const;
+	ENGINE_API FBox ComputeDistortedBounds(const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort = nullptr) const;
+	FTransform CalcSliceTransform(const float DistanceAlong) const;
 	FTransform CalcSliceTransformAtSplineOffset(const float Alpha, const float MinT, const float MaxT) const;
 	
 	static void InitVertexFactory(UStaticMesh* Mesh, const ERHIFeatureLevel::Type FeatureLevel, int32 InLODIndex, FColorVertexBuffer* InOverrideColorVertexBuffer);
