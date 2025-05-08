@@ -44,4 +44,5 @@ public:
 	TSharedPtr<FUICommandInfo> AssetViewCopyPackageName;
 	TSharedPtr<FUICommandInfo> GridViewShortcut;
 	TSharedPtr<FUICommandInfo> ListViewShortcut;
+	TSharedPtr<FUICommandInfo> ColumnViewShortcut;
 };

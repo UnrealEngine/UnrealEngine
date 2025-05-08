@@ -29,6 +29,9 @@ struct FAssetViewInstanceConfig
 
 	UPROPERTY()
 	TArray<FName> HiddenColumns;
+
+	UPROPERTY()
+	TArray<FName> ListHiddenColumns;
 };
 
 UCLASS(EditorConfig="AssetView")

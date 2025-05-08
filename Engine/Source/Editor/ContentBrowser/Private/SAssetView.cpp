@@ -1194,7 +1194,6 @@ void SAssetView::Construct( const FArguments& InArgs )
 	bForceShowPluginContent = InArgs._ForceShowPluginContent;
 	bForceHideScrollbar = InArgs._ForceHideScrollbar;
 	bShowDisallowedAssetClassAsUnsupportedItems = InArgs._ShowDisallowedAssetClassAsUnsupportedItems;
-	bAvoidMajorAssetColumnsCreation = InArgs._AvoidMajorAssetColumnsCreation;
 
 	bPendingUpdateThumbnails = false;
 	bShouldNotifyNextAssetSync = true;
@@ -1269,6 +1268,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowFocusOnSync = InArgs._AllowFocusOnSync;
 	HiddenColumnNames = DefaultHiddenColumnNames = InArgs._HiddenColumnNames;
+	ListHiddenColumnNames = TArray<FString>();
 	CustomColumns = InArgs._CustomColumns;
 	OnSearchOptionsChanged = InArgs._OnSearchOptionsChanged;
 	bShowPathViewFilters = InArgs._bShowPathViewFilters;
@@ -1277,14 +1277,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	
 	if (InArgs._InitialViewType >= 0 && InArgs._InitialViewType < EAssetViewType::MAX)
 	{
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled() && InArgs._InitialViewType == EAssetViewType::Column)
-		{
-			CurrentViewType = EAssetViewType::List;
-		}
-		else
-		{
-			CurrentViewType = InArgs._InitialViewType;
-		}
+		CurrentViewType = InArgs._InitialViewType;
 	}
 	else
 	{
@@ -1526,9 +1519,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	// Generalizing this is a bit difficult because the column ID is not accessible or is not known
 	// Currently I assume this won't work, if this view mode is not column. Otherwise, I don't think sorting by path
 	// is a good idea. 
-	if ((CurrentViewType == EAssetViewType::Column ||
-		(UE::Editor::ContentBrowser::IsNewStyleEnabled() && CurrentViewType == EAssetViewType::List))
-		&& bSortByPathInColumnView)
+	if (CurrentViewType == EAssetViewType::Column && bSortByPathInColumnView)
 	{
 		SortManager->SetSortColumnId(EColumnSortPriority::Primary, SortManager->PathColumnId);
 		SortManager->SetSortColumnId(EColumnSortPriority::Secondary, SortManager->NameColumnId);
@@ -2012,6 +2003,10 @@ void SAssetView::SaveSettings(const FString& IniFilename, const FString& IniSect
 	GConfig->SetFloat(*IniSection, *(SettingsString + TEXT(".ZoomScale")), ZoomScale, IniFilename);
 
 	GConfig->SetArray(*IniSection, *(SettingsString + TEXT(".HiddenColumns")), HiddenColumnNames, IniFilename);
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		GConfig->SetArray(*IniSection, *(SettingsString + TEXT(".ListHiddenColumns")), ListHiddenColumnNames, IniFilename);
+	}
 }
 
 void SAssetView::LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString)
@@ -2074,14 +2069,22 @@ void SAssetView::LoadSettings(const FString& IniFilename, const FString& IniSect
 				ColumnView->GetHeaderRow()->SetShowGeneratedColumn(Column.ColumnId, !HiddenColumnNames.Contains(Column.ColumnId.ToString()));
 			}
 		}
+	}
 
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		TArray<FString> LoadedListHiddenColumnNames;
+		GConfig->GetArray(*IniSection, *(SettingsString + TEXT(".ListHiddenColumns")), LoadedListHiddenColumnNames, IniFilename);
+		if (LoadedListHiddenColumnNames.Num() > 0)
 		{
+			ListHiddenColumnNames = LoadedListHiddenColumnNames;
+
+			// Also update the visibility of the columns we just loaded in (unless this is called before creation and ColumnView doesn't exist)
 			if (ListView)
 			{
 				for (const SHeaderRow::FColumn& ListColumn : ListView->GetHeaderRow()->GetColumns())
 				{
-					ListView->GetHeaderRow()->SetShowGeneratedColumn(ListColumn.ColumnId, !HiddenColumnNames.Contains(ListColumn.ColumnId.ToString()));
+					ListView->GetHeaderRow()->SetShowGeneratedColumn(ListColumn.ColumnId, !ListHiddenColumnNames.Contains(ListColumn.ColumnId.ToString()));
 				}
 			}
 		}
@@ -2222,8 +2225,7 @@ void SAssetView::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 		else
 		{
 			// Update the columns in the column view now that we know the majority type
-			if (CurrentViewType == EAssetViewType::Column ||
-				(UE::Editor::ContentBrowser::IsNewStyleEnabled() && CurrentViewType == EAssetViewType::List))
+			if (CurrentViewType == EAssetViewType::Column)
 			{
 				int32 HighestCount = 0;
 				FName HighestType;
@@ -2456,8 +2458,7 @@ void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 	int32 OldCount = FilteredAssetItems.Num();
 	Items->UpdateItemFiltering(FrontendFilterHelper, bFlushAllPendingItems ? MAX_dbl : TickStartTime + MaxSecondsPerFrame, FilteredAssetItems);
 
-	if (CurrentViewType == EAssetViewType::Column ||
-		(UE::Editor::ContentBrowser::IsNewStyleEnabled() && CurrentViewType == EAssetViewType::List))
+	if (CurrentViewType == EAssetViewType::Column)
 	{
 		for (int32 i = OldCount; i < FilteredAssetItems.Num(); ++i)
 		{
@@ -2688,7 +2689,7 @@ FReply SAssetView::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEven
 			bool IsMoreThanMaxSize = (int32)ThumbnailSize + Delta == (int32)EThumbnailSize::MAX;
 			bool bWasSizeSupposedToChange = false;
 			// If shift is pressed or if we are in the List view the CTRL + Wheel should jump ThumbnailSize by design
-			if (MouseEvent.IsShiftDown() || CurrentViewType == EAssetViewType::List)
+			if (MouseEvent.IsShiftDown() || CurrentViewType != EAssetViewType::Tile)
 			{
 				bWasSizeSupposedToChange = true;
 				EThumbnailSize DesiredThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>((int32)ThumbnailSize + Delta, 0, (int32)EThumbnailSize::MAX - 1);
@@ -2837,14 +2838,16 @@ TSharedRef<SAssetListView> SAssetView::CreateListView()
 
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
+		const TArray<FString>& HiddenColumnsToUse = CurrentViewType == EAssetViewType::List ? ListHiddenColumnNames : HiddenColumnNames;
+
 		{
-			const bool bIsColumnVisible = !HiddenColumnNames.Contains(SortManager->RevisionControlColumnId.ToString());
+			const bool bIsColumnVisible = !HiddenColumnsToUse.Contains(SortManager->RevisionControlColumnId.ToString());
 			NewListView->GetHeaderRow()->SetShowGeneratedColumn(SortManager->RevisionControlColumnId, bIsColumnVisible);
 		}
 
 		NewListView->GetHeaderRow()->SetOnGetMaxRowSizeForColumn(FOnGetMaxRowSizeForColumn::CreateRaw(NewListView.Get(), &SAssetColumnView::GetMaxRowSizeForColumn));
 
-		if (bShowTypeInColumnView)
+		if (bShowTypeInColumnView || CurrentViewType == EAssetViewType::List)
 		{
 			NewListView->GetHeaderRow()->AddColumn(
 					SHeaderRow::Column(SortManager->ClassColumnId)
@@ -2855,12 +2858,12 @@ TSharedRef<SAssetListView> SAssetView::CreateListView()
 					.DefaultLabel(LOCTEXT("Column_Class", "Type"))
 				);
 
-			const bool bIsColumnVisible = !HiddenColumnNames.Contains(SortManager->ClassColumnId.ToString());
+			const bool bIsColumnVisible = !HiddenColumnsToUse.Contains(SortManager->ClassColumnId.ToString());
 		
 			NewListView->GetHeaderRow()->SetShowGeneratedColumn(SortManager->ClassColumnId, bIsColumnVisible);
 		}
 
-		if (bShowPathInColumnView)
+		if (bShowPathInColumnView && CurrentViewType == EAssetViewType::Column)
 		{
 			NewListView->GetHeaderRow()->AddColumn(
 					SHeaderRow::Column(SortManager->PathColumnId)
@@ -3600,6 +3603,12 @@ void SAssetView::BindCommands()
 			FCanExecuteAction(),
 			FIsActionChecked::CreateSP(this, &SAssetView::IsCurrentViewType, EAssetViewType::List)
 		));
+
+		Commands->MapAction(FContentBrowserCommands::Get().ColumnViewShortcut, FUIAction(
+		FExecuteAction::CreateSP(this, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::Column),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SAssetView::IsCurrentViewType, EAssetViewType::Column)
+		));
 	}
 
 	FInputBindingManager::Get().RegisterCommandList(FContentBrowserCommands::Get().GetContextName(), Commands.ToSharedRef());
@@ -3786,9 +3795,7 @@ bool SAssetView::IsOrganizingFolders() const
 
 void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 {
-	if ((CurrentViewType != EAssetViewType::Column &&
-		!(UE::Editor::ContentBrowser::IsNewStyleEnabled() && CurrentViewType == EAssetViewType::List)) ||
-		(UE::Editor::ContentBrowser::IsNewStyleEnabled() && bAvoidMajorAssetColumnsCreation))
+	if (CurrentViewType != EAssetViewType::Column)
 	{
 		return;
 	}
@@ -3815,14 +3822,6 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 
 		TArray<FName> AddedColumns;
 		TSharedPtr<SListView<TSharedPtr<FAssetViewItem>>> ViewToUse = ColumnView;
-
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
-		{
-			if (CurrentViewType == EAssetViewType::List)
-			{
-				ViewToUse = ListView;
-			}
-		}
 
 		// Since the asset type has changed, remove all columns except name and class
 		const TIndirectArray<SHeaderRow::FColumn>& Columns = ViewToUse->GetHeaderRow()->GetColumns();
@@ -4795,14 +4794,11 @@ void SAssetView::SetCurrentViewType(EAssetViewType::Type NewType)
 		{
 			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 			{
-				if (ThumbnailSize >= EThumbnailSize::Large)
+				if (ThumbnailSize >= EThumbnailSize::Small)
 				{
 					CurrentThumbnailSize = ListViewThumbnailSize;
 					bPendingUpdateThumbnails = true;
 				}
-				MajorityAssetType = NAME_None;
-				RefreshFilteredItems();
-				SortList();
 			}
 			else
 			{
@@ -4812,6 +4808,14 @@ void SAssetView::SetCurrentViewType(EAssetViewType::Type NewType)
 		}
 		else if ( NewType == EAssetViewType::Column )
 		{
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+			{
+				if (ThumbnailSize >= EThumbnailSize::Small)
+				{
+					CurrentThumbnailSize = ListViewThumbnailSize;
+					bPendingUpdateThumbnails = true;
+				}
+			}
 			// No thumbnails, but we do need to refresh filtered items to determine a majority asset type
 			MajorityAssetType = NAME_None;
 			RefreshFilteredItems();
@@ -4860,7 +4864,14 @@ void SAssetView::CreateCurrentView()
 			NewView = CreateShadowOverlay(ListView.ToSharedRef());
 			break;
 		case EAssetViewType::Column:
-			ColumnView = CreateColumnView();
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+			{
+				ColumnView = CreateListView();
+			}
+			else
+			{
+				ColumnView = CreateColumnView();
+			}
 			NewView = CreateShadowOverlay(ColumnView.ToSharedRef());
 			break;
 		case EAssetViewType::Custom:
@@ -5645,7 +5656,7 @@ bool SAssetView::IsThumbnailEditMode() const
 
 bool SAssetView::IsThumbnailEditModeAllowed() const
 {
-	return bAllowThumbnailEditMode && GetCurrentViewType() != EAssetViewType::Column;
+	return bAllowThumbnailEditMode && (UE::Editor::ContentBrowser::IsNewStyleEnabled() || GetCurrentViewType() != EAssetViewType::Column);
 }
 
 FReply SAssetView::EndThumbnailEditModeClicked()
@@ -5824,7 +5835,7 @@ void SAssetView::UpdateThumbnailSizeValue()
 
 bool SAssetView::IsThumbnailScalingAllowed() const
 {
-	return GetCurrentViewType() != EAssetViewType::Column && GetCurrentViewType() != EAssetViewType::Custom;
+	return (UE::Editor::ContentBrowser::IsNewStyleEnabled() || GetCurrentViewType() != EAssetViewType::Column) && GetCurrentViewType() != EAssetViewType::Custom;
 }
 
 float SAssetView::GetTileViewTypeNameHeight() const
@@ -5882,7 +5893,7 @@ float SAssetView::GetListViewItemHeight() const
 FMargin SAssetView::GetListViewItemPadding() const
 {
 	return UE::Editor::ContentBrowser::IsNewStyleEnabled()
-		? FMargin(0.f, (float)ListViewThumbnailPadding)
+		? ThumbnailSize == EThumbnailSize::Tiny ? FMargin(0.f) : FMargin(0.f, (float)ListViewThumbnailPadding)
 		: FMargin(0.f);
 }
 
@@ -6228,63 +6239,53 @@ void SAssetView::ExportColumns()
 
 void SAssetView::OnHiddenColumnsChanged()
 {
+	// Early out if this is called before creation (due to loading config etc)
+	TSharedPtr<SListView<TSharedPtr<FAssetViewItem>>> ViewToUse = ColumnView;
+	TArray<FString>* HiddenColumnsToUse = &HiddenColumnNames;
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
-		// Early out if this is called before creation (due to loading config etc)
-		if (!ListView)
+		if (CurrentViewType == EAssetViewType::List)
 		{
-			return;
-		}
-
-		// We can't directly update the hidden columns list, because some columns maybe hidden, but not created yet
-		TArray<FName> NewHiddenColumns = ListView->GetHeaderRow()->GetHiddenColumnIds();
-
-		// So instead for each column that currently exists, we update its visibility state in the HiddenColumnNames array
-		for (const SHeaderRow::FColumn& ListColumn : ListView->GetHeaderRow()->GetColumns())
-		{
-			const bool bIsColumnVisible = NewHiddenColumns.Contains(ListColumn.ColumnId);
-
-			if(bIsColumnVisible)
-			{
-				HiddenColumnNames.AddUnique(ListColumn.ColumnId.ToString());
-			}
-			else
-			{
-				HiddenColumnNames.Remove(ListColumn.ColumnId.ToString());
-			}
+			ViewToUse = ListView;
+			HiddenColumnsToUse = &ListHiddenColumnNames;
 		}
 	}
-	else
+
+	if (!ViewToUse.IsValid())
 	{
-		// Early out if this is called before creation (due to loading config etc)
-		if (!ColumnView)
+		return;
+	}
+
+	// We can't directly update the hidden columns list, because some columns maybe hidden, but not created yet
+	TArray<FName> NewHiddenColumns = ViewToUse->GetHeaderRow()->GetHiddenColumnIds();
+
+	// So instead for each column that currently exists, we update its visibility state in the HiddenColumnNames array
+	for (const SHeaderRow::FColumn& Column : ViewToUse->GetHeaderRow()->GetColumns())
+	{
+		const bool bIsColumnVisible = NewHiddenColumns.Contains(Column.ColumnId);
+
+		if (bIsColumnVisible)
 		{
-			return;
+			HiddenColumnsToUse->AddUnique(Column.ColumnId.ToString());
 		}
-
-		// We can't directly update the hidden columns list, because some columns maybe hidden, but not created yet
-		TArray<FName> NewHiddenColumns = ColumnView->GetHeaderRow()->GetHiddenColumnIds();
-
-		// So instead for each column that currently exists, we update its visibility state in the HiddenColumnNames array
-		for (const SHeaderRow::FColumn& Column : ColumnView->GetHeaderRow()->GetColumns())
+		else
 		{
-			const bool bIsColumnVisible = NewHiddenColumns.Contains(Column.ColumnId);
-
-			if(bIsColumnVisible)
-			{
-				HiddenColumnNames.AddUnique(Column.ColumnId.ToString());
-			}
-			else
-			{
-				HiddenColumnNames.Remove(Column.ColumnId.ToString());
-			}
+			HiddenColumnsToUse->Remove(Column.ColumnId.ToString());
 		}
 	}
 
 	if (FAssetViewInstanceConfig* Config = GetAssetViewConfig())
 	{
-		Config->HiddenColumns.Reset();
-		Algo::Transform(HiddenColumnNames, Config->HiddenColumns, [](const FString& Str) { return FName(*Str); });
+		if (CurrentViewType == EAssetViewType::List)
+		{
+			Config->ListHiddenColumns.Reset();
+			Algo::Transform(*HiddenColumnsToUse, Config->ListHiddenColumns, [](const FString& Str) { return FName(*Str); });
+		}
+		else
+		{
+			Config->HiddenColumns.Reset();
+			Algo::Transform(*HiddenColumnsToUse, Config->HiddenColumns, [](const FString& Str) { return FName(*Str); });
+		}
 
 		UAssetViewConfig::Get()->SaveEditorConfig();
 	}

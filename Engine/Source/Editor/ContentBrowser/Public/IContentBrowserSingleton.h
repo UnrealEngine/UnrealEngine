@@ -329,9 +329,6 @@ struct FAssetPickerConfig
 	/** If true, sort by path in column view. Only works if initial view type is Column */
 	bool bSortByPathInColumnView;
 
-	/** If true, will avoid adding the major assets column creation in the ListView */
-	bool AvoidMajorAssetColumnsCreation;
-
 	/** Can be used to freely change the Add Filter menu. This is executed on the dynamically instanced menu, not the registered menu. */
 	TDelegate<void(UToolMenu*)> OnExtendAddFilterMenu;
 	
@@ -367,7 +364,6 @@ struct FAssetPickerConfig
 		, bShowPathInColumnView(false)
 		, bShowTypeInColumnView(true)
 		, bSortByPathInColumnView(false)
-		, AvoidMajorAssetColumnsCreation(false)
 		, DefaultFilterMenuExpansion(EAssetTypeCategories::Basic)
 		, bUseSectionsForCustomFilterCategories(false)
 	{}

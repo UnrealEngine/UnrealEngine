@@ -54,6 +54,29 @@ namespace UE::AssetDefinitionDefault::Status
 		return SourceControlBrush;
 	}
 
+	const FSlateBrush* GetSourceControlStatusOverlayBrush(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider)
+	{
+		const FSlateBrush* SourceControlStatusOverlay = FAppStyle::GetNoBrush();
+		if (!InAssetStatusInfoProvider.IsValid())
+		{
+			return SourceControlStatusOverlay;
+		}
+
+		if (ISourceControlModule::Get().IsEnabled() && ISourceControlModule::Get().GetProvider().IsAvailable())
+		{
+			const FString FileName = InAssetStatusInfoProvider->TryGetFilename();
+			if (FSourceControlStatePtr SourceControlState = ISourceControlModule::Get().GetProvider().GetState(FileName, EStateCacheUsage::Use))
+			{
+				FSlateIcon SCCIcon = SourceControlState->GetIcon();
+				if (SCCIcon.IsSet())
+				{
+					SourceControlStatusOverlay = SCCIcon.GetOverlayIcon();
+				}
+			}
+		}
+		return SourceControlStatusOverlay;
+	}
+
 	EVisibility GetSourceControlStatusVisibility(const TSharedPtr<IAssetStatusInfoProvider> InAssetStatusInfoProvider)
 	{
 		EVisibility SourceControlStatusVisibility = EVisibility::Collapsed;
@@ -133,7 +156,7 @@ void UAssetDefinitionDefault::GetAssetStatusInfo(const TSharedPtr<IAssetStatusIn
 {
 	FAssetDisplayInfo DirtyStatus;
 	DirtyStatus.StatusIcon = FAppStyle::GetBrush("ContentBrowser.ContentDirty");
-	DirtyStatus.Priority = FAssetStatusPriority(EStatusSeverity::Info, 1);
+	DirtyStatus.Priority = FAssetStatusPriority(EStatusSeverity::Info, 5);
 	DirtyStatus.StatusDescription = LOCTEXT("DirtyAssetTooltip", "Asset has unsaved changes");
 	DirtyStatus.IsVisible = TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&UE::AssetDefinitionDefault::Status::GetDirtyStatusVisibility, InAssetStatusInfoProvider));
 	OutStatusInfo.Add(DirtyStatus);
@@ -141,6 +164,7 @@ void UAssetDefinitionDefault::GetAssetStatusInfo(const TSharedPtr<IAssetStatusIn
 	FAssetDisplayInfo SCCStatus;
 	SCCStatus.Priority = FAssetStatusPriority(EStatusSeverity::Info, 0);
 	SCCStatus.StatusIcon = TAttribute<const FSlateBrush*>::Create(TAttribute<const FSlateBrush*>::FGetter::CreateStatic(&UE::AssetDefinitionDefault::Status::GetSourceControlStatusBrush, InAssetStatusInfoProvider));
+	SCCStatus.StatusIconOverlay = TAttribute<const FSlateBrush*>::Create(TAttribute<const FSlateBrush*>::FGetter::CreateStatic(&UE::AssetDefinitionDefault::Status::GetSourceControlStatusOverlayBrush, InAssetStatusInfoProvider));
 	SCCStatus.IsVisible = TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&UE::AssetDefinitionDefault::Status::GetSourceControlStatusVisibility, InAssetStatusInfoProvider));
 	SCCStatus.StatusDescription = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateStatic(&UE::AssetDefinitionDefault::Status::GetSourceControlStatusDescription, InAssetStatusInfoProvider));
 	OutStatusInfo.Add(SCCStatus);

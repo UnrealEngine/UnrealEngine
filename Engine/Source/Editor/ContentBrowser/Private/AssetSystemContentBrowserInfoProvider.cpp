@@ -230,11 +230,22 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 						return result < 0 || (result == 0 && A.Type < B.Type);
 					});
 
+				bool bAddedCollectionHeader = false;
 				for (const FCollectionNameType& CollectionContainingObject : CollectionsContainingObject)
 				{
 					FCollectionStatusInfo CollectionStatusInfo;
 					if (CollectionContainer->GetCollectionStatusInfo(CollectionContainingObject.Name, CollectionContainingObject.Type, CollectionStatusInfo))
 					{
+						if (!bAddedCollectionHeader)
+						{
+							// StatusTitle currently used to add a separator for status, need to be changed in future version to allow more configurability
+							bAddedCollectionHeader = true;
+							FAssetDisplayInfo CollectionHeader = FAssetDisplayInfo();
+							CollectionHeader.StatusTitle = LOCTEXT("CollectionHeaderTitle", "Collection(s)");
+							CollectionHeader.StatusDescription = LOCTEXT("CollectionHeaderDescription", "");
+							OutAssetDisplayInfo.Add(CollectionHeader);
+						}
+
 						FAssetDisplayInfo CollectionInfo = FAssetDisplayInfo();
 						CollectionInfo.StatusTitle = FText::FromName(CollectionContainingObject.Name);
 						CollectionInfo.StatusDescription = FText::AsNumber(CollectionStatusInfo.NumObjects);

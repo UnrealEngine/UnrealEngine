@@ -73,6 +73,7 @@ struct FAssetDisplayInfo
 {
 public:
 	TAttribute<const FSlateBrush*> StatusIcon;
+	TAttribute<const FSlateBrush*> StatusIconOverlay;
 	TAttribute<FText> StatusTitle;
 	TAttribute<FText> StatusDescription;
 	TAttribute<EVisibility> IsVisible;

@@ -2022,13 +2022,26 @@ int32 SAssetListItem::GetWidgetSwitcherIndex() const
 	constexpr int32 RealThumbnailIndex = 1;
 	constexpr int32 IconThumbnailIndex = 0;
 
-	if (IsFolder())
+	if (CurrentThumbnailSize.IsSet())
 	{
-		return CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() >= EThumbnailSize::Medium ? RealThumbnailIndex : IconThumbnailIndex;
+		if (IsFolder())
+		{
+			return CurrentThumbnailSize.Get() >= EThumbnailSize::Medium ? RealThumbnailIndex : IconThumbnailIndex;
+		}
+
+		if (CurrentThumbnailSize.Get() == EThumbnailSize::Tiny)
+		{
+			return IconThumbnailIndex;
+		}
 	}
 
-	// Always show thumbnails for assets
+	// By default show the real thumbnail
 	return RealThumbnailIndex;
+}
+
+EVisibility SAssetListItem::GetDirtyBadgeVisibility() const
+{
+	return CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() == EThumbnailSize::Tiny ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn(const FName& ColumnName, FIsSelected InIsSelected)
@@ -2204,6 +2217,9 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 			}
 		}
 
+		// Make dirty icon overlay a reasonable size in relation to the icon size (note: it is assumed this icon is square)
+		const float IconOverlaySize = IconBrush->ImageSize.X * 0.6f;
+
 		Content = SNew(SBorder)
 		.BorderImage(this, &SAssetViewItem::GetBorderImage)
 		.Padding(DefaultColumnPadding)
@@ -2227,9 +2243,29 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 					.VAlign(VAlign_Fill)
 					.HAlign(HAlign_Fill)
 					[
-						SNew(SImage)
-						.Image(IconBrush)
-						.ColorAndOpacity(this, &SAssetViewItem::GetAssetColor)
+						SNew(SOverlay)
+
+						+ SOverlay::Slot()
+						[
+							SNew(SImage)
+							.Image(IconBrush)
+							.ColorAndOpacity(this, &SAssetViewItem::GetAssetColor)
+						]
+
+						// Dirty state
+						+SOverlay::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Bottom)
+						[
+							SNew(SBox)
+							.WidthOverride(IconOverlaySize)
+							.HeightOverride(IconOverlaySize)
+							.Visibility(this, &SAssetListItem::GetDirtyBadgeVisibility)
+							[
+								SNew(SImage)
+								.Image(this, &SAssetListItem::GetDirtyImage)
+							]
+						]
 					]
 
 					+ SWidgetSwitcher::Slot()

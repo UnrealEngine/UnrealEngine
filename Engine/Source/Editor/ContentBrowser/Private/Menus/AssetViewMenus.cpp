@@ -114,6 +114,7 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						{
 							ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().GridViewShortcut, AssetView->Commands);
 							ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().ListViewShortcut, AssetView->Commands);
+							ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().ColumnViewShortcut, AssetView->Commands);
 						}
 						else
 						{
@@ -509,32 +510,29 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						}
 					}
 
-					if (!IsNewStyleEnabled())
+					// Asset Columns Section
+					if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
 					{
-						// Asset Columns Section
-						if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
 						{
-							{
-								FToolMenuSection& Section = InMenu->FindOrAddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"), FToolMenuInsert("Search", EToolMenuInsertType::After));
+							FToolMenuSection& Section = InMenu->FindOrAddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"), FToolMenuInsert("Search", EToolMenuInsertType::After));
 
-								Section.AddMenuEntry(
-									"ResetColumns",
-									LOCTEXT("ResetColumns", "Reset Columns"),
-									LOCTEXT("ResetColumnsToolTip", "Reset all columns to be visible again."),
-									FSlateIcon(),
-									FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ResetColumns)),
-									EUserInterfaceActionType::Button
-								);
+							Section.AddMenuEntry(
+								"ResetColumns",
+								LOCTEXT("ResetColumns", "Reset Columns"),
+								LOCTEXT("ResetColumnsToolTip", "Reset all columns to be visible again."),
+								FSlateIcon(),
+								FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ResetColumns)),
+								EUserInterfaceActionType::Button
+							);
 
-								Section.AddMenuEntry(
-									"ExportColumns",
-									LOCTEXT("ExportColumns", "Export to CSV"),
-									LOCTEXT("ExportColumnsToolTip", "Export column data to CSV."),
-									FSlateIcon(),
-									FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ExportColumns)),
-									EUserInterfaceActionType::Button
-								);
-							}
+							Section.AddMenuEntry(
+								"ExportColumns",
+								LOCTEXT("ExportColumns", "Export to CSV"),
+								LOCTEXT("ExportColumnsToolTip", "Export column data to CSV."),
+								FSlateIcon(),
+								FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ExportColumns)),
+								EUserInterfaceActionType::Button
+							);
 						}
 					}
 

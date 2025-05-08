@@ -513,6 +513,9 @@ private:
 	/** Get the index to use for the Thumbnail WidgetSwitcher, based on the ThumbnailSize */
 	int32 GetWidgetSwitcherIndex() const;
 
+	/** Get the visibility of the dirty badge in the list view based on the current size */
+	EVisibility GetDirtyBadgeVisibility() const;
+
 private:
 	/** The handle to the thumbnail that this item is rendering */
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;

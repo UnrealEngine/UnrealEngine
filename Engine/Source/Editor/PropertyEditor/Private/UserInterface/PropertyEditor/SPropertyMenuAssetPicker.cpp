@@ -143,10 +143,8 @@ void SPropertyMenuAssetPicker::Construct( const FArguments& InArgs )
 		// TODO: Remove "PropertyEditorHelpers.h" include when IsNewStyleEnabled will be removed
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			// Use the large size by default if the new style is enabled
-			AssetPickerConfig.InitialThumbnailSize = EThumbnailSize::Large;
-			// Avoid creating the MajorAsset specific columns
-			AssetPickerConfig.AvoidMajorAssetColumnsCreation = true;
+			// Use the medium size by default if the new style is enabled
+			AssetPickerConfig.InitialThumbnailSize = EThumbnailSize::Medium;
 		}
 		// The initial selection should be the current value
 		AssetPickerConfig.InitialAssetSelection = CurrentObject;

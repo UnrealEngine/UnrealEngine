@@ -277,20 +277,32 @@ public:
 			];
 		}
 
-		if (ThumbnailClass.Get() && bIsClassType && !UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		if (ThumbnailClass.Get() && bIsClassType)
 		{
-			OverlayWidget->AddSlot()
-			.VAlign(VAlign_Bottom)
-			.HAlign(HAlign_Right)
-			.Padding(GetClassIconPadding())
-			[
-				SAssignNew(ClassIconWidget, SBorder)
-				.BorderImage(FAppStyle::GetNoBrush())
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+			{
+				FAssetDisplayInfo ClassInfo;
+				ClassInfo.StatusIcon = MakeAttributeSP(this, &SAssetThumbnail::GetClassIconBrush);
+				ClassInfo.Priority = FAssetStatusPriority(EStatusSeverity::Info, 1);
+				ClassInfo.StatusDescription = MakeAttributeSP(this, &SAssetThumbnail::GetClassName);
+				ClassInfo.IsVisible = EVisibility::Visible;
+				OverlayInfo.Add(ClassInfo);
+			}
+			else
+			{
+				OverlayWidget->AddSlot()
+				.VAlign(VAlign_Bottom)
+				.HAlign(HAlign_Right)
+				.Padding(GetClassIconPadding())
 				[
-					SNew(SImage)
-					.Image(this, &SAssetThumbnail::GetClassIconBrush)
-				]
-			];
+					SAssignNew(ClassIconWidget, SBorder)
+					.BorderImage(FAppStyle::GetNoBrush())
+					[
+						SNew(SImage)
+						.Image(this, &SAssetThumbnail::GetClassIconBrush)
+					]
+				];
+			}
 		}
 
 		if( bAllowHintText )
@@ -591,10 +603,16 @@ public:
 	{
 		const FAssetData& AssetData = AssetThumbnail->GetAssetData();
 		ThumbnailClass = MakeWeakObjectPtr(const_cast<UClass*>(FClassIconFinder::GetIconClassForAssetData(AssetData, &bIsClassType)));
+		if (ThumbnailClass.IsValid())
+		{
+			ClassName = FText::FromString(ThumbnailClass->GetName());
+		}
+
 		const FName AssetClassName = AssetThumbnail->GetAssetData().AssetClassPath.GetAssetName();
 
 		ClassIconBrush = nullptr;
 		ThumbnailBrush = nullptr;
+
 		if (AssetTypeActions)
 		{
 			if (const FSlateBrush* AssetTypeThumbnail = AssetTypeActions->GetThumbnailBrush(AssetData, AssetClassName))
@@ -690,19 +708,10 @@ public:
 		{
 			const FSlateBrush* ClassIcon = FAppStyle::GetDefaultBrush();
 			TOptional<FLinearColor> Color;
-			TArray<FAssetDisplayInfo> OutStatusInfo;
 			if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetData.GetClass()))
 			{
-				TSharedRef<FAssetStatusAssetDataInfoProvider> Provider = MakeShared<FAssetStatusAssetDataInfoProvider>(AssetData);
-				AssetDefinition->GetAssetStatusInfo(Provider, OutStatusInfo);
 				ClassIcon = AssetDefinition->GetIconBrush(AssetData, AssetData.AssetClassPath.GetAssetName());
 				Color = AssetDefinition->GetAssetColor();
-			}
-			// Get the default asset definition to retrieve some default information on it (ex: SourceControl)
-			else if (const UAssetDefinition* AssetDefinitionDefaultUObject = GetDefault<UAssetDefinitionDefault>())
-			{
-				TSharedRef<FAssetStatusAssetDataInfoProvider> Provider = MakeShared<FAssetStatusAssetDataInfoProvider>(AssetData);
-				AssetDefinitionDefaultUObject->GetAssetStatusInfo(Provider, OutStatusInfo);
 			}
 
 			if (AssetSystemInfoProvider.IsValid())
@@ -742,6 +751,7 @@ public:
 				]
 
 				+ SVerticalBox::Slot()
+				.Padding(0.f, 0.f, 0.f, 6.f)
 				.AutoHeight()
 				[
 					SNew(SHorizontalBox)
@@ -770,22 +780,13 @@ public:
 				]
 			];
 
-			// Separator
-			OverallTooltipVBox->AddSlot()
-			.Padding(0.f,6.f)
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Orientation(Orient_Horizontal)
-				.Thickness(1.f)
-				.ColorAndOpacity(COLOR("#484848FF"))
-				.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-			];
-
 			TSharedRef<SVerticalBox> StatusVerticalBox = SNew(SVerticalBox);
 
-			for (const FAssetDisplayInfo& AssetStatusInfo : OutStatusInfo)
+			for (const FAssetDisplayInfo& AssetStatusInfo : OverlayInfo)
 			{
+				TSharedRef<SLayeredImage> StatusLayeredImage = SNew(SLayeredImage).Image(AssetStatusInfo.StatusIcon);
+				StatusLayeredImage->AddLayer(AssetStatusInfo.StatusIconOverlay);
+
 				StatusVerticalBox->AddSlot()
 					.Padding(0.f, 0.f, 0.f, 6.f)
 					.AutoHeight()
@@ -801,8 +802,7 @@ public:
 						   .WidthOverride(16.f)
 						   .HeightOverride(16.f)
 						   [
-							   SNew(SImage)
-							   .Image(AssetStatusInfo.StatusIcon)
+								StatusLayeredImage
 						   ]
 						]
 
@@ -821,6 +821,18 @@ public:
 			.AutoHeight()
 			[
 				StatusVerticalBox
+			];
+
+			// Separator
+			OverallTooltipVBox->AddSlot()
+			.Padding(0.f,0.f, 0.f, 6.f)
+			.AutoHeight()
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Horizontal)
+				.Thickness(1.f)
+				.ColorAndOpacity(COLOR("#484848FF"))
+				.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 			];
 
 			// More info
@@ -844,6 +856,7 @@ public:
 				ExtendedToolTipVerticalBox
 			];
 
+		bool bWasSeparatorAddedForCollection = false;
 		for (const FAssetDisplayInfo& SystemInfo : OutSystemInfo)
 		{
 			if (!SystemInfo.StatusTitle.IsSet() || !SystemInfo.StatusDescription.IsSet())
@@ -851,6 +864,26 @@ public:
 				continue;
 			}
 
+			// StatusTitle currently used to add a separator for Collection, need to be changed in future version to allow more configurability
+			const FName TitleName = FName(SystemInfo.StatusTitle.Get().ToString());
+			if (!bWasSeparatorAddedForCollection && TitleName == TEXT("Collection(s)"))
+			{
+				bWasSeparatorAddedForCollection = true;
+			
+				// Separator
+				ExtendedToolTipVerticalBox->AddSlot()
+				.Padding(0.f,0.f, 0.f, 6.f)
+				.AutoHeight()
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Horizontal)
+					.Thickness(1.f)
+					.ColorAndOpacity(COLOR("#484848FF"))
+					.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+				];
+				continue;
+			}
+			
 			if ((SystemInfo.IsVisible.IsSet() && SystemInfo.IsVisible.Get().IsVisible()) || !SystemInfo.IsVisible.IsSet())
 			{
 				AddToExtendedToolTipInfoBox(ExtendedToolTipVerticalBox, SystemInfo.StatusIcon, SystemInfo.StatusTitle.Get(), SystemInfo.StatusDescription.Get());
@@ -1012,14 +1045,16 @@ private:
 
 	TSharedRef<SWidget> CreateStatusWidget(int32 StatusIndex, const FAssetDisplayInfo& InStatusInfo) const
 	{
+		TSharedRef<SLayeredImage> StatusLayeredImage = SNew(SLayeredImage).Image(InStatusInfo.StatusIcon);
+		StatusLayeredImage->AddLayer(InStatusInfo.StatusIconOverlay);
+
 		return SNew(SBox)
 			.WidthOverride(StatusSize)
 			.HeightOverride(StatusSize)
 			.Visibility(this, &SAssetThumbnail::GetStatusVisibility, StatusIndex)
 			.VAlign(VAlign_Center)
 			[
-				SNew(SImage)
-				.Image(InStatusInfo.StatusIcon)
+				StatusLayeredImage
 			];
 	}
 
@@ -1264,6 +1299,11 @@ private:
 	EVisibility GetGenericThumbnailVisibility() const
 	{
 		return (bHasRenderedThumbnail && ViewportFadeAnimation.IsAtEnd()) ? EVisibility::Collapsed : EVisibility::Visible;
+	}
+
+	FText GetClassName() const
+	{
+		return ClassName;
 	}
 
 	const FSlateBrush* GetClassIconBrush() const
@@ -1561,6 +1601,7 @@ private:
 	const FSlateBrush* ThumbnailBrush;
 
 	const FSlateBrush* ClassIconBrush;
+	FText ClassName;
 
 	/** The class to use when finding the thumbnail. */
 	TWeakObjectPtr<UClass> ThumbnailClass;
