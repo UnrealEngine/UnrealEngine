@@ -110,6 +110,9 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
+		FString LogFilterString = UPixelStreaming2PluginSettings::CVarEpicRtcLogFilter.GetValueOnAnyThread() + TEXT("//\\bConference::Tick. Ticking audio too late\\b");
+		UPixelStreaming2PluginSettings::CVarEpicRtcLogFilter->Set(*LogFilterString, ECVF_SetByHotfix);
+
 		// By calling InitDefaultStreamer post engine init we can use pixel streaming in standalone editor mode
 		IPixelStreaming2Module::Get().OnReady().AddLambda([this](IPixelStreaming2Module& CoreModule) {
 			// Need to initialize after other modules have initialized such as NVCodec.
@@ -347,7 +350,7 @@ namespace UE::PixelStreaming2
 				._isGlobal = 0
 			},
 			._logging = {
-				._logger = new FEpicRtcLogsRedirector(),
+				._logger = new FEpicRtcLogsRedirector(MakeShared<FEpicRtcLogFilter>()),
 #if !NO_LOGGING // When building WITH_SHIPPING by default .GetVerbosity() does not exist
 				._level = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2EpicRtc.GetVerbosity()],
 				._levelWebRtc = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2WebRtc.GetVerbosity()]

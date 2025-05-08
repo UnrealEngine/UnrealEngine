@@ -81,6 +81,13 @@ public:
 		))
 	bool LogStats = false;
 
+	static TAutoConsoleVariable<FString> CVarEpicRtcLogFilter;
+	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
+		DisplayName = "Log messages from EpicRtc to filter",
+		ToolTip = "Double forward slash (\"//\") separated list of regex patterns to filter from the EpicRtc logs (default: \"\")."
+		))
+	FString EpicRtcLogFilter = "";
+
 	static TAutoConsoleVariable<bool> CVarDisableLatencyTester;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Disable Latency Tester",
@@ -621,6 +628,9 @@ public:
 
 		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnDecoupleFramerateChanged, IConsoleVariable*);
 		FOnDecoupleFramerateChanged OnDecoupleFramerateChanged;
+
+		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnEpicRtcLogFilterChanged, IConsoleVariable*);
+		FOnEpicRtcLogFilterChanged OnEpicRtcLogFilterChanged;
 	};
 
 	static FDelegates* Delegates();

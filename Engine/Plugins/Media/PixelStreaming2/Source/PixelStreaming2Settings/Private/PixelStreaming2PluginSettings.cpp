@@ -162,6 +162,7 @@ namespace
 // Map of Property Names to their commandline args as GetMetaData() is not avaliable in packaged projects
 static const TSet<TPair<FString, FString>> GetCmdArg = {
 	{ "PixelStreaming2.LogStats", "LogStats" },
+	{ "PixelStreaming2.EpicRtcLogFilter", "EpicRtcLogFilter" },
 	{ "PixelStreaming2.SendPlayerIdAsInteger", "SendPlayerIdAsInteger" },
 	{ "PixelStreaming2.DisableLatencyTester", "DisableLatencyTester" },
 	{ "PixelStreaming2.DecoupleFrameRate", "DecoupleFramerate" },
@@ -250,6 +251,13 @@ TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarLogStats(
 	false,
 	TEXT("Whether to show PixelStreaming stats in the log (default: false)."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { Delegates()->OnLogStatsChanged.Broadcast(Var); }),
+	ECVF_Default);
+
+TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarEpicRtcLogFilter(
+	TEXT("PixelStreaming2.EpicRtcLogFilter"),
+	"",
+	TEXT("Double forward slash (\"//\") separated list of regex patterns to filter from the EpicRtc logs (default: \"\")."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { Delegates()->OnEpicRtcLogFilterChanged.Broadcast(Var); }),
 	ECVF_Default);
 
 TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarDisableLatencyTester(

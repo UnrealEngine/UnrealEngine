@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
+#include "Internationalization/Regex.h"
 #include "Logging/LogMacros.h"
 
 #include "epic_rtc/common/logging.h"
@@ -33,9 +35,55 @@ namespace UE::PixelStreaming2
 	static_assert(EpicRtcLogLevel::Trace == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::VeryVerbose]);
 	static_assert(EpicRtcLogLevel::Trace == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::All]);
 
+	/**
+	 * An interface providing functionality for manipulating EpicRtc logs.
+	 *
+	 * This includes completely removing log messages by checking IsFiltered()
+	 * or by redacting sensitive information using Censor()
+	 */
+	class PIXELSTREAMING2RTC_API ILogManipulator
+	{
+	public:
+		virtual ~ILogManipulator() = default;
+
+		/**
+		 * Checks if a log message should or shouldn't be logged.
+		 *
+		 * @return true is the log message is filtered and shouldn't be displayed
+		 */
+		virtual bool IsFiltered(ELogVerbosity::Type LogVerbosity, const FString& LogString) = 0;
+
+		virtual FString Censor(ELogVerbosity::Type LogVerbosity, const FString& LogString) = 0;
+	};
+
+	class PIXELSTREAMING2RTC_API FEpicRtcLogFilter : public ILogManipulator
+	{
+	public:
+		FEpicRtcLogFilter();
+		~FEpicRtcLogFilter();
+
+		virtual bool IsFiltered(ELogVerbosity::Type LogVerbosity, const FString& LogString) override;
+
+		virtual FString Censor(ELogVerbosity::Type LogVerbosity, const FString& LogString) override { return LogString; }
+
+	private:
+		void OnEpicRtcLogFilterChanged(IConsoleVariable* Var);
+		void ParseFilterString(const FString& LogFilterString);
+
+	private:
+		TArray<FRegexPattern> RegexPatterns;
+
+		FDelegateHandle EpicRtcLogFilterChangedHandle;
+	};
+
 	class PIXELSTREAMING2RTC_API FEpicRtcLogsRedirector : public EpicRtcLoggerInterface
 	{
 	public:
+		FEpicRtcLogsRedirector(TSharedPtr<ILogManipulator> LogManipulator = nullptr);
+
 		virtual void Log(const EpicRtcLogMessage& Message) override;
+
+	private:
+		TSharedPtr<ILogManipulator> LogManipulator;
 	};
 } // namespace UE::PixelStreaming2
