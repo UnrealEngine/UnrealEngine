@@ -115,7 +115,7 @@ namespace LumenReflections
 	bool IsHitLightingForceEnabled(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
 	bool UseSurfaceCacheFeedback();
 	bool UseScreenTraces(const FViewInfo& View);
-	bool UseDistantScreenTraces(const FViewInfo& View);
+	bool UseDistantScreenTraces(const FViewInfo& View, bool bUseFarField, bool bUseRadianceCache);
 	float GetDistantScreenTraceStepOffsetBias();
 	bool UseRadianceCache();
 	bool UseRadianceCacheSkyVisibility();

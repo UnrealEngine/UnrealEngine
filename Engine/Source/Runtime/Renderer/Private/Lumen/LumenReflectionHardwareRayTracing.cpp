@@ -348,9 +348,6 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflectionsLum
 		}
 		
 		const bool bUseFarField = LumenReflections::UseFarField(*View.Family);
-		const bool bUseDistantScreenTraces = !bUseFarField
-			&& LumenReflections::UseDistantScreenTraces(View)
-			&& RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled;
 
 		// Default
 		for (int RadianceCache = 0; RadianceCache < 2; ++RadianceCache)
@@ -359,10 +356,13 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReflectionsLum
 			{
 				for (int32 RayTracingTranslucent = 0; RayTracingTranslucent < 2; RayTracingTranslucent++)
 				{
+					const bool bUseRadianceCache = LumenReflections::UseRadianceCache() && RadianceCache != 0;
+					const bool bUseDistantScreenTraces = LumenReflections::UseDistantScreenTraces(View, bUseFarField, bUseRadianceCache);
+
 					FLumenReflectionHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FRayTracingPass>(LumenReflections::ERayTracingPass::Default);
 					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FWriteDataForHitLightingPass>(bUseHitLighting);
-					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FRadianceCache>(LumenReflections::UseRadianceCache() && RadianceCache != 0);
+					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FRadianceCache>(bUseRadianceCache);
 					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FRadianceCacheSkyVisibility>(LumenReflections::UseRadianceCacheSkyVisibility());
 					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FRadianceCacheStochasticInterpolation>(LumenReflections::UseRadianceCacheStochasticInterpolation());
 					PermutationVector.Set<FLumenReflectionHardwareRayTracingRGS::FHairStrandsOcclusionDim>(HairOcclusion != 0);
@@ -475,7 +475,7 @@ void DispatchRayGenOrComputeShader(
 		extern float GLumenReflectionDistantScreenTraceMaxTraceDistance;
 		Parameters->DistantScreenTraceFurthestHZBTexture = GetHZBTexture(View, EHZBType::FurthestHZB);
 		Parameters->DistantScreenTraceSlopeCompareTolerance = GLumenReflectionDistantScreenTraceSlopeCompareTolerance;
-		Parameters->DistantScreenTraceMaxTraceDistance = GLumenReflectionDistantScreenTraceMaxTraceDistance;
+		Parameters->DistantScreenTraceMaxTraceDistance = Lumen::UseFarField(*View.Family) ? Lumen::GetFarFieldMaxTraceDistance() : GLumenReflectionDistantScreenTraceMaxTraceDistance;
 		Parameters->DistantScreenTraceStepOffsetBias = LumenReflections::GetDistantScreenTraceStepOffsetBias();
 		Parameters->DistantScreenTracesStartDistance = RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled ? GetRayTracingCullingRadius() : FLT_MAX;
 
@@ -566,9 +566,7 @@ void RenderLumenHardwareRayTracingReflections(
 	extern int32 GLumenReflectionHairStrands_VoxelTrace;
 	const bool bNeedTraceHairVoxel = HairStrands::HasViewHairStrandsVoxelData(View) && GLumenReflectionHairStrands_VoxelTrace > 0;
 	const bool bTraceTranslucent = bUseHitLighting && LumenReflections::UseTranslucentRayTracing(View);
-	const bool bUseDistantScreenTraces = !bUseFarFieldForReflections
-		&& LumenReflections::UseDistantScreenTraces(View)
-		&& RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled;
+	const bool bUseDistantScreenTraces = LumenReflections::UseDistantScreenTraces(View, bUseFarFieldForReflections, bUseRadianceCache);
 
 	const FIntPoint BufferSize = ReflectionTracingParameters.ReflectionTracingBufferSize;
 	const int32 RayCount = BufferSize.X * BufferSize.Y;

@@ -138,7 +138,10 @@ int32 GLumenReflectionsDistantScreenTraces = 1;
 FAutoConsoleVariableRef CVarLumenReflectionsDistantScreenTraces(
 	TEXT("r.Lumen.Reflections.DistantScreenTraces"),
 	GLumenReflectionsDistantScreenTraces,
-	TEXT("Whether to do a linear screen trace starting where Lumen Scene ends to handle distant reflections."),
+	TEXT("Whether to do a linear screen trace starting where Lumen Scene ends to handle distant reflections.\n")
+	TEXT("0 - Off\n")
+	TEXT("1 - Enable when not using far field (default)\n")
+	TEXT("2 - Enable"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -253,9 +256,12 @@ bool LumenReflections::UseScreenTraces(const FViewInfo& View)
 	return GLumenReflectionScreenTraces != 0 && View.Family->EngineShowFlags.LumenScreenTraces && View.FinalPostProcessSettings.LumenReflectionsScreenTraces;
 }
 
-bool LumenReflections::UseDistantScreenTraces(const FViewInfo& View)
+bool LumenReflections::UseDistantScreenTraces(const FViewInfo& View, bool bUseFarField, bool bUseRadianceCache)
 {
-	return GLumenReflectionsDistantScreenTraces != 0 && UseScreenTraces(View);
+	return !bUseRadianceCache
+		&& (GLumenReflectionsDistantScreenTraces == 2 || (GLumenReflectionsDistantScreenTraces != 0 && !bUseFarField))
+		&& UseScreenTraces(View)
+		&& RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled;
 }
 
 float LumenReflections::GetDistantScreenTraceStepOffsetBias()
@@ -751,7 +757,7 @@ class FReflectionTraceVoxelsCS : public FGlobalShader
 		FEngineShowFlags EngineShowFlags(ESFIM_Game);
 		const bool bScreenTraces = GLumenReflectionScreenTraces != 0 && EngineShowFlags.LumenScreenTraces;
 		const bool bSampleSceneColorAtHit = (GLumenReflectionsSampleSceneColorAtHit != 0 && bScreenTraces) || GLumenReflectionsSampleSceneColorAtHit == 2;
-		const bool bDistantScreenTraces = GLumenReflectionsDistantScreenTraces && bScreenTraces;
+		const bool bDistantScreenTraces = GLumenReflectionsDistantScreenTraces != 0 && bScreenTraces;
 
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FThreadGroupSize32>() != Lumen::UseThreadGroupSize32())
@@ -1148,7 +1154,6 @@ void TraceReflections(
 
 	const bool bScreenTraces = LumenReflections::UseScreenTraces(View);
 	const bool bSampleSceneColorAtHit = (GLumenReflectionsSampleSceneColorAtHit != 0 && bScreenTraces) || GLumenReflectionsSampleSceneColorAtHit == 2;
-	const bool bDistantScreenTraces = LumenReflections::UseDistantScreenTraces(View);
 
 	if (bScreenTraces)
 	{
@@ -1231,6 +1236,8 @@ void TraceReflections(
 	}
 	else 
 	{
+		const bool bDistantScreenTraces = LumenReflections::UseDistantScreenTraces(View, false /*bUseFarField*/, bUseRadianceCache);
+
 		if (bTraceMeshObjects)
 		{
 			FLumenMeshSDFGridParameters MeshSDFGridParameters = InMeshSDFGridParameters;
