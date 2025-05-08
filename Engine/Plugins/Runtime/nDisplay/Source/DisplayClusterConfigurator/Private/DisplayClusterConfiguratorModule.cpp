@@ -57,6 +57,7 @@
 #include "ScopedTransaction.h"
 #include "SEditorViewportToolBarButton.h"
 #include "Subsystems/PanelExtensionSubsystem.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Views/Details/Cluster/DCConfiguratorColorGradingSettingsCustomization.h"
 #include "Views/Details/Cluster/DCConfiguratorWhiteBalanceCustomization.h"
 
@@ -519,6 +520,11 @@ EVisibility FDisplayClusterConfiguratorModule::GetViewportsFrozenWarningVisibili
 {
 	if (GEditor)
 	{
+		if (UE::UnrealEd::ShowNewViewportToolbars())
+		{
+			return EVisibility::Collapsed;
+		}
+
 		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
 		{
 			for (TActorIterator<ADisplayClusterRootActor> It(World); It; ++It)
