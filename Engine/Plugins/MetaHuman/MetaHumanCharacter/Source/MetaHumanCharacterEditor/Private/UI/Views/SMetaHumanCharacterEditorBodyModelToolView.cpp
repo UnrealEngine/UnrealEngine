@@ -284,8 +284,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLowerTorso", "Lower Torso"), {
 					FName(TEXT("Waist")),
 					FName(TEXT("High Hip")),
-					FName(TEXT("Hip")),
-					FName(TEXT("Rise"))
+					FName(TEXT("Hip"))
 				})
 			]
 
@@ -339,6 +338,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
         			[
         				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelDiagnostics", "Diagnostics"), {
         					FName(TEXT("Shoulder Height")),
+        					FName(TEXT("Rise"))
         				},
         				true)
         			]
