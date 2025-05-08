@@ -721,7 +721,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The duration of the test session
 		/// </summary>
-		public TimeSpan Duration { get; set; }
+		public double Duration { get; set; }
 
 		/// <summary>
 		/// The date time at which the test session started
@@ -807,7 +807,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The duration of the phase session
 		/// </summary>
-		public TimeSpan Duration { get; set; }
+		public double Duration { get; set; }
 
 		/// <summary>
 		/// The date time at which the phase session started
