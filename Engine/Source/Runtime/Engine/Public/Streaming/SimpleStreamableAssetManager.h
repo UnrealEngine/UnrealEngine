@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
 #include "CoreMinimal.h"
 #include "Components/PrimitiveComponent.h"
 #include "Misc/SpinLock.h"
