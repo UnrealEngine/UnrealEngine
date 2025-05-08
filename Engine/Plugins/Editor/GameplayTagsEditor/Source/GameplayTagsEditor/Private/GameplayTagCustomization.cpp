@@ -143,19 +143,30 @@ void FGameplayTagCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> In
 void FGameplayTagCustomization::OnGameplayTagContainerComboClosed(const FGameplayTagContainer& NewTagContainer)
 {
 	MetaDataCategories = NewTagContainer;
-	if (!MetaDataCategories.IsEmpty())
+	FString ContainerString = MetaDataCategories.ToStringSimple();
+	ContainerString.ReplaceInline(TEXT(" "), TEXT(""));
+
+	if (UBlueprint* CreatorBPPtr = CreatorBP.Get())
 	{
-		FString CurrentTag;
-		FString ContainerString = MetaDataCategories.ToStringSimple();
-		ContainerString.ReplaceInline(TEXT(" "), TEXT(""));
-		StructPropertyHandle->GetProperty()->SetMetaData(TEXT("Categories"), *ContainerString);
-		FBlueprintEditorUtils::SetBlueprintVariableMetaData(CreatorBP.Get(), StructPropertyHandle->GetProperty()->GetFName(), 
-		StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"), ContainerString);
+		if (!MetaDataCategories.IsEmpty())
+		{
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(CreatorBPPtr, StructPropertyHandle->GetProperty()->GetFName(), StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"), ContainerString);
+		}
+		else
+		{
+			FBlueprintEditorUtils::RemoveBlueprintVariableMetaData(CreatorBPPtr, StructPropertyHandle->GetProperty()->GetFName(), StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"));
+		}
 	}
 	else
 	{
-		FBlueprintEditorUtils::RemoveBlueprintVariableMetaData(CreatorBP.Get(), StructPropertyHandle->GetProperty()->GetFName(), 
-		StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"));
+		if (!MetaDataCategories.IsEmpty())
+		{
+			StructPropertyHandle->GetProperty()->SetMetaData(TEXT("Categories"), *ContainerString);
+		}
+		else
+		{
+			StructPropertyHandle->GetProperty()->RemoveMetaData(TEXT("Categories"));
+		}
 	}
 }
 

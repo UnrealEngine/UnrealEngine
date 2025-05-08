@@ -50,7 +50,7 @@ void FGameplayTagContainerCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 	
 	FGameplayTagContainer CurrentTagContainer;
 	CurrentTagContainer.FromExportString(CurrentValue);
-	bool bHasValidCategories = CurrentTagContainer.HasAll(MetaDataCategories);
+	bool bHasValidCategories = CurrentTagContainer.IsEmpty() || MetaDataCategories.IsEmpty() || CurrentTagContainer.HasAll(MetaDataCategories);
 
 	HeaderRow
 		.NameContent()
@@ -129,17 +129,30 @@ void FGameplayTagContainerCustomization::CustomizeChildren(TSharedRef<IPropertyH
 void FGameplayTagContainerCustomization::OnGameplayTagContainerComboClosed(const FGameplayTagContainer& NewTagContainer)
 {
 	MetaDataCategories = NewTagContainer;
-	if (!MetaDataCategories.IsEmpty())
+	FString ContainerString = MetaDataCategories.ToStringSimple();
+	ContainerString.ReplaceInline(TEXT(" "), TEXT(""));
+
+	if (UBlueprint* CreatorBPPtr = CreatorBP.Get())
 	{
-		FString CurrentTag;
-		FString ContainerString = MetaDataCategories.ToStringSimple();
-		ContainerString.ReplaceInline(TEXT(" "), TEXT(""));
-		StructPropertyHandle->GetProperty()->SetMetaData(TEXT("Categories"), *ContainerString);
-		FBlueprintEditorUtils::SetBlueprintVariableMetaData(CreatorBP.Get(), StructPropertyHandle->GetProperty()->GetFName(), StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"), ContainerString);
+		if (!MetaDataCategories.IsEmpty())
+		{
+			FBlueprintEditorUtils::SetBlueprintVariableMetaData(CreatorBPPtr, StructPropertyHandle->GetProperty()->GetFName(), StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"), ContainerString);
+		}
+		else
+		{
+			FBlueprintEditorUtils::RemoveBlueprintVariableMetaData(CreatorBPPtr, StructPropertyHandle->GetProperty()->GetFName(), StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"));
+		}
 	}
 	else
 	{
-		FBlueprintEditorUtils::RemoveBlueprintVariableMetaData(CreatorBP.Get(), StructPropertyHandle->GetProperty()->GetFName(), StructPropertyHandle->GetProperty()->GetOwner<UFunction>(), TEXT("Categories"));
+		if (!MetaDataCategories.IsEmpty())
+		{
+			StructPropertyHandle->GetProperty()->SetMetaData(TEXT("Categories"), *ContainerString);
+		}
+		else
+		{
+			StructPropertyHandle->GetProperty()->RemoveMetaData(TEXT("Categories"));
+		}
 	}
 }
 
