@@ -39,6 +39,7 @@ public:
 	virtual const TArray<TSharedRef<const FMediaViewerLibraryGroup>>& GetGroups() const override;
 	virtual bool AddGroup(const TSharedRef<FMediaViewerLibraryGroup>& InNewGroup) override;
 	virtual TSharedPtr<FMediaViewerLibraryGroup> GetGroup(const FGuid& InGroupIdToRemove) const override;
+	virtual void RemoveInvalidGroupItems(const FGuid& InGroup) override;
 	virtual bool CanRemoveGroup(const FGuid& InGroupIdToRemove) const override;
 	virtual TSharedPtr<FMediaViewerLibraryGroup> RemoveGroup(const FGuid& InGroupIdToRemove) override;
 	virtual TSharedPtr<FMediaViewerLibraryItem> FindItemByValue(FName InItemType, const FString& InStringValue) const override;

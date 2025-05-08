@@ -141,7 +141,10 @@ void SMediaViewerLibrary::OnGetChildren(IMediaViewerLibrary::FGroupItem InParent
 
 	for (const FGuid& ItemId : Group->GetItems())
 	{
-		OutChildren.Add({InParent.GroupId, ItemId});
+		if (Library->GetItem(ItemId).IsValid())
+		{
+			OutChildren.Add({ InParent.GroupId, ItemId });
+		}
 	}
 }
 

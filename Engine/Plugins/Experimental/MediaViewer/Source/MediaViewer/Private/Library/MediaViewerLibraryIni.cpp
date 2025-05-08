@@ -84,6 +84,8 @@ void UMediaViewerLibraryIni::LoadLibrary(const TSharedRef<UE::MediaViewer::Priva
 				ExistingItems.Add(ItemId);
 			}
 		}
+
+		InLibrary->RemoveInvalidGroupItems(SavedGroup.GetId());
 	}
 }
 

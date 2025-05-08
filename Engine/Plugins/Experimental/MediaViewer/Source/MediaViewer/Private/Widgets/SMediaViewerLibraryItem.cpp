@@ -22,6 +22,7 @@
 #include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SMediaViewerLibraryItem"
@@ -45,12 +46,8 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 	GroupItem = InGroupItem;
 	Delegates = InDelegates;
 
+	// Validated by the Library widget
 	Item = InLibrary->GetItem(InGroupItem.ItemId);
-
-	if (!Item.IsValid())
-	{
-		return;
-	}
 
 	TSharedPtr<FMediaViewerLibraryGroup> Group = InLibrary->GetGroup(GroupItem.GroupId);
 

@@ -19,6 +19,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SMediaViewerLibraryGroup"
@@ -41,11 +42,6 @@ void SMediaViewerLibraryGroup::Construct(const FArguments& InArgs, const TShared
 	GroupId = InGroupId;
 
 	TSharedPtr<FMediaViewerLibraryGroup> Group = InLibrary->GetGroup(InGroupId);
-
-	if (!Group)
-	{
-		return;
-	}
 
 	TSharedRef<SHorizontalBox> Inner = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

@@ -92,6 +92,11 @@ public:
 	virtual TSharedPtr<FMediaViewerLibraryGroup> GetGroup(const FGuid& InGroupId) const = 0;
 
 	/**
+	 * Scans the group and removes invalid entries.
+	 */
+	virtual void RemoveInvalidGroupItems(const FGuid& InGroup) = 0;
+
+	/**
 	 * Returns true if the group with this id can be removed.
 	 */
 	virtual bool CanRemoveGroup(const FGuid& InGroupIdToRemove) const = 0;

@@ -45,8 +45,6 @@ FMediaViewerLibrary::FMediaViewerLibrary(const FArgs& InArgs)
 		/* Dynamic */ false
 	));
 
-
-
 	Groups.Add(MakeShared<FMediaViewerLibraryGroup>(
 		GetHistoryGroupId(),
 		LOCTEXT("History", "History"),
@@ -457,6 +455,28 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaViewerLibrary::RemoveItem(const FGuid&
 IMediaViewerLibrary::FOnChanged::RegistrationType& FMediaViewerLibrary::GetOnChanged()
 {
 	return OnChangedDelegate;
+}
+
+void FMediaViewerLibrary::RemoveInvalidGroupItems(const FGuid& InGroup)
+{
+	TSharedPtr<FMediaViewerLibraryGroup> Group = GetGroup(InGroup);
+
+	if (!Group.IsValid())
+	{
+		return;
+	}
+
+	const TArray<FGuid>& GroupItems = Group->GetItems();
+
+	for (int32 Index = GroupItems.Num() - 1; Index >= 0; --Index)
+	{
+		TSharedPtr<FMediaViewerLibraryItem> Item = GetItem(GroupItems[Index]);
+
+		if (!Item.IsValid())
+		{
+			Group->RemoveItemAt(Index);
+		}
+	}
 }
 
 void FMediaViewerLibrary::OnChanged(IMediaViewerLibrary::EChangeType InChangeType)
