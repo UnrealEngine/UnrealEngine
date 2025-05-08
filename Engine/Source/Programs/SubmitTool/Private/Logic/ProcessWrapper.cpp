@@ -8,7 +8,7 @@
 #include "Misc/DateTime.h"
 #include "ProcessPipes.h"
 
-FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted, const FOnOutputLine& InOnOutputLine, const FString& InWorkingDir, const bool InbLaunchHidden, const bool bLaunchReallyHidden, const bool InbLaunchDetached)
+FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted, const FOnOutputLine& InOnOutputLine, const FString& InWorkingDir, const bool InbLaunchHidden, const bool bLaunchReallyHidden, const bool InbLaunchDetached, bool InbOwnsProcessLifetime)
 	: ProcessName(InProcessName)
 	, Path(InPath)
 	, Args(InArgs)
@@ -16,6 +16,7 @@ FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& In
 	, bLaunchesHidden(InbLaunchHidden)
 	, bLaunchesReallyHidden(bLaunchReallyHidden)
 	, bLaunchDetached(InbLaunchDetached)
+	, bOwnsProcessLifetime(InbOwnsProcessLifetime)
 	, Pipes(MakeUnique<FProcessPipes>())
 	, OnCompleted(InOnCompleted)
 	, OnOutputLine(InOnOutputLine)
@@ -23,7 +24,14 @@ FProcessWrapper::FProcessWrapper(const FString& InProcessName, const FString& In
 
 FProcessWrapper::~FProcessWrapper()
 {
-	Stop();
+	if (bOwnsProcessLifetime)
+	{
+		Stop();
+	}
+	else
+	{
+		Cleanup();
+	}
 }
 
 bool FProcessWrapper::Start(bool bWaitForExit)

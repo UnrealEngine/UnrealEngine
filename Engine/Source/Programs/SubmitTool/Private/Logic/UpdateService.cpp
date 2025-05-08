@@ -111,7 +111,8 @@ void FUpdateService::StartAutoUpdateScript()
 			FString(),
 			bLaunchesHidden,
 			bLaunchesReallyHidden,
-			bLaunchDetached);
+			bLaunchDetached,
+			false);
 
 	ScriptProcess.Start();
 

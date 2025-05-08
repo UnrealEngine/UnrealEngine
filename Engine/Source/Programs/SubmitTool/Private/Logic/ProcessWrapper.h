@@ -17,7 +17,7 @@ DECLARE_DELEGATE_OneParam(FOnCompleted, const int32 /*Return code*/)
 class FProcessWrapper
 {
 public:
-	FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted = FOnCompleted(), const FOnOutputLine& InOnOutputLine = FOnOutputLine(), const FString& InWorkingDir = FString(), const bool bLaunchHidden = true, const bool bLaunchReallyHidden = true, const bool bLaunchDetached = false);
+	FProcessWrapper(const FString& InProcessName, const FString& InPath, const FString& InArgs, const FOnCompleted& InOnCompleted = FOnCompleted(), const FOnOutputLine& InOnOutputLine = FOnOutputLine(), const FString& InWorkingDir = FString(), const bool bLaunchHidden = true, const bool bLaunchReallyHidden = true, const bool bLaunchDetached = false, bool InbOwnsProcessLifetime = true);
 	~FProcessWrapper();
 	bool Start(bool bWaitForExit = false);
 	void Stop();
@@ -44,6 +44,7 @@ private:
 	const bool bLaunchesHidden;
 	const bool bLaunchesReallyHidden;
 	const bool bLaunchDetached;
+	const bool bOwnsProcessLifetime;
 
 	TUniquePtr<FProcHandle> ProcessHandle;
 	TUniquePtr<FProcessPipes> Pipes;
