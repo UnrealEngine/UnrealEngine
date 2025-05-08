@@ -851,6 +851,8 @@ void UE::MeshDeformation::ConstructIDTCotangentLaplacian(const FDynamicMesh3& Dy
 
 
 
+
+
 template<typename RealType>
 void UE::MeshDeformation::ConstructFullCotangentLaplacian(const FDynamicMesh3& Mesh, const FVertexLinearization& VertexMap,
 	UE::Solvers::TSparseMatrixAssembler<RealType>& LaplacianMatrix, 
@@ -861,120 +863,81 @@ void UE::MeshDeformation::ConstructFullCotangentLaplacian(const FDynamicMesh3& M
 	const TArray<int32>& ToIndex = VertexMap.ToIndex();
 	const int32 NumVerts = VertexMap.NumVerts();
 
+	// pre-allocate space when possible
+	int32 NumMatrixEntries = ComputeNumMatrixElements(Mesh, ToMeshV);
+	LaplacianMatrix.ReserveEntriesFunc(NumMatrixEntries);
 
 	// Map the triangles.
 	FTriangleLinearization TriangleMap(Mesh);
+	const TArray<int32>& ToMeshTri = TriangleMap.ToId();
 	const TArray<int32>& ToTriIdx = TriangleMap.ToIndex();
 	const int32 NumTris = TriangleMap.NumTris();
-
-	const int32 NumTasks = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads()/2, 1, NumVerts);
-	constexpr int32 MinVerticesByTask = 60;
-	const int32 VerticesByTask = FMath::Max(FMath::DivideAndRoundUp(NumVerts, NumTasks), MinVerticesByTask);
-	const int32 NumBatches = FMath::DivideAndRoundUp(NumVerts, VerticesByTask);
-	TArray<UE::Tasks::FTask> PendingTasks;
-	PendingTasks.Reserve(NumBatches+1);
-
-	UE::Tasks::FTask FirstPendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&Mesh, &ToMeshV, &LaplacianMatrix]()
-	{
-		// pre-allocate space when possible
-		const int32 NumMatrixEntries = ComputeNumMatrixElements(Mesh, ToMeshV);
-		LaplacianMatrix.ReserveEntriesFunc(NumMatrixEntries);
-	});
-	PendingTasks.Add(FirstPendingTask);
 
 	// Create an array that holds all the geometric information we need for each triangle.
 	TArray<CotanTriangleData> CotangentTriangleDataArray;
 	ConstructTriangleDataArray<CotanTriangleData>(Mesh, TriangleMap, CotangentTriangleDataArray);
 
-
-	using MatrixEntry = typename UE::Solvers::TSparseMatrixAssembler<RealType>::FTupleData;
-	TArray<TArray<MatrixEntry>> TriplesBatches;
-	TriplesBatches.SetNum(NumBatches);
-
-	for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
+	// Construct Laplacian Matrix: loop over verts constructing the corresponding matrix row.
+	for (int32 i = 0; i < NumVerts; ++i)
 	{
-		const int32 StartIndex = BatchIndex * VerticesByTask;
-		int32 EndIndex = (BatchIndex + 1) * VerticesByTask;
-		EndIndex = BatchIndex == NumBatches - 1 ? FMath::Min(NumVerts, EndIndex) : EndIndex;
+		const int32 IVertId = ToMeshV[i]; // I - the row
 
-		TArray<MatrixEntry>& TriplesBatch = TriplesBatches[BatchIndex];
-
-		UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [StartIndex, EndIndex, &ToMeshV, &ToIndex, &ToTriIdx,
-			&CotangentTriangleDataArray, &Mesh, AreaMode, WeightMode, &TriplesBatch, &LaplacianMatrix]()
+		double WeightArea = 1.0;
+		if (AreaMode == ECotangentAreaMode::VoronoiArea)
 		{
-			// Construct Laplacian Matrix: loop over verts constructing the corresponding matrix row.
-			for (int32 i = StartIndex; i < EndIndex; ++i)
+			WeightArea = 0.0;
+			Mesh.EnumerateVertexTriangles(IVertId, [&](int32 TriId) {
+				const int32 TriIdx = ToTriIdx[TriId];
+				const CotanTriangleData& TriData = CotangentTriangleDataArray[TriIdx];
+				const FIndex3i TriVertIds = Mesh.GetTriangle(TriId);
+				int32 TriVertIndex = IndexUtil::FindTriIndex(IVertId, TriVertIds);
+				WeightArea += TriData.VoronoiArea[TriVertIndex];
+			});
+		}
+
+		double WeightII = 0.; // accumulate to equal and opposite the sum of the neighbor weights
+
+		for (int32 EdgeId : Mesh.VtxEdgesItr(IVertId))
+		{
+			const FDynamicMesh3::FEdge Edge = Mesh.GetEdge(EdgeId);
+
+			// the other vert in the edge - identifies the matrix column
+			const int32 JVertId = (Edge.Vert[0] == IVertId) ? Edge.Vert[1] : Edge.Vert[0];  // J - the column
+
+			// Get the cotangents for this edge.
+			const int32 Tri0Idx = ToTriIdx[Edge.Tri[0]];
+			const CotanTriangleData& Tri0Data = CotangentTriangleDataArray[Tri0Idx];
+			double CotanAlpha = Tri0Data.GetOpposingCotangent(EdgeId);
+
+			// The second triangle will be invalid if this is an edge!
+			double CotanBeta = (Edge.Tri[1] != FDynamicMesh3::InvalidID) ? CotangentTriangleDataArray[ToTriIdx[Edge.Tri[1]]].GetOpposingCotangent(EdgeId) : 0.0;
+
+			if (WeightMode == ECotangentWeightMode::TriangleArea) 
 			{
-				const int32 IVertId = ToMeshV[i]; // I - the row
+				CotanAlpha /= Tri0Data.Area;
 
-				double WeightArea = 1.0;
-				if (AreaMode == ECotangentAreaMode::VoronoiArea)
+				if (Edge.Tri[1] != FDynamicMesh3::InvalidID)
 				{
-					WeightArea = 0.0;
-					Mesh.EnumerateVertexTriangles(IVertId, [&](int32 TriId) {
-						const int32 TriIdx = ToTriIdx[TriId];
-						const CotanTriangleData& TriData = CotangentTriangleDataArray[TriIdx];
-						const FIndex3i TriVertIds = Mesh.GetTriangle(TriId);
-						int32 TriVertIndex = IndexUtil::FindTriIndex(IVertId, TriVertIds);
-						WeightArea += TriData.VoronoiArea[TriVertIndex];
-						});
+					const CotanTriangleData& Tri1Data = CotangentTriangleDataArray[ToTriIdx[Edge.Tri[1]]];
+					CotanBeta /= Tri1Data.Area; 
 				}
-
-				double WeightII = 0.; // accumulate to equal and opposite the sum of the neighbor weights
-
-				for (int32 EdgeId : Mesh.VtxEdgesItr(IVertId))
-				{
-					const FDynamicMesh3::FEdge Edge = Mesh.GetEdge(EdgeId);
-
-					// the other vert in the edge - identifies the matrix column
-					const int32 JVertId = (Edge.Vert[0] == IVertId) ? Edge.Vert[1] : Edge.Vert[0];  // J - the column
-
-					// Get the cotangents for this edge.
-					const int32 Tri0Idx = ToTriIdx[Edge.Tri[0]];
-					const CotanTriangleData& Tri0Data = CotangentTriangleDataArray[Tri0Idx];
-					double CotanAlpha = Tri0Data.GetOpposingCotangent(EdgeId);
-
-					// The second triangle will be invalid if this is an edge!
-					double CotanBeta = (Edge.Tri[1] != FDynamicMesh3::InvalidID) ? CotangentTriangleDataArray[ToTriIdx[Edge.Tri[1]]].GetOpposingCotangent(EdgeId) : 0.0;
-
-					if (WeightMode == ECotangentWeightMode::TriangleArea)
-					{
-						CotanAlpha /= Tri0Data.Area;
-
-						if (Edge.Tri[1] != FDynamicMesh3::InvalidID)
-						{
-							const CotanTriangleData& Tri1Data = CotangentTriangleDataArray[ToTriIdx[Edge.Tri[1]]];
-							CotanBeta /= Tri1Data.Area;
-						}
-					}
-
-					// do not need to multiply by 0.5 here...
-					//double WeightIJ = 0.5 * (CotanAlpha + CotanBeta);
-					double WeightIJ = (CotanAlpha + CotanBeta);
-
-					if (WeightMode == ECotangentWeightMode::ClampedMagnitude)
-					{
-						WeightIJ = FMathd::Clamp(WeightIJ, -1.e5 * WeightArea, 1.e5 * WeightArea);
-					}
-
-					WeightII += WeightIJ;
-
-					const int32 j = ToIndex[JVertId];
-
-					TriplesBatch.Emplace(MatrixEntry(i, j, (RealType)(WeightIJ / WeightArea)));
-				}
-				TriplesBatch.Emplace(MatrixEntry(i, i, (RealType)(-WeightII / WeightArea)));
 			}
-		});
-		PendingTasks.Add(PendingTask);
-	}
 
-	UE::Tasks::Wait(PendingTasks);
+			// do not need to multiply by 0.5 here...
+			//double WeightIJ = 0.5 * (CotanAlpha + CotanBeta);
+			double WeightIJ = (CotanAlpha + CotanBeta);
 
-	for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
-	{
-		TArray <MatrixEntry>& Triplets = TriplesBatches[BatchIndex];
-		LaplacianMatrix.AddEntriesFunc(Triplets.GetData(), Triplets.Num());
+			if (WeightMode == ECotangentWeightMode::ClampedMagnitude)
+			{
+				WeightIJ = FMathd::Clamp(WeightIJ, -1.e5 * WeightArea, 1.e5 * WeightArea);
+			}
+
+			WeightII += WeightIJ;
+
+			const int32 j = ToIndex[JVertId];
+			LaplacianMatrix.AddEntryFunc(i, j, (RealType)(WeightIJ / WeightArea));
+		}
+		LaplacianMatrix.AddEntryFunc(i, i, (RealType)(-WeightII / WeightArea));
 	}
 }
 

@@ -82,14 +82,6 @@ public:
 		{
 			EntryTriplets.push_back(MatrixTripletT(i, j, Value));
 		};
-
-		AddEntriesFunc = [this](const FTupleData* Data, int32 NumData)
-		{
-			const MatrixTripletT* MatrixTriplet = reinterpret_cast<const MatrixTripletT*>(Data);
-			static_assert(sizeof(MatrixTripletT) == sizeof(FTupleData));
-
-			EntryTriplets.insert(EntryTriplets.end(), MatrixTriplet, MatrixTriplet + NumData);
-		};
 	}
 
 	void ExtractResult(FSparseMatrixD& Result)

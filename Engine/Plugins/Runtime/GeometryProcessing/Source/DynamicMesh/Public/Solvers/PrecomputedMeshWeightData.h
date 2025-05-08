@@ -4,8 +4,6 @@
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Solvers/MeshLinearization.h"
-#include "Tasks/Task.h"
-#include "Async/TaskGraphInterfaces.h"
 
 #define UE_API DYNAMICMESH_API
 
@@ -212,32 +210,16 @@ namespace UE
 
 			const auto& ToTriId = TriangleLinearization.ToId();
 
-			const int32 NumTasks = FMath::Max(FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads()/2, NumTris), 1);
-			constexpr int32 MinTrianglesByTask = 60;
-			const int32 TrianglesByTask = FMath::Max(FMath::Max(FMath::DivideAndRoundUp(NumTris, NumTasks), MinTrianglesByTask), 1);
-			const int32 NumBatches = FMath::DivideAndRoundUp(NumTris, TrianglesByTask);
-			TArray<UE::Tasks::FTask> PendingTasks;
-			PendingTasks.Reserve(NumBatches);
-			for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
+			for (int32 i = 0; i < NumTris; ++i)
 			{
-				const int32 StartIndex = BatchIndex * TrianglesByTask;
-				int32 EndIndex = (BatchIndex + 1) * TrianglesByTask;
-				EndIndex = BatchIndex == NumBatches - 1 ? FMath::Min(NumTris, EndIndex) : EndIndex;
+				// Current triangle
 
-				UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [StartIndex, EndIndex, &ToTriId, &TriangleDataArray, &DynamicMesh]()
-				{
-					for (int32 i = StartIndex; i < EndIndex; ++i)
-					{
-						// Current triangle
-						const int32 TriId = ToTriId[i];
+				const int32 TriId = ToTriId[i];
 
-						// Compute all the geometric data needed for this triangle.
-						TriangleDataArray[i].Initialize(DynamicMesh, TriId);
-					}
-				});
-				PendingTasks.Add(PendingTask);
+				// Compute all the geometric data needed for this triangle.
+
+				TriangleDataArray[i].Initialize(DynamicMesh, TriId);
 			}
-			UE::Tasks::Wait(PendingTasks);
 		}
 
 

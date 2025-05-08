@@ -495,56 +495,32 @@ bool FTransferBoneWeights::TransferWeightsToMesh(FDynamicMesh3& InOutTargetMesh,
 		FEigenSparseMatrixAssembler CotangentAssembler(NumVerts, NumVerts);
 		FEigenSparseMatrixAssembler LaplacianAssembler(NumVerts, NumVerts);
 
-		UE::Tasks::FTask CotangentTask, LaplacianTask;
 		if (bUseIntrinsicLaplacian)
 		{
-			CotangentTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&InOutTargetMesh, &VtxLinearization, &CotangentAssembler]()
-			{
-				// Construct the Cotangent weights matrix
-				UE::MeshDeformation::ConstructFullIDTCotangentLaplacian<double>(InOutTargetMesh, VtxLinearization, CotangentAssembler,
-					UE::MeshDeformation::ECotangentWeightMode::Default,
-					UE::MeshDeformation::ECotangentAreaMode::NoArea);
-			});
+			// Construct the Cotangent weights matrix
+			UE::MeshDeformation::ConstructFullIDTCotangentLaplacian<double>(InOutTargetMesh, VtxLinearization, CotangentAssembler,
+																			UE::MeshDeformation::ECotangentWeightMode::Default, 
+																			UE::MeshDeformation::ECotangentAreaMode::NoArea);
 
-			
-			LaplacianTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&InOutTargetMesh, &VtxLinearization, &LaplacianAssembler]()
-			{
-				// Construct the Laplacian with cotangent weights scaled by the voronoi area (i.e. M^(-1)*L matrix where M is the mass/stiffness matrix)
-				UE::MeshDeformation::ConstructFullIDTCotangentLaplacian<double>(InOutTargetMesh, VtxLinearization, LaplacianAssembler,
-																				UE::MeshDeformation::ECotangentWeightMode::Default,
-																				UE::MeshDeformation::ECotangentAreaMode::VoronoiArea);
-			});
+			// Construct the Laplacian with cotangent weights scaled by the voronoi area (i.e. M^(-1)*L matrix where M is the mass/stiffness matrix)
+			UE::MeshDeformation::ConstructFullIDTCotangentLaplacian<double>(InOutTargetMesh, VtxLinearization, LaplacianAssembler,
+																			UE::MeshDeformation::ECotangentWeightMode::Default,
+																			UE::MeshDeformation::ECotangentAreaMode::VoronoiArea);
 		}
 		else 
 		{
-			CotangentTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&InOutTargetMesh, &VtxLinearization, &CotangentAssembler]()
-			{
-				UE::MeshDeformation::ConstructFullCotangentLaplacian<double>(InOutTargetMesh, VtxLinearization, CotangentAssembler,
-					UE::MeshDeformation::ECotangentWeightMode::Default,
-					UE::MeshDeformation::ECotangentAreaMode::NoArea);
-			});
-			
-			LaplacianTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&InOutTargetMesh, &VtxLinearization, &LaplacianAssembler]()
-			{
-				UE::MeshDeformation::ConstructFullCotangentLaplacian<double>(InOutTargetMesh, VtxLinearization, LaplacianAssembler,
-					UE::MeshDeformation::ECotangentWeightMode::Default,
-					UE::MeshDeformation::ECotangentAreaMode::VoronoiArea);
-			});
+			UE::MeshDeformation::ConstructFullCotangentLaplacian<double>(InOutTargetMesh, VtxLinearization, CotangentAssembler,
+																		 UE::MeshDeformation::ECotangentWeightMode::Default,
+																		 UE::MeshDeformation::ECotangentAreaMode::NoArea);
+
+			UE::MeshDeformation::ConstructFullCotangentLaplacian<double>(InOutTargetMesh, VtxLinearization, LaplacianAssembler,
+																		 UE::MeshDeformation::ECotangentWeightMode::Default,
+																		 UE::MeshDeformation::ECotangentAreaMode::VoronoiArea);
 		}
 
 		FSparseMatrixD CotangentMatrix, MassCotangentMatrix;
-		UE::Tasks::FTask CotangentExtractTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&CotangentMatrix, &CotangentAssembler]()
-		{
-			CotangentAssembler.ExtractResult(CotangentMatrix);
-		}, CotangentTask);
-
-		UE::Tasks::FTask LaplacianExtractTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&MassCotangentMatrix, &LaplacianAssembler]()
-		{
-			LaplacianAssembler.ExtractResult(MassCotangentMatrix);
-		}, LaplacianTask);
-
-		TArray<UE::Tasks::FTask> PendingTasks = { CotangentExtractTask, LaplacianExtractTask };
-		UE::Tasks::Wait(PendingTasks);
+		CotangentAssembler.ExtractResult(CotangentMatrix);
+		LaplacianAssembler.ExtractResult(MassCotangentMatrix);
 
 		// -L * L* M^(-1)*L energy
 		FSparseMatrixD Energy = -1*CotangentMatrix + CotangentMatrix*MassCotangentMatrix;
