@@ -9,7 +9,7 @@
 /** Asset creation error types. */
 enum class EAssetCreationError
 {
-	InternalError,
+	InternalError = 1,
 	InvalidArgument,
 	NotFound,
 	Warning,

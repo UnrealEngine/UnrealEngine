@@ -124,11 +124,27 @@ public:
 	static TArray<FCaptureDataAssetInfo> CreateAssets_GameThread(const TArray<FCreateAssetsData>& InOutCreateAssetDataList,
 																 FPerTakeCallback InPerTakeCallback);
 
+	/** Gets an asset if it exists. */
+	static UObject* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName);
+
+	template<class TReturnType>
+	static TReturnType* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName)
+	{
+		return Cast<TReturnType>(GetAssetIfExists(InTargetPackagePath, InAssetName));
+	}
+
 	/** Gets an existing asset or create a new asset at the specified package path. */
 	template<class TReturnType>
 	static TReturnType* GetOrCreateAsset(const FString& InTargetPackagePath, const FString& InAssetName)
 	{
 		return Cast<TReturnType>(GetOrCreateAsset(InTargetPackagePath, InAssetName, TReturnType::StaticClass()));
+	}
+
+	/** Creates a new asset at the specified package path. */
+	template<class TReturnType>
+	static TReturnType* CreateAsset(const FString& InTargetPackagePath, const FString& InAssetName)
+	{
+		return Cast<TReturnType>(CreateAsset(InTargetPackagePath, InAssetName, TReturnType::StaticClass()));
 	}
 
 private:
@@ -140,7 +156,7 @@ private:
 											  const TArray<FCaptureDataAssetInfo>& InCreatedTakes,
 											  const FPerTakeCallback& InPerTakeCallback);
 
-	static bool CreateTakeAssetViews_GameThread(const FCreateAssetsData& InCreateAssetDate,
+	static TValueOrError<void, FText> CreateTakeAssetViews_GameThread(const FCreateAssetsData& InCreateAssetDate,
 												FCaptureDataAssetInfo& OutTake);
 
 	/** Adds audio asset to capture data asset info. */
@@ -178,17 +194,11 @@ private:
 	/** Checks validity of assets in the take. */
 	static FAssetCreationResult CheckTakeAssets(const FCaptureDataAssetInfo& InTake);
 
-	static UObject* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName);
-
-	template<class TReturnType>
-	static TReturnType* GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName)
-	{
-		return Cast<TReturnType>(GetAssetIfExists(InTargetPackagePath, InAssetName));
-	}
 
 	static UObject* GetOrCreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
+	static UObject* CreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
 
-	static TObjectPtr<class UImgMediaSource> CreateImageSequenceAsset(const FString& InPackagePath,
+	static TValueOrError<TObjectPtr<class UImgMediaSource>, FText> CreateImageSequenceAsset(const FString& InPackagePath,
 																	  const FCreateAssetsData::FImageSequenceData& InImageSequenceData);
 
 };

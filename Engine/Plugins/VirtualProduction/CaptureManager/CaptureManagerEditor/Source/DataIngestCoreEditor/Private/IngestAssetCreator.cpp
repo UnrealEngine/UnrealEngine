@@ -76,10 +76,10 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 		CreateAssetsProgress.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("CreateAssetsForTakeMessage", "Creating assets ({0} of {1}) for {2}"), Index + 1, InOutCreateAssetsData.Num(), FText::FromString(CreateAssetData.PackagePath)));
 
 		// Create the image sequence assets
-		if (!CreateTakeAssetViews_GameThread(CreateAssetData, Take))
+		TValueOrError<void, FText> CreateTakeAssetsResult = CreateTakeAssetViews_GameThread(CreateAssetData, Take);
+		if (CreateTakeAssetsResult.HasError())
 		{
-			FText Message = LOCTEXT("IngestError_ImageSequencesCreation", "Failed to create image sequence assets");
-			FPerTakeResult TakeResult = FPerTakeResult(CreateAssetData.TakeId, MakeError(FAssetCreationError(MoveTemp(Message))));
+			FPerTakeResult TakeResult = FPerTakeResult(CreateAssetData.TakeId, MakeError(FAssetCreationError(CreateTakeAssetsResult.StealError())));
 			InPerTakeCallback(MoveTemp(TakeResult));
 
 			continue;
@@ -109,19 +109,25 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 			}
 			else
 			{
-				FCaptureDataAssetInfo::FAudio AudioOutput;
-				// The audio asset already exists, so we just set it in the take
-				AudioOutput.Asset = MoveTemp(AudioAsset);
-				AudioOutput.Timecode = Audio.Timecode;
-				AudioOutput.TimecodeRate = Audio.TimecodeRate;
-
-				Take.Audios.Add(MoveTemp(AudioOutput));
+				FText ErrorText = FText::Format(LOCTEXT("IngestAssetCreatorError_SoundWaveAlreadyExists", "Failed to create USoundWave '{0}'. Asset with name '{1}' already exists at package path '{2}'"), FText::FromString(Audio.AssetName), FText::FromString(Audio.AssetName), FText::FromString(CreateAssetData.PackagePath));
+				FPerTakeResult AudioResult = FPerTakeResult(CreateAssetData.TakeId, MakeError(FAssetCreationError(ErrorText)));
+				InPerTakeCallback(MoveTemp(AudioResult));
+				continue;
 			}
 		}
 
 		for (const FCreateAssetsData::FCalibrationData& Calibration : CreateAssetData.Calibrations)
 		{
-			TObjectPtr<UCameraCalibration> CalibrationAsset = GetOrCreateAsset<UCameraCalibration>(CreateAssetData.PackagePath, Calibration.AssetName);
+			TObjectPtr<UCameraCalibration> CalibrationAsset = GetAssetIfExists<UCameraCalibration>(CreateAssetData.PackagePath, Calibration.AssetName);
+			if (CalibrationAsset)
+			{
+				FText ErrorText = FText::Format(LOCTEXT("IngestAssetCreatorError_CamreaCalibrationAlreadyExists", "Failed to create UCameraCalibration '{0}'. Asset with name '{1}' already exists at package path '{2}'"), FText::FromString(Calibration.AssetName), FText::FromString(Calibration.AssetName), FText::FromString(CreateAssetData.PackagePath));
+				FPerTakeResult CalibResult = FPerTakeResult(CreateAssetData.TakeId, MakeError(FAssetCreationError(ErrorText)));
+				InPerTakeCallback(MoveTemp(CalibResult));
+				continue;
+			}
+
+			CalibrationAsset = CreateAsset<UCameraCalibration>(CreateAssetData.PackagePath, Calibration.AssetName);
 			CalibrationAsset->CameraCalibrations.Reset();
 			CalibrationAsset->StereoPairs.Reset();
 
@@ -183,7 +189,7 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 				FString AudioAssetName = AudioClipData.Name;
 				if (USoundWave* Asset = GetAssetIfExists<USoundWave>(CreateAssetData.PackagePath, AudioAssetName); Asset != nullptr)
 				{
-					UE_LOG(LogIngestAssetCreator, Display, TEXT("Sound Wave asset created successfully"));
+					UE_LOG(LogIngestAssetCreator, Display, TEXT("SoundWave asset created successfully"));
 				}
 			}
 		}
@@ -201,21 +207,23 @@ void FIngestAssetCreator::CreateTakeAssets_GameThread(const TArray<FCreateAssets
 	}
 }
 
-bool FIngestAssetCreator::CreateTakeAssetViews_GameThread(const FCreateAssetsData& InCreateAssetData,
+TValueOrError<void, FText> FIngestAssetCreator::CreateTakeAssetViews_GameThread(const FCreateAssetsData& InCreateAssetData,
 														  FCaptureDataAssetInfo& OutTake)
 {
+	TArray<FText> ErrorMessages;
 	for (const FCreateAssetsData::FImageSequenceData& ImageSequence : InCreateAssetData.ImageSequences)
 	{
 		// TODO: Check relationship between PackagePath and Asset Name
-		TObjectPtr<UImgMediaSource> VideoAsset = CreateImageSequenceAsset(InCreateAssetData.PackagePath, ImageSequence);
-		if (!VideoAsset)
+		TValueOrError<TObjectPtr<UImgMediaSource>, FText> VideoAssetResult = CreateImageSequenceAsset(InCreateAssetData.PackagePath, ImageSequence);
+		if (VideoAssetResult.HasError())
 		{
+			ErrorMessages.Add(VideoAssetResult.GetError());
 			UE_LOG(LogIngestAssetCreator, Error, TEXT("Failed to create UImgMediaSource asset for image sequence '%s'"), *(ImageSequence.Name));
 			continue;
 		}
 
 		FCaptureDataAssetInfo::FImageSequence Sequence;
-		Sequence.Asset = MoveTemp(VideoAsset);
+		Sequence.Asset = MoveTemp(VideoAssetResult.GetValue());
 		Sequence.Timecode = ImageSequence.Timecode;
 		Sequence.TimecodeRate = ImageSequence.TimecodeRate;
 
@@ -224,40 +232,55 @@ bool FIngestAssetCreator::CreateTakeAssetViews_GameThread(const FCreateAssetsDat
 
 	for (const FCreateAssetsData::FImageSequenceData& DepthSequence : InCreateAssetData.DepthSequences)
 	{
-		TObjectPtr<UImgMediaSource> DepthAsset = CreateImageSequenceAsset(InCreateAssetData.PackagePath, DepthSequence);
-
-		if (!DepthAsset)
+		TValueOrError<TObjectPtr<UImgMediaSource>, FText> DepthAssetResult = CreateImageSequenceAsset(InCreateAssetData.PackagePath, DepthSequence);
+		if (DepthAssetResult.HasError())
 		{
+			ErrorMessages.Add(DepthAssetResult.GetError());
 			UE_LOG(LogIngestAssetCreator, Error, TEXT("Failed to create UImgMediaSource asset for depth sequence '%s'"), *(DepthSequence.Name));
 			continue;
 		}
 
 		FCaptureDataAssetInfo::FImageSequence Sequence;
-		Sequence.Asset = MoveTemp(DepthAsset);
+		Sequence.Asset = MoveTemp(DepthAssetResult.GetValue());
 		Sequence.Timecode = DepthSequence.Timecode;
 		Sequence.TimecodeRate = DepthSequence.TimecodeRate;
 
 		OutTake.DepthSequences.Add(MoveTemp(Sequence));
 	}
 
-	return true;
+	if (!ErrorMessages.IsEmpty())
+	{
+		// Make combined error message
+		FText CombinedErrors = FText::Join(FText::FromString(TEXT("\n")), ErrorMessages);
+		return MakeError(MoveTemp(CombinedErrors));
+	}
+
+	return MakeValue();
 }
 
-TObjectPtr<UImgMediaSource> FIngestAssetCreator::CreateImageSequenceAsset(const FString& InPackagePath, 
+TValueOrError<TObjectPtr<UImgMediaSource>, FText> FIngestAssetCreator::CreateImageSequenceAsset(const FString& InPackagePath, 
 																		  const FCreateAssetsData::FImageSequenceData& InImageSequenceData)
 {
-	TObjectPtr<UImgMediaSource> ImageSequenceAsset = GetOrCreateAsset<UImgMediaSource>(InPackagePath, InImageSequenceData.AssetName);
+	if (TObjectPtr<UImgMediaSource> ExistingImageSequenceAsset = GetAssetIfExists<UImgMediaSource>(InPackagePath, InImageSequenceData.AssetName))
+	{	
+		FText ErrorText = FText::Format(LOCTEXT("IngestAssetCreatorError_ImgMediaAlreadyExists", "Failed to create UImgMediaSource '{0}'. Asset with name '{1}' already exists at package path '{2}'"), FText::FromString(InImageSequenceData.AssetName), FText::FromString(InImageSequenceData.AssetName), FText::FromString(InPackagePath));		
+		UE_LOG(LogIngestAssetCreator, Error, TEXT("%s"), *ErrorText.ToString());
+		return MakeError(MoveTemp(ErrorText));
+	}
+	
+	TObjectPtr<UImgMediaSource> ImageSequenceAsset = CreateAsset<UImgMediaSource>(InPackagePath, InImageSequenceData.AssetName);
 	if (!ImageSequenceAsset)
 	{
-		UE_LOG(LogIngestAssetCreator, Error, TEXT("Failed to create UImgMediaSource '%s'"), *(InImageSequenceData.AssetName));
-		return nullptr;
+		FText ErrorText = FText::Format(LOCTEXT("IngestAssetCreatorError_FailedToCreateImgMedia", "Failed to create UImgMediaSource '{0}'"), FText::FromString(InImageSequenceData.AssetName));
+		UE_LOG(LogIngestAssetCreator, Error, TEXT("%s"), *ErrorText.ToString());
+		return MakeError(MoveTemp(ErrorText));
 	}
 
 	ImageSequenceAsset->SetTokenizedSequencePath(InImageSequenceData.SequenceDirectory);
 	ImageSequenceAsset->FrameRateOverride = InImageSequenceData.FrameRate;
 	ImageSequenceAsset->StartTimecode = InImageSequenceData.Timecode;
 
-	return ImageSequenceAsset;
+	return MakeValue(MoveTemp(ImageSequenceAsset));
 }
 
 FIngestAssetCreator::FAssetCreationResult FIngestAssetCreator::AssignAudioAsset(const FCreateAssetsData::FAudioData& AudioClip,
@@ -645,9 +668,14 @@ UObject* FIngestAssetCreator::GetOrCreateAsset(const FString& InTargetPackagePat
 	}
 	else
 	{
-		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-		return AssetTools.CreateAsset(InAssetName, InTargetPackagePath, InClass, nullptr);
+		return CreateAsset(InTargetPackagePath, InAssetName, InClass);
 	}
+}
+
+UObject* FIngestAssetCreator::CreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass)
+{
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+	return AssetTools.CreateAsset(InAssetName, InTargetPackagePath, InClass, nullptr);
 }
 
 }

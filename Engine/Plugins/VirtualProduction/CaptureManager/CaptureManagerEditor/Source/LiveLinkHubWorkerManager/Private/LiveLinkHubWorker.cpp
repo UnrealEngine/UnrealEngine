@@ -382,43 +382,49 @@ bool FLiveLinkHubImportWorker::CreateCaptureAsset(const FString& InAssetPath, co
 	FString CaptureDataName = InTakeInfo.Name;
 	CaptureDataName.TrimStartAndEndInline();
 	CaptureDataName.ReplaceCharInline(' ', '_');
-	if (UFootageCaptureData* CaptureData = FIngestAssetCreator::GetOrCreateAsset<UFootageCaptureData>(InAssetPath, CaptureDataName))
+
+	UFootageCaptureData* CaptureData = FIngestAssetCreator::GetAssetIfExists<UFootageCaptureData>(InAssetPath, CaptureDataName);
+	if (!CaptureData)
 	{
-		CaptureData->ImageSequences.Reset();
-		CaptureData->DepthSequences.Reset();
-		CaptureData->CameraCalibrations.Reset();
-		CaptureData->AudioTracks.Reset();
-
-		for (const FCaptureDataAssetInfo::FImageSequence& ImageSequence : InResult.ImageSequences)
+		CaptureData = FIngestAssetCreator::CreateAsset<UFootageCaptureData>(InAssetPath, CaptureDataName);
+		if (CaptureData)
 		{
-			// StartTimecode and FrameRate get set during the creation of the ImageSequence and we don't want to override it
-			// UImageSequenceTimecodeUtils::SetTimecodeInfo(ImageSequence.Timecode, ImageSequence.TimecodeRate, ImageSequence.Asset);
-			CaptureData->ImageSequences.Add(ImageSequence.Asset);
+			CaptureData->ImageSequences.Reset();
+			CaptureData->DepthSequences.Reset();
+			CaptureData->CameraCalibrations.Reset();
+			CaptureData->AudioTracks.Reset();
+
+			for (const FCaptureDataAssetInfo::FImageSequence& ImageSequence : InResult.ImageSequences)
+			{
+				// StartTimecode and FrameRate get set during the creation of the ImageSequence and we don't want to override it
+				// UImageSequenceTimecodeUtils::SetTimecodeInfo(ImageSequence.Timecode, ImageSequence.TimecodeRate, ImageSequence.Asset);
+				CaptureData->ImageSequences.Add(ImageSequence.Asset);
+			}
+
+			for (const FCaptureDataAssetInfo::FImageSequence& DepthSequence : InResult.DepthSequences)
+			{
+				// StartTimecode and FrameRate get set during the creation of the ImageSequence and we don't want to override it
+				// UImageSequenceTimecodeUtils::SetTimecodeInfo(DepthSequence.Timecode, DepthSequence.TimecodeRate, DepthSequence.Asset);
+				CaptureData->DepthSequences.Add(DepthSequence.Asset);
+			}
+
+			for (const FCaptureDataAssetInfo::FAudio& Audio : InResult.Audios)
+			{
+				CaptureData->AudioTracks.Add(Audio.Asset);
+			}
+
+			for (const FCaptureDataAssetInfo::FCalibration& Calibration : InResult.Calibrations)
+			{
+				CaptureData->CameraCalibrations.Add(Calibration.Asset);
+			}
+
+			CaptureData->Metadata.FrameRate = InTakeInfo.FrameRate;
+			CaptureData->Metadata.DeviceModelName = InTakeInfo.DeviceModel;
+			CaptureData->Metadata.SetDeviceClass(InTakeInfo.DeviceModel);
+			CaptureData->CaptureExcludedFrames = InResult.CaptureExcludedFrames;
+
+			return true;
 		}
-
-		for (const FCaptureDataAssetInfo::FImageSequence& DepthSequence : InResult.DepthSequences)
-		{
-			// StartTimecode and FrameRate get set during the creation of the ImageSequence and we don't want to override it
-			// UImageSequenceTimecodeUtils::SetTimecodeInfo(DepthSequence.Timecode, DepthSequence.TimecodeRate, DepthSequence.Asset);
-			CaptureData->DepthSequences.Add(DepthSequence.Asset);
-		}
-
-		for (const FCaptureDataAssetInfo::FAudio& Audio : InResult.Audios)
-		{
-			CaptureData->AudioTracks.Add(Audio.Asset);
-		}
-
-		for (const FCaptureDataAssetInfo::FCalibration& Calibration : InResult.Calibrations)
-		{
-			CaptureData->CameraCalibrations.Add(Calibration.Asset);
-		}
-
-		CaptureData->Metadata.FrameRate = InTakeInfo.FrameRate;
-		CaptureData->Metadata.DeviceModelName = InTakeInfo.DeviceModel;
-		CaptureData->Metadata.SetDeviceClass(InTakeInfo.DeviceModel);
-		CaptureData->CaptureExcludedFrames = InResult.CaptureExcludedFrames;
-
-		return true;
 	}
 
 	return false;
