@@ -86,13 +86,17 @@ FLiveLinkSourceCollection::FLiveLinkSourceCollection()
 
 void FLiveLinkSourceCollection::AddSource(FLiveLinkCollectionSourceItem InSource)
 {
-	UE::TUniqueLock Lock(SourcesLock);
-	FLiveLinkCollectionSourceItem& SourceItem = Sources.Add_GetRef(MoveTemp(InSource));
+	FGuid SourceGuid;
+	{
+		UE::TUniqueLock Lock(SourcesLock);
+		FLiveLinkCollectionSourceItem& SourceItem = Sources.Add_GetRef(MoveTemp(InSource));
+		LiveLinkSourceCollection::SendAnalyticsSourceAdded(SourceItem.Source.Get());
+		SourceGuid = SourceItem.Guid;
+	}
 
-	OnLiveLinkSourceAdded().Broadcast(SourceItem.Guid);
+	OnLiveLinkSourceAdded().Broadcast(SourceGuid);
 	OnLiveLinkSourcesChanged().Broadcast();
 
-	LiveLinkSourceCollection::SendAnalyticsSourceAdded(SourceItem.Source.Get());
 }
 
 
