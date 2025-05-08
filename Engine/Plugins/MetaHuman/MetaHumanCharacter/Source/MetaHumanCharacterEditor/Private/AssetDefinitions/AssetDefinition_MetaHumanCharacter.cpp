@@ -13,6 +13,7 @@
 #include "ContentBrowserMenuContexts.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Misc/MessageDialog.h"
+#include "Logging/StructuredLog.h"
 
 #define LOCTEXT_NAMESPACE "AssetDefinition_MetaHumanCharacter"
 
