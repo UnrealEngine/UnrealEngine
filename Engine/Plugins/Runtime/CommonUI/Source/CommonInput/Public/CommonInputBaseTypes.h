@@ -232,7 +232,13 @@ public:
 	UE_API bool TryGetInputBrush(FSlateBrush& OutBrush, FKey Key, ECommonInputType InputType, const FName GamepadName) const;
 	UE_API bool TryGetInputBrush(FSlateBrush& OutBrush, const TArray<FKey>& Keys, ECommonInputType InputType, const FName GamepadName) const;
 
+	TArray<TSoftClassPtr<UCommonInputBaseControllerData>> GetControllerData() const
+	{
+		return ControllerData;
+	}
 	UE_API TArray<const UCommonInputBaseControllerData*> GetControllerDataForInputType(ECommonInputType InputType, const FName GamepadName) const;
+	UE_API void AddControllerDataEntry(TSoftClassPtr<UCommonInputBaseControllerData> Entry);
+	UE_API void RemoveControllerDataEntry(TSoftClassPtr<UCommonInputBaseControllerData> Entry);
 
 	UE_API FName GetBestGamepadNameForHardware(FName CurrentGamepadName, FName InputDeviceName, const FString& HardwareDeviceIdentifier); 
 
@@ -252,12 +258,6 @@ public:
 	{
 		return bCanChangeGamepadType;
 	}
-
-	TArray<TSoftClassPtr<UCommonInputBaseControllerData>> GetControllerData()
-	{
-		return ControllerData;
-	}
-
 
 #if WITH_EDITOR
 	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);

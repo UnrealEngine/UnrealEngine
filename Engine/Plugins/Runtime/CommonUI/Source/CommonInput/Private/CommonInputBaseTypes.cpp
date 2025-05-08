@@ -248,6 +248,7 @@ void UCommonInputPlatformSettings::InitializeControllerData() const
 {
 	if (ControllerData.Num() != ControllerDataClasses.Num())
 	{
+		ControllerDataClasses.Reset();
 		for (TSoftClassPtr<UCommonInputBaseControllerData> ControllerDataPtr : ControllerData)
 		{
 			if (TSubclassOf<UCommonInputBaseControllerData> ControllerDataClass = ControllerDataPtr.LoadSynchronous())
@@ -331,6 +332,35 @@ TArray<const UCommonInputBaseControllerData*> UCommonInputPlatformSettings::GetC
 	}
 
 	return ControllerDataForInputType;
+}
+
+void UCommonInputPlatformSettings::AddControllerDataEntry(TSoftClassPtr<UCommonInputBaseControllerData> Entry)
+{
+	if (ensure(!Entry.IsNull()))
+	{
+		ControllerData.AddUnique(Entry);
+		if (ControllerData.Num() == (ControllerDataClasses.Num() + 1))
+		{
+			if (TSubclassOf<UCommonInputBaseControllerData> ControllerDataClass = Entry.LoadSynchronous())
+			{
+				ControllerDataClasses.Add(ControllerDataClass);
+			}
+		}
+		else
+		{
+			InitializeControllerData();
+		}
+	}
+}
+
+void UCommonInputPlatformSettings::RemoveControllerDataEntry(TSoftClassPtr<UCommonInputBaseControllerData> Entry)
+{
+	ControllerData.RemoveAllSwap([&Entry](const TSoftClassPtr<UCommonInputBaseControllerData>& ControllerDataEntry) {
+		return ControllerDataEntry.GetUniqueID() == Entry.GetUniqueID();
+	});
+	ControllerDataClasses.RemoveAllSwap([&Entry](const TSubclassOf<UCommonInputBaseControllerData>& ControllerDataClassEntry){
+		return ControllerDataClassEntry.Get() == Entry.GetUniqueID();
+	});
 }
 
 FName UCommonInputPlatformSettings::GetBestGamepadNameForHardware(FName CurrentGamepadName, FName InputDeviceName, const FString& HardwareDeviceIdentifier)
