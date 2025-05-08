@@ -662,7 +662,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append("V_DECLARE_STRUCT_RUNTIME_TRAITS(, ")
 						.Append(scriptStruct.SourceName).Append(", \"")
 						.AppendVerseUEPackageName(scriptStruct).Append("\", \"")
-						.AppendVersePath(scriptStruct, UhtVerseFullNameMode.Default).Append("\")\r\n");
+						.AppendVerseScopeAndName(scriptStruct, UhtVerseNameMode.Default).Append("\")\r\n");
 				}
 
 				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);

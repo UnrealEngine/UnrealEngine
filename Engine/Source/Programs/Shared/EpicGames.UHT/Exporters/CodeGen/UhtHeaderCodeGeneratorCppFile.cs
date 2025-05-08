@@ -454,7 +454,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (enumObj.IsVerseField)
 			{
-				builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.VersePath).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
+				builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
 			}
 
 			// Everything from this point on will be part of the definition hash
@@ -515,7 +515,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (enumObj.IsVerseField)
 				{
 					builder.Append("\t},\r\n");
-					builder.Append("\t\"").AppendVersePath(enumObj, UhtVerseFullNameMode.Qualified).Append("\"\r\n");
+					builder.Append("\t\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.Qualified).Append("\"\r\n");
 				}
 				builder.Append("};\r\n");
 			}
@@ -740,8 +740,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\t},\r\n");
 
 					// NOTE: This is temporary while the new VM doesn't match the value in the old VM
-					string defaultName = scriptStruct.GetVerseFullName(UhtVerseFullNameMode.Default);
-					string qualifiedName = scriptStruct.GetVerseFullName(UhtVerseFullNameMode.Qualified);
+					string defaultName = scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.Default);
+					string qualifiedName = scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.Qualified);
 					if (defaultName.Equals(qualifiedName, StringComparison.Ordinal))
 					{
 						builder.Append($"\t\"{qualifiedName}\"\r\n");
@@ -961,7 +961,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					AppendPropertiesDefs(builder, context, properties, 0);
 
-					string functionEngineName = isVerseNativeCallable ? function.EncodedVersePath : function.EngineName;
+					string functionEngineName = isVerseNativeCallable ? function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default) : function.EngineName;
 					builder
 						.Append("const UECodeGen_Private::").AppendFunctionParamsType(function).Append(' ')
 						.Append(staticsName).Append("::FuncParams = { { ")
@@ -1013,9 +1013,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							{
 								builder.Append("\r\n");
 								builder.Append("#if WITH_VERSE_VM\r\n");
-								builder.AppendUTF8LiteralString(function.VersePath).Append(",\r\n");
+								builder.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append(",\r\n");
 								builder.Append("#else\r\n");
-								builder.AppendUTF8LiteralString(function.EncodedVersePath).Append(",\r\n");
+								builder.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append(",\r\n");
 								builder.Append("#endif\r\n");
 							}
 							break;
@@ -1309,14 +1309,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("\t\tusing CalleeType = ").AppendVerseNativeCallableTypeDef(function).Append(";\r\n");
 
 			// Callee paths
-			string versePath = function.VersePath;
+			string verseScopeAndName = function.GetVerseScopeAndName(UhtVerseNameMode.Default);
 			if (isVerseVM)
 			{
-				builder.Append("\t\tconst char* CalleePath = \"").Append(versePath).Append("\";\r\n");
+				builder.Append("\t\tconst char* CalleePath = \"").Append(verseScopeAndName).Append("\";\r\n");
 			}
 			else
 			{
-				builder.Append("\t\tconst TCHAR* CalleePath = TEXT(\"").AppendEncodedVerseName(versePath).Append("\");\r\n");
+				builder.Append("\t\tconst TCHAR* CalleePath = TEXT(\"").AppendEncodedVerseName(verseScopeAndName).Append("\");\r\n");
 			}
 
 			// Callee declaration
@@ -2383,7 +2383,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								blockEmitter.Set(function.DefineScope);
 								builder
 									.Append("\t\t{ ")
-									.AppendUTF8LiteralString(function.EncodedVersePath)
+									.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default))
 									.Append(", &")
 									.AppendClassSourceNameOrInterfaceName(classObj)
 									.Append("::_exec_")
@@ -2414,7 +2414,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							blockEmitter.Set(function.DefineScope);
 							builder
 								.Append("\t\t{ ")
-								.AppendUTF8LiteralString(function.VersePath)
+								.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default))
 								.Append(", &")
 								.AppendClassSourceNameOrInterfaceName(classObj)
 								.Append("::_exec_")

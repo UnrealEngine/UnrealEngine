@@ -72,7 +72,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Controls how the verse name is appended to the builder
 	/// </summary>
-	public enum UhtVerseFullNameMode
+	public enum UhtVerseNameMode
 	{
 		/// <summary>
 		/// Default mode
@@ -115,24 +115,6 @@ namespace EpicGames.UHT.Types
 		public bool IsVerseField => VerseName != null;
 
 		/// <summary>
-		/// Return the complete verse name
-		/// </summary>
-		public string VersePath => GetVerseFullName(UhtVerseFullNameMode.Default);
-
-		/// <summary>
-		/// Return the function name encoded for BPVM
-		/// </summary>
-		public string EncodedVersePath
-		{
-			get
-			{
-				StringBuilder builder = new();
-				builder.AppendEncodedVerseName(VersePath);
-				return builder.ToString();
-			}
-		}
-
-		/// <summary>
 		/// Construct a new field
 		/// </summary>
 		/// <param name="headerFile">Header file being parsed</param>
@@ -143,36 +125,62 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Return the full name of the verse type
+		/// Return the scope and name of the verse type (scope:)name
 		/// </summary>
 		/// <param name="mode">Controls how the name is generated</param>
 		/// <returns></returns>
-		public string GetVerseFullName(UhtVerseFullNameMode mode)
+		public string GetVerseScopeAndName(UhtVerseNameMode mode)
 		{
 			StringBuilder builder = new();
-			AppendVerseFullName(builder, mode);
+			AppendVerseScopeAndName(builder, mode);
 			return builder.ToString();
 		}
 
 		/// <summary>
-		/// Append the verse path to the given builder
+		/// Return the encoded verse scope and name of the field
+		/// </summary>
+		/// <param name="mode">Controls how the name is generated</param>
+		/// <returns></returns>
+		public string GetEncodedVerseScopeAndName(UhtVerseNameMode mode)
+		{
+			StringBuilder builder = new();
+			AppendVerseScopeAndName(builder, mode);
+			string name = builder.ToString();
+			builder.Clear().AppendEncodedVerseName(name);
+			return builder.ToString();
+		}
+
+		/// <summary>
+		/// Append the scope and name of the verse type (scope:)name
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="mode">Controls how the name is generated</param>
-		public virtual void AppendVerseFullName(StringBuilder builder, UhtVerseFullNameMode mode)
+		public virtual void AppendVerseScopeAndName(StringBuilder builder, UhtVerseNameMode mode)
 		{
-			AppendVersePathPart(builder, mode);
+			builder.Append('(');
+			AppendVerseScope(builder, mode);
+			builder.Append(":)");
 			AppendVerseName(builder, mode);
 		}
 
 		/// <summary>
-		/// Append the verse path to the given builder
+		/// Append the verse scope part to the given builder
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="mode">Controls how the name is generated</param>
-		/// <param name="isTopLevel">If true, this is the type that initiated the verse path</param>
+		public void AppendVerseScope(StringBuilder builder, UhtVerseNameMode mode)
+		{
+			AppendVerseScopeInternal(builder, mode, true);
+		}
+
+		/// <summary>
+		/// Append the verse scope to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="mode">Controls how the name is generated</param>
+		/// <param name="isTopLevel">If true, this is the type that initiated the verse scope</param>
 		/// <exception cref="UhtException"></exception>
-		private void AppendVersePathInternal(StringBuilder builder, UhtVerseFullNameMode mode, bool isTopLevel)
+		private void AppendVerseScopeInternal(StringBuilder builder, UhtVerseNameMode mode, bool isTopLevel)
 		{
 			if (!IsVerseField)
 			{
@@ -180,7 +188,7 @@ namespace EpicGames.UHT.Types
 			}
 			if (Outer is UhtField outerField)
 			{
-				outerField.AppendVersePathInternal(builder, mode, false);
+				outerField.AppendVerseScopeInternal(builder, mode, false);
 			}
 			else
 			{
@@ -190,19 +198,7 @@ namespace EpicGames.UHT.Types
 					builder.Append('/').Append(VerseModule);
 				}
 			}
-			AppendVersePath(builder, mode, isTopLevel);
-		}
-
-		/// <summary>
-		/// Append the verse path part to the given builder
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="mode">Controls how the name is generated</param>
-		protected virtual void AppendVersePathPart(StringBuilder builder, UhtVerseFullNameMode mode)
-		{
-			builder.Append('(');
-			AppendVersePathInternal(builder, mode, true);
-			builder.Append(":)");
+			AppendVerseMyScope(builder, mode, isTopLevel);
 		}
 
 		/// <summary>
@@ -211,7 +207,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="builder"></param>
 		/// <param name="mode">Controls how the name is generated</param>
 		/// <param name="isTopLevel">If true, this is the type that initiated the verse path</param>
-		protected virtual void AppendVersePath(StringBuilder builder, UhtVerseFullNameMode mode, bool isTopLevel)
+		protected virtual void AppendVerseMyScope(StringBuilder builder, UhtVerseNameMode mode, bool isTopLevel)
 		{
 			if (!isTopLevel)
 			{
@@ -224,7 +220,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="builder"></param>
 		/// <param name="mode">Controls how the name is generated</param>
-		protected virtual void AppendVerseName(StringBuilder builder, UhtVerseFullNameMode mode)
+		protected virtual void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
 		{
 			builder.Append(VerseName);
 		}
@@ -269,87 +265,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append the full verse name of the field
+		/// Append the scope and name of the verse type (scope:)name
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="fieldObj">Field to serialize</param>
 		/// <param name="mode">Controls the type of string generated</param>
 		/// <returns>Builder</returns>
-		public static StringBuilder AppendVersePath(this StringBuilder builder, UhtField fieldObj, UhtVerseFullNameMode mode)
+		public static StringBuilder AppendVerseScopeAndName(this StringBuilder builder, UhtField fieldObj, UhtVerseNameMode mode)
 		{
-			fieldObj.AppendVerseFullName(builder, mode);
-			return builder;
-		}
-
-		/// <summary>
-		/// Given a verse name, encode it so it can be represented as an FName
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="name">Name to encode</param>
-		/// <returns>Builder</returns>
-		public static StringBuilder AppendEncodedVerseName(this StringBuilder builder, ReadOnlySpan<char> name)
-		{
-			bool isFirstChar = true;
-			while (!name.IsEmpty)
-			{
-				char c = name[0];
-				name = name[1..];
-
-				if ((c >= 'a' && c <= 'z')
-					|| (c >= 'A' && c <= 'Z')
-					|| (c >= '0' && c <= '9' && !isFirstChar))
-				{
-					builder.Append(c);
-				}
-				else if (c == '[' && !name.IsEmpty && name[0] == ']')
-				{
-					name = name[1..];
-					builder.Append("_K");
-				}
-				else if (c == '-' && !name.IsEmpty && name[0] == '>')
-				{
-					name = name[1..];
-					builder.Append("_T");
-				}
-				else if (c == '_')
-				{
-					builder.Append("__");
-				}
-				else if (c == '(')
-				{
-					builder.Append("_L");
-				}
-				else if (c == ',')
-				{
-					builder.Append("_M");
-				}
-				else if (c == ':')
-				{
-					builder.Append("_N");
-				}
-				else if (c == '^')
-				{
-					builder.Append("_P");
-				}
-				else if (c == '?')
-				{
-					builder.Append("_Q");
-				}
-				else if (c == ')')
-				{
-					builder.Append("_R");
-				}
-				else if (c == '\'')
-				{
-					builder.Append("_U");
-				}
-				else
-				{
-					builder.Append('_').AppendFormat(CultureInfo.InvariantCulture, "{0:x2}", (uint)c);
-				}
-
-				isFirstChar = false;
-			}
+			fieldObj.AppendVerseScopeAndName(builder, mode);
 			return builder;
 		}
 	}

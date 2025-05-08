@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
 {
@@ -398,6 +399,18 @@ namespace EpicGames.UHT.Utils
 			{
 				return (false, name);
 			}
+		}
+
+		/// <summary>
+		/// Given a verse name, encode it
+		/// </summary>
+		/// <param name="name">Name to be encoded</param>
+		/// <returns>Encoded name</returns>
+		public static string EncodeVerseName(string name)
+		{
+			StringBuilder builder = new();
+			builder.AppendEncodedVerseName(name);
+			return builder.ToString();
 		}
 	}
 }

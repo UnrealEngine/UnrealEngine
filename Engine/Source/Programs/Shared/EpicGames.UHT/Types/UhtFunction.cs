@@ -434,17 +434,21 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override void AppendVersePathPart(StringBuilder builder, UhtVerseFullNameMode mode)
+		public override void AppendVerseScopeAndName(StringBuilder builder, UhtVerseNameMode mode)
 		{
 			// suspends methods don't get the path part added to the name
 			if (!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
 			{
-				base.AppendVersePathPart(builder, mode);
+				base.AppendVerseScopeAndName(builder, mode);
+			}
+			else
+			{
+				AppendVerseName(builder, mode);
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void AppendVerseName(StringBuilder builder, UhtVerseFullNameMode mode)
+		protected override void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
 		{
 			UhtProperty? returnProperty = ReturnProperty;
 			ReadOnlyMemory<UhtType> parameterProperties = ParameterProperties;
@@ -864,7 +868,7 @@ namespace EpicGames.UHT.Types
 							this.LogError($"Verse function '{SourceName}' must either be marked as NativeCallable or VerseCallable");
 						}
 
-						if (VersePath == SourceName)
+						if (GetVerseScopeAndName(UhtVerseNameMode.Default) == SourceName)
 						{
 							this.LogError($"Verse function '{SourceName}' has the same name as the Verse generated name.  Change the source name and then specify the name in the UFUNCTION attributes");
 						}

@@ -952,19 +952,19 @@ namespace EpicGames.UHT.Types
 
 
 		/// <inheritdoc/>
-		protected override void AppendVersePath(StringBuilder builder, UhtVerseFullNameMode mode, bool isTopLevel)
+		protected override void AppendVerseMyScope(StringBuilder builder, UhtVerseNameMode mode, bool isTopLevel)
 		{
-			if (!isTopLevel || (mode == UhtVerseFullNameMode.Qualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric)))
+			if (!isTopLevel || (mode == UhtVerseNameMode.Qualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric)))
 			{
 				builder.Append('/').Append(VerseName);
 			}
 		}
 
 		/// <inheritdoc/>
-		protected override void AppendVerseName(StringBuilder builder, UhtVerseFullNameMode mode)
+		protected override void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
 		{
 			builder.Append(VerseName);
-			if (mode == UhtVerseFullNameMode.Qualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric))
+			if (mode == UhtVerseNameMode.Qualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric))
 			{
 				builder.Append("(t)");
 			}

@@ -469,6 +469,78 @@ namespace EpicGames.UHT.Utils
 					throw new NotImplementedException();
 			}
 		}
+
+		/// <summary>
+		/// Given a verse name, encode it so it can be represented as an FName
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="name">Name to encode</param>
+		/// <returns>Builder</returns>
+		public static StringBuilder AppendEncodedVerseName(this StringBuilder builder, ReadOnlySpan<char> name)
+		{
+			bool isFirstChar = true;
+			while (!name.IsEmpty)
+			{
+				char c = name[0];
+				name = name[1..];
+
+				if ((c >= 'a' && c <= 'z')
+					|| (c >= 'A' && c <= 'Z')
+					|| (c >= '0' && c <= '9' && !isFirstChar))
+				{
+					builder.Append(c);
+				}
+				else if (c == '[' && !name.IsEmpty && name[0] == ']')
+				{
+					name = name[1..];
+					builder.Append("_K");
+				}
+				else if (c == '-' && !name.IsEmpty && name[0] == '>')
+				{
+					name = name[1..];
+					builder.Append("_T");
+				}
+				else if (c == '_')
+				{
+					builder.Append("__");
+				}
+				else if (c == '(')
+				{
+					builder.Append("_L");
+				}
+				else if (c == ',')
+				{
+					builder.Append("_M");
+				}
+				else if (c == ':')
+				{
+					builder.Append("_N");
+				}
+				else if (c == '^')
+				{
+					builder.Append("_P");
+				}
+				else if (c == '?')
+				{
+					builder.Append("_Q");
+				}
+				else if (c == ')')
+				{
+					builder.Append("_R");
+				}
+				else if (c == '\'')
+				{
+					builder.Append("_U");
+				}
+				else
+				{
+					builder.Append('_').AppendFormat(CultureInfo.InvariantCulture, "{0:x2}", (uint)c);
+				}
+
+				isFirstChar = false;
+			}
+			return builder;
+		}
 	}
 
 	/// <summary>
