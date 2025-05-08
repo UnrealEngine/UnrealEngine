@@ -473,11 +473,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 
 
 			FText BodyTypeTextKey = LOCTEXT("BodyTypeKey", "Body Type");
-			FText BodyTypeTextValue = LOCTEXT("BodyTypeValueParametric", "Parametric");
-			if (Subsystem->IsFixedBodyType(Character))
-			{
-				BodyTypeTextValue = LOCTEXT("BodyTypeValueFixed", "Fixed");
-			}
+			FText BodyTypeTextValue = (Character->bFixedBodyType) ? LOCTEXT("BodyTypeValueFixed", "Fixed") : LOCTEXT("BodyTypeValueParametric", "Parametric");
 			StatusInfos.Add(TPair<FText, FText>(BodyTypeTextKey, BodyTypeTextValue));
 			
 			FDrawInfoOptions DrawInfoOptions;

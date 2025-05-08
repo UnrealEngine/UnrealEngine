@@ -14,6 +14,7 @@
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolTargetManager.h"
 #include "Misc/ScopedSlowTask.h"
+#include "DNAUtils.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -55,6 +56,50 @@ private:
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldState;
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> NewState;
 
+	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
+};
+
+class FBodyParametricFitDNACommandChange : public FToolCommandChange
+{
+public:
+	FBodyParametricFitDNACommandChange(
+		const TArray<uint8>& InOldDNABuffer,
+		const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InNewState,
+		TNotNull<UInteractiveToolManager*> InToolManager)
+		: OldDNABuffer{ InOldDNABuffer }
+		, NewState{ InNewState }
+		, ToolManager{ InToolManager }
+	{
+	}
+
+	//~Begin FToolCommandChange interface
+	virtual void Apply(UObject* InObject) override
+	{
+		UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacter>(InObject);
+		UMetaHumanCharacterEditorSubsystem::Get()->RemoveBodyRig(MetaHumanCharacter);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(MetaHumanCharacter, NewState);
+	}
+
+	virtual void Revert(UObject* InObject) override
+	{
+		UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacter>(InObject);
+
+		TArray<uint8> BufferCopy;
+		BufferCopy.SetNumUninitialized(OldDNABuffer.Num());
+		FMemory::Memcpy(BufferCopy.GetData(), OldDNABuffer.GetData(), OldDNABuffer.Num());
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyDNA(MetaHumanCharacter, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef());
+	}
+
+	virtual bool HasExpired(UObject* InObject) const override
+	{
+		// If the ToolManager is not valid anymore it means the asset editor was closed so mark the transaction as expired
+		return !ToolManager.IsValid();
+	}
+	//~End FToolCommandChange interface
+
+private:
+	TArray<uint8> OldDNABuffer;
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> NewState;
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 };
 
@@ -131,7 +176,7 @@ bool UMetaHumanCharacterParametricBodyProperties::IsFixedBodyType() const
 	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 
-	return MetaHumanCharacterSubsystem->IsFixedBodyType(MetaHumanCharacter);
+	return MetaHumanCharacter->bFixedBodyType;
 }
 
 static void UpdateConstraintItem(const FMetaHumanCharacterBodyConstraint& InBodyConstraint, FMetaHumanCharacterBodyConstraintItemPtr& OutConstraintItem)
@@ -242,7 +287,32 @@ void UMetaHumanCharacterParametricBodyProperties::PerformParametricFit()
 	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 
-	MetaHumanCharacterSubsystem->FitFromFixedBody(MetaHumanCharacter);
+	if (MetaHumanCharacter->HasBodyDNA())
+	{
+		TArray<uint8> OldDNABuffer = MetaHumanCharacter->GetBodyDNABuffer();
+		if (MetaHumanCharacterSubsystem->ParametricFitToDnaBody(MetaHumanCharacter))
+		{
+			// Creates a command change that allows the user to revert back the body dna
+			const FText CommandChangeDescription = LOCTEXT("BodyParametricFitDnaCommandChange", "Parametric Fit From Body Dna");
+			TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> NewBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+			TUniquePtr<FBodyParametricFitDNACommandChange> CommandChange = MakeUnique<FBodyParametricFitDNACommandChange>(OldDNABuffer, NewBodyState.ToSharedRef(), OwnerTool->GetToolManager());
+			OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+			PreviousBodyState = NewBodyState;
+		}
+	}
+	else
+	{
+		TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OldBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+		if (MetaHumanCharacterSubsystem->ParametricFitToCompatibilityBody(MetaHumanCharacter))
+		{
+			// Creates a command change that allows the user to revert back the state
+			const FText CommandChangeDescription = LOCTEXT("BodyParametricFitCompatibilityCommandChange", "Parametric Fit From Fixed Compatibility Body");
+			TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> NewBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+			TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(OldBodyState.ToSharedRef(), NewBodyState.ToSharedRef(), OwnerTool->GetToolManager());
+			OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+			PreviousBodyState = NewBodyState;
+		}
+	}
 }
 
 TArray<FMetaHumanCharacterBodyConstraintItemPtr> UMetaHumanCharacterParametricBodyProperties::GetConstraintItems(const TArray<FName>& ConstraintNames)
@@ -538,7 +608,7 @@ bool UMetaHumanCharacterEditorBodyBlendToolProperties::IsFixedBodyType() const
 	UMetaHumanCharacterEditorBodyBlendTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyBlendTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 
-	return MetaHumanCharacterSubsystem->IsFixedBodyType(MetaHumanCharacter);
+	return MetaHumanCharacter->bFixedBodyType;
 }
 
 void UMetaHumanCharacterEditorBodyBlendToolProperties::PerformParametricFit() const
@@ -547,7 +617,30 @@ void UMetaHumanCharacterEditorBodyBlendToolProperties::PerformParametricFit() co
 	UMetaHumanCharacterEditorBodyBlendTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyBlendTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 
-	MetaHumanCharacterSubsystem->FitFromFixedBody(MetaHumanCharacter);
+	if (MetaHumanCharacter->HasBodyDNA())
+	{
+		TArray<uint8> OldDNABuffer = MetaHumanCharacter->GetBodyDNABuffer();
+		if (MetaHumanCharacterSubsystem->ParametricFitToDnaBody(MetaHumanCharacter))
+		{
+			// Creates a command change that allows the user to revert back the body dna
+			const FText CommandChangeDescription = LOCTEXT("BodyParametricFitDnaCommandChange", "Parametric Fit From Body Dna");
+			TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> NewBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+			TUniquePtr<FBodyParametricFitDNACommandChange> CommandChange = MakeUnique<FBodyParametricFitDNACommandChange>(OldDNABuffer, NewBodyState.ToSharedRef(), OwnerTool->GetToolManager());
+			OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+		}
+	}
+	else
+	{
+		TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OldBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+		if (MetaHumanCharacterSubsystem->ParametricFitToCompatibilityBody(MetaHumanCharacter))
+		{
+			// Creates a command change that allows the user to revert back the state
+			const FText CommandChangeDescription = LOCTEXT("BodyParametricFitCompatibilityCommandChange", "Parametric Fit From Fixed Compatibility Body");
+			TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> NewBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+			TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(OldBodyState.ToSharedRef(), NewBodyState.ToSharedRef(), OwnerTool->GetToolManager());
+			OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+		}
+	}
 }
 
 void UMetaHumanCharacterEditorBodyBlendTool::InitStateChangeTransactor()

@@ -71,7 +71,7 @@ public:
 		TNotNull<UMetaHumanCharacter*> InCharacter,
 		TNotNull<UInteractiveToolManager*> InToolManager)
 		: OldDNABuffer{ InOldDNABuffer }
-		, NewDNABuffer{ InCharacter->GetFaceDNABuffer() }
+		, NewDNABuffer{ InCharacter->GetBodyDNABuffer() }
 		, OldState{ InOldState }
 		, NewState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(InCharacter) }
 		, ToolManager{ InToolManager }

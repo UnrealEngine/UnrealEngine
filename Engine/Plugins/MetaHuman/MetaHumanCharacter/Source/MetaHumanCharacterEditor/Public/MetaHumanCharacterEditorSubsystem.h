@@ -1116,10 +1116,15 @@ public:
 	void CommitBodyDNA(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDNAReader);
 
 	/**
-	* Either fits the Character body state to the fixed body DNA, or fixed compatibility skel mesh
+	*  Fits the Character body state to the fixed body DNA
 	*/
-	void FitFromFixedBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
-	
+	bool ParametricFitToDnaBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
+
+	/**
+	*  Fits the Character body state to the current fixed compatibility body
+	*/
+	bool ParametricFitToCompatibilityBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
+
 	/**
 	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
 	*/
@@ -1194,6 +1199,11 @@ private:
 		bool bInUpdateNeutral);
 	
 	static void ApplyBodyState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode);
+
+	/*
+	 * Updates the character's fixed body type, fixed bodies are either imported from dna as a whole rig, or a fixed compatibility body
+	 */
+	void UpdateCharacterIsFixedBodyType(TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	/**
 	* Utility function that invokes a callback for each valid MetaHuman Character Editor Actor registered against the given MetaHuman Character

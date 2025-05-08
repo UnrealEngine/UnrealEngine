@@ -257,6 +257,8 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 	VirtualFolderSlotName = InArgs._VirtualFolderSlotName;
 	OnItemActivatedDelegate = InArgs._OnItemActivated;
 	OnOverrideItemThumbnailDelegate = InArgs._OnOverrideItemThumbnail;
+	OnFilterAssetDataDelegate = InArgs._OnFilterAssetData;
+
 	CharacterWeakPtr = InCharacter;
 
 	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
@@ -481,7 +483,7 @@ TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorBlendToolPanel
 TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel::OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges)
 {
 	TArray<FMetaHumanCharacterAssetViewItem> Items;
-
+ 
 	if (InSection.ContentDirectoryToMonitor.Path == TEXT("Individual Assets"))
 	{
 		Items.Append(GetCharacterIndividualAssets());
@@ -502,7 +504,16 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel
 
 	for (const FAssetData& Asset : FoundAssets)
 	{
-		Items.Add(FMetaHumanCharacterAssetViewItem(Asset, InSection.SlotName, FMetaHumanPaletteItemKey(), nullptr));
+		bool bFilterAsset = false;
+		if (OnFilterAssetDataDelegate.IsBound())
+		{
+			bFilterAsset = OnFilterAssetDataDelegate.Execute(Asset);
+		}
+
+		if (!bFilterAsset)
+		{
+			Items.Add(FMetaHumanCharacterAssetViewItem(Asset, InSection.SlotName, FMetaHumanPaletteItemKey(), nullptr));
+		}
 	}
 
 	return Items;

@@ -97,7 +97,6 @@ public:
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
-
 	//~ Begin SMetaHumanCharacterEditorToolView interface
 	virtual void MakeToolView() override;
 	//~ End of SMetaHumanCharacterEditorToolView interface
@@ -111,6 +110,9 @@ protected:
 
 	/** Called to override the item thumbnail brush. */
 	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const override;
+
+	/** Called to override the item thumbnail brush. */
+	virtual bool OnFilterAddAssetDataToAssetView(const FAssetData& AssetData) const;
 
 	/** Returns the body blend tool properties */
 	UMetaHumanCharacterEditorBodyBlendToolProperties* GetBodyBlendToolProperties() const;

@@ -431,6 +431,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 					.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 					.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
 					.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush)
+					.OnFilterAssetData(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnFilterAddAssetDataToAssetView)
 				]
 			]
 		]
@@ -483,6 +484,15 @@ void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TS
 	{
 		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
 	}
+}
+
+bool SMetaHumanCharacterEditorBodyBlendToolView::OnFilterAddAssetDataToAssetView(const FAssetData& AssetData) const
+{
+	// Do not add fixed body types to body blend asset view
+	FName FixedBodyTypePropertyName = GET_MEMBER_NAME_CHECKED(UMetaHumanCharacter, bFixedBodyType);
+	bool bFixedBodyType = false;
+	AssetData.GetTagValue(FixedBodyTypePropertyName, bFixedBodyType);
+	return bFixedBodyType;
 }
 
 UMetaHumanCharacterEditorBodyBlendToolProperties* SMetaHumanCharacterEditorBodyBlendToolView::GetBodyBlendToolProperties() const

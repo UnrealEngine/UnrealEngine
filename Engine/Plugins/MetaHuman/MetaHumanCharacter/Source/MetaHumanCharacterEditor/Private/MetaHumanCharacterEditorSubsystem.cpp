@@ -557,6 +557,11 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	if (CharacterData.IsValid())
 	{
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
+
+		OnBodyStateChanged(InCharacter).AddWeakLambda(this, [this, InCharacter]
+		{
+			UpdateCharacterIsFixedBodyType(InCharacter);
+		});
 	}
 	else
 	{
@@ -1806,6 +1811,7 @@ void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharac
 
 	// reset the bulk data
 	InCharacter->SetBodyDNABuffer({});
+	UpdateCharacterIsFixedBodyType(InCharacter);
 	InCharacter->MarkPackageDirty();
 
 	// delete morph targets if there are any
@@ -3307,30 +3313,44 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyDNA(TNotNull<UMetaHumanCharac
 	if (OutDna.IsValid())
 	{
 		InCharacter->SetBodyDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
+		UpdateCharacterIsFixedBodyType(InCharacter);
 		InCharacter->MarkPackageDirty();
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::FitFromFixedBody(TNotNull<UMetaHumanCharacter*> InCharacter)
+bool UMetaHumanCharacterEditorSubsystem::ParametricFitToDnaBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 {
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-
-	if (InCharacter->HasBodyDNA())
+	if (InMetaHumanCharacter->HasBodyDNA())
 	{
-		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
+		TArray<uint8> DNABuffer = InMetaHumanCharacter->GetBodyDNABuffer();
 		TSharedPtr<IDNAReader> DnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
 
-		if (FitToBodyDna(InCharacter, DnaReader.ToSharedRef(), EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton))
+		if (FitToBodyDna(InMetaHumanCharacter, DnaReader.ToSharedRef(), EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton))
 		{
+			TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 			CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
-			InCharacter->SetBodyDNABuffer({});
+			InMetaHumanCharacter->SetBodyDNABuffer({});
+			UpdateCharacterIsFixedBodyType(InMetaHumanCharacter);
+
+			return true;
 		}
 	}
-	else if (CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody)
+
+	return false;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::ParametricFitToCompatibilityBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	if (CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody)
 	{
-		CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody, true);
+		const bool bFitFromCompatibilityBody = true;
+		CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody, bFitFromCompatibilityBody);
 		CharacterData->OnBodyStateChangedDelegate.Broadcast();
+		return true;
 	}
+
+	return false;
 }
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions)
@@ -3428,12 +3448,8 @@ bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharact
 void UMetaHumanCharacterEditorSubsystem::SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-
-	// Todo - make converting from fixed to blendable body an explicit step
-	CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
-
 	CharacterData->BodyState->EvaluateBodyConstraints(InBodyConstraints);
-	
+
 	// Update mesh
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
 	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ false);
@@ -3468,15 +3484,14 @@ void UMetaHumanCharacterEditorSubsystem::SetMetaHumanBodyType(TNotNull<const UMe
 		UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All,  /*bInUpdateFromStateDna*/ true);
 		UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
 	}
-	
 
 	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
 
-bool UMetaHumanCharacterEditorSubsystem::IsFixedBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterIsFixedBodyType(TNotNull<UMetaHumanCharacter*> InCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	return InCharacter->HasBodyDNA() || (CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody);
+	InCharacter->bFixedBodyType = InCharacter->HasBodyDNA() || CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody;
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(

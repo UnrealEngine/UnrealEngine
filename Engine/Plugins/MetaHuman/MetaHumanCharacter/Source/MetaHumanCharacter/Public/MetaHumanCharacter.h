@@ -1301,6 +1301,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Skin")
 	bool bHasHighResolutionTextures = false;
 
+	// Fixed body types are either imported from dna as a whole rig, or a fixed compatibility body
+	UPROPERTY(VisibleAnywhere, Category = "Body", AssetRegistrySearchable)
+	bool bFixedBodyType = false;
+
 	// Information about each of the face textures used to build the UTexture assets when the character is loaded
 	UPROPERTY(VisibleAnywhere, Category = "Textures|Face")
 	TMap<EFaceTextureType, FMetaHumanCharacterTextureInfo> SynthesizedFaceTexturesInfo;

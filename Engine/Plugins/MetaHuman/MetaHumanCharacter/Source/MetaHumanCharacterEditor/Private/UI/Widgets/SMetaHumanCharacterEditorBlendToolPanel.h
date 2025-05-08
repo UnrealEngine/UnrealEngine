@@ -17,6 +17,7 @@ class UMetaHumanCharacter;
 
 DECLARE_DELEGATE_ThreeParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&, int32);
 DECLARE_DELEGATE_OneParam(FMetaHumanCharacterOnItemDeleted, int32);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FMetaHumanCharacterFilterAssetData, const FAssetData&);
 
 /** Widget used to display asset thumbnails for the Blend Tool. */
 class SMetaHumanCharacterEditorBlendToolThumbnail : public SCompoundWidget
@@ -113,6 +114,9 @@ public:
 		/** Called to override the item thumbnail brush. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnOverrideItemThumbnail)
 
+		/* Called to determine if asset data should be added asset views. */
+		SLATE_EVENT(FMetaHumanCharacterFilterAssetData, OnFilterAssetData)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the widget. */
@@ -126,6 +130,8 @@ public:
 
 	/** The delegate to execute to override the item thumbnail brush. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideItemThumbnailDelegate;
+
+	FMetaHumanCharacterFilterAssetData OnFilterAssetDataDelegate;
 
 private:
 	/** Gets and array of items containing the stored Character individual assets. */
