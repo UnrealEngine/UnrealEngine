@@ -538,11 +538,11 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 			.Padding(4.0f, 0.0f)
 			[
 				SNew(SBorder)
-				.Padding(FMargin(6, 2))
+				.Padding(FMargin(6.0f, 2.0f))
 				.BorderImage(FStateTreeEditorStyle::Get().GetBrush("StateTree.Node.Label"))
-				.Visibility_Lambda([bIsTask, StructPropertyHandle]
+				.Visibility_Lambda([StructPropertyHandle]
 					{
-						return bIsTask && IsTaskDisabled(StructPropertyHandle) ? EVisibility::Visible : EVisibility::Collapsed;
+						return IsEditorNodeEnabled(StructPropertyHandle) ? EVisibility::Collapsed : EVisibility::Visible;
 					})
 				[
 					SNew(STextBlock)
@@ -561,7 +561,7 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 			.Padding(4.0f, 0.0f)
 			[
 				SNew(SBorder)
-				.Padding(FMargin(6, 2))
+				.Padding(FMargin(6.0f, 2.0f))
 				.BorderImage(FStateTreeEditorStyle::Get().GetBrush("StateTree.Node.Label"))
 				.Visibility_Lambda([StructPropertyHandle, WeakTreeData]
 					{
@@ -584,7 +584,7 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 			.Padding(4.0f, 0.0f)
 			[
 				SNew(SBorder)
-				.Padding(FMargin(6, 2))
+				.Padding(FMargin(6.0f, 2.0f))
 				.BorderImage(FStateTreeEditorStyle::Get().GetBrush("StateTree.Node.Label"))
 				.Visibility_Lambda([StructPropertyHandle, WeakTreeData]
 					{
@@ -607,7 +607,7 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 			.Padding(4.0f, 0.0f)
 			[
 				SNew(SBorder)
-				.Padding(FMargin(6, 2))
+				.Padding(FMargin(6.0f, 2.0f))
 				.BorderImage(FStateTreeEditorStyle::Get().GetBrush("StateTree.Node.Label"))
 				.BorderBackgroundColor_Lambda([StructPropertyHandle]
 					{
@@ -806,6 +806,21 @@ void AppendEditorNodeMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPr
 	}
 }
 
+bool IsEditorNodeEnabled(const TSharedPtr<IPropertyHandle>& StructPropertyHandle)
+{
+	using namespace EditorNodeUtils;
+
+	if (const FStateTreeEditorNode* Node = GetCommonNode(StructPropertyHandle))
+	{
+		if (const FStateTreeTaskBase* TaskBase = Node->Node.GetPtr<FStateTreeTaskBase>())
+		{
+			return TaskBase->bTaskEnabled;
+		}
+	}
+
+	return true;
+}
+
 TSharedRef<SWidget> CreateTransitionWidget(const TSharedPtr<IPropertyHandle>& StructPropertyHandle, UStateTreeEditorData* TreeData)
 {
 	using namespace EditorNodeUtils;
@@ -837,7 +852,7 @@ TSharedRef<SWidget> CreateTransitionWidget(const TSharedPtr<IPropertyHandle>& St
 					})
 				.Visibility_Lambda([StructPropertyHandle]
 					{
-						return GetTransitionEnabledCheckState(StructPropertyHandle) == ECheckBoxState::Checked ? EVisibility::Collapsed : EVisibility::Visible;
+						return IsTransitionEnabled(StructPropertyHandle) ? EVisibility::Collapsed : EVisibility::Visible;
 					})
 				[
 					SNew(STextBlock)
@@ -920,6 +935,11 @@ void AppendTransitionMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPr
 	InMenuBuilder.EndSection();
 }
 
+
+bool IsTransitionEnabled(const TSharedPtr<IPropertyHandle>& StructPropertyHandle)
+{
+	return GetTransitionEnabledCheckState(StructPropertyHandle) == ECheckBoxState::Checked;
+}
 
 } // namespace UE::StateTreeEditor::DebuggerExtensions
 

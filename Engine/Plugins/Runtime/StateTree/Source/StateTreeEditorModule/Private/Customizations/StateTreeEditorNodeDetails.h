@@ -61,6 +61,8 @@ private:
 	void SetIndent(const int32 Indent) const;
 	bool IsIndent(const int32 Indent) const;
 	
+	FSlateColor GetContentRowColor() const;
+
 	FText GetOperandText() const;
 	FSlateColor GetOperandColor() const;
 	TSharedRef<SWidget> OnGetOperandContent() const;
@@ -101,7 +103,10 @@ private:
 	void HandleNameCommitted(const FText& NewLabel, ETextCommit::Type CommitType) const;
 
 	FReply HandleToggleCompletionTaskClicked();
+	FText GetToggleCompletionTaskTooltip() const;
 	FSlateColor GetToggleCompletionTaskColor() const;
+	const FSlateBrush* GetToggleCompletionTaskIcon() const;
+	EVisibility GetToggleCompletionTaskVisibility() const;
 
 	FText GetNodePickerTooltip() const;
 	void OnNodePicked(const UStruct* InStruct) const;

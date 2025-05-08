@@ -40,6 +40,8 @@ private:
 	void OnCopyTransition() const;
 	void OnPasteTransition() const;
 
+	FSlateColor GetContentRowColor() const;
+
 	FReply OnRowMouseDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	FReply OnRowMouseUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	TSharedRef<SWidget> GenerateOptionsMenu();

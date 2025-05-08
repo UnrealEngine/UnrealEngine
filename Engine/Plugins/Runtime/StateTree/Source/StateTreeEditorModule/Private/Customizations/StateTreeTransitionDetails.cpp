@@ -73,7 +73,8 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 			// Border to capture mouse clicks on the row (used for right click menu).
 			SAssignNew(RowBorder, SBorder)
 			.BorderImage(FStyleDefaults::GetNoBrush())
-			.Padding(0)
+			.Padding(0.f)
+			.ForegroundColor(this, &FStateTreeTransitionDetails::GetContentRowColor)
 			.OnMouseButtonDown(this, &FStateTreeTransitionDetails::OnRowMouseDown)
 			.OnMouseButtonUp(this, &FStateTreeTransitionDetails::OnRowMouseUp)
 			[
@@ -84,7 +85,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(FMargin(0, 0, 4, 0))
+				.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
 				[
 					SNew(SImage)
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
@@ -95,7 +96,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(FMargin(0, 1, 0, 0))
+				.Padding(FMargin(0.f, 1.f, 0.f, 0.f))
 				[
 					SNew(SRichTextBlock)
 					.Text(this, &FStateTreeTransitionDetails::GetDescription)
@@ -111,7 +112,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 				.FillContentWidth(1.0f, 0.0f) // grow, no shrinking
 				.VAlign(VAlign_Center)
 				.HAlign(HAlign_Right)
-				.Padding(FMargin(8, 0, 2, 0))
+				.Padding(FMargin(8.f, 0.f, 2.f, 0.f))
 				[
 					SNew(SHorizontalBox)
 					// Debugger labels
@@ -255,6 +256,13 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 				]
 			]
 		];
+}
+
+FSlateColor FStateTreeTransitionDetails::GetContentRowColor() const
+{
+	return UE::StateTreeEditor::DebuggerExtensions::IsTransitionEnabled(StructProperty)
+		? FSlateColor::UseForeground()
+		: FSlateColor::UseSubduedForeground();
 }
 
 FReply FStateTreeTransitionDetails::OnRowMouseDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

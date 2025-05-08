@@ -415,7 +415,8 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 			// Border to capture mouse clicks on the row (used for right click menu).
 			SAssignNew(RowBorder, SBorder)
 			.BorderImage(FStyleDefaults::GetNoBrush())
-			.Padding(0)
+			.Padding(0.0f)
+			.ForegroundColor(this, &FStateTreeEditorNodeDetails::GetContentRowColor)
 			.OnMouseButtonDown(this, &FStateTreeEditorNodeDetails::OnRowMouseDown)
 			.OnMouseButtonUp(this, &FStateTreeEditorNodeDetails::OnRowMouseUp)
 			[
@@ -475,7 +476,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 				[
 					SNew(SBox)
 					.WidthOverride(30.0f)
-					.Padding(FMargin(2, 4, 2, 3))
+					.Padding(FMargin(2.0f, 4.0f, 2.0f, 3.0f))
 					.VAlign(VAlign_Center)
 					.Visibility(this, &FStateTreeEditorNodeDetails::IsOperandVisible)
 					[
@@ -513,7 +514,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 				+ SHorizontalBox::Slot()
 				.FillContentWidth(0.0f, 1.0f) // no growing, allow shrink
 				.VAlign(VAlign_Center)
-				.Padding(FMargin(0, 4))
+				.Padding(FMargin(0.0f, 4.0f))
 				[
 					SAssignNew(DescriptionBox, SHorizontalBox)
 					.Clipping(EWidgetClipping::ClipToBoundsAlways)
@@ -522,7 +523,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
-					.Padding(0, 0, 0, 0)
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 					[
 						SNew(SImage)
 						.Image(this, &FStateTreeEditorNodeDetails::GetIcon)
@@ -534,14 +535,14 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
 					.AutoWidth()
-					.Padding(0, 0, 0, 0)
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 					[
 						SAssignNew(NameSwitcher, SWidgetSwitcher)
 						.WidgetIndex(0)
 						+ SWidgetSwitcher::Slot()
 						[
 							SNew(SBox)
-							.Padding(FMargin(1,0, 1, 1))
+							.Padding(FMargin(1.0f,0.0f, 1.0f, 1.0f))
 							[
 								SNew(SRichTextBlock)
 								.Text(this, &FStateTreeEditorNodeDetails::GetNodeDescription)
@@ -619,7 +620,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 							.OnClicked(this, &FStateTreeEditorNodeDetails::OnBrowseToNodeBlueprint)
 							.ToolTipText(LOCTEXT("BrowseToCurrentNodeBP", "Browse to the current node blueprint in Content Browser"))
-							.ContentPadding(.0f)
+							.ContentPadding(0.0f)
 							[
 								SNew(SImage)
 								.Image(FAppStyle::GetBrush("Icons.BrowseContent"))
@@ -640,7 +641,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 							.OnClicked(this, &FStateTreeEditorNodeDetails::OnEditNodeBlueprint)
 							.ToolTipText(LOCTEXT("EditCurrentNodeBP", "Edit the current node blueprint in Editor"))
-							.ContentPadding(.0f)
+							.ContentPadding(0.0f)
 							[
 								SNew(SImage)
 								.Image(FAppStyle::GetBrush("Icons.Edit"))
@@ -661,7 +662,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 						.OnGetMenuContent(this, &FStateTreeEditorNodeDetails::GenerateOptionsMenu)
 						.ToolTipText(LOCTEXT("ItemActions", "Item actions"))
 						.HasDownArrow(false)
-						.ContentPadding(FMargin(4.f, 2.f))
+						.ContentPadding(FMargin(4.0f, 2.0f))
 						.ButtonContent()
 						[
 							SNew(SImage)
@@ -684,19 +685,20 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 			DescriptionBox->InsertSlot(0)
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(0.f, 0.f, 0.f, 0.f)
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 				[
 					// Create the toggle favorites button
 					SNew(SButton)
 					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 					.OnClicked(this, &FStateTreeEditorNodeDetails::HandleToggleCompletionTaskClicked)
-					.ToolTipText(LOCTEXT("ToggleTaskCompletion", "Toggle Completion.\nA task can be considered for state completion or run in the background without affecting the state completion."))
+					.ToolTipText(this, &FStateTreeEditorNodeDetails::GetToggleCompletionTaskTooltip)
 					[
 						SNew(SImage)
 						.ColorAndOpacity(this, &FStateTreeEditorNodeDetails::GetToggleCompletionTaskColor)
-						.Image(FAppStyle::Get().GetBrush("Icons.Star"))
+						.Image(this, &FStateTreeEditorNodeDetails::GetToggleCompletionTaskIcon)
 					]
 					.IsEnabled(UE::StateTreeEditor::EditorNodeUtils::CanEditTaskConsideredForCompletion(*Node))
+					.Visibility(this, &FStateTreeEditorNodeDetails::GetToggleCompletionTaskVisibility)
 				];
 		}
 	}
@@ -1172,7 +1174,7 @@ int32 FStateTreeEditorNodeDetails::GetNextIndent() const
 	{
 		return 0;
 	}
-	
+
 	const int32 NextIndex = StructProperty->GetIndexInArray() + 1;
 	if (NextIndex >= (int32)NumElements)
 	{
@@ -1184,13 +1186,13 @@ int32 FStateTreeEditorNodeDetails::GetNextIndent() const
 	{
 		return 0;
 	}
-	
+
 	TSharedPtr<IPropertyHandle> NextIndentProperty = NextStructProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, ExpressionIndent));
 	if (!NextIndentProperty.IsValid())
 	{
 		return 0;
 	}
-	
+
 	uint8 Indent = 0;
 	NextIndentProperty->GetValue(Indent);
 
@@ -1209,10 +1211,10 @@ FText FStateTreeEditorNodeDetails::GetOpenParens() const
 	static_assert(UE::StateTree::MaxExpressionIndent == 4);
 	switch (OpenParens)
 	{
-		case 1: return FText::FromString(TEXT("("));
-		case 2: return FText::FromString(TEXT("(("));
-		case 3: return FText::FromString(TEXT("((("));
-		case 4: return FText::FromString(TEXT("(((("));
+	case 1: return FText::FromString(TEXT("("));
+	case 2: return FText::FromString(TEXT("(("));
+	case 3: return FText::FromString(TEXT("((("));
+	case 4: return FText::FromString(TEXT("(((("));
 	}
 	return FText::GetEmpty();
 }
@@ -1235,6 +1237,13 @@ FText FStateTreeEditorNodeDetails::GetCloseParens() const
 	case 4: return FText::FromString(TEXT("))))"));
 	}
 	return FText::GetEmpty();
+}
+
+FSlateColor FStateTreeEditorNodeDetails::GetContentRowColor() const
+{
+	return UE::StateTreeEditor::DebuggerExtensions::IsEditorNodeEnabled(StructProperty)
+		? FSlateColor::UseForeground()
+		: FSlateColor::UseSubduedForeground();
 }
 
 FText FStateTreeEditorNodeDetails::GetOperandText() const
@@ -1625,10 +1634,33 @@ FReply FStateTreeEditorNodeDetails::HandleToggleCompletionTaskClicked()
 {
 	if (FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetMutableCommonNode(StructProperty))
 	{
-		const bool bCurrentValue = UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*Node);
-		UE::StateTreeEditor::EditorNodeUtils::SetTaskConsideredForCompletion(*Node, !bCurrentValue);
+		if (UE::StateTreeEditor::EditorNodeUtils::IsTaskEnabled(*Node))
+		{
+			const bool bCurrentValue = UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*Node);
+			UE::StateTreeEditor::EditorNodeUtils::SetTaskConsideredForCompletion(*Node, !bCurrentValue);
+		}
 	}
 	return FReply::Handled();
+}
+
+FText FStateTreeEditorNodeDetails::GetToggleCompletionTaskTooltip() const
+{
+	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
+	{
+		if (UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*Node))
+		{
+			return LOCTEXT("ToggleTaskCompletionEnabled", "Toggle Completion.\n"
+				"The task is considered for state completion.\n"
+				"When the task completes, it will stop ticking, and the state can be considered for transition.");
+		}
+		else
+		{
+			return LOCTEXT("ToggleTaskCompletionDisabled", "Toggle Completion.\n"
+				"The task doesn't affect the state completion.\n"
+				"When the task completes, it will stop ticking.");
+		}
+	}
+	return FText::GetEmpty();
 }
 
 FSlateColor FStateTreeEditorNodeDetails::GetToggleCompletionTaskColor() const
@@ -1637,10 +1669,35 @@ FSlateColor FStateTreeEditorNodeDetails::GetToggleCompletionTaskColor() const
 	{
 		if (UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*Node))
 		{
-			return FSlateColor(EStyleColor::Foreground);
+			return UE::StateTree::Colors::Cyan;
 		}
 	}
-	return FSlateColor(EStyleColor::Recessed);
+	return FSlateColor(EStyleColor::Foreground);
+}
+
+const FSlateBrush* FStateTreeEditorNodeDetails::GetToggleCompletionTaskIcon() const
+{
+	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
+	{
+		if (UE::StateTreeEditor::EditorNodeUtils::IsTaskConsideredForCompletion(*Node))
+		{
+			return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.TasksCompletion.Enabled");
+		}
+		else
+		{
+			return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.TasksCompletion.Disabled");
+		}
+	}
+	return nullptr;
+}
+
+EVisibility FStateTreeEditorNodeDetails::GetToggleCompletionTaskVisibility() const
+{
+	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
+	{
+		return UE::StateTreeEditor::EditorNodeUtils::IsTaskEnabled(*Node) ? EVisibility::Visible : EVisibility::Hidden;
+	}
+	return EVisibility::Collapsed;
 }
 
 FText FStateTreeEditorNodeDetails::GetNodePickerTooltip() const
