@@ -140,6 +140,7 @@ void FInterchangeEditorModule::StartupModule()
 		};
 
 		InterchangeManager.OnPreDestroyInterchangeManager.AddLambda(UnregisterItems);
+		FInterchangePipelineSettingsCacheHandler::InitializeCacheHandler();
 	};
 
 	if (GEngine)
@@ -152,12 +153,11 @@ void FInterchangeEditorModule::StartupModule()
 	}
 
 	FInterchangeResetContextMenuExtender::SetupLevelEditorContextMenuExtender();
-	FInterchangePipelineSettingsCacheHandler::InitializeCacheHandler();
+	FCoreDelegates::OnPreExit.AddStatic(FInterchangePipelineSettingsCacheHandler::ShutdownCacheHandler);
 }
 
 void FInterchangeEditorModule::ShutdownModule()
 {
-	FInterchangePipelineSettingsCacheHandler::ShutdownCacheHandler();
 	FInterchangeResetContextMenuExtender::RemoveLevelEditorContextMenuExtender();
 }
 

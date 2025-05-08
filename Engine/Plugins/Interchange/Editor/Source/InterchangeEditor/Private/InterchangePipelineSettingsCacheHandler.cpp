@@ -23,7 +23,7 @@ void FInterchangePipelineSettingsCacheHandler::InitializeCacheHandler()
 
 void FInterchangePipelineSettingsCacheHandler::OnAssetRemoved(const FAssetData& RemovedAsset)
 {
-	if (UObject* Asset = RemovedAsset.GetAsset(); !Asset || !Asset->IsA<UInterchangePipelineBase>())
+	if (UClass* AssetClass = RemovedAsset.GetClass(); !AssetClass || !AssetClass->IsChildOf<UInterchangePipelineBase>())
 	{
 		return;
 	}
