@@ -113,7 +113,7 @@ static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> 
 static FString StripPrefix(const FString& BaseName)
 {
 	int32 Index;
-	if (BaseName.FindChar('_', Index) && Index < 3)
+	if (BaseName.FindChar('_', Index) && Index < 4)
 	{
 		return BaseName.RightChop(Index + 1);
 	}
@@ -133,7 +133,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 	const UPackage* RootPackage = ToVerify->GetPackage();
 	FName ThisPackage(RootPackage->GetFName());
 	FString RootPath = FPaths::GetPath(RootPackage->GetName()); // The path containing all assets in the asset group
-	FString AssetGroupName = StripPrefix(FPaths::GetBaseFilename(RootPackage->GetName())); // The name of the asset group given the name of the main asset
+	FString AssetGroupName = FPaths::GetBaseFilename(RootPackage->GetName()); // The name of the asset group given the name of the main asset
 	FString ExpectedName = FPaths::GetBaseFilename(RootPath); // The expected name of the main asset given the folder name
 	TArray<FString> AllowedDependenciesPaths = {RootPath / AssetGroupName};
 
@@ -147,9 +147,19 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 			Args.Add(TEXT("RootPath"), FText::FromString(RootPath));
 			Report->AddError({FText::Format(LOCTEXT("CharacterMainAssetPathIncorrect", "The Asset {AssetName} is in the folder \"{NewRootPath}\\{RootPath}\" when it should either be in \"{RootPath}\\{RootPath}\" or \"{NewRootPath}\\{NewRootPath}\""), Args), ToVerify});
 		}
-		RootPath = FPaths::GetPath(RootPath); // Go up one in the hierarchy for MetaHumans
+		AssetGroupName = StripPrefix(FPaths::GetBaseFilename(RootPackage->GetName()));
+		RootPath = NewRootPath; // Go up one in the hierarchy for MetaHumans
 		ExpectedName = ExpectedName / "BP_" + ExpectedName;
 		AllowedDependenciesPaths = {RootPath / AssetGroupName, {RootPath / "Common"}};
+	}
+	else
+	{
+		// Allow for prefix on base asset.
+		if (FPaths::GetBaseFilename(RootPath) != AssetGroupName)
+		{
+			AssetGroupName = StripPrefix(FPaths::GetBaseFilename(RootPackage->GetName()));
+			AllowedDependenciesPaths = {RootPath / AssetGroupName};
+		}
 	}
 
 	// Check Basic Structure
