@@ -57,18 +57,9 @@ namespace UE::UnifiedError::StreamableManager
 		{
 			const FText InnerFormatString = GetInnerErrorDetails()->GetErrorFormatString(Error);
 
-			FText MyFormatString = NSLOCTEXT("StreamableManager", "DetailsFormatString", "SoftObjectPath:{StreamableManager_FStreamableManagerErrorDetails/SoftObjectPath}");
+			FText MyFormatString = NSLOCTEXT("StreamableManager", "DetailsFormatString", "(SoftObjectPath:{SoftObjectPath})");
 
 			return FText::Join(NSLOCTEXT("StreamableManager", "DetailsFormatStringDelimiter", " "), InnerFormatString, MyFormatString);
-		}
-
-		virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const
-		{
-			Writer.BeginObject();
-			Writer.AddString(UTF8TEXTVIEW("$type"), UTF8TEXTVIEW("FStreamableManagerErrorDetails"));
-			Writer.AddString(UTF8TEXTVIEW("$format"), UTF8TEXTVIEW("(SoftObjectPath:{SoftObjectPath})"));
-			Writer.AddString(UTF8TEXTVIEW("SoftObjectPath"), SoftObjectPath);
-			Writer.EndObject();
 		}
 
 		const FString& GetSoftObjectPath() const { return SoftObjectPath; }
@@ -84,24 +75,26 @@ namespace UE::UnifiedError::StreamableManager
 	public:
 		/*friend void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext& Context);
 	private:*/
-		FString SoftObjectPath;
+		FString ExtraSoftObjectPath;
 	};
 
 
 	inline void GatherPropertiesForError(const UE::UnifiedError::FError& Error, const UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext& Context, UE::UnifiedError::IErrorPropertyExtractor& PropertyExtractor)
 	{
-		PropertyExtractor.AddProperty(ANSITEXTVIEW("SoftObjectPath"), Context.SoftObjectPath);
+		PropertyExtractor.AddProperty(ANSITEXTVIEW("ExtraSoftObjectPath"), Context.ExtraSoftObjectPath);
 	}
 	
 }
-DECLARE_ERRORSTRUCT_FEATURES(StreamableManager, FStreamableManagerAdditionalContext);
+
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext& Context)
 {
 	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(SoftObjectPath: {SoftObjectPath})"));
-	Writer.AddString(ANSITEXTVIEW("SoftObjectPath"), Context.SoftObjectPath);
+	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("FStreamableManagerAdditionalContext"));
+	FStringFormatNamedArguments NamedArguments;
+	NamedArguments.Add(TTuple<FString, FStringFormatArg>(TEXT("SoftObjectPath"), Context.ExtraSoftObjectPath));
+	Writer.AddString(ANSITEXTVIEW("$text"), FString::Format(TEXT("(SoftObjectPath: {SoftObjectPath})"), NamedArguments));
+	Writer.AddString(ANSITEXTVIEW("SoftObjectPath"), Context.ExtraSoftObjectPath);
 	Writer.EndObject();
 }
-
+DECLARE_ERRORSTRUCT_FEATURES(StreamableManager::FStreamableManagerAdditionalContext);
 

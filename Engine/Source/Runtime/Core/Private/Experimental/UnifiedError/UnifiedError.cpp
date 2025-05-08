@@ -16,6 +16,12 @@ namespace UE::UnifiedError
 
 void FError::PushErrorDetails(TRefCountPtr<IErrorDetails> InErrorDetails)
 {
+	/*if (ErrorDetails)
+	{
+		InErrorDetails->SetInnerErrorDetails(ErrorDetails);
+	}
+	InErrorDetails->AddRef();
+	ErrorDetails->ReleaseRef();*/
 	if (!InErrorDetails.IsValid())
 	{
 		return;
@@ -44,69 +50,27 @@ FText FError::GetFormatErrorText() const
 {
 	return ErrorDetails->GetErrorFormatString(*this);
 }
-/*
 
 
-UE::UnifiedError::FAnyString FError::GetErrorCodeString() const
-{
-	return ErrorDetails->GetErrorCodeString(*this);
-}
-
-UE::UnifiedError::FAnyString FError::GetModuleIdString() const
-{
-	return ErrorDetails->GetModuleIdString(*this);
-}
-*/
-
-
-#define USE_STRUCTURED_LOG_FOR_FERRORMESSAGE 1
-#define USE_LOCALIZED_STRUCTURED_LOG_FOR_FERRORMESSAGE 1
-
-
+#define USE_STRUCTURED_LOG_FOR_FERRORMESSAGE 0
 
 FText FError::GetErrorMessage(bool bIncludeContext) const
 {
-
 #if USE_STRUCTURED_LOG_FOR_FERRORMESSAGE
+	FString FormatString = ErrorDetails->GetErrorFormatString(*this).ToString();
 
-	FText FormatText = FText::Join(FText::FromString(": "), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), GetFormatErrorText());
-
-	if (bIncludeContext)
-	{
-		TArray<FText> AdditionalContext;
-		AdditionalContext.Add(FormatText);
-
-		const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
-		while (DetailsIt != nullptr)
-		{
-			if (DetailsIt->ShouldIncludeInContextMessage())
-			{
-				AdditionalContext.Add(FText::FromString(FUtf8String::Printf("(%s:{%s})", DetailsIt->GetErrorDetailsTypeNameForLog().GetData(), DetailsIt->GetErrorDetailsTypeNameForLog().GetData())));
-				
-			}
-			const IErrorDetails* Next = DetailsIt->GetInnerErrorDetails().GetReference(); 
-			DetailsIt = Next;
-		}
-		FormatText = FText::Join(FText::FromString(", "), AdditionalContext);
-	}
-
-#if USE_LOCALIZED_STRUCTURED_LOG_FOR_FERRORMESSAGE
-	UE::FLogTemplateOptions TemplateOptions;
-	TemplateOptions.bAllowSubObjectReferences = true;
-
-	FInlineLogTemplate Template(FormatText, TemplateOptions);
-#else
-	FString FormatString = FormatText.ToString();
-	UE::FLogTemplateOptions TemplateOptions;
-	TemplateOptions.bAllowSubObjectReferences = true;
-	FInlineLogTemplate Template(*FormatString, TemplateOptions);
-#endif
 	TCbWriter<1024> Writer;
+	Writer.BeginObject();
 
 	SerializeDetailsForLog(Writer);
-	FUtf8StringBuilderBase OutputMessage;
 
-	return Template.FormatToText(Writer.Save());
+	Writer.EndObject();
+
+	FWideStringBuilderBase OutputMessage;
+	FInlineLogTemplate Template(*FormatString);
+	Template.FormatTo(OutputMessage, Writer.Save());
+
+	return FText::FromString(OutputMessage.ToString());
 #else
 	FFormatNamedArguments Args;
 	FTextFormatArgsPropertyExtractor PropertyExtractor(Args);
@@ -115,23 +79,16 @@ FText FError::GetErrorMessage(bool bIncludeContext) const
 #endif
 }
 
-
 void FError::SerializeDetailsForLog(FCbWriter& Writer) const
 {
 	const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
 	while (DetailsIt != nullptr)
 	{
-		Writer.SetName(DetailsIt->GetErrorDetailsTypeNameForLog());
-		DetailsIt->SerializeToCb(Writer, *this);
+		Writer.SetName(DetailsIt->GetErrorDetailsTypeName());
+		DetailsIt->SerializeForLog(Writer);
 
-		const IErrorDetails* Next = DetailsIt->GetInnerErrorDetails().GetReference();
-		if (Next == nullptr)
-		{
-			// the last one contains some special information we want to reference by name
-			Writer.SetName(ANSITEXTVIEW("Root"));
-			DetailsIt->SerializeToCb(Writer, *this);
-		}
-		DetailsIt = Next;
+
+		DetailsIt = DetailsIt->GetInnerErrorDetails().GetReference();
 	}
 }
 
@@ -236,48 +193,19 @@ void FError::GetErrorProperties(IErrorPropertyExtractor& Visitor) const
 	ErrorDetails->GetErrorProperties(*this, Visitor);
 }
 
-
-
-class FAppendFormatStringDetails : public FDynamicErrorDetails
+const FUtf8String FError::GetErrorCodeString() const
 {
-	DECLARE_FERROR_DETAILS(UnifiedError, FAppendFormatStringDetails);
-public:
-	FAppendFormatStringDetails() {}
-	FAppendFormatStringDetails(FText&& InAppendFormatString, TRefCountPtr<const IErrorDetails> InInnerErrorDetails = nullptr) : FDynamicErrorDetails(InInnerErrorDetails)
-	{
-		AppendFormatString = MoveTemp(InAppendFormatString);
-	}
-
-private:
-	FText AppendFormatString;
-
-
-public:
-
-	virtual void SerializeToCb(FCbWriter& Writer, const FError& Error) const override
-	{
-		Writer.BeginObject();
-		SerializeBasicToCb(Writer, UTF8TEXTVIEW("AppendFormatString"), AppendFormatString);
-		Writer.EndObject();
-	}
-
-	CORE_API virtual const FText GetErrorFormatString(const FError& Error) const override
-	{
-		const FText InnerFormatString = GetInnerErrorDetails()->GetErrorFormatString(Error);
-		return FText::Join(FText::FromString(" "), InnerFormatString, AppendFormatString);
-	}
-
-	virtual bool ShouldIncludeInContextMessage() const { return false; }
-};
-
-
-
-void FError::AppendFormatString(FText&& InFormatString)
-{
-	TRefCountPtr<IErrorDetails> NewErrorDetails(new FAppendFormatStringDetails(MoveTemp(InFormatString)));
-	PushErrorDetails(NewErrorDetails);
+	FUtf8String Result;
+	GetDetailByKey(UTF8TEXTVIEW("ErrorCodeString"), Result);
+	return Result;
 }
 
+const FUtf8String FError::GetModuleIdString() const
+{
+	FUtf8String Result;
+	GetDetailByKey(UTF8TEXTVIEW("ModuleIdString"), Result);
+	return Result;
+}
 
 // Structured logging FError integration
 class FCbWriterErrorPropertyExtractor : public IErrorPropertyExtractor
@@ -327,29 +255,10 @@ void SerializeForLog(FCbWriter& Writer, const FError& Error)
 
 #if USE_STRUCTURED_LOG_FOR_FERRORMESSAGE
 	
-	// what I have to do 
-	TCbWriter<1024> InnerWriter;
 
-	Error.SerializeDetailsForLog(InnerWriter);
+	Error.SerializeDetailsForLog(Writer);
 
-	FText FormatText = FText::Join(FText::FromString(":"), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), Error.GetFormatErrorText());
-#if USE_LOCALIZED_STRUCTURED_LOG_FOR_FERRORMESSAGE
-	UE::FLogTemplateOptions TemplateOptions;
-	TemplateOptions.bAllowSubObjectReferences = true;
-	FInlineLogTemplate Template(FormatText, TemplateOptions);
-#else
-	UE::FLogTemplateOptions TemplateOptions;
-	TemplateOptions.bAllowSubObjectReferences = true;
-	FInlineLogTemplate Template(*FormatText.ToString(), TemplateOptions);
-#endif
-	FUtf8StringBuilderBase OutputMessage;
-
-
-	FCbFieldIterator CbInnerIterator = InnerWriter.Save();
-
-	Template.FormatTo(OutputMessage, CbInnerIterator);
-
-	Writer.AddString(ANSITEXTVIEW("$text"), OutputMessage.ToString());
+	Writer.AddString(ANSITEXTVIEW("$text"), Error.GetFormatErrorText().ToString());
 
 #else
 
@@ -367,8 +276,9 @@ void SerializeForLog(FCbWriter& Writer, const FError& Error)
 	FTextFormatArgsPropertyExtractor ExtractToFTextArgs(ErrorMessageArgs);
 	Error.GetErrorProperties(ExtractToFTextArgs);
 	Writer.AddString("$text", FText::Format(ErrorFormatText, MoveTemp(ErrorMessageArgs)).ToString());
-#endif
+
 	Writer.EndObject();
+#endif
 }
 
 // FRefCountedErrorDetails fucntions
@@ -399,27 +309,12 @@ const FUtf8String& FDynamicErrorDetails::GetErrorName(const FError& Error) const
 	return InnerErrorDetails->GetErrorName(Error);
 }
 */
-/*
 
 
-UE::UnifiedError::FAnyString FDynamicErrorDetails::GetErrorCodeString(const FError& Error) const
+void FDynamicErrorDetails::GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const
 {
-	if (InnerErrorDetails.IsValid())
-	{
-		return InnerErrorDetails->GetErrorCodeString(Error);
-	}
-	return UE::UnifiedError::FAnyString();
+	InnerErrorDetails->GetErrorProperties(Error, OutProperties);
 }
-
-UE::UnifiedError::FAnyString FDynamicErrorDetails::GetModuleIdString(const FError& Error) const
-{
-	if (InnerErrorDetails.IsValid())
-	{
-		return InnerErrorDetails->GetModuleIdString(Error);
-	}
-	return UE::UnifiedError::FAnyString();
-}*/
-
 
 void FDynamicErrorDetails::SetInnerErrorDetails(TRefCountPtr<const IErrorDetails> InInnerErrorDetails)
 {
@@ -434,27 +329,28 @@ FStaticErrorDetails::FStaticErrorDetails(const FAnsiStringView& InErrorName, con
 
 
 
-/*
-
-UE::UnifiedError::FAnyString FStaticErrorDetails::GetErrorCodeString(const FError& Error) const
+void FStaticErrorDetails::GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const
 {
-	UE::UnifiedError::FAnyString ReturnValue;
-	ReturnValue.ReferenceString(ErrorName);
-	return ReturnValue;
+	OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCodeString"), ErrorName);
+	OutProperties.AddProperty(UTF8TEXTVIEW("ModuleIdString"), ModuleName);
+	OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCode"), Error.GetErrorCode());
+	OutProperties.AddProperty(UTF8TEXTVIEW("ModuleId"), Error.GetModuleId());
 }
 
-UE::UnifiedError::FAnyString FStaticErrorDetails::GetModuleIdString(const FError& Error) const
+const FAnsiStringView& FStaticErrorDetails::GetErrorCodeString() const
 {
-	UE::UnifiedError::FAnyString ReturnValue;
-	ReturnValue.ReferenceString(ModuleName);
-	return ReturnValue;
-}*/
+	return ErrorName;
+}
+
+const FAnsiStringView& FStaticErrorDetails::GetModuleIdString() const
+{
+	return ModuleName;
+}
 
 const FText FStaticErrorDetails::GetErrorFormatString(const FError& Error) const
 {
 	return ErrorFormatString;
 }
-
 
 // FErrorDetailsRegistry
 uint32 FErrorDetailsRegistry::RegisterDetails(const FAnsiStringView& ErrorDetailsName, TFunction<IErrorDetails*()> CreationFunction)
@@ -470,6 +366,10 @@ uint32 FErrorDetailsRegistry::RegisterDetails(const FAnsiStringView& ErrorDetail
 
 FString LexToString(const UE::UnifiedError::FError& Error)
 {
+	
 	// TODO: daniel, switch to using structured logging output in the future instead of this
-	return Error.GetErrorMessage().ToString();
+	return FString::Printf(TEXT("%s:%s - %s"), 
+		UTF8_TO_TCHAR(*Error.GetModuleIdString()),
+		UTF8_TO_TCHAR(*Error.GetErrorCodeString()),
+		*Error.GetErrorMessage().ToString());
 }
