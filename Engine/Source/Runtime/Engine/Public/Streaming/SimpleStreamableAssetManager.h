@@ -277,7 +277,7 @@ private:
 
 	int32 FreeObjectIndexHint = 0;
 	TBitArray<> ObjectUsedIndices;
-	TArray<TSet<FAssetRecord>> ObjectRegistrationIndexToAssetProperty;
+	TArray<TArray<FAssetRecord>> ObjectRegistrationIndexToAssetProperty;
 	TArray<TArray<int32>> ObjectRegistrationIndexToBounds4Index;
 
 	void RegisterRecord(FRegister& Record);
