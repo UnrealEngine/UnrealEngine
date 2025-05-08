@@ -2061,6 +2061,27 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 		return false;
 	}();
 
+	auto GatherSelectedKeys = [&]() -> FMultiControlRigElementSelection
+	{
+		FMultiControlRigElementSelection MultiRigSelection;
+		for (TPair<UControlRig*, TArray<TObjectPtr<AControlRigShapeActor>>>& Pairs : ControlRigShapeActors)
+		{
+			MultiRigSelection.Rigs.Add(Pairs.Key);
+			FRigElementKeyCollection& Keys = MultiRigSelection.KeysPerRig.Add_GetRef({});
+			if (AreRigElementsSelected(ValidControlTypeMask(), Pairs.Key))
+			{
+				for (TObjectPtr<AControlRigShapeActor> ShapeActor : Pairs.Value)
+				{
+					if (ShapeActor->IsEnabled() && ShapeActor->IsSelected())
+					{
+						Keys.Add(ShapeActor->GetElementKey());
+					}
+				}
+			}
+		}
+		return MultiRigSelection;
+	};
+
 	if (InteractionScopes.Num() > 0 && bMouseButtonDown && CurrentAxis != EAxisList::None
 		&& TransformContext.CanTransform())
 	{
@@ -2071,25 +2092,10 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 		}
 
 		// The interaction update event must be broadcasted before setting any control value or executing the rig
-		if (OnGizmoInteractionUpdatedDelegate.IsBound())
+		if (OnGizmoInteractionPreUpdatedDelegate.IsBound())
 		{
-			FMultiControlRigElementSelection MultiRigSelection;
-			for (TPair<UControlRig*, TArray<TObjectPtr<AControlRigShapeActor>>>& Pairs : ControlRigShapeActors)
-			{
-				MultiRigSelection.Rigs.Add(Pairs.Key);
-				FRigElementKeyCollection& Keys = MultiRigSelection.KeysPerRig.Add_GetRef({});
-				if (AreRigElementsSelected(ValidControlTypeMask(), Pairs.Key))
-				{
-					for (TObjectPtr<AControlRigShapeActor> ShapeActor : Pairs.Value)
-					{
-						if (ShapeActor->IsEnabled() && ShapeActor->IsSelected())
-						{
-							Keys.Add(ShapeActor->GetElementKey());
-						}
-					}
-				}
-			}
-			OnGizmoInteractionUpdatedDelegate.Broadcast(MultiRigSelection, TransformContext);
+			FMultiControlRigElementSelection MultiRigSelection = GatherSelectedKeys();
+			OnGizmoInteractionPreUpdatedDelegate.Broadcast(MultiRigSelection, TransformContext);
 		}
 		
 		for (auto& Pairs : ControlRigShapeActors)
@@ -2271,6 +2277,12 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 	}
 
 	UpdatePivotTransforms();
+
+	if (OnGizmoInteractionPostUpdatedDelegate.IsBound())
+		{
+			FMultiControlRigElementSelection MultiRigSelection = GatherSelectedKeys();
+			OnGizmoInteractionPostUpdatedDelegate.Broadcast(MultiRigSelection, TransformContext);
+		}
 
 	if (bManipulatorMadeChange)
 	{

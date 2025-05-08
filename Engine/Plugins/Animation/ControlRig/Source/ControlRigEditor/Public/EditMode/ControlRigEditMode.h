@@ -245,7 +245,9 @@ public:
 	FControlRigEditModeInteractionEndedEvent& OnGizmoInteractionEnded() { return OnGizmoInteractionEndedDelegate; }
 
 	/** Broadcasts a notification when a gizmo manipulation has been updated (before the update actually takes place) */
-	FControlRigEditModeInteractionUpdatedEvent& OnGizmoInteractionUpdated() { return OnGizmoInteractionUpdatedDelegate; }
+	FControlRigEditModeInteractionUpdatedEvent& OnGizmoInteractionPreUpdated() { return OnGizmoInteractionPreUpdatedDelegate; }
+	/** Broadcasts a notification when a gizmo manipulation has been updated (after the transforms have been updated) */
+	FControlRigEditModeInteractionUpdatedEvent& OnGizmoInteractionPostUpdated() { return OnGizmoInteractionPostUpdatedDelegate; }
 
 	// callback that gets called when rig element is selected in other view
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
@@ -476,8 +478,11 @@ protected:
 	FControlRigEditModeInteractionEndedEvent OnGizmoInteractionEndedDelegate;
 
 	/** Broadcasts a notification when a gizmo manipulation has been updated (before the update actually takes place) */
-	FControlRigEditModeInteractionUpdatedEvent OnGizmoInteractionUpdatedDelegate;
+	FControlRigEditModeInteractionUpdatedEvent OnGizmoInteractionPreUpdatedDelegate;
 
+	/** Broadcasts a notification when a gizmo manipulation has been updated (after the transforms have been updated) */
+	FControlRigEditModeInteractionUpdatedEvent OnGizmoInteractionPostUpdatedDelegate;
+	
 	/** Broadcasts a notification when a control rig shape actors were recreated */
 	FSimpleMulticastDelegate OnControlRigShapeActorsRecreatedDelegate;
 
