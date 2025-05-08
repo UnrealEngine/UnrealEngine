@@ -4,10 +4,6 @@
 #include "GameplayTagsSettings.h"
 #include "GameplayTagsManager.h"
 #include "Misc/ConfigCacheIni.h"
-#if WITH_EDITOR
-#include "Algo/Sort.h"
-#include "Hash/Blake3.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayTagRedirectors)
 
@@ -153,33 +149,3 @@ void FGameplayTagRedirectors::AddRedirects(const TArray<FGameplayTagRedirect>& R
 		}
 	}
 }
-
-#if WITH_EDITOR
-void FGameplayTagRedirectors::Hash(FBlake3& Hasher)
-{
-	TArray<FName> SortedKeys;
-	TagRedirects.GenerateKeyArray(SortedKeys);
-	Algo::Sort(SortedKeys, FNameLexicalLess());
-
-	FNameBuilder Builder;
-	for (FName Key : SortedKeys)
-	{
-		FGameplayTag* Value = TagRedirects.Find(Key);
-		check(Value);
-		Builder.Reset();
-		Builder << Key;
-		for (TCHAR& C : Builder)
-		{
-			C = FChar::ToLower(C);
-		}
-		Hasher.Update(*Builder, Builder.Len() * sizeof(**Builder));
-		Builder.Reset();
-		Builder << Value->GetTagName();
-		for (TCHAR& C : Builder)
-		{
-			C = FChar::ToLower(C);
-		}
-		Hasher.Update(*Builder, Builder.Len() * sizeof(**Builder));
-	}
-}
-#endif

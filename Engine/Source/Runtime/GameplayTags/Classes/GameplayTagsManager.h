@@ -13,20 +13,12 @@
 #include "Templates/UniquePtr.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
-#if WITH_EDITOR
-#include "Hash/Blake3.h"
-#endif
 
 #include "GameplayTagsManager.generated.h"
 
 class UGameplayTagsList;
 struct FStreamableHandle;
 class FNativeGameplayTag;
-
-#if WITH_EDITOR
-namespace UE::Cook { class FCookDependency; }
-namespace UE::Cook { class ICookInfo; }
-#endif
 
 /** Simple struct for a table row in the gameplay tag table and element in the ini list */
 USTRUCT()
@@ -267,14 +259,6 @@ struct FGameplayTagNode
 #if WITH_EDITORONLY_DATA
 	/** Returns the Comment for this tag */
 	FString GetDevComment() const { return DevComment; }
-#endif
-
-#if WITH_EDITOR
-	/**
-	 * Update the hasher with a deterministic hash of the data on this. Used for e.g. IncrementalCook keys.
-	 * Does not include data from this node's child or parent nodes.
-	 */
-	GAMEPLAYTAGS_API void Hash(FBlake3& Hasher);
 #endif
 
 private:
@@ -772,14 +756,6 @@ public:
 	
 	GAMEPLAYTAGS_API bool ShowGameplayTagAsHyperLinkEditor(FString TagName);
 
-	/**
-	 * Used for incremental cooking. Create an FCookDependency that reports tags that have been read from ini.
-	 * Packages that pass this dependency to AddCookLoadDependency or AddCookSaveDependency in their OnCookEvent or
-	 * (if Ar.IsCooking()) Serialize function will be invalidated and recooked by the incremental cook whenever those
-	 * tags change.
-	 */
-	GAMEPLAYTAGS_API UE::Cook::FCookDependency CreateCookDependency();
-
 	/** Implementation of console command GameplayTags.DumpSources */
 	void DumpSources(FOutputDevice& Out) const;
 #endif //WITH_EDITOR
@@ -918,10 +894,6 @@ private:
 	/** Call after modifying the tag tree nodes, this will either call the full editor refresh or a limited game refresh */
 	GAMEPLAYTAGS_API void HandleGameplayTagTreeChanged(bool bRecreateTree);
 
-#if WITH_EDITOR
-	void UpdateIncrementalCookHash(UE::Cook::ICookInfo& CookInfo);
-#endif
-
 	// Tag Sources
 	///////////////////////////////////////////////////////
 
@@ -988,8 +960,6 @@ private:
 
 	TSet<FGuid> EditorRefreshGameplayTagTreeSuspendTokens;
 	bool bEditorRefreshGameplayTagTreeRequestedDuringSuspend = false;
-
-	FBlake3Hash IncrementalCookHash;
 #endif //if WITH_EDITOR
 
 	/** Sorted list of nodes, used for network replication */
@@ -1005,6 +975,4 @@ private:
 
 	GAMEPLAYTAGS_API const static FName NAME_Categories;
 	GAMEPLAYTAGS_API const static FName NAME_GameplayTagFilter;
-
-	friend class UGameplayTagsManagerIncrementalCookFunctions;
 };
