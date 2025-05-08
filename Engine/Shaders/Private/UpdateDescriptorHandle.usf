@@ -4,7 +4,7 @@
 	UpdateDescriptorHandle.usf
 =============================================================================*/
 
-#include "Common.ush"
+#include "/Engine/Public/Platform.ush"
 
 #if COMPILER_METAL_SHADER_CONVERTER
 struct MetalDescriptor

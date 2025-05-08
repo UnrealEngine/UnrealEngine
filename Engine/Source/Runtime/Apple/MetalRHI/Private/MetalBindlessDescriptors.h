@@ -43,7 +43,6 @@ struct FMetalDescriptorHeap
 	FMetalDevice& 					Device;
 	
     FCriticalSection                FreeListCS;
-	FCriticalSection                UpdateCS;
     TQueue<uint32>                  FreeList;
 
     std::atomic<uint32>             PeakDescriptorCount;
