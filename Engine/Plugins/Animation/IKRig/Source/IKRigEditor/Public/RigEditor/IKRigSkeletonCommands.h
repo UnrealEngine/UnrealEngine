@@ -45,10 +45,10 @@ public:
 
 	/** create retarget chain */
 	TSharedPtr< FUICommandInfo > NewRetargetChain;
-	/** set the retarget root */
-	TSharedPtr< FUICommandInfo > SetRetargetRoot;
-	/** clear the retarget root */
-	TSharedPtr< FUICommandInfo > ClearRetargetRoot;
+	/** set the pelvis bone */
+	TSharedPtr< FUICommandInfo > SetPelvis;
+	/** clear the pelvis bone */
+	TSharedPtr< FUICommandInfo > ClearPelvis;
 
 	/** rename selected goal */
 	TSharedPtr< FUICommandInfo > RenameGoal;

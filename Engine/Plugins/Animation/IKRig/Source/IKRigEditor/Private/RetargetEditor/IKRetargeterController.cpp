@@ -793,7 +793,7 @@ FName UIKRetargeterController::GetPelvisBone(const ERetargetSourceOrTarget Sourc
 {
 	FScopeLock Lock(&ControllerLock);
 	const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget);
-	return IKRig ? IKRig->GetRetargetRoot() : FName("None");
+	return IKRig ? IKRig->GetPelvis() : FName("None");
 }
 
 void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const

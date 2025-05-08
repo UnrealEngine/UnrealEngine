@@ -556,7 +556,7 @@ void UIKRetargetBoneDetails::CommitValueAsRelativeOffset(
 			}
 			
 			// store the new transform in the retarget pose
-			FScopedTransaction Transaction(LOCTEXT("EditRootTranslation", "Edit Retarget Root Pose Translation"), bShouldTransact);
+			FScopedTransaction Transaction(LOCTEXT("EditPelvisTranslation", "Edit Pelvis Pose Translation"), bShouldTransact);
 			Controller->AssetController->GetAsset()->Modify();
 			Controller->AssetController->GetCurrentRetargetPose(SourceOrTarget).SetRootTranslationDelta(CurrentGlobalOffset.GetTranslation());
 			
@@ -666,7 +666,7 @@ void UIKRetargetBoneDetails::CommitValueAsBoneSpace(
 			}
 			
 			// store the new transform in the retarget pose
-			FScopedTransaction Transaction(LOCTEXT("EditRootTranslation", "Edit Retarget Root Pose Translation"), bShouldTransact);
+			FScopedTransaction Transaction(LOCTEXT("EditPelvisTranslation", "Edit Pelvis Pose Translation"), bShouldTransact);
 			Controller->AssetController->GetAsset()->Modify();
 			Controller->AssetController->GetCurrentRetargetPose(SourceOrTarget).SetRootTranslationDelta(CurrentGlobalOffset.GetTranslation());
 			

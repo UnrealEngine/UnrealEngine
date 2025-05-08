@@ -307,7 +307,7 @@ struct FAutoRetargetDefinition
 // the results of auto characterizing an input skeletal mesh
 struct FAutoCharacterizeResults
 {
-	// the retarget root and a list of bone chains
+	// the pelvis and a list of bone chains
 	FAutoRetargetDefinition AutoRetargetDefinition;
 	// did the auto characterizer use a template or procedurally generate the retarget definition?
 	bool bUsedTemplate = false;
@@ -326,7 +326,7 @@ struct FAutoCharacterizeResults
 };
 
 // a hard coded template representing a "known" hierarchy that is used in the world (ie UE5 Mannequin, Fortnite skeleton etc..)
-// contains the recommended retarget definition to use for this template, including the retarget root, retarget chains and bone settings
+// contains the recommended retarget definition to use for this template, including the pelvis, retarget chains and bone settings
 struct FTemplateHierarchy
 {
 	FTemplateHierarchy(const FName& InName, const FAbstractHierarchy& InHierarchy) : Name(InName), Hierarchy(InHierarchy){}

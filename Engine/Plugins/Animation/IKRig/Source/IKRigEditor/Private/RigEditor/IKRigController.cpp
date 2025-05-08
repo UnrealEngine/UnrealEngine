@@ -396,7 +396,7 @@ bool UIKRigController::SetRetargetRoot(const FName RootBoneName) const
 		NewRootBone = NAME_None;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("SetRetargetRootBone_Label", "Set Retarget Root Bone"));
+	FScopedTransaction Transaction(LOCTEXT("SetPelvisBone_Label", "Set Pelvis Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
 	Asset->RetargetDefinition.RootBone = NewRootBone;
@@ -614,7 +614,7 @@ FName UIKRigController::GetRetargetChainFromBone(const FName BoneName, const FIK
 
 	if (BoneName == GetRetargetRoot())
 	{
-		return FName("Retarget Root");
+		return FName("Pelvis");
 	}
 	
 	const TArray<FBoneChain>& Chains = GetRetargetChains();

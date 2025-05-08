@@ -1614,13 +1614,13 @@ void FAutoCharacterizer::AdaptTemplateToHierarchy(
 	// reset the retarget definition, we're about to adapt it to the given hierarchy
 	Results.AutoRetargetDefinition.RetargetDefinition = FRetargetDefinition();
 
-	// adapt the retarget root bone
-	const int32 RetargetRootIndex = TargetHierarchy.GetBoneIndex(Template.AutoRetargetDefinition.RetargetDefinition.RootBone, ECleanOrFullName::Clean);
-	if (RetargetRootIndex != INDEX_NONE)
+	// adapt the pelvis bone
+	const int32 PelvisBoneIndex = TargetHierarchy.GetBoneIndex(Template.AutoRetargetDefinition.RetargetDefinition.RootBone, ECleanOrFullName::Clean);
+	if (PelvisBoneIndex != INDEX_NONE)
 	{
 		// convert to the full, non-clean name to use for the actual bone chain
-		const FName RootBoneName =  TargetHierarchy.GetBoneName(RetargetRootIndex, ECleanOrFullName::Full);
-		Results.AutoRetargetDefinition.RetargetDefinition.RootBone = RootBoneName;
+		const FName PelvisBoneName =  TargetHierarchy.GetBoneName(PelvisBoneIndex, ECleanOrFullName::Full);
+		Results.AutoRetargetDefinition.RetargetDefinition.RootBone = PelvisBoneName;
 	}
 
 	// adapt the bone chains by shrinking from start and end until a valid chain is found on the target hierarchy

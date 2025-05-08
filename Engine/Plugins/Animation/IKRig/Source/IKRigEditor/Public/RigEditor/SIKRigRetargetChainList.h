@@ -135,8 +135,8 @@ private:
 	/** editor controller */
 	TWeakPtr<FIKRigEditorController> EditorController;
 
-	/** retarget root widget */
-	TSharedPtr<SEditableTextBox> RetargetRootTextBox;
+	/** pelvis widget */
+	TSharedPtr<SEditableTextBox> PelvisTextBox;
 	
 	/** list view */
 	TSharedPtr<SRetargetChainListViewType> ListView;

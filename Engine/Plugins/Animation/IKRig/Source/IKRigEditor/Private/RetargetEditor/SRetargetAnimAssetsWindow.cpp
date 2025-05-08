@@ -697,7 +697,7 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 	FIKRetargetRunIKRigOp* RunIKOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetRunIKRigOp>();
 	RunIKOp->SetEnabled(false);
 	
-	// setup the root motion generator (but only if the skeleton has a root bone separate from the pelvis/retarget root)
+	// setup the root motion generator (but only if the skeleton has a root bone separate from the pelvis)
 	FIKRetargetRootMotionOp* RootOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetRootMotionOp>();
 	const FName TargetSkeletonRoot = TargetIKRig->GetSkeleton().BoneNames[0];
 	const FName TargetPelvis = TargetCharacterizationResults.AutoRetargetDefinition.RetargetDefinition.RootBone;

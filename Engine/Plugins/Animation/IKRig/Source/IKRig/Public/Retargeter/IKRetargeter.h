@@ -40,7 +40,7 @@ public:
 	void IncrementVersion() { ++Version; };
 
 private:
-	// a translational delta in GLOBAL space, applied only to the retarget root bone
+	// a translational delta in GLOBAL space, applied only to the pelvis bone
 	UPROPERTY(EditAnywhere, Category = RetargetPose)
 	FVector RootTranslationOffset = FVector::ZeroVector;
 

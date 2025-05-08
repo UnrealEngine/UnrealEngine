@@ -322,7 +322,7 @@ void SIKRigRetargetChainList::Construct(const FArguments& InArgs, TSharedRef<FIK
 			.Padding(3.0f, 3.0f)
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("RetargetRootLabel", "Retarget Root:"))
+				.Text(LOCTEXT("PelvisLabel", "Pelvis:"))
 				.TextStyle(FAppStyle::Get(), "NormalText")
 			]
 				
@@ -332,7 +332,7 @@ void SIKRigRetargetChainList::Construct(const FArguments& InArgs, TSharedRef<FIK
 			.VAlign(VAlign_Center)
 			.Padding(3.0f, 3.0f)
 			[
-				SAssignNew(RetargetRootTextBox, SEditableTextBox)
+				SAssignNew(PelvisTextBox, SEditableTextBox)
 				.Text(FText::FromName(InEditorController->AssetController->GetRetargetRoot()))
 				.Font(FAppStyle::GetFontStyle(TEXT("BoldFont")))
 				.IsReadOnly(true)
@@ -563,8 +563,8 @@ void SIKRigRetargetChainList::RefreshView()
 		return TextFilter->TestTextFilter(FBasicStringFilterExpressionContext(StringToTest));
 	};
 	
-	// refresh retarget root
-	RetargetRootTextBox.Get()->SetText(FText::FromName(Controller->AssetController->GetRetargetRoot()));
+	// refresh pelvis
+	PelvisTextBox.Get()->SetText(FText::FromName(Controller->AssetController->GetRetargetRoot()));
 
 	// refresh list of chains
 	ListViewItems.Reset();

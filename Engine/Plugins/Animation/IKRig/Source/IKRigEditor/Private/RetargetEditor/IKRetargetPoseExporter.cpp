@@ -264,8 +264,8 @@ FReply FIKRetargetPoseExporter::ImportPoseAsset() const
 		return FReply::Handled();
 	}
 
-	// get retarget root
-	const FName RetargetRootBoneName = IKRig->GetRetargetRoot();
+	// get pelvis bone name
+	const FName PelvisBoneName = IKRig->GetPelvis();
 
 	// get transforms of loaded pose
 	TArray<FTransform> LocalBoneTransformFromPose;
@@ -289,7 +289,7 @@ FReply FIKRetargetPoseExporter::ImportPoseAsset() const
 		}
 		
 		// record a global space translation offset for the root bone
-		if (BoneName == RetargetRootBoneName)
+		if (BoneName == PelvisBoneName)
 		{
 			FTransform GlobalRefTransform = FAnimationRuntime::GetComponentSpaceTransform(RefSkeleton, RefPose, BoneIndex);
 			FTransform GlobalImportedTransform = PoseAsset->GetComponentSpaceTransform(BoneName, LocalBoneTransformFromPose);
@@ -571,20 +571,20 @@ FReply FIKRetargetPoseExporter::OnImportPoseFromSequence()
 	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
 	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
 	int32 NumBones = RefSkeleton.GetNum();
-	const FName RootBoneName = ControllerPtr->AssetController->GetPelvisBone(ControllerPtr->GetSourceOrTarget());
+	const FName PelvisBoneName = ControllerPtr->AssetController->GetPelvisBone(ControllerPtr->GetSourceOrTarget());
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
 	{
 		const FName& BoneName = RefSkeleton.GetBoneName(BoneIndex);
 		
-		// if this is the retarget root, we want to record the translation delta as well
-		if (BoneName == RootBoneName)
+		// if this is the pelvis, we want to record the translation delta as well
+		if (BoneName == PelvisBoneName)
 		{
 			const FTransform GlobalTransformImported = UAnimPoseExtensions::GetBonePose(ImportedPose, BoneName, EAnimPoseSpaces::World);
 			const FTransform GlobalTransformReference = UAnimPoseExtensions::GetRefBonePose(ImportedPose, BoneName, EAnimPoseSpaces::World);
 			const FVector TranslationDelta = GlobalTransformImported.GetLocation() - GlobalTransformReference.GetLocation();
 			ImportedRetargetPose.SetRootTranslationDelta(TranslationDelta);
 
-			// rotation offsets are interpreted as relative to the parent (local), but in the case of the retarget root bone,
+			// rotation offsets are interpreted as relative to the parent (local), but in the case of the pelvis bone,
 			// when we generate the retarget pose, it's parents will be left at ref pose, so we need to generate a local
 			// rotation offset relative to the ref pose parent, NOT the (potentially) posed parent transform from the animation.
 			FTransform GlobalParentTransformInRefPose = FTransform::Identity;
@@ -595,7 +595,7 @@ FReply FIKRetargetPoseExporter::OnImportPoseFromSequence()
 				GlobalParentTransformInRefPose = UAnimPoseExtensions::GetRefBonePose(ImportedPose, ParentBoneName, EAnimPoseSpaces::World);
 			}
 
-			// this is a bit crazy, but we have to generate a delta rotation in the local space of the retarget root
+			// this is a bit crazy, but we have to generate a delta rotation in the local space of the pelvis
 			// bone while treating the root bone as being in global space since the retarget pose does not consider any
 			// bones above it.
 			const FQuat GlobalDeltaRotation = GlobalTransformImported.GetRotation() * GlobalTransformReference.GetRotation().Inverse();

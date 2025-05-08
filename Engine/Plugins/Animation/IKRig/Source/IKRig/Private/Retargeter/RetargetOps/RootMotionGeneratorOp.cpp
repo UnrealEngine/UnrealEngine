@@ -206,10 +206,10 @@ void FIKRetargetRootMotionOp::OnAddedToStack(const UIKRetargeter* InRetargetAsse
 		Settings.TargetRoot = Mesh->GetRefSkeleton().GetBoneName(0);
 	}
 
-	// get the retarget root bone
+	// get the pelvis bone
 	if (const UIKRigDefinition* IKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
 	{
-		Settings.TargetPelvis = IKRig->GetRetargetRoot();
+		Settings.TargetPelvis = IKRig->GetPelvis();
 	}
 #endif
 }

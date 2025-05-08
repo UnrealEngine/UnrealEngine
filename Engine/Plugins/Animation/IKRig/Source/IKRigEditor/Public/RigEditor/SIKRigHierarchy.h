@@ -277,9 +277,9 @@ private:
 	void HandleNewRetargetChain();
 	bool CanAddNewRetargetChain();
 	void HandleSetRetargetRoot();
-	bool CanSetRetargetRoot();
-	void HandleClearRetargetRoot();
-	bool CanClearRetargetRoot();
+	bool CanSetPelvis();
+	void HandleClearPelvis();
+	bool CanClearPelvis();
 	/** END retarget chains */
 
 	/** centralized editor controls (facilitate cross-communication between multiple UI elements)*/

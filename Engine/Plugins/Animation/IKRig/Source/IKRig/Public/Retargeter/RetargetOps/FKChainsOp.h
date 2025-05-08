@@ -145,7 +145,7 @@ struct FRetargetFKChainSettings
 
 	/** Determines how translation is copied from the source chain to the target chain. Default is None.
 	* None: Translation of target bones are left unmodified from the retarget pose.
-	* Globally Scaled: Translation of target bone is set to the source bone offset multiplied by the global scale of the skeleton (determined by the relative height difference between retarget root bones).
+	* Globally Scaled: Translation of target bone is set to the source bone offset multiplied by the global scale of the skeleton (determined by the relative height difference between pelvis bones).
 	* Absolute: Translation of target bone is set to the absolute position of the source bone.
 	* Stretch Bone Length Uniformly: squashes or stretches the local translation of each bone so that the length of the target chain matches the relative length of the source chain. Accounts for differences in initial chain lengths.
 	* Stretch Bone Length Non-Uniformly: same as "Stretch Bone Length Uniformly" but treats each bone independently to allow for chains that stretch non-uniformly along their length (ie the base may stretch more than the tip or vice versa).   

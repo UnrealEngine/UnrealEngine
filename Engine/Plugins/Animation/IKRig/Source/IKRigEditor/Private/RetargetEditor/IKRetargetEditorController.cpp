@@ -269,7 +269,7 @@ void FIKRetargetEditorController::HandleRetargetChainRemoved(UIKRigDefinition* M
 
 void FIKRetargetEditorController::HandleRetargeterNeedsInitialized() const
 {
-	// check for "zero height" retarget roots, and prompt user to fix
+	// check for "zero height" pelvis, and prompt user to fix
 	FixZeroHeightRetargetRoot(ERetargetSourceOrTarget::Source);
 	FixZeroHeightRetargetRoot(ERetargetSourceOrTarget::Target);
 	
@@ -1659,7 +1659,7 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 	const FTransform& RootTransform = DummySkeleton.RetargetPoses.GetGlobalRetargetPose()[RootBoneIndex];
 	if (RootTransform.GetLocation().Z < 1.0f)
 	{
-		if (PromptToFixRootHeight(SourceOrTarget))
+		if (PromptToFixPelvisHeight(SourceOrTarget))
 		{
 			// move it up based on the height of the mesh
 			const double FixedHeight = FMath::Abs(SkeletalMesh->GetBounds().GetBoxExtrema(-1).Z);
@@ -1671,16 +1671,16 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 	AssetController->SetAskedToFixRootHeightForMesh(SkeletalMesh, true);
 }
 
-bool FIKRetargetEditorController::PromptToFixRootHeight(ERetargetSourceOrTarget SourceOrTarget) const
+bool FIKRetargetEditorController::PromptToFixPelvisHeight(ERetargetSourceOrTarget SourceOrTarget) const
 {
 	const FText SourceOrTargetText = SourceOrTarget == ERetargetSourceOrTarget::Source ? FText::FromString("Source") : FText::FromString("Target");
 
 	TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
-		.Title(FText(LOCTEXT("FixRootHeightTitle", "Add Height to Retarget Root Pose")))
+		.Title(FText(LOCTEXT("FixRootHeightTitle", "Add Height to Pelvis Pose")))
 		.Content()
 		[
 			SNew(STextBlock)
-			.Text(FText::Format(LOCTEXT("FixRootHeightLabel", "The {0} skeleton has a retarget root bone on the ground. Apply a vertical offset to root bone in the current retarget pose?"), SourceOrTargetText))
+			.Text(FText::Format(LOCTEXT("FixRootHeightLabel", "The {0} skeleton has a pelvis bone on the ground. Apply a vertical offset to pelvis in the current retarget pose?"), SourceOrTargetText))
 		]
 		.Buttons({
 			SCustomDialog::FButton(LOCTEXT("ApplyOffset", "Apply Offset")),

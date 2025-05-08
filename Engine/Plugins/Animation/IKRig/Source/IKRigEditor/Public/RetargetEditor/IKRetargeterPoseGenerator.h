@@ -52,7 +52,7 @@ struct FRetargetAutoPoseGenerator
 		const ERetargetSourceOrTarget SourceOrTarget,
 		const bool bSuppressWarnings) const;
 
-	// adjust the vertical height of the retarget root to place the character back on the ground
+	// adjust the vertical height of the pelvis to place the character back on the ground
 	// if BoneToPutOnGround is not specified (NAME_None), then will find the lowest bone and use that
 	void SnapToGround(const FName BoneToPutOnGround, const ERetargetSourceOrTarget SourceOrTarget) const;
 
@@ -64,8 +64,8 @@ private:
 		const ERetargetAutoAlignMethod Method,
 		const ERetargetSourceOrTarget SourceOrTarget) const;
 
-	// generates a local rotation offset to align the retarget root based on the spine orientation
-	void AlignRetargetRootBone(const ERetargetSourceOrTarget SourceOrTarget) const;
+	// generates a local rotation offset to align the pelvis based on the spine orientation
+	void AlignPelvisBone(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// get the chain most likely to be the spine
 	bool GetSpineChain(const ERetargetSourceOrTarget SourceOrTarget, FName& OutChainName) const;

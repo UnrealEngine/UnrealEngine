@@ -284,8 +284,8 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 		FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
 		Op->SetEnabled(GlobalSettings_DEPRECATED->Settings.bEnableRoot);
 		FIKRetargetPelvisMotionOpSettings* Settings = reinterpret_cast<FIKRetargetPelvisMotionOpSettings*>(Op->GetSettings());
-		Settings->SourcePelvisBone.BoneName = SourceIKRigAsset ? SourceIKRigAsset->GetRetargetRoot() : NAME_None;
-		Settings->TargetPelvisBone.BoneName = TargetIKRigAsset ? TargetIKRigAsset->GetRetargetRoot() : NAME_None;
+		Settings->SourcePelvisBone.BoneName = SourceIKRigAsset ? SourceIKRigAsset->GetPelvis() : NAME_None;
+		Settings->TargetPelvisBone.BoneName = TargetIKRigAsset ? TargetIKRigAsset->GetPelvis() : NAME_None;
 		Settings->RotationAlpha = RootSettings_DEPRECATED->Settings.RotationAlpha;
 		Settings->TranslationAlpha = RootSettings_DEPRECATED->Settings.TranslationAlpha;
 		Settings->BlendToSourceTranslation = RootSettings_DEPRECATED->Settings.BlendToSource;

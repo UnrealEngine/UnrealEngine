@@ -113,12 +113,12 @@ void FIKRetargetPelvisMotionOp::OnAddedToStack(const UIKRetargeter* InRetargetAs
 	// copy the source/target pelvis from the default IK Rig
 	if (const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source))
 	{
-		Settings.SourcePelvisBone.BoneName = SourceIKRig->GetRetargetRoot();
+		Settings.SourcePelvisBone.BoneName = SourceIKRig->GetPelvis();
 	}
 	
 	if (const UIKRigDefinition* TargetIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
 	{
-		Settings.TargetPelvisBone.BoneName = TargetIKRig->GetRetargetRoot();
+		Settings.TargetPelvisBone.BoneName = TargetIKRig->GetPelvis();
 	}
 }
 
@@ -147,7 +147,7 @@ bool FIKRetargetPelvisMotionOp::InitializeSource(
 	if (InitialHeight < UE_KINDA_SMALL_NUMBER)
 	{
 		// warn user and push it up slightly to avoid divide by zero
-		Log.LogError(LOCTEXT("BadRootHeight", "The source retarget root bone is very near the ground plane. This will cause the target to be moved very far. To resolve this, please create a retarget pose with the retarget root at the correct height off the ground."));
+		Log.LogError(LOCTEXT("BadPelvisHeight", "The source pelvis bone is very near the ground plane. This will cause the target to be moved very far. To resolve this, please create a retarget pose with the pelvis at the correct height off the ground."));
 		InitialHeight = 1.0f;
 	}
 
@@ -253,10 +253,10 @@ void FIKRetargetPelvisMotionOp::DecodePose(TArray<FTransform>& OutTargetGlobalPo
 	// retarget position
 	FVector Position;
 	{
-		// generate basic retarget root position by scaling the normalized position by root height
+		// generate basic pelvis position by scaling the normalized position by root height
 		const FVector RetargetedPosition = Source.CurrentPositionNormalized * Target.InitialHeight;
 		
-		// blend the retarget root position towards the source retarget root position
+		// blend the pelvis position towards the source pelvis position
 		const FVector PerAxisAlpha = Settings.BlendToSourceTranslation * Settings.BlendToSourceTranslationWeights;
 		Position = FMath::Lerp(RetargetedPosition, Source.CurrentPosition, PerAxisAlpha);
 

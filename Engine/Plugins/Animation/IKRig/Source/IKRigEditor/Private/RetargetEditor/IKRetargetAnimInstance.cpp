@@ -88,24 +88,24 @@ void FAnimNode_PreviewRetargetPose::Evaluate_AnyThread(FPoseContext& Output)
 
 	// apply root translation offset from the retarget pose (done in global space)
 	const UIKRetargeterController* Controller = UIKRetargeterController::GetController(IKRetargeterAsset);
-	const FName RetargetRootBoneName = Controller->GetPelvisBone(SourceOrTarget);
-	const int32 RootBoneIndex = RefSkeleton.FindBoneIndex(RetargetRootBoneName);
-	if (RootBoneIndex != INDEX_NONE)
+	const FName PelvisBoneName = Controller->GetPelvisBone(SourceOrTarget);
+	const int32 PelvisBoneIndex = RefSkeleton.FindBoneIndex(PelvisBoneName);
+	if (PelvisBoneIndex != INDEX_NONE)
 	{
-		FTransform& RootTransform = RetargetGlobalPose[RootBoneIndex];
+		FTransform& RootTransform = RetargetGlobalPose[PelvisBoneIndex];
 		RootTransform.AddToTranslation(RetargetPose->GetRootTranslationDelta());
 		
-		// update local transform of retarget root
-		const int32 ParentIndex = RefSkeleton.GetParentIndex(RootBoneIndex);
+		// update local transform of pelvis
+		const int32 ParentIndex = RefSkeleton.GetParentIndex(PelvisBoneIndex);
 		if (ParentIndex == INDEX_NONE)
 		{
-			RetargetLocalPose[RootBoneIndex] = RootTransform;
+			RetargetLocalPose[PelvisBoneIndex] = RootTransform;
 		}
 		else
 		{
-			const FTransform& ChildGlobalTransform = RetargetGlobalPose[RootBoneIndex];
+			const FTransform& ChildGlobalTransform = RetargetGlobalPose[PelvisBoneIndex];
 			const FTransform& ParentGlobalTransform = RetargetGlobalPose[ParentIndex];
-			RetargetLocalPose[RootBoneIndex] = ChildGlobalTransform.GetRelativeTransform(ParentGlobalTransform);
+			RetargetLocalPose[PelvisBoneIndex] = ChildGlobalTransform.GetRelativeTransform(ParentGlobalTransform);
 		}
 	}
 

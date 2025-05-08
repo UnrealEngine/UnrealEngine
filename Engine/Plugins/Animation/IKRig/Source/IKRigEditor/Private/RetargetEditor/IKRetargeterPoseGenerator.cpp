@@ -61,10 +61,10 @@ void FRetargetAutoPoseGenerator::AlignBones(
 	// warn if any bones would not be aligned so user isn't left wondering
 	if (!bSuppressWarnings)
 	{
-		// warn user if they tried to align the retarget root (doesn't work)
+		// warn user if they tried to align the pelvis (doesn't work)
 		if (BonesToAlign.Contains(Processor->GetPelvisBone(SourceOrTarget)))
 		{
-			Processor->Log.LogWarning(LOCTEXT("AutoAlignRootNotSupported", "Skipped aligning the retarget root. This is not supported."));
+			Processor->Log.LogWarning(LOCTEXT("AutoAlignPelvisNotSupported", "Skipped aligning the pelvis. This is not supported."));
 		}
 
 		// warn user if they tried to align a non-retargeted bone (doesn't work)
@@ -99,10 +99,10 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	const FName CurrentPoseName = Controller->GetCurrentRetargetPoseName(SourceOrTarget);
 	Processor->UpdateRetargetPoseAtRuntime(CurrentPoseName, SourceOrTarget);
 
-	// use a custom procedure to auto-align retarget root
+	// use a custom procedure to auto-align pelvis
 	if (BoneToAlign == Processor->GetPelvisBone(SourceOrTarget))
 	{
-		AlignRetargetRootBone(SourceOrTarget);
+		AlignPelvisBone(SourceOrTarget);
 		return;
 	}
 
@@ -244,16 +244,16 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	ApplyWorldRotationToRetargetPose(WorldRotationOffset, BoneToAlign, SideToAlign);
 }
 
-void FRetargetAutoPoseGenerator::AlignRetargetRootBone(const ERetargetSourceOrTarget SourceOrTarget) const
+void FRetargetAutoPoseGenerator::AlignPelvisBone(const ERetargetSourceOrTarget SourceOrTarget) const
 {
-	// when aligning the retarget root bone, we have to use the Spine to determine it's direction
+	// when aligning the pelvis bone, we have to use the Spine to determine it's direction
 	// any other assumptions are bound to fail in different ways, so finding a Spine is the only reliable way (that we've found so far)
 	FName SourceSpineChainName;
 	FName TargetSpineChainName;
 	const bool bFoundSourceSpine = GetSpineChain(ERetargetSourceOrTarget::Source, SourceSpineChainName);
 	const bool bFoundTargetSpine = GetSpineChain(ERetargetSourceOrTarget::Target, TargetSpineChainName);
 	
-	// user asked to align the the retarget root but could not find the spine to use for it's direction vector
+	// user asked to align the pelvis but could not find the spine to use for its direction vector
 	if (!(bFoundSourceSpine && bFoundTargetSpine))
 	{
 		Processor->Log.LogWarning(

@@ -207,8 +207,8 @@ public:
 	/** runtime, read-only access to Retarget Definition, all modifications must go through UIKRigController */
 	const TArray<FBoneChain>& GetRetargetChains() const { return RetargetDefinition.BoneChains; };
 
-	/** runtime, read-only access to Retarget Root, all modifications must go through UIKRigController */
-	const FName& GetRetargetRoot() const { return RetargetDefinition.RootBone; };
+	/** runtime, read-only access to Pelvis, all modifications must go through UIKRigController */
+	const FName& GetPelvis() const { return RetargetDefinition.RootBone; };
 
 	/** runtime, read-only access to read a bone chain, all modifications must go through UIKRigController */
 	IKRIG_API const FBoneChain* GetRetargetChainByName(FName ChainName) const;

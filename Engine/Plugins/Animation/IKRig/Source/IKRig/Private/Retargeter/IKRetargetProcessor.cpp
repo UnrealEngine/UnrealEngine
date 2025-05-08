@@ -1149,7 +1149,7 @@ void FIKRetargetProcessor::Initialize(
 		SourceSkeletalMesh,
 		ERetargetSourceOrTarget::Source,
 		RetargeterAsset,
-		SourceIKRig->GetRetargetRoot(),
+		SourceIKRig->GetPelvis(),
 		GetSourceScaleFactor());
 	
 	// initialize target skeleton
@@ -1157,7 +1157,7 @@ void FIKRetargetProcessor::Initialize(
 		TargetSkeletalMesh,
 		ERetargetSourceOrTarget::Target,
 		RetargeterAsset,
-		TargetIKRig->GetRetargetRoot());
+		TargetIKRig->GetPelvis());
 
 	// setup the goal container
 	ResetIKRigGoalContainer();
@@ -1511,9 +1511,9 @@ bool FIKRetargetProcessor::IsBoneInAMappedChain(
 		return false;
 	}
 
-	// retarget root is always retargeted
-	const FName RootBoneName = GetPelvisBone(SourceOrTarget);
-	if (BoneName == RootBoneName)
+	// pelvis is always retargeted
+	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
+	if (BoneName == PelvisBoneName)
 	{
 		return true;
 	}
@@ -1860,7 +1860,7 @@ FName FIKRetargetProcessor::GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget
 	const UIKRigDefinition* IKRigAsset = GetRetargetAsset()->GetIKRig(SourceOrTarget);
 	if (IKRigAsset)
 	{
-		return IKRigAsset->GetRetargetRoot();
+		return IKRigAsset->GetPelvis();
 	}
 
 	return NAME_None;

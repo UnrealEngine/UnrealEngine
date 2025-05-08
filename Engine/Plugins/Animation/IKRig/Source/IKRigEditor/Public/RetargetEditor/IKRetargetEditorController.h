@@ -321,7 +321,7 @@ public:
 private:
 	
 	// modal dialog to ask user if they want to fix root bones that are "on the ground"
-	bool PromptToFixRootHeight(ERetargetSourceOrTarget SourceOrTarget) const;
+	bool PromptToFixPelvisHeight(ERetargetSourceOrTarget SourceOrTarget) const;
 	bool bAskedToFixRoot = false;
 
 	// asset properties tab

@@ -273,7 +273,7 @@ TSharedRef<SWidget> SIKRigSkeletonRow::GenerateWidgetForColumn(const FName& Colu
 	{
 		const FName ChainName = WeakTreeElement.Pin()->GetChainName();
 		const FText ChainText = (ChainName == NAME_None) ? FText::FromString("") : FText::FromName(ChainName);
-		const FSlateFontInfo Font = ChainName != "(Retarget Root)" ? FAppStyle::Get().GetFontStyle("NormalFont") : FAppStyle::Get().GetFontStyle("BoldFont");
+		const FSlateFontInfo Font = ChainName != "(Pelvis)" ? FAppStyle::Get().GetFontStyle("NormalFont") : FAppStyle::Get().GetFontStyle("BoldFont");
 		
 		TSharedPtr< SHorizontalBox > RowBox;
 		SAssignNew(RowBox, SHorizontalBox)
@@ -810,13 +810,13 @@ void SIKRigHierarchy::BindCommands()
 		FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleNewRetargetChain),
 		FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanAddNewRetargetChain));
 
-	CommandList->MapAction(Commands.SetRetargetRoot,
+	CommandList->MapAction(Commands.SetPelvis,
 		FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleSetRetargetRoot),
-		FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanSetRetargetRoot));
+		FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanSetPelvis));
 
-	CommandList->MapAction(Commands.ClearRetargetRoot,
-		FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleClearRetargetRoot),
-		FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanClearRetargetRoot));
+	CommandList->MapAction(Commands.ClearPelvis,
+		FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleClearPelvis),
+		FCanExecuteAction::CreateSP(this, &SIKRigHierarchy::CanClearPelvis));
 
 	CommandList->MapAction(Commands.RenameGoal,
 	FExecuteAction::CreateSP(this, &SIKRigHierarchy::HandleRenameGoal),
@@ -860,8 +860,8 @@ void SIKRigHierarchy::FillContextMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection("Retargeting", LOCTEXT("RetargetingOperations", "Retargeting"));
-	MenuBuilder.AddMenuEntry(Actions.SetRetargetRoot);
-	MenuBuilder.AddMenuEntry(Actions.ClearRetargetRoot);
+	MenuBuilder.AddMenuEntry(Actions.SetPelvis);
+	MenuBuilder.AddMenuEntry(Actions.ClearPelvis);
 	MenuBuilder.AddMenuEntry(Actions.NewRetargetChain);
 	MenuBuilder.EndSection();
 }
@@ -1422,18 +1422,18 @@ void SIKRigHierarchy::HandleSetRetargetRoot()
 		return;
 	}
 
-	// set the first selected bone as the retarget root
+	// set the first selected bone as the pelvis
 	Controller->AssetController->SetRetargetRoot(SelectedBones[0]->BoneName);
 }
 
-bool SIKRigHierarchy::CanSetRetargetRoot()
+bool SIKRigHierarchy::CanSetPelvis()
 {
 	TArray<TSharedPtr<FIKRigTreeElement>> SelectedBones;
 	GetSelectedBones(SelectedBones);
 	return !SelectedBones.IsEmpty();
 }
 
-void SIKRigHierarchy::HandleClearRetargetRoot()
+void SIKRigHierarchy::HandleClearPelvis()
 {
 	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
 	if (!Controller.IsValid())
@@ -1444,7 +1444,7 @@ void SIKRigHierarchy::HandleClearRetargetRoot()
 	Controller->AssetController->SetRetargetRoot(NAME_None);
 }
 
-bool SIKRigHierarchy::CanClearRetargetRoot()
+bool SIKRigHierarchy::CanClearPelvis()
 {
 	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
 	if (!Controller.IsValid())

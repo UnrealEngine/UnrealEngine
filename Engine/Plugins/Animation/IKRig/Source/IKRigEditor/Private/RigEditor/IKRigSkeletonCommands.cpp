@@ -17,8 +17,8 @@ void FIKRigSkeletonCommands::RegisterCommands()
 	UI_COMMAND(ExcludeBone, "Exclude Selected Bone From Solve", "Ignore bone in all solvers.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(IncludeBone, "Include Selected Bone In Solve", "Include bone in all solvers.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(NewRetargetChain, "New Retarget Chain...", "Create a new retarget bone chain from the selected bones.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(SetRetargetRoot, "Set Retarget Root", "Set the Root Bone used for retargeting. Usually 'Pelvis'.", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(ClearRetargetRoot, "Clear Retarget Root", "Clear the Root Bone used for retargeting.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SetPelvis, "Set Pelvis", "Set the Pelvis bone used for retargeting.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ClearPelvis, "Clear Pelvis", "Clear the Pelvis bone used for retargeting.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RenameGoal, "Rename Goal", "Rename the selected goal.", EUserInterfaceActionType::Button, FInputChord(EKeys::F2));
 }
 
