@@ -2,7 +2,7 @@
 
 #include "Async/SharedMutex.h"
 
-#include "Async/Fundamental/Scheduler.h"
+#include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
 #include "HAL/PlatformProcess.h"
 

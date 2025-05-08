@@ -2,7 +2,7 @@
 
 #include "Async/RecursiveMutex.h"
 
-#include "Async/Fundamental/Scheduler.h"
+#include "Async/Fundamental/Oversubscription.h"
 #include "Async/ParkingLot.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTLS.h"

@@ -2,7 +2,7 @@
 
 #include "Async/WordMutex.h"
 
-#include "Async/Fundamental/Scheduler.h"
+#include "Async/Fundamental/Oversubscription.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformManualResetEvent.h"
 
