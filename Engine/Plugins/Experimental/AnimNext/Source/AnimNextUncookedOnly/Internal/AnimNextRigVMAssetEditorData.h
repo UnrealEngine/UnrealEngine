@@ -206,6 +206,7 @@ protected:
 	friend UE::AnimNext::Editor::FAssetCompilationHandler;
 	friend class UAnimNextStateTreeTreeEditorData;
 	friend struct FAnimNextModuleTests;
+	friend struct FAnimNextAnimationGraphTests;
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
