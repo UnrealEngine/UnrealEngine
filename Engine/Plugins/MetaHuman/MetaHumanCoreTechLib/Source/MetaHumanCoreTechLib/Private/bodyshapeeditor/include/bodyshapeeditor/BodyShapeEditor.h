@@ -43,7 +43,7 @@ public:
     void Init(const dna::Reader* reader,
               dna::Reader* InCombinedBodyArchetypeDnaReader,
               const std::vector<std::map<std::string, std::map<std::string, float>>>& JointSkinningWeightLodPropagationMap,
-              const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 4, 4},
+              const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 8, 4},
               std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData = nullptr);
     void Init(std::shared_ptr<BodyLogic<float>> BodyLogic,
               std::shared_ptr<BodyGeometry<float>> CombinedBodyArchetypeGeometry,
@@ -51,7 +51,7 @@ public:
               std::shared_ptr<BodyGeometry<float>> BodyGeometry,
               av::ConstArrayView<BodyMeasurement> contours,
               const std::vector<std::map<std::string, std::map<std::string, float>>>& JointSkinningWeightLodPropagationMap,
-              const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 4, 4 },
+              const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 8, 4 },
               std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData = nullptr,
               const std::map<std::string, std::pair<int, int>>& helperJointMap = {},
               const std::map<std::string, VertexWeights<float>>& partWeights = {});
@@ -123,7 +123,7 @@ public:
     //! calculate the skinning weights for the supplied body state at each lod; the body must have a skin weights pca present for this to work
     void GetVertexInfluenceWeights(const State& state, std::vector<SparseMatrix<float>>& vertexInfluenceWeights) const;
 
-    //! get the maximum number of skin weights for each joint at each LOD of the combined body model (by default this is set to 12, 8, 4, 4)
+    //! get the maximum number of skin weights for each joint at each LOD of the combined body model (by default this is set to 12, 8, 8, 4)
     const std::vector<int>& GetMaxSkinWeights() const;
     //! set the maximum number of skin weights for each joint at each LOD of the combined body model
     void SetMaxSkinWeights(const std::vector<int>& MaxSkinWeights);

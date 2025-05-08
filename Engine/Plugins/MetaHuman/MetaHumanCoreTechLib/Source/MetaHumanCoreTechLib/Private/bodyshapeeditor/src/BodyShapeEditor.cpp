@@ -413,7 +413,7 @@ struct BodyShapeEditor::Private
     int floorIndex{ -1 };
 
     void CalculateCombinedLods(BodyShapeEditor::State& state) const;
-    std::vector<int> maxSkinWeights = { 12, 8, 4, 4 };
+    std::vector<int> maxSkinWeights = { 12, 8, 8, 4 };
     std::vector<std::map<std::string, std::map<std::string, float>>> jointSkinningWeightLodPropagationMap;
     std::vector<SnapConfig<float>> skinningWeightSnapConfigs;
 

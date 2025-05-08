@@ -189,7 +189,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
             return nullptr;
         }
 
-        const std::vector<int> MaxSkinWeightsPerLod = { 12, 8, 4, 4 };
+        const std::vector<int> MaxSkinWeightsPerLod = { 12, 8, 8, 4 };
         APIInstance->m->ptr.Init(PCABodyModel, InCombinedBodyArchetypeDnaReader, jointMapping.GetJointMapping(), MaxSkinWeightsPerLod, CombinedLodGenerationData);
 
         APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigPath, BodyMasksPath, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
