@@ -88,8 +88,8 @@ void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDa
 		OutSyncState = MakeShared<FMoverSyncState>();
 		FMoverSyncState::StaticStruct()->SerializeBin(ArReader, OutSyncState.Get());
 		// Sync State's Collection of custom structs
-		FSkipObjectRefsMemoryReader ArInputCollectionReader(InSimDataWrapper.SyncStateDataCollectionBytes, true);
-		OutInputCmd->InputCollection.SerializeDebugData(ArInputCollectionReader);
+		FSkipObjectRefsMemoryReader ArSyncStateCollectionReader(InSimDataWrapper.SyncStateDataCollectionBytes, true);
+		OutSyncState->SyncStateCollection.SerializeDebugData(ArSyncStateCollectionReader);
 	}
 
 	{
