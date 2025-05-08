@@ -97,6 +97,9 @@ public:
 	float GetStrokesWidth() const { return StrokesWidth; }
 	void SetStrokesWidth(float InStrokesWidth);
 
+	bool GetVisible() const { return bVisible; }
+	void SetVisible(bool bInVisible);
+
 protected:
 	void RefreshFillShapesExtrude(const EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet);
 	void RefreshStrokeShapesExtrude(const EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet);
@@ -180,6 +183,7 @@ protected:
 	void ApplyOffset();
 	void ApplyScaleAndCenter();
 
+	void OnVisibilityChanged();
 	void ShowShapes() const;
 	void HideShapes() const;
 
@@ -266,6 +270,9 @@ public:
 	bool bSVGCastsShadow;
 
 protected:
+	UPROPERTY(EditAnywhere, Setter="SetVisible", Getter="GetVisible", Category="Rendering")
+	bool bVisible = true;
+
 	UPROPERTY(EditDefaultsOnly, Category="SVG")
 	bool bSVGHasStrokes;
 
