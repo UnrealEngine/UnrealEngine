@@ -8,7 +8,7 @@
 #include "SubtitlesSettings.generated.h"
 
 
-UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "Subtitles And Closed Captions"))
+UCLASS(config = Game, defaultconfig, meta = (DisplayName = "Subtitles And Closed Captions"))
 class USubtitlesSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
