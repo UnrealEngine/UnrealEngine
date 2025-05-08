@@ -56,6 +56,11 @@ public:
 	virtual FText GetSourceStatus() const = 0;
 
 	/**
+	 * For UI, what should be shown in the source list when hovering this source.
+	 */
+	virtual FText GetSourceToolTip() const { return FText::GetEmpty(); }
+
+	/**
 	 * Setting class to display and used by the Source.
 	 * An instance of that class will be constructed when the source is added to the Client. Then InitializeSettings will be called.
 	 */

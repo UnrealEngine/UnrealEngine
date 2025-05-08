@@ -53,6 +53,7 @@ public:
 	UE_API virtual FLiveLinkSourcePreset GetSourcePreset(FGuid SourceGuid, UObject* DuplicatedObjectOuter) const override;
 	UE_API virtual FText GetSourceType(FGuid EntryGuid) const override;
 	UE_API virtual FText GetSourceStatus(FGuid EntryGuid) const override;
+	UE_API virtual FText GetSourceToolTip(FGuid EntryGuid) const override;
 	UE_API virtual FText GetSourceMachineName(FGuid EntryGuid) const override;
 	UE_API virtual bool IsSourceStillValid(FGuid EntryGuid) const override;
 

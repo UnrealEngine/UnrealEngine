@@ -103,6 +103,10 @@ FText FLiveLinkSourceUIEntry::GetDisplayName() const
 {
 	return GetSourceType();
 }
+FText FLiveLinkSourceUIEntry::GetToolTip() const
+{
+	return Client->GetSourceToolTip(EntryGuid);
+}
 
 FLiveLinkSubjectUIEntry::FLiveLinkSubjectUIEntry(const FLiveLinkSubjectKey& InSubjectKey, FLiveLinkClient* InClient, bool bInIsSource)
 	: SubjectKey(InSubjectKey)
@@ -427,6 +431,11 @@ public:
 		return SNullWidget::NullWidget;
 	}
 
+	FText GetToolTipText() const
+	{
+		return EntryPtr->GetToolTip();
+	}
+
 private:
 	FText GetMachineName() const
 	{
@@ -469,7 +478,8 @@ TSharedRef<ITableRow> FLiveLinkSourcesView::MakeSourceListViewWidget(FLiveLinkSo
 {
 	return SNew(SLiveLinkClientPanelSourcesRow, OwnerTable)
 		.Entry(Entry)
-		.ReadOnly(bReadOnly);
+		.ReadOnly(bReadOnly)
+		.ToolTipText_Lambda([Entry]() { return Entry->GetToolTip(); });
 }
 
 void FLiveLinkSourcesView::OnSourceListSelectionChanged(FLiveLinkSourceUIEntryPtr Entry, ESelectInfo::Type SelectionType) const

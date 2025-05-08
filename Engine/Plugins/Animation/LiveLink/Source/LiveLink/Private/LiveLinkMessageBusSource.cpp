@@ -2,8 +2,10 @@
 
 #include "LiveLinkMessageBusSource.h"
 
+#include "ClientNetworkStatisticsModel.h"
 #include "ILiveLinkClient.h"
 #include "ILiveLinkModule.h"
+#include "INetworkMessagingExtension.h"
 #include "LiveLinkCompression.h"
 #include "LiveLinkHeartbeatEmitter.h"
 #include "LiveLinkLog.h"
@@ -100,6 +102,19 @@ void FLiveLinkMessageBusSource::Update()
 	{
 		const double HeartbeatTimeout = GetDefault<ULiveLinkSettings>()->GetMessageBusHeartbeatTimeout();
 		const double CurrentTime = FApp::GetCurrentTime();
+
+		float BytesLastSecond = 0.f;
+		if (TOptional<FMessageTransportStatistics> Statistics = UE::LiveLinkHub::FClientNetworkStatisticsModel::GetLatestNetworkStatistics(ConnectionAddress))
+		{
+			BytesLastSecond = Statistics->TotalBytesReceived - AccumulatedBytes;
+			AccumulatedBytes = Statistics->TotalBytesReceived;
+		}
+
+		if (CurrentTime - LastThroughputUpdate > 1.0)
+		{
+			LastThroughputUpdate = CurrentTime;
+			CachedThroughput = BytesLastSecond / 1'000;
+		}
 
 		bIsValid = CurrentTime - ConnectionLastActive < HeartbeatTimeout;
 		if (!bIsValid)
@@ -270,6 +285,12 @@ FText FLiveLinkMessageBusSource::GetSourceStatus() const
 		return ValidSourceStatus();
 	}
 	return TimeoutSourceStatus();
+}
+
+FText FLiveLinkMessageBusSource::GetSourceToolTip() const
+{
+	const FString TemplateString = FString::Printf(TEXT("Throughput: %.1f KB/s"), CachedThroughput);
+	return FText::FromString(TemplateString);
 }
 
 TSubclassOf<ULiveLinkSourceSettings> FLiveLinkMessageBusSource::GetSettingsClass() const

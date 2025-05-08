@@ -1881,6 +1881,15 @@ FText FLiveLinkClient::GetSourceStatus(FGuid InEntryGuid) const
 	return FText(NSLOCTEXT("TempLocTextLiveLink", "InvalidSourceStatus", "Invalid Source Status"));
 }
 
+FText FLiveLinkClient::GetSourceToolTip(FGuid InEntryGuid) const
+{
+	if (const FLiveLinkCollectionSourceItem* SourceItem = Collection->FindSource(InEntryGuid))
+	{
+		return SourceItem->Source->GetSourceToolTip();
+	}
+	return FText(NSLOCTEXT("TempLocTextLiveLink", "InvalidSourceToolTip", "Invalid Source ToolTip"));
+}
+
 bool FLiveLinkClient::IsSourceStillValid(FGuid InEntryGuid) const
 {
 	if (const FLiveLinkCollectionSourceItem* SourceItem = Collection->FindSource(InEntryGuid))

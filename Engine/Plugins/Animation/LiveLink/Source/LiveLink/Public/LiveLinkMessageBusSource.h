@@ -44,7 +44,7 @@ public:
 	virtual FText GetSourceType() const override { return SourceType; }
 	virtual FText GetSourceMachineName() const override { return SourceMachineName; }
 	UE_API virtual FText GetSourceStatus() const override;
-
+	UE_API virtual FText GetSourceToolTip() const override;
 	UE_API virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override;
 	//~ End ILiveLinkSource interface
 
@@ -145,6 +145,15 @@ private:
 
 	// Offset between sender's machine engine time and receiver's machine engine time
 	double MachineTimeOffset;
+
+	//  Cached throughput (in kb/s) of data going through this messagebus source.
+	float CachedThroughput = 0.f;
+
+	// Timestamp of the last update to the cached throughput.
+	float LastThroughputUpdate = 0.f;
+
+	//  Number of bytes received since LastThroughputUpdate.
+	float AccumulatedBytes = 0.f;
 
 	// Actively discovering the source
 	bool bDiscovering;

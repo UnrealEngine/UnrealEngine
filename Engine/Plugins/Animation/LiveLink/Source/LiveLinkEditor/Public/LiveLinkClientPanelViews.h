@@ -105,6 +105,9 @@ public:
 	void RemoveFromClient() const;
 	// Get the display name of the source
 	FText GetDisplayName() const;
+	// Get the tooltip of the source
+	FText GetToolTip() const;
+
 
 private:
 	// GUID of the source

@@ -107,6 +107,9 @@ public:
 	/** Get the status of a source */
 	virtual FText GetSourceStatus(FGuid EntryGuid) const = 0;
 
+	/** Get the tooltip of a source */
+	virtual FText GetSourceToolTip(FGuid EntryGuid) const = 0;
+
 	/** Get the machine name of the source. */
 	virtual FText GetSourceMachineName(FGuid EntryGuid) const = 0;
 
