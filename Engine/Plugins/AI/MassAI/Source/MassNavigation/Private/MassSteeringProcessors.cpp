@@ -64,6 +64,7 @@ UMassSteerToMoveTargetProcessor::UMassSteerToMoveTargetProcessor()
 void UMassSteerToMoveTargetProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassVelocityFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassSteeringFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassStandingSteeringFragment>(EMassFragmentAccess::ReadWrite);
@@ -80,6 +81,7 @@ void UMassSteerToMoveTargetProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 
 	// No need for Off LOD to do steering, applying move target directly
 	EntityQuery.AddTagRequirement<FMassOffLODTag>(EMassFragmentPresence::None);
+	EntityQuery.AddTagRequirement<FMassCodeDrivenMovementTag>(EMassFragmentPresence::Optional);
 }
 
 void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -90,6 +92,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 	EntityQuery.ForEachEntityChunk(Context, [this, World](FMassExecutionContext& Context)
 	{
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
 		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
 		const TArrayView<FMassDesiredMovementFragment> MovementList = Context.GetMutableFragmentView<FMassDesiredMovementFragment>();
 		const TArrayView<FMassForceFragment> ForceList = Context.GetMutableFragmentView<FMassForceFragment>();
@@ -99,6 +102,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 		const FMassMovementParameters& MovementParams = Context.GetConstSharedFragment<FMassMovementParameters>();
 		const FMassMovingSteeringParameters& MovingSteeringParams = Context.GetConstSharedFragment<FMassMovingSteeringParameters>();
 		const FMassStandingSteeringParameters& StandingSteeringParams = Context.GetConstSharedFragment<FMassStandingSteeringParameters>();
+		bool bIsCodeDriven = Context.DoesArchetypeHaveTag<FMassCodeDrivenMovementTag>();
 
 		const FVector::FReal SteerK = 1. / MovingSteeringParams.ReactionTime;
 		const float DeltaTime = Context.GetDeltaTimeSeconds();
@@ -106,6 +110,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 		{
 			const FTransformFragment& TransformFragment = TransformList[EntityIt];
+			const FMassVelocityFragment& VelocityFragment = VelocityList[EntityIt];
 			FMassSteeringFragment& Steering = SteeringList[EntityIt];
 			FMassStandingSteeringFragment& StandingSteering = StandingSteeringList[EntityIt];
 			FMassGhostLocationFragment& Ghost = GhostList[EntityIt];
@@ -330,11 +335,25 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 			}
 			else if (MoveTarget.GetCurrentAction() == EMassMovementAction::Animate)
 			{
-				// Stop all movement when animating.
 				Steering.Reset();
 				MoveTarget.bSteeringFallingBehind = false;
 				Force.Value = FVector::ZeroVector;
-				DesiredMovement.DesiredVelocity = FVector::ZeroVector;
+
+				if (bIsCodeDriven)
+				{
+					// Stop all movement when animating.
+					DesiredMovement.DesiredVelocity = FVector::ZeroVector;
+				}
+				else
+				{
+					// Animation driven, sync desired movement to animation
+					Steering.DesiredVelocity = VelocityFragment.Value;
+					DesiredMovement.DesiredVelocity = VelocityFragment.Value;
+					if (!DesiredMovement.DesiredVelocity.IsNearlyZero())
+					{
+						DesiredMovement.DesiredFacing = FQuat(DesiredMovement.DesiredVelocity.Rotation());
+					}
+				}
 			}
 
 #if WITH_MASSGAMEPLAY_DEBUG

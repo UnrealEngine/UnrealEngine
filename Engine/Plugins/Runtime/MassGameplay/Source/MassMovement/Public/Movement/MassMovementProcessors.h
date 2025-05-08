@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassProcessor.h"
+#include "MassCommonTypes.h" // For WITH_MASSGAMEPLAY_DEBUG
 #include "MassMovementProcessors.generated.h"
 
 #define UE_API MASSMOVEMENT_API
@@ -46,6 +47,10 @@ protected:
 
 private:
 	FMassEntityQuery EntityQuery;
+
+#if WITH_MASSGAMEPLAY_DEBUG
+	FMassEntityQuery DebugEntityQuery;
+#endif
 };
 
 #undef UE_API
