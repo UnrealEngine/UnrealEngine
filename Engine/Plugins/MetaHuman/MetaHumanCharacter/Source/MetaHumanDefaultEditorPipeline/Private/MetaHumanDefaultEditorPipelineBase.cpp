@@ -330,11 +330,13 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				// This must be done before the LODs are removed
 				GenerateMergedMesh(PipelineData);
 
+				const UMetaHumanMaterialBakingSettings* BakingSettings = FaceMaterialBakingOptions.BakingSettings.LoadSynchronous();
+
 				if (bBakeMaterials
-					&& FaceMaterialBakingOptions.BakingSettings != nullptr
-					&& FaceMaterialBakingOptions.BakingSettings->LODBakingUtilityClass != nullptr)
+					&& BakingSettings != nullptr
+					&& BakingSettings->LODBakingUtilityClass != nullptr)
 				{
-					ULODBakingUtility* LODBaking = NewObject<ULODBakingUtility>(GetTransientPackage(), FaceMaterialBakingOptions.BakingSettings->LODBakingUtilityClass);
+					ULODBakingUtility* LODBaking = NewObject<ULODBakingUtility>(GetTransientPackage(), BakingSettings->LODBakingUtilityClass);
 					UGeometryScriptDebug* DebugObject = NewObject<UGeometryScriptDebug>(LODBaking);
 					PipelineData.FaceBakedNormalsTextures = LODBaking->BakeTangentNormals(GeneratedAssets.FaceMesh, DebugObject);
 
