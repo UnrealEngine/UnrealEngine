@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Containers/SpscQueue.h"
+#include "TaskSyncManager.h"
 
 struct FAnimNextModuleInstance;
 
@@ -49,12 +50,21 @@ struct FModuleEventTickFunction : public FTickFunction
 	void AddSubsequent(UObject* InObject, FTickFunction& InTickFunction);
 	void RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction);
 	void RemoveAllExternalSubsequents();
+	void InitializeBatchedWork(class UWorld* World);
+
+	static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
 
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
 
 	// Tasks queued to execute once per event
 	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PreExecuteTasks;
 	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PostExecuteTasks;
+
+	// Tasks queued to execute on the game thread after the current tick completes
+	TArray<TUniqueFunction<void()>> PostExecuteGameThreadTaskList;
+
+	// Handle to use for submitting batched work to the task sync manager
+	UE::Tick::FActiveSyncWorkHandle BatchedWorkHandle;
 
 	// Multicast delegate called before this event
 	FOnPreModuleEvent OnPreModuleEvent;

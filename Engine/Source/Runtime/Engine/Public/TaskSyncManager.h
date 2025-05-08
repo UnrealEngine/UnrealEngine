@@ -121,6 +121,9 @@ public:
 namespace UE::Tick
 {
 
+/** Simple lambda type */
+typedef TUniqueFunction<void()> FWorkFunction;
+
 /** Enum describing the success/failure of a task sync operation */
 enum class ESyncOperationResult : uint8
 {
@@ -180,6 +183,8 @@ enum class ESyncPointStatus : uint8
 	Executing,
 	/** A follow up task has been dispatched to waiting for more work before executing again */
 	WaitingForMoreWork,
+	/** Not executing, but can start a manual task if needed */
+	WaitingForManualTask,
 	/** Completely done executing for the frame */
 	ExecutionComplete,
 };
@@ -427,6 +432,9 @@ struct FActiveSyncWorkHandle final
 	/** True if this handle has been used to request work. This will still be true until work is abandoned */
 	ENGINE_API bool HasRequestedWork() const;
 
+	/** True if this handle is associated with a work queue that can be added to */
+	ENGINE_API bool HasWorkQueue() const;
+
 	/** 
 	 * Request to reserve work using this handle, which must be filled to complete the frame's tasks. 
 	 * If EveryFrame is passed in, it will reserve work at the start of every frame that must be requested or abandoned.
@@ -438,6 +446,12 @@ struct FActiveSyncWorkHandle final
 	 * If EveryFrame is passed in, it will request the same function every frame until it is abandoned.
 	 */
 	ENGINE_API bool RequestWork(FTickFunction* FunctionToExecute, ESyncWorkRepetition Repeat);
+
+	/** Adds an arbitrary work function to the queue of work to execute later, this will fail if work has already been requested or reserved */
+	ENGINE_API bool QueueWorkFunction(FWorkFunction&& WorkFunction);
+
+	/** Sends any previously queued work to be executed as part of the sync point. Will call DontCompleteUntil on passed in TaskToExtend if valid */
+	ENGINE_API bool SendQueuedWork(FGraphEventRef* TaskToExtend = nullptr);
 
 	/** 
 	 * Abandon any requested or reserved work and return to how it was at initial registration.
@@ -465,6 +479,9 @@ private:
 	/** True if this may represent active requested work */
 	uint32 bWorkRequested : 1 = 0;
 
+	/** True if this represents a function work queue */
+	uint32 bHasWorkQueue : 1 = 0;
+
 	/** Get index as signed int */
 	inline int32 GetIndex() const
 	{
@@ -478,11 +495,80 @@ private:
 		WorkIndex = 0;
 		bWorkReserved = false;
 		bWorkRequested = false;
+		bHasWorkQueue = false;
 	}
 
 	friend struct FActiveSyncPoint;
 	friend class FTaskSyncManager;
 };
+
+/**
+ * A Tick function that can be used to execute a set of arbitrary work. This can be used as a normal tick function or passed to the work request functions.
+ * This is NOT threadsafe on it's own, it needs to be protected by something like the locks in SendQueuedWork to use from multiple threads.
+ */
+struct FWorkQueueTickFunction : public FTickFunction
+{
+	ENGINE_API FWorkQueueTickFunction();
+	ENGINE_API virtual ~FWorkQueueTickFunction();
+
+	/** Return true if this is currently executing, if so no work can be added to the queue */
+	inline bool IsWorkExecuting() const
+	{
+		return WorkExecutionIndex != INDEX_NONE;
+	}
+
+	/** Return true if any work has been queued */
+	inline bool HasQueuedWork() const
+	{
+		return IsWorkExecuting() || QueuedWork.Num() > 0;
+	}
+
+	/** Return true if work can be added to the queue */
+	inline bool IsQueueOpen() const
+	{
+		return !IsWorkExecuting() && bSetAsOpen;
+	}
+
+	/** Explicitly close or open the queue, can be used to finalize before execution */
+	ENGINE_API void SetQueueOpen(bool bShouldBeOpen);
+
+	/** Try to add a new function to the queue */
+	ENGINE_API bool AddWork(FWorkFunction&& Work);
+
+	/** Clear the queue, not allowed if execution has started */
+	ENGINE_API void ClearWork();
+
+	/** Actually execute the work, also called by execute tick if this scheduled as a normal tick */
+	ENGINE_API void ExecuteWork();
+
+	/** Sets the debug name used by DiagnosticContext */
+	ENGINE_API void SetDebugName(FName InDebugName, const FString& InDetailString = FString());
+
+	/** Sets if it should clear the queue after every execution (default behavior) */
+	ENGINE_API void SetClearAfterExecute(bool bShouldClear);
+
+	/** Sets if it should reopen a closed queue after every execution (default behavior) */
+	ENGINE_API void SetOpenAfterExecute(bool bShouldOpen);
+
+protected:
+
+	// FTickFunction interface
+	ENGINE_API void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	ENGINE_API FString DiagnosticMessage() override;
+	ENGINE_API FName DiagnosticContext(bool bDetailed) override;
+
+	bool bSetAsOpen;
+	bool bClearAfterExecute;
+	bool bOpenAfterExecute;
+	int32 WorkExecutionIndex;
+
+	FName DebugName;
+	FString DebugDetailString;
+
+	// Simple queue of work to execute, could be changed to a different type in the future
+	TArray<FWorkFunction> QueuedWork;
+};
+
 
 /** Struct defining an active sync point inside a specific world context, implemented as a tick function that may not be registered */
 struct FActiveSyncPoint final : public TSharedFromThis<FActiveSyncPoint, ESPMode::ThreadSafe>, private FTickFunction
@@ -512,6 +598,12 @@ struct FActiveSyncPoint final : public TSharedFromThis<FActiveSyncPoint, ESPMode
 
 	/** Creates a new item of work bound to a specific function */
 	ENGINE_API bool RequestWork(FActiveSyncWorkHandle& Handle, FTickFunction* WorkFunction, ESyncWorkRepetition Repeat);
+
+	/** Adds an arbitrary work function to the queue of work to execute later, this will fail if work has already been requested or reserved */
+	ENGINE_API bool QueueWorkFunction(FActiveSyncWorkHandle& Handle, FWorkFunction&& WorkFunction);
+
+	/** Sends any previously queued work to be executed as part of the sync point. Will call DontCompleteUntil on passed in TaskToExtend if valid */
+	ENGINE_API bool SendQueuedWork(FActiveSyncWorkHandle& Handle, FGraphEventRef* TaskToExtend = nullptr);
 
 	/** Abandons requested or reserved work, which could trigger other work to start */
 	ENGINE_API bool AbandonWork(FActiveSyncWorkHandle& Handle);
@@ -554,6 +646,9 @@ private:
 
 				/** If true, a late work request was created for this handle */
 				uint32 bLateWorkRequested : 1;
+
+				/** If true, this points to a FWorkQueueTickFunction that can be added to and sent */
+				uint32 bIsWorkQueueFunction : 1;
 
 				/** If true, the tick function allocated by this work and should be freed when reset */
 				uint32 bAllocatedTickFunction : 1;
@@ -644,7 +739,10 @@ private:
 	bool HandleFirstTickGroup();
 
 	/** Returns true if this sync point is ready to trigger due to work */
-	bool IsReadyToProcessWork();
+	bool IsReadyToProcessWork() const;
+
+	/** Returns true if we're too late in execution to schedule work directly */
+	bool IsTooLateToAddWork(bool bWorkReserved) const;
 
 	/** Handle copying of work into / out of ExecutingWork array, returns true if there is anything to do */
 	bool GetWorkToExecute(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
@@ -656,7 +754,7 @@ private:
 	uint32 AllocateActiveWork();
 
 	/** Dispatches the task to handle work, this should be called outside the work lock */
-	void DispatchWorkTask();
+	void DispatchWorkTask(FGraphEventRef* TaskToExtend = nullptr);
 
 	/** Registered sync point that created this */
 	FSyncPointDescription SyncPointDescription;
@@ -742,6 +840,14 @@ public:
 	 * If it was successful, OutWorkHandle will be set to a handle you can use to request work for this frame or every frame (but not reserve).
 	 */
 	ENGINE_API FTaskSyncResult RegisterTickGroupWorkHandle(FWorldContextId WorldContext, ETickingGroup TickGroup, FActiveSyncWorkHandle& OutWorkHandle);
+
+	/**
+	 * Creates (but does not dispatch) a simple task that will execute a tick function. 
+	 * The caller is responsible for dispatching the task and must keep the tick function valid until the task completes.
+	 * This is useful for cases where you want to spawn a tick halfway through a tick group
+	 * If default delta time is passed, it will try to use the currently ticking world's info
+	 */
+	ENGINE_API FGraphEventRef CreateManualTickTask(FWorldContextId WorldContext, FTickFunction* TickFunction, float DeltaTime = -1.0f, ELevelTick TickType = LEVELTICK_All);
 
 
 	// Game thread-only functions, in general these will not affect the current frame

@@ -112,6 +112,11 @@ bool FActiveSyncWorkHandle::HasRequestedWork() const
 	return bWorkRequested;
 }
 
+bool FActiveSyncWorkHandle::HasWorkQueue() const
+{
+	return bHasWorkQueue;
+}
+
 bool FActiveSyncWorkHandle::AbandonWork()
 {
 	if (ensure(SyncPoint.IsValid()))
@@ -148,8 +153,131 @@ bool FActiveSyncWorkHandle::RequestWork(FTickFunction* WorkFunction, ESyncWorkRe
 	return false;
 }
 
+
+bool FActiveSyncWorkHandle::QueueWorkFunction(FWorkFunction&& WorkFunction)
+{
+	if (ensure(SyncPoint.IsValid()))
+	{
+		return SyncPoint->QueueWorkFunction(*this, MoveTemp(WorkFunction));
+	}
+	return false;
+}
+
+bool FActiveSyncWorkHandle::SendQueuedWork(FGraphEventRef* TaskToExtend)
+{
+	if (ensure(SyncPoint.IsValid()))
+	{
+		return SyncPoint->SendQueuedWork(*this, TaskToExtend);
+	}
+	return false;
+}
+
+FWorkQueueTickFunction::FWorkQueueTickFunction()
+{
+	bCanEverTick = true;
+	bDispatchManually = true;
+	bStartWithTickEnabled = true;
+
+	bSetAsOpen = true;
+	bClearAfterExecute = true;
+	bOpenAfterExecute = true;
+	WorkExecutionIndex = INDEX_NONE;
+
+	static FName QueueWorkTickFunction("QueueWorkTickFunction");
+	DebugName = QueueWorkTickFunction;
+}
+
+FWorkQueueTickFunction::~FWorkQueueTickFunction()
+{
+	check(!IsWorkExecuting());
+}
+
+void FWorkQueueTickFunction::SetQueueOpen(bool bShouldBeOpen)
+{
+	bSetAsOpen = bShouldBeOpen;
+}
+
+bool FWorkQueueTickFunction::AddWork(FWorkFunction&& Work)
+{
+	check(!IsWorkExecuting());
+	
+	if (IsQueueOpen())
+	{
+		QueuedWork.Add(MoveTemp(Work));
+		return true;
+	}
+	return false;
+}
+
+void FWorkQueueTickFunction::ClearWork()
+{
+	check(!IsWorkExecuting());
+	QueuedWork.Reset();
+}
+
+void FWorkQueueTickFunction::ExecuteWork()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(WorkQueueTickFunction_ExecuteWork);
+	check(!IsWorkExecuting());
+
+	for (WorkExecutionIndex = 0; WorkExecutionIndex < QueuedWork.Num(); WorkExecutionIndex++)
+	{
+		QueuedWork[WorkExecutionIndex]();
+	}
+
+	WorkExecutionIndex = INDEX_NONE;
+
+	if (bClearAfterExecute)
+	{
+		ClearWork();
+	}
+
+	if (bOpenAfterExecute)
+	{
+		SetQueueOpen(true);
+	}
+}
+
+void FWorkQueueTickFunction::SetDebugName(FName InDebugName, const FString& InDetailString)
+{
+	DebugName = InDebugName;
+	DebugDetailString = InDetailString;
+}
+
+void FWorkQueueTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	ExecuteWork();
+}
+
+FString FWorkQueueTickFunction::DiagnosticMessage()
+{
+	return FString::Printf(TEXT("%s:%s"), *DebugName.ToString(), *DebugDetailString);
+}
+
+FName FWorkQueueTickFunction::DiagnosticContext(bool bDetailed)
+{
+	if (bDetailed && !DebugDetailString.IsEmpty())
+	{
+		return FName(*DiagnosticMessage());
+	}
+
+	return DebugName;
+}
+
+void FWorkQueueTickFunction::SetClearAfterExecute(bool bShouldClear)
+{
+	check(!IsWorkExecuting());
+	bClearAfterExecute = bShouldClear;
+}
+
+void FWorkQueueTickFunction::SetOpenAfterExecute(bool bShouldClear)
+{
+	check(!IsWorkExecuting());
+	bClearAfterExecute = bShouldClear;
+}
+
+
 /** Task to execute a tick function manually outside of it's normal tick group */
-// TODO move into TickTaskManager?
 class FManualTickFunctionTask
 {
 	FTickFunction* Target;
@@ -219,7 +347,7 @@ void FActiveSyncPoint::ResetWorkForFrame()
 			CurrentWork.bWorkReserved = true;
 		}
 
-		if (!CurrentWork.bWorkRequested && CurrentWork.TickFunction)
+		if (!CurrentWork.bWorkRequested && !CurrentWork.bIsWorkQueueFunction && CurrentWork.TickFunction)
 		{
 			// This could delete a wrapper tick function
 			CurrentWork.SetTickFunction(nullptr, false);
@@ -252,7 +380,7 @@ bool FActiveSyncPoint::HandleFirstTickGroup()
 	return false;
 }
 
-bool FActiveSyncPoint::IsReadyToProcessWork()
+bool FActiveSyncPoint::IsReadyToProcessWork() const
 {
 	if (FrameStatus < ESyncPointStatus::DispatchWaitingForWork || FrameStatus == ESyncPointStatus::ExecutionComplete)
 	{
@@ -260,11 +388,23 @@ bool FActiveSyncPoint::IsReadyToProcessWork()
 		return false;
 	}
 
-	// See if we should dispatch a process task
+	if (SyncPointDescription.ActivationRules == ESyncPointActivationRules::ActivateForAnyWork)
+	{
+		// Dispatch if we have any valid requests
+		for (const FActiveSyncWork& CurrentWork : ActiveWork)
+		{
+			if (CurrentWork.bWorkRequested)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool bHasRequest = false;
 	bool bHasReservation = false;
 
-	for (FActiveSyncWork& CurrentWork : ActiveWork)
+	for (const FActiveSyncWork& CurrentWork : ActiveWork)
 	{
 		if (CurrentWork.bWorkRequested)
 		{
@@ -276,10 +416,20 @@ bool FActiveSyncPoint::IsReadyToProcessWork()
 		}
 	}
 
-	if (bHasRequest)
+	if (bHasRequest && !bHasReservation)
 	{
 		// Needs to be dispatched if it has no reservations or will start for any work
-		return !bHasReservation || (SyncPointDescription.ActivationRules == ESyncPointActivationRules::ActivateForAnyWork);
+		return true;
+	}
+	return false;
+}
+
+bool FActiveSyncPoint::IsTooLateToAddWork(bool bWorkReserved) const
+{
+	if (FrameStatus == ESyncPointStatus::ExecutionComplete || (FrameStatus >= ESyncPointStatus::Executing && !bWorkReserved))
+	{
+		// Never too late for tick group work
+		return !IsTickGroupWork();
 	}
 	return false;
 }
@@ -342,15 +492,21 @@ bool FActiveSyncPoint::GetWorkToExecute(float DeltaTime, ELevelTick TickType, EN
 
 		// Create our redo event but don't dispatch it yet
 		// This might get dispatched immediately after leaving the lock here
-		FBaseGraphTask* Task = TGraphTask<FManualTickFunctionTask>::CreateTask(nullptr, CurrentThread).ConstructAndHold(static_cast<FTickFunction*>(this), CurrentThread, DeltaTime, TickType);
-		ReactivationEvent = Task->GetCompletionEvent();
-		MyCompletionGraphEvent->DontCompleteUntil(ReactivationEvent);
+		ReactivationEvent = FTaskSyncManager::Get()->CreateManualTickTask(WorldContextId, this, DeltaTime, TickType);
 
 		return false;
 	}
 	else
 	{
-		FrameStatus = ESyncPointStatus::ExecutionComplete;
+		if (IsTickGroupWork())
+		{
+			// Tick group work can restart at any time
+			FrameStatus = ESyncPointStatus::WaitingForManualTask;
+		}
+		else
+		{
+			FrameStatus = ESyncPointStatus::ExecutionComplete;
+		}
 		return false;
 	}
 }
@@ -399,7 +555,7 @@ void FActiveSyncPoint::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedT
 	}
 
 	// TODO add pre/post batch function calls
-
+	TRACE_CPUPROFILER_EVENT_SCOPE(ActiveSyncPoint_ExecuteTick);
 	while (GetWorkToExecute(DeltaTime, TickType, CurrentThread, MyCompletionGraphEvent))
 	{
 		for (int32 i = 0; i < ExecutingWork.Num(); i++)
@@ -453,6 +609,7 @@ FActiveSyncWorkHandle FActiveSyncPoint::RegisterWorkHandle()
 	ReturnHandle.WorkIndex = WorkIndex;
 	ReturnHandle.bWorkReserved = false;
 	ReturnHandle.bWorkRequested = false;
+	ReturnHandle.bHasWorkQueue = false;
 
 	return MoveTemp(ReturnHandle);
 }
@@ -468,6 +625,11 @@ bool FActiveSyncPoint::ReserveFutureWork(FActiveSyncWorkHandle& Handle, ESyncWor
 
 		if (ensure(CurrentWork.bHasActiveHandle))
 		{
+			if (CurrentWork.bIsWorkQueueFunction)
+			{
+				return false;
+			}
+
 			CurrentWork.bReserveEveryFrame = (Repeat == ESyncWorkRepetition::EveryFrame);
 
 			if (Repeat == ESyncWorkRepetition::Never)
@@ -505,6 +667,11 @@ bool FActiveSyncPoint::RequestWork(FActiveSyncWorkHandle& Handle, FTickFunction*
 
 		if (ensure(CurrentWork.bHasActiveHandle))
 		{
+			if (CurrentWork.bIsWorkQueueFunction)
+			{
+				return false;
+			}
+
 			if (Repeat == ESyncWorkRepetition::Never)
 			{
 				Handle.bWorkRequested = false;
@@ -516,7 +683,7 @@ bool FActiveSyncPoint::RequestWork(FActiveSyncWorkHandle& Handle, FTickFunction*
 				Handle.bWorkRequested = true;
 
 				// If the task is completely done or in the middle of processing and we didn't reserve work
-				if (FrameStatus == ESyncPointStatus::ExecutionComplete || (FrameStatus >= ESyncPointStatus::Executing && !CurrentWork.bWorkReserved))
+				if (IsTooLateToAddWork(CurrentWork.bWorkReserved))
 				{
 					FTaskSyncManager* Manager = FTaskSyncManager::Get();
 					
@@ -539,6 +706,101 @@ bool FActiveSyncPoint::RequestWork(FActiveSyncWorkHandle& Handle, FTickFunction*
 			{
 				DispatchWorkTask();
 			}
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FActiveSyncPoint::QueueWorkFunction(FActiveSyncWorkHandle& Handle, FWorkFunction&& WorkFunction)
+{
+	UE::TScopeLock WorkScope(WorkLock);
+	int32 WorkIndex = Handle.GetIndex();
+
+	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(WorkIndex)))
+	{
+		FActiveSyncWork& CurrentWork = ActiveWork[WorkIndex];
+
+		if (ensure(CurrentWork.bHasActiveHandle))
+		{
+			if (CurrentWork.bWorkRequested || CurrentWork.bRequestEveryFrame || CurrentWork.bReserveEveryFrame)
+			{
+				// Can't convert a work request into queued work
+				return false;
+			}
+
+			// Allocate a work queue if needed
+			if (!CurrentWork.bIsWorkQueueFunction)
+			{
+				CurrentWork.SetTickFunction(new FWorkQueueTickFunction(), true);
+				CurrentWork.bIsWorkQueueFunction = true;
+			}
+
+			Handle.bWorkReserved = true;
+			Handle.bHasWorkQueue = true;
+
+			CurrentWork.bWorkReserved = true;
+			check(CurrentWork.TickFunction && CurrentWork.bIsWorkQueueFunction);
+
+			FWorkQueueTickFunction* QueueFunction = (FWorkQueueTickFunction*)CurrentWork.TickFunction;
+
+			return QueueFunction->AddWork(MoveTemp(WorkFunction));
+		}
+	}
+	return false;
+}
+
+bool FActiveSyncPoint::SendQueuedWork(FActiveSyncWorkHandle& Handle, FGraphEventRef* TaskToExtend)
+{
+	UE::TScopeLock WorkScope(WorkLock);
+	int32 WorkIndex = Handle.GetIndex();
+
+	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(WorkIndex)))
+	{
+		FActiveSyncWork& CurrentWork = ActiveWork[WorkIndex];
+
+		if (ensure(CurrentWork.bHasActiveHandle))
+		{
+			if (!CurrentWork.bIsWorkQueueFunction || CurrentWork.bWorkRequested)
+			{
+				// Can't convert a work request into queued work
+				return false;
+			}
+			
+			check(CurrentWork.TickFunction && CurrentWork.bIsWorkQueueFunction);
+			FWorkQueueTickFunction* QueueFunction = (FWorkQueueTickFunction*)CurrentWork.TickFunction;
+
+			if (QueueFunction->HasQueuedWork())
+			{
+				// Actually dispatch
+				Handle.bWorkRequested = true;
+				
+				// If the task is completely done or in the middle of processing and we didn't reserve work
+				if (IsTooLateToAddWork(CurrentWork.bWorkReserved))
+				{
+					FTaskSyncManager* Manager = FTaskSyncManager::Get();
+
+					// Can pass through the function as this handle will keep it alive or cancel it
+					CurrentWork.bLateWorkRequested = Manager->HandleLateWorkRequest(this, WorkIndex, QueueFunction);
+				}
+
+				CurrentWork.bWorkReserved = false;
+				CurrentWork.bWorkRequested = !CurrentWork.bLateWorkRequested;
+
+				if (IsReadyToProcessWork())
+				{
+					DispatchWorkTask(TaskToExtend);
+				}
+			}
+			else
+			{
+				CurrentWork.bWorkReserved = false;
+				CurrentWork.bWorkRequested = false;
+
+				Handle.bWorkRequested = false;
+				Handle.bWorkReserved = false;
+			}
+
 			return true;
 		}
 	}
@@ -627,8 +889,9 @@ uint32 FActiveSyncPoint::AllocateActiveWork()
 	return ActiveWork.AddDefaulted();
 }
 
-void FActiveSyncPoint::DispatchWorkTask()
+void FActiveSyncPoint::DispatchWorkTask(FGraphEventRef* TaskToExtend)
 {
+	FGraphEventRef ThisTask;
 	if (FrameStatus < ESyncPointStatus::Dispatched)
 	{
 		ensure(DispatchManually());
@@ -637,16 +900,40 @@ void FActiveSyncPoint::DispatchWorkTask()
 	{
 		check(ReactivationEvent.IsValid());
 		// Dispatch our reactivation event to let the task activate
-		ReactivationEvent->Unlock();
+		ThisTask = MoveTemp(ReactivationEvent);
 		ReactivationEvent.SafeRelease();
-		FrameStatus = ESyncPointStatus::Dispatched; // TODO do we need a different state for dispatched a second time?
+
+		FrameStatus = ESyncPointStatus::Dispatched;
+		ThisTask->Unlock();
+	}
+	else if (FrameStatus == ESyncPointStatus::WaitingForManualTask)
+	{
+		// Spawn a manual task right here
+		check(!ReactivationEvent.IsValid());
+
+		ThisTask = FTaskSyncManager::Get()->CreateManualTickTask(WorldContextId, this);
+		
+		FrameStatus = ESyncPointStatus::Dispatched;
+		ThisTask->Unlock();
 	}
 	else
 	{
-		// If it gets here the work will get handled by the already dispatched task
+		// If it gets here the work will get handled by the already dispatched task, but we can extend the passed in task
 		check(FrameStatus == ESyncPointStatus::Dispatched || FrameStatus == ESyncPointStatus::Executing);
 	}
-	
+
+	if (TaskToExtend)
+	{
+		if (!ThisTask && IsCompletionHandleValid())
+		{
+			ThisTask = GetCompletionHandle();
+		}
+
+		if (ThisTask)
+		{
+			(*TaskToExtend)->DontCompleteUntil(MoveTemp(ThisTask));
+		}
+	}
 }
 
 FTaskSyncManager* FTaskSyncManager::Get()
@@ -912,7 +1199,16 @@ void FTaskSyncManager::InitializeBatchForFrame(FBatchData& BatchData, ULevel* Pe
 		}
 	}
 
-	// TODO execute one of the TickGroupWork functions? But should it be at the top or bottom
+	for (int32 Group = 0; Group < BatchData.TickGroupWork.Num(); Group++)
+	{
+		// Reset the tick group now
+		FActiveSyncPoint* TickGroupWork = BatchData.TickGroupWork[Group].Get();
+		if (TickGroupWork)
+		{
+			TickGroupWork->FrameStatus = ESyncPointStatus::TaskNotCreated;
+			TickGroupWork->ResetWorkForFrame();
+		}
+	}
 }
 
 FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, FRegisteredSyncPointData& SyncData)
@@ -984,9 +1280,9 @@ FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, 
 FActiveSyncPoint* FTaskSyncManager::GetOrCreateTickGroupWork(FBatchData& BatchData, ETickingGroup TickGroup)
 {
 	check(TickGroup >= 0 && TickGroup < ETickingGroup::TG_MAX);
-	if (TickGroup > BatchData.TickGroupWork.Num())
+	if (TickGroup >= BatchData.TickGroupWork.Num())
 	{
-		BatchData.TickGroupWork.SetNum(TickGroup);
+		BatchData.TickGroupWork.SetNum(TickGroup + 1);
 	}
 
 	FActiveSyncPoint* FoundPoint = BatchData.TickGroupWork[TickGroup].Get();
@@ -1000,7 +1296,18 @@ FActiveSyncPoint* FTaskSyncManager::GetOrCreateTickGroupWork(FBatchData& BatchDa
 	NewTickFunction->EndTickGroup = TickGroup;
 	NewTickFunction->WorldContextId = BatchData.WorldContext;
 	NewTickFunction->SyncPointDescription.EventType = ESyncPointEventType::GameThreadTask;
-	NewTickFunction->SyncPointDescription.ActivationRules = ESyncPointActivationRules::AlwaysActivate;
+	NewTickFunction->SyncPointDescription.ActivationRules = ESyncPointActivationRules::ActivateForAnyWork;
+
+	if (IsTicking() && TickGroup == CurrentTickGroup)
+	{
+		// Can be used immediately
+		NewTickFunction->FrameStatus = ESyncPointStatus::WaitingForManualTask;
+	}
+	else
+	{
+		NewTickFunction->FrameStatus = ESyncPointStatus::TaskNotCreated;
+	}
+	
 
 	check(NewTickFunction->IsTickGroupWork());
 	
@@ -1030,6 +1337,16 @@ void FTaskSyncManager::StartTickGroup(const UWorld* InWorld, ETickingGroup Group
 					TicksToManualDispatch.Add(&SyncPoint);
 				}
 			}
+
+			if (BatchData.TickGroupWork.IsValidIndex(Group))
+			{
+				FActiveSyncPoint* TickGroupWork = BatchData.TickGroupWork[Group].Get();
+				if (TickGroupWork)
+				{
+					// Mark as ready for work
+					TickGroupWork->FrameStatus = ESyncPointStatus::WaitingForManualTask;
+				}
+			}
 		}
 	}
 }
@@ -1046,8 +1363,9 @@ void FTaskSyncManager::EndTickGroup(const UWorld* InWorld, ETickingGroup Group)
 			FActiveSyncPoint* TickGroupWork = BatchData.TickGroupWork[Group].Get();
 			if (TickGroupWork)
 			{
-				// TODO We also may want to run this earlier in the tick group, such as after the first stalled request
+				// Clear out the work queue if anything is left over
 				TickGroupWork->ExecuteFromGameThread(CurrentDeltaTime, CurrentTickType);
+				TickGroupWork->FrameStatus = ESyncPointStatus::ExecutionComplete;
 			}
 		}
 	}
@@ -1433,4 +1751,22 @@ void FTaskSyncManager::CancelTemporaryWorkRequest(FActiveSyncPoint* RequestedSyn
 			}
 		}
 	}
+}
+
+FGraphEventRef FTaskSyncManager::CreateManualTickTask(FWorldContextId WorldContext, FTickFunction* TickFunction, float DeltaTime, ELevelTick TickType)
+{
+	check(TickFunction);
+
+	ENamedThreads::Type TargetThread = ENamedThreads::SetTaskPriority(TickFunction->bRunOnAnyThread ? ENamedThreads::AnyThread : ENamedThreads::GameThread,
+		TickFunction->bHighPriority ? ENamedThreads::HighTaskPriority : ENamedThreads::NormalTaskPriority);
+
+	// Get the world's delta time if needed
+	if (DeltaTime < 0.0f && IsTicking())
+	{
+		DeltaTime = CurrentDeltaTime;
+		TickType = CurrentTickType;
+	}
+
+	FBaseGraphTask* Task = TGraphTask<FManualTickFunctionTask>::CreateTask(nullptr, ENamedThreads::AnyThread).ConstructAndHold(TickFunction, TargetThread, DeltaTime, TickType);
+	return Task->GetCompletionEvent();
 }

@@ -18,6 +18,21 @@
 
 namespace UE::AnimNext
 {
+	namespace Private
+	{
+		// When we run a module tick event, this is the currently executing tick function
+		static thread_local FModuleEventTickFunction* CurrentTickFunction = nullptr;
+
+		static constexpr int32 NoBatching = 0;
+		static constexpr int32 ModuleBatching = 1;
+		static constexpr int32 TaskSyncBatching = 2;
+
+		static int32 GameThreadEventBatchMode = ModuleBatching;
+		static FAutoConsoleVariableRef CVarGameThreadEventBatchMode(
+			TEXT("a.AnimNext.GameThreadEventBatchMode"),
+			GameThreadEventBatchMode,
+			TEXT("Batching mode for game thread events, 0 = no batching, 1 = simple event queue, 2 = task sync manager if available"));
+	}
 
 void FModuleEventTickFunction::Initialize(float InDeltaTime)
 {
@@ -82,7 +97,7 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 		)
 		{
 			// Queue task to disable ourselves
-			FAnimNextModuleInstance::RunTaskOnGameThread([ModuleHandle = ModuleInstance->Handle, WeakObject = TWeakObjectPtr<UObject>(ModuleInstance->Object)]()
+			RunTaskOnGameThread([ModuleHandle = ModuleInstance->Handle, WeakObject = TWeakObjectPtr<UObject>(ModuleInstance->Object)]()
 			{
 				check(IsInGameThread());
 				if (UObject* Object = WeakObject.Get())
@@ -96,7 +111,7 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 
 	if (!MainThreadActionEventList.IsEmpty())
 	{
-		FAnimNextModuleInstance::RunTaskOnGameThread([MainThreadActionEventList = MoveTemp(MainThreadActionEventList)]()
+		RunTaskOnGameThread([MainThreadActionEventList = MoveTemp(MainThreadActionEventList)]()
 			{
 				SCOPED_NAMED_EVENT(AnimNext_Module_EndTick_GameThread, FColor::Orange);
 				check(IsInGameThread());
@@ -116,7 +131,61 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 
 void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	Run(DeltaTime);
+	check(PostExecuteGameThreadTaskList.IsEmpty());	// Should always be empty since we move it to the game thread task
+
+	if (BatchedWorkHandle.IsValid() && GetActualEndTickGroup() != TickGroup)
+	{
+		// This spans multiple tick groups so cannot use the tick group queue
+		BatchedWorkHandle.Reset();
+	}
+
+	{
+		check(Private::CurrentTickFunction == nullptr);
+		Private::CurrentTickFunction = this;
+
+		Run(DeltaTime);
+
+		Private::CurrentTickFunction = nullptr;
+	}
+
+	// If we have a task sync queue, flush it and extend this task
+	if (BatchedWorkHandle.IsValid())
+	{
+		FGraphEventRef ThisEvent = GetCompletionHandle();
+		BatchedWorkHandle.SendQueuedWork(&ThisEvent);
+	}
+
+	// Dispatch any post-execute game thread tasks we might have queued up
+	if (!PostExecuteGameThreadTaskList.IsEmpty())
+	{
+		auto PostExecuteGameThreadTask = [PostExecuteGameThreadTaskList = MoveTemp(PostExecuteGameThreadTaskList)]()
+			{
+				SCOPED_NAMED_EVENT(AnimNext_Module_PostEventTick, FColor::Orange);
+				check(IsInGameThread());
+
+				for (auto& Function : PostExecuteGameThreadTaskList)
+				{
+					Function();
+				}
+			};
+
+		if (IsInGameThread())
+		{
+			// We are already on the main thread, we've batched up all our work, execute it in bulk now
+			PostExecuteGameThreadTask();
+		}
+		else
+		{
+			// Dispatch our main thread work as a single task
+			FGraphEventRef PostExecuteCompletionEvent = FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(PostExecuteGameThreadTask), TStatId(), nullptr, ENamedThreads::GameThread);
+
+			if (IsCompletionHandleValid())
+			{
+				// Update our completion event to make sure anyone that depends on us also depends on any game thread tasks we generate
+				GetCompletionHandle()->DontCompleteUntil(PostExecuteCompletionEvent);
+			}
+		}
+	}
 }
 
 void FModuleEventTickFunction::Run(float InDeltaTime)
@@ -220,12 +289,56 @@ void FModuleEventTickFunction::RemoveAllExternalSubsequents()
 	ExternalSubsequents.Reset();
 }
 
+void FModuleEventTickFunction::InitializeBatchedWork(UWorld* World)
+{
+	UE::Tick::FTaskSyncManager* SyncManager = UE::Tick::FTaskSyncManager::Get();
+
+	if (Private::GameThreadEventBatchMode == Private::TaskSyncBatching && SyncManager)
+	{
+		SyncManager->RegisterTickGroupWorkHandle(World, TickGroup, BatchedWorkHandle);
+	}
+}
+
 FString FModuleEventTickFunction::DiagnosticMessage()
 {
 	TStringBuilder<256> Builder;
 	Builder.Append(TEXT("AnimNext: "));
 	EventName.AppendString(Builder);
 	return Builder.ToString();
+}
+
+void FModuleEventTickFunction::RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction)
+{
+	if (!InFunction)
+	{
+		return;
+	}
+
+	if (FModuleEventTickFunction* TickFunction = Private::CurrentTickFunction)
+	{
+		if (TickFunction->BatchedWorkHandle.IsValid())
+		{
+			// Use task sync manager if it was set up
+			TickFunction->BatchedWorkHandle.QueueWorkFunction(MoveTemp(InFunction));
+			return;
+		}
+		else if (Private::GameThreadEventBatchMode != Private::NoBatching)
+		{
+			// Use normal batching if enabled
+			TickFunction->PostExecuteGameThreadTaskList.Add(MoveTemp(InFunction));
+			return;
+		}
+	}
+
+	// Fallback to old behavior if no tick function or mode is 0
+	if (IsInGameThread())
+	{
+		InFunction();
+	}
+	else
+	{
+		FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(InFunction), TStatId(), nullptr, ENamedThreads::GameThread);
+	}
 }
 
 }

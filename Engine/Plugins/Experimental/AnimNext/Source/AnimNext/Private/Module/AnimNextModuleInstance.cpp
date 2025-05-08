@@ -16,6 +16,7 @@
 #include "Module/ModuleGuard.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ProxyVariablesContext.h"
+#include "Module/ModuleTickFunction.h"
 #include "UObject/UObjectIterator.h"
 #include "Variables/IAnimNextVariableProxyHost.h"
 #include "RewindDebugger/AnimNextTrace.h"
@@ -234,6 +235,12 @@ void FAnimNextModuleInstance::Initialize()
 					FModuleDependencyContext ModuleDependencyContext(Object, TickFunction);
 					Dependency->OnAddDependency(ModuleDependencyContext);
 				}
+			}
+
+			if (ModuleEvent.bUserEvent && !ModuleEvent.bIsGameThreadTask)
+			{
+				// Hook up with Task Sync Manager if possible
+				TickFunction.InitializeBatchedWork(World);
 			}
 
 			if (ModuleEvent.bUserEvent && !bFoundFirstUserEvent)
@@ -639,14 +646,7 @@ void FAnimNextModuleInstance::ShowDebugDrawing(bool bInShowDebugDrawing)
 
 void FAnimNextModuleInstance::RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction)
 {
-	if(IsInGameThread())
-	{
-		InFunction();
-	}
-	else
-	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(InFunction), TStatId(), nullptr, ENamedThreads::GameThread);
-	}
+	UE::AnimNext::FModuleEventTickFunction::RunTaskOnGameThread(MoveTemp(InFunction));
 }
 
 UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctionByName(FName InEventName)
