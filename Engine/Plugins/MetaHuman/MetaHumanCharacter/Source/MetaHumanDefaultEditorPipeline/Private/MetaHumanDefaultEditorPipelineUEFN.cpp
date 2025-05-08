@@ -586,6 +586,8 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 		TEXT("Feet")
 	};
 
+	TSet<FString> MissingLegacySkelMeshComponentNames = LegacySkelMeshComponentNames;
+
 	for (const FSubobjectDataHandle& Handle : SubobjectDataHandles)
 	{
 		if (USkeletalMeshComponent* SkelMeshComponent = const_cast<USkeletalMeshComponent*>(Handle.GetData()->GetObjectForBlueprint<USkeletalMeshComponent>(InBlueprint)))
@@ -593,17 +595,50 @@ bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanC
 			FString ComponentName = SkelMeshComponent->GetName();
 			ComponentName.RemoveFromEnd(UActorComponent::ComponentTemplateNameSuffix);
 
-			if (ComponentName == TEXT("Face") || ComponentName == TEXT("Body"))
+			if (ComponentName == TEXT("Face"))
 			{
 				continue;
+			}
+			else if (ComponentName == TEXT("Body"))
+			{
+				BodyHandle = Handle;
 			}
 			else if (LegacySkelMeshComponentNames.Contains(ComponentName))
 			{
 				LegacySkelMeshComponentHandles.Add({ Handle, SkelMeshComponent });
+				MissingLegacySkelMeshComponentNames.Remove(ComponentName);
 			}
 			else
 			{
+				// Legacy pipeline will attach a number of skel mesh components to the blueprint
 				SkelMeshClothingHandles.Add({ Handle, SkelMeshComponent });
+			}
+		}
+	}
+
+	// Add missing legacy skel mesh components
+	if (BodyHandle.IsValid())
+	{
+		for (const FString& ComponentName : MissingLegacySkelMeshComponentNames)
+		{
+			FAddNewSubobjectParams Params;
+			Params.ParentHandle = BodyHandle;
+			Params.NewClass = USkeletalMeshComponent::StaticClass();
+			Params.bConformTransformToParent = true;
+			Params.BlueprintContext = InBlueprint;
+			Params.bSkipMarkBlueprintModified = true;
+
+			FText OutFailText;
+			FSubobjectDataHandle NewComponentHandle = SubobjectDataSubsystem->AddNewSubobject(Params, OutFailText);
+
+			if (NewComponentHandle.IsValid())
+			{
+				SubobjectDataSubsystem->RenameSubobject(NewComponentHandle, FText::FromString(ComponentName));
+
+				if (USkeletalMeshComponent* SkelMeshComponent = const_cast<USkeletalMeshComponent*>(NewComponentHandle.GetData()->GetObjectForBlueprint<USkeletalMeshComponent>(InBlueprint)))
+				{
+					LegacySkelMeshComponentHandles.Add({ NewComponentHandle, SkelMeshComponent });
+				}
 			}
 		}
 	}
