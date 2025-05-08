@@ -91,7 +91,10 @@ public:
 			if (Pin->Direction == EGPD_Output && Pin->LinkedTo.Num())
 			{
 				FBPTerminal* Term = RegisterLiteral(Context, Pin);
-				FMovieSceneObjectBindingID::StaticStruct()->ExportText(Term->Name, &BindingNode->Binding, nullptr, nullptr, 0, nullptr);
+
+				// Intentionally pass BindingPtr to both the data and defaults for ExportText to ensure that we always disable delta-serialization on the struct
+				FMovieSceneObjectBindingID* BindingPtr = &BindingNode->Binding;
+				FMovieSceneObjectBindingID::StaticStruct()->ExportText(Term->Name, BindingPtr, BindingPtr, nullptr, 0, nullptr);
 			}
 		}
 	}

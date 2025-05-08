@@ -346,10 +346,12 @@ void FMovieSceneObjectBindingIDPicker::SetCurrentValueFromFixed(UE::MovieScene::
 	TSharedPtr<ISequencer>              Sequencer = WeakSequencer.Pin();
 	const FMovieSceneSequenceHierarchy* Hierarchy = Sequencer.IsValid() ? Sequencer->GetEvaluationTemplate().GetHierarchy() : nullptr;
 
-	// If there is no sequencer, just set the ID directly 
+	// If there is no sequencer, use a relative binding since there should be no contexts where this is different from a fixed binding
+	//    but relative bindings will support cases where this needs to be resolved within the context of a different subsequence (ie, if Sequence A
+	//    has a GetSequenceBinding node for itself inside its director BP, and that sequence is added to another sequence).
 	if (!Sequencer.IsValid())
 	{
-		SetCurrentValue(InValue);
+		SetCurrentValue(UE::MovieScene::FRelativeObjectBindingID(InValue.Guid, InValue.SequenceID));
 	}
 	// If we don't know the local sequence ID, or we have no hierarchy, or we're resetting the binding; set a relative ID
 	else if (LocalSequenceID == MovieSceneSequenceID::Invalid || !InValue.Guid.IsValid() || Hierarchy == nullptr)
