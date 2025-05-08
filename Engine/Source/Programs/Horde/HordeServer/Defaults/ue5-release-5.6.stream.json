@@ -272,7 +272,9 @@
 				"-set:ProjectFile=$(ProjectPath)",
 				"-set:TargetName=$(GameTarget)",
 				"-set:EditorTargetName=$(EditorTarget)",
-				"-set:WithDeviceReservation=false"
+				"-set:WithDeviceReservation=false",
+				"-set:PublishBuilds=false",
+				"-set:PublishHordeArtifacts=true"				
 			],
 			"parameters":
 			[
