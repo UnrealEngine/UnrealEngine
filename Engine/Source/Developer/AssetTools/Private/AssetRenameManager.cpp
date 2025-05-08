@@ -1965,7 +1965,7 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 	}
 	else
 	{
-		RenamingSlowTask.EnterProgressFrame(2.9f, FText::GetEmpty());
+		RenamingSlowTask.EnterProgressFrame(1.0f, FText::GetEmpty());
 	}
 
 	// Save all renamed assets and any redirectors that were left behind
