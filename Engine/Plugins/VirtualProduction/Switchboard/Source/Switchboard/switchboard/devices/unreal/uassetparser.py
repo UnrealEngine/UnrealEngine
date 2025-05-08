@@ -314,7 +314,7 @@ class UassetParser(object):
 
         s.FileVersionLicenseeUE4 = self.readUInt32()
 
-        KNOWN_SUPPORTED_UE5VER = EUnrealEngineObjectUE5Version.PACKAGE_SAVED_HASH
+        KNOWN_SUPPORTED_UE5VER = 1017
         if s.FileVersionUE5 > KNOWN_SUPPORTED_UE5VER:
             LOGGER.warning(f"{self.f.name}: ObjectUE5Version {s.FileVersionUE5} too new; "
                            f"newest known supported version {KNOWN_SUPPORTED_UE5VER}")
