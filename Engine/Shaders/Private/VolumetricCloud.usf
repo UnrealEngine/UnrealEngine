@@ -6,7 +6,7 @@
 
 
  // Change this to force recompilation of all volumetric cloud material shaders
-#pragma message("UESHADERMETADATA_VERSION 89190FC1-44B2-474A-8CB6-05332B45FE36")
+#pragma message("UESHADERMETADATA_VERSION CCE8E085-EEC0-48B0-A7FA-910D86534098")
 
 #include "Common.ush"
 #include "ColorMap.ush"
@@ -713,10 +713,15 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 		TMax = max(TMin, TMax);
 
 		// When we do trace, we want a minimum amount of sample count. This avoid situation with 0 sample count due to InvDistanceToSampleCountMax.
-		const uint  IStepCount = max(RenderVolumetricCloudParameters.SampleCountMin, RenderVolumetricCloudParameters.SampleCountMax * saturate((TMax - TMin) * RenderVolumetricCloudParameters.InvDistanceToSampleCountMax));
-		const float StepCount = float(IStepCount);
+		const uint  EvaluatedIStepCount = max(RenderVolumetricCloudParameters.SampleCountMin, RenderVolumetricCloudParameters.SampleCountMax * saturate((TMax - TMin) * RenderVolumetricCloudParameters.InvDistanceToSampleCountMax));
+		const float StepCount = float(EvaluatedIStepCount);
 		const float StepT = (TMax - TMin) / StepCount; // StepT is step distance in centimeters
 		const float dtMeters = StepT * CENTIMETER_TO_METER;
+
+		// After the sample count for a trace has been evaluated, we can still clamp the sample count.
+		// This is useful to avoid long running GPU waves which can increase the cost, especially when started later on the async compute pipe.
+		// It should not be set too low otherwise the visual result will look incomplete.
+		const uint  IStepCount = min(EvaluatedIStepCount, RenderVolumetricCloudParameters.SampleCountClamp);
 
 		// This is the scattered sky light luminance assuming a uniform phase function.
 		// TODO Approximate some form of occlusion
@@ -1447,7 +1452,7 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 			}
 
 			t += StepT;
-			}
+		}
 
 #if CLOUD_DEBUG_VIEW_MODE
 		if (RenderVolumetricCloudParameters.CloudDebugViewMode >= 1)

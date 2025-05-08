@@ -5,6 +5,10 @@
 =============================================================================*/
 
 
+// Change this to force recompilation of all volumetric cloud material shaders
+#pragma message("UESHADERMETADATA_VERSION 046409B1-EC51-4A31-AD82-2E8D54C0DA6A")
+
+
 #include "Common.ush"
 #include "SceneTexturesCommon.ush"
 #include "/Engine/Shared/EnvironmentComponentsFlags.h"
