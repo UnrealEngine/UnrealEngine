@@ -460,8 +460,8 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(const FMetaHuman
 			Material->SetVectorParameterValue(TEXT("Makeup Eye Secondary Color"), InEyeMakeupProperties.SecondaryColor);
 			Material->SetScalarParameterValue(TEXT("Makeup Eye Primary Roughness"), InEyeMakeupProperties.Roughness);
 			Material->SetScalarParameterValue(TEXT("Makeup Eye Secondary Roughness"), InEyeMakeupProperties.Roughness);
-			Material->SetScalarParameterValue(TEXT("Makeup Eye Primary Opacity"), InEyeMakeupProperties.Transparency);
-			Material->SetScalarParameterValue(TEXT("Makeup Eye Secondary Opacity"), InEyeMakeupProperties.Transparency);
+			Material->SetScalarParameterValue(TEXT("Makeup Eye Primary Opacity"), InEyeMakeupProperties.Opacity);
+			Material->SetScalarParameterValue(TEXT("Makeup Eye Secondary Opacity"), InEyeMakeupProperties.Opacity);
 			Material->SetScalarParameterValue(TEXT("Makeup Eye Primary Metallic"), InEyeMakeupProperties.Metalness);
 			Material->SetScalarParameterValue(TEXT("Makeup Eye Secondary Metallic"), InEyeMakeupProperties.Metalness);
 		}
@@ -510,7 +510,7 @@ void FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(const FMetaHuma
 		{
 			Material->SetTextureParameterValue(TEXT("Makeup Lipstick Mask"), LipsMaskTexture);
 			Material->SetVectorParameterValue(TEXT("Makeup Lipstick Color"), InLipsMakeupProperties.Color);
-			Material->SetScalarParameterValue(TEXT("Makeup Lipstick Opacity"), InLipsMakeupProperties.Transparency);
+			Material->SetScalarParameterValue(TEXT("Makeup Lipstick Opacity"), InLipsMakeupProperties.Opacity);
 			Material->SetScalarParameterValue(TEXT("Makeup Lipstick Roughness"), InLipsMakeupProperties.Roughness);
 		}
 	);

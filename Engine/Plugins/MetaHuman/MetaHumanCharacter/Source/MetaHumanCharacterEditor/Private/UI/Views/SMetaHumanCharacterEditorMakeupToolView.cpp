@@ -147,7 +147,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 	FProperty* PrimaryColorProperty = FMetaHumanCharacterEyeMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeMakeupProperties, PrimaryColor));
 	FProperty* SecondaryColorProperty = FMetaHumanCharacterEyeMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeMakeupProperties, SecondaryColor));
 	FProperty* RoughnessProperty = FMetaHumanCharacterEyeMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeMakeupProperties, Roughness));
-	FProperty* TransparencyProperty = FMetaHumanCharacterEyeMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeMakeupProperties, Transparency));
+	FProperty* OpacityProperty = FMetaHumanCharacterEyeMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeMakeupProperties, Opacity));
 	FProperty* MetalnessProperty = FMetaHumanCharacterEyeMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeMakeupProperties, Metalness));
 
 	const TSharedRef<SWidget> EyesSectionWidget =
@@ -204,13 +204,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, EyesProperties)
 			]
 
-			// Transparency spinbox section
+			// Opacity spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Transparency"), TransparencyProperty, EyesProperties)
+				CreatePropertySpinBoxWidget(TEXT("Opacity"), OpacityProperty, EyesProperties)
 			]
 
 			// Metalness spinbox section
@@ -310,7 +310,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 	FProperty* TypeProperty = FMetaHumanCharacterLipsMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterLipsMakeupProperties, Type));
 	FProperty* ColorProperty = FMetaHumanCharacterLipsMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterLipsMakeupProperties, Color));
 	FProperty* RoughnessProperty = FMetaHumanCharacterLipsMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterLipsMakeupProperties, Roughness));
-	FProperty* TransparencyProperty = FMetaHumanCharacterLipsMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterLipsMakeupProperties, Transparency));
+	FProperty* OpacityProperty = FMetaHumanCharacterLipsMakeupProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterLipsMakeupProperties, Opacity));
 
 	const TSharedRef<SWidget> LipsSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -357,13 +357,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, LipsProperties)
 			]
 
-			// Transparency spinbox section
+			// Opacity spinbox section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TEXT("Transparency"), TransparencyProperty, LipsProperties)
+				CreatePropertySpinBoxWidget(TEXT("Opacity"), OpacityProperty, LipsProperties)
 			]
 		];
 

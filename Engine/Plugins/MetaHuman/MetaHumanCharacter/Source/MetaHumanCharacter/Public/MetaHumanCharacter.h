@@ -792,7 +792,7 @@ struct FMetaHumanCharacterEyeMakeupProperties
 	float Roughness = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
-	float Transparency = 0.6f;
+	float Opacity = 0.6f;
 
 	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
 	float Metalness = 0.0f;
@@ -856,7 +856,7 @@ struct FMetaHumanCharacterLipsMakeupProperties
 	float Roughness = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
-	float Transparency = 0.85f;
+	float Opacity = 0.85f;
 };
 
 USTRUCT()

@@ -586,7 +586,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetMakeup(TNotNull<UMetaHumanChar
 			.PrimaryColor = Makeup.Eyes.PrimaryColor,
 			.SecondaryColor = Makeup.Eyes.SecondaryColor,
 			.Roughness = Makeup.Eyes.Roughness,
-			.Transparency = Makeup.Eyes.Transparency,
+			.Opacity = 1.0f - Makeup.Eyes.Transparency,
 			.Metalness = Makeup.Eyes.Metalness,
 		},
 		.Blush =
@@ -601,7 +601,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetMakeup(TNotNull<UMetaHumanChar
 			.Type = GetLipstickMakeupMask(Makeup.Lips.Option),
 			.Color = Makeup.Lips.Color,
 			.Roughness = Makeup.Lips.Roughness,
-			.Transparency = Makeup.Lips.Transparency,
+			.Opacity = 1.0f - Makeup.Lips.Transparency,
 		}
 	};
 
