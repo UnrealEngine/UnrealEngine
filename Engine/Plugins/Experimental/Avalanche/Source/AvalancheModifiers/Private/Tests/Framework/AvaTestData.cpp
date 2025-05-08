@@ -34,7 +34,7 @@ FAvaTestData::FAvaTestData()
 		"LookAt",
 		"MaterialParameter",
 		"RadialArrange",
-		"TranslucentPriority",
+		"TranslucentSortPriority",
 		"Visibility"
 	};
 
@@ -48,13 +48,13 @@ FAvaTestData::FAvaTestData()
 		"LookAt",
 		"MaterialParameter",
 		"RadialArrange",
-		"TranslucentPriority",
+		"TranslucentSortPriority",
 		"Visibility"
 	};
 
 	ExpectedRenderingModifiers =
 	{
-		"TranslucentPriority",
+		"TranslucentSortPriority",
 		"Visibility"
 	};
 }

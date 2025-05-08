@@ -154,7 +154,9 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 
 	SortedComponentStates.Reserve(ComponentStates.Num());
 
-	if (InModifierContext->GetMode() == EAvaTranslucentPriorityModifierMode::Manual)
+	const EAvaTranslucentPriorityModifierMode SortMode = InModifierContext->GetMode();
+
+	if (SortMode == EAvaTranslucentPriorityModifierMode::Manual)
 	{
 		// Only gather components the modifier is handling
 		for (const FAvaTranslucentPriorityModifierComponentState& ComponentState : ComponentStates)
@@ -173,7 +175,7 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 			}
 		}
 	}
-	else if (InModifierContext->GetMode() == EAvaTranslucentPriorityModifierMode::AutoCameraDistance)
+	else if (SortMode == EAvaTranslucentPriorityModifierMode::AutoCameraDistance)
 	{
 		// Gather components with same camera context
 		const ACameraActor* CameraActor = InModifierContext->GetCameraActorWeak().Get();
@@ -212,8 +214,10 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 			return ADist > BDist;
 		});
 	}
-	else if (InModifierContext->GetMode() == EAvaTranslucentPriorityModifierMode::AutoOutlinerTree)
+	else if (SortMode == EAvaTranslucentPriorityModifierMode::AutoOutlinerTree || SortMode == EAvaTranslucentPriorityModifierMode::AutoOutlinerTreeInverted)
 	{
+		const bool bInvertedTree = SortMode == EAvaTranslucentPriorityModifierMode::AutoOutlinerTreeInverted;
+
 		const AActor* ModifiedActor = InModifierContext->GetModifiedActor();
 		UWorld* const World = ModifiedActor->GetTypedOuter<UWorld>();
 
@@ -246,12 +250,12 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 		TSharedPtr<IAvaOutliner> AvaOutliner = FAvaOutlinerUtils::EditorGetOutliner(World);
 		if (AvaOutliner.IsValid())
 		{
-			SortedComponentStates.StableSort([AvaOutliner](const FAvaTranslucentPriorityModifierComponentState& InComponentA, const FAvaTranslucentPriorityModifierComponentState& InComponentB)->bool
+			SortedComponentStates.StableSort([AvaOutliner, bInvertedTree](const FAvaTranslucentPriorityModifierComponentState& InComponentA, const FAvaTranslucentPriorityModifierComponentState& InComponentB)->bool
 			{
 				const FAvaOutlinerItemPtr OutlinerItemA = AvaOutliner->FindItem(InComponentA.GetOwningActor());
 				const FAvaOutlinerItemPtr OutlinerItemB = AvaOutliner->FindItem(InComponentB.GetOwningActor());
 
-				return UE::AvaOutliner::CompareOutlinerItemOrder(OutlinerItemB, OutlinerItemA);
+				return UE::AvaOutliner::CompareOutlinerItemOrder(OutlinerItemB, OutlinerItemA) ^ bInvertedTree;
 			});
 		}
 		else
@@ -262,12 +266,12 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 			{
 				const FAvaSceneTree& SceneTree = SceneInterface->GetSceneTree();
 
-				SortedComponentStates.StableSort([&SceneTree, World](const FAvaTranslucentPriorityModifierComponentState& InComponentA, const FAvaTranslucentPriorityModifierComponentState& InComponentB)->bool
+				SortedComponentStates.StableSort([&SceneTree, World, bInvertedTree](const FAvaTranslucentPriorityModifierComponentState& InComponentA, const FAvaTranslucentPriorityModifierComponentState& InComponentB)->bool
 				{
 					const FAvaSceneTreeNode* SceneItemA = SceneTree.FindTreeNode(FAvaSceneItem(InComponentA.GetOwningActor(), World));
 					const FAvaSceneTreeNode* SceneItemB = SceneTree.FindTreeNode(FAvaSceneItem(InComponentB.GetOwningActor(), World));
 
-					return FAvaSceneTree::CompareTreeItemOrder(SceneItemB, SceneItemA);
+					return FAvaSceneTree::CompareTreeItemOrder(SceneItemB, SceneItemA) ^ bInvertedTree;
 				});
 			}
 #if WITH_EDITOR

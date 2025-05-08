@@ -191,11 +191,6 @@ void FActorModifierCoreMetadata::SetupProfilerInstanceInternal(TSharedPtr<FActor
 FActorModifierCoreMetadata& FActorModifierCoreMetadata::SetName(FName InName)
 {
 	Name = InName;
-
-#if WITH_EDITOR
-	DisplayName = FText::FromString(FName::NameToDisplayString(Name.ToString(), false));
-#endif
-
 	return *this;
 }
 

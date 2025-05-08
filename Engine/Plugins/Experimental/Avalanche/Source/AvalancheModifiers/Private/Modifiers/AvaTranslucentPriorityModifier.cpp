@@ -25,7 +25,7 @@ void UAvaTranslucentPriorityModifier::OnModifierCDOSetup(FActorModifierCoreMetad
 {
 	Super::OnModifierCDOSetup(InMetadata);
 
-	InMetadata.SetName(TEXT("TranslucentPriority"));
+	InMetadata.SetName(TEXT("TranslucentSortPriority"));
 	InMetadata.SetCategory(TEXT("Rendering"));
 #if WITH_EDITOR
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Set the translucency sort priority of a primitive component based on different modes"));
@@ -63,7 +63,7 @@ void UAvaTranslucentPriorityModifier::OnModifierAdded(EActorModifierCoreEnableRe
 	if (InReason == EActorModifierCoreEnableReason::User)
 	{
 		CameraActorWeak = GetDefaultCameraActor();
-		Mode = EAvaTranslucentPriorityModifierMode::AutoOutlinerTree;
+		Mode = EAvaTranslucentPriorityModifierMode::AutoOutlinerTreeInverted;
 	}
 
 	if (UAvaTranslucentPriorityModifierShared* SharedObject = GetShared<UAvaTranslucentPriorityModifierShared>(true))
@@ -424,7 +424,7 @@ void UAvaTranslucentPriorityModifier::OnSceneTreeTrackedActorRearranged(int32 In
 {
 	Super::OnSceneTreeTrackedActorRearranged(InIdx, InRearrangedActor);
 
-	if (Mode == EAvaTranslucentPriorityModifierMode::AutoOutlinerTree)
+	if (Mode == EAvaTranslucentPriorityModifierMode::AutoOutlinerTree || Mode == EAvaTranslucentPriorityModifierMode::AutoOutlinerTreeInverted)
 	{
 		MarkModifierDirty();
 	}

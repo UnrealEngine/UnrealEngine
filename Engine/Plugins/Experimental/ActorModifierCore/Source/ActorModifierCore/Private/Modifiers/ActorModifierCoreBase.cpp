@@ -664,6 +664,14 @@ void UActorModifierCoreBase::PostModifierCDOCreation()
 	{
 		Metadata = MakeShared<FActorModifierCoreMetadata>(this);
 		OnModifierCDOSetup(*Metadata);
+
+#if WITH_EDITOR
+		// Set a display name if none was provided
+		if (Metadata->GetDisplayName().IsEmpty())
+		{
+			Metadata->SetDisplayName(FText::FromString(FName::NameToDisplayString(Metadata->GetName().ToString(), false)));
+		}
+#endif
 	}
 }
 

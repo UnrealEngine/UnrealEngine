@@ -86,7 +86,7 @@ protected:
 	int32 Index = 0;
 
 	/** Treat index as a range from 0 to index */
-	UPROPERTY(EditInstanceOnly, Setter="SetTreatAsRange", Getter="GetTreatAsRange", Category="Visibility", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetTreatAsRange", Getter="GetTreatAsRange", Category="Visibility", meta=(DisplayName="Keep Visible", AllowPrivateAccess="true"))
 	bool bTreatAsRange = false;
 
 	/** If true, will hide the child index range instead of showing. */

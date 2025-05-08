@@ -227,7 +227,7 @@ void UActorModifierCoreEditorStackCustomization::CustomizeItemHeader(const FOper
 		// Item keyword for search
 		UActorModifierCoreBase* Modifier = InItem->Get<UActorModifierCoreBase>(0);
 
-		const TSet<FString> SearchKeywords
+		TSet<FString> SearchKeywords
 		{
 			Modifier->GetModifierName().ToString(),
 			Modifier->GetModifierCategory().ToString()
@@ -237,11 +237,12 @@ void UActorModifierCoreEditorStackCustomization::CustomizeItemHeader(const FOper
 		FLinearColor ModifierColor = FLinearColor::Transparent;
 		FText ModifierTooltip = FText::GetEmpty();
 
-		ModifierSubsystem->ProcessModifierMetadata(Modifier->GetModifierName(), [&ModifierIcon, &ModifierColor, &ModifierTooltip](const FActorModifierCoreMetadata& InMetadata)
+		ModifierSubsystem->ProcessModifierMetadata(Modifier->GetModifierName(), [&SearchKeywords, &ModifierIcon, &ModifierColor, &ModifierTooltip](const FActorModifierCoreMetadata& InMetadata)
 		{
 			ModifierIcon = InMetadata.GetIcon();
 			ModifierColor = InMetadata.GetColor();
 			ModifierTooltip = InMetadata.GetDescription();
+			SearchKeywords.Add(InMetadata.GetDisplayName().ToString());
 			return true;
 		});
 

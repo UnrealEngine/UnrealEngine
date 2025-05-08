@@ -14,9 +14,11 @@ UENUM(BlueprintType)
 enum class EAvaTranslucentPriorityModifierMode : uint8
 {
 	/** The closer you are from the camera based on camera forward axis, the higher your sort priority will be */
-	AutoCameraDistance,
+	AutoCameraDistance          UMETA(DisplayName = "Camera Distance"),
 	/** The higher you are in the outline tree, the higher your sort priority will be */
-	AutoOutlinerTree,
+	AutoOutlinerTree            UMETA(DisplayName = "Outliner Top First"),
+	/** The lower you are in the outline tree, the higher your sort priority will be */
+	AutoOutlinerTreeInverted    UMETA(DisplayName = "Outliner Bottom First"),
 	/** Set it yourself */
 	Manual
 };
@@ -29,19 +31,19 @@ class UAvaTranslucentPriorityModifier : public UActorModifierArrangeBaseModifier
 	friend class UAvaTranslucentPriorityModifierShared;
 
 public:
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentSortPriority")
     AVALANCHEMODIFIERS_API void SetMode(EAvaTranslucentPriorityModifierMode InMode);
 
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentSortPriority")
     EAvaTranslucentPriorityModifierMode GetMode() const
     {
 	    return Mode;
     }
 
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentSortPriority")
 	AVALANCHEMODIFIERS_API void SetCameraActor(ACameraActor* InCameraActor);
 
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentSortPriority")
 	ACameraActor* GetCameraActor() const
 	{
 		return CameraActorWeak.Get();
@@ -54,37 +56,37 @@ public:
 		return CameraActorWeak;
 	}
 
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentSortPriority")
     AVALANCHEMODIFIERS_API void SetSortPriority(int32 InSortPriority);
 
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentSortPriority")
     int32 GetSortPriority() const
     {
 	    return SortPriority;
     }
 
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentSortPriority")
 	AVALANCHEMODIFIERS_API void SetSortPriorityOffset(int32 InOffset);
 
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentSortPriority")
 	int32 GetSortPriorityOffset() const
 	{
 		return SortPriorityOffset;
 	}
 
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentSortPriority")
 	AVALANCHEMODIFIERS_API void SetSortPriorityStep(int32 InStep);
 
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentSortPriority")
 	int32 GetSortPriorityStep() const
 	{
 		return SortPriorityStep;
 	}
 
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|TranslucentSortPriority")
 	AVALANCHEMODIFIERS_API void SetIncludeChildren(bool bInIncludeChildren);
 
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentPriority")
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|TranslucentSortPriority")
 	bool GetIncludeChildren() const
 	{
 		return bIncludeChildren;
@@ -134,27 +136,27 @@ protected:
 	ACameraActor* GetDefaultCameraActor() const;
 
 	/** The sort mode we are currently in */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TranslucentPriority", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TranslucentSortPriority", meta=(DisplayName="Sort Mode", AllowPrivateAccess="true"))
 	EAvaTranslucentPriorityModifierMode Mode = EAvaTranslucentPriorityModifierMode::Manual;
 
 	/** The camera actor to compute the distance from */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TranslucentPriority", meta=(DisplayName="CameraActor", EditCondition="Mode == EAvaTranslucentPriorityModifierMode::AutoCameraDistance", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TranslucentSortPriority", meta=(DisplayName="Camera Actor", EditCondition="Mode == EAvaTranslucentPriorityModifierMode::AutoCameraDistance", AllowPrivateAccess="true"))
 	TWeakObjectPtr<ACameraActor> CameraActorWeak = nullptr;
 
 	/** The sort priority that will be set on the primitive component for manual mode */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TranslucentPriority", meta=(EditCondition="Mode == EAvaTranslucentPriorityModifierMode::Manual", EditConditionHides, AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="TranslucentSortPriority", meta=(EditCondition="Mode == EAvaTranslucentPriorityModifierMode::Manual", EditConditionHides, AllowPrivateAccess="true"))
 	int32 SortPriority = 0;
 
 	/** Sort priority offset shared across all modifiers in this same level */
-	UPROPERTY(Transient, EditInstanceOnly, Setter, Getter, Category="TranslucentPriority", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(Transient, EditInstanceOnly, Setter, Getter, Category="TranslucentSortPriority", meta=(AllowPrivateAccess="true"))
 	int32 SortPriorityOffset = 0;
 
 	/** Sort priority incremental step shared across all modifiers in this same level */
-	UPROPERTY(Transient, EditInstanceOnly, Setter, Getter, Category="TranslucentPriority", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(Transient, EditInstanceOnly, Setter, Getter, Category="TranslucentSortPriority", meta=(AllowPrivateAccess="true"))
 	int32 SortPriorityStep = 1;
 
 	/** If true, will include children too and update their sort priority */
-	UPROPERTY(EditInstanceOnly, Setter="SetIncludeChildren", Getter="GetIncludeChildren", Category="TranslucentPriority", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetIncludeChildren", Getter="GetIncludeChildren", Category="TranslucentSortPriority", meta=(AllowPrivateAccess="true"))
 	bool bIncludeChildren = true;
 
 	/** The components this modifier is managing */
