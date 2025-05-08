@@ -4,7 +4,7 @@
 
 #include "Containers/ContainersFwd.h"
 #include "Math/MathFwd.h"
-#include "BoneIndices.h"
+#include "LODPose.h"
 
 class USkinnedMeshComponent;
 
@@ -17,9 +17,7 @@ struct FSkinnedMeshComponentExtensions
 	// Converts local to component space, flips buffers, updates bounds and dispatches to renderer
 	static ANIMNEXT_API void CompleteAndDispatch(
 		USkinnedMeshComponent* InComponent,
-		TConstArrayView<FBoneIndexType> InParentIndices,
-		TConstArrayView<FBoneIndexType> InRequiredBoneIndices,
-		TConstArrayView<FTransform> InLocalSpaceTransforms,
+		const UE::AnimNext::FLODPoseHeap& InLODPose,
 		TUniqueFunction<void(USkinnedMeshComponent*)>&& InGameThreadCallback);
 };
 

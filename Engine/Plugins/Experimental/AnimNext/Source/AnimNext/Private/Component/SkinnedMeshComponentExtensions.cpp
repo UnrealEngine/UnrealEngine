@@ -18,11 +18,87 @@ namespace UE::Anim::Private
 namespace UE::Anim
 {
 
+void ConvertLocalSpaceToComponentSpace(
+	const USkinnedMeshComponent* InComponent,
+	const UE::AnimNext::FLODPoseHeap& InLODPose,
+	TArrayView<FTransform> OutComponentSpaceTransforms)
+{
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_ConvertLocalSpaceToComponentSpace);
+
+	const UE::AnimNext::FReferencePose& RefPose = InLODPose.GetRefPose();
+
+	const TArrayView<const FBoneIndexType> MeshBoneIndexToParentMeshBoneIndexMap = RefPose.GetMeshBoneIndexToParentMeshBoneIndexMap();
+	const TArrayView<const FBoneIndexType> LODBoneIndexToMeshBoneIndexMap = RefPose.GetLODBoneIndexToMeshBoneIndexMap(InLODPose.LODLevel);
+
+	checkf(LODBoneIndexToMeshBoneIndexMap.Num() == InLODPose.GetNumBones(), TEXT("Buffer mismatch: %d:%d"), LODBoneIndexToMeshBoneIndexMap.Num(), InLODPose.GetNumBones());
+	checkf(MeshBoneIndexToParentMeshBoneIndexMap.Num() == OutComponentSpaceTransforms.Num(), TEXT("Buffer mismatch: %d:%d"), MeshBoneIndexToParentMeshBoneIndexMap.Num(), OutComponentSpaceTransforms.Num());
+
+	const int32 NumPoseLODBones = InLODPose.GetNumBones();
+	const FBoneIndexType* RESTRICT MeshBoneIndexToParentMeshBoneIndexMapPtr = MeshBoneIndexToParentMeshBoneIndexMap.GetData();
+	const FBoneIndexType* RESTRICT LODBoneIndexToMeshBoneIndexMapPtr = LODBoneIndexToMeshBoneIndexMap.GetData();
+	FTransform* RESTRICT ComponentSpaceData = OutComponentSpaceTransforms.GetData();
+
+	// First bone (if we have one) is always root bone, and it doesn't have a parent.
+	{
+		check(LODBoneIndexToMeshBoneIndexMap[0] == 0);
+		OutComponentSpaceTransforms[0] = InLODPose.LocalTransformsView[0];
+	}
+
+	for (int32 LODBoneIndex = 1; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
+	{
+		const FTransform LocalSpaceTransform = InLODPose.LocalTransformsView[LODBoneIndex];
+
+		const FBoneIndexType MeshBoneIndex = LODBoneIndexToMeshBoneIndexMapPtr[LODBoneIndex];
+		const FBoneIndexType ParentMeshBoneIndex = MeshBoneIndexToParentMeshBoneIndexMapPtr[MeshBoneIndex];
+
+		const FTransform* RESTRICT ParentComponentSpaceTransform = ComponentSpaceData + ParentMeshBoneIndex;
+
+		FTransform* RESTRICT ComponentSpaceTransform = ComponentSpaceData + MeshBoneIndex;
+
+		FTransform::Multiply(ComponentSpaceTransform, &LocalSpaceTransform, ParentComponentSpaceTransform);
+
+		ComponentSpaceTransform->NormalizeRotation();
+
+		checkSlow(ComponentSpaceTransform->IsRotationNormalized());
+		checkSlow(!ComponentSpaceTransform->ContainsNaN());
+	}
+
+	const int32 MeshLOD = InComponent->GetPredictedLODLevel();
+	if (MeshLOD < InLODPose.LODLevel)
+	{
+		// If we evaluate the animation with lower quality than the visual mesh, we might
+		// have some transforms that we didn't compute. We'll grab the reference pose for them.
+		const TArrayView<const FBoneIndexType> LODBoneIndexToMeshBoneIndexMapForMeshLOD = RefPose.GetLODBoneIndexToMeshBoneIndexMap(MeshLOD);
+
+		const int32 NumMeshLODBones = LODBoneIndexToMeshBoneIndexMapForMeshLOD.Num();
+		check(NumPoseLODBones <= NumMeshLODBones);
+
+		const FBoneIndexType* RESTRICT LODBoneIndexToMeshBoneIndexMapForMeshLODPtr = LODBoneIndexToMeshBoneIndexMapForMeshLOD.GetData();
+
+		for (int32 LODBoneIndex = NumPoseLODBones; LODBoneIndex < NumMeshLODBones; ++LODBoneIndex)
+		{
+			const FTransform LocalSpaceTransform = RefPose.GetRefPoseTransform(LODBoneIndex);
+
+			const FBoneIndexType MeshBoneIndex = LODBoneIndexToMeshBoneIndexMapForMeshLODPtr[LODBoneIndex];
+			const FBoneIndexType ParentMeshBoneIndex = MeshBoneIndexToParentMeshBoneIndexMapPtr[MeshBoneIndex];
+
+			const FTransform* RESTRICT ParentComponentSpaceTransform = ComponentSpaceData + ParentMeshBoneIndex;
+
+			FTransform* RESTRICT ComponentSpaceTransform = ComponentSpaceData + MeshBoneIndex;
+
+			FTransform::Multiply(ComponentSpaceTransform, &LocalSpaceTransform, ParentComponentSpaceTransform);
+
+			ComponentSpaceTransform->NormalizeRotation();
+
+			checkSlow(ComponentSpaceTransform->IsRotationNormalized());
+			checkSlow(!ComponentSpaceTransform->ContainsNaN());
+		}
+	}
+}
+
 void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 	USkinnedMeshComponent* InComponent,
-	TConstArrayView<FBoneIndexType> InParentIndices,
-	TConstArrayView<FBoneIndexType> InRequiredBoneIndices,
-	TConstArrayView<FTransform> InLocalSpaceTransforms,
+	const UE::AnimNext::FLODPoseHeap& InLODPose,
 	TUniqueFunction<void(USkinnedMeshComponent*)>&& InGameThreadCallback)
 {
 	bool bNeedsChildTransformUpdate = false;
@@ -31,7 +107,7 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 	TArrayView<FTransform> ComponentSpaceTransforms = InComponent->GetEditableComponentSpaceTransforms();
 	if (ComponentSpaceTransforms.Num() > 0)
 	{
-		UE::AnimNext::FGenerationTools::ConvertLocalSpaceToComponentSpace(InParentIndices, InLocalSpaceTransforms, InRequiredBoneIndices, ComponentSpaceTransforms);
+		ConvertLocalSpaceToComponentSpace(InComponent, InLODPose, ComponentSpaceTransforms);
 
 		// Flag buffer for flip
 		InComponent->bNeedToFlipSpaceBaseBuffers = true;

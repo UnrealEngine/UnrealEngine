@@ -74,39 +74,6 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	FMemMark MemMark(FMemStack::Get());
 	USkinnedMeshComponent::FRenderStateLockScope LockScope(OutputComponent);
 
-	// TODO: The LOD level we got here is not guaranteed to be stable. We should find another way to get/bind the skeletal mesh component's LOD level.
-	const int32 SkeletalMeshComponentLODLevel = OutputComponent->GetPredictedLODLevel();
-	const int32 PoseLODLevel = Pose.LODPose.LODLevel;
-
-	const TArrayView<const FBoneIndexType> PoseBoneToMeshBoneIndexMap = RefPose.GetLODBoneIndexToMeshBoneIndexMap(SkeletalMeshComponentLODLevel);
-
-	TArray<FTransform, TMemStackAllocator<>> LocalSpaceTransforms;
-
-	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
-	LocalSpaceTransforms.SetNumUninitialized(RefSkeleton.GetNum());
-
-#if UE_ENABLE_POSE_DEBUG_FILL
-	FMemory::Memset(LocalSpaceTransforms.GetData(), 0xCD, sizeof(FTransform) * LocalSpaceTransforms.Num());
-#endif
-
-	// Did we evaluate animation with lower quality than the visual mesh?
-	if (SkeletalMeshComponentLODLevel < PoseLODLevel)
-	{
-		// The given pose is missing transforms that the visual representation needs, initialize these with the reference pose.
-		const int32 NumPoseBones = Pose.LODPose.LocalTransforms.Num();
-		const int32 NumSkeletalMeshBones = PoseBoneToMeshBoneIndexMap.Num();
-
-		const TArray<FTransform>& MeshBindPose = RefSkeleton.GetRefBonePose();
-
-		for (int32 PoseBoneIndex = NumPoseBones; PoseBoneIndex < NumSkeletalMeshBones; ++PoseBoneIndex)
-		{
-			const int32 MeshBoneIndex = PoseBoneToMeshBoneIndexMap[PoseBoneIndex];
-
-			// We write to the mesh bone index (remapped index) directly since it won't be written below
-			LocalSpaceTransforms[MeshBoneIndex] = MeshBindPose[MeshBoneIndex];
-		}
-	}
-
 	FBlendedHeapCurve PrevCurves;
 
 	// Clear our curves and attributes or we'll have leftovers from our last write.
@@ -114,9 +81,6 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	Swap(PrevCurves, OutputComponent->AnimCurves);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	OutputComponent->GetEditableCustomAttributes().Empty();
-
-	// Map LOD pose into local-space scratch buffer
-	FGenerationTools::RemapPose(Pose.LODPose, LocalSpaceTransforms);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OutputComponent->AnimCurves.CopyFrom(Pose.Curves);
@@ -233,8 +197,6 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	// Convert and dispatch to renderer
 	UE::Anim::FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 		OutputComponent,
-		RefPose.GetMeshBoneIndexToParentMeshBoneIndexMap(),
-		PoseBoneToMeshBoneIndexMap, // Based on the LOD level of the skeletal mesh component
-		LocalSpaceTransforms,
+		Pose.LODPose,
 		MoveTemp(GameThreadCallback));
 }
