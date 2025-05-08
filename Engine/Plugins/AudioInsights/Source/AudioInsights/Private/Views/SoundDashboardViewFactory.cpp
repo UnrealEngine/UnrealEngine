@@ -1968,6 +1968,11 @@ namespace UE::Audio::Insights
 				}
 
 				const FSoundDashboardEntry& SelectedSoundEntry = CastEntry(*SelectedEntry);
+				if (SelectedSoundEntry.PinnedEntryType != FSoundDashboardEntry::EPinnedEntryType::PinnedCopy)
+				{
+					return false;
+				}
+
 				return OriginalChildSoundEntry.PlayOrder == SelectedSoundEntry.PlayOrder;
 			});
 
