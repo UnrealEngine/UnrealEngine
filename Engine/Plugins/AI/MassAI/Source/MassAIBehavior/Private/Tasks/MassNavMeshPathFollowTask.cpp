@@ -44,6 +44,7 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 	
 	if (!NavData || !TargetLocation.EndOfPathPosition.IsSet())
 	{
+		MASSBEHAVIOR_LOG(Warning, TEXT("%s"), !NavData ? TEXT("Invalid NavData") : TEXT("EndOfPathPosition not set") );
 		return false;
 	}
 		
@@ -124,6 +125,9 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 	
 		return true;
 	}
+
+	MASSBEHAVIOR_LOG(Warning, TEXT("Failed to find a path, result: %s (start: %s, end: %s"),
+		 *UEnum::GetValueAsString(Result.Result), *Query.StartLocation.ToCompactString(), *Query.EndLocation.ToCompactString());
 	
 	return false;
 }
@@ -166,7 +170,7 @@ EStateTreeRunStatus FMassNavMeshPathFollowTask::EnterState(FStateTreeExecutionCo
 		
 	if (!RequestPath(Context, InstanceData.TargetLocation))
 	{
-		MASSBEHAVIOR_LOG(Error, TEXT("Failed to request path."));
+		MASSBEHAVIOR_LOG(Warning, TEXT("Failed to request path."));
 		return EStateTreeRunStatus::Failed;
 	}
 
