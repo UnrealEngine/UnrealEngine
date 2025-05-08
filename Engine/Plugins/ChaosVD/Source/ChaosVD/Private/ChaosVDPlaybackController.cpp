@@ -949,6 +949,27 @@ void FChaosVDPlaybackController::UpdateTrackVisibility(EChaosVDTrackType Type, i
 	}
 }
 
+bool FChaosVDPlaybackController::IsTrackVisible(EChaosVDTrackType Type, int32 TrackID)
+{
+	switch (Type)
+    {
+    	case EChaosVDTrackType::Solver:
+    		{
+    			if (const TSharedPtr<FChaosVDScene> ScenePtr = SceneToControl.Pin())
+    			{
+    				if (AChaosVDSolverInfoActor* SolverActorInfo = ScenePtr->GetSolverInfoActor(TrackID))
+    				{
+    					return SolverActorInfo->IsVisible();
+    				}
+    			}
+    		return false;
+    		}
+    	case EChaosVDTrackType::Game:
+    	default:
+    			return ensure(false);	
+    }
+}
+
 void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybackButtonsID ButtonID, const TSharedRef<const FChaosVDTrackInfo>& InTrackInfoRef, FGuid Instigator)
 {
 	if (!IsRecordingLoaded())

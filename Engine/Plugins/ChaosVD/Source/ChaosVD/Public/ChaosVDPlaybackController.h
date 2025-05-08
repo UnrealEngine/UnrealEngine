@@ -336,6 +336,14 @@ public:
 	void UpdateTrackVisibility(EChaosVDTrackType Type, int32 TrackID, bool bNewVisibility);
 
 	/**
+	 * Return the current visibility state of the specified track
+	 * @param Type Type of the track (Game or Solver)
+	 * @param TrackID ID of the track
+	 * @return true if the track is visible
+	 */
+	bool IsTrackVisible(EChaosVDTrackType Type, int32 TrackID);
+
+	/**
 	 * Handles an external playback control input (usually from the UI) for a frame
 	 * @param ButtonID ID determinig the playback action
 	 * @param InTrackInfoRef RefPtr to the track the actions should be applied to

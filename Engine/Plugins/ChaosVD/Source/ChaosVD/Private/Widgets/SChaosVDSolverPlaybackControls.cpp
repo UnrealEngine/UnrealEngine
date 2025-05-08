@@ -376,6 +376,7 @@ void SChaosVDSolverPlaybackControls::RegisterNewController(TWeakPtr<FChaosVDPlay
 	{
 		if (TSharedPtr<FChaosVDScene> Scene = NewPlaybackControllerPtr->GetControllerScene().Pin())
 		{
+			bIsVisible = NewPlaybackControllerPtr->IsTrackVisible(SolverTrackInfoRef->TrackType, SolverTrackInfoRef->TrackID);
 			Scene->OnSolverVisibilityUpdated().AddRaw(this, &SChaosVDSolverPlaybackControls::HandleSolverVisibilityChanged);
 		}
 	}

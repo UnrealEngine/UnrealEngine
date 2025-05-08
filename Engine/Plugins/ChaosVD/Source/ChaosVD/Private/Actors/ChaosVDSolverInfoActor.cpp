@@ -48,6 +48,8 @@ void AChaosVDSolverInfoActor::SetScene(TWeakPtr<FChaosVDScene> InScene)
 	if (TSharedPtr<FChaosVDScene> ScenePtr = InScene.Pin())
 	{
 		RegisterSelectionSetObject(ScenePtr->GetElementSelectionSet());
+
+		ScenePtr->OnSolverVisibilityUpdated().Broadcast(SolverDataID, IsVisible());
 	}
 
 	TInlineComponentArray<UChaosVDSolverDataComponent*> SolverDataComponents(this);
