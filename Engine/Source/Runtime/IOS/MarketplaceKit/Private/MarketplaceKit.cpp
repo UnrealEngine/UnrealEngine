@@ -187,6 +187,21 @@ FString FMarketplaceKitModule::GetMarketplaceBundleIdStatic()
 	return FString();
 }
 
+bool FMarketplaceKitModule::IsTestFlight() const
+{
+	CacheValue();
+	return CachedType == EMarketplaceType::TestFlight;
+}
+
+bool FMarketplaceKitModule::IsTestFlightStatic()
+{
+	if (FMarketplaceKitModule* MarketplaceKitModule = FModuleManager::LoadModulePtr<FMarketplaceKitModule>(TEXT("MarketplaceKit")))
+	{
+		return MarketplaceKitModule->IsTestFlight();
+	}
+	return false;
+}
+
 void FMarketplaceKitModule::CacheValue()
 {
 	if (bCachedTypeValid)

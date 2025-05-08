@@ -39,7 +39,7 @@ public:
 	static FString GetCurrentTypeAsStringStatic();
 
 	/* When installed from TestFlight, GetCurrentType etc above can return an emulated value for EMarketplaceType. If you _really_ need to know if you're running from TestFlight, this will tell you. */
-	bool IsTestFlight();
+	bool IsTestFlight() const;
 	static bool IsTestFlightStatic();
 
 private:
