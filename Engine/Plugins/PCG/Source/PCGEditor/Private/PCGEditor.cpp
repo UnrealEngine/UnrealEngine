@@ -652,7 +652,8 @@ void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager
 		.SetGroup(WorkspaceMenuCategoryRef);
 
 	InTabManager->RegisterTabSpawner(FPCGEditor_private::UserParamsID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_UserParams))
-		.SetDisplayName(FPCGEditor_private::UserParamsTabName);
+		.SetDisplayName(FPCGEditor_private::UserParamsTabName)
+		.SetGroup(WorkspaceMenuCategoryRef);
 
 	InTabManager->RegisterTabSpawner(FPCGEditor_private::ViewportID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 0))
 		.SetDisplayName(LOCTEXT("ViewportTab1", "Data Viewport 1"))
