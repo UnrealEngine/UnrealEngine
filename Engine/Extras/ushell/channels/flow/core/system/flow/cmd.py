@@ -252,8 +252,10 @@ class Cmd(_flick.Cmd, _ArgOverrider):
     def get_exec_context(self):
         return _ExecContext()
 
-    @staticmethod
-    def summarise(main_method):
+    @classmethod
+    def summarise(cls, main_method):
+        cls.nosummary = Opt(False, "Do not print the result/time summary tail")
+
         import time
         import datetime
 
@@ -270,9 +272,12 @@ class Cmd(_flick.Cmd, _ArgOverrider):
 
             return result
 
-        def begin(*args, **kwargs):
+        def begin(self, *args, **kwargs):
+            if self.args.nosummary:
+                return main_method(self, *args, **kwargs)
+
             start_time = time.time()
-            result = main_method(*args, **kwargs)
+            result = main_method(self, *args, **kwargs)
             if getattr(result, "cr_code", None):
                 async def inner(result):
                     result = await result
@@ -280,4 +285,5 @@ class Cmd(_flick.Cmd, _ArgOverrider):
                 return inner(result)
 
             return finish(start_time, result)
+
         return begin

@@ -381,13 +381,15 @@ class _Engine(_UfsNode):
         }
 
         build_version_path = self._dir / "Build/Build.version"
-        if build_version_path.is_file():
-            with build_version_path.open() as x:
-                try:
-                    import json
-                    ret.update(json.load(x))
-                except:
-                    pass
+        if not build_version_path.is_file():
+            return ret
+
+        with build_version_path.open() as x:
+            try:
+                import json
+                ret.update(json.load(x))
+            except:
+                pass
 
         return ret
 

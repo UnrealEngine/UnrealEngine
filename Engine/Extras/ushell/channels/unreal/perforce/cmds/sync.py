@@ -25,7 +25,8 @@ class Sync(_SyncBase):
     """ Syncs the current project and engine directories to the given changelist
     (or latest if none is provided). If the '--all' option is specified then the
     branch will be searched locally for existing .uproject files, scheduling each
-    one to be synced.
+    one to be synced. Specifying 'have' as the chagelist to sync will use the
+    same value as returned by '.info'.
 
     The sync can be filtered with a .p4sync.txt file. Lines prefixed with a '-'
     (e.g. "-.../SootySweep/...") will be excluded from the sync and anything
@@ -42,14 +43,15 @@ class Sync(_SyncBase):
         -.../Android/...
         -/Engine/Source/...
         -*.uasset """
-    changelist = unrealcmd.Arg(-1, "The changelist to sync to ('now' if unspecified)")
+    changelist = unrealcmd.Arg("", "The changelist to sync to ('now' if unspecified)")
     noresolve  = unrealcmd.Opt(False, "Do not run 'p4 resolve -am' after syncing")
     dryrun     = unrealcmd.Opt(False, "Only pretend to do the sync")
     all        = unrealcmd.Opt(False, "Sync all the branch's projects found locally")
     addprojs   = unrealcmd.Opt("", "Comma-separated names of additional projects to sync")
     clobber    = unrealcmd.Opt(False, "Clobber writable files when syncing")
-    nosummary  = unrealcmd.Opt(False, "Do not print the result-time summary at the end")
     echo       = unrealcmd.Opt(False, "Echo depot paths as they are synced")
+
+    complete_changelist = ("have", )
 
     def complete_addprojs(self, prefix):
         # Fake a _local_root
@@ -72,16 +74,10 @@ class Sync(_SyncBase):
         return (x.stem for x in  branch.read_projects())
 
     @unrealcmd.Cmd.summarise
-    def _main_summarised(self):
-        return self._main_impl()
-
     def main(self):
         self._client_spec_restore = None
         try:
-            if self.args.nosummary:
-                return self._main_impl()
-            else:
-                return self._main_summarised()
+            return self._main_impl()
         finally:
             try:
                 if self._client_spec_restore:
@@ -215,11 +211,28 @@ class Sync(_SyncBase):
                 print(uproj_path.stem)
                 syncer.add_path(str(uproj_path.parent) + "/...")
 
+    def _get_have_cl(self):
+        ue_context = self._try_get_unreal_context()
+        if not ue_context or ue_context.get_branch() is None:
+            raise EnvironmentError("No UE branch found - cannot determine 'have' changelist")
+
+        engine = ue_context.get_engine()
+        info = engine.get_info()
+        ret = int(info["Changelist"])
+        if ret <= 0:
+            raise ValueError(f"Unexpected branch changelist '{ret}'")
+
+        return ret
+
     def _main_impl(self):
         self._setup()
 
         # Determine the changelist to sync
         sync_cl = self.args.changelist
+        if sync_cl == "have":
+            sync_cl = self._get_have_cl()
+
+        sync_cl = int(sync_cl or 0)
         if sync_cl < 0:
             sync_cl = int(P4.changes(self._branch_root + "...", m=1).change)
 
