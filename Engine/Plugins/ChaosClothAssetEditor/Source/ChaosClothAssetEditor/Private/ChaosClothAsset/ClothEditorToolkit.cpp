@@ -1218,7 +1218,7 @@ void FChaosClothAssetEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>&
 							}
 						}
 						SelectedDataflowNode = Node->GetDataflowNode();
-						SelectedDataflowNodeGuid = SelectedDataflowNode->GetGuid();
+						SelectedDataflowNodeGuid = SelectedDataflowNode ? SelectedDataflowNode->GetGuid() : FGuid();
 
 						if (SelectedDataflowNode)
 						{
