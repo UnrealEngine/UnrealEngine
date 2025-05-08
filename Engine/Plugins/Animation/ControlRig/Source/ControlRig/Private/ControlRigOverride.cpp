@@ -659,8 +659,10 @@ bool FControlRigOverrideValue::SetFromString(const FString& InValue, const FCont
 			TArray<uint8, TAlignedHeapAllocator<16>> TempDataArray;
 			void* TempDataPtr = AllocateDataIfRequired(TempDataArray); 
 
-			// first try to import the string value using the property
-			FControlRigOverrideValueErrorPipe ErrorPipe(ELogVerbosity::Warning, InReportFunction);
+			// first try to import the string value using the property.
+			// we need to react to any message coming in from the import since missing parentheses for
+			// example are reported at verbosity level Log.
+			FControlRigOverrideValueErrorPipe ErrorPipe(ELogVerbosity::Log, InReportFunction);
 			LeafProperty->ImportText_Direct(*InValue, TempDataPtr, nullptr, PPF_None, &ErrorPipe);
 			if(ErrorPipe.GetNumErrors() == 0)
 			{
