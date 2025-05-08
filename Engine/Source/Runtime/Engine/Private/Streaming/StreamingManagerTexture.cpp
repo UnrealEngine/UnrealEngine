@@ -1030,6 +1030,9 @@ void FRenderAssetStreamingManager::AddStreamingRenderAsset(UStreamableRenderAsse
  */
 void FRenderAssetStreamingManager::RemoveStreamingRenderAsset( UStreamableRenderAsset* RenderAsset )
 {
+	// FSimpleStreamableAssetManager::UnregisterAsset can be called outside critical Section
+	FSimpleStreamableAssetManager::UnregisterAsset(RenderAsset);
+	
 	FScopeLock ScopeLock(&CriticalSection);
 	LLM_SCOPE(ELLMTag::StreamingManager);
 #if LLM_ALLOW_ASSETS_TAGS
@@ -2727,12 +2730,8 @@ bool FRenderAssetStreamingManager::HandleStreamingManagerMemoryCommand( const TC
 			MemSize += LevelManager->GetAllocatedSize();
 		}
 	}
-
-	if (FSimpleStreamableAssetManager::IsEnabled())
-	{
-		FSimpleStreamableAssetManager::FScopedLock SimpleScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), FSimpleStreamableAssetManager::IsEnabled());
-		MemSize += FSimpleStreamableAssetManager::GetAllocatedSize();
-	}
+	
+	MemSize += FSimpleStreamableAssetManager::GetAllocatedSize();
 
 	Ar.Logf(TEXT("StreamingManagerTexture: %.2f KB used"), MemSize / 1024.0f);
 

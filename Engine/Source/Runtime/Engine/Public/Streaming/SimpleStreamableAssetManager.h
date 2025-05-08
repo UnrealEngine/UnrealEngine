@@ -14,6 +14,8 @@ struct FStreamingViewInfoExtra;
 struct FRenderAssetStreamingSettings;
 struct FBounds4;
 
+#define SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER !(UE_BUILD_SHIPPING)
+
 template<typename T, uint32 N>
 struct TLocklessStaticStorage
 {
@@ -149,14 +151,16 @@ public:
 	
 	struct FUnregister
 	{
+		TSharedPtr<int32, ESPMode::ThreadSafe> ObjectRegistrationIndex{};
+		
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
 		union
 		{
 			UPTRINT ObjectKey = 0;
 			const FPrimitiveSceneProxy* SceneProxy_ForDebug;
 		};
-		TSharedPtr<int32, ESPMode::ThreadSafe> ObjectRegistrationIndex{};
-
-
+#endif
+		
 		FUnregister() = default;
 		FUnregister(const FUnregister&) = default;
 		FUnregister& operator=(const FUnregister&) = default;
@@ -165,21 +169,24 @@ public:
 
 		template<typename TObject>
 		FUnregister(const TObject* Object)
-			: ObjectKey(reinterpret_cast<UPTRINT>(Object))
-			, ObjectRegistrationIndex(Object->SimpleStreamableAssetManagerIndex)
+			: ObjectRegistrationIndex(Object->SimpleStreamableAssetManagerIndex)
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
+			, ObjectKey(reinterpret_cast<UPTRINT>(Object))
+#endif
 		{}
 	};
 
 	struct FUpdate
 	{
+		TSharedPtr<int32, ESPMode::ThreadSafe> ObjectRegistrationIndex{};
+		FBoxSphereBounds ObjectBounds{};
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
 		union
 		{
 			UPTRINT ObjectKey = 0;
 			const FPrimitiveSceneProxy* SceneProxy_ForDebug;
 		};
-
-		TSharedPtr<int32, ESPMode::ThreadSafe> ObjectRegistrationIndex{};
-		FBoxSphereBounds ObjectBounds{};
+#endif
 		float MinDistance = 0.0f;
 		float MaxDistance = FLT_MAX;
 		float LastRenderedTime = -1000.0f;
@@ -196,9 +203,11 @@ public:
 			const TSharedPtr<int32, ESPMode::ThreadSafe>& InObjectRegistrationIndex,
 			const FBoxSphereBounds& InBounds,
 			const float InMinDistance, const float InMaxDistance, const float InLastRenderedTime, bool InForceMipStreaming)
-				: ObjectKey(reinterpret_cast<UPTRINT>(InObject))
-				, ObjectRegistrationIndex(InObjectRegistrationIndex)
+				: ObjectRegistrationIndex(InObjectRegistrationIndex)
 				, ObjectBounds(InBounds)
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
+				, ObjectKey(reinterpret_cast<UPTRINT>(InObject))
+#endif
 				, MinDistance(InMinDistance)
 				, MaxDistance(InMaxDistance)
 				, LastRenderedTime(InLastRenderedTime)
@@ -240,6 +249,15 @@ public:
 		
 		friend bool operator==(const FAssetBoundElement& A, const FAssetBoundElement& B) { return A.Raw == B.Raw; }
 	};
+
+	struct FAssetRecord
+	{
+		int32 AssetRegistrationIndex = 0;
+#if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER
+		const UStreamableRenderAsset* StreamableRenderAsset_ForDebug = nullptr;
+#endif
+		friend bool operator==(const FAssetRecord& A, const FAssetRecord& B) { return A.AssetRegistrationIndex == B.AssetRegistrationIndex; }
+	};
 private:
 	
 	
@@ -247,7 +265,8 @@ private:
 	ENGINE_API static int32 GUseSimpleStreamableAssetManager;
 	static FSimpleStreamableAssetManager* Instance;
 	FCriticalSection CriticalSection;
-	
+
+	TLocklessGrowingStorage<FAssetRecord> RemovedAssetsRecords;
 	TLocklessGrowingStorage<FRegister> RegisterRecords;
 	TLocklessGrowingStorage<FUnregister> UnregisterRecords;
 	TLocklessGrowingStorage<FUpdate> UpdateRecords;
@@ -258,7 +277,7 @@ private:
 
 	int32 FreeObjectIndexHint = 0;
 	TBitArray<> ObjectUsedIndices;
-	TArray<TSet<UStreamableRenderAsset*>> ObjectRegistrationIndexToAssetProperty;
+	TArray<TSet<FAssetRecord>> ObjectRegistrationIndexToAssetProperty;
 	TArray<TArray<int32>> ObjectRegistrationIndexToBounds4Index;
 
 	void RegisterRecord(FRegister& Record);
@@ -306,8 +325,6 @@ private:
 		const FUpdate& Record,
 		float& MinDistanceSq, float& MinRangeSq, float& MaxRangeSq);
 
-	
-
 	void UpdateTask_Async();
 	
 	void GetAssetReferenceBounds_Impl(const UStreamableRenderAsset* Asset, TArray<FBox>& AssetBoxes) const;
@@ -323,6 +340,8 @@ public:
 	static void Init();
 	static void Shutdown();
 	static void Process();
+	
+	static void UnregisterAsset(UStreamableRenderAsset* InAsset);
 
 	static uint32 GetAllocatedSize();
 
@@ -373,3 +392,4 @@ FSimpleStreamableAssetManager::FRegister::FRegister(const TObject* InObject, con
 }
 
 inline int32 GetTypeHash(const FSimpleStreamableAssetManager::FAssetBoundElement& Object) { return Object.Raw; }
+inline int32 GetTypeHash(const FSimpleStreamableAssetManager::FAssetRecord& Object) { return Object.AssetRegistrationIndex; }

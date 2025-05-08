@@ -179,11 +179,9 @@ void FDoWorkTask::DoWork()
 {
 	LLM_SCOPE(ELLMTag::Textures);
 	TRACE_CPUPROFILER_EVENT_SCOPE(RenderAssetInstanceTask);
-
-	if(FSimpleStreamableAssetManager::IsEnabled())
+	
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSimpleStreamableAssetManager);
-		FSimpleStreamableAssetManager::FScopedLock ScopedLock(FSimpleStreamableAssetManager::GetCriticalSection(), FSimpleStreamableAssetManager::IsEnabled());
 		FSimpleStreamableAssetManager::Process();
 	}
 
