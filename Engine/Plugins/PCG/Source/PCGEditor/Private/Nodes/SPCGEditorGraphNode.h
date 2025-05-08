@@ -49,8 +49,14 @@ private:
 	/** Adds the Hierarchical Generation overlay to the array, displaying the HiGen grid size on the node. */
 	void AddHiGenOverlayWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const;
 
-	/** Adds the "GPU" tag to the node, for . */
+	/** Adds the "GPU" tag to the node to indicate the node will execute on the GPU. */
 	void AddGPUOverlayWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const;
+
+	/** Indicates an upload of data to the GPU occurred as a result of this node. */
+	void AddGPUUploadWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const;
+
+	/** Indicates a readback of data from the GPU occurred as a result of this node. */
+	void AddGPUReadbackWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const;
 
 	/**
 	* Get the border brush for the given combination of grid sizes and enabled state. All a big workaround for FSlateRoundedBoxBrush not respecting

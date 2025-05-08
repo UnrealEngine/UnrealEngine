@@ -227,6 +227,13 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 		UPCGRenderTargetData* RenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
 		RenderTargetData->Initialize(RenderTarget, Context->Transform, Settings->bSkipReadbackToCPU);
 		BaseTextureData = RenderTargetData;
+
+#if WITH_EDITOR
+		if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+		{
+			Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
+		}
+#endif // WITH_EDITOR
 	}
 	else
 	{
@@ -255,6 +262,13 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 			const bool bForceEditorOnlyCPUSampling = Settings->bForceEditorOnlyCPUSampling;
 #else
 			const bool bForceEditorOnlyCPUSampling = false;
+#endif
+
+#if WITH_EDITOR
+			if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+			{
+				Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
+			}
 #endif
 
 			if (!TextureData->Initialize(Texture, TextureArrayIndex, Context->Transform, bForceEditorOnlyCPUSampling, Settings->bSkipReadbackToCPU))

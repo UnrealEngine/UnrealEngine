@@ -76,6 +76,12 @@ public:
 	void SetIsCulledFromExecution(bool bInIsCulledFromExecution) { bIsCulledFromExecution = bInIsCulledFromExecution; }
 	bool IsCulledFromExecution() const { return bIsCulledFromExecution; }
 
+	void SetTriggeredGPUUpload(bool bInTriggeredGPUUpload) { bTriggeredGPUUpload = bInTriggeredGPUUpload; }
+	bool GetTriggeredGPUUpload() const { return bTriggeredGPUUpload; }
+
+	void SetTriggeredGPUReadback(bool bInTriggeredGPUReadback) { bTriggeredGPUReadback = bInTriggeredGPUReadback; }
+	bool GetTriggeredGPUReadback() const { return bTriggeredGPUReadback; }
+
 	/** Increase deferred reconstruct counter, calls to ReconstructNode will flag reconstruct to happen when count hits zero */
 	void EnableDeferredReconstruct();
 	/** Decrease deferred reconstruct counter, ReconstructNode will be called if counter hits zero and the node is flagged for reconstruction  */
@@ -86,6 +92,8 @@ public:
 
 	/** If the currently inspected grid size is smaller than the grid size of this node, display transparent. */
 	EPCGChangeType UpdateStructuralVisualization(class UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected, bool bNewlyPlaced = false);
+
+	EPCGChangeType UpdateGPUVisualization(class UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected);
 
 	bool CanUserAddRemoveDynamicInputPins() const;
 
@@ -185,6 +193,9 @@ protected:
 
 	/** Whether this node was culled in the last execution. */
 	bool bIsCulledFromExecution = false;
+
+	bool bTriggeredGPUUpload = false;
+	bool bTriggeredGPUReadback = false;
 
 	/** Bitmask of inactive output pins. Bit N will be set if output pin index N is inactive. */
 	uint64 InactiveOutputPinMask = 0;

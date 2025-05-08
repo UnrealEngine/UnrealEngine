@@ -228,6 +228,12 @@ void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecuti
 			FWriteScopeLock Lock(NodeToStackToInactivePinMaskLock);
 			NodeToStackToInactivePinMask.Reset();
 		}
+
+		{
+			FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+			NodeToStacksTriggeringGPUUploads.Reset();
+			NodeToStacksTriggeringGPUReadbacks.Reset();
+		}
 	}
 }
 
@@ -238,6 +244,42 @@ bool FPCGGraphExecutionInspection::HasNodeProducedData(const UPCGNode* InNode, c
 	const TSet<FPCGStack>* StacksThatProducedData = NodeToStacksThatProducedData.Find(InNode);
 
 	return StacksThatProducedData && StacksThatProducedData->Contains(Stack);
+}
+
+void FPCGGraphExecutionInspection::NotifyGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack* InStack) const
+{
+	if (!ensure(InNode) || !ensure(InStack))
+	{
+		return;
+	}
+
+	FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	NodeToStacksTriggeringGPUReadbacks.FindOrAdd(InNode).Add(*InStack);
+}
+
+void FPCGGraphExecutionInspection::NotifyCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack* InStack) const
+{
+	if (!ensure(InNode) || !ensure(InStack))
+	{
+		return;
+	}
+
+	FWriteScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	NodeToStacksTriggeringGPUUploads.FindOrAdd(InNode).Add(*InStack);
+}
+
+bool FPCGGraphExecutionInspection::DidNodeTriggerGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack& Stack) const
+{
+	FReadScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	const TSet<FPCGStack>* FoundStacks = NodeToStacksTriggeringGPUReadbacks.Find(InNode);
+	return FoundStacks && FoundStacks->Contains(Stack);
+}
+
+bool FPCGGraphExecutionInspection::DidNodeTriggerCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack& Stack) const
+{
+	FReadScopeLock Lock(NodeToStacksTriggeringGPUTransfersLock);
+	const TSet<FPCGStack>* FoundStacks = NodeToStacksTriggeringGPUUploads.Find(InNode);
+	return FoundStacks && FoundStacks->Contains(Stack);
 }
 
 void FPCGGraphExecutionInspection::AddReferencedObjects(FReferenceCollector& Collector)

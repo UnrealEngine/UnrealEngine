@@ -72,6 +72,11 @@ public:
 
 	TObjectPtr<const UPCGSettings> GetProducerSettings() const { return ProducerSettings; }
 
+protected:
+#if WITH_EDITOR
+	void NotifyProducerUploadedData(UPCGDataBinding* InBinding);
+#endif
+
 public:
 	int32 GraphBindingIndex = INDEX_NONE;
 	FName OutputPinLabel;

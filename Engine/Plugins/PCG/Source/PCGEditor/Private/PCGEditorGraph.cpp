@@ -142,7 +142,7 @@ void UPCGEditorGraph::ReconstructGraph()
 	}
 
 	// Ensure graph structure visualization is nice and fresh upon opening.
-	UpdateStructuralVisualization(nullptr, nullptr);
+	UpdateVisualizations(nullptr, nullptr);
 }
 
 void UPCGEditorGraph::BeginDestroy()
@@ -178,14 +178,20 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 	CreateLinks(GraphNode, bCreateInbound, bCreateOutbound, PCGNodeToPCGEditorNodeMap);
 }
 
-void UPCGEditorGraph::UpdateStructuralVisualization(UPCGComponent* PCGComponentBeingInspected, const FPCGStack* PCGStackBeingInspected)
+void UPCGEditorGraph::UpdateVisualizations(UPCGComponent* PCGComponentBeingInspected, const FPCGStack* PCGStackBeingInspected)
 {
 	for (UEdGraphNode* EditorNode : Nodes)
 	{
-		UPCGEditorGraphNodeBase* PCGEditorNode = Cast<UPCGEditorGraphNodeBase>(EditorNode);
-		if (PCGEditorNode && PCGEditorNode->UpdateStructuralVisualization(PCGComponentBeingInspected, PCGStackBeingInspected) != EPCGChangeType::None)
+		if (UPCGEditorGraphNodeBase* PCGEditorNode = Cast<UPCGEditorGraphNodeBase>(EditorNode))
 		{
-			PCGEditorNode->ReconstructNode();
+			EPCGChangeType ChangeType = EPCGChangeType::None;
+			ChangeType |= PCGEditorNode->UpdateStructuralVisualization(PCGComponentBeingInspected, PCGStackBeingInspected);
+			ChangeType |= PCGEditorNode->UpdateGPUVisualization(PCGComponentBeingInspected, PCGStackBeingInspected);
+
+			if (ChangeType != EPCGChangeType::None)
+			{
+				PCGEditorNode->ReconstructNode();
+			}
 		}
 	}
 }

@@ -64,7 +64,7 @@ private:
 
 /** Compute Framework Data Provider for reading a landscape. */
 UCLASS()
-class UPCGLandscapeDataProvider : public UComputeDataProvider
+class UPCGLandscapeDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
@@ -76,9 +76,9 @@ public:
 	//~ End UComputeDataProvider Interface
 
 private:
-	void InitFromLandscape(ALandscape* InLandscape, const FBox& Bounds, bool bAllowSampleVirtualTexture, bool bAllowSampleVirtualTextureNormal);
+	void InitFromLandscape(UPCGDataBinding* InBinding, ALandscape* InLandscape, const FBox& Bounds, bool bAllowSampleVirtualTexture, bool bAllowSampleVirtualTextureNormal);
 	void InitializeRuntimeVirtualTextures(ALandscape* InLandscape, bool bAllowSampleVirtualTextureNormal);
-	void InitializeFromLandscapeCollision(ALandscape* InLandscape, const FBox& Bounds);
+	void InitializeFromLandscapeCollision(UPCGDataBinding* InBinding, ALandscape* InLandscape, const FBox& Bounds);
 
 private:
 	UPROPERTY()

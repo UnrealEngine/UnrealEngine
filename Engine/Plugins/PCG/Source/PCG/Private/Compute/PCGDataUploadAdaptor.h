@@ -28,6 +28,8 @@ public:
 	/** Gets the buffer that can then be used to read the data in kernels. */
 	FRDGBufferRef GetBuffer_RenderThread(FRDGBuilder& InGraphBuilder, EPCGExportMode InExportMode);
 
+	bool IsUploadingFromCPU() const { return !ExternalBufferForReuse; }
+
 private:
 	TRefCountPtr<FRDGPooledBuffer> ExternalBufferForReuse;
 

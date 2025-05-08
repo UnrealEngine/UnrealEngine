@@ -277,7 +277,10 @@ void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataIn
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
 	const UPCGLandscapeDataInterface* DataInterface = CastChecked<UPCGLandscapeDataInterface>(InDataInterface);
+	ProducerSettings = DataInterface->ProducerSettings;
+
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
+
 	const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
 	check(ExecutionSource);
 
@@ -326,7 +329,7 @@ void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataIn
 					{
 						if (TestLandscape(Landscape))
 						{
-							InitFromLandscape(Landscape, ComponentBounds, bCanSampleVirtualTextures && LandscapeData->CanSampleVirtualTextures(), LandscapeData->CanSampleVirtualTextureNormals());
+							InitFromLandscape(Binding, Landscape, ComponentBounds, bCanSampleVirtualTextures && LandscapeData->CanSampleVirtualTextures(), LandscapeData->CanSampleVirtualTextureNormals());
 							break;
 						}
 					}
@@ -336,7 +339,7 @@ void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataIn
 	}
 }
 
-void UPCGLandscapeDataProvider::InitFromLandscape(ALandscape* InLandscape, const FBox& Bounds, bool bAllowSampleVirtualTexture, bool bAllowSampleVirtualTextureNormal)
+void UPCGLandscapeDataProvider::InitFromLandscape(UPCGDataBinding* InBinding, ALandscape* InLandscape, const FBox& Bounds, bool bAllowSampleVirtualTexture, bool bAllowSampleVirtualTextureNormal)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::InitFromLandscape);
 	check(IsInGameThread());
@@ -354,7 +357,7 @@ void UPCGLandscapeDataProvider::InitFromLandscape(ALandscape* InLandscape, const
 	// If the height can't be accessed via RVT, build a physics based height texture instead.
 	if (!HeightVirtualTexture)
 	{
-		InitializeFromLandscapeCollision(InLandscape, Bounds);
+		InitializeFromLandscapeCollision(InBinding, InLandscape, Bounds);
 	}
 
 	LandscapeGridSize = FVector2D(InLandscape->GetTransform().GetScale3D());
@@ -438,7 +441,7 @@ void UPCGLandscapeDataProvider::InitializeRuntimeVirtualTextures(ALandscape* InL
 	}
 }
 
-void UPCGLandscapeDataProvider::InitializeFromLandscapeCollision(ALandscape* InLandscape, const FBox& Bounds)
+void UPCGLandscapeDataProvider::InitializeFromLandscapeCollision(UPCGDataBinding* InBinding, ALandscape* InLandscape, const FBox& Bounds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGLandscapeDataProvider::InitializeFromLandscapeCollision);
 	check(InLandscape);
@@ -533,6 +536,10 @@ void UPCGLandscapeDataProvider::InitializeFromLandscapeCollision(ALandscape* InL
 	}
 
 	Resource = MakeShared<FPCGLandscapeResource>(Key);
+
+#if WITH_EDITOR
+	NotifyProducerUploadedData(InBinding);
+#endif // WITH_EDITOR
 }
 
 FComputeDataProviderRenderProxy* UPCGLandscapeDataProvider::GetRenderProxy()

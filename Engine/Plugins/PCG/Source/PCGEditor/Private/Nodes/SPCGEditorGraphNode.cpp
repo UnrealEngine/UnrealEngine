@@ -297,22 +297,42 @@ void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& Wid
 {
 	check(PCGEditorGraphNode);
 	
-	FVector2f OverlayOffset(0.0f, 0.0f);
+	float YOffsetLeft = 0.0f;
+	// Start lower down to be clear of grid size label.
+	float YOffsetRight = UsesHiGenOverlay() ? 18.0f : 0.0f;
 
-	auto AddOverlayBrush = [&OverlayOffset, &Brushes](const FName& BrushName)
+	auto AddOverlayBrush = [&YOffsetLeft, &YOffsetRight, &Brushes, this](const FName& BrushName, bool bRightSide = false)
 	{
 		const FSlateBrush* Brush = FPCGEditorStyle::Get().GetBrush(BrushName);
 
 		if (Brush)
 		{
+			float& YOffset = bRightSide ? YOffsetRight : YOffsetLeft;
+
 			FOverlayBrushInfo BrushInfo;
 			BrushInfo.Brush = Brush;
-			BrushInfo.OverlayOffset = OverlayOffset - Brush->GetImageSize() / 2.0f;
+			BrushInfo.OverlayOffset = FVector2f(0.0f, YOffset) - Brush->GetImageSize() / 2.0f;
+
+			if (bRightSide)
+			{
+				BrushInfo.OverlayOffset.X += GetDesiredSize().X;
+			}
+
 			Brushes.Add(BrushInfo);
 
-			OverlayOffset.Y += Brush->GetImageSize().Y;
+			YOffset += Brush->GetImageSize().Y;
 		}
 	};
+
+	if (PCGEditorGraphNode->GetTriggeredGPUUpload())
+	{
+		AddOverlayBrush(TEXT("PCG.NodeOverlay.GPUUpload"), /*bRightSide=*/true);
+	}
+
+	if (PCGEditorGraphNode->GetTriggeredGPUReadback())
+	{
+		AddOverlayBrush(TEXT("PCG.NodeOverlay.GPUReadback"));
+	}
 
 	if (PCGEditorGraphNode->IsCulledFromExecution())
 	{

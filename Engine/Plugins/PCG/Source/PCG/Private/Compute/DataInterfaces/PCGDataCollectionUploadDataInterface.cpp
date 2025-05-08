@@ -3,6 +3,7 @@
 #include "Compute/DataInterfaces/PCGDataCollectionUploadDataInterface.h"
 
 #include "PCGEdge.h"
+#include "PCGGraphExecutionInspection.h"
 #include "PCGModule.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
@@ -31,6 +32,7 @@ void UPCGDataProviderDataCollectionUpload::Initialize(const UComputeDataInterfac
 	const UPCGDataCollectionUploadDataInterface* DataInterface = CastChecked<UPCGDataCollectionUploadDataInterface>(InDataInterface);
 
 	Binding = CastChecked<UPCGDataBinding>(InBinding);
+	ProducerSettings = DataInterface->ProducerSettings;
 	GraphBindingIndex = DataInterface->GraphBindingIndex;
 
 	// Pick the data items from input data collection using any of the compute graph element virtual input pin labels.
@@ -54,7 +56,16 @@ bool UPCGDataProviderDataCollectionUpload::PrepareForExecute_GameThread(UPCGData
 		}
 	}
 
-	return !DataAdaptor || DataAdaptor->PrepareData_GameThread();
+	const bool bPreparationDone = !DataAdaptor || DataAdaptor->PrepareData_GameThread();
+
+#if WITH_EDITOR
+	if (bPreparationDone && DataAdaptor && DataAdaptor->IsUploadingFromCPU())
+	{
+		NotifyProducerUploadedData(InBinding);
+	}
+#endif
+
+	return bPreparationDone;
 }
 
 void UPCGDataProviderDataCollectionUpload::ReleaseTransientResources(const TCHAR* InReason)

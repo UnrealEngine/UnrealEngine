@@ -291,8 +291,7 @@ void IPCGElement::PreExecute(FPCGContext* Context) const
 
 	const UPCGSettings* Settings = Context->GetInputSettings<UPCGSettings>();
 
-	// If we were supposed to execute on GPU and end up here, then GPU compilation failed. Run validation in noisy mode
-	// to generate runtime errors/graph errors, then pass through.
+	// If we were supposed to execute on GPU and end up here, then GPU compilation failed. Pass through.
 	if (Settings && Settings->ShouldExecuteOnGPU())
 	{
 		DisabledPassThroughData(Context);
@@ -406,6 +405,13 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 		{
 			if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(TaggedData.Data))
 			{
+#if WITH_EDITOR
+				if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+				{
+					Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
+				}
+#endif
+
 				// Poll until readback is done.
 				UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context);
 

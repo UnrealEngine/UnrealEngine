@@ -2,6 +2,8 @@
 
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
+#include "PCGContext.h"
+#include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGSettings.h"
@@ -56,6 +58,35 @@ void UPCGComputeDataProvider::Reset()
 	OutputPinLabelAlias = NAME_None;
 	DownstreamInputPinLabelAliases.Empty();
 }
+
+#if WITH_EDITOR
+void UPCGComputeDataProvider::NotifyProducerUploadedData(UPCGDataBinding* InBinding)
+{
+	if (ProducerSettings && !ProducerSettings->ShouldExecuteOnGPU())
+	{
+		const UPCGNode* ProducerNode = Cast<UPCGNode>(ProducerSettings->GetOuter());
+
+		// Works around current issue where input output settings are outer'd to the graph rather than their node.
+		if (!ProducerNode)
+		{
+			if (const UPCGGraph* Graph = Cast<UPCGGraph>(ProducerSettings->GetOuter()))
+			{
+				if (Graph->GetInputNode() && Graph->GetInputNode()->GetSettings() == ProducerSettings)
+				{
+					ProducerNode = Graph->GetInputNode();
+				}
+			}
+		}
+
+		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->ContextHandle.Pin();
+		FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
+		if (ProducerNode && Context && Context->GetStack() && Context->ExecutionSource.IsValid())
+		{
+			Context->ExecutionSource->GetExecutionState().GetInspection().NotifyCPUToGPUUpload(ProducerNode, Context->GetStack());
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 void UPCGExportableDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
 {

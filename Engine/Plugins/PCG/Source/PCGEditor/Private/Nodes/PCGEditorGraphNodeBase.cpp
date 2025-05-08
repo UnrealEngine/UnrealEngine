@@ -169,6 +169,7 @@ void UPCGEditorGraphNodeBase::Construct(UPCGNode* InPCGNode)
 	const UPCGEditorGraph* Graph = Cast<UPCGEditorGraph>(GetOuter());
 	const FPCGEditor* Editor = Graph ? Graph->GetEditor().Pin().Get() : nullptr;
 	UpdateStructuralVisualization(Editor ? Editor->GetPCGComponentBeingInspected() : nullptr, Editor ? Editor->GetStackBeingInspected() : nullptr, /*bNewlyPlaced=*/true);
+	UpdateGPUVisualization(Editor ? Editor->GetPCGComponentBeingInspected() : nullptr, Editor ? Editor->GetStackBeingInspected() : nullptr);
 }
 
 void UPCGEditorGraphNodeBase::BeginDestroy()
@@ -802,6 +803,33 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(UPCGCompon
 		ChangeType |= EPCGChangeType::Cosmetic;
 	}
 
+	return ChangeType;
+}
+
+EPCGChangeType UPCGEditorGraphNodeBase::UpdateGPUVisualization(class UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected)
+{
+	EPCGChangeType ChangeType = EPCGChangeType::None;
+
+	const UPCGNode* Node = GetPCGNode();
+
+	const bool bTriggeredUpload = InComponentBeingDebugged && InStackBeingInspected && Node
+		&& InComponentBeingDebugged->GetExecutionState().GetInspection().DidNodeTriggerCPUToGPUUpload(Node, *InStackBeingInspected);
+
+	if (bTriggeredUpload != GetTriggeredGPUUpload())
+	{
+		SetTriggeredGPUUpload(bTriggeredUpload);
+		ChangeType |= EPCGChangeType::Cosmetic;
+	}
+
+	const bool bTriggeredReadback = InComponentBeingDebugged && InStackBeingInspected && Node
+		&& InComponentBeingDebugged->GetExecutionState().GetInspection().DidNodeTriggerGPUToCPUReadback(Node, *InStackBeingInspected);
+
+	if (bTriggeredReadback != GetTriggeredGPUReadback())
+	{
+		SetTriggeredGPUReadback(bTriggeredReadback);
+		ChangeType |= EPCGChangeType::Cosmetic;
+	}
+	 
 	return ChangeType;
 }
 

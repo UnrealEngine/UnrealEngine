@@ -649,6 +649,16 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		return false;
 	}
 
+#if WITH_EDITOR
+	if (!Context->TextureDatas.IsEmpty() && !Settings->bSkipReadbackToCPU)
+	{
+		if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+		{
+			Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
+		}
+	}
+#endif // WITH_EDITOR
+
 	// 5. Emit texture data objects.
 	for (int DataIndex = 0; DataIndex < Context->SelectedGrassTypes.Num(); ++DataIndex)
 	{

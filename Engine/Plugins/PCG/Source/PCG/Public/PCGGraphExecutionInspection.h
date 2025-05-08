@@ -55,6 +55,12 @@ public:
 	/** Did the given node produce one or more data items in the given stack during the last execution. */
 	UE_API bool HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
+	UE_API void NotifyGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack* InStack) const;
+	UE_API void NotifyCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack* InStack) const;
+
+	UE_API bool DidNodeTriggerGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	UE_API bool DidNodeTriggerCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack& Stack) const;
+
 private:
 	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
@@ -75,6 +81,11 @@ private:
 	/** Map from nodes to stacks to mask of output pins that were deactivated during execution. */
 	mutable TMap<TObjectKey<const UPCGNode>, TMap<const FPCGStack, uint64>> NodeToStackToInactivePinMask;
 	mutable FRWLock NodeToStackToInactivePinMaskLock;
+
+	/** Map from nodes to all stacks for which GPU data transfers occurred. */
+	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksTriggeringGPUUploads;
+	mutable TMap<TObjectKey<const UPCGNode>, TSet<FPCGStack>> NodeToStacksTriggeringGPUReadbacks;
+	mutable FRWLock NodeToStacksTriggeringGPUTransfersLock;
 };
 #endif
 

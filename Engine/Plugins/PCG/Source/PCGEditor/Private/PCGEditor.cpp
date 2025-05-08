@@ -372,6 +372,7 @@ void FPCGEditor::UpdateAfterInspectedStackChanged()
 			// Update now that component has changed. Will fire OnNodeChanged if necessary.
 			EPCGChangeType ChangeType = PCGNode->UpdateErrorsAndWarnings();
 			ChangeType |= PCGNode->UpdateStructuralVisualization(Component, &StackBeingInspected);
+			ChangeType |= PCGNode->UpdateGPUVisualization(Component, &StackBeingInspected);
 
 			if (ChangeType != EPCGChangeType::None)
 			{
@@ -3154,6 +3155,7 @@ void FPCGEditor::OnComponentGenerationDone(UPCGSubsystem* Subsystem, UPCGCompone
 
 			ChangeType |= PCGEditorGraphNode->UpdateErrorsAndWarnings();
 			ChangeType |= PCGEditorGraphNode->UpdateStructuralVisualization(PCGComponentBeingInspected.Get(), &StackBeingInspected);
+			ChangeType |= PCGEditorGraphNode->UpdateGPUVisualization(PCGComponentBeingInspected.Get(), &StackBeingInspected);
 
 			if (ChangeType != EPCGChangeType::None)
 			{
