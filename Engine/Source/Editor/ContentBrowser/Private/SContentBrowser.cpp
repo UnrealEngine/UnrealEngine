@@ -991,6 +991,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
 		LegacyContentSourceWidgets->NavigationBar = SNew(SNavigationBar)
+						.BreadcrumbButtonContentPadding(FMargin(2, 0, 2, -1)) // This ensures proper vertical alignment of the text to fit the 24px height of the toolbar
 						.OnPathClicked(this, &SContentBrowser::OnPathClicked)
 						.GetPathMenuContent(this, &SContentBrowser::OnGetCrumbDelimiterContent)
 						.GetComboOptions(this, &SContentBrowser::GetRecentPaths)
