@@ -196,7 +196,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolThumbnail::GenerateThumbna
 			+ SOverlay::Slot()
 			[
 				SNew(SImage)
-				.Image(AssetItem->ThumbnailImageOverride->GetSlateBrush())
+				.Image_Lambda([AssetItem]() -> const FSlateBrush*
+				{
+					if (AssetItem.IsValid())
+					{
+						return FDeferredCleanupSlateBrush::TrySlateBrush(AssetItem->ThumbnailImageOverride);
+					}
+
+					return nullptr;
+				})
 			]
 
 			// Color strip section
