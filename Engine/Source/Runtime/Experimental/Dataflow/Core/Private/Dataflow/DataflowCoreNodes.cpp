@@ -59,8 +59,8 @@ void FDataflowBranchNode::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 		}
 		else
 		{
-			// TODO : throw an invalid type error when context error is available 
-			// Context.Error(TEXT("Both True and False Inputs must be connected"));
+			// set a null value so that the connected system are getting a default value
+			Out->SetNullValue(Context);
 		}
 	}
 }
@@ -96,8 +96,8 @@ void FDataflowSelectNode::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 			}
 			else
 			{
-				// TODO : throw an invalid type error when context error is available 
-				// Context.Error(TEXT("Both True and False Inputs must be connected"));
+				// set a null value so that the connected system are getting a default value
+				Out->SetNullValue(Context);
 			}
 		}
 	}

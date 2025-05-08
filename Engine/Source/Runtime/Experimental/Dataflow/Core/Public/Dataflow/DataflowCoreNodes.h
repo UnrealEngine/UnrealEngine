@@ -41,10 +41,10 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
 
 public:
-	UPROPERTY(meta = (DataflowInput, DisplayName = "TrueValue"))
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic, DisplayName = "TrueValue"))
 	FDataflowAnyType TrueValue;
 
-	UPROPERTY(meta = (DataflowInput, DisplayName = "FalseValue"))
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic, DisplayName = "FalseValue"))
 	FDataflowAnyType FalseValue;
 
 	UPROPERTY(EditAnywhere, Category="Condition", meta = (DataflowInput, DisplayName = "Condition"))
