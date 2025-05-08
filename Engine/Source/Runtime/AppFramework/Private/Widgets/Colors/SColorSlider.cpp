@@ -9,6 +9,7 @@ SColorSlider::SColorSlider()
 	, GradientColors(*this)
 	, bHasAlphaBackground(*this, false)
 	, bUseSRGB(*this, false)
+	, bSupportDynamicSliderMaxValue(*this, true)
 {
 }
 
@@ -18,6 +19,7 @@ void SColorSlider::Construct(const FArguments& InArgs)
 
 	bHasAlphaBackground.Assign(*this, InArgs._HasAlphaBackground.Get());
 	bUseSRGB.Assign(*this, InArgs._UseSRGB);
+	bSupportDynamicSliderMaxValue.Assign(*this, InArgs._SupportDynamicSliderMaxValue);
 	Orientation.Assign(*this, InArgs._Orientation.Get());
 
 	BorderBrush = FAppStyle::Get().GetBrush("ColorPicker.RoundedInputBorder");
@@ -85,7 +87,7 @@ void SColorSlider::Construct(const FArguments& InArgs)
 					.MaxFractionalDigits(3)
 					.Delta(InArgs._Delta)
 					.Value(InArgs._Value)
-					.SupportDynamicSliderMaxValue(true)
+					.SupportDynamicSliderMaxValue(InArgs._SupportDynamicSliderMaxValue)
 					.OnBeginSliderMovement(InArgs._OnBeginSpinBoxMovement)
 					.OnEndSliderMovement(InArgs._OnEndSpinBoxMovement)
 					.OnValueChanged(InArgs._OnValueChanged)
@@ -192,7 +194,7 @@ int32 SColorSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	// If the current slider value is greater than the slider's maximum value, update the slider maximum.
 	// This could occur because the maximum value of the spinbox might be greater than the maximum value of the slider. 
 	const float SliderValue = Slider->GetValue();
-	if (SliderValue > Slider->GetMaxValue())
+	if ((SliderValue > Slider->GetMaxValue()) && bSupportDynamicSliderMaxValue.Get())
 	{
 		Slider->SetMinAndMaxValues(Slider->GetMinValue(), SliderValue);
 	}
@@ -250,7 +252,7 @@ int32 SColorSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 
 void SColorSlider::OnSpinBoxValueCommitted(float NewValue, ETextCommit::Type CommitType)
 {
-	if (NewValue > Slider->GetMaxValue())
+	if ((NewValue > Slider->GetMaxValue()) && bSupportDynamicSliderMaxValue.Get())
 	{
 		Slider->SetMinAndMaxValues(Slider->GetMinValue(), NewValue);
 	}

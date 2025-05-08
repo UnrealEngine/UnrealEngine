@@ -140,7 +140,7 @@ UE::Slate::FDeprecateVector2DResult SColorWheel::CalcRelativePositionFromCenter(
 	float Hue = SelectedColor.Get().R;
 	float Saturation = SelectedColor.Get().G;
 	float Angle = Hue / 180.0f * PI;
-	float Radius = Saturation;
+	float Radius = FMath::Clamp(Saturation, 0.0f, 1.0f);
 
 	return FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
 }

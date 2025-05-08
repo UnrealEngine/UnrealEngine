@@ -572,7 +572,7 @@ void SColorPicker::DiscardColor()
 bool SColorPicker::SetNewTargetColorHSV( const FLinearColor& NewValue, bool bForceUpdate /*= false*/ )
 {
 	CurrentColorHSV = NewValue;
-	CurrentColorRGB = NewValue.HSVToLinearRGB();
+	CurrentColorRGB = NewValue.HSVToLinearRGB().GetClamped(0.0f, FLT_MAX);
 
 	return ApplyNewTargetColor(bForceUpdate);
 }
@@ -580,7 +580,7 @@ bool SColorPicker::SetNewTargetColorHSV( const FLinearColor& NewValue, bool bFor
 
 bool SColorPicker::SetNewTargetColorRGB( const FLinearColor& NewValue, bool bForceUpdate /*= false*/ )
 {
-	CurrentColorRGB = NewValue;
+	CurrentColorRGB = NewValue.GetClamped(0.0f, FLT_MAX);
 	CurrentColorHSV = NewValue.LinearRGBToHSV();
 
 	return ApplyNewTargetColor(bForceUpdate);
@@ -699,8 +699,9 @@ TSharedRef<SWidget> SColorPicker::MakeColorSlider( EColorPickerChannels Channel 
 		.Orientation(Orient_Vertical)
 		.ToolTipText(SliderTooltip)
 		.MinSliderValue(0.0f)
-		.MaxSliderValue(Channel == EColorPickerChannels::Hue ? 359.0f : 1.0f)
+		.MaxSliderValue(Channel == EColorPickerChannels::Hue ? 359.999f : 1.0f)
 		.Delta(Channel == EColorPickerChannels::Hue ? 1.0f : 0.001f)
+		.SupportDynamicSliderMaxValue(Channel == EColorPickerChannels::Hue ? false : true)
 		.HasAlphaBackground(Channel == EColorPickerChannels::Alpha)
 		.UseSRGB(this, &SColorPicker::HandleColorPickerUseSRGB)
 		.GradientColors(this, &SColorPicker::GetGradientColors, Channel)
@@ -752,13 +753,13 @@ TSharedRef<SWidget> SColorPicker::MakeColorSpinBox( EColorPickerChannels Channel
 		break;
 		
 	case EColorPickerChannels::Hue:
-		MaxValue = 359.0f;
+		MaxValue = HDRMaxValue;
 		SliderLabel = LOCTEXT("HueSliderLabel", "H");
 		SliderTooltip = LOCTEXT("HueSliderToolTip", "Hue");
 		break;
 		
 	case EColorPickerChannels::Saturation:
-		MaxValue = 1.0f;
+		MaxValue = HDRMaxValue;
 		SliderLabel = LOCTEXT("SaturationSliderLabel", "S");
 		SliderTooltip = LOCTEXT("SaturationSliderToolTip", "Saturation");
 		break;
@@ -779,8 +780,9 @@ TSharedRef<SWidget> SColorPicker::MakeColorSpinBox( EColorPickerChannels Channel
 		.MinSpinBoxValue(0.0f)
 		.MaxSpinBoxValue(MaxValue)
 		.MinSliderValue(0.0f)
-		.MaxSliderValue(Channel == EColorPickerChannels::Hue ? 359.0f : 1.0f)
+		.MaxSliderValue(Channel == EColorPickerChannels::Hue ? 359.999f : 1.0f)
 		.Delta(Channel == EColorPickerChannels::Hue ? 1.0f : 0.001f)
+		.SupportDynamicSliderMaxValue(Channel == EColorPickerChannels::Hue ? false : true)
 		.HasAlphaBackground(Channel == EColorPickerChannels::Alpha)
 		.UseSRGB(this, &SColorPicker::HandleColorPickerUseSRGB)
 		.GradientColors(this, &SColorPicker::GetGradientColors, Channel)
@@ -1074,7 +1076,7 @@ void SColorPicker::HandleColorSpinBoxValueChanged( float NewValue, EColorPickerC
 	case EColorPickerChannels::Green:		ComponentIndex = 1; break;
 	case EColorPickerChannels::Blue:		ComponentIndex = 2; break;
 	case EColorPickerChannels::Alpha:		ComponentIndex = 3; break;
-	case EColorPickerChannels::Hue:			ComponentIndex = 0; IsHSV = true; break;
+	case EColorPickerChannels::Hue:			ComponentIndex = 0; IsHSV = true; NewValue = FMath::Modulo(NewValue, 360.0f); break;
 	case EColorPickerChannels::Saturation:	ComponentIndex = 1; IsHSV = true; break;
 	case EColorPickerChannels::Value:		ComponentIndex = 2; IsHSV = true; break;
 	default:								

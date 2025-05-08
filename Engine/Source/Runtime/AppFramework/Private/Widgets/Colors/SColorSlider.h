@@ -29,6 +29,7 @@ public:
 		, _MinSliderValue(0.0f)
 		, _MaxSliderValue(1.0f)
 		, _Delta(0.01f)
+		, _SupportDynamicSliderMaxValue(true)
 		, _Orientation(Orient_Horizontal)
 		, _Label()
 		, _GradientColors()
@@ -58,6 +59,9 @@ public:
 
 		/** The delta to increment the value as the slider moves */
 		SLATE_ATTRIBUTE(float, Delta)
+
+		/** Whether the underlying spinbox supports changing the maximum slider value */
+		SLATE_ATTRIBUTE(bool, SupportDynamicSliderMaxValue)
 
 		/** Orientation of the slider */
 		SLATE_ATTRIBUTE(EOrientation, Orientation)
@@ -120,6 +124,9 @@ private:
 
 	/** Whether to display sRGB color */
 	TSlateAttribute<bool, EInvalidateWidgetReason::Paint> bUseSRGB;
+
+	/** Whether to dynamically update the maximum slider value */
+	TSlateAttribute<bool, EInvalidateWidgetReason::Paint> bSupportDynamicSliderMaxValue;
 
 	/** Slider widget */
 	TSharedPtr<SSlider> Slider;
