@@ -22,6 +22,8 @@ namespace UE::GizmoRenderingUtil
 	class IViewBasedTransformAdjuster
 	{
 	public:
+		virtual ~IViewBasedTransformAdjuster() {}
+
 		/**
 		 * Given the component location and the view information, gives the desired transform of the component.
 		 */
@@ -86,7 +88,9 @@ namespace UE::GizmoRenderingUtil
 	 * An adjuster that can do various transformations common for sub gizmos, which are based off
 	 *  of the parent gizmo transform (in addition to the actual component transform).
 	 */
-	class FSubGizmoTransformAdjuster : public IViewBasedTransformAdjuster
+	class FSubGizmoTransformAdjuster : public IViewBasedTransformAdjuster,
+		// Used for getting a weak pointer to itself when enqueuing state change on the render thread (in SetGizmoOriginTransform)
+		public TSharedFromThis<FSubGizmoTransformAdjuster, ESPMode::ThreadSafe>
 	{
 	public:
 		struct FSettings

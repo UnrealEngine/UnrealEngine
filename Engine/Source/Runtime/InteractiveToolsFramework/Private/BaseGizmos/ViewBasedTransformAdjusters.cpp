@@ -149,9 +149,13 @@ void UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster::SetGizmoOriginTransform
 
 	// Safely update the render thread side transform.
 	ENQUEUE_RENDER_COMMAND(FViewpointOctantMirrorTransformAdjusterUpdate)(
-		[GizmoOriginToComponentIn, this](FRHICommandListImmediate& RHICmdList)
+		[GizmoOriginToComponentIn, WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList)
 	{
-		GizmoOriginToComponent_RenderThread = GizmoOriginToComponentIn;
+		TSharedPtr<UE::GizmoRenderingUtil::FSubGizmoTransformAdjuster> ThisPinned = WeakThis.Pin();
+		if (ThisPinned.IsValid())
+		{
+			ThisPinned->GizmoOriginToComponent_RenderThread = GizmoOriginToComponentIn;
+		}
 	});
 }
 
