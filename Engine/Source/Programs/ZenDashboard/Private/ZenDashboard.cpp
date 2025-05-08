@@ -753,6 +753,8 @@ int ZenDashboardMain(const TCHAR* CmdLine)
 		FModuleManager::Get().UnloadModulesAtShutdown();
 		FEngineLoop::AppExit();
 	};
+	
+	const FTaskTagScope Scope(ETaskTag::EGameThread);
 
 	// start up the main loop
 	GEngineLoop.PreInit(CmdLine);
