@@ -78,7 +78,8 @@ namespace AudioMotorModelDebugWidgetPrivate
 
 
 FAudioMotorModelDebugWidget::FAudioMotorModelDebugWidget()
-{}
+{
+}
 
 void FAudioMotorModelDebugWidget::Draw()
 {
@@ -272,7 +273,8 @@ void FAudioMotorModelDebugWidget::DrawMotorSimComponentDetailButton(AudioMotorMo
 		}
 		else
 		{
-			DebugContext.DetailWindow = MakeShared<FMotorSimComponentDetailWindow>(DebuggedMotorSimComponent->GetName());
+			FString WindowName = FString::Printf(TEXT("%s (%s)"), *DebuggedMotorSimComponent->GetName(), *DebuggedMotorSimComponent->GetOuter()->GetName());
+			DebugContext.DetailWindow = MakeShared<FMotorSimComponentDetailWindow>(WindowName);
 			DebugContext.DetailWindow->ToggleWidget();
 		}
 	}

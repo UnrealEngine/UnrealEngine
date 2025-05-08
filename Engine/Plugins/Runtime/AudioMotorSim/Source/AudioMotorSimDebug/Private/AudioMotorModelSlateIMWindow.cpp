@@ -15,7 +15,7 @@ namespace AudioMotorModelSlateIMWindowPrivate
 }
 
 FAudioMotorModelSlateIMWindow::FAudioMotorModelSlateIMWindow(const TCHAR* Command, const TCHAR* CommandHelp)
-	: FSlateIMWindowBase(TEXT("Audio Motor Model Slate IM Window"), FVector2f(700, 900), Command, CommandHelp)
+	: FSlateIMWindowBase(TEXT("Audio Motor Model Slate IM Window"), AudioMotorModelSlateIMWindowPrivate::WindowSize, Command, CommandHelp)
 {}
 
 void FAudioMotorModelSlateIMWindow::DrawWindow(float DeltaTime)

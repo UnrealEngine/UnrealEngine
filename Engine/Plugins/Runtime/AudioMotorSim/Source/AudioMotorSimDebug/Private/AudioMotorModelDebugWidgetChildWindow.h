@@ -5,12 +5,13 @@
 #include "SlateIM.h"
 #include "SlateIMWidgetBase.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UObject/ObjectKey.h"
 
 class FAudioMotorModelDebugWidgetChildWindow : public FSlateIMWidgetBase
 {
 public:
 	FAudioMotorModelDebugWidgetChildWindow(const FStringView& WindowTitle, FVector2f WindowSize)
-		: FSlateIMWidgetBase(FGuid().ToString())
+		: FSlateIMWidgetBase(WindowTitle)
 		, WindowTitle(WindowTitle)
 		, WindowSize(WindowSize)
 	{}
