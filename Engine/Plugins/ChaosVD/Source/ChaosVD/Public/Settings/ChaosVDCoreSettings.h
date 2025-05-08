@@ -72,6 +72,7 @@ class CHAOSVD_API UChaosVDVisualizationSettingsObjectBase : public UChaosVDSetti
 protected:
 	virtual void BroadcastSettingsChanged() override;
 
+public:
 	/** Returns true if a visualization flag option of this setting option should be enabled in the UI */
 	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag);
 };
