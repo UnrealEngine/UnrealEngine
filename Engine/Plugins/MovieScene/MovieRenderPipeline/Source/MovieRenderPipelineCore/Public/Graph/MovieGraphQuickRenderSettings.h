@@ -27,17 +27,17 @@ enum class EMovieGraphQuickRenderMode : uint8
 	/** Renders the level sequence that is currently active in Sequencer. */
 	CurrentSequence,
 
-	/** Renders the shot that Sequencer's playhead is currently at. This mode is currently not implemented. */
-	/* CurrentShotAtPlayhead, */
+	/** Renders the level sequence active in Sequencer, but uses the viewport's camera instead (for the entire duration of the render). */
+	UseViewportCameraInSequence,
 
 	/** Renders a single frame using the current viewport's camera. */
-	CurrentViewport,
+	CurrentViewport UMETA(DisplayName="Current Viewport (Still)"),
 
 	/** Renders one frame for each camera actor selected in the Outliner. */
-	SelectedCameras,
+	SelectedCameras UMETA(DisplayName="Selected Cameras (Still)"),
 
-	/** Renders the level sequence active in Sequencer, but uses the viewport's camera instead (for the entire duration of the render). */
-	UseViewportCameraInSequence
+	/** Renders the shot that Sequencer's playhead is currently at. This mode is currently not implemented. */
+	/* CurrentShotAtPlayhead, */
 };
 
 /** The frame range within the active level sequence that a Quick Render should use. */
