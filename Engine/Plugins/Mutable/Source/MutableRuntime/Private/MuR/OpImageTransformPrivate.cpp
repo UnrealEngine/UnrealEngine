@@ -2,7 +2,7 @@
 
 #include "OpImageTransformPrivate.h"
 
-#include "Async/ParallelFor.h"
+#include "MuR/ParallelExecutionUtils.h"
 
 #include "Math/Vector.h"
 #include "Math/IntVector.h"
@@ -42,7 +42,8 @@ namespace mu
 		const int32 NumBatchRows = FMath::DivideAndRoundUp(BatchSize, DestCropRect.Width());
 		const int32 NumBatches   = FMath::DivideAndRoundUp(DestCropRect.Height(), NumBatchRows);
 
-		auto ProcessBatch = [=](int32 BatchId)
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+		[=](int32 BatchId)
 		{
 			const int32 RowOffset = NumBatchRows * BatchId;
 			const FIntRect BatchRect = FIntRect(
@@ -207,16 +208,7 @@ namespace mu
 					}
 				}
 			}
-		};
-
-		if (NumBatches == 1)
-		{
-			ProcessBatch(0);
-		}
-		else if (NumBatches > 1)
-		{
-			ParallelFor(NumBatches, ProcessBatch);
-		}
+		});
     }
 
     template<int32 NumChannels, EAddressMode AddressMode>
@@ -252,7 +244,8 @@ namespace mu
 		const int32 NumBatchRows = FMath::DivideAndRoundUp(BatchSize, DestCropRect.Width());
 		const int32 NumBatches   = FMath::DivideAndRoundUp(DestCropRect.Height(), NumBatchRows);
 
-		auto ProcessBatch = [=](int32 BatchId)
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+		[=](int32 BatchId)
 		{
 			const int32 RowOffset = NumBatchRows * BatchId;
 			const FIntRect BatchRect = FIntRect(
@@ -399,16 +392,7 @@ namespace mu
 					}
 				}
 			}
-		};
-
-		if (NumBatches == 1)
-		{
-			ProcessBatch(0);
-		}
-		else if (NumBatches > 1)
-		{
-			ParallelFor(NumBatches, ProcessBatch);
-		}
+		});
     }
 
     template<int32 NumChannels, EAddressMode AddressMode, bool bUseVectorImpl>

@@ -2,7 +2,10 @@
 
 #include "MuR/ImagePrivate.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/ParallelExecutionUtils.h"
+
 #include "Async/ParallelFor.h"
+#include "HAL/Platform.h"
 
 namespace
 {
@@ -1003,7 +1006,7 @@ namespace
 					uint16((BatchSizeInBlocksY + 1)*PixelsPerBlock.Y));
 		
 			// Add some extra padding so different threads do not share cache lines.
-			const int32 PerJobStagingBytes = StagingSize.X*StagingSize.Y*DestNumChannels + 64;
+			const int32 PerJobStagingBytes = StagingSize.X*StagingSize.Y*DestNumChannels + PLATFORM_CACHE_LINE_SIZE;
 
 			TArray<uint8, FDefaultMemoryTrackingAllocator<MemoryCounters::FImageMemoryCounter>> StagingMemory;
 			StagingMemory.SetNum(PerJobStagingBytes * NumParallelJobs);
@@ -1011,13 +1014,13 @@ namespace
 
 			miro::SubImageDecompression::FuncRefType DecompressionFunc = SelectDecompressionFunction(DestFormat, SrcFormat);
 
-			auto ProcessJob = 
-				[
-					NumParallelJobs, NumRowBatchesPerJob, 
-					StagingMemoryData, PerJobStagingBytes, 
-					NumBatches, NumBlocks, PixelsPerBlock, BlockSizeInBytes, DestNumChannels, DecompressionFunc,
-					SrcData, SrcSize, DestData, DestSize, OneOverScalingFactor
-				](int32 JobId)
+			ParallelExecutionUtils::InvokeBatchParallelFor(NumParallelJobs, 
+			[
+				NumParallelJobs, NumRowBatchesPerJob, 
+				StagingMemoryData, PerJobStagingBytes, 
+				NumBatches, NumBlocks, PixelsPerBlock, BlockSizeInBytes, DestNumChannels, DecompressionFunc,
+				SrcData, SrcSize, DestData, DestSize, OneOverScalingFactor
+			](int32 JobId)
 			{
 				const int32 JobRowBegin = JobId*NumRowBatchesPerJob;
 				const int32 JobRowEnd   = FMath::Min(JobRowBegin + NumRowBatchesPerJob, NumBatches.Y);
@@ -1118,16 +1121,7 @@ namespace
 						}
 					}
 				}
-			};
-
-			if (NumParallelJobs == 1)
-			{
-				ProcessJob(0);
-			}
-			else if (NumParallelJobs > 1)
-			{	
-				ParallelFor(NumParallelJobs, ProcessJob);
-			}
+			});
 		}
 		else
 		{

@@ -4,34 +4,12 @@
 
 #include "MuR/ImagePrivate.h"
 #include "MuR/Platform.h"
+#include "MuR/ParallelExecutionUtils.h"
 
-#include "Async/ParallelFor.h"
 #include "Math/VectorRegister.h"
 
 namespace mu
 {
-
-namespace OpImageInvertInternal
-{
-	// TODO: This is used in multiple places, make it an utility so it can be shared.  
-	FORCENOINLINE void InvokeParallelFor(int32 NumBatches, TFunctionRef<void(int32)> BatchFunc)
-	{
-		if (NumBatches == 0)
-		{
-			return;
-		}
-
-		if (NumBatches == 1)
-		{
-			BatchFunc(0);
-		}
-		else
-		{
-			ParallelFor(NumBatches, BatchFunc);
-		}
-	}
-} // namespace mu::OpImageInvertInternal
-
 	/** Invert the colour (RGB or L) components of an image. Leave alpha untouched. */
 	template<bool bUseVectorImpl = false>
 	inline void ImageInvert(FImage* AImage)
@@ -49,7 +27,7 @@ namespace OpImageInvertInternal
 		const int32 BytesPerElem = GetImageFormatData(AImage->GetFormat()).BytesPerBlock;
 		const int32 NumBatches = AImage->DataStorage.GetNumBatches(NumBatchElems, BytesPerElem);
 
-		OpImageInvertInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			AImage, NumBatchElems, BytesPerElem
 		](int32 BatchId)

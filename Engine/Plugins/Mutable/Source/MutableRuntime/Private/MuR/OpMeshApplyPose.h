@@ -7,7 +7,7 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/Platform.h"
 
-#include "Async/ParallelFor.h"
+#include "MuR/ParallelExecutionUtils.h"
 
 namespace mu
 {
@@ -161,23 +161,25 @@ namespace mu
         check(WeightCount <= MAX_BONES_PER_VERTEX);
 
 		constexpr int32 NumVertsPerBatch = 1 << 11;
-		auto ProcessVertexBatch = 
-			[
-				SkinTransforms = MakeArrayView<const FTransform3f>(SkinTransforms.GetData(), SkinTransforms.Num()),
-				SourcePositionIterBegin,
-				SourceNormalIterBegin,
-				SourceTangentIterBegin,
-				SourceBiNormalIterBegin,
-				BoneIndicesIterBegin,
-				BoneWeightsIterBegin,
-				TargetPositionIterBegin,
-				TargetNormalIterBegin,
-				TargetTangentIterBegin,
-				TargetBiNormalIterBegin,
-				VertexCount,
-				WeightCount,
-				NumVertsPerBatch
-			](int32 BatchId)
+		const int32 NumBatches = FMath::DivideAndRoundUp<int32>(VertexCount, NumVertsPerBatch);
+		
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+		[
+			SkinTransforms = MakeArrayView<const FTransform3f>(SkinTransforms.GetData(), SkinTransforms.Num()),
+			SourcePositionIterBegin,
+			SourceNormalIterBegin,
+			SourceTangentIterBegin,
+			SourceBiNormalIterBegin,
+			BoneIndicesIterBegin,
+			BoneWeightsIterBegin,
+			TargetPositionIterBegin,
+			TargetNormalIterBegin,
+			TargetTangentIterBegin,
+			TargetBiNormalIterBegin,
+			VertexCount,
+			WeightCount,
+			NumVertsPerBatch
+		](int32 BatchId)
 		{
 			const int32 BatchBeginVertIndex = BatchId * NumVertsPerBatch;
 			const int32 BatchEndVertIndex = FMath::Min(BatchBeginVertIndex + NumVertsPerBatch, VertexCount);
@@ -263,17 +265,6 @@ namespace mu
 					(TargetBiNormalIterBegin + VertexIndex).SetFromVec3f(BiNormal.GetSafeNormal());
 				}
 			}
-		};
-
-		const int32 NumBatches = FMath::DivideAndRoundUp<int32>(VertexCount, NumVertsPerBatch);
-
-		if (NumBatches == 1)
-		{
-			ProcessVertexBatch(0);
-		}
-		else
-		{
-			ParallelFor(NumBatches, ProcessVertexBatch);
-		}
+		});
     }
 }

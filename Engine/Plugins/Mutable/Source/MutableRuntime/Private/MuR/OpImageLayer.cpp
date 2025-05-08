@@ -4,7 +4,7 @@
 
 #include "MuR/ImagePrivate.h"
 #include "MuR/ImageRLE.h"
-#include "Async/ParallelFor.h"
+#include "MuR/ParallelExecutionUtils.h"
 #include "Templates/UnrealTemplate.h"
 
 #include "MuR/OpImageBlend.h"
@@ -241,24 +241,6 @@ namespace OpImageLayerInternal
 		return BatchViewsResult;
 	}
 
-	FORCENOINLINE void InvokeParallelFor(int32 NumBatches, TFunctionRef<void(int32)> BatchFunc)
-	{
-		if (NumBatches == 0)
-		{
-			return;
-		}
-
-		if (NumBatches == 1)
-		{
-			BatchFunc(0);
-		}
-		else
-		{
-			ParallelFor(NumBatches, BatchFunc);
-		}
-
-	}
-
 	FORCEINLINE bool IsAnyComponentLargerThan1(FVector4f Value)
 	{
 		return (Value[0] > 1) | (Value[1] > 1) | (Value[2] > 1) | (Value[3] > 1);
@@ -349,7 +331,7 @@ namespace OpImageLayerInternal
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatches(BatchArgs);
 
 		const FIntVector ColorValue = FIntVector(Color.X * 255.0f, Color.Y * 255.0f, Color.Z * 255.0f);
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs, ColorValue, BaseFormat
 		](int32 BatchId)
@@ -437,7 +419,7 @@ namespace OpImageLayerInternal
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatches(BatchArgs);
 
 		const FIntVector ColorValue = FIntVector(Color.X * 255.0f, Color.Y * 255.0f, Color.Z * 255.0f);
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs, ColorValue, BaseFormat
 		](int32 BatchId)
@@ -546,7 +528,7 @@ namespace OpImageLayerInternal
 
 			const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-			OpImageLayerInternal::InvokeParallelFor(NumBatches,
+			ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 			[
 				&BatchArgs, BaseChannelOffset, TopColor, ColorChannelOffset, NumColorChannels
 			](int32 BatchId)
@@ -827,7 +809,7 @@ namespace OpImageLayerInternal
 
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs, TopColor, BaseChannelOffset, ColorChannelOffset
 		] (uint32 BatchId)
@@ -1027,7 +1009,7 @@ namespace OpImageLayerInternal
 
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs, BaseChannelOffset, BlendedChannelOffset
 		] (int32 BatchId)
@@ -1102,7 +1084,7 @@ namespace OpImageLayerInternal
 
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs, UnblendedChannels
 		] (int32 BatchId)
@@ -1315,7 +1297,7 @@ namespace OpImageLayerInternal
 
 			const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-			OpImageLayerInternal::InvokeParallelFor(NumBatches,
+			ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 			[
 				&BatchArgs, UnblendedChannels
 			] (uint32 BatchId)
@@ -1564,7 +1546,7 @@ namespace OpImageLayerInternal
 
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches, 
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches, 
 		[
 			&BatchArgs, UnblendedChannels, BlendImageFormat = BlendImage->GetFormat()
 		] (int32 BatchId)
@@ -1889,7 +1871,7 @@ namespace OpImageLayerInternal
 				? FMath::DivideAndRoundUp(NumRelevantElems, BatchNumElems)
 				: NumBatches;
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches, 
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches, 
 		[
 			&BatchArgs, BlendAlphaSourceChannel
 		] (int32 BatchId)
@@ -1989,7 +1971,7 @@ namespace OpImageLayerInternal
 				? FMath::DivideAndRoundUp(NumRelevantElems, BatchNumElems)
 				: NumBatches;
 
-		OpImageLayerInternal::InvokeParallelFor(NumRelevantBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumRelevantBatches,
 		[
 			&BatchArgs
 		] (uint32 BatchId)
@@ -2051,7 +2033,7 @@ namespace OpImageLayerInternal
 
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches, 
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches, 
 		[
 			&BatchArgs, BlendAlphaSourceChannel
 		] (uint32 BatchId)
@@ -2226,7 +2208,7 @@ namespace OpImageLayerInternal
 
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs, TopColor
 		](int32 BatchId)
@@ -2276,7 +2258,7 @@ namespace OpImageLayerInternal
 
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs
 		](int32 BatchId)
@@ -2330,7 +2312,7 @@ namespace OpImageLayerInternal
 
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatchesLODRange(BatchArgs);
 		
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs
 		](int32 BatchId)
@@ -2389,7 +2371,7 @@ namespace OpImageLayerInternal
 		
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatches(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches,
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
 		[
 			&BatchArgs, TopColor
 		](int32 BatchId)
@@ -2597,7 +2579,7 @@ namespace OpImageLayerInternal
 		
 		const int32 NumBatches = OpImageLayerInternal::GetOpLayerNumBatches(BatchArgs);
 
-		OpImageLayerInternal::InvokeParallelFor(NumBatches, 
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches, 
 		[
 			&BatchArgs, ImageCombine
 		](int32 BatchId)

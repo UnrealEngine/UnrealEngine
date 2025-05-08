@@ -5,7 +5,7 @@
 #include "MuR/ImagePrivate.h"
 #include "MuR/Platform.h"
 
-#include "Async/ParallelFor.h"
+#include "MuR/ParallelExecutionUtils.h"
 
 
 namespace mu
@@ -32,7 +32,10 @@ namespace mu
 		const int32 NumBatches = AImage->DataStorage.GetNumBatches(BatchNumElems, BytesPerElem);
 		check(DestImage->DataStorage.GetNumBatches(BatchNumElems, 1) == NumBatches);
 
-		auto ProcessBatch = [DestImage, AImage, ThresholdUNorm, BatchNumElems, BytesPerElem](int32 BatchId)
+		ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+		[
+			DestImage, AImage, ThresholdUNorm, BatchNumElems, BytesPerElem
+		](int32 BatchId)
 		{
 			TArrayView<uint8> DestView = DestImage->DataStorage.GetBatch(BatchId, BatchNumElems, 1);	
 			TArrayView<const uint8> AView = AImage->DataStorage.GetBatch(BatchId, BatchNumElems, BytesPerElem);	
@@ -82,16 +85,7 @@ namespace mu
 			default:
 				check(false);
 			}
-		};
-
-		if (NumBatches == 1)
-		{
-			ProcessBatch(0);
-		}
-		else if (NumBatches > 1)
-		{
-			ParallelFor(NumBatches, ProcessBatch);
-		}
+		});
 	}
 
 }

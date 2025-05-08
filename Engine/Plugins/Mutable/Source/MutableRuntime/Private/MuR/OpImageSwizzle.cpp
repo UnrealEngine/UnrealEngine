@@ -2,7 +2,7 @@
 
 #include "MuR/ImagePrivate.h"
 #include "MuR/Operations.h"
-#include "Async/ParallelFor.h"
+#include "MuR/ParallelExecutionUtils.h"
 
 namespace mu
 {
@@ -68,7 +68,10 @@ namespace mu
 		
 						int32 SrcChannel = Channels[Channel];
 
-						auto ProcessBatch = [Result, Src, Sources, NumDestChannels, DestChannel, SrcChannel, NumBatchElems, NumLODs](int32 BatchId)
+						ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+						[
+							Result, Src, Sources, NumDestChannels, DestChannel, SrcChannel, NumBatchElems, NumLODs
+						](int32 BatchId)
 						{
 							TArrayView<const uint8> SrcView = Src->DataStorage.GetBatchLODRange(BatchId, NumBatchElems, 1, 0, NumLODs);
 							TArrayView<uint8> ResultView = Result->DataStorage.GetBatchLODRange(BatchId, NumBatchElems, NumDestChannels, 0, NumLODs);
@@ -83,16 +86,7 @@ namespace mu
 							{
 								DestBuf[I*NumDestChannels] = SrcBuf[I];
 							}
-						};
-
-						if (NumBatches == 1)
-						{
-							ProcessBatch(0);
-						}
-						else if (NumBatches > 1)
-						{
-							ParallelFor(NumBatches, ProcessBatch);
-						}
+						});
 
 						bFilled = true;
 					}
@@ -107,7 +101,10 @@ namespace mu
 		
 						const int32 SrcChannel = Channels[Channel];
 
-						auto ProcessBatch = [Result, Src, Sources, NumDestChannels, DestChannel, SrcChannel, NumBatchElems, NumLODs](int32 BatchId)
+						ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+						[
+							Result, Src, Sources, NumDestChannels, DestChannel, SrcChannel, NumBatchElems, NumLODs
+						](int32 BatchId)
 						{
 							TArrayView<const uint8> SrcView = Src->DataStorage.GetBatchLODRange(BatchId, NumBatchElems, 3, 0, NumLODs);
 							TArrayView<uint8> ResultView = Result->DataStorage.GetBatchLODRange(BatchId, NumBatchElems, NumDestChannels, 0, NumLODs);
@@ -122,16 +119,7 @@ namespace mu
 							{
 								DestBuf[I*NumDestChannels] = SrcBuf[I*3];
 							}
-						};
-
-						if (NumBatches == 1)
-						{
-							ProcessBatch(0);
-						}
-						else if (NumBatches > 1)
-						{
-							ParallelFor(NumBatches, ProcessBatch);
-						}
+						});
 
 						bFilled = true;
 					}
@@ -149,7 +137,10 @@ namespace mu
 						const int32 NumBatches = Src->DataStorage.GetNumBatchesLODRange(NumBatchElems, 4, 0, NumLODs);
 						check(NumBatches == Result->DataStorage.GetNumBatchesLODRange(NumBatchElems, NumDestChannels, 0, NumLODs));
 			
-						auto ProcessBatch = [Result, Src, Sources, NumDestChannels, DestChannel, SrcChannel, NumBatchElems, NumLODs](int32 BatchId)
+						ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+						[
+							Result, Src, Sources, NumDestChannels, DestChannel, SrcChannel, NumBatchElems, NumLODs
+						](int32 BatchId)
 						{
 							TArrayView<const uint8> SrcView = Src->DataStorage.GetBatchLODRange(BatchId, NumBatchElems, 4, 0, NumLODs);  
 							TArrayView<uint8> ResultView = Result->DataStorage.GetBatchLODRange(BatchId, NumBatchElems, NumDestChannels, 0, NumLODs);  
@@ -164,16 +155,7 @@ namespace mu
 							{
 								DestBuf[I*NumDestChannels] = SrcBuf[I*4];
 							}
-						};
-
-						if (NumBatches == 1)
-						{
-							ProcessBatch(0);
-						}
-						else if (NumBatches > 1)
-						{
-							ParallelFor(NumBatches, ProcessBatch);
-						}
+						});
 
 						bFilled = true;
 					}
@@ -193,7 +175,10 @@ namespace mu
 				// Alpha is expected to be filled with 1.
 				const uint8 FillValue = DestChannel < 3 ? 0 : 255;
 
-				auto ProcessBatch = [Result, NumDestChannels, NumBatchElems, NumLODs, DestChannel, FillValue](int32 BatchId)
+				ParallelExecutionUtils::InvokeBatchParallelFor(NumBatches,
+				[
+					Result, NumDestChannels, NumBatchElems, NumLODs, DestChannel, FillValue
+				](int32 BatchId)
 				{
 					TArrayView<uint8> ResultView = Result->DataStorage.GetBatchLODRange(BatchId, NumBatchElems, NumDestChannels, 0, NumLODs);
 					int32 NumElems = ResultView.Num() / NumDestChannels;
@@ -204,16 +189,7 @@ namespace mu
 					{
 						DestBuf[I * NumDestChannels] = FillValue;
 					}
-				};
-
-				if (NumBatches == 1)
-				{
-					ProcessBatch(0);
-				}
-				else if (NumBatches > 1)
-				{
-					ParallelFor(NumBatches, ProcessBatch);
-				}
+				});
 			}
 		}
 	}
