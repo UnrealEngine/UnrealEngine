@@ -541,6 +541,11 @@ namespace ProjectLauncher
 		Profile->SetUseZenPakStreaming(bZenPakStreaming);
 		Profile->SetDeployWithUnrealPak(bPakFiles);
 		Profile->SetUseZenStore(bUseZen);
+		if (!bPakFiles)
+		{
+			Profile->SetGenerateChunks(false);
+			Profile->SetUseIoStore(false);
+		}
 
 		ELauncherProfileDeploymentModes::Type DeploymentMode = DefaultDeploymentMode;
 		if (bCOTF)

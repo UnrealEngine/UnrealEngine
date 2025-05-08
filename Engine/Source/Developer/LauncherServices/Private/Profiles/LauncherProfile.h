@@ -2736,6 +2736,8 @@ public:
 		{
 			SetDeployWithUnrealPak(true);
 		}
+
+		Validate();
 	}
 
 	virtual bool IsUsingIoStore() const override
@@ -2746,6 +2748,8 @@ public:
 	virtual void SetUseZenStore(bool bInUseZenStore) override
 	{
 		bUseZenStore = bInUseZenStore;
+
+		Validate();
 	}
 
 	virtual bool IsUsingZenStore() const override
