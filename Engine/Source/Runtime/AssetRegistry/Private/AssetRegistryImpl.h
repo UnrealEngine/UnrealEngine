@@ -709,7 +709,7 @@ private:
 	TUniquePtr<FAssetDataGatherer> GlobalGatherer;
 
 	/** Lists of results from the gatherer thread that are waiting to get processed */
-	FAssetDataGatherer::FResults BackgroundResults;
+	UE::AssetDataGather::FResults BackgroundResults;
 
 	/** Assets and dependencies that are not ready for processing because they can't yet run PostLoadAssetRegistrytags */
 	TMultiMap<FName, TUniquePtr<FAssetData>> DeferredAssets;
@@ -828,8 +828,10 @@ private:
 	TSet<FTopLevelAssetPath> SkipCookedClasses;
 #endif
 	UE::AssetRegistry::Premade::FAsyncConsumer AsyncConsumer;
-	friend struct UE::AssetRegistry::Premade::FAsyncConsumer;
-	friend struct Impl::FClassInheritanceContext;
+	friend UE::AssetRegistry::Premade::FAsyncConsumer;
+	friend UE::AssetRegistry::Impl::FClassInheritanceContext;
+	friend UE::AssetRegistry::Impl::FTickContext;
+
 };
 
 namespace Impl
@@ -924,18 +926,69 @@ typedef TFunctionRef<void(const TRingBuffer<FName>&)> FVerseFilesFoundCallback;
 /** Input and output variables for the TickGatherer function. */
 struct FTickContext
 {
-	FTickContext(Impl::FEventContext& InEventContext, Impl::FClassInheritanceContext& InInheritanceContext)
-		: EventContext(InEventContext)
-		, InheritanceContext(InInheritanceContext)
-	{
-	}
+public:
+	FTickContext(FAssetRegistryImpl& InGuardedData, Impl::FEventContext& InEventContext,
+		Impl::FClassInheritanceContext& InInheritanceContext);
+
+	/** Start the timer to measure time spent in the current call to TickGatherer, if not already started. */
+	void LazyStartTimer();
+	/**
+	 * Record the time that was spent in the current call to TickGatherer onto the metric for it on GuardedData, if
+	 * LazyStartTimer has been called and RecordTimer has not already been called.
+	 */
+	void RecordTimer();
+
+	/**
+	 * Return progress-bar metric for how many elements remain in the various lists of work to do. A portion of this
+	 * calculation is cached (the GetNumGatherFromDiskPending) and it will not get the most up to date data until
+	 * SetNumGatherFromDiskPendingDirty is called.
+	 */
+	int32 GetNumPending();
+	/**
+	 * Return the portion of GetNumPending that is handled during gathering from disk; does not include the
+	 * calculations that we do once the gather from disk is done. This function is cached, it does not redo the
+	 * calculation until SetNumPendingDirty is called.
+	 */
+	int32 GetNumGatherFromDiskPending();
+	/** Invalidate the cache in GetNumGatherFromDiskPending  */
+	void SetNumGatherFromDiskPendingDirty();
+	/** Run the expression to calculate the value used in GetNumGatherFromDiskPending. */
+	int32 CalculateNumGatherFromDiskPending();
+
+	/**
+	 * Store the result of TickGatherer in the AssetRegistry's status variable and send the progress event.
+	 * Returns the input Status so it can be used in a return line.
+	 */
+	EGatherStatus SetIntermediateStatus(EGatherStatus Status);
+	/**
+	 * Calculate the result of TickGatherer from the current gather data on the TickContext and call
+	 * SetIntermediateStatus. Returns the input Status so it can be used in a return line.
+	 */
+	EGatherStatus UpdateIntermediateStatus();
+
+
+	void RunAssetSearchDataGathered(TMultiMap<FName, TUniquePtr<FAssetData>>& InAssetResults,
+		TMultiMap<FName, TUniquePtr<FAssetData>>& OutDeferredAssetResults);
+	void RunDependencyDataGathered(TMultiMap<FName, FPackageDependencyData>& DependenciesToProcess,
+		TMultiMap<FName, FPackageDependencyData>& OutDeferredDependencies,
+		TSet<FName>* OutPackagesNeedingDependencyCalculation);
+
+public:
+	UE::AssetDataGather::FResultContext ResultContext;
 	Impl::FInterruptionContext InterruptionContext;
+	FAssetRegistryImpl& GuardedData;
 	Impl::FEventContext& EventContext;
 	Impl::FClassInheritanceContext& InheritanceContext;
 	TOptional<FAssetsFoundCallback> AssetsFoundCallback;
 	TOptional<FVerseFilesFoundCallback> VerseFilesFoundCallback;
+	TOptional<TSet<FString>> MountPointsForVerifyAfterGather;
+	double TimingStartTime = -1.;
+	int32 NumGatherFromDiskPending = 0;
 	bool bHandleCompletion = false;
 	bool bHandleDeferred = false;
+	bool bNumGatherFromDiskPendingDirty = true;
+	bool bHadAssetsToProcess = false;
+	bool bIsInGameThread = false;
 };
 
 } // namespace Impl within namespace UE::AssetRegistry
