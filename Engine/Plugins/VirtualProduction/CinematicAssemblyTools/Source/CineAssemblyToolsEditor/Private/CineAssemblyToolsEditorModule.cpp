@@ -5,9 +5,10 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "CineAssembly.h"
-#include "CineAssemblySchema.h"
 #include "CineAssemblyCustomization.h"
 #include "CineAssemblyMetadataCustomization.h"
+#include "CineAssemblySchema.h"
+#include "CineAssemblySchemaCustomization.h"
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
@@ -101,6 +102,11 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCineAssemblyCustomization::MakeInstance)
 	);
 
+	PropertyEditorModule.RegisterCustomClassLayout(
+		UCineAssemblySchema::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCineAssemblySchemaCustomization::MakeInstance)
+	);
+
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
 		FAssemblyMetadataDesc::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCineAssemblyMetadataCustomization::MakeInstance)
@@ -169,6 +175,9 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.UnregisterCustomClassLayout(UProductionSettings::StaticClass()->GetFName());
+	PropertyModule.UnregisterCustomClassLayout(UCineAssembly::StaticClass()->GetFName());
+	PropertyModule.UnregisterCustomClassLayout(UCineAssemblySchema::StaticClass()->GetFName());
+	PropertyModule.UnregisterCustomPropertyTypeLayout(FAssemblyMetadataDesc::StaticStruct()->GetFName());
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(ProductionWizardTabName);
 

@@ -96,7 +96,7 @@ public:
 	 * The default path to use when creating assemblies from this schema
 	 * When an assembly asset is created, this path will be appended to path where the asset would normally have been created.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY()
 	FString DefaultAssemblyPath;
 
 	/** Restricts assemblies made from this schema to using this Schema when picking a Parent Assembly */
