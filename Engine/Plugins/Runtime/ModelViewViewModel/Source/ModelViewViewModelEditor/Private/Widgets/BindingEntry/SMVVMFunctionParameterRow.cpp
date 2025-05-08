@@ -100,7 +100,14 @@ TSharedRef<SWidget> SFunctionParameterRow::BuildRowWidget()
 	{
 		PrimaryBrush = FBlueprintEditorUtils::GetIconFromPin(FEdGraphPinType());
 		PrimaryColor = FLinearColor::Red;
-		DisplayName = GraphPin ? GraphPin->GetDisplayName() : (Pin ? FText::FromName(Pin->GetId().GetNames().Last()) : FText::GetEmpty());
+		DisplayName = GraphPin ? GraphPin->GetDisplayName() : FText::GetEmpty();
+		if (GraphPin == nullptr && Pin != nullptr)
+		{
+			if (!Pin->GetId().GetNames().IsEmpty())
+			{
+				DisplayName = FText::FromName(Pin->GetId().GetNames().Last());
+			}
+		}
 		bTextColorIsRed = true;
 	}
 	else
