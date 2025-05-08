@@ -25,7 +25,7 @@ make sure it is enabled. It should be enabled by default.
 the following lines:
 
     ```ini
-    [StudioTelemetry.Provider.HordeAnalytics]
+    [StudioTelemetry.Provider.Horde]
     Name=HordeAnalytics
     ProviderModule=AnalyticsET
     UsageType=EditorAndClient
