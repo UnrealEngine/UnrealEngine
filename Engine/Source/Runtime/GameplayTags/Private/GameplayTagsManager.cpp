@@ -29,6 +29,9 @@
 #if WITH_EDITOR
 #include "SourceControlHelpers.h"
 #include "ISourceControlModule.h"
+#include "Algo/Sort.h"
+#include "Cooker/CookDependency.h"
+#include "UObject/ICookInfo.h"
 #include "Editor.h"
 #include "PropertyHandle.h"
 FSimpleMulticastDelegate UGameplayTagsManager::OnEditorRefreshGameplayTagTree;
@@ -1065,6 +1068,13 @@ UE_AUTORTFM_ALWAYS_OPEN void UGameplayTagsManager::InitializeManager()
 
 	// Bind to end of engine init to be done adding native tags
 	FCoreDelegates::OnPostEngineInit.AddUObject(SingletonManager, &UGameplayTagsManager::DoneAddingNativeTags);
+
+#if WITH_EDITOR
+	if (IsRunningCookCommandlet())
+	{
+		UE::Cook::FDelegates::CookStarted.AddUObject(SingletonManager, &UGameplayTagsManager::UpdateIncrementalCookHash);
+	}
+#endif
 }
 
 void UGameplayTagsManager::PopulateTreeFromDataTable(class UDataTable* InTable)
@@ -1913,6 +1923,101 @@ bool UGameplayTagsManager::ShowGameplayTagAsHyperLinkEditor(FString TagName)
 	return false;
 }
 
+class UGameplayTagsManagerIncrementalCookFunctions
+{
+public:
+	static void GetIncrementalCookHash(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
+	{
+		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+
+		// IncrementalCookHash is set only once at cook start; if it changes after that in a way that impacts
+		// cooked packages, we will not capture that dependency. We need to ensure instead that all data is
+		// up to date during the call to UpdateIncrementalCookHash at start of cook. This will be true only if
+		// all GameplayFeaturePlugins are properly Registered before CookStarted event. We currently rely on
+		// that for other uses during the cook as well.
+		Context.Update(&Manager.IncrementalCookHash, sizeof(Manager.IncrementalCookHash));
+	}
+};
+
+UE_COOK_DEPENDENCY_FUNCTION(GameplayTagsManager, UGameplayTagsManagerIncrementalCookFunctions::GetIncrementalCookHash);
+
+UE::Cook::FCookDependency UGameplayTagsManager::CreateCookDependency()
+{
+	return UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(GameplayTagsManager), FCbFieldIterator());
+}
+
+void UGameplayTagsManager::UpdateIncrementalCookHash(UE::Cook::ICookInfo& CookInfo)
+{
+	UE::TScopeLock Lock(GameplayTagMapCritical);
+
+	// Hash all the data that can effect the bytes or cook errors for a package using GameplayTags
+	FBlake3 Hasher;
+
+	// Redirectors
+	FGameplayTagRedirectors::Get().Hash(Hasher);
+
+	// GameplayTagNodeMap
+	TArray<FGameplayTag> SortedKeys;
+	GameplayTagNodeMap.GenerateKeyArray(SortedKeys);
+	SortedKeys.Sort([](const FGameplayTag& A, const FGameplayTag& B)
+		{
+			return A.GetTagName().LexicalLess(B.GetTagName());
+		});
+	for (FGameplayTag& Key : SortedKeys)
+	{
+		TSharedPtr<FGameplayTagNode>* Value = GameplayTagNodeMap.Find(Key);
+		check(Value);
+		{
+			FNameBuilder Builder;
+			Builder << Key.GetTagName();
+			for (TCHAR& C : Builder)
+			{
+				C = FChar::ToLower(C);
+			}
+			Hasher.Update(*Builder, Builder.Len() * sizeof(**Builder));
+		}
+		(*Value)->Hash(Hasher);
+	}
+
+	IncrementalCookHash = Hasher.Finalize();
+}
+
+void FGameplayTagNode::Hash(FBlake3& Hasher)
+{
+	FNameBuilder Builder;
+	Builder << Tag;
+	for (TCHAR& C : Builder)
+	{
+		C = FChar::ToLower(C);
+	}
+	Hasher.Update(*Builder, Builder.Len() * sizeof(**Builder));
+	TArray<FName> SortedNames = SourceNames;
+	Algo::Sort(SortedNames, FNameLexicalLess());
+	for (FName SourceName : SortedNames)
+	{
+		Builder.Reset();
+		Builder << SourceName;
+		for (TCHAR& C : Builder)
+		{
+			C = FChar::ToLower(C);
+		}
+		Hasher.Update(*Builder, Builder.Len() * sizeof(**Builder));
+	}
+	Hasher.Update(*DevComment, DevComment.Len() * sizeof(**DevComment));
+
+	uint8 Flags = 0;
+	int32 BitCount = 0;
+	Flags |= (bIsRestrictedTag ? 1 : 0) << BitCount++;
+	Flags |= (bAllowNonRestrictedChildren ? 1 : 0) << BitCount++;
+	Flags |= (bIsExplicitTag ? 1 : 0) << BitCount++;
+
+	// These flags are transient and only used for UI display in the interactive editor
+	// Flags |= (bDescendantHasConflict ? 1 : 0) << BitCount++;
+	// Flags |= (bNodeHasConflict ? 1 : 0) << BitCount++;
+	// Flags |= (bAncestorHasConflict ? 1 : 0) << BitCount++;
+	check(BitCount <= sizeof(Flags) * 8);
+	Hasher.Update(&Flags, sizeof(Flags));
+}
 #endif // WITH_EDITOR
 
 const FGameplayTagSource* UGameplayTagsManager::FindTagSource(FName TagSourceName) const
