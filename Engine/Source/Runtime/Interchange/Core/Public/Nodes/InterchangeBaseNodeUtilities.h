@@ -450,6 +450,11 @@ public:
 		EmptyInternal(NumOfExpectedElements);
 	}
 
+	int32 GetCount() const
+	{
+		return CachedKeysAndValues.Num();
+	}
+
 	TMapAttributeHelper& operator=(const TMap<KeyType, ValueType>& InMap)
 	{
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();

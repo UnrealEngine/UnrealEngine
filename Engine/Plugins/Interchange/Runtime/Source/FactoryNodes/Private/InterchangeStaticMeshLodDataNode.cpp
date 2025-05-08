@@ -44,11 +44,13 @@ namespace UE
 
 UInterchangeStaticMeshLodDataNode::UInterchangeStaticMeshLodDataNode()
 {
-	MeshUids.Initialize(Attributes, UE::Interchange::FStaticMeshNodeLodDataStaticData::GetMeshUidsBaseKey().ToString());
-	BoxCollisionMeshUids.Initialize(Attributes, UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshUidsBaseKey().ToString());
-	CapsuleCollisionMeshUids.Initialize(Attributes, UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshUidsBaseKey().ToString());
-	SphereCollisionMeshUids.Initialize(Attributes, UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshUidsBaseKey().ToString());
-	ConvexCollisionMeshUids.Initialize(Attributes, UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshUidsBaseKey().ToString());
+	using namespace UE::Interchange;
+
+	MeshUids.Initialize(Attributes, FStaticMeshNodeLodDataStaticData::GetMeshUidsBaseKey().ToString());
+	BoxCollisionMeshUids.Initialize(Attributes.ToSharedRef(), FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshUidsBaseKey().ToString());
+	CapsuleCollisionMeshUids.Initialize(Attributes.ToSharedRef(), FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshUidsBaseKey().ToString());
+	SphereCollisionMeshUids.Initialize(Attributes.ToSharedRef(), FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshUidsBaseKey().ToString());
+	ConvexCollisionMeshUids.Initialize(Attributes.ToSharedRef(), FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshUidsBaseKey().ToString());
 }
 
 /**
@@ -217,24 +219,43 @@ int32 UInterchangeStaticMeshLodDataNode::GetBoxCollisionMeshUidsCount() const
 	return BoxCollisionMeshUids.GetCount();
 }
 
-void UInterchangeStaticMeshLodDataNode::GetBoxCollisionMeshUids(TArray<FString>& OutMeshNames) const
+TMap<FString, FString> UInterchangeStaticMeshLodDataNode::GetBoxCollisionMeshMap() const
 {
-	BoxCollisionMeshUids.GetItems(OutMeshNames);
+	return BoxCollisionMeshUids.ToMap();
 }
 
-bool UInterchangeStaticMeshLodDataNode::AddBoxCollisionMeshUid(const FString& MeshName)
+// Deprecated
+void UInterchangeStaticMeshLodDataNode::GetBoxCollisionMeshUids(TArray<FString>& OutColliderUids) const
 {
-	return BoxCollisionMeshUids.AddItem(MeshName);
+	TMap<FString, FString> Map = GetBoxCollisionMeshMap();
+	Map.GetKeys(OutColliderUids);
 }
 
-bool UInterchangeStaticMeshLodDataNode::RemoveBoxCollisionMeshUid(const FString& MeshName)
+void UInterchangeStaticMeshLodDataNode::GetBoxColliderRenderMeshUid(const FString& InColliderMeshUid, FString& OutRenderMeshUid) const
 {
-	return BoxCollisionMeshUids.RemoveItem(MeshName);
+	BoxCollisionMeshUids.GetValue(InColliderMeshUid, OutRenderMeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddBoxCollisionMeshUid(const FString& ColliderMeshUid)
+{
+	return false;
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddBoxCollisionMeshUids(const FString& ColliderMeshUid, const FString& RenderMeshUid)
+{
+	return BoxCollisionMeshUids.SetKeyValue(ColliderMeshUid, RenderMeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveBoxCollisionMeshUid(const FString& ColliderMeshUid)
+{
+	return BoxCollisionMeshUids.RemoveKey(ColliderMeshUid);
 }
 
 bool UInterchangeStaticMeshLodDataNode::RemoveAllBoxCollisionMeshes()
 {
-	return BoxCollisionMeshUids.RemoveAllItems();
+	bool bHadItems = GetBoxCollisionMeshUidsCount() > 0;
+	BoxCollisionMeshUids.Empty();
+	return bHadItems;
 }
 
 int32 UInterchangeStaticMeshLodDataNode::GetCapsuleCollisionMeshUidsCount() const
@@ -242,24 +263,43 @@ int32 UInterchangeStaticMeshLodDataNode::GetCapsuleCollisionMeshUidsCount() cons
 	return CapsuleCollisionMeshUids.GetCount();
 }
 
-void UInterchangeStaticMeshLodDataNode::GetCapsuleCollisionMeshUids(TArray<FString>& OutMeshNames) const
+TMap<FString, FString> UInterchangeStaticMeshLodDataNode::GetCapsuleCollisionMeshMap() const
 {
-	CapsuleCollisionMeshUids.GetItems(OutMeshNames);
+	return CapsuleCollisionMeshUids.ToMap();
 }
 
-bool UInterchangeStaticMeshLodDataNode::AddCapsuleCollisionMeshUid(const FString& MeshName)
+// Deprecated
+void UInterchangeStaticMeshLodDataNode::GetCapsuleCollisionMeshUids(TArray<FString>& OutColliderUids) const
 {
-	return CapsuleCollisionMeshUids.AddItem(MeshName);
+	TMap<FString, FString> Map = GetCapsuleCollisionMeshMap();
+	Map.GetKeys(OutColliderUids);
 }
 
-bool UInterchangeStaticMeshLodDataNode::RemoveCapsuleCollisionMeshUid(const FString& MeshName)
+void UInterchangeStaticMeshLodDataNode::GetCapsuleColliderRenderMeshUid(const FString& InColliderMeshUid, FString& OutRenderMeshUid) const
 {
-	return CapsuleCollisionMeshUids.RemoveItem(MeshName);
+	CapsuleCollisionMeshUids.GetValue(InColliderMeshUid, OutRenderMeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddCapsuleCollisionMeshUid(const FString& ColliderMeshUid)
+{
+	return false;
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddCapsuleCollisionMeshUids(const FString& ColliderMeshUid, const FString& RenderMeshUid)
+{
+	return CapsuleCollisionMeshUids.SetKeyValue(ColliderMeshUid, RenderMeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveCapsuleCollisionMeshUid(const FString& ColliderMeshUid)
+{
+	return CapsuleCollisionMeshUids.RemoveKey(ColliderMeshUid);
 }
 
 bool UInterchangeStaticMeshLodDataNode::RemoveAllCapsuleCollisionMeshes()
 {
-	return CapsuleCollisionMeshUids.RemoveAllItems();
+	bool bHadItems = GetCapsuleCollisionMeshUidsCount() > 0;
+	CapsuleCollisionMeshUids.Empty();
+	return bHadItems;
 }
 
 int32 UInterchangeStaticMeshLodDataNode::GetSphereCollisionMeshUidsCount() const
@@ -267,24 +307,43 @@ int32 UInterchangeStaticMeshLodDataNode::GetSphereCollisionMeshUidsCount() const
 	return SphereCollisionMeshUids.GetCount();
 }
 
-void UInterchangeStaticMeshLodDataNode::GetSphereCollisionMeshUids(TArray<FString>& OutMeshNames) const
+TMap<FString, FString> UInterchangeStaticMeshLodDataNode::GetSphereCollisionMeshMap() const
 {
-	SphereCollisionMeshUids.GetItems(OutMeshNames);
+	return SphereCollisionMeshUids.ToMap();
 }
 
-bool UInterchangeStaticMeshLodDataNode::AddSphereCollisionMeshUid(const FString& MeshName)
+// Deprecated
+void UInterchangeStaticMeshLodDataNode::GetSphereCollisionMeshUids(TArray<FString>& OutColliderUids) const
 {
-	return SphereCollisionMeshUids.AddItem(MeshName);
+	TMap<FString, FString> Map = GetSphereCollisionMeshMap();
+	Map.GetKeys(OutColliderUids);
 }
 
-bool UInterchangeStaticMeshLodDataNode::RemoveSphereCollisionMeshUid(const FString& MeshName)
+void UInterchangeStaticMeshLodDataNode::GetSphereColliderRenderMeshUid(const FString& InColliderMeshUid, FString& OutRenderMeshUid) const
 {
-	return SphereCollisionMeshUids.RemoveItem(MeshName);
+	SphereCollisionMeshUids.GetValue(InColliderMeshUid, OutRenderMeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddSphereCollisionMeshUid(const FString& ColliderMeshUid)
+{
+	return false;
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddSphereCollisionMeshUids(const FString& ColliderMeshUid, const FString& RenderMeshUid)
+{
+	return SphereCollisionMeshUids.SetKeyValue(ColliderMeshUid, RenderMeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveSphereCollisionMeshUid(const FString& ColliderMeshUid)
+{
+	return SphereCollisionMeshUids.RemoveKey(ColliderMeshUid);
 }
 
 bool UInterchangeStaticMeshLodDataNode::RemoveAllSphereCollisionMeshes()
 {
-	return SphereCollisionMeshUids.RemoveAllItems();
+	bool bHadItems = GetSphereCollisionMeshUidsCount() > 0;
+	SphereCollisionMeshUids.Empty();
+	return bHadItems;
 }
 
 int32 UInterchangeStaticMeshLodDataNode::GetConvexCollisionMeshUidsCount() const
@@ -292,24 +351,43 @@ int32 UInterchangeStaticMeshLodDataNode::GetConvexCollisionMeshUidsCount() const
 	return ConvexCollisionMeshUids.GetCount();
 }
 
-void UInterchangeStaticMeshLodDataNode::GetConvexCollisionMeshUids(TArray<FString>& OutMeshNames) const
+TMap<FString, FString> UInterchangeStaticMeshLodDataNode::GetConvexCollisionMeshMap() const
 {
-	ConvexCollisionMeshUids.GetItems(OutMeshNames);
+	return ConvexCollisionMeshUids.ToMap();
 }
 
-bool UInterchangeStaticMeshLodDataNode::AddConvexCollisionMeshUid(const FString& MeshName)
+// Deprecated
+void UInterchangeStaticMeshLodDataNode::GetConvexCollisionMeshUids(TArray<FString>& OutColliderUids) const
 {
-	return ConvexCollisionMeshUids.AddItem(MeshName);
+	TMap<FString, FString> Map = GetConvexCollisionMeshMap();
+	Map.GetKeys(OutColliderUids);
 }
 
-bool UInterchangeStaticMeshLodDataNode::RemoveConvexCollisionMeshUid(const FString& MeshName)
+void UInterchangeStaticMeshLodDataNode::GetConvexColliderRenderMeshUid(const FString& InColliderMeshUid, FString& OutRenderMeshUid) const
 {
-	return ConvexCollisionMeshUids.RemoveItem(MeshName);
+	ConvexCollisionMeshUids.GetValue(InColliderMeshUid, OutRenderMeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddConvexCollisionMeshUid(const FString& ColliderMeshUid)
+{
+	return false;
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddConvexCollisionMeshUids(const FString& ColliderMeshUid, const FString& RenderMeshUid)
+{
+	return ConvexCollisionMeshUids.SetKeyValue(ColliderMeshUid, RenderMeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveConvexCollisionMeshUid(const FString& ColliderMeshUid)
+{
+	return ConvexCollisionMeshUids.RemoveKey(ColliderMeshUid);
 }
 
 bool UInterchangeStaticMeshLodDataNode::RemoveAllConvexCollisionMeshes()
 {
-	return ConvexCollisionMeshUids.RemoveAllItems();
+	bool bHadItems = GetConvexCollisionMeshUidsCount() > 0;
+	ConvexCollisionMeshUids.Empty();
+	return bHadItems;
 }
 
 bool UInterchangeStaticMeshLodDataNode::GetOneConvexHullPerUCX(bool& AttributeValue) const

@@ -629,23 +629,26 @@ void UInterchangeGenericMeshPipeline::AddLodDataToStaticMesh(UInterchangeStaticM
 			if (bImportCollisionAccordingToMeshName)
 			{
 				TTuple<EInterchangeMeshCollision, FString> MeshType = GetCollisionMeshType(PipelineMeshesUtilities, *BaseNodeContainer, NodeUid, NodeUids, bImportCollisionAccordingToMeshName);
+				EInterchangeMeshCollision CollisionType = MeshType.Key;
+				const FString& RenderMeshUid = MeshType.Value;
+				const FString& ColliderMeshUid = NodeUid;
 
-				switch (MeshType.Get<0>())
+				switch (CollisionType)
 				{
 				case EInterchangeMeshCollision::None:
 					LodDataNode->AddMeshUid(NodeUid);
 					break;
 
 				case EInterchangeMeshCollision::Box:
-					LodDataNode->AddBoxCollisionMeshUid(NodeUid);
+					LodDataNode->AddBoxCollisionMeshUids(ColliderMeshUid, RenderMeshUid);
 					break;
 
 				case EInterchangeMeshCollision::Sphere:
-					LodDataNode->AddSphereCollisionMeshUid(NodeUid);
+					LodDataNode->AddSphereCollisionMeshUids(ColliderMeshUid, RenderMeshUid);
 					break;
 
 				case EInterchangeMeshCollision::Capsule:
-					LodDataNode->AddCapsuleCollisionMeshUid(NodeUid);
+					LodDataNode->AddCapsuleCollisionMeshUids(ColliderMeshUid, RenderMeshUid);
 					break;
 
 				case EInterchangeMeshCollision::Convex10DOP_X:
@@ -653,13 +656,13 @@ void UInterchangeGenericMeshPipeline::AddLodDataToStaticMesh(UInterchangeStaticM
 				case EInterchangeMeshCollision::Convex10DOP_Z:
 				case EInterchangeMeshCollision::Convex18DOP:
 				case EInterchangeMeshCollision::Convex26DOP:
-					LodDataNode->AddConvexCollisionMeshUid(NodeUid);
+					LodDataNode->AddConvexCollisionMeshUids(ColliderMeshUid, RenderMeshUid);
 					break;
 				}
 
 				// If the Mesh is both render AND collision mesh let's also add it as a render mesh,
 				// as the above switch will have only added the collision mesh to the LodDataNode
-				if (MeshType.Get<1>() == NodeUid && MeshType.Get<0>() != EInterchangeMeshCollision::None)
+				if (RenderMeshUid == NodeUid && CollisionType != EInterchangeMeshCollision::None)
 				{
 					LodDataNode->AddMeshUid(NodeUid);
 				}
