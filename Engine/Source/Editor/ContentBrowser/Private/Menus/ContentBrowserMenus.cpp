@@ -12,7 +12,6 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "UObject/NameTypes.h"
-#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Layout/SSpacer.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
@@ -28,122 +27,7 @@ FDelayedAutoRegisterHelper SContentBrowser::NavigationBarMenuRegistration(
 		ToolBar->SetStyleSet(&UE::ContentBrowser::Private::FContentBrowserStyle::Get());
 		ToolBar->StyleName = "ContentBrowser.ToolBar";
 
-		ToolBar->FindOrAddSection("History")
-		.AddDynamicEntry(
-			"History",
-			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-			{
-				if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
-				{
-					return;
-				}
-
-				if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
-				{
-					if (Context->ContentBrowser.IsValid())
-					{
-						const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
-
-						const TSharedRef<SActionButton> HistoryBackButton =
-							SNew(SActionButton)
-							.ActionButtonType(EActionButtonType::Simple)
-							.ToolTipText(ContentBrowser, &SContentBrowser::GetHistoryBackTooltip)
-							.IsEnabled(ContentBrowser, &SContentBrowser::IsBackEnabled)
-							.OnClicked(ContentBrowser, &SContentBrowser::BackClicked)
-							.Icon(FAppStyle::Get().GetBrush("Icons.CircleArrowLeft"))
-							.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserHistoryBack")));
-
-						InSection.AddEntry(
-							FToolMenuEntry::InitWidget(
-								"HistoryBackButton",
-								HistoryBackButton,
-								FText::GetEmpty()
-							));
-
-						const TSharedRef<SActionButton> HistoryForwardButton =
-							SNew(SActionButton)
-							.ActionButtonType(EActionButtonType::Simple)
-							.ToolTipText(ContentBrowser, &SContentBrowser::GetHistoryForwardTooltip)
-							.IsEnabled(ContentBrowser, &SContentBrowser::IsForwardEnabled)
-							.OnClicked(ContentBrowser, &SContentBrowser::ForwardClicked)
-							.Icon(FAppStyle::Get().GetBrush("Icons.CircleArrowRight"))
-							.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserHistoryForward")));
-
-						InSection.AddEntry(
-							FToolMenuEntry::InitWidget(
-								"HistoryForwardButton",
-								HistoryForwardButton,
-								FText::GetEmpty()
-							));
-					}
-				}
-			}));
-
-		ToolBar->FindOrAddSection("Path", { }, FToolMenuInsert("History", EToolMenuInsertType::After))
-		.AddDynamicEntry(
-			"Path",
-			FNewToolMenuSectionDelegate::CreateLambda(
-			[](FToolMenuSection& InSection)
-			{
-				if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
-				{
-					return;
-				}
-
-				static constexpr float NavigationPathMinWidth = 180.0f;
-				static constexpr float NavigationPathMaxWidth = 640.0f;
-
-				if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
-				{
-					if (Context->ContentBrowser.IsValid())
-					{
-						const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
-
-						// Should have been initialized in SContentBrowser::CreateAssetView
-						if (!ensure(ContentBrowser->LegacyContentSourceWidgets->NavigationBar.IsValid()))
-						{
-							return;
-						}
-
-						FToolMenuEntry& PathBoxEntry =
-							InSection.AddEntry(
-								FToolMenuEntry::InitWidget(
-									"PathBox",
-									ContentBrowser->LegacyContentSourceWidgets->NavigationBar.ToSharedRef(),
-									FText::GetEmpty()));
-
-						ContentBrowser->LegacyContentSourceWidgets->NavigationBarSizeSwitcher->SetSizeRange(FInt16Range(static_cast<int16>(FMath::FloorToInt(NavigationPathMaxWidth))));
-
-						PathBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
-						PathBoxEntry.WidgetData.StyleParams.MinimumSize = NavigationPathMinWidth;
-						PathBoxEntry.WidgetData.StyleParams.MaximumSize = TAttribute<float>::Create(
-							TAttribute<float>::FGetter::CreateSPLambda(
-								ContentBrowser,
-								[SizeSwitcher = ContentBrowser->LegacyContentSourceWidgets->NavigationBarSizeSwitcher.ToWeakPtr()]() -> float
-								{
-									if (SizeSwitcher.IsValid())
-									{
-										return SizeSwitcher.Pin()->GetDesiredSizeOverride();
-									}
-
-									return 0.0f;
-								}));
-
-						PathBoxEntry.WidgetData.StyleParams.DesiredWidthOverride = TAttribute<FOptionalSize>::Create(
-							TAttribute<FOptionalSize>::FGetter::CreateSPLambda(
-								ContentBrowser,
-								[SizeSwitcher = ContentBrowser->LegacyContentSourceWidgets->NavigationBarSizeSwitcher.ToWeakPtr()]() -> FOptionalSize
-								{
-									if (SizeSwitcher.IsValid())
-									{
-										return FOptionalSize(SizeSwitcher.Pin()->GetDesiredSizeOverride());
-									}
-
-									return FOptionalSize();
-								}));
-					}
-				}
-			}));
+		// @note: The navigation bar is registered here, but only used for extensions (@see: AssetViewMenus.cpp)
 	});
 
 FDelayedAutoRegisterHelper SContentBrowser::AddNewContextMenuRegistration(
@@ -347,8 +231,106 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 
         if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
         {
-			FToolMenuSection& FilterSection = ToolBar->FindOrAddSection("Filter", {}, FToolMenuInsert("Save", EToolMenuInsertType::After));
+			FToolMenuSection& HistorySection = ToolBar->FindOrAddSection("History", {}, FToolMenuInsert("Save", EToolMenuInsertType::After));
+        	HistorySection.ResizeParams.Wrapping.Allow = true;
+        	HistorySection.ResizeParams.Wrapping.Priority = 5;
+			HistorySection.AddDynamicEntry(
+				"History",
+				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
+					{
+						return;
+					}
+
+					if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+					{
+						if (Context->ContentBrowser.IsValid())
+						{
+							const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
+
+							const TSharedRef<SActionButton> HistoryBackButton =
+								SNew(SActionButton)
+								.ActionButtonType(EActionButtonType::Simple)
+								.ToolTipText(ContentBrowser, &SContentBrowser::GetHistoryBackTooltip)
+								.IsEnabled(ContentBrowser, &SContentBrowser::IsBackEnabled)
+								.OnClicked(ContentBrowser, &SContentBrowser::BackClicked)
+								.Icon(FAppStyle::Get().GetBrush("Icons.CircleArrowLeft"))
+								.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserHistoryBack")));
+
+							InSection.AddEntry(
+								FToolMenuEntry::InitWidget(
+									"HistoryBackButton",
+									HistoryBackButton,
+									FText::GetEmpty()
+								));
+
+							const TSharedRef<SActionButton> HistoryForwardButton =
+								SNew(SActionButton)
+								.ActionButtonType(EActionButtonType::Simple)
+								.ToolTipText(ContentBrowser, &SContentBrowser::GetHistoryForwardTooltip)
+								.IsEnabled(ContentBrowser, &SContentBrowser::IsForwardEnabled)
+								.OnClicked(ContentBrowser, &SContentBrowser::ForwardClicked)
+								.Icon(FAppStyle::Get().GetBrush("Icons.CircleArrowRight"))
+								.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserHistoryForward")));
+
+							InSection.AddEntry(
+								FToolMenuEntry::InitWidget(
+									"HistoryForwardButton",
+									HistoryForwardButton,
+									FText::GetEmpty()
+								));
+						}
+					}
+				}));
+
+	        FToolMenuSection& PathSection = ToolBar->FindOrAddSection("Path", {}, FToolMenuInsert("History", EToolMenuInsertType::After));
+			PathSection.ResizeParams.Wrapping.Allow = true;
+        	PathSection.ResizeParams.Wrapping.Mode = UE::Slate::PrioritizedWrapBox::EWrapMode::Parent;
+			PathSection.ResizeParams.Wrapping.Priority = 5;
+
+	        PathSection.AddDynamicEntry(
+				"Path",
+				FNewToolMenuSectionDelegate::CreateLambda(
+				[](FToolMenuSection& InSection)
+				{
+					if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
+					{
+						return;
+					}
+
+					constexpr float NavigationPathMinWidth = 400.0f;
+
+					if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+					{
+						if (Context->ContentBrowser.IsValid())
+						{
+							const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
+
+							// Should have been initialized in SContentBrowser::CreateAssetView
+							if (!ensure(ContentBrowser->LegacyContentSourceWidgets->NavigationBar.IsValid()))
+							{
+								return;
+							}
+
+							FToolMenuEntry& PathBoxEntry =
+								InSection.AddEntry(
+									FToolMenuEntry::InitWidget(
+										"PathBox",
+										ContentBrowser->LegacyContentSourceWidgets->NavigationBar.ToSharedRef(),
+										FText::GetEmpty()));
+
+							PathBoxEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
+							PathBoxEntry.WidgetData.StyleParams.FillSize = 1.0f;
+							PathBoxEntry.WidgetData.StyleParams.DesiredHeightOverride = 24.0f; // Match the height of the other widgets
+							PathBoxEntry.WidgetData.StyleParams.MinimumSize = NavigationPathMinWidth;
+						}
+					}
+				}));
+
+			FToolMenuSection& FilterSection = ToolBar->FindOrAddSection("Filter", {}, FToolMenuInsert("Path", EToolMenuInsertType::After));
         	FilterSection.ResizeParams.Wrapping.Allow = true;
+        	FilterSection.ResizeParams.Wrapping.ForceNewLine = true;
         	FilterSection.ResizeParams.Wrapping.Priority = 10;
 
         	FilterSection.AddDynamicEntry(
@@ -398,8 +380,8 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                 FNewToolMenuSectionDelegate::CreateLambda(
                 [](FToolMenuSection& InSection)
                 {
-                    static constexpr float SearchBoxMinWidth = 180.0f;
-                    static constexpr float SearchBoxMaxWidth = 640.0f;
+                    constexpr float SearchBoxMinWidth = 180.0f;
+                    constexpr float SearchBoxMaxWidth = 640.0f;
 
                     if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
                     {

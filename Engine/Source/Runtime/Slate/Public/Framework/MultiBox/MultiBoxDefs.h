@@ -288,6 +288,7 @@ struct FMenuEntryResizeParams
 		static constexpr int32 DefaultPriority = 0;
 		static constexpr UE::Slate::PrioritizedWrapBox::EWrapMode DefaultMode = UE::Slate::PrioritizedWrapBox::EWrapMode::Parent;
 		static constexpr UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior DefaultVerticalOverflowBehavior = UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior::Default;
+		static constexpr bool DefaultForceNewLine = false;
 
 		/** If true (default), allow this entry to be wrapped to the next line during resizing of toolbars. If false, this entry will never be wrapped. */
 		TAttribute<bool> Allow;
@@ -300,5 +301,8 @@ struct FMenuEntryResizeParams
 
 		/** Override to specify the vertical overflow behavior. By default, this is "ClipOrExpandProportional". */
 		TOptional<UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior> VerticalOverflowBehavior;
+
+		/** If true (default is false), the entry should always be placed on a new line. Other entries can appear to it's right, but never to it's left. */
+		TOptional<bool> ForceNewLine;
 	} Wrapping;
 };

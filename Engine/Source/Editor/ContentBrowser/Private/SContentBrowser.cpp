@@ -2394,16 +2394,6 @@ void SContentBrowser::OnSearchBoxCommitted(const FText& InSearchText, ETextCommi
 	SetSearchBoxText(InSearchText);
 }
 
-void SContentBrowser::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
-{
-	if (UE::Editor::ContentBrowser::IsNewStyleEnabled() && ContentSourcesContainer->IsLegacyContentSourceActive())
-	{
-		LegacyContentSourceWidgets->NavigationToolBarParentSwitcher->Update();
-	}
-
-	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-}
-
 FReply SContentBrowser::OnSearchKeyDown(const FGeometry& Geometry, const FKeyEvent& InKeyEvent)
 {
 	FInputChord CheckChord(InKeyEvent.GetKey(), EModifierKey::FromBools(InKeyEvent.IsControlDown(), InKeyEvent.IsAltDown(), InKeyEvent.IsShiftDown(), InKeyEvent.IsCommandDown()));
@@ -3471,21 +3461,14 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 			nullptr,
 			FInt16Range(100)); // @note: this is overridden in menu registration
 
+		LegacyContentSourceWidgets->NavigationToolBarWidget = CreateNavigationToolBar(&InitConfig);
+
 		TSharedRef<SWidget> ToolBarWidget = CreateToolBar(&InitConfig);
 
 		LegacyContentSourceWidgets->SearchBoxSizeSwitcher->SetMaxSizeReferenceWidget(ToolBarWidget.ToSharedPtr());
 
 		TSharedPtr<SBox> AssetViewNavigationToolBarContainer = nullptr;
 		TSharedPtr<SBox> SourceTreeAndAssetViewNavigationToolBarContainer = nullptr;
-
-		LegacyContentSourceWidgets->NavigationBarSizeSwitcher = MakeShared<TWidgetDesiredSizeSwitcher<EAxis::X>>(
-			LegacyContentSourceWidgets->NavigationBar,
-			nullptr,
-			FInt16Range(100)); // @note: this is overridden in menu registration
-
-		LegacyContentSourceWidgets->NavigationToolBarWidget = CreateNavigationToolBar(&InitConfig);
-
-		LegacyContentSourceWidgets->NavigationBarSizeSwitcher->SetMaxSizeReferenceWidget(LegacyContentSourceWidgets->NavigationToolBarWidget);
 
 		FinalWidget = 
 		SNew(SVerticalBox)
@@ -3635,22 +3618,6 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 				]
 			]
 		];
-
-		LegacyContentSourceWidgets->NavigationToolBarParentSwitcher = MakeShared<UE::Editor::ContentBrowser::Private::TWidgetSizeParentSwitcher<Orient_Horizontal>>(
-			LegacyContentSourceWidgets->NavigationToolBarWidget,
-			TArray<TSharedPtr<SBox>>{ SourceTreeAndAssetViewNavigationToolBarContainer, AssetViewNavigationToolBarContainer },
-			TArray<FInt16Range>{ FInt16Range(0, 550), FInt16Range(550, 10000) },
-			[this]()
-			{
-				if (this->LegacyContentSourceWidgets && this->LegacyContentSourceWidgets->AssetViewBorder)
-				{
-					const float Size = this->LegacyContentSourceWidgets->AssetViewBorder->GetCachedGeometry().GetLocalSize().X;
-					return Size;
-				}
-
-				return 0.0f;
-			}
-		);
 
 		LegacyContentSourceWidgets->SourceTreeSplitterNumFixedSlots = LegacyContentSourceWidgets->SourceTreePtr->GetSplitter()->GetChildren()->NumSlot();
 	}

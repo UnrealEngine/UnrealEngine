@@ -268,8 +268,6 @@ public:
 	/** Called by the editable text control when the user commits a text change */
 	void OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo);
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-
 	/** Toggles the favorite status of an array of folders*/
 	void ToggleFolderFavorite(const TArray<FString>& FolderPaths);
 
@@ -743,12 +741,6 @@ private:
 
 		/** The splitter between the path, favorite and collection views */
 		TSharedPtr<SSplitter> PathFavoriteSplitterPtr;
-		
-		/** Handles the navigation bar location switching */
-		TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetSizeParentSwitcher<Orient_Horizontal>> NavigationToolBarParentSwitcher;
-
-		/** Handles the navigation bar sizing within the navigation toolbar */
-		TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetDesiredSizeSwitcher<EAxis::X>> NavigationBarSizeSwitcher;
 
 		/** The number of fixed slots in the splitter, slots after this number are collection view slots */
 		int32 SourceTreeSplitterNumFixedSlots = 0;

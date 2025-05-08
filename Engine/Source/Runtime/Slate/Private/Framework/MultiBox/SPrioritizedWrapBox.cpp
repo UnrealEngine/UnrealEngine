@@ -36,6 +36,7 @@ namespace UE::Slate::PrioritizedWrapBox
 				VerticalExpansionThreshold = InSlot.GetVerticalExpansionThreshold();
 				WrapPriority = InSlot.GetWrapPriority();
 				bExcludeIfFirstOrLast = InSlot.GetExcludeIfFirstOrLast();
+				bForceNewLine = InSlot.GetForceNewLine();
 			}
 
 			/** Applies the given slot's values to this proxy. Will return true if any values have changed from those stored. */
@@ -55,6 +56,9 @@ namespace UE::Slate::PrioritizedWrapBox
 				bAnyValueChanged = bAnyValueChanged || (WrapPriority != InSlot.GetWrapPriority());
 				WrapPriority = InSlot.GetWrapPriority();
 
+				bAnyValueChanged = bAnyValueChanged || (bForceNewLine != InSlot.GetForceNewLine());
+				bForceNewLine = InSlot.GetForceNewLine();
+
 				bAnyValueChanged = bAnyValueChanged || (bExcludeIfFirstOrLast != InSlot.GetExcludeIfFirstOrLast());
 				bExcludeIfFirstOrLast = InSlot.GetExcludeIfFirstOrLast();
 
@@ -65,6 +69,7 @@ namespace UE::Slate::PrioritizedWrapBox
 			EVerticalOverflowBehavior VerticalOverflowBehavior = EVerticalOverflowBehavior::Default;
 			TOptional<float> VerticalExpansionThreshold;
 			int32 WrapPriority = INDEX_NONE;
+			bool bForceNewLine = false;
 			bool bExcludeIfFirstOrLast = false;
 		};
 
@@ -76,8 +81,11 @@ namespace UE::Slate::PrioritizedWrapBox
 
 			int32 WrapPriority = INDEX_NONE;
 
-			/** Whether the block can wrap at all. */
+			/** Whether the block can wrap. Note that if ForceNewLine is true, it will always move/"wrap" to a new line, */
 			bool bCanWrap = true;
+
+			/** Whether to forcibly place this block on a new line. Others can appear to the right of this block, but none to the left (if true). */
+			bool bForceNewLine = false;
 
 			/** Based on it's desired size, it was determined this doesn't vertically expand. */
 			bool bHasVerticalExpansion = false;
@@ -108,6 +116,7 @@ namespace UE::Slate::PrioritizedWrapBox
 				SequentialIndex = INDEX_NONE;
 				WrapPriority = INDEX_NONE;
 				bCanWrap = true;
+				bForceNewLine = false;
 				bHasVerticalExpansion = false;
 				bCanVerticallyExpand = false;
 				DesiredSize = FVector2f::Zero();
@@ -282,6 +291,59 @@ namespace UE::Slate::PrioritizedWrapBox
 
 					MakeBlockLine(CurrentLine, CurrentLineBlocks);
 
+					int32 NumSortablesUncheckedForForceNewLine = SortedBlockView.Num();
+					int32 LastSortableCheckedIndex = 0;
+
+					// Find and move the first "ForceNewLine'able" to the next line, and move all blocks with the same or higher priority.
+					while (NumSortablesUncheckedForForceNewLine > 0
+						&& LineHasMultipleBlocksAndPriorities(CurrentLine)
+						&& HasMoreRemovableBlocks())
+					{
+						const FBlock& BlockToConsider = SortedBlockView[LastSortableCheckedIndex++];
+
+						const bool bCanRemoveBlock = BlockToConsider.bForceNewLine && BlockToConsider.WrapPriority != CurrentLine.Blocks[0].WrapPriority;
+
+						--NumSortablesUncheckedForForceNewLine;
+
+						if (bCanRemoveBlock)
+						{
+							FVector2f::FReal EffectiveLengthToRemove = BlockToConsider.GetEffectiveLength();
+
+							FBlock BlockCopy = BlockToConsider;
+							if (RemoveBlockFromLine(CurrentLine, BlockToConsider))
+							{
+								int32 LastForcedPriorityRemoved = BlockCopy.WrapPriority;
+
+								// Don't include 0-length entries, they'll dictate the line height without having any visual content
+								if (!FMath::IsNearlyZero(EffectiveLengthToRemove))
+								{
+									NextLineBlocks.Emplace(BlockCopy);
+								}
+
+								// Remove block, and all after it from further consideration for this line
+								TConstArrayView<FBlock> RemainingBlockView = SortedBlockView.RightChop(LastSortableCheckedIndex);
+
+								// The block was successfully removed. Now reverse iterate over the remaining blocks and remove those with the same or higher wrapping priority.
+								// Note that we don't need to check the priority, it will naturally be the same or higher in the sorted view.
+								for (int32 BlockIndex = RemainingBlockView.Num() - 1; BlockIndex >= 0; --BlockIndex)
+								{
+									const FBlock& EndBlockToConsider = RemainingBlockView[BlockIndex];
+
+									EffectiveLengthToRemove = EndBlockToConsider.GetEffectiveLength();
+									BlockCopy = EndBlockToConsider;
+									if (RemoveBlockFromLine(CurrentLine, EndBlockToConsider))
+									{
+										// Don't include 0-length entries, they'll dictate the line height without having any visual content
+										if (!FMath::IsNearlyZero(EffectiveLengthToRemove))
+										{
+											NextLineBlocks.Emplace(BlockCopy);
+										}
+									}
+								}
+							}
+						}
+					}
+
 					int32 NumSortablesUncheckedForExpansion = SortedBlockView.Num();
 
 					// Remove vertical expandables, which rely on the full line length (not min + full combination)
@@ -290,17 +352,17 @@ namespace UE::Slate::PrioritizedWrapBox
 						&& LineHasMultipleBlocksAndPriorities(CurrentLine)
 						&& HasMoreRemovableBlocks())
 					{
-						const FBlock& BlockToRemove = SortedBlockView.Last();
-						const bool bCanRemoveBlock = BlockToRemove.bCanWrap && BlockToRemove.bCanVerticallyExpand && BlockToRemove.WrapPriority != CurrentLine.Blocks[0].WrapPriority;
+						const FBlock& BlockToConsider = SortedBlockView.Last();
+						const bool bCanRemoveBlock = BlockToConsider.bCanWrap && BlockToConsider.bCanVerticallyExpand && BlockToConsider.WrapPriority != CurrentLine.Blocks[0].WrapPriority;
 
 						--NumSortablesUncheckedForExpansion;
 
 						if (bCanRemoveBlock)
 						{
 							bool bShouldRemoveBlock = true;
-							const FVector2f::FReal EffectiveLengthToRemove = BlockToRemove.GetEffectiveLength();
+							const FVector2f::FReal EffectiveLengthToRemove = BlockToConsider.GetEffectiveLength();
 
-							if (BlockToRemove.MinLength != BlockToRemove.ReserveLength)
+							if (BlockToConsider.MinLength != BlockToConsider.ReserveLength)
 							{
 								const float LineLengthAfterRemovalOfEffective = CurrentLine.MaxLength - EffectiveLengthToRemove;
 								if (LineLengthAfterRemovalOfEffective + EffectiveLengthToRemove < ParentLineLength)
@@ -312,8 +374,8 @@ namespace UE::Slate::PrioritizedWrapBox
 
 							if (bShouldRemoveBlock)
 							{
-								FBlock BlockCopy = BlockToRemove;
-								if (RemoveBlockFromLine(CurrentLine, BlockToRemove))
+								FBlock BlockCopy = BlockToConsider;
+								if (RemoveBlockFromLine(CurrentLine, BlockToConsider))
 								{
 									// Don't include 0-length entries, they'll dictate the line height without having any visual content
 									if (!FMath::IsNearlyZero(EffectiveLengthToRemove))
@@ -625,6 +687,7 @@ namespace UE::Slate::PrioritizedWrapBox
 			CurrentBlock->ResetToDefault();
 			CurrentBlock->SequentialIndex = NumBlocks;
 			CurrentBlock->WrapPriority = ChildProxies[0].WrapPriority;
+			CurrentBlock->bForceNewLine = ChildProxies[0].bForceNewLine;
 
 			NumBlocks++;
 
@@ -639,6 +702,7 @@ namespace UE::Slate::PrioritizedWrapBox
 					CurrentBlock->ResetToDefault();
 					CurrentBlock->SequentialIndex = NumBlocks;
 					CurrentBlock->WrapPriority = Child.GetWrapPriority();
+					CurrentBlock->bForceNewLine = Child.GetForceNewLine();
 
 					NumBlocks++;
 				}
@@ -709,6 +773,7 @@ namespace UE::Slate::PrioritizedWrapBox
 				CurrentBlock->ReserveLength += OverflowSizeX;
 				CurrentBlock->MinLength += MinDesiredSizeX;
 				CurrentBlock->bCanWrap = Child.GetAllowWrapping();
+				CurrentBlock->bForceNewLine = CurrentBlock->bForceNewLine || Child.GetForceNewLine(); // If -any- child is forced, the block is too
 				CurrentBlock->Area += Area;
 
 				FSlotProxy& ChildProxy = ChildProxies[ChildIndex];
@@ -723,19 +788,23 @@ namespace UE::Slate::PrioritizedWrapBox
 			// Needs re-sorting
 			SortedBlocks.StableSort([](const FBlock& A, const FBlock& B)
 			{
+				// A block that's forced to a new line, but can't wrap (to another), is considered to be wrappable
+				const bool bACanEverWrap = A.bCanWrap || A.bForceNewLine;
+				const bool bBCanEverWrap = B.bCanWrap || B.bForceNewLine;
+				
 				// Non-wrappable children are always at the start
-				if (!A.bCanWrap && !B.bCanWrap)
+				if (!bACanEverWrap && !bBCanEverWrap)
 				{
 					return A.SequentialIndex < B.SequentialIndex;
 				}
 
 				// Non-wrappable children come before wrappable ones
-				if (!A.bCanWrap) // B is wrappable
+				if (!bACanEverWrap) // B is wrappable
 				{
 					return true;
 				}
 
-				if (!B.bCanWrap) // A is wrappable
+				if (!bBCanEverWrap) // A is wrappable
 				{
 					return false;
 				}
@@ -754,7 +823,7 @@ namespace UE::Slate::PrioritizedWrapBox
 			for (int32 BlockIndex = 0; BlockIndex < SortedBlocks.Num(); ++BlockIndex)
 			{
 				const FBlock& SortedBlock = SortedBlocks[BlockIndex];
-				if (SortedBlock.bCanWrap)
+				if (SortedBlock.bCanWrap || SortedBlock.bForceNewLine)
 				{
 					FirstWrappableBlockIndex = BlockIndex;
 					break;
@@ -841,6 +910,7 @@ void SPrioritizedWrapBox::FSlot::Construct(const FChildren& SlotOwner, FSlotArgu
 
 	VerticalOverflowBehavior = InArgs._VerticalOverflowBehavior;
 	VerticalExpansionThreshold = InArgs._VerticalExpansionThreshold;
+	bForceNewLine = InArgs._ForceNewLine;
 	bExcludeIfFirstOrLast = InArgs._ExcludeIfFirstOrLast;
 }
 

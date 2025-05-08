@@ -40,6 +40,7 @@ public:
 			SLATE_ATTRIBUTE(UE::Slate::PrioritizedWrapBox::EWrapMode, WrapMode)
 			SLATE_ARGUMENT_DEFAULT(UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior, VerticalOverflowBehavior) = UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior::Default;
 			SLATE_ARGUMENT(TOptional<float>, VerticalExpansionThreshold) // Vertical expansion will occur when the widget's desired size is at or beyond this value
+			SLATE_ARGUMENT_DEFAULT(bool, ForceNewLine) = false; // If true, this will forcibly place this slot on a new line, regardless of the wrapping behavior. This affects all slots after this one with the same or higher wrapping priorities.
 			SLATE_ARGUMENT_DEFAULT(bool, ExcludeIfFirstOrLast) = false;
 		SLATE_SLOT_END_ARGS()
 
@@ -68,6 +69,12 @@ public:
 		/** If the vertical overflow behavior requires expansion, this optionally specifies the height at which the slot should vertically expand. */
 		const TOptional<float>& GetVerticalExpansionThreshold() const { return VerticalExpansionThreshold; }
 
+		/**
+		 * If true, this will forcibly place this slot on a new line, regardless of the wrapping behavior. This affects all slots after this one with the same or higher wrapping priorities.
+		 * When AllowWrapping is false, this will only ever be placed on the line it's forcibly wrapped to.
+		 */
+		const bool GetForceNewLine() const { return bForceNewLine; }
+
 		/** If, after wrapping, this slot is the first or last in the line, it will be excluded from the result if this is true. */
 		bool GetExcludeIfFirstOrLast() const { return bExcludeIfFirstOrLast; }
 
@@ -85,6 +92,7 @@ public:
 
 		UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior VerticalOverflowBehavior = UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior::Default;
 		TOptional<float> VerticalExpansionThreshold;
+		bool bForceNewLine = false;;
 
 		bool bExcludeIfFirstOrLast = false;
 	};
