@@ -276,6 +276,12 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 			}
 			check(Actor->GetPackage() == LevelPackage);
 
+			if (PackageObjectMapping.bIsEditorOnly)
+			{
+				Actor->SetFlags(RF_Transient);
+				UE_LOG(LogWorldPartition, Log, TEXT("Marked actor %s transient as it was referenced by an editor-only context"), *Actor->GetPathName());
+			}
+
 			// Process objects found in the source actor package
 			if (bIsActoPackageExternal)
 			{
@@ -311,6 +317,12 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 						{
 							// Move objects in the destination level package
 							Object->Rename(nullptr, LevelPackage, REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors);
+						}
+
+						if (PackageObjectMapping.bIsEditorOnly)
+						{
+							Object->SetFlags(RF_Transient);
+							UE_LOG(LogWorldPartition, Log, TEXT("Marked actor object %s transient as it was referenced by an editor-only context"), *Object->GetPathName());
 						}
 					}
 				}
