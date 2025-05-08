@@ -29,14 +29,32 @@ namespace NiagaraSimCacheCompareInternal
 		return FString::FromInt(Num);
 	}
 
-	TArray<FNiagaraSimCacheVariable> GatherEmitterVariables(const UNiagaraSimCache& SimCache, int32 EmitterIndex, const TSet<FNiagaraVariableBase>& ExcludeVariables)
+	bool MatchesWildcardArray(TConstArrayView<FString> Wildcards, FName Name)
+	{
+		if (Wildcards.Num() == 0)
+		{
+			return false;
+		}
+
+		const FString NameString = Name.ToString();
+		for (const FString& Wildcard : Wildcards)
+		{
+			if (NameString.MatchesWildcard(Wildcard))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	TArray<FNiagaraSimCacheVariable> GatherEmitterVariables(const UNiagaraSimCache& SimCache, int32 EmitterIndex, const TSet<FNiagaraVariableBase>& ExcludeVariables, TConstArrayView<FString> WildcardMatches)
 	{
 		TArray<FNiagaraSimCacheVariable> OutVariables;
 		SimCache.ForEachEmitterAttribute(
 			EmitterIndex,
-			[&OutVariables, &ExcludeVariables](const FNiagaraSimCacheVariable& Variable) -> bool
+			[&OutVariables, &ExcludeVariables, &WildcardMatches](const FNiagaraSimCacheVariable& Variable) -> bool
 			{
-				if (!ExcludeVariables.Contains(Variable.Variable))
+				if (!ExcludeVariables.Contains(Variable.Variable) && !MatchesWildcardArray(WildcardMatches, Variable.Variable.GetName()))
 				{
 					OutVariables.Add(Variable);
 				}
@@ -171,6 +189,11 @@ void FNiagaraSimCacheCompare::AddExcludeAttribute(FNiagaraVariableBase Variable)
 	}
 }
 
+void FNiagaraSimCacheCompare::AddExcludeAttributesByWildcard(FString Wildcard)
+{
+	AttributesToExclude_ByWildcard.AddUnique(Wildcard);
+}
+
 void FNiagaraSimCacheCompare::SetToleranceByType(const UNiagaraSimCache& SimCache, const FNiagaraTypeDefinition& TypeDef, float Tolerance)
 {
 	using namespace NiagaraSimCacheCompareInternal;
@@ -290,6 +313,11 @@ bool FNiagaraSimCacheCompare::Compare(const UNiagaraSimCache& LhsCache, const UN
 				{
 					continue;
 				}
+				
+				if ( MatchesWildcardArray(AttributesToExclude_ByWildcard, DIVariable.GetName()) )
+				{
+					continue;
+				}
 
 				UClass* Class = DIVariable.GetType().GetClass();
 				INiagaraSimCacheCustomStorageInterface* DataInterfaceCDO = Class ? Cast<INiagaraSimCacheCustomStorageInterface>(DIVariable.GetType().GetClass()->GetDefaultObject()) : nullptr;
@@ -363,10 +391,10 @@ bool FNiagaraSimCacheCompare::CompareEmitter(const UNiagaraSimCache& LhsCache, c
 	}
 
 	// Gather all the attributes we want to compare
-	const TArray<FNiagaraSimCacheVariable> CompareVariables = GatherEmitterVariables(LhsCache, EmitterIndex, AttributesToExclude);
+	const TArray<FNiagaraSimCacheVariable> CompareVariables = GatherEmitterVariables(LhsCache, EmitterIndex, AttributesToExclude, AttributesToExclude_ByWildcard);
 	{
 		bool bAttributesValid = true;
-		const TArray<FNiagaraSimCacheVariable> RhsCompareVariables = GatherEmitterVariables(RhsCache, EmitterIndex, AttributesToExclude);
+		const TArray<FNiagaraSimCacheVariable> RhsCompareVariables = GatherEmitterVariables(RhsCache, EmitterIndex, AttributesToExclude, AttributesToExclude_ByWildcard);
 		if (CompareVariables.Num() != RhsCompareVariables.Num())
 		{
 			AddError(OutDifferences, FString::Printf(TEXT("%s attribute count different frame %d.  Expected: %d, Actual %d"), *EmitterNameString, FrameIndex, CompareVariables.Num(), RhsCompareVariables.Num()));

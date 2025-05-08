@@ -31,6 +31,9 @@ public:
 	/** Add an attribute to exclude from the comparison. */
 	NIAGARA_API void AddExcludeAttribute(FNiagaraVariableBase Variable);
 
+	/** Adds an exclude rule to match against attreibute names. */
+	NIAGARA_API void AddExcludeAttributesByWildcard(FString Wildcard);
+
 	/** Setup comparison tolerances for variables that match the provided type. */
 	NIAGARA_API void SetToleranceByType(const UNiagaraSimCache& SimCache, const FNiagaraTypeDefinition& TypeDef, float Tolerance);
 
@@ -50,6 +53,7 @@ private:
 private:
 	TSet<FNiagaraVariableBase>			AttributesToExclude_SystemScript;
 	TSet<FNiagaraVariableBase>			AttributesToExclude_ParticleScript;
+	TArray<FString>						AttributesToExclude_ByWildcard;
 	TMap<FNiagaraVariableBase, float>	VariableToFloatTolerances_SystemScript;
 	TMap<FNiagaraVariableBase, float>	VariableToFloatTolerances_ParticleScript;
 };
