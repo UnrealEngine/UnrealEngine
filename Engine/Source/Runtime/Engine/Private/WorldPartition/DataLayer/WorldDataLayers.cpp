@@ -104,6 +104,14 @@ void AWorldDataLayers::PostRegisterAllComponents()
 	}
 }
 
+void AWorldDataLayers::PostUnregisterAllComponents()
+{
+	Super::PostUnregisterAllComponents();
+
+	ResetDataLayerRuntimeStates();
+	InitializeDataLayerRuntimeStates();
+}
+
 #define AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(ReplicatedArray, SourceArray) \
 	MARK_PROPERTY_DIRTY_FROM_NAME(AWorldDataLayers, ReplicatedArray, this); \
 	ReplicatedArray = SourceArray;
