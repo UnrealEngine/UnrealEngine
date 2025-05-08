@@ -2259,7 +2259,7 @@ namespace Gauntlet
 			foreach (UnrealTestEvent Event in Asserts)
 			{
 				LogEvent AssertData = DecomposeAssert(Event, MaxCallstackLines);
-				Log.Error(AssertData.Id, AssertData.Message, Args: AssertData.Properties);
+				Log.Error(AssertData.Id, AssertData.Format ?? AssertData.Message, ((Dictionary<string, object>)AssertData.Properties)?.Values.ToArray());
 				Log.Info("");
 			}
 

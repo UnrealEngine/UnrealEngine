@@ -31,7 +31,7 @@ namespace AutomationUtils.Matchers
 		// e.g.
 		// ASAN: ==30562==ABORTING
 		// TSAN: ==================
-		public static readonly Regex ReportEndPattern = new Regex(@"(^==\d+==(\s*\w+)?$)|(^==================$)", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportEndPattern = new Regex(@"(End of Address Sanitizer report)|(^==\d+==(\s*\w+)?$)|(^==================$)", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches Report Level
@@ -39,7 +39,7 @@ namespace AutomationUtils.Matchers
 		// e.g.
 		// ASAN: ==30562==ERROR: AddressSanitizer: heap-use-after-free on address 0x617002aa8418 at pc 0x7f98a08bd090 bp 0x7ffc30203af0 sp 0x7ffc30203ae8
 		// TSAN: WARNING: ThreadSanitizer: data race (pid=6049)
-		public static readonly Regex ReportLevelPattern = new Regex(@"^[\s\t]*(==\d+==\s*)?(?<ReportLevel>WARNING|ERROR):\s+(?<SanitizerName>\w+)Sanitizer:\s*(?<Summary>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportLevelPattern = new Regex(@"^[\s\t]*(==\d+(?:\[0x\w+\])?==\s*)?(?<ReportLevel>WARNING|ERROR):\s+(?<SanitizerName>\w+)Sanitizer:\s*(?<Summary>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches Stack Trace
@@ -65,11 +65,11 @@ namespace AutomationUtils.Matchers
 		public static readonly Regex SummaryPattern = new Regex(
 			@"^[\s\t]*SUMMARY:\s+(?<SanitizerName>\w+)Sanitizer:\s*" +
 			@"(?<SummaryReason>.+)\s" +
-			@"\(?(?<SourceFile>(\/|\w:).+?)\)?" +
-			@"(\s*\(BuildId:.*\))?" +
+			@"((\(?(?<SourceFile>(\/|\w:|eboot).+?)\)?" +
+			@"(\s+\(BuildId:\s.+\))?" +
 			@"(:(?<Line>\d+?))?" +
-			@"(:(?<Column>\d+?))?\s+?in\s+?" +
-			@"(?<Symbol>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+			@"(:(?<Column>\d+?))?))\s+?" +
+			@"(in\s+?(?<Symbol>.+)|at\s+?\(?(?<Symbol>.+)\)?.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Convert SanitizerName to EventId

@@ -1027,7 +1027,6 @@ namespace Gauntlet
 			{
 				Traces = PostMortemTraces;
 			}
-
 			// Keep the one with the most information.
 			return Traces.Count() > 0 ? Traces.OrderBy(T => T.Callstack.Length).Last() : null;
 		}
@@ -1292,7 +1291,8 @@ namespace Gauntlet
 			// we'll assume that may not happen...
 
 			Regex CallstackMatch = new Regex(@"(0[xX][0-9A-f]{8,16})(?:\s+\(0[xX][0-9A-f]{8,16}\))?\s+(.+?)\s+\[(.*?)\][^\w]*$");
-			Regex ExtraErrorLine = new Regex(@".+:\s*Error:\s*");
+			Regex ExtraErrorLine = new Regex(@".+:\s*Error:\s*"); 
+			Regex TimestampMatch = new Regex(@"\[.+\]\[.+\]Log\w+\:"); 
 			foreach (UnrealLog.CallstackMessage NewTrace in Traces)
 			{
 				List<string> Backtrace = new List<string>();
@@ -1331,15 +1331,16 @@ namespace Gauntlet
 						if (Backtrace.Count == 0)
 						{
 							// Add additional summary error lines before backtrace lines are found
-							if (Line[0] != '[')
-							{ // Line with no time stamp
+							Match NLMatch = TimestampMatch.Match(Line);
+							if (!NLMatch.Success)
+							{ //New log line
 								NewTrace.Message += "\n" + Line;
 							}
 							else
-							{ // Line with error tag
+							{
 								Match MsgMatch = ExtraErrorLine.Match(Line);
 								if (MsgMatch.Success)
-								{
+								{ // Line with error tag
 									string MsgString = Line.Substring(MsgMatch.Index + MsgMatch.Length).Trim();
 									if (string.IsNullOrEmpty(MsgString)) continue;
 									NewTrace.Message += "\n" + MsgString;
