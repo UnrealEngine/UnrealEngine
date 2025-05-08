@@ -919,6 +919,7 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		{
 			if (UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = CreateMaterialInstanceFactoryNode(ShaderGraphNode))
 			{
+				BaseMaterialFactoryNodes.Add(MaterialInstanceFactoryNode);
 				MaterialInstanceFactoryNode->SetEnabled(bImportUnusedMaterial);
 			}
 		}
