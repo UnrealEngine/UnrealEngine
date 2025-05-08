@@ -13,7 +13,7 @@
 #include "NNERuntimeRDGHlsl.generated.h"
 
 UCLASS()
-class UNNERuntimeRDGHlslImpl : public UObject, public INNERuntime, public INNERuntimeRDG
+class UNNERuntimeRDGHlslImpl : public UObject, public INNERuntime
 {
 	GENERATED_BODY()
 
@@ -28,11 +28,18 @@ public:
 
 	virtual FString GetRuntimeName() const override { return TEXT("NNERuntimeRDGHlsl"); };
 
-	static bool IsCurrentPlatformSupported();
-
 	virtual ECanCreateModelDataStatus CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const override;
 	virtual TSharedPtr<UE::NNE::FSharedModelData> CreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) override;
 	virtual FString GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const override;
+};
+
+UCLASS()
+class UNNERuntimeRDGHlslImplRDG : public UNNERuntimeRDGHlslImpl, public INNERuntimeRDG
+{
+	GENERATED_BODY()
+
+public:
+	virtual ~UNNERuntimeRDGHlslImplRDG() {}
 
 	virtual ECanCreateModelRDGStatus CanCreateModelRDG(const TObjectPtr<UNNEModelData> ModelData) const override;
 	virtual TSharedPtr<UE::NNE::IModelRDG> CreateModelRDG(const TObjectPtr<UNNEModelData> ModelData) override;
