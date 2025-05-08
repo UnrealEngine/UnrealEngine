@@ -435,6 +435,15 @@ void UMetaSoundBuilderBase::ConnectNodes(const FMetaSoundBuilderNodeOutputHandle
 	}
 }
 
+void UMetaSoundBuilderBase::ConnectNodes(const FMetaSoundNodeHandle& SourceNode, const FName& OutputName, const FMetaSoundNodeHandle& DestinationNode, const FName& InputName, EMetaSoundBuilderResult& OutResult)
+{
+	FMetaSoundBuilderNodeOutputHandle Out = FindNodeOutputByName(SourceNode, OutputName, OutResult);
+	if (OutResult == EMetaSoundBuilderResult::Failed) { return; }
+	FMetaSoundBuilderNodeInputHandle In = FindNodeInputByName(DestinationNode, InputName, OutResult);
+	if (OutResult == EMetaSoundBuilderResult::Failed) { return; }
+	ConnectNodes(Out, In, OutResult);
+}
+
 void UMetaSoundBuilderBase::ConnectNodesByInterfaceBindings(const FMetaSoundNodeHandle& FromNodeHandle, const FMetaSoundNodeHandle& ToNodeHandle, EMetaSoundBuilderResult& OutResult)
 {
 	const bool bEdgesAdded = Builder.AddEdgesByNodeClassInterfaceBindings(FromNodeHandle.NodeID, ToNodeHandle.NodeID);
@@ -499,6 +508,26 @@ void UMetaSoundBuilderBase::ConnectNodeOutputToGraphOutput(FName GraphOutputName
 	}
 }
 
+void UMetaSoundBuilderBase::ConnectNodeToGraphOutput(const FMetaSoundNodeHandle& SourceNode, const FName& NodeOutputName, const FName& GraphOutputName, EMetaSoundBuilderResult& OutResult)
+{
+	FMetaSoundBuilderNodeOutputHandle NodeOut = UMetaSoundBuilderBase::FindNodeOutputByName(SourceNode, NodeOutputName, OutResult);
+	if (OutResult != EMetaSoundBuilderResult::Succeeded)
+	{
+		return;
+	}
+	ConnectNodeOutputToGraphOutput(GraphOutputName, NodeOut, OutResult);
+}
+
+void UMetaSoundBuilderBase::ConnectNodeToGraphOutput(const FMetaSoundNodeHandle& SourceNode, const FName& NodeOutputName, const FMetaSoundBuilderNodeInputHandle& GraphOutput, EMetaSoundBuilderResult& OutResult)
+{
+	FMetaSoundBuilderNodeOutputHandle NodeOut = UMetaSoundBuilderBase::FindNodeOutputByName(SourceNode, NodeOutputName, OutResult);
+	if (OutResult != EMetaSoundBuilderResult::Succeeded)
+	{
+		return;
+	}
+	ConnectNodes(NodeOut, GraphOutput, OutResult);
+}
+
 void UMetaSoundBuilderBase::ConnectNodeInputToGraphInput(FName GraphInputName, const FMetaSoundBuilderNodeInputHandle& NodeInputHandle, EMetaSoundBuilderResult& OutResult)
 {
 	using namespace Metasound::Frontend;
@@ -521,6 +550,16 @@ void UMetaSoundBuilderBase::ConnectNodeInputToGraphInput(FName GraphInputName, c
 			UE_LOG(LogMetaSound, Warning, TEXT("Builder '%s' 'ConnectNodeInputToGraphInput' failed: '%s'"), *GetName(), *LexToString(InvalidEdgeReason));
 		}
 	}
+}
+
+void UMetaSoundBuilderBase::ConnectGraphInputToNode(const FName& GraphInputName, const FMetaSoundNodeHandle& DestinationNode, const FName& InputName, EMetaSoundBuilderResult& OutResult)
+{
+	FMetaSoundBuilderNodeInputHandle In = FindNodeInputByName(DestinationNode, InputName, OutResult);
+	if (OutResult == EMetaSoundBuilderResult::Failed)
+	{
+		return;
+	}
+	ConnectNodeInputToGraphInput(GraphInputName, In, OutResult);
 }
 
 void UMetaSoundBuilderBase::ConvertFromPreset(EMetaSoundBuilderResult& OutResult)

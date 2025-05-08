@@ -210,9 +210,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void ConnectNodeOutputToGraphOutput(FName GraphOutputName, const FMetaSoundBuilderNodeOutputHandle& NodeOutputHandle, EMetaSoundBuilderResult& OutResult);
 
+	// Connects a given node's named output to the graph output with the given name.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
+	FORCEINLINE void ConnectNamedNodeOutputToNamedGraphOutput(const FMetaSoundNodeHandle& SourceNode, const FName& NodeOutputName, const FName& GraphOutputName, EMetaSoundBuilderResult& OutResult)
+	{
+		ConnectNodeToGraphOutput(SourceNode, NodeOutputName, GraphOutputName, OutResult);
+	}
+	UE_API void ConnectNodeToGraphOutput(const FMetaSoundNodeHandle& SourceNode, const FName& NodeOutputName, const FName& GraphOutputName, EMetaSoundBuilderResult& OutResult);
+
+	// Connects a given node's named output to the graph output with the given handle.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
+	FORCEINLINE void ConnectNamedNodeOutputToGraphOutput(const FMetaSoundNodeHandle& SourceNode, const FName& NodeOutputName, const FMetaSoundBuilderNodeInputHandle& GraphOutput, EMetaSoundBuilderResult& OutResult)
+	{
+		ConnectNodeToGraphOutput(SourceNode, NodeOutputName, GraphOutput, OutResult);
+	}
+	UE_API void ConnectNodeToGraphOutput(const FMetaSoundNodeHandle& SourceNode, const FName& NodeOutputName, const FMetaSoundBuilderNodeInputHandle& GraphOutput, EMetaSoundBuilderResult& OutResult);
+
 	// Connects a given node input to the graph input with the given name.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void ConnectNodeInputToGraphInput(FName GraphInputName, const FMetaSoundBuilderNodeInputHandle& NodeInputHandle, EMetaSoundBuilderResult& OutResult);
+
+	UE_API void ConnectGraphInputToNode(const FName& GraphInputName, const FMetaSoundNodeHandle& DestinationNode, const FName& InputName, EMetaSoundBuilderResult& OutResult);
+
+	UE_API void ConnectNodes(const FMetaSoundNodeHandle& SourceNode, const FName& OutputName, const FMetaSoundNodeHandle& DestinationNode, const FName& InputName, EMetaSoundBuilderResult& OutResult);
 
 	// Returns whether node exists.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
@@ -439,6 +459,20 @@ public:
 	// Sets the node's input default value (used if no connection to the given node input is present)
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void SetNodeInputDefault(const FMetaSoundBuilderNodeInputHandle& NodeInputHandle, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult);
+
+	// Templated convenience function for setting the node's input default value (used if no connection to the given node input is present)
+	template <typename LiteralType>
+	void SetNodeInputDefault(const FMetaSoundNodeHandle& NodeHandle, const FName& InputName, const LiteralType& Literal, EMetaSoundBuilderResult& OutResult)
+	{
+		FMetaSoundBuilderNodeInputHandle In = FindNodeInputByName(NodeHandle, InputName, OutResult);
+		if (OutResult != EMetaSoundBuilderResult::Succeeded)
+		{
+			return;
+		}
+		FMetasoundFrontendLiteral ObjectLiteral;
+		ObjectLiteral.Set(Literal);
+		SetNodeInputDefault(In, ObjectLiteral, OutResult);
+	}
 
 	// Disconnects the given graph input's respective template nodes and sets the graph input's AccessType should it not match the current AccessType.
 	// Result succeeds if the AccessType was successfully changed or if the provided AccessType is already the input's current AccessType.
