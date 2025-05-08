@@ -1160,7 +1160,9 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 		OutMeshBatchElement.bForceInstanceCulling = true;
 
 		// Force it to preserve instance order if we are sorted so that GPU Scene's instance culling doesn't scramble them
-		OutMeshBatchElement.bPreserveInstanceOrder = ParticleMeshRenderData.bNeedsSort;
+		OutMeshBatchElement.bPreserveInstanceOrder = ParticleMeshRenderData.bNeedsSort 
+			// NOTE: For now, this feature is not supported for mobile platforms
+			&& (FeatureLevel > ERHIFeatureLevel::ES3_1);
 
 		GPUSceneRes.DynamicPrimitiveData.DataWriterGPU = FGPUSceneWriteDelegate::CreateLambda(		
 			ParticleMeshRenderData.Collector,

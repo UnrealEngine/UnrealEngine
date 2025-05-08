@@ -143,7 +143,6 @@ void FNiagaraMeshVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 #if NIAGARA_ENABLE_GPU_SCENE_MESHES
 	if (bAddPrimitiveIDElement)
 	{
-		// TODO: Support GPU Scene on mobile? Maybe only for CPU particles?
 		AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, Elements, 13, 13);
 	}
 #endif
