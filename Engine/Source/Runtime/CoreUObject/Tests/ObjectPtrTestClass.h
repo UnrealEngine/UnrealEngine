@@ -1,95 +1,144 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#if WITH_LOW_LEVEL_TESTS
+
+#if WITH_TESTS
 
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
+#include "Templates/NonNullPointer.h"
 #include "Templates/SubclassOf.h"
 
+#include "ObjectPtrTestClass.generated.h"
+
 //simple test class for testing TObjectPtr resolve behavior
+UCLASS(meta=(LoadBehavior=LazyOnDemand))
 class UObjectPtrTestClass : public UObject
 {
-	DECLARE_CLASS_INTRINSIC(UObjectPtrTestClass, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"))
-
-public:
-
+	GENERATED_BODY()
 };
 
 //abstract test class for testing TObjectPtr resolve behavior
+UCLASS(Abstract, meta=(LoadBehavior=LazyOnDemand))
 class UObjectPtrAbstractTestClass : public UObject
 {
-	DECLARE_CLASS_INTRINSIC(UObjectPtrAbstractTestClass, UObject, CLASS_MatchedSerializers | CLASS_Abstract, TEXT("/Script/CoreUObject"))
+	GENERATED_BODY()
 };
 
 //derived-from-abstract test class for testing TObjectPtr resolve behavior
+UCLASS(meta=(LoadBehavior=LazyOnDemand))
 class UObjectPtrAbstractDerivedTestClass : public UObjectPtrAbstractTestClass
 {
-	DECLARE_CLASS_INTRINSIC(UObjectPtrAbstractDerivedTestClass, UObjectPtrAbstractTestClass, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"))
+	GENERATED_BODY()
 };
 
 //test class with typed reference to another class
+UCLASS(meta=(LoadBehavior=LazyOnDemand))
 class UObjectPtrTestClassWithRef : public UObject
 {
-	DECLARE_CLASS_INTRINSIC(UObjectPtrTestClassWithRef, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"))
+	GENERATED_BODY()
 
 public:
+	UPROPERTY()
 	TObjectPtr<UObjectPtrTestClass> ObjectPtr;
+
+	UPROPERTY()
 	TObjectPtr<UObjectPtrTestClass> ObjectPtrNonNullable;
+
+	UPROPERTY()
 	TObjectPtr<UObjectPtrAbstractTestClass> ObjectPtrAbstractNonNullable;
+
+	UPROPERTY()
 	TArray<TObjectPtr<UObjectPtrTestClass>> ArrayObjPtr;
 };
 
 
 //test class with typed reference to another class
+UCLASS(meta=(LoadBehavior=LazyOnDemand))
 class UObjectWithClassProperty : public UObject
 {
-	DECLARE_CLASS_INTRINSIC(UObjectWithClassProperty, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"))
+	GENERATED_BODY()
 
 public:
+	UPROPERTY()
 	TObjectPtr<UClass> ClassPtr;
+	UPROPERTY()
 	TSubclassOf<UObjectPtrTestClass> SubClass;
+	UPROPERTY()
 	UClass* ClassRaw;
 };
 
 //test class with raw pointer
+UCLASS(meta=(LoadBehavior=LazyOnDemand))
 class UObjectWithRawProperty : public UObject
 {
-	DECLARE_CLASS_INTRINSIC(UObjectWithRawProperty, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"))
+	GENERATED_BODY()
 
 public:
+	UPROPERTY()
 	UObjectPtrTestClass* ObjectPtr;
+	UPROPERTY()
 	UObjectPtrTestClass* ObjectPtrNonNullable;
 };
 
 
 //derived test class
+UCLASS(meta=(LoadBehavior=LazyOnDemand))
 class UObjectPtrDerrivedTestClass : public UObjectPtrTestClass
 {
-	DECLARE_CLASS_INTRINSIC(UObjectPtrDerrivedTestClass, UObjectPtrTestClass, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"))
-
-public:
-
+	GENERATED_BODY()
 };
 
 
 //non lazy test class
+UCLASS()
 class UObjectPtrNotLazyTestClass : public UObject
 {
-	DECLARE_CLASS_INTRINSIC(UObjectPtrNotLazyTestClass, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"))
-
-public:
-
+	GENERATED_BODY()
 };
 
 
 //stress testing class
+UCLASS(meta=(LoadBehavior=LazyOnDemand))
 class UObjectPtrStressTestClass : public UObject
 {
-	DECLARE_CLASS_INTRINSIC(UObjectPtrStressTestClass, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"))
+	GENERATED_BODY()
 
 public:
 	uint8 Data[PLATFORM_CACHE_LINE_SIZE];
+};
+
+class FTestBaseClass
+{
+public:
+	virtual ~FTestBaseClass() = default;
+	virtual void VirtFunc() { };
+};
+
+UCLASS()
+class UMiddleClass : public UObject, public FTestBaseClass
+{
+	GENERATED_BODY()
+
+public:
+	virtual void VirtFunc() override { };
+};
+
+
+class FAnotherBaseClass
+{
+public:
+	virtual ~FAnotherBaseClass() = default;
+	virtual void AnotherVirtFunc() { };
+};
+
+
+UCLASS()
+class UDerrivedClass : public UMiddleClass, public FAnotherBaseClass
+{
+	GENERATED_BODY()
+public:
+	virtual void AnotherVirtFunc() override { };
 };
 
 

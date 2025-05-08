@@ -84,8 +84,3 @@ void UnlinkReachabilityStressData(TArray<UObjectReachabilityStressData*>& Data)
 		RootData->RemoveFromRoot();
 	}
 }
-
-IMPLEMENT_CORE_INTRINSIC_CLASS(UObjectReachabilityStressData, UObject,
-	{
-		UE::GC::DeclareIntrinsicMembers(Class, { UE_GC_MEMBER(UObjectReachabilityStressData, Children) });
-	});

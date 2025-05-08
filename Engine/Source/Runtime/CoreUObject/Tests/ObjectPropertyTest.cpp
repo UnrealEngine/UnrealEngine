@@ -95,6 +95,9 @@ TEST_CASE("UE::CoreUObject::FObjectProperty::CheckValidAddressNonNullable")
 	UClass* Class = UObjectPtrTestClassWithRef::StaticClass();
 	FObjectProperty* Property = CastField<FObjectProperty>(Class->FindPropertyByName(TEXT("ObjectPtrNonNullable")));
 	FObjectProperty* AbstractProperty = CastField<FObjectProperty>(Class->FindPropertyByName(TEXT("ObjectPtrAbstractNonNullable")));
+	// Force non-nullable flag on because UHT does not yet support TNonNullPtr<TObjectPtr<UObject>>
+	Property->SetPropertyFlags(CPF_NonNullable);
+	AbstractProperty->SetPropertyFlags(CPF_NonNullable);
 	REQUIRE(Property != nullptr);
 	REQUIRE(AbstractProperty != nullptr);
 

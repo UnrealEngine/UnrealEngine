@@ -348,6 +348,12 @@ namespace EpicGames.UHT.Utils
 				}
 			}
 
+			// HACK for CoreUObject tests - allow raw pointers in non-intrinsic classes there.
+			if (module.ShortName == "CoreUObject" && PropertySettings.Outer.HeaderFile.ModuleRelativeFilePath.StartsWith("Tests", StringComparison.InvariantCultureIgnoreCase))
+			{
+				behavior = UhtIssueBehavior.AllowSilently;
+			}
+
 			if (behavior == UhtIssueBehavior.AllowSilently)
 			{
 				return;
