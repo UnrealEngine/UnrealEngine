@@ -175,7 +175,7 @@ void FLiveLinkMessageBusSource::InternalHandleMessage(const TSharedRef<IMessageC
 		return;
 	}
 
-	if (!bIsValid)
+	if (bIsShuttingDown)
 	{
 		return;
 	}
@@ -448,6 +448,7 @@ void FLiveLinkMessageBusSource::SendConnectMessage()
 	SendMessage(ConnectMessage, Annotations);
 	StartHeartbeatEmitter();
 	bIsValid = true;
+	bIsShuttingDown = false;
 }
 
 bool FLiveLinkMessageBusSource::RequestSourceShutdown()
@@ -473,6 +474,7 @@ bool FLiveLinkMessageBusSource::RequestSourceShutdown()
 	RoleInstances.Empty();
 
 	bInitialized = false;
+	bIsShuttingDown = true;
 
 	return true;
 }

@@ -43,6 +43,7 @@ public:
 
 	virtual FText GetSourceType() const override { return SourceType; }
 	virtual FText GetSourceMachineName() const override { return SourceMachineName; }
+
 	UE_API virtual FText GetSourceStatus() const override;
 	UE_API virtual FText GetSourceToolTip() const override;
 	UE_API virtual TSubclassOf<ULiveLinkSourceSettings> GetSettingsClass() const override;
@@ -102,7 +103,9 @@ protected:
 	FMessageAddress ConnectionAddress;
 
 	// Current Validity of Source
-	FThreadSafeBool bIsValid;
+	std::atomic<bool> bIsValid;
+	// Whether we're in the process of shutting down this source.
+	std::atomic<bool> bIsShuttingDown = false;
 
 	ILiveLinkClient* Client;
 
