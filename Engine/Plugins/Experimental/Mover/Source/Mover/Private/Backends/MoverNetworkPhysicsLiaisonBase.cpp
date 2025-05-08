@@ -621,8 +621,11 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PostPhysicsUpdate_External()
 
 	// The MoverComponent relies on its CachedLastSyncState for a lot of information, so setting it here is what makes the resulting state of the completed sim frame
 	// "real" from the perspective the MoverComp and any objects that call getters on it
-	MoverComp.CachedLastSyncState = InterpolatedSyncState;
-	MoverComp.LastMoverDefaultSyncState = MoverComp.CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	FMoverSyncState& BufferedSyncState = MoverComp.MoverSyncStateDoubleBuffer.GetWritable();
+	BufferedSyncState = InterpolatedSyncState;
+	MoverComp.LastMoverDefaultSyncState = BufferedSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	MoverComp.MoverSyncStateDoubleBuffer.Flip();
+	
 	MoverComp.CachedLastUsedInputCmd = InterpolatedInputCmd;
 
 	// Note this may return something different now because its dependent on the CachedLastSyncState that we just changed above

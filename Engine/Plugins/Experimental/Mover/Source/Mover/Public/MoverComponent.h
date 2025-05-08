@@ -593,7 +593,8 @@ protected:
 	
 	FMoverInputCmdContext CachedLastUsedInputCmd;
 	
-	FMoverSyncState CachedLastSyncState;	
+	FMoverDoubleBuffer<FMoverSyncState> MoverSyncStateDoubleBuffer;
+	
 	const FMoverDefaultSyncState* LastMoverDefaultSyncState = nullptr;
 
 	FMoverTimeStep CachedLastSimTickTimeStep;	// Saved timestep info from our last simulation tick, used during rollback handling. This will rewind during corrections.

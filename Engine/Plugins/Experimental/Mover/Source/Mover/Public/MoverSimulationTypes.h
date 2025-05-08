@@ -177,6 +177,42 @@ public:
 	}
 };
 
+/** 
+ *  Double Buffer struct for various Mover data. 
+ */
+template<typename T>
+struct FMoverDoubleBuffer
+{
+	// Sets all buffered data - usually used for initializing data
+	void SetBufferedData(const T& InDataToCopy)
+	{
+		Buffer[0] = InDataToCopy;
+		Buffer[1] = InDataToCopy;
+	}
+	
+	// Gets data that is safe to read and is not being written to
+	const T& GetReadable() const
+	{
+		return Buffer[ReadIndex];
+	}
+
+	// Gets data that is being written to and is expected to change
+	T& GetWritable()
+	{
+		return Buffer[(ReadIndex + 1) % 2];
+	}
+
+	// Flips which data in the buffer we return for reading and writing
+	void Flip()
+	{
+		ReadIndex = (ReadIndex + 1) % 2;
+	}
+	
+private:
+	uint32 ReadIndex = 0;
+	T Buffer[2];
+};
+
 // Auxiliary state that is input into the simulation (changes rarely)
 USTRUCT(BlueprintType)
 struct FMoverAuxStateContext
