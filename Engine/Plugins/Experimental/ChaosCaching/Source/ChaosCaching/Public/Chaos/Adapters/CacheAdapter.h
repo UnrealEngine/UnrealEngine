@@ -210,8 +210,8 @@ namespace Chaos
 
 	protected:
 		bool bRestartSimulation = false;
-		float RestartTimeStart = TNumericLimits<double>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
-		float RestartTimeEnd = -TNumericLimits<double>::Max();
+		float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
+		float RestartTimeEnd = -TNumericLimits<float>::Max();
 
 	private:
 	};

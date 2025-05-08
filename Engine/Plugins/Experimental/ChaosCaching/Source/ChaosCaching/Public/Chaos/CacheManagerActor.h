@@ -400,8 +400,8 @@ private:
 	float StartTimeAtBeginPlay;
 
 	bool bRestartSimulation = false; // if restart for a specified time range
-	float RestartTimeStart = TNumericLimits<double>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
-	float RestartTimeEnd = -TNumericLimits<double>::Max();
+	float RestartTimeStart = TNumericLimits<float>::Max(); // if bRestartSimulation, use RestartTimeStart as an offset when saving, and clear cache data in [RestartTimeStart, RestartTimeEnd] 
+	float RestartTimeEnd = -TNumericLimits<float>::Max();
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
