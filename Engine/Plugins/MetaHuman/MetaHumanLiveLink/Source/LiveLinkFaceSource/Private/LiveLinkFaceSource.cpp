@@ -314,10 +314,8 @@ void FLiveLinkFaceSource::OnStreamingStarted(const FLiveLinkFaceControl::FRemote
 		}
 		else
 		{
-			ULiveLinkFaceSubjectSettings* SubjectSettings = Cast<ULiveLinkFaceSubjectSettings>(LiveLinkClient->GetSubjectSettings(LiveLinkSubjectKey));
-			SubjectSettings->bIsLiveProcessing = true;
-
-			// Push static data to existing subject
+			// Push static data to existing subject.
+			// The subject may have been created via a preset.
 			PushStaticData(LiveLinkSubjectKey, InRemoteSubject.PropertyNames);
 		}
 	});
@@ -463,18 +461,19 @@ void FLiveLinkFaceSource::SubjectAdded(FLiveLinkSubjectKey InSubjectKey)
 		return;
 	}
 
-	const FString& SubjectName = InSubjectKey.SubjectName.ToString();
-
-	if (!RemoteSubject.IsValid())
-	{
-		UE_LOG(LogLiveLinkFaceSource, Warning, TEXT("Remote subject was invalid when handling subject added callback for subject %s"), *SubjectName)
-		return;
-	}
-
+	// Ensure that all subjects created via the live link source set bIsLiveProcessing to true.
+	// This counts for new sources and those created via a preset.
 	ULiveLinkFaceSubjectSettings* SubjectSettings = Cast<ULiveLinkFaceSubjectSettings>(LiveLinkClient->GetSubjectSettings(InSubjectKey));
 	SubjectSettings->bIsLiveProcessing = true;
 
-	PushStaticData(InSubjectKey, RemoteSubject->PropertyNames);
+	// If the subject is added as part of a preset this method (SubjectAdded) will be called before we've gathered remote subject information.
+	// In this case the OnStreamingStarted method will push the static data to the existing subject.
+	// For new sources this method (SubjectAdded) will be called *after* remote subject data has been gathered,
+	// in which case we need to push static data at this point.
+	if (RemoteSubject.IsValid())
+	{
+		PushStaticData(InSubjectKey, RemoteSubject->PropertyNames);
+	}
 }
 
 void FLiveLinkFaceSource::PushStaticData(const FLiveLinkSubjectKey& InSubjectKey, const TArray<FName> InPropertyNames)
