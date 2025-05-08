@@ -456,7 +456,7 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Layout", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DLayoutExtensionBase> LayoutExtension;
 
-	UPROPERTY(EditInstanceOnly, Instanced, Category="Layout|Effects", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Instanced, Category="LayoutEffects", meta=(AllowPrivateAccess="true"))
 	TArray<TObjectPtr<UText3DLayoutEffectBase>> LayoutEffects;
 
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Geometry", meta=(AllowPrivateAccess="true"))

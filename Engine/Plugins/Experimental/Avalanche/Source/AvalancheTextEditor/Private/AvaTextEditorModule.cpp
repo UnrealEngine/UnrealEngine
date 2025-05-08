@@ -66,7 +66,7 @@ void FAvaTextEditorModule::RegisterDynamicMaterialPropertyGenerator()
 			FDMGetObjectMaterialPropertiesDelegate::CreateLambda(
 				[](UObject* InObject)
 				{
-					UClass* MaterialExtensionClass = UText3DDefaultMaterialExtension::StaticClass();
+					const UClass* MaterialExtensionClass = UText3DDefaultMaterialExtension::StaticClass();
 					static TArray<FProperty*> Text3DProperties =
 					{
 						MaterialExtensionClass->FindPropertyByName("FrontMaterial"),
@@ -90,6 +90,11 @@ void FAvaTextEditorModule::RegisterDynamicMaterialPropertyGenerator()
 									if (Property)
 									{
 										Properties.Emplace(MaterialExtension, Property);
+									}
+
+									if (MaterialExtension->GetUseSingleMaterial())
+									{
+										break;
 									}
 								}
 							}

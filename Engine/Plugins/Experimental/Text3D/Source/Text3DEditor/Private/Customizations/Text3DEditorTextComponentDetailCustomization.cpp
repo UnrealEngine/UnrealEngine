@@ -25,6 +25,7 @@ namespace UE::Text3DEditor::Customization
 			const FName LayoutSectionName = TEXT("Layout");
 			const TSharedRef<FPropertySection> LayoutSection = PropertyModule.FindOrCreateSection(ComponentClassName, LayoutSectionName, FText::FromName(LayoutSectionName));
 			LayoutSection->AddCategory(TEXT("Layout"));
+			LayoutSection->AddCategory(TEXT("LayoutEffects"));
 			LayoutSection->AddCategory(TEXT("Character"));
 
 			const FName RenderingSectionName = TEXT("Rendering");
@@ -38,6 +39,10 @@ namespace UE::Text3DEditor::Customization
 			const FName StyleSectionName = TEXT("Style");
 			const TSharedRef<FPropertySection> MaterialSection = PropertyModule.FindOrCreateSection(ComponentClassName, StyleSectionName, FText::FromName(StyleSectionName));
 			MaterialSection->AddCategory(TEXT("Material"));
+
+			const FName EffectSectionName = TEXT("Effects");
+			const TSharedRef<FPropertySection> EffectsSection = PropertyModule.FindOrCreateSection(ComponentClassName, EffectSectionName, FText::FromName(EffectSectionName));
+			EffectsSection->AddCategory(TEXT("LayoutEffects"));
 		}
 	}
 }
