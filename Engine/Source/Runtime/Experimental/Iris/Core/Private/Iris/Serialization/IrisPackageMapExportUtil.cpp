@@ -34,7 +34,7 @@ void FIrisPackageMapExportsUtil::Serialize(FNetSerializationContext& Context, co
 		{
 			UE::Net::WritePackedUint32(Writer, NumReferences);		
 			FObjectNetSerializerConfig ObjectSerializerConfig;
-			for (const FNetObjectReference& Ref : MakeArrayView(Value.ObjectReferenceStorage.GetData(), NumReferences))
+			for (const FObjectNetSerializerQuantizedReferenceStorage& Ref : MakeArrayView(Value.ObjectReferenceStorage.GetData(), NumReferences))
 			{
 				FNetSerializeArgs ObjectArgs;
 				ObjectArgs.NetSerializerConfig = &ObjectSerializerConfig;
@@ -96,7 +96,7 @@ void FIrisPackageMapExportsUtil::Deserialize(FNetSerializationContext& Context, 
 			Value.ObjectReferenceStorage.AdjustSize(Context, NumReferences);
 
 			FObjectNetSerializerConfig ObjectSerializerConfig;
-			for (FNetObjectReference& Ref : MakeArrayView(Value.ObjectReferenceStorage.GetData(), Value.ObjectReferenceStorage.Num()))
+			for (FObjectNetSerializerQuantizedReferenceStorage& Ref : MakeArrayView(Value.ObjectReferenceStorage.GetData(), Value.ObjectReferenceStorage.Num()))
 			{
 				FNetDeserializeArgs ObjectArgs;
 				ObjectArgs.NetSerializerConfig = &ObjectSerializerConfig;
@@ -158,7 +158,7 @@ void FIrisPackageMapExportsUtil::Quantize(FNetSerializationContext& Context, con
 		{
 			FObjectNetSerializerConfig ObjectNetSerializerConfig;
 			const TObjectPtr<UObject>* SourceReferences = ObjectReferences.GetData();
-			FNetObjectReference* TargetReferences = Value.ObjectReferenceStorage.GetData();
+			FObjectNetSerializerQuantizedReferenceStorage* TargetReferences = Value.ObjectReferenceStorage.GetData();
 			for (uint32 ReferenceIndex = 0; ReferenceIndex < NumObjectReferences; ++ReferenceIndex)
 			{
 				FNetQuantizeArgs ObjectArgs;
@@ -228,7 +228,7 @@ void FIrisPackageMapExportsUtil::Dequantize(FNetSerializationContext& Context, c
 			ObjectReferences.SetNumUninitialized(NumObjectReferences);
 
 			FObjectNetSerializerConfig ObjectNetSerializerConfig;
-			const FNetObjectReference* SourceReferences = Source.ObjectReferenceStorage.GetData();
+			const FObjectNetSerializerQuantizedReferenceStorage* SourceReferences = Source.ObjectReferenceStorage.GetData();
 			TObjectPtr<UObject>* TargetReferences = ObjectReferences.GetData();
 			for (uint32 ReferenceIndex = 0; ReferenceIndex < NumObjectReferences; ++ReferenceIndex)
 			{
@@ -305,9 +305,11 @@ void FIrisPackageMapExportsUtil::FreeDynamicState(FNetSerializationContext& Cont
 void FIrisPackageMapExportsUtil::CollectNetReferences(FNetSerializationContext& Context, const QuantizedType& Value, const FNetSerializerChangeMaskParam& ChangeMaskInfo, FNetReferenceCollector& Collector)
 {
 	const FNetReferenceInfo ReferenceInfo(FNetReferenceInfo::EResolveType::ResolveOnClient);	
-	for (const FNetObjectReference& Ref : MakeArrayView(Value.ObjectReferenceStorage.GetData(), Value.ObjectReferenceStorage.Num()))
+	for (const FObjectNetSerializerQuantizedReferenceStorage& Ref : MakeArrayView(Value.ObjectReferenceStorage.GetData(), Value.ObjectReferenceStorage.Num()))
 	{
-		Collector.Add(ReferenceInfo, Ref, ChangeMaskInfo);
+		const FQuantizedObjectReference& InternalReference = *reinterpret_cast<const FQuantizedObjectReference*>(&Ref.Storage);
+
+		Collector.Add(ReferenceInfo, InternalReference, ChangeMaskInfo);
 	}
 }
 

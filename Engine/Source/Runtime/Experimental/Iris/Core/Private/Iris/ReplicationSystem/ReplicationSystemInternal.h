@@ -37,6 +37,7 @@ struct FReplicationSystemInternalInitParams
 	uint32 MaxReplicatedObjectCount;
 	uint32 NetChunkedArrayCount;
 	uint32 MaxReplicationWriterObjectCount;
+	bool bUseRemoteObjectReferences;
 };
 
 class FReplicationSystemInternal

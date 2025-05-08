@@ -34,7 +34,48 @@ static const FName PropertyNetSerializerRegistry_NAME_SoftObjectPath("SoftObject
 static const FName PropertyNetSerializerRegistry_NAME_SoftClassPath("SoftClassPath");
 static const FName PropertyNetSerializerRegistry_NAME_RemoteObjectReference("RemoteObjectReference");
 
-UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FObjectProperty, FObjectNetSerializer);
+// Info struct for raw object pointers, can be used in RPC parameters
+struct FObjectPropertyNetSerializerInfo : public FPropertyNetSerializerInfo
+{
+	virtual const FFieldClass* GetPropertyTypeClass() const override
+	{
+		return FObjectProperty::StaticClass();
+	}
+
+	virtual bool IsSupported(const FProperty* Property) const
+	{
+		// Only use this info for raw UObject pointers.
+		return !Property->HasAnyPropertyFlags(CPF_TObjectPtr);
+	}
+
+	virtual const FNetSerializer* GetNetSerializer(const FProperty* Property) const override
+	{
+		return &UE_NET_GET_SERIALIZER(FObjectNetSerializer);
+	}
+};
+UE_NET_IMPLEMENT_NETSERIALIZER_INFO(FObjectPropertyNetSerializerInfo);
+
+// Info struct for TObjectPtr properties
+struct FObjectPtrPropertyNetSerializerInfo : public FPropertyNetSerializerInfo
+{
+	virtual const FFieldClass* GetPropertyTypeClass() const override
+	{
+		return FObjectProperty::StaticClass();
+}
+
+	virtual bool IsSupported(const FProperty* Property) const
+	{
+		// Only use this info for TObjectPtr properties.
+		return Property->HasAnyPropertyFlags(CPF_TObjectPtr);
+	}
+
+	virtual const FNetSerializer* GetNetSerializer(const FProperty* Property) const override
+	{
+		return &UE_NET_GET_SERIALIZER(FObjectPtrNetSerializer);
+	}
+};
+UE_NET_IMPLEMENT_NETSERIALIZER_INFO(FObjectPtrPropertyNetSerializerInfo);
+
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FWeakObjectProperty, FWeakObjectNetSerializer);
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FSoftObjectProperty, FSoftObjectNetSerializer);
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FSoftClassProperty, FSoftObjectNetSerializer);
@@ -189,7 +230,8 @@ void RegisterDefaultPropertyNetSerializerInfos()
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FDoubleProperty);
 
 	// Object and field types
-	UE_NET_REGISTER_NETSERIALIZER_INFO(FObjectProperty);
+	UE_NET_REGISTER_NETSERIALIZER_INFO(FObjectPropertyNetSerializerInfo);
+	UE_NET_REGISTER_NETSERIALIZER_INFO(FObjectPtrPropertyNetSerializerInfo);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FWeakObjectProperty);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FScriptInterfacePropertyNetSerializerInfo);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FSoftObjectProperty);

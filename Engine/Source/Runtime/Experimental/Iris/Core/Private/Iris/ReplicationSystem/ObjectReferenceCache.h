@@ -16,6 +16,7 @@ namespace UE::Net
 	class FStringTokenStore;
 	class FNetTokenStore;
 	class FNetSerializationContext;
+	struct FObjectNetSerializerQuantizedReferenceStorage;
 	namespace Private
 	{
 		class FNetRefHandleManager;
@@ -107,6 +108,9 @@ public:
 
 	// Add exports to the set of pending exports for the current batch being written
 	void AddPendingExports(FNetSerializationContext& Context, TArrayView<const FNetObjectReference> ExportsView) const;
+
+	// Add exports to the set of pending exports for the current batch being written
+	void AddPendingExports(FNetSerializationContext& Context, TArrayView<const FObjectNetSerializerQuantizedReferenceStorage> ExportsView) const;
 
 	// Add export to the set of pending exports for the current batch being written
 	void AddPendingExport(FNetExportContext& ExportContext, const FNetObjectReference& Reference) const;

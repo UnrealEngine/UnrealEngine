@@ -14,6 +14,7 @@ FInternalNetSerializationContext::FInternalNetSerializationContext(UReplicationS
 , PackageMap(InReplicationSystem->GetReplicationSystemInternal()->GetIrisObjectReferencePackageMap())
 , bDowngradeAutonomousProxyRole(0)
 , bInlineObjectReferenceExports(0)
+, bSerializeObjectReferencesAsRemoteIds(InReplicationSystem->IsUsingRemoteObjectReferences() ? 1 : 0)
 {
 }
 

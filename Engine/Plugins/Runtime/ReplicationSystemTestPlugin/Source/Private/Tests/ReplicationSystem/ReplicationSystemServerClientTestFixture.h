@@ -99,6 +99,7 @@ public:
 		uint32 MaxReplicatedObjectCount = 0;
 		uint32 InitialNetObjectListCount = 0;
 		uint32 NetObjectListGrowCount = 0;
+		bool bUseRemoteObjectReferences = false;
 	};
 
 	enum EDelaySetup { DelaySetup=0 };
@@ -108,7 +109,7 @@ public:
 	explicit FReplicationSystemTestNode(FReplicationSystemTestNode::EDelaySetup);
 	virtual ~FReplicationSystemTestNode();
 
-	void Setup(bool bIsServer, const TCHAR* Name, FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride=nullptr);
+	void Setup(bool bIsServer, const TCHAR* Name, const FReplicationSystemTestNode::FReplicationSystemParamsOverride* ParamsOverride=nullptr);
 
 	template<typename T>
 	T* CreateObject()

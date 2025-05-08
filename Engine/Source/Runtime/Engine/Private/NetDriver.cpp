@@ -7333,6 +7333,7 @@ void UNetDriver::CreateReplicationSystem(bool bInitAsClient)
 		Params.ReplicationBridge = ReplicationBridge;
 		Params.bIsServer = !bInitAsClient;
 		Params.bAllowObjectReplication = !bInitAsClient;
+		Params.bUseRemoteObjectReferences = IsUsingRemoteObjectReferences();
 		Params.ForwardNetRPCCallDelegate.BindUObject(this, &UNetDriver::ForwardRemoteFunction);
 		UE::Net::Private::ApplyReplicationSystemConfig(RepSystemConfig, Params);
 		Params.NetTokenStore = NetTokenStore.Get();

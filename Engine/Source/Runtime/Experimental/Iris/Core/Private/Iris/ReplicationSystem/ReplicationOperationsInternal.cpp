@@ -24,6 +24,7 @@
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetSerializers.h"
 #include "Iris/Serialization/InternalNetSerializers.h"
+#include "Iris/Serialization/QuantizedObjectReference.h"
 #include "Math/NumericLimits.h"
 #include "HAL/IConsoleManager.h"
 #include "Iris/Core/IrisProfiler.h"
@@ -265,7 +266,10 @@ void FReplicationStateOperationsInternal::CollectReferences(FNetSerializationCon
 		// Direct reference located in the buffer, we just need the offset to the NetObjectReference
 		if (MemberReferenceDescriptor.Info.ResolveType != FNetReferenceInfo::EResolveType::Invalid)
 		{
-			Collector.Add(MemberReferenceDescriptor.Info, *reinterpret_cast<const FNetObjectReference*>(SrcInternalBuffer + MemberReferenceDescriptor.Offset), OuterChangeMaskInfo);
+			const FQuantizedObjectReference& QuantizedReference = *reinterpret_cast<const FQuantizedObjectReference*>(SrcInternalBuffer + MemberReferenceDescriptor.Offset);
+			
+			// Only collect FNetObjectReferences, if it's a remote reference it doesn't need to be collected
+			Collector.Add(MemberReferenceDescriptor.Info, QuantizedReference, OuterChangeMaskInfo);
 		}
 		else
 		{
@@ -327,7 +331,9 @@ void FReplicationStateOperationsInternal::CollectReferencesWithMask(FNetSerializ
 		// Direct reference located in the buffer, we just need the offset to the NetObjectReference
 		if (MemberReferenceDescriptor.Info.ResolveType != FNetReferenceInfo::EResolveType::Invalid)
 		{
-			Collector.Add(MemberReferenceDescriptor.Info, *reinterpret_cast<const FNetObjectReference*>(SrcInternalBuffer + MemberReferenceDescriptor.Offset), LocalChangeMaskInfo);
+			const FQuantizedObjectReference& QuantizedReference = *reinterpret_cast<const FQuantizedObjectReference*>(SrcInternalBuffer + MemberReferenceDescriptor.Offset);
+
+			Collector.Add(MemberReferenceDescriptor.Info, QuantizedReference, LocalChangeMaskInfo);
 		}
 		else
 		{

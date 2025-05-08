@@ -16,6 +16,7 @@
 #include "Iris/Serialization/NetExportContext.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
+#include "Iris/Serialization/QuantizedObjectReference.h"
 #include "Iris/Stats/NetStatsContext.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/PackageName.h"
@@ -1618,6 +1619,22 @@ void FObjectReferenceCache::AddPendingExports(FNetSerializationContext& Context,
 		for (const FNetObjectReference& Reference : ExportsView)
 		{
 			AddPendingExport(*ExportContext, Reference);
+		}
+	}
+}
+
+void FObjectReferenceCache::AddPendingExports(FNetSerializationContext& Context, TArrayView<const FObjectNetSerializerQuantizedReferenceStorage> ExportsView) const
+{
+	if (FNetExportContext* ExportContext = Context.GetExportContext())
+	{
+		for (const FObjectNetSerializerQuantizedReferenceStorage& Reference : ExportsView)
+		{
+			const FQuantizedObjectReference& InternalReference = *reinterpret_cast<const FQuantizedObjectReference*>(&Reference.Storage);
+
+			if (InternalReference.IsNetReference())
+			{
+				AddPendingExport(*ExportContext, InternalReference.NetReference);
+			}
 		}
 	}
 }

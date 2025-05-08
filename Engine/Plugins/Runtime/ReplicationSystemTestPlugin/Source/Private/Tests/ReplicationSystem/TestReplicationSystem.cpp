@@ -12,6 +12,7 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/ScopeExit.h"
 #include "Net/Core/NetToken/NetToken.h"
+#include "UObject/CoreNetTypes.h"
 
 namespace UE::Net::Private
 {

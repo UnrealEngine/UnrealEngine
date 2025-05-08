@@ -5,15 +5,24 @@
 #include "Iris/Core/IrisLog.h"
 #include "Net/Core/Trace/NetTrace.h"
 #include "Iris/Serialization/InternalNetSerializer.h"
+#include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
-#include "Iris/Serialization/InternalNetSerializationContext.h"
+#include "Iris/Serialization/QuantizedObjectReference.h"
+#include "Iris/Serialization/QuantizedRemoteObjectReference.h"
+#include "Iris/Serialization/RemoteObjectReferenceNetSerializer.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
+#include "UObject/RemoteObjectTransfer.h"
+#include "UObject/RemoteObjectTypes.h"
 
 namespace UE::Net
 {
+
+// Validate size & alignment of public quantized storage type
+static_assert(sizeof(FObjectNetSerializerQuantizedReferenceStorage) >= sizeof(FQuantizedObjectReference), "FObjectNetSerializerQuantizedReferenceStorage::Storage must be large enough to store FQuantizedObjectReference");
+static_assert(alignof(FObjectNetSerializerQuantizedReferenceStorage) >= alignof(FQuantizedObjectReference), "FObjectNetSerializerQuantizedReferenceStorage::Storage must be aligned to store FQuantizedObjectReference");
 
 void WriteNetRefHandle(FNetSerializationContext& Context, const FNetRefHandle Handle)
 {
@@ -90,11 +99,19 @@ static void WriteNetObjectReference(FNetSerializationContext& Context, const FNe
 	}
 }
 
+static void AllocateRemoteReferenceStorage(FQuantizedObjectReference& QuantizedReference, FInternalNetSerializationContext& InternalContext)
+{
+	QuantizedReference.RemoteReferencePtr = static_cast<FQuantizedRemoteObjectReference*>(InternalContext.Alloc(sizeof(FQuantizedRemoteObjectReference), alignof(FQuantizedRemoteObjectReference)));
+	FMemory::Memset(QuantizedReference.RemoteReferencePtr, 0, sizeof(FQuantizedRemoteObjectReference));
+}
+
 template<typename T>
 struct FObjectNetSerializerBase
 {
 	typedef T SourceType;
-	typedef FNetObjectReference QuantizedType;
+	typedef FQuantizedObjectReference QuantizedType;
+
+	static constexpr bool bHasDynamicState = true;
 
 	static void Serialize(FNetSerializationContext&, const FNetSerializeArgs& Args);
 	static void Deserialize(FNetSerializationContext&, const FNetDeserializeArgs& Args);
@@ -104,17 +121,41 @@ struct FObjectNetSerializerBase
 
 	static bool IsEqual(FNetSerializationContext&, const FNetIsEqualArgs& Args);
 
-protected:
-	static UObject* GetValue(UObject* Value) { return Value; }
-	static void SetValue(UObject*& Dst, UObject* Value) { Dst = Value; }
+	static void CloneDynamicState(FNetSerializationContext&, const FNetCloneDynamicStateArgs&);
+	static void FreeDynamicState(FNetSerializationContext&, const FNetFreeDynamicStateArgs&);
 
-	static UObject* GetValue(const TWeakObjectPtr<UObject>& Value) { return Value.Get(); }
-	static void SetValue(TWeakObjectPtr<UObject>& Dst, UObject* Value) { Dst = TWeakObjectPtr<UObject>(Value); }
+protected:
+
+	// Raw pointer getters/setters
+	static UObject* GetRawPtrValue(UObject* Value) { return Value; }
+	static TObjectPtr<UObject> GetObjectPtrValue(UObject* Value) { return Value; }
+
+	static void SetRawPtrValue(UObject*& Dst, UObject* Value) { Dst = Value; }
+
+	// TObjectPtr getters/setters
+	static UObject* GetRawPtrValue(TObjectPtr<UObject> Value) { return Value; }
+	static TObjectPtr<UObject> GetObjectPtrValue(TObjectPtr<UObject> Value) { return Value; }
+
+	static void SetRawPtrValue(TObjectPtr<UObject>& Dst, UObject* Value) { Dst = Value; }
+	static void SetObjectPtrValue(TObjectPtr<UObject>& Dst, const FRemoteObjectReference& Value) { Dst = TObjectPtr<UObject>(Value.ToObjectPtr()); }
+
+	// Weak pointer getters/setters
+	static UObject* GetRawPtrValue(const TWeakObjectPtr<UObject>& Value) { return Value.Get(); }
+	static TWeakObjectPtr<UObject> GetObjectPtrValue(const TWeakObjectPtr<UObject>& Value) { return Value; }
+
+	static void SetRawPtrValue(TWeakObjectPtr<UObject>& Dst, UObject* Value) { Dst = TWeakObjectPtr<UObject>(Value); }
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	static void SetObjectPtrValue(TWeakObjectPtr<UObject>& Dst, const FRemoteObjectReference& Value) { Dst = TWeakObjectPtr<UObject>(Value.GetRemoteId()); }
+#endif
 
 	// For FScriptInterface we have a custom Dequantize so we only provide a value getter.
-	static UObject* GetValue(const FScriptInterface& Value) { return Value.GetObject(); }
+	static UObject* GetRawPtrValue(const FScriptInterface& Value) { return Value.GetObject(); }
+	static TObjectPtr<UObject> GetObjectPtrValue(FScriptInterface& Value) { return Value.GetObjectRef(); }
 
 	static UObject* ResolveObjectReference(FNetSerializationContext&, const FNetObjectReference&);
+
+	inline static const FNetSerializer* RemoteObjectReferenceNetSerializer = &UE_NET_GET_SERIALIZER(FRemoteObjectReferenceNetSerializer);
+	inline static const FNetSerializerConfig* RemoteObjectReferenceNetSerializerConfig = UE_NET_GET_SERIALIZER_DEFAULT_CONFIG(FRemoteObjectReferenceNetSerializer);
 };
 
 }
@@ -131,6 +172,16 @@ struct FObjectNetSerializer : public Private::FObjectNetSerializerBase<UObject*>
 };
 
 UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FObjectNetSerializer);
+
+struct FObjectPtrNetSerializer : public Private::FObjectNetSerializerBase<TObjectPtr<UObject>>
+{
+	static const uint32 Version = 0;
+	typedef FObjectPtrNetSerializerConfig ConfigType;
+
+	inline static const ConfigType DefaultConfig;
+};
+
+UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FObjectPtrNetSerializer);
 
 struct FWeakObjectNetSerializer : public Private::FObjectNetSerializerBase<TWeakObjectPtr<UObject>>
 {
@@ -154,6 +205,27 @@ struct FScriptInterfaceNetSerializer : public Private::FObjectNetSerializerBase<
 
 UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FScriptInterfaceNetSerializer);
 
+// Use a simple traits class to distinguish between raw UObject pointers and TObjectPtrs in the serializer implementation.
+// Raw pointers are never serialized as remote references. Using traits reduces boilerplate code that would be needed
+// in two separate, but very similar, net serializer implementations.
+template<class T>
+struct TObjectNetSerializerTraits
+{
+	// If true, serializer is allowed to use the remote reference path for the template parameter type.
+	// UE_WITH_REMOTE_OBJECT_HANDLE is required to use remote references.
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	static constexpr bool bCanSerializeRemoteReference = true;
+#else
+	static constexpr bool bCanSerializeRemoteReference = false;
+#endif
+};
+
+template<>
+struct TObjectNetSerializerTraits<UObject*>
+{
+	static constexpr bool bCanSerializeRemoteReference = false;
+};
+
 }
 
 namespace UE::Net::Private
@@ -164,7 +236,29 @@ void FObjectNetSerializerBase<T>::Serialize(FNetSerializationContext& Context, c
 {
 	const QuantizedType& Source = *reinterpret_cast<const QuantizedType*>(Args.Source);
 
-	WriteNetObjectReference(Context, Source);
+	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
+
+	if (!TObjectNetSerializerTraits<T>::bCanSerializeRemoteReference && Source.IsRemoteReference())
+	{
+		UE_LOG(LogIris, Error, TEXT("FObjectNetSerializerBase::Serialize: traits disallow remote references but trying to serialize a remote reference: %s"), *Source.ToString());
+		Context.SetError(GNetError_InvalidNetHandle);
+		return;
+	}
+
+	if (Source.IsNetReference())
+	{
+		Writer->WriteBool(true);
+		WriteNetObjectReference(Context, Source.NetReference);
+	}
+	else
+	{
+		Writer->WriteBool(false);
+
+		FNetSerializeArgs SerializeArgs = Args;
+		SerializeArgs.NetSerializerConfig = RemoteObjectReferenceNetSerializerConfig;
+		SerializeArgs.Source = NetSerializerValuePointer(Source.RemoteReferencePtr);
+		RemoteObjectReferenceNetSerializer->Serialize(Context, SerializeArgs);
+	}
 }
 
 template<typename T>
@@ -172,22 +266,71 @@ void FObjectNetSerializerBase<T>::Deserialize(FNetSerializationContext& Context,
 {
 	QuantizedType& Target = *reinterpret_cast<QuantizedType*>(Args.Target);
 
-	// Read full ref for now
-	ReadNetObjectReference(Context, Target);
+	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
+
+	const bool bIsNetObjectReference = Reader->ReadBool();
+
+	if (!TObjectNetSerializerTraits<T>::bCanSerializeRemoteReference && !bIsNetObjectReference)
+	{
+		UE_LOG(LogIris, Error, TEXT("FObjectNetSerializerBase::Deserialize: traits disallow remote references but trying to deserialize a remote reference"));
+		Context.SetError(GNetError_InvalidNetHandle);
+		return;
+	}
+
+	if (bIsNetObjectReference)
+	{
+		FNetObjectReference Ref;
+		// Read full ref for now
+		ReadNetObjectReference(Context, Ref);
+		Target.SetNetReference(Context, Args, Ref);
+	}
+	else
+	{
+		// It's a remote object reference
+		if (!Target.RemoteReferencePtr)
+		{
+			AllocateRemoteReferenceStorage(Target, *Context.GetInternalContext());
+		}
+
+		FNetDeserializeArgs InternalArgs = Args;
+		InternalArgs.NetSerializerConfig = RemoteObjectReferenceNetSerializerConfig;
+		InternalArgs.Target = NetSerializerValuePointer(Target.RemoteReferencePtr);
+		RemoteObjectReferenceNetSerializer->Deserialize(Context, InternalArgs);
+	}
 }
 
 template<typename T>
 void FObjectNetSerializerBase<T>::Quantize(FNetSerializationContext& Context, const FNetQuantizeArgs& Args)
 {
 	QuantizedType& Target = *reinterpret_cast<QuantizedType*>(Args.Target);
-	UObject* Source = GetValue(*reinterpret_cast<T*>(Args.Source));
+	T& Source = *reinterpret_cast<T*>(Args.Source);
 
 	// Notice that we quantize to default here if initializing for default state, this is due to the fact that
 	// object references cannot be quantized for default state as they will use locally assigned ids which will differ between server and client
 	// $TODO: Jira: UE-221750 It should now be possible to implement support for this, need to track if stored quantized data is local or not, as long as dequantized
 	// state is correct it should work.
+
 	const FInternalNetSerializationContext* InternalContext = Context.GetInternalContext();
-	Target = Context.IsInitializingDefaultState() ? QuantizedType() : InternalContext->ObjectReferenceCache->GetOrCreateObjectReference(Source);
+	if (TObjectNetSerializerTraits<T>::bCanSerializeRemoteReference && InternalContext->bSerializeObjectReferencesAsRemoteIds)
+	{
+		if (!Target.RemoteReferencePtr)
+		{
+			AllocateRemoteReferenceStorage(Target, *Context.GetInternalContext());
+		}
+
+		FRemoteObjectReference SourceReference = Context.IsInitializingDefaultState() ? FRemoteObjectReference() : FRemoteObjectReference(GetObjectPtrValue(Source));
+
+		FNetQuantizeArgs InternalArgs = Args;
+		InternalArgs.NetSerializerConfig = RemoteObjectReferenceNetSerializerConfig;
+		InternalArgs.Source = NetSerializerValuePointer(&SourceReference);
+		InternalArgs.Target = NetSerializerValuePointer(Target.RemoteReferencePtr);
+		RemoteObjectReferenceNetSerializer->Quantize(Context, InternalArgs);
+	}
+	else
+	{
+		UObject* SourceObject = GetRawPtrValue(Source);
+		Target.SetNetReference(Context, Args, Context.IsInitializingDefaultState() ? FNetObjectReference() : InternalContext->ObjectReferenceCache->GetOrCreateObjectReference(SourceObject));
+	}
 }
 
 template<typename T>
@@ -196,8 +339,32 @@ void FObjectNetSerializerBase<T>::Dequantize(FNetSerializationContext& Context, 
 	const QuantizedType& Source = *reinterpret_cast<const QuantizedType*>(Args.Source);
 	T& Target = *reinterpret_cast<T*>(Args.Target);
 	
-	UObject* DequantizedObject = ResolveObjectReference(Context, Source);
-	SetValue(Target, DequantizedObject);
+	if (Source.IsNetReference())
+	{
+		UObject* DequantizedObject = ResolveObjectReference(Context, Source.NetReference);
+		SetRawPtrValue(Target, DequantizedObject);
+		return;
+	}
+
+	// Source is a remote object reference
+	if constexpr (TObjectNetSerializerTraits<T>::bCanSerializeRemoteReference)
+	{
+		FRemoteObjectReference DequantizedRemoteReference;
+
+		FNetDequantizeArgs InternalArgs = Args;
+		InternalArgs.NetSerializerConfig = RemoteObjectReferenceNetSerializerConfig;
+		InternalArgs.Source = NetSerializerValuePointer(Source.RemoteReferencePtr);
+		InternalArgs.Target = NetSerializerValuePointer(&DequantizedRemoteReference);
+		RemoteObjectReferenceNetSerializer->Dequantize(Context, InternalArgs);
+
+		SetObjectPtrValue(Target, DequantizedRemoteReference);
+	}
+	else
+	{
+		UE_LOG(LogIris, Error, TEXT("FObjectNetSerializerBase::Dequantize: source is a remote ref but target type doesn't support remote refs."));
+		Context.SetError(GNetError_InvalidNetHandle);
+		return;
+	}
 }
 
 template<typename T>
@@ -220,6 +387,33 @@ bool FObjectNetSerializerBase<T>::IsEqual(FNetSerializationContext& Context, con
 }
 
 template<typename T>
+void FObjectNetSerializerBase<T>::CloneDynamicState(FNetSerializationContext& Context, const FNetCloneDynamicStateArgs& Args)
+{
+	QuantizedType& SourceValue = *reinterpret_cast<QuantizedType*>(Args.Source);
+	QuantizedType& TargetValue = *reinterpret_cast<QuantizedType*>(Args.Target);
+
+	if (SourceValue.IsRemoteReference())
+	{
+		// Need to deep copy source to target. Target memory is in undefined state, so allocate new target dynamic state
+		AllocateRemoteReferenceStorage(TargetValue, *Context.GetInternalContext());
+
+		FNetCloneDynamicStateArgs InternalArgs = Args;
+		InternalArgs.NetSerializerConfig = RemoteObjectReferenceNetSerializerConfig;
+		InternalArgs.Source = NetSerializerValuePointer(SourceValue.RemoteReferencePtr);
+		InternalArgs.Target = NetSerializerValuePointer(TargetValue.RemoteReferencePtr);
+		RemoteObjectReferenceNetSerializer->CloneDynamicState(Context, InternalArgs);
+	}
+}
+
+template<typename T>
+void FObjectNetSerializerBase<T>::FreeDynamicState(FNetSerializationContext& Context, const FNetFreeDynamicStateArgs& Args)
+{
+	QuantizedType& SourceValue = *reinterpret_cast<QuantizedType*>(Args.Source);
+
+	SourceValue.FreeRemoteReference(Context, Args);
+}
+
+template<typename T>
 UObject* FObjectNetSerializerBase<T>::ResolveObjectReference(FNetSerializationContext& Context, const FNetObjectReference& NetObjectReference)
 {
 	const FInternalNetSerializationContext* InternalContext = Context.GetInternalContext();
@@ -239,7 +433,25 @@ void FScriptInterfaceNetSerializer::Dequantize(FNetSerializationContext& Context
 	const QuantizedType& Source = *reinterpret_cast<const QuantizedType*>(Args.Source);
 	SourceType& Target = *reinterpret_cast<SourceType*>(Args.Target);
 
-	UObject* Object = ResolveObjectReference(Context, Source);
+	UObject* Object = nullptr;
+	
+	if (Source.IsNetReference())
+	{
+		Object = ResolveObjectReference(Context, Source.NetReference);
+	}
+	else
+	{
+		FRemoteObjectReference DequantizedRemoteReference;
+
+		FNetDequantizeArgs InternalArgs = Args;
+		InternalArgs.NetSerializerConfig = RemoteObjectReferenceNetSerializerConfig;
+		InternalArgs.Source = NetSerializerValuePointer(Source.RemoteReferencePtr);
+		InternalArgs.Target = NetSerializerValuePointer(&DequantizedRemoteReference);
+		RemoteObjectReferenceNetSerializer->Dequantize(Context, InternalArgs);
+
+		Object = DequantizedRemoteReference.Resolve();
+	}
+
 	if (Object != nullptr)
 	{
 		const FScriptInterfaceNetSerializerConfig& Config = *static_cast<const FScriptInterfaceNetSerializerConfig*>(Args.NetSerializerConfig);

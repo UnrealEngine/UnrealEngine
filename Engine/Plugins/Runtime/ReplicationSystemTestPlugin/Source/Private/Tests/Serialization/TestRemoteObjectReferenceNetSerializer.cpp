@@ -26,30 +26,6 @@ void UTestReplicatedObjectWithRemoteReference::RemoteRPCWithRemoteReferenceParam
 namespace UE::Net::Private
 {
 
-class FScopedRemoteDelegateOverride
-{
-public:
-	FScopedRemoteDelegateOverride()
-		: OldStoreRemoteObjectDataDelegate(UE::RemoteObject::Transfer::StoreRemoteObjectDataDelegate)
-		, OldRestoreRemoteObjectDataDelegate(UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate)
-	{
-		// Just use empty delegates, we don't need them for the test
-		// Avoids crashing in FPlatformFile while it's only a stub for the test
-		UE::RemoteObject::Transfer::StoreRemoteObjectDataDelegate.BindLambda([](const UE::RemoteObject::Transfer::FMigrateSendParams&) {});
-		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.BindLambda([](const FUObjectMigrationContext&) {});
-	}
-
-	~FScopedRemoteDelegateOverride()
-	{
-		UE::RemoteObject::Transfer::StoreRemoteObjectDataDelegate = OldStoreRemoteObjectDataDelegate;
-		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate = OldRestoreRemoteObjectDataDelegate;
-	}
-
-private:
-	TDelegate<void(const UE::RemoteObject::Transfer::FMigrateSendParams&)> OldStoreRemoteObjectDataDelegate;
-	TDelegate<void(const FUObjectMigrationContext&)> OldRestoreRemoteObjectDataDelegate;
-};
-
 UE_NET_TEST_FIXTURE(FRPCTestFixture, TestRemoteObjectReference)
 {
 	// Add a client

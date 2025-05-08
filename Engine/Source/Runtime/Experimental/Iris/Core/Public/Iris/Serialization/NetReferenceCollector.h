@@ -11,6 +11,8 @@
 namespace UE::Net
 {
 
+struct FQuantizedObjectReference;
+
 enum class ENetReferenceCollectorTraits : uint32
 {
 	None								= 0U,
@@ -35,7 +37,7 @@ public:
 	FNetReferenceCollector() : Traits(ENetReferenceCollectorTraits::None) {}
 	explicit FNetReferenceCollector(ENetReferenceCollectorTraits InTraits) : Traits(InTraits) {}
 	
-	inline void Add(const FNetReferenceInfo& ReferenceInfo, const FNetObjectReference& Reference, const FNetSerializerChangeMaskParam& ChangeMaskInfo);
+	void Add(const FNetReferenceInfo& ReferenceInfo, const FQuantizedObjectReference& Reference, const FNetSerializerChangeMaskParam& ChangeMaskInfo);
 
 	const FReferenceInfoArray& GetCollectedReferences() const { return ReferenceInfos; }
 
@@ -45,25 +47,5 @@ private:
 	FReferenceInfoArray ReferenceInfos;	
 	const ENetReferenceCollectorTraits Traits;
 };
-
-void FNetReferenceCollector::Add(const FNetReferenceInfo& ReferenceInfo, const FNetObjectReference& Reference, const FNetSerializerChangeMaskParam& ChangeMaskInfo)
-{
-	if (!Reference.IsValid() && !EnumHasAnyFlags(Traits, ENetReferenceCollectorTraits::IncludeInvalidReferences))
-	{
-		return;
-	}
-
-	if (!Reference.CanBeExported() && EnumHasAnyFlags(Traits, ENetReferenceCollectorTraits::OnlyCollectReferencesThatCanBeExported))
-	{
-		return;
-	}
-
-	FReferenceInfo RefInfo;
-	RefInfo.Info = ReferenceInfo;
-	RefInfo.Reference = Reference;
-	RefInfo.ChangeMaskInfo = ChangeMaskInfo;
-
-	ReferenceInfos.Add(MoveTemp(RefInfo));
-}
 
 }

@@ -12,6 +12,11 @@ class UObjectBase;
 class UObject;
 class FArchive;
 
+namespace UE::Net
+{
+	struct FRemoteObjectReferenceNetSerializer;
+}
+
 constexpr int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
 constexpr int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 53;
 
@@ -38,6 +43,9 @@ struct FRemoteServerId
 	friend struct FRemoteObjectId;
 
 	FRemoteServerId() = default;
+	FRemoteServerId(const FRemoteServerId&) = default;
+	FRemoteServerId& operator=(const FRemoteServerId&) = default;
+
 	explicit FRemoteServerId(ERemoteServerIdConstants InId)
 		: Id((uint32)InId)
 	{
@@ -73,10 +81,6 @@ struct FRemoteServerId
 	bool operator <= (FRemoteServerId Other) const
 	{
 		return Id <= Other.Id;
-	}
-	void operator = (FRemoteServerId Other)
-	{
-		Id = Other.Id;
 	}
 	bool IsAsset() const
 	{
@@ -192,6 +196,7 @@ public:
 	COREUOBJECT_API static FRemoteObjectId Generate(UObjectBase* InObject, const TCHAR* InName, EInternalObjectFlags InInitialFlags = EInternalObjectFlags::None);
 
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id);
+	friend struct UE::Net::FRemoteObjectReferenceNetSerializer;
 };
 
 FORCEINLINE uint32 GetTypeHash(const FRemoteObjectId& ObjectId)

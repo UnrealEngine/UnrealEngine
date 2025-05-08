@@ -91,6 +91,7 @@ public:
 			.MaxReplicatedObjectCount = Params.MaxReplicatedObjectCount,
 			.NetChunkedArrayCount = Params.PreAllocatedMemoryBuffersObjectCount,
 			.MaxReplicationWriterObjectCount = Params.MaxReplicationWriterObjectCount,
+			.bUseRemoteObjectReferences = Params.bUseRemoteObjectReferences,
 		}))
 	{
 		MetricNameTotalRootObjects = TEXT("TotalSubObjects");
@@ -2058,6 +2059,11 @@ void UReplicationSystem::ResetNetMetrics()
 UE::Net::FReplicationSystemDelegates& UReplicationSystem::GetDelegates()
 {
 	return Impl->Delegates;
+}
+
+bool UReplicationSystem::IsUsingRemoteObjectReferences() const
+{
+	return Impl->ReplicationSystemInternal.GetInitParams().bUseRemoteObjectReferences;
 }
 
 #pragma region ReplicationSystemFactory

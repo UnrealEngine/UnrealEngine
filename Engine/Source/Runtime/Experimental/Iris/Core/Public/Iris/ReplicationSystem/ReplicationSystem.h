@@ -127,6 +127,9 @@ public:
 		 */
 		bool bAllowObjectReplication = false;
 
+		/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not TObjectPtr or TWeakObjectPtr properties are serialized as FRemoteObjectReferences */
+		bool bUseRemoteObjectReferences = false;
+
 		/** Delegate that receives every RPC executed locally. */
 		UE::Net::FForwardNetRPCCallDelegate ForwardNetRPCCallDelegate;
 
@@ -145,6 +148,9 @@ public:
 
 	/** @return Is this system configured to replicate object properties. */
 	bool AllowObjectReplication() { return bAllowObjectReplication; }
+
+	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, whether or not TObjectPtr or TWeakObjectPtr properties should be serialized as FRemoteObjectReferences */
+	IRISCORE_API bool IsUsingRemoteObjectReferences() const;
 
 	/**
 	 * Update all internal systems, such as filtering, dirty tracking, prioritization, etc.

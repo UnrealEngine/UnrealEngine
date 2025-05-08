@@ -16,6 +16,7 @@
 #include "Iris/Serialization/NetSerializerArrayStorage.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/NetSerializers.h"
+#include "Iris/Serialization/QuantizedObjectReference.h"
 #include "Templates/IsPODType.h"
 
 FInstancedStructNetSerializerConfig::FInstancedStructNetSerializerConfig()
@@ -37,7 +38,7 @@ const FName NetError_InstancedStructNetSerializer_InvalidStructType("Invalid str
 struct FFInstancedStructNetSerializerQuantizedData
 {
 	FNetSerializerAlignedStorage StructData;
-	FNetObjectReference StructType;
+	FQuantizedObjectReference StructType;
 
 	// Not serialized. Fully qualified path. For ReplicationStateDescriptor lookup, validation etc. 
 	FName StructName;
@@ -172,7 +173,7 @@ void FInstancedStructNetSerializer::Deserialize(FNetSerializationContext& Contex
 	// Was the instanced struct valid on the sending side?
 	if (Reader->ReadBool())
 	{
-		FNetObjectReference StructType;
+		FQuantizedObjectReference StructType;
 		const UScriptStruct* Struct = nullptr;
 
 		// Deserialize struct type
@@ -207,7 +208,7 @@ void FInstancedStructNetSerializer::Deserialize(FNetSerializationContext& Contex
 		}
 
 		// Deserialize struct data
-		if (ensureMsgf(Struct != nullptr, TEXT("Unable to find struct using NetObjectReference %s"), ToCStr(StructType.ToString())))
+		if (ensureMsgf(Struct != nullptr, TEXT("Unable to find struct using FQuantizedObjectReference %s"), ToCStr(StructType.ToString())))
 		{
 			FStructNetSerializerConfig StructConfig;
 			StructConfig.StateDescriptor = Config->DescriptorCache.FindOrAddDescriptor(Struct);
@@ -350,7 +351,7 @@ void FInstancedStructNetSerializer::Dequantize(FNetSerializationContext& Context
 		}
 	}
 	
-	if (ensureMsgf(Struct != nullptr, TEXT("Unable to find struct using NetObjectReference %s"), ToCStr(Source.StructType.ToString())))
+	if (ensureMsgf(Struct != nullptr, TEXT("Unable to find struct using FQuantizedObjectReference %s"), ToCStr(Source.StructType.ToString())))
 	{
 		// Re-initialize if the type changes.
 		if (Struct != Target.GetScriptStruct())

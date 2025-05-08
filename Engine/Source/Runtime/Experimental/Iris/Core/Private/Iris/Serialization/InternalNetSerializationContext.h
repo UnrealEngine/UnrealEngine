@@ -51,6 +51,10 @@ public:
 
 	// Allow References to be inlined in serialized state
 	uint32 bInlineObjectReferenceExports : 1;
+
+	// If true, object references will be quantized & serialized as FRemoteObjectIds instead of FNetObjectReferences.
+	// Requires UE_WITH_REMOTE_OBJECT_HANDLE.
+	uint32 bSerializeObjectReferencesAsRemoteIds : 1;
 };
 
 inline FInternalNetSerializationContext::FInternalNetSerializationContext()
@@ -59,6 +63,7 @@ inline FInternalNetSerializationContext::FInternalNetSerializationContext()
 , PackageMap(nullptr)
 , bDowngradeAutonomousProxyRole(0)
 , bInlineObjectReferenceExports(0)
+, bSerializeObjectReferencesAsRemoteIds(0)
 {}
 
 // Scope used when we actually want to export references.

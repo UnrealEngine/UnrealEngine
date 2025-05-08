@@ -20,6 +20,12 @@ struct FObjectNetSerializerConfig : public FNetSerializerConfig
 };
 
 USTRUCT()
+struct FObjectPtrNetSerializerConfig : public FNetSerializerConfig
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
 struct FWeakObjectNetSerializerConfig : public FNetSerializerConfig
 {
 	GENERATED_BODY()
@@ -44,8 +50,15 @@ IRISCORE_API void ReadFullNetObjectReference(FNetSerializationContext& Context, 
 IRISCORE_API void WriteFullNetObjectReference(FNetSerializationContext& Context, const FNetObjectReference& Reference);
 
 UE_NET_DECLARE_SERIALIZER(FObjectNetSerializer, IRISCORE_API);
+UE_NET_DECLARE_SERIALIZER(FObjectPtrNetSerializer, IRISCORE_API);
 UE_NET_DECLARE_SERIALIZER(FWeakObjectNetSerializer, IRISCORE_API);
 UE_NET_DECLARE_SERIALIZER(FScriptInterfaceNetSerializer, IRISCORE_API);
 
-}
+// Public type that can be used when storage for a quantized reference is needed. This should only be needed
+// in specific cases of forwarding net serializers.
+struct FObjectNetSerializerQuantizedReferenceStorage
+{
+	alignas(8) uint8 Storage[24];
+};
 
+}

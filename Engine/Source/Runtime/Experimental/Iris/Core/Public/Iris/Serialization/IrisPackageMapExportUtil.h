@@ -8,6 +8,7 @@
 #include "Iris/Core/NetObjectReference.h"
 #include "Net/Core/NetToken/NetToken.h"
 #include "Iris/Serialization/NetSerializerArrayStorage.h"
+#include "Iris/Serialization/ObjectNetSerializer.h"
 #include "Iris/Serialization/StringNetSerializers.h"
 
 namespace UE::Net
@@ -18,7 +19,7 @@ class FNetReferenceCollector;
 struct FIrisPackageMapExportsQuantizedType
 {
 	static constexpr uint32 MaxInlinedObjectRefs = 4;
-	typedef FNetSerializerArrayStorage<FNetObjectReference, AllocationPolicies::TInlinedElementAllocationPolicy<MaxInlinedObjectRefs>> FObjectReferenceStorage;
+	typedef FNetSerializerArrayStorage<FObjectNetSerializerQuantizedReferenceStorage, AllocationPolicies::TInlinedElementAllocationPolicy<MaxInlinedObjectRefs>> FObjectReferenceStorage;
 
 	struct FQuantizedName
 	{

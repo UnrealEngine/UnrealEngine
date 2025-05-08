@@ -4613,6 +4613,12 @@ template<> struct TBaseStructure<FRemoteObjectTables>
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
+struct FRemoteObjectPathName;
+template<> struct TBaseStructure<FRemoteObjectPathName>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
 struct FPackedRemoteObjectPathName;
 template<> struct TBaseStructure<FPackedRemoteObjectPathName>
 {

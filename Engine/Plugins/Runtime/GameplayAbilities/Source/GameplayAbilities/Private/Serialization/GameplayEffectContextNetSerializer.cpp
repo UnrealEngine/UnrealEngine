@@ -50,7 +50,7 @@ struct FGameplayEffectContextNetSerializer
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		alignas(16) uint8 EffectContext[176];
 #else
-		alignas(16) uint8 EffectContext[128];
+		alignas(16) uint8 EffectContext[152];
 #endif
 		// 320 should be large enough and makes struct a multiple of 16 bytes
 		alignas(16) uint8 HitResult[320];

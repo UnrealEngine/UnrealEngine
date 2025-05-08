@@ -4,6 +4,7 @@
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/NetSerializers.h"
+#include "Iris/Serialization/QuantizedRemoteObjectReference.h"
 #include "UObject/RemoteObjectTransfer.h"
 
 namespace UE::Net
@@ -20,16 +21,13 @@ struct FRemoteObjectReferenceNetSerializer
 	static constexpr bool bHasCustomNetReference = true;
 
 	// Types
-	struct FQuantizedType
-	{
-		alignas(8) uint8 QuantizedStruct[48];
-	};
-
 	typedef FRemoteObjectReference SourceType;
-	typedef FQuantizedType QuantizedType;
+	typedef FQuantizedRemoteObjectReference QuantizedType;
 	typedef FRemoteObjectReferenceNetSerializerConfig ConfigType;
 
 	static const ConfigType DefaultConfig;
+
+	static_assert(sizeof(QuantizedType::ServerId) * 8 >= REMOTE_OBJECT_SERVER_ID_BIT_SIZE, "Quantized ServerId is not large enough to store maximum server ID");
 
 	static void Serialize(FNetSerializationContext&, const FNetSerializeArgs& Args);
 	static void Deserialize(FNetSerializationContext&, const FNetDeserializeArgs& Args);
@@ -55,92 +53,143 @@ private:
 		virtual void OnPostFreezeNetSerializerRegistry() override;
 	};
 
-	static void RemoteObjectReferenceToRemoteObjectReferenceNetSerializationHelper(const SourceType& RemoteReference, FRemoteObjectReferenceNetSerializationHelper& OutStruct);
-
 	static FRemoteObjectReferenceNetSerializer::FNetSerializerRegistryDelegates NetSerializerRegistryDelegates;
-	static FStructNetSerializerConfig StructNetSerializerConfig;
-	static const FNetSerializer* StructNetSerializer;
+	static FStructNetSerializerConfig RemoteObjectPathNameNetSerializerConfig;
+	static const FNetSerializer* RemoteObjectPathNameNetSerializer;
 };
 UE_NET_IMPLEMENT_SERIALIZER_INTERNAL(FRemoteObjectReferenceNetSerializer);
 
 const FRemoteObjectReferenceNetSerializer::ConfigType FRemoteObjectReferenceNetSerializer::DefaultConfig;
 
 FRemoteObjectReferenceNetSerializer::FNetSerializerRegistryDelegates FRemoteObjectReferenceNetSerializer::NetSerializerRegistryDelegates;
-FStructNetSerializerConfig FRemoteObjectReferenceNetSerializer::StructNetSerializerConfig;
-const FNetSerializer* FRemoteObjectReferenceNetSerializer::StructNetSerializer = &UE_NET_GET_SERIALIZER(FStructNetSerializer);
+FStructNetSerializerConfig FRemoteObjectReferenceNetSerializer::RemoteObjectPathNameNetSerializerConfig;
+const FNetSerializer* FRemoteObjectReferenceNetSerializer::RemoteObjectPathNameNetSerializer = &UE_NET_GET_SERIALIZER(FStructNetSerializer);
 
 void FRemoteObjectReferenceNetSerializer::Serialize(FNetSerializationContext& Context, const FNetSerializeArgs& Args)
 {
+	const QuantizedType& Value = *reinterpret_cast<const QuantizedType*>(Args.Source);
+
+	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
+
+	static_assert(sizeof(Value.ObjectId) == 8, "Size of ObjectId expected to be 8 bytes");
+	Writer->WriteBits(static_cast<uint32>(Value.ObjectId), 32U);
+	Writer->WriteBits(static_cast<uint32>(Value.ObjectId >> 32U), 32U);
+
+	Writer->WriteBits(Value.ServerId, REMOTE_OBJECT_SERVER_ID_BIT_SIZE);
+
+	// Forward serialization of the FRemoteObjectPathName to struct serializer
 	FNetSerializeArgs InternalArgs = Args;
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-	return StructNetSerializer->Serialize(Context, InternalArgs);
+	InternalArgs.NetSerializerConfig = &RemoteObjectPathNameNetSerializerConfig;
+	InternalArgs.Source = NetSerializerValuePointer(&Value.QuantizedPathNameStruct[0]);
+	RemoteObjectPathNameNetSerializer->Serialize(Context, InternalArgs);
 }
 
 void FRemoteObjectReferenceNetSerializer::Deserialize(FNetSerializationContext& Context, const FNetDeserializeArgs& Args)
 {
+	QuantizedType& Value = *reinterpret_cast<QuantizedType*>(Args.Target);
+
+	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
+
+	Value.ObjectId = Reader->ReadBits(32U);
+	Value.ObjectId |= static_cast<uint64>(Reader->ReadBits(32U)) << 32U;
+
+	Value.ServerId = static_cast<uint16>(Reader->ReadBits(REMOTE_OBJECT_SERVER_ID_BIT_SIZE));
+
 	FNetDeserializeArgs InternalArgs = Args;
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-	return StructNetSerializer->Deserialize(Context, InternalArgs);
+	InternalArgs.NetSerializerConfig = &RemoteObjectPathNameNetSerializerConfig;
+	InternalArgs.Target = NetSerializerValuePointer(&Value.QuantizedPathNameStruct[0]);
+	RemoteObjectPathNameNetSerializer->Deserialize(Context, InternalArgs);
 }
 
 void FRemoteObjectReferenceNetSerializer::SerializeDelta(FNetSerializationContext& Context, const FNetSerializeDeltaArgs& Args)
 {
+	const QuantizedType& Value = *reinterpret_cast<const QuantizedType*>(Args.Source);
+
+	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
+
+	static_assert(sizeof(Value.ObjectId) == 8, "Size of ObjectId expected to be 8 bytes");
+	Writer->WriteBits(static_cast<uint32>(Value.ObjectId), 32U);
+	Writer->WriteBits(static_cast<uint32>(Value.ObjectId >> 32U), 32U);
+
+	Writer->WriteBits(Value.ServerId, REMOTE_OBJECT_SERVER_ID_BIT_SIZE);
+
+	// Forward serialization of the FRemoteObjectPathName to struct serializer
 	FNetSerializeDeltaArgs InternalArgs = Args;
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-	return StructNetSerializer->SerializeDelta(Context, InternalArgs);
+	InternalArgs.NetSerializerConfig = &RemoteObjectPathNameNetSerializerConfig;
+	InternalArgs.Source = NetSerializerValuePointer(&Value.QuantizedPathNameStruct[0]);
+	RemoteObjectPathNameNetSerializer->SerializeDelta(Context, InternalArgs);
 }
 
 void FRemoteObjectReferenceNetSerializer::DeserializeDelta(FNetSerializationContext& Context, const FNetDeserializeDeltaArgs& Args)
 {
+	QuantizedType& Value = *reinterpret_cast<QuantizedType*>(Args.Target);
+
+	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
+
+	Value.ObjectId = Reader->ReadBits(32U);
+	Value.ObjectId |= static_cast<uint64>(Reader->ReadBits(32U)) << 32U;
+
+	Value.ServerId = static_cast<uint16>(Reader->ReadBits(REMOTE_OBJECT_SERVER_ID_BIT_SIZE));
+
 	FNetDeserializeDeltaArgs InternalArgs = Args;
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-	return StructNetSerializer->DeserializeDelta(Context, InternalArgs);
+	InternalArgs.NetSerializerConfig = &RemoteObjectPathNameNetSerializerConfig;
+	InternalArgs.Target = NetSerializerValuePointer(&Value.QuantizedPathNameStruct[0]);
+	RemoteObjectPathNameNetSerializer->DeserializeDelta(Context, InternalArgs);
 }
 
 void FRemoteObjectReferenceNetSerializer::Quantize(FNetSerializationContext& Context, const FNetQuantizeArgs& Args)
 {
 	const SourceType& SourceValue = *reinterpret_cast<const SourceType*>(Args.Source);
+	QuantizedType& TargetValue = *reinterpret_cast<QuantizedType*>(Args.Target);
 
-	FRemoteObjectReferenceNetSerializationHelper IntermediateValue;
-	RemoteObjectReferenceToRemoteObjectReferenceNetSerializationHelper(SourceValue, IntermediateValue);
+	TargetValue.ObjectId = SourceValue.GetRemoteId().GetIdNumber();
+	TargetValue.ServerId = static_cast<uint16>(SourceValue.GetSharingServerId().GetIdNumber());
 
-	if (IntermediateValue.ObjectId.IsValid())
+	FRemoteObjectPathName PathName;
+	if (SourceValue.GetRemoteId().IsValid())
 	{
-		if (UObject* ExistingObject = StaticFindObjectFastInternal(IntermediateValue.ObjectId))
+		if (UObject* ExistingObject = StaticFindObjectFastInternal(SourceValue.GetRemoteId()))
 		{
 			UE::RemoteObject::Transfer::RegisterSharedObject(ExistingObject);
-			IntermediateValue.Path = FRemoteObjectPathName(ExistingObject);
+			PathName = FRemoteObjectPathName(ExistingObject);
 		}
 	}
 
 	FNetQuantizeArgs InternalArgs = Args;
-	InternalArgs.Source = NetSerializerValuePointer(&IntermediateValue);
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-	return StructNetSerializer->Quantize(Context, InternalArgs);
+	InternalArgs.Source = NetSerializerValuePointer(&PathName);
+	InternalArgs.Target = NetSerializerValuePointer(&TargetValue.QuantizedPathNameStruct[0]);
+	InternalArgs.NetSerializerConfig = &RemoteObjectPathNameNetSerializerConfig;
+	return RemoteObjectPathNameNetSerializer->Quantize(Context, InternalArgs);
 }
 
 void FRemoteObjectReferenceNetSerializer::Dequantize(FNetSerializationContext& Context, const FNetDequantizeArgs& Args)
 {
 	SourceType& TargetValue = *reinterpret_cast<SourceType*>(Args.Target);
+	QuantizedType& QuantizedValue = *reinterpret_cast<QuantizedType*>(Args.Source);
 
-	FRemoteObjectReferenceNetSerializationHelper IntermediateValue;
+	FRemoteObjectId ObjectId;
+	ObjectId.Id = QuantizedValue.ObjectId;
+
+	FRemoteObjectPathName PathName;
 
 	FNetDequantizeArgs InternalArgs = Args;
-	InternalArgs.Target = NetSerializerValuePointer(&IntermediateValue);
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
+	InternalArgs.Source = NetSerializerValuePointer(&QuantizedValue.QuantizedPathNameStruct[0]);
+	InternalArgs.Target = NetSerializerValuePointer(&PathName);
+	InternalArgs.NetSerializerConfig = &RemoteObjectPathNameNetSerializerConfig;
 
-	StructNetSerializer->Dequantize(Context, InternalArgs);
+	RemoteObjectPathNameNetSerializer->Dequantize(Context, InternalArgs);
 
-	TargetValue.NetDequantize(IntermediateValue.ObjectId, IntermediateValue.ServerId, IntermediateValue.Path);
+	TargetValue.NetDequantize(ObjectId, FRemoteServerId(QuantizedValue.ServerId), PathName);
 }
 
 bool FRemoteObjectReferenceNetSerializer::IsEqual(FNetSerializationContext& Context, const FNetIsEqualArgs& Args)
 {
 	if (Args.bStateIsQuantized)
 	{
-		FNetIsEqualArgs InternalArgs = Args;
-		InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-		return StructNetSerializer->IsEqual(Context, InternalArgs);
+		const QuantizedType& QuantizedValue0 = *reinterpret_cast<const QuantizedType*>(Args.Source0);
+		const QuantizedType& QuantizedValue1 = *reinterpret_cast<const QuantizedType*>(Args.Source1);
+
+		return QuantizedValue0 == QuantizedValue1;
 	}
 	else
 	{
@@ -156,66 +205,51 @@ bool FRemoteObjectReferenceNetSerializer::Validate(FNetSerializationContext& Con
 	const SourceType& SourceValue = *reinterpret_cast<const SourceType*>(Args.Source);
 
 	// The remote reference's ObjectId and ServerId should either both be valid or both be invalid
-	if (SourceValue.GetRemoteId().IsValid() != SourceValue.GetSharingServerId().IsValid())
-	{
-		return false;
-	}
-
-	FRemoteObjectReferenceNetSerializationHelper IntermediateValue;
-	RemoteObjectReferenceToRemoteObjectReferenceNetSerializationHelper(SourceValue, IntermediateValue);
-
-	FNetValidateArgs InternalArgs = Args;
-	InternalArgs.Source = NetSerializerValuePointer(&IntermediateValue);
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-
-	return StructNetSerializer->Validate(Context, InternalArgs);
+	return SourceValue.GetRemoteId().IsValid() == SourceValue.GetSharingServerId().IsValid();
 }
 
 void FRemoteObjectReferenceNetSerializer::CollectNetReferences(FNetSerializationContext& Context, const FNetCollectReferencesArgs& Args)
 {
-	using namespace Private;
-
-	const FReplicationStateDescriptor* Descriptor = StructNetSerializerConfig.StateDescriptor;
-	if (Descriptor && EnumHasAnyFlags(Descriptor->Traits, EReplicationStateTraits::HasObjectReference))
-	{
-		FNetCollectReferencesArgs InternalArgs = Args;
-		InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-		StructNetSerializer->CollectNetReferences(Context, InternalArgs);
-	}
+	// Remote references don't need to go through this collection process.
 }
 
 void FRemoteObjectReferenceNetSerializer::CloneDynamicState(FNetSerializationContext& Context, const FNetCloneDynamicStateArgs& Args)
 {
+	QuantizedType& SourceValue = *reinterpret_cast<QuantizedType*>(Args.Source);
+	QuantizedType& TargetValue = *reinterpret_cast<QuantizedType*>(Args.Target);
+
+	TargetValue.ObjectId = SourceValue.ObjectId;
+	TargetValue.ServerId = SourceValue.ServerId;
+
 	FNetCloneDynamicStateArgs InternalArgs = Args;
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-	return StructNetSerializer->CloneDynamicState(Context, InternalArgs);
+	InternalArgs.NetSerializerConfig = &RemoteObjectPathNameNetSerializerConfig;
+	InternalArgs.Source = NetSerializerValuePointer(&SourceValue.QuantizedPathNameStruct[0]);
+	InternalArgs.Target = NetSerializerValuePointer(&TargetValue.QuantizedPathNameStruct[0]);
+	return RemoteObjectPathNameNetSerializer->CloneDynamicState(Context, InternalArgs);
 }
 
 void FRemoteObjectReferenceNetSerializer::FreeDynamicState(FNetSerializationContext& Context, const FNetFreeDynamicStateArgs& Args)
 {
-	FNetFreeDynamicStateArgs InternalArgs = Args;
-	InternalArgs.NetSerializerConfig = &StructNetSerializerConfig;
-	return StructNetSerializer->FreeDynamicState(Context, InternalArgs);
-}
+	QuantizedType& SourceValue = *reinterpret_cast<QuantizedType*>(Args.Source);
 
-void FRemoteObjectReferenceNetSerializer::RemoteObjectReferenceToRemoteObjectReferenceNetSerializationHelper(const SourceType& RemoteObjectReference, FRemoteObjectReferenceNetSerializationHelper& OutStruct)
-{
-	OutStruct.ObjectId = RemoteObjectReference.ObjectId;
-	OutStruct.ServerId = RemoteObjectReference.ServerId;
+	FNetFreeDynamicStateArgs InternalArgs = Args;
+	InternalArgs.NetSerializerConfig = &RemoteObjectPathNameNetSerializerConfig;
+	InternalArgs.Source = NetSerializerValuePointer(&SourceValue.QuantizedPathNameStruct[0]);
+	return RemoteObjectPathNameNetSerializer->FreeDynamicState(Context, InternalArgs);
 }
 
 void FRemoteObjectReferenceNetSerializer::FNetSerializerRegistryDelegates::OnPostFreezeNetSerializerRegistry()
 {
-	UStruct* Struct = FRemoteObjectReferenceNetSerializationHelper::StaticStruct();
-	StructNetSerializerConfig.StateDescriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(Struct);
-	const FReplicationStateDescriptor* Descriptor = StructNetSerializerConfig.StateDescriptor.GetReference();
+	UStruct* Struct = TBaseStructure<FRemoteObjectPathName>::Get();
+	RemoteObjectPathNameNetSerializerConfig.StateDescriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(Struct);
+	const FReplicationStateDescriptor* Descriptor = RemoteObjectPathNameNetSerializerConfig.StateDescriptor.GetReference();
 	check(Descriptor != nullptr);
 
 	// Validate our assumptions regarding quantized state size and alignment.
-	static_assert(offsetof(FQuantizedType, QuantizedStruct) == 0U, "Expected buffer for struct to be first member of FQuantizedType.");
-	if (sizeof(FQuantizedType::QuantizedStruct) < Descriptor->InternalSize || alignof(FQuantizedType) < Descriptor->InternalAlignment)
+	static_assert(offsetof(QuantizedType, QuantizedPathNameStruct) == 16U, "Expected buffer for struct to be at offset 16 of QuantizedType.");
+	if (sizeof(QuantizedType::QuantizedPathNameStruct) < Descriptor->InternalSize || alignof(QuantizedType) < Descriptor->InternalAlignment)
 	{
-		LowLevelFatalError(TEXT("FQuantizedType::QuantizedStruct for FRemoteObjectReferenceNetSerializer has size %u and alignment %u but requires size %u and alignment %u."), uint32(sizeof(FQuantizedType::QuantizedStruct)), uint32(alignof(FQuantizedType)), uint32(Descriptor->InternalSize), uint32(Descriptor->InternalAlignment)); 
+		LowLevelFatalError(TEXT("QuantizedType::QuantizedStruct for FRemoteObjectReferenceNetSerializer has size %u and alignment %u but requires size %u and alignment %u."), uint32(sizeof(QuantizedType::QuantizedPathNameStruct)), uint32(alignof(QuantizedType)), uint32(Descriptor->InternalSize), uint32(Descriptor->InternalAlignment));
 	}
 }
 

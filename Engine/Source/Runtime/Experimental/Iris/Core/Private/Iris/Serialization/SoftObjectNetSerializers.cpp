@@ -5,6 +5,7 @@
 #include "Iris/Serialization/InternalNetSerializer.h"
 #include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
+#include "Iris/Serialization/QuantizedObjectReference.h"
 #include "Iris/Serialization/StringNetSerializerUtils.h"
 #include "Templates/IsPODType.h"
 #include "UObject/SoftObjectPtr.h"
@@ -16,7 +17,7 @@ namespace UE::Net
 struct FFSoftObjectNetSerializerQuantizedData
 {
 	Private::FStringNetSerializerBase::QuantizedType Path;
-	FNetObjectReference ObjectReference;
+	FQuantizedObjectReference ObjectReference;
 	bool bIsObject;
 	uint8 Padding[7];
 };
