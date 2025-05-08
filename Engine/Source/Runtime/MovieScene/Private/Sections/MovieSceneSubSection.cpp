@@ -57,20 +57,20 @@ FIntVector4 ReverseSwizzleFunc(const FIntVector4& InSwizzle)
 
 struct FSubSectionEditorData
 {
-	const EAxisList::Type XAxis = EAxisList::Forward;
-	const EAxisList::Type YAxis = EAxisList::Left;
-	const EAxisList::Type ZAxis = EAxisList::Up;
-
-	const FIntVector4& Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
-	const FIntVector4 ReverseSwizzle = ReverseSwizzleFunc(Swizzle);
-	const int32 TranslationOrderOffset = 0;
-	const int32 RotationOrderOffset = TranslationOrderOffset + 3;
-
 	FText LocationGroup = NSLOCTEXT("MovieSceneSubSection", "Origin Override Location", "Origin Override Location");
 	FText RotationGroup = NSLOCTEXT("MovieSceneSubSection", "Origin Override Rotation", "Origin Override Rotation");
 	
 	FSubSectionEditorData(EMovieSceneTransformChannel Mask, UMovieSceneSubSection* SubSection)
 	{
+		const EAxisList::Type XAxis = EAxisList::Forward;
+		const EAxisList::Type YAxis = EAxisList::Left;
+		const EAxisList::Type ZAxis = EAxisList::Up;
+
+		const FIntVector4& Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+		const FIntVector4 ReverseSwizzle = ReverseSwizzleFunc(Swizzle);
+		const int32 TranslationOrderOffset = 0;
+		const int32 RotationOrderOffset = TranslationOrderOffset + 3;
+
 		MetaData[0].SetIdentifiers("Override.Location.X", AxisDisplayInfo::GetAxisDisplayName(XAxis), LocationGroup);
 		MetaData[0].SubPropertyPath = TEXT("Location.X");
 		MetaData[0].SortOrder = TranslationOrderOffset + ReverseSwizzle[0];
