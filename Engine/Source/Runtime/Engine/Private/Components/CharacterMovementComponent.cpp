@@ -10735,7 +10735,11 @@ bool FCharacterMoveResponseDataContainer::Serialize(UCharacterMovementComponent&
 			ClientAdjustment.NewRot = FRotator::ZeroRotator;
 		}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		SerializeOptionalValue<TObjectPtr<UPrimitiveComponent>>(bIsSaving, Ar, ClientAdjustment.NewBase, nullptr);
+#else
 		SerializeOptionalValue<UPrimitiveComponent*>(bIsSaving, Ar, ClientAdjustment.NewBase, nullptr);
+#endif
 		SerializeOptionalValue<FName>(bIsSaving, Ar, ClientAdjustment.NewBaseBoneName, NAME_None);
 		SerializeOptionalValue<uint8>(bIsSaving, Ar, ClientAdjustment.MovementMode, MOVE_Walking);
 		Ar.SerializeBits(&ClientAdjustment.bBaseRelativePosition, 1);

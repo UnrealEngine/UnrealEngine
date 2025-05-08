@@ -280,7 +280,12 @@ public:
 	FVector NewVel; // Note: if bBaseRelativeVelocity is set, this is a relative velocity to the Movement base.
 	FRotator NewRot;
 	FVector GravityDirection;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TObjectPtr<UPrimitiveComponent> NewBase;
+#else
 	UPrimitiveComponent* NewBase;
+#endif
 	FName NewBaseBoneName;
 	bool bAckGoodMove;
 	bool bBaseRelativePosition;
