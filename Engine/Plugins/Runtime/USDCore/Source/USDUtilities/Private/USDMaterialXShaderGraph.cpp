@@ -287,8 +287,15 @@ void FUsdMaterialXShaderGraph::SetInputValue(mx::InputPtr Input, const pxr::UsdS
 		{
 			mx::NodeDefPtr NodeDef = Node->getNodeDef();
 			mx::InputPtr ActiveInput = NodeDef->getActiveInput(Input->getName());
-			MtlxType DefaultValue = ActiveInput->getDefaultValue()->asA<MtlxType>();
-			Input->setValue(DefaultValue);
+			if (ActiveInput->hasDefaultGeomPropString())
+			{
+				Node->removeInput(Input->getName());
+			}
+			else
+			{
+				MtlxType DefaultValue = ActiveInput->getDefaultValue()->asA<MtlxType>();
+				Input->setValue(DefaultValue);
+			}
 		}
 	};
 
@@ -435,6 +442,12 @@ mx::InputPtr FUsdMaterialXShaderGraph::GetInput(mx::NodePtr Node, const pxr::Usd
 				GeomPropValueNames.Emplace(Value->c_str(), bTangentSpaceInput && Node->getType() == "vector3" ? bTangentSpaceInput : false);
 			}
 		}
+	}
+	else // take the input given by the nodedef
+	{
+		mx::NodeDefPtr NodeDef = Node->getNodeDef();
+		mx::InputPtr Input = NodeDef->getActiveInput(InputName);
+		InputType = Input->getType();
 	}
 
 	return Node->addInput(InputName, InputType);

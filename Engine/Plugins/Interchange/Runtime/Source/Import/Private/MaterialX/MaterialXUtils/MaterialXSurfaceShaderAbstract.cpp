@@ -328,7 +328,7 @@ bool FMaterialXSurfaceShaderAbstract::ConnectMatchingNodeOutputToInput(const FCo
 
 	// First search a matching Material Expression
 	// search for a Material Expression based on the node group (essentially used for Substrate Mix)
-	if(const FString* ShaderType = Manager.FindMatchingMaterialExpression(Connect.UpstreamNode->getCategory().c_str(), Connect.UpstreamNode->getNodeDef(mx::EMPTY_STRING, true)->getNodeGroup().c_str()))
+	if(const FString* ShaderType = Manager.FindMatchingMaterialExpression(Connect.UpstreamNode->getCategory().c_str(), Connect.UpstreamNode->getNodeDef(mx::EMPTY_STRING, true)->getNodeGroup().c_str(), Connect.UpstreamNode->getType().c_str()))
 	{
 		ConnectOutputToInput(ShaderType, &FMaterialXSurfaceShaderAbstract::CreateShaderNode);
 	}
@@ -342,6 +342,28 @@ bool FMaterialXSurfaceShaderAbstract::ConnectMatchingNodeOutputToInput(const FCo
 	}
 	else if(uint8 EnumType, EnumValue; Manager.FindMatchingMaterialFunction(Connect.UpstreamNode->getCategory().c_str(), MaterialFunctionPath, EnumType, EnumValue))
 	{
+		// In case of a surfaceshader node, especialy openpbr and standard_surface we need to check if we have to take the transmission surface shader
+		if (EnumType == UE::Interchange::MaterialX::IndexSurfaceShaders)
+		{
+			bool bIsTransmittance = false;
+			//check if the surfaceshader has a transmission input, only for openpbr and standardsurface
+			if (EnumValue == uint8(EInterchangeMaterialXShaders::OpenPBRSurface) && Connect.UpstreamNode->getInput(mx::OpenPBRSurface::Input::TransmissionWeight))
+			{
+				EnumValue = uint8(EInterchangeMaterialXShaders::OpenPBRSurfaceTransmission);
+				bIsTransmittance = true;
+			}
+			else if (EnumValue == uint8(EInterchangeMaterialXShaders::StandardSurface) && Connect.UpstreamNode->getInput(mx::StandardSurface::Input::Transmission))
+			{
+				EnumValue = uint8(EInterchangeMaterialXShaders::StandardSurfaceTransmission);
+				bIsTransmittance = true;
+			}
+
+			if (bIsTransmittance)
+			{
+				ShaderGraphNode->SetCustomBlendMode(EBlendMode::BLEND_TranslucentColoredTransmittance);
+			}
+		}
+
 		MaterialFunctionPath ?
 			ConnectOutputToInput(MaterialFunctionPath, &FMaterialXSurfaceShaderAbstract::CreateFunctionCallShaderNode) :
 			ConnectFunctionShaderNodeOutputToInput(EnumType, EnumValue, &FMaterialXSurfaceShaderAbstract::CreateFunctionCallShaderNode);
@@ -392,10 +414,10 @@ void FMaterialXSurfaceShaderAbstract::ConnectNodeCategoryOutputToInput(const Mat
 					}
 				}
 
-				std::vector<mx::OutputPtr> Outputs{ DownstreamNode->getOutputs()};
+				std::vector<mx::OutputPtr> Outputs{ DownstreamNode->getActiveOutputs()};
 				if(Outputs.empty())
 				{
-					Outputs = DownstreamNode->getNodeDef(mx::EMPTY_STRING, true)->getOutputs();
+					Outputs = DownstreamNode->getNodeDef(mx::EMPTY_STRING, true)->getActiveOutputs();
 				}
 
 				ParentShaderNodeOutputs.Empty();
@@ -1614,7 +1636,7 @@ const FString& FMaterialXSurfaceShaderAbstract::GetMatchedInputName(MaterialX::N
 		const FString NodeCategory{ Node->getCategory().c_str() };
 		const FString InputName{ GetInputName(Input) };
 
-		if(const FString* Result = Manager.FindMatchingInput(NodeCategory, InputName, Node->getNodeDef(mx::EMPTY_STRING, true)->getNodeGroup().c_str()))
+		if(const FString* Result = Manager.FindMatchingInput(NodeCategory, InputName, Node->getNodeDef(mx::EMPTY_STRING, true)->getNodeGroup().c_str(), Node->getType().c_str()))
 		{
 			return *Result;
 		}
@@ -1835,92 +1857,98 @@ namespace
 		}
 	}
 }
+
 UInterchangeShaderNode* FMaterialXSurfaceShaderAbstract::Translate(EInterchangeMaterialXShaders ShaderType)
+{
+	UInterchangeFunctionCallShaderNode* FunctionCallShaderNode = CreateFunctionCallShaderNode(SurfaceShaderNode, SurfaceMaterialName + TEXT("_") + SurfaceShaderNode->getName().c_str(), UE::Interchange::MaterialX::IndexSurfaceShaders, uint8(ShaderType));
+
+	return Translate(FunctionCallShaderNode);
+}
+
+UInterchangeShaderNode* FMaterialXSurfaceShaderAbstract::Translate(UInterchangeShaderNode* ShaderNode)
 {
 	constexpr bool bInputInTangentSpace = true;
 
-	UInterchangeFunctionCallShaderNode* FunctionCallShaderNode = CreateFunctionCallShaderNode(SurfaceShaderNode, SurfaceMaterialName + TEXT("_") + SurfaceShaderNode->getName().c_str(), UE::Interchange::MaterialX::IndexSurfaceShaders, uint8(ShaderType));
-
-	for(mx::InputPtr Input : SurfaceShaderNode->getInputs())
+	for (mx::InputPtr Input : SurfaceShaderNode->getInputs())
 	{
 		mx::ValuePtr DefaultValue = Input->getDefaultValue();
 
 		//Let's create default values in case there is none
-		if(!DefaultValue)
+		if (!DefaultValue)
 		{
-			if(Input->getType() == mx::Type::Float)
+			if (Input->getType() == mx::Type::Float)
 			{
 				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float>, mx::Type::Float);
 			}
-			else if(Input->getType() == mx::Type::Color3)
+			else if (Input->getType() == mx::Type::Color3)
 			{
-				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> + "," + ValueToString<float> + "," + ValueToString<float>, mx::Type::Color3);
+				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> +"," + ValueToString<float> +"," + ValueToString<float>, mx::Type::Color3);
 			}
-			else if(Input->getType() == mx::Type::Color4)
+			else if (Input->getType() == mx::Type::Color4)
 			{
-				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> + "," + ValueToString<float> + "," + ValueToString<float> + "," + ValueToString<float>, mx::Type::Color4);
+				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> +"," + ValueToString<float> +"," + ValueToString<float> +"," + ValueToString<float>, mx::Type::Color4);
 			}
-			else if(Input->getType() == mx::Type::Boolean)
+			else if (Input->getType() == mx::Type::Boolean)
 			{
 				DefaultValue = mx::Value::createValueFromStrings("false", mx::Type::Boolean);
 			}
-			else if(Input->getType() == mx::Type::Integer)
+			else if (Input->getType() == mx::Type::Integer)
 			{
 				DefaultValue = mx::Value::createValueFromStrings(ValueToString<int32>, mx::Type::Integer);
 			}
-			else if(Input->getType() == mx::Type::Vector2)
+			else if (Input->getType() == mx::Type::Vector2)
 			{
-				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> + "," + ValueToString<float>, mx::Type::Vector2);
+				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> +"," + ValueToString<float>, mx::Type::Vector2);
 			}
-			else if(Input->getType() == mx::Type::Vector3)
+			else if (Input->getType() == mx::Type::Vector3)
 			{
-				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> + "," + ValueToString<float> + "," + ValueToString<float>, mx::Type::Vector3);
+				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> +"," + ValueToString<float> +"," + ValueToString<float>, mx::Type::Vector3);
 			}
-			else if(Input->getType() == mx::Type::Vector4)
+			else if (Input->getType() == mx::Type::Vector4)
 			{
-				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> + "," + ValueToString<float> + "," + ValueToString<float> + "," + ValueToString<float>, mx::Type::Vector4);
+				DefaultValue = mx::Value::createValueFromStrings(ValueToString<float> +"," + ValueToString<float> +"," + ValueToString<float> +"," + ValueToString<float>, mx::Type::Vector4);
 			}
 		}
 
-		if(DefaultValue->getTypeString() == mx::Type::Float)
+		if (DefaultValue->getTypeString() == mx::Type::Float)
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), mx::fromValueString<float>(DefaultValue->getValueString()));
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, Input->getName().c_str(), mx::fromValueString<float>(DefaultValue->getValueString()));
 		}
-		else if(DefaultValue->getTypeString() == mx::Type::Color3)
+		else if (DefaultValue->getTypeString() == mx::Type::Color3)
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), GetValue<FLinearColor>(mx::fromValueString<mx::Color3>(DefaultValue->getValueString())));
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, Input->getName().c_str(), GetValue<FLinearColor>(mx::fromValueString<mx::Color3>(DefaultValue->getValueString())));
 		}
-		else if(DefaultValue->getTypeString() == mx::Type::Color4)
+		else if (DefaultValue->getTypeString() == mx::Type::Color4)
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), GetValue<FLinearColor>(mx::fromValueString<mx::Color4>(DefaultValue->getValueString())));
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, Input->getName().c_str(), GetValue<FLinearColor>(mx::fromValueString<mx::Color4>(DefaultValue->getValueString())));
 		}
-		else if(DefaultValue->getTypeString() == mx::Type::Boolean)
+		else if (DefaultValue->getTypeString() == mx::Type::Boolean)
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), mx::fromValueString<bool>(DefaultValue->getValueString()));
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, Input->getName().c_str(), mx::fromValueString<bool>(DefaultValue->getValueString()));
 		}
-		else if(DefaultValue->getTypeString() == mx::Type::Vector2)
+		else if (DefaultValue->getTypeString() == mx::Type::Vector2)
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), FVector4f{ GetValue<FVector2f>(mx::fromValueString<mx::Vector2>(DefaultValue->getValueString())), FVector2f{0,0} }, bInputInTangentSpace);
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, Input->getName().c_str(), FVector4f{ GetValue<FVector2f>(mx::fromValueString<mx::Vector2>(DefaultValue->getValueString())), FVector2f{0,0} }, bInputInTangentSpace);
 		}
-		else if(DefaultValue->getTypeString() == mx::Type::Vector3)
+		else if (DefaultValue->getTypeString() == mx::Type::Vector3)
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), GetValue<FVector3f>(mx::fromValueString<mx::Vector3>(DefaultValue->getValueString())), bInputInTangentSpace);
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, Input->getName().c_str(), GetValue<FVector3f>(mx::fromValueString<mx::Vector3>(DefaultValue->getValueString())), bInputInTangentSpace);
 		}
-		else if(DefaultValue->getTypeString() == mx::Type::Vector4)
+		else if (DefaultValue->getTypeString() == mx::Type::Vector4)
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), GetValue<FVector4f>(mx::fromValueString<mx::Vector4>(DefaultValue->getValueString())), bInputInTangentSpace);
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, Input->getName().c_str(), GetValue<FVector4f>(mx::fromValueString<mx::Vector4>(DefaultValue->getValueString())), bInputInTangentSpace);
 		}
-		else if(DefaultValue->getTypeString() == mx::Type::Integer)
+		else if (DefaultValue->getTypeString() == mx::Type::Integer)
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), mx::fromValueString<int32>(DefaultValue->getValueString()));
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, Input->getName().c_str(), mx::fromValueString<int32>(DefaultValue->getValueString()));
 		}
 		else // this is most likely a BSDF
 		{
-			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), nullptr);
+			ConnectNodeOutputToInput(Input->getName().c_str(), ShaderNode, GetInputName(Input), nullptr); // for BSDF/Surface shaders, we need to take a matching input just in case
 		}
 	}
 
-	return FunctionCallShaderNode;
+	return ShaderNode;
 }
 
 mx::InputPtr FMaterialXSurfaceShaderAbstract::GetInputNormal(mx::NodePtr Node, const char*& InputNormal) const

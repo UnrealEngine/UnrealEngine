@@ -19,6 +19,7 @@
 #include "MaterialX/MaterialXUtils/MaterialXSpotLightShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceMaterial.h"
 #include "MaterialX/MaterialXUtils/MaterialXDisplacementShader.h"
+#include "MaterialX/MaterialXUtils/MaterialXMixShader.h"
 
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeImportLog.h"
@@ -201,12 +202,23 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::StandardSurface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXStandardSurfaceShader::MakeInstance)},
 		{mx::Category::UsdPreviewSurface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXUsdPreviewSurfaceShader::MakeInstance)},
 		{mx::Category::Displacement, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXDisplacementShader::MakeInstance)},
+		{mx::Category::Mix, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXMixShader::MakeInstance)},
 		{mx::Category::PointLight, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXPointLightShader::MakeInstance)},
 		{mx::Category::DirectionalLight, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXDirectionalLightShader::MakeInstance)},
 		{mx::Category::SpotLight, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSpotLightShader::MakeInstance)},
 		{mx::SURFACE_MATERIAL_NODE_STRING.c_str(), FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceMaterial::MakeInstance)}
 	}
 	, MatchingMaterialFunctions {
+
+		// In case of StandardSurface and OpenPBR we set by default the value to the opaque shader, we decide later if we need to change for the transmission shader
+		// Surface Shader nodes
+		{mx::Category::StandardSurface,		    FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::StandardSurface}},
+		{mx::Category::OpenPBRSurface,		    FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::OpenPBRSurface}},
+		{mx::Category::UsdPreviewSurface,		FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::UsdPreviewSurface}},
+		{mx::Category::Surface,					FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::Surface}},
+		{mx::Category::SurfaceUnlit,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::SurfaceUnlit}},
+		{mx::Category::Displacement,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXShaders>{}, EInterchangeMaterialXShaders::Displacement}},
+
 		// BSDF Nodes
 		{mx::Category::BurleyDiffuseBSDF,		FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::BurleyDiffuse}},
 		{mx::Category::ConductorBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Conductor}},
@@ -317,17 +329,22 @@ FMaterialXManager::FMaterialXManager()
 		MatchingMaterialExpressions.Add({ mx::Category::Layer }, UE::Expressions::Names::SubstrateVerticalLayering);
 
 		// Horizontal Layering, MaterialX names it mix so we have to be careful not to take the lerp expression
-		MatchingInputNames.Add({ FKeyCategoryNodegroup{mx::Category::Mix, mx::NodeGroup::PBR}, TEXT("bg") }, ExpressionInput(UE::Expressions::Inputs::Background));
-		MatchingInputNames.Add({ FKeyCategoryNodegroup{mx::Category::Mix, mx::NodeGroup::PBR}, TEXT("fg") }, ExpressionInput(UE::Expressions::Inputs::Foreground));
-		MatchingInputNames.Add({ FKeyCategoryNodegroup{mx::Category::Mix, mx::NodeGroup::PBR}, TEXT("mix") }, ExpressionInput(UE::Expressions::Inputs::Mix));
-		MatchingMaterialExpressions.Add({ mx::Category::Mix, mx::NodeGroup::PBR }, UE::Expressions::Names::SubstrateHorizontalMixing);
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::PBR, mx::Type::BSDF}, TEXT("bg") }, ExpressionInput(UE::Expressions::Inputs::Background));
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::PBR, mx::Type::BSDF}, TEXT("fg") }, ExpressionInput(UE::Expressions::Inputs::Foreground));
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::PBR, mx::Type::BSDF}, TEXT("mix") }, ExpressionInput(UE::Expressions::Inputs::Mix));
+		MatchingMaterialExpressions.Add({ mx::Category::Mix, mx::NodeGroup::PBR, mx::Type::BSDF}, UE::Expressions::Names::SubstrateHorizontalMixing);
+
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::SurfaceShader}, TEXT("bg") }, ExpressionInput(UE::Expressions::Inputs::Background));
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::SurfaceShader}, TEXT("fg") }, ExpressionInput(UE::Expressions::Inputs::Foreground));
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::SurfaceShader}, TEXT("mix") }, ExpressionInput(UE::Expressions::Inputs::Mix));
+		MatchingMaterialExpressions.Add({ mx::Category::Mix, mx::NodeGroup::Compositing, mx::Type::SurfaceShader }, UE::Expressions::Names::SubstrateHorizontalMixing);
 
 		// Add
-		MatchingMaterialExpressions.Add({ mx::Category::Add, mx::NodeGroup::PBR }, UE::Expressions::Names::SubstrateAdd);
+		MatchingMaterialExpressions.Add({ mx::Category::Add, mx::NodeGroup::PBR, mx::Type::BSDF}, UE::Expressions::Names::SubstrateAdd);
 
 		// Multiply
-		MatchingInputNames.Add({ FKeyCategoryNodegroup{mx::Category::Multiply, mx::NodeGroup::PBR}, TEXT("in2") }, ExpressionInput(UE::Expressions::Inputs::Weight));
-		MatchingMaterialExpressions.Add({ mx::Category::Multiply, mx::NodeGroup::PBR }, UE::Expressions::Names::SubstrateWeight);
+		MatchingInputNames.Add({ FKeyExpression{mx::Category::Multiply, mx::NodeGroup::PBR, mx::Type::BSDF}, TEXT("in2") }, ExpressionInput(UE::Expressions::Inputs::Weight));
+		MatchingMaterialExpressions.Add({ mx::Category::Multiply, mx::NodeGroup::PBR, mx::Type::BSDF}, UE::Expressions::Names::SubstrateWeight);
 	}
 }
 
@@ -540,9 +557,9 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 	return bIsDocumentValid;
 }
 
-const FString* FMaterialXManager::FindMatchingInput(const FString& CategoryKey, const FString& InputKey, const FString& NodeGroup) const
+const FString* FMaterialXManager::FindMatchingInput(const FString& CategoryKey, const FString& InputKey, const FString& NodeGroup, const FString& Type) const
 {
-	return MatchingInputNames.Find({ FKeyCategoryNodegroup{ CategoryKey, NodeGroup}, InputKey });
+	return MatchingInputNames.Find({ FKeyExpression{ CategoryKey, NodeGroup, Type}, InputKey });
 }
 
 const FString* FMaterialXManager::FindMaterialExpressionInput(const FString& InputKey) const
@@ -550,9 +567,9 @@ const FString* FMaterialXManager::FindMaterialExpressionInput(const FString& Inp
 	return MaterialExpressionInputs.Find(InputKey);
 }
 
-const FString* FMaterialXManager::FindMatchingMaterialExpression(const FString& CategoryKey, const FString& NodeGroup) const
+const FString* FMaterialXManager::FindMatchingMaterialExpression(const FString& CategoryKey, const FString& NodeGroup, const FString& Type) const
 {
-	return MatchingMaterialExpressions.Find({ CategoryKey, NodeGroup });
+	return MatchingMaterialExpressions.Find({ CategoryKey, NodeGroup, Type });
 }
 
 bool FMaterialXManager::FindMatchingMaterialFunction(const FString& CategoryKey, const FString*& MaterialFunctionPath, uint8& EnumType, uint8& EnumValue) const

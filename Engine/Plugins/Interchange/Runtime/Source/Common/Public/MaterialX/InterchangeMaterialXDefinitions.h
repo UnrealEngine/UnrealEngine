@@ -846,6 +846,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* Surface = "ND_surface";
 		static constexpr const char* DisplacementFloat = "ND_displacement_float";
 		static constexpr const char* DisplacementVector3 = "ND_displacement_vector3";
+		static constexpr const char* MixSurfaceShader = "ND_mix_surfaceshader";
 	}
 
 	namespace Library
@@ -883,6 +884,10 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* Vector4Array = "vector4array";
 		static constexpr const char* StringArray = "stringarray";
 		static constexpr const char* GeomNameArray = "geomnamearray";
+		static constexpr const char* BSDF = "BSDF";
+		static constexpr const char* EDF = "EDF";
+		static constexpr const char* VDF = "VDF";
+
 	}
 
 	namespace NodeGroup
@@ -910,6 +915,7 @@ MATERIALX_NAMESPACE_BEGIN
 			static const T NeutralOne = T{ 1 };
 		}
 
+		static constexpr const char* Compositing = "compositing";
 		static constexpr const char* PBR = "pbr";
 	}
 

@@ -99,7 +99,7 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 	UInterchangeShaderNode* DisplacementShaderNode = DisplacementShaderTranslator ? Cast<UInterchangeShaderNode>(DisplacementShaderTranslator->Translate(ConnectedDisplacementShaderNode)) : nullptr;
 
 	//Now connect the displacementshader material function normal output to the input of the surfaceshader material function
-	if(SurfaceShaderNode && DisplacementShaderNode)
+	if(SurfaceShaderNode && DisplacementShaderNode && InputNormal)
 	{
 		UInterchangeShaderPortsAPI::ConnectOuputToInputByName(SurfaceShaderNode, InputNormalName, DisplacementShaderNode->GetUniqueID(), PBRMR::Parameters::Normal.ToString());
 	}

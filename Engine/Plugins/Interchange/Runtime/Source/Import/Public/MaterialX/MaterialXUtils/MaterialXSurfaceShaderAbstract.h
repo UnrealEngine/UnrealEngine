@@ -551,6 +551,14 @@ protected:
 	 */
 	UInterchangeShaderNode* Translate(EInterchangeMaterialXShaders ShaderType);
 
+	/**
+	 * This function should be called first by the Translate method of derived class, SurfaceShaderNode should initialized first by the derived class
+	 *
+	 * @param ShaderNode - the shader node that was created, can be either a shader node or a function call shader node
+	 * @return The shader node created with all inputs connected to it
+	 */
+	UInterchangeShaderNode* Translate(UInterchangeShaderNode* ShaderNode);
+
 	virtual UInterchangeBaseNode* Translate(MaterialX::NodePtr ShaderNode) override = 0;
 
 private:

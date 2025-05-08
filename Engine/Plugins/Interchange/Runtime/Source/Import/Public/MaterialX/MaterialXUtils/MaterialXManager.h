@@ -38,14 +38,14 @@ public:
 	/** Translate a MaterialX Document */
 	INTERCHANGEIMPORT_API bool Translate(MaterialX::DocumentPtr Document, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator = nullptr);
 
-	/** Find a corresponding Material Expression Input given a (Category [NodeGroup], Input) pair*/
-	INTERCHANGEIMPORT_API const FString* FindMatchingInput(const FString& CategoryKey, const FString& InputKey, const FString& NodeGroup = {}) const;
+	/** Find a corresponding Material Expression Input given a (Category [NodeGroup] [Type], Input) pair*/
+	INTERCHANGEIMPORT_API const FString* FindMatchingInput(const FString& CategoryKey, const FString& InputKey, const FString& NodeGroup = {}, const FString& Type = {}) const;
 
 	/** Find a stored Material Expression Input */
 	INTERCHANGEIMPORT_API const FString* FindMaterialExpressionInput(const FString& InputKey) const;
 
-	/** Find a matching Material Expression given a MaterialX category*/
-	INTERCHANGEIMPORT_API const FString* FindMatchingMaterialExpression(const FString& CategoryKey, const FString& NodeGroup = {}) const;
+	/** Find a matching Material Expression given a MaterialX category [nodegroup] [type]*/
+	INTERCHANGEIMPORT_API const FString* FindMatchingMaterialExpression(const FString& CategoryKey, const FString& NodeGroup = {}, const FString& Type= {}) const;
 
 	/** Find a matching Material Function given a MaterialX category*/
 	INTERCHANGEIMPORT_API bool FindMatchingMaterialFunction(const FString& CategoryKey, const FString*& MaterialFunctionPath, uint8& EnumType, uint8& EnumValue) const;
@@ -85,31 +85,33 @@ private:
 	*/
 	using FMaterialXMaterialFunction = TVariant<FString, EInterchangeMaterialXShaders, EInterchangeMaterialXBSDF, EInterchangeMaterialXEDF, EInterchangeMaterialXVDF>;
 
-	struct FKeyCategoryNodegroup
+	struct FKeyExpression
 	{
 		template<typename CategoryString>
-		FKeyCategoryNodegroup(CategoryString&& Category)
+		FKeyExpression(CategoryString&& Category)
 			: Category{ std::forward<CategoryString>(Category) }
 		{}
 
-		template<typename CategoryString, typename NodeGroupString>
-		FKeyCategoryNodegroup(CategoryString&& Category, NodeGroupString&& NodeGroup)
+		template<typename CategoryString, typename NodeGroupString, typename TypeString>
+		FKeyExpression(CategoryString&& Category, NodeGroupString&& NodeGroup, TypeString&& Type)
 			: Category{ std::forward<CategoryString>(Category) }
-			, NodeGroup{ std::forward<CategoryString>(NodeGroup) }
+			, NodeGroup{ std::forward<NodeGroupString>(NodeGroup) }
+			, Type{ std::forward<TypeString>(Type) }
 		{}
 
-		[[nodiscard]] FORCEINLINE bool operator==(const FKeyCategoryNodegroup& Rhs) const
+		[[nodiscard]] FORCEINLINE bool operator==(const FKeyExpression& Rhs) const
 		{
-			return Category == Rhs.Category && NodeGroup == Rhs.NodeGroup;
+			return Category == Rhs.Category && NodeGroup == Rhs.NodeGroup && Type == Rhs.Type;
 		}
 
-		friend FORCEINLINE uint32 GetTypeHash(const FKeyCategoryNodegroup& Key)
+		friend FORCEINLINE uint32 GetTypeHash(const FKeyExpression& Key)
 		{
-			return HashCombine(GetTypeHash(Key.Category), GetTypeHash(Key.NodeGroup));
+			return HashCombine(HashCombine(GetTypeHash(Key.Category), GetTypeHash(Key.NodeGroup)), GetTypeHash(Key.Type));
 		}
 
 		FString Category;
-		FString NodeGroup; // node group is optional, some nodes in MaterialX have different material expressions in UE
+		FString NodeGroup; // node group is optional, some nodes in MaterialX have different material expressions in UE depending on the nodegroup
+		FString Type; // Type is optional, some nodes in MaterialX have different material expressions in UE depending on the type
 	};
 
 	INTERCHANGEIMPORT_API FMaterialXManager();
@@ -121,10 +123,10 @@ private:
 	TSet<FString> MaterialExpressionInputs;
 
 	/** Given a MaterialX node (category (optionally a nodegroup) - input), return the UE/Interchange input name.*/
-	TMap<TPair<FKeyCategoryNodegroup, FString>, FString> MatchingInputNames;
+	TMap<TPair<FKeyExpression, FString>, FString> MatchingInputNames;
 
 	/** Given a MaterialX node category, optionally with a node group, return the UE material expression class name*/
-	TMap<FKeyCategoryNodegroup, FString> MatchingMaterialExpressions;
+	TMap<FKeyExpression, FString> MatchingMaterialExpressions;
 
 	/** Container of a MaterialX document, to translate the different nodes based on their category*/
 	TMap<FString, FOnGetMaterialXInstance> MaterialXContainerDelegates;
