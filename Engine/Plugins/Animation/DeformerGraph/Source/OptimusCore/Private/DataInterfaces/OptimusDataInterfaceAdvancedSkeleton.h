@@ -242,7 +242,7 @@ public:
 		USkeletalMeshComponent* InSkeletalMesh
 	);
 
-	void ComputeBoneTransformsForLayeredSkinning(FOptimusBoneTransformBuffer& OutBoneBuffer, FSkeletalMeshLODRenderData const& InLodRenderData, const FReferenceSkeleton& InRefSkeleton);
+	void ComputeBoneTransformsForLayeredSkinning(TArray<FTransform>& OutBoneTransforms, FSkeletalMeshLODRenderData const& InLodRenderData, const FReferenceSkeleton& InRefSkeleton);
 private:
 	UPROPERTY()
 	TObjectPtr<UOptimusDeformerInstance> DeformerInstance;
@@ -264,15 +264,18 @@ public:
 
 	using FDefaultParameters = FAdvancedSkeletonDataInterfaceDefaultParameters;
 
+	// Data supplied by data provider
 	FSkeletalMeshObject* SkeletalMeshObject = nullptr;
 	FName SkinWeightProfile = NAME_None;
-	uint32 BoneRevisionNumber = 0;
 	
 	TArray<uint8> ParameterBuffer;
 	
+	TArray<FTransform> LayeredBoneMatrices;
+	TArray<FOptimusAnimAttributeBufferRuntimeData> AttributeBufferRuntimeData;
+	TArray<TArray<uint8>> Attributes;
+
+	// Proxy managed data to be uploaded to GPU
 	FOptimusBoneTransformBuffer LayeredBoneMatrixBuffer;
-	
-	TArray<int32> AttributeBufferOffsets;
 	
 	TArray<TArray<FRDGBufferRef>> BuffersPerAttributePerSection;
 	TArray<TArray<FRDGBufferSRVRef>> BufferSRVsPerAttributePerSection;
