@@ -48,6 +48,19 @@ bool FCustomizableObjectCompiler::Tick(bool bBlocking)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::Tick);
 
+	if (bBlocking)
+	{
+		// Compilations require the asset registry to have finished.
+		// If blocking, the asset registry will not finish by itself and we will deadlock. Force it to finish synchronously.
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+		if (AssetRegistry.IsGathering())
+		{
+			AssetRegistry.SearchAllAssets(true);
+		}
+	}
+	
 	ProcessCompileTasks();
 	
 	bool bFinished = true;
