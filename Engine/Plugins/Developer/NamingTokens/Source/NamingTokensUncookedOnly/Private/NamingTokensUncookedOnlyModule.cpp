@@ -4,14 +4,21 @@
 
 #include "Customization/NamingTokensCustomization.h"
 #include "NamingTokenData.h"
+#include "NamingTokens.h"
 
 #include "PropertyEditorModule.h"
 
 void FNamingTokensUncookedOnlyModule::StartupModule()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	PropertyModule.RegisterCustomClassLayout(
+		UNamingTokens::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FNamingTokensCustomization::MakeInstance)
+	);
+
 	PropertyModule.RegisterCustomPropertyTypeLayout(FNamingTokenData::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNamingTokensCustomization::MakeInstance));
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNamingTokensDataCustomization::MakeInstance));
 }
 
 void FNamingTokensUncookedOnlyModule::ShutdownModule()
@@ -20,6 +27,7 @@ void FNamingTokensUncookedOnlyModule::ShutdownModule()
 	{
 		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
+			PropertyEditorModule->UnregisterCustomClassLayout(UNamingTokens::StaticClass()->GetFName());
 			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FNamingTokenData::StaticStruct()->GetFName());
 		}
 	}

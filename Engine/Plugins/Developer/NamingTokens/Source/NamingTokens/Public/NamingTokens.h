@@ -23,6 +23,9 @@ public:
 
 	UE_API virtual void PostInitProperties() override;
 
+	/** Validate internal values including namespace and token keys. */
+	UE_API void Validate() const;
+	
 	/** Create any default tokens. */
 	UE_API void CreateDefaultTokens();
 
@@ -170,7 +173,11 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FNamingTokensEvaluationData CurrentEvaluationData;
 	
-	/** The namespace to identify this token. */
+	/**
+	 * The namespace to identify this token.
+	 * 
+	 * @note Must contain alphanumeric and '_' characters only and cannot be empty.
+	 */
 	UPROPERTY(EditDefaultsOnly, AssetRegistrySearchable, Category = "NamingTokens")
 	FString Namespace;
 	

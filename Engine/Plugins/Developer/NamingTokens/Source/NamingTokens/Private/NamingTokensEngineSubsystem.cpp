@@ -56,6 +56,8 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 		if (const UClass* Class = InTokensClass.LoadSynchronous())
 		{
 			UNamingTokens* NamingTokens = NewObject<UNamingTokens>(GetTransientPackage(), Class);
+			// Initial validation on load. This will log any errors.
+			NamingTokens->Validate();
 			if (ensure(NamingTokens->GetNamespace() == InNamespace))
 			{
 				CachedNamingTokens.Add(InNamespace, NamingTokens);
@@ -279,7 +281,16 @@ void UNamingTokensEngineSubsystem::RegisterGlobalNamespace(const FString& InName
 			 *InNamespace, *UnregisterFunctionName);
 		return;
 	}
-	GlobalNamespaces.Add(InNamespace);
+	FText ErrorMessage;
+	if (UE::NamingTokens::Utils::ValidateName(InNamespace, ErrorMessage))
+	{
+		GlobalNamespaces.Add(InNamespace);
+	}
+	else
+	{
+		UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Namespace '%s' cannot be registered. Error: %s"),
+			*InNamespace, *ErrorMessage.ToString());
+	}
 }
 
 void UNamingTokensEngineSubsystem::UnregisterGlobalNamespace(const FString& InNamespace)

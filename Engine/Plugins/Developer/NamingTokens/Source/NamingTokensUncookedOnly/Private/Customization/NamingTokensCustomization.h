@@ -2,19 +2,38 @@
 
 #pragma once
 
-#include "IPropertyTypeCustomization.h"
 #include "CoreMinimal.h"
+#include "IDetailCustomization.h"
 #include "Input/Reply.h"
+#include "IPropertyTypeCustomization.h"
+#include "Layout/Visibility.h"
 
 class UNamingTokens;
 class SWidget;
 
-class FNamingTokensCustomization final : public IPropertyTypeCustomization
+class FNamingTokensCustomization final : public IDetailCustomization
+{
+public:
+	static TSharedRef<IDetailCustomization> MakeInstance()
+	{
+		return MakeShareable(new FNamingTokensCustomization);
+	}
+
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	
+private:
+	/** Handle to namespace property. */
+	TSharedPtr<IPropertyHandle> NamespacePropertyHandle;
+	/** Stores error text. */
+	TSharedPtr<FText> TokenKeyErrorMessage;
+};
+
+class FNamingTokensDataCustomization final : public IPropertyTypeCustomization
 {
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
 	{
-		return MakeShareable(new FNamingTokensCustomization());
+		return MakeShareable(new FNamingTokensDataCustomization());
 	}
 
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
@@ -54,4 +73,6 @@ private:
 	TSharedPtr<IPropertyHandle> FunctionNameHandle;
 	/** Property handle to the token key. */
 	TSharedPtr<IPropertyHandle> TokenKeyHandle;
+	/** Stores error text. */
+	TSharedPtr<FText> NamespaceErrorMessage;
 };

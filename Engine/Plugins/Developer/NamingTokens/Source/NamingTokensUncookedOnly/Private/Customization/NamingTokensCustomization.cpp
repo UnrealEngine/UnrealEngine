@@ -4,25 +4,111 @@
 
 #include "NamingTokenData.h"
 #include "NamingTokens.h"
-#include "Utils/NamingTokenUtils.h"
 #include "Utils/NamingTokensEditorUtils.h"
+#include "Utils/NamingTokenUtils.h"
 
+#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Engine/Blueprint.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailPropertyRow.h"
 #include "IPropertyUtilities.h"
+#include "ScopedTransaction.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "NamingTokensCustomization"
 
-void FNamingTokensCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow,
-                                                 IPropertyTypeCustomizationUtils& CustomizationUtils)
+namespace UE::NamingTokens::Customization::Private
+{
+	// If the error message should be visible.
+	EVisibility GetErrorVisibilityFromProperty(const TSharedPtr<IPropertyHandle>& InPropertyHandle, const TSharedPtr<FText>& InErrorMessage)
+	{
+		if (InPropertyHandle.IsValid() && InErrorMessage.IsValid())
+		{
+			FString NamespaceValue;
+			if (InPropertyHandle->GetValue(NamespaceValue) == FPropertyAccess::Result::Success
+				&& Utils::ValidateName(NamespaceValue, *InErrorMessage))
+			{
+				return EVisibility::Collapsed;
+			}
+		}
+
+		return EVisibility::Visible;
+	}
+
+	// Construct the error tooltip message.
+	FText CreateErrorTooltipMessage(const TSharedPtr<FText>& InErrorMessage)
+	{
+		if (InErrorMessage.IsValid() && !InErrorMessage->IsEmpty())
+		{
+			FFormatNamedArguments Args;
+			Args.Add(TEXT("Error"), *InErrorMessage);
+			return FText::Format(LOCTEXT("ValueError", "Error: {Error}. Alphanumeric and '_' characters are allowed."), Args);
+		}
+		return FText::GetEmpty();
+	}
+	
+	// Creates the standard row widget for a property, adding in an error icon for validation.
+	void CreateRowWidgetWithError(IDetailPropertyRow& InRow, const TSharedPtr<IPropertyHandle>& InPropertyHandle,
+		const TSharedPtr<FText>& InErrorMessage)
+	{
+		InRow.CustomWidget()
+		.NameContent()
+		[
+			InPropertyHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		.MaxDesiredWidth(250.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			[
+				InPropertyHandle->CreatePropertyValueWidget()
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			.Padding(2.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.Error"))
+				.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.AccentRed"))
+				.ToolTipText_Lambda([InErrorMessage]()
+				{
+					return CreateErrorTooltipMessage(InErrorMessage);
+				})
+				.Visibility_Lambda([InPropertyHandle, InErrorMessage]()
+				{
+					return GetErrorVisibilityFromProperty(InPropertyHandle, InErrorMessage);
+				})
+			]
+		];
+	}
+}
+
+void FNamingTokensCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	NamespacePropertyHandle = DetailBuilder.GetProperty(UNamingTokens::GetNamespacePropertyName());
+	TokenKeyErrorMessage = MakeShared<FText>();
+	if (NamespacePropertyHandle.IsValid())
+	{
+		if (IDetailPropertyRow* Row = DetailBuilder.EditDefaultProperty(NamespacePropertyHandle))
+		{
+			UE::NamingTokens::Customization::Private::CreateRowWidgetWithError(*Row, NamespacePropertyHandle, TokenKeyErrorMessage);
+		}
+	}
+}
+
+void FNamingTokensDataCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow,
+                                                     IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
 	CustomizationUtilsPtr = &CustomizationUtils;
-
+	NamespaceErrorMessage = MakeShared<FText>();
+	
 	if (const UNamingTokens* OwningTokens = GetOwningNamingTokens())
 	{
 		OwningBlueprint = UBlueprint::GetBlueprintFromClass(OwningTokens->GetClass());
@@ -36,7 +122,7 @@ void FNamingTokensCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> Pro
 		}
 	}
 
-	// If owning blueprint is null, then we may not be customizing the naming tokens directly, such as a settings object.
+	// If owning blueprint is null, then we may not be customizing the naming tokens directly, such as a settings object,
 	// or the tokens are predefined and can't be extended in BP.
 	
 	HeaderRow
@@ -50,7 +136,7 @@ void FNamingTokensCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> Pro
 	];
 }
 
-void FNamingTokensCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder,
+void FNamingTokensDataCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder,
 	IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
 	const bool bShouldApplyCustomization = OwningBlueprint.IsValid();
@@ -89,7 +175,12 @@ void FNamingTokensCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> P
 		{
 			continue;
 		}
-		ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+		IDetailPropertyRow& Row = ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+
+		if (ChildHandle->GetProperty() == TokenKeyHandle->GetProperty())
+		{
+			UE::NamingTokens::Customization::Private::CreateRowWidgetWithError(Row, TokenKeyHandle, NamespaceErrorMessage);
+		}
 	}
 
 	if (!bShouldApplyCustomization)
@@ -109,12 +200,12 @@ void FNamingTokensCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> P
 		[
 			SNew(SComboBox<TSharedPtr<FString>>)
 			.OptionsSource(&FunctionNames)
-			.OnGenerateWidget(this, &FNamingTokensCustomization::MakeComboBoxWidget)
-			.OnSelectionChanged(this, &FNamingTokensCustomization::OnFunctionSelected, FunctionNameHandle)
+			.OnGenerateWidget(this, &FNamingTokensDataCustomization::MakeComboBoxWidget)
+			.OnSelectionChanged(this, &FNamingTokensDataCustomization::OnFunctionSelected, FunctionNameHandle)
 			.InitiallySelectedItem(SelectedFunctionName)
 			[
 				SNew(STextBlock)
-				.Text(this, &FNamingTokensCustomization::GetSelectedFunctionText)
+				.Text(this, &FNamingTokensDataCustomization::GetSelectedFunctionText)
 			]
 		]
 		+ SHorizontalBox::Slot()
@@ -128,13 +219,13 @@ void FNamingTokensCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> P
 			]
 			.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 			.ToolTipText(LOCTEXT("AddFunction", "Create and assign a new function graph for evaluating tokens.\nThis requires a valid Token Key entered."))
-			.OnClicked(this, &FNamingTokensCustomization::OnAddFunctionClicked)
-			.IsEnabled(this, &FNamingTokensCustomization::CanAddFunction)
+			.OnClicked(this, &FNamingTokensDataCustomization::OnAddFunctionClicked)
+			.IsEnabled(this, &FNamingTokensDataCustomization::CanAddFunction)
 		]
 	];
 }
 
-UNamingTokens* FNamingTokensCustomization::GetOwningNamingTokens() const
+UNamingTokens* FNamingTokensDataCustomization::GetOwningNamingTokens() const
 {
 	if (CustomizationUtilsPtr)
 	{
@@ -155,7 +246,7 @@ UNamingTokens* FNamingTokensCustomization::GetOwningNamingTokens() const
 	return nullptr;
 }
 
-TArray<UFunction*> FNamingTokensCustomization::GetAvailableFunctions() const
+TArray<UFunction*> FNamingTokensDataCustomization::GetAvailableFunctions() const
 {
 	TArray<UFunction*> Result;
 	if (OwningBlueprint.IsValid())
@@ -174,13 +265,13 @@ TArray<UFunction*> FNamingTokensCustomization::GetAvailableFunctions() const
 	return Result;
 }
 
-TSharedRef<SWidget> FNamingTokensCustomization::MakeComboBoxWidget(TSharedPtr<FString> InItem)
+TSharedRef<SWidget> FNamingTokensDataCustomization::MakeComboBoxWidget(TSharedPtr<FString> InItem)
 {
 	return SNew(STextBlock)
 		.Text(FText::FromString(*InItem));
 }
 
-void FNamingTokensCustomization::OnFunctionSelected(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo,
+void FNamingTokensDataCustomization::OnFunctionSelected(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo,
 	TSharedPtr<IPropertyHandle> InFunctionNameHandle)
 {
 	if (NewValue.IsValid())
@@ -190,17 +281,18 @@ void FNamingTokensCustomization::OnFunctionSelected(TSharedPtr<FString> NewValue
 	}
 }
 
-FText FNamingTokensCustomization::GetSelectedFunctionText() const
+FText FNamingTokensDataCustomization::GetSelectedFunctionText() const
 {
 	return SelectedFunctionName.IsValid() ? FText::FromString(*SelectedFunctionName) : FText::FromString(TEXT("Select Function"));
 }
 
-FReply FNamingTokensCustomization::OnAddFunctionClicked()
+FReply FNamingTokensDataCustomization::OnAddFunctionClicked()
 {
 	if (UBlueprint* Blueprint = OwningBlueprint.Get())
 	{
 		FString TokenKey;
 		TokenKeyHandle->GetValue(TokenKey);
+		FScopedTransaction Transaction(LOCTEXT("CreateTokenGraph", "Create Token Graph"));
 
 		const FName NewFunctionName = UE::NamingTokens::Utils::Editor::Private::CreateNewTokenGraph(Blueprint, TokenKey);
 		FunctionNameHandle->SetValue(NewFunctionName);
@@ -209,13 +301,19 @@ FReply FNamingTokensCustomization::OnAddFunctionClicked()
 	return FReply::Handled();
 }
 
-bool FNamingTokensCustomization::CanAddFunction() const
+bool FNamingTokensDataCustomization::CanAddFunction() const
 {
 	FString TokenKey;
 	if (TokenKeyHandle.IsValid())
 	{
 		TokenKeyHandle->GetValue(TokenKey);
-		
+
+		FText ErrorMessage;
+		if (!UE::NamingTokens::Utils::ValidateName(TokenKey, ErrorMessage))
+		{
+			return false;
+		}
+			
 		const FString BaseFunctionName = UE::NamingTokens::Utils::Editor::Private::CreateBaseTokenFunctionName(TokenKey);
 
 		// Make sure the name isn't already being used.

@@ -39,4 +39,7 @@ namespace UE::NamingTokens::Utils
 	 * @return The token key without the namespace, or the InTokenKey if there was no namespace.
 	 */
 	NAMINGTOKENS_API FString RemoveNamespaceFromTokenKey(const FString& InTokenKey);
+
+	/** Validates a name used for a token key or namespace. */
+	NAMINGTOKENS_API bool ValidateName(const FString& InName, FText& OutErrorMessage);
 }

@@ -62,7 +62,12 @@ public:
 	UE_API FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName,
 	                 const FText& InTokenDescription, const FTokenProcessorDelegateNative& InTokenProcessor);
 
-	/** The key of the token to use. This is what the text must match in order to be evaluated. Brackets are automatically added and do not need to be included. */
+	/**
+	 * The key of the token to use.
+	 * This is what the text must match in order to be evaluated. Brackets are automatically added and do not need to be included.
+	 *
+	 * @note Must contain alphanumeric and '_' characters only and cannot be empty.
+	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "NamingTokens")
 	FString TokenKey;
 

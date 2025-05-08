@@ -97,3 +97,38 @@ FString UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(const FString& InTo
 	}
 	return Result;
 }
+
+bool UE::NamingTokens::Utils::ValidateName(const FString& InName, FText& OutErrorMessage)
+{
+	OutErrorMessage = FText::GetEmpty();
+
+	if (InName.IsEmpty())
+	{
+		OutErrorMessage = NSLOCTEXT("NamingTokenUtils", "StringEmpty", "String is empty");
+	}
+	else
+	{
+		TSet<TCHAR> UniqueInvalidChars;
+		for (const TCHAR& Char : InName)
+		{
+			// We may want to eventually use FName::IsValidXName with INVALID_OBJECTNAME_CHARACTERS or variant.
+			// For right now, this explicitly allows the 3 types we want and reports invalid characters.
+			if (!FChar::IsAlpha(Char) && !FChar::IsDigit(Char) && Char != TEXT('_'))
+			{
+				UniqueInvalidChars.Add(Char);
+			}
+		}
+
+		if (UniqueInvalidChars.Num() > 0)
+		{
+			TArray<FString> InvalidStrings;
+			for (const TCHAR& Char : UniqueInvalidChars)
+			{
+				InvalidStrings.Add(FString::Printf(TEXT("'%c'"), Char));
+			}
+			OutErrorMessage = FText::FromString(TEXT("Invalid characters: ") + FString::Join(InvalidStrings, TEXT(", ")));
+		}
+	}
+	
+	return OutErrorMessage.IsEmpty();
+}

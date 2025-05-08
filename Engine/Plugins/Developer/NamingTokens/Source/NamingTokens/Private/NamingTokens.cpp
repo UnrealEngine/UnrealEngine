@@ -23,6 +23,31 @@ void UNamingTokens::PostInitProperties()
 	CreateDefaultTokens();
 }
 
+void UNamingTokens::Validate() const
+{
+	// Namespace validation
+	{
+		FText ErrorMessage;
+		if (!UE::NamingTokens::Utils::ValidateName(Namespace, ErrorMessage))
+		{
+			UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Namespace '%s' has an invalid name. This should be corrected by the owner of this namespace. Error: %s"),
+				*Namespace, *ErrorMessage.ToString());
+		}
+	}
+
+	// Individual token validation
+	const TArray<FNamingTokenData> AllTokens = GetAllTokens();
+	for (const FNamingTokenData& TokenData : AllTokens)
+	{
+		FText ErrorMessage;
+		if (!UE::NamingTokens::Utils::ValidateName(TokenData.TokenKey, ErrorMessage))
+		{
+			UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Token '%s' under namespace '%s' has an invalid name. This should be corrected by the owner of this namespace. Error: %s"),
+				*TokenData.TokenKey, *Namespace, *ErrorMessage.ToString());
+		}
+	}
+}
+
 void UNamingTokens::CreateDefaultTokens()
 {
 	DefaultTokens.Empty();
