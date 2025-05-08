@@ -988,6 +988,8 @@ void FAnimationBudgetAllocator::UnregisterComponent(USkeletalMeshComponentBudget
 		InComponent->bEnableUpdateRateOptimizations = true;
 		InComponent->EnableExternalTickRateControl(false);
 		InComponent->SetAnimationBudgetAllocator(nullptr);
+
+		TickEnableHelper(InComponent, true);
 	}
 }
 
