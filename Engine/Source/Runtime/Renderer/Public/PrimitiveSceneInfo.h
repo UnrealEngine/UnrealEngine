@@ -700,6 +700,7 @@ public:
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
 		TArray<int32, TInlineAllocator<2>> CachedMeshCommandIndices;
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
+		int32 SBTAllocationSegmentCount = -1; // cache SBTAllocation->GetSegmentCount() to avoid cache misses in GatherRelevantStaticPrimitives(...)
 	};
 
 	uint32 GetRayTracingLODDataNum() const
@@ -727,7 +728,8 @@ public:
 
 private:
 
-	TArray<FRayTracingLODData> RayTracingLODData;
+	// for cached static instances (hot path), we only cache data for one LOD, so inline allocator avoids cache misses.
+	TArray<FRayTracingLODData, TInlineAllocator<1>> RayTracingLODData;
 
 	// Allocate the RayTracing SBT ranges for all the setup LODs
 	void AllocateRayTracingSBT();

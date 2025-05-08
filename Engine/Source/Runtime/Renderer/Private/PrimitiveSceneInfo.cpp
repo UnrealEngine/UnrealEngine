@@ -436,6 +436,7 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT()
 		if (RayTracingGeometry && SegmentCount > 0)
 		{
 			LODData.SBTAllocation = Scene->RayTracingSBT.AllocateStaticRange(SegmentCount, RayTracingGeometry, LODData.CachedMeshCommandFlags);
+			LODData.SBTAllocationSegmentCount = LODData.SBTAllocation ? LODData.SBTAllocation->GetSegmentCount() : 0;
 		}
 	}
 }

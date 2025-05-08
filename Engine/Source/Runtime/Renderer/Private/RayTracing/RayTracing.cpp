@@ -1269,7 +1269,8 @@ namespace RayTracing
 
 					// Setup the shader bindings write offset which is computed here for all cached instances so the writing can happen in parallel to the visible bindings array
 					RelevantPrimitive->RelativeVisibleShaderBindingsOffset = Context.NumCachedStaticVisibleShaderBindings;
-					Context.NumCachedStaticVisibleShaderBindings += RTLODData.SBTAllocation->GetSegmentCount();
+					Context.NumCachedStaticVisibleShaderBindings += RTLODData.SBTAllocationSegmentCount;
+					checkSlow(RTLODData.SBTAllocationSegmentCount == RTLODData.SBTAllocation->GetSegmentCount());
 				}
 				// - DirtyCachedRayTracingPrimitives are only processed after StaticPrimitiveIndices is filled
 				// so we can end up with primitives that should be skipped here
