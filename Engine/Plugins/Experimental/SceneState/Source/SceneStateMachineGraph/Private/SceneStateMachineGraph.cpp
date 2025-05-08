@@ -46,6 +46,21 @@ USceneStateMachineEntryNode* USceneStateMachineGraph::GetEntryNode() const
 	return LastEntryNode;
 }
 
+void USceneStateMachineGraph::AddNode(UEdGraphNode* InNodeToAdd, bool bInUserAction, bool bInSelectNewNode)
+{
+	if (!InNodeToAdd)
+	{
+		return;
+	}
+
+	// Workaround for when 'CanCreateUnderSpecifiedSchema' is not called on situations like in SMyBlueprint::OnActionDragged for functions
+	const UEdGraphSchema* GraphSchema = GetSchema();
+	if (GraphSchema && InNodeToAdd->CanCreateUnderSpecifiedSchema(GraphSchema))
+	{
+		Super::AddNode(InNodeToAdd, bInUserAction, bInSelectNewNode);
+	}
+}
+
 void USceneStateMachineGraph::PostInitProperties()
 {
 	Super::PostInitProperties();

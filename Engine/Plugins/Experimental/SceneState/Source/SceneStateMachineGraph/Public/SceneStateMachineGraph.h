@@ -25,6 +25,10 @@ public:
 
 	SCENESTATEMACHINEGRAPH_API USceneStateMachineEntryNode* GetEntryNode() const;
 
+	//~ Begin UEdGraph
+	SCENESTATEMACHINEGRAPH_API virtual void AddNode(UEdGraphNode* InNodeToAdd, bool bInUserAction, bool bInSelectNewNode) override;
+	//~ End UEdGraph
+
 	//~ Begin UObject
 	SCENESTATEMACHINEGRAPH_API virtual void PostInitProperties() override;
 	SCENESTATEMACHINEGRAPH_API virtual void PostLoad() override;
