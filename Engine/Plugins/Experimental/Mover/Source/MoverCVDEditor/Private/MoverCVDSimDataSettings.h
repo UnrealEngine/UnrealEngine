@@ -36,6 +36,8 @@ public:
 	static void SetDataVisualizationFlags(EMoverCVDSimDataVisualizationFlags NewFlags);
 	static EMoverCVDSimDataVisualizationFlags GetDataVisualizationFlags();
 
+	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag) override;
+
 private:
 
 	/** Set of flags to enable/disable visualization of debug draw data shapes */

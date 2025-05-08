@@ -47,6 +47,8 @@ public:
 	static void SetDataVisualizationFlags(EChaosVDCollisionVisualizationFlags NewFlags);
 	static EChaosVDCollisionVisualizationFlags GetDataVisualizationFlags();
 
+	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag) override;
+
 private:
 	UPROPERTY(config, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVD.EChaosVDCollisionVisualizationFlags"))
 	/** Set of flags to enable/disable visualization of specific collision data as debug draw */

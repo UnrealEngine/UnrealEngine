@@ -3,6 +3,8 @@
 #include "ChaosVDGenericDebugDrawSettings.h"
 
 #include "ChaosVDSettingsManager.h"
+#include "Utils/ChaosVDUserInterfaceUtils.h"
+
 
 void UChaosVDGenericDebugDrawSettings::SetDataVisualizationFlags(EChaosVDGenericDebugDrawVisualizationFlags NewFlags)
 {
@@ -21,4 +23,9 @@ EChaosVDGenericDebugDrawVisualizationFlags UChaosVDGenericDebugDrawSettings::Get
 	}
 
 	return EChaosVDGenericDebugDrawVisualizationFlags::None;
+}
+
+bool UChaosVDGenericDebugDrawSettings::CanVisualizationFlagBeChangedByUI(uint32 Flag)
+{
+	return Chaos::VisualDebugger::Utils::ShouldVisFlagBeEnabledInUI(Flag, DebugDrawFlags, EChaosVDGenericDebugDrawVisualizationFlags::EnableDraw);
 }

@@ -3,6 +3,8 @@
 #include "ChaosVDAccelerationStructureVisualizationSettings.h"
 
 #include "ChaosVDSettingsManager.h"
+#include "Utils/ChaosVDUserInterfaceUtils.h"
+
 
 void UChaosVDAccelerationStructureVisualizationSettings::SetDataVisualizationFlags(EChaosVDAccelerationStructureDataVisualizationFlags NewFlags)
 {
@@ -21,4 +23,9 @@ EChaosVDAccelerationStructureDataVisualizationFlags UChaosVDAccelerationStructur
 	}
 
 	return EChaosVDAccelerationStructureDataVisualizationFlags::None;
+}
+
+bool UChaosVDAccelerationStructureVisualizationSettings::CanVisualizationFlagBeChangedByUI(uint32 Flag)
+{
+	return Chaos::VisualDebugger::Utils::ShouldVisFlagBeEnabledInUI(Flag, AccelerationStructureDataVisualizationFlags, EChaosVDAccelerationStructureDataVisualizationFlags::EnableDraw);
 }

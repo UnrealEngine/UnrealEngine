@@ -17,6 +17,7 @@ class SChaosVDEnumFlagsMenu : public SCompoundWidget
 	
 public:
 	DECLARE_DELEGATE_OneParam(FOnEnumSelectionChanged, TEnum);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsEnumValueEnabled, TEnum);
 	struct FEnumInfo
 	{
 		explicit FEnumInfo(const int32 InIndex, const TEnum InValue, const FText& InDisplayName, const FText& InTooltipText)
@@ -35,6 +36,7 @@ public:
 
 	SLATE_ATTRIBUTE(TEnum, CurrentValue)
 	SLATE_EVENT(FOnEnumSelectionChanged, OnEnumSelectionChanged)
+	SLATE_EVENT(FIsEnumValueEnabled, IsFlagEnabled)
 
 		
 	SLATE_END_ARGS()
@@ -44,9 +46,12 @@ public:
 	void UpdateEnumFlagValue(FEnumInfo FlagInfo);
 	bool IsEnumFlagSet(FEnumInfo FlagInfo) const;
 
+	bool IsEnumFlagEnabled(TEnum FlagValue) const;
+
 	TAttribute<TEnum> CurrentValue;
 	
 	FOnEnumSelectionChanged OnEnumSelectionChangedDelegate;
+	FIsEnumValueEnabled EnumValueEnabledDelegate;
 	
 	const UEnum* Enum = nullptr;
 };
@@ -68,6 +73,7 @@ void SChaosVDEnumFlagsMenu<TEnum>::Construct(const FArguments& InArgs)
 
 	CurrentValue = InArgs._CurrentValue;
 	OnEnumSelectionChangedDelegate = InArgs._OnEnumSelectionChanged;
+	EnumValueEnabledDelegate = InArgs._IsFlagEnabled;
 
 	using namespace Chaos::VisualDebugger;
 	
@@ -123,7 +129,7 @@ void SChaosVDEnumFlagsMenu<TEnum>::Construct(const FArguments& InArgs)
 				FSlateIcon(),
 				FUIAction(
 				FExecuteAction::CreateSP(this, &SChaosVDEnumFlagsMenu::UpdateEnumFlagValue, EnumEntryInfo),
-				FCanExecuteAction::CreateLambda([](){ return true; }),
+				FCanExecuteAction::CreateSP(this, &SChaosVDEnumFlagsMenu::IsEnumFlagEnabled, EnumEntryInfo.Value),
 				FIsActionChecked::CreateSP(this, &SChaosVDEnumFlagsMenu::IsEnumFlagSet, EnumEntryInfo)),
 				NAME_None, EUserInterfaceActionType::ToggleButton);
 		}
@@ -148,4 +154,10 @@ template <typename TEnum>
 bool SChaosVDEnumFlagsMenu<TEnum>::IsEnumFlagSet(FEnumInfo FlagInfo) const
 {
 	return EnumHasAnyFlags(CurrentValue.Get(), FlagInfo.Value);
+}
+
+template <typename TEnum>
+bool SChaosVDEnumFlagsMenu<TEnum>::IsEnumFlagEnabled(TEnum FlagValue) const
+{
+	return EnumValueEnabledDelegate.IsBound() ? EnumValueEnabledDelegate.Execute(FlagValue) : true;
 }

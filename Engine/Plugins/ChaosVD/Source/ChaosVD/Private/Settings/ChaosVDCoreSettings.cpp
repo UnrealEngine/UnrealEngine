@@ -54,3 +54,8 @@ void UChaosVDVisualizationSettingsObjectBase::BroadcastSettingsChanged()
 		return false;
 	}));
 }
+
+bool UChaosVDVisualizationSettingsObjectBase::CanVisualizationFlagBeChangedByUI(uint32 Flag)
+{
+	return true;
+}

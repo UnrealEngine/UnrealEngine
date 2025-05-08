@@ -52,6 +52,8 @@ public:
 	
 	static void SetDataVisualizationFlags(EChaosVDAccelerationStructureDataVisualizationFlags NewFlags);
 	static EChaosVDAccelerationStructureDataVisualizationFlags GetDataVisualizationFlags();
+	
+	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag) override;
 private:
 	UPROPERTY(config, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVD.EChaosVDAccelerationStructureDataVisualizationFlags"))
 	uint32 AccelerationStructureDataVisualizationFlags = static_cast<uint32>(EChaosVDAccelerationStructureDataVisualizationFlags::DrawNodesBounds | EChaosVDAccelerationStructureDataVisualizationFlags::DrawBranches);

@@ -3,6 +3,7 @@
 #include "ChaosVDJointConstraintVisualizationSettings.h"
 
 #include "ChaosVDSettingsManager.h"
+#include "Utils/ChaosVDUserInterfaceUtils.h"
 
 
 void UChaosVDJointConstraintsVisualizationSettings::SetDataVisualizationFlags(EChaosVDJointsDataVisualizationFlags NewFlags)
@@ -24,3 +25,7 @@ EChaosVDJointsDataVisualizationFlags UChaosVDJointConstraintsVisualizationSettin
 	return EChaosVDJointsDataVisualizationFlags::None;
 }
 
+bool UChaosVDJointConstraintsVisualizationSettings::CanVisualizationFlagBeChangedByUI(uint32 Flag)
+{
+	return Chaos::VisualDebugger::Utils::ShouldVisFlagBeEnabledInUI(Flag, GlobalJointsDataVisualizationFlags, EChaosVDJointsDataVisualizationFlags::EnableDraw);
+}

@@ -70,6 +70,17 @@ namespace Chaos::VisualDebugger::Utils
 	}
 
 	template <typename ObjectSettingsType, typename VisualizationFlagsType>
+	bool ShouldSettingsObjectVisFlagBeEnabledInUI(VisualizationFlagsType Flag)
+	{
+		if (ObjectSettingsType* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<ObjectSettingsType>())
+		{
+			return Settings->CanVisualizationFlagBeChangedByUI(static_cast<uint32>(Flag));
+		}
+
+		return true;
+	}
+
+	template <typename ObjectSettingsType, typename VisualizationFlagsType>
 	void CreateVisualizationOptionsMenuSections(UToolMenu* Menu, FName SectionName, const FText& InSectionLabel, const FText& InFlagsMenuLabel,  const FText& InFlagsMenuTooltip, FSlateIcon FlagsMenuIcon,  const FText& InSettingsMenuLabel, const FText& InSettingsMenuTooltip)
 	{
 		FToolMenuSection& Section = Menu->AddSection(SectionName, InSectionLabel);
@@ -78,7 +89,8 @@ namespace Chaos::VisualDebugger::Utils
 						   {
 							   TSharedRef<SWidget> VisualizationFlagsWidget = SNew(SChaosVDEnumFlagsMenu<VisualizationFlagsType>)
 								   .CurrentValue_Static(&ObjectSettingsType::GetDataVisualizationFlags)
-								   .OnEnumSelectionChanged_Static(&ObjectSettingsType::SetDataVisualizationFlags);
+								   .OnEnumSelectionChanged_Static(&ObjectSettingsType::SetDataVisualizationFlags)
+									.IsFlagEnabled_Static(&ShouldSettingsObjectVisFlagBeEnabledInUI<ObjectSettingsType,VisualizationFlagsType>);
 			
 							   FToolMenuEntry FlagsMenuEntry = FToolMenuEntry::InitWidget("VisualizationFlags", VisualizationFlagsWidget,FText::GetEmpty());
 							   Menu->AddMenuEntry(NAME_None, FlagsMenuEntry);
@@ -88,5 +100,26 @@ namespace Chaos::VisualDebugger::Utils
 		using namespace Chaos::VisualDebugger::Utils;
 		Section.AddSubMenu(FName(InSettingsMenuLabel.ToString()), InSettingsMenuLabel, InSettingsMenuTooltip, FNewToolMenuDelegate::CreateStatic(&CreateMenuEntryForSettingsObject<ObjectSettingsType>, EChaosVDSaveSettingsOptions::ShowResetButton),
 						   false, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Toolbar.Settings")));
+	}
+
+	/**
+	 * Evaluates a flag and determines if it should be considered enabled in the UI,
+	 * based on the provided current active flags and the general enable draw flags 
+	 * @tparam VisFlagsType Type of the enum visualization flags
+	 * @return true if the flag should be enabled in the UI
+	 */
+	template<typename VisFlagsType>
+	bool ShouldVisFlagBeEnabledInUI(uint32 FlagToEvaluate, uint32 CurrentFlags, VisFlagsType EnableDrawFlags)
+	{
+		const VisFlagsType FlagToEvaluateAsEnum = static_cast<VisFlagsType>(FlagToEvaluate);
+		const VisFlagsType CurrentFlagsAsEnum = static_cast<VisFlagsType>(CurrentFlags);
+
+		// If the flags is any of the flags that will enable drawing, it needs to be always enabled
+		if (EnumHasAnyFlags(EnableDrawFlags, FlagToEvaluateAsEnum))
+		{
+			return true;
+		}
+
+		return EnumHasAnyFlags(CurrentFlagsAsEnum, EnableDrawFlags);
 	}
 }

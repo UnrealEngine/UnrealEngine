@@ -71,6 +71,8 @@ public:
 	static void SetDataVisualizationFlags(EChaosVDJointsDataVisualizationFlags NewFlags);
 	static EChaosVDJointsDataVisualizationFlags GetDataVisualizationFlags();
 
+	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag) override;
+
 private:
 	/** Set of flags to enable/disable visualization of specific joint constraints data as debug draw */
 	UPROPERTY(config, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVD.EChaosVDJointsDataVisualizationFlags"))

@@ -3,6 +3,7 @@
 #include "ChaosVDCollisionVisualizationSettings.h"
 
 #include "ChaosVDSettingsManager.h"
+#include "Utils/ChaosVDUserInterfaceUtils.h"
 
 
 void UChaosVDCollisionDataVisualizationSettings::SetDataVisualizationFlags(EChaosVDCollisionVisualizationFlags NewFlags)
@@ -22,5 +23,10 @@ EChaosVDCollisionVisualizationFlags UChaosVDCollisionDataVisualizationSettings::
 	}
 
 	return EChaosVDCollisionVisualizationFlags::None;
+}
+
+bool UChaosVDCollisionDataVisualizationSettings::CanVisualizationFlagBeChangedByUI(uint32 Flag)
+{
+	return Chaos::VisualDebugger::Utils::ShouldVisFlagBeEnabledInUI(Flag, CollisionDataVisualizationFlags, EChaosVDCollisionVisualizationFlags::EnableDraw);
 }
 

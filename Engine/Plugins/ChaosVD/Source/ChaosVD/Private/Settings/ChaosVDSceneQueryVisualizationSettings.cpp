@@ -3,6 +3,7 @@
 #include "ChaosVDSceneQueryVisualizationSettings.h"
 
 #include "ChaosVDSettingsManager.h"
+#include "Utils/ChaosVDUserInterfaceUtils.h"
 
 
 void UChaosVDSceneQueriesVisualizationSettings::SetDataVisualizationFlags(EChaosVDSceneQueryVisualizationFlags NewFlags)
@@ -22,4 +23,9 @@ EChaosVDSceneQueryVisualizationFlags UChaosVDSceneQueriesVisualizationSettings::
 	}
 
 	return EChaosVDSceneQueryVisualizationFlags::None;
+}
+
+bool UChaosVDSceneQueriesVisualizationSettings::CanVisualizationFlagBeChangedByUI(uint32 Flag)
+{
+	return Chaos::VisualDebugger::Utils::ShouldVisFlagBeEnabledInUI(Flag, GlobalSceneQueriesVisualizationFlags, EChaosVDSceneQueryVisualizationFlags::EnableDraw);
 }

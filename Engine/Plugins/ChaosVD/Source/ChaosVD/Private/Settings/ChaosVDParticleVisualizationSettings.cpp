@@ -4,6 +4,7 @@
 
 #include "ChaosVDSettingsManager.h"
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
+#include "Utils/ChaosVDUserInterfaceUtils.h"
 
 
 FColor FChaosDebugDrawColorsByState::GetColorFromState(EChaosVDObjectStateType State) const
@@ -102,6 +103,11 @@ EChaosVDParticleDataVisualizationFlags UChaosVDParticleVisualizationDebugDrawSet
 	}
 
 	return EChaosVDParticleDataVisualizationFlags::None;
+}
+
+bool UChaosVDParticleVisualizationDebugDrawSettings::CanVisualizationFlagBeChangedByUI(uint32 Flag)
+{
+	return Chaos::VisualDebugger::Utils::ShouldVisFlagBeEnabledInUI(Flag, ParticleDataVisualizationFlags, EChaosVDParticleDataVisualizationFlags::EnableDraw);
 }
 
 void UChaosVDParticleVisualizationSettings::SetGeometryVisualizationFlags(EChaosVDGeometryVisibilityFlags Flags)

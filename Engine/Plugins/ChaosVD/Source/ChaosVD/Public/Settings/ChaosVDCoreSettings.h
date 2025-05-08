@@ -71,6 +71,9 @@ class CHAOSVD_API UChaosVDVisualizationSettingsObjectBase : public UChaosVDSetti
 	GENERATED_BODY()
 protected:
 	virtual void BroadcastSettingsChanged() override;
+
+	/** Returns true if a visualization flag option of this setting option should be enabled in the UI */
+	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag);
 };
 
 /** Core settings class for CVD */

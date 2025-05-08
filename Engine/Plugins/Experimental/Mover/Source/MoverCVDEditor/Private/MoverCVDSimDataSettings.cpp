@@ -3,6 +3,7 @@
 #include "MoverCVDSimDataSettings.h"
 
 #include "ChaosVDSettingsManager.h"
+#include "Utils/ChaosVDUserInterfaceUtils.h"
 
 void UMoverCVDSimDataSettings::SetDataVisualizationFlags(EMoverCVDSimDataVisualizationFlags NewFlags)
 {
@@ -21,4 +22,9 @@ EMoverCVDSimDataVisualizationFlags UMoverCVDSimDataSettings::GetDataVisualizatio
 	}
 
 	return EMoverCVDSimDataVisualizationFlags::None;
+}
+
+bool UMoverCVDSimDataSettings::CanVisualizationFlagBeChangedByUI(uint32 Flag)
+{
+	return Chaos::VisualDebugger::Utils::ShouldVisFlagBeEnabledInUI(Flag, DebugDrawFlags, EMoverCVDSimDataVisualizationFlags::EnableDraw);
 }

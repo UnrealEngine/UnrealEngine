@@ -43,6 +43,8 @@ public:
 	static void SetDataVisualizationFlags(EChaosVDSceneQueryVisualizationFlags NewFlags);
 	static EChaosVDSceneQueryVisualizationFlags GetDataVisualizationFlags();
 
+	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag) override;
+
 	/** If true, any debug draw text available will be drawn */
 	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
 	bool bShowText = false;
