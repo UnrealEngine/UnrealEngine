@@ -99,6 +99,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::DCC)"))
 	FString ArchiveName;
 
+	/** Whether or not to bake the makeup into the generated face textures */
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::DCC"))
+	bool bBakeMakeup = true;
+
 	// Trigger when either PipelineType or Quality are modified
 	FSimpleDelegate OnPipelineSelectionChanged;
 

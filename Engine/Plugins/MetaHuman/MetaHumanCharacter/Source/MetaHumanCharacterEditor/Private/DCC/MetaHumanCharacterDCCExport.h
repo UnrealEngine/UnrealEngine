@@ -30,7 +30,11 @@ struct FMetaHumanCharacterEditorDCCExportParameters
 	 * Full path to file on disk to store the archive with the DCC data. It should not be empty. 
 	 */
 	FString OutputFilePath;
-
+	
+	/**
+	 * Whether or not to bake makeup in the face textures
+	 */
+	bool bBakeFaceMakeup = true;
 };
 
 struct FMetaHumanCharacterEditorDCCExport
@@ -41,13 +45,4 @@ struct FMetaHumanCharacterEditorDCCExport
 	static void ExportChracterForDCC(
 		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter,
 		const FMetaHumanCharacterEditorDCCExportParameters& InExportParams);
-
-	/**
-	 * Utility that creates bakes the body base color texture with the character skin color and returns an image with it.
-	 */
-	static bool BakeBodyColorToImage(
-		TNotNull<const UMetaHumanCharacter*> Character,
-		const FString& TempAssetFolderPath,
-		const FString& CharacterName,
-		struct FImage& BodyColorImage);
 };

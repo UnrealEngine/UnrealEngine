@@ -164,6 +164,7 @@ FMetaHumanCharacterEditorDCCExportParameters UMetaHumanCharacterEditorPipelineTo
 {
 	FMetaHumanCharacterEditorDCCExportParameters ExportParams;
 	ExportParams.OutputFilePath = OutputFolder.Path / ArchiveName;
+	ExportParams.bBakeFaceMakeup = bBakeMakeup;
 
 	return ExportParams;
 }
@@ -222,10 +223,14 @@ void UMetaHumanCharacterEditorPipelineTool::Setup()
 	}
 
 	AddToolPropertySource(PropertyObject);
+
+	PropertyObject->RestoreProperties(this);
 }
 
 void UMetaHumanCharacterEditorPipelineTool::Shutdown(EToolShutdownType ShutdownType)
 {
+	PropertyObject->SaveProperties(this);
+
 	PropertyObject->OnPipelineSelectionChanged.Unbind();
 }
 

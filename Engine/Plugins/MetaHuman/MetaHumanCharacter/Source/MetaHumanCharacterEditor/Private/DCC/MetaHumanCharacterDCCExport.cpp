@@ -10,6 +10,7 @@
 #include "MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
+#include "MetaHumanCharacterPaletteUnpackHelpers.h"
 
 #include "TG_Material.h"
 #include "TG_Graph.h"
@@ -30,7 +31,6 @@
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveWriter.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/ScopeExit.h"
-#include "Editor/EditorEngine.h"
 #include "DNAUtils.h"
 #include "Misc/EngineVersion.h"
 #include "ObjectTools.h"
@@ -43,8 +43,8 @@
 #include "Misc/AssertionMacros.h"
 #include "IMessageLogListing.h"
 #include "MessageLogModule.h"
+#include "Misc/UObjectToken.h"
 
-extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -103,26 +103,6 @@ namespace UE::MetaHuman
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
 		return false;
 	}
-
-	static void AddBaseImageToDeltaImage(FImageView InBaseImage, FImageView InOutDeltaImage, float InScaleFactor) 
-	{
-		check(InBaseImage.SizeX == InOutDeltaImage.SizeX && InBaseImage.SizeY == InOutDeltaImage.SizeY && 
-			InBaseImage.NumSlices == InOutDeltaImage.NumSlices && InBaseImage.Format == InOutDeltaImage.Format 
-			&& InBaseImage.Format == ERawImageFormat::BGRA8);
-
-		TArrayView64<FColor> BaseImageData = InBaseImage.AsBGRA8();
-		TArrayView64<FColor> DeltaImageData = InOutDeltaImage.AsBGRA8();
-		check(BaseImageData.Num() == DeltaImageData.Num());
-
-		for (int32 Pixel = 0; Pixel < BaseImageData.Num(); ++Pixel)
-		{
-			// we need to clamp to ensure there are no artifacts in the output images
-			DeltaImageData[Pixel].R = uint8(FMath::Clamp(FMath::RoundToInt((float(DeltaImageData[Pixel].R) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].R)), 0, 255));
-			DeltaImageData[Pixel].G = uint8(FMath::Clamp(FMath::RoundToInt((float(DeltaImageData[Pixel].G) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].G)), 0, 255));
-			DeltaImageData[Pixel].B = uint8(FMath::Clamp(FMath::RoundToInt((float(DeltaImageData[Pixel].B) - 127.0f) * InScaleFactor + float(BaseImageData[Pixel].B)), 0, 255));
-		}
-	}
-
 
 	static bool WriteToArchive(const FString& Filename, const FString& RootPackagePath, FZipArchiveWriter& ArchiveWriter)
 	{
@@ -185,7 +165,6 @@ namespace UE::MetaHuman
 		return bResult;
 	}
 
-
 	static bool GetSynthesizedFaceTextureDataCopy(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, EFaceTextureType InTextureType, FImageView& OutFaceImage, TArray<uint8>& OutDataCopy)
 	{
 		bool bResult = true;
@@ -224,82 +203,222 @@ namespace UE::MetaHuman
 		return bResult;
 	}
 
-	static bool ExportSourceTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, FString MapsFolder, FZipArchiveWriter& ArchiveWriter)
+	static bool BakeTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, TMap<EFaceTextureType, FImage>& OutFaceImages, FImage& OutBodyBaseColorImage, const FString& TempAssetPath, bool bInBakeMakeup)
 	{
 		bool bResult = true;
 
-		// animated maps are stored as deltas, so we need to add these to the base texture 
-		// we need to take a copy
-		TArray<uint8> BaseColorDataCopy;
-		FImageView BaseColor;
-		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Basecolor, BaseColor, BaseColorDataCopy);
-		TArray<uint8> NormalDataCopy;
-		FImageView Normal;
-		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Normal, Normal, NormalDataCopy);
-
-		if (bResult)
+		UTextureGraphInstance* TextureGraph = LoadObject<UTextureGraphInstance>(nullptr, TEXT("/Script/Engine.TextureGraphInstance'/" UE_PLUGIN_NAME "/TextureGraphs/TGI_SkinDCC.TGI_SkinDCC'"));
+		if (!TextureGraph)
 		{
-			for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& Pair : InMetaHumanCharacter->SynthesizedFaceTexturesInfo)
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoFaceTextureGraph", "No Texture Graph for baking the face is assigned to the pipeline"));
+			return false;
+		}
+
+		UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(TextureGraph, nullptr);
+		check(TextureGraph);
+
+		FMetaHumanCharacterFaceMaterialSet FaceMaterials;
+		UMaterialInstanceDynamic* BodyMID = nullptr;
+		UMetaHumanCharacterEditorSubsystem::Get()->GetMaterialSetForCharacter(InMetaHumanCharacter, FaceMaterials, BodyMID);
+
+		// Texture graphs only accept material instance constants
+		TStrongObjectPtr<UMaterialInstanceConstant> FaceMaterial{ UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(FaceMaterials.Skin[EMetaHumanCharacterSkinMaterialSlot::LOD0], GetTransientPackage()) };
+		TStrongObjectPtr<UMaterialInstanceConstant> BodyMaterial{ UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyMID, GetTransientPackage()) };
+
+		FImageView BaseColorCM1, BaseColorCM2, BaseColorCM3, NormalWM1, NormalWM2, NormalWM3;
+		TArray<uint8> BaseColorCM1Data, BaseColorCM2Data, BaseColorCM3Data, NormalWM1Data, NormalWM2Data, NormalWM3Data;
+		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Basecolor_Animated_CM1, BaseColorCM1, BaseColorCM1Data);
+		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Basecolor_Animated_CM2, BaseColorCM2, BaseColorCM2Data);
+		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Basecolor_Animated_CM3, BaseColorCM3, BaseColorCM3Data);
+		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Normal_Animated_WM1, NormalWM1, NormalWM1Data);
+		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Normal_Animated_WM2, NormalWM2, NormalWM2Data);
+		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Normal_Animated_WM3, NormalWM3, NormalWM3Data);
+
+		auto CreateAnimatedColorMapTexture = [](FImageView ImageView, FName Name)
 			{
-				const EFaceTextureType TextureType = Pair.Key;
+				const bool bDoPostEditChange = false;
+				UTexture* AnimatedMapTexture = FImageUtils::CreateTexture(ETextureClass::TwoD, ImageView, GetTransientPackage(), Name.ToString(), RF_Transient, bDoPostEditChange);
+				AnimatedMapTexture->CompressionSettings = TC_HDR_Compressed;
+				AnimatedMapTexture->LODGroup = TEXTUREGROUP_Character;
+				AnimatedMapTexture->SRGB = false;
+				AnimatedMapTexture->PostEditChange();
+				return AnimatedMapTexture;
+			};
 
-				FImageView CurImage;
-				TFuture<FSharedBuffer> SynthesizedImageBuffer; // make sure this doesn't go out of scope
+		auto CreateAnimatedNormalMapTexture = [](FImageView ImageView, FName Name)
+			{
+				const bool bDoPostEditChange = false;
+				UTexture* AnimatedMapTexture = FImageUtils::CreateTexture(ETextureClass::TwoD, ImageView, GetTransientPackage(), Name.ToString(), RF_Transient, bDoPostEditChange);
+				AnimatedMapTexture->CompressionSettings = TC_Normalmap;
+				AnimatedMapTexture->LODGroup = TEXTUREGROUP_CharacterNormalMap;
+				AnimatedMapTexture->SRGB = false;
+				AnimatedMapTexture->PostEditChange();
+				return AnimatedMapTexture;
+			};
 
-				if (TextureType == EFaceTextureType::Basecolor)
+		UTexture* BaseColorCM1Texture = CreateAnimatedColorMapTexture(BaseColorCM1, TEXT("T_BaseColor_Animated_CM1"));
+		UTexture* BaseColorCM2Texture = CreateAnimatedColorMapTexture(BaseColorCM2, TEXT("T_BaseColor_Animated_CM2"));
+		UTexture* BaseColorCM3Texture = CreateAnimatedColorMapTexture(BaseColorCM3, TEXT("T_BaseColor_Animated_CM3"));
+
+		UTexture* NormalWM1Texture = CreateAnimatedNormalMapTexture(NormalWM1, TEXT("T_Normal_Animated_WM1"));
+		UTexture* NormalWM2Texture = CreateAnimatedNormalMapTexture(NormalWM2, TEXT("T_Normal_Animated_WM2"));
+		UTexture* NormalWM3Texture = CreateAnimatedNormalMapTexture(NormalWM3, TEXT("T_Normal_Animated_WM3"));
+
+		auto SetMaterialInput = [TextureGraph, TextureGraphInstance](FName InputName, UMaterialInstanceConstant* Material)
+			{
+				if (FVarArgument* MaterialArgument = TextureGraphInstance->InputParams.VarArguments.Find(InputName))
 				{
-					CurImage = BaseColor;
-				}
-				else if (TextureType == EFaceTextureType::Normal)
-				{
-					CurImage = Normal;
+					FTG_Material MaterialValue;
+					MaterialValue.SetMaterial(Material);
+					MaterialArgument->Var.SetAs(MaterialValue);
 				}
 				else
 				{
-					const FMetaHumanCharacterTextureInfo* TextureInfo = InMetaHumanCharacter->SynthesizedFaceTexturesInfo.Find(TextureType);
-
-					if (!TextureInfo)
-					{
-						bResult = false;
-					}
-					else
-					{
-						SynthesizedImageBuffer = InMetaHumanCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
-						if (!SynthesizedImageBuffer.Get().IsNull())
-						{
-							CurImage = FImageView(TextureInfo->ToImageInfo(), const_cast<void*>(SynthesizedImageBuffer.Get().GetData()));
-						}
-						else
-						{
-							const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoFaceTexture", "Failed to load face texture {0}."),
-								FText::FromString(StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType))));
-							FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-							bResult = false;
-						}
-					}
+					FMessageLog(UE::MetaHuman::MessageLogName)
+						.Error(FText::Format(LOCTEXT("DCCExportFailure_NoFaceMaterialInput", "Failed to find input '{0}' in Texture Graph"), FText::FromName(InputName)))
+						->AddToken(FUObjectToken::Create(TextureGraph));
 				}
+			};
 
-				if (bResult && TextureType == EFaceTextureType::Basecolor_Animated_CM1 || TextureType == EFaceTextureType::Basecolor_Animated_CM2 ||
-					TextureType == EFaceTextureType::Basecolor_Animated_CM3)
-				{		
-					AddBaseImageToDeltaImage(BaseColor, CurImage, /*InScaleFactor*/ 0.5f);
-				}
-				else if (bResult && TextureType == EFaceTextureType::Normal_Animated_WM1 || TextureType == EFaceTextureType::Normal_Animated_WM2 ||
-					TextureType == EFaceTextureType::Normal_Animated_WM3)
+		SetMaterialInput(TEXT("Face Material sRGB"), FaceMaterial.Get());
+		SetMaterialInput(TEXT("Face Material"), FaceMaterial.Get());
+		SetMaterialInput(TEXT("Body Material sRGB"), BodyMaterial.Get());
+
+		auto SetTextureInput = [TextureGraphInstance, TextureGraph](FName InputName, UTexture* Texture)
+			{
+				if (FVarArgument* Argument = TextureGraphInstance->InputParams.VarArguments.Find(InputName))
 				{
-					AddBaseImageToDeltaImage(Normal, CurImage, /*InScaleFactor*/ 2.0f);
+					FTG_Texture TextureValue;
+					TextureValue.Descriptor.bIsSRGB = false;
+					TextureValue.Descriptor.TextureFormat = ETG_TextureFormat::BGRA8;
+					TextureValue.TexturePath = Texture->GetPathName();
+					Argument->Var.SetAs(TextureValue);
 				}
-
-				if (bResult)
+				else
 				{
-					// Add the type of the texture as a suffix to the filename
-					const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
-					const FString OutFileName = MapsFolder / TEXT("Head_") + TextureTypeName;
+					FMessageLog(UE::MetaHuman::MessageLogName)
+						.Error(FText::Format(LOCTEXT("DCCExportFailure_NoArgument", "Failed to find input argument named {0} in texture graph"), FText::FromName(InputName)))
+						->AddToken(FUObjectToken::Create(TextureGraph));
+				}
+			};
 
-					bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(CurImage, OutFileName, ArchiveWriter);
+		SetTextureInput(TEXT("AnimatedMap_CM1"), BaseColorCM1Texture);
+		SetTextureInput(TEXT("AnimatedMap_CM2"), BaseColorCM2Texture);
+		SetTextureInput(TEXT("AnimatedMap_CM3"), BaseColorCM3Texture);
+
+		SetTextureInput(TEXT("AnimatedMap_WM1"), NormalWM1Texture);
+		SetTextureInput(TEXT("AnimatedMap_WM2"), NormalWM2Texture);
+		SetTextureInput(TEXT("AnimatedMap_WM3"), NormalWM3Texture);
+
+		// Enable or disable the baking of makeup
+		if (FVarArgument* BakeMakeupArgument = TextureGraphInstance->InputParams.VarArguments.Find(TEXT("Bake Makeup")))
+		{
+			BakeMakeupArgument->Var.SetAs(bInBakeMakeup);
+		}
+		else
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(LOCTEXT("DCCExportFailure_NoBakeMakeupArgument", "Failed to find input argument named 'Bake Makeup' in texture graph"))
+				->AddToken(FUObjectToken::Create(TextureGraph));
+		}
+
+		TMap<FName, TSoftObjectPtr<UTexture>> GeneratedTextures;
+
+		// find the output of the TG
+		for (TPair<FTG_Id, FTG_OutputSettings>& Pair : TextureGraphInstance->OutputSettingsMap)
+		{
+			// The Texture Graph team has provided us with this temporary workaround to get the 
+			// output parameter name.
+			//
+			// The hardcoded constant will be removed when a proper solution is available.
+			const int32 PinIndex = 3;
+			const FTG_Id PinId(Pair.Key.NodeIdx(), PinIndex);
+
+			FTG_OutputSettings& OutputSettings = Pair.Value;
+
+			FName OutputName = TextureGraphInstance->Graph()->GetParamName(PinId);
+
+			OutputSettings.FolderPath = *TempAssetPath;
+			OutputSettings.BaseName = FName{ TEXT("T_") + InMetaHumanCharacter->GetName() + TEXT("_") + OutputName.ToString()};
+			// Get a path to the generated texture
+			const FString PackageName = OutputSettings.FolderPath.ToString() / OutputSettings.BaseName.ToString();
+			const FString AssetPath = FString::Format(TEXT("{0}.{1}"), { PackageName, OutputSettings.BaseName.ToString() });
+			TSoftObjectPtr<UTexture> GeneratedTexture{ FSoftObjectPath(AssetPath) };
+
+			GeneratedTextures.Emplace(OutputName, GeneratedTexture);
+		}
+
+		// export the TG textures
+		const bool bOverwriteTextures = true;
+		const bool bSave = false;
+		const bool bExportAll = false;
+		const bool bDisableCache = true;
+		UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(TextureGraphInstance, bOverwriteTextures, bSave, bExportAll, bDisableCache);
+		Task->ActivateBlocking(nullptr);
+
+		for (const TPair<FName, TSoftObjectPtr<UTexture>>& GeneratedTexturePair : GeneratedTextures)
+		{
+			FName TextureName = GeneratedTexturePair.Key;
+			TSoftObjectPtr<UTexture> GeneratedTexture = GeneratedTexturePair.Value;
+
+			if (UTexture2D* ActualTexture = CastChecked<UTexture2D>(GeneratedTexture.LoadSynchronous()))
+			{
+				FImage Image;
+				if (FImageUtils::GetTexture2DSourceImage(ActualTexture, Image))
+				{
+					if (TextureName == TEXT("Out_Face_BaseColor"))
+					{
+						OutFaceImages.Emplace(EFaceTextureType::Basecolor, Image);
+					}
+					else if (TextureName == TEXT("Out_Face_Normal"))
+					{
+						OutFaceImages.Emplace(EFaceTextureType::Normal, Image);
+					}
+					else if (TextureName == TEXT("Out_Body_BaseColor"))
+					{
+						OutBodyBaseColorImage = Image;
+					}
+					else if (TextureName == TEXT("Out_AnimatedMap_CM1"))
+					{
+						OutFaceImages.Emplace(EFaceTextureType::Basecolor_Animated_CM1, Image);
+					}
+					else if (TextureName == TEXT("Out_AnimatedMap_CM2"))
+					{
+						OutFaceImages.Emplace(EFaceTextureType::Basecolor_Animated_CM2, Image);
+					}
+					else if (TextureName == TEXT("Out_AnimatedMap_CM3"))
+					{
+						OutFaceImages.Emplace(EFaceTextureType::Basecolor_Animated_CM3, Image);
+					}
+					else if (TextureName == TEXT("Out_AnimatedMap_WM1"))
+					{
+						OutFaceImages.Emplace(EFaceTextureType::Normal_Animated_WM1, Image);
+					}
+					else if (TextureName == TEXT("Out_AnimatedMap_WM2"))
+					{
+						OutFaceImages.Emplace(EFaceTextureType::Normal_Animated_WM2, Image);
+					}
+					else if (TextureName == TEXT("Out_AnimatedMap_WM3"))
+					{
+						OutFaceImages.Emplace(EFaceTextureType::Normal_Animated_WM3, Image);
+					}
+				}
+				else
+				{
+					FMessageLog(UE::MetaHuman::MessageLogName)
+						.Error(LOCTEXT("DCCExportFailure_InvalidGeneratedTexture", "No source data for the generated baked texture"))
+						->AddToken(FUObjectToken::Create(ActualTexture));
+					bResult = false;
 				}
 			}
 		}
+
+		return bResult;
+	}
+
+	static bool ExportSourceTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, FString MapsFolder, FZipArchiveWriter& ArchiveWriter)
+	{
+		bool bResult = true;
 
 		// Body textures
 		{
@@ -340,6 +459,40 @@ namespace UE::MetaHuman
 		return bResult;
 	}
 
+	static bool ExportBakedTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, FZipArchiveWriter& InArchiveWriter, const FString& InMapsFolder, const FString& InTempAssetFolderPath, bool bInBakeMakeup)
+	{
+		TMap<EFaceTextureType, FImage> FaceTextures;
+		FImage BodyBaseColorTexture;
+		if (!BakeTextures(InMetaHumanCharacter, FaceTextures, BodyBaseColorTexture, InTempAssetFolderPath, bInBakeMakeup))
+		{
+			return false;
+		}
+
+		// Write the Face Textures
+		for (const TPair<EFaceTextureType, FImage>& FaceTexturePair : FaceTextures)
+		{
+			const EFaceTextureType TextureType = FaceTexturePair.Key;
+			const FImage& FaceTextureImage = FaceTexturePair.Value;
+
+			const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
+			const FString OutFileName = InMapsFolder / TextureTypeName;
+			if (!WriteImageToArchiveAsPng(FaceTextureImage, OutFileName, InArchiveWriter))
+			{
+				return false;
+			}
+		}
+
+		// Write the Body texture
+		const FString BodyTextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Body_Basecolor));
+		const FString OutFileName = InMapsFolder / BodyTextureTypeName;
+		if (!WriteImageToArchiveAsPng(BodyBaseColorTexture, OutFileName, InArchiveWriter))
+		{
+			return false;
+		}
+
+		return true;
+	}
+	
 	static bool ExportUnmodifiedTextures(FZipArchiveWriter& ArchiveWriter, FString MapsFolder, FString DCCRootPath)
 	{
 		auto AddSourceTextureToArchive = [&ArchiveWriter](const FString& TextureTypeName, UTexture2D* Texture) -> bool
@@ -444,8 +597,8 @@ namespace UE::MetaHuman
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_GenerateThumbnail", "Failed to generate thumbnail"));
 		return false;
 	}
-
-	static bool ExportChracterForDCC(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEditorDCCExportParameters& InExportParams)
+	
+	static bool ExportChracterForDCC(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEditorDCCExportParameters& InExportParams)
 	{
 		const FString AbsPluginContentDir = FPaths::ConvertRelativePathToFull(IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir());
 		const FString DCCRootPath = AbsPluginContentDir / TEXT("Optional/DCC");
@@ -476,7 +629,7 @@ namespace UE::MetaHuman
 		// The zip writer closes the file handle
 		FZipArchiveWriter ArchiveWriter(ArchiveFile);
 
-		FScopedSlowTask ExportDCCTask(6, LOCTEXT("DCCExport_ExportCharacterTaskMessage", "Exporting MetaHuman Character asset for DCC"));
+		FScopedSlowTask ExportDCCTask(5, LOCTEXT("DCCExport_ExportCharacterTaskMessage", "Exporting MetaHuman Character asset for DCC"));
 		ExportDCCTask.MakeDialog();
 
 		// Face and body DNA
@@ -492,22 +645,12 @@ namespace UE::MetaHuman
 			return false;
 		}
 		ExportDCCTask.EnterProgressFrame();
-
-		// Body color texture needs to be baked
+		
+		if (!UE::MetaHuman::ExportBakedTextures(InMetaHumanCharacter, ArchiveWriter, MapsFolder, TempAssetFolderPath, InExportParams.bBakeFaceMakeup))
 		{
-			FImage BodyColorImage;
-			if (!FMetaHumanCharacterEditorDCCExport::BakeBodyColorToImage(InMetaHumanCharacter, TempAssetFolderPath, CharacterName, BodyColorImage))
-			{
-				return false;
-			}
-
-			const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Body_Basecolor));
-			const FString OutFileName = MapsFolder / TextureTypeName;
-			if (!UE::MetaHuman::WriteImageToArchiveAsPng(BodyColorImage, OutFileName, ArchiveWriter))
-			{
-				return false;
-			}
+			return false;
 		}
+
 		ExportDCCTask.EnterProgressFrame();
 
 		if (!UE::MetaHuman::ExportUnmodifiedTextures(ArchiveWriter, MapsFolder, DCCRootPath))
@@ -550,103 +693,6 @@ void FMetaHumanCharacterEditorDCCExport::ExportChracterForDCC(TNotNull<UMetaHuma
 	const FText FailureMessageText = LOCTEXT("CharacterDCCExportFailed", "MetaHuman Character DCC export failed");
 
 	FMetaHumanCharacterEditorBuild::ReportMessageLogErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
-}
-
-bool FMetaHumanCharacterEditorDCCExport::BakeBodyColorToImage(
-	TNotNull<const UMetaHumanCharacter*> Character,
-	const FString& TempAssetFolderPath,
-	const FString& CharacterName,
-	FImage& BodyColorImage)
-{
-	// Load TG instance from TG_DCC
-	UTextureGraphInstance* BodyTextureGraph = LoadObject<UTextureGraphInstance>(nullptr, TEXT("/Script/Engine.TextureGraphInstance'/" UE_PLUGIN_NAME "/TextureGraphs/TGI_Body.TGI_Body'"));
-	if (!BodyTextureGraph)
-	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoBodyTextureGraph", "No Texture Graph for baking the body is assigned to the pipeline"));
-		return false;
-	}
-	UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(BodyTextureGraph, nullptr);
-
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	UMaterialInstanceConstant* BodyPreviewMaterialInstance = MetaHumanCharacterEditorSubsystem->TryGetBodyMaterialInstance(Character);
-	if (!BodyPreviewMaterialInstance)
-	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoBodyMaterial", "Failed to retrieve body material"));
-		return false;
-	}
-
-	// set the body material instance as input to the TG
-	FVarArgument* Argument = TextureGraphInstance->InputParams.VarArguments.Find(TEXT("Material"));
-	if (!BodyPreviewMaterialInstance)
-	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_InvalidTGInput", "No Material input property for the body Texture Graph"));
-		return false;
-	}
-	FTG_Material MaterialValue;
-	MaterialValue.AssetPath = BodyPreviewMaterialInstance->GetPathName();
-	Argument->Var.SetAs(MaterialValue);
-
-	// find the output of the TG
-	const FName OutBaseColorName = TEXT("Out_BaseColor");
-	FTG_OutputSettings* OutputSettings = nullptr;
-	for (TPair<FTG_Id, FTG_OutputSettings>& Pair : TextureGraphInstance->OutputSettingsMap)
-	{
-		// The Texture Graph team has provided us with this temporary workaround to get the 
-		// output parameter name.
-		//
-		// The hardcoded constant will be removed when a proper solution is available.
-		const int32 PinIndex = 3;
-		const FTG_Id PinId(Pair.Key.NodeIdx(), PinIndex);
-
-		if (TextureGraphInstance->Graph()->GetParamName(PinId) == OutBaseColorName)
-		{
-			OutputSettings = &Pair.Value;
-			break;
-		}
-	}
-	if (!OutputSettings)
-	{
-		const FText Message = FText::Format(
-			LOCTEXT("DCCExportFailure_NoValidTGOutput", "No output in body Texture Graph named {0}."),
-			FText::FromName(OutBaseColorName));
-
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-		return false;
-	}
-
-	// Set temp output folder 
-	OutputSettings->FolderPath = *TempAssetFolderPath;
-	OutputSettings->BaseName = *(CharacterName + TEXT("_BakedBodySkin"));
-	// Get a path to the generated texture
-	const FString PackageName = OutputSettings->FolderPath.ToString() / OutputSettings->BaseName.ToString();
-	const FString AssetPath = FString::Format(TEXT("{0}.{1}"), { PackageName, OutputSettings->BaseName.ToString() });
-	TSoftObjectPtr<UTexture> GeneratedTexture = TSoftObjectPtr<UTexture>(FSoftObjectPath(AssetPath));
-
-	// export the TG textures
-	const bool bOverwriteTextures = true;
-	const bool bSave = false;
-	const bool bExportAll = false;
-	UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(TextureGraphInstance, bOverwriteTextures, bSave, bExportAll);
-	Task->ActivateBlocking(nullptr);
-
-	if (UTexture2D* ActualTexture = CastChecked<UTexture2D>(GeneratedTexture.Get()))
-	{
-		// TODO: do not prompt for saving
-		//ActualTexture->SetFlags(RF_Transient);
-
-		if (!FImageUtils::GetTexture2DSourceImage(ActualTexture, BodyColorImage))
-		{
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_InvalidGeneratedTexture", "No source data for the generated baked body texture"));
-			return false;
-		}
-	}
-	else
-	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoGeneratedTexture", "Failed to generate baked body texture"));
-		return false;
-	}
-
-	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

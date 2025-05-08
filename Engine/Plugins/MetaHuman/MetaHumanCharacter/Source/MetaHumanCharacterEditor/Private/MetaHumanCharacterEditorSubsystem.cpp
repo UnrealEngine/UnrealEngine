@@ -1340,20 +1340,24 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 	return true;
 }
 
-UMaterialInstanceConstant* UMetaHumanCharacterEditorSubsystem::TryGetBodyMaterialInstance(TNotNull<const UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial)
 {
-	// Create instance of body material and set params
-	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable);
+	OutFaceMaterials = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable);	
+	OutBodyMaterial = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable);
 
-	// Update the Body Material Parameters to match the current skin settings
-	FMetaHumanCharacterFaceMaterialSet FaceMaterialSet;
+	FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(OutFaceMaterials, InCharacter->SynthesizedFaceTextures);
+	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(OutFaceMaterials, OutBodyMaterial, InCharacter->SkinSettings);
+	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Foundation);
+	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Eyes);
+	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Blush);
+	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(OutFaceMaterials, InCharacter->MakeupSettings.Lips);
+
+	// Update the Body Material Parameters to match
 	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InCharacter->SkinSettings.Skin,
-		FaceTextureSynthesizer,
-		InCharacter->BodyTextures,
-		FaceMaterialSet,
-		BodyPreviewMaterialInstance);
-
-	return UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, GetTransientPackage());
+																	   FaceTextureSynthesizer,
+																	   InCharacter->BodyTextures,
+																	   OutFaceMaterials,
+																	   OutBodyMaterial);
 }
 
 UMaterialInterface* UMetaHumanCharacterEditorSubsystem::GetTranslucentClothingMaterial() const

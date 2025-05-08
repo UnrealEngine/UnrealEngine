@@ -550,7 +550,10 @@ public:
 	 */
 	bool CanBuildMetaHuman(TNotNull<const UMetaHumanCharacter*> InCharacter, FText& OutErrorMessage);
 
-	[[nodiscard]] class UMaterialInstanceConstant* TryGetBodyMaterialInstance(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	/**
+	 * Obatin a copy of the face and body materials used by the character
+	 */
+	void GetMaterialSetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, FMetaHumanCharacterFaceMaterialSet& OutFaceMaterials, UMaterialInstanceDynamic*& OutBodyMaterial);
 
 	/** Returns the material to apply to clothing when it should be translucent */
 	class UMaterialInterface* GetTranslucentClothingMaterial() const;
