@@ -9,13 +9,41 @@
 #include "MetasoundVertex.h"
 #include "HarmonixMetasound/Common.h"
 #include "HarmonixMetasound/DataTypes/MusicTransport.h"
+#include "HarmonixMetasound/Nodes/TransportToTriggerNode.h"
 
 #define LOCTEXT_NAMESPACE "HarmonixMetaSound"
 
-namespace HarmonixMetasound
+namespace HarmonixMetasound::Nodes::TransportToTriggerNode
 {
 	using namespace Metasound;
 	
+	const FNodeClassName& GetClassName()
+	{
+		static const FNodeClassName ClassName { HarmonixNodeNamespace, TEXT("TransportToTrigger"), TEXT("") };
+		return ClassName;
+	}
+
+	int32 GetCurrentMajorVersion()
+	{
+		return 0;
+	}
+
+	namespace Inputs
+	{
+		DEFINE_METASOUND_PARAM_ALIAS(Transport, CommonPinNames::Inputs::Transport);
+	}
+
+	namespace Outputs
+	{
+		DEFINE_METASOUND_PARAM_ALIAS(TransportPrepare, CommonPinNames::Outputs::TransportPrepare);
+		DEFINE_METASOUND_PARAM_ALIAS(TransportPlay, CommonPinNames::Outputs::TransportPlay);
+		DEFINE_METASOUND_PARAM_ALIAS(TransportPause, CommonPinNames::Outputs::TransportPause);
+		DEFINE_METASOUND_PARAM_ALIAS(TransportContinue, CommonPinNames::Outputs::TransportContinue);
+		DEFINE_METASOUND_PARAM_ALIAS(TransportStop, CommonPinNames::Outputs::TransportStop);
+		DEFINE_METASOUND_PARAM_ALIAS(TransportKill, CommonPinNames::Outputs::TransportKill);
+		DEFINE_METASOUND_PARAM_ALIAS(TransportSeek, CommonPinNames::Outputs::TransportSeek);
+	}
+
 	class FTransportToTriggerOperator : public TExecutableOperator<FTransportToTriggerOperator>
 	{
 	public:
@@ -28,6 +56,7 @@ namespace HarmonixMetasound
 			, ContinueOutPin(FTriggerWriteRef::CreateNew(InParams.OperatorSettings))
 			, StopOutPin(FTriggerWriteRef::CreateNew(InParams.OperatorSettings))
 			, KillOutPin(FTriggerWriteRef::CreateNew(InParams.OperatorSettings))
+			, SeekOutPin(FTriggerWriteRef::CreateNew(InParams.OperatorSettings))
 		{
 			Reset(InParams);
 		}
@@ -46,7 +75,8 @@ namespace HarmonixMetasound
 					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::TransportPause)),
 					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::TransportContinue)),
 					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::TransportStop)),
-					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::TransportKill))
+					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::TransportKill)),
+					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(Outputs::TransportSeek))
 				)
 			);
 
@@ -58,8 +88,8 @@ namespace HarmonixMetasound
 			auto InitNodeInfo = []() -> FNodeClassMetadata
 			{
 				FNodeClassMetadata Info;
-				Info.ClassName = { HarmonixNodeNamespace, TEXT("TransportToTrigger"), TEXT("") };
-				Info.MajorVersion = 0;
+				Info.ClassName = GetClassName();
+				Info.MajorVersion = GetCurrentMajorVersion();
 				Info.MinorVersion = 1;
 				Info.DisplayName = METASOUND_LOCTEXT("TransportToTriggerNode_DisplayName", "Music Transport to Trigger");
 				Info.Description = METASOUND_LOCTEXT("TransportToTriggerNode_Description", "Breaks out music transport requests into individual triggers");
@@ -92,6 +122,7 @@ namespace HarmonixMetasound
 			InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(Outputs::TransportContinue), ContinueOutPin);
 			InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(Outputs::TransportStop), StopOutPin);
 			InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(Outputs::TransportKill), KillOutPin);
+			InVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(Outputs::TransportSeek), SeekOutPin);
 		}
 
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
@@ -112,6 +143,7 @@ namespace HarmonixMetasound
 			ContinueOutPin->Reset();
 			StopOutPin->Reset();
 			KillOutPin->Reset();
+			SeekOutPin->Reset();
 		}
 
 		void Execute()
@@ -123,6 +155,7 @@ namespace HarmonixMetasound
 			ContinueOutPin->AdvanceBlock();
 			StopOutPin->AdvanceBlock();
 			KillOutPin->AdvanceBlock();
+			SeekOutPin->AdvanceBlock();
 
 			// if a transport event comes through, pass it to the appropriate output pin
 			const FMusicTransportEventStream::FEventList& TransportEventsThisBlock = TransportInPin->GetTransportEventsInBlock();
@@ -149,6 +182,9 @@ namespace HarmonixMetasound
 				case EMusicPlayerTransportRequest::Kill:
 					KillOutPin->TriggerFrame(Event.SampleIndex);
 					break;
+				case EMusicPlayerTransportRequest::Seek:
+					SeekOutPin->TriggerFrame(Event.SampleIndex);
+					break;
 				default:
 					break;
 				}
@@ -167,6 +203,7 @@ namespace HarmonixMetasound
 		FTriggerWriteRef ContinueOutPin;
 		FTriggerWriteRef StopOutPin;
 		FTriggerWriteRef KillOutPin;
+		FTriggerWriteRef SeekOutPin;
 	};
 
 	using FTransportToTriggerNode = Metasound::TNodeFacade<FTransportToTriggerOperator>;
