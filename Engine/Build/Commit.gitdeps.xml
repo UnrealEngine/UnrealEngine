@@ -89788,6 +89788,7 @@
     <File Name="Engine/Source/Programs/UnrealControls/Resources/ArrowUp.bmp" Hash="8a0f2f6fcf23e76164f1f20ea34868f973b5c22b" />
     <File Name="Engine/Source/Programs/UnrealControls/Resources/XButton.bmp" Hash="e962f9a5882e3086e2649a6c1fba8daa996ea37c" />
     <File Name="Engine/Source/Programs/UnrealFrontend/Resources/Mac/Info.plist" Hash="94e6af22d2f8e9f0717064134b3405c8acfe4708" />
+    <File Name="Engine/Source/Programs/UnrealFrontend/Resources/Windows/UnrealFrontend.ico" Hash="2cd852d777d20df42b2c492bd4f47b48840180d9" />
     <File Name="Engine/Source/Programs/UnrealGameSync/Installer/Icon.ico" Hash="edfb294f4db85e41ff849b3ff353244e2693c53f" />
     <File Name="Engine/Source/Programs/UnrealGameSync/Installer/Installer.wixproj" Hash="6667041d481d9d74c9a3a36804badaf6fc89dde0" />
     <File Name="Engine/Source/Programs/UnrealGameSync/Installer/Product.wxs" Hash="741d6af6155889012eef688a4ece4fa3ae865c75" />
