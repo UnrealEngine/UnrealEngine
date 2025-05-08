@@ -95,7 +95,8 @@ void FRigVMExtendedExecuteContext::Reset()
 	DebugMemoryStorage = FRigVMMemoryStorageStruct();
 
 	CurrentVMMemory.Reset();
-	ExecutionReachedExit().Clear();
+	
+	OnExecutionReachedExitCallback.Reset();
 
 	CachedMemoryHandles.Reset();
 

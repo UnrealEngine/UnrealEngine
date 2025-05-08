@@ -2014,7 +2014,12 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				if(Context.bCurrentlyRunningRootEntry)
 				{
 					StopProfiling(Context);
-					Context.ExecutionReachedExit().Broadcast(Context.CurrentEntryName);
+
+					if (Context.OnExecutionReachedExitCallback)
+					{
+						Context.OnExecutionReachedExitCallback(Context.CurrentEntryName);
+					}
+
 #if WITH_EDITOR					
 					if (RigVMDebugInfo != nullptr)
 					{

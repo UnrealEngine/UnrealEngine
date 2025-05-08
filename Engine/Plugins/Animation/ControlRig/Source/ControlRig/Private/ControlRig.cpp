@@ -923,6 +923,11 @@ bool UControlRig::Execute(const FName& InEventName)
 	
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
+	TGuardValue<TFunction<void(const FName& InEventName)>> OnExecutionReachedExitCallback(ExtendedExecuteContext.OnExecutionReachedExitCallback, TFunction<void(const FName & InEventName)>([this](const FName& InEventName)
+		{
+			HandleExecutionReachedExit(InEventName);
+		}));
+
 	FControlRigExecuteContext& PublicContext = ExtendedExecuteContext.GetPublicDataSafe<FControlRigExecuteContext>();
 
 #if WITH_EDITOR
@@ -3688,8 +3693,6 @@ void UControlRig::PostInitInstance(URigVMHost* InCDO)
 	
 	Context.SetContextPublicDataStruct(FControlRigExecuteContext::StaticStruct());
 
-	Context.ExecutionReachedExit().RemoveAll(this);
-	Context.ExecutionReachedExit().AddUObject(this, &UControlRig::HandleExecutionReachedExit);
 	UpdateVMSettings();
 
 	// set up the hierarchy

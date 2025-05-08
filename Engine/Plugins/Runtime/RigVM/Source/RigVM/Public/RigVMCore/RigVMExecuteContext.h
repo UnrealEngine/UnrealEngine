@@ -865,8 +865,18 @@ struct FRigVMExtendedExecuteContext
 
 	/** Bindable event for external objects to be notified when the VM reaches an Exit Operation */
 	DECLARE_EVENT_OneParam(URigVM, FExecutionReachedExitEvent, const FName&);
+	UE_DEPRECATED(5.6, "OnExecutionReachedExit has been deprecated, please use OnExecutionReachedExitCallback.")
 	FExecutionReachedExitEvent OnExecutionReachedExit;
-	FExecutionReachedExitEvent& ExecutionReachedExit() { return OnExecutionReachedExit; }
+	UE_DEPRECATED(5.6, "OnExecutionReachedExit has been deprecated, please use OnExecutionReachedExitCallback.")
+	FExecutionReachedExitEvent& ExecutionReachedExit() 
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return OnExecutionReachedExit; 
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	/** Callback for external objects to be notified when the VM reaches an Exit Operation */
+	TFunction<void(const FName& EventName)> OnExecutionReachedExitCallback;
 
 	TArray<FRigVMInstructionSetExecuteState> LazyBranchExecuteState;
 	TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;

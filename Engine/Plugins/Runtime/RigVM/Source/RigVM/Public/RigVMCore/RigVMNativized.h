@@ -185,7 +185,10 @@ protected:
 	{
 		if(Context.EntriesBeingExecuted.Num() == 1)
 		{
-			Context.ExecutionReachedExit().Broadcast(Context.GetPublicData<>().GetEventName());
+			if (Context.OnExecutionReachedExitCallback)
+			{
+				Context.OnExecutionReachedExitCallback(Context.GetPublicData<>().GetEventName());
+			}
 		}
 		Context.GetPublicDataSafe<>().NumExecutions++;
 	}

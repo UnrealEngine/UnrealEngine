@@ -210,11 +210,6 @@ void URigVMHost::BeginDestroy()
 	DebugInfo.Reset();
 #endif
 
-	if (RigVMExtendedExecuteContext != nullptr)
-	{
-		RigVMExtendedExecuteContext->ExecutionReachedExit().RemoveAll(this);
-	}
-
 #if WITH_EDITORONLY_DATA
 	if (VMSnapshotBeforeExecution)
 	{
@@ -525,6 +520,11 @@ bool URigVMHost::Execute(const FName& InEventName)
 	
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
+	TGuardValue<TFunction<void(const FName& InEventName)>> OnExecutionReachedExitCallback(ExtendedExecuteContext.OnExecutionReachedExitCallback, TFunction<void(const FName & InEventName)>([this](const FName& InEventName)
+		{
+			HandleExecutionReachedExit(InEventName);
+		}));
+
 	FRigVMExecuteContext& PublicContext = ExtendedExecuteContext.GetPublicData<>();
 	PublicContext.SetDeltaTime(DeltaTime);
 	PublicContext.SetAbsoluteTime(AbsoluteTime);
@@ -680,7 +680,7 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 	}
 
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
-	
+
 	static constexpr TCHAR InvalidatedVMFormat[] = TEXT("%s: Invalidated VM - aborting execution.");
 	if(VM->IsNativized())
 	{
@@ -989,7 +989,7 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 			VM->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 			VM->MarkAsGarbage();
 			VM = NewObject<URigVM>(this, InNativizedClass, TEXT("RigVM_NVMB"), PreviousFlags);
-			GetRigVMExtendedExecuteContext().ExecutionReachedExit().AddUObject(this, &URigVMHost::HandleExecutionReachedExit);
+
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 			ProfilingRunsLeft = 0;
 			AccumulatedCycles = 0;
@@ -1078,9 +1078,6 @@ void URigVMHost::PostInitInstance(URigVMHost* InCDO)
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
 	ExtendedExecuteContext.SetContextPublicDataStruct(GetPublicContextStruct());
-
-	ExtendedExecuteContext.ExecutionReachedExit().RemoveAll(this);
-	ExtendedExecuteContext.ExecutionReachedExit().AddUObject(this, &URigVMHost::HandleExecutionReachedExit);
 
 #if WITH_EDITOR
 	ExtendedExecuteContext.GetPublicData<>().SetLog(RigVMLog); // may be nullptr
