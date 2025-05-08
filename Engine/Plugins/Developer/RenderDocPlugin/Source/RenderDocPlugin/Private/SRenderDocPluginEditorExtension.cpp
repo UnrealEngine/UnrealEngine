@@ -37,7 +37,7 @@ public:
 	/** Widget constructor */
 	void Construct(const FArguments& Args)
 	{
-		FSlateIcon IconBrush = FSlateIcon(FRenderDocPluginStyle::Get()->GetStyleSetName(), "RenderDocPlugin.CaptureFrameIcon");
+		FSlateIcon IconBrush = FSlateIcon(FRenderDocPluginStyle::Get()->GetStyleSetName(), "RenderDocPlugin.CaptureFrame");
 		
 		ChildSlot
 		[
@@ -45,10 +45,10 @@ public:
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Bottom)
 			.ContentPadding(FMargin(1.0f))
-			.ToolTipText(FRenderDocPluginCommands::Get().CaptureFrameCommand->GetDescription())
+			.ToolTipText(FRenderDocPluginCommands::Get().CaptureFrame->GetDescription())
 			.OnClicked_Lambda([this]() 
 				{ 
-					FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FRenderDocPluginCommands::Get().CaptureFrameCommand)->Execute();
+					FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FRenderDocPluginCommands::Get().CaptureFrame)->Execute();
 					return(FReply::Handled()); 
 				})
 			[
@@ -125,7 +125,7 @@ void FRenderDocPluginEditorExtension::Initialize(FRenderDocPluginModule* ThePlug
 		check(FPlayWorldCommands::GlobalPlayWorldActions.IsValid());
 
 		//Register the editor hotkeys
-		FPlayWorldCommands::GlobalPlayWorldActions->MapAction(FRenderDocPluginCommands::Get().CaptureFrameCommand,
+		FPlayWorldCommands::GlobalPlayWorldActions->MapAction(FRenderDocPluginCommands::Get().CaptureFrame,
 			FExecuteAction::CreateLambda([]()
 		{
 			FRenderDocPluginModule& PluginModule = FModuleManager::GetModuleChecked<FRenderDocPluginModule>("RenderDocPlugin");
@@ -148,17 +148,8 @@ void FRenderDocPluginEditorExtension::ExtendToolbar()
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
 	
 	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
-	FToolMenuEntry& Entry = RightSection.AddMenuEntry(
-		"RenderDocButton",
-		FText::GetEmpty(),
-		FRenderDocPluginCommands::Get().CaptureFrameCommand->GetDescription(),
-		FSlateIcon(FRenderDocPluginStyle::Get()->GetStyleSetName(), "RenderDocPlugin.CaptureFrameIcon"),
-		FUIAction(FExecuteAction::CreateLambda([]
-		{
-			FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FRenderDocPluginCommands::Get().CaptureFrameCommand)->Execute();
-		}))
-	);
-	
+	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FRenderDocPluginCommands::Get().CaptureFrame);
+	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
 	Entry.InsertPosition.Position = EToolMenuInsertType::First;
 }
 
