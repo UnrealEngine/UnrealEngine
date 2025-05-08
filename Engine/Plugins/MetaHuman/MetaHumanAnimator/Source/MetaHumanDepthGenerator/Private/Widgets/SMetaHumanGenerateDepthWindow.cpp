@@ -104,6 +104,7 @@ TOptional<TStrongObjectPtr<UMetaHumanGenerateDepthWindowOptions>> SMetaHumanGene
 	Options->AssetName = GetDirectoryName();
 	Options->PackagePath.Path = GetDefaultPackagePath();
 	Options->ImageSequenceRootPath = GetDefaultStoragePath();
+	Options->ReferenceCameraCalibration = GetDefaultCameraCalibration();
 
 	DetailsView->SetObject(Options.Get(), true);
 
@@ -136,6 +137,16 @@ FDirectoryPath SMetaHumanGenerateDepthWindow::GetDefaultStoragePath()
 FString SMetaHumanGenerateDepthWindow::GetDirectoryName()
 {
 	return CaptureData->GetName() + TEXT("_DepthSequence");
+}
+
+TObjectPtr<UCameraCalibration> SMetaHumanGenerateDepthWindow::GetDefaultCameraCalibration()
+{
+	if (CaptureData->CameraCalibrations.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	return IsValid(CaptureData->CameraCalibrations[0]) ? CaptureData->CameraCalibrations[0] : nullptr;
 }
 
 TSharedRef<SWidget> SMetaHumanGenerateDepthWindow::GenerateWarningMessageIfNeeded() const

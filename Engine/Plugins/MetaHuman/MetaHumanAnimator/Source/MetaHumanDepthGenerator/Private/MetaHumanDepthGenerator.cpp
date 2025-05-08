@@ -296,6 +296,22 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 	return MakeValue(MoveTemp(DepthCameraCalibration));
 }
 
+TObjectPtr<UCameraCalibration> DuplicateReferenceAsset(TObjectPtr<UCameraCalibration> InReferenceAsset, const FString& InPackagePath, const FString& InSuffix)
+{
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+	FString OriginalName = InReferenceAsset->GetOutermost()->GetName();
+	FString TargetName;
+	FString TargetPackageName;
+
+	FString Suffix = OriginalName.EndsWith(InSuffix) ? TEXT("") : InSuffix;
+
+	AssetTools.CreateUniqueAssetName(OriginalName, Suffix, TargetPackageName, TargetName);
+
+	// Duplicate the asset.
+	return static_cast<UCameraCalibration*>(AssetTools.DuplicateAsset(TargetName, InPackagePath, InReferenceAsset.Get()));
+}
+
 bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const FString& InPackagePath, TObjectPtr<UCameraCalibration> OutCalibrationAsset)
 {
 	const FString ObjectName = InCameraCalibration.CameraType == FCameraCalibration::Depth ?
@@ -452,8 +468,10 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Provided image sequences are invalid"));
 		return false;
 	}
+
+	TObjectPtr<UCameraCalibration> ReferenceCameraCalibration;
 	
-	if (!InOptions->CameraCalibrationOverride)
+	if (!InOptions->ReferenceCameraCalibration)
 	{
 		if (InFootageCaptureData->CameraCalibrations.IsEmpty())
 		{
@@ -461,17 +479,20 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 			return false;
 		}
 
-		if (!IsValid(InFootageCaptureData->CameraCalibrations[0]))
-		{
-			UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Provided calibration is invalid"));
-			return false;
-		}
+		ReferenceCameraCalibration = InFootageCaptureData->CameraCalibrations[0];
+	}
+	else
+	{
+		ReferenceCameraCalibration = InOptions->ReferenceCameraCalibration;
+	}
 
-		// No need to override, only reusing the variable
-		InOptions->CameraCalibrationOverride = InFootageCaptureData->CameraCalibrations[0];
+	if (!IsValid(ReferenceCameraCalibration))
+	{
+		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Provided calibration is invalid"));
+		return false;
 	}
 	
-	const int32 CameraCalibrationCount = InOptions->CameraCalibrationOverride->CameraCalibrations.Num();
+	const int32 CameraCalibrationCount = ReferenceCameraCalibration->CameraCalibrations.Num();
 	if (CameraCalibrationCount < 2)
 	{
 		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Depth generation requires one Camera Calibration per camera in the stereo pair. Expecting 2, found %d"), CameraCalibrationCount);
@@ -502,7 +523,7 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	FDepthGenerator DepthGenerator(MoveTemp(Parameters));
 
 	TValueOrError<FCameraCalibration, FDepthGenerator::EDepthGenerationError> Result =
-		DepthGenerator.RunGenerateDepthImagesPipeline(InFootageCaptureData, InOptions->CameraCalibrationOverride);
+		DepthGenerator.RunGenerateDepthImagesPipeline(InFootageCaptureData, ReferenceCameraCalibration);
 
 	if (Result.HasError())
 	{
@@ -515,6 +536,9 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	FCameraCalibration DepthCalibration = Result.StealValue();
 	const FString PackagePath = InOptions->PackagePath.Path;
 	const FString DepthAssetName = InOptions->AssetName;
+
+	// Each camera has to have a depth image sequence.
+	InFootageCaptureData->DepthSequences.Empty();
 
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	UImgMediaSource* DepthImageSequence = Cast<UImgMediaSource>(AssetTools.CreateAsset(DepthAssetName, PackagePath, UImgMediaSource::StaticClass(), nullptr));
@@ -529,19 +553,19 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 	DepthImageSequence->FrameRateOverride = InFootageCaptureData->ImageSequences[0]->FrameRateOverride;
 	DepthImageSequence->StartTimecode = InFootageCaptureData->ImageSequences[0]->StartTimecode;
 
-	// Each camera has to have a depth image sequence.
-	InFootageCaptureData->DepthSequences.Empty();
 	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
 	InFootageCaptureData->DepthSequences.Add(DepthImageSequence);
 
-	bool bCreateCalibrationAssetResult = UE::MetaHuman::Private::CreateCalibrationAsset(DepthCalibration, PackagePath, InOptions->CameraCalibrationOverride);
+	TObjectPtr<UCameraCalibration> DuplicatedCameraCalibration = DuplicateReferenceAsset(ReferenceCameraCalibration, PackagePath, InOptions->GeneratedCameraCalibrationSuffix);
+
+	bool bCreateCalibrationAssetResult = UE::MetaHuman::Private::CreateCalibrationAsset(DepthCalibration, PackagePath, DuplicatedCameraCalibration);
 	if (!bCreateCalibrationAssetResult)
 	{
 		return false;
 	}
 
 	InFootageCaptureData->CameraCalibrations.Empty();
-	InFootageCaptureData->CameraCalibrations.Add(InOptions->CameraCalibrationOverride);
+	InFootageCaptureData->CameraCalibrations.Add(DuplicatedCameraCalibration);
 
 	return true;
 }

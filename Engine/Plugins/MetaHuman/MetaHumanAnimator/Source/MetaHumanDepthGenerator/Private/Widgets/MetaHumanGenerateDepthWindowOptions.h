@@ -35,28 +35,38 @@ public:
 	bool bShouldCompressDepthFiles = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
-	TObjectPtr<UCameraCalibration> CameraCalibrationOverride = nullptr;
+	TObjectPtr<UCameraCalibration> ReferenceCameraCalibration = nullptr;
 
+	/* Suffix that will be appended to the Reference Camera Calibration asset name for the UCameraCalibration asset created as a result of depth generation */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
+	FString GeneratedCameraCalibrationSuffix = TEXT("_Generated");
+
+	/* 
+	The minimum cm from the camera expected for valid depth information.
+	Depth information closer than this will be ignored to help filter out noise.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options",
 			  meta = (Units="Centimeters",
-					  ToolTip = "The minimum cm from the camera expected for valid depth information.\n Depth information closer than this will be ignored to help filter out noise.",
 					  ClampMin = "0.0", ClampMax = "200.0",
 					  UIMin = "0.0", UIMax = "200.0"))
 	float MinDistance = 10.0;
 
+	/* 
+	The maximum cm from the camera expected for valid depth information.
+	Depth information beyond this will be ignored to help filter out noise.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options",
 			  meta = (Units="Centimeters",
-					  ToolTip = "The maximum cm from the camera expected for valid depth information.\n Depth information beyond this will be ignored to help filter out noise.",
 					  ClampMin = "0.0", ClampMax = "200.0",
 					  UIMin = "0.0", UIMax = "200.0"))
 	float MaxDistance = 25.0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options",
-			  meta = (ToolTip = "Precision of the calculated depth data. Full precision is more accurate, but requires more disk space to store."))
+	/* Precision of the calculated depth data. Full precision is more accurate, but requires more disk space to store. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options")
 	EMetaHumanCaptureDepthPrecisionType DepthPrecision = EMetaHumanCaptureDepthPrecisionType::Eightieth;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options",
-			  meta = (ToolTip = "Resolution scaling applied to the calculated depth data. Full resolution is more accurate, but requires more disk space to store."))
+	/* Resolution scaling applied to the calculated depth data. Full resolution is more accurate, but requires more disk space to store. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Depth Options")
 	EMetaHumanCaptureDepthResolutionType DepthResolution = EMetaHumanCaptureDepthResolutionType::Full;
 
 private:

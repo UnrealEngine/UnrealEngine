@@ -31,6 +31,7 @@ private:
 	FString GetDefaultPackagePath();
 	FDirectoryPath GetDefaultStoragePath();
 	FString GetDirectoryName();
+	TObjectPtr<UCameraCalibration> GetDefaultCameraCalibration();
 
 	TSharedRef<SWidget> GenerateWarningMessageIfNeeded() const;
 
