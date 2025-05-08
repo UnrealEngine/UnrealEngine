@@ -179,7 +179,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 		// Danny TODO This is probably redundant unless we support runtime switching of the space
 		InitSimulationSpace(SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
 		SimulationSpaceData.LinearVelocity = SimulationSpaceSettings.ExternalLinearVelocity;
-		SimulationSpaceData.AngularVelocity = SimulationSpaceSettings.ExternalAngularVelocity;
+		SimulationSpaceData.AngularVelocity = FMath::DegreesToRadians(SimulationSpaceSettings.ExternalAngularVelocity);
 		return SimulationSpaceData;
 	}
 
@@ -317,7 +317,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	}
 
 	SimulationSpaceData.LinearVelocity += SimulationSpaceSettings.ExternalLinearVelocity;
-	SimulationSpaceData.AngularVelocity += SimulationSpaceSettings.ExternalAngularVelocity;
+	SimulationSpaceData.AngularVelocity += FMath::DegreesToRadians(SimulationSpaceSettings.ExternalAngularVelocity);
 
 	// Transform world-space motion into simulation space Danny TODO note that this matches the code
 	// in RBAN, and is doing what the interface requires (i.e. movement of the space in the space of

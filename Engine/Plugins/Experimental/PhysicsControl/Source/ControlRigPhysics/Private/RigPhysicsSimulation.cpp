@@ -1393,6 +1393,10 @@ void FRigPhysicsSimulation::UpdateControlPrePhysics(
 					SolverSettings, ComponentSpaceAnimTargetTM);
 				TargetTM = TargetTM * SimSpaceAnimTargetTM;
 			}
+			else
+			{
+				TargetTM = ConvertComponentSpaceTransformToSimSpace(SolverSettings, TargetTM);
+			}
 
 			Constraint->SetLinearDrivePositionTarget(TargetTM.GetTranslation());
 			Constraint->SetAngularDrivePositionTarget(TargetTM.GetRotation());

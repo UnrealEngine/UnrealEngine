@@ -390,7 +390,7 @@ struct FRigPhysicsSimulationSpaceSettings
 	// Additional angular velocity that is added to the component angular velocity. This can be used
 	// to make the simulation act as if the actor is rotating even when it is not. E.g., to apply
 	// physics to a character on a podium as the camera rotates around it, to emulate the podium
-	// itself rotating. Vector is in world space. Units are rad/s.
+	// itself rotating. Vector is in world space. Units are deg/s.
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FVector ExternalAngularVelocity = FVector::ZeroVector;
 };

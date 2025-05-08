@@ -171,8 +171,10 @@ public:
 	struct FSimulationSpaceData
 	{
 		FVector LinearVelocity;
+		// Angular velocity is in rad/s
 		FVector AngularVelocity;
 		FVector LinearAcceleration;
+		// Angular acceleration is in rad/s/s
 		FVector AngularAcceleration;
 		FVector Gravity;
 	};
