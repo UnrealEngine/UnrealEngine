@@ -79,11 +79,13 @@ bool FActorPickerModeModule::IsInActorPickingMode() const
 
 FEditorModeTools* FActorPickerModeModule::GetLevelEditorModeManager()
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor();
-	if (FirstLevelEditor.IsValid())
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
-		return &FirstLevelEditor->GetEditorModeManager();
+		TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule->GetFirstLevelEditor();
+		if (FirstLevelEditor.IsValid())
+		{
+			return &FirstLevelEditor->GetEditorModeManager();
+		}
 	}
 
 	return nullptr;
