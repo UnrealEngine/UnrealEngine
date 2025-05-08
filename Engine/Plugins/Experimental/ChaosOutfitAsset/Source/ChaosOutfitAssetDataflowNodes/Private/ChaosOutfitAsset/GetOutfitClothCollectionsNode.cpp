@@ -11,6 +11,7 @@ FChaosGetOutfitClothCollectionsNode::FChaosGetOutfitClothCollectionsNode(const U
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Outfit);
+	RegisterInputConnection(&LodIndex);
 	RegisterOutputConnection(&Outfit, &Outfit);
 	RegisterOutputConnection(&ClothCollections);
 	RegisterOutputConnection(&NumLods);
@@ -34,12 +35,13 @@ void FChaosGetOutfitClothCollectionsNode::Evaluate(UE::Dataflow::FContext& Conte
 			SetValue(Context, OutOutfit, &Outfit);
 		}
 
-		const int32 OutNumLods = (LodIndex == INDEX_NONE) ? OutOutfit->GetNumLods() : FMath::Min(1, OutOutfit->GetNumLods());
+		const int32 InLODIndex = GetValue(Context, &LodIndex);
+		const int32 OutNumLods = (InLODIndex == INDEX_NONE) ? OutOutfit->GetNumLods() : FMath::Min(1, OutOutfit->GetNumLods());
 		const int32 OutNumPieces = OutOutfit->GetPieces().Num();
 
 		TArray<FManagedArrayCollection> OutClothCollections;
 		OutClothCollections.Reserve(OutNumLods * OutNumPieces);
-		for (const TSharedRef<const FManagedArrayCollection>& ClothCollection : OutOutfit->GetClothCollections(LodIndex))
+		for (const TSharedRef<const FManagedArrayCollection>& ClothCollection : OutOutfit->GetClothCollections(InLODIndex))
 		{
 			OutClothCollections.Emplace(*ClothCollection);
 		}

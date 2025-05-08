@@ -35,6 +35,13 @@ public:
 		return OutfitCollection;
 	}
 
+#if WITH_EDITORONLY_DATA
+	TObjectPtr<const UChaosOutfit> GetOutfit() const
+	{
+		return Outfit;
+	}
+#endif
+
 private:
 	//~ Begin UChaosClothAssetBase interface
 	UE_API virtual bool HasValidClothSimulationModels() const override;

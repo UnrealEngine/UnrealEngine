@@ -34,7 +34,7 @@ private:
 	TArray<FManagedArrayCollection> ClothCollections;
 
 	/** The LOD to output in the cloth collections array. Set to -1 to output all LODs */
-	UPROPERTY(EditAnywhere, Category = "Get Outfit Cloth Collections", DisplayName = "LOD Index", Meta = (UIMin = -1))
+	UPROPERTY(EditAnywhere, Category = "Get Outfit Cloth Collections", DisplayName = "LOD Index", Meta = (UIMin = -1, DataflowInput))
 	int32 LodIndex = -1;
 
 	/** The number of LODs output in the cloth collections array. */

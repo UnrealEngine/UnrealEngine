@@ -3,6 +3,7 @@
 #include "ChaosOutfitAsset/ClothAssetAnyType.h"
 #include "ChaosOutfitAsset/FilterSizedOutfitNode.h"
 #include "ChaosOutfitAsset/GetClothAssetNode.h"
+#include "ChaosOutfitAsset/GetOrMakeOutfitFromAssetNode.h"
 #include "ChaosOutfitAsset/GetOutfitAssetNode.h"
 #include "ChaosOutfitAsset/GetOutfitBodyPartsNode.h"
 #include "ChaosOutfitAsset/GetOutfitClothCollectionsNode.h"
@@ -40,6 +41,7 @@ namespace UE::Chaos::OutfitAsset
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosGetOutfitClothCollectionsNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosGetOutfitRBFInterpolationDataNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetFilterSizedOutfitNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetGetOrMakeOutfitFromAssetNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMakeOutfitNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMakeSizedOutfitNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMergeOutfitsNode);
