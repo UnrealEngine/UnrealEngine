@@ -992,7 +992,11 @@ void FBasePoseCopier::CopyPoseFromSource(
 	FIKRigLogger& Log)
 {
 	// check if we need to rebuild the cached bone mapping
-	if (SourceToTargetBoneIndexMap.IsEmpty() || InRootBoneToCopy != RootBoneToCopy)
+	// cache is invalid if: map is empty, source/target skel mesh swapped or root bone swapped
+	if (SourceToTargetBoneIndexMap.IsEmpty() ||
+		SourceSkeletalMesh != InSourceSkeleton.SkeletalMesh ||
+		TargetSkeletalMesh != InTargetSkeleton.SkeletalMesh ||
+		RootBoneToCopy != InRootBoneToCopy)
 	{
 		Initialize(InRootBoneToCopy, InSourceSkeleton, InTargetSkeleton, Log);
 	}
@@ -1039,6 +1043,10 @@ void FBasePoseCopier::Initialize(
 {
 	// store the root bone we initialized with
 	RootBoneToCopy = InRootBoneToCopy;
+
+	// store the skeletal meshes we initialized with
+	SourceSkeletalMesh = InSourceSkeleton.SkeletalMesh;
+	TargetSkeletalMesh = InTargetSkeleton.SkeletalMesh;
 
 	// find the roots to copy from
 	const int32 SourceRootBoneToCopyIndex = RootBoneToCopy == NAME_None ? 0 : InSourceSkeleton.FindBoneIndexByName(RootBoneToCopy);

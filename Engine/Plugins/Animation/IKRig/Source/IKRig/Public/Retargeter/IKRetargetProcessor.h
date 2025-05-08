@@ -349,6 +349,10 @@ private:
 
 	// the bone to start copying from (includes all children recursive)
 	FName RootBoneToCopy = NAME_None;
+
+	// the skeletal meshes that were used to build the bone mapping
+	const USkeletalMesh* SourceSkeletalMesh = nullptr;
+	const USkeletalMesh* TargetSkeletalMesh = nullptr;
 };
 
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
