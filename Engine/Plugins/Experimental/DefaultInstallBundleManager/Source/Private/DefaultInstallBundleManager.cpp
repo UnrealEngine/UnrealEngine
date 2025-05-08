@@ -1843,6 +1843,20 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 		}
 	}
 
+	if (BundleInfo.bMountedOnDemandTocs)
+	{
+		BundleInfo.bMountedOnDemandTocs = false;
+		if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
+		{
+			if (FIoStatus Status = IoStore->Unmount(Request->BundleName.ToString()); !Status.IsOk())
+			{
+				LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Error,
+					TEXT("Error unmounting ondemand toc for bundle '%s' : %s"),
+					*BundleInfo.BundleNameString, *Status.ToString());
+			}
+		}
+	}
+
 	OnPaksUnmountedInternal(Request, BundleInfo);
 
 	SetBundleStatus(BundleInfo, EBundleState::NeedsMount);
