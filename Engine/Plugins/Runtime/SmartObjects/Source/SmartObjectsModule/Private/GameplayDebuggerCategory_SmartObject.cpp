@@ -264,9 +264,9 @@ void FGameplayDebuggerCategory_SmartObject::DrawData(APlayerController* OwnerPC,
 	FGameplayDebuggerCategory::DrawData(OwnerPC, CanvasContext);
 
 	CanvasContext.Printf(TEXT("Display:\n"
-								"[{yellow}%s{white}]:{%s}Instance Tags\n"
-								"[{yellow}%s{white}]:{%s}Slots Details\n"
-								"[{yellow}%s{white}]:{%s}Annotations\n"),
+								"{white}[{yellow}%s{white}]:{%s}Instance Tags\n"
+								"{white}[{yellow}%s{white}]:{%s}Slots Details\n"
+								"{white}[{yellow}%s{white}]:{%s}Annotations\n"),
 		*GetInputHandlerDescription(0),
 		DataPack.bDisplayInstanceTags
 			? *FGameplayDebuggerCanvasStrings::ColorNameEnabled
