@@ -887,7 +887,7 @@ void UE::MeshDeformation::ConstructFullCotangentLaplacian(const FDynamicMesh3& M
 	ConstructTriangleDataArray<CotanTriangleData>(Mesh, TriangleMap, CotangentTriangleDataArray);
 
 
-	using MatrixEntry = UE::Solvers::TSparseMatrixAssembler<RealType>::FTupleData;
+	using MatrixEntry = typename UE::Solvers::TSparseMatrixAssembler<RealType>::FTupleData;
 	TArray<TArray<MatrixEntry>> TriplesBatches;
 	TriplesBatches.SetNum(NumBatches);
 
