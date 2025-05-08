@@ -58,6 +58,19 @@ public:
 
 	void RemoveHiddenFlag(EChaosVDHideParticleFlags Flag);
 
+	/** Performs all the required steps to hide a particle and update the viewport / scene outliner.
+	 * @param Flag Context flags about what is hiding this particle
+	 * @note Don't use when performing operation on multiple particles or other performance sensitive operations.
+	 * See UChaosVDParticleDataComponent for examples of batch visibility update operations
+	 */
+	void HideImmediate(EChaosVDHideParticleFlags Flag);
+
+	/** Performs all the required steps to show a particle and update the viewport / scene outliner.
+	 * @note Don't use when performing operation on multiple particles or other performance sensitive operations.
+	 * See UChaosVDParticleDataComponent for examples of batch visibility update operations
+	 */
+	void ShowImmediate();
+
 	EChaosVDHideParticleFlags GetHideFlags() const
 	{
 		return HideParticleFlags;

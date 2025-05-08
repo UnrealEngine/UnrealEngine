@@ -8,11 +8,17 @@
 #include "ChaosVDPlaybackController.h"
 #include "ChaosVDPlaybackViewportClient.h"
 #include "ChaosVDScene.h"
+#include "ChaosVDSceneParticle.h"
 #include "EditorModeManager.h"
 #include "EditorViewportCommands.h"
 #include "SChaosVDGameFramesPlaybackControls.h"
+#include "Actors/ChaosVDSolverInfoActor.h"
+#include "ChaosVisualDebugger/ChaosVDDataWrapperUtils.h"
+#include "Elements/Actor/ActorElementData.h"
 #include "Widgets/SChaosVDMainTab.h"
 #include "Framework/Application/SlateApplication.h"
+#include "TEDS/ChaosVDSelectionInterface.h"
+#include "TEDS/ChaosVDStructTypedElementData.h"
 #include "Widgets/SChaosVDTimelineWidget.h"
 #include "Widgets/SChaosVDViewportToolbar.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -237,6 +243,18 @@ void SChaosVDPlaybackViewport::BindGlobalUICommands()
 	FUIAction PrevStagePlaybackAction;
 	PrevStagePlaybackAction.ExecuteAction.BindSP(SharedThis(this), &SChaosVDPlaybackViewport::HandleFrameStagePlaybackControlInput, EChaosVDPlaybackButtonsID::Next);
 	GlobalUICommandsList->MapAction(Commands.NextStage, PrevStagePlaybackAction);
+
+	FUIAction DeselectAllAction;
+	DeselectAllAction.ExecuteAction.BindSP(SharedThis(this), &SChaosVDPlaybackViewport::DeselectAll);
+	GlobalUICommandsList->MapAction(Commands.DeselectAll, DeselectAllAction);
+
+	FUIAction HideSelectedAction;
+	HideSelectedAction.ExecuteAction.BindSP(SharedThis(this), &SChaosVDPlaybackViewport::HideSelected);
+	GlobalUICommandsList->MapAction(Commands.HideSelected, HideSelectedAction);
+
+	FUIAction ShowAllAction;
+	ShowAllAction.ExecuteAction.BindSP(SharedThis(this), &SChaosVDPlaybackViewport::ShowAll);
+	GlobalUICommandsList->MapAction(Commands.ShowAll, ShowAllAction);
 }
 
 void SChaosVDPlaybackViewport::UnBindEditorViewportUnsupportedCommands()
@@ -499,6 +517,75 @@ void SChaosVDPlaybackViewport::HandleFrameStagePlaybackControlInput(EChaosVDPlay
 		{
 			PlaybackControllerPtr->HandleFrameStagePlaybackControlInput(ButtonID, PlaybackControllerPtr->GetActiveTrackInfo(), GetInstigatorID());
 		}	
+	}
+}
+
+void SChaosVDPlaybackViewport::DeselectAll() const
+{
+	const TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin();
+	const TSharedPtr<FChaosVDScene> ScenePtr = PlaybackControllerPtr ? PlaybackControllerPtr->GetControllerScene().Pin() : nullptr;
+	if (!ScenePtr)
+	{
+		return;
+	}
+
+	if (UTypedElementSelectionSet* SelectionSet = ScenePtr->GetElementSelectionSet())
+	{
+		SelectionSet->ClearSelection(FTypedElementSelectionOptions());
+	}
+	
+	if (const TSharedPtr<FChaosVDSolverDataSelection> SolverDataSelection = ScenePtr->GetSolverDataSelectionObject().Pin())
+	{
+		SolverDataSelection->SelectData(nullptr);
+	}
+}
+
+void SChaosVDPlaybackViewport::HideSelected() const
+{
+	if (UTypedElementSelectionSet* SelectionSet = EditorModeTools->GetEditorSelectionSet())
+	{
+		//TODO: Update this if we add multi selection support
+		constexpr int32 MaxElements = 1;
+		TArray<FTypedElementHandle, TInlineAllocator<MaxElements>> TypedElementHandles;
+		SelectionSet->GetSelectedElementHandles(TypedElementHandles, UChaosVDSelectionInterface::StaticClass());
+
+		if (TypedElementHandles.Num() > 0)
+		{
+			FTypedElementHandle& SelectionHandle = TypedElementHandles[0];
+			using namespace Chaos::VD::TypedElementDataUtil;
+			if (FChaosVDSceneParticle* Particle = GetStructDataFromTypedElementHandle<FChaosVDSceneParticle>(SelectionHandle))
+			{
+				Particle->HideImmediate(EChaosVDHideParticleFlags::HiddenBySceneOutliner);
+			}
+			else if (AChaosVDSolverInfoActor* SolverInfoActor = Cast<AChaosVDSolverInfoActor>(ActorElementDataUtil::GetActorFromHandle(SelectionHandle)))
+			{
+				SolverInfoActor->SetIsTemporarilyHiddenInEditor(true);
+			}
+		}
+	}
+}
+
+void SChaosVDPlaybackViewport::ShowAll() const
+{
+	const TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin();
+	const TSharedPtr<FChaosVDScene> ScenePtr = PlaybackControllerPtr ? PlaybackControllerPtr->GetControllerScene().Pin() : nullptr;
+	if (!ScenePtr)
+	{
+		return;
+	}
+
+	const FChaosVDSolverInfoByIDMap& SolverInfoActorsByID = ScenePtr->GetSolverInfoActorsMap();
+	for (const TPair<int32, AChaosVDSolverInfoActor*>& SolverInfoWithID : SolverInfoActorsByID)
+	{
+		if (SolverInfoWithID.Value)
+		{
+			// Note : Depending on the scene, this will be slow. If that is the case, we should expose the Batch Visibility update for particles
+			// in a way other systems can use it.
+			// Currently, we process the data changes and apply them to the mesh components at the end of the frame, and de-duplicate any operations
+			// that nullify themselves and the final visibility state doesn't actually change, therefore the perf hit of doing this is mostly mitigated
+			SolverInfoWithID.Value->SetIsTemporarilyHiddenInEditor(true);
+			SolverInfoWithID.Value->SetIsTemporarilyHiddenInEditor(false);
+		}
 	}
 }
 

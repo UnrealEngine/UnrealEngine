@@ -83,6 +83,10 @@ protected:
 	void HandleFramePlaybackControlInput(EChaosVDPlaybackButtonsID ButtonID);
 	void HandleFrameStagePlaybackControlInput(EChaosVDPlaybackButtonsID ButtonID);
 
+	void DeselectAll() const;
+	void HideSelected() const;
+	void ShowAll() const;
+
 	void OnPlaybackSceneUpdated();
 	void OnSolverVisibilityUpdated(int32 SolverID, bool bNewVisibility);
 	void BindToSceneUpdateEvents();

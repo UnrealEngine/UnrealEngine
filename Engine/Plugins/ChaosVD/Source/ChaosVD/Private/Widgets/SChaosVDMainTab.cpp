@@ -12,6 +12,7 @@
 #include "ChaosVDScene.h"
 #include "ChaosVDSolversTracksTab.h"
 #include "ChaosVDCollisionDataDetailsTab.h"
+#include "ChaosVDCommands.h"
 #include "ChaosVDConstraintDataInspectorTab.h"
 #include "ChaosVDIndependentDetailsPanelManager.h"
 #include "ChaosVDSceneParticleCustomization.h"
@@ -73,11 +74,15 @@
 
 void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEngine> InChaosVDEngine)
 {
+	ChaosVDEngine = InChaosVDEngine;
+
 	EditorModeTools = MakeShared<FChaosVDEditorModeTools>(InChaosVDEngine->GetCurrentScene());
 
 	GlobalCommandList = MakeShared<FUICommandList>();
+
+	BindUICommands(GlobalCommandList.ToSharedRef());
+	
 	EditorModeTools->SetToolkitHost(StaticCastSharedRef<SChaosVDMainTab>(AsShared()));
-	ChaosVDEngine = InChaosVDEngine;
 	OwnerTab = InArgs._OwnerTab;
 
 	RegisterComponentVisualizer(UChaosVDSolverCollisionDataComponent::StaticClass()->GetFName(), MakeShared<FChaosVDSolverCollisionDataComponentVisualizer>());
@@ -213,6 +218,35 @@ SChaosVDMainTab::~SChaosVDMainTab()
 {
 	FChaosVDExtensionsManager::Get().OnExtensionRegistered().RemoveAll(this);
 	CleanUpDisableCPUThrottlingDelegate();
+}
+
+void SChaosVDMainTab::BindUICommands(const TSharedRef<FUICommandList>& InGlobalUICommandsRef)
+{
+	const FChaosVDCommands& Commands = FChaosVDCommands::Get();
+
+	FUIAction OpenFileAction;
+	OpenFileAction.ExecuteAction.BindSPLambda(SharedThis(this), [this]
+	{
+		BrowseAndOpenChaosVDRecording();
+	});
+	InGlobalUICommandsRef->MapAction(Commands.OpenFile, OpenFileAction);
+
+	FUIAction CombineOpenFilesAction;
+	CombineOpenFilesAction.ExecuteAction.BindSP(SharedThis(this), &SChaosVDMainTab::CombineOpenSessions);
+	CombineOpenFilesAction.CanExecuteAction.BindSP(GetChaosVDEngineInstance(), &FChaosVDEngine::CanCombineOpenSessions);
+	InGlobalUICommandsRef->MapAction(Commands.CombineOpenFiles, CombineOpenFilesAction);
+	
+	FUIAction BrowseLiveSessionsAction;
+	BrowseLiveSessionsAction.ExecuteAction.BindSP(SharedThis(this), &SChaosVDMainTab::BrowseLiveSessionsFromTraceStore);
+	InGlobalUICommandsRef->MapAction(Commands.BrowseLiveSessions, BrowseLiveSessionsAction);
+	
+	FUIAction OpenSceneQueryBrowserAction;
+	OpenSceneQueryBrowserAction.ExecuteAction.BindSPLambda(SharedThis(this), [this]()
+	{
+		TabManager->TryInvokeTab(FChaosVDTabID::SceneQueryBrowser);
+	});
+
+	InGlobalUICommandsRef->MapAction(Commands.OpenSceneQueryBrowser, OpenSceneQueryBrowserAction);
 }
 
 void SChaosVDMainTab::BringToFront()

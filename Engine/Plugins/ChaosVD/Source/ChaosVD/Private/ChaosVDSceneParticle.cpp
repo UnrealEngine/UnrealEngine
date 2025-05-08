@@ -798,3 +798,17 @@ void FChaosVDSceneParticle::RemoveHiddenFlag(EChaosVDHideParticleFlags Flag)
 		EnumAddFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::Visibility);
 	}
 }
+
+void FChaosVDSceneParticle::HideImmediate(EChaosVDHideParticleFlags Flag)
+{
+	AddHiddenFlag(Flag);
+	UpdateGeometryComponentsVisibility(EChaosVDParticleVisibilityUpdateFlags::DirtyScene);
+	Chaos::VD::TedsUtils::AddColumnToObject<FTypedElementSyncFromWorldTag>(this);
+}
+
+void FChaosVDSceneParticle::ShowImmediate()
+{
+	HideParticleFlags = EChaosVDHideParticleFlags::None;
+	UpdateGeometryComponentsVisibility(EChaosVDParticleVisibilityUpdateFlags::DirtyScene);
+	Chaos::VD::TedsUtils::AddColumnToObject<FTypedElementSyncFromWorldTag>(this);
+}

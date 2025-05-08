@@ -58,6 +58,8 @@ public:
 	void Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEngine> InChaosVDEngine);
 
 	virtual ~SChaosVDMainTab() override;
+	
+	void BindUICommands(const TSharedRef<FUICommandList>& InGlobalUICommandsRef);
 
 	TSharedRef<FChaosVDEngine> GetChaosVDEngineInstance() const
 	{

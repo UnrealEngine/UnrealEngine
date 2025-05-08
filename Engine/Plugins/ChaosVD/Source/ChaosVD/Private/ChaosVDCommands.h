@@ -14,10 +14,19 @@ public:
 	// TCommands<> interface
 	virtual void RegisterCommands() override;
 
-public:
+	// Viewport Commands
 	TSharedPtr<FUICommandInfo> ToggleFollowSelectedObject;
 	TSharedPtr<FUICommandInfo> OverridePlaybackFrameRate;
 	TSharedPtr<FUICommandInfo> AllowTranslucentSelection;
+	TSharedPtr<FUICommandInfo> DeselectAll;
+    TSharedPtr<FUICommandInfo> HideSelected;
+    TSharedPtr<FUICommandInfo> ShowAll;
+
+	// Main Toolbar Commands
+	TSharedPtr<FUICommandInfo> OpenFile;
+	TSharedPtr<FUICommandInfo> BrowseLiveSessions;
+	TSharedPtr<FUICommandInfo> CombineOpenFiles;
+	TSharedPtr<FUICommandInfo> OpenSceneQueryBrowser;
 
 	// Playback Controls commands
 	TSharedPtr<FUICommandInfo> PlayPauseTrack;
