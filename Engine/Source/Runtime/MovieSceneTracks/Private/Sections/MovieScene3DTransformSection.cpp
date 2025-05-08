@@ -24,6 +24,29 @@
 
 #if WITH_EDITOR
 
+namespace
+{
+FIntVector4 ReverseSwizzleFunc(const FIntVector4& InSwizzle)
+{
+	FIntVector4 ReverseSwizzle;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		int32 Index = 0;
+		for (int32 j = 0; j < 4; ++j)
+		{
+			if (InSwizzle[j] == i)
+			{
+				Index = j;
+				break;
+			}
+		}
+		ReverseSwizzle[i] = Index;
+	}
+
+	return ReverseSwizzle;
+};
+} // empty namespace
+
 struct F3DTransformChannelEditorData
 {
 	F3DTransformChannelEditorData(EMovieSceneTransformChannel Mask,int SortOrderStart)
@@ -43,37 +66,48 @@ struct F3DTransformChannelEditorData
 		const FProperty* RelativeRotationProperty = USceneComponent::StaticClass()->FindPropertyByName(USceneComponent::GetRelativeRotationPropertyName());
 		const FProperty* RelativeScale3DProperty = USceneComponent::StaticClass()->FindPropertyByName(USceneComponent::GetRelativeScale3DPropertyName());
 
+		const EAxisList::Type XAxis = EAxisList::Forward;
+		const EAxisList::Type YAxis = EAxisList::Left;
+		const EAxisList::Type ZAxis = EAxisList::Up;
+
+		const FIntVector4& Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+		const FIntVector4 ReverseSwizzle = ReverseSwizzleFunc(Swizzle);
+		const int32 TranslationOrderOffset = 0;
+		const int32 RotationOrderOffset = TranslationOrderOffset + 3;
+		const int32 ScaleOrderOffset = RotationOrderOffset + 3;
+
 		FText LocationGroup = NSLOCTEXT("MovieSceneTransformSection", "Location", "Location");
 		FText RotationGroup = NSLOCTEXT("MovieSceneTransformSection", "Rotation", "Rotation");
 		FText ScaleGroup    = NSLOCTEXT("MovieSceneTransformSection", "Scale",    "Scale");
 		{
-			MetaData[0].SetIdentifiers("Location.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), LocationGroup);
+			MetaData[0].SetIdentifiers("Location.X", AxisDisplayInfo::GetAxisDisplayName(XAxis), LocationGroup);
 			MetaData[0].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Translation.X"), TEXT("Location.X"));
 			MetaData[0].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationX);
-			MetaData[0].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
-			MetaData[0].SortOrder = SortOrderStart;
+			MetaData[0].Color = AxisDisplayInfo::GetAxisColor(XAxis);
+			MetaData[0].SortOrder = SortOrderStart + TranslationOrderOffset + ReverseSwizzle[0];
 			MetaData[0].bCanCollapseToTrack = false;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
 				MetaData[0].PropertyMetaData.Add(PropertyMetaDataKey, RelativeLocationProperty->GetMetaData(PropertyMetaDataKey));
 			}
 
-			MetaData[1].SetIdentifiers("Location.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), LocationGroup);
+			MetaData[1].SetIdentifiers("Location.Y", AxisDisplayInfo::GetAxisDisplayName(YAxis), LocationGroup);
 			MetaData[1].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Translation.Y"), TEXT("Location.Y"));
 			MetaData[1].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationY);
-			MetaData[1].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
-			MetaData[1].SortOrder = SortOrderStart + 1;
+			MetaData[1].Color = AxisDisplayInfo::GetAxisColor(YAxis);
+			MetaData[1].SortOrder = SortOrderStart + TranslationOrderOffset + ReverseSwizzle[1];
 			MetaData[1].bCanCollapseToTrack = false;
+			MetaData[1].bInvertValue = AxisDisplayInfo::UseForwardRightUpDisplayNames();
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
 				MetaData[1].PropertyMetaData.Add(PropertyMetaDataKey, RelativeLocationProperty->GetMetaData(PropertyMetaDataKey));
 			}
 
-			MetaData[2].SetIdentifiers("Location.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), LocationGroup);
+			MetaData[2].SetIdentifiers("Location.Z", AxisDisplayInfo::GetAxisDisplayName(ZAxis), LocationGroup);
 			MetaData[2].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Translation.Z"), TEXT("Location.Z"));
 			MetaData[2].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationZ);
-			MetaData[2].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
-			MetaData[2].SortOrder = SortOrderStart + 2;
+			MetaData[2].Color = AxisDisplayInfo::GetAxisColor(ZAxis);
+			MetaData[2].SortOrder = SortOrderStart + TranslationOrderOffset + ReverseSwizzle[2];
 			MetaData[2].bCanCollapseToTrack = false;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
@@ -84,8 +118,8 @@ struct F3DTransformChannelEditorData
 			MetaData[3].SetIdentifiers("Rotation.X", NSLOCTEXT("MovieSceneTransformSection", "RotationX", "Roll"), RotationGroup);
 			MetaData[3].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Rotation.X"), TEXT("Rotation.Roll"));
 			MetaData[3].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationX);
-			MetaData[3].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
-			MetaData[3].SortOrder = SortOrderStart + 3;
+			MetaData[3].Color = AxisDisplayInfo::GetAxisColor(XAxis);
+			MetaData[3].SortOrder = SortOrderStart + RotationOrderOffset + 0;
 			MetaData[3].bCanCollapseToTrack = false;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
@@ -95,8 +129,8 @@ struct F3DTransformChannelEditorData
 			MetaData[4].SetIdentifiers("Rotation.Y", NSLOCTEXT("MovieSceneTransformSection", "RotationY", "Pitch"), RotationGroup);
 			MetaData[4].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Rotation.Y"), TEXT("Rotation.Pitch"));
 			MetaData[4].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationY);
-			MetaData[4].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
-			MetaData[4].SortOrder = SortOrderStart + 4;
+			MetaData[4].Color = AxisDisplayInfo::GetAxisColor(YAxis);
+			MetaData[4].SortOrder = SortOrderStart + RotationOrderOffset + 1;
 			MetaData[4].bCanCollapseToTrack = false;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
@@ -106,8 +140,8 @@ struct F3DTransformChannelEditorData
 			MetaData[5].SetIdentifiers("Rotation.Z", NSLOCTEXT("MovieSceneTransformSection", "RotationZ", "Yaw"), RotationGroup);
 			MetaData[5].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Rotation.Z"), TEXT("Rotation.Yaw"));
 			MetaData[5].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationZ);
-			MetaData[5].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
-			MetaData[5].SortOrder = SortOrderStart + 5;
+			MetaData[5].Color = AxisDisplayInfo::GetAxisColor(ZAxis);
+			MetaData[5].SortOrder = SortOrderStart + RotationOrderOffset + 2;
 			MetaData[5].bCanCollapseToTrack = false;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
@@ -115,33 +149,33 @@ struct F3DTransformChannelEditorData
 			}
 		}
 		{
-			MetaData[6].SetIdentifiers("Scale.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), ScaleGroup);
+			MetaData[6].SetIdentifiers("Scale.X", AxisDisplayInfo::GetAxisDisplayName(XAxis), ScaleGroup);
 			MetaData[6].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Scale3D.X"), TEXT("Scale.X"));
 			MetaData[6].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::ScaleX);
-			MetaData[6].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
-			MetaData[6].SortOrder = SortOrderStart + 6;
+			MetaData[6].Color = AxisDisplayInfo::GetAxisColor(XAxis);
+			MetaData[6].SortOrder = SortOrderStart + ScaleOrderOffset + ReverseSwizzle[0];
 			MetaData[6].bCanCollapseToTrack = false;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
 				MetaData[6].PropertyMetaData.Add(PropertyMetaDataKey, RelativeScale3DProperty->GetMetaData(PropertyMetaDataKey));
 			}
 
-			MetaData[7].SetIdentifiers("Scale.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), ScaleGroup);
+			MetaData[7].SetIdentifiers("Scale.Y", AxisDisplayInfo::GetAxisDisplayName(YAxis), ScaleGroup);
 			MetaData[7].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Scale3D.Y"), TEXT("Scale.Y"));
 			MetaData[7].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::ScaleY);
-			MetaData[7].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
-			MetaData[7].SortOrder = SortOrderStart + 7;
+			MetaData[7].Color = AxisDisplayInfo::GetAxisColor(YAxis);
+			MetaData[7].SortOrder = SortOrderStart + ScaleOrderOffset + ReverseSwizzle[1];
 			MetaData[7].bCanCollapseToTrack = false;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
 				MetaData[7].PropertyMetaData.Add(PropertyMetaDataKey, RelativeScale3DProperty->GetMetaData(PropertyMetaDataKey));
 			}
 
-			MetaData[8].SetIdentifiers("Scale.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), ScaleGroup);
+			MetaData[8].SetIdentifiers("Scale.Z", AxisDisplayInfo::GetAxisDisplayName(ZAxis), ScaleGroup);
 			MetaData[8].SubPropertyPathMap = MakeSubPropertyMap(TEXT("Scale3D.Z"), TEXT("Scale.Z"));
 			MetaData[8].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::ScaleZ);
-			MetaData[8].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
-			MetaData[8].SortOrder = SortOrderStart + 8;
+			MetaData[8].Color = AxisDisplayInfo::GetAxisColor(ZAxis);
+			MetaData[8].SortOrder = SortOrderStart + ScaleOrderOffset + ReverseSwizzle[2];
 			MetaData[8].bCanCollapseToTrack = false;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{

@@ -396,24 +396,47 @@ void FCinematicShotSection::AddShotMenuSection(FMenuBuilder& MenuBuilder, const 
 
 	TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	
-
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("OriginChannelsText", "Active Channels"));
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("AllTranslation", "Translation"), LOCTEXT("AllTranslation_ToolTip", "Causes this section to affect the translation of the transform"),
 		FNewMenuDelegate::CreateLambda([Sequencer, MakeUIAction](FMenuBuilder& SubMenuBuilder){
 
-			SubMenuBuilder.AddMenuEntry(
-				AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), 
-				FText::Format(LOCTEXT("ActivateTranslationChannel_Tooltip", "Causes this section to affect the {0} channel of the transform's translation"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::X)),
-				FSlateIcon(), MakeUIAction(EMovieSceneTransformChannel::TranslationX, Sequencer), NAME_None, EUserInterfaceActionType::ToggleButton);
-			SubMenuBuilder.AddMenuEntry(
-				AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), 
-				FText::Format(LOCTEXT("ActivateTranslationChannel_Tooltip", "Causes this section to affect the {0} channel of the transform's translation"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y)),
-				FSlateIcon(), MakeUIAction(EMovieSceneTransformChannel::TranslationY, Sequencer), NAME_None, EUserInterfaceActionType::ToggleButton);
-			SubMenuBuilder.AddMenuEntry(
-				AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), 
-				FText::Format(LOCTEXT("ActivateTranslationChannel_Tooltip", "Causes this section to affect the {0} channel of the transform's translation"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z)),
-				FSlateIcon(), MakeUIAction(EMovieSceneTransformChannel::TranslationZ, Sequencer), NAME_None, EUserInterfaceActionType::ToggleButton);
+			const EAxisList::Type XAxis = EAxisList::Forward;
+			const EAxisList::Type YAxis = EAxisList::Left;
+			const EAxisList::Type ZAxis = EAxisList::Up;
+
+			const int32 NumMenuItems = 3;
+			TStaticArray<TFunction<void()>, NumMenuItems> MenuConstructors = {
+				[&SubMenuBuilder, MakeUIAction, Sequencer, XAxis]()
+				{
+					SubMenuBuilder.AddMenuEntry(
+						AxisDisplayInfo::GetAxisDisplayName(XAxis),
+						FText::Format(LOCTEXT("ActivateTranslationChannel_Tooltip", "Causes this section to affect the {0} channel of the transform's translation"), AxisDisplayInfo::GetAxisDisplayName(XAxis)),
+						FSlateIcon(), MakeUIAction(EMovieSceneTransformChannel::TranslationX, Sequencer), NAME_None, EUserInterfaceActionType::ToggleButton);
+
+				},
+				[&SubMenuBuilder, MakeUIAction, Sequencer, YAxis]()
+				{
+					SubMenuBuilder.AddMenuEntry(
+						AxisDisplayInfo::GetAxisDisplayName(YAxis),
+						FText::Format(LOCTEXT("ActivateTranslationChannel_Tooltip", "Causes this section to affect the {0} channel of the transform's translation"), AxisDisplayInfo::GetAxisDisplayName(YAxis)),
+						FSlateIcon(), MakeUIAction(EMovieSceneTransformChannel::TranslationY, Sequencer), NAME_None, EUserInterfaceActionType::ToggleButton);
+				},
+				[&SubMenuBuilder, MakeUIAction, Sequencer, ZAxis]()
+				{
+					SubMenuBuilder.AddMenuEntry(
+					AxisDisplayInfo::GetAxisDisplayName(ZAxis),
+					FText::Format(LOCTEXT("ActivateTranslationChannel_Tooltip", "Causes this section to affect the {0} channel of the transform's translation"), AxisDisplayInfo::GetAxisDisplayName(ZAxis)),
+					FSlateIcon(), MakeUIAction(EMovieSceneTransformChannel::TranslationZ, Sequencer), NAME_None, EUserInterfaceActionType::ToggleButton);
+				}
+			};
+
+			const FIntVector4& Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+			for (int32 MenuItemIndex = 0; MenuItemIndex < NumMenuItems; MenuItemIndex++)
+			{
+				const int32 SwizzledComponentIndex = Swizzle[MenuItemIndex];
+				MenuConstructors[SwizzledComponentIndex]();
+			}
 		}),
 		MakeUIAction(EMovieSceneTransformChannel::Translation, Sequencer),
 		NAME_None,

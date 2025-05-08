@@ -32,53 +32,83 @@ float DeprecatedMagicNumber = TNumericLimits<float>::Lowest();
 
 #if WITH_EDITOR
 
+namespace
+{
+FIntVector4 ReverseSwizzleFunc(const FIntVector4& InSwizzle)
+{
+	FIntVector4 ReverseSwizzle;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		int32 Index = 0;
+		for (int32 j = 0; j < 4; ++j)
+		{
+			if (InSwizzle[j] == i)
+			{
+				Index = j;
+				break;
+			}
+		}
+		ReverseSwizzle[i] = Index;
+	}
+
+	return ReverseSwizzle;
+};
+} // empty namespace
+
 struct FSubSectionEditorData
 {
+	const EAxisList::Type XAxis = EAxisList::Forward;
+	const EAxisList::Type YAxis = EAxisList::Left;
+	const EAxisList::Type ZAxis = EAxisList::Up;
+
+	const FIntVector4& Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+	const FIntVector4 ReverseSwizzle = ReverseSwizzleFunc(Swizzle);
+	const int32 TranslationOrderOffset = 0;
+	const int32 RotationOrderOffset = TranslationOrderOffset + 3;
 
 	FText LocationGroup = NSLOCTEXT("MovieSceneSubSection", "Origin Override Location", "Origin Override Location");
 	FText RotationGroup = NSLOCTEXT("MovieSceneSubSection", "Origin Override Rotation", "Origin Override Rotation");
 	
-
 	FSubSectionEditorData(EMovieSceneTransformChannel Mask, UMovieSceneSubSection* SubSection)
 	{
-		MetaData[0].SetIdentifiers("Override.Location.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), LocationGroup);
+		MetaData[0].SetIdentifiers("Override.Location.X", AxisDisplayInfo::GetAxisDisplayName(XAxis), LocationGroup);
 		MetaData[0].SubPropertyPath = TEXT("Location.X");
-		MetaData[0].SortOrder = 0;
+		MetaData[0].SortOrder = TranslationOrderOffset + ReverseSwizzle[0];
 		MetaData[0].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationX);
-		MetaData[0].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
+		MetaData[0].Color = AxisDisplayInfo::GetAxisColor(XAxis);
 		MetaData[0].bCanCollapseToTrack = false;
 
-		MetaData[1].SetIdentifiers("Override.Location.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), LocationGroup);
+		MetaData[1].SetIdentifiers("Override.Location.Y", AxisDisplayInfo::GetAxisDisplayName(YAxis), LocationGroup);
 		MetaData[1].SubPropertyPath = TEXT("Location.Y");
-		MetaData[1].SortOrder = 1;
+		MetaData[1].SortOrder = TranslationOrderOffset + ReverseSwizzle[1];
 		MetaData[1].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationY);
-		MetaData[1].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
+		MetaData[1].Color = AxisDisplayInfo::GetAxisColor(YAxis);
 		MetaData[1].bCanCollapseToTrack = false;
 		
-		MetaData[2].SetIdentifiers("Override.Location.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), LocationGroup);
+		MetaData[2].SetIdentifiers("Override.Location.Z", AxisDisplayInfo::GetAxisDisplayName(ZAxis), LocationGroup);
 		MetaData[2].SubPropertyPath = TEXT("Location.Z");
-		MetaData[2].SortOrder = 2;
+		MetaData[2].SortOrder = TranslationOrderOffset + ReverseSwizzle[2];
 		MetaData[2].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationZ);
-		MetaData[2].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
+		MetaData[2].Color = AxisDisplayInfo::GetAxisColor(ZAxis);
 		MetaData[2].bCanCollapseToTrack = false;
 
 		MetaData[3].SetIdentifiers("Override.Rotation.X", NSLOCTEXT("MovieSceneSubSection", "RotationX", "Roll"), RotationGroup);
 		MetaData[3].SubPropertyPath = TEXT("Rotation.X");
-		MetaData[3].SortOrder = 3;
+		MetaData[3].SortOrder = RotationOrderOffset + 0;
 		MetaData[3].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationX);
 		MetaData[3].Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
 		MetaData[3].bCanCollapseToTrack = false;
 
 		MetaData[4].SetIdentifiers("Override.Rotation.Y", NSLOCTEXT("MovieSceneSubSection", "RotationY", "Pitch"), RotationGroup);
 		MetaData[4].SubPropertyPath = TEXT("Rotation.Y");
-		MetaData[4].SortOrder = 4;
+		MetaData[4].SortOrder = RotationOrderOffset + 1;
 		MetaData[4].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationY);
 		MetaData[4].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
 		MetaData[4].bCanCollapseToTrack = false;
 
 		MetaData[5].SetIdentifiers("Override.Rotation.Z", NSLOCTEXT("MovieSceneSubSection", "RotationZ", "Yaw"), RotationGroup);
 		MetaData[5].SubPropertyPath = TEXT("Rotation.Z");
-		MetaData[5].SortOrder = 5;
+		MetaData[5].SortOrder = RotationOrderOffset + 2;
 		MetaData[5].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::RotationZ);
 		MetaData[5].Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
 		MetaData[5].bCanCollapseToTrack = false;
