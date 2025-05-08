@@ -1053,10 +1053,10 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		{
 			UE_LOG(LogCook, Display,
 				TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s which is not a pending package. Ignoring it.")
-				TEXT("\n\tState = %s, WorkerId = %s, CookResults = { %s }"),
+				TEXT("\n\tState = %s, WorkerId = %s, CookResults = { %s }, Result.GetSuppressCookReason = %s"),
 				ProfileId, *Result.GetPackageName().ToString(),
 				LexToString(PackageData->GetState()), *Director.GetDisplayName(PackageData->GetWorkerAssignment()),
-				*WriteCookStatus(*PackageData, COTFS.GetSessionPlatforms()));
+				*WriteCookStatus(*PackageData, COTFS.GetSessionPlatforms()), LexToString(Result.GetSuppressCookReason()));
 			continue;
 		}
 		int32 NumPlatforms = OrderedSessionPlatforms.Num();
