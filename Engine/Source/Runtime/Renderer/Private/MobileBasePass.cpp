@@ -759,7 +759,12 @@ bool FMobileBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT Me
 {
 	if (ShouldDraw(Material))
 	{
-		const FMaterialShadingModelField ShadingModels = Material.GetShadingModels();
+		FMaterialShadingModelField ShadingModels = Material.GetShadingModels();
+#if WITH_EDITOR
+		// Non-Editor builds filter out shading models on a material load
+		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+		UMaterialInterface::FilterOutPlatformShadingModels(ShaderPlatform, ShadingModels);
+#endif
 		const bool bSingleLayerWater = ShadingModels.HasShadingModel(MSM_SingleLayerWater);
 		const bool bCanReceiveCSM = bSingleLayerWater || ((Flags & EFlags::CanReceiveCSM) == EFlags::CanReceiveCSM);
 		const EBlendMode BlendMode = Material.GetBlendMode();
