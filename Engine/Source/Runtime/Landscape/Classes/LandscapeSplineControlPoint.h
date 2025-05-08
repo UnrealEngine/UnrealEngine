@@ -264,6 +264,9 @@ public:
 	/** Update spline points */
 	virtual void UpdateSplinePoints(bool bUpdateCollision = true, bool bUpdateAttachedSegments = true, bool bUpdateMeshLevel = false);
 
+	/** Update spline mesh selection state */
+	virtual void UpdateSplineMeshSelectionState();
+
 	/** Delete spline points */
 	virtual void DeleteSplinePoints();
 

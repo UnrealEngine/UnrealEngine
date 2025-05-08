@@ -53,6 +53,7 @@
 // Classes
 #include "LandscapeMaterialInstanceConstant.h"
 #include "LandscapeSplinesComponent.h"
+#include "LandscapeSplineSelection.h"
 #include "ComponentReregisterContext.h"
 #include "EngineUtils.h"
 #include "Misc/ScopedSlowTask.h"

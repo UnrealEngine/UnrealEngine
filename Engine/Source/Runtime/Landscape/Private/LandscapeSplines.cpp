@@ -2032,23 +2032,14 @@ void ULandscapeSplineControlPoint::GetConnectionLocationAndRotation(FName Socket
 
 void ULandscapeSplineControlPoint::SetSplineSelected(bool bInSelected)
 {
+	if (bSelected == bInSelected)
+	{
+		return;
+	}
 	bSelected = bInSelected;
 	GetOuterULandscapeSplinesComponent()->MarkRenderStateDirty();
 
-	if (LocalMeshComponent != nullptr)
-	{
-		LocalMeshComponent->bSelected = bInSelected;
-		LocalMeshComponent->PushSelectionToProxy();
-	}
-
-	auto ForeignMeshComponentsMap = GetForeignMeshComponents();
-	for (auto& ForeignMeshComponentsPair : ForeignMeshComponentsMap)
-	{
-		ULandscapeSplinesComponent* MeshComponentOuterSplines = ForeignMeshComponentsPair.Key;
-		auto* MeshComponent = ForeignMeshComponentsPair.Value;
-		MeshComponent->bSelected = bInSelected;
-		MeshComponent->PushSelectionToProxy();
-	}
+	UpdateSplineMeshSelectionState();
 }
 
 void ULandscapeSplineControlPoint::AutoCalcRotation(bool bAlwaysRotateForward)
@@ -2552,6 +2543,24 @@ void ULandscapeSplineControlPoint::UpdateSplinePoints(bool bUpdateCollision, boo
 	}
 }
 
+void ULandscapeSplineControlPoint::UpdateSplineMeshSelectionState()
+{
+	if (LocalMeshComponent != nullptr)
+	{
+		LocalMeshComponent->bSelected = bSelected;
+		LocalMeshComponent->PushSelectionToProxy();
+	}
+
+	auto ForeignMeshComponentsMap = GetForeignMeshComponents();
+	for (auto& ForeignMeshComponentsPair : ForeignMeshComponentsMap)
+	{
+		ULandscapeSplinesComponent* MeshComponentOuterSplines = ForeignMeshComponentsPair.Key;
+		auto* MeshComponent = ForeignMeshComponentsPair.Value;
+		MeshComponent->bSelected = bSelected;
+		MeshComponent->PushSelectionToProxy();
+	}
+}
+
 void ULandscapeSplineControlPoint::DeleteSplinePoints()
 {
 	Modify();
@@ -2599,6 +2608,9 @@ void ULandscapeSplineControlPoint::PostEditUndo()
 	bHackIsUndoingSplines = true;
 	Super::PostEditUndo();
 	bHackIsUndoingSplines = false;
+
+	// Update mesh components to make sure the selection state stays in sync
+	UpdateSplineMeshSelectionState();
 
 	ULandscapeSplinesComponent* SplineComponent = GetOuterULandscapeSplinesComponent();
 	SplineComponent->MarkRenderStateDirty();
@@ -2914,25 +2926,15 @@ void ULandscapeSplineSegment::UpdateMeshCollisionProfile(USplineMeshComponent* M
 #if WITH_EDITOR
 void ULandscapeSplineSegment::SetSplineSelected(bool bInSelected)
 {
+	if (bInSelected == bSelected)
+	{
+		return;
+	}
+
 	bSelected = bInSelected;
 	GetOuterULandscapeSplinesComponent()->MarkRenderStateDirty();
 
-	for (auto& LocalMeshComponent : LocalMeshComponents)
-	{
-		LocalMeshComponent->bSelected = bInSelected;
-		LocalMeshComponent->PushSelectionToProxy();
-	}
-
-	auto ForeignMeshComponentsMap = GetForeignMeshComponents();
-	for (auto& ForeignMeshComponentsPair : ForeignMeshComponentsMap)
-	{
-		ULandscapeSplinesComponent* MeshComponentOuterSplines = ForeignMeshComponentsPair.Key;
-		for (auto* ForeignMeshComponent : ForeignMeshComponentsPair.Value)
-		{
-			ForeignMeshComponent->bSelected = bInSelected;
-			ForeignMeshComponent->PushSelectionToProxy();
-		}
-	}
+	UpdateSplineMeshSelectionState();
 }
 
 void ULandscapeSplineSegment::AutoFlipTangents()
@@ -3540,6 +3542,26 @@ void ULandscapeSplineSegment::UpdateSplinePoints(bool bUpdateCollision, bool bUp
 	ForeignMeshComponentsMap.Empty();
 }
 
+void ULandscapeSplineSegment::UpdateSplineMeshSelectionState()
+{
+	for (auto& LocalMeshComponent : LocalMeshComponents)
+	{
+		LocalMeshComponent->bSelected = bSelected;
+		LocalMeshComponent->PushSelectionToProxy();
+	}
+
+	auto ForeignMeshComponentsMap = GetForeignMeshComponents();
+	for (auto& ForeignMeshComponentsPair : ForeignMeshComponentsMap)
+	{
+		ULandscapeSplinesComponent* MeshComponentOuterSplines = ForeignMeshComponentsPair.Key;
+		for (auto* ForeignMeshComponent : ForeignMeshComponentsPair.Value)
+		{
+			ForeignMeshComponent->bSelected = bSelected;
+			ForeignMeshComponent->PushSelectionToProxy();
+		}
+	}
+}
+
 void ULandscapeSplineSegment::UpdateSplineEditorMesh()
 {
 	ULandscapeSplinesComponent* OuterSplines = CastChecked<ULandscapeSplinesComponent>(GetOuter());
@@ -3644,6 +3666,9 @@ void ULandscapeSplineSegment::PostEditUndo()
 	bHackIsUndoingSplines = true;
 	Super::PostEditUndo();
 	bHackIsUndoingSplines = false;
+
+	// Update mesh components to make sure the selection state stays in sync
+	UpdateSplineMeshSelectionState();
 
 	ULandscapeSplinesComponent* SplineComponent = GetOuterULandscapeSplinesComponent();
 	SplineComponent->MarkRenderStateDirty();

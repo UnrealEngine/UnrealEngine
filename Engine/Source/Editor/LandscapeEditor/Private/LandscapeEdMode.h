@@ -33,6 +33,7 @@ struct FHeightmapToolTarget;
 struct FViewportActionKeyInput;
 struct FViewportClick;
 template<class ToolTarget> class FLandscapeToolCopyPaste;
+enum class ESplineNavigationFlags : uint8;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLandscapeEdMode, Log, All);
 
@@ -274,22 +275,6 @@ enum class ELandscapeEditingState : uint8
 	SIEWorld,
 	NoLandscape,
 };
-
-enum class ESplineNavigationFlags : uint8
-{
-	None = 0,
-	DirectionForward = 1 << 0,
-	DirectionBackward = 1 << 1,
-
-	SegmentSelectModeEnabled = 1 << 2,
-	ControlPointSelectModeEnabled = 1 << 3,
-
-	AddToSelection = 1 << 4,
-
-	SelectModeMask = SegmentSelectModeEnabled | ControlPointSelectModeEnabled,
-	DirectionMask = DirectionForward | DirectionBackward
-};
-ENUM_CLASS_FLAGS(ESplineNavigationFlags);
 
 /**
  * Landscape editor mode
