@@ -55,7 +55,10 @@ namespace UE::MovieScene
 			)
 		{
 			OutRootDestination = (EMovieSceneRootMotionDestination)(ByteResult);
-			RootMotion->RootDestination = OutRootDestination;
+			if (ensure(RootMotion))
+			{
+				RootMotion->RootDestination = OutRootDestination;
+			}
 		}
 	};
 
