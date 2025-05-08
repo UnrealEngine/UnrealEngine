@@ -175,14 +175,20 @@ protected:
 
 	SLATE_API void CloseForegroundTab();
 
-	enum ETabsToClose
+	enum class ETabsToClose : uint8
 	{
 		CloseDocumentTabs,
 		CloseDocumentAndMajorTabs,
 		CloseAllTabs
 	};
 
-	SLATE_API void CloseTabsToRightOfForegroundTab(ETabsToClose TabsToClose);
+	enum class ECloseTabsDirection : uint8
+	{
+		Left,
+		Right
+	};
+
+	SLATE_API void CloseTabsInDirectionFromForegroundTab(ETabsToClose TabsToClose, ECloseTabsDirection Direction);
 
 	/**
 	 * Close all the background tabs.
@@ -249,8 +255,10 @@ private:
 	/** Only allow closing the tab well when the tab allows it. */
 	SLATE_API bool CanCloseForegroundTab() const;
 
+	static int32 GetIncrementFromCloseTabsDirection(ECloseTabsDirection);
+
 	/** Only allow closing tabs to the right when there is more than one tab open, the tab is of type Document or Major, and the tab is not furthest to the right. */
-	SLATE_API bool CanCloseTabsToRightOfForegroundTab() const;
+	SLATE_API bool CanCloseTabsInDirectionOfForegroundTab(ECloseTabsDirection Direction) const;
 
 	/** Only allow closing all other tabs when there are more then one tab open and the tab is of type Document or Major. */
 	SLATE_API bool CanCloseAllButForegroundTab() const;
