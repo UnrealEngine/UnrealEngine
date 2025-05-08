@@ -58,6 +58,8 @@ struct FResolvedRetargetPoseSet
 		const double ScaleFactor);
 
 	UE_API const FResolvedRetargetPose* FindRetargetPoseByName(const FName InRetargetPoseName) const;
+	
+	FResolvedRetargetPose& FindOrAddRetargetPose(const FName InRetargetPoseName);
 
 	UE_API const TArray<FTransform>& GetLocalRetargetPose() const;
 	
