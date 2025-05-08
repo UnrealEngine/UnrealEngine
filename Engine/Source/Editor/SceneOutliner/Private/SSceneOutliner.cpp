@@ -2705,6 +2705,39 @@ bool SSceneOutliner::NeedsRefresh() const
 	return bNeedsRefresh || bFullRefresh;
 }
 
+void SSceneOutliner::CreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter)
+{
+	if (FilterBar)
+	{
+		if (TSharedPtr<SSceneOutlinerFilterBar> OutlinerFilterBar = StaticCastSharedPtr<SSceneOutlinerFilterBar>(FilterBar))
+		{
+			OutlinerFilterBar->OnCreateCustomTextFilter(InFilterData, bApplyFilter);
+		}
+	}
+}
+
+void SSceneOutliner::ModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter)
+{
+	if (FilterBar)
+	{
+		if (TSharedPtr<SSceneOutlinerFilterBar> OutlinerFilterBar = StaticCastSharedPtr<SSceneOutlinerFilterBar>(FilterBar))
+		{
+			OutlinerFilterBar->OnModifyCustomTextFilter(InFilterData, InFilter);
+		}
+	}
+}
+
+void SSceneOutliner::DeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter)
+{
+	if (FilterBar)
+	{
+		if (TSharedPtr<SSceneOutlinerFilterBar> OutlinerFilterBar = StaticCastSharedPtr<SSceneOutlinerFilterBar>(FilterBar))
+		{
+			OutlinerFilterBar->OnDeleteCustomTextFilter(InFilter);
+		}
+	}
+}
+
 void SSceneOutliner::OnFilterBarFilterChanged()
 {
 	FilterCollection = FilterBar->GetAllActiveFilters();

@@ -41,6 +41,8 @@ struct FToolMenuSection;
 template<typename FilterType> class SFilterBar;
 template<typename ItemType> class STreeView;
 class SFilterSearchBox;
+struct FCustomTextFilterData;
+template<typename FilterType> class ICustomTextFilter;
 
 SCENEOUTLINER_API DECLARE_LOG_CATEGORY_EXTERN(LogSceneOutliner, Log, All);
 
@@ -1067,6 +1069,10 @@ public:
 	void FilterByType(TSharedPtr<FCustomClassFilterData> CustomClassFilterData);
 	void FilterByTypeCategory(TSharedPtr<FFilterCategory> TypeCategory, TArray<TSharedPtr<FCustomClassFilterData>> Classes);
 	bool NeedsRefresh() const;
+
+	void CreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter);
+	void ModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter);
+	void DeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>>& InFilter);
 };
 
 struct SCENEOUTLINER_API FSceneOutlinerMenuHelper

@@ -73,15 +73,15 @@ public:
 	virtual void SaveSettings() override;
 	virtual void LoadSettings() override;
 
-protected:
-	virtual UAssetFilterBarContext* CreateAssetFilterBarContext() override;
-
 	/** Handler for when a custom text filter is created */
 	virtual void OnCreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter) override;
 	/** Handler for when a custom text filter is modified */
 	virtual void OnModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>> InFilter) override;
 	/** Handler for when a custom text filter is deleted */
 	virtual void OnDeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<SceneOutliner::FilterBarType>> InFilter) override;
+
+protected:
+	virtual UAssetFilterBarContext* CreateAssetFilterBarContext() override;
 
 private:
 	/** Handler for when another Filter Bar using shared settings creates a custom text filter */
