@@ -149,7 +149,7 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::CopyData()
 	}
 
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
-	FTaskProgress TaskProgress(Video.FramesCount.GetValue(), FTaskProgress::FProgressReporter::CreateLambda([&Task](float InProgress)
+	TSharedPtr<FTaskProgress> TaskProgress = MakeShared<FTaskProgress>(Video.FramesCount.GetValue(), FTaskProgress::FProgressReporter::CreateLambda([&Task](float InProgress)
 	{
 		Task.Update(InProgress);
 	}));
@@ -174,7 +174,7 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::CopyData()
 			return false;
 		}
 		
-		FTaskProgress::FTask Task = TaskProgress.StartTask();
+		FTaskProgress::FTask Task = TaskProgress->StartTask();
 
 		FCopyProgressReporter ProgressReporter(Task, Params.StopToken);
 

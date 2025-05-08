@@ -160,7 +160,7 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 	}
 
 	FTaskProgress::FTask Task = Params.TaskProgress->StartTask();
-	FTaskProgress TaskProgress(Depth.FramesCount.GetValue(), FTaskProgress::FProgressReporter::CreateLambda([&Task](float InProgress)
+	TSharedPtr<FTaskProgress> TaskProgress = MakeShared<FTaskProgress>(Depth.FramesCount.GetValue(), FTaskProgress::FProgressReporter::CreateLambda([&Task](float InProgress)
 	{
 		Task.Update(InProgress);
 	}));
@@ -182,7 +182,7 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 			return false;
 		}
 		
-		FTaskProgress::FTask Task = TaskProgress.StartTask();
+		FTaskProgress::FTask Task = TaskProgress->StartTask();
 
 		FCopyProgressReporter ProgressReporter(Task, Params.StopToken);
 

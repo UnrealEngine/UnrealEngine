@@ -16,11 +16,12 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogCaptureExtractTimecode, Log, All);
 DEFINE_LOG_CATEGORY(LogCaptureExtractTimecode);
 
-FCaptureExtractVideoTimecode::FCaptureExtractVideoTimecode(const FString& InFilePath)
+FCaptureExtractVideoTimecode::FCaptureExtractVideoTimecode(const FString& InFilePath) :
+	FilePath(InFilePath)
 {}
 
 UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract()
-{	
+{
 	using namespace UE::CaptureManager;
 
 	check(!FilePath.IsEmpty())
@@ -410,7 +411,7 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 					continue;
 				}
 			}
-			
+
 			if (!bFoundTimecode)
 			{
 				TArray<FString> TimecodePartsStr;
@@ -459,7 +460,8 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 	return Result;
 }
 
-FCaptureExtractAudioTimecode::FCaptureExtractAudioTimecode(const FString& InFilePath)
+FCaptureExtractAudioTimecode::FCaptureExtractAudioTimecode(const FString& InFilePath) :
+	FilePath(InFilePath)
 {}
 
 UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractAudioTimecode::Extract()

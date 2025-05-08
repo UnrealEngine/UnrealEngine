@@ -251,38 +251,24 @@ TOptional<FTakeMetadata> UFilesystemLiveLinkDevice::ReadTake(const FString& InCu
 			Video.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Video.Path);
 		}
 
-		TSharedPtr<FCaptureExtractVideoTimecode> Extractor = MakeShareable(new FCaptureExtractVideoTimecode(Video.Path));
-		FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
-		if (TimecodeAndRateResult.IsValid())
+		// Check if this is a file (and not an image sequence directory)
+		if (FPaths::FileExists(Video.Path))
 		{
-			FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-			if (!Video.TimecodeStart.IsSet())
+			TSharedPtr<FCaptureExtractVideoTimecode> Extractor = MakeShareable(new FCaptureExtractVideoTimecode(Video.Path));
+			FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
+			if (TimecodeAndRateResult.IsValid())
 			{
-				Video.TimecodeStart = TimecodeAndRate.Timecode.ToString();
+				FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
+				if (!Video.TimecodeStart.IsSet())
+				{
+					Video.TimecodeStart = TimecodeAndRate.Timecode.ToString();
+				}
 			}
 		}
 
 		if (!bVideoFrameRateSet)
 		{
 			VideoFrameRate = UE::CaptureManager::ParseFrameRate(Video.FrameRate);
-		}
-	}
-	for (FTakeMetadata::FVideo& Depth : TakeMetadata.Depth)
-	{
-		if (FPaths::IsRelative(*Depth.Path))
-		{
-			Depth.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Depth.Path);
-		}
-
-		TSharedPtr<FCaptureExtractVideoTimecode> Extractor = MakeShareable(new FCaptureExtractVideoTimecode(Depth.Path));
-		FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
-		if (TimecodeAndRateResult.IsValid())
-		{
-			FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-			if (!Depth.TimecodeStart.IsSet())
-			{
-				Depth.TimecodeStart = TimecodeAndRate.Timecode.ToString();
-			}
 		}
 	}
 
