@@ -1189,12 +1189,13 @@ bool FSpline::CreateAttributeChannel(FName AttributeName) const
 {
 	if (NewData && SupportsAttributes())
 	{
-		TTangentBezierSpline<AttrType>* NewAttrChannel = NewData->CreateAttributeChannel<TTangentBezierSpline<AttrType>>(AttributeName);
+		if (TTangentBezierSpline<AttrType>* NewAttrChannel = NewData->CreateAttributeChannel<TTangentBezierSpline<AttrType>>(AttributeName); NewAttrChannel != nullptr)
+		{
+			NewAttrChannel->SetPreInfinityMode(EOutOfBoundsHandlingMode::Constant);
+			NewAttrChannel->SetPostInfinityMode(EOutOfBoundsHandlingMode::Constant);
 		
-		NewAttrChannel->SetPreInfinityMode(EOutOfBoundsHandlingMode::Constant);
-		NewAttrChannel->SetPostInfinityMode(EOutOfBoundsHandlingMode::Constant);
-		
-		return NewAttrChannel != nullptr;
+			return true;
+		}
 	}
 	
 	return false;
