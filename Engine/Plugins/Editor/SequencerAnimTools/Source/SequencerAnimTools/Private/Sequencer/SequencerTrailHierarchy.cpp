@@ -757,7 +757,8 @@ void FSequencerTrailHierarchy::UpdateViewAndEvalRange()
 
 	FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
 	FFrameRate DisplayRate = Sequencer->GetFocusedDisplayRate();
-	TickEvalRange  = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
+	TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
+	TickEvalRange  = OptionalRange.IsSet()  ? OptionalRange.GetValue() : Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
 	if (!UMotionTrailToolOptions::GetTrailOptions()->bShowFullTrail)
 	{
 		FFrameTime SequenceTime = Sequencer->GetLocalTime().Time;
