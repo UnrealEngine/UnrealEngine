@@ -1487,6 +1487,12 @@ bool IsInstanceDataObject(const UObject* Object)
 
 UObject* CreateInstanceDataObject(UObject* Owner)
 {
+	// If an Ido already exists, skip the uneeded serialization and just return it
+	if (UObject* Found = FPropertyBagRepository::Get().FindInstanceDataObject(Owner))
+	{
+		return Found;
+	}
+
 	TArray<uint8> OwnerData;
 
 	FObjectWriter Writer(OwnerData);
