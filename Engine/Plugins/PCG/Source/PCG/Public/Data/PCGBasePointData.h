@@ -352,43 +352,48 @@ struct FPCGPointValueRanges
 	FPCGPointValueRanges(UPCGBasePointData* InBasePointData, bool bAllocate = true)
 	{
 		EPCGPointNativeProperties AllocatedProperties = InBasePointData->GetAllocatedProperties(/*bWithInheritance=*/false);
+		
+		// In the very specific case where we have just a single point, that we don't inherit from a spatial parent (Orphan point data with a single point)
+		// we can create a range that will allow to write into the default value of the point data.
+		const bool bIsSingleOrphanPointData = !bAllocate && InBasePointData->GetNumPoints() == 1 && !InBasePointData->HasSpatialDataParent();
+		const bool bMustCreateRange = bAllocate || bIsSingleOrphanPointData;
 
-		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Transform))
+		if (bMustCreateRange || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Transform))
 		{
 			TransformRange = InBasePointData->GetTransformValueRange(bAllocate);
 		}
 
-		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Density))
+		if (bMustCreateRange || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Density))
 		{
 			DensityRange = InBasePointData->GetDensityValueRange(bAllocate);
 		}
 
-		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Steepness))
+		if (bMustCreateRange || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Steepness))
 		{
 			SteepnessRange = InBasePointData->GetSteepnessValueRange(bAllocate);
 		}
 
-		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::BoundsMin))
+		if (bMustCreateRange || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::BoundsMin))
 		{
 			BoundsMinRange = InBasePointData->GetBoundsMinValueRange(bAllocate);
 		}
 
-		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::BoundsMax))
+		if (bMustCreateRange || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::BoundsMax))
 		{
 			BoundsMaxRange = InBasePointData->GetBoundsMaxValueRange(bAllocate);
 		}
 
-		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Color))
+		if (bMustCreateRange || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Color))
 		{
 			ColorRange = InBasePointData->GetColorValueRange(bAllocate);
 		}
 
-		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Seed))
+		if (bMustCreateRange || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Seed))
 		{
 			SeedRange = InBasePointData->GetSeedValueRange(bAllocate);
 		}
 
-		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::MetadataEntry))
+		if (bMustCreateRange || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::MetadataEntry))
 		{
 			MetadataEntryRange = InBasePointData->GetMetadataEntryValueRange(bAllocate);
 		}

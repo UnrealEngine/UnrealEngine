@@ -172,11 +172,15 @@ bool FPCGAttributeGetFromPointIndexElement::ExecuteInternal(FPCGContext* Context
 
 					FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
 					InitializeFromDataParams.bInheritSpatialData = false;
-					
 					OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
-					OutputPointData->SetNumPoints(1);
 
-					PointData->CopyPointsTo(OutputPointData, Index, 0, 1);
+					OutputPointData->SetNumPoints(1);
+					OutputPointData->CopyUnallocatedPropertiesFrom(PointData);
+
+					const FConstPCGPointValueRanges InRanges(PointData);
+					FPCGPointValueRanges OutRanges(OutputPointData, /*bAllocate=*/false);
+
+					OutRanges.SetFromValueRanges(0, InRanges, Index);
 
 					FPCGTaggedData& OutputPoint = Outputs.Add_GetRef(Input);
 					OutputPoint.Data = OutputPointData;
