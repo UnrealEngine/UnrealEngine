@@ -49,6 +49,7 @@ enum class EImportErrorCode : uint8
 	NoTeethMeshPresent,
 	IdentityNotConformed,
 	GeneralError,
+	CombinedBodyCannotBeImportedAsWholeRig,
 	Success
 };
 

@@ -222,6 +222,9 @@ void UMetaHumanCharacterImportBodyDNAProperties::Import()
 			case EImportErrorCode::InvalidInputData:
 				ErrorMessageText = FText::Format(LOCTEXT("FailedToImportBodyDNAInvalidInputData", "{0}. DNA is not consistent with MetaHuman topology"), ErrorMessagePrefix);
 				break;
+			case EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig:
+				ErrorMessageText = FText::Format(LOCTEXT("FailedToImportCombinedDNAAsRig", "{0}. Cannot import combined body DNA as a rig. Uncheck the 'Import Whole Rig' checkbox to fit the MetaHumanCharacter to the combined body DNA."), ErrorMessagePrefix);
+				break;
 			default:
 				// just give a general error message
 				ErrorMessageText = FText::Format(LOCTEXT("FailedToImportBodyDNAGeneral", "{0}"), ErrorMessagePrefix);

@@ -970,7 +970,7 @@ FString FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAPath(const EMetaHumanIm
 		DNAPath = PluginDir + TEXT("/Body/IdentityTemplate/SKM_Body.dna");
 		break;
 	case EMetaHumanImportDNAType::Combined:
-		// TODO: Add a path to combined DNA when required
+		DNAPath = PluginDir + TEXT("/Body/IdentityTemplate/body_head_combined.dna");
 	default:
 		break;
 	}

@@ -207,7 +207,7 @@ void FMetaHumanCharacterEditorModeToolkit::ClearWarning()
 
 EVisibility FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility() const
 {
-	if (CustomWarning.IsEmpty() || GetScriptableEditorMode()->GetToolManager()->HasActiveTool(EToolSide::Left))
+	if (CustomWarning.IsEmpty())
 	{
 		return EVisibility::Collapsed;
 	}

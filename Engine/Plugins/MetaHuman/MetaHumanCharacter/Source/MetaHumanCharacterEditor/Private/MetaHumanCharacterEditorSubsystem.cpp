@@ -3425,7 +3425,16 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		}
 		else
 		{
-			ErrorCode = EImportErrorCode::InvalidInputData;
+			FString CombinedBodyModelPath = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Combined);
+			TSharedPtr<IDNAReader> CombinedArchetypeDnaReader = ReadDNAFromFile(CombinedBodyModelPath);
+			if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(CombinedArchetypeDnaReader.Get(), &InBodyDna.Get()))
+			{
+				ErrorCode = EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig;
+			}
+			else
+			{
+				ErrorCode = EImportErrorCode::InvalidInputData;
+			}
 		}
 
 	}
@@ -4506,6 +4515,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 #if WITH_EDITOR
 	const int32 Template2MHLODIndex = 0;
 	const int32 NumBodyMeshVertices = 30455; // TODO hardcoded for now; make this a function of the body API
+	const int32 NumCombinedBodyMeshVertices = 54412; // TODO hardcoded for now; make this a function of the body API
 	
 	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
 	{
@@ -4527,11 +4537,18 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 			}
 
 			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh);
-
 			if (!GetVertices(TemplateSkeletalMesh, DNAToSkelMeshMap, Template2MHLODIndex, 0, OutVertices))
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
-				return EImportErrorCode::InvalidInputData;
+				FString CombinedBodyModelPath = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Combined);
+				TSharedPtr<IDNAReader> CombinedArchetypeDnaReader = ReadDNAFromFile(CombinedBodyModelPath);
+				FDNAToSkelMeshMap* DNAToSkelMeshMapCombined = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CombinedArchetypeDnaReader.Get(), 
+					TemplateSkeletalMesh);
+
+				if (!GetVertices(TemplateSkeletalMesh, DNAToSkelMeshMapCombined, Template2MHLODIndex, 0, OutVertices))
+				{
+					UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
+					return EImportErrorCode::InvalidInputData;
+				}
 			}
 		}
 		else
@@ -4542,7 +4559,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 	else if (const UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
 	{
 		OutVertices = GetVertices(TemplateStaticMesh);
-		if (OutVertices.Num() != NumBodyMeshVertices)
+		if (OutVertices.Num() != NumBodyMeshVertices && OutVertices.Num() != NumCombinedBodyMeshVertices)
 		{
 			return EImportErrorCode::InvalidInputData;
 		}
