@@ -67,6 +67,7 @@ void SingleLayerWaterRefractionMaskPS(
 #ifdef SingleLayerWaterRefractionCullingPS
 
 Texture2D<float> WaterRefractionCullingTexture;
+Texture2D<float> WaterDepthTexture;
 
 void SingleLayerWaterRefractionCullingPS(
 	in float4 SvPosition : SV_Position,
@@ -85,7 +86,9 @@ void SingleLayerWaterRefractionCullingPS(
 		discard;
 	}
 
-	OutDepth = NearDepthValue;
+	// Always a water pixel at this stage
+	const float WaterDeviceZ = WaterDepthTexture.Load(int3(SvPosition.xy, 0)).x;
+	OutDepth = WaterDeviceZ;
 
 #if SHADING_MASK_EXPORT
 	OutShadingMask = 0;

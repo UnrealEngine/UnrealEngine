@@ -448,6 +448,7 @@ class FSingleLayerWaterRefractionCullingPS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WaterRefractionCullingTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WaterDepthTexture)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1129,6 +1130,7 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 			FSingleLayerWaterRefractionCullingPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSingleLayerWaterRefractionCullingPS::FParameters>();
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->WaterRefractionCullingTexture = Result->RefractionMaskTexture;
+			PassParameters->WaterDepthTexture = Result->DepthPrepassTexture.Resolve;
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
 			if (bNaniteShadingMaskExport)
 			{
