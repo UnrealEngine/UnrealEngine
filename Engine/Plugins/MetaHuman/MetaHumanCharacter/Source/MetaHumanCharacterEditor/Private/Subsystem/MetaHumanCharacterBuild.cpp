@@ -718,10 +718,20 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 		if (UObject* FoundObject = FindObject<UObject>(TargetPackage, *DependencyAsset->GetName()))
 		{
-			OutDuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
-
-			// TODO: Perform a version check to decide if we should override the asset
-			continue;
+			const FName VersionTag("MHAssetVersion");
+			UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanVersion = GetMetaHumanAssetVersion();
+			if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(FoundObject))
+			{
+				if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
+				{
+					UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
+					if (AssetMetaHumanVersion >= CurrentMetaHumanVersion)
+					{
+						OutDuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
+						continue;
+					}
+				}
+			}
 		}
 
 		// Duplicate the dependency to the target package so it becomes its new principal asset
