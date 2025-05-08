@@ -23,7 +23,31 @@ namespace Audio
 class UObject;
 struct FPropertyChangedEvent;
 
-UCLASS(config = EditorPerProjectUserSettings, defaultconfig, meta = (DisplayName = "Audio"))
+USTRUCT()
+struct FAudioPlatform
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(config)
+	FString DisplayName;
+	
+	UPROPERTY(config)
+	FString ModuleName;
+
+	FAudioPlatform() = default;
+
+	FAudioPlatform(const FString& InDisplayName, const FString& InModuleName)
+		: DisplayName(InDisplayName)
+		, ModuleName(InModuleName)
+	{}
+
+	bool operator<(const FAudioPlatform& Other) const
+	{
+		return DisplayName < Other.DisplayName;
+	}
+};
+
+UCLASS(config = EditorSettings, meta = (DisplayName = "Audio"))
 class AUDIOEDITOR_API UAudioEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -36,20 +60,24 @@ protected:
 
 public:
 	/** Whether to pin the Sound Cue asset type when creating new assets. Requires editor restart to take effect. */
-	UPROPERTY(EditAnywhere, config, Category = AssetMenu)
+	UPROPERTY(EditAnywhere, config, Category = AssetMenu, meta = (ConfigRestartRequired = true))
 	bool bPinSoundCueInAssetMenu = true;
 
 	/** Whether to pin the Sound Cue Template asset type when creating new assets. Requires editor restart to take effect. */
-	UPROPERTY(EditAnywhere, config, Category = AssetMenu)
+	UPROPERTY(EditAnywhere, config, Category = AssetMenu, meta = (ConfigRestartRequired = true))
 	bool bPinSoundCueTemplateInAssetMenu = false;
 
 	/** Whether to pin the Sound Attenuation asset type when creating new assets. Requires editor restart to take effect. */
-	UPROPERTY(EditAnywhere, config, Category = AssetMenu)
+	UPROPERTY(EditAnywhere, config, Category = AssetMenu, meta = (ConfigRestartRequired = true))
 	bool bPinSoundAttenuationInAssetMenu = true;
 
 	/** Whether to pin the Sound Concurrency asset type when creating new assets. Requires editor restart to take effect. */
-	UPROPERTY(EditAnywhere, config, Category = AssetMenu)
+	UPROPERTY(EditAnywhere, config, Category = AssetMenu, meta = (ConfigRestartRequired = true))
 	bool bPinSoundConcurrencyInAssetMenu = true;
+
+	/** The device id of the currently selected audio output device. Requires editor restart to take effect */
+	UPROPERTY(EditAnywhere, config, Category = AudioOutputDevice, DisplayName = "Platform Audio API", meta = (ConfigRestartRequired = true))
+	FString AudioMixerModuleName;
 
 	/** Use current audio playback device selected in the operating system. */
 	UPROPERTY(EditAnywhere, config, Category = AudioOutputDevice, DisplayName = "Use System Default Audio Device")
@@ -59,6 +87,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = AudioOutputDevice)
 	FString AudioOutputDeviceId;
 
+	/** Array of available audio platforms. */
+	UPROPERTY(config)
+	TArray<FAudioPlatform> AudioMixerPlatforms;
+	
 	/** Set and apply, whether audio attenuation is used for non-game worlds*/
 	void SetUseAudioAttenuation(bool bInUseAudioAttenuation);
 
@@ -95,9 +127,10 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	//~ End IDetailCustomization
 
-	static bool IsUIEnabled();
+	static bool IsDeviceSettingsEnabled();
 
 private:
+	TSharedPtr<IPropertyHandle> AudioPlatformPropertyHandle;
 	TSharedPtr<IPropertyHandle> UseSystemDevicePropertyHandle;
 	TSharedPtr<IPropertyHandle> AudioDeviceIdPropertyHandle;
 	TSharedPtr<SWidget> DeviceListComboButton;
@@ -105,6 +138,9 @@ private:
 	TWeakPtr<FActiveTimerHandle> DeviceMenuActiveTimer;
 	FTickerDelegate TickDelegate;
 	FTSTicker::FDelegateHandle TickDelegateHandle;
+	TArray<FAudioPlatform> AudioMixerPlatforms;
+	TArray<TSharedPtr<FString>> AudioBackends;
+	TSharedPtr<FString> CurrentBackendName;
 	
 	static TArray<Audio::FAudioPlatformDeviceInfo> GetAvailableAudioOutputDevices();
 	static Audio::FAudioPlatformDeviceInfo GetDeviceInfo(const FString& InDeviceId);
@@ -115,7 +151,10 @@ private:
 	static void RequestDeviceSwap(const FString& InDeviceId);
 	static bool IsAggregateHardwareDeviceId(const FString& InDeviceId);
 	
+	void AddPlatformRow(IDetailCategoryBuilder& Category, const IDetailLayoutBuilder& DetailLayout);
 	TSharedRef<SWidget> OnGenerateDeviceMenu();
 	void MenuItemDeviceSelected(Audio::FAudioPlatformDeviceInfo InDeviceInfo);
 	bool Tick(float DeltaTime);
+	TSharedPtr<FString> GetCurrentBackendName() const;
+	void SetCurrentBackendName(const FString& InBackendName);
 };
