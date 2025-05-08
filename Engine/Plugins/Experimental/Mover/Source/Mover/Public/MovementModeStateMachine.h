@@ -59,6 +59,9 @@ public:
 	UE_API FMovementModifierHandle QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier);
 
  	UE_API void CancelModifierFromHandle(FMovementModifierHandle ModifierHandle);
+
+ 	UE_API const FMovementModifierBase* FindQueuedModifier(FMovementModifierHandle ModifierHandle) const;
+ 	UE_API const FMovementModifierBase* FindQueuedModifierByType(const UScriptStruct* ModifierType) const;
  	
 protected:
 

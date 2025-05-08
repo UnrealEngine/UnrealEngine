@@ -522,6 +522,32 @@ void UMovementModeStateMachine::CancelModifierFromHandle(FMovementModifierHandle
 	}
 }
 
+const FMovementModifierBase* UMovementModeStateMachine::FindQueuedModifier(FMovementModifierHandle ModifierHandle) const
+{
+	for (const TSharedPtr<FMovementModifierBase>& QueuedModifier : QueuedMovementModifiers)
+	{
+		if (QueuedModifier->GetHandle() == ModifierHandle)
+		{
+			return QueuedModifier.Get();
+		}
+	}
+
+	return nullptr;
+}
+
+const FMovementModifierBase* UMovementModeStateMachine::FindQueuedModifierByType(const UScriptStruct* ModifierType) const
+{
+	for (const TSharedPtr<FMovementModifierBase>& QueuedModifier : QueuedMovementModifiers)
+	{
+		if (QueuedModifier->GetScriptStruct() == ModifierType)
+		{
+			return QueuedModifier.Get();
+		}
+	}
+
+	return nullptr;
+}
+
 
 void UMovementModeStateMachine::ConstructDefaultModes()
 {

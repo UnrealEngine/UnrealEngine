@@ -695,7 +695,7 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMoveme
 		}
 	}
 	
-	return nullptr;
+	return ModeFSM->FindQueuedModifier(ModifierHandle);
 }
 
 const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const UScriptStruct* DataStructType) const
@@ -724,7 +724,7 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const U
 		}
 	}
 	
-	return nullptr;
+	return ModeFSM->FindQueuedModifierByType(DataStructType);
 }
 
 bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
