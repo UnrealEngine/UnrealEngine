@@ -131,8 +131,11 @@ namespace UE::MovieSceneTools
 		/** Updates the piecewise cuve depending on flags */
 		void ConditionallyUpdatePiecewiseCurve(const FMovieSceneUpdateCachedCurveData<ChannelType>& Data);
 
-		/** Creates a task to draw full range interpolating points, possibly async. */
-		void CreateFullRangeInterpolatingPointsDrawTask(const ChannelType& Channel);
+		/** 
+		 * When the curve is being edited interactively, paints the visible part synchronous. 
+		 * When curve data changed in any way, paints the whole range of the curve async.
+		 */
+		void ConditionallyPaintCurve(const ChannelType& Channel);
 
 		/** Draws the interpolating points from the currently cached full range interpolating points */
 		void DrawInterpolatingPointsFromFullRange();
@@ -278,9 +281,7 @@ namespace UE::MovieSceneTools
 		// Update depending on above data
 		ConditionallyUpdateKeyDrawInfos(UpdateData);
 		ConditionallyUpdatePiecewiseCurve(UpdateData);
-
-		// Create a task for the curve painter
-		CreateFullRangeInterpolatingPointsDrawTask(UpdateData.Channel);
+		ConditionallyPaintCurve(UpdateData.Channel);
 	}
 
 	template <typename ChannelType>
@@ -467,6 +468,8 @@ namespace UE::MovieSceneTools
 		{
 			FullRangeInterpolation.PreInfinityExtrapolation = NewPreInfinityExtrapolation;
 			FullRangeInterpolation.PostInfinityExtrapolation = NewPostInfinityExtrapolation;
+
+			Flags.store(Flags.load() | EMovieSceneCurveCacheChangeFlags::ChangedCurveData);
 		}
 	}
 
@@ -533,7 +536,7 @@ namespace UE::MovieSceneTools
 	}
 
 	template <typename ChannelType>
-	void FMovieSceneCachedCurve<ChannelType>::CreateFullRangeInterpolatingPointsDrawTask(const ChannelType& Channel)
+	void FMovieSceneCachedCurve<ChannelType>::ConditionallyPaintCurve(const ChannelType& Channel)
 	{		
 		// Only draw the full range interpolating points when the curve was edited or when zooming
 		const bool bCurveIsBeingEdited = EnumHasAnyFlags(Flags.load(), EMovieSceneCurveCacheChangeFlags::ChangedCurveData);
@@ -568,14 +571,41 @@ namespace UE::MovieSceneTools
 			return;
 		}
 
-		// Create draw tasks for complex curves
 		const bool bDeferredZooming = GZoomInterpolatesCurvePointsAsync > 0 ? bZooming : false;
 		const bool bInteractive = bCurveIsBeingEdited || !bDeferredZooming;
 
+		// Draw interactive changes to the draw params directly
+		if (bInteractive)
+		{
+			const double StartTimeSeconds = ScreenSpace.GetInputMin();
+			const double EndTimeSeconds = ScreenSpace.GetInputMax();
+			const double TimeThreshold = GetTimeThreshold();
+			const double ValueThreshold = GetValueThreshold();
+
+			TArray<TTuple<double, double>> InteractiveInterpolatingPoints;
+			Channel.PopulateCurvePoints(StartTimeSeconds, EndTimeSeconds, TimeThreshold, ValueThreshold, TickResolution, InteractiveInterpolatingPoints);
+
+			CachedDrawParams.InterpolatingPoints.Reset();
+			CachedDrawParams.InterpolatingPoints.Reserve(InteractiveInterpolatingPoints.Num());
+
+			// Convert the interpolating points to screen space
+			for (const TTuple<double, double>& Point : InteractiveInterpolatingPoints)
+			{
+				CachedDrawParams.InterpolatingPoints.Emplace(
+					ScreenSpace.SecondsToScreen(Point.Get<0>() + InputDisplayOffset),
+					ScreenSpace.ValueToScreen(Point.Get<1>())
+				);
+			}
+
+			DrawKeys();
+			ApplyDrawParams();
+
+			Flags = EMovieSceneCurveCacheChangeFlags::None;
+		}
+
+		// Create a draw task to draw interpolating points for the full range of the curve
 		const TSharedRef<FMovieSceneInterpolatingPointsDrawTask<ChannelType>> Task = MakeShared<FMovieSceneInterpolatingPointsDrawTask<ChannelType>>(
 			SharedThis(this),
-			Channel,
-			bInteractive,
 			[WeakThis = AsWeak(), this](TArray<FVector2D> NewInterpolatingPoints, TArray<int32> NewKeyOffsets)
 			{
 				if (!WeakThis.IsValid())
@@ -669,7 +699,7 @@ namespace UE::MovieSceneTools
 			FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_CycleWithOffset ||
 			FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Oscillate)
 		{
-			const double InfinityOffset = FullRangeInterpolation.Points[0].X - ScreenSpace.GetInputMin();
+			const double InfinityOffset = FullRangeInterpolation.Points[0].X + InputDisplayOffset - ScreenSpace.GetInputMin();
 			if (InfinityOffset < 0.0)
 			{
 				// Don't draw if pre-infinity is not visible
@@ -699,7 +729,7 @@ namespace UE::MovieSceneTools
 				const int32 NumIterations = static_cast<int32>(InfinityOffset / Duration) + 1;
 				for (int32 Iteration = NumIterations; Iteration > 0; Iteration--)
 				{
-					const bool bReverse = FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Oscillate && Iteration % 2 != 0;
+					const bool bReverse = FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Oscillate && Iteration % 2 != 0;
 
 					if (bReverse)
 					{
@@ -741,10 +771,11 @@ namespace UE::MovieSceneTools
 
 		if (FullRangeInterpolation.Points.Num() > 1 &&
 			(FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Cycle ||
-			FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_CycleWithOffset ||
-			FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Oscillate))
+				FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_CycleWithOffset ||
+				FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_Oscillate))
 		{
-			const double InfinityOffset = ScreenSpace.GetInputMax() - FullRangeInterpolation.Points.Last().X;
+			const double InfinityOffset = ScreenSpace.GetInputMax() + InputDisplayOffset - FullRangeInterpolation.Points.Last().X;
+
 			if (InfinityOffset < 0.0)
 			{
 				// Don't draw if post-infinity is not visible
@@ -767,7 +798,7 @@ namespace UE::MovieSceneTools
 			{
 				// Cycle or oscillate
 				const double StartTime = FullRangeInterpolation.Points[0].X;
-				const double ValueOffset = FullRangeInterpolation.PreInfinityExtrapolation == ERichCurveExtrapolation::RCCE_CycleWithOffset ?
+				const double ValueOffset = FullRangeInterpolation.PostInfinityExtrapolation == ERichCurveExtrapolation::RCCE_CycleWithOffset ?
 					FullRangeInterpolation.Points.Last().Y - FullRangeInterpolation.Points[0].Y :
 					0.0;
 
