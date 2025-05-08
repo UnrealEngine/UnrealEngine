@@ -97,6 +97,9 @@ private:
 	/** Cache the current available metadata. */
 	void CacheMetaData();
 
+	/** Update our transient slate data with the current default slate name. */
+	void UpdateTransientDefaultSlateName();
+
 	/** Sets the frame rate. */
 	void SetFrameRateImpl(const FFrameRate& InFrameRate, bool bFromTimecode);
 

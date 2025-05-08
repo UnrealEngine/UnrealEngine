@@ -134,28 +134,11 @@ void UTakeRecorderSubsystemImplementation::DeinitializeImplementation()
 
 void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorderSequenceParameters& InData)
 {
-	// Don't initialize again if we already have the same data present.
-	if (TargetSequenceData.IsValid() && TargetSequenceData == InData)
-	{
-		return;
-	}
 	TargetSequenceData = InData;
 	
 	ITakeRecorderModule& TakeRecorderModule = FModuleManager::Get().LoadModuleChecked<ITakeRecorderModule>("TakeRecorder");
+	TakeRecorderModule.GetLastLevelSequenceProvider().Unbind();
 	TakeRecorderModule.GetLastLevelSequenceProvider().BindUObject(this, &UTakeRecorderSubsystemImplementation::SetLastLevelSequence);
-
-	bAutoApplyTakeNumber = true;
-	
-	CacheMetaData();
-	
-	if (TakeMetaData && !TakeMetaData->IsLocked())
-	{
-		const int32 NextTakeNumber = GetNextTakeNumber(TakeMetaData->GetSlate());
-		if (NextTakeNumber != TakeMetaData->GetTakeNumber())
-		{
-			TakeMetaData->SetTakeNumber(NextTakeNumber);
-		}
-	}
 	
 	// If a recording is currently underway, initialize to that now
 	if (UTakeRecorder* ActiveRecorder = UTakeRecorder::GetActiveRecorder())
@@ -213,8 +196,22 @@ void UTakeRecorderSubsystemImplementation::SetTargetSequence(const FTakeRecorder
 	else if (InData.SequenceToView)
 	{
 		SuppliedLevelSequence = InData.SequenceToView;
+		RecordIntoLevelSequence = nullptr; // We may have switched from recording to reviewing.
 	}
-
+	
+	bAutoApplyTakeNumber = true;
+	
+	CacheMetaData();
+	
+	if (TakeMetaData && !TakeMetaData->IsLocked())
+	{
+		const int32 NextTakeNumber = GetNextTakeNumber(TakeMetaData->GetSlate());
+		if (NextTakeNumber != TakeMetaData->GetTakeNumber())
+		{
+			TakeMetaData->SetTakeNumber(NextTakeNumber);
+		}
+	}
+	
 	/** Clear the dirty flag since the preset was just initialized. */
 	TransientPreset->GetOutermost()->SetDirtyFlag(false);
 
@@ -276,7 +273,7 @@ bool UTakeRecorderSubsystemImplementation::StartRecording(bool bOpenSequencer, b
 {
 	static bool bStartedRecording = false;
 
-	if (bStartedRecording)
+	if (bStartedRecording || IsReviewing() /** Shouldn't be starting a recording if we are reviewing. */)
 	{
 		return false;
 	}
@@ -595,6 +592,7 @@ TArray<FAssetData> UTakeRecorderSubsystemImplementation::GetSlates(FName InPacka
 
 	FARFilter Filter;
 	Filter.ClassPaths.Add(ULevelSequence::StaticClass()->GetClassPathName());
+	Filter.bRecursiveClasses = true;
 	Filter.TagsAndValues.Add(UTakeMetaData::AssetRegistryTag_Slate);
 	if (!InPackagePath.IsNone())
 	{
@@ -854,11 +852,7 @@ void UTakeRecorderSubsystemImplementation::CacheMetaData()
 			TransientTakeMetaData = UTakeMetaData::CreateFromDefaults(GetTransientPackage(), NAME_None);
 			TransientTakeMetaData->SetFlags(RF_Transactional | RF_Transient);
 
-			FString DefaultSlate = GetDefault<UTakeRecorderProjectSettings>()->Settings.DefaultSlate;
-			if (TransientTakeMetaData->GetSlate() != DefaultSlate)
-			{
-				TransientTakeMetaData->SetSlate(DefaultSlate, false);
-			}
+			UpdateTransientDefaultSlateName();
 
 			// Compute the correct starting take number
 			int32 NextTakeNumber = GetNextTakeNumber(TransientTakeMetaData->GetSlate());
@@ -896,6 +890,15 @@ void UTakeRecorderSubsystemImplementation::CacheMetaData()
 	}
 
 	check(TakeMetaData);
+}
+
+void UTakeRecorderSubsystemImplementation::UpdateTransientDefaultSlateName()
+{
+	const FString DefaultSlate = GetDefault<UTakeRecorderProjectSettings>()->Settings.DefaultSlate;
+	if (TransientTakeMetaData && TransientTakeMetaData->GetSlate() != DefaultSlate)
+	{
+		TransientTakeMetaData->SetSlate(DefaultSlate, false);
+	}
 }
 
 void UTakeRecorderSubsystemImplementation::SetFrameRateImpl(const FFrameRate& InFrameRate, bool bFromTimecode)
