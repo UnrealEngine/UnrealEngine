@@ -255,19 +255,20 @@ private:
 	void TryCreateGraphTrackForNode(FMemorySharedState& SharedState, const FBaseTreeNode& Node) const;
 	void TryRemoveGraphTrackForNode(FMemorySharedState& SharedState, const FBaseTreeNode& Node) const;
 
-	// Create memory graph tracks for selected LLM tag(s)
+	// Create memory graph tracks for the selected LLM tags
 	bool CanCreateGraphTracksForSelectedMemTags() const;
 	void CreateGraphTracksForSelectedMemTags();
 
-	// Create memory graph tracks for filtered LLM tags
-	bool CanCreateGraphTracksForFilteredMemTags() const;
-	void CreateGraphTracksForFilteredMemTags();
+	// Create memory graph tracks for the visible LLM tags
+	bool CanCreateGraphTracksForVisibleMemTags() const;
+	void CreateGraphTracksForVisibleMemTags();
+	void CreateGraphTracksRec(FMemorySharedState& SharedState, const FBaseTreeNode& Node);
 
 	// Create all memory graph tracks
 	bool CanCreateAllGraphTracks() const;
 	void CreateAllGraphTracks();
 
-	// Remove memory graph tracks for selected LLM tag(s)
+	// Remove memory graph tracks for the selected LLM tags
 	bool CanRemoveGraphTracksForSelectedMemTags() const;
 	void RemoveGraphTracksForSelectedMemTags();
 
@@ -275,11 +276,11 @@ private:
 	bool CanRemoveAllGraphTracks() const;
 	void RemoveAllGraphTracks();
 
-	// Generate new color for selected LLM tag(s)
+	// Generate new color for the selected LLM tags
 	bool CanGenerateColorForSelectedMemTags() const;
 	void GenerateColorForSelectedMemTags() const;
 
-	// Edit color for selected LLM tag(s)
+	// Edit color for the selected LLM tags
 	bool CanEditColorForSelectedMemTags() const;
 	void EditColorForSelectedMemTags();
 
