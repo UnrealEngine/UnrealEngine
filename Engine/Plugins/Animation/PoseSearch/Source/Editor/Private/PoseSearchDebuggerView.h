@@ -6,9 +6,10 @@
 #include "PoseSearch/PoseSearchDefines.h"
 
 class IDetailsView;
-class SVerticalBox;
+class IGameplayProvider;
 class SHorizontalBox;
 class SSplitter;
+class SVerticalBox;
 class SWidgetSwitcher;
 class UPoseSearchDatabase;
 class UPoseSearchDebuggerReflection;
@@ -164,5 +165,7 @@ private:
 	/** Once the frame count has reached this value, an update will trigger for the view */
 	static constexpr int32 ConsecutiveFramesUpdateThreshold = 10;
 };
+
+FText GenerateSearchName(const FTraceMotionMatchingStateMessage& MotionMatchingState, const IGameplayProvider* GameplayProvider);
 
 } // namespace UE::PoseSearch

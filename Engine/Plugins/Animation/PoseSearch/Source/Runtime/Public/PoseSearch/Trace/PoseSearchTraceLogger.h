@@ -121,6 +121,7 @@ struct FTraceMotionMatchingStateMessage : public FTraceMessage
 		return nullptr;
 	}
 
+	UE_DEPRECATED(5.6, "Use FObjectTrace::GetObjectId instead")
 	static uint64 GetIdFromObject(const UObject* Object)
 	{
 #if OBJECT_TRACE_ENABLED
@@ -130,6 +131,7 @@ struct FTraceMotionMatchingStateMessage : public FTraceMessage
 #endif
 	}
 	
+	UE_DEPRECATED(5.6, "Use FText GenerateSearchName(const FTraceMotionMatchingStateMessage&, const IGameplayProvider*) instead")
 	UE_API FText GenerateSearchName() const;
 
 	static UE_API const FName Name;

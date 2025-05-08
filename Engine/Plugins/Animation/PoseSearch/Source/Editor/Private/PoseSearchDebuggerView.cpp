@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PoseSearchDebuggerView.h"
-#include "Modules/ModuleManager.h"
+#include "Animation/TrajectoryTypes.h"
 #include "Editor.h"
+#include "IGameplayProvider.h"
+#include "Modules/ModuleManager.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchSchema.h"
@@ -14,7 +16,6 @@
 #include "PoseSearchDebuggerViewModel.h"
 #include "PoseSearchEditor.h"
 #include "PropertyEditorModule.h"
-#include "Animation/TrajectoryTypes.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Trace/PoseSearchTraceProvider.h"
 #include "Widgets/Input/SButton.h"
@@ -28,6 +29,67 @@
 
 namespace UE::PoseSearch
 {
+
+FText GenerateSearchName(const FTraceMotionMatchingStateMessage& MotionMatchingState, const IGameplayProvider* GameplayProvider)
+{
+	TStringBuilder<256> StringBuilder;
+	if (GameplayProvider)
+	{
+		bool bAddDatabasesSeparator = false;
+		for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : MotionMatchingState.DatabaseEntries)
+		{
+			if (bAddDatabasesSeparator)
+			{
+				StringBuilder.Append(" - ");
+			}
+
+			const FObjectInfo& DatabaseObjectInfo = GameplayProvider->GetObjectInfo(DbEntry.DatabaseId);
+			StringBuilder.Append(DatabaseObjectInfo.Name);
+			bAddDatabasesSeparator = true;
+		}
+
+		if (MotionMatchingState.Roles.Num() > 1)
+		{
+			if (MotionMatchingState.Roles.Num() != MotionMatchingState.SkeletalMeshComponentIds.Num())
+			{
+				StringBuilder.Append("Error!");
+			}
+			else
+			{
+				StringBuilder.Append(" [");
+
+				bool bAddRolesSeparator = false;
+
+				for (int32 RoleIndex = 0; RoleIndex < MotionMatchingState.Roles.Num(); ++RoleIndex)
+				{
+					if (bAddRolesSeparator)
+					{
+						StringBuilder.Append(" - ");
+					}
+
+					StringBuilder.Append(MotionMatchingState.Roles[RoleIndex].ToString());
+
+					StringBuilder.Append(": ");
+
+					const FObjectInfo& SkeletalMeshComponentObjectInfo = GameplayProvider->GetObjectInfo(MotionMatchingState.SkeletalMeshComponentIds[RoleIndex]);
+					const FObjectInfo& SkeletalMeshComponentOuterObjectInfo = GameplayProvider->GetObjectInfo(SkeletalMeshComponentObjectInfo.OuterId);
+
+					StringBuilder.Append(SkeletalMeshComponentOuterObjectInfo.Name);
+
+					bAddRolesSeparator = true;
+				}
+
+				StringBuilder.Append("]");
+			}
+		}
+	}
+	else
+	{
+		StringBuilder.Append("Error!");
+	}
+
+	return FText::FromString(StringBuilder.ToString());
+}
 
 class SDebuggerMessageBox : public SCompoundWidget
 {
@@ -431,23 +493,32 @@ bool SDebuggerView::UpdateNodeSelection()
 
 	// Create selection view with buttons for each node, displaying the database name
 	SelectionView->ClearChildren();
-	for (const FTraceMotionMatchingStateMessage& MotionMatchingState : MotionMatchingStates)
-	{
-		Model->OnUpdateSearchSelection(MotionMatchingState.GetSearchId());
-		SelectionView->AddSlot()
-		.HAlign(HAlign_Fill)
-		.VAlign(VAlign_Center)
-		.Padding(10.0f)
-		[
-			SNew(SButton)
-			.Text(MotionMatchingState.GenerateSearchName())
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.ContentPadding(10.0f)
-			.OnClicked(this, &SDebuggerView::OnUpdateSearchSelection, MotionMatchingState.GetSearchId())
-		];
-	}
 
+	if (!MotionMatchingStates.IsEmpty())
+	{
+		IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+		check(AnalysisSession);
+		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+
+		for (const FTraceMotionMatchingStateMessage& MotionMatchingState : MotionMatchingStates)
+		{
+			Model->OnUpdateSearchSelection(MotionMatchingState.GetSearchId());
+			SelectionView->AddSlot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Center)
+				.Padding(10.0f)
+				[
+					SNew(SButton)
+						.Text(GenerateSearchName(MotionMatchingState, GameplayProvider))
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.ContentPadding(10.0f)
+						.OnClicked(this, &SDebuggerView::OnUpdateSearchSelection, MotionMatchingState.GetSearchId())
+				];
+		}
+	}
 	return false;
 }
 

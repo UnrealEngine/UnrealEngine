@@ -474,6 +474,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				return;
 			}
 			
+			TRACE_OBJECT(SkeletalMeshComponent);
 			TraceState.SkeletalMeshComponentIds[AnimInstanceIndex] = FObjectTrace::GetObjectId(SkeletalMeshComponent);
 		}
 	}
@@ -516,7 +517,8 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 		// if throttling is on, the continuing pose can be valid, but no actual search occurred, so the query will not be cached, and we need to build it
 		DbEntry.QueryVector = SearchContext.GetOrBuildQuery(Database->Schema);
-		DbEntry.DatabaseId = FTraceMotionMatchingStateMessage::GetIdFromObject(Database);
+		TRACE_OBJECT(Database);
+		DbEntry.DatabaseId = FObjectTrace::GetObjectId(Database);
 		DatabaseIds.Add(DbEntry.DatabaseId);
 
 		for (int32 CandidateIdx = 0; CandidateIdx < DatabaseBestPoseCandidates.Value.Num(); ++CandidateIdx)
@@ -617,7 +619,9 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	// @todo: avoid publishing duplicated TraceState in ALL the AnimContexts! -currently necessary for multi character-
 	for (const FChooserEvaluationContext* Context : SearchContext.GetContexts())
 	{
-		TraceState.AnimInstanceId = FObjectTrace::GetObjectId(Context->GetFirstObjectParam());
+		const UObject* AnimContextObject = Context->GetFirstObjectParam();
+		TRACE_OBJECT(AnimContextObject);
+		TraceState.AnimInstanceId = FObjectTrace::GetObjectId(AnimContextObject);
 		TraceState.NodeId = SearchId;
 		TraceState.Output();
 	}
