@@ -25,8 +25,6 @@ FNavigationToolExtender& FNavigationToolExtender::Get()
 
 FNavigationToolExtender::FNavigationToolExtender()
 {
-	FNavigationToolCommands::Register();
-
 	IModularFeatures::Get().RegisterModularFeature(GetModularFeatureName(), this);
 
 	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
@@ -40,8 +38,6 @@ FNavigationToolExtender::FNavigationToolExtender()
 
 FNavigationToolExtender::~FNavigationToolExtender()
 {
-	FNavigationToolCommands::Unregister();
-
 	IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), this);
 
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("Sequencer")))
@@ -85,7 +81,6 @@ void FNavigationToolExtender::OnSequencerCreated(const TSharedRef<ISequencer> In
 	if (!ToolInstance.Instance.IsValid())
 	{
 		const TSharedPtr<FNavigationTool> NewInstance = MakeShared<FNavigationTool>(InSequencer);
-		NewInstance->SetBaseCommandList(InSequencer->GetCommandBindings());
 		NewInstance->Init();
 		ToolInstance.Instance = NewInstance;
 	}

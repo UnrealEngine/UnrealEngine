@@ -73,8 +73,6 @@ public:
 
 	virtual TSharedPtr<ISequencer> GetSequencer() const override;
 
-	virtual void SetBaseCommandList(const TSharedPtr<FUICommandList>& InBaseCommandList) override;
-
 	virtual TSharedPtr<INavigationToolView> RegisterToolView(const int32 InToolViewId) override;
 	virtual TSharedPtr<INavigationToolView> GetToolView(const int32 InToolViewId) const override;
 	virtual TSharedPtr<INavigationToolView> GetMostRecentToolView() const override;
@@ -210,10 +208,9 @@ private:
 	/** The root of all the items in the outliner */
 	TSharedRef<FNavigationToolTreeRoot> RootItem;
 
-	/** the base command list gotten from the outliner provider to append our command list to */
-	TWeakPtr<FUICommandList> WeakBaseCommandList;
+	TSharedPtr<FUICommandList> BaseCommandList;
 
-	/** the map of the registered items */
+	/** The map of the registered items */
 	TMap<FNavigationToolItemId, FNavigationToolItemPtr> ItemMap;
 
 	TMap<FNavigationToolItemId, FNavigationToolItemPtr> ItemsPendingAdd;

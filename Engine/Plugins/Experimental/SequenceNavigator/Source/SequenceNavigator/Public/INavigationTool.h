@@ -54,9 +54,6 @@ public:
 	/** Gets the Command List that the Navigation Tool Views will use to append their Command Lists to */
 	virtual TSharedPtr<FUICommandList> GetBaseCommandList() const = 0;
 
-	/** Sets the Command List that the Navigation Tool Views will use to append their Command Lists to */
-	virtual void SetBaseCommandList(const TSharedPtr<FUICommandList>& InBaseCommandList) = 0;
-
 	/** Register a new Navigation Tool View to the Navigation Tool to the given id, replacing the old view that was bound to the given id */
 	virtual TSharedPtr<INavigationToolView> RegisterToolView(const int32 InToolViewId) = 0;
 

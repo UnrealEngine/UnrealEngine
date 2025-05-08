@@ -43,6 +43,7 @@ FNavigationTool::FNavigationTool(const TWeakPtr<ISequencer>& InWeakSequencer)
 	: WeakSequencer(InWeakSequencer)
 	, ToolTab(MakeShared<FNavigationToolTab>(*this))
 	, RootItem(MakeShared<FNavigationToolTreeRoot>(*this))
+	, BaseCommandList(MakeShared<FUICommandList>())
 {
 }
 
@@ -162,7 +163,7 @@ bool FNavigationTool::CanProcessSequenceSpawn(UMovieSceneSequence* const InSeque
 
 TSharedPtr<FUICommandList> FNavigationTool::GetBaseCommandList() const
 {
-	return WeakBaseCommandList.Pin();
+	return BaseCommandList;
 }
 
 TArray<FName> FNavigationTool::GetRegisteredItemProxyTypeNames() const
@@ -251,11 +252,6 @@ void FNavigationTool::HandleUndoRedoTransaction(const FTransaction* const InTran
 TSharedPtr<ISequencer> FNavigationTool::GetSequencer() const
 {
 	return WeakSequencer.Pin();
-}
-
-void FNavigationTool::SetBaseCommandList(const TSharedPtr<FUICommandList>& InBaseCommandList)
-{
-	WeakBaseCommandList = InBaseCommandList;
 }
 
 bool FNavigationTool::DoesGlobalFilterExist(const FName InFilterId)
