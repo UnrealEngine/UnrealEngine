@@ -881,24 +881,11 @@ public:
 	ENGINE_API TArray<FName> GetFloatPropertyChannels() const;
 
 	/**
-	 * @return An array of all vector attribute channel names.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata")
-	ENGINE_API TArray<FName> GetVectorPropertyChannels() const;
-
-	/**
 	 * Create a float attribute channel.
 	 * @param PropertyName The desired name of the new attribute channel.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata")
 	ENGINE_API void CreateFloatPropertyChannel(FName PropertyName);
-
-	/**
-	 * Create a vector attribute channel.
-	 * @param PropertyName The desired name of the new attribute channel.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata")
-	ENGINE_API void CreateVectorPropertyChannel(FName PropertyName);
 	
 	/**
 	 * Get a float attribute value by parameter.
@@ -910,15 +897,6 @@ public:
 	ENGINE_API float GetFloatPropertyAtSplineInputKey(float InKey, FName PropertyName) const;
 
 	/**
-	 * Get a vector attribute value by parameter.
-	 * @param InKey The parameter to use when evaluating the specified attribute channel.
-	 * @param PropertyName The name of the attribute channel to evaluate.
-	 * @return The attribute value.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata")
-	ENGINE_API FVector GetVectorPropertyAtSplineInputKey(float InKey, FName PropertyName) const;
-
-	/**
 	 * Add a float attribute value by parameter.
 	 * @param InKey The desired attribute parameter.
 	 * @param Value The desired attribute value.
@@ -927,18 +905,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata")
 	ENGINE_API int32 SetFloatPropertyAtSplineInputKey(float InKey, float Value, FName PropertyName) const;
-
-	/**
-	 * Add a vector attribute value by parameter.
-	 * @param InKey The desired attribute parameter.
-	 * @param Value The desired attribute value.
-	 * @param PropertyName The name of the attribute channel that will contain the new attribute value.
-	 * @return The index of the new attribute.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Spline|Metadata")
-	ENGINE_API int32 SetVectorPropertyAtSplineInputKey(float InKey, const FVector& Value, FName PropertyName) const;
-	
-	// todo: vector variants of below functions
 	
 	/**
 	 * Get a float attribute parameter by index.

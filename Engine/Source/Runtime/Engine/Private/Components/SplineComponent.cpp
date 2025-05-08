@@ -667,16 +667,6 @@ TArray<FName> USplineComponent::GetFloatPropertyChannels() const
 	return TArray<FName>();
 }
 
-TArray<FName> USplineComponent::GetVectorPropertyChannels() const
-{
-	if (UE::SplineComponent::GUseSplineCurves == false && Spline.SupportsAttributes())
-	{
-		return Spline.GetVectorPropertyChannels();
-	}
-
-	return TArray<FName>();
-}
-
 template<class T>
 bool CreatePropertyChannel(const USplineMetadata* Metadata, const FSpline& Spline, FName PropertyName)
 {
@@ -792,29 +782,14 @@ void USplineComponent::CreateFloatPropertyChannel(FName PropertyName)
 	CreatePropertyChannel<float>(GetSplinePointsMetadata(), Spline, PropertyName);
 }
 
-void USplineComponent::CreateVectorPropertyChannel(FName PropertyName)
-{
-	CreatePropertyChannel<FVector>(GetSplinePointsMetadata(), Spline, PropertyName);
-}
-
 float USplineComponent::GetFloatPropertyAtSplineInputKey(float InKey, FName PropertyName) const
 {
 	return GetPropertyAtSplineInputKey<float>(GetSplinePointsMetadata(), Spline, InKey, PropertyName);
 }
 
-FVector USplineComponent::GetVectorPropertyAtSplineInputKey(float InKey, FName PropertyName) const
-{
-	return GetPropertyAtSplineInputKey<FVector>(GetSplinePointsMetadata(), Spline, InKey, PropertyName);
-}
-
 int32 USplineComponent::SetFloatPropertyAtSplineInputKey(float InKey, float Value, FName PropertyName) const
 {
 	return SetPropertyAtSplineInputKey<float>(Spline, InKey, Value, PropertyName);
-}
-
-int32 USplineComponent::SetVectorPropertyAtSplineInputKey(float InKey, const FVector& Value, FName PropertyName) const
-{
-	return SetPropertyAtSplineInputKey<FVector>(Spline, InKey, Value, PropertyName);
 }
 
 float USplineComponent::GetFloatPropertyInputKeyAtIndex(int32 Index, FName PropertyName) const
