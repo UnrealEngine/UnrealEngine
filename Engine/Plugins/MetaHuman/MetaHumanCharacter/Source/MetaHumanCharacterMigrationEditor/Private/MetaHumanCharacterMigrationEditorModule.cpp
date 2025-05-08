@@ -644,7 +644,8 @@ void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHuman
 
 			.Cornea =
 			{
-				.Size = GetCorneaSize(LeftEye.Iris.Size),
+				// TODO: The mapping between MHC iris size and Cornea is not linear so this needs to be revisited
+				// .Size = GetCorneaSize(LeftEye.Iris.Size),
 				.LimbusColor = FLinearColor{ LeftEye.Iris.LimbusDarkAmount, LeftEye.Iris.LimbusDarkAmount, LeftEye.Iris.LimbusDarkAmount },
 			},
 
@@ -673,7 +674,8 @@ void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHuman
 
 			.Cornea =
 			{
-				.Size = GetCorneaSize(RightEye.Iris.Size),
+				// TODO: The mapping between MHC iris size and Cornea is not linear so this needs to be revisited
+				// .Size = GetCorneaSize(RightEye.Iris.Size),
 				.LimbusColor = FLinearColor{ RightEye.Iris.LimbusDarkAmount, RightEye.Iris.LimbusDarkAmount, RightEye.Iris.LimbusDarkAmount },
 			},
 

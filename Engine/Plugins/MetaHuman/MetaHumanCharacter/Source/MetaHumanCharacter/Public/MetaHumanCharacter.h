@@ -138,7 +138,7 @@ struct FMetaHumanCharacterSkinProperties
 	int32 FaceTextureIndex = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Skin")
-	float Roughness = 1.0f;
+	float Roughness = 1.06f;
 
 	bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const
 	{
@@ -176,13 +176,13 @@ struct FMetaHumanCharacterFrecklesProperties
 	float Density = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Strength = 0.5f;
+	float Strength = 0.2f;
 
 	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Saturation = 0.5f;
+	float Saturation = 0.6f;
 
 	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float ToneShift = 0.5f;
+	float ToneShift = 0.65f;
 
 	UPROPERTY(EditAnywhere, Category = "Freckles")
 	EMetaHumanCharacterFrecklesMask Mask = EMetaHumanCharacterFrecklesMask::None;
@@ -748,10 +748,10 @@ struct FMetaHumanCharacterFoundationMakeupProperties
 	FLinearColor Color = FLinearColor{ ForceInit };
 
 	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
-	float Intensity = 0.39f;
+	float Intensity = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
-	float Roughness = 0.25f;
+	float Roughness = 0.65f;
 
 	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
 	float Concealer = 0.57f;
@@ -783,10 +783,10 @@ struct FMetaHumanCharacterEyeMakeupProperties
 	EMetaHumanCharacterEyeMakeupType Type = EMetaHumanCharacterEyeMakeupType::None;
 
 	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
-	FLinearColor PrimaryColor = FLinearColor{ ForceInit };
+	FLinearColor PrimaryColor = FLinearColor{ 0.086f, 0.013f, 0.004f, 1.0f };
 
 	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
-	FLinearColor SecondaryColor = FLinearColor{ ForceInit };
+	FLinearColor SecondaryColor = FLinearColor::Black;
 
 	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
 	float Roughness = 0.5f;
@@ -820,13 +820,13 @@ struct FMetaHumanCharacterBlushMakeupProperties
 	EMetaHumanCharacterBlushMakeupType Type = EMetaHumanCharacterBlushMakeupType::None;
 
 	UPROPERTY(EditAnywhere, Category = "Blush", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
-	FLinearColor Color = FLinearColor{ ForceInit };
+	FLinearColor Color = FLinearColor{ 0.224f, 0.011f, 0.02f, 1.0f };
 
 	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
 	float Intensity = 0.4f;
 
 	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
-	float Roughness = 0.25f;
+	float Roughness = 0.6f;
 };
 
 UENUM()
@@ -850,13 +850,16 @@ struct FMetaHumanCharacterLipsMakeupProperties
 	EMetaHumanCharacterLipsMakeupType Type = EMetaHumanCharacterLipsMakeupType::None;
 
 	UPROPERTY(EditAnywhere, Category = "Lips", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
-	FLinearColor Color = FLinearColor{ ForceInit };
+	FLinearColor Color = FLinearColor{ 0.22f, 0.011f, 0.02f, 1.0f };
 
 	UPROPERTY(EditAnywhere, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
-	float Roughness = 0.5f;
+	float Roughness = 0.25f;
 
 	UPROPERTY(EditAnywhere, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
 	float Opacity = 0.85f;
+
+	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
+	float Metalness = 1.0f;
 };
 
 USTRUCT()
