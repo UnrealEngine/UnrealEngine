@@ -121,7 +121,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		template<typename TableProviderType>
-		bool FilterEntries(TFunctionRef<bool(const IDashboardDataTreeViewEntry&)> InPredicate)
+		bool FilterEntries(TFunctionRef<bool(IDashboardDataTreeViewEntry&)> InPredicate)
 		{
 			const TSharedPtr<const TableProviderType> Provider = FindProvider<const TableProviderType>();
 			if (Provider.IsValid())

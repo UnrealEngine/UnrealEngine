@@ -24,5 +24,6 @@ namespace UE::Audio::Insights
 		virtual void ResetShouldInitExpandChildren() = 0;
 
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> Children;
+		bool bIsExpanded = false;
 	};
 } // namespace UE::Audio::Insights

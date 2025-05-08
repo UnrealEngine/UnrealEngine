@@ -141,6 +141,10 @@ namespace UE::Audio::Insights
 						}
 					})
 					.OnSetExpansionRecursive(this, &FTraceTreeDashboardViewFactory::HandleRecursiveExpansion)
+					.OnExpansionChanged_Lambda([](TSharedPtr<IDashboardDataTreeViewEntry> Item, bool bIsExpanded)
+					{
+						Item->bIsExpanded = bIsExpanded;
+					})
 				]
 			];
 		}
