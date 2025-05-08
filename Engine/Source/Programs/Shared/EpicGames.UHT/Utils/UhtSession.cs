@@ -2002,7 +2002,7 @@ namespace EpicGames.UHT.Utils
 				throw new UhtException("Can't parse engine version without an engine directory");
 			}
 
-			string versionHeader = Path.Combine(EngineDirectory, @"Source\Runtime\Launch\Resources\Version.h");
+			string versionHeader = Path.Combine(EngineDirectory, "Source", "Runtime", "Launch", "Resources", "Version.h");
 			Log.Logger.LogDebug("Reading engine version from file: {VersionHeader}", versionHeader);
 			string[] lines;
 			try
