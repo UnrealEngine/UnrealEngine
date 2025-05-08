@@ -167,6 +167,9 @@ private:
 	/** Indicates whether the timecode should be synced to the Source Timecode value */
 	bool bSyncTimecodeToSource = true;
 
+	/** Enables the use of frame sync.  */
+	bool bUseFrameSync = false;
+
 	/** Information describing detailed information about the sender this receiver is currently connected to */
 	FNDISourceSettings SourceSettings;
 
@@ -178,6 +181,9 @@ private:
 
 	/** Keep track of the last VideoFrame format type received. Used to detect new frame. */
 	NDIlib_frame_format_type_e LastFrameFormatType = NDIlib_frame_format_type_max;
+
+	/** Keep track of the last AudioFrame's num audio channel received. */
+	int32 LastNumAudioChannels = 0;
 
 	/** Keep track of the current connection status with the source. */
 	bool bIsCurrentlyConnected = false;

@@ -12,6 +12,14 @@
 #include "Editor.h"
 #endif
 
+// Reference: https://docs.ndi.video/all/developing-with-ndi/advanced-sdk/ndi-sdk-review/video-formats/frame-synchronization
+// This is only exposed as a CVar for now because it is not working correctly.
+static TAutoConsoleVariable<bool> CVarNDIUseFrameSync(
+	TEXT("NDIMediaReceiver.UseFrameSync"),
+	false, // Disabled by default until issues are fixed.
+	TEXT("Use the ndi frame synchronization api to capture video and audio. Note: need to restart the streams for this cvar to take effect."),
+	ECVF_Default);
+
 namespace UE::NDIStreamReceiver::Private
 {
 	NDIlib_recv_bandwidth_e GetNDIBandwidth(ENDIReceiverBandwidth InBandwidth)
@@ -47,9 +55,9 @@ namespace UE::NDIStreamReceiver::Private
 
 FNDIStreamReceiver::FNDIStreamReceiver(const TSharedPtr<FNDIMediaRuntimeLibrary>& InNdiLib)
 	: Resolution(0, 0)
+	, bUseFrameSync(CVarNDIUseFrameSync.GetValueOnAnyThread())
 	, NdiLib(InNdiLib)
 {
-	
 }
 
 FNDIStreamReceiver::~FNDIStreamReceiver()
@@ -152,7 +160,10 @@ void FNDIStreamReceiver::StartConnection()
 		ReceiveInstance = NewReceiveInstance;
 
 		// create a new frame sync instance
-		FrameSyncInstance = NdiLib->Lib->framesync_create(ReceiveInstance);
+		if (bUseFrameSync)
+		{
+			FrameSyncInstance = NdiLib->Lib->framesync_create(ReceiveInstance);
+		}
 	}
 }
 
@@ -201,7 +212,7 @@ void FNDIStreamReceiver::ChangeConnection(const FNDISourceSettings& InSourceSett
 
 			if (SourceSettings.IsValid())
 			{
-				if (bSettingsChanged || !ReceiveInstance || !FrameSyncInstance)
+				if (bSettingsChanged || !ReceiveInstance || (bUseFrameSync && !FrameSyncInstance))
 				{
 					// Connection information is valid, and something has changed that requires the connection to be remade
 					StartConnection();
@@ -222,15 +233,22 @@ int32 FNDIStreamReceiver::GetAudioChannels()
 
 	int32 NumChannels = 0;
 
-	if (FrameSyncInstance && SourceSettings.bCaptureAudio)
+	if (SourceSettings.bCaptureAudio)
 	{
-		int AvailableNumFrames = NdiLib->Lib->framesync_audio_queue_depth(FrameSyncInstance);	// Samples per channel
-
-		if (AvailableNumFrames > 0)
+		if (bUseFrameSync && FrameSyncInstance)
 		{
-			NDIlib_audio_frame_v2_t AudioFrame;
-			NdiLib->Lib->framesync_capture_audio(FrameSyncInstance, &AudioFrame, 0, 0, 0);
-			NumChannels = AudioFrame.no_channels;
+			int AvailableNumFrames = NdiLib->Lib->framesync_audio_queue_depth(FrameSyncInstance);	// Samples per channel
+
+			if (AvailableNumFrames > 0)
+			{
+				NDIlib_audio_frame_v2_t AudioFrame;
+				NdiLib->Lib->framesync_capture_audio(FrameSyncInstance, &AudioFrame, 0, 0, 0);
+				NumChannels = AudioFrame.no_channels;
+			}
+		}
+		else
+		{
+			NumChannels = LastNumAudioChannels;
 		}
 	}
 
@@ -315,80 +333,99 @@ void FNDIStreamReceiver::Shutdown()
 
 bool FNDIStreamReceiver::FetchVideo(const FTimespan& InTime)
 {
-	// This function is called on the Engine's Main Rendering Thread. Be very careful when doing stuff here.
-	// Make sure things are done quick and efficient.
+	// This function can either be called from the game thread or rendering thread.
+	// todo: dedicated thread for the frame copy.
 
 	// Ensure thread safety
 	FScopeLock Lock(&RenderSyncContext);
 
-	bool bFrameReceived = false;
-
 	// check for our frame sync object and that we are actually connected to the end point
-	if (FrameSyncInstance && SourceSettings.bCaptureVideo)
+	if (!SourceSettings.bCaptureVideo || (bUseFrameSync && !FrameSyncInstance) || !ReceiveInstance)
 	{
-		// Using a frame-sync we can always get data which is the magic and it will adapt
-		// to the frame-rate that it is being called with.
-		NDIlib_video_frame_v2_t VideoFrame;
-		NdiLib->Lib->framesync_capture_video(FrameSyncInstance, &VideoFrame, NDIlib_frame_format_type_progressive);
-
-		// Update our Performance Metrics
-		GatherPerformanceMetrics();
-
-		if (VideoFrame.p_data)
-		{
-			// Ensure that we inform all those interested when the stream starts up
-			SetIsCurrentlyConnected(/*bInConnected*/ true);
-
-			// Update the Framerate, if it has changed
-			FrameRate.Numerator = VideoFrame.frame_rate_N;
-			FrameRate.Denominator = VideoFrame.frame_rate_D;
-
-			// Update the Resolution
-			Resolution.X = VideoFrame.xres;
-			Resolution.Y = VideoFrame.yres;
-
-			if (bSyncTimecodeToSource)
-			{
-				// Update the timecode from the current 'SourceTime' value
-				int64_t SourceTime = VideoFrame.timecode % 864000000000; // Modulo the number of 100ns intervals in 24 hours
-				Timecode = UE::NDIStreamReceiver::Private::ToTimecode(SourceTime, FrameRate);
-			}
-			else
-			{
-				// Update the timecode from the current 'SystemTime' value
-				int64_t SystemTime = FDateTime::Now().GetTimeOfDay().GetTicks();
-				Timecode = UE::NDIStreamReceiver::Private::ToTimecode(SystemTime, FrameRate);
-				// todo: (validate) use provided engine time.
-				//Timecode = UE::NDIStreamReceiver::Private::ToTimecode(InTime, FrameRate);
-			}
-
-			// Redraw if:
-			// - timestamp is undefined, or
-			// - timestamp has changed, or
-			// - frame format type has changed (e.g. different field)
-			if ((VideoFrame.timestamp == NDIlib_recv_timestamp_undefined) ||
-				(VideoFrame.timestamp != LastFrameTimestamp) ||
-				(VideoFrame.frame_format_type != LastFrameFormatType))
-			{
-				bFrameReceived = true;
-
-				LastFrameTimestamp = VideoFrame.timestamp;
-				LastFrameFormatType = VideoFrame.frame_format_type;
-
-				OnVideoFrameReceived.Broadcast(this, VideoFrame, InTime);
-
-				if (VideoFrame.p_metadata)
-				{
-					FString Data(UTF8_TO_TCHAR(VideoFrame.p_metadata));
-					OnMetaDataReceived.Broadcast(this, Data, true);
-				}
-			}
-		}
-
-		// Release the video. You could keep the frame if you want and release it later.
-		NdiLib->Lib->framesync_free_video(FrameSyncInstance, &VideoFrame);
+		return false;
 	}
 
+	NDIlib_video_frame_v2_t VideoFrame;
+
+	if (bUseFrameSync && FrameSyncInstance)
+	{
+		NdiLib->Lib->framesync_capture_video(FrameSyncInstance, &VideoFrame, NDIlib_frame_format_type_progressive);
+	}
+	else
+	{
+		const NDIlib_frame_type_e FrameType = NdiLib->Lib->recv_capture_v2(ReceiveInstance, &VideoFrame, nullptr, nullptr, 0);
+		if (FrameType != NDIlib_frame_type_video)
+		{
+			return false;
+		}
+	}
+
+	// Update our Performance Metrics
+	GatherPerformanceMetrics();
+
+	bool bFrameReceived = false;
+
+	if (VideoFrame.p_data)
+	{
+		// Ensure that we inform all those interested when the stream starts up
+		SetIsCurrentlyConnected(/*bInConnected*/ true);
+
+		// Update the Framerate, if it has changed
+		FrameRate.Numerator = VideoFrame.frame_rate_N;
+		FrameRate.Denominator = VideoFrame.frame_rate_D;
+
+		// Update the Resolution
+		Resolution.X = VideoFrame.xres;
+		Resolution.Y = VideoFrame.yres;
+
+		if (bSyncTimecodeToSource)
+		{
+			// Update the timecode from the current 'SourceTime' value
+			int64_t SourceTime = VideoFrame.timecode % 864000000000; // Modulo the number of 100ns intervals in 24 hours
+			Timecode = UE::NDIStreamReceiver::Private::ToTimecode(SourceTime, FrameRate);
+		}
+		else
+		{
+			// Update the timecode from the current 'SystemTime' value
+			int64_t SystemTime = FDateTime::Now().GetTimeOfDay().GetTicks();
+			Timecode = UE::NDIStreamReceiver::Private::ToTimecode(SystemTime, FrameRate);
+			// todo: (validate) use provided engine time.
+			//Timecode = UE::NDIStreamReceiver::Private::ToTimecode(InTime, FrameRate);
+		}
+
+		// Redraw if:
+		// - timestamp is undefined, or
+		// - timestamp has changed, or
+		// - frame format type has changed (e.g. different field)
+		if ((VideoFrame.timestamp == NDIlib_recv_timestamp_undefined) ||
+			(VideoFrame.timestamp != LastFrameTimestamp) ||
+			(VideoFrame.frame_format_type != LastFrameFormatType))
+		{
+			bFrameReceived = true;
+
+			LastFrameTimestamp = VideoFrame.timestamp;
+			LastFrameFormatType = VideoFrame.frame_format_type;
+
+			OnVideoFrameReceived.Broadcast(this, VideoFrame, InTime);
+
+			if (VideoFrame.p_metadata)
+			{
+				FString Data(UTF8_TO_TCHAR(VideoFrame.p_metadata));
+				OnMetaDataReceived.Broadcast(this, Data, true);
+			}
+		}
+	}
+
+	// Release the video. You could keep the frame if you want and release it later.
+	if (bUseFrameSync && FrameSyncInstance)
+	{
+		NdiLib->Lib->framesync_free_video(FrameSyncInstance, &VideoFrame);
+	}
+	else
+	{
+		NdiLib->Lib->recv_free_video_v2(ReceiveInstance, &VideoFrame);
+	}
+	
 	return bFrameReceived;
 }
 
@@ -396,33 +433,53 @@ bool FNDIStreamReceiver::FetchAudio(const FTimespan& InTime)
 {
 	FScopeLock Lock(&AudioSyncContext);
 
+	if (!SourceSettings.bCaptureAudio || (bUseFrameSync && !FrameSyncInstance) || !ReceiveInstance)
+	{
+		return false;
+	}
+
+	NDIlib_audio_frame_v2_t AudioFrame;
+
+	if (bUseFrameSync && FrameSyncInstance)
+	{
+		// fix me: this function currently always return silence. It is also the case in ndi sdk examples. Disabled for now.
+		int NumSamples = NdiLib->Lib->framesync_audio_queue_depth(FrameSyncInstance);
+		NdiLib->Lib->framesync_capture_audio(FrameSyncInstance, &AudioFrame, 0, 0, NumSamples);
+	}
+	else
+	{
+		const NDIlib_frame_type_e FrameType = NdiLib->Lib->recv_capture_v2(ReceiveInstance, nullptr, &AudioFrame, nullptr, 0);
+		if (FrameType != NDIlib_frame_type_audio)
+		{
+			return false;
+		}
+	}
+
 	bool bFrameReceived = false;
 
-	if (FrameSyncInstance && SourceSettings.bCaptureAudio)
+	if (AudioFrame.p_data)
 	{
-		int NumSamples = NdiLib->Lib->framesync_audio_queue_depth(FrameSyncInstance);
+		// Ensure that we inform all those interested when the stream starts up
+		SetIsCurrentlyConnected(/*bInConnected*/ true);
 
-		// Using a frame-sync we can always get data which is the magic and it will adapt
-		// to the frame-rate that it is being called with.
-		NDIlib_audio_frame_v2_t AudioFrame;
-		NdiLib->Lib->framesync_capture_audio(FrameSyncInstance, &AudioFrame, 0, 0, NumSamples);
-		
-		if (AudioFrame.p_data)
+		const int32 NumAvailableSamples = AudioFrame.no_samples * AudioFrame.no_channels;
+
+		if (NumAvailableSamples > 0)
 		{
-			// Ensure that we inform all those interested when the stream starts up
-			SetIsCurrentlyConnected(/*bInConnected*/ true);
-
-			const int32 NumAvailableSamples = AudioFrame.no_samples * AudioFrame.no_channels;
-
-			if (NumAvailableSamples > 0)
-			{
-				bFrameReceived = true;
-				OnAudioFrameReceived.Broadcast(this, AudioFrame, InTime);
-			}
+			LastNumAudioChannels = AudioFrame.no_channels;
+			bFrameReceived = true;
+			OnAudioFrameReceived.Broadcast(this, AudioFrame, InTime);
 		}
+	}
 
-		// Release the audio frame
+	// Release the audio frame
+	if (bUseFrameSync && FrameSyncInstance)
+	{
 		NdiLib->Lib->framesync_free_audio(FrameSyncInstance, &AudioFrame);
+	}
+	else
+	{
+		NdiLib->Lib->recv_free_audio_v2(ReceiveInstance, &AudioFrame);
 	}
 
 	return bFrameReceived;
