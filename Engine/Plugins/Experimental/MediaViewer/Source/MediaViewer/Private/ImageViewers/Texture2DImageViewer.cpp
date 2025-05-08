@@ -4,12 +4,14 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Brushes/SlateImageBrush.h"
+#include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "Math/Color.h"
+#include "Math/IntPoint.h"
 #include "Math/Vector2D.h"
 #include "MediaViewerUtils.h"
-#include "Misc/Optional.h"
 #include "Misc/TVariant.h"
+#include "TextureResource.h"
 
 #define LOCTEXT_NAMESPACE "Texture2DImageViewer"
 
@@ -198,13 +200,19 @@ FTexture2DImageViewer::FTexture2DImageViewer(const FGuid& InId, TNotNull<UTextur
 		FMediaImageViewer::GetObjectDisplayName(InTexture)
 	})
 	, SampleCache(InTexture, InTexture->GetPixelFormat())
+	, bValidImageSize(false)
 {
 	TextureSettings.Texture = InTexture;
+	FVector2D ImageSize = FVector2D::ZeroVector;
 
-	Brush = MakeShared<FSlateImageBrush>(
-		InTexture,
-		FVector2D(InTexture->GetSurfaceWidth(), InTexture->GetSurfaceHeight())
-	);
+	if (TOptional<FIntPoint> TextureSize = GetTextureSize())
+	{
+		ImageSize.X = TextureSize->X;
+		ImageSize.Y = TextureSize->Y;
+		bValidImageSize = true;
+	}
+
+	Brush = MakeShared<FSlateImageBrush>(InTexture, ImageSize);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FTexture2DImageViewer::CreateLibraryItem() const
@@ -267,6 +275,53 @@ void FTexture2DImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
 		FTexture2DImageViewerSettings::StaticStruct(),
 		&TextureSettings
 	);
+}
+
+TOptional<FIntPoint> FTexture2DImageViewer::GetTextureSize() const
+{
+	if (!TextureSettings.Texture)
+	{
+		return {};
+	}
+
+	FTexturePlatformData* PlatformData = TextureSettings.Texture->GetPlatformData();
+
+	if (!PlatformData)
+	{
+		return {};
+	}
+
+	if (FTextureResource* TextureResource = TextureSettings.Texture->GetResource())
+	{
+		if (TextureResource->IsProxy())
+		{
+			return {};
+		}
+	}
+
+	return FIntPoint(TextureSettings.Texture->GetSurfaceWidth(), TextureSettings.Texture->GetSurfaceHeight());
+}
+
+void FTexture2DImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+{
+	if (!bValidImageSize)
+	{
+		if (TOptional<FIntPoint> TextureSize = GetTextureSize())
+		{
+			ImageInfo.Size.X = TextureSettings.Texture->GetSurfaceWidth();
+			ImageInfo.Size.Y = TextureSettings.Texture->GetSurfaceHeight();
+
+			if (Brush.IsValid())
+			{
+				Brush->SetImageSize(FVector2D(
+					TextureSettings.Texture->GetSurfaceWidth(),
+					TextureSettings.Texture->GetSurfaceHeight()
+				));
+			}
+		}
+	}
+
+	FMediaImageViewer::PaintImage(InPaintParams, InPaintGeometry);
 }
 
 FString FTexture2DImageViewer::GetReferencerName() const

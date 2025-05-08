@@ -22,6 +22,7 @@
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/MediaViewerDelegates.h"
+#include "Widgets/SMediaViewer.h"
 #include "Widgets/SMediaViewerLibrary.h"
 #include "Widgets/SMediaViewerTab.h"
 #include "WorkspaceMenuStructure.h"
@@ -356,11 +357,18 @@ void FMediaViewerModule::OnTabClosed(TSharedRef<SDockTab> InDockTab)
 
 	if (Content->GetWidgetClass().GetWidgetType() == SMediaViewerTab::StaticWidgetClass().GetWidgetType())
 	{
-		UMediaViewerLibraryIni::Get().SaveLibrary(
+		TSharedRef<SMediaViewerTab> MediaViewerTab = StaticCastSharedRef<SMediaViewerTab>(Content);
+		MediaViewerTab->GetViewer()->SaveStates();
+
+		UMediaViewerLibraryIni& Ini = UMediaViewerLibraryIni::Get();
+
+		Ini.SaveLibrary(
 			StaticCastSharedRef<FMediaViewerLibrary>(
-				StaticCastSharedRef<SMediaViewerTab>(Content)->GetLibrary()
+				MediaViewerTab->GetLibrary()
 			)
 		);
+
+		Ini.SaveConfig();
 	}
 }
 

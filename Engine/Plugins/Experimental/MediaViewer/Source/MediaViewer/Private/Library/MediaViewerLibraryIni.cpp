@@ -42,8 +42,6 @@ void UMediaViewerLibraryIni::SaveLibrary(const TSharedRef<UE::MediaViewer::Priva
 
 		Items.Emplace(Item->GetItemType(), *Item);
 	}
-
-	SaveConfig();
 }
 
 void UMediaViewerLibraryIni::LoadLibrary(const TSharedRef<UE::MediaViewer::Private::FMediaViewerLibrary>& InLibrary) const
@@ -113,4 +111,14 @@ bool UMediaViewerLibraryIni::HasItem(const FGuid& InItemId) const
 	}
 
 	return false;
+}
+
+TConstArrayView<FMediaViewerState> UMediaViewerLibraryIni::GetSavedStates() const
+{
+	return SavedStates;
+}
+
+void UMediaViewerLibraryIni::SetSavedStates(const TArray<FMediaViewerState>& InStates)
+{
+	SavedStates = InStates;
 }

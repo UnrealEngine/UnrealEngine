@@ -12,6 +12,8 @@
 #include "Widgets/MediaViewerSettings.h"
 #include "Widgets/SBoxPanel.h"
 
+#include "SMediaViewer.generated.h"
+
 class FUICommandList;
 class SViewportToolBar;
 
@@ -32,14 +34,15 @@ namespace UE::MediaViewer
 	}
 }
 
-namespace UE::MediaViewer::Private
-{
-
+UENUM()
 enum class EMediaImageViewerActivePosition : uint8
 {
 	Single,
 	Both
 };
+
+namespace UE::MediaViewer::Private
+{
 
 class SMediaViewer : public SCompoundWidget, public FGCObject
 {
@@ -92,6 +95,10 @@ public:
 	/** Returns the bound delegates of this viewer. */
 	TSharedRef<FMediaViewerDelegates> GetDelegates() const;
 
+	void SaveStates() const;
+
+	void LoadState(int32 InIndex);
+
 	//~ Begin SWidget
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual int32 OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllottedGeometry, const FSlateRect& InMyCullingRect, 
@@ -138,6 +145,9 @@ protected:
 	EMediaImageViewerActivePosition RequestedView;
 	/** Whether to scale to fit on rebuild view. */
 	bool ScaleToFit[static_cast<int32>(EMediaImageViewerPosition::COUNT)];
+
+	/** A check to see if we need to load old states. */
+	int32 TickCount = 0;
 
 	FVector2D CursorLocalPosition;
 
@@ -225,6 +235,8 @@ protected:
 	/** For locking the image viewer transforms. */
 	ECheckBoxState AreLockedTransformEnabled() const;
 	void ToggleLockedTransform();
+
+	void CheckLoadState();
 };
 
 } // UE::MediaViewer::Private

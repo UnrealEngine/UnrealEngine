@@ -9,8 +9,11 @@
 #include "ImageViewer/MediaImageViewer.h"
 #include "ImageViewers/NullImageViewer.h"
 #include "IMediaViewerModule.h"
+#include "Library/MediaViewerLibrary.h"
+#include "Library/MediaViewerLibraryIni.h"
 #include "Library/MediaViewerLibraryGroup.h"
 #include "MediaViewerCommands.h"
+#include "Misc/MessageDialog.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -18,7 +21,6 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/SMediaImageViewerOverlay.h"
-
 #include "Widgets/SMediaViewerLibrary.h"
 #include "Widgets/SMediaViewerLibraryPrivate.h"
 #include "Widgets/SMediaViewerToolbar.h"
@@ -286,6 +288,19 @@ void SMediaViewer::Tick(const FGeometry& AllottedGeometry, const double InCurren
 		CursorLocalPosition = LocalPosition;
 	}
 
+	constexpr int32 TickCheckValue = 2;
+	constexpr int32 TickStopCheckValue = 3;
+
+	if (TickCount < TickStopCheckValue)
+	{
+		++TickCount;
+
+		if (TickCount == TickCheckValue)
+		{
+			CheckLoadState();
+		}
+	}
+
 	if (bInvalidated)
 	{
 		CreateView();
@@ -324,7 +339,7 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 
 	++InLayerId;
 
-	if (UTexture* BackgroundTexture = MediaViewerSettings.Texture)
+	if (UTexture* BackgroundTexture = MediaViewerSettings.Texture.LoadSynchronous())
 	{
 		BackgroundTextureBrush.SetResourceObject(BackgroundTexture);
 		BackgroundTextureBrush.ImageSize.X = BackgroundTexture->GetSurfaceWidth();
@@ -700,6 +715,105 @@ TSharedRef<FMediaViewerDelegates> SMediaViewer::GetDelegates() const
 	return Delegates.ToSharedRef();
 }
 
+void SMediaViewer::SaveStates() const
+{
+	FMediaViewerState State;
+	State.ViewerSettings = MediaViewerSettings;
+	State.ActiveView = ActiveView;
+
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		bool bAdded = false;
+
+		if (ImageViewers[Index].IsValid())
+		{
+			if (TSharedPtr<FMediaViewerLibraryItem> LibraryItem = ImageViewers[Index]->CreateLibraryItem())
+			{
+				State.Images.Add({
+					LibraryItem->GetItemType(),
+					LibraryItem->GetStringValue(),
+					ImageViewers[Index]->GetPanelSettings(),
+					ImageViewers[Index]->GetPaintSettings()
+				});
+				bAdded = true;
+			}
+		}
+
+		if (!bAdded)
+		{
+			State.Images.Add({});
+		}
+	}
+
+	UMediaViewerLibraryIni& Ini = UMediaViewerLibraryIni::Get();
+	Ini.SetSavedStates({State});
+	Ini.SaveConfig();
+}
+
+void SMediaViewer::LoadState(int32 InIndex)
+{
+	TConstArrayView<FMediaViewerState> SavedStates = UMediaViewerLibraryIni::Get().GetSavedStates();
+
+	if (!SavedStates.IsValidIndex(InIndex))
+	{
+		return;
+	}
+
+	const FMediaViewerState& State = SavedStates[InIndex];
+
+	TArray<TSharedPtr<FMediaViewerLibraryItem>> Items;
+	Items.Reserve(State.Images.Num());
+	bool bHasValidItem = false;
+
+	for (int32 Index = 0; Index < State.Images.Num(); ++Index)
+	{
+		TSharedPtr<FMediaViewerLibraryItem> Item = Library->GetLibrary()->FindItemByValue(
+			State.Images[Index].ImageType, 
+			State.Images[Index].StringValue
+		);
+
+		Items.Add(Item);
+
+		if (Item.IsValid())
+		{
+			bHasValidItem = true;
+		}
+	}
+
+	if (!bHasValidItem)
+	{
+		return;
+	}
+
+	const EAppReturnType::Type Result = FMessageDialog::Open(
+		EAppMsgType::YesNo,
+		LOCTEXT("LoadOldState", "Attempt to open previous images?")
+	);
+
+	if (Result != EAppReturnType::Yes)
+	{
+		return;
+	}
+
+	MediaViewerSettings = State.ViewerSettings;
+	RequestedView = State.ActiveView;
+
+	for (int32 Index = 0; Index < State.Images.Num(); ++Index)
+	{
+		if (Items[Index].IsValid())
+		{
+			if (TSharedPtr<FMediaImageViewer> Viewer = Items[Index]->CreateImageViewer())
+			{
+				ImageViewers[Index] = Viewer.ToSharedRef();
+				Viewer->GetPanelSettings() = State.Images[Index].PanelSettings;
+				Viewer->GetPaintSettings() = State.Images[Index].PaintSettings;
+			}
+		}
+	}
+
+	InvalidateView();
+}
+
 void SMediaViewer::InvalidateView()
 {
 	bInvalidated = true;
@@ -872,6 +986,21 @@ ECheckBoxState SMediaViewer::AreLockedTransformEnabled() const
 void SMediaViewer::ToggleLockedTransform()
 {
 	MediaViewerSettings.bAreTransformsLocked = !MediaViewerSettings.bAreTransformsLocked;
+}
+
+void SMediaViewer::CheckLoadState()
+{
+	const FGuid& NullImageId = FNullImageViewer::GetNullImageViewer()->GetInfo().Id;
+
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		if (ImageViewers[Index].IsValid() && ImageViewers[Index]->GetInfo().Id != NullImageId)
+		{
+			return;
+		}
+	}
+
+	LoadState(0);
 }
 
 } // UE::MediaViewer::Private

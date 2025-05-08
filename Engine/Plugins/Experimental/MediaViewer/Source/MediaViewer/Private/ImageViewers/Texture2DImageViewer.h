@@ -8,6 +8,8 @@
 #include "UObject/GCObject.h"
 
 #include "ImageViewers/TextureSampleCache.h"
+#include "Math/MathFwd.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 #include "Texture2DImageViewer.generated.h"
@@ -95,6 +97,13 @@ public:
 protected:
 	FTexture2DImageViewerSettings TextureSettings;
 	mutable FTextureSampleCache SampleCache;
+	bool bValidImageSize;
+
+	TOptional<FIntPoint> GetTextureSize() const;
+
+	//~ Begin FMediaImageViewer
+	virtual void PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry) override;
+	//~ End FMediaImageViewer
 };
 
 } // UE::MediaViewer::Private

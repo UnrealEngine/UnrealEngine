@@ -53,14 +53,14 @@ struct FMediaImageViewerPanelSettings
 	 * If this is different to the clear color, it shows where the image is even
 	 * if nothing is drawn.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Panel")
+	UPROPERTY(EditAnywhere, Config, Category = "Panel")
 	TOptional<FLinearColor> BackgroundColor;
 
 	/**
 	 * If set, this is drawn over the top of the background color.
 	 * Example usage: checkered background.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Panel")
+	UPROPERTY(EditAnywhere, Config, Category = "Panel")
 	TSoftObjectPtr<UTexture> BackgroundTexture;
 };
 
@@ -75,30 +75,30 @@ struct FMediaImagePaintSettings
 	 * Y: Vertical (T->B)
 	 * Z: Depth (F->B)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Media")
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	FVector Offset = FVector::ZeroVector;
 
 	/** Rotation about the offset, for 3d objects. */
-	UPROPERTY(EditAnywhere, Category = "Media")
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	FRotator Rotation = FRotator::ZeroRotator;
 
 	/**
 	 * The scale of the image.
 	 * A scale of 2 will mean the image is twice as big.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Media")
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	float Scale = 1.f;
 
 	/**
 	 * The requested mip level. If the mip isn't available, the highest available value will be used.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Media")
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	uint8 MipLevel = 0;
 
 	/**
 	 * Color to tint the image brush with.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Media")
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	FLinearColor Tint = FLinearColor::White;
 };
 

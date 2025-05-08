@@ -10,6 +10,7 @@
 #include "UObject/StructOnScope.h"
 
 class FUICommandList;
+enum class EMediaImageViewerActivePosition : uint8;
 enum EOrientation : int;
 struct FMediaViewerSettings;
 
@@ -23,7 +24,6 @@ namespace UE::MediaViewer::Private
 {
 
 class FMediaViewerLibrary;
-enum class EMediaImageViewerActivePosition : uint8;
 
 struct FMediaViewerDelegates
 {
