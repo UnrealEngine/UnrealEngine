@@ -247,7 +247,7 @@ public:
 
 		{
 			// Check cache
-			UE::TRWScopeLock AnnotationCacheLock(AnnotationMapCritical, SLT_ReadOnly);
+			UE::TRWScopeLock AnnotationCacheLock(AnnotationCacheCritical, SLT_ReadOnly);
 			if (Object == AnnotationCacheKey)
 			{
 				return AnnotationCacheValue;
