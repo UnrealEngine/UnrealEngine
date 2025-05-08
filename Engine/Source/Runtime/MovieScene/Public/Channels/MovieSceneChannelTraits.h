@@ -273,5 +273,9 @@ namespace MovieScene
 			}
 		}
 	}
+
+	template<typename ValueType>
+	void InvertValue(ValueType& InOutValue){}
+
 } // namespace MovieScene
 } // namespace UE

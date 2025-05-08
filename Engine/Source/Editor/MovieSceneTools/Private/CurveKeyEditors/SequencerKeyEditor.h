@@ -126,6 +126,11 @@ struct TSequencerKeyEditor
 					}
 				}
 			}
+
+			if (ChannelMetaData->bInvertValue)
+			{
+				InvertValue(Result);
+			}
 		}
 
 		return Result;
@@ -196,6 +201,12 @@ struct TSequencerKeyEditor
 
 		const FKeySelection& KeySelection = Sequencer->GetViewModel()->GetSelection()->KeySelection;
 
+		ValueType NewValue = InValue;
+		if (ChannelMetaData->bInvertValue)
+		{
+			InvertValue(NewValue);
+		}
+
 		const bool bEditingKeySelection = GetEditingKeySelection();
 		if (bEditingKeySelection)
 		{
@@ -208,7 +219,7 @@ struct TSequencerKeyEditor
 					UMovieSceneSection* Section = ChannelModel->GetSection();
 					if (Section && Section->TryModify())
 					{
-						AssignValue(reinterpret_cast<ChannelType*>(ChannelModel->GetChannel()), Key, InValue);
+						AssignValue(reinterpret_cast<ChannelType*>(ChannelModel->GetChannel()), Key, NewValue);
 					}
 				}
 			}
@@ -225,7 +236,7 @@ struct TSequencerKeyEditor
 
 			if (KeysAtCurrentTime.Num() > 0)
 			{
-				AssignValue(Channel, KeysAtCurrentTime[0], InValue);
+				AssignValue(Channel, KeysAtCurrentTime[0], NewValue);
 			}
 			else
 			{
@@ -250,7 +261,7 @@ struct TSequencerKeyEditor
 		// are always saved to the track.
 		if (bAutoSetTrackDefaults)
 		{
-			SetChannelDefault(Channel, InValue);
+			SetChannelDefault(Channel, NewValue);
 		}
 		 
 		//need to tell channel change happened (float will call AutoSetTangents())

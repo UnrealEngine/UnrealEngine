@@ -76,6 +76,8 @@ struct FMovieSceneChannelMetaData
 	uint32 SortOrder;
 	/** By default if a channel has no FText::Group specified, we put it last, by setting this to false we use SortIndex instead */
 	bool bSortEmptyGroupsLast;
+	/** Invert the value for display purposes */
+	bool bInvertValue;
 
 	/** This channel's unique name */
 	FName Name;

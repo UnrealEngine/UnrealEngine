@@ -698,6 +698,16 @@ void AssignValue(FMovieSceneDoubleChannel* InChannel, FKeyHandle InKeyHandle, fl
 	return TMovieSceneCurveChannelImpl<FMovieSceneDoubleChannel>::AssignValue(InChannel, InKeyHandle, (double)InValue);
 }
 
+void InvertValue(double& InOutValue)
+{
+	InOutValue = -InOutValue;
+}
+
+void InvertValue(float& InOutValue)
+{
+	InOutValue = -InOutValue;
+}
+
 void FMovieSceneDoubleChannel::AddKeys(const TArray<FFrameNumber>& InTimes, const TArray<FMovieSceneDoubleValue>& InValues)
 {
 	check(InTimes.Num() == InValues.Num());
