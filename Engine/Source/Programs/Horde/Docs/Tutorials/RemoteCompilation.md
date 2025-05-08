@@ -32,53 +32,58 @@ spreading the workload over multiple machines.
 2. Configure UnrealBuildTool
 
   First setup your Uba.Provider settings, we recommend you do this in a file within perforce (so they can be shared for all users):
-    - `Engine/Config/BaseEngine.ini` for settings to be used globally
-    - `Config/DefaultEngine.ini` (within a project directory) for settings to be used for a specific project
+    * `Engine/Config/BaseEngine.ini` for settings to be used globally
+    * `Config/DefaultEngine.ini` (within a project directory) for settings to be used for a specific project
 
   An example of how to configure the Uba.Provider settings can be found here:
-    ```[Uba.Provider.Horde.Example]
+
+    ```ini
+    [Uba.Provider.Horde.Example]
 	ServerUrl="[YOUR HORDE URL]"
 	Pool=[YOUR HORDE POOL, COULD BE UNSET]
 	Enabled=True
     ```
 
   Secondly configure the UbaControllers, this is done in a local file you need to manually create:
-    - For Windows => `%LocalAppData%/Unreal Engine/Engine/Config/UserEngine.ini`
-    - For Linux => `$HOME/.config/Epic/Unreal Engine/Engine/Config/UserEngine.ini`
-    - For Mac => `$HOME/Library/Application Support/Epic/Unreal Engine/Engine/Config/UserEngine.ini`
+    * For Windows => `%LocalAppData%/Unreal Engine/Engine/Config/UserEngine.ini`
+    * For Linux => `$HOME/.config/Epic/Unreal Engine/Engine/Config/UserEngine.ini`
+    * For Mac => `$HOME/Library/Application Support/Epic/Unreal Engine/Engine/Config/UserEngine.ini`
 
   An example of how to configure this file can be found below:
-	```[UbaController]
+
+	```ini
+    [UbaController]
 	+Providers=Uba.Provider.Horde.Example
 	```
 
-  Note, you can alternatively configure UnrealBuildTool within `Engine/Saved/UnrealBuildTool/BuildConfiguration.xml` but this is not recommended and is a legacy approach
+  Note, you can alternatively configure UnrealBuildTool within `Engine/Saved/UnrealBuildTool/BuildConfiguration.xml` but this is not recommended and is a legacy approach.
 
   An example of how to configure this file:
-     ```xml
-     <?xml version="1.0" encoding="utf-8" ?>
-     <Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
 
-         <BuildConfiguration>
-             <!-- Enable support for UnrealBuildAccelerator -->
-             <bAllowUBAExecutor>true</bAllowUBAExecutor>
-         </BuildConfiguration>
+    ```xml
+    <?xml version="1.0" encoding="utf-8" ?>
+    <Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
 
-         <Horde>
-             <!-- Address of the Horde server -->
-             <Server>http://{{ SERVER_HOST_NAME }}:13340</Server>
+        <BuildConfiguration>
+            <!-- Enable support for UnrealBuildAccelerator -->
+            <bAllowUBAExecutor>true</bAllowUBAExecutor>
+        </BuildConfiguration>
 
-             <!-- Pool of machines to offload work to. Horde configures Win-UE5 by default. -->
-             <WindowsPool>Win-UE5</WindowsPool>
-         </Horde>
+        <Horde>
+            <!-- Address of the Horde server -->
+            <Server>http://{{ SERVER_HOST_NAME }}:13340</Server>
 
-         <UnrealBuildAccelerator>
-             <!-- Enable for visualizing UBA's progress (optional) -->
-             <bLaunchVisualizer>true</bLaunchVisualizer>
-         </UnrealBuildAccelerator>
+            <!-- Pool of machines to offload work to. Horde configures Win-UE5 by default. -->
+            <WindowsPool>Win-UE5</WindowsPool>
+        </Horde>
 
-     </Configuration>
-     ```
+        <UnrealBuildAccelerator>
+            <!-- Enable for visualizing UBA's progress (optional) -->
+            <bLaunchVisualizer>true</bLaunchVisualizer>
+        </UnrealBuildAccelerator>
+
+    </Configuration>
+    ```
 
    Replace `SERVER_HOST_NAME` with the address associated with your Horde server installation.
 
