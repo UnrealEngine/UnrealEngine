@@ -194,6 +194,13 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	FModuleWriteGuard Guard(ModuleInstance);
 
+	while (!PreExecuteTasks.IsEmpty())
+	{
+		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PreExecuteTasks.Dequeue();
+		check(Function.IsSet());
+		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
+	}
+
 	if (bFirstUserEvent)
 	{
 		if (bRunBindingsEvent)
@@ -208,13 +215,6 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 			Initialize(InDeltaTime);
 			ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::FirstUpdate);
 		}
-	}
-
-	while (!PreExecuteTasks.IsEmpty())
-	{
-		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PreExecuteTasks.Dequeue();
-		check(Function.IsSet());
-		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
 	}
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->InputEventList);
