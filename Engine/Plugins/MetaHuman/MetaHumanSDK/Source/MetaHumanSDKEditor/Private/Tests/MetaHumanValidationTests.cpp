@@ -1204,7 +1204,7 @@ bool FValidateMetaHumanCommand::Update()
 			TEST_NOT_NULL(GetTestName(TEXT("Body Skeleton")), BodySkeletalMesh->GetSkeleton());
 			TEST_EQUAL(GetTestName(TEXT("Body Skeleton Name")), BodySkeletalMesh->GetSkeleton()->GetName(), TEXT("metahuman_base_skel"));
 			TEST_FALSE(GetTestName(TEXT("Body Default Animating Rig")), BodySkeletalMesh->GetDefaultAnimatingRig().IsNull());
-			TEST_EQUAL(GetTestName(TEXT("Body Default Animating Rig Name")), BodySkeletalMesh->GetDefaultAnimatingRig().GetAssetName(), TEXT("MetaHuman_ControlRig"));
+			TEST_EQUAL(GetTestName(TEXT("Body Default Animating Rig Name")), BodySkeletalMesh->GetDefaultAnimatingRig().GetAssetName(), TEXT("CR_MetaHuman_Body"));
 
 			UPhysicsAsset* BodyPhysicsAsset = BodySkeletalMesh->GetPhysicsAsset();
 			TEST_NOT_NULL(GetTestName(TEXT("Body Physics Asset")), BodyPhysicsAsset);

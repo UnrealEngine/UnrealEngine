@@ -1008,7 +1008,7 @@ UControlRigBlueprint* FMetaHumanCharacterSkelMeshUtils::GetFaceArchetypeDefaultA
 
 	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
 	{
-		FaceArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Face/Face_ControlBoard_CtrlRig.Face_ControlBoard_CtrlRig'"));
+		FaceArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Face/CR_MetaHuman_Face.CR_MetaHuman_Face'"));
 	}
 
 	return FaceArchetypeDefaultAnimatingRig;
@@ -1044,7 +1044,7 @@ UControlRigBlueprint* FMetaHumanCharacterSkelMeshUtils::GetBodyArchetypeDefaultA
 
 	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
 	{
-		BodyArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Body/MetaHuman_ControlRig.MetaHuman_ControlRig'"));
+		BodyArchetypeDefaultAnimatingRig = LoadObject<UControlRigBlueprint>(nullptr, TEXT("/Script/ControlRigDeveloper.ControlRigBlueprint'/" UE_PLUGIN_NAME "/Body/CR_MetaHuman_Body.CR_MetaHuman_Body'"));
 	}
 
 	return BodyArchetypeDefaultAnimatingRig;

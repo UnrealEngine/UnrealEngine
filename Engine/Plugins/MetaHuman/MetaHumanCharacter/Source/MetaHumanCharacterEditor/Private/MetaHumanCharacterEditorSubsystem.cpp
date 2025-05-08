@@ -1093,14 +1093,14 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 
 	check(CharacterData->BodyMesh);
 	OutGeneratedAssets.BodyMesh = CharacterData->BodyMesh;
-	OutGeneratedAssets.Metadata.Emplace(CharacterData->BodyMesh, TEXT("Body"), FString::Format(TEXT("{0}_BodyMesh"), { InCharacter->GetName() }));
+	OutGeneratedAssets.Metadata.Emplace(CharacterData->BodyMesh, TEXT("Body"), FString::Format(TEXT("SKM_{0}_BodyMesh"), { InCharacter->GetName() }));
 
 	check(CharacterData->FaceMesh);
 	OutGeneratedAssets.FaceMesh = CharacterData->FaceMesh;
-	OutGeneratedAssets.Metadata.Emplace(CharacterData->FaceMesh, TEXT("Face"), FString::Format(TEXT("{0}_FaceMesh"), { InCharacter->GetName() }));
+	OutGeneratedAssets.Metadata.Emplace(CharacterData->FaceMesh, TEXT("Face"), FString::Format(TEXT("SKM_{0}_FaceMesh"), { InCharacter->GetName() }));
 
 	OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
-	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("{0}_Physics"), { InCharacter->GetName() }));
+	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("PHYS_{0}"), { InCharacter->GetName() }));
 
 	// Generate measurements using the model
 	{
@@ -3327,7 +3327,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), InBodyDNAReader.ToSharedPtr().Get()))
 	{
 		 const FString PackagePath = InCharacter->GetOutermost()->GetName() / TEXT("Body");
-		 const FString AssetName = FString::Format(TEXT("{0}_BodyMesh"), { InCharacter->GetName() });
+		 const FString AssetName = FString::Format(TEXT("SKM_0}_BodyMesh"), { InCharacter->GetName() });
 		 const FString FullPath = FPackageName::GetLongPackagePath(PackagePath / AssetName);
 		
 		 FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
