@@ -95,7 +95,7 @@ struct FStateTreeTest_Delegate_MutuallyExclusiveListeners : FStateTreeTestBase
 		AITEST_TRUE("StateTree should init", bInitSucceeded);
 
 		Exec.Start();
-		AITEST_TRUE("StateTree Active States should be in Root/A", Exec.ExpectInActiveStates(Root.Name, StateA.Name));
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/A"), Exec.ExpectInActiveStates(Root.Name, StateA.Name));
 		Exec.LogClear();
 
 		Exec.Tick(0.1f);
@@ -109,7 +109,7 @@ struct FStateTreeTest_Delegate_MutuallyExclusiveListeners : FStateTreeTestBase
 		AITEST_TRUE(TEXT("StateTree ListenerTaskB should be triggered once"), Exec.Expect(ListenerTaskB.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
 		AITEST_TRUE(TEXT("StateTree ListenerTaskA0 shouldn't be triggered."), !Exec.Expect(ListenerTaskA0.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
 		AITEST_TRUE(TEXT("StateTree ListenerTaskA1 shouldn't be triggered."), !Exec.Expect(ListenerTaskA1.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
-		AITEST_TRUE("StateTree Active States should be in Root/A", Exec.ExpectInActiveStates(Root.Name, StateA.Name));
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/A"), Exec.ExpectInActiveStates(Root.Name, StateA.Name));
 		Exec.LogClear();
 
 		Exec.Stop();
@@ -150,15 +150,15 @@ struct FStateTreeTest_Delegate_Transitions : FStateTreeTestBase
 		AITEST_TRUE("StateTree should init", bInitSucceeded);
 
 		Exec.Start();
-		AITEST_TRUE("StateTree Active States should be in Root/A", Exec.ExpectInActiveStates(Root.Name, StateA.Name));
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/A"), Exec.ExpectInActiveStates(Root.Name, StateA.Name));
 		Exec.LogClear();
 
 		Exec.Tick(0.1f);
-		AITEST_TRUE("StateTree Active States should be in Root/B", Exec.ExpectInActiveStates(Root.Name, StateB.Name));
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/B"), Exec.ExpectInActiveStates(Root.Name, StateB.Name));
 		Exec.LogClear();
 
 		Exec.Tick(0.1f);
-		AITEST_TRUE("StateTree Active States should be in Root/A", Exec.ExpectInActiveStates(Root.Name, StateA.Name));
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/A"), Exec.ExpectInActiveStates(Root.Name, StateA.Name));
 		Exec.LogClear();
 
 		Exec.Stop();
@@ -186,12 +186,12 @@ struct FStateTreeTest_Delegate_Rebroadcasting : FStateTreeTestBase
 		FStateTreeCompilerLog Log;
 		FStateTreeCompiler Compiler(Log);
 		const bool bResult = Compiler.Compile(StateTree);
-		AITEST_TRUE("StateTree should get compiled", bResult);
+		AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 
 		FStateTreeInstanceData InstanceData;
 		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 		const bool bInitSucceeded = Exec.IsValid();
-		AITEST_TRUE("StateTree should init", bInitSucceeded);
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 		Exec.Start();
 		Exec.LogClear();
@@ -234,12 +234,12 @@ struct FStateTreeTest_Delegate_SelfRemoval : FStateTreeTestBase
 		FStateTreeCompilerLog Log;
 		FStateTreeCompiler Compiler(Log);
 		const bool bResult = Compiler.Compile(StateTree);
-		AITEST_TRUE("StateTree should get compiled", bResult);
+		AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 
 		FStateTreeInstanceData InstanceData;
 		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 		const bool bInitSucceeded = Exec.IsValid();
-		AITEST_TRUE("StateTree should init", bInitSucceeded);
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 		Exec.Start();
 		Exec.LogClear();
@@ -280,25 +280,25 @@ struct FStateTreeTest_Delegate_WithoutRemoval : FStateTreeTestBase
 		FStateTreeCompilerLog Log;
 		FStateTreeCompiler Compiler(Log);
 		const bool bResult = Compiler.Compile(StateTree);
-		AITEST_TRUE("StateTree should get compiled", bResult);
+		AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 
 		FStateTreeInstanceData InstanceData;
 		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 		const bool bInitSucceeded = Exec.IsValid();
-		AITEST_TRUE("StateTree should init", bInitSucceeded);
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 		Exec.Start();
 		Exec.LogClear();
-		AITEST_TRUE("StateTree Active States should be in Root/A", Exec.ExpectInActiveStates(Root.Name, StateA.Name));
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/A"), Exec.ExpectInActiveStates(Root.Name, StateA.Name));
 
 		Exec.Tick(0.1f);
 		AITEST_TRUE(TEXT("StateTree Delegate should be triggered once."), Exec.Expect(ListenerTask.GetName(), *FString::Printf(TEXT("OnDelegate%d"), 1)));
-		AITEST_TRUE("StateTree Active States should be in Root/B", Exec.ExpectInActiveStates(Root.Name, StateB.Name));
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/B"), Exec.ExpectInActiveStates(Root.Name, StateB.Name));
 		Exec.LogClear();
 
 		Exec.Tick(0.1f);
 		AITEST_FALSE(TEXT("StateTree Delegate shouldn't be triggered again."), Exec.Expect(ListenerTask.GetName()));
-		AITEST_TRUE("StateTree Active States should be in Root/B", Exec.ExpectInActiveStates(Root.Name, StateB.Name));
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/B"), Exec.ExpectInActiveStates(Root.Name, StateB.Name));
 		Exec.LogClear();
 
 		Exec.Stop();
@@ -327,12 +327,12 @@ struct FStateTreeTest_Delegate_GlobalDispatcherAndListener : FStateTreeTestBase
 		FStateTreeCompilerLog Log;
 		FStateTreeCompiler Compiler(Log);
 		const bool bResult = Compiler.Compile(StateTree);
-		AITEST_TRUE("StateTree should get compiled", bResult);
+		AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 
 		FStateTreeInstanceData InstanceData;
 		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 		const bool bInitSucceeded = Exec.IsValid();
-		AITEST_TRUE("StateTree should init", bInitSucceeded);
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 		Exec.Start();
 		Exec.LogClear();
@@ -369,12 +369,12 @@ struct FStateTreeTest_Delegate_ListeningToDelegateOnExit : FStateTreeTestBase
 		FStateTreeCompilerLog Log;
 		FStateTreeCompiler Compiler(Log);
 		const bool bResult = Compiler.Compile(StateTree);
-		AITEST_TRUE("StateTree should get compiled", bResult);
+		AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 
 		FStateTreeInstanceData InstanceData;
 		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 		const bool bInitSucceeded = Exec.IsValid();
-		AITEST_TRUE("StateTree should init", bInitSucceeded);
+		AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 		Exec.Start();
 		AITEST_TRUE("Expected Root to be active.", Exec.ExpectInActiveStates(Root.Name));

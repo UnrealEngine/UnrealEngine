@@ -101,7 +101,7 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 			FStateTreeCompilerLog Log;
 			FStateTreeCompiler Compiler(Log);
 			const bool bResult = Compiler.Compile(StateTree1);
-			AITEST_TRUE("StateTree1 should get compiled", bResult);
+			AITEST_TRUE(TEXT("StateTree1 should get compiled"), bResult);
 		}
 
 		// Create context
@@ -110,12 +110,12 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 			{
 				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 				const bool bInitSucceeded = Exec.IsValid();
-				AITEST_TRUE("StateTree should init", bInitSucceeded);
+				AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 			}
 			{
 				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 				EStateTreeRunStatus Status = Exec.Start();
-				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State1", "Tree1State2"));
 
 				AITEST_TRUE(TEXT("Start should EnterState"), Exec.Expect("Tree1GlobalTask", TEXT("EnterState0"))
@@ -129,7 +129,7 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 			{
 				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 				EStateTreeRunStatus Status = Exec.Tick(0.1f);
-				AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
 				AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State1", "Tree1State2"));
 
 				AITEST_TRUE(TEXT("Tick should Tick"), Exec.Expect("Tree1GlobalTask", TEXT("Tick0"))
@@ -144,7 +144,7 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 				WeakContext.bGlobalFinishTaskSuccessOnTick = true;
 				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 				EStateTreeRunStatus Status = Exec.Tick(0.1f);
-				AITEST_EQUAL("Tick should complete with Succeeded", Status, EStateTreeRunStatus::Succeeded);
+				AITEST_EQUAL(TEXT("Tick should complete with Succeeded"), Status, EStateTreeRunStatus::Succeeded);
 				AITEST_TRUE(TEXT("Tick should Tick"), Exec.Expect("Tree1GlobalTask", TEXT("Tick0"))
 							.Then("Tree1State2Task", TEXT("ExitState0"))
 							.Then("Tree1State1Task", TEXT("ExitState0"))
@@ -164,7 +164,7 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 				WeakContext.ContextTree1GlobalTask.FinishTask(EStateTreeFinishTaskType::Failed);
 				EStateTreeRunStatus Status = Exec.Tick(0.1f);
-				AITEST_EQUAL("Tick should complete with Failed", Status, EStateTreeRunStatus::Failed);
+				AITEST_EQUAL(TEXT("Tick should complete with Failed"), Status, EStateTreeRunStatus::Failed);
 				AITEST_FALSE(TEXT("Tick should not Tick"), Exec.Expect("Tree1GlobalTask", TEXT("Tick0")));
 				AITEST_FALSE(TEXT("Tick should not Tick"), Exec.Expect("Tree1RootTask", TEXT("Tick0")));
 				AITEST_TRUE(TEXT("Tick should Tick"), Exec.Expect("Tree1State2Task", TEXT("ExitState0"))
@@ -184,7 +184,7 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 				WeakContext.bState1lFinishTaskFailOnTick = true;
 				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 				EStateTreeRunStatus Status = Exec.Tick(0.1f);
-				AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
 				AITEST_TRUE(TEXT("Tick should Tick"), Exec.Expect("Tree1GlobalTask", TEXT("Tick0"))
 							.Then("Tree1RootTask", TEXT("Tick0"))
 							.Then("Tree1State1Task", TEXT("Tick0"))
@@ -200,7 +200,7 @@ struct FStateTreeTest_WeakContext_FinishTask : FStateTreeTestBase
 				FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 				WeakContext.ContextTree1State1Task.FinishTask(EStateTreeFinishTaskType::Succeeded);
 				EStateTreeRunStatus Status = Exec.Tick(0.1f);
-				AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
 				AITEST_TRUE(TEXT("Tick should Tick"), Exec.Expect("Tree1GlobalTask", TEXT("Tick0"))
 							.Then("Tree1RootTask", TEXT("Tick0"))
 							.Then("Tree1State2Task", TEXT("Tick0"))

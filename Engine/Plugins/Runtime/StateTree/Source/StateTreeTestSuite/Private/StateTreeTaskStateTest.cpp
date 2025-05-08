@@ -61,7 +61,7 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 				FStateTreeCompilerLog Log;
 				FStateTreeCompiler Compiler(Log);
 				const bool bResult = Compiler.Compile(StateTree);
-				AITEST_TRUE("StateTree should get compiled", bResult);
+				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 			}
 		}
 
@@ -71,11 +71,11 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 			FStateTreeInstanceData InstanceData;
 			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 			const bool bInitSucceeded = Exec.IsValid();
-			AITEST_TRUE("StateTree should init", bInitSucceeded);
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 			{
 				Status = Exec.Start();
-				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 				Exec.LogClear();
 			}
 
@@ -106,7 +106,7 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 						AITEST_TRUE(*FString::Printf(TEXT("Should tick Task A %d, %d"), TickIndex, TaskIndex), bTickedA);
 					}
 				}
-				const bool bStateSucceeded = Exec.Expect("Tree1StateRootTask_0", "StateCompleted");
+				const bool bStateSucceeded = Exec.Expect("Tree1StateRootTask_0", TEXT("StateCompleted"));
 				const bool bLastTick = TickIndex == FStateTreeTasksCompletionStatus::MaxNumberOfTasksPerGroup - 1;
 				AITEST_EQUAL(TEXT("Tick should not complete the task."), bStateSucceeded, bLastTick);
 				Exec.LogClear();
@@ -128,18 +128,18 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 			FStateTreeCompilerLog Log;
 			FStateTreeCompiler Compiler(Log);
 			const bool bResult = Compiler.Compile(StateTree);
-			AITEST_TRUE("StateTree should get compiled", bResult);
+			AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 		}
 		{
 			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
 			FStateTreeInstanceData InstanceData;
 			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 			const bool bInitSucceeded = Exec.IsValid();
-			AITEST_TRUE("StateTree should init", bInitSucceeded);
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 			{
 				Status = Exec.Start();
-				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 				Exec.LogClear();
 			}
 
@@ -152,7 +152,7 @@ struct FStateTreeTest_TasksCompletion_AllAny : FStateTreeTestBase
 					bool bTicked = Exec.Expect(*FString::Printf(TEXT("Tree1StateRootTask_%d"), TaskIndex), TEXT("Tick"));
 					AITEST_TRUE(*FString::Printf(TEXT("Should tick Task %d"), TaskIndex), bTicked);
 				}
-				const bool bStateSucceeded = Exec.Expect("Tree1StateRootTask_0", "StateCompleted");
+				const bool bStateSucceeded = Exec.Expect("Tree1StateRootTask_0", TEXT("StateCompleted"));
 				AITEST_TRUE(TEXT("Tick should not complete the task."), bStateSucceeded);
 				Exec.LogClear();
 			}
@@ -198,7 +198,7 @@ struct FStateTreeTest_TasksCompletion_FailureTasks : FStateTreeTestBase
 				FStateTreeCompilerLog Log;
 				FStateTreeCompiler Compiler(Log);
 				const bool bResult = Compiler.Compile(StateTree);
-				AITEST_TRUE("StateTree should get compiled", bResult);
+				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
 			}
 		}
 
@@ -207,11 +207,11 @@ struct FStateTreeTest_TasksCompletion_FailureTasks : FStateTreeTestBase
 			FStateTreeInstanceData InstanceData;
 			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
 			const bool bInitSucceeded = Exec.IsValid();
-			AITEST_TRUE("StateTree should init", bInitSucceeded);
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
 
 			{
 				Status = Exec.Start();
-				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 				Exec.LogClear();
 			}
 
@@ -233,7 +233,7 @@ struct FStateTreeTest_TasksCompletion_FailureTasks : FStateTreeTestBase
 						AITEST_TRUE(*FString::Printf(TEXT("Should tick Task %d, %d"), TickIndex, TaskIndex), bTicked);
 					}
 				}
-				const bool bStateSucceeded = Exec.Expect("Tree1StateRootTask_0", "StateCompleted");
+				const bool bStateSucceeded = Exec.Expect("Tree1StateRootTask_0", TEXT("StateCompleted"));
 				AITEST_EQUAL(TEXT("Tick should not complete the task."), bStateSucceeded, bLastTick);
 				Exec.LogClear();
 			}

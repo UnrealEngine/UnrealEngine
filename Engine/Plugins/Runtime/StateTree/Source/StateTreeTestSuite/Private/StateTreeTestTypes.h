@@ -90,7 +90,7 @@ struct FTestStateTreeExecutionContext : public FStateTreeExecutionContext
 			return FLogOrder(*Context, NextIndex);
 		}
 
-		FLogOrder Then(const FName& Name, const FString& Message) const
+		FLogOrder Then(const FName& Name, const FStringView Message) const
 		{
 			int32 NextIndex = Index;
 			while (NextIndex < Context->Log.Items.Num())
@@ -120,7 +120,7 @@ struct FTestStateTreeExecutionContext : public FStateTreeExecutionContext
 		return FLogOrder(*this, 0).Then(Name);
 	}
 
-	FLogOrder Expect(const FName& Name, const FString& Message) const
+	FLogOrder Expect(const FName& Name, const FStringView Message) const
 	{
 		return FLogOrder(*this, 0).Then(Name, Message);
 	}
@@ -281,7 +281,7 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 	{
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-		TestLog.Log(Name,  FString::Printf(TEXT("EnterState%d"), InstanceData.Value));
+		TestLog.Log(Name, FString::Printf(TEXT("EnterState%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("EnterState:%s"), *InstanceData.GetArrayDescription()));
 		if (CustomEnterStateFunc)
 		{
@@ -294,7 +294,7 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 	{
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-		TestLog.Log(Name,  FString::Printf(TEXT("ExitState%d"), InstanceData.Value));
+		TestLog.Log(Name, FString::Printf(TEXT("ExitState%d"), InstanceData.Value));
 		TestLog.Log(Name, FString::Printf(TEXT("ExitState:%s"), *InstanceData.GetArrayDescription()));
 		if (CustomExitStateFunc)
 		{
@@ -306,8 +306,8 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 	{
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-		TestLog.Log(Name,  FString::Printf(TEXT("Tick%d"), InstanceData.Value));
-		TestLog.Log(Name,  FString::Printf(TEXT("Tick:%s"), *InstanceData.GetArrayDescription()));
+		TestLog.Log(Name, FString::Printf(TEXT("Tick%d"), InstanceData.Value));
+		TestLog.Log(Name, FString::Printf(TEXT("Tick:%s"), *InstanceData.GetArrayDescription()));
 		if (CustomTickFunc)
 		{
 			CustomTickFunc(Context, this);
@@ -498,7 +498,7 @@ struct FTestTask_Stand : public FStateTreeTaskBase
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
 	{
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
-		TestLog.Log(Name, TEXT("EnterState"));
+			TestLog.Log(Name, TEXT("EnterState"));
 
 		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		
@@ -525,9 +525,9 @@ struct FTestTask_Stand : public FStateTreeTaskBase
 		{
 			TestLog.Log(Name, TEXT("ExitStopped"));
 		}
-		
-		TestLog.Log(Name, TEXT("ExitState"));
-	}
+
+			TestLog.Log(Name, TEXT("ExitState"));
+		}
 
 	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override
 	{
