@@ -59,11 +59,11 @@ namespace Jupiter.Implementation
 				return false;
 			}
 
-			if (!_settings.CurrentValue.EnableBlobReferenceChecks)
+			if (_settings.CurrentValue.EnableBlobReferenceChecks)
 			{
 				await RunConsistencyCheckBlobReferencesAsync(cancellationToken);
 			}
-			if (!_settings.CurrentValue.EnableBlobIndexChecks)
+			if (_settings.CurrentValue.EnableBlobIndexChecks)
 			{
 				await RunConsistencyCheckAsync(cancellationToken);
 			}
