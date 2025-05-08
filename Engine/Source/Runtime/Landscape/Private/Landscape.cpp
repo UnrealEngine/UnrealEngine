@@ -5714,17 +5714,13 @@ void ULandscapeInfo::UpdateNanite(const ITargetPlatform* InTargetPlatform)
 		return;
 	}
 
-	UWorld* World = nullptr;
+	UWorld* World = Landscape->GetWorld();
 	bool bDoFinishAllNaniteBuildsInFlightNow = false;
-	ForEachLandscapeProxy([&bDoFinishAllNaniteBuildsInFlightNow, InTargetPlatform, &World](ALandscapeProxy* LandscapeProxy)
+	ForEachLandscapeProxy([&bDoFinishAllNaniteBuildsInFlightNow, InTargetPlatform](ALandscapeProxy* LandscapeProxy)
 		{
 			FGraphEventRef GraphEvent = LandscapeProxy->UpdateNaniteRepresentationAsync(InTargetPlatform);
-			if (!World)
-			{
-				bDoFinishAllNaniteBuildsInFlightNow |= GraphEvent.IsValid();
-				World = LandscapeProxy->GetWorld();
-			}
-			
+			bDoFinishAllNaniteBuildsInFlightNow |= GraphEvent.IsValid();
+
 			return true;
 		});
 
