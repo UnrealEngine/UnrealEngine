@@ -28,7 +28,7 @@ class PreflightDataView extends JobDataView {
 
    }
 
-   order = 0;   
+   order = 0;
 
 }
 
@@ -45,21 +45,25 @@ const AutosubmitInfo: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDe
 
    if (jobData.abortedByUserInfo) {
       return null;
-   }
+   }   
 
    if (jobData.autoSubmitChange) {
-      const url = `${dashboard.swarmUrl}/change/${jobData.autoSubmitChange}`;
-      return <Stack tokens={{ childrenGap: 8 }} style={{ paddingBottom: 12, paddingTop: 18 }}>
-         <Stack style={{  }}>
-            <Text>Automatically submitted in <a href={url} target="_blank" rel="noreferrer" onClick={ev => ev?.stopPropagation()}>{`CL ${jobData.autoSubmitChange}`}</a></Text>
+      if (dashboard.swarmUrl) {
+         const url = `${dashboard.swarmUrl}/change/${jobData.autoSubmitChange}`;
+         return <Stack tokens={{ childrenGap: 8 }} style={{ paddingBottom: 12, paddingTop: 18 }}>
+            <Stack style={{}}>
+               <Text>Automatically submitted in <a href={url} target="_blank" rel="noreferrer" onClick={ev => ev?.stopPropagation()}>{`CL ${jobData.autoSubmitChange}`}</a></Text>
+            </Stack>
          </Stack>
-      </Stack>
+      } else {
+         return <Stack style={{ paddingTop: 24 }}><Text>Automatically submitted in {`CL ${jobData.autoSubmitChange}`}</Text></Stack>
+      }
    }
 
    if (jobData.autoSubmitMessage) {
       return <Stack tokens={{ childrenGap: 8 }} style={{ paddingBottom: 12, paddingTop: 18 }}>
-         <Stack style={{  }}>
-            <Stack style={{ paddingTop: 24, whiteSpace: "pre" }}><Text>{`Unable to submit change: ${jobData.autoSubmitMessage}`}</Text></Stack>;
+         <Stack style={{}}>
+            <Stack style={{ paddingTop: 24, whiteSpace: "pre" }}><Text>{`Unable to submit change: ${jobData.autoSubmitMessage}`}</Text></Stack>
          </Stack>
       </Stack>
    }
