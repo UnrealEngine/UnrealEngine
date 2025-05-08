@@ -22,29 +22,51 @@ public:
 
 	void SetScene(TWeakPtr<FChaosVDScene> InScene);
 
-	virtual UWorld* GetWorld() const override { return CVDWorld; };
+	virtual UWorld* GetWorld() const override
+	{
+		return CVDWorld;
+	}
 
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
 
 	void ToggleObjectTrackingIfSelected();
-	bool IsAutoTrackingSelectedObject() const { return bAutoTrackSelectedObject; };
+
+	bool IsAutoTrackingSelectedObject() const
+	{
+		return bAutoTrackSelectedObject;
+	}
+
 	void SetAutoTrackingViewDistance(float NewDistance);
-	float GetAutoTrackingViewDistance() const { return TrackingViewDistance; }
+
+	float GetAutoTrackingViewDistance() const
+	{
+		return TrackingViewDistance;
+	}
 
 	void GoToLocation(const FVector& InLocation);
 
-	void TrackSelectedObject();
+	void UpdateObjectTracking();
 
 	void FocusOnSelectedObject();
+
+	FBox GetSelectionBounds() const;
 	
 	virtual void UpdateMouseDelta() override;
 
 	void HandleCVDSceneUpdated();
 
-	bool GetCanSelectTranslucentGeometry() const { return bAllowTranslucentHitProxies; };
+	bool GetCanSelectTranslucentGeometry() const
+	{
+		return bAllowTranslucentHitProxies;
+	}
+
 	void SetCanSelectTranslucentGeometry(bool bCanSelect);
 	void ToggleCanSelectTranslucentGeometry();
+
+protected:
+
+	virtual bool Internal_InputKey(const FInputKeyEventArgs& EventArgs) override;
 
 private:
 
@@ -57,5 +79,6 @@ private:
 
 	bool bAutoTrackSelectedObject = false;
 	float TrackingViewDistance = 120.0f;
+
 	bool bAllowTranslucentHitProxies = true;
 };

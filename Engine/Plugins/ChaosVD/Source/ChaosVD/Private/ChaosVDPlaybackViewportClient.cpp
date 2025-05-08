@@ -155,6 +155,28 @@ void FChaosVDPlaybackViewportClient::ToggleCanSelectTranslucentGeometry()
 	SetCanSelectTranslucentGeometry(!bAllowTranslucentHitProxies);
 }
 
+bool FChaosVDPlaybackViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArgs)
+{
+	if (bAutoTrackSelectedObject && !IsFlightCameraActive())
+	{
+		constexpr float TrackingViewZoomStepSize = 50.0f;
+		const float CameraSpeed = GetCameraSpeed();
+		const float TargetDistanceChangeStep = TrackingViewZoomStepSize * CameraSpeed;
+		if (EventArgs.Key == EKeys::MouseScrollUp)
+		{
+			TrackingViewDistance -= TargetDistanceChangeStep;
+		}
+		else if (EventArgs.Key == EKeys::MouseScrollDown)
+		{
+			TrackingViewDistance += TargetDistanceChangeStep;
+		}
+
+		TrackingViewDistance = TrackingViewDistance < 0 ? 0 : TrackingViewDistance;
+	}
+
+	return FEditorViewportClient::Internal_InputKey(EventArgs);
+}
+
 void FChaosVDPlaybackViewportClient::HandleFocusRequest(FBox BoxToFocusOn)
 {
 	FocusViewportOnBox(BoxToFocusOn);
@@ -175,17 +197,34 @@ void FChaosVDPlaybackViewportClient::HandleActorMoving(AActor* MovedActor) const
 	}
 }
 
-void FChaosVDPlaybackViewportClient::TrackSelectedObject()
+void FChaosVDPlaybackViewportClient::UpdateObjectTracking()
 {
-	if (!bAutoTrackSelectedObject || !ModeTools.IsValid())
+	if (!bAutoTrackSelectedObject)
 	{
+		ToggleOrbitCamera(false);
 		return;
 	}
 
-	FocusOnSelectedObject();
+	const FBox SelectionBounds = GetSelectionBounds();
+	ToggleOrbitCamera(static_cast<bool>(SelectionBounds.IsValid));
+
+	if (SelectionBounds.IsValid)
+	{
+		const float TargetViewDistance = TrackingViewDistance + static_cast<float>(SelectionBounds.GetExtent().Size());
+		SetViewLocationForOrbiting(SelectionBounds.GetCenter(), TargetViewDistance);
+	}
 }
 
 void FChaosVDPlaybackViewportClient::FocusOnSelectedObject()
+{
+	FBox SelectionBounds = GetSelectionBounds();
+	if (SelectionBounds.IsValid)
+	{
+		FocusViewportOnBox(SelectionBounds.ExpandBy(TrackingViewDistance), true);
+	}
+}
+
+FBox FChaosVDPlaybackViewportClient::GetSelectionBounds() const
 {
 	if (const TSharedPtr<FChaosVDScene> CVDSceneSharedPtr = CVDScene.Pin())
 	{
@@ -201,24 +240,25 @@ void FChaosVDPlaybackViewportClient::FocusOnSelectedObject()
 			using namespace Chaos::VD::TypedElementDataUtil;
 			if (FChaosVDSceneParticle* Particle = GetStructDataFromTypedElementHandle<FChaosVDSceneParticle>(SelectedParticlesHandles[0]))
 			{
-				FBox BoxToTrack = Particle->GetBoundingBox();
-				FocusViewportOnBox(BoxToTrack.ExpandBy(TrackingViewDistance), true);
-			}	
+				return Particle->GetBoundingBox();
+			}
 		}
 	}
+
+	return FBox();
 }
 
 void FChaosVDPlaybackViewportClient::UpdateMouseDelta()
 {
 	// Make sure we get the camera in the correct position before a mouse drag is handled
-	TrackSelectedObject();
+	UpdateObjectTracking();
 
 	FEditorViewportClient::UpdateMouseDelta();
 }
 
 void FChaosVDPlaybackViewportClient::HandleCVDSceneUpdated()
 {
-	TrackSelectedObject();
+	UpdateObjectTracking();
 	Invalidate();
 }
 
