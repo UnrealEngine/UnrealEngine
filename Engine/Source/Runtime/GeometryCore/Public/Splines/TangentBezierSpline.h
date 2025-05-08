@@ -1357,7 +1357,19 @@ public:
 	int32 SetParameter(int32 Index, float NewParameter)
     {
 		const int32 ControlPointIndex = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
-		return (InternalSpline.SetParameter(ControlPointIndex, NewParameter) + 1) / 4;
+		const int32 NewIndex = (InternalSpline.SetParameter(ControlPointIndex, NewParameter) + 1) / 4;
+
+		// We likely need to do better in PolyBezier's SetParameter to account for user tangents, but this works for now.
+		if (NewIndex != Index)
+		{
+			UpdateTangents();
+
+			UE_LOG(LogSpline, Verbose, TEXT("\t"));
+			UE_LOG(LogSpline, Verbose, TEXT("After Tangent Recompute:"));
+			InternalSpline.Dump();
+		}
+
+		return NewIndex;
     }
 
 	virtual FInterval1f GetParameterSpace() const override

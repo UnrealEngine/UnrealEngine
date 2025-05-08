@@ -84,6 +84,25 @@ public:
 	TBSpline() = default;
 	virtual ~TBSpline() override = default;
 
+	void Dump() const
+	{
+		if constexpr (std::is_same_v<ValueType, float>)
+		{
+			UE_LOG(LogSpline, Verbose, TEXT("Values:"));
+			for (int32 Index = 0; Index < Values.Num(); ++Index)
+			{
+				UE_LOG(LogSpline, Verbose, TEXT("  [%d] %f"), Index, Values[Index]);
+			}
+		}
+
+		UE_LOG(LogSpline, Verbose, TEXT("Knots:"));
+		for (int32 Index = 0; Index < PairKnots.Num(); ++Index)
+		{
+			const FKnot& Knot = PairKnots[Index];
+			UE_LOG(LogSpline, Verbose, TEXT("  [%d] Value: %f, Multiplicity: %u"), Index, Knot.Value, Knot.Multiplicity);
+		}
+	}
+	
 	// ISplineInterface Implementation
 	virtual void Clear() override
 	{
