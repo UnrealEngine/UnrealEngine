@@ -6,7 +6,7 @@
 #include "DMXPixelMappingPreprocessRenderer.h"
 #include "DetailLayoutBuilder.h"
 #include "IPropertyUtilities.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Materials/MaterialInterface.h"
 #include "PropertyHandle.h"
 

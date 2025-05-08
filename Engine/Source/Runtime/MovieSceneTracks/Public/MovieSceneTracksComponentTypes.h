@@ -15,7 +15,7 @@
 #include "MovieSceneTracksPropertyTypes.h"
 #include "Styling/SlateColor.h"
 #include "ConstraintChannel.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Sections/MovieSceneCameraShakeSection.h"
 #include "Misc/Guid.h"
 #include "Tracks/MovieSceneMaterialTrack.h"

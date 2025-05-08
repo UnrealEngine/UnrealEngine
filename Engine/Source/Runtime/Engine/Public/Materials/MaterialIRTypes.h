@@ -4,7 +4,7 @@
 #include "Materials/MaterialIRCommon.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialValueType.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 #if WITH_EDITOR
 

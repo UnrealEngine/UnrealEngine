@@ -10,7 +10,7 @@
 #include "MovieSceneTrack.h"
 #include "ISequencerSection.h"
 #include "ISequencerTrackEditor.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "MovieSceneTrackEditor.h"
 
 class UMaterial;

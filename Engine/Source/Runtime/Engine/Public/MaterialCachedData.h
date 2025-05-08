@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "Misc/Guid.h"
 #include "UObject/ObjectMacros.h"

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Materials/MaterialExpressionMaterialSample.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
 #include "MaterialCompiler.h"

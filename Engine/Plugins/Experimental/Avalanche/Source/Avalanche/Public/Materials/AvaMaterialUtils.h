@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "UObject/NameTypes.h"
 
 class UMaterialInterface;

@@ -2,7 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
 
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/CustomizableObjectGraph.h"

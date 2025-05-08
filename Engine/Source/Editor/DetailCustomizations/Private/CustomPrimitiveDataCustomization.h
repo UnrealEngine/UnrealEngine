@@ -8,7 +8,7 @@
 #include "HAL/Platform.h"
 #include "IPropertyTypeCustomization.h"
 #include "Input/Reply.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Math/Color.h"
 #include "Misc/Guid.h"
 #include "PropertyEditorModule.h"

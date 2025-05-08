@@ -1,9 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "GeometryMaskTypes.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 #include "AvaMaskTypes.generated.h"
 

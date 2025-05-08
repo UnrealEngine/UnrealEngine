@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Misc/TVariant.h"
 #include "Misc/NotNull.h"
 

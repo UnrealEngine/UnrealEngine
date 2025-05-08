@@ -6,7 +6,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectPin.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "MaterialCachedData.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureSample.h"

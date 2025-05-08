@@ -26,7 +26,7 @@
 #include "Internationalization/Text.h"
 #include "Layout/Margin.h"
 #include "Layout/Visibility.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/UnrealMathSSE.h"

@@ -1,11 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Components/ActorComponent.h"
 #include "Engine/EngineTypes.h"
 #include "GeometryMaskTypes.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTypeTraits.h"
 

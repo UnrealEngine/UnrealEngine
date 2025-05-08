@@ -16,7 +16,7 @@
 #include "Engine/Selection.h"
 #include "ISequencerModule.h"
 #include "Components/MeshComponent.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SSpacer.h"
 

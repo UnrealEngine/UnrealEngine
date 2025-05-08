@@ -12,7 +12,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 class FCustomizableObjectNodeParentedMaterial;
 class UCustomizableObjectNodeRemapPins;

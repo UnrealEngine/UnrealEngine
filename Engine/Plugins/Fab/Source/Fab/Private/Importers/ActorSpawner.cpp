@@ -2,7 +2,7 @@
 
 #include "ActorSpawner.h"
 
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "StaticMeshResources.h"
 
 #include "Animation/AnimBlueprint.h"

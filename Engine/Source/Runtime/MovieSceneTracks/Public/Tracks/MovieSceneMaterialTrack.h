@@ -7,7 +7,7 @@
 #include "Sections/MovieSceneParameterSection.h"
 #include "MovieSceneNameableTrack.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #if WITH_EDITOR
 #include "Styling/SlateColor.h"
 #endif

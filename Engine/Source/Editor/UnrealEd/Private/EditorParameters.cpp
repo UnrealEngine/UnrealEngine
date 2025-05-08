@@ -15,7 +15,7 @@
 #include "MaterialEditor/DEditorVectorParameterValue.h"
 #include "MaterialEditor/DEditorEnumerationParameterValue.h"
 #include "Materials/MaterialEnumeration.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Math/Color.h"
 #include "Math/Vector4.h"
 #include "Misc/AssertionMacros.h"

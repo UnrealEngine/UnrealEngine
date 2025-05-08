@@ -4,7 +4,7 @@
 
 #include "Editor.h"
 #include "FabLog.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/DecalComponent.h"

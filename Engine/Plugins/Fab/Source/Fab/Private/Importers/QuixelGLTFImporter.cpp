@@ -14,7 +14,7 @@
 #endif
 
 #include "InterchangeGenericTexturePipeline.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 

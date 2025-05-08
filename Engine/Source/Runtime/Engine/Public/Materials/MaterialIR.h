@@ -2,7 +2,7 @@
 #pragma once
 
 #include "Materials/MaterialIRCommon.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 #if WITH_EDITOR
 

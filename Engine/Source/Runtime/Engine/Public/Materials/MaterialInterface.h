@@ -6,7 +6,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StaticArray.h"
 #include "UObject/ObjectMacros.h"

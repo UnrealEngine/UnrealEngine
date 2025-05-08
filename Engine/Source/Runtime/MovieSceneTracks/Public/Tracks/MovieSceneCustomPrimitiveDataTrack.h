@@ -7,7 +7,7 @@
 #include "Sections/MovieSceneParameterSection.h"
 #include "MovieSceneNameableTrack.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "MovieSceneMaterialTrack.h"
 #include "MovieSceneCustomPrimitiveDataTrack.generated.h"
 

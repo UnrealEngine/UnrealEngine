@@ -9,7 +9,7 @@
 #include "MovieSceneSection.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "MovieSceneComponentMaterialParameterSection.generated.h"
 
 /**

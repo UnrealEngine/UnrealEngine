@@ -16,7 +16,7 @@
 
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 #include "Utilities/AssetUtils.h"
 #include "Utilities/FabAssetsCache.h"

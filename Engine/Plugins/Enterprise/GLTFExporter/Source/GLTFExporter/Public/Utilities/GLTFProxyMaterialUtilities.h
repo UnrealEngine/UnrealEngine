@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Json/GLTFJsonEnums.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
 

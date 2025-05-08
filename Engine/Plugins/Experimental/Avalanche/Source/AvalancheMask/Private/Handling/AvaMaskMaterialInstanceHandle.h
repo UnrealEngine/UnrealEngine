@@ -1,11 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Engine/EngineTypes.h"
 #include "Handling/AvaMaterialInstanceHandle.h"
 #include "IAvaMaskMaterialHandle.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 #include "AvaMaskMaterialInstanceHandle.generated.h"
 

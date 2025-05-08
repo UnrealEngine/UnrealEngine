@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "MaterialExpression.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 

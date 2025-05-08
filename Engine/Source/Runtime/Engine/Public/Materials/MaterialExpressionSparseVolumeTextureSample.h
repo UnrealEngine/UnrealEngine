@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Materials/MaterialExpression.h"
 #include "UObject/ObjectMacros.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureBase.h"
 
 #include "MaterialExpressionSparseVolumeTextureSample.generated.h"

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Async/AsyncWork.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Widgets/SCompoundWidget.h"
 #include "AnalyzedMaterialNode.h"
 

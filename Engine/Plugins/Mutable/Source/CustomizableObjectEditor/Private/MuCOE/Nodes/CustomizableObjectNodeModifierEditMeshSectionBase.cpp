@@ -11,7 +11,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuR/MutableTrace.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 

@@ -1,11 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "AvaType.h"
 #include "IAvaMaterialHandle.h"
 #include "IAvaObjectHandle.h"
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "Misc/TVariant.h"
 #include "StructUtils/StructView.h"
 

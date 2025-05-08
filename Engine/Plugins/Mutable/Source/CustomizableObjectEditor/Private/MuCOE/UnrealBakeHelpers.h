@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MaterialTypes.h"
+#include "Materials/MaterialParameters.h"
 #include "HAL/Platform.h"
 #include "Containers/Map.h"
 #include "Materials/Material.h"
