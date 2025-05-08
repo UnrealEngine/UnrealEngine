@@ -78,6 +78,11 @@
 				"Mac",
 				"Linux"
 			]
+		},
+
+		{
+			"Name": "MeshResizing",
+			"Enabled": true
 		}
 	]
 }

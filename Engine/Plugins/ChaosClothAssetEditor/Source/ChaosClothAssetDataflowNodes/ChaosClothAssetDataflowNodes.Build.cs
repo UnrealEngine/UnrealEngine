@@ -10,6 +10,7 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 			new string[]
 			{
 				"Core",
+				"MeshResizingCore",
 				// ... add other public dependencies that you statically link with here ...
 			}
 		);
