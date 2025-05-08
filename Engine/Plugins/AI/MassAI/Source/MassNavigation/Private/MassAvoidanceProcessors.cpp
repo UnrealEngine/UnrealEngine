@@ -69,9 +69,11 @@ namespace UE::MassAvoidance
 		{
 			const FVector::FReal CellSize = AvoidanceObstacleGrid.GetCellSize(Level);
 			const FNavigationObstacleHashGrid2D::FCellRect Rect = AvoidanceObstacleGrid.CalcQueryBounds(QueryBox, Level);
-			for (int32 Y = Rect.MinY; Y <= Rect.MaxY; Y++)
+
+			// Use int64 to prevent overflow when MaxX or MaxY are equal to the maximum value of int32.
+			for (int64 Y = Rect.MinY; Y <= Rect.MaxY; Y++)
 			{
-				for (int32 X = Rect.MinX; X <= Rect.MaxX; X++)
+				for (int64 X = Rect.MinX; X <= Rect.MaxX; X++)
 				{
 					const FVector::FReal CenterX = (X + 0.5) * CellSize;
 					const FVector::FReal CenterY = (Y + 0.5) * CellSize;
