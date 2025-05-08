@@ -8,6 +8,7 @@
 struct FInstancedPropertyBag;
 
 class FSceneViewFamilyContext;
+class FSceneViewFamily;
 class FSceneView;
 
 namespace UE::VirtualProduction
@@ -113,10 +114,12 @@ namespace UE::VirtualProduction
 		* Upscalers should configure the view properties (e.g. AntiAliasingMethod) for their rendering pipeline (temporal/spatial/etc.).
 		*
 		* @param InUpscalerSettings - (in) upscaler settings which we want to use. This settings should be associated with the InOutViews.
-		* @param InOutView          - (in) view to configure
+		* @param InViewFamily       - (in) ViewFamily that own this view.
+		* @param InOutView          - (in) scene view to that will be configured.
 		*/
 		virtual void SetupSceneView(
 			const FInstancedPropertyBag& InUpscalerSettings,
+			const FSceneViewFamily& InViewFamily,
 			FSceneView& InOutView) = 0;
 
 		/**

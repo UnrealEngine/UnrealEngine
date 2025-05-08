@@ -402,7 +402,7 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	}
 
 	// Handle upscalers
-	FDisplayClusterUpscaler::SetupSceneView(RenderSettings.UpscalerSettings, InOutView);
+	FDisplayClusterUpscaler::SetupSceneView(RenderSettings.UpscalerSettings, InOutViewFamily, InOutView);
 
 
 	if (InOutView.State && World && World->Scene)

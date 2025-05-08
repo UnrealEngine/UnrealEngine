@@ -262,18 +262,18 @@ enum class EDisplayClusterConfigurationUpscalingMethod : uint8
 	/** Use configuration project settings. */
 	Default = 0 UMETA(DisplayName = "Default"),
 
-	/** No Antialiasing. No upscaling. */
+	/** No Antialiasing. */
 	Disable UMETA(DisplayName = "Disable"),
 
-	/** Fast Approximate Anti-Aliasing. No upscaling. */
+	/** Fast Approximate Anti-Aliasing. */
 	FXAA UMETA(DisplayName = "FXAA"),
 
-	/** Multisample Anti-Aliasing. No upscaling. (Only supported with forward shading.) */
+	/** Multisample Anti-Aliasing. (Only supported with forward shading.) */
 	MSAA UMETA(DisplayName = "MSAA"),
+
+	/** Temporal Anti-Aliasing. */
+	TAA UMETA(DisplayName = "TAA"),
 
 	/** Temporal Super-Resolution. Use TSR upscaler with built-in AntiAliasing. */
 	TSR UMETA(DisplayName = "TSR"),
-
-	/** Temporal Anti-Aliasing. No upscaling. */
-	TAA UMETA(DisplayName = "TAA"),
 };

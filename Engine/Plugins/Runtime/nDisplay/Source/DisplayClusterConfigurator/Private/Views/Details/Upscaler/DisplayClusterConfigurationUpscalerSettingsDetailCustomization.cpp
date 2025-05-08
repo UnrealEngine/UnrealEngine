@@ -92,7 +92,12 @@ namespace UE::DisplayClusterConfigurator::UpscalerSettingsDetailCustomization
 	/** Get upscaling settings for method name. */
 	static void GetMethodSettings(const FName& InMethodName, FInstancedPropertyBag& InOutEditableData)
 	{
-		// Get settings from the upscaler
+		if (InMethodName.IsNone())
+		{
+			return;
+		}
+
+		// Get settings from the custom upscaler
 		ForeachUpscaler([&](IUpscalerModularFeature& Upscaler)
 			{
 				if (Upscaler.GetName() == InMethodName)

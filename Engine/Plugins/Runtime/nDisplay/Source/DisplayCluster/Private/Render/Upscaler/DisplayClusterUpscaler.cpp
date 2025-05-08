@@ -22,9 +22,28 @@ namespace UE::DisplayCluster::Upscaler
 		ECVF_Default
 	);
 
-	static inline bool ShouldShowOnlyEnabledUpscalingMethods()
+	int32 GDisplayClusterRenderUpscaling_Enable = 1;
+	static FAutoConsoleVariableRef CVarDisplayClusterRenderUpscaling_Enable(
+		TEXT("nDisplay.render.upscaling.Enable"),
+		GDisplayClusterRenderUpscaling_Enable,
+		TEXT("Allows to use the upscaling settings (default = 1).\n")
+		TEXT("0 - Ignore upscaling settings.\n"),
+		ECVF_Default
+	);
+
+	int32 GDisplayClusterRenderUpscaling_EnableCustomUpscalers = 1;
+	static FAutoConsoleVariableRef CVarDisplayClusterRenderUpscaling_EnableCustomUpscalers(
+		TEXT("nDisplay.render.upscaling.EnableCustomUpscalers"),
+		GDisplayClusterRenderUpscaling_EnableCustomUpscalers,
+		TEXT("Allows the use of custom upscalers (default = 1).\n")
+		TEXT("0 - Don't use custom upscalers and render by default.\n"),
+		ECVF_Default
+	);
+
+	/** A custom upscaler may be used. */
+	static inline bool UseCustomUpscalers()
 	{
-		return GDisplayClusterRenderUpscaling_HideDisabledMethods!=0;
+		return GDisplayClusterRenderUpscaling_EnableCustomUpscalers && GDisplayClusterRenderUpscaling_Enable;
 	}
 
 	/** Iterate over all upscaler modular features. */
@@ -37,8 +56,8 @@ namespace UE::DisplayCluster::Upscaler
 			const TArray<IUpscalerModularFeature*> Extenders = ModularFeatures.GetModularFeatureImplementations<IUpscalerModularFeature>(IUpscalerModularFeature::ModularFeatureName);
 			for (IUpscalerModularFeature* Extender : Extenders)
 			{
-				// Iterate over active upscalers
-				if (Extender && (!ShouldShowOnlyEnabledUpscalingMethods() || Extender->IsFeatureEnabled()))
+				// Iterate over enabled upscalers
+				if (Extender && Extender->IsFeatureEnabled())
 				{
 					IteratorFunc(*Extender);
 				}
@@ -61,30 +80,6 @@ namespace UE::DisplayCluster::Upscaler
 		}
 
 		return 1.0f;
-	}
-
-	/** Check temporal upscaler CVar*/
-	static bool IsTemporalUpscalerActive()
-	{
-		static const IConsoleVariable* CVarTemporalAAUpscaler = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TemporalAA.Upscaler"));
-		return CVarTemporalAAUpscaler && (CVarTemporalAAUpscaler->GetInt() != 0);
-	}
-
-	/** Temporal upscaler interface requires special AA method. */
-	static bool SceneViewSupportsTemporalUpscaler(const FSceneView& InSceneView)
-	{
-		// check if current AA method legitable for temporal upscaler
-		switch (InSceneView.AntiAliasingMethod)
-		{
-		case EAntiAliasingMethod::AAM_TSR:
-		case EAntiAliasingMethod::AAM_TemporalAA: //@TODO check AAM_TemporalAA
-			return true;
-
-		default:
-			break;
-		}
-
-		return false;
 	}
 
 	/** Get secondary screen percentage fraction. */
@@ -119,35 +114,198 @@ namespace UE::DisplayCluster::Upscaler
 
 		return 1.0f;
 	}
+
+
+	/** Check if temporal upscaler can be used. */
+	static bool CanUseTemporalUpscaler()
+	{
+		static const IConsoleVariable* CVarTemporalAAUpscaler = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TemporalAA.Upscaler"));
+		return CVarTemporalAAUpscaler && (CVarTemporalAAUpscaler->GetInt() != 0);
+	}
+
+	/** Check if MSAA can be used. */
+	static bool CanUseMSAA(const FStaticFeatureLevel InFeatureLevel)
+	{
+		static auto* MSAACountCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MSAACount"));
+		if (MSAACountCVar->GetValueOnAnyThread() <= 0)
+		{
+			return false;
+		}
+
+		EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
+		if ((InFeatureLevel >= ERHIFeatureLevel::SM5 && !IsForwardShadingEnabled(ShaderPlatform)))
+		{
+			// MSAA requires deferred renderer
+			return false;
+		}
+	
+		return true;
+	}
+
+	/** Temporal upscaler interface requires special AA method. */
+	static bool SceneViewSupportsTemporalUpscaler(const FSceneView& InSceneView)
+	{
+		// check if current AA method legitable for temporal upscaler
+		switch (InSceneView.AntiAliasingMethod)
+		{
+		case EAntiAliasingMethod::AAM_TSR:
+		case EAntiAliasingMethod::AAM_TemporalAA: //@TODO check AAM_TemporalAA
+			return true;
+
+		default:
+			break;
+		}
+
+		return false;
+	}
+
+	/** Return default AntiAliasing method. */
+	static EDisplayClusterUpscalerAntiAliasingMethod GetDefaultAntiAliasingMethod(const FStaticFeatureLevel InFeatureLevel)
+	{
+		static auto* DefaultAntiAliasingCvar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AntiAliasingMethod"));
+		static EAntiAliasingMethod DefaultAntiAliasingMethod = EAntiAliasingMethod(FMath::Clamp<int32>(DefaultAntiAliasingCvar->GetValueOnAnyThread(), 0, AAM_MAX));
+
+		switch (DefaultAntiAliasingMethod)
+		{
+		case EAntiAliasingMethod::AAM_FXAA:
+			return EDisplayClusterUpscalerAntiAliasingMethod::FXAA;
+
+		case EAntiAliasingMethod::AAM_MSAA:
+			if (CanUseMSAA(InFeatureLevel))
+			{
+				return EDisplayClusterUpscalerAntiAliasingMethod::MSAA;
+			}
+			break;
+
+		case EAntiAliasingMethod::AAM_TemporalAA:
+			return EDisplayClusterUpscalerAntiAliasingMethod::TAA;
+
+		case EAntiAliasingMethod::AAM_TSR:
+			{
+				EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
+				if (!SupportsTSR(ShaderPlatform))
+				{
+					// Fallback to UE4's TAA if TSR isn't supported on that platform
+					return EDisplayClusterUpscalerAntiAliasingMethod::TAA;
+				}
+			}
+			return EDisplayClusterUpscalerAntiAliasingMethod::TSR;
+
+		default:
+			break;
+		}
+
+		return EDisplayClusterUpscalerAntiAliasingMethod::None;
+	}
+
+	/** 
+	* Get the antialiasing method that can be used for the ViewFamily.
+	* Note: the logic of this function is based on the FSceneView::SetupAntiAliasingMethod() function.
+	* 
+	* @param InUpscalerSettings - (in) the upscaler settings that we want to use.
+	* @param InViewFamily       - (in) ViewFamily thyat own SceneView.
+	* @param InSceneView        - (in) SceneView to which the upscaler settings should be applied.
+	* 
+	* @return AntiAliasing method that can be used.
+	*/
+	static EDisplayClusterUpscalerAntiAliasingMethod GetSuitableAntiAliasingMethod(
+		const FDisplayClusterUpscalerSettings& InUpscalerSettings,
+		const FSceneViewFamily& InViewFamily,
+		const FSceneView& InSceneView)
+	{
+		const bool bWillApplyTemporalAA = InViewFamily.EngineShowFlags.PostProcessing || InSceneView.bIsPlanarReflection;
+
+		if (!bWillApplyTemporalAA || !InViewFamily.EngineShowFlags.AntiAliasing)
+		{
+			return EDisplayClusterUpscalerAntiAliasingMethod::None;
+		}
+
+		// Get AntiAliasing method from the upscaler settings
+		EDisplayClusterUpscalerAntiAliasingMethod AntiAliasingMethod = InUpscalerSettings.AntiAliasingMethod;
+		
+		// Use the default method if the upscaler settings is disabled
+		if (!GDisplayClusterRenderUpscaling_Enable)
+		{
+			AntiAliasingMethod = EDisplayClusterUpscalerAntiAliasingMethod::Default;
+		}
+
+		// Back to default method if TemporalUpscaling not supported
+		if (AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::TAA
+			|| AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::TSR)
+		{
+			if (!CanUseTemporalUpscaler())
+			{
+				AntiAliasingMethod = EDisplayClusterUpscalerAntiAliasingMethod::Default;
+			}
+		}
+
+		// Back to default method is MSAA not supported
+		if (AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::MSAA && !CanUseMSAA(InSceneView.GetFeatureLevel()))
+		{
+			AntiAliasingMethod = EDisplayClusterUpscalerAntiAliasingMethod::Default;
+		}
+
+		// Get default method from the project settings
+		if (AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::Default)
+		{
+			AntiAliasingMethod = GetDefaultAntiAliasingMethod(InSceneView.GetFeatureLevel());
+		}
+
+		if (AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::TAA)
+		{
+			// Downgrade TAA->FXAA
+			if (!InViewFamily.EngineShowFlags.TemporalAA || !InViewFamily.bRealtimeUpdate || !SupportsGen4TAA(InSceneView.GetShaderPlatform()))
+			{
+				return EDisplayClusterUpscalerAntiAliasingMethod::FXAA;
+			}
+		}
+		else if (AntiAliasingMethod == EDisplayClusterUpscalerAntiAliasingMethod::TSR)
+		{
+			// Downgrade TSR->FXAA
+			if (!InViewFamily.EngineShowFlags.TemporalAA || !InViewFamily.bRealtimeUpdate || !SupportsTSR(InSceneView.GetShaderPlatform()))
+			{
+				return EDisplayClusterUpscalerAntiAliasingMethod::FXAA;
+			}
+		}
+
+		return AntiAliasingMethod;
+	}
 };
 
 void FDisplayClusterUpscaler::SetupSceneView(
 	const FDisplayClusterUpscalerSettings& InUpscalerSettings,
+	const FSceneViewFamily& InOutViewFamily,
 	FSceneView& InOutView)
 {
 	using namespace UE::DisplayCluster::Upscaler;
 
-	// Use custom AA methods
-	switch (InUpscalerSettings.AntiAliasingMethod)
+	// Get AntiAliasingMethod that can be used.
+	const EDisplayClusterUpscalerAntiAliasingMethod SuitableAntiAliasingMethod = GetSuitableAntiAliasingMethod(InUpscalerSettings, InOutViewFamily, InOutView);
+	switch (SuitableAntiAliasingMethod)
 	{
+	case EDisplayClusterUpscalerAntiAliasingMethod::None:
+		InOutView.AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
+		InOutView.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
+		break;
+
 	case EDisplayClusterUpscalerAntiAliasingMethod::FXAA:
 		InOutView.AntiAliasingMethod = EAntiAliasingMethod::AAM_FXAA;
+		InOutView.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
 		break;
 
 	case EDisplayClusterUpscalerAntiAliasingMethod::MSAA:
 		InOutView.AntiAliasingMethod = EAntiAliasingMethod::AAM_MSAA;
-		break;
-
-	case EDisplayClusterUpscalerAntiAliasingMethod::None:
-		InOutView.AntiAliasingMethod = EAntiAliasingMethod::AAM_None;
+		InOutView.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
 		break;
 
 	case EDisplayClusterUpscalerAntiAliasingMethod::TAA:
 		InOutView.AntiAliasingMethod = EAntiAliasingMethod::AAM_TemporalAA;
+		InOutView.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::TemporalUpscale;
 		break;
 
 	case EDisplayClusterUpscalerAntiAliasingMethod::TSR:
 		InOutView.AntiAliasingMethod = EAntiAliasingMethod::AAM_TSR;
+		InOutView.PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::TemporalUpscale;
 		break;
 
 	default:
@@ -155,14 +313,17 @@ void FDisplayClusterUpscaler::SetupSceneView(
 	}
 
 	// Custom upscaler should configure view for the settings
-	ForeachUpscaler(
-		[&](IUpscalerModularFeature& Upscaler)
-		{
-			if (Upscaler.GetName() == InUpscalerSettings.CustomUpscalerName)
+	if (!InUpscalerSettings.CustomUpscalerName.IsNone() && UseCustomUpscalers())
+	{
+		ForeachUpscaler(
+			[&](IUpscalerModularFeature& Upscaler)
 			{
-				Upscaler.SetupSceneView(InUpscalerSettings.CustomUpscalerSettings, InOutView);
-			}
-		});
+				if (Upscaler.GetName() == InUpscalerSettings.CustomUpscalerName)
+				{
+					Upscaler.SetupSceneView(InUpscalerSettings.CustomUpscalerSettings, InOutViewFamily, InOutView);
+				}
+			});
+	}
 }
 
 FName FDisplayClusterUpscaler::PostConfigureViewFamily(
@@ -204,72 +365,71 @@ FName FDisplayClusterUpscaler::PostConfigureViewFamily(
 	}
 
 	FUpscalerModularFeatureParameters UpscalerParam;
-	UpscalerParam.UpscalerScreenPercentage  = InScreenPercentage;
+	UpscalerParam.UpscalerScreenPercentage = InScreenPercentage;
 	UpscalerParam.SecondaryScreenPercentage = GetSecondaryViewFraction(InDPIScale);
 
 	check(UpscalerParam.UpscalerScreenPercentage > 0.0f);
 	check(UpscalerParam.SecondaryScreenPercentage > 0.0f);
 
-	// Find  upscaler modular feature
-	FName UpscalerName = NAME_None;
-	ForeachUpscaler([&](IUpscalerModularFeature& Upscaler)
-		{
-			if (Upscaler.GetName() == InUpscalerSettings.CustomUpscalerName)
+	// Use custom upscaler
+	if (!InUpscalerSettings.CustomUpscalerName.IsNone() && UseCustomUpscalers())
+	{
+		// Find  upscaler modular feature
+		FName UpscalerName = NAME_None;
+		ForeachUpscaler([&](IUpscalerModularFeature& Upscaler)
 			{
-				if (Upscaler.PostConfigureViewFamily(
-					InUpscalerSettings.CustomUpscalerSettings, UpscalerParam,
-					InOutViewFamily, InOutViews))
+				if (Upscaler.GetName() == InUpscalerSettings.CustomUpscalerName)
 				{
-					// Return upscaler name on success
-					UpscalerName = Upscaler.GetName();
+					if (Upscaler.PostConfigureViewFamily(
+						InUpscalerSettings.CustomUpscalerSettings, UpscalerParam,
+						InOutViewFamily, InOutViews))
+					{
+						// Return upscaler name on success
+						UpscalerName = Upscaler.GetName();
+					}
 				}
-			}
-		});
+			});
 
-	if (UpscalerName != NAME_None)
-	{
-		return UpscalerName;
-	}
-
-	// Can't use Custom upscalers, back to the AntiAliasing method.
-
-	//@todo: logic below is in process/testing << need to discuss
-	switch (InUpscalerSettings.AntiAliasingMethod)
-	{
-	case EDisplayClusterUpscalerAntiAliasingMethod::Default:
-	case EDisplayClusterUpscalerAntiAliasingMethod::TSR:
-		// We need to split the screen percentage if below 0.5 because TAA upscaling only works well up to 2x.
+		if (UpscalerName != NAME_None)
 		{
-			// Get global view fraction set by r.ScreenPercentage.
-			const float GlobalScreenPercentage = GetGlobalScreenPercentage();
+			// Upscaler modular feature expected to set screen percentage interface
+			check(InOutViewFamily.GetScreenPercentageInterface())
 
-			// Adjust for global screen% in math bellow
-			const float FinalResolutionFraction = UpscalerParam.UpscalerScreenPercentage * GlobalScreenPercentage;
-			if (FinalResolutionFraction < 0.5f)
-			{
-				UpscalerParam.SecondaryScreenPercentage *= 2.0f * FinalResolutionFraction;
-
-				// Adjust value for the global screen%. Expectations that the actual TSR_Fraction=0.5 
-				UpscalerParam.UpscalerScreenPercentage = 0.5f / GlobalScreenPercentage;
-			}
+			return UpscalerName;
 		}
-
-		InOutViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
-			InOutViewFamily, UpscalerParam.UpscalerScreenPercentage));
-
-		InOutViewFamily.SecondaryViewFraction = UpscalerParam.SecondaryScreenPercentage;
-		break;
-
-	// Don't use upscaling
-	default:
-		InOutViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
-			InOutViewFamily, 1.0f));
-
-		InOutViewFamily.SecondaryViewFraction = UpscalerParam.SecondaryScreenPercentage;
-		break;
 	}
 
-	// In any other cases use default upscaler
+	// Get the upscaler settings from the first SceneView.
+	const EPrimaryScreenPercentageMethod PrimaryScreenPercentageMethod = InOutViews[0]->PrimaryScreenPercentageMethod;
+	const EAntiAliasingMethod AntiAliasingMethod = InOutViews[0]->AntiAliasingMethod;
+
+	// Setup TSR & TAA
+	// We need to split the screen percentage if below 0.5 because TAA upscaling only works well up to 2x.
+	if(PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale
+	&&( AntiAliasingMethod == EAntiAliasingMethod::AAM_TemporalAA
+	 || AntiAliasingMethod == EAntiAliasingMethod::AAM_TSR))
+	{
+		// Get global view fraction set by r.ScreenPercentage.
+		const float GlobalScreenPercentage = GetGlobalScreenPercentage();
+
+		// Adjust for global screen% in math bellow
+		const float FinalResolutionFraction = UpscalerParam.UpscalerScreenPercentage * GlobalScreenPercentage;
+		if (FinalResolutionFraction < 0.5f)
+		{
+			// Move the remaining ScreenPercentage to the spatial upscaler
+			const float RemainingScreenPercentage = 2.0f * UpscalerParam.UpscalerScreenPercentage;
+			UpscalerParam.SecondaryScreenPercentage *= RemainingScreenPercentage;
+
+			// Adjust min value (0.5f) for the global screen%. Expectations that the actual TSR_Fraction=0.5 
+			UpscalerParam.UpscalerScreenPercentage = 0.5f / GlobalScreenPercentage;
+		}
+	}
+
+	InOutViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
+		InOutViewFamily, UpscalerParam.UpscalerScreenPercentage));
+
+	InOutViewFamily.SecondaryViewFraction = UpscalerParam.SecondaryScreenPercentage;
+
 	return NAME_None;
 }
 
@@ -290,6 +450,14 @@ void FDisplayClusterUpscaler::SetupUpscalerViewExtensions(bool bEnabled)
 void FDisplayClusterUpscaler::SetupUpscalerViewExtensionsForSettings(const FDisplayClusterUpscalerSettings& InUpscalerSettings)
 {
 	using namespace UE::DisplayCluster::Upscaler;
+
+	if (!UseCustomUpscalers())
+	{
+		// Disable all custom upscalers
+		SetupUpscalerViewExtensions(false);
+
+		return;
+	}
 
 	ForeachUpscaler(
 		[&](IUpscalerModularFeature& Upscaler)
