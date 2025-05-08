@@ -211,7 +211,7 @@ class USplineComponent : public UPrimitiveComponent
 protected:
 
 	// todo: replicate, but I believe we need to make the struct able to replicate in the first place.
-	UPROPERTY(EditAnywhere, Category=Points)
+	UPROPERTY(Transient, DuplicateTransient, EditAnywhere, Category=Points)
 	FSpline Spline;
 	
 public:
