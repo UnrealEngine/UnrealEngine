@@ -159,9 +159,12 @@ void FCustomDetailsViewDetailTreeNodeItem::SetCreateChildItemDelegate(FOnCustomD
 	ChildItemDelegate = InDelegate;
 }
 
-void FCustomDetailsViewDetailTreeNodeItem::AddExtensionWidget(const TSharedRef<SSplitter>& InSplitter
-	, const FDetailColumnSizeData& InColumnSizeData
-	, const FCustomDetailsViewArgs& InViewArgs)
+void FCustomDetailsViewDetailTreeNodeItem::SetCustomizeItemMenuContext(FOnCustomDetailsViewCustomizeItemMenuContext InDelegate)
+{
+	ContextMenuDelegate = InDelegate;
+}
+
+void FCustomDetailsViewDetailTreeNodeItem::AddExtensionWidget(const TSharedRef<SSplitter>& InSplitter, const FDetailColumnSizeData& InColumnSizeData, const FCustomDetailsViewArgs& InViewArgs)
 {
 	if (GetOverrideWidget(ECustomDetailsViewWidgetType::Extensions).IsValid())
 	{
@@ -358,6 +361,12 @@ TSharedPtr<SWidget> FCustomDetailsViewDetailTreeNodeItem::GenerateContextMenuWid
 	{
 		RefreshChildren();
 	});
+
+	// Customize context for this menu
+	if (const TSharedPtr<ICustomDetailsView> DetailsView = CustomDetailsViewWeak.Pin())
+	{
+		ContextMenuDelegate.ExecuteIfBound(DetailsView.ToSharedRef(), AsShared(), RowMenuContext, RowMenuContext->PropertyHandles);
+	}
 
 	FToolMenuContext ToolMenuContext(RowMenuContext);
 	ToolMenuContext.AddObject(GetMutableDefault<UCustomDetailsViewMenuContext>());

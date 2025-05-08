@@ -468,7 +468,17 @@ void UPropertyAnimatorCoreEditorSubsystem::FillAnimatorRowContextSection(UToolMe
 
 	constexpr bool bFindMemberProperty = true;
 	TArray<FPropertyAnimatorCoreData> Properties;
-	if (!GetPropertiesFromHandle(Context->PropertyHandles[0], Properties, bFindMemberProperty))
+	for (const TSharedPtr<IPropertyHandle>& PropertyHandle : Context->PropertyHandles)
+	{
+		if (GetPropertiesFromHandle(PropertyHandle, Properties, bFindMemberProperty))
+		{
+			break;
+		}
+
+		Properties.Reset();
+	}
+
+	if (Properties.IsEmpty())
 	{
 		return;
 	}
@@ -562,7 +572,7 @@ bool UPropertyAnimatorCoreEditorSubsystem::GetPropertiesFromHandle(const TShared
 		}
 	}
 
-	return true;
+	return PropertyData.GetOwningActor() != nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

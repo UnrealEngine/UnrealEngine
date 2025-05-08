@@ -218,6 +218,8 @@ void SDMObjectEditorWidgetBase::AddDetailTreeRow(const TSharedRef<ICustomDetails
 {
 	TSharedRef<ICustomDetailsViewItem> Item = InDetailsView->CreateDetailTreeItem(InParent, InPropertyRow.PreviewHandle.DetailTreeNode.ToSharedRef());
 
+	CustomizeItemContextMenu(Item, InPropertyRow);
+
 	if (InPropertyRow.NameOverride.IsSet())
 	{
 		Item->SetOverrideWidget(
@@ -280,6 +282,8 @@ void SDMObjectEditorWidgetBase::AddCustomRow(const TSharedRef<ICustomDetailsView
 	{
 		return;
 	}
+
+	CustomizeItemContextMenu(Item->AsItem(), InPropertyRow);
 
 	if (bIsWholeRow)
 	{
@@ -555,6 +559,8 @@ TSharedPtr<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::CreateChildItem_Im
 {
 	TSharedRef<ICustomDetailsViewItem> Item = InDetailsView->CreateDetailTreeItem(InParent, InChildNode);
 
+	CustomizeItemContextMenu(Item, InOriginalRow);
+
 	if (!InOriginalRow.bEnabled)
 	{
 		Item->SetEnabledOverride(false);
@@ -583,6 +589,22 @@ TSharedPtr<ICustomDetailsViewItem> SDMObjectEditorWidgetBase::CreateChildItem_Im
 	AddDetailTreeRowExtensionWidgets(InDetailsView, InOriginalRow, Item, InPropertyHandle);
 
 	return Item;
+}
+
+void SDMObjectEditorWidgetBase::CustomizeItemContextMenu(const TSharedRef<ICustomDetailsViewItem>& InItem, const FDMPropertyHandle& InPropertyRow)
+{
+	if (InPropertyRow.PreviewHandle.DetailTreeNode.IsValid())
+	{
+		InItem->SetCustomizeItemMenuContext(FOnCustomDetailsViewCustomizeItemMenuContext::CreateSPLambda(this,
+			[this, InPropertyRow](const TSharedRef<ICustomDetailsView>&, const TSharedPtr<ICustomDetailsViewItem>&, UObject*, TArray<TSharedPtr<IPropertyHandle>>& InPropertyHandles)
+			{
+				if (InPropertyRow.OriginalHandle.PropertyHandle.IsValid())
+				{
+					InPropertyHandles.Add(InPropertyRow.OriginalHandle.PropertyHandle);
+				}
+			}
+		));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -36,6 +36,7 @@ public:
 	virtual void CreateGlobalExtensionButtons(TArray<FPropertyRowExtensionButton>& OutExtensionButtons) override;
 	virtual bool CreateResetToDefaultButton(FPropertyRowExtensionButton& OutButton) override;
 	virtual void SetCreateChildItemDelegate(FOnCustomDetailsViewGenerateChildItem InDelegate) override;
+	virtual void SetCustomizeItemMenuContext(FOnCustomDetailsViewCustomizeItemMenuContext InDelegate) override;
 	//~ End ICustomDetailsViewItem
 
 	//~ Begin FCustomDetailsViewItemBase
@@ -103,4 +104,7 @@ protected:
 
 	/** Used for custom child property rows. */
 	FOnCustomDetailsViewGenerateChildItem ChildItemDelegate;
+
+	/** Used to customize the context menu */
+	FOnCustomDetailsViewCustomizeItemMenuContext ContextMenuDelegate;
 };

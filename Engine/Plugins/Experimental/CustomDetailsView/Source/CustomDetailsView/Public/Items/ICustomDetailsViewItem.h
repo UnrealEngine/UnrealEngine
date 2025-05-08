@@ -21,6 +21,14 @@ DECLARE_DELEGATE_RetVal_ThreeParams(
 	const TSharedRef<IDetailTreeNode>& InChildNode
 )
 
+DECLARE_DELEGATE_FourParams(
+	FOnCustomDetailsViewCustomizeItemMenuContext,
+	const TSharedRef<ICustomDetailsView>& InCustomDetailsView,
+	const TSharedPtr<ICustomDetailsViewItem>& InItem,
+	UObject* InMenuContext,
+	TArray<TSharedPtr<IPropertyHandle>>& InPropertyHandles
+)
+
 class ICustomDetailsViewItem : public TSharedFromThis<ICustomDetailsViewItem>
 {
 public:
@@ -114,6 +122,11 @@ public:
 	 * this delegate to create the row, if set and it returns a non-null row.
 	 */
 	virtual void SetCreateChildItemDelegate(FOnCustomDetailsViewGenerateChildItem InDelegate) = 0;
+
+	/**
+	 * Allows to customize the context menu of this item
+	 */
+	virtual void SetCustomizeItemMenuContext(FOnCustomDetailsViewCustomizeItemMenuContext InDelegate) = 0;
 
 protected:
 	/** Adds the children of this node. */
