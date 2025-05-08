@@ -232,6 +232,18 @@ namespace UE
 				FMemory::Free(HeapData);
 				HeapData = nullptr;
 			}
+			else if (::AutoRTFM::IsClosed())
+			{
+				// Assign to InlineData if we're in a closed transaction.
+				// This is done to ensure that the value of InlineData is
+				// recorded in the transaction. This is important as some
+				// code paths destruct then re-construct the 
+				// FDynamicallyTypedValue, and the constructor calls
+				// InitializeToNull() in the open (without recording the initial
+				// values). This can result in the FDynamicallyTypedValue being
+				// nulled without a write record to restore the original value.
+				InlineData = 0;
+			}
 		}
 	};
 }

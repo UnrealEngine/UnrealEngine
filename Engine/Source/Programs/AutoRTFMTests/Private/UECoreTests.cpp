@@ -22,6 +22,7 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/DynamicallyTypedValue.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Stack.h"
@@ -2312,3 +2313,191 @@ TEST_CASE("FVirtualStackAllocator.PreventsOOMIsValidationSafe")
 	FVirtualStackAllocator Allocator(8*1024*1024, EVirtualStackAllocatorDecommitMode::AllOnDestruction);
 	RunVStackAllocTest(&Allocator, 100);
 }
+
+TEST_CASE("FDynamicallyTypedValue")
+{
+	static constexpr uint64 InitializedValue = 42;
+
+	struct FType : UE::FDynamicallyTypedValueType
+	{
+		FType() : FDynamicallyTypedValueType(/* InNumBytes */ 8, /* InMinAlignmentLogTwo */ 3, /* InContainsReferences */ EContainsReferences::DoesNot) {}
+		void MarkReachable(FReferenceCollector& Collector) override {}
+		void MarkValueReachable(void* Data, FReferenceCollector& Collector) const override {}
+		void InitializeValue(void* Data) const override
+		{
+			*reinterpret_cast<uint64*>(Data) = InitializedValue;
+		}
+		void InitializeValueFromCopy(void* DestData, const void* SourceData) const override
+		{
+			*reinterpret_cast<uint64*>(DestData) = *reinterpret_cast<const uint64*>(SourceData);
+		}
+		void DestroyValue(void* Data) const override {}
+		void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const override {}
+		uint32 GetValueHash(const void* Data) const override { return 0; }
+		bool AreIdentical(const void* DataA, const void* DataB) const override { return false; }
+	} Type;
+
+	auto GetValue = [](UE::FDynamicallyTypedValue& Value)
+	{
+		return *reinterpret_cast<uint64*>(Value.GetDataPointer());
+	};
+
+	SECTION("Construct")
+	{
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				UE::FDynamicallyTypedValue Value;
+				REQUIRE(&Value.GetType() == &UE::FDynamicallyTypedValue::NullType());
+				REQUIRE(GetValue(Value) == 0);
+			});
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				UE::FDynamicallyTypedValue Value;
+				REQUIRE(&Value.GetType() == &UE::FDynamicallyTypedValue::NullType());
+				REQUIRE(GetValue(Value) == 0);
+				AutoRTFM::AbortTransaction();
+			});
+		}
+	}
+
+	SECTION("Copy Construct")
+	{
+		UE::FDynamicallyTypedValue Original;
+		Original.InitializeAsType(Type);
+		REQUIRE(&Original.GetType() == &Type);
+		REQUIRE(GetValue(Original) == InitializedValue);
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				UE::FDynamicallyTypedValue Value(Original);
+				REQUIRE(&Value.GetType() == &Type);
+				REQUIRE(GetValue(Value) == InitializedValue);
+			});
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				UE::FDynamicallyTypedValue Value(Original);
+				REQUIRE(&Value.GetType() == &Type);
+				REQUIRE(GetValue(Value) == InitializedValue);
+				AutoRTFM::AbortTransaction();
+			});
+		}
+
+		REQUIRE(&Original.GetType() == &Type);
+		REQUIRE(GetValue(Original) == InitializedValue);
+	}
+
+	SECTION("Move Construct")
+	{
+		UE::FDynamicallyTypedValue Original;
+		Original.InitializeAsType(Type);
+		REQUIRE(&Original.GetType() == &Type);
+		REQUIRE(GetValue(Original) == InitializedValue);
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				UE::FDynamicallyTypedValue Value(std::move(Original));
+				REQUIRE(&Value.GetType() == &Type);
+				REQUIRE(GetValue(Value) == InitializedValue);
+				REQUIRE(&Original.GetType() == &UE::FDynamicallyTypedValue::NullType());
+				REQUIRE(GetValue(Original) == 0);
+			});
+			REQUIRE(&Original.GetType() == &UE::FDynamicallyTypedValue::NullType());
+			REQUIRE(GetValue(Original) == 0);
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				UE::FDynamicallyTypedValue Value(std::move(Original));
+				REQUIRE(&Value.GetType() == &Type);
+				REQUIRE(GetValue(Value) == InitializedValue);
+				REQUIRE(&Original.GetType() == &UE::FDynamicallyTypedValue::NullType());
+				REQUIRE(GetValue(Original) == 0);
+				AutoRTFM::AbortTransaction();
+			});
+			REQUIRE(&Original.GetType() == &Type);
+			REQUIRE(GetValue(Original) == InitializedValue);
+		}
+	}
+
+	SECTION("InitializeAsType")
+	{
+		UE::FDynamicallyTypedValue Value;
+		REQUIRE(&Value.GetType() == &UE::FDynamicallyTypedValue::NullType());
+		REQUIRE(GetValue(Value) == 0);
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Value.InitializeAsType(Type);
+				REQUIRE(&Value.GetType() == &Type);
+				REQUIRE(GetValue(Value) == InitializedValue);
+			});
+			REQUIRE(Value.GetDataPointer() != nullptr);
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Value.InitializeAsType(Type);
+				REQUIRE(&Value.GetType() == &Type);
+				REQUIRE(GetValue(Value) == InitializedValue);
+				AutoRTFM::AbortTransaction();
+			});
+			REQUIRE(&Value.GetType() == &UE::FDynamicallyTypedValue::NullType());
+			REQUIRE(GetValue(Value) == 0);
+		}
+	}
+
+	SECTION("Reconstruct")
+	{
+		UE::FDynamicallyTypedValue Value;
+		Value.InitializeAsType(Type);
+		REQUIRE(&Value.GetType() == &Type);
+		REQUIRE(GetValue(Value) == InitializedValue);
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Value.~FDynamicallyTypedValue();
+				new (&Value) UE::FDynamicallyTypedValue();
+				REQUIRE(&Value.GetType() == &UE::FDynamicallyTypedValue::NullType());
+				REQUIRE(GetValue(Value) == 0);
+			});
+			REQUIRE(GetValue(Value) == 0);
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				Value.~FDynamicallyTypedValue();
+				new (&Value) UE::FDynamicallyTypedValue();
+				REQUIRE(&Value.GetType() == &UE::FDynamicallyTypedValue::NullType());
+				REQUIRE(GetValue(Value) == 0);
+				AutoRTFM::AbortTransaction();
+			});
+			REQUIRE(&Value.GetType() == &Type);
+			REQUIRE(GetValue(Value) == InitializedValue);
+		}
+	}
+}
+
