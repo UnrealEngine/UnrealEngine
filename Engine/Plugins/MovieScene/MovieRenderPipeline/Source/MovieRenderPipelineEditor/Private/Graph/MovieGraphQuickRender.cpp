@@ -298,9 +298,12 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 
 		for (const UMovieGraphVariable* GraphVariable : (*DuplicateGraph)->GetVariables())
 		{
+			bool bIsVariableAssignmentEnabled = false;
+			IncomingVariableAssignment->GetVariableAssignmentEnableState(GraphVariable, bIsVariableAssignmentEnabled);
+			
 			// Copying values by serialized string isn't ideal, but it's the easiest way to transfer values between the variable assignments
 			NewVariableAssignments->SetValueSerializedString(GraphVariable, IncomingVariableAssignment->GetValueSerializedString(GraphVariable));
-			NewVariableAssignments->SetVariableAssignmentEnableState(GraphVariable, true);
+			NewVariableAssignments->SetVariableAssignmentEnableState(GraphVariable, bIsVariableAssignmentEnabled);
 		}
 	}
 

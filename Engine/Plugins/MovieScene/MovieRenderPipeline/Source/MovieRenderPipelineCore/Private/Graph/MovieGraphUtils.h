@@ -6,6 +6,8 @@
 
 // Forward declares
 class FAudioDevice;
+class UMovieGraphPin;
+struct FMovieGraphEvaluationContext;
 namespace Audio
 {
 	class FMixerDevice;
@@ -19,6 +21,17 @@ namespace UE::MovieGraph
 	 * there's already an existing name "Foo", the generated name would be "Foo 1").
 	 */
 	FString GetUniqueName(const TArray<FString>& InExistingNames, const FString& InBaseName);
+
+	/**
+	 * Gets the resolved value of an input pin (InFromPin), given all of its connections (InConnectedPins). Providing an evaluation context is needed,
+	 * mostly to ensure that recursion doesn't occur. The resolved value is provided in OutResolvedValue as the serialized representation.
+	 * Returns true if a value could be resolved, else false.
+	 *
+	 * Generally the normal graph evaluation process should resolve values, and using this method might indicate you're doing the wrong thing.
+	 * However, for some non-setting nodes, it may be necessary to resolve values manually since non-setting nodes are not evaluated like normal
+	 * setting nodes.
+	 */
+	bool ResolveConnectedPinValue(UMovieGraphPin* InFromPin, const TArray<UMovieGraphPin*>& InConnectedPins, const FMovieGraphEvaluationContext& InEvaluationContext, FString& OutResolvedValue);
 
 	namespace Audio
 	{

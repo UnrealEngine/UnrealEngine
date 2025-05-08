@@ -4,6 +4,7 @@
 
 #include "MovieRenderPipelineCoreModule.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphUtils.h"
 #include "Styling/AppStyle.h"
 
 namespace UE::MovieGraph::SelectNode
@@ -184,14 +185,20 @@ TArray<UMovieGraphPin*> UMovieGraphSelectNode::EvaluatePinsToFollow(FMovieGraphE
 
 	// Try getting the value from a connection first
 	bool bGotValueFromConnection = false;
-	if (const UMovieGraphPin* SelectPin = GetInputPin(UE::MovieGraph::SelectNode::SelectedOption, EMovieGraphPinQueryRequirement::BuiltIn))
+	if (UMovieGraphPin* SelectPin = GetInputPin(UE::MovieGraph::SelectNode::SelectedOption, EMovieGraphPinQueryRequirement::BuiltIn))
 	{
 		constexpr bool bFollowRerouteConnections = true;
-		if (const UMovieGraphPin* OtherPin = SelectPin->GetFirstConnectedPin(bFollowRerouteConnections))
+		if (UMovieGraphPin* OtherPin = SelectPin->GetFirstConnectedPin(bFollowRerouteConnections))
 		{
-			if (const UMovieGraphNode* ConnectedNode = OtherPin->Node)
+			FString ResolvedValue;
+			bGotValueFromConnection = UE::MovieGraph::ResolveConnectedPinValue(SelectPin, {OtherPin}, InContext, ResolvedValue);
+
+			if (bGotValueFromConnection)
 			{
-				bGotValueFromConnection = ConnectedNode->GetResolvedValueForOutputPin(OtherPin->Properties.Label, &InContext.UserContext, ResolvedSelectedOption);
+				ResolvedSelectedOption = NewObject<UMovieGraphValueContainer>();
+				ResolvedSelectedOption->SetValueType(OtherPin->Properties.Type);
+				ResolvedSelectedOption->SetValueTypeObject(OtherPin->Properties.TypeObject);
+				ResolvedSelectedOption->SetValueSerializedString(ResolvedValue);
 			}
 		}
 	}

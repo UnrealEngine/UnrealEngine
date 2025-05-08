@@ -2,6 +2,9 @@
 
 #include "MovieGraphUtils.h"
 
+#include "Graph/MovieGraphConfig.h"
+#include "MovieRenderPipelineCoreModule.h"
+
 #include "AudioMixerDevice.h"
 #include "AudioThread.h"
 #include "Engine/Engine.h"
@@ -32,6 +35,63 @@ namespace UE::MovieGraph
 		}
 
 		return NewName;
+	}
+
+	bool ResolveConnectedPinValue(UMovieGraphPin* InFromPin, const TArray<UMovieGraphPin*>& InConnectedPins, const FMovieGraphEvaluationContext& InEvaluationContext, FString& OutResolvedValue)
+	{
+		TArray<UMovieGraphPin*> ConnectionPath;
+			
+		// Iterate up the connection chain and find all pins which might have a value that can be resolved.
+		FMovieGraphEvaluationContext ValueConnectionContext;
+		ValueConnectionContext.PinBeingFollowed = InFromPin;
+		ValueConnectionContext.SubgraphStack = InEvaluationContext.SubgraphStack;
+		
+		TArray<UMovieGraphPin*> ConnectedValuePins = InConnectedPins;
+		while (!ConnectedValuePins.IsEmpty())
+		{
+			UMovieGraphPin* ConnectedValuePin = ConnectedValuePins[0];
+			if (!ensureMsgf(ConnectedValuePin, TEXT("Found an invalid pin on node '%s'."), *InFromPin->Node->GetName()))
+			{
+				// Can't continue following the connection chain if an invalid pin was found
+				break;
+			}
+			
+			if (ConnectionPath.Contains(ConnectedValuePin))
+			{
+				// Recursive connection found
+				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found a cycle when following the data connection on pin '%s' for node '%s'. Value will not be resolved."),
+					*ConnectedValuePin->Properties.Label.ToString(), *InFromPin->Node->GetName());
+				break;
+			}
+
+			// For the connected value to be used, the types must be compatible and the node the value is originating from must be enabled
+			if (InFromPin->IsTypeCompatibleWith(ConnectedValuePin) && ConnectedValuePin->Node && !ConnectedValuePin->Node->IsDisabled())
+			{
+				ConnectionPath.Add(ConnectedValuePin);
+			}
+
+			ValueConnectionContext.PinBeingFollowed = ConnectedValuePin;
+			ConnectedValuePins = ConnectedValuePin->Node->EvaluatePinsToFollow(ValueConnectionContext);
+		}
+
+		// Work backwards and use the most upstream value that can be resolved. The most upstream value wins. For example, if a node has an
+		// exposed pin, that pin is connected to a subgraph's input, and that input is then connected to a variable node in the parent graph,
+		// then the variable node's value should be used if it can be resolved, not the subgraph's input value.
+		for (int32 Index = ConnectionPath.Num() - 1; Index >= 0; --Index)
+		{
+			const UMovieGraphPin* ConnectedPin = ConnectionPath[Index];
+				
+			const FString ResolvedValue = ConnectedPin->Node->GetResolvedValueForOutputPin(ConnectedPin->Properties.Label, &InEvaluationContext.UserContext);
+			if (ResolvedValue.IsEmpty())
+			{
+				continue;
+			}
+
+			OutResolvedValue = ResolvedValue;
+			return true;
+		}
+			
+		return false;
 	}
 
 	namespace Audio

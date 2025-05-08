@@ -1709,53 +1709,14 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 				TArray<UMovieGraphPin*> ConnectionPath;
 				
 				// Iterate up the connection chain and find all pins which might have a value that can be resolved.
-				FMovieGraphEvaluationContext ValueConnectionContext;
+				FMovieGraphEvaluationContext ValueConnectionContext = InEvaluationContext;
 				ValueConnectionContext.PinBeingFollowed = InputPin;
-				ValueConnectionContext.SubgraphStack = InEvaluationContext.SubgraphStack;
 				TArray<UMovieGraphPin*> ConnectedValuePins = InputPin->Node->EvaluatePinsToFollow(ValueConnectionContext);
-				while (!ConnectedValuePins.IsEmpty())
+
+				FString ResolvedValue;
+				const bool bFoundResolvedValue = UE::MovieGraph::ResolveConnectedPinValue(InputPin, ConnectedValuePins, ValueConnectionContext, ResolvedValue);
+				if (bFoundResolvedValue)
 				{
-					UMovieGraphPin* ConnectedValuePin = ConnectedValuePins[0];
-					if (!ensureMsgf(ConnectedValuePin, TEXT("Found an invalid pin on node '%s'."), *InputPin->Node->GetName()))
-					{
-						// Can't continue following the connection chain if an invalid pin was found
-						break;
-					}
-					
-					if (ConnectionPath.Contains(ConnectedValuePin))
-					{
-						// Recursive connection found
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found a cycle when following the data connection on pin '%s' for node '%s'. Value will not be resolved."),
-							*ConnectedValuePin->Properties.Label.ToString(), *FromNode->GetName());
-						break;
-					}
-
-					// For the connected value to be used, the types must be compatible and the node the value is originating from must be enabled
-					if (InputPin->IsTypeCompatibleWith(ConnectedValuePin) && ConnectedValuePin->Node && !ConnectedValuePin->Node->IsDisabled())
-					{
-						ConnectionPath.Add(ConnectedValuePin);
-					}
-
-					ValueConnectionContext.PinBeingFollowed = ConnectedValuePin;
-					ConnectedValuePins = ConnectedValuePin->Node->EvaluatePinsToFollow(ValueConnectionContext);
-				}
-
-				// Work backwards and use the most upstream value that can be resolved. The most upstream values wins. For example, if a node has an
-				// exposed pin, that pin is connected to a subgraph's input, and that input is then connected to a variable node in the parent graph.
-				// The variable node's value should be used if it can be resolved, not the subgraph's input value.
-				bool bFoundResolvedValue = false;
-				for (int32 Index = ConnectionPath.Num() - 1; Index >= 0; --Index)
-				{
-					const UMovieGraphPin* ConnectedPin = ConnectionPath[Index];
-					
-					const FString ResolvedValue = ConnectedPin->Node->GetResolvedValueForOutputPin(ConnectedPin->Properties.Label, &InEvaluationContext.UserContext);
-					if (ResolvedValue.IsEmpty())
-					{
-						continue;
-					}
-
-					bFoundResolvedValue = true;
-					
 					if (bIsDynamic)
 					{
 						ToNode->SetDynamicPropertyValue(PropertyName, ResolvedValue);
@@ -1767,13 +1728,7 @@ void UMovieGraphConfig::CopyOverriddenProperties(UMovieGraphNode* FromNode, UMov
 						EditConditionProperty->SetPropertyValue_InContainer(ToNode, true);
 					}
 
-					// Resolved a value for this pin; stop iterating over the connection chain
-					break;
-				}
-				
-				// The property value was set via a connected pin; move on to the next property
-				if (bFoundResolvedValue)
-				{
+					// The property value was set via a connected pin; move on to the next property
 					continue;
 				}
 			}

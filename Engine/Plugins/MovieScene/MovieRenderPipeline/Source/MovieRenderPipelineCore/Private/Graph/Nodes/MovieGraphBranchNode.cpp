@@ -4,6 +4,7 @@
 
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphEdge.h"
+#include "Graph/MovieGraphUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 
 #include "Styling/AppStyle.h"
@@ -64,12 +65,15 @@ TArray<UMovieGraphPin*> UMovieGraphBranchNode::EvaluatePinsToFollow(FMovieGraphE
 		return PinsToFollow;
 	}
 
+	FString ResolvedValue;
+	UE::MovieGraph::ResolveConnectedPinValue(ConditionalPin, {OtherPin}, InContext, ResolvedValue);
+
 	// TODO: Comparing against a string like this is not ideal. This could use GetPropertyValueContainerForPin() instead,
 	// however that may not work in a general case. This fits variables nicely since they already have a
 	// UMovieGraphValueContainer -- other nodes in the future may not, though, and generating them on every frame may be expensive.
 	// Still an area that needs to be researched.
 	static const FString TrueValue = FString("true");
-	if (ConnectedNode->GetResolvedValueForOutputPin(OtherPin->Properties.Label, &InContext.UserContext) == TrueValue)
+	if (ResolvedValue == TrueValue)
 	{
 		PinsToFollow.Add(GetInputPin(UE::MovieGraph::BranchNode::TrueBranch));
 	}
