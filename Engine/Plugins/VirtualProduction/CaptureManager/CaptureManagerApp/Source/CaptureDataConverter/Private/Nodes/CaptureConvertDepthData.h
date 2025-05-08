@@ -8,8 +8,6 @@
 
 #include "MediaSample.h"
 
-#include "Async/QueueRunner.h"
-
 class FCaptureConvertDepthData final
 	: public FConvertDepthNode
 {
@@ -35,26 +33,21 @@ private:
 	struct FWritingContext
 	{
 		FWritingContext()
-			: ReadResult(MakeValue())
+			: ReadSample(nullptr)
 			, Writer(nullptr)
 			, Task(nullptr)
 			, TotalDuration(0)
-			, DonePromise(nullptr)
 		{
 		}
 
-		TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> ReadResult;
+		TUniquePtr<UE::CaptureManager::FMediaTextureSample> ReadSample;
 		class IImageWriter* Writer;
 		UE::CaptureManager::FTaskProgress::FTask* Task;
-
 		TOptional<int32> TotalDuration;
-
-		TPromise<FResult>* DonePromise;
 	};
 
-	void OnWrite(FWritingContext InContext);
+	using FWriteResult = TValueOrError<void, FText>;
+	FWriteResult OnWrite(FWritingContext InContext);
 
-	UE::CaptureManager::TQueueRunner<FWritingContext> WritingQueue;
-	std::atomic_bool bIsDone = false;
 	int32 CurrentFrame = 0;
 };

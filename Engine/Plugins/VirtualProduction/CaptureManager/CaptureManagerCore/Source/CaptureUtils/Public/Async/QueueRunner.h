@@ -45,7 +45,7 @@ public:
 	void Empty()
 	{
 		FScopeLock lock(&Mutex);
-		while (Queue.Pop());
+		Queue.Empty();
 	}
 
 	bool IsRunning() const

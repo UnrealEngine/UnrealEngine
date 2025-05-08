@@ -111,15 +111,7 @@ TArray<float> FDepthExrImageWriter::Transform(TArray<uint8> InDepthArray, FIntPo
 
 	FIntPoint OutputSize = GetOutputSize(InDimensions, InOrientation);
 
-	TArray<int16> ConvertedData;
-
-	for (int32 Index = 0; Index < InDepthArray.Num(); Index += 2)
-	{
-		int16 Value = *reinterpret_cast<int16*>(InDepthArray.GetData() + Index);
-		ConvertedData.Add(Value);
-	}
-
-	InDepthArray.Empty();
+	TArrayView<int16> ConvertedData(reinterpret_cast<int16*>(InDepthArray.GetData()), InDepthArray.Num() / 2);
 
 	switch (InOrientation)
 	{
