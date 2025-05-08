@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsControlExecution.h"
+
 #include "RigPhysicsControlComponent.h"
+#include "PhysicsControlHelpers.h"
 
 #include "Rigs/RigHierarchyController.h"
 #include "Units/RigUnitContext.h"
@@ -46,6 +48,20 @@ FRigUnit_AddPhysicsControl_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchySetControlEnabled_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlData.bEnabled = bEnabled;
+		}
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchySetControlData_Execute()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
@@ -69,6 +85,25 @@ FRigUnit_HierarchySetControlTarget_Execute()
 			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
 		{
 			Component->ControlTarget = ControlTarget;
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyUpdateControlTarget_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (ExecuteContext.Hierarchy)
+	{
+		if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsControlComponentKey)))
+		{
+			Component->ControlTarget.TargetVelocity = UE::PhysicsControl::CalculateLinearVelocity(
+				TargetPosition, Component->ControlTarget.TargetPosition, DeltaTime);
+			Component->ControlTarget.TargetAngularVelocity = UE::PhysicsControl::CalculateAngularVelocity(
+				TargetOrientation.Quaternion(), Component->ControlTarget.TargetOrientation.Quaternion(), DeltaTime);
+			Component->ControlTarget.TargetPosition = TargetPosition;
+			Component->ControlTarget.TargetOrientation = TargetOrientation;
 		}
 	}
 }

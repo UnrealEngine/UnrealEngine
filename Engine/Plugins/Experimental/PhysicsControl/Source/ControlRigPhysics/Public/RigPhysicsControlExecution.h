@@ -58,6 +58,29 @@ struct FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 	//FName Set;
 };
 
+// Sets whether a control is enabled
+USTRUCT(meta = (DisplayName = "Set Physics Control Enabled", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlEnabled : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetControlEnabled()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	UPROPERTY(meta = (Input))
+	bool bEnabled = true;
+};
+
+
 // Sets the control data for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Data", Varying))
 struct FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsBaseMutable
@@ -100,6 +123,38 @@ struct FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsBaseMutable
 
 	UPROPERTY(meta = (Input))
 	FPhysicsControlTarget ControlTarget;
+};
+
+// Sets the target for a physics control and updates the target velocities based on the previews
+// targets (which will be overwritten)
+USTRUCT(meta = (DisplayName = "Update Physics Control Target", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyUpdateControlTarget : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyUpdateControlTarget()
+	{
+		PhysicsControlComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsControlComponentKey.Name = FRigPhysicsControlComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsControlComponentKey;
+
+	/** The target position of the child body, relative to the parent body */
+	UPROPERTY(meta = (Input))
+	FVector TargetPosition = FVector::ZeroVector;
+
+	/** The target orientation of the child body, relative to the parent body */
+	UPROPERTY(meta = (Input))
+	FRotator TargetOrientation = FRotator::ZeroRotator;
+
+	// The delta time used to calculate the target velocity
+	UPROPERTY(meta = (Input))
+	float DeltaTime = 0.0f;
 };
 
 // Sets the multipliers for a physics control
