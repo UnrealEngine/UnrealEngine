@@ -24,17 +24,24 @@ class FMinimalMesh
 
 	using RealType = float;
 	using VecType  = FVector3f;
+
+	enum class EEdgeSplitMode
+	{
+		AlwaysCrack,          //< when splitting edges, always duplicate vertex
+		CrackOnMaterialSeam,  //< only split vertex if there is a material seam
+		CrackFree             //< never split, always average
+	};
 	
 	FMinimalMesh(
 		TArray<FLerpVert>&	InVerts,           //< per-vertex information. original list will be preserved, but new entries will be added
 		TArray<uint32>&		InIndexes,         //< per triangle triplets of vertices pointing into InVerts. 
 		TArray<int32>&		InMaterialIndexes, //< per-triangle material index
-		bool                bInCrackFree,      //< if true, edge splits will not introduce non-shared vertices
+		EEdgeSplitMode      InEdgeSplitMode,   //< see enum
 		bool                bInTriangleSoup)   //< if true, adjacency will be determined by vertex positions, otherwise based on indices (faster)
 		: Verts(InVerts)
 		, Indexes(InIndexes)
 		, MaterialIndexes(InMaterialIndexes)
-		, bCrackFree(bInCrackFree)
+		, EdgeSplitMode(InEdgeSplitMode)
 		, bTriangleSoup(bInTriangleSoup)
 	{
 		AdjEdges.Init( -1, HalfEdgeCount() );
@@ -310,13 +317,13 @@ class FMinimalMesh
 
 	friend class DisplacementPolicyFunctor;
 
-	TArray<FLerpVert>&	Verts;              // per-vertex 
-	TArray<uint32>&		Indexes;            // triangle as triplets
-	TArray<int32>&		MaterialIndexes;    // per triangle material index
+	TArray<FLerpVert>&	 Verts;              // per-vertex 
+	TArray<uint32>&		 Indexes;            // triangle as triplets
+	TArray<int32>&		 MaterialIndexes;    // per triangle material index
 
-	TArray<int32>       AdjEdges;           // half-edge to neighboring half-edge (or -1 on boundary)
-	const bool          bCrackFree;
-	const bool          bTriangleSoup;      // if true, don't assume the vertex indices provide mesh connectivity
+	TArray<int32>        AdjEdges;           // half-edge to neighboring half-edge (or -1 on boundary)
+	const EEdgeSplitMode EdgeSplitMode;      // how to we handle edge splits
+	const bool           bTriangleSoup;      // if true, don't assume the vertex indices provide mesh connectivity
 };
 
 
@@ -384,7 +391,8 @@ inline UE::Geometry::FEdgeSplitInfo FMinimalMesh::SplitEdge(const int32 TriIndex
 		if( j == 1 )
 		{
 			// only introduce seem when material indices are different. 
-			if (bCrackFree || MaterialIndexes[SplitInfo.OldTriIndex[0]] == MaterialIndexes[SplitInfo.OldTriIndex[1]])
+			if (EdgeSplitMode == EEdgeSplitMode::CrackFree || 
+				(EdgeSplitMode == EEdgeSplitMode::CrackOnMaterialSeam && MaterialIndexes[SplitInfo.OldTriIndex[0]] == MaterialIndexes[SplitInfo.OldTriIndex[1]]))
 			{	
 				SplitInfo.NewVertIndex[1] = SplitInfo.NewVertIndex[0];
 			}
