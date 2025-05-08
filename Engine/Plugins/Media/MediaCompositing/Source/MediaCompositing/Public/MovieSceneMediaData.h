@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "Misc/Timespan.h"
 #include "Evaluation/MovieScenePropertyTemplate.h"
+#include "MediaSampleQueue.h"
+#include "Misc/Timespan.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #define UE_API MEDIACOMPOSITING_API
@@ -13,7 +14,6 @@ class IMediaPlayerProxy;
 class UMediaPlayer;
 class UMediaTexture;
 enum class EMediaEvent;
-
 
 /**
  * Persistent data that's stored for each currently evaluating section.
@@ -71,6 +71,9 @@ public:
 	 */
 	UE_API void TearDown();
 
+	/** Retrieve the sample queue and release the ownership. */
+	UE_API TSharedPtr<FMediaTextureSampleQueue> TransferSampleQueue();
+	
 	/**
 	 * Stores if the aspect ratio has been set yet.
 	 */
@@ -116,6 +119,15 @@ private:
 	/** Index of texture allocated from the proxy. */
 	int32 ProxyTextureIndex;
 
+	/**
+	 * Sample queue to be used as video sink for the media player.
+	 * It is owned by the media section because it must be set in the player prior to
+	 * entering the playback section, i.e. in preroll. We can't ue the internal media texture
+	 * sample queue because it is in use by another section during this section's preroll.
+	 * Each section needs it's sample queue independently of the media texture.
+	 */
+	TSharedPtr<FMediaTextureSampleQueue> SampleQueue;
+	
 	/** The time to seek to after the media source is opened. */
 	FTimespan SeekOnOpenTime;
 

@@ -135,10 +135,14 @@ int32 UMediaTexture::GetTextureNumMips() const
 
 void UMediaTexture::SetMediaPlayer(UMediaPlayer* NewMediaPlayer)
 {
-	CurrentPlayer = NewMediaPlayer;
-	UpdatePlayerAndQueue();
+	SetMediaPlayer(NewMediaPlayer, /*SampleQueue*/ nullptr);
 }
 
+void UMediaTexture::SetMediaPlayer(UMediaPlayer* NewMediaPlayer, TSharedPtr<FMediaTextureSampleQueue> InSampleQueue)
+{
+	CurrentPlayer = NewMediaPlayer;
+	UpdatePlayerAndQueue(MoveTemp(InSampleQueue));
+}
 
 void UMediaTexture::CacheNextAvailableSampleTime(FTimespan InNextSampleTime)
 {
@@ -539,7 +543,7 @@ void UMediaTexture::UpdateSampleInfo(const TSharedPtr<IMediaTextureSample, ESPMo
 	}
 }
 
-void UMediaTexture::UpdatePlayerAndQueue()
+void UMediaTexture::UpdatePlayerAndQueue(TSharedPtr<FMediaTextureSampleQueue> InSampleQueue)
 {
 	if (UMediaPlayer* CurrentPlayerPtr = CurrentPlayer.Get())
 	{
@@ -553,7 +557,7 @@ void UMediaTexture::UpdatePlayerAndQueue()
 				MediaResource->FlushPendingData();
 			}
 
-			SampleQueue = MakeShared<FMediaTextureSampleQueue, ESPMode::ThreadSafe>();
+			SampleQueue = InSampleQueue ? MoveTemp(InSampleQueue) : MakeShared<FMediaTextureSampleQueue, ESPMode::ThreadSafe>();
 			CurrentPlayerPtr->GetPlayerFacade()->AddVideoSampleSink(SampleQueue.ToSharedRef());
 			CurrentGuid = PlayerGuid;
 		}

@@ -4,12 +4,12 @@
 
 #include "IMediaEventSink.h"
 #include "MediaPlayer.h"
+#include "MediaPlayerFacade.h"
 #include "MediaPlayerProxyInterface.h"
 #include "MediaTexture.h"
 #include "MovieSceneMediaPlayerStore.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
-
 
 /* FMediaSectionData structors
  *****************************************************************************/
@@ -96,6 +96,9 @@ void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& 
 	{
 		PlayerProxy.Reset();
 	}
+
+	SampleQueue = MakeShared<FMediaTextureSampleQueue>();
+	MediaPlayer->GetPlayerFacade()->AddVideoSampleSink(SampleQueue.ToSharedRef());
 }
 
 void FMovieSceneMediaData::Initialize(bool bIsEvaluating)
@@ -115,6 +118,13 @@ void FMovieSceneMediaData::TearDown()
 	StopUsingProxyMediaTexture();
 }
 
+TSharedPtr<FMediaTextureSampleQueue> FMovieSceneMediaData::TransferSampleQueue()
+{
+	TSharedPtr<FMediaTextureSampleQueue> OutSampleQueue = SampleQueue;
+	SampleQueue.Reset();
+	return OutSampleQueue;
+}
+
 void FMovieSceneMediaData::StartUsingProxyMediaTexture()
 {
 	if (PlayerProxy != nullptr)
@@ -129,7 +139,7 @@ void FMovieSceneMediaData::StartUsingProxyMediaTexture()
 		}
 		if (ProxyMediaTexture != nullptr)
 		{
-			ProxyMediaTexture->SetMediaPlayer(MediaPlayer);
+			ProxyMediaTexture->SetMediaPlayer(MediaPlayer, TransferSampleQueue());
 		}
 	}
 }

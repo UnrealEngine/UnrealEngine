@@ -148,6 +148,16 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|MediaTexture")
 	MEDIAASSETS_API void SetMediaPlayer(UMediaPlayer* NewMediaPlayer);
+
+	/**
+	 * Set the media player that provides the video samples and optionally the sample queue
+	 * that receives them. If no sample queue is provided, the media texture creates a new one internally.
+	 *
+	 * @param NewMediaPlayer The player to set.
+	 * @param InSampleQueue Provide an optional sample queue to use instead of creating a new one.
+	 * @see GetMediaPlayer
+	 */
+	MEDIAASSETS_API void SetMediaPlayer(UMediaPlayer* NewMediaPlayer, TSharedPtr<FMediaTextureSampleQueue> InSampleQueue);
 	
 	/**
 	 * Creates a new resource for the texture, and updates any cached references to the resource.
@@ -277,8 +287,11 @@ protected:
 	 */
 	MEDIAASSETS_API void TickResource(FTimespan Timecode);
 
-	/** Update the video sample queue, if necessary. */
-	MEDIAASSETS_API void UpdatePlayerAndQueue();
+	/**
+	 * Update the video sample queue, if necessary.
+	 * @param InSampleQueue Optional sample queue to use.
+	 */
+	MEDIAASSETS_API void UpdatePlayerAndQueue(TSharedPtr<FMediaTextureSampleQueue> InSampleQueue = nullptr);
 
 	/** Update sample info */
 	MEDIAASSETS_API void UpdateSampleInfo(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample);

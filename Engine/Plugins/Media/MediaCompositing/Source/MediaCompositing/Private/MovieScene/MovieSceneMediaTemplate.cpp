@@ -747,7 +747,7 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 				GLog->Logf(ELogVerbosity::Log, TEXT("Setting media player %p on media texture %p"), MediaPlayer, Params.MediaTexture.Get());
 			#endif
 
-			Params.MediaTexture->SetMediaPlayer(MediaPlayer);
+			Params.MediaTexture->SetMediaPlayer(MediaPlayer, SectionData->TransferSampleQueue());
 		}
 		else if (Params.MediaTexture->GetMediaPlayer() == MediaPlayer)
 		{

@@ -11,6 +11,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"MediaUtils",
 					"MovieScene",
 					"MovieSceneTracks",
 					"TimeManagement",
@@ -25,7 +26,6 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"Media",
 					"MediaAssets",
-					"MediaUtils",
 					"RenderCore",
 					"RHI",
 				});
