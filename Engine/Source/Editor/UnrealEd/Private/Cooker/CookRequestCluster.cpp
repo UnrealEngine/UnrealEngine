@@ -1215,7 +1215,7 @@ void FRequestCluster::FGraphSearch::ResolveTransitiveBuildDependencyCycle()
 
 void FRequestCluster::FGraphSearch::UpdateDisplay()
 {
-	constexpr double WarningTimeout = 10.0;
+	constexpr double WarningTimeout = 60.0;
 	if (FPlatformTime::Seconds() > LastActivityTime + WarningTimeout && Cluster.IsIncrementalCook())
 	{
 		FScopeLock ScopeLock(&Lock);
