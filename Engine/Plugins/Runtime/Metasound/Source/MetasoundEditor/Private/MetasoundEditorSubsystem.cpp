@@ -499,6 +499,8 @@ bool UMetaSoundEditorSubsystem::SetFocusedPageInternal(FName PageName, const FGu
 	{
 		Builder.Modify();
 		UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
+		MetaSound.Modify();
+		DocBuilder.GetMetasoundAsset().GetGraphChecked().Modify();
 		if (Builder.GetBuilder().SetBuildPageID(InPageID))
 		{
 			// Reregister to ensure all future audible instances are using the new page implementation.
