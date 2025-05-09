@@ -34,6 +34,7 @@ class FValidationComputeContext;
 class FValidationContext;
 class FValidationRHI;
 
+struct FRHIBufferCreateDesc;
 struct FRHITextureCreateDesc;
 struct FRHITransitionInfo;
 struct FRHIViewDesc;
@@ -419,16 +420,19 @@ namespace RHIValidation
 	class FBufferResource : public FResource
 	{
 	public:
-		inline void InitBarrierTracking(ERHIAccess InResourceState, FName InDebugName)
-		{
-			const FString LocalDebugName = InDebugName.ToString();
-			FResource::InitBarrierTracking(1, 1, 1, InResourceState, *LocalDebugName);
-		}
+		FBufferResource() = default;
+		RHI_API FBufferResource(const FRHIBufferCreateDesc& CreateDesc);
+
+		RHI_API void InitBarrierTracking(const FRHIBufferCreateDesc& CreateDesc);
 	};
 
 	class FAccelerationStructureResource : public FBufferResource
 	{
 	public:
+		void InitBarrierTracking(ERHIAccess InResourceState, const TCHAR* InDebugName)
+		{
+			FResource::InitBarrierTracking(1, 1, 1, InResourceState, InDebugName);
+		}
 	};
 	   
 	class FTextureResource

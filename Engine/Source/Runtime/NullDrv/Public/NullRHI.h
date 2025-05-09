@@ -124,13 +124,22 @@ public:
 
 	}
 
+	class FNullBuffer : public FRHIBuffer
+	{
+	public:
+		FNullBuffer(const FRHIBufferCreateDesc& CreateDesc)
+			: FRHIBuffer(CreateDesc)
+		{
+		}
+	};
+
 	struct FNullBufferInitializer : public FRHIBufferInitializer
 	{
-		FNullBufferInitializer(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, void* InWritableData, uint64 InWritableDataSize)
+		FNullBufferInitializer(FRHICommandListBase& RHICmdList, FNullBuffer* Buffer, void* InWritableData, uint64 InWritableDataSize)
 			: FRHIBufferInitializer(RHICmdList, Buffer, InWritableData, InWritableDataSize,
-				[Buffer = TRefCountPtr<FRHIBuffer>(Buffer)](FRHICommandListBase&) mutable
+				[Buffer = TRefCountPtr<FNullBuffer>(Buffer)](FRHICommandListBase&) mutable
 				{
-					return MoveTemp(Buffer);
+					return TRefCountPtr<FRHIBuffer>(MoveTemp(Buffer));
 				}
 			)
 		{
@@ -154,7 +163,7 @@ public:
 			WritableDataSize = CreateDesc.Size;
 		}
 
-		FRHIBuffer* Buffer = new FRHIBuffer(CreateDesc);
+		FNullBuffer* Buffer = new FNullBuffer(CreateDesc);
 
 		return FNullBufferInitializer(RHICmdList, Buffer, WritableData, WritableDataSize);
 	}

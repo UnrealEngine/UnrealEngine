@@ -85,6 +85,16 @@ namespace RHIValidation
 		return Init.Strings;
 	}
 
+	FBufferResource::FBufferResource(const FRHIBufferCreateDesc& CreateDesc)
+	{
+		InitBarrierTracking(CreateDesc);
+	}
+
+	void FBufferResource::InitBarrierTracking(const FRHIBufferCreateDesc& CreateDesc)
+	{
+		FResource::InitBarrierTracking(1, 1, 1, CreateDesc.InitialState, CreateDesc.DebugName);
+	}
+
 	FTextureResource::FTextureResource(FRHITextureCreateDesc const& CreateDesc)
 		: FTextureResource()
 	{
@@ -3530,7 +3540,11 @@ FRHITransientBuffer* FValidationTransientResourceAllocator::CreateBuffer(const F
 
 	if (!RHIBuffer->IsBarrierTrackingInitialized())
 	{
-		RHIBuffer->InitBarrierTracking(ERHIAccess::Discard, InDebugName);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(InDebugName, InCreateInfo)
+			.SetInitialState(ERHIAccess::Discard);
+
+		RHIBuffer->InitBarrierTracking(CreateDesc);
 	}
 	else
 	{

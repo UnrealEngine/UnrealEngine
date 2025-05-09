@@ -1307,10 +1307,17 @@ public:
 #endif
 
 protected:
-	FRHIViewableResource(ERHIResourceType InResourceType, ERHIAccess InAccess)
+	FRHIViewableResource(ERHIResourceType InResourceType, ERHIAccess InAccess, const TCHAR* InName, FName InOwnerName)
 		: FRHIResource(InResourceType)
 		, TrackedAccess(InAccess)
 	{
+#if RHI_ENABLE_RESOURCE_INFO
+		if (InName)
+		{
+			Name = FName(InName);
+		}
+		SetOwnerName(InOwnerName);
+#endif
 	}
 
 	virtual void SetTrackedAccessFromContext(FRHITrackedAccess InTrackedAccess)
@@ -1549,8 +1556,8 @@ struct FRHIBufferCreateDesc : public FRHIBufferDesc
 	FRHIBufferCreateDesc& SetInitialState(ERHIAccess InInitialState)       { InitialState = InInitialState; return *this; }
 	FRHIBufferCreateDesc& DetermineInitialState()                          { if (InitialState == ERHIAccess::Unknown) InitialState = RHIGetDefaultResourceState(Usage, false); return *this; }
 	FRHIBufferCreateDesc& SetInitAction(ERHIBufferInitAction InInitAction) { InitAction = InInitAction;     return *this; }
-	FRHIBufferCreateDesc& SetClassName(const FName& InClassName)           { ClassName = InClassName;       return *this; }
-	FRHIBufferCreateDesc& SetOwnerName(const FName& InOwnerName)           { OwnerName = InOwnerName;       return *this; }
+	FRHIBufferCreateDesc& SetClassName(FName InClassName)                  { ClassName = InClassName;       return *this; }
+	FRHIBufferCreateDesc& SetOwnerName(FName InOwnerName)                  { OwnerName = InOwnerName;       return *this; }
 
 	FRHIBufferCreateDesc& SetInitActionNone()
 	{
@@ -1600,22 +1607,13 @@ class FRHIBuffer : public FRHIViewableResource
 	, public RHIValidation::FBufferResource
 #endif
 {
+protected:
+	FRHIBuffer() = delete;
+
+	/** Initialization constructor. Should only be called by platform RHI implementations. */
+	RHI_API FRHIBuffer(const FRHIBufferCreateDesc& CreateDesc);
+
 public:
-	/** Initialization constructor. */
-	FRHIBuffer(const FRHIBufferCreateDesc& InCreateDesc)
-		: FRHIViewableResource(RRT_Buffer, InCreateDesc.InitialState)
-		, Desc(InCreateDesc)
-	{
-#if RHI_ENABLE_RESOURCE_INFO
-		if (InCreateDesc.DebugName)
-		{
-			Name = InCreateDesc.DebugName;
-		}
-
-		SetOwnerName(InCreateDesc.OwnerName);
-#endif
-	}
-
 	const FRHIBufferDesc& GetDesc() const
 	{
 		return Desc;
@@ -1639,7 +1637,7 @@ public:
 		return Desc.Usage;
 	}
 
-	void SetName(const FName& InName)
+	void SetName(FName InName)
 	{
 		Name = InName;
 	}
@@ -2097,8 +2095,8 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 	FRHITextureCreateDesc& SetInitialState(ERHIAccess InInitialState)          { InitialState = InInitialState;            return *this; }
 	FRHITextureCreateDesc& SetInitAction(ERHITextureInitAction InInitAction)   { InitAction = InInitAction;                return *this; }
 	FRHITextureCreateDesc& SetGPUMask(FRHIGPUMask InGPUMask)                   { GPUMask = InGPUMask;                      return *this; }
-	FRHITextureCreateDesc& SetClassName(const FName& InClassName)			   { ClassName = InClassName;				   return *this; }
-	FRHITextureCreateDesc& SetOwnerName(const FName& InOwnerName)			   { OwnerName = InOwnerName;                  return *this; }
+	FRHITextureCreateDesc& SetClassName(FName InClassName)			           { ClassName = InClassName;				   return *this; }
+	FRHITextureCreateDesc& SetOwnerName(FName InOwnerName)                     { OwnerName = InOwnerName;                  return *this; }
 
 	FRHITextureCreateDesc& SetFastVRAMPercentage(float InFastVRAMPercentage)
 	{
@@ -2170,8 +2168,13 @@ class FRHITexture : public FRHIViewableResource
 #endif
 {
 protected:
+	FRHITexture() = delete;
+
 	/** Initialization constructor. Should only be called by platform RHI implementations. */
-	RHI_API FRHITexture(const FRHITextureCreateDesc& InDesc);
+	RHI_API FRHITexture(const FRHITextureCreateDesc& CreateDesc);
+
+	/** Constructor for texture references */
+	RHI_API FRHITexture(ERHIResourceType InResourceType);
 
 public:
 	/**
@@ -2375,14 +2378,7 @@ public:
 #endif
 
 private:
-
 	friend class FRHITextureReference;
-	/** Constructor for texture references */
-	FRHITexture(ERHIResourceType InResourceType)
-		: FRHIViewableResource(InResourceType, ERHIAccess::Unknown)
-	{
-		check(InResourceType == RRT_TextureReference);
-	}
 
 	FRHITextureDesc TextureDesc;
 
@@ -2450,7 +2446,7 @@ public:
 	 */
 	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const = 0;
 
-	const FName& GetFName() const { return FenceName; }
+	FName GetFName() const { return FenceName; }
 
 	FThreadSafeCounter NumPendingWriteCommands;
 

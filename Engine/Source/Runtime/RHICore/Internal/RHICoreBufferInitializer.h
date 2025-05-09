@@ -56,11 +56,20 @@ namespace UE::RHICore
 		}
 	};
 
+	class FInvalidBuffer : public FRHIBuffer
+	{
+	public:
+		FInvalidBuffer(const FRHIBufferCreateDesc& CreateDesc)
+			: FRHIBuffer(CreateDesc)
+		{
+		}
+	};
+
 	static FRHIBufferInitializer HandleUnknownBufferInitializerInitAction(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc)
 	{
 		UE_LOG(LogRHICore, Fatal, TEXT("Unknown or unhandled ERHIBufferInitAction: %d"), static_cast<uint32>(CreateDesc.InitAction));
 
-		FRHIBuffer* Buffer = new FRHIBuffer(CreateDesc);
+		FInvalidBuffer* Buffer = new FInvalidBuffer(CreateDesc);
 		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer);
 	}
 

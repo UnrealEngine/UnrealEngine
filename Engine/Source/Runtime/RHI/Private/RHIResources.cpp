@@ -116,15 +116,28 @@ void FRHIResource::GatherResourcesToDelete(TArray<FRHIResource*>& OutResources, 
 	});
 }
 
-FRHITexture::FRHITexture(const FRHITextureCreateDesc& InDesc)
-	: FRHIViewableResource(RRT_Texture, InDesc.InitialState)
+FRHIBuffer::FRHIBuffer(const FRHIBufferCreateDesc& CreateDesc)
+	: FRHIViewableResource(RRT_Buffer, CreateDesc.InitialState, CreateDesc.DebugName, CreateDesc.OwnerName)
 #if ENABLE_RHI_VALIDATION
-	, RHIValidation::FTextureResource(InDesc)
+	, RHIValidation::FBufferResource(CreateDesc)
 #endif
-	, TextureDesc(InDesc)
+	, Desc(CreateDesc)
 {
-	SetName(InDesc.DebugName);
-	SetOwnerName(InDesc.OwnerName);
+}
+
+FRHITexture::FRHITexture(const FRHITextureCreateDesc& CreateDesc)
+	: FRHIViewableResource(RRT_Texture, CreateDesc.InitialState, CreateDesc.DebugName, CreateDesc.OwnerName)
+#if ENABLE_RHI_VALIDATION
+	, RHIValidation::FTextureResource(CreateDesc)
+#endif
+	, TextureDesc(CreateDesc)
+{
+}
+
+FRHITexture::FRHITexture(ERHIResourceType InResourceType)
+	: FRHIViewableResource(InResourceType, ERHIAccess::Unknown, nullptr, NAME_None)
+{
+	check(InResourceType == RRT_TextureReference);
 }
 
 void FRHITexture::SetName(FName InName)

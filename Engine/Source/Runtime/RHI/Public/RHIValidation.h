@@ -434,26 +434,9 @@ public:
 		});
 	}
 
-	struct FRHIValidationBufferInitializer : public FRHIBufferInitializer
-	{
-		FRHIValidationBufferInitializer(const FRHIBufferCreateDesc& CreateDesc, FRHIBufferInitializer&& InOther)
-			: FRHIBufferInitializer(MoveTemp(InOther))
-		{
-			FFinalizeCallback OriginalFinalizeCallback = MoveTemp(FinalizeCallback);
-			FinalizeCallback = [OriginalFinalizeCallback = MoveTemp(OriginalFinalizeCallback), InitialState = CreateDesc.InitialState](FRHICommandListBase& RHICmdList)
-				{
-					FBufferRHIRef Buffer = OriginalFinalizeCallback(RHICmdList);
-
-					Buffer->InitBarrierTracking(InitialState, Buffer->GetName());
-
-					return Buffer;
-				};
-		}
-	};
-
 	[[nodiscard]] virtual FRHIBufferInitializer RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc) final override
 	{
-		return FRHIValidationBufferInitializer(CreateDesc, RHI->RHICreateBufferInitializer(RHICmdList, CreateDesc));
+		return RHI->RHICreateBufferInitializer(RHICmdList, CreateDesc);
 	}
 
 	// FlushType: Flush RHI Thread
@@ -1092,9 +1075,8 @@ public:
 
 	virtual FRayTracingSceneRHIRef RHICreateRayTracingScene(FRayTracingSceneInitializer Initializer) override final
 	{
-		FName DebugName = Initializer.DebugName;
 		FRayTracingSceneRHIRef Result = RHI->RHICreateRayTracingScene(MoveTemp(Initializer));
-		Result->InitBarrierTracking(ERHIAccess::BVHWrite, *DebugName.ToString()); // BVHs are always created in BVHWrite state
+		Result->InitBarrierTracking(ERHIAccess::BVHWrite, *Initializer.DebugName.ToString()); // BVHs are always created in BVHWrite state
 		return Result;
 	}
 
