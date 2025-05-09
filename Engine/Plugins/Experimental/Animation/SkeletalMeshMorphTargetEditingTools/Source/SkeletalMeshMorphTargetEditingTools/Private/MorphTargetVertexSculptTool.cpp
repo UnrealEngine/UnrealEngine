@@ -22,6 +22,7 @@
 #include "TargetInterfaces/DynamicMeshProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "AnimationRuntime.h"
+#include "EraseMorphTargetBrushOps.h"
 #include "SkeletalMeshAttributes.h"
 
 #define LOCTEXT_NAMESPACE "MorphTargetVertexSculptTool"
@@ -59,9 +60,23 @@ void UMorphTargetVertexSculptTool::Setup()
 
 	OnToolMeshChangedDelegate = DynamicMeshComponent->OnMeshRegionChanged.AddUObject(this, &UMorphTargetVertexSculptTool::OnToolMeshChanged);
 
-
+	MeshWithoutCurrentMorph = *GetSculptMesh();
 	
 	InitializeCache();
+}
+
+void UMorphTargetVertexSculptTool::RegisterBrushes()
+{
+	Super::RegisterBrushes();
+	
+	GetMeshWithoutCurrentMorphFunc = [this](){return &MeshWithoutCurrentMorph;};
+
+	// Had to hijack the EraseSculptLayer identifier from base mesh vertex sculpt tool for our erase morph target tool since it is the simplest way to get an icon for the tool.
+	RegisterBrushType(
+		(int32)EMeshVertexSculptBrushType::EraseSculptLayer,
+		LOCTEXT("EraseSculptLayerBrushTypeName", "EraseSculptLayer"),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FEraseMorphTargetBrushOp>(GetMeshWithoutCurrentMorphFunc);}),
+		NewObject<UEraseMorphTargetBrushOpProps>(this));
 }
 
 void UMorphTargetVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
@@ -464,9 +479,16 @@ void UMorphTargetVertexSculptTool::PoseToolMesh()
 	FDynamicMesh3& Mesh = *GetSculptMesh();
 	
 	TArrayView<const FVector3f> VertexPositionsAttribute = ToolMeshDescription.GetVertexPositions().GetRawArray();
+	
+	FSkeletalMeshAttributes Attributes(ToolMeshDescription);
+	TVertexAttributesRef<FVector3f> MorphTargetPosDeltaAttribute = Attributes.GetVertexMorphPositionDelta(ToolMorphTargetName);
+	
 	for (int32 Index = 0; Index < VertexPositionsAttribute.Num(); ++Index)
 	{
 		Mesh.SetVertex(Index, FVector3d(VertexPositionsAttribute[Index]));
+
+		FVector3f Delta = MorphTargetPosDeltaAttribute[Index];
+		MeshWithoutCurrentMorph.SetVertex(Index, FVector3d(VertexPositionsAttribute[Index] - Delta));
 	}	
 	
 	DynamicMeshComponent->FastNotifyPositionsUpdated();

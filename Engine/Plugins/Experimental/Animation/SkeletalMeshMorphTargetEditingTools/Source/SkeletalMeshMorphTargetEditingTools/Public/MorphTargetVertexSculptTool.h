@@ -48,6 +48,7 @@ public:
 	
 protected:
 	friend class FMorphTargetVertexSculptNonSymmetricChange;
+	virtual void RegisterBrushes() override
 
 	void OnToolMeshChanged(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert);
 
@@ -66,6 +67,9 @@ protected:
 	TObjectPtr<class UMorphTargetEditingToolProperties> EditorToolProperties;
 
 	TWeakInterfacePtr<ISkeletalMeshMorphTargetBackedTarget> MorphTargetBackedTarget; 
+
+	TFunction<const FDynamicMesh3*()> GetMeshWithoutCurrentMorphFunc;
+	FDynamicMesh3 MeshWithoutCurrentMorph;
 	
 	bool bCached = false;
 	bool bHasValidData = false;
