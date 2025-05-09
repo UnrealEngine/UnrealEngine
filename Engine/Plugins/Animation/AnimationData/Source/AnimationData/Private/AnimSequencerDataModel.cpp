@@ -627,9 +627,13 @@ UAnimSequence* UAnimationSequencerDataModel::GetAnimationSequence() const
 }
 
 template <typename HasherType>
-void UAnimationSequencerDataModel::GenerateStateHash(HasherType& Hasher) const
+void UAnimationSequencerDataModel::GenerateStateHash(HasherType& Hasher, const FGuidGenerationSettings& InSettings) const
 {
 	Hasher.UpdateString(GetClass()->GetName(), TEXT("C"));
+	if (InSettings.bIncludeTimingData)
+	{
+		Hasher.UpdateData(GetNumberOfFrames(), TEXT("FR"));
+	}
 
 	auto UpdateWithChannel = [&Hasher](const auto& Channel, const TCHAR* Name)
 		{
@@ -648,40 +652,53 @@ void UAnimationSequencerDataModel::GenerateStateHash(HasherType& Hasher) const
 		Hasher.BeginObject(TEXT("RIG"));
 		UpdateWithChannel(RigSection->Weight, TEXT("W"));
 
-		Hasher.BeginObject(TEXT("T"));
-		for (const FTransformParameterNameAndCurves& TransformParameter : RigSection->GetTransformParameterNamesAndCurves())
+		if (InSettings.bIncludeBoneData)
 		{
-			Hasher.BeginObject();
-			Hasher.UpdateString(TransformParameter.ParameterName.ToString(), TEXT("N"));
-			for (int32 Index = 0; Index < 3; ++Index)
+			Hasher.BeginObject(TEXT("T"));
+			for (const FTransformParameterNameAndCurves& TransformParameter : RigSection->GetTransformParameterNamesAndCurves())
 			{
-				Hasher.BeginObject(TEXT("C"));
-				UpdateWithChannel(TransformParameter.Translation[Index], TEXT("T"));
-				UpdateWithChannel(TransformParameter.Rotation[Index], TEXT("R"));
-				UpdateWithChannel(TransformParameter.Scale[Index], TEXT("S"));
+				Hasher.BeginObject();
+				Hasher.UpdateString(TransformParameter.ParameterName.ToString(), TEXT("N"));
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					Hasher.BeginObject(TEXT("C"));
+					UpdateWithChannel(TransformParameter.Translation[Index], TEXT("T"));
+					UpdateWithChannel(TransformParameter.Rotation[Index], TEXT("R"));
+					UpdateWithChannel(TransformParameter.Scale[Index], TEXT("S"));
+					Hasher.EndObject();
+				}
+				Hasher.EndObject();
+			}
+			Hasher.EndObject();
+		}
+
+		if (InSettings.bIncludeCurveData)
+		{
+			Hasher.BeginObject(TEXT("S"));
+			for (const FScalarParameterNameAndCurve& ScalarCurve : RigSection->GetScalarParameterNamesAndCurves())
+			{
+				Hasher.BeginObject();
+				Hasher.UpdateString(ScalarCurve.ParameterName.ToString(), TEXT("N"));
+				UpdateWithChannel(ScalarCurve.ParameterCurve, TEXT("C"));
 				Hasher.EndObject();
 			}
 			Hasher.EndObject();
 		}
 		Hasher.EndObject();
-
-		Hasher.BeginObject(TEXT("S"));
-		for (const FScalarParameterNameAndCurve& ScalarCurve : RigSection->GetScalarParameterNamesAndCurves())
-		{
-			Hasher.BeginObject();
-			Hasher.UpdateString(ScalarCurve.ParameterName.ToString(), TEXT("N"));
-			UpdateWithChannel(ScalarCurve.ParameterCurve, TEXT("C"));
-			Hasher.EndObject();
-		}
-		Hasher.EndObject();
-		Hasher.EndObject();
 	}
 
-	Hasher.UpdateAnimatedBoneAttributes(AnimatedBoneAttributes, TEXT("ABA"));
-	Hasher.UpdateTransformCurves(GetTransformCurves(), TEXT("TC"));
+	if (InSettings.bIncludeAttributeData)
+	{
+		Hasher.UpdateAnimatedBoneAttributes(AnimatedBoneAttributes, TEXT("ABA"));
+	}
+
+	if (InSettings.bIncludeCurveData)
+	{
+		Hasher.UpdateTransformCurves(GetTransformCurves(), TEXT("TC"));
+	}
 }
 
-FGuid UAnimationSequencerDataModel::GenerateGuid() const
+FGuid UAnimationSequencerDataModel::GenerateGuid(const FGuidGenerationSettings& InSettings) const
 {
 	if (CachedRawDataGUID.IsValid())
 	{
@@ -689,7 +706,7 @@ FGuid UAnimationSequencerDataModel::GenerateGuid() const
 	}
 
 	UE::Anim::DataModel::FHasherSha Hasher;
-	GenerateStateHash(Hasher);
+	GenerateStateHash(Hasher, InSettings);
 	return Hasher.FinalGuid();
 }
 
@@ -697,7 +714,7 @@ FGuid UAnimationSequencerDataModel::GenerateGuid() const
 FString UAnimationSequencerDataModel::GenerateDebugStateString() const
 {
 	UE::Anim::DataModel::FHasherCopyToText Hasher;
-	GenerateStateHash(Hasher);
+	GenerateStateHash(Hasher, FGuidGenerationSettings());
 	return Hasher.GetString();
 }
 #endif

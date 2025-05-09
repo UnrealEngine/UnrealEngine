@@ -362,10 +362,27 @@ public:
 	*/
 	virtual FAnimDataModelModifiedEvent& GetModifiedEvent() = 0;
 
+	struct FGuidGenerationSettings
+	{
+		FGuidGenerationSettings() : bIncludeBoneData(1), bIncludeCurveData(1), bIncludeAttributeData(1), bIncludeTimingData(1) {}
+
+		uint8 bIncludeBoneData : 1;
+		uint8 bIncludeCurveData : 1;
+		uint8 bIncludeAttributeData : 1;
+		uint8 bIncludeTimingData : 1;
+	};
+
+	/**
+	* @return	GUID representing a configured sub-set of the contained data and state 
+	*
+	* @param	InSettings		Settings used to determine which data should be included when generating the returned GUID
+	*/
+	virtual FGuid GenerateGuid(const FGuidGenerationSettings& InSettings) const = 0;
+
 	/**
 	* @return	GUID representing the contained data and state 
 	*/
-	virtual FGuid GenerateGuid() const = 0;
+	virtual FGuid GenerateGuid() const { return GenerateGuid(FGuidGenerationSettings()); }
 
 #if WITH_EDITOR
 	/**

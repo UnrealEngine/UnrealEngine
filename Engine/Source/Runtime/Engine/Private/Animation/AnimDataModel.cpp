@@ -507,37 +507,52 @@ const FAnimCurveBase* UAnimDataModel::FindCurve(const FAnimationCurveIdentifier&
 }
 
 template <typename HasherType>
-void UAnimDataModel::GenerateStateHash(HasherType& Hasher) const
+void UAnimDataModel::GenerateStateHash(HasherType& Hasher, const FGuidGenerationSettings& InSettings) const
 {
-	Hasher.BeginObject(TEXT("BAT"));
-	for (const FBoneAnimationTrack& Track : BoneAnimationTracks)
+	if (InSettings.bIncludeTimingData)
+	{		
+		Hasher.UpdateData(GetNumberOfFrames(), TEXT("FR"));
+	}
+
+	if (InSettings.bIncludeBoneData)
 	{
-		Hasher.BeginObject();
-		Hasher.UpdateArray(Track.InternalTrackData.PosKeys, TEXT("P"));
-		Hasher.UpdateArray(Track.InternalTrackData.RotKeys, TEXT("R"));
-		Hasher.UpdateArray(Track.InternalTrackData.ScaleKeys, TEXT("S"));
+		Hasher.BeginObject(TEXT("BAT"));
+		for (const FBoneAnimationTrack& Track : BoneAnimationTracks)
+		{
+			Hasher.BeginObject();
+			Hasher.UpdateArray(Track.InternalTrackData.PosKeys, TEXT("P"));
+			Hasher.UpdateArray(Track.InternalTrackData.RotKeys, TEXT("R"));
+			Hasher.UpdateArray(Track.InternalTrackData.ScaleKeys, TEXT("S"));
+			Hasher.EndObject();
+		}
 		Hasher.EndObject();
 	}
-	Hasher.EndObject();
 
-	Hasher.BeginObject(TEXT("FC"));
-	for (const FFloatCurve& Curve : CurveData.FloatCurves)
+	if (InSettings.bIncludeCurveData)
 	{
-		Hasher.BeginObject();
-		Hasher.UpdateLegacyString(Curve.GetName().ToString(), TEXT("N"));
-		Hasher.UpdateRichCurve(Curve.FloatCurve, TEXT("C"));
+		Hasher.BeginObject(TEXT("FC"));
+		for (const FFloatCurve& Curve : CurveData.FloatCurves)
+		{
+			Hasher.BeginObject();
+			Hasher.UpdateLegacyString(Curve.GetName().ToString(), TEXT("N"));
+			Hasher.UpdateRichCurve(Curve.FloatCurve, TEXT("C"));
+			Hasher.EndObject();
+		}
 		Hasher.EndObject();
-	}
-	Hasher.EndObject();
 
-	Hasher.UpdateTransformCurves(CurveData.TransformCurves, TEXT("TC"));
-	Hasher.UpdateAnimatedBoneAttributes(AnimatedBoneAttributes, TEXT("ABA"));
+		Hasher.UpdateTransformCurves(CurveData.TransformCurves, TEXT("TC"));
+	}
+
+	if (InSettings.bIncludeAttributeData)
+	{
+		Hasher.UpdateAnimatedBoneAttributes(AnimatedBoneAttributes, TEXT("ABA"));
+	}
 }
 
-FGuid UAnimDataModel::GenerateGuid() const
+FGuid UAnimDataModel::GenerateGuid(const FGuidGenerationSettings& InSettings) const
 {
 	UE::Anim::DataModel::FHasherSha Hasher;
-	GenerateStateHash(Hasher);
+	GenerateStateHash(Hasher, InSettings);
 	return Hasher.FinalGuid();
 }
 
@@ -545,7 +560,7 @@ FGuid UAnimDataModel::GenerateGuid() const
 FString UAnimDataModel::GenerateDebugStateString() const
 {
 	UE::Anim::DataModel::FHasherCopyToText Hasher;
-	GenerateStateHash(Hasher);
+	GenerateStateHash(Hasher, FGuidGenerationSettings());
 	return Hasher.GetString();
 }
 #endif

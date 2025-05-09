@@ -112,7 +112,7 @@ public:
 	virtual const FAnimatedBoneAttribute* FindAttribute(const FAnimationAttributeIdentifier& AttributeIdentifier) const override;
 	virtual UAnimSequence* GetAnimationSequence() const override;
 	virtual FAnimDataModelModifiedEvent& GetModifiedEvent() override { return ModifiedEvent; }
-	virtual FGuid GenerateGuid() const override;
+	virtual FGuid GenerateGuid(const FGuidGenerationSettings& InSettings) const override;
 #if WITH_EDITOR
 	virtual FString GenerateDebugStateString() const override;
 #endif
@@ -178,7 +178,7 @@ protected:
 	void ClearControlRigData();
 private:	
 	template <typename HasherType>
-	void GenerateStateHash(HasherType& Hasher) const;
+	void GenerateStateHash(HasherType& Hasher, const FGuidGenerationSettings& InSettings) const;
 
 	void InitializeRigHierarchy(UFKControlRig* FKControlRig, USkeleton* Skeleton) const;
 	

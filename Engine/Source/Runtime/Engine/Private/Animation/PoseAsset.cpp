@@ -943,8 +943,10 @@ void UPoseAsset::PostLoad()
 				}
 			}
 			SourceAnimation->ConditionalPostLoad();
-			
-			if (SourceAnimationRawDataGUID.IsValid() && SourceAnimationRawDataGUID != SourceAnimation->GetDataModel()->GenerateGuid())
+
+			IAnimationDataModel::FGuidGenerationSettings Settings;
+			Settings.bIncludeTimingData = false;
+			if (SourceAnimationRawDataGUID.IsValid() && SourceAnimationRawDataGUID != SourceAnimation->GetDataModel()->GenerateGuid(Settings))
 			{
 				FFormatNamedArguments Args;
 				Args.Add(TEXT("AssetName"), FText::FromString(GetPathName()));
