@@ -7,20 +7,20 @@
 namespace UE::StructUtils::Metadata
 {
 	// For properties
-	const FName EnableCategoriesName = TEXT("EnableCategories");
-	const FName CategoryName = TEXT("Category");
+	const FLazyName EnableCategoriesName = "EnableCategories";
+	const FLazyName CategoryName = "Category";
 
 	// For the bag
-	const FName HideInDetailPanelsName = TEXT("HideInDetailPanel");
-	const FName ShowOnlyInnerPropertiesName = TEXT("ShowOnlyInnerProperties");
-	const FName FixedLayoutName = TEXT("FixedLayout");
-	const FName DefaultTypeName = TEXT("DefaultType");
-	const FName AllowContainersName = TEXT("AllowContainers");
+	const FLazyName HideInDetailPanelsName = "HideInDetailPanel";
+	const FLazyName ShowOnlyInnerPropertiesName = "ShowOnlyInnerProperties";
+	const FLazyName FixedLayoutName = "FixedLayout";
+	const FLazyName DefaultTypeName = "DefaultType";
+	const FLazyName AllowContainersName = "AllowContainers";
 	UE_DEPRECATED(5.6, "Use 'AllowContainers' instead.");
-	const FName AllowArraysName = TEXT("AllowArrays");
-	const FName IsPinTypeAcceptedName = TEXT("IsPinTypeAccepted");
-	const FName CanRemovePropertyName = TEXT("CanRemoveProperty");
-	const FName ChildRowFeaturesName = TEXT("ChildRowFeatures");
+	const FLazyName AllowArraysName = "AllowArrays";
+	const FLazyName IsPinTypeAcceptedName = "IsPinTypeAccepted";
+	const FLazyName CanRemovePropertyName = "CanRemoveProperty";
+	const FLazyName ChildRowFeaturesName = "ChildRowFeatures";
 
 	bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& OutDesc)
 	{

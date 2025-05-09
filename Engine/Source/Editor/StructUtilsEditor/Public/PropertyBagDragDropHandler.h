@@ -33,9 +33,9 @@ public:
 	{
 		explicit FDecoration(const FText& InMessage, const FSlateBrush* InIcon = nullptr, const FLinearColor& InColor = FLinearColor::White);
 
-		const FText& Message;
+		const FText Message;
 		const FSlateBrush* Icon;
-		const FLinearColor& IconColor;
+		const FLinearColor IconColor;
 	};
 
 	/**
@@ -47,7 +47,7 @@ public:
 	/**
 	 * Sets the pop up widget's icon and text.
 	 * @param NewDropState The state of the drop operation.
-	 * @param OverriddenDecoration
+	 * @param OverriddenDecoration An optional overridden decorator for the UI, including Message, Icon, and IconColor
 	 */
 	void SetDecoration(EPropertyBagDropState NewDropState, TOptional<FDecoration> OverriddenDecoration = {});
 
@@ -128,7 +128,10 @@ public:
 	virtual void BindOnHandleDragDrop(FOnPropertyBagDetailsRowDropOp&& OnDragDrop);
 
 	/** Disable automatic creation of the handle widget for targets. It is overridden in the source below. */
-	virtual bool UseHandleWidget() const override { return false; }
+	virtual bool UseHandleWidget() const override
+	{
+		return false;
+	}
 
 protected:
 	/**
