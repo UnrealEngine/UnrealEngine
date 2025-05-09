@@ -276,7 +276,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 					FName(TEXT("Across Shoulder")),
 					FName(TEXT("Shoulder to Apex")),
 					FName(TEXT("Front Interscye Length")),
-					FName(TEXT("Chest")),
+					FName(TEXT("Bust")),
 					FName(TEXT("Bust Span")),
 					FName(TEXT("Underbust")),
 					FName(TEXT("Neck to Waist"))

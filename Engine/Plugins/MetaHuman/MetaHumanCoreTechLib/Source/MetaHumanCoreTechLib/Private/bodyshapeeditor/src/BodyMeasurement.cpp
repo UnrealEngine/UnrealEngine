@@ -83,9 +83,7 @@ std::vector<BodyMeasurement> BodyMeasurement::FromJSON(const JsonElement& json, 
                 CARBON_CRITICAL("Invalid json file. Unknown \"type\" key in one or more element.");
             }
 
-        	
-
-            result.m_name = GetAlias(item["name"].Get<std::string>());
+            result.m_name = item["name"].Get<std::string>();
             if (result.m_type != BodyMeasurement::Semantic)
             {
                 result.m_vertexIDs = item["vertex"].Get<std::vector<int>>();
