@@ -319,8 +319,13 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 				SAssignNew(ItemsSlotBox, SVerticalBox);
 			}
 			
-			const FString AssetName = Item->WardrobeItem->PrincipalAsset.GetAssetName();
-			const FText SlotLabel = FText::Format(LOCTEXT("CostumeSlotLabelText", "{0} ({1})"), FText::FromString(AssetName), FText::FromName(SlotName));
+			FText AssetName = FText::FromString(Item->WardrobeItem->PrincipalAsset.GetAssetName());
+			if (!Item->WardrobeItem->ThumbnailName.IsEmpty())
+			{
+				AssetName = Item->WardrobeItem->ThumbnailName;
+			}
+			
+			const FText SlotLabel = FText::Format(LOCTEXT("CostumeSlotLabelText", "{0} ({1})"), AssetName, FText::FromName(SlotName));
 			ItemsSlotBox->AddSlot()
 				.AutoHeight()
 				.Padding(2.f, 4.f)
