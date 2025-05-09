@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "StateTreeTypes.h"
+#include "StateTreeStatePath.h"
 
 class UStateTree;
 class UObject;
@@ -22,8 +22,8 @@ public:
 
 	void SetContext(const UObject* Owner, const UStateTree* StateTree);
 
-	void NodeEnterState(FGuid Id);
-	void NodeExitState(FGuid Id);
+	void NodeEnterState(FGuid NodeID, FActiveFrameID FrameID);
+	void NodeExitState(FGuid NodeID, FActiveFrameID FrameID);
 
 private:
 	void ValidatesTreeNodes(const UStateTree* InNewStateTree) const;
@@ -38,7 +38,8 @@ private:
 
 	struct FNodeStatePair
 	{
-		FGuid Id;
+		FGuid NodeID;
+		FActiveFrameID FrameID;
 		EState State = EState::None;
 	};
 	TArray<FNodeStatePair> NodeStates;

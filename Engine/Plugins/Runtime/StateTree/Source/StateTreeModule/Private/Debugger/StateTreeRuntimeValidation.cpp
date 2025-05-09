@@ -57,7 +57,7 @@ FRuntimeValidationInstanceData::~FRuntimeValidationInstanceData()
 		{
 			if (EnumHasAllFlags(Pair.State, EState::BetweenEnterExitState))
 			{
-				ensureAlwaysMsgf(false, TEXT("Tree exited. Missing ExitState on %s."), *Private::NodeToString(StateTree.Get(), Pair.Id));
+				ensureAlwaysMsgf(false, TEXT("Tree exited. Missing ExitState on %s."), *Private::NodeToString(StateTree.Get(), Pair.NodeID));
 				Private::bRuntimeValidationEnterExitState = false;
 			}
 		}
@@ -94,11 +94,11 @@ void FRuntimeValidationInstanceData::SetContext(const UObject* InNewOwner, const
 	Owner = NewOwner;
 }
 
-void FRuntimeValidationInstanceData::NodeEnterState(FGuid Id)
+void FRuntimeValidationInstanceData::NodeEnterState(FGuid NodeID, FActiveFrameID FrameID)
 {
-	FNodeStatePair* Found = NodeStates.FindByPredicate([Id](const FNodeStatePair& Other)
+	FNodeStatePair* Found = NodeStates.FindByPredicate([&NodeID, &FrameID](const FNodeStatePair& Other)
 	{
-		return Other.Id == Id;
+		return Other.NodeID == NodeID && Other.FrameID == FrameID;
 	});
 	if (Found)
 	{
@@ -106,22 +106,22 @@ void FRuntimeValidationInstanceData::NodeEnterState(FGuid Id)
 		{
 			ensureAlwaysMsgf(false, TEXT("StateTree runtime check failed: EnterState executed on node %s without an ExitState.\n"
 				"Auto deactivate Runtime check StateTree.RuntimeValidation.EnterExitState to prevent reporting the same error multiple times.")
-				, *Private::NodeToString(Owner.Get(), Id));
+				, *Private::NodeToString(Owner.Get(), NodeID));
 			Private::bRuntimeValidationEnterExitState = false;
 		}
 		EnumAddFlags(Found->State, EState::BetweenEnterExitState);
 	}
 	else
 	{
-		NodeStates.Add(FNodeStatePair{.Id = Id, .State = EState::BetweenEnterExitState });
+		NodeStates.Add(FNodeStatePair{.NodeID = NodeID, .FrameID = FrameID, .State = EState::BetweenEnterExitState });
 	}
 }
 
-void FRuntimeValidationInstanceData::NodeExitState(FGuid Id)
+void FRuntimeValidationInstanceData::NodeExitState(FGuid NodeID, FActiveFrameID FrameID)
 {
-	FNodeStatePair* Found = NodeStates.FindByPredicate([Id](const FNodeStatePair& Other)
+	FNodeStatePair* Found = NodeStates.FindByPredicate([&NodeID, &FrameID](const FNodeStatePair& Other)
 	{
-		return Other.Id == Id;
+		return Other.NodeID == NodeID && Other.FrameID == FrameID;
 	});
 	if (Found)
 	{
@@ -129,7 +129,7 @@ void FRuntimeValidationInstanceData::NodeExitState(FGuid Id)
 		{
 			ensureAlwaysMsgf(false, TEXT("StateTree runtime check failed: ExitState executed on node %s without an EnterState.\n"
 				"Auto deactivate Runtime check StateTree.RuntimeValidation.EnterExitState to prevent reporting the same error multiple times.")
-				, *Private::NodeToString(Owner.Get(), Id));
+				, *Private::NodeToString(Owner.Get(), NodeID));
 			Private::bRuntimeValidationEnterExitState = false;
 		}
 		EnumRemoveFlags(Found->State, EState::BetweenEnterExitState);
@@ -138,7 +138,7 @@ void FRuntimeValidationInstanceData::NodeExitState(FGuid Id)
 	{
 		ensureAlwaysMsgf(false, TEXT("StateTree runtime check failed: ExitState executed on node %s without an EnterState.\n"
 			"Auto deactivate Runtime check StateTree.RuntimeValidation.EnterExitState to prevent reporting the same error multiple times.")
-			, *Private::NodeToString(Owner.Get(), Id));
+			, *Private::NodeToString(Owner.Get(), NodeID));
 		Private::bRuntimeValidationEnterExitState = false;
 	}
 }

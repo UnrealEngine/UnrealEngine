@@ -53,7 +53,8 @@ void NodeEnter(const FStateTreeExecutionContext& ExecutionContext, const FNodeRe
 	{
 		if (FRuntimeValidationInstanceData* RuntimeValidation = InstanceData->GetRuntimeValidation().GetInstanceData())
 		{
-			RuntimeValidation->NodeEnterState(NodeId);
+			const FActiveFrameID FrameID = ExecutionContext.GetCurrentlyProcessedFrame() ? ExecutionContext.GetCurrentlyProcessedFrame()->FrameID : FActiveFrameID();
+			RuntimeValidation->NodeEnterState(NodeId, FrameID);
 		}
 		Delegate.Broadcast(ExecutionContext, FNodeDelegateArgs{ .Node = Node, .NodeId = NodeId });
 	}
@@ -67,7 +68,8 @@ void NodeExit(const FStateTreeExecutionContext& ExecutionContext, const FNodeRef
 	{
 		if (FRuntimeValidationInstanceData* RuntimeValidation = InstanceData->GetRuntimeValidation().GetInstanceData())
 		{
-			RuntimeValidation->NodeExitState(NodeId);
+			const FActiveFrameID FrameID = ExecutionContext.GetCurrentlyProcessedFrame() ? ExecutionContext.GetCurrentlyProcessedFrame()->FrameID : FActiveFrameID();
+			RuntimeValidation->NodeExitState(NodeId, FrameID);
 		}
 		Delegate.Broadcast(ExecutionContext, FNodeDelegateArgs{ .Node = Node, .NodeId = NodeId });
 	}
