@@ -257,7 +257,7 @@ void FStorageServerConnection::FileManifestRequest(TFunctionRef<void(FIoChunkId 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::FileManifestRequest);
 
 	TAnsiStringBuilder<256> ResourceBuilder;
-	ResourceBuilder.Append(BaseURI).Append("/files?fieldnames=id,clientpath,rawsize");
+	ResourceBuilder.Append(BaseURI).Append("/files?refresh=true&fieldnames=id,clientpath,rawsize");
 
 	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CompressedBinary);
 	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
