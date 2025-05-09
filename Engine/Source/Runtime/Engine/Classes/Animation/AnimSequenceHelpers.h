@@ -132,12 +132,13 @@ namespace Anim {
 		* Trim a specific window from the animation data
 		*
 		* @param	InSequence		Animation Sequence to add the animated frame to
-		* @param	TrimStart		Time value at which to start removing frames
-		* @param	TrimEnd			Time value at which to stop removing frames
-		* @param	bInclusiveEnd   Whether or not the TrimEnd should be included in the trimming range
+		* @param	TrimRange		Range of _frame numbers_ to remove
 		*
 		* @return Whether or not the operation was succesful
 		*/
+		ENGINE_API bool Trim(UAnimSequence* InSequence, TRange<FFrameNumber> TrimRange);
+
+		UE_DEPRECATED(5.6, "Trimming operation using time values has been deprecated use Trim with FFrameNumbers instead")
 		ENGINE_API bool Trim(UAnimSequence* InSequence, float TrimStart, float TrimEnd, bool bInclusiveEnd=false);
 				
 		/**

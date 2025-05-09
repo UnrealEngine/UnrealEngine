@@ -802,7 +802,7 @@ bool AnimationData::AddLoopingInterpolation(UAnimSequence* InSequence)
 	return false;
 }
 
-bool AnimationData::Trim(UAnimSequence* InSequence, float TrimStart, float TrimEnd, bool bInclusiveEnd /*=false*/ )
+bool AnimationData::Trim(UAnimSequence* InSequence, TRange<FFrameNumber> TrimRange)
 {
 	const IAnimationDataModel* DataModel = InSequence->GetDataModel();
 	IAnimationDataController& Controller = InSequence->GetController();
@@ -813,19 +813,19 @@ bool AnimationData::Trim(UAnimSequence* InSequence, float TrimStart, float TrimE
 	if (NumTracks > 0 && NumKeys > 0)
 	{
 		const FFrameRate& FrameRate = DataModel->GetFrameRate();
-
-
 		// if there is only one key, there is nothing to trim away
 		if (NumKeys <= 1)
 		{
 			return false;
 		}
 
-		const FFrameNumber StartFrameTrim = FrameRate.AsFrameTime(TrimStart).RoundToFrame();
-		const FFrameNumber EndFrameTrim = FrameRate.AsFrameTime(TrimEnd).RoundToFrame();
+		// Convert frame range to key indices
+		const int32 StartTrimFrameIndex = TrimRange.GetLowerBound().IsInclusive() ? TrimRange.GetLowerBound().GetValue().Value : TrimRange.GetLowerBound().GetValue().Value + 1;
+		const int32 EndTrimFrameIndex = TrimRange.GetUpperBound().IsInclusive() ? TrimRange.GetUpperBound().GetValue().Value : TrimRange.GetUpperBound().GetValue().Value - 1;
+		const int32 NumTrimmedFrames = (EndTrimFrameIndex - StartTrimFrameIndex) + 1;
 
-		const int32 StartTrimKeyIndex = StartFrameTrim.Value;
-		const int32 NumTrimmedFrames = (EndFrameTrim.Value - StartFrameTrim.Value) + (bInclusiveEnd ? 1 : 0);
+		const int32 StartTrimKeyIndex = StartTrimFrameIndex;
+		const int32 NumTrimmedKeys = NumTrimmedFrames;
 
 		if (StartTrimKeyIndex == 0 && NumTrimmedFrames == NumKeys)
 		{
@@ -844,6 +844,17 @@ bool AnimationData::Trim(UAnimSequence* InSequence, float TrimStart, float TrimE
 	}
 
 	return false;
+}
+
+bool AnimationData::Trim(UAnimSequence* InSequence, float TrimStart, float TrimEnd, bool bInclusiveEnd /*=false*/ )
+{
+	const IAnimationDataModel* DataModel = InSequence->GetDataModel();
+	const FFrameRate& FrameRate = DataModel->GetFrameRate();
+	const FFrameNumber StartFrameTrim = FrameRate.AsFrameTime(TrimStart).RoundToFrame();
+	const FFrameNumber EndFrameTrim = FrameRate.AsFrameTime(TrimEnd).RoundToFrame();
+
+	const TRange<FFrameNumber> TrimRange(TRangeBound<FFrameNumber>::Inclusive(StartFrameTrim), bInclusiveEnd ? TRangeBound<FFrameNumber>::Inclusive(EndFrameTrim) : TRangeBound<FFrameNumber>::Exclusive(EndFrameTrim));
+	return Trim(InSequence, TrimRange);
 }
 
 void AnimationData::DuplicateKeys(UAnimSequence* InSequence, int32 StartKeyIndex, int32 NumDuplicates, int32 SourceKeyIndex /*= INDEX_NONE */)
@@ -1011,10 +1022,9 @@ void AnimationData::RemoveKeys(UAnimSequence* InSequence, int32 StartKeyIndex, i
 
 		const int32 NewNumberOfFrames = FMath::Max(NewNumberOfKeys - 1, 1);
 
-		const int32 StartKey = FMath::Max(StartKeyIndex, 0);
-
+		const int32 StartFrame = FMath::Max(StartKeyIndex - 1, 0);
 		// Notify will happen with time slice that was removed
-		Controller.ResizeInFrames(NewNumberOfFrames, StartKey, StartKey + NumKeysToRemove);
+		Controller.ResizeInFrames(NewNumberOfFrames, StartFrame, StartFrame + NumKeysToRemove);
 	}
 }
 

@@ -1095,7 +1095,8 @@ void UAnimSequenceBase::OnModelModified(const EAnimDataModelNotifyType& NotifyTy
 
 	auto HandleNumberOfFramesChange = [&](int32 NewNumFrames, int32 OldNumFrames, int32 Frame0, int32 Frame1)
 	{
-		if (bPopulatingDataModel)
+		// Do not handle changes during model population, or undo-redo (notifies are transacted so will be restored/set, so only handle in case of, initial, user interaction)
+		if (bPopulatingDataModel || GIsTransacting)
 		{
 			return;
 		}
@@ -1105,8 +1106,8 @@ void UAnimSequenceBase::OnModelModified(const EAnimDataModelNotifyType& NotifyTy
 		const float T1 = ModelFrameRate.AsSeconds(Frame1);
 		const float NewLength = ModelFrameRate.AsSeconds(NewNumFrames);
 		
-		const float StartRemoveTime = ModelFrameRate.AsSeconds(Frame0);
-		const float EndRemoveTime = ModelFrameRate.AsSeconds(Frame1);
+		const float StartTime = ModelFrameRate.AsSeconds(Frame0);
+		const float EndTime = ModelFrameRate.AsSeconds(Frame1);
 
 		// Total time value for frames that were removed
 		const float Duration = T1 - T0;
@@ -1123,21 +1124,24 @@ void UAnimSequenceBase::OnModelModified(const EAnimDataModelNotifyType& NotifyTy
 				}
 
 				float CurrentTime = Notify.GetTime();
-				float NewDuration = 0.f;
+				float NewDuration = Notify.GetDuration();
 
-				// if state, make sure to adjust end time
+				// if state, make sure to adjust timings
 				if (Notify.NotifyStateClass)
 				{
 					const float NotifyDuration = Notify.GetDuration();
 					const float NotifyEnd = CurrentTime + NotifyDuration;
-					if (NotifyEnd >= InsertTime)
+
+					TRange<float> NotifyRange(CurrentTime, TRange<float>::BoundsType(CurrentTime+NotifyDuration));
+					TRange<float> InsertionRange(StartTime, EndTime);
+
+					// If insertion range or start time falls inside of notify range, add length to notify duration
+					if (NotifyRange.Contains(InsertionRange) || NotifyRange.Contains(StartTime))
 					{
-						NewDuration = NotifyDuration + Duration;
-					}
-					else
-					{
-						NewDuration = NotifyDuration;
-					}
+						// Removal range falls entirely inside of notify state duration
+						const float InsertDuration = InsertionRange.GetUpperBound().GetValue() - InsertionRange.GetLowerBound().GetValue();
+						NewDuration += InsertDuration;
+					}					
 				}
 
 				// Shift out notify by the time allotted for the inserted keys
@@ -1183,26 +1187,45 @@ void UAnimSequenceBase::OnModelModified(const EAnimDataModelNotifyType& NotifyTy
 					const float NotifyEnd = CurrentTime + NotifyDuration;
 					NewDuration = NotifyDuration;
 
+					TRange<float> NotifyRange(CurrentTime, TRange<float>::BoundsType(CurrentTime+NotifyDuration));					
+					TRange<float> RemovalRange(StartTime, EndTime);
+
 					// If Notify is inside of the trimmed time frame, zero out the duration
-					if (CurrentTime >= StartRemoveTime && NotifyEnd <= EndRemoveTime)
+					if (RemovalRange.Contains(NotifyRange))
 					{
 						// small number @todo see if there is define for this
 						NewDuration = DataModelInterface->GetFrameRate().AsInterval();
 					}
-					// If Notify overlaps trimmed time frame, remove trimmed duration
-					else if (CurrentTime < EndRemoveTime && NotifyEnd > EndRemoveTime)
+					else if (NotifyRange.Contains(RemovalRange))
 					{
-						NewDuration = NotifyEnd - Duration - CurrentTime;
+						// Removal range falls entirely inside of notify state duration
+						const float RemovalDuration = RemovalRange.GetUpperBound().GetValue() - RemovalRange.GetLowerBound().GetValue();
+						NewDuration -= RemovalDuration;
+					}
+					// If Notify overlaps trimmed time frame, remove trimmed duration
+					else if (RemovalRange.Overlaps(NotifyRange))
+					{
+						TRange<float> Overlap = TRange<float>::Intersection(NotifyRange, RemovalRange);
+						if (Overlap.GetLowerBoundValue() > CurrentTime)
+						{
+							//Removing from back-end of notify
+							NewDuration = Overlap.GetLowerBoundValue() - CurrentTime;
+						}
+						else if (Overlap.GetUpperBoundValue() < NotifyEnd)
+						{
+							// Removing from front-end of notify
+							NewDuration = NotifyEnd - Overlap.GetUpperBoundValue();
+						}
 					}
 
 					NewDuration = FMath::Max(NewDuration, (float)DataModelInterface->GetFrameRate().AsInterval());
 				}
 
-				if (CurrentTime >= StartRemoveTime && CurrentTime <= EndRemoveTime)
+				if (CurrentTime >= StartTime && CurrentTime <= EndTime)
 				{
-					CurrentTime = StartRemoveTime;
+					CurrentTime = StartTime;
 				}
-				else if (CurrentTime > EndRemoveTime)
+				else if (CurrentTime > EndTime)
 				{
 					CurrentTime -= Duration;
 				}

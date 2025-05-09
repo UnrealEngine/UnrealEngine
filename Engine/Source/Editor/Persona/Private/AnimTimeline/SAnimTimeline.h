@@ -81,18 +81,15 @@ private:
 
 	void HandleScrubPositionChanged(FFrameTime NewScrubPosition, bool bIsScrubbing, bool bEvaluate) const;
 
-	void OnCropAnimSequence(bool bFromStart, float CurrentTime);
+	void OnCropAnimSequence(bool bFromStart, FFrameNumber StartFrame);
 
 	void OnAppendAnimSequence(bool bFromStart, int32 NumOfFrames);
 
-	void OnInsertAnimSequence(bool bBefore, int32 CurrentFrame);
+	void OnInsertAnimSequence(bool bBefore, int32 CurrentFrame, int32 NumFrames);
 
 	void OnReZeroAnimSequence(int32 FrameIndex);
 
-	void OnShowPopupOfAppendAnimation(FWidgetPath WidgetPath, bool bBegin);
-
-	void OnSequenceAppendedCalled(const FText & InNewGroupText, ETextCommit::Type CommitInfo, bool bBegin);
-
+	void OnPromptUserForNumberOfFrames(FWidgetPath WidgetPath, TFunction<void(const int32 NumFrames)> Callback);
 	double GetSpinboxDelta() const;
 
 	void SetPlayTime(double InFrameTime);

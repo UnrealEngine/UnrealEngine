@@ -606,12 +606,13 @@ void SAnimationScrubPanel::OnCropAnimSequence( bool bFromStart, float CurrentTim
 				//Call modify to restore anim sequence current state
 				AnimSequence->Modify();
 
-
-				const float TrimStart = bFromStart ? 0.f : CurrentTime;
-				const float TrimEnd = bFromStart ? CurrentTime : AnimSequence->GetPlayLength();
+				const FFrameTime AssetFrameTime = AnimSequence->GetSamplingFrameRate().AsFrameTime(CurrentTime);
+				const FFrameNumber RoundedAssetFrame = AssetFrameTime.RoundToFrame();
+				const TRange<FFrameNumber> TrimRange(TRangeBound<FFrameNumber>::Inclusive(bFromStart ? 0 : RoundedAssetFrame),
+				bFromStart ? TRangeBound<FFrameNumber>::Exclusive(RoundedAssetFrame) : TRangeBound<FFrameNumber>::Exclusive(AnimSequence->GetNumberOfSampledKeys()));
 
 				// Trim off the user-selected part of the raw anim data.
-				UE::Anim::AnimationData::Trim(AnimSequence, TrimStart, TrimEnd);
+				UE::Anim::AnimationData::Trim(AnimSequence, TrimRange);
 
 				//Resetting slider position to the first frame
 				PreviewInstance->SetPosition( 0.0f, false );

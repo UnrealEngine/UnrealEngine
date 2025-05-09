@@ -242,7 +242,7 @@ void UAnimSequencerController::SetMovieSceneRange(FFrameNumber InFrameNumber) co
 
 	if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
 	{
-		Section->SetRange(DataRange);
+		Section->SectionRange = DataRange;
 	}
 }
 
