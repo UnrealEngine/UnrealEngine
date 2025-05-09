@@ -1010,6 +1010,49 @@ void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneObjectPa
 	}
 }
 
+void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneDoubleChannel>& ChannelHandle, FKeyHandle InHandle, FStructOnScope* Struct)
+{
+	bool bInvertValue = false;
+	FGeneratedMovieSceneKeyStruct* KeyStruct = reinterpret_cast<FGeneratedMovieSceneKeyStruct*>(Struct->GetStructMemory());
+	const UMovieSceneKeyStructType* GeneratedStructType = CastChecked<const UMovieSceneKeyStructType>(Struct->GetStruct());
+	void* StructMemory = Struct->GetStructMemory();
+	FStructProperty* ValueProperty = CastFieldChecked<FStructProperty>(GeneratedStructType->DestValueProperty.Get());
+
+	FMovieSceneDoubleChannel* Channel = ChannelHandle.Get();
+	if (Channel)
+	{
+		if (const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData())
+		{
+			bInvertValue = MetaData->bInvertValue;
+		}
+
+		const int32 KeyIndex = Channel->GetData().GetIndex(InHandle);
+
+		// Copy the initial value into the struct
+		if (KeyIndex != INDEX_NONE)
+		{
+			double InitialValue = Channel->GetData().GetValues()[KeyIndex].Value;
+			*ValueProperty->ContainerPtrToValuePtr<double>(StructMemory) = bInvertValue ? -InitialValue : InitialValue;
+		}
+	}
+
+	// It is safe to capture the property and address in this lambda because the lambda is owned by the struct itself, so cannot be invoked if the struct has been destroyed
+	auto CopyInstanceToKeyLambda = [ChannelHandle, InHandle, StructMemory, ValueProperty, bInvertValue](const FPropertyChangedEvent&)
+	{
+		if (FMovieSceneDoubleChannel* DestinationChannel = ChannelHandle.Get())
+		{
+			const int32 KeyIndex = DestinationChannel->GetData().GetIndex(InHandle);
+			if (KeyIndex != INDEX_NONE)
+			{
+				double Value = *ValueProperty->ContainerPtrToValuePtr<double>(StructMemory);
+				DestinationChannel->GetData().GetValues()[KeyIndex].Value = bInvertValue ? -Value : Value;
+			}
+		}
+	};
+
+	KeyStruct->OnPropertyChangedEvent = CopyInstanceToKeyLambda;
+}
+
 template<typename ChannelType>
 void DrawKeysImpl(ChannelType* Channel, TArrayView<const FKeyHandle> InKeyHandles, const UMovieSceneSection* InOwner, TArrayView<FKeyDrawParams> OutKeyDrawParams)
 {
