@@ -506,6 +506,12 @@ bool UMetasoundEditorGraphVertex::CanRename(const FText& InNewText, FText& OutEr
 		return false;
 	}
 
+	if (NewNameString.Len() >= NAME_SIZE)
+	{
+		OutError = FText::Format(LOCTEXT("GraphVertexRenameInvalid_NameTooLong", "Name cannot be longer than {0} characters."), NAME_SIZE);
+		return false;
+	}
+
 	if (IsInterfaceMember())
 	{
 		const FText CurrentMemberName = FText::FromName(GetMemberName());
@@ -1698,6 +1704,12 @@ bool UMetasoundEditorGraphVariable::CanRename(const FText& InNewText, FText& Out
 	const FString NewNameString = InNewText.ToString();
 	if (!FName::IsValidXName(NewNameString, INVALID_PARAMETER_NAME_CHARACTERS, &OutError))
 	{
+		return false;
+	}
+
+	if (NewNameString.Len() >= NAME_SIZE)
+	{
+		OutError = FText::Format(LOCTEXT("GraphVariableRenameInvalid_NameTooLong", "Name cannot be longer than {0} characters."), NAME_SIZE);
 		return false;
 	}
 
