@@ -39,6 +39,7 @@ namespace uba
 		virtual void DeleteConnection(void* connection) override;
 
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) override;
+		virtual void Validate(Logger& logger) override;
 
 	private:
 		bool EnsureInitialized(Logger& logger);

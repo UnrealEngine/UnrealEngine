@@ -1646,6 +1646,8 @@ namespace uba
 			logger.Info(TC("Took more than %u seconds to send/receive ping%s"), timeoutSeconds, (m_pingTimeoutSecondsPrintCallstacks ? TC(". Printing callstacks") : TC("")));
 			if (m_pingTimeoutSecondsPrintCallstacks)
 				PrintAllCallstacks(logger);
+			m_client.ValidateNetwork(logger);
+
 		}
 		
 		response.done.IsSet(); // Wait forever (until message trigger error or finishes)
@@ -1654,6 +1656,7 @@ namespace uba
 		{
 			LoggerWithWriter logger(g_consoleLogWriter);
 			logger.Info(TC("Ping finished after %s"), TimeToText(GetTime() - time).str);
+			m_client.ValidateNetwork(logger);
 		}
 
 		if (!msg.ProcessAsyncResults(reader) || msg.GetError())

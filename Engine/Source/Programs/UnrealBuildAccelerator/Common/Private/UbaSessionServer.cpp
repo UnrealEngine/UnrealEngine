@@ -2074,6 +2074,8 @@ namespace uba
 		ProcessHandle h(process);
 
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
+		process->m_server = nullptr;
+
 		if (process->m_clientId == ~0u)
 		{
 			for (auto it=m_queuedRemoteProcesses.begin(); it!=m_queuedRemoteProcesses.end(); ++it)
@@ -2086,7 +2088,18 @@ namespace uba
 		}
 		else
 		{
+			u32 sessionIndex = process->m_sessionId - 1;
+			UBA_ASSERT(sessionIndex < m_clientSessions.size());
+			ClientSession& session = *m_clientSessions[sessionIndex];
+			--session.usedSlotCount;
+			
 			m_activeRemoteProcesses.erase(process);
+
+			{
+				SCOPED_FUTEX(m_processesLock, lock);
+				m_processes.erase(process->m_processId);
+			}
+
 			queueLock.Leave();
 
 			StackBinaryWriter<1024> writer;
@@ -2095,16 +2108,8 @@ namespace uba
 			StorageStats().Write(writer);
 			KernelStats().Write(writer);
 			m_trace.ProcessExited(process->m_processId, process->m_exitCode, writer.GetData(), writer.GetPosition(), Vector<ProcessLogLine>());
-
-			m_logger.Warning(TC("Cancelling remote active processes has not been tested. Notify devs"));
-
-			{
-				SCOPED_FUTEX(m_processesLock, lock);
-				m_processes.erase(process->m_processId);
-			}
 		}
 
-		process->m_server = nullptr;
 		process->m_done.Set();
 	}
 

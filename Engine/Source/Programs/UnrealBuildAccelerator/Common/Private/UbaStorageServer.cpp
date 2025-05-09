@@ -72,7 +72,7 @@ namespace uba
 	void StorageServer::WaitForActiveWork()
 	{
 		while (m_activeUnmap)
-			Sleep(5);
+			m_server.DoAdditionalWork();
 	}
 
 	bool StorageServer::GetZone(StringBufferBase& out)
@@ -315,7 +315,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageServer::GetProxy(BinaryWriter& writer, u32 clientId)
+	bool StorageServer::GetProxy(BinaryWriter& writer, u32 clientId, bool writeCasHeader)
 	{
 		SCOPED_READ_LOCK(m_connectionInfoLock, lock);
 		auto findIt = m_connectionInfo.find(clientId);
@@ -347,9 +347,12 @@ namespace uba
 		if (proxyName.IsEmpty())
 			return false;
 
-		writer.WriteU16(u16(~0));
-		writer.Write7BitEncoded(0);
-		writer.WriteByte(1 << 2);
+		if (writeCasHeader)
+		{
+			writer.WriteU16(u16(~0));
+			writer.Write7BitEncoded(0);
+			writer.WriteByte(1 << 2);
+		}
 
 		auto proxyKey = ToStringKeyNoCheck(proxyName.data, proxyName.count);
 		SCOPED_WRITE_LOCK(m_proxiesLock, proxiesLock);
@@ -434,7 +437,7 @@ namespace uba
 				if (wantsProxy) // Wants proxy
 				{
 					todoRemoveMe = 1;
-					if (GetProxy(writer, connectionInfo.GetId()))
+					if (GetProxy(writer, connectionInfo.GetId(), true))
 						return true;
 				}
 
@@ -1080,7 +1083,7 @@ namespace uba
 				}
 				lock.Leave();
 
-				GetProxy(writer, connectionInfo.GetId());
+				GetProxy(writer, connectionInfo.GetId(), false);
 				return true;
 			}
 		}
@@ -1093,7 +1096,11 @@ namespace uba
 		SCOPED_FUTEX(m_availableIdsLock, lock);
 		if (m_availableIds.empty())
 		{
-			UBA_ASSERT(m_availableIdsHigh < u16(~0) - 2);
+			if (m_availableIdsHigh == 65534)
+			{
+				m_logger.Error(TC("OUT OF AVAILABLE IDs.. SHOULD NEVER HAPPEN!"));
+				UBA_ASSERT(false);
+			}
 			return m_availableIdsHigh++;
 		}
 		u16 storeId = m_availableIds.back();

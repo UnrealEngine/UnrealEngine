@@ -105,17 +105,19 @@ namespace uba
 	void PrintAllCallstacks(Logger& logger);
 
 
-	#if UBA_LOG_STALLS
 	struct LogStallScope
 	{
-		LogStallScope(Logger& logger, u64 timeSeconds, const tchar* messageFormat);
+		LogStallScope(Logger& logger, LogEntryType type, u64 timeSeconds, const tchar* messageFormat);
 		~LogStallScope();
+		void Leave();
 		Logger& logger;
+		LogEntryType type;
 		u64 timeSeconds;
 		u64 timeStart;
 		const tchar* messageFormat;
 	};
-	#define LOG_STALL_SCOPE(logger, timeSeconds, messageFormat) LogStallScope lss(logger, timeSeconds, messageFormat);
+	#if UBA_LOG_STALLS
+	#define LOG_STALL_SCOPE(logger, timeSeconds, messageFormat) LogStallScope lss(logger, LogEntryType_Error, timeSeconds, messageFormat);
 	#else
 	#define LOG_STALL_SCOPE(logger, timeSeconds, messageFormat)
 	#endif

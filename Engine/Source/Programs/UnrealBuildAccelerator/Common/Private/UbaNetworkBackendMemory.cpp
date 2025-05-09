@@ -196,4 +196,10 @@ namespace uba
 		outSend = 0;
 		outRecv = 0;
 	}
+
+	void NetworkBackendMemory::Validate(Logger& logger)
+	{
+		logger.Info(TC("  NetworkBackendMemory"));
+		logger.Info(TC("     NoInfo"));
+	}
 }

@@ -809,13 +809,15 @@ namespace uba
 			});
 	}
 
-	#if UBA_LOG_STALLS
-	LogStallScope::LogStallScope(Logger& l, u64 t, const tchar* m) : logger(l), timeSeconds(t), timeStart(GetTime()), messageFormat(m) {}
-	LogStallScope::~LogStallScope()
+	LogStallScope::LogStallScope(Logger& l, LogEntryType t, u64 ts, const tchar* m) : logger(l), type(t), timeSeconds(ts), timeStart(GetTime()), messageFormat(m) {}
+	LogStallScope::~LogStallScope() { Leave(); }
+	void LogStallScope::Leave()
 	{
+		if (!timeStart)
+			return;
 		u64 delta = GetTime() - timeStart;
 		if (delta > MsToTime(timeSeconds*1000))
-			logger.Error(messageFormat, TimeToText(delta).str);
+			logger.Logf(type, messageFormat, TimeToText(delta).str);
+		timeStart = 0;
 	}
-	#endif
 }

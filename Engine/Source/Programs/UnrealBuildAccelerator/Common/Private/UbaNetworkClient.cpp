@@ -45,6 +45,10 @@ namespace uba
 			if (m_cryptoKey == InvalidCryptoKey)
 				outCtorSuccess = false;
 		}
+
+		#if UBA_TRACK_NETWORK_TIMES
+		m_startTime = GetTime();
+		#endif
 	}
 
 	NetworkClient::~NetworkClient()
@@ -238,6 +242,10 @@ namespace uba
 		auto& connection = *(Connection*)context;
 		auto& client = connection.owner;
 
+		#if UBA_TRACK_NETWORK_TIMES
+		connection.lastHeaderRecvTime = GetTime();
+		#endif
+
 		u16 messageId = u16(headerData[0] << 8) | u16((*(u32*)(headerData + 1) & 0xff000000) >> 24);
 		u32 messageSize = *(u32*)(headerData + 1) & 0x00FFFFFF;
 
@@ -305,6 +313,12 @@ namespace uba
 		auto& msg = *(NetworkMessage*)bodyContext;
 		if (recvError)
 			msg.m_error = 2;
+
+		#if UBA_TRACK_NETWORK_TIMES
+		if (msg.m_connection)
+			msg.m_connection->lastBodyRecvTime = GetTime();
+		#endif
+
 		msg.Done();
 		return true;
 	}
@@ -406,6 +420,55 @@ namespace uba
 		logger.Info(TC("  Connections        %8u"), connectionsCount);
 		logger.Info(TC("  SendSize Set/Max  %9s %9s"), BytesToText(m_sendSize).str, BytesToText(SendMaxSize).str);
 		logger.Info(TC(""));
+	}
+
+	void NetworkClient::ValidateNetwork(Logger& logger)
+	{
+		UnorderedSet<NetworkBackend*> backends;
+		u32 connectionsCount;
+		{
+			LogStallScope lss(logger, LogEntryType_Info, 1, TC("  Connections lock took %s"));
+			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			lss.Leave();
+
+			connectionsCount = u32(m_connections.size());
+			u32 connectionIndex = 0;
+			for (auto& c : m_connections)
+			{
+				#if UBA_TRACK_NETWORK_TIMES
+				logger.Info(TC("  Connection %u - LastSend %s, LastHeaderRecv: %s, LastBodyRecv: %s"), connectionIndex++, TimeToText(c.lastSendTime - m_startTime).str, TimeToText(c.lastHeaderRecvTime - m_startTime).str, TimeToText(c.lastBodyRecvTime - m_startTime).str);
+				#else
+				logger.Info(TC("  Connection %u"), connectionIndex++);
+				#endif
+				backends.insert(c.backend);
+			}
+		}
+
+		{
+			LogStallScope lss(logger, LogEntryType_Info, 1, TC("  ConnectionsIterator lock took %s"));
+			SCOPED_FUTEX(m_connectionsItLock, lock);
+		}
+
+		{
+			LogStallScope lss(logger, LogEntryType_Info, 1, TC("  ActiveMessages lock took %s"));
+			SCOPED_WRITE_LOCK(m_activeMessagesLock, lock);
+			lss.Leave();
+			logger.Info(TC("  Active messages"));
+			u64 now = GetTime();
+			for (auto m : m_activeMessages)
+				if (m)
+				{
+					u64 sendTime = 0;
+					#if UBA_TRACK_NETWORK_TIMES
+					sendTime = m->m_sendTime;
+					#endif
+
+					logger.Info(TC("     %s (%u): %s"), MessageToString(m->GetServiceId(), m->GetMessageType()).data, u32(m->m_id), TimeToText(now - sendTime).str);
+				}
+		}
+
+		for (auto backend : backends)
+			backend->Validate(logger);
 	}
 
 	void NetworkClient::RegisterOnConnected(const OnConnectedFunction& function)
@@ -623,6 +686,10 @@ namespace uba
 
 		{
 			TimerScope ts(m_sendTimer);
+			#if UBA_TRACK_NETWORK_TIMES
+			connection.lastSendTime = ts.start;
+			message.m_sendTime = ts.start;
+			#endif
 			if (!connection.backend->Send(m_logger, connection.backendConnection, data, sendSize, message.m_sendContext, TC("Message")))
 			{
 				message.m_error = 9;
@@ -640,7 +707,7 @@ namespace uba
 			u32 timeoutMs = 10 * 60 * 1000;
 			if (!gotResponse.IsSet(timeoutMs))
 			{
-				m_logger.Error(TC("Timed out after %s waiting for message response from server."), TimeToText(GetTime() - waitStart, true).str);
+				m_logger.Error(TC("Timed out after %s waiting for message response from server. (%s)"), TimeToText(GetTime() - waitStart, true).str, MessageToString(message.GetServiceId(), message.GetMessageType()).data);
 				message.m_error = 4;
 				OnDisconnected(connection, 4);
 			}
@@ -737,6 +804,16 @@ namespace uba
 		}
 		response.SetSize(response.GetPosition() + m_responseSize);
 		return true;
+	}
+
+	u8 NetworkMessage::GetServiceId()
+	{
+		return m_sendWriter ? m_sendWriter->GetData()[0] >> 6 : 0;
+	}
+
+	u8 NetworkMessage::GetMessageType()
+	{
+		return m_sendWriter ? m_sendWriter->GetData()[0] & 63 : 0;
 	}
 
 	void NetworkMessage::Done(bool shouldLock)

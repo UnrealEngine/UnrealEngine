@@ -24,6 +24,8 @@ namespace uba
 		bool ProcessAsyncResults(BinaryReader& response); // Note, this must be called after GetResponseFunc has been called
 
 		u32 GetError() const { return m_error; }
+		u8 GetServiceId();
+		u8 GetMessageType();
 
 	private:
 		void Done(bool shouldLock = true);
@@ -42,6 +44,10 @@ namespace uba
 		friend NetworkClient;
 		NetworkMessage(const NetworkMessage&) = delete;
 		NetworkMessage(NetworkMessage&&) = delete;
+
+		#if UBA_TRACK_NETWORK_TIMES
+		u64 m_sendTime = 0;
+		#endif
 	};
 
 	enum NetworkMessageError

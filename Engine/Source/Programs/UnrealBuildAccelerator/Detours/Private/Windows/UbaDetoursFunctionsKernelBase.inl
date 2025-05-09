@@ -4259,9 +4259,8 @@ UINT Detoured_GetACP()
 	return res;
 }
 
-LPCWSTR Detoured_PathFindFileNameW(LPCWSTR pszPath) // This is called by Ps4SymbolTool.exe
+LPCWSTR Detoured_PathFindFileNameW(LPCWSTR pszPath) // This is called by Ps4SymbolTool.exe and vctip.exe
 {
-	UBA_ASSERTF(!g_runningRemote, L"%ls", pszPath);
 	auto res = True_PathFindFileNameW(pszPath);
 	DEBUG_LOG_TRUE(L"PathFindFileNameW", L"(%ls) -> %ls", pszPath, res);
 	return res;

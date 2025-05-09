@@ -21,6 +21,7 @@ namespace uba
 		NetworkClient& client;
 		const tchar* zone = TC("");
 		u16 proxyPort = DefaultStorageProxyPort;
+		const tchar* proxyAddress = TC("");
 		bool sendCompressed = true;
 		bool allowProxy = true;
 		bool sendOneBigFileAtTheTime = true;
@@ -95,6 +96,7 @@ namespace uba
 		void* m_startProxyUserData = nullptr;
 		u32 m_proxyConnectionCount;
 		u16 m_proxyPort = 0;
+		TString m_proxyAddress;
 	};
 
 }

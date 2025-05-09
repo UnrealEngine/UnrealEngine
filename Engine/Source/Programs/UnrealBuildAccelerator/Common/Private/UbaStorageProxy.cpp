@@ -108,7 +108,14 @@ namespace uba
 	u16 StorageProxy::PopId()
 	{
 		if (m_availableIds.empty())
+		{
+			if (m_availableIdsHigh == 65534)
+			{
+				m_logger.Error(TC("OUT OF AVAILABLE IDs.. SHOULD NEVER HAPPEN!"));
+				UBA_ASSERT(false);
+			}
 			return m_availableIdsHigh++;
+		}
 		u16 storeId = m_availableIds.back();
 		m_availableIds.pop_back();
 		return storeId;

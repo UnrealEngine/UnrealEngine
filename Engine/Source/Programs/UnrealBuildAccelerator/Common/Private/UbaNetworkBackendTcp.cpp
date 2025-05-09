@@ -41,6 +41,7 @@
 #endif
 
 #define UBA_LOG_SOCKET_ERRORS UBA_DEBUG
+#define UBA_EMULATE_BAD_INTERNET 0
 
 namespace uba
 {
@@ -756,6 +757,12 @@ namespace uba
 		outRecv = m_totalRecv;
 	}
 
+	void NetworkBackendTcp::Validate(Logger& logger)
+	{
+		logger.Info(TC("  NetworkBackendTcp"));
+		logger.Info(TC("     NoInfo"));
+	}
+
 	bool SetBlocking(Logger& logger, SOCKET socket, bool blocking)
 	{
 #if PLATFORM_WINDOWS
@@ -862,6 +869,14 @@ namespace uba
 
 	bool NetworkBackendTcp::SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint)
 	{
+		#if UBA_EMULATE_BAD_INTERNET
+		if ((rand() % 10000) == 0)
+		{
+			connection.logger.Info(TC("BAD INTERNET"));
+			Sleep(10000);
+		}
+		#endif
+
 		SOCKET socket = connection.socket;
 		char* buffer = (char*)b;
 		u64 left = bufferLen;
@@ -918,6 +933,14 @@ namespace uba
 
 	bool NetworkBackendTcp::RecvSocket(Connection& connection, RecvCache& recvCache, void* b, u32& bufferLen, const tchar* hint, bool isFirstCall, bool allowLess)
 	{
+		#if UBA_EMULATE_BAD_INTERNET
+		if ((rand() % 10000) == 0)
+		{
+			connection.logger.Info(TC("BAD INTERNET"));
+			Sleep(10000);
+		}
+		#endif
+
 		SOCKET socket = connection.socket;
 
 		u8* buffer = (u8*)b;

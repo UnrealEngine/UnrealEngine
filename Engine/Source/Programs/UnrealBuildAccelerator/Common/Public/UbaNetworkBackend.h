@@ -68,6 +68,7 @@ namespace uba
 		virtual void DeleteConnection(void* connection) = 0;
 
 		virtual void GetTotalSendAndRecv(u64& outSend, u64& outRecv) = 0;
+		virtual void Validate(Logger& logger) = 0;
 	};
 
 	struct NetworkBackend::SendContext

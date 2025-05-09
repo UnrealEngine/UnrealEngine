@@ -162,18 +162,6 @@ namespace uba
 		u64 connectTime = 0;
 	};
 
-	StringView ToString(CacheMessageType type)
-	{
-		switch (type)
-		{
-			#define UBA_CACHE_MESSAGE(x) case CacheMessageType_##x: return TCV(#x);
-			UBA_CACHE_MESSAGES
-			#undef UBA_CACHE_MESSAGE
-		default:
-			return TCV("Unknown"); // Should never happen
-		}
-	}
-
 	void CacheServerCreateInfo::Apply(Config& config)
 	{
 	}

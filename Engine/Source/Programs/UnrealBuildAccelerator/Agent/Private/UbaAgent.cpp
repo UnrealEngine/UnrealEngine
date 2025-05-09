@@ -77,6 +77,7 @@ namespace uba
 		logger.Info(TC("  -listen[=port]          Agent will listen for connections on port (default: %u) and help when connected"), DefaultPort);
 		logger.Info(TC("  -listenTimeout=<sec>    Number of seconds agent will listen for host before giving up (default: %u)"), DefaultListenTimeout);
 		logger.Info(TC("  -proxyport=<port>       Which port that agent will use if being assigned to be proxy for other agents (default: %u)"), DefaultStorageProxyPort);
+		logger.Info(TC("  -proxyaddr=<addr>       Which address that agent will use if being assigned to be proxy for other agents. If not set it will automatically fetch"));
 		logger.Info(TC("  -maxcpu=<number>        Max number of processes that can be started. Defaults to \"%u\" on this machine"), DefaultProcessorCount);
 		logger.Info(TC("  -mulcpu=<number>        This value multiplies with number of cpu to figure out max cpu. Defaults to 1.0"));
 		logger.Info(TC("  -maxcon=<number>        Max number of connections that can be started by agent. Defaults to \"%u\" (amount up to max will depend on ping)"), DefaultMaxConnectionCount);
@@ -350,6 +351,7 @@ namespace uba
 		TString command;
 		u16 port = DefaultPort;
 		u16 proxyPort = DefaultStorageProxyPort;
+		TString proxyAddr;
 		TString agentName;
 		bool useListen = false;
 		bool logToFile = false;
@@ -572,6 +574,11 @@ namespace uba
 			else if (name.Equals(TCV("-proxyport")))
 			{
 				if (!parseValue(proxyPort))
+					return false;
+			}
+			else if (name.Equals(TCV("-proxyaddr")))
+			{
+				if (!parseValue(proxyAddr))
 					return false;
 			}
 			else if (name.Equals(TCV("-summary")))
@@ -1214,6 +1221,7 @@ namespace uba
 			storageInfo.startProxyUserData = &startProxy;
 			storageInfo.zone = zone.data;
 			storageInfo.proxyPort = proxyPort;
+			storageInfo.proxyAddress = proxyAddr.c_str();
 			storageInfo.writeToDisk = useStorage;
 
 			storageClient = new StorageClient(storageInfo);

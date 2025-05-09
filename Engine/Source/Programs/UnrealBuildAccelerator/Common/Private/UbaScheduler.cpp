@@ -138,12 +138,9 @@ namespace uba
 
 	void Scheduler::Cancel()
 	{
-		m_loop = false;
-		m_updateThreadLoop.Set();
-		m_thread.Wait();
+		m_enableProcessReuse = false;
 		SkipAllQueued();
-		m_session.CancelAllProcessesAndWait();
-		Cleanup();
+		m_session.CancelAllProcesses();
 	}
 
 	void Scheduler::SkipAllQueued()

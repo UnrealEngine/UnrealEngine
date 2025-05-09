@@ -49,6 +49,7 @@ namespace uba
 		bool IsConnected(u32 waitTimeoutMs = 0);
 		bool IsOrWasConnected(u32 waitTimeoutMs = 0);
 
+		void ValidateNetwork(Logger& logger);
 		void PrintSummary(Logger& logger);
 
 		using OnConnectedFunction = Function<void()>;
@@ -82,6 +83,12 @@ namespace uba
 			Atomic<u32> connected;
 			Event disconnectedEvent;
 			NetworkBackend* backend = nullptr;
+
+			#if UBA_TRACK_NETWORK_TIMES
+			Atomic<u64> lastSendTime;
+			Atomic<u64> lastHeaderRecvTime;
+			Atomic<u64> lastBodyRecvTime;
+			#endif
 		};
 
 		bool AddConnection(NetworkBackend& backend, void* backendConnection, bool* timedOut);
@@ -132,6 +139,10 @@ namespace uba
 		CryptoKey m_cryptoKey = InvalidCryptoKey;
 		Timer m_encryptTimer;
 		Timer m_decryptTimer;
+
+		#if UBA_TRACK_NETWORK_TIMES
+		u64 m_startTime = 0;
+		#endif
 
 		friend NetworkMessage;
 

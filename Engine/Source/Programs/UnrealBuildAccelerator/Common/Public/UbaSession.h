@@ -59,6 +59,7 @@ namespace uba
 	public:
 		ProcessHandle RunProcess(const ProcessStartInfo& startInfo, bool async = true, bool enableDetour = true); // Run process. if async is false it will not return until process is done
 		void CancelAllProcessesAndWait(bool terminate = true); // Cancel all processes and wait for them to go away
+		void CancelAllProcesses(); // Cancel all processes
 
 		void PrintSummary(Logger& logger); // Print summary stats of session
 		bool RefreshDirectory(const tchar* dirName, bool forceRegister = false); // Tell uba a directory on disk has been changed by some other system while session is running

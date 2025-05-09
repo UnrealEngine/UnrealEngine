@@ -20,6 +20,8 @@ namespace uba
 	static constexpr u32 CacheNetworkVersion = 5;
 	static constexpr u32 CacheBucketVersion = 3;
 
+	#define UBA_TRACK_NETWORK_TIMES 1 // Enable to track times on messages, connections etc
+
 	// Messages used over network between client/server (system, storage and session)
 
 	#define UBA_SYSTEM_MESSAGES \
@@ -116,17 +118,11 @@ namespace uba
 		#undef UBA_CACHE_MESSAGE
 	};
 
-	inline StringView ToString(StorageMessageType type)
-	{
-		switch (type)
-		{
-			#define UBA_STORAGE_MESSAGE(x) case StorageMessageType_##x: return AsView(TC("")#x);
-			UBA_STORAGE_MESSAGES
-			#undef UBA_STORAGE_MESSAGE
-		default:
-			return ToView(TC("Unknown")); // Should never happen
-		}
-	}
+	StringView ToString(SystemMessageType type);
+	StringView ToString(StorageMessageType type);
+	StringView ToString(SessionMessageType type);
+	StringView ToString(CacheMessageType type);
+	StringView MessageToString(u8 serviceId, u8 messageType);
 
 	constexpr u32 MessageErrorSize = 0xffffff;
 	constexpr u32 MessageKeepAliveSize = 0xffffff - 1;

@@ -1761,6 +1761,18 @@ namespace uba
 		--m_logger.isMuted;
 	}
 
+	void Session::CancelAllProcesses()
+	{
+		Vector<ProcessHandle> processes;
+		SCOPED_FUTEX(m_processesLock, lock);
+		processes.reserve(m_processes.size());
+		for (auto& pair : m_processes)
+			processes.push_back(pair.second);
+		lock.Leave();
+		for (auto& process : processes)
+			process.Cancel(true);
+	}
+
 	ProcessHandle Session::RunProcess(const ProcessStartInfo& startInfo, bool async, bool enableDetour)
 	{
 		FlushDeadProcesses();
@@ -3125,6 +3137,9 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		BottleneckScope scope(m_writeFilesBottleneck, Stats().waitBottleneck);
 		#endif
+
+		if (process.IsCancelled())
+			return false;
 
 		Atomic<bool> success = true;
 		auto span = std::span(files, fileCount);

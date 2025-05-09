@@ -55,6 +55,7 @@ namespace uba
 	,	m_startProxyUserData(info.startProxyUserData)
 	,	m_proxyConnectionCount(info.proxyConnectionCount)
 	,	m_proxyPort(info.proxyPort)
+	,	m_proxyAddress(info.proxyAddress)
 	{
 	}
 
@@ -79,11 +80,18 @@ namespace uba
 				writer.WriteString(m_zone);
 				writer.WriteU64(m_casTotalBytes);
 
-				TraverseNetworkAddresses(m_logger, [&](const StringBufferBase& addr)
-					{
-						writer.WriteString(addr);
-						return false;
-					});
+				if (m_proxyAddress.empty())
+				{
+					TraverseNetworkAddresses(m_logger, [&](const StringBufferBase& addr)
+						{
+							writer.WriteString(addr);
+							return false;
+						});
+				}
+				else
+				{
+					writer.WriteString(m_proxyAddress);
+				}
 				writer.WriteString(TC(""));
 
 
