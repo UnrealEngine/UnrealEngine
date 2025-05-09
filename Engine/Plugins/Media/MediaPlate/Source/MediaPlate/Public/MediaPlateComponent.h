@@ -139,6 +139,7 @@ public:
 	 *
 	 * returns	True if it played something.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
 	UE_API bool Next();
 
 	/**
@@ -160,6 +161,7 @@ public:
 	 *
 	 * returns	True if it played something.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
 	UE_API bool Previous();
 
 	/**
