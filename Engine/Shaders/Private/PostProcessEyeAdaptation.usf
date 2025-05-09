@@ -101,11 +101,23 @@ float2 ComputeWeightedTextureAverageAlphaSubRegion(
 
 			float Weight = max(AdaptationWeightTexture(ScreenUV),0.05f);
 
-			RowWeight += Weight;
-
 			// Accumulate values from alpha channel.
 			float Sample = Texture.Load(int3(i, j, 0)).w;
+
+			{
+				// apply EyeAdaptation_BlackHistogramBucketInfluence using similar logic as Histogram method
+				float fBucket = saturate(Sample) * (HISTOGRAM_SIZE - 1);
+
+				// Find two discrete buckets that straddle the continuous histogram position.
+				uint Bucket0 = (uint)(fBucket);
+				if (Bucket0 == 0)
+				{
+					Weight *= EyeAdaptation_BlackHistogramBucketInfluence;
+				}
+			}
+
 			RowValue += Weight * Sample;
+			RowWeight += Weight;
 		}
 
 		Value += RowValue;
