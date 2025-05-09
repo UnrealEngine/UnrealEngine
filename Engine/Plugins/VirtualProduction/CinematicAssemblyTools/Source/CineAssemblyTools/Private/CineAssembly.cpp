@@ -349,6 +349,30 @@ void UCineAssembly::AppendToNoteText(FString InNote)
 	AssemblyNote.Append(InNote);
 }
 
+FGuid UCineAssembly::GetProductionID()
+{
+	return Production;
+}
+
+FString UCineAssembly::GetProductionName()
+{
+	return ProductionName;
+}
+
+TSoftObjectPtr<UCineAssembly> UCineAssembly::GetParentAssembly()
+{
+	if (ParentAssembly.IsValid())
+	{
+		return TSoftObjectPtr<UCineAssembly>(ParentAssembly);
+	}
+	return nullptr;
+}
+
+void UCineAssembly::SetParentAssembly(TSoftObjectPtr<UCineAssembly> InParent)
+{
+	ParentAssembly = InParent.ToSoftObjectPath();
+}
+
 FString UCineAssembly::GetFullMetadataString() const
 {
 	FString JsonString;

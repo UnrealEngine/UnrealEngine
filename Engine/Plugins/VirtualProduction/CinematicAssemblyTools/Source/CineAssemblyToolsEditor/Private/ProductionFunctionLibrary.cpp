@@ -84,12 +84,22 @@ void UProductionFunctionLibrary::RenameProduction(FGuid ProductionID, FString Ne
 	ProductionSettings->RenameProduction(ProductionID, NewName);
 }
 
-UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TMap<FString, FString> Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema)
+UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TSoftObjectPtr<UCineAssembly> ParentAssembly, TMap<FString, FString> Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema)
 {
 	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient);
 	NewAssembly->SetSchema(Schema);
 	NewAssembly->SetLevel(Level);
-	
+	NewAssembly->SetParentAssembly(ParentAssembly);
+
+	// Associate the current active production with this assembly
+	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
+	TOptional<const FCinematicProduction> ActiveProduction = ProductionSettings->GetActiveProduction();
+	if (ActiveProduction.IsSet())
+	{
+		NewAssembly->Production = ActiveProduction->ProductionID;
+		NewAssembly->ProductionName = ActiveProduction->ProductionName;
+	}
+
 	AddMetadataToAssembly(NewAssembly, Metadata);
 
 	if (!Schema || !bUseDefaultNameFromSchema)
