@@ -232,8 +232,12 @@ TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanGroomPipelin
 
 void UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(const FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput, UGroomComponent* GroomComponent)
 {
-	GroomComponent->SetGroomAsset(GroomAssemblyOutput.Binding ? GroomAssemblyOutput.Binding->GetGroom() : nullptr);
-	GroomComponent->SetBindingAsset(GroomAssemblyOutput.Binding);
+	const bool bTemporaryEnableStrands = GroomComponent->bUseCards;
+	if (bTemporaryEnableStrands)
+	{
+		GroomComponent->SetUseCards(false);		
+	}
+	GroomComponent->SetGroomAsset(GroomAssemblyOutput.Binding ? GroomAssemblyOutput.Binding->GetGroom() : nullptr, GroomAssemblyOutput.Binding);
 
 	GroomComponent->EmptyOverrideMaterials();
 	for (const TPair<FName, TObjectPtr<UMaterialInterface>>& OverrideMaterial : GroomAssemblyOutput.OverrideMaterials)
@@ -243,5 +247,10 @@ void UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(const FMe
 		{
 			GroomComponent->SetMaterial(MaterialIndex, OverrideMaterial.Value);
 		}
+	}
+	if (bTemporaryEnableStrands)
+	{
+		GroomComponent->GetWorld()->SendAllEndOfFrameUpdates();
+		GroomComponent->SetUseCards(true);
 	}
 }

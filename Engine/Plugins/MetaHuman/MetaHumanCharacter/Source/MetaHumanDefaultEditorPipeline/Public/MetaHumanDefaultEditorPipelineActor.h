@@ -48,6 +48,8 @@ public:
 protected:
 	virtual void OnInstanceUpdated();
 
+	virtual void SetUseCardsOnGroomComponents(bool bInUseCards);
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<class UGroomComponent> HairComponent;
 
@@ -87,4 +89,5 @@ private:
 	
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> CurrentOverrideMaterial;
+
 };

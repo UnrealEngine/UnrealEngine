@@ -77,6 +77,7 @@ void AMetaHumanDefaultEditorPipelineActor::InitializeMetaHumanCharacterEditorAct
 {
 	Super::InitializeMetaHumanCharacterEditorActor(InCharacterInstance, InCharacter, InFaceMesh, InBodyMesh, InNumLODs, InFaceLODMapping, InBodyLODMapping);
 
+	SetUseCardsOnGroomComponents(InCharacter->ViewportSettings.bAlwaysUseHairCards);
 	OnInstanceUpdated();
 
 	CharacterInstance->OnInstanceUpdatedNative.AddUObject(this, &AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated);
@@ -242,10 +243,11 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 	// components, so set everything back to the default visibility state (which is Shown) and then
 	// restore it to the requested state afterwards.
 	SetHairVisibilityState(EMetaHumanHairVisibilityState::Shown);
-	SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);
+	SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);	
 
 	const FMetaHumanDefaultAssemblyOutput& AssemblyOutput = CharacterInstance->GetAssemblyOutput().Get<FMetaHumanDefaultAssemblyOutput>();
 
+	// If cards are forced, temporary disable cards to load strands data when adding groom asset.
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Hair, HairComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Eyebrows, EyebrowsComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Beard, BeardComponent);
@@ -307,4 +309,14 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 	// Restore visibility states
 	SetHairVisibilityState(SavedHairState);
 	SetClothingVisibilityState(SavedClothingState, SavedOverrideMaterial);
+}
+
+void AMetaHumanDefaultEditorPipelineActor::SetUseCardsOnGroomComponents(bool bInUseCards)
+{
+	HairComponent->SetUseCards(bInUseCards);
+	EyebrowsComponent->SetUseCards(bInUseCards);
+	BeardComponent->SetUseCards(bInUseCards);
+	MustacheComponent->SetUseCards(bInUseCards);
+	EyelashesComponent->SetUseCards(bInUseCards);
+	PeachfuzzComponent->SetUseCards(bInUseCards);
 }
