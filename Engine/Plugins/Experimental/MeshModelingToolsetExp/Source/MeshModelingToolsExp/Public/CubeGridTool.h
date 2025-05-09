@@ -427,6 +427,8 @@ public:
 		bHasInitialGridPivot = true;
 	}
 
+	UE_API bool CanApplyPreview() const;
+
 protected:
 
 	UPROPERTY()

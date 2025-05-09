@@ -115,6 +115,8 @@ public:
 		InitialDrawFrame = InFrame;
 	}
 
+	UE_API bool CanGenerateAsset() const;
+
 protected:
 
 	UWorld* TargetWorld;

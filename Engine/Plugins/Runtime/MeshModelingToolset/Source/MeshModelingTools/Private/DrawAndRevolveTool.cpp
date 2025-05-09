@@ -359,5 +359,14 @@ void UDrawAndRevolveTool::Render(IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
+bool UDrawAndRevolveTool::CanGenerateAsset() const
+{
+	if (Preview)
+	{
+		return 0 < Preview->PreviewMesh->GetPreviewDynamicMesh()->TriangleCount();
+	}
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE
 

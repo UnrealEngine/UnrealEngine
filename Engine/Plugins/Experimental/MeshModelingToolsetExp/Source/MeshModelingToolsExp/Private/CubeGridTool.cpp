@@ -43,6 +43,7 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "ToolSceneQueriesUtil.h"
 #include "ToolSetupUtil.h"
+#include "MeshOpPreviewHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CubeGridTool)
 
@@ -1472,7 +1473,7 @@ void UCubeGridTool::OnTick(float DeltaTime)
 		// Note that the check for bPreviewMayDiffer is needed, because when we do a forced
 		// reset, HaveValidResult() returns false, yet we may still want to do an application
 		// to slide the selection.
-		(!bPreviewMayDiffer || Preview->HaveValidResult()))
+		CanApplyPreview())
 	{
 		ApplyPreview();
 	}
@@ -2683,6 +2684,11 @@ FBox UCubeGridTool::GetWorldSpaceFocusBox()
 	}
 
 	return (FBox)Bounds;
+}
+
+bool UCubeGridTool::CanApplyPreview() const
+{
+	return !bPreviewMayDiffer || Preview->HaveValidResult();
 }
 
 void UCubeGridTool::StartCornerMode()
