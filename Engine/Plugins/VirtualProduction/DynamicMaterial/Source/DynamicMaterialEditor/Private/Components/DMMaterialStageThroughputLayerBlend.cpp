@@ -749,6 +749,18 @@ void UDMMaterialStageThroughputLayerBlend::NotifyPostChange(const FPropertyChang
 	Super::NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
 }
 
+void UDMMaterialStageThroughputLayerBlend::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	static const FName MaskChannelOverrideName = GET_MEMBER_NAME_CHECKED(UDMMaterialStageThroughputLayerBlend, MaskChannelOverride);
+
+	if (InPropertyChangedEvent.GetPropertyName() == MaskChannelOverrideName)
+	{
+		PushMaskChannelOverride();
+	}
+}
+
 void UDMMaterialStageThroughputLayerBlend::ConnectOutputToInput(const TSharedRef<FDMMaterialBuildState>& InBuildState, int32 InInputIdx,
 	int32 InExpressionInputIndex, UMaterialExpression* InSourceExpression, int32 InSourceOutputIndex, int32 InSourceOutputChannel)
 {

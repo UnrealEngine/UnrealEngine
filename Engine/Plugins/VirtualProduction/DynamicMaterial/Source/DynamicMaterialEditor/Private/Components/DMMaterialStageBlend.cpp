@@ -435,6 +435,18 @@ void UDMMaterialStageBlend::PostEditUndo()
 	PullBaseChannelOverride();
 }
 
+void UDMMaterialStageBlend::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	static const FName BaseChannelOverrideName = GET_MEMBER_NAME_CHECKED(UDMMaterialStageBlend, BaseChannelOverride);
+
+	if (InPropertyChangedEvent.GetPropertyName() == BaseChannelOverrideName)
+	{
+		PushBaseChannelOverride();
+	}
+}
+
 void UDMMaterialStageBlend::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FEditPropertyChain* InPropertyThatChanged)
 {
 	if (!IsComponentValid())

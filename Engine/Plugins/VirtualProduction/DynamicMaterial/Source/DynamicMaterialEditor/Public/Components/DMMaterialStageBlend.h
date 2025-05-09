@@ -90,6 +90,7 @@ public:
 
 	//~ Begin UObject
 	DYNAMICMATERIALEDITOR_API virtual void PostEditUndo() override;
+	DYNAMICMATERIALEDITOR_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End UObject
 
 	//~ Begin FNotifyHook

@@ -53,7 +53,9 @@ public:
 	//~ End UDMMaterialStageSource
 
 	//~ Begin FNotifyHook
-	DYNAMICMATERIALEDITOR_API virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, class FEditPropertyChain* InPropertyThatChanged) override;
+	DYNAMICMATERIALEDITOR_API virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, 
+		class FEditPropertyChain* InPropertyThatChanged) override;
+	DYNAMICMATERIALEDITOR_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End FNotifyHook
 
 	//~ Begin UDMMaterialStageThroughput
