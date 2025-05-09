@@ -506,8 +506,7 @@ const UE::Anim::FAnimationEvaluationTask& UTransformableControlHandle::GetEvalua
 
 		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 		const int32 CtrlIndex = Hierarchy->GetIndex(Control->GetKey());
-		FTransform &CacheRef = Cache;
-		EvaluationTask.PostEvaluationFunction = [&CacheRef, CtrlIndex, WeakHierarchy = TWeakObjectPtr<URigHierarchy>(Hierarchy)]()
+		EvaluationTask.PostEvaluationFunction = [&CacheRef = Cache, CtrlIndex, WeakHierarchy = TWeakObjectPtr<URigHierarchy>(Hierarchy)]()
 		{
 			if (WeakHierarchy.IsValid())
 			{
