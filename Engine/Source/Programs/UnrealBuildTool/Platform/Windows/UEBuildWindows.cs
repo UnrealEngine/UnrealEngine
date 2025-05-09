@@ -1266,9 +1266,6 @@ namespace UnrealBuildTool
 							// DVP
 							"MediaIOFramework",
 							"Composure",
-
-							// sce lib
-							"WinDualShock",
 						});
 					}
 

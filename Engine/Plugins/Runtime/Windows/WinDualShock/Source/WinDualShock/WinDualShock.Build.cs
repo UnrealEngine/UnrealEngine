@@ -27,7 +27,7 @@ namespace UnrealBuildTool.Rules
 			System.Type LibScePadType = System.Type.GetType("LibScePad");
 			bool bHasSupport = false;
 			string PlatformName = "";
-			if (LibScePadType != null)
+			if (LibScePadType != null && Target.Architecture != UnrealArch.Arm64)
 			{
 				bHasSupport = (bool)LibScePadType.GetMethod("GetPadLibLocation").Invoke(null, new object[] { EngineDirectory, Target.WindowsPlatform.Compiler, null });
 				PlatformName = (string)LibScePadType.GetMethod("GetPlatformName").Invoke(null, new object[] { EngineDirectory, Target.WindowsPlatform.Compiler });
