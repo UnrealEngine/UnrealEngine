@@ -6,7 +6,7 @@
 #include "Customizations/TakeDiscoveryExpressionCustomization.h"
 #include "Templates/SharedPointer.h"
 
-class FMonoVideoLiveLinkDeviceModule : public IModuleInterface
+class FMonoVideoIngestDeviceModule : public IModuleInterface
 {
 public:
 
@@ -14,7 +14,7 @@ public:
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(FTakeDiscoveryExpression::StaticStruct()->GetFName(),
-			FOnGetPropertyTypeCustomizationInstance::CreateRaw(this, &FMonoVideoLiveLinkDeviceModule::GetTakeDiscoveryExpressionCustomization));
+			FOnGetPropertyTypeCustomizationInstance::CreateRaw(this, &FMonoVideoIngestDeviceModule::GetTakeDiscoveryExpressionCustomization));
 	}
 
 	void ShutdownModule()
@@ -31,4 +31,4 @@ private:
 	}
 };
 
-IMPLEMENT_MODULE(FMonoVideoLiveLinkDeviceModule, MonoVideoLiveLinkDevice)
+IMPLEMENT_MODULE(FMonoVideoIngestDeviceModule, MonoVideoIngestDevice)

@@ -3,12 +3,12 @@
 using UnrealBuildTool;
 using System.IO;
 
-public class MonoVideoLiveLinkDevice : ModuleRules
+public class TakeArchiveIngestDevice : ModuleRules
 {
-	public MonoVideoLiveLinkDevice(ReadOnlyTargetRules Target) : base(Target)
+	public TakeArchiveIngestDevice(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		ShortName = "MonoVideoLLD";
+		ShortName = "TakeArchiveIngest";
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
@@ -22,19 +22,21 @@ public class MonoVideoLiveLinkDevice : ModuleRules
 			"Json",
 			"CaptureManagerMediaRW",
 			"IngestLiveLinkDevice",
+			"DataIngestCore",
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",
 			"Media",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHub",
+			"LiveLinkFaceMetadata",
 			"ToolWidgets",
 			"Slate",
 			"SlateCore",
+			"StereoCameraMetadata",
 			"CaptureManagerTakeMetadata",
 			"CaptureManagerSettings",
 			"CoreUObject",
-			"UnrealEd",
-			"VideoLiveLinkDeviceCommon"
+			"UnrealEd"
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

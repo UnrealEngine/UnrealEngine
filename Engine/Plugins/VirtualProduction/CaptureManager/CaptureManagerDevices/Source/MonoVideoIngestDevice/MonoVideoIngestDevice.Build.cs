@@ -3,12 +3,12 @@
 using UnrealBuildTool;
 using System.IO;
 
-public class StereoVideoLiveLinkDevice : ModuleRules
+public class MonoVideoIngestDevice : ModuleRules
 {
-	public StereoVideoLiveLinkDevice(ReadOnlyTargetRules Target) : base(Target)
+	public MonoVideoIngestDevice(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		ShortName = "StereoVideoLLD";
+		ShortName = "MonoVideoIngest";
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
@@ -22,7 +22,6 @@ public class StereoVideoLiveLinkDevice : ModuleRules
 			"Json",
 			"CaptureManagerMediaRW",
 			"IngestLiveLinkDevice",
-			"DataIngestCore",
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",
 			"Media",

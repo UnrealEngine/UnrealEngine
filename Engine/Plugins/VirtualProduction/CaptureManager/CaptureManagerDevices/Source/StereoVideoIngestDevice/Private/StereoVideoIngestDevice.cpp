@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "StereoVideoLiveLinkDevice.h"
+#include "StereoVideoIngestDevice.h"
 
 #include "HAL/FileManager.h"
 #include "Settings/CaptureManagerSettings.h"
@@ -55,40 +55,40 @@ namespace UE::StereoVideoLiveLinkDevice::Private
 	}
 }
 
-const UStereoVideoLiveLinkDeviceSettings* UStereoVideoLiveLinkDevice::GetSettings() const
+const UStereoVideoIngestDeviceSettings* UStereoVideoIngestDevice::GetSettings() const
 {
-	return GetDeviceSettings<UStereoVideoLiveLinkDeviceSettings>();
+	return GetDeviceSettings<UStereoVideoIngestDeviceSettings>();
 }
 
-TSubclassOf<ULiveLinkDeviceSettings> UStereoVideoLiveLinkDevice::GetSettingsClass() const
+TSubclassOf<ULiveLinkDeviceSettings> UStereoVideoIngestDevice::GetSettingsClass() const
 {
-	return UStereoVideoLiveLinkDeviceSettings::StaticClass();
+	return UStereoVideoIngestDeviceSettings::StaticClass();
 }
 
-FText UStereoVideoLiveLinkDevice::GetDisplayName() const
+FText UStereoVideoIngestDevice::GetDisplayName() const
 {
 	return FText::FromString(GetSettings()->DisplayName);
 }
 
-EDeviceHealth UStereoVideoLiveLinkDevice::GetDeviceHealth() const
+EDeviceHealth UStereoVideoIngestDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;
 }
 
-FText UStereoVideoLiveLinkDevice::GetHealthText() const
+FText UStereoVideoIngestDevice::GetHealthText() const
 {
 	return FText::FromString("Nominal");
 }
 
-void UStereoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+void UStereoVideoIngestDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::OnSettingChanged(InPropertyChangedEvent);
 
 	const FName& PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 
-	if (GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, TakeDirectory) == PropertyName
-		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, VideoDiscoveryExpression) == PropertyName
-		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, AudioDiscoveryExpression) == PropertyName)
+	if (GET_MEMBER_NAME_CHECKED(UStereoVideoIngestDeviceSettings, TakeDirectory) == PropertyName
+		|| GET_MEMBER_NAME_CHECKED(UStereoVideoIngestDeviceSettings, VideoDiscoveryExpression) == PropertyName
+		|| GET_MEMBER_NAME_CHECKED(UStereoVideoIngestDeviceSettings, AudioDiscoveryExpression) == PropertyName)
 	{
 		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 
@@ -104,7 +104,7 @@ void UStereoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& I
 	}
 }
 
-FString UStereoVideoLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
+FString UStereoVideoIngestDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
 	if (const FString* TakePath = FullTakePaths.Find(InTakeId))
 	{
@@ -114,7 +114,7 @@ FString UStereoVideoLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId 
 	return FString();
 }
 
-void UStereoVideoLiveLinkDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
+void UStereoVideoIngestDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
 	AsyncTask(ENamedThreads::AnyThread, [this,
 		ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
@@ -133,10 +133,10 @@ void UStereoVideoLiveLinkDevice::RunConvertAndUploadTake(const UIngestCapability
 		});
 }
 
-int32 UStereoVideoLiveLinkDevice::FTakeWithComponents::CountComponents(UStereoVideoLiveLinkDevice::ETakeComponentType Type)
+int32 UStereoVideoIngestDevice::FTakeWithComponents::CountComponents(UStereoVideoIngestDevice::ETakeComponentType Type)
 {
 	int32 Count = 0;
-	for (const UStereoVideoLiveLinkDevice::FTakeWithComponents::Component& Component : Components)
+	for (const UStereoVideoIngestDevice::FTakeWithComponents::Component& Component : Components)
 	{
 		if (Component.Type == Type)
 		{
@@ -146,7 +146,7 @@ int32 UStereoVideoLiveLinkDevice::FTakeWithComponents::CountComponents(UStereoVi
 	return Count;
 }
 
-void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+void UStereoVideoIngestDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	AsyncTask(ENamedThreads::AnyThread, [this, Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]()
 	{
@@ -154,7 +154,7 @@ void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability
 
 		FString StoragePath = GetSettings()->TakeDirectory.Path;
 
-		TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> TakesWithComponentsCandidates = DiscoverTakes(StoragePath);
+		TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents> TakesWithComponentsCandidates = DiscoverTakes(StoragePath);
 
 		TArray<FString> SlateNames;
 		TakesWithComponentsCandidates.GetKeys(SlateNames);
@@ -190,7 +190,7 @@ void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability
 	});
 }
 
-TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkDevice::DiscoverTakes(FString StoragePath)
+TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents> UStereoVideoIngestDevice::DiscoverTakes(FString StoragePath)
 {
 	TMap<FString, FTakeWithComponents> TakesWithComponentsCandidates;
 
@@ -227,7 +227,7 @@ TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveL
 	return TakesWithComponentsCandidates;
 }
 
-void UStereoVideoLiveLinkDevice::ExtractTakeComponents(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType, FString Format, FString UnknownComponentName, TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents>& OutTakesWithComponentsCandidates)
+void UStereoVideoIngestDevice::ExtractTakeComponents(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType, FString Format, FString UnknownComponentName, TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents>& OutTakesWithComponentsCandidates)
 {
 	TOptional<FTakeWithComponents> TakeWithComponents;
 
@@ -253,7 +253,7 @@ void UStereoVideoLiveLinkDevice::ExtractTakeComponents(FString ComponentPath, FS
 	GroupFoundComponents(OutTakesWithComponentsCandidates, TakeWithComponents.GetValue());
 };
 
-TOptional<UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkDevice::ExtractTakeComponentsUsingTokens(FString ComponentPath, FString StoragePath, FString Format, ETakeComponentType ComponentType)
+TOptional<UStereoVideoIngestDevice::FTakeWithComponents> UStereoVideoIngestDevice::ExtractTakeComponentsUsingTokens(FString ComponentPath, FString StoragePath, FString Format, ETakeComponentType ComponentType)
 {
 	FStringView InPathStringView(ComponentPath);
 	FString RelativePath = FString(InPathStringView.SubStr(StoragePath.Len(), InPathStringView.Len() - StoragePath.Len()));
@@ -289,7 +289,7 @@ TOptional<UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkD
 	return {};
 };
 
-TOptional<UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkDevice::ExtractTakeComponentsFromDirectoryStructure(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType)
+TOptional<UStereoVideoIngestDevice::FTakeWithComponents> UStereoVideoIngestDevice::ExtractTakeComponentsFromDirectoryStructure(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType)
 {
 	FStringView InPathStringView(ComponentPath);
 	FString RelativePath = FString(InPathStringView.SubStr(StoragePath.Len(), InPathStringView.Len() - StoragePath.Len()));
@@ -352,7 +352,7 @@ TOptional<UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkD
 	return FTakeWithComponents{ TakePath, SlateName, TakeNumber, { { Name, ComponentType, ComponentPath } } };
 };
 
-void UStereoVideoLiveLinkDevice::GroupFoundComponents(TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents>& TakesWithComponentsCandidates, FTakeWithComponents TakeWithComponents)
+void UStereoVideoIngestDevice::GroupFoundComponents(TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents>& TakesWithComponentsCandidates, FTakeWithComponents TakeWithComponents)
 {
 	FString TakeIdentifier = TakeWithComponents.SlateName + FString::FromInt(TakeWithComponents.TakeNumber);
 
@@ -377,9 +377,9 @@ void UStereoVideoLiveLinkDevice::GroupFoundComponents(TMap<FString, UStereoVideo
 	}
 };
 
-ELiveLinkDeviceConnectionStatus UStereoVideoLiveLinkDevice::GetConnectionStatus_Implementation() const
+ELiveLinkDeviceConnectionStatus UStereoVideoIngestDevice::GetConnectionStatus_Implementation() const
 {
-	const UStereoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
+	const UStereoVideoIngestDeviceSettings* DeviceSettings = GetSettings();
 	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -390,19 +390,19 @@ ELiveLinkDeviceConnectionStatus UStereoVideoLiveLinkDevice::GetConnectionStatus_
 	return ELiveLinkDeviceConnectionStatus::Disconnected;
 }
 
-FString UStereoVideoLiveLinkDevice::GetHardwareId_Implementation() const
+FString UStereoVideoIngestDevice::GetHardwareId_Implementation() const
 {
 	return FPlatformMisc::GetDeviceId();
 }
 
-bool UStereoVideoLiveLinkDevice::SetHardwareId_Implementation(const FString& HardwareID)
+bool UStereoVideoIngestDevice::SetHardwareId_Implementation(const FString& HardwareID)
 {
 	return false;
 }
 
-bool UStereoVideoLiveLinkDevice::Connect_Implementation()
+bool UStereoVideoIngestDevice::Connect_Implementation()
 {
-	const UStereoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
+	const UStereoVideoIngestDeviceSettings* DeviceSettings = GetSettings();
 	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -414,34 +414,34 @@ bool UStereoVideoLiveLinkDevice::Connect_Implementation()
 	return false;
 }
 
-bool UStereoVideoLiveLinkDevice::Disconnect_Implementation()
+bool UStereoVideoIngestDevice::Disconnect_Implementation()
 {
 	SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 	return true;
 }
 
-bool UStereoVideoLiveLinkDevice::IsVideoFile(const FString& InFileNameWithExtension)
+bool UStereoVideoIngestDevice::IsVideoFile(const FString& InFileNameWithExtension)
 {
 	FString Extension = FPaths::GetExtension(InFileNameWithExtension);
 
 	return UE::StereoVideoLiveLinkDevice::Private::SupportedVideoExtensions.Contains(Extension);
 }
 
-bool UStereoVideoLiveLinkDevice::IsFrameInSequenceFile(const FString& InFileNameWithExtension)
+bool UStereoVideoIngestDevice::IsFrameInSequenceFile(const FString& InFileNameWithExtension)
 {
 	FString Extension = FPaths::GetExtension(InFileNameWithExtension);
 
 	return UE::StereoVideoLiveLinkDevice::Private::SupportedImageSequenceExtensions.Contains(Extension);
 }
 
-bool UStereoVideoLiveLinkDevice::IsAudioFile(const FString& InFileNameWithExtension)
+bool UStereoVideoIngestDevice::IsAudioFile(const FString& InFileNameWithExtension)
 {
 	FString Extension = FPaths::GetExtension(InFileNameWithExtension);
 
 	return UE::StereoVideoLiveLinkDevice::Private::SupportedAudioExtensions.Contains(Extension);
 }
 
-TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FTakeWithComponents& InTakeWithComponents) const
+TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTakeWithComponents& InTakeWithComponents) const
 {
 	using namespace UE::CaptureManager;
 

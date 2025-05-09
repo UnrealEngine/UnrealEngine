@@ -14,16 +14,16 @@
 
 #include "BaseIngestLiveLinkDevice.h"
 
-#include "MonoVideoLiveLinkDevice.generated.h"
+#include "MonoVideoIngestDevice.generated.h"
 
 
 UCLASS(BlueprintType)
-class UMonoVideoLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
+class UMonoVideoIngestDeviceSettings : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
 
 public:
-	UMonoVideoLiveLinkDeviceSettings()
+	UMonoVideoIngestDeviceSettings()
 	{
 		VideoDiscoveryExpression = TEXT("<Auto>");
 	}
@@ -62,7 +62,7 @@ public:
 
 
 UCLASS(BlueprintType, meta = (DisplayName = "Mono Video Ingest", ToolTip = "Ingest video files as mono takes"))
-class UMonoVideoLiveLinkDevice final : public UBaseIngestLiveLinkDevice
+class UMonoVideoIngestDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {
 	GENERATED_BODY()
@@ -70,7 +70,7 @@ class UMonoVideoLiveLinkDevice final : public UBaseIngestLiveLinkDevice
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "GenericArchiveDeviceSettings")
-	const UMonoVideoLiveLinkDeviceSettings* GetSettings() const;
+	const UMonoVideoIngestDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;

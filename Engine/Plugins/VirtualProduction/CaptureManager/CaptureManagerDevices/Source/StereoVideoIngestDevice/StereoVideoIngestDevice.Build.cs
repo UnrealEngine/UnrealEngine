@@ -3,12 +3,12 @@
 using UnrealBuildTool;
 using System.IO;
 
-public class FilesystemLiveLinkDevice : ModuleRules
+public class StereoVideoIngestDevice : ModuleRules
 {
-	public FilesystemLiveLinkDevice(ReadOnlyTargetRules Target) : base(Target)
+	public StereoVideoIngestDevice(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		ShortName = "FilesystemLLD";
+		ShortName = "StereoVideoIngest";
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
@@ -28,15 +28,14 @@ public class FilesystemLiveLinkDevice : ModuleRules
 			"Media",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHub",
-			"LiveLinkFaceMetadata",
 			"ToolWidgets",
 			"Slate",
 			"SlateCore",
-			"StereoCameraMetadata",
 			"CaptureManagerTakeMetadata",
 			"CaptureManagerSettings",
 			"CoreUObject",
-			"UnrealEd"
+			"UnrealEd",
+			"VideoLiveLinkDeviceCommon"
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

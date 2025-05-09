@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MonoVideoLiveLinkDevice.h"
+#include "MonoVideoIngestDevice.h"
 
 #include "HAL/FileManager.h"
 #include "Settings/CaptureManagerSettings.h"
@@ -43,39 +43,39 @@ FMediaRWManager& GetMediaRWManager()
 
 }
 
-const UMonoVideoLiveLinkDeviceSettings* UMonoVideoLiveLinkDevice::GetSettings() const
+const UMonoVideoIngestDeviceSettings* UMonoVideoIngestDevice::GetSettings() const
 {
-	return GetDeviceSettings<UMonoVideoLiveLinkDeviceSettings>();
+	return GetDeviceSettings<UMonoVideoIngestDeviceSettings>();
 }
 
-TSubclassOf<ULiveLinkDeviceSettings> UMonoVideoLiveLinkDevice::GetSettingsClass() const
+TSubclassOf<ULiveLinkDeviceSettings> UMonoVideoIngestDevice::GetSettingsClass() const
 {
-	return UMonoVideoLiveLinkDeviceSettings::StaticClass();
+	return UMonoVideoIngestDeviceSettings::StaticClass();
 }
 
-FText UMonoVideoLiveLinkDevice::GetDisplayName() const
+FText UMonoVideoIngestDevice::GetDisplayName() const
 {
 	return FText::FromString(GetSettings()->DisplayName);
 }
 
-EDeviceHealth UMonoVideoLiveLinkDevice::GetDeviceHealth() const
+EDeviceHealth UMonoVideoIngestDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;
 }
 
-FText UMonoVideoLiveLinkDevice::GetHealthText() const
+FText UMonoVideoIngestDevice::GetHealthText() const
 {
 	return FText::FromString("Nominal");
 }
 
-void UMonoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+void UMonoVideoIngestDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::OnSettingChanged(InPropertyChangedEvent);
 
 	const FName& PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 
-	if (GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, TakeDirectory) == PropertyName
-		|| GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, VideoDiscoveryExpression) == PropertyName)
+	if (GET_MEMBER_NAME_CHECKED(UMonoVideoIngestDeviceSettings, TakeDirectory) == PropertyName
+		|| GET_MEMBER_NAME_CHECKED(UMonoVideoIngestDeviceSettings, VideoDiscoveryExpression) == PropertyName)
 	{
 		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 
@@ -91,7 +91,7 @@ void UMonoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InP
 	}
 }
 
-FString UMonoVideoLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
+FString UMonoVideoIngestDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
 	if (const FString* TakePath = FullTakePaths.Find(InTakeId))
 	{
@@ -101,7 +101,7 @@ FString UMonoVideoLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId In
 	return FString();
 }
 
-void UMonoVideoLiveLinkDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
+void UMonoVideoIngestDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
 	AsyncTask(ENamedThreads::AnyThread, [this,
 			  ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
@@ -120,7 +120,7 @@ void UMonoVideoLiveLinkDevice::RunConvertAndUploadTake(const UIngestCapability_P
 	});
 }
 
-void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+void UMonoVideoIngestDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	AsyncTask(ENamedThreads::AnyThread, [this, Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]
 	{
@@ -166,9 +166,9 @@ void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_U
 	});
 }
 
-ELiveLinkDeviceConnectionStatus UMonoVideoLiveLinkDevice::GetConnectionStatus_Implementation() const
+ELiveLinkDeviceConnectionStatus UMonoVideoIngestDevice::GetConnectionStatus_Implementation() const
 {
-	const UMonoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
+	const UMonoVideoIngestDeviceSettings* DeviceSettings = GetSettings();
 	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -179,19 +179,19 @@ ELiveLinkDeviceConnectionStatus UMonoVideoLiveLinkDevice::GetConnectionStatus_Im
 	return ELiveLinkDeviceConnectionStatus::Disconnected;
 }
 
-FString UMonoVideoLiveLinkDevice::GetHardwareId_Implementation() const
+FString UMonoVideoIngestDevice::GetHardwareId_Implementation() const
 {
 	return FPlatformMisc::GetDeviceId();
 }
 
-bool UMonoVideoLiveLinkDevice::SetHardwareId_Implementation(const FString& HardwareID)
+bool UMonoVideoIngestDevice::SetHardwareId_Implementation(const FString& HardwareID)
 {
 	return false;
 }
 
-bool UMonoVideoLiveLinkDevice::Connect_Implementation()
+bool UMonoVideoIngestDevice::Connect_Implementation()
 {
-	const UMonoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
+	const UMonoVideoIngestDeviceSettings* DeviceSettings = GetSettings();
 	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -203,20 +203,20 @@ bool UMonoVideoLiveLinkDevice::Connect_Implementation()
 	return false;
 }
 
-bool UMonoVideoLiveLinkDevice::Disconnect_Implementation()
+bool UMonoVideoIngestDevice::Disconnect_Implementation()
 {
 	SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 	return true;
 }
 
-bool UMonoVideoLiveLinkDevice::IsVideoFile(const FString& InFileNameWithExtension)
+bool UMonoVideoIngestDevice::IsVideoFile(const FString& InFileNameWithExtension)
 {
 	FString Extension = FPaths::GetExtension(InFileNameWithExtension);
 
 	return UE::MonoVideoLiveLinkDevice::Private::SupportedVideoFormats.Contains(Extension);
 }
 
-TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCurrentTakeFile) const
+TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurrentTakeFile) const
 {
 	using namespace UE::CaptureManager;
 

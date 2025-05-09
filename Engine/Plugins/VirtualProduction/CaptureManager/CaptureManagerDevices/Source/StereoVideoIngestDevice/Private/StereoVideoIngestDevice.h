@@ -14,16 +14,16 @@
 
 #include "BaseIngestLiveLinkDevice.h"
 
-#include "StereoVideoLiveLinkDevice.generated.h"
+#include "StereoVideoIngestDevice.generated.h"
 
 
 UCLASS(BlueprintType)
-class UStereoVideoLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
+class UStereoVideoIngestDeviceSettings : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
 
 public:
-	UStereoVideoLiveLinkDeviceSettings()
+	UStereoVideoIngestDeviceSettings()
 	{
 		VideoDiscoveryExpression = TEXT("<Auto>");
 		AudioDiscoveryExpression = TEXT("<Auto>");
@@ -87,17 +87,17 @@ public:
 
 
 UCLASS(BlueprintType, meta = (DisplayName = "Stereo Video Ingest", ToolTip = "Ingest subfolders containing pairs of video files as stereo takes"))
-class STEREOVIDEOLIVELINKDEVICE_API UStereoVideoLiveLinkDevice final : public UBaseIngestLiveLinkDevice
+class UStereoVideoIngestDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {
 	GENERATED_BODY()
 
 public:
-	UStereoVideoLiveLinkDevice() = default;
-	~UStereoVideoLiveLinkDevice() = default;
+	UStereoVideoIngestDevice() = default;
+	~UStereoVideoIngestDevice() = default;
 
 	UFUNCTION(BlueprintCallable, Category = "GenericArchiveDeviceSettings")
-	const UStereoVideoLiveLinkDeviceSettings* GetSettings() const;
+	const UStereoVideoIngestDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
@@ -160,8 +160,8 @@ private:
 
 	TOptional<FTakeWithComponents> ExtractTakeComponentsUsingTokens(FString ComponentPath, FString StoragePath, FString Format, ETakeComponentType ComponentType);
 	TOptional<FTakeWithComponents> ExtractTakeComponentsFromDirectoryStructure(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType);
-	void GroupFoundComponents(TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents>& TakesWithComponentsCandidates, FTakeWithComponents TakeWithComponents);
-	void ExtractTakeComponents(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType, FString Format, FString UnknownComponentName, TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents>& OutTakesWithComponentsCandidates);
+	void GroupFoundComponents(TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents>& TakesWithComponentsCandidates, FTakeWithComponents TakeWithComponents);
+	void ExtractTakeComponents(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType, FString Format, FString UnknownComponentName, TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents>& OutTakesWithComponentsCandidates);
 	TMap<FString, FTakeWithComponents> DiscoverTakes(FString StoragePath);
 	TOptional<FTakeMetadata> CreateTakeMetadata(const FTakeWithComponents & InTakesWithComponents) const;
 

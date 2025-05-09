@@ -4,4 +4,4 @@
 
 #include "Logging/LogMacros.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogGenericLiveLinkArchiveDevice, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogTakeArchiveIngestDevice, Log, All);

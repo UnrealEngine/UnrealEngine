@@ -18,7 +18,7 @@
 	"Hidden": true,
 	"Modules": [
 		{
-			"Name": "MonoVideoLiveLinkDevice",
+			"Name": "MonoVideoIngestDevice",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
@@ -28,12 +28,12 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "FilesystemLiveLinkDevice",
+			"Name": "TakeArchiveIngestDevice",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "StereoVideoLiveLinkDevice",
+			"Name": "StereoVideoIngestDevice",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},

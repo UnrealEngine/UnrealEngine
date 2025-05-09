@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "FilesystemLiveLinkDevice.h"
+#include "TakeArchiveIngestDevice.h"
 
 #include "HAL/FileManager.h"
 #include "Settings/CaptureManagerSettings.h"
 
-#include "Utils/GenericLiveLinkDeviceLog.h"
+#include "Utils/TakeArchiveIngestDeviceLog.h"
 
 #include "LiveLinkFaceMetadata.h"
 #include "StereoCameraMetadataParseUtils.h"
@@ -14,38 +14,38 @@
 #include "Utils/CaptureExtractTimecode.h"
 #include "Utils/ParseTakeUtils.h"
 
-DEFINE_LOG_CATEGORY(LogGenericLiveLinkArchiveDevice);
+DEFINE_LOG_CATEGORY(LogTakeArchiveIngestDevice);
 
-const UFilesystemLiveLinkDeviceSettings* UFilesystemLiveLinkDevice::GetSettings() const
+const UTakeArchiveIngestDeviceSettings* UTakeArchiveIngestDevice::GetSettings() const
 {
-	return GetDeviceSettings<UFilesystemLiveLinkDeviceSettings>();
+	return GetDeviceSettings<UTakeArchiveIngestDeviceSettings>();
 }
 
-TSubclassOf<ULiveLinkDeviceSettings> UFilesystemLiveLinkDevice::GetSettingsClass() const
+TSubclassOf<ULiveLinkDeviceSettings> UTakeArchiveIngestDevice::GetSettingsClass() const
 {
-	return UFilesystemLiveLinkDeviceSettings::StaticClass();
+	return UTakeArchiveIngestDeviceSettings::StaticClass();
 }
 
-FText UFilesystemLiveLinkDevice::GetDisplayName() const
+FText UTakeArchiveIngestDevice::GetDisplayName() const
 {
 	return FText::FromString(GetSettings()->DisplayName);
 }
 
-EDeviceHealth UFilesystemLiveLinkDevice::GetDeviceHealth() const
+EDeviceHealth UTakeArchiveIngestDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;
 }
 
-FText UFilesystemLiveLinkDevice::GetHealthText() const
+FText UTakeArchiveIngestDevice::GetHealthText() const
 {
 	return FText::FromString("Nominal");
 }
 
-void UFilesystemLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+void UTakeArchiveIngestDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::OnSettingChanged(InPropertyChangedEvent);
 
-	if (GET_MEMBER_NAME_CHECKED(UFilesystemLiveLinkDeviceSettings, TakeDirectory) == InPropertyChangedEvent.GetMemberPropertyName())
+	if (GET_MEMBER_NAME_CHECKED(UTakeArchiveIngestDeviceSettings, TakeDirectory) == InPropertyChangedEvent.GetMemberPropertyName())
 	{
 		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 
@@ -61,7 +61,7 @@ void UFilesystemLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& In
 	}
 }
 
-FString UFilesystemLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
+FString UTakeArchiveIngestDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
 	FString StoragePath = GetSettings()->TakeDirectory.Path;
 
@@ -73,7 +73,7 @@ FString UFilesystemLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId I
 	return FString();
 }
 
-void UFilesystemLiveLinkDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
+void UTakeArchiveIngestDevice::RunConvertAndUploadTake(const UIngestCapability_ProcessHandle* InProcessHandle, const UIngestCapability_Options* InIngestOptions)
 {
 	AsyncTask(ENamedThreads::AnyThread, [this,
 			  ProcessHandle = TStrongObjectPtr<const UIngestCapability_ProcessHandle>(InProcessHandle),
@@ -92,7 +92,7 @@ void UFilesystemLiveLinkDevice::RunConvertAndUploadTake(const UIngestCapability_
 	});
 }
 
-void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+void UTakeArchiveIngestDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	AsyncTask(ENamedThreads::AnyThread, [this, Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]()
 	{
@@ -140,9 +140,9 @@ void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_
 	});
 }
 
-ELiveLinkDeviceConnectionStatus UFilesystemLiveLinkDevice::GetConnectionStatus_Implementation() const
+ELiveLinkDeviceConnectionStatus UTakeArchiveIngestDevice::GetConnectionStatus_Implementation() const
 {
-	const UFilesystemLiveLinkDeviceSettings* DeviceSettings = GetSettings();
+	const UTakeArchiveIngestDeviceSettings* DeviceSettings = GetSettings();
 	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -153,19 +153,19 @@ ELiveLinkDeviceConnectionStatus UFilesystemLiveLinkDevice::GetConnectionStatus_I
 	return ELiveLinkDeviceConnectionStatus::Disconnected;
 }
 
-FString UFilesystemLiveLinkDevice::GetHardwareId_Implementation() const
+FString UTakeArchiveIngestDevice::GetHardwareId_Implementation() const
 {
 	return FPlatformMisc::GetDeviceId();
 }
 
-bool UFilesystemLiveLinkDevice::SetHardwareId_Implementation(const FString& HardwareID)
+bool UTakeArchiveIngestDevice::SetHardwareId_Implementation(const FString& HardwareID)
 {
 	return false;
 }
 
-bool UFilesystemLiveLinkDevice::Connect_Implementation()
+bool UTakeArchiveIngestDevice::Connect_Implementation()
 {
-	const UFilesystemLiveLinkDeviceSettings* DeviceSettings = GetSettings();
+	const UTakeArchiveIngestDeviceSettings* DeviceSettings = GetSettings();
 	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -177,13 +177,13 @@ bool UFilesystemLiveLinkDevice::Connect_Implementation()
 	return false;
 }
 
-bool UFilesystemLiveLinkDevice::Disconnect_Implementation()
+bool UTakeArchiveIngestDevice::Disconnect_Implementation()
 {
 	SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 	return true;
 }
 
-TOptional<FTakeMetadata> UFilesystemLiveLinkDevice::ReadTake(const FString& InCurrentTakeFile)
+TOptional<FTakeMetadata> UTakeArchiveIngestDevice::ReadTake(const FString& InCurrentTakeFile)
 {
 	using namespace UE::CaptureManager;
 
@@ -204,13 +204,13 @@ TOptional<FTakeMetadata> UFilesystemLiveLinkDevice::ReadTake(const FString& InCu
 								OriginName
 							});
 
-		UE_LOG(LogGenericLiveLinkArchiveDevice, Warning, TEXT("%s"), *Message);
+		UE_LOG(LogTakeArchiveIngestDevice, Warning, TEXT("%s"), *Message);
 
-		UE_LOG(LogGenericLiveLinkArchiveDevice, Display, TEXT("Checking backwards compatible take metadata formats"), *CurrentDirectory);
+		UE_LOG(LogTakeArchiveIngestDevice, Display, TEXT("Checking backwards compatible take metadata formats"), *CurrentDirectory);
 
 		TArray<FText> ValidationFailures;
 
-		UE_LOG(LogGenericLiveLinkArchiveDevice, Display, TEXT("Checking directory (%s) for pre UE 5.6 LiveLink take metadata format"), *CurrentDirectory);
+		UE_LOG(LogTakeArchiveIngestDevice, Display, TEXT("Checking directory (%s) for pre UE 5.6 LiveLink take metadata format"), *CurrentDirectory);
 		TOptional<FTakeMetadata> ParseOldMetadataResult = LiveLinkMetadata::ParseOldLiveLinkTakeMetadata(CurrentDirectory, ValidationFailures);
 
 		if (ParseOldMetadataResult.IsSet())
@@ -218,7 +218,7 @@ TOptional<FTakeMetadata> UFilesystemLiveLinkDevice::ReadTake(const FString& InCu
 			return ParseOldMetadataResult.GetValue();
 		}
 
-		UE_LOG(LogGenericLiveLinkArchiveDevice, Display, TEXT("Checking directory (%s) for pre UE 5.6 StereoCamera take metadata format"), *CurrentDirectory);
+		UE_LOG(LogTakeArchiveIngestDevice, Display, TEXT("Checking directory (%s) for pre UE 5.6 StereoCamera take metadata format"), *CurrentDirectory);
 		ParseOldMetadataResult = StereoCameraMetadata::ParseOldStereoCameraMetadata(CurrentDirectory, ValidationFailures);
 
 		if (ParseOldMetadataResult.IsSet())
@@ -226,7 +226,7 @@ TOptional<FTakeMetadata> UFilesystemLiveLinkDevice::ReadTake(const FString& InCu
 			return ParseOldMetadataResult.GetValue();
 		}
 
-		UE_LOG(LogGenericLiveLinkArchiveDevice, Error, TEXT("Failed to parse take metadata file: %s"), *CurrentDirectory);
+		UE_LOG(LogTakeArchiveIngestDevice, Error, TEXT("Failed to parse take metadata file: %s"), *CurrentDirectory);
 
 		return {};
 	}

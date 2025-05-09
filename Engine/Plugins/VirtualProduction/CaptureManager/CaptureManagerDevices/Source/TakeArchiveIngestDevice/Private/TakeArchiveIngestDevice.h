@@ -13,11 +13,11 @@
 
 #include "BaseIngestLiveLinkDevice.h"
 
-#include "FilesystemLiveLinkDevice.generated.h"
+#include "TakeArchiveIngestDevice.generated.h"
 
 
 UCLASS(BlueprintType)
-class UFilesystemLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
+class UTakeArchiveIngestDeviceSettings : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
 
@@ -32,14 +32,14 @@ public:
 
 
 UCLASS(BlueprintType, meta = (DisplayName = "Take Archive Ingest", ToolTip = "Ingest take archives (described by .cptake files) and legacy Capture Manager takes"))
-class UFilesystemLiveLinkDevice final : public UBaseIngestLiveLinkDevice
+class UTakeArchiveIngestDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "FilesystemDeviceSettings")
-	const UFilesystemLiveLinkDeviceSettings* GetSettings() const;
+	const UTakeArchiveIngestDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
