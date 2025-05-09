@@ -26,17 +26,17 @@ namespace UE::Dataflow
 
 		/**
 		* Create an new asset to be commited later ( when the terminal nodes are evaluated )
-		* The return UObject is an object own by the transient package
-		* When commited, the asset will be duplicated to a final package matching AssetPath
+		* When commited, the asset will be duplicated to a final package matching PersistentAssetPath
+		* @return an UObject owned by the transient package
 		*/
-		virtual UObject* AddAsset(const FString& AssetPath, const UClass* AssetClass) = 0;
+		virtual UObject* AddAsset(const FString& PersistentAssetPath, const UClass* AssetClass) = 0;
 
 		/**
-		* Commit the asset matching the AssetPath
-		* If such asset was added previously this will duplicate it and save it to a package matching AssetPath
-		* @return the newly created persistent asset corresponding to AssetPath
+		* Commit the asset matching the TransientAssetPath
+		* If such asset was added previously this will duplicate it and save it to a persistent package
+		* @return the newly created persistent UObject asset
 		*/
-		virtual UObject* CommitAsset(const FString& AssetPath) = 0;
+		virtual UObject* CommitAsset(const FString& TransientAssetPath) = 0;
 
 		/**
 		* Clear all assets from the store
@@ -51,18 +51,25 @@ namespace UE::Dataflow
 	public:
 		/**
 		* Create an new asset to be commited later ( when the terminal nodes are evaluated )
-		* The return UObject is an object own by the transient package
-		* When commited, the asset will be duplicated to a final package matching AssetPath
+		* When commited, the asset will be duplicated to a final package matching PersistentAssetPath
+		* @return an UObject owned by the transient package
 		*/
-		DATAFLOWCORE_API UObject* AddAsset(const FString& AssetPath, const UClass* AssetClass);
+		DATAFLOWCORE_API UObject* AddAsset(const FString& PersistentAssetPath, const UClass* AssetClass);
 
 		/**
-		* Commit the asset matching the AssetPath 
-		* If such asset was added previously this will duplicate it and save it to a package matching AssetPath
-		* @return the newly created persistent asset corresponding to AssetPath
+		* Commit the asset matching the TransientAssetPath 
+		* If such asset was added previously this will duplicate it and save it to a persistent package
+		* @return the newly created persistent UObject asset
 		*/
-		DATAFLOWCORE_API UObject* CommitAsset(const FString& AssetPath);
+		DATAFLOWCORE_API UObject* CommitAsset(const FString& TransientAssetPath);
 
+		/**
+		* Commit the asset matching the TransientAsset
+		* If such asset was added previously this will duplicate it and save it to a package matching AssetPath
+		* @return the newly created persistent UObject asset
+		*/
+		DATAFLOWCORE_API UObject* CommitAsset(const UObject* TransientAsset);
+		
 		/**
 		* Clear all assets from the store 
 		*/
@@ -74,7 +81,19 @@ namespace UE::Dataflow
 		//~ End FGCObject interface
 
 	private:
-		TMap<FString, TObjectPtr<UObject>> Assets;
+		struct FAssetData
+		{
+			FString				PersistentPath;
+			FString				TransientPath;
+			TObjectPtr<UObject> TransientAsset = nullptr;
+		};
+
+		const FAssetData* FindByTransientPath(const FString& TransientAssetPath) const;
+		const FAssetData* FindByTransientAsset(const UObject* TransientAsset) const;
+
+		UObject* CommitAsset(const FAssetData& AssetData);
+
+		TArray<FAssetData> AssetData;
 	};
 
 }
