@@ -2612,22 +2612,10 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				// Don't do material texture mip biasing in proxy card rendering
 				SharedView->MaterialTextureMipBias = 0;
 
-				SharedView->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>(); //TODO: remove?
-				// Overrides must be send to the view uniform buffer that is accessed by Substrate when BSDFs are sanitized for instance.
-				SharedView->CachedViewUniformShaderParameters->DiffuseOverrideParameter = Views[0].CachedViewUniformShaderParameters->DiffuseOverrideParameter;
-				SharedView->CachedViewUniformShaderParameters->RoughnessOverrideParameter = Views[0].CachedViewUniformShaderParameters->RoughnessOverrideParameter;
-				SharedView->CachedViewUniformShaderParameters->SpecularOverrideParameter = Views[0].CachedViewUniformShaderParameters->SpecularOverrideParameter;
-				SharedView->CachedViewUniformShaderParameters->NormalOverrideParameter = Views[0].CachedViewUniformShaderParameters->NormalOverrideParameter;
-				SharedView->CachedViewUniformShaderParameters->GameTime = Views[0].CachedViewUniformShaderParameters->GameTime;
-				SharedView->CachedViewUniformShaderParameters->RealTime = Views[0].CachedViewUniformShaderParameters->RealTime;
-				SharedView->CachedViewUniformShaderParameters->StateFrameIndex = Views[0].CachedViewUniformShaderParameters->StateFrameIndex;
-				SharedView->CachedViewUniformShaderParameters->StateFrameIndexMod8 = Views[0].CachedViewUniformShaderParameters->StateFrameIndexMod8;
-				SharedView->CachedViewUniformShaderParameters->GeneralPurposeTweak = Views[0].CachedViewUniformShaderParameters->GeneralPurposeTweak;
-				SharedView->CachedViewUniformShaderParameters->GeneralPurposeTweak2 = Views[0].CachedViewUniformShaderParameters->GeneralPurposeTweak2;
+				SharedView->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();
+				ViewParametersUtils::CopyViewParametersOnly(*SharedView->CachedViewUniformShaderParameters, *Views[0].CachedViewUniformShaderParameters);
 
-				// More textures and parameters needed by Substrate
-				SharedView->CachedViewUniformShaderParameters->bShadingEnergyConservation	= Views[0].CachedViewUniformShaderParameters->bShadingEnergyConservation;
-				SharedView->CachedViewUniformShaderParameters->bShadingEnergyPreservation	= Views[0].CachedViewUniformShaderParameters->bShadingEnergyPreservation;
+				// Resources needed by Substrate
 				SharedView->CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture;
 				SharedView->CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture= Views[0].CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture;
 				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture;
@@ -2638,26 +2626,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTexture		= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTexture;
 				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler;
 
-				// Copy atmospheric light data that could be used in emissive materials. Some setups apparently uses that to inject extra light bounce from atmospheric lights, accounting for atsmosphere transmittance.
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightDirection[0] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightDirection[0];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightDirection[1] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightDirection[1];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightIlluminanceOnGroundPostTransmittance[0] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightIlluminanceOnGroundPostTransmittance[0];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightIlluminanceOnGroundPostTransmittance[1] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightIlluminanceOnGroundPostTransmittance[1];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightIlluminanceOuterSpace[0] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightIlluminanceOuterSpace[0];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightIlluminanceOuterSpace[1] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightIlluminanceOuterSpace[1];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightDiscLuminance[0] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightDiscLuminance[0];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightDiscLuminance[1] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightDiscLuminance[1];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightDiscCosHalfApexAngle_PPTrans[0] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightDiscCosHalfApexAngle_PPTrans[0];
-				SharedView->CachedViewUniformShaderParameters->AtmosphereLightDiscCosHalfApexAngle_PPTrans[1] = Views[0].CachedViewUniformShaderParameters->AtmosphereLightDiscCosHalfApexAngle_PPTrans[1];
-				SharedView->CachedViewUniformShaderParameters->SkyViewLutSizeAndInvSize = Views[0].CachedViewUniformShaderParameters->SkyViewLutSizeAndInvSize;
-				SharedView->CachedViewUniformShaderParameters->SkyCameraTranslatedWorldOrigin = Views[0].CachedViewUniformShaderParameters->SkyCameraTranslatedWorldOrigin;
-				SharedView->CachedViewUniformShaderParameters->SkyPlanetTranslatedWorldCenterAndViewHeight = Views[0].CachedViewUniformShaderParameters->SkyPlanetTranslatedWorldCenterAndViewHeight;
-				SharedView->CachedViewUniformShaderParameters->SkyViewLutReferential = Views[0].CachedViewUniformShaderParameters->SkyViewLutReferential;
-				SharedView->CachedViewUniformShaderParameters->SkyAtmosphereSkyLuminanceFactor = Views[0].CachedViewUniformShaderParameters->SkyAtmosphereSkyLuminanceFactor;
-				SharedView->CachedViewUniformShaderParameters->SkyAtmospherePresentInScene = Views[0].CachedViewUniformShaderParameters->SkyAtmospherePresentInScene;
-				SharedView->CachedViewUniformShaderParameters->SkyAtmosphereHeightFogContribution = Views[0].CachedViewUniformShaderParameters->SkyAtmosphereHeightFogContribution;
-				SharedView->CachedViewUniformShaderParameters->SkyAtmosphereBottomRadiusKm = Views[0].CachedViewUniformShaderParameters->SkyAtmosphereBottomRadiusKm;
-				SharedView->CachedViewUniformShaderParameters->SkyAtmosphereTopRadiusKm = Views[0].CachedViewUniformShaderParameters->SkyAtmosphereTopRadiusKm;
+				// Copy atmospheric light resources that could be used in emissive materials. Some setups apparently uses that to inject extra light bounce from atmospheric lights, accounting for atsmosphere transmittance.
 				if (ShouldRenderSkyAtmosphere(Scene, SharedView->Family->EngineShowFlags))
 				{
 					if (FSkyAtmosphereRenderSceneInfo* SkyInfo = Scene->GetSkyAtmosphereSceneInfo())

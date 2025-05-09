@@ -1285,7 +1285,6 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 #undef VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW_EX
 #undef VIEW_UNIFORM_BUFFER_MEMBER_ARRAY
 #undef VIEW_UNIFORM_BUFFER_MEMBER_ARRAY_PER_VIEW
-#undef INSTANCED_VIEW_COUNT
 
 #define VIEW_UNIFORM_BUFFER_MEMBER(type, identifier) \
 	if ( CopyViewId == 0 ) \
@@ -1338,6 +1337,50 @@ namespace InstancedViewParametersUtils
 #undef VIEW_UNIFORM_BUFFER_MEMBER_EX
 #undef VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW_EX
 #undef VIEW_UNIFORM_BUFFER_MEMBER_ARRAY
+#undef VIEW_UNIFORM_BUFFER_MEMBER_ARRAY_PER_VIEW
+
+/** Copy of a base view uniform shader parameters structure into another. But only parameters, not resources, and not instanced views. */
+#define VIEW_UNIFORM_BUFFER_MEMBER(type, identifier) \
+	FMemory::Memcpy(&DstView.identifier, &SrcView.identifier, sizeof(type));
+
+#define VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(type, identifier) \
+	FMemory::Memcpy(&DstView.identifier, &SrcView.identifier, sizeof(type));
+
+#define VIEW_UNIFORM_BUFFER_MEMBER_EX(type, identifier, precision) \
+	FMemory::Memcpy(&DstView.identifier, &SrcView.identifier, sizeof(type));
+
+#define VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW_EX(type, identifier, precision) \
+	FMemory::Memcpy(&DstView.identifier, &SrcView.identifier, sizeof(type));
+
+#define VIEW_UNIFORM_BUFFER_MEMBER_ARRAY(type, identifier, dimension) \
+	for (uint32 ElementIndex = 0; ElementIndex < dimension; ElementIndex++) \
+	{ \
+		FMemory::Memcpy(&DstView.identifier[ElementIndex], &SrcView.identifier[ElementIndex], sizeof(type)); \
+	} \
+
+#define VIEW_UNIFORM_BUFFER_MEMBER_ARRAY_PER_VIEW(type, identifier, dimension) \
+	for (uint32 ElementIndex = 0; ElementIndex < dimension; ElementIndex++) \
+	{ \
+		FMemory::Memcpy(&DstView.identifier[ElementIndex], &SrcView.identifier[ElementIndex], sizeof(type)); \
+	} \
+
+namespace ViewParametersUtils
+{
+	// This only copy the base view, not any instanced view data.
+	static void CopyViewParametersOnly(FViewUniformShaderParameters& DstView, const FViewUniformShaderParameters& SrcView)
+	{
+		VIEW_UNIFORM_BUFFER_MEMBER_TABLE
+	}
+}
+
+#undef VIEW_UNIFORM_BUFFER_MEMBER
+#undef VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW
+#undef VIEW_UNIFORM_BUFFER_MEMBER_EX
+#undef VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW_EX
+#undef VIEW_UNIFORM_BUFFER_MEMBER_ARRAY
+#undef VIEW_UNIFORM_BUFFER_MEMBER_ARRAY_PER_VIEW
+
+#undef INSTANCED_VIEW_COUNT
 #undef VIEW_UNIFORM_BUFFER_MEMBER_TABLE
 
 BEGIN_SHADER_PARAMETER_STRUCT(FViewShaderParameters, )
