@@ -3065,9 +3065,15 @@ bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pa
                     qsWeights.push_back(alpha);
                     translation += alpha * (state->m->faceState->PatchTranslation(regionId) - faceTranslation);
                     scale += alpha * (state->m->faceState->PatchScale(regionId) - faceScale);
-                    if (state->m->faceState->HasPatchVertexDeltas(regionId))
+
+					if (state->m->faceState->HasPatchVertexDeltas(regionId))
                     {
-                        vertexDeltas += alpha * (state->m->faceState->PatchVertexDeltas(regionId) - initVertexDeltas);
+						float vertexDeltaScale = state->m->settings->GlobalVertexDeltaScale();
+						if (regionId < (int)state->m->settings->m->evaluationSettings.regionVertexDeltaScales.size())
+						{
+							vertexDeltaScale *= state->m->settings->m->evaluationSettings.regionVertexDeltaScales[regionId];
+						}
+                        vertexDeltas += alpha * (vertexDeltaScale * state->m->faceState->PatchVertexDeltas(regionId) - initVertexDeltas);
                     }
                     else
                     {

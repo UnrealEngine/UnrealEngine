@@ -965,6 +965,8 @@ void UMetaHumanCharacterEditorFaceBlendTool::AddMetaHumanCharacterPreset(UMetaHu
 	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> PresetState = Subsystem->CopyFaceState(MetaHumanCharacter);
 	PresetState->Deserialize(InCharacterPreset->GetFaceStateData());
+	FMetaHumanCharacterIdentity::FSettings Settings = PresetState->GetSettings();
+	Settings.SetGlobalVertexDeltaScale(MetaHumanCharacter->FaceEvaluationSettings.GlobalDelta);
 	if (PresetStates.Num() <= InItemIndex)
 	{
 		PresetStates.AddDefaulted(InItemIndex - PresetStates.Num() + 1);

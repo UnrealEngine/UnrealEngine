@@ -2196,11 +2196,11 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
                             {
                                 if ((vID < otherState->m->VertexDeltas.cols()) && (vID < state.m->VertexDeltas.cols()))
                                 {
-                                    VertexDeltas.col(vID) += weight * alpha * (otherState->m->VertexDeltas.col(vID) - state.m->VertexDeltas.col(vID));
+									VertexDeltas.col(vID) += weight * alpha * ((otherState->m->VertexDeltaScale * otherState->m->VertexDeltas.col(vID)) - state.m->VertexDeltas.col(vID));
                                 }
                                 else if (vID < otherState->m->VertexDeltas.cols())
                                 {
-                                    VertexDeltas.col(vID) += weight * alpha * (otherState->m->VertexDeltas.col(vID));
+                                    VertexDeltas.col(vID) += (weight * alpha * otherState->m->VertexDeltaScale) * (otherState->m->VertexDeltas.col(vID));
                                 }
                                 else
                                 {
