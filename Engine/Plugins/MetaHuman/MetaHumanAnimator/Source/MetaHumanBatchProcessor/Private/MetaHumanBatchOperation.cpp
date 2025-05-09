@@ -2,7 +2,6 @@
 
 #include "MetaHumanBatchOperation.h"
 #include "MetaHumanPerformance.h"
-#include "MetaHumanComponentUE.h"
 #include "MetaHumanPerformanceExportUtils.h"
 #include "MetaHumanBatchLog.h"
 #include "Pipeline/Pipeline.h"
@@ -21,95 +20,8 @@
 #include "ContentBrowserModule.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Components/SkeletalMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanBatchOperation"
-
-namespace UE::MetaHuman::Private
-{
-
-static void SetPerformanceVisualizationMeshFromMetaHuman(UBlueprint* InMetaHuman, UMetaHumanPerformance* OutPerformance)
-{
-	const bool bIsValidMetaHuman = IsValid(InMetaHuman);
-	check(bIsValidMetaHuman);
-
-	if (!bIsValidMetaHuman)
-	{
-		return;
-	}
-
-	const bool bIsValidMetaHumanClass = IsValid(InMetaHuman->GeneratedClass);
-	check(bIsValidMetaHumanClass);
-
-	if (!bIsValidMetaHumanClass)
-	{
-		return;
-	}
-
-	const bool bIsValidPerformance = IsValid(OutPerformance);
-	check(bIsValidPerformance);
-
-	if (!bIsValidPerformance)
-	{
-		return;
-	}
-
-	bool bInformEngineOfWorld = false;
-	bool bAddToRoot = false;
-	UWorld* TempWorld = UWorld::CreateWorld(EWorldType::Editor, bInformEngineOfWorld, MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("MetahumanExportUtilsSpawner")), GetTransientPackage(), bAddToRoot);
-	AActor* MetaHumanActor = nullptr;
-
-	if (IsValid(TempWorld))
-	{
-		FActorSpawnParameters SpawnInfo;
-		SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		SpawnInfo.bNoFail = true;
-		SpawnInfo.bTemporaryEditorActor = true;
-		SpawnInfo.ObjectFlags = RF_Transactional | RF_Standalone;
-
-		MetaHumanActor = TempWorld->SpawnActor<AActor>(InMetaHuman->GeneratedClass, SpawnInfo);
-	}
-
-	ON_SCOPE_EXIT
-	{
-		if (IsValid(MetaHumanActor))
-		{
-			MetaHumanActor->Destroy();
-		}
-
-		if (IsValid(TempWorld))
-		{
-			TempWorld->ClearWorldComponents();
-			TempWorld->CleanupWorld();
-		}
-	};
-
-	TInlineComponentArray<USkeletalMeshComponent*> Components{ MetaHumanActor };
-	USkeletalMeshComponent** FoundComponent = Components.FindByPredicate(
-		[](const USkeletalMeshComponent* Component)
-		{
-			return Component->GetFName() == TEXT("Face");
-		}
-	);
-
-	if (FoundComponent)
-	{
-		USkeletalMeshComponent* SkeletalMeshComponent = *FoundComponent;
-
-		if (IsValid(SkeletalMeshComponent))
-		{
-			USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
-
-			if (IsValid(SkeletalMesh))
-			{
-				// Assigned to a uproperty, safe to delete the actor
-				OutPerformance->VisualizationMesh = SkeletalMesh;
-			}
-		}
-	}
-}
-
-} // namespace UE::MetaHuman::Private 
 
 bool FMetaHumanBatchOperationContext::IsValid() const
 {
@@ -325,23 +237,18 @@ TObjectPtr<UMetaHumanPerformance> UMetaHumanBatchOperation::GetTransientPerforma
 
 void UMetaHumanBatchOperation::SetupPerformance(const FMetaHumanBatchOperationContext& InContext, TObjectPtr<USoundWave> InSoundWave, TObjectPtr<UMetaHumanPerformance> InPerformance)
 {
-	using namespace UE::MetaHuman::Private;
-
 	if (InPerformance)
 	{
-		InPerformance->VisualizationMesh = ExportSkeletalMesh;
+		USkeletalMesh* VisualizationMesh = ExportSkeletalMesh;
 
-		if (!InPerformance->VisualizationMesh && ExportSkeleton)
+		if (!VisualizationMesh && ExportSkeleton)
 		{
-			InPerformance->VisualizationMesh = ExportSkeleton->GetPreviewMesh(true);
-		}
-		else if (ExportMetaHuman)
-		{
-			SetPerformanceVisualizationMeshFromMetaHuman(ExportMetaHuman, InPerformance);
+			VisualizationMesh = ExportSkeleton->GetPreviewMesh(true);
 		}
 
 		InPerformance->InputType = EDataInputType::Audio;
 		InPerformance->Audio = InSoundWave;
+		InPerformance->VisualizationMesh = VisualizationMesh;
 		InPerformance->bGenerateBlinks = InContext.bGenerateBlinks;
 		InPerformance->bDownmixChannels = InContext.bMixAudioChannels;
 		InPerformance->AudioChannelIndex = InContext.AudioChannelIndex;
@@ -373,13 +280,6 @@ bool UMetaHumanBatchOperation::ProcessPerformanceAsset(const FMetaHumanBatchOper
 		return false;
 	}
 
-	// A visualization mesh is required to transform the head pose.
-	if (!IsValid(InPerformance->VisualizationMesh))
-	{
-		UE_LOG(LogMetaHumanBatch, Error, TEXT("Unable to process performance, could not find a visualization mesh. Please make sure you select one or a metahuman for your export: %s"), *AssetName);
-		return false;
-	}
-
 	// Set up custom pipeline for processing speech to face
 	// Note we are using a custom pipeline so we can run the processing in an async thread and keeping ticking progress on the UI to keep it responsive
 	TSharedPtr<UE::MetaHuman::Pipeline::FPipeline> Speech2FacePipeline = MakeShared<UE::MetaHuman::Pipeline::FPipeline>();
@@ -407,14 +307,8 @@ bool UMetaHumanBatchOperation::ProcessPerformanceAsset(const FMetaHumanBatchOper
 			FFrameAnimationData& AnimationFrame = InPerformance->AnimationData[FrameNumber];
 			AnimationFrame = InPipelineData->MoveData<FFrameAnimationData>("SpeechToAnimNode.Animation Out");
 
-			FTransform NewPose;
-			const bool bNewPoseIsOK = InPerformance->TransformToVisualizationMeshReferenceBone(AnimationFrame.Pose, NewPose);
-			check(bNewPoseIsOK);
-
-			if (bNewPoseIsOK)
-			{
-				AnimationFrame.Pose = NewPose;
-			}
+			FTransform TransformedPose = InPerformance->AudioDrivenHeadPoseTransform(AnimationFrame.Pose);
+			AnimationFrame.Pose = TransformedPose;
 		}
 	);
 

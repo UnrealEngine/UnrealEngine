@@ -19,4 +19,5 @@ public:
 	static FTransform BoneToMesh(const FTransform& InTransform);
 
 	static FTransform HeadToRoot(const FTransform& InTransform);
+	static FTransform RootToHead(const FTransform& InTransform);
 };

@@ -831,7 +831,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		NewLevelSequence = CreateAssetWithDialog<ULevelSequence>(InExportSettings->AssetName, InExportSettings->PackagePath, *LevelSequenceFactory, LOCTEXT("SaveLevelSequenceAssetDialogTitle", "Save Level Sequence As"), bUseExisting);
 		if (NewLevelSequence == nullptr)
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to crate new Level Sequence named '%s'"), *(InExportSettings->PackagePath / InExportSettings->AssetName))
+			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create new Level Sequence named '%s'"), *(InExportSettings->PackagePath / InExportSettings->AssetName))
 			return nullptr;
 		}
 
@@ -1732,33 +1732,41 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 	URigHierarchy* RigHierarchy = RecordControlRig->GetHierarchy();
 	check(RigHierarchy);
 
-	USkeletalMesh* PreviewSkelMesh = InPerformance->GetVisualizationMesh();
-
 	FTransform HeadPose;
 	if (AnimationFrame.Pose.IsValid())
 	{
-		FTransform HeadBoneInitialTransform;
-		if (!PreviewSkelMesh)
+		if (InPerformance->InputType == EDataInputType::Audio)
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find Skeleton. Head Movement export will be disabled."));
-		}
-		else if (GetBoneGlobalTransform(PreviewSkelMesh->GetSkeleton(), HeadBoneName, HeadBoneInitialTransform))
-		{
-			const FTransform HeadBoneInitialTransformInverse = HeadBoneInitialTransform.Inverse();
-
-			// Apply the visualization height offset to the Pose of the current animation frame
-			FTransform RootTransform = AnimationFrame.Pose * FTransform(InVisualizeMeshHeightOffset);
-
-			// Make the head pose relative to the reference transform so we get a delta transform
-			// that can be used for the head control curves in Control Rig
-			RootTransform.SetToRelativeTransform(InReferenceFrameRootPose);
-
-			// Finally make animation pose relative to the head bone
-			HeadPose = HeadBoneInitialTransform * RootTransform * HeadBoneInitialTransformInverse;
+			FTransform HeadPoseAtHeadBone = InPerformance->AudioDrivenHeadPoseTransformInverse(AnimationFrame.Pose);
+			HeadPose = HeadPoseAtHeadBone * FTransform(InVisualizeMeshHeightOffset);
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find head bone in Skeleton '%s'. Head Movement export will be disabled."), *PreviewSkelMesh->GetSkeleton()->GetName());
+			USkeletalMesh* PreviewSkelMesh = InPerformance->GetVisualizationMesh();
+			FTransform HeadBoneInitialTransform;
+
+			if (!PreviewSkelMesh)
+			{
+				UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find Skeleton. Head Movement export will be disabled."));
+			}
+			else if (GetBoneGlobalTransform(PreviewSkelMesh->GetSkeleton(), HeadBoneName, HeadBoneInitialTransform))
+			{
+				const FTransform HeadBoneInitialTransformInverse = HeadBoneInitialTransform.Inverse();
+
+				// Apply the visualization height offset to the Pose of the current animation frame
+				FTransform RootTransform = AnimationFrame.Pose * FTransform(InVisualizeMeshHeightOffset);
+
+				// Make the head pose relative to the reference transform so we get a delta transform
+				// that can be used for the head control curves in Control Rig
+				RootTransform.SetToRelativeTransform(InReferenceFrameRootPose);
+
+				// Finally make animation pose relative to the head bone
+				HeadPose = HeadBoneInitialTransform * RootTransform * HeadBoneInitialTransformInverse;
+			}
+			else
+			{
+				UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find head bone in Skeleton '%s'. Head Movement export will be disabled."), *PreviewSkelMesh->GetSkeleton()->GetName());
+			}
 		}
 	}
 
@@ -2064,15 +2072,24 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 
 			// Always export the head movement curves but disable the switch that triggers the movement if the user request to do so
 
-			// Apply the pose offset to the Pose of the current animation frame
-			FTransform RootTransform = FrameAnimData.Pose;
+			FTransform HeadPose;
 
-			// Make the head pose relative to the neutral frame head pose so we get a delta transform
-			// that can be used for the head control curves in Control Rig
-			RootTransform.SetToRelativeTransform(ReferenceFrameRootPose);
+			if (InPerformance->InputType == EDataInputType::Audio)
+			{
+				HeadPose = InPerformance->AudioDrivenHeadPoseTransformInverse(FrameAnimData.Pose);
+			}
+			else
+			{
+				// Apply the pose offset to the Pose of the current animation frame
+				FTransform RootTransform = FrameAnimData.Pose;
 
-			// Finally make animation pose relative to the head bone
-			const FTransform HeadPose = HeadBoneInitialTransform * RootTransform * HeadBoneInitialTransformInverse; 
+				// Make the head pose relative to the neutral frame head pose so we get a delta transform
+				// that can be used for the head control curves in Control Rig
+				RootTransform.SetToRelativeTransform(ReferenceFrameRootPose);
+
+				// Finally make animation pose relative to the head bone
+				HeadPose = HeadBoneInitialTransform * RootTransform * HeadBoneInitialTransformInverse;
+			}
 
 			// Retrieve the names of all the curves in the skeleton
 			TArray<FName> SkeletonCurveNames;

@@ -76,38 +76,39 @@ TSet<FString> GetMouthOnlyRawControls()
 
 FTransform GetHeadPoseTransformFromRawControls(const TMap<FString, float>& InAnimationData)
 {
-	const float* Pitch = InAnimationData.Find(TEXT("mha_head_ik_ctrl.ry"));
-	check(Pitch);
+	const float* Rx = InAnimationData.Find(TEXT("mha_head_ik_ctrl.rx"));
+	check(Rx);
 
-	const float* Roll = InAnimationData.Find(TEXT("mha_head_ik_ctrl.rx"));
-	check(Roll);
+	const float* Ry = InAnimationData.Find(TEXT("mha_head_ik_ctrl.ry"));
+	check(Ry);
 
-	const float* Yaw = InAnimationData.Find(TEXT("mha_head_ik_ctrl.rz"));
-	check(Yaw);
+	const float* Rz = InAnimationData.Find(TEXT("mha_head_ik_ctrl.rz"));
+	check(Rz);
 
-	const float* X = InAnimationData.Find(TEXT("mha_head_ik_ctrl.tx"));
-	check(X);
+	const float* Tx = InAnimationData.Find(TEXT("mha_head_ik_ctrl.tx"));
+	check(Tx);
 
-	const float* Y = InAnimationData.Find(TEXT("mha_head_ik_ctrl.ty"));
-	check(Y);
+	const float* Ty = InAnimationData.Find(TEXT("mha_head_ik_ctrl.ty"));
+	check(Ty);
 
-	const float* Z = InAnimationData.Find(TEXT("mha_head_ik_ctrl.tz"));
-	check(Z);
+	const float* Tz = InAnimationData.Find(TEXT("mha_head_ik_ctrl.tz"));
+	check(Tz);
 
-	if (Pitch && Roll && Yaw && X && Y && Z)
+	if (Rx && Ry && Rz && Tx && Ty && Tz)
 	{
+		// We need to account for differences between the model and UE coordinate systems
+
 		FRotator Rotator;
-		Rotator.Pitch = *Pitch;
-		Rotator.Roll = *Roll;
-		Rotator.Yaw = *Yaw;
+		Rotator.Roll = *Rx;
+		Rotator.Pitch = *Ry * -1.0;
+		Rotator.Yaw = *Rz * -1.0;
 
 		FVector Translation;
-		Translation.X = *X;
-		Translation.Y = *Y;
-		Translation.Z = *Z;
+		Translation.X = *Tx;
+		Translation.Y = *Ty * -1.0;
+		Translation.Z = *Tz;
 
-		// 90 degree rotation here seems to be required here to have the face pointing the right way in the viewport. 
-		FTransform HeadPoseTransform = FTransform(FRotator(0, 90, 0)) * FTransform(Rotator, Translation);
+		FTransform HeadPoseTransform = FTransform(Rotator, Translation);
 		return HeadPoseTransform;
 	}
 

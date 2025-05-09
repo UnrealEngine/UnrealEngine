@@ -70,3 +70,8 @@ FTransform FMetaHumanHeadTransform::HeadToRoot(const FTransform& InTransform)
 {
 	return FTransform(-HeadBonePosition) * InTransform;
 }
+
+FTransform FMetaHumanHeadTransform::RootToHead(const FTransform& InTransform)
+{
+	return FTransform(HeadBonePosition) * InTransform;
+}

@@ -1957,14 +1957,8 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 		}
 		else if (InputType == EDataInputType::Audio)
 		{
-			FTransform NewPose;
-			const bool bNewPoseIsOK = TransformToVisualizationMeshReferenceBone(AnimationFrame.Pose, NewPose);
-			check(bNewPoseIsOK);
-
-			if (bNewPoseIsOK)
-			{
-				AnimationFrame.Pose = NewPose;
-			}
+			FTransform TransformedPose = AudioDrivenHeadPoseTransform(AnimationFrame.Pose);
+			AnimationFrame.Pose = TransformedPose;
 		}
 
 		// if first valid frame, get the estimated scale from the estimated scale pin
@@ -2620,14 +2614,18 @@ void UMetaHumanPerformance::EstimateFocalLengthProcessComplete(TSharedPtr<UE::Me
 	}
 }
 
-bool UMetaHumanPerformance::TransformToVisualizationMeshReferenceBone(const FTransform& InTransform, FTransform& OutTransform) const
+FTransform UMetaHumanPerformance::AudioDrivenHeadPoseTransform(const FTransform& InHeadBonePose) const
 {
-	OutTransform = FMetaHumanHeadTransform::HeadToRoot(InTransform);
+	FTransform RootBonePose = FMetaHumanHeadTransform::HeadToRoot(InHeadBonePose);
+	RootBonePose *= AudioDrivenAnimationViewportTransform;
+	return RootBonePose;
+}
 
-	// Push back for the viewport
-	OutTransform *= FTransform(FVector(40.0, 0.0, 0.0));
-
-	return true;
+FTransform UMetaHumanPerformance::AudioDrivenHeadPoseTransformInverse(const FTransform& InRootBonePose) const
+{
+	FTransform RootBonePose = InRootBonePose* AudioDrivenAnimationViewportTransform.Inverse();
+	FTransform HeadBonePose = FMetaHumanHeadTransform::RootToHead(RootBonePose);
+	return HeadBonePose;
 }
 
 #undef LOCTEXT_NAMESPACE

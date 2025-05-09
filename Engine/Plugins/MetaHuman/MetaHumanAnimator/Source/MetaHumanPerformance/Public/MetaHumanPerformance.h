@@ -430,12 +430,8 @@ public:
 	/** Estimate the focal length of the footage */
 	bool EstimateFocalLength(FString &OutErrorMessage);
 
-	/** 
-	* @brief Shifts a transform to set its origin at the reference point for the visualization mesh.
-	*
-	* @returns true if a valid transform could be determined, false otherwise.
-	*/
-	UE_INTERNAL bool TransformToVisualizationMeshReferenceBone(const FTransform& InTranform, FTransform& OutTransform) const;
+	UE_INTERNAL FTransform AudioDrivenHeadPoseTransform(const FTransform& InHeadBonePose) const;
+	UE_INTERNAL FTransform AudioDrivenHeadPoseTransformInverse(const FTransform& InRootBonePose) const;
 
 private:
 #if WITH_EDITOR
@@ -526,4 +522,7 @@ private:
 	bool bEstimateFocalLengthOK = false;
 	void EstimateFocalLengthFrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 	void EstimateFocalLengthProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
+
+	// Rotation and push back needed so things appear correctly in the viewport
+	const FTransform AudioDrivenAnimationViewportTransform = FTransform(FRotator(0, 90, 0), FVector(40.0, 0.0, 0.0));
 };
