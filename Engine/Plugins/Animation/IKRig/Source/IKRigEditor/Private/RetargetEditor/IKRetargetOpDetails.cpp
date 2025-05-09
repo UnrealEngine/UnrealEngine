@@ -36,7 +36,7 @@ bool FIKRetargetOpBaseSettingsCustomization::LoadAndValidateStructToCustomize(
 
 	FIKRetargetOpSettingsBase* SettingsBeingCustomized = static_cast<FIKRetargetOpSettingsBase*>(StructMemory);
 	OpName = SettingsBeingCustomized->OwningOpName;
-	if (!ensure(OpName != NAME_None))
+	if (OpName == NAME_None)
 	{
 		return false;
 	}

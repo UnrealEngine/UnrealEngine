@@ -30,7 +30,10 @@ void FRetargetOpProfile::CopyFromOtherOpProfile(const FRetargetOpProfile& OtherO
 
 bool FRetargetOpProfile::CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopyOpSettingsContext InApplyContext) const
 {
-	const FIKRetargetOpSettingsBase& OpSettingsFromProfile = SettingsToApply.Get<FIKRetargetOpSettingsBase>();
+	if (!SettingsToApply.IsValid())
+	{
+		return false; // no settings stored in the op profile
+	}
 	
 	FIKRetargetOpBase* Op = InOutOpStruct.GetMutablePtr<FIKRetargetOpBase>();
 	if (Op->GetSettingsType() != SettingsToApply.GetScriptStruct())
@@ -38,6 +41,7 @@ bool FRetargetOpProfile::CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopy
 		return false; // settings were wrong type
 	}
 
+	const FIKRetargetOpSettingsBase& OpSettingsFromProfile = SettingsToApply.Get<FIKRetargetOpSettingsBase>();
 	switch (InApplyContext)
 	{
 		case ECopyOpSettingsContext::Runtime:
