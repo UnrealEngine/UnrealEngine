@@ -7,7 +7,6 @@
 #include "RHICommandList.h"
 #include "RHIUniformBufferLayoutInitializer.h"
 #include "Stats/Stats.h"
-#include "TextureProfiler.h"
 #include "RHIGlobals.h"
 
 UE::TConsumeAllMpmcQueue<FRHIResource*> PendingDeletes;
@@ -131,10 +130,6 @@ FRHITexture::FRHITexture(const FRHITextureCreateDesc& InDesc)
 void FRHITexture::SetName(FName InName)
 {
 	Name = InName;
-
-#if TEXTURE_PROFILER_ENABLED
-	FTextureProfiler::Get()->UpdateTextureName(this);
-#endif
 }
 
 const TCHAR* FRHIViewDesc::GetBufferTypeString(FRHIViewDesc::EBufferType BufferType)

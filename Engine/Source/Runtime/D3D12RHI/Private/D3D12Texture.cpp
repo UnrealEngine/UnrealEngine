@@ -6,7 +6,6 @@
 
 #include "D3D12Texture.h"
 #include "D3D12RHIPrivate.h"
-#include "TextureProfiler.h"
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "RHIUtilities.h"
 #include "HAL/LowLevelMemStats.h"
@@ -73,17 +72,6 @@ static TStatId GetD3D12StatEnum(const FD3D12ResourceDesc& ResourceDesc)
 
 void FD3D12TextureStats::UpdateD3D12TextureStats(FD3D12Texture& Texture, const FD3D12ResourceDesc& ResourceDesc, const FRHITextureDesc& TextureDesc, uint64 TextureSize, bool bNewTexture, bool bAllocating)
 {
-#if TEXTURE_PROFILER_ENABLED
-	if (!bNewTexture
-		&& !Texture.ResourceLocation.IsTransient() 
-		&& !EnumHasAnyFlags(TextureDesc.Flags, ETextureCreateFlags::Virtual)
-		&& !Texture.ResourceLocation.IsAliased())
-	{
-		const uint64 SafeSize = bAllocating ? TextureSize : 0;
-		FTextureProfiler::Get()->UpdateTextureAllocation(&Texture, SafeSize, ResourceDesc.Alignment, 0);
-	}
-#endif
-
 	if (TextureSize == 0)
 	{
 		return;
@@ -165,15 +153,7 @@ void FD3D12TextureStats::D3D12TextureAllocated(FD3D12Texture& Texture)
 			const uint64 TextureSize = Texture.ResourceLocation.GetSize();
 			const bool bNewTexture = true;
 			UpdateD3D12TextureStats(Texture, ResourceDesc, TextureDesc, TextureSize, bNewTexture, true);
-
-#if TEXTURE_PROFILER_ENABLED
-			if (!Texture.ResourceLocation.IsAliased())
-			{
-				FTextureProfiler::Get()->AddTextureAllocation(&Texture, TextureSize, ResourceDesc.Alignment, 0);
-			}
-#endif
 		}
-
 	}
 }
 
@@ -193,13 +173,6 @@ void FD3D12TextureStats::D3D12TextureDeleted(FD3D12Texture& Texture)
 
 			const bool bNewTexture = false;
 			UpdateD3D12TextureStats(Texture, ResourceDesc, TextureDesc, TextureSize, bNewTexture, false);
-
-#if TEXTURE_PROFILER_ENABLED
-			if (!EnumHasAnyFlags(TextureDesc.Flags, ETextureCreateFlags::Virtual) && !Texture.ResourceLocation.IsAliased())
-			{
-				FTextureProfiler::Get()->RemoveTextureAllocation(&Texture);
-			}
-#endif
 		}
 	}
 }
@@ -2803,19 +2776,6 @@ void FD3D12DynamicRHI::RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FR
 
 	// Also set on RHI object
 	TextureRHI->SetName(Name);
-
-#if TEXTURE_PROFILER_ENABLED
-
-	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(TextureRHI);
-	
-	if (!EnumHasAnyFlags(TextureRHI->GetFlags(), TexCreate_Virtual)
-		&& !D3D12Texture->ResourceLocation.IsTransient()
-		&& !D3D12Texture->ResourceLocation.IsAliased())
-	{
-		FTextureProfiler::Get()->UpdateTextureName(TextureRHI);
-	}
-	
-#endif
 }
 
 FD3D12Texture* FD3D12DynamicRHI::CreateTextureFromResource(bool bTextureArray, bool bCubeTexture, EPixelFormat Format, ETextureCreateFlags TexCreateFlags, const FClearValueBinding& ClearValueBinding, ID3D12Resource* Resource)

@@ -17,7 +17,6 @@
 #include "PipelineStateCache.h"
 #include "RHI.h"
 #include "RHIFwd.h"
-#include "TextureProfiler.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHICommandList.h"
 #include "RHIImmutableSamplerState.h"
@@ -347,10 +346,6 @@ void RHIInit(bool bHasEditorToken)
 				FGenericCrashContext::SetEngineData(TEXT("RHI.FeatureLevel"), FeatureLevelString);
 				FGenericCrashContext::SetEngineData(TEXT("RHI.GPUVendor"), RHIVendorIdToString());
 				FGenericCrashContext::SetEngineData(TEXT("RHI.DeviceId"), FString::Printf(TEXT("%04X"), GRHIDeviceId));
-
-#if TEXTURE_PROFILER_ENABLED
-				FTextureProfiler::Get()->Init();
-#endif
 			}
 #if PLATFORM_ALLOW_NULL_RHI
 			else
