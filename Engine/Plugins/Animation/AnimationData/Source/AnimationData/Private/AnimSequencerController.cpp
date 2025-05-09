@@ -2257,18 +2257,59 @@ void UAnimSequencerController::UpdateWithSkeleton(USkeleton* TargetSkeleton, boo
 	{
 		OpenBracket(LOCTEXT("SettingNewskeleton", "Updating Skeleton for Animation Data Model"), bShouldTransact);
 		{
-			// (re-)generate the rig hierarchy
-			Model->InitializeFKControlRig(CastChecked<UFKControlRig>(Model->GetControlRig()), TargetSkeleton);
+			// Work out if any work has to be performed.
+			TArray<FName> BonesToBeRemoved;
+			TArray<FName> CurvesToBeRemoved;
 
-			// Remove any bone tracks that do not exist in the new hierarchy
-			RemoveBoneTracksMissingFromSkeleton(TargetSkeleton, bShouldTransact);
+			if(TargetSkeleton)
+			{
+			    const FReferenceSkeleton& ReferenceSkeleton = TargetSkeleton->GetReferenceSkeleton();
+			    IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
+			    if (UMovieSceneControlRigParameterSection* Section = Model->GetFKControlRigSection())
+			    {
+				    const TArray<FTransformParameterNameAndCurves>& BoneTrackCurves = Section->GetTransformParameterNamesAndCurves();
+				    for (const FTransformParameterNameAndCurves& BoneCurve : BoneTrackCurves)
+				    {
+					    const FName ExpectedBoneName = UFKControlRig::GetControlTargetName(BoneCurve.ParameterName, ERigElementType::Bone);
+					    
+					    if (ReferenceSkeleton.FindBoneIndex(ExpectedBoneName) == INDEX_NONE)
+					    {
+						    // Bone no longer exists on skeleton
+						    BonesToBeRemoved.Add(ExpectedBoneName);
+					    }
+				    }
 
-			// Remove any control/curves which were created in InitializeFKControlRig which are no longer keyed
-			RemoveUnusedControlsAndCurves();		
+				    TArray<FName> SkeletonCurveNames;
+				    TargetSkeleton->GetCurveMetaDataNames(SkeletonCurveNames);
 
-			// Forcefully re-generate legacy data structures
-			Model->RegenerateLegacyCurveData();
+				    const TArray<FScalarParameterNameAndCurve>& SectionCurves = Section->GetScalarParameterNamesAndCurves();
+				    for (const FScalarParameterNameAndCurve& SectionCurve : SectionCurves)
+				    {
+					    const FName ExpectedCurveName = UFKControlRig::GetControlTargetName(SectionCurve.ParameterName, ERigElementType::Curve);
+					    if (!SkeletonCurveNames.Contains(ExpectedCurveName))
+					    {
+						    // Curve no longer exists on skeleton
+						    CurvesToBeRemoved.Add(ExpectedCurveName);
+					    }
+				    }
+			    }
+			}
 
+			if (BonesToBeRemoved.Num() || CurvesToBeRemoved.Num())
+			{
+				// (re-)generate the rig hierarchy
+				Model->InitializeFKControlRig(CastChecked<UFKControlRig>(Model->GetControlRig()), TargetSkeleton, true);
+				
+				// Remove any bone tracks that do not exist in the new hierarchy
+				RemoveBoneTracksMissingFromSkeleton(TargetSkeleton, bShouldTransact);
+
+				// Remove any control/curves which were created in InitializeFKControlRig which are no longer keyed
+				RemoveUnusedControlsAndCurves();
+
+				// Forcefully re-generate legacy data structures
+				Model->RegenerateLegacyCurveData();
+			}
+			
 			// Notify of skeleton change
 			Model->GetNotifier().Notify(EAnimDataModelNotifyType::SkeletonChanged);
 		}
