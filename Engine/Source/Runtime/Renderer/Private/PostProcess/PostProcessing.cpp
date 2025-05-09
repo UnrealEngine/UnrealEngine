@@ -771,7 +771,7 @@ void AddPostProcessingPasses(
 
 		PassSequence.Finalize();
 
-		const bool bLensFlareEnabled = IsLensFlaresEnabled(View) && !bVisualizeTSR;
+		const bool bLensFlareEnabled = bBloomEnabled && IsLensFlaresEnabled(View);
 		const bool bFFTBloomEnabled = bBloomEnabled && IsFFTBloomEnabled(View);
 
 		const bool bBasicEyeAdaptationEnabled = bEyeAdaptationEnabled && (AutoExposureMethod == EAutoExposureMethod::AEM_Basic);
@@ -786,7 +786,7 @@ void AddPostProcessingPasses(
 		const bool bProduceSceneColorChain = (
 			bBasicEyeAdaptationEnabled ||
 			(bBloomEnabled && !bFFTBloomEnabled) ||
-			bLensFlareEnabled ||
+			(bLensFlareEnabled && bFFTBloomEnabled) ||
 			bLocalExposureBlurredLum);
 		extern int32 GSSRHalfResSceneColor;
 		const bool bNeedBeforeBloomHalfRes    = (!bProcessQuarterResolution && !bProcessEighthResolution) || (bFFTBloomEnabled && FFTBloomResolutionFraction > 0.25f && FFTBloomResolutionFraction <= 0.5f) || (ReflectionsMethod == EReflectionsMethod::SSR && !View.bStatePrevViewInfoIsReadOnly && GSSRHalfResSceneColor);
@@ -1281,95 +1281,99 @@ void AddPostProcessingPasses(
 
 		FScreenPassTexture Bloom;
 		FRDGBufferRef SceneColorApplyParameters = nullptr;
+		if (bBloomEnabled)
 		{
-			const FTextureDownsampleChain* LensFlareSceneDownsampleChain = &SceneDownsampleChain;
+			const FTextureDownsampleChain* LensFlareSceneDownsampleChain;
 
 			FTextureDownsampleChain BloomDownsampleChain;
 
-			if (bBloomEnabled)
+			if (bFFTBloomEnabled)
 			{
-				if (bFFTBloomEnabled)
+				LensFlareSceneDownsampleChain = &SceneDownsampleChain;
+
+				float InputResolutionFraction;
+				FScreenPassTextureSlice InputSceneColor;
+
+				if (FFTBloomResolutionFraction <= 0.125f)
 				{
-					float InputResolutionFraction;
-					FScreenPassTextureSlice InputSceneColor;
-
-					if (FFTBloomResolutionFraction <= 0.125f)
-					{
-						InputSceneColor = EighthResSceneColor;
-						InputResolutionFraction = 0.125f;
-					}
-					else if (FFTBloomResolutionFraction <= 0.25f)
-					{
-						InputSceneColor = QuarterResSceneColor;
-						InputResolutionFraction = 0.25f;
-					}
-					else if (FFTBloomResolutionFraction <= 0.5f)
-					{
-						InputSceneColor = HalfResSceneColor;
-						InputResolutionFraction = 0.5f;
-					}
-					else
-					{
-						InputSceneColor = SceneColorSlice;
-						InputResolutionFraction = 1.0f;
-					}
-
-					FFFTBloomOutput Outputs = AddFFTBloomPass(
-						GraphBuilder,
-						View,
-						InputSceneColor,
-						InputResolutionFraction,
-						EyeAdaptationParameters,
-						EyeAdaptationBuffer,
-						LocalExposureParameters,
-						CVarBloomApplyLocalExposure.GetValueOnRenderThread() ? LocalExposureBilateralGridTexture : nullptr,
-						LocalExposureBlurredLogLumTexture);
-
-					Bloom = Outputs.BloomTexture;
-					SceneColorApplyParameters = Outputs.SceneColorApplyParameters;
+					InputSceneColor = EighthResSceneColor;
+					InputResolutionFraction = 0.125f;
+				}
+				else if (FFTBloomResolutionFraction <= 0.25f)
+				{
+					InputSceneColor = QuarterResSceneColor;
+					InputResolutionFraction = 0.25f;
+				}
+				else if (FFTBloomResolutionFraction <= 0.5f)
+				{
+					InputSceneColor = HalfResSceneColor;
+					InputResolutionFraction = 0.5f;
 				}
 				else
 				{
-					const bool bApplyLocalExposureToBloom =
-						CVarBloomApplyLocalExposure.GetValueOnRenderThread()
-						&& View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral
-						&& LocalExposureBilateralGridTexture != nullptr;
+					InputSceneColor = SceneColorSlice;
+					InputResolutionFraction = 1.0f;
+				}
 
-					const bool bBloomSetupRequiredEnabled = View.FinalPostProcessSettings.BloomThreshold > -1.0f || bApplyLocalExposureToBloom;
+				FFFTBloomOutput Outputs = AddFFTBloomPass(
+					GraphBuilder, 
+					View,
+					InputSceneColor,
+					InputResolutionFraction,
+					EyeAdaptationParameters,
+					EyeAdaptationBuffer,
+					LocalExposureParameters,
+					CVarBloomApplyLocalExposure.GetValueOnRenderThread() ? LocalExposureBilateralGridTexture : nullptr,
+					LocalExposureBlurredLogLumTexture);
 
-					// Reuse the main scene downsample chain if setup isn't required for gaussian bloom.
-					if (!SceneDownsampleChain.IsInitialized() || bBloomSetupRequiredEnabled)
+				Bloom = Outputs.BloomTexture;
+				SceneColorApplyParameters = Outputs.SceneColorApplyParameters;
+			}
+			else
+			{
+				const bool bApplyLocalExposureToBloom = 
+					CVarBloomApplyLocalExposure.GetValueOnRenderThread()
+					&& View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral
+					&& LocalExposureBilateralGridTexture != nullptr;
+
+				const bool bBloomSetupRequiredEnabled = View.FinalPostProcessSettings.BloomThreshold > -1.0f || bApplyLocalExposureToBloom;
+
+				// Reuse the main scene downsample chain if setup isn't required for gaussian bloom.
+				if (SceneDownsampleChain.IsInitialized() && !bBloomSetupRequiredEnabled)
+				{
+					LensFlareSceneDownsampleChain = &SceneDownsampleChain;
+				}
+				else
+				{
+					FScreenPassTextureSlice DownsampleInput = bProcessEighthResolution ? EighthResSceneColor : (bProcessQuarterResolution ? QuarterResSceneColor : HalfResSceneColor);
+
+					if (bBloomSetupRequiredEnabled)
 					{
-						FScreenPassTextureSlice DownsampleInput = bProcessEighthResolution ? EighthResSceneColor : (bProcessQuarterResolution ? QuarterResSceneColor : HalfResSceneColor);
+						const float BloomThreshold = View.FinalPostProcessSettings.BloomThreshold;
 
-						if (bBloomSetupRequiredEnabled)
+						FBloomSetupInputs SetupPassInputs;
+						SetupPassInputs.SceneColor = DownsampleInput;
+						SetupPassInputs.EyeAdaptationBuffer = EyeAdaptationBuffer;
+						SetupPassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
+						SetupPassInputs.Threshold = BloomThreshold;
+
+						if (bApplyLocalExposureToBloom)
 						{
-							const float BloomThreshold = View.FinalPostProcessSettings.BloomThreshold;
-
-							FBloomSetupInputs SetupPassInputs;
-							SetupPassInputs.SceneColor = DownsampleInput;
-							SetupPassInputs.EyeAdaptationBuffer = EyeAdaptationBuffer;
-							SetupPassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
-							SetupPassInputs.Threshold = BloomThreshold;
-
-							if (bApplyLocalExposureToBloom)
-							{
-								SetupPassInputs.LocalExposureParameters = &LocalExposureParameters;
-								SetupPassInputs.LocalExposureTexture = LocalExposureBilateralGridTexture;
-								SetupPassInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
-							}
-
-							DownsampleInput = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, AddBloomSetupPass(GraphBuilder, View, SetupPassInputs));
+							SetupPassInputs.LocalExposureParameters = &LocalExposureParameters;
+							SetupPassInputs.LocalExposureTexture = LocalExposureBilateralGridTexture;
+							SetupPassInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
 						}
 
-						const bool bLogLumaInAlpha = false;
-						BloomDownsampleChain.Init(GraphBuilder, View, EyeAdaptationParameters, DownsampleInput, DownsampleChainQuality, (uint32)EBloomQuality::MAX, bLogLumaInAlpha, nullptr, bProcessEighthResolution ? 3 : (bProcessQuarterResolution ? 2 : 1));
-
-						LensFlareSceneDownsampleChain = &BloomDownsampleChain;
+						DownsampleInput = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, AddBloomSetupPass(GraphBuilder, View, SetupPassInputs));
 					}
 
-					Bloom = AddGaussianBloomPasses(GraphBuilder, View, LensFlareSceneDownsampleChain);
+					const bool bLogLumaInAlpha = false;
+					BloomDownsampleChain.Init(GraphBuilder, View, EyeAdaptationParameters, DownsampleInput, DownsampleChainQuality, (uint32)EBloomQuality::MAX, bLogLumaInAlpha, nullptr, bProcessEighthResolution ? 3 : (bProcessQuarterResolution ? 2 : 1));
+
+					LensFlareSceneDownsampleChain = &BloomDownsampleChain;
 				}
+
+				Bloom = AddGaussianBloomPasses(GraphBuilder, View, LensFlareSceneDownsampleChain);
 			}
 
 			if (bLensFlareEnabled)
@@ -2592,10 +2596,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	if (bIsPostProcessingEnabled)
 	{
 		bool bUseSun = View.MobileLightShaft.IsSet();
-		
-		const bool bBloomEnabled = View.FinalPostProcessSettings.BloomIntensity > 0.0f;
-		const bool bLensFlareEnabled = IsLensFlaresEnabled(View);
-		const bool bUseBloom = bBloomEnabled || bLensFlareEnabled;
+			
+		bool bUseBloom = View.FinalPostProcessSettings.BloomIntensity > 0.0f;
 
 		bool bUseBasicEyeAdaptation = bUseEyeAdaptation && (AutoExposureMethod == EAutoExposureMethod::AEM_Basic);
 		bool bUseHistogramEyeAdaptation = bUseEyeAdaptation && (AutoExposureMethod == EAutoExposureMethod::AEM_Histogram) &&
@@ -2842,75 +2844,69 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				return AddMobileBloomDownPass(GraphBuilder, View, BloomDownInputs);
 			};
 
-			constexpr float BloomDownScale = 0.66f * 4.0f;
-			constexpr int32 MaxPasses = 6;
+			const float BloomDownScale = 0.66f * 4.0f;
+			const int MaxPasses = 6;
 			const EBloomQuality BloomQuality = GetBloomQuality();
-			
-			static_assert(static_cast<int32>(ELensFlareQuality::MAX) == 4);
-			const int NumDownsamplePasses = (BloomQuality == EBloomQuality::Q1 || !bBloomEnabled) ? 4 : BloomQuality == EBloomQuality::Q2 ? 5 : 6;
-
+			const int NumDownsamplePasses = BloomQuality == EBloomQuality::Q1 ? 4 : BloomQuality == EBloomQuality::Q2 ? 5 : 6;
 			FScreenPassTexture PostProcessDownsample_Bloom[MaxPasses];
 
 			for (int32 i = 0; i < NumDownsamplePasses; ++i)
 			{
 				PostProcessDownsample_Bloom[i] = AddBloomDownPass(i == 0 ? BloomSetupOutputs.Bloom : PostProcessDownsample_Bloom[i - 1], BloomDownScale);
 			}
-			
-			if (bBloomEnabled)
+
+			const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
+
+			auto AddBloomUpPass = [&GraphBuilder, &View](FScreenPassTexture& BloomUpSourceA, FScreenPassTexture& BloomUpSourceB, float BloomSourceScale, const FVector4f& TintA, const FVector4f& TintB)
 			{
-				const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
+				FMobileBloomUpInputs BloomUpInputs;
+				BloomUpInputs.BloomUpSourceA = BloomUpSourceA;
+				BloomUpInputs.BloomUpSourceB = BloomUpSourceB;
+				BloomUpInputs.ScaleAB = FVector2D(BloomSourceScale, BloomSourceScale);
+				BloomUpInputs.TintA = TintA;
+				BloomUpInputs.TintB = TintB;
 
-				auto AddBloomUpPass = [&GraphBuilder, &View](FScreenPassTexture& BloomUpSourceA, FScreenPassTexture& BloomUpSourceB, float BloomSourceScale, const FVector4f& TintA, const FVector4f& TintB)
-					{
-						FMobileBloomUpInputs BloomUpInputs;
-						BloomUpInputs.BloomUpSourceA = BloomUpSourceA;
-						BloomUpInputs.BloomUpSourceB = BloomUpSourceB;
-						BloomUpInputs.ScaleAB = FVector2D(BloomSourceScale, BloomSourceScale);
-						BloomUpInputs.TintA = TintA;
-						BloomUpInputs.TintB = TintB;
+				return AddMobileBloomUpPass(GraphBuilder, View, BloomUpInputs);
+			};
 
-						return AddMobileBloomUpPass(GraphBuilder, View, BloomUpInputs);
-					};
+			const float BloomUpScale = 0.66f * 2.0f;
 
-				const float BloomUpScale = 0.66f * 2.0f;
+			const FLinearColor Tint[]{ Settings.Bloom1Tint, Settings.Bloom2Tint, Settings.Bloom3Tint, Settings.Bloom4Tint, Settings.Bloom5Tint, Settings.Bloom6Tint };
 
-				const FLinearColor Tint[]{ Settings.Bloom1Tint, Settings.Bloom2Tint, Settings.Bloom3Tint, Settings.Bloom4Tint, Settings.Bloom5Tint, Settings.Bloom6Tint };
+			// Upsample by 2
+			{
+				const int IndexA = NumDownsamplePasses - 2;
+				const int IndexB = NumDownsamplePasses - 1;
+				FVector4f TintA{ Tint[IndexA], 0.0f };
+				FVector4f TintB{ Tint[IndexB], 0.0f };
+				TintA *= Settings.BloomIntensity;
+				TintB *= Settings.BloomIntensity;
 
-				// Upsample by 2
-				{
-					const int IndexA = NumDownsamplePasses - 2;
-					const int IndexB = NumDownsamplePasses - 1;
-					FVector4f TintA{ Tint[IndexA], 0.0f };
-					FVector4f TintB{ Tint[IndexB], 0.0f };
-					TintA *= Settings.BloomIntensity;
-					TintB *= Settings.BloomIntensity;
-
-					BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[IndexA], PostProcessDownsample_Bloom[IndexB], BloomUpScale, TintA, TintB);
-				}
-
-				for (int Index = NumDownsamplePasses - 3; Index > 0; --Index)
-				{
-					// Upsample by 2
-					FVector4f TintA{ Tint[Index], 0.0f };
-					TintA *= Settings.BloomIntensity;
-					FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
-
-					BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[Index], BloomUpOutputs, BloomUpScale, TintA, TintB);
-				}
-
-				// Upsample by 2
-				{
-					FVector4f TintA = FVector4f(Settings.Bloom2Tint.R, Settings.Bloom2Tint.G, Settings.Bloom2Tint.B, 0.0f);
-					TintA *= Settings.BloomIntensity;
-					// Scaling Bloom2 by extra factor to match filter area difference between PC default and mobile.
-					TintA *= 0.5;
-					FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
-
-					BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[0], BloomUpOutputs, BloomUpScale, TintA, TintB);
-				}
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[IndexA], PostProcessDownsample_Bloom[IndexB], BloomUpScale, TintA, TintB);
 			}
 
-			if (bLensFlareEnabled)
+			for (int Index = NumDownsamplePasses - 3; Index > 0; --Index)
+			{
+				// Upsample by 2
+				FVector4f TintA{ Tint[Index], 0.0f };
+				TintA *= Settings.BloomIntensity;
+				FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
+
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[Index], BloomUpOutputs, BloomUpScale, TintA, TintB);
+			}
+
+			// Upsample by 2
+			{
+				FVector4f TintA = FVector4f(Settings.Bloom2Tint.R, Settings.Bloom2Tint.G, Settings.Bloom2Tint.B, 0.0f);
+				TintA *= Settings.BloomIntensity;
+				// Scaling Bloom2 by extra factor to match filter area difference between PC default and mobile.
+				TintA *= 0.5;
+				FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
+
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[0], BloomUpOutputs, BloomUpScale, TintA, TintB);
+			}
+
+			if (IsLensFlaresEnabled(View))
 			{
 				const ELensFlareQuality LensFlareQuality = GetLensFlareQuality();
 				const uint32 LensFlareDownsampleStageIndex = static_cast<uint32>(ELensFlareQuality::MAX) - static_cast<uint32>(LensFlareQuality) - 1;
