@@ -142,9 +142,9 @@ namespace TakeRecorderSourcesUtils
 				{
 					for (UMovieSceneTrackRecorder* TrackRecorder : ActorSource->TrackRecorders)
 					{
-						if (TrackRecorder->IsA<UMovieSceneAnimationTrackRecorder>())
+						if (TrackRecorder && TrackRecorder->IsA<UMovieSceneAnimationTrackRecorder>())
 						{
-							return Cast<UMovieSceneAnimationTrackRecorder>(TrackRecorder)->GetInitialRootTransform();
+							return CastChecked<UMovieSceneAnimationTrackRecorder>(TrackRecorder)->GetInitialRootTransform();
 						}
 					}
 
