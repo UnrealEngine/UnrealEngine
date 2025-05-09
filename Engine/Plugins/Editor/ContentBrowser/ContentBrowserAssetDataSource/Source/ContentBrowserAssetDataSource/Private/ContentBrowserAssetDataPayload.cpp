@@ -160,13 +160,14 @@ void FContentBrowserAssetFileItemDataPayload::UpdateThumbnail(FAssetThumbnail& I
 {
 	if (UObject* AssetPtr = GetAsset())
 	{
+		constexpr float TimeToBoostTextureResidency = 10.0f;
 		if (UTexture2D* TextureAssetPtr = Cast<UTexture2D>(AssetPtr))
 		{
-			TextureAssetPtr->bForceMiplevelsToBeResident = true;
+			TextureAssetPtr->SetForceMipLevelsToBeResident(TimeToBoostTextureResidency);
 		}
 		else if (UMaterial* MaterialAssetPtr = Cast<UMaterial>(AssetPtr))
 		{
-			MaterialAssetPtr->SetForceMipLevelsToBeResident(true, true, -1.0f);
+			MaterialAssetPtr->SetForceMipLevelsToBeResident(false, false, TimeToBoostTextureResidency);
 		}
 	}
 
