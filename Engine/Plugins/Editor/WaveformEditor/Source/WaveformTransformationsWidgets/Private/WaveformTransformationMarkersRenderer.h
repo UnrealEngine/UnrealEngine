@@ -83,7 +83,7 @@ private:
 	TArray<FSoundWaveCuePoint> CuePoints;
 	TArray<FSoundWaveCuePoint> LoopPoints;
 
-	TObjectPtr<UWaveCueArray> MarkersArray;
+	TStrongObjectPtr<UWaveCueArray> MarkersArray;
 
 	double PixelsPerFrame = 0.0;
 
