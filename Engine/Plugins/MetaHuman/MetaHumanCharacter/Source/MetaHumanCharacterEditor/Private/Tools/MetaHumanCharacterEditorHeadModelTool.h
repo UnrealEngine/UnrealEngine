@@ -90,11 +90,8 @@ enum class EMetaHumanCharacterTeethPropertyType : uint8
 	WornDown,
 	Polycanine,
 	RecedingGums,
-	Narrowness,
-
-	Count UMETA(Hidden)
+	Narrowness
 };
-ENUM_RANGE_BY_COUNT(EMetaHumanCharacterTeethPropertyType, EMetaHumanCharacterTeethPropertyType::Count);
 
 UCLASS()
 class UMetaHumanCharacterHeadModelTeethProperties : public UMetaHumanCharacterHeadModelSubToolBase
