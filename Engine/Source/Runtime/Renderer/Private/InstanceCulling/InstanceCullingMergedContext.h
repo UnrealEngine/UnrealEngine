@@ -49,7 +49,7 @@ public:
 	TArray<int32, SceneRenderingAllocator> ViewIds;
 	//TArray<FMeshDrawCommandInfo, SceneRenderingAllocator> MeshDrawCommandInfos;
 	TArray<FRHIDrawIndexedIndirectParameters, SceneRenderingAllocator> IndirectArgs;
-	TArray<uint32, SceneRenderingAllocator> DrawCommandDescs;
+	TArray<FUintVector2, SceneRenderingAllocator> DrawCommandDescs;
 	TArray<FInstanceCullingContext::FPayloadData, SceneRenderingAllocator> PayloadData;
 	TArray<uint32, SceneRenderingAllocator> InstanceIdOffsets;
 	TArray<FInstanceCullingContext::FCompactionData, SceneRenderingAllocator> DrawCommandCompactionData;

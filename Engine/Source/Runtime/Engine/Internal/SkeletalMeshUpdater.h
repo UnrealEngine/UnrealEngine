@@ -254,6 +254,8 @@ private:
 class FSkeletalMeshUpdater
 {
 public:
+	static bool IsEnabled();
+
 	ENGINE_API FSkeletalMeshUpdater(FSceneInterface* InScene, FGPUSkinCache* InGPUSkinCache);
 
 	//////////////////////////////////////////////////////////////////////////

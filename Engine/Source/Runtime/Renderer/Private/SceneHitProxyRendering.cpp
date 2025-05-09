@@ -279,6 +279,8 @@ static void DoRenderHitProxies(
 	const TArray<Nanite::FRasterResults, TInlineAllocator<2>>& NaniteRasterResults,
 	FInstanceCullingManager& InstanceCullingManager)
 {
+	SceneRenderer->Scene->AddGPUSkinCacheAsyncComputeWait(GraphBuilder);
+
 	auto& ViewFamily = SceneRenderer->ViewFamily;
 	auto& Views = SceneRenderer->Views;
 	const auto FeatureLevel = SceneRenderer->FeatureLevel;
@@ -704,11 +706,6 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 		{
 			GPUSortManager->OnPostRenderOpaque(GraphBuilder);
 		}
-	}
-
-	if (FGPUSkinCache* GPUSkinCache = Scene->GetGPUSkinCache())
-	{
-		GPUSkinCache->AddAsyncComputeWait(GraphBuilder);
 	}
 
 	TArray<Nanite::FRasterResults, TInlineAllocator<2>> NaniteRasterResults;

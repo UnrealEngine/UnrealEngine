@@ -94,6 +94,9 @@ void FInstanceCullingManager::BeginDeferredCulling(FRDGBuilder& GraphBuilder)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FInstanceCullingManager::BeginDeferredCulling);
 
+	// We need the dynamic mesh bounds buffer for culling.
+	Scene.AddGPUSkinCacheAsyncComputeWait(GraphBuilder);
+
 	// TODO: is this needed(?)
 	ViewDataManager.FlushRegisteredViews(GraphBuilder);
 

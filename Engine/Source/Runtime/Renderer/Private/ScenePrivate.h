@@ -3792,6 +3792,8 @@ public:
 		return GPUSkinCacheTask;
 	}
 
+	void AddGPUSkinCacheAsyncComputeWait(FRDGBuilder& GraphBuilder) const;
+
 	void WaitForCacheMeshDrawCommandsTask()
 	{
 		CSV_SCOPED_SET_WAIT_STAT(CacheMeshDrawCommands);

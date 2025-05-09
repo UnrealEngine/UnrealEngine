@@ -20,16 +20,18 @@ struct FDrawCommandDesc
 	uint MeshLODIndex;
 	float MinScreenSize;
 	float MaxScreenSize;
+	int DynamicMeshBoundsIndex;
 };
 
-FDrawCommandDesc UnpackDrawCommandDesc(uint PackedData)
+FDrawCommandDesc UnpackDrawCommandDesc(uint2 PackedData)
 {
 	FDrawCommandDesc Desc;
-	Desc.bMaterialUsesWorldPositionOffset = (PackedData & 1U) != 0;
-	Desc.bMaterialAlwaysEvaluatesWorldPositionOffset = ((PackedData >> 1U) & 1U) != 0;
-	Desc.MeshLODIndex = (PackedData >> 2U) & 0xFU;
-	Desc.MinScreenSize = (float)((PackedData >> 6U) & 0x1FFFU) / (float)(1 << 10);
-	Desc.MaxScreenSize = (float)((PackedData >> 19U) & 0x1FFFU) / (float)(1 << 10);
+	Desc.bMaterialUsesWorldPositionOffset = (PackedData.x & 1U) != 0;
+	Desc.bMaterialAlwaysEvaluatesWorldPositionOffset = ((PackedData.x >> 1U) & 1U) != 0;
+	Desc.MeshLODIndex = (PackedData.x >> 2U) & 0xFU;
+	Desc.MinScreenSize = (float)((PackedData.x >> 6U) & 0x1FFFU) / (float)(1 << 10);
+	Desc.MaxScreenSize = (float)((PackedData.x >> 19U) & 0x1FFFU) / (float)(1 << 10);
+	Desc.DynamicMeshBoundsIndex = int(PackedData.y);
 	return Desc;
 }
 

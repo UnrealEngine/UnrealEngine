@@ -30,6 +30,8 @@ GPUSkinCache.cpp: Performs skinning on a compute shader into a buffer to avoid v
 #include "RenderGraphUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ShaderCompilerCore.h"
+#include "SpanAllocator.h"
+#include "UnifiedBuffer.h"
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num Dispatches"), STAT_GPUSkinCache_NumDispatches, STATGROUP_GPUSkinCache);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num Buffers"), STAT_GPUSkinCache_NumBuffers, STATGROUP_GPUSkinCache);
@@ -204,6 +206,14 @@ FAutoConsoleVariableRef CVarSkinCacheAsyncCompute(
 	TEXT(" 0: off\n")
 	TEXT(" 1: on\n"),
 	ECVF_RenderThreadSafe
+);
+
+bool GSkinCacheDynamicMeshBounds = false;
+FAutoConsoleVariableRef CVarSkinCacheDynamicMeshBounds(
+	TEXT("r.SkinCache.DynamicMeshBounds"),
+	GSkinCacheDynamicMeshBounds,
+	TEXT("If enabled (default: off) skin cache will generate tight mesh bounds."),
+	ECVF_ReadOnly
 );
 
 int32 GNumDispatchesToCapture = 0;
@@ -645,6 +655,8 @@ public:
         FShaderResourceViewRHIRef DuplicatedIndicesIndices = nullptr;
         FShaderResourceViewRHIRef DuplicatedIndices = nullptr;
 
+		int32 DynamicBoundsOffset = -1;
+
 		FSectionDispatchData() = default;
 
 		inline FGPUSkinCache::FSkinCacheRWBuffer* GetPreviousPositionRWBuffer() const
@@ -770,12 +782,14 @@ public:
 		FGPUBaseSkinVertexFactory* InSourceVertexFactory,
 		FGPUSkinPassthroughVertexFactory* InTargetVertexFactory,
 		uint32 InIntermediateAccumulatedTangentBufferOffset,
-		const FClothSimulData* SimData)
+		const FClothSimulData* SimData,
+		int32 DynamicBoundsOffset)
 	{
 		//UE_LOG(LogSkinCache, Warning, TEXT("*** SetupSection E %p Alloc %p Sec %d(%p) LOD %d"), this, InAllocation, SectionIndex, Section, LOD);
 		FSectionDispatchData& Data = DispatchData[SectionIndex];
 		check(!Data.PositionTracker.Allocation || Data.PositionTracker.Allocation == InPositionAllocation);
 
+		Data.DynamicBoundsOffset = DynamicBoundsOffset;
 		Data.PositionTracker.Allocation = InPositionAllocation;
 
 		Data.SectionIndex = SectionIndex;
@@ -938,6 +952,8 @@ public:
 		ClothToLocal.Bind(Initializer.ParameterMap, TEXT("ClothToLocal"));
 		ClothNumInfluencesPerVertex.Bind(Initializer.ParameterMap, TEXT("ClothNumInfluencesPerVertex"));
 		WorldScale.Bind(Initializer.ParameterMap, TEXT("WorldScale"));
+		DynamicBoundsOffset.Bind(Initializer.ParameterMap, TEXT("DynamicBoundsOffset"));
+		OutBoundsBufferUAV.Bind(Initializer.ParameterMap, TEXT("OutBoundsBufferUAV"));
 	}
 
 	void SetParameters(
@@ -946,7 +962,8 @@ public:
 		FGPUSkinCacheEntry* Entry,
 		const FGPUSkinCacheEntry::FSectionDispatchData& DispatchData,
 		FRHIUnorderedAccessView* PositionUAV,
-		FRHIUnorderedAccessView* TangentUAV
+		FRHIUnorderedAccessView* TangentUAV,
+		FRHIUnorderedAccessView* BoundsBufferUAV
 		)
 	{
 		SetShaderValue(BatchedParameters, NumVertices, DispatchData.NumVertices);
@@ -969,6 +986,9 @@ public:
 		SetUAVParameter(BatchedParameters, PositionBufferUAV, PositionUAV);
 		SetUAVParameter(BatchedParameters, TangentBufferUAV, TangentUAV);
 		SetShaderValue(BatchedParameters, SkinCacheStart, DispatchData.OutputStreamStart);
+
+		SetShaderValue(BatchedParameters, DynamicBoundsOffset, DispatchData.DynamicBoundsOffset);
+		SetUAVParameter(BatchedParameters, OutBoundsBufferUAV, BoundsBufferUAV);
 
 		const bool bMorph = DispatchData.SkinType == 1;
 		if (bMorph)
@@ -996,6 +1016,7 @@ public:
 	{
 		UnsetUAVParameter(BatchedUnbinds, PositionBufferUAV);
 		UnsetUAVParameter(BatchedUnbinds, TangentBufferUAV);
+		UnsetUAVParameter(BatchedUnbinds, OutBoundsBufferUAV);
 	}
 
 private:
@@ -1032,6 +1053,8 @@ private:
 	LAYOUT_FIELD(FShaderParameter, ClothToLocal)
 	LAYOUT_FIELD(FShaderParameter, ClothNumInfluencesPerVertex)
 	LAYOUT_FIELD(FShaderParameter, WorldScale)
+	LAYOUT_FIELD(FShaderParameter, DynamicBoundsOffset)
+	LAYOUT_FIELD(FShaderResourceParameter, OutBoundsBufferUAV)
 };
 
 /** Compute shader that skins a batch of vertices. */
@@ -1068,6 +1091,8 @@ public:
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z"), FGPUSkinCache::RWTangentZOffsetInFloats);
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_BONE_INDEX_UINT16"), bBoneIndex16);
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_BONE_WEIGHTS_UINT16"), bBoneWeights16);
+
+		DynamicMeshBoundsModifyCompilationEnvironment(OutEnvironment);
 
 		if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(Parameters.Platform) == ERHIFeatureSupport::RuntimeGuaranteed)
 		{
@@ -1109,11 +1134,165 @@ public:
 SKIN_CACHE_SHADER_ALL()
 #undef SKIN_CACHE_SHADER
 
+//////////////////////////////////////////////////////////////////////////
+
+class FInitDynamicMeshBoundsCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FInitDynamicMeshBoundsCS);
+	SHADER_USE_PARAMETER_STRUCT(FInitDynamicMeshBoundsCS, FGlobalShader);
+public:
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(int32,									MaxNumToClear)
+		SHADER_PARAMETER_SRV(StructuredBuffer<uint>,			SlotsToClearMask)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer<FIntVector4>,	OutBoundsBufferUAV)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+IMPLEMENT_GLOBAL_SHADER(FInitDynamicMeshBoundsCS, "/Engine/Private/DynamicMeshBounds.usf", "InitDynamicMeshBoundsCS", SF_Compute);
+
+/**
+ * Manages a GPU buffer of bounds (AABBs) that are intended for use with mesh sections submitted through the rendering pipeline.
+ * The returned slots can be piped through the FMeshBatch::DynamicMeshBoundsIndex and is then used in instance culling.
+ * The allocated bounds are not persistent, in that if they are not updated in a given frame, they revert back to uninitialized.
+ */
+class FDynamicMeshBoundsBuffer
+{
+public:
+	FDynamicMeshBoundsBuffer() = default;
+
+	int32 AllocateOffset(int32 NumSlots)
+	{
+		int32 Offset = Allocator.Allocate(NumSlots);
+		SlotsToClearMask.PadToNum(Allocator.GetMaxSize(), false);
+		SlotsToClearMask.SetRange(Offset, NumSlots, true);
+		return Offset;
+	}
+
+	void FreeOffset(int32 Offset, int32 NumSlots)
+	{
+		check(IsInParallelRenderingThread());
+		return Allocator.Free(Offset, NumSlots);
+	}
+
+	int32 GetNumSlotsAllocated() const
+	{
+		return Allocator.GetMaxSize();
+	}
+
+	FDynamicMeshBoundsShaderParameters Update(FRHICommandList& RHICmdList, const TBitArray<>& SlotsToUpdateMask)
+	{
+		constexpr int32 MinSlotsToAllocate = 128;
+		uint32 NumElementedToAllocate = uint32(FMath::Max(MinSlotsToAllocate, int32(FMath::RoundUpToPowerOfTwo(GetNumSlotsAllocated()))) * 2);
+		ResizeResourceIfNeeded(RHICmdList, MeshBoundsBuffer, sizeof(FIntVector4) * NumElementedToAllocate, TEXT("DynamicMeshBoundsBuffer.MeshBoundsBuffer"));
+
+		RHICmdList.Transition(FRHITransitionInfo(MeshBoundsBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute), ERHITransitionCreateFlags::NoFence);
+
+		DispatchClearSlots(RHICmdList, SlotsToClearMask);
+
+		RHICmdList.Transition(FRHITransitionInfo(MeshBoundsBuffer.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
+
+		DispatchClearSlots(RHICmdList, SlotsToUpdateMask);
+
+		SlotsToClearMask.Empty(GetNumSlotsAllocated());
+
+		FDynamicMeshBoundsShaderParameters ShaderParameters;
+		ShaderParameters.DynamicMeshBoundsBuffer = MeshBoundsBuffer.SRV;
+		ShaderParameters.DynamicMeshBoundsMax    = GetNumSlotsAllocated();
+		return ShaderParameters;
+	}
+
+	FRHIUnorderedAccessView* GetUAV() const
+	{
+		return MeshBoundsBuffer.UAV ? MeshBoundsBuffer.UAV : GBlackFloat4StructuredBufferWithSRV->UnorderedAccessViewRHI;
+	}
+
+private:
+	void DispatchClearSlots(FRHICommandList& RHICmdList, const TBitArray<>& SlotsToUpdateMask)
+	{
+		if (!GetNumSlotsAllocated() || SlotsToUpdateMask.IsEmpty())
+		{
+			return;
+		}
+
+		FByteAddressBuffer SlotsToClearMaskBuffer;
+		SlotsToClearMaskBuffer.Buffer = UE::RHIResourceUtils::CreateBufferFromArray(
+			RHICmdList,
+			TEXT("DynamicMeshBoundsBuffer.SlotsToClearMaskBuffer"),
+			EBufferUsageFlags::StructuredBuffer | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::Volatile, sizeof(uint32),
+			SlotsToUpdateMask.GetData(),
+			FBitSet::CalculateNumWords(SlotsToUpdateMask.Num()) * 4);
+		SlotsToClearMaskBuffer.SRV = RHICmdList.CreateShaderResourceView(SlotsToClearMaskBuffer.Buffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(SlotsToClearMaskBuffer.Buffer));
+
+		FInitDynamicMeshBoundsCS::FParameters PassParameters;
+		PassParameters.SlotsToClearMask = SlotsToClearMaskBuffer.SRV;
+		PassParameters.OutBoundsBufferUAV = MeshBoundsBuffer.UAV;
+		PassParameters.MaxNumToClear = GetNumSlotsAllocated();
+
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FInitDynamicMeshBoundsCS>();
+		FComputeShaderUtils::Dispatch(
+			RHICmdList,
+			ComputeShader,
+			PassParameters,
+			FComputeShaderUtils::GetGroupCountWrapped(PassParameters.MaxNumToClear, 64));
+	}
+
+	FSpanAllocator Allocator;
+	FRWBufferStructured MeshBoundsBuffer;
+	TBitArray<> SlotsToClearMask;
+};
+
+struct FDynamicMeshBoundsBlackboardStruct
+{
+	FDynamicMeshBoundsShaderParameters Parameters;
+	bool bInitialized = false;
+};
+
+RDG_REGISTER_BLACKBOARD_STRUCT(FDynamicMeshBoundsBlackboardStruct);
+
+FDynamicMeshBoundsShaderParameters GetDynamicMeshBoundsShaderParameters(FRDGBuilder& GraphBuilder)
+{
+	if (const FDynamicMeshBoundsBlackboardStruct* Struct = GraphBuilder.Blackboard.Get<FDynamicMeshBoundsBlackboardStruct>())
+	{
+		check(Struct->bInitialized);
+		return Struct->Parameters;
+	}
+
+	FDynamicMeshBoundsShaderParameters ShaderParameters;
+	ShaderParameters.DynamicMeshBoundsMax = 0;
+	ShaderParameters.DynamicMeshBoundsBuffer = GBlackFloat4StructuredBufferWithSRV->ShaderResourceViewRHI;
+	return ShaderParameters;
+}
+
+void DynamicMeshBoundsModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
+{
+	OutEnvironment.SetDefine(TEXT("ENABLE_DYNAMIC_MESH_BOUNDS"), GSkinCacheDynamicMeshBounds ? 1 : 0);
+}
+
+
+int32 FGPUSkinCache::AllocateDynamicMeshBoundsSlot(int32 NumSlots)
+{
+	check(IsInParallelRenderingThread());
+	return DynamicMeshBoundsBuffer.IsValid() ? DynamicMeshBoundsBuffer->AllocateOffset(NumSlots) : INDEX_NONE;
+}
+
+void FGPUSkinCache::ReleaseDynamicMeshBoundsSlot(int32 Offset, int32 NumSlots)
+{
+	check(IsInParallelRenderingThread());
+	if (DynamicMeshBoundsBuffer.IsValid())
+	{
+		DynamicMeshBoundsBuffer->FreeOffset(Offset, NumSlots);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
 FGPUSkinCache::FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, bool bInRequiresMemoryLimit, UWorld* InWorld)
 	: UsedMemoryInBytes(0)
 	, ExtraRequiredMemory(0)
 	, FlushCounter(0)
 	, bRequiresMemoryLimit(bInRequiresMemoryLimit)
+	, DynamicMeshBoundsBuffer(GSkinCacheDynamicMeshBounds ? MakePimpl<FDynamicMeshBoundsBuffer>() : nullptr)
 	, CurrentStagingBufferIndex(0)
 	, FeatureLevel(InFeatureLevel)
 	, World(InWorld)
@@ -1524,7 +1703,7 @@ void FGPUSkinCache::TransitionBuffers(FRHICommandList& RHICmdList, TArray<FSkinC
 		TRACE_CPUPROFILER_EVENT_SCOPE(TransitionBuffers);
 		const uint32 NextTransitionFence = GetNextTransitionFence();
 
-		TArray<FRHITransitionInfo, SceneRenderingAllocator> UAVs;
+		TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> UAVs;
 		UAVs.Reserve(Buffers.Num());
 
 		FSkinCacheRWBuffer* LastBuffer = nullptr;
@@ -1547,16 +1726,16 @@ void FGPUSkinCache::TransitionBuffers(FRHICommandList& RHICmdList, TArray<FSkinC
 	}
 }
 
-void FGPUSkinCache::TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArray<FSkinCacheRWBuffer*>& Buffers, TArray<FRHIUnorderedAccessView*>& OutUAVs)
+void FGPUSkinCache::TransitionBufferUAVs(FRHICommandList& RHICmdList, TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator>& Transitions, const TArray<FSkinCacheRWBuffer*>& Buffers, TArray<FRHIUnorderedAccessView*>& OutUAVs)
 {
-	if (!Buffers.IsEmpty())
+	if (!Buffers.IsEmpty() || !Transitions.IsEmpty())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(TransitionBufferUAVs);
 		const uint32 NextTransitionFence = GetNextTransitionFence();
 
-		TArray<FRHITransitionInfo, SceneRenderingAllocator> UAVs;
-		UAVs.Reserve(Buffers.Num());
-		OutUAVs.Reset(Buffers.Num());
+		TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> UAVs;
+		Transitions.Reserve(Buffers.Num());
+		OutUAVs.Reserve(Buffers.Num());
 
 		for (FSkinCacheRWBuffer* Buffer : Buffers)
 		{
@@ -1565,20 +1744,25 @@ void FGPUSkinCache::TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArr
 				continue;
 			}
 
-			UAVs.Add(Buffer->UpdateAccessState(ERHIAccess::UAVCompute));
+			Transitions.Add(Buffer->UpdateAccessState(ERHIAccess::UAVCompute));
 			OutUAVs.Add(Buffer->Buffer.UAV);
 		}
 
 		// The NoFence flag is necessary to silence the validator for transitioning from All pipes to Graphics.
-		RHICmdList.Transition(MakeArrayView(UAVs.GetData(), UAVs.Num()), ERHITransitionCreateFlags::AllowDecayPipelines);
+		RHICmdList.Transition(MakeArrayView(Transitions.GetData(), Transitions.Num()), ERHITransitionCreateFlags::AllowDecayPipelines);
 	}
+}
+
+void FGPUSkinCache::TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArray<FSkinCacheRWBuffer*>& Buffers, TArray<FRHIUnorderedAccessView*>& OutUAVs)
+{
+	TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> Transitions;
+	TransitionBufferUAVs(RHICmdList, Transitions, Buffers, OutUAVs);
 }
 
 ERHIPipeline FGPUSkinCache::GetDispatchPipeline(FRDGBuilder& GraphBuilder)
 {
 	// Morph targets require the skeletal mesh updater to be able to support async compute.
-	extern bool GUseSkeletalMeshUpdater;
-	return GUseSkeletalMeshUpdater && GSkinCacheAsyncCompute && GraphBuilder.IsAsyncComputeEnabled() ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
+	return FSkeletalMeshUpdater::IsEnabled() && GSkinCacheAsyncCompute && GraphBuilder.IsAsyncComputeEnabled() ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
 }
 
 struct FGPUSkinCache::FTaskData
@@ -1587,6 +1771,11 @@ struct FGPUSkinCache::FTaskData
 		: Pipeline(InPipeline)
 		, bAsyncCommandList(GraphBuilder.IsParallelSetupEnabled() && !GNumDispatchesToCapture)
 	{
+		if (GSkinCacheDynamicMeshBounds && FSkeletalMeshUpdater::IsEnabled())
+		{
+			DynamicMeshBoundsBlackboardStruct = &GraphBuilder.Blackboard.Create<FDynamicMeshBoundsBlackboardStruct>();
+		}
+
 		if (bAsyncCommandList)
 		{
 			RHICmdList = new FRHICommandList;
@@ -1625,6 +1814,7 @@ struct FGPUSkinCache::FTaskData
 	TArray<FSortedDispatchEntry> SortedDispatches;
 	TOptional<FRHICommandListScopedFence> RHICmdListScopedFence;
 	FRHICommandList* RHICmdList = nullptr;
+	FDynamicMeshBoundsBlackboardStruct* DynamicMeshBoundsBlackboardStruct = nullptr;
 
 	struct
 	{
@@ -1735,6 +1925,13 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 
 	const int32 NumDispatches = BatchDispatches.Num();
 
+	TBitArray<> SlotsToUpdateMask;
+
+	if (TaskData.DynamicMeshBoundsBlackboardStruct)
+	{
+		SlotsToUpdateMask.Init(false, DynamicMeshBoundsBuffer->GetNumSlotsAllocated());
+	}
+
 	TaskData.TangentDispatches.Reserve(NumDispatches);
 	TaskData.Transitions.FinalRead.Reserve(NumDispatches * NUM_BUFFERS);
 	TaskData.Transitions.Skinning.Write.Reserve(NumDispatches * NUM_BUFFERS);
@@ -1762,6 +1959,11 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 		DispatchData.DispatchFlags = EGPUSkinCacheDispatchFlags::None;
 		DispatchData.PreviousPositionBuffer = nullptr;
 		DispatchData.RevisionNumber = 0;
+
+		if (!SlotsToUpdateMask.IsEmpty() && DispatchData.DynamicBoundsOffset >= 0)
+		{
+			SlotsToUpdateMask[DispatchData.DynamicBoundsOffset] = true;
+		}
 
 		if (DispatchData.PositionTracker.Allocation->HasPreviousBuffer())
 		{
@@ -1859,6 +2061,12 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 
 	PendingProcessRTGeometryEntries.Reset();
 #endif
+
+	if (TaskData.DynamicMeshBoundsBlackboardStruct)
+	{
+		TaskData.DynamicMeshBoundsBlackboardStruct->Parameters = DynamicMeshBoundsBuffer->Update(*TaskData.RHICmdList, SlotsToUpdateMask);
+		TaskData.DynamicMeshBoundsBlackboardStruct->bInitialized = true;
+	}
 }
 
 void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
@@ -1928,8 +2136,23 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 		}
 	}
 
-	TransitionBufferUAVs(*TaskData.RHICmdList, TaskData.Transitions.Skinning.Write, TaskData.Transitions.Skinning.Overlap);
-	RHICmdList.BeginUAVOverlap(TaskData.Transitions.Skinning.Overlap);
+	FRHIUnorderedAccessView* BoundsBufferUAV = DynamicMeshBoundsBuffer ? DynamicMeshBoundsBuffer->GetUAV() : nullptr;
+
+	{
+		TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> TransitionsInfos;
+		const int32 NumToReserve = TaskData.Transitions.Skinning.Write.Num() + 1;
+
+		TransitionsInfos.Reserve(NumToReserve);
+		TaskData.Transitions.Skinning.Overlap.Reserve(NumToReserve);
+		if (BoundsBufferUAV)
+		{
+			TransitionsInfos.Emplace(BoundsBufferUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute);
+			TaskData.Transitions.Skinning.Overlap.Add(BoundsBufferUAV);
+		}
+
+		TransitionBufferUAVs(*TaskData.RHICmdList, TransitionsInfos, TaskData.Transitions.Skinning.Write, TaskData.Transitions.Skinning.Overlap);
+		RHICmdList.BeginUAVOverlap(TaskData.Transitions.Skinning.Overlap);
+	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkinCache_UpdateSkinningBatches);
@@ -2005,7 +2228,8 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 					Entry,
 					DispatchData,
 					DispatchData.GetPreviousPositionRWBuffer()->Buffer.UAV,
-					TangentBuffer->Buffer.UAV
+					TangentBuffer->Buffer.UAV,
+					BoundsBufferUAV
 				);
 
 				INC_DWORD_STAT_BY(STAT_GPUSkinCache_TotalNumVertices, VertexCountAlign64 * 64);
@@ -2023,7 +2247,8 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 					Entry,
 					DispatchData,
 					DispatchData.GetPositionRWBuffer()->Buffer.UAV,
-					TangentBuffer->Buffer.UAV
+					TangentBuffer->Buffer.UAV,
+					BoundsBufferUAV
 				);
 
 				INC_DWORD_STAT_BY(STAT_GPUSkinCache_TotalNumVertices, VertexCountAlign64 * 64);
@@ -2091,15 +2316,19 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 		RHICmdList.EndUAVOverlap(IntermediateAccumulatedTangentBuffersToOverlap);
 	}
 
-	TArray<FRHITransitionInfo, SceneRenderingAllocator> TransitionInfos;
-
-	if (!TaskData.Transitions.FinalRead.IsEmpty())
 	{
+		TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator> TransitionInfos;
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(TransitionAllToReadable);
 		const uint32 NextTransitionFence = GetNextTransitionFence();
 		const ERHIAccess ReadState = ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask;
 
-		TransitionInfos.Reserve(TaskData.Transitions.FinalRead.Num());
+		TransitionInfos.Reserve(TaskData.Transitions.FinalRead.Num() + 1);
+		if (BoundsBufferUAV)
+		{
+			TransitionInfos.Emplace(BoundsBufferUAV, ERHIAccess::UAVCompute, ERHIAccess::SRVMask);
+		}
+
 		for (FSkinCacheRWBuffer* Buffer : TaskData.Transitions.FinalRead)
 		{
 			if (!Buffer->UpdateFence(NextTransitionFence))
@@ -2117,15 +2346,15 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 		{
 			RHICmdList.Transition(TransitionInfos, ERHIPipeline::Graphics, IsGPUSkinCacheRayTracingSupported() && !FRDGBuilder::IsImmediateMode() ? ERHIPipeline::All : ERHIPipeline::Graphics);
 		}
-	}
-
-	// When async compute is enabled the transition also acts as the fence back to the graphics pipe.
-	if (TaskData.Pipeline == ERHIPipeline::AsyncCompute)
-	{
-		TaskData.AsyncComputeTransition = RHICreateTransition({ ERHIPipeline::AsyncCompute, ERHIPipeline::All, ERHITransitionCreateFlags::None, TransitionInfos });
-		RHICmdList.BeginTransition(TaskData.AsyncComputeTransition);
-		RHICmdList.EndTransition(TaskData.AsyncComputeTransition);
-		RHICmdList.SetTrackedAccess(TransitionInfos, ERHIPipeline::All);
+		else
+		{
+			// When async compute is enabled the transition also acts as the fence back to the graphics pipe.
+			check(TaskData.Pipeline == ERHIPipeline::AsyncCompute);
+			TaskData.AsyncComputeTransition = RHICreateTransition({ ERHIPipeline::AsyncCompute, ERHIPipeline::All, ERHITransitionCreateFlags::None, TransitionInfos });
+			RHICmdList.BeginTransition(TaskData.AsyncComputeTransition);
+			RHICmdList.EndTransition(TaskData.AsyncComputeTransition);
+			RHICmdList.SetTrackedAccess(TransitionInfos, ERHIPipeline::All);
+		}
 	}
 
 	BatchDispatches.Reset();
@@ -2164,6 +2393,8 @@ bool FGPUSkinCache::ProcessEntry(
 		FlushCounter = GGPUSkinCacheFlushCounter;
 		InvalidateAllEntries();
 	}
+
+	int32 DynamicBoundsStartOffset = Skin->GetDynamicBoundsStartOffset(LODIndex);
 
 	EGPUSkinCacheBufferBits BufferBits = EGPUSkinCacheBufferBits::None;
 
@@ -2228,7 +2459,8 @@ bool FGPUSkinCache::ProcessEntry(
 					VertexFactory,
 					TargetVertexFactory,
 					IntermediateAccumulatedTangentBufferOffset,
-					SimData);
+					SimData,
+					DynamicBoundsStartOffset >= 0 ? DynamicBoundsStartOffset + Section : -1);
 			}
 		}
 	}
@@ -2302,7 +2534,8 @@ bool FGPUSkinCache::ProcessEntry(
 			VertexFactory,
 			TargetVertexFactory,
 			IntermediateAccumulatedTangentBufferOffset,
-			SimData);
+			SimData,
+			DynamicBoundsStartOffset >= 0 ? DynamicBoundsStartOffset + Section : -1);
 
 		Entries.Add(InOutEntry);
 	}

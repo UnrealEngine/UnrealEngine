@@ -23,9 +23,12 @@
 #include "../InstanceCulling/InstanceCullingCommon.ush"
 #include "../InstanceCulling/InstanceCullingLoadBalancer.ush"
 #include "../WaveOpUtil.ush"
+#include "../DynamicMeshBounds.ush"
 #include "/Engine/Shared/VirtualShadowMapDefinitions.h"
 #include "VirtualShadowMapStats.ush"
 #include "VirtualShadowMapPageCacheCommon.ush"
+
+#include "../ShaderPrint.ush"
 
 RWStructuredBuffer<FVSMVisibleInstanceCmd> VisibleInstancesOut;
 RWStructuredBuffer<uint> VisibleInstanceCountBufferOut;
@@ -41,7 +44,7 @@ uint DynamicInstanceIdOffset;
 uint DynamicInstanceIdMax;
 #endif // ENABLE_BATCH_MODE
 
-StructuredBuffer<uint> DrawCommandDescs;
+StructuredBuffer<uint2> DrawCommandDescs;
 
 RWBuffer<uint> DrawIndirectArgsBufferOut;
 
@@ -146,7 +149,6 @@ uint NumPageAreaDiagnosticSlots;
 uint LargeInstancePageAreaThreshold;
 #endif
 
-
 [numthreads(NUM_THREADS_PER_GROUP, 1, 1)]
 void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIndex)
 {
@@ -202,6 +204,15 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 		FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 		FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
+		float3 LocalBoundsCenter = InstanceData.LocalBoundsCenter;
+		float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
+		LoadDynamicMeshBounds(DrawCommandDesc.DynamicMeshBoundsIndex, LocalBoundsCenter, LocalBoundsExtent);
+
+#if VSM_GENERATE_STATS
+		float4 BoundsColor = all(LocalBoundsCenter == InstanceData.LocalBoundsCenter) ? ColorRed : ColorGreen;
+		AddOBBWS(LocalBoundsCenter - LocalBoundsExtent, LocalBoundsCenter + LocalBoundsExtent, BoundsColor, DFHackToFloat(InstanceData.LocalToWorld));
+#endif
+
 		uint ThreadTotalForAllViews = 0;
 #if VSM_GENERATE_STATS
 		uint TotalPageArea = 0U;
@@ -223,8 +234,8 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			FBoxCull Cull;
 			Cull.Init(
 				NaniteView,
-				InstanceData.LocalBoundsCenter,
-				InstanceData.LocalBoundsExtent,
+				LocalBoundsCenter,
+				LocalBoundsExtent,
 				InstanceData.NonUniformScale,
 				DynamicData.LocalToTranslatedWorld,
 				DynamicData.PrevLocalToTranslatedWorld );

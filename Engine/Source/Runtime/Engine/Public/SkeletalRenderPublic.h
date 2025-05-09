@@ -404,6 +404,9 @@ public:
 	/** Get the weight buffer for specific LOD index. Only needed for GPU skin cache */
 	virtual const FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(int32 LODIndex) const { return nullptr; }
 
+	/** Get the offset in the dynamic mesh bounds buffer for the current LOD. Only needed for GPU skin cache. */
+	virtual int32 GetDynamicBoundsStartOffset(int32 LODIndex) const { return -1; }
+
 protected:
 	/** The skeletal mesh resource with which to render. */
 	FSkeletalMeshRenderData* SkeletalMeshRenderData;

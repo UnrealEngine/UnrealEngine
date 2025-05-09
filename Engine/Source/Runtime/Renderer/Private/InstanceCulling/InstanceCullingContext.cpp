@@ -23,6 +23,7 @@
 #include "RHIBreadcrumbs.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "ViewData.h"
+#include "GPUSkinCache.h"
 
 static TAutoConsoleVariable<int32> CVarCullInstances(
 	TEXT("r.CullInstances"),
@@ -73,7 +74,7 @@ static bool IsInstanceOrderPreservationAllowed(EShaderPlatform ShaderPlatform)
 	return GInstanceCullingAllowOrderPreservation && !IsMobilePlatform(ShaderPlatform);
 }
 
-static uint32 PackDrawCommandDesc(bool bMaterialUsesWorldPositionOffset, bool bMaterialAlwaysEvaluatesWorldPositionOffset, FMeshDrawCommandCullingPayload CullingPayload, EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags)
+static FUintVector2 PackDrawCommandDesc(bool bMaterialUsesWorldPositionOffset, bool bMaterialAlwaysEvaluatesWorldPositionOffset, FMeshDrawCommandCullingPayload CullingPayload, EMeshDrawCommandCullingPayloadFlags CullingPayloadFlags)
 {
 	// See UnpackDrawCommandDesc() in shader code.
 	uint32 PackedData = bMaterialUsesWorldPositionOffset ? 1U : 0U;
@@ -87,7 +88,7 @@ static uint32 PackDrawCommandDesc(bool bMaterialUsesWorldPositionOffset, bool bM
 	{
 		PackedData |= CullingPayload.MaxScreenSize << 19;
 	}
-	return PackedData;
+	return FUintVector2(PackedData, uint32(CullingPayload.DynamicMeshBoundsIndex));
 }
 
 FMeshDrawCommandOverrideArgs GetMeshDrawCommandOverrideArgs(const FInstanceCullingDrawParams& InstanceCullingDrawParams)
@@ -364,7 +365,7 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 		uint32 NumBatches = FMath::DivideAndRoundUp(NumInstances, MaxBatchSize);
 		FMeshDrawCommandInfo& RESTRICT DrawCmd = MeshDrawCommandInfos.Last();
 		FRHIDrawIndexedIndirectParameters LastIndirectArgs = IndirectArgs.Last();
-		uint32 LastCommandDesc = DrawCommandDescs.Last();
+		FUintVector2 LastCommandDesc = DrawCommandDescs.Last();
 		uint32 NumViews = ViewIds.Num();
 
 		for (uint32 BatchIdx = 0; BatchIdx < NumBatches; BatchIdx++)
@@ -561,6 +562,8 @@ public:
 		static const auto CVarPrimitiveHasTileOffsetData = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PrimitiveHasTileOffsetData"));
 		const bool bPrimitiveHasTileOffsetData = CVarPrimitiveHasTileOffsetData->GetValueOnAnyThread() != 0;
 		OutEnvironment.SetDefine(TEXT("PRIMITIVE_HAS_TILEOFFSET_DATA"), bPrimitiveHasTileOffsetData ? 1 : 0);
+
+		DynamicMeshBoundsModifyCompilationEnvironment(OutEnvironment);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -568,8 +571,9 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceProcessingGPULoadBalancer::FShaderParameters, LoadBalancerParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(RendererViewData::FCullingShaderParameters, ViewDataCullingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshBoundsShaderParameters, DynamicBoundsParameters )
 
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, DrawCommandDescs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FUintVector2 >, DrawCommandDescs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FInstanceCullingContext::FPayloadData >, InstanceCullingPayloads)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, ViewIds)
 
@@ -840,6 +844,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 		}
 #endif 
 	}
+	PassParametersTmp.DynamicBoundsParameters = GetDynamicMeshBoundsShaderParameters(GraphBuilder);
 	PassParametersTmp.NumViewIds = ViewIds.Num();
 	// only one of these will be used in the shader
 	PassParametersTmp.InstanceIdsBufferOut = InstanceIdsBufferUAV;
@@ -1166,6 +1171,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	{
 		PassParametersTmp.ViewDataCullingParameters = InstanceCullingManager.ViewDataManager.GetCullingParameters(GraphBuilder);
 	}
+	PassParametersTmp.DynamicBoundsParameters = GetDynamicMeshBoundsShaderParameters(GraphBuilder);
 
 	// Compaction parameters
 	PassParametersTmp.DrawCommandCompactionData = DrawCommandCompactionDataSRV;

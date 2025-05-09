@@ -346,7 +346,7 @@ REGISTER_SKELETAL_MESH_UPDATE_BACKEND(FSkeletalMeshUpdatePacketGPUSkin);
 void FSkeletalMeshUpdatePacketGPUSkin::UpdateImmediate(FRHICommandList& RHICmdList, FSkeletalMeshObjectGPUSkin* MeshObject, FDynamicSkelMeshObjectDataGPUSkin* DynamicData)
 {
 	FRHICommandListScopedPipeline SkinCacheScope(RHICmdList, DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache ? GPUSkinCachePipeline : ERHIPipeline::Graphics);
-	MeshObject->UpdateDynamicData_RenderThread(RHICmdList, GPUSkinCache, DynamicData);
+	MeshObject->UpdateDynamicData_RenderThread(RHICmdList, DynamicData);
 }
 
 void FSkeletalMeshUpdatePacketGPUSkin::Add(FSkeletalMeshObjectGPUSkin* MeshObject, FDynamicSkelMeshObjectDataGPUSkin* DynamicData)
@@ -399,7 +399,7 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessStage_MeshDeformer(FRHICommandList
 {
 	for (FSkeletalMeshObjectGPUSkin* MeshObject : MeshDeformer)
 	{
-		MeshObject->ProcessUpdatedDynamicData(RHICmdList, nullptr, EGPUSkinCacheEntryMode::Raster);
+		MeshObject->ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 	}
 }
 
@@ -438,12 +438,12 @@ void FSkeletalMeshUpdatePacketGPUSkin::ProcessUpdatedDynamicData(TArrayView<FCom
 	for (FCommand& Command : Commands)
 	{
 		FSkeletalMeshObjectGPUSkin& MeshObject = *Command.MeshObject;
-		MeshObject.ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::Raster);
+		MeshObject.ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 
 	#if RHI_RAYTRACING
 		if (IsSkinCacheForRayTracingSupported() && MeshObject.IsRayTracingSkinCacheUpdateNeeded())
 		{
-			MeshObject.ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::RayTracing);
+			MeshObject.ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
 
 			Command.bUpdateRayTracingMode = true;
 		}
@@ -544,9 +544,14 @@ FSkeletalMeshObjectGPUSkin::~FSkeletalMeshObjectGPUSkin()
 
 void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
 {
-	if (FSkeletalMeshUpdater* Updater = InMeshDesc.Scene ? InMeshDesc.Scene->GetSkeletalMeshUpdater() : nullptr)
+	if (InMeshDesc.Scene)
 	{
-		UpdateHandle = Updater->Create(this);
+		if (FSkeletalMeshUpdater* Updater = InMeshDesc.Scene->GetSkeletalMeshUpdater())
+		{
+			UpdateHandle = Updater->Create(this);
+		}
+
+		GPUSkinCache = InMeshDesc.Scene->GetGPUSkinCache();
 	}
 
 	for( int32 LODIndex=0;LODIndex < LODs.Num();LODIndex++ )
@@ -586,7 +591,7 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 				VertexAttributeMask = FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Position | FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags::Tangent;
 			}
 
-			SkelLOD.InitResources(MeshLODInfo, CompLODInfo, FeatureLevel, VertexAttributeMask);
+			SkelLOD.InitResources(GPUSkinCache, MeshLODInfo, CompLODInfo, FeatureLevel, VertexAttributeMask);
 		}
 	}
 
@@ -601,10 +606,10 @@ void FSkeletalMeshObjectGPUSkin::ReleaseResources()
 {
 	UpdateHandle.Release();
 
-	for( int32 LODIndex=0;LODIndex < LODs.Num();LODIndex++ )
+	for ( int32 LODIndex=0;LODIndex < LODs.Num();LODIndex++ )
 	{
 		FSkeletalMeshObjectLOD& SkelLOD = LODs[LODIndex];
-		SkelLOD.ReleaseResources();
+		SkelLOD.ReleaseResources(GPUSkinCache);
 	}
 	// also release morph resources
 	FSkeletalMeshObjectGPUSkin* MeshObject = this;
@@ -689,12 +694,11 @@ void FSkeletalMeshObjectGPUSkin::Update(
 
 	if (!UpdateHandle.IsValid() || !UpdateHandle.Update(NewDynamicData))
 	{
-		FGPUSkinCache* GPUSkinCache = InSceneProxy ? InSceneProxy->GetScene().GetGPUSkinCache() : nullptr;
 		ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
-			[this, GPUSkinCache, NewDynamicData](FRHICommandList& RHICmdList)
+			[this, NewDynamicData](FRHICommandList& RHICmdList)
 		{
 			FScopeCycleCounter Context(GetStatId());
-			UpdateDynamicData_RenderThread(RHICmdList, GPUSkinCache, NewDynamicData);
+			UpdateDynamicData_RenderThread(RHICmdList, NewDynamicData);
 		});
 	}
 }
@@ -744,7 +748,7 @@ bool FDynamicSkelMeshObjectDataGPUSkin::IsMorphUpdateNeeded(const FDynamicSkelMe
 	return Previous->LODIndex != Current->LODIndex || !Previous->ActiveMorphTargetsEqual(Current->ActiveMorphTargets, Current->MorphTargetWeights);
 }
 
-void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, FDynamicSkelMeshObjectDataGPUSkin* InDynamicData)
+void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FDynamicSkelMeshObjectDataGPUSkin* InDynamicData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GPUSkin::UpdateDynamicData_RT);
 
@@ -761,7 +765,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList&
 
 	DynamicData = InDynamicData;
 
-	ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::Raster);
+	ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 	UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::Raster);
 
 #if RHI_RAYTRACING
@@ -770,7 +774,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateDynamicData_RenderThread(FRHICommandList&
 
 	if (bSkinCacheForRayTracingSupported && IsRayTracingSkinCacheUpdateNeeded())
 	{
-		ProcessUpdatedDynamicData(RHICmdList, GPUSkinCache, EGPUSkinCacheEntryMode::RayTracing);
+		ProcessUpdatedDynamicData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
 		UpdateBufferData(RHICmdList, EGPUSkinCacheEntryMode::RayTracing);
 	}
 	else
@@ -874,7 +878,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateBufferData(FRHICommandList& RHICmdList, E
 	}
 }
 
-void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, EGPUSkinCacheEntryMode Mode)
+void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode)
 {
 	const int32 LODIndex = DynamicData->GetLODIndex(Mode);
 	const uint32 BoneTransformFrameNumber = DynamicData->BoneTransformFrameNumber;
@@ -2352,6 +2356,7 @@ void FSkeletalMeshObjectGPUSkin::FVertexFactoryData::UpdateVertexFactoryData(con
 }
 
 void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
+	FGPUSkinCache* InGPUSkinCache,
 	const FSkelMeshObjectLODInfo& MeshLODInfo,
 	const FSkelMeshComponentLODInfo* CompLODInfo,
 	ERHIFeatureLevel::Type InFeatureLevel,
@@ -2370,18 +2375,29 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
 	GetVertexBuffers(VertexBuffers, LODData);
 
 	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
-		[this, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask](FRHICommandList& RHICmdList)
+		[this, InGPUSkinCache, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask](FRHICommandList& RHICmdList)
 	{
 		GPUSkinVertexFactories.InitVertexFactories(RHICmdList, VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique);
+
+		if (DynamicBoundsStartOffset == INDEX_NONE && GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)
+		{
+			DynamicBoundsStartOffset = InGPUSkinCache->AllocateDynamicMeshBoundsSlot(LODData.RenderSections.Num());
+		}
 	});
 }
 
-void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::ReleaseResources()
+void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::ReleaseResources(FGPUSkinCache* InGPUSkinCache)
 {
 	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_ReleaseResources)(UE::RenderCommandPipe::SkeletalMesh,
-		[this](FRHICommandList& RHICmdList)
+		[this, InGPUSkinCache](FRHICommandList& RHICmdList)
 	{
 		GPUSkinVertexFactories.ReleaseVertexFactories();
+
+		if (DynamicBoundsStartOffset != INDEX_NONE)
+		{
+			InGPUSkinCache->ReleaseDynamicMeshBoundsSlot(DynamicBoundsStartOffset, SkelMeshRenderData->LODRenderData[LODIndex].RenderSections.Num());
+			DynamicBoundsStartOffset = INDEX_NONE;
+		}
 	});
 }
 
@@ -2507,6 +2523,11 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FRDGBuilder& GraphBuilder, FC
 	OutCachedGeometry.LODIndex = LodIndex;
 	OutCachedGeometry.LocalToWorld = FTransform(GetTransform());
 	return true;
+}
+
+int32 FSkeletalMeshObjectGPUSkin::GetDynamicBoundsStartOffset(int32 LODIndex) const
+{
+	return LODs[LODIndex].DynamicBoundsStartOffset;
 }
 
 /*-----------------------------------------------------------------------------

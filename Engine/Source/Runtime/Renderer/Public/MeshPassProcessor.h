@@ -1614,6 +1614,8 @@ struct FMeshDrawCommandCullingPayload
 		};
 	};
 
+	int32 DynamicMeshBoundsIndex = -1;
+
 	// Pack screen sizes into fixed point 3.10
 	static uint32 PackScreenSize(float ScreenSize)
 	{
@@ -1634,6 +1636,7 @@ static FMeshDrawCommandCullingPayload CreateCullingPayload(FMeshBatch const& Mes
 	CullingPayload.LodIndex = MeshBatch.LODIndex;
 	CullingPayload.MinScreenSize = FMeshDrawCommandCullingPayload::PackScreenSize(MeshBatchElement.MinScreenSize);
 	CullingPayload.MaxScreenSize = FMeshDrawCommandCullingPayload::PackScreenSize(MeshBatchElement.MaxScreenSize);
+	CullingPayload.DynamicMeshBoundsIndex = MeshBatch.DynamicMeshBoundsIndex;
 	return CullingPayload;
 }
 

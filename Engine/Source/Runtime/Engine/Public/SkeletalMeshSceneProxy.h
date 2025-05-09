@@ -159,7 +159,7 @@ protected:
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	uint8 bDrawDebugSkeleton:1;
 #endif
-
+	uint8 bAllowDynamicMeshBounds:1;
 	TEnumAsByte<ERHIFeatureLevel::Type> FeatureLevel;
 
 	bool bMaterialsNeedMorphUsage_GameThread;

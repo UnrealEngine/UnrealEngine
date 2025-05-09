@@ -15,6 +15,11 @@ static FAutoConsoleVariableRef CVarUseSkeletalMeshUpdater(
 	TEXT(" 1: Use the skeletal mesh updater system, which processes and parallelizes the skeletal mesh work more efficiently. (default)\n"),
 	ECVF_Default);
 
+bool FSkeletalMeshUpdater::IsEnabled()
+{
+	return GUseSkeletalMeshUpdater;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 
 void FSkeletalMeshUpdatePacket::Init(FSceneInterface* InScene, FGPUSkinCache* InGPUSkinCache, ERHIPipeline InGPUSkinCachePipeline, const FInitializer& Initializer)

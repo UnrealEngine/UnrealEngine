@@ -383,7 +383,11 @@ struct FMeshBatch
 	/** The current hit proxy ID being rendered. */
 	FHitProxyId BatchHitProxyId;
 
+	/** If set, the ID to use during culling when GPU skin cache is available to provide dynamic tight-fit bounds. */
+	int32 DynamicMeshBoundsIndex = INDEX_NONE;
+
 	/** This is the threshold that will be used to know if we should use this mesh batch or use one with no tessellation enabled */
+	UE_DEPRECATED(5.6, "This is not used by the renderer.")
 	float TessellationDisablingShadowMapMeshSize;
 
 	/** Segment index of the original mesh */
@@ -507,6 +511,9 @@ struct FMeshBatch
 	FORCEINLINE bool Validate(const FPrimitiveSceneProxy* SceneProxy, ERHIFeatureLevel::Type FeatureLevel) const { return true; }
 #endif
 
+	// Disable deprecation warnings for TessellationDisablingShadowMapMeshSize.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	/** Default constructor. */
 	FMeshBatch()
 	:	VertexFactory(nullptr)
@@ -549,6 +556,16 @@ struct FMeshBatch
 		// By default always add the first element.
 		Elements.AddDefaulted();
 	}
+
+	// Need to do these explicitly as clang otherwise produces deprecation warnings for the _implicit_ ctors & operators
+	FMeshBatch(FMeshBatch&) = default;
+	~FMeshBatch() = default;
+	FMeshBatch(const FMeshBatch&) = default;
+	FMeshBatch(FMeshBatch&&) = default;
+	FMeshBatch& operator=(const FMeshBatch&) = default;
+	FMeshBatch& operator=(FMeshBatch&&) = default;
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 struct FUniformBufferValue

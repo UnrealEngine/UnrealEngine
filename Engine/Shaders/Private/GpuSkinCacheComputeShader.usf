@@ -9,6 +9,8 @@
 #include "SceneData.ush"
 #include "VertexFactoryCommon.ush"
 #include "GpuSkinCommon.ush"
+#include "DynamicMeshBounds.ush"
+#include "WaveOpUtil.ush"
 
 // 0/1 setup by CPU
 // #define GPUSKIN_APEX_CLOTH
@@ -152,6 +154,11 @@ uint NumVertices;
 
 uint InputWeightStart;
 uint InputWeightStride;
+
+#if ENABLE_DYNAMIC_MESH_BOUNDS
+RWStructuredBuffer<int4> OutBoundsBufferUAV;
+int DynamicBoundsOffset;
+#endif
 
 FVertexUnpacked UnpackedVertex(uint MorphIndex, uint ClothIndex, uint ClothIndexOffset, uint VertexIndex, uint WeightOffset)
 {
@@ -361,6 +368,19 @@ void SkinCacheUpdateBatchCS(uint3 GroupID : SV_GroupID,
 	PositionBufferUAV[OutputOffset * 3 + 1] = SPos.y;
 	PositionBufferUAV[OutputOffset * 3 + 2] = SPos.z;
 
+	// If wave vote is not supported this just hits atomic operations directly, which is slow.
+#if ENABLE_DYNAMIC_MESH_BOUNDS && COMPILER_SUPPORTS_WAVE_VOTE
+	if (DynamicBoundsOffset >= 0)
+	{
+		WaveInterlockedMin(OutBoundsBufferUAV[DynamicBoundsOffset * 2].x, int(floor(SPos.x)));
+		WaveInterlockedMin(OutBoundsBufferUAV[DynamicBoundsOffset * 2].y, int(floor(SPos.y)));
+		WaveInterlockedMin(OutBoundsBufferUAV[DynamicBoundsOffset * 2].z, int(floor(SPos.z)));
+		
+		WaveInterlockedMax(OutBoundsBufferUAV[DynamicBoundsOffset * 2 + 1].x, int(ceil(SPos.x)));
+		WaveInterlockedMax(OutBoundsBufferUAV[DynamicBoundsOffset * 2 + 1].y, int(ceil(SPos.y)));
+		WaveInterlockedMax(OutBoundsBufferUAV[DynamicBoundsOffset * 2 + 1].z, int(ceil(SPos.z)));
+	}
+#endif
 	TangentBufferUAV[2 * OutputOffset + GPUSKIN_RWBUFFER_OFFSET_TANGENT_X] = TangentUnbias_SkinCache(half4(TangentX, Unpacked.TangentX.w));
 	TangentBufferUAV[2 * OutputOffset + GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z] = TangentUnbias_SkinCache(half4(TangentZ, Unpacked.TangentZ.w));
 

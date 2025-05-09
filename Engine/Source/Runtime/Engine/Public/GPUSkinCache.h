@@ -58,6 +58,7 @@ class FSkeletalMeshLODRenderData;
 class FSkeletalMeshObjectGPUSkin;
 class FSkeletalMeshVertexClothBuffer;
 class FVertexOffsetBuffers;
+class FDynamicMeshBoundsBuffer;
 struct FClothSimulData;
 struct FSkelMeshRenderSection;
 struct FVertexBufferAndSRV;
@@ -103,6 +104,18 @@ enum class EGPUSkinCacheEntryMode
 	Raster,
 	RayTracing
 };
+
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshBoundsShaderParameters, ENGINE_API)
+	SHADER_PARAMETER(uint32, DynamicMeshBoundsMax)
+	SHADER_PARAMETER_SRV(StructuredBuffer<int4>, DynamicMeshBoundsBuffer)
+END_SHADER_PARAMETER_STRUCT()
+
+// Get the dynamic mesh bounds assigned by GPU skin cache on this graph builder, or dummy values otherwise.
+ENGINE_API FDynamicMeshBoundsShaderParameters GetDynamicMeshBoundsShaderParameters(FRDGBuilder& GraphBuilder);
+
+// Set required shader defines for any shader using the dynamic mesh bounds (through FDynamicMeshBoundsShaderParameters), 
+// without this the operations are compiled out as well as if r.SkinCache.DynamicMeshBounds is off.
+ENGINE_API void DynamicMeshBoundsModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment);
 
 class FGPUSkinCache
 {
@@ -190,6 +203,12 @@ public:
 	UE_DEPRECATED(5.6, "GetUpdatedFrame is no longer used")
 	static uint32 GetUpdatedFrame(FGPUSkinCacheEntry const*, uint32) { return 0; }
 
+	// Allocates a new slot for dynamic bounds for a mesh with NumSlots sections.
+	ENGINE_API int32 AllocateDynamicMeshBoundsSlot(int32 NumSlots);
+
+	// Releases the dynamic mesh bounds slot associated with a mesh.
+	ENGINE_API void ReleaseDynamicMeshBoundsSlot(int32 Offset, int32 NumSlots);
+
 private:
 	friend FGPUSkinCacheEntry;
 
@@ -220,6 +239,7 @@ private:
 	void DispatchPassExecute(FTaskData& TaskData);
 
 	void TransitionBuffers(FRHICommandList& RHICmdList, TArray<FSkinCacheRWBuffer*>& Buffers, ERHIAccess ToState);
+	void TransitionBufferUAVs(FRHICommandList& RHICmdList, TArray<FRHITransitionInfo, FConcurrentLinearArrayAllocator>& Transitions, const TArray<FSkinCacheRWBuffer*>& InBuffers, TArray<FRHIUnorderedAccessView*>& OutUAVs);
 	void TransitionBufferUAVs(FRHICommandList& RHICmdList, const TArray<FSkinCacheRWBuffer*>& InBuffers, TArray<FRHIUnorderedAccessView*>& OutUAVs);
 
 	TArray<FRWBuffersAllocation*> Allocations;
@@ -238,6 +258,8 @@ private:
 	uint64 ExtraRequiredMemory;
 	int32 FlushCounter;
 	bool bRequiresMemoryLimit;
+
+	TPimplPtr<FDynamicMeshBoundsBuffer> DynamicMeshBoundsBuffer;
 
 	// For recompute tangents, holds the data required between compute shaders
 	TArray<FSkinCacheRWBuffer> StagingBuffers;

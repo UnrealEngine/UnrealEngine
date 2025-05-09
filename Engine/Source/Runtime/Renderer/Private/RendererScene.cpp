@@ -6479,6 +6479,14 @@ bool FScene::ShouldRenderSkylightInBasePass(bool bIsTranslucent) const
 	}
 }
 
+void FScene::AddGPUSkinCacheAsyncComputeWait(FRDGBuilder& GraphBuilder) const
+{
+	if (GPUSkinCache)
+	{
+		GPUSkinCache->AddAsyncComputeWait(GraphBuilder);
+	}
+}
+
 /**
  * Dummy NULL scene interface used by dedicated servers.
  */

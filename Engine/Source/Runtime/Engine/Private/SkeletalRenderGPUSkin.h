@@ -379,7 +379,7 @@ public:
 	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
 	virtual void ReleaseResources() override;
 	virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
-	void UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, FDynamicSkelMeshObjectDataGPUSkin* InDynamicData);
+	void UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FDynamicSkelMeshObjectDataGPUSkin* InDynamicData);
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex,int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
@@ -389,6 +389,8 @@ public:
 	FMeshDeformerGeometry& GetDeformerGeometry(int32 LODIndex);
 
 	virtual bool IsGPUSkinMesh() const override { return true; }
+
+	virtual int32 GetDynamicBoundsStartOffset(int32 LODIndex) const override;
 
 #if RHI_RAYTRACING
 	/** Geometry for ray tracing. */
@@ -587,6 +589,7 @@ private:
 		 * @param CompLODInfo - information about this LOD from the skeletal component 
 		 */
 		void InitResources(
+			FGPUSkinCache* GPUSkinCache,
 			const FSkelMeshObjectLODInfo& MeshLODInfo,
 			const FSkelMeshComponentLODInfo* CompLODInfo,
 			ERHIFeatureLevel::Type FeatureLevel,
@@ -595,7 +598,7 @@ private:
 		/** 
 		 * Release rendering resources for this LOD 
 		 */
-		void ReleaseResources();
+		void ReleaseResources(FGPUSkinCache* GPUSkinCache);
 
 		/** 
 		 * Init rendering resources for the morph stream of this LOD
@@ -637,6 +640,9 @@ private:
 		/** The preferred skinning technique to use for this mesh LOD. */
 		ESkeletalMeshGPUSkinTechnique GPUSkinTechnique;
 
+		/** The handle to a dynamic mesh bounds range for each section in the LOD when using skin cache. */
+		int32 DynamicBoundsStartOffset = INDEX_NONE;
+
 		/**
 		 * Update the contents of the morphtarget vertex buffer by accumulating all 
 		 * delta positions and delta normals from the set of active morph targets
@@ -675,7 +681,7 @@ private:
 	void InitMorphResources();
 
 	void UpdateBufferData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode);
-	void ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, FGPUSkinCache* GPUSkinCache, EGPUSkinCacheEntryMode Mode);
+	void ProcessUpdatedDynamicData(FRHICommandList& RHICmdList, EGPUSkinCacheEntryMode Mode);
 	void UpdateMorphVertexBuffer(FRHICommandList& RHICmdList);
 
 	bool IsRayTracingSkinCacheUpdateNeeded() const
@@ -694,6 +700,7 @@ private:
 
 	FSkeletalMeshUpdateHandle UpdateHandle;
 
+	FGPUSkinCache* GPUSkinCache = nullptr;
 	FMorphVertexBuffer* MorphVertexBuffer = nullptr;
 	bool bMorphResourcesInitialized = false;
 	bool bMorphNeedsUpdate = false;

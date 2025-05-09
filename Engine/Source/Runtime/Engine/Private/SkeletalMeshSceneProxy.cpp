@@ -94,6 +94,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		,	bDrawDebugSkeleton(InMeshDesc.ShouldDrawDebugSkeleton())
 #endif
+		,	bAllowDynamicMeshBounds(FMath::IsNearlyEqual(InMeshDesc.BoundsScale, 1.0f))
 		,	FeatureLevel(GetScene().GetFeatureLevel())
 		,	bMaterialsNeedMorphUsage_GameThread(false)
 		,	MaterialRelevance(InMeshDesc.GetMaterialRelevance(GetScene().GetFeatureLevel()))
@@ -524,6 +525,12 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 					MeshElement.LODIndex = LODIndex;
 					MeshElement.SegmentIndex = SectionIndex;
 					MeshElement.MeshIdInPrimitive = SectionIndex;
+
+					int32 DynamicBoundsStartOffset = MeshObject->GetDynamicBoundsStartOffset(LODIndex);
+					if (bAllowDynamicMeshBounds && DynamicBoundsStartOffset >= 0)
+					{
+						MeshElement.DynamicMeshBoundsIndex = DynamicBoundsStartOffset + SectionIndex;
+					}
 
 					BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
 					BatchElement.FirstIndex = Section.BaseIndex;

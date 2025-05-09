@@ -31,6 +31,7 @@
 #include "../Common.ush"
 #include "../SceneData.ush"
 #include "../LightmapData.ush"
+#include "../DynamicMeshBounds.ush"
 #include "InstanceCullingCommon.ush"
 #include "InstanceCompactionCommon.ush"
 
@@ -49,7 +50,7 @@
 #include "InstanceCullingLoadBalancer.ush"
 #include "InstanceCullingSetup.ush"
 
-StructuredBuffer<uint> DrawCommandDescs;
+StructuredBuffer<uint2> DrawCommandDescs;
 Buffer<uint> InstanceIdOffsetBuffer;
 StructuredBuffer<uint> ViewIds;
 
@@ -142,6 +143,10 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 	// TODO: remove this indirection and go straight to data index
 	checkStructuredBufferAccessSlow(ViewIds, ViewIdIndex);
 
+	float3 LocalBoundsCenter = InstanceData.LocalBoundsCenter;
+	float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
+	LoadDynamicMeshBounds(DrawCommandDesc.DynamicMeshBoundsIndex, LocalBoundsCenter, LocalBoundsExtent);
+
 	uint ViewDataIndex = ViewIds[ViewIdIndex];
 
 	if (ViewDataIndex < NumCullingViews)
@@ -152,8 +157,8 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 		FBoxCull Cull;
 		Cull.Init(
 			NaniteView,
-			InstanceData.LocalBoundsCenter,
-			InstanceData.LocalBoundsExtent,
+			LocalBoundsCenter,
+			LocalBoundsExtent,
 			InstanceData.NonUniformScale,
 			DynamicData.LocalToTranslatedWorld,
 			DynamicData.PrevLocalToTranslatedWorld );
@@ -192,7 +197,7 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 		if (Cull.bIsVisible && bAllowOcclusionCulling)
 		{
 			const bool bPrevIsOrtho = IsOrthoProjection(NaniteView.PrevViewToClip);
-			FFrustumCullData PrevCull = BoxCullFrustum(InstanceData.LocalBoundsCenter, InstanceData.LocalBoundsExtent, DynamicData.PrevLocalToTranslatedWorld, NaniteView.PrevTranslatedWorldToClip, NaniteView.PrevViewToClip, bPrevIsOrtho, Cull.bNearClip, true);
+			FFrustumCullData PrevCull = BoxCullFrustum(LocalBoundsCenter, LocalBoundsExtent, DynamicData.PrevLocalToTranslatedWorld, NaniteView.PrevTranslatedWorldToClip, NaniteView.PrevViewToClip, bPrevIsOrtho, Cull.bNearClip, true);
 			BRANCH
 			if (PrevCull.bIsVisible && !PrevCull.bCrossesNearPlane)
 			{
