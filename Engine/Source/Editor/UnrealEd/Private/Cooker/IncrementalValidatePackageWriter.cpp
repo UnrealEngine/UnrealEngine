@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Cooker/IterativeValidatePackageWriter.h"
+#include "Cooker/IncrementalValidatePackageWriter.h"
 #include "Cooker/CompactBinaryTCP.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookPackageData.h"
