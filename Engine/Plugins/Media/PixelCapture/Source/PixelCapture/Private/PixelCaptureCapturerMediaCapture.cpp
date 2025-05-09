@@ -86,7 +86,10 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 	FVector2D											   CropV)
 {
 	FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelCaptureMediaCapture Fence"));
-	Fences.PushLast(Fence);
+	if (UseExperimentalScheduling())
+	{
+		Fences.PushLast(Fence);
+	}
 
 	bool bRequiresFormatConversion = InSourceTexture->Desc.Format != OutputTexture->Desc.Format;
 	if (InSourceTexture->Desc.Format == OutputTexture->Desc.Format

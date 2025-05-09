@@ -610,6 +610,12 @@ protected:
 	void RestartCapture();
 	EMediaCaptureConversionOperation GetConversionOperation() const { return ConversionOperation; }
 
+	/** 
+	 * Whether capture should be done using experimental scheduling.
+	 * Experimental scheduling means that readback is started on the render thread but we don't block on the game thread if it hasn't been completed by the next frame.
+	 */
+	bool UseExperimentalScheduling() const;
+
 private:
 	void InitializeOutputResources(int32 InNumberOfBuffers);
 	
@@ -652,12 +658,6 @@ private:
 
 	/** Common path used by the different capture methods (Scene viewport, render target) to update the capture source. */
 	bool UpdateSource(TSharedPtr<UE::MediaCapture::Private::FCaptureSource> InCaptureSource);
-
-	/** 
-	 * Whether capture should be done using experimental scheduling.
-	 * Experimental scheduling means that readback is started on the render thread but we don't block on the game thread if it hasn't been completed by the next frame.
-	 */
-	bool UseExperimentalScheduling() const;
 
 	/**
 	 * When using anythread capture, the capture callback will be called directly after readback is complete, meaning there will be minimal delay.
