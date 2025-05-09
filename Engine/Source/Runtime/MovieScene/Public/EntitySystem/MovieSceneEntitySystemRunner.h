@@ -100,11 +100,13 @@ public:
 	MOVIESCENE_API bool QueueFinalUpdate(FInstanceHandle Instance);
 	MOVIESCENE_API bool QueueFinalUpdate(FInstanceHandle Instance, FSimpleDelegate&& InOnLastFlushDelegate);
 	MOVIESCENE_API bool QueueFinalUpdateAndDestroy(FInstanceHandle Instance);
+	MOVIESCENE_API bool QueueFinalUpdateAndDestroy(FInstanceHandle Instance, FSimpleDelegate&& InOnLastFlushDelegate);
 
 	/**
 	 * Abandon the specified instance handle and destroy it immediately. May flush this runner if necessary
 	 */
 	MOVIESCENE_API void AbandonAndDestroyInstance(FInstanceHandle Instance);
+	MOVIESCENE_API void AbandonAndDestroyInstance(FInstanceHandle Instance, FSimpleDelegate&& InOnLastFlushDelegate);
 
 	/**
 	 * Flushes the update queue and applies any outstanding evaluation logic

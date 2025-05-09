@@ -127,16 +127,32 @@ void FMovieSceneRootEvaluationTemplateInstance::Initialize(UMovieSceneSequence& 
 
 	if (bReinitialize)
 	{
-		// Tear down previous sequence first.
 		FRootInstanceHandle OldRootInstanceHandle = SharedPlaybackState ?
 			SharedPlaybackState->GetRootInstanceHandle() : FRootInstanceHandle();
-		SharedPlaybackState.Reset();
 
 		if (OldRootInstanceHandle.IsValid() && bOwnsSharedPlaybackState)
 		{
 			if (PreviousRunner)
 			{
-				PreviousRunner->AbandonAndDestroyInstance(OldRootInstanceHandle);
+				// Reset out SharedPlaybackState in a callback executed soon after the last update.
+				// This is because:
+				//
+				// 1) We want it to still be valid during the last update, as some legacy things might go through
+				//    the IMovieScenePlayer::GetEvaluationTemplate() method, which is us, and we need a valid
+				//    SharedPlaybackState to still be functional during that time.
+				//
+				// 2) We also want it to be null when the runner finally destroys the FSequenceInstance, because
+				//    its destructor has a leak-detection assert that checks that nobody has lingering references
+				//    to the SharedPlaybackState.
+				//
+				auto OnFlushBeforeDestroy = [this]()
+				{
+					SharedPlaybackState.Reset();
+				};
+
+				PreviousRunner->AbandonAndDestroyInstance(
+						OldRootInstanceHandle,
+						FSimpleDelegate::CreateLambda(OnFlushBeforeDestroy));
 			}
 			else if (EntitySystemLinker)
 			{

@@ -203,6 +203,10 @@ bool FMovieSceneEntitySystemRunner::QueueFinalUpdateAndDestroy(FInstanceHandle I
 	return QueueFinalUpdateImpl(InInstanceHandle, FSimpleDelegate(), true);
 }
 
+bool FMovieSceneEntitySystemRunner::QueueFinalUpdateAndDestroy(FInstanceHandle InInstanceHandle, FSimpleDelegate&& InOnLastFlushDelegate)
+{
+	return QueueFinalUpdateImpl(InInstanceHandle, MoveTemp(InOnLastFlushDelegate), true);
+}
 
 bool FMovieSceneEntitySystemRunner::QueueFinalUpdateImpl(FInstanceHandle InInstanceHandle, FSimpleDelegate&& InOnLastFlushDelegate, bool bDestroyInstance)
 {
@@ -263,6 +267,14 @@ bool FMovieSceneEntitySystemRunner::QueueFinalUpdateImpl(FInstanceHandle InInsta
 void FMovieSceneEntitySystemRunner::AbandonAndDestroyInstance(FInstanceHandle Instance)
 {
 	if (QueueFinalUpdateAndDestroy(Instance))
+	{
+		Flush();
+	}
+}
+
+void FMovieSceneEntitySystemRunner::AbandonAndDestroyInstance(FInstanceHandle Instance, FSimpleDelegate&& InOnLastFlushDelegate)
+{
+	if (QueueFinalUpdateAndDestroy(Instance, MoveTemp(InOnLastFlushDelegate)))
 	{
 		Flush();
 	}

@@ -196,7 +196,9 @@ public:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 
-		if (TUniquePtr<IPersistentEvaluationData>* Existing = SharedData.Find(InKey))
+		check(SharedData);
+
+		if (TUniquePtr<IPersistentEvaluationData>* Existing = SharedData->Find(InKey))
 		{
 			return static_cast<T&>(*Existing->Get());
 		}
@@ -209,8 +211,10 @@ public:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 
+		check(SharedData);
+
 		T* Ptr = new T;
-		SharedData.Add(InKey, TUniquePtr<IPersistentEvaluationData>(Ptr));
+		SharedData->Add(InKey, TUniquePtr<IPersistentEvaluationData>(Ptr));
 		return *Ptr;
 	}
 
@@ -219,8 +223,12 @@ public:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 
-		TUniquePtr<IPersistentEvaluationData>* Existing = SharedData.Find(InKey);
-		return Existing ? static_cast<T*>(Existing->Get()) : nullptr;
+		if (ensure(SharedData))
+		{
+			TUniquePtr<IPersistentEvaluationData>* Existing = SharedData->Find(InKey);
+			return Existing ? static_cast<T*>(Existing->Get()) : nullptr;
+		}
+		return nullptr;
 	}
 
 	template<typename T>
@@ -228,8 +236,12 @@ public:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 
-		const TUniquePtr<IPersistentEvaluationData>* Existing = SharedData.Find(InKey);
-		return Existing ? static_cast<const T*>(Existing->Get()) : nullptr;
+		if (ensure(SharedData))
+		{
+			const TUniquePtr<IPersistentEvaluationData>* Existing = SharedData->Find(InKey);
+			return Existing ? static_cast<const T*>(Existing->Get()) : nullptr;
+		}
+		return nullptr;
 	}
 
 	template<typename T>
@@ -256,7 +268,10 @@ public:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 		
-		SharedData.Remove(InKey);
+		if (ensure(SharedData))
+		{
+			SharedData->Remove(InKey);
+		}
 	}
 
 private:
@@ -267,7 +282,9 @@ private:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 
-		if (TUniquePtr<IPersistentEvaluationData>* Existing = EntityData.Find(InKey))
+		check(EntityData);
+
+		if (TUniquePtr<IPersistentEvaluationData>* Existing = EntityData->Find(InKey))
 		{
 			return static_cast<T&>(*Existing->Get());
 		}
@@ -280,8 +297,10 @@ private:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 
+		check(EntityData);
+
 		T* Ptr = new T;
-		EntityData.Add(InKey, TUniquePtr<IPersistentEvaluationData>(Ptr));
+		EntityData->Add(InKey, TUniquePtr<IPersistentEvaluationData>(Ptr));
 		return *Ptr;
 	}
 
@@ -290,8 +309,12 @@ private:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 
-		const TUniquePtr<IPersistentEvaluationData>* Existing = EntityData.Find(InKey);
-		return Existing ? static_cast<T*>(Existing->Get()) : nullptr;
+		if (ensure(EntityData))
+		{
+			const TUniquePtr<IPersistentEvaluationData>* Existing = EntityData->Find(InKey);
+			return Existing ? static_cast<T*>(Existing->Get()) : nullptr;
+		}
+		return nullptr;
 	}
 
 	template<typename T>
@@ -308,7 +331,10 @@ private:
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_PersistentData_Access)
 		
-		EntityData.Remove(InKey);
+		if (ensure(EntityData))
+		{
+			EntityData->Remove(InKey);
+		}
 	}
 
 private:
@@ -317,10 +343,10 @@ private:
 	IMovieScenePlayer& Player;
 
 	/** Persistent data that's associated with a template entity (such as a track or a section) */
-	TMap<FMovieSceneEvaluationKey, TUniquePtr<IPersistentEvaluationData>>& EntityData;
+	TMap<FMovieSceneEvaluationKey, TUniquePtr<IPersistentEvaluationData>>* EntityData;
 
 	/** Persistent data that's shared across multiple template entities */
-	TMap<FSharedPersistentDataKey, TUniquePtr<IPersistentEvaluationData>>& SharedData;
+	TMap<FSharedPersistentDataKey, TUniquePtr<IPersistentEvaluationData>>* SharedData;
 
 	// The keys themselves are mutable since this a proxy representation of the data above.
 	// For a const FPersistentEvaluationData& we can change the ptr to the persistent data, but we can't change the data itself (as with a const T*)
