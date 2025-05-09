@@ -22,3 +22,8 @@ UObject* UCustomizableObjectMacroLibraryFactory::FactoryCreateNew(UClass* Class,
 
 	return NewMacroLibrary;
 }
+
+bool UCustomizableObjectMacroLibraryFactory::CanCreateNew() const
+{
+	return true;
+}
