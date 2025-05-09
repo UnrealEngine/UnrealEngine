@@ -23,17 +23,15 @@ struct IStateTreeBindingLookup;
 #define SET_NODE_CUSTOM_TRACE_TEXT(...)
 #endif //WITH_STATETREE_TRACE
 
-#define UE_API STATETREEMODULE_API
-
 #if WITH_EDITOR
 namespace UE::StateTree
 {
 	struct ICompileNodeContext
 	{
 		virtual ~ICompileNodeContext() {}
-		UE_API virtual void AddValidationError(const FText& Message) PURE_VIRTUAL(ICompileNodeContext::AddValidationError,;);
-		UE_API virtual FStateTreeDataView GetInstanceDataView() const PURE_VIRTUAL(ICompileNodeContext::GetInstanceDataView, return FStateTreeDataView(););
-		UE_API virtual bool HasBindingForProperty(const FName& PropertyName) const PURE_VIRTUAL(ICompileNodeContext::HasBinding, return false;);
+		virtual void AddValidationError(const FText& Message) = 0;
+		virtual FStateTreeDataView GetInstanceDataView() const = 0;
+		virtual bool HasBindingForProperty(const FName PropertyName) const = 0;
 	};
 }
 #endif
@@ -192,5 +190,3 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	FStateTreeDataHandle InstanceDataHandle = FStateTreeDataHandle::Invalid;
 };
-
-#undef UE_API

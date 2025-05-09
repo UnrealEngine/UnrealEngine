@@ -39,7 +39,7 @@ namespace UE::StateTree
 			return InstanceDataView;
 		}
 
-		virtual bool HasBindingForProperty(const FName& PropertyName) const override
+		virtual bool HasBindingForProperty(const FName PropertyName) const override
 		{
 			const FPropertyBindingPath& PropertyPath = FPropertyBindingPath(Desc.ID, PropertyName);
 
