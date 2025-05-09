@@ -33,12 +33,18 @@ public:
 	inline uint32 GetNumPhysicalGroups() const { return Description.NumPhysicalGroups; }
 	inline FVirtualTexturePhysicalSpace* GetPhysicalSpaceForPhysicalGroup(uint32 GroupIndex) const { check(GroupIndex < Description.NumPhysicalGroups); return PhysicalGroups[GroupIndex].PhysicalSpace; }
 
+	inline void SetLockedMipCount(uint8 InLockedMipCount) { LockedMipCount = InLockedMipCount; }
+	inline uint8 GetLockedMipCount() const { return LockedMipCount; }
+
 private:
 	friend class FVirtualTextureProducerCollection;
 	~FVirtualTextureProducer();
 
 	FVTProducerDescription Description;
 	
+	// Number of mips that we have requested to keep locked.
+	uint8 LockedMipCount = 0;
+
 	// A physical group is a physical space which multiple texture layers map to
 	// Texture layers that share a physical group will always be sampled via the same page table channel (they will have the same physical UV coordinates)
 	// More than one physical group can share the same FVirtualTexturePhysicalSpace

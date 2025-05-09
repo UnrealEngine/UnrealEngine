@@ -1895,11 +1895,36 @@ FIntPoint FVirtualTexture2DResource::GetPhysicalTextureSize(uint32 LayerIndex) c
 	return FIntPoint(0, 0);
 }
 
+static void StreamVirtualTextureMips(FVirtualTexture2DResource* VirtualTexture2DResource, FStreamableRenderResourceState& CachedSRRState, int32 NewMipCount)
+{
+	CachedSRRState.NumResidentLODs = CachedSRRState.NumRequestedLODs;
+	CachedSRRState.bHasPendingLODTransitionHint = false;
+
+	ENQUEUE_RENDER_COMMAND(RequestVTTiles)([VirtualTexture2DResource, NewMipCount](FRHICommandListImmediate& RHICmdList)
+	{
+		const int32 MipLevel = VirtualTexture2DResource->GetNumMips() - NewMipCount;
+		GetRendererModule().LockVirtualTextureTiles(VirtualTexture2DResource->GetProducerHandle(), MipLevel);
+	});
+}
+
 bool UTexture2D::StreamIn(int32 NewMipCount, bool bHighPrio)
 {
 	check(IsInGameThread());
 
-	FTexture2DResource* Texture2DResource = GetResource() ? GetResource()->GetTexture2DResource() : nullptr;
+	FTextureResource* TextureResource = GetResource();
+
+	FVirtualTexture2DResource* VirtualTexture2DResource = TextureResource ? TextureResource->GetVirtualTexture2DResource() : nullptr;
+	if (VirtualTexture2DResource != nullptr)
+	{
+		const bool bOK = CachedSRRState.StreamIn(NewMipCount);
+		if (bOK)
+		{
+			StreamVirtualTextureMips(VirtualTexture2DResource, CachedSRRState, NewMipCount);
+		}
+		return bOK;
+	}
+
+	FTexture2DResource* Texture2DResource = TextureResource ? TextureResource->GetTexture2DResource() : nullptr;
 	if (!HasPendingInitOrStreaming() && CachedSRRState.StreamIn(NewMipCount) && ensure(Texture2DResource))
 	{
 		FTextureMipDataProvider* CustomMipDataProvider = nullptr;
@@ -2022,7 +2047,20 @@ bool UTexture2D::StreamOut(int32 NewMipCount)
 {
 	check(IsInGameThread());
 
-	FTexture2DResource* Texture2DResource = GetResource() ? GetResource()->GetTexture2DResource() : nullptr;
+	FTextureResource* TextureResource = GetResource();
+	
+	FVirtualTexture2DResource* VirtualTexture2DResource = TextureResource ? TextureResource->GetVirtualTexture2DResource() : nullptr;
+	if (VirtualTexture2DResource != nullptr)
+	{
+		const bool bOK = CachedSRRState.StreamOut(NewMipCount);
+		if (bOK)
+		{
+			StreamVirtualTextureMips(VirtualTexture2DResource, CachedSRRState, NewMipCount);
+		}
+		return bOK;
+	}
+
+	FTexture2DResource* Texture2DResource = TextureResource ? TextureResource->GetTexture2DResource() : nullptr;
 	if (!HasPendingInitOrStreaming() && CachedSRRState.StreamOut(NewMipCount) && ensure(Texture2DResource))
 	{
 		if (Texture2DResource->bUsePartiallyResidentMips)

@@ -834,6 +834,14 @@ public:
 
 	/** Ensure that any tiles requested by 'RequestVirtualTextureTiles' are loaded, must be called from render thread */
 	virtual void LoadPendingVirtualTextureTiles(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type FeatureLevel) = 0;
+	
+	/** 
+	 * Lock all tiles associated with a producer up to and including a given mip level.
+	 * The mip level is stored on the producer, so that if we call twice then the second call will either lock or unlock tiles to reach the new level.
+	 * Locked tiles should remain resident once loaded, though there is no guarantee over how quickly they will be loaded.
+	 * Also if the virtual texture pools are already oversubscribed then we will not be able to satisfy the loading.
+	 */
+	virtual void LockVirtualTextureTiles(FVirtualTextureProducerHandle ProducerHandle, int32 InMipLevel) = 0;
 
 	/** Allocate a buffer and record all virtual texture page requests until the next call to either SetVirtualTextureRequestRecordBuffer or GetVirtualTextureRequestRecordBuffer. */
 	virtual void SetVirtualTextureRequestRecordBuffer(uint64 Handle) = 0;

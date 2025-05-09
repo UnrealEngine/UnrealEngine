@@ -67,6 +67,7 @@ struct FVirtualTextureUpdateSettings
 	bool bEnableAsyncTasks = true;
 	bool bEnablePageRequests = true;
 	bool bEnableFeedback;
+	bool bEnableFeedbackProduce;
 	bool bEnablePlayback;
 	bool bForceContinuousUpdate;
 	bool bParallelFeedbackTasks;
@@ -156,6 +157,8 @@ public:
 
 	void LoadPendingTiles(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel);
 	
+	void SetMipLevelToLock(FVirtualTextureProducerHandle ProducerHandle, int32 InMipLevel);
+
 #if WITH_EDITOR
 	void SetVirtualTextureRequestRecordBuffer(uint64 Handle);
 	uint64 GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests);

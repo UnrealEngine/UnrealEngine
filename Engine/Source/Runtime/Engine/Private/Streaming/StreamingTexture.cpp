@@ -84,6 +84,7 @@ void FStreamingRenderAsset::UpdateStaticData(const FRenderAssetStreamingSettings
 			BoostFactor = GetExtraBoost(TextureLODGroup, Settings);
 			bLoadWithHigherPriority = Settings.HighPriorityLoad_Texture[LODGroup];
 			bIsTerrainTexture = (TextureLODGroup == TEXTUREGROUP_Terrain_Heightmap || TextureLODGroup == TEXTUREGROUP_Terrain_Weightmap);
+			bIsVirtualTexture = ResourceState.bSupportsVirtualStreaming;
 		}
 		else
 		{
@@ -94,6 +95,7 @@ void FStreamingRenderAsset::UpdateStaticData(const FRenderAssetStreamingSettings
 			BoostFactor = 1.f;
 			bLoadWithHigherPriority = false;
 			bIsTerrainTexture = false;
+			bIsVirtualTexture = false;
 			if (RenderAssetType == EStreamableRenderAssetType::StaticMesh)
 			{
 				const UStaticMesh* StaticMesh = CastChecked<UStaticMesh>(RenderAsset);

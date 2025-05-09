@@ -101,6 +101,7 @@ struct FRenderAssetStreamingSettings
 	int32 GlobalMipBias;
 	int32 PoolSize;
 	int32 MeshPoolSize;
+	int32 VirtualTexturePoolSize;
 	bool bLimitPoolSizeToVRAM;
 	bool bUseNewMetrics;
 	bool bFullyLoadUsedTextures;

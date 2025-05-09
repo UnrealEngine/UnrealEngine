@@ -198,6 +198,8 @@ private:
 	void TryKeepMips(TArray<int32>& PrioritizedRenderAssets, int64& MemoryBudgeted, const int64 InMemoryBudget);
 
 	void UpdateBudgetedMips_Async();
+	
+	void UpdateBudgetedVirtualTextureMips_Async();
 
 	void UpdateLoadAndCancelationRequests_Async();
 

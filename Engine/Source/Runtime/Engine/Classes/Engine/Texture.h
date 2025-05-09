@@ -1478,6 +1478,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Texture, AdvancedDisplay, meta=(EditCondition = "bUseVirtualTextureStreamingPriority"))
 	EVTProducerPriority VirtualTextureStreamingPriority;
 
+	/** 
+	 * The number of mips that a virtual texture can stream using the traditional CPU texture streaming system. 
+	 * In most cases this should be 0 because the virtual texture GPU feedback is sufficient and will minimize memory usage.
+	 * But CPU prefetching can be used in some cases to avoid late appearance of mips.
+	 */
+	UPROPERTY(EditAnywhere, Category = LevelOfDetail, AdvancedDisplay, meta=(EditCondition = "VirtualTextureStreaming"))
+	uint8 VirtualTexturePrefetchMips = 0;
+
 	/** If the platform supports it, tile the texture when cooking, or keep it linear and tile it when it's actually submitted to the GPU. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Compression, AdvancedDisplay)
 	TEnumAsByte<enum TextureCookPlatformTilingSettings> CookPlatformTilingSettings;
@@ -1557,8 +1565,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Texture, AssetRegistrySearchable, AdvancedDisplay)
 	uint8 VirtualTextureStreaming : 1;
 
-	/** Use a virtual texture streaming priority set on this texture instead of the setting from the texture LOD group. */
-	UPROPERTY(EditAnywhere, Category = Texture, AdvancedDisplay, meta=(EditCondition = "VirtualTextureStreaming", InlineEditConditionToggle))
+	/** Override the virtual texture streaming priority set on this texture by the texture LOD group. */
+	UPROPERTY(EditAnywhere, Category = LevelOfDetail, AdvancedDisplay, meta=(EditCondition = "VirtualTextureStreaming", InlineEditConditionToggle))
 	uint32 bUseVirtualTextureStreamingPriority : 1;
 
 #if WITH_EDITOR

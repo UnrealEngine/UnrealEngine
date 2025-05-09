@@ -147,6 +147,11 @@ struct FStreamingRenderAsset
 		return RenderAssetType == EStreamableRenderAssetType::Texture;
 	}
 
+	bool IsVirtualTexture() const
+	{
+		return RenderAssetType == EStreamableRenderAssetType::Texture && bIsVirtualTexture;
+	}
+
 	bool IsMesh() const
 	{
 		// FRenderAssetStreamingManager only handles textures and meshes currently
@@ -257,6 +262,8 @@ struct FStreamingRenderAsset
 	/** (2) Cached state on disk of the optional mips for this streaming texture */
 	EOptionalMipsState	OptionalMipsState;
 
+	/** (1) Whether the texture uses virtual texture streaming. */
+	uint8			bIsVirtualTexture : 1;
 	/** (1) Whether the texture is loaded with higher priority. */
 	uint8			bLoadWithHigherPriority : 1;
 	/** (1) Whether the texture should be forcibly fully loaded. */

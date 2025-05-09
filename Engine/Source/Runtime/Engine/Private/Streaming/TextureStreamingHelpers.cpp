@@ -123,6 +123,13 @@ static TAutoConsoleVariable<int32> CVarStreamingPoolSizeForMeshes(
 	TEXT("< 0: Mesh and texture share the same pool, otherwise the size of pool dedicated to meshes."),
 	ECVF_Scalability | ECVF_ExcludeFromPreview);
 
+static TAutoConsoleVariable<int32> CVarStreamingPoolSizeForVirtualTextures(
+	TEXT("r.Streaming.PoolSizeForVirtualTextures"),
+	0,
+	TEXT("The maximum size in MB of the virtual texture pool to use for streaming using distance based streaming.")
+	TEXT("0 (default) means that the virtual texture streaming is only GPU feedback driven."),
+	ECVF_Scalability | ECVF_ExcludeFromPreview);
+
 TAutoConsoleVariable<int32> CVarStreamingMaxTempMemoryAllowed(
 	TEXT("r.Streaming.MaxTempMemoryAllowed"),
 	50,
@@ -324,6 +331,7 @@ void FRenderAssetStreamingSettings::Update()
 	GlobalMipBias = !GIsEditor ? FMath::FloorToInt(FMath::Max<float>(0.f, CVarStreamingMipBias.GetValueOnAnyThread())) : 0;
 	PoolSize = CVarStreamingPoolSize.GetValueOnAnyThread();
 	MeshPoolSize = CVarStreamingPoolSizeForMeshes.GetValueOnAnyThread();
+	VirtualTexturePoolSize = CVarStreamingPoolSizeForVirtualTextures.GetValueOnAnyThread();
 	bUsePerTextureBias = CVarStreamingUsePerTextureBias.GetValueOnAnyThread() != 0;
 	bUseNewMetrics = CVarStreamingUseNewMetrics.GetValueOnAnyThread() != 0;
 	bLimitPoolSizeToVRAM = !GIsEditor && CVarStreamingLimitPoolSizeToVRAM.GetValueOnAnyThread() != 0;

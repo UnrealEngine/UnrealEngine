@@ -44,6 +44,9 @@ struct FStreamableRenderResourceState
 			/* Whether the resource LODs can be streamed or not. Even when false, the structure can contain valid information if IsValid(). */
 			uint8 bSupportsStreaming : 1;
 
+			/** Whether the resource uses virtual texture streaming. Virtual textures need to use a specific memory category. */
+			uint8 bSupportsVirtualStreaming : 1;
+
 			/* Whether the render resources have pending InitRHI(). Used in HasPendingInitOrStreaming() to avoid dereferencing the different resource pointers unless required. Once false, expected to stay false. */
 			mutable uint8 bHasPendingInitHint : 1;
 

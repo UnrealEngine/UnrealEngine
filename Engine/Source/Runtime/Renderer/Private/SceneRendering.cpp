@@ -5473,6 +5473,11 @@ void FRendererModule::LoadPendingVirtualTextureTiles(FRHICommandListImmediate& R
 	GraphBuilder.Execute();
 }
 
+void FRendererModule::LockVirtualTextureTiles(FVirtualTextureProducerHandle ProducerHandle, int32 InMipLevel)
+{
+	FVirtualTextureSystem::Get().SetMipLevelToLock(ProducerHandle, InMipLevel);
+}
+
 void FRendererModule::SetVirtualTextureRequestRecordBuffer(uint64 Handle)
 {
 #if WITH_EDITOR

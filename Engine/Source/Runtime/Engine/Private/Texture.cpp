@@ -413,6 +413,26 @@ void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 				}
 			}
 
+			if (FVirtualTexture2DResource* VirtualTextureResource = NewResource->GetVirtualTexture2DResource())
+			{
+				const uint8 NonStreamingMips = FMath::FloorLog2(VirtualTextureResource->GetTileSize()) + 1;
+				const uint8 NumMips = VirtualTextureResource->GetNumMips();
+				const uint8 MaxStreamingMip = FMath::Min(VirtualTexturePrefetchMips, NumMips);
+				
+				if (MaxStreamingMip > NonStreamingMips)
+				{
+					CachedSRRState.Data = 0;
+					CachedSRRState.bSupportsStreaming = 1;
+					CachedSRRState.bSupportsVirtualStreaming = 1;
+					CachedSRRState.NumNonStreamingLODs = NonStreamingMips;
+					CachedSRRState.NumResidentLODs = NonStreamingMips;
+					CachedSRRState.NumRequestedLODs = NonStreamingMips;
+					CachedSRRState.NumNonOptionalLODs = MaxStreamingMip;
+					CachedSRRState.MaxNumLODs = MaxStreamingMip;
+					CachedSRRState.bHasPendingInitHint = true;
+				}
+			}
+
 			PrivateResource = NewResource;
 
 #if RHI_ENABLE_RESOURCE_INFO
@@ -1855,7 +1875,8 @@ bool UTexture::IsPossibleToStream() const
 bool UTexture::IsCandidateForTextureStreamingOnPlatformDuringCook(const ITargetPlatform* InTargetPlatform) const
 {
 	const bool bIsVirtualTextureStreaming = IsVirtualTexturingEnabled(InTargetPlatform) ? VirtualTextureStreaming : false;
-	const bool bIsCandidateForTextureStreaming = InTargetPlatform->SupportsFeature(ETargetPlatformFeatures::TextureStreaming) && !bIsVirtualTextureStreaming;
+	const bool bIsVirtualTextureStreamingWithNoPrefetching = bIsVirtualTextureStreaming && VirtualTexturePrefetchMips == 0;
+	const bool bIsCandidateForTextureStreaming = InTargetPlatform->SupportsFeature(ETargetPlatformFeatures::TextureStreaming) && !bIsVirtualTextureStreamingWithNoPrefetching;
 
 	if (bIsCandidateForTextureStreaming &&
 		IsPossibleToStream())

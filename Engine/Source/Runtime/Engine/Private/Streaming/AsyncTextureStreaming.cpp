@@ -590,6 +590,11 @@ void FRenderAssetStreamingMipCalcTask::UpdateBudgetedMips_Async()
 	{
 		if (IsAborted()) break;
 
+		if (StreamingRenderAsset.IsVirtualTexture())
+		{
+			continue;
+		}
+
 		const int64 AssetMemBudgeted = StreamingRenderAsset.UpdateRetentionPriority_Async(Settings.bPrioritizeMeshLODRetention);
 		const int32 AssetMemUsed = StreamingRenderAsset.GetSize(StreamingRenderAsset.ResidentMips);
 		MemoryUsed += AssetMemUsed;
@@ -687,6 +692,11 @@ void FRenderAssetStreamingMipCalcTask::UpdateBudgetedMips_Async()
 		{
 			if (IsAborted()) break;
 
+			if (StreamingRenderAsset.IsVirtualTexture())
+			{
+				continue;
+			}
+
 			if (StreamingRenderAsset.BudgetMipBias > 0
 				&& (bResetMipBias
 					|| (Settings.bFullyLoadMeshes && StreamingRenderAsset.IsMesh())
@@ -717,8 +727,14 @@ void FRenderAssetStreamingMipCalcTask::UpdateBudgetedMips_Async()
 		{
 			FStreamingRenderAsset& StreamingRenderAsset = StreamingRenderAssets[AssetIndex];
 			// Only consider non deleted textures/meshes (can change any time).
-			if (!StreamingRenderAsset.RenderAsset) continue;
-
+			if (!StreamingRenderAsset.RenderAsset) 
+			{
+				continue;
+			}
+			if (StreamingRenderAsset.IsVirtualTexture())
+			{
+				continue;
+			}
 			// Ignore textures/meshes for which we are not allowed to reduce resolution.
 			if (!StreamingRenderAsset.IsMaxResolutionAffectedByGlobalBias() || (Settings.bFullyLoadMeshes && StreamingRenderAsset.IsMesh()))
 			{
@@ -787,8 +803,14 @@ void FRenderAssetStreamingMipCalcTask::UpdateBudgetedMips_Async()
 		{
 			FStreamingRenderAsset& StreamingRenderAsset = StreamingRenderAssets[AssetIndex];
 			// Only consider non deleted textures/meshes (can change any time).
-			if (!StreamingRenderAsset.RenderAsset) continue;
-
+			if (!StreamingRenderAsset.RenderAsset) 
+			{
+				continue;
+			}
+			if (StreamingRenderAsset.IsVirtualTexture())
+			{
+				continue;
+			}
 			// Only consider textures/meshes that won't bust budget nor generate new I/O requests
 			if (StreamingRenderAsset.BudgetedMips < StreamingRenderAsset.ResidentMips)
 			{
@@ -836,6 +858,52 @@ void FRenderAssetStreamingMipCalcTask::UpdateBudgetedMips_Async()
 		}
 	}
 #endif
+}
+
+void FRenderAssetStreamingMipCalcTask::UpdateBudgetedVirtualTextureMips_Async()
+{
+	TArray<FStreamingRenderAsset>& StreamingRenderAssets = StreamingManager.AsyncUnsafeStreamingRenderAssets;
+	const FRenderAssetStreamingSettings& Settings = StreamingManager.Settings;
+	int64 TargetMemoryBudget = FMath::Max(Settings.VirtualTexturePoolSize * 1024 * 1024, 0);
+	const bool bDisableStreaming = TargetMemoryBudget == 0;
+
+	int64 MemoryBudgeted = 0;
+	TArray<int32> AssetIndices;
+
+	// Iterate the virtual texture streaming assets, set their current budget, and collect candidates for budget reduction.
+	for (int32 AssetIndex = 0; AssetIndex < StreamingRenderAssets.Num() && !IsAborted(); ++AssetIndex)
+	{
+		FStreamingRenderAsset& StreamingRenderAsset = StreamingRenderAssets[AssetIndex];
+		if (StreamingRenderAsset.RenderAsset && StreamingRenderAsset.IsVirtualTexture())
+		{
+			if (bDisableStreaming)
+			{
+				StreamingRenderAsset.BudgetedMips = StreamingRenderAsset.MinAllowedMips;
+			}
+			else
+			{
+				MemoryBudgeted += StreamingRenderAsset.UpdateRetentionPriority_Async(Settings.bPrioritizeMeshLODRetention);;
+		
+				if (StreamingRenderAsset.IsMaxResolutionAffectedByGlobalBias())
+				{
+					const int32 MinAllowedMips = FMath::Max(StreamingRenderAsset.MinAllowedMips, StreamingRenderAsset.NumForcedMips);
+					if (StreamingRenderAsset.BudgetedMips > MinAllowedMips)
+					{
+						AssetIndices.Add(AssetIndex);
+					}
+				}
+			}
+		}
+	}
+
+	// Try to drop mips when overbudget.
+	if (MemoryBudgeted > TargetMemoryBudget && !IsAborted())
+	{
+		// Sort to prioritize mip retention.
+		AssetIndices.Sort(FCompareRenderAssetByRetentionPriority(StreamingRenderAssets));
+		// Drop mips to reach target budget.
+		TryDropMips(AssetIndices, MemoryBudgeted, TargetMemoryBudget);
+	}
 }
 
 void FRenderAssetStreamingMipCalcTask::UpdateLoadAndCancelationRequests_Async()
@@ -989,6 +1057,7 @@ void FRenderAssetStreamingMipCalcTask::DoWork()
 
 	// According to budget, make relevant sacrifices and keep possible unwanted mips
 	UpdateBudgetedMips_Async();
+	UpdateBudgetedVirtualTextureMips_Async();
 
 	// Update load requests.
 	UpdateLoadAndCancelationRequests_Async();
