@@ -206,7 +206,7 @@ void JointRig2<T>::SetSkinningWeights(const std::string& geometryName,
             LOG_WARNING("Vertex {} is not influenced by any rig joint. Connecting vertex to the root.", vID);
             verticesToConnectToRoot.push_back(vID);
         }
-        else if (fabs(totalVertexInfluence[vID] - T(1)) > T(1e-4))
+        else if (fabs(totalVertexInfluence[vID] - T(1)) > T(1e-3))
         {
             LOG_WARNING("Vertex {} is not fully influenced, total weight is {}.", vID, totalVertexInfluence[vID]);
             numVerticesNotFullyInfluenced++;
