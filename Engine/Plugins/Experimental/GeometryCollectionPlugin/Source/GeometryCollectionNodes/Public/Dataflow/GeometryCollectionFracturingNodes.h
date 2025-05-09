@@ -317,15 +317,15 @@ struct FGridScatterPointsDataflowNode : public FDataflowNode
 
 public:
 	/** Number of points in X direction */
-	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, UIMin = "0"));
+	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, ClampMin = "0", UIMax = "100", ClampMax = "200"));
 	int32 NumberOfPointsInX = 5;
 
 	/** Number of points in Y direction */
-	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, UIMin = "0"));
+	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, ClampMin = "0", UIMax = "100", ClampMax = "200"));
 	int32 NumberOfPointsInY = 5;
 
 	/** Number of points in Z direction */
-	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, UIMin = "0"));
+	UPROPERTY(EditAnywhere, Category = "Scatter", meta = (DataflowInput, ClampMin = "0", UIMax = "100", ClampMax = "200"));
 	int32 NumberOfPointsInZ = 5;
 
 	/** Seed for random */

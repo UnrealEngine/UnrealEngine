@@ -355,11 +355,14 @@ void FGridScatterPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 		if (BBox.GetVolume() > 0.f)
 		{
 			const FVector Extent(BBox.Max - BBox.Min);
-			const int32 NumPointsInX = GetValue<int32>(Context, &NumberOfPointsInX);
-			const int32 NumPointsInY = GetValue<int32>(Context, &NumberOfPointsInY);
-			const int32 NumPointsInZ = GetValue<int32>(Context, &NumberOfPointsInZ);
+			// Note: Should match ClampMax in the UI. Do not raise above 1290 to avoid overflowing the TArray.
+			// (A smaller limit is preferrable because the rendering / later processing will likely not want to handle that many points.)
+			constexpr int32 MaxPointsPerDim = 200;
+			const int32 NumPointsInX = FMath::Clamp(GetValue<int32>(Context, &NumberOfPointsInX), 0, MaxPointsPerDim);
+			const int32 NumPointsInY = FMath::Clamp(GetValue<int32>(Context, &NumberOfPointsInY), 0, MaxPointsPerDim);
+			const int32 NumPointsInZ = FMath::Clamp(GetValue<int32>(Context, &NumberOfPointsInZ), 0, MaxPointsPerDim);
 			
-			if (NumPointsInX >= 2 && NumPointsInY >= 2 && NumPointsInZ >= 2)
+			if (NumPointsInX >= 1 && NumPointsInY >= 1 && NumPointsInZ >= 1)
 			{
 				const int32 NumPoints = NumPointsInX * NumPointsInY * NumPointsInZ;
 				const float dX = Extent.X / (float)NumPointsInX;
