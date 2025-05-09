@@ -2539,7 +2539,7 @@ static void MergeTransformSections(UMovieScene3DTransformSection* BaseSection, U
 	{
 		EMovieSceneTransformChannel BaseChannelMask = BaseSection->GetMask().GetChannels();
 		EMovieSceneTransformChannel ChannelMask = Section->GetMask().GetChannels();
-
+		BaseSection->Modify();
 		TArray<UMovieSceneSection*> TrackSections;
 		GetValidSections(BaseSection, TrackSections);
 		const bool bDoAllTransform = EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::AllTransform);
