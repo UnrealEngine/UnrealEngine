@@ -393,12 +393,15 @@ bool ShouldRenderHeterogeneousVolumesForAnyView(
 	const TArrayView<FViewInfo>& Views
 )
 {
-	bool Result = false;
-	for (FViewInfo& View : Views)
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
-		Result |= ShouldRenderHeterogeneousVolumesForView(View);
+		if (ShouldRenderHeterogeneousVolumesForView(Views, ViewIndex))
+		{
+			return true;
+		}
 	}
-	return Result;
+
+	return false;
 }
 
 bool ShouldRenderHeterogeneousVolumesForView(
@@ -406,22 +409,79 @@ bool ShouldRenderHeterogeneousVolumesForView(
 )
 {
 	return IsHeterogeneousVolumesEnabled()
+		&& IStereoRendering::IsAPrimaryView(View)
 		&& !View.HeterogeneousVolumesMeshBatches.IsEmpty()
 		&& View.Family
 		&& !View.bIsReflectionCapture;
+}
+
+int32 GetPrimaryViewIndex(const TArrayView<FViewInfo>& Views)
+{
+	int32 PrimaryViewIndex = Views.Num() - 1;
+	while (PrimaryViewIndex >= 0)
+	{
+		if (IStereoRendering::IsAPrimaryView(Views[PrimaryViewIndex]))
+		{
+			break;
+		}
+		PrimaryViewIndex--;
+	}
+
+	return PrimaryViewIndex;
+}
+
+FViewInfo* GetPrimaryViewForView(
+	const TArrayView<FViewInfo>& Views,
+	int32 ViewIndex
+)
+{
+	check(ViewIndex < Views.Num())
+	FViewInfo* PrimaryView = &Views[ViewIndex];
+
+	// For stereo views, mesh batches will only be defined on the primary
+	if (PrimaryView->bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*PrimaryView) && !IStereoRendering::IsAPrimaryView(*PrimaryView))
+	{
+		int32 PrimaryViewIndex = GetPrimaryViewIndex(Views);
+		check(PrimaryViewIndex >= 0);
+		PrimaryView = &Views[PrimaryViewIndex];
+	}
+
+	check(IStereoRendering::IsAPrimaryView(*PrimaryView))
+	return PrimaryView;
+}
+
+bool ShouldRenderHeterogeneousVolumesForView(
+	const TArrayView<FViewInfo>& Views,
+	int32 ViewIndex
+)
+{
+	FViewInfo* PrimaryView = GetPrimaryViewForView(Views, ViewIndex);
+	return ShouldRenderHeterogeneousVolumesForView(*PrimaryView);
+}
+
+TArray<FVolumetricMeshBatch, SceneRenderingAllocator> GetHeterogeneousVolumesMeshBatches(
+	const TArrayView<FViewInfo>& Views,
+	int32 ViewIndex
+)
+{
+	FViewInfo* PrimaryView = GetPrimaryViewForView(Views, ViewIndex);
+	return PrimaryView->HeterogeneousVolumesMeshBatches;
 }
 
 bool ShouldRenderHeterogeneousVolumesAsHoldoutForView(
 	const FViewInfo& View
 )
 {
+	check(IStereoRendering::IsAPrimaryView(View));
+
 	// This query returns true if any volume is marked as a holdout; otherwise, the query returns false
 	if (ShouldRenderHeterogeneousVolumesForView(View))
 	{
-		for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.HeterogeneousVolumesMeshBatches.Num(); ++MeshBatchIndex)
+		const TArray<FVolumetricMeshBatch, SceneRenderingAllocator>& MeshBatches = View.HeterogeneousVolumesMeshBatches;
+		for (int32 MeshBatchIndex = 0; MeshBatchIndex < MeshBatches.Num(); ++MeshBatchIndex)
 		{
-			const FMeshBatch* Mesh = View.HeterogeneousVolumesMeshBatches[MeshBatchIndex].Mesh;
-			const FPrimitiveSceneProxy* PrimitiveSceneProxy = View.HeterogeneousVolumesMeshBatches[MeshBatchIndex].Proxy;
+			const FMeshBatch* Mesh = MeshBatches[MeshBatchIndex].Mesh;
+			const FPrimitiveSceneProxy* PrimitiveSceneProxy = MeshBatches[MeshBatchIndex].Proxy;
 			if (ShouldRenderMeshBatchWithHeterogeneousVolumes(Mesh, PrimitiveSceneProxy, View.GetFeatureLevel()))
 			{
 				for (int32 VolumeIndex = 0; VolumeIndex < Mesh->Elements.Num(); ++VolumeIndex)
@@ -1024,7 +1084,7 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& View = Views[ViewIndex];
-		if (ShouldRenderHeterogeneousVolumesForView(View))
+		if (ShouldRenderHeterogeneousVolumesForView(Views, ViewIndex))
 		{
 			if (HeterogeneousVolumes::GetDebugMode() != 0)
 			{
@@ -1054,10 +1114,12 @@ void FDeferredShadingSceneRenderer::RenderHeterogeneousVolumes(
 				};
 
 				TArray<VolumeMesh> VolumeMeshes;
-				for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.HeterogeneousVolumesMeshBatches.Num(); ++MeshBatchIndex)
+
+				const TArray<FVolumetricMeshBatch, SceneRenderingAllocator>& MeshBatches = GetHeterogeneousVolumesMeshBatches(Views, ViewIndex);
+				for (int32 MeshBatchIndex = 0; MeshBatchIndex < MeshBatches.Num(); ++MeshBatchIndex)
 				{
-					const FMeshBatch* Mesh = View.HeterogeneousVolumesMeshBatches[MeshBatchIndex].Mesh;
-					const FPrimitiveSceneProxy* PrimitiveSceneProxy = View.HeterogeneousVolumesMeshBatches[MeshBatchIndex].Proxy;
+					const FMeshBatch* Mesh = MeshBatches[MeshBatchIndex].Mesh;
+					const FPrimitiveSceneProxy* PrimitiveSceneProxy = MeshBatches[MeshBatchIndex].Proxy;
 					if (!ShouldRenderMeshBatchWithHeterogeneousVolumes(Mesh, PrimitiveSceneProxy, View.GetFeatureLevel()))
 					{
 						continue;
@@ -1283,6 +1345,7 @@ class FHeterogeneousVolumesUpsampleCS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
 		SHADER_PARAMETER(FIntPoint, UpsampledResolution)
 		SHADER_PARAMETER(FIntPoint, UpsampledViewRect)
+		SHADER_PARAMETER(FIntPoint, UpsampledViewRectMin)
 		SHADER_PARAMETER(int, DownsampleFactor)
 
 		// Output
@@ -1344,6 +1407,7 @@ class FHeterogeneousVolumesFilterCS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
 		SHADER_PARAMETER(FIntPoint, UpsampledResolution)
 		SHADER_PARAMETER(FIntPoint, UpsampledViewRect)
+		SHADER_PARAMETER(FIntPoint, UpsampledViewRectMin)
 		SHADER_PARAMETER(int, DownsampleFactor)
 		SHADER_PARAMETER(int, FilterWidth)
 
@@ -1460,7 +1524,7 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 	{
 		FViewInfo& View = Views[ViewIndex];
 
-		if (ShouldRenderHeterogeneousVolumesForView(View))
+		if (ShouldRenderHeterogeneousVolumesForView(Views, ViewIndex))
 		{
 			FRDGTextureDesc UpsampleDesc = View.HeterogeneousVolumeRadiance->Desc;
 			int32 DownsampleFactor = HeterogeneousVolumes::GetDownsampleFactor();
@@ -1471,7 +1535,9 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 				int32 DownsampleIterationFactor = (DownsampleFactor % 3 == 0) ? 3 : 2;
 
 				FIntPoint DownsampledViewRect = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
+				FIntPoint DownsampledViewRectMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, DownsampleFactor);
 				FIntPoint UpsampledViewRect = DownsampledViewRect * DownsampleIterationFactor;
+				FIntPoint UpsampledViewRectMin = DownsampledViewRectMin * DownsampleIterationFactor;
 				FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(UpsampledViewRect, FHeterogeneousVolumesUpsampleCS::GetThreadGroupSize2D());
 				UpsampleDesc.Extent *= DownsampleIterationFactor;
 
@@ -1490,6 +1556,7 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 						PassParameters->TextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 						PassParameters->UpsampledResolution = UpsampleDesc.Extent;
 						PassParameters->UpsampledViewRect = UpsampledViewRect;
+						PassParameters->UpsampledViewRectMin = UpsampledViewRectMin;
 						PassParameters->DownsampleFactor = DownsampleIterationFactor;
 
 						// Output
@@ -1524,6 +1591,7 @@ void FDeferredShadingSceneRenderer::CompositeHeterogeneousVolumes(
 						PassParameters->TextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 						PassParameters->UpsampledResolution = UpsampleDesc.Extent;
 						PassParameters->UpsampledViewRect = UpsampledViewRect;
+						PassParameters->UpsampledViewRectMin = UpsampledViewRectMin;
 						PassParameters->DownsampleFactor = 1;
 						PassParameters->FilterWidth = HeterogeneousVolumes::GetFilterWidth();
 

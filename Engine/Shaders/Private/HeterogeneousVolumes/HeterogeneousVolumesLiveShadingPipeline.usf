@@ -637,7 +637,9 @@ void RenderSingleScatteringWithLiveShading(
 	}
 
 	uint LinearIndex = DispatchThreadId.y * GroupCount.x * THREADGROUP_SIZE_2D + DispatchThreadId.x;
-	uint2 PixelCoord = DispatchThreadId.xy;
+	uint2 ViewPixelCoord = DispatchThreadId.xy * DownsampleFactor + View.ViewRectMin.xy;
+	uint2 PixelCoord = DispatchThreadId.xy + View.ViewRectMin.xy / DownsampleFactor;
+
 	//float Epsilon = 1.0e-5;
 	//if (RWLightingTexture[PixelCoord].a < Epsilon)
 	//if (RWLightingTexture[PixelCoord].a <= 0.0)
@@ -651,7 +653,6 @@ void RenderSingleScatteringWithLiveShading(
 	FBeerShadowMapData BeerShadowMapData = InitializeBeerShadowMapData(PrevTransmittance);
 
 	// Extract depth
-	uint2 ViewPixelCoord = PixelCoord * DownsampleFactor + View.ViewRectMin.xy / DownsampleFactor;
 	float DeviceZ = SceneDepthTexture.Load(int3(ViewPixelCoord, 0)).r;
 #if HAS_INVERTED_Z_BUFFER
 	DeviceZ = max(0.000000000001, DeviceZ);
