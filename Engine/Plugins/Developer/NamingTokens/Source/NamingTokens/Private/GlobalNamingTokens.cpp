@@ -24,6 +24,14 @@ void UGlobalNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens
 	});
 
 	Tokens.Add({
+		TEXT("user"),
+		LOCTEXT("UserName", "User Name"),
+		FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([]() {
+			return FText::FromString(FApp::GetSessionOwner());
+		})
+	});
+
+	Tokens.Add({
 	    TEXT("yyyy"),
 	    LOCTEXT("Year4Digit", "Year (4 digit)"),
 	    FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([this]() {
