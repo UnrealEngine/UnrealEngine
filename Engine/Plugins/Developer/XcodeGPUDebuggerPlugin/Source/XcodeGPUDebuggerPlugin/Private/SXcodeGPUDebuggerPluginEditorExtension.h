@@ -21,6 +21,7 @@ public:
 private:
 	void Initialize(FXcodeGPUDebuggerPluginModule* ThePlugin);
 	void OnEditorLoaded(SWindow& SlateWindow, void* ViewportRHIPtr);
+	void ExtendToolbar();
 	void AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FXcodeGPUDebuggerPluginModule* ThePlugin);
 
 	FDelegateHandle LoadedDelegateHandle;

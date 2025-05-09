@@ -19,6 +19,8 @@
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "LevelEditor.h"
+#include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Images/SImage.h"
 
@@ -33,7 +35,7 @@ public:
 	/** Widget constructor */
 	void Construct(const FArguments& Args)
 	{
-		FSlateIcon IconBrush = FSlateIcon(FXcodeGPUDebuggerPluginStyle::Get()->GetStyleSetName(), "XcodeGPUDebuggerPlugin.CaptureFrameIcon");
+		FSlateIcon IconBrush = FSlateIcon(FXcodeGPUDebuggerPluginStyle::Get()->GetStyleSetName(), "XcodeGPUDebuggerPlugin.CaptureFrame");
 
 		ChildSlot
 		[
@@ -42,10 +44,10 @@ public:
 			.VAlign(VAlign_Bottom)
 			.ButtonStyle(FAppStyle::Get(), "ViewportMenu.Button")
 			.ContentPadding(FMargin(1.0f))
-			.ToolTipText(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrameCommand->GetDescription())
+			.ToolTipText(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame->GetDescription())
 			.OnClicked_Lambda([this]()
 				{
-					FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrameCommand)->Execute();
+					FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame)->Execute();
 					return(FReply::Handled());
 				})
 			[
@@ -120,6 +122,8 @@ void FXcodeGPUDebuggerPluginEditorExtension::Initialize(FXcodeGPUDebuggerPluginM
 		AddToolbarExtension(ToolbarBuilder, ThePlugin); })
 	);
 	ExtensionManager->AddExtender(ToolbarExtender);
+	
+	ExtendToolbar();
 
 	IsEditorInitialized = false;
 	FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
@@ -149,7 +153,7 @@ void FXcodeGPUDebuggerPluginEditorExtension::OnEditorLoaded(SWindow& SlateWindow
 	if(FPlayWorldCommands::GlobalPlayWorldActions.IsValid())
 	{
 		//Register the editor hotkeys
-		FPlayWorldCommands::GlobalPlayWorldActions->MapAction(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrameCommand,
+		FPlayWorldCommands::GlobalPlayWorldActions->MapAction(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame,
 			FExecuteAction::CreateLambda([]()
 			{
 				FXcodeGPUDebuggerPluginModule& PluginModule = FModuleManager::GetModuleChecked<FXcodeGPUDebuggerPluginModule>("XcodeGPUDebuggerPlugin");
@@ -159,15 +163,39 @@ void FXcodeGPUDebuggerPluginEditorExtension::OnEditorLoaded(SWindow& SlateWindow
  	}
 }
 
+void FXcodeGPUDebuggerPluginEditorExtension::ExtendToolbar()
+{
+	FToolMenuOwnerScoped ScopedOwner(this);
+
+	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
+	
+	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
+	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FXcodeGPUDebuggerPluginCommands::Get().CaptureFrame);
+	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
+	Entry.InsertPosition.Position = EToolMenuInsertType::First;
+}
+
 void FXcodeGPUDebuggerPluginEditorExtension::AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FXcodeGPUDebuggerPluginModule* ThePlugin)
 {
 #define LOCTEXT_NAMESPACE "LevelEditorToolBar"
 
 	UE_LOG(XcodeGPUDebuggerPlugin, Verbose, TEXT("Attaching toolbar extension..."));
-	ToolbarBuilder.AddSeparator();
 
-	ToolbarBuilder.BeginSection("XcodeGPUDebuggerPlugin");
-	ToolbarBuilder.AddWidget(SNew(SXcodeGPUDebuggerCaptureButton));
+	TAttribute<EVisibility> Visibility;
+	Visibility.BindLambda([]
+	{
+		return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
+	});
+
+	ToolbarBuilder.BeginSection("XcodeGPUDebuggerPlugin", false);
+	ToolbarBuilder.AddWidget(
+		SNew(SXcodeGPUDebuggerCaptureButton),
+		NAME_None,
+		true,
+		HAlign_Fill,
+		FNewMenuDelegate(),
+		Visibility
+	);
 	ToolbarBuilder.EndSection();
 
 #undef LOCTEXT_NAMESPACE

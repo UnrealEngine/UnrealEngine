@@ -19,6 +19,8 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "LevelEditor.h"
 #include "RHI.h"
+#include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Images/SImage.h"
 
@@ -33,7 +35,7 @@ public:
 	/** Widget constructor */
 	void Construct(const FArguments& Args)
 	{
-		FSlateIcon IconBrush = FSlateIcon(FPixWinPluginStyle::Get()->GetStyleSetName(), "PixWinPlugin.CaptureFrameIcon");
+		FSlateIcon IconBrush = FSlateIcon(FPixWinPluginStyle::Get()->GetStyleSetName(), "PixWinPlugin.CaptureFrame");
 
 		ChildSlot
 		[
@@ -41,10 +43,10 @@ public:
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.ContentPadding(FMargin(1.0f))
-			.ToolTipText(FPixWinPluginCommands::Get().CaptureFrameCommand->GetDescription())
+			.ToolTipText(FPixWinPluginCommands::Get().CaptureFrame->GetDescription())
 			.OnClicked_Lambda([this]()
 			{
-				FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FPixWinPluginCommands::Get().CaptureFrameCommand)->Execute();
+				FPlayWorldCommands::GlobalPlayWorldActions->GetActionForCommand(FPixWinPluginCommands::Get().CaptureFrame)->Execute();
 				return(FReply::Handled());
 			})
 			[
@@ -108,6 +110,8 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 				})
 		);
 		ExtensionManager->AddExtender(ToolbarExtender);
+		
+		ExtendToolbar();
 	}
 #endif // WITH_EDITOR
 
@@ -117,7 +121,7 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 		check(FPlayWorldCommands::GlobalPlayWorldActions.IsValid());
 
 		//Register the editor hotkeys
-		FPlayWorldCommands::GlobalPlayWorldActions->MapAction(FPixWinPluginCommands::Get().CaptureFrameCommand,
+		FPlayWorldCommands::GlobalPlayWorldActions->MapAction(FPixWinPluginCommands::Get().CaptureFrame,
 			FExecuteAction::CreateLambda([]()
 				{
 					FPixWinPluginModule& PluginModule = FModuleManager::GetModuleChecked<FPixWinPluginModule>("PixWinPlugin");
@@ -127,15 +131,39 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 	}
 }
 
+void FPixWinPluginEditorExtension::ExtendToolbar()
+{
+	FToolMenuOwnerScoped ScopedOwner(this);
+
+	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar");
+	
+	FToolMenuSection& RightSection = Menu->FindOrAddSection("Right");
+	FToolMenuEntry& Entry = RightSection.AddMenuEntry(FPixWinPluginCommands::Get().CaptureFrame);
+	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
+	Entry.InsertPosition.Position = EToolMenuInsertType::First;
+}
+
 void FPixWinPluginEditorExtension::AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FPixWinPluginModule* ThePlugin)
 {
 #define LOCTEXT_NAMESPACE "LevelEditorToolBar"
 
 	UE_LOG(PixWinPlugin, Verbose, TEXT("Attaching toolbar extension..."));
-	ToolbarBuilder.AddSeparator();
+	
+	TAttribute<EVisibility> Visibility;
+	Visibility.BindLambda([]
+	{
+		return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
+	});
 
-	ToolbarBuilder.BeginSection("PixWinPlugin");
-	ToolbarBuilder.AddWidget(SNew(SPixWinCaptureButton));
+	ToolbarBuilder.BeginSection("PixWinPlugin", false);
+	ToolbarBuilder.AddWidget(
+		SNew(SPixWinCaptureButton),
+		NAME_None,
+		true,
+		HAlign_Fill,
+		FNewMenuDelegate(),
+		Visibility
+	);
 	ToolbarBuilder.EndSection();
 
 #undef LOCTEXT_NAMESPACE

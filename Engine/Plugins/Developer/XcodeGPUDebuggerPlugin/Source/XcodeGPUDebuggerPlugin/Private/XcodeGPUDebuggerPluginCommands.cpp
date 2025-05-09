@@ -8,7 +8,7 @@
 
 void FXcodeGPUDebuggerPluginCommands::RegisterCommands()
 {
-	UI_COMMAND(CaptureFrameCommand, "Capture Frame", "Captures the next frame and launches Xcode (Shift+E)", EUserInterfaceActionType::Button, FInputChord(EKeys::E, EModifierKey::Shift));
+	UI_COMMAND(CaptureFrame, "Capture Frame", "Captures the next frame and launches Xcode (Shift+E)", EUserInterfaceActionType::Button, FInputChord(EKeys::E, EModifierKey::Shift));
 }
 
 #undef LOCTEXT_NAMESPACE

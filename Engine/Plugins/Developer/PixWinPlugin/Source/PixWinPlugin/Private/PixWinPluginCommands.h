@@ -17,7 +17,7 @@ public:
 
 	virtual void RegisterCommands() override;
 
-	TSharedPtr<class FUICommandInfo> CaptureFrameCommand;
+	TSharedPtr<class FUICommandInfo> CaptureFrame;
 };
 
 #endif
