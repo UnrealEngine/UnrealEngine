@@ -35,7 +35,7 @@ namespace SubtitlesAndClosedCaptions::Test
 			, PlaybackState(MakeShared<FSharedPlaybackState>())
 			, SequenceInstance(PlaybackState)
 			, SubtitleData({ Section })
-			, EvaluateTask(nullptr)
+			, EvaluateTask(SequenceInstance.GetSharedPlaybackState()->GetLinker())
 		{
 			Subtitle->Duration = SubtitleDurationSeconds;
 			Section->SetRange(TRange<FFrameNumber>(1, SubtitleDurationFrames));
