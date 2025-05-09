@@ -1806,24 +1806,29 @@ bool FMacPlatformMisc::IsRunningOnBattery()
 	return GMacAppInfo.RunningOnBattery;
 }
 
-int32 FMacPlatformMisc::MacOSXVersionCompare(uint8 Major, uint8 Minor, uint8 Revision)
+int32 FMacPlatformMisc::VersionCompare(const NSOperatingSystemVersion& VersionA, const NSOperatingSystemVersion& VersionB)
 {
-	uint8 TargetValues[3] = {Major, Minor, Revision};
-	NSInteger ComponentValues[3] = {GMacAppInfo.OSXVersion.majorVersion, GMacAppInfo.OSXVersion.minorVersion, GMacAppInfo.OSXVersion.patchVersion};
-	
-	for(uint32 i = 0; i < 3; i++)
+	NSInteger ValuesA[3] = { VersionA.majorVersion, VersionA.minorVersion, VersionA.patchVersion };
+	NSInteger ValuesB[3] = { VersionB.majorVersion, VersionB.minorVersion, VersionB.patchVersion };
+
+	for (uint32 i = 0; i < 3; i++)
 	{
-		if(ComponentValues[i] < TargetValues[i])
+		if (ValuesA[i] < ValuesB[i])
 		{
 			return -1;
 		}
-		else if(ComponentValues[i] > TargetValues[i])
+		else if (ValuesA[i] > ValuesB[i])
 		{
 			return 1;
 		}
 	}
-	
+
 	return 0;
+}
+
+int32 FMacPlatformMisc::MacOSXVersionCompare(uint8 Major, uint8 Minor, uint8 Revision)
+{
+	return VersionCompare(GMacAppInfo.OSXVersion, {Major, Minor, Revision});
 }
 
 FString FMacPlatformMisc::GetOperatingSystemId()
@@ -1851,22 +1856,7 @@ FString FMacPlatformMisc::GetXcodePath()
 
 int32 FMacPlatformMisc::XCodeVersionCompare(uint8 Major, uint8 Minor, uint8 Revision)
 {
-	uint8 TargetValues[3] = {Major, Minor, Revision};
-	NSInteger ComponentValues[3] = {GMacAppInfo.XcodeVersion.majorVersion, GMacAppInfo.XcodeVersion.minorVersion, GMacAppInfo.XcodeVersion.patchVersion};
-	
-	for(uint32 i = 0; i < 3; i++)
-	{
-		if(ComponentValues[i] < TargetValues[i])
-		{
-			return -1;
-		}
-		else if(ComponentValues[i] > TargetValues[i])
-		{
-			return 1;
-		}
-	}
-	
-	return 0;
+	return VersionCompare(GMacAppInfo.XcodeVersion, {Major, Minor, Revision});
 }
 
 bool FMacPlatformMisc::IsSupportedXcodeVersionInstalled()
