@@ -215,7 +215,14 @@ void UDebugSkelMeshComponent::ConsumeRootMotion(const FVector& FloorMin, const F
 	// such as physic simulation or turn table rotation may change the transform. 
 	if (PreviewInstance == nullptr)
 	{
+		ConsumeRootMotionPreviousAdditiveAnimType = AAT_MAX;
 		return;
+	}
+
+	if (PreviewInstance->GetAnimSequence() != nullptr && ConsumeRootMotionPreviousAdditiveAnimType != PreviewInstance->GetAnimSequence()->GetAdditiveAnimType())
+	{
+		ConsumeRootMotionPreviousAdditiveAnimType = PreviewInstance->GetAnimSequence()->GetAdditiveAnimType();
+		ResetRootTransform();
 	}
 
 	// Force ProcessRootMotionMode to Ignore if the current asset/animation blueprint is not using root motion. 
@@ -450,7 +457,11 @@ void UDebugSkelMeshComponent::SetProcessRootMotionMode(EProcessRootMotionMode Mo
 void UDebugSkelMeshComponent::SetProcessRootMotionModeInternal(EProcessRootMotionMode Mode)
 {
 	ProcessRootMotionMode = Mode;
+	ResetRootTransform();
+}
 
+void UDebugSkelMeshComponent::ResetRootTransform()
+{
 	FTransform RootMotionTransform = FTransform::Identity;
 
 	if (DoesCurrentAssetHaveRootMotion())
@@ -459,6 +470,7 @@ void UDebugSkelMeshComponent::SetProcessRootMotionModeInternal(EProcessRootMotio
 		{
 			// Reset transform
 			const float CurrentTime = PreviewInstance->GetCurrentTime();
+			ConsumeRootMotionPreviousPlaybackTime = CurrentTime; // Important to cycle this otherwise root motion will be double applied
 			float SectionStartPosition = 0.0f;
 			if (const UAnimMontage* Montage = Cast<UAnimMontage>(PreviewInstance->CurrentAsset))
 			{

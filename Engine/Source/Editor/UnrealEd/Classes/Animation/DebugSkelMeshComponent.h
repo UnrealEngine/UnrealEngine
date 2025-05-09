@@ -285,6 +285,9 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent
 	/** Playback time last time ConsumeRootmotion was called */
 	UPROPERTY(transient)
 	float ConsumeRootMotionPreviousPlaybackTime;
+	
+	UPROPERTY(transient)
+	TEnumAsByte<EAdditiveAnimationType> ConsumeRootMotionPreviousAdditiveAnimType = AAT_MAX;
 
 	UPROPERTY(transient)
 	uint32 bShowClothData : 1;
@@ -634,6 +637,8 @@ private:
 	UNREALED_API void RebuildCachedClothBounds();
 
 	UNREALED_API void SetProcessRootMotionModeInternal(EProcessRootMotionMode Mode);
+
+	void ResetRootTransform();
 protected:
 
 	// Overridden to support single clothing ticks
