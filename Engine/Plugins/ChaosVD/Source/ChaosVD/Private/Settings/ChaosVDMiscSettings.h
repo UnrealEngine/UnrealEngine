@@ -55,7 +55,7 @@ struct FChaosVDRecentFile
  * General non-core CVD settings
  */
 UCLASS(config=ChaosVD, PerObjectConfig)
-class CHAOSVD_API UChaosVDMiscSettings : public UChaosVDSettingsObjectBase
+class UChaosVDMiscSettings : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()
 

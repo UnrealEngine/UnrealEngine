@@ -57,24 +57,24 @@ void FChaosVDStandAloneObjectDetailsTab::SetStructToInspect(TStruct* NewStruct)
 }
 
 /** Spawns and handles an instance for the visual debugger details panel */
-class CHAOSVD_API FChaosVDObjectDetailsTab : public FChaosVDStandAloneObjectDetailsTab, public FChaosVDSceneSelectionObserver
+class FChaosVDObjectDetailsTab : public FChaosVDStandAloneObjectDetailsTab, public FChaosVDSceneSelectionObserver
 {
 public:
 
-	FChaosVDObjectDetailsTab(const FName& InTabID, TSharedPtr<FTabManager> InTabManager, TWeakPtr<SChaosVDMainTab> InOwningTabWidget) : FChaosVDStandAloneObjectDetailsTab(InTabID, InTabManager, InOwningTabWidget)
+	CHAOSVD_API FChaosVDObjectDetailsTab(const FName& InTabID, TSharedPtr<FTabManager> InTabManager, TWeakPtr<SChaosVDMainTab> InOwningTabWidget) : FChaosVDStandAloneObjectDetailsTab(InTabID, InTabManager, InOwningTabWidget)
 	{
 	}
 
 protected:
 
-	virtual TSharedRef<SDockTab> HandleTabSpawnRequest(const FSpawnTabArgs& Args) override;
-	virtual void HandleTabClosed(TSharedRef<SDockTab> InTabClosed) override;
+	CHAOSVD_API virtual TSharedRef<SDockTab> HandleTabSpawnRequest(const FSpawnTabArgs& Args) override;
+	CHAOSVD_API virtual void HandleTabClosed(TSharedRef<SDockTab> InTabClosed) override;
 
-	virtual void HandlePostSelectionChange(const UTypedElementSelectionSet* ChangedSelectionSet) override;
+	CHAOSVD_API virtual void HandlePostSelectionChange(const UTypedElementSelectionSet* ChangedSelectionSet) override;
 
-	void HandleActorsSelection(TArrayView<AActor*> SelectedActors);
+	CHAOSVD_API void HandleActorsSelection(TArrayView<AActor*> SelectedActors);
 
-	virtual void HandleSolverDataSelectionChange(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& SelectionHandle);
+	CHAOSVD_API virtual void HandleSolverDataSelectionChange(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& SelectionHandle);
 
 	FDelegateHandle SelectionDelegateHandle;
 	TWeakObjectPtr<UObject> CurrentSelectedObject = nullptr;

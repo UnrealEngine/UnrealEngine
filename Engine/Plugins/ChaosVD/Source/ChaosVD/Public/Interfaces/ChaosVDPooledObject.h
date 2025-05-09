@@ -5,7 +5,7 @@
 #include "UObject/Interface.h"
 #include "ChaosVDPooledObject.generated.h"
 
-UINTERFACE()
+UINTERFACE(MinimalAPI)
 class UChaosVDPooledObject : public UInterface
 {
 	GENERATED_BODY()
@@ -14,11 +14,11 @@ class UChaosVDPooledObject : public UInterface
 /**
  * Interface used by any object that can be pooled
  */
-class CHAOSVD_API IChaosVDPooledObject
+class IChaosVDPooledObject
 {
 	GENERATED_BODY()
 
 public:
-	virtual void OnAcquired() PURE_VIRTUAL(IChaosVDPooledObject::OnAcquired)
-	virtual void OnDisposed() PURE_VIRTUAL(IChaosVDPooledObject::OnDisposed)
+	CHAOSVD_API virtual void OnAcquired() PURE_VIRTUAL(IChaosVDPooledObject::OnAcquired)
+	CHAOSVD_API virtual void OnDisposed() PURE_VIRTUAL(IChaosVDPooledObject::OnDisposed)
 };

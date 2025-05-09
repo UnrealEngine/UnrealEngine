@@ -25,7 +25,7 @@ struct FSlateBrush;
 struct FSlateIcon;
 
 UCLASS()
-class CHAOSVD_API UChaosVDRecordingToolbarMenuContext : public UObject
+class UChaosVDRecordingToolbarMenuContext : public UObject
 {
 	GENERATED_BODY()
 

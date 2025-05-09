@@ -17,7 +17,7 @@ struct FChaosVDSceneQueryTreeItem;
 struct FChaosVDSolverDataSelectionHandle;
 
 UCLASS()
-class CHAOSVD_API UChaosVDSceneQueryBrowserToolbarMenuContext : public UObject
+class UChaosVDSceneQueryBrowserToolbarMenuContext : public UObject
 {
 	GENERATED_BODY()
 
@@ -30,7 +30,7 @@ public:
  * Widget class of the Scene Query Browser window, where all available scene queries are shown for the currently visualized frame
  * in a Scene Outliner kind of way
  */
-class CHAOSVD_API SChaosVDSceneQueryBrowser : public SCompoundWidget
+class SChaosVDSceneQueryBrowser : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SChaosVDSceneQueryBrowser)

@@ -81,7 +81,7 @@ namespace Chaos::VD::TypedElementDataUtil
 		return FTypedElementHandle();
 	}
 
-	void DestroyTypedElementHandleForStruct(void* InElementData);
+	CHAOSVD_API void DestroyTypedElementHandleForStruct(void* InElementData);
 
 	template <typename StructDataType>
 	StructDataType* GetStructDataFromTypedElementHandle(const FTypedElementHandle& InHandle, const bool bSilent = true)

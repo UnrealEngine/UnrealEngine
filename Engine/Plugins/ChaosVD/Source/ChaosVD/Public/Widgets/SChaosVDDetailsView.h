@@ -21,7 +21,7 @@ class UObject;
 /**
  * Simple details for CVD objects and structures
  */
-class CHAOSVD_API SChaosVDDetailsView : public SCompoundWidget
+class SChaosVDDetailsView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SChaosVDDetailsView)
@@ -33,13 +33,13 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<SChaosVDMainTab>& InMainTab);
 
 	/** Updates the current object this view details is viewing */
-	void SetSelectedObject(UObject* NewObject);
+	CHAOSVD_API void SetSelectedObject(UObject* NewObject);
 
 	/** Updates the current object this view details is viewing */
 	template<typename TStruct>
 	void SetSelectedStruct(TStruct* NewStruct);
 
-	void SetSelectedStruct(const TSharedPtr<FStructOnScope>& NewStruct);
+	CHAOSVD_API void SetSelectedStruct(const TSharedPtr<FStructOnScope>& NewStruct);
 
 protected:
 

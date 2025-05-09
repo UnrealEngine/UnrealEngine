@@ -19,18 +19,13 @@ class UActorComponent;
 struct FChaosVDTrackInfo;
 
 /** Base class for any CVD Extension. This object will auto register itself with the extensions system, and receive any relevant CVD callbacks */
-class CHAOSVD_API FChaosVDExtension : public IModularFeature
+class FChaosVDExtension : public IModularFeature
 {
 public:
 
-	FChaosVDExtension()
-	{
-	}
+	CHAOSVD_API FChaosVDExtension() = default;
 
-	virtual ~FChaosVDExtension()
-	{
-		
-	}
+	CHAOSVD_API virtual ~FChaosVDExtension() = default;
 
 	/** FName used as Type within CVD Extension system */
 	FName GetExtensionType() const

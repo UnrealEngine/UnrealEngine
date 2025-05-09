@@ -91,9 +91,11 @@ protected:
 
 class FChaosVDGenericDataProcessor : FChaosVDDataProcessorBase
 {
-	explicit FChaosVDGenericDataProcessor(FStringView InCompatibleType, const TFunction<bool(const TArray<uint8>&)>& InProcessDataCallback);
+public:
 
-	virtual bool ProcessRawData(const TArray<uint8>& InData) override;
+	CHAOSVD_API explicit FChaosVDGenericDataProcessor(FStringView InCompatibleType, const TFunction<bool(const TArray<uint8>&)>& InProcessDataCallback);
+
+	CHAOSVD_API virtual bool ProcessRawData(const TArray<uint8>& InData) override;
 
 private:
 	TFunction<bool(const TArray<uint8>&)> ProcessDataCallback;

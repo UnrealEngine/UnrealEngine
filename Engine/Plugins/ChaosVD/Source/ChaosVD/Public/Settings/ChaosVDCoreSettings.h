@@ -15,7 +15,7 @@ class UTextureCube;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDSettingChanged, UObject* SettingsObject)
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UChaosVDSettingsObjectsOuter : public UObject
 {
 	GENERATED_BODY()
@@ -24,33 +24,32 @@ class UChaosVDSettingsObjectsOuter : public UObject
 /** Base class to be used by any CVD settings.
  * Contains the base logic to make these settings work with CVD's options save system
  */
-UCLASS(config = ChaosVD)
-class CHAOSVD_API UChaosVDSettingsObjectBase : public UObject
+UCLASS(config = ChaosVD, MinimalAPI)
+class UChaosVDSettingsObjectBase : public UObject
 {
 public:
-	UChaosVDSettingsObjectBase();
+	CHAOSVD_API UChaosVDSettingsObjectBase();
 
 private:
 	GENERATED_BODY()
 
 public:
 
+	CHAOSVD_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	CHAOSVD_API FChaosVDSettingChanged& OnSettingsChanged() { return SettingsChangedDelegate; }
 
-	FChaosVDSettingChanged& OnSettingsChanged() { return SettingsChangedDelegate; }
+	CHAOSVD_API virtual void PostEditUndo() override;
 
-	virtual void PostEditUndo() override;
+	CHAOSVD_API virtual void OverridePerObjectConfigSection(FString& SectionName) override;
 
-	virtual void OverridePerObjectConfigSection(FString& SectionName) override;
-
-	FStringView GetConfigSectionName()
+	CHAOSVD_API FStringView GetConfigSectionName()
 	{
 		return OverrideConfigSectionName;
 	}
 
 protected:
-	virtual void BroadcastSettingsChanged();
+	CHAOSVD_API virtual void BroadcastSettingsChanged();
 	
 private:
 
@@ -65,16 +64,16 @@ private:
  * And makes sure that the viewport gets re-draw when a setting changes
  * 
  */
-UCLASS(config = ChaosVD)
-class CHAOSVD_API UChaosVDVisualizationSettingsObjectBase : public UChaosVDSettingsObjectBase
+UCLASS(config = ChaosVD, MinimalAPI)
+class UChaosVDVisualizationSettingsObjectBase : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()
 protected:
-	virtual void BroadcastSettingsChanged() override;
+	CHAOSVD_API virtual void BroadcastSettingsChanged() override;
 
 public:
 	/** Returns true if a visualization flag option of this setting option should be enabled in the UI */
-	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag);
+	CHAOSVD_API virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag);
 };
 
 /** Core settings class for CVD */

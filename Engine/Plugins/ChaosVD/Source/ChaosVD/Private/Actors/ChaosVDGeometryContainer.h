@@ -11,7 +11,7 @@
 
 /** Actor that contains Static Mesh Components used to visualize the geometry we generated from the recorded data */
 UCLASS()
-class CHAOSVD_API AChaosVDGeometryContainer : public AActor
+class AChaosVDGeometryContainer : public AActor
 {
 	GENERATED_BODY()
 

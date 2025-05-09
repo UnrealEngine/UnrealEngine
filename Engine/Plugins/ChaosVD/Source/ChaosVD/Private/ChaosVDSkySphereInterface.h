@@ -16,7 +16,7 @@ class UChaosVDSkySphereInterface : public UInterface
 /**
  * Simple interface to allow update the light source in the BP SkySphere from C++
  */
-class CHAOSVD_API IChaosVDSkySphereInterface
+class IChaosVDSkySphereInterface
 {
 	GENERATED_BODY()
 

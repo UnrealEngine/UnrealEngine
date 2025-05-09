@@ -13,31 +13,31 @@ struct FChaosVDSolverFrameData;
 struct FChaosVDGameFrameData;
 
 /** Base class for any CVD actor that will contain frame related data (either solver frame or game frame) */
-UCLASS(Abstract, NotBlueprintable, NotPlaceable)
-class CHAOSVD_API AChaosVDDataContainerBaseActor : public AActor
+UCLASS(MinimalAPI, Abstract, NotBlueprintable, NotPlaceable)
+class AChaosVDDataContainerBaseActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	AChaosVDDataContainerBaseActor();
-	virtual ~AChaosVDDataContainerBaseActor() override;
+	CHAOSVD_API AChaosVDDataContainerBaseActor();
+	CHAOSVD_API virtual ~AChaosVDDataContainerBaseActor() override;
 
-	virtual void UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData);
+	CHAOSVD_API virtual void UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData);
 
-	virtual void UpdateFromNewSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData);
+	CHAOSVD_API virtual void UpdateFromNewSolverFrameData(const FChaosVDSolverFrameData& InSolverFrameData);
 
-	virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData);
+	CHAOSVD_API virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData);
 
-	virtual void Destroyed() override;
+	CHAOSVD_API virtual void Destroyed() override;
 
 	virtual void SetScene(TWeakPtr<FChaosVDScene> InScene)
 	{
 		SceneWeakPtr = InScene;
 	}
 
-	virtual void HandleWorldStreamingLocationUpdated(const FVector& InLocation);
+	CHAOSVD_API virtual void HandleWorldStreamingLocationUpdated(const FVector& InLocation);
 	
-	void SetSolverID(int32 InSolverID);
+	CHAOSVD_API void SetSolverID(int32 InSolverID);
 
 	int32 GetSolverID() const
 	{
@@ -49,14 +49,14 @@ public:
 		return FTransform::Identity;
 	}
 
-	virtual void UpdateVisibility(bool bIsVisible);
+	CHAOSVD_API virtual void UpdateVisibility(bool bIsVisible);
 
 	virtual bool IsVisible() const
 	{
 		return true;
 	}
 
-	virtual void PostActorCreated() override;
+	CHAOSVD_API virtual void PostActorCreated() override;
 	
 	TWeakPtr<FChaosVDScene> GetScene() const
 	{
@@ -64,12 +64,12 @@ public:
 	}
 	
 #if WITH_EDITOR
-	void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
+	CHAOSVD_API void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
 #endif
 	
 protected:
 
-	void HandlePostInitializationExtensionRegistered(const TSharedRef<FChaosVDExtension>& NewExtension);
+	CHAOSVD_API void HandlePostInitializationExtensionRegistered(const TSharedRef<FChaosVDExtension>& NewExtension);
 	
 	TWeakPtr<FChaosVDScene> SceneWeakPtr;
 

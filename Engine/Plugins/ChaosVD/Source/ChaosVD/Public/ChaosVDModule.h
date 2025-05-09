@@ -59,8 +59,6 @@ private:
 
 	TMap<FGuid, TWeakPtr<SDockTab>> ActiveCVDTabs;
 
-	TArray<FName> CreatedExtraTabSpawnersIDs;
-
 	TSharedPtr<FChaosVDTraceManager> ChaosVDTraceManager;
 
 	static FString ChaosVisualDebuggerProgramName;

@@ -12,13 +12,13 @@ struct FChaosVDGameFrameData;
 /**
  * Base class for all components that stores recorded solver data
  */
-UCLASS(Abstract)
-class CHAOSVD_API UChaosVDSolverDataComponent : public UActorComponent
+UCLASS(MinimalAPI, Abstract)
+class UChaosVDSolverDataComponent : public UActorComponent
 {
 	GENERATED_BODY()
 public:
-	virtual void ClearData() PURE_VIRTUAL(UChaosVDSolverDataComponent::ClearData);
-	virtual void SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr);
+	CHAOSVD_API virtual void ClearData() PURE_VIRTUAL(UChaosVDSolverDataComponent::ClearData);
+	CHAOSVD_API virtual void SetScene(const TWeakPtr<FChaosVDScene>& InSceneWeakPtr);
 
 	virtual void UpdateFromNewGameFrameData(const FChaosVDGameFrameData& InGameFrameData) {}
 	virtual void UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData) {}
@@ -29,9 +29,9 @@ public:
 		return bIsVisible;
 	}
 
-	virtual void SetVisibility(bool bNewIsVisible);
+	CHAOSVD_API virtual void SetVisibility(bool bNewIsVisible);
 
-	virtual void HandleWorldStreamingLocationUpdated(const FVector& InLocation) {};
+	virtual void HandleWorldStreamingLocationUpdated(const FVector& InLocation) {}
 	
 	void SetSolverID(int32 InSolverID)
 	{

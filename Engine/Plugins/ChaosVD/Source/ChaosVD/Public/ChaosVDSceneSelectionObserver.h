@@ -10,17 +10,17 @@ class UTypedElementSelectionSet;
 /** Base class that provided access to selection events from the Chaos visual debugger
  * local selection system.
  */
-class CHAOSVD_API FChaosVDSceneSelectionObserver
+class FChaosVDSceneSelectionObserver
 {
 public:
 
-	FChaosVDSceneSelectionObserver();
-	virtual ~FChaosVDSceneSelectionObserver();
+	CHAOSVD_API FChaosVDSceneSelectionObserver();
+	CHAOSVD_API virtual ~FChaosVDSceneSelectionObserver();
 
 protected:
 
 	/** Stores a weak ptr to the selection set object containing the current selection state */
-	void RegisterSelectionSetObject(UTypedElementSelectionSet* SelectionSetObject);
+	CHAOSVD_API void RegisterSelectionSetObject(UTypedElementSelectionSet* SelectionSetObject);
 	
 	const UTypedElementSelectionSet* GetSelectionSetObject() const { return ObservedSelection.IsValid() ? ObservedSelection.Get() : nullptr; };
 

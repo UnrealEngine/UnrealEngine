@@ -9,8 +9,8 @@
 /**
  * CVD Custom Selection Interface. We don't have any specific implementation overrides yet
  */
-UCLASS()
-class CHAOSVD_API UChaosVDSelectionInterface : public UObject, public ITypedElementSelectionInterface
+UCLASS(MinimalAPI)
+class UChaosVDSelectionInterface : public UObject, public ITypedElementSelectionInterface
 {
 	GENERATED_BODY()
 };

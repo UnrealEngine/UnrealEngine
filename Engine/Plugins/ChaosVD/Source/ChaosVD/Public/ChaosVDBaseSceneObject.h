@@ -49,7 +49,7 @@ struct FChaosVDBaseSceneObject
 	 * Sets a weak reference to an actor that is the parent of this object.
 	 * @param NewParent Parent Actor
 	 */
-	void SetParentParentActor(AActor* NewParent);
+	CHAOSVD_API void SetParentParentActor(AActor* NewParent);
 
 
 	/**

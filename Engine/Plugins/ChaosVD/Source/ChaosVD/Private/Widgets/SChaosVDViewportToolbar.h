@@ -13,7 +13,7 @@ class SEditorViewportViewMenu;
 /**
  * Viewport toolbar widget used by the Chaos Visual Debugger
  */
-class CHAOSVD_API SChaosVDViewportToolbar : public SCommonEditorViewportToolbarBase
+class SChaosVDViewportToolbar : public SCommonEditorViewportToolbarBase
 {
 public:
 	SLATE_BEGIN_ARGS(SChaosVDViewportToolbar)

@@ -22,15 +22,6 @@
 
 DEFINE_LOG_CATEGORY(LogChaosVDEditor);
 
-FAutoConsoleCommand ChaosVDSpawnNewCVDInstance(
-	TEXT("p.Chaos.VD.SpawnNewCVDInstance"),
-	TEXT("Opens a new CVD windows wothout closing an existing one"),
-	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-	{
-		FChaosVDModule::Get().SpawnCVDTab();
-	})
-);
-
 FString FChaosVDModule::ChaosVisualDebuggerProgramName = TEXT("ChaosVisualDebugger");
 
 FChaosVDModule& FChaosVDModule::Get()
@@ -70,11 +61,6 @@ void FChaosVDModule::ShutdownModule()
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FChaosVDTabID::ChaosVisualDebuggerTab);
 
-	for (const FName TabID : CreatedExtraTabSpawnersIDs)
-	{
-		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabID);
-	}
-
 	if (IsStandaloneChaosVisualDebugger())
 	{
 		FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
@@ -97,18 +83,7 @@ void FChaosVDModule::SpawnCVDTab()
 		FModuleManager::Get().LoadModule("StatusBar");
 	}
 
-	// Registering new tab spawners with random names is not the best idea to spawn new tabs, but it is good enough to test we can run multiple instances of CVD withing the editor.
-	// This is also why spawning new tabs it is only exposed via console commands for now.
-	// When this feature is deemed stable and exposed in the UI I will investigate a more correct way of implementing this
-	const FName NewTabID = FName(FChaosVDTabID::ChaosVisualDebuggerTab.ToString() + FGuid::NewGuid().ToString());
-
-	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(NewTabID, FOnSpawnTab::CreateRaw(this, &FChaosVDModule::SpawnMainTab))
-						.SetDisplayName(LOCTEXT("VisualDebuggerTabTitle", "Chaos Visual Debugger"))
-						.SetTooltipText(LOCTEXT("VisualDebuggerTabDesc", "Opens the Chaos Visual Debugger window"));
-
-	FGlobalTabmanager::Get()->TryInvokeTab(NewTabID);
-
-	CreatedExtraTabSpawnersIDs.Add(NewTabID);
+	FGlobalTabmanager::Get()->TryInvokeTab(FChaosVDTabID::ChaosVisualDebuggerTab);
 }
 
 TSharedRef<SDockTab> FChaosVDModule::SpawnMainTab(const FSpawnTabArgs& Args)

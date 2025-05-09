@@ -22,7 +22,7 @@ enum class EChaosVDMeshInstanceOperationsFlags
 ENUM_CLASS_FLAGS(EChaosVDMeshInstanceOperationsFlags);
 
 /** CVD version of an Instance Static Mesh Component that holds additional CVD data */
-UCLASS(HideCategories=("Transform"), MinimalAPI)
+UCLASS(HideCategories=("Transform"))
 class UChaosVDInstancedStaticMeshComponent : public UInstancedStaticMeshComponent, public IChaosVDGeometryComponent, public IChaosVDPooledObject
 {
 	GENERATED_BODY()

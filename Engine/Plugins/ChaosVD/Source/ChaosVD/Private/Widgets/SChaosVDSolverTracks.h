@@ -16,7 +16,7 @@ class SChaosVDMainTab;
 struct FChaosVDTrackInfo;
 
 UCLASS()
-class CHAOSVD_API UChaosVDSolverTracksToolbarMenuContext : public UObject
+class UChaosVDSolverTracksToolbarMenuContext : public UObject
 {
 	GENERATED_BODY()
 

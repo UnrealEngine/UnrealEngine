@@ -8,7 +8,7 @@
 #include "ChaosVDStaticMeshComponent.generated.h"
 
 /** CVD version of a Static Mesh Component that holds additional CVD data */
-UCLASS(HideCategories=("Transform"), MinimalAPI)
+UCLASS(HideCategories=("Transform"))
 class UChaosVDStaticMeshComponent : public UStaticMeshComponent, public IChaosVDGeometryComponent, public IChaosVDPooledObject
 {
 	GENERATED_BODY()
