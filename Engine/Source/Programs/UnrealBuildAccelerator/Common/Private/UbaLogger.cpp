@@ -780,8 +780,14 @@ namespace uba
 				temp.Append(cs.desc).Append(TCV(" - "));
 			temp.Append(TCV("Thread Ids: "));
 			for (u32 tid : cs.threadIds)
-				if (temp.count < temp.capacity - 5)
-					temp.AppendValue(tid).Append(' ');
+			{
+				if (temp.count >= temp.capacity - 10)
+				{
+					temp.Append(TCV("..."));
+					break;
+				}
+				temp.AppendValue(tid).Append(' ');
+			}
 			cs.desc = temp.data;
 			func(cs);
 		}

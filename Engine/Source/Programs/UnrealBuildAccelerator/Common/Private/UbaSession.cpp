@@ -2492,7 +2492,7 @@ namespace uba
 
 		if (!IsAbsolutePath(startInfo.application))
 		{
-			if (!SearchPathForFile(m_logger, outRealApplication.Clear(), startInfo.application, startInfo.workingDir))
+			if (!SearchPathForFile(m_logger, outRealApplication.Clear(), startInfo.application, ToView(startInfo.workingDir), {}))
 				return false;
 			startInfo.applicationStr = outRealApplication.data;
 			startInfo.application = startInfo.applicationStr.c_str();
@@ -3668,12 +3668,27 @@ namespace uba
 	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime)
 	{
 		outTotalTime = 0;
-        outIdleTime = 0;
+		outIdleTime = 0;
 #if PLATFORM_WINDOWS
-		u64 kernelTime, userTime;
-		if (!GetSystemTimes((FILETIME*)&outIdleTime, (FILETIME*)&kernelTime, (FILETIME*)&userTime))
+
+		GROUP_AFFINITY originalAffinity {};
+		GROUP_AFFINITY newAffinity{};
+		static u16 groupCount = GetActiveProcessorGroupCount();
+		for (u16 group=0; group!=groupCount; ++group)
+		{
+			newAffinity.Mask = ~0ull;
+			newAffinity.Group = group;
+			if (!SetThreadGroupAffinity(GetCurrentThread(), &newAffinity, group == 0 ? &originalAffinity : NULL))
+				return false;
+			u64 idleTime, kernelTime, userTime;
+			if (!GetSystemTimes((FILETIME*)&idleTime, (FILETIME*)&kernelTime, (FILETIME*)&userTime))
+				return false;
+			outIdleTime += idleTime;
+			outTotalTime += kernelTime + userTime;
+		}
+		if (!SetThreadGroupAffinity(GetCurrentThread(), &originalAffinity, nullptr))
 			return false;
-		outTotalTime = kernelTime + userTime;
+
 #elif PLATFORM_LINUX
 		int fd = open("/proc/stat", O_RDONLY | O_CLOEXEC);
 		if (fd == -1)

@@ -83,7 +83,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageServer::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy)
+	bool StorageServer::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
 	{
 		UBA_ASSERT(!mappingBuffer);
 		UBA_ASSERT(casKey != CasKeyZero);
@@ -116,10 +116,13 @@ namespace uba
 			timeout = m_server.DoAdditionalWork() ? 0 : 50;
 
 			u64 waited = GetTime() - startTime;
-			if (TimeToMs(waited) > 4 * 60 * 1000) // 4 minutes timeout
+			u64 waitedMs = TimeToMs(waited);
+			if (waitedMs > 500)
 			{
-				m_logger.Info(TC("Timed out waiting %s for cas %s to be transferred from remote to storage (%s)"), TimeToText(waited).str, CasKeyString(casKey).str, hint);
-				return false;
+				if (!m_server.IsConnected(clientId))
+					return m_logger.Info(TC("Client with id %u disconnected while waiting for cas %s (%s)"), clientId, CasKeyString(casKey).str, hint).ToFalse();
+				if (waitedMs > 4 * 60 * 1000) // 4 minutes timeout
+					return m_logger.Info(TC("Timed out waiting %s for cas %s to be transferred from remote to storage (%s)"), TimeToText(waited).str, CasKeyString(casKey).str, hint).ToFalse();
 			}
 		}
 		return waitEntry.Success;

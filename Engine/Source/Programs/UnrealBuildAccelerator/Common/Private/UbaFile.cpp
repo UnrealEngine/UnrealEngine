@@ -454,14 +454,11 @@ namespace uba
 		return false;
 	}
 
-	bool SearchPathForFile(Logger& logger, StringBufferBase& out, const tchar* file, const tchar* applicationDir)
+	bool SearchPathForFile(Logger& logger, StringBufferBase& out, const tchar* file, StringView workingDir, StringView applicationDir)
 	{
 		UBA_ASSERT(!IsAbsolutePath(file));
 
 		StringBuffer<> fullPath;
-		fullPath.Append(applicationDir);
-		fullPath.EnsureEndsWithSlash();
-		fullPath.Append(file);
 
 		auto TestFileExists = [&](const tchar* extraInfo)
 			{
@@ -476,8 +473,19 @@ namespace uba
 				return false;
 			};
 
-		if (TestFileExists(TC("")))
-			return true;
+		if (applicationDir.count)
+		{
+			fullPath.Append(applicationDir).EnsureEndsWithSlash().Append(file);
+			if (TestFileExists(TC("")))
+				return true;
+		}
+
+		if (workingDir.count)
+		{
+			fullPath.Clear().Append(workingDir).EnsureEndsWithSlash().Append(file);
+			if (TestFileExists(TC("")))
+				return true;
+		}
 
 		char varSeparator = IsWindows ? ';' : ':';
 		tchar buff[32 * 1024] = { 0 };

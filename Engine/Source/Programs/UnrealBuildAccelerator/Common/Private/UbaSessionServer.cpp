@@ -870,11 +870,11 @@ namespace uba
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
 		StringKey fileNameKey = reader.ReadStringKey();
-		StringBuffer<> applicationDir;
-		reader.ReadString(applicationDir);
+		TString applicationDir = reader.ReadString();
+		TString workingDir = reader.ReadString();
 
 		StringBuffer<> lookupStr;
-		lookupStr.Append(fileName).Append(applicationDir).Append('#');
+		lookupStr.Append(fileName).Append(applicationDir).Append(workingDir).Append('#');
 		lookupStr.MakeLower();
 		StringKey lookupKey = ToStringKeyNoCheck(lookupStr.data, lookupStr.count);
 
@@ -944,7 +944,7 @@ namespace uba
 			}
 			#endif
 		}
-		else if (SearchPathForFile(m_logger, absoluteFile, fileName.data, applicationDir.data))
+		else if (SearchPathForFile(m_logger, absoluteFile, fileName.data, workingDir, applicationDir))
 		{
 
 			if (!absoluteFile.StartsWith(m_systemPath.data) || !IsKnownSystemFile(absoluteFile.data))
@@ -1081,6 +1081,7 @@ namespace uba
 
 	bool SessionServer::HandleSendFileToServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
+		u32 clientId = connectionInfo.GetId();
 		u32 processId = reader.ReadU32();
 		StringBuffer<> destination;
 		reader.ReadString(destination);
@@ -1089,12 +1090,12 @@ namespace uba
 		UBA_ASSERT(attributes);
 		CasKey casKey = reader.ReadCasKey();
 		Storage::RetrieveResult res;
-		bool success = m_storage.RetrieveCasFile(res, casKey, destination.data);
+		bool success = m_storage.RetrieveCasFile(res, casKey, destination.data, nullptr, 1, true, clientId);
 		casKey = res.casKey;
 		if (!success)
 		{
 			auto logType = connectionInfo.ShouldDisconnect() ? LogEntryType_Info : LogEntryType_Warning;
-			m_logger.Logf(logType, TC("Failed to retrieve cas for %s from client %u (Needed to write %s)"), CasKeyString(casKey).str, connectionInfo.GetId(), destination.data);
+			m_logger.Logf(logType, TC("Failed to retrieve cas for %s from client %u (Needed to write %s)"), CasKeyString(casKey).str, clientId, destination.data);
 		}
 
 		auto writeResponse = MakeGuard([&]() { writer.WriteBool(success); });
@@ -1120,12 +1121,12 @@ namespace uba
 
 				ClientSession* session = nullptr;
 				for (auto& s : m_clientSessions)
-					if (s->clientId == connectionInfo.GetId())
+					if (s->clientId == clientId)
 						session = s;
 				if (session)
 					ubaPath.Append(session->name);
 				else
-					ubaPath.Append(TCV("Connection")).AppendValue(connectionInfo.GetId());
+					ubaPath.Append(TCV("Connection")).AppendValue(clientId);
 
 				ubaPath.Append(TCV(".uba"));
 				m_storage.CopyOrLink(casKey, ubaPath.data, attributes);

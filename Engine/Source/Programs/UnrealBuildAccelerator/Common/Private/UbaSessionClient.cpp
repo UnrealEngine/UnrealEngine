@@ -260,7 +260,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::EnsureBinaryFile(StringBufferBase& out, StringBufferBase& outVirtual, u32 processId, const StringBufferBase& fileName, const StringKey& fileNameKey, const tchar* applicationDir, const u8* loaderPaths, u32 loaderPathsSize)
+	bool SessionClient::EnsureBinaryFile(StringBufferBase& out, StringBufferBase& outVirtual, u32 processId, StringView fileName, const StringKey& fileNameKey, StringView applicationDir, StringView workingDir, const u8* loaderPaths, u32 loaderPathsSize)
 	{
 		CasKey casKey;
 		u32 fileAttributes = DefaultAttributes(); // TODO: This is wrong.. need to retrieve from server if this is executable or not
@@ -285,6 +285,7 @@ namespace uba
 			writer.WriteString(fileName);
 			writer.WriteStringKey(fileNameKey);
 			writer.WriteString(applicationDir);
+			writer.WriteString(workingDir);
 			if (loaderPathsSize)
 				writer.WriteBytes(loaderPaths, loaderPathsSize);
 
@@ -955,9 +956,12 @@ namespace uba
 
 	bool SessionClient::GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg)
 	{
+		StringView workingDir(msg.process.m_startInfo.workingDirStr);
+
 		StringKeyHasher hasher;
 		hasher.UpdateNoCheck(msg.process.m_startInfo.applicationStr);
 		hasher.UpdateNoCheck(msg.fileName);
+		hasher.UpdateNoCheck(workingDir);
 		StringKey nameKey = ToStringKey(hasher);
 
 		SCOPED_FUTEX(m_nameToNameLookupLock, lock);
@@ -974,9 +978,9 @@ namespace uba
 		}
 		rec.handled = true;
 
-		StringBuffer<> dir;
-		dir.AppendDir(msg.process.m_startInfo.application);
-		if (!EnsureBinaryFile(out.fileName, out.virtualFileName, msg.process.m_id, msg.fileName, msg.fileNameKey, dir.data, msg.loaderPaths, msg.loaderPathsSize))
+		StringBuffer<> appDir;
+		appDir.AppendDir(msg.process.m_startInfo.application);
+		if (!EnsureBinaryFile(out.fileName, out.virtualFileName, msg.process.m_id, msg.fileName, msg.fileNameKey, appDir, workingDir, msg.loaderPaths, msg.loaderPathsSize))
 			return false;
 
 		StringKey fileNameKey = msg.fileNameKey;

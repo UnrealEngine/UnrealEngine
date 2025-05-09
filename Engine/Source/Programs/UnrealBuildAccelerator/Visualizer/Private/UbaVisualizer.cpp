@@ -2629,11 +2629,13 @@ namespace uba
 
 				if (shouldDraw)
 				{
+					SIZE s;
+					GetTextExtentPoint32W(hdc, buffer.data, buffer.count, &s);
 					RECT textRect;
 					textRect.top = top + 8;
 					textRect.bottom = textRect.top + m_activeFont.height;
-					textRect.right = pos + 20;
-					textRect.left = pos - 20;
+					textRect.right = pos + s.cx/2;
+					textRect.left = pos - s.cx/2;
 					ExtTextOutW(hdc, textRect.left, textRect.top, 0, NULL, buffer.data, buffer.count, NULL);
 				}
 			}

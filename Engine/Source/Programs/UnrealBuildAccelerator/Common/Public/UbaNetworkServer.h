@@ -100,6 +100,7 @@ namespace uba
 		u32 GetClientCount();
 		u32 GetConnectionCount();
 		void GetClientStats(ClientStats& out, u32 clientId);
+		bool IsConnected(u32 clientId);
 		void ResetTotalStats();
 
 		bool DoAdditionalWork();

@@ -21,6 +21,8 @@
 
 namespace uba
 {
+	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime);
+
 	bool TestTime(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
 #if 0
@@ -42,6 +44,13 @@ namespace uba
 		u64 fileTime = GetSecondsAsFileTime(seconds);
 		u64 seconds2 = GetFileTimeAsSeconds(fileTime);
 		UBA_TEST_CHECK(seconds == seconds2, "GetSecondsAsFileTime does not match GetFileTimeAsSeconds");
+
+
+		u64 totalTime;
+		u64 maxTime;
+		if (!GetCpuTime(totalTime, maxTime))
+			return logger.Error(TC("GetCpuTime failed"));
+
 		return true;
 	}
 

@@ -124,7 +124,7 @@ namespace uba
 			m_backend.SetRecvTimeout(m_backendConnection, m_server.m_receiveTimeoutMs, this, [](void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
 				{
 					auto& conn = *(Connection*)context;
-					conn.m_server.m_logger.Error(TC("Connection %u timed out after %u seconds (%s%s)"), conn.m_id, timeoutMs/1000, recvHint, hint);
+					conn.m_server.m_logger.Warning(TC("Connection %u timed out after %u seconds (%s%s)"), conn.m_id, timeoutMs/1000, recvHint, hint);
 					return false;
 				});
 
@@ -276,7 +276,7 @@ namespace uba
 			if (conn.m_recvTimeoutCount < KeepAliveProbeCount)
 				return true;
 			constexpr u32 totalTimeoutSeconds = KeepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
-			conn.m_server.m_logger.Error(TC("Connection %u timed out after %u seconds (%s%s)"), conn.m_id, totalTimeoutSeconds, recvHint, hint);
+			conn.m_server.m_logger.Warning(TC("Connection %u timed out after %u seconds (%s%s)"), conn.m_id, totalTimeoutSeconds, recvHint, hint);
 			return false;
 		}
 
@@ -1018,6 +1018,16 @@ namespace uba
 		out.connectionCount += c.connectionCount;
 	}
 
+	bool NetworkServer::IsConnected(u32 clientId)
+	{
+		SCOPED_READ_LOCK(m_clientsLock, lock);
+		auto findIt = m_clients.find(clientId);
+		if (findIt == m_clients.end())
+			return false;
+		Client& c = findIt->second;
+		return c.connectionCount > 0;
+	}
+
 	void NetworkServer::ResetTotalStats()
 	{
 		m_sendTimer = {};
@@ -1095,6 +1105,8 @@ namespace uba
 	{
 		UBA_ASSERT(info.connectionId);
 		UBA_ASSERT(info.messageId);
+
+		LOG_STALL_SCOPE(m_logger, 5, TC("NetworkServer::SendResponse took more than %s"));
 
 		SCOPED_READ_LOCK(m_connectionsLock, lock);
 		Connection* found = nullptr;
@@ -1315,6 +1327,7 @@ namespace uba
 		{
 			case SystemMessageType_SetConnectionCount:
 			{
+				LOG_STALL_SCOPE(m_logger, 5, TC("SystemMessageType_SetConnectionCount took more than %s"));
 				u32 connectionCount = reader.ReadU32();
 				u32 clientId = connectionInfo.GetId();
 
@@ -1389,6 +1402,7 @@ namespace uba
 
 	bool NetworkServer::AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey)
 	{
+		LOG_STALL_SCOPE(m_logger, 5, TC("NetworkServer::AddConnection took more than %s"));
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 
 		RemoveDisconnectedConnections();

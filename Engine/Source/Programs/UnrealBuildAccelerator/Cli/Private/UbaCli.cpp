@@ -778,7 +778,7 @@ namespace uba
 			if (!IsAbsolutePath(application.c_str()))
 			{
 				StringBuffer<> fullApplicationName;
-				if (!SearchPathForFile(logger, fullApplicationName, application.c_str(), currentDir.data))
+				if (!SearchPathForFile(logger, fullApplicationName, application.c_str(), currentDir, {}))
 					return logger.Error(TC("Failed to find full path to %s"), application.c_str());
 				application = fullApplicationName.data;
 			}
