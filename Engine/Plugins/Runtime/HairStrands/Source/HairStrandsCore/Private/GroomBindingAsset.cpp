@@ -34,6 +34,9 @@
 
 LLM_DECLARE_TAG(Groom);
 
+static int32 GHairStrandsDelayBindingDataRelease = 1;
+static FAutoConsoleVariableRef CVarHairStrandsDelayBindingDataRelease(TEXT("r.HairStrands.Binding.DelayBindingDataRelease"), GHairStrandsDelayBindingDataRelease, TEXT("Delay groom binding data release (Experimental)"));
+
 /////////////////////////////////////////////////////////////////////////////////////////
 
 bool IsHairStrandsDDCLogEnable();
@@ -429,6 +432,18 @@ void UGroomBindingAsset::ReleaseResource(bool bResetLoadedSize)
 			}
 		});
 		//	#hair_todo: release cards root resources
+	}
+
+	// Process data to be deleted (should happen only in editor)
+	FHairGroupPlatformDataArray* DataToDelete = nullptr;
+	while (HairGroupPlatformDataToDelete.Dequeue(DataToDelete))
+	{
+		ENQUEUE_RENDER_COMMAND(ReleaseHairStrandsPlatformDataCommand)(UE::RenderCommandPipe::Groom,
+		[DataToDelete](FRHICommandList& RHICmdList)
+		{
+			DataToDelete->Data.Empty();
+			delete DataToDelete;
+		});
 	}
 }
 
@@ -1248,6 +1263,17 @@ void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Con
 	const bool bAnyGroupNeedRebuild = true;
 #endif
 
+	const bool bDelayDataRelease = GHairStrandsDelayBindingDataRelease > 0;
+	if (bIsValid && bAnyGroupNeedRebuild && bDelayDataRelease)
+	{
+		TArray<UGroomBindingAsset::FHairGroupPlatformData>& PlatformData = GetHairGroupsPlatformData();
+		FHairGroupPlatformDataArray* DataToBeDeleted = new FHairGroupPlatformDataArray();
+		DataToBeDeleted->Data = MoveTemp(PlatformData);
+		HairGroupPlatformDataToDelete.Enqueue(DataToBeDeleted);
+
+		GetHairGroupsPlatformData().SetNum(GroupCount);
+	}
+
 	// 3. Build or retrieve from cache, binding data for each group
 	bIsValid = true;
 	bool bReloadResource = false;
@@ -1259,7 +1285,7 @@ void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Con
 			bool bGroupValid = true;
 			bool bGroupReloadResource = false;
 #if WITH_EDITOR
-			if (GroupDerivedDataKeys[GroupIndex] != CachedDerivedDataKey[GroupIndex])
+			if (GroupDerivedDataKeys[GroupIndex] != CachedDerivedDataKey[GroupIndex] || bDelayDataRelease)
 			{
 				// Fetch the built data from the DDC or build it
 

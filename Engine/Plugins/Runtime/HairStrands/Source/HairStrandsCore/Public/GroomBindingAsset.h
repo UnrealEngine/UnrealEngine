@@ -368,9 +368,17 @@ public:
 
 private:
 	/** Queue of resources which needs to be deleted. This queue is needed for keeping valid pointer on the group resources 
-	   when the binding asset is recomputed */
+	    when the binding asset is recomputed */
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetHairGroupPlatformData().")
 	TQueue<FHairGroupResource> HairGroupResourcesToDelete;
+
+	/** Queue of data which needs to be deleted. This queue is needed for keeping valid pointer on the group resources 
+	    when the binding asset is recomputed */
+	struct FHairGroupPlatformDataArray
+	{
+		TArray<FHairGroupPlatformData> Data;
+	};
+	TQueue<FHairGroupPlatformDataArray*> HairGroupPlatformDataToDelete;
 
 	/** Platform data for each hair groups */
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetHairGroupPlatformData().")
