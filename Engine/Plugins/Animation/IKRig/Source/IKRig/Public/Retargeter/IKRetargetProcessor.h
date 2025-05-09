@@ -573,22 +573,22 @@ private:
 	TArray<FInstancedStruct> OpStack;
 
 	/** Apply the settings stored in a retarget profile. Called inside RunRetargeter(). */
-	UE_API void ApplyProfileAtRuntime(const FRetargetProfile& Profile);
+	void ApplyProfileAtRuntime(const FRetargetProfile& Profile);
 
 	/** Internal retarget phase that does simple bone-to-bone copying from source*/
-	UE_API void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
+	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
 
 	/** Setup the goal container for IK Rigs to use */
-	UE_API void ResetIKRigGoalContainer();
+	void ResetIKRigGoalContainer();
 
-	/** Initialize the retarget op stack */
-	UE_API bool InitializeOpStack(const TArray<FInstancedStruct>& OpsFromAsset, const FRetargetProfile& InRetargetProfile);
+	/** Initial setup of the retarget op stack (copies op stack from asset into processor) */
+	void InitialOpStackSetup(const TArray<FInstancedStruct>& OpsFromAsset, const FRetargetProfile& InRetargetProfile);
 
-	/** Collect retargeted bones and call PostInitialize on each Op */
-	UE_API void PostInitializeOpStack();
+	/** Run Initialize() on all ops then collects retargeted bones and call PostInitialize() on each Op */
+	void InitializeRetargetOps();
 
 	/** Run all post process operations on the retargeted result. */
-	UE_API void RunRetargetOps(
+	void RunRetargetOps(
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose);
