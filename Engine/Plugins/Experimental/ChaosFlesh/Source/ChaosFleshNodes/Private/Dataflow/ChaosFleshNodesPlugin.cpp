@@ -87,6 +87,7 @@ void IChaosFleshNodesPlugin::StartupModule()
 
 	// register node category for flesh asset
 	UE_DATAFLOW_REGISTER_CATEGORY_FORASSET_TYPE("Flesh", UFleshAsset);
+	UE_DATAFLOW_REGISTER_CATEGORY_FORASSET_TYPE("GeometryCollection", UFleshAsset);
 }
 
 void IChaosFleshNodesPlugin::ShutdownModule()
