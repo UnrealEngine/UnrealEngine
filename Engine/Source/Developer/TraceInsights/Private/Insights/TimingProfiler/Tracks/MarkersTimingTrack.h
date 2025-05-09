@@ -111,28 +111,28 @@ private:
 	void UpdateCategory(const TraceServices::FLogCategoryInfo*& InOutCategory, const TCHAR* CategoryName);
 
 	const TSharedPtr<const ITimingEvent> TryGetHoveredEvent();
-	bool TryGetHoveredEventScreenshotId(uint32& OutScreenshotId);
+	uint32 TryGetHoveredEventScreenshotId();
 
 private:
 	TArray<FTimeMarkerBoxInfo> TimeMarkerBoxes;
 	TArray<FTimeMarkerTextInfo> TimeMarkerTexts;
 
-	bool bUseOnlyBookmarks; // If true, uses only bookmarks; otherwise it uses all log messages.
-	const TraceServices::FLogCategoryInfo* BookmarkCategory;
-	const TraceServices::FLogCategoryInfo* ScreenshotCategory;
+	bool bUseOnlyBookmarks = true; // If true, uses only bookmarks; otherwise it uses all log messages.
+	const TraceServices::FLogCategoryInfo* BookmarkCategory = nullptr;
+	const TraceServices::FLogCategoryInfo* ScreenshotCategory = nullptr;
 
 	FTrackHeader Header;
 
 	// Stats
-	int32 NumLogMessages;
-	mutable int32 NumDrawBoxes;
-	mutable int32 NumDrawTexts;
+	int32 NumLogMessages = 0;
+	mutable int32 NumDrawBoxes = 0;
+	mutable int32 NumDrawTexts = 0;
 
 	// Slate resources
-	const FSlateBrush* WhiteBrush;
+	const FSlateBrush* WhiteBrush = nullptr;
 	const FSlateFontInfo Font;
 
-	uint32 LastScreenshotId;
+	uint32 LastScreenshotId = 0;
 	mutable FString HoveredCategory;
 	mutable FString HoveredMessage;
 };

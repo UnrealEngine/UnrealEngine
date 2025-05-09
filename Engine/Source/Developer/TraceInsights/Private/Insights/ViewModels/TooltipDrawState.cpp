@@ -128,12 +128,6 @@ void FTooltipDrawState::AddTextLine(const float X, const float Y, FStringView Te
 
 void FTooltipDrawState::UpdateLayout()
 {
-	if (ImageBrush.IsValid())
-	{
-		DesiredSize = ImageBrush->GetImageSize();
-		return;
-	}
-
 	ValueOffsetX = 0.0f;
 	for (const FDrawTextInfo& TextInfo : Texts)
 	{
@@ -171,6 +165,19 @@ void FTooltipDrawState::UpdateLayout()
 		}
 	}
 	DesiredSize.X += BorderX;
+
+	if (ImageBrush.IsValid())
+	{
+		FVector2D ImageSize = ImageBrush->GetImageSize();
+		if (DesiredSize.X < ImageSize.X)
+		{
+			DesiredSize.X = ImageSize.X;
+		}
+		if (DesiredSize.Y < ImageSize.Y)
+		{
+			DesiredSize.Y = ImageSize.Y;
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -262,11 +269,11 @@ void FTooltipDrawState::Draw(const UE::Insights::FDrawContext& DrawContext) cons
 		//DrawContext.DrawBox(static_cast<float>(Position.X), static_cast<float>(Position.Y), static_cast<float>(Size.X), static_cast<float>(Size.Y), BorderBrush, BorderColor.CopyWithNewOpacity(Opacity));
 		//DrawContext.LayerId++;
 
-		if (ImageBrush)
+		// Draw optional background image.
+		if (ImageBrush.IsValid())
 		{
 			DrawContext.DrawBox(static_cast<float>(Position.X), static_cast<float>(Position.Y), static_cast<float>(DesiredSize.X), static_cast<float>(DesiredSize.Y), ImageBrush.Get(), FLinearColor::White);
 			DrawContext.LayerId++;
-			return;
 		}
 
 		// Draw cached texts.

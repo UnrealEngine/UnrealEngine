@@ -49,17 +49,10 @@ INSIGHTS_IMPLEMENT_RTTI(FMarkersTimingTrack)
 
 FMarkersTimingTrack::FMarkersTimingTrack()
 	: FBaseTimingTrack(TEXT("Markers (Bookmarks / Logs)"))
-	//, TimeMarkerBoxes()
-	//, TimeMarkerTexts()
-	, bUseOnlyBookmarks(true)
-	, BookmarkCategory(nullptr)
-	, ScreenshotCategory(nullptr)
 	, Header(*this)
-	, NumLogMessages(0)
-	, NumDrawBoxes(0)
-	, NumDrawTexts(0)
 	, WhiteBrush(FAppStyle::Get().GetBrush("WhiteBrush"))
 	, Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+	, LastScreenshotId(TraceServices::FScreenshot::InvalidScreenshotId)
 {
 	SetValidLocations(ETimingTrackLocation::TopDocked | ETimingTrackLocation::BottomDocked);
 	SetOrder(FTimingTrackOrder::Markers);
@@ -327,7 +320,7 @@ void FMarkersTimingTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.BeginSection(TEXT("Screenshot"), LOCTEXT("ContextMenu_Section_Screenshot", "Screenshot"));
 	{
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("ContextMenu_SaveScreenshot", "Save Screenshot"),
+			LOCTEXT("ContextMenu_SaveScreenshot", "Save Screenshot..."),
 			LOCTEXT("ContextMenu_SaveScreenshot_Desc", "Save the hovered screenshot to a file."),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateSP(this, &FMarkersTimingTrack::SaveScreenshot_Execute),
@@ -336,7 +329,7 @@ void FMarkersTimingTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
 			EUserInterfaceActionType::Button
 		);
 
-		TryGetHoveredEventScreenshotId(LastScreenshotId);
+		LastScreenshotId = TryGetHoveredEventScreenshotId();
 	}
 	MenuBuilder.EndSection();
 }
@@ -641,7 +634,7 @@ void FMarkersTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITi
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 
 		const TraceServices::IScreenshotProvider& ScreenshotProvider = TraceServices::ReadScreenshotProvider(*Session.Get());
-		TSharedPtr<const TraceServices::FScreenshot> Screenshot = ScreenshotProvider.GetScreenshot((uint32)Event.GetType());
+		TSharedPtr<const TraceServices::FScreenshot> Screenshot = ScreenshotProvider.GetScreenshot(Event.GetScreenshotId());
 
 		if (!Screenshot.IsValid())
 		{
@@ -799,18 +792,18 @@ const TSharedPtr<const ITimingEvent> FMarkersTimingTrack::TryGetHoveredEvent()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FMarkersTimingTrack::TryGetHoveredEventScreenshotId(uint32& OutScreenshotId)
+uint32 FMarkersTimingTrack::TryGetHoveredEventScreenshotId()
 {
 	const TSharedPtr<const ITimingEvent> Event = TryGetHoveredEvent();
 
 	if (Event.IsValid() && Event->Is<FScreenShotTimingEvent>())
 	{
-		OutScreenshotId = Event->As<FScreenShotTimingEvent>().GetScreenshotId();
-		return true;
+		return Event->As<FScreenShotTimingEvent>().GetScreenshotId();
 	}
-
-	OutScreenshotId = TraceServices::FScreenshot::InvalidScreenshotId;
-	return false;
+	else
+	{
+		return TraceServices::FScreenshot::InvalidScreenshotId;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
