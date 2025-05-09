@@ -619,15 +619,8 @@ void FFastGeoPrimitiveComponent::RequestRecreateRenderStateWhenPSOPrecacheFinish
 	if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 	{
 		LatestPSOPrecacheJobSet++;
-		if (!PSOPrecacheCompileEvents.IsEmpty())
-		{
-			TGraphTask<FFastGeoPSOPrecacheFinishedTask>::CreateTask(&PSOPrecacheCompileEvents).ConstructAndDispatchWhenReady(this, LatestPSOPrecacheJobSet);
-		}
-		else
-		{
-			// No graph events to wait on, the job set can be considered complete.
-			LatestPSOPrecacheJobSetCompleted = LatestPSOPrecacheJobSet;
-		}
+		// Even if PSOPrecacheCompileEvents is empty, still push the completion task as it needs to run on the Game Thread and call MarkRenderStateDirty
+		TGraphTask<FFastGeoPSOPrecacheFinishedTask>::CreateTask(&PSOPrecacheCompileEvents).ConstructAndDispatchWhenReady(this, LatestPSOPrecacheJobSet);
 	}
 	bPSOPrecacheCalled = true;
 }

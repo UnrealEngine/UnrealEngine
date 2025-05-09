@@ -668,7 +668,7 @@ void UFastGeoContainer::PrecachePSOs()
 	}
 	bPrecachedPSOs = true;
 
-	if (IsComponentPSOPrecachingEnabled() && (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate))
+	if (IsComponentPSOPrecachingEnabled())
 	{
 		TArray<FFastGeoPrimitiveComponent*> Components;
 		ForEachComponentCluster([&Components](FFastGeoComponentCluster& ComponentCluster)
