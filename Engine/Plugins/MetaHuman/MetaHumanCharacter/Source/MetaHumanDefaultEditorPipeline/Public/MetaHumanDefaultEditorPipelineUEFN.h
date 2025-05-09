@@ -32,6 +32,10 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "UEFN Project", Category = "Targets", meta = (PipelineDisplay = "Targets"))
 	FFilePath UefnProjectFilePath;
 
+	/** Max LOD level to evaluate body correctives to be set in the MetaHuman Component for UEFN */
+	UPROPERTY(EditAnywhere, Category = "Scalability")
+	int32 BodyLODThreshold = INDEX_NONE;
+
 protected:
 
 	//~Begin UMetaHumanDefaultPipelineLegacy interface

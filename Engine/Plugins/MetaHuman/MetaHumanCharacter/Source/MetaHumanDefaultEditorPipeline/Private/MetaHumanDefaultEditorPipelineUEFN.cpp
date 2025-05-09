@@ -622,7 +622,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FStri
 						Property->CopyCompleteValue_InContainer((void*) NewMetaHumanComponent, MetaHumanComponentBase);
 					}
 
-					BodyLODThresholdProperty->SetValue_InContainer((void*) NewMetaHumanComponent, static_cast<int32>(EMetaHumanBodyType::BlendableBody));
+					BodyLODThresholdProperty->SetValue_InContainer((void*) NewMetaHumanComponent, BodyLODThreshold);
 				}
 			}
 		}
