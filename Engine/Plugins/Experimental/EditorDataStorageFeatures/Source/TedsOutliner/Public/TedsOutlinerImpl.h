@@ -133,11 +133,11 @@ public:
 	static TSharedRef<SWidget> CreateLabelWidget(
 		DataStorage::ICoreProvider& Storage,
 		DataStorage::IUiProvider& StorageUi,
-		ISceneOutliner& Outliner,
-		DataStorage::IUiProvider::FPurposeID LabelWidgetPurpose,
-		DataStorage::RowHandle Row,
+		const DataStorage::IUiProvider::FPurposeID& Purpose,
+		DataStorage::RowHandle TargetRow,
+		ISceneOutlinerTreeItem& TreeItem,
 		const STableRow<FSceneOutlinerTreeItemPtr>& RowItem,
-		bool bIsInteractable = true);
+		bool bInteractable = true);
 
 	FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, ISceneOutlinerMode* InMode);
 	virtual ~FTedsOutlinerImpl();
@@ -166,7 +166,7 @@ public:
 	void SetSelection(const TArray<DataStorage::RowHandle>& InSelectedRows);
 
 	// Helper function to create a label widget for a given row
-	TSharedRef<SWidget> CreateLabelWidgetForItem(DataStorage::RowHandle InRowHandle, const STableRow<FSceneOutlinerTreeItemPtr>& InRow, bool bIsInteractable = true) const;
+	TSharedRef<SWidget> CreateLabelWidgetForItem(DataStorage::RowHandle TargetRow, ISceneOutlinerTreeItem& TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& RowItem, bool bIsInteractable = true) const;
 
 	// Get the hierarchy data associated with this table viewer
 	const TOptional<FTedsOutlinerHierarchyData>& GetHierarchyData();

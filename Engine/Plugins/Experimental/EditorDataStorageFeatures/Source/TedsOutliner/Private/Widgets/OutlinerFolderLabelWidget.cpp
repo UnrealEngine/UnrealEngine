@@ -156,7 +156,7 @@ TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Edito
 				DataStorage->RemoveColumn<FIsInEditingModeTag>(WidgetRow);
 			});
 
-		DataStorage->AddColumn<FWidgetEnterEditModeColumn>(TargetRow, FWidgetEnterEditModeColumn{
+		DataStorage->AddColumn<FWidgetEnterEditModeColumn>(WidgetRow, FWidgetEnterEditModeColumn{
 				.OnEnterEditMode = FSimpleDelegate::CreateLambda([TextBlock]()
 				{
 					TextBlock->EnterEditingMode();
