@@ -288,7 +288,7 @@ static FAutoConsoleVariableRef CVarLandscapeRayTracingGeometryLODsThatUpdateEver
 	TEXT("If on, LODs that are lower than the specified level will be updated every frame, which can be used to workaround some artifacts caused by texture streaming if you're using WorldPositionOffset on the landscape")
 );
 
-int32 GLandscapeRayTracingGeometryDetectTextureStreaming = 1;
+int32 GLandscapeRayTracingGeometryDetectTextureStreaming = 0;
 static FAutoConsoleVariableRef CVarLandscapeRayTracingGeometryDetectTextureStreaming(
 	TEXT("r.RayTracing.Geometry.Landscape.DetectTextureStreaming"),
 	GLandscapeRayTracingGeometryDetectTextureStreaming,
