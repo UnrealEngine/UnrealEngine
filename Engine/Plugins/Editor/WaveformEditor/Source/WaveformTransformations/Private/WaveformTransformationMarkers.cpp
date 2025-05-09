@@ -94,29 +94,37 @@ void UWaveformTransformationMarkers::PostEditChangeProperty(FPropertyChangedEven
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	if (bIsPreviewingLoopRegion && PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers))
 	{
 		check(Markers);
-		for (const FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
+		
+		for (FSoundWaveCuePoint& CuePoint : Markers->CuesAndLoops)
 		{
-			// Update LoopRegion Preview window if a loop is selected and the user edits the loop bounds using the properties window
-			if (Markers->SelectedCue == CuePoint.CuePointID)
+			if(CuePoint.IsLoopRegion())
 			{
-				check(CuePoint.IsLoopRegion());
-				check(SampleRate > 0.f);
-				check(EndLoopTime > 0)
-
-				const int64 StartLoopFramePos = StartLoopTime * SampleRate;
-				const int64 EndLoopFramePos = EndLoopTime * SampleRate;
-
-				if (CuePoint.FramePosition != StartLoopFramePos)
+				// Update LoopRegion Preview window if a loop is selected and the user edits the loop bounds using the properties window
+				if (bIsPreviewingLoopRegion && Markers->SelectedCue == CuePoint.CuePointID)
 				{
-					StartLoopTime = static_cast<float>(CuePoint.FramePosition) / SampleRate;
+					check(SampleRate > 0.f);
+					check(EndLoopTime > 0.0);
+
+					const int64 StartLoopFramePos = StartLoopTime * SampleRate;
+					const int64 EndLoopFramePos = EndLoopTime * SampleRate;
+
+					if (CuePoint.FramePosition != StartLoopFramePos)
+					{
+						StartLoopTime = static_cast<float>(CuePoint.FramePosition) / SampleRate;
+					}
+
+					if (CuePoint.FramePosition + CuePoint.FrameLength != EndLoopFramePos)
+					{
+						EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength) / SampleRate;
+					}
 				}
 
-				if (CuePoint.FramePosition + CuePoint.FrameLength != EndLoopFramePos)
+				if (CuePoint.FrameLength < Markers->MinLoopSize)
 				{
-					EndLoopTime = static_cast<float>(CuePoint.FramePosition + CuePoint.FrameLength) / SampleRate;
+					CuePoint.FrameLength = FMath::Max(Markers->MinLoopSize, static_cast<int64>(AvailableWaveformDuration * SampleRate * 0.1f));
 				}
 			}
 		}
@@ -133,12 +141,17 @@ void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectCo
 {
 	check(Markers != nullptr);
 	Markers->InitMarkersIfNotSet(InOutConfiguration.WaveCues);
+	
+	const float InOutDuration = InOutConfiguration.EndTime - InOutConfiguration.StartTime;
 
 	// Assert that InOutConfiguration is initialized and valid
 	check(InOutConfiguration.SampleRate > 0.f);
 	check(InOutConfiguration.StartTime >= 0.f);
+	check(InOutDuration > 0.f);
+
 	StartFrameOffset = static_cast<int64>(InOutConfiguration.StartTime * InOutConfiguration.SampleRate);
 	SampleRate = InOutConfiguration.SampleRate;
+	AvailableWaveformDuration = InOutDuration;
 
 	if (!bCachedIsPreviewingLoopRegion)
 	{
@@ -220,14 +233,6 @@ void UWaveformTransformationMarkers::GetTransformationInfo(FWaveformTransformati
 void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	for (FSoundWaveCuePoint& CuePoint : CuesAndLoops)
-	{
-		if (CuePoint.IsLoopRegion() && CuePoint.FrameLength < MinLoopSize)
-		{
-			CuePoint.FrameLength = MinLoopSize;
-		}
-	}
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveCueArray, CuesAndLoops) && CuesAndLoops.Num() > 0)
