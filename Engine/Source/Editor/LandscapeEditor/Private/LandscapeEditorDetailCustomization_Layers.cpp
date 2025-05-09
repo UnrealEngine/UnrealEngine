@@ -866,9 +866,9 @@ void FLandscapeEditorCustomNodeBuilder_Layers::DeleteLayer(int32 InLayerIndex)
 			if (Result == EAppReturnType::Yes)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Delete", "Delete Layer"));
+				// Delete layer will update the selected edit layer index
 				Landscape->DeleteLayer(InLayerIndex);
-				int32 NewLayerSelectionIndex = Landscape->GetLayerConst(InLayerIndex) ? InLayerIndex : 0;
-				OnLayerSelectionChanged(NewLayerSelectionIndex);
+				LandscapeEdMode->UpdateTargetList();
 				LandscapeEdMode->RefreshDetailPanel();
 			}
 		}

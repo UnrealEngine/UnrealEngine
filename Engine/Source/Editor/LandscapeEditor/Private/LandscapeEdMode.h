@@ -570,6 +570,7 @@ public:
 	bool HasValidLandscapeEditLayerSelection() const;
 	bool CanHaveLandscapeLayersContent() const;
 	bool HasLandscapeLayersContent() const;
+	bool HasSplinesEditLayer() const;
 	int32 GetLayerCount() const;
 	void SetSelectedEditLayer(int32 InLayerIndex);
 	int32 GetSelectedEditLayerIndex() const;

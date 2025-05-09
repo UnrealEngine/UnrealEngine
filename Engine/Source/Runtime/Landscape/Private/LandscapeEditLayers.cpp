@@ -2554,13 +2554,15 @@ void ALandscape::ToggleCanHaveLayersContent()
 	}
 	check(InLayerUpdateCount == 0);
 
+	// TODO: All the toggle functions (handling edit layers) should ideally run before updating bCanHaveLayersContent
 	bCanHaveLayersContent = !bCanHaveLayersContent;
 
 	if (!bCanHaveLayersContent)
 	{
+		check(!LandscapeEditLayers.IsEmpty());
 		ReleaseLayersRenderingResource();
 		DeleteLayers();
-		SetSelectedEditLayerIndex(INDEX_NONE);
+		check(SelectedEditLayerIndex == INDEX_NONE);
 	}
 	else
 	{
@@ -12708,6 +12710,8 @@ TArray<const FLandscapeLayer*> ALandscape::GetLayersOfTypeConst(const TSubclassO
 
 void ALandscape::DeleteLayers()
 {
+	SelectedEditLayerIndex = INDEX_NONE;
+
 	for (int32 LayerIndex = LandscapeEditLayers.Num() - 1; LayerIndex >= 0; --LayerIndex)
 	{
 		DeleteLayer(LayerIndex);
@@ -12716,7 +12720,10 @@ void ALandscape::DeleteLayers()
 
 bool ALandscape::DeleteLayer(int32 InLayerIndex)
 {
-	ensure(HasLayersContent());
+	// ToggleCanHaveLayers sets the bCanHaveLayers flag before calling DeleteLayers()
+	// When toggling from an layer to a non-layer state, HasLayersContent becomes false but this function still needs to run
+	// ensure Selected Index is INDEX_NONE in this case
+	ensure(HasLayersContent() || SelectedEditLayerIndex == INDEX_NONE);
 
 	// Detect any attempt to call this in the middle of UpdateLayersContent.  If called from blueprint, log an error and return early instead of asserting.
 	if (InLayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
@@ -12734,8 +12741,9 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 
 	Modify();
 
-	// If this edit layer is currently selected, select the one below it or the first layer
-	if (GetSelectedEditLayerIndex() == InLayerIndex)
+	// If the layer to delete is below the current selected layer index, shift the selected index down
+	// Ignore index update when toggling from an layer to a non-layer state 
+	if (HasLayersContent() && SelectedEditLayerIndex >= InLayerIndex)
 	{
 		if (LandscapeEditLayers.IsValidIndex(InLayerIndex - 1))
 		{

@@ -3987,6 +3987,16 @@ bool FEdModeLandscape::HasLandscapeLayersContent() const
 	return Landscape != nullptr ? Landscape->HasLayersContent() : false;
 }
 
+bool FEdModeLandscape::HasSplinesEditLayer() const
+{
+	if (ALandscape* Landscape = GetLandscape(); Landscape != nullptr && CanHaveLandscapeLayersContent())
+	{
+		const ULandscapeEditLayerBase* SplinesLayer = Landscape->FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
+		return SplinesLayer != nullptr;
+	}
+	return false;
+}
+
 int32 FEdModeLandscape::GetLayerCount() const
 {
 	ALandscape* Landscape = GetLandscape();

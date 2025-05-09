@@ -291,11 +291,15 @@ void RasterizeHeight(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY, FLandsc
 	const ALandscape* Landscape = LandscapeEdit.GetTargetLandscape();
 	check(Landscape != nullptr);
 
-	const ULandscapeEditLayerBase* EditingLayer = Landscape->GetEditLayerConst(Landscape->GetEditingLayer());
-	check(EditingLayer != nullptr);
-	const ULandscapeEditLayerBase* SplinesLayer = Landscape->FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
-	bool bIsEditingLayerReservedForSplines = (EditingLayer != nullptr) && (SplinesLayer == EditingLayer);
-	check(!bIsEditingLayerReservedForSplines || (SplinesLayer->GetBlendMode() == LSBM_AlphaBlend));
+	bool bIsEditingLayerReservedForSplines = false;
+	if (Landscape->CanHaveLayersContent())
+	{
+		const ULandscapeEditLayerBase* EditingLayer = Landscape->GetEditLayerConst(Landscape->GetEditingLayer());
+		check(EditingLayer != nullptr);
+		const ULandscapeEditLayerBase* SplinesLayer = Landscape->FindEditLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
+		bIsEditingLayerReservedForSplines = (SplinesLayer == EditingLayer);
+		check(!bIsEditingLayerReservedForSplines || (SplinesLayer->GetBlendMode() == LSBM_AlphaBlend));
+	}
 
 	TArray<uint16> HeightAlphaBlendData;
 	TArray<uint8> HeightFlagsData;
@@ -303,6 +307,8 @@ void RasterizeHeight(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY, FLandsc
 	TArray<uint8>* HeightFlagsDataPtr = nullptr;
 
 	bool bCalculateNormals = true;
+
+	// when using spline edit layer there is additional alpha blending data
 	if (bIsEditingLayerReservedForSplines)
 	{
 		bCalculateNormals = false;
