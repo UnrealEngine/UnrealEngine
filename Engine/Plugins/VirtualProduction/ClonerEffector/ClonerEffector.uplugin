@@ -4,14 +4,14 @@
 	"VersionName": "1.0",
 	"FriendlyName": "Cloners and Effectors",
 	"Description": "Niagara based cloner system with various layouts and effector affecting each clone instances",
-	"Category": "Experimental",
+	"Category": "Virtual Production",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
 	"DocsURL": "",
 	"MarketplaceURL": "",
 	"CanContainContent": true,
-	"IsBetaVersion": false,
-	"IsExperimentalVersion": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [
 		{

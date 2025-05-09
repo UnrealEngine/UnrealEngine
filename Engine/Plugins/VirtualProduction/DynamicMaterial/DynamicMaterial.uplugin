@@ -4,15 +4,15 @@
 	"VersionName": "1.0",
 	"FriendlyName": "Material Designer",
 	"Description": "Compact dynamic material creator and editor, similar in style to other DDCs.",
-	"Category": "Experimental",
+	"Category": "Virtual Production",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
 	"DocsURL": "",
 	"MarketplaceURL": "",
 	"SupportURL": "",
 	"CanContainContent": true,
-	"IsBetaVersion": false,
-	"IsExperimentalVersion": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [
 		{
