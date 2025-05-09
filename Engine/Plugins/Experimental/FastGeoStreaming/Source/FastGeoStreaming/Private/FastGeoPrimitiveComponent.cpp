@@ -118,6 +118,7 @@ void FFastGeoPrimitiveComponent::Serialize(FArchive& Ar)
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bRenderCustomDepth);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bVisibleInSceneCaptureOnly);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bHiddenInSceneCapture);
+	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bForceMipStreaming);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bRayTracingFarField);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bHoldout);
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bIsFirstPerson);
