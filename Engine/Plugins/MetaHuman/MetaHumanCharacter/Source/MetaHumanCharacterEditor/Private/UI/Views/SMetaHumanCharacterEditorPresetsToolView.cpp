@@ -2,8 +2,10 @@
 
 #include "SMetaHumanCharacterEditorPresetsToolView.h"
 
+#include "Algo/RemoveIf.h"
 #include "AssetThumbnail.h"
 #include "Brushes/SlateImageBrush.h" 
+#include "ContentBrowserItem.h"
 #include "Engine/Texture2D.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
@@ -148,8 +150,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 				.ExcludedObjects({ Character.Get() })
 				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
 				.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorPresetsToolView::OnPopulateAssetViewsItems)
+				.OnProcessDroppedFolders(this, &SMetaHumanCharacterEditorPresetsToolView::OnProcessDroppedFolders)
 				.OnItemActivated(this, &SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolItemActivated)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolVirtualItemDeleted)
+				.CanDeleteItem(this, &SMetaHumanCharacterEditorPresetsToolView::CanDeletePresetsToolVirtualItem)
+				.OnFolderDeleted(this, &SMetaHumanCharacterEditorPresetsToolView::OnPresetsPathsFolderDeleted)
+				.CanDeleteFolder(this, &SMetaHumanCharacterEditorPresetsToolView::CanDeletePresetsPathsFolder)
 				.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorPresetsToolView::OnHandlePresetsVirtualItem)
 			]
 		];
@@ -580,6 +586,42 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorPresetsToolVie
 	return Items;
 }
 
+void SMetaHumanCharacterEditorPresetsToolView::OnProcessDroppedFolders(const TArray<FContentBrowserItem> Items, const FMetaHumanCharacterAssetsSection& InSection) const
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (!MetaHumanEditorSettings || Items.IsEmpty())
+	{
+		return;
+	}
+
+	for (const FContentBrowserItem& Item : Items)
+	{
+		if (!Item.IsFolder())
+		{
+			continue;
+		}
+
+		const FString Path = Item.GetInternalPath().ToString();
+		const bool bAlreadyContinsPath =
+			MetaHumanEditorSettings->PresetsDirectories.ContainsByPredicate(
+				[Path, InSection](const FDirectoryPath& DirectoryPath)
+				{
+					return DirectoryPath.Path == Path;
+				});
+
+		if (!bAlreadyContinsPath)
+		{
+			FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, PresetsDirectories));
+			MetaHumanEditorSettings->PreEditChange(Property);
+
+			MetaHumanEditorSettings->PresetsDirectories.Add(FDirectoryPath(Path));
+
+			FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+			MetaHumanEditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+		}
+	}
+}
+
 void SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
 {
 	if (Item.IsValid())
@@ -609,6 +651,61 @@ void SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolVirtualItemDeleted(T
 		Character->Modify();
 		IndividualAssets->Characters.Remove(TNotNull<UMetaHumanCharacter*>(CharacterItem));
 	}
+}
+
+bool SMetaHumanCharacterEditorPresetsToolView::CanDeletePresetsToolVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
+{
+	UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
+	UMetaHumanCharacter* Character = PresetsTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(PresetsTool->GetTarget()) : nullptr;
+	if (!Character || !Item.IsValid() || !Item->AssetData.IsAssetLoaded())
+	{
+		return false;
+	}
+
+	UMetaHumanCharacter* CharacterItem = Cast<UMetaHumanCharacter>(Item->AssetData.GetAsset());
+	FMetaHumanCharacterIndividualAssets* IndividualAssets = Character->CharacterIndividualAssets.Find(PresetsLibraryAssetsSlotName);
+	if (!CharacterItem || !IndividualAssets)
+	{
+		return false;
+	}
+
+	return IndividualAssets->Characters.Contains(CharacterItem);
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::OnPresetsPathsFolderDeleted(const FMetaHumanCharacterAssetsSection& InSection)
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (!MetaHumanEditorSettings)
+	{
+		return;
+	}
+
+	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths));
+	MetaHumanEditorSettings->PreEditChange(Property);
+
+	MetaHumanEditorSettings->WardrobePaths.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->PresetsDirectories,
+		[InSection](const FDirectoryPath& DirectoryPath)
+		{
+			return DirectoryPath.Path == InSection.ContentDirectoryToMonitor.Path;
+		}));
+
+	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+	MetaHumanEditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+}
+
+bool SMetaHumanCharacterEditorPresetsToolView::CanDeletePresetsPathsFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& InSection) const
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (!MetaHumanEditorSettings)
+	{
+		return false;
+	}
+
+	return Algo::FindByPredicate(MetaHumanEditorSettings->PresetsDirectories,
+		[InSection](const FDirectoryPath& DirectoryPath)
+		{
+			return DirectoryPath.Path == InSection.ContentDirectoryToMonitor.Path;
+		}) != nullptr;
 }
 
 void SMetaHumanCharacterEditorPresetsToolView::OnHandlePresetsVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)

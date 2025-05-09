@@ -4,6 +4,7 @@
 
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
+#include "Algo/Transform.h"
 #include "AssetThumbnail.h"
 #include "AssetToolsModule.h"
 #include "AssetToolsModule.h"
@@ -13,9 +14,12 @@
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "Engine/TimerHandle.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/SlateDelegates.h"
 #include "HAL/FileManager.h"
 #include "ISettingsModule.h"
+#include "Layout/WidgetPath.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterAssetObserver.h"
 #include "MetaHumanCharacterEditorSettings.h"
@@ -98,6 +102,10 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 
 	OnOverrideThumbnailNameDelegate = InArgs._OnOverrideThumbnailName;
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
+	OnDeletedDelegate = InArgs._OnDeleted;
+	CanDeleteDelegate = InArgs._CanDelete;
+	OnDeletedFolderDelegate = InArgs._OnDeletedFolder;
+	CanDeleteFolderDelegate = InArgs._CanDeleteFolder;
 
 	Thumbnail = GenerateThumbnailWidget();
 
@@ -122,19 +130,13 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 		SNew(SImage)
 		.Image(FAppStyle::GetBrush(TEXT("AssetThumbnail.AssetTileViewWhiteChipBorder")))
 		.ColorAndOpacity(FStyleColors::Secondary)
-		.Visibility_Lambda([this]()
-			{
-				return OnOverrideThumbnailDelegate.IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
-			});
+		.Visibility(this, &SMetaHumanCharacterAssetViewItem::GetChipBorderImageVisibility);
 
 	const TSharedRef<SImage> ChipImage =
 		SNew(SImage)
 		.Image(FAppStyle::GetBrush(TEXT("AssetThumbnail.AssetTileViewWhiteChip")))
 		.ColorAndOpacity(AssetColor)
-		.Visibility_Lambda([this]()
-			{
-				return OnOverrideThumbnailDelegate.IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
-			});
+		.Visibility(this, &SMetaHumanCharacterAssetViewItem::GetChipBorderImageVisibility);
 
 	ChildSlot
 	.Padding(FMargin(0.0f, 0.0f, AssetViewWidgetsShadowPadding, AssetViewWidgetsShadowPadding))
@@ -302,6 +304,21 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 		];
 }
 
+FReply SMetaHumanCharacterAssetViewItem::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	{
+		const FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
+		FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, GenerateAssetItemContextMenu(),
+			FSlateApplication::Get().GetCursorPos(),
+			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
 FReply SMetaHumanCharacterAssetViewItem::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
@@ -404,6 +421,68 @@ TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateThumbnailWidget()
 	}
 
 	return ThumbnailWidget.ToSharedRef();
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterAssetViewItem::GenerateAssetItemContextMenu()
+{
+	constexpr bool bShouldCloseWindowAfterClosing = true;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterClosing, nullptr);
+
+	MenuBuilder.BeginSection("OptionsSection", LOCTEXT("OptionsSection", "Options"));
+	{
+		MenuBuilder.AddMenuEntry
+		(
+			LOCTEXT("AssetViewItem_RemoveAsset_Label", "Remove Asset"),
+			LOCTEXT("AssetViewItem_RemoveAsset_Tooltip", "Removes this asset"),
+			FSlateIcon(),
+			FUIAction
+			(
+				FExecuteAction::CreateLambda([this]()
+					{
+						OnDeletedDelegate.ExecuteIfBound(AssetItem);
+					}),
+				FCanExecuteAction::CreateLambda([this]()
+					{
+						if (CanDeleteDelegate.IsBound())
+						{
+							return CanDeleteDelegate.Execute(AssetItem);
+						}
+
+						return false;
+					})
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+
+		MenuBuilder.AddMenuEntry
+		(
+			LOCTEXT("AssetViewsView_RemoveFolder_Label", "Remove Folder"),
+			LOCTEXT("AssetViewsView_RemoveFolder_Tooltip", "Remove this folder from the Project Settings monitored paths"),
+			FSlateIcon(),
+			FUIAction
+			(
+				FExecuteAction::CreateLambda([this]()
+					{
+						OnDeletedFolderDelegate.ExecuteIfBound(AssetItem);
+					}),
+				FCanExecuteAction::CreateLambda([this]()
+					{
+						if (CanDeleteFolderDelegate.IsBound())
+						{
+							return CanDeleteFolderDelegate.Execute(AssetItem);
+						}
+
+						return false;
+					})
+			),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
 }
 
 const FSlateBrush* SMetaHumanCharacterAssetViewItem::GetAssetAreaOverlayBackgroundImage() const
@@ -523,6 +602,16 @@ bool SMetaHumanCharacterAssetViewItem::IsItemActive() const
 	return IsActive.IsBound() && IsActive.Execute(AssetItem);
 }
 
+EVisibility SMetaHumanCharacterAssetViewItem::GetChipBorderImageVisibility() const
+{
+	const bool bIsVisible =
+		OnOverrideThumbnailDelegate.IsBound() &&
+		AssetItem.IsValid() &&
+		AssetItem->ThumbnailImageOverride.IsValid();
+	
+	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
 EVisibility SMetaHumanCharacterAssetViewItem::GetDirtyIconVisibility() const
 {
 	return IsItemDirty() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -586,9 +675,14 @@ void SMetaHumanCharacterEditorAssetsView::Construct(const FArguments& InArgs)
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
 	OnOverrideThumbnailNameDelegate = InArgs._OnOverrideThumbnailName;
 	OnProcessDroppedItemDelegate = InArgs._OnProcessDroppedItem;
+	OnProcessDroppedFoldersDelegate = InArgs._OnProcessDroppedFolders;
 	OnPopulateItemsDelegate = InArgs._OnPopulateItems;
 	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
 	OnItemActivatedDelegate = InArgs._OnItemActivated;
+	OnItemDeletedDelegate = InArgs._OnItemDeleted;
+	CanDeleteItemDelegate = InArgs._CanDeleteItem;
+	OnFolderDeletedDelegate = InArgs._OnFolderDeleted;
+	CanDeleteFolderDelegate = InArgs._CanDeleteFolder;
 	OnHandleVirtualItemDelegate = InArgs._OnHadleVirtualItem;
 
 	IsItemCompatible = InArgs._IsItemCompatible;
@@ -798,7 +892,7 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDragOver(const FGeometry& MyGeomet
 FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	bDraggedOver = false;
-	if (!bAllowDropping || DragDropEvent.GetOperationAs<FMetaHumanCharacterAssetViewItemDragDropOp>().IsValid())
+	if (Sections.IsEmpty() || !bAllowDropping || DragDropEvent.GetOperationAs<FMetaHumanCharacterAssetViewItemDragDropOp>().IsValid())
 	{
 		return FReply::Handled();
 	}
@@ -807,15 +901,10 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, 
 	const TSharedPtr<FContentBrowserDataDragDropOp> ContentBrowserDragDropOperation = DragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>();
 	if (ContentBrowserDragDropOperation.IsValid())
 	{
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-		const TArray<FContentBrowserItem>& DroppedFolders = ContentBrowserDragDropOperation->GetDraggedFolders();
-		for (const FContentBrowserItem& FolderItem : DroppedFolders)
-		{
-			constexpr bool bRecursive = false;
-			AssetRegistry.GetAssetsByPath(FolderItem.GetInternalPath(), AssetDataArray, bRecursive);
-		}
-
 		AssetDataArray.Append(ContentBrowserDragDropOperation->GetAssets());
+
+		const TArray<FContentBrowserItem>& DroppedFolders = ContentBrowserDragDropOperation->GetDraggedFolders();
+		OnProcessDroppedFoldersDelegate.ExecuteIfBound(DroppedFolders, Sections[0]);
 	}
 	else
 	{
@@ -831,7 +920,7 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, 
 	TUniquePtr<FScopedTransaction> Transaction;
 	for (const FAssetData& AssetData : AssetDataArray)
 	{
-		if (!AssetData.IsValid() || Sections.IsEmpty())
+		if (!AssetData.IsValid())
 		{
 			continue;
 		}
@@ -888,8 +977,13 @@ FReply SMetaHumanCharacterEditorAssetsView::OnDrop(const FGeometry& MyGeometry, 
 			{
 				Transaction = MakeUnique<FScopedTransaction>(LOCTEXT("MetaHumanCharacter_AddAssetViewItems", "Add Items"));
 			}
-			SaveAssetToSectionFolder(ProcessedAssetData, AssetPath);
-			HandleVirtualFolderAsset(ProcessedAssetData);
+
+			const UObject* SavedObject = SaveAssetToSectionFolder(ProcessedAssetData, AssetPath);
+			if (SavedObject)
+			{
+				ProcessedAssetData = FAssetData(SavedObject);
+				HandleVirtualFolderAsset(ProcessedAssetData);
+			}
 		}
 		else if (Sections.Num() == 1)
 		{
@@ -950,11 +1044,32 @@ TSharedRef<ITableRow> SMetaHumanCharacterEditorAssetsView::OnGenerateTile(TShare
 		.IsAvailable(IsItemAvailable)
 		.IsActive(IsItemActive)
 		.OnOverrideThumbnail(OnOverrideThumbnailDelegate)
-		.OnOverrideThumbnailName(OnOverrideThumbnailNameDelegate);
+		.OnOverrideThumbnailName(OnOverrideThumbnailNameDelegate)
+		.OnDeleted(OnItemDeletedDelegate)
+		.CanDelete(CanDeleteItemDelegate)
+		.OnDeletedFolder(this, &SMetaHumanCharacterEditorAssetsView::OnDeletedFolder)
+		.CanDeleteFolder(this, &SMetaHumanCharacterEditorAssetsView::CanDeleteFolder);
 	
-
 	TableRowWidget->SetContent(Item);
 	return TableRowWidget.ToSharedRef();
+}
+
+void SMetaHumanCharacterEditorAssetsView::OnDeletedFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> InItem) const
+{
+	if (InItem.IsValid() && Sections.Num() == 1 && !Sections[0].bPureVirtual)
+	{
+		OnFolderDeletedDelegate.ExecuteIfBound(Sections[0]);
+	}
+}
+
+bool SMetaHumanCharacterEditorAssetsView::CanDeleteFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> InItem) const
+{
+	if (!InItem.IsValid() || Sections.Num() != 1 || Sections[0].bPureVirtual || !CanDeleteFolderDelegate.IsBound())
+	{
+		return false;
+	}
+
+	return CanDeleteFolderDelegate.Execute(InItem, Sections[0]);
 }
 
 FReply SMetaHumanCharacterEditorAssetsView::OnDraggingAssetItem(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const 
@@ -1007,18 +1122,18 @@ void SMetaHumanCharacterEditorAssetsView::HandleVirtualFolderAsset(const FAssetD
 	OnHandleVirtualItemDelegate.ExecuteIfBound(NewAssetItem);
 }
 
-void SMetaHumanCharacterEditorAssetsView::SaveAssetToSectionFolder(const FAssetData& AssetData, const FString& FolderPath, bool bAllowMoving)
+UObject* SMetaHumanCharacterEditorAssetsView::SaveAssetToSectionFolder(const FAssetData& AssetData, const FString& FolderPath, bool bAllowMoving)
 {
 	UObject* AssetObject = AssetData.GetAsset();
 	FString LocalFolderPath;
 	if (!AssetObject || !FPackageName::TryConvertGameRelativePackagePathToLocalPath(FolderPath, LocalFolderPath))
 	{
-		return;
+		return nullptr;
 	}
 
 	if (!IFileManager::Get().DirectoryExists(*LocalFolderPath))
 	{
-		return;
+		return nullptr;
 	}
 
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
@@ -1028,13 +1143,15 @@ void SMetaHumanCharacterEditorAssetsView::SaveAssetToSectionFolder(const FAssetD
 	if (AssetObject->GetPackage() == TransientPackage)
 	{
 		AssetObject->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
-		UObject* NewSaved = AssetTools.DuplicateAsset(AssetName, FolderPath, AssetObject);
+		AssetObject = AssetTools.DuplicateAsset(AssetName, FolderPath, AssetObject);
 	}
 	else if (bAllowMoving)
 	{
 		const FAssetRenameData RenameData(AssetObject, FolderPath, AssetName);
 		AssetTools.RenameAssets({ RenameData });
 	}
+
+	return AssetObject;
 }
 
 SMetaHumanCharacterEditorAssetViewsPanel::~SMetaHumanCharacterEditorAssetViewsPanel()
@@ -1064,10 +1181,14 @@ void SMetaHumanCharacterEditorAssetViewsPanel::Construct(const FArguments& InArg
 	OnOverrideThumbnailDelegate = InArgs._OnOverrideThumbnail;
 	OnOverrideThumbnailNameDelegate = InArgs._OnOverrideThumbnailName;
 	OnProcessDroppedItemDelegate = InArgs._OnProcessDroppedItem;
+	OnProcessDroppedFoldersDelegate = InArgs._OnProcessDroppedFolders;
 	OnPopulateAssetViewsItemsDelegate = InArgs._OnPopulateAssetViewsItems;
 	OnSelectionChangedDelegate = InArgs._OnSelectionChanged;
 	OnItemActivatedDelegate = InArgs._OnItemActivated;
 	OnItemDeletedDelegate = InArgs._OnItemDeleted;
+	CanDeleteItemDelegate = InArgs._CanDeleteItem;
+	OnFolderDeletedDelegate = InArgs._OnFolderDeleted;
+	CanDeleteFolderDelegate = InArgs._CanDeleteFolder;
 	OnHandleVirtualItemDelegate = InArgs._OnHadleVirtualItem;
 
 	IsItemCompatible = InArgs._IsItemCompatible;
@@ -1347,6 +1468,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.OnOverrideThumbnail(OnOverrideThumbnailDelegate)
 		.OnOverrideThumbnailName(OnOverrideThumbnailNameDelegate)
 		.OnProcessDroppedItem(OnProcessDroppedItemDelegate)
+		.OnProcessDroppedFolders(OnProcessDroppedFoldersDelegate)
 		.IsItemCompatible(IsItemCompatible)
 		.IsItemChecked(IsItemChecked)
 		.IsItemAvailable(IsItemAvailable)
@@ -1354,7 +1476,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateAssetView(
 		.OnPopulateItems(OnPopulateAssetViewsItemsDelegate)
 		.OnSelectionChanged(this, &SMetaHumanCharacterEditorAssetViewsPanel::OnItemSelectionChanged)
 		.OnItemActivated(OnItemActivatedDelegate)
+		.OnItemDeleted(OnItemDeletedDelegate)
+		.CanDeleteItem(CanDeleteItemDelegate)
 		.OnHadleVirtualItem(OnHandleVirtualItemDelegate)
+		.OnFolderDeleted(OnFolderDeletedDelegate)
+		.CanDeleteFolder(CanDeleteFolderDelegate)
 		.Visibility_Lambda([ArrowButton]()
 			{
 				return ArrowButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -1397,7 +1523,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateSettingsMe
 		(
 			TEXT("Show Folders"),
 			LOCTEXT("AssetViewsPanel_ShowFoldersOption_Label", "Show Folders"),
-			LOCTEXT("AssetViewsPanel_ShowFolders_Tooltip", "Show/Hide assets folders"),
+			LOCTEXT("AssetViewsPanel_ShowFolders_Tooltip", "Toggle showing assets under their containing folders, or pooled and sorted alphabetically"),
 			FSlateIcon(),
 			FUIAction
 			(
@@ -1412,7 +1538,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateSettingsMe
 		(
 			TEXT("Refresh Thumbnails"),
 			LOCTEXT("AssetViewsPanel_Refresh Thumbnails_Label", "Refresh Thumbnails"),
-			LOCTEXT("AssetViewsPanel_Refresh Thumbnails_Tooltip", "Refresh Thumbnails"),
+			LOCTEXT("AssetViewsPanel_Refresh Thumbnails_Tooltip", "Refreshes Thumbnails for all assets"),
 			FSlateIcon(),
 			FUIAction
 			(
@@ -1425,7 +1551,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateSettingsMe
 		(
 			TEXT("Open Project Settings"),
 			LOCTEXT("AssetViewsPanel_OpenProjectSettingsOption_Label", "Open Project Settings"),
-			LOCTEXT("AssetViewsPanel_OpenProjectSettingsOption_Tooltip", "Open Project Settings"),
+			LOCTEXT("AssetViewsPanel_OpenProjectSettingsOption_Tooltip", "Configure Project Settings to edit or removed what folders are being monitored for content"),
 			FSlateIcon(),
 			FUIAction
 			(

@@ -10,6 +10,7 @@
 
 struct FAssetData;
 class FAssetThumbnailPool;
+struct FContentBrowserItem;
 struct FMetaHumanObserverChanges;
 class FDeferredCleanupSlateBrush;
 struct FSlateBrush;
@@ -49,9 +50,13 @@ DECLARE_DELEGATE_RetVal_TwoParams(TArray<FMetaHumanCharacterAssetViewItem>, FMet
 
 DECLARE_DELEGATE_RetVal_OneParam(UObject*, FMetaHumanCharacterEditorOnProcessAssetData, const FAssetData&);
 
+DECLARE_DELEGATE_TwoParams(FMetaHumanCharacterEditorOnProcessFolders, const TArray<FContentBrowserItem>, const FMetaHumanCharacterAssetsSection&);
+
 DECLARE_DELEGATE_TwoParams(FMetaHumanCharacterEditorOnItemSelectionChanged, TSharedPtr<FMetaHumanCharacterAssetViewItem> /*SelectedItem*/, ESelectInfo::Type /*SelectInfo*/);
 
 DECLARE_DELEGATE_OneParam(FMetaHumanCharacterEditorAssetViewItemDelegate, TSharedPtr<FMetaHumanCharacterAssetViewItem> /*Item*/);
+
+DECLARE_DELEGATE_OneParam(FMetaHumanCharacterEditorAssetViewSectionDelegate, const FMetaHumanCharacterAssetsSection& /*Section*/);
 
 DECLARE_DELEGATE_RetVal_OneParam(bool, FMetaHumanCharacterEditorOnGetItemState, TSharedPtr<FMetaHumanCharacterAssetViewItem> /*Item*/);
 
@@ -84,7 +89,20 @@ public:
 		/** Called to get thumbnail brushes overrides. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnOverrideThumbnail)
 
+		/** Called to get thumbnail name overrides. */
 		SLATE_EVENT(FMetaHumanCharacterOnOverrideThumbnailName, OnOverrideThumbnailName)
+
+		/** Called when this item is deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnDeleted)
+
+		/** Called to get wheter this item can be deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, CanDelete)
+
+		/** Called when the owner folder of this item is deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnDeletedFolder)
+
+		/** Called to get wheter the owner folder of this item can be deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, CanDeleteFolder)
 
 	SLATE_END_ARGS()
 
@@ -92,6 +110,7 @@ public:
 	void Construct(const FArguments& InArgs);
 
 	//~ Begin SWidget interface
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
@@ -102,6 +121,12 @@ public:
 private:
 	/** Generates the thumbnail widget for this item. */
 	TSharedRef<SWidget> GenerateThumbnailWidget();
+
+	/** Generates the context menu for this item. */
+	TSharedRef<SWidget> GenerateAssetItemContextMenu();
+
+	/** Gets the context menu unique name. */
+	FName GetContextMenuName() const { return FName(TEXT("MetaHumanCharacter.AssetViewItem.ContextMenu")); }
 
 	/** Gets the asset area overlay background brush. */
 	const FSlateBrush* GetAssetAreaOverlayBackgroundImage() const;
@@ -126,6 +151,9 @@ private:
 
 	/** True is the item asset is active. */
 	bool IsItemActive() const;
+
+	/** Gets the visibility of the thumbnail chip border image. */
+	EVisibility GetChipBorderImageVisibility() const;
 
 	/** Gets the visibility of the dirty state icon. */
 	EVisibility GetDirtyIconVisibility() const;
@@ -159,6 +187,18 @@ private:
 
 	/** The delegate to execute to get thumbnail name overrides */
 	FMetaHumanCharacterOnOverrideThumbnailName OnOverrideThumbnailNameDelegate;
+
+	/** The delegate to execute when this item is deleted. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnDeletedDelegate;
+
+	/** The delegate to execute to get wheter this item can be deleted. */
+	FMetaHumanCharacterEditorOnGetItemState CanDeleteDelegate;
+
+	/** The delegate to execute when the owner folder of this item is deleted. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnDeletedFolderDelegate;
+
+	/** The delegate to execute to get wheter the owner folder of this item can be deleted. */
+	FMetaHumanCharacterEditorOnGetItemState CanDeleteFolderDelegate;
 
 	/** Reference to the thumbnail widget. */
 	TSharedPtr<SWidget> Thumbnail;
@@ -226,6 +266,9 @@ public:
 		/** Called to process a dropped item, before checking if it matches class requirements. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnProcessAssetData, OnProcessDroppedItem)
 
+		/** Called to process an array of dropped folders. */
+		SLATE_EVENT(FMetaHumanCharacterEditorOnProcessFolders, OnProcessDroppedFolders)
+
 		/** Called when asset views are populated. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnPopulateItems, OnPopulateItems)
 
@@ -234,6 +277,18 @@ public:
 
 		/** Called when an item is activated. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemActivated)
+
+		/** Called when an item is deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemDeleted)
+
+		/** Called to get whether an item can be deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, CanDeleteItem)
+
+		/** Called when a folder is deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewSectionDelegate, OnFolderDeleted)
+
+		/** Called to get whether a folder can be deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorOnGetSectionState, CanDeleteFolder)
 
 		/** Called when an item is added to the virtual assets folder. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnHadleVirtualItem);
@@ -302,6 +357,12 @@ private:
 	/** Called each time an asset view tile is generated. */
 	TSharedRef<ITableRow> OnGenerateTile(TSharedPtr<FMetaHumanCharacterAssetViewItem> InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
 
+	/** Called when a folder has been deleted. */
+	void OnDeletedFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> InItem) const;
+
+	/** Called to get whether a folder can be deleted or not. */
+	bool CanDeleteFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> InItem) const;
+
 	/** Called when an asset view item is being dragged. */
 	FReply OnDraggingAssetItem(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const;
 
@@ -312,7 +373,7 @@ private:
 	void HandleVirtualFolderAsset(const FAssetData& AssetData);
 
 	/** Saves an asset in the given folder path, if valid. */
-	void SaveAssetToSectionFolder(const FAssetData& AssetData, const FString& FolderPath, bool bAllowMoving = false);
+	UObject* SaveAssetToSectionFolder(const FAssetData& AssetData, const FString& FolderPath, bool bAllowMoving = false);
 
 	/** The delegate to execute to get thumbnail brushes overrides. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideThumbnailDelegate;
@@ -323,6 +384,9 @@ private:
 	/** The delegate to execute to process a dropped item, before checking if it matches class requirements. */
 	FMetaHumanCharacterEditorOnProcessAssetData OnProcessDroppedItemDelegate;
 
+	/** The delegate to execute to process an array of dropped folder. */
+	FMetaHumanCharacterEditorOnProcessFolders OnProcessDroppedFoldersDelegate;
+
 	/** The delegate to execute when asset views are populated. */
 	FMetaHumanCharacterEditorOnPopulateItems OnPopulateItemsDelegate;
 
@@ -331,6 +395,18 @@ private:
 
 	/** The delegate to execute when an item is activated. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemActivatedDelegate;
+
+	/** The delegate to execute when an item is deleted. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemDeletedDelegate;
+
+	/** The delegate to execute to get whether an item can be deleted. */
+	FMetaHumanCharacterEditorOnGetItemState CanDeleteItemDelegate;
+
+	/** The delegate to execute when a folder is deleted. */
+	FMetaHumanCharacterEditorAssetViewSectionDelegate OnFolderDeletedDelegate;
+
+	/** The delegate to execute to get whether a folder can be deleted. */
+	FMetaHumanCharacterEditorOnGetSectionState CanDeleteFolderDelegate;
 
 	/** The delegate to execute when an item is added to the virtual assets folder. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnHandleVirtualItemDelegate;
@@ -428,6 +504,9 @@ public:
 		/** Called to process a dropped item, before checking if it matches class requirements. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnProcessAssetData, OnProcessDroppedItem)
 
+		/** Called to process an array of dropped folders. */
+		SLATE_EVENT(FMetaHumanCharacterEditorOnProcessFolders, OnProcessDroppedFolders)
+
 		/** Called when asset views are populated. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnPopulateItems, OnPopulateAssetViewsItems)
 
@@ -439,6 +518,15 @@ public:
 
 		/** Called when an item is deleted. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemDeleted)
+
+		/** Called to get whether an item can be deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, CanDeleteItem)
+
+		/** Called when a folder is deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewSectionDelegate, OnFolderDeleted)
+
+		/** Called to get whether a folder can be deleted. */
+		SLATE_EVENT(FMetaHumanCharacterEditorOnGetSectionState, CanDeleteFolder)
 
 		/** Called when an item is added to the virtual assets folder. */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnHadleVirtualItem);
@@ -454,7 +542,6 @@ public:
 
 		/** Called to get the item active state. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnGetItemState, IsItemActive)
-
 
 	SLATE_END_ARGS()
 
@@ -541,6 +628,9 @@ private:
 	/** The delegate to execute to process a dropped item, before checking if it matches class requirements. */
 	FMetaHumanCharacterEditorOnProcessAssetData OnProcessDroppedItemDelegate;
 
+	/** The delegate to execute to process an array of dropped folder. */
+	FMetaHumanCharacterEditorOnProcessFolders OnProcessDroppedFoldersDelegate;
+
 	/** The delegate to execute when asset views are populated. */
 	FMetaHumanCharacterEditorOnPopulateItems OnPopulateAssetViewsItemsDelegate;
 
@@ -552,6 +642,15 @@ private:
 
 	/** The delegate to execute when an item is deleted. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemDeletedDelegate;
+
+	/** The delegate to execute to get whether an item can be deleted. */
+	FMetaHumanCharacterEditorOnGetItemState CanDeleteItemDelegate;
+
+	/** The delegate to execute when a folder is deleted. */
+	FMetaHumanCharacterEditorAssetViewSectionDelegate OnFolderDeletedDelegate;
+
+	/** The delegate to execute to get whether a folder can be deleted. */
+	FMetaHumanCharacterEditorOnGetSectionState CanDeleteFolderDelegate;
 
 	/** The delegate to execute when an item is added to the virtual assets folder. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnHandleVirtualItemDelegate;

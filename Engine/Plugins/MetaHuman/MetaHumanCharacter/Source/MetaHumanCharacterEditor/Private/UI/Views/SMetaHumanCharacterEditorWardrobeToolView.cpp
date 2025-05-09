@@ -3,11 +3,14 @@
 #include "SMetaHumanCharacterEditorWardrobeToolView.h"
 
 #include "Algo/Find.h"
+#include "Algo/RemoveIf.h"
+#include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetToolsModule.h"
 #include "AssetThumbnail.h"
 #include "ClassIconFinder.h"
+#include "ContentBrowserItem.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -144,9 +147,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorWardrobeToolView::CreateWardrobeToo
 			.OnOverrideThumbnail(this, &SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush)
 			.OnOverrideThumbnailName(this, &SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailName)
 			.OnProcessDroppedItem(this, &SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedItem)
+			.OnProcessDroppedFolders(this, &SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedFolders)
 			.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorWardrobeToolView::OnPopulateAssetViewsItems)
 			.OnItemActivated(this, &SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolItemActivated)
 			.OnItemDeleted(this, &SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolVirtualItemDeleted)
+			.CanDeleteItem(this, &SMetaHumanCharacterEditorWardrobeToolView::CanDeleteWardrobeToolVirtualItem)
+			.OnFolderDeleted(this, &SMetaHumanCharacterEditorWardrobeToolView::OnWardrobePathsFolderDeleted)
+			.CanDeleteFolder(this, &SMetaHumanCharacterEditorWardrobeToolView::CanDeleteWardrobePathsFolder)
 			.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorWardrobeToolView::OnHandleWardrobeVirtualItem)
 		];
 
@@ -639,6 +646,69 @@ UObject* SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedItem(const F
 	return nullptr;
 }
 
+void SMetaHumanCharacterEditorWardrobeToolView::OnProcessDroppedFolders(const TArray<FContentBrowserItem> Items, const FMetaHumanCharacterAssetsSection& InSection) const
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	if (!Collection || !MetaHumanEditorSettings || Items.IsEmpty())
+	{
+		return;
+	}
+
+	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(InSection.SlotName);
+	if (!PipelineSlot)
+	{
+		return;
+	}
+	
+	const TArray<TSoftClassPtr<UObject>> SupportedTypes = PipelineSlot->SupportedPrincipalAssetTypes;
+	TArray<TSubclassOf<UObject>> SupportedClasses;
+	Algo::TransformIf(SupportedTypes, SupportedClasses,
+		[](const TSoftClassPtr<UObject>& SoftClassPtr)
+		{
+			return SoftClassPtr.IsValid();
+		},
+		[](const TSoftClassPtr<UObject>& SoftClassPtr)
+		{
+			return SoftClassPtr.Get();
+		});
+
+	for (const FContentBrowserItem& Item : Items)
+	{
+		if (!Item.IsFolder())
+		{
+			continue;
+		}
+
+		const FString Path = Item.GetInternalPath().ToString();
+		const bool bAlreadyContinsPath =
+			MetaHumanEditorSettings->WardrobePaths.ContainsByPredicate(
+				[Path, InSection](const FMetaHumanCharacterAssetsSection& Section)
+				{
+					return 
+						Section.ContentDirectoryToMonitor.Path == Path &&
+						Section.SlotName == InSection.SlotName;
+				});
+
+		if (!bAlreadyContinsPath)
+		{
+			FMetaHumanCharacterAssetsSection NewSection;
+			NewSection.ContentDirectoryToMonitor = FDirectoryPath(Path);
+			NewSection.ClassesToFilter = SupportedClasses;
+			NewSection.SlotName = InSection.SlotName;
+
+			FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths));
+			MetaHumanEditorSettings->PreEditChange(Property);
+
+			MetaHumanEditorSettings->WardrobePaths.AddUnique(NewSection);
+
+			FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+			MetaHumanEditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+		}
+	}
+}
+
 TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolView::OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges)
 {
 	TArray<FMetaHumanCharacterAssetViewItem> Items;
@@ -767,6 +837,107 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolVirtualItemDeleted
 		Character->Modify();
 		IndividualAssets->Items.Remove(TNotNull<UMetaHumanWardrobeItem*>(WardrobeItem));
 	}
+}
+
+bool SMetaHumanCharacterEditorWardrobeToolView::CanDeleteWardrobeToolVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
+{
+	UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool);
+	UMetaHumanCharacter* Character = WardrobeTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(WardrobeTool->GetTarget()) : nullptr;
+	if (!Character || !Item.IsValid() || !Item->AssetData.IsAssetLoaded())
+	{
+		return false;
+	}
+
+	UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(Item->AssetData.GetAsset());
+	FMetaHumanCharacterWardrobeIndividualAssets* IndividualAssets = Character->WardrobeIndividualAssets.Find(Item->SlotName);
+	if (!WardrobeItem || !IndividualAssets)
+	{
+		return false;
+	}
+
+	return IndividualAssets->Items.Contains(WardrobeItem);
+}
+
+void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobePathsFolderDeleted(const FMetaHumanCharacterAssetsSection& InSection)
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	if (!Collection || !MetaHumanEditorSettings)
+	{
+		return;
+	}
+
+	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(InSection.SlotName);
+	if (!PipelineSlot)
+	{
+		return;
+	}
+
+	const TArray<TSoftClassPtr<UObject>> SupportedTypes = PipelineSlot->SupportedPrincipalAssetTypes;
+	TArray<TSubclassOf<UObject>> SupportedClasses;
+	Algo::TransformIf(SupportedTypes, SupportedClasses,
+		[](const TSoftClassPtr<UObject>& SoftClassPtr)
+		{
+			return SoftClassPtr.IsValid();
+		},
+		[](const TSoftClassPtr<UObject>& SoftClassPtr)
+		{
+			return SoftClassPtr.Get();
+		});
+
+	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths));
+	MetaHumanEditorSettings->PreEditChange(Property);
+
+	MetaHumanEditorSettings->WardrobePaths.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->WardrobePaths,
+			[InSection, SupportedClasses](const FMetaHumanCharacterAssetsSection& Section)
+			{
+				return
+					Section.ContentDirectoryToMonitor.Path == InSection.ContentDirectoryToMonitor.Path &&
+					Section.ClassesToFilter == SupportedClasses &&
+					Section.SlotName == InSection.SlotName;
+			}));
+
+	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+	MetaHumanEditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+}
+
+bool SMetaHumanCharacterEditorWardrobeToolView::CanDeleteWardrobePathsFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& InSection) const
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection : nullptr;
+	if (!Collection || !MetaHumanEditorSettings)
+	{
+		return false;
+	}
+
+	const FMetaHumanCharacterPipelineSlot* PipelineSlot = Collection->GetPipeline()->GetSpecification()->Slots.Find(InSection.SlotName);
+	if (!PipelineSlot)
+	{
+		return false;
+	}
+
+	const TArray<TSoftClassPtr<UObject>> SupportedTypes = PipelineSlot->SupportedPrincipalAssetTypes;
+	TArray<TSubclassOf<UObject>> SupportedClasses;
+	Algo::TransformIf(SupportedTypes, SupportedClasses,
+		[](const TSoftClassPtr<UObject>& SoftClassPtr)
+		{
+			return SoftClassPtr.IsValid();
+		},
+		[](const TSoftClassPtr<UObject>& SoftClassPtr)
+		{
+			return SoftClassPtr.Get();
+		});
+
+	return Algo::FindByPredicate(MetaHumanEditorSettings->WardrobePaths,
+		[InSection, SupportedClasses](const FMetaHumanCharacterAssetsSection& Section)
+		{
+			return
+				Section.ContentDirectoryToMonitor.Path == InSection.ContentDirectoryToMonitor.Path &&
+				Section.ClassesToFilter == SupportedClasses &&
+				Section.SlotName == InSection.SlotName;
+		}) != nullptr;
 }
 
 void SMetaHumanCharacterEditorWardrobeToolView::OnHandleWardrobeVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)

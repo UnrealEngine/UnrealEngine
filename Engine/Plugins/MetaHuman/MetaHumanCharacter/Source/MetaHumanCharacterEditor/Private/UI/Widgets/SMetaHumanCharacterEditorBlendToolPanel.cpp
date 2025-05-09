@@ -2,8 +2,10 @@
 
 #include "SMetaHumanCharacterEditorBlendToolPanel.h"
 
+#include "Algo/RemoveIf.h"
 #include "AssetThumbnail.h"
 #include "AssetToolsModule.h"
+#include "ContentBrowserItem.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorSettings.h"
@@ -367,7 +369,11 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				.ExcludedObjects({ InCharacter })
 				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
 				.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorBlendToolPanel::OnPopulateAssetViewsItems)
+				.OnProcessDroppedFolders(this, &SMetaHumanCharacterEditorBlendToolPanel::OnProcessDroppedFolders)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted)
+				.CanDeleteItem(this, &SMetaHumanCharacterEditorBlendToolPanel::CanDeleteBlendToolVirtualItem)
+				.OnFolderDeleted(this, &SMetaHumanCharacterEditorBlendToolPanel::OnPresetsPathsFolderDeleted)
+				.CanDeleteFolder(this, &SMetaHumanCharacterEditorBlendToolPanel::CanDeletePresetsPathsFolder)
 				.OnHadleVirtualItem(this, &SMetaHumanCharacterEditorBlendToolPanel::OnHandleBlendVirtualItem)
 				.OnItemActivated(OnItemActivatedDelegate)
 				.OnOverrideThumbnail(OnOverrideItemThumbnailDelegate)
@@ -527,6 +533,42 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel
 	return Items;
 }
 
+void SMetaHumanCharacterEditorBlendToolPanel::OnProcessDroppedFolders(const TArray<FContentBrowserItem> Items, const FMetaHumanCharacterAssetsSection& InSection) const
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (!MetaHumanEditorSettings || Items.IsEmpty())
+	{
+		return;
+	}
+
+	for (const FContentBrowserItem& Item : Items)
+	{
+		if (!Item.IsFolder())
+		{
+			continue;
+		}
+
+		const FString Path = Item.GetInternalPath().ToString();
+		const bool bAlreadyContinsPath =
+			MetaHumanEditorSettings->PresetsDirectories.ContainsByPredicate(
+				[Path, InSection](const FDirectoryPath& DirectoryPath)
+				{
+					return DirectoryPath.Path == Path;
+				});
+
+		if (!bAlreadyContinsPath)
+		{
+			FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, PresetsDirectories));
+			MetaHumanEditorSettings->PreEditChange(Property);
+
+			MetaHumanEditorSettings->PresetsDirectories.Add(FDirectoryPath(Path));
+
+			FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+			MetaHumanEditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+		}
+	}
+}
+
 void SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
 {
 	UMetaHumanCharacter* Character = CharacterWeakPtr.IsValid() ? CharacterWeakPtr.Get() : nullptr;
@@ -547,6 +589,60 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted(TSha
 		Character->Modify();
 		IndividualAssets->Characters.Remove(TNotNull<UMetaHumanCharacter*>(CharacterItem));
 	}
+}
+
+bool SMetaHumanCharacterEditorBlendToolPanel::CanDeleteBlendToolVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
+{
+	UMetaHumanCharacter* Character = CharacterWeakPtr.IsValid() ? CharacterWeakPtr.Get() : nullptr;
+	if (!Character || !Item.IsValid() || !Item->AssetData.IsAssetLoaded())
+	{
+		return false;
+	}
+
+	UMetaHumanCharacter* CharacterItem = Cast<UMetaHumanCharacter>(Item->AssetData.GetAsset());
+	FMetaHumanCharacterIndividualAssets* IndividualAssets = Character->CharacterIndividualAssets.Find(VirtualFolderSlotName);
+	if (!CharacterItem || !IndividualAssets)
+	{
+		return false;
+	}
+
+	return IndividualAssets->Characters.Contains(CharacterItem);
+}
+
+void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsPathsFolderDeleted(const FMetaHumanCharacterAssetsSection& InSection)
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (!MetaHumanEditorSettings)
+	{
+		return;
+	}
+
+	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths));
+	MetaHumanEditorSettings->PreEditChange(Property);
+
+	MetaHumanEditorSettings->WardrobePaths.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->PresetsDirectories,
+		[InSection](const FDirectoryPath& DirectoryPath)
+		{
+			return DirectoryPath.Path == InSection.ContentDirectoryToMonitor.Path;
+		}));
+
+	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+	MetaHumanEditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+}
+
+bool SMetaHumanCharacterEditorBlendToolPanel::CanDeletePresetsPathsFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& InSection) const
+{
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (!MetaHumanEditorSettings)
+	{
+		return false;
+	}
+
+	return Algo::FindByPredicate(MetaHumanEditorSettings->PresetsDirectories,
+		[InSection](const FDirectoryPath& DirectoryPath)
+		{
+			return DirectoryPath.Path == InSection.ContentDirectoryToMonitor.Path;
+		}) != nullptr;
 }
 
 void SMetaHumanCharacterEditorBlendToolPanel::OnHandleBlendVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)

@@ -5,6 +5,7 @@
 #include "Misc/NotifyHook.h"
 #include "SMetaHumanCharacterEditorToolView.h"
 
+struct FContentBrowserItem;
 struct FMetaHumanCharacterAssetsSection;
 struct FMetaHumanCharacterAssetViewItem;
 struct FMetaHumanObserverChanges;
@@ -81,6 +82,9 @@ private:
 	/** Called to process a dropped item in the asset views panel. */
 	UObject* OnProcessDroppedItem(const FAssetData& AssetData);
 
+	/** Called to process an array of dropped folders in the asset views panel. */
+	void OnProcessDroppedFolders(const TArray<FContentBrowserItem> Items, const FMetaHumanCharacterAssetsSection& InSection) const;
+
 	/** Called when to populate asset views with items. */
 	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
 
@@ -89,6 +93,15 @@ private:
 
 	/** Called when the given item has been deleted. */
 	void OnWardrobeToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
+	/** True if the given item can be deleted. */
+	bool CanDeleteWardrobeToolVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
+
+	/** Called when the folder has been deleted. */
+	void OnWardrobePathsFolderDeleted(const FMetaHumanCharacterAssetsSection& InSection);
+
+	/** True if the given folder can be deleted. */
+	bool CanDeleteWardrobePathsFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& InSection) const;
 
 	/** Called when the given item has been moved in a virtual folder. */
 	void OnHandleWardrobeVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);

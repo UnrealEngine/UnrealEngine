@@ -8,6 +8,7 @@
 struct FAssetData;
 class FAssetThumbnail;
 class FAssetThumbnailPool;
+struct FContentBrowserItem;
 struct FMetaHumanCharacterAssetsSection;
 struct FMetaHumanCharacterAssetViewItem;
 struct FMetaHumanObserverChanges;
@@ -143,8 +144,20 @@ private:
 	/** Called when to populate asset views with items. */
 	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
 
+	/** Called to process an array of dropped folders in the asset views panel. */
+	void OnProcessDroppedFolders(const TArray<FContentBrowserItem> Items, const FMetaHumanCharacterAssetsSection& InSection) const;
+
 	/** Called when the given item has been deleted. */
 	void OnBlendToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
+
+	/** True if the given item can be deleted. */
+	bool CanDeleteBlendToolVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
+
+	/** Called when the folder has been deleted. */
+	void OnPresetsPathsFolderDeleted(const FMetaHumanCharacterAssetsSection& InSection);
+
+	/** True if the given folder can be deleted. */
+	bool CanDeletePresetsPathsFolder(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, const FMetaHumanCharacterAssetsSection& InSection) const;
 
 	/** Called when the given item has been moved in a virtual folder. */
 	void OnHandleBlendVirtualItem(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
