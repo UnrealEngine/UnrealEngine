@@ -156,7 +156,7 @@ void UCustomizableObjectNodeVariation::BackwardsCompatibleFixup(int32 Customizab
 		ReconstructNode();
 	}
 
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacrosNewVersion)
 	{
 		if (VariationTagPins.IsEmpty())
 		{

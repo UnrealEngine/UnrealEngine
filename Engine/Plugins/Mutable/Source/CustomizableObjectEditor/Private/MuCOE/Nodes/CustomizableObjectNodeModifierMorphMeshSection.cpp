@@ -76,7 +76,7 @@ void UCustomizableObjectNodeModifierMorphMeshSection::BackwardsCompatibleFixup(i
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacrosNewVersion)
 	{
 		if (!MorphTargetNamePinRef.Get())
 		{

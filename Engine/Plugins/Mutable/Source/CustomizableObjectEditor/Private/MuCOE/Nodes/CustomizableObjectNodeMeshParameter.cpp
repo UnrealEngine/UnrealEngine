@@ -86,7 +86,7 @@ void UCustomizableObjectNodeMeshParameter::BackwardsCompatibleFixup(int32 Custom
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacrosNewVersion)
 	{
 		if (!NamePin.Get())
 		{

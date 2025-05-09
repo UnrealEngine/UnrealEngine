@@ -32,7 +32,7 @@ void UCustomizableObjectNodeComponent::BackwardsCompatibleFixup(int32 Customizab
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacrosNewVersion)
 	{
 		if (!ComponentNamePin.Get())
 		{

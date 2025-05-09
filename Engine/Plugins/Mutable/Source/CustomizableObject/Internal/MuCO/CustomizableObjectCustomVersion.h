@@ -191,6 +191,9 @@ struct FCustomizableObjectCustomVersion
 		TableNodeCompilationFilterArray,
 
 		EnableMutableMacros,
+			
+		EnableMutableMacrosNewVersion,
+
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
