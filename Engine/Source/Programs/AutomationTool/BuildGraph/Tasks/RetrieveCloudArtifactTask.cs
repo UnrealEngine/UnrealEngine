@@ -308,7 +308,7 @@ namespace AutomationTool.Tasks
 			queryWriter.BeginObject("query"); // query
 			
 			queryWriter.BeginObject("stream");
-			queryWriter.WriteString("$eq", streamId.ToString());
+			queryWriter.WriteString("$eq", CreateCloudArtifactTask.SanitizeBucketValue(streamId.ToString()));
 			queryWriter.EndObject();
 
 			if (maxCommitId != null)
