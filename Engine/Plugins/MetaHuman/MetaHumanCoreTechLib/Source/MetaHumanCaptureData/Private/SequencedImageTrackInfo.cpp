@@ -109,14 +109,75 @@ int32 FindFirstCommonFrameNumber(TArray<UE::MetaHuman::FSequencedImageTrackInfo>
 	int32 HighestLowerBound = -1;
 	int32 HighestUpperBound = -1;
 
+	double HighestFrameRate = -1;
+	double LowestFrameRate = std::numeric_limits<int32>::max();
+
+	TPair<int32, double> LowerBoundAtLowestFrameRate = { std::numeric_limits<int32>::max(), std::numeric_limits<int32>::max() };
+
+	for (const FSequencedImageTrackInfo& SequencedImageTrackInfo : InSequencedImageTrackInfos)
+	{
+		double FrameRate = SequencedImageTrackInfo.GetSourceFrameRate().AsDecimal();
+		int32 LowerBound = SequencedImageTrackInfo.GetSequenceFrameRange().GetLowerBoundValue().Value;
+		
+		if (FrameRate < LowerBoundAtLowestFrameRate.Value)
+		{
+			LowerBoundAtLowestFrameRate.Value = FrameRate;
+			LowerBoundAtLowestFrameRate.Key = LowerBound;
+		}
+		else if (FrameRate == LowerBoundAtLowestFrameRate.Value)
+		{
+			if (LowerBound < LowerBoundAtLowestFrameRate.Key)
+			{
+				LowerBoundAtLowestFrameRate.Key = LowerBound;
+			}
+		}
+
+		if (FrameRate < LowestFrameRate)
+		{
+			// Keep track of lowest frame rate
+			LowestFrameRate = FrameRate;
+		}
+
+		if (FrameRate > HighestFrameRate)
+		{
+			// Keep track of highest frame rate
+			HighestFrameRate = FrameRate;
+		}
+	}
+
 	for (const FSequencedImageTrackInfo& SequencedImageTrackInfo : InSequencedImageTrackInfos)
 	{
 		HighestLowerBound = FMath::Max(HighestLowerBound, SequencedImageTrackInfo.GetSequenceFrameRange().GetLowerBoundValue().Value);
 		HighestUpperBound = FMath::Max(HighestUpperBound, SequencedImageTrackInfo.GetSequenceFrameRange().GetUpperBoundValue().Value);
 	}
 
+	// Calculate the highest frame rate ratio
+	int32 MaxFrameRateRatio = -1;
+	MaxFrameRateRatio = FMath::Max(MaxFrameRateRatio, FMath::Abs(HighestFrameRate / LowestFrameRate));
+
+
+
 	// Anything below the highest lower bound frame number will not exist in all tracks (by definition) so we can start our search here
 	int32 FrameNumber = HighestLowerBound;
+
+	if (FrameNumber > LowerBoundAtLowestFrameRate.Key)
+	{
+		// We have dropped frames in the lower frame rate track
+		// So need to check if we need to skip frames at the start
+		
+		// How many frames will we drop from the start
+		int32 DeltaFromLowerBoundToHigestLowerBound = HighestLowerBound - LowerBoundAtLowestFrameRate.Key;
+
+		// Check whether this number aligns with the frame rate ratio or whether we need to skip additional frames
+		int32 Offset = DeltaFromLowerBoundToHigestLowerBound % MaxFrameRateRatio;
+
+		// Calculate skip factor
+		const int32 NumFramesToSkip = MaxFrameRateRatio - Offset;
+
+		// Offset the first frame by the skip factor if required
+		//int32 Add = 
+		FrameNumber += Offset == 0 ? 0 : NumFramesToSkip;
+	}
 
 	while (FrameNumber <= HighestUpperBound)
 	{

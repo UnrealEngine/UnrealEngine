@@ -10,6 +10,7 @@
 #include "MetaHumanIdentityPose.h"
 #include "DNAUtilities.h"
 #include "CaptureData.h"
+#include "TrackingPathUtils.h"
 
 #include "MetaHumanFaceFittingSolver.h"
 #include "MetaHumanFaceAnimationSolver.h"
@@ -72,6 +73,8 @@
 #endif
 
 #include "SkeletalMeshAttributes.h"
+
+#include "FramePathResolver.h"
 
 #include "DNAInterchangeModule.h"
 
@@ -2283,7 +2286,6 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 {
 	bool bSetDepth = false;
 
-	// TODO: clean this up
 	if (UFootageCaptureData* FootageCaptureData = Cast<UFootageCaptureData>(InPose->GetCaptureData()))
 	{
 		//for (const FFootageCaptureView& View : FootageCaptureData->Views)
@@ -2293,6 +2295,13 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 		int32 ViewIndex = FootageCaptureData->GetViewIndexByCameraName(InPose->Camera);
 
 		verify(ViewIndex >= 0 && ViewIndex < FootageCaptureData->DepthSequences.Num());
+
+
+		verify(ViewIndex >= 0 && ViewIndex < FootageCaptureData->ImageSequences.Num());
+		FFrameRate TargetFrameRate;
+
+		TObjectPtr<class UImgMediaSource> ColorSequence = FootageCaptureData->ImageSequences[ViewIndex];
+		TargetFrameRate = ColorSequence->FrameRateOverride;
 
 		TObjectPtr<class UImgMediaSource> DepthSequence = FootageCaptureData->DepthSequences[ViewIndex];
 		{
@@ -2318,17 +2327,32 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 				{
 					TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>> MediaFrameRanges;
 					TRange<FFrameNumber> ProcessingLimitFrameRange, MaxFrameRange;
+
 					FootageCaptureData->GetFrameRanges(DepthSequence->FrameRateOverride, InPose->TimecodeAlignment, false, MediaFrameRanges, ProcessingLimitFrameRange, MaxFrameRange);
 
-					const int32 FrameNumber = FootageFrame->FrameNumber - MediaFrameRanges[DepthSequence].GetLowerBoundValue().Value;
+					FString DepthFilePath;
+					int32 DepthFrameOffset = 0;
+					int32 DepthNumFrames = 0;
+
+					TUniquePtr<UE::MetaHuman::FFramePathResolver> FramePathResolver;
+					if (FTrackingPathUtils::GetTrackingFilePathAndInfo(DepthSequence, DepthFilePath, DepthFrameOffset, DepthNumFrames))
+					{
+						const int32 FrameNumberOffset = DepthFrameOffset - MediaFrameRanges[DepthSequence].GetLowerBoundValue().Value;
+
+						UE::MetaHuman::FFrameNumberTransformer FrameNumberTransformer(DepthSequence->FrameRateOverride, TargetFrameRate, FrameNumberOffset);
+						FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(DepthFilePath, MoveTemp(FrameNumberTransformer));
+					}
 
 					TMap<FString, const FFrameTrackingContourData*> ActiveFrameWithData = {
 						{ FirstPromotedFrameName, &PromotedFrame->ContourData->FrameTrackingContourData }
 					};
 
-					if (DepthImageNames.IsValidIndex(FrameNumber))
+					if (FramePathResolver)
 					{
-						const FString DepthImagePath = DepthImagesPath / DepthImageNames[FrameNumber];
+						const FString DepthImagePath = FramePathResolver->ResolvePath(FootageFrame->FrameNumber);
+
+						UE_LOG(LogMetaHumanIdentity, Log, TEXT("Resolved promoted frame (%d) to depth path %s"), FootageFrame->FrameNumber, *DepthImagePath);
+
 						TArray<uint8> ImageData;
 
 						if (FFileHelper::LoadFileToArray(ImageData, *DepthImagePath))
@@ -2350,7 +2374,7 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 
 										TMap<FString, const float*> DepthMaps =
 										{
-											{ CombineFrameNameAndCameraViewName(GetFrameNameForConforming(ContourDataFramesFrontFirst[0], 0), DepthSuffix), FloatData}
+											{ CombineFrameNameAndCameraViewName(GetFrameNameForConforming(ContourDataFramesFrontFirst[0], 0), DepthSuffix), FloatData }
 										};
 
 										if (!OutConformer.SetDepthInputData(ActiveFrameWithData, DepthMaps))
@@ -2363,6 +2387,14 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 								}
 							}
 						}
+						else
+						{				
+							UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Could not resolve depth frame path for promoted frame (%s) during MetaHuman Identity Solve"), *DepthImagePath);
+						}
+					}
+					else
+					{
+						UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Could not resolve depth frame path for promoted frame number (%d) during MetaHuman Identity Solve"), FootageFrame->FrameNumber);
 					}
 				}
 			}

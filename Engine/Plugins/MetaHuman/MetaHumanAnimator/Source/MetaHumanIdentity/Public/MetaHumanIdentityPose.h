@@ -223,4 +223,6 @@ public:
 
 	ECurrentFrameValid GetIsFrameValid(int32 InFrameNumber) const;
 	ECurrentFrameValid GetIsFrameValid(int32 InFrameNumber, const TRange<FFrameNumber>& InProcessingFrameRange, const TMap<TWeakObjectPtr<UObject>, TRange<FFrameNumber>>& InMediaFrameRanges) const;
+
+	TArray<FFrameRange> GetRateMatchingExcludedFrameRanges() const;
 };

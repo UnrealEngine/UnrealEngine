@@ -3008,6 +3008,15 @@ void FMetaHumanIdentityAssetEditorToolkit::GetExcludedFrameInfo(FFrameRate& OutS
 
 		OutRGBMediaStartFrame = MediaFrameRanges[FootageCaptureData->ImageSequences[0]].GetLowerBoundValue().Value;
 
+		if (UMetaHumanIdentityPose* Pose = GetAvailablePoseWithCaptureData())
+		{
+			TArray<FFrameRange> RateMatchingExcludedFrames = Pose->GetRateMatchingExcludedFrameRanges();
+			if (!RateMatchingExcludedFrames.IsEmpty())
+			{
+				OutExcludedFramesMap.Add(EFrameRangeType::RateMatchingExcluded, RateMatchingExcludedFrames);
+			}
+		}
+
 		OutProcessingLimit = ProcessingFrameRange;
 	}
 }

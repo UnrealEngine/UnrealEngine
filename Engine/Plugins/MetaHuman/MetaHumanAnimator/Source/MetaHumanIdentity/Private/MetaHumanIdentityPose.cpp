@@ -626,7 +626,7 @@ UMetaHumanIdentityPose::ECurrentFrameValid UMetaHumanIdentityPose::GetIsFrameVal
 				TArray<FFrameRange> ExcludedFrames = FootageData->CaptureExcludedFrames;
 				ExcludedFrames += RateMatchingDropFrameRanges;
 
-				if (!FFrameRange::ContainsFrame(InFrameNumber - InMediaFrameRanges[FootageData->ImageSequences[0]].GetLowerBoundValue().Value, ExcludedFrames))
+				if (!FFrameRange::ContainsFrame(InFrameNumber, ExcludedFrames))
 				{
 					return ECurrentFrameValid::Valid;
 				}
@@ -651,6 +651,11 @@ UMetaHumanIdentityPose::ECurrentFrameValid UMetaHumanIdentityPose::GetIsFrameVal
 	}
 
 	return ECurrentFrameValid::Invalid_NoCaptureData;
+}
+
+TArray<FFrameRange> UMetaHumanIdentityPose::GetRateMatchingExcludedFrameRanges() const
+{
+	return RateMatchingDropFrameRanges;
 }
 
 UMetaHumanIdentityPose::ECurrentFrameValid UMetaHumanIdentityPose::GetIsFrameValid(int32 InFrameNumber) const
