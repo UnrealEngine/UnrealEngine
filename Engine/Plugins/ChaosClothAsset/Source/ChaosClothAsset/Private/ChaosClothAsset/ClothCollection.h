@@ -217,6 +217,7 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<TArray<float>>* GetTetherReferenceLength() const { return TetherReferenceLength; }
 		const TManagedArray<TArray<int32>>* GetSimVertex2DLookup() const { return SimVertex2DLookup; }
 		const TManagedArray<TArray<int32>>* GetSeamStitchLookup() const { return SeamStitchLookup; }
+		const TManagedArray<float>* GetSimCustomResizingBlend() const { return SimCustomResizingBlend; }
 
 		//~ Sim Morph Targets Group
 		const TManagedArray<FString>* GetSimMorphTargetName() const { return SimMorphTargetName; }
@@ -246,6 +247,11 @@ namespace UE::Chaos::ClothAsset
 		const TManagedArray<TArray<FIntVector3>>* GetRenderDeformerSimIndices3D() const { return RenderDeformerSimIndices3D; }
 		const TManagedArray<TArray<float>>* GetRenderDeformerWeight() const { return RenderDeformerWeight; }
 		const TManagedArray<float>* GetRenderDeformerSkinningBlend() const { return RenderDeformerSkinningBlend; }
+		const TManagedArray<float>* GetRenderCustomResizingBlend() const { return RenderCustomResizingBlend; }
+
+		//~ Custom Resizing Regions Group
+		const TManagedArray<FString>* GetCustomResizingRegionSet() const { return CustomResizingRegionSet; }
+		const TManagedArray<int32>* GetCustomResizingRegionType() const { return CustomResizingRegionType; }
 
 		//~ LODs Group (There should be only one LOD per ClothCollection)
 		TManagedArray<FString>* GetPhysicsAssetPathName(){ return PhysicsAssetPathName; }
@@ -309,6 +315,7 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<TArray<float>>* GetTetherReferenceLength() { return TetherReferenceLength; }
 		TManagedArray<TArray<int32>>* GetSimVertex2DLookup() { return SimVertex2DLookup; }
 		TManagedArray<TArray<int32>>* GetSeamStitchLookup() { return SeamStitchLookup; }
+		TManagedArray<float>* GetSimCustomResizingBlend() { return SimCustomResizingBlend; }
 
 		//~ Sim Morph Targets Group
 		TManagedArray<FString>* GetSimMorphTargetName() { return SimMorphTargetName; }
@@ -338,6 +345,11 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<TArray<FIntVector3>>* GetRenderDeformerSimIndices3D() { return RenderDeformerSimIndices3D; }
 		TManagedArray<TArray<float>>* GetRenderDeformerWeight() { return RenderDeformerWeight; }
 		TManagedArray<float>* GetRenderDeformerSkinningBlend() { return RenderDeformerSkinningBlend; }
+		TManagedArray<float>* GetRenderCustomResizingBlend() { return RenderCustomResizingBlend; }
+
+		//~ Group Resizing Group
+		TManagedArray<FString>* GetCustomResizingRegionSet() { return CustomResizingRegionSet; }
+		TManagedArray<int32>* GetCustomResizingRegionType() { return CustomResizingRegionType; }
 
 	private:
 		//~ Cloth collection
@@ -405,6 +417,7 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<TArray<float>>* TetherReferenceLength;
 		TManagedArray<TArray<int32>>* SimVertex2DLookup; // Lookup into corresponding 2D vertices
 		TManagedArray<TArray<int32>>* SeamStitchLookup; // Lookup into any seam stitches which weld this vertex
+		TManagedArray<float>* SimCustomResizingBlend; // Resizing weight map. How much to use group resizing result (1) vs rbf interpolation result (0) when doing sim mesh resizing
 
 		//~ Sim Morph Targets Group
 		TManagedArray<FString>* SimMorphTargetName;
@@ -434,6 +447,11 @@ namespace UE::Chaos::ClothAsset
 		TManagedArray<TArray<FIntVector3>>* RenderDeformerSimIndices3D;  // The source mesh triangle
 		TManagedArray<TArray<float>>* RenderDeformerWeight;  // For weighted averaging of multiple triangle influences
 		TManagedArray<float>* RenderDeformerSkinningBlend;  // Render weight map. How much the vertex actually contributes, value between 0 (fully deformed) and 1 (fully skinned)
+		TManagedArray<float>* RenderCustomResizingBlend; // Resizing weight map. How much to use group resizing result (1) vs rbf interpolation result (0) when doing render mesh resizing
+
+		//~ Group Resizing Group
+		TManagedArray<FString>* CustomResizingRegionSet; // Name of the set associated with this binding type
+		TManagedArray<int32>* CustomResizingRegionType; // Actually an Enum for binding type
 	};
 
 	template<typename T>

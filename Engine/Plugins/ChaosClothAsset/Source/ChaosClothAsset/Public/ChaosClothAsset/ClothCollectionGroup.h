@@ -39,5 +39,7 @@ namespace UE::Chaos::ClothAsset
 		inline const FName SimMorphTargets = FName(TEXT("SimMorphTargets"));
 		/** Contains morph target vertices */
 		inline const FName SimMorphTargetVertices = FName(TEXT("SimMorphTargetVertices"));
+		/** Contains custom region resizing data */
+		inline const FName CustomResizingRegions = FName(TEXT("CustomResizingRegions"));
 	}
 }  // End namespace UE::Chaos::ClothAsset

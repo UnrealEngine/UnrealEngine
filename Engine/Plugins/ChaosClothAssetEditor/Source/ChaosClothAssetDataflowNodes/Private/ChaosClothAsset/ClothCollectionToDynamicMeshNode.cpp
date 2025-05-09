@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothPatternToDynamicMesh.h"
 #include "ChaosClothAsset/ClothPatternToDynamicMeshMappingSupport.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
+#include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -347,6 +348,70 @@ void FChaosClothAssetExtractWeightMapNode::Evaluate(UE::Dataflow::FContext& Cont
 			}
 		}
 		SetValue(Context, MoveTemp(Result), &ExtractedWeightMap);
+	}
+}
+
+
+
+FChaosClothAssetExtractSelectionSetNode::FChaosClothAssetExtractSelectionSetNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&Selection.StringValue, GET_MEMBER_NAME_CHECKED(FChaosClothAssetConnectableIStringValue, StringValue));
+	RegisterInputConnection(&DynamicMesh)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterOutputConnection(&ExtractedSelectionSet);
+	RegisterOutputConnection(&ExtractedSelectionArray);
+}
+
+void FChaosClothAssetExtractSelectionSetNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&ExtractedSelectionSet) || Out->IsA(&ExtractedSelectionArray))
+	{
+		using namespace UE::Chaos::ClothAsset;
+
+		TSet<int32> Result;
+
+		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
+		FCollectionClothConstFacade ClothFacade(ClothCollection);
+		FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
+		if (ClothFacade.IsValid() && SelectionFacade.IsValid())
+		{
+			const FName SelectionName(*GetValue<FString>(Context, &Selection.StringValue));
+			if (SelectionFacade.HasSelection(SelectionName))
+			{
+				const FName SelectionGroup = SelectionFacade.GetSelectionGroup(SelectionName);
+				if (SelectionGroup == ClothCollectionGroup::SimVertices3D || SelectionGroup == ClothCollectionGroup::RenderVertices)
+				{
+					Result = SelectionFacade.GetSelectionSet(SelectionName);
+				}
+			}
+
+			if (bReorderForDynamicMesh && !Result.IsEmpty())
+			{
+				if (const TObjectPtr<const UDynamicMesh> InMesh = GetValue(Context, &DynamicMesh))
+				{
+					const UE::Geometry::FDynamicMesh3& DynMesh = InMesh->GetMeshRef();
+					FClothPatternToDynamicMeshMappingSupport ClothMapping(DynMesh);
+					TSet<int32> ReorderedResult;
+					ReorderedResult.Reserve(Result.Num());
+					for (int32 VertexID : DynMesh.VertexIndicesItr())
+					{
+						const int32 ClothMeshID = ClothMapping.GetOriginalVertexID(VertexID);
+						if (Result.Contains(ClothMeshID))
+						{
+							ReorderedResult.Add(VertexID);
+						}
+					}
+
+					Result = MoveTemp(ReorderedResult);
+				}
+			}
+		}
+		SetValue(Context, Result.Array(), &ExtractedSelectionArray);
+		SetValue(Context, MoveTemp(Result), &ExtractedSelectionSet);
 	}
 }
 #undef LOCTEXT_NAMESPACE

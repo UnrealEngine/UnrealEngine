@@ -319,8 +319,24 @@ namespace UE::MeshResizing
 		}
 	}
 
-	void FRBFInterpolation::DeformPoints(const TArray<FVector3f>& TargetPositions, const FMeshResizingRBFInterpolationData& InterpolationData, TArray<FVector3d>& Points)
+	void FRBFInterpolation::DeformPoints(const FMeshDescription& TargetMesh, const FMeshResizingRBFInterpolationData& InterpolationData, TArray<FVector3d>& Points)
 	{
+		TArray<FVector3f> TargetPositions;
+		TargetPositions.Reserve(InterpolationData.SampleIndices.Num());
+		for (int32 Index = 0; Index < InterpolationData.SampleIndices.Num(); ++Index)
+		{
+			const int32 SampleIndex = InterpolationData.SampleIndices[Index];
+			if (ensure(TargetMesh.IsVertexValid(SampleIndex)))
+			{
+				TargetPositions.Emplace(TargetMesh.GetVertexPosition(SampleIndex));
+			}
+			else
+			{
+				// Just use Source positions
+				TargetPositions.Emplace(InterpolationData.SampleRestPositions[Index]);
+			}
+		}
+
 		TArray<FVector3f> SampleDeformations;
 		Private::UpdateMeshSamples(TargetPositions, InterpolationData, SampleDeformations);
 		for (FVector3d& Point : Points)

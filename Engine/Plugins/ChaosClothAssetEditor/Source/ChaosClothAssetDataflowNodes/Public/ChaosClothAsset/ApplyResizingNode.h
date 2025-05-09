@@ -14,7 +14,7 @@ USTRUCT(Meta = (DataflowCloth, Experimental))
 struct FChaosClothAssetApplyResizingNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetApplyResizingNode, "ApplyResizing", "Cloth", "Apply Cloth Asset Resizing")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetApplyResizingNode, "ApplyResizing", "Cloth", "Apply Cloth Outfit Resizing")
 
 public:
 
@@ -32,7 +32,7 @@ private:
 	UPROPERTY(meta = (DataflowInput))
 	TObjectPtr<const USkeletalMesh> TargetSkeletalMesh;
 
-	/** Which Skeletal Mesh LOD to use for the TargetSkeletalMesh */
+	/** Source and Target mesh LOD.*/
 	UPROPERTY(EditAnywhere, Category = "Resizing", meta = (DataflowInput, ClampMin = 0))
 	int32 SkeletalMeshLODIndex = 0;
 
@@ -43,4 +43,12 @@ private:
 	/** Force apply to the render mesh. Otherwise, the sim mesh will be resized if it exists, only resizing the render mesh if no sim mesh data exists. */
 	UPROPERTY(EditAnywhere, Category = "Resizing", meta = (DataflowInput))
 	bool bForceApplyToRenderMesh = false;
+
+	/** The source mesh. Used for CustomResizingRegions. Must have matching vertices with TargetMesh */
+	UPROPERTY(meta = (DataflowInput))
+	TObjectPtr<const USkeletalMesh> SourceSkeletalMesh;
+
+	/** Skip applying Custom Region Resizing data. */
+	UPROPERTY(EditAnywhere, Category = "Resizing", meta = (DataflowInput))
+	bool bSkipCustomRegionResizing = false;
 };

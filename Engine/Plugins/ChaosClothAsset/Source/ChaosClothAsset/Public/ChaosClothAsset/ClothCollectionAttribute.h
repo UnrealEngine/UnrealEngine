@@ -73,6 +73,7 @@ namespace UE::Chaos::ClothAsset
 		inline const FName TetherReferenceLength(TEXT("TetherReferenceLength"));
 		inline const FName SimVertex2DLookup(TEXT("SimVertex2DLookup"));
 		inline const FName SeamStitchLookup(TEXT("SeamStitchLookup"));
+		inline const FName SimCustomResizingBlend(TEXT("SimCustomResizingBlend"));
 
 		// Sim Morph Targets Group
 		inline const FName SimMorphTargetName(TEXT("SimMorphTargetName"));
@@ -102,5 +103,10 @@ namespace UE::Chaos::ClothAsset
 		inline const FName RenderDeformerSimIndices3D(TEXT("RenderDeformerSimIndices3D"));
 		inline const FName RenderDeformerWeight(TEXT("RenderDeformerWeight"));
 		inline const FName RenderDeformerSkinningBlend(TEXT("RenderDeformerSkinningBlend"));
+		inline const FName RenderCustomResizingBlend(TEXT("RenderCustomResizingBlend"));
+
+		// Custom Resizing Regions Group
+		inline const FName CustomResizingRegionSet(TEXT("CustomResizingRegionSet"));
+		inline const FName CustomResizingRegionType(TEXT("CustomResizingRegionType"));
 	}
 }  // End namespace UE::Chaos::ClothAsset

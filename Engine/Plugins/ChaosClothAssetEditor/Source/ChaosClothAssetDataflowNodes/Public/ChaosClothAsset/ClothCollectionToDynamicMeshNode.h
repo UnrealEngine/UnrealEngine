@@ -148,3 +148,45 @@ private:
 	TArray<float> ExtractedWeightMap;
 
 };
+
+
+/** Extract a selection set from a Cloth Collection.
+ */
+USTRUCT(Meta = (DataflowCloth, Experimental))
+struct FChaosClothAssetExtractSelectionSetNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetExtractSelectionSetNode, "ExtractClothSelectionSet", "Cloth", "Extract Cloth Selection Set")
+
+public:
+
+	FChaosClothAssetExtractSelectionSetNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+private:
+
+	UPROPERTY(Meta = (DataflowInput))
+	FManagedArrayCollection Collection;
+
+	/** Name of the selection set to be extracted. Currently only SimVertices3D and RenderVertices sets are supported. */
+	UPROPERTY(EditAnywhere, Category = "Extract Selection Set", Meta = (DataflowInput))
+	FChaosClothAssetConnectableIStringValue Selection = { TEXT("Selection") };
+
+	/** Reorder extracted indices to match the order of a DynamicMesh that was created via ClothCollectionToDynamicMesh */
+	UPROPERTY(EditAnywhere, Category = "Extract Selection Set")
+	bool bReorderForDynamicMesh = true;
+
+	/** Dynamic mesh used to reorder indices. */
+	UPROPERTY(meta = (DataflowInput, EditCondition = "bReorderForDynamicMesh"))
+	TObjectPtr<UDynamicMesh> DynamicMesh;
+
+	/** Extracted Selection Set as a Set */
+	UPROPERTY(meta = (DataflowOutput))
+	TSet<int32> ExtractedSelectionSet;
+
+	/** Extracted Selection Set as an array */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<int32> ExtractedSelectionArray;
+
+};

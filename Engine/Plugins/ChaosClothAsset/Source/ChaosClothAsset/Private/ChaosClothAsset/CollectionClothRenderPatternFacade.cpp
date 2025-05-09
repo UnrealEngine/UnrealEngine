@@ -162,6 +162,15 @@ namespace UE::Chaos::ClothAsset
 			GetElementIndex());
 	}
 
+	TConstArrayView<float> FCollectionClothRenderPatternConstFacade::GetRenderCustomResizingBlend() const
+	{
+		return ClothCollection->GetElements(
+			ClothCollection->GetRenderCustomResizingBlend(),
+			ClothCollection->GetRenderVerticesStart(),
+			ClothCollection->GetRenderVerticesEnd(),
+			GetElementIndex());
+	}
+
 	int32 FCollectionClothRenderPatternConstFacade::GetNumRenderFaces() const
 	{
 		return ClothCollection->GetNumElements(
@@ -234,6 +243,11 @@ namespace UE::Chaos::ClothAsset
 			FClothCollection::CopyArrayViewDataAndApplyOffset(GetRenderDeformerSimIndices3D(), Other.GetRenderDeformerSimIndices3D(), FIntVector3(SimVertex3DOffset));
 			FClothCollection::CopyArrayViewData(GetRenderDeformerWeight(), Other.GetRenderDeformerWeight());
 			FClothCollection::CopyArrayViewData(GetRenderDeformerSkinningBlend(), Other.GetRenderDeformerSkinningBlend());
+		}
+
+		if (GetClothCollection()->IsValid(EClothCollectionOptionalSchemas::Resizing) && Other.ClothCollection->IsValid(EClothCollectionOptionalSchemas::Resizing))
+		{
+			FClothCollection::CopyArrayViewData(GetRenderCustomResizingBlend(), Other.GetRenderCustomResizingBlend());
 		}
 
 		//~ Render Faces Group
@@ -410,6 +424,15 @@ namespace UE::Chaos::ClothAsset
 	{
 		return GetClothCollection()->GetElements(
 			GetClothCollection()->GetRenderDeformerSkinningBlend(),
+			GetClothCollection()->GetRenderVerticesStart(),
+			GetClothCollection()->GetRenderVerticesEnd(),
+			GetElementIndex());
+	}
+
+	TArrayView<float> FCollectionClothRenderPatternFacade::GetRenderCustomResizingBlend()
+	{
+		return GetClothCollection()->GetElements(
+			GetClothCollection()->GetRenderCustomResizingBlend(),
 			GetClothCollection()->GetRenderVerticesStart(),
 			GetClothCollection()->GetRenderVerticesEnd(),
 			GetElementIndex());

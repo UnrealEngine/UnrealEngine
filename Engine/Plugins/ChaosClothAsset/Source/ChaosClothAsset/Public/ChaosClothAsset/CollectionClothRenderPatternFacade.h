@@ -53,6 +53,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API TConstArrayView<TArray<FIntVector3>> GetRenderDeformerSimIndices3D() const;
 		UE_API TConstArrayView<TArray<float>> GetRenderDeformerWeight() const;
 		UE_API TConstArrayView<float> GetRenderDeformerSkinningBlend() const;
+		UE_API TConstArrayView<float> GetRenderCustomResizingBlend() const;
 
 		//~ Render Faces Group
 		// Note: RenderIndices points to the collection arrays, not the pattern arrays
@@ -130,6 +131,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API TArrayView<TArray<FIntVector3>> GetRenderDeformerSimIndices3D();
 		UE_API TArrayView<TArray<float>> GetRenderDeformerWeight();
 		UE_API TArrayView<float> GetRenderDeformerSkinningBlend();
+		UE_API TArrayView<float> GetRenderCustomResizingBlend();
 
 		//~ Render Faces Group
 		/** Grow or shrink the space reserved for render faces for this pattern within the cloth collection and return its start index. */

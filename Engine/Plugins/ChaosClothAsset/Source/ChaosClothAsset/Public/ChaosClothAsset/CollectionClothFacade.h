@@ -100,6 +100,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API TConstArrayView<TArray<float>> GetTetherReferenceLength() const;
 		UE_API TConstArrayView<TArray<int32>> GetSimVertex2DLookup() const;
 		UE_API TConstArrayView<TArray<int32>> GetSeamStitchLookup() const;
+		UE_API TConstArrayView<float> GetSimCustomResizingBlend() const;
 
 		//~ Sim Faces Group
 		/** Return the total number of simulation faces for this collection across all patterns. */
@@ -180,10 +181,16 @@ namespace UE::Chaos::ClothAsset
 		UE_API TConstArrayView<TArray<FIntVector3>> GetRenderDeformerSimIndices3D() const;
 		UE_API TConstArrayView<TArray<float>> GetRenderDeformerWeight() const;
 		UE_API TConstArrayView<float> GetRenderDeformerSkinningBlend() const;
+		UE_API TConstArrayView<float> GetRenderCustomResizingBlend() const;
 
 		//~ Render Faces Group
 		UE_API int32 GetNumRenderFaces() const;
 		UE_API TConstArrayView<FIntVector3> GetRenderIndices() const;
+
+		//~ Custom Resizing Regions Group
+		UE_API int32 GetNumCustomResizingRegions() const;
+		UE_API TConstArrayView<FString> GetCustomResizingRegionSet() const;
+		UE_API TConstArrayView<int32> GetCustomResizingRegionType() const;
 
 		//~ Weight Maps
 		/** Return whether this cloth collection has the specified weight map. */
@@ -278,6 +285,7 @@ namespace UE::Chaos::ClothAsset
 		UE_API TArrayView<TArray<float>> GetSimBoneWeights();
 		UE_API TArrayView<TArray<int32>> GetTetherKinematicIndex();
 		UE_API TArrayView<TArray<float>> GetTetherReferenceLength();
+		UE_API TArrayView<float> GetSimCustomResizingBlend();
 
 		/** This will remove the 3D vertices, but the associated seams and 2D vertices will still exist, and point to INDEX_NONE */
 		UE_API void RemoveSimVertices3D(int32 NumSimVertices);
@@ -385,10 +393,16 @@ namespace UE::Chaos::ClothAsset
 		UE_API TArrayView<TArray<FIntVector3>> GetRenderDeformerSimIndices3D();
 		UE_API TArrayView<TArray<float>> GetRenderDeformerWeight();
 		UE_API TArrayView<float> GetRenderDeformerSkinningBlend();
+		UE_API TArrayView<float> GetRenderCustomResizingBlend();
 
 		//~ Render Faces Group
 		/** SetNumRenderFaces per pattern within pattern facade. */
 		UE_API TArrayView<FIntVector3> GetRenderIndices();
+
+		//~ Custom Resizing Regions Group
+		UE_API void SetNumCustomResizingRegions(int32 NumGroups);
+		UE_API TArrayView<FString> GetCustomResizingRegionSet();
+		UE_API TArrayView<int32> GetCustomResizingRegionType();
 
 		//~ Weight Maps
 		/** Add a new weight map to this cloth. Access is then done per pattern. */

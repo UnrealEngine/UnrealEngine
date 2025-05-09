@@ -16,6 +16,7 @@ namespace UE::Chaos::ClothAsset
 		Fabrics = 1 << 3,
 		SimMorphTargets = 1 << 4,
 		CookedOnly = 1 << 5, // If this flag is found, only cooked schemas will be considered.
+		Resizing = 1 << 6,
 	};
 	ENUM_CLASS_FLAGS(EClothCollectionOptionalSchemas)
 }  // End namespace UE::Chaos::ClothAsset

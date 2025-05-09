@@ -3,14 +3,14 @@
 #include "Dataflow/DataflowNodeColorsRegistry.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Modules/ModuleManager.h"
+#include "MeshResizing/AlignUVMeshNode.h"
 #include "MeshResizing/BaseBodyDataflowNodes.h"
 #include "MeshResizing/MeshConstraintNodes.h"
+#include "MeshResizing/MeshResizingTextureNodes.h"
 #include "MeshResizing/MeshWarpNode.h"
 #include "MeshResizing/RBFInterpolationNodes.h"
 #include "MeshResizing/UVUnwrapNode.h"
 #include "MeshResizing/UVMeshTransformNode.h"
-#include "MeshResizing/AlignUVMeshNode.h"
-#include "MeshResizing/MeshResizingTextureNodes.h"
 #include "MeshResizing/UVResizeControllerNode.h"
 
 namespace UE::MeshResizing

@@ -108,6 +108,7 @@ namespace UE::Chaos::ClothAsset
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetTetherReferenceLength()));
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimVertex2DLookup()));
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSeamStitchLookup()));
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimCustomResizingBlend()));
 
 		//~ Sim Morph Targets Group
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetSimMorphTargetName()));
@@ -149,6 +150,11 @@ namespace UE::Chaos::ClothAsset
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetRenderDeformerSimIndices3D()));
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetRenderDeformerWeight()));
 		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetRenderDeformerSkinningBlend()));
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetRenderCustomResizingBlend()));
+
+		//~ Resizing Binding Group
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetCustomResizingRegionSet()));
+		ResultHash = HashCombineFast(ResultHash, ClothCollection->GetElementsTypeHash(ClothCollection->GetCustomResizingRegionType()));
 
 		if (bIncludeWeightMaps)
 		{
@@ -281,6 +287,11 @@ namespace UE::Chaos::ClothAsset
 	TConstArrayView<TArray<int32>> FCollectionClothConstFacade::GetSeamStitchLookup() const
 	{
 		return ClothCollection->GetElements(ClothCollection->GetSeamStitchLookup());
+	}
+
+	TConstArrayView<float> FCollectionClothConstFacade::GetSimCustomResizingBlend() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetSimCustomResizingBlend());
 	}
 
 	int32 FCollectionClothConstFacade::GetNumSimFaces() const
@@ -491,6 +502,11 @@ namespace UE::Chaos::ClothAsset
 		return ClothCollection->GetElements(ClothCollection->GetRenderDeformerSkinningBlend());
 	}
 
+	TConstArrayView<float> FCollectionClothConstFacade::GetRenderCustomResizingBlend() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetRenderCustomResizingBlend());
+	}
+
 	int32 FCollectionClothConstFacade::GetNumRenderFaces() const
 	{
 		return ClothCollection->GetNumElements(ClothCollectionGroup::RenderFaces);
@@ -499,6 +515,21 @@ namespace UE::Chaos::ClothAsset
 	TConstArrayView<FIntVector3> FCollectionClothConstFacade::GetRenderIndices() const
 	{
 		return ClothCollection->GetElements(ClothCollection->GetRenderIndices());
+	}
+
+	int32 FCollectionClothConstFacade::GetNumCustomResizingRegions() const
+	{
+		return ClothCollection->GetNumElements(ClothCollectionGroup::CustomResizingRegions);
+	}
+
+	TConstArrayView<FString> FCollectionClothConstFacade::GetCustomResizingRegionSet() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetCustomResizingRegionSet());
+	}
+
+	TConstArrayView<int32> FCollectionClothConstFacade::GetCustomResizingRegionType() const
+	{
+		return ClothCollection->GetElements(ClothCollection->GetCustomResizingRegionType());
 	}
 
 	bool FCollectionClothConstFacade::HasWeightMap(const FName& Name) const
@@ -628,6 +659,7 @@ namespace UE::Chaos::ClothAsset
 			GetClothCollection()->SetNumElements(1, ClothCollectionGroup::Solvers);  //
 		}
 		SetNumSimMorphTargets(0);
+		SetNumCustomResizingRegions(0);
 	}
 
 	void FCollectionClothFacade::Initialize(const FCollectionClothConstFacade& Other)
@@ -648,6 +680,7 @@ namespace UE::Chaos::ClothAsset
 
 	void FCollectionClothFacade::Append(const FCollectionClothConstFacade& Other)
 	{
+
 #if DO_ENSURE
 		for (int32 SeamIndex = 0; SeamIndex < GetNumSeams(); ++SeamIndex)
 		{
@@ -666,6 +699,12 @@ namespace UE::Chaos::ClothAsset
 			SetSkeletalMeshPathName(Other.GetSkeletalMeshPathName());
 		}
 
+		const bool bOtherHasResizingData = Other.IsValid(EClothCollectionOptionalSchemas::Resizing);
+		if (bOtherHasResizingData)
+		{
+			DefineSchema(EClothCollectionOptionalSchemas::Resizing);
+		}
+
 		// Very important order of operations to ensure indices don't get messed up:
 		// 1) Append 3D Vertices, but don't set 2D Lookups or SeamStitch Lookups because those indices don't exist yet.
 		// 2) Append Sim Patterns (includes 2D Vertices, have 3D dependency)
@@ -682,6 +721,10 @@ namespace UE::Chaos::ClothAsset
 		FClothCollection::CopyArrayViewData(GetSimBoneWeights().Right(OtherNumSimVertices3D), Other.GetSimBoneWeights());
 		FClothCollection::CopyArrayViewDataAndApplyOffset(GetTetherKinematicIndex().Right(OtherNumSimVertices3D), Other.GetTetherKinematicIndex(), StartNumSimVertices3D);
 		FClothCollection::CopyArrayViewData(GetTetherReferenceLength().Right(OtherNumSimVertices3D), Other.GetTetherReferenceLength());
+		if (bOtherHasResizingData)
+		{
+			FClothCollection::CopyArrayViewData(GetSimCustomResizingBlend().Right(OtherNumSimVertices3D), Other.GetSimCustomResizingBlend());
+		}
 
 		// Fabrics Group
 		const int32 StartNumFabrics = GetNumFabrics();
@@ -744,6 +787,16 @@ namespace UE::Chaos::ClothAsset
 		for (int32 PatternIndex = 0; PatternIndex < OtherNumRenderPatterns; ++PatternIndex)
 		{
 			GetRenderPattern(PatternIndex + StartNumRenderPatterns).Initialize(Other.GetRenderPattern(PatternIndex), StartNumSimVertices3D);
+		}
+
+		// Resizing Binding Group
+		if (bOtherHasResizingData)
+		{
+			const int32 StartNumResizingBindingGroups = GetNumCustomResizingRegions();
+			const int32 OtherNumResizingBindingGroups = Other.GetNumCustomResizingRegions();
+			SetNumCustomResizingRegions(StartNumResizingBindingGroups + OtherNumResizingBindingGroups);
+			FClothCollection::CopyArrayViewData(GetCustomResizingRegionSet().Right(OtherNumResizingBindingGroups), Other.GetCustomResizingRegionSet());
+			FClothCollection::CopyArrayViewData(GetCustomResizingRegionType().Right(OtherNumResizingBindingGroups), Other.GetCustomResizingRegionType());
 		}
 
 		// Weight maps
@@ -890,6 +943,11 @@ namespace UE::Chaos::ClothAsset
 	TArrayView<TArray<float>> FCollectionClothFacade::GetTetherReferenceLength()
 	{
 		return GetClothCollection()->GetElements(GetClothCollection()->GetTetherReferenceLength());
+	}
+	
+	TArrayView<float> FCollectionClothFacade::GetSimCustomResizingBlend()
+	{
+		return GetClothCollection()->GetElements(GetClothCollection()->GetSimCustomResizingBlend());
 	}
 
 	TArrayView<TArray<int32>> FCollectionClothFacade::GetSeamStitchLookupPrivate()
@@ -1272,9 +1330,41 @@ namespace UE::Chaos::ClothAsset
 		return GetClothCollection()->GetElements(GetClothCollection()->GetRenderDeformerSkinningBlend());
 	}
 
+	TArrayView<float> FCollectionClothFacade::GetRenderCustomResizingBlend()
+	{
+		return GetClothCollection()->GetElements(GetClothCollection()->GetRenderCustomResizingBlend());
+	}
+
 	TArrayView<FIntVector3> FCollectionClothFacade::GetRenderIndices()
 	{
 		return GetClothCollection()->GetElements(GetClothCollection()->GetRenderIndices());
+	}
+
+	void FCollectionClothFacade::SetNumCustomResizingRegions(int32 InNumGroups)
+	{
+		if (!IsValid(EClothCollectionOptionalSchemas::Resizing))
+		{
+			DefineSchema(EClothCollectionOptionalSchemas::Resizing);
+		}
+
+		const int32 NumGroups = GetNumCustomResizingRegions();
+
+		GetClothCollection()->SetNumElements(InNumGroups, ClothCollectionGroup::CustomResizingRegions);
+
+		for (int32 Index = NumGroups; Index < InNumGroups; ++Index)
+		{
+			GetCustomResizingRegionSet()[Index] = FString();
+		}
+	}
+
+	TArrayView<FString> FCollectionClothFacade::GetCustomResizingRegionSet()
+	{
+		return GetClothCollection()->GetElements(GetClothCollection()->GetCustomResizingRegionSet());
+	}
+
+	TArrayView<int32> FCollectionClothFacade::GetCustomResizingRegionType()
+	{
+		return GetClothCollection()->GetElements(GetClothCollection()->GetCustomResizingRegionType());
 	}
 
 	void FCollectionClothFacade::AddWeightMap(const FName& Name)
