@@ -97,6 +97,12 @@ public:
 
 	/** Whether compute graphs should be split at the output of this node. Useful for reading back runtime statistics or diagnostic info before continuing. */
 	virtual bool SplitGraphAtOutput() const { return false; }
+
+	/** Mark a pin as being internal to the kernel graph. This means it is not on the CPU/GPU boundary. */
+	void AddInternalPin(FName InPinLabel) { InternalPinLabels.Add(InPinLabel); }
+
+	/** Whether the pin matching the given label should be eligible for inspect/debug. */
+	bool IsPinInternal(FName InPinLabel) const { return InternalPinLabels.Contains(InPinLabel); }
 #endif
 
 	/** Compute a description of data that will be output from pin InOutputPinLabel. */
@@ -173,4 +179,8 @@ protected:
 	/** Log entries created and cached on initialization. Are logged during AreKernelSettingsValid(), unless PCG_KERNEL_LOGGING_ENABLED is false. */
 	UPROPERTY()
 	TArray<FPCGKernelLogEntry> StaticLogEntries;
+
+#if WITH_EDITOR
+	TSet<FName> InternalPinLabels;
+#endif
 };

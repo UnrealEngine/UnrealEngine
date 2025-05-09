@@ -291,6 +291,22 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 			continue;
 		}
 
+		for (FPCGKernelEdge& KernelEdge : NodeKernelEdges)
+		{
+			if (!KernelEdge.IsConnectedToNodeInput() && !KernelEdge.IsConnectedToNodeOutput())
+			{
+				if (UPCGComputeKernel* UpstreamKernel = KernelEdge.GetUpstreamKernel())
+				{
+					UpstreamKernel->AddInternalPin(KernelEdge.UpstreamPin.Label);
+				}
+
+				if (UPCGComputeKernel* DownstreamKernel = KernelEdge.GetDownstreamKernel())
+				{
+					DownstreamKernel->AddInternalPin(KernelEdge.DownstreamPin.Label);
+				}
+			}
+		}
+
 		KernelToTaskId.Reset();
 
 		// Create a new task for each kernel emitted by the node.

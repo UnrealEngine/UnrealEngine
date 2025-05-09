@@ -141,7 +141,7 @@ struct FPCGPinReference
 	}
 
 	/** Reference a pin by kernel and label. */
-	explicit FPCGPinReference(const UPCGComputeKernel* InKernel, FName InLabel)
+	explicit FPCGPinReference(UPCGComputeKernel* InKernel, FName InLabel)
 		: Kernel(InKernel)
 		, Label(InLabel)
 	{
@@ -154,7 +154,7 @@ struct FPCGPinReference
 	}
 
 	/** Associated kernel. If null then compiler will look for pin on owning node. */
-	const UPCGComputeKernel* Kernel = nullptr;
+	UPCGComputeKernel* Kernel = nullptr;
 
 	/** Pin label. */
 	FName Label;
@@ -173,6 +173,9 @@ struct FPCGKernelEdge
 
 	bool IsConnectedToNodeInput() const { return UpstreamPin.Kernel == nullptr; }
 	bool IsConnectedToNodeOutput() const { return DownstreamPin.Kernel == nullptr; }
+
+	UPCGComputeKernel* GetUpstreamKernel() const { return UpstreamPin.Kernel; }
+	UPCGComputeKernel* GetDownstreamKernel() const { return DownstreamPin.Kernel; }
 
 	FPCGPinReference UpstreamPin;
 	FPCGPinReference DownstreamPin;

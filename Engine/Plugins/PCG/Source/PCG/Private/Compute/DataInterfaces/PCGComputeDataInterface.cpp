@@ -12,6 +12,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeDataInterface)
 
+#if WITH_EDITOR
+namespace PCGComputeDataInterfaceHelpers
+{
+	static TAutoConsoleVariable<bool> CVarEnableInternalKernelPinInspection(
+		TEXT("pcg.GPU.EnableInternalKernelPinInspection"),
+		false,
+		TEXT("Allows internal kernel pins to be inspected and debugged. Note, this only works if the internal kernel pin name matches a pin name on the node."));
+}
+#endif
+
 void UPCGComputeDataInterface::AddDownstreamInputPin(FName InInputPinLabel, const FName* InOptionalInputPinLabelAlias)
 {
 	DownstreamInputPinLabelAliases.AddUnique(InOptionalInputPinLabelAlias ? *InOptionalInputPinLabelAlias : InInputPinLabel);
@@ -99,15 +109,21 @@ void UPCGExportableDataProvider::Initialize(const UComputeDataInterface* InDataI
 #if WITH_EDITOR
 	check(ProducerSettings);
 
-	const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
-	if (ProducerSettings->bIsInspecting && ExecutionSource && ExecutionSource->GetExecutionState().GetInspection().IsInspecting())
-	{
-		ExportMode |= EPCGExportMode::Inspection;
-	}
+	const bool bCanInspectOrDebug = !ProducerKernel || !ProducerKernel->IsPinInternal(OutputPinLabel) || PCGComputeDataInterfaceHelpers::CVarEnableInternalKernelPinInspection.GetValueOnAnyThread();
 
-	if (ProducerSettings->bDebug)
+	if (bCanInspectOrDebug)
 	{
-		ExportMode |= EPCGExportMode::DebugVisualization;
+		const IPCGGraphExecutionSource* ExecutionSource = Binding->GetExecutionSource();
+
+		if (ProducerSettings->bIsInspecting && ExecutionSource && ExecutionSource->GetExecutionState().GetInspection().IsInspecting())
+		{
+			ExportMode |= EPCGExportMode::Inspection;
+		}
+
+		if (ProducerSettings->bDebug)
+		{
+			ExportMode |= EPCGExportMode::DebugVisualization;
+		}
 	}
 #endif
 }
