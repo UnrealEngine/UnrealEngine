@@ -559,7 +559,7 @@ void SAssetFamilyShortcutBar::BuildShortcuts()
 		FAssetData AssetData = AssetFamily->FindAssetOfType(Class);
 		HorizontalBox->AddSlot()
 		.AutoWidth()
-		.Padding(0.0f, 4.0f, 16.0f, 4.0f)
+		.Padding(0.0f, 0.0f, 16.0f, 0.0f)
 		[
 			SNew(SAssetShortcut, WeakHostingApp.Pin().ToSharedRef(), AssetFamily.ToSharedRef(), AssetData, ThumbnailPool.ToSharedRef())
 			.Visibility_Lambda([Class]()
