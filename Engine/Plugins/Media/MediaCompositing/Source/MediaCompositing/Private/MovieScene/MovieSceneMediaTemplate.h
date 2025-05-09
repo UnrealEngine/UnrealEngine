@@ -4,7 +4,6 @@
 
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Evaluation/MovieSceneEvalTemplate.h"
-#include "Evaluation/MovieScenePropertyTemplate.h"
 #include "MovieSceneObjectBindingID.h"
 #include "MediaSourceOptions.h"
 

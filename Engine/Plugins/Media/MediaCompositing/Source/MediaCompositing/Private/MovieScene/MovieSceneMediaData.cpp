@@ -8,6 +8,7 @@
 #include "MediaPlayerProxyInterface.h"
 #include "MediaTexture.h"
 #include "MovieSceneMediaPlayerStore.h"
+#include "MovieSceneMediaPlayerUtils.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -57,8 +58,12 @@ void FMovieSceneMediaData::SeekOnOpen(FTimespan Time)
 	SeekOnOpenTime = Time;
 }
 
+void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex)
+{
+	Setup(InMediaPlayerStore, InSection, OverrideMediaPlayer, InPlayerProxy, InProxyLayerIndex, InProxyTextureIndex, FMovieSceneMediaPlaybackParams());
+}
 
-void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InMediaSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex)
+void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InMediaSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex, const FMovieSceneMediaPlaybackParams& InPlaybackParams)
 {
 	// Ensure we don't already have a media player set. Setup should only be called once
 	check(!MediaPlayer);
@@ -86,6 +91,7 @@ void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& 
 	ProxyMediaTexture.Reset();
 	ProxyLayerIndex = InProxyLayerIndex;
 	ProxyTextureIndex = InProxyTextureIndex;
+	PlaybackParams = InPlaybackParams;
 
 	// Do we have a valid proxy object?
 	if ((InPlayerProxy != nullptr) && (InPlayerProxy->Implements<UMediaPlayerProxyInterface>()))
@@ -187,43 +193,33 @@ void FMovieSceneMediaData::HandleMediaPlayerEvent(EMediaEvent Event)
 
 	// Set looping from the media section parameter.
 	// Remark: this must be set to the value it is going to be in the media section, switching it will cause a seek/flush on Electra.
-	MediaPlayer->SetLooping(bIsLooping);
+	MediaPlayer->SetLooping(PlaybackParams.bIsLooping);
 
 	FTimespan MediaTime;
-	
-	if (!PlaybackRange.IsEmpty() && MediaPlayer->SupportsPlaybackTimeRange())
-	{
-		const TRange<FTimespan> CurrentPlaybackRange = MediaPlayer->GetPlaybackTimeRange(EMediaTimeRangeType::Current);
-		const TRange<FTimespan> FullPlaybackRange = MediaPlayer->GetPlaybackTimeRange(EMediaTimeRangeType::Absolute);
-		// Make sure the playback range from movie scene is valid.
-		const TRange<FTimespan> ClampedRange = TRange<FTimespan>::Intersection(PlaybackRange, FullPlaybackRange);
-		if (CurrentPlaybackRange != ClampedRange)
-		{
-			MediaPlayer->SetPlaybackTimeRange(ClampedRange);
-		}
 
-		// Ensure we are seeking within the specified playback range (very precisely).
-		if (!bIsLooping)
-		{
-			MediaTime = FMath::Clamp(SeekOnOpenTime, ClampedRange.GetLowerBoundValue(), ClampedRange.GetUpperBoundValue());
-		}
-		else
-		{
-			// Loop is defined within the playback range.
-			const FTimespan OffsetTime = FMath::Max(SeekOnOpenTime - ClampedRange.GetLowerBoundValue(), FTimespan::Zero()); 
-			MediaTime = (OffsetTime % ClampedRange.Size<FTimespan>()) + ClampedRange.GetLowerBoundValue();
-		}
+	if (PlaybackParams.bIsLooping)
+	{
+		MediaTime = SeekOnOpenTime % Duration;
 	}
 	else
 	{
-		if (!bIsLooping)
-		{
-			MediaTime = FMath::Clamp(SeekOnOpenTime, FTimespan::Zero(), Duration - FTimespan::FromSeconds(0.001));
-		}
-		else
-		{
-			MediaTime = SeekOnOpenTime % Duration;
-		}
+		MediaTime = SeekOnOpenTime;
+	}
+
+	const FTimespan ClampTolerance = PlaybackParams.FrameDuration * 0.5f;
+
+	if (!PlaybackParams.SectionTimeRange.IsEmpty() && MediaPlayer->SupportsPlaybackTimeRange())
+	{
+		using namespace UE::MovieSceneMediaPlayerUtils;
+		const TRange<FTimespan> AdjustedRange = AdjustPlaybackTimeRange(PlaybackParams.SectionTimeRange, MediaPlayer, PlaybackParams.FrameDuration);
+		SetPlayerPlaybackTimeRange(MediaPlayer, AdjustedRange);
+
+		// Ensure we are seeking within the specified playback range.
+		MediaTime = FMath::Clamp(MediaTime, AdjustedRange.GetLowerBoundValue(), AdjustedRange.GetUpperBoundValue() - ClampTolerance);
+	}
+	else
+	{
+		MediaTime = FMath::Clamp(MediaTime, FTimespan::Zero(), Duration - ClampTolerance);
 	}
 
 	MediaPlayer->SetRate(0.0f);

@@ -15,6 +15,27 @@ class UMediaPlayer;
 class UMediaTexture;
 enum class EMediaEvent;
 
+/** Playback parameters to update the media player. */ 
+struct FMovieSceneMediaPlaybackParams
+{
+	/**
+	 * Indicate if player is looping from the corresponding media section parameter.
+	 * We need to store this here to have it in HandleMediaPlayerEvent.
+	 */
+	bool bIsLooping = false;
+
+	/**
+	 * If specified, this is the playback time range (in player's time) calculated from the section and sequencer.
+	 * We need to store this here to have it in HandleMediaPlayerEvent.
+	 */
+	TRange<FTimespan> SectionTimeRange;
+
+	/**
+	 * Sequencer frame duration used for range tolerance calculations.
+	 */
+	FTimespan FrameDuration;
+};
+
 /**
  * Persistent data that's stored for each currently evaluating section.
  */
@@ -58,8 +79,11 @@ public:
 	 */
 	UE_API void SeekOnOpen(FTimespan Time);
 
-	/** Set up this persistent data object. */
+	UE_DEPRECATED(5.6, "Use new Setup function with the playback parameters")
 	UE_API void Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex);
+	
+	/** Set up this persistent data object. */
+	UE_API void Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex, const FMovieSceneMediaPlaybackParams& InPlaybackParams);
 
 	/**
 	 * Called from FMovieSceneMediaSectionTemplate::Initialize.
@@ -78,18 +102,6 @@ public:
 	 * Stores if the aspect ratio has been set yet.
 	 */
 	bool bIsAspectRatioSet;
-
-	/**
-	 * Indicate if player is looping from the corresponding media section parameter.
-	 * We need to store this here to have it in HandleMediaPlayerEvent.
-	 */
-	bool bIsLooping = false;
-
-	/**
-	 * If specified, this is the playback range calculated from the section and sequencer.
-	 * We need to store this here to have it in HandleMediaPlayerEvent.
-	 */
-	TRange<FTimespan> PlaybackRange;
 
 private:
 	/**
@@ -136,6 +148,9 @@ private:
 
 	/** Owning Media Section. Used as persistent identifier for media player data. */
 	FObjectKey MediaSection;
+
+	/** Additional player parameters to set before the first seek. */
+	FMovieSceneMediaPlaybackParams PlaybackParams;
 };
 
 #undef UE_API
