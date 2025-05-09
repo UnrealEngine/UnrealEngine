@@ -30,6 +30,8 @@ public:
 
 private:
 
+	void AddParticleDataButtons(IDetailLayoutBuilder& DetailBuilder);
+
 	template<typename TStruct>
 	TSharedPtr<IPropertyHandle> AddExternalStructure(TStruct& CachedStruct, IDetailLayoutBuilder& DetailBuilder, FName CategoryName, const FText& InPropertyName);
 

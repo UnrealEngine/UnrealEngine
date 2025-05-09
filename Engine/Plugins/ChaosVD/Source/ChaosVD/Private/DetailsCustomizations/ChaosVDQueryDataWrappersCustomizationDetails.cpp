@@ -6,6 +6,7 @@
 #include "ChaosVDModule.h"
 #include "ChaosVDRecording.h"
 #include "ChaosVDScene.h"
+#include "ChaosVDSceneParticle.h"
 #include "CollisionQueryParams.h"
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
 #include "DetailsCustomizations/ChaosVDDetailsCustomizationUtils.h"
@@ -14,6 +15,7 @@
 #include "IDetailGroup.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
+#include "Widgets/SChaosVDEnumFlagsMenu.h"
 #include "Widgets/SChaosVDMainTab.h"
 #include "Widgets/SChaosVDWarningMessageBox.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -21,6 +23,45 @@
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
+
+namespace Chaos::VD::Utils::Private
+{
+	TSharedPtr<FChaosVDSceneParticle> GetParticleSceneFromCVDToolkitHost(const TWeakPtr<SChaosVDMainTab>& InCVDToolkitHost, int32 SolverID, int32 ParticleID)
+	{
+		TSharedPtr<SChaosVDMainTab> CVDToolkitHost = InCVDToolkitHost.Pin();
+		TSharedPtr<FChaosVDScene> CVDScene = CVDToolkitHost ? CVDToolkitHost->GetScene() : nullptr;
+		return CVDScene ? CVDScene->GetParticleInstance(SolverID, ParticleID) : nullptr;
+	}
+
+	FDetailWidgetRow& PopulateWidgetRowWithParticleName(FDetailWidgetRow& InOutWidgetRow, const FText& InParticleName)
+	{
+		InOutWidgetRow.NameContent()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			[ 
+				SNew(STextBlock)
+				.Text(LOCTEXT("OwningParticleName", "Owning Particle"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			[ 
+				SNew(STextBlock)
+				.Text(InParticleName)
+				.ToolTipText(InParticleName)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+		];
+
+		return InOutWidgetRow;
+	}
+}
 
 TSharedRef<IPropertyTypeCustomization> FChaosVDQueryDataWrappersCustomizationDetails::MakeInstance()
 {
@@ -49,13 +90,62 @@ void FChaosVDQueryDataWrappersCustomizationDetails::CustomizeChildren(TSharedRef
 	FChaosVDDetailsCustomizationUtils::HideInvalidCVDDataWrapperProperties(Handles);
 }
 
-TSharedRef<IDetailCustomization> FChaosVDQueryVisitDataCustomization::MakeInstance()
+FChaosVDQueryVisitDataCustomization::FChaosVDQueryVisitDataCustomization(const TWeakPtr<SChaosVDMainTab>& InMainTab) : MainTabWeakPtr(InMainTab)
 {
-	return MakeShareable( new FChaosVDQueryVisitDataCustomization );
+}
+
+TSharedRef<IDetailCustomization> FChaosVDQueryVisitDataCustomization::MakeInstance(TWeakPtr<SChaosVDMainTab> MainTab)
+{
+	return MakeShareable( new FChaosVDQueryVisitDataCustomization(MainTab) );
+}
+
+
+void FChaosVDQueryVisitDataCustomization::ReplaceParticleIndexWithParticleName(IDetailLayoutBuilder& DetailBuilder)
+{
+	TArray<TSharedPtr<FStructOnScope>> StructsCustomized;	
+	DetailBuilder.GetStructsBeingCustomized(StructsCustomized);
+
+	if (StructsCustomized.IsEmpty())
+	{
+		return;
+	}
+
+	if (!ensure(StructsCustomized.Num() == 1))
+	{
+		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Multiple struct selection is not supported yet. The first one will be customized"), __func__);
+		return;
+	}
+		
+	const TSharedPtr<FStructOnScope>& StructScope = StructsCustomized[0];
+
+	if (!StructScope || StructScope->GetStruct() != FChaosVDQueryVisitStep::StaticStruct())
+	{
+		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] attempted to customize an invalid struct "), __func__);
+	}
+		
+	const FChaosVDQueryVisitStep* SQVisitData = reinterpret_cast<const FChaosVDQueryVisitStep*>(StructScope->GetStructMemory());
+
+	using namespace Chaos::VD::Utils::Private;
+	TSharedPtr<FChaosVDSceneParticle> SceneParticle = GetParticleSceneFromCVDToolkitHost(MainTabWeakPtr, SQVisitData->SolverID_Editor, SQVisitData->ParticleIndex);
+	if (!SceneParticle)
+	{
+		return;
+	}
+
+	TSharedRef<IPropertyHandle> ParticleIndexPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(FChaosVDQueryVisitStep, ParticleIndex));
+		
+	if (IDetailPropertyRow* ParticleIndexPropertyRow = DetailBuilder.EditDefaultProperty(ParticleIndexPropertyHandle))
+	{
+		const FText ParticleNameAsText = FText::FromString(SceneParticle->GetDisplayName());
+		PopulateWidgetRowWithParticleName(ParticleIndexPropertyRow->CustomWidget(), ParticleNameAsText);
+	}
 }
 
 void FChaosVDQueryVisitDataCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
+
+	ReplaceParticleIndexWithParticleName(DetailBuilder);
+
 	TArray<TSharedRef<IPropertyHandle>> PotentialPropertiesToHide;
 	
 	constexpr int32 PropertiesToEvaluateNum = 2;
@@ -67,9 +157,71 @@ void FChaosVDQueryVisitDataCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	FChaosVDDetailsCustomizationUtils::HideInvalidCVDDataWrapperProperties(PotentialPropertiesToHide, DetailBuilder);
 }
 
+TSharedRef<IPropertyTypeCustomization> FChaosVDQueryVisitDataPropertyCustomization::MakeInstance(TWeakPtr<SChaosVDMainTab> MainTab)
+{
+	return MakeShareable( new FChaosVDQueryVisitDataPropertyCustomization(MainTab) );
+}
+
+void FChaosVDQueryVisitDataPropertyCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow,
+	IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	HeaderRow.NameContent()
+	[
+		StructPropertyHandle->CreatePropertyNameWidget()
+	];
+
+	HeaderRow.ValueContent()
+	[
+		StructPropertyHandle->CreatePropertyValueWidget()
+	];
+}
+
+void FChaosVDQueryVisitDataPropertyCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle,
+                                                                    IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
+{
+	FChaosVDDetailsPropertyDataHandle<FChaosVDQueryVisitStep> StructPropertyDataHandle(StructPropertyHandle);
+
+	FChaosVDQueryVisitStep* SQVisitDataBeingCustomized = StructPropertyDataHandle.GetDataInstance();
+	if (!SQVisitDataBeingCustomized)
+	{
+		return;
+	}
+
+	using namespace Chaos::VD::Utils::Private;
+	TSharedPtr<FChaosVDSceneParticle> SceneParticle = GetParticleSceneFromCVDToolkitHost(MainTabWeakPtr, SQVisitDataBeingCustomized->SolverID_Editor, SQVisitDataBeingCustomized->ParticleIndex);
+	if (!SceneParticle)
+	{
+		return;
+	}
+
+	uint32 NumChild = 0;
+	StructPropertyHandle->GetNumChildren(NumChild);
+
+	for (uint32 PropIndex = 0; PropIndex < NumChild; PropIndex++)
+	{
+		TSharedPtr<IPropertyHandle> InnerPropHandle = StructPropertyHandle->GetChildHandle(PropIndex);
+
+		if (!InnerPropHandle)
+		{
+			continue;
+		}
+
+		if (InnerPropHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FChaosVDQueryVisitStep, ParticleIndex))
+		{
+			const FText ParticleNameAsText = FText::FromString(SceneParticle->GetDisplayName());
+			const FText SearchText = FText::AsCultureInvariant(TEXT("Owning Particle"));
+			PopulateWidgetRowWithParticleName(StructBuilder.AddCustomRow(SearchText), ParticleNameAsText);
+		}
+		else
+		{
+			StructBuilder.AddProperty(InnerPropHandle.ToSharedRef());
+		}
+	}
+}
+
 TSharedRef<IDetailCustomization> FChaosVDQueryDataWrapperCustomization::MakeInstance()
 {
-	return MakeShareable( new FChaosVDQueryVisitDataCustomization );
+	return MakeShareable( new FChaosVDQueryDataWrapperCustomization );
 }
 
 void FChaosVDQueryDataWrapperCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)

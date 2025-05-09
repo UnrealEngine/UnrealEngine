@@ -277,6 +277,21 @@ struct TStructOpsTypeTraits<FChaosVDQueryFastData> : public TStructOpsTypeTraits
 	};
 };
 
+/** Possible results from a scene query */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EChaosVDSQHitFlags : uint16
+{
+	None =			0,
+	Position =		1 << 0,
+	Normal =		1 << 1,
+	Distance =		1 << 2,
+	UV =			1 << 3,
+	MTD =			1 << 9,
+	FaceIndex =		1 << 10
+};
+
+ENUM_CLASS_FLAGS(EChaosVDSQHitFlags)
+
 USTRUCT()
 struct FChaosVDQueryHitData : public FChaosVDWrapperDataBase
 {
@@ -290,7 +305,7 @@ struct FChaosVDQueryHitData : public FChaosVDWrapperDataBase
 	UPROPERTY(VisibleAnywhere, Category=QueryData)
 	int32 FaceIdx = INDEX_NONE;
 
-	UPROPERTY(VisibleAnywhere, Category=QueryData)
+	UPROPERTY(VisibleAnywhere, Category=QueryData, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVDRuntime.EChaosVDSQHitFlags"))
 	uint16 Flags = 0;
 
 	UPROPERTY(VisibleAnywhere, Category=QueryData)
@@ -378,8 +393,13 @@ struct FChaosVDQueryVisitStep : public FChaosVDWrapperDataBase
 	UPROPERTY(VisibleAnywhere, Category="SQ Visit Data")
 	FChaosVDQueryHitData HitData;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category="SQ Visit Data")
 	EChaosVDSQVisitRejectReason RejectReason = EChaosVDSQVisitRejectReason::None;
+
+	/** Cached solver id property populated and used during playback of an already loaded file .
+	 * This should not be serialized
+	 */
+	int32 SolverID_Editor = INDEX_NONE;
 };
 
 inline FArchive& operator<<(FArchive& Ar, FChaosVDQueryVisitStep& Data)

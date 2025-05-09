@@ -56,7 +56,6 @@ protected:
 	void HandleQueryStepSelectionUpdated(int32 NewStepIndex);
 	
 	FText GetQueryBeingInspectedTag() const;
-	FText GetSelectParticleText() const;
 	FText GetSQVisitsStepsText() const;
 	
 	FReply SelectParticleForCurrentQueryData() const;

@@ -24,12 +24,36 @@ class FChaosVDQueryDataWrappersCustomizationDetails : public IPropertyTypeCustom
 class FChaosVDQueryVisitDataCustomization : public IDetailCustomization
 {
 public:
-	FChaosVDQueryVisitDataCustomization(){};
-	virtual ~FChaosVDQueryVisitDataCustomization() override {};
+	FChaosVDQueryVisitDataCustomization(const TWeakPtr<SChaosVDMainTab>& InMainTab);
 
-	static TSharedRef<IDetailCustomization> MakeInstance();
+	virtual ~FChaosVDQueryVisitDataCustomization() override {}
+
+	static TSharedRef<IDetailCustomization> MakeInstance(TWeakPtr<SChaosVDMainTab> MainTab);
+	void ReplaceParticleIndexWithParticleName(IDetailLayoutBuilder& DetailBuilder);
 
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+
+protected:
+	TWeakPtr<SChaosVDMainTab> MainTabWeakPtr = nullptr;
+};
+
+/** Custom property details for the ChaosVD SQ Visit Data struct */
+class FChaosVDQueryVisitDataPropertyCustomization : public IPropertyTypeCustomization
+{
+public:
+	FChaosVDQueryVisitDataPropertyCustomization(const TWeakPtr<SChaosVDMainTab>& InMainTab) : MainTabWeakPtr(InMainTab)
+	{
+	}
+
+	virtual ~FChaosVDQueryVisitDataPropertyCustomization() override {}
+
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance(TWeakPtr<SChaosVDMainTab> MainTab);
+
+	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+
+protected:
+	TWeakPtr<SChaosVDMainTab> MainTabWeakPtr = nullptr;
 };
 
 /** Custom details panel for the ChaosVD SQ Data Wrapper struct */

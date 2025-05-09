@@ -44,6 +44,28 @@ TSharedRef<IDetailCustomization> FChaosVDSceneParticleCustomization::MakeInstanc
 	return MakeShared<FChaosVDSceneParticleCustomization>(InMainTab);
 }
 
+
+void FChaosVDSceneParticleCustomization::AddParticleDataButtons(IDetailLayoutBuilder& DetailBuilder)
+{
+	IDetailCategoryBuilder& ParticleDataCategoryBuilder = DetailBuilder.EditCategory(ParticleDataCategoryName);
+
+	ParticleDataCategoryBuilder.AddCustomRow(FText::GetEmpty()).
+	                            WholeRowContent()
+	[
+		GenerateOpenInNewDetailsPanelButton().ToSharedRef()
+	];
+
+	const FText CollisionDataRowLabel = LOCTEXT("ParticleCollisionData", "Particle Collision Data");
+	IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory("CollisionData", CollisionDataRowLabel);
+
+	CategoryBuilder.AddCustomRow(CollisionDataRowLabel).
+	                WholeRowContent()
+	[
+		GenerateShowCollisionDataButton().ToSharedRef()
+	];
+}
+
+
 void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	FChaosVDDetailsCustomizationUtils::HideAllCategories(DetailBuilder, AllowedCategories);
@@ -100,10 +122,19 @@ void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			if (TSharedPtr<FChaosVDInstancedMeshData> SelectedGeometryInstance = SelectedParticleInstance->GetSelectedMeshInstance().Pin())
 			{
 				InspectedDataPropertyHandlePtr = AddExternalStructure(CachedGeometryDataInstanceCopy, DetailBuilder, GeometryCategoryName, LOCTEXT("GeometryShapeDataStructName", "Geometry Shape Data"));
+
+				IDetailCategoryBuilder& ParticleDataCategoryBuilder = DetailBuilder.EditCategory(GeometryCategoryName);
+
+				ParticleDataCategoryBuilder.AddCustomRow(FText::GetEmpty()).
+											WholeRowContent()
+				[
+					GenerateOpenInNewDetailsPanelButton().ToSharedRef()
+				];
 			}
 			else
 			{
 				InspectedDataPropertyHandlePtr = AddExternalStructure(CachedParticleData, DetailBuilder, ParticleDataCategoryName, LOCTEXT("ParticleDataStructName", "Particle Data"));
+				AddParticleDataButtons(DetailBuilder);
 			}
 
 			if (InspectedDataPropertyHandlePtr)
@@ -111,23 +142,6 @@ void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 				TSharedRef<IPropertyHandle> InspectedDataPropertyHandleRef = InspectedDataPropertyHandlePtr.ToSharedRef();
 				FChaosVDDetailsCustomizationUtils::HideInvalidCVDDataWrapperProperties({&InspectedDataPropertyHandleRef, 1}, DetailBuilder);
 			}
-
-			IDetailCategoryBuilder& ParticleDataCategoryBuilder = DetailBuilder.EditCategory(ParticleDataCategoryName);
-
-			ParticleDataCategoryBuilder.AddCustomRow(FText::GetEmpty()).
-			WholeRowContent()
-			[
-				GenerateOpenInNewDetailsPanelButton().ToSharedRef()
-			];
-
-			const FText CollisionDataRowLabel = LOCTEXT("ParticleCollisionData", "Particle Collision Data");
-			IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory("CollisionData", CollisionDataRowLabel);
-			
-			CategoryBuilder.AddCustomRow(CollisionDataRowLabel).
-			WholeRowContent()
-			[
-				GenerateShowCollisionDataButton().ToSharedRef()
-			];
 		}
 	}
 	else

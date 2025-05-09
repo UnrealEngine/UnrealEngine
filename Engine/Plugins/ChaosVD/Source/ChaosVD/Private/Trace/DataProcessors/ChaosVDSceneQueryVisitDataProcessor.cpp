@@ -36,13 +36,15 @@ bool FChaosVDSceneQueryVisitDataProcessor::ProcessRawData(const TArray<uint8>& I
 					TSharedPtr<FChaosVDQueryDataWrapper> QueryDataPtr = *QueryDataPtrPtr;
 					if (QueryDataPtrPtr->IsValid())
 					{
-						//TODO: There is an existing issue where CVD is recording garbage data for the Hit Face Normalif the query is a line trace.
+						//TODO: There is an existing issue where CVD is recording garbage data for the Hit Face Normal if the query is a line trace.
 						// That value is not used in line traces, so for now just clear it out until we can implement a better solution
 						// where we include any post-processing done on the hit data during the HitConversion step.
 						if (QueryDataPtr->Type == EChaosVDSceneQueryType::RayCast)
 						{
 							VisitStepData.HitData.FaceNormal = FVector::ZeroVector;
 						}
+						
+						VisitStepData.SolverID_Editor = QueryDataPtr->WorldSolverID;
 
 						if (VisitStepData.HitData.HasValidData())
 						{
