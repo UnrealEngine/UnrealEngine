@@ -692,10 +692,14 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 
 		for (EFaceTextureType TextureType : TexturesToRemove)
 		{
-			UTexture2D* TextureToRemove = GeneratedAssets.SynthesizedFaceTextures[TextureType];
-			GeneratedAssets.RemoveAssetMetadata(TextureToRemove);
-			GeneratedAssets.SynthesizedFaceTextures.Remove(TextureType);
-			TextureToRemove->MarkAsGarbage();
+			// Maps may have been removed already
+			if (GeneratedAssets.SynthesizedFaceTextures.Contains(TextureType))
+			{
+				UTexture2D* TextureToRemove = GeneratedAssets.SynthesizedFaceTextures[TextureType];
+				GeneratedAssets.RemoveAssetMetadata(TextureToRemove);
+				GeneratedAssets.SynthesizedFaceTextures.Remove(TextureType);
+				TextureToRemove->MarkAsGarbage();
+			}
 		}
 
 		// Apply the animated maps to the baked materials
