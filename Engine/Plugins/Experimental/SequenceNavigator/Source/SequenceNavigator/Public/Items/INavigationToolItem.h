@@ -227,12 +227,13 @@ public:
 	virtual FNavigationToolItemPtr GetParent() const = 0;
 
 	/** Gets the list of all parents up the tree from this Item */
-	virtual TSet<FNavigationToolItemPtr> GetParents() const
+	virtual TSet<FNavigationToolItemPtr> GetParents(const bool bInIncludeRoot = false) const
 	{
 		TSet<FNavigationToolItemPtr> OutParents;
 
 		FNavigationToolItemPtr CurrentParent = GetParent();
-		while (CurrentParent.IsValid())
+		while (CurrentParent.IsValid()
+			&& (bInIncludeRoot || CurrentParent->GetItemId() != FNavigationToolItemId::RootId))
 		{
 			OutParents.Add(CurrentParent);
 
