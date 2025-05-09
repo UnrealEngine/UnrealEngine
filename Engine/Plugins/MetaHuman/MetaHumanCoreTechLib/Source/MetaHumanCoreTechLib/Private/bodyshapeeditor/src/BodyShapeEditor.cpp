@@ -1450,10 +1450,10 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         	{
         		archive(state->m->TargetMeasurements);
         		// We cant be sure if indices will be respected in newer version of model, hopefully by then everyone will migrate to 0.4.5
-        		if (m->ModelVersion != "0.4.5")
-        		{
-        			state->m->TargetMeasurements.clear();
-        		}
+        	    if (m->ModelVersion != "0.4.5" && m->ModelVersion != "0.4.6")
+        	    {
+        	        state->m->TargetMeasurements.clear();
+        	    }
         	}
         	
             DeserializeEigenMatrix(archive, InputStream, state->m->VertexDeltas);
@@ -1767,6 +1767,24 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
 
     State.m->GuiControls = symToGuiMat * symControls;
     State.m->RawControls = m->rigLogic->EvaluateRawControls(DiffData<float>(State.m->GuiControls)).Value();
+	const auto& rawControls = State.m->RawControls;
+	const float rawMean = rawControls.mean();
+	const float rawStdDev = std::sqrt((rawControls.array() - rawMean).square().sum() / rawControls.size());
+    for (int i = 0; i < State.m->RawControls.size(); ++i)
+    {
+        if (m->rigLogic->RawControlNames()[i].starts_with("local_groin"))
+        {
+            auto& groinControl = State.m->RawControls[i];
+            if (groinControl < rawMean - 2 * rawStdDev)
+            {
+                groinControl = rawMean - 2 * rawStdDev;
+            }
+            else if (groinControl > rawMean + 2 * rawStdDev)
+            {
+                groinControl = rawMean + 2 * rawStdDev;
+            }
+        }
+    }
     UpdateGuiFromRawControls(State);
     UpdateState(State);
 }
