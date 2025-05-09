@@ -143,7 +143,7 @@ void SAssetNamingPanel::Construct(const FArguments& InArgs)
 								.Padding(0.0f, 0.0f, 0.0f, 16.0f)
 								[
 									SNew(STextBlock)
-										.Text(LOCTEXT("AssetNamingInfoText", "For each asset class, you can set a prefix for the editor to assign automatically to the names of newly created assets. This helps keep asset names consistent across your project."))
+										.Text(LOCTEXT("AssetNamingInfoText", "For each asset class, you can set a name to be used automatically for newly created assets. This helps keep asset names consistent across your project."))
 										.AutoWrapText(true)
 								]
 

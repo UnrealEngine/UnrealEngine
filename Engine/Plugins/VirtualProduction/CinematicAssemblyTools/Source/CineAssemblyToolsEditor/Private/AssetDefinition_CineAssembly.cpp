@@ -47,7 +47,7 @@ TSoftClassPtr<> UAssetDefinition_CineAssembly::GetAssetClass() const
 
 FLinearColor UAssetDefinition_CineAssembly::GetAssetColor() const
 {
-	return FColor(172, 35, 85);
+	return FColor(229, 45, 113);
 }
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_CineAssembly::GetAssetCategories() const
