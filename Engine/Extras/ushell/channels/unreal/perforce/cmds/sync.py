@@ -232,7 +232,7 @@ class Sync(_SyncBase):
         if sync_cl == "have":
             sync_cl = self._get_have_cl()
 
-        sync_cl = int(sync_cl or 0)
+        sync_cl = int(sync_cl or -1)
         if sync_cl < 0:
             sync_cl = int(P4.changes(self._branch_root + "...", m=1).change)
 
