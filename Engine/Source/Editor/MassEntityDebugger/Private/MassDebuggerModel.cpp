@@ -316,6 +316,22 @@ int32 FMassDebuggerArchetypeData::GetTotalBitsUsedCount() const
 }
 
 //----------------------------------------------------------------------//
+// FMassDebuggerFragmentData
+//----------------------------------------------------------------------//
+FMassDebuggerFragmentData::FMassDebuggerFragmentData(TNotNull<const UScriptStruct*> InFragment)
+	: Fragment(InFragment)
+{
+	if (Fragment.IsValid())
+	{
+		Name = Fragment.Pin()->GetDisplayNameText();
+	}
+	else
+	{
+		Name = LOCTEXT("Invalid", "Invalid");
+	}
+}
+
+//----------------------------------------------------------------------//
 // FMassDebuggerProcessingGraphNode
 //----------------------------------------------------------------------//
 FMassDebuggerProcessingGraphNode::FMassDebuggerProcessingGraphNode(const TSharedPtr<FMassDebuggerProcessorData>& InProcessorData, const UMassCompositeProcessor::FDependencyNode& InProcessorNode)
@@ -336,7 +352,7 @@ FText FMassDebuggerProcessingGraphNode::GetLabel() const
 		return FText::FromString(ProcessorData->Label);
 	}
 
-	return LOCTEXT("InvalidProcessor", "Invalid");
+	return LOCTEXT("Invalid", "Invalid");
 }
 
 //----------------------------------------------------------------------//
@@ -439,6 +455,7 @@ void FMassDebuggerModel::RefreshAll()
 		TArray<TNotNull<const UMassCompositeProcessor*>> CompositeProcessors;
 		CacheProcessorsData(TransientArchetypesMap, CompositeProcessors);
 		CacheProcessingGraphs(CompositeProcessors);
+		CacheFragmentData();
 
 		ClearArchetypeSelection();
 
@@ -608,6 +625,67 @@ void FMassDebuggerModel::CacheProcessingGraphs(TConstArrayView<TNotNull<const UM
 	}
 }
 
+void FMassDebuggerModel::CacheFragmentData()
+{
+	CachedFragmentData.Reset();
+
+#if WITH_MASSENTITY_DEBUG
+	TMap<const UScriptStruct*, TSharedPtr<FMassDebuggerFragmentData>> TempFragmentDataMap;
+
+	for (const TWeakObjectPtr<const UScriptStruct>& WeakStruct : FMassFragmentBitSet::DebugGetAllStructTypes())
+	{
+		if (WeakStruct.IsValid())
+		{
+			TempFragmentDataMap.Add(WeakStruct.Get(), MakeShared<FMassDebuggerFragmentData>(WeakStruct.Get()));
+		}
+	}
+
+	if (IsCurrentEnvironmentValid())
+	{
+		const FMassEntityManager& EntityManager = *Environment->GetEntityManager();
+		EntityManager.ForEachArchetype(0, TNumericLimits<int32>::Max(), [this, &TempFragmentDataMap](const FMassEntityManager& EntityManager, const FMassArchetypeHandle& ArchetypeHandle)
+		{
+			const int32 NumEntitiesInArchetype = EntityManager.DebugGetArchetypeEntitiesCount(ArchetypeHandle);
+
+			EntityManager.ForEachArchetypeFragmentType(ArchetypeHandle, [this, &TempFragmentDataMap, &ArchetypeHandle, NumEntitiesInArchetype](const UScriptStruct* FragmentStruct)
+			{
+				if (FragmentStruct)
+				{
+					TSharedPtr<FMassDebuggerFragmentData>* FragmentEntry = TempFragmentDataMap.Find(FragmentStruct);
+
+					if (FragmentEntry && (*FragmentEntry))
+					{
+						(*FragmentEntry)->Archetypes.AddUnique(ArchetypeHandle);
+						(*FragmentEntry)->NumEntities += NumEntitiesInArchetype;
+					}
+				}
+			});
+		});
+	}
+
+	CachedFragmentData.Reserve(TempFragmentDataMap.Num());
+	for (auto const& [FragmentStruct, FragmentData] : TempFragmentDataMap)
+	{
+		CachedFragmentData.Add(FragmentData);
+	}
+
+	if (IsCurrentEnvironmentValid())
+	{
+		TWeakPtr<const FMassEntityManager> EntityManager = Environment->GetEntityManager().ToWeakPtr();
+		for (TSharedPtr<FMassDebuggerFragmentData>& FragmentData : CachedFragmentData)
+		{
+			FragmentData->EntityManager = EntityManager;
+		}
+	}
+
+	static auto SortPredicate = [](const TSharedPtr<FMassDebuggerFragmentData>& A, const TSharedPtr<FMassDebuggerFragmentData>& B)
+	{
+		return A->Name.CompareTo(B->Name) <= 0;
+	};
+	CachedFragmentData.Sort(SortPredicate);
+#endif
+}
+
 void FMassDebuggerModel::CacheArchetypesData(TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& OutTransientArchetypesMap)
 {
 	CachedAllArchetypes.Reset();
@@ -717,7 +795,10 @@ void FMassDebuggerModel::MarkAsStale()
 
 bool FMassDebuggerModel::IsStale() const 
 { 
-	return Environment.IsValid() == false || (Environment->NeedsValidWorld() == true && Environment->IsWorldValid() == false);
+	return Environment.IsValid() == false
+		|| Environment->EntityManager.IsValid() == false
+		|| FMassDebugger::IsEntityManagerInitialized(*Environment->EntityManager.Pin()) == false
+		|| (Environment->NeedsValidWorld() == true && Environment->IsWorldValid() == false);
 }
 
 const TSharedPtr<FMassDebuggerProcessorData>& FMassDebuggerModel::GetProcessorDataChecked(const UMassProcessor& Processor) const

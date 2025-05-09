@@ -10,6 +10,7 @@
 #include "MassProcessor.h"
 #include "Misc/SpinLock.h"
 #include "Logging/TokenizedMessage.h"
+#include "UObject/ObjectKey.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "StructUtils/InstancedStruct.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -143,13 +144,13 @@ struct FMassDebugger
 		TWeakPtr<const FMassEntityManager> EntityManager;
 		TMap<FName, UE::Mass::Debug::FProcessorProviderFunction> ProcessorProviders;
 		FMassEntityHandle SelectedEntity;
-		// js@todo HighlightedEntity will be used to actually highlight the entity (arrow at transform, etc) in the near future
 		FMassEntityHandle HighlightedEntity;
 
 		bool bHasBreakpoint = false;
 
-		TMultiMap<const UMassProcessor*, FMassEntityHandle> ProcessorBreakpoints;
-		TMultiMap<const UScriptStruct*, FMassEntityHandle> FragmentWriteBreakpoints;
+		TMultiMap<TObjectKey<const UMassProcessor>, FMassEntityHandle> ProcessorBreakpoints;
+		TMultiMap<TObjectKey<const UScriptStruct>, FMassEntityHandle> FragmentWriteBreakpoints;
+		TSet<TObjectKey<const UScriptStruct>> SelectedEntityFragmentWriteBreakpoints;
 
 #if UE_MASS_TRACE_ENABLED
 		FDelegateHandle TraceStartedDelegateHandle;
@@ -241,6 +242,13 @@ struct FMassDebugger
 	 */
 	static MASSENTITY_API int32 RegisterEntityManager(FMassEntityManager& EntityManager);
 	static MASSENTITY_API void UnregisterEntityManager(FMassEntityManager& EntityManager);
+	
+	/**
+	 * Confirms that the initialization state of the EntityManager is Initialized.
+	 * @return true if EntityManager is initialized, false otherwise
+	 */
+	static MASSENTITY_API bool IsEntityManagerInitialized(const FMassEntityManager& EntityManager);
+
 	/**
 	 * Registers the given ProviderFunction with the existing FEnvironment associated with the provided EntityManager.
 	 * If one doesn't exist yet, it will be created (i.e. will automatically call RegisterEntityManager() with the provided EntityManager).
@@ -287,7 +295,17 @@ struct FMassDebugger
 	/**
 	 * Sets a break to be triggered for a processor that's about to write a given fragment on an entity.
 	 */
-	static MASSENTITY_API void SetFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	static MASSENTITY_API void SetFragmentWriteBreakpoint(const FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> FragmentType, FMassEntityHandle Entity);
+
+	/**
+	 * Sets or removes a break before a write to a given fragment on whichever entity is selected at the time.
+	 */
+	static MASSENTITY_API void ToggleFragmentWriteBreakForSelectedEntity(const FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> FragmentType);
+
+	/**
+	 * Returns if a break fragment write break is set for the selected entity.
+	 */
+	static MASSENTITY_API bool IsFragmentWriteBreakForSelectedEntitySet(const FMassEntityManager& EntityManager, TNotNull<const UScriptStruct*> FragmentType);
 
 	/**
 	 * Clears a breakpoint triggered on processor execute for an entity.
@@ -372,7 +390,8 @@ private:
 	static MASSENTITY_API TMap<FName, const UScriptStruct*> FragmentsByName;
 
 	static MASSENTITY_API void UpdateHasBreakpoint();
-	static MASSENTITY_API FEnvironment& GetActiveEnvironment(const FMassEntityManager& EntityManager);
+	static MASSENTITY_API FEnvironment& GetActiveEnvironmentChecked(const FMassEntityManager& EntityManager);
+	static MASSENTITY_API FEnvironment* GetActiveEnvironment(const FMassEntityManager& EntityManager);
 };
 
 #else

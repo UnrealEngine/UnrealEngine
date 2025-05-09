@@ -6,6 +6,7 @@
 #include "SMassProcessingView.h"
 #include "SMassArchetypesView.h"
 #include "SMassEntitiesView.h"
+#include "SMassFragmentsView.h"
 #include "MassDebuggerModel.h"
 #include "Engine/Engine.h"
 #include "CoreGlobals.h"
@@ -32,12 +33,13 @@ void FMassDebuggerCommands::RegisterCommands()
 
 namespace UE::Mass::Debugger::Private
 {
-	const FName ToolbarTabId("Toolbar");
-	const FName BreakpointsTabId("Breakpoints");
-	const FName ProcessorsTabId("Processors");
-	const FName ProcessingGraphTabId("Processing Graphs");
-	const FName ArchetypesTabId("Archetypes");
-	const FName EntitiesTabId("Entities");
+	const FLazyName ToolbarTabId("Toolbar");
+	const FLazyName BreakpointsTabId("Breakpoints");
+	const FLazyName ProcessorsTabId("Processors");
+	const FLazyName ProcessingGraphTabId("Processing Graphs");
+	const FLazyName FragmentsTabId("Fragments");
+	const FLazyName ArchetypesTabId("Archetypes");
+	const FLazyName EntitiesTabId("Entities");
 
 	bool IsSupportedWorldType(const EWorldType::Type WorldType)
 	{
@@ -93,6 +95,10 @@ void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 
 	TabManager->RegisterTabSpawner(ProcessingGraphTabId, FOnSpawnTab::CreateRaw(this, &SMassDebugger::SpawnProcessingTab))
 		.SetDisplayName(LOCTEXT("ProcessingTabTitle", "Processing Graphs"))
+		.SetGroup(AppMenuGroup);
+
+	TabManager->RegisterTabSpawner(FragmentsTabId, FOnSpawnTab::CreateRaw(this, &SMassDebugger::SpawnFragmentsTab))
+		.SetDisplayName(LOCTEXT("FragmentsTabTitle", "Fragments"))
 		.SetGroup(AppMenuGroup);
 
 	TabManager->RegisterTabSpawner(ArchetypesTabId, FOnSpawnTab::CreateRaw(this, &SMassDebugger::SpawnArchetypesTab))
@@ -159,13 +165,14 @@ TSharedRef<FTabManager::FLayout> SMassDebugger::CreateDefaultLayout()
 						FTabManager::NewStack()
 						->AddTab(ProcessorsTabId, ETabState::OpenedTab)
 						->AddTab(ProcessingGraphTabId, ETabState::OpenedTab)
-						->SetForegroundTab(ProcessorsTabId)
+						->AddTab(FragmentsTabId, ETabState::OpenedTab)
+						->SetForegroundTab(ProcessorsTabId.Resolve())
 					)
 					->Split
 					(
 						FTabManager::NewStack()
 						->AddTab(BreakpointsTabId, ETabState::OpenedTab)
-						->SetForegroundTab(BreakpointsTabId)
+						->SetForegroundTab(BreakpointsTabId.Resolve())
 					)
 				)
 				->Split
@@ -173,7 +180,7 @@ TSharedRef<FTabManager::FLayout> SMassDebugger::CreateDefaultLayout()
 					FTabManager::NewStack()
 					->AddTab(ArchetypesTabId, ETabState::OpenedTab)
 					->AddTab(EntitiesTabId, ETabState::OpenedTab)
-					->SetForegroundTab(ArchetypesTabId)
+					->SetForegroundTab(ArchetypesTabId.Resolve())
 				)
 			)
 		);
@@ -244,6 +251,7 @@ TSharedRef<SWidget> SMassDebugger::GenerateWindowMenu()
 	FUIAction ProcessorsUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowProcessorView));
 	FUIAction ArchetypesUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowArchetypesView));
 	FUIAction ProcessingGraphsUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowProcessingGraphsView));
+	FUIAction FragmentsUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowFragmentsView));
 	FUIAction BreakpointsUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowBreakpointsView));
 	FUIAction EntitesUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ShowEntitesView));
 	FUIAction ResetLayoutUIAction(FExecuteAction::CreateSP(this, &SMassDebugger::ResetLayout));
@@ -252,6 +260,7 @@ TSharedRef<SWidget> SMassDebugger::GenerateWindowMenu()
 	MenuBuilder.AddMenuEntry(LOCTEXT("ProcessorsTabLabel", "Processors"), LOCTEXT("ProcessorsTabTooltip", "Show Processors Tab"), FSlateIcon(), ProcessorsUIAction);
 	MenuBuilder.AddMenuEntry(LOCTEXT("ArchetypesTabLabel", "Archetypes"), LOCTEXT("ArchtypesTabTooltip", "Show Archtypes Tab"), FSlateIcon(), ArchetypesUIAction);
 	MenuBuilder.AddMenuEntry(LOCTEXT("ProcessingGraphsTabLabel", "Processing Graphs"), LOCTEXT("ProcessingGraphsTabTooltip", "Show Processing Graphs Tab"), FSlateIcon(), ProcessingGraphsUIAction);
+	MenuBuilder.AddMenuEntry(LOCTEXT("FragmentsTabLabel", "Fragments"), LOCTEXT("FragmentsTabTooltip", "Show Fragments"), FSlateIcon(), FragmentsUIAction);
 	MenuBuilder.AddMenuEntry(LOCTEXT("BreakpointsTabLabel", "Breakpoints"), LOCTEXT("BreakpointsTabTooltip", "Show Breakpoints Tab"), FSlateIcon(), BreakpointsUIAction);
 	MenuBuilder.AddMenuEntry(LOCTEXT("EntitiesTabLabel", "Entities"), LOCTEXT("EntitiesTabTooltip", "Show Entities Tab"), FSlateIcon(), EntitesUIAction);
 	MenuBuilder.AddSeparator();
@@ -382,6 +391,17 @@ TSharedRef<SDockTab> SMassDebugger::SpawnProcessingTab(const FSpawnTabArgs& Args
 	return MajorTab;
 }
 
+TSharedRef<SDockTab> SMassDebugger::SpawnFragmentsTab(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> MajorTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab);
+
+	TSharedPtr<SWidget> TabContent = SNew(UE::MassDebugger::FragmentsView::SFragmentsView, DebuggerModel);
+	MajorTab->SetContent(TabContent.ToSharedRef());
+
+	return MajorTab;
+}
+
 TSharedRef<SDockTab> SMassDebugger::SpawnArchetypesTab(const FSpawnTabArgs& Args)
 {
 	const TSharedRef<SDockTab> MajorTab = SNew(SDockTab)
@@ -432,27 +452,32 @@ void SMassDebugger::RefreshData()
 
 void SMassDebugger::ShowProcessorView() const
 {
-	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::ProcessorsTabId);
+	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::ProcessorsTabId.Resolve());
 }
 
 void SMassDebugger::ShowArchetypesView() const
 {
-	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::ArchetypesTabId);
+	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::ArchetypesTabId.Resolve());
 }
 
 void SMassDebugger::ShowBreakpointsView() const
 {
-	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::BreakpointsTabId);
+	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::BreakpointsTabId.Resolve());
 }
 
 void SMassDebugger::ShowProcessingGraphsView() const
 {
-	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::ProcessingGraphTabId);
+	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::ProcessingGraphTabId.Resolve());
+}
+
+void SMassDebugger::ShowFragmentsView() const
+{
+	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::FragmentsTabId.Resolve());
 }
 
 void SMassDebugger::ShowEntitesView() const
 {
-	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::EntitiesTabId);
+	TabManager->TryInvokeTab(UE::Mass::Debugger::Private::EntitiesTabId.Resolve());
 }
 
 void SMassDebugger::ResetLayout()

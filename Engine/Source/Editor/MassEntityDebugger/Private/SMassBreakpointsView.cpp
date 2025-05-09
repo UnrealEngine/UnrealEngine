@@ -69,13 +69,26 @@ void SMassBreakpointsView::RefreshBreakpoints()
 			return;
 		}
 
-		TMultiMap<const UScriptStruct*, FMassEntityHandle>::TIterator FragmentIterator = Env->FragmentWriteBreakpoints.CreateIterator();
+		TMultiMap<TObjectKey<const UScriptStruct>, FMassEntityHandle>::TIterator FragmentIterator = Env->FragmentWriteBreakpoints.CreateIterator();
 		for (; FragmentIterator; ++FragmentIterator)
 		{
 			TSharedPtr<FBreakpointDisplay> NewDisplay = MakeShared<FBreakpointDisplay>();
-			NewDisplay->WriteFragment = FragmentIterator.Key();
+			NewDisplay->WriteFragment = FragmentIterator.Key().ResolveObjectPtr();
 			NewDisplay->Entity = FragmentIterator.Value();
-			WriteBreakpoints.Add(NewDisplay);
+			if (NewDisplay->WriteFragment.IsValid())
+			{
+				WriteBreakpoints.Add(NewDisplay);
+			}
+		}
+		for (TObjectKey<const UScriptStruct>& FragmentTypeKey : Env->SelectedEntityFragmentWriteBreakpoints)
+		{
+			TSharedPtr<FBreakpointDisplay> NewDisplay = MakeShared<FBreakpointDisplay>();
+			NewDisplay->WriteFragment = FragmentTypeKey.ResolveObjectPtr();
+			NewDisplay->bBreakForSelectedEntity = true;
+			if (NewDisplay->WriteFragment.IsValid())
+			{
+				WriteBreakpoints.Add(NewDisplay);
+			}
 		}
 	}
 	if (WriteBreakpointsListView)
@@ -121,13 +134,20 @@ TSharedRef<ITableRow> SMassBreakpointsView::OnGenerateBreakpointRow(TSharedPtr<F
 						const FMassEntityManager* EntityManager = DebuggerModel->Environment->EntityManager.Pin().Get();
 						if (EntityManager)
 						{
-							if (InItem->Processor)
+							if (InItem->Processor.IsValid())
 							{
-								FMassDebugger::ClearProcessorBreakpoint(*EntityManager, InItem->Processor, InItem->Entity);
+								FMassDebugger::ClearProcessorBreakpoint(*EntityManager, InItem->Processor.Get(), InItem->Entity);
 							}
-							else if (InItem->WriteFragment)
+							else if (InItem->WriteFragment.IsValid())
 							{
-								FMassDebugger::ClearFragmentWriteBreak(*EntityManager, InItem->WriteFragment, InItem->Entity);
+								if (InItem->bBreakForSelectedEntity)
+								{
+									FMassDebugger::ToggleFragmentWriteBreakForSelectedEntity(*EntityManager, InItem->WriteFragment.Get());
+								}
+								else
+								{
+									FMassDebugger::ClearFragmentWriteBreak(*EntityManager, InItem->WriteFragment.Get(), InItem->Entity);
+								}
 							}
 						}
 					}
@@ -145,9 +165,9 @@ TSharedRef<ITableRow> SMassBreakpointsView::OnGenerateBreakpointRow(TSharedPtr<F
             [
                 // Display WriteFragment or Processor name
                 SNew(STextBlock)
-                .Text(InItem->WriteFragment 
+                .Text(InItem->WriteFragment.Get()
                     ? FText::FromString(InItem->WriteFragment->GetName()) 
-                    : (InItem->Processor 
+                    : (InItem->Processor.Get()
                         ? FText::FromString(InItem->Processor->GetName()) 
                         : LOCTEXT("UnknownBreakpoint", "Unknown")))
             ]
@@ -155,9 +175,14 @@ TSharedRef<ITableRow> SMassBreakpointsView::OnGenerateBreakpointRow(TSharedPtr<F
             .AutoWidth()
             .Padding(5.0f, 2.0f)
             [
-                // Display Entity handle
+                // Display Entity handle or "Selected Entity"
                 SNew(STextBlock)
-				.Text(FText::FromString(InItem->Entity.DebugGetDescription()))
+				.Text(InItem->bBreakForSelectedEntity
+					? LOCTEXT("SelectedEntity", "Selected Entity")
+					: FText::FromString(InItem->Entity.DebugGetDescription()))
+				.ToolTip(FSlateApplicationBase::Get().MakeToolTip(InItem->bBreakForSelectedEntity
+					? LOCTEXT("SelectedEntity", "Selected Entity (Gameplay Debugger)")
+					: FText::FromString(InItem->Entity.DebugGetDescription())))
             ]
 #else
 			SNew(STextBlock)

@@ -43,8 +43,10 @@ private:
 
 	struct FBreakpointDisplay
 	{
-		const UMassProcessor* Processor;
-		const UScriptStruct* WriteFragment;
+		TWeakObjectPtr<const UMassProcessor> Processor;
+		TWeakObjectPtr<const UScriptStruct> WriteFragment;
+		/** Specifies that this breakpoint is not for a specific entity, but will trigger for any entity selected in the mass or gameplay debugger*/
+		bool bBreakForSelectedEntity = false;
 		FMassEntityHandle Entity;
 	};
 	TArray<TSharedPtr<FBreakpointDisplay>> WriteBreakpoints;

@@ -700,7 +700,7 @@ TSharedRef<SWidget> SMassEntitiesList::SEntitiesTableRow::GenerateBreakpointWidg
 				TSharedPtr<FMassDebuggerModel> Model = WeakModel.Pin();
 				if (Model.IsValid() && Model->Environment.IsValid() && Model->Environment->EntityManager.IsValid())
 				{
-					FMassDebugger::SetFragmentWriteBreak(*Model->Environment->EntityManager.Pin(), FragmentType, Entity);
+					FMassDebugger::SetFragmentWriteBreakpoint(*Model->Environment->EntityManager.Pin(), FragmentType, Entity);
 				}
 				return FReply::Handled();
 			})

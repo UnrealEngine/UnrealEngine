@@ -124,6 +124,28 @@ public:
 #endif // WITH_MASSENTITY_DEBUG	
 };
 
+struct FMassDebuggerFragmentData
+{
+	FMassDebuggerFragmentData(TNotNull<const UScriptStruct*> InFragment);
+
+	bool operator==(const FMassDebuggerFragmentData& Other) const
+	{
+		return Fragment == Other.Fragment;
+	}
+
+	friend uint32 GetTypeHash(const FMassDebuggerFragmentData& Item)
+	{
+		return GetTypeHash(Item.Fragment);
+	}
+
+	FText Name;
+	TWeakObjectPtr<const UScriptStruct> Fragment;
+	TWeakPtr<const FMassEntityManager> EntityManager;
+	TArray<FMassArchetypeHandle> Archetypes;
+	TArray<TWeakObjectPtr<UMassProcessor>> Processors;
+	int32 NumEntities = 0;
+};
+
 struct FMassDebuggerProcessingGraphNode
 {
 	explicit FMassDebuggerProcessingGraphNode(const TSharedPtr<FMassDebuggerProcessorData>& InProcessorData, const UMassCompositeProcessor::FDependencyNode& InProcessorNode = UMassCompositeProcessor::FDependencyNode());
@@ -193,6 +215,8 @@ struct FMassDebuggerModel
 	void CacheProcessorsData(const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap, TArray<TNotNull<const UMassCompositeProcessor*>>& OutCompositeProcessors);
 	void CacheProcessingGraphs(TConstArrayView<TNotNull<const UMassCompositeProcessor*>> InCompositeProcessors);
 
+	void CacheFragmentData();
+
 	float MinDistanceToSelectedArchetypes(const TSharedPtr<FMassDebuggerArchetypeData>& InArchetypeData) const;
 
 	FText GetDisplayName() const;
@@ -241,6 +265,7 @@ public:
 		TArray<TSharedPtr<FMassDebuggerProcessorData>> Container;
 	};
 
+	TArray<TSharedPtr<FMassDebuggerFragmentData>> CachedFragmentData;
 	TArray<TSharedPtr<FProcessorCollection>> CachedProcessorCollections;
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors;
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> CachedAllArchetypes;
