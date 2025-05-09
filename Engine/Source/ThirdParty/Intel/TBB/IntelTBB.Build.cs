@@ -32,6 +32,7 @@ public class IntelTBB : ModuleRules
 
 			string BinDirectory = Path.Combine(PlatformDirectory, "bin");
 			string LibDirectory = Path.Combine(PlatformDirectory, "lib");
+			string ArchDirectory = (Target.Architecture == UnrealArch.Arm64) ? "arm64" : "";
 
 			PublicSystemLibraryPaths.Add(LibDirectory);
 
@@ -40,7 +41,7 @@ public class IntelTBB : ModuleRules
 				"tbbmalloc"
 			};
 
-			if (Target.Architecture.bIsX64)
+			if (Target.Architecture != UnrealArch.Arm64)
 			{
 				TBBLibraries.Add("tbbmalloc_proxy");
 			}
@@ -54,7 +55,7 @@ public class IntelTBB : ModuleRules
 					Path.Combine(LibDirectory, TBBLibName));
 
 				RuntimeDependencies.Add(
-					Path.Combine("$(TargetOutputDir)", TBBDllName),
+					Path.Combine("$(TargetOutputDir)", ArchDirectory, TBBDllName),
 					Path.Combine(BinDirectory, TBBDllName));
 
 				if (bDebug)
@@ -62,7 +63,7 @@ public class IntelTBB : ModuleRules
 					string TBBPdbName = TBBLibrary + LibPostfix + ".pdb";
 
 					RuntimeDependencies.Add(
-						Path.Combine("$(TargetOutputDir)", TBBPdbName),
+						Path.Combine("$(TargetOutputDir)", ArchDirectory, TBBPdbName),
 						Path.Combine(BinDirectory, TBBPdbName),
 						StagedFileType.DebugNonUFS);
 				}
