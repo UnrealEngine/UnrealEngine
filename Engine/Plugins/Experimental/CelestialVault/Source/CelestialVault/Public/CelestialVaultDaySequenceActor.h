@@ -15,7 +15,8 @@ class USkyAtmosphereComponent;
 class USkyLightComponent;
 class UVolumetricCloudComponent;
 class UDirectionalLightComponent;
-//class UExponentialHeightFogComponent;
+class UExponentialHeightFogComponent;
+class UPostProcessComponent;
 class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
 
@@ -51,9 +52,11 @@ public: // Properties
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Celestial Vault", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USkyLightComponent> SkyLightComponent;
 	
-	//TODO - Should HeightFog be optional because it doesn't work round earth when far from the origin?
-	// UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Celestial Vault", meta = (AllowPrivateAccess = "true"))
-	// TObjectPtr<UExponentialHeightFogComponent> ExponentialHeightFogComponent;
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Celestial Vault", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UExponentialHeightFogComponent> ExponentialHeightFogComponent;
+
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Celestial Vault", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UPostProcessComponent> GlobalPostProcessVolume;
 	
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category = "Celestial Vault", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UVolumetricCloudComponent> VolumetricCloudComponent;
@@ -184,7 +187,7 @@ public: // Properties
 
 	/** Factor to artificially increase the Moon size */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Moons", meta = (ClampMin = "0"))
-	float MoonScale = 1.0f;
+	float MoonScale = 2.0f;
 
 	/** Celestial Info for the Moon, at the beginning of the Day */  
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Moons")
@@ -196,7 +199,7 @@ public: // Properties
 	
 	/** Lunar age. 0 = New Moon, 0.25 = First quarter, 0.5 = Full Moon, 1 = Next New Mo */  
 	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons", meta = (EditConditionHides, EditCondition = "bManualControl==true", ClampMin = "0", ClampMax = "1"))
-	float MoonAge = 0.1f;
+	float MoonAge = 0.2f;
 	
 	/** When faking the moon location, we need to give a location relative to the sun
 	 * This is a way to control this "Horizontally" using an offset in Right Ascension. 
@@ -207,7 +210,7 @@ public: // Properties
 	 * Any combination is possible, but manual control can lead to inconsistencies. 
 	 */  
 	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Right Ascension", EditCondition = "bManualControl==true", ForceUnits="Hours", ClampMin = "0", ClampMax = "24"))
-	float MoonOffset_RA = 6.0f;
+	float MoonOffset_RA = 12.0f;
 
 	/** When faking the moon location, we need to give a location relative to the sun
 	 * This is a way to control this "Vertically" using an offset in Declination. */ 

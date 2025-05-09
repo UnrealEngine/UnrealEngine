@@ -7,6 +7,7 @@
 // Components
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -21,6 +22,7 @@
 #include "DaySequenceCollectionAsset.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "Curves/CurveFloat.h"
 
 // Celestial Objects
 #include "CelestialMaths.h"
@@ -33,10 +35,24 @@
 ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectInitializer& Init)
 : Super(Init)
 {
-	// ExponentialHeightFogComponent = CreateOptionalDefaultSubobject<UExponentialHeightFogComponent>(TEXT("ExponentialHeightFog"));
-	// ExponentialHeightFogComponent->SetupAttachment(RootComponent);
-	// ExponentialHeightFogComponent->bEnableVolumetricFog = true;
+	ExponentialHeightFogComponent = CreateOptionalDefaultSubobject<UExponentialHeightFogComponent>(TEXT("ExponentialHeightFog"));
+	ExponentialHeightFogComponent->SetupAttachment(RootComponent);
+	ExponentialHeightFogComponent->bEnableVolumetricFog = true;
 
+	static ConstructorHelpers::FObjectFinder<UCurveFloat> HighlightContrastCurve(TEXT("/CelestialVault/Data/CF_CelestialHighlightContrastCurve.CF_CelestialHighlightContrastCurve"));
+	GlobalPostProcessVolume = CreateOptionalDefaultSubobject<UPostProcessComponent>(TEXT("GlobalPostProcessVolume"));
+	GlobalPostProcessVolume->SetupAttachment(RootComponent);
+	GlobalPostProcessVolume->Settings.bOverride_AutoExposureMinBrightness = true;
+	GlobalPostProcessVolume->Settings.AutoExposureMinBrightness = -0.5f;
+	GlobalPostProcessVolume->Settings.bOverride_LocalExposureHighlightContrastCurve = true;
+	GlobalPostProcessVolume->Settings.LocalExposureHighlightContrastCurve = HighlightContrastCurve.Object;
+	GlobalPostProcessVolume->Settings.bOverride_LocalExposureDetailStrength = true;
+	GlobalPostProcessVolume->Settings.LocalExposureDetailStrength = 1.2f;
+	GlobalPostProcessVolume->Settings.bOverride_LocalExposureBlurredLuminanceBlend = true;
+	GlobalPostProcessVolume->Settings.LocalExposureBlurredLuminanceBlend = 0.4f;
+	
+	
+	
 	// Components Attached to Root
 	SkyLightComponent = CreateDefaultSubobject<USkyLightComponent>(TEXT("Sky Light"));
 	SkyLightComponent->SetupAttachment(RootComponent);
@@ -68,7 +84,7 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	// Components attached to the Celestial Vaul
 	
 	// Deep Sky background
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SkySphereDefaultMesh(TEXT("/CelestialVault/Meshes/CelestialVault.CelestialVault"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SkySphereDefaultMesh(TEXT("/CelestialVault/Meshes/SM_CelestialVault.SM_CelestialVault"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SkySphereDefaultMaterial(TEXT("/CelestialVault/Materials/MI_CelestialVault.MI_CelestialVault"));
 	DeepSkyComponent = CreateOptionalDefaultSubobject<UStaticMeshComponent>(TEXT("Deep Sky"));
 	DeepSkyComponent->SetupAttachment(CelestialVaultComponent);
@@ -82,7 +98,7 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	DeepSkyComponent->SetRelativeScale3D(FVector(CelestialVaultDistance*1000.0));
 
 	// Stars ISM
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneXMesh(TEXT("/CelestialVault/Meshes/PlaneX.PlaneX"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneXMesh(TEXT("/CelestialVault/Meshes/SM_Plane_FacingX.SM_Plane_FacingX"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StarsDefaultMaterial(TEXT("/CelestialVault/Materials/MI_Stars.MI_Stars"));
 	StarsComponent = CreateOptionalDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Stars"));
 	StarsComponent->SetupAttachment(CelestialVaultComponent);
@@ -145,10 +161,10 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 		static ConstructorHelpers::FObjectFinder<UDaySequenceCollectionAsset> DefaultCollection(TEXT("/CelestialVault/DSCA_CelestialVault.DSCA_CelestialVault"));
 		DaySequenceCollections.Add(DefaultCollection.Object.Get());
 
-		static ConstructorHelpers::FObjectFinder<UDataTable> DefaultStarsCatalog(TEXT("/CelestialVault/Data/HYGCatalog_10K.HYGCatalog_10K"));
+		static ConstructorHelpers::FObjectFinder<UDataTable> DefaultStarsCatalog(TEXT("/CelestialVault/Data/DT_HYGCatalog_10K.DT_HYGCatalog_10K"));
 		CelestialStarCatalog = DefaultStarsCatalog.Object.Get();
 
-		static ConstructorHelpers::FObjectFinder<UDataTable> DefaultPlanetaryBodiesCatalog(TEXT("/CelestialVault/Data/SolarSystemPlanets.SolarSystemPlanets"));
+		static ConstructorHelpers::FObjectFinder<UDataTable> DefaultPlanetaryBodiesCatalog(TEXT("/CelestialVault/Data/DT_SolarSystemPlanets.DT_SolarSystemPlanets"));
 		PlanetsCatalog = DefaultPlanetaryBodiesCatalog.Object.Get();
 	}
 }
@@ -209,8 +225,9 @@ FDateTime ACelestialVaultDaySequenceActor::GetDate() const
 	if ( Day > FDateTime::DaysInMonth(Year, Month))
 	{
 		int32 ClampedDay = FDateTime::DaysInMonth(Year, Month);
+		int32 ClampedMonth = FMath::Clamp(Month, 1, 12);
 		UE_LOG(LogCelestialVault, Warning, TEXT("Day value (%d) over the number of days in month - Using %d instead"), Day, ClampedDay);
-		return FDateTime(Year, Month, ClampedDay, 0,0,0);
+		return FDateTime(Year, ClampedMonth, ClampedDay, 0,0,0);
 	}
 		
 	return FDateTime(Year, Month, Day, 0,0,0);
@@ -753,6 +770,9 @@ void ACelestialVaultDaySequenceActor::RebuildAll()
 {
 	if (const UWorld* World = GetWorld())
 	{
+		// Make sure the actor is properly located at the Origin
+		SetActorTransform(FTransform::Identity);
+		
 		// DateTime has changed, we need to update the Reference CelestialVault Angle.
 		FDateTime DateTime = GetDate();
 		GMST_AtTOD_0 = UCelestialMaths::DateTimeToGreenwichMeanSiderealTime(DateTime);
