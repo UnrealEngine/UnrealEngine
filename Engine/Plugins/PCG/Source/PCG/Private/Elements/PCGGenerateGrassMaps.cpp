@@ -36,7 +36,7 @@ namespace PCGGenerateGrassMaps
 
 	static int32 GTriggerGPUCaptureDispatches = 0;
 	static FAutoConsoleVariableRef CVarTriggerGPUCapture(
-		TEXT("pcg.Grass.TriggerGPUCaptures"),
+		TEXT("pcg.GPU.TriggerRenderCaptures.GrassMapGeneration"),
 		GTriggerGPUCaptureDispatches,
 		TEXT("Trigger GPU captures for this many of the subsequent grass generations."));
 

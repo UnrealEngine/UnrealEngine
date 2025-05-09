@@ -45,7 +45,7 @@ namespace PCGInstanceDataInterface
 #if !UE_BUILD_SHIPPING
 	static int32 TriggerGPUCaptureDispatchIndex = 0;
 	static FAutoConsoleVariableRef CVarTriggerGPUCaptureDispatchIndex(
-		TEXT("pcg.GPU.Instancing.TriggerSceneWriterGPUCaptureDispatchIndex"),
+		TEXT("pcg.GPU.TriggerRenderCaptures.InstanceSceneWriter"),
 		TriggerGPUCaptureDispatchIndex,
 		TEXT("Index of the next dispatch to capture. I.e. if set to 2, will ignore one dispatch and then trigger a capture on the next one."),
 		ECVF_RenderThreadSafe
@@ -372,7 +372,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) cons
 #if UE_BUILD_SHIPPING
 				const bool bTriggerCapture = false;
 #else
-				const bool bTriggerCapture = (PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex == 1);
+				const bool bTriggerCapture = (PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex > 0);
 				PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex - 1, 0);
 #endif // UE_BUILD_SHIPPING
 

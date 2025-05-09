@@ -14,7 +14,7 @@ namespace PCGVisTexture2DHelpers
 {
 	static int32 GTriggerGPUCaptureDispatches = 0;
 	static FAutoConsoleVariableRef CVarTriggerGPUCapture(
-		TEXT("pcg.RenderCaptures.TriggerVisualizationTextureResourceInitCaptures"),
+		TEXT("pcg.GPU.TriggerRenderCaptures.VisTexture2DInit"),
 		GTriggerGPUCaptureDispatches,
 		TEXT("Trigger GPU captures for this many of the subsequent visualization texture resource initializations."));
 

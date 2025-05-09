@@ -19,7 +19,7 @@ namespace PCGDataUploadAdaptor
 #if !UE_BUILD_SHIPPING
 	static int32 TriggerGPUCaptureDispatches = 0;
 	static FAutoConsoleVariableRef CVarTriggerGPUCapture(
-		TEXT("pcg.GPU.DataAdaptor.TriggerGPUCaptures"),
+		TEXT("pcg.GPU.TriggerRenderCaptures.DataUploadAdaptor"),
 		TriggerGPUCaptureDispatches,
 		TEXT("Trigger GPU captures for this many of the subsequent data collection update dispatches."));
 #endif // !UE_BUILD_SHIPPING

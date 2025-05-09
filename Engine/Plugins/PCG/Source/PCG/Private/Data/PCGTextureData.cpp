@@ -21,7 +21,7 @@ namespace PCGTextureSamplingHelpers
 {
 	static int32 GTriggerReadbackCaptureDispatches = 0;
 	static FAutoConsoleVariableRef CVarTriggerReadbackCapture(
-		TEXT("pcg.Texture.TriggerReadbackCaptures"),
+		TEXT("pcg.GPU.TriggerRenderCaptures.TextureReadback"),
 		GTriggerReadbackCaptureDispatches,
 		TEXT("Trigger GPU readback captures for this many of the subsequent texture data initializations."));
 
