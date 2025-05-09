@@ -71,7 +71,10 @@ private:
 	FManagedArrayCollection Collection;
 
 	UPROPERTY(Meta = (DataflowInput))
-	TObjectPtr<UDynamicMesh> DynamicMesh;
+	TObjectPtr<const UDynamicMesh> DynamicMesh;
+
+	UPROPERTY(Meta = (DataflowInput))
+	TArray<TObjectPtr<const UMaterialInterface>> Materials;
 
 	/** Copy DynamicMesh Vertex Positions to Render Positions */
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
@@ -85,6 +88,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyUVsToRenderUVs = false;
 
+	/** Copy input materials to Render Materials (order and number must match otherwise only the minimum common number of materials are updated) */
+	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
+	bool bCopyToRenderMaterials = false;
+
 	/** Copy DynamicMesh Vertex Positions to Sim3D Positions */
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyToSim3DPositions = false;
@@ -97,7 +104,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyUVsToSim2DPositions = false;
 
-	/** Which UV Channel to use at Sim2D Positions or Render UVs */
+	/** Which UV Channel to use at Sim2D Positions or Render UVs. Use -1 to copy all Render UVs. */
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection", meta = (EditCondition = "bCopyUVsToSim2DPositions || bCopyUVsToRenderUVs", EditConditionHides))
 	int32 UVChannelIndex = 0;
 };

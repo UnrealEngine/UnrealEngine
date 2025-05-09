@@ -11,6 +11,7 @@
 #include "MeshResizing/UVMeshTransformNode.h"
 #include "MeshResizing/AlignUVMeshNode.h"
 #include "MeshResizing/MeshResizingTextureNodes.h"
+#include "MeshResizing/UVResizeControllerNode.h"
 
 namespace UE::MeshResizing
 {
@@ -37,6 +38,7 @@ namespace UE::MeshResizing
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshWarpNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGenerateRBFResizingWeightsNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyRBFResizingNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUVResizeControllerNode);
 		}
 
 	}  // End namespace Private

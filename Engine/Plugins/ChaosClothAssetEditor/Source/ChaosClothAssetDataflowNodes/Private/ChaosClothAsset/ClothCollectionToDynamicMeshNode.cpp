@@ -82,6 +82,7 @@ FChaosClothAssetUpdateClothFromDynamicMeshNode::FChaosClothAssetUpdateClothFromD
 {
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&DynamicMesh);
+	RegisterInputConnection(&Materials);
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
@@ -96,6 +97,15 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		if (ClothFacade.IsValid())
 		{
+			if (bCopyToRenderMaterials)
+			{
+				const TArray<TObjectPtr<const UMaterialInterface>> InMaterials = GetValue(Context, &Materials);
+				TArrayView<FString> RenderMaterialPathNames = ClothFacade.GetRenderMaterialPathName();
+				for (int32 MaterialIndex = 0; MaterialIndex < FMath::Min(RenderMaterialPathNames.Num(), InMaterials.Num()); ++MaterialIndex)
+				{
+					RenderMaterialPathNames[MaterialIndex] = InMaterials[MaterialIndex]->GetPathName();
+				}
+			}
 			if (const TObjectPtr<const UDynamicMesh> InMesh = GetValue(Context, &DynamicMesh))
 			{
 				const UE::Geometry::FDynamicMesh3& DynMesh = InMesh->GetMeshRef();
@@ -163,30 +173,40 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 				{
 					if (const UE::Geometry::FDynamicMeshAttributeSet* const AttributeSet = DynMesh.Attributes())
 					{
-						if (const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = AttributeSet->GetUVLayer(UVChannelIndex))
+						const int32 UVStart = (UVChannelIndex == -1) ? 0: UVChannelIndex;
+						const int32 UVCount = (UVChannelIndex == -1) ? AttributeSet->NumUVLayers() : 1;
+
+						for (int32 UVIndex = UVStart; UVIndex < UVStart + UVCount; ++UVIndex)
 						{
-							TArrayView<TArray<FVector2f>> RenderUVs = ClothFacade.GetRenderUVs();
-							TConstArrayView<FIntVector> RenderTriangles = ClothFacade.GetRenderIndices();
-							for (int32 VertexID : DynMesh.VertexIndicesItr())
+							if (const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = AttributeSet->GetUVLayer(UVIndex))
 							{
-								const int32 RenderMeshVertexID = ClothMapping.GetOriginalVertexID(VertexID);
-								if (RenderUVs.IsValidIndex(RenderMeshVertexID) && RenderUVs[RenderMeshVertexID].Num() > UVChannelIndex)
+								TArrayView<TArray<FVector2f>> RenderUVs = ClothFacade.GetRenderUVs();
+								TConstArrayView<FIntVector> RenderTriangles = ClothFacade.GetRenderIndices();
+								for (int32 VertexID : DynMesh.VertexIndicesItr())
 								{
-									// Get the UV values corresponding to VertexID in the dynamic mesh
-									UVOverlay->EnumerateVertexElements(VertexID,
-										[&RenderUVs, &ClothMapping, &RenderTriangles, RenderMeshVertexID, UVChannelIndex=this->UVChannelIndex](int32 TriangleID, int32 ElementID, const FVector2f& UVValue)->bool
+									const int32 RenderMeshVertexID = ClothMapping.GetOriginalVertexID(VertexID);
+									if (RenderUVs.IsValidIndex(RenderMeshVertexID))
+									{
+										if (UVIndex >= RenderUVs[RenderMeshVertexID].Num())
 										{
-											const int32 RenderMeshTriID = ClothMapping.GetOriginalTriangleID(TriangleID);
-											const FIntVector& RenderTri = RenderTriangles[RenderMeshTriID];
-											for (int32 LocalIndex = 0; LocalIndex < 3; ++LocalIndex)
+											RenderUVs[RenderMeshVertexID].AddZeroed();
+										}
+										// Get the UV values corresponding to VertexID in the dynamic mesh
+										UVOverlay->EnumerateVertexElements(VertexID,
+											[&RenderUVs, &ClothMapping, &RenderTriangles, RenderMeshVertexID, UVIndex](int32 TriangleID, int32 ElementID, const FVector2f& UVValue)->bool
 											{
-												if (RenderTri[LocalIndex] == RenderMeshVertexID)
-												{ 
-													RenderUVs[RenderTri[LocalIndex]][UVChannelIndex] = UVValue;
+												const int32 RenderMeshTriID = ClothMapping.GetOriginalTriangleID(TriangleID);
+												const FIntVector& RenderTri = RenderTriangles[RenderMeshTriID];
+												for (int32 LocalIndex = 0; LocalIndex < 3; ++LocalIndex)
+												{
+													if (RenderTri[LocalIndex] == RenderMeshVertexID)
+													{ 
+														RenderUVs[RenderTri[LocalIndex]][UVIndex] = UVValue;
+													}
 												}
-											}
-											return true;
-										});
+												return true;
+											});
+									}
 								}
 							}
 						}

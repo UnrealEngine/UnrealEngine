@@ -81,6 +81,7 @@ FAlignUVMeshNode::FAlignUVMeshNode(const UE::Dataflow::FNodeParameters& InParam,
 	RegisterInputConnection(&ResizingMesh);
 	RegisterInputConnection(&BaseMesh);
 	RegisterInputConnection(&UVChannelIndex);
+	RegisterInputConnection(&BaseUVChannelIndex);
 	RegisterOutputConnection(&ResizingMesh, &ResizingMesh);
 	RegisterOutputConnection(&UVChannelIndex, &UVChannelIndex);
 }
@@ -106,8 +107,13 @@ void FAlignUVMeshNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflow
 					if (InResizingMesh->GetDynamicMeshRef().HasAttributes() && InBaseMesh->GetDynamicMeshRef().HasAttributes())
 					{
 						const int32 UVChannel = GetValue(Context, &UVChannelIndex);
+						int32 BaseUVChannel = GetValue(Context, &BaseUVChannelIndex);
+						if (BaseUVChannel == -1)
+						{
+							BaseUVChannel = UVChannel;
+						}
 
-						if (UVChannel >= 0 && InResizingMesh->GetDynamicMeshRef().Attributes()->NumUVLayers() > UVChannel && InBaseMesh->GetDynamicMeshRef().Attributes()->NumUVLayers() > UVChannel)
+						if (UVChannel >= 0 && InResizingMesh->GetDynamicMeshRef().Attributes()->NumUVLayers() > UVChannel && InBaseMesh->GetDynamicMeshRef().Attributes()->NumUVLayers() > BaseUVChannel)
 						{
 							const FDynamicMeshUVOverlay* const InResizedUVOverlay = InResizingMesh->GetDynamicMeshRef().Attributes()->GetUVLayer(UVChannel);
 
@@ -121,7 +127,7 @@ void FAlignUVMeshNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflow
 								return ResizedUVOverlay ? ResizedUVOverlay->AreTrianglesConnected(Triangle0, Triangle1) : false;
 							});
 
-							const FDynamicMeshUVOverlay* const BaseUVOverlay = InBaseMesh->GetDynamicMeshRef().Attributes()->GetUVLayer(UVChannel);
+							const FDynamicMeshUVOverlay* const BaseUVOverlay = InBaseMesh->GetDynamicMeshRef().Attributes()->GetUVLayer(BaseUVChannel);
 
 							for (const FMeshConnectedComponents::FComponent& Island : UVIslands.Components)
 							{
@@ -176,7 +182,7 @@ void FAlignUVMeshNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflow
 						}
 						else
 						{
-							Context.Warning(TEXT("Invalid UVChannelIndex"), this, Out);
+							Context.Warning(TEXT("Invalid UVChannelIndex or BaseUVChannelIndex"), this, Out);
 						}
 					}
 					else

@@ -29,6 +29,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Align", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "UVChannelIndex", ClampMin = 0, ClampMax = 7, UIMin = 0, UIMax = 7))
 	int32 UVChannelIndex = 0;
 
+	/** Base UV channel index in case it differs from the ResizingMesh UV channel index, or -1 to use the same channel. */
+	UPROPERTY(EditAnywhere, Category = "Align", meta = (DataflowInput, ClampMin = -1, ClampMax = 7, UIMin = -1, UIMax = 7))
+	int32 BaseUVChannelIndex = -1;
+
 	UPROPERTY(EditAnywhere, Category = "Align")
 	bool bScale = true;
 
