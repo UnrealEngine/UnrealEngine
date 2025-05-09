@@ -34,7 +34,7 @@ void SPCGEditorGraphUserParametersView::Construct(const FArguments& InArgs, cons
 		DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
 		DetailsViewArgs.bAllowSearch = true;
 		DetailsViewArgs.bShowScrollBar = true;
-		DetailsViewArgs.bShowOptions = true;
+		DetailsViewArgs.bShowOptions = false;
 		DetailsViewArgs.bShowObjectLabel = true;
 
 		DetailsViewArgs.bShowModifiedPropertiesOption = false;
