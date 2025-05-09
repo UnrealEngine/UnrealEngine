@@ -968,7 +968,7 @@ FToolMenuEntry CreateTransformsSubmenu()
 								"TRSGizmoToggle",
 								LOCTEXT("TRSGizmoToggleLabel", "Use Experimental Gizmos"),
 								LOCTEXT("TRSGizmoToggleTooltip", "Whether or not to use the new Transform Gizmos"),
-								FSlateIcon(),
+								FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.UseExperimentalGizmos"),
 								Action,
 								EUserInterfaceActionType::ToggleButton
 							);
@@ -1044,7 +1044,7 @@ FToolMenuEntry CreateTransformsSubmenu()
 								"ScaleGridPreserveNonUniformScale_ToolTip",
 								"When this option is checked, scaling objects that have a non-uniform scale will preserve the ratios between each axis, snapping the axis with the largest value."
 							),
-							FSlateIcon(),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.PreserveNonUniformScale"),
 							PreserveNonUniformScaleAction,
 							EUserInterfaceActionType::ToggleButton
 						);
