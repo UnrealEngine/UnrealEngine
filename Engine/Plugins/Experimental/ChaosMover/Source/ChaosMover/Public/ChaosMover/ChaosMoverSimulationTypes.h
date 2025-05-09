@@ -25,11 +25,11 @@ namespace UE::ChaosMover
 		void Reset()
 		{
 			InputCmd.Reset();
-			LocalInputParams.AuxStateCollection.Empty();
+			AuxInputState.AuxStateCollection.Empty();
 		}
 
-		mutable FMoverInputCmdContext InputCmd; // can be overridden by network physics
-		FMoverAuxStateContext LocalInputParams;
+		mutable FMoverInputCmdContext InputCmd; // Can be overridden by network physics
+		FMoverAuxStateContext AuxInputState; // Optional aux input state. Not networked
 	};
 
 	using FSimulationOutputData = ::UE::Mover::FSimulationOutputData;

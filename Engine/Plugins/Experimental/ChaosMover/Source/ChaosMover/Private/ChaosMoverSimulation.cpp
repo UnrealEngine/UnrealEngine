@@ -289,8 +289,8 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverTimeStep& TimeStep, con
 {
 	check(Blackboard.Get());
 
-	FMoverTickStartData TickStartData(InputData.InputCmd, CurrentSyncState, InputData.LocalInputParams);
-	FMoverTickEndData TickEndData(&CurrentSyncState, &InputData.LocalInputParams);
+	FMoverTickStartData TickStartData(InputData.InputCmd, CurrentSyncState, InputData.AuxInputState);
+	FMoverTickEndData TickEndData(&CurrentSyncState, &InputData.AuxInputState);
 
 	StateMachine.OnSimulationTick(TimeStep, TickStartData, Blackboard.Get(), MovementMixerWeakPtr.Get(), TickEndData);
 
