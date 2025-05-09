@@ -62,7 +62,7 @@ void FRetargetAutoPoseGenerator::AlignBones(
 	if (!bSuppressWarnings)
 	{
 		// warn user if they tried to align the pelvis (doesn't work)
-		if (BonesToAlign.Contains(Processor->GetPelvisBone(SourceOrTarget)))
+		if (BonesToAlign.Contains(Processor->GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps)))
 		{
 			Processor->Log.LogWarning(LOCTEXT("AutoAlignPelvisNotSupported", "Skipped aligning the pelvis. This is not supported."));
 		}
@@ -100,7 +100,7 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	Processor->UpdateRetargetPoseAtRuntime(CurrentPoseName, SourceOrTarget);
 
 	// use a custom procedure to auto-align pelvis
-	if (BoneToAlign == Processor->GetPelvisBone(SourceOrTarget))
+	if (BoneToAlign == Processor->GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps))
 	{
 		AlignPelvisBone(SourceOrTarget);
 		return;
@@ -274,7 +274,7 @@ void FRetargetAutoPoseGenerator::AlignPelvisBone(const ERetargetSourceOrTarget S
 	const FQuat WorldRotationOffset = FQuat::FindBetweenNormals(DirectionToAlign, DirectionToMatch);
 
 	// convert to local space offset and store in retarget pose
-	const FName BoneToAlign = Processor->GetPelvisBone(SourceOrTarget);
+	const FName BoneToAlign = Processor->GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
 	ApplyWorldRotationToRetargetPose(WorldRotationOffset, BoneToAlign, SourceOrTarget);
 }
 

@@ -166,7 +166,7 @@ void FRetargetSkeleton::Initialize(
 	const USkeletalMesh* InSkeletalMesh,
 	const ERetargetSourceOrTarget InSourceOrTarget,
 	const UIKRetargeter* InRetargetAsset,
-	const FName RetargetRootBone,
+	const FName PelvisBoneName,
 	const double ScaleFactor)
 {
 	// reset all skeleton data
@@ -189,7 +189,7 @@ void FRetargetSkeleton::Initialize(
 	// add default retarget pose for this skeleton
 	static FName DefaultRetargetPoseName = UIKRetargeter::GetDefaultPoseName();
 	const FIKRetargetPose* DefaultRetargetPose = InRetargetAsset->GetRetargetPoseByName(InSourceOrTarget, UIKRetargeter::GetDefaultPoseName());
-	RetargetPoses.AddOrUpdateRetargetPose(*this,DefaultRetargetPoseName, DefaultRetargetPose, RetargetRootBone, ScaleFactor);
+	RetargetPoses.AddOrUpdateRetargetPose(*this,DefaultRetargetPoseName, DefaultRetargetPose, PelvisBoneName, ScaleFactor);
 	RetargetPoses.CurrentRetargetPoseName = DefaultRetargetPoseName;
 
 	// add current retarget pose
@@ -197,7 +197,7 @@ void FRetargetSkeleton::Initialize(
 	const FIKRetargetPose* CurrentRetargetPose = InRetargetAsset->GetRetargetPoseByName(InSourceOrTarget, CurrentRetargetPoseName);
 	if (CurrentRetargetPose)
 	{
-		RetargetPoses.AddOrUpdateRetargetPose(*this,CurrentRetargetPoseName, CurrentRetargetPose, RetargetRootBone, ScaleFactor);
+		RetargetPoses.AddOrUpdateRetargetPose(*this,CurrentRetargetPoseName, CurrentRetargetPose, PelvisBoneName, ScaleFactor);
 		// set this as the current pose to use (may be overridden by ops)
 		RetargetPoses.CurrentRetargetPoseName = CurrentRetargetPoseName;
 	}
@@ -818,19 +818,6 @@ bool FRetargeterBoneChains::Initialize(
 	const FRetargetSkeleton& InTargetSkeleton,
 	FIKRigLogger& InLog)
 {
-	Reset();
-
-	// get source and target IK Rig assets
-	const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source);
-	if (!ensure(SourceIKRig && !InTargetIKRigs.IsEmpty()))
-	{
-		InLog.LogError(LOCTEXT("MissingIKRig", "IK Retargeter either a source or target IK Rig asset."));
-		return false;
-	}
-
-	// first element is always the default
-	DefaultTargetIKRig = InTargetIKRigs[0];
-	
 	// load ALL bone chains on source and target (ops may use them even if they aren't mapped)
 	auto LoadChains = [](
 		const FRetargetSkeleton& InRetargetSkeleton,
@@ -849,8 +836,18 @@ bool FRetargeterBoneChains::Initialize(
 		}
 	};
 
+	// reset all the chains
+	Reset();
+
+	// store the default IK Rig (may be null)
+	DefaultTargetIKRig = InTargetIKRigs.IsEmpty() ? nullptr : InTargetIKRigs[0];
+
 	// load chains for source
-	LoadChains(InSourceSkeleton, SourceIKRig->GetRetargetChains(), InLog, SourceBoneChains);
+	const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source);
+	if (SourceIKRig)
+	{
+		LoadChains(InSourceSkeleton, SourceIKRig->GetRetargetChains(), InLog, SourceBoneChains);
+	}
 
 	// load chains for all target IK rigs
 	for (const UIKRigDefinition* TargetIKRig : InTargetIKRigs)
@@ -1135,16 +1132,13 @@ void FIKRetargetProcessor::Initialize(
 
 	// record source asset
 	RetargeterAsset = InRetargeterAsset;
+
+	// check prerequisite assets
 	if (!RetargeterAsset)
 	{
 		Log.LogError(LOCTEXT("MissingRetargetAsset", "IK Retargeter unable to initialize because no IK Retargeter asset was supplied."));
 		return;
 	}
-
-	const UIKRigDefinition* SourceIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Source);
-	const UIKRigDefinition* TargetIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target);
-
-	// check prerequisite assets
 	if (!SourceSkeletalMesh)
 	{
 		Log.LogError(LOCTEXT("MissingSourceMesh", "IK Retargeter unable to initialize. Missing source Skeletal Mesh asset."));
@@ -1155,23 +1149,13 @@ void FIKRetargetProcessor::Initialize(
 		Log.LogError(LOCTEXT("MissingTargetMesh", "IK Retargeter unable to initialize. Missing target Skeletal Mesh asset."));
 		return;
 	}
-	if (!SourceIKRig)
-	{
-		Log.LogError(LOCTEXT("MissingSourceIKRig", "IK Retargeter unable to initialize. Missing source IK Rig asset."));
-		return;
-	}
-	if (!TargetIKRig)
-	{
-		Log.LogError(LOCTEXT("MissingTargetIKRig", "IK Retargeter unable to initialize. Missing target IK Rig asset."));
-		return;
-	}
 	
 	// initialize source skeleton
 	SourceSkeleton.Initialize(
 		SourceSkeletalMesh,
 		ERetargetSourceOrTarget::Source,
 		RetargeterAsset,
-		SourceIKRig->GetPelvis(),
+		GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::AssetOps),
 		GetSourceScaleFactor());
 	
 	// initialize target skeleton
@@ -1179,7 +1163,7 @@ void FIKRetargetProcessor::Initialize(
 		TargetSkeletalMesh,
 		ERetargetSourceOrTarget::Target,
 		RetargeterAsset,
-		TargetIKRig->GetPelvis());
+		GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::AssetOps));
 
 	// setup the goal container
 	ResetIKRigGoalContainer();
@@ -1205,8 +1189,12 @@ void FIKRetargetProcessor::Initialize(
 void FIKRetargetProcessor::ResetIKRigGoalContainer()
 {
 	// fill the goal container with all the goals in the IK Rig
+	GoalContainer.Empty();
 	const UIKRigDefinition* TargetIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target);
-	GoalContainer.FillWithGoalArray(TargetIKRig->GetGoalArray());
+	if (TargetIKRig)
+	{
+		GoalContainer.FillWithGoalArray(TargetIKRig->GetGoalArray());
+	}
 	
 	// set all goals to be additive (ops may adjust them)
 	for (FIKRigGoal& Goal : GoalContainer.GetGoalArray())
@@ -1255,7 +1243,14 @@ bool FIKRetargetProcessor::InitializeOpStack(
 
 	// collect all the IK Rigs referenced by the ops
 	TArray<const UIKRigDefinition*> AllIKRigs;
-	AllIKRigs.Add(RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target));
+
+	// add the default target IK Rig
+	const UIKRigDefinition* DefaultTargetIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target);
+	if (DefaultTargetIKRig)
+	{
+		AllIKRigs.Add(DefaultTargetIKRig);
+	}
+	// add any IK Rigs referenced by the ops
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
 		FIKRetargetOpBase& NewOp = OpStruct.GetMutable<FIKRetargetOpBase>();
@@ -1534,7 +1529,7 @@ bool FIKRetargetProcessor::IsBoneInAMappedChain(
 	}
 
 	// pelvis is always retargeted
-	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
+	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
 	if (BoneName == PelvisBoneName)
 	{
 		return true;
@@ -1578,7 +1573,7 @@ FName FIKRetargetProcessor::GetChainNameForBone(const FName BoneName, const ERet
 	const bool bUseSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
 	const FRetargetSkeleton& Skeleton = bUseSource ? SourceSkeleton : TargetSkeleton;
 	const int32 BoneIndex = GetBoneIndexFromName(BoneName, SourceOrTarget);
-	const FName RootBoneName = GetPelvisBone(SourceOrTarget);
+	const FName RootBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
 	if (BoneName == RootBoneName)
 	{
 		return FName("Retarget Pelvis");
@@ -1804,7 +1799,7 @@ void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	
 	auto AddOrUpdateNewRetargetPose = [this, NewRetargetPoseName, NewRetargetPose, SourceOrTarget]()
 	{
-		const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
+		const FName PelvisBoneName = GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::ProcessorOps);
 		const double ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? GetSourceScaleFactor() : 1.0;
 		const bool bIsSource = SourceOrTarget == ERetargetSourceOrTarget::Source;
 		FRetargetSkeleton& RetargetSkeleton = bIsSource ? SourceSkeleton : TargetSkeleton;
@@ -1858,10 +1853,10 @@ void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	}
 }
 
-FName FIKRetargetProcessor::GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget) const
+FName FIKRetargetProcessor::GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget, ERetargetOpsToSearch InOpsToSearch) const
 {
 	// first try get it from a pelvis of
-	const FIKRetargetPelvisMotionOp* PelvisMotionOp = GetFirstRetargetOpOfType<FIKRetargetPelvisMotionOp>();
+	const FIKRetargetPelvisMotionOp* PelvisMotionOp = GetFirstRetargetOpOfType<FIKRetargetPelvisMotionOp>(InOpsToSearch);
 	if (PelvisMotionOp)
 	{
 		FName PelvisNameFromOp = PelvisMotionOp->GetPelvisBoneName(SourceOrTarget);

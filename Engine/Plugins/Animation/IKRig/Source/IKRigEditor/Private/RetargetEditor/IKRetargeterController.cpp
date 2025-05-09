@@ -74,12 +74,12 @@ void UIKRetargeterController::SetIKRig(const ERetargetSourceOrTarget SourceOrTar
 	if (SourceOrTarget == ERetargetSourceOrTarget::Source)
 	{
 		Asset->SourceIKRigAsset = IKRig;
-		Asset->SourcePreviewMesh = IKRig ? IKRig->GetPreviewMesh() : nullptr;
+		Asset->SourcePreviewMesh = IKRig ? IKRig->GetPreviewMesh() : Asset->SourcePreviewMesh;
 	}
 	else
 	{
 		Asset->TargetIKRigAsset = IKRig;
-		Asset->TargetPreviewMesh = IKRig ? IKRig->GetPreviewMesh() : nullptr;
+		Asset->TargetPreviewMesh = IKRig ? IKRig->GetPreviewMesh() : Asset->TargetPreviewMesh;
 	}
 	
 	// re-ask to fix root height for this mesh
@@ -170,14 +170,7 @@ USkeletalMesh* UIKRetargeterController::GetPreviewMesh(const ERetargetSourceOrTa
 {
 	FScopeLock Lock(&ControllerLock);
 	
-	// can't preview anything if target IK Rig is null
-	const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget);
-	if (!IKRig)
-	{
-		return nullptr;
-	}
-
-	// optionally prefer override if one is provided
+	// return the preview mesh if one is provided
 	const TSoftObjectPtr<USkeletalMesh> PreviewMesh = SourceOrTarget == ERetargetSourceOrTarget::Source ? Asset->SourcePreviewMesh : Asset->TargetPreviewMesh;
 	if (!PreviewMesh.IsNull())
 	{
@@ -185,7 +178,12 @@ USkeletalMesh* UIKRetargeterController::GetPreviewMesh(const ERetargetSourceOrTa
 	}
 
 	// fallback to preview mesh from IK Rig asset
-	return IKRig->GetPreviewMesh();
+	if (const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget))
+	{
+		return IKRig->GetPreviewMesh();
+	}
+	
+	return nullptr;
 }
 
 int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) const

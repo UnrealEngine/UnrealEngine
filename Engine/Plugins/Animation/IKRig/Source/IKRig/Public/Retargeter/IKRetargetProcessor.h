@@ -92,7 +92,7 @@ struct FRetargetSkeleton
 		const USkeletalMesh* InSkeletalMesh,
 		const ERetargetSourceOrTarget InSourceOrTarget,
 		const UIKRetargeter* InRetargetAsset,
-		const FName RetargetRootBone,
+		const FName PelvisBoneName,
 		const double ScaleFactor);
 	
 	UE_API void Reset();
@@ -491,8 +491,8 @@ public:
 	/** Calls AnimGraphEvaluateAnyThread() for all ops in the stack */
 	UE_API void OnAnimGraphEvaluateAnyThread(FPoseContext& Output);
 
-	/** Get name of the root bone of the given skeleton. */
-	UE_API FName GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget) const;
+	/** Get name of the pelvis bone for either the source or target skeleton. */
+	UE_API FName GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget, ERetargetOpsToSearch InOpsToSearch) const;
 
 	/** Determine if we should be directly copying in the source pose into the target
 	 * @param OutCopyBasePoseRoot: will contain the name of the bone to copy from if one was specified, otherwise Name_None
@@ -642,7 +642,7 @@ public:
 	}
 	FName GetRetargetRoot(ERetargetSourceOrTarget SourceOrTarget) const
 	{
-		return Processor.GetPelvisBone(SourceOrTarget);
+		return Processor.GetPelvisBone(SourceOrTarget, ERetargetOpsToSearch::AssetOps);
 	}
 	bool IsInitialized() const
 	{

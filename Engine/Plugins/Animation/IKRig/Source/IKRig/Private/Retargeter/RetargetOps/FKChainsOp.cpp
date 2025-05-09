@@ -692,7 +692,7 @@ void FIKRetargetFKChainsOp::PostInitialize(
 	const FTargetSkeleton& TargetSkeleton,
 	FIKRigLogger& Log)
 {
-	const FName TargetPelvisBoneName = Processor.GetPelvisBone(ERetargetSourceOrTarget::Target);
+	const FName TargetPelvisBoneName = Processor.GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::ProcessorOps);
 	const int32 TargetPelvisBoneIndex = TargetSkeleton.FindBoneIndexByName(TargetPelvisBoneName);
 
 	// record intermediate bones (non-retargeted bones located BETWEEN FK chains on the target skeleton)
