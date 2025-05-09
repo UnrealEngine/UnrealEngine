@@ -2000,7 +2000,7 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 		}
 		else
 		{
-			RenamingSlowTask.EnterProgressFrame(9.0f, FText::GetEmpty());
+			RenamingSlowTask.EnterProgressFrame(5.0f, FText::GetEmpty());
 		}
 	}
 
