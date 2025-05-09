@@ -91,8 +91,9 @@ struct FMediaImagePaintSettings
 
 	/**
 	 * The requested mip level. If the mip isn't available, the highest available value will be used.
+	 * Not currently used.
 	 */
-	UPROPERTY(EditAnywhere, Config, Category = "Media")
+	UPROPERTY(Config)
 	uint8 MipLevel = 0;
 
 	/**
