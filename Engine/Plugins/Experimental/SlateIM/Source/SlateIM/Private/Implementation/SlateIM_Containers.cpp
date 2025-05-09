@@ -289,13 +289,20 @@ namespace SlateIM
 		}
 
 		TSharedPtr<FSlateIMTableRow> Row = FSlateIMManager::Get().GetCurrentContainer<FSlateIMTableRow>();
-		if (ensure(Row))
+		TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>();
+		ensureAlwaysMsgf((Row.IsValid() || Table.IsValid()), TEXT("Current container should be a row or a table - Is there a missing SlateIM::EndX() statement?"));
+		if (Row)
 		{
 			EndTableRow();
 		}
+
+		// If we just ended a Row, then we need to fetch the table
+		if (!Table.IsValid())
+		{
+			Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>();
+		}
 		
-		TSharedPtr<SImTableView> Table = FSlateIMManager::Get().GetCurrentContainer<SImTableView>();
-		if (ensure(Table))
+		if (ensureAlwaysMsgf(Table, TEXT("Current container should be a table - Is there a missing SlateIM::EndX() statement?")))
 		{
 			FSlateIMManager::Get().PopContainer<SImTableView>();
 			Table->EndTableUpdates();

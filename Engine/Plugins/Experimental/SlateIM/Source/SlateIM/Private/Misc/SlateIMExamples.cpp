@@ -605,11 +605,12 @@ void FSlateIMTestWidget::Draw()
 		// Tree Example
 		{
 			SCOPED_NAMED_EVENT_TEXT("Tree Example", FColorList::Goldenrod);
+			const FTableRowStyle* TableRowStyle = &FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow");
 			SlateIM::MinWidth(500.f);
 			SlateIM::MinHeight(200.f);
 			SlateIM::MaxHeight(200.f);
 			SlateIM::VAlign(VAlign_Fill);
-			SlateIM::BeginTable();
+			SlateIM::BeginTable(nullptr, TableRowStyle);
 			SlateIM::AddTableColumn(TEXT("Name"));
 			SlateIM::AddTableColumn(TEXT("Type"));
 			{
