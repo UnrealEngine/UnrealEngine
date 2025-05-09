@@ -9,6 +9,7 @@
 #include "DataVisualizations/PCGDataVisualizationHelpers.h"
 
 #include "AdvancedPreviewScene.h"
+#include "EditorViewportClient.h"
 #include "Components/SplineComponent.h"
 
 #define LOCTEXT_NAMESPACE "PCGSplineDataVisualization"
@@ -142,9 +143,10 @@ const UPCGBasePointData* IPCGSplineDataVisualization::CollapseToDebugBasePointDa
 
 FPCGSetupSceneFunc IPCGSplineDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
 {
-	return[this, Data](FAdvancedPreviewScene* InScene, const TArray<UObject*>& InResources, FVector& OutViewLocation, float& OutOrbitDistance, TArray<TObjectPtr<UObject>>& OutManagedResources)
+	return[this, Data](FPCGSceneSetupParams& InOutParams)
 	{
-		check(InScene);
+		check(InOutParams.Scene);
+		check(InOutParams.EditorViewportClient);
 
 		const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Data);
 
@@ -161,17 +163,17 @@ FPCGSetupSceneFunc IPCGSplineDataVisualization::GetViewportSetupFunc(const UPCGD
 			SplineComponent->SetMobility(EComponentMobility::Static);
 		}
 
-		OutManagedResources.Add(SplineComponent);
-		InScene->AddComponent(SplineComponent, SplineComponent->GetComponentToWorld());
+		InOutParams.ManagedResources.Add(SplineComponent);
+		InOutParams.Scene->AddComponent(SplineComponent, SplineComponent->GetComponentToWorld());
 
 		FBoxSphereBounds Bounds = SplineComponent->CalcBounds(SplineComponent->GetComponentToWorld());
 
-		InScene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
-		OutViewLocation = Bounds.Origin;
+		InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
+		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
 
 		if (Bounds.SphereRadius > 0.0f)
 		{
-			OutOrbitDistance = Bounds.SphereRadius * 2.0f;
+			InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
 		}
 	};
 }

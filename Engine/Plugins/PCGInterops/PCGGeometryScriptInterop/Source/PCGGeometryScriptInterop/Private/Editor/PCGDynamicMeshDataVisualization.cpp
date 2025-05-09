@@ -11,6 +11,7 @@
 #include "Resources/PCGDynamicMeshManagedComponent.h"
 
 #include "AdvancedPreviewScene.h"
+#include "EditorViewportClient.h"
 #include "UDynamicMesh.h"
 #include "Components/DynamicMeshComponent.h"
 
@@ -38,9 +39,10 @@ void FPCGDynamicMeshDataVisualization::ExecuteDebugDisplay(FPCGContext* Context,
 
 FPCGSetupSceneFunc FPCGDynamicMeshDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPCGDynamicMeshData>(Cast<UPCGDynamicMeshData>(Data))](FAdvancedPreviewScene* InScene, const TArray<UObject*>& InResources, FVector& OutViewLocation, float& OutOrbitDistance, TArray<TObjectPtr<UObject>>& OutManagedResources)
+	return [this, WeakData=TWeakObjectPtr<const UPCGDynamicMeshData>(Cast<UPCGDynamicMeshData>(Data))](FPCGSceneSetupParams& InOutParams)
 	{
-		check(InScene);
+		check(InOutParams.Scene);
+		check(InOutParams.EditorViewportClient);
 
 		if (!WeakData.IsValid())
 		{
@@ -51,23 +53,23 @@ FPCGSetupSceneFunc FPCGDynamicMeshDataVisualization::GetViewportSetupFunc(const 
 		TObjectPtr<UDynamicMeshComponent> DynamicMeshComponent = NewObject<UDynamicMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 		WeakData->InitializeDynamicMeshComponentFromData(DynamicMeshComponent);
 
-		OutManagedResources.Add(DynamicMeshComponent);
+		InOutParams.ManagedResources.Add(DynamicMeshComponent);
 
 		if (GEditor->PreviewPlatform.GetEffectivePreviewFeatureLevel() <= ERHIFeatureLevel::ES3_1)
 		{
 			DynamicMeshComponent->SetMobility(EComponentMobility::Static);
 		}
 
-		InScene->AddComponent(DynamicMeshComponent, FTransform::Identity);
+		InOutParams.Scene->AddComponent(DynamicMeshComponent, FTransform::Identity);
 
 		const FBoxSphereBounds Bounds = DynamicMeshComponent->CalcLocalBounds();
-		InScene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
+		InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
 
-		OutViewLocation = Bounds.Origin;
+		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
 
 		if (Bounds.SphereRadius > 0.0f)
 		{
-			OutOrbitDistance = Bounds.SphereRadius * 2.0f;
+			InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
 		}
 	};
 }

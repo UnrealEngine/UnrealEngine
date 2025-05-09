@@ -12,6 +12,7 @@
 namespace PCGEditorViewportConstants
 {
 	static const FVector DefaultViewLocation = FVector::ZeroVector;
+	static const FRotator DefaultViewRotation = FRotator(-25.0f, -135.0f, 0.0f);
 	static const float DefaultOrbitDistance = 500.0f;
 }
 
@@ -116,6 +117,8 @@ void FPCGEditorViewportClient::Tick(float DeltaSeconds)
 
 FAdvancedPreviewScene* FPCGEditorViewportClient::ResetScene()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorViewportClient::ResetScene);
+
 	Scene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
 	PreviewScene = Scene.Get();
 
@@ -125,13 +128,17 @@ FAdvancedPreviewScene* FPCGEditorViewportClient::ResetScene()
 		World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
 	}
 
-	UAssetViewerSettings* Settings = UAssetViewerSettings::Get();
-	const int32 ProfileIndex = Scene->GetCurrentProfileIndex();
+	SetViewportType(ELevelViewportType::LVT_Perspective);
+	SetViewMode(EViewModeIndex::VMI_Lit);
+	SetViewLocation(PCGEditorViewportConstants::DefaultViewLocation);
+	SetViewRotation(PCGEditorViewportConstants::DefaultViewRotation);
+	SetViewLocationForOrbiting(PCGEditorViewportConstants::DefaultViewLocation, PCGEditorViewportConstants::DefaultOrbitDistance);
 
-	if (Settings && Settings->Profiles.IsValidIndex(ProfileIndex))
-	{
-		Scene->SetEnvironmentVisibility(Settings->Profiles[ProfileIndex].bShowEnvironment, true);
-	}
+	Scene->SetFloorOffset(0.0f);
+	Scene->SetFloorVisibility(true);
+	Scene->SetEnvironmentVisibility(true);
+
+	Invalidate();
 
 	return Scene.Get();
 }
@@ -151,7 +158,6 @@ void SPCGEditorViewport::Construct(const FArguments& InArgs)
 	SEditorViewport::Construct(SEditorViewport::FArguments());
 }
 
-
 TSharedRef<class SEditorViewport> SPCGEditorViewport::GetViewportWidget()
 {
 	return SharedThis(this);
@@ -164,6 +170,8 @@ TSharedPtr<FExtender> SPCGEditorViewport::GetExtenders() const
 
 void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const FPCGSetupSceneFunc& SetupFunc)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorViewport::SetupScene);
+
 	ResetScene();
 
 	if (!ensure(EditorViewportClient.IsValid()))
@@ -172,17 +180,22 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 	}
 
 	FAdvancedPreviewScene* Scene = EditorViewportClient->GetPreviewScene();
-	FVector ViewLocation = PCGEditorViewportConstants::DefaultViewLocation;
-	float OrbitDistance = PCGEditorViewportConstants::DefaultOrbitDistance;
 
 	if (Scene && SetupFunc.IsSet())
 	{
-		SetupFunc(Scene, InResources, ViewLocation, OrbitDistance, ManagedResources);
-	}
+		TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorViewport::SetupSceneCallback);
 
-	EditorViewportClient->SetViewLocation(ViewLocation);
-	EditorViewportClient->SetViewLocationForOrbiting(ViewLocation, OrbitDistance);
-	EditorViewportClient->Invalidate();
+		FPCGSceneSetupParams SceneSetupParams;
+		SceneSetupParams.Scene = Scene;
+		SceneSetupParams.EditorViewportClient = EditorViewportClient.Get();
+		SceneSetupParams.Resources = InResources;
+
+		SetupFunc(SceneSetupParams);
+
+		ManagedResources = MoveTemp(SceneSetupParams.ManagedResources);
+
+		EditorViewportClient->Invalidate();
+	}
 }
 
 void SPCGEditorViewport::ResetScene()
@@ -195,16 +208,13 @@ void SPCGEditorViewport::ResetScene()
 	}
 
 	EditorViewportClient->ResetScene();
-	EditorViewportClient->SetViewLocation(PCGEditorViewportConstants::DefaultViewLocation);
-	EditorViewportClient->SetViewLocationForOrbiting(PCGEditorViewportConstants::DefaultViewLocation, PCGEditorViewportConstants::DefaultOrbitDistance);
-	EditorViewportClient->Invalidate();
 }
 
 TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 {
 	EditorViewportClient = MakeShareable(new FPCGEditorViewportClient(SharedThis(this)));
 	EditorViewportClient->SetViewLocation(PCGEditorViewportConstants::DefaultViewLocation);
-	EditorViewportClient->SetViewRotation(FRotator(-25.0f, -135.0f, 0.0f));
+	EditorViewportClient->SetViewRotation(PCGEditorViewportConstants::DefaultViewRotation);
 	EditorViewportClient->SetViewLocationForOrbiting(PCGEditorViewportConstants::DefaultViewLocation, PCGEditorViewportConstants::DefaultOrbitDistance);
 	EditorViewportClient->bSetListenerPosition = false;
 	EditorViewportClient->EngineShowFlags.EnableAdvancedFeatures();
@@ -219,7 +229,7 @@ TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 
 TSharedPtr<SWidget> SPCGEditorViewport::BuildViewportToolbar()
 {
-	const FName ToolbarName = "PCG.DataViewportToolbar";
+	const FName ToolbarName = "PCG.ViewportToolbar";
 	
 	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarName))
 	{

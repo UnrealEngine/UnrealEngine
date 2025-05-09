@@ -19,6 +19,7 @@
 #include "Metadata/Accessors/PCGCustomAccessor.h"
 
 #include "AdvancedPreviewScene.h"
+#include "EditorViewportClient.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 
@@ -406,9 +407,10 @@ TArray<FPCGMetadataDomainID> IPCGSpatialDataVisualization::GetAllSupportedDomain
 
 FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPCGData>(Data)](FAdvancedPreviewScene* InScene, const TArray<UObject*>& InResources, FVector& OutViewLocation, float& OutOrbitDistance, TArray<TObjectPtr<UObject>>& OutManagedResources)
+	return [this, WeakData=TWeakObjectPtr<const UPCGData>(Data)](FPCGSceneSetupParams& InOutParams)
 	{
-		check(InScene);
+		check(InOutParams.Scene);
+		check(InOutParams.EditorViewportClient);
 
 		if (!WeakData.IsValid())
 		{
@@ -425,12 +427,12 @@ FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCG
 			nullptr,
 			nullptr,
 			FPCGCrc(),
-			[&OutManagedResources, InScene, &bInitializedBounds, &BoundsMin, &BoundsMax](UInstancedStaticMeshComponent* ISMC)
+			[&InOutParams, &bInitializedBounds, &BoundsMin, &BoundsMax](UInstancedStaticMeshComponent* ISMC)
 			{
 				check(ISMC);
 
-				OutManagedResources.Add(ISMC);
-				InScene->AddComponent(ISMC, FTransform::Identity);
+				InOutParams.ManagedResources.Add(ISMC);
+				InOutParams.Scene->AddComponent(ISMC, FTransform::Identity);
 
 				const FVector CurrentBoundsMin = ISMC->Bounds.Origin - ISMC->Bounds.BoxExtent;
 				const FVector CurrentBoundsMax = ISMC->Bounds.Origin + ISMC->Bounds.BoxExtent;
@@ -450,13 +452,13 @@ FPCGSetupSceneFunc IPCGSpatialDataVisualization::GetViewportSetupFunc(const UPCG
 		);
 
 		const FBoxSphereBounds Bounds = FBoxSphereBounds(FBox(BoundsMin, BoundsMax));
-		InScene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
+		InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
 
-		OutViewLocation = Bounds.Origin;
+		InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
 
 		if (Bounds.SphereRadius > 0.0f)
 		{
-			OutOrbitDistance = Bounds.SphereRadius * 2.0f;
+			InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
 		}
 	};
 }

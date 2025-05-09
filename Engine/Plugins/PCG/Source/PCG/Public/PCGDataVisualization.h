@@ -14,14 +14,22 @@ class UPCGSettingsInterface;
 struct FPCGContext;
 
 class FAdvancedPreviewScene;
+class FEditorViewportClient;
 struct FStreamableHandle;
 
-using FPCGSetupSceneFunc = TFunction<void(
-	FAdvancedPreviewScene* InScene,
-	const TArray<UObject*>& InResources,
-	FVector& OutViewLocation,
-	float& OutOrbitDistance,
-	TArray<TObjectPtr<UObject>>& OutManagedResources)>;
+struct FPCGSceneSetupParams
+{
+	FAdvancedPreviewScene* Scene = nullptr;
+	FEditorViewportClient* EditorViewportClient = nullptr;
+
+	/** Resources which are kept loaded for scene setup. */
+	TConstArrayView<UObject*> Resources;
+
+	/** Any UObjects created during scene setup should be tracked here to be kept visible for GC. */
+	TArray<TObjectPtr<UObject>> ManagedResources;
+};
+
+using FPCGSetupSceneFunc = TFunction<void(FPCGSceneSetupParams& InOutParams)>;
 
 enum class EPCGTableVisualizerColumnSortingMode
 {

@@ -14,6 +14,7 @@
 #include "DataVisualizations/PCGCollisionVisComponent.h"
 
 #include "AdvancedPreviewScene.h"
+#include "EditorViewportClient.h"
 #include "Chaos/ChaosEngineInterface.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -54,9 +55,10 @@ const UPCGBasePointData* FPCGPrimitiveDataVisualization::CollapseToDebugBasePoin
 
 FPCGSetupSceneFunc FPCGPrimitiveDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
 {
-	return [this, Data](FAdvancedPreviewScene* InScene, const TArray<UObject*>& InResources, FVector& OutViewLocation, float& OutOrbitDistance, TArray<TObjectPtr<UObject>>& OutManagedResources)
+	return [this, Data](FPCGSceneSetupParams& InOutParams)
 	{
-		check(InScene);
+		check(InOutParams.Scene);
+		check(InOutParams.EditorViewportClient);
 
 		TArray<TObjectPtr<UPrimitiveComponent>> Components;
 		TArray<FTransform> ComponentTransforms;
@@ -81,8 +83,8 @@ FPCGSetupSceneFunc FPCGPrimitiveDataVisualization::GetViewportSetupFunc(const UP
 				Component->SetMobility(EComponentMobility::Static);
 			}	
 
-			OutManagedResources.Add(Component);
-			InScene->AddComponent(Component, Transform);
+			InOutParams.ManagedResources.Add(Component);
+			InOutParams.Scene->AddComponent(Component, Transform);
 
 			if (bHasBounds)
 			{
@@ -97,12 +99,12 @@ FPCGSetupSceneFunc FPCGPrimitiveDataVisualization::GetViewportSetupFunc(const UP
 
 		if (bHasBounds)
 		{
-			InScene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
-			OutViewLocation = Bounds.Origin;
+			InOutParams.Scene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
+			InOutParams.EditorViewportClient->SetViewLocation(Bounds.Origin);
 
 			if (Bounds.SphereRadius > 0.0f)
 			{
-				OutOrbitDistance = Bounds.SphereRadius * 2.0f;
+				InOutParams.EditorViewportClient->SetViewLocationForOrbiting(Bounds.Origin, Bounds.SphereRadius * 2.0f);
 			}
 		}
 	};

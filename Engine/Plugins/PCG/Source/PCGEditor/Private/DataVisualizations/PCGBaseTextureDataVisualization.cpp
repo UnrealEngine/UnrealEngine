@@ -7,6 +7,7 @@
 #include "Data/PCGTextureData.h"
 
 #include "AdvancedPreviewScene.h"
+#include "EditorViewportClient.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Texture.h"
@@ -29,11 +30,13 @@ TArray<TSharedPtr<FStreamableHandle>> FPCGBaseTextureDataVisualization::LoadRequ
 
 FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPCGBaseTextureData>(Cast<UPCGBaseTextureData>(Data))](FAdvancedPreviewScene* InScene, const TArray<UObject*>& InResources, FVector& OutViewLocation, float& OutOrbitDistance, TArray<TObjectPtr<UObject>>& OutManagedResources)
+	return [this, WeakData=TWeakObjectPtr<const UPCGBaseTextureData>(Cast<UPCGBaseTextureData>(Data))](FPCGSceneSetupParams& InOutParams)
 	{
-		check(InScene);
+		check(InOutParams.Scene);
+		check(InOutParams.EditorViewportClient);
+		check(InOutParams.EditorViewportClient->Viewport);
 
-		if (InResources.Num() != 2)
+		if (InOutParams.Resources.Num() != 2)
 		{
 			return;
 		}
@@ -55,7 +58,7 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 		else if (WeakData->GetTextureResourceType() == EPCGTextureResourceType::ExportedTexture)
 		{
 			Texture = UPCGVisualizationTexture2D::Create(WeakData);
-			OutManagedResources.Add(Texture);
+			InOutParams.ManagedResources.Add(Texture);
 		}
 		else
 		{
@@ -63,7 +66,7 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 			return;
 		}
 
-		UMaterialInterface* DebugMaterial = Cast<UMaterialInterface>(InResources[1]);
+		UMaterialInterface* DebugMaterial = Cast<UMaterialInterface>(InOutParams.Resources[1]);
 		UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(DebugMaterial, GetTransientPackage());
 
 		if (bIsTextureArray)
@@ -77,29 +80,38 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 			MaterialInstance->SetTextureParameterValue(FName(TEXT("DebugTexture")), Texture);
 		}
 
-		OutManagedResources.Add(MaterialInstance);
+		InOutParams.ManagedResources.Add(MaterialInstance);
 
 		TObjectPtr<UStaticMeshComponent> MeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-		MeshComponent->SetStaticMesh(Cast<UStaticMesh>(InResources[0]));
+		MeshComponent->SetStaticMesh(Cast<UStaticMesh>(InOutParams.Resources[0]));
 		MeshComponent->OverrideMaterials.Add(MaterialInstance);
-		OutManagedResources.Add(MeshComponent);
+		InOutParams.ManagedResources.Add(MeshComponent);
 
 		if (GEditor->PreviewPlatform.GetEffectivePreviewFeatureLevel() <= ERHIFeatureLevel::ES3_1)
 		{
 			MeshComponent->SetMobility(EComponentMobility::Static);
 		}
 
-		static const FTransform MeshTransform(FRotator(0, 0, 90), FVector::ZeroVector, FVector::OneVector);
-		InScene->AddComponent(MeshComponent, MeshTransform);
+		static const FTransform MeshTransform(FRotator(0.0, -90.0, 0.0), FVector::ZeroVector, FVector::OneVector);
+		InOutParams.Scene->AddComponent(MeshComponent, MeshTransform);
+		InOutParams.Scene->SetFloorVisibility(false);
+		InOutParams.Scene->SetEnvironmentVisibility(false);
+		InOutParams.EditorViewportClient->SetViewportType(ELevelViewportType::LVT_OrthoTop);
+		InOutParams.EditorViewportClient->SetViewMode(EViewModeIndex::VMI_Unlit);
+		InOutParams.EditorViewportClient->SetViewLocation(FVector::UpVector);
 
-		// Bounds will be updated already by SetStaticMesh() call.
-		const FBoxSphereBounds Bounds = MeshComponent->Bounds;
-		InScene->SetFloorOffset(-Bounds.Origin.Z + Bounds.BoxExtent.Z);
-		OutViewLocation = Bounds.Origin;
+		const FIntPoint ViewportSize = InOutParams.EditorViewportClient->Viewport->GetSizeXY();
 
-		if (Bounds.SphereRadius > 0.0f)
+		if (ViewportSize.X > 0 && ViewportSize.Y > 0)
 		{
-			OutOrbitDistance = Bounds.SphereRadius * 2.0f;
+			// Bounds will be updated already by SetStaticMesh() call.
+			const FBoxSphereBounds Bounds = MeshComponent->Bounds;
+
+			// Fit the orthographic zoom to the mesh. 0.8f is chosen arbitrarily to add some padding around the mesh.
+			const float MeshUnitsPerPixel = FMath::Max(Bounds.BoxExtent.X / ViewportSize.X, Bounds.BoxExtent.Y / ViewportSize.Y) * 2.0f;
+			const float OrthoZoom = FMath::Clamp(MeshUnitsPerPixel * DEFAULT_ORTHOZOOM * 0.8f, MIN_ORTHOZOOM, MAX_ORTHOZOOM);
+
+			InOutParams.EditorViewportClient->SetOrthoZoom(OrthoZoom);
 		}
 	};
 }
