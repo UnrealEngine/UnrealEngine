@@ -108,7 +108,8 @@ public:
 
 protected:
 	/** Whether it is safe to call crash malloc's methods. */
-	bool IsOnCrashedThread() const;
+	bool CheckThreadForAllocation() const;
+	bool CheckThreadForFree() const;
 
 	bool IsPtrInLargePool(void* Ptr) const;
 	bool IsPtrInSmallPool(void* Ptr) const;
