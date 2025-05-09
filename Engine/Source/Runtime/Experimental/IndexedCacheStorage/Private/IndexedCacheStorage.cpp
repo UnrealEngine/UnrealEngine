@@ -20,7 +20,7 @@ public:
 		return 0;
 	}
 
-	virtual bool CreateCacheStorage(uint64 InRequestNumberOfBytes, int32& OutCacheStorageIndex) override
+	virtual bool CreateCacheStorage(uint64 InRequestNumberOfBytes, int32 CacheStorageIndex) override
 	{
 		return false;
 	}
