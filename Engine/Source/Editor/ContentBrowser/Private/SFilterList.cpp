@@ -551,6 +551,15 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 		return A->Title.CompareTo(B->Title) < 0;
 	});
 
+	// Sort each submenu internals 
+	for (TPair<TSharedPtr<FFilterCategory>, FFilterCategoryMenu>& CategoryToMenu : CategoryToMenuMap)
+	{
+		CategoryToMenu.Value.Classes.Sort([](const TSharedPtr<FCustomClassFilterData>& A, const TSharedPtr<FCustomClassFilterData>& B)
+		{
+			return A->GetName().CompareTo(B->GetName()) < 0;
+		});
+	}
+
 	FToolMenuSection& AdvancedSection = Menu->FindOrAddSection("FilterBarAdvanced");
 
 	FToolMenuEntry& AllFiltersSubMenu = AdvancedSection.AddSubMenu(
@@ -580,7 +589,7 @@ void SFilterList::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCateg
 			this->PopulateCustomFilters(InMenu);
 		}));
 
-	AllFiltersSubMenu.InsertPosition = FToolMenuInsert("CustomFiltersSubMenu", EToolMenuInsertType::After);
+	AllFiltersSubMenu.InsertPosition.Position = EToolMenuInsertType::Last;
 }
 
 void SFilterList::CreateCustomFilterDialog(const FText& InText)
