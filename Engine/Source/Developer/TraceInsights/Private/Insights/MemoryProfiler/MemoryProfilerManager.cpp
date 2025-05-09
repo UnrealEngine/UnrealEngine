@@ -283,6 +283,7 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 		RegisterMajorTabs(TraceInsightsModule);
 	}
 #endif
+
 	// Check if session has Memory events (to spawn the tab), but not too often.
 	if (!bIsAvailable && AvailabilityCheck.Tick())
 	{
@@ -344,6 +345,12 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 			}
 #endif
 		}
+	}
+
+	FMemorySharedState* SharedState = GetSharedState();
+	if (SharedState)
+	{
+		SharedState->UpdateMemoryTags();
 	}
 
 	return true;

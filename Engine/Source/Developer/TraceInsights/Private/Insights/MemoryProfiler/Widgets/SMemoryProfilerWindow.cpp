@@ -42,6 +42,8 @@ SMemoryProfilerWindow::SMemoryProfilerWindow()
 	, SharedState(MakeShared<FMemorySharedState>())
 {
 	CreateTimingViewMarkers();
+
+	IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, &SharedState.Get());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -49,6 +51,8 @@ SMemoryProfilerWindow::SMemoryProfilerWindow()
 SMemoryProfilerWindow::~SMemoryProfilerWindow()
 {
 	CloseAllOpenTabs();
+
+	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, &SharedState.Get());
 
 	check(ModulesView == nullptr);
 	check(MemTagTreeView == nullptr);
@@ -67,6 +71,8 @@ const TCHAR* SMemoryProfilerWindow::GetAnalyticsEventName() const
 
 void SMemoryProfilerWindow::Reset()
 {
+	SharedState->ResetMemoryTags();
+
 	if (TimingView)
 	{
 		TimingView->Reset();
@@ -105,7 +111,6 @@ TSharedRef<SDockTab> SMemoryProfilerWindow::SpawnTab_TimingView(const FSpawnTabA
 
 	SharedState->SetTimingView(TimingView);
 	SharedState->BindCommands();
-	IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, &SharedState.Get());
 
 	TimingView->Reset(true);
 	TimingView->OnSelectionChanged().AddSP(this, &SMemoryProfilerWindow::OnTimeSelectionChanged);
@@ -133,7 +138,6 @@ void SMemoryProfilerWindow::OnTimingViewTabClosed(TSharedRef<SDockTab> TabBeingC
 		TimingView = nullptr;
 	}
 
-	IModularFeatures::Get().UnregisterModularFeature(Timing::TimingViewExtenderFeatureName, &SharedState.Get());
 	SharedState->SetTimingView(nullptr);
 
 	RemoveOpenTab(TabBeingClosed);
@@ -242,7 +246,7 @@ void SMemoryProfilerWindow::OnMemAllocTableTreeViewTabClosed(TSharedRef<SDockTab
 	ClosingTabId.SetNumber(MemAllocTableTreeView->GetTabIndex());
 
 	TSharedPtr<FQueryTargetWindowSpec> TargetToDelete;
-	const TArray<TSharedPtr<FQueryTargetWindowSpec>>& Targets = this->GetSharedState().GetQueryTargets();
+	const TArray<TSharedPtr<FQueryTargetWindowSpec>>& Targets = SharedState->GetQueryTargets();
 	for (int32 Index = 0; Index < Targets.Num(); ++Index)
 	{
 		if (Targets[Index]->GetName() == ClosingTabId)
@@ -254,13 +258,13 @@ void SMemoryProfilerWindow::OnMemAllocTableTreeViewTabClosed(TSharedRef<SDockTab
 
 	if (TargetToDelete.IsValid())
 	{
-		this->GetSharedState().RemoveQueryTarget(TargetToDelete);
+		SharedState->RemoveQueryTarget(TargetToDelete);
 	}
 
 	if (Targets.Num() > 0)
 	{
 		TSharedPtr<FQueryTargetWindowSpec> NewSelection = Targets[0];
-		this->GetSharedState().SetCurrentQueryTarget(NewSelection);
+		SharedState->SetCurrentQueryTarget(NewSelection);
 		if (MemInvestigationView.IsValid())
 		{
 			MemInvestigationView->QueryTarget_OnSelectionChanged(NewSelection, ESelectInfo::Type::Direct);
@@ -279,11 +283,11 @@ void SMemoryProfilerWindow::OnMemAllocTableTreeViewTabClosed(TSharedRef<SDockTab
 
 void SMemoryProfilerWindow::CloseMemAllocTableTreeTabs()
 {
-	const TArray<TSharedPtr<FQueryTargetWindowSpec>>& Targets = this->GetSharedState().GetQueryTargets();
+	const TArray<TSharedPtr<FQueryTargetWindowSpec>>& Targets = SharedState->GetQueryTargets();
 	while (Targets.Num() > 0)
 	{
 		FName Name = Targets[0]->GetName();
-		this->GetSharedState().RemoveQueryTarget(Targets[0]);
+		SharedState->RemoveQueryTarget(Targets[0]);
 
 		if (Name != FQueryTargetWindowSpec::NewWindow)
 		{
