@@ -11,6 +11,8 @@ echo ----
 echo %cd%
 	msbuild SPIRV-Reflect.sln /target:Clean,SPIRV-Reflect /p:Platform=x64;Configuration="Debug"
 	msbuild SPIRV-Reflect.sln /target:Clean,SPIRV-Reflect /p:Platform=x64;Configuration="Release"
+	msbuild SPIRV-Reflect.sln /target:Clean,SPIRV-Reflect /p:Platform=ARM64;Configuration="Debug"
+	msbuild SPIRV-Reflect.sln /target:Clean,SPIRV-Reflect /p:Platform=ARM64;Configuration="Release"
 	popd
 
 	REM Linux (only if LINUX_ROOT is defined)

@@ -18,8 +18,9 @@ public class etc2comp : ModuleRules
 		{
 			bool bUseDebugLibs = Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT;
 			string ConfigName = bUseDebugLibs ? "Debug" : "Release";
+			string ArchName = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
 
-			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "lib", "Win64", ConfigName, "EtcLib.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "lib", ArchName, ConfigName, "EtcLib.lib"));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{

@@ -32,7 +32,7 @@ public class ScalableMPCDI : ModuleRules
 			// Pick a proper binary
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "lib", "Win64", Target.Architecture.WindowsName, "Release", "mpcdi.lib"));
+				PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "lib", "Win64", Target.Architecture.WindowsLibDir, "Release", "mpcdi.lib"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Linux && Target.Architecture == UnrealArch.X64)
 			{

@@ -25,7 +25,14 @@ public class SPIRVReflect : ModuleRules
 		}
         else if (Target.Platform == UnrealTargetPlatform.Win64)
         {
-			LibPath = Path.Combine(LibPath, "Win64", "VS2017");
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				LibPath = Path.Combine(LibPath, "WinArm64", "VS2017");
+			}
+			else
+			{
+				LibPath = Path.Combine(LibPath, "Win64", "VS2017");
+			}
 
             if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
             {

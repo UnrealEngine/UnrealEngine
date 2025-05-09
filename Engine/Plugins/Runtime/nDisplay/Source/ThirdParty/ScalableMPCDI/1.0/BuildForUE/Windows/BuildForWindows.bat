@@ -16,7 +16,7 @@ set ZLIB_INC_PATH=%ZLIB_PATH%\include
 set MINIZIP_INC_PATH=%ZLIB_INC_PATH%\minizip
 
 :: libPNG
-set LIBPNG_PATH=%ENGINE_THIRDPARTY_DIR%\libPNG\libPNG-1.5.2
+set LIBPNG_PATH=%ENGINE_THIRDPARTY_DIR%\libPNG\libPNG-1.6.44
 set LIBPNG_INC_PATH=%LIBPNG_PATH%
 
 :: TinyXML2
@@ -42,12 +42,16 @@ if not exist %MPCDI_SOURCES_DIR% (
 	tar -xf %MPCDI_SOURCES_ZIP% )
 
 :: Build MPCDI library
-echo Building MPCDI for (64-bit, %BUILD_CONFIGURATION%, toolset=%PLATFORM_TOOLSET%)...
+echo Building MPCDI for (x64, %BUILD_CONFIGURATION%, toolset=%PLATFORM_TOOLSET%)...
 "%_msbuild%msbuild.exe" %MPCDI_SOURCES_DIR%\mpcdi_UE.vcxproj /t:build /p:ConfigurationType=StaticLibrary;DefineConstants=MPCDI_EXPORTS;IncludePath=%ADDITIONAL_INC_PATHS%;Configuration=%BUILD_CONFIGURATION%;Platform=x64;PlatformToolset=%PLATFORM_TOOLSET%"
+echo Building MPCDI for (arm64, %BUILD_CONFIGURATION%, toolset=%PLATFORM_TOOLSET%)...
+"%_msbuild%msbuild.exe" %MPCDI_SOURCES_DIR%\mpcdi_UE.vcxproj /t:build /p:ConfigurationType=StaticLibrary;DefineConstants=MPCDI_EXPORTS;IncludePath=%ADDITIONAL_INC_PATHS%;Configuration=%BUILD_CONFIGURATION%;Platform=arm64;PlatformToolset=%PLATFORM_TOOLSET%"
 
 :: Deploy MPCDI library
 mkdir ..\..\lib\Win64\x64\%BUILD_CONFIGURATION%
 copy /Y %MPCDI_SOURCES_DIR%\Build\x64\%BUILD_CONFIGURATION%\mpcdi_UE.lib ..\..\lib\Win64\x64\%BUILD_CONFIGURATION%\mpcdi.lib
+mkdir ..\..\lib\Win64\arm64\%BUILD_CONFIGURATION%
+copy /Y %MPCDI_SOURCES_DIR%\Build\arm64\%BUILD_CONFIGURATION%\mpcdi_UE.lib ..\..\lib\Win64\arm64\%BUILD_CONFIGURATION%\mpcdi.lib
 
 :: Deploy MPCDI headers
 mkdir ..\..\include
