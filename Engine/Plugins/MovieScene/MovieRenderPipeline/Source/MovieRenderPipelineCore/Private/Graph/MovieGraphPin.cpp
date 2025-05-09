@@ -175,7 +175,7 @@ bool UMovieGraphPin::IsConnected() const
 {
 	for (UMovieGraphEdge* Edge : Edges)
 	{
-		if (Edge->IsValid())
+		if (Edge && Edge->IsValid())
 		{
 			return true;
 		}
@@ -237,10 +237,13 @@ TArray<UMovieGraphPin*> UMovieGraphPin::GetAllConnectedPins() const
 
 	for (UMovieGraphEdge* Edge : Edges)
 	{
-		if (ensureMsgf(Edge, TEXT("Null edge found when trying to get connected pin!")))
+		if (!IsValid(Edge))
 		{
-			ConnectedPins.Add(Edge->GetOtherPin(this));
+			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("GetAllConnectedPins() - Found an invalid edge. This is typically caused by a node that is from a plugin that is not currently loaded."));
+			continue;
 		}
+
+		ConnectedPins.Add(Edge->GetOtherPin(this));
 	}
 
 	return ConnectedPins;

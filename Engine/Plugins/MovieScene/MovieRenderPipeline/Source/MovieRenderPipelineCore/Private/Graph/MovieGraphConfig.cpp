@@ -783,7 +783,7 @@ bool UMovieGraphConfig::RemoveNode(UMovieGraphNode* InNode)
 	{
 		FFrame::KismetExecutionMessage(
 			*FString::Printf(
-				TEXT("%hs: Could not remove invalid InNode"), __FUNCTION__),
+				TEXT("%hs: Could not remove invalid node. Is it from a plugin that's not currently loaded?"), __FUNCTION__),
 				ELogVerbosity::Error);
 		return false;
 	}

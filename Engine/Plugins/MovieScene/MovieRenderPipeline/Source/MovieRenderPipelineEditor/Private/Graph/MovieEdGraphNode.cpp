@@ -259,7 +259,8 @@ FText UMoviePipelineEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) co
 		return RuntimeNode->GetNodeTitle(bGetDescriptive);
 	}
 
-	return LOCTEXT("UnknownNodeTitle", "Unknown");
+	// We don't know 100% that the null node is from an unknown plugin, but it's the only known reason why this could happen.
+	return LOCTEXT("UnknownNodeTitle", "Node from Unknown Plugin\nSaving the graph will result in data loss for this node!");
 }
 
 FText UMoviePipelineEdGraphNode::GetTooltipText() const
@@ -599,8 +600,8 @@ FSlateIcon UMoviePipelineEdGraphNodeBase::GetIconAndTint(FLinearColor& OutColor)
 		return RuntimeNode->GetIconAndTint(OutColor);
 	}
 
-	OutColor = FLinearColor::White;
-	return FSlateIcon();
+	OutColor = FLinearColor::Yellow;
+	return FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Alert");
 }
 
 bool UMoviePipelineEdGraphNodeBase::ShowPaletteIconOnNode() const
@@ -650,6 +651,13 @@ void UMoviePipelineEdGraphNodeBase::OnRuntimeNodeChanged(const UMovieGraphNode* 
 void UMoviePipelineEdGraphNodeBase::PostLoad()
 {
 	Super::PostLoad();
+
+	// This might be a node that came from a plugin that's not loaded; if that's the case, skip PostLoad().
+	if (!IsValid(RuntimeNode))
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found an invalid node during PostLoad(). It's probably from a plugin which is not currently loaded."));
+		return;
+	}
 
 	// Some older nodes did not have the pin type properly set on the editor pin (specifically the value type object).
 	for (UEdGraphPin* Pin : GetAllPins())
