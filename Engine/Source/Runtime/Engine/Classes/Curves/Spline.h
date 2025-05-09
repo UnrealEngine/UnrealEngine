@@ -24,8 +24,8 @@ struct FSpline
 	ENGINE_API FSpline();
 	ENGINE_API FSpline(const FSpline& Other);
 	ENGINE_API FSpline& operator=(const FSpline& Other);
+	ENGINE_API FSpline& operator=(const FSplineCurves& Other);
 	ENGINE_API ~FSpline();
-	ENGINE_API static FSpline FromSplineCurves(const FSplineCurves& InSpline);
 	
 	/* Control Point Index Interface */
 	

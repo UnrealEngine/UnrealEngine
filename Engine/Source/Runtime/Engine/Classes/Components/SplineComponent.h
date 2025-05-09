@@ -1065,6 +1065,11 @@ public:
 		: FSceneComponentInstanceData(SourceComponent)
 		, bSplineHasBeenEdited(false)
 	{}
+	explicit FSplineComponentInstanceData(const USplineComponent* SourceComponent, const FSpline& SourceSpline)
+		: FSceneComponentInstanceData(SourceComponent)
+		, bSplineHasBeenEdited(false)
+		, Spline(SourceSpline)
+	{}
 	virtual ~FSplineComponentInstanceData() = default;
 
 	virtual bool ContainsData() const override

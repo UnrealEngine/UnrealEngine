@@ -2538,15 +2538,22 @@ TStructOnScope<FActorComponentInstanceData> USplineComponent::GetComponentInstan
 	}
 	else
 	{
-		TStructOnScope<FActorComponentInstanceData> InstanceData = MakeStructOnScope<FActorComponentInstanceData, FSplineComponentInstanceData>(this);
-		FSplineComponentInstanceData* SplineComponentInstanceData = InstanceData.Cast<FSplineComponentInstanceData>();
-	
+		TStructOnScope<FActorComponentInstanceData> InstanceData;
+		
 		if (bSplineHasBeenEdited)
 		{
-			SplineComponentInstanceData->Spline = Spline;
+			InstanceData = MakeStructOnScope<FActorComponentInstanceData, FSplineComponentInstanceData>(this, Spline);
+			FSplineComponentInstanceData* SplineComponentInstanceData = InstanceData.Cast<FSplineComponentInstanceData>();
+			
 			SplineComponentInstanceData->bClosedLoop = bClosedLoop;
+			SplineComponentInstanceData->bSplineHasBeenEdited = bSplineHasBeenEdited;
 		}
-		SplineComponentInstanceData->bSplineHasBeenEdited = bSplineHasBeenEdited;
+		else
+		{
+			InstanceData = MakeStructOnScope<FActorComponentInstanceData, FSplineComponentInstanceData>(this);
+			FSplineComponentInstanceData* SplineComponentInstanceData = InstanceData.Cast<FSplineComponentInstanceData>();
+			SplineComponentInstanceData->bSplineHasBeenEdited = bSplineHasBeenEdited;
+		}
 
 		return InstanceData;
 	}
@@ -2568,7 +2575,7 @@ void USplineComponent::SetSpline(const FSpline& InSpline)
 void USplineComponent::SetSpline(const FSplineCurves& InSplineCurves)
 {
 	WarninglessSplineCurves() = InSplineCurves;
-	Spline = FSpline::FromSplineCurves(InSplineCurves);
+	Spline = InSplineCurves;
 }
 
 int32 USplineComponent::GetVersion() const
