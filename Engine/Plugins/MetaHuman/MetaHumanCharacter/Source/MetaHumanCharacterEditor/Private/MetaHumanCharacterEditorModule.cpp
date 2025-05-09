@@ -50,7 +50,7 @@ namespace UE::MetaHuman
 			const FText LoadEGLButtonText = LOCTEXT("OptionalContentMissingOpenEGLButton", "Open the Epic Games Launcher");
 
 			FNotificationInfo Info(MetaHumanContentWarningText);
-			Info.ExpireDuration = 15.0f;
+			Info.ExpireDuration = 30.0f;
 			Info.bFireAndForget = true;
 			Info.bUseLargeFont = false;
 			Info.bUseThrobber = false;
