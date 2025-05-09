@@ -2,6 +2,7 @@
 
 #include "SubtitleTextBlock.h"
 #include "SubtitlesAndClosedCaptionsModule.h"
+#include "Components/TextBlock.h"
 
 void USubtitleTextBlock::NativeConstruct()
 {

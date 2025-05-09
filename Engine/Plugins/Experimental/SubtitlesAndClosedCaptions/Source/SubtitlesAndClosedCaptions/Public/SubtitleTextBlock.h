@@ -2,11 +2,11 @@
 
 #pragma once
 #include "Blueprint/UserWidget.h"
-#include "Components/TextBlock.h"
-
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
 #include "SubtitleTextBlock.generated.h"
+
+class UTextBlock;
 
 UCLASS(Abstract, BlueprintType, Blueprintable, meta=( DontUseGenericSpawnObject="True", DisableNativeTick), MinimalAPI)
 class USubtitleTextBlock : public UUserWidget

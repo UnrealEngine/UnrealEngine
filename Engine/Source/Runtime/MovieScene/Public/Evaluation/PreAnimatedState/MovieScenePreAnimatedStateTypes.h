@@ -28,7 +28,7 @@ struct FCachePreAnimatedValueParams
 	bool bForcePersist = false;
 };
 
-enum EPreAnimatedStorageRequirement : uint8
+enum class EPreAnimatedStorageRequirement : uint8
 {
 	None,
 	Persistent,
