@@ -25,6 +25,21 @@ namespace UE
 
 			/** Add matrix entry tuple (i,j,Value) */
 			TUniqueFunction<void(int32, int32, RealType)> AddEntryFunc;
+
+			struct FTupleData
+			{
+				FTupleData(int32 IIn, int32 JIn, RealType ValueIn)
+					: I(IIn)
+					, J(JIn)
+					, Value(ValueIn)
+				{}
+				int32 I;
+				int32 J;
+				RealType Value;
+			};
+
+			/** Add matrix entries (i,j,Value) and size of tuples */
+			TUniqueFunction<void(const FTupleData*, int32)> AddEntriesFunc;
 		};
 
 		typedef TSparseMatrixAssembler<double> FSparseMatrixAssemblerd;
