@@ -729,6 +729,9 @@ FUserPlatform USocialUser::GetCurrentPlatform() const
 		const FOnlineUserPresence* PrimaryPresence = GetFriendPresenceInfo(ESocialSubsystem::Primary);
 		const FOnlineUserPresence* PlatformPresence = GetFriendPresenceInfo(ESocialSubsystem::Platform);
 
+// jniman: Switch and Switch2 must be differentiated from one another, but they have the same OSS, so some of these checks will return bad results and cannot be ran on these platforms
+// jntodo: this will need to get moved to a platform-specific uplugin once we have the time
+#if !((defined(PLATFORM_SWITCH) && PLATFORM_SWITCH) || (defined(PLATFORM_SWITCH2) && PLATFORM_SWITCH2))
 		if (PlatformPresence && PlatformPresence->bIsOnline && PlatformPresence->bIsPlayingThisGame)
 		{
 			// Platform friends that are playing the same game are on the local platform
@@ -744,7 +747,9 @@ FUserPlatform USocialUser::GetCurrentPlatform() const
 			// Not playing the same game on either account, but we have presence on the platform, so let that win regardless of whether the primary is valid
 			PlatformString = IOnlineSubsystem::GetLocalPlatformName();
 		}
-		else if (PrimaryPresence && PrimaryPresence->bIsOnline)
+		else 
+#endif //!PLATFORM_NINTENDO
+		if (PrimaryPresence && PrimaryPresence->bIsOnline)
 		{
 			// We have no platform presence, but we do have primary, so get the platform from that
 			PlatformString = PrimaryPresence->GetPlatform();

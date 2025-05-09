@@ -266,7 +266,7 @@ TAutoConsoleVariable<FString> CVarPlatformOverride(
 	TEXT("oss.PlatformOverride"),
 	TEXT(""),
 	TEXT("Overrides the detected platform of this client for various debugging\n")
-	TEXT("Valid values WIN MAC PSN XBL IOS AND LIN SWT OTHER"),
+	TEXT("Valid values WIN MAC PSN XBL IOS AND LIN SWT SWT2 OTHER"),
 	ECVF_Cheat);
 
 FString IOnlineSubsystem::GetLocalPlatformName()
