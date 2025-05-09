@@ -10,6 +10,7 @@
 #include "GeometryCollection/GeometryCollectionClusteringUtility.h"
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollection/Facades/CollectionInstancedMeshFacade.h"
+#include "Components/StaticMeshComponent.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "PreviewScene.h"
@@ -290,7 +291,7 @@ FCreateGeometryCollectionFromSourcesDataflowNode::FCreateGeometryCollectionFromS
 
 void FCreateGeometryCollectionFromSourcesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes));
+	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&MaterialInstances) || Out->IsA(&InstancedMeshes));
 	
 	const TArray<FGeometryCollectionSource>& InSources = GetValue(Context, &Sources);
 
@@ -375,17 +376,19 @@ FCreateGeometryCollectionFromSourcesDataflowNode_v2::FCreateGeometryCollectionFr
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&Materials);
 	RegisterOutputConnection(&InstancedMeshes);
+	RegisterOutputConnection(&RootProxyMeshes);
 }
 
 void FCreateGeometryCollectionFromSourcesDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes));
+	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes) || Out->IsA(&RootProxyMeshes));
 
 	const TArray<FGeometryCollectionSource>& InSources = GetValue(Context, &Sources);
 
 	FGeometryCollection OutCollection;
 	TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
 	TArray<FGeometryCollectionAutoInstanceMesh> OutInstancedMeshes;
+	TArray<FDataflowRootProxyMesh> OutRootProxyMeshes;
 
 	// make sure we have an attribute for instanced meshes
 	GeometryCollection::Facades::FCollectionInstancedMeshFacade InstancedMeshFacade(OutCollection);
@@ -400,9 +403,11 @@ void FCreateGeometryCollectionFromSourcesDataflowNode_v2::Evaluate(UE::Dataflow:
 		// todo: change AppendGeometryCollectionSource to take a FManagedArrayCollection so we could move the collection when assigning it to the output
 		FGeometryCollectionEngineConversion::AppendGeometryCollectionSource(Source, OutCollection, MutableView(OutMaterials), bReindexMaterialsInLoop);
 
+		UStaticMesh* StaticMeshObject = Cast<UStaticMesh>(Source.SourceGeometryObject.TryLoad());
+
 		// todo(chaos) if the source is a geometry collection this will not work properly 
 		FGeometryCollectionAutoInstanceMesh InstancedMesh;
-		InstancedMesh.Mesh = Cast<UStaticMesh>(Source.SourceGeometryObject.TryLoad());
+		InstancedMesh.Mesh = StaticMeshObject;
 		InstancedMesh.Materials = Source.SourceMaterial;
 		InstancedMesh.NumInstances = 0;
 		InstancedMesh.CustomData.Reset();
@@ -422,6 +427,13 @@ void FCreateGeometryCollectionFromSourcesDataflowNode_v2::Evaluate(UE::Dataflow:
 		{
 			InstancedMeshFacade.SetIndex(TransformIndex, InstancedMeshIndex);
 		}
+
+		// Root proxy meshes
+		FDataflowRootProxyMesh RootProxyMesh;
+		RootProxyMesh.Mesh = StaticMeshObject;
+		RootProxyMesh.Transform = Source.LocalTransform;
+		OutRootProxyMeshes.Add(RootProxyMesh);
+
 	}
 	if (bReindexMaterialsInLoop == false)
 	{
@@ -449,6 +461,7 @@ void FCreateGeometryCollectionFromSourcesDataflowNode_v2::Evaluate(UE::Dataflow:
 	SetValue(Context, static_cast<const FManagedArrayCollection&>(OutCollection), &Collection);
 	SetValue(Context, MoveTemp(OutMaterials), &Materials);
 	SetValue(Context, MoveTemp(OutInstancedMeshes), &InstancedMeshes);
+	SetValue(Context, MoveTemp(OutRootProxyMeshes), &RootProxyMeshes);
 }
 
 // ===========================================================================================================================
@@ -465,7 +478,7 @@ FGeometryCollectionToCollectionDataflowNode::FGeometryCollectionToCollectionData
 
 void FGeometryCollectionToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes));
+	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&MaterialInstances) || Out->IsA(&InstancedMeshes));
 
 	FManagedArrayCollection OutCollection;
 	TArray<TObjectPtr<UMaterialInterface>> OutMaterialInstances;
@@ -494,25 +507,36 @@ FGeometryCollectionToCollectionDataflowNode_v2::FGeometryCollectionToCollectionD
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&Materials);
 	RegisterOutputConnection(&InstancedMeshes);
+	RegisterOutputConnection(&RootProxyMeshes);
 }
 
 void FGeometryCollectionToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes));
+	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes) || Out->IsA(&RootProxyMeshes));
 
 	FManagedArrayCollection OutCollection;
 	TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
 	TArray<FGeometryCollectionAutoInstanceMesh> OutInstancedMeshes;
+	TArray<FDataflowRootProxyMesh> OutRootProxyMeshes;
 
 	if (GeometryCollection)
 	{
 		FGeometryCollectionEngineConversion::ConvertGeometryCollectionToGeometryCollection(GeometryCollection, OutCollection, OutMaterials, OutInstancedMeshes);
+
+		for (int32 MeshIndex = 0; MeshIndex < GeometryCollection->RootProxyData.ProxyMeshes.Num(); MeshIndex++)
+		{
+			FDataflowRootProxyMesh RootProxyMesh;
+			RootProxyMesh.Mesh = GeometryCollection->RootProxyData.ProxyMeshes[MeshIndex];
+			RootProxyMesh.Transform = FTransform(GeometryCollection->RootProxyData.GetMeshTransform(MeshIndex));
+			OutRootProxyMeshes.Emplace(RootProxyMesh);
+		}
 	}
 
 	// Set Outputs
 	SetValue(Context, MoveTemp(OutCollection), &Collection);
 	SetValue(Context, MoveTemp(OutMaterials), &Materials);
 	SetValue(Context, MoveTemp(OutInstancedMeshes), &InstancedMeshes);
+	SetValue(Context, MoveTemp(OutRootProxyMeshes), &RootProxyMeshes);
 }
 
 // ===========================================================================================================================
@@ -529,7 +553,7 @@ FBlueprintToCollectionDataflowNode::FBlueprintToCollectionDataflowNode(const UE:
 
 void FBlueprintToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes));
+	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&MaterialInstances) || Out->IsA(&InstancedMeshes));
 
 	FManagedArrayCollection OutCollection;
 	TArray<TObjectPtr<UMaterialInterface>> OutMaterialInstances;
@@ -573,15 +597,17 @@ FBlueprintToCollectionDataflowNode_v2::FBlueprintToCollectionDataflowNode_v2(con
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&Materials);
 	RegisterOutputConnection(&InstancedMeshes);
+	RegisterOutputConnection(&RootProxyMeshes);
 }
 
 void FBlueprintToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes));
+	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes) || Out->IsA(&RootProxyMeshes));
 
 	FManagedArrayCollection OutCollection;
 	TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
 	TArray<FGeometryCollectionAutoInstanceMesh> OutInstancedMeshes;
+	TArray<FDataflowRootProxyMesh> OutRootProxyMeshes;
 
 	if (Blueprint)
 	{
@@ -598,6 +624,27 @@ void FBlueprintToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Con
 				{
 					FGeometryCollectionEngineConversion::FSkeletalMeshToCollectionConversionParameters ConversionParameters;
 					FGeometryCollectionEngineConversion::ConvertActorToGeometryCollection(PreviewActor, OutCollection, OutMaterials, OutInstancedMeshes, ConversionParameters, bSplitComponents);
+
+					// root proxies
+					const FTransform ActorTransform(PreviewActor->GetTransform());
+
+					TInlineComponentArray<UStaticMeshComponent*> StaticMeshComponents(PreviewActor);
+					for (UStaticMeshComponent* StaticMeshComponent : StaticMeshComponents)
+					{
+						if (StaticMeshComponent)
+						{
+							if (UStaticMesh* StaticMeshObject = StaticMeshComponent->GetStaticMesh())
+							{
+								FTransform MeshTransform(StaticMeshComponent->GetComponentTransform());
+								MeshTransform.SetTranslation((MeshTransform.GetTranslation() - ActorTransform.GetTranslation()));
+
+								FDataflowRootProxyMesh RootProxyMesh;
+								RootProxyMesh.Mesh = StaticMeshObject;
+								RootProxyMesh.Transform = MeshTransform;
+								OutRootProxyMeshes.Add(RootProxyMesh);
+							}
+						}
+					}
 				}
 			}
 		}
@@ -607,4 +654,5 @@ void FBlueprintToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Con
 	SetValue(Context, MoveTemp(OutCollection), &Collection);
 	SetValue(Context, MoveTemp(OutMaterials), &Materials);
 	SetValue(Context, MoveTemp(OutInstancedMeshes), &InstancedMeshes);
+	SetValue(Context, MoveTemp(OutRootProxyMeshes), &RootProxyMeshes);
 }

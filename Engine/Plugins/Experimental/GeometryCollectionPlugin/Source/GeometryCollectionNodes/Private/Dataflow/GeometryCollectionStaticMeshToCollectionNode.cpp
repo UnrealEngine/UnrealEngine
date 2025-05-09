@@ -32,27 +32,35 @@ FStaticMeshToCollectionDataflowNode_v2::FStaticMeshToCollectionDataflowNode_v2(c
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&Materials);
 	RegisterOutputConnection(&InstancedMeshes);
+	RegisterOutputConnection(&RootProxyMeshes);
 }
 
 void FStaticMeshToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes));
+	ensure(Out->IsA(&Collection) || Out->IsA(&Materials) || Out->IsA(&InstancedMeshes) || Out->IsA(&RootProxyMeshes));
 
 	FManagedArrayCollection OutCollection;
 	TArray<TObjectPtr<UMaterialInterface>> OutMaterials;
 	TArray<FGeometryCollectionAutoInstanceMesh> OutInstancedMeshes;
+	TArray<FDataflowRootProxyMesh> OutRootProxyMeshes;
 
 	TObjectPtr<UStaticMesh> StaticMeshVal = GetValue(Context, &StaticMesh, StaticMesh);
 	const FTransform& InMeshTransform = GetValue(Context, &MeshTransform, MeshTransform);
 	if (StaticMeshVal)
 	{
 		FGeometryCollectionEngineConversion::ConvertStaticMeshToGeometryCollection(StaticMeshVal, InMeshTransform, OutCollection, OutMaterials, OutInstancedMeshes, bSetInternalFromMaterialIndex, bSplitComponents);
+
+		FDataflowRootProxyMesh RootProxyMesh;
+		RootProxyMesh.Mesh = StaticMeshVal;
+		RootProxyMesh.Transform = InMeshTransform;
+		OutRootProxyMeshes.Add(RootProxyMesh);
 	}
 
 	// Set Outputs
 	SetValue(Context, MoveTemp(OutCollection), &Collection);
 	SetValue(Context, MoveTemp(OutMaterials), &Materials);
 	SetValue(Context, MoveTemp(OutInstancedMeshes), &InstancedMeshes);
+	SetValue(Context, MoveTemp(OutRootProxyMeshes), &RootProxyMeshes);
 }
 
 

@@ -280,6 +280,10 @@ private:
 	/** array of instanced meshes*/
 	UPROPERTY(meta = (DataflowOutput))
 	TArray<FGeometryCollectionAutoInstanceMesh> InstancedMeshes;
+
+	/** corresponding source proxies */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FDataflowRootProxyMesh> RootProxyMeshes;
 };
 
 /**
@@ -347,6 +351,10 @@ private:
 	/** Array of instanced meshes*/
 	UPROPERTY(meta = (DataflowOutput))
 	TArray<FGeometryCollectionAutoInstanceMesh> InstancedMeshes;
+
+	/** corresponding source proxies */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FDataflowRootProxyMesh> RootProxyMeshes;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
@@ -425,6 +433,10 @@ private:
 	/** Array of instanced meshes*/
 	UPROPERTY(meta = (DataflowOutput))
 	TArray<FGeometryCollectionAutoInstanceMesh> InstancedMeshes;
+
+	/** corresponding source proxies */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FDataflowRootProxyMesh> RootProxyMeshes;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };

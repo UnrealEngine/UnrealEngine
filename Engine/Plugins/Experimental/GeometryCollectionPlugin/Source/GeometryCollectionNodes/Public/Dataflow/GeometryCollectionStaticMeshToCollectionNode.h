@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowEngine.h"
+#include "Dataflow/GeometryCollectionAssetNodes.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 
 #include "GeometryCollectionStaticMeshToCollectionNode.generated.h"
@@ -48,6 +49,10 @@ private:
 	/** Array of instanced meshes*/
 	UPROPERTY(meta = (DataflowOutput))
 	TArray<FGeometryCollectionAutoInstanceMesh> InstancedMeshes;
+
+	/** corresponding source proxies */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FDataflowRootProxyMesh> RootProxyMeshes;
 
 	/** Set the internal faces from material index */
 	UPROPERTY(EditAnywhere, Category = "Asset");
