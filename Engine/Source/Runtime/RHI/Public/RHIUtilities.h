@@ -6,6 +6,7 @@
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
+#include "Containers/ResourceArray.h"
 #include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
 #include "Logging/LogMacros.h"
@@ -481,9 +482,9 @@ struct FByteAddressBuffer
 {
 	FBufferRHIRef Buffer;
 	FShaderResourceViewRHIRef SRV;
-	uint32 NumBytes;
+	uint32 NumBytes = 0;
 
-	FByteAddressBuffer(): NumBytes(0) {}
+	FByteAddressBuffer() = default;
 
 	void Initialize(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, uint32 InNumBytes, EBufferUsageFlags AdditionalUsage = EBufferUsageFlags::None)
 	{
@@ -494,6 +495,23 @@ struct FByteAddressBuffer
 			FRHIBufferCreateDesc::CreateStructured(InDebugName, NumBytes, 4)
 			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::ByteAddressBuffer | AdditionalUsage)
 			.SetInitialState(ERHIAccess::SRVMask);
+
+		Buffer = RHICmdList.CreateBuffer(CreateDesc);
+		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw));
+	}
+
+	template<typename TElement>
+	void Initialize(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, TConstArrayView<TElement> InData)
+	{
+		NumBytes = InData.NumBytes();
+		check( NumBytes % 4 == 0 );
+
+		FResourceArrayUploadArrayView UploadView(InData);
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::CreateStructured(InDebugName, NumBytes, 4)
+			.AddUsage(EBufferUsageFlags::ShaderResource | EBufferUsageFlags::ByteAddressBuffer)
+			.SetInitialState(ERHIAccess::SRVMask)
+			.SetInitActionResourceArray(&UploadView);
 
 		Buffer = RHICmdList.CreateBuffer(CreateDesc);
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw));

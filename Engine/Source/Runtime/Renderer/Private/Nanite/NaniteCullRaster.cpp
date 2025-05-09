@@ -2987,26 +2987,14 @@ public:
 	virtual void ReleaseRHI() override;
 };
 
-template< typename T >
-static void CreateAndUpload( FRHICommandListBase& RHICmdList, FByteAddressBuffer& Buffer, const TArray<T>& Array, const TCHAR* InDebugName )
-{
-	Buffer.Initialize( RHICmdList, InDebugName, Array.Num() * Array.GetTypeSize() );
-
-	uint8* DataPtr = (uint8*)RHICmdList.LockBuffer( Buffer.Buffer, 0, Buffer.NumBytes, RLM_WriteOnly );
-
-	FMemory::Memcpy( DataPtr, Array.GetData(), Buffer.NumBytes );
-
-	RHICmdList.UnlockBuffer( Buffer.Buffer );
-}
-
 void FTessellationTableResources::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if( DoesPlatformSupportNanite( GMaxRHIShaderPlatform ) )
 	{
 		FTessellationTable TessellationTable;
 
-		CreateAndUpload( RHICmdList, Offsets,			TessellationTable.OffsetTable,		TEXT("TessellationTable.Offsets") );
-		CreateAndUpload( RHICmdList, VertsAndIndexes,	TessellationTable.VertsAndIndexes,	TEXT("TessellationTable.VertsAndIndexes") );
+		Offsets        .Initialize( RHICmdList, TEXT("TessellationTable.Offsets"),         TConstArrayView<FUintVector2>(TessellationTable.OffsetTable) );
+		VertsAndIndexes.Initialize( RHICmdList, TEXT("TessellationTable.VertsAndIndexes"), TConstArrayView<uint32>(TessellationTable.VertsAndIndexes) );
 	}
 }
 
