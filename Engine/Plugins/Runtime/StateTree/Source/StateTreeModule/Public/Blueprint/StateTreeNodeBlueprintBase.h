@@ -103,17 +103,21 @@ private:
 	/** Cached execution context while the node is active for async nodes. */
 	mutable FStateTreeWeakExecutionContext WeakExecutionContext;
 
+#if WITH_EDITORONLY_DATA
+
+	UE_DEPRECATED(5.6, "WeakInstanceStorage is deprecated. Use WeakExecutionContext")
 	/** Cached instance data while the node is active for async nodes. */
 	mutable TWeakPtr<FStateTreeInstanceStorage> WeakInstanceStorage;
 
+	UE_DEPRECATED(5.6, "CachedFrameStateTree is deprecated.")
 	/** Cached State Tree of owning execution frame. */
 	UPROPERTY()
 	mutable TObjectPtr<const UStateTree> CachedFrameStateTree = nullptr;
 
+	UE_DEPRECATED(5.6, "CachedFrameRootState is deprecated.")
 	/** Cached root state of owning execution frame. */
 	mutable FStateTreeStateHandle CachedFrameRootState;
 
-#if WITH_EDITORONLY_DATA
 	/** Description of the node. */
 	UPROPERTY(EditDefaultsOnly, Category="Description")
 	FText Description;
