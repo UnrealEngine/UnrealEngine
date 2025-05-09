@@ -2041,7 +2041,7 @@ int32 SAssetListItem::GetWidgetSwitcherIndex() const
 
 EVisibility SAssetListItem::GetDirtyBadgeVisibility() const
 {
-	return CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() == EThumbnailSize::Tiny ? EVisibility::Visible : EVisibility::Collapsed;
+	return CurrentThumbnailSize.IsSet() && CurrentThumbnailSize.Get() <= EThumbnailSize::Medium ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumn(const FName& ColumnName, FIsSelected InIsSelected)
@@ -2159,7 +2159,7 @@ int32 SAssetListItem::GetGenericThumbnailSize() const
 
 bool SAssetListItem::ShouldAllowAssetStatusOverlay(bool bForceGenericThumbnail) const
 {
-	return !bForceGenericThumbnail && CurrentThumbnailSize.Get() >= EThumbnailSize::XLarge;
+	return !bForceGenericThumbnail && CurrentThumbnailSize.Get() >= EThumbnailSize::Large;
 }
 
 bool SAssetListItem::ShouldAllowAssetActionOverlay(bool bForceGenericThumbnail) const
@@ -2169,7 +2169,7 @@ bool SAssetListItem::ShouldAllowAssetActionOverlay(bool bForceGenericThumbnail) 
 
 bool SAssetListItem::ShouldAllowAssetActionOverlayIndicator(bool bForceGenericThumbnail) const
 {
-	return !bForceGenericThumbnail && CurrentThumbnailSize.Get() >= EThumbnailSize::Large;
+	return !bForceGenericThumbnail && CurrentThumbnailSize.Get() >= EThumbnailSize::Small;
 }
 
 bool SAssetListItem::ShouldUseAssetChip() const
@@ -2236,43 +2236,48 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 				.WidthOverride( this, &SAssetListItem::GetThumbnailBoxSize )
 				.HeightOverride( this, &SAssetListItem::GetThumbnailBoxSize )
 				[
-					SNew(SWidgetSwitcher)
-					.WidgetIndex(this, &SAssetListItem::GetWidgetSwitcherIndex)
+					SNew(SOverlay)
 
-					+ SWidgetSwitcher::Slot()
-					.VAlign(VAlign_Fill)
-					.HAlign(HAlign_Fill)
+					+ SOverlay::Slot()
 					[
-						SNew(SOverlay)
+						SNew(SWidgetSwitcher)
+						.WidgetIndex(this, &SAssetListItem::GetWidgetSwitcherIndex)
 
-						+ SOverlay::Slot()
+						+ SWidgetSwitcher::Slot()
+						.VAlign(VAlign_Fill)
+						.HAlign(HAlign_Fill)
 						[
-							SNew(SImage)
-							.Image(IconBrush)
-							.ColorAndOpacity(this, &SAssetViewItem::GetAssetColor)
-						]
+							SNew(SOverlay)
 
-						// Dirty state
-						+SOverlay::Slot()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Bottom)
-						[
-							SNew(SBox)
-							.WidthOverride(IconOverlaySize)
-							.HeightOverride(IconOverlaySize)
-							.Visibility(this, &SAssetListItem::GetDirtyBadgeVisibility)
+							+ SOverlay::Slot()
 							[
 								SNew(SImage)
-								.Image(this, &SAssetListItem::GetDirtyImage)
+								.Image(IconBrush)
+								.ColorAndOpacity(this, &SAssetViewItem::GetAssetColor)
 							]
+						]
+
+						+ SWidgetSwitcher::Slot()
+						.VAlign(VAlign_Fill)
+						.HAlign(HAlign_Fill)
+						[
+							ItemContents
 						]
 					]
 
-					+ SWidgetSwitcher::Slot()
-					.VAlign(VAlign_Fill)
-					.HAlign(HAlign_Fill)
+					// Dirty state
+					+SOverlay::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Bottom)
 					[
-						ItemContents
+						SNew(SBox)
+						.WidthOverride(IconOverlaySize)
+						.HeightOverride(IconOverlaySize)
+						.Visibility(this, &SAssetListItem::GetDirtyBadgeVisibility)
+						[
+							SNew(SImage)
+							.Image(this, &SAssetListItem::GetDirtyImage)
+						]
 					]
 				]
 			]
