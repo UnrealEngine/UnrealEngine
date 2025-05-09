@@ -941,9 +941,19 @@ public:
 				for (int32 FrameIndex = 0; FrameIndex < KeyTimes.Num(); ++FrameIndex)
 				{
 					const FFrameNumber& Frame = KeyTimes[FrameIndex];
-					if (Sections[0]->GetRange().Contains(Frame) == false)  //frame is outside base range so skip
+					if (Sections[0]->GetRange().Contains(Frame) == false)  //frame is outside base range so extend it
 					{
-						continue;
+						if (Sections[0]->HasEndFrame() && Sections[0]->GetExclusiveEndFrame() <= Frame)
+						{
+							if (Sections[0]->GetExclusiveEndFrame() != Frame)
+							{
+								Sections[0]->SetEndFrame(Frame);
+							}
+						}
+						else
+						{
+							Sections[0]->SetStartFrame(Frame);
+						}
 					}
 					const FFrameTime FrameTime(Frame);
 					int32 KeyIndex = Channel->GetData().GetIndex(Handles[FrameIndex]);

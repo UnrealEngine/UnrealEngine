@@ -5514,13 +5514,19 @@ bool MovieSceneToolHelpers::CollapseSection(TSharedPtr<ISequencer>& SequencerPtr
 		UMovieSceneSection* BaseSection = nullptr;
 		
 		FScopedTransaction Transaction(NSLOCTEXT("MovieSceneTools", "CollapseAllSections", "Collapse All Sections"));
+		bool bTrackModified = false;
 		for (int32 SectionIndex = Sections.Num() - 1; SectionIndex > 0; --SectionIndex)
 		{
 			BaseSection = Sections[SectionIndex - 1];
 			UMovieSceneSection* Section = Sections[SectionIndex];
 			if (BaseSection && Section && BaseSection->GetBlendType().IsValid() && Section->GetBlendType().IsValid())
 			{
-				OwnerTrack->Modify();
+				if (bTrackModified == false)
+				{
+					OwnerTrack->Modify();
+					bTrackModified = true;
+				}
+				BaseSection->Modify();
 				TArray<UMovieSceneSection*> TrackSections = OwnerTrack->GetAllSections();
 				if (Section->IsActive())//active sections merge them
 				{
