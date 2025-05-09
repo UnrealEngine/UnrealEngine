@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
 #include "AssetToolsModule.h"
+#include "CineAssemblyToolsAnalytics.h"
 #include "Engine/Engine.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -294,6 +295,8 @@ void UProductionSettings::AddProduction(const FCinematicProduction& ProductionTo
 	Productions.Add(ProductionToAdd);
 
 	TryUpdateDefaultConfigFile();
+
+	UE::CineAssemblyToolsAnalytics::RecordEvent_CreateProduction();
 
 	ProductionListChangedDelegate.Broadcast();
 }
@@ -590,6 +593,8 @@ void UProductionSettings::AddAssetNaming(FGuid ProductionID, const UClass* Asset
 		}
 
 		TryUpdateDefaultConfigFile();
+
+		UE::CineAssemblyToolsAnalytics::RecordEvent_ProductionAddAssetNaming();
 	}
 }
 

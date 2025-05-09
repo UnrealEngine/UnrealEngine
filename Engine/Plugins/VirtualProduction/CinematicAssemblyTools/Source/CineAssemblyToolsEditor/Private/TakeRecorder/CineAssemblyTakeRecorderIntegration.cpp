@@ -6,6 +6,7 @@
 #include "CineAssemblyFactory.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblyTakeRecorderSettings.h"
+#include "CineAssemblyToolsAnalytics.h"
 #include "ProductionSettings.h"
 #include "ITakeRecorderModule.h"
 #include "Recorder/TakeRecorder.h"
@@ -84,6 +85,8 @@ void FCineAssemblyTakeRecorderIntegration::OnRecordingInitialized(UTakeRecorder*
 
 				Assembly->CreateSubAssemblies();
 			}
+
+			UE::CineAssemblyToolsAnalytics::RecordEvent_RecordAssembly();
 		}
 	}
 }

@@ -4,6 +4,7 @@
 
 #include "AssetToolsModule.h"
 #include "CineAssemblySchema.h"
+#include "CineAssemblyToolsAnalytics.h"
 #include "ContentBrowserModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IContentBrowserSingleton.h"
@@ -81,6 +82,8 @@ void UCineAssemblySchemaFactory::CreateConfiguredSchema(UCineAssemblySchema* Con
 	const EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional;
 	ConfiguredSchema->SetFlags(Flags);
 	ConfiguredSchema->ClearFlags(RF_Transient);
+
+	UE::CineAssemblyToolsAnalytics::RecordEvent_CreateAssemblySchema();
 
 	// Refresh the content browser to make any new assets and folders are immediately visible
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();

@@ -4,6 +4,7 @@
 
 #include "AssetToolsModule.h"
 #include "CineAssemblyNamingTokens.h"
+#include "CineAssemblyToolsAnalytics.h"
 #include "ContentBrowserModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IContentBrowserSingleton.h"
@@ -135,6 +136,9 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 	}
 
 	ConfiguredAssembly->CreateSubAssemblies();
+
+	// Analytics
+	UE::CineAssemblyToolsAnalytics::RecordEvent_CreateAssembly(ConfiguredAssembly);
 
 	// Refresh the content browser to make any new assets and folders are immediately visible
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();

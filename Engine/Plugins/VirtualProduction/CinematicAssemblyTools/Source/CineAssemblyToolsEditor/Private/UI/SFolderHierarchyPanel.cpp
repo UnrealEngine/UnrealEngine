@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
+#include "CineAssemblyToolsAnalytics.h"
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserItem.h"
@@ -549,6 +550,8 @@ FReply SFolderHierarchyPanel::OnCreateTemplateFolders()
 
 	TreeView->RequestTreeRefresh();
 	SetExpansionRecursive(RootItem, true);
+
+	UE::CineAssemblyToolsAnalytics::RecordEvent_ProductionCreateTemplateFolders();
 
 	return FReply::Handled();
 }
