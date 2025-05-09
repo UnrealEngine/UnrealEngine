@@ -806,7 +806,6 @@ void FWaveformTransformationMarkerRenderer::SetActiveLoopRegion(int32 CuePointID
 {
 	check(MarkersArray != nullptr);
 
-	MarkersHandle->NotifyPreChange();
 	MarkersArray->Modify();
 	MarkersArray->SelectedCue = CuePointID;
 
