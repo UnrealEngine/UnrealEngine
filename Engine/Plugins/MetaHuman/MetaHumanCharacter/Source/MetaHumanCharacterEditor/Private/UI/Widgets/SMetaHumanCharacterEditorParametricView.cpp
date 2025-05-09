@@ -297,9 +297,9 @@ static FText GetToolTipForConstraintName(const FName& ConstraintName)
 	{
 		ToolTipText = LOCTEXT("FrontInterscyeToolTipText", "Specify front interscye width (cm). When used in conjunction with Across Shoulders, can help define chest shaping.");
 	}
-	else if (ConstraintName == "Bust")
+	else if (ConstraintName == "Bust " || ConstraintName == "Chest")
 	{
-		ToolTipText = LOCTEXT("BustToolTipText", "Specify chest/bust circumference (cm). When used in conjunction with Underbust helps separate back and cup measurements.");
+		ToolTipText = LOCTEXT("Chest", "Specify chest/bust circumference (cm). When used in conjunction with Underbust helps separate back and cup measurements.");
 	}
 	else if (ConstraintName == "Bust Span")
 	{
