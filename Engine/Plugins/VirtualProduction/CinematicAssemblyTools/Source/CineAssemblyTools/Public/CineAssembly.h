@@ -89,9 +89,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
 	CINEASSEMBLYTOOLS_API void SetMetadataAsBool(FString InKey, bool InValue);
 
-	/** Add a double-precision floating point number as metadata to this assembly */
+	/** Add an integer as metadata to this assembly */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
-	CINEASSEMBLYTOOLS_API void SetMetadataAsNumber(FString InKey, double InValue);
+	CINEASSEMBLYTOOLS_API void SetMetadataAsInteger(FString InKey, int32 InValue);
+
+	/** Add a floating point number as metadata to this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools")
+	CINEASSEMBLYTOOLS_API void SetMetadataAsFloat(FString InKey, float InValue);
 
 	/** Get the metadata value for the input key as a string (if it exists) */
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
@@ -101,9 +105,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
 	CINEASSEMBLYTOOLS_API bool GetMetadataAsBool(FString InKey, bool& OutValue) const;
 
-	/** Get the metadata value for the input key as a double-precision floating-point number (if it exists) */
+	/** Get the metadata value for the input key as an integer (if it exists) */
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
-	CINEASSEMBLYTOOLS_API bool GetMetadataAsNumber(FString InKey, double& OutValue) const;
+	CINEASSEMBLYTOOLS_API bool GetMetadataAsInteger(FString InKey, int32& OutValue) const;
+
+	/** Get the metadata value for the input key as a floating-point number (if it exists) */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools", meta = (ReturnDisplayName = "FoundKey"))
+	CINEASSEMBLYTOOLS_API bool GetMetadataAsFloat(FString InKey, float& OutValue) const;
 
 	/** Adds a new metadata key to the list of supported naming tokens for assemblies */
 	CINEASSEMBLYTOOLS_API void AddMetadataNamingToken(const FString& InKey);

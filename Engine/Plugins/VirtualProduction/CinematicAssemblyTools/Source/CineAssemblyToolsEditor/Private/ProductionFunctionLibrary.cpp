@@ -121,9 +121,13 @@ void UProductionFunctionLibrary::AddMetadataToAssembly(UCineAssembly* Assembly, 
 			{
 				Assembly->SetMetadataAsBool(Pair.Key, Pair.Value.ToBool());
 			}
-			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Number)
+			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Integer)
 			{
-				Assembly->SetMetadataAsNumber(Pair.Key, FCString::Atof(*Pair.Value));
+				Assembly->SetMetadataAsInteger(Pair.Key, FCString::Atoi(*Pair.Value));
+			}
+			else if (MetadataDesc->Type == ECineAssemblyMetadataType::Float)
+			{
+				Assembly->SetMetadataAsFloat(Pair.Key, FCString::Atof(*Pair.Value));
 			}
 			else if (MetadataDesc->Type == ECineAssemblyMetadataType::AssetPath)
 			{

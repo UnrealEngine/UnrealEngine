@@ -120,9 +120,14 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 				const bool& DefaultValue = MetadataDesc.DefaultValue.Get<bool>();
 				MetadataJsonObject->SetBoolField(MetadataDesc.Key, DefaultValue);
 			}
-			else if (MetadataDesc.DefaultValue.IsType<double>())
+			else if (MetadataDesc.DefaultValue.IsType<int32>())
 			{
-				const double& DefaultValue = MetadataDesc.DefaultValue.Get<double>();
+				const int32& DefaultValue = MetadataDesc.DefaultValue.Get<int32>();
+				MetadataJsonObject->SetNumberField(MetadataDesc.Key, DefaultValue);
+			}
+			else if (MetadataDesc.DefaultValue.IsType<float>())
+			{
+				const float& DefaultValue = MetadataDesc.DefaultValue.Get<float>();
 				MetadataJsonObject->SetNumberField(MetadataDesc.Key, DefaultValue);
 			}
 		}
@@ -368,7 +373,14 @@ void UCineAssembly::SetMetadataAsBool(FString InKey, bool InValue)
 	AddMetadataNamingToken(InKey);
 }
 
-void UCineAssembly::SetMetadataAsNumber(FString InKey, double InValue)
+void UCineAssembly::SetMetadataAsInteger(FString InKey, int32 InValue)
+{
+	Modify();
+	MetadataJsonObject->SetNumberField(InKey, InValue);
+	AddMetadataNamingToken(InKey);
+}
+
+void UCineAssembly::SetMetadataAsFloat(FString InKey, float InValue)
 {
 	Modify();
 	MetadataJsonObject->SetNumberField(InKey, InValue);
@@ -395,7 +407,17 @@ bool UCineAssembly::GetMetadataAsBool(FString InKey, bool& OutValue) const
 	return true;
 }
 
-bool UCineAssembly::GetMetadataAsNumber(FString InKey, double& OutValue) const
+bool UCineAssembly::GetMetadataAsInteger(FString InKey, int32& OutValue) const
+{
+	if (!MetadataJsonObject->TryGetNumberField(InKey, OutValue))
+	{
+		OutValue = 0;
+		return false;
+	}
+	return true;
+}
+
+bool UCineAssembly::GetMetadataAsFloat(FString InKey, float& OutValue) const
 {
 	if (!MetadataJsonObject->TryGetNumberField(InKey, OutValue))
 	{

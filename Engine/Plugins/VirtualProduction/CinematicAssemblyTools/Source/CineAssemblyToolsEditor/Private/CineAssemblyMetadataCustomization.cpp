@@ -91,9 +91,13 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 				{
 					MetadataDesc.DefaultValue.Set<bool>(false);
 				}
-				else if (MetadataDesc.Type == ECineAssemblyMetadataType::Number)
+				else if (MetadataDesc.Type == ECineAssemblyMetadataType::Integer)
 				{
-					MetadataDesc.DefaultValue.Set<double>(0);
+					MetadataDesc.DefaultValue.Set<int32>(0);
+				}
+				else if (MetadataDesc.Type == ECineAssemblyMetadataType::Float)
+				{
+					MetadataDesc.DefaultValue.Set<float>(0);
 				}
 				else
 				{
@@ -151,21 +155,39 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 						})
 			];
 
-		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::Number)
+		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::Integer)
 			[
-				SNew(SNumericEntryBox<double>)
+				SNew(SNumericEntryBox<int32>)
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					.Value_Lambda([&MetadataDesc]() -> double
+					.Value_Lambda([&MetadataDesc]() -> int32
 						{
-							if (const double* Value = MetadataDesc.DefaultValue.TryGet<double>())
+							if (const int32* Value = MetadataDesc.DefaultValue.TryGet<int32>())
 							{
 								return *Value;
 							}
 							return 0;
 						})
-					.OnValueChanged_Lambda([&MetadataDesc](double InValue)
+					.OnValueChanged_Lambda([&MetadataDesc](int32 InValue)
 						{
-							MetadataDesc.DefaultValue.Set<double>(InValue);
+							MetadataDesc.DefaultValue.Set<int32>(InValue);
+						})
+			];
+
+		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::Float)
+			[
+				SNew(SNumericEntryBox<float>)
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.Value_Lambda([&MetadataDesc]() -> float
+						{
+							if (const float* Value = MetadataDesc.DefaultValue.TryGet<float>())
+							{
+								return *Value;
+							}
+							return 0;
+						})
+					.OnValueChanged_Lambda([&MetadataDesc](float InValue)
+						{
+							MetadataDesc.DefaultValue.Set<float>(InValue);
 						})
 			];
 

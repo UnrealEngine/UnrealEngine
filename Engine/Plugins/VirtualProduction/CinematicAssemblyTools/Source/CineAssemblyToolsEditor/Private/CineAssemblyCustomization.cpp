@@ -173,22 +173,40 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 						CustomizedCineAssembly->SetMetadataAsBool(MetadataDesc.Key, Value);
 					});
 		}
-		else if (MetadataDesc.Type == ECineAssemblyMetadataType::Number)
+		else if (MetadataDesc.Type == ECineAssemblyMetadataType::Integer)
 		{
-			ValueWidget = SNew(SNumericEntryBox<double>)
+			ValueWidget = SNew(SNumericEntryBox<int32>)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				.Value_Lambda([this, MetadataDesc]()
 					{
-						double Value;
-						if (!CustomizedCineAssembly->GetMetadataAsNumber(MetadataDesc.Key, Value))
+						int32 Value;
+						if (!CustomizedCineAssembly->GetMetadataAsInteger(MetadataDesc.Key, Value))
 						{
-							Value = MetadataDesc.DefaultValue.Get<double>();
+							Value = MetadataDesc.DefaultValue.Get<int32>();
 						}
 						return Value;
 					})
-				.OnValueChanged_Lambda([this, MetadataDesc](double InValue)
+				.OnValueChanged_Lambda([this, MetadataDesc](int32 InValue)
 					{
-						CustomizedCineAssembly->SetMetadataAsNumber(MetadataDesc.Key, InValue);
+						CustomizedCineAssembly->SetMetadataAsInteger(MetadataDesc.Key, InValue);
+					});
+		}
+		else if (MetadataDesc.Type == ECineAssemblyMetadataType::Float)
+		{
+			ValueWidget = SNew(SNumericEntryBox<float>)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.Value_Lambda([this, MetadataDesc]()
+					{
+						float Value;
+						if (!CustomizedCineAssembly->GetMetadataAsFloat(MetadataDesc.Key, Value))
+						{
+							Value = MetadataDesc.DefaultValue.Get<float>();
+						}
+						return Value;
+					})
+				.OnValueChanged_Lambda([this, MetadataDesc](float InValue)
+					{
+						CustomizedCineAssembly->SetMetadataAsFloat(MetadataDesc.Key, InValue);
 					});
 		}
 		else if (MetadataDesc.Type == ECineAssemblyMetadataType::AssetPath)

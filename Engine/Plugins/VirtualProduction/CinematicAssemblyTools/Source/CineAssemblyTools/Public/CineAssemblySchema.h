@@ -13,7 +13,8 @@ enum class ECineAssemblyMetadataType : uint8
 {
 	String = 0,
 	Bool,
-	Number,
+	Integer,
+	Float,
 	AssetPath,
 	CineAssembly
 };
@@ -41,7 +42,7 @@ struct FAssemblyMetadataDesc
 	FSoftObjectPath SchemaType;
 
 	/** The default value for this metadata field */
-	TVariant<FString, bool, double> DefaultValue;
+	TVariant<FString, bool, int32, float> DefaultValue;
 };
 
 /**
