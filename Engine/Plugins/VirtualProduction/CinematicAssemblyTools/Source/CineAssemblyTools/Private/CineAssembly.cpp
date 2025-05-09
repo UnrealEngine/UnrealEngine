@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CineAssemblyNamingTokens.h"
 #include "HAL/FileManager.h"
+#include "LevelSequenceShotMetaDataLibrary.h"
 #include "MovieScene.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "Sections/MovieSceneSubSection.h"
@@ -237,6 +238,9 @@ void UCineAssembly::CreateSubAssemblies()
 			SubAssembly->Level = Level;
 			SubAssembly->ParentAssembly = this;
 			SubAssembly->Production = Production;
+			SubAssembly->ProductionName = ProductionName;
+
+			ULevelSequenceShotMetaDataLibrary::SetIsSubSequence(SubAssembly, true);
 
 			const FFrameNumber StartFrame = PlaybackRange.GetLowerBoundValue();
 			const int32 Duration = PlaybackRange.Size<FFrameNumber>().Value;
