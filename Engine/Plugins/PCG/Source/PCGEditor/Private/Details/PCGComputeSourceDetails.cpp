@@ -99,12 +99,16 @@ void FPCGComputeSourceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 			[
 				SAssignNew(SourceTextBox, SPCGNodeSourceTextBox)
 				.Text(this, &FPCGComputeSourceDetails::GetSourceText)
+				.IsReadOnly(false)
 				.OnTextChanged(this, &FPCGComputeSourceDetails::OnSourceTextChanged)
-				.IsReadOnly(this, &FPCGComputeSourceDetails::IsSourceTextReadOnly)
+				.OnTextCommitted(this, &FPCGComputeSourceDetails::OnSourceTextCommitted)
+				.OnTextChangesApplied(this, &FPCGComputeSourceDetails::OnSourceTextChangesApplied)
 				.Marshaller(SyntaxHighlighter)
 			]
 		]
 	];
+
+	SourceTextBox->SetTextProviderObject(ComputeSourceWeakPtr.Get());
 }
 
 FText FPCGComputeSourceDetails::GetSourceText() const
@@ -115,16 +119,31 @@ FText FPCGComputeSourceDetails::GetSourceText() const
 
 void FPCGComputeSourceDetails::OnSourceTextChanged(const FText& InText)
 {
-	if (UPCGComputeSource* ComputeSource = ComputeSourceWeakPtr.Get())
-	{
-		ComputeSource->SetShaderText(InText.ToString());
-	}
+	SourceText = InText;
 }
 
-bool FPCGComputeSourceDetails::IsSourceTextReadOnly() const
+void FPCGComputeSourceDetails::OnSourceTextCommitted(const FText& InText, ETextCommit::Type InCommitInfo)
 {
-	UPCGComputeSource* ComputeSource = ComputeSourceWeakPtr.Get();
-	return ComputeSource ? ComputeSource->IsShaderTextReadOnly() : false;
+	SourceText = InText;
+	SetComputeSourceText();
+}
+
+void FPCGComputeSourceDetails::OnSourceTextChangesApplied() const
+{
+	SetComputeSourceText();
+}
+
+void FPCGComputeSourceDetails::SetComputeSourceText() const
+{
+	if (UPCGComputeSource* ComputeSource = ComputeSourceWeakPtr.Get())
+	{
+		const FString SourceString = SourceText.ToString();
+
+		if (SourceString != ComputeSource->GetShaderText())
+		{
+			ComputeSource->SetShaderText(SourceString);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

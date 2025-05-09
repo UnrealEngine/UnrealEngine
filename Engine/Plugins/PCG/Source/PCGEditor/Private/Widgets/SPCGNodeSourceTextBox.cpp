@@ -2,6 +2,8 @@
 
 #include "SPCGNodeSourceTextBox.h"
 
+#include "Compute/IPCGNodeSourceTextProvider.h"
+
 #include "PCGEditorStyle.h"
 #include "SPCGShaderTextSearchWidget.h"
 
@@ -128,7 +130,7 @@ void SPCGNodeSourceTextBox::Construct(const FArguments& InArgs)
 						}
 						
 					}))
-			.IsReadOnly(bReadOnly)
+			.IsReadOnly(this, &SPCGNodeSourceTextBox::IsReadOnly)
 			.HScrollBar(HScrollBar)
 			.VScrollBar(VScrollBar);
 
@@ -165,6 +167,13 @@ void SPCGNodeSourceTextBox::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+}
+
+void SPCGNodeSourceTextBox::SetTextProviderObject(UObject* InProviderObject)
+{
+	ShaderTextProviderObject = InProviderObject;
+
+	Refresh();
 }
 
 void SPCGNodeSourceTextBox::RegisterCommands()
@@ -736,6 +745,16 @@ void SPCGNodeSourceTextBox::HandleAutoIndent() const
 			}
 		}
 	}
+}
+
+bool SPCGNodeSourceTextBox::IsReadOnly() const
+{
+	if (IPCGNodeSourceTextProvider* Provider = Cast<IPCGNodeSourceTextProvider>(ShaderTextProviderObject))
+	{
+		return Provider->IsShaderTextReadOnly();
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

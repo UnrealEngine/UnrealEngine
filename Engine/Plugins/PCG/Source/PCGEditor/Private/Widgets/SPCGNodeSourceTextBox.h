@@ -67,6 +67,8 @@ public:
 
 	void Refresh() const;
 
+	void SetTextProviderObject(UObject* InProviderObject);
+
 private:
 	//~ Begin SWidget interface
 	// Use Preview Key Down so that the commands related to this tab is given the priority
@@ -99,6 +101,8 @@ private:
 	// Figure out if we need to auto-indent.
 	void HandleAutoIndent() const;
 
+	bool IsReadOnly() const;
+
 private:
 	TSharedPtr<SVerticalBox> TabBody;
 	
@@ -114,4 +118,6 @@ private:
 	TSharedRef<FUICommandList> TextCommandList;
 	
 	FOnTextChangesApplied OnTextChangesAppliedCallback;
+
+	TWeakObjectPtr<UObject> ShaderTextProviderObject;
 };

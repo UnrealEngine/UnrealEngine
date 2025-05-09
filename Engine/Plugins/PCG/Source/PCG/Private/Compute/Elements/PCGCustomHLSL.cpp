@@ -295,7 +295,7 @@ void UPCGCustomHLSLSettings::SetShaderText(const FString& NewText)
 
 bool UPCGCustomHLSLSettings::IsShaderTextReadOnly() const
 {
-	return false;
+	return KernelSourceOverride != nullptr;
 }
 
 void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const

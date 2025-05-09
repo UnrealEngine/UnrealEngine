@@ -95,6 +95,9 @@ void SPCGEditorNodeSource::SetTextProviderObject(UObject* InProviderObject)
 {
 	ShaderTextProviderObject = InProviderObject;
 
+	ShaderFunctionsTextBox->SetTextProviderObject(InProviderObject);
+	ShaderTextTextBox->SetTextProviderObject(InProviderObject);
+
 	ShaderFunctionsText = GetShaderFunctionsAsText();
 	ShaderSourceText = GetShaderTextAsText();
 

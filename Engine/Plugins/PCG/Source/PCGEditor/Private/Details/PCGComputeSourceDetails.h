@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IDetailCustomization.h"
+#include "Types/SlateEnums.h"
 #include "UObject/WeakObjectPtr.h"
 
 class FPCGHLSLSyntaxHighlighter;
@@ -24,9 +25,13 @@ public:
 protected:
 	FText GetSourceText() const;
 	void OnSourceTextChanged(const FText& InText);
-	bool IsSourceTextReadOnly() const;
+	void OnSourceTextCommitted(const FText& InText, ETextCommit::Type InCommitInfo);
+	void OnSourceTextChangesApplied() const;
+	void SetComputeSourceText() const;
 
 	TWeakObjectPtr<UPCGComputeSource> ComputeSourceWeakPtr;
 	TSharedRef<FPCGHLSLSyntaxHighlighter> SyntaxHighlighter;
 	TSharedPtr<SPCGNodeSourceTextBox> SourceTextBox;
+
+	FText SourceText;
 };
