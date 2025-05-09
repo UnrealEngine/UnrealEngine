@@ -3008,6 +3008,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Rendering)
 	float OverlayMaterialMaxDrawDistance;
 
+	/**
+	 * Axis that the skeletal mesh is facing. Default is the Y axis.
+	 * The facing axis represents the MeshDescription's orientation and is set on import.
+	 * Therefore, if this property is modified elsewhere, the associated MeshDescription should be appropriately modified to reflect the new orientation.
+	 */
+	UPROPERTY(VisibleAnywhere, Category = Mesh, BlueprintGetter = GetForwardAxis)
+	TEnumAsByte<EAxis::Type> ForwardAxis = EAxis::Y;
+
 public:
 	/** Set the default mesh deformer used by this mesh. A mesh deformer is used to deform the skeletal mesh at runtime.
 	 *  The default deformer can be overridden by the USkinnedMeshComponent object. */
@@ -3085,6 +3093,19 @@ public:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		OverlayMaterialMaxDrawDistance = InMaxDrawDistance;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	/** Get the forward axis used by this mesh */
+	UFUNCTION(BlueprintCallable, Category = Mesh)
+	TEnumAsByte<EAxis::Type> GetForwardAxis() const
+	{
+		return ForwardAxis;
+	}
+
+	/** Set the forward axis used by this mesh */
+	void SetForwardAxis(TEnumAsByte<EAxis::Type> InForwardAxis)
+	{
+		ForwardAxis = InForwardAxis;
 	}
 
 private:

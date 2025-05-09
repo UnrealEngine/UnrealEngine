@@ -20,6 +20,7 @@
 #include "UObject/Object.h"
 #include "Misc/PackageName.h"
 #include "Animation/Skeleton.h"
+#include "Materials/Material.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/SkinnedAssetCommon.h"
@@ -1441,6 +1442,15 @@ bool UnFbx::FFbxImporter::FillSkeletalMeshImportData(TArray<FbxNode*>& NodeArray
 
 	CleanUpUnusedMaterials(*SkelMeshImportDataPtr);
 
+	for (SkeletalMeshImportData::FMaterial& MaterialInfo : SkelMeshImportDataPtr->Materials)
+	{
+		if (UMaterial* Material = Cast<UMaterial>(MaterialInfo.Material))
+		{
+			Material->bUsedWithSkeletalMesh = true;
+		}
+	}
+
+
 	if (LastImportedMaterialNames.Num() > 0)
 	{
 		SetMaterialOrderByName(*SkelMeshImportDataPtr, LastImportedMaterialNames);
@@ -2358,6 +2368,9 @@ void UnFbx::FFbxImporter::UpdateSkeletalMeshImportData(USkeletalMesh *SkeletalMe
 				}
 			}
 		}
+
+		// Note: For 36.00, the forward axis is either Y or X. A more complete solution will be implemented later.
+		SkeletalMesh->SetForwardAxis(ImportData->bConvertScene ? (ImportData->bForceFrontXAxis ? EAxis::X : EAxis::Y) : EAxis::Y);
 	}
 }
 
