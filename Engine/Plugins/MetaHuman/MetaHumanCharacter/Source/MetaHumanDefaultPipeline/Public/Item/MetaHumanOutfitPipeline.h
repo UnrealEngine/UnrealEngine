@@ -113,7 +113,7 @@ public:
 	static void ApplyOutfitAssemblyOutputToClothComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, UChaosClothComponent* InClothComponent);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Character Pipeline")
-	static void ApplyOutfitAssemblyOutputToMeshComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, USkeletalMeshComponent* InMeshComponent);
+	static void ApplyOutfitAssemblyOutputToMeshComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, USkeletalMeshComponent* InMeshComponent, bool bUpdateSkelMesh = false);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;

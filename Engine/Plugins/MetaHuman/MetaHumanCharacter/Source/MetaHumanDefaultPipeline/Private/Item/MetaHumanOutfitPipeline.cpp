@@ -11,6 +11,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/SkeletalMesh.h"
 
 #include "Logging/StructuredLog.h"
 
@@ -240,7 +241,7 @@ void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(const F
 	}
 }
 
-void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToMeshComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, USkeletalMeshComponent* InMeshComponent)
+void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToMeshComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, USkeletalMeshComponent* InMeshComponent, bool bUpdateSkelMesh)
 {
 	InMeshComponent->SetSkeletalMesh(InOutfitAssemblyOutput.OutfitMesh);
 	InMeshComponent->EmptyOverrideMaterials();
@@ -252,5 +253,20 @@ void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToMeshComponent(const FM
 		{
 			InMeshComponent->SetMaterial(MaterialIndex, OverrideMaterial.Value);
 		}
+	}
+
+	if (bUpdateSkelMesh && InOutfitAssemblyOutput.OutfitMesh)
+	{
+		TArray<FSkeletalMaterial> Materials = InOutfitAssemblyOutput.OutfitMesh->GetMaterials();
+
+		for (int32 i = 0; i < Materials.Num(); ++i)
+		{
+			if (const TObjectPtr<UMaterialInterface>* FoundMaterial = InOutfitAssemblyOutput.OverrideMaterials.Find(Materials[i].MaterialSlotName))
+			{
+				Materials[i].MaterialInterface = *FoundMaterial;
+			}
+		}
+
+		InOutfitAssemblyOutput.OutfitMesh->SetMaterials(Materials);
 	}
 }
