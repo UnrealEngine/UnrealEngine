@@ -117,7 +117,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 {
 	using namespace UE::CaptureManager;
 
-	const UCaptureManagerEditorSettings* Settings = GetDefault<UCaptureManagerEditorSettings>();
+	UCaptureManagerEditorSettings* Settings = GetMutableDefault<UCaptureManagerEditorSettings>();
 
 	const TObjectPtr<const UCaptureManagerIngestNamingTokens> Tokens = Settings->GetGeneralNamingTokens();
 	check(Tokens);
@@ -151,7 +151,9 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 			}
 
 			// Evaluate Asset Folder
-			FString ImportDirectory = FString::Format(*Settings->ImportDirectory.Path, ImportNamedArgs);
+			FString VerifiedImportDirectory = Settings->GetVerifiedImportDirectory();
+
+			FString ImportDirectory = FString::Format(*VerifiedImportDirectory, ImportNamedArgs);
 			FNamingTokenResultData ImportDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(ImportDirectory, NamingTokenArgs);
 			FString ProcessedPackagePath = ImportDirectoryResult.EvaluatedText.ToString();
 			SanitizePackagePath(ProcessedPackagePath);

@@ -197,6 +197,25 @@ TObjectPtr<const UCaptureManagerLensFileNamingTokens> UCaptureManagerEditorSetti
 	return LensFileNamingTokens;
 }
 
+FString UCaptureManagerEditorSettings::GetVerifiedImportDirectory()
+{
+	if (ImportDirectory.Path.IsEmpty())
+	{
+		ResetImportDirectory();
+	}
+	else
+	{
+		FString BaseImportDirectory = GetBaseImportDirectory();
+		if (BaseImportDirectory != CachedBaseImportDirectory)
+		{
+			ImportDirectory.Path.ReplaceInline(*CachedBaseImportDirectory, *BaseImportDirectory);
+			CachedBaseImportDirectory = MoveTemp(BaseImportDirectory);
+		}
+	}
+
+	return ImportDirectory.Path;
+}
+
 void UCaptureManagerEditorSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
@@ -204,16 +223,20 @@ void UCaptureManagerEditorSettings::PostEditChangeProperty(struct FPropertyChang
 	InitializeValuesIfNotSet();
 }
 
+FString UCaptureManagerEditorSettings::GetBaseImportDirectory() const
+{
+	static const FString DefaultRelativePath = TEXT("/Game/");
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	// Default asset creation path is usually the root project folder
+	return ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(DefaultRelativePath, EContentBrowserPathType::Internal)).GetInternalPathString();
+}
+
 void UCaptureManagerEditorSettings::ResetImportDirectory()
 {
 	using namespace UE::CaptureManager;
 
-	static const FString DefaultRelativePath = TEXT("/Game/");
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	// Default asset creation path is usually the root project folder
-	FString BaseIngestStorage =
-		ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(DefaultRelativePath, EContentBrowserPathType::Internal)).GetInternalPathString();
-	ImportDirectory.Path = FPaths::Combine(BaseIngestStorage, Private::DefaultImportDirectory);
+	CachedBaseImportDirectory = GetBaseImportDirectory();
+	ImportDirectory.Path = FPaths::Combine(CachedBaseImportDirectory, Private::DefaultImportDirectory);
 }
 
 void UCaptureManagerEditorSettings::InitializeValuesIfNotSet()

@@ -106,10 +106,14 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Templates")
 	FText GlobalTokens;
 
+	/** Returns verified import directory. Avoid accessing Import Directory property directly. */
+	FString GetVerifiedImportDirectory();
+
 private:
 
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 
+	FString GetBaseImportDirectory() const;
 	void ResetImportDirectory();
 	void InitializeValuesIfNotSet();
 
@@ -154,4 +158,7 @@ private:
 
 	/** Interval of the timer to check for connection validity. */
 	static constexpr float CheckConnectionIntervalSeconds = 1.0f;
+
+	/** Cached base of the import directory. The base directory differs when used in UE or UEFN */
+	FString CachedBaseImportDirectory;
 };
