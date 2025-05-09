@@ -106,6 +106,14 @@ namespace UE::Chaos::ClothAsset::Private
 		TEXT("XPBDAreaSpringStiffness"),
 		TEXT("AreaSpringStiffness"),
 	};
+
+	// SimulationDampingConfigNode
+	static const TArray<FString> LocalDampingCoefficientAliases = // For backwards compatibility--single LocalDampingCoefficient has been split into linear and angular parts.
+	{
+		TEXT("LocalDampingCoefficient"),
+		TEXT("LocalDampingLinearCoefficient"),
+		TEXT("LocalDampingAngularCoefficient"),
+	};
 	
 
 	static const TMap<FString, TArray<FString>> Aliases =
@@ -128,6 +136,7 @@ namespace UE::Chaos::ClothAsset::Private
 		{TEXT("StretchWarpScale"), StretchWarpScaleAliases},
 		{TEXT("StretchWeftScale"), StretchWeftScaleAliases},
 		{TEXT("AreaStiffness"), AreaStiffnessAliases},
+		{TEXT("LocalDampingCoefficient"), LocalDampingCoefficientAliases},
 	};
 
 
