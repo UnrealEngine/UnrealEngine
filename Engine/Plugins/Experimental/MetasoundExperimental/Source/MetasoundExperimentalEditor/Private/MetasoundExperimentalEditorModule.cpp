@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
-
 #include "MetasoundEditorModule.h"
 #include "MetasoundExampleNodeConfiguration.h"
 #include "MetasoundExampleNodeDetailsCustomization.h"
 #include "Modules/ModuleManager.h"
+
+#define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
 
 class FMetasoundExperimentalEditorModule : public IModuleInterface
 {

@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
-
 #include "MetasoundNodeConfigurationCustomization.h"
+
+#define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
 
 class FExampleWidgetNodeConfigurationCustomization : public Metasound::Editor::FMetaSoundNodeConfigurationDataDetails
 {
