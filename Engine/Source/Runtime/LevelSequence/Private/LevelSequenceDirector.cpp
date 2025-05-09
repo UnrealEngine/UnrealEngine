@@ -42,6 +42,51 @@ const UE::MovieScene::FSequenceInstance* ULevelSequenceDirector::FindSequenceIns
 	return nullptr;
 }
 
+UMovieSceneClock* ULevelSequenceDirector::GetRootSequenceCustomClock() const
+{
+	using namespace UE::MovieScene;
+
+	if (const FSequenceInstance* Instance = FindSequenceInstance())
+	{
+		TSharedPtr<const FSharedPlaybackState> SharedPlaybackState = Instance->GetSharedPlaybackState();
+		UMovieSceneSequence* RootSequence = SharedPlaybackState->GetRootSequence();
+		if (RootSequence)
+		{
+			if (UMovieScene* MovieScene = RootSequence->GetMovieScene())
+			{
+				return MovieScene->GetCustomClock();
+			}
+		}
+	}
+	return nullptr;
+}
+
+UMovieSceneClock* ULevelSequenceDirector::GetSequenceCustomClock() const
+{
+	using namespace UE::MovieScene;
+
+	if (const FSequenceInstance* Instance = FindSequenceInstance())
+	{
+		TSharedPtr<const FSharedPlaybackState> SharedPlaybackState = Instance->GetSharedPlaybackState();
+		UMovieSceneSequence* Sequence = SharedPlaybackState->GetRootSequence();
+
+		const FMovieSceneSequenceID ActualSubSequenceID(SubSequenceID);
+		if (ActualSubSequenceID != MovieSceneSequenceID::Root)
+		{
+			Sequence = SharedPlaybackState->GetHierarchy()->FindSubSequence(ActualSubSequenceID);
+		}
+
+		if (Sequence)
+		{
+			if (UMovieScene* MovieScene = Sequence->GetMovieScene())
+			{
+				return MovieScene->GetCustomClock();
+			}
+		}
+	}
+	return nullptr;
+}
+
 FQualifiedFrameTime ULevelSequenceDirector::GetRootSequenceTime() const
 {
 	using namespace UE::MovieScene;

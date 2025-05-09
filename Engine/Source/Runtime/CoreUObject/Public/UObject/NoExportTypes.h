@@ -2242,7 +2242,7 @@ struct FTimespan
  * Represents a time by a context-free musical bar/beat. 
  * @note The full C++ class is located here: Engine\Source\Runtime\Core\Public\Misc\MusicalTime.h
  */
-USTRUCT(noexport)
+USTRUCT(noexport, BlueprintType)
 struct FMusicalTime
 {
 	/** 0-based Bar Index */

@@ -651,6 +651,23 @@ EUpdateClockSource UMovieSceneSequenceExtensions::GetClockSource(UMovieSceneSequ
 	return EUpdateClockSource::Tick;
 }
 
+UMovieSceneClock* UMovieSceneSequenceExtensions::GetCustomClock(UMovieSceneSequence* InSequence)
+{
+	if (!InSequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call GetCustomClock on a null sequence"), ELogVerbosity::Error);
+		return nullptr;
+	}
+
+	UMovieScene* MovieScene = GetMovieScene(InSequence);
+	if (MovieScene)
+	{
+		return MovieScene->GetCustomClock();
+	}
+
+	return nullptr;
+}
+
 FMovieSceneBindingProxy UMovieSceneSequenceExtensions::FindBindingByName(UMovieSceneSequence* Sequence, FString Name)
 {
 	if (!Sequence)

@@ -343,6 +343,15 @@ public:
 	static EUpdateClockSource GetClockSource(UMovieSceneSequence* InSequence);
 
 	/**
+	 * Get the custom clock for this sequence
+	 * 
+	 * @param Sequence The Sequence within which to get the custom clock
+	 * @return The MovieSceneClock for this sequence
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	static UMovieSceneClock* GetCustomClock(UMovieSceneSequence* InSequence);
+
+	/**
 	 * Attempt to locate a binding in this sequence by its name
 	 *
 	 * @param Sequence        The sequence within which to find the binding

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "MovieSceneClock.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "EntitySystem/MovieSceneSequenceInstance.h"
@@ -25,6 +26,20 @@ public:
 	/** Called when this director is created */
 	UFUNCTION(BlueprintImplementableEvent, Category="Sequencer")
 	LEVELSEQUENCE_API void OnCreated();
+
+	/**
+	 * 
+	 * @return The custom clock of the outermost (root) sequence
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Director")
+	LEVELSEQUENCE_API UMovieSceneClock* GetRootSequenceCustomClock() const;
+
+	/**
+	 * 
+	 * @return The custom clock of this director's sequence
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Director")
+	LEVELSEQUENCE_API UMovieSceneClock* GetSequenceCustomClock() const;
 	
 	/**
 	 * Get the current time for the outermost (root) sequence
