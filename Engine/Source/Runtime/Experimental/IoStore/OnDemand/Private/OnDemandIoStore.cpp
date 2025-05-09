@@ -1116,10 +1116,15 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 			if (Container->HostGroup.IsResolved() == false && Args.HostGroup.IsEmpty() == false)
 			{
-				TIoStatusOr<FIASHostGroup> NewHostGroup = FHostGroupManager::Get().Register(Container->HostGroupName, Args.HostGroup.Hosts());
+				TIoStatusOr<FIASHostGroup> NewHostGroup = FHostGroupManager::Get().Register(Container->HostGroupName, Container->GetTestUrl());
 				if (NewHostGroup.IsOk())
 				{
 					Container->HostGroup = NewHostGroup.ConsumeValueOrDie();
+					if (FIoStatus Status = Container->HostGroup.Resolve(Args.HostGroup.Hosts()); !Status.IsOk())
+					{
+						return Status;
+					}
+
 					{
 						const FOnDemandHostGroup& HostGroup = Container->HostGroup.GetUnderlyingHostGroup();
 						TConstArrayView<FAnsiString> Hosts	= HostGroup.Hosts();

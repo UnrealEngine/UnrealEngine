@@ -96,6 +96,7 @@ struct FOnDemandContainer
 	inline FOnDemandChunkEntryReferences&	FindOrAddChunkEntryReferences(const FOnDemandInternalContentHandle& ContentHandle);
 	inline TBitArray<>						GetReferencedChunkEntries() const;
 	inline bool								IsReferenced(int32 ChunkEntryIndex) const;
+	inline FAnsiString						GetTestUrl();
 	bool									HasAnyFlags(EOnDemandContainerFlags Contains) const { return EnumHasAnyFlags(Flags, Contains); }
 	bool									HasAllFlags(EOnDemandContainerFlags Contains) const { return EnumHasAllFlags(Flags, Contains); }
 
@@ -187,6 +188,24 @@ bool FOnDemandContainer::IsReferenced(int32 ChunkEntryIndex) const
 	}
 
 	return false;
+}
+
+FAnsiString FOnDemandContainer::GetTestUrl()
+{
+	if (ChunkEntries.IsEmpty())
+	{
+		return FAnsiString();
+	}
+
+	TAnsiStringBuilder<41> HashString;
+	HashString << ChunkEntries[0].Hash;
+
+	TAnsiStringBuilder<256> Url;
+	Url << "/" << ChunksDirectory
+		<< "/" << HashString.ToView().Left(2)
+		<< "/" << HashString << ANSITEXTVIEW(".iochunk");
+
+	return Url.ToString();
 }
 
 ///////////////////////////////////////////////////////////////////////////////
