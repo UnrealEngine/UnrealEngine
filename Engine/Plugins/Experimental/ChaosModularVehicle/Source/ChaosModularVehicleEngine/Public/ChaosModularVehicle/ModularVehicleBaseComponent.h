@@ -215,11 +215,11 @@ public:
 	// 
 	//void SetInput(const FName& Name, const FModuleInputValue& Value);
 	// Control inputs are automatically quantized for networking
-	UE_API void SetInput(const FName& Name, const bool Value);
-	UE_API void SetInput(const FName& Name, const int32 Value);
-	UE_API void SetInput(const FName& Name, const double Value);
-	UE_API void SetInput(const FName& Name, const FVector2D& Value);
-	UE_API void SetInput(const FName& Name, const FVector& Value);
+	UE_API void SetInput(const FName& Name, const bool Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
+	UE_API void SetInput(const FName& Name, const int32 Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
+	UE_API void SetInput(const FName& Name, const double Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
+	UE_API void SetInput(const FName& Name, const FVector2D& Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
+	UE_API void SetInput(const FName& Name, const FVector& Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
 
 	// The state inputs are not automatically quantized
 	UE_API void SetState(const FName& Name, const bool Value);
@@ -235,19 +235,19 @@ public:
 	TObjectPtr<UVehicleInputProducerBase> GetInputProducer() { return InputProducer; }
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	UE_API void SetInputBool(const FName Name, const bool Value);
+	UE_API void SetInputBool(const FName Name, const bool Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	UE_API void SetInputInteger(const FName Name, const int32 Value);
+	UE_API void SetInputInteger(const FName Name, const int32 Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	UE_API void SetInputAxis1D(const FName Name, const double Value);
+	UE_API void SetInputAxis1D(const FName Name, const double Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	UE_API void SetInputAxis2D(const FName Name, const FVector2D Value);
+	UE_API void SetInputAxis2D(const FName Name, const FVector2D Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
 
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")
-	UE_API void SetInputAxis3D(const FName Name, const FVector Value);
+	UE_API void SetInputAxis3D(const FName Name, const FVector Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
 
 	/** Set the gear directly */
 	UFUNCTION(BlueprintCallable, Category = "Game|Components|ModularVehicle")

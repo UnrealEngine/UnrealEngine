@@ -40,6 +40,16 @@ enum class EFunctionType : uint8
 	CustomCurve
 };
 
+UENUM(BlueprintType)
+enum class EModuleInputBufferActionType : uint8
+{
+	// Replaces current value in buffer with new value
+	Override = 0,
+
+	// Adds new value to current value in buffer
+	Combine
+};
+
 namespace ModularQuantize
 {
 	template<int32 MaxValue, uint32 NumBits>
@@ -350,6 +360,8 @@ public:
 
 	UE_API void Merge(const FModuleInputValue& From);
 
+	UE_API void Combine(const FModuleInputValue& With);
+
 	UE_API void Decay(const float DecayAmount);
 
 	// Type sensitive debug stringify
@@ -591,6 +603,11 @@ public:
 		InputValues[Index].Merge(InValue.ReturnQuantized(InInputQuantizationType));
 	}
 
+	void CombineValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
+	{
+		InputValues[Index].Combine(InValue.ReturnQuantized(InInputQuantizationType));
+	}
+
 	FModuleInputContainer& operator=(const FModuleInputContainer& Other)
 	{
 		if (&Other != this)
@@ -619,6 +636,8 @@ public:
 
 	UE_API void Merge(const FModuleInputContainer& From);
 
+	UE_API void Combine(const FModuleInputContainer& With);
+
 	/**  Decay input during resimulation by DecayAmount which increases over resimulation frames from 0.0 -> 1.0 when the input is being reused */
 	UE_API void Decay(const float DecayAmount);
 
@@ -645,6 +664,7 @@ public:
 	}
 
 	UE_API void SetValue(const FName& InName, const FModuleInputValue& InValue, bool Quantize = true);
+	UE_API void CombineValue(const FName& InName, const FModuleInputValue& InValue);
 	UE_API void MergeValue(const FName& InName, const FModuleInputValue& InValue);
 	UE_API FModuleInputValue GetValue(const FName& InName) const;
 	UE_API EModuleInputValueType GetValueType(const FName& InName) const;
@@ -729,7 +749,7 @@ public:
 	}
 
 	/** capture input at game thread frequency */
-	virtual void BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue) {}
+	virtual void BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override) {}
 
 	/** produce input for PT simulation at PT frequency */
 	virtual void ProduceInput(int32 PhysicsStep, int32 NumSteps, const FInputNameMap& InNameMap, FModuleInputContainer& InOutContainer) {}

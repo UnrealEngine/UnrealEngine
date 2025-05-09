@@ -392,7 +392,7 @@ void FModuleInputValue::Merge(const FModuleInputValue& From)
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
-		// ensure we capture edges of digitial inputs by taking largest absolute value
+		// ensure we capture edges of digital inputs by taking largest absolute value
 		if (FMath::Abs(From.ValueInt) >= FMath::Abs(ValueInt))
 		{
 			ValueInt = From.ValueInt;
@@ -408,6 +408,33 @@ void FModuleInputValue::Merge(const FModuleInputValue& From)
 	case EModuleInputValueType::MAxis3D:
 		// use the last known value for analog inputs, or should we take the highest value of the pair here also?
 		Value = From.Value;			
+		break;
+	default:
+		checkf(false, TEXT("Unsupported value type for module input value!"));
+		break;
+	}
+}
+
+void FModuleInputValue::Combine(const FModuleInputValue& With)
+{
+	switch (GetValueType())
+	{
+	case EModuleInputValueType::MBoolean:
+		// ensure we capture edges of digital inputs by taking largest absolute value
+		if (FMath::Abs(With.ValueInt) >= FMath::Abs(ValueInt))
+		{
+			ValueInt = With.ValueInt;
+		}
+		break;
+
+	case EModuleInputValueType::MInteger:
+		ValueInt += With.ValueInt;
+		break;
+
+	case EModuleInputValueType::MAxis1D:
+	case EModuleInputValueType::MAxis2D:
+	case EModuleInputValueType::MAxis3D:
+		Value += With.Value;
 		break;
 	default:
 		checkf(false, TEXT("Unsupported value type for module input value!"));
@@ -602,6 +629,15 @@ void FModuleInputContainer::Merge(const FModuleInputContainer& From)
 	}
 }
 
+void FModuleInputContainer::Combine(const FModuleInputContainer& With)
+{
+	int Num = FMath::Min(InputValues.Num(), With.InputValues.Num());
+	for (int I = 0; I < Num; I++)
+	{
+		InputValues[I].Combine(With.InputValues[I]);
+	}
+}
+
 void FModuleInputContainer::Decay(const float DecayAmount)
 {
 	for (int I = 0; I < InputValues.Num(); I++)
@@ -617,6 +653,21 @@ void FInputInterface::SetValue(const FName& InName, const FModuleInputValue& InV
 		if (const int* Index = NameMap.Find(InName))
 		{
 			ValueContainer.SetValueAtIndex(*Index, InValue, InputQuantizationType, Quantize);
+		}
+		else
+		{
+			UE_LOG(LogModularInput, Warning, TEXT("Trying to set the value of an undefined control input %s"), *InName.ToString());
+		}
+	}
+}
+
+void FInputInterface::CombineValue(const FName& InName, const FModuleInputValue& InValue)
+{
+	if (ValueContainer.GetNumInputs() > 0)
+	{
+		if (const int* Index = NameMap.Find(InName))
+		{
+			ValueContainer.CombineValueAtIndex(*Index, InValue, InputQuantizationType);
 		}
 		else
 		{

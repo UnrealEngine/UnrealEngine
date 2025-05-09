@@ -11,13 +11,28 @@ void UVehicleDefaultInputProducer::InitializeContainer(TArray<FModuleInputSetup>
 	MergedInput.Initialize(SetupData, NameMapOut);
 }
 
-void UVehicleDefaultInputProducer::BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue)
+void UVehicleDefaultInputProducer::BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue, EModuleInputBufferActionType BufferAction)
 {
 	//UE_LOG(LogTemp, Warning, TEXT("BufferInput - InName %s Val=%s"), *InName.ToString(), *InValue.ToString());
 
-	// inputs are merged here rather than buffered, since they would be merged anyway before use in ProduceInput
-	FInputInterface Inputs(InNameMap, MergedInput, InputQuantizationType);
-	Inputs.MergeValue(InName, InValue);
+	switch(BufferAction)
+	{
+	case EModuleInputBufferActionType::Override:
+		{
+			// inputs are merged here rather than buffered, since they would be merged anyway before use in ProduceInput
+			FInputInterface Inputs(InNameMap, MergedInput, InputQuantizationType);
+			Inputs.MergeValue(InName, InValue);
+			break;
+		}
+	case EModuleInputBufferActionType::Combine:
+		{
+			FInputInterface Inputs(InNameMap, MergedInput, InputQuantizationType);
+			Inputs.CombineValue(InName, InValue);
+			break;
+		}
+	default:
+		break;
+	}
 }
 
 void UVehicleDefaultInputProducer::ProduceInput(int32 PhysicsStep, int32 NumSteps, const FInputNameMap& InNameMap, FModuleInputContainer& InOutContainer)
@@ -62,7 +77,7 @@ void UVehiclePlaybackInputProducer::InitializeContainer(TArray<FModuleInputSetup
 
 }
 
-void UVehiclePlaybackInputProducer::BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue)
+void UVehiclePlaybackInputProducer::BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue, EModuleInputBufferActionType BufferAction)
 {
 	// NOP
 }
@@ -98,7 +113,7 @@ void UVehicleRandomInputProducer::InitializeContainer(TArray<FModuleInputSetup>&
 	PlaybackContainer.Initialize(SetupData, NameMapOut);
 }
 
-void UVehicleRandomInputProducer::BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue)
+void UVehicleRandomInputProducer::BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue, EModuleInputBufferActionType BufferAction)
 {
 	// NOP
 }

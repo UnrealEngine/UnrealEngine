@@ -1521,76 +1521,76 @@ void UModularVehicleBaseComponent::SetInputProducerClass(TSubclassOf<UVehicleInp
 	}
 }
 
-void UModularVehicleBaseComponent::SetInputBool(const FName Name, const bool Value)
+void UModularVehicleBaseComponent::SetInputBool(const FName Name, const bool Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
-void UModularVehicleBaseComponent::SetInputInteger(const FName Name, const int32 Value)
+void UModularVehicleBaseComponent::SetInputInteger(const FName Name, const int32 Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
 
-void UModularVehicleBaseComponent::SetInputAxis1D(const FName Name, const double Value)
+void UModularVehicleBaseComponent::SetInputAxis1D(const FName Name, const double Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
-void UModularVehicleBaseComponent::SetInputAxis2D(const FName Name, const FVector2D Value)
+void UModularVehicleBaseComponent::SetInputAxis2D(const FName Name, const FVector2D Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
-void UModularVehicleBaseComponent::SetInputAxis3D(const FName Name, const FVector Value)
+void UModularVehicleBaseComponent::SetInputAxis3D(const FName Name, const FVector Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
-void UModularVehicleBaseComponent::SetInput(const FName& Name, const bool Value)
+void UModularVehicleBaseComponent::SetInput(const FName& Name, const bool Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
-void UModularVehicleBaseComponent::SetInput(const FName& Name, const double Value)
+void UModularVehicleBaseComponent::SetInput(const FName& Name, const double Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
-void UModularVehicleBaseComponent::SetInput(const FName& Name, const FVector2D& Value)
+void UModularVehicleBaseComponent::SetInput(const FName& Name, const FVector2D& Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
-void UModularVehicleBaseComponent::SetInput(const FName& Name, const FVector& Value)
+void UModularVehicleBaseComponent::SetInput(const FName& Name, const FVector& Value, EModuleInputBufferActionType BufferAction)
 {
 	if (InputProducer)
 	{
-		InputProducer->BufferInput(InputNameMap, Name, Value);
+		InputProducer->BufferInput(InputNameMap, Name, Value, BufferAction);
 	}
 }
 
