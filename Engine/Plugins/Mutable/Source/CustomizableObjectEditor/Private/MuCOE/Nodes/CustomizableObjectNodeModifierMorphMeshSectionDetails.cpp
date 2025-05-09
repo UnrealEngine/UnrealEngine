@@ -288,9 +288,9 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 
 	else if (UCustomizableObjectNodeModifierExtendMeshSection* ExtendNode = Cast<UCustomizableObjectNodeModifierExtendMeshSection>(Candidate))
 	{
-		if (ExtendNode->OutputPin())
+		if (ExtendNode->GetOutputPin())
 		{
-			const UEdGraphPin* SourceMeshPin = FindMeshBaseSource(*ExtendNode->OutputPin(), false);
+			const UEdGraphPin* SourceMeshPin = FindMeshBaseSource(*ExtendNode->GetOutputPin(), false);
 			if (SourceMeshPin)
 			{
 				UCustomizableObjectNodeSkeletalMesh* SkeletalNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SourceMeshPin->GetOwningNode());

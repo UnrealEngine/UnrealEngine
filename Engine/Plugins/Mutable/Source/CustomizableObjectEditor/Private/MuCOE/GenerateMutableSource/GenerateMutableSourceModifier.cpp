@@ -173,7 +173,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 		ClipNode->FaceCullStrategy = TypedNodeClipMesh->FaceCullStrategy;
 
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeClipMesh->ClipMeshPin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeClipMesh->GetClipMeshPin()))
 		{
 			mu::NodeMeshPtr ClipMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
 
@@ -623,13 +623,13 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		mu::Ptr<mu::NodeModifierMeshTransformInMesh> TransformNode = new mu::NodeModifierMeshTransformInMesh();
 		Result = TransformNode;
 
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformMesh->TransformPin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformMesh->GetTransformPin()))
 		{
 			TransformNode->MatrixNode = GenerateMutableSourceTransform(ConnectedPin, GenerationContext);
 		}
 
 		// If no bounding mesh is provided, we transform the entire mesh.
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformMesh->BoundingMeshPin()))
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeTransformMesh->GetBoundingMeshPin()))
 		{
 			mu::Ptr<mu::NodeMesh> BoundingMesh = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, FMutableSourceMeshData(), false, true);
 

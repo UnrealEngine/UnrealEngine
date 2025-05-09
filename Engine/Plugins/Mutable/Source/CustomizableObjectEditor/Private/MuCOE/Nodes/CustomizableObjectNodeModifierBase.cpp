@@ -19,7 +19,7 @@ FLinearColor UCustomizableObjectNodeModifierBase::GetNodeTitleColor() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeModifierBase::OutputPin() const
+UEdGraphPin* UCustomizableObjectNodeModifierBase::GetOutputPin() const
 {
 	return FindPin(TEXT("Modifier"));
 }

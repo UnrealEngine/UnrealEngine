@@ -87,7 +87,7 @@ void UCustomizableObjectNodeModifierClipMorph::ChangeStartOffsetTransform()
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeModifierClipMorph::OutputPin() const
+UEdGraphPin* UCustomizableObjectNodeModifierClipMorph::GetOutputPin() const
 {
 	return FindPin(TEXT("Modifier"));
 }
@@ -157,7 +157,7 @@ void UCustomizableObjectNodeModifierClipMorph::PinConnectionListChanged(UEdGraph
 {
 	Super::PinConnectionListChanged(Pin);
 
-	if (Pin == OutputPin())
+	if (Pin == GetOutputPin())
 	{
 		TSharedPtr<FCustomizableObjectGraphEditorToolkit> Editor = GetGraphEditor();
 

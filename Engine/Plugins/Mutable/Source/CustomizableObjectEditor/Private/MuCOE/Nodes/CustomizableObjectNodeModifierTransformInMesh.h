@@ -13,6 +13,8 @@ class UCustomizableObject;
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(OnTransformChanged, const FTransform&);
+
 UCLASS()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierTransformInMesh : public UCustomizableObjectNodeModifierBase
 {
@@ -23,6 +25,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = BoundingMesh)
 	FTransform BoundingMeshTransform = FTransform::Identity;
 
+	/**
+	 * Delegate invoked each time the BoundingMeshTransform value gets modified
+	 */
+	OnTransformChanged TransformChangedDelegate;
+	
 public:
 	// EdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
@@ -31,14 +38,15 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool IsExperimental() const override { return true; }
+	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// UCustomizableObjectNodeModifierBase interface
-	UEdGraphPin* OutputPin() const override;
+	virtual UEdGraphPin* GetOutputPin() const override;
 
 	// Own interface
-	UEdGraphPin* BoundingMeshPin() const;
-	UEdGraphPin* TransformPin() const;
-	
+	UEdGraphPin* GetBoundingMeshPin() const;
+	UEdGraphPin* GetTransformPin() const;
+
 private:
 	static const TCHAR* OutputPinName;
 	static const TCHAR* BoundingMeshPinName;

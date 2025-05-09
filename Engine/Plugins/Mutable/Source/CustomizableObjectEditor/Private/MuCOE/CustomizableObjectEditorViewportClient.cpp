@@ -5,9 +5,7 @@
 #include "AnimPreviewInstance.h"
 #include "MuCOE/CustomizableObjectInstanceBakingUtils.h"
 #include "Animation/DebugSkelMeshComponent.h"
-#include "Animation/PoseAsset.h"
 #include "Animation/AnimSingleNodeInstance.h"
-#include "Animation/Skeleton.h"
 #include "AssetViewerSettings.h"
 #include "CanvasTypes.h"
 #include "Components/SphereReflectionCaptureComponent.h"
@@ -20,13 +18,9 @@
 #include "Editor/UnrealEdTypes.h"
 #include "EditorModeManager.h"
 #include "GameFramework/WorldSettings.h"
-#include "FileHelpers.h"
 #include "IContentBrowserSingleton.h"
 #include "InputKeyEventArgs.h"
-#include "ObjectTools.h"
 #include "MaterialDomain.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
 #include "Misc/ConfigCacheIni.h"
@@ -35,22 +29,19 @@
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableSkeletalMeshActor.h"
 #include "MuCO/CustomizableSkeletalComponent.h"
-#include "MuCO/CustomizableSkeletalComponentPrivate.h"
 #include "MuCOE/CustomizableObjectPreviewScene.h"
 #include "MuCOE/ICustomizableObjectInstanceEditor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorConstant.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorParameter.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "MuT/UnrealPixelFormatOverride.h"
 #include "Preferences/PersonaOptions.h"
 #include "SceneView.h"
-#include "ScopedTransaction.h"
 #include "SkeletalDebugRendering.h"
 #include "UnrealWidget.h"
 #include "MuCO/CustomizableObjectMipDataProvider.h"
-#include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/UnrealBakeHelpers.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/LoadUtils.h"
@@ -143,7 +134,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 		PluginConfig->GetString(TEXT("EditorDefaults"), TEXT("ClipMorphMaterialName"), ClipMorphMaterialName);
 		if (!ClipMorphMaterialName.IsEmpty())
 		{
-			ClipMorphMaterial = MutablePrivate::LoadObject<UMaterial>(nullptr, *ClipMorphMaterialName);
+			ClipMorphMaterial = TStrongObjectPtr<UMaterial>(MutablePrivate::LoadObject<UMaterial>(nullptr, *ClipMorphMaterialName));
 			ensure(ClipMorphMaterial);
 		}
 
@@ -152,19 +143,19 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 		PluginConfig->GetString(TEXT("EditorDefaults"), TEXT("ClipMeshMaterialName"), ClipMeshMaterialName);
 		if (!ClipMeshMaterialName.IsEmpty())
 		{
-			ClipMeshMaterial = MutablePrivate::LoadObject<UMaterial>(nullptr, *ClipMeshMaterialName);
+			ClipMeshMaterial = TStrongObjectPtr<UMaterial>(MutablePrivate::LoadObject<UMaterial>(nullptr, *ClipMeshMaterialName));
 			ensure(ClipMeshMaterial);
 		}
 	}
 
 	if (!ClipMorphMaterial)
 	{
-		ClipMorphMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+		ClipMorphMaterial = TStrongObjectPtr<UMaterial>(UMaterial::GetDefaultMaterial(MD_Surface));
 	}
 
 	if (!ClipMeshMaterial)
 	{
-		ClipMeshMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+		ClipMeshMaterial = TStrongObjectPtr<UMaterial>(UMaterial::GetDefaultMaterial(MD_Surface));
 	}
 	
 	const float FOVMin = 5.f;
@@ -195,7 +186,7 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 	FAdvancedPreviewScene* PreviewSceneCasted = static_cast<FAdvancedPreviewScene*>(PreviewScene);
 	PreviewSceneCasted->SetProfileIndex(ProfileIndex);
 
-	TransparentPlaneMaterialXY = (UMaterial*)StaticLoadObject(UMaterial::StaticClass(), NULL, TEXT("/Engine/EditorMaterials/WidgetVertexColorMaterial.WidgetVertexColorMaterial"), NULL, LOAD_None, NULL);
+	TransparentPlaneMaterialXY = TStrongObjectPtr<UMaterial>((UMaterial*)StaticLoadObject(UMaterial::StaticClass(), NULL, TEXT("/Engine/EditorMaterials/WidgetVertexColorMaterial.WidgetVertexColorMaterial"), NULL, LOAD_None, NULL));
 }
 
 
@@ -633,33 +624,65 @@ void FCustomizableObjectEditorViewportClient::HideGizmoClipMorph()
 }
 
 
-void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObjectNode& InClipMeshNode, FTransform* InClipMeshTransform, UObject& ClipMesh, int32 LODIndex, int32 SectionIndex, int32 MaterialSlotIndex)
+void FCustomizableObjectEditorViewportClient::ShowGizmoClipMesh(UCustomizableObjectNode& InClipMeshNode, FTransform* InClipMeshTransform, UObject& InClipMesh, int32 LODIndex, int32 SectionIndex, int32 MaterialSlotIndex)
 {
-	HideGizmoClipMesh();
+	HideGizmoClipMesh(); 
 
 	SetWidgetType(EWidgetType::ClipMesh);
 
-	ClipMeshNode = &InClipMeshNode;
+	ClipMesh = TStrongObjectPtr<UObject>(&InClipMesh);
+	ClipMeshNode = TStrongObjectPtr<UObject>(&InClipMeshNode);
 	ClipMeshTransform = InClipMeshTransform;
 
-	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(&ClipMesh))
+	check(!TransformExternallyChangedDelegateHandle.IsValid())
+	if (UCustomizableObjectNodeModifierClipWithMesh* NodeModifierClipWithMesh = Cast<UCustomizableObjectNodeModifierClipWithMesh>(ClipMeshNode.Get()))
+	{
+		TransformExternallyChangedDelegateHandle = NodeModifierClipWithMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
+	}
+	else if (UCustomizableObjectNodeModifierTransformInMesh* NodeModifierTransformInMesh = Cast<UCustomizableObjectNodeModifierTransformInMesh>(ClipMeshNode.Get()))
+	{
+		TransformExternallyChangedDelegateHandle = NodeModifierTransformInMesh->TransformChangedDelegate.AddSP(this, &FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform);
+	}
+	else
+	{
+		unimplemented();
+	}
+
+	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(&InClipMesh))
 	{
 		ClipMeshStaticMeshComp->SetStaticMesh(StaticMesh);
 		ClipMeshStaticMeshComp->SetVisibility(true);
 		ClipMeshStaticMeshComp->SetWorldTransform(*ClipMeshTransform);
 		ClipMeshStaticMeshComp->EmptyOverrideMaterials();
-		ClipMeshStaticMeshComp->SetMaterial(MaterialSlotIndex, ClipMeshMaterial);
+		ClipMeshStaticMeshComp->SetMaterial(MaterialSlotIndex, ClipMeshMaterial.Get());
 		ClipMeshStaticMeshComp->SetSectionPreview(SectionIndex);
 	}
-	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(&ClipMesh))
+	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(&InClipMesh))
 	{
 		ClipMeshSkeletalMeshComp->SetSkeletalMesh(SkeletalMesh);
 		ClipMeshSkeletalMeshComp->SetVisibility(true);
 		ClipMeshSkeletalMeshComp->SetWorldTransform(*ClipMeshTransform);
 		ClipMeshSkeletalMeshComp->SetForcedLOD(LODIndex);
 		ClipMeshSkeletalMeshComp->EmptyOverrideMaterials();
-		ClipMeshSkeletalMeshComp->SetMaterial(MaterialSlotIndex, ClipMeshMaterial);
+		ClipMeshSkeletalMeshComp->SetMaterial(MaterialSlotIndex, ClipMeshMaterial.Get());
 		ClipMeshSkeletalMeshComp->SetSectionPreview(SectionIndex);
+	}
+	else
+	{
+		unimplemented();
+	}
+}
+
+
+void FCustomizableObjectEditorViewportClient::UpdateGizmoClipMeshTransform(const FTransform& InTransform)
+{
+	if (ClipMesh->IsA(UStaticMesh::StaticClass()))
+	{
+		ClipMeshStaticMeshComp->SetWorldTransform(InTransform);
+	}
+	else if (ClipMesh->IsA(USkeletalMesh::StaticClass()))
+	{
+		ClipMeshSkeletalMeshComp->SetWorldTransform(InTransform);
 	}
 }
 
@@ -670,6 +693,25 @@ void FCustomizableObjectEditorViewportClient::HideGizmoClipMesh()
 	{
 		ClipMeshStaticMeshComp->SetVisibility(false);
 		ClipMeshSkeletalMeshComp->SetVisibility(false);
+
+		// Unbound the control that allows the user to move the widget from the details view
+		if (ensure(TransformExternallyChangedDelegateHandle.IsValid()))
+		{
+			if (UCustomizableObjectNodeModifierClipWithMesh* NodeModifierClipWithMesh = Cast<UCustomizableObjectNodeModifierClipWithMesh>(ClipMeshNode.Get()))
+			{
+				NodeModifierClipWithMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
+			}
+			else if (UCustomizableObjectNodeModifierTransformInMesh* NodeModifierTransformInMesh = Cast<UCustomizableObjectNodeModifierTransformInMesh>(ClipMeshNode.Get()))
+			{
+				NodeModifierTransformInMesh->TransformChangedDelegate.Remove(TransformExternallyChangedDelegateHandle);
+			}
+			else
+			{
+				unimplemented();
+			}
+
+			TransformExternallyChangedDelegateHandle.Reset();
+		}
 
 		SetWidgetType(EWidgetType::Hidden);
 	}
@@ -1564,7 +1606,7 @@ void FCustomizableObjectEditorViewportClient::BakeInstance()
 		return;
 	}
 	
-	BakeTempInstance = Instance->Clone();
+	BakeTempInstance = TStrongObjectPtr<UCustomizableObjectInstance>(Instance->Clone());
 
 	// Call the instance update async method
 	FInstanceUpdateNativeDelegate UpdateDelegate;
@@ -1707,19 +1749,6 @@ void FCustomizableObjectEditorViewportClient::DrawShadowedString(FCanvas* Canvas
 	}
 
 	Canvas->DrawShadowedString(StartX, StartY, *String, StatFont, Color);
-}
-
-
-void FCustomizableObjectEditorViewportClient::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Collector.AddReferencedObject(ClipMorphMaterial);
-	Collector.AddReferencedObject(ClipMeshMaterial);
-	Collector.AddReferencedObject(TransparentPlaneMaterialXY);
-
-	if (BakeTempInstance)
-	{
-		Collector.AddReferencedObject(BakeTempInstance);
-	}
 }
 
 

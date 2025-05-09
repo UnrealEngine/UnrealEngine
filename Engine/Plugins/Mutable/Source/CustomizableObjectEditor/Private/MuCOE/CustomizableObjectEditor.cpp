@@ -1440,14 +1440,14 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 		}
 		else if (UCustomizableObjectNodeModifierClipWithMesh* NodeModifierClipWithMesh = Cast<UCustomizableObjectNodeModifierClipWithMesh>(Objects[0]))
 		{
-			if (const UEdGraphPin* Pin = NodeModifierClipWithMesh->ClipMeshPin())
+			if (const UEdGraphPin* Pin = NodeModifierClipWithMesh->GetClipMeshPin())
 			{
 				ShowGizmoClipMesh(*NodeModifierClipWithMesh, &NodeModifierClipWithMesh->Transform, *Pin);
 			}
 		}
 		else if (UCustomizableObjectNodeModifierTransformInMesh* NodeModifierTransformInMesh = Cast<UCustomizableObjectNodeModifierTransformInMesh>(Objects[0]))
 		{
-			if (const UEdGraphPin* Pin = NodeModifierTransformInMesh->BoundingMeshPin())
+			if (const UEdGraphPin* Pin = NodeModifierTransformInMesh->GetBoundingMeshPin())
 			{
 				ShowGizmoClipMesh(*NodeModifierTransformInMesh, &NodeModifierTransformInMesh->BoundingMeshTransform, *Pin);
 			}

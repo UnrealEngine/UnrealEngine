@@ -35,7 +35,7 @@ void UCustomizableObjectNodeModifierRemoveMesh::PinConnectionListChanged(UEdGrap
 {
 	Super::PinConnectionListChanged(Pin);
 
-	if (Pin == OutputPin())
+	if (Pin == GetOutputPin())
 	{
 		TSharedPtr<FCustomizableObjectGraphEditorToolkit> Editor = GetGraphEditor();
 

@@ -55,7 +55,7 @@ public:
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 
 	// Own interface
-	virtual UEdGraphPin* OutputPin() const;
+	virtual UEdGraphPin* GetOutputPin() const;
 	virtual UEdGraphPin* RequiredTagsPin() const;
 	TArray<FString> GetNodeRequiredTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 

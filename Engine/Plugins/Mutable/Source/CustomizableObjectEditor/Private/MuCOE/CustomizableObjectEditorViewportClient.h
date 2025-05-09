@@ -189,8 +189,13 @@ public:
 	void HideGizmoClipMorph();
 	
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
-	void ShowGizmoClipMesh(UCustomizableObjectNode& ClipMeshNode, FTransform* ClipMeshTransform, UObject& ClipMesh, int32 LODIndex, int32 SectionIndex, int32 MaterialSlotIndex);
+	void ShowGizmoClipMesh(UCustomizableObjectNode& ClipMeshNode, FTransform* ClipMeshTransform, UObject& InClipMesh, int32 LODIndex, int32 SectionIndex, int32 MaterialSlotIndex);
 
+private:
+	/** Do not call directly. Method invoked each time the transform value of the clipping mesh is modified from the node. */
+	void UpdateGizmoClipMeshTransform(const FTransform& InTransform);
+
+public:
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
 	void HideGizmoClipMesh();
 	
@@ -231,14 +236,6 @@ public:
 
 	/** Helper method to draw shadowed string on viewport */
 	void DrawShadowedString(FCanvas* Canvas, float StartX, float StartY, const FLinearColor& Color, float TextScale, FString String);
-
-	// FSerializableObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override
-	{
-		return TEXT("FCustomizableObjectEditorViewportClient");
-	}
-	// End of FSerializableObject interface
 
 	/** Show pero LOD geometric information of the instance */
 	void ShowInstanceGeometryInformation(FCanvas* InCanvas);
@@ -349,7 +346,7 @@ private:
 	int32 UVDrawUVIndex = 0;
 	
 	UCustomizableObjectNodeModifierClipMorph* ClipMorphNode;
-	TObjectPtr<UMaterial> ClipMorphMaterial;
+	TStrongObjectPtr<UMaterial> ClipMorphMaterial;
 	bool bClipMorphLocalStartOffset;
 	FVector ClipMorphOrigin;
 	FVector ClipMorphOffset;
@@ -359,9 +356,11 @@ private:
 	FVector ClipMorphYAxis;
 	float MorphLength;
 	FBoxSphereBounds MorphBounds;
-	TObjectPtr<UObject> ClipMeshNode;
+	TStrongObjectPtr<UObject> ClipMeshNode;
+	TStrongObjectPtr<UObject> ClipMesh;
+	FDelegateHandle TransformExternallyChangedDelegateHandle;
 	FTransform* ClipMeshTransform = nullptr;
-	TObjectPtr<UMaterial> ClipMeshMaterial;
+	TStrongObjectPtr<UMaterial> ClipMeshMaterial;
 	UStaticMeshComponent* ClipMeshStaticMeshComp;
 	USkeletalMeshComponent* ClipMeshSkeletalMeshComp;
 	float Radius1;
@@ -387,7 +386,7 @@ private:
 	bool StateChangeShowGeometryDataFlag;
 	
 	/** Material for cylinder arc solid render */
-	TObjectPtr<UMaterialInterface> TransparentPlaneMaterialXY;
+	TStrongObjectPtr<UMaterialInterface> TransparentPlaneMaterialXY;
 
 	/** bool to return the Camera mode to Orbital when changing the Camera view to Perspective */
 	bool bSetOrbitalOnPerspectiveMode;
@@ -400,7 +399,7 @@ private:
 	
 	// Temp Instance used in the bake process if a new instance is needed because mutable texture streaming is enabled so the viewport 
 	// instance does not have the high quality mips in the texture's platform data
-	TObjectPtr<UCustomizableObjectInstance> BakeTempInstance = nullptr;
+	TStrongObjectPtr<UCustomizableObjectInstance> BakeTempInstance = nullptr;
 
 	// Cache System configuration cached before performing the mandatory instance update for baking so we can restore it after the bake operation
 	bool bIsProgressiveMipStreamingEnabled = false;

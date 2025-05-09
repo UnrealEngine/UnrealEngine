@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
-#include "MuT/NodeModifier.h"
 
 #include "CustomizableObjectNodeModifierClipWithMesh.generated.h"
 
@@ -14,6 +13,8 @@ class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
 class UObject;
 struct FGuid;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(OnTransformChanged, const FTransform&);
 
 UCLASS()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierClipWithMesh : public UCustomizableObjectNodeModifierBase
@@ -41,6 +42,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = ClipMesh)
 	EFaceCullStrategy FaceCullStrategy = EFaceCullStrategy::AllVerticesCulled;
 
+	/**
+	 * Delegate invoked each time the BoundingMeshTransform value gets modified
+	 */
+	OnTransformChanged TransformChangedDelegate;
+	
 public:
 
 	UCustomizableObjectNodeModifierClipWithMesh();
@@ -52,10 +58,12 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Own interface
-	UEdGraphPin* OutputPin() const;
+	virtual UEdGraphPin* GetOutputPin() const override;
 
-	UEdGraphPin* ClipMeshPin() const;
+	UEdGraphPin* GetClipMeshPin() const;
+
 };
 
