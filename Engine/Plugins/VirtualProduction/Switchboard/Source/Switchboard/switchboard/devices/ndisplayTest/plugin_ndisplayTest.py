@@ -2,6 +2,8 @@
 
 import glob
 import os
+import threading
+import time
 import uuid
 
 from datetime import datetime
@@ -12,7 +14,7 @@ from typing import Callable
 from switchboard import message_protocol
 from switchboard import switchboard_utils as sb_utils
 from switchboard import switchboard_widgets as sb_widgets
-from switchboard.config import CONFIG, StringSetting
+from switchboard.config import CONFIG, BoolSetting, IntSetting, StringSetting, map_name_is_valid
 from switchboard.devices.device_base import DeviceStatus
 from switchboard.devices.device_widget_base import AddDeviceDialog
 from switchboard.devices.ndisplay.plugin_ndisplay import DevicenDisplay, DeviceWidgetnDisplay, LaunchMode
@@ -61,8 +63,9 @@ class AddnDisplayTestDialog(AddDeviceDialog):
 
         # Test Dir: Text field
         self.txtTestDir = QtWidgets.QLineEdit()
-        self.txtTestDir.setReadOnly(True)
+        self.txtTestDir.setReadOnly(False)
         self.txtTestDir.setText(self.test_dir)
+        self.txtTestDir.textChanged.connect(lambda text: self.set_test_location(str(text).strip(' "'), False))
 
         # Test Dir: Button to browse for a test directory
         self.btnBrowseTestDir = QtWidgets.QPushButton(self, text="Browse")
@@ -108,11 +111,12 @@ class AddnDisplayTestDialog(AddDeviceDialog):
         # Update GUI contents
         self.refresh_test_list()
 
-    def set_test_location(self, test_location):
+    def set_test_location(self, test_location, update_editbox = True):
         ''' Sets new test location and re-scans for available tests '''
         LOGGER.info(f"Set new test location: {test_location}")
         self.test_dir = test_location
-        self.txtTestDir.setText(self.test_dir)
+        if update_editbox:
+            self.txtTestDir.setText(self.test_dir)
         self.refresh_test_list()
 
     def refresh_test_list(self):
@@ -232,8 +236,11 @@ class DevicenDisplayTest(DevicenDisplay):
 
     add_device_dialog = AddnDisplayTestDialog
     current_test: nDisplayTest = None
+    last_launch_time: datetime = None
     artifacts_dir = None
-    
+    addr_run_tracking = { }
+    addr_run_tracking_lock = threading.Lock()
+
     tsettings = {
         'ndisplay_test_file': StringSetting(
             attr_name="ndisplay_test_file",
@@ -243,6 +250,54 @@ class DevicenDisplayTest(DevicenDisplay):
             allow_reset=False,
             is_read_only=True,
             category="General Settings",
+        ),
+        'game_target_override': StringSetting(
+            attr_name="game_target_override",
+            nice_name="Override Target",
+            value="",
+            tool_tip="Game target name. By default %ProjectName% is used.",
+            allow_reset=True,
+            is_read_only=False,
+            category="Test Configuration",
+        ),
+        'editor_target_override': StringSetting(
+            attr_name="editor_target_override",
+            nice_name="Override Editor Target",
+            value="",
+            tool_tip="Editor target name. By default %ProjectName%Editor is used.",
+            allow_reset=True,
+            is_read_only=False,
+            category="Test Configuration",
+        ),
+        'test_build_info': StringSetting(
+            attr_name="test_build_info",
+            nice_name="Test Build Info",
+            value="",
+            tool_tip="Custom test information. If not set, engine&project CL will be specified.",
+            allow_reset=True,
+            is_read_only=False,
+            category="Test Configuration",
+        ),
+        'test_multi_node_delay': IntSetting(
+            attr_name="test_multi_node_delay",
+            nice_name="Multi-nodes Start Delay",
+            value=5,
+            tool_tip=("Delay between starting multiple nodes on the same address"),
+            category="Test Configuration",
+        ),
+        'test_run_boot_editor': BoolSetting(
+            attr_name='test_run_boot_editor',
+            nice_name='Run Editor Boot Test',
+            value=False,
+            tool_tip=('Whether a short editor session should run before actual test'),
+            category="Test Configuration",
+        ),
+        'report_24fps_format': BoolSetting(
+            attr_name='report_24fps_format',
+            nice_name='Generate 24 FPS Report ',
+            value=False,
+            tool_tip=('Should generate 24-fps based report (experimental)'),
+            category="Test Configuration",
         ),
     }
 
@@ -267,7 +322,13 @@ class DevicenDisplayTest(DevicenDisplay):
     def plugin_settings(cls):
         ''' Returns common settings that belong to all devices of this class. '''
         return [
-            cls.tsettings['ndisplay_test_file']
+            cls.tsettings['ndisplay_test_file'],
+            cls.tsettings['game_target_override'],
+            cls.tsettings['editor_target_override'],
+            cls.tsettings['test_build_info'],
+            cls.tsettings['test_multi_node_delay'],
+            cls.tsettings['test_run_boot_editor'],
+            cls.tsettings['report_24fps_format'],
         ] + DevicenDisplay.plugin_settings()
 
     @property
@@ -293,10 +354,10 @@ class DevicenDisplayTest(DevicenDisplay):
 
     def on_open_test_artifacts(self):
         ''' Opens test artifacts location in a browser '''
-        if self.artifacts_dir.exists():
+        if self.artifacts_dir and self.artifacts_dir.exists():
             os.startfile(self.artifacts_dir)
         else:
-            LOGGER.warning('Output directory not found. Pleas try to open manually.')
+            LOGGER.warning('Output directory not found.')
             
     def get_connected_devices(self):
         ''' Returns a list with the connected devices/nodes '''
@@ -429,6 +490,25 @@ class DevicenDisplayTest(DevicenDisplay):
 
         LOGGER.info(f'Test output dir: {str(DevicenDisplayTest.artifacts_dir)}')
 
+    def pre_launch_delay(self):
+        ''' Performs conditional delay before launch '''
+
+        # Exclusive access
+        with DevicenDisplayTest.addr_run_tracking_lock:
+            # If any node has already started on this host
+            if self.address in DevicenDisplayTest.addr_run_tracking:
+                # Check how long ago
+                time_delta = datetime.now() - DevicenDisplayTest.addr_run_tracking[self.address]
+                launch_delay = self.tsettings['test_multi_node_delay'].get_value()
+                # Sleep if required
+                if(time_delta.seconds < launch_delay):
+                    sleep_time = launch_delay - time_delta.seconds
+                    LOGGER.info(f'Pre-launch delay: {sleep_time} seconds')
+                    time.sleep(sleep_time)
+
+            # Finally, update the most recent launch time for this address
+            DevicenDisplayTest.addr_run_tracking[self.address] = datetime.now()
+
     def pre_launch_check(self) -> bool:
         ''' Checks if everything is Ok before launch '''
 
@@ -461,6 +541,12 @@ class DevicenDisplayTest(DevicenDisplay):
 
     def launch(self, map_name):
         ''' [override] Starts an instance of device '''
+
+        # Delay launch if neccessary
+        self.pre_launch_delay()
+
+        # Update launch time
+        self.last_launch_time = datetime.now()
 
         # Check if we're ready to go
         if not self.pre_launch_check():
@@ -501,7 +587,6 @@ class DevicenDisplayTest(DevicenDisplay):
             f'-Script=\"{self.remote_path_test}\" ' + \
             f'-Target=\"BuildAndTest {project_name}\" ' + \
             f'-ScriptDir=\"{script_dir}\" ' + \
-            '-ubtargs="-NoMutex" ' + \
             f'{param_extra}'
 
         # Update last launch command
@@ -539,25 +624,76 @@ class DevicenDisplayTest(DevicenDisplay):
     def generate_extra_cmdline_params(self):
         ''' Generates additional cmdline parameters for the test session '''
 
+        # Aux lambda to convert boolean to lowercase text
+        bool_str = lambda b: "true" if b else "false"
+        # Aux lambda to convert changlist to string
+        cl_str = lambda cl: str(cl) if cl else "na"
+
         # Temporary & params
+        project_name = CONFIG.PROJECT_NAME.get_value()
+        project_path = CONFIG.get_project_dir()
         with_trace = True if CONFIG.INSIGHTS_TRACE_ENABLE.get_value() else False
-        win_pos = self.settings['window_position'].get_value()
-        win_res = self.settings['window_resolution'].get_value()
+        trace_file = self.generate_trace_file_name()
+        wnd_pos = self.settings['window_position'].get_value()
+        wnd_res = self.settings['window_resolution'].get_value()
         fullscreen = self.settings['fullscreen'].get_value()
         headless = self.settings['headless'].get_value()
+        run_editor_boot_test = self.tsettings['test_run_boot_editor'].get_value()
+        max_gpu_count = DevicenDisplay.csettings["max_gpu_count"].get_value(self.name)
 
         # Generate extra args
-        return '-set:IsOnStagePerfTest=true ' + \
-            f'-set:SkipPerfReportServer=true ' + \
+        extra_args = \
+            f'-set:ProjectName={project_name} ' + \
+            f'-set:ProjectPath="{project_path}" ' + \
+            f'-set:IsOnStagePerfTest={bool_str(True)} ' + \
+            f'-set:SkipPerfReportServer={bool_str(True)} ' + \
+            f'-set:EditorBootTest={bool_str(run_editor_boot_test)} ' + \
             f'-set:TestNameExt={self.test_name} ' + \
-            f'-set:WithTrace={with_trace} ' + \
+            f'-set:WithTrace={bool_str(with_trace)} ' + \
+            f'-set:TraceFileName={trace_file} ' + \
             f'-set:DisplayClusterNodeName={self.name} ' + \
-            f'-set:Fullscreen={fullscreen} ' + \
-            f'-set:Offscreen={headless} ' + \
-            f'-set:WndLocX={win_pos[0]} ' + \
-            f'-set:WndLocY={win_pos[1]} ' + \
-            f'-set:WndResX={win_res[0]} ' + \
-            f'-set:WndResY={win_res[1]} '
+            f'-set:Fullscreen={bool_str(fullscreen)} ' + \
+            f'-set:Offscreen={bool_str(headless)} ' + \
+            f'-set:WndLocX={wnd_pos[0]} ' + \
+            f'-set:WndLocY={wnd_pos[1]} ' + \
+            f'-set:WndResX={wnd_res[0]} ' + \
+            f'-set:WndResY={wnd_res[1]} ' + \
+            f'-set:MaxGPUCount={max_gpu_count} '
+
+        # [Optional] game target
+        target_game = self.tsettings['game_target_override'].get_value()
+        if target_game:
+            extra_args += f'-set:TargetName={target_game} '
+
+        # [Optional] editor target
+        target_edtr = self.tsettings['editor_target_override'].get_value()
+        if target_edtr:
+            extra_args += f'-set:EditorTargetName={target_edtr} '
+
+        # [Optional] explicit level
+        level = CONFIG.CURRENT_LEVEL
+        if map_name_is_valid(level):
+            extra_args += f'-set:MapOverride={level} '
+
+        # [Optional] 24fps report
+        use_24fps_report = self.tsettings['report_24fps_format'].get_value()
+        if use_24fps_report:
+            extra_args += f'-set:SummaryReportType=VP24fps '
+
+        # [OverrideDefault] Test build info
+        build_info = self.tsettings['test_build_info'].get_value()
+        if build_info:
+            # If specified, use explicit info
+            extra_args += f'-set:TestBuildName={build_info} '
+        else:
+            # Otherwise, use the default one with engine & project CL numbers
+            extra_args += f'-set:TestBuildName=E:{cl_str(self.engine_changelist)}-P:{cl_str(self.project_changelist)} '
+
+        return extra_args
+
+    def generate_trace_file_name(self):
+        ''' Generates the name of a trace file for this device. '''
+        return f'{self.name}_{self.last_launch_time.strftime("%d%m%y_%I%M%S")}.utrace'
 
     def generate_remote_test_root_directory(self):
         ''' Generates remote test root directory path. '''
@@ -583,7 +719,7 @@ class DevicenDisplayTest(DevicenDisplay):
     def generate_remote_test_utrace_filepath(self):
         ''' Generates remote test utrace file path. '''
         remote_file = self.generate_remote_test_root_directory()
-        remote_file = remote_file / f'{self.name}_Base.utrace'
+        remote_file = remote_file / self.generate_trace_file_name()
         return remote_file
 
     def generate_remote_test_report_dir(self):
@@ -598,6 +734,10 @@ class DevicenDisplayTest(DevicenDisplay):
         get_stdout_str: Callable[[], str]
     ):
         ''' [override] Handles test & transfer finish '''
+
+        # Reset address tracking data before next launch
+        with DevicenDisplayTest.addr_run_tracking_lock:
+            DevicenDisplayTest.addr_run_tracking.clear()
 
         # Let the base class do most of handling
         super().do_program_ended_update(

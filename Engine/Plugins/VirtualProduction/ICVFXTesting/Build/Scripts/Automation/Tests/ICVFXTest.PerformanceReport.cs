@@ -89,11 +89,32 @@ namespace ICVFXTest
 	/// </summary>
 	public class PerformanceReport : AutoTest
 	{
-		private DirectoryInfo TempPerfCSVDir => new DirectoryInfo(Path.Combine(Unreal.RootDirectory.FullName, "GauntletTemp", "PerfReportCSVs_" + GetConfiguration().DisplayClusterNodeName));
 		private static ILogger Logger => Log.Logger;
 		private string OriginalBuildName;
 		private string OverrideDisplayConfigPath;
 		private string OverrideDisplayClusterNode;
+
+		// Temporary directory for the CSV file
+		private DirectoryInfo TempPerfCSVDir
+		{
+			get
+			{
+				// When running with node ID specified, embed the ID into the directory name
+				string NodeId = GetConfiguration().DisplayClusterNodeName;
+				string ReportDirName = string.IsNullOrEmpty(NodeId) ? "PerfReportCSVs" : "PerfReportCSVs_" + NodeId;
+				return new DirectoryInfo(Path.Combine(Unreal.RootDirectory.FullName, "GauntletTemp", ReportDirName));
+			}
+		}
+
+		// Generates cmdline parameter to configure the neccessary type of report (single line embedding)
+		private string ReportTypeCmdLineParam
+		{
+			get
+			{
+				string CfgReportType = GetConfiguration().SummaryReportType;
+				return string.IsNullOrEmpty(CfgReportType) ? string.Empty : $"-reportType {CfgReportType}";
+			}
+		}
 
 		public PerformanceReport(UnrealTestContext InContext)
 			: base(InContext)
@@ -138,7 +159,7 @@ namespace ICVFXTest
 		}
 
 		protected override void InitHandledErrors()
-        {
+		{
 			base.InitHandledErrors();
 		}
 
@@ -333,8 +354,22 @@ namespace ICVFXTest
 			// Win64 is actually called "Windows" in csv profiles
 			var PlatformNameFilter = Platform == UnrealTargetPlatform.Win64 ? "Windows" : $"{Platform}";
 
+			// Generate HTML report
+			var Args = new[]
+			{
+				$"-csvdir \"{NewestDir}\"",
+				$"-o \"{ReportPath}\"",
+				$"-reportxmlbasedir \"{ReportConfigDir}\"",
+				$"-summaryTableCache \"{ReportCacheDir}\"",
+				$"-metadatafilter platform=\"{PlatformNameFilter}\"",
+				$"{ReportTypeCmdLineParam}",
+				"-searchpattern csvprofile*"
+			};
+
+			var ArgStr = string.Join(" ", Args);
+
 			// Produce the detailed report, and update the perf cache
-			CommandUtils.RunAndLog(ToolPath.FullName, $"-csvdir \"{NewestDir}\" -o \"{ReportPath}\" -reportxmlbasedir \"{ReportConfigDir}\" -summaryTableCache \"{ReportCacheDir}\" -searchpattern csvprofile* -metadatafilter platform=\"{PlatformNameFilter}\"", out int ErrorCode);
+			CommandUtils.RunAndLog(ToolPath.FullName, ArgStr, out int ErrorCode);
 			if (ErrorCode != 0)
 			{
 				Logger.LogError($"PerfReportTool returned error code \"{ErrorCode}\" while generating detailed report.");
@@ -351,6 +386,7 @@ namespace ICVFXTest
 					$"-reportxmlbasedir \"{ReportConfigDir}\"",
 					$"-o \"{base.GetConfiguration().SummaryReportPath}\"",
 					$"-metadatafilter \"{string.Join(" and ", Filter)}\"",
+					$"{ReportTypeCmdLineParam}",
 					"-summaryTable autoPerfReportStandard",
 					"-condensedSummaryTable autoPerfReportStandard",
 					"-emailtable",
@@ -374,6 +410,7 @@ namespace ICVFXTest
 					$"-o \"{base.GetConfiguration().SummaryReportPath}\"",
 					$"-metadatafilter \"{string.Join(" and ", Filter)}\"",
 					$"-summaryTableFilename \"{Name  + GetTestSuffix()}\"",
+					$"{ReportTypeCmdLineParam}",
 					"-csvTable",
 					"-summaryTable autoPerfReportStandard",
 					"-condensedSummaryTable autoPerfReportStandard",
@@ -400,6 +437,7 @@ namespace ICVFXTest
 					$"-reportxmlbasedir \"{ReportConfigDir}\"",
 					$"-o \"{ReportPath}\"",
 					$"-metadatafilter \"{string.Join(" and ", Filter)}\"",
+					$"{ReportTypeCmdLineParam}",
 					"-summaryTable autoPerfReportStandard",
 					"-condensedSummaryTable autoPerfReportStandard",
 					"-emailtable",

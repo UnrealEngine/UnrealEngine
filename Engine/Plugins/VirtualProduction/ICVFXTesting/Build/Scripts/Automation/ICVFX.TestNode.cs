@@ -141,6 +141,12 @@ namespace ICVFXTest
 		public int MaxGPUCount;
 
 		/// <summary>
+		/// Report type
+		/// </summary>
+		[AutoParamWithNames("ICVFXTest.SummaryReportType")]
+		public string SummaryReportType;
+
+		/// <summary>
 		/// Path to the exported ndisplay config to use for testing.
 		/// </summary>
 		[AutoParamWithNames("ICVFXTest.SummaryReportPath")]
@@ -172,7 +178,13 @@ namespace ICVFXTest
 		/// </summary>
 		[AutoParamWithNames("ICVFXTest.TraceRootFolder")]
 		public string TraceRootFolder;
-		
+
+		/// <summary>
+		/// Force file name to use for a trace file. If not specified, the default one will be generated.
+		/// </summary>
+		[AutoParamWithNames("ICVFXTest.TraceFileName")]
+		public string TraceFileName;
+
 		/// <summary>
 		///  Path to the folder where perf cache data should be stored.
 		/// </summary>

@@ -1,12 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGame;
 using Gauntlet;
 using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using UnrealBuildTool;
 
 using Log = EpicGames.Core.Log;
 
@@ -83,12 +79,17 @@ namespace ICVFXTest
 
 			if (Config.EnableTrace && Config.TraceRootFolder.Length != 0)
 			{
-				string ClusterNode = Config.DisplayClusterNodeName;
-				string TraceFile = string.IsNullOrEmpty(ClusterNode) ?
-					$"{Config.TraceRootFolder}/{GetTestSuffix()}.utrace" :
-					$"{Config.TraceRootFolder}/{ClusterNode}_{GetTestSuffix()}.utrace";
-
-				ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "ICVFXTest.TraceFileName " + $"{TraceFile}");
+				// If no file name specified, generate default name
+				if (string.IsNullOrEmpty(Config.TraceFileName))
+				{
+					// Original approach
+					ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "ICVFXTest.TraceFileName " + $"{Config.TraceRootFolder}/{GetTestSuffix()}.utrace");
+				}
+				else
+				{
+					// Explicit file name
+					ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "ICVFXTest.TraceFileName " + $"{Config.TraceRootFolder}/{Config.TraceFileName}");
+				}
 			}
 
 			ClientRole.CommandLineParams.AddOrAppendParamValue("execcmds", "r.nanite " + (UseNanite() ? 1 : 0));
