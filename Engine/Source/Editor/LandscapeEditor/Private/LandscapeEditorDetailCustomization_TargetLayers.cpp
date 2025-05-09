@@ -1118,8 +1118,8 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 					.VAlign(VAlign_Center)
 					.Padding(FMargin(2))
 					[
-						SNew(SImage)
-							.Image(FAppStyle::GetBrush(Target->TargetType == ELandscapeToolTargetType::Heightmap ? TEXT("LandscapeEditor.Target_Heightmap") : TEXT("LandscapeEditor.Target_Visibility")))
+						SNew(SLandscapeAssetThumbnail, /*Asset = */ nullptr, ThumbnailPool, Target->TargetType == ELandscapeToolTargetType::Heightmap ? FName("LandscapeEditor.Target_Heightmap") : FName("LandscapeEditor.Target_Visibility"))
+						.ThumbnailSize(FIntPoint(48, 48))
 					]
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
@@ -1186,28 +1186,20 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 					.VAlign(VAlign_Center)
 					.Padding(FMargin(2))
 					[
-						(Target->bIsLayerReferencedByMaterial)
-							? (TSharedRef<SWidget>)(
-								SNew(SLandscapeAssetThumbnail, Target->ThumbnailMIC.Get(), ThumbnailPool)
-								.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
-								.ThumbnailSize(FIntPoint(48, 48))
-								// Open landscape layer info asset on double-click on the thumbnail : 
-								.OnAccessAsset_Lambda([Target](UObject* InObject)
-								{ 
-									// Note : the object being returned here is the landscape MIC so it's not what we use for opening the landscape layer info asset : 
-									if ((Target->TargetType == ELandscapeToolTargetType::Weightmap) && (Target->LayerInfoObj != nullptr))
-									{
-										UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-										return AssetEditorSubsystem->OpenEditorForAsset(Target->LayerInfoObj.Get());
-									}
-									return false;
-								}))
-							: (TSharedRef<SWidget>)(
-								SNew(SImage)
-								.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
-								.Image(FAppStyle::GetBrush(TEXT("LandscapeEditor.Target_Invalid")))
-								.ToolTipText(LOCTEXT("LandscapeTargetLayer_NotReferencedByMaterial", "This target layer is not referenced by any assigned landscape material"))
-								)
+						SNew(SLandscapeAssetThumbnail, Target->bIsLayerReferencedByMaterial ? Target->ThumbnailMIC.Get() : nullptr, ThumbnailPool, Target->bIsLayerReferencedByMaterial ? FName("LandscapeEditor.Target_Weightmap") : FName("LandscapeEditor.Target_Unknown"))
+						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
+						.ThumbnailSize(FIntPoint(48, 48))
+						// Open landscape layer info asset on double-click on the thumbnail : 
+						.OnAccessAsset_Lambda([Target](UObject* InObject)
+						{ 
+							// Note : the object being returned here is the landscape MIC so it's not what we use for opening the landscape layer info asset : 
+							if ((Target->TargetType == ELandscapeToolTargetType::Weightmap) && (Target->LayerInfoObj != nullptr))
+							{
+								UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+								return AssetEditorSubsystem->OpenEditorForAsset(Target->LayerInfoObj.Get());
+							}
+							return false;
+						})
 					]
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)

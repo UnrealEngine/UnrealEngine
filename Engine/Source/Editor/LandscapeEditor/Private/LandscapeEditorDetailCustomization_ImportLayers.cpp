@@ -141,7 +141,7 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::CustomizeChildre
 		.VAlign(VAlign_Center)
 		.Padding(FMargin(2))
 		[
-			SNew(SLandscapeAssetThumbnail, ThumbnailMIC, StructCustomizationUtils.GetThumbnailPool().ToSharedRef())
+			SNew(SLandscapeAssetThumbnail, ThumbnailMIC, StructCustomizationUtils.GetThumbnailPool().ToSharedRef(), FName("LandscapeEditor.Target_Weightmap"))
 			.ThumbnailSize(FIntPoint(48, 48))
 		]
 		+ SHorizontalBox::Slot()

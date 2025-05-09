@@ -36,7 +36,7 @@ namespace UE::Landscape::Private {
 	);
 }
 
-void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asset, TSharedRef<FAssetThumbnailPool> ThumbnailPool)
+void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asset, TSharedRef<FAssetThumbnailPool> ThumbnailPool, const FName& ClassThumbnailBrushOverride)
 {
 	FIntPoint ThumbnailSize = InArgs._ThumbnailSize;
 
@@ -44,11 +44,17 @@ void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asse
 	OnAccessAsset = InArgs._OnAccessAsset;
 
 	FAssetThumbnailConfig AssetThumbnailConfig;
+	AssetThumbnailConfig.ShowAssetChip = false;
+
 	// If the asset is null, then we purposefully don't want this layer to have a thumbnail. Display a generic icon in that case :
 	if (Asset == nullptr)
 	{
 		AssetThumbnailConfig.bForceGenericThumbnail = true;
-		AssetThumbnailConfig.ClassThumbnailBrushOverride = FName("LevelEditor.LandscapeMode");
+		AssetThumbnailConfig.ClassThumbnailBrushOverride = ClassThumbnailBrushOverride;
+		AssetThumbnailConfig.bAllowHintText = false;
+		AssetThumbnailConfig.AlwaysExpandTooltip = false;
+		AssetThumbnailConfig.AllowAssetStatusThumbnailOverlay = false;
+		AssetThumbnailConfig.ThumbnailLabel = EThumbnailLabel::Type::NoLabel;
 	}
 	ChildSlot
 	[

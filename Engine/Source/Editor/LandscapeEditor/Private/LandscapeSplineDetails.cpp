@@ -170,7 +170,7 @@ void FLandscapeSplineDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 		.AutoWidth()
 		[
 			SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "SplineComponentDetails.Convert")
+				.ButtonStyle(FAppStyle::Get(), IsSegmentSelectModeEnabled() ? "SplineComponentDetails.ConvertToPoints" : "SplineComponentDetails.ConvertToSegments")
 				.ContentPadding(ButtonPadding)
 				.VAlign(VAlign_Center)
 				.HAlign(HAlign_Center)

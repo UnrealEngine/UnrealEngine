@@ -31,7 +31,7 @@ public:
 		SLATE_EVENT(FAccessAsset, OnAccessAsset)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UObject* Asset, TSharedRef<FAssetThumbnailPool> ThumbnailPool);
+	void Construct(const FArguments& InArgs, UObject* Asset, TSharedRef<FAssetThumbnailPool> ThumbnailPool, const FName& ClassThumbnailBrushOverride);
 	~SLandscapeAssetThumbnail();
 
 	void SetAsset(UObject* Asset);
