@@ -187,6 +187,10 @@ namespace Chaos
 		static CHAOS_API void SetName(const FPhysicsObjectHandle Object, const FName& InName);
 		static CHAOS_API FName GetName(const FConstPhysicsObjectHandle Object);
 
+#if CHAOS_DEBUG_NAME
+		/** Returns the debug name of the underlying particle */
+		static CHAOS_API const FString& GetDebugName(const FConstPhysicsObjectHandle Object);
+#endif
 		static CHAOS_API void SetId(const FPhysicsObjectHandle Object, int32 InId);
 		static CHAOS_API int32 GetId(const FConstPhysicsObjectHandle Object);
 

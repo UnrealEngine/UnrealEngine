@@ -1319,6 +1319,19 @@ namespace Chaos
 		return Object->GetBodyName();
 	}
 
+#if CHAOS_DEBUG_NAME
+	const FString& FPhysicsObjectInterface::GetDebugName(const FConstPhysicsObjectHandle Object)
+	{
+		TThreadParticle<EThreadContext::External>* Particle = Object ? Object->GetParticle<EThreadContext::External>() : nullptr;
+		if (!Object)
+		{
+			return Private::EmptyParticleName;
+		}
+
+		return Particle->GetDebugName();
+	}
+#endif
+
 	void FPhysicsObjectInterface::SetId(const FPhysicsObjectHandle Object, int32 InId)
 	{
 		if (!Object)

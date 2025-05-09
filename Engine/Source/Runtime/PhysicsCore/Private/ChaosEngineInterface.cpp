@@ -12,6 +12,8 @@
 #include "Chaos/Serialization/SerializationUtils.h"
 #include "Chaos/Serialization/SerializedDataBuffer.h"
 #include "Chaos/Serialization/SolverSerializer.h"
+#include "Containers/AnsiString.h"
+#include "Chaos/PhysicsObject.h"
 
 FPhysicsDelegatesCore::FOnUpdatePhysXMaterial FPhysicsDelegatesCore::OnUpdatePhysXMaterial;
 
@@ -1392,6 +1394,14 @@ FPhysicsConstraintHandle FChaosEngineInterface::CreateConstraint(Chaos::FPhysics
 				Params.Scene = Scene;
 				Params.bStatic = false;
 				Params.InitialTM = FTransform::Identity;
+
+#if CHAOS_DEBUG_NAME
+				TAnsiStringBuilder<256> EndPointDebugNameBuilder;
+				EndPointDebugNameBuilder.Appendf("Constraint Kinematic Endpoint - [%s]", TCHAR_TO_ANSI(*Chaos::FPhysicsObjectInterface::GetDebugName(ValidObject)));
+
+				Params.DebugName = EndPointDebugNameBuilder.GetData();
+#endif
+
 				FChaosEngineInterface::CreateActor(Params, KinematicEndPoint);
 
 				// Chaos requires our particles have geometry.
