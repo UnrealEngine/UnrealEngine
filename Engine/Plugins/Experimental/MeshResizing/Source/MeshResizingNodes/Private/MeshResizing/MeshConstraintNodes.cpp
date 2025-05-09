@@ -46,14 +46,18 @@ FMeshConstrainedDeformationNode::FMeshConstrainedDeformationNode(const UE::Dataf
 {
 	RegisterInputConnection(&ResizingMesh);
 	RegisterInputConnection(&BaseMesh);
-	RegisterInputConnection(&ShearConstraintWeights);
+	RegisterInputConnection(&InvMass);
+	RegisterInputConnection(&EdgeConstraintWeights);
 	RegisterOutputConnection(&ResizingMesh, &ResizingMesh);
 }
 
 void FMeshConstrainedDeformationNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
+	
 	using namespace UE::Geometry;
 	using namespace UE::MeshResizing;
+	using namespace Chaos::Softs;
+
 	if (Out->IsA(&ResizingMesh))
 	{
 		if (TObjectPtr<UDataflowMesh> InResizingMesh = GetValue(Context, &ResizingMesh))
@@ -66,15 +70,54 @@ void FMeshConstrainedDeformationNode::Evaluate(UE::Dataflow::FContext& Context, 
 					ResizedMesh.Copy(InResizingMesh->GetDynamicMeshRef());
 
 					TArray<Private::ApplyConstraintFunc> Constraints;
+					
+					TArray<FVector3d> ExternalForce;
+					ExternalForce.Init(Gravity, ResizedMesh.MaxVertexID());
+					UE::MeshResizing::FExternalForceConstraint ExternalForceConstraint(ExternalForce, ResizedMesh.MaxVertexID());
 
+					TArray<float> ShearConstraintWeights;
+					ShearConstraintWeights.Init(1.f, ResizedMesh.MaxVertexID());
+					const TArray<float> ParticleInvMass = GetValue(Context, &InvMass);
+					UE::MeshResizing::FShearConstraint ShearConstraint(ShearConstraintStrength, ShearConstraintWeights, ResizedMesh.MaxVertexID());
+					UE::MeshResizing::FEdgeConstraint EdgeConstraint(EdgeConstraintStrength, GetValue(Context, &EdgeConstraintWeights), ResizedMesh.MaxVertexID());
+					
+					TArray<float> BendingConstraintWeights;
+					BendingConstraintWeights.Init(1.f, ResizedMesh.MaxVertexID());
+					UE::MeshResizing::FBendingConstraint BendingConstraint(InBaseMesh->GetDynamicMeshRef(), BendingConstraintStrength, BendingConstraintWeights, ResizedMesh.MaxVertexID());
 
-					UE::MeshResizing::FShearConstraint ShearConstraint(ShearConstraintStrength, GetValue(Context, &ShearConstraintWeights), ResizedMesh.MaxVertexID());
+					// Pre-update: external forces
+					Constraints.Add(
+						[&ExternalForceConstraint, &ParticleInvMass](UE::Geometry::FDynamicMesh3& InResizedMesh, const UE::Geometry::FDynamicMesh3& InInitialResizedMesh, const UE::Geometry::FDynamicMesh3& InBaseMesh, int32 Iteration)
+						{
+							ExternalForceConstraint.Apply(InResizedMesh, ParticleInvMass);
+						}
+					);
 					if (bEnableShearConstraint)
 					{
 						Constraints.Add(
-							[&ShearConstraint](UE::Geometry::FDynamicMesh3& InResizedMesh, const UE::Geometry::FDynamicMesh3& InInitialResizedMesh, const UE::Geometry::FDynamicMesh3& InBaseMesh, int32 Iteration)
+							[&ShearConstraint, &ParticleInvMass](UE::Geometry::FDynamicMesh3& InResizedMesh, const UE::Geometry::FDynamicMesh3& InInitialResizedMesh, const UE::Geometry::FDynamicMesh3& InBaseMesh, int32 Iteration)
 							{
-								ShearConstraint.Apply(InResizedMesh, InInitialResizedMesh, InBaseMesh);
+								ShearConstraint.Apply(InResizedMesh, InInitialResizedMesh, InBaseMesh, ParticleInvMass);
+							}
+						);
+					}
+					
+					if (bEnableBendingConstraint)
+					{
+						Constraints.Add(
+							[&BendingConstraint, &ParticleInvMass](UE::Geometry::FDynamicMesh3& InResizedMesh, const UE::Geometry::FDynamicMesh3& InInitialResizedMesh, const UE::Geometry::FDynamicMesh3& InBaseMesh, int32 Iteration)
+							{
+								BendingConstraint.Apply(InResizedMesh, ParticleInvMass);
+							}
+						);
+					}
+
+					if (bEnableEdgeConstraint)
+					{
+						Constraints.Add(
+							[&EdgeConstraint, &ParticleInvMass](UE::Geometry::FDynamicMesh3& InResizedMesh, const UE::Geometry::FDynamicMesh3& InInitialResizedMesh, const UE::Geometry::FDynamicMesh3& InBaseMesh, int32 Iteration)
+							{
+								EdgeConstraint.Apply(InResizedMesh, InInitialResizedMesh, InBaseMesh, ParticleInvMass);
 							}
 						);
 					}
@@ -90,6 +133,5 @@ void FMeshConstrainedDeformationNode::Evaluate(UE::Dataflow::FContext& Context, 
 			}
 		}
 		SafeForwardInput(Context, &ResizingMesh, &ResizingMesh);
-	}
+	}	
 }
-

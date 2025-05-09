@@ -11,6 +11,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"Chaos",
 					"Core",
 					"CoreUObject",
 					"GeometryCore",
