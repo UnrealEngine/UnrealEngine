@@ -143,31 +143,6 @@ void UStateTreeTaskBlueprintBase::UnbindDelegate(const FStateTreeDelegateListene
 //  FStateTreeBlueprintTaskWrapper
 //----------------------------------------------------------------------//
 
-EDataValidationResult FStateTreeBlueprintTaskWrapper::Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages)
-{
-	const UStateTreeTaskBlueprintBase& InstanceData = InstanceDataView.Get<UStateTreeTaskBlueprintBase>();
-	
-	// Copy over ticking related options.
-	bShouldStateChangeOnReselect = InstanceData.bShouldStateChangeOnReselect;
-	
-	bShouldCallTick = InstanceData.bShouldCallTick || InstanceData.bHasLatentTick;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bShouldCallTick |= InstanceData.bHasTick_DEPRECATED;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	bShouldCallTickOnlyOnEvents = InstanceData.bShouldCallTickOnlyOnEvents;
-	bShouldCopyBoundPropertiesOnTick = InstanceData.bShouldCopyBoundPropertiesOnTick;
-	bShouldCopyBoundPropertiesOnExitState = InstanceData.bShouldCopyBoundPropertiesOnExitState;
-
-	// The flags on the FStateTreeTaskBase are not saved.
-	TaskFlags = (bShouldStateChangeOnReselect ? 0x01 : 0)
-		| (bShouldCallTick ? 0x02 : 0)
-		| (bShouldCallTickOnlyOnEvents ? 0x04 : 0)
-		| (bShouldCopyBoundPropertiesOnTick ? 0x08 : 0)
-		| (bShouldCopyBoundPropertiesOnExitState ? 0x10 : 0);
-
-	return EDataValidationResult::Valid;
-}
-
 bool FStateTreeBlueprintTaskWrapper::Link(FStateTreeLinker& Linker)
 {
 	bShouldStateChangeOnReselect = (TaskFlags & 0x01) != 0;
@@ -208,6 +183,31 @@ EStateTreeRunStatus FStateTreeBlueprintTaskWrapper::Tick(FStateTreeExecutionCont
 }
 
 #if WITH_EDITOR
+EDataValidationResult FStateTreeBlueprintTaskWrapper::Compile(UE::StateTree::ICompileNodeContext& Context)
+{
+	const UStateTreeTaskBlueprintBase& InstanceData = Context.GetInstanceDataView().Get<UStateTreeTaskBlueprintBase>();
+
+	// Copy over ticking related options.
+	bShouldStateChangeOnReselect = InstanceData.bShouldStateChangeOnReselect;
+
+	bShouldCallTick = InstanceData.bShouldCallTick || InstanceData.bHasLatentTick;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bShouldCallTick |= InstanceData.bHasTick_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		bShouldCallTickOnlyOnEvents = InstanceData.bShouldCallTickOnlyOnEvents;
+	bShouldCopyBoundPropertiesOnTick = InstanceData.bShouldCopyBoundPropertiesOnTick;
+	bShouldCopyBoundPropertiesOnExitState = InstanceData.bShouldCopyBoundPropertiesOnExitState;
+
+	// The flags on the FStateTreeTaskBase are not saved.
+	TaskFlags = (bShouldStateChangeOnReselect ? 0x01 : 0)
+		| (bShouldCallTick ? 0x02 : 0)
+		| (bShouldCallTickOnlyOnEvents ? 0x04 : 0)
+		| (bShouldCopyBoundPropertiesOnTick ? 0x08 : 0)
+		| (bShouldCopyBoundPropertiesOnExitState ? 0x10 : 0);
+
+	return EDataValidationResult::Valid;
+}
+
 FText FStateTreeBlueprintTaskWrapper::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
 	FText Description;

@@ -5,6 +5,7 @@
 #include "StateTreeTypes.h"
 #include "StateTreeNodeBase.generated.h"
 
+struct FStateTreeBindableStructDesc;
 struct FStateTreeLinker;
 struct FPropertyBindingPath;
 struct FStateTreePropertyPath;
@@ -21,6 +22,21 @@ struct IStateTreeBindingLookup;
 #else
 #define SET_NODE_CUSTOM_TRACE_TEXT(...)
 #endif //WITH_STATETREE_TRACE
+
+#define UE_API STATETREEMODULE_API
+
+#if WITH_EDITOR
+namespace UE::StateTree
+{
+	struct ICompileNodeContext
+	{
+		virtual ~ICompileNodeContext() {}
+		UE_API virtual void AddValidationError(const FText& Message) PURE_VIRTUAL(ICompileNodeContext::AddValidationError,;);
+		UE_API virtual FStateTreeDataView GetInstanceDataView() const PURE_VIRTUAL(ICompileNodeContext::GetInstanceDataView, return FStateTreeDataView(););
+		UE_API virtual bool HasBindingForProperty(const FName& PropertyName) const PURE_VIRTUAL(ICompileNodeContext::HasBinding, return false;);
+	};
+}
+#endif
 
 /**
  * Enum describing in what format a text is expected to be returned.
@@ -71,6 +87,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	[[nodiscard]] virtual bool Link(FStateTreeLinker& Linker) { return true; }
 
+#if WITH_EDITOR
+	/**
+	 * Called during State Tree compilation, allows to modify and validate the node and instance data.
+	 * The method is called with node and instance that is duplicated during compilation and used at runtime (it's different than the data used in editor).
+	 * @param ValidationMessages Any messages to report during validation. Displayed as errors if the validation result is Invalid, else as warnings.
+	 * @param CompileContext
+	 * @return Validation result based on if the validation succeeded or not. Returning Invalid will fail compilation and messages will be displayed as errors.
+	 */
+	virtual EDataValidationResult Compile(UE::StateTree::ICompileNodeContext& CompileContext)
+	{
+		return EDataValidationResult::NotValidated;
+	}
+
 	/**
 	 * Called during State Tree compilation, allows to modify and validate the node and instance data.
 	 * The method is called with node and instance that is duplicated during compilation and used at runtime (it's different than the data used in editor).  
@@ -78,9 +107,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param ValidationMessages Any messages to report during validation. Displayed as errors if the validation result is Invalid, else as warnings.
 	 * @return Validation result based on if the validation succeeded or not. Returning Invalid will fail compilation and messages will be displayed as errors.
 	 */
-	virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) { return EDataValidationResult::NotValidated; }
-	
-#if WITH_EDITOR
+	UE_DEPRECATED(5.6, "Use the version with Binding infos instead")
+	virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) final { return EDataValidationResult::NotValidated; }
 
 	/**
 	 * Returns description for the node, use in the UI.
@@ -164,3 +192,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	FStateTreeDataHandle InstanceDataHandle = FStateTreeDataHandle::Invalid;
 };
+
+#undef UE_API

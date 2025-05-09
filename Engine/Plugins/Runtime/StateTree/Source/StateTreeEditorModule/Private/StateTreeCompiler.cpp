@@ -18,6 +18,41 @@
 #include "StateTreeDelegate.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
 
+namespace UE::StateTree
+{
+	struct FCompileNodeContext : ICompileNodeContext
+	{
+		explicit FCompileNodeContext(const FStateTreeDataView& InDataView, const FStateTreeBindableStructDesc& InDesc, const IStateTreeBindingLookup& InBindingLookup)
+			: InstanceDataView(InDataView),
+			Desc(InDesc),
+			BindingLookup(InBindingLookup)
+		{
+		}
+
+		virtual void AddValidationError(const FText& Message) override
+		{
+			ValidationErrors.Add(Message);
+		}
+
+		virtual FStateTreeDataView GetInstanceDataView() const override
+		{
+			return InstanceDataView;
+		}
+
+		virtual bool HasBindingForProperty(const FName& PropertyName) const override
+		{
+			const FPropertyBindingPath& PropertyPath = FPropertyBindingPath(Desc.ID, PropertyName);
+
+			return BindingLookup.GetPropertyBindingSource(PropertyPath) != nullptr;
+ 		}
+
+		TArray<FText> ValidationErrors;
+		FStateTreeDataView InstanceDataView;
+		const FStateTreeBindableStructDesc& Desc;
+		const IStateTreeBindingLookup& BindingLookup;
+	};
+}
+
 
 namespace UE::StateTree::Compiler
 {
@@ -1956,17 +1991,17 @@ bool FStateTreeCompiler::CompileAndValidateNode(const UStateTreeState* SourceSta
 		return false;
 	}
 
-	TArray<FText> ValidationErrors;
-	const EDataValidationResult Result = Node.Compile(InstanceData, ValidationErrors);
+	UE::StateTree::FCompileNodeContext CompileContext(InstanceData, NodeDesc, FStateTreeBindingLookup(EditorData));
+	const EDataValidationResult Result = Node.Compile(CompileContext);
 
-	if (Result == EDataValidationResult::Invalid && ValidationErrors.IsEmpty())
+	if (Result == EDataValidationResult::Invalid && CompileContext.ValidationErrors.IsEmpty())
 	{
 		Log.Report(EMessageSeverity::Error, NodeDesc, TEXT("Node validation failed."));
 	}
 	else
 	{
 		const EMessageSeverity::Type Severity = Result == EDataValidationResult::Invalid ? EMessageSeverity::Error : EMessageSeverity::Warning;
-		for (const FText& Error : ValidationErrors)
+		for (const FText& Error : CompileContext.ValidationErrors)
 		{
 			Log.Report(Severity, NodeDesc, Error.ToString());
 		}

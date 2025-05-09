@@ -105,10 +105,10 @@ float FStateTreeEnumInputConsideration::GetScore(FStateTreeExecutionContext& Con
 	return 0.f;
 }
 
-#if WITH_EDITORONLY_DATA
-EDataValidationResult FStateTreeEnumInputConsideration::Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages)
+#if WITH_EDITOR
+EDataValidationResult FStateTreeEnumInputConsideration::Compile(UE::StateTree::ICompileNodeContext& Context)
 {
-	const FInstanceDataType& InstanceData = InstanceDataView.Get<FInstanceDataType>();
+	const FInstanceDataType& InstanceData = Context.GetInstanceDataView().Get<FInstanceDataType>();
 	check(InstanceData.Input.Enum == EnumValueScorePairs.Enum);
 	const int32 NumPairs = EnumValueScorePairs.Data.Num();
 
@@ -122,7 +122,7 @@ EDataValidationResult FStateTreeEnumInputConsideration::Compile(FStateTreeDataVi
 	{
 		if (SortedPairs[Idx].EnumValue == SortedPairs[Idx - 1].EnumValue)
 		{
-			ValidationMessages.Add(LOCTEXT("DuplicateEnumValues", "Duplicate Enum Values found."));
+			Context.AddValidationError(LOCTEXT("DuplicateEnumValues", "Duplicate Enum Values found."));
 
 			return EDataValidationResult::Invalid;
 		}
@@ -173,9 +173,7 @@ void FStateTreeEnumInputConsideration::OnBindingChanged(const FGuid& ID, FStateT
 		}
 	}
 }
-#endif //WITH_EDITORONLY_DATA
 
-#if WITH_EDITOR
 FText FStateTreeEnumInputConsideration::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting /*= EStateTreeNodeFormatting::Text*/) const
 {
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();

@@ -27,19 +27,6 @@ bool FGameplayInteractionModifySlotTagTask::Link(FStateTreeLinker& Linker)
 	return true;
 }
 
-EDataValidationResult FGameplayInteractionModifySlotTagTask::Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages)
-{
-	EDataValidationResult Result = EDataValidationResult::Valid;
-
-	if (!Tag.IsValid())
-	{
-		ValidationMessages.Add(LOCTEXT("MissingTag", "Tag property is empty, expecting valid tag."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	return Result;
-}
-
 EStateTreeRunStatus FGameplayInteractionModifySlotTagTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	USmartObjectSubsystem& SmartObjectSubsystem = Context.GetExternalData(SmartObjectSubsystemHandle);
@@ -120,6 +107,19 @@ void FGameplayInteractionModifySlotTagTask::ExitState(FStateTreeExecutionContext
 }
 
 #if WITH_EDITOR
+EDataValidationResult FGameplayInteractionModifySlotTagTask::Compile(UE::StateTree::ICompileNodeContext& Context)
+{
+	EDataValidationResult Result = EDataValidationResult::Valid;
+
+	if (!Tag.IsValid())
+	{
+		Context.AddValidationError(LOCTEXT("MissingTag", "Tag property is empty, expecting valid tag."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	return Result;
+}
+
 FText FGameplayInteractionModifySlotTagTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();

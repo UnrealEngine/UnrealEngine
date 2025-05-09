@@ -28,19 +28,6 @@ bool FGameplayInteractionSendSlotEventTask::Link(FStateTreeLinker& Linker)
 	return true;
 }
 
-EDataValidationResult FGameplayInteractionSendSlotEventTask::Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages)
-{
-	EDataValidationResult Result = EDataValidationResult::Valid;
-	
-	if (!EventTag.IsValid() && !Payload.IsValid())
-	{
-		ValidationMessages.Add(LOCTEXT("MissingEventData", "EventTag and Payload properties are empty, expecting valid tag."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	return Result;
-}
-
 EStateTreeRunStatus FGameplayInteractionSendSlotEventTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	if (Trigger == EGameplayInteractionTaskTrigger::OnEnterState)
@@ -87,6 +74,19 @@ void FGameplayInteractionSendSlotEventTask::ExitState(FStateTreeExecutionContext
 }
 
 #if WITH_EDITOR
+EDataValidationResult FGameplayInteractionSendSlotEventTask::Compile(UE::StateTree::ICompileNodeContext& Context)
+{
+	EDataValidationResult Result = EDataValidationResult::Valid;
+
+	if (!EventTag.IsValid() && !Payload.IsValid())
+	{
+		Context.AddValidationError(LOCTEXT("MissingEventData", "EventTag and Payload properties are empty, expecting valid tag."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	return Result;
+}
+
 FText FGameplayInteractionSendSlotEventTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();

@@ -26,31 +26,6 @@ bool FGameplayInteractionSyncSlotTagTransitionTask::Link(FStateTreeLinker& Linke
 	return true;
 }
 
-EDataValidationResult FGameplayInteractionSyncSlotTagTransitionTask::Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages)
-{
-	EDataValidationResult Result = EDataValidationResult::Valid;
-
-	if (!TransitionFromTag.IsValid())
-	{
-		ValidationMessages.Add(LOCTEXT("MissingTransitionFromTag", "TransitionFromTag property is empty, expecting valid tag."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	if (!TransitionToTag.IsValid())
-	{
-		ValidationMessages.Add(LOCTEXT("MissingTransitionToTag", "TransitionToTag property is empty, expecting valid tag."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	if (!TransitionEventTag.IsValid())
-	{
-		ValidationMessages.Add(LOCTEXT("MissingTransitionEventTag", "TransitionEventTag property is empty, expecting valid tag."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	return Result;
-}
-
 EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	USmartObjectSubsystem& SmartObjectSubsystem = Context.GetExternalData(SmartObjectSubsystemHandle);
@@ -175,6 +150,31 @@ void FGameplayInteractionSyncSlotTagTransitionTask::ExitState(FStateTreeExecutio
 }
 
 #if WITH_EDITOR
+EDataValidationResult FGameplayInteractionSyncSlotTagTransitionTask::Compile(UE::StateTree::ICompileNodeContext& Context)
+{
+	EDataValidationResult Result = EDataValidationResult::Valid;
+
+	if (!TransitionFromTag.IsValid())
+	{
+		Context.AddValidationError(LOCTEXT("MissingTransitionFromTag", "TransitionFromTag property is empty, expecting valid tag."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	if (!TransitionToTag.IsValid())
+	{
+		Context.AddValidationError(LOCTEXT("MissingTransitionToTag", "TransitionToTag property is empty, expecting valid tag."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	if (!TransitionEventTag.IsValid())
+	{
+		Context.AddValidationError(LOCTEXT("MissingTransitionEventTag", "TransitionEventTag property is empty, expecting valid tag."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	return Result;
+}
+
 FText FGameplayInteractionSyncSlotTagTransitionTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();

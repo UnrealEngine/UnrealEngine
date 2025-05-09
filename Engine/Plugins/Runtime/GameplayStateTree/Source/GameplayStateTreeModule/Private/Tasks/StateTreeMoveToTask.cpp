@@ -4,14 +4,21 @@
 
 #include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeExecutionContext.h"
-#include "StateTreeLinker.h"
 #include "Tasks/AITask_MoveTo.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeMoveToTask)
 
 #define LOCTEXT_NAMESPACE "GameplayStateTree"
+
+FStateTreeMoveToTask::FStateTreeMoveToTask()
+{
+	bShouldCallTick = false;
+	bShouldCopyBoundPropertiesOnTick = false;
+	bShouldCopyBoundPropertiesOnExitState = false;
+}
 
 EStateTreeRunStatus FStateTreeMoveToTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
@@ -36,11 +43,6 @@ EStateTreeRunStatus FStateTreeMoveToTask::Tick(FStateTreeExecutionContext& Conte
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	if (InstanceData.MoveToTask)
 	{
-		if (InstanceData.MoveToTask->GetState() == EGameplayTaskState::Finished)
-		{
-			return InstanceData.MoveToTask->WasMoveSuccessful() ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
-		}
-
 		if (InstanceData.bTrackMovingGoal && !InstanceData.TargetActor)
 		{
 			const FVector CurrentDestination = InstanceData.MoveToTask->GetMoveRequestRef().GetDestination();
@@ -50,8 +52,10 @@ EStateTreeRunStatus FStateTreeMoveToTask::Tick(FStateTreeExecutionContext& Conte
 				return PerformMoveTask(Context, *InstanceData.AIController);
 			}
 		}
+
 		return EStateTreeRunStatus::Running;
 	}
+
 	return EStateTreeRunStatus::Failed;
 }
 
@@ -63,6 +67,9 @@ void FStateTreeMoveToTask::ExitState(FStateTreeExecutionContext& Context, const 
 		UE_VLOG(Context.GetOwner(), LogStateTree, Log, TEXT("FStateTreeMoveToTask aborting move to because state finished."));
 		InstanceData.MoveToTask->ExternalCancel();
 	}
+
+	// todo: remove this once we fixed the instance data retention issue for re-entering state
+	InstanceData.MoveToTask = nullptr;
 }
 
 UAITask_MoveTo* FStateTreeMoveToTask::PrepareMoveToTask(FStateTreeExecutionContext& Context, AAIController& Controller, UAITask_MoveTo* ExistingTask, FAIMoveRequest& MoveRequest) const
@@ -112,7 +119,8 @@ EStateTreeRunStatus FStateTreeMoveToTask::PerformMoveTask(FStateTreeExecutionCon
 		InstanceData.MoveToTask = PrepareMoveToTask(Context, Controller, InstanceData.MoveToTask, MoveReq);
 		if (InstanceData.MoveToTask)
 		{
-			if (InstanceData.MoveToTask->IsActive())
+			const bool bIsGameplayTaskAlreadyActive = InstanceData.MoveToTask->IsActive();
+			if (bIsGameplayTaskAlreadyActive)
 			{
 				InstanceData.MoveToTask->ConditionalPerformMove();
 			}
@@ -121,9 +129,22 @@ EStateTreeRunStatus FStateTreeMoveToTask::PerformMoveTask(FStateTreeExecutionCon
 				InstanceData.MoveToTask->ReadyForActivation();
 			}
 
-			if (InstanceData.MoveToTask->GetState() == EGameplayTaskState::Finished)
+			// if it is already active, don't re-register the callback and wait for the callback to finish task
+			if (!bIsGameplayTaskAlreadyActive)
 			{
-				return InstanceData.MoveToTask->WasMoveSuccessful() ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
+				// @todo: we want to check the state first time in case the task is a temporary task and the gameplay task is finished instantly, that WeakContext
+				// won't be able to find the active frame/state. Remove this once we support that.
+				if (InstanceData.MoveToTask->GetState() == EGameplayTaskState::Finished)
+				{
+					return InstanceData.MoveToTask->WasMoveSuccessful() ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
+				}
+
+				InstanceData.MoveToTask->OnMoveTaskFinished.AddLambda(
+					[WeakContext = Context.MakeWeakExecutionContext()]
+					(TEnumAsByte<EPathFollowingResult::Type> InResult, AAIController* InController)
+					{
+						WeakContext.FinishTask(InResult == EPathFollowingResult::Success ? EStateTreeFinishTaskType::Succeeded : EStateTreeFinishTaskType::Failed);
+					});
 			}
 
 			return EStateTreeRunStatus::Running;
@@ -135,6 +156,26 @@ EStateTreeRunStatus FStateTreeMoveToTask::PerformMoveTask(FStateTreeExecutionCon
 }
 
 #if WITH_EDITOR
+EDataValidationResult FStateTreeMoveToTask::Compile(UE::StateTree::ICompileNodeContext& Context)
+{
+	const FInstanceDataType& InstanceData = Context.GetInstanceDataView().Get<FInstanceDataType>();
+
+	// We only tick the task if we might track the destination vector
+	if (Context.HasBindingForProperty(FName(TEXT("TargetActor"))))
+	{
+		if (InstanceData.bTrackMovingGoal || Context.HasBindingForProperty(FName(TEXT("bTrackMovingGoal"))))
+		{
+			if (!InstanceData.TargetActor && !Context.HasBindingForProperty(FName(TEXT("Destination"))))
+			{
+				bShouldCallTick = true;
+				bShouldCopyBoundPropertiesOnTick = true;
+			}
+		}
+	}
+
+	return EDataValidationResult::Valid;
+}
+
 FText FStateTreeMoveToTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();

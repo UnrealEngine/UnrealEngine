@@ -105,6 +105,11 @@ void UAITask_MoveTo::FinishMoveTask(EPathFollowingResult::Type InResult)
 	{
 		OnMoveFinished.Broadcast(InResult, OwnerController);
 	}
+
+	if (OnMoveTaskFinished.IsBound())
+	{
+		OnMoveTaskFinished.Broadcast(InResult, OwnerController);
+	}
 }
 
 void UAITask_MoveTo::Activate()

@@ -180,12 +180,10 @@ struct FStateTreeEnumInputConsideration : public FStateTreeConsiderationCommonBa
 
 	//~ Begin FStateTreeNodeBase Interface
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-#if WITH_EDITORONLY_DATA
-	UE_API virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) override;
-	UE_API virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) override;
-#endif //WITH_EDITORONLY_DATA
-
 #if WITH_EDITOR
+	UE_API virtual EDataValidationResult Compile(UE::StateTree::ICompileNodeContext& Context) override;
+	UE_API virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) override;
+
 	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	//~ End FStateTreeNodeBase Interface
 #endif //WITH_EDITOR

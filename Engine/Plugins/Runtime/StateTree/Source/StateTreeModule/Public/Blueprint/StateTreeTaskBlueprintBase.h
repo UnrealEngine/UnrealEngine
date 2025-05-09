@@ -179,13 +179,14 @@ struct FStateTreeBlueprintTaskWrapper : public FStateTreeTaskBase
 	{
 		return TaskClass;
 	};
-	UE_API virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) override;
+
 	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	UE_API virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
 	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 #if WITH_EDITOR
+	UE_API virtual EDataValidationResult Compile(UE::StateTree::ICompileNodeContext& Context) override;
 	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	UE_API virtual FName GetIconName() const override;
 	UE_API virtual FColor GetIconColor() const override;

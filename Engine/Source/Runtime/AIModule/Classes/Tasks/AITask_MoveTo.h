@@ -12,6 +12,7 @@
 class AAIController;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMoveTaskCompletedSignature, TEnumAsByte<EPathFollowingResult::Type>, Result, AAIController*, AIController);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FMoveTaskFinishedSignature, TEnumAsByte<EPathFollowingResult::Type>, AAIController*);
 
 UCLASS(MinimalAPI)
 class UAITask_MoveTo : public UAITask
@@ -49,6 +50,7 @@ public:
 	/** Switch task into continuous tracking mode: keep restarting move toward goal actor. Only pathfinding failure or external cancel will be able to stop this task. */
 	AIMODULE_API void SetContinuousGoalTracking(bool bEnable);
 
+	FMoveTaskFinishedSignature OnMoveTaskFinished;
 protected:
 	UPROPERTY(BlueprintAssignable)
 	FGenericGameplayTaskDelegate OnRequestFailed;

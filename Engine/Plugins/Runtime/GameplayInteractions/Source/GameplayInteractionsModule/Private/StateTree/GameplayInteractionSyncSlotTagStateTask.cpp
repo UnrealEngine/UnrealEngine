@@ -26,25 +26,6 @@ bool FGameplayInteractionSyncSlotTagStateTask::Link(FStateTreeLinker& Linker)
 	return true;
 }
 
-EDataValidationResult FGameplayInteractionSyncSlotTagStateTask::Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages)
-{
-	EDataValidationResult Result = EDataValidationResult::Valid;
-
-	if (!TagToMonitor.IsValid())
-	{
-		ValidationMessages.Add(LOCTEXT("MissingTagToMonitor", "TagToMonitor property is empty, expecting valid tag."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	if (!BreakEventTag.IsValid())
-	{
-		ValidationMessages.Add(LOCTEXT("MissingBreakEventTag", "BreakEventTag property is empty, expecting valid tag."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	return Result;
-}
-
 EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	USmartObjectSubsystem& SmartObjectSubsystem = Context.GetExternalData(SmartObjectSubsystemHandle);
@@ -140,6 +121,25 @@ void FGameplayInteractionSyncSlotTagStateTask::ExitState(FStateTreeExecutionCont
 }
 
 #if WITH_EDITOR
+EDataValidationResult FGameplayInteractionSyncSlotTagStateTask::Compile(UE::StateTree::ICompileNodeContext& Context)
+{
+	EDataValidationResult Result = EDataValidationResult::Valid;
+
+	if (!TagToMonitor.IsValid())
+	{
+		Context.AddValidationError(LOCTEXT("MissingTagToMonitor", "TagToMonitor property is empty, expecting valid tag."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	if (!BreakEventTag.IsValid())
+	{
+		Context.AddValidationError(LOCTEXT("MissingBreakEventTag", "BreakEventTag property is empty, expecting valid tag."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	return Result;
+}
+
 FText FGameplayInteractionSyncSlotTagStateTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
 	const FInstanceDataType* InstanceData = InstanceDataView.GetPtr<FInstanceDataType>();
