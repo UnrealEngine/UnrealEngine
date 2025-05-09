@@ -338,7 +338,7 @@ FText SMediaViewerToolbar::GetScaleMenuLabel(EMediaImageViewerPosition InPositio
 	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(InPosition))
 	{
 		FNumberFormattingOptions FormattingFloat;
-		FormattingFloat.SetMinimumFractionalDigits(1);
+		FormattingFloat.SetMaximumFractionalDigits(1);
 
 		return FText::Format(
 			LOCTEXT("Scale", "{0}%"),
