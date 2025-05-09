@@ -11,6 +11,7 @@
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/List.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformAffinity.h"
@@ -39,6 +40,8 @@ namespace LowLevelTasks
 	class FSchedulerTls
 	{
 	protected:
+		class FImpl;
+
 		using FQueueRegistry	= Private::TLocalQueueRegistry<>;
 		using FLocalQueueType	= FQueueRegistry::TLocalQueue;
 
@@ -49,11 +52,7 @@ namespace LowLevelTasks
 			Foreground,
 		};
 
-		struct FTlsValues;
-		static UE::FMutex Mutex;
-		static TArray<FTlsValues*> ThreadTlsValues;
-
-		struct alignas(PLATFORM_CACHE_LINE_SIZE) FTlsValues
+		struct FTlsValues : public TIntrusiveLinkedList<FTlsValues>
 		{
 			FSchedulerTls* ActiveScheduler = nullptr;
 			FLocalQueueType* LocalQueue = nullptr;
@@ -75,26 +74,15 @@ namespace LowLevelTasks
 			{
 				bIsStandbyWorker = bInIsStandbyWorker;
 			}
+
+			static void* operator new(size_t Size);
+			static void operator delete(void* Ptr);
 		};
 
 		struct FTlsValuesHolder
 		{
-			FTlsValuesHolder()
-			{
-				TlsValues = new FTlsValues();
-
-				UE::TUniqueLock ScopedLock(Mutex);
-				ThreadTlsValues.Add(TlsValues);
-			}
-			~FTlsValuesHolder()
-			{
-				{
-					UE::TUniqueLock ScopedLock(Mutex);
-					ThreadTlsValues.Remove(TlsValues);
-				}
-				delete TlsValues;
-				TlsValues = nullptr;
-			}
+			CORE_API FTlsValuesHolder();
+			CORE_API ~FTlsValuesHolder();
 			
 			FTlsValues* TlsValues = nullptr;
 		};
