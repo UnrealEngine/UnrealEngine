@@ -2,14 +2,17 @@
 
 #include "WaveformTransformationTrimFadeRenderer.h"
 
+#include "AudioWidgetsStyle.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/Geometry.h"
 #include "PropertyHandle.h"
 #include "Rendering/DrawElements.h"
 #include "WaveformTransformationTrimFade.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SWidget.h"
+#include "Widgets/Text/STextBlock.h"
 
 FWaveformTransformationTrimFadeRenderer::~FWaveformTransformationTrimFadeRenderer()
 {
@@ -367,6 +370,51 @@ void FWaveformTransformationTrimFadeRenderer::ShowSelectFadeModeMenuAtCursor(con
 		return;
 	}
 
+	TWeakPtr<IPropertyHandle> WeakStartFadeCurveHandle = StartFadeCurveHandle;
+	TWeakPtr<IPropertyHandle> WeakEndFadeCurveHandle = EndFadeCurveHandle;
+
+	TFunction<FSlateIcon(const EWaveEditorFadeMode&, const TSharedPtr<IPropertyHandle>&)> GetFadeModeIcon = 
+		[WeakStartFadeCurveHandle, WeakEndFadeCurveHandle](const EWaveEditorFadeMode& FadeMode, const TSharedPtr<IPropertyHandle>& PropertyHandle)
+		{
+			TSharedPtr<IPropertyHandle> LockedStartFadeCurveHandle = WeakStartFadeCurveHandle.Pin();
+			TSharedPtr<IPropertyHandle> LockedEndFadeCurveHandle = WeakEndFadeCurveHandle.Pin();
+			if (LockedStartFadeCurveHandle && PropertyHandle == LockedStartFadeCurveHandle)
+			{
+				switch (FadeMode)
+				{
+				case EWaveEditorFadeMode::Linear:
+					return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInLinear");
+				case EWaveEditorFadeMode::Exponetial:
+					return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInExponential");
+				case EWaveEditorFadeMode::Logarithmic:
+					return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInLogarithmic");
+				case EWaveEditorFadeMode::Sigmoid:
+					return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInSigmoid");
+				default:
+					return FSlateIcon();
+				}
+			}
+			else if (LockedEndFadeCurveHandle && PropertyHandle == LockedEndFadeCurveHandle)
+			{
+				switch (FadeMode)
+				{
+				case EWaveEditorFadeMode::Linear:
+					return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutLinear");
+				case EWaveEditorFadeMode::Exponetial:
+					return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutExponential");
+				case EWaveEditorFadeMode::Logarithmic:
+					return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutLogarithmic");
+				case EWaveEditorFadeMode::Sigmoid:
+					return FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutSigmoid");
+				default:
+					return FSlateIcon();
+				}
+			}
+
+			return FSlateIcon();
+			
+		};
+
 	const FVector2D LocalCursorPosition = MouseEvent.GetScreenSpacePosition();
 
 	TSharedRef<SVerticalBox> MenuContent = SNew(SVerticalBox);
@@ -378,17 +426,36 @@ void FWaveformTransformationTrimFadeRenderer::ShowSelectFadeModeMenuAtCursor(con
 			.AutoHeight()
 			[
 				SNew(SButton)
-					.Text(FText::FromString(StaticEnum<EWaveEditorFadeMode>()->GetNameStringByValue(static_cast<int64>(FadeOptionPair.Key))))
-					.OnClicked_Lambda([this, PropertyHandle, FadeOptionPair]() -> FReply {
-					PropertyHandle->SetValue(FadeOptionPair.Value);
-
-					if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = FadeModeMenuWindow.Pin())
+					.OnClicked_Lambda([this, PropertyHandle, FadeOptionPair]() -> FReply 
 					{
-						FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
-					}
+						PropertyHandle->SetValue(FadeOptionPair.Value);
 
-					return FReply::Handled();
-				})
+						if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = FadeModeMenuWindow.Pin())
+						{
+							FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
+						}
+
+						return FReply::Handled();
+					})
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Left)
+						[
+							SNew(SImage)
+							.Image(GetFadeModeIcon(FadeOptionPair.Key, PropertyHandle).GetIcon())
+						]
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
+						.Padding(5)
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(StaticEnum<EWaveEditorFadeMode>()->GetNameStringByValue(static_cast<int64>(FadeOptionPair.Key))))
+						]
+					]
 			];
 	}
 

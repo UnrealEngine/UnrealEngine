@@ -3,6 +3,7 @@
 #include "WaveformEditor.h"
 
 #include "AudioDevice.h"
+#include "AudioWidgetsStyle.h"
 #include "AssetDefinitionRegistry.h"
 #include "Components/AudioComponent.h"
 #include "EditorReimportHandler.h"
@@ -811,16 +812,6 @@ bool FWaveformEditor::RegisterToolbar()
 		FToolMenuInsert InsertAfterExportSection("Export Controls", EToolMenuInsertType::After);
 		FToolMenuSection& TransformationSection = ToolBar->AddSection("Transformation Controls", TAttribute<FText>(), InsertAfterExportSection);
 
-		const FSlateBrush* IconBrush = FAppStyle::Get().GetBrush("Sequencer.Tracks.Fade");
-		FSlateBrush* FlippedIconBrush = new FSlateBrush(*IconBrush);
-		FlippedIconBrush->Mirroring = ESlateBrushMirrorType::Horizontal;
-
-		// Register the flipped brush in a custom style set
-		static TSharedRef<FSlateStyleSet> FlippedStyleSet = MakeShared<FSlateStyleSet>("FlippedStyleSet");
-		FlippedStyleSet->SetContentRoot(FAppStyle::Get().GetContentRootDir());
-		FlippedStyleSet->Set("Sequencer.Tracks.Fade.Flipped", FlippedIconBrush);
-		FSlateStyleRegistry::RegisterSlateStyle(*FlippedStyleSet);
-
 		TransformationSection.AddDynamicEntry("ToggleFadeInButton", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection)
 			{
 				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
@@ -831,7 +822,7 @@ bool FWaveformEditor::RegisterToolbar()
 						Commands.ToggleFadeIn,
 						FText(),
 						LOCTEXT("WaveformEditorFadeInButtonTooltip", "Toggle Fade In Transformation onto the soundwave"),
-						FSlateIcon("FlippedStyleSet", "Sequencer.Tracks.Fade.Flipped")
+						FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeIn")
 					);
 					InSection.AddEntry(ToggleFadeIn);
 				}
@@ -867,7 +858,7 @@ bool FWaveformEditor::RegisterToolbar()
 						Commands.ToggleFadeOut,
 						FText(),
 						LOCTEXT("WaveformEditorFadeOutButtonTooltip", "Toggle Fade Out Transformation onto the soundwave"),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Fade")
+						FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOut")
 					);
 					InSection.AddEntry(ToggleFadeOut);
 				}
@@ -903,7 +894,7 @@ bool FWaveformEditor::RegisterToolbar()
 						Commands.CreateMarker,
 						FText(),
 						LOCTEXT("WaveformEditorCreateMarkerButtonTooltip", "Create a marker cue for the soundwave"),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Event")
+						FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.MarkerAdd")
 					);
 					InSection.AddEntry(CreateMarker);
 				}
@@ -920,7 +911,7 @@ bool FWaveformEditor::RegisterToolbar()
 						Commands.CreateLoopRegion,
 						FText(),
 						LOCTEXT("WaveformEditorCreateLoopRegionButtonTooltip", "Create a marker loop region for the soundwave"),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Graph.Node.Loop")
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Transport.Looping")
 					);
 					InSection.AddEntry(CreateLoopRegion);
 				}
@@ -936,7 +927,7 @@ bool FWaveformEditor::RegisterToolbar()
 						Commands.DeleteMarker,
 						FText(),
 						LOCTEXT("WaveformEditorDeleteMarkerButtonTooltip", "Delete a marker cue or loop region for the soundwave"),
-						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Symbols.X")
+						FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.MarkerDelete")
 					);
 					InSection.AddEntry(DeleteLoopRegion);
 				}
@@ -953,10 +944,10 @@ TSharedRef<SWidget> FWaveformEditor::GenerateFadeInOptionsMenu()
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("FadeInOptionsSection_Label", "Fade In Options"));
 	{
-		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInLinear);
-		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInExponential);
-		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInLogarithmic);
-		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInSigmoid);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInLinear, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInLinear"));
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInExponential, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInExponential"));
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInLogarithmic, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInLogarithmic"));
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInSigmoid, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeInSigmoid"));
 	}
 	MenuBuilder.EndSection();
 
@@ -970,10 +961,10 @@ TSharedRef<SWidget> FWaveformEditor::GenerateFadeOutOptionsMenu()
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("FadeOutOptionsSection_Label", "Fade Out Options"));
 	{
-		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutLinear);
-		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutExponential);
-		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutLogarithmic);
-		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutSigmoid);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutLinear, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutLinear"));
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutExponential, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutExponential"));
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutLogarithmic, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutLogarithmic"));
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutSigmoid, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.FadeOutSigmoid"));
 	}
 	MenuBuilder.EndSection();
 

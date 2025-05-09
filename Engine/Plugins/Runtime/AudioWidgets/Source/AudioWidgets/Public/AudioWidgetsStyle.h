@@ -21,6 +21,7 @@ public:
 
 private:
 	void SetResources();
+	void SetupStyles();
 
 	FAudioWidgetsStyle();
 	~FAudioWidgetsStyle();
