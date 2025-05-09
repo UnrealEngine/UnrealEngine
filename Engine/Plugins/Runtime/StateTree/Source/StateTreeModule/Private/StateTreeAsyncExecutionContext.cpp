@@ -55,7 +55,7 @@ TStateTreeStrongExecutionContext<bWithWriteAccess>::~TStateTreeStrongExecutionCo
 }
 
 template <bool bWithWriteAccess>
-template<bool bWriteAccess UE_REQUIRES(bWriteAccess)>
+template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
 bool TStateTreeStrongExecutionContext<bWithWriteAccess>::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
 {
 	static_assert(bWithWriteAccess);
@@ -71,7 +71,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::SendEvent(const FGamepl
 }
 
 template <bool bWithWriteAccess>
-template<bool bWriteAccess UE_REQUIRES(bWriteAccess)>
+template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
 bool TStateTreeStrongExecutionContext<bWithWriteAccess>::RequestTransition(FStateTreeStateHandle TargetState,
 	EStateTreeTransitionPriority Priority, EStateTreeSelectionFallback Fallback) const
 {
@@ -97,7 +97,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::RequestTransition(FStat
 }
 
 template <bool bWithWriteAccess>
-template<bool bWriteAccess UE_REQUIRES(bWriteAccess)>
+template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
 bool TStateTreeStrongExecutionContext<bWithWriteAccess>::BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher)
 const
 {
@@ -126,7 +126,7 @@ const
 }
 
 template <bool bWithWriteAccess>
-template<bool bWriteAccess UE_REQUIRES(bWriteAccess)>
+template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
 bool TStateTreeStrongExecutionContext<bWithWriteAccess>::BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const
 {
 	static_assert(bWithWriteAccess);
@@ -152,7 +152,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::BindDelegate(const FSta
 }
 
 template <bool bWithWriteAccess>
-template<bool bWriteAccess UE_REQUIRES(bWriteAccess)>
+template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
 bool TStateTreeStrongExecutionContext<bWithWriteAccess>::UnbindDelegate(const FStateTreeDelegateListener& Listener) const
 {
 	static_assert(bWithWriteAccess);
@@ -176,7 +176,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::UnbindDelegate(const FS
 }
 
 template <bool bWithWriteAccess>
-template<bool bWriteAccess UE_REQUIRES(bWriteAccess)>
+template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
 bool TStateTreeStrongExecutionContext<bWithWriteAccess>::FinishTask(EStateTreeFinishTaskType FinishType) const
 {
 	static_assert(bWithWriteAccess);
@@ -237,7 +237,7 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::FinishTask(EStateTreeFi
 }
 
 template <bool bWithWriteAccess>
-template<bool bWriteAccess UE_REQUIRES(bWriteAccess)>
+template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
 bool TStateTreeStrongExecutionContext<bWithWriteAccess>::UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const
 {
 	static_assert(bWithWriteAccess);
@@ -302,7 +302,7 @@ FStateTreeDataView TStateTreeStrongExecutionContext<bWithWriteAccess>::GetInstan
 }
 
 template <bool bWithWriteAccess>
-template<bool bWriteAccess UE_REQUIRES(bWriteAccess)>
+template<bool bWriteAccess UE_REQUIRES_DEFINITION(bWriteAccess)>
 void TStateTreeStrongExecutionContext<bWithWriteAccess>::ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage)
 {
 	static_assert(bWithWriteAccess);
