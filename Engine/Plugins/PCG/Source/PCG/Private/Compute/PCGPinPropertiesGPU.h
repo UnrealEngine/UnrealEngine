@@ -155,8 +155,13 @@ public:
 #endif
 
 public:
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayName = "GPU Properties", DisplayAfter = "Tooltip"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayName = "GPU Properties", DisplayAfter = "Tooltip", EditCondition = "bShowPropertiesGPU", EditConditionHides, HideEditConditionToggle))
 	FPCGPinPropertiesGPUStruct PropertiesGPU;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	bool bShowPropertiesGPU = true;
+#endif // WITH_EDITORONLY_DATA
 };
 
 template<>
