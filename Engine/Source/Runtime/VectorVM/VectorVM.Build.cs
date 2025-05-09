@@ -12,11 +12,5 @@ public class VectorVM : ModuleRules
                 "CoreUObject"
             }
         );
-
-        PublicDefinitions.AddRange(
-            new string[]
-            {
-                "VECTORVM_DEBUG_PRINTF=0"
-            });
     }
 }

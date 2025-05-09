@@ -7,7 +7,6 @@
 #include "NiagaraDataInterfaceVectorField.h"
 #include "VectorField/VectorField.h"
 #include "VectorVM.h"
-#include "VectorVMExperimental.h"
 #include "VectorField/VectorFieldStatic.h"
 
 extern bool GNiagaraVectorFieldUseIspc;
@@ -68,13 +67,13 @@ bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters
 		// In X, Y, Z
 		// Out X, Y, Z
 		// Assumes one instance
-		FVectorVMExternalFunctionContextExperimental Experimental;
-		FMemory::Memset(&Experimental, 0, sizeof(FVectorVMExternalFunctionContextExperimental));
+		FVectorVMExternalFunctionContext FunctionContext;
+		FMemory::Memset(&FunctionContext, 0, sizeof(FunctionContext));
 		const int32 RegisterCount = 6;
-		Experimental.RegReadCount = 0;
-		Experimental.NumInstances = 1;
-		Experimental.NumRegisters = RegisterCount;
-		Experimental.PerInstanceFnInstanceIdx = 0;
+		FunctionContext.RegReadCount = 0;
+		FunctionContext.NumInstances = 1;
+		FunctionContext.NumRegisters = RegisterCount;
+		FunctionContext.PerInstanceFnInstanceIdx = 0;
 		float* Values[RegisterCount];
 		Values[0] = &InX;
 		Values[1] = &InY;
@@ -83,11 +82,11 @@ bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters
 		Values[4] = &ISPCOutY;
 		Values[5] = &ISPCOutZ;
 		float** ValuePtr = Values;
-		Experimental.RegisterData = (uint32**)ValuePtr;
+		FunctionContext.RegisterData = (uint32**)ValuePtr;
 		uint8 IncJunk[RegisterCount] = { 0, 1, 2, 3, 4, 5 };
 		uint16 VecJunk[RegisterCount] = { 0, 1, 2, 3, 4, 5 };
-		Experimental.RegInc = IncJunk;
-		VectorField->SampleVectorField(Experimental);
+		FunctionContext.RegInc = IncJunk;
+		VectorField->SampleVectorField(FunctionContext);
 	}
 
 	GNiagaraVectorFieldUseIspc = false;
@@ -131,13 +130,13 @@ bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters
 		// In X, Y, Z
 		// Out X, Y, Z
 		// Assumes one instance
-		FVectorVMExternalFunctionContextExperimental Experimental;
-		FMemory::Memset(&Experimental, 0, sizeof(FVectorVMExternalFunctionContextExperimental));
+		FVectorVMExternalFunctionContext FunctionContext;
+		FMemory::Memset(&FunctionContext, 0, sizeof(FunctionContext));
 		const int32 RegisterCount = 6;
-		Experimental.RegReadCount = 0;
-		Experimental.NumInstances = 1;
-		Experimental.NumRegisters = RegisterCount;
-		Experimental.PerInstanceFnInstanceIdx = 0;
+		FunctionContext.RegReadCount = 0;
+		FunctionContext.NumInstances = 1;
+		FunctionContext.NumRegisters = RegisterCount;
+		FunctionContext.PerInstanceFnInstanceIdx = 0;
 		float* Values[RegisterCount];
 		Values[0] = &InX;
 		Values[1] = &InY;
@@ -146,11 +145,11 @@ bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters
 		Values[4] = &CPPOutY;
 		Values[5] = &CPPOutZ;
 		float** ValuePtr = Values;
-		Experimental.RegisterData = (uint32**)ValuePtr;
+		FunctionContext.RegisterData = (uint32**)ValuePtr;
 		uint8 IncJunk[RegisterCount] = { 0, 1, 2, 3, 4, 5 };
 		uint16 VecJunk[RegisterCount] = { 0, 1, 2, 3, 4, 5 };
-		Experimental.RegInc = IncJunk;
-		VectorField->SampleVectorField(Experimental);
+		FunctionContext.RegInc = IncJunk;
+		VectorField->SampleVectorField(FunctionContext);
 	}
 
 	GNiagaraVectorFieldUseIspc = InitialState;

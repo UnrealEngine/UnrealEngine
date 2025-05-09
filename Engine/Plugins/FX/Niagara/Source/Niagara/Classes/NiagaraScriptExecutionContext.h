@@ -12,6 +12,7 @@ NiagaraEmitterInstance.h: Niagara emitter simulation class
 #include "NiagaraEmitter.h"
 #include "NiagaraScriptExecutionParameterStore.h"
 #include "NiagaraTypes.h"
+#include "VectorVM.h"
 
 struct FNiagaraDataInterfaceProxy;
 class FNiagaraSystemInstance;
@@ -128,7 +129,7 @@ struct FNiagaraScriptExecutionContextBase
 {
 	UNiagaraScript* Script;
 
-	FVectorVMState *VectorVMState;
+	VectorVM::Runtime::FVectorVMState* VectorVMState = nullptr;
 	
 	/** Table of external function delegate handles called from the VM. */
 	TArray<const FVMExternalFunction*> FunctionTable;
@@ -153,7 +154,7 @@ struct FNiagaraScriptExecutionContextBase
 	int32 bHasDIsWithPreStageTick : 1;
 	int32 bHasDIsWithPostStageTick : 1;
 #if STATS
-	TArray<FStatScopeData> StatScopeData;
+	TArray<VectorVM::FStatScopeData> StatScopeData;
 	TMap<TStatIdData const*, float> ExecutionTimings;
 	void CreateStatScopeData();
 	TMap<TStatIdData const*, float> ReportStats();

@@ -7,7 +7,6 @@
 #include "HAL/Platform.h"
 #include "Serialization/Archive.h"
 #include "VectorVM.h"
-#include "VectorVMCommon.h"
 
 struct FShaderCompilerInput;
 struct FShaderCompilerOutput;

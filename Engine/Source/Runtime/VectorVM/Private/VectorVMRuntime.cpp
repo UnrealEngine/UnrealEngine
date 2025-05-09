@@ -1,27 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VectorVMExperimental.h"
+#include "VectorVMRuntime.h"
+
+#include "HAL/IConsoleManager.h"
+#include "Math/RandomStream.h"
 #include "VectorVM.h"
-#include "HAL/ConsoleManager.h"
+#include "VectorVMBridge.h"
+#include "VectorVMTypes.h"
 
-#if VECTORVM_DEBUG_PRINTF
-
-#define VECTORVM_PRINTF(fmt, ...)	                    \
-	{                                                   \
-		char buff[1024];                                \
-		snprintf(buff, sizeof(buff), fmt, __VA_ARGS__); \
-		wchar_t buff16[1024];                           \
-		char *p = buff;                                 \
-		wchar_t *p16 = buff16;                          \
-		while (*p) *p16++ = *p++;                       \
-		*p16 = 0;                                       \
-		UE_LOG(LogVectorVM, Warning, TEXT("%s"), (TCHAR *)buff16);  \
-	}
-
-#define VECTORVM_PRINT_NEW_LINE()
-
-int VVMGetRegisterType(FVectorVMState *VVMState, uint16 RegIdx, uint16 *OutAbsReg);
+#if PLATFORM_CPU_X86_FAMILY || defined(__SSE3__)
+#include "Platforms/VectorVMPlatformGeneric.h"
+#elif PLATFORM_CPU_ARM_FAMILY
+#include "Platforms/VectorVMPlatformARM.h"
 #endif
+
+#define VVM_MIN(a, b)               ((a) < (b) ? (a) : (b))
+#define VVM_MAX(a, b)               ((a) > (b) ? (a) : (b))
+#define VVM_CLAMP(v, min, max)      ((v) < (min) ? (min) : ((v) < (max) ? (v) : (max)))
+#define VVM_ALIGN(num, alignment)   (((size_t)(num) + (alignment) - 1) & ~((alignment) - 1))
+#define VVM_ALIGN_4(num)            (((size_t)(num) + 3) & ~3)
+#define VVM_ALIGN_8(num)            (((size_t)(num) + 7) & ~7)
+#define VVM_ALIGN_16(num)           (((size_t)(num) + 15) & ~15)
+#define VVM_ALIGN_32(num)           (((size_t)(num) + 31) & ~31)
+#define VVM_ALIGN_64(num)           (((size_t)(num) + 63) & ~63)
+
+#define VVM_PTR_ALIGN    VVM_ALIGN_16
+#define VVM_REG_SIZE     sizeof(FVecReg)
+
+namespace VectorVM::Runtime
+{
 
 void *VVMDefaultRealloc(void *Ptr, size_t NumBytes, const char *Filename, int LineNumber)
 {
@@ -42,13 +49,46 @@ static FAutoConsoleVariableRef CVarVVMPageSizeInKB(
 	ECVF_ReadOnly 
 );
 
-#if UE_BUILD_DEBUG
-#define VM_FORCEINLINE FORCENOINLINE
-#else
-#define VM_FORCEINLINE FORCEINLINE
-#endif
+struct FVectorVMBatchState
+{
+	MS_ALIGN(16) FVecReg* RegisterData GCC_ALIGN(16);
+	struct
+	{
+		uint32* StartingOutputIdxPerDataSet;
+		uint32* NumOutputPerDataSet;
+		uint8** OutputMaskIdx; //these point to the BatchState's OutputMaskIdx
+		struct
+		{
+			uint32** RegData;
+			uint8* RegInc;
+			FVecReg* DummyRegs;
+		} ExtFnDecodedReg;
+		int32* RandCounters; //used for external functions only.
 
-static const char VVM_RT_CHAR[] = {
+		int                   ChunkIdx;
+		int                   StartInstanceThisChunk;
+		int                   NumInstancesThisChunk;
+	} ChunkLocalData;
+
+	uint8** RegPtrTable;    //not aligned because input pointers could be offest from the DataSetInfo.InstanceOffset, so we must assume every op is unaligned
+	uint8* RegIncTable;    //0 for const, 1 for temp reg
+	uint8* OutputMaskIdx;
+
+	union
+	{
+		struct
+		{
+			VectorRegister4i          State[5]; //xorwor state for random/randomi instructions.  DIs use RandomStream.
+			VectorRegister4i          Counters;
+		};
+	} RandState;
+	FRandomStream             RandStream;
+};
+
+static_assert((sizeof(FVectorVMBatchState) & 0xF) == 0, "FVectorVMBatchState must be 16 byte aligned");
+
+static const char VVM_RT_CHAR[] =
+{
 	'R', 'C', 'I', 'O', 'X'
 };
 
@@ -143,16 +183,6 @@ static const uint8 VVM_OUTPUT_ADVANCE_TABLE16[] =
 	2, 4, 4, 6,
 	2, 4, 4, 6,
 	4, 6, 6, 8
-};
-
-struct FVVM_VUI4
-{
-	union
-	{
-		VectorRegister4i v;
-		uint32 u4[4];
-		int32 i4[4];
-	};
 };
 
 VM_FORCEINLINE VectorRegister4i VVMf2i(VectorRegister4i v0)
@@ -273,123 +303,14 @@ void VVMMemSet16(void *dst, uint16 val, size_t num_vals)
 	{	
 		char *RESTRICT ptr     = (char *)dst;
 		char *RESTRICT end_ptr = ptr + num_vals * sizeof(val) - sizeof(Val4);
-		while (ptr < end_ptr) {
+		while (ptr < end_ptr)
+		{
 			VectorIntStore(Val4, ptr);
 			ptr += sizeof(Val4);
 		}
 		VectorIntStore(Val4, end_ptr);
 	}
 }
-
-#if PLATFORM_CPU_X86_FAMILY || defined(__SSE3__)
-#define VVM_pshufb(Src, Mask) _mm_shuffle_epi8(Src, Mask)
-  // Fabian's round-to-nearest-even float to half
-  static void VVM_floatToHalf(void *output, float const *input)
-{
-	static const MS_ALIGN(16) unsigned int mask_sign[4]         GCC_ALIGN(16) = { 0x80000000u, 0x80000000u, 0x80000000u, 0x80000000u };
-	static const MS_ALIGN(16)          int c_f16max[4]          GCC_ALIGN(16) = { (127 + 16) << 23, (127 + 16) << 23, (127 + 16) << 23, (127 + 16) << 23 }; // all FP32 values >=this round to +inf
-	static const MS_ALIGN(16)          int c_nanbit[4]          GCC_ALIGN(16) = { 0x200, 0x200, 0x200, 0x200 };
-	static const MS_ALIGN(16)          int c_infty_as_fp16[4]   GCC_ALIGN(16) = { 0x7c00, 0x7c00, 0x7c00, 0x7c00 };
-	static const MS_ALIGN(16)          int c_min_normal[4]      GCC_ALIGN(16) = { (127 - 14) << 23, (127 - 14) << 23, (127 - 14) << 23, (127 - 14) << 23 }; // smallest FP32 that yields a normalized FP16
-	static const MS_ALIGN(16)          int c_subnorm_magic[4]   GCC_ALIGN(16) = { ((127 - 15) + (23 - 10) + 1) << 23, ((127 - 15) + (23 - 10) + 1) << 23, ((127 - 15) + (23 - 10) + 1) << 23, ((127 - 15) + (23 - 10) + 1) << 23 };
-	static const MS_ALIGN(16)          int c_normal_bias[4]     GCC_ALIGN(16) = { 0xfff - ((127 - 15) << 23), 0xfff - ((127 - 15) << 23), 0xfff - ((127 - 15) << 23), 0xfff - ((127 - 15) << 23) }; // adjust exponent and add mantissa rounding
-
-
-    __m128  f           =  _mm_loadu_ps(input);
-    __m128  msign       = _mm_castsi128_ps(*(VectorRegister4i *)mask_sign);
-    __m128  justsign    = _mm_and_ps(msign, f);
-    __m128  absf        = _mm_xor_ps(f, justsign);
-    __m128i absf_int    = _mm_castps_si128(absf); // the cast is "free" (extra bypass latency, but no thruput hit)
-    __m128i f16max      = *(VectorRegister4i *)c_f16max;
-    __m128  b_isnan     = _mm_cmpunord_ps(absf, absf); // is this a NaN?
-    __m128i b_isregular = _mm_cmpgt_epi32(f16max, absf_int); // (sub)normalized or special?
-    __m128i nanbit      = _mm_and_si128(_mm_castps_si128(b_isnan), *(VectorRegister4i *)c_nanbit);
-    __m128i inf_or_nan  = _mm_or_si128(nanbit, *(VectorRegister4i *)c_infty_as_fp16); // output for specials
-
-    __m128i min_normal  = *(VectorRegister4i *)c_min_normal;
-    __m128i b_issub     = _mm_cmpgt_epi32(min_normal, absf_int);
-
-    // "result is subnormal" path
-    __m128  subnorm1    = _mm_add_ps(absf, _mm_castsi128_ps(*(VectorRegister4i *)c_subnorm_magic)); // magic value to round output mantissa
-    __m128i subnorm2    = _mm_sub_epi32(_mm_castps_si128(subnorm1), *(VectorRegister4i *)c_subnorm_magic); // subtract out bias
-
-    // "result is normal" path
-    __m128i mantoddbit  = _mm_slli_epi32(absf_int, 31 - 13); // shift bit 13 (mantissa LSB) to sign
-    __m128i mantodd     = _mm_srai_epi32(mantoddbit, 31); // -1 if FP16 mantissa odd, else 0
-
-    __m128i round1      = _mm_add_epi32(absf_int, *(VectorRegister4i *)c_normal_bias);
-    __m128i round2      = _mm_sub_epi32(round1, mantodd); // if mantissa LSB odd, bias towards rounding up (RTNE)
-    __m128i normal      = _mm_srli_epi32(round2, 13); // rounded result
-
-    // combine the two non-specials
-    __m128i nonspecial  = _mm_or_si128(_mm_and_si128(subnorm2, b_issub), _mm_andnot_si128(b_issub, normal));
-
-    // merge in specials as well
-    __m128i joined      = _mm_or_si128(_mm_and_si128(nonspecial, b_isregular), _mm_andnot_si128(b_isregular, inf_or_nan));
-
-    __m128i sign_shift  = _mm_srai_epi32(_mm_castps_si128(justsign), 16);
-	__m128i res         = _mm_or_si128(joined, sign_shift);
-
-	res = _mm_packs_epi32(res, res);
-	_mm_storeu_si64(output, res);
-}
-
-
-
-VM_FORCEINLINE VectorRegister4i VVMIntRShift(VectorRegister4i v0, VectorRegister4i v1)
-{
-	uint32 *v0_4 = (uint32 *)&v0;
-	uint32 *v1_4 = (uint32 *)&v1;
-
-	FVVM_VUI4 res;
-
-	res.u4[0] = v0_4[0] >> v1_4[0];
-	res.u4[1] = v0_4[1] >> v1_4[1];
-	res.u4[2] = v0_4[2] >> v1_4[2];
-	res.u4[3] = v0_4[3] >> v1_4[3];
-	
-	return res.v;
-}
-
-VM_FORCEINLINE VectorRegister4i VVMIntLShift(VectorRegister4i v0, VectorRegister4i v1)
-{
-	uint32 *v0_4 = (uint32 *)&v0;
-	uint32 *v1_4 = (uint32 *)&v1;
-    
-	FVVM_VUI4 res;
-
-	res.u4[0] = v0_4[0] << v1_4[0];
-	res.u4[1] = v0_4[1] << v1_4[1];
-	res.u4[2] = v0_4[2] << v1_4[2];
-	res.u4[3] = v0_4[3] << v1_4[3];
-	
-	return res.v;
-}
-
-#elif PLATFORM_CPU_ARM_FAMILY
-
-#define VVM_pshufb(Src, Mask) vqtbl1q_u8(Src, Mask)
-
-static FORCEINLINE void VVM_floatToHalf(void *output, float const *input)
-{
-	float16x4_t out0 = vcvt_f16_f32(vld1q_f32(input + 0));
-	vst1_s16((int16_t *)((char *)output + 0), out0);
-}
-
-
-VM_FORCEINLINE VectorRegister4i VVMIntRShift(VectorRegister4i v0, VectorRegister4i v1)
-{
-	VectorRegister4i res = vshlq_u32(v0, vmulq_s32(v1, vdupq_n_s32(-1)));
-	return res;
-}
-
-VM_FORCEINLINE VectorRegister4i VVMIntLShift(VectorRegister4i v0, VectorRegister4i v1)
-{
-	VectorRegister4i res = vshlq_u32(v0, v1);
-	return res;
-}
-
-#endif
 
 static void SetupBatchStatePtrs(FVectorVMExecContext *ExecCtx, FVectorVMBatchState *BatchState)
 {
@@ -405,7 +326,8 @@ static void SetupBatchStatePtrs(FVectorVMExecContext *ExecCtx, FVectorVMBatchSta
 	BatchState->ChunkLocalData.OutputMaskIdx                = (uint8 **) BatchDataPtr;                  BatchDataPtr += ExecCtx->VVMState->ChunkLocalOutputMaskIdxNumBytes;
 	BatchState->ChunkLocalData.RandCounters = nullptr; //these get malloc'd separately if they're ever used... which they very rarely are
 
-	for (uint32 i = 0; i < ExecCtx->VVMState->MaxOutputDataSet; ++i) {
+	for (uint32 i = 0; i < ExecCtx->VVMState->MaxOutputDataSet; ++i)
+	{
 		BatchState->ChunkLocalData.OutputMaskIdx[i] = BatchState->OutputMaskIdx + i * NumLoops;
 	}
 
@@ -430,11 +352,13 @@ static void SetupBatchStatePtrs(FVectorVMExecContext *ExecCtx, FVectorVMBatchSta
 		FMemory::Memset(BatchState->RegIncTable, sizeof(FVecReg), NumPtrRegsInTable);
 
 		//temp regsiters
-		for (uint32 i = 0; i < ExecCtx->VVMState->NumTempRegisters; ++i) {
+		for (uint32 i = 0; i < ExecCtx->VVMState->NumTempRegisters; ++i)
+		{
 			TempRegPtr[i] = (uint32 *)(BatchState->RegisterData + i * NumLoops);
 		}
 		//constant buffers
-		for (uint32 i = 0; i < ExecCtx->VVMState->NumConstBuffers; ++i) {
+		for (uint32 i = 0; i < ExecCtx->VVMState->NumConstBuffers; ++i)
+		{
 			ConstBuffPtr[i] = (uint32 *)(ExecCtx->VVMState->ConstantBuffers + i);
 			BatchState->RegIncTable[ExecCtx->VVMState->NumTempRegisters + i] = 0;
 		}
@@ -518,14 +442,6 @@ static void SetupBatchStatePtrs(FVectorVMExecContext *ExecCtx, FVectorVMBatchSta
 	}
 }
 
-void FreeVectorVMState(FVectorVMState *VVMState)
-{
-	if (VVMState != nullptr)
-	{
-		FMemory::Free(VVMState);
-	}
-}
-
 static void SetupRandStateForBatch(FVectorVMBatchState *BatchState)
 {
 	uint64 pcg_state = FPlatformTime::Cycles64();
@@ -565,116 +481,6 @@ static VM_FORCEINLINE VectorRegister4i VVMXorwowStep(FVectorVMBatchState *BatchS
 	VectorRegister4i Result = VectorIntAdd(t, VectorIntLoad(&BatchState->RandState.Counters));
 	return Result;
 }
-
-FVectorVMState *AllocVectorVMState(FVectorVMOptimizeContext *OptimizeCtx)
-{
-	if (OptimizeCtx == nullptr)
-	{
-		return nullptr;
-	}
-#if WITH_EDITORONLY_DATA
-	if (OptimizeCtx->Error.Line != 0)
-	{
-		return nullptr;
-	}
-#endif
-	//compute the number of overhead bytes for this VVM State
-	uint32 ConstBufferOffset         = VVM_ALIGN_32(sizeof(FVectorVMState));
-
-	size_t ConstantBufferNumBytes    = VVM_PTR_ALIGN(VVM_REG_SIZE                     * (OptimizeCtx->NumConstsRemapped + OptimizeCtx->NumNoAdvanceInputs)  );
-	size_t ExtFnTableNumBytes        = VVM_PTR_ALIGN(sizeof(FVectorVMExtFunctionData) * (OptimizeCtx->MaxExtFnUsed + 1)                                     );
-	size_t OutputPerDataSetNumBytes  = VVM_PTR_ALIGN(sizeof(int32)                    * OptimizeCtx->MaxOutputDataSet                                       );
-	size_t ConstMapCacheNumBytes     = VVM_PTR_ALIGN((sizeof(uint8) + sizeof(uint16)) * OptimizeCtx->NumConstsRemapped                                      );
-	size_t InputMapCacheNumBytes     = VVM_PTR_ALIGN((sizeof(uint8) + sizeof(uint16)) * OptimizeCtx->NumInputsRemapped                                      );
-	size_t VVMStateTotalNumBytes     = ConstBufferOffset + ConstantBufferNumBytes + ExtFnTableNumBytes + OutputPerDataSetNumBytes + ConstMapCacheNumBytes + InputMapCacheNumBytes;
-
-	uint8 *StatePtr = (uint8 *)FMemory::Malloc(VVMStateTotalNumBytes, 16);
-	if (StatePtr == nullptr)
-	{
-		return nullptr;
-	}
-
-	FVectorVMState *VVMState = (FVectorVMState *)StatePtr;
-	VVMState->TotalNumBytes = (uint32)VVMStateTotalNumBytes;
-
-	{ //setup the pointers that are allocated in conjunction with the VVMState
-		uint32 ExtFnTableOffset       = (uint32)(ConstBufferOffset      + ConstantBufferNumBytes);
-		uint32 OutputPerDataSetOffset = (uint32)(ExtFnTableOffset       + ExtFnTableNumBytes);
-		uint32 ConstMapCacheOffset    = (uint32)(OutputPerDataSetOffset + OutputPerDataSetNumBytes);
-		uint32 InputMapCacheOffset    = (uint32)(ConstMapCacheOffset    + ConstMapCacheNumBytes);
-
-		VVMState->ConstantBuffers           = (FVecReg *)                   (StatePtr + ConstBufferOffset     );
-		VVMState->ExtFunctionTable          = (FVectorVMExtFunctionData *)  (StatePtr + ExtFnTableOffset      );
-		VVMState->NumOutputPerDataSet       = (int32 *)                     (StatePtr + OutputPerDataSetOffset);
-		VVMState->ConstMapCacheIdx          = (uint8 *)                     (StatePtr + ConstMapCacheOffset   );
-		VVMState->InputMapCacheIdx          = (uint8 *)                     (StatePtr + InputMapCacheOffset   );
-		VVMState->ConstMapCacheSrc          = (uint16 *)                    (VVMState->ConstMapCacheIdx + OptimizeCtx->NumConstsRemapped);
-		VVMState->InputMapCacheSrc          = (uint16 *)                    (VVMState->InputMapCacheIdx + OptimizeCtx->NumInputsRemapped);
-
-		check((size_t)((uint8 *)VVMState->InputMapCacheSrc - StatePtr) + sizeof(uint16) * OptimizeCtx->NumInputsRemapped <= VVMStateTotalNumBytes);
-
-		VVMState->NumInstancesExecCached    = 0;
-		for (uint32 i = 0; i < OptimizeCtx->NumExtFns; ++i)
-		{
-			VVMState->ExtFunctionTable[i].Function   = nullptr;
-			VVMState->ExtFunctionTable[i].NumInputs  = OptimizeCtx->ExtFnTable[i].NumInputs;
-			VVMState->ExtFunctionTable[i].NumOutputs = OptimizeCtx->ExtFnTable[i].NumOutputs;
-		}
-	}
-
-	{ //setup the pointers from the optimize context
-		VVMState->ConstRemapTable       = OptimizeCtx->ConstRemap[1];
-		VVMState->InputRemapTable       = OptimizeCtx->InputRemapTable;
-		VVMState->InputDataSetOffsets   = OptimizeCtx->InputDataSetOffsets;
-		VVMState->OutputRemapDataSetIdx = OptimizeCtx->OutputRemapDataSetIdx;
-		VVMState->OutputRemapDataType   = OptimizeCtx->OutputRemapDataType;
-		VVMState->OutputRemapDst        = OptimizeCtx->OutputRemapDst;
-
-		VVMState->NumTempRegisters      = OptimizeCtx->NumTempRegisters;
-		VVMState->NumConstBuffers       = OptimizeCtx->NumConstsRemapped;
-		VVMState->NumInputBuffers       = OptimizeCtx->NumInputsRemapped;
-		VVMState->NumOutputsRemapped    = OptimizeCtx->NumOutputsRemapped;
-		VVMState->NumOutputBuffers      = OptimizeCtx->NumOutputInstructions;
-		VVMState->Bytecode              = OptimizeCtx->OutputBytecode;
-		VVMState->NumBytecodeBytes      = OptimizeCtx->NumBytecodeBytes;
-		VVMState->NumInputDataSets      = OptimizeCtx->NumInputDataSets;
-		VVMState->MaxOutputDataSet      = OptimizeCtx->MaxOutputDataSet;
-		VVMState->NumDummyRegsRequired  = OptimizeCtx->NumDummyRegsReq;
-		VVMState->Flags                 = OptimizeCtx->Flags & ~VVMFlag_DataMapCacheSetup;
-		VVMState->OptimizerHashId       = OptimizeCtx->HashId;
-
-		VVMState->NumExtFunctions       = OptimizeCtx->NumExtFns;
-		VVMState->MaxExtFnRegisters     = OptimizeCtx->MaxExtFnRegisters;
-	}
-
-	{ //compute fixed batch size
-		const size_t NumPtrRegsInTable = VVMState->NumTempRegisters + 
-		                                 VVMState->NumConstBuffers +
-		                                 VVMState->NumInputBuffers * 2 +
-		                                 VVMState->NumOutputBuffers;
-
-		const size_t ChunkLocalDataOutputIdxNumBytes     = sizeof(uint32)  * VVMState->MaxOutputDataSet;
-		const size_t ChunkLocalNumOutputNumBytes         = sizeof(uint32)  * VVMState->MaxOutputDataSet;
-		const size_t ChunkLocalOutputMaskIdxNumBytes     = sizeof(uint8 *) * VVMState->MaxOutputDataSet;
-		const size_t ChunkLocalNumExtFnDecodeRegNumBytes = (sizeof(FVecReg *) + sizeof(uint8)) * VVMState->MaxExtFnRegisters + VVM_REG_SIZE * VVMState->NumDummyRegsRequired;
-		const size_t RegPtrTableNumBytes                 = (sizeof(uint32 *) + sizeof(uint8)) * NumPtrRegsInTable;
-		const size_t BatchOverheadSize                   = VVM_ALIGN_64(sizeof(FVectorVMBatchState))              +
-			                                                            ChunkLocalDataOutputIdxNumBytes           +
-		                                                                ChunkLocalNumOutputNumBytes               +
-			                                                            ChunkLocalOutputMaskIdxNumBytes           +
-			                                                            ChunkLocalNumExtFnDecodeRegNumBytes       +
-			                                                            RegPtrTableNumBytes                       +
-			                                                            VVM_CHUNK_FIXED_OVERHEAD_SIZE;
-
-		VVMState->BatchOverheadSize                   = (uint32)BatchOverheadSize;
-		VVMState->ChunkLocalDataOutputIdxNumBytes     = (uint32)ChunkLocalDataOutputIdxNumBytes;
-		VVMState->ChunkLocalNumOutputNumBytes         = (uint32)ChunkLocalNumOutputNumBytes;
-		VVMState->ChunkLocalOutputMaskIdxNumBytes     = (uint32)ChunkLocalOutputMaskIdxNumBytes;
-	}
-
-	return VVMState;
-}
-
 
 static void VVMBuildMapTableCaches(FVectorVMExecContext *ExecCtx)
 {
@@ -762,25 +568,7 @@ static void VVMBuildMapTableCaches(FVectorVMExecContext *ExecCtx)
 	const uint16 * RESTRICT DstIndices       = SrcIndices + NumOutputLoops;                                  \
 	InsPtr += 3 + 4 * NumOutputLoops;
 
-
-#if VECTORVM_DEBUG_PRINTF
-
-#	define VVM_OUTPUT_FUNCTION_FOOTER                                                                             \
-		VECTORVM_PRINTF("\tNum Loops: %d, DataSetIndex: %d\n", NumOutputLoops, DataSetIdx);                       \
-		for (int j = 0; j < NumOutputLoops; ++j)                                                                  \
-		{                                                                                                         \
-			uint16 AbsRegIdx;                                                                                     \
-			int ThisRegType = VVMGetRegisterType(ExecCtx->VVMState, SrcIndices[j], &AbsRegIdx);                   \
-			uint32 *DstReg = (uint32 *)RegPtrTable[DstIndices[j]];                                                \
-			VECTORVM_PRINTF("\t%c%d -> %d [0x%p]\n", VVM_RT_CHAR[ThisRegType], AbsRegIdx, DstIndices[j], DstReg); \
-		}                                                                                                         \
-		return InsPtr
-
-#else //VECTORVM_DEBUG_PRINTF
-
-#	define VVM_OUTPUT_FUNCTION_FOOTER return InsPtr
-
-#endif //VECTORVM_DEBUG_PRINTF
+#define VVM_OUTPUT_FUNCTION_FOOTER return InsPtr
 
 static const uint8 *VVM_Output32_from_16(const bool CT_MultipleLoops, const uint8 *InsPtr, FVectorVMBatchState *BatchState, FVectorVMExecContext *ExecCtx)
 {
@@ -825,7 +613,8 @@ static const uint8 *VVM_Output16_from_16(const bool CT_MultipleLoops, const uint
 					uint64 Val              = *(uint64 *)RegPtrTable[SrcIndices[j]];
 					uint64 *RESTRICT DstEnd = DstReg + NumOutputInstances;
 					uint64 *RESTRICT Ptr    = DstReg;
-					while (Ptr < DstEnd) {
+					while (Ptr < DstEnd)
+					{
 						*Ptr = Val;
 						Ptr++;
 					}
@@ -839,7 +628,6 @@ static const uint8 *VVM_Output16_from_16(const bool CT_MultipleLoops, const uint
 					uint8 * RESTRICT TblIdxEndPtr = TblIdxPtr + NumLoops;
 					while (TblIdxPtr < TblIdxEndPtr)
 					{
-						
 						uint8 TblIdx = *TblIdxPtr++;
 						VectorRegister4i Mask = ((VectorRegister4i *)VVM_PSHUFB_OUTPUT_TABLE16)[TblIdx];
 						VectorRegister4i Src  = VectorIntLoad_16(SrcPtr);
@@ -921,7 +709,8 @@ static const uint8 *VVM_Output16(const bool CT_MultipleLoops, const uint8 *InsPt
 					uint8 * RESTRICT TblIdxPtr    = OutputMaskIdx[DataSetIdx];
 					uint8 * RESTRICT TblIdxEndPtr = TblIdxPtr + NumLoops;
 					
-					while (TblIdxPtr < TblIdxEndPtr) {
+					while (TblIdxPtr < TblIdxEndPtr)
+					{
 						uint8 TblIdx = *TblIdxPtr++;
 						VectorRegister4i Mask = ((VectorRegister4i *)VVM_PSHUFB_OUTPUT_TABLE16)[TblIdx];
 						VectorRegister4i Src  = VectorIntLoad((VectorRegister4i *)SrcPtr); //loading from a temp register and they're always aligned
@@ -1044,7 +833,8 @@ static const uint8 *VVM_acquireindex(const bool CT_MultipleLoops, const uint8 *I
 		int NumFullLoops          = BatchState->ChunkLocalData.NumInstancesThisChunk >> 2;
 		int NumLeftoverInstances  = BatchState->ChunkLocalData.NumInstancesThisChunk - (NumFullLoops << 2);
 
-		for (int i = 0; i < NumFullLoops; ++i) {
+		for (int i = 0; i < NumFullLoops; ++i)
+		{
 			uint32 idx = ((InputPtr[0] & (1 << 31)) >> 31) |
 							((InputPtr[1] & (1 << 31)) >> 30) |
 							((InputPtr[2] & (1 << 31)) >> 29) |
@@ -1056,7 +846,8 @@ static const uint8 *VVM_acquireindex(const bool CT_MultipleLoops, const uint8 *I
 		if (NumLeftoverInstances > 0)
 		{
 			uint32 Index = 0;
-			switch (NumLeftoverInstances) {
+			switch (NumLeftoverInstances)
+			{
 				case 1:	Index = ((InputPtr[0] & (1 << 31)) >> 31);                                                                           break;
 				case 2:	Index = ((InputPtr[0] & (1 << 31)) >> 31) | ((InputPtr[1] & (1 << 31)) >> 30);                                       break;
 				case 3:	Index = ((InputPtr[0] & (1 << 31)) >> 31) | ((InputPtr[1] & (1 << 31)) >> 30) | ((InputPtr[2] & (1 << 31)) >> 29);   break;
@@ -1141,7 +932,8 @@ VM_FORCEINLINE const uint8 *VVM_exec_index_addi(const bool CT_MultipleLoops, con
 		VectorRegister4i Val = VectorIntAdd(VectorIntSet1(BatchState->ChunkLocalData.StartInstanceThisChunk), VVM_m128iConst(ZeroOneTwoThree));
 		VectorRegister4i Four = VectorIntSet1(4);
 		uint8 *End = P1 + sizeof(FVecReg) * NumLoops;
-		do {
+		do
+		{
 			VectorRegister4i R0 = VectorIntLoad(P0);
 			P0 += Inc0;
 			VectorIntStore(VectorIntAdd(Val, R0), P1);
@@ -1325,7 +1117,8 @@ VM_FORCEINLINE const uint8 *VVM_half_to_float(const bool CT_MultipleLoops, const
 	uint8 *P1   = BatchState->RegPtrTable[RegIndices[1]];
 	uint32 Inc0 = (uint32)BatchState->RegIncTable[RegIndices[0]] >> 1; //move the input 2 bytes instead of four
 	uint8 *End  = P1 + sizeof(FVecReg) * NumLoops;
-	do {
+	do
+	{
 		FPlatformMath::VectorLoadHalf((float *)P1, (uint16 *)P0);
 		P0 += Inc0;
 		P1 += sizeof(FVecReg);
@@ -1391,7 +1184,8 @@ static const uint8 *VVM_update_id(const bool CT_MultipleLoops, const uint8 *InsP
 	int NumInstancesFreed    = 0;
 	NumInstancesCounted = 0;
 	{
-		for (int i = 0; i < NumFullLoops; ++i) {
+		for (int i = 0; i < NumFullLoops; ++i)
+		{
 			int LoopCount         = i << 2;
 			uint8 Idx             = OutputMaskIdx[i];
 			int InsCnt            = VVM_OUTPUT_ADVANCE_TABLE[Idx] >> 2;
@@ -1401,7 +1195,8 @@ static const uint8 *VVM_update_id(const bool CT_MultipleLoops, const uint8 *InsP
 			NumInstancesCounted += InsCnt;
 			NumInstancesFreed += 4 - InsCnt;
 
-			switch (Idx) {
+			switch (Idx)
+			{
 				case 0:		FreeTable[StartingNumFreed + 0] = R1[LoopCount + 0];
 							FreeTable[StartingNumFreed + 1] = R1[LoopCount + 1];
 							FreeTable[StartingNumFreed + 2] = R1[LoopCount + 2];
@@ -1491,19 +1286,24 @@ static const uint8 *VVM_update_id(const bool CT_MultipleLoops, const uint8 *InsP
 			int StartingOutputIdx = BatchState->ChunkLocalData.StartingOutputIdxPerDataSet[DataSetIdx] + NumInstancesCounted;
 			int LoopCount         = NumFullLoops << 2;
 			uint8 Idx             = OutputMaskIdx[NumFullLoops];
-			switch (NumLeftoverInstances) {
+			switch (NumLeftoverInstances)
+			{
 				case 0: break;
 				case 1:
-					if (Idx & 1) {
+					if (Idx & 1)
+					{
 						IDTable[R1[LoopCount]] = StartingOutputIdx;
 						++NumInstancesCounted;
-					} else {
+					}
+					else
+					{
 						FreeTable[NumInstancesFreed] = R1[LoopCount];
 						++NumInstancesFreed;
 					}
 					break;
 				case 2:
-					switch (Idx & 3) {
+					switch (Idx & 3)
+					{
 						case 0:		FreeTable[NumInstancesFreed + 0] = R1[LoopCount + 0];
 									FreeTable[NumInstancesFreed + 1] = R1[LoopCount + 1];
 									NumInstancesFreed += 2;
@@ -1525,7 +1325,8 @@ static const uint8 *VVM_update_id(const bool CT_MultipleLoops, const uint8 *InsP
 					}
 					break;
 				case 3:
-					switch (Idx & 7) {
+					switch (Idx & 7)
+					{
 						case 0:		FreeTable[NumInstancesFreed + 0] = R1[LoopCount + 0];
 									FreeTable[NumInstancesFreed + 1] = R1[LoopCount + 1];
 									FreeTable[NumInstancesFreed + 2] = R1[LoopCount + 2];
@@ -1582,7 +1383,8 @@ static const uint8 *VVM_update_id(const bool CT_MultipleLoops, const uint8 *InsP
 	if (MaxID != -1)
 	{
 		int SanityCount = 0;
-		do {
+		do
+		{
 			int OldMaxID = FPlatformAtomics::AtomicRead(DataSet->MaxUsedID);
 			if (MaxID <= OldMaxID)
 			{
@@ -1641,22 +1443,14 @@ const uint8 *VVM_external_func_call(const bool CT_MultipleLoops, const uint8 *In
 {
 	int FnIdx = (int)*(uint16 *)(InsPtr);
 	FVectorVMExtFunctionData *ExtFnData = ExecCtx->VVMState->ExtFunctionTable + FnIdx;
-#if VECTORVM_DEBUG_PRINTF
-	printf("\tFnIdx: %d, # Inputs: %d, #Outputs: %d\n\t", FnIdx, ExtFnData->NumInputs, ExtFnData->NumOutputs);
-	for (int i = 0; i < ExtFnData->NumInputs + ExtFnData->NumOutputs; ++i) {
-		uint16 AbsRegIdx;
-		int RegType = VVMGetRegisterType(ExecCtx->VVMState, (((uint16 *)InsPtr) + 1)[i], &AbsRegIdx);
-		VECTORVM_PRINTF("%c%d, ", VVM_RT_CHAR[RegType], AbsRegIdx);
-	}
-	VECTORVM_PRINT_NEW_LINE();
-#endif //VECTORVM_DEBUG_PRINTF
 
 	{
 		check(*InsPtr < ExecCtx->VVMState->NumExtFunctions);
 		check((uint32)(ExtFnData->NumInputs + ExtFnData->NumOutputs) <= ExecCtx->VVMState->MaxExtFnRegisters);
 		const uint16 *RegIndices      = ((uint16 *)InsPtr) + 1;
 		uint32 DummyRegCount = 0;
-		for (int i = 0; i < ExtFnData->NumInputs + ExtFnData->NumOutputs; ++i) {
+		for (int i = 0; i < ExtFnData->NumInputs + ExtFnData->NumOutputs; ++i)
+		{
 			if (RegIndices[i] != 0xFFFF)
 			{
 				BatchState->ChunkLocalData.ExtFnDecodedReg.RegData[i] = (uint32 *)BatchState->RegPtrTable[RegIndices[i]];
@@ -1670,7 +1464,7 @@ const uint8 *VVM_external_func_call(const bool CT_MultipleLoops, const uint8 *In
 		}
 		check(DummyRegCount <= ExecCtx->VVMState->NumDummyRegsRequired);
 
-		FVectorVMExternalFunctionContextExperimental ExtFnCtx;
+		FVectorVMExternalFunctionContext ExtFnCtx;
 
 		ExtFnCtx.RegisterData             = BatchState->ChunkLocalData.ExtFnDecodedReg.RegData;
 		ExtFnCtx.RegInc                   = BatchState->ChunkLocalData.ExtFnDecodedReg.RegInc;
@@ -1761,7 +1555,8 @@ VM_FORCEINLINE const uint8 *VVM_Dispatch_execFn2null_1null(const bool CT_Multipl
 	return fn(CT_MultipleLoops, InsPtr, BatchState, ExecCtx, NumLoops);
 }
 
-VM_FORCEINLINE const uint8 *VVM_Dispatch_execFn1f_1f(const bool CT_MultipleLoops, const uint8 *InsPtr, FVectorVMBatchState *BatchState, FVectorVMExecContext *ExecCtx, VVMFn_1f fn, int NumLoops) {
+VM_FORCEINLINE const uint8 *VVM_Dispatch_execFn1f_1f(const bool CT_MultipleLoops, const uint8 *InsPtr, FVectorVMBatchState *BatchState, FVectorVMExecContext *ExecCtx, VVMFn_1f fn, int NumLoops)
+{
 	uint16 *RegIndices = (uint16 *)InsPtr;
 	uint8 *P0 = BatchState->RegPtrTable[RegIndices[0]];
 	uint8 *P1 = BatchState->RegPtrTable[RegIndices[1]];
@@ -2301,21 +2096,9 @@ static const void* jmp_tbl[] = {
 };
 #else
 #define VVM_OP_START    switch ((EVectorVMOp)InsPtr[-1])
-#if VECTORVM_DEBUG_PRINTF
-#define VVM_OP_CASE(op)	case EVectorVMOp::op: VECTORVM_PRINTF("%d, %s", DbgPfInsCount++, VVM_OP_NAMES_EXP[InsPtr[-1]]);
-#else
 #define VVM_OP_CASE(op)	case EVectorVMOp::op:
-#endif
 #define VVM_OP_NEXT     break
 #endif
-
-#if VECTORVM_DEBUG_PRINTF
-static const char *VVM_OP_NAMES_EXP[] = {
-#	define VVM_OP_XM(OpCode, ...) #OpCode,
-	VVM_OP_XM_LIST
-#	undef VVM_OP_XM
-};
-#endif //VECTORVM_DEBUG_PRINTF
 
 static void SetBatchPointersForCorrectChunkOffsets(FVectorVMExecContext *ExecCtx, FVectorVMBatchState *BatchState)
 {
@@ -2359,9 +2142,6 @@ static void ExecChunkSingleLoop(FVectorVMExecContext *ExecCtx, FVectorVMBatchSta
 	const uint8 *InsPtr        = ExecCtx->VVMState->Bytecode + 1;
 	const uint8 *InsPtrEnd     = InsPtr + ExecCtx->VVMState->NumBytecodeBytes;
 
-#	if VECTORVM_DEBUG_PRINTF
-	int DbgPfInsCount = 0;
-#	endif //VECTORVM_DEBUG_PRINTF
 	for (;;)
 	{
 		VVM_OP_START
@@ -2382,9 +2162,6 @@ static void ExecChunkMultipleLoops(FVectorVMExecContext *ExecCtx, FVectorVMBatch
 	const uint8 *InsPtr        = ExecCtx->VVMState->Bytecode + 1;
 	const uint8 *InsPtrEnd     = InsPtr + ExecCtx->VVMState->NumBytecodeBytes;
 
-#	if VECTORVM_DEBUG_PRINTF
-	int DbgPfInsCount = 0;
-#	endif //VECTORVM_DEBUG_PRINTF
 	for (;;)
 	{
 		VVM_OP_START
@@ -2404,23 +2181,28 @@ static void ExecChunkMultipleLoops(FVectorVMExecContext *ExecCtx, FVectorVMBatch
 
 void ExecVectorVMState(FVectorVMExecContext *ExecCtx)
 {
-	if (ExecCtx->ExtFunctionTable.Num() != ExecCtx->VVMState->NumExtFunctions) {
+	if (ExecCtx->ExtFunctionTable.Num() != ExecCtx->VVMState->NumExtFunctions)
+	{
 		return;
 	}
-	for (uint32 i = 0; i < ExecCtx->VVMState->NumExtFunctions; ++i) {
+	for (uint32 i = 0; i < ExecCtx->VVMState->NumExtFunctions; ++i)
+	{
 		ExecCtx->VVMState->ExtFunctionTable[i].Function = ExecCtx->ExtFunctionTable[i];
 	}
-	for (uint32 i = 0; i < ExecCtx->VVMState->MaxOutputDataSet; ++i) {
+	for (uint32 i = 0; i < ExecCtx->VVMState->MaxOutputDataSet; ++i)
+	{
 		ExecCtx->VVMState->NumOutputPerDataSet[i] = 0;
 	}
 
 	//cache the mappings from niagara data buffers to internal minimized set
-	if (!(ExecCtx->VVMState->Flags & VVMFlag_DataMapCacheSetup)) {
+	if (!(ExecCtx->VVMState->Flags & VVMFlag_DataMapCacheSetup))
+	{
 		VVMBuildMapTableCaches(ExecCtx);
 		ExecCtx->VVMState->Flags |= VVMFlag_DataMapCacheSetup;
 	}
 
-	for (uint32 i = 0; i < ExecCtx->VVMState->NumConstBuffers; ++i) {
+	for (uint32 i = 0; i < ExecCtx->VVMState->NumConstBuffers; ++i)
+	{
 		ExecCtx->VVMState->ConstantBuffers[i].i = VectorIntSet1(((uint32 *)ExecCtx->ConstantTableData[ExecCtx->VVMState->ConstMapCacheIdx[i]])[ExecCtx->VVMState->ConstMapCacheSrc[i]]);
 	}
 
@@ -2479,7 +2261,8 @@ void ExecVectorVMState(FVectorVMExecContext *ExecCtx)
 	}
 
 	{
-		if (ExecCtx->VVMState->Bytecode == nullptr) {
+		if (ExecCtx->VVMState->Bytecode == nullptr)
+		{
 			return;
 		}
 		FVectorVMBatchState *BatchState = (FVectorVMBatchState *)FMemory::Malloc(ExecCtx->VVMState->BatchOverheadSize + ExecCtx->Internal.PerBatchRegisterDataBytesRequired);
@@ -2525,6 +2308,122 @@ void ExecVectorVMState(FVectorVMExecContext *ExecCtx)
 	}
 }
 
+FVectorVMState* AllocVectorVMState(TConstArrayView<uint8> ContextData)
+{
+	if (ContextData.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	FVectorVMRuntimeContext RuntimeContext;
+
+	VectorVM::Bridge::ThawRuntimeContext(ContextData, RuntimeContext);
+
+	//compute the number of overhead bytes for this VVM State
+	uint32 ConstBufferOffset = VVM_ALIGN_32(sizeof(FVectorVMState));
+
+	size_t ConstantBufferNumBytes = VVM_PTR_ALIGN(VVM_REG_SIZE * (RuntimeContext.NumConstsRemapped + RuntimeContext.NumNoAdvanceInputs));
+	size_t ExtFnTableNumBytes = VVM_PTR_ALIGN(sizeof(FVectorVMExtFunctionData) * (RuntimeContext.MaxExtFnUsed + 1));
+	size_t OutputPerDataSetNumBytes = VVM_PTR_ALIGN(sizeof(int32) * RuntimeContext.MaxOutputDataSet);
+	size_t ConstMapCacheNumBytes = VVM_PTR_ALIGN((sizeof(uint8) + sizeof(uint16)) * RuntimeContext.NumConstsRemapped);
+	size_t InputMapCacheNumBytes = VVM_PTR_ALIGN((sizeof(uint8) + sizeof(uint16)) * RuntimeContext.NumInputsRemapped);
+	size_t VVMStateTotalNumBytes = ConstBufferOffset + ConstantBufferNumBytes + ExtFnTableNumBytes + OutputPerDataSetNumBytes + ConstMapCacheNumBytes + InputMapCacheNumBytes;
+
+	uint8* StatePtr = (uint8*)FMemory::Malloc(VVMStateTotalNumBytes, 16);
+	if (StatePtr == nullptr)
+	{
+		return nullptr;
+	}
+
+	FVectorVMState* VVMState = (FVectorVMState*)StatePtr;
+	VVMState->TotalNumBytes = (uint32)VVMStateTotalNumBytes;
+
+	{ //setup the pointers that are allocated in conjunction with the VVMState
+		uint32 ExtFnTableOffset = (uint32)(ConstBufferOffset + ConstantBufferNumBytes);
+		uint32 OutputPerDataSetOffset = (uint32)(ExtFnTableOffset + ExtFnTableNumBytes);
+		uint32 ConstMapCacheOffset = (uint32)(OutputPerDataSetOffset + OutputPerDataSetNumBytes);
+		uint32 InputMapCacheOffset = (uint32)(ConstMapCacheOffset + ConstMapCacheNumBytes);
+
+		VVMState->ConstantBuffers = (FVecReg*)(StatePtr + ConstBufferOffset);
+		VVMState->ExtFunctionTable = (FVectorVMExtFunctionData*)(StatePtr + ExtFnTableOffset);
+		VVMState->NumOutputPerDataSet = (int32*)(StatePtr + OutputPerDataSetOffset);
+		VVMState->ConstMapCacheIdx = (uint8*)(StatePtr + ConstMapCacheOffset);
+		VVMState->InputMapCacheIdx = (uint8*)(StatePtr + InputMapCacheOffset);
+		VVMState->ConstMapCacheSrc = (uint16*)(VVMState->ConstMapCacheIdx + RuntimeContext.NumConstsRemapped);
+		VVMState->InputMapCacheSrc = (uint16*)(VVMState->InputMapCacheIdx + RuntimeContext.NumInputsRemapped);
+
+		check((size_t)((uint8*)VVMState->InputMapCacheSrc - StatePtr) + sizeof(uint16) * RuntimeContext.NumInputsRemapped <= VVMStateTotalNumBytes);
+
+		VVMState->NumInstancesExecCached = 0;
+		for (uint32 i = 0; i < RuntimeContext.NumExtFns; ++i)
+		{
+			VVMState->ExtFunctionTable[i].Function = nullptr;
+			VVMState->ExtFunctionTable[i].NumInputs = RuntimeContext.ExtFnTable[i].NumInputs;
+			VVMState->ExtFunctionTable[i].NumOutputs = RuntimeContext.ExtFnTable[i].NumOutputs;
+		}
+	}
+
+	{ //setup the pointers from the optimize context
+		VVMState->ConstRemapTable = RuntimeContext.ConstRemap[1];
+		VVMState->InputRemapTable = RuntimeContext.InputRemapTable;
+		VVMState->InputDataSetOffsets = RuntimeContext.InputDataSetOffsets;
+		VVMState->OutputRemapDataSetIdx = RuntimeContext.OutputRemapDataSetIdx;
+		VVMState->OutputRemapDataType = RuntimeContext.OutputRemapDataType;
+		VVMState->OutputRemapDst = RuntimeContext.OutputRemapDst;
+
+		VVMState->NumTempRegisters = RuntimeContext.NumTempRegisters;
+		VVMState->NumConstBuffers = RuntimeContext.NumConstsRemapped;
+		VVMState->NumInputBuffers = RuntimeContext.NumInputsRemapped;
+		VVMState->NumOutputsRemapped = RuntimeContext.NumOutputsRemapped;
+		VVMState->NumOutputBuffers = RuntimeContext.NumOutputInstructions;
+		VVMState->Bytecode = RuntimeContext.OutputBytecode;
+		VVMState->NumBytecodeBytes = RuntimeContext.NumBytecodeBytes;
+		VVMState->NumInputDataSets = RuntimeContext.NumInputDataSets;
+		VVMState->MaxOutputDataSet = RuntimeContext.MaxOutputDataSet;
+		VVMState->NumDummyRegsRequired = RuntimeContext.NumDummyRegsReq;
+		VVMState->Flags = RuntimeContext.Flags & ~VVMFlag_DataMapCacheSetup;
+		VVMState->OptimizerHashId = RuntimeContext.HashId;
+
+		VVMState->NumExtFunctions = RuntimeContext.NumExtFns;
+		VVMState->MaxExtFnRegisters = RuntimeContext.MaxExtFnRegisters;
+	}
+
+	{ //compute fixed batch size
+		const size_t NumPtrRegsInTable = VVMState->NumTempRegisters +
+			VVMState->NumConstBuffers +
+			VVMState->NumInputBuffers * 2 +
+			VVMState->NumOutputBuffers;
+
+		const size_t ChunkLocalDataOutputIdxNumBytes = sizeof(uint32) * VVMState->MaxOutputDataSet;
+		const size_t ChunkLocalNumOutputNumBytes = sizeof(uint32) * VVMState->MaxOutputDataSet;
+		const size_t ChunkLocalOutputMaskIdxNumBytes = sizeof(uint8*) * VVMState->MaxOutputDataSet;
+		const size_t ChunkLocalNumExtFnDecodeRegNumBytes = (sizeof(FVecReg*) + sizeof(uint8)) * VVMState->MaxExtFnRegisters + VVM_REG_SIZE * VVMState->NumDummyRegsRequired;
+		const size_t RegPtrTableNumBytes = (sizeof(uint32*) + sizeof(uint8)) * NumPtrRegsInTable;
+		const size_t BatchOverheadSize = VVM_ALIGN_64(sizeof(FVectorVMBatchState)) +
+			ChunkLocalDataOutputIdxNumBytes +
+			ChunkLocalNumOutputNumBytes +
+			ChunkLocalOutputMaskIdxNumBytes +
+			ChunkLocalNumExtFnDecodeRegNumBytes +
+			RegPtrTableNumBytes +
+			VVM_CHUNK_FIXED_OVERHEAD_SIZE;
+
+		VVMState->BatchOverheadSize = (uint32)BatchOverheadSize;
+		VVMState->ChunkLocalDataOutputIdxNumBytes = (uint32)ChunkLocalDataOutputIdxNumBytes;
+		VVMState->ChunkLocalNumOutputNumBytes = (uint32)ChunkLocalNumOutputNumBytes;
+		VVMState->ChunkLocalOutputMaskIdxNumBytes = (uint32)ChunkLocalOutputMaskIdxNumBytes;
+	}
+
+	return VVMState;
+}
+
+void FreeVectorVMState(FVectorVMState* VVMState)
+{
+	if (VVMState != nullptr)
+	{
+		FMemory::Free(VVMState);
+	}
+}
+
 #undef VVM_MIN
 #undef VVM_MAX
 #undef VVM_CLAMP
@@ -2540,31 +2439,5 @@ void ExecVectorVMState(FVectorVMExecContext *ExecCtx)
 #undef VVM_m128Const
 #undef VVM_m128iConst
 
-uint16 VVMDbgGetRemappedInputIdx(FVectorVMState *VectorVMState, int InputRegisterIdx, int DataSetIdx, bool IntReg, uint16 *OptOutIdxInRegTable)
-{
-	//@TODO: implement
-	return 0xFFFF;
-}
 
-uint16 VVMDbgGetRemappedOutputIdx(FVectorVMState *VectorVMState, int OutputRegisterIdx, int DataSetIdx, bool IntReg, uint16 *OptOutIdxInRegTable)
-{
-	for (uint32 i = 0; i < VectorVMState->NumOutputBuffers; ++i) {
-		if (VectorVMState->OutputRemapDst[i]        == OutputRegisterIdx && 
-			VectorVMState->OutputRemapDataType[i]   == (uint16)IntReg &&
-			VectorVMState->OutputRemapDataSetIdx[i] == DataSetIdx)
-		{
-			if (OptOutIdxInRegTable) {
-				*OptOutIdxInRegTable = (uint16)(VectorVMState->NumTempRegisters + VectorVMState->NumConstBuffers + VectorVMState->NumInputBuffers * 2 + i);
-			}
-			return (uint16)i;
-		}
-	}
-	return 0xFFFF;
-}
-
-uint16 VVMDbgGetRemappedConstIdx(FVectorVMState *VectorVMState, int ConstTableIdx, int ConstBuffIdx, uint16 *OptOutIdxInRegTable)
-{
-	//@TODO: implement
-	return 0xFFFF;
-}
-
+} // VectorVM::Runtime

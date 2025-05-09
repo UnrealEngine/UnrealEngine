@@ -595,8 +595,6 @@ public:
 #endif
 
 	NIAGARA_API bool HasByteCode() const;
-
-	NIAGARA_API FVectorVMOptimizeContext BuildExperimentalContext() const;
 };
 
 struct FNiagaraGraphCachedDataBase

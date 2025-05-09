@@ -8,6 +8,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraFunctionLibrary.h"
+#include "VectorVMRuntime.h"
 
 DECLARE_CYCLE_STAT(TEXT("Register Setup"), STAT_NiagaraSimRegisterSetup, STATGROUP_Niagara);
 DECLARE_CYCLE_STAT(TEXT("Context Ticking"), STAT_NiagaraScriptExecContextTick, STATGROUP_Niagara);
@@ -45,7 +46,7 @@ FNiagaraScriptExecutionContextBase::FNiagaraScriptExecutionContextBase()
 
 FNiagaraScriptExecutionContextBase::~FNiagaraScriptExecutionContextBase()
 {
-	FreeVectorVMState(VectorVMState);
+	VectorVM::Runtime::FreeVectorVMState(VectorVMState);
 }
 
 bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* Instance, UNiagaraScript* InScript, ENiagaraSimTarget InTarget)
@@ -60,8 +61,7 @@ bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* Instance, 
 
 	HasInterpolationParameters = Script && Script->GetComputedVMCompilationId().HasInterpolatedParameters();
 
-	FVectorVMOptimizeContext OptimizeContext = Script->GetVMExecutableData().BuildExperimentalContext();
-	VectorVMState = AllocVectorVMState(&OptimizeContext);
+	VectorVMState = VectorVM::Runtime::AllocVectorVMState(Script->GetVMExecutableData().ExperimentalContextData);
 
 	//If the instance is null, aka a system script, we need to pre calculate whether we'll have pre/post ticks or not.
 	if(Instance == nullptr)
@@ -161,14 +161,14 @@ void FNiagaraScriptExecutionContextBase::CreateStatScopeData()
 	StatScopeData.Empty(StatScopeIDs.Num());
 	for (const TStatId& StatId : StatScopeIDs)
 	{
-		StatScopeData.Add(FStatScopeData(StatId));
+		StatScopeData.Add(VectorVM::FStatScopeData(StatId));
 	}
 }
 
 TMap<TStatIdData const*, float> FNiagaraScriptExecutionContextBase::ReportStats()
 {
 	// Process recorded times
-	for (FStatScopeData& ScopeData : StatScopeData)
+	for (VectorVM::FStatScopeData& ScopeData : StatScopeData)
 	{
 		uint64 ExecCycles = ScopeData.ExecutionCycleCount.exchange(0);
 		if (ExecCycles > 0)
@@ -239,7 +239,7 @@ bool FNiagaraScriptExecutionContextBase::ExecuteInternal(uint32 NumInstances, co
 #if STATS
 	const uint64 ExecutionStartCycles = FPlatformTime::Cycles64();
 #endif
-	FVectorVMExecContext ExecCtx;
+	VectorVM::Runtime::FVectorVMExecContext ExecCtx;
 	ExecCtx.VVMState               = VectorVMState;
 	ExecCtx.DataSets               = DataSetMetaTable;
 	ExecCtx.ExtFunctionTable       = FunctionTable;
@@ -251,12 +251,12 @@ bool FNiagaraScriptExecutionContextBase::ExecuteInternal(uint32 NumInstances, co
 
 	if (VectorVMState)
 	{
-		ExecVectorVMState(&ExecCtx);
+		VectorVM::Runtime::ExecVectorVMState(&ExecCtx);
 	}
 
 #if STATS
 	// We fill them all out as this makes sure the UI can pickup the appropriate scope
-	for (FStatScopeData& StatScope : StatScopeData)
+	for (VectorVM::FStatScopeData& StatScope : StatScopeData)
 	{
 		StatScope.ExecutionCycleCount += FPlatformTime::Cycles64() - ExecutionStartCycles;
 	}
@@ -450,7 +450,7 @@ void FNiagaraScriptExecutionContextBase::PostTick()
 }
 
 //////////////////////////////////////////////////////////////////////////
-static void PerInsFn(FVectorVMExternalFunctionContext& ParentContext, FVectorVMExternalFunctionContextExperimental& PerInsFnContext, TArray<FNiagaraSystemInstance*>** SystemInstances, ENiagaraSystemSimulationScript ScriptType, int32 PerInstFunctionIndex, int32 UserPtrIdx)
+static void PerInsFn(FVectorVMExternalFunctionContext& ParentContext, FVectorVMExternalFunctionContext& PerInsFnContext, TArray<FNiagaraSystemInstance*>** SystemInstances, ENiagaraSystemSimulationScript ScriptType, int32 PerInstFunctionIndex, int32 UserPtrIdx)
 {
 	check(PerInsFnContext.DataSets.Num() > 0);
 	check(SystemInstances);

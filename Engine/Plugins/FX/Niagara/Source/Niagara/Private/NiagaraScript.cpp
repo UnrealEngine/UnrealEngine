@@ -437,21 +437,6 @@ FVersionedNiagaraScriptData::FVersionedNiagaraScriptData()
 }
 #endif
 
-FVectorVMOptimizeContext FNiagaraVMExecutableData::BuildExperimentalContext() const
-{
-	FVectorVMOptimizeContext Context;
-	if (ExperimentalContextData.Num())
-	{
-		ReinterpretVectorVMOptimizeContextData(ExperimentalContextData, Context);
-	}
-	else
-	{
-		FMemory::Memzero(Context);
-	}
-
-	return Context;
-}
-
 bool FNiagaraVMExecutableData::HasByteCode() const
 {
 	return !ExperimentalContextData.IsEmpty();

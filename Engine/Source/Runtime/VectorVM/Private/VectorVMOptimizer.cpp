@@ -1,201 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VectorVMOptimizer.h"
+
 #include "CoreTypes.h"
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
 #include "VectorVM.h"
-#include "VectorVMExperimental.h"
+#include "VectorVMEditor.h"
+#include "VectorVMRuntime.h"
+#include "VectorVMTypes.h"
 
-namespace VectorVMSerializationHelper
+namespace VectorVM::Optimizer
 {
 
-struct FRuntimeContextData
+void* VVMDefaultRealloc(void* Ptr, size_t NumBytes, const char* Filename, int LineNumber)
 {
-	FRuntimeContextData(const FVectorVMOptimizeContext& Context)
-	: NumBytecodeBytes(Context.NumBytecodeBytes)
-	, MaxOutputDataSet(Context.MaxOutputDataSet)
-	, NumConstsAlloced(Context.NumConstsAlloced)
-	, NumTempRegisters(Context.NumTempRegisters)
-	, NumConstsRemapped(Context.NumConstsRemapped)
-	, NumInputsRemapped(Context.NumInputsRemapped)
-	, NumNoAdvanceInputs(Context.NumNoAdvanceInputs)
-	, NumInputDataSets(Context.NumInputDataSets)
-	, NumOutputsRemapped(Context.NumOutputsRemapped)
-	, NumOutputInstructions(Context.NumOutputInstructions)
-	, NumExtFns(Context.NumExtFns)
-	, MaxExtFnRegisters(Context.MaxExtFnRegisters)
-	, NumDummyRegsReq(Context.NumDummyRegsReq)
-	, MaxExtFnUsed(Context.MaxExtFnUsed)
-	, Flags(Context.Flags)
-	, HashId(Context.HashId)
-	{}
-
-	FRuntimeContextData(TConstArrayView<uint8> ContextData)
-	{
-		FMemoryReaderView Ar(ContextData);
-		Ar << *this;
-	}
-
-	void CopyToContext(FVectorVMOptimizeContext& Context) const
-	{
-		Context.NumBytecodeBytes = NumBytecodeBytes;
-		Context.MaxOutputDataSet = MaxOutputDataSet;
-		Context.NumConstsAlloced = NumConstsAlloced;
-		Context.NumTempRegisters = NumTempRegisters;
-		Context.NumConstsRemapped = NumConstsRemapped;
-		Context.NumInputsRemapped = NumInputsRemapped;
-		Context.NumNoAdvanceInputs = NumNoAdvanceInputs;
-		Context.NumInputDataSets = NumInputDataSets;
-		Context.NumOutputsRemapped = NumOutputsRemapped;
-		Context.NumOutputInstructions = NumOutputInstructions;
-		Context.NumExtFns = NumExtFns;
-		Context.MaxExtFnRegisters = MaxExtFnRegisters;
-		Context.NumDummyRegsReq = NumDummyRegsReq;
-		Context.MaxExtFnUsed = MaxExtFnUsed;
-		Context.Flags = Flags;
-		Context.HashId = HashId;
-	}
-
-	friend FArchive& operator<<(FArchive& Ar, FRuntimeContextData& ContextInfo);
-
-	uint32 NumBytecodeBytes;
-	uint32 MaxOutputDataSet;
-	uint16 NumConstsAlloced;
-	uint32 NumTempRegisters;
-	uint16 NumConstsRemapped;
-	uint16 NumInputsRemapped;
-	uint16 NumNoAdvanceInputs;
-	uint16 NumInputDataSets;
-	uint16 NumOutputsRemapped;
-	uint16 NumOutputInstructions;
-	uint32 NumExtFns;
-	uint32 MaxExtFnRegisters;
-	uint32 NumDummyRegsReq;
-	int32 MaxExtFnUsed;
-	uint32 Flags;
-	uint64 HashId;
-};
-
-FArchive& operator<<(FArchive& Ar, FRuntimeContextData& ContextInfo)
-{
-	Ar << ContextInfo.NumBytecodeBytes;
-	Ar << ContextInfo.MaxOutputDataSet;
-	Ar << ContextInfo.NumConstsAlloced;
-	Ar << ContextInfo.NumTempRegisters;
-	Ar << ContextInfo.NumConstsRemapped;
-	Ar << ContextInfo.NumInputsRemapped;
-	Ar << ContextInfo.NumNoAdvanceInputs;
-	Ar << ContextInfo.NumInputDataSets;
-	Ar << ContextInfo.NumOutputsRemapped;
-	Ar << ContextInfo.NumOutputInstructions;
-	Ar << ContextInfo.NumExtFns;
-	Ar << ContextInfo.MaxExtFnRegisters;
-	Ar << ContextInfo.NumDummyRegsReq;
-	Ar << ContextInfo.MaxExtFnUsed;
-	Ar << ContextInfo.Flags;
-	Ar << ContextInfo.HashId;
-
-	return Ar;
+	return FMemory::Realloc(Ptr, NumBytes);
 }
 
-struct FContextInfoLayout
+void VVMDefaultFree(void* Ptr, const char* Filename, int LineNumber)
 {
-	FContextInfoLayout(const FRuntimeContextData& Context)
-		: PropertySize(sizeof(Context))
-		, BytecodeSize(Context.NumBytecodeBytes)
-		, ConstRemapSize(Context.NumConstsRemapped * sizeof(uint16))
-		, InputRemapSize(Context.NumInputsRemapped * sizeof(uint16))
-		, InputDataSetOffsetsSize(Context.NumInputDataSets * 8 * sizeof(uint16))
-		, OutputRemapDataSetIdxSize(Context.NumOutputsRemapped * sizeof(uint8))
-		, OutputRemapDataTypeSize(Context.NumOutputsRemapped * sizeof(uint16))
-		, OutputRemapDstSize(Context.NumOutputsRemapped * sizeof(uint16))
-		, ExtFnSize(Context.NumExtFns * sizeof(FVectorVMExtFunctionData))
-		, PropertyOffset(0)
-		, BytecodeOffset(Align(PropertyOffset + PropertySize, 16))
-		, ConstRemapOffset(Align(BytecodeOffset + BytecodeSize, 16))
-		, InputRemapOffset(Align(ConstRemapOffset + ConstRemapSize, 16))
-		, InputDataSetOffsetsOffset(Align(InputRemapOffset + InputRemapSize, 16))
-		, OutputRemapDataSetIdxOffset(Align(InputDataSetOffsetsOffset + InputDataSetOffsetsSize, 16))
-		, OutputRemapDataTypeOffset(Align(OutputRemapDataSetIdxOffset + OutputRemapDataSetIdxSize, 16))
-		, OutputRemapDstOffset(Align(OutputRemapDataTypeOffset + OutputRemapDataTypeSize, 16))
-		, ExtFnOffset(Align(OutputRemapDstOffset + OutputRemapDstSize, 16))
-		, TotalSize(Align(ExtFnOffset + ExtFnSize, 16))
-	{
-	}
-
-	const uint32 PropertySize;
-	const uint32 BytecodeSize;
-	const uint32 ConstRemapSize;
-	const uint32 InputRemapSize;
-	const uint32 InputDataSetOffsetsSize;
-	const uint32 OutputRemapDataSetIdxSize;
-	const uint32 OutputRemapDataTypeSize;
-	const uint32 OutputRemapDstSize;
-	const uint32 ExtFnSize;
-
-	const size_t PropertyOffset;
-	const size_t BytecodeOffset;
-	const size_t ConstRemapOffset;
-	const size_t InputRemapOffset;
-	const size_t InputDataSetOffsetsOffset;
-	const size_t OutputRemapDataSetIdxOffset;
-	const size_t OutputRemapDataTypeOffset;
-	const size_t OutputRemapDstOffset;
-	const size_t ExtFnOffset;
-	const size_t TotalSize;
-};
-
-#if WITH_EDITORONLY_DATA
-void FreezeContext(const FVectorVMOptimizeContext& Context, TArray<uint8>& ContextData)
-{
-	FRuntimeContextData RuntimeData(Context);
-	FContextInfoLayout Layout(RuntimeData);
-
-	ContextData.SetNumZeroed(Layout.TotalSize);
-	uint8* BufferData = ContextData.GetData();
-
-	FMemoryWriter Ar(ContextData);
-	Ar << RuntimeData;
-
-	FMemory::Memcpy(BufferData + Layout.BytecodeOffset, Context.OutputBytecode, Layout.BytecodeSize);
-	FMemory::Memcpy(BufferData + Layout.ConstRemapOffset, Context.ConstRemap[1], Layout.ConstRemapSize);
-	FMemory::Memcpy(BufferData + Layout.InputRemapOffset, Context.InputRemapTable, Layout.InputRemapSize);
-	FMemory::Memcpy(BufferData + Layout.InputDataSetOffsetsOffset, Context.InputDataSetOffsets, Layout.InputDataSetOffsetsSize);
-	FMemory::Memcpy(BufferData + Layout.OutputRemapDataSetIdxOffset, Context.OutputRemapDataSetIdx, Layout.OutputRemapDataSetIdxSize);
-	FMemory::Memcpy(BufferData + Layout.OutputRemapDataTypeOffset, Context.OutputRemapDataType, Layout.OutputRemapDataTypeSize);
-	FMemory::Memcpy(BufferData + Layout.OutputRemapDstOffset, Context.OutputRemapDst, Layout.OutputRemapDstSize);
-	FMemory::Memcpy(BufferData + Layout.ExtFnOffset, Context.ExtFnTable, Layout.ExtFnSize);
-
-	// external function pointers
-	FVectorVMExtFunctionData* ExtFunctionTable = reinterpret_cast<FVectorVMExtFunctionData*>(BufferData + Layout.ExtFnOffset);
-	for (uint32 ExtFunctionIt = 0; ExtFunctionIt < Context.NumExtFns; ++ExtFunctionIt)
-	{
-		ExtFunctionTable[ExtFunctionIt].Function = nullptr;
-	}
-
+	return FMemory::Free(Ptr);
 }
-#endif // WITH_EDITORONLY_DATA
-
-void ThawContext(TConstArrayView<uint8> ContextData, FVectorVMOptimizeContext& Context)
-{
-	FMemory::Memzero(Context);
-
-	FRuntimeContextData RuntimeData(ContextData);
-
-	VectorVMSerializationHelper::FContextInfoLayout Layout(RuntimeData);
-
-	RuntimeData.CopyToContext(Context);
-	const uint8* BufferData = ContextData.GetData();
-	Context.OutputBytecode = const_cast<uint8*>(reinterpret_cast<const uint8*>(BufferData + Layout.BytecodeOffset));
-	Context.ConstRemap[1] = const_cast<uint16*>(reinterpret_cast<const uint16*>(BufferData + Layout.ConstRemapOffset));
-	Context.InputRemapTable = const_cast<uint16*>(reinterpret_cast<const uint16*>(BufferData + Layout.InputRemapOffset));
-	Context.InputDataSetOffsets = const_cast<uint16*>(reinterpret_cast<const uint16*>(BufferData + Layout.InputDataSetOffsetsOffset));
-	Context.OutputRemapDataSetIdx = const_cast<uint8*>(reinterpret_cast<const uint8*>(BufferData + Layout.OutputRemapDataSetIdxOffset));
-	Context.OutputRemapDataType = const_cast<uint16*>(reinterpret_cast<const uint16*>(BufferData + Layout.OutputRemapDataTypeOffset));
-	Context.OutputRemapDst = const_cast<uint16*>(reinterpret_cast<const uint16*>(BufferData + Layout.OutputRemapDstOffset));
-	Context.ExtFnTable = const_cast<FVectorVMExtFunctionData*>(reinterpret_cast<const FVectorVMExtFunctionData*>(BufferData + Layout.ExtFnOffset));
-}
-
-};
 
 #if WITH_EDITORONLY_DATA
 
@@ -203,13 +27,15 @@ void *VVMDefaultRealloc(void *Ptr, size_t NumBytes, const char *Filename, int Li
 void VVMDefaultFree(void *Ptr, const char *Filename, int LineNumber);
 
 
-struct VVMIOReg {
+struct VVMIOReg
+{
 	union
 	{
 		FVectorVMOptimizeInstruction *InputIns;    //this is safe to keep as a pointer because no re-ordering happens after this
 		FVectorVMOptimizeInstruction *OutputIns;   //this is safe to keep as a pointer because no re-ordering happens after this
 	};
-	static int SortOutputReg_Fn(const void *a, const void *b) {
+	static int SortOutputReg_Fn(const void *a, const void *b)
+	{
 		VVMIOReg *R0 = (VVMIOReg *)a;
 		VVMIOReg *R1 = (VVMIOReg *)b;
 				
@@ -228,7 +54,8 @@ struct VVMIOReg {
 		check(V1 < (1 << 30));
 		return (int)V0 - (int)V1;
 	}
-	static int SortInputReg_Fn(const void *a, const void *b) {
+	static int SortInputReg_Fn(const void *a, const void *b)
+	{
 		VVMIOReg *R0 = (VVMIOReg *)a;
 		VVMIOReg *R1 = (VVMIOReg *)b;
 				
@@ -249,7 +76,7 @@ struct VVMIOReg {
 };
 
 
-static void VectorVMFreeOptimizerIntermediateData(FVectorVMOptimizeContext *OptContext)
+static void VectorVMFreeOptimizerIntermediateData(FVectorVMOptimizerContext *OptContext)
 {
 	if (OptContext->Init.FreeFn)
 	{
@@ -268,10 +95,7 @@ static void VectorVMFreeOptimizerIntermediateData(FVectorVMOptimizeContext *OptC
 	}
 }
 
-namespace VectorVMScriptStringHelper
-{
-
-static void GenerateConstantTableString(const FVectorVMOptimizeContext& Context, FString& OpsConstantTable)
+static void GenerateConstantTableString(const FVectorVMOptimizerContext& Context, FString& OpsConstantTable)
 {
 	// todo - implement a string of the form:
 	// 0 | Engine_WorldDeltaTime
@@ -283,7 +107,7 @@ static void GenerateConstantTableString(const FVectorVMOptimizeContext& Context,
 // todo - note that this is just an initial implementation that needs to be revisited to confirm that it's actually
 // closely matching the byte that will be run.  In particular the register representations when aliasing output
 // buffers seems confusing.
-static bool GenerateInstructionString(const FVectorVMOptimizeContext& Context, uint32 InstrIndex, FString& InstructionString)
+static bool GenerateInstructionString(const FVectorVMOptimizerContext& Context, uint32 InstrIndex, FString& InstructionString)
 {
 	const FVectorVMOptimizeInstruction& Instruction = Context.Intermediate.Instructions[InstrIndex];
 
@@ -393,12 +217,8 @@ static bool GenerateInstructionString(const FVectorVMOptimizeContext& Context, u
 	return Instruction.InsMergedIdx == INDEX_NONE;
 }
 
-}; // VectorVMScriptStringHelper
-
-void GenerateHumanReadableVectorVMScript(const FVectorVMOptimizeContext& Context, FString& VMScript)
+void GenerateHumanReadableScript(const FVectorVMOptimizerContext& Context, FString& VMScript)
 {
-	using namespace VectorVMScriptStringHelper;
-
 	FString OpsConstantTable;
 	GenerateConstantTableString(Context, OpsConstantTable);
 
@@ -432,16 +252,16 @@ void GenerateHumanReadableVectorVMScript(const FVectorVMOptimizeContext& Context
 	VMScript += TEXT("-------------------------------\n");
 }
 
-void FreeVectorVMOptimizeContext(FVectorVMOptimizeContext *OptContext)
+void FreeVectorVMOptimizeContext(FVectorVMOptimizerContext *OptContext)
 {
 	//save init data
-	VectorVMReallocFn *ReallocFn  = OptContext->Init.ReallocFn;
-	VectorVMFreeFn    *FreeFn     = OptContext->Init.FreeFn;
+	VectorVMReallocFn* ReallocFn  = OptContext->Init.ReallocFn;
+	VectorVMFreeFn*    FreeFn     = OptContext->Init.FreeFn;
 	const char *       ScriptName = OptContext->Init.ScriptName;
 	//save error data
 	uint32 ErrorFlags                              = OptContext->Error.Flags;
 	uint32 ErrorLine                               = OptContext->Error.Line;
-	VectorVMOptimizeErrorCallback *ErrorCallbackFn = OptContext->Error.CallbackFn;
+	VectorVMOptimizerErrorCallback* ErrorCallbackFn = OptContext->Error.CallbackFn;
 	//save Hash Data
 	uint64 HashId = OptContext->HashId;
 	//free and zero everything
@@ -470,7 +290,7 @@ void FreeVectorVMOptimizeContext(FVectorVMOptimizeContext *OptContext)
 		check(OptContext->ExtFnTable            == nullptr);
 	}
 	VectorVMFreeOptimizerIntermediateData(OptContext);
-	FMemory::Memset(OptContext, 0, sizeof(FVectorVMOptimizeContext));
+	FMemory::Memset(OptContext, 0, sizeof(FVectorVMOptimizerContext));
 	//restore init data
 	OptContext->Init.ReallocFn   = ReallocFn;
 	OptContext->Init.FreeFn      = FreeFn;
@@ -480,10 +300,10 @@ void FreeVectorVMOptimizeContext(FVectorVMOptimizeContext *OptContext)
 	OptContext->Error.Line       = ErrorLine;
 	OptContext->Error.CallbackFn = ErrorCallbackFn;
 	//restore hash data
-	OptContext->HashId           = HashId;
+	OptContext->HashId   = HashId;
 }
 
-static uint32 VectorVMOptimizerSetError_(FVectorVMOptimizeContext *OptContext, uint32 Flags, uint32 LineNum)
+static uint32 VectorVMOptimizerSetError_(FVectorVMOptimizerContext* OptContext, uint32 Flags, uint32 LineNum)
 {
 	OptContext->Error.Line = LineNum;
 	if (OptContext->Error.CallbackFn)
@@ -504,7 +324,7 @@ static uint32 VectorVMOptimizerSetError_(FVectorVMOptimizeContext *OptContext, u
 
 #define VectorVMOptimizerSetError(Context, Flags)   VectorVMOptimizerSetError_(Context, Flags, __LINE__)
 
-static uint16 VectorVMOptimizeRemapConst(FVectorVMOptimizeContext *OptContext, uint16 ConstIdx)
+static uint16 VectorVMOptimizeRemapConst(FVectorVMOptimizerContext* OptContext, uint16 ConstIdx)
 {
 	check((ConstIdx & 3) == 0);
 	ConstIdx >>= 2; //original VM uses byte indices, we use 32 bit indices
@@ -559,7 +379,7 @@ inline uint64 VVMOutputInsGetSortKey(uint16 *SSARegisters, FVectorVMOptimizeInst
 	return key;
 }
 
-static void VVMEnsureInstructionAlloced(FVectorVMOptimizeContext *OptContext, uint32 NumInstructions) {
+static void VVMEnsureInstructionAlloced(FVectorVMOptimizerContext* OptContext, uint32 NumInstructions) {
 	uint32 NewNumInstructionsAlloced = OptContext->Intermediate.NumInstructionsAlloced;
 	while (OptContext->Intermediate.NumRegistersUsed + NumInstructions >= NewNumInstructionsAlloced)
 	{
@@ -589,7 +409,7 @@ static void VVMEnsureInstructionAlloced(FVectorVMOptimizeContext *OptContext, ui
 	}
 }
 
-static FVectorVMOptimizeInstruction *VVMPushNewInstruction(FVectorVMOptimizeContext *OptContext, EVectorVMOp OpCode)
+static FVectorVMOptimizeInstruction *VVMPushNewInstruction(FVectorVMOptimizerContext* OptContext, EVectorVMOp OpCode)
 {
 	VVMEnsureInstructionAlloced(OptContext, 32);
 	FVectorVMOptimizeInstruction *Ins = OptContext->Intermediate.Instructions + OptContext->Intermediate.NumInstructions;
@@ -602,13 +422,14 @@ static FVectorVMOptimizeInstruction *VVMPushNewInstruction(FVectorVMOptimizeCont
 	Ins->RegPtrOffset       = OptContext->Intermediate.NumRegistersUsed;
 	Ins->NumInputRegisters  = 0;
 	Ins->NumOutputRegisters = 0;
-	if (Ins->OpCat == EVectorVMOpCategory::Output) {
+	if (Ins->OpCat == EVectorVMOpCategory::Output) 
+	{
 		Ins->Output.MergeIdx = -1;
 	}
 	return Ins;
 }
 
-static bool RegDupeCheck(FVectorVMOptimizeContext *OptContext, FVectorVMOptimizeInstruction *Ins0, int Ins0OutputRegIdx, FVectorVMOptimizeInstruction *Ins1, int FirstRegIdx, int LastRegIdx) {
+static bool RegDupeCheck(FVectorVMOptimizerContext* OptContext, FVectorVMOptimizeInstruction *Ins0, int Ins0OutputRegIdx, FVectorVMOptimizeInstruction *Ins1, int FirstRegIdx, int LastRegIdx) {
 	uint16 Ins0OutputSSA = OptContext->Intermediate.SSARegisterUsageBuffer[Ins0->RegPtrOffset + Ins0OutputRegIdx];
 
 	uint16 *SSA = OptContext->Intermediate.SSARegisterUsageBuffer + Ins1->RegPtrOffset;
@@ -630,7 +451,7 @@ static bool RegDupeCheck(FVectorVMOptimizeContext *OptContext, FVectorVMOptimize
 	return false;
 }
 
-static void VVMEnsureRegAlloced(FVectorVMOptimizeContext *OptContext, bool AllocSSA, uint32 *NumRegisterUsageAlloced, uint32 NumRegisters)
+static void VVMEnsureRegAlloced(FVectorVMOptimizerContext* OptContext, bool AllocSSA, uint32 *NumRegisterUsageAlloced, uint32 NumRegisters)
 {
 	uint32 NewNumRegisterUsageAlloced = *NumRegisterUsageAlloced;
 	while (OptContext->Intermediate.NumRegistersUsed + NumRegisters >= NewNumRegisterUsageAlloced)
@@ -661,13 +482,14 @@ static void VVMEnsureRegAlloced(FVectorVMOptimizeContext *OptContext, bool Alloc
 		}
 		OptContext->Intermediate.RegisterUsageBuffer = NewRegisters;
 		OptContext->Intermediate.RegisterUsageType   = NewRegType;
-		if (AllocSSA) {
+		if (AllocSSA)
+		{
 			OptContext->Intermediate.SSARegisterUsageBuffer = NewSSA;
 		}
 	}
 }
 
-static uint32 VVMPushRegUsage_(FVectorVMOptimizeContext *OptContext, FVectorVMOptimizeInstruction *Instruction, uint16 RegIdx, uint32 Type, uint32 IOFlag, uint32 *NumRegisterUsageAlloced)
+static uint32 VVMPushRegUsage_(FVectorVMOptimizerContext* OptContext, FVectorVMOptimizeInstruction *Instruction, uint16 RegIdx, uint32 Type, uint32 IOFlag, uint32 *NumRegisterUsageAlloced)
 {
 	if (Type == VVM_RT_CONST)
 	{
@@ -709,21 +531,31 @@ static int VVMRemoveAvailableOutput(uint16 *AvailableOutputs, int NumAvailableOu
 	return NumAvailableOutputs;
 }
 
-static void VVMOptWriteReg_(FVectorVMOptimizeContext *OptContext, uint16 Idx, uint16 *FinalTempRegRemap, uint8 *OptimizedBytecode, int NumOptimizedBytesWritten)
+static void VVMOptWriteReg_(FVectorVMOptimizerContext* OptContext, uint16 Idx, uint16 *FinalTempRegRemap, uint8 *OptimizedBytecode, int NumOptimizedBytesWritten)
 {
 	uint16 Reg = OptContext->Intermediate.RegisterUsageBuffer[Idx];
 	uint8 Type = OptContext->Intermediate.RegisterUsageType[Idx];
-	if (Reg == 0xFFFF || Type == VVM_RT_INVALID) { /* invalid reg */
+	if (Reg == 0xFFFF || Type == VVM_RT_INVALID)
+	{ /* invalid reg */
 		OptimizedBytecode[NumOptimizedBytesWritten + 0] = 0xFF;
 		OptimizedBytecode[NumOptimizedBytesWritten + 1] = 0xFF;
-	} else {
-		if (Type == VVM_RT_CONST) {
+	}
+	else
+	{
+		if (Type == VVM_RT_CONST)
+		{
 			Reg += OptContext->NumTempRegisters;
-		} else if (Type == VVM_RT_INPUT) {
+		}
+		else if (Type == VVM_RT_INPUT)
+		{
 			Reg += OptContext->NumTempRegisters + OptContext->NumConstsRemapped;
-		} else if (Type == VVM_RT_OUTPUT) {
+		}
+		else if (Type == VVM_RT_OUTPUT)
+		{
 			Reg += OptContext->NumTempRegisters + OptContext->NumConstsRemapped + OptContext->NumInputsRemapped * 2;
-		} else {
+		}
+		else
+		{
 			Reg = FinalTempRegRemap[Reg];
 		}
 		OptimizedBytecode[NumOptimizedBytesWritten + 0] = (uint8)(Reg & 0xFF);
@@ -731,7 +563,7 @@ static void VVMOptWriteReg_(FVectorVMOptimizeContext *OptContext, uint16 Idx, ui
 	}
 }
 
-static void VVMSetParentInstructionIndices(FVectorVMOptimizeContext *OptContext)
+static void VVMSetParentInstructionIndices(FVectorVMOptimizerContext* OptContext)
 {
 	for (int i = 0; i < (int)OptContext->Intermediate.NumInstructions; ++i)
 	{
@@ -747,18 +579,22 @@ static void VVMSetParentInstructionIndices(FVectorVMOptimizeContext *OptContext)
 	}
 }
 
-static bool VVMIsInstructionDependentOnInstruction(FVectorVMOptimizeContext *OptContext, FVectorVMOptimizeInstruction *Ins, uint16 *InstructionIdxStack, int DependentIdx) {
+static bool VVMIsInstructionDependentOnInstruction(FVectorVMOptimizerContext* OptContext, FVectorVMOptimizeInstruction *Ins, uint16 *InstructionIdxStack, int DependentIdx)
+{
 	int NumInstructions = 0;
 	int NumInstructionsChecked = 0;
-	do {
-		for (int i = 0; i < Ins->NumInputRegisters; ++i) {
+	do
+	{
+		for (int i = 0; i < Ins->NumInputRegisters; ++i)
+		{
 			uint16 SSAReg  = OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + i];
 			uint16 RegType = OptContext->Intermediate.RegisterUsageType[Ins->RegPtrOffset + i];
 			if (SSAReg != 0xFFFF && (RegType == VVM_RT_TEMPREG || RegType == VVM_RT_OUTPUT))
 			{
 				uint16 ParentInsIdx = OptContext->Intermediate.ParentInstructionIdx[SSAReg];
 				check(ParentInsIdx != 0xFFFF);
-				if (ParentInsIdx == DependentIdx) {
+				if (ParentInsIdx == DependentIdx)
+				{
 					return true;
 				}
 				bool InsAlreadyInStack = false;
@@ -781,13 +617,15 @@ static bool VVMIsInstructionDependentOnInstruction(FVectorVMOptimizeContext *Opt
 	return false;
 }
 
-static int VVMGetInstructionDependencyChain(FVectorVMOptimizeContext *OptContext, FVectorVMOptimizeInstruction *Ins, uint16 *InstructionIdxStack)
+static int VVMGetInstructionDependencyChain(FVectorVMOptimizerContext* OptContext, FVectorVMOptimizeInstruction *Ins, uint16 *InstructionIdxStack)
 {	
 	int NumInstructions = 0;
 	int NumInstructionsChecked = 0;
 	uint16 *UnSortedInstructionIdxStack = InstructionIdxStack + OptContext->Intermediate.NumRegistersUsed;
-	do {
-		for (int i = 0; i < Ins->NumInputRegisters; ++i) {
+	do
+	{
+		for (int i = 0; i < Ins->NumInputRegisters; ++i)
+		{
 			uint16 SSAReg  = OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + i];
 			uint16 RegType = OptContext->Intermediate.RegisterUsageType[Ins->RegPtrOffset + i];
 			if (SSAReg != 0xFFFF && (RegType == VVM_RT_TEMPREG || RegType == VVM_RT_OUTPUT))
@@ -832,8 +670,10 @@ static int VVMGetInstructionDependencyChain(FVectorVMOptimizeContext *OptContext
 	return NumInstructions;
 }
 
-static bool VVMDoesInstructionHaveDependencies(FVectorVMOptimizeContext *OptContext, FVectorVMOptimizeInstruction *Ins) {
-	for (int i = 0; i < Ins->NumInputRegisters; ++i) {
+static bool VVMDoesInstructionHaveDependencies(FVectorVMOptimizerContext* OptContext, FVectorVMOptimizeInstruction *Ins)
+{
+	for (int i = 0; i < Ins->NumInputRegisters; ++i)
+	{
 		uint16 SSAReg  = OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + i];
 		uint16 RegType = OptContext->Intermediate.RegisterUsageType[Ins->RegPtrOffset + i];
 		if (SSAReg != 0xFFFF && (RegType == VVM_RT_TEMPREG || RegType == VVM_RT_OUTPUT))
@@ -857,7 +697,7 @@ static bool VVMDoesInstructionHaveDependencies(FVectorVMOptimizeContext *OptCont
 #define VVMOptimizeVecIns2							Instruction->NumInputRegisters  = 2; Instruction->NumOutputRegisters = 1; goto handle_op_ins;
 #define VVMOptimizeVecIns3							Instruction->NumInputRegisters  = 3; Instruction->NumOutputRegisters = 1; goto handle_op_ins;
 
-uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVectorVMExtFunctionData *ExtFnIOData, int NumExtFns, FVectorVMOptimizeContext *OptContext, uint64 HashId, uint32 Flags)
+uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVectorVMExtFunctionData *ExtFnIOData, int NumExtFns, FVectorVMOptimizerContext* OptContext, uint64 HashId, uint32 Flags)
 {
 	FreeVectorVMOptimizeContext(OptContext);
 	if (InBytecode == nullptr || InBytecodeLen <= 1)
@@ -908,7 +748,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 		EVectorVMOp OpCode = (EVectorVMOp)*OpPtrIn;
 
 		FVectorVMOptimizeInstruction *Instruction = VVMPushNewInstruction(OptContext, OpCode);
-		if (Instruction == nullptr) {
+		if (Instruction == nullptr)
+		{
 			return VectorVMOptimizerSetError(OptContext, VVMOptErr_OutOfMemory | VVMOptErr_Instructions | VVMOptErr_Fatal);
 		}
 		Instruction->PtrOffsetInOrigBytecode = (uint32)(OpPtrIn - InBytecode);
@@ -1006,7 +847,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				uint16 InputRegIdx	= *(uint16 *)(OpPtrIn + 2);
 				uint16 DstRegIdx	= *(uint16 *)(OpPtrIn + 4);
 				
-				if (DataSetIdx > MaxDataSetIdx) {
+				if (DataSetIdx > MaxDataSetIdx)
+				{
 					MaxDataSetIdx = DataSetIdx;
 				}
 
@@ -1034,7 +876,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				uint16 DstRegIdx    = VecIndices[3];
 				check(DataSetIdx < 0xFF);
 				OptContext->MaxOutputDataSet = FMath::Max(OptContext->MaxOutputDataSet, (uint32)(DataSetIdx + 1));
-				if (DataSetIdx > MaxDataSetIdx) {
+				if (DataSetIdx > MaxDataSetIdx)
+				{
 					MaxDataSetIdx = DataSetIdx;
 				}
 
@@ -1054,7 +897,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				uint16 OutputReg    = VecIndices[2];
 				uint16 InputRegIdx  = VecIndices[1];
 				uint8  InputRegType = VVM_RT_TEMPREG;
-				if (DataSetIdx > MaxDataSetIdx) {
+				if (DataSetIdx > MaxDataSetIdx)
+				{
 					MaxDataSetIdx = DataSetIdx;
 				}
 
@@ -1122,7 +966,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				uint16 IDIdxReg = ((uint16 *)OpPtrIn)[1];
 				uint16 IDTagReg = ((uint16 *)OpPtrIn)[2];
 
-				if (DataSetIdx > MaxDataSetIdx) {
+				if (DataSetIdx > MaxDataSetIdx)
+				{
 					MaxDataSetIdx = DataSetIdx;
 				}
 			
@@ -1256,7 +1101,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				uint16 RegIdx  = OutputIns->RegPtrOffset + OutputIns->NumInputRegisters + j;
 				uint16 OutReg  = OptContext->Intermediate.RegisterUsageBuffer[RegIdx];
 				uint8  RegType = OptContext->Intermediate.RegisterUsageType[RegIdx];
-				if (OutReg != 0xFFFF && RegType == VVM_RT_TEMPREG) {
+				if (OutReg != 0xFFFF && RegType == VVM_RT_TEMPREG)
+				{
 					OptContext->Intermediate.SSARegisterUsageBuffer[OutputIns->RegPtrOffset + OutputIns->NumInputRegisters + j] = SSARegCount;
 					int LastUsedAsInputInsIdx = -1;
 					//check each instruction's output with the input of every instruction that follows it
@@ -1321,20 +1167,24 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 						//dependency checks before the instruction is removed.
 						OptContext->Intermediate.SSARegisterUsageBuffer[OutputIns->RegPtrOffset + OutputIns->NumInputRegisters + j] = 0xFFFF;
 					}
-				} else {
+				}
+				else
+				{
 					OptContext->Intermediate.SSARegisterUsageBuffer[OutputIns->RegPtrOffset + OutputIns->NumInputRegisters + j] = 0xFFFF;
 				}
 				DoneThisOutput: ;
 			}
 		}
-		if (SSARegCount >= 0xFFFF) {
+		if (SSARegCount >= 0xFFFF)
+		{
 			return VectorVMOptimizerSetError(OptContext, VVMOptErr_SSARemap | VVMOptErr_Overflow);
 		}
 		NumSSARegistersUsed = SSARegCount;
 	}
 
 	//Step 6: remove instructions where outputs are never used 
-	if (!Step6_InstructionsRemovedRun) {
+	if (!Step6_InstructionsRemovedRun)
+	{
 		int NumRemovedInstructions = 0;
 		int NumRemovedInstructionsThisTime;
 		int SanityCount = 0;
@@ -1392,22 +1242,27 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 
 	//Step 7: remove cast instructions and re-map the inputs of instructions that the casts feed into
 	//to the inputs of the cast instructions.
-	for (uint32 CastInsIdx = 0; CastInsIdx < OptContext->Intermediate.NumInstructions; ++CastInsIdx) {
+	for (uint32 CastInsIdx = 0; CastInsIdx < OptContext->Intermediate.NumInstructions; ++CastInsIdx)
+	{
 		FVectorVMOptimizeInstruction *CastIns = OptContext->Intermediate.Instructions + CastInsIdx;
-		if (CastIns->OpCode == EVectorVMOp::iasf || CastIns->OpCode == EVectorVMOp::fasi) {
+		if (CastIns->OpCode == EVectorVMOp::iasf || CastIns->OpCode == EVectorVMOp::fasi)
+		{
 			uint16 CastInputSSAReg   = OptContext->Intermediate.SSARegisterUsageBuffer[CastIns->RegPtrOffset + 0];
 			uint16 CastOutputSSAReg  = OptContext->Intermediate.SSARegisterUsageBuffer[CastIns->RegPtrOffset + 1];
 			uint16 CastInputReg      = OptContext->Intermediate.RegisterUsageBuffer[CastIns->RegPtrOffset + 0];
 			uint16 CastOutputReg     = OptContext->Intermediate.RegisterUsageBuffer[CastIns->RegPtrOffset + 1];
 			uint8  CastInputRegType  = OptContext->Intermediate.RegisterUsageType[CastIns->RegPtrOffset + 0];
 			uint8  CastOutputRegType = OptContext->Intermediate.RegisterUsageType[CastIns->RegPtrOffset + 1];
-			for (uint32 InsIdx = CastInsIdx + 1; InsIdx < OptContext->Intermediate.NumInstructions; ++InsIdx) {
+			for (uint32 InsIdx = CastInsIdx + 1; InsIdx < OptContext->Intermediate.NumInstructions; ++InsIdx)
+			{
 				FVectorVMOptimizeInstruction *Ins = OptContext->Intermediate.Instructions + InsIdx;
-				for (int i = 0; i < Ins->NumInputRegisters; ++i) {
+				for (int i = 0; i < Ins->NumInputRegisters; ++i)
+				{
 					uint16 SSAReg  = OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + i];
 					uint16 Reg     = OptContext->Intermediate.RegisterUsageBuffer   [Ins->RegPtrOffset + i];
 					uint8  RegType = OptContext->Intermediate.RegisterUsageType     [Ins->RegPtrOffset + i];
-					if (SSAReg == CastOutputSSAReg && RegType == CastOutputRegType) {
+					if (SSAReg == CastOutputSSAReg && RegType == CastOutputRegType)
+					{
 						check(RegType == VVM_RT_TEMPREG);
 						OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + i] = CastInputSSAReg;
 						OptContext->Intermediate.RegisterUsageBuffer   [Ins->RegPtrOffset + i] = CastInputReg;
@@ -1437,7 +1292,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			for (uint32 j = i + 1; j < OptContext->Intermediate.NumInstructions; ++j)
 			{
 				FVectorVMOptimizeInstruction *Ins = OptContext->Intermediate.Instructions + j;
-				switch (Ins->OpCat) {
+				switch (Ins->OpCat)
+				{
 					case EVectorVMOpCategory::Input: //intentional fallthrough
 					case EVectorVMOpCategory::Other: //intentional fallthrough
 					case EVectorVMOpCategory::Stat:
@@ -1463,20 +1319,25 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					break;
 					default:
 					{
-						for (int k = 0; k < Ins->NumInputRegisters; ++k) {
+						for (int k = 0; k < Ins->NumInputRegisters; ++k)
+						{
 							uint16 RegPtrOffset = Ins->RegPtrOffset + k;
 							uint16 SSAIdx       = OptContext->Intermediate.SSARegisterUsageBuffer[RegPtrOffset];
 							if (SSAIdx == InputSSARegIdx && OptContext->Intermediate.RegisterUsageType[RegPtrOffset] == VVM_RT_TEMPREG)
 							{
-								if (InputIns->OpCode == EVectorVMOp::inputdata_half || InputIns->OpCode == EVectorVMOp::inputdata_noadvance_half) {
+								if (InputIns->OpCode == EVectorVMOp::inputdata_half || InputIns->OpCode == EVectorVMOp::inputdata_noadvance_half)
+								{
 									//this instruction is coming directly from a half instruction, so inject a half_to_float instruction here, set the correct registers and SSA registers
 									bool FoundExistingHalfToFloatInstruction = false;
-									for (int ii = (int)j - 1; ii >= 0; --ii) {
+									for (int ii = (int)j - 1; ii >= 0; --ii)
+									{
 										FVectorVMOptimizeInstruction *HalfToFloatIns = OptContext->Intermediate.Instructions + ii;
-										if (HalfToFloatIns->OpCode == EVectorVMOp::half_to_float) {
+										if (HalfToFloatIns->OpCode == EVectorVMOp::half_to_float)
+										{
 											check(OptContext->Intermediate.RegisterUsageType[HalfToFloatIns->RegPtrOffset + 1] == VVM_RT_TEMPREG);
 											uint16 HalfFloatOutputSSA = OptContext->Intermediate.SSARegisterUsageBuffer[HalfToFloatIns->RegPtrOffset + 1];
-											if (SSAIdx == HalfFloatOutputSSA) {
+											if (SSAIdx == HalfFloatOutputSSA)
+											{
 												FoundExistingHalfToFloatInstruction = true;
 												break;
 											}
@@ -1496,9 +1357,11 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 										VVMPushRegUsage(InputIns->Index, VVM_RT_INPUT, 0);
 										VVMPushRegUsage(OptContext->Intermediate.RegisterUsageBuffer[RegPtrOffset], VVM_RT_TEMPREG, 1);
 
-										if (NumRegisterUsageAlloced > PrevNumRegistersAlloced) {
+										if (NumRegisterUsageAlloced > PrevNumRegistersAlloced)
+										{
 											OptContext->Intermediate.SSARegisterUsageBuffer = (uint16 *)OptContext->Init.ReallocFn(OptContext->Intermediate.SSARegisterUsageBuffer, sizeof(uint16) * NumRegisterUsageAlloced, __FILE__, __LINE__);
-											if (OptContext->Intermediate.SSARegisterUsageBuffer == nullptr) {
+											if (OptContext->Intermediate.SSARegisterUsageBuffer == nullptr)
+											{
 												return VectorVMOptimizerSetError(OptContext, VVMOptErr_OutOfMemory | VVMOptErr_Instructions | VVMOptErr_Fatal);
 											}
 										}
@@ -1512,7 +1375,9 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 										*Ins = TempIns;
 										++j;
 									}
-								} else {
+								}
+								else
+								{
 									OptContext->Intermediate.SSARegisterUsageBuffer[RegPtrOffset] = InputIns->Index;
 									OptContext->Intermediate.RegisterUsageType[RegPtrOffset]      = VVM_RT_INPUT;
 								}
@@ -1522,7 +1387,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				}
 			}
 		}
-		if (OnePastLastInputIdx == -1) {
+		if (OnePastLastInputIdx == -1)
+		{
 			OnePastLastInputIdx = 0;
 		}
 		while (OnePastLastInputIdx != -1 && OptContext->Intermediate.NumInstructions != 0 && (uint32)OnePastLastInputIdx < OptContext->Intermediate.NumInstructions - 1 && OptContext->Intermediate.Instructions[OnePastLastInputIdx].OpCat == EVectorVMOpCategory::Stat)
@@ -1563,7 +1429,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 							{
 								for (int k = LowestInstructionIdxForAcquireIdx; k < InstructionIdxStack[j]; ++k)
 								{
-									if (OptContext->Intermediate.Instructions[k].OpCode == EVectorVMOp::external_func_call) {
+									if (OptContext->Intermediate.Instructions[k].OpCode == EVectorVMOp::external_func_call)
+									{
 										LowestInstructionIdxForAcquireIdx = k + 1;
 									}
 								}
@@ -1598,7 +1465,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					uint16 SrcType = OptContext->Intermediate.RegisterUsageType[OutputIns->RegPtrOffset + 1];
 
 					int AcquireIdxIns = OptContext->Intermediate.ParentInstructionIdx[IdxReg];
-					for (int i = (int)OutputInsIdx - 1; i >= AcquireIdxIns; --i) {
+					for (int i = (int)OutputInsIdx - 1; i >= AcquireIdxIns; --i)
+					{
 						FVectorVMOptimizeInstruction *Ins = OptContext->Intermediate.Instructions + i;
 						for (int j = 0; j < Ins->NumInputRegisters + Ins->NumOutputRegisters; ++j)
 						{
@@ -1639,7 +1507,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 
 						for (uint32 j = i + 1; j < OptContext->Intermediate.NumInstructions; ++j)
 						{
-							if (VVMIsInstructionDependentOnInstruction(OptContext, OptContext->Intermediate.Instructions + j, InstructionIdxStack, i)) {
+							if (VVMIsInstructionDependentOnInstruction(OptContext, OptContext->Intermediate.Instructions + j, InstructionIdxStack, i))
+							{
 								if (j > i + 1 && j != SkipInstructionSwap)
 								{
 									check(i == OptContext->Intermediate.ParentInstructionIdx[OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + Ins->NumInputRegisters]]);
@@ -1679,15 +1548,18 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 							FVectorVMOptimizeInstruction *StartInstruction = OptContext->Intermediate.Instructions + StartInstructionIdx;
 							{ // small list, very stupid bubble sort
 								bool sorted = false;
-								while (!sorted) {
+								while (!sorted)
+								{
 									sorted = true;
-									for (int k = 0; k < NumInstructions - 1; ++k) {
+									for (int k = 0; k < NumInstructions - 1; ++k)
+									{
 										FVectorVMOptimizeInstruction *Ins0 = StartInstruction + k;
 										FVectorVMOptimizeInstruction *Ins1 = Ins0 + 1;
 										uint64 Key0 = VVMOutputInsGetSortKey(OptContext->Intermediate.SSARegisterUsageBuffer, Ins0);
 										uint64 Key1 = VVMOutputInsGetSortKey(OptContext->Intermediate.SSARegisterUsageBuffer, Ins1);
 
-										if (Key1 < Key0) {
+										if (Key1 < Key0)
+										{
 											FVectorVMOptimizeInstruction Temp = *Ins0;
 											*Ins0 = *Ins1;
 											*Ins1 = Temp;
@@ -1777,7 +1649,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 						{
 							for (int k = 0; k < Ins->NumInputRegisters; ++k)
 							{
-								if (OptContext->Intermediate.RegisterUsageType[Ins->RegPtrOffset + k] == VVM_RT_TEMPREG && OptContext->Intermediate.RegisterUsageType[Ins2->RegPtrOffset + k] == VVM_RT_TEMPREG) {
+								if (OptContext->Intermediate.RegisterUsageType[Ins->RegPtrOffset + k] == VVM_RT_TEMPREG && OptContext->Intermediate.RegisterUsageType[Ins2->RegPtrOffset + k] == VVM_RT_TEMPREG)
+								{
 									if (OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset + k] != OptContext->Intermediate.SSARegisterUsageBuffer[Ins2->RegPtrOffset + k])
 									{
 										InsMergeIdx = -1;
@@ -2287,8 +2160,11 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					VVMSetRegsFrom1(3, 2);
 					VVMSetMergedIns(EVectorVMOp::sub_mul, 3, 1);
 				}
-			} else if (Ins0->OpCode == EVectorVMOp::div && MergableOps[i].Type >= 1) {
-				switch (Ins1->OpCode) {
+			}
+			else if (Ins0->OpCode == EVectorVMOp::div && MergableOps[i].Type >= 1)
+			{
+				switch (Ins1->OpCode)
+				{
 					case EVectorVMOp::mad:
 					{
 						// we only support merging div/mad when the result of the div is one of the operands to the mul portion of the mad
@@ -2661,16 +2537,20 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			if (Ins->OpCat == EVectorVMOpCategory::Input)
 			{
 				int FoundInputIdx = -1;
-				for (int j = 0; j < NumInputRegisters; ++j) {
+				for (int j = 0; j < NumInputRegisters; ++j)
+				{
 					if (Ins->OpCode           == InputRegs[j].InputIns->OpCode           &&
 						Ins->Input.DataSetIdx == InputRegs[j].InputIns->Input.DataSetIdx && 
-						Ins->Input.InputIdx   == InputRegs[j].InputIns->Input.InputIdx) {
+						Ins->Input.InputIdx   == InputRegs[j].InputIns->Input.InputIdx)
+					{
 						FoundInputIdx = j;
 						break;
 					}
 				}
-				if (FoundInputIdx == -1) {
-					if (NumInputRegisters >= NumInputRegistersAlloced) {
+				if (FoundInputIdx == -1)
+				{
+					if (NumInputRegisters >= NumInputRegistersAlloced)
+					{
 						NumInputRegistersAlloced <<= 1;
 						InputRegs = (VVMIOReg *)OptContext->Init.ReallocFn(InputRegs, sizeof(VVMIOReg) * NumInputRegistersAlloced, __FILE__, __LINE__);
 					}
@@ -2678,7 +2558,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					Reg->InputIns   = Ins;
 					++NumInputRegisters;
 
-					if (Ins->Index > MaxInputIdx) {
+					if (Ins->Index > MaxInputIdx)
+					{
 						MaxInputIdx = Ins->Index;
 					}
 				}
@@ -2686,34 +2567,42 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			else if (Ins->OpCat == EVectorVMOpCategory::Output)
 			{
 				int FoundOutputIdx = -1;
-				for (int j = 0; j < NumOutputRegisters; ++j) {
+				for (int j = 0; j < NumOutputRegisters; ++j)
+				{
 					if (Ins->OpCode            == OutputRegs[j].OutputIns->OpCode           &&
 						Ins->Output.DataSetIdx == OutputRegs[j].OutputIns->Output.DataSetIdx && 
-						Ins->Output.DstRegIdx  == OutputRegs[j].OutputIns->Output.DstRegIdx) {
+						Ins->Output.DstRegIdx  == OutputRegs[j].OutputIns->Output.DstRegIdx)
+					{
 						FoundOutputIdx = j;
 						break;
 					}
 				}
-				if (FoundOutputIdx == -1) {
-					if (NumOutputRegisters >= NumOutputRegistersAlloced) {
+				if (FoundOutputIdx == -1)
+				{
+					if (NumOutputRegisters >= NumOutputRegistersAlloced)
+					{
 						NumOutputRegistersAlloced <<= 1;
 						OutputRegs = (VVMIOReg *)OptContext->Init.ReallocFn(OutputRegs, sizeof(VVMIOReg) * NumOutputRegistersAlloced, __FILE__, __LINE__);
 					}
 					VVMIOReg *Reg = OutputRegs + NumOutputRegisters;
 					Reg->OutputIns = Ins;
 					++NumOutputRegisters;
-					if (Ins->Index > MaxOutputIdx) {
+					if (Ins->Index > MaxOutputIdx)
+					{
 						MaxOutputIdx = Ins->Index;
 					}
 				}
 			}
 		}
 
-		if (NumInputRegisters > 0) {
+		if (NumInputRegisters > 0)
+		{
 			qsort(InputRegs, NumInputRegisters, sizeof(VVMIOReg), VVMIOReg::SortInputReg_Fn);
 			int MaxInputDataSet = 0;
-			for (int i = 0; i < NumInputRegisters; ++i) {
-				if (InputRegs[i].InputIns->Input.DataSetIdx > MaxInputDataSet) {
+			for (int i = 0; i < NumInputRegisters; ++i)
+			{
+				if (InputRegs[i].InputIns->Input.DataSetIdx > MaxInputDataSet)
+				{
 					MaxInputDataSet = InputRegs[i].InputIns->Input.DataSetIdx;
 				}
 			}
@@ -2812,7 +2701,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 		}
 
 		//generate output remaps
-		if (NumOutputRegisters > 0) {
+		if (NumOutputRegisters > 0)
+		{
 			int LargestSerialIdx = 0;
 
 			EVectorVMOp PrevOutputOpcode = EVectorVMOp::outputdata_float;
@@ -2820,7 +2710,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			for (int i = 0; i < NumOutputRegisters; ++i)
 			{
 				FVectorVMOptimizeInstruction *OutputIns = OutputRegs[i].OutputIns;
-				if (OutputIns->Output.SerialIdx > LargestSerialIdx) {
+				if (OutputIns->Output.SerialIdx > LargestSerialIdx)
+				{
 					LargestSerialIdx = OutputIns->Output.SerialIdx;
 				}
 				check(OutputIns->Index <= MaxOutputIdx);
@@ -2931,7 +2822,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					{
 						for (uint16 k = 0; k < NumSSARegistersUsed; ++k)
 						{
-							if (SSAUseMap2[k] == 0xFFFF) {
+							if (SSAUseMap2[k] == 0xFFFF)
+							{
 								OptContext->Intermediate.RegisterUsageBuffer[RegIdx] = k;
 								SSAUseMap2[k] = SSAReg;
 								SSAUseMap2Inv[SSAReg] = k;
@@ -2948,7 +2840,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			}
 			
 			
-			if (NumSSARegistersUsed2 > MaxLiveRegisters2) {
+			if (NumSSARegistersUsed2 > MaxLiveRegisters2)
+			{
 				MaxLiveRegisters2 = NumSSARegistersUsed2;
 			}
 		}
@@ -3072,8 +2965,10 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 		}
 
 		int NumTempRegsAfterOutputAlias = 0;
-		for (uint32 i = 0; i < OptContext->NumTempRegisters; ++i) {
-			if (KeepTempReg[i]) {
+		for (uint32 i = 0; i < OptContext->NumTempRegisters; ++i)
+		{
+			if (KeepTempReg[i])
+			{
 				FinalTempRegRemap[i] = NumTempRegsAfterOutputAlias++;
 			}
 		}
@@ -3088,34 +2983,52 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 		int NumOptimizedBytesRequired = 0;
 		int NumOptimizedBytesWritten = 0;
 		
-#		define VVMOptWriteOpCode(Opcode)	if (OptimizedBytecode) {                                                \
-													check(NumOptimizedBytesWritten <= NumOptimizedBytesRequired);   \
-													OptimizedBytecode[NumOptimizedBytesWritten++] = (uint8)Opcode;  \
-												} else {                                                            \
-													++NumOptimizedBytesRequired;                                    \
-												}
-#		define VVMOptWriteIdx(Idx)			if (OptimizedBytecode) {                                                    \
+#		define VVMOptWriteOpCode(Opcode)	if (OptimizedBytecode)													\
+											{						                                                \
+												check(NumOptimizedBytesWritten <= NumOptimizedBytesRequired);		\
+												OptimizedBytecode[NumOptimizedBytesWritten++] = (uint8)Opcode;		\
+											}																		\
+											else																	\
+											{																		\
+												++NumOptimizedBytesRequired;										\
+											}
+
+#		define VVMOptWriteIdx(Idx)			if (OptimizedBytecode)														\
+											{																			\
 												OptimizedBytecode[NumOptimizedBytesWritten++] = (uint8)((Idx) & 0xFF);  \
 												OptimizedBytecode[NumOptimizedBytesWritten++] = (uint8)((Idx) >> 8);    \
-												} else { NumOptimizedBytesRequired += 2; }
+											}																			\
+											else																		\
+											{																			\
+												NumOptimizedBytesRequired += 2;											\
+											}
 
-#		define VVMOptWriteByte(b)			if (OptimizedBytecode) {                                         \
-												OptimizedBytecode[NumOptimizedBytesWritten++] = (uint8)(b);  \
-											} else { ++NumOptimizedBytesRequired; }
+#		define VVMOptWriteByte(b)			if (OptimizedBytecode)											\
+											{																\
+												OptimizedBytecode[NumOptimizedBytesWritten++] = (uint8)(b);	\
+											}																\
+											else															\
+											{																\
+												++NumOptimizedBytesRequired;								\
+											}
 
-#		define VVMOptWriteReg(Idx)														                      \
-		if (OptimizedBytecode) {														                      \
-			VVMOptWriteReg_(OptContext, Idx, FinalTempRegRemap, OptimizedBytecode, NumOptimizedBytesWritten); \
-			NumOptimizedBytesWritten += 2;                                                                    \
-		} else {                                                                                              \
-			NumOptimizedBytesRequired += 2;									                                  \
+#		define VVMOptWriteReg(Idx)																				\
+		if (OptimizedBytecode)																					\
+		{																										\
+			VVMOptWriteReg_(OptContext, Idx, FinalTempRegRemap, OptimizedBytecode, NumOptimizedBytesWritten);	\
+			NumOptimizedBytesWritten += 2;																		\
+		}																										\
+		else																									\
+		{																										\
+			NumOptimizedBytesRequired += 2;																		\
 		} 
 
 		WriteOptimizedBytecode:
 		for (uint32 i = 0; i < OptContext->Intermediate.NumInstructions; ++i)
 		{
 			FVectorVMOptimizeInstruction *Ins = OptContext->Intermediate.Instructions + i;
-			if (Ins->InsMergedIdx != -1) {
+			if (Ins->InsMergedIdx != -1)
+			{
 				continue; //this instruction is merged with another and is no longer needed
 			}
 			if (OptimizedBytecode)
@@ -3123,7 +3036,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				Ins->PtrOffsetInOptimizedBytecode = (uint32)NumOptimizedBytesWritten;
 				if (RandInstructionSet.Contains(Ins->OpCode))
 				{
-					OptContext->Flags |= VVMFlag_HasRandInstruction;
+					OptContext->Flags |= VectorVM::VVMFlag_HasRandInstruction;
 				}
 			}
 			switch (Ins->OpCat)
@@ -3132,44 +3045,44 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					Ins->PtrOffsetInOptimizedBytecode = -1;
 					break;
 				case EVectorVMOpCategory::Output:
+				{
+					int NumOutputInstructionsToWrite = 1;
+					//figure out how we can batch these
+					for (uint32 j = i + 1; j < OptContext->Intermediate.NumInstructions; ++j)
 					{
-						int NumOutputInstructionsToWrite = 1;
-						//figure out how we can batch these
-						for (uint32 j = i + 1; j < OptContext->Intermediate.NumInstructions; ++j)
+						FVectorVMOptimizeInstruction *NextIns = OptContext->Intermediate.Instructions + j;
+						if (NextIns->OpCode == Ins->OpCode                       &&
+							NextIns->Output.DataSetIdx == Ins->Output.DataSetIdx &&
+							OptContext->Intermediate.SSARegisterUsageBuffer[NextIns->RegPtrOffset] == OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset])
 						{
-							FVectorVMOptimizeInstruction *NextIns = OptContext->Intermediate.Instructions + j;
-							if (NextIns->OpCode == Ins->OpCode                       &&
-								NextIns->Output.DataSetIdx == Ins->Output.DataSetIdx &&
-								OptContext->Intermediate.SSARegisterUsageBuffer[NextIns->RegPtrOffset] == OptContext->Intermediate.SSARegisterUsageBuffer[Ins->RegPtrOffset])
+							++NumOutputInstructionsToWrite;
+							if (NumOutputInstructionsToWrite >= 0xFF)
 							{
-								++NumOutputInstructionsToWrite;
-								if (NumOutputInstructionsToWrite >= 0xFF)
-								{
-									break; //we only write 1 byte so we can't group anymore
-								}
-							}
-							else
-							{
-								break;
+								break; //we only write 1 byte so we can't group anymore
 							}
 						}
-						VVMOptWriteOpCode(Ins->OpCode);
-						VVMOptWriteByte(NumOutputInstructionsToWrite);       //0: Num Output Loops
-						VVMOptWriteByte(Ins->Output.DataSetIdx);             //1: DataSet index
-						for (int j = 0; j < NumOutputInstructionsToWrite; ++j)
+						else
 						{
-							VVMOptWriteReg(Ins[j].RegPtrOffset + 1);  //3; Input  Src
+							break;
 						}
-						for (int j = 0; j < NumOutputInstructionsToWrite; ++j)
-						{
-							VVMOptWriteIdx(OptContext->NumTempRegisters + OptContext->NumConstsRemapped + OptContext->NumInputsRemapped * 2 + Ins[j].Output.SerialIdx);         //4: Remapped Output Register Idx
-						}
-						i += NumOutputInstructionsToWrite - 1;
 					}
-				break;
+					VVMOptWriteOpCode(Ins->OpCode);
+					VVMOptWriteByte(NumOutputInstructionsToWrite);       //0: Num Output Loops
+					VVMOptWriteByte(Ins->Output.DataSetIdx);             //1: DataSet index
+					for (int j = 0; j < NumOutputInstructionsToWrite; ++j)
+					{
+						VVMOptWriteReg(Ins[j].RegPtrOffset + 1);  //3; Input  Src
+					}
+					for (int j = 0; j < NumOutputInstructionsToWrite; ++j)
+					{
+						VVMOptWriteIdx(OptContext->NumTempRegisters + OptContext->NumConstsRemapped + OptContext->NumInputsRemapped * 2 + Ins[j].Output.SerialIdx);         //4: Remapped Output Register Idx
+					}
+					i += NumOutputInstructionsToWrite - 1;
+				} break;
 				case EVectorVMOpCategory::Op:
 					VVMOptWriteOpCode(Ins->OpCode);
-					for (int j = 0; j < Ins->NumInputRegisters + Ins->NumOutputRegisters; ++j) {
+					for (int j = 0; j < Ins->NumInputRegisters + Ins->NumOutputRegisters; ++j)
+					{
 						VVMOptWriteReg(Ins->RegPtrOffset + j);
 					}
 					break;
@@ -3178,18 +3091,21 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					VVMOptWriteReg(Ins->RegPtrOffset + 0);          //0: Input Register
 					VVMOptWriteByte(Ins->IndexGen.DataSetIdx);      //1: DataSetIdx
 					break;
-				case EVectorVMOpCategory::ExtFnCall: {
+				case EVectorVMOpCategory::ExtFnCall:
+				{
 					uint32 NumDummyRegs = 0;
 					VVMOptWriteOpCode(Ins->OpCode);
 					VVMOptWriteIdx(Ins->ExtFnCall.ExtFnIdx);
 					for (int j = 0; j < ExtFnIOData[Ins->ExtFnCall.ExtFnIdx].NumInputs + ExtFnIOData[Ins->ExtFnCall.ExtFnIdx].NumOutputs; ++j)
 					{
-						if (OptContext->Intermediate.RegisterUsageBuffer[Ins->RegPtrOffset + j] == 0xFFFF) {
+						if (OptContext->Intermediate.RegisterUsageBuffer[Ins->RegPtrOffset + j] == 0xFFFF)
+						{
 							++NumDummyRegs;
 						}
 						VVMOptWriteReg(Ins->RegPtrOffset + j);
 					}
-					if (NumDummyRegs > OptContext->NumDummyRegsReq) {
+					if (NumDummyRegs > OptContext->NumDummyRegsReq)
+					{
 						OptContext->NumDummyRegsReq = NumDummyRegs;
 					}
 				} break;
@@ -3203,7 +3119,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 					VVMOptWriteByte(Ins->RWBuffer.DataSetIdx);
 					break;
 				case EVectorVMOpCategory::Other:
-					if (Ins->OpCode == EVectorVMOp::done) {
+					if (Ins->OpCode == EVectorVMOp::done)
+					{
 						//write 8 bytes because the exec loop can read upto 6 bytes ahead.
 						VVMOptWriteOpCode(Ins->OpCode);
 						VVMOptWriteOpCode(Ins->OpCode);
@@ -3216,7 +3133,6 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 						goto GotDoneInsWhileWritingByecode;
 					}
 					break;
-
 			}
 		}
 		GotDoneInsWhileWritingByecode:
@@ -3233,7 +3149,9 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				}
 				goto WriteOptimizedBytecode;
 			}
-		} else {
+		}
+		else
+		{
 			OptimizedBytecode[NumOptimizedBytesWritten++] = 0;
 		}
 		check(NumOptimizedBytesWritten == NumOptimizedBytesRequired);
@@ -3245,7 +3163,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 	OptContext->Init.FreeFn(OutputRegs, __FILE__, __LINE__);
 	OptContext->Init.FreeFn(FinalTempRegRemap, __FILE__, __LINE__);
 
-	if (!(Flags & VVMFlag_OptSaveIntermediateState))
+	if (!(Flags & VectorVM::VVMFlag_OptSaveIntermediateState))
 	{
 		VectorVMFreeOptimizerIntermediateData(OptContext);
 	}
@@ -3261,14 +3179,35 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 
 #undef VectorVMOptimizerSetError
 
-void FreezeVectorVMOptimizeContext(const FVectorVMOptimizeContext& Context, TArray<uint8>& ContextData)
+FVectorVMOptimizerContext::~FVectorVMOptimizerContext()
 {
-	VectorVMSerializationHelper::FreezeContext(Context, ContextData);
+	if (Init.FreeFn)
+	{
+		Init.FreeFn(Intermediate.Instructions, __FILE__, __LINE__);
+		Init.FreeFn(Intermediate.RegisterUsageType, __FILE__, __LINE__);
+		Init.FreeFn(Intermediate.RegisterUsageBuffer, __FILE__, __LINE__);
+		Init.FreeFn(Intermediate.SSARegisterUsageBuffer, __FILE__, __LINE__);
+		FMemory::Memset(&Intermediate, 0, sizeof(Intermediate));
+	}
+	else
+	{
+		check(Intermediate.Instructions == nullptr);
+		check(Intermediate.RegisterUsageType == nullptr);
+		check(Intermediate.RegisterUsageBuffer == nullptr);
+		check(Intermediate.SSARegisterUsageBuffer == nullptr);
+	}
+}
+
+FVectorVMOptimizerContext* AllocOptimizerContext()
+{
+	return new FVectorVMOptimizerContext();
+}
+
+void FreeOptimizerContext(FVectorVMOptimizerContext* Context)
+{
+	delete Context;
 }
 
 #endif // WITH_EDITORONLY_DATA
 
-void ReinterpretVectorVMOptimizeContextData(TConstArrayView<uint8> ContextData, FVectorVMOptimizeContext& Context)
-{
-	VectorVMSerializationHelper::ThawContext(ContextData, Context);
-}
+} // VectorVM::Optimizer

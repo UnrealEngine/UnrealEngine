@@ -25,6 +25,9 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "ShaderSerialization.h"
+#include "VectorVM.h"
+#include "VectorVMBridge.h"
+#include "VectorVMOptimizer.h"
 
 // needed for AsType...pretty ugly
 #include "NiagaraNodeOutput.h"
@@ -1193,17 +1196,20 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::GenerateOptimizedVMByteCod
 			ExtFnTable[i].NumOutputs = ExeData->CalledVMExternalFunctions[i].GetNumOutputs();
 		}
 
-		FVectorVMOptimizeContext OptimizeContext = { };
-		uint64 AssetPathHash = CityHash64((char*)AssetPath.GetCharArray().GetData(), AssetPath.GetCharArray().Num());
-		OptimizeVectorVMScript(ByteCode, ExeData->ByteCode.GetLength(), ExtFnTable.GetData(), ExtFnTable.Num(), &OptimizeContext, AssetPathHash, VVMFlag_OptOmitStats | VVMFlag_OptSaveIntermediateState);
+		{
+			const uint64 AssetPathHash = CityHash64((char*)AssetPath.GetCharArray().GetData(), AssetPath.GetCharArray().Num());
 
-		// extract a human readable version of the script
-		GenerateHumanReadableVectorVMScript(OptimizeContext, ExeData->LastExperimentalAssemblyScript);
+			VectorVM::Optimizer::FVectorVMOptimizerContext* OptimizerContext = VectorVM::Optimizer::AllocOptimizerContext();
+			VectorVM::Optimizer::OptimizeVectorVMScript(ByteCode, ExeData->ByteCode.GetLength(), ExtFnTable.GetData(), ExtFnTable.Num(), OptimizerContext, AssetPathHash, VectorVM::VVMFlag_OptOmitStats | VectorVM::VVMFlag_OptSaveIntermediateState);
 
-		// freeze the OptimizeContext
-		FreezeVectorVMOptimizeContext(OptimizeContext, ExeData->ExperimentalContextData);
+			// extract a human readable version of the script
+			VectorVM::Optimizer::GenerateHumanReadableScript(*OptimizerContext, ExeData->LastExperimentalAssemblyScript);
 
-		FreeVectorVMOptimizeContext(&OptimizeContext);
+			// freeze the OptimizeContext
+			VectorVM::Bridge::FreezeOptimizerContext(*OptimizerContext, ExeData->ExperimentalContextData);
+
+			VectorVM::Optimizer::FreeOptimizerContext(OptimizerContext);
+		}
 
 		ByteCodeOptimizeTime = (float)(OptimizeStartTime - FPlatformTime::Seconds());
 	}
