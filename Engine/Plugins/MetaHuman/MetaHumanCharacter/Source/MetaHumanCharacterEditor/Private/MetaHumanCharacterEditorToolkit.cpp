@@ -605,7 +605,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 					DataSection.AddMenuEntry(DataCommands.SaveFaceTextures);
 
 					// Presets
-					DataSection.AddMenuEntry(DataCommands.SaveEyePreset);
+					//DataSection.AddMenuEntry(DataCommands.SaveEyePreset);
 
 					// Screenshot
 					DataSection.AddMenuEntry(DataCommands.TakeHighResScreenshot);
