@@ -716,6 +716,7 @@ void BodyShapeEditor::SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
         {
             fixedControls.insert(fixedControls.end(), indices.begin(), indices.end());
         }
+        fixedControls.insert(fixedControls.end(), m->globalIndices.begin(), m->globalIndices.end());
     }
     if (!fitToTargetOptions.fitShape)
     {
@@ -723,9 +724,11 @@ void BodyShapeEditor::SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
         {
             fixedControls.insert(fixedControls.end(), indices.begin(), indices.end());
         }
+        fixedControls.insert(fixedControls.end(), m->globalIndices.begin(), m->globalIndices.end());
     }
 
     controlsToFit = FindMissing(static_cast<int>(InOutResult.size()), fixedControls);
+
     if (controlsToFit.empty())
     {
         LOG_WARNING("No parameters to fit. Skipping FitToTarget.");
@@ -763,7 +766,10 @@ void BodyShapeEditor::SolveForTemplateMesh(Eigen::VectorXf& InOutResult,
         evaluationIndices[3 * (int)InVertices.cols() + 3 * i + 2] = (InVertices.cols() > 0 ? (int)m->identityVertexEvaluationMatrix.rows() : 0) + 3 * i + 2;
     }
 
+    identityEvaluationMatrix *= m->guiToRawMappingMatrix;
+
     Eigen::MatrixXf A = identityEvaluationMatrix(evaluationIndices, controlsToFit);
+
     Eigen::Matrix3Xf target = Eigen::Matrix3Xf::Zero(3, InJoints.cols() + InVertices.cols());
     Eigen::Matrix3Xf meanVertices = Eigen::Matrix3Xf::Zero(3, InJoints.cols() + InVertices.cols());
     if (InVertices.cols() > 0)
@@ -2037,7 +2043,10 @@ void BodyShapeEditor::FitToTarget(State& State,
     Affine<float, 3, 3> transform;
     float scale = 1.0f;
 
-    SolveForTemplateMesh(State.m->RawControls, scale, transform, State.m->ModelTranslation, InVerticesFiltered, InJoints, options, fittingMapping);
+    Eigen::VectorXf x = State.m->GuiControls;
+
+    SolveForTemplateMesh(x, scale, transform, State.m->ModelTranslation, InVerticesFiltered, InJoints, options, fittingMapping);
+    State.m->RawControls = m->guiToRawMappingMatrix * x;
 
     Eigen::VectorXf resultVerticesVector = m->rigGeometry->GetMesh(0).Vertices().reshaped() + m->identityVertexEvaluationMatrix * State.m->RawControls;
     Eigen::Matrix3Xf resultVertices = Eigen::Map<Eigen::Matrix3Xf>(resultVerticesVector.data(), 3, m->rigGeometry->GetMesh(0).NumVertices());
@@ -2048,6 +2057,11 @@ void BodyShapeEditor::FitToTarget(State& State,
     {
         Eigen::Matrix<float, 3, -1> transformedScatteredTargets = ScatterCol(transformedTargets, mapping, m->rigGeometry->GetMesh(0).NumVertices());
         DeformationModelVertex<float> defModelVertex;
+
+        auto config = defModelVertex.GetConfiguration();
+        config["vertexOffsetRegularization"] = 0.0f;
+        config["vertexLaplacian"] = 5.0f;
+        defModelVertex.SetConfiguration(config);
         defModelVertex.SetMeshTopology(m->rigGeometry->GetMesh(0));
         defModelVertex.SetRestVertices(translatedResult);
         defModelVertex.MakeVerticesConstant(mapping);
