@@ -48,7 +48,7 @@ public:
 	
 protected:
 	friend class FMorphTargetVertexSculptNonSymmetricChange;
-	virtual void RegisterBrushes() override
+	virtual void RegisterBrushes() override;
 
 	void OnToolMeshChanged(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert);
 
