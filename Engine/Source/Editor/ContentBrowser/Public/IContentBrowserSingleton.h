@@ -198,6 +198,9 @@ struct FAssetPickerConfig
 	/** The names of columns to hide by default in the column view */
 	TArray<FString> HiddenColumnNames;
 
+	/** The names of columns to hide by default in the list view, by default the Type column is hidden */
+	TArray<FString> ListHiddenColumnNames;
+
 	/** List of custom columns that fill out data with a callback */
 	TArray<FAssetViewCustomColumn> CustomColumns;
 
@@ -343,6 +346,7 @@ struct FAssetPickerConfig
 
 	FAssetPickerConfig()
 		: SelectionMode( ESelectionMode::Multi )
+		, ListHiddenColumnNames( { TEXT("Class") } )
 		, ThumbnailLabel( EThumbnailLabel::ClassName )
 		, ThumbnailScale(0.1f)
 		, InitialThumbnailSize(EThumbnailSize::Medium)

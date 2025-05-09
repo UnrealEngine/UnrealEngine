@@ -304,9 +304,12 @@ public:
 		/** Called to add extra asset data to the asset view, to display virtual assets. These get treated similar to Class assets */
 		SLATE_EVENT( FOnGetCustomSourceAssets, OnGetCustomSourceAssets )
 
-		/** Columns to hide by default */
+		/** Columns to hide by default for the ColumnView */
 		SLATE_ARGUMENT( TArray<FString>, HiddenColumnNames )
-			
+
+		/** Columns to hide by default for the ListView, works only in the new style */
+		SLATE_ARGUMENT( TArray<FString>, ListHiddenColumnNames )
+
 		/** Custom columns that can be use specific */
 		SLATE_ARGUMENT( TArray<FAssetViewCustomColumn>, CustomColumns )
 
@@ -515,12 +518,14 @@ public:
 		const TOptional<const EColumnSortMode::Type>& InNewSortMode);
 
 private:
-
 	/** Sets the pending selection to the current selection (used when changing views or refreshing the view). */
 	void SyncToSelection( const bool bFocusOnSync = true );
 
 	/** @return the thumbnail scale setting path to use when looking up the setting in an ini. */
-	FString GetThumbnailScaleSettingPath(const FString& SettingsString) const;
+	FString GetThumbnailScaleSettingPath(const FString& SettingsString, const FString& InViewTypeString) const;
+
+	/** Load the config for each AssetViewType size into their own container */
+	void LoadScaleSetting(const FString& IniFilename, const FString& IniSection, const FString& SettingsString, const FString& InViewTypeString, EThumbnailSize& OutThumbnailSize);
 
 	/** @return the view type setting path to use when looking up the setting in an ini. */
 	FString GetCurrentViewTypeSettingPath(const FString& SettingsString) const;
@@ -859,7 +864,7 @@ private:
 	void UpdateThumbnailSizeValue();
 
 	/** Gets the current thumbnail size enum */
-	EThumbnailSize GetThumbnailSize() const { return ThumbnailSize; }
+	EThumbnailSize GetThumbnailSize() const { return ThumbnailSizes.Contains(CurrentViewType) ? ThumbnailSizes[CurrentViewType] : EThumbnailSize::Medium; }
 
 	/** Gets the spacing dedicated to support type names */
 	float GetTileViewTypeNameHeight() const;
@@ -1052,6 +1057,15 @@ private:
 	/** If true, the frontend items will be refreshed next frame. Much faster. */
 	bool bQuickFrontendListRefreshRequested;
 
+	/** True when loading settings, this is needed for the HiddenColumns for example to not double update them */
+	bool bLoadingSettings = false;
+
+	/** Set to true as soon as the user change the ListView visibility of a column, after that point the Loaded Hidden Columns will be used instead of any default given */
+	bool bListViewColumnsManuallyChangedOnce = false;
+
+	/** Set to true as soon as the user change the ColumnView visibility of a column, after that point the Loaded Hidden Columns will be used instead of any default given */
+	bool bColumnViewColumnsManuallyChangedOnce = false;
+
 	/** The list of items to sync next frame */
 	FSelectionData PendingSyncItems;
 
@@ -1169,8 +1183,14 @@ private:
 	/** Scalar applied to thumbnail sizes so that users thumbnails are scaled based on users display area size*/
 	float ThumbnailScaleRangeScalar;
 
-	/** Current thumbnail size */
-	EThumbnailSize ThumbnailSize;
+	/** Current thumbnail sizes */
+	TMap<EAssetViewType::Type, EThumbnailSize> ThumbnailSizes;
+
+	// Specifiers used for Config
+	const FString GridViewSpecifier = TEXT("Grid");
+	const FString ListViewSpecifier = TEXT("List");
+	const FString ColumnViewSpecifier = TEXT("Column");
+	const FString CustomViewSpecifier = TEXT("Custom");
 
 	/** The amount to scale each thumbnail so that the empty space is filled. */
 	float FillScale;
@@ -1333,6 +1353,7 @@ private:
 	TArray<FString> DefaultHiddenColumnNames;
 	TArray<FString> HiddenColumnNames;
 	TArray<FString> ListHiddenColumnNames;
+	TArray<FString> DefaultListHiddenColumnNames;
 
 	TArray<FAssetViewCustomColumn> CustomColumns;
 

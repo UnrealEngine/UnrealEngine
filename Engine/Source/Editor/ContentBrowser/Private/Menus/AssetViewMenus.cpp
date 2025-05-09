@@ -510,8 +510,8 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 						}
 					}
 
-					// Asset Columns Section
-					if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
+					// Asset Columns/List Section
+					if (AssetView->GetColumnViewVisibility() == EVisibility::Visible || (IsNewStyleEnabled() && AssetView->GetListViewVisibility() == EVisibility::Visible))
 					{
 						{
 							FToolMenuSection& Section = InMenu->FindOrAddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"), FToolMenuInsert("Search", EToolMenuInsertType::After));
@@ -524,6 +524,14 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 								FUIAction(FExecuteAction::CreateSP(AssetView, &SAssetView::ResetColumns)),
 								EUserInterfaceActionType::Button
 							);
+						}
+					}
+
+					// Asset Columns Section
+					if (AssetView->GetColumnViewVisibility() == EVisibility::Visible)
+					{
+						{
+							FToolMenuSection& Section = InMenu->FindOrAddSection("AssetColumns", LOCTEXT("ToggleColumnsHeading", "Columns"), FToolMenuInsert("Search", EToolMenuInsertType::After));
 
 							Section.AddMenuEntry(
 								"ExportColumns",
