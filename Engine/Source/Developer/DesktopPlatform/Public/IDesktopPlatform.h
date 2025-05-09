@@ -486,6 +486,14 @@ public:
 	virtual bool GetOidcTokenStatus(const FString& RootDir, const FString& ProjectFileName, const FString& ProviderIdentifier, FFeedbackContext* Warn, int& OutStatus) = 0;
 
 	/**
+	* Get the path to the OIDC token executable
+
+	* @param RootDir			Engine root directory for the project to use.
+	* @return The path to the OIDC token executable.
+	*/
+	UE_INTERNAL virtual FString GetOidcTokenExecutableFilename(const FString& RootDir) const = 0;
+
+	/**
 	* Get the URL of the configured Horde server for the current user account.
 	*
 	* @param OutHordeUrl				URL of the Horde server

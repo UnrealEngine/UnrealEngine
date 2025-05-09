@@ -107,7 +107,6 @@ protected:
 
 	FString GetUnrealBuildToolProjectFileName(const FString& RootDir) const;
 	FString GetUnrealBuildToolExecutableFilename(const FString& RootDir) const;	
-	virtual FString GetOidcTokenExecutableFilename(const FString& RootDir) const = 0;
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

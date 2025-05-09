@@ -1100,9 +1100,13 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 	EAppReturnType::Type userAcknowledgedResult = EAppReturnType::Yes;
 
 	check(GConfig && GConfig->IsReadyForUse());
-	
+
+#if WITH_EDITOR
 	bool bSkipInitialAcknowledgement = false;
 	GConfig->GetBool(TEXT("/Script/UnrealEd.EditorSettings"), TEXT("InteractiveOidcWithoutAcknowledgement"), bSkipInitialAcknowledgement, GEditorSettingsIni);
+#else
+	bool bSkipInitialAcknowledgement = true;
+#endif
 
 	if (!bSkipInitialAcknowledgement)
 	{
