@@ -179,7 +179,7 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 
 			if (bNewMaterial)
 			{
-				AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Outfit"), AssemblyMaterial->GetName());
+				AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Clothing"), AssemblyMaterial->GetName());
 				AssemblyMaterial->Rename(nullptr, OuterForGeneratedObjects);
 			}
 			ParameterContext.MaterialSlotToMaterialInstance.Add(Section.MaterialSlotName, AssemblyMaterialDynamic);

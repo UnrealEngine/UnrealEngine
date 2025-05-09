@@ -1413,6 +1413,28 @@ void UMetaHumanDefaultEditorPipelineBase::ReplaceReferencesInAssemblyOutput(
 	FindReplaceOverrideMaterials(DefaultOutput->Mustache);
 	FindReplaceOverrideMaterials(DefaultOutput->Eyelashes);
 	FindReplaceOverrideMaterials(DefaultOutput->Peachfuzz);
+
+	for (FMetaHumanSkeletalMeshPipelineAssemblyOutput& Data : DefaultOutput->SkeletalMeshData)
+	{
+		for (TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : Data.OverrideMaterials)
+		{
+			if (Pair.Value == OriginalObject)
+			{
+				Pair.Value = CastChecked<UMaterialInterface>(ReplacementObject);
+			}
+		}
+	}
+	
+	for (FMetaHumanOutfitPipelineAssemblyOutput& Data : DefaultOutput->ClothData)
+	{
+		for (TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : Data.OverrideMaterials)
+		{
+			if (Pair.Value == OriginalObject)
+			{
+				Pair.Value = CastChecked<UMaterialInterface>(ReplacementObject);
+			}
+		}
+	}
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanDefaultEditorPipelineBase::GetSpecification() const

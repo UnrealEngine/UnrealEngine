@@ -83,15 +83,6 @@ public:
 	TArray<FMetaHumanSkeletalMeshPipelineAssemblyOutput> SkeletalMeshData;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	FMetaHumanSkeletalMeshPipelineAssemblyOutput Top;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	FMetaHumanSkeletalMeshPipelineAssemblyOutput Bottom;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	FMetaHumanSkeletalMeshPipelineAssemblyOutput Shoes;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TArray<FMetaHumanOutfitPipelineAssemblyOutput> ClothData;
 };
 
