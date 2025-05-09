@@ -2,6 +2,7 @@
 
 #include "InsightsCore/Filter/ViewModels/Filters.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -96,9 +97,10 @@ FFilterService::~FFilterService()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<SWidget> FFilterService::CreateFilterConfiguratorWidget(TSharedPtr<FFilterConfigurator> FilterConfiguratorViewModel)
+TSharedPtr<SWidget> FFilterService::CreateFilterConfiguratorWidget(TSharedPtr<FFilterConfigurator> FilterConfiguratorViewModel, TWeakPtr<SWidget> ParentWidget)
 {
 	SAssignNew(PendingWidget, SAdvancedFilter, FilterConfiguratorViewModel);
+	PendingParentWidget = ParentWidget;
 
 	if (FGlobalTabmanager::Get()->HasTabSpawner(FilterConfiguratorTabId))
 	{
@@ -115,11 +117,17 @@ TSharedRef<SDockTab> FFilterService::SpawnTab(const FSpawnTabArgs& Args)
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab);
 
+	TSharedPtr<SWidget> ParentWidget = PendingParentWidget.Pin();
 	const TSharedPtr<SWindow>& OwnerWindow = Args.GetOwnerWindow();
-	if (OwnerWindow.IsValid())
+	if (OwnerWindow.IsValid() && ParentWidget.IsValid() && OwnerWindow != FSlateApplication::Get().FindWidgetWindow(ParentWidget.ToSharedRef()))
 	{
-		const float DPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(10.0f, 10.0f);
-		OwnerWindow->Resize(FVector2D(600 * DPIScaleFactor, 400 * DPIScaleFactor));
+		TSharedPtr<SWindow> TopmostAncestor = OwnerWindow->GetTopmostAncestor();
+		if (TopmostAncestor != OwnerWindow)
+		{
+			const FVector2D DPIProbePoint = TopmostAncestor->GetPositionInScreen() + FVector2D(10.0, 10.0);
+			const float LocalDPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(static_cast<float>(DPIProbePoint.X), static_cast<float>(DPIProbePoint.Y));
+			OwnerWindow->Resize(FVector2D(600 * LocalDPIScaleFactor, 400 * LocalDPIScaleFactor));
+		}
 	}
 
 	check(PendingWidget.IsValid());
@@ -127,6 +135,7 @@ TSharedRef<SDockTab> FFilterService::SpawnTab(const FSpawnTabArgs& Args)
 	PendingWidget->SetParentTab(DockTab);
 
 	PendingWidget = nullptr;
+	PendingParentWidget = nullptr;
 	return DockTab;
 }
 

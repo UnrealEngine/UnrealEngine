@@ -355,13 +355,14 @@ public:
 	TSharedPtr<TArray<TSharedPtr<IFilterOperator>>> GetIntegerOperators() const { return FilterStorage.GetIntegerOperators(); }
 	TSharedPtr<TArray<TSharedPtr<IFilterOperator>>> GetStringOperators() const { return FilterStorage.GetStringOperators(); }
 
-	TSharedPtr<SWidget> CreateFilterConfiguratorWidget(TSharedPtr<class FFilterConfigurator> FilterConfiguratorViewModel);
+	TSharedPtr<SWidget> CreateFilterConfiguratorWidget(TSharedPtr<class FFilterConfigurator> FilterConfiguratorViewModel, TWeakPtr<SWidget> ParentWidget = nullptr);
 
 private:
 	static const FName FilterConfiguratorTabId;
 	static TSharedPtr<FFilterService> Instance;
 	FFilterStorage FilterStorage;
 	TSharedPtr<class SAdvancedFilter> PendingWidget;
+	TWeakPtr<SWidget> PendingParentWidget;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -1292,7 +1292,7 @@ FReply STableTreeView::FilterConfigurator_OnClicked()
 		CurrentAsyncOpFilterConfigurator = new FFilterConfigurator(*FilterConfigurator);
 	}
 
-	FFilterService::Get()->CreateFilterConfiguratorWidget(FilterConfigurator);
+	FFilterService::Get()->CreateFilterConfiguratorWidget(FilterConfigurator, SharedThis(this));
 
 	return FReply::Handled();
 }
