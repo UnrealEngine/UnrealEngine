@@ -42,6 +42,8 @@ XInputInterface::XInputInterface(const TSharedRef<FGenericApplicationMessageHand
 		FMemory::Memzero( &ControllerState, sizeof(FControllerState) );
 
 		ControllerState.ControllerId = ControllerIndex;
+		ControllerState.LeftTriggerReleaseDeadZone = FDynamicReleaseDeadZone();
+		ControllerState.RightTriggerReleaseDeadZone = FDynamicReleaseDeadZone();
 	}
 
 	bIsGamepadAttached = false;
@@ -258,8 +260,8 @@ void XInputInterface::SendControllerEvents()
 			bool bLeftTriggerPressed = XInputState.Gamepad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
 			bool bRightTriggerPressed = XInputState.Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
 
-			bLeftTriggerPressed = ControllerState.LeftTriggerReleaseDeadZone.IsPressed(XInputState.Gamepad.bLeftTrigger, ControllerState.LeftTriggerAnalog, bLeftTriggerPressed, ControllerState.LeftTriggerAnalog > XINPUT_GAMEPAD_TRIGGER_THRESHOLD);
-			bRightTriggerPressed = ControllerState.RightTriggerReleaseDeadZone.IsPressed(XInputState.Gamepad.bRightTrigger, ControllerState.RightTriggerAnalog, bRightTriggerPressed, ControllerState.RightTriggerAnalog > XINPUT_GAMEPAD_TRIGGER_THRESHOLD);
+			bLeftTriggerPressed = ControllerState.LeftTriggerReleaseDeadZone.IsPressed(XInputState.Gamepad.bLeftTrigger, bLeftTriggerPressed);
+			bRightTriggerPressed = ControllerState.RightTriggerReleaseDeadZone.IsPressed(XInputState.Gamepad.bRightTrigger, bRightTriggerPressed);
 
 			bool CurrentStates[MAX_NUM_CONTROLLER_BUTTONS] = {0};
 		

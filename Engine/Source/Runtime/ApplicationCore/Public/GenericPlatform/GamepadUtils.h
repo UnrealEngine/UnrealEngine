@@ -12,6 +12,11 @@ struct FDynamicReleaseDeadZone
 {
 public:
 	FDynamicReleaseDeadZone()
+		: DeadZone(1.0f)
+		, TriggerThreshold(0)
+		, bHasOverride(false)
+		, bWasSimplePressed(false)
+		, bWasDynamicPressed(false)
 	{
 		RefreshSettings();
 	}
@@ -26,8 +31,12 @@ public:
 
 	APPLICATIONCORE_API bool IsPressed(const uint8 TriggerAnalog, const uint8 PreviousTriggerAnalog, const bool bIsSimplePressed, const bool bPreviousSimplePressed);
 
+	APPLICATIONCORE_API bool IsPressed(const uint8 TriggerAnalog, const bool bIsSimplePressed);
+
 protected:
 	float DeadZone = 1.0f;
-	bool bHasOverride = false;
 	uint8 TriggerThreshold = 0;
+	uint8 bHasOverride : 1;
+	uint8 bWasSimplePressed : 1;
+	uint8 bWasDynamicPressed : 1;
 };

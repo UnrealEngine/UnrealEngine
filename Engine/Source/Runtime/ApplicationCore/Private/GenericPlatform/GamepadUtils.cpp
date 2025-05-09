@@ -66,15 +66,23 @@ bool FDynamicReleaseDeadZone::IsPressed(const uint8 TriggerAnalog, const uint8 P
 
 bool FDynamicReleaseDeadZone::IsPressed(const uint8 TriggerAnalog, const uint8 PreviousTriggerAnalog, const bool bIsSimplePressed, const bool bPreviousSimplePressed)
 {
+	bWasSimplePressed = bPreviousSimplePressed;
+	bWasDynamicPressed = PreviousTriggerAnalog > TriggerThreshold;
+
+	return IsPressed(TriggerAnalog, bIsSimplePressed);
+}
+
+bool FDynamicReleaseDeadZone::IsPressed(const uint8 TriggerAnalog, const bool bIsSimplePressed)
+{
 	bool bIsPressedResult = bIsSimplePressed;
 
 	// If the threshold is 1.0, this trigger's thresholds aren't dynamic -- it's the same as the default behavior
 	if (DeadZone < 1.f)
 	{
 		// Conservatively, changes in "Simple" trigger state (Pressed to Released or Released to Pressed) will take precedence over Dynamic Thresholds
-		const bool bSimpleChanged = bIsSimplePressed != bPreviousSimplePressed;
+		const bool bSimpleChanged = bIsSimplePressed != bWasSimplePressed;
 		const bool bDynamicPressed = TriggerAnalog > TriggerThreshold;
-		const bool bDynamicChanged = bDynamicPressed != (PreviousTriggerAnalog > TriggerThreshold);
+		const bool bDynamicChanged = bDynamicPressed != bWasDynamicPressed;
 
 		if (!bSimpleChanged)
 		{
@@ -103,7 +111,15 @@ bool FDynamicReleaseDeadZone::IsPressed(const uint8 TriggerAnalog, const uint8 P
 			const uint8 NewThreshold = (uint8)FMath::Min((int32)TriggerAnalog + (int32)(255 * PressThresholdOffset), 254);
 			TriggerThreshold = FMath::Min(TriggerThreshold, NewThreshold);
 		}
+
+		bWasDynamicPressed = bDynamicPressed;
 	}
+	else
+	{
+		bWasDynamicPressed = false;
+	}
+
+	bWasSimplePressed = bIsSimplePressed;
 
 	return bIsPressedResult;
 }
