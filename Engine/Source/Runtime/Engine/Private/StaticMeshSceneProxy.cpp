@@ -600,9 +600,8 @@ void FStaticMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds&
 	
 	if (StaticMesh->RenderResourceSupportsStreaming() && (StaticMesh->GetRenderAssetType() == EStreamableRenderAssetType::StaticMesh))
 	{
-		const FBoxSphereBounds& ProxyBounds = GetBounds();
-		const float TexelFactor = ForcedLodModel > 0 ? - (StaticMesh->GetRenderData()->LODResources.Num() - ForcedLodModel + 1) : ProxyBounds.SphereRadius * 2.0f;
-		OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo(const_cast<UStaticMesh*>(StaticMesh), ProxyBounds, TexelFactor, PackedRelativeBox_Identity, true, false));
+		const float TexelFactor = ForcedLodModel > 0 ? - (StaticMesh->GetRenderData()->LODResources.Num() - ForcedLodModel + 1) : InPrimitiveBounds.SphereRadius * 2.0f;
+		OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo(const_cast<UStaticMesh*>(StaticMesh), InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity, true, false));
 	}
 }
 

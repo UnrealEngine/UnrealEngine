@@ -1618,7 +1618,7 @@ private:
 	FMatrix LocalToWorld;
 
 	/** The primitive's bounds. */
-	FBoxSphereBounds Bounds;
+	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInit);
 
 	/** The primitive's local space bounds. */
 	FBoxSphereBounds LocalBounds = FBoxSphereBounds(ForceInit);
