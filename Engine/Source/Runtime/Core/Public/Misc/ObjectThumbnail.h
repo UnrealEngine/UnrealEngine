@@ -124,13 +124,13 @@ public:
 	{
 		return bIsDirty;
 	}
-	
+
 	/** Marks the thumbnail as dirty. */
 	void MarkAsDirty()
 	{
 		bIsDirty = true;
 	}
-	
+
 	/** Access the image data in place (does not decompress). */
 	TArray< uint8 >& AccessImageData()
 	{
@@ -153,6 +153,17 @@ public:
 	bool IsEmpty() const
 	{
 		return ImageWidth == 0 || ImageHeight == 0;
+	}
+
+	/**
+	 * Returns if the thumbnail actually has any valid image data or not.
+	 * Note that it is possible for ::IsEmpty to return true and this method
+	 * to return false if there was a problem during serialization or the 
+	 * thumbnail data has otherwise become corrupted.
+	 */
+	bool HasValidImageData() const
+	{
+		return !ImageData.IsEmpty() || !CompressedImageData.IsEmpty();
 	}
 
 	/** Returns thumbnail compressor used on current compressed image data. */

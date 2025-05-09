@@ -2816,7 +2816,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeThumbnails( bool bForceEnableIn
 				FObjectThumbnail LoadedThumbnail;
 				LoadedThumbnail.Serialize(DataStream.EnterElement());
 
-				if (LoadedThumbnail.AccessImageData().IsEmpty())
+				if (!LoadedThumbnail.HasValidImageData())
 				{
 					// If we failed to load the thumbnail, stop loading as it might be unsafe
 					// to continue reading the stream.
