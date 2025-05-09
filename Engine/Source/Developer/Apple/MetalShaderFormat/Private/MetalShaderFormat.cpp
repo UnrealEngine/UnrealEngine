@@ -611,8 +611,8 @@ FString FMetalCompilerToolchain::XcrunPath(TEXT("/usr/bin/xcrun"));
 FString FMetalCompilerToolchain::MetalMacSDK(TEXT("macosx"));
 FString FMetalCompilerToolchain::MetalMobileSDK(TEXT("iphoneos"));
 
-FString FMetalCompilerToolchain::WindowsToolchainVersion(TEXT("4.4"));
-FString FMetalCompilerToolchain::WindowsToolchainSubversion(TEXT(""));
+FString FMetalCompilerToolchain::WindowsToolchainVersion(TEXT("5.3"));
+FString FMetalCompilerToolchain::WindowsToolchainSubversion(TEXT("32023"));
 
 // Static methods
 
