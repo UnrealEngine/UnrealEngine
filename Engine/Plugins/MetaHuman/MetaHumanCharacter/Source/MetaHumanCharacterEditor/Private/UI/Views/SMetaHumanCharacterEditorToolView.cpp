@@ -169,6 +169,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 				SNew(STextBlock)
 				.Text(FText::FromString(Label))
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			// SpinBox slider section
@@ -217,6 +218,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 				SNew(STextBlock)
 				.Text(InLabelOverride.IsEmptyOrWhitespace() ? InProperty->GetDisplayNameText() : InLabelOverride)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			// SpinBox slider section
@@ -266,6 +268,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 				SNew(STextBlock)
 				.Text(FText::FromString(Label))
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			+ SHorizontalBox::Slot()

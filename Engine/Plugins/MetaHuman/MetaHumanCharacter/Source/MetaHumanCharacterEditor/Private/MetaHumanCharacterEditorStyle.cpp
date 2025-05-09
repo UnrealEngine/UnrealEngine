@@ -119,8 +119,8 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Materials", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginSkinTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Skin", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginEyesTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Eyes", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginMakeupTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Skin", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Teeth", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginMakeupTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadMaterialsEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 

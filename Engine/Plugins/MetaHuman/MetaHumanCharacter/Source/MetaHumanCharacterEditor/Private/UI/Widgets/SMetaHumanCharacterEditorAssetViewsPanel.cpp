@@ -1494,7 +1494,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateSectionToo
 {
 	const TSharedRef<SWidget> ToolbarWidget =
 		SNew(SHorizontalBox)
-
+		/*
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		[
@@ -1504,7 +1504,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorAssetViewsPanel::GenerateSectionToo
 				SNew(SImage)
 				.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush(TEXT("MetaHumanCharacterEditorTools.LoadedLayer")))
 			]
-		];
+		]*/;
 
 	return ToolbarWidget;
 }

@@ -139,6 +139,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 				SNew(STextBlock)
 				.Text(FText::FromName(ConstraintName))
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 			
 			+ SHorizontalBox::Slot()
