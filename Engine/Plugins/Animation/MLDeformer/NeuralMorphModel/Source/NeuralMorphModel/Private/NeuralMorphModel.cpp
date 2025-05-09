@@ -43,7 +43,7 @@ UNeuralMorphModel::UNeuralMorphModel(const FObjectInitializer& ObjectInitializer
 
 UMLDeformerModelInstance* UNeuralMorphModel::CreateModelInstance(UMLDeformerComponent* Component)
 {
-	return NewObject<UNeuralMorphModelInstance>(Component, NAME_None, RF_Transactional);
+	return NewObject<UNeuralMorphModelInstance>(Component);
 }
 
 UMLDeformerInputInfo* UNeuralMorphModel::CreateInputInfo()

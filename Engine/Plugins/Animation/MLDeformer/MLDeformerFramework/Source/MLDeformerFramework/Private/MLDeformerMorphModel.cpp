@@ -104,6 +104,7 @@ void UMLDeformerMorphModel::Serialize(FArchive& Archive)
 		// If we only support 1 LOD, in older files.
 		if (Archive.CustomVer(UE::MLDeformer::FMLDeformerObjectVersion::GUID) < UE::MLDeformer::FMLDeformerObjectVersion::LODSupportAdded)
 		{
+			ClearMorphTargetSets();
 			AddMorphSets(1);
 			Archive << bHasMorphData;
 
@@ -118,6 +119,7 @@ void UMLDeformerMorphModel::Serialize(FArchive& Archive)
 			int32 NumLODs = 1;
 			Archive << NumLODs;
 
+			ClearMorphTargetSets();
 			AddMorphSets(NumLODs);
 
 			for (int32 LOD = 0; LOD < NumLODs; ++LOD)

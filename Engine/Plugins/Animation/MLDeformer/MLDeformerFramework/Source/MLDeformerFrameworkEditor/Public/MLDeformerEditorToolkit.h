@@ -186,6 +186,7 @@ namespace UE::MLDeformer
 		FText GetVizModeName(EMLDeformerVizMode Mode) const;
 		void ShowNoModelsWarningIfNeeded();
 		EVisibility GetDebuggingVisibility() const;
+		FSlateIcon GetTrainingStatusIcon() const;
 
 		TSharedRef<SWidget> GenerateModelButtonContents(TSharedRef<FUICommandList> InCommandList);
 		TSharedRef<SWidget> GenerateVizModeButtonContents(TSharedRef<FUICommandList> InCommandList);

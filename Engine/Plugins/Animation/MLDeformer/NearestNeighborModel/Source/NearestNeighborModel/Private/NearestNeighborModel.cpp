@@ -1315,7 +1315,7 @@ FString UNearestNeighborModel::GetDefaultDeformerGraphAssetPath() const
 
 UMLDeformerModelInstance* UNearestNeighborModel::CreateModelInstance(UMLDeformerComponent* Component)
 {
-	return NewObject<UNearestNeighborModelInstance>(Component, NAME_None, RF_Transactional);
+	return NewObject<UNearestNeighborModelInstance>(Component);
 }
 
 void UNearestNeighborModel::Serialize(FArchive& Archive)

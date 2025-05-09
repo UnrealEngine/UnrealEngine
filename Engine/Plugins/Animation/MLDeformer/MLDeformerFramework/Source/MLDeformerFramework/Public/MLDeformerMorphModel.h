@@ -29,7 +29,6 @@ public:
 
 	// UMLDeformerModel overrides.
 	virtual bool IsNeuralNetworkOnGPU() const override				{ return false; }	// CPU based neural network.
-	virtual bool DoesSupportQualityLevels() const override			{ return true; }	// We can disable morph targets based on the Deformer LOD float value.
 	virtual bool DoesSupportLOD() const override					{ return true; }	// We support deformations in different LOD levels.
 	UE_API virtual void Serialize(FArchive& Archive) override;
 	UE_API virtual UMLDeformerInputInfo* CreateInputInfo() override;

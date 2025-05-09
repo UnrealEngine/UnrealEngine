@@ -497,7 +497,26 @@ namespace UE::MLDeformer
 	{
 		return ActiveModel.Get() ? ActiveModel->IsReadyForTraining() : false;
 	}
+	
+	FSlateIcon FMLDeformerEditorToolkit::GetTrainingStatusIcon() const
+	{
+		static const FName CompileStatusBackground("AssetEditor.CompileStatus.Background");
+		static const FName CompileStatusUnknown("AssetEditor.CompileStatus.Overlay.Unknown");
+		static const FName CompileStatusWarning("AssetEditor.CompileStatus.Overlay.Warning");
+		
+		if (!ActiveModel.IsValid())
+		{
+			return FSlateIcon(FAppStyle::Get().GetStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown); 
+		}
 
+		if (ActiveModel->IsReadyForTraining())
+		{
+			return FSlateIcon(FAppStyle::Get().GetStyleSetName(), CompileStatusBackground, NAME_None);
+		}
+
+		return FSlateIcon(FAppStyle::Get().GetStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusWarning);
+	}
+	
 	void FMLDeformerEditorToolkit::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 	{
 		// Training button and model selection.
@@ -506,13 +525,13 @@ namespace UE::MLDeformer
 			ToolbarBuilder.AddToolBarButton(
 				FUIAction
 				(
-					FExecuteAction::CreateLambda([this]() { Train(/*bSuppressDialogs*/false); }),
+					FExecuteAction::CreateLambda([this]() { Train(false); }),
 					FCanExecuteAction::CreateLambda([this]() { return IsTrainButtonEnabled() && !IsPaintModeActive(); })
 				),
 				NAME_None,
 				LOCTEXT("TrainModel", "Train Model"),
 				LOCTEXT("TrainModelTooltip", "Train the machine learning model.\nIf this button is disabled you first need to configure your inputs in the details panel."),
-				FSlateIcon(),
+				TAttribute<FSlateIcon>(this, &FMLDeformerEditorToolkit::GetTrainingStatusIcon),
 				EUserInterfaceActionType::ToggleButton
 			);
 
