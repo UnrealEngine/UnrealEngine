@@ -1421,6 +1421,12 @@ void UInterchangeGenericLevelPipeline::ExecutePostBroadcastPipeline(const UInter
 				{
 					if (CurrentLevelInstanceActor->GetWorldAsset().Get() == WorldAsset)
 					{
+						const UWorld* CurrentLevelInstanceActorWorld = CurrentLevelInstanceActor->GetWorld();
+						if (!CurrentLevelInstanceActorWorld || CurrentLevelInstanceActorWorld->IsCleanedUp())
+						{
+							continue;
+						}
+
 						CurrentLevelInstanceActor->UpdateLevelInstanceFromWorldAsset();
 						if (!CurrentLevelInstanceActor->IsA<APackedLevelActor>())
 						{
