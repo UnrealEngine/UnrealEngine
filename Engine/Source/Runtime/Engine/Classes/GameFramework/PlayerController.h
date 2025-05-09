@@ -1378,6 +1378,20 @@ public:
 	ENGINE_API void ResetControllerDeadZones();
 
 	/**
+	 * Sets the trigger release thresholds of the player's controller
+	 * @param	LeftThreshold 	Release Threshold for the left trigger
+	 * @param	RightThreshold	Release Threshold for the right trigger
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	ENGINE_API void SetControllerTriggerReleaseThresholds(const float LeftThreshold, const float RightThreshold);
+
+	/**
+	 * Resets the player's controller trigger release thresholds to default
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	ENGINE_API void ResetControllerTriggerReleaseThresholds();
+
+	/**
 	 * Sets whether the player's controller's gyro auto calibration is enabled
 	 * @param	bEnabled	 	Whether gyro auto calibration should be enabled
 	 */

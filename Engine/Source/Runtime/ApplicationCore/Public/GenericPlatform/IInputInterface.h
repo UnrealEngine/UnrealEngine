@@ -279,6 +279,30 @@ struct FInputDeviceAnalogStickDeadZoneProperty : public FInputDeviceAnalogStickP
 };
 
 /**
+ * A generic input device property that sets "Dynamic Release DeadZones" for Analog Triggers.
+ * 
+ * NOTE: Dynamic Triggers allow for Release and Press to be triggered even if the user fails to fully release the trigger before beginning another press.
+ * Smaller deadzones increase this effect. A deadzone of 1.0 isn't dynamic at all.
+ */
+struct FInputDeviceTriggerDynamicReleaseDeadZoneProperty : public FInputDeviceTriggerProperty
+{
+	FInputDeviceTriggerDynamicReleaseDeadZoneProperty()
+		: FInputDeviceTriggerProperty(PropertyName())
+	{}
+
+	FInputDeviceTriggerDynamicReleaseDeadZoneProperty(EInputDeviceTriggerMask InAffectedTriggers, float InDeadZone)
+		: FInputDeviceTriggerProperty(PropertyName())
+		, DeadZone(InDeadZone)
+	{
+		AffectedTriggers = InAffectedTriggers;
+	}
+
+	static FName PropertyName() { return FName("InputDeviceTriggerDynamicReleaseDeadZone"); }
+
+	float DeadZone = 1.0f;
+};
+
+/**
  * Interface for the input interface.
  */
 class IInputInterface

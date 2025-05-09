@@ -4595,6 +4595,46 @@ void APlayerController::ResetControllerDeadZones()
 	}
 }
 
+void APlayerController::SetControllerTriggerReleaseThresholds(const float LeftThreshold, const float RightThreshold)
+{
+	if (Player == nullptr)
+	{
+		return;
+	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		IInputInterface* InputInterface = FSlateApplication::Get().GetInputInterface();
+		if (InputInterface)
+		{
+			const int32 ControllerId = CastChecked<ULocalPlayer>(Player)->GetControllerId();
+			FInputDeviceTriggerDynamicReleaseDeadZoneProperty ReleaseThresholdLeft(EInputDeviceTriggerMask::Left, LeftThreshold);
+			InputInterface->SetDeviceProperty(ControllerId, &ReleaseThresholdLeft);
+			FInputDeviceTriggerDynamicReleaseDeadZoneProperty ReleaseThresholdRight(EInputDeviceTriggerMask::Right, RightThreshold);
+			InputInterface->SetDeviceProperty(ControllerId, &ReleaseThresholdRight);
+		}
+	}
+}
+
+void APlayerController::ResetControllerTriggerReleaseThresholds()
+{
+	if (Player == nullptr)
+	{
+		return;
+	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		IInputInterface* InputInterface = FSlateApplication::Get().GetInputInterface();
+		if (InputInterface)
+		{
+			const int32 ControllerId = CastChecked<ULocalPlayer>(Player)->GetControllerId();
+			FInputDeviceTriggerDynamicReleaseDeadZoneProperty ReleaseThreshold(EInputDeviceTriggerMask::All, 1.0f);
+			InputInterface->SetDeviceProperty(ControllerId, &ReleaseThreshold);
+		}
+	}
+}
+
 void APlayerController::SetControllerGyroAutoCalibration(bool bEnabled)
 {
 	if (Player == nullptr)

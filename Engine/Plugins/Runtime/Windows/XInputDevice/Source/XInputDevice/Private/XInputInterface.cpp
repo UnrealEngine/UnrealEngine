@@ -150,6 +150,35 @@ void XInputInterface::GetPlatformUserAndDevice(int32 InControllerId, EInputDevic
 	}
 }
 
+void XInputInterface::SetDynamicTriggerThreshold(const int32 InControllerId, const EInputDeviceTriggerMask TriggerMask, const float Threshold)
+{
+	for (int32 ControllerIndex = 0; ControllerIndex < MAX_NUM_XINPUT_CONTROLLERS; ++ControllerIndex)
+	{
+		FControllerState& ControllerState = ControllerStates[ControllerIndex];
+
+		if (ControllerState.ControllerId == InControllerId)
+		{
+			switch (TriggerMask)
+			{
+			case EInputDeviceTriggerMask::Left:
+				ControllerState.LeftTriggerReleaseDeadZone.OverrideDeadZone(Threshold);
+				break;
+			case EInputDeviceTriggerMask::Right:
+				ControllerState.RightTriggerReleaseDeadZone.OverrideDeadZone(Threshold);
+				break;
+			case EInputDeviceTriggerMask::All:
+				ControllerState.LeftTriggerReleaseDeadZone.OverrideDeadZone(Threshold);
+				ControllerState.RightTriggerReleaseDeadZone.OverrideDeadZone(Threshold);
+				break;
+			case EInputDeviceTriggerMask::None:
+			default:
+				break;
+			}
+			break;
+		}
+	}
+}
+
 namespace UE::XInputInterface::Private
 {
 EInputDeviceConnectionState GetInputDeviceConnectionState(bool bWasConnected, bool bControllerStateIsConnected)
@@ -226,6 +255,12 @@ void XInputInterface::SendControllerEvents()
 				return;
 			}
 			
+			bool bLeftTriggerPressed = XInputState.Gamepad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+			bool bRightTriggerPressed = XInputState.Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+
+			bLeftTriggerPressed = ControllerState.LeftTriggerReleaseDeadZone.IsPressed(XInputState.Gamepad.bLeftTrigger, ControllerState.LeftTriggerAnalog, bLeftTriggerPressed, ControllerState.LeftTriggerAnalog > XINPUT_GAMEPAD_TRIGGER_THRESHOLD);
+			bRightTriggerPressed = ControllerState.RightTriggerReleaseDeadZone.IsPressed(XInputState.Gamepad.bRightTrigger, ControllerState.RightTriggerAnalog, bRightTriggerPressed, ControllerState.RightTriggerAnalog > XINPUT_GAMEPAD_TRIGGER_THRESHOLD);
+
 			bool CurrentStates[MAX_NUM_CONTROLLER_BUTTONS] = {0};
 		
 			// Get the current state of all buttons
@@ -239,8 +274,8 @@ void XInputInterface::SendControllerEvents()
 			CurrentStates[X360ToXboxControllerMapping[7]] = !!(XInputState.Gamepad.wButtons & XINPUT_GAMEPAD_START);
 			CurrentStates[X360ToXboxControllerMapping[8]] = !!(XInputState.Gamepad.wButtons & XINPUT_GAMEPAD_LEFT_THUMB);
 			CurrentStates[X360ToXboxControllerMapping[9]] = !!(XInputState.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB);
-			CurrentStates[X360ToXboxControllerMapping[10]] = !!(XInputState.Gamepad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD);
-			CurrentStates[X360ToXboxControllerMapping[11]] = !!(XInputState.Gamepad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD);
+			CurrentStates[X360ToXboxControllerMapping[10]] = !!(bLeftTriggerPressed);
+			CurrentStates[X360ToXboxControllerMapping[11]] = !!(bRightTriggerPressed);
 			CurrentStates[X360ToXboxControllerMapping[12]] = !!(XInputState.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_UP);
 			CurrentStates[X360ToXboxControllerMapping[13]] = !!(XInputState.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN);
 			CurrentStates[X360ToXboxControllerMapping[14]] = !!(XInputState.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT);
@@ -366,9 +401,17 @@ void XInputInterface::SetDeviceProperty(int32 ControllerId, const FInputDevicePr
 {
 	// This should only get called from WindowsApplication.cpp when Windows detects a device change.
 	static const FName UpdateRequestedName = TEXT("Request_Device_Update");
-	if (Property && Property->Name == UpdateRequestedName)
+	if (Property)
 	{
-		SetNeedsControllerStateUpdate();	
+		if (Property->Name == UpdateRequestedName)
+		{
+			SetNeedsControllerStateUpdate();
+		}
+		else if (Property->Name == FInputDeviceTriggerDynamicReleaseDeadZoneProperty::PropertyName())
+		{
+			const FInputDeviceTriggerDynamicReleaseDeadZoneProperty* TriggerReleaseThreshold = static_cast<const FInputDeviceTriggerDynamicReleaseDeadZoneProperty*>(Property);
+			SetDynamicTriggerThreshold(ControllerId, TriggerReleaseThreshold->AffectedTriggers, TriggerReleaseThreshold->DeadZone);
+		}
 	}
 }
 
