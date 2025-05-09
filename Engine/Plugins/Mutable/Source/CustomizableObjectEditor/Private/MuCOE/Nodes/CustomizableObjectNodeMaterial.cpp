@@ -1267,12 +1267,13 @@ TArray<FString> UCustomizableObjectNodeMaterial::GetEnableTags(TArray<const UCus
 {
 	// Getting tags from linked pin
 	const UEdGraphPin* EnableTagsPin = GetEnableTagsPin();
+	const TArray<UEdGraphPin*> ConnectedPins = FollowInputPinArray(*EnableTagsPin);
 
-	if (EnableTagsPin && FollowInputPinArray(*EnableTagsPin).Num())
+	if (EnableTagsPin && ConnectedPins.Num())
 	{
 		TArray<FString> OutTags;
 
-		for (const UEdGraphPin* StringPin : FollowInputPinArray(*EnableTagsPin))
+		for (const UEdGraphPin* StringPin : ConnectedPins)
 		{
 			const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*StringPin, MacroContext);
 

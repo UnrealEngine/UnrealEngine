@@ -34,12 +34,13 @@ UEdGraphPin* UCustomizableObjectNodeModifierBase::RequiredTagsPin() const
 TArray<FString> UCustomizableObjectNodeModifierBase::GetNodeRequiredTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
 {
 	const UEdGraphPin* ReqTagsPin = RequiredTagsPin();
+	const TArray<UEdGraphPin*> ConnectedPins = FollowInputPinArray(*ReqTagsPin);
 
-	if (ReqTagsPin && FollowInputPinArray(*ReqTagsPin).Num())
+	if (ReqTagsPin && ConnectedPins.Num())
 	{
 		TArray<FString> OutTags;
 
-		for (const UEdGraphPin* StringPin : FollowInputPinArray(*ReqTagsPin))
+		for (const UEdGraphPin* StringPin : ConnectedPins)
 		{
 			const UEdGraphPin* SourceStringPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*StringPin, MacroContext);
 

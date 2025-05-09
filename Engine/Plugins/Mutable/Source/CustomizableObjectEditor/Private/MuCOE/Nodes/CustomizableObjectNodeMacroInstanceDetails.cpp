@@ -47,7 +47,6 @@ void FCustomizableObjectNodeMacroInstanceDetails::CustomizeDetails(IDetailLayout
 
 	// Macro selector widget
 	DetailBuilder.EditDefaultProperty(PropertyHandle)->CustomWidget()
-	.OverrideResetToDefault(FResetToDefaultOverride::Hide())
 	.IsValueEnabled(TAttribute<bool>::CreateSPLambda(this, [this]() { return Node->ParentMacroLibrary != nullptr; }))
 	.NameContent()
 	[
@@ -79,7 +78,8 @@ void FCustomizableObjectNodeMacroInstanceDetails::CustomizeDetails(IDetailLayout
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 			.Text(this, &FCustomizableObjectNodeMacroInstanceDetails::GetSelectedMacroName)
 		]
-	];
+	]
+	.OverrideResetToDefault(FResetToDefaultOverride::Create(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeMacroInstanceDetails::ResetSelectedParentMacro)));
 }
 
 
@@ -90,9 +90,13 @@ TSharedPtr<FMacroSelectorItem> FCustomizableObjectNodeMacroInstanceDetails::Gene
 
 	if (Node && Node->ParentMacroLibrary)
 	{
+		UEdGraph* NodeGraph = Node->GetGraph();
+		check(NodeGraph);
+
 		for (UCustomizableObjectMacro* Macro : Node->ParentMacroLibrary->Macros)
 		{
-			if (Macro)
+			// Do not allow to instantiate a macro in its own graph
+			if (Macro && Macro->Graph != NodeGraph)
 			{
 				TSharedPtr<FMacroSelectorItem> MacroSelector = MakeShareable(new FMacroSelectorItem());
 				MacroSelector->Macro = Macro;
@@ -122,5 +126,16 @@ FText FCustomizableObjectNodeMacroInstanceDetails::GetSelectedMacroName() const
 
 	return Text;
 }
+
+
+void FCustomizableObjectNodeMacroInstanceDetails::ResetSelectedParentMacro()
+{
+	if (Node)
+	{
+		Node->ParentMacro = nullptr;
+		Node->ReconstructNode();
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE

@@ -562,6 +562,10 @@ const UEdGraphPin* GraphTraversal::FindIOPinSourceThroughMacroContext(const UEdG
 				{
 					MacroContext = &NewMacroContext;
 				}
+				else if (MacroContext->Contains(NodeMacro))
+				{
+					return nullptr;
+				}
 
 				MacroContext->Push(NodeMacro);
 				ReturnPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedPin, MacroContext);
@@ -781,51 +785,12 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 
 	else if (const UCustomizableObjectNodeMacroInstance* NodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
-		if (const UEdGraphPin* OutputPin = NodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin.PinName))
+		const UEdGraphPin* ConnectedPin = GraphTraversal::FindIOPinSourceThroughMacroContext(Pin, MacroContext);
+		
+		if (ConnectedPin)
 		{
-			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
-			{
-				TArray<const UCustomizableObjectNodeMacroInstance*> NewMacroContext;
-
-				if (!MacroContext)
-				{
-					MacroContext = &NewMacroContext;
-				}
-
-				MacroContext->Push(NodeMacro);
-				const UEdGraphPin* ReturnPin = FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
-				MacroContext->Pop();
-
-				return ReturnPin;
-			}
+			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
 		}
-	}
-
-	else if (const UCustomizableObjectNodeTunnel* NodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
-	{
-		check(NodeTunnel->bIsInputNode);
-
-		const UEdGraphPin* ReturnPin = nullptr;
-
-		if (MacroContext && MacroContext->Num())
-		{
-			const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = MacroContext->Pop();
-
-			if (MacroInstanceNode)
-			{
-				if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin.PinName, EEdGraphPinDirection::EGPD_Input))
-				{
-					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
-					{
-						ReturnPin = FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
-					}
-				}
-			}
-
-			MacroContext->Push(MacroInstanceNode);
-		}
-
-		return ReturnPin;
 	}
 
 	else

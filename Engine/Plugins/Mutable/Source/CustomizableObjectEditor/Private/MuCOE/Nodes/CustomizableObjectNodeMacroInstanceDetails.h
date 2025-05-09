@@ -32,6 +32,9 @@ private:
 
 	FText GetSelectedMacroName() const;
 
+	/** Set the selected macro property to nullptr */
+	void ResetSelectedParentMacro();
+
 private:
 
 	/** Pointer to the Macro Instance Node. */
