@@ -360,6 +360,9 @@ private:
 	virtual FHttpResponsePtr CreateResponse() override;
 	virtual void MockResponseData() override;
 
+	void SetupOptionUnixSocketPath();
+	void SetupOptionHttpVersion();
+
 private:
 
 	/** Pointer to an easy handle specific to this request */

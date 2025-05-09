@@ -26,3 +26,7 @@ const TCHAR* const FHttpConstants::MEDIATYPE_OCTET_STREAM{ TEXT("application/oct
 
 const TCHAR* const FHttpConstants::MEDIAENCODING_GZIP{ TEXT("gzip") };
 
+
+const TCHAR* const FHttpConstants::VERSION_2TLS{ TEXT("2TLS") };
+const TCHAR* const FHttpConstants::VERSION_1_1{ TEXT("1_1") };
+

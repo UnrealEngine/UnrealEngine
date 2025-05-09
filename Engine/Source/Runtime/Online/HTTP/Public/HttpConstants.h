@@ -53,6 +53,10 @@ struct FHttpConstants
 
 	/** gzip */
 	static UE_API const TCHAR* const MEDIAENCODING_GZIP;
+
+	/** version */
+	static UE_API const TCHAR* const VERSION_2TLS;
+	static UE_API const TCHAR* const VERSION_1_1;
 };
 
 #undef UE_API
