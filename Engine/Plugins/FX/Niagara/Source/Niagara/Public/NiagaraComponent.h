@@ -841,6 +841,9 @@ private:
 	/** True if this component has been culled by the scalability manager. */
 	uint32 bIsCulledByScalability : 1;
 
+	/** True if this component has been fully completed. If false then we are still pending a final call to OnSystemComplete(). */
+	uint32 bIsFullyComplete : 1;
+
 	/** Flag to mark us as currently changing auto attachment as part of Activate/Deactivate so we don't reset in the OnAttachmentChanged() callback. */
 	//uint32 bIsChangingAutoAttachment : 1;
 
