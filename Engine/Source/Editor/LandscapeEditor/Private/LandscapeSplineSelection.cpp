@@ -270,16 +270,13 @@ const bool ULandscapeSplineSelection::IsControlPointSelected(ULandscapeSplineCon
 
 void ULandscapeSplineSelection::UpdatePropertiesWindows() const
 {
-	if (GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape))
-	{
-		TArray<UObject*> Objects;
-		Objects.Reset(SelectedSplineControlPoints.Num() + SelectedSplineSegments.Num());
-		Algo::Copy(SelectedSplineControlPoints, Objects);
-		Algo::Copy(SelectedSplineSegments, Objects);
+	TArray<UObject*> Objects;
+	Objects.Reset(SelectedSplineControlPoints.Num() + SelectedSplineSegments.Num());
+	Algo::Copy(SelectedSplineControlPoints, Objects);
+	Algo::Copy(SelectedSplineSegments, Objects);
 
-		FPropertyEditorModule& PropertyModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-		PropertyModule.UpdatePropertyViews(Objects);
-	}
+	FPropertyEditorModule& PropertyModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
+	PropertyModule.UpdatePropertyViews(Objects);
 
 	GUnrealEd->RedrawLevelEditingViewports();
 }

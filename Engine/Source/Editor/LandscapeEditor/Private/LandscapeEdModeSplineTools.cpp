@@ -1654,7 +1654,10 @@ public:
 
 	void OnUndo()
 	{
-		SplineSelection->UpdatePropertiesWindows();
+		if (EdMode && EdMode->CurrentToolMode && EdMode->CurrentToolMode->CurrentToolName == "Splines" && SplineSelection)
+		{
+			SplineSelection->UpdatePropertiesWindows();
+		}
 	}
 
 	virtual void EnterTool() override
