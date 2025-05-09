@@ -13,12 +13,15 @@
 #include "ChaosOutfitAsset/SizedOutfitSource.h"
 #include "Engine/SkeletalMesh.h"
 #include "MeshResizing/RBFInterpolation.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "StaticMeshResources.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Outfit)
+
+#define LOCTEXT_NAMESPACE "ChaosOutfit"
 
 struct UChaosOutfit::FLODRenderData
 {
@@ -738,6 +741,12 @@ void UChaosOutfit::Add(const FChaosSizedOutfitSource& SizedOutfitSource, const F
 					FMeshResizingRBFInterpolationData InterpData;
 					if (const FMeshDescription* const MeshDescription = SourceBodyPart->GetMeshDescription(0))
 					{
+						constexpr float NumSteps = 1.f;
+						FScopedSlowTask SlowTask(NumSteps);
+						SlowTask.MakeDialog();  // Can't delay the dialog or it won't show up
+						SlowTask.EnterProgressFrame(NumSteps, LOCTEXT("GeneratingRBFInterpolationWeights", "Generating RBF interpolation weights (please wait, this can take several minutes)..."));
+						SlowTask.TickProgress();
+						SlowTask.ForceRefresh();
 						UE::MeshResizing::FRBFInterpolation::GenerateWeights(*MeshDescription, SizedOutfitSource.NumResizingInterpolationPoints, InterpData);
 					}
 					InterpolationData_SampleIndices.Emplace(MoveTemp(InterpData.SampleIndices));
@@ -1222,3 +1231,5 @@ void UChaosOutfit::Merge(
 		OutSkeletalMeshRenderData->bSupportRayTracing = OutSkeletalMeshRenderData->bSupportRayTracing || InSkeletalMeshRenderData->bSupportRayTracing;
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
