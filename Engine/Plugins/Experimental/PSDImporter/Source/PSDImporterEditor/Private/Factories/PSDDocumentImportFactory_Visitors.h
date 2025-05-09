@@ -4,8 +4,9 @@
 
 #include "PSDFileImport.h"
 
-#include "PSDFile.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "PSDFile.h"
 #include "UObject/StrongObjectPtr.h"
 
 class UPSDDocument;
@@ -34,4 +35,5 @@ private:
 	FPSDFileDocument& FileDocument;
 	TSet<FPSDFileLayer> OldLayers;
 	TSet<FPSDFileLayer> NewLayers;
+	TSet<FString> ImportedAssets;
 };
