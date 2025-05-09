@@ -499,8 +499,6 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 	DECLARE_LUMEN_RAYTRACING_SHADER(FHardwareRayTraceLightSamples)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
-
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FCompactedTraceParameters, CompactedTraceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FHairVoxelTraceParameters, HairVoxelTraceParameters)
@@ -574,9 +572,6 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
 		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
-
-		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
-		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -964,7 +959,6 @@ namespace MegaLights
 	void SetHardwareRayTracingPassParameters(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
-		const FGPUScene& GPUScene,
 		const MegaLights::FCompactedTraceParameters& CompactedTraceParameters,
 		const FMegaLightsParameters& MegaLightsParameters,
 		const FHairVoxelTraceParameters& HairVoxelTraceParameters,
@@ -972,8 +966,6 @@ namespace MegaLights
 		FRDGTextureRef LightSampleRays,
 		FHardwareRayTraceLightSamples::FParameters* PassParameters)
 	{
-		PassParameters->GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
-
 		PassParameters->CompactedTraceParameters = CompactedTraceParameters;
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->HairVoxelTraceParameters = HairVoxelTraceParameters;
@@ -1218,7 +1210,6 @@ void MegaLights::RayTraceLightSamples(
 	const bool bTraceStats = CVarMegaLightsDebugTraceStats.GetValueOnRenderThread();
 
 	const FScene* Scene = static_cast<const FScene*>(ViewFamily.Scene);
-	const FGPUScene& GPUScene = Scene->GPUScene;
 #if RHI_RAYTRACING
 	const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 #endif
@@ -1342,7 +1333,6 @@ void MegaLights::RayTraceLightSamples(
 				MegaLights::SetHardwareRayTracingPassParameters(
 					GraphBuilder,
 					View,
-					GPUScene,
 					CompactedTraceParameters,
 					MegaLightsParameters,
 					HairVoxelTraceParameters,
@@ -1448,7 +1438,6 @@ void MegaLights::RayTraceLightSamples(
 				MegaLights::SetHardwareRayTracingPassParameters(
 					GraphBuilder,
 					View,
-					GPUScene,
 					RetraceCompactedTraceParameters,
 					MegaLightsParameters,
 					HairVoxelTraceParameters,
