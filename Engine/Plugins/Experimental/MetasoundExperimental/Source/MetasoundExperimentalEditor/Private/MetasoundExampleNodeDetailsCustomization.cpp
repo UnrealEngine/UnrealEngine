@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
 #include "MetasoundExampleNodeDetailsCustomization.h" 
 
 #include "DetailWidgetRow.h"
@@ -12,6 +11,8 @@
 #include "MetasoundNodeConfigurationCustomization.h"
 #include "PropertyEditorModule.h"
 #include "Widgets/Input/SSlider.h"
+
+#define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
 
 const FString StructIdentifierWithDelimiters =  TEXT(".Struct.");
 
