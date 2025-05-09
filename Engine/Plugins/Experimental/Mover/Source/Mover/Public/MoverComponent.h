@@ -121,7 +121,7 @@ public:
 	// --------------------------------------------------------------------------------
 
 	// Get latest local input prior to simulation step. Called by backend system on owner's instance (autonomous or authority).
-	MOVER_API void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
+	MOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 
 	// Restore a previous frame prior to resimulating. Called by backend system.
 	MOVER_API void RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);

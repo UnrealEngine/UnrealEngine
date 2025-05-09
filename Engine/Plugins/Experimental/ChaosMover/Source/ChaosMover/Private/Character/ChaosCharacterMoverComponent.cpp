@@ -3,6 +3,7 @@
 #include "ChaosMover/Character/ChaosCharacterMoverComponent.h"
 
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
+#include "ChaosMover/Character/ChaosCharacterInputs.h"
 #include "ChaosMover/Character/Modes/ChaosFallingMode.h"
 #include "ChaosMover/Character/Modes/ChaosFlyingMode.h"
 #include "ChaosMover/Character/Modes/ChaosWalkingMode.h"
@@ -56,4 +57,27 @@ bool UChaosCharacterMoverComponent::TryGetFloorCheckHitResult(FHitResult& OutHit
 	{
 		return Super::TryGetFloorCheckHitResult(OutHitResult);
 	}
+}
+
+void UChaosCharacterMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
+{
+	Super::ProduceInput(DeltaTimeMS, Cmd);
+
+	// Add launch input data if launch velocity is set
+	if (!LaunchVelocityOrImpulse.IsZero())
+	{
+		check(Cmd);
+
+		FChaosMoverLaunchInputs& LaunchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverLaunchInputs>();
+		LaunchInputs.LaunchVelocityOrImpulse = LaunchVelocityOrImpulse;
+		LaunchInputs.Mode = LaunchMode;
+
+		LaunchVelocityOrImpulse = FVector::ZeroVector;
+	}
+}
+
+void UChaosCharacterMoverComponent::Launch(const FVector& VelocityOrImpulse, EChaosMoverVelocityEffectMode Mode)
+{
+	LaunchVelocityOrImpulse = VelocityOrImpulse;
+	LaunchMode = Mode;
 }

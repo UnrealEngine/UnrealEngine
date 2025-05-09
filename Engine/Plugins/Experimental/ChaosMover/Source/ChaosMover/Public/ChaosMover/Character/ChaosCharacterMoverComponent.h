@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 
@@ -20,10 +21,16 @@ public:
 	CHAOSMOVER_API UChaosCharacterMoverComponent();
 
 	CHAOSMOVER_API virtual bool TryGetFloorCheckHitResult(FHitResult& OutHitResult) const override;
+	CHAOSMOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd) override;
 
 	// Broadcast when this actor lands on a valid surface.
-	UPROPERTY(BlueprintAssignable, Category = Mover)
+	UPROPERTY(BlueprintAssignable, Category = "Chaos Mover")
 	FChaosMover_OnLanded OnLanded;
+
+	// Launch the character using either impulse or velocity
+	// Note: This will only trigger a launch if a launch transition is implemented on the current movement mode
+	UFUNCTION(BlueprintCallable, Category = "Chaos Mover")
+	void Launch(const FVector& VelocityOrImpulse, EChaosMoverVelocityEffectMode Mode = EChaosMoverVelocityEffectMode::AdditiveVelocity);
 
 protected:
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) override;
@@ -31,4 +38,7 @@ protected:
 
 	bool bFloorResultSet = false;
 	FFloorCheckResult LatestFloorResult;
+
+	FVector LaunchVelocityOrImpulse = FVector::ZeroVector;
+	EChaosMoverVelocityEffectMode LaunchMode = EChaosMoverVelocityEffectMode::AdditiveVelocity;
 };

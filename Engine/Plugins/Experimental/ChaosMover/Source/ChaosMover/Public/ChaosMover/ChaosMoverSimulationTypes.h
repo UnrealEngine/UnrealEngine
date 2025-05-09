@@ -177,3 +177,16 @@ public:
 	// Constraint settings of the joint constraint, only valid when ShouldUseConstraint() is true
 	virtual const Chaos::FPBDJointSettings& GetConstraintSettings() const = 0;
 };
+
+UENUM(BlueprintType)
+enum class EChaosMoverVelocityEffectMode : uint8
+{
+	/** Apply as an additive impulse*/
+	Impulse,
+
+	/** Apply as an additive velocity */
+	AdditiveVelocity,
+
+	/** Apply as an override velocity */
+	OverrideVelocity,
+};

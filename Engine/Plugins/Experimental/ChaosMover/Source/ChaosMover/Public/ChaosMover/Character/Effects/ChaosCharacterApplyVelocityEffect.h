@@ -2,22 +2,11 @@
 
 #pragma once
 
+#include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "InstantMovementEffect.h"
 
 #include "ChaosCharacterApplyVelocityEffect.generated.h"
 
-UENUM(BlueprintType)
-enum class EChaosMoverVelocityEffectMode : uint8
-{
-	/** Apply as an additive impulse*/
-	Impulse,
-
-	/** Apply as an additive velocity */
-	AdditiveVelocity,
-
-	/** Apply as an override velocity */
-	OverrideVelocity,
-};
 
 /** Applies a velocity or impulse for a single tick */
 USTRUCT(BlueprintInternalUseOnly)
@@ -26,7 +15,7 @@ struct CHAOSMOVER_API FChaosCharacterApplyVelocityEffect : public FInstantMoveme
 	GENERATED_BODY()
 
 	// Velocity or impulse to apply to the actor.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ForceUnits = "cm/s"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	FVector VelocityOrImpulseToApply = FVector::ZeroVector;
 
 	// Controls whether to apply velocity or impulse and if the velocity will be additive
