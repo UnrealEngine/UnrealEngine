@@ -11,16 +11,22 @@ class UChaosMoverSimulation;
 /**
  * Base class for all Chaos movement mode transitions
  */
-UCLASS(Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
-class CHAOSMOVER_API UChaosMovementModeTransition : public UBaseMovementModeTransition
+UCLASS(MinimalAPI, Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
+class UChaosMovementModeTransition : public UBaseMovementModeTransition
 {
 	GENERATED_BODY()
 
 public:
-	UChaosMovementModeTransition(const FObjectInitializer& ObjectInitializer);
+	CHAOSMOVER_API UChaosMovementModeTransition(const FObjectInitializer& ObjectInitializer);
 
 	UFUNCTION(BlueprintPure, Category = ChaosMover)
 	const UChaosMoverSimulation* GetSimulation() const
+	{
+		return Simulation;
+	}
+
+	UFUNCTION(BlueprintPure, Category = ChaosMover)
+	UChaosMoverSimulation* GetSimulation_Mutable()
 	{
 		return Simulation;
 	}

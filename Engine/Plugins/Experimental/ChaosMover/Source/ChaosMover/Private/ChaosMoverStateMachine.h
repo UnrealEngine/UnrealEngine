@@ -92,5 +92,7 @@ namespace UE::ChaosMover
 		void AdvanceToNextMode();
 		void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
 		bool ApplyInstantEffects(const FMoverTickStartData& SubstepStartData, const FMoverTimeStep& SubTimeStep, FMoverSyncState& OutputState);
+	
+		float InternalSimTimeMs = 0.0f;
 	};
 }

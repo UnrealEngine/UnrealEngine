@@ -144,6 +144,8 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 		StateMachine.RegisterGlobalTransition(Transition);
 	}
 
+	StateMachine.SetModeImmediately(StateMachine.GetDefaultModeName());
+
 	OnInit();
 }
 
@@ -527,6 +529,10 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 
 	CurrentSyncState = OutputData.SyncState;
 
+	// Extract the events into the output data and clear
+	OutputData.Events = Events;
+	Events.Empty();
+
 	// Send Debug Data to the Chaos Visual Debugger
 	TraceMoverData(OutputData);
 }
@@ -563,60 +569,61 @@ void UChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, con
 {
 }
 
-void UChaosMoverSimulation::OnMovementModeChanged(FName PreviousMovementModeName, TWeakObjectPtr<UBaseMovementMode> PreviousMovementMode, FName NextMovementModeName, TWeakObjectPtr<UBaseMovementMode> NextMovementMode)
+void UChaosMoverSimulation::AddEvent(TSharedPtr<FMoverSimulationEventData> Event)
 {
-	// Queue a mode changed event so it can be processed on the game thread to notify gameplay
-	EnqueueModeChangeEvent(/*FMovementModeChangeEvent*/{ PreviousMovementModeName, PreviousMovementMode, NextMovementModeName, NextMovementMode });
+	// Events are added to the event list for later extraction to game thread
+	// We also allow the simulation to react to the event immediately
+	Events.Add(Event);
 
-	TStrongObjectPtr<UBaseMovementMode> NextModePtr = NextMovementMode.Pin();
-	TStrongObjectPtr<UBaseMovementMode> PreviousModePtr = PreviousMovementMode.Pin();
-
-	if (IChaosCharacterConstraintMovementModeInterface* NextCharacterConstraintMode = Cast<IChaosCharacterConstraintMovementModeInterface>(NextModePtr.Get()))
+	if (const FMoverSimulationEventData* EventData = Event.Get())
 	{
-		bool IsCharacterConstraintInitialized = (CharacterConstraintProxy != nullptr) && CharacterConstraintProxy->IsInitialized();
-		Chaos::FCharacterGroundConstraintHandle* ConstraintHandle = IsCharacterConstraintInitialized ? CharacterConstraintProxy->GetPhysicsThreadAPI() : nullptr;
-		if (ConstraintHandle)
-		{
-			Chaos::FCharacterGroundConstraintSettings& Settings = ConstraintHandle->GetSettings_Mutable();
-			NextCharacterConstraintMode->UpdateConstraintSettings(Settings);
+		ProcessSimulationEvent(*EventData);
+	}
+}
 
-			// Character ground constraint modes currently assume moving a dynamic particle and using a character ground constraint
-			// Revise if we start supporting moving a character kinematically
-			if (!IsControlledParticleDynamic())
+void UChaosMoverSimulation::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
+{
+	if (const FMovementModeChangedEventData* ModeChangedEventData = EventData.CastTo<FMovementModeChangedEventData>())
+	{
+		OnMovementModeChanged(*ModeChangedEventData);
+	}
+}
+
+void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEventData& ModeChangedData)
+{
+	TStrongObjectPtr<UBaseMovementMode> PreviousModePtr = StateMachine.FindMovementMode(ModeChangedData.PreviousModeName).Pin();
+	TStrongObjectPtr<UBaseMovementMode> NextModePtr = StateMachine.FindMovementMode(ModeChangedData.NewModeName).Pin();
+
+	if (PreviousModePtr && NextModePtr)
+	{
+		if (IChaosCharacterConstraintMovementModeInterface* NextCharacterConstraintMode = Cast<IChaosCharacterConstraintMovementModeInterface>(NextModePtr.Get()))
+		{
+			bool IsCharacterConstraintInitialized = (CharacterConstraintProxy != nullptr) && CharacterConstraintProxy->IsInitialized();
+			Chaos::FCharacterGroundConstraintHandle* ConstraintHandle = IsCharacterConstraintInitialized ? CharacterConstraintProxy->GetPhysicsThreadAPI() : nullptr;
+			if (ConstraintHandle)
 			{
-				SetControlledParticleDynamic();
+				Chaos::FCharacterGroundConstraintSettings& Settings = ConstraintHandle->GetSettings_Mutable();
+				NextCharacterConstraintMode->UpdateConstraintSettings(Settings);
+
+				// Character ground constraint modes currently assume moving a dynamic particle and using a character ground constraint
+				// Revise if we start supporting moving a character kinematically
+				if (!IsControlledParticleDynamic())
+				{
+					SetControlledParticleDynamic();
+				}
+			}
+		}
+
+		if (IChaosPathedMovementModeInterface* NextPathTargetConstraintMode = Cast<IChaosPathedMovementModeInterface>(NextModePtr.Get()))
+		{
+			bool IsPathTargetConstraintInitialized = (PathTargetConstraintProxy != nullptr) && PathTargetConstraintProxy->IsInitialized();
+			Chaos::FPBDJointConstraintHandle* ConstraintHandle = IsPathTargetConstraintInitialized ? PathTargetConstraintProxy->GetHandle() : nullptr;
+			if (ConstraintHandle)
+			{
+				ConstraintHandle->SetSettings(NextPathTargetConstraintMode->GetConstraintSettings());
 			}
 		}
 	}
-
-	if (IChaosPathedMovementModeInterface* NextPathTargetConstraintMode = Cast<IChaosPathedMovementModeInterface>(NextModePtr.Get()))
-	{
-		bool IsPathTargetConstraintInitialized = (PathTargetConstraintProxy != nullptr) && PathTargetConstraintProxy->IsInitialized();
-		Chaos::FPBDJointConstraintHandle* ConstraintHandle = IsPathTargetConstraintInitialized ? PathTargetConstraintProxy->GetHandle() : nullptr;
-		if (ConstraintHandle)
-		{
-			ConstraintHandle->SetSettings(NextPathTargetConstraintMode->GetConstraintSettings());
-		}
-	}
-}
-
-void UChaosMoverSimulation::EnqueueModeChangeEvent(const UE::ChaosMover::FMovementModeChangeEvent& MovementModeChangeEvent)
-{
-	// FinalizeFrame and the next physics tick can be concurrent so this was not thread safe
-	// This mutex lock is just temporary to prevent crashes
-	// TODO: Implement a lockless solution (output the mode changed events as part of sim output instead)
-	FRWScopeLock Lock(ModeChangedEventsLock, SLT_Write);
-	QueuedModeChangeEvents.Add(MovementModeChangeEvent);
-}
-
-void UChaosMoverSimulation::GetAndClearQueuedModeChangeEvents(TArray<UE::ChaosMover::FMovementModeChangeEvent>& OutModeChangedEvents)
-{
-	// FinalizeFrame and the next physics tick can be concurrent so this was not thread safe
-	// This mutex lock is just temporary to prevent crashes
-	// TODO: Implement a lockless solution (output the mode changed events as part of sim output instead)
-	FRWScopeLock Lock(ModeChangedEventsLock, SLT_ReadOnly);
-	OutModeChangedEvents = QueuedModeChangeEvents;
-	QueuedModeChangeEvents.Empty();
 }
 
 Chaos::FPBDRigidParticleHandle* UChaosMoverSimulation::GetControlledParticle() const

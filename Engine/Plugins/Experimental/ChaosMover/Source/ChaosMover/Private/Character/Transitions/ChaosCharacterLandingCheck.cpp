@@ -6,6 +6,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/Utilities/ChaosGroundMovementUtils.h"
+#include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverSimulationTypes.h"
@@ -16,6 +17,7 @@ UChaosCharacterLandingCheck::UChaosCharacterLandingCheck(const FObjectInitialize
 	: Super(ObjectInitializer)
 {
 	bSupportsAsync = true;
+	bFirstSubStepOnly = true;
 
 	TransitionToGroundMode = DefaultModeNames::Walking;
 }
@@ -85,4 +87,16 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 
 void UChaosCharacterLandingCheck::Trigger_Implementation(const FSimulationTickParams& Params)
 {
+	// Add a landed event to the simulation (will be broadcast on GT during post sim)
+	if (UChaosMoverSimulation* Sim = GetSimulation_Mutable())
+	{
+		if (const UMoverBlackboard* Blackboard = Sim->GetBlackboard())
+		{
+			FFloorCheckResult FloorResult;
+			if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+			{
+				Sim->AddEvent(MakeShared<FLandedEventData>(Params.TimeStep.BaseSimTimeMs, FloorResult.HitResult, TransitionToGroundMode));
+			}
+		}
+	}
 }

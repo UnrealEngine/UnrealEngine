@@ -371,21 +371,7 @@ void UChaosMoverBackendComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	Super::EndPlay(EndPlayReason);
 }
 
-FMoverTimeStep UChaosMoverBackendComponent::GetMoverTimeStep(double DeltaTimeInSeconds, int32 NetworkPhysicsTickOffset) const
-{
-	FMoverTimeStep TimeStep;
-	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
-	{
-		TimeStep.ServerFrame = Solver->GetCurrentFrame() + NetworkPhysicsTickOffset;
-		TimeStep.StepMs = DeltaTimeInSeconds * 1000.0f;
-		TimeStep.BaseSimTimeMs = Solver->GetPhysicsResultsTime_External() * 1000.0f + NetworkPhysicsTickOffset * TimeStep.StepMs;
-		TimeStep.bIsResimulating = false;
-	}
-
-	return TimeStep;
-}
-
-void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumSteps, double DeltaTimeInSeconds, int32 NetworkPhysicsTickOffset, UE::ChaosMover::FSimulationInputData& InputData)
+void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumSteps, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
 {
 	Chaos::EnsureIsInGameThreadContext();
 
@@ -403,8 +389,6 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		InitSimulation();
 		bWantsCreateSim = false;
 	}
-
-	FMoverTimeStep TimeStep = GetMoverTimeStep(DeltaTimeInSeconds, NetworkPhysicsTickOffset);
 
 	if (!NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled())
 	{
@@ -467,7 +451,7 @@ void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeSt
 	SimOutputRecord.Add(TimeStep, OutputData);
 }
 
-void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInSeconds)
+void UChaosMoverBackendComponent::FinalizeFrame(float ResultsTimeInMs)
 {
 	Chaos::EnsureIsInGameThreadContext();
 
@@ -475,7 +459,7 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInSeconds)
 
 	FMoverTimeStep TimeStep;
 	UE::ChaosMover::FSimulationOutputData InterpolatedOutput;
-	SimOutputRecord.GetInterpolated(ResultsTimeInSeconds, TimeStep, InterpolatedOutput);
+	SimOutputRecord.GetInterpolated(ResultsTimeInMs, TimeStep, InterpolatedOutput);
 
 	// Physics interactions in the last frame may have caused a change in position or velocity that's different from what a simple lerp would predict,
 	// so stomp the lerped sync state's transform data with that of the actual particle after the last sim frame
@@ -488,10 +472,6 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInSeconds)
 		TransformSyncState.MoveDirectionIntent = TransformSyncState.GetCapturedMovementBaseQuat().UnrotateVector(TransformSyncState.MoveDirectionIntent);
 	}
 
-	// This eventually will process any events queued by the simulation during the async tick.
-	// For now it's just movement mode activation, deactivation and transition callbacks.
-	FlushModeChangeEvents();
-
 	MoverComp.SetSimulationOutput(TimeStep, InterpolatedOutput);
 	
 	if (MoverComp.OnPostSimulationTick.IsBound())
@@ -499,34 +479,3 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInSeconds)
 		MoverComp.OnPostSimulationTick.Broadcast(TimeStep);
 	}
 }
-
-/** Flushes the queue of mode changed events, which causes all movement mode change callbacks to be called
-* This is not async safe, should only be called on the gameplay thread
-*/
-void UChaosMoverBackendComponent::FlushModeChangeEvents()
-{
-	TArray<UE::ChaosMover::FMovementModeChangeEvent> QueuedModeChangeEvents;
-	Simulation->GetAndClearQueuedModeChangeEvents(QueuedModeChangeEvents);
-	UMoverComponent& MoverComp = GetMoverComponent();
-
-	for (int Idx = QueuedModeChangeEvents.Num() - 1; Idx >= 0; --Idx)
-	{
-		const UE::ChaosMover::FMovementModeChangeEvent& MovementModeChangeEvent = QueuedModeChangeEvents[Idx];
-		TStrongObjectPtr<UBaseMovementMode> PreviousMovementMode = MovementModeChangeEvent.PreviousMovementMode.Pin();
-		TStrongObjectPtr<UBaseMovementMode> NextMovementMode = MovementModeChangeEvent.NextMovementMode.Pin();
-
-		if (PreviousMovementMode)
-		{
-			PreviousMovementMode->Deactivate();
-		}
-
-		if (NextMovementMode)
-		{
-			NextMovementMode->Activate();
-		}
-
-		// Signal movement mode change event
-		MoverComp.OnMovementModeChanged.Broadcast(MovementModeChangeEvent.PreviousMovementModeName, MovementModeChangeEvent.NextMovementModeName);
-	}
-}
-

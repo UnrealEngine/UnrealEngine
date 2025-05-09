@@ -20,37 +20,35 @@ namespace Chaos
 	class FCollisionContactModifier;
 }
 
-UCLASS(BlueprintType)
-class CHAOSMOVER_API UChaosMoverSimulation : public UMoverSimulation
+UCLASS(MinimalAPI, BlueprintType)
+class UChaosMoverSimulation : public UMoverSimulation
 {
 	GENERATED_BODY()
 
 public:
-	UChaosMoverSimulation();
-
-	virtual void OnMovementModeChanged(FName PreviousMovementModeName, TWeakObjectPtr<UBaseMovementMode> PreviousMovementMode, FName NextMovementModeName, TWeakObjectPtr<UBaseMovementMode> NextMovementMode);
+	CHAOSMOVER_API UChaosMoverSimulation();
 
 	// Returns the local simulation input MoverDataCollection, to read local non networked data passed to the simulation by the gameplay thread
 	UFUNCTION(BlueprintPure, Category = Mover)
-	const FMoverDataCollection& GetLocalSimInput() const;
+	CHAOSMOVER_API const FMoverDataCollection& GetLocalSimInput() const;
 
 	// Returns the local simulation input MoverDataCollection, to pass local non networked data to the simulation
 	// Only available from the gameplay thread
 	UFUNCTION(BlueprintPure, Category = Mover)
-	FMoverDataCollection& GetLocalSimInput_Mutable();
+	CHAOSMOVER_API FMoverDataCollection& GetLocalSimInput_Mutable();
 
 	UFUNCTION(BlueprintPure, Category = Mover)
-	const UBaseMovementMode* GetCurrentMovementMode() const;
+	CHAOSMOVER_API const UBaseMovementMode* GetCurrentMovementMode() const;
 
 	UFUNCTION(BlueprintPure, Category = Mover)
-	const UBaseMovementMode* FindMovementModeByName(const FName& Name) const;
+	CHAOSMOVER_API const UBaseMovementMode* FindMovementModeByName(const FName& Name) const;
 
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false", DisplayName = "Queue Instant Movement Effect"))
 	void K2_QueueInstantMovementEffect(UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
 	DECLARE_FUNCTION(execK2_QueueInstantMovementEffect);
 
 	// Queue a Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
-	void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Move);
+	CHAOSMOVER_API void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Move);
 
 	struct FInitParams
 	{
@@ -69,61 +67,62 @@ public:
 		UWorld* World = nullptr;
 	};
 
-	void Init(const FInitParams& InitParams);
-	void Deinit();
-	void SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
-	void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const;
+	CHAOSMOVER_API void Init(const FInitParams& InitParams);
+	CHAOSMOVER_API void Deinit();
+	CHAOSMOVER_API void SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const;
 
-	void GetAndClearQueuedModeChangeEvents(TArray<UE::ChaosMover::FMovementModeChangeEvent>& OutModeChangedEvents);
+	CHAOSMOVER_API void AddEvent(TSharedPtr<FMoverSimulationEventData> Event);
 
-	void InitNetInputData(const FMoverInputCmdContext& InNetInputCmd);
-	void ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd);
-	void BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const;
-	void ApplyNetStateData(const FMoverSyncState& InNetSyncState);
-	void BuildNetStateData(FMoverSyncState& OutNetSyncState) const;
+	CHAOSMOVER_API void InitNetInputData(const FMoverInputCmdContext& InNetInputCmd);
+	CHAOSMOVER_API void ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd);
+	CHAOSMOVER_API void BuildNetInputData(FMoverInputCmdContext& OutNetInputCmd) const;
+	CHAOSMOVER_API void ApplyNetStateData(const FMoverSyncState& InNetSyncState);
+	CHAOSMOVER_API void BuildNetStateData(FMoverSyncState& OutNetSyncState) const;
 
 	//~ Debugging Util functions
 	// Collection for holding extra debug data, that will be sent to the Chaos Visual Debugger for debugging
 	UFUNCTION(BlueprintPure, Category = Mover)
-	FMoverDataCollection& GetDebugSimData();
+	CHAOSMOVER_API FMoverDataCollection& GetDebugSimData();
 	//~ End of Debugging Util functions
 
 protected:
-	virtual void OnInit();
-	virtual void OnDeinit();
-	virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
-	virtual void OnSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
-	virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
-	virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const;
+	CHAOSMOVER_API virtual void OnInit();
+	CHAOSMOVER_API virtual void OnDeinit();
+	CHAOSMOVER_API virtual void OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
+	CHAOSMOVER_API virtual void OnSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API virtual void OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const;
 
 	// Character-like movement sim steps
-	virtual void PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
-	virtual void PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
-	virtual void PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API virtual void PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
+	CHAOSMOVER_API virtual void PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API virtual void PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
 	// Pathed movement sim steps (kinematic or constrained)
-	virtual void PostSimulationTickPathedMovement(const IChaosPathedMovementModeInterface& ConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API virtual void PostSimulationTickPathedMovement(const IChaosPathedMovementModeInterface& ConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
-	Chaos::FPBDRigidParticleHandle* GetControlledParticle() const;
+	CHAOSMOVER_API Chaos::FPBDRigidParticleHandle* GetControlledParticle() const;
 
-	void EnqueueModeChangeEvent(const UE::ChaosMover::FMovementModeChangeEvent& MovementModeChangeEvent);
+	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& ModeChangedData);
+	CHAOSMOVER_API virtual void OnMovementModeChanged(const FMovementModeChangedEventData& ModeChangedData);
 
 	// Object State.
 	// In kinematic mode, the updated primitive component needs both its SimulatePhysics and UpdateKinematicFromSimulation options checked
-	void SetControlledParticleDynamic();
-	void SetControlledParticleKinematic();
-	bool IsControlledParticleDynamic() const;
-	bool IsControlledParticleKinematic() const;
+	CHAOSMOVER_API void SetControlledParticleDynamic();
+	CHAOSMOVER_API void SetControlledParticleKinematic();
+	CHAOSMOVER_API bool IsControlledParticleDynamic() const;
+	CHAOSMOVER_API bool IsControlledParticleKinematic() const;
 
 	// Character ground constraint
-	void EnableCharacterConstraint();
-	void DisableCharacterConstraint();
+	CHAOSMOVER_API void EnableCharacterConstraint();
+	CHAOSMOVER_API void DisableCharacterConstraint();
 
 	// Path target constraint
-	void EnablePathTargetConstraint();
-	void DisablePathTargetConstraint();
+	CHAOSMOVER_API void EnablePathTargetConstraint();
+	CHAOSMOVER_API void DisablePathTargetConstraint();
 
-	void TraceMoverData(const UE::ChaosMover::FSimulationOutputData& OutputData);
+	CHAOSMOVER_API void TraceMoverData(const UE::ChaosMover::FSimulationOutputData& OutputData);
 
 	// State structs
 	FMoverSyncState CurrentSyncState;
@@ -155,14 +154,7 @@ protected:
 
 private:
 	FMoverInputCmdContext InputCmd;
-
-	// This queue is used to record movement mode transitions and postpone the execution of their callbacks
-	// This implementation is flawed, even with a mutex, we need to implement differently
-	TArray<UE::ChaosMover::FMovementModeChangeEvent> QueuedModeChangeEvents;
-	// FinalizeFrame and the next physics tick can be concurrent so QueuedModeChangeEvents access was not thread safe
-	// This mutex lock is just temporary to prevent crashes
-	// TODO: Implement a lockless solution (output the mode changed events as part of sim output instead)
-	mutable FRWLock ModeChangedEventsLock;
+	TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 
 	bool bInputCmdOverridden = false;
 };

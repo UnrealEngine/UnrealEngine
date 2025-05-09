@@ -174,6 +174,7 @@ namespace UE::ChaosMover
 		}
 
 		const float EndingSimTimeMs = TimeStep.BaseSimTimeMs + TimeStep.StepMs;
+		InternalSimTimeMs = TimeStep.BaseSimTimeMs;
 
 		//GEngine->AddOnScreenDebugMessage(-1, -0.1f, FColor::White, FString::Printf(TEXT("Mode Tick: %s  Queued: %s"), *CurrentModeName.ToString(), *NextModeName.ToString()));
 
@@ -194,6 +195,8 @@ namespace UE::ChaosMover
 		int32 NumConsecutiveFullRefundedSubsteps = 0;
 		while (SubTimeStep.BaseSimTimeMs < EndingSimTimeMs)
 		{
+			InternalSimTimeMs = SubTimeStep.BaseSimTimeMs;
+
 			SubstepStartSyncState = SubstepStartData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
 			FMoverDefaultSyncState* OutputSyncState = &OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 			OutputState.SyncState.MovementMode = CurrentModeName;
@@ -411,6 +414,8 @@ namespace UE::ChaosMover
 			++SubStepCount;
 		}
 
+		InternalSimTimeMs = EndingSimTimeMs;
+
 		// Apply any instant effects that were queued up during this tick and didn't get handled in a substep
 		if (ApplyInstantEffects(SubstepStartData, SubTimeStep, OutputState.SyncState))
 		{
@@ -489,19 +494,23 @@ namespace UE::ChaosMover
 					const bool bShouldNextModeReenter = QueuedModeTransition->ShouldReenter();
 					if ((CurrentModeName != NextModeName) || bShouldNextModeReenter)
 					{
-						const FName PreviousModeName = CurrentModeName;
-						TWeakObjectPtr<UBaseMovementMode>* FoundPreviousMovementMode = Modes.Find(PreviousModeName);
-
-						CurrentModeName = NextModeName;
-
 						UE_LOG(LogChaosMover, Verbose, TEXT("AdvanceToNextMode: %s (%s) from %s to %s"),
 							*OwnerActorName, *UEnum::GetValueAsString(OwnerActorLocalNetRole), *CurrentModeName.ToString(), *NextModeName.ToString());
 
+						const FName PreviousModeName = CurrentModeName;
+						CurrentModeName = NextModeName;
+
+						if (PreviousModeName != NAME_None && Modes.Contains(PreviousModeName))
+						{
+							Modes[PreviousModeName]->Deactivate();
+						}
+
+						Modes[CurrentModeName]->Activate();
+
 						// Notify the simulation of a mode change so it can react accordingly
-						TWeakObjectPtr<UBaseMovementMode> PreviousMovementMode = FoundPreviousMovementMode ? *FoundPreviousMovementMode : TWeakObjectPtr<UBaseMovementMode>();
 						if (TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin())
 						{
-							SimStrongObjPtr->OnMovementModeChanged(PreviousModeName, PreviousMovementMode, CurrentModeName, *FoundNextMovementMode);
+							SimStrongObjPtr->AddEvent(MakeShared<FMovementModeChangedEventData>(InternalSimTimeMs, PreviousModeName, NextModeName));
 						}
 					}
 				}

@@ -2211,9 +2211,29 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	LastMoverDefaultSyncState = BufferedSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	MoverSyncStateDoubleBuffer.Flip();
 
+	for (const TSharedPtr<FMoverSimulationEventData>& EventData : OutputData.Events)
+	{
+		if (const FMoverSimulationEventData* Data = EventData.Get())
+		{
+			ProcessSimulationEvent(*Data);
+		}
+	}
 	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state
 	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
-	// OutputData.AdditionalOutputData;
+	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
+}
+
+void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
+{
+	if (const FMovementModeChangedEventData* ModeChangedData = EventData.CastTo<FMovementModeChangedEventData>())
+	{
+		OnMovementModeChanged.Broadcast(ModeChangedData->PreviousModeName, ModeChangedData->NewModeName);
+	}
+}
+
+void UMoverComponent::SetAdditionalSimulationOutput(const FMoverDataCollection& Data)
+{
+
 }
 
 #undef LOCTEXT_NAMESPACE

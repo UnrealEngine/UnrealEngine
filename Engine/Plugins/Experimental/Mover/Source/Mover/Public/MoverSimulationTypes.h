@@ -391,27 +391,68 @@ struct FMoverPredictTrajectoryParams
 
 };
 
+USTRUCT()
+struct FMoverSimulationEventData
+{
+	GENERATED_BODY()
+
+	FMoverSimulationEventData(float InEventTimeMs)
+		: EventTimeMs(InEventTimeMs)
+	{
+	}
+	FMoverSimulationEventData() {}
+
+	// User must override
+	MOVER_API virtual UScriptStruct* GetScriptStruct() const;
+
+	template<typename T>
+	T* CastTo_Mutable()
+	{
+		return T::StaticStruct() == GetScriptStruct() ? static_cast<T*>(this) : nullptr;
+	}
+
+	template<typename T>
+	const T* CastTo() const
+	{
+		return const_cast<const T*>(const_cast<FMoverSimulationEventData*>(this)->CastTo_Mutable<T>());
+	}
+
+	float EventTimeMs = 0.0f;
+};
+
+USTRUCT()
+struct FMovementModeChangedEventData : public FMoverSimulationEventData
+{
+	GENERATED_BODY()
+
+	FMovementModeChangedEventData(float InEventTimeMs, const FName InPreviousModeName, const FName InNewModeName)
+		: FMoverSimulationEventData(InEventTimeMs)
+		, PreviousModeName(InPreviousModeName)
+		, NewModeName(InNewModeName)
+	{
+	}
+	FMovementModeChangedEventData() {}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return FMovementModeChangedEventData::StaticStruct();
+	}
+
+	FName PreviousModeName = NAME_None;
+	FName NewModeName = NAME_None;
+};
+
 namespace UE::Mover
 {
 	struct FSimulationOutputData
 	{
-		void Reset()
-		{
-			SyncState.Reset();
-			LastUsedInputCmd.Reset();
-			AdditionalOutputData.Empty();
-		}
-
-		void Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha)
-		{
-			SyncState.Interpolate(&From.SyncState, &To.SyncState, Alpha);
-			LastUsedInputCmd.Interpolate(&From.LastUsedInputCmd, &To.LastUsedInputCmd, Alpha);
-			AdditionalOutputData.Interpolate(From.AdditionalOutputData, To.AdditionalOutputData, Alpha);
-		}
+		MOVER_API void Reset();
+		MOVER_API void Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, float SimTimeMs);
 
 		FMoverSyncState SyncState;
 		FMoverInputCmdContext LastUsedInputCmd;
 		FMoverDataCollection AdditionalOutputData;
+		TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 	};
 
 	class FSimulationOutputRecord
@@ -419,65 +460,18 @@ namespace UE::Mover
 	public:
 		struct FData
 		{
-			void Reset()
-			{
-				TimeStep = FMoverTimeStep();
-				SimOutputData.Reset();
-			}
+			MOVER_API void Reset();
 
 			FMoverTimeStep TimeStep;
 			FSimulationOutputData SimOutputData;
 		};
-		void Add(const FMoverTimeStep& InTimeStep , const FSimulationOutputData& InData)
-		{
-			CurrentIndex = (CurrentIndex + 1) % 2;
-			Data[CurrentIndex] = { InTimeStep, InData };
-		}
 
-		const FSimulationOutputData& GetLatest() const
-		{
-			return Data[CurrentIndex].SimOutputData;
-		}
+		MOVER_API void Add(const FMoverTimeStep& InTimeStep, const FSimulationOutputData& InData);
+		MOVER_API const FSimulationOutputData& GetLatest() const;
+		MOVER_API void GetInterpolated(float AtBaseTimeMs, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData) const;
+		MOVER_API void Clear();
 
-		void GetInterpolated(float SimTime, FMoverTimeStep& OutTimeStep, FSimulationOutputData& OutData) const
-		{
-			const uint8 PrevIndex = (CurrentIndex + 1) % 2;
-			const float PrevTime = Data[PrevIndex].TimeStep.BaseSimTimeMs * 0.001f;
-			const float CurrTime = Data[CurrentIndex].TimeStep.BaseSimTimeMs * 0.001f;
-
-			if (FMath::IsNearlyEqual(PrevTime, CurrTime) || (SimTime >= CurrTime))
-			{
-				OutData = Data[CurrentIndex].SimOutputData;
-				OutTimeStep = Data[CurrentIndex].TimeStep;
-			}
-			else if (SimTime <= PrevTime)
-			{
-				OutData = Data[PrevIndex].SimOutputData;
-				OutTimeStep = Data[PrevIndex].TimeStep;
-			}
-			else
-			{
-				const float Alpha = FMath::Clamp((SimTime - PrevTime) / (CurrTime - PrevTime), 0.0f, 1.0f);
-				OutData.Interpolate(Data[PrevIndex].SimOutputData, Data[CurrentIndex].SimOutputData, Alpha);
-				if (Alpha < 0.5f)
-				{
-					OutTimeStep = Data[PrevIndex].TimeStep;
-				}
-				else
-				{
-					OutTimeStep = Data[CurrentIndex].TimeStep;
-				}
-				OutTimeStep.BaseSimTimeMs = SimTime;
-			}
-		}
-
-		void Clear()
-		{
-			CurrentIndex = 1;
-			Data[0].Reset();
-			Data[1].Reset();
-		}
-
+	private:
 		FData Data[2];
 		uint8 CurrentIndex = 1;
 	};

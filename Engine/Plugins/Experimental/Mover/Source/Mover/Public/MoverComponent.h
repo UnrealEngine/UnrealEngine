@@ -377,7 +377,7 @@ public:	// Queries
 
 	// Access the most recent floor check hit result.
 	UFUNCTION(BlueprintPure, Category = Mover)
-	MOVER_API bool TryGetFloorCheckHitResult(FHitResult& OutHitResult) const;
+	MOVER_API virtual bool TryGetFloorCheckHitResult(FHitResult& OutHitResult) const;
 
 	// Access the read-only version of the Mover's Blackboard
 	UFUNCTION(BlueprintPure, Category=Mover)
@@ -635,6 +635,10 @@ public:
 	EMoverSmoothingMode SmoothingMode = EMoverSmoothingMode::VisualComponentOffset;
 
 	MOVER_API void SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData);
+
+protected:
+	MOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData);
+	MOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data);
 
 private:
 	/** Whether or not gravity is overridden on this actor. Otherwise, fall back on world settings. See @SetGravityOverride */
