@@ -202,6 +202,11 @@ struct FRenderAssetStreamingStats
 	int64 StreamedMeshMem;		// Total memory in bytes of mesh LODs that can be streamed
 	int64 ResidentMeshMem;		// Total memory in bytes of resident mesh LODs
 	int64 EvictedMeshMem;		// Total memory in bytes of evicted mesh LODs
+
+	int64 VirtualTexturePool;			// Pool size used for virtual texture budget
+	int32 NumVirtualTextures;			// Number of virtual textures managed by the streamer
+	int64 RequiredVirtualTexturePool;	// Estimated memory in bytes the streamer would use if there was no limit
+	int64 UsedVirtualTexturePool;		// Estimated memory in bytes the streamer actually use
 };
 
 // Helper to access the level bStaticComponentsRegisteredInStreamingManager flag.

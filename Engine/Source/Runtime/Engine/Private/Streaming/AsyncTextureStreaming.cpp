@@ -1133,6 +1133,11 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 	int32 TotalNumResidentLODs = 0;
 	int32 TotalNumEvictedLODs = 0;
 
+	Stats.VirtualTexturePool = Settings.VirtualTexturePoolSize * 1024 * 1024;
+	Stats.NumVirtualTextures = 0;
+	Stats.RequiredVirtualTexturePool = 0;
+	Stats.UsedVirtualTexturePool = 0;
+
 	for (FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 	{
 		if (IsAborted()) break;
@@ -1143,6 +1148,14 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 		const int64 BudgetedSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.BudgetedMips);
 		const int64 MaxSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.MaxAllowedMips);
 		const int64 VisibleWantedSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.VisibleWantedMips);
+
+		if (StreamingRenderAsset.IsVirtualTexture())
+		{
+			++Stats.NumVirtualTextures;
+			Stats.RequiredVirtualTexturePool += RequiredSize;
+			Stats.UsedVirtualTexturePool += FMath::Min<int64>(RequiredSize, BudgetedSize);
+			continue;
+		}
 
 #if WITH_EDITOR
 		if (StreamingRenderAsset.IsTexture() && StreamingRenderAsset.RenderAsset->bMarkAsEditorStreamingPool)
@@ -1276,6 +1289,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 	{
 		if (IsAborted()) break;
 		if (!StreamingRenderAsset.RenderAsset) continue;
+		if (!StreamingRenderAsset.IsVirtualTexture()) continue;
 
 		const int64 ResidentSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.ResidentMips);
 		const int64 RequiredSize = StreamingRenderAsset.GetSize(StreamingRenderAsset.GetPerfectWantedMips());
