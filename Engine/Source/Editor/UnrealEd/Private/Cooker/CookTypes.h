@@ -52,7 +52,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FInitializeConfigSettin
 #define DEBUG_COOKONTHEFLY 0
 
 LLM_DECLARE_TAG(Cooker_CachedPlatformData);
-DECLARE_LOG_CATEGORY_EXTERN(LogCookGenerationHelper, Verbose, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogCookGenerationHelper, Log, All);
 
 inline constexpr uint32 ExpectedMaxNumPlatforms = 32;
 
