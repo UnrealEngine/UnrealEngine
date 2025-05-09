@@ -9,6 +9,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ImageViewer/MediaImageViewer.h"
+#include "ImageViewers/NullImageViewer.h"
 #include "IMediaViewerModule.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryItem.h"
@@ -21,6 +22,7 @@
 #include "Widgets/SMediaImageViewerStatusBar.h"
 #include "Widgets/SMediaViewer.h"
 #include "Widgets/SMediaViewerDropTarget.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SMediaImageViewerOverlay"
 
@@ -436,6 +438,17 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInComparisonVi
 	TSharedPtr<SWidget> ImageViewerOverlay = ImageViewer.IsValid() 
 		? ImageViewer->GetOverlayWidget(Position, Delegates->GetTab.Execute()) 
 		: nullptr;
+
+	Overlay->AddSlot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Visibility(this, &SMediaImageViewerOverlay::HintText_GetVisibility)
+			.Text(LOCTEXT("DropTargetMessage", "Drop supported asset or library item here."))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.TextStyle(FAppStyle::Get(), "HintText")
+		];
 
 	if (bInComparisonView)
 	{
@@ -904,6 +917,20 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 	}
 
 	return MenuBuilder.MakeWidget();
+}
+
+EVisibility SMediaImageViewerOverlay::HintText_GetVisibility() const
+{
+	if (FSlateApplication::Get().IsDragDropping())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewer();
+	
+	return (ImageViewer.IsValid() && ImageViewer->GetInfo().Id != FNullImageViewer::GetNullImageViewer()->GetInfo().Id)
+		? EVisibility::Collapsed
+		: EVisibility::Visible;
 }
 
 } // UE::MediaViewer::Private

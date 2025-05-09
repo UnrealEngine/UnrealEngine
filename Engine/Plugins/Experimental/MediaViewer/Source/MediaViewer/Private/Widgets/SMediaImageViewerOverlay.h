@@ -147,6 +147,8 @@ protected:
 	void AddToLibrary();
 
 	TSharedRef<SWidget> CreateMenu();
+
+	EVisibility HintText_GetVisibility() const;
 };
 
 } // UE::MediaViewer::Private
