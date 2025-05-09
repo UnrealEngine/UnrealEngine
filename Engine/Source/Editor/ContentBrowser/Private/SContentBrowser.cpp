@@ -3563,7 +3563,8 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 									+ SHorizontalBox::Slot()
 									.AutoWidth()
 									.HAlign(HAlign_Right)
-									.VAlign(VAlign_Center)
+									.VAlign(VAlign_Top)
+									.Padding(0.f, 2.f, 0.f, 0.f)
 									[
 										CreateDrawerDockButton(&InitConfig)
 									]
