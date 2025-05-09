@@ -1607,6 +1607,8 @@ namespace PCGDeterminismTests
 		}
 
 		TestData.OutputData = MoveTemp(Context->OutputData);
+
+		FPCGContext::Release(Context.Release());
 	}
 
 	void ExecuteWithSameTestData(const PCGTestsCommon::FTestData& TestData, const UPCGNode* PCGNode, FPCGDataCollection& OutFirstOutputData, FPCGDataCollection& OutSecondOutputData)
@@ -1629,6 +1631,9 @@ namespace PCGDeterminismTests
 
 		OutFirstOutputData = FirstContext->OutputData;
 		OutSecondOutputData = SecondContext->OutputData;
+
+		FPCGContext::Release(FirstContext.Release());
+		FPCGContext::Release(SecondContext.Release());
 	}
 
 	void ExecuteWithSameTestDataSameElement(const PCGTestsCommon::FTestData& TestData, const UPCGNode* PCGNode, FPCGDataCollection& OutFirstOutputData, FPCGDataCollection& OutSecondOutputData)
@@ -1650,6 +1655,9 @@ namespace PCGDeterminismTests
 
 		OutFirstOutputData = FirstContext->OutputData;
 		OutSecondOutputData = SecondContext->OutputData;
+
+		FPCGContext::Release(FirstContext.Release());
+		FPCGContext::Release(SecondContext.Release());
 	}
 
 	bool ExecutionIsDeterministic(PCGTestsCommon::FTestData& FirstTestData, PCGTestsCommon::FTestData& SecondTestData, const UPCGNode* PCGNode)

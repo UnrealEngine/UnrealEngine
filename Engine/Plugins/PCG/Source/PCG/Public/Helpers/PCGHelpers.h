@@ -157,7 +157,11 @@ namespace PCGHelpers
 			TempArray[i] = std::move(Array[i - NumShifts]);
 		}
 
-		Array = std::move(TempArray);
+		// @todo: there is a better implementation where we need to allocate at most the shift so we can move things in place.
+		for (int32 i = 0; i < Count; ++i)
+		{
+			Array[i] = std::move(TempArray[i]);
+		}
 	}
 
 	/** Execute given functor on game thread. If called from game thread, executes immediately. */
