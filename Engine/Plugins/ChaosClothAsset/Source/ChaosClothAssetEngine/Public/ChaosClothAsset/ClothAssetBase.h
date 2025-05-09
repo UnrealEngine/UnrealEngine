@@ -359,7 +359,7 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	/** Property used in various edit conditions to enable property changes when this asset has no Dataflow asset. */
-	UPROPERTY(Transient)
+	UPROPERTY(VisibleAnywhere, Category = Dataflow)
 	bool bHasDataflowAsset = false;
 #endif
 
