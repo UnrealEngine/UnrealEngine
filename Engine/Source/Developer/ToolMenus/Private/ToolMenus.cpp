@@ -2171,7 +2171,7 @@ void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMe
 				FMenuEntryStyleParams StyleParams;
 
 				StyleParams.HorizontalAlignment = HAlign_Right;
-				StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_StretchContent;
+				StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_Stretch;
 				StyleParams.FillSize = AlmostZero;
 				StyleParams.FillSizeMin = AlmostZero; // Allow the spacer to shrink to nothing if another widget needs the space.
 				StyleParams.MinimumSize = AlmostZero;
