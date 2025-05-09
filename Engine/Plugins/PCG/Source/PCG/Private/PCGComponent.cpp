@@ -96,6 +96,11 @@ namespace PCGComponent
 		false,
 		TEXT("At the end of execution, generated output data will be converted from UPCGPointArrayData to UPCGPointData."));
 
+	static TAutoConsoleVariable<bool> CVarDeletePreviewResourcesWhenUnloading(
+		TEXT("pcg.Advanced.DeletePreviewResourcesWhenUnloading"),
+		true,
+		TEXT("Delete generated preview resources (actors) when PCG Component gets unloaded."));
+
 	struct FPCGManagedActorLoadingScope
 	{
 		FPCGManagedActorLoadingScope()
@@ -1835,6 +1840,9 @@ void UPCGComponent::BeginPlay()
 
 void UPCGComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	// General comment: we shouldn't usually be cleaning up resources in the EndPlay call.
+	// There might be an exception currently with unregistering of Local components (UE-215065) which needs fixing.
+	
 	// Always try to unregister itself, if it doesn't exist, it will early out. 
 	// Just making sure that we don't left some resources registered while dead.
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
@@ -1857,6 +1865,40 @@ void UPCGComponent::OnUnregister()
 		}
 
 		Subsystem->OnPCGComponentUnregistered.Broadcast(IsValidChecked(this) ? this : nullptr);
+	}
+
+	// We shouldn't cleanup resources in OnUnregister in most cases.
+	// This specific case is to handle World Partition unloading of actors where our actor might have a PCG Component which generated some Preview Resources.
+	// In this case we do want to release those resources and the actors they might hold on to. If we don't those actors become orphaned and we might end up with duplicates when reloading the component.
+	if (PCGComponent::CVarDeletePreviewResourcesWhenUnloading.GetValueOnAnyThread() &&
+		CurrentEditingMode == EPCGEditorDirtyMode::Preview && // We have preview resources
+		UE::GetIsEditorLoadingPackage() && // We are loading (we don't want to release resources if we are getting unregistered outside of a loading scope)
+		(!IsCreatedByConstructionScript() || !GIsReconstructingBlueprintInstances) && // But not inside a construction script
+		(GetWorld() && GetWorld()->IsPartitionedWorld())) // and in a Partitioned World because if not the preview resources will get unloaded with us (no partial unloading of levels)
+	{
+		TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
+		for (UPCGManagedResource* ManagedResource : GeneratedResources)
+		{
+			// Make sure resource is indeed a transient/preview resource
+			if (ManagedResource &&
+				!ManagedResource->IsMarkedTransientOnLoad() &&
+				!LoadedPreviewResources.Contains(ManagedResource))
+			{
+				ManagedResource->Release(/*bHardRelease=*/true, ActorsToDelete);
+			}
+		}
+
+		if (!ActorsToDelete.IsEmpty())
+		{
+			// Dispatch delete of actors to next tick
+			::ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakWorld = TWeakObjectPtr<UWorld>(GetWorld()), InActorsToDelete = MoveTemp(ActorsToDelete)]()
+				{
+					if (UWorld* World = WeakWorld.Get())
+					{
+						UPCGActorHelpers::DeleteActors(World, InActorsToDelete.Array());
+					}
+				});
+		}
 	}
 #endif // WITH_EDITOR
 
