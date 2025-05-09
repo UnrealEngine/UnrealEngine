@@ -41,14 +41,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "D3DExternalGPUStatistics",
-			"Enabled": true,
-			"Optional": true,
-			"SupportedTargetPlatforms": [
-				"Win64"
-			]
-		},
-		{
 			"Name": "CommonLoadingScreen",
 			"Enabled": true
 		},
