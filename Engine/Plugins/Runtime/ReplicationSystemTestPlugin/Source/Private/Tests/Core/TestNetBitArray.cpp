@@ -993,6 +993,55 @@ UE_NET_TEST(FNetBitArrayView, TestForEachSet)
 	}
 }
 
+UE_NET_TEST(FNetBitArrayView, TestForAllSetBitsMultiple)
+{	
+	struct FCollectSetBitsFunctor
+	{
+		void operator()(uint32 Index) { Invoked.Add(Index); }
+		TArray<uint32> Invoked;
+	};
+
+	auto TestOp = []<typename WordOp1, typename WordOp2>(WordOp1 Op1, WordOp2 Op2) -> TTuple<int32, int32>
+	{
+		uint32 BufferA = 0xFFFFFFFF;
+		FNetBitArrayView BitArrayA(&BufferA, 32, FNetBitArrayView::NoResetNoValidate);
+
+		uint32 BufferB = 0xAAAAAAAA;
+		FNetBitArrayView BitArrayB(&BufferB, 32, FNetBitArrayView::NoResetNoValidate);
+
+		uint32 BufferC = 0x00000000;
+		FNetBitArrayView BitArrayC(&BufferC, 32, FNetBitArrayView::NoResetNoValidate);
+
+		FCollectSetBitsFunctor Functor;
+		FNetBitArrayView::ForAllSetBitsMultiple(BitArrayA, Op1, BitArrayB, Op2, BitArrayC, Functor);
+
+		const uint32 FinalWord = Op1(BufferA, Op2(BufferB, BufferC));
+		const int32 ExpectedBits = FMath::CountBits(FinalWord);
+		
+		return TTuple<int32, int32>(ExpectedBits, Functor.Invoked.Num());
+	};
+
+	{
+		auto Result = TestOp(FNetBitArrayView::AndOp, FNetBitArrayView::OrOp);
+		UE_NET_ASSERT_EQ(Result.Get<0>(), Result.Get<1>());
+	}
+
+	{
+		auto Result = TestOp(FNetBitArrayView::AndNotOp, FNetBitArrayView::OrOp);
+		UE_NET_ASSERT_EQ(Result.Get<0>(), Result.Get<1>());
+	}
+
+	{
+		auto Result = TestOp(FNetBitArrayView::XorOp, FNetBitArrayView::OrOp);
+		UE_NET_ASSERT_EQ(Result.Get<0>(), Result.Get<1>());
+	}
+
+	{
+		auto Result = TestOp(FNetBitArrayView::OrOp, FNetBitArrayView::AndOp);
+		UE_NET_ASSERT_EQ(Result.Get<0>(), Result.Get<1>());
+	}
+}
+
 UE_NET_TEST(FNetBitArrayView, TestGetSetBitIndices)
 {	
 	constexpr uint32 OOBValue = ~0U;
