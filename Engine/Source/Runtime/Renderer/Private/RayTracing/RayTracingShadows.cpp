@@ -448,7 +448,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 		CommonPassParameters->SceneTextures = SceneTextures;
 		CommonPassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
 		CommonPassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
-		CommonPassParameters->SceneLightingChannels = GetSceneLightingChannelParameters(GraphBuilder, LightingChannelsTexture);
+		CommonPassParameters->SceneLightingChannels = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
 		CommonPassParameters->LightScissor = ScissorRect;
 		CommonPassParameters->PixelOffset = PixelOffset;
 		CommonPassParameters->bTransmissionSamplingDistanceCulling = CVarRayTracingTransmissionSamplingDistanceCulling.GetValueOnRenderThread();

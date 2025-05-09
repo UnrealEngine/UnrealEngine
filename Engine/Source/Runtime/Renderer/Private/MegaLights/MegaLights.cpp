@@ -1772,13 +1772,7 @@ static void InternalRenderMegaLights(
 			MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 			MegaLightsParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			MegaLightsParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
-
-			MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, LightingChannelsTexture);
-			if (!SortedLightSet.bHasLightChannels)
-			{
-				MegaLightsParameters.LightingChannelParameters.bSceneLightingChannelsValid = 0;
-			}
-
+			MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
 			MegaLightsParameters.BlueNoise = BlueNoiseUniformBuffer;
 			MegaLightsParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 			MegaLightsParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

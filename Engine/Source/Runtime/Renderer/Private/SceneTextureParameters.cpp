@@ -52,12 +52,14 @@ FSceneTextureParameters GetSceneTextureParameters(FRDGBuilder& GraphBuilder, TRD
 	return Parameters;
 }
 
-FSceneLightingChannelParameters GetSceneLightingChannelParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef LightingChannelsTexture)
+FSceneLightingChannelParameters GetSceneLightingChannelParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef LightingChannelsTexture)
 {
 	FSceneLightingChannelParameters Parameters;
 
 	// Lighting channels might be disabled when all lights are on the same channel.
-	if (LightingChannelsTexture)
+	// Also need to explictly check View.bUsesLightingChannels since other systems can cause LightingChannelsTexture to be created
+	// (see FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTexture(...)
+	if (LightingChannelsTexture && View.bUsesLightingChannels)
 	{
 		Parameters.SceneLightingChannels = LightingChannelsTexture;
 		Parameters.bSceneLightingChannelsValid = true;

@@ -67,8 +67,6 @@
 // Enable cluster debug visualization
 #define GRID_DEBUG_ENABLE 0
 
-uint bHasLightChannels;
-Texture2D<uint> LightingChannelsTexture;
 Texture2D<uint4> ShadowMaskBits;
 
 #if USE_HAIR_LIGHTING
@@ -144,14 +142,10 @@ float4 GetLightGridLocalLighting(
 
 	int2 PixelPos = int2( ScreenUV.xy * View.BufferSizeAndInvSize.xy );
 	uint4 ShadowMask = ShadowMaskBits[ PixelPos ];
-	uint LightChannelMask = LIGHTING_CHANNEL_MASK;
 	#if USE_HAIR_LIGHTING
-	LightChannelMask = HairLightChannelMask;
+	uint LightChannelMask = HairLightChannelMask;
 	#else
-	if (bHasLightChannels)
-	{
-		LightChannelMask = LightingChannelsTexture.Load(uint3(PixelPos, 0)).x;
-	}
+	uint LightChannelMask = GetSceneLightingChannel(PixelPos);
 	#endif
 	
 	LOOP
