@@ -201,6 +201,8 @@ private:
 	UE_API bool ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	UE_API EProcessHoldActionResult ProcessHoldInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	UE_API FGameplayTagContainer GetGameplayTagsForInputMode(const ECommonInputMode Mode) const;
+	
+	void DebugDumpActionDomainRootNodes(int32 UserIndex, int32 ControllerId, bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const;
 
 	struct FPendingWidgetRegistration
 	{
@@ -280,6 +282,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool Contains(FActivatableTreeRootRef RootNode) const;
 		
 		void Sort();
+		
+		// Needed for debug purposes
+		void DebugDumpRootList(FString& OutputStr, bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const;
 
 	private:
 		TArray<FActivatableTreeRootRef> RootList;
