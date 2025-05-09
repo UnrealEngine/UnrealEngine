@@ -508,6 +508,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBodyParame
 
 	return SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("BodyBlendToolBodyParametersSection", "Body Parameters"))
+		.Visibility(this, &SMetaHumanCharacterEditorBodyBlendToolView::GetBodyBlendSubToolVisibility)
 		.Content()
 		[
 			SNew(SVerticalBox)
