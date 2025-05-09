@@ -475,7 +475,7 @@ namespace UE::MetaHuman
 			const FImage& FaceTextureImage = FaceTexturePair.Value;
 
 			const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
-			const FString OutFileName = InMapsFolder / TextureTypeName;
+			const FString OutFileName = InMapsFolder / TEXT("Head_") + TextureTypeName;
 			if (!WriteImageToArchiveAsPng(FaceTextureImage, OutFileName, InArchiveWriter))
 			{
 				return false;
