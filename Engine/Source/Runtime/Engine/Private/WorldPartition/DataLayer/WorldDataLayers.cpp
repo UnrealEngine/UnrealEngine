@@ -109,7 +109,6 @@ void AWorldDataLayers::PostUnregisterAllComponents()
 	Super::PostUnregisterAllComponents();
 
 	ResetDataLayerRuntimeStates();
-	InitializeDataLayerRuntimeStates();
 }
 
 #define AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(ReplicatedArray, SourceArray) \
