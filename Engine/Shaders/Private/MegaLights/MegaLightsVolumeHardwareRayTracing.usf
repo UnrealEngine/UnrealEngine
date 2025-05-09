@@ -81,7 +81,10 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 			0, // dummy coordinate
 			/*CullingMode*/ RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
 			MaxTraversalIterations,
-			MeshSectionVisibilityTest != 0);
+			MeshSectionVisibilityTest != 0 || MEGA_LIGHTS_LIGHTING_CHANNELS);
+
+		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+		LightingContext.LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 
 		// Shadows don't need closest hit distance
 		LightingContext.bAcceptFirstHitAndEndSearch = true;

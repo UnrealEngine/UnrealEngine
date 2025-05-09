@@ -234,6 +234,17 @@ void ScreenSpaceRayTraceLightSamplesCS(
 
 			bHit = bHit && !bUncertain;
 
+#if MEGA_LIGHTS_LIGHTING_CHANNELS
+			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+			uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
+			float2 HitScreenCoord = HitUVz.xy * View.BufferSizeAndInvSize.xy;
+			const uint PrimLightingChannelMask = GetSceneLightingChannel(HitScreenCoord);
+			if((PrimLightingChannelMask & LightingChannelMask) == 0)
+			{
+				bHit = false;
+			}
+#endif
+
 			const float RayT = sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz));
 			const bool bCompleted = bHit || (RayT >= LightSampleTrace.Distance * 0.999f);
 

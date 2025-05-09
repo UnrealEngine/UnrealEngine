@@ -892,6 +892,8 @@ void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
 
 	Allocator.Flush();
 
+	bUsesLightingChannels = false;
+
 	bInstanceDebugDataEnabled = bInInstanceDebugDataEnabled;
 }
 

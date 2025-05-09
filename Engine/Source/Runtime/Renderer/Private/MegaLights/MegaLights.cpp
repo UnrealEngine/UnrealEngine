@@ -242,6 +242,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsLightFunctions(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightLightingChannels(
+	TEXT("r.MegaLights.LightingChannels"),
+	1,
+	TEXT("Whether to enable lighting channels to block shadowing"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsIESProfiles(
 	TEXT("r.MegaLights.IESProfiles"),
 	1,
@@ -438,6 +445,11 @@ namespace MegaLights
 	bool IsUsingLightFunctions(const FSceneViewFamily& ViewFamily)
 	{
 		return IsEnabled(ViewFamily) && CVarMegaLightsLightFunctions.GetValueOnRenderThread() != 0;
+	}
+
+	bool IsUsingLightingChannels()
+	{
+		return CVarMegaLightLightingChannels.GetValueOnRenderThread() != 0;
 	}
 
 	EMegaLightsMode GetMegaLightsMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod)

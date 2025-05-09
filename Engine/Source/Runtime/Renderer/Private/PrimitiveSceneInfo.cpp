@@ -319,6 +319,7 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bIsRayTracingRelevant(InAdapter.SceneProxy->IsRayTracingRelevant()),
 	bIsRayTracingStaticRelevant(InAdapter.SceneProxy->IsRayTracingStaticRelevant()),
 	bIsVisibleInRayTracing(InAdapter.SceneProxy->IsVisibleInRayTracing()),
+	bUsesLightingChannels(InAdapter.SceneProxy->GetLightingChannelMask() != GetDefaultLightingChannelMask()),
 	bCachedRaytracingDataDirty(true),
 	bCachedRayTracingInstanceMaskAndFlagsDirty(true),
 	bCachedRayTracingInstanceAnySegmentsDecal(false),

@@ -659,7 +659,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 						PrepareLumenHardwareRayTracingVisualize(View, RayGenShaders);
 					}
 
-					PrepareMegaLightsHardwareRayTracing(View, RayGenShaders);
+					PrepareMegaLightsHardwareRayTracing(View, *Scene, RayGenShaders);
 				}
 			}
 		}
@@ -718,7 +718,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 				for (const FViewInfo& View : Views)
 				{
-					PrepareMegaLightsHardwareRayTracingLumenMaterial(View, LumenHardwareRayTracingRayGenShaders);
+					PrepareMegaLightsHardwareRayTracingLumenMaterial(View, *Scene, LumenHardwareRayTracingRayGenShaders);
 				}
 
 				DeduplicateRayGenerationShaders(LumenHardwareRayTracingRayGenShaders);

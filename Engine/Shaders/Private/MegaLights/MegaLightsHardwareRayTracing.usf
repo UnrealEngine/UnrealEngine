@@ -98,7 +98,10 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			0, // dummy coordinate
 			/*CullingMode*/ RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
 			MaxTraversalIterations,
-			MeshSectionVisibilityTest != 0);
+			MeshSectionVisibilityTest != 0 || MEGA_LIGHTS_LIGHTING_CHANNELS);
+
+		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+		LightingContext.LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 
 		// Shadows don't need closest hit distance
 		LightingContext.bAcceptFirstHitAndEndSearch = true;
@@ -123,7 +126,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		LightingContext.bForceClosestHitShader = true;
 #endif
 
-#if MANY_LIGHTS_EVALUATE_MATERIALS
+#if MEGA_LIGHTS_EVALUATE_MATERIALS
 		FLumenMinimalRayResult TraceResult = (FLumenMinimalRayResult)0;
 		{
 			FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
@@ -209,7 +212,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			float3 RayEnd = Ray.Origin + Ray.Direction * (TraceResult.bHit ? TraceResult.HitT : Ray.TMax);
 			float4 RayColor = float4(LightData.Color.xyz / Luminance(LightData.Color.xyz), 1.0f);
 
-#if MANY_LIGHTS_EVALUATE_MATERIALS
+#if MEGA_LIGHTS_EVALUATE_MATERIALS
 			RayColor = ColorRed;
 #endif
 

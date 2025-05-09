@@ -177,6 +177,8 @@ struct FRayTracedLightingContext
 	bool bHitLightingDirectLighting;
 	bool bHitLightingSkylight;
 	bool bUseReflectionCaptures;
+
+	uint LightingChannelMask;
 };
 
 FRayTracedLightingContext CreateRayTracedLightingContext(
@@ -217,6 +219,8 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 	Context.bHitLightingSkylight = false;
 	Context.bUseReflectionCaptures = false;
 	Context.HitLightingShadowMaxTraceDistance = 0.0f;
+
+	Context.LightingChannelMask = 0xFF;
 
 	return Context;
 }
@@ -404,6 +408,7 @@ struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 {
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
 	bool bShadowRay;
+	uint LightingChannelMask;
 
 	bool OnAnyHit(float3 ObjectRayOrigin, float3 ObjectRayDirection, FTraceRayInlineResult Hit)
 	{ 
@@ -412,6 +417,16 @@ struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 		uint InstanceContributionIndex = Hit.InstanceContributionToHitGroupIndex / RAY_TRACING_NUM_SHADER_SLOTS;
 		uint HitGroupIndex = Hit.GeometryIndex + InstanceContributionIndex;
 		FHitGroupRootConstants HitData = HitGroupData[HitGroupIndex];
+
+#if MEGA_LIGHTS_LIGHTING_CHANNELS
+		FInstanceSceneData InstanceData = GetInstanceSceneData(Hit.InstanceID);
+		uint PrimLightingChannelMask = GetPrimitive_LightingChannelMask(InstanceData.PrimitiveId);
+
+		if ((LightingChannelMask & PrimLightingChannelMask) == 0)
+		{
+			return false;
+		}
+#endif // MEGA_LIGHTS_LIGHTING_CHANNELS
 
 		return LumenMinimalRayAnyHitShader(HitData.UserData, Hit.HitT, /*bHitBackFace*/ !Hit.bIsFrontFace, bShadowRay);
 	}
@@ -457,6 +472,16 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	}
 	#endif
 
+#if MEGA_LIGHTS_LIGHTING_CHANNELS
+	const uint DefaultLightingChannelMask = 1;
+	bool bUsesLightingChannels = Context.LightingChannelMask != DefaultLightingChannelMask;
+	if(bUsesLightingChannels)
+	{
+		RayFlags &= ~RAY_FLAG_FORCE_OPAQUE;
+		RayFlags |= RAY_FLAG_FORCE_NON_OPAQUE;
+	}
+#endif
+
 	#if LUMEN_HARDWARE_INLINE_RAYTRACING
 	{
 		FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
@@ -465,6 +490,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 		FLumenTraceRayInlineCallback LumenCallback;
 		LumenCallback.HitGroupData = Context.HitGroupData;
 		LumenCallback.bShadowRay = Context.bIsShadowRay;
+		LumenCallback.LightingChannelMask = Context.LightingChannelMask;
 		FTraceRayInlineResult TraceResult = TraceRayInlineWithCallback(TLAS, RayFlags, Context.InstanceMask, Ray.GetNativeDesc(), TraceRayInlineContext, LumenCallback);
 
 		if (TraceResult.IsHit())

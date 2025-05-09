@@ -167,6 +167,8 @@ public:
 	bool bNeedsInstanceExtraDataBuffer = false;
 	bool bTracingFeedbackEnabled = false;
 
+	bool bUsesLightingChannels = false;
+
 	// Used for transforming to translated world space in which TLAS was built.
 	FVector PreViewTranslation {};
 
