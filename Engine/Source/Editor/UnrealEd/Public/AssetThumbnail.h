@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Rendering/RenderingCommon.h"
 #include "Widgets/SWidget.h"
+#include "Widgets/SNullWidget.h"
 #include "TickableEditorObject.h"
 
 class AActor;
@@ -71,6 +72,7 @@ struct FAssetThumbnailConfig
 		, AssetTypeColorOverride()
 		, Padding(0)
 		, AssetSystemInfoProvider(nullptr)
+		, AdditionalTooltipInSmallView(SNullWidget::NullWidget)
 		, AllowAssetStatusThumbnailOverlay( false )
 		, ShowAssetChip(true)
 		, UseRoundAssetChip(true)
@@ -108,7 +110,8 @@ struct FAssetThumbnailConfig
 	TAttribute<int32> GenericThumbnailSize = 64;
 	EThumbnailColorStripOrientation ColorStripOrientation = EThumbnailColorStripOrientation::HorizontalBottomEdge;
 	TSharedPtr<IAssetSystemInfoProvider> AssetSystemInfoProvider;
-	TAttribute<TSharedPtr<IToolTip>> TooltipOverride;
+	/** Additional tooltip placed between AssetType and Status */
+	TAttribute<TSharedPtr<SWidget>> AdditionalTooltipInSmallView;
 	/** Whether to show the asset status or not */
 	TAttribute< bool > AllowAssetStatusThumbnailOverlay;
 	/** Whether to show the asset chip or not */

@@ -785,10 +785,20 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidget() const
 						];
 				}
 			}
+
+			if (Content->NumSlots() == 0)
+			{
+				return SNullWidget::NullWidget;
+			}
 			return Content.ToSharedRef();
 		}
 	}
 	return SNullWidget::NullWidget;
+}
+
+TSharedPtr<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidgetNewStyle() const
+{
+	return GenerateExtraStateTooltipWidget().ToSharedPtr();
 }
 
 EVisibility SAssetViewItem::GetThumbnailEditModeUIVisibility() const
@@ -1876,6 +1886,7 @@ void SAssetListItem::Construct( const FArguments& InArgs )
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
+			ThumbnailConfig.AdditionalTooltipInSmallView = MakeAttributeSP(this, &SAssetListItem::GenerateExtraStateTooltipWidgetNewStyle);
 			ThumbnailConfig.IsEditModeVisible = MakeAttributeSP(this, &SAssetListItem::GetThumbnailEditModeUIVisibility);
 			ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetActionOverlay, ThumbnailConfig.bForceGenericThumbnail);
 			ThumbnailConfig.AllowAssetSpecificThumbnailOverlayIndicator = MakeAttributeSP(this, &SAssetListItem::ShouldAllowAssetActionOverlayIndicator, ThumbnailConfig.bForceGenericThumbnail);
@@ -2433,6 +2444,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
+			ThumbnailConfig.AdditionalTooltipInSmallView = MakeAttributeSP(this, &SAssetTileItem::GenerateExtraStateTooltipWidgetNewStyle);
 			ThumbnailConfig.AssetSystemInfoProvider = MakeShared<FAssetSystemContentBrowserInfoProvider>(AssetItem);
 			ThumbnailConfig.AllowAssetStatusThumbnailOverlay = true;
 			ThumbnailConfig.ShowAssetChip = true;

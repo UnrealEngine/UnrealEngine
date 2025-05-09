@@ -94,6 +94,7 @@ public:
 		, _Padding(0)
 		, _GenericThumbnailSize(64)
 		, _AllowAssetStatusThumbnailOverlay(false)
+		, _AdditionalTooltipInSmallView(SNullWidget::NullWidget)
 		, _ShowAssetChip(false)
 		, _UseRoundAssetChip(true)
 		, _SmallAssetChipBorder(false)
@@ -120,7 +121,7 @@ public:
 		SLATE_ATTRIBUTE(int32, GenericThumbnailSize)
 		SLATE_ARGUMENT(TSharedPtr<IAssetSystemInfoProvider>, AssetSystemInfoProvider)
 		SLATE_ATTRIBUTE(bool, AllowAssetStatusThumbnailOverlay)
-		SLATE_ATTRIBUTE(TSharedPtr<IToolTip>, TooltipOverride)
+		SLATE_ATTRIBUTE(TSharedPtr<SWidget>, AdditionalTooltipInSmallView)
 		SLATE_ATTRIBUTE(bool, ShowAssetChip)
 		SLATE_ATTRIBUTE(bool, UseRoundAssetChip)
 		SLATE_ATTRIBUTE(bool, SmallAssetChipBorder)
@@ -159,6 +160,7 @@ public:
 		SmallAssetChipBorder = InArgs._SmallAssetChipBorder;
 		EditModeVisibility = InArgs._IsEditModeVisible;
 		AlwaysExpandTooltip = InArgs._AlwaysExpandTooltip;
+		AdditionalTooltipInSmallView = InArgs._AdditionalTooltipInSmallView;
 		AssetThumbnail->OnAssetDataChanged().AddSP(this, &SAssetThumbnail::OnAssetDataChanged);
 		const FAssetData& AssetData = AssetThumbnail->GetAssetData();
 
@@ -185,17 +187,10 @@ public:
 
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			if (InArgs._TooltipOverride.IsSet())
-			{
-				SetToolTip(InArgs._TooltipOverride);
-			}
-			else
-			{
-				// Set our tooltip - this will refresh each time it's opened to make sure it's up-to-date
-				SetToolTip(SNew(SAssetThumbnailToolTip)
-					.AssetThumbnail(SharedThis(this))
-					.AlwaysExpandTooltip(AlwaysExpandTooltip));
-			}
+			// Set our tooltip - this will refresh each time it's opened to make sure it's up-to-date
+			SetToolTip(SNew(SAssetThumbnailToolTip)
+				.AssetThumbnail(SharedThis(this))
+				.AlwaysExpandTooltip(AlwaysExpandTooltip));
 		}
 
 		UpdateThumbnailClass(AssetTypeActions.Get());
@@ -829,6 +824,18 @@ public:
 				]
 			];
 
+			if (AdditionalTooltipInSmallView.IsSet())
+			{
+				OverallTooltipVBox->AddSlot()
+				[
+					SNew(SBox)
+					.Padding(this, &SAssetThumbnail::GetAdditionalSmallViewTooltipMargin)
+					[
+						AdditionalTooltipInSmallView.Get().ToSharedRef()
+					]
+				];
+			}
+
 			TSharedRef<SVerticalBox> StatusVerticalBox = SNew(SVerticalBox);
 
 			for (const FAssetDisplayInfo& AssetStatusInfo : OverlayInfo)
@@ -949,6 +956,18 @@ public:
 	}
 
 private:
+
+	FMargin GetAdditionalSmallViewTooltipMargin() const
+	{
+		if (AdditionalTooltipInSmallView.IsSet())
+		{
+			const TSharedPtr<SWidget> AdditionalTooltip = AdditionalTooltipInSmallView.Get();
+			const bool bIsValidAndNotNullWidget = AdditionalTooltip.IsValid() && AdditionalTooltip != SNullWidget::NullWidget;
+			return bIsValidAndNotNullWidget && AdditionalTooltip->GetVisibility().IsVisible() ? FMargin(0.f, 0.f, 0.f, 6.f) : FMargin(0.f);
+		}
+		return FMargin(0.f);
+	}
+
 	FSlateWidgetRun::FWidgetRunInfo OnCreateWidgetDecoratorWidget(const FTextRunInfo& InRunInfo, const ISlateStyle* InStyle) const
 	{
 		TSharedRef<SWidget> CtrlAltWidget = SNew(SBox)
@@ -1678,6 +1697,7 @@ private:
 	TAttribute<const FSlateBrush*> AssetChipBorderImageOverride;
 	TAttribute<EVisibility> EditModeVisibility;
 	TAttribute<bool> AlwaysExpandTooltip;
+	TAttribute<TSharedPtr<SWidget>> AdditionalTooltipInSmallView;
 	TAttribute<bool> AllowAssetSpecificThumbnailOverlay;
 	TAttribute<bool> AllowAssetSpecificThumbnailOverlayIndicator;
 	TAttribute<bool> AllowAssetStatusThumbnailOverlay;
@@ -1887,7 +1907,7 @@ TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailC
 			.Padding(InConfig.Padding)
 			.GenericThumbnailSize(InConfig.GenericThumbnailSize)
 			.AssetSystemInfoProvider(InConfig.AssetSystemInfoProvider)
-			.TooltipOverride(InConfig.TooltipOverride)
+			.AdditionalTooltipInSmallView(InConfig.AdditionalTooltipInSmallView)
 			.AllowAssetStatusThumbnailOverlay(InConfig.AllowAssetStatusThumbnailOverlay)
 			.ShowAssetChip(InConfig.ShowAssetChip)
 			.UseRoundAssetChip(InConfig.UseRoundAssetChip)

@@ -217,6 +217,9 @@ protected:
 	/** Generate a widget to inject extra external state indicator on the asset tooltip. */
 	TSharedRef<SWidget> GenerateExtraStateTooltipWidget() const;
 
+	/** Generate a widget to inject extra external state indicator on the asset tooltip. Need to be TSharedPtr for AssetThumbnail */
+	TSharedPtr<SWidget> GenerateExtraStateTooltipWidgetNewStyle() const;
+
 	/** Gets the visibility for the thumbnail edit mode UI */
 	EVisibility GetThumbnailEditModeUIVisibility() const;
 
