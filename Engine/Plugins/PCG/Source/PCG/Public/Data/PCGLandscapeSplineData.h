@@ -67,6 +67,9 @@ protected:
 
 	/** Reparameterization of the spline by distance. Useful to query the InputKey at arbitrary distance. */
 	FInterpCurveFloat ReparamTable;
+
+	bool CheckSpline() const;
+	mutable bool bLoggedInvalidSpline = false;
 };
 
 #undef UE_API
