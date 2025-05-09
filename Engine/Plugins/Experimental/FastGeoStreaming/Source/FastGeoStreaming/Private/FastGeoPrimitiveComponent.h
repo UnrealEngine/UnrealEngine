@@ -111,7 +111,7 @@ public:
 	bool IsRenderStateCreated() const;
 	bool IsRenderStateDelayed() const;
 	bool IsRenderStateDirty() const;
-	bool IsVisible() const;
+	bool IsDrawnInGame() const;
 	bool ShouldCreateRenderState() const;
 	void MarkRenderStateDirty();
 	void MarkPrecachePSOsRequired();

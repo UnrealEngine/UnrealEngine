@@ -234,9 +234,11 @@ void FFastGeoPrimitiveComponent::ResetSceneProxyDescUnsupportedProperties()
 }
 #endif
 
-bool FFastGeoPrimitiveComponent::IsVisible() const
+bool FFastGeoPrimitiveComponent::IsDrawnInGame() const
 {
-	return GetSceneProxyDesc().bIsVisible;
+	// Drawn in game must consider both the component bIsVisible flag AND the bIsHidden flag (which actually originates from the actor bHiddenInGame property)
+	// This logic mimics what is done to initialize FPrimitiveSceneProxy::DrawInGame
+	return GetSceneProxyDesc().bIsVisible && !GetSceneProxyDesc().bIsHidden;
 }
 
 EComponentMobility::Type FFastGeoPrimitiveComponent::GetMobility() const
@@ -500,7 +502,16 @@ bool FFastGeoPrimitiveComponent::IsRenderStateDirty() const
 
 bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 {
-	return bIsVisible;
+	// If the detail mode setting allows it, add it to the scene.
+	const bool bDetailModeAllowsRendering = DetailMode <= GetCachedScalabilityCVars().DetailMode;
+	if (!bDetailModeAllowsRendering)
+	{
+		return false;
+	}
+
+	const FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
+	const bool bShouldCreateRenderState = (bIsVisible && !SceneProxyDesc.bIsHidden) || SceneProxyDesc.bCastHiddenShadow || SceneProxyDesc.bAffectIndirectLightingWhileHidden || SceneProxyDesc.bRayTracingFarField;
+	return bShouldCreateRenderState;
 }
 
 bool FFastGeoPrimitiveComponent::IsFirstPersonRelevant() const

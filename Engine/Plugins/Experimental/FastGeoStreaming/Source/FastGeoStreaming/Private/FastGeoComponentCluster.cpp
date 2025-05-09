@@ -102,14 +102,14 @@ void FFastGeoComponentCluster::UpdateVisibility()
 	TArray<FPrimitiveSceneProxy*, TInlineAllocator<32>> HideProxies;
 	ForEachComponent<FFastGeoPrimitiveComponent>([&ShowProxies, &HideProxies](FFastGeoPrimitiveComponent& Component)
 	{
-		const bool bOldIsVisible = Component.IsVisible();
+		const bool bOldIsDrawnInGame = Component.IsDrawnInGame();
 		Component.UpdateVisibility();
-		const bool bIsVisible = Component.IsVisible();
-		if (bIsVisible != bOldIsVisible)
+		const bool bIsDrawnInGame = Component.IsDrawnInGame();
+		if (bIsDrawnInGame != bOldIsDrawnInGame)
 		{
 			if (FPrimitiveSceneProxy* SceneProxy = Component.GetSceneProxy())
 			{
-				if (bIsVisible)
+				if (bIsDrawnInGame)
 				{
 					ShowProxies.Add(SceneProxy);
 				}
