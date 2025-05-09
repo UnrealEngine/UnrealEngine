@@ -790,7 +790,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FinishSample = bIsFinishTriggered? INDEX_NONE : FinishSample;
 		
 		FMemory::Memcpy(OutAudio, InBuffer.GetData(), NumFramesToWrite * sizeof(float));
-		FMemory::Memzero(OutAudio, NumFramesToZero * sizeof(float));
+		FMemory::Memzero(OutAudio + NumFramesToWrite, NumFramesToZero * sizeof(float));
 		
 		return NumSamplesToCopy;
 	}
