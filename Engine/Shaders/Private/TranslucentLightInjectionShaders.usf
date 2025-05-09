@@ -112,7 +112,8 @@ float3 GetTranslatedWorldPositionForLighting(float3 TranslatedWorldPosition, flo
 	// Push out the position for lighting in the oposite direction of the L vector 
 	// to make sure we always have half a voxel distance from the light to avoid overblown lighting intensities.
 	float3 LightingOffset = -NormalizedLightVector * 0.5f * VoxelSize;
-	return TranslatedWorldPosition + LightingOffset;
+	//return TranslatedWorldPosition + LightingOffset;
+	return TranslatedWorldPosition;
 }
 
 /** Pixel shader that calculates direct lighting for a simple light (unshadowed point light) for all the affected voxels of a volume texture. */
@@ -485,6 +486,72 @@ void InjectBatchMainCS(
 
 #endif // InjectBatchMainCS
 
+#ifdef InjectMegaLightsCS
+
+uint3 VolumeSize;
+
+RWTexture3D<float4> RWTranslucencyLightingVolumeAmbient;
+RWTexture3D<float4> RWTranslucencyLightingVolumeDirectional;
+
+#if !USE_UAV_TYPED_LOAD
+Texture3D<float4> TranslucencyLightingVolumeAmbient;
+Texture3D<float4> TranslucencyLightingVolumeDirectional;
+#endif
+
+Texture3D<float4> MegaLightsAmbient;
+Texture3D<float4> MegaLightsDirectional;
+
+#if INDIRECT_VOXEL_DISPATCH
+StructuredBuffer<uint> VoxelAllocator;
+StructuredBuffer<uint> VoxelData;
+#endif
+
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
+void InjectMegaLightsCS(
+	uint3 DispatchThreadId : SV_DispatchThreadID,
+	uint3 GroupId : SV_GroupID,
+	uint GroupIndex : SV_GroupIndex)
+{
+#if INDIRECT_VOXEL_DISPATCH
+	const uint VoxelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE_X);
+
+	if (VoxelIndex >= VoxelAllocator[0])
+	{
+		return;
+	}
+
+	const uint PackedVolumeCoord = VoxelData[VoxelIndex];
+	const uint3 VolumeCoord = uint3(PackedVolumeCoord & 0x3FF, (PackedVolumeCoord >> 10) & 0x3FF, (PackedVolumeCoord >> 20) & 0x3FF);
+#else
+	const uint3 VolumeCoord = DispatchThreadId.xyz;
+
+	if (any(VolumeCoord >= VolumeSize))
+	{
+		return;
+	}
+#endif
+
+	float4 Ambient = MegaLightsAmbient[VolumeCoord];
+	float4 Directional = MegaLightsDirectional[VolumeCoord];
+
+	if (VolumeCascadeIndex == 1)
+	{
+		float FinalLerpFactor = GetBorderLerpFactor(VolumeCoord);
+		// For local lights, fade attenuation to 0 for the border voxels
+		Ambient = lerp(0, Ambient, FinalLerpFactor);
+		Directional = lerp(0.0f, Directional, FinalLerpFactor);
+	}
+
+#if USE_UAV_TYPED_LOAD
+	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = RWTranslucencyLightingVolumeAmbient[VolumeCoord] + Ambient;
+	RWTranslucencyLightingVolumeDirectional[VolumeCoord] = RWTranslucencyLightingVolumeDirectional[VolumeCoord] + Directional;
+#else
+	RWTranslucencyLightingVolumeAmbient[VolumeCoord] = TranslucencyLightingVolumeAmbient[VolumeCoord] + Ambient;
+	RWTranslucencyLightingVolumeDirectional[VolumeCoord] = TranslucencyLightingVolumeDirectional[VolumeCoord] + Directional;
+#endif
+}
+
+#endif // InjectMegaLightsCS
 
 #if CLEAR_COMPUTE_SHADER
 RWTexture3D<float4> RWAmbient0;

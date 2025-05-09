@@ -46,8 +46,9 @@ void SampleLight(
 	inout FLightSampler VisibleLightSampler,
 	inout FLightSampler HiddenLightSampler,
     inout FShaderPrintContext DebugContext)
-{		
-	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity) * View.PreExposure;
+{
+	float3 L;
+	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, LightData, VolumetricScatteringIntensity, L) * View.PreExposure;
 	float SampleWeight = log2(Luminance(LightScattering) + 1.0f);
 
 	bool bWasVisibleInLastFrame = true;
@@ -153,14 +154,20 @@ void VolumeGenerateLightSamplesCS(
 		FShaderPrintContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.05, 0.05));
 
 		const uint3 VolumeCoord = DownsampledVolumeCoordToVolumeCoord(DownsampledVolumeCoord);
+#if !TRANSLUCENCY_LIGHTING_VOLUME
 		// #ml_todo: FroxelFootprintMargin should be calculated based on DownsampleFactor
 		const float FroxelFootprintMargin = 3.0f; // Sampling is done at half res, so we need a 3 froxel margin to cover all neighbors during the shading pass
 		if (IsFroxelVisible(VolumeCoord, FroxelFootprintMargin))
+#endif // !TRANSLUCENCY_LIGHTING_VOLUME
 		{
 			float SceneDepth;
 			const float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(VolumeCoord, VolumeFrameJitterOffset, SceneDepth);
 			const float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 
+#if TRANSLUCENCY_LIGHTING_VOLUME
+			float DistanceBiasSqr = 0.0f;
+			float LightVolumetricSoftFadeDistance = 0.0f;
+#else
 			float SceneDepth2 = 0.0f;
 			float SceneDepth3 = 0.0f;
 			float CellRadius = length(TranslatedWorldPosition - ComputeCellTranslatedWorldPosition(VolumeCoord + uint3(1, 1, 1), VolumeFrameJitterOffset, SceneDepth2));
@@ -169,11 +176,12 @@ void VolumeGenerateLightSamplesCS(
 			// Bias the inverse squared light falloff based on voxel size to prevent aliasing near the light source
 			float DistanceBiasSqr = max(CellRadius * VolumeInverseSquaredLightDistanceBiasScale, 1);
 			DistanceBiasSqr *= DistanceBiasSqr;
+#endif
 
 			bool bHasValidHistory = true;
 			uint3 PrevDownsampledVolumeCoord = DownsampledVolumeCoord;
 
-#define REPROJECT_HISTORY_FOR_GUIDING 1
+#define REPROJECT_HISTORY_FOR_GUIDING (!TRANSLUCENCY_LIGHTING_VOLUME)
 #if GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
 				{
 					bHasValidHistory = false;
@@ -243,7 +251,14 @@ void VolumeGenerateLightSamplesCS(
 			FLightSampler HiddenLightSampler = InitLightSampler(1.0f - RandomScalar);
 
 			const uint EyeIndex = 0;
+#if TRANSLUCENCY_LIGHTING_VOLUME
+			const float4 FroxelClipSpacePosition = mul(float4(TranslatedWorldPosition, 1), View.TranslatedWorldToClip);
+			const float2 SvPosition = (FroxelClipSpacePosition.xy / FroxelClipSpacePosition.w * float2(.5f, -.5f) + .5f) * View.ViewSizeAndInvSize.xy;
+
+			const uint GridIndex = ComputeLightGridCellIndex((uint2)(SvPosition * View.LightProbeSizeRatioAndInvSizeRatio.zw - View.ViewRectMin.xy), FroxelClipSpacePosition.w, EyeIndex);
+#else
 			const uint GridIndex = ComputeLightGridCellIndex(VolumeCoord.xy * MegaLightsVolumePixelSize, SceneDepth, EyeIndex);
+#endif
 			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 			const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell());
 
@@ -341,11 +356,16 @@ void VolumeGenerateLightSamplesCS(
 
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
+#if TRANSLUCENCY_LIGHTING_VOLUME
+					// Temporarily reuse bGuidedAsVisible as bCompleted until we don't implement guiding for volumes
+					LightSample.bGuidedAsVisible = false;
+#else
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 					const bool bCastVolumetricShadow = UnpackCastVolumetricShadow(ForwardLightData);
 
 					// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes
 					LightSample.bGuidedAsVisible = bCastVolumetricShadow ? false : true;
+#endif
 					LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight);
 				}
 
@@ -361,6 +381,7 @@ void VolumeGenerateLightSamplesCS(
 				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(LightSample);
 			}
 		}
+#if !TRANSLUCENCY_LIGHTING_VOLUME
 		else
 		{
 			for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
@@ -371,5 +392,6 @@ void VolumeGenerateLightSamplesCS(
 				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(LightSample);
 			}
 		}
+#endif
 	}
 }

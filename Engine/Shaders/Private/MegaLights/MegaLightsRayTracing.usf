@@ -368,6 +368,8 @@ Buffer<uint> ScreenIndirectArgs;
 Buffer<uint> WorldIndirectArgs;
 Buffer<uint> WorldMaterialRetraceIndirectArgs;
 Buffer<uint> VolumeIndirectArgs;
+Buffer<uint> TranslucencyVolume0IndirectArgs;
+Buffer<uint> TranslucencyVolume1IndirectArgs;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void PrintTraceStatsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -397,6 +399,14 @@ void PrintTraceStatsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 		Print(Context, TEXT("Volume: "));
 		Print(Context, VolumeIndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
+		Newline(Context);
+
+		Print(Context, TEXT("Translucency Volume Cascade 0: "));
+		Print(Context, TranslucencyVolume0IndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
+		Newline(Context);
+
+		Print(Context, TEXT("Translucency Volume Cascade 1: "));
+		Print(Context, TranslucencyVolume1IndirectArgs[DISPATCH_INDIRECT_UINT_COUNT * 2 + 0]);
 		Newline(Context);
 	}
 }

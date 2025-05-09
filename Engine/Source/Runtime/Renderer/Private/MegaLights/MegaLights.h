@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SceneView.h"
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 
@@ -22,6 +23,8 @@ class FMegaLightsVolume
 {
 public:
 	FRDGTextureRef Texture = nullptr;
+	FRDGTextureRef TranslucencyAmbient[TVC_MAX] = {};
+	FRDGTextureRef TranslucencyDirectional[TVC_MAX] = {};
 };
 
 enum class EMegaLightsMode
@@ -52,6 +55,7 @@ namespace MegaLights
 	bool UseFarField(const FSceneViewFamily& ViewFamily);
 
 	bool UseVolume();
+	bool UseTranslucencyVolume();
 
 	uint32 GetSampleMargin();
 
