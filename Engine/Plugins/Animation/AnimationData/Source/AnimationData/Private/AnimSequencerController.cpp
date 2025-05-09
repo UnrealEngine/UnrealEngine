@@ -108,61 +108,63 @@ void UAnimSequencerController::ResizeNumberOfFrames(FFrameNumber NewLength, FFra
 {
 	ValidateModel();
 
-	const TRange<FFrameNumber> PlayRange = Model->GetMovieScene()->GetPlaybackRange();
-	if (NewLength >= 1)
+	if (UMovieScene* MovieScene = Model->GetMovieScene())
 	{
-		if (NewLength != Model->GetNumberOfFrames())
+		const TRange<FFrameNumber> PlayRange = MovieScene->GetPlaybackRange();
+		if (NewLength >= 1)
 		{
-			// Ensure that T0 is within the current play range
-			if (PlayRange.Contains(T0))
+			if (NewLength != Model->GetNumberOfFrames())
 			{
-				// Ensure that the start and end length of either removal or insertion are valid
-				if (T0 < T1)
+				// Ensure that T0 is within the current play range
+				if (PlayRange.Contains(T0))
 				{
-					IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
-					FTransaction Transaction = ConditionalTransaction(LOCTEXT("ResizePlayLength", "Resizing Play Length"), bShouldTransact);
-					
-					const TObjectPtr<UMovieScene>& MovieScene = Model->MovieScene;
-					const FFrameRate CurrentFrameRate = MovieScene->GetDisplayRate();
-					const FFrameNumber CurrentNumberOfFrames = Model->GetNumberOfFrames();
+					// Ensure that the start and end length of either removal or insertion are valid
+					if (T0 < T1)
+					{
+						IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
+						FTransaction Transaction = ConditionalTransaction(LOCTEXT("ResizePlayLength", "Resizing Play Length"), bShouldTransact);
+						
+						const FFrameRate CurrentFrameRate = MovieScene->GetDisplayRate();
+						const FFrameNumber CurrentNumberOfFrames = Model->GetNumberOfFrames();
 
-					ConditionalAction<UE::Anim::FResizePlayLengthInFramesAction>(bShouldTransact, Model.Get(), T0, T1);
-					
-					SetMovieSceneRange(NewLength);
+						ConditionalAction<UE::Anim::FResizePlayLengthInFramesAction>(bShouldTransact, Model.Get(), T0, T1);
+						
+						SetMovieSceneRange(NewLength);
 
-					FSequenceLengthChangedPayload Payload;
+						FSequenceLengthChangedPayload Payload;
 
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					Payload.T0 = static_cast<float>(CurrentFrameRate.AsSeconds(T0));
-					Payload.T1 = static_cast<float>(CurrentFrameRate.AsSeconds(T1));
-					Payload.PreviousLength = static_cast<float>(CurrentFrameRate.AsSeconds(CurrentNumberOfFrames));
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
+						Payload.T0 = static_cast<float>(CurrentFrameRate.AsSeconds(T0));
+						Payload.T1 = static_cast<float>(CurrentFrameRate.AsSeconds(T1));
+						Payload.PreviousLength = static_cast<float>(CurrentFrameRate.AsSeconds(CurrentNumberOfFrames));
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-					Payload.PreviousNumberOfFrames = CurrentNumberOfFrames;
-					Payload.Frame0 = T0;
-					Payload.Frame1 = T1;
-					
-					Model->GetNotifier().Notify<FSequenceLengthChangedPayload>(EAnimDataModelNotifyType::SequenceLengthChanged, Payload);
+						Payload.PreviousNumberOfFrames = CurrentNumberOfFrames;
+						Payload.Frame0 = T0;
+						Payload.Frame1 = T1;
+						
+						Model->GetNotifier().Notify<FSequenceLengthChangedPayload>(EAnimDataModelNotifyType::SequenceLengthChanged, Payload);
+					}
+					else
+					{
+						ReportErrorf(LOCTEXT("InvalidEndTimeError", "Invalid T1, smaller that T0 value: T0 {0}, T1 {1}"), FText::AsNumber(T0.Value), FText::AsNumber(T0.Value));
+					}
 				}
 				else
 				{
-					ReportErrorf(LOCTEXT("InvalidEndTimeError", "Invalid T1, smaller that T0 value: T0 {0}, T1 {1}"), FText::AsNumber(T0.Value), FText::AsNumber(T0.Value));
+					ReportErrorf(LOCTEXT("InvalidStartTimeError", "Invalid T0, not within existing play range: T0 {0}, Play Length {1}"), FText::AsNumber(T0.Value), FText::AsNumber(Model->GetPlayLength()));
 				}
 			}
-			else
+			else if (Model->bPopulated)
 			{
-				ReportErrorf(LOCTEXT("InvalidStartTimeError", "Invalid T0, not within existing play range: T0 {0}, Play Length {1}"), FText::AsNumber(T0.Value), FText::AsNumber(Model->GetPlayLength()));
+				Reportf(ELogVerbosity::Display, LOCTEXT("SamePlayLengthWarning", "New play length is same as existing one: {0} frames"), FText::AsNumber(NewLength.Value));
 			}
 		}
-		else if (Model->bPopulated)
+		else
 		{
-			Reportf(ELogVerbosity::Display, LOCTEXT("SamePlayLengthWarning", "New play length is same as existing one: {0} frames"), FText::AsNumber(NewLength.Value));
+			ReportErrorf(LOCTEXT("InvalidPlayLengthError", "Invalid play length value provided: {0} frames"), FText::AsNumber(NewLength.Value));
 		}
-	}
-	else
-	{
-		ReportErrorf(LOCTEXT("InvalidPlayLengthError", "Invalid play length value provided: {0} frames"), FText::AsNumber(NewLength.Value));
-	}
+	}	
 }
 
 void UAnimSequencerController::ResizeInFrames(FFrameNumber NewLength, FFrameNumber T0, FFrameNumber T1, bool bShouldTransact)
@@ -170,45 +172,48 @@ void UAnimSequencerController::ResizeInFrames(FFrameNumber NewLength, FFrameNumb
 	ValidateModel();
 
 	const int32 CurrentNumberOFrames = Model->GetNumberOfFrames();
-	
-	const TRange<FFrameNumber> PlayRange = Model->GetMovieScene()->GetPlaybackRange();
-	if (NewLength >= 1)
-	{
-		if (NewLength != Model->GetNumberOfFrames())
-		{
-			// Ensure that T0 is within the current play range
-			if (PlayRange.Contains(T0))
-			{
-				// Ensure that the start and end length of either removal or insertion are valid
-				if (T0 < T1)
-				{
-					IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
-					FBracket Bracket = ConditionalBracket(LOCTEXT("ResizeModel", "Resizing Animation Data"), bShouldTransact);
-					const bool bInserted = NewLength > CurrentNumberOFrames;
-					ResizeNumberOfFrames(NewLength, T0, T1, bShouldTransact);
 
-					const FFrameRate CurrentFrameRate = Model->GetMovieScene()->GetDisplayRate();
-					ResizeCurves(static_cast<float>(CurrentFrameRate.AsSeconds(NewLength)), bInserted, static_cast<float>(CurrentFrameRate.AsSeconds(T0)), static_cast<float>(CurrentFrameRate.AsSeconds(T1)), bShouldTransact);
-					ResizeAttributes(static_cast<float>(CurrentFrameRate.AsSeconds(NewLength)), bInserted, static_cast<float>(CurrentFrameRate.AsSeconds(T0)), static_cast<float>(CurrentFrameRate.AsSeconds(T1)), bShouldTransact);
+	if (UMovieScene* MovieScene = Model->GetMovieScene())
+	{
+		const TRange<FFrameNumber> PlayRange = MovieScene->GetPlaybackRange();
+		if (NewLength >= 1)
+		{
+			if (NewLength != Model->GetNumberOfFrames())
+			{
+				// Ensure that T0 is within the current play range
+				if (PlayRange.Contains(T0))
+				{
+					// Ensure that the start and end length of either removal or insertion are valid
+					if (T0 < T1)
+					{
+						IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
+						FBracket Bracket = ConditionalBracket(LOCTEXT("ResizeModel", "Resizing Animation Data"), bShouldTransact);
+						const bool bInserted = NewLength > CurrentNumberOFrames;
+						ResizeNumberOfFrames(NewLength, T0, T1, bShouldTransact);
+
+						const FFrameRate CurrentFrameRate = MovieScene->GetDisplayRate();
+						ResizeCurves(static_cast<float>(CurrentFrameRate.AsSeconds(NewLength)), bInserted, static_cast<float>(CurrentFrameRate.AsSeconds(T0)), static_cast<float>(CurrentFrameRate.AsSeconds(T1)), bShouldTransact);
+						ResizeAttributes(static_cast<float>(CurrentFrameRate.AsSeconds(NewLength)), bInserted, static_cast<float>(CurrentFrameRate.AsSeconds(T0)), static_cast<float>(CurrentFrameRate.AsSeconds(T1)), bShouldTransact);
+					}
+					else
+					{
+						ReportErrorf(LOCTEXT("InvalidEndTimeError", "Invalid T1, smaller that T0 value: T0 {0}, T1 {1}"), FText::AsNumber(T0.Value), FText::AsNumber(T1.Value));
+					}
 				}
 				else
 				{
-					ReportErrorf(LOCTEXT("InvalidEndTimeError", "Invalid T1, smaller that T0 value: T0 {0}, T1 {1}"), FText::AsNumber(T0.Value), FText::AsNumber(T1.Value));
-				}
+					ReportErrorf(LOCTEXT("InvalidStartTimeError", "Invalid T0, not within existing play range: T0 {0}, Play Length {1}"), FText::AsNumber(T0.Value), FText::AsNumber(CurrentNumberOFrames));
+				}			
 			}
-			else
+			else if (Model->bPopulated)
 			{
-				ReportErrorf(LOCTEXT("InvalidStartTimeError", "Invalid T0, not within existing play range: T0 {0}, Play Length {1}"), FText::AsNumber(T0.Value), FText::AsNumber(CurrentNumberOFrames));
-			}			
+				Reportf(ELogVerbosity::Display,LOCTEXT("SameGetPlayLengthWarning", "New play length is same as existing one: {0} frames"), FText::AsNumber(CurrentNumberOFrames));
+			}
 		}
-		else if (Model->bPopulated)
+		else
 		{
-			Reportf(ELogVerbosity::Display,LOCTEXT("SameGetPlayLengthWarning", "New play length is same as existing one: {0} frames"), FText::AsNumber(CurrentNumberOFrames));
+			ReportErrorf(LOCTEXT("InvalidGetPlayLengthError", "Invalid play length value provided: {0} frames"), FText::AsNumber(CurrentNumberOFrames));
 		}
-	}
-	else
-	{
-		ReportErrorf(LOCTEXT("InvalidGetPlayLengthError", "Invalid play length value provided: {0} frames"), FText::AsNumber(CurrentNumberOFrames));
 	}
 }
 
@@ -285,40 +290,41 @@ void UAnimSequencerController::SetFrameRate(FFrameRate FrameRate, bool bShouldTr
 	const float FrameRateInterval = static_cast<float>(FrameRate.AsInterval());
 	if (FrameRate.IsValid() && !FMath::IsNearlyZero(FrameRateInterval) && FrameRateInterval > 0.f)
 	{
-		const TObjectPtr<UMovieScene>& MovieScene = Model->MovieScene;
-		
-		// Need to verify frame-rate
-		const FFrameRate CurrentFrameRate = MovieScene->GetDisplayRate();
-
-		if (FrameRate.IsMultipleOf(CurrentFrameRate) || FrameRate.IsFactorOf(CurrentFrameRate) || !Model->bPopulated)
+		if (UMovieScene* MovieScene = Model->GetMovieScene())
 		{
-			IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
-			FTransaction Transaction = ConditionalTransaction(LOCTEXT("SetFrameRate", "Setting Frame Rate"), bShouldTransact);
-			ConditionalAction<UE::Anim::FSetFrameRateAction>(bShouldTransact, Model.Get());
+			// Need to verify frame-rate
+			const FFrameRate CurrentFrameRate = MovieScene->GetDisplayRate();
 
-			const FFrameNumber CurrentNumberOfFrames = Model->GetNumberOfFrames();
+			if (FrameRate.IsMultipleOf(CurrentFrameRate) || FrameRate.IsFactorOf(CurrentFrameRate) || !Model->bPopulated)
+			{
+				IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
+				FTransaction Transaction = ConditionalTransaction(LOCTEXT("SetFrameRate", "Setting Frame Rate"), bShouldTransact);
+				ConditionalAction<UE::Anim::FSetFrameRateAction>(bShouldTransact, Model.Get());
+
+				const FFrameNumber CurrentNumberOfFrames = Model->GetNumberOfFrames();
 		
-			MovieScene->SetDisplayRate(FrameRate);
-			MovieScene->SetTickResolutionDirectly(FrameRate);
+				MovieScene->SetDisplayRate(FrameRate);
+				MovieScene->SetTickResolutionDirectly(FrameRate);
 
-			const FFrameTime TransformedFrameTime = FFrameRate::TransformTime(CurrentNumberOfFrames, CurrentFrameRate, FrameRate);
-			if (Model->bPopulated && !FMath::IsNearlyZero(TransformedFrameTime.GetSubFrame(), KINDA_SMALL_NUMBER))
-			{ 
-				static const FNumberFormattingOptions DurationFormatOptions = FNumberFormattingOptions()
-					.SetMinimumFractionalDigits(8)
-					.SetMaximumFractionalDigits(8);
-				ReportWarningf(LOCTEXT("TransformedFrametimePrecisionWarning", "Insufficient precision while converting between frame rates {0} and {1}: previous number of frames {2}, converted frame-time {3}"), CurrentFrameRate.ToPrettyText(), FrameRate.ToPrettyText(), FText::AsNumber(CurrentNumberOfFrames.Value), FText::AsNumber(TransformedFrameTime.AsDecimal(), &DurationFormatOptions));
+				const FFrameTime TransformedFrameTime = FFrameRate::TransformTime(CurrentNumberOfFrames, CurrentFrameRate, FrameRate);
+				if (Model->bPopulated && !FMath::IsNearlyZero(TransformedFrameTime.GetSubFrame(), KINDA_SMALL_NUMBER))
+				{ 
+					static const FNumberFormattingOptions DurationFormatOptions = FNumberFormattingOptions()
+						.SetMinimumFractionalDigits(8)
+						.SetMaximumFractionalDigits(8);
+					ReportWarningf(LOCTEXT("TransformedFrametimePrecisionWarning", "Insufficient precision while converting between frame rates {0} and {1}: previous number of frames {2}, converted frame-time {3}"), CurrentFrameRate.ToPrettyText(), FrameRate.ToPrettyText(), FText::AsNumber(CurrentNumberOfFrames.Value), FText::AsNumber(TransformedFrameTime.AsDecimal(), &DurationFormatOptions));
+				}
+
+				SetMovieSceneRange(TransformedFrameTime.GetFrame());
+
+				FFrameRateChangedPayload Payload;
+				Payload.PreviousFrameRate = CurrentFrameRate;
+				Model->GetNotifier().Notify(EAnimDataModelNotifyType::FrameRateChanged, Payload);
 			}
-
-			SetMovieSceneRange(TransformedFrameTime.GetFrame());
-
-			FFrameRateChangedPayload Payload;
-			Payload.PreviousFrameRate = CurrentFrameRate;
-			Model->GetNotifier().Notify(EAnimDataModelNotifyType::FrameRateChanged, Payload);
-		}
-		else
-		{
-			ReportErrorf(LOCTEXT("NonCompatibleFrameRateError", "Incompatible frame rate provided: {0} not a multiple or factor of {1}"), FrameRate.ToPrettyText(), CurrentFrameRate.ToPrettyText());
+			else
+			{
+				ReportErrorf(LOCTEXT("NonCompatibleFrameRateError", "Incompatible frame rate provided: {0} not a multiple or factor of {1}"), FrameRate.ToPrettyText(), CurrentFrameRate.ToPrettyText());
+			}
 		}
 	}	
 	else

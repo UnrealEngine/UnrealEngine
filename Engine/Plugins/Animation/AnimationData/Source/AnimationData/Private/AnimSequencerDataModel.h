@@ -180,7 +180,7 @@ private:
 	template <typename HasherType>
 	void GenerateStateHash(HasherType& Hasher, const FGuidGenerationSettings& InSettings) const;
 
-	void InitializeRigHierarchy(UFKControlRig* FKControlRig, USkeleton* Skeleton) const;
+	void InitializeRigHierarchy(UFKControlRig* FKControlRig, const USkeleton* Skeleton) const;
 	
 	/** Dynamic delegate event allows scripting to register to any broadcast-ed notify. */
 	UPROPERTY(BlueprintAssignable, Transient, Category = AnimationDataModel, meta = (ScriptName = "ModifiedEvent", AllowPrivateAccess = "true"))
