@@ -31,7 +31,10 @@ namespace UE::Audio::Insights
 		if (!IsRunningCommandlet())
 		{
 			TraceModule = MakeUnique<FTraceModule>();
+			RewindDebuggerExtension = MakeUnique<FRewindDebugger>();
+
 			IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
+			IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 
 			DashboardFactory = MakeShared<FDashboardFactory>();
 			
@@ -82,6 +85,7 @@ namespace UE::Audio::Insights
 			DashboardFactory.Reset();
 
 			IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
+			IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 		}
 	}
 

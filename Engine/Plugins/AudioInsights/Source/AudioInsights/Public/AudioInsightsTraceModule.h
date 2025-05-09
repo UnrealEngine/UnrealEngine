@@ -5,6 +5,7 @@
 #include "Containers/Ticker.h"
 #include "IAudioInsightsTraceModule.h"
 #include "ITraceController.h"
+#include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/StoreClient.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -12,6 +13,12 @@
 
 namespace UE::Audio::Insights
 {
+	class FRewindDebugger : public IRewindDebuggerRuntimeExtension
+	{
+	public:
+		virtual void RecordingStarted() override;
+	};
+
 	class AUDIOINSIGHTS_API FTraceModule : public IAudioInsightsTraceModule
 	{
 	public:
@@ -72,6 +79,7 @@ namespace UE::Audio::Insights
 
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
 		TArray<FString> ChannelsToRestore;
+		FRewindDebugger RewindDebugger;
 
 		bool bTraceAnalysisHasStarted = false;
 		bool bStopTracingAfterAudioInsightsIsFinished = false;

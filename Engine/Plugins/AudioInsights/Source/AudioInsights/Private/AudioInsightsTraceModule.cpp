@@ -24,6 +24,14 @@ namespace UE::Audio::Insights
 		static const TCHAR* AudioMixerChannelName = TEXT("AudioMixer");
 	}
 
+	void FRewindDebugger::RecordingStarted()
+	{
+		using namespace FTraceModulePrivate;
+
+		UE::Trace::ToggleChannel(AudioChannelName, true);
+		UE::Trace::ToggleChannel(AudioMixerChannelName, true);
+	}
+
 	FTraceModule::FTraceModule()
 #if !WITH_EDITOR
 		: AudioChannels({ FTraceModulePrivate::AudioChannelName, FTraceModulePrivate::AudioMixerChannelName } )

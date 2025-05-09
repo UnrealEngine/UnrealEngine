@@ -13,6 +13,7 @@ public class AudioInsights : ModuleRules
 			new string[]
 			{
 				"Core",
+				"RewindDebuggerRuntimeInterface",
 				"TraceInsights",
 				"TraceServices",
 				"ToolWidgets",
