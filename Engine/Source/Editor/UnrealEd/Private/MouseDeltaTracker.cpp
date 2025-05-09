@@ -635,15 +635,15 @@ void FMouseDeltaTracker::ConvertMovementDeltaToDragRot(FSceneView* InView, FEdit
 	if( InViewportClient->GetCurrentWidgetAxis() != EAxisList::None )
 	{
 		InViewportClient->Widget->ConvertMouseMovementToAxisMovement( InView, InViewportClient, bUsedDragModifier, InOutDragDelta, OutDrag, OutRotation, OutScale );
+
+		if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+		{
+			OutDrag.Y = -OutDrag.Y;
+		}
 	}
 	else
 	{
 		InViewportClient->ConvertMovementToDragRot( InOutDragDelta, OutDrag, OutRotation );
-	}
-
-	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
-	{
-		OutDrag.Y = -OutDrag.Y;
 	}
 }
 
