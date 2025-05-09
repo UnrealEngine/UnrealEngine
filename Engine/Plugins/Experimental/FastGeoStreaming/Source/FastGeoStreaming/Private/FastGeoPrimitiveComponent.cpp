@@ -21,6 +21,7 @@
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
 #include "PrimitiveComponentHelper.h"
+#include "UnrealEngine.h"
 
 #if !UE_BUILD_SHIPPING
 namespace FastGeo
