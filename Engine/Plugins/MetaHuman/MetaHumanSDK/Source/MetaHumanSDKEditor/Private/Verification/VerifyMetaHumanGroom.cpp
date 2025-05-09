@@ -3,8 +3,10 @@
 #include "Verification/VerifyMetaHumanGroom.h"
 
 #include "MetaHumanAssetReport.h"
+#include "Verification/MetaHumanCharacterVerification.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "GroomAsset.h"
@@ -13,6 +15,8 @@
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanGroom"
 
+namespace UE::MetaHuman::Private
+{
 bool VerifyMeshUVs(const UStaticMesh* Mesh)
 {
 	// Check we have at least one lod and one UV channel as part of the data
@@ -301,9 +305,27 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	}
 }
 
+static void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanAssetReport* Report)
+{
+	FString RootFolder = FPaths::GetPath(GroomBindingAsset->GetPathName());
+
+	TArray<FAssetData> TopLevelItems;
+	IAssetRegistry::GetChecked().GetAssetsByPath(FName(RootFolder), TopLevelItems);
+
+	for (const FAssetData& Item : TopLevelItems)
+	{
+		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
+		{
+			UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifyGroomWardrobeItem(Item.GetAsset(), GroomBindingAsset, Report);
+		}
+	}
+}
+} // namespace UE::MetaHuman::Private
 
 void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
+	using namespace UE::MetaHuman::Private;
+
 	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))
 	{
 		return;
@@ -356,6 +378,9 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 	// Check that Grooming mesh is present and correct
 	FBox GroomMeshBounds;
 	VerifyGroomingMesh(GroomBindingAsset, Args, Report, GroomMeshBounds);
+
+	//Check that any WardrobeItems present are correct
+	VerifyWardrobeItem(GroomBindingAsset, Report);
 
 	// Checks for global properties that affect strands
 	VerifyGlobalStrandsInfoValid(GroomAsset, Args, Report);

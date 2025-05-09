@@ -11,6 +11,7 @@
 #include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
 #include "UObject/Package.h"
+#include "Verification/MetaHumanCharacterVerification.h"
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanPackageSource"
 
@@ -36,7 +37,10 @@ static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> 
 		"/Script/AnimationData",
 		"/Script/AnimationModifiers",
 		"/Script/BlueprintGraph",
+		"/Script/Chaos",
+		"/Script/ChaosOutfitAssetDataflowNodes",
 		"/Script/ChaosClothAssetEngine",
+		"/Script/ClothingSystemRuntimeInterface",
 		"/Script/ClothingSystemRuntimeNv",
 		"/Script/DataflowEditor",
 		"/Script/DataflowEngine",
@@ -59,6 +63,7 @@ static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> 
 		"/Script/RigVM",
 		"/Script/RigVMDeveloper",
 		"/Script/UnrealEd",
+		"/Script/USDClasses",
 
 		// Hair-strands plugin
 		"/HairStrands",
@@ -86,6 +91,9 @@ static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> 
 		"/Script/MetaHumanDefaultEditorPipeline",
 		"/Script/DataHierarchyEditor",
 
+		// ChaosClothAsset plugin
+		"/ChaosClothAsset",
+
 		// ChaosOutfitAsset plugin
 		"/ChaosOutfitAsset",
 		"/Script/ChaosOutfitAssetEngine"
@@ -108,6 +116,18 @@ static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> 
 	}
 
 	return EDependencyState::Forbidden;
+}
+
+static UObject* GetMainObjectFromPackageName(const FName& PackageName)
+{
+	TArray<FAssetData> Assets;
+	IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, Assets);
+	if (Assets.Num())
+	{
+		return Assets[0].GetAsset();
+	}
+
+	return nullptr;
 }
 
 static FString StripPrefix(const FString& BaseName)
@@ -190,7 +210,8 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 				EDependencyState AllowState = IsDependencyAllowed(Dependency.ToString(), AllowedDependenciesPaths);
 				if (AllowState == EDependencyState::Forbidden)
 				{
-					Report->AddError({FText::Format(LOCTEXT("DependencyOutOfTree", "The Asset {SourceName} is attempting to reference {DependencyName} which is not in the correct folder to be included in the package"), Args), ToVerify});
+					UObject* SourceObject = GetMainObjectFromPackageName(ThisPackage);
+					Report->AddError({FText::Format(LOCTEXT("DependencyOutOfTree", "The Asset {SourceName} is attempting to reference {DependencyName} which is not in the correct folder to be included in the package"), Args), SourceObject});
 				}
 
 				if (AllowState == EDependencyState::Allowed)
@@ -218,12 +239,31 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 	FString RootFilepath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RootPath));
 	TArray<FString> PackageFiles;
 	IFileManager::Get().FindFilesRecursive(PackageFiles, *RootFilepath, TEXT("*.*"), true, false);
+	bool bSeenWardrobeItem = false;
 	for (const FString& File : PackageFiles)
 	{
+		Args.Add(TEXT("AdditionalFileName"), FText::FromString(File));
 		// Extra bundles files
 		if (FPaths::GetPath(File) == RootFilepath && FPaths::GetBaseFilename(File).StartsWith(TEXT("WI_")))
 		{
-			// Wardrobe Items
+			if (bSeenWardrobeItem)
+			{
+				Report->AddError({FText::Format(LOCTEXT("MultipleWardrobeItems", "Found additional Wardrobe Item {AdditionalFileName}. There should only be one Wardrobe Item for the main asset"), Args), ToVerify});
+			}
+			bSeenWardrobeItem = true;
+			// Check that this is a valid wardrobe Item
+			FString WardrobeItemPackageName;
+			if (FPackageName::TryConvertFilenameToLongPackageName(File, WardrobeItemPackageName))
+			{
+				if (UObject* WardrobeItem = GetMainObjectFromPackageName(FName(WardrobeItemPackageName)))
+				{
+					if (UE::MetaHuman::FMetaHumanCharacterVerification::Get().IsWardrobeItem(WardrobeItem))
+					{
+						continue;
+					}
+				}
+			}
+			Report->AddError({FText::Format(LOCTEXT("NotAWardrobeItem", "The File {AdditionalFileName} is not a valid wardrobe item."), Args), ToVerify});
 			continue;
 		}
 		if (FPaths::GetBaseFilename(FPaths::GetPath(File)) == TEXT("SourceAssets") && FPaths::GetExtension(File) == TEXT("dna"))
@@ -239,7 +279,6 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 		FName PackageName(FPackageName::FilenameToLongPackageName(File));
 		if (!Seen.Contains(PackageName))
 		{
-			Args.Add(TEXT("AdditionalFileName"), FText::FromString(File));
 			Report->AddWarning({FText::Format(LOCTEXT("FileNotIncludedInPackage", "The File {AdditionalFileName} is in the packaging folder but is not referenced by the main asset {AssetName} and so will not be included in the package."), Args), ToVerify});
 		}
 	}

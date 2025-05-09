@@ -15,4 +15,6 @@ class METAHUMANSDKEDITOR_API UVerifyMetaHumanSkeletalClothing : public UMetaHuma
 
 public:
 	virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
+
+	static void VerifyClothingCompatibleAssets(const UObject* ToVerify, UMetaHumanAssetReport* Report);
 };

@@ -2,11 +2,13 @@
 
 #include "SImportSummary.h"
 
-#include "GroomAsset.h"
-#include "GroomBindingAsset.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanStyleSet.h"
 #include "SMetaHumanAssetReportView.h"
+#include "Verification/MetaHumanCharacterVerification.h"
+
+#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
 #include "Engine/Blueprint.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -118,13 +120,11 @@ public:
 			{
 				return LOCTEXT("MetaHumanAssetType", "MetaHuman");
 			}
-			// Use a string to avoid bringing in a plugin dependency just to check a class type
-			if (CurrentItem->Target.Get()->GetClass()->GetClassPathName() == FTopLevelAssetPath(FName("/Script/MetaHumanCharacter"), FName("MetaHumanCharacter")))
+			if (FMetaHumanCharacterVerification::Get().IsCharacterAsset(CurrentItem->Target.Get()))
 			{
 				return LOCTEXT("MetaHumanAssetType", "MetaHuman");
 			}
-			// Use a string to avoid bringing in a plugin dependency just to check a class type
-			if (CurrentItem->Target.Get()->GetClass()->GetClassPathName() == FTopLevelAssetPath(FName("/Script/ChaosOutfitAssetEngine"), FName("ChaosOutfitAsset")))
+			if (FMetaHumanCharacterVerification::Get().IsOutfitAsset(CurrentItem->Target.Get()))
 			{
 				return LOCTEXT("ClothingAssetType", "Clothing");
 			}
@@ -148,13 +148,11 @@ public:
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.CharacterIcon");
 			}
-			// Use a string to avoid bringing in a plugin dependency just to check a class type
-			if (CurrentItem->Target.Get()->GetClass()->GetClassPathName() == FTopLevelAssetPath(FName("/Script/MetaHumanCharacter"), FName("MetaHumanCharacter")))
+			if (FMetaHumanCharacterVerification::Get().IsCharacterAsset(CurrentItem->Target.Get()))
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.CharacterIcon");
 			}
-			// Use a string to avoid bringing in a plugin dependency just to check a class type
-			if (CurrentItem->Target.Get()->GetClass()->GetClassPathName() == FTopLevelAssetPath(FName("/Script/ChaosOutfitAssetEngine"), FName("ChaosOutfitAsset")))
+			if (FMetaHumanCharacterVerification::Get().IsOutfitAsset(CurrentItem->Target.Get()))
 			{
 				return FMetaHumanStyleSet::Get().GetBrush("ItemDetails.ClothingIcon");
 			}
