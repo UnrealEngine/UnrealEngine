@@ -113,7 +113,7 @@ public:
 			return false;
 		}
 
-		if (!EdMode->CanEditLayer())
+		if (!EdMode->CanEditTargetLayer())
 		{
 			return false;
 		}

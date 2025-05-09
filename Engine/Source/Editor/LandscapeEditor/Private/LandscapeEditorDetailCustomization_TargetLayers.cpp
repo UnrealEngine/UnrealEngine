@@ -246,7 +246,7 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 			SNew(SMultiLineEditableTextBox)
 				.IsReadOnly(true)
 				.Font(DetailBuilder.GetDetailFontBold())
-				.BackgroundColor(FAppStyle::GetColor("InfoReporting.BackgroundColor"))
+				.BackgroundColor(FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"))
 				.Text(LOCTEXT("InvalidTargetLayers_Tip", "There are target layers with no layer info asset assigned. Create a new asset, select an existing, or use the Auto-Fill button above to quickly set assets for all layers"))
 				.AutoWrapText(true)
 		];
