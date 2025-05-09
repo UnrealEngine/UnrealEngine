@@ -985,14 +985,14 @@ UE::FUsdStage UnrealUSDWrapper::NewStage()
 #endif	  // #if USE_USD_SDK
 }
 
-UE::FUsdStage UnrealUSDWrapper::GetClipboardStage()
+UE::FUsdStage UnrealUSDWrapper::GetClipboardStage(bool bCreateIfNeeded)
 {
 	static UE::FUsdStage ClipboardStage;
 
 #if USE_USD_SDK
 	FScopedUsdAllocs UsdAllocs;
 
-	if (!ClipboardStage)
+	if (!ClipboardStage && bCreateIfNeeded)
 	{
 		// Use this specific name so that we can check for it on our automated tests
 		pxr::UsdStageCacheContext StageCacheContext{pxr::UsdUtilsStageCache::Get()};

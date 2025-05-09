@@ -3503,7 +3503,7 @@ TArray<UE::FSdfPath> UsdUtils::PastePrims(const UE::FUsdPrim& ParentPrim)
 		return Result;
 	}
 
-	pxr::UsdStageRefPtr ClipboardStage = pxr::UsdStageRefPtr{UnrealUSDWrapper::GetClipboardStage()};
+	pxr::UsdStageRefPtr ClipboardStage = pxr::UsdStageRefPtr{UnrealUSDWrapper::GetClipboardStage(/* bCreateIfNeeded = */ false)};
 	if (!ClipboardStage)
 	{
 		return Result;
@@ -3579,7 +3579,7 @@ TArray<UE::FSdfPath> UsdUtils::PastePrims(const UE::FUsdPrim& ParentPrim)
 bool UsdUtils::CanPastePrims()
 {
 #if USE_USD_SDK
-	pxr::UsdStageRefPtr ClipboardStage = pxr::UsdStageRefPtr{UnrealUSDWrapper::GetClipboardStage()};
+	pxr::UsdStageRefPtr ClipboardStage = pxr::UsdStageRefPtr{UnrealUSDWrapper::GetClipboardStage(/* bCreateIfNeeded = */ false)};
 	if (!ClipboardStage)
 	{
 		return false;
@@ -3600,7 +3600,7 @@ bool UsdUtils::CanPastePrims()
 void UsdUtils::ClearPrimClipboard()
 {
 #if USE_USD_SDK
-	pxr::UsdStageRefPtr ClipboardStage = pxr::UsdStageRefPtr{UnrealUSDWrapper::GetClipboardStage()};
+	pxr::UsdStageRefPtr ClipboardStage = pxr::UsdStageRefPtr{UnrealUSDWrapper::GetClipboardStage(/* bCreateIfNeeded = */ false)};
 	if (!ClipboardStage)
 	{
 		return;

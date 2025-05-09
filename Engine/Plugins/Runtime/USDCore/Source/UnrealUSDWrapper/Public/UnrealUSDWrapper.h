@@ -350,9 +350,11 @@ public:
 	/**
 	 * Get the singleton, persistent stage used as a clipboard for prim cut/copy/paste operations.
 	 * WARNING: This stage may remain open indefinitely! If you use this directly, be aware that there may be unintended
-	 * consequences (e.g. a sublayer added to this stage may never fully close)
+	 * consequences (e.g. a sublayer added to this stage may never fully close). When invoking a paste or clear of the
+	 * clipboard stage when it is unknown whether a previous cut or copy was done, setting the bCreateIfNeeded parameter
+	 * to false will avoid needlessly creating the stage.
 	 */
-	UNREALUSDWRAPPER_API static UE::FUsdStage GetClipboardStage();
+	UNREALUSDWRAPPER_API static UE::FUsdStage GetClipboardStage(bool bCreateIfNeeded = true);
 
 	/** Returns all the stages that are currently opened in the USD utils stage cache, shared between C++ and Python */
 	UNREALUSDWRAPPER_API static TArray<UE::FUsdStage> GetAllStagesFromCache();
