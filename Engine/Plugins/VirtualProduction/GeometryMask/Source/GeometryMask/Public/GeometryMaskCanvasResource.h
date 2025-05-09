@@ -16,6 +16,7 @@ class IGeometryMaskPostProcess;
 class UCanvas;
 class UCanvasRenderTarget2D;
 enum class EGeometryMaskColorChannel : uint8;
+enum class ETextureRenderTargetSampleCount : uint8;
 
 using FOnGeometryMaskCanvasDraw = TMulticastDelegate<void(const FGeometryMaskDrawingContext&, FCanvas*)>;
 
@@ -75,6 +76,8 @@ public:
 	void Update(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex = 0);
 
 private:
+	ETextureRenderTargetSampleCount GetSampleCount() const;
+
 	/** Draws all writers to the canvas. */
 	void Draw(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex = 0);
 
@@ -84,7 +87,6 @@ private:
 
 	[[maybe_unused]] bool RemoveInvalidDrawingContexts();
 
-private:
 	UPROPERTY(NoClear, EditFixedSize, meta = (EditFixedOrder))
 	TMap<EGeometryMaskColorChannel, FGeometryMaskCanvasId> DependentCanvasIds;
 

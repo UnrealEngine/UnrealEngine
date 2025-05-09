@@ -355,15 +355,7 @@ void UGeometryMaskCanvasResource::UpdateRenderParameters(
 
 	if (UCanvasRenderTarget2D* Texture = GetRenderTargetTexture())
 	{
-		if (bApplyBlur || bApplyDF)
-		{
-			// MSAA not supported for these effects (they need UAV access)
-			Texture->SetSampleCount(ETextureRenderTargetSampleCount::RTSC_1);
-		}
-		else
-		{
-			Texture->SetSampleCount(UE::GeometryMask::Private::RenderTargetSampleCount);
-		}
+		Texture->SetSampleCount(GetSampleCount());
 	}
 
 	// Effects may have changed viewport padding
@@ -432,7 +424,7 @@ UCanvasRenderTarget2D* UGeometryMaskCanvasResource::GetRenderTargetTexture()
 		RenderTargetTexture = NewObject<UCanvasRenderTarget2D>(this, ObjectName);
 		RenderTargetTexture->bForceLinearGamma = false;
 		RenderTargetTexture->bAutoGenerateMips = false;
-		RenderTargetTexture->SetSampleCount(UE::GeometryMask::Private::RenderTargetSampleCount);
+		RenderTargetTexture->SetSampleCount(GetSampleCount());
 		RenderTargetTexture->InitAutoFormat(MaxViewportSize.X, MaxViewportSize.Y);
 	}
 
@@ -445,6 +437,12 @@ void UGeometryMaskCanvasResource::Update(
 	int32 InViewIndex)
 {
 	Draw(InLevel, InView, InViewIndex);
+}
+
+ETextureRenderTargetSampleCount UGeometryMaskCanvasResource::GetSampleCount() const
+{
+	// MSAA not supported for these effects (they need UAV access)
+	return bApplyBlur || bApplyDF ? ETextureRenderTargetSampleCount::RTSC_1 : UE::GeometryMask::Private::RenderTargetSampleCount;
 }
 
 void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex)

@@ -46,12 +46,14 @@ public:
 #endif
 	//~ End UObject
 
-	const float GetBaseOpacity() const { return BaseOpacity; }
+	float GetBaseOpacity() const { return BaseOpacity; }
 	void SetBaseOpacity(float InBaseOpacity);
 
 protected:
 	//~ Begin UActorModifierCoreBase
 	virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
+	virtual void OnModifierEnabled(EActorModifierCoreEnableReason InReason) override;
+	virtual void OnModifierDisabled(EActorModifierCoreDisableReason InReason) override;
 	virtual void Apply() override;
 	//~ End UActorModifierCoreBase
 
@@ -73,5 +75,7 @@ private:
 #if WITH_EDITOR
 	/** Used for PECP */
 	static const TAvaPropertyChangeDispatcher<UAvaMask2DReadModifier> PropertyChangeDispatcher;
+
+	void OnMaterialCompiled(UMaterialInterface* InMaterial);
 #endif
 };

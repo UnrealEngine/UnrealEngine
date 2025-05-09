@@ -43,6 +43,14 @@ void UAvaMask2DReadModifier::PostEditChangeProperty(FPropertyChangedEvent& InPro
 
 	UAvaMask2DReadModifier::PropertyChangeDispatcher.OnPropertyChanged(this, InPropertyChangedEvent);
 }
+
+void UAvaMask2DReadModifier::OnMaterialCompiled(UMaterialInterface* InMaterial)
+{
+	if (InMaterial && InMaterial->GetTypedOuter<AActor>() == GetModifiedActor())
+	{
+		MarkModifierDirty();
+	}
+}
 #endif
 
 void UAvaMask2DReadModifier::Apply()
@@ -155,6 +163,24 @@ void UAvaMask2DReadModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMe
 #if WITH_EDITOR
 	InMetadata.SetDisplayName(FText::FromString(TEXT("Masked Layer (Output)")));
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Reads from a canvas texture and uses it on materials"));
+#endif
+}
+
+void UAvaMask2DReadModifier::OnModifierEnabled(EActorModifierCoreEnableReason InReason)
+{
+	Super::OnModifierEnabled(InReason);
+
+#if WITH_EDITOR
+	UMaterial::OnMaterialCompilationFinished().AddUObject(this, &UAvaMask2DReadModifier::OnMaterialCompiled);
+#endif
+}
+
+void UAvaMask2DReadModifier::OnModifierDisabled(EActorModifierCoreDisableReason InReason)
+{
+	Super::OnModifierDisabled(InReason);
+
+#if WITH_EDITOR
+	UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
 #endif
 }
 
