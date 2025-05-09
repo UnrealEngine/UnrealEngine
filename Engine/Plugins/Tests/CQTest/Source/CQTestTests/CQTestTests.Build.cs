@@ -29,5 +29,7 @@ public class CQTestTests : ModuleRules
 					"UnrealEd"
 			});
 		}
+
+		SetupIrisSupport(Target);
 	}
 }

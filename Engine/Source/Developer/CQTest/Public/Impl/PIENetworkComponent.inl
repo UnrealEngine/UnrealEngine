@@ -215,9 +215,25 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 			State.*ResultStorage = *ServerActor;
 		}
 	})
-	.UntilServer(TEXT("Waiting for NetGUID"), [this, ServerActor](NetworkDataType& State) {
-		FNetworkGUID NetGUID = State.World->GetNetDriver()->GetNetGuidCache()->GetNetGUID(*ServerActor);
-		if (!NetGUID.IsValid())
+	.UntilServer(TEXT("Waiting for Net ID"), [this, ServerActor](NetworkDataType& State) {
+		UE::Net::FNetIDVariant NetIDVariant;
+		if (State.World->GetNetDriver()->IsUsingIrisReplication())
+		{
+#if UE_WITH_IRIS
+			UReplicationSystem* ReplicationSystem = State.World->GetNetDriver()->GetReplicationSystem();
+			UObjectReplicationBridge* ReplicationBridge = Cast<UObjectReplicationBridge>(ReplicationSystem->GetReplicationBridge());
+			checkf(IsValid(ReplicationBridge), TEXT("Unable to create a ReplicationBridge."));
+			NetIDVariant = UE::Net::FNetIDVariant(ReplicationBridge->GetReplicatedRefHandle(*ServerActor));
+#else
+			checkf(false, TEXT("NetDriver is set to use Iris Replication, but the Engine is not configured with Iris support."));
+#endif // UE_WITH_IRIS
+		}
+		else
+		{
+			NetIDVariant = UE::Net::FNetIDVariant(State.World->GetNetDriver()->GetNetGuidCache()->GetNetGUID(*ServerActor));
+		}
+
+		if (!NetIDVariant.IsValid())
 		{
 			return false;
 		}
@@ -230,8 +246,8 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 		NetworkDataType TempDataType {};
 		int64 StorageOffset = reinterpret_cast<int64>(&(TempDataType.*ResultStorage)) - reinterpret_cast<int64>(&TempDataType);
 
-		SpawnedActors.Add(NetGUID, StorageOffset);
-		State.LocallySpawnedActors.Add(NetGUID);
+		SpawnedActors.Add(NetIDVariant, StorageOffset);
+		State.LocallySpawnedActors.Add(NetIDVariant);
 		return true;
 	}, TimeoutValue);
 	
@@ -241,14 +257,30 @@ inline FPIENetworkComponent<NetworkDataType>& FPIENetworkComponent<NetworkDataTy
 template <typename NetworkDataType>
 inline bool FPIENetworkComponent<NetworkDataType>::ReplicateToClients(NetworkDataType& ClientState)
 {
-	for(const auto& [NetGUID, StorageOffset] : SpawnedActors)
+	for(const auto& [NetIDVariant, StorageOffset] : SpawnedActors)
 	{
-		if(ClientState.LocallySpawnedActors.Contains(NetGUID))
+		if(ClientState.LocallySpawnedActors.Contains(NetIDVariant))
 		{
 			continue;
 		}
 
-		AActor* ClientActor = Cast<AActor>(ClientState.World->GetNetDriver()->GetNetGuidCache()->GetObjectFromNetGUID(NetGUID, true));
+		AActor* ClientActor = nullptr;
+		if (ClientState.World->GetNetDriver()->IsUsingIrisReplication())
+		{
+#if UE_WITH_IRIS
+			UReplicationSystem* ReplicationSystem = ClientState.World->GetNetDriver()->GetReplicationSystem();
+			UObjectReplicationBridge* ReplicationBridge = Cast<UObjectReplicationBridge>(ReplicationSystem->GetReplicationBridge());
+			checkf(IsValid(ReplicationBridge), TEXT("Unable to create a ReplicationBridge."));
+			ClientActor = Cast<AActor>(ReplicationBridge->GetReplicatedObject(NetIDVariant.GetVariant().template Get<UE::Net::FNetRefHandle>()));
+#else
+			checkf(false, TEXT("NetDriver is set to use Iris Replication, but the Engine is not configured with Iris support."));
+#endif // UE_WITH_IRIS
+		}
+		else
+		{
+			ClientActor = Cast<AActor>(ClientState.World->GetNetDriver()->GetNetGuidCache()->GetObjectFromNetGUID(NetIDVariant.GetVariant().template Get<FNetworkGUID>(), true));
+		}
+
 		if (ClientActor != nullptr)
 		{
 			// The other half of the offset implementation.
@@ -256,7 +288,7 @@ inline bool FPIENetworkComponent<NetworkDataType>::ReplicateToClients(NetworkDat
 			// Then interpret that as a pointer to a pointer to an AActor which we can assign
 			AActor** Storage = reinterpret_cast<AActor**>(reinterpret_cast<char*>(&ClientState) + StorageOffset);
 			*Storage = ClientActor;
-			ClientState.LocallySpawnedActors.Add(NetGUID);
+			ClientState.LocallySpawnedActors.Add(NetIDVariant);
 		}
 	}
 

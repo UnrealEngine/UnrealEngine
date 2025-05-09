@@ -14,6 +14,7 @@ public class CQTest : ModuleRules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"NetCore",
 					"Slate"
 				 }
 			);
@@ -27,5 +28,7 @@ public class CQTest : ModuleRules
 					"UnrealEd"
 			});
 		}
+
+		SetupIrisSupport(Target);
 	}
 }

@@ -85773,6 +85773,7 @@
     <File Name="Engine/Plugins/ScriptGeneratorPlugin/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/ScriptPlugin/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Tests/AutomationDriverTests/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Tests/CQTestExperimental/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Tests/EditorTests/Content/Blueprints/BP_NodeClassIsMissing.uasset" Hash="6ebca74280d9ad82fafb3d64effa94456ad17268" />
     <File Name="Engine/Plugins/Tests/EditorTests/Content/Editor/AutoReimport/Scripts/001 Create.bat" Hash="56c2cefaa7fef8a5442f6e54ba94bb5c6b3c39de" IsExecutable="true" />
     <File Name="Engine/Plugins/Tests/EditorTests/Content/Editor/AutoReimport/Scripts/002 Modify.bat" Hash="57bf059c38b7bd7a238ba4283707f90fe9ca4536" IsExecutable="true" />

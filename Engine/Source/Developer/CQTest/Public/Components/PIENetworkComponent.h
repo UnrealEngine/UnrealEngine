@@ -14,7 +14,13 @@
 #include "Editor.h"
 #include "Engine/NetDriver.h"
 #include "Engine/PackageMapClient.h"
+#include "Net/NetIDVariant.h"
 #include "UnrealEdGlobals.h"
+
+#if UE_WITH_IRIS
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+#endif
 
 /*
 //Example boiler plate
@@ -85,7 +91,7 @@ struct FBasePIENetworkComponentState
 	bool bIsDedicatedServer = true;
 
 	/** Used to track spawned and replicated actors across client and server PIE sessions. */
-	TSet<FNetworkGUID> LocallySpawnedActors{};
+	TSet<UE::Net::FNetIDVariant> LocallySpawnedActors{};
 };
 
 /**
@@ -250,7 +256,7 @@ protected:
 	FPacketSimulationSettings* PacketSimulationSettings = nullptr;
 	TSubclassOf<AGameModeBase> GameMode = TSubclassOf<AGameModeBase>(nullptr);
 	FPIENetworkTestStateRestorer StateRestorer;
-	TMap<FNetworkGUID, int64> SpawnedActors{};
+	TMap<UE::Net::FNetIDVariant, int64> SpawnedActors{};
 };
 
 template <typename NetworkDataType>
