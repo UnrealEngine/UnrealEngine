@@ -40,7 +40,7 @@ namespace UE::Landscape::Nanite
 		TWeakObjectPtr<ALandscapeProxy> LandscapeWeakRef;
 		TWeakObjectPtr<ULandscapeSubsystem> LandscapeSubSystemWeakRef;
 
-		UStaticMesh* NaniteStaticMesh = nullptr;
+		TStrongObjectPtr<UStaticMesh> NaniteStaticMesh;
 		FMeshDescription* NaniteMeshDescription = nullptr;
 
 		TArray<UMaterialInterface*, TInlineAllocator<4>> InputMaterials;

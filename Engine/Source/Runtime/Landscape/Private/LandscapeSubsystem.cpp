@@ -1556,7 +1556,7 @@ bool ULandscapeSubsystem::FinishAllNaniteBuildsInFlightNow(EFinishAllNaniteBuild
 				{
 					bAnyNotStalled = true;
 				}
-				IncompleteMeshes.Add(AsyncBuildData->NaniteStaticMesh);
+				IncompleteMeshes.Add(AsyncBuildData->NaniteStaticMesh.Get());
 			}
 		}
 

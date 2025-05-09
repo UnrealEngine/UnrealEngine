@@ -238,6 +238,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 
 	TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> AsyncBuildData = 
 		LandscapeSubSystem->CreateTrackedNaniteBuildState(Landscape, GetLandscapeActor()->GetNaniteLODIndex(), InComponentsToExport);
+	check(AsyncBuildData->NaniteStaticMesh);
 
 	FGraphEventRef StaticMeshBuildCompleteEvent = AsyncBuildData->BuildCompleteEvent;
 	
@@ -265,8 +266,6 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 
 			// LandscapeSubSystem->WaitLaunchNaniteBuild();		// TODO [chris.tchou]: this can deadlock, any waits should be done outside of async tasks
 		
-			UPackage* Package = AsyncBuildData->LandscapeWeakRef->GetPackage();
-			AsyncBuildData->NaniteStaticMesh = NewObject<UStaticMesh>(/*Outer = */Package, MakeUniqueObjectName(/*Parent = */Package, UStaticMesh::StaticClass(), TEXT("LandscapeNaniteMesh")));
 			AsyncBuildData->SourceModel = &AsyncBuildData->NaniteStaticMesh->AddSourceModel();
 			AsyncBuildData->NaniteMeshDescription = AsyncBuildData->NaniteStaticMesh->CreateMeshDescription(0);
 
@@ -390,7 +389,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 
 				// Apply the mesh description cleanup/optimization here instead of during DDC build (avoids expensive large mesh copies)
 				FMeshDescriptionHelper MeshDescriptionHelper(&AsyncBuildData->SourceModel->BuildSettings);
-				MeshDescriptionHelper.SetupRenderMeshDescription(AsyncBuildData->NaniteStaticMesh, *AsyncBuildData->NaniteMeshDescription, true /* Is Nanite */, false /* bNeedTangents */);
+				MeshDescriptionHelper.SetupRenderMeshDescription(AsyncBuildData->NaniteStaticMesh.Get(), *AsyncBuildData->NaniteMeshDescription, true /* Is Nanite */, false /* bNeedTangents */);
 
 				// cache mesh description, only if we succeeded (failure may be non-deterministic)
 				if (bUseNaniteExportCache && bSuccess)
@@ -479,7 +478,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 			auto CompleteStaticMesh = [AsyncBuildData, Component, NewProxyContentId, Name, InNaniteComponentIndex, OnFinishTask](UStaticMesh* InStaticMesh)
 			{
 				check(IsInGameThread());
-				check(InStaticMesh == AsyncBuildData->NaniteStaticMesh);
+				check(AsyncBuildData->NaniteStaticMesh.Get() == InStaticMesh);
 
 				// ensure we always remove our PostMeshBuild delegate before returning
 				ON_SCOPE_EXIT
@@ -525,7 +524,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 					return;
 				}
 
-				check(AsyncBuildData->NaniteStaticMesh == InStaticMesh);
+				check(AsyncBuildData->NaniteStaticMesh.Get() == InStaticMesh);
 
 				// Proxy has been updated since and this nanite calculation is out of date.
 				if (AsyncBuildData->LandscapeWeakRef->GetNaniteContentId() != NewProxyContentId)
@@ -551,6 +550,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 				}
 
 				Component->SetStaticMesh(InStaticMesh);
+				AsyncBuildData->NaniteStaticMesh.Reset();  // Release the strong pointer.  The component owns it now.
 				Component->SetProxyContentId(NewProxyContentId);
 				Component->SetEnabled(!Component->IsEnabled());
 
@@ -592,7 +592,7 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 			AsyncBuildData->TimeStamp_StaticMeshBatchBuildStart = FPlatformTime::Seconds();
 			UStaticMesh::FBuildParameters BuildParameters;
 			BuildParameters.bInSilent = true;		
-			UStaticMesh::BatchBuild({ AsyncBuildData->NaniteStaticMesh}, BuildParameters);
+			UStaticMesh::BatchBuild({ AsyncBuildData->NaniteStaticMesh.Get() }, BuildParameters);
 
 			AsyncBuildData->TimeStamp_StaticMeshBuildEnd = FPlatformTime::Seconds();
 		},

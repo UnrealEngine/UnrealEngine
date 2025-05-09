@@ -4233,7 +4233,11 @@ TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> ALandscapeProxy::MakeAsyncNan
 		AsyncComponentData.ComponentDataInterface->HeightmapComponentOffsetY = 0;
 		AsyncBuildData->ComponentData.Add(LandscapeComponent, AsyncComponentData);
 	}
-	
+
+	// Create the UStaticMesh in advance, from the game thread.
+	UPackage* Package = GetPackage();
+	AsyncBuildData->NaniteStaticMesh.Reset(NewObject<UStaticMesh>(/*Outer = */Package, MakeUniqueObjectName(/*Parent = */Package, UStaticMesh::StaticClass(), TEXT("LandscapeNaniteMesh"))));
+
 	return AsyncBuildData;
 }
 
