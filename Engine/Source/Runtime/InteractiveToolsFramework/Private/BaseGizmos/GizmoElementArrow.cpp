@@ -71,7 +71,7 @@ void UGizmoElementArrow::Render(IToolsContextRenderAPI* RenderAPI, const FRender
 FInputRayHit UGizmoElementArrow::LineTrace(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FVector& RayOrigin, const FVector& RayDirection)
 {
 	using namespace UE::Private;
-	
+
 	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
 	bool bHittableViewDependent = UpdateLineTraceState(ViewContext, Base, CurrentLineTraceState);
 
@@ -96,7 +96,7 @@ FInputRayHit UGizmoElementArrow::LineTrace(const UGizmoViewContext* ViewContext,
 			static constexpr float NoPixelHitThreshold = 0.f;
 			UpdatePixelThreshold(CylinderElement, NoPixelHitThreshold);
 			UpdatePixelThreshold(ConeElement, NoPixelHitThreshold);
-			UpdatePixelThreshold(BoxElement, NoPixelHitThreshold);		
+			UpdatePixelThreshold(BoxElement, NoPixelHitThreshold);
 		}
 	}
 	
@@ -293,6 +293,40 @@ EGizmoElementArrowHeadType UGizmoElementArrow::GetHeadType() const
 	return HeadType;
 }
 
+void UGizmoElementArrow::SetIsDashed(bool bInDashing)
+{
+	if (ensure(CylinderElement))
+	{
+		CylinderElement->SetIsDashed(bInDashing);
+	}
+}
+
+bool UGizmoElementArrow::IsDashed() const
+{
+	if (ensure(CylinderElement))
+	{
+		return CylinderElement->GetIsDashed();
+	}
+
+	return false;
+}
+
+void UGizmoElementArrow::SetDashParameters(const float InDashLength, const TOptional<float>& InGapLength)
+{
+	if (ensure(CylinderElement))
+	{
+		CylinderElement->SetDashParameters(InDashLength, InGapLength);
+	}
+}
+
+void UGizmoElementArrow::GetDashParameters(float& OutDashLength, float& OutGapLength) const
+{
+	if (ensure(CylinderElement))
+	{
+		CylinderElement->GetDashParameters(OutDashLength, OutGapLength);
+	}
+}
+
 void UGizmoElementArrow::UpdateArrowBody()
 {
 	CylinderElement->SetBase(FVector::ZeroVector);
@@ -311,7 +345,7 @@ void UGizmoElementArrow::UpdateArrowHead()
 	{
 		check(ConeElement);
 		// head length is multiplied by 0.9f to prevent gap between body cylinder and head cone
-		ConeElement->SetOrigin(Direction * (BodyLength + HeadLength * 0.9f)); 
+		ConeElement->SetOrigin(Direction * (BodyLength + HeadLength * 0.9f));
 		ConeElement->SetDirection(-Direction);
 		ConeElement->SetHeight(HeadLength);
 		ConeElement->SetRadius(HeadRadius);

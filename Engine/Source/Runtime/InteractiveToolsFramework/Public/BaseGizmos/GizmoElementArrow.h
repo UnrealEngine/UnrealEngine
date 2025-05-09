@@ -69,7 +69,7 @@ public:
 	// Number of sides for cylinder and cone, if relevant.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetNumSides(int32 InNumSides);
 	INTERACTIVETOOLSFRAMEWORK_API virtual int32 GetNumSides() const;
-	
+
 	// Whether to render and end cap on the base of the arrow head. Applicable when the ArrowHeadType is Cone.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetEndCaps(bool InEndCaps);
 	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetEndCaps() const;
@@ -78,12 +78,20 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetHeadType(EGizmoElementArrowHeadType InHeadType);
 	INTERACTIVETOOLSFRAMEWORK_API virtual EGizmoElementArrowHeadType GetHeadType() const;
 
+	// Whether to render the body element with dashing.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetIsDashed(bool bInDashing);
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool IsDashed() const;
+
+	// The dash parameters for the body element, if enabled. If GapLength is not specified, it defaults to half DashLength.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetDashParameters(const float InDashLength = 10.0f, const TOptional<float>& InGapLength = TOptional<float>());
+	INTERACTIVETOOLSFRAMEWORK_API virtual void GetDashParameters(float& OutDashLength, float& OutGapLength) const;
+
 	// Pixel hit distance threshold, element will be scaled enough to add this threshold when line-tracing.
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetPixelHitDistanceThreshold(float InPixelHitDistanceThreshold) override;
 
 	// Hit Mask Gizmo element used for adaptive pixel hit threshold
 	INTERACTIVETOOLSFRAMEWORK_API void SetHitMask(const TWeakObjectPtr<UGizmoElementBase>& InHitMask);
-	
+
 protected:
 
 	// Update arrow cylinder based on parameters
@@ -142,7 +150,7 @@ protected:
 	UPROPERTY()
 	int32 NumSides = 32;
 
-	// Whether to render and end cap on the base of the arrow head.
+	// Whether to render an end cap on the base of the arrow head.
 	UPROPERTY()
 	bool bEndCaps = false;
 

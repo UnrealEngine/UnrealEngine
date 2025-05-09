@@ -45,6 +45,14 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetNumSides(int32 InNumSides);
 	INTERACTIVETOOLSFRAMEWORK_API virtual int32 GetNumSides() const;
 
+	// Whether to render with dashing.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetIsDashed(bool bInDashing);
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool GetIsDashed() const;
+
+	// The dash parameter, if enabled. If GapLength is not specified, it defaults to half DashLength.
+	INTERACTIVETOOLSFRAMEWORK_API virtual void SetDashParameters(const float InDashLength = 10.0f, const TOptional<float>& InGapLength = TOptional<float>());
+	INTERACTIVETOOLSFRAMEWORK_API virtual void GetDashParameters(float& OutDashLength, float& OutGapLength) const;
+
 protected:
 
 	// Location of center of cylinder's base circle.
@@ -66,5 +74,16 @@ protected:
 	// Number of sides for tessellating cylinder.
 	UPROPERTY()
 	int32 NumSides = 32;
-};
 
+	// Whether to render with dashing.
+	UPROPERTY()
+	bool bIsDashed = false;
+
+	// The Dash Length, if Dashing is enabled.
+	UPROPERTY()
+	float DashLength = 10.0f;
+
+	// The Dash Gap Length, if Dashing is enabled.
+	UPROPERTY()
+	float DashGapLength = 5.0f;
+};

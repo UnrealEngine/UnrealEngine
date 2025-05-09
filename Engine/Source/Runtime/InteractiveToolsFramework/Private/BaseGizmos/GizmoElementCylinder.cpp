@@ -11,6 +11,29 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementCylinder)
 
+namespace GizmoElementCylinderLocals
+{
+	/**
+	 * Normalizes the given dash parameters to fit the input range.
+	 * @param	OutScaleFactor the scale factor to apply to the dash length and gap length.
+	 * @return	the number of dashes that fit within the range.
+	 */
+	template < typename RealType = float>
+	int32 GetDashNumAndScale(const RealType& InLineLength, const RealType& InDashLength, const RealType& InDashGapLength, RealType& OutScaleFactor)
+	{
+		const RealType DashLengthAndGap = InDashLength + InDashGapLength;
+		OutScaleFactor = static_cast<RealType>(1);
+
+		// Number based on sequence of dash, gap pairs, and last dash. This should always be an even number for fit alignment
+		const int32 NumDashes = FMath::Max(2, FMath::CeilToInt32((InLineLength / DashLengthAndGap)));
+
+		// Get a scale factor based on how many dashes with gaps (and an end dash) can actually fit on this line
+		OutScaleFactor = InLineLength / (((NumDashes - 1) * DashLengthAndGap) + InDashLength);
+
+		return NumDashes;
+	}
+}
+
 void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)
 {
 	FRenderTraversalState CurrentRenderState(RenderState);
@@ -26,7 +49,53 @@ void UGizmoElementCylinder::Render(IToolsContextRenderAPI* RenderAPI, const FRen
 
 			FTransform RenderLocalToWorldTransform = FTransform(Rotation, OriginOffset) * CurrentRenderState.LocalToWorldTransform;
 			FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
-			DrawCylinder(PDI, RenderLocalToWorldTransform.ToMatrixWithScale(), FVector::ZeroVector, FVector(1, 0, 0), FVector(0, 1, 0), FVector(0, 0, 1), Radius, HalfHeight, NumSides, UseMaterial->GetRenderProxy(), SDPG_Foreground);
+
+			if (bIsDashed)
+			{
+				// Get a scale factor based on how many dashes with gaps (and an end dash) can actually fit on this line
+				float DashLengthScale = 0.0f;
+
+				// Number based on sequence of dash, gap pairs, and last dash
+				const int32 NumDashes = GizmoElementCylinderLocals::GetDashNumAndScale(FMath::Max(0.0f, Height - DashLength), DashLength, DashGapLength, DashLengthScale);
+
+				const float AdjustedDashLength = DashLength * DashLengthScale;
+				const float AdjustDashGapLength = DashGapLength * DashLengthScale;
+
+				const float DashLengthAndGaps = (AdjustedDashLength + AdjustDashGapLength);
+
+				const float HalfDashLength = AdjustedDashLength * 0.5f;
+
+				for (int32 DashIndex = 0; DashIndex <= NumDashes; ++DashIndex)
+				{
+					DrawCylinder(
+						PDI,
+						RenderLocalToWorldTransform.ToMatrixWithScale(),
+						(-FVector::UpVector * HalfHeight) + FVector::UpVector * (HalfDashLength + (DashIndex * DashLengthAndGaps)),
+						FVector(1, 0, 0),
+						FVector(0, 1, 0),
+						FVector(0, 0, 1),
+						Radius,
+						HalfDashLength,
+						NumSides,
+						UseMaterial->GetRenderProxy(),
+						SDPG_Foreground);
+				}
+			}
+			else
+			{
+				DrawCylinder(
+					PDI,
+					RenderLocalToWorldTransform.ToMatrixWithScale(),
+					FVector::ZeroVector,
+					FVector(1, 0, 0),
+					FVector(0, 1, 0),
+					FVector(0, 0, 1),
+					Radius,
+					HalfHeight,
+					NumSides,
+					UseMaterial->GetRenderProxy(),
+					SDPG_Foreground);
+			}
 		}
 	}
 }
@@ -125,5 +194,27 @@ void UGizmoElementCylinder::SetNumSides(int32 InNumSides)
 int32 UGizmoElementCylinder::GetNumSides() const
 {
 	return NumSides;
+}
+
+void UGizmoElementCylinder::SetIsDashed(bool bInDashing)
+{
+	bIsDashed = bInDashing;
+}
+
+bool UGizmoElementCylinder::GetIsDashed() const
+{
+	return bIsDashed;
+}
+
+void UGizmoElementCylinder::SetDashParameters(const float InDashLength, const TOptional<float>& InGapLength)
+{
+	DashLength = InDashLength;
+	DashGapLength = InGapLength.Get(InDashLength * 0.5f);
+}
+
+void UGizmoElementCylinder::GetDashParameters(float& OutDashLength, float& OutGapLength) const
+{
+	OutDashLength = DashLength;
+	OutGapLength = DashGapLength;
 }
 
