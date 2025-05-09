@@ -51,6 +51,30 @@ bool ULevelSequenceShotMetaDataLibrary::GetIsFlagged(const ULevelSequence* InLev
 	return true;
 }
 
+bool ULevelSequenceShotMetaDataLibrary::GetIsRecorded(const ULevelSequence* InLevelSequence, bool& bOutIsRecorded)
+{
+	const UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindMetaData(InLevelSequence);
+	if (!MetaData || !MetaData->GetIsRecorded().IsSet())
+	{
+		return false;
+	}
+	
+	bOutIsRecorded = *MetaData->GetIsRecorded();
+	return true;
+}
+
+bool ULevelSequenceShotMetaDataLibrary::GetIsSubSequence(const ULevelSequence* InLevelSequence, bool& bOutIsSubSequence)
+{
+	const UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindMetaData(InLevelSequence);
+	if (!MetaData || !MetaData->GetIsSubSequence().IsSet())
+	{
+		return false;
+	}
+	
+	bOutIsSubSequence = *MetaData->GetIsSubSequence();
+	return true;
+}
+
 bool ULevelSequenceShotMetaDataLibrary::GetFavoriteRating(const ULevelSequence* InLevelSequence, int32& OutFavoriteRating)
 {
 	UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindMetaData(InLevelSequence);
@@ -75,6 +99,18 @@ bool ULevelSequenceShotMetaDataLibrary::HasIsFlagged(const ULevelSequence* InLev
 	return GetIsFlagged(InLevelSequence, Dummy);
 }
 
+bool ULevelSequenceShotMetaDataLibrary::HasIsRecorded(const ULevelSequence* InLevelSequence)
+{
+	bool Dummy = false;
+	return GetIsRecorded(InLevelSequence, Dummy);
+}
+
+bool ULevelSequenceShotMetaDataLibrary::HasIsSubSequence(const ULevelSequence* InLevelSequence)
+{
+	bool Dummy = false;
+	return GetIsSubSequence(InLevelSequence, Dummy);
+}
+
 bool ULevelSequenceShotMetaDataLibrary::HasFavoriteRating(const ULevelSequence* InLevelSequence)
 {
 	int32 Dummy = 0;
@@ -94,6 +130,22 @@ void ULevelSequenceShotMetaDataLibrary::SetIsFlagged(ULevelSequence* InLevelSequ
 	if (UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindOrAddMetaData(InLevelSequence))
 	{
 		MetaData->SetIsFlagged(bInIsFlagged);
+	}
+}
+
+void ULevelSequenceShotMetaDataLibrary::SetIsRecorded(ULevelSequence* InLevelSequence, bool bInIsRecorded)
+{
+	if (UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindOrAddMetaData(InLevelSequence))
+	{
+		MetaData->SetIsRecorded(bInIsRecorded);
+	}
+}
+
+void ULevelSequenceShotMetaDataLibrary::SetIsSubSequence(ULevelSequence* InLevelSequence, bool bInIsSubSequence)
+{
+	if (UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindOrAddMetaData(InLevelSequence))
+	{
+		MetaData->SetIsSubSequence(bInIsSubSequence);
 	}
 }
 
@@ -121,6 +173,22 @@ void ULevelSequenceShotMetaDataLibrary::ClearIsFlagged(ULevelSequence* InLevelSe
 	}
 }
 
+void ULevelSequenceShotMetaDataLibrary::ClearIsRecorded(ULevelSequence* InLevelSequence)
+{
+	if (UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindOrAddMetaData(InLevelSequence))
+	{
+		MetaData->ClearIsRecorded();
+	}
+}
+
+void ULevelSequenceShotMetaDataLibrary::ClearIsSubSequence(ULevelSequence* InLevelSequence)
+{
+	if (UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindOrAddMetaData(InLevelSequence))
+	{
+		MetaData->ClearIsSubSequence();
+	}
+}
+
 void ULevelSequenceShotMetaDataLibrary::ClearFavoriteRating(ULevelSequence* InLevelSequence)
 {
 	if (UMovieSceneShotMetaData* MetaData = UE::Sequencer::TakesMetaDataDetail::FindOrAddMetaData(InLevelSequence))
@@ -139,6 +207,16 @@ FName ULevelSequenceShotMetaDataLibrary::GetIsFlaggedAssetTag()
 	return UMovieSceneShotMetaData::AssetRegistryTag_bIsFlagged;
 }
 
+FName ULevelSequenceShotMetaDataLibrary::GetIsRecordedAssetTag()
+{
+	return UMovieSceneShotMetaData::AssetRegistryTag_bIsRecorded;
+}
+
+FName ULevelSequenceShotMetaDataLibrary::GetIsSubSequenceAssetTag()
+{
+	return UMovieSceneShotMetaData::AssetRegistryTag_bIsSubSequence;
+}
+
 FName ULevelSequenceShotMetaDataLibrary::GetFavoriteRatingAssetTag()
 {
 	return UMovieSceneShotMetaData::AssetRegistryTag_FavoriteRating;
@@ -152,6 +230,16 @@ bool ULevelSequenceShotMetaDataLibrary::GetIsNoGoodByAssetData(const FAssetData&
 bool ULevelSequenceShotMetaDataLibrary::GetIsFlaggedByAssetData(const FAssetData& InAssetData, bool& bOutIsFlagged)
 {
 	return UMovieSceneShotMetaData::GetIsFlaggedByAssetData(InAssetData, bOutIsFlagged);
+}
+
+bool ULevelSequenceShotMetaDataLibrary::GetIsRecordedByAssetData(const FAssetData& InAssetData, bool& bOutIsRecorded)
+{
+	return UMovieSceneShotMetaData::GetIsRecordedByAssetData(InAssetData, bOutIsRecorded);
+}
+
+bool ULevelSequenceShotMetaDataLibrary::GetIsSubSequenceByAssetData(const FAssetData& InAssetData, bool& bOutIsSubSequence)
+{
+	return UMovieSceneShotMetaData::GetIsSubSequenceByAssetData(InAssetData, bOutIsSubSequence);
 }
 
 bool ULevelSequenceShotMetaDataLibrary::GetFavoriteRatingByAssetData(const FAssetData& InAssetData, int32& OutFavoriteRating)
@@ -169,6 +257,18 @@ bool ULevelSequenceShotMetaDataLibrary::HasIsFlaggedByAssetData(const FAssetData
 {
 	bool bDummy = false;
 	return GetIsFlaggedByAssetData(InAssetData, bDummy);
+}
+
+bool ULevelSequenceShotMetaDataLibrary::HasIsRecordedByAssetData(const FAssetData& InAssetData)
+{
+	bool bDummy = false;
+	return GetIsRecordedByAssetData(InAssetData, bDummy);
+}
+
+bool ULevelSequenceShotMetaDataLibrary::HasIsSubSequenceByAssetData(const FAssetData& InAssetData)
+{
+	bool bDummy = false;
+	return GetIsSubSequenceByAssetData(InAssetData, bDummy);
 }
 
 bool ULevelSequenceShotMetaDataLibrary::HasFavoriteRatingByAssetData(const FAssetData& InAssetData)

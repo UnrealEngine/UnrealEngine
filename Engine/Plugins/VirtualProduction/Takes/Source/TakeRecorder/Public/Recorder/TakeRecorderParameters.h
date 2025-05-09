@@ -90,7 +90,7 @@ struct FTakeRecorderProjectParameters
 	 * The directory to record subscenes into.
 	 */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Take Recorder", meta = (NamingTokens))
-	FString SubsequenceDirectory;
+	FString SubSequenceDirectory;
 	
 	/**
 	 * The default name to use for the Slate information

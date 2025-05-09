@@ -69,15 +69,6 @@ FName UTakeMetaDataTagsFunctionLibrary::GetTakeMetaDataTag_LevelPath()
 #endif
 }
 
-FName UTakeMetaDataTagsFunctionLibrary::GetTakeMetaDataTag_IsSubSequence()
-{
-#if WITH_EDITOR
-	return UTakeMetaData::AssetRegistryTag_IsSubSequence;
-#else
-	return "TakeMetaData_IsSubSequence";
-#endif
-}
-
 TSet<FName> UTakeMetaDataTagsFunctionLibrary::GetAllTakeMetaDataTags()
 {
 	return {
@@ -87,7 +78,6 @@ TSet<FName> UTakeMetaDataTagsFunctionLibrary::GetAllTakeMetaDataTags()
 		GetTakeMetaDataTag_TimecodeIn(),
 		GetTakeMetaDataTag_TimecodeOut(),
 		GetTakeMetaDataTag_Description(),
-		GetTakeMetaDataTag_LevelPath(),
-		GetTakeMetaDataTag_IsSubSequence()
+		GetTakeMetaDataTag_LevelPath()
 	};
 }

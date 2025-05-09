@@ -20,6 +20,7 @@
 #include "Engine/TimecodeProvider.h"
 #include "Misc/App.h"
 #include "Editor.h"
+#include "MetaData/MovieSceneShotMetaData.h"
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "UObject/Package.h"
 
@@ -476,12 +477,17 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 					SubSequence->GetMovieScene()->SetReadOnly(true);
 				}
 
-				// Lock the meta data so it can't be changed without implicitly unlocking it now
 				ULevelSequence* SequenceAsset = CastChecked<ULevelSequence>(SubSequence);
-				UTakeMetaData* AssetMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
-				check(AssetMetaData);
-				AssetMetaData->SetIsSubSequence(true);
-				AssetMetaData->Lock();
+
+				// Mark that this subsequence has been recorded and is a subsequence.
+				UMovieSceneShotMetaData* MovieSequenceMetaData = SequenceAsset->FindOrAddMetaData<UMovieSceneShotMetaData>();
+				MovieSequenceMetaData->SetIsRecorded(true);
+				MovieSequenceMetaData->SetIsSubSequence(true);
+
+				// Lock the meta data so it can't be changed without implicitly unlocking it now
+				UTakeMetaData* TakeMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
+				check(TakeMetaData);
+				TakeMetaData->Lock();
 
 				SubSection->SetRange(SubSequence->GetMovieScene()->GetPlaybackRange());
 
@@ -577,23 +583,23 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 		}
 	}
 	
-	FString SubsequenceDirectory;
+	FString SubSequenceDirectory;
 	if (const UTakeMetaData* AssetMetaData = InRootSequence->FindMetaData<UTakeMetaData>())
 	{
 		// User specified subsequence directory.
 		UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
 		Context->TakeMetaData = AssetMetaData;
-		SubsequenceDirectory = InSettings.SubsequenceDirectory;
-		SubsequenceDirectory = AssetMetaData->GenerateAssetPath(SubsequenceDirectory, Context);
+		SubSequenceDirectory = InSettings.SubSequenceDirectory;
+		SubSequenceDirectory = AssetMetaData->GenerateAssetPath(SubSequenceDirectory, Context);
 	}
 	
-	if (SubsequenceDirectory.IsEmpty())
+	if (SubSequenceDirectory.IsEmpty())
 	{
 		// Fallback to original behavior.
-		SubsequenceDirectory = FString::Printf(TEXT("%s_Subscenes"), *SequenceName);
+		SubSequenceDirectory = FString::Printf(TEXT("%s_Subscenes"), *SequenceName);
 	}
 	
-	FString NewPath = FString::Printf(TEXT("%s/%s/%s"), *SequenceDirectory, *SubsequenceDirectory, *SubSequenceAssetName);
+	FString NewPath = FString::Printf(TEXT("%s/%s/%s"), *SequenceDirectory, *SubSequenceDirectory, *SubSequenceAssetName);
 
 	ULevelSequence* OutAsset = nullptr;
 	TakesUtils::CreateNewAssetPackage<ULevelSequence>(NewPath, OutAsset, nullptr, ExistingSubSequence, InRootSequence->GetClass());

@@ -14,6 +14,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ISequencer.h"
 #include "LevelSequence.h"
+#include "MetaData/MovieSceneShotMetaData.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "MovieSceneTimeHelpers.h"
@@ -878,7 +879,7 @@ void UTakeRecorder::PreRecord()
 	TakeRecorderSourcesSettings.bSaveRecordedAssets = (!Parameters.bDisableRecordingAndSave && Parameters.User.bSaveRecordedAssets) || GEditor == nullptr;
 	TakeRecorderSourcesSettings.bRemoveRedundantTracks = Parameters.User.bRemoveRedundantTracks;
 	TakeRecorderSourcesSettings.bAutoLock = Parameters.User.bAutoLock;
-	TakeRecorderSourcesSettings.SubsequenceDirectory = Parameters.Project.SubsequenceDirectory;
+	TakeRecorderSourcesSettings.SubSequenceDirectory = Parameters.Project.SubSequenceDirectory;
 
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (Sequencer)
@@ -1169,6 +1170,10 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			{
 				SequenceAsset->GetMovieScene()->SetReadOnly(true);
 			}
+
+			// We have recorded this sequence, mark it.
+			UMovieSceneShotMetaData* MovieSceneMetaData = SequenceAsset->FindOrAddMetaData<UMovieSceneShotMetaData>();
+			MovieSceneMetaData->SetIsRecorded(true);
 
 			UTakeMetaData* AssetMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
 			check(AssetMetaData);

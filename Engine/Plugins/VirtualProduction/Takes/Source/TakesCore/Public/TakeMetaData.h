@@ -48,9 +48,6 @@ public:
 	/** The asset registry tag that contains the level-path for this meta-data */
 	static const FName AssetRegistryTag_LevelPath;
 	
-	/** The asset registry tag that contains whether this is a subsequence. */
-	static const FName AssetRegistryTag_IsSubSequence;
-	
 	/**
 	 * Access the global config instance that houses default settings for take meta data for a given project
 	 */
@@ -281,16 +278,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Take")
 	void SetFrameRateFromTimecode(bool InFromTimecode);
 
-	/**
-	 * True if this take meta data was recorded as part of a subsequence.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Take")
-	bool IsSubSequence() const;
-
-	/** Set whether the take meta data is part of a subsequence. */
-	UFUNCTION(BlueprintCallable, Category = "Take")
-	void SetIsSubSequence(bool bNewValue);
-
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTakeSlateChanged, const FString& SlateName, UTakeMetaData* TakeMetaData);
 	/** Multicast delegate emitted when the slate is changed. */
 	static FOnTakeSlateChanged& OnTakeSlateChanged();
@@ -350,8 +337,4 @@ private:
 	/** Whether or not we get or frame rate from Timecode, default to true */
 	UPROPERTY()
 	bool bFrameRateFromTimecode;
-
-	/** If this meta data was recorded as a subsequence. */
-	UPROPERTY()
-	bool bIsSubSequence = false;
 };

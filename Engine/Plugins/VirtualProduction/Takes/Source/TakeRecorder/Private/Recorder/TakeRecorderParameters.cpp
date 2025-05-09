@@ -24,7 +24,7 @@ FTakeRecorderUserParameters::FTakeRecorderUserParameters()
 }
 
 FTakeRecorderProjectParameters::FTakeRecorderProjectParameters()
-	: SubsequenceDirectory(TEXT("{takeName}_Subscenes"))
+	: SubSequenceDirectory(TEXT("{takeName}_Subscenes"))
 	, RecordingClockSource(EUpdateClockSource::RelativeTimecode)
 	, bStartAtCurrentTimecode(true)
 	, bRecordTimecode(false)

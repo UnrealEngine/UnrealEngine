@@ -40,10 +40,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "VirtualCamera")
 	static FName GetTakeMetaDataTag_LevelPath();
 
-	/** The asset registry tag that specifies if the meta-data is a subsequence. */
-	UFUNCTION(BlueprintPure, Category = "VirtualCamera")
-	static FName GetTakeMetaDataTag_IsSubSequence();
-
 	/** Gets all tags for TakeMetaData */
 	UFUNCTION(BlueprintPure, Category = "VirtualCamera")
 	static TSet<FName> GetAllTakeMetaDataTags();

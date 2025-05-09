@@ -25,7 +25,7 @@ struct FTakeRecorderSourcesSettings
 	bool bAutoLock;
 	bool bRemoveRedundantTracks;
 	FTransform TransformOrigin;
-	FString SubsequenceDirectory;
+	FString SubSequenceDirectory;
 };
 
 /**

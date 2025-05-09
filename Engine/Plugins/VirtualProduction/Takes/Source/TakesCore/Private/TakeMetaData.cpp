@@ -25,7 +25,6 @@ const FName UTakeMetaData::AssetRegistryTag_TimecodeIn = "TakeMetaData_TimecodeI
 const FName UTakeMetaData::AssetRegistryTag_TimecodeOut = "TakeMetaData_TimecodeOut";
 const FName UTakeMetaData::AssetRegistryTag_Description = "TakeMetaData_Description";
 const FName UTakeMetaData::AssetRegistryTag_LevelPath   = "TakeMetaData_LevelPath";
-const FName UTakeMetaData::AssetRegistryTag_IsSubSequence = "TakeMetaData_IsSubSequence";
 
 UTakeMetaData::UTakeMetaData(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
@@ -346,19 +345,6 @@ void UTakeMetaData::SetFrameRateFromTimecode(bool InFromTimecode)
 	}
 }
 
-bool UTakeMetaData::IsSubSequence() const
-{
-	return bIsSubSequence;
-}
-
-void UTakeMetaData::SetIsSubSequence(bool bNewValue)
-{
-	if (!bIsLocked)
-	{
-		bIsSubSequence = bNewValue;
-	}
-}
-
 UTakeMetaData::FOnTakeSlateChanged& UTakeMetaData::OnTakeSlateChanged()
 {
 	static FOnTakeSlateChanged OnSlateChanged;
@@ -386,8 +372,6 @@ void UTakeMetaData::ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) c
 	Context.AddTag(FAssetRegistryTag(	AssetRegistryTag_TimecodeOut,					TimecodeOut.ToString(),
 										FAssetRegistryTag::ETagType::TT_Numerical,		FAssetRegistryTag::TD_None));
 	Context.AddTag(FAssetRegistryTag(	AssetRegistryTag_Description,					Description,
-										FAssetRegistryTag::ETagType::TT_Alphabetical,	FAssetRegistryTag::TD_None));
-	Context.AddTag(FAssetRegistryTag(	AssetRegistryTag_IsSubSequence,					IsSubSequence() ? TEXT("True") : TEXT("False"),
 										FAssetRegistryTag::ETagType::TT_Alphabetical,	FAssetRegistryTag::TD_None));
 }
 
@@ -426,11 +410,6 @@ void UTakeMetaData::ExtendAssetRegistryTagMetaData(TMap<FName, FAssetRegistryTag
 	OutMetadata.Add(AssetRegistryTag_LevelPath, FAssetRegistryTagMetadata()
 		.SetDisplayName(NSLOCTEXT("TakeMetaData", "LevelPath_Label", "Map"))
 		.SetTooltip(    NSLOCTEXT("TakeMetaData", "LevelPath_Tip",   "Map used for this take"))
-	);
-
-	OutMetadata.Add(AssetRegistryTag_IsSubSequence, FAssetRegistryTagMetadata()
-		.SetDisplayName(NSLOCTEXT("TakeMetaData", "IsSubSequence_Label", "Is SubSequence"))
-		.SetTooltip(    NSLOCTEXT("TakeMetaData", "IsSubSequence_Tip",   "If this take was recorded as a subsequence"))
 	);
 }
 
