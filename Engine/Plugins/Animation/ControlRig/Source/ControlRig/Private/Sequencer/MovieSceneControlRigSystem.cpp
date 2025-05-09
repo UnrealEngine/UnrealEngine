@@ -39,6 +39,11 @@
 #include "Transform/TransformableHandle.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "AnimCustomInstanceHelper.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigSystem)
 
 namespace UE::MovieScene
@@ -1974,7 +1979,77 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 		OutBaseComponentTracker.Add(ControlRig, &OutBaseData);
 	}
 
-	FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
+#if WITH_EDITOR
+	TWeakObjectPtr<UAnimInstance> PreviousAnimInstanceWeakPtr = nullptr;
+			
+	if (ControlRig->GetObjectBinding())
+	{
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+		{
+			PreviousAnimInstanceWeakPtr = SkeletalMeshComponent->GetAnimInstance();
+		}
+	}
+#endif
+
+	bool bWasCreated = FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
 	this->AccumulatedValues.InitializeRig(Track, ControlRig);
+
+#if WITH_EDITOR
+	if (GEditor && bWasCreated)
+	{
+		if (ControlRig->GetObjectBinding())
+		{
+			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+			{
+				TWeakObjectPtr<USkeletalMeshComponent> WeakSkeletalMeshComponentPtr = SkeletalMeshComponent;
+				FDelegateHandle PreCompileHandle = GEditor->OnBlueprintPreCompile().AddLambda([PreviousAnimInstanceWeakPtr, WeakSkeletalMeshComponentPtr](const UBlueprint* InBlueprint)
+				{
+					const TStrongObjectPtr<UAnimInstance> PinnedAnimInstance = PreviousAnimInstanceWeakPtr.Pin();
+					const TStrongObjectPtr<USkeletalMeshComponent> PinnedSkeletalMeshComponent = WeakSkeletalMeshComponentPtr.Pin();
+					if (PinnedAnimInstance && PinnedSkeletalMeshComponent && InBlueprint && PinnedAnimInstance->GetClass() == InBlueprint->GeneratedClass)
+					{
+						FAnimCustomInstanceHelper::UnbindFromSkeletalMeshComponent<UControlRigLayerInstance>(PinnedSkeletalMeshComponent.Get());
+					}
+				});
+								
+				auto UnregisteredLambda = USkeletalMeshComponent::FOnSkeletalMeshUnregisteredDelegate::CreateLambda([WeakSkeletalMeshComponentPtr](const USkeletalMeshComponent* InMeshComponent)
+				{
+					const TStrongObjectPtr<USkeletalMeshComponent> PinnedSkeletalMeshComponent = WeakSkeletalMeshComponentPtr.Pin();
+					if (PinnedSkeletalMeshComponent && InMeshComponent == PinnedSkeletalMeshComponent.Get())
+					{
+						FAnimCustomInstanceHelper::UnbindFromSkeletalMeshComponent<UControlRigLayerInstance>(PinnedSkeletalMeshComponent.Get());
+					}
+				});
+
+				FDelegateHandle SkeletalMeshUnregisteredHandle = SkeletalMeshComponent->RegisterOnSkeletalMeshUnregistered(UnregisteredLambda);
+
+				PreCompileHandles.Add(PreCompileHandle);
+				MeshUnregisteredHandles.Add({SkeletalMeshUnregisteredHandle, SkeletalMeshComponent});
+			}
+		}
+	}
+#endif
+	
 }
+
+#if WITH_EDITOR
+UMovieSceneControlRigParameterEvaluatorSystem::~UMovieSceneControlRigParameterEvaluatorSystem()
+{
+	if (GEditor)
+	{
+		for (FDelegateHandle& Handle : PreCompileHandles)
+		{
+			GEditor->OnBlueprintPreCompile().Remove(Handle);
+		}
+
+		for (TTuple<FDelegateHandle, TWeakObjectPtr<USkeletalMeshComponent>>& HandlePair : MeshUnregisteredHandles)
+		{
+			if (TStrongObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent = HandlePair.Value.Pin())
+			{
+				SkeletalMeshComponent->UnregisterOnSkeletalMeshUnregistered(HandlePair.Key);
+			}
+		}
+	}
+}
+#endif
 

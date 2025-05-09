@@ -239,5 +239,13 @@ public:
 	/** Cached blender system used for blending parameters */
 	UPROPERTY()
 	TObjectPtr<UMovieScenePiecewiseDoubleBlenderSystem> DoubleBlenderSystem;
+
+#if WITH_EDITOR
+	virtual  ~UMovieSceneControlRigParameterEvaluatorSystem() override;
+	
+	TArray<FDelegateHandle> PreCompileHandles;
+	TArray<TTuple<FDelegateHandle, TWeakObjectPtr<USkeletalMeshComponent>>> MeshUnregisteredHandles;
+#endif
+	
 };
 

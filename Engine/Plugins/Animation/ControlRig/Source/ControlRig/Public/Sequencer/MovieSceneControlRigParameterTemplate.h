@@ -20,6 +20,13 @@ struct FMovieSceneControlRigParameterTemplate : public FMovieSceneParameterSecti
 	FMovieSceneControlRigParameterTemplate(const UMovieSceneControlRigParameterSection& Section, const UMovieSceneControlRigParameterTrack& Track);
 	static FMovieSceneAnimTypeID GetAnimTypeID();
 
+#if WITH_EDITOR
+	virtual ~FMovieSceneControlRigParameterTemplate() override;
+
+	TArray<FDelegateHandle> PreCompileHandles;
+	TArray<TTuple<FDelegateHandle, TWeakObjectPtr<USkeletalMeshComponent>>> MeshUnregisteredHandles;
+#endif
+	
 private:
 	virtual UScriptStruct& GetScriptStructImpl() const override { return *StaticStruct(); }
 	virtual void Evaluate(const FMovieSceneEvaluationOperand& Operand, const FMovieSceneContext& Context, const FPersistentEvaluationData& PersistentData, FMovieSceneExecutionTokens& ExecutionTokens) const override;

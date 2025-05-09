@@ -73,7 +73,7 @@ namespace UE::MovieScene
 
 struct FControlRigBindingHelper
 {
-	static UE_API void BindToSequencerInstance(UControlRig* ControlRig);
+	static UE_API bool BindToSequencerInstance(UControlRig* ControlRig);
 	static UE_API void UnBindFromSequencerInstance(UControlRig* ControlRig);
 };
 
