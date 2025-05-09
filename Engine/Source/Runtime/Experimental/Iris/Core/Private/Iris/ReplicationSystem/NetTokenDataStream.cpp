@@ -83,6 +83,16 @@ void UNetTokenDataStream::AddNetTokenForExplicitExport(UE::Net::FNetToken NetTok
 	NetTokensPendingExport.Add(NetToken);
 }
 
+UDataStream::EWriteResult UNetTokenDataStream::BeginWrite(const FBeginWriteParameters& Params)
+{
+	if (!ensure(NetTokenStore) || NetTokensPendingExport.Num() == 0)
+	{
+		return EWriteResult::NoData;
+	}
+
+	return EWriteResult::HasMoreData;
+}
+
 UDataStream::EWriteResult UNetTokenDataStream::WriteData(UE::Net::FNetSerializationContext& Context, FDataStreamRecord const*& OutRecord)
 {
 	using namespace UE::Net;
