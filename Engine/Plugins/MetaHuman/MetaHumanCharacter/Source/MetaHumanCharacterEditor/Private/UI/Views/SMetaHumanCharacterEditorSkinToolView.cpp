@@ -170,7 +170,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 	VerticalBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(TEXT("Skin Filter"), SkinFilterEnabledProperty, SkinToolProperties)
+			CreatePropertyCheckBoxWidget(TEXT("Use Texture Index Filters"), SkinFilterEnabledProperty, SkinToolProperties)
 		];
 
 	for (int32 Idx = 0; Idx < NumTextureAttributes; ++Idx)
