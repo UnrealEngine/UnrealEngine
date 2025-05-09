@@ -136,7 +136,7 @@ bool UCustomizableObjectNodeObjectGroup::GetCanRenameNode() const
 {
 	const UEdGraphPin* GroupNamePin = NamePin.Get();
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread() && GroupNamePin && GroupNamePin->LinkedTo.Num())
+	if (GroupNamePin && GroupNamePin->LinkedTo.Num())
 	{
 		return false;
 	}
@@ -166,16 +166,27 @@ void UCustomizableObjectNodeObjectGroup::AllocateDefaultPins(UCustomizableObject
 
 	CustomCreatePin(EGPD_Output, Schema->PC_Object, FName("Group"));
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
-	}
+	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
 }
 
 
 bool UCustomizableObjectNodeObjectGroup::IsSingleOutputNode() const
 {
 	return true;
+}
+
+
+void UCustomizableObjectNodeObjectGroup::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	{
+		if (!NamePin.Get())
+		{
+			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+		}
+	}
 }
 
 
@@ -199,7 +210,7 @@ UEdGraphPin* UCustomizableObjectNodeObjectGroup::GroupPin() const
 
 FString UCustomizableObjectNodeObjectGroup::GetGroupName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread() && NamePin.Get())
+	if (NamePin.Get())
 	{
 		if (const UEdGraphPin* LinkedPin = FollowInputPin(*NamePin.Get()))
 		{

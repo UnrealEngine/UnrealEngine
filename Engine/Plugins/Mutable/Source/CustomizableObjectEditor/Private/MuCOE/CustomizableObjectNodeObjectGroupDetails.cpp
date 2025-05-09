@@ -46,15 +46,7 @@ void FCustomizableObjectNodeObjectGroupDetails::CustomizeDetails(IDetailLayoutBu
 
 		// Forcing property order
 		{
-			if (CVarEnableMutableMacros.GetValueOnAnyThread())
-			{
-				DetailBuilder.HideProperty("GroupName");
-			}
-			else
-			{
-				GroupInfoCategory.AddProperty("GroupName");
-			}
-
+			DetailBuilder.HideProperty("GroupName");
 			GroupInfoCategory.AddProperty("GroupType");
 		}
 

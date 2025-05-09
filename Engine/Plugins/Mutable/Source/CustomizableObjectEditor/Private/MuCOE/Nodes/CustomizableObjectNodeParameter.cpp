@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeParameter.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/GraphTraversal.h"
@@ -23,9 +24,20 @@ void UCustomizableObjectNodeParameter::AllocateDefaultPins(UCustomizableObjectNo
 	ValuePin->PinFriendlyName = PinFriendlyName;
 	ValuePin->bDefaultValueIsIgnored = true;
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+}
+
+
+void UCustomizableObjectNodeParameter::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
 	{
-		NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+		if (!NamePin.Get())
+		{
+			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+		}
 	}
 }
 
@@ -80,7 +92,7 @@ bool UCustomizableObjectNodeParameter::GetCanRenameNode() const
 {
 	const UEdGraphPin* ParamNamePin = NamePin.Get();
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread() && ParamNamePin && ParamNamePin->LinkedTo.Num())
+	if (ParamNamePin && ParamNamePin->LinkedTo.Num())
 	{
 		return false;
 	}
@@ -100,7 +112,7 @@ void UCustomizableObjectNodeParameter::PinConnectionListChanged(UEdGraphPin* Pin
 
 FString UCustomizableObjectNodeParameter::GetParameterName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread() && NamePin.Get())
+	if (NamePin.Get())
 	{
 		if (const UEdGraphPin* LinkedPin = FollowInputPin(*NamePin.Get()))
 		{

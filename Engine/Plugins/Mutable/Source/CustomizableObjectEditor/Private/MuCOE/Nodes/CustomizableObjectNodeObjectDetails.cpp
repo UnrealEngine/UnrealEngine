@@ -253,11 +253,7 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 		else
 		{
 			DetailBuilder.HideProperty("NumMeshComponents");
-
-			if (CVarEnableMutableMacros.GetValueOnAnyThread())
-			{
-				DetailBuilder.HideProperty("ObjectName");
-			}
+			DetailBuilder.HideProperty("ObjectName");
 		}
 
 		

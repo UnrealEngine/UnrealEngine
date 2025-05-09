@@ -108,6 +108,16 @@ void UCustomizableObjectNodeModifierExtendMeshSection::BackwardsCompatibleFixup(
 
 		ReconstructNode();
 	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	{
+		if (!EnableTagsPinRef.Get())
+		{
+			UEdGraphPin* EnableTagsPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Enable Tags"), true);
+			EnableTagsPin->PinToolTip = "List of Tags that this node will Enable";
+			EnableTagsPinRef = EnableTagsPin;
+		}
+	}
 }
 
 
@@ -120,7 +130,7 @@ void UCustomizableObjectNodeModifierExtendMeshSection::AllocateDefaultPins(UCust
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	// Create enable tags pin
 	{
 		UEdGraphPin* EnableTagsPin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("Enable Tags"), true);
 		EnableTagsPin->PinToolTip = "List of Tags that this node will Enable";
@@ -167,12 +177,7 @@ UEdGraphPin* UCustomizableObjectNodeModifierExtendMeshSection::AddMeshPin() cons
 
 UEdGraphPin* UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTagsPin() const
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		return EnableTagsPinRef.Get();
-	}
-
-	return nullptr;
+	return EnableTagsPinRef.Get();
 }
 
 

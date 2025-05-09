@@ -337,7 +337,6 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNod
 		TableMaterialPin->PinToolTip = "Pin for a Material from a Table Node";
 	}
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
 		const FString PinFriendlyName = "Enable Tags";
 		const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
@@ -778,6 +777,19 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 			FoundPin->PinName = FName(TargetPinName);
 		}
 	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	{
+		if (!EnableTagsPinRef.Get())
+		{
+			const FString PinFriendlyName = "Enable Tags";
+			const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
+			UEdGraphPin* TagsPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName(PinName), true);
+			TagsPin->PinFriendlyName = FText::FromString(PinFriendlyName);
+			TagsPin->PinToolTip = "List of Tags that this node will Enable";
+			EnableTagsPinRef = TagsPin;
+		}
+	}
 }
 
 
@@ -890,12 +902,7 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetMaterialAssetPin() const
 
 UEdGraphPin* UCustomizableObjectNodeMaterial::GetEnableTagsPin() const
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		return EnableTagsPinRef.Get();
-	}
-
-	return nullptr;
+	return EnableTagsPinRef.Get();
 }
 
 

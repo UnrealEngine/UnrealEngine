@@ -444,21 +444,12 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeCopyMaterial>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTable>()
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTable>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMacroInstance>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticString>()
 		};
 
 		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, TEXT("Object"), GeneralGrouping, Filter);
-
-		if (CVarEnableMutableMacros.GetValueOnAnyThread())
-		{
-			UCustomizableObjectNode* MacroTemplateNodes[]
-			{
-				ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMacroInstance>(),
-				ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticString>()
-			};
-
-			AddNewNodeCategoryActionsFiltered(MacroTemplateNodes, ContextMenuBuilder, TEXT("Object"), GeneralGrouping, Filter);
-		}
 	}
 
 	{

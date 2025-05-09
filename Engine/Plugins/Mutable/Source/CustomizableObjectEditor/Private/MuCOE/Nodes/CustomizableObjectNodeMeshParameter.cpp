@@ -22,10 +22,7 @@ void UCustomizableObjectNodeMeshParameter::AllocateDefaultPins(UCustomizableObje
 		return;
 	}
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
-	}
+	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
 
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
@@ -85,6 +82,20 @@ bool UCustomizableObjectNodeMeshParameter::IsExperimental() const
 }
 
 
+void UCustomizableObjectNodeMeshParameter::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	{
+		if (!NamePin.Get())
+		{
+			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+		}
+	}
+}
+
+
 FText UCustomizableObjectNodeMeshParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	const UEdGraphPin* ParamNamePin = NamePin.Get();
@@ -130,7 +141,7 @@ bool UCustomizableObjectNodeMeshParameter::GetCanRenameNode() const
 {
 	const UEdGraphPin* ParamNamePin = NamePin.Get();
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread() && ParamNamePin && ParamNamePin->LinkedTo.Num())
+	if (ParamNamePin && ParamNamePin->LinkedTo.Num())
 	{
 		return false;
 	}

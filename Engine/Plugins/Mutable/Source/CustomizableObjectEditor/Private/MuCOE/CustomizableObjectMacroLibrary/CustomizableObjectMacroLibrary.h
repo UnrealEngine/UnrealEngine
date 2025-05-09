@@ -6,7 +6,6 @@
 
 #include "CustomizableObjectMacroLibrary.generated.h"
 
-extern TAutoConsoleVariable<bool> CVarEnableMutableMacros;
 
 class UEdGraph;
 class UCustomizableObjectNodeTunnel;

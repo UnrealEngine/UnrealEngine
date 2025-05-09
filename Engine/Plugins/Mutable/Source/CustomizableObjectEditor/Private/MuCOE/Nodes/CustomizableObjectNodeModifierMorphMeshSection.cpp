@@ -28,11 +28,8 @@ void UCustomizableObjectNodeModifierMorphMeshSection::AllocateDefaultPins(UCusto
 	UEdGraphPin* FactorPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
 	FactorPin->bDefaultValueIsIgnored = true;
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		PinName = TEXT("Morph Target Name");
-		MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
-	}
+	PinName = TEXT("Morph Target Name");
+	MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
@@ -65,18 +62,27 @@ bool UCustomizableObjectNodeModifierMorphMeshSection::IsSingleOutputNode() const
 
 UEdGraphPin* UCustomizableObjectNodeModifierMorphMeshSection::MorphTargetNamePin() const
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		return MorphTargetNamePinRef.Get();
-	}
-
-	return nullptr;
+	return MorphTargetNamePinRef.Get();
 }
 
 
 bool UCustomizableObjectNodeModifierMorphMeshSection::CreateStaticStringPinWidget() const
 {
 	return false;
+}
+
+
+void UCustomizableObjectNodeModifierMorphMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	{
+		if (!MorphTargetNamePinRef.Get())
+		{
+			MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Morph Target Name"));
+		}
+	}
 }
 
 

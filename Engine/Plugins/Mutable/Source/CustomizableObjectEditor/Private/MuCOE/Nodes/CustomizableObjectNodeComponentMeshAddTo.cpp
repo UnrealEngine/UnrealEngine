@@ -25,11 +25,7 @@ void UCustomizableObjectNodeComponentMeshAddTo::AllocateDefaultPins(UCustomizabl
 		LODPins.Add(Pin);
 	}
 
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		ParentComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Component Name"));
-	}
-
+	ParentComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Component Name"));
 	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, FName(TEXT("Component")));
 }
 
@@ -62,6 +58,20 @@ bool UCustomizableObjectNodeComponentMeshAddTo::IsSingleOutputNode() const
 	// todo UE-225446 : By limiting the number of connections this node can have we avoid a check failure. However, this method should be
 	// removed in the future and the inherent issue with 1:n output connections should be fixed in its place
 	return true;
+}
+
+
+void UCustomizableObjectNodeComponentMeshAddTo::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	{
+		if (!ParentComponentNamePin.Get())
+		{
+			ParentComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Component Name"));
+		}
+	}
 }
 
 
@@ -177,12 +187,7 @@ void UCustomizableObjectNodeComponentMeshAddTo::SetParentComponentName(const FNa
 
 UEdGraphPin* UCustomizableObjectNodeComponentMeshAddTo::GetParentComponentNamePin() const
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		return ParentComponentNamePin.Get();
-	}
-
-	return nullptr;
+	return ParentComponentNamePin.Get();
 }
 
 #undef LOCTEXT_NAMESPACE

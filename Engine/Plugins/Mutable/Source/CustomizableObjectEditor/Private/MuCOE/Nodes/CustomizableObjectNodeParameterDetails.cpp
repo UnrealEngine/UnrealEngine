@@ -15,8 +15,5 @@ void FCustomizableObjectNodeParameterDetails::CustomizeDetails(IDetailLayoutBuil
 {
 	FCustomizableObjectNodeDetails::CustomizeDetails(DetailBuilder);
 	
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		DetailBuilder.HideProperty("ParameterName");
-	}
+	DetailBuilder.HideProperty("ParameterName");
 }

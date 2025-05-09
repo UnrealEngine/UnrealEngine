@@ -25,6 +25,7 @@ public:
 
 	// UCustomizableObjectNode interface
 	virtual bool IsAffectedByLOD() const override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	//Own Interface
 	FName GetComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;

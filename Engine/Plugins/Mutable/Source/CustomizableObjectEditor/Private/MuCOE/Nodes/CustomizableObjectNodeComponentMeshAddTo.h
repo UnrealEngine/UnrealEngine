@@ -29,6 +29,7 @@ public:
 	//UCustomizableObjectNode interface
 	virtual bool IsAffectedByLOD() const override;
 	bool IsSingleOutputNode() const;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// ComponentMesh Interface
 	virtual int32 GetNumLODs() override;

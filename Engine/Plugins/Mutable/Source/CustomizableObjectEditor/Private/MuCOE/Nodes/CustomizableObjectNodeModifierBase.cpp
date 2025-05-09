@@ -27,12 +27,7 @@ UEdGraphPin* UCustomizableObjectNodeModifierBase::OutputPin() const
 
 UEdGraphPin* UCustomizableObjectNodeModifierBase::RequiredTagsPin() const
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		return RequiredTagsPinRef.Get();
-	}
-
-	return nullptr;
+	return RequiredTagsPinRef.Get();
 }
 
 
@@ -261,6 +256,14 @@ void UCustomizableObjectNodeModifierBase::BackwardsCompatibleFixup(int32 Customi
 			}
 		}
 	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	{
+		if (!RequiredTagsPinRef.Get())
+		{
+			RequiredTagsPinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Required Tags", true);
+		}
+	}
 }
 
 void UCustomizableObjectNodeModifierBase::PostBackwardsCompatibleFixup()
@@ -335,8 +338,5 @@ FString UCustomizableObjectNodeModifierBase::MakeNodeAutoTag( UEdGraphNode* Node
 
 void UCustomizableObjectNodeModifierBase::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		RequiredTagsPinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Required Tags", true);
-	}
+	RequiredTagsPinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Required Tags", true);
 }

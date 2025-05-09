@@ -2,6 +2,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeComponent.h"
 
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
@@ -11,11 +12,7 @@
 void UCustomizableObjectNodeComponent::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, FName(TEXT("Component")));
-
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		ComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
-	}
+	ComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
 }
 
 
@@ -28,6 +25,20 @@ FLinearColor UCustomizableObjectNodeComponent::GetNodeTitleColor() const
 bool UCustomizableObjectNodeComponent::IsAffectedByLOD() const
 { 
 	return false; 
+}
+
+
+void UCustomizableObjectNodeComponent::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+{
+	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::EnableMutableMacros)
+	{
+		if (!ComponentNamePin.Get())
+		{
+			ComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+		}
+	}
 }
 
 
@@ -91,10 +102,5 @@ void UCustomizableObjectNodeComponent::SetComponentName(const FName& InComponent
 
 UEdGraphPin* UCustomizableObjectNodeComponent::GetComponentNamePin() const
 {
-	if (CVarEnableMutableMacros.GetValueOnAnyThread())
-	{
-		return ComponentNamePin.Get();
-	}
-
-	return nullptr;
+	return ComponentNamePin.Get();
 }

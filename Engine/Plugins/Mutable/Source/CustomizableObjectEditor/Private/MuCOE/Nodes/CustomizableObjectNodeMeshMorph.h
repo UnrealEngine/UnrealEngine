@@ -32,6 +32,7 @@ public:
 	FString GetRefreshMessage() const override;
 	void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	virtual bool CreateStaticStringPinWidget() const override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 
 	// Own interface
