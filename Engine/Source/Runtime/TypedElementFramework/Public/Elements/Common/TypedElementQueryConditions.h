@@ -169,14 +169,14 @@ namespace Queries
 		};
 		FRIEND_ENUM_CLASS_FLAGS(EColumnFlags);
 		
-		using ColumnArray = TWeakObjectPtr<const UScriptStruct>[MaxColumnCount];
-		using TokenArray = Token[MaxTokenCount];
+		using ColumnArray = TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<MaxColumnCount>>;
+		using TokenArray = TArray<Token, TInlineAllocator<MaxTokenCount>>;
 		using IdentifierArray = TArray<FName, TInlineAllocator<MaxColumnCount>>;
 		using ColumnFlagArray = TArray<EColumnFlags, TInlineAllocator<MaxColumnCount>>;
 
-		ColumnArray Columns{ nullptr };
+		ColumnArray Columns;
 		ColumnFlagArray ColumnFlags;
-		TokenArray Tokens{ Token::None };
+		TokenArray Tokens;
 		IdentifierArray Identifiers;
 		uint8_t ColumnCount = 0;
 		uint8_t TokenCount = 0;

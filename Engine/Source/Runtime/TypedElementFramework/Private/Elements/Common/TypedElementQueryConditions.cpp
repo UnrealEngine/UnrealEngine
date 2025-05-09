@@ -23,12 +23,17 @@ namespace UE::Editor::DataStorage::Queries
 	FConditions::FConditions()
 	{
 		Identifiers.Init(NAME_None, MaxColumnCount);
+		Columns.Init(nullptr, MaxColumnCount);
+		Tokens.Init(Token::None, MaxTokenCount);
 	}
 
 	FConditions::FConditions(FColumnBase Column)
 		: ColumnCount(1)
 	{
 		Identifiers.Init(NAME_None, MaxColumnCount);
+		Columns.Init(nullptr, MaxColumnCount);
+		Tokens.Init(Token::None, MaxTokenCount);
+		
 		Columns[0] = Column.TypeInfo;
 		Identifiers[0] = Column.Identifier;
 	}
@@ -352,7 +357,7 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		checkf(bIsCompiled, TEXT("Query Conditions must call Compile() before you can use them"));
 		
-		return TConstArrayView<TWeakObjectPtr<const UScriptStruct>>(Columns, ColumnCount);
+		return TConstArrayView<TWeakObjectPtr<const UScriptStruct>>(Columns.GetData(), ColumnCount);
 	}
 
 	bool FConditions::IsEmpty() const
@@ -519,7 +524,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	void FConditions::ConvertColumnBitToArray(TArray<TWeakObjectPtr<const UScriptStruct>>& MatchedColumns, uint64 ColumnBits) const
 	{
-		uint64 Index = 0;
+		int Index = 0;
 		while (ColumnBits)
 		{
 			if (ColumnBits & 1)
