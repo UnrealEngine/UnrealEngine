@@ -26,8 +26,6 @@ public:
 
 private:
 
-	void CommonConstruct(const UObject* InSettingsObject, ISettingsEditorModelPtr InModel, TSharedPtr<IDetailsView> InDetailsView);
-
 	FText GetSettingsBoxTitleText() const;
 	FText GetSettingsBoxDescriptionText() const;
 

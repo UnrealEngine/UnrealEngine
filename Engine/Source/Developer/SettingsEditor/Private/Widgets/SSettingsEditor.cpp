@@ -23,6 +23,7 @@
 #include "SSettingsEditorCheckoutNotice.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformFile.h"
+#include "Containers/Ticker.h"
 
 #define LOCTEXT_NAMESPACE "SSettingsEditor"
 
@@ -546,17 +547,17 @@ void SSettingsEditor::HandleSettingsContainerCategoryModified( const FName& Cate
 	if ( !bIsActiveTimerRegistered )
 	{
 		bIsActiveTimerRegistered = true;
-		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SSettingsEditor::UpdateCategoriesCallback));
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &SSettingsEditor::UpdateCategoriesCallback));
 	}
 }
 
-EActiveTimerReturnType SSettingsEditor::UpdateCategoriesCallback(double InCurrentTime, float InDeltaTime)
+bool SSettingsEditor::UpdateCategoriesCallback(float InDeltaTime)
 {
 	bIsActiveTimerRegistered = false;
 
 	ReloadCategories();
 
-	return EActiveTimerReturnType::Stop;
+	return false;
 }
 
 bool SSettingsEditor::HandleSettingsViewEnabled() const

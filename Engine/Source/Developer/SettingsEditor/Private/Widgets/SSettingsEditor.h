@@ -116,7 +116,7 @@ private:
 	EVisibility HandleSettingsViewVisibility() const;
 
 	/** Callback when the timer has been ticked to refresh the categories latently. */
-	EActiveTimerReturnType UpdateCategoriesCallback(double InCurrentTime, float InDeltaTime);
+	bool UpdateCategoriesCallback(float InDeltaTime);
 private:
 
 	/** Holds the vertical box for settings categories. */
