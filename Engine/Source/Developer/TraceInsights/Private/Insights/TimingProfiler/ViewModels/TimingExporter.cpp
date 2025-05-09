@@ -176,6 +176,26 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 		Writer.AppendLineEnd();
 		++ThreadCount;
 
+		// Iterate the Gpu Queues.
+		{
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
+			const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(Session);
+			if (TimingProfilerProvider)
+			{
+				TimingProfilerProvider->EnumerateGpuQueues([&](const TraceServices::FGpuQueueInfo& QueueInfo)
+				{
+					StringBuilder.Appendf(UTF8TEXT("%u"), GetNonCollidingId(QueueInfo.Id));
+					Writer.AppendSeparator();
+					StringBuilder.Append(QueueInfo.GetDisplayName());
+					Writer.AppendSeparator();
+					StringBuilder.Append(UTF8TEXT("GPU"));
+					Writer.AppendLineEnd();
+					++ThreadCount;
+				});
+			}
+		}
+
 		// Iterate the CPU threads.
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
@@ -409,11 +429,14 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 
 		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(Session);
 
-		auto TimelineEnumerator = [&Params, &TimingEventCount, &Timers](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
+		const TraceServices::ITimingProfilerTimerReader* TimerReader;
+		TimingProfilerProvider.ReadTimers([&TimerReader, &Timers](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
+
+		auto TimelineEnumerator = [&Params, &TimingEventCount, &Timers, TimerReader](const TraceServices::ITimingProfilerProvider::Timeline& Timeline)
 		{
 			// Iterate timing events.
 			Timeline.EnumerateEvents(Params.UserParams.IntervalStartTime, Params.UserParams.IntervalEndTime,
-				[&Params, &TimingEventCount, &Timers](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
+				[&Params, &TimingEventCount, &Timers, TimerReader](double EventStartTime, double EventEndTime, uint32 EventDepth, const TraceServices::FTimingProfilerEvent& Event)
 				{
 					if (!Params.UserParams.TimingEventFilter || Params.UserParams.TimingEventFilter(EventStartTime, EventEndTime, EventDepth, Event))
 					{
@@ -442,11 +465,23 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 								}
 								else if (Column == ExportTimingEvents_TimerIdColumn)
 								{
-									StringBuilder.Appendf(UTF8TEXT("%u"), Event.TimerIndex);
+									uint32 TimerIndex = Event.TimerIndex;
+									if ((int32) TimerIndex < 0)
+									{
+										TimerIndex = TimerReader->GetOriginalTimerIdFromMetadata(TimerIndex);
+									}
+
+									StringBuilder.Appendf(UTF8TEXT("%u"), TimerIndex);
 								}
 								else if (Column == ExportTimingEvents_TimerNameColumn)
 								{
-									const TCHAR* TimerName = Timers.FindRef(Event.TimerIndex);
+									uint32 TimerIndex = Event.TimerIndex;
+									if ((int32)TimerIndex < 0)
+									{
+										TimerIndex = TimerReader->GetOriginalTimerIdFromMetadata(TimerIndex);
+									}
+
+									const TCHAR* TimerName = Timers.FindRef(TimerIndex);
 									Params.Writer.AppendString(TimerName);
 								}
 								else if (Column == ExportTimingEvents_StartTimeColumn)
@@ -495,6 +530,20 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 				TimingProfilerProvider.ReadTimeline(GpuTimelineIndex2, TimelineEnumerator);
 			}
 		}
+
+		// Iterate the GPU timelines for the GPU Queues.
+		TimingProfilerProvider.EnumerateGpuQueues([&TimingProfilerProvider, &TimelineEnumerator, &Params](const TraceServices::FGpuQueueInfo& QueueInfo)
+			{
+				if (!Params.UserParams.ThreadFilter || Params.UserParams.ThreadFilter(GetNonCollidingId(QueueInfo.Id)))
+				{
+					FString QueueName = QueueInfo.GetDisplayName();
+					Params.ThreadId = GetNonCollidingId(QueueInfo.Id);
+					Params.ThreadName = *QueueName;
+					TimingProfilerProvider.ReadTimeline(QueueInfo.TimelineIndex, TimelineEnumerator);
+
+					Params.ThreadName = nullptr; // The pointer would no longer be valid outside this scope.
+				}
+			});
 
 		// Iterate the Verse timelines.
 		{
@@ -1032,10 +1081,24 @@ FTimingExporter::FThreadFilterFunc FTimingExporter::MakeThreadFilterInclusive(co
 
 	TMap<FString, uint32> Threads;
 
-	// Add the GPU threads.
+	// Add the GPU threads for the old GPU Profiler.
 	Threads.Add(FString("GPU"), FGpuTimingTrack::Gpu1ThreadId);
 	Threads.Add(FString("GPU1"), FGpuTimingTrack::Gpu1ThreadId);
 	Threads.Add(FString("GPU2"), FGpuTimingTrack::Gpu2ThreadId);
+
+	// Add Gpu Queues for the new Gpu Profiler
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+
+		const TraceServices::ITimingProfilerProvider* TimingProfilerProvider = TraceServices::ReadTimingProfilerProvider(Session);
+		if (TimingProfilerProvider)
+		{
+			TimingProfilerProvider->EnumerateGpuQueues([&Threads](const TraceServices::FGpuQueueInfo& QueueInfo)
+			{
+				Threads.Add(QueueInfo.GetDisplayName(), GetNonCollidingId(QueueInfo.Id));
+			});
+		}
+	}
 
 	// Add the Verse Sampling fake thread.
 	Threads.Add(FString("VerseSampling"), FVerseTimingTrack::VerseThreadId);
@@ -1532,6 +1595,13 @@ int32 FTimingExporter::ExportCounterAsText(const FString& FilenamePattern, uint3
 	UE_LOG(TraceInsights, Log, TEXT("Exported counter %d (\"%s\", %d values) to file in %.3fs (\"%s\")."), CounterId, *CounterName, ValueCount, TotalTime, *Filename);
 
 	return 1;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 FTimingExporter::GetNonCollidingId(uint32 QueueId)
+{
+	return QueueId + (1 << 16);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

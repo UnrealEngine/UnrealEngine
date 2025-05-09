@@ -421,8 +421,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				if (TrackPtrPtr == nullptr)
 				{
 					// Create new Timing Events track for the GPU Queue.
-					const FString TrackName = FString::Printf(TEXT("GPU%u - %s %u"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
-					TSharedPtr<FGpuQueueTimingTrack> Track = MakeShared<FGpuQueueTimingTrack>(*this, TrackName, QueueInfo.TimelineIndex, QueueInfo.Id);
+					TSharedPtr<FGpuQueueTimingTrack> Track = MakeShared<FGpuQueueTimingTrack>(*this, QueueInfo.GetDisplayName(), QueueInfo.TimelineIndex, QueueInfo.Id);
 					Track->SetOrder(GpuTrackOrder);
 					Track->SetVisibilityFlag(bShowHideAllGpuTracks);
 					GpuTracks.Add(QueueInfo.Id, Track);

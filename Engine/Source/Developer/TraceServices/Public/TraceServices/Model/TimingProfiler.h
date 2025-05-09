@@ -213,6 +213,11 @@ struct FGpuQueueInfo
 	const TCHAR* Name = nullptr;
 	uint32 TimelineIndex = ~0;
 	uint32 WorkTimelineIndex = ~0;
+
+	FString GetDisplayName() const
+	{
+		return FString::Printf(TEXT("GPU%u-%s%u"), GPU, Name, Index);
+	}
 };
 
 enum class EEnumerateResult
