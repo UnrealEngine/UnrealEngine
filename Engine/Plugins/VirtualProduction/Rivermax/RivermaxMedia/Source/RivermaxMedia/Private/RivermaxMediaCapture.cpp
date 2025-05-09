@@ -127,23 +127,18 @@ void URivermaxMediaCapture::GetLastPresentedFrameInformation(UE::RivermaxCore::F
 
 void URivermaxMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(URivermaxMediaCapture::GPUDirect_WaitForGPU);
-
-	// Since render fence requires us to provide RHICmdList handle we need ot wait on rendering thread. We then add a sync event that we wait for on any thread.
-	FEvent* WaitForRenderCompleteEvent = FPlatformProcess::GetSynchEventFromPool(true /*bIsManualReset*/);
-
-	ENQUEUE_RENDER_COMMAND(WaitForFenceCommand)(
-		[CompleteFence = ShaderCompletedRenderingFence, WaitForRenderCompleteEvent](FRHICommandListImmediate& RHICmdList)
+	if (bIsActive && ShouldCaptureRHIResource())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(URivermaxMediaCapture::GPUDirect_WaitForGPU);
+		while (!ShaderCompletedRenderingFence->Poll())
 		{
-			CompleteFence->Wait(RHICmdList, FRHIGPUMask::All());
-			CompleteFence->Clear();
-			WaitForRenderCompleteEvent->Trigger();
+			FPlatformProcess::YieldThread();
 		}
-		);
-
-	WaitForRenderCompleteEvent->Wait();
-
-	FPlatformProcess::ReturnSynchEventToPool(WaitForRenderCompleteEvent);
+		ShaderCompletedRenderingFence->Clear();
+		GPUWaitCompleteEvent->Trigger();
+	}
+ 
+ 
 }
 
 bool URivermaxMediaCapture::ValidateMediaOutput() const
@@ -245,6 +240,14 @@ bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOp
 	}
 
 	ShaderCompletedRenderingFence = RHICreateGPUFence(TEXT("RmaxRenderingCompleteFence"));
+	GPUWaitCompleteEvent = MakeShareable(FPlatformProcess::GetSynchEventFromPool(true /*bIsManualReset*/), [](FEvent* EventToDelete)
+		{
+			FPlatformProcess::ReturnSynchEventToPool(EventToDelete);
+		});
+
+	// This event starts with a triggered state because Render thread expects this to be triggered to issue render commands.
+	// Since nothing has been completed yet, this needs to be triggered.
+	GPUWaitCompleteEvent->Trigger();
 
 	return bIsActive;
 }
@@ -553,10 +556,15 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	if (ShouldCaptureRHIResource())
 	{
 		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("RivermaxCaptureGPUFence"),
-			ERDGPassFlags::None,
-			[CompleteFence = ShaderCompletedRenderingFence](FRHICommandList& RHICmdList)
+			RDG_EVENT_NAME("RivermaxWriteGPUFence"),
+			ERDGPassFlags::NeverCull,
+			[CompleteFence = ShaderCompletedRenderingFence, InGPUWaitCompleteEvent = GPUWaitCompleteEvent](FRHICommandList& RHICmdList)
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(RivermaxWriteGPUFence);
+				// Render thread could get to this point before Fence is reset. This could cause a deadlock, therefore it 
+				// is necessary to wait for Sync thread to complete the copy
+				InGPUWaitCompleteEvent->Wait();
+				InGPUWaitCompleteEvent->Reset();
 				RHICmdList.WriteGPUFence(CompleteFence);
 			}
 		);

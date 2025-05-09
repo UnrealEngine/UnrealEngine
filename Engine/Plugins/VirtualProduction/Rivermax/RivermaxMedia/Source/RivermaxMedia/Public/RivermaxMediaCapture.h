@@ -110,6 +110,9 @@ private:
 	/** When using GPUDirect we have to rely on our own fence to wait for output to be converted into buffer. This will be waited for in WaitForGPU function. */
 	TRefCountPtr<FRHIGPUFence> ShaderCompletedRenderingFence;
 
+	/** Used with GPUDirect An Event used to block from render thread writing a fence again when we wait for it. */
+	TSharedPtr<FEvent, ESPMode::ThreadSafe> GPUWaitCompleteEvent;
+
 	/** Whether capture is active. Used to be queried by sync task */
 	std::atomic<bool> bIsActive;
 };
