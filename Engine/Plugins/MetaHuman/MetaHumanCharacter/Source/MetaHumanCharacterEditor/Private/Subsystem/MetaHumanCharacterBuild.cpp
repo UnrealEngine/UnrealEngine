@@ -677,7 +677,7 @@ UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetMetaHum
 
 bool FMetaHumanCharacterEditorBuild::MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*> InAsset)
 {
-	const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanAssetVersion = GetMetaHumanAssetVersion();
+	const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanAssetVersion = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion();
 	const FName VersionTag("MHAssetVersion");
 	if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(InAsset))
 	{
@@ -758,7 +758,8 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 		}
 
 		// Duplicate the dependency to the target package so it becomes its new principal asset
-		UObject* DuplicatedDependency = DuplicateObject(DependencyAsset, TargetPackage, NAME_None);
+		const FString AssetName = DependencyAsset->GetName();
+		UObject* DuplicatedDependency = DuplicateObject(DependencyAsset, TargetPackage, *AssetName);
 		NewAssets.Add(TStrongObjectPtr<UObject>(DuplicatedDependency));
 
 		// Set the MH version for the new asset

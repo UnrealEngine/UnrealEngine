@@ -123,6 +123,9 @@ struct FMetaHumanCharacterEditorBuild
 	 */
 	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion();
 
+	/**
+	 * Helper to check if provided asset has matching or higher version in metadata.
+	 */
 	METAHUMANCHARACTEREDITOR_API static bool MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*> InAsset);
 
 	/**
