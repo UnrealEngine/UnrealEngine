@@ -92,6 +92,11 @@ UMediaStream::FOnSourceChanged& UMediaStream::GetOnSourceChanged()
 	return OnSourceChanged;
 }
 
+UMediaStream::FOnPlayerChanged& UMediaStream::GetOnPlayerChanged()
+{
+	return OnPlayerChanged;
+}
+
 void UMediaStream::Close()
 {
 	SetSource(FMediaStreamSource());

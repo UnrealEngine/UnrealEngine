@@ -46,6 +46,7 @@ public:
 
 	//~ Begin UObject
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual void PostLoad() override;
 	//~ End UObject
 #endif
@@ -60,12 +61,15 @@ protected:
 #if WITH_EDITOR
 	void UpdateTextureFromMediaStream();
 
-	void SubscribeToPlayerChange();
+	void SubscribeToEvents();
 
-	void UnsubscribeFromPlayerChange();
+	void UnsubscribeFromEvents();
 
 	UFUNCTION()
 	void OnSourceChanged(UMediaStream* InMediaStream);
+
+	UFUNCTION()
+	void OnPlayerChanged(UMediaStream* InMediaStream);
 
 	void UpdatePlayer();
 

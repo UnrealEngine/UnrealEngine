@@ -108,6 +108,11 @@ void UMediaStreamLocalPlayer::PostEditChangeProperty(FPropertyChangedEvent& InPr
 	{
 		ApplyPlaylistIndex();
 	}
+	
+	if (UMediaStream* MediaStream = GetMediaStream())
+	{
+		MediaStream->GetOnPlayerChanged().Broadcast(MediaStream);
+	}
 }
 #endif
 

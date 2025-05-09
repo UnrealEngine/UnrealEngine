@@ -60,6 +60,18 @@ void UMediaStreamProxyPlayer::Deinitialize()
 	ProxyStream = nullptr;
 }
 
+#if WITH_EDITOR
+void UMediaStreamProxyPlayer::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	if (UMediaStream* MediaStream = GetMediaStream())
+	{
+		MediaStream->GetOnPlayerChanged().Broadcast(MediaStream);
+	}
+}
+#endif
+
 void UMediaStreamProxyPlayer::OnSourceChanged(const FMediaStreamSource& InSource)
 {
 	ProxyStreamSoft.Reset();

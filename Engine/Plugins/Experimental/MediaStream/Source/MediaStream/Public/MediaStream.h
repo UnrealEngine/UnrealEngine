@@ -69,10 +69,16 @@ public:
 	MEDIASTREAM_API bool EnsurePlayer(bool bInForceRecreatePlayer = false);
 
 	/**
-	 * Called when the Media Stream Player changes.
+	 * Called when the Media Stream Source changes.
 	 */
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSourceChanged, UMediaStream*, InMediaStream);
 	MEDIASTREAM_API FOnSourceChanged& GetOnSourceChanged();
+
+	/**
+	 * Called when the Media Stream Player or its Settings change.
+	 */
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPlayerChanged, UMediaStream*, InMediaStream);
+	MEDIASTREAM_API FOnPlayerChanged& GetOnPlayerChanged();
 
 	/**
 	 * Stops the media stream and unloads any resources.
@@ -116,6 +122,9 @@ protected:
 
 	UPROPERTY(BlueprintAssignable)
 	FOnSourceChanged OnSourceChanged;
+
+	UPROPERTY(BlueprintAssignable)
+	FOnPlayerChanged OnPlayerChanged;
 
 	FMediaStreamSource Source_PreUndo;
 

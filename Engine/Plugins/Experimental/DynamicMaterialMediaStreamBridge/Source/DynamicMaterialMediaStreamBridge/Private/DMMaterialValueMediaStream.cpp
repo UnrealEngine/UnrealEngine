@@ -201,6 +201,11 @@ void UDMMaterialValueMediaStream::PostEditChangeProperty(FPropertyChangedEvent& 
 	UpdatePlayer();
 }
 
+void UDMMaterialValueMediaStream::PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(InPropertyChangedEvent);
+}
+
 void UDMMaterialValueMediaStream::PostLoad()
 {
 	Super::PostLoad();
@@ -229,11 +234,12 @@ void UDMMaterialValueMediaStream::UpdateTextureFromMediaStream()
 	SetValue(MediaTexture);
 }
 
-void UDMMaterialValueMediaStream::SubscribeToPlayerChange()
+void UDMMaterialValueMediaStream::SubscribeToEvents()
 {
 	if (IsValid(MediaStream))
 	{
 		MediaStream->GetOnSourceChanged().AddDynamic(this, &UDMMaterialValueMediaStream::OnSourceChanged);
+		MediaStream->GetOnPlayerChanged().AddDynamic(this, &UDMMaterialValueMediaStream::OnPlayerChanged);
 		SubscribedStreamWeak = MediaStream;
 	}
 	else
@@ -242,16 +248,18 @@ void UDMMaterialValueMediaStream::SubscribeToPlayerChange()
 	}
 }
 
-void UDMMaterialValueMediaStream::UnsubscribeFromPlayerChange()
+void UDMMaterialValueMediaStream::UnsubscribeFromEvents()
 {
 	if (UMediaStream* SubscribedStream = SubscribedStreamWeak.Get())
 	{
 		SubscribedStream->GetOnSourceChanged().RemoveAll(this);
+		SubscribedStream->GetOnPlayerChanged().RemoveAll(this);
 	}
 
 	if (IsValid(MediaStream))
 	{
 		MediaStream->GetOnSourceChanged().RemoveAll(this);
+		MediaStream->GetOnPlayerChanged().RemoveAll(this);
 	}
 }
 
@@ -260,10 +268,16 @@ void UDMMaterialValueMediaStream::OnSourceChanged(UMediaStream* InMediaStream)
 	UpdatePlayer();
 }
 
+void UDMMaterialValueMediaStream::OnPlayerChanged(UMediaStream* InMediaStream)
+{
+	UpdatePlayer();
+	Update(this, EDMUpdateType::Value);
+}
+
 void UDMMaterialValueMediaStream::UpdatePlayer()
 {
-	UnsubscribeFromPlayerChange();
-	SubscribeToPlayerChange();
+	UnsubscribeFromEvents();
+	SubscribeToEvents();
 	UpdateTextureFromMediaStream();
 }
 
@@ -315,7 +329,7 @@ void UDMMaterialValueMediaStream::OnComponentRemoved()
 {
 	Super::OnComponentRemoved();
 
-	UnsubscribeFromPlayerChange();
+	UnsubscribeFromEvents();
 
 	SetValue(nullptr);
 }

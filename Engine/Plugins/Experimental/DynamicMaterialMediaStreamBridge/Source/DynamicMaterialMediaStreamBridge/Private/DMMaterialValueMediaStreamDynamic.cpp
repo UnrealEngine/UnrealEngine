@@ -160,11 +160,12 @@ void UDMMaterialValueMediaStreamDynamic::UpdateTextureFromMediaStream()
 	SetValue(MediaTexture);
 }
 
-void UDMMaterialValueMediaStreamDynamic::SubscribeToPlayerChange()
+void UDMMaterialValueMediaStreamDynamic::SubscribeToEvents()
 {
 	if (IsValid(MediaStream))
 	{
 		MediaStream->GetOnSourceChanged().AddDynamic(this, &UDMMaterialValueMediaStreamDynamic::OnSourceChanged);
+		MediaStream->GetOnPlayerChanged().AddDynamic(this, &UDMMaterialValueMediaStreamDynamic::OnPlayerChanged);
 		SubscribedStreamWeak = MediaStream;
 	}
 	else
@@ -173,16 +174,18 @@ void UDMMaterialValueMediaStreamDynamic::SubscribeToPlayerChange()
 	}
 }
 
-void UDMMaterialValueMediaStreamDynamic::UnsubscribeFromPlayerChange()
+void UDMMaterialValueMediaStreamDynamic::UnsubscribeFromEvents()
 {
 	if (UMediaStream* SubscribedStream = SubscribedStreamWeak.Get())
 	{
 		SubscribedStream->GetOnSourceChanged().RemoveAll(this);
+		SubscribedStream->GetOnPlayerChanged().RemoveAll(this);
 	}
 
 	if (IsValid(MediaStream))
 	{
 		MediaStream->GetOnSourceChanged().RemoveAll(this);
+		MediaStream->GetOnPlayerChanged().RemoveAll(this);
 	}
 }
 
@@ -193,10 +196,17 @@ void UDMMaterialValueMediaStreamDynamic::OnSourceChanged(UMediaStream* InMediaSt
 	Update(this, EDMUpdateType::RefreshDetailView);
 }
 
+void UDMMaterialValueMediaStreamDynamic::OnPlayerChanged(UMediaStream* InMediaStream)
+{
+	UpdatePlayer();
+
+	Update(this, EDMUpdateType::Value);
+}
+
 void UDMMaterialValueMediaStreamDynamic::UpdatePlayer()
 {
-	UnsubscribeFromPlayerChange();
-	SubscribeToPlayerChange();
+	UnsubscribeFromEvents();
+	SubscribeToEvents();
 	UpdateTextureFromMediaStream();
 }
 
@@ -211,7 +221,7 @@ void UDMMaterialValueMediaStreamDynamic::OnComponentRemoved()
 {
 	Super::OnComponentRemoved();
 
-	UnsubscribeFromPlayerChange();
+	UnsubscribeFromEvents();
 
 	SetValue(nullptr);
 }

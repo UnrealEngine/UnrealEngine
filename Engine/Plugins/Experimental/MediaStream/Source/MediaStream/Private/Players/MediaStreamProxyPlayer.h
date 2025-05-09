@@ -59,6 +59,12 @@ public:
 	virtual void Deinitialize() override;
 	//~ End IMediaStreamPlayer
 
+#if WITH_EDITOR
+	//~ Begin UObject
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	//~ End UObject
+#endif
+
 protected:
 	/** Soft pointer to the proxied stream. */
 	UPROPERTY()

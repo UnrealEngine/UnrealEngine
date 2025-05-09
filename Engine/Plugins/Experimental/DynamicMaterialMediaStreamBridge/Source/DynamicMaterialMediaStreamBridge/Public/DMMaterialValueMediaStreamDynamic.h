@@ -56,12 +56,15 @@ protected:
 #if WITH_EDITOR
 	void UpdateTextureFromMediaStream();
 
-	void SubscribeToPlayerChange();
+	void SubscribeToEvents();
 
-	void UnsubscribeFromPlayerChange();
+	void UnsubscribeFromEvents();
 
 	UFUNCTION()
 	void OnSourceChanged(UMediaStream* InMediaStream);
+
+	UFUNCTION()
+	void OnPlayerChanged(UMediaStream* InMediaStream);
 
 	void UpdatePlayer();
 
