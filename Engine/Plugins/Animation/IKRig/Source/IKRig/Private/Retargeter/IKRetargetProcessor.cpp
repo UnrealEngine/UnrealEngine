@@ -97,7 +97,7 @@ FResolvedRetargetPose& FResolvedRetargetPoseSet::FindOrAddRetargetPose(const FNa
 {
 	for (FResolvedRetargetPose& Pose : RetargetPoses)
 	{
-		if (Pose.Name == CurrentRetargetPoseName)
+		if (Pose.Name == InRetargetPoseName)
 		{
 			return Pose;
 		}
