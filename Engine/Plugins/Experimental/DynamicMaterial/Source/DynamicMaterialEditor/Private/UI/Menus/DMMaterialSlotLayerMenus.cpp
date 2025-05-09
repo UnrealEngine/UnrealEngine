@@ -169,37 +169,6 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(FToolMenuSection& InSection)
 	}
 
 	InSection.AddMenuEntry(
-		TEXT("Noise"),
-		LOCTEXT("AddNoise", "Noise"),
-		LOCTEXT("AddNoiseTooltip", "Add a new Material Layer with a noise pattern."),
-		GetDefault<UDMMaterialStageExpressionWorldPositionNoise>()->GetComponentIcon(),
-		FUIAction(FExecuteAction::CreateWeakLambda(
-			Slot,
-			[Slot]
-			{
-				UDMMaterialSlotFunctionLibrary::AddNewLayer_Expression(Slot, TSubclassOf<UDMMaterialStageExpression>(UDMMaterialStageExpressionWorldPositionNoise::StaticClass()));
-			}
-		))
-	);
-
-	if (ModelEditorOnlyData->GetDomain() == EMaterialDomain::MD_PostProcess)
-	{
-		InSection.AddMenuEntry(
-			TEXT("PostProcess"),
-			LOCTEXT("AddSceneTexture", "Post Process"),
-			LOCTEXT("AddSceneTextureTooltip", "Add a new Material Layer that represents the Scene Texture for a post process material."),
-			GetDefault<UDMMaterialStageExpressionSceneTexture>()->GetComponentIcon(),
-			FUIAction(FExecuteAction::CreateWeakLambda(
-				Slot,
-				[Slot]
-				{
-					UDMMaterialSlotFunctionLibrary::AddNewLayer_SceneTexture(Slot);
-				}
-			))
-		);
-	}
-
-	InSection.AddMenuEntry(
 		TEXT("SolidColor"),
 		LOCTEXT("AddColor", "Solid Color"),
 		LOCTEXT("AddColorTooltip", "Add a new Material Layer with a solid RGB color."),
@@ -210,7 +179,7 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(FToolMenuSection& InSection)
 			{
 				UDMMaterialSlotFunctionLibrary::AddNewLayer_NewLocalValue(Slot, EDMValueType::VT_Float3_RGB);
 			}
-		))
+				))
 	);
 
 	InSection.AddMenuEntry(
@@ -237,6 +206,37 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(FToolMenuSection& InSection)
 			[Slot]
 			{
 				UDMMaterialSlotFunctionLibrary::AddNewLayer_Expression(Slot, TSubclassOf<UDMMaterialStageExpression>(UDMMaterialStageExpressionTextureSampleEdgeColor::StaticClass()));
+			}
+				))
+	);
+
+	if (ModelEditorOnlyData->GetDomain() == EMaterialDomain::MD_PostProcess)
+	{
+		InSection.AddMenuEntry(
+			TEXT("PostProcess"),
+			LOCTEXT("AddSceneTexture", "Post Process"),
+			LOCTEXT("AddSceneTextureTooltip", "Add a new Material Layer that represents the Scene Texture for a post process material."),
+			GetDefault<UDMMaterialStageExpressionSceneTexture>()->GetComponentIcon(),
+			FUIAction(FExecuteAction::CreateWeakLambda(
+				Slot,
+				[Slot]
+				{
+					UDMMaterialSlotFunctionLibrary::AddNewLayer_SceneTexture(Slot);
+				}
+					))
+		);
+	}
+
+	InSection.AddMenuEntry(
+		TEXT("Noise"),
+		LOCTEXT("AddNoise", "Noise"),
+		LOCTEXT("AddNoiseTooltip", "Add a new Material Layer with a noise pattern."),
+		GetDefault<UDMMaterialStageExpressionWorldPositionNoise>()->GetComponentIcon(),
+		FUIAction(FExecuteAction::CreateWeakLambda(
+			Slot,
+			[Slot]
+			{
+				UDMMaterialSlotFunctionLibrary::AddNewLayer_Expression(Slot, TSubclassOf<UDMMaterialStageExpression>(UDMMaterialStageExpressionWorldPositionNoise::StaticClass()));
 			}
 		))
 	);

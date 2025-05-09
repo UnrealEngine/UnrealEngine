@@ -1464,37 +1464,6 @@ void FDMMaterialStageSourceMenus::CreateChangeMaterialStageSource(FToolMenuSecti
 
 	const TArray<TStrongObjectPtr<UClass>>& Gradients = UDMMaterialStageGradient::GetAvailableGradients();
 
-	InSection.AddMenuEntry("Noise",
-		LOCTEXT("ChangeSourceNoise", "Noise"),
-		LOCTEXT("ChangeSourceNoiseTooltip", "Change the source of this stage to a Noise Renderer."),
-		GetDefault<UDMMaterialStageExpressionWorldPositionNoise>()->GetComponentIcon(),
-		FUIAction(
-			FExecuteAction::CreateStatic(
-				&ChangeSourceToNoiseFromContext,
-				MenuContext
-			)
-		)
-	);
-
-	if (ModelEditorOnlyData->GetDomain() == EMaterialDomain::MD_PostProcess)
-	{
-		InSection.AddMenuEntry("SceneTexture",
-			LOCTEXT("AddSceneTexture", "Post Process"),
-			LOCTEXT("ChangeSourceSceneTextureTooltip", "Change the source of this stage to Scene Texture in post process materials."),
-			GetDefault<UDMMaterialStageExpressionSceneTexture>()->GetComponentIcon(),
-			FUIAction(
-				FExecuteAction::CreateStatic(
-					&ChangeSourceToSolidColorRGBFromContext,
-					MenuContext
-				),
-				FCanExecuteAction::CreateStatic(
-					&CanChangeSourceToSceneTextureFromContext,
-					MenuContext
-				)
-			)
-		);
-	}
-
 	InSection.AddMenuEntry("SolidColor",
 		LOCTEXT("ChangeSourceColorRGB", "Solid Color"),
 		LOCTEXT("ChangeSourceColorRGBTooltip", "Change the source of this stage to a Solid Color."),
@@ -1526,6 +1495,37 @@ void FDMMaterialStageSourceMenus::CreateChangeMaterialStageSource(FToolMenuSecti
 		FUIAction(
 			FExecuteAction::CreateStatic(
 				&ChangeSourceToTextureSampleEdgeColorFromContext,
+				MenuContext
+			)
+		)
+	);
+
+	if (ModelEditorOnlyData->GetDomain() == EMaterialDomain::MD_PostProcess)
+	{
+		InSection.AddMenuEntry("SceneTexture",
+			LOCTEXT("AddSceneTexture", "Post Process"),
+			LOCTEXT("ChangeSourceSceneTextureTooltip", "Change the source of this stage to Scene Texture in post process materials."),
+			GetDefault<UDMMaterialStageExpressionSceneTexture>()->GetComponentIcon(),
+			FUIAction(
+				FExecuteAction::CreateStatic(
+					&ChangeSourceToSolidColorRGBFromContext,
+					MenuContext
+				),
+				FCanExecuteAction::CreateStatic(
+					&CanChangeSourceToSceneTextureFromContext,
+					MenuContext
+				)
+			)
+		);
+	}
+
+	InSection.AddMenuEntry("Noise",
+		LOCTEXT("ChangeSourceNoise", "Noise"),
+		LOCTEXT("ChangeSourceNoiseTooltip", "Change the source of this stage to a Noise Renderer."),
+		GetDefault<UDMMaterialStageExpressionWorldPositionNoise>()->GetComponentIcon(),
+		FUIAction(
+			FExecuteAction::CreateStatic(
+				&ChangeSourceToNoiseFromContext,
 				MenuContext
 			)
 		)

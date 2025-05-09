@@ -97,7 +97,7 @@ void FDMMediaStreamStageSourceMenuExtender::ExtendMenu_ChangeSource(FToolMenuSec
 		)
 	);
 
-	NewEntry.InsertPosition = FToolMenuInsert(TEXT("Noise"), EToolMenuInsertType::Before);
+	NewEntry.InsertPosition = FToolMenuInsert(TEXT("Noise"), EToolMenuInsertType::After);
 }
 
 void FDMMediaStreamStageSourceMenuExtender::ExtendMenu_AddLayer(FToolMenuSection& InSection)
