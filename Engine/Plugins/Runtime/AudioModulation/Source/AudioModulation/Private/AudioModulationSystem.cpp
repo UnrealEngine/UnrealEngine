@@ -85,11 +85,7 @@ UE_TRACE_EVENT_BEGIN(Audio, BusFinalValuesUpdate)
 	UE_TRACE_EVENT_FIELD(float[], BusValues)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Audio, ModulatingSourceDeactivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, SourceId)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
-UE_TRACE_EVENT_END()
+UE_TRACE_EVENT_DEFINE(Audio, ModulatingSourceDeactivate)
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 namespace AudioModulation
@@ -268,13 +264,6 @@ namespace AudioModulation
 			{
 				FModulatorBusMixProxy& MixProxy = MixHandle.FindProxy();
 				MixProxy.SetStopping();
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-				UE_TRACE_LOG(Audio, ModulatingSourceDeactivate, AudioChannel)
-					<< ModulatingSourceDeactivate.DeviceId(AudioDeviceId)
-					<< ModulatingSourceDeactivate.SourceId(BusMixId)
-					<< ModulatingSourceDeactivate.Timestamp(FPlatformTime::Cycles64());
-#endif
 			}
 		});
 	}

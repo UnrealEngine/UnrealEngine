@@ -4,6 +4,7 @@
 #include "Audio/AudioAddressPattern.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
+#include "AudioMixerTrace.h"
 #include "AudioModulation.h"
 #include "AudioModulationLogging.h"
 #include "AudioModulationProfileSerializer.h"
@@ -269,6 +270,13 @@ namespace AudioModulation
 		if (bRequestStop)
 		{
 			Status = EStatus::Stopped;
+			
+#if	UE_AUDIO_PROFILERTRACE_ENABLED
+			UE_TRACE_LOG(Audio, ModulatingSourceDeactivate, AudioChannel)
+				<< ModulatingSourceDeactivate.DeviceId(ModSystem->GetAudioDeviceId())
+				<< ModulatingSourceDeactivate.SourceId(GetId())
+				<< ModulatingSourceDeactivate.Timestamp(FPlatformTime::Cycles64());
+#endif
 		}
 	}
 } // namespace AudioModulation

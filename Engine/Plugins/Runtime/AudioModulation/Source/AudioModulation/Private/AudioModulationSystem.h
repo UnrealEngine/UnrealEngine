@@ -60,6 +60,13 @@ namespace AudioModulation
 	};
 } // namespace AudioModulation
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN_EXTERN(Audio, ModulatingSourceDeactivate)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint32, SourceId)
+	UE_TRACE_EVENT_FIELD(double, Timestamp)
+UE_TRACE_EVENT_END()
+#endif
 
 #if WITH_AUDIOMODULATION
 namespace AudioModulation
