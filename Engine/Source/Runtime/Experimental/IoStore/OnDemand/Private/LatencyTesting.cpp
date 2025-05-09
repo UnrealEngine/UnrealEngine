@@ -48,7 +48,7 @@ void LatencyTest(FAnsiStringView InUrl, FAnsiStringView InPath, uint32 TimeOutMs
 				if (Status.GetId() == FTicketStatus::EId::Error)
 				{
 					FTicketStatus::FError Error = Status.GetError();
-					UE_LOGFMT(LogIas, Warning, "LatencyTest Error: {Url} {ErrorReason} ({ErrorCode})", ConnectionDesc, Error.Reason, Error.Code);
+					UE_LOGFMT(LogIas, Warning, "LatencyTest Error: 'HEAD {Url}{Path}' {ErrorReason} ({ErrorCode})", InUrl, AnsiPath, Error.Reason, Error.Code);
 					return;
 				}
 				else if (Status.GetId() != FTicketStatus::EId::Response)
@@ -65,7 +65,7 @@ void LatencyTest(FAnsiStringView InUrl, FAnsiStringView InPath, uint32 TimeOutMs
 				}
 				else
 				{
-					UE_LOGFMT(LogIas, Warning, "LatencyTest Failed: {Url} HTTP response ({ResponseCode})", ConnectionDesc, Response.GetStatusCode());
+					UE_LOGFMT(LogIas, Warning, "LatencyTest Failed: 'HEAD {Url}{Path}' HTTP response ({ResponseCode})", InUrl, AnsiPath, Response.GetStatusCode());
 				}
 			});
 
