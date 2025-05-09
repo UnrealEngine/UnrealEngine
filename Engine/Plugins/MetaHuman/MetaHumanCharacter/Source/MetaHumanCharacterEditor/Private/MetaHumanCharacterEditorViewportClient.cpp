@@ -208,6 +208,11 @@ void FMetaHumanCharacterViewportClient::SetAutoFocusToSelectedFrame(EMetaHumanCh
 	}
 }
 
+void FMetaHumanCharacterViewportClient::RescheduleFocus()
+{
+	bIsViewportFramed = false;
+}
+
 void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate)
 {
 	if (UMetaHumanCharacter* Character = WeakCharacter.Get())

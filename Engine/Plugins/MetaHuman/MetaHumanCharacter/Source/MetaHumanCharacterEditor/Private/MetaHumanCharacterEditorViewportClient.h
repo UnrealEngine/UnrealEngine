@@ -37,6 +37,7 @@ public:
 
 	void FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
 	void SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
+	void RescheduleFocus();
 
 	void ChangeRenderQuality(EMetaHumanCharacterRenderingQuality InRenderQuality);
 

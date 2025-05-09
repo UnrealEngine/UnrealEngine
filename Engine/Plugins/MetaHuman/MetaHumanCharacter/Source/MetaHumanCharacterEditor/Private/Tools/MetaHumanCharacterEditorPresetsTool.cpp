@@ -4,6 +4,7 @@
 
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
 #include "ObjectTools.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
@@ -165,6 +166,13 @@ void UMetaHumanCharacterEditorPresetsTool::ApplyPresetCharacter(TNotNull<UMetaHu
 
 	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	Subsystem->InitializeFromPreset(Character, InPresetCharacter);
+
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	if (MetaHumanCharacterViewportClient)
+	{
+		MetaHumanCharacterViewportClient->RescheduleFocus();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
