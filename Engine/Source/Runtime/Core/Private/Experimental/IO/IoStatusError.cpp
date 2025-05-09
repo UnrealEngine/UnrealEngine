@@ -14,13 +14,8 @@ namespace UE::UnifiedError::IoStore
 		FString ErrorMessage;
 		mutable FUtf8String CachedErrorName;
 		static const FText GenericErrorFormatString;
-	public:
-		FIoStoreErrorDetails(const FStringView& InErrorMessage)
-		{
-			ErrorMessage = InErrorMessage;
-		}
 
-		virtual const FUtf8String& GetErrorName(const FError& Error) const final
+		const FUtf8String& GetErrorName(const FError& Error) const
 		{
 			if (CachedErrorName.IsEmpty() && (ErrorMessage[0] != TEXT('\0')))
 			{
@@ -28,15 +23,22 @@ namespace UE::UnifiedError::IoStore
 			}
 			return CachedErrorName;
 		}
-		virtual const FText GetErrorFormatString(const FError& Error) const final
+
+	public:
+		FIoStoreErrorDetails(const FStringView& InErrorMessage)
+		{
+			ErrorMessage = InErrorMessage;
+		}
+		
+		virtual const FText GetErrorFormatString(const FError& Error) const final override
 		{
 			return GenericErrorFormatString;
 		}
 
 		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
 		{
-			OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCodeString"), CachedErrorName);
-			OutProperties.AddProperty(UTF8TEXTVIEW("ModuleIdString"), UE::UnifiedError::IoStore::StaticModuleId);
+			OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCodeString"), GetErrorName(Error));
+			OutProperties.AddProperty(UTF8TEXTVIEW("ModuleIdString"), UE::UnifiedError::IoStore::StaticModuleName);
 			OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCode"), Error.GetErrorCode());
 			OutProperties.AddProperty(UTF8TEXTVIEW("ModuleId"), Error.GetModuleId());
 			OutProperties.AddProperty(UTF8TEXTVIEW("IoStoreErrorMessage"), ErrorMessage);

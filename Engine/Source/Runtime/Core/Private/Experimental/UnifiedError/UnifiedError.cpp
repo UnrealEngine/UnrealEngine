@@ -368,8 +368,8 @@ FString LexToString(const UE::UnifiedError::FError& Error)
 {
 	
 	// TODO: daniel, switch to using structured logging output in the future instead of this
-	return FString::Printf(TEXT("%s:%s - %s"), 
-		UTF8_TO_TCHAR(*Error.GetModuleIdString()),
-		UTF8_TO_TCHAR(*Error.GetErrorCodeString()),
+	return FString::Printf(TEXT("%hs:%hs - %s"),
+		*Error.GetModuleIdString(),
+		*Error.GetErrorCodeString(),
 		*Error.GetErrorMessage().ToString());
 }
