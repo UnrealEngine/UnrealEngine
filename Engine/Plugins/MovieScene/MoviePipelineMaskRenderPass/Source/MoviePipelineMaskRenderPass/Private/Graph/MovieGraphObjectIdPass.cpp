@@ -255,8 +255,9 @@ void FMovieGraphObjectIdPass::Render(const FMovieGraphTraversalContext& InFrameT
 {
 	FMovieGraphDeferredPass::Render(InFrameTraversalContext, InTimeData);
 	
-	const UMovieGraphObjectIdNode* ObjectIdNode = Cast<UMovieGraphObjectIdNode>(LayerData.RenderPassNode);
-	check(ObjectIdNode);
+
+	UMovieGraphObjectIdNode* ParentNode = Cast<UMovieGraphObjectIdNode>(GetParentNode(InTimeData.EvaluatedConfig));
+	check(ParentNode);
 	
 	UE::MoviePipeline::FObjectIdAccelerationData* AccelData = GetAccelerationData(LayerData.BranchName);
 	check(AccelData);
@@ -265,7 +266,7 @@ void FMovieGraphObjectIdPass::Render(const FMovieGraphTraversalContext& InFrameT
 	// before the render starts. Render property changes made during the frame (via modifiers) will invalidate the HitProxy IDs in the global array,
 	// and those invalidations happen only once Render() is called (thus we need to wait until after Render() before updating the cache to
 	// get the new IDs).
-	UpdateManifestAccelerationData(*AccelData, ObjectIdNode->IdType);
+	UpdateManifestAccelerationData(*AccelData, ParentNode->IdType);
 }
 
 TSharedRef<MoviePipeline::IMoviePipelineAccumulationArgs> FMovieGraphObjectIdPass::GetOrCreateAccumulator(TObjectPtr<UMovieGraphDefaultRenderer> InGraphRenderer, const UE::MovieGraph::FMovieGraphSampleState& InSampleState) const
