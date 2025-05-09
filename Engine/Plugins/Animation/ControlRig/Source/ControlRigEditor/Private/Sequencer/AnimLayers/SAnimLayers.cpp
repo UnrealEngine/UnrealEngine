@@ -687,7 +687,7 @@ public:
 						.ToolTipText(LOCTEXT("AnimLayerKeyTooltip", "Key selected controls or all controls if none selected"))
 						[
 							SNew(SImage)
-								.Image(FAppStyle::GetBrush("Sequencer.AddKey.Details"))
+								.Image(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.KeyAdd").GetIcon())
 								.ColorAndOpacity(FSlateColor::UseForeground())
 						]
 				]
@@ -708,7 +708,7 @@ public:
 						.ToolTipText(LOCTEXT("AnimLayerPassthroughTooltip", "Set Default Pose(Base), Zero Key(Additive) or Passthrough(Override) key"))
 						[
 							SNew(SImage)
-								.Image(FAppStyle::GetBrush("Sequencer.AddKey.Details"))
+								.Image(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.KeySpecial").GetIcon())
 								.ColorAndOpacity(FSlateColor::UseForeground())
 						]
 				];
