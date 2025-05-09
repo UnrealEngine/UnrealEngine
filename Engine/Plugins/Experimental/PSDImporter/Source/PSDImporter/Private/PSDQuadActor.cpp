@@ -154,6 +154,7 @@ void APSDQuadActor::UpdateQuadSeparationDistances()
 
 void APSDQuadActor::OnAdjustForViewDistanceChanged()
 {
+	UpdateQuadSeparationDistances();
 	UpdateQuadSizeForViewDistance();
 }
 
@@ -161,8 +162,8 @@ void APSDQuadActor::UpdateQuadSizeForViewDistance()
 {
 	for (APSDQuadMeshActor* MeshActor : GetQuadMeshes())
 	{
-		MeshActor->ResetQuadPosition();
 		MeshActor->ResetQuadSize();
+		MeshActor->ResetQuadPosition();
 	}
 }
 
