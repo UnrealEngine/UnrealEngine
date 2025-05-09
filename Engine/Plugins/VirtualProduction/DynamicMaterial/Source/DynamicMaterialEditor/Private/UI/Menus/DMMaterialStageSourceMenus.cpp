@@ -1464,18 +1464,6 @@ void FDMMaterialStageSourceMenus::CreateChangeMaterialStageSource(FToolMenuSecti
 
 	const TArray<TStrongObjectPtr<UClass>>& Gradients = UDMMaterialStageGradient::GetAvailableGradients();
 
-	InSection.AddMenuEntry("SolidColor",
-		LOCTEXT("ChangeSourceColorRGB", "Solid Color"),
-		LOCTEXT("ChangeSourceColorRGBTooltip", "Change the source of this stage to a Solid Color."),
-		GetDefault<UDMMaterialValueFloat3RGB>()->GetComponentIcon(),
-		FUIAction(
-			FExecuteAction::CreateStatic(
-				&ChangeSourceToSolidColorRGBFromContext,
-				MenuContext
-			)
-		)
-	);
-
 	InSection.AddMenuEntry("TextureSample",
 		LOCTEXT("TextureSample", "Texture"),
 		LOCTEXT("ChangeSourceTextureSampleTooltip", "Change the source of this stage to a texture."),
@@ -1483,6 +1471,18 @@ void FDMMaterialStageSourceMenus::CreateChangeMaterialStageSource(FToolMenuSecti
 		FUIAction(
 			FExecuteAction::CreateStatic(
 				&ChangeSourceToTextureSampleFromContext,
+				MenuContext
+			)
+		)
+	);
+
+	InSection.AddMenuEntry("SolidColor",
+		LOCTEXT("ChangeSourceColorRGB", "Solid Color"),
+		LOCTEXT("ChangeSourceColorRGBTooltip", "Change the source of this stage to a Solid Color."),
+		GetDefault<UDMMaterialValueFloat3RGB>()->GetComponentIcon(),
+		FUIAction(
+			FExecuteAction::CreateStatic(
+				&ChangeSourceToSolidColorRGBFromContext,
 				MenuContext
 			)
 		)

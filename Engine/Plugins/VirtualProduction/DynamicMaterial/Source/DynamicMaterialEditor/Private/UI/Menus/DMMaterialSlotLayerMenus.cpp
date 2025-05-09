@@ -169,20 +169,6 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(FToolMenuSection& InSection)
 	}
 
 	InSection.AddMenuEntry(
-		TEXT("SolidColor"),
-		LOCTEXT("AddColor", "Solid Color"),
-		LOCTEXT("AddColorTooltip", "Add a new Material Layer with a solid RGB color."),
-		GetDefault<UDMMaterialValueFloat3RGB>()->GetComponentIcon(),
-		FUIAction(FExecuteAction::CreateWeakLambda(
-			Slot,
-			[Slot]
-			{
-				UDMMaterialSlotFunctionLibrary::AddNewLayer_NewLocalValue(Slot, EDMValueType::VT_Float3_RGB);
-			}
-				))
-	);
-
-	InSection.AddMenuEntry(
 		TEXT("Texture"),
 		LOCTEXT("AddTextureSample", "Texture"),
 		LOCTEXT("AddTextureSampleTooltip", "Add a Material Stage based on a Texture."),
@@ -194,6 +180,20 @@ void FDMMaterialSlotLayerMenus::AddAddLayerSection(FToolMenuSection& InSection)
 				UDMMaterialSlotFunctionLibrary::AddNewLayer_Expression(Slot, ExpressionClass);
 			}
 		))
+	);
+
+	InSection.AddMenuEntry(
+		TEXT("SolidColor"),
+		LOCTEXT("AddColor", "Solid Color"),
+		LOCTEXT("AddColorTooltip", "Add a new Material Layer with a solid RGB color."),
+		GetDefault<UDMMaterialValueFloat3RGB>()->GetComponentIcon(),
+		FUIAction(FExecuteAction::CreateWeakLambda(
+			Slot,
+			[Slot]
+			{
+				UDMMaterialSlotFunctionLibrary::AddNewLayer_NewLocalValue(Slot, EDMValueType::VT_Float3_RGB);
+			}
+				))
 	);
 
 	InSection.AddMenuEntry(
