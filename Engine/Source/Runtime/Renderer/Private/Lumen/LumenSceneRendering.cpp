@@ -2620,6 +2620,10 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				SharedView->CachedViewUniformShaderParameters->NormalOverrideParameter = Views[0].CachedViewUniformShaderParameters->NormalOverrideParameter;
 				SharedView->CachedViewUniformShaderParameters->GameTime = Views[0].CachedViewUniformShaderParameters->GameTime;
 				SharedView->CachedViewUniformShaderParameters->RealTime = Views[0].CachedViewUniformShaderParameters->RealTime;
+				SharedView->CachedViewUniformShaderParameters->StateFrameIndex = Views[0].CachedViewUniformShaderParameters->StateFrameIndex;
+				SharedView->CachedViewUniformShaderParameters->StateFrameIndexMod8 = Views[0].CachedViewUniformShaderParameters->StateFrameIndexMod8;
+				SharedView->CachedViewUniformShaderParameters->GeneralPurposeTweak = Views[0].CachedViewUniformShaderParameters->GeneralPurposeTweak;
+				SharedView->CachedViewUniformShaderParameters->GeneralPurposeTweak2 = Views[0].CachedViewUniformShaderParameters->GeneralPurposeTweak2;
 
 				// More textures and parameters needed by Substrate
 				SharedView->CachedViewUniformShaderParameters->bShadingEnergyConservation	= Views[0].CachedViewUniformShaderParameters->bShadingEnergyConservation;
@@ -2680,7 +2684,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			SetupSceneTextureUniformParameters(GraphBuilder, &GetActiveSceneTextures(), Scene->GetFeatureLevel(), /*SceneTextureSetupMode*/ ESceneTextureSetupMode::None, PassUniformParameters->SceneTextures);
 			PassUniformParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, Views[0]));
 			PassUniformParameters->CachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
-			PassUniformParameters->GeneralPurposeTweak = Views[0].CachedViewUniformShaderParameters->GeneralPurposeTweak;
 
 			{
 				uint32 NumPages = 0;
