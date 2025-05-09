@@ -298,10 +298,7 @@ bool UPCGWorldRayHitData::SamplePoint(const FTransform& InTransform, const FBox&
 
 	// Todo: consider prebuilding this
 	const FCollisionObjectQueryParams ObjectQueryParams(QueryParams.CollisionChannel);
-	FCollisionQueryParams CollisionQueryParams; // TODO: apply properties from the settings when/if they exist
-	CollisionQueryParams.bTraceComplex = QueryParams.bTraceComplex;
-	CollisionQueryParams.bReturnPhysicalMaterial = QueryParams.bGetReferenceToPhysicalMaterial;
-	CollisionQueryParams.bReturnFaceIndex = QueryParams.bGetFaceIndex || QueryParams.bGetUVCoords;
+	const FCollisionQueryParams CollisionQueryParams = FPCGWorldRaycastQueryParams::ConvertPCGRaycastQueryToCollisionQuery(QueryParams); // TODO: apply properties from the settings when/if they exist
 
 	FVector RayOrigin = InTransform.GetLocation() - ((InTransform.GetLocation() - QueryParams.RayOrigin) | QueryParams.RayDirection) * QueryParams.RayDirection;
 	FVector RayEnd = RayOrigin + QueryParams.RayDirection * QueryParams.RayLength;

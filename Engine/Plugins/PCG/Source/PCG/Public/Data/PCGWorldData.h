@@ -7,6 +7,7 @@
 #include "PCGSurfaceData.h"
 #include "Helpers/PCGWorldQueryHelpers.h"
 
+#include "CollisionQueryParams.h"
 #include "Engine/EngineTypes.h"
 #include "UObject/ObjectKey.h"
 
@@ -210,6 +211,23 @@ struct FPCGWorldRaycastQueryParams : public FPCGWorldCommonQueryParams
 	/** This UV Channel will be selected when retrieving UV Coordinates from a raycast query. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data|Attributes", meta = (PCG_Overridable, EditCondition = "bTraceComplex && bGetUVCoords", EditConditionHides, DisplayAfter = "bGetUVCoords"))
 	int32 UVChannel = 0;
+
+	// Helper function to ensure cohesive conversion of FPCGWorldRaycastQueryParams->FCollisionQueryParams.
+	static FCollisionQueryParams ConvertPCGRaycastQueryToCollisionQuery(const FPCGWorldRaycastQueryParams& InParams)
+	{
+		FCollisionQueryParams Params;
+		Params.bTraceComplex = InParams.bTraceComplex;
+		Params.bReturnPhysicalMaterial = InParams.bGetReferenceToPhysicalMaterial;
+		// We need the face index to calculate UVs, Render Material, and Mesh information.
+		Params.bReturnFaceIndex =
+			InParams.bGetFaceIndex
+			|| InParams.bGetUVCoords
+			|| InParams.bGetSectionIndex
+			|| InParams.bGetRenderMaterialIndex
+			|| InParams.bGetReferenceToRenderMaterial;
+
+		return Params;
+	}
 };
 
 template<>
