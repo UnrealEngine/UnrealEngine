@@ -123,6 +123,8 @@ struct FMetaHumanCharacterEditorBuild
 	 */
 	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion();
 
+	METAHUMANCHARACTEREDITOR_API static bool MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*> InAsset);
+
 	/**
 	 * Helper to set the latest MetaHuman Asset Version used in the plugin
 	 */

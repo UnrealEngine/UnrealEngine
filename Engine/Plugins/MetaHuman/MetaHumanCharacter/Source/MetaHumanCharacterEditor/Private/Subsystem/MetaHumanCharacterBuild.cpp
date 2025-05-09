@@ -401,30 +401,31 @@ namespace UE::MetaHuman::Build
 	// Check if the pipeline is about to overwrite pre 5.6 MH Common assets in the given 
 	static bool ShouldWriteInTargetFolders(const FString& InRootPath, const FString& InCommonAssetsPath)
 	{
+		FString PathToMHCommonSkeleton = TEXT("/Game/MetaHumans/Common/Female/Medium/NormalWeight/Body/metahuman_base_skel.metahuman_base_skel");
+		const UObject* CommonSkeletonAsset = LoadObject<UObject>(nullptr, *PathToMHCommonSkeleton);
+		if (!CommonSkeletonAsset)
+		{
+			return true;
+		}
+		
+		if (FMetaHumanCharacterEditorBuild::MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*>(CommonSkeletonAsset)))
+		{
+			return true;
+		}
+		
 		// Get all MetaHumans installed in the target folders
-		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(InRootPath, InCommonAssetsPath);
+		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FMetaHumanProjectUtilities::GetInstalledMetaHumans();
 		if (!DefaultInstalledMetaHumans.IsEmpty())
 		{
-			const FName VersionTag("MHAssetVersion");
-			const FMetaHumanAssetVersion CurrentMetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion();
-
 			// Find any pre 5.6 MHs
 			TArray<FInstalledMetaHuman> OldMetaHumans;
 			for (const FInstalledMetaHuman& InstalledMH : DefaultInstalledMetaHumans)
 			{
 				if (const UObject* Asset = LoadObject<UObject>(nullptr, *InstalledMH.GetRootAsset(), nullptr, LOAD_Quiet | LOAD_EditorOnly))
 				{
-					if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
+					if (!FMetaHumanCharacterEditorBuild::MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*>(Asset)))
 					{
-						if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
-						{
-							FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
-							if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
-							{
-								OldMetaHumans.Add(InstalledMH);
-							}
-
-						}
+						OldMetaHumans.Add(InstalledMH);
 					}
 				}
 			}
@@ -672,6 +673,25 @@ void FMetaHumanCharacterEditorBuild::CollectDependencies(const TArray<UObject*>&
 UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion()
 {
 	return UE::MetaHuman::FMetaHumanAssetVersion(FEngineVersion::Current().GetMajor(), FEngineVersion::Current().GetMinor());
+}
+
+bool FMetaHumanCharacterEditorBuild::MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*> InAsset)
+{
+	const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanAssetVersion = GetMetaHumanAssetVersion();
+	const FName VersionTag("MHAssetVersion");
+	if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(InAsset))
+	{
+		if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
+		{
+			UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
+			if (AssetMetaHumanVersion >= CurrentMetaHumanAssetVersion)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 void FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(TNotNull<UObject*> InObject)
