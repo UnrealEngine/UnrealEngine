@@ -95,7 +95,11 @@ namespace MegaLights
 
 	bool UseWaveOps(EShaderPlatform ShaderPlatform);
 	int32 GetDebugMode(EMegaLightsInput Input);
-	int32 GetVolumeDebugMode();
 
 	void ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment);
 };
+
+namespace MegaLightsVolume
+{
+	int32 GetDebugMode();
+}

@@ -298,13 +298,6 @@ static TAutoConsoleVariable<float> CVarMegaLightsVolumeMinSampleWeight(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsVolumeStochasticSampleInterpolation(
-	TEXT("r.MegaLights.Volume.StochasticSampleInterpolation"),
-	1,
-	TEXT("Whether to approximate bilinear filtering using stochastic interpolation during shading. Makes shading pass faster, but may introduce a bit of noise."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeLightFunctions(
 	TEXT("r.MegaLights.Volume.LightFunctions"),
 	1,
@@ -444,11 +437,6 @@ namespace MegaLights
 		return CVarMegaLightsVolume.GetValueOnRenderThread() != 0;
 	}
 
-	bool VolumeUsesLightFunction()
-	{
-		return CVarMegaLightsVolumeLightFunctions.GetValueOnRenderThread() != 0;
-	}
-
 	bool IsUsingLightFunctions(const FSceneViewFamily& ViewFamily)
 	{
 		return IsEnabled(ViewFamily) && CVarMegaLightsLightFunctions.GetValueOnRenderThread() != 0;
@@ -516,11 +504,6 @@ namespace MegaLights
 		};
 	}
 
-	uint32 GetVolumeDownsampleFactor()
-	{
-		return FMath::Clamp(CVarMegaLightsVolumeDownsampleFactor.GetValueOnAnyThread(), 1, 2);
-	}
-
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d)
 	{
 		if (NumSamplesPerPixel1d >= 16)
@@ -559,11 +542,6 @@ namespace MegaLights
 		}
 	}
 
-	FIntVector GetNumSamplesPerVoxel3d()
-	{
-		return GetNumSamplesPerVoxel3d(CVarMegaLightsVolumeNumSamplesPerVoxel.GetValueOnAnyThread());
-	}
-
 	int32 GetDebugMode(EMegaLightsInput InputType)
 	{
 		if (CVarMegaLightsVolumeDebug.GetValueOnRenderThread() != 0)
@@ -576,11 +554,6 @@ namespace MegaLights
 			case EMegaLightsInput::HairStrands: return CVarMegaLightsDebugHairStrands.GetValueOnRenderThread();
 		};
 		return 0;
-	}
-
-	int32 GetVolumeDebugMode()
-	{
-		return CVarMegaLightsVolumeDebug.GetValueOnRenderThread();
 	}
 	
 	bool SupportsGuideByHistory(EMegaLightsInput InputType)
@@ -755,12 +728,35 @@ namespace MegaLights
 	{
 		return GetGuideByHistoryHiddenRatio(CVarMegaLightsGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
 	}
-
-	float GetVolumeGuideByHistoryHiddenRatio()
-	{
-		return GetGuideByHistoryHiddenRatio(CVarMegaLightsVolumeGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
-	}
 };
+
+namespace MegaLightsVolume
+{
+	uint32 GetDownsampleFactor()
+	{
+		return FMath::Clamp(CVarMegaLightsVolumeDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+	}
+
+	FIntVector GetNumSamplesPerVoxel3d()
+	{
+		return MegaLights::GetNumSamplesPerVoxel3d(CVarMegaLightsVolumeNumSamplesPerVoxel.GetValueOnAnyThread());
+	}
+
+	bool UsesLightFunction()
+	{
+		return CVarMegaLightsVolumeLightFunctions.GetValueOnRenderThread() != 0;
+	}
+
+	float GetGuideByHistoryHiddenRatio()
+	{
+		return MegaLights::GetGuideByHistoryHiddenRatio(CVarMegaLightsVolumeGuideByHistoryVisibleSamplePercentage.GetValueOnRenderThread());
+	}
+
+	int32 GetDebugMode()
+	{
+		return CVarMegaLightsVolumeDebug.GetValueOnRenderThread();
+	}
+}
 
 class FTileClassificationCS : public FGlobalShader
 {
@@ -1637,10 +1633,10 @@ static void InternalRenderMegaLights(
 		}
 
 		const bool bDebug = MegaLights::GetDebugMode(InputType) != 0;
-		const bool bVolumeDebug = MegaLights::GetVolumeDebugMode() != 0;
+		const bool bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
 
 		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
-		const FIntVector NumSamplesPerVoxel3d = MegaLights::GetNumSamplesPerVoxel3d();
+		const FIntVector NumSamplesPerVoxel3d = MegaLightsVolume::GetNumSamplesPerVoxel3d();
 
 		const uint32 DownsampleFactor = MegaLights::GetDownsampleFactor(InputType);
 		const FIntPoint DownsampledViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
@@ -1679,7 +1675,7 @@ static void InternalRenderMegaLights(
 			SetupVolumetricFogGlobalData(View, VolumetricFogParamaters);
 		}
 
-		const uint32 VolumeDownsampleFactor = MegaLights::GetVolumeDownsampleFactor();
+		const uint32 VolumeDownsampleFactor = MegaLightsVolume::GetDownsampleFactor();
 		const FIntVector VolumeViewSize = VolumetricFogParamaters.ViewGridSizeInt;
 		const FIntVector VolumeBufferSize = VolumetricFogParamaters.ResourceGridSizeInt;
 		const FIntVector VolumeDownsampledBufferSize = FIntVector::DivideAndRoundUp(VolumetricFogParamaters.ResourceGridSizeInt, VolumeDownsampleFactor);
@@ -1849,7 +1845,7 @@ static void InternalRenderMegaLights(
 			MegaLightsParameters.VolumeInverseSquaredLightDistanceBiasScale = GInverseSquaredLightDistanceBiasScale;
 			MegaLightsParameters.VolumeFrameJitterOffset = VolumetricFogTemporalRandom(View.Family->FrameNumber);
 			MegaLightsParameters.UseHZBOcclusionTest = CVarMegaLightsVolumeHZBOcclusionTest.GetValueOnRenderThread();
-			MegaLightsParameters.VolumeDebugMode = MegaLights::GetVolumeDebugMode();
+			MegaLightsParameters.VolumeDebugMode = MegaLightsVolume::GetDebugMode();
 			MegaLightsParameters.VolumeDebugSliceIndex = CVarMegaLightsVolumeDebugSliceIndex.GetValueOnRenderThread();
 
 			// screen traces use ClosestHZB, volume sampling/shading uses FurthestHZB
@@ -2077,12 +2073,12 @@ static void InternalRenderMegaLights(
 				PassParameters->RWVolumeLightSamples = GraphBuilder.CreateUAV(VolumeLightSamples);
 				PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryVolumeVisibleLightHashViewSizeInTiles;
 				PassParameters->VolumeVisibleLightHashTileSize = VolumeVisibleLightHashTileSize;
-				PassParameters->VolumeGuideByHistoryHiddenRatio = MegaLights::GetVolumeGuideByHistoryHiddenRatio();
+				PassParameters->VolumeGuideByHistoryHiddenRatio = MegaLightsVolume::GetGuideByHistoryHiddenRatio();
 
 				FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
 				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FLightSoftFading>(GetVolumetricFogLightSoftFading() > 0.0f);
-				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FUseLightFunctionAtlas>(bUseLightFunctionAtlas && MegaLights::VolumeUsesLightFunction());
+				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FUseLightFunctionAtlas>(bUseLightFunctionAtlas && MegaLightsVolume::UsesLightFunction());
 				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FGuideByHistory>(VolumeVisibleLightHashHistory != nullptr);
 				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FDebugMode>(bVolumeDebug);
 
@@ -2301,7 +2297,7 @@ static void InternalRenderMegaLights(
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDownsampleFactor>(VolumeDownsampleFactor);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(GetVolumetricFogLightSoftFading() > 0.0f);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FUseLightFunctionAtlas >(bUseLightFunctionAtlas && MegaLights::VolumeUsesLightFunction());
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FUseLightFunctionAtlas >(bUseLightFunctionAtlas && MegaLightsVolume::UsesLightFunction());
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDebugMode>(bVolumeDebug);
 			auto ComputeShader = View.ShaderMap->GetShader<FVolumeShadeLightSamplesCS>(PermutationVector);
 
