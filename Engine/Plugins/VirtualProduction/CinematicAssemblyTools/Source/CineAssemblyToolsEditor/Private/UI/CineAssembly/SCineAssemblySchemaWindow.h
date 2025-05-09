@@ -117,7 +117,6 @@ public:
 	/** Searches the asset registry for a Cine Assembly Schema matching the input ID and updates the UI */
 	void FindSchema(FGuid SchemaID);
 
-
 private:
 	/** Constructs the main UI for the widget */
 	TSharedRef<SWidget> BuildUI();
@@ -142,6 +141,12 @@ private:
 
 	/** Creates the content for the Details and Data tabs (metadata properties are only shown in the Data tab) */
 	TSharedRef<SWidget> MakeDetailsWidget(bool bShowMetadata);
+
+	/** Returns true if a schema already exists with the input name */
+	bool DoesSchemaExistWithName(const FString& SchemaName) const;
+
+	/** Validates the user input text for the schema name */
+	bool ValidateSchemaName(const FText& InText, FText& OutErrorMessage) const;
 
 	/** Filter used by the Details Views to determine which schema properties to display */
 	bool IsPropertyVisible(const FPropertyAndParent& PropertyAndParent, bool bShowMetadata);

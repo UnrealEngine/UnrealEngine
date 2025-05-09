@@ -11,6 +11,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IStructureDetailsView.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "PropertyEditorDelegates.h"
@@ -200,6 +201,33 @@ FString SCineAssemblySchemaWindow::GetSchemaName()
 	return TEXT("CineAssemblySchema");
 }
 
+
+bool SCineAssemblySchemaWindow::DoesSchemaExistWithName(const FString& SchemaName) const
+{
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	TArray<FAssetData> SchemaAssets;
+	AssetRegistryModule.Get().GetAssetsByClass(UCineAssemblySchema::StaticClass()->GetClassPathName(), SchemaAssets);
+
+	return Algo::ContainsBy(SchemaAssets, *SchemaName, &FAssetData::AssetName);
+}
+
+bool SCineAssemblySchemaWindow::ValidateSchemaName(const FText& InText, FText& OutErrorMessage) const
+{
+	if (InText.IsEmpty())
+	{
+		OutErrorMessage = LOCTEXT("EmptyNameErrorMessage", "Please provide a name for the schema");
+		return false;
+	}
+
+	if (DoesSchemaExistWithName(InText.ToString()))
+	{
+		OutErrorMessage = LOCTEXT("DuplicateNameErrorMessage", "A schema with that name already exists");
+		return false;
+	}
+
+	return FName::IsValidXName(InText.ToString(), INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS, &OutErrorMessage);
+}
+
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 {
 	return SNew(SBorder)
@@ -294,6 +322,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 									{ 
 										return FText::FromString(SchemaToConfigure->SchemaName); 
 									})
+								.OnVerifyTextChanged(this, &SCineAssemblySchemaWindow::ValidateSchemaName)
 								.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 									{
 										if (SchemaToConfigure->SchemaName != InText.ToString())
@@ -330,7 +359,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeButtonsPanel()
 					.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 					[
 						SNew(SButton)
-							.Text(LOCTEXT("CreateAssetButton", "Create Asset"))
+							.Text(LOCTEXT("CreateAssetButton", "Create Schema"))
 							.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 							.HAlign(HAlign_Center)
 							.OnClicked(this, &SCineAssemblySchemaWindow::OnCreateAssetClicked)
@@ -1250,6 +1279,16 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 
 FReply SCineAssemblySchemaWindow::OnCreateAssetClicked()
 {
+	// Prevent the user from finishing creating the schema if there are still assets in the list view that have not been placed in the content hierarchy
+	if (AssetListItems.Num() > 0)
+	{
+		const FText DialogMessage = LOCTEXT("RemainingAssetDialog", "The Content Hierarchy tab contains named subsequences that have not yet been placed in the folder tree. "
+			"Please drag and drop the remaining subsequences, or delete them from the asset list if they are not needed.");
+		FMessageDialog::Open(EAppMsgType::Ok, DialogMessage);
+
+		return FReply::Unhandled();
+	}
+
 	UCineAssemblySchemaFactory::CreateConfiguredSchema(SchemaToConfigure.Get(), CreateAssetPath);
 
 	TSharedPtr<SWindow> ContainingWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());

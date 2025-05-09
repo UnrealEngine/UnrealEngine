@@ -2,6 +2,8 @@
 
 #include "CineAssemblySchemaCustomization.h"
 
+#include "Algo/Contains.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "CineAssemblySchema.h"
 #include "DetailLayoutBuilder.h"
 #include "PropertyCustomizationHelpers.h"
@@ -38,6 +40,15 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 	IDetailPropertyRow& DefaultAssemblyNamePropertyRow = DefaultCategory.AddProperty(DefaultAssemblyNamePropertyHandle);
 
 	// Customize the widget for the SchemaName property to add additional validation on the user input text
+	FString ExistingSchemaName;
+	SchemaNamePropertyHandle->GetValue(ExistingSchemaName);
+
+	// If the key name is not yet set, assign it a unique default key name
+	if (ExistingSchemaName.IsEmpty())
+	{
+		SchemaNamePropertyHandle->SetValue(MakeUniqueSchemaName());
+	}
+
 	SchemaNamePropertyRow.CustomWidget()
 		.NameContent()
 		[
@@ -82,8 +93,44 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 		];
 }
 
+FString FCineAssemblySchemaCustomization::MakeUniqueSchemaName() const
+{
+	const FString BaseName = TEXT("NewCineAssemblySchema");
+	FString WorkingName = BaseName;
+
+	int32 IntSuffix = 1;
+	while (DoesSchemaExistWithName(WorkingName))
+	{
+		WorkingName = FString::Printf(TEXT("%s%d"), *BaseName, IntSuffix);
+		IntSuffix++;
+	}
+
+	return WorkingName;
+}
+
+bool FCineAssemblySchemaCustomization::DoesSchemaExistWithName(const FString& SchemaName) const
+{
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	TArray<FAssetData> SchemaAssets;
+	AssetRegistryModule.Get().GetAssetsByClass(UCineAssemblySchema::StaticClass()->GetClassPathName(), SchemaAssets);
+
+	return Algo::ContainsBy(SchemaAssets, *SchemaName, &FAssetData::AssetName);
+}
+
 bool FCineAssemblySchemaCustomization::ValidateSchemaName(const FText& InText, FText& OutErrorMessage) const
 {
+	if (InText.IsEmpty())
+	{
+		OutErrorMessage = LOCTEXT("EmptyNameErrorMessage", "Please provide a name for the schema");
+		return false;
+	}
+
+	if (DoesSchemaExistWithName(InText.ToString()))
+	{
+		OutErrorMessage = LOCTEXT("DuplicateNameErrorMessage", "A schema with that name already exists");
+		return false;
+	}
+
 	return FName::IsValidXName(InText.ToString(), INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS, &OutErrorMessage);
 }
 

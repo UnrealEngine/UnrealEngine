@@ -20,6 +20,12 @@ public:
 	//~ End IDetailCustomization interface */
 
 private:
+	/** Generate a unique schema name */
+	FString MakeUniqueSchemaName() const;
+
+	/** Returns true if a schema already exists with the input name */
+	bool DoesSchemaExistWithName(const FString& SchemaName) const;
+
 	/** Validates the user input text for the associated properties */
 	bool ValidateSchemaName(const FText& InText, FText& OutErrorMessage) const;
 	bool ValidateDefaultAssemblyName(const FText& InText, FText& OutErrorMessage) const;
