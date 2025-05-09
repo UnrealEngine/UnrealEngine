@@ -38,7 +38,7 @@ git clone --depth 1 --branch v$OCIO_VERSION https://github.com/AcademySoftwareFo
 
 cd $OCIO_LIB_NAME
 
-TOOLCHAIN_NAME=v24_clang-19.1.7-rockylinux8
+TOOLCHAIN_NAME=v25_clang-18.1.0-rockylinux8
 UE_TOOLCHAIN_LOCATION="$UE_ENGINE_DIR/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 CXX_FLAGS="-fvisibility=hidden -nostdinc++ -I$UE_THIRD_PARTY_DIR/Unix/LibCxx/include  -I$UE_THIRD_PARTY_DIR/Unix/LibCxx/include/c++/v1"
 LINKER_FLAGS="-nodefaultlibs -L$UE_THIRD_PARTY_DIR/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
