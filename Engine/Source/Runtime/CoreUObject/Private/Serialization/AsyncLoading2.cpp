@@ -7642,8 +7642,9 @@ UObject* FAsyncPackage2::EventDrivenIndexToObject(const FAsyncPackageHeaderData&
 	else if (Index.IsImport())
 	{
 		Result = ImportStore.FindOrGetImportObject(Header, Index);
-		UE_CLOG(!Result, LogStreaming, Warning, TEXT("Missing Dependency, missing %s import 0x%llX for package %s"),
+		UE_CLOG(!Result, LogStreaming, Warning, TEXT("Missing Dependency, missing %s import %s(0x%llX) for package %s"),
 			Index.IsScriptImport() ? TEXT("script") : TEXT("package"),
+			*GetFNameFromPackageObjectIndex(Index).ToString(),
 			Index.Value(),
 			*Desc.PackagePathToLoad.GetPackageFName().ToString());
 	}
