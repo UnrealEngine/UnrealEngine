@@ -430,3 +430,14 @@ void UE::SculptUtil::RecalculateROINormals(FDynamicMesh3* Mesh, TArray<std::atom
 }
 
 
+void UE::SculptUtil::RecalculateROINormalForTriangles(FDynamicMesh3* Mesh, TArray<int> Triangles, bool bIsOverlayElements)
+{
+	if (bIsOverlayElements)
+	{
+		FMeshNormals::RecomputeOverlayTriNormals(*Mesh, Triangles);
+	}
+	else
+	{
+		FMeshNormals::QuickComputeVertexNormalsForTriangles(*Mesh, Triangles);
+	}
+}

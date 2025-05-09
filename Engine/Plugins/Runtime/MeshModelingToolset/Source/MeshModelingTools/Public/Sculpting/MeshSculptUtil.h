@@ -84,6 +84,10 @@ namespace SculptUtil
 	 */
 	void RecalculateROINormals(FDynamicMesh3* Mesh, TArray<std::atomic<bool>>& ROIFlags, bool bIsOverlayElements);
 
-
+	/**
+	 * Recalculate either overlay normals or vertex normals for the given indices defined by a set of triangles
+	 * @param bIsOverlayElements if true, normals are computed on the overlay. Otherwise, they are computed as vertex normals
+	 */
+	void RecalculateROINormalForTriangles(FDynamicMesh3* Mesh, TArray<int> Triangles, bool bIsOverlayElements);
 
 /* end namespace UE::SculptUtil */  } }

@@ -1367,7 +1367,7 @@ void UMeshVertexPaintTool::OnTick(float DeltaTime)
 		bPendingPickColor = bPendingPickEraseColor = false;
 	}
 
-	auto ExecuteStampOperation = [this](const FRay& StampRay)
+	auto ExecuteStampOperation = [this](int StampIndex, const FRay& StampRay)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshVPaint_OnTick_InStroke);
 

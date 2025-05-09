@@ -428,6 +428,10 @@ protected:
 	TFunction<bool(int32, const FVector3d&, double MaxDist, FVector3d&, FVector3d&)> BaseMeshQueryFunc;
 
 	UE::Geometry::FDynamicMeshOctree3 Octree;
+	bool bOctreeUpdated = false;
+	TSharedPtr<UE::Geometry::FDynamicMeshOctree3::FTreeCutSet> CutTree;
+	UPROPERTY()
+	TObjectPtr<UPreviewGeometry> OctreeGeometry;
 
 	UE_API bool UpdateBrushPosition(const FRay& WorldRay);
 

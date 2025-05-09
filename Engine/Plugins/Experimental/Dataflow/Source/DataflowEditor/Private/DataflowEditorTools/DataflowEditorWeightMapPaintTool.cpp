@@ -1564,7 +1564,7 @@ void UDataflowEditorWeightMapPaintTool::OnTick(float DeltaTime)
 		bPendingPickWeight = false;
 	}
 
-	auto ExecuteStampOperation = [this](const FRay& StampRay)
+	auto ExecuteStampOperation = [this](int StampIndex, const FRay& StampRay)
 		{
 			SCOPE_CYCLE_COUNTER(WeightMapPaintTool_Tick_ApplyStampBlock);
 

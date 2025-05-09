@@ -39,7 +39,7 @@ namespace MeshSculptBaseLocals
 	const FString& StrokePointSetID(TEXT("StrokePointSet"));
 	const FString& StrokeLineSetID(TEXT("StrokeLineSet"));
 
-	static FAutoConsoleVariable EnableMouseTrail(TEXT("modeling.Sculpting.EnableMouseTrail"), 0.0f, TEXT("Enable visualizing the path the mouse takes while sculpting."));
+	static FAutoConsoleVariable EnableMouseTrail(TEXT("modeling.Sculpting.EnableMouseTrail"), false, TEXT("Enable visualizing the path the mouse takes while sculpting."));
 }
 
 void FBrushToolRadius::InitializeWorldSizeRange(TInterval<float> Range, bool bValidateWorldRadius)
@@ -164,14 +164,6 @@ void UMeshSculptToolBase::Setup()
 		[this](bool bOn) { UpdateTwoSidedSetting(bOn); });
 	ViewProperties->WatchProperty(ViewProperties->Image,
 		[this](UTexture2D* NewImage) { UpdateImageSetting(NewImage); });
-	
-	// Set up all the components we need to visualize things.
-	StrokeGeometry = NewObject<UPreviewGeometry>();
-	StrokeGeometry->CreateInWorld(TargetWorld, FTransform());
-
-	// These visualize the current spline edges that would be extracted
-	StrokeGeometry->AddPointSet(MeshSculptBaseLocals::StrokePointSetID);
-	StrokeGeometry->AddLineSet(MeshSculptBaseLocals::StrokeLineSetID);
 
 	// add input behavior to click-drag while holding hotkey to adjust brush size and strength
     {
@@ -379,6 +371,17 @@ void UMeshSculptToolBase::OnTick(float DeltaTime)
 			}
 		}
 
+		if (!StrokeGeometry)
+		{
+			// Set up all the components we need to visualize things.
+			StrokeGeometry = NewObject<UPreviewGeometry>();
+			StrokeGeometry->CreateInWorld(TargetWorld, FTransform());
+
+			// These visualize the current spline edges that would be extracted
+			StrokeGeometry->AddPointSet(MeshSculptBaseLocals::StrokePointSetID);
+			StrokeGeometry->AddLineSet(MeshSculptBaseLocals::StrokeLineSetID);
+		}
+
 		ULineSetComponent* LineSet = StrokeGeometry->FindLineSet(MeshSculptBaseLocals::StrokeLineSetID);
 		if (LineSet)
 		{
@@ -426,6 +429,22 @@ void UMeshSculptToolBase::OnTick(float DeltaTime)
 
 				FColor PointColor = FColor::Green;
 				PointSet->AddPoint(ProjectedPosition, PointColor, 6.0, 0.0);
+			}
+		}
+	}
+	else
+	{
+		if (StrokeGeometry)
+		{
+			ULineSetComponent* LineSet = StrokeGeometry->FindLineSet(MeshSculptBaseLocals::StrokeLineSetID);
+			if (LineSet)
+			{
+				LineSet->Clear();
+			}
+			UPointSetComponent* PointSet = StrokeGeometry->FindPointSet(MeshSculptBaseLocals::StrokePointSetID);
+			if (PointSet)
+			{
+				PointSet->Clear();
 			}
 		}
 	}
@@ -1029,11 +1048,18 @@ float UMeshSculptToolBase::GetStampTemporalFlowRate() const
 	return BrushProperties->FlowRate;
 }
 
-void UMeshSculptToolBase::ProcessPerTickStamps(TFunction<bool(const FRay& StampRay)> UpdateStampPosition, TFunction<void(const FRay& StampRay)> ExecuteStampOperation)
+void UMeshSculptToolBase::ProcessPerTickStamps(TFunction<bool(const FRay& StampRay)> UpdateStampPosition, TFunction<void(int StampIndex, const FRay& StampRay)> ExecuteStampOperation)
+{
+	ProcessPerTickStamps(UpdateStampPosition, [](int StampCount) {}, ExecuteStampOperation, [] {});
+}
+
+void UMeshSculptToolBase::ProcessPerTickStamps(TFunction<bool(const FRay& StampRay)> UpdateStampPosition, TFunction<void(int StampCount)> PreExecuteStampsOperation, TFunction<void(int StampIndex, const FRay& StampRay)> ExecuteStampOperation, TFunction<void()> PostExecuteStampsOperation)
 {
 	if (InStroke())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BaseSculptTool_Tick_ProcessPerTickStamps);
+		FDynamicMesh3* Mesh = GetSculptMesh();
+
 		// We save the active pressure here, so we can then override and fake it during the stamp application to generate interpolated pressures along the stroke.
 		TGuardValue<double> CachedActivePressure(ActivePressure, ActivePressure);
 
@@ -1051,18 +1077,23 @@ void UMeshSculptToolBase::ProcessPerTickStamps(TFunction<bool(const FRay& StampR
 
 		if (!PendingStampRays.IsEmpty())
 		{
-			for (const FStampRayData& StampRay : PendingStampRays)
+			PreExecuteStampsOperation(PendingStampRays.Num());
+			for (int Index = 0; Index < PendingStampRays.Num(); ++Index)
 			{
+				const FStampRayData& StampRay = PendingStampRays[Index];
+
 				ActivePressure = StampRay.Pressure;
 
 				UpdateStampPosition(StampRay.StampRay);
-				ExecuteStampOperation(StampRay.StampRay);
+				ExecuteStampOperation(Index, StampRay.StampRay);
 				StampsDuringStroke++;
 			}
+			PostExecuteStampsOperation();
 		}
 
 	}
 }
+
 
 
 void UMeshSculptToolBase::UpdateStampPendingState()

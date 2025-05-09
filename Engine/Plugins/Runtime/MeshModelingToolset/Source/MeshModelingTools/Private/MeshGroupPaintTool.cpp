@@ -1045,7 +1045,7 @@ void UMeshGroupPaintTool::OnTick(float DeltaTime)
 		bPendingPickGroup = bPendingToggleFreezeGroup = false;
 	}
 
-	auto ExecuteStampOperation = [this](const FRay& StampRay)
+	auto ExecuteStampOperation = [this](int StampIndex, const FRay& StampRay)
 		{
 			SCOPE_CYCLE_COUNTER(GroupPaintTool_Tick_ApplyStampBlock);
 

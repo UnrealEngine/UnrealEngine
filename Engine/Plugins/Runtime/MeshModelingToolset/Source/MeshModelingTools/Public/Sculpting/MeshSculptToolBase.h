@@ -546,9 +546,9 @@ protected:
 	double ActiveStrokePathArcLen = 0.0;
 	int LastFlowTimeStamp = 0;
 	int LastSpacingTimestamp = 0;
+	int StampsDuringStroke = 0;
 	UE_API virtual void ResetStrokeTime();
 	UE_API virtual void AccumulateStrokeTime(float DeltaTime);
-	int StampsDuringStroke = 0;
 
 	//
 	// Stamps
@@ -573,7 +573,8 @@ protected:
 	// Temporal Flow Rate defines the frequency of stamp placement. 1 is max rate, 0 is no stamps. Defaults to BrushProperties->FlowRate, but subclasses can re-use that setting for other things
 	UE_API virtual float GetStampTemporalFlowRate() const;
 
-	UE_API void ProcessPerTickStamps(TFunction<bool(const FRay& StampRay)> UpdateStampPosition, TFunction<void(const FRay& StampRay)> ExecuteStampOperation);
+	UE_API void ProcessPerTickStamps(TFunction<bool(const FRay& StampRay)> UpdateStampPosition, TFunction<void(int StampIndex, const FRay& StampRay)> ExecuteStampOperation);
+	UE_API void ProcessPerTickStamps(TFunction<bool(const FRay& StampRay)> UpdateStampPosition, TFunction<void(int StampCount )> PreExecuteStampsOperation, TFunction<void(int StampIndex, const FRay& StampRay)> ExecuteStampOperation, TFunction<void()> PostExecuteStampsOperation );
 
 	//
 	// Stamp ROI Plane is a plane used by some brush ops
