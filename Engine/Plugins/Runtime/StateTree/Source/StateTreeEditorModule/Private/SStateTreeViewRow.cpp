@@ -834,7 +834,10 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 void SStateTreeViewRow::MakeTransitionsWidget()
 {
 	SHorizontalBox* TransitionsContainerPtr = TransitionsContainer.Get();
-	check(TransitionsContainerPtr != nullptr)
+	if (TransitionsContainerPtr == nullptr)
+	{
+		return;
+	}
 
 	TransitionsContainerPtr->ClearChildren();
 
