@@ -14,15 +14,7 @@ class TAKETRACKRECORDERS_API UMovieSceneAnimationTrackRecorderEditorSettings : p
 {
 	GENERATED_BODY()
 public:
-	UMovieSceneAnimationTrackRecorderEditorSettings(const FObjectInitializer& ObjInit)
-		: Super(ObjInit)
-	, AnimationTrackName(NSLOCTEXT("UMovieSceneAnimationTrackRecorderSettings", "DefaultAnimationTrackName", "RecordedAnimation"))
-	, AnimationAssetName(TEXT("{actor}_{takeName}"))
-	, AnimationSubDirectory(TEXT("Animation"))
-	, bRemoveRootAnimation(true)
-	{
-		TimecodeBoneMethod.BoneMode = ETimecodeBoneMode::Root;
-	}
+	UMovieSceneAnimationTrackRecorderEditorSettings(const FObjectInitializer& ObjInit);
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
