@@ -312,6 +312,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeLightFunctions(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarMegaLightsVolumeMaxShadingWeight(
+	TEXT("r.MegaLights.Volume.MaxShadingWeight"),
+	20.0f,
+	TEXT("Clamps low-probability samples in order to reduce fireflies."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGuideByHistory(
 	TEXT("r.MegaLights.Volume.GuideByHistory"),
 	1,
@@ -1825,6 +1832,7 @@ static void InternalRenderMegaLights(
 			// Volume
 			extern float GInverseSquaredLightDistanceBiasScale;
 			MegaLightsParameters.VolumeMinSampleWeight = FMath::Max(CVarMegaLightsVolumeMinSampleWeight.GetValueOnRenderThread(), 0.0f);
+			MegaLightsParameters.VolumeMaxShadingWeight = FMath::Max(CVarMegaLightsVolumeMaxShadingWeight.GetValueOnRenderThread(), 0.0f);
 			MegaLightsParameters.VolumeDownsampleFactorMultShift = FMath::FloorLog2(VolumeDownsampleFactor);
 			MegaLightsParameters.NumSamplesPerVoxel = NumSamplesPerVoxel3d;
 			MegaLightsParameters.NumSamplesPerVoxelDivideShift.X = FMath::FloorLog2(NumSamplesPerVoxel3d.X);

@@ -19,6 +19,7 @@ Texture3D<uint> VolumeLightSamples;
 
 RWTexture3D<float3> RWVolumeResolvedLighting;
 
+float VolumeMaxShadingWeight;
 uint DebugLightId;
 
 void LoadPackedLightSamples(inout uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], int3 DownsampledVolumeCoord)
@@ -182,6 +183,7 @@ void VolumeShadeLightSamplesCS(
 #else
 					AccumulateLightSample(PackedLightSamples0, LocalLightIndex, 1.0f, NextLocalLightIndex, SampleWeight);
 #endif
+					SampleWeight = min(SampleWeight, VolumeMaxShadingWeight);
 
 					const FForwardLightData ForwardLightData = GetForwardLightData(LocalLightIndex, 0);
 					const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
