@@ -226,11 +226,20 @@ private:
 	/** List of all currently registered requests as registered by external systems */
 	TArray<FRequest> RegisteredRequests;
 
+	/** Used for lookup in RegisteredRequests, since that array can get large, and linear search would kill performance rather quickly. */
+	TMap<FMassEntityHandle, int32> RequestHandleToIndexMap;
+
 	/** List of available indices in ActiveRequests (to preserve stable indices when unregistering requests) */
 	TArray<int32> ActiveRequestsFreeList;
 
-	/** Per viewer entity representation of all the active requests */
+	/**
+	 * Per viewer entity representation of all the active requests
+	 * @todo we never remove elements from this array, which means it can end up being HUGE. Needs fixing.
+	 */
 	TArray<FViewerRequest> PerViewerRequests;
+
+	/** Used for lookup in PerViewerRequests, since that array can get large, and linear search would kill performance rather quickly. */
+	TMap<FMassEntityHandle, int32> ViewerHandleToIndexMap;
 
 	/** Multithread access detector to detect threading issues with any list of requests */
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(RequestsAccessDetector);

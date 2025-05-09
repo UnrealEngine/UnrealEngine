@@ -755,11 +755,7 @@ void UMassLookAtRequestDeinitializer::Execute(FMassEntityManager& EntityManager,
 
 	Query.ForEachEntityChunk(Context, [&Requests](FMassExecutionContext& Context)
 	{
-		Requests.Reserve(Requests.Num() + Context.GetNumEntities());
-		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
-		{
-			Requests.Add(Context.GetEntity(EntityIt));
-		}
+		Requests.Append(Context.GetEntities());
 	});
 
 	LookAtSubsystem.UnregisterRequests(Context, Requests);

@@ -443,6 +443,7 @@ void UMassLookAtSubsystem::RegisterRequests(const FMassExecutionContext& InConte
 
 	{
 		UE_MT_SCOPED_WRITE_ACCESS(RequestsAccessDetector);
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("MassLookAt_RegisterRequests")
 
 		RegisteredRequests.Reserve(RegisteredRequests.Num() + (InRequests.Num() - ActiveRequestsFreeList.Num()));
 
@@ -466,11 +467,9 @@ void UMassLookAtSubsystem::RegisterRequests(const FMassExecutionContext& InConte
 				NewRequestIndex = RegisteredRequests.Add(NewRequest);
 			}
 
-			int32 ViewerDataIndex = PerViewerRequests.IndexOfByPredicate([ViewerEntity = NewRequest.Parameters.ViewerEntity](const FViewerRequest& ViewerRequest)
-			{
-				return ViewerEntity == ViewerRequest.Viewer;
-			});
+			RequestHandleToIndexMap.Add(NewRequest.RequestHandle, NewRequestIndex);
 
+			int32& ViewerDataIndex = ViewerHandleToIndexMap.FindOrAdd(NewRequest.Parameters.ViewerEntity, INDEX_NONE);
 			if (ViewerDataIndex == INDEX_NONE)
 			{
 				ViewerDataIndex = PerViewerRequests.Num();
@@ -492,37 +491,27 @@ void UMassLookAtSubsystem::UnregisterRequests(const FMassExecutionContext& InCon
 
 	{
 		UE_MT_SCOPED_WRITE_ACCESS(RequestsAccessDetector);
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("MassLookAt_UnregisterRequests")
 
 		for (const FMassEntityHandle& RemovedRequest : InRequests)
 		{
 			int32 InvalidatedIndex = INDEX_NONE;
-			FMassEntityHandle ViewerEntity;
-
-			for (int32 ActiveRequestIndex = 0; ActiveRequestIndex < RegisteredRequests.Num(); ++ActiveRequestIndex)
-			{
-				if (RegisteredRequests[ActiveRequestIndex].RequestHandle == RemovedRequest)
-				{
-					InvalidatedIndex = ActiveRequestIndex;
-
-					// Invalidate entry and add to the free list
-					ViewerEntity = RegisteredRequests[ActiveRequestIndex].Parameters.ViewerEntity;
-					RegisteredRequests[ActiveRequestIndex].RequestHandle = FMassEntityHandle();
-					ActiveRequestsFreeList.Push(ActiveRequestIndex);
-					break;
-				}
-			}
+			RequestHandleToIndexMap.RemoveAndCopyValue(RemovedRequest, InvalidatedIndex);
 
 			if (ensureMsgf(InvalidatedIndex != INDEX_NONE, TEXT("Trying to remove a request that was never registered")))
 			{
-				const int32 ViewerDataIndex = PerViewerRequests.IndexOfByPredicate([ViewerEntity](const FViewerRequest& ViewerRequest)
-					{
-						return ViewerEntity == ViewerRequest.Viewer;
-					});
+				// Invalidate entry and add to the free list
+				const FMassEntityHandle ViewerEntity = RegisteredRequests[InvalidatedIndex].Parameters.ViewerEntity;
+				RegisteredRequests[InvalidatedIndex].RequestHandle.Reset();
+				ActiveRequestsFreeList.Push(InvalidatedIndex);
 
-				if (ensureMsgf(ViewerDataIndex != INDEX_NONE, TEXT("Unable to find the per viewer data; looks like a bookkeeping issue")))
+				const int32* ViewerDataIndex = ViewerHandleToIndexMap.Find(ViewerEntity);
+
+				if (ensureMsgf(ViewerDataIndex, TEXT("Unable to find the per viewer data; looks like a bookkeeping issue")))
 				{
-					DirtyViewers.Add(ViewerDataIndex);
-					PerViewerRequests[ViewerDataIndex].RequestIndices.Remove(InvalidatedIndex);
+					checkf(*ViewerDataIndex != INDEX_NONE, TEXT("INDEX_NONEs are not expected to be stored in ViewerHandleToIndexMap"));
+					DirtyViewers.Add(*ViewerDataIndex);
+					PerViewerRequests[*ViewerDataIndex].RequestIndices.Remove(InvalidatedIndex);
 				}
 			}
 		}
@@ -533,6 +522,8 @@ void UMassLookAtSubsystem::UnregisterRequests(const FMassExecutionContext& InCon
 
 void UMassLookAtSubsystem::UpdateLookAts(const FMassExecutionContext& Context, const TConstArrayView<int32> DirtyViewers)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("MassLookAt_UpdateLookAts")
+
 	TArray<TPair<FMassEntityHandle, FMassLookAtRequestFragment>> Updated;
 	for (const int32 DirtyViewerIndex : DirtyViewers)
 	{
@@ -594,15 +585,12 @@ FString UMassLookAtSubsystem::DebugGetRequestsString(const FMassEntityHandle InE
 {
 	UE_MT_SCOPED_READ_ACCESS(RequestsAccessDetector);
 
-	const int32 ViewerDataIndex = PerViewerRequests.IndexOfByPredicate([InEntity](const FViewerRequest& ViewerRequest)
-		{
-			return InEntity == ViewerRequest.Viewer;
-		});
+	const int32* ViewerDataIndex = ViewerHandleToIndexMap.Find(InEntity);
 
 	TStringBuilder<256> Builder;
-	if (ViewerDataIndex != INDEX_NONE)
+	if (*ViewerDataIndex && *ViewerDataIndex != INDEX_NONE)
 	{
-		for (const int32 RequestIndex : PerViewerRequests[ViewerDataIndex].RequestIndices)
+		for (const int32 RequestIndex : PerViewerRequests[*ViewerDataIndex].RequestIndices)
 		{
 			if (Builder.Len() > 0)
 			{
