@@ -597,12 +597,6 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
-	// Special case where we disallow an actor class if actor is tagged 'NoFastGeo'
-	if (InActor->Tags.Contains(FastGeo::NAME_NoFastGeo))
-	{
-		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is tagged 'NoFastGeo'"), *InActor->GetName()); } };
-	}
-
 	for (TSubclassOf<AActor> AllowedActorClass : AllowedActorClasses)
 	{
 		if (ActorClass->IsChildOf(AllowedActorClass))
@@ -647,6 +641,17 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 	}
 
 	FString Reason;
+	
+	if (InActor->ActorHasTag(NAME_CellTransformerIgnoreActor))
+	{
+		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is tagged '%s'"), *InActor->GetName(), *NAME_CellTransformerIgnoreActor.ToString()); } };
+	}
+	
+	if (InActor->ActorHasTag(FastGeo::NAME_NoFastGeo))
+	{
+		return { EFastGeoTransform::Reject, [InActor] { return FString::Printf(TEXT("Actor %s is tagged '%s'"), *InActor->GetName(), *FastGeo::NAME_NoFastGeo.ToString()); } };
+	}
+	
 	if (!IsActorTransformable(InActor, Reason))
 	{
 		return { EFastGeoTransform::Reject, [InActor, Reason] { return FString::Printf(TEXT("Actor %s [%s]"), *InActor->GetName(), *Reason); } };

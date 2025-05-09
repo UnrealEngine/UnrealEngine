@@ -137,6 +137,11 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 
 bool UWorldPartitionRuntimeCellTransformerISM::CanAutoInstanceActor(AActor* InActor) const
 {
+	if (InActor->ActorHasTag(NAME_CellTransformerIgnoreActor))
+	{
+		return false;
+	}
+	
 	if (InActor->GetIsReplicated())
 	{
 		return false;
