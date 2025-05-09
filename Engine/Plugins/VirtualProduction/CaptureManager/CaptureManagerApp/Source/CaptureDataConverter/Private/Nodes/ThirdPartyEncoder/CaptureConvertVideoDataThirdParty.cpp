@@ -174,31 +174,25 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 
 	FString CommandArgs = ThirdPartyEncoder.CommandArguments;
 
-	CallOnGameThread(
-		[&ConversionArguments, &VideoFilePath, &ImageFilePath, &CommandArgs]()
-		{
-			using namespace UE::CaptureManager;
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	check(NamingTokensSubsystem);
 
-			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-			check(NamingTokensSubsystem);
+	const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
 
-			const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
+	FNamingTokenFilterArgs VideoEncoderTokenArgs;
+	const TObjectPtr<const UCaptureManagerVideoEncoderTokens> Tokens = Settings->GetVideoEncoderNamingTokens();
+	check(Tokens);
+	VideoEncoderTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
+	VideoEncoderTokenArgs.bNativeOnly = true;
 
-			FNamingTokenFilterArgs VideoEncoderTokenArgs;
-			const TObjectPtr<const UCaptureManagerVideoEncoderTokens> Tokens = Settings->GetVideoEncoderNamingTokens();
-			check(Tokens);
-			VideoEncoderTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
+	FStringFormatNamedArguments VideoEncoderFormatArgs;
+	VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::InputKey)).Name, WrapInQuotes(VideoFilePath));
+	VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::OutputKey)).Name, WrapInQuotes(ImageFilePath));
+	VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::ParamsKey)).Name, ConversionArguments);
 
-			FStringFormatNamedArguments VideoEncoderFormatArgs;
-			VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::InputKey)).Name, WrapInQuotes(VideoFilePath));
-			VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::OutputKey)).Name, WrapInQuotes(ImageFilePath));
-			VideoEncoderFormatArgs.Add(Tokens->GetToken(FString(VideoEncoderTokens::ParamsKey)).Name, ConversionArguments);
-			
-			CommandArgs = FString::Format(*CommandArgs, VideoEncoderFormatArgs);
-			FNamingTokenResultData VideoEncoderCommandResult = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, VideoEncoderTokenArgs);
-			CommandArgs = VideoEncoderCommandResult.EvaluatedText.ToString();
-		}
-	);
+	CommandArgs = FString::Format(*CommandArgs, VideoEncoderFormatArgs);
+	FNamingTokenResultData VideoEncoderCommandResult = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, VideoEncoderTokenArgs);
+	CommandArgs = VideoEncoderCommandResult.EvaluatedText.ToString();
 	
 	UE_LOG(LogCaptureConvertVideoDataThirdParty, Display, TEXT("Running the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArgs);
 

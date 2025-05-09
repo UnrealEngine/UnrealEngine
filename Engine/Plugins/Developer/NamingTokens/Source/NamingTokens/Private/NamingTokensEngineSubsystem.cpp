@@ -51,62 +51,20 @@ TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces() const
 
 UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNamespace) const
 {
-	auto LoadNamingToken = [this, &InNamespace](const TSoftClassPtr<UNamingTokens>& InTokensClass) -> UNamingTokens*
-	{
-		if (const UClass* Class = InTokensClass.LoadSynchronous())
-		{
-			UNamingTokens* NamingTokens = NewObject<UNamingTokens>(GetTransientPackage(), Class);
-			// Initial validation on load. This will log any errors.
-			NamingTokens->Validate();
-			if (ensure(NamingTokens->GetNamespace() == InNamespace))
-			{
-				CachedNamingTokens.Add(InNamespace, NamingTokens);
-				return NamingTokens;
-			}
-		}
-		return nullptr;
-	};
-
 	// Check cache.
-	if (const TObjectPtr<UNamingTokens>* Tokens = CachedNamingTokens.Find(InNamespace))
+	UNamingTokens* FoundTokens = GetNamingTokenFromCache(InNamespace, false);
+	
+	if (FoundTokens)
 	{
-		return *Tokens;
+		return FoundTokens;
 	}
 
-	UNamingTokens* FoundTokens = nullptr;
+	FoundTokens = GetNamingTokensNative(InNamespace);
 
 	const UClass* TargetClass = UNamingTokens::StaticClass();
-	
-	// Check native classes.
-	{
-		constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
-
-		TArray<UClass*> DerivedClasses;
-		GetDerivedClasses(TargetClass, DerivedClasses);
-		for (const UClass* DerivedClass : DerivedClasses)
-		{
-			if (DerivedClass->IsNative()
-				&& DerivedClass->IsChildOf(TargetClass)
-				&& !DerivedClass->HasAnyClassFlags(InvalidClassFlags)
-				&& !DerivedClass->GetName().StartsWith(TEXT("SKEL_"))
-				&& !DerivedClass->GetName().StartsWith(TEXT("REINST_"))
-				&& DerivedClass->GetDefaultObject<UNamingTokens>()->GetNamespace() == InNamespace)
-			{
-				if (!FoundTokens)
-				{
-					FoundTokens = LoadNamingToken(DerivedClass);
-				}
-				else
-				{
-					UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in native class '%s' and '%s'."),
-						*InNamespace, *FoundTokens->GetClass()->GetName(), *DerivedClass->GetName());
-				}
-			}
-		}
-	}
 
 	// Check blueprint classes.
-	// NOTE: We may want to use OnAssetAdded and cache the asset or load the class then.  
+	// NOTE: We may want to use OnAssetAdded and cache the asset or load the class then.
 	{
 		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -162,7 +120,7 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 						if (!FoundTokens || IsAssetChildOfNativeToken(ClassObjectPath, FoundTokens))
 						{
 							const TSoftClassPtr<UNamingTokens> SoftClassPath(ClassObjectPath.ToString());
-							FoundTokens = LoadNamingToken(SoftClassPath);
+							FoundTokens = LoadNamingToken(SoftClassPath, InNamespace);
 						}
 						else
 						{
@@ -171,6 +129,46 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 						}
 					}
 				}
+			}
+		}
+	}
+
+	return FoundTokens;
+}
+
+UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokensNative(const FString& InNamespace) const
+{
+	// Check cache.
+	UNamingTokens* FoundTokens = GetNamingTokenFromCache(InNamespace, true);
+	if (FoundTokens)
+	{
+		return FoundTokens;
+	}
+
+	const UClass* TargetClass = UNamingTokens::StaticClass();
+
+	// Check native classes.
+	constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
+
+	TArray<UClass*> DerivedClasses;
+	GetDerivedClasses(TargetClass, DerivedClasses);
+	for (const UClass* DerivedClass : DerivedClasses)
+	{
+		if (DerivedClass->IsNative()
+			&& DerivedClass->IsChildOf(TargetClass)
+			&& !DerivedClass->HasAnyClassFlags(InvalidClassFlags)
+			&& !DerivedClass->GetName().StartsWith(TEXT("SKEL_"))
+			&& !DerivedClass->GetName().StartsWith(TEXT("REINST_"))
+			&& DerivedClass->GetDefaultObject<UNamingTokens>()->GetNamespace() == InNamespace)
+		{
+			if (!FoundTokens)
+			{
+				FoundTokens = LoadNamingToken(DerivedClass, InNamespace);
+			}
+			else
+			{
+				UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in native class '%s' and '%s'."),
+						*InNamespace, *FoundTokens->GetClass()->GetName(), *DerivedClass->GetName());
 			}
 		}
 	}
@@ -218,7 +216,19 @@ FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenText(const FTe
 	EvaluationData.bForceCaseSensitive = InFilter.bForceCaseSensitive;
 	for (const FString& Namespace : Namespaces)
 	{
-		if (UNamingTokens* NamingTokens = GetNamingTokens(Namespace))
+		DECLARE_DELEGATE_RetVal_OneParam(UNamingTokens*, FGetNamingTokensFunction, const FString&);
+		
+		FGetNamingTokensFunction GetNamingTokensFunction;
+		if (InFilter.bNativeOnly)
+		{
+			GetNamingTokensFunction.BindUObject(this, &UNamingTokensEngineSubsystem::GetNamingTokensNative);
+		}
+		else
+		{
+			GetNamingTokensFunction.BindUObject(this, &UNamingTokensEngineSubsystem::GetNamingTokens);
+		}
+
+		if (UNamingTokens* NamingTokens = GetNamingTokensFunction.Execute(Namespace))
 		{
 			Result = NamingTokens->EvaluateTokenText(ProcessedTokenText, EvaluationData);
 
@@ -364,5 +374,43 @@ FString UNamingTokensEngineSubsystem::GetFormattedTokensStringForDisplay(const F
 
 void UNamingTokensEngineSubsystem::ClearCachedNamingTokens()
 {
+	FScopeLock Lock(&CachedNamingTokensMutex);
 	CachedNamingTokens.Empty();
+}
+
+UNamingTokens* UNamingTokensEngineSubsystem::LoadNamingToken(const TSoftClassPtr<UNamingTokens>& InTokensClass, const FString& InNamespace) const
+{
+	if (const UClass* Class = InTokensClass.LoadSynchronous())
+	{
+		UNamingTokens* NamingTokens = NewObject<UNamingTokens>(GetTransientPackage(), Class);
+		// Initial validation on load. This will log any errors.
+		NamingTokens->Validate();
+		if (ensure(NamingTokens->GetNamespace() == InNamespace))
+		{
+			FScopeLock Lock(&CachedNamingTokensMutex);
+			CachedNamingTokens.Add(InNamespace, NamingTokens);
+			return NamingTokens;
+		}
+	}
+
+	return nullptr;
+}
+
+UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokenFromCache(const FString& InNamespace, bool bNativeOnly) const
+{
+	FScopeLock Lock(&CachedNamingTokensMutex);
+	if (const TObjectPtr<UNamingTokens>* Tokens = CachedNamingTokens.Find(InNamespace))
+	{
+		if (!bNativeOnly)
+		{
+			return *Tokens;
+		}
+
+		if (bNativeOnly && (*Tokens)->GetClass()->IsNative())
+		{
+			return *Tokens;
+		}
+	}
+
+	return nullptr;
 }

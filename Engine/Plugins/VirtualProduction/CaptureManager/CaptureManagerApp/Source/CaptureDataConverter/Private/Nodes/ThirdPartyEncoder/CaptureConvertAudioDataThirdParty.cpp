@@ -105,30 +105,26 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 
 	FString CommandArgs = ThirdPartyEncoder.CommandArguments;
 
-	CallOnGameThread(
-		[&AudioFilePath, &AudioOutputFile, &CommandArgs]()
-		{
-			using namespace UE::CaptureManager;
+	using namespace UE::CaptureManager;
 
-			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-			check(NamingTokensSubsystem);
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	check(NamingTokensSubsystem);
 
-			const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
+	const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
 
-			FNamingTokenFilterArgs AudioEncoderTokenArgs;
-			const TObjectPtr<const UCaptureManagerAudioEncoderTokens> Tokens = Settings->GetAudioEncoderNamingTokens();
-			check(Tokens);
-			AudioEncoderTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
+	FNamingTokenFilterArgs AudioEncoderTokenArgs;
+	const TObjectPtr<const UCaptureManagerAudioEncoderTokens> Tokens = Settings->GetAudioEncoderNamingTokens();
+	check(Tokens);
+	AudioEncoderTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
+	AudioEncoderTokenArgs.bNativeOnly = true;
 
-			FStringFormatNamedArguments AudioEncoderFormatArgs;
-			AudioEncoderFormatArgs.Add(Tokens->GetToken(FString(AudioEncoderTokens::InputKey)).Name, WrapInQuotes(AudioFilePath));
-			AudioEncoderFormatArgs.Add(Tokens->GetToken(FString(AudioEncoderTokens::OutputKey)).Name, WrapInQuotes(AudioOutputFile));
-		
-			CommandArgs = FString::Format(*CommandArgs, AudioEncoderFormatArgs);
-			FNamingTokenResultData AudioEncoderCommandResult = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, AudioEncoderTokenArgs);
-			CommandArgs = AudioEncoderCommandResult.EvaluatedText.ToString();
-		}
-	);
+	FStringFormatNamedArguments AudioEncoderFormatArgs;
+	AudioEncoderFormatArgs.Add(Tokens->GetToken(FString(AudioEncoderTokens::InputKey)).Name, WrapInQuotes(AudioFilePath));
+	AudioEncoderFormatArgs.Add(Tokens->GetToken(FString(AudioEncoderTokens::OutputKey)).Name, WrapInQuotes(AudioOutputFile));
+
+	CommandArgs = FString::Format(*CommandArgs, AudioEncoderFormatArgs);
+	FNamingTokenResultData AudioEncoderCommandResult = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, AudioEncoderTokenArgs);
+	CommandArgs = AudioEncoderCommandResult.EvaluatedText.ToString();
 
 	UE_LOG(LogCaptureConvertAudioDataThirdParty, Display, TEXT("Running the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArgs);
 

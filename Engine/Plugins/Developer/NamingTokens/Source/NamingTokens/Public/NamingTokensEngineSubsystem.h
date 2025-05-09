@@ -33,6 +33,10 @@ struct FNamingTokenFilterArgs
 	/** When false, we fall back to case-insensitive if an exact match isn't found. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	bool bForceCaseSensitive = false;
+
+	/** When false, we additionally look for blueprint naming tokens. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NamingTokens)
+	bool bNativeOnly = false;
 };
 
 /**
@@ -54,6 +58,17 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	UE_API UNamingTokens* GetNamingTokens(const FString& InNamespace) const;
+
+	/**
+	 * Lookup naming tokens given a namespace. This will look first in cached naming tokens,
+	 * then native classes. Call ClearCachedNamingTokens to reset the cache
+	 * and force a full lookup.
+	 *
+	 * @param InNamespace The namespace of the tokens.
+	 * @return The found Naming Tokens object, or nullptr.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
+	UE_API UNamingTokens* GetNamingTokensNative(const FString& InNamespace) const;
 
 	/**
 	 * Lookup multiple naming tokens from multiple namespaces.
@@ -139,6 +154,10 @@ private:
 	/** Naming tokens currently loaded from assets. */
 	UPROPERTY(Transient)
 	mutable TMap<FString, TObjectPtr<UNamingTokens>> CachedNamingTokens;
+	mutable FCriticalSection CachedNamingTokensMutex;
+
+	UNamingTokens* LoadNamingToken(const TSoftClassPtr<UNamingTokens>& InTokensClass, const FString& InNamespace) const;
+	UNamingTokens* GetNamingTokenFromCache(const FString& InNamespace, bool bNativeOnly = false) const;
 
 	/** Namespaces considered global (don't need to include namespace to access). */
 	TSet<FString> GlobalNamespaces;

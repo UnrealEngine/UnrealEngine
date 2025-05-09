@@ -194,58 +194,54 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 	UIngestCapability_Options* IngestOptions = NewObject<UIngestCapability_Options>();
 
 	// Naming tokens subsystem consults asset registry so need to run on the game thread
-	CallOnGameThread(
-		[&InJob, &DeviceName, IngestOptions]()
-		{
-			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-			check(NamingTokensSubsystem);
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	check(NamingTokensSubsystem);
 
-			FNamingTokenFilterArgs GeneralNamingTokenArgs;
-			const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralNamingTokens();
-			check(Tokens);
+	FNamingTokenFilterArgs GeneralNamingTokenArgs;
+	const TObjectPtr<const UCaptureManagerGeneralTokens> Tokens = GetDefault<UCaptureManagerSettings>()->GetGeneralNamingTokens();
+	check(Tokens);
 
-			GeneralNamingTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
+	GeneralNamingTokenArgs.AdditionalNamespacesToInclude.Add(Tokens->GetNamespace());
+	GeneralNamingTokenArgs.bNativeOnly = true;
 
-			const FIngestJob::FSettings Settings = InJob.GetSettings();
-			// If everything is working correctly the upload host name should never be empty.
-			check(!Settings.UploadHostName.IsEmpty());
+	const FIngestJob::FSettings Settings = InJob.GetSettings();
+	// If everything is working correctly the upload host name should never be empty.
+	check(!Settings.UploadHostName.IsEmpty());
 
-			FStringFormatNamedArguments GeneralArgs;
-			{
-				using namespace UE::CaptureManager;
-				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::IdKey)).Name, InJob.GetTakeMetadata().UniqueId);
-				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::DeviceKey)).Name, DeviceName.ToString());
-				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::SlateKey)).Name, InJob.GetTakeMetadata().Slate);
-				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::TakeKey)).Name, InJob.GetTakeMetadata().TakeNumber);
-			}
+	FStringFormatNamedArguments GeneralArgs;
+	{
+		using namespace UE::CaptureManager;
+		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::IdKey)).Name, InJob.GetTakeMetadata().UniqueId);
+		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::DeviceKey)).Name, DeviceName.ToString());
+		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::SlateKey)).Name, InJob.GetTakeMetadata().Slate);
+		GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::TakeKey)).Name, InJob.GetTakeMetadata().TakeNumber);
+	}
 
-			FString WorkingDirectory = FString::Format(*Settings.WorkingDirectory, GeneralArgs);
-			FNamingTokenResultData WorkingDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(WorkingDirectory, GeneralNamingTokenArgs);
-			IngestOptions->WorkingDirectory = WorkingDirectoryResult.EvaluatedText.ToString();
+	FString WorkingDirectory = FString::Format(*Settings.WorkingDirectory, GeneralArgs);
+	FNamingTokenResultData WorkingDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(WorkingDirectory, GeneralNamingTokenArgs);
+	IngestOptions->WorkingDirectory = WorkingDirectoryResult.EvaluatedText.ToString();
 
-			FString DownloadDirectory = FString::Format(*Settings.DownloadFolder, GeneralArgs);
-			FNamingTokenResultData DownloadDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(DownloadDirectory, GeneralNamingTokenArgs);
-			IngestOptions->DownloadDirectory = DownloadDirectoryResult.EvaluatedText.ToString();
+	FString DownloadDirectory = FString::Format(*Settings.DownloadFolder, GeneralArgs);
+	FNamingTokenResultData DownloadDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(DownloadDirectory, GeneralNamingTokenArgs);
+	IngestOptions->DownloadDirectory = DownloadDirectoryResult.EvaluatedText.ToString();
 
-			FString FileNamePrefix = FString::Format(*Settings.VideoSettings.FileNamePrefix, GeneralArgs);
-			FNamingTokenResultData VideoPrefixResult = NamingTokensSubsystem->EvaluateTokenString(FileNamePrefix, GeneralNamingTokenArgs);
-			FIngestCapability_VideoOptions VideoOptions;
-			VideoOptions.FileNamePrefix = VideoPrefixResult.EvaluatedText.ToString();
-			VideoOptions.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(Settings.VideoSettings.Format)).ToString();
-			VideoOptions.PixelFormat = ConvertImagePixelFormat(Settings.VideoSettings.ImagePixelFormat);
-			VideoOptions.Rotation = ConvertImageRotation(Settings.VideoSettings.ImageRotation);
-			IngestOptions->Video = VideoOptions;
+	FString FileNamePrefix = FString::Format(*Settings.VideoSettings.FileNamePrefix, GeneralArgs);
+	FNamingTokenResultData VideoPrefixResult = NamingTokensSubsystem->EvaluateTokenString(FileNamePrefix, GeneralNamingTokenArgs);
+	FIngestCapability_VideoOptions VideoOptions;
+	VideoOptions.FileNamePrefix = VideoPrefixResult.EvaluatedText.ToString();
+	VideoOptions.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(Settings.VideoSettings.Format)).ToString();
+	VideoOptions.PixelFormat = ConvertImagePixelFormat(Settings.VideoSettings.ImagePixelFormat);
+	VideoOptions.Rotation = ConvertImageRotation(Settings.VideoSettings.ImageRotation);
+	IngestOptions->Video = VideoOptions;
 
-			FString AudioPrefix = FString::Format(*Settings.AudioSettings.FileNamePrefix, GeneralArgs);
-			FNamingTokenResultData AudioPrefixResult = NamingTokensSubsystem->EvaluateTokenString(AudioPrefix, GeneralNamingTokenArgs);
-			FIngestCapability_AudioOptions AudioOptions;
-			AudioOptions.FileNamePrefix = AudioPrefixResult.EvaluatedText.ToString();
-			AudioOptions.Format = StaticEnum<EAudioFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EAudioFormat>>(Settings.AudioSettings.Format)).ToString();
-			IngestOptions->Audio = AudioOptions;
+	FString AudioPrefix = FString::Format(*Settings.AudioSettings.FileNamePrefix, GeneralArgs);
+	FNamingTokenResultData AudioPrefixResult = NamingTokensSubsystem->EvaluateTokenString(AudioPrefix, GeneralNamingTokenArgs);
+	FIngestCapability_AudioOptions AudioOptions;
+	AudioOptions.FileNamePrefix = AudioPrefixResult.EvaluatedText.ToString();
+	AudioOptions.Format = StaticEnum<EAudioFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EAudioFormat>>(Settings.AudioSettings.Format)).ToString();
+	IngestOptions->Audio = AudioOptions;
 
-			IngestOptions->UploadHostName = Settings.UploadHostName;
-		}
-	);
+	IngestOptions->UploadHostName = Settings.UploadHostName;
 
 	if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
