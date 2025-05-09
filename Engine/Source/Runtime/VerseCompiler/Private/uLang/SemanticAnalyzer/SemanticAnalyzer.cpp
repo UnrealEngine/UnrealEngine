@@ -1398,16 +1398,23 @@ public:
         ULANG_ASSERTF(_CurrentTaskPhase >= Deferred_ValidateAttributes, "Should not reach here until attributes have been analyzed.");
         if (!Definition.IsAccessibleFrom(ReferencingScope))
         {
+            const char* HelpString = "";
+            if (Definition.IsA<CModule>() && (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::Internal))
+            {
+                HelpString = "Consider setting the module's access specifier to <public> to make it accessible from other modules within your project.";
+            }
+
             AppendGlitch(
                 ReferencingVstNode,
                 EDiagnostic::ErrSemantic_Inaccessible,
                 CUTF8String(
-                    "Invalid access of %s %s `%s` from %s `%s`.",
+                    "Invalid access of %s %s `%s` from %s `%s`. %s",
                     Definition.DerivedAccessLevel().AsCode().AsCString(),
                     DefinitionKindAsCString(Definition.GetKind()),
                     GetQualifiedNameString(Definition).AsCString(),
                     CScope::KindToCString(ReferencingScope.GetLogicalScope().GetKind()),
-                    ReferencingScope.GetLogicalScope().GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString()));
+                    ReferencingScope.GetLogicalScope().GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
+                    HelpString));
             return false;
         }
         return true;
