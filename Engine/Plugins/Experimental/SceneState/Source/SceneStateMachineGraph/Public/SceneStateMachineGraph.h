@@ -15,7 +15,7 @@ class USceneStateMachineGraph : public UEdGraph
 	GENERATED_BODY()
 
 public:
-	using FOnParametersChanged = TMulticastDelegate<void(USceneStateMachineGraph&)>;
+	using FOnParametersChanged = TMulticastDelegate<void(USceneStateMachineGraph*)>;
 
 	USceneStateMachineGraph();
 

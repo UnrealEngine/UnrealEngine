@@ -19,7 +19,7 @@ USceneStateMachineGraph::FOnParametersChanged::RegistrationType& USceneStateMach
 
 void USceneStateMachineGraph::NotifyParametersChanged()
 {
-	OnParametersChangedDelegate.Broadcast(*this);
+	OnParametersChangedDelegate.Broadcast(this);
 }
 
 USceneStateMachineEntryNode* USceneStateMachineGraph::GetEntryNode() const

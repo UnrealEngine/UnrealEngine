@@ -87,16 +87,16 @@ SStateMachinePicker::~SStateMachinePicker()
 	OnParametersChangedHandle.Reset();
 }
 
-void SStateMachinePicker::OnParametersChanged(USceneStateMachineGraph& InGraph)
+void SStateMachinePicker::OnParametersChanged(USceneStateMachineGraph* InGraph)
 {
-	if (!SelectedOption.IsValid() || SelectedOption->Id != InGraph.ParametersId)
+	if (!SelectedOption.IsValid() || SelectedOption->Id != InGraph->ParametersId)
 	{
 		return;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("ParametersChanged", "Parameters Changed"));
 
-	WriteGuidToProperty(StateMachineIdHandle, InGraph.ParametersId);
+	WriteGuidToProperty(StateMachineIdHandle, InGraph->ParametersId);
 	RefreshOptions();
 
 	ParametersHandle->NotifyPreChange();

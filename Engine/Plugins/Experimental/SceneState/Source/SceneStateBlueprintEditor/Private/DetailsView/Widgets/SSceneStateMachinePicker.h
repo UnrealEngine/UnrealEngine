@@ -36,7 +36,7 @@ public:
 	virtual ~SStateMachinePicker() override;
 
 private:
-	void OnParametersChanged(USceneStateMachineGraph& InGraph);
+	void OnParametersChanged(USceneStateMachineGraph* InGraph);
 
 	FText GetStateMachineName() const;
 

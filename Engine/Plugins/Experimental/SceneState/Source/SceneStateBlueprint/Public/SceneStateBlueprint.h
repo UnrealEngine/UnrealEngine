@@ -9,6 +9,7 @@
 #include "SceneStateBlueprint.generated.h"
 
 class USceneStateGeneratedClass;
+class USceneStateMachineGraph;
 class USceneStateMachineStateNode;
 
 UCLASS(MinimalAPI, DisplayName="Motion Design Scene State Blueprint")
@@ -72,9 +73,19 @@ private:
 	/** Called when a blueprint variable has been renamed. Used to fix the path to the variable being renamed to use the new name */
 	void RenameVariableReferenceInPath(FPropertyBindingPath& InPath, FName InOldVariableName, FName InNewVariableName);
 
+	/** Called when a state machine graph's parameters have changed */
+	void OnGraphParametersChanged(USceneStateMachineGraph* InGraph);
+
+	/** Called when a state machine graph's parameters have changed. Used to fix the path to parameters that have possibly been renamed */
+	void UpdateGraphParametersBindings(FPropertyBindingPath& InPath, USceneStateMachineGraph* InGraph);
+
 	/** Unique id representing this blueprint / generated class as a bindable struct */
 	UPROPERTY()
 	FGuid RootId;
 
+	/** Handle to the delegate when a blueprint variable has been renamed */
 	FDelegateHandle OnRenameVariableReferencesHandle;
+
+	/** Handle to the delegate when a state machine graph parameters have changed */
+	FDelegateHandle OnGraphParametersChangedHandle;
 };
