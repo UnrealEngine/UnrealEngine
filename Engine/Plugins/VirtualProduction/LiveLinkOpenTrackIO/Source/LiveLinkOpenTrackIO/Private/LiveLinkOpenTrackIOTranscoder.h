@@ -43,7 +43,7 @@ struct FLiveLinkOpenTrackIOCache
 		ExpectedSequenceNumber = SequenceNumber + 1;
 		if (ExpectedSequenceNumber > UINT16_MAX)
 		{
-			ExpectedSequenceNumber = 1;
+			ExpectedSequenceNumber = 0;
 		}
 		LastDataReceiveTimeInSeconds = FPlatformTime::Seconds();
 	}

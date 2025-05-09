@@ -29,7 +29,7 @@ static float PayloadSizeLimitInMb = 64;
 static FAutoConsoleVariableRef  CVarPayloadSizeLimitInMb(TEXT("OpenTrackIO.PayloadSizeLimit"), PayloadSizeLimitInMb, TEXT("Limits sizes of payloads that we will accept. The value is in megabytes."));
 
 // Payload size limiter to make sure senders don't endlessly send us data without a last segment. 
-static int32 ChecksumModulo = 255;
+static int32 ChecksumModulo = 256;
 static FAutoConsoleVariableRef CVarChecksumModulo(TEXT("OpenTrackIO.ChecksumModulo"), ChecksumModulo, TEXT("The modulo value to use in the fletcher-16 checksum value."));
 
 void FLiveLinkOpenTrackIOPayload::AddBytes(uint32 InOffset, TArrayView<const uint8> InBytes)
