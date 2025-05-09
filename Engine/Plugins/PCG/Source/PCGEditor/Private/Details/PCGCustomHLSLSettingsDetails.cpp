@@ -58,11 +58,11 @@ void FPCGCustomHLSLSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 
 							return FReply::Handled();
 						})
-						.ToolTipText(FText::FromString("Opens Node Source Editor Panel."))
+						.ToolTipText(FText::FromString("Opens HLSL Source Editor Panel."))
 						[
 							SNew(STextBlock)
 							.Font(IDetailLayoutBuilder::GetDetailFont())
-							.Text(LOCTEXT("ButtonOpenSourceEditor", "Open Source Editor"))
+							.Text(LOCTEXT("ButtonOpenSourceEditor", "Open HLSL Editor"))
 						]
 					]
 				];

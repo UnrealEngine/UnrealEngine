@@ -184,23 +184,23 @@ protected:
 #if WITH_EDITORONLY_DATA
 	// Shader source and declarations are entirely editor-only, and should never be serialized outside of the editor.
 
-	/** Optional functions that can be called from the source. Intended to be edited using the Node Source Editor window. */
+	/** Optional functions that can be called from the source. Intended to be edited using the HLSL Source Editor window. */
 	UPROPERTY()
 	FString ShaderFunctions = "/** CUSTOM SHADER FUNCTIONS **/\n";
 
-	/** Shader code that forms the body of the kernel. Intended to be edited using the Node Source Editor window. */
+	/** Shader code that forms the body of the kernel. Intended to be edited using the HLSL Source Editor window. */
 	UPROPERTY()
 	FString ShaderSource;
 
-	/** Inputs data accessors that can be used from the shader code. Intended to be viewed using the Node Source Editor window. */
+	/** Inputs data accessors that can be used from the shader code. Intended to be viewed using the HLSL Source Editor window. */
 	UPROPERTY(Transient)
 	FString InputDeclarations;
 
-	/** Output data accessors that can be used from the shader code. Intended to be viewed using the Node Source Editor window. */
+	/** Output data accessors that can be used from the shader code. Intended to be viewed using the HLSL Source Editor window. */
 	UPROPERTY(Transient)
 	FString OutputDeclarations;
 
-	/** Helper data and functions that can be used from the shader code. Intended to be viewed using the Node Source Editor window. */
+	/** Helper data and functions that can be used from the shader code. Intended to be viewed using the HLSL Source Editor window. */
 	UPROPERTY(Transient)
 	FString HelperDeclarations;
 #endif

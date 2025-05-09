@@ -95,7 +95,7 @@ namespace FPCGEditor_private
 	const FName DeterminismID = FName(TEXT("Determinism"));
 	const FName ProfilingID = FName(TEXT("Profiling"));
 	const FName LogID = FName(TEXT("Log"));
-	const FName NodeSourceID = FName(TEXT("NodeSource"));
+	const FName HLSLSourceID = FName(TEXT("HLSLSource"));
 	const FName UserParamsID = FName(TEXT("UserParams"));
 	const FName ViewportID[] = {
 		FName(TEXT("Viewport")),
@@ -175,58 +175,7 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	BindCommands();
 	RegisterToolbar();
 
-	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_PCGGraphEditor_Layout_v0.6")
-		->AddArea
-		(
-			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
-			->Split
-			(
-				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
-				->SetSizeCoefficient(0.72)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.10f)
-					->SetHideTabWell(true)
-					->AddTab(FPCGEditor_private::PaletteID, ETabState::OpenedTab)
-				)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.70)
-					->SetHideTabWell(true)
-					->AddTab(FPCGEditor_private::GraphEditorID, ETabState::OpenedTab)
-				)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.20f)
-					->SetHideTabWell(true)
-					->AddTab(FPCGEditor_private::PropertyDetailsID[0], ETabState::OpenedTab)
-				)
-			)
-			->Split
-			(
-				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
-				->SetSizeCoefficient(0.28)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.2)
-					->SetHideTabWell(true)
-					->AddTab(FPCGEditor_private::DebugObjectID, ETabState::OpenedTab)
-				)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.8)
-					->SetHideTabWell(true)
-					->AddTab(FPCGEditor_private::AttributesID[0], ETabState::OpenedTab)
-					->AddTab(FPCGEditor_private::DeterminismID, ETabState::ClosedTab)
-					->AddTab(FPCGEditor_private::FindID, ETabState::ClosedTab)
-				)
-			)
-		);
+	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = GetDefaultLayout();
 
 	const FName PCGGraphEditorAppName = FName(TEXT("PCGEditorApp"));
 
@@ -535,7 +484,7 @@ FName FPCGEditor::GetPanelID(const EPCGEditorPanel Panel) const
 		case EPCGEditorPanel::NodePalette:
 			return FPCGEditor_private::PaletteID;
 		case EPCGEditorPanel::NodeSource:
-			return FPCGEditor_private::NodeSourceID;
+			return FPCGEditor_private::HLSLSourceID;
 		case EPCGEditorPanel::Profiling:
 			return FPCGEditor_private::ProfilingID;
 		case EPCGEditorPanel::PropertyDetails1:
@@ -571,9 +520,25 @@ void FPCGEditor::BringFocusToPanel(const EPCGEditorPanel Panel) const
 	}
 }
 
+void FPCGEditor::CloseGraphPanel(const EPCGEditorPanel Panel) const
+{
+	const FName PanelID = GetPanelID(Panel);
+	if (PanelID != NAME_None)
+	{
+		const TSharedPtr<SDockTab> Tab = TabManager->FindExistingLiveTab(PanelID);
+		Tab->RequestCloseTab();
+	}
+}
+
 bool FPCGEditor::IsPanelCurrentlyOpen(const EPCGEditorPanel Panel) const
 {
 	return TabManager.IsValid() && TabManager->FindExistingLiveTab(GetPanelID(Panel));
+}
+
+bool FPCGEditor::IsPanelCurrentlyForeground(const EPCGEditorPanel Panel) const
+{
+		const TSharedPtr<SDockTab> DockTab = TabManager.IsValid() ? TabManager->FindExistingLiveTab(GetPanelID(Panel)) : nullptr;
+		return DockTab.IsValid() && DockTab->IsForeground();
 }
 
 void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -647,8 +612,8 @@ void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager
 		.SetDisplayName(LOCTEXT("LogCaptureTab", "Log Capture"))
 		.SetGroup(WorkspaceMenuCategoryRef);
 
-	InTabManager->RegisterTabSpawner(FPCGEditor_private::NodeSourceID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_NodeSource))
-		.SetDisplayName(LOCTEXT("NodeSourceTab", "Node Source Editor"))
+	InTabManager->RegisterTabSpawner(FPCGEditor_private::HLSLSourceID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_NodeSource))
+		.SetDisplayName(LOCTEXT("NodeSourceTab", "HLSL Source"))
 		.SetGroup(WorkspaceMenuCategoryRef);
 
 	InTabManager->RegisterTabSpawner(FPCGEditor_private::UserParamsID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_UserParams))
@@ -689,7 +654,7 @@ void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTa
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::DeterminismID);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ProfilingID);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::LogID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::NodeSourceID);
+	InTabManager->UnregisterTabSpawner(FPCGEditor_private::HLSLSourceID);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::UserParamsID);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[0]);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[1]);
@@ -780,14 +745,13 @@ void FPCGEditor::RegisterToolbar() const
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
 	FName ParentName;
-	const FName MenuName = GetToolMenuToolbarName(ParentName);
-	if (!ToolMenus->IsMenuRegistered(MenuName))
+	const FName ToolbarName = GetToolMenuToolbarName(ParentName);
+	if (!ToolMenus->IsMenuRegistered(ToolbarName))
 	{
-		UToolMenu* ToolBar = ToolMenus->RegisterMenu(MenuName, ParentName, EMultiBoxType::ToolBar);
+		UToolMenu* ToolBar = ToolMenus->RegisterMenu(ToolbarName, ParentName, EMultiBoxType::ToolBar);
 
 		const FPCGEditorCommands& PCGEditorCommands = FPCGEditorCommands::Get();
-		const FToolMenuInsert InsertAfterAssetSection("Asset", EToolMenuInsertType::After);
-		FToolMenuSection& Section = ToolBar->AddSection("PCGToolbar", TAttribute<FText>(), InsertAfterAssetSection);
+		FToolMenuSection& Section = ToolBar->AddSection("PCGToolbar", TAttribute<FText>());
 
 		Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 			PCGEditorCommands.Find,
@@ -829,12 +793,10 @@ void FPCGEditor::RegisterToolbar() const
 		Section.AddSeparator(NAME_None);
 
 		Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-			 PCGEditorCommands.RunDeterminismGraphTest,
+			 PCGEditorCommands.ToggleGraphParams,
 			 TAttribute<FText>(),
 			 TAttribute<FText>(),
-			 FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.Command.RunDeterminismTest")));
-
-		Section.AddSeparator(NAME_None);
+			 FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.Command.OpenGraphParams")));
 
 		Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 			 PCGEditorCommands.EditGraphSettings,
@@ -882,6 +844,12 @@ void FPCGEditor::BindCommands()
 		PCGEditorCommands.RunDeterminismGraphTest,
 		FExecuteAction::CreateSP(this, &FPCGEditor::OnDeterminismGraphTest),
 		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanRunDeterminismGraphTest));
+
+	ToolkitCommands->MapAction(
+		PCGEditorCommands.ToggleGraphParams,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnToggleGraphParamsPanel),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FPCGEditor::IsToggleGraphParamsToggled));
 
 	ToolkitCommands->MapAction(
 		PCGEditorCommands.EditGraphSettings,
@@ -1339,6 +1307,23 @@ bool FPCGEditor::IsEditGraphSettingsToggled() const
 	}
 
 	return false;
+}
+
+void FPCGEditor::OnToggleGraphParamsPanel() const
+{
+	if (IsPanelCurrentlyForeground(EPCGEditorPanel::UserParams))
+	{
+		CloseGraphPanel(EPCGEditorPanel::UserParams);
+	}
+	else
+	{
+		BringFocusToPanel(EPCGEditorPanel::UserParams);
+	}
+}
+
+bool FPCGEditor::IsToggleGraphParamsToggled() const
+{
+	return IsPanelCurrentlyOpen(EPCGEditorPanel::UserParams);
 }
 
 bool FPCGEditor::CanCollapseNodesInSubgraph() const
@@ -3283,6 +3268,70 @@ void FPCGEditor::RefreshViewsOnLevelChange()
 	}
 }
 
+TSharedRef<FTabManager::FLayout> FPCGEditor::GetDefaultLayout()
+{
+	return FTabManager::NewLayout("Standalone_PCGGraphEditor_DefaultLayout_v1.0")
+		->AddArea // Main PCG Graph Editor Area
+		(
+			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
+			->Split // Top Section - Graph, Data Viewport, HLSL Source Editor, and Details View
+			(
+				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
+				->SetSizeCoefficient(0.65f)
+				->Split // Graph Palette
+				(
+					FTabManager::NewStack()
+					->AddTab(FPCGEditor_private::PaletteID, ETabState::SidebarTab, ESidebarLocation::Left, /*SidebarSizeCoefficient=*/0.13f)
+				)
+				->Split // Data Viewport/HLSL Source Editor
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.2f)
+					->AddTab(FPCGEditor_private::ViewportID[0], ETabState::OpenedTab)
+					->AddTab(FPCGEditor_private::HLSLSourceID, ETabState::OpenedTab)
+					->SetForegroundTab(FPCGEditor_private::ViewportID[0])
+				)
+				->Split // Node Graph
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.6f)
+					->AddTab(FPCGEditor_private::GraphEditorID, ETabState::OpenedTab)
+					->SetHideTabWell(true)
+				)
+				->Split // Details View
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.2f)
+					->AddTab(FPCGEditor_private::PropertyDetailsID[0], ETabState::OpenedTab)
+				)
+			)
+			->Split // Bottom Section - Debug/Params and ALV
+			(
+				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
+				->SetSizeCoefficient(0.35f)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.2f)
+					->AddTab(FPCGEditor_private::DebugObjectID, ETabState::OpenedTab)
+					->AddTab(FPCGEditor_private::UserParamsID, ETabState::OpenedTab)
+					->SetForegroundTab(FPCGEditor_private::DebugObjectID)
+				)
+				->Split // ALV, Profiling, Find, Determinism
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.8f)
+					->SetHideTabWell(false)
+					->AddTab(FPCGEditor_private::AttributesID[0], ETabState::OpenedTab)
+					->AddTab(FPCGEditor_private::ProfilingID, ETabState::OpenedTab)
+					->AddTab(FPCGEditor_private::FindID, ETabState::OpenedTab)
+					->AddTab(FPCGEditor_private::DeterminismID, ETabState::ClosedTab)
+					->SetForegroundTab(FPCGEditor_private::AttributesID[0])
+				)
+			)
+		);
+}
+
 TSharedRef<SDockTab> FPCGEditor::SpawnTab_GraphEditor(const FSpawnTabArgs& Args)
 {
 	return SNew(SDockTab)
@@ -3383,7 +3432,7 @@ TSharedRef<SDockTab> FPCGEditor::SpawnTab_Log(const FSpawnTabArgs& Args)
 TSharedRef<SDockTab> FPCGEditor::SpawnTab_NodeSource(const FSpawnTabArgs& Args)
 {
 	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGNodeSourceTitle", "Node Source Editor"))
+		.Label(LOCTEXT("PCGHLSLSourceTitle", "HLSL Source"))
 		.TabColorScale(GetTabColorScale())
 		[
 			NodeSourceWidget.ToSharedRef()

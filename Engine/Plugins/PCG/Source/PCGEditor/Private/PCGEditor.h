@@ -101,10 +101,14 @@ public:
 
 	/** Get the TabID of the editor panel. */
 	FName GetPanelID(EPCGEditorPanel Panel) const;
-	/** Focuses the user on a specific Details View panel and flashes the tab. */
+	/** Focuses the user on a specific panel and flashes the tab. */
 	void BringFocusToPanel(EPCGEditorPanel Panel) const;
+	/** Attempts to close the specific panel if it's open. */
+	void CloseGraphPanel(EPCGEditorPanel Panel) const;
 	/** Returns true if the selected tab is currently open. */
 	bool IsPanelCurrentlyOpen(EPCGEditorPanel Panel) const;
+	/** Returns true if the selected tab is currently open and focused. */
+	bool IsPanelCurrentlyForeground(EPCGEditorPanel Panel) const;
 
 	/** Helper to get to the subsystem. */
 	static class UPCGSubsystem* GetSubsystem();
@@ -245,6 +249,11 @@ private:
 	void OnEditGraphSettings();
 	/** Whether the PCG object being edited is opened in details view or not */
 	bool IsEditGraphSettingsToggled() const;
+
+	/** Open panel to view and edit the graph parameters. */
+	void OnToggleGraphParamsPanel() const;
+	/** Is the graph params panel is open. */
+	bool IsToggleGraphParamsToggled() const;
 
 	/** Select every node in the graph */
 	void SelectAllNodes();
@@ -436,6 +445,8 @@ private:
 	FText GetDetailsViewObjectName(int DetailsIndex);
 	FText GetAttributesTabLabel(int AttributesIndex);
 	FText GetViewportTabLabel(int ViewportIndex);
+
+	static TSharedRef<FTabManager::FLayout> GetDefaultLayout();
 
 	TSharedPtr<SGraphEditor> GraphEditorWidget;
 	TArray<TSharedPtr<SPCGEditorGraphDetailsView>> PropertyDetailsWidgets;

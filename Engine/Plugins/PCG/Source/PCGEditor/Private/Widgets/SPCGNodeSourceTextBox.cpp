@@ -55,7 +55,7 @@ static bool IsWhiteSpace(const TCHAR& InCharacter)
 FPCGNodeSourceEditorTextBoxCommands::FPCGNodeSourceEditorTextBoxCommands() 
 	: TCommands<FPCGNodeSourceEditorTextBoxCommands>(
 		"PCGShaderTextEditorDocumentTextBox", // Context name for fast lookup
-		NSLOCTEXT("Contexts", "PCGShaderTextEditorDocumentTextBox", "PCG Node Source Editor Document TextBox"), // Localized context name for display
+		NSLOCTEXT("Contexts", "PCGShaderTextEditorDocumentTextBox", "PCG HLSL Source Editor Document TextBox"), // Localized context name for display
 		NAME_None,
 		FAppStyle::GetAppStyleSetName()
 	)

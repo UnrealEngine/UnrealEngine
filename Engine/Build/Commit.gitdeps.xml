@@ -81671,6 +81671,7 @@
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_MD_SC_IN_Unplugged.svg" Hash="c9171bd33a84a76205bb3db76f3a7df8ee82af45" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_MD_SC_OUT.svg" Hash="0a53f36f54eb8a4bd63a003fdef6a8f1e5544967" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_MD_SC_OUT_Unplugged.svg" Hash="d792adabc8d0d5a8a3829e29b1eab43834fe694e" />
+    <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_OpenGraphParams.svg" Hash="97e1d20a45501badc7597012f352332944107391" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Param_IN.svg" Hash="f824bffd721633ee0921577ec5148e1145e078e4" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Param_IN_Unplugged.svg" Hash="33e60739de5625dc8b0ea3634db7fa7339807588" />
     <File Name="Engine/Plugins/PCG/Content/Style/PCG_Graph_Param_OUT.svg" Hash="09b78e7a2f5cc95aad72cd3309fddf1178610cff" />
