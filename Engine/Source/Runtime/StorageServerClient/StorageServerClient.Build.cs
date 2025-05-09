@@ -10,6 +10,7 @@ public class StorageServerClient : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
 				"Sockets",
 				"CookOnTheFly",
 				"Json",

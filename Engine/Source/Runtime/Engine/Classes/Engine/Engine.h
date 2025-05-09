@@ -1065,6 +1065,10 @@ public:
 	UPROPERTY(globalconfig)
 	FString TextureColorViewModeMaterialName;
 
+	/** Path of the texture used to indicate zen streaming is active. */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath DefaultZenStreamingTextureName;
+
 #if WITH_EDITORONLY_DATA
 	/** Material used to render bone weights on skeletal meshes */
 	UPROPERTY()

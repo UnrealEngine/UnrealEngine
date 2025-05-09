@@ -16,12 +16,19 @@ public:
 		: StorageServerPlatformFile(InStorageServerPlatformFile)
 		, HostAddress(InStorageServerPlatformFile->GetHostAddr())
 	{
+		IndicatorLastTime = FPlatformTime::Seconds();
 	}
 
 	bool OnTick(float); // FTickerDelegate
 	void OnDraw(UCanvas*, APlayerController*); // FDebugDrawDelegate
 
 private:
+	void LoadZenStreamingSettings();
+
+	void DrawZenIndicator(UCanvas* Canvas);
+	void CreateZenIcon();
+	void DestroyZenIcon();
+
 	double MaxReqThroughput = 0.0;
 	double MinReqThroughput = 0.0;
 	uint32 ReqCount = 0;
@@ -45,5 +52,10 @@ private:
 	FString HostAddress;
 
 	FCriticalSection CS;
+
+	class UTexture2D* ZenIcon = nullptr;
+	bool bDestroyZenIcon = false;
+	double IndicatorElapsedTime = 0.0;
+	double IndicatorLastTime = 0.0;
 };
 #endif // !UE_BUILD_SHIPPING
