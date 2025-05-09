@@ -18,7 +18,6 @@ class SRenameWindow : public SWindow
 		, _OnVerifyTextChanged()
 		, _OnBeginTextEdit()
 		, _InitialText()
-		, _ForceRename(false)
 	{}
 
 	SLATE_ARGUMENT(UE::Slate::FDeprecateVector2DParameter, ScreenPosition)
@@ -31,18 +30,13 @@ class SRenameWindow : public SWindow
 
 	SLATE_ARGUMENT(FText, InitialText)
 
-	SLATE_ARGUMENT(bool, ForceRename)
-
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 	void DeactivateWindow();
 
 private:
 	TSharedPtr<SRenameEditableTextBox> RenameEditableTextBox;
-	bool bForceRename;
 };

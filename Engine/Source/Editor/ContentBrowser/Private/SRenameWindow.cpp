@@ -27,6 +27,7 @@ class SRenameEditableTextBox : public SEditableTextBox
 		OnRenameCommittedDelegate = InArgs._OnTextCommitted;
 
 		SEditableTextBox::Construct(SEditableTextBox::FArguments()
+			.SelectAllTextWhenFocused(true)
 			.OnVerifyTextChanged(InArgs._OnVerifyTextChanged)
 			.Text(InArgs._InitialText)
 			.OnTextCommitted(this, &SRenameEditableTextBox::OnRenameTextCommitted));
@@ -45,11 +46,12 @@ class SRenameEditableTextBox : public SEditableTextBox
 	{
 		if (InKeyEvent.GetKey() == EKeys::Escape)
 		{
+			EndRename();
 			if (const TSharedPtr<SWindow>& Window = OwnerWindow.Pin())
 			{
-				EndRename();
-				return Window->OnKeyDown(MyGeometry, InKeyEvent);
+				Window->RequestDestroyWindow();
 			}
+			return FReply::Handled();
 		}
 		return SEditableTextBox::OnKeyDown(MyGeometry, InKeyEvent);
 	}
@@ -61,6 +63,10 @@ private:
 		{
 			bOnTextCommittedCalled = true;
 			OnRenameCommittedDelegate.ExecuteIfBound(InText, InCommitType);
+			if (const TSharedPtr<SWindow>& Window = OwnerWindow.Pin())
+			{
+				Window->RequestDestroyWindow();
+			}
 		}
 	}
 
@@ -77,8 +83,6 @@ private:
 
 void SRenameWindow::Construct(const FArguments& InArgs)
 {
-	bForceRename = InArgs._ForceRename;
-
 	float DPIScale = 1.f;
 	{
 		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
@@ -120,21 +124,13 @@ void SRenameWindow::Construct(const FArguments& InArgs)
 	OnWindowDeactivated.BindSP(this, &SRenameWindow::DeactivateWindow);
 }
 
-FReply SRenameWindow::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
-{
-	if (InKeyEvent.GetKey() == EKeys::Escape)
-	{
-		DeactivateWindow();
-		return FReply::Handled();
-	}
-	return SWindow::OnKeyDown(MyGeometry, InKeyEvent);
-}
-
 void SRenameWindow::DeactivateWindow()
 {
 	if (RenameEditableTextBox.IsValid())
 	{
-		RenameEditableTextBox->EndRename(bForceRename);
+		// Always force it when deactivating the window
+		// This will not rename when pressing ESC since the rename already happened with TextCommit = OnCleared
+		RenameEditableTextBox->EndRename(true);
 	}
 	RequestDestroyWindow();
 }

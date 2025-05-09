@@ -2403,7 +2403,6 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		.IsSelected(InArgs._IsSelected)
 		);
 
-	bCreatedInTinySize = CurrentThumbnailSize.Get() == EThumbnailSize::Tiny;
 	bShowType = InArgs._ShowType;
 	AssetThumbnail = InArgs._AssetThumbnail;
 	ItemWidth = InArgs._ItemWidth;
@@ -2824,15 +2823,10 @@ void SAssetTileItem::OnRequestingRename()
 	FSlateApplication::Get().AddWindow(
 		SNew(SRenameWindow)
 		.ScreenPosition(Position)
-		.ForceRename(bCreatedInTinySize)
 		.OnBeginTextEdit(this, &SAssetTileItem::HandleBeginNameChange)
 		.OnVerifyTextChanged(this, &SAssetTileItem::HandleVerifyNameChanged)
 		.InitialText(InlineRenameWidget->GetText())
 		.OnTextCommitted(this, &SAssetTileItem::HandleNameCommitted));
-
-	// After the first time this is called, it shouldn't force the rename anymore.
-	// This is used on AssetCreation rename to avoid destroying the asset immediately if no name is given.
-	bCreatedInTinySize = false;
 }
 
 float SAssetTileItem::GetExtraStateIconWidth() const
