@@ -36,7 +36,9 @@ public:
 	// End IDetailCustomization interface
 
 private:
-	
+	// Generates a row for a selected subject.
+	TSharedRef<ITableRow> OnGenerateWidgetForSelectedSubjectItem(FSubjectEntryPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
+
 	// Creates subject tree entry widget
 	TSharedRef<ITableRow> OnGenerateWidgetForSubjectItem(FSubjectEntryPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -45,6 +47,16 @@ private:
 
 	FText HandleSubjectItemToolTip(FSubjectEntryPtr InItem) const;
 
+	// Generate the combo box menu to display subjects to pick.
+	TSharedRef<SWidget> OnGetVirtualSubjectsMenu();
+
+	// Returns whether an entry is currently selected.
+	bool IsEntrySelected(FSubjectEntryPtr EntryPtr);
+
+	// Update the list of selected subjects displayed above the subject picker.
+	void UpdateSelectedSubjects();
+
+private:
 	// The tile set being edited
 	TWeakObjectPtr<ULiveLinkVirtualSubject> SubjectPtr;
 
@@ -58,5 +70,6 @@ private:
 
 	// Cached data for the subject tree UI
 	TArray<FSubjectEntryPtr> SubjectsListItems;
-	TSharedPtr< SListView< FSubjectEntryPtr > > SubjectsListView;
+	TArray<FSubjectEntryPtr> SelectedSubjectsListItems;
+	TSharedPtr< SListView< FSubjectEntryPtr > > SelectedSubjectsListView;
 };
