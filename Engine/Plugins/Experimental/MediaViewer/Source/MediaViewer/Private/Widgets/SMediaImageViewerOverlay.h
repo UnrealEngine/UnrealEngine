@@ -7,6 +7,7 @@
 #include "Widgets/MediaViewerDelegates.h"
 
 class FUICommandList;
+class SOverlay;
 class SVerticalBox;
 struct FMediaViewerLibraryItem;
 
@@ -19,6 +20,7 @@ namespace UE::MediaViewer
 namespace UE::MediaViewer::Private
 {
 
+class SMediaImageViewerStatusBar;
 class SMediaViewerLibrary;
 class SMediaViewerLibraryPrivate;
 
@@ -91,7 +93,8 @@ protected:
 	FVector DragStartOffset;
 	/** For moving the image based on cursor location. */
 	FIntPoint LastCursorPosition;
-	TSharedPtr<SVerticalBox> Container;
+	TSharedPtr<SMediaImageViewerStatusBar> StatusBar;
+	TSharedPtr<SOverlay> Overlay;
 	/** Toggles the visibility of the overlay. */
 	bool bOverlayEnabled;
 	/** Whether, on first valid paint, it should scale to fit. */
