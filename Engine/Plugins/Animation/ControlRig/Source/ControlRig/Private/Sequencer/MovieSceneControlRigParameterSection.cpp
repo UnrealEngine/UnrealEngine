@@ -474,7 +474,7 @@ struct FParameterTransformChannelEditorData
 			MetaData[1].Color = AxisDisplayInfo::GetAxisColor(YAxis);
 			MetaData[1].SortOrder = SortStartIndex + TranslationOrderOffset + ReverseSwizzle[1];
 			MetaData[1].bCanCollapseToTrack = true;
-			MetaData[1].bInvertValue = AxisDisplayInfo::UseForwardRightUpDisplayNames();
+			MetaData[1].bInvertValue = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
 			for (const FName& PropertyMetaDataKey : PropertyMetaDataKeys)
 			{
 				MetaData[1].PropertyMetaData.Add(PropertyMetaDataKey, RelativeLocationProperty->GetMetaData(PropertyMetaDataKey));

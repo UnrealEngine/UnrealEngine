@@ -84,7 +84,8 @@ struct FSubSectionEditorData
 		MetaData[1].bEnabled = EnumHasAllFlags(Mask, EMovieSceneTransformChannel::TranslationY);
 		MetaData[1].Color = AxisDisplayInfo::GetAxisColor(YAxis);
 		MetaData[1].bCanCollapseToTrack = false;
-		
+		MetaData[1].bInvertValue = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
+
 		MetaData[2].SetIdentifiers("Override.Location.Z", AxisDisplayInfo::GetAxisDisplayName(ZAxis), LocationGroup);
 		MetaData[2].SubPropertyPath = TEXT("Location.Z");
 		MetaData[2].SortOrder = TranslationOrderOffset + ReverseSwizzle[2];
