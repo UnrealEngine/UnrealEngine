@@ -1504,9 +1504,6 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 				//return?
 			}
 
-			UAssetUserData* UserData = FaceSkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-			check(UserData);
-
 			// TODO: verify whether we should actually update everything in the Skel Mesh, if not we need to combine the local archetype with the AR one
 			// For now test updating only the new data since the base mesh should match and the skinning may not be correct
 			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags SkelMeshUpdateFlags =
@@ -4287,8 +4284,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull
 void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UMetaHumanCharacter*> InPresetCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
-	
-	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
 
 	FScopedSlowTask InitFromPresetTask{ 4.0f, LOCTEXT("InitFromPresetTask", "Initializing character from a Preset") };
 	InitFromPresetTask.MakeDialog();
@@ -4301,21 +4296,32 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
 		if (!FaceDNAReader.IsValid())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to read DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
-			return;
+			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("%s: Failed to read DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
 		}
-		CommitFaceDNA(InMetaHumanCharacter, FaceDNAReader.ToSharedRef());
-	}
-	else
-	{
-		// Apply face state
-		if (!CharacterData->FaceState->Deserialize(InPresetCharacter->GetFaceStateData()))
+		// Set the Behavior part of DNA in skeletal mesh AssetUserData
+		if (UAssetUserData* UserData = CharacterData->FaceMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()))
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize face state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
-			return;
+			UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
+			DNAAsset->SetBehaviorReader(FaceDNAReader);
+			DNAAsset->SetGeometryReader(FaceDNAReader);
+			InMetaHumanCharacter->SetFaceDNABuffer(ReadStreamFromDNA(FaceDNAReader.Get(), EDNADataLayer::All), FaceDNAReader->GetBlendShapeChannelCount() > 0);
+			InMetaHumanCharacter->MarkPackageDirty();
 		}
-		CommitFaceState(InMetaHumanCharacter, CharacterData->FaceState);
 	}
+	// Apply face state
+	if (!CharacterData->FaceState->Deserialize(InPresetCharacter->GetFaceStateData()))
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize face state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+		return;
+	}
+	FMetaHumanCharacterIdentity::FSettings Settings = CharacterData->FaceState->GetSettings();
+	Settings.SetGlobalVertexDeltaScale(InPresetCharacter->FaceEvaluationSettings.GlobalDelta);
+	Settings.SetGlobalHighFrequencyScale(InPresetCharacter->FaceEvaluationSettings.HighFrequencyDelta);
+	CharacterData->FaceState->SetSettings(Settings);
+	CharacterData->FaceState->SetHighFrequenctVariant(InPresetCharacter->SkinSettings.Skin.FaceTextureIndex);
+	CharacterData->FaceState->SetFaceScale(InPresetCharacter->FaceEvaluationSettings.HeadScale);
+	CommitFaceState(InMetaHumanCharacter, CharacterData->FaceState);
+
 	InitFromPresetTask.EnterProgressFrame();
 	// Apply body state
 	if (!CharacterData->BodyState->Deserialize(InPresetCharacter->GetBodyStateData()))
@@ -4341,9 +4347,9 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 		// Also initialize the cached image array to match the sizes of the textures to be copied from the preset
 		FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(FaceTextureSynthesizer,
-																	 InMetaHumanCharacter->SynthesizedFaceTexturesInfo,
-																	 InMetaHumanCharacter->SynthesizedFaceTextures,
-																	 CharacterData->CachedSynthesizedImages);
+			InMetaHumanCharacter->SynthesizedFaceTexturesInfo,
+			InMetaHumanCharacter->SynthesizedFaceTextures,
+			CharacterData->CachedSynthesizedImages);
 
 		// If we have synthesized textures on a preset character, make an async request to load the data.
 		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InPresetCharacter->SynthesizedFaceTexturesInfo)
@@ -4368,14 +4374,14 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 	// Need to wait for textures to be loaded here since CommitSettings will store the textures from the cache into the character
 	WaitForSynthesizedTextures(InMetaHumanCharacter, CharacterData, InMetaHumanCharacter->SynthesizedFaceTextures, InMetaHumanCharacter->BodyTextures);
-	
+
 	UpdateCharacterPreviewMaterial(InMetaHumanCharacter, InPresetCharacter->PreviewMaterialType);
 	CommitSkinSettings(InMetaHumanCharacter, InPresetCharacter->SkinSettings);
 	CommitMakeupSettings(InMetaHumanCharacter, InPresetCharacter->MakeupSettings);
 	CommitEyesSettings(InMetaHumanCharacter, InPresetCharacter->EyesSettings);
 	CommitHeadModelSettings(InMetaHumanCharacter, InPresetCharacter->HeadModelSettings);
 
-	TNotNull<UMetaHumanCollection*> TargetCollection = InMetaHumanCharacter->GetMutableInternalCollection();	
+	TNotNull<UMetaHumanCollection*> TargetCollection = InMetaHumanCharacter->GetMutableInternalCollection();
 	TArray<FName> SpecificationSlotNames;
 	TargetCollection->GetPipeline()->GetSpecification()->Slots.GetKeys(SpecificationSlotNames);
 	// Remove all the existing palette items from the editing character.
@@ -4401,7 +4407,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Could not remove slot selection %s from the character mutable instance."), *ExistingSelection.Selection.SlotName.ToString());
 		}
 	}
-	TNotNull<UMetaHumanCollection*> SourceCollection = InPresetCharacter->GetMutableInternalCollection();	
+	TNotNull<UMetaHumanCollection*> SourceCollection = InPresetCharacter->GetMutableInternalCollection();
 	const TArray<FMetaHumanCharacterPaletteItem>& PresetItems = SourceCollection->GetItems();
 	InitFromPresetTask.EnterProgressFrame();
 	// Copy all used collection items.
@@ -4472,7 +4478,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
 		TypedBuildInput.EditorPreviewCharacter = InMetaHumanCharacter->GetInternalCollectionKey();
 	}
-	
+
 	TargetCollection->Build(
 		BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
