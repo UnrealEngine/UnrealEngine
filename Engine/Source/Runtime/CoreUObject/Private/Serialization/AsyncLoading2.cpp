@@ -8132,7 +8132,10 @@ void FAsyncPackage2::EventDrivenCreateExport(const FAsyncPackageHeaderData& Head
 			}
 			else
 			{
-				check(ExportObject.TemplateObject->IsA(LoadClass));
+				checkf(ExportObject.TemplateObject->IsA(LoadClass), 
+					TEXT("ExportObject.TemplateObject: '%s' is not a child of class: '%s'"), 
+					*GetNameSafe(ExportObject.TemplateObject),
+					*GetNameSafe(LoadClass));
 			}
 		}
 #endif
