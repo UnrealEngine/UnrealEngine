@@ -20,7 +20,7 @@ class UGeometryScriptLibrary_MeshMaterialFunctions : public UBlueprintFunctionLi
 public:
 
 	UFUNCTION(BlueprintPure, Category = "GeometryScript|MeshQueries", meta=(ScriptMethod))
-	static UE_API UPARAM(DisplayName = "Enabled") int GetMaxMaterialID( UDynamicMesh* TargetMesh, bool& bHasMaterialIDs );
+	static UE_API UPARAM(DisplayName = "Max ID") int GetMaxMaterialID( UDynamicMesh* TargetMesh, bool& bHasMaterialIDs );
 
 	/**
 	* Enables per-triangle Material IDs on a mesh and initializes the values to 0. 
