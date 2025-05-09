@@ -237,10 +237,16 @@ bool UCustomizableObjectNodeModifierExtendMeshSection::CustomRemovePin(UEdGraphP
 TArray<FString> UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 { 
 	const UEdGraphPin* TagsPin = GetEnableTagsPin();
+
+	if (!TagsPin)
+	{
+		return Tags;
+	}
+
 	const TArray<UEdGraphPin*> ConnectedPins = FollowInputPinArray(*TagsPin);
 
 	// Getting tags from linked pin
-	if (TagsPin && ConnectedPins.Num())
+	if (ConnectedPins.Num())
 	{
 		TArray<FString> OutTags;
 
@@ -260,10 +266,8 @@ TArray<FString> UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTags(
 
 		return OutTags;
 	}
-	else
-	{
-		return Tags;
-	}
+	
+	return Tags;
 }
 
 

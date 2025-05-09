@@ -34,9 +34,15 @@ UEdGraphPin* UCustomizableObjectNodeModifierBase::RequiredTagsPin() const
 TArray<FString> UCustomizableObjectNodeModifierBase::GetNodeRequiredTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
 {
 	const UEdGraphPin* ReqTagsPin = RequiredTagsPin();
+
+	if (!ReqTagsPin)
+	{
+		return RequiredTags;
+	}
+
 	const TArray<UEdGraphPin*> ConnectedPins = FollowInputPinArray(*ReqTagsPin);
 
-	if (ReqTagsPin && ConnectedPins.Num())
+	if (ConnectedPins.Num())
 	{
 		TArray<FString> OutTags;
 

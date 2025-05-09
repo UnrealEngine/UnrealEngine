@@ -1267,9 +1267,15 @@ TArray<FString> UCustomizableObjectNodeMaterial::GetEnableTags(TArray<const UCus
 {
 	// Getting tags from linked pin
 	const UEdGraphPin* EnableTagsPin = GetEnableTagsPin();
+
+	if (!EnableTagsPin)
+	{
+		return Tags;
+	}
+
 	const TArray<UEdGraphPin*> ConnectedPins = FollowInputPinArray(*EnableTagsPin);
 
-	if (EnableTagsPin && ConnectedPins.Num())
+	if (ConnectedPins.Num())
 	{
 		TArray<FString> OutTags;
 
@@ -1288,10 +1294,8 @@ TArray<FString> UCustomizableObjectNodeMaterial::GetEnableTags(TArray<const UCus
 
 		return OutTags;
 	}
-	else
-	{
-		return Tags;
-	}
+
+	return Tags;
 }
 
 
