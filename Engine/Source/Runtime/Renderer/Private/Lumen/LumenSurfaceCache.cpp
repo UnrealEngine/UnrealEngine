@@ -35,6 +35,25 @@ FAutoConsoleVariableRef CVarLumenSurfaceCacheCompress(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarLumenSurfaceCacheCullUndergroundTexels(
+	TEXT("r.LumenScene.SurfaceCache.CullUndergroundTexels"),
+	0,
+	TEXT("Whether to cull underground Lumen card texels. This relies on RVT to obtain landscape height. Enabling this will disable card sharing."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenSurfaceCacheCullUndergroundTexelsHeightBias(
+	TEXT("r.LumenScene.SurfaceCache.CullUndergroundTexels.HeightBias"),
+	30.0f,
+	TEXT("A bias added to texel world height before comparing against landscape height. Larger values push texels up and make them less likely culled."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+bool LumenScene::CullUndergroundTexels()
+{
+	return CVarLumenSurfaceCacheCullUndergroundTexels.GetValueOnRenderThread() != 0;
+}
+
 ESurfaceCacheCompression GetSurfaceCacheCompression()
 {
 	const bool bSupportsBCTextureCompression = (GPixelFormats[PF_BC5].Supported && GPixelFormats[PF_BC6H].Supported && GPixelFormats[PF_BC7].Supported);
@@ -101,9 +120,14 @@ class FLumenCardCopyPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenLandscapeHeightSamplingParameters, LandscapeHeightSamplingParameters)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, CardUVRects)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CardIndices)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWAtlasBlock4)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint2>, RWAtlasBlock2)
 		SHADER_PARAMETER(FVector2f, OneOverSourceAtlasSize)
+		SHADER_PARAMETER(float, TexelCullingHeightBias)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceAlbedoAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceNormalAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceEmissiveAtlas)
@@ -112,10 +136,28 @@ class FLumenCardCopyPS : public FGlobalShader
 
 	class FSurfaceCacheLayer : SHADER_PERMUTATION_ENUM_CLASS("SURFACE_LAYER", ELumenSurfaceCacheLayer);
 	class FCompress : SHADER_PERMUTATION_BOOL("COMPRESS");
-	using FPermutationDomain = TShaderPermutationDomain<FSurfaceCacheLayer, FCompress>;
+	class FCullUndergroundTexels : SHADER_PERMUTATION_BOOL("CULL_UNDERGROUND_TEXELS");
+	using FPermutationDomain = TShaderPermutationDomain<FSurfaceCacheLayer, FCompress, FCullUndergroundTexels>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FSurfaceCacheLayer>() != ELumenSurfaceCacheLayer::Depth)
+		{
+			PermutationVector.Set<FCullUndergroundTexels>(false);
+		}
+
+		return PermutationVector;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
@@ -681,9 +723,43 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 				PassParameters->PS.SourceDepthAtlas = CardCaptureAtlas.DepthStencil;
 				PassParameters->PS.OneOverSourceAtlasSize = FVector2f(1.0f, 1.0f) / FVector2f(CardCaptureAtlasSize);
 
+				bool bCullUndergroundTexels = Pass.Layer == ELumenSurfaceCacheLayer::Depth && LumenScene::CullUndergroundTexels();
+
+				if (bCullUndergroundTexels)
+				{
+					bCullUndergroundTexels = Lumen::SetLandscapeHeightSamplingParameters(
+						FrameTemporaries.ViewOrigins[0].LumenSceneViewOrigin,
+						Scene,
+						PassParameters->PS.LandscapeHeightSamplingParameters);
+
+					if (bCullUndergroundTexels)
+					{
+						FRDGUploadData<FVector4f> CardUVRectsData(GraphBuilder, CardPagesToRender.Num());
+						FRDGUploadData<uint32> CardIndicesData(GraphBuilder, CardPagesToRender.Num());
+
+						for (int32 Index = 0; Index < CardPagesToRender.Num(); ++Index)
+						{
+							const FCardPageRenderData& CardPageRenderData = CardPagesToRender[Index];
+
+							check(CardPageRenderData.CardIndex >= 0);
+							CardUVRectsData[Index] = CardPageRenderData.CardUVRect;
+							CardIndicesData[Index] = CardPageRenderData.bHeightField ? 0xffffffff : CardPageRenderData.CardIndex;
+						}
+
+						FRDGBufferRef CardUVRectsBuffer = CreateUploadBuffer(GraphBuilder, TEXT("Lumen.CardUVRects"), CardUVRectsData);
+						FRDGBufferRef CardIndicesBuffer = CreateUploadBuffer(GraphBuilder, TEXT("Lumen.CardIndices"), CardIndicesData);
+
+						PassParameters->PS.LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
+						PassParameters->PS.CardUVRects = GraphBuilder.CreateSRV(CardUVRectsBuffer, PF_R32G32B32A32_UINT);
+						PassParameters->PS.CardIndices = GraphBuilder.CreateSRV(CardIndicesBuffer, PF_R32_UINT);
+						PassParameters->PS.TexelCullingHeightBias = CVarLumenSurfaceCacheCullUndergroundTexelsHeightBias.GetValueOnRenderThread();
+					}
+				}
+
 				FLumenCardCopyPS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FLumenCardCopyPS::FSurfaceCacheLayer>(Pass.Layer);
 				PermutationVector.Set<FLumenCardCopyPS::FCompress>(false);
+				PermutationVector.Set<FLumenCardCopyPS::FCullUndergroundTexels>(bCullUndergroundTexels);
 				auto PixelShader = View.ShaderMap->GetShader<FLumenCardCopyPS>(PermutationVector);
 
 				FPixelShaderUtils::AddRasterizeToRectsPass<FLumenCardCopyPS>(GraphBuilder,

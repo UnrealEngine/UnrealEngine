@@ -32,14 +32,14 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 			RuntimeVirtualTextureId = VirtualTexture->GetUniqueID();
 
 			Transform = InComponent->GetComponentTransform();
-			const FBox Bounds = InComponent->Bounds.GetBox();
+			Bounds = InComponent->Bounds.GetBox();
 			const FVector4f CustomMaterialData = InComponent->GetCustomMaterialData();
 
 			// The producer description is calculated using the transform to determine the aspect ratio
 			FVTProducerDescription ProducerDesc;
 			VirtualTexture->GetProducerDescription(ProducerDesc, InitSettings, Transform);
 
-			const ERuntimeVirtualTextureMaterialType MaterialType = VirtualTexture->GetMaterialType();
+			MaterialType = VirtualTexture->GetMaterialType();
 			const bool bClearTextures = VirtualTexture->GetClearTextures();
 
 			// Get streaming texture if it is valid.
@@ -122,6 +122,13 @@ FRuntimeVirtualTextureSceneProxy::FRuntimeVirtualTextureSceneProxy(URuntimeVirtu
 
 			// The Initialize() call will allocate the virtual texture by spawning work on the render thread.
 			VirtualTexture->Initialize(Producer, ProducerDesc, Transform, Bounds);
+
+			bAdaptive = VirtualTexture->GetAdaptivePageTable();
+
+			for (int32 Index = 0; Index < ERuntimeVirtualTextureShaderUniform_Count; ++Index)
+			{
+				ShaderUniforms[Index] = VirtualTexture->GetUniformParameter(Index);
+			}
 
 			// Store the ProducerHandle, SpaceID and AllocatedVirtualTexture immediately after virtual texture is initialized.
 			ENQUEUE_RENDER_COMMAND(GetProducerHandle)(
@@ -255,6 +262,19 @@ void FRuntimeVirtualTextureSceneProxy::RequestPreload(FBoxSphereBounds const& In
 		const FBox2D UVRect = GetUVRectFromWorldBounds(Transform, InBounds);
 		FVirtualTextureSystem::Get().RequestTiles(AllocatedVirtualTexture, FVector2D::One(), FVector2D::Zero(), FVector2D::One(), UVRect.Min, UVRect.Max, InLevel);
 	}
+}
+
+FVector4 FRuntimeVirtualTextureSceneProxy::GetUniformParameter(ERuntimeVirtualTextureShaderUniform UniformName) const
+{
+	const int32 UniformIndex = (int32)UniformName;
+
+	if (UniformIndex < ERuntimeVirtualTextureShaderUniform_Count)
+	{
+		return ShaderUniforms[UniformIndex];
+	}
+
+	checkNoEntry();
+	return FVector4::Zero();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -64,12 +64,28 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthAtlas)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
+BEGIN_SHADER_PARAMETER_STRUCT(FLumenLandscapeHeightSamplingParameters, )
+	SHADER_PARAMETER_SRV(Texture2D, HeightVirtualTexture)
+	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>, HeightVirtualTexturePageTable)
+	SHADER_PARAMETER_TEXTURE(Texture2D<uint>, HeightVirtualTexturePageTableIndirection)
+	SHADER_PARAMETER(uint32, HeightVirtualTextureAdaptive)
+	SHADER_PARAMETER_SAMPLER(SamplerState, HeightVirtualTextureSampler)
+	SHADER_PARAMETER(FVector3f, HeightVirtualTextureLWCTile)
+	SHADER_PARAMETER(FMatrix44f, HeightVirtualTextureWorldToUVTransform)
+	SHADER_PARAMETER(uint32, HeightVirtualTextureEnabled)
+	SHADER_PARAMETER(FUintVector4, HeightVirtualTexturePackedUniform0)
+	SHADER_PARAMETER(FUintVector4, HeightVirtualTexturePackedUniform1)
+	SHADER_PARAMETER(FUintVector4, HeightVirtualTextureUniforms)
+END_SHADER_PARAMETER_STRUCT()
+
 namespace Lumen
 {
 	constexpr uint32 FeedbackBufferElementStride = 2;
 
 	uint32 GetFeedbackBufferSize(const FViewFamilyInfo& ViewFamily);
 	uint32 GetCompactedFeedbackBufferSize();
+
+	bool SetLandscapeHeightSamplingParameters(const FVector& LumenSceneViewOrigin, const FScene* Scene, FLumenLandscapeHeightSamplingParameters& OutParameters);
 };
 
 union FLumenCardId

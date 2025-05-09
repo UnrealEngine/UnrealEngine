@@ -55,6 +55,7 @@ public:
 	TArray<FNaniteShadingBin, SceneRenderingAllocator> NaniteShadingBins;
 	float NaniteLODScaleFactor = 1.0f;
 
+	bool bHeightField = false;
 	bool bResampleLastLighting = false;
 	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
 
@@ -98,6 +99,7 @@ namespace LumenScene
 
 bool HasPrimitiveNaniteMeshBatches(const FPrimitiveSceneProxy* Proxy);
 bool AllowSurfaceCacheCardSharing();
+bool CullUndergroundTexels();
 
 void AllocateCardCaptureAtlas(
 	FRDGBuilder& GraphBuilder,

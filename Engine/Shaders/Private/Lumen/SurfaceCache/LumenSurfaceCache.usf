@@ -6,10 +6,14 @@
 #include "../../BCCompressionCommon.ush"
 #include "LumenSurfaceCache.ush"
 #include "LumenSurfaceCacheSampling.ush"
+#include "../LumenVirtualTextureCommon.ush"
 
 #ifndef THREADGROUP_SIZE
 	#define THREADGROUP_SIZE 0
 #endif
+
+Buffer<float4> CardUVRects;
+Buffer<uint> CardIndices;
 
 RWTexture2D<uint4> RWAtlasBlock4;
 RWTexture2D<uint2> RWAtlasBlock2;
@@ -20,6 +24,7 @@ Texture2D SourceEmissiveAtlas;
 Texture2D SourceDepthAtlas;
 
 float2 OneOverSourceAtlasSize;
+float TexelCullingHeightBias;
 
 #define SURFACE_LAYER_DEPTH 0
 #define SURFACE_LAYER_ALBEDO 1
@@ -29,7 +34,9 @@ float2 OneOverSourceAtlasSize;
 
 void LumenCardCopyPS(
 	float4 Position : SV_POSITION,
-	float2 AtlasUV : TEXCOORD0
+	float2 AtlasUV : TEXCOORD0,
+	float2 RectUV : TEXCOORD1,
+	float RectIndex : RECT_INDEX
 #if !COMPRESS
 	, out float4 OutColor0 : SV_Target0
 #endif
@@ -59,6 +66,35 @@ void LumenCardCopyPS(
 
 			// Reverse inverted Z from the HW depth buffer
 			float Depth = 1.0f - Texture2DSampleLevel(SourceDepthAtlas, GlobalPointClampedSampler, AtlasUV, 0).x;
+
+		#if CULL_UNDERGROUND_TEXELS
+			if (bValidPixel)
+			{
+				uint CardIndex = CardIndices[uint(RectIndex)];
+
+				// Skip landscape cards because the texels are always on the ground
+				if (CardIndex != 0xffffffff)
+				{
+					float4 CardUVRect = CardUVRects[uint(RectIndex)];
+					float2 CardUV = lerp(CardUVRect.xy, CardUVRect.zw, RectUV);
+
+					FLumenCardData Card = GetLumenCardData(CardIndex);
+
+					float3 TexelWorldPosition = GetCardWorldPosition(Card, CardUV, Depth);
+
+					bool bInsideVolume;
+					uint SampledMipLevel;
+					float WorldHeight;
+					SampleHeightVirtualTexture(TexelWorldPosition, bInsideVolume, SampledMipLevel, WorldHeight);
+
+					if (bInsideVolume && SampledMipLevel != 0xffffffff)
+					{
+						float HeightBias = TexelCullingHeightBias * float(1u << SampledMipLevel);
+						bValidPixel = TexelWorldPosition.z + HeightBias > WorldHeight;
+					}
+				}
+			}
+		#endif
 
 			OutColor0 = float4(EncodeSurfaceCacheDepth(Depth, bValidPixel), 0.0f, 0.0f, 0.0f);
 		}

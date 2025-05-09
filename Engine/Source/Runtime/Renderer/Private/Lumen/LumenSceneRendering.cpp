@@ -253,7 +253,7 @@ static TAutoConsoleVariable<int32> CVarLumenSceneSurfaceCacheAllowCardDownsample
 static TAutoConsoleVariable<int32> CVarLumenSceneSurfaceCacheAllowCardSharing(
 	TEXT("r.LumenScene.SurfaceCache.AllowCardSharing"),
 	1,
-	TEXT("Whether to allow sharing Lumen cards between instances."),
+	TEXT("Whether to allow sharing Lumen cards between instances. Automatically disabled if r.LumenScene.SurfaceCache.CullUndergroundTexels is enabled."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -309,7 +309,7 @@ namespace LumenScene
 {
 	bool AllowSurfaceCacheCardSharing()
 	{
-		return CVarLumenSceneSurfaceCacheAllowCardSharing.GetValueOnRenderThread() != 0;
+		return CVarLumenSceneSurfaceCacheAllowCardSharing.GetValueOnRenderThread() != 0 && !LumenScene::CullUndergroundTexels();
 	}
 
 	int32 GetMaxMeshCardsToAddPerFrame()

@@ -6,6 +6,7 @@
 #include "MeshCardBuild.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "InstanceDataSceneProxy.h"
+#include "VT/RuntimeVirtualTextureSceneProxy.h"
 #include "Hash/xxhash.h"
 
 int32 GLumenSceneGlobalDFResolution = 252;
@@ -105,6 +106,93 @@ namespace Lumen
 		}
 
 		return SceneRadius;
+	}
+
+	bool SetLandscapeHeightSamplingParameters(const FVector& LumenSceneViewOrigin, const FScene* Scene, FLumenLandscapeHeightSamplingParameters& OutParameters)
+	{
+		bool bSetToDefault = true;
+		const FRuntimeVirtualTextureSceneProxy* HeightVirtualTextureProxy = nullptr;
+
+		if (Scene)
+		{
+			for (const FRuntimeVirtualTextureSceneProxy* VirtualTextureProxy : Scene->RuntimeVirtualTextures)
+			{
+				if (VirtualTextureProxy
+					&& VirtualTextureProxy->GetMaterialType() == ERuntimeVirtualTextureMaterialType::WorldHeight
+					&& VirtualTextureProxy->GetBounds().IsInsideXY(LumenSceneViewOrigin))
+				{
+					HeightVirtualTextureProxy = VirtualTextureProxy;
+					break;
+				}
+			}
+		}
+
+		if (HeightVirtualTextureProxy)
+		{
+			if (const IAllocatedVirtualTexture* AllocatedTexture = HeightVirtualTextureProxy->GetAllocatedVirtualTexture())
+			{
+				const uint32 LayerIndex = 0;
+				const uint32 PageTableIndex = 0;
+
+				if (FRHIShaderResourceView* PhysicalTextureSRV = AllocatedTexture->GetPhysicalTextureSRV(LayerIndex, false))
+				{
+					OutParameters.HeightVirtualTexture = PhysicalTextureSRV;
+					AllocatedTexture->GetPackedUniform(&OutParameters.HeightVirtualTextureUniforms, LayerIndex);
+				}
+
+				OutParameters.HeightVirtualTexturePageTable = PageTableIndex < AllocatedTexture->GetNumPageTableTextures() ?
+					AllocatedTexture->GetPageTableTexture(PageTableIndex) : nullptr;
+				OutParameters.HeightVirtualTexturePageTableIndirection = AllocatedTexture->GetPageTableIndirectionTexture();
+				OutParameters.HeightVirtualTextureAdaptive = HeightVirtualTextureProxy->IsAdaptive();
+				OutParameters.HeightVirtualTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+				if (OutParameters.HeightVirtualTexturePageTable)
+				{
+					FUintVector4 PageTableUniforms[2];
+					AllocatedTexture->GetPackedPageTableUniform(PageTableUniforms);
+
+					OutParameters.HeightVirtualTexturePackedUniform0 = PageTableUniforms[0];
+					OutParameters.HeightVirtualTexturePackedUniform1 = PageTableUniforms[1];
+
+					FVector4 WorldToUVParameters[4];
+					WorldToUVParameters[0] = HeightVirtualTextureProxy->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0);
+					WorldToUVParameters[1] = HeightVirtualTextureProxy->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1);
+					WorldToUVParameters[2] = HeightVirtualTextureProxy->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2);
+					WorldToUVParameters[3] = HeightVirtualTextureProxy->GetUniformParameter(ERuntimeVirtualTextureShaderUniform_WorldHeightUnpack);
+
+					FLargeWorldRenderPosition HeightVirtualTextureOrigin(WorldToUVParameters[0]);
+					OutParameters.HeightVirtualTextureLWCTile = HeightVirtualTextureOrigin.GetTile();
+
+					OutParameters.HeightVirtualTextureWorldToUVTransform = FMatrix44f(
+						HeightVirtualTextureOrigin.GetOffset(),
+						FVector3f((FVector4f)WorldToUVParameters[1]),
+						FVector3f((FVector4f)WorldToUVParameters[2]),
+						FVector3f((FVector4f)WorldToUVParameters[3]));
+
+					OutParameters.HeightVirtualTextureEnabled = 1;
+				}
+
+				bSetToDefault = !OutParameters.HeightVirtualTexture
+					|| !OutParameters.HeightVirtualTexturePageTable
+					|| (OutParameters.HeightVirtualTextureAdaptive != 0 && !OutParameters.HeightVirtualTexturePageTableIndirection);
+			}
+		}
+
+		if (bSetToDefault)
+		{
+			OutParameters.HeightVirtualTexture = GBlackTextureWithSRV->ShaderResourceViewRHI;
+			OutParameters.HeightVirtualTexturePageTable = GBlackUintTexture->TextureRHI;
+			OutParameters.HeightVirtualTexturePageTableIndirection = GBlackUintTexture->TextureRHI;
+			OutParameters.HeightVirtualTextureAdaptive = 0;
+			OutParameters.HeightVirtualTextureLWCTile = FVector3f::ZeroVector;
+			OutParameters.HeightVirtualTextureWorldToUVTransform = FMatrix44f::Identity;
+			OutParameters.HeightVirtualTextureEnabled = 0;
+			OutParameters.HeightVirtualTexturePackedUniform0 = FUintVector4::ZeroValue;
+			OutParameters.HeightVirtualTexturePackedUniform1 = FUintVector4::ZeroValue;
+			OutParameters.HeightVirtualTextureUniforms = FUintVector4::ZeroValue;
+		}
+
+		return !bSetToDefault;
 	}
 }
 

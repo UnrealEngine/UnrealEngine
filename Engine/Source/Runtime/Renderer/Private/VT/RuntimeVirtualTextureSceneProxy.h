@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "VirtualTexturing.h"
 #include "VirtualTextureEnum.h"
+#include "VT/RuntimeVirtualTextureEnum.h"
 
 class URuntimeVirtualTexture;
 class URuntimeVirtualTextureComponent;
@@ -40,6 +41,13 @@ public:
 	/** Request preload of an area of the associated runtime virtual texture at a given mip level. */
 	void RequestPreload(FBoxSphereBounds const& Bounds, int32 Level);
 
+	/** Accessors */
+	bool IsAdaptive() const { return bAdaptive; }
+	ERuntimeVirtualTextureMaterialType GetMaterialType() const { return MaterialType; }
+	const FBox& GetBounds() const { return Bounds; }
+	FVector4 GetUniformParameter(ERuntimeVirtualTextureShaderUniform UniformName) const;
+	const IAllocatedVirtualTexture* GetAllocatedVirtualTexture() const { return AllocatedVirtualTexture; }
+
 	/** Index in FScene::RuntimeVirtualTextures. */
 	int32 SceneIndex = -1;
 	
@@ -55,10 +63,18 @@ private:
 	/** Pointer to linked URuntimeVirtualTexture. Not for dereferencing, just for pointer comparison. */
 	URuntimeVirtualTexture* VirtualTexture = nullptr;
 
+	/** Whether this is an adaptive virtual texture. */
+	bool bAdaptive = false;
+	/** Material type for the URuntimeVirtualTexture object. */
+	ERuntimeVirtualTextureMaterialType MaterialType = ERuntimeVirtualTextureMaterialType::Count;
 	/** UVToWorld transform for the URuntimeVirtualTexture object. */
 	FTransform Transform = FTransform::Identity;
+	/** Component world bounds. */
+	FBox Bounds = FBox(ForceInit);
 	/** Virtual texture size of the URuntimeVirtualTexture object. */
 	FIntPoint VirtualTextureSize = FIntPoint::ZeroValue;
+	/** Shader uniforms cached from the URuntimeVirtualTexture object. */
+	FVector4 ShaderUniforms[ERuntimeVirtualTextureShaderUniform_Count];
 
 	/** Handle for the producer that this Proxy initialized. Used only for invalidation logic. */
 	FVirtualTextureProducerHandle ProducerHandle;
