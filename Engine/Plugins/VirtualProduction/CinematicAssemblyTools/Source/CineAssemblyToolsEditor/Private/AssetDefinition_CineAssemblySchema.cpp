@@ -54,10 +54,8 @@ FAssetSupportResponse UAssetDefinition_CineAssemblySchema::CanRename(const FAsse
 
 EAssetCommandResult UAssetDefinition_CineAssemblySchema::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	// We only support opening one asset at a time
-	if (OpenArgs.Assets.Num() == 1)
+	for (const FAssetData& SchemaAssetData : OpenArgs.Assets)
 	{
-		const FAssetData& SchemaAssetData = OpenArgs.Assets[0];
 		if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(SchemaAssetData.GetAsset()))
 		{
 			FCineAssemblyToolsEditorModule& CineAssemblyToolsEditorModule = FModuleManager::GetModuleChecked<FCineAssemblyToolsEditorModule>("CineAssemblyToolsEditor");
