@@ -73,8 +73,10 @@ public:
     Vector3 SkinTone(const Vector2& v) const { return m_slModel.skin_tone(v); }
     Vector2 VuiToV(const Vector2& vui) const;
     Vector2 VToVui(const Vector2& v) const;
-    Vector2 ProjectSkinTone(const Vector3& skin_tone) const;
     Vector3 BodyAlbedoGain(const Vector2& vui) const;
+	Vector2 ProjectMigrationSkinTone(const Vector3& skin_tone,
+									 const int HF_i,
+									 IModel_Data_Provider& modelDataProvider) const;
 
 private:
     bool VersionCheck();

@@ -601,7 +601,7 @@ public:
 	 * Note that the estimation will be done using the currently loaded texture synthesis model.
 	 * @param InSkinTone is assumed to be in sRGB space
 	 */
-	FVector2f EstimateSkinTone(const FLinearColor& InSkinTone) const;
+	FVector2f EstimateSkinTone(const FLinearColor& InSkinTone, const int HFIndex) const;
 
 	/**
 	 * Get the maximum value for the HF index the model supports

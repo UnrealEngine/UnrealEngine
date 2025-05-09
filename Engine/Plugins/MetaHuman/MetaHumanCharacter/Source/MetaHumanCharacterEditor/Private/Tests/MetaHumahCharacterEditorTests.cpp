@@ -337,41 +337,6 @@ bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanTextureSynthesisSkinToneEstimationTest, "MetaHuman.Creator.TextureSynthesis.SkinToneEstimation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
-
-bool FMetaHumanTextureSynthesisSkinToneEstimationTest::RunTest(const FString& InParams)
-{
-	// Initialize the synthesizer
-	FMetaHumanFaceTextureSynthesizer FaceTextureSynthesizer;
-	FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FaceTextureSynthesizer);
-	UTEST_VALID("Face Texture Synthesizer is valid", FaceTextureSynthesizer);
-
-	// This test works by sampling the Skin Tone UI space then obtaining the skin tone from the texture synthesis model
-	// The returned skin tone is then projected back to the texture model space and the result projection is
-	// compared against the input one and will fail if they don't match
-
-	const int32 NumSteps = 5;
-	for (int32 StepU = 0; StepU < NumSteps + 1; ++StepU)
-	{
-		for (int32 StepV = 0; StepV < NumSteps + 1; ++StepV)
-		{
-			const float U = FMath::Lerp(0.0f, 1.0f, (float) StepU / NumSteps);
-			const float V = FMath::Lerp(0.0f, 1.0f, (float) StepV / NumSteps);
-
-			const FVector2f InputSkinToneUI{ U, V };
-			const FLinearColor SkinTone = FaceTextureSynthesizer.GetSkinTone(InputSkinToneUI);
-
-			const FVector2f EstimatedSkinToneUI = FaceTextureSynthesizer.ProjectSkinTone(SkinTone);
-			const FLinearColor EstimatedSkinTone = FaceTextureSynthesizer.GetSkinTone(EstimatedSkinToneUI);
-
-			const float Dist = FVector2f::Distance(InputSkinToneUI, EstimatedSkinToneUI);
-			UTEST_LESS_EQUAL_EXPR(Dist, UE_SMALL_NUMBER);
-		}
-	}
-
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAutorigServiceTests, "MetaHuman.Creator.MetaHumanAutorigServiceTests", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FMetaHumanAutorigServiceTests::RunTest(const FString& InParams)

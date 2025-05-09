@@ -108,7 +108,7 @@ public:
 	 * outside the bounds what the texture model can represent.
 	 * @param InSkinTone the skin tone to project in sRGB space.
 	 */
-	FVector2f ProjectSkinTone(const FLinearColor& InSkinTone) const;
+	FVector2f ProjectSkinTone(const FLinearColor& InSkinTone, const int HFIndex) const;
 
 	/**
 	 * Gets the body albedo gain for a given Skin UV value

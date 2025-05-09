@@ -459,11 +459,6 @@ TextureModel::Vector2 TextureModel::ApplyAxisTransform(const Vector2& v_ui, int 
     return vuitransformed;
 }
 
-TextureModel::Vector2 TextureModel::ProjectSkinTone(const Vector3& skin_tone) const
-{
-    return m_slModel.ProjectSkinTone(skin_tone);
-}
-
 TextureModel::Vector3 TextureModel::BodyAlbedoGain(const Vector2& vui) const
 {
     const float x = vui(0);
@@ -509,6 +504,43 @@ void TextureModel::GradeHF(ImageType& HF,
     };
     if (task_thread_pool) task_thread_pool->AddTaskRangeAndWait(resolution, grade_hf);
     else grade_hf(0, resolution);   
+}
+
+TextureModel::Vector2 TextureModel::ProjectMigrationSkinTone(const Vector3& skin_tone,
+											                 const int HF_i,
+											  				 IModel_Data_Provider& modelDataProvider) const
+{
+	// Initial estimate - very close to result
+	Vector2 v_proj_0 = m_slModel.ProjectSkinTone(skin_tone);
+	Vector2 v_ui_proj_0 = VToVui(v_proj_0);
+
+	// Estimate LF calibrated parameters
+	const float v_ui_chr_0 = m_characterParams[HF_i].v_ui_chr_0;
+	const float gain_LF = detail::InterpolatePiecewise(m_characterParams[HF_i].gain_LF, v_ui_proj_0(0), v_ui_chr_0, 1.0f);
+	const float yellowness_LF = detail::InterpolatePiecewise(m_characterParams[HF_i].yellowness_LF, v_ui_proj_0(0), v_ui_chr_0, 0.0f);
+
+	// Calculate offset
+	ImageType LF = m_slModel.synthesize_neutral_LF(v_proj_0, yellowness_LF);
+	const int res = static_cast<int>(LF.cols());
+	const auto range_LF_complement = m_characterParams.at(HF_i).GetLFColourRange(/*map_id=*/0);
+	Model_Data LF_complement_data = modelDataProvider.load(TextureType::ALBEDO, Frequency::LF, /*map_id=*/0, HF_i);
+	ImageType LF_complement = detail::ModelDataToImageType(LF_complement_data, range_LF_complement, /*taskThreadPool=*/nullptr);
+	Vector3 offset = Vector3::Zero();
+	for (int r = 0; r < res; ++r) {
+		for (int c = 0; c < res; ++c) {
+			const Vector3 LF_image_px = LF(r, c) + gain_LF * LF_complement(r, c);
+			offset += LF_image_px;
+		}
+	}
+	offset /= static_cast<float>(res * res);
+
+	// New target skin tone
+	const Vector3 target = skin_tone - offset;
+
+	// Estimate again
+	const Vector2 v_proj_1 = m_slModel.ProjectSkinTone(target);
+	const Vector2 result = VToVui(v_proj_1);
+	return result;
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::ts)

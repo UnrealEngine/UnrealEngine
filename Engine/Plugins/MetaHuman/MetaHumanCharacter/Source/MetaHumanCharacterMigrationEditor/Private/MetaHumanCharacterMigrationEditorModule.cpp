@@ -469,7 +469,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 	}
 
 	// Estimate the skin tone UI values from the skin tone of the incoming MetaHuman
-	const FVector2f EstimatedSkinToneUI = Subsystem->EstimateSkinTone(SkinToneSRGB);
+	const FVector2f EstimatedSkinToneUI = Subsystem->EstimateSkinTone(SkinToneSRGB, MappedSkinTextureValue);
 
 	const FMetaHumanCharacterSkinSettings SkinSettings =
 	{

@@ -259,7 +259,7 @@ FLinearColor FMetaHumanFaceTextureSynthesizer::GetSkinTone(const FVector2f& InUV
 	return FLinearColor(SkinTone[0], SkinTone[1], SkinTone[2]);
 }
 
-FVector2f FMetaHumanFaceTextureSynthesizer::ProjectSkinTone(const FLinearColor& InSkinTone) const
+FVector2f FMetaHumanFaceTextureSynthesizer::ProjectSkinTone(const FLinearColor& InSkinTone, const int HFIndex) const
 {
 	if (!IsValid())
 	{
@@ -268,11 +268,8 @@ FVector2f FMetaHumanFaceTextureSynthesizer::ProjectSkinTone(const FLinearColor& 
 	}
 
 	using namespace TITAN_NAMESPACE::ts;
-	const TextureModel::Vector2 VProj = Impl->TextureModel->ProjectSkinTone(TextureModel::Vector3{ InSkinTone.R, InSkinTone.G, InSkinTone.B });
-	const TextureModel::Vector2 VuiProj = Impl->TextureModel->VToVui(VProj);
-	const float U = FMath::Clamp(VuiProj(0), 0.0f, 1.0f);
-	const float V = FMath::Clamp(VuiProj(1), 0.0f, 1.0f);
-	return FVector2f{ U, V };
+	const TextureModel::Vector2 VuiProj = Impl->TextureModel->ProjectMigrationSkinTone(TextureModel::Vector3{ InSkinTone.R, InSkinTone.G, InSkinTone.B }, HFIndex, Impl->ModelDataProvider);
+	return FVector2f{ VuiProj(0), VuiProj(1) };
 }
 
 FVector3f FMetaHumanFaceTextureSynthesizer::GetBodyAlbedoGain(const FVector2f& InUV) const

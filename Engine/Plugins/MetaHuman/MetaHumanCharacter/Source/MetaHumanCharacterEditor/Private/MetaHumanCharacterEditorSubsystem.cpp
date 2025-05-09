@@ -2292,9 +2292,9 @@ TWeakObjectPtr<UTexture2D> UMetaHumanCharacterEditorSubsystem::GetOrCreateSkinTo
 	return SkinToneTexture.Get();
 }
 
-FVector2f UMetaHumanCharacterEditorSubsystem::EstimateSkinTone(const FLinearColor& InSkinTone) const
+FVector2f UMetaHumanCharacterEditorSubsystem::EstimateSkinTone(const FLinearColor& InSkinTone, const int HFIndex) const
 {
-	return FaceTextureSynthesizer.ProjectSkinTone(InSkinTone);
+	return FaceTextureSynthesizer.ProjectSkinTone(InSkinTone, HFIndex);
 }
 
 int32 UMetaHumanCharacterEditorSubsystem::GetMaxHighFrequencyIndex() const
