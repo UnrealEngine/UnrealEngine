@@ -110,6 +110,9 @@ struct FAssetRegistrySerializationOptions
 	/** Tag keys whose values should be stored as FRegistryExportPath in cooked builds. */
 	TSet<FName> CookTagsAsPath;
 
+	/** List of asset bundles (could contain wildcards) that will be removed from the AssetRegistry */
+	TSet<FString> AssetBundlesDenyList;
+
 	/** Disable all filters */
 	void DisableFilters();
 
@@ -672,6 +675,10 @@ private:
 	/** Filter a set of tags and output a copy of the filtered set. */
 	static void FilterTags(const FAssetDataTagMapSharedView& InTagsAndValues, FAssetDataTagMap& OutTagsAndValues,
 		const TSet<FName>* ClassSpecificFilterList, const FAssetRegistrySerializationOptions & Options);
+
+	/** Filter asset bundles and output a copy of the filtered set or input AssetBundles if nothing was filtered */
+	static TSharedPtr<FAssetBundleData> FilterBundles(const TSharedPtr<FAssetBundleData>& InAssetBundles,
+		const FAssetRegistrySerializationOptions& Options);
 
 	void LoadDependencies(FArchive& Ar);
 	void LoadDependencies_BeforeFlags(FArchive& Ar, bool bSerializeDependencies, FAssetRegistryVersion::Type Version);

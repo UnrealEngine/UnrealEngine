@@ -6,6 +6,7 @@
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetBundleData.h"
 #include "AssetRegistryArchive.h"
 #include "AssetRegistryImpl.h"
 #include "AssetRegistryPrivate.h"
@@ -18,11 +19,13 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/WildcardString.h"
 #include "NameTableArchive.h"
 #include "AssetRegistry/PackageReader.h"
 #include "Serialization/ArrayReader.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/MetaData.h"
 #include "UObject/NameBatchSerialization.h"
@@ -212,6 +215,43 @@ void FAssetRegistryState::FilterTags(const FAssetDataTagMapSharedView& InTagsAnd
 	}
 }
 
+TSharedPtr<FAssetBundleData> FAssetRegistryState::FilterBundles(const TSharedPtr<FAssetBundleData>& InAssetBundles, const FAssetRegistrySerializationOptions& Options)
+{
+	if (InAssetBundles)
+	{
+		TArray<FAssetBundleEntry> Bundles;
+		Bundles.Reserve(InAssetBundles->Bundles.Num());
+		bool bIsDifferent = false;
+		for (auto It = InAssetBundles->Bundles.CreateConstIterator(); It; ++It)
+		{
+			TStringBuilder<NAME_SIZE> Name;
+			It->BundleName.AppendString(Name);
+			bool bPassesFilters = true;
+			for (const FString& Filter : Options.AssetBundlesDenyList)
+			{
+				if (FWildcardString::IsMatchSubstring(*Filter, Name.GetData(), Name.GetData() + Name.Len(), ESearchCase::IgnoreCase))
+				{
+					bPassesFilters = false;
+					bIsDifferent = true;
+					break;
+				}
+			}
+			if (bPassesFilters)
+			{
+				Bundles.Add(*It);
+			}
+		}
+		if (bIsDifferent)
+		{
+			Bundles.Shrink();
+			TSharedPtr<FAssetBundleData> RetData = MakeShared<FAssetBundleData>();
+			RetData->Bundles = MoveTemp(Bundles);
+			return RetData;
+		}
+	}
+	return InAssetBundles;
+}
+
 void FAssetRegistryState::InitializeFromExistingAndPrune(const FAssetRegistryState & ExistingState,
 	const TSet<FName>& RequiredPackages, const TSet<FName>& RemovePackages,
 	const TSet<int32> ChunksToKeep, const FAssetRegistrySerializationOptions& Options)
@@ -280,7 +320,7 @@ void FAssetRegistryState::InitializeFromExistingAndPrune(const FAssetRegistrySta
 				AssetData.AssetClassPath, NewTagsAndValues, AssetData.GetChunkIDs(), AssetData.PackageFlags);
 		}
 
-		NewAssetData->TaggedAssetBundles = AssetData.TaggedAssetBundles;
+		NewAssetData->TaggedAssetBundles = FAssetRegistryState::FilterBundles(AssetData.TaggedAssetBundles, Options);
 
 		// Add asset to new state
 		AddAssetData(NewAssetData);
@@ -413,11 +453,15 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 		FAssetDataTagMap LocalTagsAndValues;
 		FAssetRegistryState::FilterTags(AssetData.TagsAndValues, LocalTagsAndValues,
 			Options.CookFilterlistTagsByClass.Find(AssetData.AssetClassPath), Options);
-		
+
+		// Filter AssetBundles separately, LocalAssetBundles will point to the same TaggedAssetBundles if it is not different
+		TSharedPtr<FAssetBundleData> LocalAssetBundles = FAssetRegistryState::FilterBundles(AssetData.TaggedAssetBundles, Options);
+
 		if (ExistingData)
 		{
 			FAssetData NewData(AssetData);
 			NewData.TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(LocalTagsAndValues));
+			NewData.TaggedAssetBundles = MoveTemp(LocalAssetBundles);
 			bool bIsModified = false;
 			UpdateAssetData(ExistingData, MoveTemp(NewData), &bIsModified);
 			if (OutAppendResult && bIsModified)
@@ -429,6 +473,7 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 		{
 			FAssetData* NewData = new FAssetData(AssetData);
 			NewData->TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(LocalTagsAndValues));
+			NewData->TaggedAssetBundles = MoveTemp(LocalAssetBundles);
 			AddAssetData(NewData);
 			if (OutAppendResult)
 			{
@@ -2651,6 +2696,8 @@ void FAssetRegistryState::FilterTags(const FAssetRegistrySerializationOptions& O
 		{
 			AssetData.TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(LocalTagsAndValues));
 		}
+
+		AssetData.TaggedAssetBundles = FAssetRegistryState::FilterBundles(AssetData.TaggedAssetBundles, Options);
 
 		// Add the AssetData to all its CachedAssetsByTag/CachedClassesByTag keys even if nothing changed, because
 		// we are reconstructing all CachedAssetsByTag.

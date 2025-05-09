@@ -32,6 +32,7 @@ struct FAssetRegistrySerializationOptions;
 struct FPackageFileSummary;
 struct FObjectExport;
 struct FObjectImport;
+class ITargetPlatform;
 
 namespace EAssetAvailability
 {
@@ -1073,8 +1074,14 @@ public:
 	virtual bool ContainsTag(FName TagName) const = 0;
 
 	/** Fills in FAssetRegistrySerializationOptions from ini, optionally using a target platform ini name */
+	UE_DEPRECATED(5.7, "Use version taking ITargetPlatform parameter instead")
+	ASSETREGISTRY_API virtual void InitializeSerializationOptions(FAssetRegistrySerializationOptions& Options,
+		const FString& PlatformIniName,
+		UE::AssetRegistry::ESerializationTarget Target) const;
+
+	/** Fills in FAssetRegistrySerializationOptions from ini, optionally using a target platform */
 	virtual void InitializeSerializationOptions(FAssetRegistrySerializationOptions& Options,
-		const FString& PlatformIniName = FString(),
+		const ITargetPlatform* TargetPlatform = nullptr,
 		UE::AssetRegistry::ESerializationTarget Target = UE::AssetRegistry::ESerializationTarget::ForGame) const = 0;
 
 	struct FLoadPackageRegistryData

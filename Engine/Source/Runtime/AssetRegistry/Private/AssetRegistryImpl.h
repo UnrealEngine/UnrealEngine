@@ -31,6 +31,7 @@
 #define ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR 0
 #endif
 
+class ITargetPlatform;
 class FDependsNode;
 struct FARFilter;
 class FAssetDataGatherer;
@@ -1019,7 +1020,9 @@ bool RunAssetThroughFilter_Unchecked(const FAssetData& AssetData, const FARCompi
 void RunAssetsThroughFilter(TArray<FAssetData>& AssetDataList, const FARCompiledFilter& Filter, const EFilterMode FilterMode);
 
 /** This will always read the ini, public version may return cache */
-void InitializeSerializationOptionsFromIni(FAssetRegistrySerializationOptions& Options, const FString& PlatformIniName,
+void InitializeSerializationOptionsFromIni(
+	FAssetRegistrySerializationOptions& Options,
+	const ITargetPlatform* TargetPlatform = nullptr,
 	ESerializationTarget Target = ESerializationTarget::ForGame);
 
 /** Gets the current availability of an asset, primarily for streaming install purposes. */

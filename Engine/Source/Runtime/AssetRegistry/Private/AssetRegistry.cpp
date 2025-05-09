@@ -17,6 +17,7 @@
 #include "DependsNode.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "Interfaces/IPluginManager.h"
@@ -60,6 +61,8 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IDirectoryWatcher.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #endif // WITH_EDITOR
 
 #define UE_ENABLE_DIRECTORYWATCH_ROOTS !UE_IS_COOKED_EDITOR
@@ -771,6 +774,28 @@ FAssetData IAssetRegistry::K2_GetAssetByObjectPath(const FSoftObjectPath& Object
 	return GetAssetByObjectPath(ObjectPath, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
 }
 
+void IAssetRegistry::InitializeSerializationOptions(FAssetRegistrySerializationOptions& Options,
+	const FString& PlatformIniName,
+	UE::AssetRegistry::ESerializationTarget Target) const
+{
+#if WITH_EDITOR
+	if (ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager())
+	{
+		for (ITargetPlatform* TargetPlatform : TargetPlatformManager->GetActiveTargetPlatforms())
+		{
+			if (TargetPlatform->IniPlatformName() == PlatformIniName)
+			{
+				return InitializeSerializationOptions(Options, TargetPlatform, Target);
+			}
+		}
+	}
+#endif
+
+	if (ensureMsgf(PlatformIniName.IsEmpty(), TEXT("Couldn't find TargetPlatform from ini `%s`"), *PlatformIniName)) {
+		return InitializeSerializationOptions(Options, nullptr, Target);
+	}
+}
+
 IAssetRegistry::FLoadPackageRegistryData::FLoadPackageRegistryData(bool bInGetDependencies)
 	: bGetDependencies(bInGetDependencies)
 {
@@ -994,8 +1019,8 @@ void FAssetRegistryImpl::Initialize(Impl::FInitializeContext& Context)
 #endif
 
 	// Read default serialization options
-	Utils::InitializeSerializationOptionsFromIni(SerializationOptions, FString());
-	Utils::InitializeSerializationOptionsFromIni(DevelopmentSerializationOptions, FString(), UE::AssetRegistry::ESerializationTarget::ForDevelopment);
+	Utils::InitializeSerializationOptionsFromIni(SerializationOptions, nullptr, UE::AssetRegistry::ESerializationTarget::ForGame);
+	Utils::InitializeSerializationOptionsFromIni(DevelopmentSerializationOptions, nullptr, UE::AssetRegistry::ESerializationTarget::ForDevelopment);
 
 	bool bStartedAsyncGather = false;
 	if (ShouldSearchAllAssetsAtStart())
@@ -1377,9 +1402,9 @@ void FAssetRegistryImpl::ReadScriptPackages()
 
 }
 
-void UAssetRegistryImpl::InitializeSerializationOptions(FAssetRegistrySerializationOptions& Options, const FString& PlatformIniName, UE::AssetRegistry::ESerializationTarget Target) const
+void UAssetRegistryImpl::InitializeSerializationOptions(FAssetRegistrySerializationOptions& Options, const ITargetPlatform* TargetPlatform, UE::AssetRegistry::ESerializationTarget Target) const
 {
-	if (PlatformIniName.IsEmpty())
+	if (!TargetPlatform)
 	{
 		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 		// Use options we already loaded, the first pass for this happens at object creation time so this is always valid when queried externally
@@ -1387,7 +1412,7 @@ void UAssetRegistryImpl::InitializeSerializationOptions(FAssetRegistrySerializat
 	}
 	else
 	{
-		UE::AssetRegistry::Utils::InitializeSerializationOptionsFromIni(Options, PlatformIniName, Target);
+		UE::AssetRegistry::Utils::InitializeSerializationOptionsFromIni(Options, TargetPlatform, Target);
 	}
 }
 
@@ -1421,11 +1446,30 @@ static TSet<FName> MakeNameSet(const TArray<FString>& Strings)
 	return Out;
 }
 
-void InitializeSerializationOptionsFromIni(FAssetRegistrySerializationOptions& Options, const FString& PlatformIniName, UE::AssetRegistry::ESerializationTarget Target)
+void InitializeSerializationOptionsFromIni(
+	FAssetRegistrySerializationOptions& Options,
+	const ITargetPlatform* TargetPlatform,
+	UE::AssetRegistry::ESerializationTarget Target)
 {
+	FString PlatformIniName;
+	EBuildTargetType TargetType = EBuildTargetType::Game;
+	if (TargetPlatform)
+	{
+#if WITH_EDITOR
+		PlatformIniName = TargetPlatform->IniPlatformName();
+		TargetType = TargetPlatform->GetRuntimePlatformType();
+#endif
+	}
+	else
+	{
+		PlatformIniName = ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
+		TargetType = FPlatformProperties::IsClientOnly() ? EBuildTargetType::Client
+			: FPlatformProperties::IsServerOnly() ? EBuildTargetType::Server
+			: EBuildTargetType::Game;
+	}
 	// Use passed in platform, or current platform if empty
 	FConfigFile LocalEngineIni;
-	FConfigFile* EngineIni = FConfigCacheIni::FindOrLoadPlatformConfig(LocalEngineIni, TEXT("Engine"), (!PlatformIniName.IsEmpty() ? *PlatformIniName : ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName())));
+	FConfigFile* EngineIni = FConfigCacheIni::FindOrLoadPlatformConfig(LocalEngineIni, TEXT("Engine"), *PlatformIniName);
 
 	Options = FAssetRegistrySerializationOptions(Target);
 	// For DevelopmentAssetRegistry, all non-tag options are overridden in the constructor
@@ -1440,6 +1484,24 @@ void InitializeSerializationOptionsFromIni(FAssetRegistrySerializationOptions& O
 		EngineIni->GetBool(TEXT("AssetRegistry"), TEXT("bFilterAssetDataWithNoTags"), Options.bFilterAssetDataWithNoTags);
 		EngineIni->GetBool(TEXT("AssetRegistry"), TEXT("bFilterDependenciesWithNoTags"), Options.bFilterDependenciesWithNoTags);
 		EngineIni->GetBool(TEXT("AssetRegistry"), TEXT("bFilterSearchableNames"), Options.bFilterSearchableNames);
+
+		{
+			TArray<FString> AssetBundlesDenyList;
+			EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("AssetBundlesDenyList"), AssetBundlesDenyList);
+			Options.AssetBundlesDenyList.Append(AssetBundlesDenyList);
+		}
+		if (TargetType == EBuildTargetType::Server)
+		{
+			TArray<FString> AssetBundlesDenyList;
+			EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("ServerAssetBundlesDenyList"), AssetBundlesDenyList);
+			Options.AssetBundlesDenyList.Append(AssetBundlesDenyList);
+		}
+		if (TargetType == EBuildTargetType::Client)
+		{
+			TArray<FString> AssetBundlesDenyList;
+			EngineIni->GetArray(TEXT("AssetRegistry"), TEXT("ClientAssetBundlesDenyList"), AssetBundlesDenyList);
+			Options.AssetBundlesDenyList.Append(AssetBundlesDenyList);
+		}
 	}
 
 	EngineIni->GetBool(TEXT("AssetRegistry"), TEXT("bUseAssetRegistryTagsWhitelistInsteadOfBlacklist"), Options.bUseAssetRegistryTagsAllowListInsteadOfDenyList);
@@ -1660,8 +1722,8 @@ void FAssetRegistryImpl::RefreshNativeClasses()
 	TempCachedInheritanceBuffer.bDirty = true;
 
 	// Read default serialization options
-	Utils::InitializeSerializationOptionsFromIni(SerializationOptions, FString());
-	Utils::InitializeSerializationOptionsFromIni(DevelopmentSerializationOptions, FString(), UE::AssetRegistry::ESerializationTarget::ForDevelopment);
+	Utils::InitializeSerializationOptionsFromIni(SerializationOptions, nullptr, UE::AssetRegistry::ESerializationTarget::ForGame);
+	Utils::InitializeSerializationOptionsFromIni(DevelopmentSerializationOptions, nullptr, UE::AssetRegistry::ESerializationTarget::ForDevelopment);
 }
 
 }
@@ -5916,6 +5978,11 @@ void FAssetRegistryImpl::GetAllocatedSize(bool bLogDetailed, SIZE_T& StateSize, 
 	for (const TPair<FTopLevelAssetPath, TSet<FName>>& Pair : SerializationOptions.CookFilterlistTagsByClass)
 	{
 		StaticSize += Pair.Value.GetAllocatedSize();
+	}
+	StaticSize += SerializationOptions.AssetBundlesDenyList.GetAllocatedSize();
+	for (const FString& Filter : SerializationOptions.AssetBundlesDenyList)
+	{
+		StaticSize += Filter.GetAllocatedSize();
 	}
 }
 
