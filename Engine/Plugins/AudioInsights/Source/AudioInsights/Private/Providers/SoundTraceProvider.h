@@ -61,5 +61,6 @@ namespace UE::Audio::Insights
 
 		TMap<uint32, SoundEntryKeys> ActiveSoundToEntryKeysMap;
 		TArray<SoundMessageIDs> EntriesTimingOut;
+		TSet<uint32> SoundsStoppedBeforeStart;
 	};
 } // namespace UE::Audio::Insights
