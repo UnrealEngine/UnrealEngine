@@ -299,7 +299,7 @@ static FText GetToolTipForConstraintName(const FName& ConstraintName)
 	}
 	else if (ConstraintName == "Bust " || ConstraintName == "Chest")
 	{
-		ToolTipText = LOCTEXT("Chest", "Specify chest/bust circumference (cm). When used in conjunction with Underbust helps separate back and cup measurements.");
+		ToolTipText = LOCTEXT("ChestToolTipText", "Specify chest/bust circumference (cm). When used in conjunction with Underbust helps separate back and cup measurements.");
 	}
 	else if (ConstraintName == "Bust Span")
 	{
