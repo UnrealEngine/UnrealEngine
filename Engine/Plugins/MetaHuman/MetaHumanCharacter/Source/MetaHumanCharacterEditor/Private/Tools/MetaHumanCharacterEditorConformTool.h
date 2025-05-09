@@ -125,6 +125,9 @@ public:
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
 	//~End UMetaHumanCharacterEditorToolWithSubTools interface
 
+	void UpdateOriginalState();
+	void UpdateOriginalDNABuffer();
+
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> GetOriginalState() const;
 	const TArray<uint8>& GetOriginalDNABuffer() const;
 

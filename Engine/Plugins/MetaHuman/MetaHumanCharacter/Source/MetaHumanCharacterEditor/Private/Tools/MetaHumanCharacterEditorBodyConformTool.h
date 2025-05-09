@@ -85,6 +85,8 @@ public:
 
 	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> GetOriginalState() const;
 	const TArray<uint8>& GetOriginalDNABuffer() const;
+	void UpdateOriginalState();
+	void UpdateOriginalDNABuffer();
 
 private:
 

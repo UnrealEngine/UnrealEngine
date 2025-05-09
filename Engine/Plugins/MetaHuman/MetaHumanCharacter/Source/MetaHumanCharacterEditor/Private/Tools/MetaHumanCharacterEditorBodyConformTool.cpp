@@ -198,6 +198,10 @@ void UMetaHumanCharacterImportBodyDNAProperties::Import()
 					Character,
 					OwnerTool->GetToolManager());
 				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolDNAWholeRigCommandChangeUndo", "Body Conform Tool DNA Import Whole Rig"));
+			
+				// update original state and DNA in tool so undo works as expected
+				OwnerTool->UpdateOriginalState();
+				OwnerTool->UpdateOriginalDNABuffer();
 			}
 			else
 			{
@@ -206,6 +210,9 @@ void UMetaHumanCharacterImportBodyDNAProperties::Import()
 					Character,
 					OwnerTool->GetToolManager());
 				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolDNACommandChangeUndo", "Body Conform Tool DNA Import"));
+			
+				// update original state so undo works as expected
+				OwnerTool->UpdateOriginalState();
 			}
 
 			// make sure we clear any errors
@@ -270,6 +277,9 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Import()
 			Character,
 			OwnerTool->GetToolManager());
 
+		// update original state in tool so undo works as expected
+		OwnerTool->UpdateOriginalState();
+
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyConformToolTemplateCommandChangeUndo", "Body Conform Tool Template Import"));
 	
 		// make sure we clear any errors
@@ -323,6 +333,26 @@ void UMetaHumanCharacterEditorBodyConformTool::Setup()
 		{ Commands.BeginBodyConformImportBodyTemplateTool, ImportTemplateProperties },
 	});
 }
+
+void UMetaHumanCharacterEditorBodyConformTool::UpdateOriginalState()
+{
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	check(MetaHumanCharacter);
+	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	OriginalState = Subsystem->CopyBodyState(MetaHumanCharacter);
+}
+
+
+void UMetaHumanCharacterEditorBodyConformTool::UpdateOriginalDNABuffer()
+{
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	check(MetaHumanCharacter);
+	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	OriginalState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	OriginalDNABuffer = MetaHumanCharacter->GetBodyDNABuffer();
+}
+
+
 
 void UMetaHumanCharacterEditorBodyConformTool::Shutdown(EToolShutdownType InShutdownType)
 {

@@ -202,6 +202,10 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 					Character,
 					OwnerTool->GetToolManager());
 				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolDNAWholeRigCommandChangeUndo", "Conform Tool DNA Import Whole Rig"));
+				
+				// update original state and DNA in tool so undo works as expected
+				OwnerTool->UpdateOriginalState();
+				OwnerTool->UpdateOriginalDNABuffer();
 			}
 			else
 			{
@@ -210,6 +214,9 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 					Character,
 					OwnerTool->GetToolManager());
 				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolDNACommandChangeUndo", "Conform Tool DNA Import"));
+
+				// update original state so undo works as expected
+				OwnerTool->UpdateOriginalState();
 			}
 
 			
@@ -281,6 +288,9 @@ void UMetaHumanCharacterImportIdentityProperties::Import()
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolIdentityCommandChangeUndo", "Conform Tool Identity Import"));
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
+
+		// update original state so undo works as expected
+		OwnerTool->UpdateOriginalState();
 	}
 	else
 	{
@@ -364,6 +374,9 @@ void UMetaHumanCharacterImportTemplateProperties::Import()
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolTemplateCommandChangeUndo", "Conform Tool Template Import"));	
 		// make sure we clear any errors
 		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
+
+		// update original state so undo works as expected
+		OwnerTool->UpdateOriginalState();
 	}
 	else
 	{
@@ -426,6 +439,25 @@ void UMetaHumanCharacterEditorConformTool::Setup()
 		{ Commands.BeginConformImportIdentityTool, ImportIdentityProperties },
 		{ Commands.BeginConformImportTemplateTool, ImportTemplateProperties },
 	});
+}
+
+
+void UMetaHumanCharacterEditorConformTool::UpdateOriginalState()
+{
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	check(MetaHumanCharacter);
+	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	OriginalState = Subsystem->CopyFaceState(MetaHumanCharacter);
+}
+
+
+void UMetaHumanCharacterEditorConformTool::UpdateOriginalDNABuffer()
+{
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	check(MetaHumanCharacter);
+	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	OriginalState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	OriginalDNABuffer = MetaHumanCharacter->GetFaceDNABuffer();
 }
 
 void UMetaHumanCharacterEditorConformTool::Shutdown(EToolShutdownType InShutdownType)
