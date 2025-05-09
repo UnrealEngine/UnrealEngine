@@ -144,6 +144,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Groom")
 	TSoftObjectPtr<UTexture> HighlightsMask;
 
+	/** The texture that will be used to bake the groom onto the face material at worse LODs */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	TSoftObjectPtr<UTexture> BakedGroomTexture;
+
+	/** The LOD strategy for this groom */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	EHairLODTransition LODTransition;
+
+	/** The best LOD (lowest index) that this groom will be baked onto the face */
+	UPROPERTY(EditAnywhere, Category = "Groom")
+	int32 GroomTextureMinLOD = 5;
+
 protected:
 	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const override;
 
