@@ -1284,11 +1284,6 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 
 	TWeakPtr<FPropertyBagInstanceDataDetails> WeakSelf = SharedThis<FPropertyBagInstanceDataDetails>(this);
 
-	bool bSupportedType = false;
-	bool bEditable = false;
-
-	FText UnsupportedTypeWarning;
-
 	const UPropertyBag* BagStruct = BagStructProperty ? UE::StructUtils::Private::GetCommonBagStruct(BagStructProperty) : nullptr;
 	const FProperty* ChildProperty = ChildPropertyHandle->GetProperty();
 	const FPropertyBagPropertyDesc* PropertyDesc = BagStruct ? BagStruct->FindPropertyDescByProperty(ChildProperty) : nullptr;
@@ -1303,24 +1298,28 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 		ChildRow.Visibility(EVisibility::Collapsed);
 		return;
 	}
-	else if (!ensure(PropertyDesc) || PropertyDesc->ContainerTypes.Num() > 1)
-	{
-		static const FText UnsupportedTypeWarningNestedContainer = LOCTEXT("NestedContainersWarning", "This property type is not supported in the property bag UI.");
 
+	bool bEditable = BagStructProperty->IsEditable();
+
+	/*** WARNINGS FOR PROPERTY ISSUES ***/
+	FText WarningOnProperty; // This message will supplement a warning icon on the details view child row, which will show if not empty.
+	if (!ensure(PropertyDesc) || PropertyDesc->ContainerTypes.Num() > 1)
+	{
 		// The property editing for nested containers is not supported.
-		UnsupportedTypeWarning = UnsupportedTypeWarningNestedContainer;
+		WarningOnProperty = LOCTEXT("NestedContainersWarning", "This property type (nested container) is not supported in the property bag UI.");
 	}
 	else if ((PropertyDesc->ValueType == EPropertyBagPropertyType::UInt32 || PropertyDesc->ValueType == EPropertyBagPropertyType::UInt64) && !bIsFixed)
 	{
-		static const FText UnsupportedTypeWarningUnsigned = LOCTEXT("UnsignedTypesWarning", "Unsigned types are not supported through the property type selection. If you change the type, you will not be able to change it back.");
-
 		// Warn that the unsigned types cannot be set via the type selection.
-		UnsupportedTypeWarning = UnsupportedTypeWarningUnsigned;
+		WarningOnProperty = LOCTEXT("UnsignedTypesWarning", "Unsigned types are not supported through the property type selection. If you change the type, you will not be able to change it back.");
 	}
-	else // The property is valid - continue.
+	else if (UE::StructUtils::Private::HasMissingType(ChildPropertyHandle))
 	{
-		bEditable = BagStructProperty->IsEditable();
-		bSupportedType = true;
+		WarningOnProperty = LOCTEXT("MissingTypeWarning", "The property is missing type. The Struct, Enum, or Object may have been removed.");
+	}
+	else if (!FInstancedPropertyBag::IsPropertyNameValid(UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle)))
+	{
+		WarningOnProperty = LOCTEXT("InvalidNameWarning", "The property's name contains invalid characters. Dynamically named properties with invalid characters may be rejected in future releases.");
 	}
 
 	/*** OVERRIDE RESET TO DEFAULT ACTION FOR BAG OVERRIDES ***/
@@ -1380,13 +1379,10 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				.VAlign(VAlign_Center)
 				[
 					SNew(SImage)
-					.ToolTipText_Lambda([UnsupportedTypeWarning, bSupportedType]()
+					.ToolTipText(WarningOnProperty)
+					.Visibility_Lambda([WarningOnProperty]()
 					{
-						return !bSupportedType ? UnsupportedTypeWarning : LOCTEXT("MissingType", "The property is missing type. The Struct, Enum, or Object may have been removed.");
-					})
-					.Visibility_Lambda([ChildPropertyHandle, bSupportedType]()
-					{
-						return UE::StructUtils::Private::HasMissingType(ChildPropertyHandle) || !bSupportedType ? EVisibility::Visible : EVisibility::Collapsed;
+						return WarningOnProperty.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
 					})
 					.DesiredSizeOverride(FVector2D(12))
 					.ColorAndOpacity(FLinearColor(1.f, 0.8f, 0.f, 1.f))
@@ -1413,24 +1409,49 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			.Text_Lambda([ChildPropertyHandle]()
 			{
-				return FText::FromName(UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle));
+				const bool bIsBool = ChildPropertyHandle && ChildPropertyHandle->GetPropertyClass() == FBoolProperty::StaticClass();
+				const FName PropertyName = UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle);
+				return FText::FromString(FName::NameToDisplayString(PropertyName.ToString(), bIsBool));
 			})
 			.OnVerifyTextChanged_Lambda([BagStructProperty = BagStructProperty, ChildPropertyHandle](const FText& InText, FText& OutErrorMessage)
 			{
 				if (InText.IsEmpty())
 				{
-					OutErrorMessage = LOCTEXT("EmptyName", "Name is empty");
+					OutErrorMessage = LOCTEXT("InlineEmptyPropertyName", "Name is empty");
 					return false;
 				}
 
-				const FName NewName = FInstancedPropertyBag::SanitizePropertyName(InText.ToString());
-				const FName OldName = UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle);
-				const bool bResult = UE::StructUtils::Private::IsUniqueName(NewName, OldName, BagStructProperty);
-				if (!bResult)
+				// Check for invalid characters upon renaming.
+				if (!FInstancedPropertyBag::IsPropertyNameValid(InText.ToString()))
 				{
-					OutErrorMessage = LOCTEXT("MustBeUniqueName", "Property must have unique name");
+					OutErrorMessage = LOCTEXT("InlineInvalidPropertyName", "Invalid character(s)");
+					return false;
 				}
-				return bResult;
+
+				const FName OldName = UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle);
+				// Bypass if the name is the exact same.
+				if (InText.ToString().Equals(OldName.ToString()))
+				{
+					return true;
+				}
+
+				// Sanitize out any other characters that we allowed for convenience but are not valid, like spaces.
+				const FName NewName = FInstancedPropertyBag::SanitizePropertyName(InText.ToString());
+
+				// Bypass if sanitized name is the same.
+				if (NewName == OldName)
+				{
+					return true;
+				}
+
+				if (!UE::StructUtils::Private::IsUniqueName(NewName, OldName, BagStructProperty))
+				{
+					OutErrorMessage = LOCTEXT("InlinePropertyUniqueName", "Property must have unique name");
+					return false;
+				}
+
+				// Name is OK.
+				return true;
 			})
 			.OnTextCommitted_Lambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const FText& InNewText, ETextCommit::Type InCommitType)
 			{
@@ -1441,15 +1462,14 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 
 				const FName NewName = FInstancedPropertyBag::SanitizePropertyName(InNewText.ToString());
 				const FName OldName = UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle);
-				if (!UE::StructUtils::Private::IsUniqueName(NewName, OldName, BagStructProperty))
+
+				if (!ensureMsgf(UE::StructUtils::Private::IsUniqueName(NewName, OldName, BagStructProperty), TEXT("Should have already been addressed in OnVerifyTextChanged.")))
 				{
 					return;
 				}
 
 				UE::StructUtils::Private::ApplyChangesToPropertyDescs(
-					FText::Format(LOCTEXT("OnPropertyNameChanged", "Change property name: {0} -> {1}"),
-						FText::FromName(OldName),
-						FText::FromName(NewName)),
+					FText::Format(LOCTEXT("OnPropertyNameChanged", "Change property name: {0} -> {1}"), FText::FromName(OldName), FText::FromName(NewName)),
 					BagStructProperty,
 					PropUtils,
 					[&NewName, &ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)

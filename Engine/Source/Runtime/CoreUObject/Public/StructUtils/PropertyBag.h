@@ -861,38 +861,38 @@ struct FInstancedPropertyBag
 	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps);
 
 	/**
-	 * Checks whether a provided name is a valid property bag property name.
+	 * Checks whether a provided name is a valid property bag name to create a new property bag property.
+	 * Note: Some characters are allowed that are still invalid, but for workflow reasons they are acceptable and
+	 * should still be sanitized to remove them when adding to the property bag, ex. spaces.
 	 * @param Name The name to check for invalid characters.
-	 * @return Sanitized property name based on the input string.
+	 * @return True if the property name is void of any strictly invalid characters.
 	 */
-	static bool IsPropertyNameValid(const FString& Name)
-	{
-		return !Name.IsEmpty() && FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS);
-	}
+	UE_API static bool IsPropertyNameValid(const FString& Name);
 
 	/**
-	 * Checks whether a provided name is a valid property bag property name.
+	 * Checks whether a provided name is a valid property bag name to create a new property bag property.
+	 * Note: Some characters are allowed that are still invalid, but for workflow reasons they are acceptable and
+	 * should still be sanitized to remove them when adding to the property bag, ex. spaces.
 	 * @param Name The name to check for invalid characters.
-	 * @return Sanitized property name based on the input name.
+	 * @return True if the property name is void of any strictly invalid characters.
 	 */
-	static bool IsPropertyNameValid(FName Name)
-	{
-		return !Name.IsNone() && FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS);
-	}
+	UE_API static bool IsPropertyNameValid(const FName Name);
 
 	/**
 	 * Returns a sanitized version of the provided name without invalid characters.
 	 * @param Name The name to sanitize.
-	 * @return Sanitized property name based on the input string.
+	 * @param ReplacementChar Will replace invalid characters.
+	 * @return Potentially modified property name replacing invalid characters with the provided replacement.
 	 */
-	UE_API static FName SanitizePropertyName(const FString& Name);
+	UE_API static FName SanitizePropertyName(const FString& Name, const TCHAR ReplacementChar = TEXT('_'));
 
 	/**
 	 * Returns a sanitized version of the provided name without invalid characters.
 	 * @param Name The name to sanitize.
-	 * @return Sanitized property name based on the input name.
+	 * @param ReplacementChar Will replace invalid characters.
+	 * @return Potentially modified property name replacing invalid characters with the provided replacement.
 	 */
-	UE_API static FName SanitizePropertyName(FName Name);
+	UE_API static FName SanitizePropertyName(FName Name, const TCHAR ReplacementChar = TEXT('_'));
 
 protected:
 	UE_API const void* GetValueAddress(const FPropertyBagPropertyDesc* Desc) const;

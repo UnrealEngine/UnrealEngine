@@ -1567,6 +1567,18 @@ namespace UE::StructUtils::Private
 
 		return EPropertyBagAlterationResult::Success;
 	}
+
+	namespace Constants
+	{
+		/**
+		 * Minimal set of invalid characters that must be removed for a name to be valid. This allows convenience
+		 * characters (ex. spaces) in display names for better readability, but stricter sanitization can and should
+		 * be applied later.
+		 * Derived from INVALID_OBJECTNAME_CHARACTERS.
+		 */
+		constexpr TCHAR MinimalInvalidNameCharacters[] = TEXT("\"'/.:&!?~\\\n\r\t@#(){}[]<>=;^%$`");
+		constexpr TCHAR InvalidNameCharacters[] = TEXT(" \"',/.:|&!?~\\\n\r\t@#(){}[]<>=;^%$`+*");
+	}
 } // UE::StructUtils::Private
 
 
@@ -1893,7 +1905,8 @@ EPropertyBagAlterationResult FInstancedPropertyBag::AddProperties(const TConstAr
 		}
 		else if (NewDesc.ValueType != EPropertyBagPropertyType::None)
 		{
-			Descs.Add(NewDesc);
+			FPropertyBagPropertyDesc& Desc = Descs.Add_GetRef(NewDesc);
+			Desc.Name = SanitizePropertyName(NewDesc.Name, /*ReplacementChar=*/TEXT('_'));
 		}
 	}
 
@@ -3292,21 +3305,40 @@ void FInstancedPropertyBag::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	}
 }
 
-FName FInstancedPropertyBag::SanitizePropertyName(const FString& Name)
+bool FInstancedPropertyBag::IsPropertyNameValid(const FString& Name)
 {
-	if (!IsPropertyNameValid(Name))
-	{
-		return !Name.IsEmpty() ? MakeObjectNameFromDisplayLabel(Name, NAME_None) : FName(TEXT("Property"));
-	}
-	else
-	{
-		return FName(Name);
-	}
+	return !Name.IsEmpty() && FName::IsValidXName(Name, UE::StructUtils::Private::Constants::MinimalInvalidNameCharacters);
 }
 
-FName FInstancedPropertyBag::SanitizePropertyName(const FName Name)
+bool FInstancedPropertyBag::IsPropertyNameValid(const FName Name)
 {
-	return SanitizePropertyName(Name.ToString());
+	return IsPropertyNameValid(Name.ToString());
+}
+
+FName FInstancedPropertyBag::SanitizePropertyName(const FString& Name, const TCHAR ReplacementChar)
+{
+	if (Name.IsEmpty())
+	{
+		return FName("Property");
+	}
+
+	FString SanitizedName = Name;
+	constexpr TStringView InvalidChars = UE::StructUtils::Private::Constants::InvalidNameCharacters;
+
+	// Validate the replacement character is not on the invalid list.
+	checkf(!InvalidChars.Contains(FString(1, &ReplacementChar)), TEXT("Invalid replacement character."));
+
+	for (const TCHAR Char : InvalidChars)
+	{
+		SanitizedName.ReplaceCharInline(Char, ReplacementChar);
+	}
+
+	return FName(SanitizedName);
+}
+
+FName FInstancedPropertyBag::SanitizePropertyName(const FName Name, const TCHAR ReplacementChar)
+{
+	return SanitizePropertyName(Name.ToString(), ReplacementChar);
 }
 
 //----------------------------------------------------------------//
