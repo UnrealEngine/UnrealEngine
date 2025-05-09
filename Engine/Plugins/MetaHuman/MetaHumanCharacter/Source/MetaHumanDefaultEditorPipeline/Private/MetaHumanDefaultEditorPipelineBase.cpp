@@ -162,8 +162,8 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 	}
 
-	FaceSkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Face/SKEL_Face.SKEL_Face'"));
-	BodySkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Body/SKEL_MetaHuman_Base.SKEL_MetaHuman_Base'"));
+	FaceSkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Face/Face_Archetype_Skeleton.Face_Archetype_Skeleton'"));
+	BodySkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Female/Medium/NormalWeight/Body/metahuman_base_skel.metahuman_base_skel'"));
 }
 
 void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
