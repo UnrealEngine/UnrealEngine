@@ -1893,6 +1893,7 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 		GeneratedBP->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 	}
 
+	FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedBP);
 	GeneratedBP->MarkPackageDirty();
 
 	const FBPCompileRequest Request(GeneratedBP, EBlueprintCompileOptions::None, nullptr);
