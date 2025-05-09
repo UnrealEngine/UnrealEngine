@@ -773,6 +773,17 @@ void MemoryTrace_UnmarkAllocAsHeap(uint64 Address, HeapId Heap, uint32 ExternalC
 		<< HeapUnmarkAlloc.Heap(Heap);
 }
 
+/////////////////////////////////////////////////////////////////////////////
+FMalloc* MemoryTrace_GetAllocator()
+{
+	if (GTraceMalloc.IsConstructed())
+	{
+		return &GTraceMalloc;
+	}
+	return nullptr;
+}
+
+
 #else // UE_MEMORY_TRACE_ENABLED
 
 /////////////////////////////////////////////////////////////////////////////
