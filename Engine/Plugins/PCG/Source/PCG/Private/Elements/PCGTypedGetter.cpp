@@ -243,6 +243,7 @@ UPCGGetVirtualTextureSettings::UPCGGetVirtualTextureSettings()
 	ActorSelector.bShowActorFilter = false;
 	ActorSelector.ActorSelection = EPCGActorSelection::ByClass;
 	ActorSelector.ActorSelectionClass = ARuntimeVirtualTextureVolume::StaticClass();
+	ActorSelector.bShowActorSelection = false;
 	ActorSelector.bShowActorSelectionClass = false;
 	ActorSelector.bIncludeChildren = false;
 	ActorSelector.bSelectMultiple = true;

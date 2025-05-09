@@ -132,7 +132,7 @@ public:
 	bool bSilenceSanitizedAttributeNameWarnings = false;
 
 	/** Silence warnings that attribute names were rejected because they clash with reserved names. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings | Advanced")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Data Retrieval Settings|Advanced")
 	bool bSilenceReservedAttributeNameWarnings = false;
 
 #if WITH_EDITORONLY_DATA
