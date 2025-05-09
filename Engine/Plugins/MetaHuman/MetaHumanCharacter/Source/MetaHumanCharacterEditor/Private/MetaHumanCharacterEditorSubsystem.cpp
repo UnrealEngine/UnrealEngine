@@ -2326,11 +2326,12 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 					.Body = InCharacter->BodyTextures
 				});
 
-		UpdateSkinTextures(CharacterData, InCharacter->SkinSettings.Skin, FinalSkinTextureSet);
+		const FMetaHumanCharacterSkinSettings& SkinSettings = CharacterData->SkinSettings.IsSet() ? CharacterData->SkinSettings.GetValue() : InCharacter->SkinSettings;
+		UpdateSkinTextures(CharacterData, SkinSettings.Skin, FinalSkinTextureSet);
 
 		ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 		ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
-		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, InCharacter->SkinSettings);
+		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, SkinSettings);
 		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
 		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	}
