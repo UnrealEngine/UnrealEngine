@@ -3,8 +3,6 @@
 
 #include "MetasoundNodeConfigurationCustomization.h"
 
-#define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
-
 class FExampleWidgetNodeConfigurationCustomization : public Metasound::Editor::FMetaSoundNodeConfigurationDataDetails
 {
 public:
