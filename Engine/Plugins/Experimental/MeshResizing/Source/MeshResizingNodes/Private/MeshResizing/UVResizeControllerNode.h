@@ -24,11 +24,11 @@ public:
 
 private:
 	/** The texture name suffix . */
-	UPROPERTY(EditAnywhere, Category = "UVResizeLogicNode")
+	UPROPERTY(EditAnywhere, Category = "UVResizeController")
 	FString TextureSuffix = TEXT("Texture");
 
 	/** The suffix to replace the texture name with pointing to the UV channel index scalar parameter. */
-	UPROPERTY(EditAnywhere, Category = "UVResizeLogicNode")
+	UPROPERTY(EditAnywhere, Category = "UVResizeController")
 	FString UVChannelSuffix = TEXT("UVIndex");
 
 	/** The input/output Dataflow mesh. */

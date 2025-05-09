@@ -187,7 +187,7 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 									const int32 RenderMeshVertexID = ClothMapping.GetOriginalVertexID(VertexID);
 									if (RenderUVs.IsValidIndex(RenderMeshVertexID))
 									{
-										if (UVIndex >= RenderUVs[RenderMeshVertexID].Num())
+										while (UVIndex >= RenderUVs[RenderMeshVertexID].Num())
 										{
 											RenderUVs[RenderMeshVertexID].AddZeroed();
 										}
