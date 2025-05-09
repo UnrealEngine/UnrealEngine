@@ -34,6 +34,10 @@ static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose(
 	TEXT("r.InstancedSkinnedMeshes.ForceRefPose"),
 	0,
 	TEXT("Whether to force ref pose for instanced skinned meshes"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
 	ECVF_RenderThreadSafe
 );
 

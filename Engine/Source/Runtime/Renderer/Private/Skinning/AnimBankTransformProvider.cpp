@@ -703,24 +703,26 @@ void FAnimBankTransformProvider::ProvideGPUBankTransforms(FSkinningTransformProv
 
 	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 	const FAnimBankGPUData BankData = BuildAnimBankGPUData(BankRecordMap, GraphBuilder);
-	if (BankData.bValid)
+	if (!BankData.bValid)
 	{
-		// Evaluate animation banks
-		{
-			FAnimBankEvaluateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankEvaluateCS::FParameters>();
-			PassParameters->TransformBuffer = GraphBuilder.CreateUAV(BankData.TransformBuffer);
-			PassParameters->BankBuffer = GraphBuilder.CreateSRV(BankData.BankDataBuffer);
-			PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(BankData.BoneBlockBuffer);
+		return;
+	}
 
-			auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FAnimBankEvaluateCS>();
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("AnimBankEvaluate"),
-				ComputeShader,
-				PassParameters,
-				FIntVector(BankData.BlockCount, 1, 1)
-			);
-		}
+	// Evaluate animation banks
+	{
+		FAnimBankEvaluateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankEvaluateCS::FParameters>();
+		PassParameters->TransformBuffer = GraphBuilder.CreateUAV(BankData.TransformBuffer);
+		PassParameters->BankBuffer = GraphBuilder.CreateSRV(BankData.BankDataBuffer);
+		PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(BankData.BoneBlockBuffer);
+
+		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FAnimBankEvaluateCS>();
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("AnimBankEvaluate"),
+			ComputeShader,
+			PassParameters,
+			FIntVector(BankData.BlockCount, 1, 1)
+		);
 	}
 
 	// Scatter animation bank results
@@ -736,6 +738,10 @@ void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProv
 
 	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 	const FAnimBankCPUData BankData = BuildAnimBankCPUData(BankRecordMap, GraphBuilder);
+	if (!BankData.bValid)
+	{
+		return;
+	}
 
 	// Scatter animation bank results
 	ScatterAnimation(Context, MakeConstArrayView(BankData.IdToOffsetMapping), BankData.TransformBuffer);

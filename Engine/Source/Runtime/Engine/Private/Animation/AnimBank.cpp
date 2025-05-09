@@ -526,7 +526,7 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = Sequence->GetCompressedData(TargetPlatform);
 		const FCompressedAnimSequence& PlatformCompressedData = CompressedAnimSequence.Get();
 		// We should always have compressed data at this point
-		if (PlatformCompressedData.IsBoneDataValid(Sequence))
+		if (!PlatformCompressedData.IsValid(Sequence) || PlatformCompressedData.BoneCompressionCodec == nullptr)
 		{
 			UE_LOG(LogAnimBank, Error, TEXT("Animation bank referenced sequence is missing compressed data!"));
 			return false;
@@ -782,6 +782,26 @@ bool UAnimBank::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform
 	return DoesTargetPlatformSupportNanite(TargetPlatform);
 }
 
+void UAnimBank::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.MeshGlobalRefPose.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.AnimGlobalRefPose.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.MeshToAnimIndexMap.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.RetargetingTable.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.PositionKeys.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.RotationKeys.GetAllocatedSize());
+
+	for (const FAnimBankEntry& Entry : Data.Entries)
+	{
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(Entry));
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Entry.PositionKeys.GetAllocatedSize());
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Entry.RotationKeys.GetAllocatedSize());
+		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Entry.ScalingKeys.GetAllocatedSize());
+	}
+}
+
 void UAnimBank::InitResources()
 {
 	if (!FApp::CanEverRender())
@@ -1018,7 +1038,7 @@ FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatfor
 	}
 
 	FMemoryHasherBlake3 Writer;
-	FGuid AnimBankVersionGuid(0x51842261, 0xDBAF4D8C, 0xB13ABA3C, 0x50EC8691);
+	FGuid AnimBankVersionGuid(0x51842261, 0xDBAF4D8C, 0xB13ABA3C, 0x40EC7666);
 	Writer << AnimBankVersionGuid;
 
 	if (IsValid(Asset))

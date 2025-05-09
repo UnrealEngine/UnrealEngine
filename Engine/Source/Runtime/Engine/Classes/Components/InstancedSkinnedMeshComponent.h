@@ -51,6 +51,7 @@ struct FSkinnedMeshInstanceData
 };
 
 UCLASS(ClassGroup=Rendering, hidecategories=(Object,Activation,Collision,"Components|Activation",Physics), editinlinenew, meta=(BlueprintSpawnableComponent), Blueprintable, MinimalAPI)
+UE_EXPERIMENTAL(5.6, "This class is currently extremely experimental and should not be used at this time.")
 class UInstancedSkinnedMeshComponent : public USkinnedMeshComponent
 {
 	GENERATED_UCLASS_BODY()
