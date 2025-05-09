@@ -1387,7 +1387,8 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
 {
     auto state = std::shared_ptr<State>(new State());
     state->m->GuiControls = Eigen::VectorX<float>::Zero(m->rigLogic->NumGUIControls());
-	state->m->RawControls = Eigen::VectorX<float>::Zero(m->rigLogic->NumRawControls());
+    state->m->GuiControlsPrior = Eigen::VectorX<float>::Zero(m->rigLogic->NumGUIControls());
+    state->m->RawControls = Eigen::VectorX<float>::Zero(m->rigLogic->NumRawControls());
     state->m->Constraints = m->Constraints;
     state->m->JointBindMatrices = m->rigGeometry->GetBindMatrices();
 
@@ -1405,7 +1406,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             LOG_ERROR("stream does not contain a MHC body state");
             success = false;
         }
-        if ((Version < 1) || (Version > 4))
+        if ((Version < 1) || (Version > 5))
         {
             LOG_ERROR("version {} is not supported", Version);
             success = false;
@@ -1413,53 +1414,59 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
 
         if (success)
         {
-        	if (Version > 3)
-        	{
-        		archive(state->m->ModelVersion);
-        	} else
-        	{
-        		state->m->ModelVersion = "0.4.4";
-        	}
+            if (Version > 3)
+            {
+                archive(state->m->ModelVersion);
+            } else
+            {
+                state->m->ModelVersion = "0.4.4";
+            }
             DeserializeEigenMatrix(archive, InputStream, state->m->GuiControls);
-        	if (state->m->GuiControls.size() != m->rigLogic->NumGUIControls())
-        	{
-        		state->m->GuiControls.setZero(m->rigLogic->NumGUIControls());
-        	}
-			// Target Measurements
-        	if(Version > 3)
-        	{
-        		std::size_t targetMeasurementsSize;
-        		archive(targetMeasurementsSize);
-        		state->m->TargetMeasurements.reserve(targetMeasurementsSize);
-		        for (std::size_t i = 0; i < targetMeasurementsSize; i++)
-		        {
-			        std::string targetName;
-		        	float targetValue;
-			        archive(targetName);
-		        	archive(targetValue);
-			        auto constraintIter = std::find_if(m->Constraints.begin(), m->Constraints.end(), [&targetName](const auto& Constraint)
-			        {
-				        return Constraint.GetName() == targetName;
-			        });
-		        	if (constraintIter != m->Constraints.end())
-		        	{
-		        		state->m->TargetMeasurements.push_back({std::distance(m->Constraints.begin(), constraintIter), targetValue});
-		        	}
-		        }
-        	} else
-        	{
-        		archive(state->m->TargetMeasurements);
-        		// We cant be sure if indices will be respected in newer version of model, hopefully by then everyone will migrate to 0.4.5
-        	    if (m->ModelVersion != "0.4.5" && m->ModelVersion != "0.4.6")
-        	    {
-        	        state->m->TargetMeasurements.clear();
-        	    }
-        	}
-        	
+            if (state->m->GuiControls.size() != m->rigLogic->NumGUIControls())
+            {
+                state->m->GuiControls.setZero(m->rigLogic->NumGUIControls());
+            }
+            state->m->GuiControlsPrior = state->m->GuiControls;
+
+            // Target Measurements
+            if(Version > 3)
+            {
+                std::size_t targetMeasurementsSize;
+                archive(targetMeasurementsSize);
+                state->m->TargetMeasurements.reserve(targetMeasurementsSize);
+                for (std::size_t i = 0; i < targetMeasurementsSize; i++)
+                {
+                    std::string targetName;
+                    float targetValue;
+                    archive(targetName);
+                    archive(targetValue);
+                    auto constraintIter = std::find_if(m->Constraints.begin(), m->Constraints.end(), [&targetName](const auto& Constraint)
+                    {
+                        return Constraint.GetName() == targetName;
+                    });
+                    if (constraintIter != m->Constraints.end())
+                    {
+                        state->m->TargetMeasurements.push_back({std::distance(m->Constraints.begin(), constraintIter), targetValue});
+                    }
+                }
+            } else
+            {
+                archive(state->m->TargetMeasurements);
+                // We cant be sure if indices will be respected in newer version of model, hopefully by then everyone will migrate to 0.4.5
+                if (m->ModelVersion != "0.4.5" && m->ModelVersion != "0.4.6")
+                {
+                    state->m->TargetMeasurements.clear();
+                }
+            }
+            
             DeserializeEigenMatrix(archive, InputStream, state->m->VertexDeltas);
+            if (Version > 4)
+            {
+                DeserializeEigenMatrix(archive, InputStream, state->m->JointDeltas);
+            }
             Eigen::Matrix<float, 3, -1> vertices;
             DeserializeEigenMatrix(archive, InputStream, vertices);
-        	Eigen::Matrix<float, 3, -1> jointPositions;
+            Eigen::Matrix<float, 3, -1> jointPositions;
             if (Version > 1)
             {
                 DeserializeEigenMatrix(archive, InputStream, jointPositions);
@@ -1472,16 +1479,22 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             {
                 DeserializeEigenMatrix(archive, InputStream, state->m->ModelTranslation);
             }
-        	//We need to update the state to new model version
-        	if (state->m->ModelVersion != m->ModelVersion)
-        	{
-        		FitToTarget(*state, FitToTargetOptions{}, vertices, jointPositions);
-        		const auto& newMesurements = state->GetNamedConstraintMeasurements();
-        		for (auto& [k, v] : state->m->TargetMeasurements)
-        		{
-        			v = newMesurements[k];
-        		}
-        	}
+            if (Version > 4)
+            {
+                archive(state->m->VertexDeltaScale);
+                archive(state->m->FloorOffsetApplied);
+            }
+
+            //We need to update the state to new model version
+            if (state->m->ModelVersion != m->ModelVersion)
+            {
+                FitToTarget(*state, FitToTargetOptions{}, vertices, jointPositions);
+                const auto& newMesurements = state->GetNamedConstraintMeasurements();
+                for (auto& [k, v] : state->m->TargetMeasurements)
+                {
+                    v = newMesurements[k];
+                }
+            }
         }
     }
 
@@ -1504,21 +1517,23 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
 {
     MHCBinaryOutputArchive archive{ OutputStream };
 
-    int32_t Version = 4;
+    int32_t Version = 5;
     archive(m->MagicNumber);
     archive(Version);
-	archive(m->ModelVersion);
+    archive(m->ModelVersion);
     // archive gui controls
     SerializeEigenMatrix(archive, OutputStream, state.m->GuiControls);
+
     // archive the target measurements
-	archive(state.m->TargetMeasurements.size());
-	for (const auto& [k, v] : state.m->TargetMeasurements)
-	{
-		archive(m->Constraints[k].GetName());
-		archive(v);
-	}	
+    archive(state.m->TargetMeasurements.size());
+    for (const auto& [k, v] : state.m->TargetMeasurements)
+    {
+        archive(m->Constraints[k].GetName());
+        archive(v);
+    }
     // archive the vertex deltas
     SerializeEigenMatrix(archive, OutputStream, state.m->VertexDeltas);
+    SerializeEigenMatrix(archive, OutputStream, state.m->JointDeltas);
     // archive the actual body vertices (in order to be able to reconstruct the body in a future release)
     SerializeEigenMatrix(archive, OutputStream, state.m->RigMeshes[0].Vertices());
     // archive the joint positions
@@ -1529,6 +1544,8 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
     }
     SerializeEigenMatrix(archive, OutputStream, jointPositions);
     SerializeEigenMatrix(archive, OutputStream, state.m->ModelTranslation);
+    archive(state.m->VertexDeltaScale);
+    archive(state.m->FloorOffsetApplied);
 }
 
 template <typename T>
@@ -1767,9 +1784,9 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
 
     State.m->GuiControls = symToGuiMat * symControls;
     State.m->RawControls = m->rigLogic->EvaluateRawControls(DiffData<float>(State.m->GuiControls)).Value();
-	const auto& rawControls = State.m->RawControls;
-	const float rawMean = rawControls.mean();
-	const float rawStdDev = std::sqrt((rawControls.array() - rawMean).square().sum() / rawControls.size());
+    const auto& rawControls = State.m->RawControls;
+    const float rawMean = rawControls.mean();
+    const float rawStdDev = std::sqrt((rawControls.array() - rawMean).square().sum() / rawControls.size());
     for (int i = 0; i < State.m->RawControls.size(); ++i)
     {
         if (m->rigLogic->RawControlNames()[i].starts_with("local_groin"))

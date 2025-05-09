@@ -1117,6 +1117,16 @@ public:
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> CopyBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 	/**
+	 * Sets the body vertex and joint global delta scale
+	 */
+	void SetBodyGlobalDeltaScale(TNotNull<UMetaHumanCharacter*> InCharacter, float InBodyGlobalDelta) const;
+
+	/**
+	 * Gets the body vertex and joint global delta scale
+	 */
+	float GetBodyGlobalDeltaScale(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
 	* Updates the body editing state with the given DNA.
 	*/
 	TSharedPtr<IDNAReader> ApplyBodyDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDNAReader);

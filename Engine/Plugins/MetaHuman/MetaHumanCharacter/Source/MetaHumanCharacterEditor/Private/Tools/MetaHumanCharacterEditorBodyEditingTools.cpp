@@ -170,6 +170,14 @@ void FMetaHumanCharacterClothVisibilityBase::UpdateClothVisibility(TNotNull<UMet
 	}
 }
 
+void UMetaHumanCharacterParametricBodyProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
+	BodyModelTool->BodyParameterProperties->OnPostEditChangeProperty(PropertyChangedEvent);
+}
+
 bool UMetaHumanCharacterParametricBodyProperties::IsFixedBodyType() const
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -427,6 +435,72 @@ void UMetaHumanCharacterFixedCompatibilityBodyProperties::OnMetaHumanBodyTypeCha
 	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
 }
 
+void UMetaHumanCharacterEditorBodyParameterProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	OnPostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UMetaHumanCharacterEditorBodyParameterProperties::OnPostEditChangeProperty(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PreviousBodyState.IsValid())
+	{
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
+		UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+		if (PreviousBodyState->GetGlobalDeltaScale() != GlobalDelta)
+		{
+			Subsystem->SetBodyGlobalDeltaScale(MetaHumanCharacter, GlobalDelta);
+			OnBodyParameterChangedDelegate.Broadcast();
+
+			if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u && ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0u))
+			{
+				TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> CurrentState = Subsystem->CopyBodyState(MetaHumanCharacter);
+				Subsystem->CommitBodyState(MetaHumanCharacter, CurrentState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+
+				//Creates a command change that allows the user to revert back the state
+				const FText CommandChangeDescription = LOCTEXT("BodyGlobalDeltaCommandChange", "Change Body Global Delta");
+				TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), CurrentState.ToSharedRef(), OwnerTool->GetToolManager());
+				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+
+				PreviousBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+			}
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorBodyParameterProperties::OnBodyStateChanged()
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	GlobalDelta = UMetaHumanCharacterEditorSubsystem::Get()->GetBodyGlobalDeltaScale(MetaHumanCharacter);
+}
+
+void UMetaHumanCharacterEditorBodyParameterProperties::ResetBody()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	MetaHumanCharacterSubsystem->ResetParametricBody(MetaHumanCharacter);
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+
+	if (PreviousBodyState.IsValid())
+	{
+		const FText CommandChangeDescription = LOCTEXT("BodyParametricResetCommandChange", "Reset Parametric Body");
+	
+		// Creates a command change that allows the user to revert back the stateZ
+		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), BodyState.ToSharedRef(), OwnerTool->GetToolManager());
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+
+		PreviousBodyState = BodyState;
+	}
+}
+
 void UMetaHumanCharacterEditorBodyModelTool::Setup()
 {
 	Super::Setup();
@@ -448,11 +522,17 @@ void UMetaHumanCharacterEditorBodyModelTool::Setup()
 	FixedCompatibilityBodyProperties = NewObject<UMetaHumanCharacterFixedCompatibilityBodyProperties>(this);
 	FixedCompatibilityBodyProperties->MetaHumanBodyType = BodyState->GetMetaHumanBodyType();
 	FixedCompatibilityBodyProperties->UpdateHeightFromBodyType();
-	
+
+	BodyParameterProperties = NewObject<UMetaHumanCharacterEditorBodyParameterProperties>(this);
+	BodyParameterProperties->GlobalDelta = BodyState->GetGlobalDeltaScale();
+	BodyParameterProperties->PreviousBodyState = BodyState;
+	AddToolPropertySource(BodyParameterProperties);
+
 	MetaHumanCharacterSubsystem->OnBodyStateChanged(MetaHumanCharacter).	AddWeakLambda(this, [this]
 	{
 		ParametricBodyProperties->OnBodyStateChanged();
 		FixedCompatibilityBodyProperties->OnBodyStateChanged();
+		BodyParameterProperties->OnBodyStateChanged();
 	});
 
 	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
@@ -657,9 +737,24 @@ void UMetaHumanCharacterEditorBodyBlendTool::Setup()
 {
 	Super::Setup();
 	BlendProperties = NewObject<UMetaHumanCharacterEditorBodyBlendToolProperties>(this);
+	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
 	AddToolPropertySource(BlendProperties);
 
-	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
+	BodyParameterProperties = NewObject<UMetaHumanCharacterEditorBodyParameterProperties>(this);
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState = UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(MetaHumanCharacter);
+	BodyParameterProperties->GlobalDelta = OriginalState->GetGlobalDeltaScale();
+	BodyParameterProperties->PreviousBodyState = OriginalState;
+	AddToolPropertySource(BodyParameterProperties);
+
+	BodyParameterProperties->OnBodyParameterChangedDelegate.AddWeakLambda(this, [this] ()
+	{
+		UpdateManipulatorPositions();
+	});
+	
+	UMetaHumanCharacterEditorSubsystem::Get()->OnBodyStateChanged(MetaHumanCharacter).AddWeakLambda(this, [this]
+	{
+		BodyParameterProperties->OnBodyStateChanged();
+	});
 }
 
 const FText UMetaHumanCharacterEditorBodyBlendTool::GetDescription() const

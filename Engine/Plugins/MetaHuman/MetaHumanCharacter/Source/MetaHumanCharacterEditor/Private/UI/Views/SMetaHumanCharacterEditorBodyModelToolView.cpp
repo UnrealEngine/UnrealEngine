@@ -241,6 +241,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 	}
 	FProperty* ShowMeasurementsProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bShowMeasurements));
 
+	const UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool);
+	if (!IsValid(BodyModelTool))
+	{
+		return SNullWidget::NullWidget;
+	}
+	UMetaHumanCharacterEditorBodyParameterProperties* BodyParameterProperties = BodyModelTool->BodyParameterProperties;
+	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyParameterProperties, GlobalDelta));
+
 	const TSharedRef<SWidget> ParametricConstraintsWidget =
 		SNew(SVerticalBox)
 
@@ -349,7 +357,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 		.AutoHeight()
 		[
 			SNew(SMetaHumanCharacterEditorToolPanel)
-				.Label(LOCTEXT("ParametricToolOptions", "Options"))
+				.Label(LOCTEXT("ParametricBodyParameters", "Body Parameters"))
 				.Content()
 				[
 					SNew(SVerticalBox)
@@ -357,6 +365,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 					[
 						CreatePropertyCheckBoxWidget(TEXT("Show Measurements"), ShowMeasurementsProperty, ParametricBodyProperties)
 					]
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						CreatePropertySpinBoxWidget(TEXT("Global Delta"), GlobalDeltaProperty, BodyParameterProperties)
+					]
+
 					+ SVerticalBox::Slot()
 					.Padding(4.f)
 					[

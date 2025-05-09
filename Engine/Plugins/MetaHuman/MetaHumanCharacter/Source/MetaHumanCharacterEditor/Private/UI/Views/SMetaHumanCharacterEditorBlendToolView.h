@@ -108,6 +108,9 @@ protected:
 	/** Creates the section widget for showing the manipulator properties. */
 	TSharedRef<SWidget> CreateManipulatorsViewSection();
 
+	/** Creates the section widget for showing body head parameter properties. */
+	TSharedRef<SWidget> CreateBodyParametersViewSection();
+
 	/** Called to override the item thumbnail brush. */
 	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const override;
 
@@ -126,6 +129,9 @@ private:
 
 	/* Perform parameteric fit for fixed body types */
 	FReply OnPerformParametricFitButtonClicked() const;
+
+	/** Reset the body model */
+	FReply OnResetButtonClicked() const;
 
 	/** Name identifier for the slot where virtual assets from the body blend tool are stored. */
 	static FName BodyBlendAssetsSlotName;

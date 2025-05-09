@@ -129,6 +129,10 @@ public:
 	/* Fit the Character to the supplied vertices */ 
 	bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
+	/* Get and set the body vertex and joint global delta scale */
+	float GetGlobalDeltaScale() const;
+	void SetGlobalDeltaScale(float InVertexDelta);
+
 	/** Serialize/Deserialize */
 	bool Serialize(FSharedBuffer& OutArchive) const;
 	bool Deserialize(const FSharedBuffer& InArchive);

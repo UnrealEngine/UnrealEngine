@@ -70,8 +70,18 @@ void SMetaHumanCharacterEditorBlendToolView::Construct(const FArguments& InArgs,
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorBlendToolView::GetToolProperties() const
 {
-	const UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
-	return IsValid(BlendTool) ? BlendTool->GetFaceToolHeadParameterProperties() : nullptr;
+	UInteractiveToolPropertySet* ToolProperties = nullptr;
+	
+	if (const UMetaHumanCharacterEditorFaceBlendTool* FaceBlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool); IsValid(FaceBlendTool))
+	{
+		ToolProperties = FaceBlendTool->GetFaceToolHeadParameterProperties();
+	}
+	else if (const UMetaHumanCharacterEditorBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorBodyBlendTool>(Tool); IsValid(BodyBlendTool))
+	{
+		ToolProperties = BodyBlendTool->GetBodyParameterProperties();
+	}
+
+	return ToolProperties;
 }
 
 void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, int32 InItemIndex)
@@ -359,6 +369,13 @@ void SMetaHumanCharacterEditorBodyBlendToolView::MakeToolView()
 					[
 						CreateBlendToolViewBlendPanelSection()
 					]
+
+					+ SVerticalBox::Slot()
+					.Padding(4.f)
+					.AutoHeight()
+					[
+						CreateBodyParametersViewSection()
+					]
 			];
 	}
 }
@@ -473,6 +490,53 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 		];
 }
 
+TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBodyParametersViewSection()
+{
+	const UMetaHumanCharacterEditorBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorBodyBlendTool>(Tool);
+	if (!IsValid(BodyBlendTool))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	UMetaHumanCharacterEditorBodyParameterProperties* BodyParameterProperties = Cast<UMetaHumanCharacterEditorBodyParameterProperties>(BodyBlendTool->GetBodyParameterProperties());
+	if (!IsValid(BodyParameterProperties))
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyParameterProperties, GlobalDelta));
+
+	return SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("BodyBlendToolBodyParametersSection", "Body Parameters"))
+		.Content()
+		[
+			SNew(SVerticalBox)
+				// Global delta
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Global Delta"), GlobalDeltaProperty, BodyParameterProperties)
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "FlatButton.Default")
+					.ForegroundColor(FLinearColor::White)
+					.OnClicked(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnResetButtonClicked)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ToolTipText(LOCTEXT("ResetBodyToolTip", "Reverts the body back to default."))
+					[
+						SNew(STextBlock)
+							.Text(LOCTEXT("ResetBody", "Reset Body Parameters"))
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					]
+				]
+		];
+}
+
 void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
 {
 	if (!Item.IsValid())
@@ -537,6 +601,18 @@ FReply SMetaHumanCharacterEditorBodyBlendToolView::OnPerformParametricFitButtonC
 {
 	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = GetBodyBlendToolProperties();
 	BodyBlendToolProperties->PerformParametricFit();
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorBodyBlendToolView::OnResetButtonClicked() const
+{
+	const UMetaHumanCharacterEditorBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorBodyBlendTool>(Tool);
+	if (IsValid(BodyBlendTool))
+	{
+		UMetaHumanCharacterEditorBodyParameterProperties* BodyParameterProperties = Cast<UMetaHumanCharacterEditorBodyParameterProperties>(BodyBlendTool->GetBodyParameterProperties());
+		BodyParameterProperties->ResetBody();
+	}
+
 	return FReply::Handled();
 }
 

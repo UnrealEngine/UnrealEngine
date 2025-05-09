@@ -520,6 +520,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToBodyDna(TSharedRef<class IDNA
 		return false;
 	}
 
+	Impl->MHCBodyAPI->SetVertexDeltaScale(*NewBodyState, 1.0f);
 	Impl->MHCBodyState = NewBodyState;
 
 	return true;
@@ -558,9 +559,25 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 		return false;
 	}
 
+	Impl->MHCBodyAPI->SetVertexDeltaScale(*NewBodyState, 1.0f);
 	Impl->MHCBodyState = NewBodyState;
 
 	return true;
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::SetGlobalDeltaScale(float InVertexDelta)
+{
+	check(Impl->MHCBodyState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	Impl->MHCBodyAPI->SetVertexDeltaScale(*NewBodyState, InVertexDelta);
+	Impl->MHCBodyState = NewBodyState;
+}
+
+float FMetaHumanCharacterBodyIdentity::FState::GetGlobalDeltaScale() const
+{
+	check(Impl->MHCBodyState);
+	return Impl->MHCBodyState->VertexDeltaScale();
 }
 
 bool FMetaHumanCharacterBodyIdentity::FState::Serialize(FSharedBuffer& OutArchive) const

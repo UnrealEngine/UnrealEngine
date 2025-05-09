@@ -85,6 +85,10 @@ class UMetaHumanCharacterParametricBodyProperties : public UMetaHumanCharacterBo
 	GENERATED_BODY()
 
 public:
+	//~Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject Interface
+	
 	bool IsFixedBodyType() const;
 
 	void OnBeginConstraintEditing();
@@ -133,12 +137,35 @@ public:
 };
 
 UCLASS()
+class UMetaHumanCharacterEditorBodyParameterProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject Interface
+
+	void OnPostEditChangeProperty(const FPropertyChangedEvent& PropertyChangedEvent);
+
+	FSimpleMulticastDelegate OnBodyParameterChangedDelegate;
+
+	void OnBodyStateChanged();
+	void ResetBody();
+
+	/** Scale of vertex and joint delta represented by the body model */
+	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float GlobalDelta = 1.0f;
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState;
+};
+
+UCLASS()
 class UMetaHumanCharacterEditorBodyModelTool : public UMetaHumanCharacterEditorToolWithSubTools
 {
 	GENERATED_BODY()
 
 public:
-
 	//~Begin UInteractiveTool interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
@@ -153,6 +180,9 @@ public:
 	
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterFixedCompatibilityBodyProperties> FixedCompatibilityBodyProperties;
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorBodyParameterProperties> BodyParameterProperties;
 };
 
 
@@ -205,6 +235,8 @@ public:
 	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) override;
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
 
+	UMetaHumanCharacterEditorBodyParameterProperties* GetBodyParameterProperties() const { return BodyParameterProperties; }
+
 protected:
 	//~Begin UMetaHumanCharacterEditorMeshEditingTool interface
 	virtual void InitStateChangeTransactor() override;
@@ -219,6 +251,9 @@ protected:
 	virtual TArray<FVector3f> BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights) override;
 	virtual float GetAncestryCircleRadius() const override;
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorBodyParameterProperties> BodyParameterProperties;
 
 private:
 	/** Holds the face states of the presets. */
