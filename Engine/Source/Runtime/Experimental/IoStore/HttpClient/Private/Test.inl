@@ -2,15 +2,17 @@
 
 #pragma once
 
+#if !defined(NO_UE_INCLUDES)
 #include <HAL/FileManager.h>
 #include <Misc/Paths.h>
+#endif
 
 namespace UE::IoStore::HTTP
 {
 
 // {{{1 test ...................................................................
 
-#if !(UE_BUILD_SHIPPING|UE_BUILD_TEST)
+#if !(UE_BUILD_SHIPPING|UE_BUILD_TEST) && !defined(NO_UE_INCLUDES)
 
 ////////////////////////////////////////////////////////////////////////////////
 static void MiscTest()

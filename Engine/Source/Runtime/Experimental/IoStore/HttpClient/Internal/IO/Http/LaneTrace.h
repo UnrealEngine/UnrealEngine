@@ -2,10 +2,12 @@
 
 #pragma once
 
+#if !defined(NO_UE_INCLUDES)
 #include <Trace/Trace.h>
 #include <Containers/StringView.h>
 #include <ProfilingDebugging/CpuProfilerTrace.h>
 #include <Templates/UnrealTemplate.h>
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 #if !defined(UE_LANETRACE_ENABLED)
