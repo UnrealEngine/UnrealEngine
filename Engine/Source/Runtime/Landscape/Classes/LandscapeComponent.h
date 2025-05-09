@@ -534,6 +534,8 @@ private:
 	UPROPERTY(Transient)
 	bool bPendingLayerCollisionDataUpdate;
 
+	bool bUndoChangedWeightmapAllocs = false;
+
 	/** Dirtied collision height region when painting (only used by Landscape Layer System) */
 	FIntRect LayerDirtyCollisionHeightData;
 #endif // WITH_EDITORONLY_DATA
@@ -838,6 +840,9 @@ public:
 	bool GetPendingCollisionDataUpdate() const { return bPendingCollisionDataUpdate; }
 	void SetPendingLayerCollisionDataUpdate(bool bInPendingLayerCollisionDataUpdate) { bPendingLayerCollisionDataUpdate = bInPendingLayerCollisionDataUpdate; }
 	bool GetPendingLayerCollisionDataUpdate() const { return bPendingLayerCollisionDataUpdate; }
+
+	void SetUndoChangedWeightmapAllocs(bool bInVal) { bUndoChangedWeightmapAllocs = bInVal; }
+	bool GetUndoChangedWeightmapAllocs() const { return bUndoChangedWeightmapAllocs; }
 #endif // WITH_EDITOR
 
 	virtual bool IsShown(const FEngineShowFlags& ShowFlags) const override;
@@ -1290,6 +1295,6 @@ protected:
 public:
 	/** Records the ULandscapeComponents that are modified in any undo/redo operation that is being applied currently */
 	static uint32 UndoRedoModifiedComponentCount;
-	static TArray<ULandscapeComponent*> UndoRedoModifiedComponents;
+	static TMap<ULandscapeComponent*, uint32> UndoRedoModifiedComponents;
 #endif // WITH_EDITOR
 };

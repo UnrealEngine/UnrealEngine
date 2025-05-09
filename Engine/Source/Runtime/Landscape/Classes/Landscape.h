@@ -370,7 +370,7 @@ public:
 	LANDSCAPE_API virtual bool HasLayersContent() const override;
 	LANDSCAPE_API virtual void UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrity) override;
 	LANDSCAPE_API void RequestSplineLayerUpdate();
-	LANDSCAPE_API void RequestLayersInitialization(bool bInRequestContentUpdate = true);
+	LANDSCAPE_API void RequestLayersInitialization(bool bInRequestContentUpdate = true, bool bInForceLayerResourceReset = true);
 	LANDSCAPE_API void RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode InModeMask = ELandscapeLayerUpdateMode::Update_All, bool bInUserTriggered = false);
 	LANDSCAPE_API void RequestLayersContentUpdate(ELandscapeLayerUpdateMode InModeMask);
 	LANDSCAPE_API bool ReorderLayer(int32 InStartingLayerIndex, int32 InDestinationLayerIndex);
@@ -556,7 +556,7 @@ private:
 	bool SupportsEditLayersLocalMerge();
 
 	ELandscapeEditLayersMergeMode GetEditLayersMergeMode();
-	bool CreateLayersRenderingResource();
+	bool CreateLayersRenderingResource(bool bInForceLayerResourceReset);
 	void PrepareEditLayersLocalMergeResources();
 	void UpdateLayersContent(bool bInWaitForStreaming = false, bool bInSkipMonitorLandscapeEdModeChanges = false, bool bIntermediateRender = false, bool bFlushRender = false);
 	bool CanUpdateLayersContent() const;
@@ -754,6 +754,9 @@ private:
 
 	UPROPERTY(Transient)
 	bool bLandscapeLayersAreInitialized;
+
+	UPROPERTY(Transient)
+	bool bLandscapeLayersForceResourceReset;
 
 	UPROPERTY(Transient)
 	bool bLandscapeLayersAreUsingLocalMerge;

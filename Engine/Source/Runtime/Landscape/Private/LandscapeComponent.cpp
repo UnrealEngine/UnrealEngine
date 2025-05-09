@@ -11,7 +11,7 @@
 #include "LandscapeHLODBuilder.h"
 
 uint32 ULandscapeComponent::UndoRedoModifiedComponentCount;
-TArray<ULandscapeComponent*> ULandscapeComponent::UndoRedoModifiedComponents;
+TMap<ULandscapeComponent*, uint32> ULandscapeComponent::UndoRedoModifiedComponents;
 
 #endif
 

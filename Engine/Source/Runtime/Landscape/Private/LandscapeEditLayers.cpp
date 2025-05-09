@@ -2386,7 +2386,7 @@ ELandscapeEditLayersMergeMode ALandscape::GetEditLayersMergeMode()
 	return DesiredMode;
 }
 
-bool ALandscape::CreateLayersRenderingResource()
+bool ALandscape::CreateLayersRenderingResource(bool bInForceLayerResourceReset)
 {
 	ULandscapeInfo* Info = GetLandscapeInfo();
 	if (Info == nullptr)
@@ -2407,14 +2407,17 @@ bool ALandscape::CreateLayersRenderingResource()
 	ALandscape* Landscape = GetLandscapeActor();
 	check(Landscape);
 
-	if (GetEditLayersMergeMode() != ELandscapeEditLayersMergeMode::GlobalMerge)
+	// Always reset layer resources in global merge mode (using the second block).  In other merge modes, only release
+	// resources when forced, often because we switched out of global merge mode.
+	bool bCurrentlyGlobalMerge = GetEditLayersMergeMode() == ELandscapeEditLayersMergeMode::GlobalMerge;
+	if (!bCurrentlyGlobalMerge && bInForceLayerResourceReset)
 	{
 		ReleaseLayersRenderingResource();
 
 		Landscape->HeightmapRTList.Empty();
 		Landscape->WeightmapRTList.Empty();
 	}
-	else
+	else if (bCurrentlyGlobalMerge)
 	{
 		// Heightmap mip size
 		int32 ComponentVerts = ((SubsectionSizeQuads + 1) * NumSubsections);
@@ -8800,61 +8803,67 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	TMap<ULandscapeComponent*, TArray<ULandscapeLayerInfoObject*>> LayerAllocsPerComponent;
 	// If the job of building the per-component allocations has already been done, just use them : 
 	if (InPerComponentAllocations != nullptr)
-	{ 
+	{
 		LayerAllocsPerComponent = *InPerComponentAllocations;
 	}
 	else
 	{
-	for (FLandscapeLayer& Layer : LandscapeEditLayers)
-	{
-		for (ULandscapeComponent* Component : InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve)
+		for (FLandscapeLayer& Layer : LandscapeEditLayers)
 		{
-			TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
-			if (ComponentLayerAlloc == nullptr)
+			for (ULandscapeComponent* Component : InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve)
 			{
-				TArray<ULandscapeLayerInfoObject*> NewLayerAllocs;
-				ComponentLayerAlloc = &LayerAllocsPerComponent.Add(Component, NewLayerAllocs);
-			}
+				TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
+				if (ComponentLayerAlloc == nullptr)
+				{
+					TArray<ULandscapeLayerInfoObject*> NewLayerAllocs;
+					ComponentLayerAlloc = &LayerAllocsPerComponent.Add(Component, NewLayerAllocs);
+				}
 
-			// No need for an allocation if the edit layer is invisible : 
-			if (Layer.EditLayer->IsVisible())
-			{
-				if (FLandscapeLayerComponentData* LayerComponentData = Component->GetLayerData(Layer.EditLayer->GetGuid()))
+				// No need for an allocation if the edit layer is invisible : 
+				if (Layer.EditLayer->IsVisible())
 				{
-				for (const FWeightmapLayerAllocationInfo& LayerWeightmapAllocation : LayerComponentData->WeightmapData.LayerAllocations)
-				{
-					if (LayerWeightmapAllocation.LayerInfo != nullptr)
+					if (FLandscapeLayerComponentData* LayerComponentData = Component->GetLayerData(Layer.EditLayer->GetGuid()))
 					{
-						ComponentLayerAlloc->AddUnique(LayerWeightmapAllocation.LayerInfo);
+						for (const FWeightmapLayerAllocationInfo& LayerWeightmapAllocation : LayerComponentData->WeightmapData.LayerAllocations)
+						{
+							if (LayerWeightmapAllocation.LayerInfo != nullptr)
+							{
+								ComponentLayerAlloc->AddUnique(LayerWeightmapAllocation.LayerInfo);
+							}
+						}
 					}
 				}
-			}
-			}
 
-			// Add the brush alloc also (only if !InMergeParams.bSkipBrush, but InBrushRequiredAllocations should be empty already if InMergeParams.bSkipBrush is true) :
-			for (ULandscapeLayerInfoObject* BrushLayerInfo : InBrushRequiredAllocations)
-			{
-				if (BrushLayerInfo != nullptr)
+				// Add the brush alloc also (only if !InMergeParams.bSkipBrush, but InBrushRequiredAllocations should be empty already if InMergeParams.bSkipBrush is true) :
+				for (ULandscapeLayerInfoObject* BrushLayerInfo : InBrushRequiredAllocations)
 				{
-					ComponentLayerAlloc->AddUnique(BrushLayerInfo);
+					if (BrushLayerInfo != nullptr)
+					{
+						ComponentLayerAlloc->AddUnique(BrushLayerInfo);
+					}
 				}
 			}
 		}
 	}
-	}
 
 	// Trim the components that don't need weightmaps anymore (e.g. all edit layers are made invisible : there were some
 	// components in LandscapeComponentsWeightmapsToResolve but there aren't anymore now).
-	// Remember which components are removed.  These might need InvalidateGeneratedComponentData to fix up nanite dependencies.
-	TArray<ULandscapeComponent*> ComponentsWithNoAllocs;
-	InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.RemoveAllSwap([&LayerAllocsPerComponent, &ComponentsWithNoAllocs](ULandscapeComponent* Component) -> bool
+	// Record which components have no allocations or had previously had their allocations changed by undo/redo.  These might need InvalidateGeneratedComponentData to fix up dependencies.
+	TArray<ULandscapeComponent*> ComponentsWithChangedAllocs;
+	ComponentsWithChangedAllocs.Reserve(InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.Num());
+	InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.RemoveAllSwap([&LayerAllocsPerComponent, &ComponentsWithChangedAllocs](ULandscapeComponent* Component) -> bool
 		{
 			TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
 			check(ComponentLayerAlloc != nullptr);
 			bool bNoAllocs = ComponentLayerAlloc->IsEmpty();
-			if (bNoAllocs)
+			bool bUndoChangedAllocs = Component->GetUndoChangedWeightmapAllocs();
+			if (bNoAllocs || bUndoChangedAllocs)
 			{
-				ComponentsWithNoAllocs.Add(Component);
+				ComponentsWithChangedAllocs.Add(Component);
+				if (bUndoChangedAllocs)
+				{
+					Component->SetUndoChangedWeightmapAllocs(false);  // Reset the flag since it's being handled.
+				}
 			}
 			return bNoAllocs;
 		},
@@ -8895,7 +8904,7 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	for (ULandscapeComponent* Component : InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve)
 	{
 		// If requested, don't allow the component to use textures that have a weightmap in another component than those provided when reallocating weightmaps :
-		NewCreatedTextures.Append(Component->ReallocateWeightmaps(/*DataInterface = */nullptr, /*InEditLayerGuid = */FGuid(), /*bInSaveToTransactionBuffer = */false, /*bool bInForceReallocate = */false, 
+		NewCreatedTextures.Append(Component->ReallocateWeightmaps(/*DataInterface = */nullptr, /*InEditLayerGuid = */FGuid(), /*bInSaveToTransactionBuffer = */false, /*bool bInForceReallocate = */false,
 			/*InTargetProxy = */nullptr, InRestrictTextureSharingToComponents));
 	}
 
@@ -8914,55 +8923,56 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 
 	// Clean-up unused weightmap CPUReadback resources
 	Info->ForEachLandscapeProxy([](ALandscapeProxy* Proxy)
-	{
-		TArray<UTexture2D*, TInlineAllocator<64>> EntriesToRemoveFromMap;
-		for (auto& Pair : Proxy->WeightmapsCPUReadback)
 		{
-			UTexture2D* WeightmapTextureKey = Pair.Key;
-			bool IsTextureReferenced = false;
-			for (ULandscapeComponent* Component : Proxy->LandscapeComponents)
+			TArray<UTexture2D*, TInlineAllocator<64>> EntriesToRemoveFromMap;
+			for (auto& Pair : Proxy->WeightmapsCPUReadback)
 			{
-				for (UTexture2D* WeightmapTexture : Component->GetWeightmapTextures(false))
+				UTexture2D* WeightmapTextureKey = Pair.Key;
+				bool IsTextureReferenced = false;
+				for (ULandscapeComponent* Component : Proxy->LandscapeComponents)
 				{
-					if (WeightmapTexture == WeightmapTextureKey)
+					for (UTexture2D* WeightmapTexture : Component->GetWeightmapTextures(false))
 					{
-						IsTextureReferenced = true;
-						break;
+						if (WeightmapTexture == WeightmapTextureKey)
+						{
+							IsTextureReferenced = true;
+							break;
+						}
+					}
+				}
+				if (!IsTextureReferenced)
+				{
+					EntriesToRemoveFromMap.Add(WeightmapTextureKey);
+				}
+			}
+
+			if (EntriesToRemoveFromMap.Num())
+			{
+				for (UTexture2D* OldWeightmapTexture : EntriesToRemoveFromMap)
+				{
+					if (FLandscapeEditLayerReadback** CPUReadbackToDelete = Proxy->WeightmapsCPUReadback.Find(OldWeightmapTexture))
+					{
+						check(*CPUReadbackToDelete);
+						delete* CPUReadbackToDelete;
+						Proxy->WeightmapsCPUReadback.Remove(OldWeightmapTexture);
 					}
 				}
 			}
-			if (!IsTextureReferenced)
-			{
-				EntriesToRemoveFromMap.Add(WeightmapTextureKey);
-			}
-		}
 
-		if (EntriesToRemoveFromMap.Num())
-		{
-			for (UTexture2D* OldWeightmapTexture : EntriesToRemoveFromMap)
-			{
-				if (FLandscapeEditLayerReadback** CPUReadbackToDelete = Proxy->WeightmapsCPUReadback.Find(OldWeightmapTexture))
-				{
-					check(*CPUReadbackToDelete);
-					delete* CPUReadbackToDelete;
-					Proxy->WeightmapsCPUReadback.Remove(OldWeightmapTexture);
-				}
-			}
-		}
-
-		return true;
-	});
+			return true;
+		});
 
 	// When the last pixels are removed from a component it loses its allocations, which means we stop tracking it through the update pipeline.  Add a tracking
 	// object if needed and mark it with bCleared so that the code later on will know to update the collision object.
-	for (ULandscapeComponent* Component : ComponentsWithNoAllocs)
+
+	for (ULandscapeComponent* Component : ComponentsWithChangedAllocs)
 	{
-		FLandscapeEditLayerComponentReadbackResult* ComponentReadbackResult =  UE::Landscape::Private::FindOrAddByComponent(InUpdateLayersContentContext.AllLandscapeComponentReadbackResults, Component, ELandscapeLayerUpdateMode::Update_None);
+		FLandscapeEditLayerComponentReadbackResult* ComponentReadbackResult = UE::Landscape::Private::FindOrAddByComponent(InUpdateLayersContentContext.AllLandscapeComponentReadbackResults, Component, ELandscapeLayerUpdateMode::Update_None);
 		ComponentReadbackResult->bCleared = true;
 		ComponentReadbackResult->bModified = true;
 	}
 
-	InvalidateGeneratedComponentData(ComponentsWithNoAllocs, false);
+	InvalidateGeneratedComponentData(ComponentsWithChangedAllocs, false);
 	ValidateProxyLayersWeightmapUsage();
 
 	InUpdateLayersContentContext.Refresh(FUpdateLayersContentContext::ERefreshFlags::RefreshWeightmapInfos | FUpdateLayersContentContext::ERefreshFlags::RefreshMapHelper);
@@ -11120,7 +11130,7 @@ void ALandscape::UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrit
 	bHasLayersContent |= ALandscape::HasLayersContent();
 }
 
-void ALandscape::RequestLayersInitialization(bool bInRequestContentUpdate)
+void ALandscape::RequestLayersInitialization(bool bInRequestContentUpdate, bool bInForceLayerResourceReset)
 {
 	if (!CanHaveLayersContent())
 	{
@@ -11128,6 +11138,7 @@ void ALandscape::RequestLayersInitialization(bool bInRequestContentUpdate)
 	}
 
 	bLandscapeLayersAreInitialized = false;
+	bLandscapeLayersForceResourceReset |= bInForceLayerResourceReset;
 	LandscapeSplinesAffectedComponents.Empty();
 
 	if (bInRequestContentUpdate)
@@ -11536,7 +11547,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	ELandscapeEditLayersMergeMode EditLayersMergeMode = GetEditLayersMergeMode();
 	if (CurrentEditLayersMergeMode != EditLayersMergeMode)
 	{
-		RequestLayersInitialization(/*bInRequestContentUpdate = */true);
+		RequestLayersInitialization(/*bInRequestContentUpdate = */true, /*bForceLayerResourceReset = */true);
 		CurrentEditLayersMergeMode = EditLayersMergeMode;
 	}
 
@@ -11899,10 +11910,11 @@ void ALandscape::InitializeLayers()
 {
 	check(HasLayersContent());
 
-	if (CreateLayersRenderingResource())
+	if (CreateLayersRenderingResource(bLandscapeLayersForceResourceReset))
 	{
 		InitializeLandscapeLayersWeightmapUsage();
 		bLandscapeLayersAreInitialized = true;
+		bLandscapeLayersForceResourceReset = false;
 	}
 }
 

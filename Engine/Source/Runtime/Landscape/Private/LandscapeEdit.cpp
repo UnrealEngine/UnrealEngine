@@ -952,9 +952,9 @@ void ULandscapeComponent::PreEditUndo()
 	ALandscapeProxy* Proxy = GetLandscapeProxy();
 	Proxy->CurrentVersion++;
 	
-	// Count the number of components involved in the undo/redo
-	UndoRedoModifiedComponentCount++;
-	check(UndoRedoModifiedComponents.Num() == 0);	
+	// Keep track of components involved in the undo/redo and store their weightmap hashes before they get changed.
+	// Note the hash covers allocations and pointers, but not weightmap contents.
+	UndoRedoModifiedComponents.Add(this, ComputeWeightmapsHash());
 }
 
 void ULandscapeComponent::PostEditUndo()
@@ -1011,16 +1011,15 @@ void ULandscapeComponent::PostEditUndo()
 	//  rebuild or will simply invalidate it) : 
 	Proxy->InvalidateOrUpdateNaniteRepresentation(/* bInCheckContentId = */true, /*InTargetPlatform = */nullptr);
 
-	check(!UndoRedoModifiedComponents.Contains(this));
-	UndoRedoModifiedComponents.Add(this);
-
 	// Only Fixup Weightmaps and Update Material Instances when the LAST modified component has been processed by PostEditUndo()
+	UndoRedoModifiedComponentCount++;
 	if (UndoRedoModifiedComponents.Num() == UndoRedoModifiedComponentCount)
 	{
 		// process all the proxies across all of the components (except proxies that are pending kill)
 		TSet<ALandscapeProxy*> Proxies;
-		for (ULandscapeComponent* Component : UndoRedoModifiedComponents)
+		for (auto& Iter : UndoRedoModifiedComponents)
 		{
+			ULandscapeComponent* Component = Iter.Key;
 			ALandscapeProxy* ComponentProxy = Component->GetLandscapeProxy();
 			if (IsValid(ComponentProxy))
 			{
@@ -1052,20 +1051,29 @@ void ULandscapeComponent::PostEditUndo()
 			TArray<FComponentRecreateRenderStateContext> RecreateRenderStateContexts;
 			{
 				FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
-				for (ULandscapeComponent* Component : UndoRedoModifiedComponents)
+				for (auto& Iter : UndoRedoModifiedComponents)
 				{
+					ULandscapeComponent* Component = Iter.Key;
 					if (IsValid(Component)) // Components can be pending kill, if they were removed by the undo operation
 					{
 						ALandscapeProxy* ComponentProxy = Component->GetLandscapeProxy();
 						if (IsValid(ComponentProxy))
 						{
 							Component->UpdateMaterialInstances(MaterialUpdateContext, RecreateRenderStateContexts);
+
+							uint32 PreHash = Iter.Value;
+							uint32 PostHash = Component->ComputeWeightmapsHash();
+							if (PreHash != PostHash)
+							{
+								// Component's weightmap allocations changed by Undo/Redo.  Keep track of this so that appropriate invalidations can be
+								// done during merge.
+								Component->bUndoChangedWeightmapAllocs = true;
+							}
 						}
 					}
 				}
 			}
 		}
-
 
 		// Clear out the temporarily recorded undo info
 		UndoRedoModifiedComponentCount = 0;
