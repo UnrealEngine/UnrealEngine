@@ -487,7 +487,7 @@ void UMorphTargetVertexSculptTool::PoseToolMesh()
 	{
 		Mesh.SetVertex(Index, FVector3d(VertexPositionsAttribute[Index]));
 
-		FVector3f Delta = MorphTargetPosDeltaAttribute[Index];
+		FVector3f Delta = MorphTargetPosDeltaAttribute[Index] * EditorToolProperties->MorphTargetWeight;
 		MeshWithoutCurrentMorph.SetVertex(Index, FVector3d(VertexPositionsAttribute[Index] - Delta));
 	}	
 	
