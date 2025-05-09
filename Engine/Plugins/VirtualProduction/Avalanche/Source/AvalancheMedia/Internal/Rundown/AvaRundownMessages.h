@@ -1069,6 +1069,68 @@ public:
 	FString PreviewChannelName;
 };
 
+/** Supported Transition actions for playback. */
+UENUM()
+enum class EAvaRundownTransitionActions
+{
+	None UMETA(Hidden),
+	/** This action will forcefully stop specified transitions. */
+	ForceStop
+};
+
+/**
+ * Command to override transition logic directly.
+ * As it currently stands, we can only have 1 transition per channel.
+ * If there is an issue with it, it may block further playback.
+ */
+USTRUCT()
+struct FAvaRundownTransitionAction : public FAvaRundownMsgBase
+{
+	GENERATED_BODY()
+
+public:
+	/** Specifies the channel that is the target of this action command. */
+	UPROPERTY()
+	FString ChannelName;
+
+	/** Specifies the page transition action to execute. */
+	UPROPERTY()
+	EAvaRundownTransitionActions Action = EAvaRundownTransitionActions::None;
+};
+
+/** Supported Page Logic Layer actions for playback. */
+UENUM()
+enum class EAvaRundownTransitionLayerActions
+{
+	None UMETA(Hidden),
+	/** Trigger the out transition for the specified layer. */
+	Stop,
+	/** Forcefully stop, without transition, pages on the specified layer. */
+	ForceStop
+};
+
+/**
+ * Command to override transition logic.
+ */
+USTRUCT()
+struct FAvaRundownTransitionLayerAction : public FAvaRundownMsgBase
+{
+	GENERATED_BODY()
+
+public:
+	/** Specifies the channel that is the target of this action command. */
+	UPROPERTY()
+	FString ChannelName;
+
+	/** Specifies the transition logic layers for this action command. */
+	UPROPERTY()
+	TArray<FString> LayerNames;
+	
+	/** Specifies the page layer action to execute. */
+	UPROPERTY()
+	EAvaRundownTransitionLayerActions Action = EAvaRundownTransitionLayerActions::None;
+};
+
 /**
  * This message is sent by the server when a page sequence event occurs.
  */

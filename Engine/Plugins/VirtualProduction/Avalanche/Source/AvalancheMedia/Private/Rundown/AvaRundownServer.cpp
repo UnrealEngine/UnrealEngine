@@ -423,6 +423,8 @@ void FAvaRundownServer::Init(const FString& InAssignedHostName)
 	.Handling<FAvaRundownPagePreviewAction>(this, &FAvaRundownServer::HandlePagePreviewAction)
 	.Handling<FAvaRundownPageActions>(this, &FAvaRundownServer::HandlePageActions)
 	.Handling<FAvaRundownPagePreviewActions>(this, &FAvaRundownServer::HandlePagePreviewActions)
+	.Handling<FAvaRundownTransitionAction>(this, &FAvaRundownServer::HandleTransitionAction)
+	.Handling<FAvaRundownTransitionLayerAction>(this, &FAvaRundownServer::HandleTransitionLayerAction)
 	.Handling<FAvaRundownGetProfiles>(this, &FAvaRundownServer::HandleGetProfiles)
 	.Handling<FAvaRundownDuplicateProfile>(this, &FAvaRundownServer::HandleDuplicateProfile)
 	.Handling<FAvaRundownCreateProfile>(this, &FAvaRundownServer::HandleCreateProfile)
@@ -1518,6 +1520,196 @@ void FAvaRundownServer::HandlePagePreviewActions(const FAvaRundownPagePreviewAct
 {
 	const FRequestInfo RequestInfo = {InMessage.RequestId, InContext->GetSender()};
 	HandlePageActions(RequestInfo, InMessage.PageIds, true, FName(InMessage.PreviewChannelName), InMessage.Action);
+}
+
+void FAvaRundownServer::HandleTransitionAction(const FAvaRundownTransitionAction& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
+{
+	const FRequestInfo RequestInfo = {InMessage.RequestId, InContext->GetSender()};
+	const FName ActionName = StaticEnum<EAvaRundownTransitionActions>()->GetNameByValue((int64)InMessage.Action);
+
+	bool bSuccess = false;
+	FString FailureReason;
+
+	// This is the response handler for this command.
+	auto HandleCommandResponse = [this, &RequestInfo, &bSuccess, &FailureReason, ActionName]()
+	{
+		if (bSuccess)
+		{
+			SendMessage(RequestInfo.Sender, RequestInfo.RequestId, ELogVerbosity::Log,
+				TEXT("Transition Action \"%s\": Ok."), *ActionName.ToString());
+		}
+		else if (!FailureReason.IsEmpty())
+		{
+			LogAndSendMessage(RequestInfo.Sender, RequestInfo.RequestId, ELogVerbosity::Error,
+				TEXT("Transition Action \"%s\" Failed. Reason: %s"), *ActionName.ToString(), *FailureReason);
+		}
+		else
+		{
+			LogAndSendMessage(RequestInfo.Sender, RequestInfo.RequestId, ELogVerbosity::Error,
+				TEXT("Transition Action \"%s\" Failed."), *ActionName.ToString());
+		}
+	};
+	
+	UAvaRundown* Rundown = PlaybackCommandContext.GetCurrentRundown();
+	
+	if (!Rundown)
+	{
+		FailureReason = TEXT("no rundown currently loaded for playback.");
+		HandleCommandResponse();
+		return;
+	}
+
+	// Validate that the channel is specified and exists.
+	UAvaBroadcast& Broadcast = UAvaBroadcast::Get();
+	if (InMessage.ChannelName.IsEmpty())
+	{
+		FailureReason = TEXT("No Channel Name Provided");
+		HandleCommandResponse();
+		return;
+	}
+
+	const FName ChannelName(InMessage.ChannelName);
+	const FAvaBroadcastOutputChannel& Channel = Broadcast.GetCurrentProfile().GetChannel(ChannelName);
+	if (!Channel.IsValidChannel())
+	{
+		FailureReason = FString::Printf(TEXT("\"%s\" is not a valid channel"), *ChannelName.ToString());
+		HandleCommandResponse();
+		return;
+	}
+
+	if (InMessage.Action == EAvaRundownTransitionActions::ForceStop)
+	{
+		const int32 NumTransitions = Rundown->StopPageTransitionsForChannel(ChannelName);
+		if (NumTransitions > 0)
+		{
+			bSuccess = true;
+		}
+		else
+		{
+			FailureReason = TEXT("No Transitions were stopped");
+		}
+	}
+	else
+	{
+		FailureReason = TEXT("Invalid action");
+	}
+
+	HandleCommandResponse();
+}
+
+void FAvaRundownServer::HandleTransitionLayerAction(const FAvaRundownTransitionLayerAction& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
+{
+	const FRequestInfo RequestInfo = {InMessage.RequestId, InContext->GetSender()};
+
+	const FName ActionName = StaticEnum<EAvaRundownTransitionLayerActions>()->GetNameByValue((int64)InMessage.Action);
+
+	bool bSuccess = false;
+	FString FailureReason;
+
+	// This is the response handler for this command.
+	auto HandleCommandResponse = [this, &RequestInfo, &bSuccess, &FailureReason, ActionName]()
+	{
+		if (bSuccess)
+		{
+			SendMessage(RequestInfo.Sender, RequestInfo.RequestId, ELogVerbosity::Log,
+				TEXT("Transition Layer Action \"%s\": Ok."), *ActionName.ToString());
+		}
+		else if (!FailureReason.IsEmpty())
+		{
+			LogAndSendMessage(RequestInfo.Sender, RequestInfo.RequestId, ELogVerbosity::Error,
+				TEXT("Transition Layer Action \"%s\" Failed. Reason: %s"), *ActionName.ToString(), *FailureReason);
+		}
+		else
+		{
+			LogAndSendMessage(RequestInfo.Sender, RequestInfo.RequestId, ELogVerbosity::Error,
+				TEXT("Transition Layer Action \"%s\" Failed."), *ActionName.ToString());
+		}
+	};
+
+	UAvaRundown* Rundown = PlaybackCommandContext.GetCurrentRundown();
+	
+	if (!Rundown)
+	{
+		FailureReason = TEXT("no rundown currently loaded for playback.");
+		HandleCommandResponse();
+		return;
+	}
+	
+	// Validate that the channel is specified and exists.
+	UAvaBroadcast& Broadcast = UAvaBroadcast::Get();
+	if (InMessage.ChannelName.IsEmpty())
+	{
+		FailureReason = TEXT("No Channel Name Provided");
+		HandleCommandResponse();
+		return;
+	}
+
+	const FName ChannelName(InMessage.ChannelName);
+	const FAvaBroadcastOutputChannel& Channel = Broadcast.GetCurrentProfile().GetChannel(ChannelName);
+	if (!Channel.IsValidChannel())
+	{
+		FailureReason = FString::Printf(TEXT("\"%s\" is not a valid channel"), *ChannelName.ToString());
+		HandleCommandResponse();
+		return;
+	}
+
+	if (InMessage.Action == EAvaRundownTransitionLayerActions::Stop
+		|| InMessage.Action == EAvaRundownTransitionLayerActions::ForceStop)
+	{
+		// We need to gather playing layer handles that correspond to the layer names from the command.
+		TArray<FAvaTagHandle> Layers;
+		Layers.Reserve(InMessage.LayerNames.Num());
+	
+		for (UAvaRundownPagePlayer* PagePlayer : Rundown->GetPagePlayers())
+		{
+			if (PagePlayer->ChannelFName != ChannelName)
+			{
+				continue;
+			}
+
+			PagePlayer->ForEachInstancePlayer([&Layers, &LayerNames = InMessage.LayerNames](UAvaRundownPlaybackInstancePlayer* InInstancePlayer)
+			{
+				const FString LayerName = InInstancePlayer->TransitionLayer.ToString();
+				if (LayerNames.Contains(LayerName))
+				{
+					const bool bAlreadyAdded = Layers.ContainsByPredicate([&OtherTagHandle = InInstancePlayer->TransitionLayer](const FAvaTagHandle& InTagHandle)
+					{
+						return InTagHandle.MatchesExact(OtherTagHandle);
+					});
+					if (!bAlreadyAdded)
+					{
+						Layers.Add(InInstancePlayer->TransitionLayer);
+					}
+				}
+			});
+		}
+
+		if (Layers.IsEmpty())
+		{
+			FailureReason = TEXT("No playing layers corresponding to given layer names were found.");
+		}
+		else
+		{
+			EAvaRundownPageStopOptions StopOptions = InMessage.Action == EAvaRundownTransitionLayerActions::ForceStop ?
+				EAvaRundownPageStopOptions::ForceNoTransition : EAvaRundownPageStopOptions::Default;
+		
+			const TArray<int32> StoppedPages = Rundown->StopLayers(ChannelName, Layers, StopOptions);
+			if (StoppedPages.Num() > 0)
+			{
+				bSuccess = true;
+			}
+			else
+			{
+				FailureReason = TEXT("No Pages were stopped");
+			}
+		}
+	}
+	else
+	{
+		FailureReason = TEXT("Invalid action");
+	}
+
+	HandleCommandResponse();
 }
 
 void FAvaRundownServer::HandleGetProfiles(const FAvaRundownGetProfiles& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
