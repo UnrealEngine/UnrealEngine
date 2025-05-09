@@ -99,8 +99,8 @@ void FAnimNextEditorModule::StartupModule()
 
 	// Register settings for user editing
 	ISettingsModule& SettingsModule = FModuleManager::Get().LoadModuleChecked<ISettingsModule>("Settings");
-	SettingsModule.RegisterSettings("Editor", "General", "AnimNext",
-		LOCTEXT("SettingsName", "AnimNext"),
+	SettingsModule.RegisterSettings("Editor", "General", "UAF",
+		LOCTEXT("SettingsName", "UAF"),
 		LOCTEXT("SettingsDescription", "Customize AnimNext Settings."),
 		GetMutableDefault<UAnimNextConfig>()
 	);
@@ -326,7 +326,7 @@ void FAnimNextEditorModule::StartupModule()
 	UolEditorModule.RegisterLocatorEditor("AnimNextComponent", MakeShared<FComponentLocatorEditor>());
 	UolEditorModule.RegisterLocatorEditor("AnimNextActor", MakeShared<FActorLocatorEditor>());
 
-	UolEditorModule.RegisterEditorContext("AnimNextContext", MakeShared<FLocatorContext>());
+	UolEditorModule.RegisterEditorContext("UAFContext", MakeShared<FLocatorContext>());
 
 	RegisterLocatorFragmentEditorType("Actor");
 	RegisterLocatorFragmentEditorType("Asset");
@@ -395,7 +395,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		UolEditorModule.UnregisterLocatorEditor("AnimNextComponent");
 		UolEditorModule.UnregisterLocatorEditor("AnimNextActor");
 
-		UolEditorModule.UnregisterEditorContext("AnimNextContext");
+		UolEditorModule.UnregisterEditorContext("UAFContext");
 	}
 	
 	if (UObjectInitialized())

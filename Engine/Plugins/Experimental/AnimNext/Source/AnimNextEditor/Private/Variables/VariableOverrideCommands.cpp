@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VariableOverrideCommands.h"
 
@@ -8,7 +8,7 @@ namespace UE::AnimNext
 {
 
 FVariableOverrideCommands::FVariableOverrideCommands()
-	: TCommands<FVariableOverrideCommands>("AnimNext", LOCTEXT("AnimNextVariableOverrides", "Variable Overrides"), NAME_None, "AnimNextStyle")
+	: TCommands<FVariableOverrideCommands>("UAF", LOCTEXT("UAFVariableOverrides", "Variable Overrides"), NAME_None, "AnimNextStyle")
 {
 }
 

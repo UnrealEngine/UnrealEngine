@@ -2,7 +2,7 @@
 	"FileVersion" : 3,
 	"Version" : 1,
 	"VersionName" : "0.1",
-	"FriendlyName" : "Anim Next Anim Graph",
+	"FriendlyName" : "UAF Anim Graph",
 	"Description" : "Framework for defining animation graphs.",
 	"Category" : "Animation",
 	"CreatedBy" : "Epic Games, Inc.",

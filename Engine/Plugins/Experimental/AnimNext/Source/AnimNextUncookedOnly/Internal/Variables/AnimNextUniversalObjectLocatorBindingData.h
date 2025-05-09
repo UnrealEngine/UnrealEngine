@@ -37,7 +37,7 @@ struct FAnimNextUniversalObjectLocatorBindingData : public FAnimNextVariableBind
 	TSoftObjectPtr<UFunction> Function;
 
 	// Object locator
-	UPROPERTY(EditAnywhere, Category = "Binding", meta = (LocatorContext="AnimNextContext"))
+	UPROPERTY(EditAnywhere, Category = "Binding", meta = (LocatorContext="UAFContext"))
 	FUniversalObjectLocator Locator;
 
 	UPROPERTY(EditAnywhere, Category = "Binding")

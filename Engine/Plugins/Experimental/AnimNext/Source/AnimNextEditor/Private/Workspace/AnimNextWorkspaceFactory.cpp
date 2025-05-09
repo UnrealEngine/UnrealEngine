@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Workspace/AnimNextWorkspaceFactory.h"
 #include "AnimNextWorkspaceSchema.h"
@@ -18,7 +18,7 @@ bool UAnimNextWorkspaceFactory::ConfigureProperties()
 
 FText UAnimNextWorkspaceFactory::GetDisplayName() const
 {
-	return LOCTEXT("DisplayName", "AnimNext Workspace");
+	return LOCTEXT("DisplayName", "UAF Workspace");
 }
 
 uint32 UAnimNextWorkspaceFactory::GetMenuCategories() const
@@ -28,7 +28,7 @@ uint32 UAnimNextWorkspaceFactory::GetMenuCategories() const
 
 const TArray<FText>& UAnimNextWorkspaceFactory::GetMenuCategorySubMenus() const
 {
-	static const TArray<FText> Categories = { LOCTEXT("AnimNextSubMenu", "AnimNext") };
+	static const TArray<FText> Categories = { LOCTEXT("UAFSubMenu", "Animation Framework") };
 	return Categories;
 }
 

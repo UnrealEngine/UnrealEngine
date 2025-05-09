@@ -9,12 +9,12 @@ namespace UE::AnimNext
 	
 void FRewindDebuggerAnimNextRuntime::RecordingStarted()
 {
-	UE::Trace::ToggleChannel(TEXT("AnimNext"), true);
+	UE::Trace::ToggleChannel(TEXT("UAF"), true);
 }
 
 void FRewindDebuggerAnimNextRuntime::RecordingStopped()
 {
-	UE::Trace::ToggleChannel(TEXT("AnimNext"), false);
+	UE::Trace::ToggleChannel(TEXT("UAF"), false);
 }
 
 void FRewindDebuggerAnimNextRuntime::Clear()

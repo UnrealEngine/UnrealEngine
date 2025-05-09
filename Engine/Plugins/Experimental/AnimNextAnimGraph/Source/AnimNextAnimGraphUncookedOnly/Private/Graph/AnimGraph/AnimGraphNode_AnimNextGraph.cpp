@@ -21,17 +21,17 @@ UAnimGraphNode_AnimNextGraph::UAnimGraphNode_AnimNextGraph(const FObjectInitiali
 
 FText UAnimGraphNode_AnimNextGraph::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("AnimGraphNode_AnimNextModule_Title", "AnimNext Animation Graph");
+	return LOCTEXT("AnimGraphNode_UAFModule_Title", "UAF Animation Graph");
 }
 
 FText UAnimGraphNode_AnimNextGraph::GetTooltipText() const
 {
-	return LOCTEXT("AnimGraphNode_AnimNextAnimationGraph_Tooltip", "Evaluates a AnimNext Animation Graph");
+	return LOCTEXT("AnimGraphNode_UAFAnimationGraph_Tooltip", "Evaluates a UAF Animation Graph");
 }
 
 FText UAnimGraphNode_AnimNextGraph::GetMenuCategory() const
 {
-	return LOCTEXT("Category", "AnimNext");
+	return LOCTEXT("Category", "Animation Framework");
 }
 
 void UAnimGraphNode_AnimNextGraph::PreloadRequiredAssets()

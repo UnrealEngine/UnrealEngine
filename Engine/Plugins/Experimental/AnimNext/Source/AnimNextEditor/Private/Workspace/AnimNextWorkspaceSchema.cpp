@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextWorkspaceSchema.h"
 
@@ -12,7 +12,7 @@
 
 FText UAnimNextWorkspaceSchema::GetDisplayName() const
 {
-	return LOCTEXT("DisplayName", "AnimNext Workspace");
+	return LOCTEXT("DisplayName", "UAF Workspace");
 }
 
 TConstArrayView<FTopLevelAssetPath> UAnimNextWorkspaceSchema::GetSupportedAssetClassPaths() const

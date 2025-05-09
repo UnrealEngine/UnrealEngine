@@ -57,7 +57,7 @@ public:
 	// Sets a module variable's value.
 	// @param    Name     The name of the variable to set
 	// @param    Value    The value to set the variable to
-	UFUNCTION(BlueprintCallable, Category = "AnimNext", CustomThunk, meta = (CustomStructureParam = Value, UnsafeDuringActorConstruction))
+	UFUNCTION(BlueprintCallable, Category = "UAF", CustomThunk, meta = (CustomStructureParam = Value, UnsafeDuringActorConstruction))
 	ANIMNEXT_API void SetVariable(UPARAM(meta = (CustomWidget = "VariableName")) FName Name, int32 Value);
 
 	/**
@@ -184,15 +184,15 @@ public:
 	}
 
 	// Whether this component is currently updating
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API bool IsEnabled() const;
 
 	// Enable or disable this component's update
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void SetEnabled(bool bEnabled);
 
 	// Enable or disable debug drawing. Note only works in builds with UE_ENABLE_DEBUG_DRAWING enabled
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void ShowDebugDrawing(bool bShowDebugDrawing);
 
 	// Queue a task to run during execution 
@@ -219,7 +219,7 @@ public:
 	// The component will tick before the event
 	// @param	Component			The component to add as a prerequisite 
 	// @param	EventName			The event to add the dependency to
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void AddComponentPrerequisite(UActorComponent* Component, FName EventName);
 
 	// Add a subsequent tick function dependency to the specified event
@@ -232,7 +232,7 @@ public:
 	// The component will tick after the event
 	// @param	Component			The component to add as a subsequent of the event
 	// @param	EventName			The event to add the dependency to
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void AddComponentSubsequent(UActorComponent* Component, FName EventName);
 
 	// Remove a prerequisite tick function dependency from the specified event
@@ -244,7 +244,7 @@ public:
 	// Remove a prerequisite on the component's primary tick function from the specified event
 	// @param	Component			The component to remove as a prerequisite 
 	// @param	EventName			The event to add the dependency to
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void RemoveComponentPrerequisite(UActorComponent* Component, FName EventName);
 	
 	// Remove a prerequisite tick function dependency from the specified event
@@ -256,38 +256,38 @@ public:
 	// Remove a subsequent dependency on the component's primary tick function from the specified event
 	// @param	Component			The component to remove as a subsequent of the event
 	// @param	EventName			The event to add the dependency to
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void RemoveComponentSubsequent(UActorComponent* Component, FName EventName);
 	
 	// Add a prerequisite anim next event dependency to the specified event
 	// @param	InEventName			The event name in this component
 	// @param	InTickFunction		The other component we want a prerequisite on
 	// @param	InEventName			The other component's event name
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void AddModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
 
 	// Add a subsequent anim next event dependency to the specified event
 	// @param	InEventName			The event name in this component
 	// @param	InTickFunction		The other component we want to add a prerequisite to
 	// @param	InEventName			The other component's event name
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void AddModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
 
 	// Remove a prerequisite anim next event dependency from the specified event
 	// @param	InEventName			The event name in this component
 	// @param	InTickFunction		The other component we want to remove a prerequisite from
 	// @param	InEventName			The other component's event name
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void RemoveModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
 
 	// Remove a subsequent anim next event dependency from the specified event
 	// @param	InEventName			The event name in this component
 	// @param	InTickFunction		The other component we want to remove a prerequisite to
 	// @param	InEventName			The other component's event name
-	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	UFUNCTION(BlueprintCallable, Category = "UAF")
 	ANIMNEXT_API void RemoveModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
 
-	UFUNCTION(BlueprintCallable, Category = "AnimNext", meta=(DisplayName = "Get Module Handle"))
+	UFUNCTION(BlueprintCallable, Category = "UAF", meta=(DisplayName = "Get Module Handle"))
 	ANIMNEXT_API FAnimNextModuleHandle BlueprintGetModuleHandle() const;
 
 private:

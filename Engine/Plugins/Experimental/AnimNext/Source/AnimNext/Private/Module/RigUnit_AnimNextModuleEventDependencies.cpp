@@ -107,7 +107,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_AnimNextModuleDependenciesBase::GetSupported
 				return false;
 			}
 
-			static const FName MenuName = "AnimNextModuleDependenciesAddMenu";
+			static const FName MenuName = "UAFModuleDependenciesAddMenu";
 			if(!UToolMenus::Get()->IsMenuRegistered(MenuName))
 			{
 				UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
@@ -123,7 +123,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_AnimNextModuleDependenciesBase::GetSupported
 					{
 						FSlateApplication::Get().DismissAllMenus();
 
-						FScopedTransaction Transaction(NSLOCTEXT("AnimNextModuleDependencies", "AddDependencyTraitTransaction", "Add dependency trait"));
+						FScopedTransaction Transaction(NSLOCTEXT("UAFModuleDependencies", "AddDependencyTraitTransaction", "Add dependency trait"));
 						Controller->AddTrait(Node, const_cast<UScriptStruct*>(InStruct), InStruct->GetFName(), TEXT(""));
 					};
 
@@ -212,7 +212,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_AnimNextModuleDependenciesBase::GetSupported
 				return false;
 			}
 
-			FScopedTransaction Transaction(NSLOCTEXT("AnimNextModuleDependencies", "RemoveDependencyTraitTransaction", "Remove dependency trait"));
+			FScopedTransaction Transaction(NSLOCTEXT("UAFModuleDependencies", "RemoveDependencyTraitTransaction", "Remove dependency trait"));
 			Controller->RemoveTrait(Pin->GetNode(), TraitPin->GetFName());
 
 			return true;

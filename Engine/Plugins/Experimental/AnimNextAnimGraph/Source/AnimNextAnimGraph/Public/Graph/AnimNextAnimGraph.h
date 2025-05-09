@@ -65,7 +65,7 @@ private:
 //~ This struct uses UE reflection because we wish for the GC to keep the graph
 //~ alive while we own a reference to it (specifically when running an animation graph).
 //~ It is not intended to be serialized on disk with a live instance.
-USTRUCT(BlueprintType, DisplayName="AnimNext Graph")
+USTRUCT(BlueprintType, DisplayName="UAF Graph")
 struct FAnimNextAnimGraph
 {
 	GENERATED_BODY()

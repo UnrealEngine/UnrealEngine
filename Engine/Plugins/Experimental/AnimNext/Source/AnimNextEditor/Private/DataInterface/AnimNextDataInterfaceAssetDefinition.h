@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -15,13 +15,13 @@ class UAssetDefinition_AnimNextDataInterface : public UAssetDefinitionDefault
 
 public:
 	// UAssetDefinition interface
-	virtual FText GetAssetDisplayName() const override { return LOCTEXT("AnimNextDataInterface", "AnimNext Data Interface"); }
+	virtual FText GetAssetDisplayName() const override { return LOCTEXT("UAFDataInterface", "UAF Data Interface"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(128,64,32)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAnimNextDataInterface::StaticClass(); }
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Animation, LOCTEXT("AnimNextSubMenu", "AnimNext")) };
+		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Animation, LOCTEXT("UAFSubMenu", "Animation Framework")) };
 		return Categories;
 	}
 	virtual bool ShouldSaveExternalPackages() const override { return true; }

@@ -15,13 +15,13 @@ class UAssetDefinition_AnimNextStateTree : public UAssetDefinitionDefault
 
 public:
 	// UAssetDefinition interface
-	virtual FText GetAssetDisplayName() const override { return LOCTEXT("AnimNextStateTree", "AnimNext State Tree"); }
+	virtual FText GetAssetDisplayName() const override { return LOCTEXT("UAFStateTree", "UAF State Tree"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(96,128,48)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAnimNextStateTree::StaticClass(); }
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Animation, LOCTEXT("AnimNextSubMenu", "AnimNext")) };
+		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Animation, LOCTEXT("UAFSubMenu", "Animation Framework")) };
 		return Categories;
 	}
 	virtual bool ShouldSaveExternalPackages() const override { return true; }

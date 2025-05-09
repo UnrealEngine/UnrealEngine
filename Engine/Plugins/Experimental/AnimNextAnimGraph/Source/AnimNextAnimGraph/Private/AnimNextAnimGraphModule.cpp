@@ -88,13 +88,13 @@ void FAnimNextAnimGraphModule::StartupModule()
 	if (!IsRunningCommandlet())
 	{
 		ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("AnimNext.ListNodeTemplates"),
+			TEXT("UAF.ListNodeTemplates"),
 			TEXT("Dumps statistics about node templates to the log."),
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAnimNextAnimGraphModule::ListNodeTemplates),
 			ECVF_Default
 		));
 		ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("AnimNext.Module"),
+			TEXT("UAF.Module"),
 			TEXT("Dumps statistics about modules to the log."),
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAnimNextAnimGraphModule::ListAnimationGraphs),
 			ECVF_Default

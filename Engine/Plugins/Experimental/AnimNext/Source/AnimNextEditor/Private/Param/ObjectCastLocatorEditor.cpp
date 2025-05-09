@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ObjectCastLocatorEditor.h"
 
@@ -73,7 +73,7 @@ UE::UniversalObjectLocator::ELocatorFragmentEditorType FObjectCastLocatorEditor:
 
 bool FObjectCastLocatorEditor::IsAllowedInContext(FName InContextName) const
 {
-	return InContextName == "AnimNextContext";
+	return InContextName == "UAFContext";
 }
 
 bool FObjectCastLocatorEditor::IsDragSupported(TSharedPtr<FDragDropOperation> DragOperation, UObject* Context) const

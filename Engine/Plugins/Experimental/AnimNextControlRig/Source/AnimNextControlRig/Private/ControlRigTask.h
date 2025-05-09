@@ -16,7 +16,7 @@ namespace UE::AnimNext
 struct FKeyframeState;
 }
 
-DECLARE_CYCLE_STAT_EXTERN(TEXT("AnimNext Task: ControlRig"), STAT_AnimNext_Task_ControlRig, STATGROUP_AnimNext, ANIMNEXTCONTROLRIG_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("UAF Task: ControlRig"), STAT_AnimNext_Task_ControlRig, STATGROUP_AnimNext, ANIMNEXTCONTROLRIG_API);
 
 USTRUCT()
 struct ANIMNEXTCONTROLRIG_API FAnimNextControlRigTask : public FAnimNextEvaluationTask

@@ -8,13 +8,13 @@ namespace UE::AnimNext
 {
 
 FAnimNextRigVMAssetCommands::FAnimNextRigVMAssetCommands()
-	: TCommands<FAnimNextRigVMAssetCommands>("AnimNextRigVMAssetCommand", LOCTEXT("AnimNextRigVMAssetCommands", "Anim Next Asset Commands"), NAME_None, "AnimNextStyle")
+	: TCommands<FAnimNextRigVMAssetCommands>("UAFRigVMAssetCommand", LOCTEXT("UAFRigVMAssetCommands", "UAF Asset Commands"), NAME_None, "AnimNextStyle")
 {
 }
 
 void FAnimNextRigVMAssetCommands::RegisterCommands()
 {
-	UI_COMMAND(FindInAnimNextRigVMAsset, "FindInAnimNextRigVMAsset", "Search the current AnimNext Asset.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::F));
+	UI_COMMAND(FindInAnimNextRigVMAsset, "FindInUAFRigVMAsset", "Search the current UAF Asset.", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::F));
 }
 
 }

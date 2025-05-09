@@ -61,8 +61,8 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		// Register settings
 		ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
 		SettingsModule.RegisterSettings("Project", "Plugins", "AnimNextAnimGraph",
-			LOCTEXT("SettingsName", "AnimNext Anim Graph"),
-			LOCTEXT("SettingsDescription", "Configure options for AnimNext animation graphs."),
+			LOCTEXT("SettingsName", "UAF Anim Graph"),
+			LOCTEXT("SettingsDescription", "Configure options for UAF animation graphs."),
 			GetMutableDefault<UAnimNextAnimGraphSettings>());
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");

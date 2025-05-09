@@ -11,7 +11,7 @@ class UBlendSpace;
 /**
 * Native interface to built-in BlendSpace player graph at: /AnimNextAnimGraph/FactoryGraphs/AG_BlendSpacePlayer
  */
-USTRUCT(BlueprintType, DisplayName = "AnimNext Blend Space Player Data")
+USTRUCT(BlueprintType, DisplayName = "UAF Blend Space Player Data")
 struct FAnimNextNativeDataInterface_BlendSpacePlayer : public FAnimNextNativeDataInterface
 {
 	GENERATED_BODY()

@@ -54,7 +54,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	// We cannot write to the skeletal mesh component if it is using anim BP
 	if(OutputComponent->bEnableAnimation)
 	{
-		UE_LOGFMT(LogAnimation, Warning, "AnimNext: Could not write to skeletal mesh component - bEnableAnimation is true [SK: {SkeletalMesh}][Owner: {Owner}]",
+		UE_LOGFMT(LogAnimation, Warning, "UAF: Could not write to skeletal mesh component - bEnableAnimation is true [SK: {SkeletalMesh}][Owner: {Owner}]",
 			*SkeletalMesh->GetName(), OutputComponent->GetOuter() != nullptr ? *OutputComponent->GetOuter()->GetName() : TEXT("*NO OWNER*"));
 		return;
 	}
@@ -66,7 +66,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	// You should remap the pose explicitly if this is what you need
 	if (&RefPose != &Pose.LODPose.GetRefPose())
 	{
-		UE_LOGFMT(LogAnimation, Warning, "AnimNext: Could not write to skeletal mesh component - The input pose and the skeletal mesh component use different reference poses [SK: {SkeletalMesh}][Owner: {Owner}]",
+		UE_LOGFMT(LogAnimation, Warning, "UAF: Could not write to skeletal mesh component - The input pose and the skeletal mesh component use different reference poses [SK: {SkeletalMesh}][Owner: {Owner}]",
 			*SkeletalMesh->GetName(), OutputComponent->GetOuter() != nullptr ? *OutputComponent->GetOuter()->GetName() : TEXT("*NO OWNER*"));
 		return;
 	}

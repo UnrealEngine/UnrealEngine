@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -11,7 +11,7 @@ class UAnimSequence;
 /**
 * Native interface to built-in AnimSequence player graph at: /AnimNextAnimGraph/FactoryGraphs/AG_AnimSequencePlayer
  */
-USTRUCT(BlueprintType, DisplayName = "AnimNext Anim Sequence Player Data")
+USTRUCT(BlueprintType, DisplayName = "UAF Anim Sequence Player Data")
 struct FAnimNextNativeDataInterface_AnimSequencePlayer : public FAnimNextNativeDataInterface
 {
 	GENERATED_BODY()

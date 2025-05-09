@@ -950,7 +950,7 @@ namespace AnimNext::Tools::ConsoleCommands
 	};
 
 
-	FAutoConsoleCommand CheckSkeletalMeshesLODs(TEXT("animnext.tools.checkskeletalmesheslods"), TEXT(""), FConsoleCommandDelegate::CreateLambda([]()
+	FAutoConsoleCommand CheckSkeletalMeshesLODs(TEXT("uaf.tools.checkskeletalmesheslods"), TEXT(""), FConsoleCommandDelegate::CreateLambda([]()
 	{
 		FHelper::CheckSkeletalMeshesLODs();
 	}));

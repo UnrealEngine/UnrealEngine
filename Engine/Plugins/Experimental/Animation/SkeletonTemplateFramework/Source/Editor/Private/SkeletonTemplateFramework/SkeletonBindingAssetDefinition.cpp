@@ -34,7 +34,7 @@ EAssetCommandResult UAssetDefinition_SkeletonBinding::OpenAssets(const FAssetOpe
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_SkeletonBinding::GetAssetCategories() const
 {
-	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Animation, LOCTEXT("AnimNextSubMenu", "AnimNext")) };
+	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Animation, LOCTEXT("UAFSubMenu", "Animation Framework")) };
 	return Categories;
 }
 

@@ -17,10 +17,10 @@ namespace UE::AnimNext::Editor
 FAnimNextFindTabSummoner::FAnimNextFindTabSummoner(TSharedPtr<UE::Workspace::IWorkspaceEditor> InHostingApp)
 	: FWorkflowTabFactory(UE::AnimNext::Editor::FindTabName, StaticCastSharedPtr<FAssetEditorToolkit>(InHostingApp))
 {
-	TabLabel = LOCTEXT("AnimNextFindTabLabel", "Find");
+	TabLabel = LOCTEXT("UAFFindTabLabel", "Find");
 	TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.FindResults");
-	ViewMenuDescription = LOCTEXT("AnimNextFindTabMenuDescription", "Find");
-	ViewMenuTooltip = LOCTEXT("AnimNextFindTabToolTip", "Search contents of currently selected AnimNext Asset.");
+	ViewMenuDescription = LOCTEXT("UAFFindTabMenuDescription", "Find");
+	ViewMenuTooltip = LOCTEXT("UAFFindTabToolTip", "Search contents of currently selected UAF Asset.");
 	bIsSingleton = true;
 
 	AnimNextFindResultsWidget = SNew(SFindInAnimNextRigVMAsset, InHostingApp);

@@ -12,7 +12,7 @@
 /**
 * Native interface to built-in SynchronizeUsingGroups trait
  */
-USTRUCT(BlueprintType, DisplayName = "AnimNext Group Synchronization Data")
+USTRUCT(BlueprintType, DisplayName = "UAF Group Synchronization Data")
 struct FAnimNextNativeDataInterface_SynchronizeUsingGroups : public FAnimNextNativeDataInterface
 {
 	GENERATED_BODY()

@@ -154,7 +154,7 @@ UE::UniversalObjectLocator::ELocatorFragmentEditorType FObjectFunctionLocatorEdi
 
 bool FObjectFunctionLocatorEditor::IsAllowedInContext(FName InContextName) const
 {
-	return InContextName == "AnimNextContext";
+	return InContextName == "UAFContext";
 }
 
 bool FObjectFunctionLocatorEditor::IsDragSupported(TSharedPtr<FDragDropOperation> DragOperation, UObject* Context) const
