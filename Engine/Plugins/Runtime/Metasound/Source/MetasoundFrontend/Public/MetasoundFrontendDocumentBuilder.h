@@ -276,7 +276,12 @@ public:
 	UE_API const FMetasoundFrontendGraph& FindConstBuildGraphChecked() const;
 
 	UE_API const FMetasoundFrontendNode* FindNode(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
-	UE_API const TInstancedStruct<FMetaSoundFrontendNodeConfiguration> FindNodeConfiguration(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+
+	UE_API const TConstStructView<FMetaSoundFrontendNodeConfiguration> FindNodeConfiguration(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+
+	UE_EXPERIMENTAL(5.6, "Non const builder access to node configuration is experimental.")
+	UE_API TInstancedStruct<FMetaSoundFrontendNodeConfiguration> FindNodeConfiguration(const FGuid& InNodeID, const FGuid* InPageID = nullptr);
+
 	// Return the node's index in the document's specified paged graph's node array 
 	UE_API const int32* FindNodeIndex(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 

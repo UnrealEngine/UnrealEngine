@@ -7,6 +7,11 @@
 
 #include "MetasoundExampleNodeConfiguration.generated.h"
 
+namespace Metasound::Experimental
+{
+	class FWidgetExampleOperatorData;
+}
+
 USTRUCT()
 struct FMetaSoundExperimentalExampleNodeConfiguration : public FMetaSoundFrontendNodeConfiguration
 {
@@ -28,4 +33,36 @@ struct FMetaSoundExperimentalExampleNodeConfiguration : public FMetaSoundFronten
 
 	/* Pass data down to the operator. */
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+};
+
+namespace Metasound::Experimental
+{
+	class FWidgetExampleOperatorData : public TOperatorData<FWidgetExampleOperatorData>
+	{
+	public:
+		static const FLazyName OperatorDataTypeName;
+
+		FWidgetExampleOperatorData(const float& InFloat)
+			: MyFloat(InFloat)
+		{
+		}
+
+		float MyFloat;
+	};
+}
+
+USTRUCT()
+struct FMetaSoundWidgetExampleNodeConfiguration : public FMetaSoundFrontendNodeConfiguration
+{
+	GENERATED_BODY()
+
+	FMetaSoundWidgetExampleNodeConfiguration();
+
+	UPROPERTY(EditAnywhere, Category = General)
+	float MyFloat;
+
+	TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+
+private: 
+	TSharedPtr<Metasound::Experimental::FWidgetExampleOperatorData> OperatorData;
 };

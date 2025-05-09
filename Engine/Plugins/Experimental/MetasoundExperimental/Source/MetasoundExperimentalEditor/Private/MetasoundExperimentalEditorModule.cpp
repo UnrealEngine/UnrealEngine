@@ -2,7 +2,9 @@
 
 #define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
 
-#include "Modules/ModuleInterface.h"
+#include "MetasoundEditorModule.h"
+#include "MetasoundExampleNodeConfiguration.h"
+#include "MetasoundExampleNodeDetailsCustomization.h"
 #include "Modules/ModuleManager.h"
 
 class FMetasoundExperimentalEditorModule : public IModuleInterface
@@ -12,16 +14,23 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface API
-
-private:
 };
 
 void FMetasoundExperimentalEditorModule::StartupModule()
 {
+	Metasound::Editor::IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetasoundEditor");
+	MetasoundEditorModule.RegisterCustomNodeConfigurationDetailsCustomization(
+		FMetaSoundWidgetExampleNodeConfiguration::StaticStruct()->GetFName(),
+		[](TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
+		{
+			return MakeShareable(new FExampleWidgetNodeConfigurationCustomization(InStructProperty, InNode));
+		});
 }
 
 void FMetasoundExperimentalEditorModule::ShutdownModule()
 {
+	Metasound::Editor::IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetasoundEditor");
+	MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundWidgetExampleNodeConfiguration::StaticStruct()->GetFName());
 }
 
 #undef LOCTEXT_NAMESPACE

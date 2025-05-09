@@ -37,7 +37,16 @@ public class MetasoundExperimentalEditor : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
-
+				"MetasoundExperimentalRuntime",
+				"PropertyEditor",
+				"UnrealEd",
+				"Slate",
+				"SlateCore",
+				"AudioWidgets",
+				"MetasoundEditor",
+				"StructUtilsEditor",
+				"MetasoundEngine",
+				"MetasoundFrontend"
 				// ... add private dependencies that you statically link with here ...	
 			}
 		);

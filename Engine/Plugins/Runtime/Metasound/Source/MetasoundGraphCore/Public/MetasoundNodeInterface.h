@@ -196,8 +196,10 @@ namespace Metasound
 
 			/** Returns the configuration for the node. */
 #if UE_METASOUND_PURE_VIRTUAL_GET_OPERATOR_DATA
+			UE_EXPERIMENTAL(5.6, "Node operator data is still under development")
 			virtual TSharedPtr<const IOperatorData> GetOperatorData() const = 0;
 #else 
+			UE_EXPERIMENTAL(5.6, "Node operator data is still under development")
 			virtual METASOUNDGRAPHCORE_API TSharedPtr<const IOperatorData> GetOperatorData() const;
 #endif
 

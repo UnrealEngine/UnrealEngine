@@ -674,6 +674,16 @@ namespace Metasound::Editor
 
 		}
 
+		virtual void RegisterCustomNodeConfigurationDetailsCustomization(FName InNodeConfigurationStructType, FCreateNodeConfigurationDetails InCreateDetailsFunc) override
+		{
+			CustomNodeConfigurationDetails.FindOrAdd(InNodeConfigurationStructType, InCreateDetailsFunc);
+		}
+
+		virtual void UnregisterCustomNodeConfigurationDetailsCustomization(FName InNodeConfigurationStructType) override
+		{
+			CustomNodeConfigurationDetails.Remove(InNodeConfigurationStructType);
+		}
+
 		virtual void RegisterGraphNodeVisualization(FName InNodeClassName, FOnCreateGraphNodeVisualizationWidget OnCreateGraphNodeVisualizationWidget) override
 		{
 			FGraphNodeVisualizationRegistry::Get().RegisterVisualization(InNodeClassName, OnCreateGraphNodeVisualizationWidget);
@@ -774,6 +784,11 @@ namespace Metasound::Editor
 			}
 
 			return nullptr;
+		}
+
+		virtual const FCreateNodeConfigurationDetails* FindCreateCustomNodeConfigurationDetailsCustomization(FName InNodeConfigurationStructType) const override
+		{
+			return CustomNodeConfigurationDetails.Find(InNodeConfigurationStructType);
 		}
 
 		virtual const TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> FindDefaultLiteralClass(EMetasoundFrontendLiteralType InLiteralType) const override
@@ -1106,6 +1121,7 @@ namespace Metasound::Editor
 		TSet<FName> CustomPinCategories;
 
 		TMap<UClass*, TUniquePtr<IMemberDefaultLiteralCustomizationFactory>> LiteralCustomizationFactories;
+		TMap<FName, FCreateNodeConfigurationDetails> CustomNodeConfigurationDetails;
 
 		TSharedPtr<FMetasoundGraphNodeFactory> GraphNodeFactory;
 		TSharedPtr<FGraphPanelPinConnectionFactory> GraphConnectionFactory;

@@ -9,6 +9,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailGroup.h"
+#include "InstancedStructDetails.h"
 #include "Internationalization/Text.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundDataReferenceMacro.h"
@@ -20,6 +21,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundEditorSettings.h"
+#include "MetasoundNodeConfigurationCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorDelegates.h"
@@ -1062,31 +1064,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
-		
-		void FMetaSoundNodeConfigurationDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildRow)
-		{
-			FInstancedStructDataDetails::OnChildRowAdded(ChildRow);
-
-			TSharedPtr<IPropertyHandle> ChildHandle = ChildRow.GetPropertyHandle();
-			if (ChildHandle)
-			{
-				const FSimpleDelegate OnChildPropertyChangedDelegate = FSimpleDelegate::CreateSP(this, &FMetaSoundNodeConfigurationDataDetails::OnChildPropertyChanged);
-				ChildHandle->SetOnPropertyValueChanged(OnChildPropertyChangedDelegate);
-			}
-		}
-
-		void FMetaSoundNodeConfigurationDataDetails::OnChildPropertyChanged()
-		{
-			if (GraphNode.IsValid())
-			{
-				FMetaSoundFrontendDocumentBuilder& DocBuilder = GraphNode->GetBuilderChecked().GetBuilder();
-				const FGuid& NodeID = GraphNode->GetNodeID();
-				DocBuilder.UpdateNodeInterfaceFromConfiguration(NodeID);
-
-				FMetasoundFrontendDocumentModifyContext& ModifyContext = FGraphBuilder::GetOutermostMetaSoundChecked(*GraphNode).GetModifyContext();
-				ModifyContext.AddNodeIDModified(NodeID);
-			}
-		}
 
 		void FMetaSoundNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailLayout)
 		{
@@ -1120,9 +1097,30 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 						// Use a custom details builder to add custom child property update behavior
 						// and hide the struct picker since users should only be able edit child values, not the struct type 
-						if (ConfigurationHandle->IsValidHandle())
+						if (ConfigurationHandle && ConfigurationHandle->IsValidHandle())
 						{
-							TSharedRef<IDetailCustomNodeBuilder> DataDetailsBuilder = MakeShared<FMetaSoundNodeConfigurationDataDetails>(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node));
+							const IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+
+							// Get underlying struct name
+							FName StructName;
+							ConfigurationHandle->EnumerateRawData([&StructName](void* RawData, const int32 DataIndex, const int32 /*NumDatas*/)
+							{
+								if (FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(RawData))
+								{
+									StructName = InstancedStruct->GetScriptStruct()->GetFName();
+								}
+								return true;
+							});
+
+							const FCreateNodeConfigurationDetails* CreateDetailsFunc = !StructName.IsNone() ? 
+								MetaSoundEditorModule.FindCreateCustomNodeConfigurationDetailsCustomization(StructName) : nullptr;
+
+							TSharedRef<IDetailCustomNodeBuilder> DataDetailsBuilder = CreateDetailsFunc ? 
+								// User custom registered details 
+								(*CreateDetailsFunc)(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node)) : 
+								// Default details
+								MakeShared<FMetaSoundNodeConfigurationDataDetails>(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node));
+
 							InDetailLayout.EditCategory("General").AddCustomBuilder(DataDetailsBuilder);
 						}
 					}

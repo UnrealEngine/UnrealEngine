@@ -487,15 +487,16 @@ FMetasoundFrontendNodeInterface::FMetasoundFrontendNodeInterface(const FMetasoun
 	}
 }
 
-void FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterface& InClassInterface)
+bool FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterface& InClassInterface)
 {
 	auto NoOp = [](const FMetasoundFrontendVertex&)->void {};
 
-	Update(InClassInterface, NoOp, NoOp);
+	return Update(InClassInterface, NoOp, NoOp);
 }
 
-void FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput)
+bool FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput)
 {
+	bool bInterfaceUpdated = false;
 	TArray<const FMetasoundFrontendVertex*, TInlineAllocator<32>> UnmatchedVertices;
 
 	struct FFindMatchingVertex
@@ -520,6 +521,7 @@ void FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterf
 		{
 			// Add class input to node inputs
 			Inputs.Add(ClassInput);
+			bInterfaceUpdated |= true;
 		}
 	}
 
@@ -529,6 +531,7 @@ void FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterf
 		// Allow outside systems to react before removing the unmatched node inputs
 		OnPreRemoveInput(*UnmatchedInput);
 		Inputs.RemoveSingleSwap(*UnmatchedInput);
+		bInterfaceUpdated |= true;
 	}
 
 	// Update node outputs
@@ -545,6 +548,7 @@ void FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterf
 		{
 			// Add class input to node inputs
 			Outputs.Add(ClassOutput);
+			bInterfaceUpdated |= true;
 		}
 	}
 
@@ -554,7 +558,10 @@ void FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterf
 		// Allow outside systems to react before removing the unmatched node inputs
 		OnPreRemoveOutput(*UnmatchedOutput);
 		Outputs.RemoveSingleSwap(*UnmatchedOutput);
+		bInterfaceUpdated |= true;
 	}
+	
+	return bInterfaceUpdated;
 }
 
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundFrontendNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const

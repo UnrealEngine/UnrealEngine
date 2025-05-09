@@ -12,6 +12,7 @@
 #include "MetasoundExampleNodeConfiguration.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundParamHelper.h"
+#include "MetasoundPrimitives.h"
 #include "MetasoundTrigger.h"
 
 
@@ -94,12 +95,14 @@ namespace Metasound::Experimental
 					MoveTemp(OutputInterface)
 				};
 		}
+
+		METASOUND_PARAM(OutFloat, "Out", "Float output");
 	}
 
 	/** To send data from a FMetaSoundFrontendNodeConfiguration to an IOperator, it should
 	 * be encapsulated in the form of a IOperatorData.  
 	 *
-	 * The use of the TOperatorData provides some saftey mechanisms for downcasting node configurations.
+	 * The use of the TOperatorData provides some safety mechanisms for downcasting node configurations.
 	 */
 	class FExampleOperatorData : public TOperatorData<FExampleOperatorData>
 	{
@@ -281,6 +284,84 @@ namespace Metasound::Experimental
 
 	// The node extension must be registered along with the node. 
 	METASOUND_REGISTER_NODE_AND_CONFIGURATION(FExampleConfigurableNode, FMetaSoundExperimentalExampleNodeConfiguration);
+
+	// FMetaSoundWidgetExampleNodeConfiguration
+	const FLazyName FWidgetExampleOperatorData::OperatorDataTypeName = "ExperimentalWidgetExampleOperatorData";
+
+	class FWidgetExampleConfigurableOperator : public TExecutableOperator<FWidgetExampleConfigurableOperator>
+	{
+	public:
+		FWidgetExampleConfigurableOperator(const TSharedPtr<const FWidgetExampleOperatorData>& InOperatorData)
+			: OperatorData(InOperatorData)
+			, FloatOut(FFloatWriteRef::CreateNew())
+		{
+		}
+
+		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
+		{
+			using namespace ExampleNodeConfigurationPrivate;
+			InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutFloat), FloatOut);
+		}
+
+		void Execute()
+		{
+			*FloatOut = OperatorData->MyFloat;
+		}
+		
+		static const FVertexInterface& GetVertexInterface()
+		{
+			using namespace ExampleNodeConfigurationPrivate;
+			static const FVertexInterface Interface(
+				FInputVertexInterface(),
+				FOutputVertexInterface(
+					TOutputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutFloat))
+				)
+			);
+
+			return Interface;
+		}
+
+		static FNodeClassMetadata GetNodeInfo()
+		{
+			using namespace ExampleNodeConfigurationPrivate;
+			return FNodeClassMetadata
+			{
+				FNodeClassName{ "Experimental", "WidgetConfigurableOperator", "" },
+				1, // Major version
+				0, // Minor version
+				LOCTEXT("WidgetExampleConfigurableNodeName", "A Widget Configurable Node"),
+				LOCTEXT("WidgetExampleConfigurableNodeDescription", "A Node which shows how to make a configurable node with a custom details customization for yourself."),
+				TEXT("UE"), // Author
+				LOCTEXT("WidgetExampleConfigurablePromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
+				GetVertexInterface(),
+				{}
+			};
+		}
+
+		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
+		{
+			using namespace ExampleNodeConfigurationPrivate;
+
+			if (const FWidgetExampleOperatorData* ExampleConfig = CastOperatorData<const FWidgetExampleOperatorData>(InParams.Node.GetOperatorData().Get()))
+			{
+				return MakeUnique<FWidgetExampleConfigurableOperator>(
+					StaticCastSharedPtr<const FWidgetExampleOperatorData>(InParams.Node.GetOperatorData())
+				);
+			}
+
+			return nullptr;
+		}
+
+	private:
+		// Contains configured float data
+		TSharedPtr<const FWidgetExampleOperatorData> OperatorData;
+
+		// Output
+		FFloatWriteRef FloatOut;
+	};
+
+	using FWidgetExampleConfigurableNode = TNodeFacade<FWidgetExampleConfigurableOperator>;
+	METASOUND_REGISTER_NODE_AND_CONFIGURATION(FWidgetExampleConfigurableNode, FMetaSoundWidgetExampleNodeConfiguration);
 }
 
 FMetaSoundExperimentalExampleNodeConfiguration::FMetaSoundExperimentalExampleNodeConfiguration()
@@ -303,4 +384,14 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundExperimentalExampleNodeConf
 	return MakeShared<Metasound::Experimental::FExampleOperatorData>(String);
 }
 
+FMetaSoundWidgetExampleNodeConfiguration::FMetaSoundWidgetExampleNodeConfiguration()
+	: MyFloat(0.5f)
+	, OperatorData(MakeShared<Metasound::Experimental::FWidgetExampleOperatorData>(MyFloat))
+{
+}
+
+TSharedPtr<const Metasound::IOperatorData> FMetaSoundWidgetExampleNodeConfiguration::GetOperatorData() const
+{
+	return OperatorData;
+}
 #undef LOCTEXT_NAMESPACE // MetasoundExperimentalRuntime

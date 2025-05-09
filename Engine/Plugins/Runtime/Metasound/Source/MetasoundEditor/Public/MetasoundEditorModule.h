@@ -50,8 +50,12 @@ namespace Metasound
 			const FSlateColor& GetPageExecutingColor();
 		} // namespace Style
 
+		class FMetaSoundNodeConfigurationDataDetails;
+
 		using EAssetScanStatus = Metasound::Engine::EAssetScanStatus;
 		using EAssetPrimeStatus = Metasound::Engine::ENodeClassRegistryPrimeStatus;
+		using FCreateNodeConfigurationDetails = TFunction<TSharedRef<FMetaSoundNodeConfigurationDataDetails>(
+			TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)>;
 
 		struct FGraphPinParams
 		{
@@ -94,6 +98,9 @@ namespace Metasound
 
 			virtual TUniquePtr<FMetasoundDefaultLiteralCustomizationBase> CreateMemberDefaultLiteralCustomization(UClass& InClass, IDetailCategoryBuilder& DefaultCategoryBuilder) const = 0;
 
+			UE_EXPERIMENTAL(5.6, "Node configuration custom details customizations are experimental.")
+			virtual const FCreateNodeConfigurationDetails* FindCreateCustomNodeConfigurationDetailsCustomization(FName InNodeConfigurationStructType) const = 0;
+
 			virtual const TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> FindDefaultLiteralClass(EMetasoundFrontendLiteralType InLiteralType) const = 0;
 
 			virtual const FEdGraphPinType* FindPinType(FName InDataTypeName) const = 0;
@@ -107,6 +114,16 @@ namespace Metasound
 				const FSlateBrush* InPinConnectedIcon = nullptr, const FSlateBrush* InPinDisconnectedIcon = nullptr) = 0;
 			
 			virtual void RegisterCustomPinType(FName InDataTypeName, const FGraphPinParams& Params) = 0;
+
+			/** Register a custom details customization for a specific substruct of FMetaSoundFrontendNodeConfiguration 
+				InNodeConfigurationStructType - struct type name - use MyStruct::StaticStruct()->GetFName()
+				InCreateDetailsFunc - function that creates the specific details customization */
+			UE_EXPERIMENTAL(5.6, "Node configuration custom details customizations are experimental.")
+			virtual void RegisterCustomNodeConfigurationDetailsCustomization(FName InNodeConfigurationStructType, FCreateNodeConfigurationDetails InCreateDetailsFunc) = 0;
+
+			// Unregister a custom details customization for a node configuration struct type, using the same struct type name as RegisterCustomNodeConfigurationDetailsCustomization
+			UE_EXPERIMENTAL(5.6, "Node configuration custom details customizations are experimental.")
+			virtual void UnregisterCustomNodeConfigurationDetailsCustomization(FName InNodeConfigurationStructType) = 0;
 
 			// For the given node class, register a delegate that can be used for creating in-graph node visualizations.
 			virtual void RegisterGraphNodeVisualization(FName InNodeClassName, FOnCreateGraphNodeVisualizationWidget OnCreateGraphNodeVisualizationWidget) = 0;

@@ -132,7 +132,7 @@ public:
 	virtual FName GetCornerIcon() const { return FName(); }
 	virtual bool CanAddInputPin() const { return false; }
 
-	UMetaSoundBuilderBase& GetBuilderChecked() const;
+	METASOUNDEDITOR_API UMetaSoundBuilderBase& GetBuilderChecked() const;
 
 	// Returns document's cached Frontend Node Class (as defined by the
 	// document's dependency array). If node or class is not found on

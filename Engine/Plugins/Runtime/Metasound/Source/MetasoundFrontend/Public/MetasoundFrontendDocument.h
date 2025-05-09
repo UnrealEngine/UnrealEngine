@@ -550,11 +550,13 @@ struct FMetasoundFrontendNodeInterface
 	// Create a node interface which satisfies an existing class interface.
 	UE_API FMetasoundFrontendNodeInterface(const FMetasoundFrontendClassInterface& InClassInterface);
 
+	// Update the current node interface with the given class interface
+	// Return true if interface update resulted in interface changes
 	UE_INTERNAL
-	UE_API void Update(const FMetasoundFrontendClassInterface& InClassInterface);
+	UE_API bool Update(const FMetasoundFrontendClassInterface& InClassInterface);
 
 	UE_INTERNAL
-	UE_API void Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput);
+	UE_API bool Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput);
 
 	// Input vertices to node.
 	UPROPERTY()
@@ -569,6 +571,31 @@ struct FMetasoundFrontendNodeInterface
 	TArray<FMetasoundFrontendVertex> Environment;
 };
 
+/** 
+* Struct for configuring a node. You can inherit from this 
+* and include data passed to the operator
+* and/or data used to determine an override of the node's interface.
+* 
+* In order for node configuration data to be editable in the details panel, 
+* UProperties on your substruct should be marked with EditAnywhere.
+* 
+* Optional custom details customizations can be registered via 
+* IMetasoundEditorModule::RegisterCustomNodeConfigurationDetailsCustomization
+* 
+* Example: 
+USTRUCT()
+struct FMetaSoundExperimentalExampleNodeConfiguration : public FMetaSoundFrontendNodeConfiguration
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = General, meta = (ClampMin = "1", ClampMax = "1000"))
+	uint32 NumInputs;
+
+	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const;
+
+	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+}
+*/
 USTRUCT()
 struct FMetaSoundFrontendNodeConfiguration
 {
@@ -580,6 +607,7 @@ struct FMetaSoundFrontendNodeConfiguration
 	UE_API virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const;
 
 	/** Provide any data needed by IOperators instantiated from this node. */
+	UE_EXPERIMENTAL(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const;
 };
 
