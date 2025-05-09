@@ -9,3 +9,16 @@ bool FMetaHumanPinnedSlotSelection::IsItemPinned(TConstArrayView<FMetaHumanPinne
 			return SortedSelection.Selection.GetSelectedItemPath() == ItemPath;
 		});
 }
+
+bool FMetaHumanPinnedSlotSelection::TryGetPinnedItem(
+	TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, 
+	const FMetaHumanPaletteItemPath& ItemPath, 
+	const FMetaHumanPinnedSlotSelection*& OutPinnedItem)
+{
+	OutPinnedItem = SortedSelections.FindByPredicate([&ItemPath](const FMetaHumanPinnedSlotSelection& SortedSelection)
+		{
+			return SortedSelection.Selection.GetSelectedItemPath() == ItemPath;
+		});
+
+	return OutPinnedItem != nullptr;
+}

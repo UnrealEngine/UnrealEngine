@@ -62,6 +62,16 @@ public:
 	/** The name of the input parameter for this material in the Texture Graph */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName InputParameterName;
+
+	/** 
+	 * If the source material slot is part of a group of slots with one for each LOD, set this to
+	 * the best LOD index that the source material is used on.
+	 * 
+	 * Where supported, this will be used to skip baking materials for LODs when the baked material
+	 * would be the same as a better LOD.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	int32 MainSectionTopLODIndex = INDEX_NONE;
 };
 
 USTRUCT()
@@ -445,6 +455,7 @@ private:
 		const FMetaHumanMaterialBakingOptions& InMaterialBakingOptions,
 		TArray<FSkeletalMaterial>& InOutSkelMeshMaterials,
 		const TMap<FName, UMaterialInterface*>& RemovedMaterialSlots,
+		const TArray<int32>& MaterialChangesPerLOD,
 		TNotNull<UObject*> GeneratedAssetOuter,
 		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const;
 

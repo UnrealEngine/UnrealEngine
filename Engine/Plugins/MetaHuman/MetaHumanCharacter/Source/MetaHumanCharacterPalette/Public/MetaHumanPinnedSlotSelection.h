@@ -23,6 +23,7 @@ public:
 	FMetaHumanPinnedSlotSelection() = default;
 
 	static bool IsItemPinned(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath);
+	static bool TryGetPinnedItem(TConstArrayView<FMetaHumanPinnedSlotSelection> SortedSelections, const FMetaHumanPaletteItemPath& ItemPath, const FMetaHumanPinnedSlotSelection*& OutPinnedItem);
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	FMetaHumanPipelineSlotSelection Selection;

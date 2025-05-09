@@ -6,6 +6,8 @@
 
 #include "MetaHumanDefaultGroomPipeline.generated.h"
 
+struct FInstancedPropertyBag;
+class UMaterialInstanceConstant;
 class UTexture;
 
 /**
@@ -156,11 +158,27 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Groom")
 	int32 GroomTextureMinLOD = 5;
 
+#if WITH_EDITOR
+	void SetFaceMaterialParameters(
+		const TArray<UMaterialInstanceConstant*>& FaceMaterials,
+		const TArray<int32>& LODToMaterial,
+		FName SlotName, 
+		const FInstancedPropertyBag& InstanceParameters, 
+		bool bHideHair,
+		int32& OutFirstLODBaked) const;
+#endif
+
 protected:
 	virtual void OverrideInitialMaterialValues(TNotNull<UMaterialInstanceDynamic*> InMID, FName InSlotName, int32 SlotIndex) const override;
 
 private:
 #if WITH_EDITOR
+	void SetFaceMaterialParametersForLOD(
+		UMaterialInstanceConstant* FaceMaterial, 
+		FName SlotName, 
+		const FInstancedPropertyBag& InstanceParameters,
+		UTexture* Texture) const;
+
 	void AddRuntimeParameter(TNotNull<FProperty*> InProperty, const FName& InMaterialParameterName);
 #endif
 
