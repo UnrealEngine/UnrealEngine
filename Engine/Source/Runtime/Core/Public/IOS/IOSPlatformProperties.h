@@ -18,89 +18,97 @@
 struct FIOSPlatformProperties
 	: public FGenericPlatformProperties
 {
-	static FORCEINLINE bool HasEditorOnlyData( )
+	static constexpr FORCEINLINE bool HasEditorOnlyData()
 	{
 		return false;
 	}
 
-	static FORCEINLINE const char* PlatformName( )
+	static constexpr FORCEINLINE const char* PlatformName()
 	{
 		return "IOS";
 	}
 
-	static FORCEINLINE const char* IniPlatformName( )
+	static constexpr FORCEINLINE const char* IniPlatformName()
 	{
 		return "IOS";
 	}
 
-	static FORCEINLINE const TCHAR* GetRuntimeSettingsClassName()
+	static constexpr FORCEINLINE const TCHAR* GetRuntimeSettingsClassName()
 	{
 		return TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings");
 	}
 
-	static FORCEINLINE bool IsGameOnly()
+	static constexpr FORCEINLINE bool IsGameOnly()
 	{
 		return true;
 	}
 	
-	static FORCEINLINE bool RequiresCookedData( )
+	static constexpr FORCEINLINE bool RequiresCookedData()
 	{
 		return true;
 	}
     
-	static FORCEINLINE bool SupportsBuildTarget( EBuildTargetType TargetType )
+	static FORCEINLINE bool SupportsBuildTarget(EBuildTargetType TargetType)
 	{
 		return (TargetType == EBuildTargetType::Game);
 	}
 
-	static FORCEINLINE bool SupportsLowQualityLightmaps()
+	static constexpr FORCEINLINE bool SupportsLowQualityLightmaps()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsHighQualityLightmaps()
+	static constexpr FORCEINLINE bool SupportsHighQualityLightmaps()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsTextureStreaming()
+	static constexpr FORCEINLINE bool SupportsTextureStreaming()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsMemoryMappedFiles()
+	static constexpr FORCEINLINE bool SupportsMemoryMappedFiles()
 	{
 		return true;
 	}
-	static FORCEINLINE bool SupportsMemoryMappedAudio()
+
+	static constexpr FORCEINLINE bool SupportsMemoryMappedAudio()
 	{
 		return true;
 	}
-	static FORCEINLINE bool SupportsMemoryMappedAnimation()
+
+	static constexpr FORCEINLINE bool SupportsMemoryMappedAnimation()
 	{
 		return true;
 	}
-	static FORCEINLINE int64 GetMemoryMappingAlignment()
+
+	static constexpr FORCEINLINE int64 GetMemoryMappingAlignment()
 	{
 		return 16384;
 	}
 
-	static FORCEINLINE bool HasFixedResolution()
+	static constexpr FORCEINLINE int GetMaxSupportedVirtualMemoryAlignment()
+	{
+		return 16384;
+	}
+
+	static constexpr FORCEINLINE bool HasFixedResolution()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool AllowsFramerateSmoothing()
+	static constexpr FORCEINLINE bool AllowsFramerateSmoothing()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsAudioStreaming()
+	static constexpr FORCEINLINE bool SupportsAudioStreaming()
 	{
 		return true;
 	}
 	
-	static FORCEINLINE bool SupportsMeshLODStreaming()
+	static constexpr FORCEINLINE bool SupportsMeshLODStreaming()
 	{
 		return true;
 	}
@@ -109,12 +117,12 @@ struct FIOSPlatformProperties
 struct FTVOSPlatformProperties : public FIOSPlatformProperties
 {
 	// @todo breaking change here!
-	static FORCEINLINE const char* PlatformName()
+	static constexpr FORCEINLINE const char* PlatformName()
 	{
 		return "TVOS";
 	}
 
-	static FORCEINLINE const char* IniPlatformName()
+	static constexpr FORCEINLINE const char* IniPlatformName()
 	{
 		return "TVOS";
 	}
@@ -122,12 +130,12 @@ struct FTVOSPlatformProperties : public FIOSPlatformProperties
 
 struct FVisionOSPlatformProperties : public FIOSPlatformProperties
 {
-	static FORCEINLINE const char* PlatformName()
+	static constexpr FORCEINLINE const char* PlatformName()
 	{
 		return "IOS";
 	}
 
-	static FORCEINLINE const char* IniPlatformName()
+	static constexpr FORCEINLINE const char* IniPlatformName()
 	{
 		return "VisionOS";
 	}

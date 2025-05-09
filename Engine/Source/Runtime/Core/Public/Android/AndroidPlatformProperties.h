@@ -19,120 +19,121 @@
 struct FAndroidPlatformProperties
 	: public FGenericPlatformProperties
 {
-	static FORCEINLINE bool HasEditorOnlyData( )
+	static constexpr FORCEINLINE bool HasEditorOnlyData()
 	{
 		return false;
 	}
 
-	static FORCEINLINE const char* PlatformName()
+	static constexpr FORCEINLINE const char* PlatformName()
 	{
 		return "Android";
 	}
 
-	static FORCEINLINE const char* IniPlatformName()
+	static constexpr FORCEINLINE const char* IniPlatformName()
 	{
 		return "Android";
 	}
 
-	static FORCEINLINE const TCHAR* GetRuntimeSettingsClassName()
+	static constexpr FORCEINLINE const TCHAR* GetRuntimeSettingsClassName()
 	{
 		return TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings");
 	}
 
-	static FORCEINLINE bool IsGameOnly( )
+	static constexpr FORCEINLINE bool IsGameOnly()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool RequiresCookedData( )
+	static constexpr FORCEINLINE bool RequiresCookedData()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsBuildTarget( EBuildTargetType TargetType )
+	static FORCEINLINE bool SupportsBuildTarget(EBuildTargetType TargetType)
 	{
 		return (TargetType == EBuildTargetType::Game);
 	}
 
-	static FORCEINLINE bool SupportsAutoSDK()
+	static constexpr FORCEINLINE bool SupportsAutoSDK()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsHighQualityLightmaps()
+	static constexpr FORCEINLINE bool SupportsHighQualityLightmaps()
 	{
 		return true; // always true because of Vulkan
 	}
 
-	static FORCEINLINE bool SupportsLowQualityLightmaps()
+	static constexpr FORCEINLINE bool SupportsLowQualityLightmaps()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsDistanceFieldShadows()
+	static constexpr FORCEINLINE bool SupportsDistanceFieldShadows()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsTextureStreaming()
+	static constexpr FORCEINLINE bool SupportsTextureStreaming()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsMinimize()
+	static constexpr FORCEINLINE bool SupportsMinimize()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsQuit() 
+	static constexpr FORCEINLINE bool SupportsQuit()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool HasFixedResolution()
+	static constexpr FORCEINLINE bool HasFixedResolution()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool AllowsFramerateSmoothing()
+	static constexpr FORCEINLINE bool AllowsFramerateSmoothing()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool AllowsCallStackDumpDuringAssert()
+	static constexpr FORCEINLINE bool AllowsCallStackDumpDuringAssert()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsAudioStreaming()
+	static constexpr FORCEINLINE bool SupportsAudioStreaming()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsMeshLODStreaming()
+	static constexpr FORCEINLINE bool SupportsMeshLODStreaming()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsMemoryMappedFiles()
+	static constexpr FORCEINLINE bool SupportsMemoryMappedFiles()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsMemoryMappedAudio()
+	static constexpr FORCEINLINE bool SupportsMemoryMappedAudio()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsMemoryMappedAnimation()
+	static constexpr FORCEINLINE bool SupportsMemoryMappedAnimation()
 	{
 		return true;
 	}
 
-	static FORCEINLINE int64 GetMemoryMappingAlignment()
+	static constexpr FORCEINLINE int64 GetMemoryMappingAlignment()
 	{
 		// Cook for largest page size available.
 		// Data cooked for 16kb page size will work for 4kb page size firmware.
+		// TODO: THIS IS WRONG!
 		return 16384;
 	}
 };

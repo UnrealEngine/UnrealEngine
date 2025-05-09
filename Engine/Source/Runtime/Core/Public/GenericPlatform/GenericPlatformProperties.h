@@ -20,7 +20,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return The physics format name.
 	 */
-	static FORCEINLINE const char* GetPhysicsFormat()
+	static constexpr FORCEINLINE const char* GetPhysicsFormat()
 	{
 		return "Chaos";
 	}
@@ -30,7 +30,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if the platform has Editor-only data, false otherwise.
 	 */
-	static FORCEINLINE bool HasEditorOnlyData()
+	static constexpr FORCEINLINE bool HasEditorOnlyData()
 	{
 		return WITH_EDITORONLY_DATA;
 	}
@@ -49,7 +49,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if this is a game only platform, false otherwise.
 	 */
-	static FORCEINLINE bool IsGameOnly()
+	static constexpr FORCEINLINE bool IsGameOnly()
 	{
 		return UE_GAME;
 	}
@@ -59,7 +59,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if this is a server only platform, false otherwise.
 	 */
-	static FORCEINLINE bool IsServerOnly()
+	static constexpr FORCEINLINE bool IsServerOnly()
 	{
 		return UE_SERVER;
 	}
@@ -69,7 +69,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if this is a client only platform, false otherwise.
 	 */
-	static FORCEINLINE bool IsClientOnly()
+	static constexpr FORCEINLINE bool IsClientOnly()
 	{
 		return !WITH_SERVER_CODE;
 	}
@@ -77,7 +77,7 @@ struct FGenericPlatformProperties
 	/**
 	 *	Gets whether this was a monolithic build or not
 	 */
-	static FORCEINLINE bool IsMonolithicBuild()
+	static constexpr FORCEINLINE bool IsMonolithicBuild()
 	{
 		return IS_MONOLITHIC;
 	}
@@ -85,7 +85,7 @@ struct FGenericPlatformProperties
 	/**
 	 *	Gets whether this was a program or not
 	 */
-	static FORCEINLINE bool IsProgram()
+	static constexpr FORCEINLINE bool IsProgram()
 	{
 		return IS_PROGRAM;
 	}
@@ -95,7 +95,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if the platform is Little Endian, false otherwise.
 	 */
-	static FORCEINLINE bool IsLittleEndian()
+	static constexpr FORCEINLINE bool IsLittleEndian()
 	{
 		return true;
 	}
@@ -127,7 +127,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if cooked data is required, false otherwise.
 	 */
-	static FORCEINLINE bool RequiresCookedData()
+	static constexpr FORCEINLINE bool RequiresCookedData()
 	{
 		return !HasEditorOnlyData();
 	}
@@ -137,7 +137,7 @@ struct FGenericPlatformProperties
 	*
 	* @return true if packaged data is considered secure, false otherwise.
 	*/
-	static FORCEINLINE bool HasSecurePackageFormat()
+	static constexpr FORCEINLINE bool HasSecurePackageFormat()
 	{
 		return false;
 	}
@@ -147,7 +147,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if this platform requires user credentials, false otherwise.
 	 */
-	static FORCEINLINE bool RequiresUserCredentials()
+	static constexpr FORCEINLINE bool RequiresUserCredentials()
 	{
 		return false;
 	}
@@ -158,7 +158,7 @@ struct FGenericPlatformProperties
 	 * @param TargetType The build target to check.
 	 * @return true if the build target is supported, false otherwise.
 	 */
-	static FORCEINLINE bool SupportsBuildTarget( EBuildTargetType TargetType )
+	static FORCEINLINE bool SupportsBuildTarget(EBuildTargetType TargetType)
 	{
 		return true;
 	}
@@ -166,7 +166,7 @@ struct FGenericPlatformProperties
 	/**
 	 * Returns true if platform supports the AutoSDK system
 	 */
-	static FORCEINLINE bool SupportsAutoSDK()
+	static constexpr FORCEINLINE bool SupportsAutoSDK()
 	{
 		return false;
 	}
@@ -176,7 +176,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if gray scale sRGB texture formats are supported.
 	 */
-	static FORCEINLINE bool SupportsGrayscaleSRGB()
+	static constexpr FORCEINLINE bool SupportsGrayscaleSRGB()
 	{
 		return true;
 	}
@@ -186,7 +186,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if multiple instances are supported, false otherwise.
 	 */
-	static FORCEINLINE bool SupportsMultipleGameInstances()
+	static constexpr FORCEINLINE bool SupportsMultipleGameInstances()
 	{
 		return false;
 	}
@@ -196,7 +196,7 @@ struct FGenericPlatformProperties
 	 *
 	 * @return true if windowed mode is supported.
 	 */
-	static FORCEINLINE bool SupportsWindowedMode()
+	static constexpr FORCEINLINE bool SupportsWindowedMode()
 	{
 		return false;
 	}
@@ -204,7 +204,7 @@ struct FGenericPlatformProperties
 	/**
 	 * Whether this platform wants to allow framerate smoothing or not.
 	 */
-	static FORCEINLINE bool AllowsFramerateSmoothing()
+	static constexpr FORCEINLINE bool AllowsFramerateSmoothing()
 	{
 		return true;
 	}
@@ -212,69 +212,78 @@ struct FGenericPlatformProperties
 	/**
 	 * Whether this platform supports streaming audio
 	 */
-	static FORCEINLINE bool SupportsAudioStreaming()
+	static constexpr FORCEINLINE bool SupportsAudioStreaming()
 	{
 		return false;
 	}
 
-	static FORCEINLINE bool SupportsHighQualityLightmaps()
+	static constexpr FORCEINLINE bool SupportsHighQualityLightmaps()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsLowQualityLightmaps()
+	static constexpr FORCEINLINE bool SupportsLowQualityLightmaps()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsDistanceFieldShadows()
+	static constexpr FORCEINLINE bool SupportsDistanceFieldShadows()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsDistanceFieldAO()
+	static constexpr FORCEINLINE bool SupportsDistanceFieldAO()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsTextureStreaming()
+	static constexpr FORCEINLINE bool SupportsTextureStreaming()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsMeshLODStreaming()
+	static constexpr FORCEINLINE bool SupportsMeshLODStreaming()
 	{
 		return false;
 	}
 
-	static FORCEINLINE bool SupportsMemoryMappedFiles()
+	static constexpr FORCEINLINE bool SupportsMemoryMappedFiles()
 	{
 		return false;
 	}
-	static FORCEINLINE bool SupportsMemoryMappedAudio()
+
+	static constexpr FORCEINLINE bool SupportsMemoryMappedAudio()
 	{
 		return false;
 	}
-	static FORCEINLINE bool SupportsMemoryMappedAnimation()
+
+	static constexpr FORCEINLINE bool SupportsMemoryMappedAnimation()
 	{
 		return false;
 	}
-	static FORCEINLINE int64 GetMemoryMappingAlignment()
+
+	static constexpr FORCEINLINE int64 GetMemoryMappingAlignment()
 	{
 		return 0;
 	}
+
+	// Guaranteed virtual memory alignment on a given platform, regardless of a specific device
+	static constexpr FORCEINLINE int GetMaxSupportedVirtualMemoryAlignment()
+	{
+		return 4096;
+	}
 	
-	static FORCEINLINE bool SupportsRayTracing()
+	static constexpr FORCEINLINE bool SupportsRayTracing()
 	{
 		return false;
 	}
 
-	static FORCEINLINE bool SupportsLumenGI()
+	static constexpr FORCEINLINE bool SupportsLumenGI()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsHardwareLZDecompression()
+	static constexpr FORCEINLINE bool SupportsHardwareLZDecompression()
 	{
 		return false;
 	}
@@ -282,39 +291,38 @@ struct FGenericPlatformProperties
 	/**
 	 * Gets whether user settings should override the resolution or not
 	 */
-	static FORCEINLINE bool HasFixedResolution()
+	static constexpr FORCEINLINE bool HasFixedResolution()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsMinimize()
+	static constexpr FORCEINLINE bool SupportsMinimize()
 	{
 		return false;
 	}
 
 	// Whether the platform allows an application to quit to the OS
-	static FORCEINLINE bool SupportsQuit()
+	static constexpr FORCEINLINE bool SupportsQuit()
 	{
 		return false;
 	}
 
 	// Whether the platform allows the call stack to be dumped during an assert
-	static FORCEINLINE bool AllowsCallStackDumpDuringAssert()
+	static constexpr FORCEINLINE bool AllowsCallStackDumpDuringAssert()
 	{
 		return IsProgram();
 	}
 
 	// If this platform wants to replace Zlib with a platform-specific version, set the name of the compression format 
 	// plugin (matching its GetCompressionFormatName() function) in an override of this function
-	static FORCEINLINE const char* GetZlibReplacementFormat()
+	static constexpr FORCEINLINE const char* GetZlibReplacementFormat()
 	{
 		return nullptr;
 	}
 	 
 	// Whether the platform requires an original release version to make a patch
-	static FORCEINLINE bool RequiresOriginalReleaseVersionForPatch()
+	static constexpr FORCEINLINE bool RequiresOriginalReleaseVersionForPatch()
 	{
 		return false;
 	}
-
 };

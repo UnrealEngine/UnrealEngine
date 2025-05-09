@@ -20,42 +20,42 @@ template<bool HAS_EDITOR_DATA, bool IS_DEDICATED_SERVER, bool IS_CLIENT_ONLY, bo
 struct FLinuxPlatformProperties
 	: public FGenericPlatformProperties
 {
-	static FORCEINLINE bool HasEditorOnlyData( )
+	static constexpr FORCEINLINE bool HasEditorOnlyData()
 	{
 		return HAS_EDITOR_DATA;
 	}
 
-	static FORCEINLINE const char* IniPlatformName( )
+	static constexpr FORCEINLINE const char* IniPlatformName()
 	{
 		return IS_ARM64 ? "LinuxArm64" : "Linux";
 	}
 
-	static FORCEINLINE const TCHAR* GetRuntimeSettingsClassName()
+	static constexpr FORCEINLINE const TCHAR* GetRuntimeSettingsClassName()
 	{
 		return TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings");
 	}
 
-	static FORCEINLINE bool IsGameOnly( )
+	static constexpr FORCEINLINE bool IsGameOnly()
 	{
 		return UE_GAME;
 	}
 
-	static FORCEINLINE bool IsServerOnly( )
+	static constexpr FORCEINLINE bool IsServerOnly()
 	{
 		return IS_DEDICATED_SERVER;
 	}
 
-	static FORCEINLINE bool IsClientOnly()
+	static constexpr FORCEINLINE bool IsClientOnly()
 	{
 		return IS_CLIENT_ONLY;
 	}
 
-	static FORCEINLINE bool IsArm64()
+	static constexpr FORCEINLINE bool IsArm64()
 	{
 		return IS_ARM64;
 	}
 
-	static FORCEINLINE const char* PlatformName( )
+	static constexpr FORCEINLINE const char* PlatformName()
 	{
 		if (IS_DEDICATED_SERVER)
 		{
@@ -75,22 +75,22 @@ struct FLinuxPlatformProperties
 		return IS_ARM64 ? "LinuxArm64" : "Linux";
 	}
 
-	static FORCEINLINE bool RequiresCookedData( )
+	static constexpr FORCEINLINE bool RequiresCookedData()
 	{
 		return !HAS_EDITOR_DATA;
 	}
 
-	static FORCEINLINE bool HasSecurePackageFormat()
+	static constexpr FORCEINLINE bool HasSecurePackageFormat()
 	{
 		return IS_DEDICATED_SERVER;
 	}
 
-	static FORCEINLINE bool RequiresUserCredentials()
+	static constexpr FORCEINLINE bool RequiresUserCredentials()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsAutoSDK()
+	static constexpr FORCEINLINE bool SupportsAutoSDK()
 	{
 // linux cross-compiling / cross-building from windows supports AutoSDK.  But hosted linux doesn't yet.
 #if PLATFORM_WINDOWS
@@ -100,37 +100,37 @@ struct FLinuxPlatformProperties
 #endif
 	}
 
-	static FORCEINLINE bool SupportsMultipleGameInstances( )
+	static constexpr FORCEINLINE bool SupportsMultipleGameInstances()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool HasFixedResolution()
+	static constexpr FORCEINLINE bool HasFixedResolution()
 	{
 		return false;
 	}
 
-	static FORCEINLINE bool SupportsWindowedMode()
+	static constexpr FORCEINLINE bool SupportsWindowedMode()
 	{
 		return !IS_DEDICATED_SERVER;
 	}
 
-	static FORCEINLINE bool AllowsFramerateSmoothing()
+	static constexpr FORCEINLINE bool AllowsFramerateSmoothing()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsRayTracing()
+	static constexpr FORCEINLINE bool SupportsRayTracing()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsQuit()
+	static constexpr FORCEINLINE bool SupportsQuit()
 	{
 		return true;
 	}
 
-	static FORCEINLINE float GetVariantPriority()
+	static constexpr FORCEINLINE float GetVariantPriority()
 	{
 		if (IS_DEDICATED_SERVER)
 		{
@@ -150,14 +150,19 @@ struct FLinuxPlatformProperties
 		return 1.0f;
 	}
 
-	static FORCEINLINE bool AllowsCallStackDumpDuringAssert()
+	static constexpr FORCEINLINE bool AllowsCallStackDumpDuringAssert()
 	{
 		return true;
 	}
 
-	static FORCEINLINE bool SupportsAudioStreaming()
+	static constexpr FORCEINLINE bool SupportsAudioStreaming()
 	{
 		return !IsServerOnly();
+	}
+
+	static constexpr FORCEINLINE int64 GetMemoryMappingAlignment()
+	{
+		return 4096;
 	}
 };
 
