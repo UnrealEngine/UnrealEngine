@@ -27,6 +27,9 @@ public:
     };
 
     static std::vector<BodyMeasurement> FromJSON(const JsonElement& json, const Eigen::Matrix3Xf& baseVertices);
+
+	
+	
     static Eigen::VectorXf GetBodyMeasurements(const std::vector<BodyMeasurement>& measurements,
                                                const Eigen::Matrix<float, 3, -1>& mesh,
                                                const Eigen::VectorXf& RawControls);
@@ -45,6 +48,21 @@ public:
 
     Eigen::Matrix3Xf GetMeasurementPoints() const;
     Eigen::Matrix3Xf GetMeasurementDebugPoints(const Eigen::Matrix3Xf& vertices) const;
+    static std::string GetAlias(const std::string& name)
+    {
+        const std::array<std::array<std::string,2>,1> nameAliases{
+            { // Last name is active one
+                {"Bust", "Chest"}
+            }
+        };
+        for (const auto& group : nameAliases)
+        {
+            if (std::find(group.begin(), group.end(), name) != group.end()) {
+                return group.back();
+            }
+        }
+        return  name;
+    };
 
     type_t GetType() const { return m_type; }
     const std::string& GetName() const { return m_name; }

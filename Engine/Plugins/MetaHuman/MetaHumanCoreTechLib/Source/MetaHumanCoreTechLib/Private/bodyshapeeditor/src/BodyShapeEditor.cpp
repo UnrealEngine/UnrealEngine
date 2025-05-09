@@ -385,6 +385,9 @@ struct BodyShapeEditor::Private
     SparseMatrixPCA skinWeightsPCA;
     //! region names
     std::vector<std::string> regionNames;
+
+    //! map of skeleton pca region to affectedJoints
+	std::map<std::string, std::set<int>> regionToJoints;
     //! map of skeleton pca region to raw controls
     std::map<std::string, std::vector<int>> skeletonPcaControls;
     //! map of shape pca region to raw controls
@@ -921,6 +924,8 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
     m->minMeasurementInput.clear();
     m->maxMeasurementInput.clear();
     m->rigLogic = bodyLogic;
+
+
     m->rigGeometry = bodyGeometry;
     m->combinedBodyArchetypeRigGeometry = combinedBodyArchetypeGeometry;
     m->helperJointMap = helperJointMap;
@@ -990,6 +995,9 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
         }
     }
 
+
+	Eigen::SparseMatrix<float, Eigen::ColMajor> invertedJointMatrix = m->rigLogic->GetJointMatrix(0);
+
     std::map<std::string, std::vector<int>> skeletonPcaControls;
     std::map<std::string, std::vector<int>> shapePcaControls;
     std::map<std::string, std::string> symmetricPartMapping;
@@ -1012,6 +1020,11 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
             // skeleton pca
             partname = ReplaceSubstring(partname, "local_", "");
             skeletonPcaControls[partname].push_back(i);
+
+        	auto regionName = ReplaceSubstring(partname, "joint_", "");
+        	for (Eigen::SparseMatrix<float, Eigen::ColMajor>::InnerIterator it(invertedJointMatrix, i); it; ++it) {
+        		m->regionToJoints[regionName].emplace(it.row()/9);
+        	}
         }
         else if (StringStartsWith(name, "local_"))
         {
@@ -1250,6 +1263,14 @@ void BodyShapeEditor::Init(const dna::Reader* reader,
     if (pcaModelJson.Contains("solve_hierarchy"))
     {
         m->solveSteps = pcaModelJson["solve_hierarchy"].Get<std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>>>();
+    	for (auto& pair : m->solveSteps)
+    	{
+    		for (auto& name : pair.first)
+    		{
+    			name = BodyMeasurement::GetAlias(name);	
+    		}
+    	}
+    	
     }
 	if (pcaModelJson.Contains("model_version")){
 		m->ModelVersion = pcaModelJson["model_version"].Get<std::string>();
@@ -1432,7 +1453,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
             {
                 state->m->GuiControls.setZero(m->rigLogic->NumGUIControls());
             }
-            state->m->GuiControlsPrior = state->m->GuiControls;
+            //state->m->GuiControlsPrior = state->m->GuiControls;
 
             // Target Measurements
             if(Version > 3)
@@ -1444,8 +1465,10 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
                 {
                     std::string targetName;
                     float targetValue;
+                	
                     archive(targetName);
-                    archive(targetValue);
+                	targetName = BodyMeasurement::GetAlias(targetName);
+                	archive(targetValue);
                     auto constraintIter = std::find_if(m->Constraints.begin(), m->Constraints.end(), [&targetName](const auto& Constraint)
                     {
                         return Constraint.GetName() == targetName;
@@ -2162,10 +2185,15 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
     const int numRegions = (int)m->regionNames.size();
     Eigen::VectorXf rawControls = state.m->RawControls;
     Eigen::Matrix3Xf VertexDeltas = state.m->VertexDeltas;
+	Eigen::Matrix3Xf JointDeltas = state.m->JointDeltas;
     if (VertexDeltas.size() == 0)
     {
         VertexDeltas = Eigen::Matrix3Xf::Zero(3, m->rigGeometry->GetMesh(0).NumVertices());
     }
+	if (JointDeltas.size() == 0)
+	{
+		JointDeltas = Eigen::Matrix3Xf::Zero(3, m->rigGeometry->NumJoints());
+	}
 
     auto BlendRegion = [&](int idx) {
             if ((idx < 0) || (idx >= (int)m->regionNames.size())) { return; }
@@ -2177,7 +2205,26 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
                     if (it != m->skeletonPcaControls.end())
                     {
                         rawControls(it->second) += alpha * (otherState->m->RawControls(it->second) - rawControls(it->second));
+                    	
                     }
+                	if ((otherState->m->JointDeltas.size() > 0) || (state.m->JointDeltas.size() > 0))
+                	{
+                		for (int ji : m->regionToJoints[m->regionNames[idx]])
+                		{
+                			if (ji < otherState->m->JointDeltas.cols() && ji< state.m->JointDeltas.cols())
+                			{
+                				JointDeltas.col(ji) += alpha * (otherState->m->VertexDeltaScale * otherState->m->JointDeltas.col(ji)) - state.m->JointDeltas.col(ji);
+                			}
+                			else if (ji < otherState->m->JointDeltas.cols())
+                			{
+                				JointDeltas.col(ji) += alpha * (otherState->m->VertexDeltaScale * otherState->m->JointDeltas.col(ji));
+                			}
+                			else
+                			{
+                				JointDeltas.col(ji) -= alpha * state.m->JointDeltas.col(ji);
+                			}
+                		}
+                	}
                 }
                 if ((Type == BodyAttribute::Shape) || (Type == BodyAttribute::Both))
                 {
@@ -2194,14 +2241,14 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
                         {
                             for (const auto& [vID, weight] : it2->second.NonzeroVerticesAndWeights())
                             {
-                                if ((vID < otherState->m->VertexDeltas.cols()) && (vID < state.m->VertexDeltas.cols()))
-                                {
-									VertexDeltas.col(vID) += weight * alpha * ((otherState->m->VertexDeltaScale * otherState->m->VertexDeltas.col(vID)) - state.m->VertexDeltas.col(vID));
-                                }
-                                else if (vID < otherState->m->VertexDeltas.cols())
-                                {
-                                    VertexDeltas.col(vID) += (weight * alpha * otherState->m->VertexDeltaScale) * (otherState->m->VertexDeltas.col(vID));
-                                }
+                            	if ((vID < otherState->m->VertexDeltas.cols()) && (vID < state.m->VertexDeltas.cols()))
+                            	{
+                            		VertexDeltas.col(vID) += weight * alpha * ((otherState->m->VertexDeltaScale * otherState->m->VertexDeltas.col(vID)) - state.m->VertexDeltas.col(vID));
+                            	}
+                            	else if (vID < otherState->m->VertexDeltas.cols())
+                            	{
+                            		VertexDeltas.col(vID) += (weight * alpha * otherState->m->VertexDeltaScale) * (otherState->m->VertexDeltas.col(vID));
+                            	}
                                 else
                                 {
                                     VertexDeltas.col(vID) -= weight * alpha * (state.m->VertexDeltas.col(vID));
