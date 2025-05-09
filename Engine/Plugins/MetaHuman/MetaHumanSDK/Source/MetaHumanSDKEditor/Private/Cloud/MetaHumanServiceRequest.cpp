@@ -222,7 +222,6 @@ namespace UE::MetaHuman
 		}
 		const TSharedRef<IHttpRequest> HttpRequest = RetryManager->CreateRequest(Settings->RetryCount, Settings->Timeout, RetryCodes);
 		HttpRequest->SetHeader(TEXT("User-Agent"), "X-UnrealEngine-Agent");
-		HttpRequest->SetActivityTimeout(Settings->Timeout);
 		return HttpRequest;
 	}
 
