@@ -67,12 +67,12 @@ class UTrueTypeFontFactory : public UTextureFactory, public FReimportHandler
 	 *
 	 * @return Returns the newly created texture, if successful, otherwise NULL
 	 */
-	UNREALED_API UTexture2D* CreateTextureFromDC( UFont* Font, Windows::HDC dc, int32 RowHeight, int32 TextureNum );
+	UNREALED_API UTexture2D* CreateTextureFromDC( UFont* Font, Windows::HDC dc, int32 BitmapWidth, int32 BitmapHeight, int32 TextureNum );
 #endif
 
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX
 	UNREALED_API void* LoadFontFace( void* FTLibrary, int32 Height, FFeedbackContext* Warn, void** OutFontData );
-	UNREALED_API UTexture2D* CreateTextureFromBitmap( UFont* Font, uint8* BitmapData, int32 Height, int32 TextureNum );
+	UNREALED_API UTexture2D* CreateTextureFromBitmap( UFont* Font, uint8* BitmapData, int32 BitmapWidth, int32 BitmapHeight, int32 TextureNum );
 	UNREALED_API bool CreateFontTexture( UFont* Font, FFeedbackContext* Warn, const int32 NumResolutions, const int32 CharsPerPage,
 		const TMap<TCHAR,TCHAR>& InverseMap, const TArray< float >& ResHeights );
 
