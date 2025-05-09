@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import pathlib
 from typing import Callable
+from uuid import UUID
 
 from PySide6 import QtCore, QtWidgets
 
 from switchboard import message_protocol, switchboard_widgets
 from switchboard.config import CONFIG, Setting, BoolSetting, FilePathSetting, StringSetting
 from switchboard.devices.device_base import Device, DeviceStatus, PluginHeaderWidgets
-from switchboard.devices.unreal.plugin_unreal import DeviceUnreal, DeviceWidgetUnreal, ProgramStartQueueItem
+from switchboard.devices.unreal.plugin_unreal import (DeviceUnreal, DeviceWidgetUnreal, ProgramStartQueue,
+                                                      ProgramStartQueueItem)
 from switchboard.switchboard_logging import LOGGER
 
 
@@ -239,6 +241,15 @@ class DeviceLiveLinkHub(DeviceUnreal):
     def _request_roles_file(self):
         # Not relevant to our device type.
         return
+
+    #@override
+    def _queue_all_builds(
+        self,
+        requesting_device: DeviceUnreal,
+        puuid_dependency: UUID | None = None,
+    ) -> UUID | None:
+        ubt_args = (f'LiveLinkHub {self.target_platform} Development -Progress')
+        return requesting_device._queue_build('livelinkhub', ubt_args, puuid_dependency)
 
 
 class DeviceWidgetLiveLinkHub(DeviceWidgetUnreal):

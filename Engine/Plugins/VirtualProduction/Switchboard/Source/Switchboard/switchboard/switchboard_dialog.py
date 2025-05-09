@@ -1320,14 +1320,19 @@ class SwitchboardDialog(QtCore.QObject):
                 LOGGER.info(f'Skipping {actions_str} for {device.name} because it has empty workspaces')
                 continue
 
+            already_queued = False
             for workspace in workspaces:
                 if existing_device := workspace_to_device_map.get(workspace):
                     LOGGER.info(f'Skipping {actions_str} for {device.name} '
                                 f'because {existing_device.name} is already '
                                 'queued using the same workspace')
+                    already_queued = True
                     continue
 
                 workspace_to_device_map[workspace] = device
+
+            if already_queued:
+                continue
 
             if do_sync:
                 device.widget.sync_button_clicked()

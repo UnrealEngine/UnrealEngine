@@ -168,11 +168,14 @@ class ListenerQtHandler(QtCore.QObject):
                 f'(Fingerprint: {self.fingerprint_desc})',
                 QtWidgets.QLineEdit.EchoMode.Password)
 
-            assert self.future
             if blob and ok:
-                self.future.set_result(blob)
+                result = blob
             else:
-                self.future.set_result('')
+                result = ''
+
+            assert self.future
+            future = self.future
+            future.get_loop().call_soon_threadsafe(lambda: future.set_result(result))
 
 
     class PromptFingerprintMismatch(Prompt):
