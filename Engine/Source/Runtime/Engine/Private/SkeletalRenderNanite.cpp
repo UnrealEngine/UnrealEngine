@@ -235,7 +235,7 @@ class FSkeletalMeshUpdatePacketNanite : public TSkeletalMeshUpdatePacket<FSkelet
 public:
 	void Init(const FInitializer& Initializer) override;
 	void UpdateImmediate(FRHICommandList& RHICmdList, FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
-	void Update(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
+	void Add(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData);
 	void ProcessStage_SkinCache(FRHICommandList& RHICmdList) override;
 	void ProcessStage_Upload(FRHICommandList& RHICmdList) override;
 	void Free(FDynamicSkelMeshObjectDataNanite* DynamicData);
@@ -258,7 +258,7 @@ void FSkeletalMeshUpdatePacketNanite::UpdateImmediate(FRHICommandList& RHICmdLis
 	MeshObject->UpdateDynamicData_RenderThread(RHICmdList, GPUSkinCache, DynamicData);
 }
 
-void FSkeletalMeshUpdatePacketNanite::Update(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData)
+void FSkeletalMeshUpdatePacketNanite::Add(FSkeletalMeshObjectNanite* MeshObject, FDynamicSkelMeshObjectDataNanite* DynamicData)
 {
 	delete MeshObject->DynamicData;
 	MeshObject->DynamicData = DynamicData;
