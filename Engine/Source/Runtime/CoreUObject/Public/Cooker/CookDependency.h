@@ -44,14 +44,14 @@ public:
 	/**
 	 * Reports that current evaluation of the function is different from all previous evaluations for a reason that
 	 * cannot be reported as data passed into Update. When called while calculating the initial hash this call is
-	 * ignored. When called while testing iteratively skippable the package is marked modified and recooked.
+	 * ignored. When called while testing incrementally skippable the package is marked modified and recooked.
 	 */
 	COREUOBJECT_API void ReportInvalidated();
 
 	/**
 	 * Reports failure to compute the hash (e.g. because a file cannot be read).
 	 * When called while calculating the initial hash the storage of the key fails and the package will be recooked on
-	 * the next cook. When called while testing iteratively skippable the package is marked modified and recooked.
+	 * the next cook. When called while testing incrementally skippable the package is marked modified and recooked.
 	 */
 	COREUOBJECT_API void ReportError();
 

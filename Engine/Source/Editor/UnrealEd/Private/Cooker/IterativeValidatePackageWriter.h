@@ -5,14 +5,14 @@
 #include "DiffPackageWriter.h"
 
 class UCookOnTheFlyServer;
-class FIterativeValidateMPCollector; 
+class FIncrementalValidateMPCollector; 
 namespace UE::Cook { struct FWorkerId; }
 
 /**
- * A CookedPackageWriter that diffs the cook results of iteratively-unmodified packages between their last cook
+ * A CookedPackageWriter that diffs the cook results of incrementally-unmodified packages between their last cook
  * results and the current cook.
  */
-class FIterativeValidatePackageWriter : public FDiffPackageWriter
+class FIncrementalValidatePackageWriter : public FDiffPackageWriter
 {
 public:
 	using Super = FDiffPackageWriter;
@@ -22,7 +22,7 @@ public:
 		Phase1,
 		Phase2,
 	};
-	FIterativeValidatePackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
+	FIncrementalValidatePackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
 		EPhase InPhase, const FString& ResolvedMetadataPath,
 		UE::Cook::FDeterminismManager* InDeterminismManager);
 
@@ -45,8 +45,8 @@ public:
 	// ICookedPackageWriter
 	virtual FCookCapabilities GetCookCapabilities() const override;
 	virtual void Initialize(const FCookInfo& CookInfo) override;
-	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIterativelyUnmodified,
-		bool& bInOutShouldIterativelySkip) override;
+	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
+		bool& bInOutShouldIncrementallySkip) override;
 	virtual void BeginCook(const FCookInfo& Info) override;
 	virtual void EndCook(const FCookInfo& Info) override;
 	virtual void UpdateSaveArguments(FSavePackageArgs& SaveArgs) override;
@@ -106,11 +106,11 @@ protected:
 
 protected:
 	virtual void OnDiffWriterMessage(ELogVerbosity::Type Verbosity, FStringView Message) override;
-	void LogIterativeDifferences();
+	void LogIncrementalDifferences();
 	void Save();
 	void Load();
 	void Serialize(FArchive& Ar);
-	FString GetIterativeValidatePath() const;
+	FString GetIncrementalValidatePath() const;
 	EPackageStatus GetPackageStatus(FName PackageName) const;
 	void SetPackageStatus(FName PackageName, EPackageStatus NewStatus);
 	FStatusCounts CountPackagesByStatus();
@@ -132,7 +132,7 @@ protected:
 	bool bPackageFirstPass = false;
 	bool bReadOnly = true;
 
-	friend class FIterativeValidateMPCollector;
+	friend class FIncrementalValidateMPCollector;
 	friend FCbWriter& operator<<(FCbWriter& Writer, const FMessage& Message);
 	friend bool LoadFromCompactBinary(FCbFieldView Field, FMessage& Path);
 	friend FCbWriter& operator<<(FCbWriter& Writer, EPackageStatus Status);

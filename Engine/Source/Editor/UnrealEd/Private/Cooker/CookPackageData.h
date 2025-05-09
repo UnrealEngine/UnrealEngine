@@ -256,16 +256,16 @@ struct FPackagePlatformData
 	/** Called on CookWorkers to indicate reachable,cookable,etc for packages sent from Director. */
 	void MarkCommittableForWorker(EReachability InReachability, FCookWorkerClient& CookWorkerClient);
 
-	/** The package was found to be unmodified in the current iterative cook. */
-	bool IsIterativelyUnmodified() const;
-	void SetIterativelyUnmodified(bool bValue);
+	/** The package was found to be unmodified in the current incremental cook. */
+	bool IsIncrementallyUnmodified() const;
+	void SetIncrementallyUnmodified(bool bValue);
 
 	/**
-	 * The package was skipped in the current iterative cook. This might not be equal to IterativelyUnmodified,
+	 * The package was skipped in the current incremental cook. This might not be equal to IncrementallyUnmodified,
 	 * depending on packagewriter).
 	 */
-	bool IsIterativelySkipped() const;
-	void SetIterativelySkipped(bool bValue);
+	bool IsIncrementallySkipped() const;
+	void SetIncrementallySkipped(bool bValue);
 
 	ECookResult GetCookResults() const;
 	bool IsCookAttempted() const;
@@ -296,8 +296,8 @@ private:
 	uint32 bCookable : 1;
 	uint32 bExplorable : 1;
 	uint32 bExplorableOverride : 1;
-	uint32 bIterativelyUnmodified : 1;
-	uint32 bIterativelySkipped : 1;
+	uint32 bIncrementallyUnmodified : 1;
+	uint32 bIncrementallySkipped : 1;
 	uint32 bRegisteredForCachedObjectsInOuter : 1;
 	uint32 bReportedToDirector : 1;
 	uint32 bCommitted : 1;
@@ -1570,24 +1570,24 @@ inline void FPackagePlatformData::SetExplorableOverride(bool bValue)
 	bExplorableOverride = (uint32)bValue;
 }
 
-inline bool FPackagePlatformData::IsIterativelyUnmodified() const
+inline bool FPackagePlatformData::IsIncrementallyUnmodified() const
 {
-	return bIterativelyUnmodified != 0;
+	return bIncrementallyUnmodified != 0;
 }
 
-inline void FPackagePlatformData::SetIterativelyUnmodified(bool bValue)
+inline void FPackagePlatformData::SetIncrementallyUnmodified(bool bValue)
 {
-	bIterativelyUnmodified = (uint32)bValue;
+	bIncrementallyUnmodified = (uint32)bValue;
 }
 
-inline bool FPackagePlatformData::IsIterativelySkipped() const
+inline bool FPackagePlatformData::IsIncrementallySkipped() const
 {
-	return bIterativelySkipped != 0;
+	return bIncrementallySkipped != 0;
 }
 
-inline void FPackagePlatformData::SetIterativelySkipped(bool bValue)
+inline void FPackagePlatformData::SetIncrementallySkipped(bool bValue)
 {
-	bIterativelySkipped = (uint32)bValue;
+	bIncrementallySkipped = (uint32)bValue;
 }
 
 inline ECookResult FPackagePlatformData::GetCookResults() const

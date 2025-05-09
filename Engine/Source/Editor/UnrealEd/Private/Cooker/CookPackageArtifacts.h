@@ -191,7 +191,7 @@ private:
  * Notes about the dependencies:
  * All dependencies except for those marked Runtime contribute to the BuildResult's TargetDomain Key. If HasKeyMatch
  * returns false after fetching this structure for a package at the beginning of cook, then the package is not
- * iteratively skippable and needs to be recooked, and this structure needs to be recalculated for the package.
+ * incrementally skippable and needs to be recooked, and this structure needs to be recalculated for the package.
  *
  * Runtime fields on the dependencies are used to inform the cook of discovered softreferences that need to be added to
  * the cook when the package is cooked.

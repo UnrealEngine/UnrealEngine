@@ -271,9 +271,9 @@ public:
 		bool bReadOnly = false;
 
 		/**
-		 * If true, the PackageWriter can override which packages are iteratively skipped in
+		 * If true, the PackageWriter can override which packages are incrementally skipped in
 		 * UpdatePackageModificationStatus, and the cooker will therefore avoid assumptions about what is
-		 * iteratively skipped
+		 * incrementally skipped
 		 */
 		bool bOverridesPackageModificationStatus = false;
 
@@ -315,7 +315,9 @@ public:
 
 		ECookMode CookMode = CookByTheBookMode;
 		bool bFullBuild = true;
+		UE_DEPRECATED(5.6, "Use bLegacyIterativeSharedBuild")
 		bool bIterateSharedBuild = false;
+		bool bLegacyIterativeSharedBuild = false;
 		bool bWorkerOnSharedSandbox = false;
 	};
 
@@ -374,11 +376,11 @@ public:
 	UE_DEPRECATED(5.4, "No longer called; override UpdatePackageModificationStatus instead")
 	virtual void MarkPackagesUpToDate(TArrayView<const FName> UpToDatePackages) {}
 	/**
-	 * During iterative cooking, signal the cooked package has been checked for changes,
-	 * and decide whether it should be iteratively skipped.
+	 * During incremental cooking, signal the cooked package has been checked for changes,
+	 * and decide whether it should be incrementally skipped.
 	 */
-	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIterativelyUnmodified,
-		bool& bInOutShouldIterativelySkip) = 0;
+	virtual void UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
+		bool& bInOutShouldIncrementallySkip) = 0;
 
 	struct FDeleteByFree
 	{

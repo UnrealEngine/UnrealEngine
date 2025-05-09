@@ -459,7 +459,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 		CookResult = ECookResult::NotAttempted;
 	}
 
-	// Commit the saved bytes and the iterative cook data to the PackageWriter
+	// Commit the saved bytes and the incremental cook data to the PackageWriter
 	if (bPlatformSetupSuccessful)
 	{
 		// ProcessUnsolicitedPackages so that we record discovereddependencies for any hidden dependency
@@ -807,7 +807,7 @@ private:
 void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* GenerationHelper, bool bGenerated,
 	const TArray<FAssetDependency>* ExtraArDependencies, FBuildResultDependenciesMap* ExtraBuildResultDependencies)
 {
-	if (COTFS.bHybridIterativeEnabled)
+	if (COTFS.bCookIncremental)
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER(TargetDomainDependencies);
 		FBuildResultDependenciesMap BuildResultDependencies;
@@ -898,7 +898,7 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 
 void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
 {
-	if (COTFS.bHybridIterativeEnabled)
+	if (COTFS.bCookIncremental)
 	{
 		TSet<FPackageData*>& CurrentDependencies = PlatformDependencies[PlatformIndex].BuildDependencies;
 		TArray<FName, TInlineAllocator<10>> TransitiveBuildDependencies;
@@ -938,7 +938,7 @@ void FSaveCookedPackageContext::RecordCookImportsCheckerData()
 TArray<IPackageWriter::FCommitAttachmentInfo> FSaveCookedPackageContext::GetCommitAttachments()
 {
 	TArray<IPackageWriter::FCommitAttachmentInfo> Result;
-	if (COTFS.bHybridIterativeEnabled)
+	if (COTFS.bCookIncremental)
 	{
 		PlatformCookAttachments.AppendCommitAttachments(Result);
 	}

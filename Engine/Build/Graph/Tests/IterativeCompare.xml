@@ -17,13 +17,13 @@
 
 	<!-- Agent Options -->
 	<Option Name="AgentType" DefaultValue="" Description="The platform to cook"/>
-	<Property Name="AgentType" Value="IterativeCompareAgent_$(ProjectName)_$(TargetPlatform)" If="'$(AgentType)' == ''"/>
+	<Property Name="AgentType" Value="IncrementalCompareAgent_$(ProjectName)_$(TargetPlatform)" If="'$(AgentType)' == ''"/>
 
 	<Option Name="WithUBA" Restrict="true|false" DefaultValue="true" Description="Whether to use UBA compile or not"/>
 	<Property Name="UBACompileArgs" Value=""/>
 	<Property Name="UBACompileArgs" Value="-UBA -ActionStallReportTime=300 -UBALinkRemote" If="$(WithUBA)"/>
 	
-	<!-- Agent=IterativeCompareAgent variables -->
+	<!-- Agent=IncrementalCompareAgent variables -->
 	<Option Name="CookProcessCount" DefaultValue="" Description="Number of processes to use during cooking, default is ini-driven."/>
 	<Option Name="MPCookCoreSubscription" DefaultValue="" Description="Over or Under subscription factor for CPU cores to use during cooking, default is ini-driven."/>
 	<Option Name="WithNullCook" Restrict="true|false" DefaultValue="false" Description="Whether to do a null cook or not"/>
@@ -34,8 +34,8 @@
 	<Property Name="CommonCookArgs" Value="$(CommonCookArgs) -CookProcessCount=$(CookProcessCount)" If="'$(CookProcessCount)' != ''"/>
 	<Property Name="CommonCookArgs" Value="$(CommonCookArgs) -MPCookCoreSubscription=$(MPCookCoreSubscription)" If="'$(MPCookCoreSubscription)' != ''"/>
 	<Property Name="PlatformCookedDir" Value="$(FullPathProjectDir)/Saved/Cooked/$(TargetPlatform)"/>
-	<Property Name="CompareDirIncremental" Value="$(FullPathProjectDir)/Intermediate/IterativeCompare/Iter/$(TargetPlatform)"/>
-	<Property Name="CompareDirRecook" Value="$(FullPathProjectDir)/Intermediate/IterativeCompare/Recook/$(TargetPlatform)"/>
+	<Property Name="CompareDirIncremental" Value="$(FullPathProjectDir)/Intermediate/IncrementalCompare/Iter/$(TargetPlatform)"/>
+	<Property Name="CompareDirRecook" Value="$(FullPathProjectDir)/Intermediate/IncrementalCompare/Recook/$(TargetPlatform)"/>
 	<Property Name="NewLine" Value="&#10;"/>
 
 	<Property Name="CompileNodeName" Value="Compile $(EditorPlatform) $(ProjectName)"/>
@@ -48,22 +48,22 @@
 	<Property Name="StoreFullCookNodeName" Value="Store Full Cook $(ProjectName) $(TargetPlatform)"/>
 	<Property Name="DiffCooksNodeName" Value="Diff Cooks $(ProjectName) $(TargetPlatform)"/>
 
-	<Agent Name="IterativeCompareAgent" Type="$(AgentType)">
+	<Agent Name="IncrementalCompareAgent" Type="$(AgentType)">
 		<Node Name="$(CompileNodeName)">
 			<!-- Compile. -->
-			<Log Message="$(NewLine)========== IterativeCompare.xml: Compile =========="/>
+			<Log Message="$(NewLine)========== IncrementalCompare.xml: Compile =========="/>
 			<Compile Target="ShaderCompileWorker" Platform="$(EditorPlatform)" Project="$(ProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 			<Compile Target="ZenLaunch" Platform="$(EditorPlatform)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 			<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(ProjectFile)" Configuration="Development" Arguments="$(UBACompileArgs)"/>
 		</Node>
 		<Node Name="$(NaturalIncrementalCookNodeName)" Requires="$(CompileNodeName)">
 			<!-- Execute the incremental cook (we don't pass -forcerecook). -->
-			<Log Message="$(NewLine)========== IterativeCompare.xml: Incremental Cook =========="/>
+			<Log Message="$(NewLine)========== IncrementalCompare.xml: Incremental Cook =========="/>
 			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs)"/>
 		</Node>
 		<Node Name="$(StoreIncrementalCookNodeName)" Requires="$(NaturalIncrementalCookNodeName)">
 			<!-- Move all cook artifacts to the compare_incremental dir. -->
-			<Log Message="$(NewLine)========== IterativeCompare.xml: Move =========="/>
+			<Log Message="$(NewLine)========== IncrementalCompare.xml: Move =========="/>
 			<Log Message="Delete Directories=$(CompareDirIncremental)"/>
 			<Delete Directories="$(CompareDirIncremental)"/>
 			<Do If="$(WithNullCook)">
@@ -78,7 +78,7 @@
 			</Do>
 
 			<!-- Write the files from incremental cook's zenstore out into CompareDirIncremental. -->
-			<Log Message="$(NewLine)========== IterativeCompare.xml: ZenMirror Incremental Cook =========="/>
+			<Log Message="$(NewLine)========== IncrementalCompare.xml: ZenMirror Incremental Cook =========="/>
 			<Log Message="ZenMirror Project=$(ProjectFile) Platform=$(TargetPlatform) DestinationFileDir=$(CompareDirIncremental)"/>
 			<ZenMirror Project="$(ProjectFile)" Platform="$(TargetPlatform)" DestinationFileDir="$(CompareDirIncremental)"/>
 		</Node>
@@ -86,21 +86,21 @@
 		<Do If="$(WithNullCook)">
 			<Node Name="$(PrimingNullIncrementalCookNodeName)" Requires="$(StoreIncrementalCookNodeName)">
 				<!-- Execute the null incremental cook. -->
-				<Log Message="$(NewLine)========== IterativeCompare.xml: Priming Null Incremental Cook =========="/>
+				<Log Message="$(NewLine)========== IncrementalCompare.xml: Priming Null Incremental Cook =========="/>
 				<Property Name="NullCookArgs" Value="$(CommonCookArgs) -dpcvars=cook.displaymode=2"/>
 				<Property Name="NullCookArgs" Value="$(NullCookArgs) -CustomConfig=$(NullCookCustomConfig)" If="'$(NullCookCustomConfig)' != ''"/>
 				<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(NullCookArgs)"/>
 			</Node>
 			<Node Name="$(NullIncrementalCookNodeName)" Requires="$(PrimingNullIncrementalCookNodeName)">
 				<!-- Execute the null incremental cook. -->
-				<Log Message="$(NewLine)========== IterativeCompare.xml: Null Incremental Cook =========="/>
+				<Log Message="$(NewLine)========== IncrementalCompare.xml: Null Incremental Cook =========="/>
 				<Property Name="NullCookArgs" Value="$(CommonCookArgs) -dpcvars=cook.displaymode=2"/>
 				<Property Name="NullCookArgs" Value="$(NullCookArgs) -CustomConfig=$(NullCookCustomConfig)" If="'$(NullCookCustomConfig)' != ''"/>
 				<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(NullCookArgs)"/>
 			</Node>
 			<Node Name="$(CleanNullIncrementalCookNodeName)" Requires="$(NullIncrementalCookNodeName)">
 				<!-- Move all cook artifacts to the compare_incremental dir. -->
-				<Log Message="$(NewLine)========== IterativeCompare.xml: Clean Null =========="/>
+				<Log Message="$(NewLine)========== IncrementalCompare.xml: Clean Null =========="/>
 				<Log Message="Delete Directories=$(PlatformCookedDir)"/>
 				<Delete Directories="$(PlatformCookedDir)"/>
 			</Node>
@@ -108,30 +108,30 @@
 		</Do>
 		<Node Name="$(FullCookNodeName)" Requires="$(FullCookPrequisiteNodeName)">
 			<!-- Execute the forcerecook cook. -->
-			<Log Message="$(NewLine)========== IterativeCompare.xml: Non-Incremental Cook =========="/>
+			<Log Message="$(NewLine)========== IncrementalCompare.xml: Non-Incremental Cook =========="/>
 			<Commandlet Name="Cook" Project="$(ProjectFile)" Arguments="$(CommonCookArgs) -forcerecook"/>
 		</Node>
 		<Node Name="$(StoreFullCookNodeName)" Requires="$(FullCookNodeName)">
 			<!-- Copy all cook artifacts to the compare_incremental dir. Copy rather than move so they remain
 			     behind for the next instance of this job to use in an incremental cook. -->
-			<Log Message="$(NewLine)========== IterativeCompare.xml: Copy =========="/>
+			<Log Message="$(NewLine)========== IncrementalCompare.xml: Copy =========="/>
 			<Log Message="Delete Directories=$(CompareDirRecook)"/>
 			<Delete Directories="$(CompareDirRecook)"/>
 			<Log Message="Copy From=$(PlatformCookedDir)/*.* To=$(CompareDirRecook)"/>
 			<Copy From="$(PlatformCookedDir)/*.*" To="$(CompareDirRecook)" ErrorIfNotFound="true"/>
 
 			<!-- Write the files from forcerecook's zenstore out into CompareDirRecook. -->
-			<Log Message="$(NewLine)========== IterativeCompare.xml: ZenMirror ForceRecook Cook =========="/>
+			<Log Message="$(NewLine)========== IncrementalCompare.xml: ZenMirror ForceRecook Cook =========="/>
 			<Log Message="ZenMirror Project=$(ProjectFile) Platform=$(TargetPlatform) DestinationFileDir=$(CompareDirRecook)"/>
 			<ZenMirror Project="$(ProjectFile)" Platform="$(TargetPlatform)" DestinationFileDir="$(CompareDirRecook)"/>
 		</Node>
 		<Node Name="$(DiffCooksNodeName)" Requires="$(StoreFullCookNodeName)">
 			<!-- Compare the incremental cook with the non-incremental cook. -->
-			<Log Message="$(NewLine)========== IterativeCompare.xml: DiffCook =========="/>
+			<Log Message="$(NewLine)========== IncrementalCompare.xml: DiffCook =========="/>
 			<Commandlet Name="DiffCook" Project="$(ProjectFile)" Arguments="-base=$(CompareDirRecook) -comp=$(CompareDirIncremental) -targetplatform=$(TargetPlatform) -addedverbosity=error -removedverbosity=error -modifiedverbosity=warning -hide=modifiedpackages"/>
 		</Node>
 	</Agent>
 
-	<Aggregate Name="IterativeCompare" Requires="$(DiffCooksNodeName)"/>
+	<Aggregate Name="IncrementalCompare" Requires="$(DiffCooksNodeName)"/>
 
 </BuildGraph>

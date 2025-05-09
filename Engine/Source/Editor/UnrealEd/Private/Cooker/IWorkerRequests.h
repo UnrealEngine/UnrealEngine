@@ -94,7 +94,7 @@ public:
 		UE::Cook::FInitializeConfigSettings& Settings) = 0;
 	virtual void GetBeginCookConfigSettings(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext,
 		UE::Cook::FBeginCookConfigSettings& Settings) = 0;
-	virtual void GetBeginCookIterativeFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext) = 0;
+	virtual void GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext) = 0;
 	virtual ECookMode::Type GetDirectorCookMode(UCookOnTheFlyServer& COTFS) = 0;
 
 	/* Prints a list of all files in the RequestMap to the log */

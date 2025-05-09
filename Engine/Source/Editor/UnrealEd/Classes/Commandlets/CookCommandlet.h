@@ -32,8 +32,8 @@ protected:
 	UE_DEPRECATED(5.2, "No longer used")
 	TArray<FString> FullGCAssetClassNames;
 
-	/** If true, iterative cooking is being done */
-	bool bIterativeCooking;
+	/** If true, legacyiterative cooking is being done */
+	bool bLegacyIterativeCooking;
 	/** Prototype cook-on-the-fly server */
 	bool bCookOnTheFly; 
 	/** Is using fast cook */

@@ -92,7 +92,7 @@ void FDiffPackageWriter::ParseCmds()
 
 	if (FParse::Param(CommandLine, TEXT("DiffDenyList")))
 	{
-		for (FTopLevelAssetPath& DenyBaseClassPath : UE::EditorDomain::ConstructTargetIterativeClassBlockList())
+		for (FTopLevelAssetPath& DenyBaseClassPath : UE::EditorDomain::ConstructTargetIncrementalClassBlockList())
 		{
 			UClass* DenyBaseClass = FindObject<UClass>(DenyBaseClassPath);
 			if (DenyBaseClass)

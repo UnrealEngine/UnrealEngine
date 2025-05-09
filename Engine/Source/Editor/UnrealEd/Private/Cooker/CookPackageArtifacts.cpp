@@ -1055,7 +1055,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 		LogText << TEXT("Could not collect PackageArtifacts for package '") << Package->GetFName() << TEXT("'");
 		JoinMessagesIntoErrorReason(LogText, Messages);
 
-		// IterativeTODO: This error occurs due to dependencies on _Verse.
+		// INCREMENTALCOOK_TODO: This error occurs due to dependencies on _Verse.
 		// Raise Verbosity to Error once that is fixed.
 		UE_LOG(LogCook, Verbose, TEXT("%s"), *LogText);
 	}

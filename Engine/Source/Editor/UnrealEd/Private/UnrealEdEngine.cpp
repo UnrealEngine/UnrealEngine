@@ -232,7 +232,7 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 
 		if (CookerSettings->bIterativeCookingForLaunchOn)
 		{
-			BaseCookingFlags |= ECookInitializationFlags::Iterative;
+			BaseCookingFlags |= ECookInitializationFlags::LegacyIterative;
 			BaseCookingFlags |= CookerSettings->bIgnoreIniSettingsOutOfDateForIteration ? ECookInitializationFlags::IgnoreIniSettingsOutOfDate : ECookInitializationFlags::None;
 			BaseCookingFlags |= CookerSettings->bIgnoreScriptPackagesOutOfDateForIteration ? ECookInitializationFlags::IgnoreScriptPackagesOutOfDate : ECookInitializationFlags::None;
 		}
@@ -241,7 +241,7 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		{
 			if ( ExperimentalSettings->bSharedCookedBuilds )
 			{
-				BaseCookingFlags |= ECookInitializationFlags::IterateSharedBuild | ECookInitializationFlags::IgnoreIniSettingsOutOfDate;
+				BaseCookingFlags |= ECookInitializationFlags::LegacyIterativeSharedBuild | ECookInitializationFlags::IgnoreIniSettingsOutOfDate;
 			}
 
 			CookServer = NewObject<UCookOnTheFlyServer>();

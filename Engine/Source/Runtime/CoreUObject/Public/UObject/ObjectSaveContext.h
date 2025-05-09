@@ -381,7 +381,7 @@ public:
 	COREUOBJECT_API void AddCookBuildDependency(UE::Cook::FCookDependency BuildDependency);
 
 	/**
-	 * Add the given FCookDependency to the build dependencies for the package being cook-saved. Iterative cooks will
+	 * Add the given FCookDependency to the build dependencies for the package being cook-saved. Incremental cooks will
 	 * invalidate the package and recook it if the CookDependency changes. Other packages that incorporate the loaded
 	 * data of the package into their own cooked results will also be recooked if this build dependency changes.
 	 * Calling this function during editor save (rather than cook save) has another meaning. It is ignored for
@@ -391,7 +391,7 @@ public:
 	COREUOBJECT_API void AddCookLoadDependency(UE::Cook::FCookDependency BuildDependency);
 
 	/**
-	 * Add the given FCookDependency to the build dependencies for the package being cook-saved. Iterative cooks will
+	 * Add the given FCookDependency to the build dependencies for the package being cook-saved. Incremental cooks will
 	 * invalidate the package and recook it if the CookDependency changes.
 	 */
 	COREUOBJECT_API void AddCookSaveDependency(UE::Cook::FCookDependency BuildDependency);

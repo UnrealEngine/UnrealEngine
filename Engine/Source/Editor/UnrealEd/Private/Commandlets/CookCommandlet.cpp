@@ -92,10 +92,10 @@ bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout,
 	UE::Cook::FScopeRootObject S(CookOnTheFlyServer);
 
 	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
-	ECookInitializationFlags IterateFlags = ECookInitializationFlags::Iterative;
+	ECookInitializationFlags LegacyIterativeFlags = ECookInitializationFlags::LegacyIterative;
 
 	ECookInitializationFlags CookFlags = ECookInitializationFlags::None;
-	CookFlags |= bIterativeCooking ? IterateFlags : ECookInitializationFlags::None;
+	CookFlags |= bLegacyIterativeCooking ? LegacyIterativeFlags : ECookInitializationFlags::None;
 	CookFlags |= bSkipEditorContent ? ECookInitializationFlags::SkipEditorContent : ECookInitializationFlags::None;
 	CookFlags |= bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None;
 	CookFlags |= bCookEditorOptional ? ECookInitializationFlags::CookEditorOptional : ECookInitializationFlags::None;
@@ -182,7 +182,7 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 	bUnversioned = Switches.Contains(TEXT("UNVERSIONED"));   // Save all cooked packages without versions. These are then assumed to be current version on load. This is dangerous but results in smaller patch sizes.
 	bCookEditorOptional = Switches.Contains(TEXT("EDITOROPTIONAL")); // Produce the optional editor package data alongside the cooked data.
 	bGenerateStreamingInstallManifests = Switches.Contains(TEXT("MANIFESTS"));   // Generate manifests for building streaming install packages
-	bIterativeCooking = Switches.Contains(TEXT("ITERATE")) || Switches.Contains(TEXT("ITERATIVE"));
+	bLegacyIterativeCooking = Switches.Contains(TEXT("ITERATE")) || Switches.Contains(TEXT("ITERATIVE")) || Switches.Contains(TEXT("LEGACYITERATIVE"));
 	bSkipEditorContent = Switches.Contains(TEXT("SKIPEDITORCONTENT")); // This won't save out any packages in Engine/Content/Editor*
 	bErrorOnEngineContentUse = Switches.Contains(TEXT("ERRORONENGINECONTENTUSE"));
 	bCookSinglePackage = Switches.Contains(TEXT("cooksinglepackagenorefs"));
@@ -197,7 +197,7 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 
 	COOK_STAT(DetailedCookStats::IsCookAll = bCookAll);
 	COOK_STAT(DetailedCookStats::IsCookOnTheFly = bCookOnTheFly);
-	COOK_STAT(DetailedCookStats::IsIterativeCook = bIterativeCooking);
+	COOK_STAT(DetailedCookStats::IsIterativeCook = bLegacyIterativeCooking);
 	COOK_STAT(DetailedCookStats::IsFastCook = bFastCook);
 	COOK_STAT(DetailedCookStats::IsUnversioned = bUnversioned);
 
@@ -250,9 +250,9 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 
 		if (Switches.Contains(TEXT("ODSC")))
 		{
-			// ODSC piggybacks on the cook commandlet but does not cook any packages. Turn -iterative on to prevent
+			// ODSC piggybacks on the cook commandlet but does not cook any packages. Turn -legacyiterative on to prevent
 			// an unnecessary clearing of the cook results.
-			bIterativeCooking = true;
+			bLegacyIterativeCooking = true;
 		}
 
 		CookOnTheFly( InstanceId, Port, Timeout, bForceClose, TargetPlatforms);
@@ -280,24 +280,25 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 
 	UCookerSettings const* CookerSettings = GetDefault<UCookerSettings>();
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
-	ECookInitializationFlags IterateFlags = ECookInitializationFlags::Iterative;
+	ECookInitializationFlags LegacyIterativeFlags = ECookInitializationFlags::LegacyIterative;
 
-	if (Switches.Contains(TEXT("IterateSharedCookedbuild")))
+	if (Switches.Contains(TEXT("IterateSharedCookedbuild"))
+		|| Switches.Contains(TEXT("LegacyIterativeSharedCookedbuild")))
 	{
-		// Add shared build flag to method flag, and enable iterative
-		IterateFlags |= ECookInitializationFlags::IterateSharedBuild;
+		// Add shared build flag to method flag, and enable legacyiterative
+		LegacyIterativeFlags |= ECookInitializationFlags::LegacyIterativeSharedBuild;
 
-		bIterativeCooking = true;
+		bLegacyIterativeCooking = true;
 	}
 	if (Switches.Contains(TEXT("ODSC")))
 	{
-		// ODSC piggybacks on the cook commandlet but does not cook any packages. Turn -iterative on to prevent
+		// ODSC piggybacks on the cook commandlet but does not cook any packages. Turn -legacyiterative on to prevent
 		// an unnecessary clearing of the cook results.
-		bIterativeCooking = true;
+		bLegacyIterativeCooking = true;
 	}
 
 	ECookInitializationFlags CookFlags = ECookInitializationFlags::IncludeServerMaps;
-	CookFlags |= bIterativeCooking ? IterateFlags : ECookInitializationFlags::None;
+	CookFlags |= bLegacyIterativeCooking ? LegacyIterativeFlags : ECookInitializationFlags::None;
 	CookFlags |= bSkipEditorContent ? ECookInitializationFlags::SkipEditorContent : ECookInitializationFlags::None;
 	CookFlags |= bUnversioned ? ECookInitializationFlags::Unversioned : ECookInitializationFlags::None;
 	CookFlags |= bCookEditorOptional ? ECookInitializationFlags::CookEditorOptional : ECookInitializationFlags::None;

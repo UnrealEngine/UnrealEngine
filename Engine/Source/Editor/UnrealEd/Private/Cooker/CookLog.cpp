@@ -198,7 +198,7 @@ void FLogHandler::FlushIncrementalCookLogs()
 
 void FLogHandler::ReplayLogsFromIncrementallySkipped(TConstArrayView<FReplicatedLogData> LogMessages)
 {
-	// Replays only come from MarkPackageIterativelySkipped, which happens only on the CookDirector, during
+	// Replays only come from MarkPackageIncrementallySkipped, which happens only on the CookDirector, during
 	// CookRequestCluster traversal. We rely on that, and do not report whether messages from CookWorkers
 	// came from a replay or an active log, we always assume they came from active logs. So we currently forbid
 	// replay on CookWorkers.

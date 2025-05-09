@@ -119,12 +119,12 @@ public:
 	void CreatePackageHash();
 
 	/**
-	 * If the package has iterative results from a previous cook that were not invalidated by dependency changes,
-	 * test whether they need to be invalidated now and clear the results if so. Only called in legacy iterative;
+	 * If the package has legacyiterative results from a previous cook that were not invalidated by dependency changes,
+	 * test whether they need to be invalidated now and clear the results if so. Only called in legacyiterative;
 	 * incremental cooks handle invalidation by querying the TargetDomainDigest during the RequestCluster.
 	 */
-	void IterativeCookValidateOrClear(FGenerationHelper& GeneratorHelper, const ITargetPlatform* TargetPlatform,
-		const FIoHash& PreviousHash, bool& bOutIterativelyUnmodified);
+	void LegacyIterativeCookValidateOrClear(FGenerationHelper& GeneratorHelper, const ITargetPlatform* TargetPlatform,
+		const FIoHash& PreviousHash, bool& bOutLegacyIterativeUnmodified);
 
 	TConstArrayView<FAssetDependency> GetDependencies() const;
 
@@ -156,11 +156,11 @@ private:
 	{
 		TOptional<FAssetPackageData> AssetPackageData;
 		bool bHasSaved : 1;
-		bool bIterativelySkipped : 1;
+		bool bIncrementallySkipped : 1;
 
 		FPlatformData();
-		bool IsIterativelySkipped() const;
-		void SetIterativelySkipped(bool bValue);
+		bool IsIncrementallySkipped() const;
+		void SetIncrementallySkipped(bool bValue);
 		bool HasSaved() const;
 		void SetHasSaved(FGenerationHelper& GenerationHelper, FCookGenerationInfo& Info,
 			const ITargetPlatform* TargetPlatform, bool bValue, FWorkerId SourceWorkerId);
@@ -314,7 +314,7 @@ public:
 	 * is finished.
 	 */
 	void StartOwnerSave();
-	/** Update state before we queue the generated packages, e.g. mark whether packages are iteratively skippable. */
+	/** Update state before we queue the generated packages, e.g. mark whether packages are incrementally skippable. */
 	void StartQueueGeneratedPackages(UCookOnTheFlyServer& COTFS);
 	/**
 	 * Mark that we have started queuing packages. Automatically called from StartQueueGeneratedPackages, but also
@@ -327,7 +327,7 @@ public:
 	/** Does not call Initialize. */
 	void EndQueueGeneratedPackagesOnDirector(UCookOnTheFlyServer& COTFS, FWorkerId SourceWorkerId);
 	/**
-	 * Called on Director when the RequestFence added from MarkForIterative or EndQueueGeneratedPackages has passed.
+	 * Called on Director when the RequestFence added from SetKeepForIncremental or EndQueueGeneratedPackages has passed.
 	 * Calls the proper followup events locally and on all Workers. Does not call Initialize.
 	 */
 	void OnRequestFencePassed(UCookOnTheFlyServer& COTFS);
@@ -393,7 +393,7 @@ public:
 	 * store them on this.
 	 */
 	void FetchExternalActorDependencies();
-	/** Iterative cook: store the list of generated packages from the last cook. Does not call Initialize. */
+	/** Incremental cook: store the list of generated packages from the last cook. Does not call Initialize. */
 	void SetPreviousGeneratedPackages(const ITargetPlatform* TargetPlatform, TMap<FName, FAssetPackageData>&& Packages);
 	/** Return the information set by SetPreviousGeneratedPackages if not yet cleared. Does not call Initialize. */
 	const TMap<FName, FAssetPackageData>& GetPreviousGeneratedPackages(const ITargetPlatform* TargetPlatform) const;
@@ -419,10 +419,10 @@ public:
 
 	// Self-references that keep this GenerationHelper in memory and referenced from the packages that use it until
 	// the self-references are cleared. These Set/Clear functions do not call initialize.
-	void SetKeepForIterative(const ITargetPlatform* TargetPlatform);
-	void SetKeepForIterativeAllPlatforms();
-	void ClearKeepForIterative(const ITargetPlatform* TargetPlatform);
-	void ClearKeepForIterativeAllPlatforms();
+	void SetKeepForIncremental(const ITargetPlatform* TargetPlatform);
+	void SetKeepForIncrementalAllPlatforms();
+	void ClearKeepForIncremental(const ITargetPlatform* TargetPlatform);
+	void ClearKeepForIncrementalAllPlatforms();
 	void SetKeepForQueueResults();
 	void ClearKeepForQueueResults();
 	bool IsWaitingForQueueResults() const;
@@ -472,10 +472,10 @@ public:
 		bool bOldDeferEvents = false;
 	};
 	/**
-	 * Called on the director when the generator or one of the generated packages was found to be iteratively skipped
+	 * Called on the director when the generator or one of the generated packages was found to be incrementally skipped
 	 * and marked already cooked in an incremental cook. Does not call Initialize.
 	 */
-	void MarkPackageIterativelySkipped(FPackageData& PackageData, const ITargetPlatform* TargetPlatform,
+	void MarkPackageIncrementallySkipped(FPackageData& PackageData, const ITargetPlatform* TargetPlatform,
 		bool bIncrementallySkipped);
 	/**
 	 * Called on the director and every CookWorker when all saves have been completed; this indicates that
@@ -540,12 +540,12 @@ private:
 	struct FPlatformData
 	{
 		TMap<FName, FAssetPackageData> PreviousGeneratedPackages;
-		TRefCountPtr<FGenerationHelper> ReferenceFromKeepForIterative;
+		TRefCountPtr<FGenerationHelper> ReferenceFromKeepForIncremental;
 		TRefCountPtr<FGenerationHelper> ReferenceFromKeepForGeneratorSave;
 		int32 NumSaved = 0;
 
-		void SetKeepForIterative(FGenerationHelper& GenerationHelper, const ITargetPlatform* TargetPlatform);
-		void ClearKeepForIterative(FGenerationHelper& GenerationHelper, const ITargetPlatform* TargetPlatform);
+		void SetKeepForIncremental(FGenerationHelper& GenerationHelper, const ITargetPlatform* TargetPlatform);
+		void ClearKeepForIncremental(FGenerationHelper& GenerationHelper, const ITargetPlatform* TargetPlatform);
 		void SetKeepForGeneratorSave(FGenerationHelper& GenerationHelper, const ITargetPlatform* TargetPlatform);
 		void ClearKeepForGeneratorSave(FGenerationHelper& GenerationHelper, const ITargetPlatform* TargetPlatform);
 	};
@@ -704,18 +704,18 @@ inline FString FCookGenerationInfo::GetPackageName() const
 }
 
 inline FCookGenerationInfo::FPlatformData::FPlatformData()
-	: bHasSaved(false), bIterativelySkipped(false)
+	: bHasSaved(false), bIncrementallySkipped(false)
 {
 }
 
-inline bool FCookGenerationInfo::FPlatformData::IsIterativelySkipped() const
+inline bool FCookGenerationInfo::FPlatformData::IsIncrementallySkipped() const
 {
-	return bIterativelySkipped;
+	return bIncrementallySkipped;
 }
 
-inline void FCookGenerationInfo::FPlatformData::SetIterativelySkipped(bool bValue)
+inline void FCookGenerationInfo::FPlatformData::SetIncrementallySkipped(bool bValue)
 {
-	bIterativelySkipped = bValue;
+	bIncrementallySkipped = bValue;
 }
 
 inline bool FCookGenerationInfo::FPlatformData::HasSaved() const
@@ -857,51 +857,51 @@ inline const TMap<FName, FAssetPackageData>& FGenerationHelper::GetPreviousGener
 	return FindCheckedPlatformData(TargetPlatform).PreviousGeneratedPackages;
 }
 
-inline void FGenerationHelper::FPlatformData::SetKeepForIterative(FGenerationHelper& GenerationHelper,
+inline void FGenerationHelper::FPlatformData::SetKeepForIncremental(FGenerationHelper& GenerationHelper,
 	const ITargetPlatform* TargetPlatform)
 {
-	if (!ReferenceFromKeepForIterative)
+	if (!ReferenceFromKeepForIncremental)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForIterative for platform %s."),
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SetKeepForIncremental for platform %s."),
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
-		ReferenceFromKeepForIterative = &GenerationHelper;
+		ReferenceFromKeepForIncremental = &GenerationHelper;
 	}
 }
 
-inline void FGenerationHelper::SetKeepForIterative(const ITargetPlatform* TargetPlatform)
+inline void FGenerationHelper::SetKeepForIncremental(const ITargetPlatform* TargetPlatform)
 {
-	FindCheckedPlatformData(TargetPlatform).SetKeepForIterative(*this, TargetPlatform);
+	FindCheckedPlatformData(TargetPlatform).SetKeepForIncremental(*this, TargetPlatform);
 }
 
-inline void FGenerationHelper::SetKeepForIterativeAllPlatforms()
+inline void FGenerationHelper::SetKeepForIncrementalAllPlatforms()
 {
 	for (TPair<const ITargetPlatform*, FPlatformData>& PlatformPair : PlatformDatas)
 	{
-		PlatformPair.Value.SetKeepForIterative(*this, PlatformPair.Key);
+		PlatformPair.Value.SetKeepForIncremental(*this, PlatformPair.Key);
 	}
 }
 
-inline void FGenerationHelper::FPlatformData::ClearKeepForIterative(FGenerationHelper& GenerationHelper,
+inline void FGenerationHelper::FPlatformData::ClearKeepForIncremental(FGenerationHelper& GenerationHelper,
 	const ITargetPlatform* TargetPlatform)
 {
-	if (ReferenceFromKeepForIterative)
+	if (ReferenceFromKeepForIncremental)
 	{
-		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForIterative for platform %s."),
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: ClearKeepForIncremental for platform %s."),
 			*WriteToString<256>(GenerationHelper.GetOwner().GetPackageName()), *TargetPlatform->PlatformName());
-		ReferenceFromKeepForIterative.SafeRelease();
+		ReferenceFromKeepForIncremental.SafeRelease();
 	}
 }
 
-inline void FGenerationHelper::ClearKeepForIterative(const ITargetPlatform* TargetPlatform)
+inline void FGenerationHelper::ClearKeepForIncremental(const ITargetPlatform* TargetPlatform)
 {
-	FindCheckedPlatformData(TargetPlatform).ClearKeepForIterative(*this, TargetPlatform);
+	FindCheckedPlatformData(TargetPlatform).ClearKeepForIncremental(*this, TargetPlatform);
 }
 
-inline void FGenerationHelper::ClearKeepForIterativeAllPlatforms()
+inline void FGenerationHelper::ClearKeepForIncrementalAllPlatforms()
 {
 	for (TPair<const ITargetPlatform*, FPlatformData>& PlatformPair : PlatformDatas)
 	{
-		PlatformPair.Value.ClearKeepForIterative(*this, PlatformPair.Key);
+		PlatformPair.Value.ClearKeepForIncremental(*this, PlatformPair.Key);
 	}
 }
 

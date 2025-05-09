@@ -92,7 +92,7 @@ namespace UE::Cook
 	CallbackMacro(TargetPlatformExtraPackagesToCook, true) \
 	CallbackMacro(ConsoleCommand, true) \
 	CallbackMacro(CookOnTheFly, true) \
-	CallbackMacro(IterativeCook, true) \
+	CallbackMacro(LegacyIterativeCook, true) \
 	CallbackMacro(PreviousAssetRegistry, true) \
 	CallbackMacro(RequestPackageFunction, true) \
 	CallbackMacro(Dependency, false) \
@@ -224,10 +224,15 @@ public:
 	 * Returns false if the cooker is doing a recook of all packages discovered in the session.
 	 * Returns false if not yet initialized, but it will be initialized whenever a session is in progress (GetSessionPlatforms
 	 * is non-empty).
-	 * When IsIterative is true, systems that write artifacts to the cook output should load/update/resave their
+	 * When IsIncremental is true, systems that write artifacts to the cook output should load/update/resave their
 	 * artifacts.
 	 */
-	virtual bool IsIterative() = 0;
+	virtual bool IsIncremental() = 0;
+	UE_DEPRECATED(5.6, "Use IsIncremental instead.")
+	bool IsIterative()
+	{
+		return IsIncremental();
+	}
 
 	/**
 	 * Returns the list of platforms that will be/are being/have been cooked for the current cook session. Returns

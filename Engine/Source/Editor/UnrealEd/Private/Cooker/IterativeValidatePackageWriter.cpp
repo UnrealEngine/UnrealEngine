@@ -17,17 +17,17 @@
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "Templates/UniquePtr.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogIterativeValidate, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogIncrementalValidate, Log, All);
 
-constexpr FStringView IterativeValidateFilename(TEXTVIEW("IterativeValidate.bin"));
+constexpr FStringView IncrementalValidateFilename(TEXTVIEW("IncrementalValidate.bin"));
 
-class FIterativeValidateMPCollector : public UE::Cook::IMPCollector
+class FIncrementalValidateMPCollector : public UE::Cook::IMPCollector
 {
 public:
-	FIterativeValidateMPCollector(FIterativeValidatePackageWriter* InOwner) : Owner(InOwner) {}
+	FIncrementalValidateMPCollector(FIncrementalValidatePackageWriter* InOwner) : Owner(InOwner) {}
 
 	virtual FGuid GetMessageType() const { return MessageType; }
-	virtual const TCHAR* GetDebugName() const { return TEXT("IterativeValidateMPCollector"); }
+	virtual const TCHAR* GetDebugName() const { return TEXT("IncrementalValidateMPCollector"); }
 
 	virtual void ServerTick(UE::Cook::FMPCollectorServerTickContext& Context) override;
 	virtual void ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context) override;
@@ -50,10 +50,10 @@ private:
 
 	bool TryWritePackageStatus(FCbWriter& Writer, FName PackageName);
 	void ReadAndSyncPackageStatus(FCbObjectView Message, FName PackageName);
-	FIterativeValidatePackageWriter* Owner;
+	FIncrementalValidatePackageWriter* Owner;
 };
 
-FCbWriter& operator<<(FCbWriter& Writer, const FIterativeValidatePackageWriter::FMessage& Message)
+FCbWriter& operator<<(FCbWriter& Writer, const FIncrementalValidatePackageWriter::FMessage& Message)
 {
 	Writer.BeginObject();
 	Writer << "Text" << Message.Text;
@@ -65,7 +65,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FIterativeValidatePackageWriter::
 	return Writer;
 }
 
-bool LoadFromCompactBinary(FCbFieldView Field, FIterativeValidatePackageWriter::FMessage& Message)
+bool LoadFromCompactBinary(FCbFieldView Field, FIncrementalValidatePackageWriter::FMessage& Message)
 {
 	bool bOk = !Field.HasError();
 	if (bOk && LoadFromCompactBinary(Field["Text"], Message.Text))
@@ -79,37 +79,37 @@ bool LoadFromCompactBinary(FCbFieldView Field, FIterativeValidatePackageWriter::
 	}
 	if (!bOk)
 	{
-		Message = FIterativeValidatePackageWriter::FMessage();
+		Message = FIncrementalValidatePackageWriter::FMessage();
 	}
 	return bOk;
 }
 
-FCbWriter& operator<<(FCbWriter& Writer, FIterativeValidatePackageWriter::EPackageStatus Status)
+FCbWriter& operator<<(FCbWriter& Writer, FIncrementalValidatePackageWriter::EPackageStatus Status)
 {
 	Writer << (uint8)Status;
 	return Writer;
 }
 
-bool LoadFromCompactBinary(FCbFieldView Field, FIterativeValidatePackageWriter::EPackageStatus& Status)
+bool LoadFromCompactBinary(FCbFieldView Field, FIncrementalValidatePackageWriter::EPackageStatus& Status)
 {
-	uint8 StatusInteger = (uint8)FIterativeValidatePackageWriter::EPackageStatus::Count;
+	uint8 StatusInteger = (uint8)FIncrementalValidatePackageWriter::EPackageStatus::Count;
 	if (!LoadFromCompactBinary(Field, StatusInteger))
 	{
-		UE_LOG(LogIterativeValidate, Error, TEXT("Failed to deserialize package status."));
+		UE_LOG(LogIncrementalValidate, Error, TEXT("Failed to deserialize package status."));
 	}
-	else if (StatusInteger >= (uint8)FIterativeValidatePackageWriter::EPackageStatus::Count)
+	else if (StatusInteger >= (uint8)FIncrementalValidatePackageWriter::EPackageStatus::Count)
 	{
-		UE_LOG(LogIterativeValidate, Error, TEXT("Unexpected package status deserialized: %d"), StatusInteger);
+		UE_LOG(LogIncrementalValidate, Error, TEXT("Unexpected package status deserialized: %d"), StatusInteger);
 	}
 	else
 	{
-		Status = (FIterativeValidatePackageWriter::EPackageStatus)StatusInteger;
+		Status = (FIncrementalValidatePackageWriter::EPackageStatus)StatusInteger;
 		return true;
 	}
 	return false;
 }
 
-FArchive& operator<<(FArchive& Ar, FIterativeValidatePackageWriter::FPackageStatusInfo& Info)
+FArchive& operator<<(FArchive& Ar, FIncrementalValidatePackageWriter::FPackageStatusInfo& Info)
 {
 	Ar << Info.Status;
 	bool bHasAssetClass = Info.AssetClass.IsValid();
@@ -121,7 +121,7 @@ FArchive& operator<<(FArchive& Ar, FIterativeValidatePackageWriter::FPackageStat
 	return Ar;
 }
 
-FCbWriter& operator<<(FCbWriter& Writer, const FIterativeValidatePackageWriter::FPackageStatusInfo& Info)
+FCbWriter& operator<<(FCbWriter& Writer, const FIncrementalValidatePackageWriter::FPackageStatusInfo& Info)
 {
 	Writer.BeginArray();
 	Writer << Info.Status;
@@ -133,7 +133,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FIterativeValidatePackageWriter::
 	return Writer;
 }
 
-bool LoadFromCompactBinary(FCbFieldView Field, FIterativeValidatePackageWriter::FPackageStatusInfo& Info)
+bool LoadFromCompactBinary(FCbFieldView Field, FIncrementalValidatePackageWriter::FPackageStatusInfo& Info)
 {
 	FCbArrayView ArrayField = Field.AsArrayView();
 	if (ArrayField.Num() < 1)
@@ -150,7 +150,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FIterativeValidatePackageWriter::
 	return bOk;
 }
 
-void FIterativeValidateMPCollector::ServerTick(UE::Cook::FMPCollectorServerTickContext& Context)
+void FIncrementalValidateMPCollector::ServerTick(UE::Cook::FMPCollectorServerTickContext& Context)
 {
 	static_assert(sizeof(EMessageSubtype) == sizeof(uint8));
 
@@ -166,7 +166,7 @@ void FIterativeValidateMPCollector::ServerTick(UE::Cook::FMPCollectorServerTickC
 	}
 }
 
-void FIterativeValidateMPCollector::ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context)
+void FIncrementalValidateMPCollector::ClientTickPackage(UE::Cook::FMPCollectorClientTickPackageContext& Context)
 {
 	static_assert(sizeof(EMessageSubtype) == sizeof(uint8));
 
@@ -189,7 +189,7 @@ void FIterativeValidateMPCollector::ClientTickPackage(UE::Cook::FMPCollectorClie
 	}
 }
 
-void FIterativeValidateMPCollector::ServerTickPackage(UE::Cook::FMPCollectorServerTickPackageContext& Context)
+void FIncrementalValidateMPCollector::ServerTickPackage(UE::Cook::FMPCollectorServerTickPackageContext& Context)
 {
 	static_assert(sizeof(EMessageSubtype) == sizeof(uint8));
 
@@ -212,7 +212,7 @@ void FIterativeValidateMPCollector::ServerTickPackage(UE::Cook::FMPCollectorServ
 	}
 }
 
-void FIterativeValidateMPCollector::ClientReceiveMessage(UE::Cook::FMPCollectorClientMessageContext& Context, FCbObjectView Message)
+void FIncrementalValidateMPCollector::ClientReceiveMessage(UE::Cook::FMPCollectorClientMessageContext& Context, FCbObjectView Message)
 {
 	uint8 MessageSubtypeAsInteger = (uint8)EMessageSubtype::Invalid;
 	if (LoadFromCompactBinary(Message["MessageSubtype"], MessageSubtypeAsInteger))
@@ -248,7 +248,7 @@ void FIterativeValidateMPCollector::ClientReceiveMessage(UE::Cook::FMPCollectorC
 	}
 }
 
-void FIterativeValidateMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context, FCbObjectView Message)
+void FIncrementalValidateMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorServerMessageContext& Context, FCbObjectView Message)
 {
 	uint8 MessageSubtypeAsInteger = (uint8)EMessageSubtype::Invalid;
 	if (LoadFromCompactBinary(Message["MessageSubtype"], MessageSubtypeAsInteger))
@@ -274,18 +274,18 @@ void FIterativeValidateMPCollector::ServerReceiveMessage(UE::Cook::FMPCollectorS
 	}
 }
 
-FGuid FIterativeValidateMPCollector::MessageType(TEXT("5E56C5D96F3B455E9452C15ADA601A71"));
+FGuid FIncrementalValidateMPCollector::MessageType(TEXT("5E56C5D96F3B455E9452C15ADA601A71"));
 
-bool FIterativeValidateMPCollector::TryWritePackageStatus(FCbWriter& Writer, FName PackageName)
+bool FIncrementalValidateMPCollector::TryWritePackageStatus(FCbWriter& Writer, FName PackageName)
 {
-	const FIterativeValidatePackageWriter::FPackageStatusInfo* PackageStatus
+	const FIncrementalValidatePackageWriter::FPackageStatusInfo* PackageStatus
 		= Owner->PackageStatusMap.Find(PackageName);
 
-	if (PackageStatus && PackageStatus->Status != FIterativeValidatePackageWriter::EPackageStatus::NotYetProcessed)
+	if (PackageStatus && PackageStatus->Status != FIncrementalValidatePackageWriter::EPackageStatus::NotYetProcessed)
 	{
 		Writer << "Status" << *PackageStatus;
 
-		const TArray<FIterativeValidatePackageWriter::FMessage>* Messages = Owner->PackageMessageMap.Find(PackageName);
+		const TArray<FIncrementalValidatePackageWriter::FMessage>* Messages = Owner->PackageMessageMap.Find(PackageName);
 		if (Messages != nullptr)
 		{
 			Writer << "MessageArray" << *Messages;
@@ -295,9 +295,9 @@ bool FIterativeValidateMPCollector::TryWritePackageStatus(FCbWriter& Writer, FNa
 	return false;
 }
 
-void FIterativeValidateMPCollector::ReadAndSyncPackageStatus(FCbObjectView Message, FName PackageName)
+void FIncrementalValidateMPCollector::ReadAndSyncPackageStatus(FCbObjectView Message, FName PackageName)
 {
-	FIterativeValidatePackageWriter::FPackageStatusInfo Info;
+	FIncrementalValidatePackageWriter::FPackageStatusInfo Info;
 	bool bOk = LoadFromCompactBinary(Message["Status"], Info);
 
 	if (bOk)
@@ -305,7 +305,7 @@ void FIterativeValidateMPCollector::ReadAndSyncPackageStatus(FCbObjectView Messa
 		Owner->PackageStatusMap.FindOrAdd(PackageName) = MoveTemp(Info);
 		if (Message.FindView("MessageArray").HasValue())
 		{
-			TArray<FIterativeValidatePackageWriter::FMessage>& MessageArray = Owner->PackageMessageMap.FindOrAdd(PackageName);
+			TArray<FIncrementalValidatePackageWriter::FMessage>& MessageArray = Owner->PackageMessageMap.FindOrAdd(PackageName);
 			bOk = LoadFromCompactBinary(Message["MessageArray"], MessageArray);
 		}
 	}
@@ -317,7 +317,7 @@ void FIterativeValidateMPCollector::ReadAndSyncPackageStatus(FCbObjectView Messa
 	}
 }
 
-FIterativeValidatePackageWriter::FIterativeValidatePackageWriter(UCookOnTheFlyServer& InCOTFS,
+FIncrementalValidatePackageWriter::FIncrementalValidatePackageWriter(UCookOnTheFlyServer& InCOTFS,
 	TUniquePtr<ICookedPackageWriter>&& InInner, EPhase InPhase, const FString& ResolvedMetadataPath,
 	UE::Cook::FDeterminismManager* InDeterminismManager)
 	: FDiffPackageWriter(MoveTemp(InInner), InDeterminismManager)
@@ -325,34 +325,25 @@ FIterativeValidatePackageWriter::FIterativeValidatePackageWriter(UCookOnTheFlySe
 	, COTFS(InCOTFS)
 	, Phase(InPhase)
 {
-	COTFS.RegisterCollector(new FIterativeValidateMPCollector(this));
+	COTFS.RegisterCollector(new FIncrementalValidateMPCollector(this));
 
 	Indent = FCString::Spc(FOutputDeviceHelper::FormatLogLine(ELogVerbosity::Warning,
-		LogIterativeValidate.GetCategoryName(), TEXT(""), GPrintLogTimes).Len());
+		LogIncrementalValidate.GetCategoryName(), TEXT(""), GPrintLogTimes).Len());
 
-	TArray<FString> IterativeValidatePackageIgnoreList;
-	GConfig->GetArray(TEXT("IterativeValidate"), TEXT("PackageIgnoreList"),
-		IterativeValidatePackageIgnoreList, GEditorIni);
-	TArray<FString> LegacyIterativeValidatePackageIgnoreList;
-	GConfig->GetArray(TEXT("TargetDomain"), TEXT("IterativeValidatePackageIgnoreList"),
-		LegacyIterativeValidatePackageIgnoreList, GEditorIni);
-	if (!LegacyIterativeValidatePackageIgnoreList.IsEmpty())
-	{
-		UE_LOG(LogIterativeValidate, Warning,
-			TEXT("Editor.ini:[TargetDomain]:IterativeValidatePackageIgnoreList is deprecated; use Editor.ini:[IterativeValidate]:PackageIgnoreList instead."));
-		IterativeValidatePackageIgnoreList.Append(LegacyIterativeValidatePackageIgnoreList);
-	}
-	PackageIgnoreList.Reserve(IterativeValidatePackageIgnoreList.Num());
-	for (const FString& PackageName : IterativeValidatePackageIgnoreList)
+	TArray<FString> IncrementalValidatePackageIgnoreList;
+	GConfig->GetArray(TEXT("IncrementalValidate"), TEXT("PackageIgnoreList"),
+		IncrementalValidatePackageIgnoreList, GEditorIni);
+	PackageIgnoreList.Reserve(IncrementalValidatePackageIgnoreList.Num());
+	for (const FString& PackageName : IncrementalValidatePackageIgnoreList)
 	{
 		PackageIgnoreList.Add(FName(FStringView(PackageName)));
 	}
 
 	LoggingSoftMaximum = -1;
-	GConfig->GetValue(TEXT("IterativeValidate"), TEXT("LoggingSoftMaximum"), LoggingSoftMaximum, GEditorIni);
+	GConfig->GetValue(TEXT("IncrementalValidate"), TEXT("LoggingSoftMaximum"), LoggingSoftMaximum, GEditorIni);
 }
 
-void FIterativeValidatePackageWriter::BeginPackage(const FBeginPackageInfo& Info)
+void FIncrementalValidatePackageWriter::BeginPackage(const FBeginPackageInfo& Info)
 {
 	bPackageFirstPass = true;
 	switch (Phase)
@@ -366,7 +357,7 @@ void FIterativeValidatePackageWriter::BeginPackage(const FBeginPackageInfo& Info
 		}
 		else
 		{
-			// Not iteratively skippable, so we expect it to change. No need to look for diffs, just save to disk.
+			// Not incrementally skippable, so we expect it to change. No need to look for diffs, just save to disk.
 			if (bReadOnly)
 			{
 				SaveAction = ESaveAction::IgnoreResults;
@@ -398,8 +389,8 @@ void FIterativeValidatePackageWriter::BeginPackage(const FBeginPackageInfo& Info
 			}
 			else
 			{
-				// This is an IterativeModified package. It was found during Phase1 to be modified and would in a
-				// normal iterative cook be resaved rather than iteratively skipped. Resave it as normal.
+				// This is an IncrementallyModified package. It was found during Phase1 to be modified and would in a
+				// normal incremental cook be resaved rather than incrementally skipped. Resave it as normal.
 				SaveAction = ESaveAction::SaveToInner;
 				Inner->BeginPackage(Info);
 			}
@@ -411,7 +402,7 @@ void FIterativeValidatePackageWriter::BeginPackage(const FBeginPackageInfo& Info
 	}
 }
 
-void FIterativeValidatePackageWriter::CommitPackage(FCommitPackageInfo&& Info)
+void FIncrementalValidatePackageWriter::CommitPackage(FCommitPackageInfo&& Info)
 {
 	switch (SaveAction)
 	{
@@ -429,7 +420,7 @@ void FIterativeValidatePackageWriter::CommitPackage(FCommitPackageInfo&& Info)
 	}
 }
 
-void FIterativeValidatePackageWriter::WritePackageData(const FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive,
+void FIncrementalValidatePackageWriter::WritePackageData(const FPackageInfo& Info, FLargeMemoryWriter& ExportsArchive,
 	const TArray<FFileRegion>& FileRegions)
 {
 	switch (SaveAction)
@@ -448,7 +439,7 @@ void FIterativeValidatePackageWriter::WritePackageData(const FPackageInfo& Info,
 	}
 }
 
-void FIterativeValidatePackageWriter::WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& BulkData,
+void FIncrementalValidatePackageWriter::WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& BulkData,
 	const TArray<FFileRegion>& FileRegions)
 {
 	switch (SaveAction)
@@ -467,7 +458,7 @@ void FIterativeValidatePackageWriter::WriteBulkData(const FBulkDataInfo& Info, c
 	}
 }
 
-void FIterativeValidatePackageWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const FIoBuffer& FileData)
+void FIncrementalValidatePackageWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const FIoBuffer& FileData)
 {
 	switch (SaveAction)
 	{
@@ -484,7 +475,7 @@ void FIterativeValidatePackageWriter::WriteAdditionalFile(const FAdditionalFileI
 		break;
 	}
 }
-void FIterativeValidatePackageWriter::WriteLinkerAdditionalData(const FLinkerAdditionalDataInfo& Info,
+void FIncrementalValidatePackageWriter::WriteLinkerAdditionalData(const FLinkerAdditionalDataInfo& Info,
 	 const FIoBuffer& Data, const TArray<FFileRegion>& FileRegions)
 {
 	switch (SaveAction)
@@ -503,7 +494,7 @@ void FIterativeValidatePackageWriter::WriteLinkerAdditionalData(const FLinkerAdd
 	}
 }
 
-void FIterativeValidatePackageWriter::WritePackageTrailer(const FPackageTrailerInfo& Info, const FIoBuffer& Data)
+void FIncrementalValidatePackageWriter::WritePackageTrailer(const FPackageTrailerInfo& Info, const FIoBuffer& Data)
 {
 	switch (SaveAction)
 	{
@@ -521,7 +512,7 @@ void FIterativeValidatePackageWriter::WritePackageTrailer(const FPackageTrailerI
 	}
 }
 
-int64 FIterativeValidatePackageWriter::GetExportsFooterSize()
+int64 FIncrementalValidatePackageWriter::GetExportsFooterSize()
 {
 	switch (SaveAction)
 	{
@@ -537,7 +528,7 @@ int64 FIterativeValidatePackageWriter::GetExportsFooterSize()
 	}
 }
 
-TUniquePtr<FLargeMemoryWriter> FIterativeValidatePackageWriter::CreateLinkerArchive(FName PackageName, UObject* Asset, uint16 MultiOutputIndex)
+TUniquePtr<FLargeMemoryWriter> FIncrementalValidatePackageWriter::CreateLinkerArchive(FName PackageName, UObject* Asset, uint16 MultiOutputIndex)
 {
 	if (Asset)
 	{
@@ -558,7 +549,7 @@ TUniquePtr<FLargeMemoryWriter> FIterativeValidatePackageWriter::CreateLinkerArch
 	}
 }
 
-TUniquePtr<FLargeMemoryWriter> FIterativeValidatePackageWriter::CreateLinkerExportsArchive(FName PackageName, UObject* Asset, uint16 MultiOutputIndex)
+TUniquePtr<FLargeMemoryWriter> FIncrementalValidatePackageWriter::CreateLinkerExportsArchive(FName PackageName, UObject* Asset, uint16 MultiOutputIndex)
 {
 	switch (SaveAction)
 	{
@@ -574,12 +565,12 @@ TUniquePtr<FLargeMemoryWriter> FIterativeValidatePackageWriter::CreateLinkerExpo
 	}
 }
 
-bool FIterativeValidatePackageWriter::IsPreSaveCompleted() const
+bool FIncrementalValidatePackageWriter::IsPreSaveCompleted() const
 {
 	return !bPackageFirstPass;
 }
 
-ICookedPackageWriter::FCookCapabilities FIterativeValidatePackageWriter::GetCookCapabilities() const
+ICookedPackageWriter::FCookCapabilities FIncrementalValidatePackageWriter::GetCookCapabilities() const
 {
 	FCookCapabilities Result = Super::GetCookCapabilities();
 	Result.bReadOnly = bReadOnly;
@@ -587,7 +578,7 @@ ICookedPackageWriter::FCookCapabilities FIterativeValidatePackageWriter::GetCook
 	return Result;
 }
 
-void FIterativeValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
+void FIncrementalValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 {
 	switch (Phase)
 	{
@@ -595,21 +586,21 @@ void FIterativeValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 		if (CookInfo.bFullBuild)
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Display,
-				TEXT("The cook is running non-iteratively. All packages are reported \"modified\" and will be resaved as in a normal cook."));
+				LogIncrementalValidate, Display,
+				TEXT("The cook is running non-incrementally. All packages are reported \"modified\" and will be resaved as in a normal cook."));
 			bReadOnly = false;
 		}
 		else
 		{
-			bReadOnly = !FParse::Param(FCommandLine::Get(), TEXT("iterativevalidateallowwrite"));
+			bReadOnly = !FParse::Param(FCommandLine::Get(), TEXT("IncrementalValidateAllowWrite"));
 		}
 		break;
 	case EPhase::Phase1:
 		if (CookInfo.bFullBuild)
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Display,
-				TEXT("The cook is running non-iteratively. All packages are reported \"modified\" and will be resaved during the final IterativeValidate phase."));
+				LogIncrementalValidate, Display,
+				TEXT("The cook is running non-incrementally. All packages are reported \"modified\" and will be resaved during the final IncrementalValidate phase."));
 		}
 		bReadOnly = false;
 		break;
@@ -617,8 +608,8 @@ void FIterativeValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 		if (CookInfo.bFullBuild)
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker, 
-				LogIterativeValidate, Display,
-				TEXT("The cook is running non-iteratively. Packages that were iteratively skipped and found valid will be resaved anyway."));
+				LogIncrementalValidate, Display,
+				TEXT("The cook is running non-incrementally. Packages that were incrementally skipped and found valid will be resaved anyway."));
 		}
 		bReadOnly = false;
 		break;
@@ -629,14 +620,14 @@ void FIterativeValidatePackageWriter::Initialize(const FCookInfo& CookInfo)
 	Super::Initialize(CookInfo);
 }
 
-void FIterativeValidatePackageWriter::UpdatePackageModificationStatus(FName PackageName, bool bIterativelyUnmodified,
-	bool& bInOutShouldIterativelySkip)
+void FIncrementalValidatePackageWriter::UpdatePackageModificationStatus(FName PackageName, bool bIncrementallyUnmodified,
+	bool& bInOutShouldIncrementallySkip)
 {
 	// We need to not skip previously cooked generator packages, if they were modified and we're read only we still
 	// need to cook them so we can investigate their generated packages. Look up whether they were a generator in
 	// the previous cook results.
 	bool bKnownGenerator = false;
-	if (bIterativelyUnmodified)
+	if (bIncrementallyUnmodified)
 	{
 		// GenerationHelpers were created for previously cooked generators by UCOTFS::PopulateCookedPackages.
 		UE::Cook::FPackageData* PackageData = COTFS.PackageDatas->FindPackageDataByPackageName(PackageName);
@@ -653,26 +644,26 @@ void FIterativeValidatePackageWriter::UpdatePackageModificationStatus(FName Pack
 	switch (Phase)
 	{
 	case EPhase::AllInOnePhase:		
-		// Save the input value for bIterativelyUnmodified, and report skippable for the modified if possible
-		if (bIterativelyUnmodified)
+		// Save the input value for bIncrementallyUnmodified, and report skippable for the modified if possible
+		if (bIncrementallyUnmodified)
 		{
 			SetPackageStatus(PackageName, EPackageStatus::DeclaredUnmodified_NotYetProcessed);
-			bInOutShouldIterativelySkip = false;
+			bInOutShouldIncrementallySkip = false;
 		}
 		else
 		{
 			SetPackageStatus(PackageName, EPackageStatus::DeclaredModified_WillNotVerify);
 			if (!bKnownGenerator && bReadOnly)
 			{
-				bInOutShouldIterativelySkip = true;
+				bInOutShouldIncrementallySkip = true;
 			}
 		}
 		break;
 	case EPhase::Phase1:
-		// Save the iteratively unmodified packages to verify their diffs. Skip the non-generator iteratively
+		// Save the incrementally unmodified packages to verify their diffs. Skip the non-generator incrementally
 		// modified packages. Do not skip generator packages; we need to save them to test their generated packages.
-		bInOutShouldIterativelySkip = !bIterativelyUnmodified && !bKnownGenerator;
-		if (!bIterativelyUnmodified)
+		bInOutShouldIncrementallySkip = !bIncrementallyUnmodified && !bKnownGenerator;
+		if (!bIncrementallyUnmodified)
 		{
 			SetPackageStatus(PackageName, EPackageStatus::DeclaredModified_WillNotVerify);
 		}
@@ -684,12 +675,12 @@ void FIterativeValidatePackageWriter::UpdatePackageModificationStatus(FName Pack
 	case EPhase::Phase2:
 	{
 		// Ignore the Unmodified flag from this cook phase. Skip the packages that were found to 
-		// be IterativeValidated from Phase1. Save the packages that phase1 found modified; this phase
-		// is responsible for getting those resaved. Reexecute save for the packages that were IterativeFailed
+		// be IncrementallyValidated from Phase1. Save the packages that phase1 found modified; this phase
+		// is responsible for getting those resaved. Reexecute save for the packages that were IncrementalFailed
 		// from phase1, so we can test whether they are indeterministic. Always save generators so we can
 		// test their generated packages.
 		EPackageStatus PackageStatus = GetPackageStatus(PackageName);
-		bInOutShouldIterativelySkip =
+		bInOutShouldIncrementallySkip =
 			(PackageStatus == EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified
 				|| PackageStatus == EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList)
 			&& !bKnownGenerator;
@@ -700,14 +691,14 @@ void FIterativeValidatePackageWriter::UpdatePackageModificationStatus(FName Pack
 		break;
 	}
 
-	bool bInnerIterativelyUnmodified = bInOutShouldIterativelySkip;
-	bool bInnerInOutShouldIterativelySkip = bInOutShouldIterativelySkip;
-	Inner->UpdatePackageModificationStatus(PackageName, bInnerIterativelyUnmodified, bInnerInOutShouldIterativelySkip);
-	checkf(bInnerInOutShouldIterativelySkip == bInnerIterativelyUnmodified,
-		TEXT("IterativeValidatePackageWriter is not supported with an Inner that modifies bInOutShouldIterativelySkip."));
+	bool bInnerIncrementallyUnmodified = bInOutShouldIncrementallySkip;
+	bool bInnerInOutShouldIncrementallySkip = bInOutShouldIncrementallySkip;
+	Inner->UpdatePackageModificationStatus(PackageName, bInnerIncrementallyUnmodified, bInnerInOutShouldIncrementallySkip);
+	checkf(bInnerInOutShouldIncrementallySkip == bInnerIncrementallyUnmodified,
+		TEXT("FIncrementalValidatePackageWriter is not supported with an Inner that modifies bInOutShouldIncrementallySkip."));
 }
 
-void FIterativeValidatePackageWriter::BeginCook(const FCookInfo& Info)
+void FIncrementalValidatePackageWriter::BeginCook(const FCookInfo& Info)
 {
 	switch (Phase)
 	{
@@ -715,31 +706,31 @@ void FIterativeValidatePackageWriter::BeginCook(const FCookInfo& Info)
 		if (bReadOnly)
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Display,
-				TEXT("-IterativeValidateAllowWrite not present, read-only mode. Running -diffonly on all packages that were found to be iteratively unmodified."));
+				LogIncrementalValidate, Display,
+				TEXT("-IncrementalValidateAllowWrite not present, read-only mode. Running -diffonly on all packages that were found to be incrementally unmodified."));
 		}
 		else
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Display,
-				TEXT("-IterativeValidateAllowWrite is present, writable mode. Resaving packages as in a normal cook, but also running -diffonly on all packages that were found to be iteratively unmodified."));
+				LogIncrementalValidate, Display,
+				TEXT("-IncrementalValidateAllowWrite is present, writable mode. Resaving packages as in a normal cook, but also running -diffonly on all packages that were found to be incrementally unmodified."));
 		}
 		if (Info.bFullBuild)
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Error,
-				TEXT("IterativeValidate was bypassed on this run; it is a full cook and all packages are marked iteratively modified."));
+				LogIncrementalValidate, Error,
+				TEXT("IncrementalValidate was bypassed on this run; it is a full cook and all packages are marked incrementally modified."));
 		}
 		break;
 	case EPhase::Phase1:
 		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-			LogIterativeValidate, Display,
-			TEXT("Phase1: running -diffonly and a resave on all packages discovered to be iteratively unmodified."));
+			LogIncrementalValidate, Display,
+			TEXT("Phase1: running -diffonly and a resave on all packages discovered to be incrementally unmodified."));
 		if (Info.bFullBuild)
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Error,
-				TEXT("IterativeValidate was bypassed on this run; it is a full cook and all packages are marked iteratively modified."));
+				LogIncrementalValidate, Error,
+				TEXT("IncrementalValidate was bypassed on this run; it is a full cook and all packages are marked incrementally modified."));
 		}
 		break;
 	case EPhase::Phase2:
@@ -747,12 +738,12 @@ void FIterativeValidatePackageWriter::BeginCook(const FCookInfo& Info)
 			Load();
 			FStatusCounts StatusCounts = CountPackagesByStatus();
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Display,
-				TEXT("Phase2: %d packages were found during Phase1 to be iteratively unmodified but had differences. "
-					"Running -diffonly on them again to check whether the differences are due to indeterminism or to IterativeFalsePositives."), 
+				LogIncrementalValidate, Display,
+				TEXT("Phase2: %d packages were found during Phase1 to be incrementally unmodified but had differences. "
+					"Running -diffonly on them again to check whether the differences are due to indeterminism or to FalsePositiveIncrementalSkips."), 
 					StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_IndeterminismOrFalsePositive]);
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Display,
+				LogIncrementalValidate, Display,
 				TEXT("%d packages were found during Phase1 to be modified or new and will be resaved."),
 				StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify]);
 			break;
@@ -764,7 +755,7 @@ void FIterativeValidatePackageWriter::BeginCook(const FCookInfo& Info)
 	Super::BeginCook(Info);
 }
 
-void FIterativeValidatePackageWriter::EndCook(const FCookInfo& Info)
+void FIncrementalValidatePackageWriter::EndCook(const FCookInfo& Info)
 {
 	Super::EndCook(Info);
 	FStatusCounts StatusCounts = CountPackagesByStatus();
@@ -777,14 +768,14 @@ void FIterativeValidatePackageWriter::EndCook(const FCookInfo& Info)
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList];
 		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-			LogIterativeValidate, Display,
-			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IterativeSkipFalsePositive: %d."),
+			LogIncrementalValidate, Display,
+			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IncrementalSkipFalsePositive: %d."),
 			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify], 
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList],
 			StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]);
-		FString Message = FString::Printf(TEXT("Packages Iteratively Skipped: %d: IterativeSkipFalsePositive: %d."),
+		FString Message = FString::Printf(TEXT("Packages Incrementally Skipped: %d: IncrementalSkipFalsePositive: %d."),
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]);
 		if (StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive] > 0)
@@ -824,20 +815,20 @@ void FIterativeValidatePackageWriter::EndCook(const FCookInfo& Info)
 				MessageWithDiagnostics << TEXT("\n\t...");
 			}
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Error, TEXT("%s"), *MessageWithDiagnostics);
+				LogIncrementalValidate, Error, TEXT("%s"), *MessageWithDiagnostics);
 		}
 		else if (StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList] > 0)
 		{
-			Message = FString::Printf(TEXT("Packages Iteratively Skipped: %d: IterativeSkipFalsePositive (Ignored): %d."),
+			Message = FString::Printf(TEXT("Packages Incrementally Skipped: %d: IncrementalSkipFalsePositive (Ignored): %d."),
 				DetectedUnmodified,
 				StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList]);
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Warning, TEXT("%s"), *Message);
+				LogIncrementalValidate, Warning, TEXT("%s"), *Message);
 		}
 		else
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Display, TEXT("%s"), *Message);
+				LogIncrementalValidate, Display, TEXT("%s"), *Message);
 		}
 		break;
 	}
@@ -847,8 +838,8 @@ void FIterativeValidatePackageWriter::EndCook(const FCookInfo& Info)
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_IndeterminismOrFalsePositive]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList];
 		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-			LogIterativeValidate, Display,
-			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IterativeSkipFalsePositiveOrIndeterminism: %d."),
+			LogIncrementalValidate, Display,
+			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. IncrementalSkipFalsePositiveOrIndeterminism: %d."),
 			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify],
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
@@ -865,8 +856,8 @@ void FIterativeValidatePackageWriter::EndCook(const FCookInfo& Info)
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]
 			+ StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList];
 		UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-			LogIterativeValidate, Display,
-			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. Indeterminism: %d. IterativeSkipFalsePositive: %d."),
+			LogIncrementalValidate, Display,
+			TEXT("Modified: %d. DetectedUnmodified: %d. ValidatedUnmodified: %d. Indeterminism: %d. IncrementalSkipFalsePositive: %d."),
 			StatusCounts[EPackageStatus::DeclaredModified_WillNotVerify],
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified]
@@ -874,26 +865,26 @@ void FIterativeValidatePackageWriter::EndCook(const FCookInfo& Info)
 			StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_Indeterminism],
 			StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]
 			);
-		FString Message = FString::Printf(TEXT("Packages Iteratively Skipped: %d: IterativeSkipFalsePositive: %d."),
+		FString Message = FString::Printf(TEXT("Packages Incrementally Skipped: %d: IncrementalSkipFalsePositive: %d."),
 			DetectedUnmodified,
 			StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]);
 		if (StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive] > 0)
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Error, TEXT("%s"), *Message);
+				LogIncrementalValidate, Error, TEXT("%s"), *Message);
 		}
 		else if (StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList] > 0)
 		{
-			Message = FString::Printf(TEXT("Packages Iteratively Skipped: %d: IterativeSkipFalsePositive (Ignored): %d."),
+			Message = FString::Printf(TEXT("Packages Incrementally Skipped: %d: IncrementalSkipFalsePositive (Ignored): %d."),
 				DetectedUnmodified,
 				StatusCounts[EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive]);
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Warning, TEXT("%s"), *Message);
+				LogIncrementalValidate, Warning, TEXT("%s"), *Message);
 		}
 		else
 		{
 			UE_CLOG(COTFS.GetCookMode() != ECookMode::CookWorker,
-				LogIterativeValidate, Display, TEXT("%s"), *Message);
+				LogIncrementalValidate, Display, TEXT("%s"), *Message);
 		}
 		break;
 	}
@@ -903,7 +894,7 @@ void FIterativeValidatePackageWriter::EndCook(const FCookInfo& Info)
 	}
 }
 
-void FIterativeValidatePackageWriter::UpdateSaveArguments(FSavePackageArgs& SaveArgs)
+void FIncrementalValidatePackageWriter::UpdateSaveArguments(FSavePackageArgs& SaveArgs)
 {
 	switch (SaveAction)
 	{
@@ -921,7 +912,7 @@ void FIterativeValidatePackageWriter::UpdateSaveArguments(FSavePackageArgs& Save
 	}
 }
 
-bool FIterativeValidatePackageWriter::IsAnotherSaveNeeded(FSavePackageResultStruct& PreviousResult, FSavePackageArgs& SaveArgs)
+bool FIncrementalValidatePackageWriter::IsAnotherSaveNeeded(FSavePackageResultStruct& PreviousResult, FSavePackageArgs& SaveArgs)
 {
 	bool bResult = IsAnotherSaveNeededInternal(PreviousResult, SaveArgs);
 	if (!bResult && COTFS.GetCookMode() != ECookMode::CookWorker)
@@ -932,12 +923,12 @@ bool FIterativeValidatePackageWriter::IsAnotherSaveNeeded(FSavePackageResultStru
 
 }
 
-bool FIterativeValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackageResultStruct& PreviousResult,
+bool FIncrementalValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackageResultStruct& PreviousResult,
 	FSavePackageArgs& SaveArgs)
 {
 	bPackageFirstPass = false;
 	checkf(!Inner->IsAnotherSaveNeeded(PreviousResult, SaveArgs),
-		TEXT("IterativeValidatePackageWriter does not support an Inner that needs multiple saves."));
+		TEXT("FIncrementalValidatePackageWriter does not support an Inner that needs multiple saves."));
 	if (PreviousResult == ESavePackageResult::Timeout)
 	{
 		return false;
@@ -1026,7 +1017,7 @@ bool FIterativeValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackageRe
 
 			if (!PackageIgnoreList.Contains(BeginInfo.PackageName))
 			{
-				// Mark that the iterative validation failed if it was not already marked by log or warning messages.
+				// Mark that the incremental validation failed if it was not already marked by log or warning messages.
 				// We need to record it for an indeterminism test
 				SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredUnmodified_FoundModified_IndeterminismOrFalsePositive);
 			}
@@ -1041,7 +1032,7 @@ bool FIterativeValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackageRe
 		{
 			// No differences found, so finish off the superclass's save during CommitPackage, without doing a
 			// SaveToInner pass
-			// Mark that the iterative validation passed
+			// Mark that the incremental validation passed
 			SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified);
 
 			TArray<FMessage> Messages;
@@ -1056,15 +1047,15 @@ bool FIterativeValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackageRe
 		else
 		{
 			// New packages need to be resaved in Phase2; for our purposes they are equivalent
-			// to a package that iteration detected as modified.
-			// Do not add an entry for it in our results for iterative packages, and do not resave it in this pass
+			// to a package that the IncrementalCook detected as modified.
+			// Do not add an entry for it in our results for incremental packages, and do not resave it in this pass
 			SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredModified_WillNotVerify);
 			return false;
 		}
 	case EPhase::Phase2:
-		LogIterativeDifferences();
+		LogIncrementalDifferences();
 		// No need to do the Super's second diff pass to find callstacks - just knowing whether differences exist is enough.
-		// No need to save package to disk; for these packages (packages found to be iteratively unmodified during
+		// No need to save package to disk; for these packages (packages found to be incrementally unmodified during
 		// Phase1) they were already resaved during Phase1
 		return false;
 	default:
@@ -1073,12 +1064,12 @@ bool FIterativeValidatePackageWriter::IsAnotherSaveNeededInternal(FSavePackageRe
 	}
 }
 
-void FIterativeValidatePackageWriter::OnDiffWriterMessage(ELogVerbosity::Type Verbosity, FStringView Message)
+void FIncrementalValidatePackageWriter::OnDiffWriterMessage(ELogVerbosity::Type Verbosity, FStringView Message)
 {
 	PackageMessageMap.FindOrAdd(BeginInfo.PackageName).Add(FMessage{ FString(Message), Verbosity });
 }
 
-void FIterativeValidatePackageWriter::MarkPackageCompletedOnDirector(FName PackageName,
+void FIncrementalValidatePackageWriter::MarkPackageCompletedOnDirector(FName PackageName,
 	UE::Cook::FWorkerId WorkerId)
 {
 	FPackageStatusInfo* Status = PackageStatusMap.Find(PackageName);
@@ -1104,7 +1095,7 @@ void FIterativeValidatePackageWriter::MarkPackageCompletedOnDirector(FName Packa
 	case EPhase::AllInOnePhase:
 		for (FMessage& Message : *Messages)
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogIterativeValidate.GetCategoryName(), Message.Verbosity,
+			FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate.GetCategoryName(), Message.Verbosity,
 				TEXT("%s"), *ResolveText(Message.Text));
 		}
 		break;
@@ -1118,17 +1109,17 @@ void FIterativeValidatePackageWriter::MarkPackageCompletedOnDirector(FName Packa
 	}
 }
 
-void FIterativeValidatePackageWriter::LogIterativeDifferences()
+void FIncrementalValidatePackageWriter::LogIncrementalDifferences()
 {
 	// This function is called during Phase2 for packages that had differences during Phase1.
 	// It is called immediately after first-pass package save that is run by our super class FDiffPackageWriter, which
 	// compared it against the version that was written to disk during Phase1. If there are differences
 	// now from Phase1, then this package has a determinism issue. We log that information at display rather
-	// than Warning because this cookmode only logs warnings for IterativeSkipFalsePositives.
+	// than Warning because this cookmode only logs warnings for IncrementalSkipFalsePositives.
 	bool bHasDeterminismIssue = bIsDifferent;
 	if (bHasDeterminismIssue)
 	{
-		UE_LOG(LogIterativeValidate, Display, TEXT("Could not validate %s because it has a non-deterministic save."),
+		UE_LOG(LogIncrementalValidate, Display, TEXT("Could not validate %s because it has a non-deterministic save."),
 			*BeginInfo.PackageName.ToString());
 		SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredUnmodified_FoundModified_Indeterminism);
 		return;
@@ -1136,52 +1127,52 @@ void FIterativeValidatePackageWriter::LogIterativeDifferences()
 
 	// Otherwise, no determinism issues, so the differences indicate a bug in Diff Package
 	SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive);
-	FMsg::Logf(__FILE__, __LINE__, LogIterativeValidate.GetCategoryName(), ELogVerbosity::Warning,
-		TEXT("IterativeSkipFalsePositive package %s."), *BeginInfo.PackageName.ToString());
+	FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate.GetCategoryName(), ELogVerbosity::Warning,
+		TEXT("IncrementalSkipFalsePositive package %s."), *BeginInfo.PackageName.ToString());
 	TArray<FMessage>& Messages = PackageMessageMap.FindOrAdd(BeginInfo.PackageName);
 	for (const FMessage& Message : Messages)
 	{
-		FMsg::Logf(__FILE__, __LINE__, LogIterativeValidate.GetCategoryName(), Message.Verbosity,
+		FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate.GetCategoryName(), Message.Verbosity,
 			TEXT("%s"), *ResolveText(Message.Text));
 	}
 }
 
-void FIterativeValidatePackageWriter::Save()
+void FIncrementalValidatePackageWriter::Save()
 {
-	FString IterativeValidatePath = GetIterativeValidatePath();
-	TUniquePtr<FArchive> DiskArchive(IFileManager::Get().CreateFileWriter(*IterativeValidatePath));
+	FString IncrementalValidatePath = GetIncrementalValidatePath();
+	TUniquePtr<FArchive> DiskArchive(IFileManager::Get().CreateFileWriter(*IncrementalValidatePath));
 
 	if (!DiskArchive)
 	{
-		UE_LOG(LogIterativeValidate, Error,
-			TEXT("Could not write to file %s. This file is needed to store results for the -IterativeValidate cook."),
-			*IterativeValidatePath);
+		UE_LOG(LogIncrementalValidate, Error,
+			TEXT("Could not write to file %s. This file is needed to store results for the -IncrementalValidate cook."),
+			*IncrementalValidatePath);
 		return;
 	}
 	FNameAsStringProxyArchive Ar(*DiskArchive);
 	Serialize(Ar);
 }
 
-void FIterativeValidatePackageWriter::Load()
+void FIncrementalValidatePackageWriter::Load()
 {
-	FString IterativeValidatePath = GetIterativeValidatePath();
-	TUniquePtr<FArchive> DiskArchive(IFileManager::Get().CreateFileReader(*IterativeValidatePath));
+	FString IncrementalValidatePath = GetIncrementalValidatePath();
+	TUniquePtr<FArchive> DiskArchive(IFileManager::Get().CreateFileReader(*IncrementalValidatePath));
 	if (!DiskArchive)
 	{
-		UE_LOG(LogIterativeValidate, Fatal,
-			TEXT("Could not load file %s. This file is required and should have been written by the -IterativeValidatePhase1 cook."),
-			*IterativeValidatePath);
+		UE_LOG(LogIncrementalValidate, Fatal,
+			TEXT("Could not load file %s. This file is required and should have been written by the -IncrementalValidatePhase1 cook."),
+			*IncrementalValidatePath);
 		return;
 	}
 	FNameAsStringProxyArchive Ar(*DiskArchive);
 	Serialize(Ar);
 	if (Ar.IsError())
 	{
-		UE_LOG(LogIterativeValidate, Fatal, TEXT("Corrupt file %s"), *IterativeValidatePath);
+		UE_LOG(LogIncrementalValidate, Fatal, TEXT("Corrupt file %s"), *IncrementalValidatePath);
 	}
 }
 
-void FIterativeValidatePackageWriter::Serialize(FArchive& Ar)
+void FIncrementalValidatePackageWriter::Serialize(FArchive& Ar)
 {
 	constexpr int32 LatestVersion = 0;
 	int32 Version = LatestVersion;
@@ -1195,7 +1186,7 @@ void FIterativeValidatePackageWriter::Serialize(FArchive& Ar)
 	Ar << PackageMessageMap;
 }
 
-FArchive& operator<<(FArchive& Ar, FIterativeValidatePackageWriter::FMessage& Message)
+FArchive& operator<<(FArchive& Ar, FIncrementalValidatePackageWriter::FMessage& Message)
 {
 	uint8 Verbosity = static_cast<uint8>(Message.Verbosity);
 	Ar << Verbosity << Message.Text;
@@ -1206,12 +1197,12 @@ FArchive& operator<<(FArchive& Ar, FIterativeValidatePackageWriter::FMessage& Me
 	return Ar;
 }
 
-FString FIterativeValidatePackageWriter::GetIterativeValidatePath() const
+FString FIncrementalValidatePackageWriter::GetIncrementalValidatePath() const
 {
-	return FPaths::Combine(MetadataPath, FString(IterativeValidateFilename));
+	return FPaths::Combine(MetadataPath, FString(IncrementalValidateFilename));
 }
 
-FIterativeValidatePackageWriter::EPackageStatus FIterativeValidatePackageWriter::GetPackageStatus(FName PackageName) const
+FIncrementalValidatePackageWriter::EPackageStatus FIncrementalValidatePackageWriter::GetPackageStatus(FName PackageName) const
 {
 	if (const FPackageStatusInfo* Info = PackageStatusMap.Find(PackageName))
 	{
@@ -1220,7 +1211,7 @@ FIterativeValidatePackageWriter::EPackageStatus FIterativeValidatePackageWriter:
 	return EPackageStatus::NotYetProcessed;
 }
 
-void FIterativeValidatePackageWriter::SetPackageStatus(FName PackageName, EPackageStatus NewStatus)
+void FIncrementalValidatePackageWriter::SetPackageStatus(FName PackageName, EPackageStatus NewStatus)
 {
 	FPackageStatusInfo& Info = PackageStatusMap.FindOrAdd(PackageName);
 	Info.Status = NewStatus;
@@ -1236,9 +1227,9 @@ void FIterativeValidatePackageWriter::SetPackageStatus(FName PackageName, EPacka
 	}
 }
 
-FIterativeValidatePackageWriter::FStatusCounts FIterativeValidatePackageWriter::CountPackagesByStatus()
+FIncrementalValidatePackageWriter::FStatusCounts FIncrementalValidatePackageWriter::CountPackagesByStatus()
 {
-	FIterativeValidatePackageWriter::FStatusCounts StatusCounts;
+	FIncrementalValidatePackageWriter::FStatusCounts StatusCounts;
 
 	for (const TPair<FName,FPackageStatusInfo>& Pair : PackageStatusMap)
 	{
@@ -1248,7 +1239,7 @@ FIterativeValidatePackageWriter::FStatusCounts FIterativeValidatePackageWriter::
 	return StatusCounts;
 }
 
-TMap<FTopLevelAssetPath, TArray<FName>> FIterativeValidatePackageWriter::GetClassStatusSummary(EPackageStatus PackageStatus)
+TMap<FTopLevelAssetPath, TArray<FName>> FIncrementalValidatePackageWriter::GetClassStatusSummary(EPackageStatus PackageStatus)
 {
 	TMap<FTopLevelAssetPath, TArray<FName>> Result;
 	for (const TPair<FTopLevelAssetPath, TMap<EPackageStatus, TArray<FName>>>& Pair : ClassStatusSummary)

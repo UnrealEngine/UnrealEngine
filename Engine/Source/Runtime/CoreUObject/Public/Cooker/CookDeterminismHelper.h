@@ -75,7 +75,7 @@ struct IDeterminismModifiedExportContext
 	virtual FString GetCompareText() = 0;
 
 	/**
-	 * Output function; add the given text to the -diffonly or -iterativevalidate log output for the modified
+	 * Output function; add the given text to the -diffonly or -incrementalvalidate log output for the modified
 	 * package.
 	 */
 	virtual void AppendLog(FStringView LogText) = 0;
@@ -114,7 +114,7 @@ struct IDeterminismModifiedPackageContext
 /**
  * Interface implemented by UObjects that want to store diagnostic data for comparison when
  * a package is found to contain indeterminism by a -diffonly cook or is found to have a
- * FalsePositiveIterativeSkip by a -iterativevalidate cook.
+ * FalsePositiveIncrementalSkip by a -incrementalvalidate cook.
  * 
  * DeterminismHelper objects are registered via FObjectPreSaveContext.RegisterDeterminismHelper
  * in the PreSave of a UObject.
@@ -132,7 +132,7 @@ public:
 
 	/**
 	 * Override this function to get a callback with the old and new values of the diagnostics
-	 * when a package is found to be modified by indeterminism or FalsePositiveIterativeSkip.
+	 * when a package is found to be modified by indeterminism or FalsePositiveIncrementalSkip.
 	 * The default implementation just prints out the old and new values of each diagnostic.
 	 */
 	virtual void OnPackageModified(IDeterminismModifiedExportContext& ExportContext)

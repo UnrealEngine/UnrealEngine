@@ -520,7 +520,7 @@ void FConfigAccessTrackingCollector::ServerReceiveMessage(UE::Cook::FMPCollector
 	if (RecordsField.HasError())
 	{
 		UE_LOG(LogCook, Error,
-			TEXT("Corrupt message received from CookWorker when replicating ConfigDependencies. IterativeFalseSkips may occur in next cook."));
+			TEXT("Corrupt message received from CookWorker when replicating ConfigDependencies. FalsePositiveIncrementalSkips may occur in next cook."));
 		return;
 	}
 	for (FCbFieldView RecordField : RecordsView)
@@ -543,7 +543,7 @@ void FConfigAccessTrackingCollector::ServerReceiveMessage(UE::Cook::FMPCollector
 		if (RecordIt.HasError())
 		{
 			UE_LOG(LogCook, Error,
-				TEXT("Corrupt message received from CookWorker when replicating ConfigDependencies. IterativeFalseSkips may occur in next cook."));
+				TEXT("Corrupt message received from CookWorker when replicating ConfigDependencies. FalsePositiveIncrementalSkips may occur in next cook."));
 			return;
 		}
 		Tracker.AddRecord(NAME_None, Record);

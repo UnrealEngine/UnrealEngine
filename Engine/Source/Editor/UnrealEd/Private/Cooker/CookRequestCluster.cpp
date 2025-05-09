@@ -106,23 +106,23 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 		bPreQueueBuildDefinitions = false;
 	}
 
-	bAllowIterativeResults = true;
+	bAllowIncrementalResults = true;
 	bool bFirst = true;
 	for (const ITargetPlatform* TargetPlatform : COTFS.PlatformManager->GetSessionPlatforms())
 	{
 		FPlatformData* PlatformData = COTFS.PlatformManager->GetPlatformData(TargetPlatform);
 		if (bFirst)
 		{
-			bAllowIterativeResults = PlatformData->bAllowIterativeResults;
+			bAllowIncrementalResults = PlatformData->bAllowIncrementalResults;
 			bFirst = false;
 		}
 		else
 		{
-			if (PlatformData->bAllowIterativeResults != bAllowIterativeResults)
+			if (PlatformData->bAllowIncrementalResults != bAllowIncrementalResults)
 			{
 				UE_LOG(LogCook, Warning,
 					TEXT("Full build is requested for some platforms but not others, but this is not supported. All platforms will be built full."));
-				bAllowIterativeResults = false;
+				bAllowIncrementalResults = false;
 			}
 		}
 	}
@@ -1169,7 +1169,7 @@ void FRequestCluster::FGraphSearch::ResolveTransitiveBuildDependencyCycle()
 	// dependency pointing outside the cycle might be either a transitive build dependency on a package outside of the
 	// cycle or a direct dependency).
 
-	// Using this definition, we can resolve as not iteratively modified, with no further calculation needed, all
+	// Using this definition, we can resolve as not incrementally modified, with no further calculation needed, all
 	// elements in the PendingTransitiveBuildDependencyVertices graph, when we run out of direct dependency work to do.
 	// Proof:
 
@@ -1193,22 +1193,22 @@ void FRequestCluster::FGraphSearch::ResolveTransitiveBuildDependencyCycle()
 		}
 		for (FQueryPlatformData& PlatformData : GetPlatformDataArray(*CycleVert))
 		{
-			if (PlatformData.bIterativelyUnmodifiedRequested || PlatformData.bExploreRequested)
+			if (PlatformData.bIncrementallyUnmodifiedRequested || PlatformData.bExploreRequested)
 			{
 				PlatformData.bTransitiveBuildDependenciesResolvedAsNotModified = true;
 			}
 		}
-		// We can also empty the IterativelyModifiedListeners since any remaining listeners must be in
+		// We can also empty the IncrementallyModifiedListeners since any remaining listeners must be in
 		// PendingTransitiveBuildDependencyVertices. Emptying the list here avoids the expense of kicking
 		// for a second time each of the listeners.
-		CycleVert->GetIterativelyModifiedListeners().Empty();
+		CycleVert->GetIncrementallyModifiedListeners().Empty();
 		KickVertex(CycleVert);
 	}
 	check(FirstVertex); // This function should not be called if PendingTransitiveBuildDependencyVertices is empty.
 	PendingTransitiveBuildDependencyVertices.Empty();
 	UE_LOG(LogCook, Verbose,
 		TEXT("Cycle detected in the graph of transitive build dependencies.")
-		TEXT(" No vertices in the cycle are invalidated by their direct dependencies, so marking them all as iteratively skippable.")
+		TEXT(" No vertices in the cycle are invalidated by their direct dependencies, so marking them all as incrementally skippable.")
 		TEXT("\n\tVertex in the cycle: %s"),
 		*FirstVertex->GetPackageName().ToString());
 }
@@ -1376,8 +1376,8 @@ void FRequestCluster::FGraphSearch::VisitVertex(FVertexData& Vertex)
 		{
 			FQueryPlatformData& PlatformData = Vertex.GetPlatformData()[PlatformIndex];
 
-			// Add on the fetch (but not the explore) of bIterativelyUnmodifiedRequested platforms
-			if (PlatformData.bIterativelyUnmodifiedRequested)
+			// Add on the fetch (but not the explore) of bIncrementallyUnmodifiedRequested platforms
+			if (PlatformData.bIncrementallyUnmodifiedRequested)
 			{
 				ShouldFetchPlatforms[PlatformIndex] = true;
 			}
@@ -1456,7 +1456,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::Explore(FVertexData& I
 		return;
 	}
 
-	if (!TryCalculateIterativelyUnmodified())
+	if (!TryCalculateIncrementallyUnmodified())
 	{
 		// The vertex was added as a listener to the pending data it needs. Exit from explore
 		// for now and we will reenter it later when the data becomes available.
@@ -1464,13 +1464,13 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::Explore(FVertexData& I
 	}
 	if (PlatformsToExplore.IsEmpty())
 	{
-		// We had platforms we needed to test for iteratively unmodified (for e.g. TransitiveBuildDependencies), but
+		// We had platforms we needed to test for incrementally unmodified (for e.g. TransitiveBuildDependencies), but
 		// nothing to explore. No more work to do until/unless they become marked for explore later.
 		return;
 	}
 
 	CalculatePackageDataDependenciesPlatformAgnostic();
-	CalculateDependenciesAndIterativelySkippable();
+	CalculateDependenciesAndIncrementallySkippable();
 	QueueVisitsOfDependencies();
 	MarkExploreComplete();
 }
@@ -1514,9 +1514,9 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePlatformsToPr
 		{
 			continue;
 		}
-		bool bIterativelyUnmodifiedNeeded = !QueryPlatformData.bIterativelyUnmodified.IsSet();
+		bool bIncrementallyUnmodifiedNeeded = !QueryPlatformData.bIncrementallyUnmodified.IsSet();
 		bool bExploreNeeded = !QueryPlatformData.bExploreCompleted && QueryPlatformData.bExploreRequested;
-		if (!bIterativelyUnmodifiedNeeded && !bExploreNeeded)
+		if (!bIncrementallyUnmodifiedNeeded && !bExploreNeeded)
 		{
 			continue;
 		}
@@ -1539,7 +1539,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePlatformsToPr
 	}
 }
 
-bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativelyUnmodified()
+bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementallyUnmodified()
 {
 	using namespace UE::TargetDomain;
 
@@ -1576,7 +1576,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 		}
 
 		FQueryPlatformData& QueryPlatformData = Vertex->GetPlatformData()[PlatformIndex];
-		if (QueryPlatformData.bIterativelyUnmodified.IsSet())
+		if (QueryPlatformData.bIncrementallyUnmodified.IsSet())
 		{
 			continue;
 		}
@@ -1590,40 +1590,40 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 		{
 			if (!GenerationHelper)
 			{
-				// Generated packages for which we do not have the GenerationHelper available are not iteratively
+				// Generated packages for which we do not have the GenerationHelper available are not incrementally
 				// skippable.
-				SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
+				SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
 				continue;
 			}
 			check(ParentPackageData); // Set above in the IsGenerated && GenerationHelper case
-			// If a generator is marked iteratively unmodified, then by contract we are not required to test its
-			// generated packages; they are all marked iteratively unmodified as well
+			// If a generator is marked incrementally unmodified, then by contract we are not required to test its
+			// generated packages; they are all marked incrementally unmodified as well
 			const FPackagePlatformData* ParentPlatformData =
 				ParentPackageData->GetPlatformDatas().Find(TargetPlatform);
 			if (ParentPlatformData)
 			{
-				if (ParentPlatformData->IsIterativelyUnmodified())
+				if (ParentPlatformData->IsIncrementallyUnmodified())
 				{
-					SetIsIterativelyUnmodified(PlatformIndex, true, PackagePlatformData);
+					SetIncrementallyUnmodified(PlatformIndex, true, PackagePlatformData);
 					continue;
 				}
 			}
 		}
 		if (!Artifacts.HasKeyMatch(TargetPlatform, GenerationHelper.GetReference()))
 		{
-			SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
+			SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
 			continue;
 		}
 
-		// Generated packages of a generator that is not IterativelyEnabled are also not iteratively enabled, even
-		// if they would otherwise qualify for iterative on their own. e.g. if worlds are iteratively disallowed,
+		// Generated packages of a generator that is not incrementally enabled are also not incrementally enabled, even
+		// if they would otherwise qualify for incremental on their own. e.g. if worlds are incrementally disallowed,
 		// then streamingobject generated packages of the world are also disallowed.
-		FName PackageNameForIterativeTest = ParentPackageData ? ParentPackageData->GetPackageName() : PackageName;
-		bool bIsIterativeEnabled = IsIterativeEnabled(PackageNameForIterativeTest, Cluster.COTFS.bHybridIterativeAllowAllClasses);
+		FName PackageNameForIncrementalTest = ParentPackageData ? ParentPackageData->GetPackageName() : PackageName;
+		bool bIncrementalCookEnabled = IsIncrementalCookEnabled(PackageNameForIncrementalTest, Cluster.COTFS.bCookIncrementalAllowAllClasses);
 		
-		if (!bIsIterativeEnabled)
+		if (!bIncrementalCookEnabled)
 		{
-			SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
+			SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
 			continue;
 		}
 
@@ -1640,13 +1640,13 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 				{
 					// A build dependency on a non-existent package can occur e.g. if the package is in an
 					// unmounted plugin. If the package does not exist we count the transitivebuilddependency
-					// as not iteratively unmodified, the same as any package that is not cooked, so mark this
-					// package as not iteratively unmodified.
+					// as not incrementally unmodified, the same as any package that is not cooked, so mark this
+					// package as not incrementally unmodified.
 					// This is an unexpected data layout however, so log it as a warning.
 					UE_LOG(LogCook, Warning,
 						TEXT("TransitiveBuildDependency to non-existent package.")
 						TEXT(" Package %s has a transitive build dependency on package %s, which does not exist or is not mounted.")
-						TEXT(" Package %s will be marked as not iteratively skippable and will be recooked."),
+						TEXT(" Package %s will be marked as not incrementally skippable and will be recooked."),
 						*Vertex->GetPackageName().ToString(), *TransitiveBuildPackageName.ToString(),
 						*Vertex->GetPackageName().ToString());
 					bAnyTransitiveBuildDependencyIsModified = true;
@@ -1654,12 +1654,12 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 				}
 
 				FQueryPlatformData& TransitivePlatformData = TransitiveBuildVertex.GetPlatformData()[PlatformIndex];
-				if (!TransitivePlatformData.bIterativelyUnmodified.IsSet())
+				if (!TransitivePlatformData.bIncrementallyUnmodified.IsSet())
 				{
 					UnreadyTransitiveBuildVertices.Add(&TransitiveBuildVertex);
 					continue;
 				}
-				if (!TransitivePlatformData.bIterativelyUnmodified.GetValue())
+				if (!TransitivePlatformData.bIncrementallyUnmodified.GetValue())
 				{
 					bAnyTransitiveBuildDependencyIsModified = true;
 					break;
@@ -1668,12 +1668,12 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 
 			if (bAnyTransitiveBuildDependencyIsModified)
 			{
-				SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
+				SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
 				continue;
 			}
 			if (!UnreadyTransitiveBuildVertices.IsEmpty())
 			{
-				// Add this vertex as a listener to the TransitiveBuildVertices' TryCalculateIterativelyUnmodified
+				// Add this vertex as a listener to the TransitiveBuildVertices' TryCalculateIncrementallyUnmodified
 				for (FVertexData* TransitiveBuildVertex : UnreadyTransitiveBuildVertices)
 				{
 					FQueryPlatformData& TransitivePlatformData = TransitiveBuildVertex->GetPlatformData()[PlatformIndex];
@@ -1682,11 +1682,11 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 					// in the case of a cycle and prevent us from detecting the cycle.
 					if (!TransitivePlatformData.bSchedulerThreadFetchCompleted)
 					{
-						TransitivePlatformData.bIterativelyUnmodifiedRequested = true;
+						TransitivePlatformData.bIncrementallyUnmodifiedRequested = true;
 						GraphSearch.AddToVisitVertexQueue(*TransitiveBuildVertex);
 					}
-					// It's okay to add duplicates to IterativelyModifiedListeners; we remove them when broadcasting
-					TransitiveBuildVertex->GetIterativelyModifiedListeners().Add(this->Vertex);
+					// It's okay to add duplicates to IncrementallyModifiedListeners; we remove them when broadcasting
+					TransitiveBuildVertex->GetIncrementallyModifiedListeners().Add(this->Vertex);
 					Vertex->GetUnreadyDependencies().Add(TransitiveBuildVertex);
 				}
 
@@ -1695,7 +1695,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 			}
 		}
 
-		SetIsIterativelyUnmodified(PlatformIndex, true, PackagePlatformData);
+		SetIncrementallyUnmodified(PlatformIndex, true, PackagePlatformData);
 	}
 
 	if (!bAllPlatformsAreReady)
@@ -1718,8 +1718,8 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 				continue;
 			}
 			FQueryPlatformData& QueryPlatformData = Vertex->GetPlatformData()[PlatformIndex];
-			check(QueryPlatformData.bIterativelyUnmodified.IsSet()); // Otherwise we early exited in !bAllPlatformsAreReady
-			bAllUnmodified &= *QueryPlatformData.bIterativelyUnmodified;
+			check(QueryPlatformData.bIncrementallyUnmodified.IsSet()); // Otherwise we early exited in !bAllPlatformsAreReady
+			bAllUnmodified &= *QueryPlatformData.bIncrementallyUnmodified;
 		}
 		if (!bAllUnmodified)
 		{
@@ -1732,17 +1732,17 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 				FFetchPlatformData& FetchPlatformData = GraphSearch.FetchPlatforms[PlatformIndex];
 				const ITargetPlatform* TargetPlatform = FetchPlatformData.Platform;
 				FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
-				SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
-				PackagePlatformData.SetIterativelyUnmodified(false);
+				SetIncrementallyUnmodified(PlatformIndex, false, PackagePlatformData);
+				PackagePlatformData.SetIncrementallyUnmodified(false);
 			}
 		}
 	}
 
 	Vertex->GetUnreadyDependencies().Empty(); // Already reset above, call empty to free the memory
-	TArray<FVertexData*>& Listeners = Vertex->GetIterativelyModifiedListeners();
+	TArray<FVertexData*>& Listeners = Vertex->GetIncrementallyModifiedListeners();
 	if (!Listeners.IsEmpty())
 	{
-		bool bIterativelyModified = false;
+		bool bIncrementallyModified = false;
 		for (int32 PlatformIndex = 0; PlatformIndex < LocalNumFetchPlatforms; ++PlatformIndex)
 		{
 			if (PlatformIndex == PlatformAgnosticPlatformIndex)
@@ -1750,9 +1750,9 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 				continue;
 			}
 			FQueryPlatformData& QueryPlatformData = Vertex->GetPlatformData()[PlatformIndex];
-			if (QueryPlatformData.bIterativelyUnmodified.IsSet() && !*QueryPlatformData.bIterativelyUnmodified)
+			if (QueryPlatformData.bIncrementallyUnmodified.IsSet() && !*QueryPlatformData.bIncrementallyUnmodified)
 			{
-				bIterativelyModified = true;
+				bIncrementallyModified = true;
 				break;
 			}
 		}
@@ -1766,7 +1766,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 			}
 
 			ListenerVertex->GetUnreadyDependencies().Remove(Vertex);
-			if (bIterativelyModified || ListenerVertex->GetUnreadyDependencies().IsEmpty())
+			if (bIncrementallyModified || ListenerVertex->GetUnreadyDependencies().IsEmpty())
 			{
 				ListenerVertex->SetWaitingOnUnreadyDependencies(false);
 				GraphSearch.KickVertex(ListenerVertex);
@@ -1828,7 +1828,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePackageDataDe
 	}
 }
 
-void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDependenciesAndIterativelySkippable()
+void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDependenciesAndIncrementallySkippable()
 {
 	using namespace UE::AssetRegistry;
 
@@ -1857,7 +1857,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDependenciesA
 			Cluster.AssetRegistry.GetDependencies(PackageName, CookerLoadingDependencies, EDependencyCategory::Package,
 				EDependencyQuery::Hard);
 
-			// ITERATIVECOOK_TODO: To improve cooker load performance, we should declare EDependencyQuery::Build
+			// INCREMENTALCOOK_TODO: To improve cooker load performance, we should declare EDependencyQuery::Build
 			// packages as packages that will be loaded during the cook, by adding them as edges for the
 			// CookerLoadingPlatformIndex platform.
 			// But we can't do that yet; in some important cases the build dependencies are declared by a class but not
@@ -2138,9 +2138,9 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 
 	if (Cluster.IsIncrementalCook())
 	{
-		check(QueryPlatformData.bIterativelyUnmodified.IsSet());
-		bool bIterativelyUnmodified = QueryPlatformData.bIterativelyUnmodified.GetValue();
-		if (bIterativelyUnmodified)
+		check(QueryPlatformData.bIncrementallyUnmodified.IsSet());
+		bool bIncrementallyUnmodified = QueryPlatformData.bIncrementallyUnmodified.GetValue();
+		if (bIncrementallyUnmodified)
 		{
 			// Queue runtime dependencies if we are exploring runtime dependencies, build definitions if
 			// we are queuing those, and always queue build dependencies
@@ -2166,7 +2166,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 				AddPlatformDependency(TransitivePackageName, PlatformIndex, EInstigator::BuildDependency);
 			}
 		}
-		bool bShouldIterativelySkip = bIterativelyUnmodified;
+		bool bShouldIncrementallySkip = bIncrementallyUnmodified;
 		ECookResult CookResult =
 			QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Success
 			? ECookResult::Succeeded : ECookResult::Failed;
@@ -2174,9 +2174,9 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 		{
 			// Recook packages with errors even if they have not changed, so that the error is not hidden from
 			// the output for the incremental cook.
-			bShouldIterativelySkip = false;
+			bShouldIncrementallySkip = false;
 
-			// ITERATIVECOOK_TODO: Need to mark a generator package as not iteratively skippable if any of its
+			// INCREMENTALCOOK_TODO: Need to mark a generator package as not incrementally skippable if any of its
 			// generated packages had errors. This will require waiting on the generated package results to be fetched,
 			// and will require care to avoid causing a softlock in the presence of a transitive build dependency
 			// cycle.
@@ -2186,52 +2186,52 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			// The package was previously committed only as a build dependency, with no attempt made to save its data
 			// because it was not marked reachable in the previous cook. But during this cook, it is marked reachable
 			// so we need to know the results of its save attempt. Therefore we need to cook it and it is not
-			// iteratively skippable.
-			bShouldIterativelySkip = false;
+			// incrementally skippable.
+			bShouldIncrementallySkip = false;
 		}
 
 		if (Cluster.TraversalMarkCookable())
 		{
-			PackageWriter->UpdatePackageModificationStatus(PackageName, bIterativelyUnmodified,
-				bShouldIterativelySkip);
+			PackageWriter->UpdatePackageModificationStatus(PackageName, bIncrementallyUnmodified,
+				bShouldIncrementallySkip);
 		}
 
 		TRefCountPtr<FGenerationHelper> ParentGenerationHelper;
 		if (PackageData->IsGenerated())
 		{
-			// If a GeneratorPackage is iteratively skipped, its generated packages must be iteratively skipped as well
+			// If a GeneratorPackage is incrementally skipped, its generated packages must be incrementally skipped as well
 			FPackageData* ParentPackage = Cluster.PackageDatas.FindPackageDataByPackageName(PackageData->GetParentGenerator());
 			if (ParentPackage)
 			{
 				ParentGenerationHelper = ParentPackage->GetGenerationHelper();
 				const FPackagePlatformData* ParentPlatformData = ParentPackage->GetPlatformDatas().Find(TargetPlatform);
-				if (ParentPlatformData && ParentPlatformData->IsIterativelySkipped())
+				if (ParentPlatformData && ParentPlatformData->IsIncrementallySkipped())
 				{
-					bShouldIterativelySkip = true;
+					bShouldIncrementallySkip = true;
 				}
 			}
 		}
-		if (bShouldIterativelySkip)
+		if (bShouldIncrementallySkip)
 		{
 			if (Cluster.TraversalMarkCookable())
 			{
 				// Call SetPlatformCooked instead of just PackagePlatformData.SetCookResults because we might also need
 				// to set OnFirstCookedPlatformAdded
 				PackageData->SetPlatformCooked(TargetPlatform, CookResult);
-				PackagePlatformData.SetIterativelySkipped(true);
+				PackagePlatformData.SetIncrementallySkipped(true);
 				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
 				{
-					GenerationHelper->MarkPackageIterativelySkipped(*PackageData, TargetPlatform,
+					GenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						true /* bIncrementallySkipped */);
 				}
 				if (ParentGenerationHelper)
 				{
-					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData, TargetPlatform,
+					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						true /* bIncrementallySkipped */);
 				}
 				if (CookResult == ECookResult::Succeeded && PlatformIndex == FirstSessionPlatformIndex)
 				{
-					COOK_STAT(++DetailedCookStats::NumPackagesIterativelySkipped);
+					COOK_STAT(++DetailedCookStats::NumPackagesIncrementallySkipped);
 				}
 				if ((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && !bReportedInstigator)
 				{
@@ -2265,12 +2265,12 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			{
 				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
 				{
-					GenerationHelper->MarkPackageIterativelySkipped(*PackageData, TargetPlatform,
+					GenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						false /* bIncrementallySkipped */);
 				}
 				if (ParentGenerationHelper)
 				{
-					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData, TargetPlatform,
+					ParentGenerationHelper->MarkPackageIncrementallySkipped(*PackageData, TargetPlatform,
 						false /* bIncrementallySkipped */);
 				}
 			}
@@ -2304,13 +2304,13 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 	}
 }
 
-void FRequestCluster::FGraphSearch::FExploreEdgesContext::SetIsIterativelyUnmodified(int32 PlatformIndex,
-	bool bIterativelyUnmodified, FPackagePlatformData& PackagePlatformData)
+void FRequestCluster::FGraphSearch::FExploreEdgesContext::SetIncrementallyUnmodified(int32 PlatformIndex,
+	bool bIncrementallyUnmodified, FPackagePlatformData& PackagePlatformData)
 {
-	Vertex->GetPlatformData()[PlatformIndex].bIterativelyUnmodified.Emplace(bIterativelyUnmodified);
-	if (bIterativelyUnmodified)
+	Vertex->GetPlatformData()[PlatformIndex].bIncrementallyUnmodified.Emplace(bIncrementallyUnmodified);
+	if (bIncrementallyUnmodified)
 	{
-		PackagePlatformData.SetIterativelyUnmodified(true);
+		PackagePlatformData.SetIncrementallyUnmodified(true);
 	}
 }
 
@@ -2626,7 +2626,7 @@ TMap<FPackageData*, TArray<FPackageData*>>& FRequestCluster::FGraphSearch::GetGr
 
 bool FRequestCluster::IsIncrementalCook() const
 {
-	return bAllowIterativeResults && COTFS.bHybridIterativeEnabled;
+	return bAllowIncrementalResults && COTFS.bCookIncremental;
 }
 
 void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,

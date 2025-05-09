@@ -503,8 +503,8 @@ namespace UE::Cook
 		void CopyFromLocal(const UCookOnTheFlyServer& COTFS);
 
 		FString CookShowInstigator;
-		bool bHybridIterativeEnabled = true;
-		bool bHybridIterativeAllowAllClasses = false;
+		bool bCookIncremental = true;
+		bool bCookIncrementalAllowAllClasses = false;
 		TArray<FName> NeverCookPackageList;
 		TFastPointerMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
 
@@ -686,23 +686,23 @@ struct FBeginCookContextPlatform
 	bool bFullBuild = false;
 	/**
 	 * If true, we will use results from the previous cook for the new cook, if present. If false, we will recook.
-	 * -diffonly is the expected case where bFullBuild=false but bAllowIterativeResults=false.
+	 * -diffonly is the expected case where bFullBuild=false but bAllowIncrementalResults=false.
 	 */
-	bool bAllowIterativeResults = true;
+	bool bAllowIncrementalResults = true;
 	/** If true, a cook has already been run in the current process and we still have results from it. */
 	bool bHasMemoryResults = false;
 	/** If true, we should delete the in-memory results from an earlier cook in the same process, if we have any. */
 	bool bClearMemoryResults = false;
 	/**
-	 * If true, we should load results that previous cooks left on disk into the current cook's results; this is one
-	 * way to cook iteratively.
+	 * If true, we should load results that previous cooks left on disk into the current cook's results; this is 
+	 * required for incremental cooks and is one way to cook with LegacyIterative cooks.
 	 */
 	bool bPopulateMemoryResultsFromDiskResults = false;
 	/**
-	 * If true we are cooking iteratively, from results in a shared build (e.g. from buildfarm) rather than from our
-	 * previous cook.
+	 * If true we are cooking with legacyiterative, from results in a shared build (e.g. from buildfarm) rather than
+	 * from our previous cook.
 	 */
-	bool bIterateSharedBuild = false;
+	bool bLegacyIterativeSharedBuild = false;
 	/**
 	 * If true we are a CookWorker, and we are working on a Sandbox directory that has already been populated by a
 	 * remote Director process.
@@ -739,7 +739,7 @@ struct FBeginCookContextForWorkerPlatform
 	const ITargetPlatform* TargetPlatform = nullptr;
 	/**
 	 * If true, we are deleting all old results from disk and rebuilding every package. If false, we are building
-	 * iteratively.
+	 * incrementally.
 	 */
 	bool bFullBuild = false;
 };

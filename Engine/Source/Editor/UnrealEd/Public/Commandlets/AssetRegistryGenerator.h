@@ -75,11 +75,14 @@ public:
 		bool bRecurseModifications;
 		/** if true, modified script / c++ packages are recursed, if false only asset references are recursed */
 		bool bRecurseScriptModifications;
-		/** If true, use the AllowList and DenyList for classes on a package's used classes to decide whether the package is iterable. */
-		bool bIterativeUseClassFilters;
+		/**
+		 * If true, use the AllowList and DenyList for classes on a package's used classes to decide in
+		 * legacyiterative cooks whether the package can be skipped if unmodified.
+		 */
+		bool bLegacyIterativeUseClassFilters;
 	};
 
-	/** Info about a GeneratorPackage (see ICookPackageSplitter) loaded from previous iterative cooks. */
+	/** Info about a GeneratorPackage (see ICookPackageSplitter) loaded from previous incremental cooks. */
 	struct FGeneratorPackageInfo
 	{
 		TMap<FName, FAssetPackageData> Generated;
@@ -125,7 +128,7 @@ public:
 		TMap<FName, FGeneratorPackageInfo> GeneratorPackages;
 	};
 
-	/** Sets asset registry from a previous run that is used for iterative cooking. */
+	/** Sets asset registry from a previous run that is used for incremental cooking. */
 	void SetPreviousAssetRegistry(TUniquePtr<FAssetRegistryState>&& PreviousState);
 
 	/**

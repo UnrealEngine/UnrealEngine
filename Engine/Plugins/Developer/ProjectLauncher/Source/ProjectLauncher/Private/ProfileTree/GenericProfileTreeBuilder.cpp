@@ -975,7 +975,8 @@ namespace ProjectLauncher
 	void FGenericProfileTreeBuilder::SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode )
 	{
 		Profile->SetIncrementalCookMode(Mode);
-		Profile->SetUnversionedCooking(Mode != ELauncherProfileIncrementalCookMode::ModifiedOnly); // should always use unversioned, except the legacy -iterativecook because it does not handle invalidation due to c++ changes.
+		// should always use unversioned, except the LegacyIterative cook (-iterate commandline argument) because it does not handle invalidation due to c++ changes.
+		Profile->SetUnversionedCooking(Mode != ELauncherProfileIncrementalCookMode::ModifiedOnly);
 		OnPropertyChanged();
 	}
 

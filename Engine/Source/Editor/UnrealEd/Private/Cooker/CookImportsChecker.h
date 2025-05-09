@@ -243,7 +243,7 @@ private:
 	/** The graph of dependencies between nodes. */
 	TMultiMap<FEDLNodeID, FEDLNodeID> NodePrereqs;
 	/**
-	 * Packages that were cooked iteratively and therefore have an unknown set of exports.
+	 * Packages that were cooked with LegacyIterative and therefore have an unknown set of exports.
 	 * We suppress warnings for exports missing from these packages.
 	 */
 	TSet<FName> PackagesWithUnknownExports;

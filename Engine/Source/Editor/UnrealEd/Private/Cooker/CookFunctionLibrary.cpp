@@ -186,7 +186,7 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 	// BeginCacheForCookedPlatformData(); // Call once on each object
 	// IsCachedCookedPlatformDataLoaded(); // Call on each object until it returns true
 
-	// We'll need to support this if we want to support cook diffing or iterative validate, 
+	// We'll need to support this if we want to support cook diffing or incrementalvalidate, 
 	// but for now it's not needed:
 	// SaveContext.PackageWriter->UpdateSaveArguments(SaveArgs);
 	

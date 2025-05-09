@@ -5766,7 +5766,7 @@ static void InitializeConfigRemap()
 #if UE_WITH_CONFIG_TRACKING 
 	// Do not report reads of ConfigRemap. The values inside of ConfigRemap permanently affect the operation of
 	// ConfigFiles for the rest of the process lifetime, and we cannot handle rereading it for access tracking.
-	// TODO: For iterative cooks, we should instead hash RemapFile.ini and add it to a key that invalidates all packages.
+	// TODO: For incremental cooks, we should instead hash RemapFile.ini and add it to a key that invalidates all packages.
 	RemapFile.SuppressReporting();
 #endif
 	

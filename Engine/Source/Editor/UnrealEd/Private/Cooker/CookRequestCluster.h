@@ -138,9 +138,9 @@ private:
 		bool bSchedulerThreadFetchCompleted = false;
 		bool bExploreRequested = false;
 		bool bExploreCompleted = false;
-		bool bIterativelyUnmodifiedRequested = false;
+		bool bIncrementallyUnmodifiedRequested = false;
 		bool bTransitiveBuildDependenciesResolvedAsNotModified = false;
-		TOptional<bool> bIterativelyUnmodified;
+		TOptional<bool> bIncrementallyUnmodified;
 	private:
 		std::atomic<EAsyncQueryStatus> AsyncQueryStatus;
 	};
@@ -175,7 +175,7 @@ private:
 
 
 		FPackageData* GetPackageData() const;
-		TArray<FVertexData*>& GetIterativelyModifiedListeners();
+		TArray<FVertexData*>& GetIncrementallyModifiedListeners();
 		TSet<FVertexData*> GetUnreadyDependencies();
 
 		/**
@@ -230,7 +230,7 @@ private:
 
 		// Data that is read/write from the process thread only
 
-		TArray<FVertexData*> IterativelyModifiedListeners;
+		TArray<FVertexData*> IncrementallyModifiedListeners;
 		TSet<FVertexData*> UnreadyDependencies;
 		UE::Cook::FPackageData* PackageData = nullptr;
 		ESuppressCookReason SuppressCookReason = ESuppressCookReason::NotSuppressed;
@@ -382,9 +382,9 @@ private:
 		private:
 			void Initialize(FVertexData& InVertex);
 			void CalculatePlatformsToProcess();
-			bool TryCalculateIterativelyUnmodified();
+			bool TryCalculateIncrementallyUnmodified();
 			void CalculatePackageDataDependenciesPlatformAgnostic();
-			void CalculateDependenciesAndIterativelySkippable();
+			void CalculateDependenciesAndIncrementallySkippable();
 			void QueueVisitsOfDependencies();
 			void MarkExploreComplete();
 
@@ -395,7 +395,7 @@ private:
 				FIncrementalCookAttachments& PlatformAttachments, bool bExploreDependencies);
 			void ProcessPlatformDiscoveredDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform);
 
-			void SetIsIterativelyUnmodified(int32 PlatformIndex, bool bIterativelyUnmodified,
+			void SetIncrementallyUnmodified(int32 PlatformIndex, bool bIncrementallyUnmodified,
 				FPackagePlatformData& PackagePlatformData);
 
 		private:
@@ -512,7 +512,7 @@ private:
 	 */
 	bool TraversalExploreRuntimeDependencies();
 	/**
-	 * TraversalTier property: True if we need to test packages for iteratively skippable, false if we don't.
+	 * TraversalTier property: True if we need to test packages for incrementally skippable, false if we don't.
 	 */
 	bool TraversalExploreIncremental();
 	/**
@@ -554,7 +554,7 @@ private:
 	bool bPackageNamesComplete = false;
 	bool bDependenciesComplete = false;
 	bool bStartAsyncComplete = false;
-	bool bAllowIterativeResults = false;
+	bool bAllowIncrementalResults = false;
 	bool bPreQueueBuildDefinitions = true;
 };
 
@@ -578,9 +578,9 @@ inline FPackageData* FRequestCluster::FVertexData::GetPackageData() const
 	return PackageData;
 }
 
-inline TArray<FRequestCluster::FVertexData*>& FRequestCluster::FVertexData::GetIterativelyModifiedListeners()
+inline TArray<FRequestCluster::FVertexData*>& FRequestCluster::FVertexData::GetIncrementallyModifiedListeners()
 {
-	return IterativelyModifiedListeners;
+	return IncrementallyModifiedListeners;
 }
 
 inline TSet<FRequestCluster::FVertexData*> FRequestCluster::FVertexData::GetUnreadyDependencies()

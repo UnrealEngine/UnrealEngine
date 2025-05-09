@@ -30,7 +30,7 @@
 class FAssetRegistryGenerator;
 class FAsyncIODelete;
 class FDiffModeCookServerUtils;
-class FIterativeValidatePackageWriter;
+class FIncrementalValidatePackageWriter;
 class FLayeredCookArtifactReader;
 class FLooseFilesCookArtifactReader;
 class FReferenceCollector;
@@ -54,7 +54,8 @@ enum class ECookInitializationFlags
 {
 	None =										0x00000000, // No flags
 	//unused =									0x00000001, 
-	Iterative =									0x00000002, // use iterative cooking (previous cooks will not be cleaned unless detected out of date, experimental)
+	Iterative UE_DEPRECATED(5.6, "Use LegacyIterative instead") = 0x00000002,
+	LegacyIterative =							0x00000002, // use legacyiterative cooking (previous cooks will not be cleaned unless detected out of date, experimental)
 	SkipEditorContent =							0x00000004, // do not cook any content in the content\editor directory
 	Unversioned =								0x00000008, // save the cooked packages without a version number
 	AutoTick =									0x00000010, // enable ticking (only works in the editor)
@@ -69,8 +70,9 @@ enum class ECookInitializationFlags
 	TestCook =									0x00002000, // test the cooker garbage collection process and cooking (cooker will never end just keep testing).
 	//unused =									0x00004000,
 	LogDebugInfo =								0x00008000, // enables additional debug log information
-	IterateSharedBuild =						0x00010000, // iterate from a build in the SharedIterativeBuild directory 
-	IgnoreIniSettingsOutOfDate =				0x00020000, // if the inisettings say the cook is out of date keep using the previously cooked build
+	IterateSharedBuild UE_DEPRECATED(5.6, "Use LegacyIterativeSharedBuild instead") = 0x00010000,
+	LegacyIterativeSharedBuild =				0x00010000, // cook legacyiteratively from a build in the SharedIterativeBuild directory 
+	IgnoreIniSettingsOutOfDate =				0x00020000, // when using legacyiterative, if the inisettings say the cook is out of date keep using the previously cooked build. Not used in incremental cooks.
 	IgnoreScriptPackagesOutOfDate =				0x00040000, // for incremental cooking, ignore script package changes
 	//unused =									0x00080000,
 	CookEditorOptional =						0x00100000,	// enable producing the cooked output of optional editor packages that can be use in the editor when loading cooked data
@@ -457,7 +459,7 @@ private:
 	TSet<FName> ModifiedAssetFilenames;
 
 	//////////////////////////////////////////////////////////////////////////
-	// iterative ini settings checking
+	// legacyiterative ini settings checking
 
 	TArray<FString> ConfigSettingDenyList;
 
@@ -683,7 +685,7 @@ public:
 	UNREALED_API virtual FString GetDLCName() override;
 	UNREALED_API virtual UE::Cook::EProcessType GetProcessType() override;
 	UNREALED_API virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() override;
-	UNREALED_API virtual bool IsIterative() override;
+	UNREALED_API virtual bool IsIncremental() override;
 	UNREALED_API virtual TArray<const ITargetPlatform*> GetSessionPlatforms() override;
 	UNREALED_API virtual FString GetCookOutputFolder(const ITargetPlatform* TargetPlatform) override;
 	UNREALED_API virtual const TSet<IPlugin*>* GetEnabledPlugins(const ITargetPlatform* TargetPlatform) override;
@@ -1054,7 +1056,7 @@ private:
     
 	/**
 	 * Finishes collection of data that should be in the named code library (e.g. load data from previous
-	 * iterative cook)
+	 * incremental cook)
 	 */
 	void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name);
 
@@ -1150,12 +1152,12 @@ private:
 		UE::Cook::FPackageData* ReportingPackageData = nullptr);
 
 	/**
-	 * Read information about the previous cook from disk and set whether the current cook is iterative based on
+	 * Read information about the previous cook from disk and set whether the current cook is incremental based on
 	 * previous cook, config, and commandline.
 	 */
-	void LoadBeginCookIterativeFlags(FBeginCookContext& BeginContext);
+	void LoadBeginCookIncrementalFlags(FBeginCookContext& BeginContext);
 	/** const because it is not always calledand should avoid sideeffects */
-	void LoadBeginCookIterativeFlagsLocal(FBeginCookContext& BeginContext);
+	void LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& BeginContext);
 	/** Initialize the sandbox for a new cook session */
 	void BeginCookSandbox(FBeginCookContext& BeginContext);
 
@@ -1287,7 +1289,7 @@ private:
 
 	/**
 	 * Test the CurrentCookSettings against the previous cooksettings to decide if we have to wipe the
-	 * previous cook even when running iteratively.
+	 * previous cook even when running incrementally.
 	 */
 	bool ArePreviousCookSettingsCompatible(const TMap<FName, FString>& CurrentCookSettings,
 		const ITargetPlatform* TargetPlatform);
@@ -1396,7 +1398,7 @@ private:
 	/** Cook (save) a package and process the results */
 	void SaveCookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
 	void CommitUncookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
-	/** Helper for package saves using ExternalActors: record ExternalActors for iterative builds. */
+	/** Helper for package saves using ExternalActors: record ExternalActors for incremental builds. */
 	void RecordExternalActorDependencies(TConstArrayView<FName> ExternalActorDependencies);
 
 	/**
@@ -1471,7 +1473,7 @@ private:
 	UE::Cook::FCookSavePackageContext* CreateSaveContext(const ITargetPlatform* TargetPlatform);
 	/**
 	 * Delete files that exist for the package in the PackageWriter from a previous cook. Used when packages are
-	 * detected as invalidated for iterative cook after cook startup (e.g. generated packages).
+	 * detected as invalidated for incremental cook after cook startup (e.g. generated packages).
 	 */
 	void DeleteOutputForPackage(FName PackageName, const ITargetPlatform* TargetPlatform);
 
@@ -1558,10 +1560,10 @@ private:
 	bool bPreloadingEnabled = false;
 	/**
 	 * If enabled, we load/save TargetDomainKey hashes and use those to test whether packages have already been
-	 * cooked in hybrid-iterative builds.
+	 * cooked, in every cook. This can be disabled with commandline -forcerecook or by bumping the CookIncrementalVersion.
 	 */
-	bool bHybridIterativeEnabled = true;
-	bool bHybridIterativeAllowAllClasses = false;
+	bool bCookIncremental = true;
+	bool bCookIncrementalAllowAllClasses = false;
 	bool bHiddenDependenciesDebug = false;
 	bool bOnlyEditorOnlyDebug = false;
 	bool bHiddenDependenciesClassPathFilterListIsAllowList = true;
@@ -1592,12 +1594,15 @@ private:
 	 * objects created by PreSave
 	 */
 	bool bCallIsCachedOnSaveCreatedObjects = false;
-	/** Command-line parameter; if true then iterative cooks will not be invalidated by ini changes. */
-	bool bIterativeIgnoreIni = false;
-	/** Command-line parameter; if true then iterative cooks will not be invalidated by exe changes. */
-	bool bIterativeIgnoreExe = false;
-	/** Whether we should calculate the exe's hash; might be true even if bIterativeIgnoreExe is true. */
-	bool bIterativeCalculateExe = true;
+	/** Command-line parameter; if true then legacyiterative cooks will not be invalidated by ini changes. */
+	bool bLegacyIterativeIgnoreIni = false;
+	/** Command-line parameter; if true then legacyiterative cooks will not be invalidated by exe changes. */
+	bool bLegacyIterativeIgnoreExe = false;
+	/**
+	 * Whether we should calculate the exe's hash for LegacyIiterative; might be true even if
+	 * bLegacyIterativeIgnoreExe is true.
+	 */
+	bool bLegacyIterativeCalculateExe = true;
 	/**
 	 * When running as a shader server (-odsc) we avoid cooking packages; the cooker does not queue them and the game does not request them. 
 	 * This mode is used to respond to the shader requests and shares that implementation with cookonthefly.
@@ -1694,7 +1699,7 @@ private:
 	TUniquePtr<UE::Cook::FStallDetector> StallDetector;
 
 	friend FAssetRegistryGenerator;
-	friend FIterativeValidatePackageWriter;
+	friend FIncrementalValidatePackageWriter;
 	friend UE::Cook::FAssetRegistryMPCollector;
 	friend UE::Cook::FBeginCookConfigSettings;
 	friend UE::Cook::FCookDirector;

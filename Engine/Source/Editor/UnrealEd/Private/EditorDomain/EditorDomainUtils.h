@@ -136,8 +136,8 @@ void UtilsCookInitialize();
  */
 FStringView RemoveConfigComment(FStringView Line);
 
-/** Parse Editor.ini:[TargetDomain]:IterativeClassDenyList */
-TSet<FTopLevelAssetPath> ConstructTargetIterativeClassBlockList();
+/** Parse Editor.ini:[CookSettings]:IncrementalClassDenyList */
+TSet<FTopLevelAssetPath> ConstructTargetIncrementalClassBlockList();
 
 #if ENABLE_COOK_STATS
 namespace CookStats

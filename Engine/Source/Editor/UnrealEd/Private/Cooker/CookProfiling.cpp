@@ -249,14 +249,14 @@ namespace DetailedCookStats
 	int32 PeakSaveQueueSize = 0;
 	std::atomic<int32> NumDetectedLoads{ 0 };
 	int32 NumRequestedLoads = 0;
-	uint32 NumPackagesIterativelySkipped = 0;
+	uint32 NumPackagesIncrementallySkipped = 0;
 	FCookStatsManager::FAutoRegisterCallback RegisterCookOnTheFlyServerStats([](FCookStatsManager::AddStatFuncRef AddStat)
 		{
 			AddStat(TEXT("Package.Load"), FCookStatsManager::CreateKeyValueArray(
 				TEXT("NumRequestedLoads"), NumRequestedLoads,
 				TEXT("NumPackagesLoaded"), NumDetectedLoads.load(),
 				TEXT("NumInlineLoads"), NumDetectedLoads - NumRequestedLoads));
-			AddStat(TEXT("Package.Save"), FCookStatsManager::CreateKeyValueArray(TEXT("NumPackagesIterativelySkipped"), NumPackagesIterativelySkipped));
+			AddStat(TEXT("Package.Save"), FCookStatsManager::CreateKeyValueArray(TEXT("NumPackagesIncrementallySkipped"), NumPackagesIncrementallySkipped));
 			AddStat(TEXT("CookOnTheFlyServer"), FCookStatsManager::CreateKeyValueArray(
 				TEXT("PeakRequestQueueSize"), PeakRequestQueueSize,
 				TEXT("PeakLoadQueueSize"), PeakLoadQueueSize,

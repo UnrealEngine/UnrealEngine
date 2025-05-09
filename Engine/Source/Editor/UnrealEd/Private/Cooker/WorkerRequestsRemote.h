@@ -58,7 +58,7 @@ public:
 		UE::Cook::FInitializeConfigSettings& Settings) override;
 	virtual void GetBeginCookConfigSettings(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext,
 		UE::Cook::FBeginCookConfigSettings& Settings) override;
-	virtual void GetBeginCookIterativeFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext) override;
+	virtual void GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext) override;
 	virtual ECookMode::Type GetDirectorCookMode(UCookOnTheFlyServer& COTFS) override;
 
 	virtual void LogAllRequestedFiles() override;

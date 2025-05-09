@@ -160,7 +160,7 @@ public:
 		TArray<FAssetDependency> PackageDependencies;
 		/**
 		 * Hash of the data used to construct the generated package that is not covered by the dependencies.
-		 * Changes to this hash will cause invalidation of the package during iterative cooks.
+		 * Changes to this hash will cause invalidation of the package during incremental cooks.
 		 */
 		FBlake3Hash GenerationHash;
 		/* GetGenerateList must specify true if the package will be a map (.umap, contains a UWorld or ULevel), else false */

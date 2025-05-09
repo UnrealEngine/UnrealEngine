@@ -59,16 +59,19 @@ namespace Cook
 		*/
 		bool bIsSandboxInitialized = false;
 
-		/** Whether BeginCookSandbox specified a full, non-iterative build for this platform. */
+		/** Whether BeginCookSandbox specified a full, non-incremental build for this platform. */
 		bool bFullBuild = false;
 		/**
-		 * Whether BeginCookSandBox specied non-full, and is in an iterative mode that allows using previous results.
-		 * -diffonly is the expected case where bFullBuild=false but bAllowIterativeResults=false.
+		 * Whether BeginCookSandBox specied non-full, and is in an incremental mode that allows using previous results.
+		 * -diffonly is the expected case where bFullBuild=false but bAllowIncrementalResults=false.
 		 */
-		bool bAllowIterativeResults = true;
+		bool bAllowIncrementalResults = true;
 
-		/** If true we are cooking iteratively, from results in a shared build (e.g. from buildfarm) rather than from our previous cook. */
-		bool bIterateSharedBuild = false;
+		/**
+		 * If true we are cooking with legacyiterative, from results in a shared build (e.g. from buildfarm) rather
+		 * than from our previous cook.
+		 */
+		bool bLegacyIterativeSharedBuild = false;
 
 		/** If true we are a CookWorker, and we are working on a Sandbox directory that has already been populated by a remote Director process. */
 		bool bWorkerOnSharedSandbox = false;

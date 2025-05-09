@@ -175,7 +175,7 @@ void FLooseCookedPackageWriter::RegisterDeterminismHelper(UObject* SourceObject,
 
 void FLooseCookedPackageWriter::Initialize(const FCookInfo& Info)
 {
-	bIterateSharedBuild = Info.bIterateSharedBuild;
+	bLegacyIterativeSharedBuild = Info.bLegacyIterativeSharedBuild;
 	if (Info.bFullBuild && !Info.bWorkerOnSharedSandbox)
 	{
 		DeleteSandboxDirectory();
@@ -344,7 +344,7 @@ TUniquePtr<FAssetRegistryState> FLooseCookedPackageWriter::LoadPreviousAssetRegi
 {
 	// Report files from the shared build if the option is set
 	FString PreviousAssetRegistryFile;
-	if (bIterateSharedBuild)
+	if (bLegacyIterativeSharedBuild)
 	{
 		// clean the sandbox
 		DeleteSandboxDirectory();
@@ -368,9 +368,9 @@ TUniquePtr<FAssetRegistryState> FLooseCookedPackageWriter::LoadPreviousAssetRegi
 	TUniquePtr<FAssetRegistryState> PreviousState = MakeUnique<FAssetRegistryState>();
 	PreviousState->Load(*Reader);
 
-	// If we are iterating from a shared build the cooked files do not exist in the local cooked directory;
+	// If we are legacyiterative from a shared build the cooked files do not exist in the local cooked directory;
 	// we assume they are packaged in the pak file (which we don't want to extract to confirm) and keep them all.
-	if (!bIterateSharedBuild)
+	if (!bLegacyIterativeSharedBuild)
 	{
 		// For regular iteration, remove each SuccessfulSave cooked file from the PreviousState if it no longer exists
 		// in the cooked directory. Keep the FailedSave previous cook packages; we don't expect them to exist on disk.
@@ -506,7 +506,7 @@ void FLooseCookedPackageWriter::RemoveCookedPackagesByPackageName(TArrayView<con
 }
 
 void FLooseCookedPackageWriter::UpdatePackageModificationStatus(FName PackageName,
-	bool bIterativelyUnmodified, bool& bInOutShouldIterativelySkip)
+	bool bIncrementallyUnmodified, bool& bInOutShouldIncrementallySkip)
 {
 }
 

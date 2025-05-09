@@ -135,7 +135,7 @@ void FWorkerRequestsRemote::GetBeginCookConfigSettings(UCookOnTheFlyServer& COTF
 	Settings = CookWorkerClient.ConsumeBeginCookConfigSettings();
 }
 
-void FWorkerRequestsRemote::GetBeginCookIterativeFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext)
+void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& COTFS, FBeginCookContext& BeginContext)
 {
 	const FBeginCookContextForWorker& DirectorBeginContext = CookWorkerClient.GetBeginCookContext();
 
@@ -157,10 +157,10 @@ void FWorkerRequestsRemote::GetBeginCookIterativeFlags(UCookOnTheFlyServer& COTF
 		PlatformContext.bFullBuild = DirectorPlatformContext->bFullBuild;
 		PlatformContext.bClearMemoryResults = false; // Not needed on CookWorkerClients
 		PlatformContext.bPopulateMemoryResultsFromDiskResults = false; // Not needed on CookWorkerClients
-		PlatformContext.bIterateSharedBuild = false; // Not needed on CookWorkerClients
+		PlatformContext.bLegacyIterativeSharedBuild = false; // Not needed on CookWorkerClients
 		PlatformContext.bWorkerOnSharedSandbox = true;
 		PlatformData->bFullBuild = PlatformContext.bFullBuild;
-		PlatformData->bIterateSharedBuild = PlatformContext.bIterateSharedBuild;
+		PlatformData->bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
 		PlatformData->bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
 	}
 }

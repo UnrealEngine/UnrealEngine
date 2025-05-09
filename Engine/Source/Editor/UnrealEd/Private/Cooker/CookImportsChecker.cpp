@@ -701,7 +701,7 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 				if (Accumulator.PackagesWithUnknownExports.Contains(NodeData.GetPackageName(Accumulator)))
 				{
 					// The node is an object in a package that exists, but for which we do not know the exports
-					// because e.g. it was iteratively skipped in the current cook. Suppress warnings about it
+					// because e.g. it was skipped by LegacyIterative in the current cook. Suppress warnings about it
 					continue;
 				}
 

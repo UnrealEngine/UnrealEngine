@@ -82,7 +82,7 @@ public:
  * 
  * API Notes:
  * CookTag functions on this class add CookTags - tags that are added only when cooking and that are added to the
- * development AssetRegistry used for patches patches, DLC, and iterative cooking, but are removed from the runtime
+ * development AssetRegistry used for patches patches, DLC, and Incremental cooking, but are removed from the runtime
  * AssetRegistry passed into the game. CookTags can only be added when WantsCookTags() is true, calls in other Context
  * states are ignored. All tags added with the CookTags interface have "Cook_" prepended to their names prior to being
  * saved into the development to the asset registry.

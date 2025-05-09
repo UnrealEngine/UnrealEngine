@@ -26,7 +26,7 @@
 namespace UE::TargetDomain
 {
 
-bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses)
+bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses)
 {
 	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 	if (!AssetRegistry)

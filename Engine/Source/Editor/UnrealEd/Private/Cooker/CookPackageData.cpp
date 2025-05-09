@@ -59,8 +59,8 @@ static FAutoConsoleVariableRef CVarPollAsyncPeriod(
 // FPackageData
 FPackagePlatformData::FPackagePlatformData()
 	: Reachability((uint8)EReachability::None), ReachabilityVisitedByCluster((uint8)EReachability::None)
-	, bSaveTimedOut(0), bCookable(1), bExplorable(1), bExplorableOverride(0) , bIterativelyUnmodified(0)
-	, bIterativelySkipped(0), bRegisteredForCachedObjectsInOuter(0), bCommitted(0)
+	, bSaveTimedOut(0), bCookable(1), bExplorable(1), bExplorableOverride(0) , bIncrementallyUnmodified(0)
+	, bIncrementallySkipped(0), bRegisteredForCachedObjectsInOuter(0), bCommitted(0)
 	, CookResults((uint8)ECookResult::NotAttempted)
 {
 }
@@ -361,7 +361,7 @@ void FPackageData::ClearInProgressData(EStateChangeReason StateChangeReason)
 		TRefCountPtr<FGenerationHelper> KeepReferenced = GenerationHelper;
 		// ClearKeepForGeneratorSave is called when finishing the save state, but not when demoting out of the save
 		// state after a garbage collect. Call it here in case we cancel the save of the packagedata after demotion.
-		// The other self-references (iterative, queued packages) should persist even when the packagedata is not
+		// The other self-references (incremental, queued packages) should persist even when the packagedata is not
 		// in progress.
 		GenerationHelper->ClearKeepForGeneratorSaveAllPlatforms();
 	}
@@ -1716,7 +1716,7 @@ TRefCountPtr<UE::Cook::FGenerationHelper> FPackageData::TryCreateValidGeneration
 	{
 		if (!GenerationHelper->IsValid())
 		{
-			// The GenerationHelper is not valid; we can get here if it was created from iterative cook data but this
+			// The GenerationHelper is not valid; we can get here if it was created from incremental cook data but this
 			// package is no longer a generator after syncing. If it has any self-references, clear them so that it
 			// will delete and this non-generator package will set the usual GenerationHelper=nullptr value.
 			GenerationHelper->ClearSelfReferences(); // Might set GenerationHelper=nullptr

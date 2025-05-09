@@ -159,7 +159,7 @@ extern bool IsUnversioned;
 // Stats tracked through FAutoRegisterCallback
 extern std::atomic<int32> NumDetectedLoads;
 extern int32 NumRequestedLoads;
-extern uint32 NumPackagesIterativelySkipped;
+extern uint32 NumPackagesIncrementallySkipped;
 extern int32 PeakRequestQueueSize;
 extern int32 PeakLoadQueueSize;
 extern int32 PeakSaveQueueSize;

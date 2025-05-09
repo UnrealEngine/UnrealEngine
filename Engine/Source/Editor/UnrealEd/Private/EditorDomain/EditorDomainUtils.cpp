@@ -696,7 +696,7 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 		if (!ParentDigest)
 		{
 			UE_LOG(LogEditorDomain, Display,
-				TEXT("Parent class %s of class %s not found. Allow flags for editordomain and iterative cooking will be invalid."),
+				TEXT("Parent class %s of class %s not found. Allow flags for editordomain and incremental cooking will be invalid."),
 				*ParentClassPath.ToString(), *ClassPath.ToString());
 		}
 		else
@@ -711,7 +711,7 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 				if (ClassPath != FTopLevelAssetPath(TEXT("/Script/CoreUObject.MulticastInlineDelegateProperty")))
 				{
 					UE_LOG(LogEditorDomain, Display,
-						TEXT("Cycle detected in parents of class %s. Allow flags for editordomain and iterative cooking will be invalid."),
+						TEXT("Cycle detected in parents of class %s. Allow flags for editordomain and incremental cooking will be invalid."),
 						*ClassPath.ToString());
 				}
 			}
@@ -1062,11 +1062,11 @@ TMap<FName, EDomainUse> ConstructPackageNameBlockedUses()
 	return Result;
 }
 
-TSet<FTopLevelAssetPath> ConstructTargetIterativeClassBlockList()
+TSet<FTopLevelAssetPath> ConstructTargetIncrementalClassBlockList()
 {
 	TSet<FTopLevelAssetPath> Result;
 	TArray<FString> DenyListArray;
-	GConfig->GetArray(TEXT("TargetDomain"), TEXT("IterativeClassDenyList"), DenyListArray, GEditorIni);
+	GConfig->GetArray(TEXT("CookSettings"), TEXT("IncrementalClassDenyList"), DenyListArray, GEditorIni);
 	for (const FString& ClassPathString : DenyListArray)
 	{
 		FTopLevelAssetPath ClassPath(RemoveConfigComment(ClassPathString));
@@ -1081,7 +1081,7 @@ TSet<FTopLevelAssetPath> ConstructTargetIterativeClassBlockList()
 
 void ConstructTargetIterativeClassAllowList()
 {
-	TSet<FTopLevelAssetPath> BlockListClassPaths = ConstructTargetIterativeClassBlockList();
+	TSet<FTopLevelAssetPath> BlockListClassPaths = ConstructTargetIncrementalClassBlockList();
 
 	// AllowList elements implicitly allow all parent classes, so instead of consulting a list and propagating
 	// from parent classes every time we read a new class, we have to iterate the list for all classes up front and
@@ -1130,7 +1130,7 @@ void ConstructTargetIterativeClassAllowList()
 	};
 
 	TArray<FString> AllowListLeafNames;
-	GConfig->GetArray(TEXT("TargetDomain"), TEXT("IterativeClassAllowList"), AllowListLeafNames, GEditorIni);
+	GConfig->GetArray(TEXT("CookSettings"), TEXT("IncrementalClassAllowList"), AllowListLeafNames, GEditorIni);
 	TSet<UStruct*> AllowListClasses;
 	for (const FString& ClassPathString : AllowListLeafNames)
 	{
@@ -1161,7 +1161,7 @@ void ConstructTargetIterativeClassAllowList()
 
 	TDirectoryTree<EAllowCommand> ScriptPackageAllowPaths;
 	TArray<FString> ScriptPackageAllowListLines;
-	GConfig->GetArray(TEXT("TargetDomain"), TEXT("IterativeClassScriptPackageAllowList"), ScriptPackageAllowListLines, GEditorIni);
+	GConfig->GetArray(TEXT("CookSettings"), TEXT("IncrementalClassScriptPackageAllowList"), ScriptPackageAllowListLines, GEditorIni);
 	for (const FString& Line : ScriptPackageAllowListLines)
 	{
 		TArray<FStringView, TInlineAllocator<2>> Tokens;
@@ -1186,16 +1186,16 @@ void ConstructTargetIterativeClassAllowList()
 		}
 		if (Command == EAllowCommand::Invalid || ScriptPath.IsEmpty())
 		{
-			UE_LOG(LogEditorDomain, Error, TEXT("Invalid value for Editor.ini:[TargetDomain]:IterativeClassScriptPackageAllowList:")
+			UE_LOG(LogEditorDomain, Error, TEXT("Invalid value for Editor.ini:[CookSettings]:IncrementalClassScriptPackageAllowList:")
 				TEXT("\n\t%s")
-				TEXT("\n\tExpected form\n\t+IterativeClassScriptPackageAllowList=<Allow|Deny>,../../../Engine"),
+				TEXT("\n\tExpected form\n\t+IncrementalClassScriptPackageAllowList=<Allow|Deny>,../../../Engine"),
 				*Line);
 			continue;
 		}
 		ScriptPackageAllowPaths.FindOrAdd(ScriptPath) = Command;
 	}
 
-	// For every known /Script/ package, test whether it is allow-listed in IterativeClassScriptPackageAllowList,
+	// For every known /Script/ package, test whether it is allow-listed in IncrementalClassScriptPackageAllowList,
 	// and if so add all classes and structs in the package to AllowListClasses 
 	FModuleManager& ModuleManager = FModuleManager::Get();
 	IPluginManager& PluginManager = IPluginManager::Get();
@@ -1256,7 +1256,7 @@ void ConstructTargetIterativeClassAllowList()
 					// else not a module that can ever be found in the module manager; this can happen if the module is missing IMPLEMENT_MODULE
 					// e.g. CoreOnline
 					UE_LOG(LogEditorDomain, Verbose,
-						TEXT("Could not find module for script package %s. Packages with classes from this script package will not be iteratively skippable."),
+						TEXT("Could not find module for script package %s. Packages with classes from this script package will not be incrementally skippable."),
 						*PackageName);
 					continue;
 				}
@@ -1925,7 +1925,7 @@ bool TrySavePackage(UPackage* Package)
 			// Suggested debugging technique for this message: SetNextStatement back to beginning of the function,
 			// add a conditional breakpoint in FArchive::UsingCustomVersion with Key.A == 0x<FirstHexWordFromGuid>
 			UE_LOG(LogEditorDomain, Display, TEXT("Could not save %s to EditorDomain: It uses an unexpected custom version. ")
-				TEXT("Optimized loading and iterative cooking will be disabled for this package. ")
+				TEXT("Optimized loading and incremental cooking will be disabled for this package. ")
 				TEXT("Modify the classes/structs to call Ar.UsingCustomVersion(Guid) in Serialize or DeclareCustomVersions.%s"),
 				*Package->GetName(), VersionsText.ToString());
 			StorageResult = ESaveStorageResult::UnexpectedCustomVersion;

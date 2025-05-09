@@ -23,8 +23,8 @@ namespace UE::TargetDomain
 /** Call during Startup to initialize global data used by TargetDomain functions. */
 void CookInitialize();
 
-/** Return whether iterative cook is enabled for the given packagename, based on used-class allowlist/blocklist. */
-bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses);
+/** Return whether incremental cook is enabled for the given packagename, based on used-class allowlist/blocklist. */
+bool IsIncrementalCookEnabled(FName PackageName, bool bAllowAllClasses);
 
 /** Store extra information derived during save and used by the cooker for the given EditorDomain package. */
 void CommitEditorDomainCookAttachments(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments);
