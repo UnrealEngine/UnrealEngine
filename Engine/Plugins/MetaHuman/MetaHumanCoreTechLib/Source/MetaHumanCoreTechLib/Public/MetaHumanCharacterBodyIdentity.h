@@ -12,18 +12,18 @@ struct FMetaHumanRigEvaluatedState;
 UENUM(BlueprintType)
 enum class EBodyBlendOptions : uint8
 {
-	Skeleton UMETA(Tooltip="Blend skeleton proportions only"),
-	Shape UMETA(Tooltip="Blend shaping only, keeping skeleton fixed"),
-	Both UMETA(Tooltip="Blend both skeleton and shaping"),
+	Skeleton UMETA(Tooltip="Blends only skeletal proportions, enabling proportion changes without altering shaping"),
+	Shape UMETA(Tooltip="Blends only shaping, allowing adjustments without affecting skeletal proportions"),
+	Both UMETA(Tooltip="Blends both skeletal proportions and shaping simultaneously"),
 };
 
 
 UENUM(BlueprintType)
 enum class EMetaHumanCharacterBodyFitOptions : uint8
 {
-	FitFromMeshOnly,
-	FitFromMeshAndSkeleton,
-	FitFromMeshToFixedSkeleton
+	FitFromMeshOnly				UMETA(Tooltip="Uses mesh only from the DNA file"),
+	FitFromMeshAndSkeleton		UMETA(Tooltip="Uses mesh and core (animation) skeleton from the DNA file"),
+	FitFromMeshToFixedSkeleton	UMETA(Tooltip="Uses mesh from the DNA file and the core (animation) skeleton from the current MHC state")
 };
 
 class METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyIdentity

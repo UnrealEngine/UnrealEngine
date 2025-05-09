@@ -285,7 +285,7 @@ struct FImportBodyFromDNAParams
 {
 	GENERATED_BODY()
 
-	// Set to true to import the DNA and create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editable mesh
+	// When enabled, imports mesh, joints, RBF, and skin weights from the DNA file, resulting in a fixed, non-editable body type. Must be body only, using MetaHuman topology. Disabling this option allows for generating a parametric body type using mesh and, optionally, skeleton from DNA.
 	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
 	bool bImportWholeRig = true;
 

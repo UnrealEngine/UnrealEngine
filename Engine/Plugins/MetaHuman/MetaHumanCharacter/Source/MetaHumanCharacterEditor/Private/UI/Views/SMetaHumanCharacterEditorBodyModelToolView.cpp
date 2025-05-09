@@ -339,17 +339,17 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 				})
 			]
 		+ SVerticalBox::Slot()
-        			.HAlign(HAlign_Fill)
-        			.VAlign(VAlign_Fill)
-        			.Padding(4.f)
-        			.AutoHeight()
-        			[
-        				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelDiagnostics", "Diagnostics"), {
-        					FName(TEXT("Shoulder Height")),
-        					FName(TEXT("Rise"))
-        				},
-        				true)
-        			]
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelDiagnostics", "Diagnostics"), {
+					FName(TEXT("Shoulder Height")),
+					FName(TEXT("Rise"))
+				},
+				true)
+			]
 		+ SVerticalBox::Slot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Bottom)

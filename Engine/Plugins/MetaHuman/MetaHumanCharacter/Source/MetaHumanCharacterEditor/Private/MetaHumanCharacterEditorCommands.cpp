@@ -91,13 +91,13 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(ApplyPreset, "Apply Preset", "Apply the Preset", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadBodyTools, "Body", "Body Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginBodyConformTools, "Conform", "Tool to conform body geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginBodyConformImportBodyDNATool, "Import DNA", "Conform from DNA", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginBodyConformImportBodyTemplateTool, "From Template", "Conform from Template", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginBodyModelTool, "Model", "Tool to edit body model", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyConformTools, "Conform", "Generate using mesh and, optionally, rig/skeleton from a DNA file or static/skeletal mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyConformImportBodyDNATool, "Import DNA", "Generate a body using data contained in a DNA file. Must be using MetaHuman topology.", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyConformImportBodyTemplateTool, "From Template", "Generate using data from a static or skeletal mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyModelTool, "Model", "Define body proportions by setting semantic and measurement values", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyModelParametricTool, "Parametric", "Parametric Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyFixedCompatibilityTool, "Fixed (Compatibility)", "Fixed Compatibility Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginBodyBlendTool, "Blend", "Tool for body blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyBlendTool, "Blend", "Define body proportions through global and region-based preset blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadHeadTools, "Head", "Head Geometry Editing", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginConformTools, "Conform", "Tool to conform head geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});

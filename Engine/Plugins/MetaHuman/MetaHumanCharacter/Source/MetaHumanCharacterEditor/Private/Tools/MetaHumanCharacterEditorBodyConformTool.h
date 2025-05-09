@@ -55,9 +55,11 @@ class UMetaHumanCharacterImportBodyTemplateProperties : public UMetaHumanCharact
 
 public:
 
+	// Static/skeletal mesh used as source for mesh/skeleton. Must be body only, using MetaHuman topology.
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> Mesh;
 
+	// Provides options for constructing the skeleton
 	UPROPERTY(EditAnywhere, Category = "Import Template Options")
 	EMetaHumanCharacterBodyFitOptions BodyFitOptions = EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton;
 

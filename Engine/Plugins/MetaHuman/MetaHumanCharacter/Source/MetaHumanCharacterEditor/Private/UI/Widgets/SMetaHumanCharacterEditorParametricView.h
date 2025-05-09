@@ -34,6 +34,8 @@ public:
 		SLATE_ATTRIBUTE(FText, ToolTip)
 		/** Style to use for the spin box within this widget */
 		SLATE_STYLE_ARGUMENT( FSpinBoxStyle, SpinBoxStyle )
+		/** Is enabled */
+		SLATE_ARGUMENT( bool, IsEnabled )
 
 		/** The value that should be displayed.  This value is optional in the case where a value cannot be determined */
 		SLATE_ATTRIBUTE( NumericType, Value )
@@ -86,6 +88,7 @@ public:
 
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorParametricConstraintView)
+		: _IsEnabled(true)
 		{}
 
 		SLATE_ATTRIBUTE(float, TargetMeasurement)
@@ -96,6 +99,8 @@ public:
 
 		SLATE_ARGUMENT(EVisibility, PinVisibility)
 
+		SLATE_ARGUMENT(bool, IsEnabled)
+
 		SLATE_ARGUMENT(FName, ConstraintName)
 		
 		SLATE_ARGUMENT(float, MinValue)
@@ -103,6 +108,8 @@ public:
 		SLATE_ARGUMENT(float, MaxValue)
 
 		SLATE_EVENT(FSimpleDelegate, OnBeginConstraintEditing)
+
+		SLATE_ATTRIBUTE(FText, ToolTip)
 
 		/** Called whenever constraint changes*/
 		SLATE_EVENT(FOnParametricConstraintChanged, OnParametricConstraintChanged)

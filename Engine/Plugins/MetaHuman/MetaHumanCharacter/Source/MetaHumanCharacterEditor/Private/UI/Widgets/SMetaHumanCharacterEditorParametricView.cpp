@@ -73,6 +73,7 @@ void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::Construct(const FA
 		.OnGetDisplayValue(this, &SMetaHumanCharacterEditorParametricSpinBox::GetDisplayText)
 		.ToolTipText(InArgs._ToolTip)
 		.TypeInterface(InterfaceAttr)
+		.IsEnabled(InArgs._IsEnabled)
 	];
 }
 
@@ -127,6 +128,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 	ChildSlot
 		[
 			SNew(SHorizontalBox)
+			.ToolTipText(InArgs._ToolTip)
 			
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
@@ -155,6 +157,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 					.OnValueChanged(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
 					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
 					.OnGetDisplayValue(this, &SMetaHumanCharacterEditorParametricConstraintView::GetDisplayText)
+					.IsEnabled(InArgs._IsEnabled)
 			]
 		
 			+ SHorizontalBox::Slot()
@@ -251,7 +254,6 @@ void SMetaHumanCharacterEditorParametricConstraintsPanel::Construct(const FArgum
 			.SelectionMode(ESelectionMode::None)
 			.ListViewStyle(FMetaHumanCharacterEditorStyle::Get(), TEXT("MetaHumanCharacterEditorTools.ParametricBody.TableView"))
 			.OnGenerateRow(this, &SMetaHumanCharacterEditorParametricConstraintsPanel::MakeConstraintRowWidget)
-			.Visibility(DiagnosticView ? EVisibility::HitTestInvisible : EVisibility::Visible)
 		]
 		.HeaderContent()
 		[
@@ -264,6 +266,134 @@ void SMetaHumanCharacterEditorParametricConstraintsPanel::Construct(const FArgum
 	];
 }
 
+static FText GetToolTipForConstraintName(const FName& ConstraintName)
+{
+	FText ToolTipText;
+	if (ConstraintName == "Masculine/Feminine")
+	{
+		ToolTipText = LOCTEXT("Masculine/FeminineToolTipText", "Broadly define masculine or feminine traits");
+	}
+	else if (ConstraintName == "Muscularity")
+	{
+		ToolTipText = LOCTEXT("MuscularityToolTipText", "Makes changes to global muscle mass");
+	}
+	else if (ConstraintName == "Fat")
+	{
+		ToolTipText = LOCTEXT("FatToolTipText", "Makes changes to global fat mass");
+	}
+	else if (ConstraintName == "Height")
+	{
+		ToolTipText = LOCTEXT("HeightToolTipText", "Specify height (cm)");
+	}
+	else if (ConstraintName == "Across Shoulder")
+	{
+		ToolTipText = LOCTEXT("AcrossShoulderToolTipText", "Specify shoulder width (cm). When used in conjunction with Front Interscye, can help define shoulder shaping.");
+	}
+	else if (ConstraintName == "Shoulder to Apex")
+	{
+		ToolTipText = LOCTEXT("ShoulderToApexToolTipText", "Specify shoulder to apex (cm). Effects chest shaping.");
+	}
+	else if (ConstraintName == "Front Interscye")
+	{
+		ToolTipText = LOCTEXT("FrontInterscyeToolTipText", "Specify front interscye width (cm). When used in conjunction with Across Shoulders, can help define chest shaping.");
+	}
+	else if (ConstraintName == "Bust")
+	{
+		ToolTipText = LOCTEXT("BustToolTipText", "Specify chest/bust circumference (cm). When used in conjunction with Underbust helps separate back and cup measurements.");
+	}
+	else if (ConstraintName == "Bust Span")
+	{
+		ToolTipText = LOCTEXT("BustSpanToolTipText", "Specify bust span (cm)");
+	}
+	else if (ConstraintName == "Underbust")
+	{
+		ToolTipText = LOCTEXT("UnderbustToolTipText", "Specify underbust circumference (cm). When used in conjunction with Bust helps separate back and cup measurements.");
+	}
+	else if (ConstraintName == "Neck to Waist")
+	{
+		ToolTipText = LOCTEXT("NeckToWaistToolTipText", "Specify neck to waist length (cm).");
+	}
+	else if (ConstraintName == "Waist")
+	{
+		ToolTipText = LOCTEXT("WaistToolTipText", "Specify waist circumference (cm)");
+	}
+	else if (ConstraintName == "High Hip")
+	{
+		ToolTipText = LOCTEXT("HighHipToolTipText", "Specify high hip circumference (cm). Useful as a shaping modifier in conjunction with Hip.");
+	}
+	else if (ConstraintName == "Hip")
+	{
+		ToolTipText = LOCTEXT("HipToolTipText", "Specify hip circumference (cm)");
+	}
+	else if (ConstraintName == "Neck")
+	{
+		ToolTipText = LOCTEXT("NeckToolTipText", "Specify neck circumference (cm)");
+	}
+	else if (ConstraintName == "Neck Base")
+	{
+		ToolTipText = LOCTEXT("NeckBaseToolTipText", "Specify neck base circumference (cm)");
+	}
+	else if (ConstraintName == "Neck Length")
+	{
+		ToolTipText = LOCTEXT("NeckLengthToolTipText", "Specify neck length (cm)");
+	}
+	else if (ConstraintName == "Upper Arm Length")
+	{
+		ToolTipText = LOCTEXT("UpperArmLengthToolTipText", "Specify upper arm length (cm)");
+	}
+	else if (ConstraintName == "Lower Arm Length")
+	{
+		ToolTipText = LOCTEXT("LowerArmLengthToolTipText", "Specify lower arm length (cm)");
+	}
+	else if (ConstraintName == "Forearm")
+	{
+		ToolTipText = LOCTEXT("ForearmToolTipText", "Specify forearm circumference (cm)");
+	}
+	else if (ConstraintName == "Bicep")
+	{
+		ToolTipText = LOCTEXT("BicepToolTipText", "Specify bicep circumference (cm)");
+	}
+	else if (ConstraintName == "Elbow")
+	{
+		ToolTipText = LOCTEXT("ElbowToolTipText", "Specify elbow circumference (cm)");
+	}
+	else if (ConstraintName == "Wrist")
+	{
+		ToolTipText = LOCTEXT("WristToolTipText", "Specify wrist circumference (cm)");
+	}
+	else if (ConstraintName == "Inseam")
+	{
+		ToolTipText = LOCTEXT("InseamToolTipText", "Specify floor to crotch length (cm). When used in conjunction with Height, can be used to define upper/lower body height ratio.");
+	}
+	else if (ConstraintName == "Thigh")
+	{
+		ToolTipText = LOCTEXT("ThighToolTipText", "Specify thigh circumference (cm)");
+	}
+	else if (ConstraintName == "Knee")
+	{
+		ToolTipText = LOCTEXT("KneeToolTipText", "Specify knee circumference (cm)");
+	}
+	else if (ConstraintName == "Calf")
+	{
+		ToolTipText = LOCTEXT("CalfToolTipText", "Specify calf circumference (cm)");
+	}
+	else if (ConstraintName == "Shoulder Height")
+	{
+		ToolTipText = LOCTEXT("ShoulderHeightToolTipText", "Floor to shoulder height (read only)");
+	}
+	else if (ConstraintName == "Rise")
+	{
+		ToolTipText = LOCTEXT("RiseToolTipText", "Top of waistband in front, to top of waistband at the back (read only)");
+	}
+	else
+	{
+		// Default to constraint name
+		ToolTipText = FText::FromName(ConstraintName);
+	}
+
+	return ToolTipText;
+}
+
 class SParametricConstraintTableRow
 		: public STableRow<FMetaHumanCharacterBodyConstraintItemPtr>
 {
@@ -273,6 +403,8 @@ public:
 		SLATE_ARGUMENT(FMetaHumanCharacterBodyConstraintItemPtr, ConstraintItem)
 
 		SLATE_ARGUMENT(EVisibility, PinVisibility)
+
+		SLATE_ARGUMENT(bool, IsEnabled)
 
 		SLATE_EVENT(FSimpleDelegate, OnBeginConstraintEditing)
 		SLATE_EVENT(SMetaHumanCharacterEditorParametricConstraintsPanel::FOnConstraintChanged, OnConstraintsChanged)
@@ -298,7 +430,9 @@ public:
 			[
 				SNew(SMetaHumanCharacterEditorParametricConstraintView)
 					.ConstraintName(ConstraintItem->Name)
+					.ToolTip(GetToolTipForConstraintName(ConstraintItem->Name))
 					.PinVisibility(InArgs._PinVisibility)
+					.IsEnabled(InArgs._IsEnabled)
 					.MinValue(ConstraintItem->MinMeasurement)
 					.MaxValue(ConstraintItem->MaxMeasurement)
 					.TargetMeasurement_Lambda([this]()
@@ -340,7 +474,8 @@ TSharedRef<ITableRow> SMetaHumanCharacterEditorParametricConstraintsPanel::MakeC
 		.Style(FMetaHumanCharacterEditorStyle::Get(), TEXT("MetaHumanCharacterEditorTools.ParametricBody.TableRow"))
 		.OnBeginConstraintEditing(this, &SMetaHumanCharacterEditorParametricConstraintsPanel::OnBeginConstraintEditing)
 		.OnConstraintsChanged(this, &SMetaHumanCharacterEditorParametricConstraintsPanel::OnConstraintChanged)
-		.PinVisibility(DiagnosticView ? EVisibility::Hidden : EVisibility::Visible);
+		.PinVisibility(DiagnosticView ? EVisibility::Hidden : EVisibility::Visible)
+		.IsEnabled(!DiagnosticView);
 }
 
 void SMetaHumanCharacterEditorParametricConstraintsPanel::OnGroupPinCheckStateChanged(ECheckBoxState CheckState)
