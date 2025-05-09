@@ -1312,15 +1312,6 @@ void FNavigationTool::OnProvidersChanged(const FName InToolId
 		return;
 	}
 
-	if (InChangeType == ENavigationToolProvidersChangeType::Add)
-	{
-		InProvider->Activate(*this);
-	}
-	else if (InChangeType == ENavigationToolProvidersChangeType::Remove)
-	{
-		InProvider->Deactivate(*this);
-	}
-
 	RefreshGlobalFilters();
 
 	OnTreeViewChanged();

@@ -135,24 +135,6 @@ public:
 	static bool AnyProviderSupportsSequencer(const FName InToolId, const ISequencer& InSequencer);
 
 protected:
-	static TSet<TSharedRef<FNavigationToolProvider>>* FindToolProviders(const FName InToolId);
-
-	void OnSequencerCreated(const TSharedRef<ISequencer> InSequencer);
-	void OnSequencerActivated(const FName InToolId, FMovieSceneSequenceIDRef InSequenceId);
-	void OnSequencerClosed(const FName InToolId, const TSharedRef<ISequencer> InSequencer);
-
-	void RegisterOverridenIcon_Internal(const FNavigationToolItemTypeId& InItemTypeId, const TSharedRef<INavigationToolIconCustomization>& InIconCustomization);
-	void UnregisterOverriddenIcon_Internal(const FNavigationToolItemTypeId& InItemTypeId, const FName& InSpecializationIdentifier);
-
-	/**
-	 * Get the customization for the given item if any.
-	 * @param InItem Item to search the customization for.
-	 * @return The customization for the item if any; nullptr otherwise.
-	 */
-	TSharedPtr<INavigationToolIconCustomization> GetCustomizationForItem(const TSharedPtr<const FNavigationToolItem>& InItem) const;
-
-	FDelegateHandle SequencerCreatedHandle;
-
 	struct FNavigationToolInstance
 	{
 		/** The Sequencer type name to register the provider for */
@@ -169,6 +151,26 @@ protected:
 		/** List of providers registered to this tool instance */
 		TSet<TSharedRef<FNavigationToolProvider>> Providers;
 	};
+
+	static TSet<TSharedRef<FNavigationToolProvider>>* FindToolProviders(const FName InToolId);
+
+	FNavigationToolInstance* FindOrAddToolInstance_Internal(const TSharedRef<ISequencer>& InSequencer);
+
+	void OnSequencerCreated(const TSharedRef<ISequencer> InSequencer);
+	void OnSequencerActivated(const FName InToolId, FMovieSceneSequenceIDRef InSequenceId);
+	void OnSequencerClosed(const FName InToolId, const TSharedRef<ISequencer> InSequencer);
+
+	void RegisterOverridenIcon_Internal(const FNavigationToolItemTypeId& InItemTypeId, const TSharedRef<INavigationToolIconCustomization>& InIconCustomization);
+	void UnregisterOverriddenIcon_Internal(const FNavigationToolItemTypeId& InItemTypeId, const FName& InSpecializationIdentifier);
+
+	/**
+	 * Get the customization for the given item if any.
+	 * @param InItem Item to search the customization for.
+	 * @return The customization for the item if any; nullptr otherwise.
+	 */
+	TSharedPtr<INavigationToolIconCustomization> GetCustomizationForItem(const TSharedPtr<const FNavigationToolItem>& InItem) const;
+
+	FDelegateHandle SequencerCreatedHandle;
 
 	static void AddSequencerToolBarExtension(const FNavigationToolInstance& InToolInstance);
 	static void RemoveSequencerToolBarExtension(const FNavigationToolInstance& InToolInstance);

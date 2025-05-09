@@ -53,30 +53,37 @@ FNavigationToolExtender::~FNavigationToolExtender()
 	}
 }
 
-void FNavigationToolExtender::OnSequencerCreated(const TSharedRef<ISequencer> InSequencer)
+FNavigationToolExtender::FNavigationToolInstance* FNavigationToolExtender::FindOrAddToolInstance_Internal(
+	const TSharedRef<ISequencer>& InSequencer)
 {
-	const USequencerSettings* const SequencerSettings = InSequencer->GetSequencerSettings();
-	const FName SettingsName = SequencerSettings ? SequencerSettings->GetFName() : NAME_None;
-
-	if (SettingsName.IsNone())
+	const FName NewToolId = GetToolInstanceId(*InSequencer);
+	if (NewToolId.IsNone())
 	{
-		return;
+		return nullptr;
 	}
 
-	FNavigationToolInstance& ToolInstance = ToolInstances.FindOrAdd(SettingsName);
+	FNavigationToolInstance& ToolInstance = ToolInstances.FindOrAdd(NewToolId);
 
-	ToolInstance.ToolId = SettingsName;
+	ToolInstance.ToolId = NewToolId;
 	ToolInstance.WeakSequencer = InSequencer;
-	ToolInstance.ActivateSequenceHandle = InSequencer->OnActivateSequence().AddLambda(
-		[this, SettingsName](FMovieSceneSequenceIDRef InSequenceId)
-		{
-			OnSequencerActivated(SettingsName, InSequenceId);
-		});
-	ToolInstance.SequencerClosedHandle = InSequencer->OnCloseEvent().AddLambda(
-		[this, SettingsName](const TSharedRef<ISequencer> InSequencer)
-		{
-			OnSequencerClosed(SettingsName, InSequencer);
-		});
+
+	if (!ToolInstance.ActivateSequenceHandle.IsValid())
+	{
+		ToolInstance.ActivateSequenceHandle = InSequencer->OnActivateSequence().AddLambda(
+			[this, NewToolId](FMovieSceneSequenceIDRef InSequenceId)
+			{
+				OnSequencerActivated(NewToolId, InSequenceId);
+			});
+	}
+
+	if (!ToolInstance.SequencerClosedHandle.IsValid())
+	{
+		ToolInstance.SequencerClosedHandle = InSequencer->OnCloseEvent().AddLambda(
+			[this, NewToolId](const TSharedRef<ISequencer> InSequencer)
+			{
+				OnSequencerClosed(NewToolId, InSequencer);
+			});
+	}
 
 	if (!ToolInstance.Instance.IsValid())
 	{
@@ -84,11 +91,43 @@ void FNavigationToolExtender::OnSequencerCreated(const TSharedRef<ISequencer> In
 		NewInstance->Init();
 		ToolInstance.Instance = NewInstance;
 	}
+
+	return &ToolInstance;
+}
+
+void FNavigationToolExtender::OnSequencerCreated(const TSharedRef<ISequencer> InSequencer)
+{
+	const FName NewToolId = GetToolInstanceId(*InSequencer);
+	if (NewToolId.IsNone())
+	{
+		return;
+	}
+
+	if (!AnyProviderSupportsSequencer(NewToolId, *InSequencer))
+	{
+		return;
+	}
+
+	FNavigationToolInstance* const NewToolInstance = FindOrAddToolInstance_Internal(InSequencer);
+	if (!NewToolInstance || !NewToolInstance->Instance.IsValid())
+	{
+		return;
+	}
+
+	FNavigationTool& ToolRef = *NewToolInstance->Instance;
+
+	for (const TSharedRef<FNavigationToolProvider>& Provider : NewToolInstance->Providers)
+	{
+		Provider->Activate(ToolRef);
+	}
+
+	AddSequencerToolBarExtension(*NewToolInstance);
 }
 
 void FNavigationToolExtender::OnSequencerActivated(const FName InToolId, FMovieSceneSequenceIDRef InSequenceId)
 {
-	if (GIsTransacting)
+	// Nothing to do here. May still be used for something, otherwise remove in the future
+	/*if (GIsTransacting)
 	{
 		return;
 	}
@@ -104,19 +143,7 @@ void FNavigationToolExtender::OnSequencerActivated(const FName InToolId, FMovieS
 	if (!Sequencer.IsValid() || InSequenceId != Sequencer->GetRootTemplateID())
 	{
 		return;
-	}
-
-	if (!AnyProviderSupportsSequencer(InToolId, *Sequencer))
-	{
-		return;
-	}
-
-	for (const TSharedRef<FNavigationToolProvider>& Provider : ToolInstance->Providers)
-	{
-		Provider->Activate(*ToolInstance->Instance);
-	}
-
-	AddSequencerToolBarExtension(*ToolInstance);
+	}*/
 }
 
 void FNavigationToolExtender::OnSequencerClosed(const FName InToolId, const TSharedRef<ISequencer> InSequencer)
@@ -175,10 +202,13 @@ FName FNavigationToolExtender::GetToolInstanceId(const INavigationTool& InTool)
 
 TSharedPtr<INavigationTool> FNavigationToolExtender::FindNavigationTool(const TSharedRef<ISequencer>& InSequencer)
 {
-	const USequencerSettings* const SequencerSettings = InSequencer->GetSequencerSettings();
-	const FName SettingsName = SequencerSettings ? SequencerSettings->GetFName() : NAME_None;
+	const FName ToolId = GetToolInstanceId(*InSequencer);
+	if (ToolId.IsNone())
+	{
+		return nullptr;
+	}
 
-	FNavigationToolInstance* const ToolInstance = Get().ToolInstances.Find(SettingsName);
+	FNavigationToolInstance* const ToolInstance = Get().ToolInstances.Find(ToolId);
 	if (!ToolInstance)
 	{
 		return nullptr;
@@ -191,6 +221,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 	, const TSharedRef<FNavigationToolProvider>& InProvider)
 {
 	const FName ToolId = GetToolInstanceId(*InSequencer);
+
 	if (ToolId.IsNone())
 	{
 		UE_LOG(LogSequenceNavigator, Error, TEXT("Invalid tool instance name: %s")
@@ -216,9 +247,7 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 
 	FNavigationToolExtender& This = Get();
 
-	This.OnSequencerCreated(InSequencer);
-
-	FNavigationToolInstance* const ToolInstance = This.ToolInstances.Find(ToolId);
+	FNavigationToolInstance* const ToolInstance = This.FindOrAddToolInstance_Internal(InSequencer);
 	if (!ToolInstance)
 	{
 		UE_LOG(LogSequenceNavigator, Error, TEXT("Tool instance could not be created for provider: %s")
@@ -228,7 +257,12 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<ISequencer>&
 
 	ToolInstance->Providers.Add(InProvider);
 
-	AddSequencerToolBarExtension(*ToolInstance);
+	if (InProvider->IsSequenceSupported(InSequencer->GetRootMovieSceneSequence()))
+	{
+		InProvider->Activate(*ToolInstance->Instance);
+
+		AddSequencerToolBarExtension(*ToolInstance);
+	}
 
 	UE_LOG(LogSequenceNavigator, Log, TEXT("Tool instance '%s' provider '%s' registered")
 		, *ToolId.ToString(), *NewProviderId.ToString());
@@ -255,6 +289,17 @@ bool FNavigationToolExtender::UnregisterToolProvider(const FName InToolId, const
 		const TSharedRef<FNavigationToolProvider>& Provider = *It;
 		if (Provider->GetIdentifier() == InProviderId)
 		{
+			if (ToolInstance->Instance.IsValid())
+			{
+				if (const TSharedPtr<ISequencer> Sequencer = ToolInstance->WeakSequencer.Pin())
+				{
+					if (Provider->IsSequenceSupported(Sequencer->GetRootMovieSceneSequence()))
+					{
+						Provider->Deactivate(*ToolInstance->Instance);
+					}
+				}
+			}
+
 			UE_LOG(LogSequenceNavigator, Log, TEXT("Provider unregistered: %s")
 				, *Provider->GetIdentifier().ToString());
 
@@ -372,6 +417,8 @@ void FNavigationToolExtender::AddSequencerToolBarExtension(const FNavigationTool
 		return;
 	}
 
+	const FName ToolId = InToolInstance.ToolId;
+
 	FToolMenuSection& NavigationToolSection = ToolMenu->FindOrAddSection(TEXT("NavigationTool"));
 
 	FToolMenuEntry ToggleTabVisibleEntry = FToolMenuEntry::InitToolBarButton(
@@ -404,18 +451,18 @@ void FNavigationToolExtender::RemoveSequencerToolBarExtension(const FNavigationT
 
 bool FNavigationToolExtender::AnyProviderSupportsSequencer(const FName InToolId, const ISequencer& InSequencer)
 {
-	UMovieSceneSequence* const Sequence = InSequencer.GetRootMovieSceneSequence();
-	if (!Sequence)
+	UMovieSceneSequence* const RootSequence = InSequencer.GetRootMovieSceneSequence();
+	if (!RootSequence)
 	{
 		return false;
 	}
 
 	bool bSupportsSequencer = false;
 
-	ForEachToolProvider(InToolId, [Sequence, &bSupportsSequencer]
+	ForEachToolProvider(InToolId, [RootSequence, &bSupportsSequencer]
 		(const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
-			if (InProvider->IsSequenceSupported(Sequence))
+			if (InProvider->IsSequenceSupported(RootSequence))
 			{
 				bSupportsSequencer = true;
 				return false;
