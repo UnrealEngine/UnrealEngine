@@ -424,6 +424,8 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 	ParallelFor(NumThreads, [&](int32 Index)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreateRenderState_Concurrent);
+		// Currently necessary for FSimpleStreamableAssetManager::FRegister (to be revisited)
+		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 
 		while(true)
 		{
