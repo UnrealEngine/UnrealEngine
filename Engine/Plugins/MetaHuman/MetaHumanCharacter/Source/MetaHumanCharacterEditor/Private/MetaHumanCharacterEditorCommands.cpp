@@ -85,7 +85,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(CancelOrCompleteActiveTool, "Cancel", "Cancel the active tool or clear current selection", EUserInterfaceActionType::Button, FInputChord{ EKeys::Escape });
 
 	// These get linked to various tool buttons.
-	UI_COMMAND(LoadPresetsTools, "Library", "Presets Library Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(LoadPresetsTools, "Presets", "Presets Library Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginPresetsTool, "Edit Library", "Edit Presets Library", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(PresetProperties, "Presets Properties", "Edit Preset Properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(ApplyPreset, "Apply Preset", "Apply the Preset", EUserInterfaceActionType::ToggleButton, FInputChord{});
